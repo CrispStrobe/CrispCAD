@@ -1,5 +1,7 @@
 # CrispCAD convergence roadmap
 
+**Continuing this work? Start at [Handoff: state and next tasks (2026-11-29)](#handoff-state-and-next-tasks-2026-11-29).**
+
 Started 2026-11-24. This plan brings together two lines of work:
 
 1. **One command layer** in this repository. The terminal, the code workspace and
@@ -812,6 +814,8 @@ and native volumes at lab `2566debd9` / `e6ff5d3fc`:
   `5ea9d18f3` it refuses such outlines, as exact kernel 0.1.3 does.
 
 ### Status on 2026-11-27
+
+(Superseded for planning by [Handoff: state and next tasks (2026-11-29)](#handoff-state-and-next-tasks-2026-11-29), which lists what is open and how to continue.)
 
 (Since Phase 5.1, CrispCAD pins exact kernel 0.1.9, since the STEP body names 0.1.10; BrickWright was not synced.) The chain ran on exact kernel 0.1.7: lab `develop` 4bd3ee9c9, CrispCAD 68666ce, BrickWright
 fb1f4f93f (pinned to 68666ce). Every BrickWright browser check passes, including the CAD-off
@@ -2047,6 +2051,132 @@ instances and two mates through the real BrickWright SB3 writer and loader.
 Order: 5.1, 5.2 and 5.4 first (5.4 in the lab, alongside), then 6.1 with the drafting
 work (hidden-line views from exact edges done 2026-11-27), then the rest of Phase 6 by demand
 (6.3, manufacturing checks, done 2026-11-27; 6.4, assemblies, done 2026-11-27; 6.5, smaller tools, done 2026-11-27).
+
+### Handoff: state and next tasks (2026-11-29)
+
+Phases 5 and 6 and item 7.1 are done; so are the follow-ups recorded above as document
+versions 51 (linked instances, mates, turning planetary carrier) and 52 (datums, geometric
+tolerances, thread symbols, DXF `DIMENSION` entities), the manufacturing checks of 2026-11-28 and
+the edge-picking and STEP-import-progress fixes. This section is the entry point for whoever
+continues: each task says what to build, where, how to check it and when it is done.
+
+**State of the chain**
+
+| Repo | State |
+|---|---|
+| crispcad-kernel-lab | Exact kernel `@crispcad/exact-kernel` 0.1.11 released (STEP product structure). No open work. |
+| CrispCAD | `main` at 1c21666; no open PRs or unmerged branches. Pins exact kernel 0.1.11. Highest document version 52 (`GDT_DRAWING_DOCUMENT_VERSION`); the next feature that saves new data takes **53**. The iPad app (build 19) was built from 1c21666 with `npm run ipad:archive` and installed with `npm run ipad:install` ([IPAD.md](IPAD.md)). |
+| BrickWright | `main` pins CrispCAD 0b577f63 (through the CrispBASIC lane). **Open: BrickWright PR #1877** (branch `chore/cad-sdk-1c21666`) moves the pin to 1c21666 (one telemetry fix). It was held so that `main` did not move under a large integration (#1855, now merged) and its follow-up lanes; see task 0. |
+
+**Rules that hold for every task** (besides the repo's AGENTS.md)
+
+- New saved data takes the next document version (53, then 54, …), gated so that older documents
+  open and save byte for byte as before; never change the saved geometry of an existing version.
+  Add a case to `scripts/verify-brickwright.mjs` for each new version (see the version 51 and 52
+  cases) and describe the version in [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
+- References to faces or edges use the stable names (`<node>:f<k>`, edges as `faceA+faceB`,
+  document version 44). A name that no longer resolves is an error naming it; it never binds to
+  another face or edge.
+- Menus come from one definition, `packages/editor/src/editor-menu.ts` (`editor.menuItems()`).
+  BrickWright's CAD tab, the standalone toolbar and the macOS menus are generated from it
+  (`node scripts/generate-mac-menus.mjs` regenerates `apps/macos/EditorMenu.generated.swift`). A
+  new user-facing command gets an entry there, not a host-specific menu item.
+- Every user-facing string in English and German (`npm run check:i18n`); touch-sized controls; a
+  browser spec on the `ipad` project for anything touched by hand.
+- Never rename persisted identifiers (`brickwright-cad-*` format tags, `@brickwright/cad-*` package
+  names, the bundle id, the STL header). Never call anything of ours "kernelCAD" beyond the one
+  provenance line. Dependencies MIT/Apache/BSD only, including their transitive closure.
+- Commits go straight to `main` (rebase, run the tests, `git push origin HEAD:main`; check
+  `git log origin/main..HEAD` first). No AI attribution lines. Tests time out on a loaded
+  machine: rerun a failing file alone before calling it a failure, and say which was which.
+- After changes land in CrispCAD, sync BrickWright with the method of task 0.
+
+**Task 0. Land the BrickWright sync (PR #1877) and keep syncing.**
+BrickWright `main` is integrated by several sessions; coordinate before merging, and merge only
+when the integrator says `main` is free (the CrispBASIC follow-up lanes go first). Then, in a
+fresh BrickWright worktree of the PR branch: merge the current `main` in (conflicts can only be in
+`scripts/lib/cad-sdk-fetch-pins.mjs` and `overlay/scratch-gui/static/cad-sdk/manifest.json`;
+resolve by rerunning the sync, not by hand), and run, from BrickWright:
+`node scripts/sync-cad-sdk.mjs <CrispCAD checkout> --check`, `npm run gen:cad-robots:check`,
+`node --test test/cad-sdk-fetch-pins.test.mjs`, `npm run prove:pins` (its only failure on
+2026-11-29 was an unrelated i80386 font test whose python helper timed out under load: rerun it),
+then merge the PR. Done when BrickWright `main` pins 1c21666 (or later) and those checks pass.
+The full sync method for later CrispCAD commits is in BrickWright's
+`docs/CAD-EDITOR-INTEGRATION.md` (CrispCAD: `npm run build:brickwright-sdk`, `verify:brickwright`
+pointed at the BrickWright checkout, `verify:brickwright-sync`; BrickWright: the sync script,
+`gen:cad-robots`, `verify-built-cad-sdk`, the seven `scripts/verify-cad-editor.mjs` variants,
+and the build with `BW_ENABLE_CAD=0` checked with `--expect-absent`).
+
+**Task 1. Physical iPad measurement (Phase 7.3; needs the owner and a device).**
+Follow [heavy exact jobs on iPad](#heavy-exact-jobs-on-ipad-2026-11-26). Also time a STEP import of
+the 58-body Feather board and the 23-body MPM3610 on the device (desktop worker time 5–7 s and
+0.8–1.1 s; see the 2026-11-28 notes). Record the numbers here and adjust the tablet limits in
+the exact-kernel guard if they are wrong. Done when the measured times and any changed limits are
+recorded.
+
+**Task 2. Direct menu entries for the version 51/52 features.**
+Mates, linked copies and datums are reachable only inside existing dialogs (File › Assemblies ›
+Groups and suppression…, and the exact assembly sheet). Add entries to `editor-menu.ts`: "Mates…"
+and "Linked copy" under Assemblies (opening the Assembly dialog on its Mates or Groups tab, or
+placing a linked copy of the selection), and "Add datum…" / "Add tolerance frame…" under Drawings
+and checks (disabled without an exact sheet). Regenerate the macOS menus, update the menu tests,
+and check the iPad File menu still scrolls. Then sync BrickWright (task 0); its CAD tab picks the
+entries up with no BrickWright-side code. Done when the entries work on desktop and iPad in
+CrispCAD and in BrickWright.
+
+**Task 3. Pick mate faces by tapping them in the 3D view.**
+Today the Mates tab lists faces (number, kind, area, normal). Reuse the exact face picking that
+datums already use on sheets and the viewport edge picking (`5db89fe`, visibility at each
+element's own point): tap a face on instance A, then on instance B, and fill the mate's two face
+names. Keep the list as a fallback. Browser spec on `ipad` by touch. Done when a coincident mate
+can be made with two taps and the stale-name error still fires.
+
+**Task 4. More mate kinds.**
+Add angle, tangent (plane–cylinder), edge-coincident and symmetric mates, plus distance/angle
+limits, in `packages/core/src/mates.ts` and its solver; let the user choose the grounded body per
+assembly instead of "first body of the first mate". This saves new data, so it takes the next
+document version. Done when each kind has a unit test (solved placement, refused over-constraint,
+stale name) and a `verify:brickwright` case.
+
+**Task 5. Simulate a turning planetary carrier.**
+The physics gear constraint relates hinge rates in each hinge's frame and ignores the carrier's
+own speed, so the simulation refuses such a set and points to the mechanism check. Either add the
+carrier term (planet rate relative to the carrier) to the gear coupling in the simulation worker,
+or drive the planets through a custom constraint. Done when the planetary preset with `fixed ring`
+and `fixed sun` turns in the simulation with the ratios the mechanism check gives (4× and 4/3× for
+the preset) and the refusal is removed.
+
+**Task 6. DWG export of drawing sheets.**
+acad-ts 3.9.0 (MIT, already a dependency) writes the sketch DWG export (`encode-sketch-dwg.ts`).
+Write a sheet writer that maps the sheet layout's lines, arcs, ellipses, text and dimensions onto
+its `DwgWriter`, the way `drawing-dxf.ts` does for DXF, in a worker. Offer it next to PDF/SVG/DXF
+in Export drawing. No independent MIT/BSD DWG reader is known, so check by round trip through
+acad-ts and by comparing entity counts with the DXF export. Done when a sheet with views,
+dimensions and a datum exports as DWG and reads back with the same entities.
+
+**Task 7. Datums and tolerances outside the dialog.**
+Add terminal, MCP and CLI commands to place and remove datums and tolerance frames on a saved
+exact sheet (by face name), alongside `cad_drawing`. Done when the three surfaces can add a datum
+and the result matches one placed in the dialog.
+
+**Task 8. STEP import of repeated parts as linked instances.**
+The kernel's STEP reader returns each occurrence placed as its own B-rep, so a repeated part is
+stored once per occurrence. In the lab, return each occurrence's placement together with a shared
+part id (a new kernel release); in CrispCAD, import one body per part and an `instance` node
+(version 51) per further occurrence. Done when a STEP file with a repeated part opens with one
+body and linked instances, and its exported STEP matches the original's product structure.
+
+**Task 9. Manufacturing gaps.**
+In order of use: sheet-metal checks (bend radius against thickness, bend relief, minimum flange
+length; the lab's `sheet-metal` process is the guide); pocket width against the tool; floor-to-wall
+radii; minimum hole size per tool; ribs and bosses for moulding. Analysis only (no document
+version) unless a saved per-document process is added. Done per check: a row in the checks panel,
+the `check` command, MCP and CLI, German, unit tests and the `manufacturing.spec.ts` walkthrough.
+
+**Task 10. Faster STEP import (optional, after task 1).**
+Worker time is the exact kernel's (read, boxes, STEP write, meshing). Options: split bodies across
+two workers, skip the STEP write for bodies that already carry their source text, mesh lazily.
+Measure before and after on the Feather board; done when the device time from task 1 drops.
 
 ### Exact features in BrickWright's menus (Phase 7.1, 2026-11-27)
 
