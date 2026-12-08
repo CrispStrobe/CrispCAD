@@ -83,7 +83,8 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
  const unsubscribe=session.subscribe(()=>{if(dialog.open)refresh?.();});
  return {
   /** `exact` (assembly sheets): switch "Exact edges (B-rep)" on or off before the sheet opens. */
-  open(options:({featureId:string}|{sheetId:string}|{assembly:true;exact?:boolean})&{export?:boolean}){
+  /** `gdt` (exact assembly sheets): start placing a datum or a tolerance frame once the sheet is laid out. */
+  open(options:({featureId:string}|{sheetId:string}|{assembly:true;exact?:boolean})&{export?:boolean;gdt?:'datum'|'tolerance'}){
    if('assembly' in options&&options.exact!==undefined)exactEdges=options.exact;
    exportFocus=!!options.export;
    const doc=session.state.document;
@@ -431,7 +432,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
      save.disabled=false;
      pdf.disabled=svgButton.disabled=dxfButton.disabled=!!layout.annotationIssues.length;
      status.textContent=layout.annotationIssues.length?t('Repair or remove unavailable drawing dimensions before exporting.'):'';
-     gdtControls?.refresh();
+     gdtControls?.refresh();gdtControls?.startPending();
     };
     const report=(error:unknown)=>{status.textContent=error instanceof Error?error.message:String(error);};
     try{
@@ -532,6 +533,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
     ()=>session.state.document,()=>layout,()=>{previewPage.value='0';showPreview();},render):undefined;
    const gdtControls=assembly?mountDrawingGdtControls(gdtPanel,preview,status,datums,tolerances,
     ()=>session.state.document,()=>layout,()=>{previewPage.value='0';showPreview();},render):undefined;
+   if(options.gdt)gdtControls?.begin(options.gdt);
    setPicking(false);refresh();dialog.showModal();
    // Opened to export: the export controls in view.
    if(exportFocus&&onExport){dxfVersion.scrollIntoView({block:'nearest'});pdf.focus({preventScroll:true});}

@@ -128,7 +128,9 @@ export interface CadEditorOptions {
   onError?: (error: Error) => void;
 }
 export interface CadCommandState {canUndo:boolean;canRedo:boolean;hasSelection:boolean;canDelete:boolean;canCombine:boolean;canExport:boolean;hasBodies:boolean;ready:boolean}
-export type CadCommand='new'|'open'|'save'|'import'|'import-step'|'export'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'objects'|'properties'|'drop'|'parameters'|'shapes'|'sketch'|'sketch-path'|'revolve'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'planetary-gear';
+/** The sheet that datums and tolerance frames go on from the menu: the first exact assembly sheet. */
+function exactDrawingSheet(doc:CadDocument){return doc.drawings?.find(sheet=>sheet.exactEdges===true&&isAssemblyDrawingSource(sheet.source));}
+export type CadCommand='new'|'open'|'save'|'import'|'import-step'|'export'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'objects'|'properties'|'drop'|'parameters'|'shapes'|'sketch'|'sketch-path'|'revolve'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance';
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag); element.className = className; if (text !== undefined) element.textContent = text; return element;
 }
@@ -905,7 +907,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   function menuItems():EditorMenuItem[]{
     const state=session.state,roots=state.selection.filter(id=>state.document.roots.includes(id)),base=commandState();
     return resolveEditorMenu({canUndo:base.canUndo,canRedo:base.canRedo,hasSelection:base.hasSelection,canDelete:base.canDelete,canCombine:base.canCombine,canExport:base.canExport,hasBodies:base.hasBodies,
-      oneBody:state.selection.length===1&&roots.length===1&&!state.document.nodes[roots[0]]?.reference&&!running,canDraw:drawingAssemblyAvailable(state.document)},options.presetProjects?new Set():new Set(['robot-projects']));
+      oneBody:state.selection.length===1&&roots.length===1&&!state.document.nodes[roots[0]]?.reference&&!running,canDraw:drawingAssemblyAvailable(state.document),hasExactSheet:!!exactDrawingSheet(state.document)},options.presetProjects?new Set():new Set(['robot-projects']));
   }
   function commandState():CadCommandState {const state=session.state,roots=state.selection.filter(id=>state.document.roots.includes(id));return {canUndo:state.canUndo,canRedo:state.canRedo,hasSelection:!!state.selection.length,canDelete:!!roots.length,canCombine:roots.length>=2,canExport:!!options.onExport&&!exporting&&!running&&!!built?.triangles&&builtRevision===state.revision,hasBodies:!!state.document.roots.length,ready:!running&&builtRevision===state.revision&&!!built};}
   const unsubscribe = session.subscribe(state => {if(placing&&(state.document.id!==placing.projectId||state.revision!==placing.revision))cancelShapePlacement();
@@ -1062,11 +1064,19 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       case 'explode-view':assemblyPanel.showExploded();break;
       case 'configurations':assemblyPanel.open('configurations');break;
       case 'mechanism-check':assemblyPanel.open('mechanism');break;
+      case 'mates':assemblyPanel.open('mates');break;
+      case 'linked-copy':message.textContent=await assemblyPanel.placeLinkedCopies(1);break;
+      case 'add-datum':case 'add-tolerance':{
+        const sheet=exactDrawingSheet(session.state.document);
+        if(!sheet)throw new Error(t('Datums and tolerances go on an exact assembly sheet. Make one with Assembly drawing from exact edges first.'));
+        drawingPanel.open({sheetId:sheet.id,gdt:command==='add-datum'?'datum':'tolerance'});
+        break;
+      }
       case 'planetary-gear':session.insert(createPlanetaryDocument(),[0,0,0],{label:'Insert planetary gear set'});await whenIdle();viewport.frame();break;
       case 'hole':fasteningPanel.openHole();break;case 'standard-part':fasteningPanel.openPart();break;case 'fasten':fasteningPanel.openFasten();break;
       default:throw new Error(t('Unknown editor command'));
     }
-    if(!['open','import','import-step','save','export','parameters','shapes','code','code-workspace','terminal','model-source','sketch','sketch-path','revolve','mirror','pattern','edit-mirror','edit-pattern','exact-feature','model-library','robot-projects','command-palette','hole','standard-part','fasten','exact-edges','measure-exact','export-step','drawing','drawing-exact','drawing-export','split-body','edit-split','materials','surface-blends','step-evidence','assembly','configurations','mechanism-check'].includes(command))viewport.canvas.focus({preventScroll:true});
+    if(!['open','import','import-step','save','export','parameters','shapes','code','code-workspace','terminal','model-source','sketch','sketch-path','revolve','mirror','pattern','edit-mirror','edit-pattern','exact-feature','model-library','robot-projects','command-palette','hole','standard-part','fasten','exact-edges','measure-exact','export-step','drawing','drawing-exact','drawing-export','split-body','edit-split','materials','surface-blends','step-evidence','assembly','configurations','mechanism-check','mates','add-datum','add-tolerance'].includes(command))viewport.canvas.focus({preventScroll:true});
   }
   async function deliver(format: 'bcad' | 'stl' | '3mf' | 'step', modificationNotes?: string, checkCanceled: () => void = () => {}) {
     if(format==='bcad'&&options.saveProject){await options.saveProject();return;}

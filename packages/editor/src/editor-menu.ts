@@ -16,7 +16,7 @@ import type {CadCommand} from './index.js';
  */
 export type EditorMenuSection='file'|'exact'|'fastening'|'assembly'|'drawing'|'edit'|'view'|'object'|'tools';
 /** When an item is enabled (all items without one always are). */
-export type EditorMenuRequirement='hasSelection'|'canDelete'|'canCombine'|'canExport'|'hasBodies'|'canUndo'|'canRedo'|'oneBody'|'canDraw';
+export type EditorMenuRequirement='hasSelection'|'canDelete'|'canCombine'|'canExport'|'hasBodies'|'canUndo'|'canRedo'|'oneBody'|'canDraw'|'hasExactSheet';
 export interface EditorMenuEntry {
  readonly command:CadCommand;
  /** English i18n key (translated by `menuItems()`). */
@@ -69,6 +69,8 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('fastening',0,'fasten','Fasten holes',{requires:'hasBodies'}),
  entry('fastening',1,'standard-part','Standard parts'),
  entry('assembly',0,'assembly','Groups and suppression…',{requires:'hasBodies'}),
+ entry('assembly',0,'mates','Mates…',{requires:'hasBodies'}),
+ entry('assembly',0,'linked-copy','Linked copy',{requires:'oneBody',hint:'Place a linked instance of the selected body: editing the part changes every instance'}),
  entry('assembly',0,'explode-view','Exploded view',{requires:'hasBodies'}),
  entry('assembly',0,'configurations','Configurations…',{requires:'hasBodies'}),
  entry('assembly',1,'mechanism-check','Check mechanism…',{requires:'hasBodies'}),
@@ -76,6 +78,8 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('drawing',0,'drawing','Assembly drawing…',{requires:'canDraw'}),
  entry('drawing',0,'drawing-exact','Assembly drawing from exact edges…',{requires:'canDraw',exact:true}),
  entry('drawing',0,'drawing-export','Export drawing (PDF, SVG or DXF)…',{requires:'canDraw'}),
+ entry('drawing',0,'add-datum','Add datum…',{requires:'hasExactSheet',hint:'Place a datum on a face or edge of the exact assembly sheet'}),
+ entry('drawing',0,'add-tolerance','Add tolerance frame…',{requires:'hasExactSheet',hint:'Place a geometric tolerance frame on a face or edge of the exact assembly sheet'}),
  entry('drawing',1,'printability','Check printability…',{requires:'canExport'}),
  entry('drawing',1,'manufacturing','Check for manufacturing…',{requires:'canExport',exact:true}),
  entry('drawing',1,'materials','Materials and mass…',{requires:'canExport'}),

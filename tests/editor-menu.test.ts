@@ -24,17 +24,34 @@ it('offers the exact features, STEP exchange and drawings in the menu',()=>{
  for(const command of ['import-step','export-step','exact-feature','exact-edges','measure-exact','recompute-exact','drawing','drawing-exact','printability','manufacturing','hole','fasten','standard-part','split-body','materials','surface-blends','step-evidence'])expect(commands).toContain(command);
  expect(editorMenu.filter(item=>item.exact).map(item=>item.command)).toEqual(['import-step','export-step','step-evidence','exact-feature','exact-edges','measure-exact','recompute-exact','surface-blends','drawing-exact','manufacturing']);
 });
+it('offers mates, linked copies, datums and tolerance frames directly (document versions 51 and 52)',()=>{
+ const find=(command:string)=>editorMenu.find(item=>item.command===command)!;
+ expect([find('mates').section,find('linked-copy').section]).toEqual(['assembly','assembly']);
+ expect([find('add-datum').section,find('add-tolerance').section]).toEqual(['drawing','drawing']);
+ expect(find('linked-copy').requires).toBe('oneBody');
+ expect(find('add-datum').requires).toBe('hasExactSheet');expect(find('add-tolerance').requires).toBe('hasExactSheet');
+ // Datums and tolerance frames need an exact assembly sheet; the rest of the menu does not care.
+ const items=resolveEditorMenu({hasSelection:true,canDelete:true,canCombine:true,canExport:true,hasBodies:true,canUndo:true,canRedo:true,oneBody:true,canDraw:true,hasExactSheet:false});
+ expect(items.filter(item=>!item.enabled).map(item=>item.command)).toEqual(['add-datum','add-tolerance']);
+ // Mates and Linked copy in the toolbar's Edit dropdown, datums and tolerances in File.
+ expect(editorToolbarMenu('edit').map(item=>item.command)).toEqual(expect.arrayContaining(['mates','linked-copy']));
+ expect(editorToolbarMenu('file').map(item=>item.command)).toEqual(expect.arrayContaining(['add-datum','add-tolerance']));
+ // The editor opens the Mates tab, places the copy through the Assembly dialog and starts placing on the exact sheet.
+ expect(editorSource).toContain("case 'mates':assemblyPanel.open('mates')");
+ expect(editorSource).toContain("assemblyPanel.placeLinkedCopies(1)");
+ expect(editorSource).toContain("gdt:command==='add-datum'?'datum':'tolerance'");
+});
 it('translates every label and section into German',()=>{
  setLocale('de');
  const same=new Set(['Home']);
  for(const label of [...editorMenu.map(item=>item.label),...Object.values(editorMenuSections)])if(!same.has(label))expect(t(label),label).not.toBe(label);
- const items=resolveEditorMenu({hasSelection:false,canDelete:false,canCombine:false,canExport:true,hasBodies:true,canUndo:false,canRedo:false,oneBody:true,canDraw:true});
+ const items=resolveEditorMenu({hasSelection:false,canDelete:false,canCombine:false,canExport:true,hasBodies:true,canUndo:false,canRedo:false,oneBody:true,canDraw:true,hasExactSheet:true});
  expect(items.find(item=>item.command==='import-step')!.title).toBe('STEP als exakte Körper importieren…');
  expect(items.find(item=>item.command==='undo')!.enabled).toBe(false);
  expect(items.find(item=>item.command==='measure-exact')!.enabled).toBe(true);
 });
 it('omits commands a host does not offer',()=>{
- const items=resolveEditorMenu({hasSelection:true,canDelete:true,canCombine:true,canExport:true,hasBodies:true,canUndo:true,canRedo:true,oneBody:true,canDraw:true},new Set(['robot-projects']));
+ const items=resolveEditorMenu({hasSelection:true,canDelete:true,canCombine:true,canExport:true,hasBodies:true,canUndo:true,canRedo:true,oneBody:true,canDraw:true,hasExactSheet:true},new Set(['robot-projects']));
  expect(items.some(item=>item.command==='robot-projects')).toBe(false);
  expect(items.every(item=>item.enabled)).toBe(true);
 });

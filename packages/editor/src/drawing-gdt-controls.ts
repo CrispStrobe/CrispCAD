@@ -44,6 +44,8 @@ export function mountDrawingGdtControls(panel:HTMLDetailsElement,preview:HTMLEle
   datums:datumSelects.map((select,i)=>field([t('Primary datum'),t('Secondary datum'),t('Tertiary datum')][i],select)),attach:field(t('Attached to'),attach)};
  panel.append(el('summary',t('Datums and tolerances')),field(t('Symbol'),kind),fields.letter,fields.characteristic,fields.tolerance,fields.diameter,fields.modifier,...fields.datums,fields.attach,add,list);
  let picking=false,candidates:GdtCandidate[]=[],chosen:GdtCandidate|undefined,editing:string|undefined;
+ // A placement asked for before the sheet's layout was ready (the menu's Add datum… and Add tolerance frame…).
+ let pending:'datum'|'tolerance'|undefined;
 
  const usedLetters=()=>new Set(datums.filter(d=>d.id!==editing).map(d=>d.letter));
  function updateFields(){
@@ -166,6 +168,17 @@ export function mountDrawingGdtControls(panel:HTMLDetailsElement,preview:HTMLEle
   if(page?.annotationIssues.some(id=>datums.some(d=>d.id===id)||tolerances.some(f=>f.id===id)))
    status.textContent=t('A datum or tolerance has lost its face or edge. Place it again or remove it before exporting.');
  }
+ /** Starts placing a datum or a tolerance frame as soon as the sheet's exact layout is ready (now,
+  * if it is): the panel opens and the next tap in a drawing view picks the face or edge. */
+ function begin(which:'datum'|'tolerance'){pending=which;startPending();}
+ /** Starts a placement asked for with `begin` once the layout can take it; call after each layout. */
+ function startPending(){
+  if(!pending||!layout()?.gdt)return;
+  const which=pending;pending=undefined;
+  kind.value=which;updateFields();
+  if(which==='datum'?datums.length>=gdtDatumLetters.length:tolerances.length>=drawingGdtLimit){refresh();status.textContent=which==='datum'?t('Every datum letter is in use.'):t('This sheet has the most tolerance frames it can hold.');return;}
+  panel.open=true;start();
+ }
  reset();
- return {reset,refresh};
+ return {reset,refresh,begin,startPending};
 }

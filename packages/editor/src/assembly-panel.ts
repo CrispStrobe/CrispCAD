@@ -120,19 +120,21 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
   const make=el('div','assembly-row'),groupName=el('input');groupName.placeholder=t('Group name');groupName.setAttribute('aria-label',t('Group name'));groupName.value=t('Group');
   make.append(groupName,button(t('Group selected bodies'),()=>attempt(()=>{const ids=session.state.selection.filter(id=>doc().roots.includes(id));if(!ids.length)throw new Error(t('Select top-level bodies to group'));session.groupBodies(groupName.value,ids);return t`Grouped ${ids.length} bodies as ${groupName.value}.`;}),'primary'));
   const link=el('div','assembly-row'),linkCount=el('input');linkCount.type='number';linkCount.min='1';linkCount.max='100';linkCount.step='1';linkCount.value='1';linkCount.inputMode='numeric';linkCount.setAttribute('aria-label',t('Linked copies'));
-  link.append(linkCount,button(t('Linked copies of the selected body'),()=>void (async()=>{
-   try{
-    const ids=session.state.selection.filter(id=>doc().roots.includes(id));if(ids.length!==1)throw new Error(t('Select one top-level body to link'));
-    const count=Number(linkCount.value);if(!Number.isInteger(count)||count<1||count>100)throw new Error(t('Count must be a whole number from 1 to 100'));
-    const revision=session.state.revision,box=(await host.bounds(doc())).find(b=>b.id===ids[0]);
-    if(session.state.revision!==revision)throw new Error(t('The design changed before this edit could be applied.'));
-    // Side by side along X, one body width (and 5 mm) apart.
-    const step=box?box.bounds.max[0]-box.bounds.min[0]+5:10,from=doc().nodes[ids[0]].transform;
-    const made=session.addInstances(ids[0],Array.from({length:count},(_,i)=>({position:[from.position[0]+step*(i+1),from.position[1],from.position[2]] as Vec3,rotation:[...from.rotation] as Vec3})));
-    report(t`Placed ${made.length} linked instances of ${name(ids[0])}: editing the part changes every instance.`);render();
-   }catch(error){report(error instanceof Error?error.message:String(error),true);}
-  })()));
+  link.append(linkCount,button(t('Linked copies of the selected body'),()=>void placeLinkedCopies(Number(linkCount.value)).then(text=>{report(text);render();},error=>report(error instanceof Error?error.message:String(error),true))));
   body.append(el('p','assembly-hint',t('Tap a group or body to select it. Suppressed bodies are left out of the model (not built, exported, simulated or drawn) until you put them back.')),tree,make,link);
+ }
+
+ /** Places `count` linked instances of the one selected top-level body beside it along X (one body
+  * width and 5 mm apart), in one Undo step; resolves to the message describing what was placed. */
+ async function placeLinkedCopies(count:number):Promise<string>{
+  const ids=session.state.selection.filter(id=>doc().roots.includes(id));if(ids.length!==1)throw new Error(t('Select one top-level body to link'));
+  if(!Number.isInteger(count)||count<1||count>100)throw new Error(t('Count must be a whole number from 1 to 100'));
+  const revision=session.state.revision,box=(await host.bounds(doc())).find(b=>b.id===ids[0]);
+  if(session.state.revision!==revision)throw new Error(t('The design changed before this edit could be applied.'));
+  // Side by side along X, one body width (and 5 mm) apart.
+  const step=box?box.bounds.max[0]-box.bounds.min[0]+5:10,from=doc().nodes[ids[0]].transform;
+  const made=session.addInstances(ids[0],Array.from({length:count},(_,i)=>({position:[from.position[0]+step*(i+1),from.position[1],from.position[2]] as Vec3,rotation:[...from.rotation] as Vec3})));
+  return t`Placed ${made.length} linked instances of ${name(ids[0])}: editing the part changes every instance.`;
  }
  function renderExplode(){
   const views=doc().assembly?.views??[];
@@ -272,6 +274,7 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
 
  const unsubscribe=session.subscribe(()=>{if(dialog.open)render();if(barMode)showBar();});
  return {
+  placeLinkedCopies,
   open(which:Tab='groups'){endBar();tab=which;report('');render();dialog.showModal();},
   showExploded(viewId?:string){const views=doc().assembly?.views??[];const view=views.find(v=>v.id===viewId)??views[0];if(!view){this.open('explode');return;}startBar({kind:'explode',view:view.id},1);},
   get presenting(){return !!barMode;},

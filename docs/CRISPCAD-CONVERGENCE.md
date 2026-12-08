@@ -2129,6 +2129,14 @@ and checks (disabled without an exact sheet). Regenerate the macOS menus, update
 and check the iPad File menu still scrolls. Then sync BrickWright (task 0); its CAD tab picks the
 entries up with no BrickWright-side code. Done when the entries work on desktop and iPad in
 CrispCAD and in BrickWright.
+*In CrispCAD 2026-12-08:* Assemblies › "Mates…" (Mates tab) and "Linked copy" (one linked instance
+of the one selected body, placed beside it: the Groups tab's code, `assemblyPanel.placeLinkedCopies`);
+Drawings and checks › "Add datum…" and "Add tolerance frame…", enabled by the new menu requirement
+`hasExactSheet` (the document has an exact assembly sheet), open the first such sheet with the
+datums panel open and picking once its exact layout is ready (`drawingPanel.open({sheetId,gdt})`).
+macOS menus regenerated; `tests/editor-menu.test.ts` and `tests/browser/editor-menu-assembly.spec.ts`
+(`ipad`, by touch, including the File menu scrolling to its last item). BrickWright sync (task 0)
+still to do.
 
 **Task 3. Pick mate faces by tapping them in the 3D view.**
 Today the Mates tab lists faces (number, kind, area, normal). Reuse the exact face picking that
