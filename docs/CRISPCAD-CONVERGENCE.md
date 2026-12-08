@@ -1908,7 +1908,7 @@ file) and a bill of materials grouped by configuration; exploded-view trails and
 directions edited by dragging; ~~exact edges on exploded drawing sheets~~ (done 2026-11-28);
 a continuous swept-volume or exact-distance check between samples, joint-limit suggestion from
 geometry and the lab's rest-pose mate-gap diagnostics; ~~carrier-driven (planet carrier turning)
-planetary sets~~ (done 2026-11-28 for the mechanism check; not simulated); ~~macOS native menus for
+planetary sets~~ (done 2026-11-28 for the mechanism check; simulated since 2026-12-08); ~~macOS native menus for
 the new items~~ (done 2026-11-27, generated from the menu definition).
 
 #### Linked instances and mates (document version 51). **Done 2026-11-28**
@@ -1949,7 +1949,8 @@ the new items~~ (done 2026-11-27, generated from the menu definition).
   (zs + zr)/zs of the carrier (4 × for 12/12/36: the carrier turns at a quarter of the sun); with
   the sun fixed the ring runs at (zs + zr)/zr (4/3 ×). The mechanism check sweeps the carrier with
   everything it carries; the set meshes without tooth interference over one tooth pitch and a full
-  turn, and planets half a tooth out of phase collide at rest.
+  turn, and planets half a tooth out of phase collide at rest. The simulation turns it too (task 5,
+  2026-12-08).
 - **Exploded drawing sheets with exact edges.** An assembly sheet drawn in an exploded view now
   takes its lines from the exact B-rep too: each body's edges, faces and face-wise mesh move by the
   view's offset (`explodedExactDrawing`), as its display mesh does. An exploded sheet with a
@@ -2024,9 +2025,7 @@ the faces the exact kernel lists. `npm run verify:brickwright` has a version 51 
 instances and two mates through the real BrickWright SB3 writer and loader.
 
 **Left open.**
-- The physics simulation of a turning carrier: its gear meshes relate hinge rates in each hinge's
-  frame, and the Jolt gear constraint does not include the carrier's own speed, so such a set is
-  refused by the simulation with a pointer to the mechanism check rather than turned wrongly.
+- ~~The physics simulation of a turning carrier~~ (done 2026-12-08, task 5 of the handoff).
 - STEP import still stores a repeated part once per occurrence (the reader returns each occurrence
   placed, as its own B-rep); importing repeated parts as one part with linked instances needs the
   occurrence's placement from the kernel.
@@ -2205,13 +2204,30 @@ over-constrained, stale face or edge; limits; grounded bodies; the saved form; c
 rename edge references), `tests/browser/mate-kinds.spec.ts` (`ipad`), and the version 53 case of
 `verify:brickwright`. BrickWright pins a55ccb8 (#2595).
 
-**Task 5. Simulate a turning planetary carrier.**
+**Task 5. Simulate a turning planetary carrier.** ~~Done 2026-12-08.~~
 The physics gear constraint relates hinge rates in each hinge's frame and ignores the carrier's
 own speed, so the simulation refuses such a set and points to the mechanism check. Either add the
 carrier term (planet rate relative to the carrier) to the gear coupling in the simulation worker,
 or drive the planets through a custom constraint. Done when the planetary preset with `fixed ring`
 and `fixed sun` turns in the simulation with the ratios the mechanism check gives (4× and 4/3× for
 the preset) and the refusal is removed.
+
+*Done.* The meshes inside the carrier stay Jolt gear-mesh constraints (they already hold their
+ratios in the carrier's frame). Only the mesh between the hinge that turns the carrier and a hinge
+on the carrier needed the carrier term: with the carrier turning on a fixed body, ω(inner) =
+k·ω(carrier) in hinge rates is, in world rates, ω_X·a − (s + k)·ω_P·c = 0 (X the inner gear, P
+the carrier, a and c their hinge axes, s = a·c = ±1), which is Jolt's two-body gear constraint
+with ratio −(s + k) (`packages/physics/src/world.ts`). A carrier turning on a moving body, or
+on a hinge whose axis is not parallel to the inner hinge's, is still refused, with its own reason;
+the old blanket refusal is gone. No document change (no new version). The coupling is
+velocity-level only (Jolt's position correction needs both hinge angles in one frame), so a fixed
+member can creep over long runs (measured: the fixed ring moved about 0.26° while the carrier made
+two-thirds of a turn).
+`tests/planetary-physics.test.ts` (the preset with the ring and with the sun fixed turns at 4× and
+4/3× the carrier, the ring or sun stays still and planet 1 stays on its orbit; a plain arm-and-block
+rig with k = 1, ½ meshed from the inner hinge, and −3, so the carrier term's sign is checked; the
+refusal on a moving base) and `tests/browser/planetary-simulation.spec.ts` (`ipad`: motor A turns
+the carrier in the Simulate panel, and the sun and ring hinges read 3× and −1× the carrier).
 
 **Task 6. DWG export of drawing sheets.**
 acad-ts 3.9.0 (MIT, already a dependency) writes the sketch DWG export (`encode-sketch-dwg.ts`).

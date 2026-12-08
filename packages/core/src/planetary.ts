@@ -11,7 +11,7 @@
 // the ring fixed, ω(ring hinge) = −ω(carrier hinge), so the ring stands still and the sun runs at
 // (zs + zr)/zs of the carrier; with the sun fixed, ω(sun hinge) = −ω(carrier hinge) and the ring
 // runs at (zs + zr)/zr of the carrier (Willis: (ωs − ωc)/(ωr − ωc) = −zr/zs). Motor A turns the
-// carrier.
+// carrier. The simulation adds the carrier's own speed to that last mesh (physics world.ts).
 //
 // Original code. The meshing phase of each planet follows from rolling the sun–planet pair around
 // the sun; equal spacing needs (zs + zr) divisible by the number of planets.

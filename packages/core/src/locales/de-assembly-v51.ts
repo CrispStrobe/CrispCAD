@@ -114,7 +114,6 @@ export const messages:Record<string,string>={
  'With the ring fixed, the carrier turns (motor A) and the sun runs at {0} × the carrier: the carrier turns at {1} × the sun.':'Bei festem Hohlrad dreht sich der Steg (Motor A), und das Sonnenrad läuft mit {0} × dem Steg: Der Steg dreht sich mit {1} × dem Sonnenrad.',
  'With the sun fixed, the carrier turns (motor A) and the ring runs at {0} × the carrier.':'Bei festem Sonnenrad dreht sich der Steg (Motor A), und das Hohlrad läuft mit {0} × dem Steg.',
  'Inserted a planetary gear set: sun {0}, {1} planets of {2}, ring {3} teeth, module {4} mm.':'Planetengetriebe eingefügt: Sonnenrad {0}, {1} Planeten mit {2}, Hohlrad {3} Zähne, Modul {4} mm.',
- 'Gear meshes on a turning carrier cannot be simulated yet; check the mechanism in Assembly › Mechanism instead.':'Zahneingriffe auf einem drehenden Steg lassen sich noch nicht simulieren; stattdessen den Mechanismus unter Baugruppe › Mechanismus prüfen.',
  // Command registry
  'Insert a planetary gear set: sun, planets and ring gear on hinges with gear meshes; the carrier is held, or turns with the ring or the sun fixed':'Ein Planetengetriebe einfügen: Sonne, Planeten und Hohlrad auf Scharnieren mit Zahneingriffen; der Steg steht fest oder dreht sich bei festem Hohlrad oder festem Sonnenrad',
  'Place linked instances of a body: copies that share its definition, so editing the part changes every instance':'Verknüpfte Instanzen eines Körpers platzieren: Kopien mit gemeinsamer Definition, sodass Änderungen am Teil jede Instanz ändern',

@@ -83,8 +83,12 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
   if(snapshot)qualifiedSources.push(p.certificate.sourceSHA256);
  }
  const gearBody=(j:CadJoint,partner:CadJoint)=>{const shared=[partner.bodyA,partner.bodyB];return shared.includes(j.bodyB)&&!shared.includes(j.bodyA)?j.bodyA:j.bodyB;};
+ // A mesh between the hinge that turns a carrier and a hinge on that carrier (a planetary set's
+ // turning carrier, `joint.gearMesh` pointing at `other`): ω(inner) = k · ω(carrier), each hinge
+ // rate relative to its own body A.
+ const carrierPair=(joint:CadJoint,other:CadJoint)=>other.bodyA===joint.bodyB?{carrier:joint,inner:other,k:joint.gearMesh!.ratio}:joint.bodyA===other.bodyB?{carrier:other,inner:joint,k:1/joint.gearMesh!.ratio}:undefined;
  // Gears coupled by a gear mesh are a qualified mechanical model.
- const meshedGears=new Set<string>();for(const joint of doc.joints??[]){const other=joint.gearMesh&&doc.joints!.find(j=>j.id===joint.gearMesh!.joint);if(other){meshedGears.add(gearBody(joint,other));meshedGears.add(gearBody(other,joint));}}
+ const meshedGears=new Set<string>();for(const joint of doc.joints??[]){const other=joint.gearMesh&&doc.joints!.find(j=>j.id===joint.gearMesh!.joint);if(!other)continue;const pair=carrierPair(joint,other);if(pair){meshedGears.add(pair.inner.bodyB);continue;}meshedGears.add(gearBody(joint,other));meshedGears.add(gearBody(other,joint));}
  if(options.mode!=='rigid-preview')for(const mesh of meshes){const intent=doc.nodes[mesh.id]?.physics?.intent??'rigid';if(intent!=='rigid'&&!(intent==='hinge'&&doc.joints?.some(j=>j.bodyA===mesh.id||j.bodyB===mesh.id))&&!(intent==='gear'&&meshedGears.has(mesh.id)))throw new Error(t`${mesh.name}: ${intent} needs a qualified mechanical model and mates. Choose rigid-preview explicitly to simulate only its rigid geometry.`);}
  if([...prepared.values()].reduce((sum,p)=>sum+p.hulls.length,0)>4096)throw new Error(t('Simulation scene exceeds the 4096-convex-piece budget'));
  const J=options.J??await loadPhysicsEngine(options.preferSimd??false);
@@ -214,7 +218,7 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
  if(snapshot&&massInputs&&!sameMassInputs)snapshot.mass={inputs:massInputs,massById,assemblyMass};
  const pairKey=(a:string,b:string)=>a<b?a+'\0'+b:b+'\0'+a;
  // A gear mesh constraint replaces tooth contact between the two gears.
- for(const joint of doc.joints??[]){const other=joint.gearMesh&&doc.joints!.find(j=>j.id===joint.gearMesh!.joint);if(other)group.DisableCollision(bodyIndex.get(gearBody(joint,other))!,bodyIndex.get(gearBody(other,joint))!);}
+ for(const joint of doc.joints??[]){const other=joint.gearMesh&&doc.joints!.find(j=>j.id===joint.gearMesh!.joint);if(other&&!carrierPair(joint,other))group.DisableCollision(bodyIndex.get(gearBody(joint,other))!,bodyIndex.get(gearBody(other,joint))!);}
  for(const joint of doc.joints??[])if(joint.collideConnected===false||assemblies.get(fixedRoot(joint.bodyA))!.length===1&&assemblies.get(fixedRoot(joint.bodyB))!.length===1)group.DisableCollision(bodyIndex.get(joint.bodyA)!,bodyIndex.get(joint.bodyB)!);
  // Authored robot mode: connector limits control internal travel. Loose objects
  // and ground remain independent collision participants.
@@ -435,11 +439,24 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
   // GearMeshConstraint): the reaction loads both axles, and the ratio holds
   // relative to each hinge frame. The gear is the hinge body not shared with
   // the partner hinge (bodyB when both or neither are shared).
-  // A mesh between a hinge and a hinge on the body it turns (a planetary set's turning carrier)
-  // needs the carrier's speed in the mesh; the mechanism check models it, this solver does not.
-  for(const joint of doc.joints??[]){const other=joint.kind==='hinge'&&joint.gearMesh?doc.joints!.find(j=>j.id===joint.gearMesh!.joint):undefined;if(other&&(other.bodyA===joint.bodyB||joint.bodyA===other.bodyB))throw new Error(t('Gear meshes on a turning carrier cannot be simulated yet; check the mechanism in Assembly › Mechanism instead.'));}
   for(const joint of doc.joints??[]){
    if(joint.kind!=='hinge'||!joint.gearMesh)continue;const other=doc.joints!.find(j=>j.id===joint.gearMesh!.joint);if(other?.kind!=='hinge')throw new Error(t('Invalid gear mesh'));
+   // A turning carrier on a fixed body: with the carrier P, its hinge axis c, the inner hinge's
+   // gear X and axis a, (ω_X − ω_P)·a = k · ω_P·c. Over parallel axes (a·c = s = ±1) that is
+   // ω_X·a − (s + k) · ω_P·c = 0, Jolt's gear constraint ω1·a1 + r · ω2·a2 = 0 with r = −(s + k).
+   const pair=carrierPair(joint,other);
+   if(pair){
+    const {carrier,inner,k}=pair,base=byId.get(fixedRoot(carrier.bodyA)),plate=byId.get(fixedRoot(carrier.bodyB)),gear=byId.get(fixedRoot(inner.bodyB));
+    if(!base.IsStatic())throw new Error(t('A gear mesh on a turning carrier can be simulated only when the carrier turns on a fixed body'));
+    const worldAxis=(j:CadJoint)=>{const v=rotate(j.axisA,doc.nodes[j.bodyA].transform.rotation),n=Math.hypot(...v);return v.map(x=>x/n);};
+    const c=worldAxis(carrier),a=worldAxis(inner),dot=a.reduce((sum,v,i)=>sum+v*c[i],0);
+    if(Math.abs(Math.abs(dot)-1)>1e-6)throw new Error(t('A gear mesh on a turning carrier needs hinge axes parallel to the carrier\'s'));
+    if(gear===plate)throw new Error(t('Meshing gears must be separate moving bodies'));
+    const gs=new J.GearConstraintSettings(),a1=new J.Vec3(...a),a2=new J.Vec3(...c);
+    gs.mSpace=J.EConstraintSpace_WorldSpace;gs.mHingeAxis1=a1;gs.mHingeAxis2=a2;gs.mRatio=-(Math.sign(dot)+k);
+    const coupling=gs.Create(gear,plate);J.destroy(a1);J.destroy(a2);J.destroy(gs);coupling.AddRef();system.AddConstraint(coupling);constraints.set(`gear-mesh:${joint.id}`,coupling);
+    continue;
+   }
    const side=(j:CadJoint,partner:CadJoint)=>{const id=gearBody(j,partner),gearIsA=id===j.bodyA&&id!==j.bodyB,tr=doc.nodes[id].transform,anchor=gearIsA?j.anchorA:j.anchorB,axis=gearIsA?j.axisA:j.axisB;
     return {body:byId.get(fixedRoot(id)),point:rotate(anchor.map((v,i)=>v*tr.scale[i]),tr.rotation).map((v,i)=>(v+tr.position[i])*.001),axis:rotate(axis,tr.rotation).map(v=>gearIsA?-v:v)};};
    const g1=side(joint,other),g2=side(other,joint);if(g1.body===g2.body)throw new Error(t('Meshing gears must be separate moving bodies'));

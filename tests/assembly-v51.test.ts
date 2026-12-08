@@ -12,7 +12,6 @@ import type {GeometryKernel} from '@brickwright/cad-geometry';
 import {createExactBackend,exactKernelIdentity,runExactRequest} from '@brickwright/cad-exact';
 import type {ExactBackend} from '@brickwright/cad-exact';
 import {appendPortableRevision,readPortableHistory} from '@brickwright/cad-history';
-import {createPhysicsWorld,prepareDocumentCollisions} from '@brickwright/cad-physics';
 
 vi.setConfig({testTimeout:240_000});
 let exact:ExactBackend,manifold:GeometryKernel;
@@ -328,7 +327,7 @@ describe('planetary gear set with a turning carrier',()=>{
    expect(clash.collisions.length).toBeGreaterThanOrEqual(3);
   }
  });
- it('inserts from the terminal; the simulation refuses a turning carrier rather than turn it wrongly',async()=>{
+ it('inserts from the terminal',()=>{
   const s=createCadSession(createDocument('Bench')),runner=createCommandRunner(s);
   expect(runner.run('planetary').invocation).toBe('planetary sun 12 planet 12 planets 3 module 2 width 6 backlash 0.2');
   s.undo();
@@ -336,9 +335,7 @@ describe('planetary gear set with a turning carrier',()=>{
   expect(done.invocation).toBe('planetary sun 12 planet 12 planets 3 module 2 width 6 backlash 0.2 fixed ring');
   expect(done.output).toMatch(/the sun runs at 4 × the carrier: the carrier turns at 0.25 × the sun/);
   expect(()=>runner.run('planetary fixed planet')).toThrow(/fixed carrier\|ring\|sun/);
-  const doc=s.state.document,geometry=manifold.evaluate(doc),prepared=await prepareDocumentCollisions(doc,geometry,manifold);
-  await expect(createPhysicsWorld(doc,geometry,prepared,{ground:false})).rejects.toThrow(/turning carrier cannot be simulated yet/);
- },600_000);
+ });
 });
 
 describe('exploded drawings with exact edges',()=>{
