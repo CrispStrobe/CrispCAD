@@ -2067,8 +2067,8 @@ continues: each task says what to build, where, how to check it and when it is d
 | Repo | State |
 |---|---|
 | crispcad-kernel-lab | Exact kernel `@crispcad/exact-kernel` 0.1.11 released (STEP product structure), default branch `develop`. No open PRs. The branches with commits not on `develop` (`fix/*`, `polyfork/*`, `release`, `split/prune`, …, all from before 2026-11-24) came with the kernelCAD fork and are not ours to merge; the `work/exact-kernel-*` branches are fully merged and can be deleted. |
-| CrispCAD | `main` at a55ccb8 (task 4, mate kinds, limits and grounded bodies, document version 53; task 3, picking mate faces in the 3D view, in 55e957f; task 2's menu entries in 3e6887f; `transform-math` and `touch-gestures` re-vendored from BrickWright in 64c47b4 and 12dc760); no open PRs; the only other branch, `exp/exact-kernel-smlib`, is fully merged. Pins exact kernel 0.1.11. Highest document version 53 (`MATE_KINDS_DOCUMENT_VERSION`, task 4); the next feature that saves new data takes **54**. The iPad app (build 19) was built from 1c21666 with `npm run ipad:archive` and installed with `npm run ipad:install` ([IPAD.md](IPAD.md)). |
-| BrickWright | `main` pins CrispCAD a55ccb8 (PR #2595, merged 2026-12-08 as 1784e34d; before it #2593 pinned 55e957f), so it is current with CrispCAD. Nothing CAD-related is open there. |
+| CrispCAD | `main` at fd498bd (task 5, a planetary set with a turning carrier in the simulation; task 4, mate kinds, limits and grounded bodies, document version 53; task 3, picking mate faces in the 3D view, in 55e957f; task 2's menu entries in 3e6887f; `transform-math` and `touch-gestures` re-vendored from BrickWright in 64c47b4 and 12dc760); no open PRs; the only other branch, `exp/exact-kernel-smlib`, is fully merged. Pins exact kernel 0.1.11. Highest document version 53 (`MATE_KINDS_DOCUMENT_VERSION`, task 4); the next feature that saves new data takes **54**. The iPad app (build 19) was built from 1c21666 with `npm run ipad:archive` and installed with `npm run ipad:install` ([IPAD.md](IPAD.md)). |
+| BrickWright | `main` pins CrispCAD fd498bd (PR #2601, merged 2026-12-08 as 0b50cc11; before it #2595 pinned a55ccb8), so it is current with CrispCAD. Nothing CAD-related is open there. |
 
 **Rules that hold for every task** (besides the repo's AGENTS.md)
 
@@ -2228,6 +2228,7 @@ two-thirds of a turn).
 rig with k = 1, ½ meshed from the inner hinge, and −3, so the carrier term's sign is checked; the
 refusal on a moving base) and `tests/browser/planetary-simulation.spec.ts` (`ipad`: motor A turns
 the carrier in the Simulate panel, and the sun and ring hinges read 3× and −1× the carrier).
+BrickWright pins fd498bd (#2601).
 
 **Task 6. DWG export of drawing sheets.**
 acad-ts 3.9.0 (MIT, already a dependency) writes the sketch DWG export (`encode-sketch-dwg.ts`).
