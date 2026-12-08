@@ -84,9 +84,16 @@ export interface MateFaceGeometry {
  radius?:number;
  axis?:{origin:Vec3;direction:Vec3};
 }
+/** A body's exact faces as triangles in world millimetres, for picking faces in the 3D view:
+ * `face[i]` is triangle i's face (its position in `MateBodyFaces.faces`), -1 for a face without one
+ * of our names. */
+export interface MateFaceMesh {readonly positions:Float32Array;readonly indices:Uint32Array;readonly face:Int32Array}
 export interface MateBodyFaces {id:string;name:string;faces:readonly MateFaceGeometry[];
  /** Faces without one of our names (a fillet's round): not mateable. */
- unnamed:number}
+ unnamed:number;
+ /** With the `faceMesh` request: the triangles, unless the kernel could not mesh the body face by
+  * face or it has more triangles than picking takes. */
+ mesh?:MateFaceMesh}
 
 export type MateErrorCode='stale-face'|'wrong-surface'|'over-constrained'|'redundant'|'too-many'|'unknown-body';
 /** Why mates cannot be solved; `mate` is the id of the mate the message names. */

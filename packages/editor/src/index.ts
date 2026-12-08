@@ -596,7 +596,8 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const printabilityPanel=mountPrintabilityPanel(shell,()=>session.state.document,(doc,settings)=>client.checkPrintability(doc,settings));
   const printabilityButton=menuButton('printability');printabilityButton.disabled=true;
   const assemblyPanel=mountAssemblyPanel(shell,viewHost,session,{bounds:doc=>assemblyHost.bounds(doc),mechanism:(doc,settings,signal)=>assemblyHost.mechanism(doc,settings,signal),present:motions=>viewport.setPresentation(motions),
-    faces:async(doc,ids,signal)=>{const result=await client.exact.run({operation:'faces',document:doc,bodies:ids},signal);if(result.operation!=='faces')throw new Error(t('The exact kernel returned an unexpected result.'));return [...result.bodies];}});
+    faces:async(doc,ids,signal,options)=>{const result=await client.exact.run({operation:'faces',document:doc,bodies:ids,...(options?.mesh?{faceMesh:true}:{})},signal);if(result.operation!=='faces')throw new Error(t('The exact kernel returned an unexpected result.'));return [...result.bodies];},
+    pickFaces:options=>viewport.pickFaces(options)});
   const manufacturingPanel=mountManufacturingPanel(shell,viewHost,{document:()=>session.state.document,selection:()=>session.state.selection.filter(id=>session.state.document.roots.includes(id)),check:(doc,request,signal)=>manufacturingHost.check(doc,request,signal),show:mark=>viewport.showFinding(mark)});
   const manufacturingButton=menuButton('manufacturing');manufacturingButton.disabled=true;
   const selectedRoots=()=>session.state.selection.filter(id=>session.state.document.roots.includes(id));

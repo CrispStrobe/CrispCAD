@@ -1930,7 +1930,8 @@ the new items~~ (done 2026-11-27, generated from the menu definition).
   (number, name, surface kind, area, normal or axis); `mate solve` places the bodies again after an
   edit; `mate delete <n>`; `mate` lists them. The Assembly dialog has a **Mates** tab (touch):
   **Load faces**, two bodies and a face of each from lists, the kind, a distance and **Aligned**,
-  then **Add mate**; each mate has **Delete**, and **Solve mates** re-solves. Coincident and
+  then **Add mate**; each mate has **Delete**, and **Solve mates** re-solves. **Pick faces in the
+  view** (2026-12-08) fills the two faces by tapping them on the model instead (see task 3 below). Coincident and
   distance take two planar faces (opposed by default: the faces touch; `aligned`: their normals
   point the same way), concentric two faces with an axis (cylinders, cones). Adding a mate solves
   all mates and moves the bodies into place in one Undo step; the body of the first mate's first
@@ -2146,12 +2147,28 @@ macOS menus regenerated; `tests/editor-menu.test.ts` and `tests/browser/editor-m
 (#2584): the four entries run from its CAD tab's File menu on desktop and iPad; checks in its
 `docs/CAD-EDITOR-INTEGRATION.md` note of 2026-12-08.
 
-**Task 3. Pick mate faces by tapping them in the 3D view.**
+**Task 3. Pick mate faces by tapping them in the 3D view.** **Done 2026-12-08.**
 Today the Mates tab lists faces (number, kind, area, normal). Reuse the exact face picking that
 datums already use on sheets and the viewport edge picking (`5db89fe`, visibility at each
 element's own point): tap a face on instance A, then on instance B, and fill the mate's two face
 names. Keep the list as a fallback. Browser spec on `ipad` by touch. Done when a coincident mate
 can be made with two taps and the stale-name error still fires.
+*Done:* the exact `faces` operation takes `faceMesh: true` and then returns each body's faces as
+triangles in world millimetres, each tagged with its face's place in the named-face list (-1 for a
+face without one of our names, such as a fillet's round); the same face-wise tessellation exact
+drawings use, at most 400 000 triangles over all bodies (`MAX_PICK_TRIANGLES`; a body past that
+comes without triangles and its faces are chosen from the list). The terminal, MCP and CLI never
+ask for it. The Mates tab's **Pick faces in the view** sets the dialog aside and the viewport's
+`pickFaces` (`viewport-face-pick.ts`) casts the tap's ray against those triangles: the nearest hit
+over every body names the face, so a face hidden by another body or by the body's own front never
+takes the tap. The first tap names the first body's face (another tap on the same body changes it),
+the second a face of another body; the picked faces are drawn over the model, the dialog comes back
+with both lists set, and **Add mate** solves as before (stale names are refused by the solver, as
+the unit tests check). Escape or **Cancel** ends picking with nothing chosen; the lists stay as the
+fallback. The canvas publishes a tap point on each visible face in `data-face-pick-targets` for
+tests and assistive tools. `tests/mate-face-pick.test.ts` (kernel meshes, ray hits, a fillet's round
+as -1) and `tests/browser/mate-face-pick.spec.ts` (`ipad`, by touch: two taps, a coincident mate
+that turns the lid over onto the base). No document version: nothing new is saved.
 
 **Task 4. More mate kinds.**
 Add angle, tangent (plane–cylinder), edge-coincident and symmetric mates, plus distance/angle

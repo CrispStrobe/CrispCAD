@@ -42,7 +42,8 @@ export interface ExactCommandRequest {
   * `step-evidence` without it is a round trip of `bodies` (empty: every printable body). */
  readonly step?:{readonly name:string;readonly bytes:Uint8Array};
  /** `section` only: the world axis the cutting planes are normal to (0: X, 1: Y) and their positions. */
- readonly section?:{readonly axis:0|1;readonly positions:readonly number[]};
+ readonly section?:{readonly axis:0|1;readonly positions:readonly number[]}; /** `faces` only: also each body's face-wise mesh, for picking faces by tapping them in the 3D view. */
+ readonly faceMesh?:boolean;
 }
 /** One body of an imported STEP file, as the exact kernel read and stored it. */
 export interface ImportedExactBodyReport {readonly name:string;readonly color:string|null;readonly body:Omit<ExactBodyData,'origin'>;

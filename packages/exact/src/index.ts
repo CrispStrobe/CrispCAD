@@ -13,7 +13,8 @@ import {exactKernelOptions} from './limits.js';
 import type {ExactLimits} from './limits.js';
 import type {ExactFeatureLimits} from './lower-document.js';
 import {createBrepCache,importStepBodies} from './step-import.js';
-import {exactDrawingData} from './drawing.js';
+import {drawingMeshTolerance,exactDrawingData} from './drawing.js';
+import {facewiseMesh} from './face-mesh.js';
 import {exactSectionData} from './section.js';
 import type {ExactDrawingData} from './drawing.js';
 import type {ExactSectionData} from '@brickwright/cad-core';
@@ -65,6 +66,9 @@ export interface ExactFeatureDisplayResult {kernel:ExactKernelInfo;features:{id:
 export interface ExactEdgesResult {kernel:ExactKernelInfo;bodies:ExactBodyEdgesReport[]}
 /** At most this many edges are listed per body (a listing is for picking, not for export). */
 export const MAX_LISTED_EDGES=5000;
+/** Triangles the `faces` operation returns for picking faces in the 3D view, over all bodies; a body
+ * past the budget comes without its mesh (its faces are then chosen from the list). */
+export const MAX_PICK_TRIANGLES=400_000;
 export interface ExactStepResult {kernel:ExactKernelInfo;bodies:{id:string;name:string}[];step:string;bytes:number}
 export interface ExactStepImportResult extends ExactStepImport {kernel:ExactKernelInfo}
 export interface ExactDrawingResult extends ExactDrawingData {kernel:ExactKernelInfo}
@@ -114,7 +118,8 @@ export interface ExactBackend {
  /** The cut-face edges of each body at each plane of a drawing's section (one per leg). */
  section(doc:CadDocument,ids:readonly string[]|undefined,cut:{axis:0|1;positions:readonly number[]},options?:ExactRunOptions):ExactSectionResult;
  /** The named faces of top-level bodies in world space (surface, point, normal, axis), for mates. */
- faces(doc:CadDocument,ids:readonly string[],options?:ExactRunOptions):ExactFacesResult;
+ /** With `mesh`, each body also carries its faces as triangles (for picking faces in the 3D view). */
+ faces(doc:CadDocument,ids:readonly string[],options?:ExactRunOptions,mesh?:boolean):ExactFacesResult;
  /** Read a STEP file as exact bodies (B-rep, measures and display of each), or refuse it whole. */
  importStep(bytes:Uint8Array,file:string,options?:ExactRunOptions):ExactStepImportResult;
  /** Evidence of a STEP file (measures and topology of each body as read), or with a model and no
@@ -194,12 +199,24 @@ export function createExactBackendFromKernel(kernel:ExactKernel,memoryCapBytes=(
    const {doc,targets}=prepare(input,ids);
    return {kernel:info,...exactSectionData(kernel,doc,targets,cut,{limits:options.limits,breps,fatal:isFatalExactError})};
   },
-  faces(input,ids,options={}){
+  faces(input,ids,options={},mesh=false){
    const doc=validateDocument(input),targets=[...new Set(ids)];
    if(!targets.length)throw new ExactKernelError('invalid-input',t('Name or select the bodies whose faces to list.'));
    if(targets.length>MAX_EXACT_BODIES)throw new ExactKernelError('invalid-input',t`Exact commands are limited to ${MAX_EXACT_BODIES} bodies.`);
    for(const id of targets)if(!doc.roots.includes(id))throw new ExactKernelError('invalid-input',t`Unknown object id: ${id}`);
    breps.warm(reachable(doc,targets));
+   const budget={triangles:MAX_PICK_TRIANGLES};
+   // The faces as triangles, each tagged with its named face (the display tessellation, face by face).
+   const pickMesh=(solid:ExactSolid,faces:readonly MateFaceGeometry[],left:{triangles:number})=>{
+    const box=kernel.bbox(solid),tolerance=drawingMeshTolerance({min:[...box.min],max:[...box.max]});
+    let tessellated=facewiseMesh(kernel,solid,{tolerance,angleDeg:15,faces:true});
+    if(tessellated?.bands&&tessellated.planarFallbacks)tessellated=facewiseMesh(kernel,solid,{tolerance,angleDeg:15,bands:false,faces:true});
+    if(!tessellated?.faceOf||tessellated.indices.length/3>left.triangles)return {};
+    left.triangles-=tessellated.indices.length/3;
+    const index=new Map(faces.map((face,i)=>[face.name,i])),topology=kernel.topology(solid).faces;
+    const byTopology=topology.map(face=>face.name?index.get(face.name)??-1:-1);
+    return {mesh:{positions:Float32Array.from(tessellated.positions),indices:Uint32Array.from(tessellated.indices),face:Int32Array.from(tessellated.faceOf,k=>byTopology[k]??-1)}};
+   };
    return {kernel:info,bodies:targets.map(id=>kernel.scope(()=>{
     // World space with the faces named as edge references name them (a body's own transform applied).
     const solid=lowerDocumentNode(kernel,doc,id,{named:true,limits:options.limits,breps}),byName=new Map<string,MateFaceGeometry>();let unnamed=0;
@@ -209,7 +226,8 @@ export function createExactBackendFromKernel(kernel:ExactKernel,memoryCapBytes=(
      // Pieces of one named face (cut apart by a Boolean): the largest piece stands for the face.
      if(!known)byName.set(face.name,entry);else byName.set(face.name,{...(entry.area>known.area?entry:known),area:known.area+entry.area});
     }
-    return {id,name:doc.nodes[id].name,faces:[...byName.values()],unnamed};
+    const faces=[...byName.values()];
+    return {id,name:doc.nodes[id].name,faces,unnamed,...(mesh?pickMesh(solid,faces,budget):{})};
    }))};
   },
   importStep(bytes,file,options={}){
@@ -326,7 +344,7 @@ export function runExactRequest(backend:ExactBackend,request:ExactCommandRequest
   :request.operation==='drawing'?{operation:'drawing' as const,...backend.drawing(request.document,request.bodies,options)}
   :request.operation==='section'?{operation:'section' as const,...backend.section(request.document,request.bodies,sectionInput(request),options)}
   :request.operation==='import-step'?{operation:'import-step' as const,...backend.importStep(stepInput(request),request.step!.name,options)}
-  :request.operation==='faces'?{operation:'faces' as const,...backend.faces(request.document,request.bodies,options)}
+  :request.operation==='faces'?{operation:'faces' as const,...backend.faces(request.document,request.bodies,options,request.faceMesh===true)}
   :request.operation==='step-evidence'?{operation:'step-evidence' as const,...backend.stepEvidence(request.step?{bytes:stepInput(request),file:request.step.name}:{doc:request.document,ids:request.bodies},options)}
   :{operation:'export-step' as const,...backend.exportStep(request.document,request.bodies,options)};
  return {...computed,timing:{loadMs,runMs:performance.now()-started,memoryBytes:backend.kernel.memory().heap}};

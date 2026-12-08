@@ -6,7 +6,8 @@
 // keyboard. Names are edited in place (no browser prompt). Document version 51 adds linked instances
 // (Groups tab) and mates between faces (Mates tab; the exact kernel names the faces).
 import {MATE_KINDS,MateError,createPlanetaryDocument,explodeOffsets,formatMateSolution,formatMechanismReport,groupBodies,listJoints,mateLabel,mechanismPose,newId,planExplodedView,planMechanism,solveMates,t} from '@brickwright/cad-core';
-import type {AssemblyMate,CadDocument,CadSession,ExplodeBodyBounds,MateBodyFaces,MateKind,MechanismReport,MechanismSettings,RigidMotion,Vec3} from '@brickwright/cad-core';
+import type {AssemblyMate,CadDocument,CadSession,ExplodeBodyBounds,MateBodyFaces,MateFace,MateKind,MechanismReport,MechanismSettings,RigidMotion,Vec3} from '@brickwright/cad-core';
+import type {FaceHit,PickableFaces} from './viewport-face-pick.js';
 
 export interface AssemblyPanelHost {
  /** Evaluated bounds of the bodies in the model now (for planning an exploded view). */
@@ -14,8 +15,10 @@ export interface AssemblyPanelHost {
  mechanism(doc:CadDocument,settings:MechanismSettings,signal:AbortSignal):Promise<MechanismReport>;
  /** Moves displayed meshes (world motions per body); null shows the model as it is. */
  present(motions:ReadonlyMap<string,RigidMotion>|null):void;
- /** The named faces of bodies (exact kernel), for mates. */
- faces?(doc:CadDocument,ids:readonly string[],signal?:AbortSignal):Promise<MateBodyFaces[]>;
+ /** The named faces of bodies (exact kernel), for mates; with `mesh`, also their triangles. */
+ faces?(doc:CadDocument,ids:readonly string[],signal?:AbortSignal,options?:{mesh?:boolean}):Promise<MateBodyFaces[]>;
+ /** Pick faces by tapping them in the 3D view (the viewport's `pickFaces`). */
+ pickFaces?(options:{bodies:readonly PickableFaces[];picked:readonly {body:string;face:number}[];pick:(hit:FaceHit)=>void;end:()=>void}):{setPicked(picks:readonly {body:string;face:number}[]):void;end():void};
 }
 type Tab='groups'|'explode'|'configurations'|'mates'|'mechanism';
 const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text?:string)=>{const e=document.createElement(tag);if(className)e.className=className;if(text!==undefined)e.textContent=text;return e;};
@@ -178,6 +181,43 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
   body.append(el('p','assembly-hint',t('A configuration keeps the values of every parameter and which bodies are suppressed. Change parameters (Parameters panel) and suppression (Groups), then save; Use switches in one Undo step.')),list,save);
  }
  let mateFaces:MateBodyFaces[]|undefined,mateBusy:AbortController|undefined;
+ // Faces picked in the 3D view for the next mate (filled into the Mates tab's lists), and how to end
+ // a picking session that is under way.
+ let mateChoice:{a?:MateFace;b?:MateFace}={},endFacePicking:((reopen:boolean)=>void)|undefined;
+ const faceLabel=(pick:MateFace)=>{const body=mateFaces?.find(b=>b.id===pick.body),i=body?.faces.findIndex(f=>f.name===pick.face)??-1;return i<0?name(pick.body):t`${name(pick.body)}, face ${i+1} (${t(body!.faces[i].surface)})`;};
+ /** Close the dialog and pick a face of one body, then of another, in the 3D view. */
+ function pickMateFaces(){
+  const bodies=(mateFaces??[]).flatMap(b=>b.mesh?[{body:b.id,mesh:b.mesh}]:[]);
+  if(!host.pickFaces||!bodies.length)throw new Error(t('These bodies could not be meshed for picking; choose their faces from the lists.'));
+  const bar=el('div','edge-pick-bar face-pick-bar');bar.setAttribute('role','toolbar');bar.setAttribute('aria-label',t('Face picking'));
+  const text=el('p');text.setAttribute('aria-live','polite');
+  const again=button(t('Start over'),()=>{picks.length=0;refresh(t('Tap a face of the first body.'));}),cancel=button(t('Cancel'),()=>finish(true));
+  bar.append(text,again,cancel);viewHost.append(bar);
+  const picks:MateFace[]=[];
+  const indexOf=(pick:MateFace)=>mateFaces?.find(b=>b.id===pick.body)?.faces.findIndex(f=>f.name===pick.face)??-1;
+  const refresh=(message:string)=>{text.textContent=message;again.disabled=!picks.length;view?.setPicked(picks.map(p=>({body:p.body,face:indexOf(p)})));};
+  let view:ReturnType<NonNullable<AssemblyPanelHost['pickFaces']>>|undefined;
+  const finish=(reopen:boolean)=>{
+   if(endFacePicking!==finish)return;
+   endFacePicking=undefined;view?.end();bar.remove();
+   if(reopen){dialog.showModal();render();}
+  };
+  endFacePicking=finish;dialog.close();
+  try{
+   view=host.pickFaces({bodies,picked:[],end:()=>finish(true),pick:hit=>{
+    const face=mateFaces?.find(b=>b.id===hit.body)?.faces[hit.face];
+    if(!face){refresh(t('That face has no stable name (a rounded edge, say), so a mate cannot use it. Tap another face.'));return;}
+    const pick={body:hit.body,face:face.name};
+    // A second tap on the first body changes its face.
+    if(picks.length===1&&picks[0].body===pick.body)picks[0]=pick;else picks.push(pick);
+    if(picks.length<2){refresh(t`First: ${faceLabel(picks[0])}. Now tap a face of another body.`);return;}
+    mateChoice={a:picks[0],b:picks[1]};
+    finish(true);
+    report(t`Picked ${faceLabel(picks[0])} and ${faceLabel(picks[1])}. Choose the kind of mate and add it.`);
+   }});
+  }catch(error){finish(true);throw error;}
+  refresh(t('Tap a face of the first body.'));
+ }
  function renderMates(){
   const d=doc(),mates=d.assembly?.mates??[];
   const list=el('ul','assembly-list');
@@ -195,11 +235,12 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
    const bodySelect=el('select');bodySelect.setAttribute('aria-label',side==='a'?t('First body'):t('Second body'));bodySelect.dataset.side=side;
    for(const id of roots){const o=el('option','',name(id));o.value=id;bodySelect.append(o);}
    const selected=session.state.selection.filter(id=>roots.includes(id));
-   bodySelect.value=(side==='a'?selected[0]:selected[1])??roots[side==='a'?0:Math.min(1,roots.length-1)]??'';
+   bodySelect.value=mateChoice[side]?.body??(side==='a'?selected[0]:selected[1])??roots[side==='a'?0:Math.min(1,roots.length-1)]??'';
    const faceSelect=el('select');faceSelect.setAttribute('aria-label',side==='a'?t('First face'):t('Second face'));faceSelect.dataset.side=side;
    const fill=()=>{faceSelect.replaceChildren();const faces=mateFaces?.find(b=>b.id===bodySelect.value)?.faces??[];
     faces.forEach((f,i)=>{const o=el('option','',`${i+1}: ${t(f.surface)} · ${+f.area.toFixed(1)} mm² · ${f.axis?'⊙':`↑ ${f.normal.map(v=>+v.toFixed(2)).join(', ')}`}`);o.value=f.name;faceSelect.append(o);});
-    faceSelect.disabled=!faces.length;};
+    faceSelect.disabled=!faces.length;
+    const chosen=mateChoice[side];if(chosen?.body===bodySelect.value&&faces.some(f=>f.name===chosen.face))faceSelect.value=chosen.face;};
    bodySelect.onchange=fill;fill();
    return {bodySelect,faceSelect,fill};
   });
@@ -209,6 +250,15 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
    catch(error){report(error instanceof Error?error.message:String(error),true);}
    finally{load.disabled=false;}
   })());
+  const inView=button(t('Pick faces in the view'),()=>void (async()=>{
+   mateBusy?.abort();mateBusy=new AbortController();inView.disabled=load.disabled=true;report(t('Reading faces from the exact kernel…'));
+   try{
+    if(!mateFaces?.some(b=>b.mesh))mateFaces=await host.faces!(doc(),roots.slice(0,64),mateBusy.signal,{mesh:true});
+    report('');pickMateFaces();
+   }catch(error){report(error instanceof Error?error.message:String(error),true);}
+   finally{inView.disabled=load.disabled=false;}
+  })());
+  inView.hidden=!host.pickFaces;
   const solveWith=async(next:AssemblyMate[],title:string)=>{
    const revision=session.state.revision,bodies=[...new Set(next.flatMap(m=>[m.a.body,m.b.body]))];
    const faces=await host.faces!(doc(),bodies,mateBusy?.signal);
@@ -225,7 +275,7 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
     if(a.bodySelect.value===b.bodySelect.value)throw new Error(t('a mate joins two different bodies'));
     if(!a.faceSelect.value||!b.faceSelect.value)throw new Error(t('Choose a face of each body.'));
     const mate:AssemblyMate={id:newId(),kind:k,a:{body:a.bodySelect.value,face:a.faceSelect.value},b:{body:b.bodySelect.value,face:b.faceSelect.value},...(k==='distance'?{distance:Number(distance.value)||0}:{}),...(aligned.checked&&k!=='concentric'?{aligned:true as const}:{})};
-    report(t('Solving…'));report(await solveWith([...(doc().assembly?.mates??[]),mate],'Add mate'));mateFaces=undefined;render();
+    report(t('Solving…'));report(await solveWith([...(doc().assembly?.mates??[]),mate],'Add mate'));mateFaces=undefined;mateChoice={};render();
    }catch(error){report(error instanceof MateError||error instanceof Error?error.message:String(error),true);}
    finally{add.disabled=false;}
   })(),'primary');
@@ -234,7 +284,7 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
    catch(error){report(error instanceof Error?error.message:String(error),true);}
   })());
   const form=el('div','assembly-form');
-  form.append(labelled(t('Mate'),kind),labelled(t('First body'),sides[0].bodySelect),labelled(t('First face'),sides[0].faceSelect),labelled(t('Second body'),sides[1].bodySelect),labelled(t('Second face'),sides[1].faceSelect),labelled(t('Distance (mm)'),distance),labelled(t('Aligned'),aligned),load,add,solve);
+  form.append(labelled(t('Mate'),kind),labelled(t('First body'),sides[0].bodySelect),labelled(t('First face'),sides[0].faceSelect),labelled(t('Second body'),sides[1].bodySelect),labelled(t('Second face'),sides[1].faceSelect),labelled(t('Distance (mm)'),distance),labelled(t('Aligned'),aligned),inView,load,add,solve);
   body.append(el('p','assembly-hint',t('A mate places the second body against the first: coincident or a distance between two flat faces, concentric between two round ones. The first body of the first mate stays where it is; mates that cannot all hold are refused, and nothing moves.')),list,form);
  }
  function renderMechanism(){
@@ -275,9 +325,9 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
  const unsubscribe=session.subscribe(()=>{if(dialog.open)render();if(barMode)showBar();});
  return {
   placeLinkedCopies,
-  open(which:Tab='groups'){endBar();tab=which;report('');render();dialog.showModal();},
+  open(which:Tab='groups'){endFacePicking?.(false);endBar();tab=which;report('');render();dialog.showModal();},
   showExploded(viewId?:string){const views=doc().assembly?.views??[];const view=views.find(v=>v.id===viewId)??views[0];if(!view){this.open('explode');return;}startBar({kind:'explode',view:view.id},1);},
   get presenting(){return !!barMode;},
-  dispose(){unsubscribe();endBar();controller?.abort();dialog.remove();bar.remove();},
+  dispose(){endFacePicking?.(false);unsubscribe();endBar();controller?.abort();dialog.remove();bar.remove();},
  };
 }
