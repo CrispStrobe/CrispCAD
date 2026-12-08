@@ -2065,8 +2065,8 @@ continues: each task says what to build, where, how to check it and when it is d
 | Repo | State |
 |---|---|
 | crispcad-kernel-lab | Exact kernel `@crispcad/exact-kernel` 0.1.11 released (STEP product structure), default branch `develop`. No open PRs. The branches with commits not on `develop` (`fix/*`, `polyfork/*`, `release`, `split/prune`, …, all from before 2026-11-24) came with the kernelCAD fork and are not ours to merge; the `work/exact-kernel-*` branches are fully merged and can be deleted. |
-| CrispCAD | `main` at 1c21666 plus documentation commits (no code change since); no open PRs; the only other branch, `exp/exact-kernel-smlib`, is fully merged. Pins exact kernel 0.1.11. Highest document version 52 (`GDT_DRAWING_DOCUMENT_VERSION`); the next feature that saves new data takes **53**. The iPad app (build 19) was built from 1c21666 with `npm run ipad:archive` and installed with `npm run ipad:install` ([IPAD.md](IPAD.md)). |
-| BrickWright | `main` pins CrispCAD 1c21666 (PR #1877, merged 2026-11-29 as 18e558eb), so it is current with CrispCAD. Nothing CAD-related is open there. |
+| CrispCAD | `main` at 12dc760 (task 2's menu entries in 3e6887f; `transform-math` and `touch-gestures` re-vendored from BrickWright in 64c47b4 and 12dc760); no open PRs; the only other branch, `exp/exact-kernel-smlib`, is fully merged. Pins exact kernel 0.1.11. Highest document version 52 (`GDT_DRAWING_DOCUMENT_VERSION`); the next feature that saves new data takes **53**. The iPad app (build 19) was built from 1c21666 with `npm run ipad:archive` and installed with `npm run ipad:install` ([IPAD.md](IPAD.md)). |
+| BrickWright | `main` pins CrispCAD 12dc760 (PR #2584, merged 2026-12-08 as b32d5d7c), so it is current with CrispCAD. Nothing CAD-related is open there. |
 
 **Rules that hold for every task** (besides the repo's AGENTS.md)
 
@@ -2101,7 +2101,14 @@ is running on `main`. In a BrickWright worktree, link dependencies with
 in CrispCAD, `npm run build:brickwright-sdk`; in BrickWright,
 `node scripts/sync-cad-sdk.mjs <CrispCAD checkout>` (updates `overlay/scratch-gui/static/cad-sdk`,
 its `manifest.json` and the approved hashes in `scripts/lib/cad-sdk-fetch-pins.mjs`; on a merge
-conflict in those, rerun the sync rather than merging by hand). Checks: CrispCAD
+conflict in those, rerun the sync rather than merging by hand). The sync script does **not**
+update `cad-sdk-fetch-pins.mjs`: set the manifest hash, commit and the three carriers' names and
+hashes there by hand. Before building, run `npm run integrate`: the GUI build reads
+`packages/scratch-gui/static`, which keeps the previous SDK until the overlay is applied again.
+`verify:brickwright-sync` also fails whenever BrickWright changes one of the four shared
+interaction files (`transform-math`, `touch-gestures`, `box-selection`, `camera-pointer`):
+re-vendor with `node scripts/sync-editor-interaction.mjs <BrickWright checkout>` in CrispCAD and
+record a commit that is on BrickWright `main` in `docs/brickwright-provenance.json`. Checks: CrispCAD
 `npm run verify:brickwright` pointed at the BrickWright checkout (one case per document version,
 41 to the newest) and `verify:brickwright-sync`; BrickWright
 `node scripts/sync-cad-sdk.mjs <CrispCAD checkout> --check`, `npm run gen:cad-robots` then
@@ -2120,7 +2127,7 @@ the 58-body Feather board and the 23-body MPM3610 on the device (desktop worker 
 the exact-kernel guard if they are wrong. Done when the measured times and any changed limits are
 recorded.
 
-**Task 2. Direct menu entries for the version 51/52 features.**
+**Task 2. Direct menu entries for the version 51/52 features.** **Done 2026-12-08.**
 Mates, linked copies and datums are reachable only inside existing dialogs (File › Assemblies ›
 Groups and suppression…, and the exact assembly sheet). Add entries to `editor-menu.ts`: "Mates…"
 and "Linked copy" under Assemblies (opening the Assembly dialog on its Mates or Groups tab, or
@@ -2135,8 +2142,9 @@ Drawings and checks › "Add datum…" and "Add tolerance frame…", enabled by 
 `hasExactSheet` (the document has an exact assembly sheet), open the first such sheet with the
 datums panel open and picking once its exact layout is ready (`drawingPanel.open({sheetId,gdt})`).
 macOS menus regenerated; `tests/editor-menu.test.ts` and `tests/browser/editor-menu-assembly.spec.ts`
-(`ipad`, by touch, including the File menu scrolling to its last item). BrickWright sync (task 0)
-still to do.
+(`ipad`, by touch, including the File menu scrolling to its last item). BrickWright pins 12dc760
+(#2584): the four entries run from its CAD tab's File menu on desktop and iPad; checks in its
+`docs/CAD-EDITOR-INTEGRATION.md` note of 2026-12-08.
 
 **Task 3. Pick mate faces by tapping them in the 3D view.**
 Today the Mates tab lists faces (number, kind, area, normal). Reuse the exact face picking that
