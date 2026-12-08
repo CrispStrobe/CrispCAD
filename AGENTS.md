@@ -1,5 +1,8 @@
 # Project instructions
 
+- Where the work stands and what to do next: the "Handoff: state and next tasks" section of
+  docs/CRISPCAD-CONVERGENCE.md (the chain kernel lab → CrispCAD → BrickWright, the rules for new
+  document versions, and scoped tasks with their checks).
 - Keep this CAD implementation independent and BSD-3-Clause. New runtime dependencies
   must meet the owner's MIT/Apache/BSD-like license requirement, including their
   transitive/native/WASM dependency closure.

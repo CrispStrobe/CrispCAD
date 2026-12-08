@@ -1,6 +1,6 @@
 # CrispCAD convergence roadmap
 
-**Continuing this work? Start at [Handoff: state and next tasks (2026-11-29)](#handoff-state-and-next-tasks-2026-11-29).**
+**Continuing this work? Start at [Handoff: state and next tasks (2026-12-08)](#handoff-state-and-next-tasks-2026-12-08).**
 
 Started 2026-11-24. This plan brings together two lines of work:
 
@@ -815,7 +815,7 @@ and native volumes at lab `2566debd9` / `e6ff5d3fc`:
 
 ### Status on 2026-11-27
 
-(Superseded for planning by [Handoff: state and next tasks (2026-11-29)](#handoff-state-and-next-tasks-2026-11-29), which lists what is open and how to continue.)
+(Superseded for planning by [Handoff: state and next tasks (2026-12-08)](#handoff-state-and-next-tasks-2026-12-08), which lists what is open and how to continue.)
 
 (Since Phase 5.1, CrispCAD pins exact kernel 0.1.9, since the STEP body names 0.1.10; BrickWright was not synced.) The chain ran on exact kernel 0.1.7: lab `develop` 4bd3ee9c9, CrispCAD 68666ce, BrickWright
 fb1f4f93f (pinned to 68666ce). Every BrickWright browser check passes, including the CAD-off
@@ -2052,7 +2052,7 @@ Order: 5.1, 5.2 and 5.4 first (5.4 in the lab, alongside), then 6.1 with the dra
 work (hidden-line views from exact edges done 2026-11-27), then the rest of Phase 6 by demand
 (6.3, manufacturing checks, done 2026-11-27; 6.4, assemblies, done 2026-11-27; 6.5, smaller tools, done 2026-11-27).
 
-### Handoff: state and next tasks (2026-11-29)
+### Handoff: state and next tasks (2026-12-08)
 
 Phases 5 and 6 and item 7.1 are done; so are the follow-ups recorded above as document
 versions 51 (linked instances, mates, turning planetary carrier) and 52 (datums, geometric
@@ -2064,9 +2064,9 @@ continues: each task says what to build, where, how to check it and when it is d
 
 | Repo | State |
 |---|---|
-| crispcad-kernel-lab | Exact kernel `@crispcad/exact-kernel` 0.1.11 released (STEP product structure). No open work. |
-| CrispCAD | `main` at 1c21666; no open PRs or unmerged branches. Pins exact kernel 0.1.11. Highest document version 52 (`GDT_DRAWING_DOCUMENT_VERSION`); the next feature that saves new data takes **53**. The iPad app (build 19) was built from 1c21666 with `npm run ipad:archive` and installed with `npm run ipad:install` ([IPAD.md](IPAD.md)). |
-| BrickWright | `main` pins CrispCAD 0b577f63 (through the CrispBASIC lane). **Open: BrickWright PR #1877** (branch `chore/cad-sdk-1c21666`) moves the pin to 1c21666 (one telemetry fix). It was held so that `main` did not move under a large integration (#1855, now merged) and its follow-up lanes; see task 0. |
+| crispcad-kernel-lab | Exact kernel `@crispcad/exact-kernel` 0.1.11 released (STEP product structure), default branch `develop`. No open PRs. The branches with commits not on `develop` (`fix/*`, `polyfork/*`, `release`, `split/prune`, …, all from before 2026-11-24) came with the kernelCAD fork and are not ours to merge; the `work/exact-kernel-*` branches are fully merged and can be deleted. |
+| CrispCAD | `main` at 1c21666 plus documentation commits (no code change since); no open PRs; the only other branch, `exp/exact-kernel-smlib`, is fully merged. Pins exact kernel 0.1.11. Highest document version 52 (`GDT_DRAWING_DOCUMENT_VERSION`); the next feature that saves new data takes **53**. The iPad app (build 19) was built from 1c21666 with `npm run ipad:archive` and installed with `npm run ipad:install` ([IPAD.md](IPAD.md)). |
+| BrickWright | `main` pins CrispCAD 1c21666 (PR #1877, merged 2026-11-29 as 18e558eb), so it is current with CrispCAD. Nothing CAD-related is open there. |
 
 **Rules that hold for every task** (besides the repo's AGENTS.md)
 
@@ -2091,21 +2091,27 @@ continues: each task says what to build, where, how to check it and when it is d
   machine: rerun a failing file alone before calling it a failure, and say which was which.
 - After changes land in CrispCAD, sync BrickWright with the method of task 0.
 
-**Task 0. Land the BrickWright sync (PR #1877) and keep syncing.**
-BrickWright `main` is integrated by several sessions; coordinate before merging, and merge only
-when the integrator says `main` is free (the CrispBASIC follow-up lanes go first). Then, in a
-fresh BrickWright worktree of the PR branch: merge the current `main` in (conflicts can only be in
-`scripts/lib/cad-sdk-fetch-pins.mjs` and `overlay/scratch-gui/static/cad-sdk/manifest.json`;
-resolve by rerunning the sync, not by hand), and run, from BrickWright:
-`node scripts/sync-cad-sdk.mjs <CrispCAD checkout> --check`, `npm run gen:cad-robots:check`,
-`node --test test/cad-sdk-fetch-pins.test.mjs`, `npm run prove:pins` (its only failure on
-2026-11-29 was an unrelated i80386 font test whose python helper timed out under load: rerun it),
-then merge the PR. Done when BrickWright `main` pins 1c21666 (or later) and those checks pass.
-The full sync method for later CrispCAD commits is in BrickWright's
-`docs/CAD-EDITOR-INTEGRATION.md` (CrispCAD: `npm run build:brickwright-sdk`, `verify:brickwright`
-pointed at the BrickWright checkout, `verify:brickwright-sync`; BrickWright: the sync script,
-`gen:cad-robots`, `verify-built-cad-sdk`, the seven `scripts/verify-cad-editor.mjs` variants,
-and the build with `BW_ENABLE_CAD=0` checked with `--expect-absent`).
+**Task 0. Sync BrickWright after every CrispCAD change (recurring).**
+BrickWright `main` is integrated by several sessions at once: before merging there, check its open
+PRs and recent `main` history, and put the sync on its own branch and PR
+(`chore/cad-sdk-<CrispCAD short sha>`, cut from current `main`), merged when no large integration
+is running on `main`. In a BrickWright worktree, link dependencies with
+`node scripts/worktree-deps.mjs link` (never `npm install` in a worktree). The method, as in
+#1877 and the syncs before it (BrickWright's `docs/CAD-EDITOR-INTEGRATION.md` records each):
+in CrispCAD, `npm run build:brickwright-sdk`; in BrickWright,
+`node scripts/sync-cad-sdk.mjs <CrispCAD checkout>` (updates `overlay/scratch-gui/static/cad-sdk`,
+its `manifest.json` and the approved hashes in `scripts/lib/cad-sdk-fetch-pins.mjs`; on a merge
+conflict in those, rerun the sync rather than merging by hand). Checks: CrispCAD
+`npm run verify:brickwright` pointed at the BrickWright checkout (one case per document version,
+41 to the newest) and `verify:brickwright-sync`; BrickWright
+`node scripts/sync-cad-sdk.mjs <CrispCAD checkout> --check`, `npm run gen:cad-robots` then
+`gen:cad-robots:check`, `node --test test/cad-sdk-fetch-pins.test.mjs`, `npm run prove:pins`,
+`node scripts/verify-built-cad-sdk.mjs` after a build, the seven `scripts/verify-cad-editor.mjs`
+variants (default, `--sdk-only`, `--ipad`, `--shapes-ui`, `--sdk-only --shapes-ui`, `--robots`,
+`--robots --ipad`) and the build with `BW_ENABLE_CAD=0` checked with `--expect-absent`. Under
+load, `prove:pins` has failed only in an unrelated i80386 font test whose python helper timed
+out: rerun it alone. Done when BrickWright `main` pins the new CrispCAD commit with those checks
+passing, and a dated note in `docs/CAD-EDITOR-INTEGRATION.md` says so.
 
 **Task 1. Physical iPad measurement (Phase 7.3; needs the owner and a device).**
 Follow [heavy exact jobs on iPad](#heavy-exact-jobs-on-ipad-2026-11-26). Also time a STEP import of
