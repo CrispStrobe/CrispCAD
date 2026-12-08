@@ -376,8 +376,17 @@ and hatching stops at the exact outline.
 size. **Export drawing DXF** writes it as DXF R2000 or R12 (choose **DXF version**) in paper
 millimetres at 1:1: circles, arcs and (R2000) ellipses are real DXF entities, text is TEXT, and
 each line kind has its own layer and linetype. R12 has no ellipse; ellipses become polylines within
-0.01 mm. Parts list pages are in the PDF only. **Export drawing (PDF, SVG or DXF)…** in the editor
-menu opens a saved sheet (or a new exact one) with these buttons in view.
+0.01 mm. Parts list pages are in the PDF only. **Export drawing (PDF, SVG, DXF or DWG)…** in the
+editor menu opens a saved sheet (or a new exact one) with these buttons in view.
+
+**DWG.** **Export drawing DWG** writes the views page as an AutoCAD 2018 DWG (acad-ts, MIT, in the
+DWG worker) with what the DXF R2000 export writes: the same layers and linetypes, lines and
+polylines, circles, arcs, ellipses, text, and each dimension as a DIMENSION entity whose lines and
+text are its own block; the sheet's dimension style scales measured lengths by 1 / sheet scale, so a
+dimension measured again shows model millimetres. No independent MIT/BSD DWG reader is known, so
+the tests read the file back through acad-ts and compare it with the DXF export of the same sheet:
+the same entity kinds and counts, the same geometry, the same dimension blocks. The MCP tool and the
+command line do not write DWG.
 
 **Saved with the sheet.** An assembly sheet saved with exact edges keeps that choice and its
 automatic dimensions (document version 48), and **Export drawing set (PDF)** draws each sheet the

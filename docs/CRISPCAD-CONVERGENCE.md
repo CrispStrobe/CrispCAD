@@ -2230,13 +2230,30 @@ refusal on a moving base) and `tests/browser/planetary-simulation.spec.ts` (`ipa
 the carrier in the Simulate panel, and the sun and ring hinges read 3× and −1× the carrier).
 BrickWright pins fd498bd (#2601).
 
-**Task 6. DWG export of drawing sheets.**
+**Task 6. DWG export of drawing sheets.** ~~Done 2026-12-08.~~
 acad-ts 3.9.0 (MIT, already a dependency) writes the sketch DWG export (`encode-sketch-dwg.ts`).
 Write a sheet writer that maps the sheet layout's lines, arcs, ellipses, text and dimensions onto
 its `DwgWriter`, the way `drawing-dxf.ts` does for DXF, in a worker. Offer it next to PDF/SVG/DXF
 in Export drawing. No independent MIT/BSD DWG reader is known, so check by round trip through
 acad-ts and by comparing entity counts with the DXF export. Done when a sheet with views,
 dimensions and a datum exports as DWG and reads back with the same entities.
+
+*Done.* `packages/editor/src/drawing-dwg.ts` writes the views page as an AutoCAD 2018 (AC1032) DWG
+with acad-ts's `DwgWriter`, entity for entity as the DXF R2000 export: its layers and linetypes
+(now exported from `drawing-dxf.ts`), LINE/LWPOLYLINE, CIRCLE, ARC, ELLIPSE, TEXT, and each
+recorded dimension as a DIMENSION (linear, aligned, diameter, radius) whose lines and text form its
+own anonymous block, the text where the sheet put it. Instead of the DXF's per-dimension DIMLFAC
+override, one dimension style "Sheet" carries DIMLFAC = 1 / sheet scale. It runs in the existing DWG
+worker (`sketch-dwg.worker.ts`, request `sheet`), so acad-ts is bundled once; **Export drawing DWG**
+sits beside DXF in the Drawing sheet dialog, and the menu entry reads **Export drawing (PDF, SVG,
+DXF or DWG)…** (macOS menus regenerated). acad-ts names anonymous blocks by handle (`*D181`), not
+`*D1`. The MCP tool and the CLI do not write DWG (they would load acad-ts outside a worker).
+`tests/drawing-dwg.test.ts` (an exact sheet with nine automatic dimensions, a datum and a flatness
+frame, and a 2:1 sketch sheet with all four dimension kinds: read back through acad-ts, the same
+model-space entity counts, geometry and dimension blocks as the DXF read by acad-ts, measurements
+times DIMLFAC equal to the model values; a hand-made sheet with arcs both ways round, part ellipses,
+hidden and thread circles and the error layer) and `tests/browser/drawing-dwg.spec.ts` (`ipad`: the
+button exports an AC1032 file with the DXF download's entity counts). No document change.
 
 **Task 7. Datums and tolerances outside the dialog.**
 Add terminal, MCP and CLI commands to place and remove datums and tolerance frames on a saved

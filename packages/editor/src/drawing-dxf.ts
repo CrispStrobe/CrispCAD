@@ -30,13 +30,14 @@ export const DXF_VERSIONS:readonly DxfVersion[]=['R2000','R12'];
 /** How far a polyline standing in for an ellipse (R12) may be from it, in paper millimetres. */
 export const DXF_ELLIPSE_TOLERANCE=.01;
 
-type Layer={name:string;color:number;linetype:string;weight:number};
+export type DrawingLayer={name:string;color:number;linetype:string;weight:number};
+type Layer=DrawingLayer;
 /** Layers only some sheets have (cosmetic threads, unresolved datum or tolerance references): in the layer table only when used. */
-const extraLayers:Record<'thread'|'error',Layer>={
+export const extraLayers:Record<'thread'|'error',Layer>={
  thread:{name:'THREAD',color:4,linetype:'CONTINUOUS',weight:13},
  error:{name:'REFERENCE_ERRORS',color:1,linetype:'CONTINUOUS',weight:13},
 };
-const layers:Record<Exclude<DrawingPath['stroke'],'thread'|'error'>|'text',Layer>={
+export const layers:Record<Exclude<DrawingPath['stroke'],'thread'|'error'>|'text',Layer>={
  visible:{name:'VISIBLE',color:7,linetype:'CONTINUOUS',weight:25},
  section:{name:'SECTION',color:7,linetype:'CONTINUOUS',weight:25},
  hidden:{name:'HIDDEN',color:8,linetype:'DASHED',weight:13},
@@ -49,7 +50,7 @@ const layers:Record<Exclude<DrawingPath['stroke'],'thread'|'error'>|'text',Layer
  text:{name:'TEXT',color:7,linetype:'CONTINUOUS',weight:13},
 };
 /** Linetypes in paper millimetres (dashes positive, gaps negative), as the PDF draws them. */
-const linetypes:{name:string;description:string;pattern:number[]}[]=[
+export const linetypes:{name:string;description:string;pattern:number[]}[]=[
  {name:'DASHED',description:'Hidden __ __ __',pattern:[1.4,-.9]},
  {name:'DASHDOT',description:'Dash dot __ . __ .',pattern:[3.5,-1,.7,-1]},
 ];

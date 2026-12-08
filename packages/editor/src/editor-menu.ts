@@ -77,7 +77,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('assembly',1,'planetary-gear','Insert planetary gear set'),
  entry('drawing',0,'drawing','Assembly drawing…',{requires:'canDraw'}),
  entry('drawing',0,'drawing-exact','Assembly drawing from exact edges…',{requires:'canDraw',exact:true}),
- entry('drawing',0,'drawing-export','Export drawing (PDF, SVG or DXF)…',{requires:'canDraw'}),
+ entry('drawing',0,'drawing-export','Export drawing (PDF, SVG, DXF or DWG)…',{requires:'canDraw'}),
  entry('drawing',0,'add-datum','Add datum…',{requires:'hasExactSheet',hint:'Place a datum on a face or edge of the exact assembly sheet'}),
  entry('drawing',0,'add-tolerance','Add tolerance frame…',{requires:'hasExactSheet',hint:'Place a geometric tolerance frame on a face or edge of the exact assembly sheet'}),
  entry('drawing',1,'printability','Check printability…',{requires:'canExport'}),

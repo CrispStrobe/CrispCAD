@@ -13,6 +13,7 @@ import {exportDrawingPdf} from './drawing-pdf.js';
 import {svgEllipseArc} from './drawing-conic.js';
 import {exportDrawingSvg} from './drawing-svg.js';
 import {exportDrawingDxf} from './drawing-dxf.js';
+import {exportDrawingDwg} from './drawing-dwg-client.js';
 import type {DxfVersion} from './drawing-dxf.js';
 
 const element=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{
@@ -239,6 +240,8 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
    const svgButton=element('button',t('Export drawing SVG')),dxfButton=element('button',t('Export drawing DXF'));
    svgButton.title=t('The drawing views as an SVG file in millimetres, at actual size.');
    dxfButton.title=t('The drawing views as a DXF file in paper millimetres: arcs, circles and ellipses as DXF entities, one layer per line type.');
+   const dwgButton=element('button',t('Export drawing DWG'));
+   dwgButton.title=t('The drawing views as a DWG file (AutoCAD 2018) in paper millimetres, with the DXF export\'s layers, entities and dimensions.');
    const dxfVersion=element('select');
    dxfVersion.add(new Option(t('DXF R2000 (ellipses as ELLIPSE)'),'R2000'));
    dxfVersion.add(new Option(t('DXF R12 (ellipses as polylines)'),'R12'));
@@ -247,7 +250,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
    const remove=element('button',t('Remove drawing sheet'));
    footer.append(status);
    if(saved)footer.append(remove);
-   if(onExport)footer.append(pdf,svgButton,dxfButton);
+   if(onExport)footer.append(pdf,svgButton,dxfButton,dwgButton);
    footer.append(save);
    const body=element('div');body.className='drawing-body';body.append(preview,form);
    dialog.append(heading,body,footer);
@@ -409,7 +412,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
     preview.replaceChildren();layout=undefined;pages=[];status.textContent='';
     edgeControls?.refresh();gdtControls?.refresh();
     previewPage.disabled=true;
-    save.disabled=pdf.disabled=svgButton.disabled=dxfButton.disabled=true;
+    save.disabled=pdf.disabled=svgButton.disabled=dxfButton.disabled=dwgButton.disabled=true;
     const ticket=++renderTicket,current=session.state.document;
     const show=(draft:DrawingInputs,projection?:AssemblyProjection)=>{
      if(projection){
@@ -430,7 +433,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
      showPreview();
      edgeControls?.refresh();gdtControls?.refresh();
      save.disabled=false;
-     pdf.disabled=svgButton.disabled=dxfButton.disabled=!!layout.annotationIssues.length;
+     pdf.disabled=svgButton.disabled=dxfButton.disabled=dwgButton.disabled=!!layout.annotationIssues.length;
      status.textContent=layout.annotationIssues.length?t('Repair or remove unavailable drawing dimensions before exporting.'):'';
      gdtControls?.refresh();gdtControls?.startPending();
     };
@@ -520,15 +523,17 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
     catch(error){if(dialog.open)status.textContent=error instanceof Error?error.message:String(error);}
     finally{pdf.disabled=!layout||!!layout.annotationIssues.length;}
    };
-   const exportFile=async(button:HTMLButtonElement,make:(page:DrawingLayout,title:string)=>CadFile)=>{
+   const exportFile=async(button:HTMLButtonElement,make:(page:DrawingLayout,title:string)=>CadFile|Promise<CadFile>)=>{
     if(!layout||layout.annotationIssues.length||!onExport)return;
     button.disabled=true;
-    try{await onExport(make(layout,read().title));}
+    try{await onExport(await make(layout,read().title));}
     catch(error){if(dialog.open)status.textContent=error instanceof Error?error.message:String(error);}
     finally{button.disabled=!layout||!!layout.annotationIssues.length;}
    };
    svgButton.onclick=()=>exportFile(svgButton,exportDrawingSvg);
    dxfButton.onclick=()=>exportFile(dxfButton,(page,title)=>exportDrawingDxf(page,title,dxfVersion.value as DxfVersion));
+   // DWG is written in a worker; closing the dialog abandons it.
+   dwgButton.onclick=()=>{const writing=new AbortController();dialog.addEventListener('close',()=>writing.abort(new Error(t('DWG export was cancelled.'))),{once:true});return exportFile(dwgButton,(page,title)=>exportDrawingDwg(page,title,writing.signal));};
    const edgeControls=assembly?mountAssemblyEdgeControls(edgePanel,preview,status,edgeDimensions,curveDimensions,
     ()=>session.state.document,()=>layout,()=>{previewPage.value='0';showPreview();},render):undefined;
    const gdtControls=assembly?mountDrawingGdtControls(gdtPanel,preview,status,datums,tolerances,

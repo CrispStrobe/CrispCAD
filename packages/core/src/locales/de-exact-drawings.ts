@@ -52,7 +52,7 @@ export const messages:Record<string,string>={
  'DXF R2000 (ellipses as ELLIPSE)':'DXF R2000 (Ellipsen als ELLIPSE)',
  'DXF R12 (ellipses as polylines)':'DXF R12 (Ellipsen als Polylinien)',
  'Drawing sheet, 1 unit = 1 mm on paper. Print at actual size (100%).':'Zeichnungsblatt, 1 Einheit = 1 mm auf dem Papier. In Originalgröße (100 %) drucken.',
- 'Export drawing (PDF, SVG or DXF)…':'Zeichnung exportieren (PDF, SVG oder DXF)…',
+ 'Export drawing (PDF, SVG, DXF or DWG)…':'Zeichnung exportieren (PDF, SVG, DXF oder DWG)…',
  'Several drawing sheets are called {0}; give its id.':'Mehrere Zeichnungsblätter heißen {0}; geben Sie die ID an.',
  'No drawing sheet {0}. Saved sheets: {1}':'Kein Zeichnungsblatt {0}. Gespeicherte Blätter: {1}',
  'Choose a drawing scale: {0}':'Wählen Sie einen Zeichnungsmaßstab: {0}',
