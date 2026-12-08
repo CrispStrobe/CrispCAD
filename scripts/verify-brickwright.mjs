@@ -228,4 +228,41 @@ try {
  const v52Faces = new Set((await faces(v52)).map(face => face.name));
  assert.ok(v52Faces.has(topFace) && v52Faces.has(boreFace), 'the datum faces resolve on the loaded model');
  console.log('PASS: document version 52 (2 datums and 2 tolerance frames on exact faces, by stable name) survives the real Brickwright SB3 writer and loader unchanged, parses with this SDK, leaves the model unchanged and still resolves on the exact B-rep.');
+ // Document version 53 (more mate kinds, limits, a grounded body): the drilled plate stays put; a rod
+ // sits in its bore by an edge-coincident mate between circles, a roller lies on it (tangent), a
+ // wedge stands at 30° to it, two tabs are mirrored in its side face, and a lid keeps 2 to 6 mm
+ // above it. The loaded document keeps the mates and the grounded body, and they still hold.
+ const kinds = createCadSession(createDocument('Mate kinds'), { kernels });
+ const base53 = kinds.add({ kind: 'box', size: [40, 40, 10] }, { name: 'Plate', transform: { ...identityTransform(), position: [0, 0, 5] } });
+ const hole53 = kinds.add({ kind: 'cylinder', radius: 3, height: 20, segments: 48 }, { name: 'Bore', transform: { ...identityTransform(), position: [10, 10, 5] } });
+ kinds.combine('subtract', [base53, hole53]); const plate53 = kinds.state.document.roots[0];
+ const place = (position, rotation = [0, 0, 0]) => ({ ...identityTransform(), position, rotation });
+ const rod53 = kinds.add({ kind: 'cylinder', radius: 3, height: 16, segments: 48 }, { name: 'Rod', transform: place([-50, 0, 8], [40, 0, 0]) });
+ const roller = kinds.add({ kind: 'cylinder', radius: 4, height: 10, segments: 48 }, { name: 'Roller', transform: place([0, 60, 20], [0, 30, 0]) });
+ const wedge = kinds.add({ kind: 'box', size: [20, 10, 5] }, { name: 'Wedge', transform: place([60, 0, 2.5]) });
+ const tabL = kinds.add({ kind: 'box', size: [6, 6, 6] }, { name: 'Tab L', transform: place([-40, -40, 3], [0, 0, 10]) });
+ const tabR = kinds.add({ kind: 'box', size: [6, 6, 6] }, { name: 'Tab R', transform: place([50, -40, 3]) });
+ const lid53 = kinds.add({ kind: 'box', size: [30, 30, 3] }, { name: 'Lid', transform: place([0, 0, 40]) });
+ const kindsRunner = createCommandRunner(kinds, { exact: exactHost });
+ const geometry = async id => (await exactHost.run({ operation: 'faces', document: kinds.state.document, bodies: [id] })).bodies[0];
+ const faceNo = async (id, test) => (await geometry(id)).faces.findIndex(test) + 1;
+ const plane = n => f => f.surface === 'plane' && n.every((v, i) => Math.abs(f.normal[i] - v) < 1e-9);
+ const plateTop = await faceNo(plate53, f => plane([0, 0, 1])(f) && Math.abs(f.point[2] - 10) < 1e-9);
+ await kindsRunner.runAsync(`mate ground ${plate53}`);
+ const holeEdge = (await geometry(plate53)).edges.find(e => e.curve === 'circle' && Math.abs(e.point[2] - 10) < 1e-9);
+ const rodEdge = (await geometry(rod53)).edges.find(e => e.curve === 'circle');
+ await kindsRunner.runAsync(`mate edge-coincident ${plate53} ${holeEdge.number} ${rod53} ${rodEdge.name}`);
+ await kindsRunner.runAsync(`mate tangent ${plate53} ${plateTop} ${roller} ${await faceNo(roller, f => f.surface === 'cylinder')}`);
+ await kindsRunner.runAsync(`mate angle 30 ${plate53} ${plateTop} ${wedge} ${await faceNo(wedge, plane([0, 0, 1]))}`);
+ await kindsRunner.runAsync(`mate symmetric ${tabL} ${await faceNo(tabL, f => f.surface === 'plane' && f.normal[0] > .9)} ${tabR} ${await faceNo(tabR, plane([-1, 0, 0]))} ${plate53} ${await faceNo(plate53, plane([1, 0, 0]))}`);
+ await kindsRunner.runAsync(`mate distance 2..6 ${plate53} ${plateTop} ${lid53} ${await faceNo(lid53, plane([0, 0, -1]))}`);
+ const v53 = await roundTrip(kinds, 53);
+ assert.deepEqual(v53.assembly.mates, kinds.state.document.assembly.mates); assert.deepEqual(v53.assembly.grounded, [plate53]);
+ assert.deepEqual(v53.assembly.mates.map(mate => mate.kind), ['edge-coincident', 'tangent', 'angle', 'symmetric', 'distance']);
+ assert.deepEqual(v53.nodes[plate53].transform, identityTransform(), 'the grounded plate stayed');
+ const shown53 = new Map(manifold.evaluate(v53).bodies.map(body => [body.id, body.bounds]));
+ const rodBox53 = shown53.get(rod53); assert.ok(Math.abs((rodBox53.min[0] + rodBox53.max[0]) / 2 - 10) < 1e-5 && Math.abs((rodBox53.min[1] + rodBox53.max[1]) / 2 - 10) < 1e-5, 'the rod is in the bore');
+ assert.ok(Math.abs(shown53.get(lid53).min[2] - 16) < 1e-6, `the lid is 6 mm above the plate (${shown53.get(lid53).min[2]})`);
+ assert.match((await createCommandRunner(createCadSession(v53, { kernels }), { exact: exactHost }).runAsync('mate solve')).output, /5 mates hold; 0 bodies moved/);
+ console.log('PASS: document version 53 (an edge-coincident, a tangent, an angle, a symmetric and a limited distance mate, and a grounded body) survives the real Brickwright SB3 writer and loader unchanged, parses with this SDK and keeps the mates satisfied around the grounded body.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }

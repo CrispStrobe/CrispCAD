@@ -14,9 +14,10 @@ import {PLANETARY_FIXED,createPlanetaryDocument,planetaryLayout} from './planeta
 import type {PlanetaryFixed,PlanetaryOptions} from './planetary.js';
 import {newId} from './document.js';
 import type {CadJoint} from './physics.js';
-import {MATE_KINDS,formatMateFaces,formatMateSolution,listMates,mateLabel,solveMates} from './mates.js';
+import {MATE_KINDS,formatMateFaces,formatMateSolution,listMates,matedBodies,mateLabel,mateSideName,solveMates} from './mates.js';
 import type {AssemblyMate,MateBodyFaces,MateKind} from './mates.js';
 import type {ExactCommandHost} from './exact-commands.js';
+import {formatEdgeReference,parseEdgeReference} from './exact-edge-references.js';
 
 /** What assembly commands need from their host beyond the session: evaluated body bounds (for
  * `explode auto`) and the mechanism check (Manifold, in the geometry worker or thread). */
@@ -34,7 +35,6 @@ export interface AssemblyCommand {
  edits:boolean;
 }
 export const ASSEMBLY_COMMANDS=['group','ungroup','groups','suppress','unsuppress','config','explode','mechanism','planetary','instance','unlink','mate'] as const;
-const matedBodies=(mates:readonly AssemblyMate[])=>[...new Set(mates.flatMap(m=>[m.a.body,m.b.body]))];
 /** The named faces of bodies, from the exact kernel (mates need it). */
 async function mateFaces(doc:CadDocument,ids:readonly string[],exact:ExactCommandHost|undefined,signal?:AbortSignal):Promise<MateBodyFaces[]>{
  if(!exact)throw new Error(t('Mates use the exact kernel to find faces; run them in the editor, over MCP or in the CLI.'));
@@ -228,33 +228,60 @@ export function parseAssemblyCommand(session:CadSession,name:string,tail:string)
     return formatMateSolution(s.state.document,list,solution);
    }};
   }
-  // mate coincident|concentric A faceA B faceB [aligned] | mate distance <mm> A faceA B faceB [aligned]
-  const usage=()=>new Error(t('Usage: mate coincident|concentric "A" <face> "B" <face> [aligned] | mate distance <mm> "A" <face> "B" <face> [aligned] | mate faces "body" | mate solve | mate delete <number>'));
+  if(action==='ground'){
+   // mate ground: list; mate ground "A" ["B" …]: these bodies stay in place; mate ground none: automatic.
+   if(tokens.length===1)return {invocation:'mate ground',edits:false,run:s=>{const g=s.state.document.assembly?.grounded??[];return g.length?t`Grounded: ${g.map(id=>s.state.document.nodes[id].name).join(', ')}.`:t('No grounded bodies: each set of mated bodies keeps the first body of its first mate in place.');}};
+   const none=tokens.length===2&&lower[1]==='none',ids=none?[]:bodiesFrom(session,tokens.slice(1));
+   return {invocation:none?'mate ground none':`mate ground ${ids.map(quote).join(' ')}`,edits:true,run:s=>{
+    s.setGroundedBodies(ids);
+    return ids.length?t`Grounded: ${ids.map(id=>s.state.document.nodes[id].name).join(', ')}. The mates keep them in place from now on; nothing was moved.`:t('No grounded bodies: each set of mated bodies keeps the first body of its first mate in place.');
+   }};
+  }
+  // mate coincident|concentric|tangent A faceA B faceB [aligned] | mate distance <mm>|<min>..<max> A faceA B faceB [aligned]
+  // | mate angle <degrees>|<min>..<max> A faceA B faceB | mate edge-coincident A edgeA B edgeB | mate symmetric A faceA B faceB C planeC
+  const usage=()=>new Error(t('Usage: mate coincident|concentric|tangent "A" <face> "B" <face> [aligned] | mate distance <mm>|<min>..<max> "A" <face> "B" <face> [aligned] | mate angle <degrees>|<min>..<max> "A" <face> "B" <face> | mate edge-coincident "A" <edge> "B" <edge> | mate symmetric "A" <face> "B" <face> "plane body" <face> | mate faces "body" | mate ground "body" | mate solve | mate delete <number>'));
   if(!(MATE_KINDS as readonly string[]).includes(action))throw usage();
-  const kind=action as MateKind;let at=1,distance:number|undefined;
-  if(kind==='distance'){distance=commandNumber(words[at++]??'');if(!(Math.abs(distance)<=100000))throw new Error(t('only a distance mate has a distance (at most 100000 mm)'));}
-  const rest=tokens.slice(at),aligned=rest.length===5&&rest[4].value.toLowerCase()==='aligned';
-  if(rest.length!==(aligned?5:4))throw usage();
-  if(aligned&&kind==='concentric')throw new Error(t('only planar mates can be aligned'));
+  const kind=action as MateKind;let at=1,value:number|undefined,limit:{min:number;max:number}|undefined;
+  if(kind==='distance'||kind==='angle'){
+   const text=words[at++]??'',range=/^(.+?)\.\.(.+)$/.exec(text);
+   if(range)limit={min:commandNumber(range[1]),max:commandNumber(range[2])};else value=commandNumber(text);
+   if(kind==='distance'&&!(limit?Math.abs(limit.min)<=100000&&Math.abs(limit.max)<=100000:Math.abs(value!)<=100000))throw new Error(t('only a distance mate has a distance (at most 100000 mm)'));
+   if(kind==='angle'&&!limit&&!(value!>0&&value!<180))throw new Error(t('only an angle mate has an angle (more than 0° and less than 180°)'));
+   if(limit&&!(limit.min<=limit.max&&(kind!=='angle'||limit.min>=0&&limit.max<=180)))throw new Error(t('a limit has a least and a greatest value, the least first (angles from 0° to 180°)'));
+  }
+  const rest=tokens.slice(at),sides=kind==='symmetric'?6:4,aligned=rest.length===sides+1&&rest[sides].value.toLowerCase()==='aligned';
+  if(rest.length!==(aligned?sides+1:sides))throw usage();
+  if(aligned&&!(kind==='coincident'||kind==='distance'))throw new Error(t('only planar mates can be aligned'));
   const [bodyA]=bodiesFrom(session,rest.slice(0,1)),[bodyB]=bodiesFrom(session,rest.slice(2,3)),faceA=rest[1].value,faceB=rest[3].value;
+  const [bodyC]=kind==='symmetric'?bodiesFrom(session,rest.slice(4,5)):[],faceC=kind==='symmetric'?rest[5].value:'';
   if(bodyA===bodyB)throw new Error(t('a mate joins two different bodies'));
-  const given=`mate ${kind}${distance!==undefined?` ${num(distance)}`:''} ${quote(bodyA)} ${quote(faceA)} ${quote(bodyB)} ${quote(faceB)}${aligned?' aligned':''}`;
-  const command:AssemblyCommand={invocation:given,edits:true,async:true,run:async(s,_host,signal,record,exact)=>{
+  const valueText=limit?` ${num(limit.min)}..${num(limit.max)}`:value!==undefined?` ${num(value)}`:'';
+  const line=(a:string,b:string,c:string)=>`mate ${kind}${valueText} ${quote(bodyA)} ${quote(a)} ${quote(bodyB)} ${quote(b)}${kind==='symmetric'?` ${quote(bodyC)} ${quote(c)}`:''}${aligned?' aligned':''}`;
+  const command:AssemblyCommand={invocation:line(faceA,faceB,faceC),edits:true,async:true,run:async(s,_host,signal,record,exact)=>{
    const before=s.state.revision,current=s.state.document,list=current.assembly?.mates??[];
-   const found=await mateFaces(current,[...new Set([...matedBodies(list),bodyA,bodyB])],exact,signal);
+   const found=await mateFaces(current,[...new Set([...matedBodies(list),bodyA,bodyB,...(bodyC?[bodyC]:[])])],exact,signal);
    const pick=(body:string,face:string)=>{
     const faces=found.find(b=>b.id===body)!.faces;
     if(/^\d+$/.test(face)){const f=faces[Number(face)-1];if(!f)throw new Error(t`${current.nodes[body].name} has no face ${face}; list its faces with mate faces.`);return f.name;}
     if(!faces.some(f=>f.name===face))throw new Error(t`${current.nodes[body].name} has no face ${face}; list its faces with mate faces.`);
     return face;
    };
-   const mate:AssemblyMate={id:newId(),kind,a:{body:bodyA,face:pick(bodyA,faceA)},b:{body:bodyB,face:pick(bodyB,faceB)},...(distance!==undefined?{distance}:{}),...(aligned?{aligned:true as const}:{})};
+   // An edge: its number in the edges command's list, or its reference faceA+faceB.
+   const pickEdge=(body:string,edge:string)=>{
+    const edges=found.find(b=>b.id===body)!.edges??[];
+    const hit=/^\d+$/.test(edge)?edges.find(e=>e.number===Number(edge)):(()=>{let name:string;try{name=formatEdgeReference(parseEdgeReference(edge));}catch{return undefined;}return edges.find(e=>e.name===name);})();
+    if(!hit)throw new Error(t`${current.nodes[body].name} has no edge ${edge} that is a line or a circle; list its edges with edges.`);
+    return hit.name;
+   };
+   const side=(body:string,name:string)=>kind==='edge-coincident'?{body,edge:pickEdge(body,name)}:{body,face:pick(body,name)};
+   const mate:AssemblyMate={id:newId(),kind,a:side(bodyA,faceA),b:side(bodyB,faceB),...(kind==='symmetric'?{plane:{body:bodyC,face:pick(bodyC,faceC)}}:{}),
+    ...(value!==undefined?kind==='angle'?{angle:value}:{distance:value}:{}),...(limit??{}),...(aligned?{aligned:true as const}:{})};
    const next=[...list,mate],solution=solveMates(current,next,found);
    if(s.state.revision!==before)throw new Error(t('The model changed while the mates were solved. Run the mate command again.'));
-   const line=`mate ${kind}${distance!==undefined?` ${num(distance)}`:''} ${quote(bodyA)} ${quote(mate.a.face)} ${quote(bodyB)} ${quote(mate.b.face)}${aligned?' aligned':''}`;
-   // The canonical form names the faces, so a replay finds the same faces whatever their numbers.
-   command.invocation=line;
-   (record??((_line,commit)=>commit()))(line,()=>s.setMates('Add mate',next,solution.placements));
+   // The canonical form names the faces and edges, so a replay finds the same ones whatever their numbers.
+   const canonical=line(mateSideName(mate.a),mateSideName(mate.b),mate.plane?.face??'');
+   command.invocation=canonical;
+   (record??((_line,commit)=>commit()))(canonical,()=>s.setMates('Add mate',next,solution.placements));
    return formatMateSolution(s.state.document,next,solution);
   }};
   return command;

@@ -38,14 +38,14 @@ import {exactBodyNode} from './exact-body.js';
 import type {ExactBodyData} from './exact-body.js';
 import type {ExactFeature,ExactFeatureDisplay,ExactFeatureSettings} from './exact-feature.js';
 import {INSTANCE_DOCUMENT_VERSION,MAX_INSTANCES,materializeInstance,retargetedPlacement} from './instances.js';
-import {MATE_DOCUMENT_VERSION,remapMateFaces} from './mates.js';
+import {MATE_KINDS_DOCUMENT_VERSION,copiedMates,mateDocumentVersion,remapMateFaces} from './mates.js';
 import type {AssemblyMate} from './mates.js';
 function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,existing:readonly CadJoint[]):CadJoint[]{const result:CadJoint[]=[];for(const joint of joints){const next={...structuredClone(joint),id:newId(),bodyA:ids.get(joint.bodyA)!,bodyB:ids.get(joint.bodyB)!};if(next.control&&[...existing,...result].some(j=>j.control?.port===next.control!.port))next.control={port:allocateMotorPort([...existing,...result])};result.push(next);}
  // Gear meshes follow their copied partner; a partner outside the copy is dropped.
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51){
+function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -227,9 +227,8 @@ function insertFragment(d:CadDocument,source:CadDocument,placeRoot:(root:SolidNo
         }
         // Mates come along with both their bodies (renumbered, face names following the copies).
         if(source.assembly?.mates?.length){
-          const a=d.assembly??{version:1 as const},face=(name:string)=>name.replace(/(^|\/)([a-zA-Z0-9][a-zA-Z0-9_-]{0,95})(?=[#:])/g,(_,lead:string,key:string)=>lead+(ids.get(key)??key));
-          const mates=source.assembly.mates.map(m=>({...structuredClone(m),id:newId(),a:{body:ids.get(m.a.body)!,face:face(m.a.face)},b:{body:ids.get(m.b.body)!,face:face(m.b.face)}}));
-          d.assembly={...a,mates:[...(a.mates??[]),...mates]};
+          const a=d.assembly??{version:1 as const};
+          d.assembly={...a,mates:[...(a.mates??[]),...copiedMates(source.assembly.mates,ids,newId)]};
         }
         
  return roots;
@@ -569,7 +568,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
      * in one Undo step. */
     setMates(title:string,mates:readonly AssemblyMate[],placements:readonly {id:string;transform:Transform}[]=[]){
       commit(title,d=>{
-        if(mates.length)upgradeModelFeatures(d,MATE_DOCUMENT_VERSION);
+        if(mates.length)upgradeModelFeatures(d,mateDocumentVersion(mates));
         const a=assemblyOf(d),next:AssemblyDesign={...a};
         if(mates.length)next.mates=structuredClone([...mates]);else delete next.mates;
         d.assembly=next;
@@ -577,6 +576,17 @@ export function createCadSession(initial: CadDocument = createDocument(), option
           if(!d.roots.includes(id))throw new Error(t('Object does not exist'));
           const moved={...d.nodes[id],transform:structuredClone(transform)};assertDrivenEdit(d,moved);d.nodes[id]=moved;
         }
+      });
+    },
+    /** Sets the bodies the mates never move (document version 53). With none, each connected set
+     * of mated bodies keeps the first body of its first mate in place, as before. Moves nothing. */
+    setGroundedBodies(ids:readonly string[]){
+      commit('Ground bodies',d=>{
+        const chosen=[...new Set(ids)];
+        if(chosen.some(id=>!d.roots.includes(id)))throw new Error(t('Object does not exist'));
+        const a=assemblyOf(d),next:AssemblyDesign={...a};
+        if(chosen.length){upgradeModelFeatures(d,MATE_KINDS_DOCUMENT_VERSION);next.grounded=chosen;}else delete next.grounded;
+        d.assembly=next;
       });
     },
     /** Dissolves a group: its bodies and subgroups move to its parent (or the top level). */

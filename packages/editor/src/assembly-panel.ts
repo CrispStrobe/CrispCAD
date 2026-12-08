@@ -5,7 +5,7 @@
 // Touch first: selects, number fields, sliders and 44 px buttons, so it works on an iPad without a
 // keyboard. Names are edited in place (no browser prompt). Document version 51 adds linked instances
 // (Groups tab) and mates between faces (Mates tab; the exact kernel names the faces).
-import {MATE_KINDS,MateError,createPlanetaryDocument,explodeOffsets,formatMateSolution,formatMechanismReport,groupBodies,listJoints,mateLabel,mechanismPose,newId,planExplodedView,planMechanism,solveMates,t} from '@brickwright/cad-core';
+import {MATE_KINDS,MateError,createPlanetaryDocument,explodeOffsets,formatMateSolution,formatMechanismReport,groupBodies,listJoints,matedBodies,mateLabel,mateValue,mechanismPose,newId,planExplodedView,planMechanism,solveMates,t} from '@brickwright/cad-core';
 import type {AssemblyMate,CadDocument,CadSession,ExplodeBodyBounds,MateBodyFaces,MateFace,MateKind,MechanismReport,MechanismSettings,RigidMotion,Vec3} from '@brickwright/cad-core';
 import type {FaceHit,PickableFaces} from './viewport-face-pick.js';
 
@@ -222,28 +222,49 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
   const d=doc(),mates=d.assembly?.mates??[];
   const list=el('ul','assembly-list');
   mates.forEach(m=>{const li=el('li','assembly-row');li.dataset.mate=m.id;
-   li.append(el('span','',`${mateLabel(mates,m)}${m.kind==='distance'?` ${+m.distance!.toFixed(4)} mm`:''}${m.aligned?t(' (aligned)'):''}: ${name(m.a.body)} – ${name(m.b.body)}`),button(t('Delete'),()=>attempt(()=>{session.setMates('Delete mate',mates.filter(x=>x!==m));return t`Deleted ${mateLabel(mates,m)}; the bodies stay where they are.`;})));
+   li.append(el('span','',`${mateLabel(mates,m)}${mateValue(m)?` ${mateValue(m)}`:''}${m.aligned?t(' (aligned)'):''}: ${name(m.a.body)} – ${name(m.b.body)}${m.plane?t` about ${name(m.plane.body)}`:''}`),button(t('Delete'),()=>attempt(()=>{session.setMates('Delete mate',mates.filter(x=>x!==m));return t`Deleted ${mateLabel(mates,m)}; the bodies stay where they are.`;})));
    list.append(li);});
   if(!mates.length)list.append(el('li','assembly-hint',t('No mates yet.')));
   if(!host.faces){body.append(list,el('p','assembly-hint',t('Mates need the exact kernel, which this host does not provide.')));return;}
   const roots=d.roots.filter(id=>!d.nodes[id].reference&&d.nodes[id].role!=='hole');
   const labelled=(text:string,input:HTMLElement)=>{const l=el('label','',text);l.append(input);return l;};
+  const number=(label:string,value:string)=>{const i=el('input');i.type='number';i.step='any';i.inputMode='decimal';i.value=value;i.setAttribute('aria-label',label);return i;};
   const kind=el('select');kind.setAttribute('aria-label',t('Mate'));for(const k of MATE_KINDS){const o=el('option','',t(k));o.value=k;kind.append(o);}
-  const distance=el('input');distance.type='number';distance.step='any';distance.inputMode='decimal';distance.value='0';distance.setAttribute('aria-label',t('Distance (mm)'));
+  const distance=number(t('Distance (mm)'),'0'),angle=number(t('Angle (°)'),'90'),least=number(t('Least'),'0'),greatest=number(t('Greatest'),'10');
   const aligned=el('input');aligned.type='checkbox';aligned.setAttribute('aria-label',t('Aligned'));
-  const sides=(['a','b'] as const).map(side=>{
-   const bodySelect=el('select');bodySelect.setAttribute('aria-label',side==='a'?t('First body'):t('Second body'));bodySelect.dataset.side=side;
+  const limited=el('input');limited.type='checkbox';limited.setAttribute('aria-label',t('Limit'));
+  const edges=()=>kind.value==='edge-coincident';
+  const sides=(['a','b','plane'] as const).map(side=>{
+   const bodyLabel=side==='a'?t('First body'):side==='b'?t('Second body'):t('Mirror plane body');
+   const bodySelect=el('select');bodySelect.setAttribute('aria-label',bodyLabel);bodySelect.dataset.side=side;
    for(const id of roots){const o=el('option','',name(id));o.value=id;bodySelect.append(o);}
    const selected=session.state.selection.filter(id=>roots.includes(id));
-   bodySelect.value=mateChoice[side]?.body??(side==='a'?selected[0]:selected[1])??roots[side==='a'?0:Math.min(1,roots.length-1)]??'';
-   const faceSelect=el('select');faceSelect.setAttribute('aria-label',side==='a'?t('First face'):t('Second face'));faceSelect.dataset.side=side;
-   const fill=()=>{faceSelect.replaceChildren();const faces=mateFaces?.find(b=>b.id===bodySelect.value)?.faces??[];
-    faces.forEach((f,i)=>{const o=el('option','',`${i+1}: ${t(f.surface)} · ${+f.area.toFixed(1)} mm² · ${f.axis?'⊙':`↑ ${f.normal.map(v=>+v.toFixed(2)).join(', ')}`}`);o.value=f.name;faceSelect.append(o);});
-    faceSelect.disabled=!faces.length;
-    const chosen=mateChoice[side];if(chosen?.body===bodySelect.value&&faces.some(f=>f.name===chosen.face))faceSelect.value=chosen.face;};
+   const chosen=side==='plane'?undefined:mateChoice[side];
+   bodySelect.value=chosen?.body??(side==='a'?selected[0]:side==='b'?selected[1]:selected[2])??roots[side==='a'?0:side==='b'?Math.min(1,roots.length-1):Math.min(2,roots.length-1)]??'';
+   const faceSelect=el('select');faceSelect.dataset.side=side;
+   const bodyField=labelled(bodyLabel,bodySelect),faceText=document.createTextNode(''),faceField=el('label');faceField.append(faceText,faceSelect);
+   // Faces, or the body's lines and circles for an edge-coincident mate.
+   const fill=()=>{
+    const onEdges=edges()&&side!=='plane',label=side==='plane'?t('Mirror plane face'):onEdges?(side==='a'?t('First edge'):t('Second edge')):(side==='a'?t('First face'):t('Second face'));
+    faceSelect.setAttribute('aria-label',label);faceText.textContent=label;
+    faceSelect.replaceChildren();const body=mateFaces?.find(b=>b.id===bodySelect.value);
+    if(onEdges)for(const e of body?.edges??[]){const o=el('option','',`${e.number}: ${t(e.curve)} · ${+e.length.toFixed(1)} mm${e.radius!==undefined?` · r ${+e.radius.toFixed(2)}`:''}`);o.value=e.name;faceSelect.append(o);}
+    else (body?.faces??[]).forEach((f,i)=>{const o=el('option','',`${i+1}: ${t(f.surface)} · ${+f.area.toFixed(1)} mm² · ${f.axis?'⊙':`↑ ${f.normal.map(v=>+v.toFixed(2)).join(', ')}`}`);o.value=f.name;faceSelect.append(o);});
+    faceSelect.disabled=!faceSelect.options.length;
+    if(!onEdges&&chosen?.body===bodySelect.value&&body?.faces.some(f=>f.name===chosen.face))faceSelect.value=chosen.face;};
    bodySelect.onchange=fill;fill();
-   return {bodySelect,faceSelect,fill};
+   return {bodySelect,faceSelect,fill,fields:[bodyField,faceField]};
   });
+  // Show what the chosen kind needs: a distance or an angle (or a limit), the mirror plane, Aligned.
+  const fields={distance:labelled(t('Distance (mm)'),distance),angle:labelled(t('Angle (°)'),angle),limit:labelled(t('Limit'),limited),least:labelled(t('Least'),least),greatest:labelled(t('Greatest'),greatest),aligned:labelled(t('Aligned'),aligned)};
+  const shown=()=>{
+   const k=kind.value as MateKind,valued=k==='distance'||k==='angle',range=valued&&limited.checked;
+   fields.distance.hidden=k!=='distance'||range;fields.angle.hidden=k!=='angle'||range;fields.limit.hidden=!valued;
+   fields.least.hidden=fields.greatest.hidden=!range;fields.aligned.hidden=!(k==='coincident'||k==='distance');
+   for(const f of sides[2].fields)f.hidden=k!=='symmetric';
+   for(const s of sides)s.fill();
+  };
+  kind.onchange=limited.onchange=shown;
   const load=button(t('Load faces'),()=>void (async()=>{
    mateBusy?.abort();mateBusy=new AbortController();load.disabled=true;report(t('Reading faces from the exact kernel…'));
    try{mateFaces=await host.faces!(doc(),roots.slice(0,64),mateBusy.signal);for(const s of sides)s.fill();report(t`${mateFaces.length} bodies: choose a face of each.`);}
@@ -260,7 +281,7 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
   })());
   inView.hidden=!host.pickFaces;
   const solveWith=async(next:AssemblyMate[],title:string)=>{
-   const revision=session.state.revision,bodies=[...new Set(next.flatMap(m=>[m.a.body,m.b.body]))];
+   const revision=session.state.revision,bodies=matedBodies(next);
    const faces=await host.faces!(doc(),bodies,mateBusy?.signal);
    if(session.state.revision!==revision)throw new Error(t('The design changed before this edit could be applied.'));
    const solution=solveMates(doc(),next,faces);
@@ -270,11 +291,16 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
   const add=button(t('Add mate'),()=>void (async()=>{
    add.disabled=true;
    try{
-    const [a,b]=sides,k=kind.value as MateKind;
+    const [a,b,plane]=sides,k=kind.value as MateKind;
     if(!mateFaces)throw new Error(t('Load the faces first.'));
     if(a.bodySelect.value===b.bodySelect.value)throw new Error(t('a mate joins two different bodies'));
-    if(!a.faceSelect.value||!b.faceSelect.value)throw new Error(t('Choose a face of each body.'));
-    const mate:AssemblyMate={id:newId(),kind:k,a:{body:a.bodySelect.value,face:a.faceSelect.value},b:{body:b.bodySelect.value,face:b.faceSelect.value},...(k==='distance'?{distance:Number(distance.value)||0}:{}),...(aligned.checked&&k!=='concentric'?{aligned:true as const}:{})};
+    if(!a.faceSelect.value||!b.faceSelect.value||k==='symmetric'&&!plane.faceSelect.value)throw new Error(k==='edge-coincident'?t('Choose an edge of each body.'):t('Choose a face of each body.'));
+    const side=(s:typeof a)=>k==='edge-coincident'?{body:s.bodySelect.value,edge:s.faceSelect.value}:{body:s.bodySelect.value,face:s.faceSelect.value};
+    const range=(k==='distance'||k==='angle')&&limited.checked;
+    const value:{min?:number;max?:number;distance?:number;angle?:number}=range?{min:Number(least.value)||0,max:Number(greatest.value)||0}:k==='distance'?{distance:Number(distance.value)||0}:k==='angle'?{angle:Number(angle.value)}:{};
+    if(k==='angle'&&!range&&!(value.angle!>0&&value.angle!<180))throw new Error(t('only an angle mate has an angle (more than 0° and less than 180°)'));
+    if(range&&!(value.min!<=value.max!&&(k!=='angle'||value.min!>=0&&value.max!<=180)))throw new Error(t('a limit has a least and a greatest value, the least first (angles from 0° to 180°)'));
+    const mate:AssemblyMate={id:newId(),kind:k,a:side(a),b:side(b),...(k==='symmetric'?{plane:{body:plane.bodySelect.value,face:plane.faceSelect.value}}:{}),...value,...(aligned.checked&&(k==='coincident'||k==='distance')?{aligned:true as const}:{})};
     report(t('Solving…'));report(await solveWith([...(doc().assembly?.mates??[]),mate],'Add mate'));mateFaces=undefined;mateChoice={};render();
    }catch(error){report(error instanceof MateError||error instanceof Error?error.message:String(error),true);}
    finally{add.disabled=false;}
@@ -284,8 +310,15 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
    catch(error){report(error instanceof Error?error.message:String(error),true);}
   })());
   const form=el('div','assembly-form');
-  form.append(labelled(t('Mate'),kind),labelled(t('First body'),sides[0].bodySelect),labelled(t('First face'),sides[0].faceSelect),labelled(t('Second body'),sides[1].bodySelect),labelled(t('Second face'),sides[1].faceSelect),labelled(t('Distance (mm)'),distance),labelled(t('Aligned'),aligned),inView,load,add,solve);
-  body.append(el('p','assembly-hint',t('A mate places the second body against the first: coincident or a distance between two flat faces, concentric between two round ones. The first body of the first mate stays where it is; mates that cannot all hold are refused, and nothing moves.')),list,form);
+  // The body the mates keep in place (document version 53); automatic: the first body of the first mate.
+  const ground=el('select');ground.setAttribute('aria-label',t('Stays in place'));
+  const automatic=el('option','',t('First body of the first mate'));automatic.value='';ground.append(automatic);
+  for(const id of roots){const o=el('option','',name(id));o.value=id;ground.append(o);}
+  ground.value=d.assembly?.grounded?.[0]??'';
+  ground.onchange=()=>attempt(()=>{session.setGroundedBodies(ground.value?[ground.value]:[]);return ground.value?t`${name(ground.value)} stays in place when mates are solved.`:t('The first body of the first mate stays in place when mates are solved.');});
+  form.append(labelled(t('Mate'),kind),...sides[0].fields,...sides[1].fields,...sides[2].fields,fields.distance,fields.angle,fields.limit,fields.least,fields.greatest,fields.aligned,inView,load,add,solve,labelled(t('Stays in place'),ground));
+  shown();
+  body.append(el('p','assembly-hint',t('A mate places the second body against the first: coincident, a distance or an angle between two flat faces, concentric between two round ones, tangent between a flat and a round face, edge-coincident between two straight or two round edges, symmetric about a third flat face. Distances and angles can be a limit instead. The body chosen under Stays in place (or else the first body of the first mate) does not move; mates that cannot all hold are refused, and nothing moves.')),list,form);
  }
  function renderMechanism(){
   const joints=doc().joints??[];

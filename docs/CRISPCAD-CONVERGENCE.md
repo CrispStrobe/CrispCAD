@@ -1929,7 +1929,9 @@ the new items~~ (done 2026-11-27, generated from the menu definition).
   relate a named face of one body to one of another; `mate faces "body"` lists a body's faces
   (number, name, surface kind, area, normal or axis); `mate solve` places the bodies again after an
   edit; `mate delete <n>`; `mate` lists them. The Assembly dialog has a **Mates** tab (touch):
-  **Load faces**, two bodies and a face of each from lists, the kind, a distance and **Aligned**,
+  **Load faces**, two bodies and a face of each from lists, the kind, a distance and **Aligned**
+  (version 53 adds angle, tangent, edge-coincident and symmetric mates, limits and **Stays in
+  place**; task 4 below),
   then **Add mate**; each mate has **Delete**, and **Solve mates** re-solves. **Pick faces in the
   view** (2026-12-08) fills the two faces by tapping them on the model instead (see task 3 below). Coincident and
   distance take two planar faces (opposed by default: the faces touch; `aligned`: their normals
@@ -2066,12 +2068,12 @@ continues: each task says what to build, where, how to check it and when it is d
 | Repo | State |
 |---|---|
 | crispcad-kernel-lab | Exact kernel `@crispcad/exact-kernel` 0.1.11 released (STEP product structure), default branch `develop`. No open PRs. The branches with commits not on `develop` (`fix/*`, `polyfork/*`, `release`, `split/prune`, …, all from before 2026-11-24) came with the kernelCAD fork and are not ours to merge; the `work/exact-kernel-*` branches are fully merged and can be deleted. |
-| CrispCAD | `main` at 55e957f (task 3, picking mate faces in the 3D view; task 2's menu entries in 3e6887f; `transform-math` and `touch-gestures` re-vendored from BrickWright in 64c47b4 and 12dc760); no open PRs; the only other branch, `exp/exact-kernel-smlib`, is fully merged. Pins exact kernel 0.1.11. Highest document version 52 (`GDT_DRAWING_DOCUMENT_VERSION`); the next feature that saves new data takes **53**. The iPad app (build 19) was built from 1c21666 with `npm run ipad:archive` and installed with `npm run ipad:install` ([IPAD.md](IPAD.md)). |
+| CrispCAD | `main` at 55e957f (task 3, picking mate faces in the 3D view; task 2's menu entries in 3e6887f; `transform-math` and `touch-gestures` re-vendored from BrickWright in 64c47b4 and 12dc760); no open PRs; the only other branch, `exp/exact-kernel-smlib`, is fully merged. Pins exact kernel 0.1.11. Highest document version 53 (`MATE_KINDS_DOCUMENT_VERSION`, task 4); the next feature that saves new data takes **54**. The iPad app (build 19) was built from 1c21666 with `npm run ipad:archive` and installed with `npm run ipad:install` ([IPAD.md](IPAD.md)). |
 | BrickWright | `main` pins CrispCAD 55e957f (PR #2593, merged 2026-12-08 as 7cdbdf2f; before it #2584 pinned 12dc760), so it is current with CrispCAD. Nothing CAD-related is open there. |
 
 **Rules that hold for every task** (besides the repo's AGENTS.md)
 
-- New saved data takes the next document version (53, then 54, …), gated so that older documents
+- New saved data takes the next document version (54, then 55, …), gated so that older documents
   open and save byte for byte as before; never change the saved geometry of an existing version.
   Add a case to `scripts/verify-brickwright.mjs` for each new version (see the version 51 and 52
   cases) and describe the version in [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
@@ -2171,12 +2173,37 @@ as -1) and `tests/browser/mate-face-pick.spec.ts` (`ipad`, by touch: two taps, a
 that turns the lid over onto the base). No document version: nothing new is saved. BrickWright pins
 55e957f (#2593): the two-tap mate works in its CAD tab on desktop and iPad.
 
-**Task 4. More mate kinds.**
+**Task 4. More mate kinds.** **Done 2026-12-08 (document version 53).**
 Add angle, tangent (plane–cylinder), edge-coincident and symmetric mates, plus distance/angle
 limits, in `packages/core/src/mates.ts` and its solver; let the user choose the grounded body per
 assembly instead of "first body of the first mate". This saves new data, so it takes the next
 document version. Done when each kind has a unit test (solved placement, refused over-constraint,
 stale name) and a `verify:brickwright` case.
+*Done:* `mates.ts` has the kinds `angle` (two planes, `angle` in degrees between the outward
+normals, more than 0 and less than 180), `tangent` (a plane and a cylinder in either order: the
+axis parallel to the plane at the radius on its outer side), `edge-coincident` (two named lines made
+collinear, or two named circles with their centres together and axes parallel; the sides hold
+`edge: "faceA+faceB[@k/n]"`, the version 44 edge references) and `symmetric` (face b is face a
+mirrored in `plane`, a planar face of any top-level body). Distance and angle mates take `min` and
+`max` instead of one value: a limit asks for nothing while the value lies inside and holds the nearer
+bound otherwise. `assembly.grounded` lists the bodies the mates never move; without it each set
+keeps its static bodies or the first body of its first mate, as before. The exact `faces` operation
+also returns each body's named lines and circles (`edges`, numbered as the `edges` command lists
+them). Commands: `mate angle <deg>|<min>..<max>`, `mate distance <min>..<max>`, `mate tangent`,
+`mate edge-coincident "A" <edge> "B" <edge>`, `mate symmetric "A" <face> "B" <face> "C" <face>`,
+`mate ground "body" … | none`. The Mates tab shows the fields each kind needs (an edge list for
+edge-coincident, the mirror plane for symmetric, Limit with least and greatest values) and a
+**Stays in place** choice. The solver: the constructive pass also shifts a body to a limit's
+nearer bound and turns an angle mate's body when its faces start parallel (the cosine has no slope
+there); limits are solved as an active set (left out, then held at a bound that was crossed); each
+iteration tries the plain Gauss-Newton step before damped ones, and finite-difference noise is
+dropped from the Jacobian. Both fixes came from the browser spec, where a grounded second body and
+bodies far apart made the damped solver stall; version 51 results are unchanged in the tests.
+Model source accepts project versions up to 53 (it stopped at 51, so version 52 documents could not
+be compiled from source either). `tests/assembly-v53.test.ts` (13 tests: each kind solved, refused
+over-constrained, stale face or edge; limits; grounded bodies; the saved form; copies and unlinking
+rename edge references), `tests/browser/mate-kinds.spec.ts` (`ipad`), and the version 53 case of
+`verify:brickwright`.
 
 **Task 5. Simulate a turning planetary carrier.**
 The physics gear constraint relates hinge rates in each hinge's frame and ignores the carrier's

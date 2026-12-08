@@ -2,8 +2,8 @@
 // Optional exact B-rep backend. Importing this module loads no WebAssembly; `createExactBackend`
 // loads the kernel lab's SMLib build once per process or worker. Hosts import this module
 // lazily (dynamic import) so the default Manifold path never pays for it.
-import {isExactFaceName,activeRoots,modelInputs,edgeReferences,staleExactFeatures,validateDocument,t} from '@brickwright/cad-core';
-import type {MateBodyFaces,MateFaceGeometry,Vec3,CadDocument,ExactBodyEdgesReport,ExactCommandHost,ExactCommandRequest,ExactCommandResult,ExactFeatureDisplay,ExactProgress,KernelIdentity} from '@brickwright/cad-core';
+import {formatEdgeReference,isExactFaceName,activeRoots,modelInputs,edgeReferences,staleExactFeatures,validateDocument,t} from '@brickwright/cad-core';
+import type {MateBodyFaces,MateEdgeGeometry,MateFaceGeometry,Vec3,CadDocument,ExactBodyEdgesReport,ExactCommandHost,ExactCommandRequest,ExactCommandResult,ExactFeatureDisplay,ExactProgress,KernelIdentity} from '@brickwright/cad-core';
 import {createSmlibKernel,ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactSolid,SmlibKernel,SmlibLoadOptions} from '@crispcad/exact-kernel';
 import {exactKernelIdentity} from './identity.js';
@@ -219,15 +219,30 @@ export function createExactBackendFromKernel(kernel:ExactKernel,memoryCapBytes=(
    };
    return {kernel:info,bodies:targets.map(id=>kernel.scope(()=>{
     // World space with the faces named as edge references name them (a body's own transform applied).
-    const solid=lowerDocumentNode(kernel,doc,id,{named:true,limits:options.limits,breps}),byName=new Map<string,MateFaceGeometry>();let unnamed=0;
-    for(const face of kernel.topology(solid).faces){
+    const solid=lowerDocumentNode(kernel,doc,id,{named:true,limits:options.limits,breps}),byName=new Map<string,MateFaceGeometry>(),topology=kernel.topology(solid);let unnamed=0;
+    for(const face of topology.faces){
      if(!face.name||!isExactFaceName(face.name)){unnamed++;continue;}
      const known=byName.get(face.name),entry:MateFaceGeometry={name:face.name,surface:face.surface,area:face.area,point:[...face.point] as Vec3,normal:[...face.normal] as Vec3,...(face.radius!==undefined?{radius:face.radius}:{}),...(face.axis?{axis:{origin:[...face.axis.origin] as Vec3,direction:[...face.axis.direction] as Vec3}}:{})};
      // Pieces of one named face (cut apart by a Boolean): the largest piece stands for the face.
      if(!known)byName.set(face.name,entry);else byName.set(face.name,{...(entry.area>known.area?entry:known),area:known.area+entry.area});
     }
     const faces=[...byName.values()];
-    return {id,name:doc.nodes[id].name,faces,unnamed,...(mesh?pickMesh(solid,faces,budget):{})};
+    // Named lines and circles, for edge-coincident mates, numbered as the edges command lists them.
+    let edges:MateEdgeGeometry[]|undefined;
+    if(topology.edges.length<=MAX_LISTED_EDGES){
+     const references=edgeReferences(topology);
+     edges=topology.edges.flatMap((edge,i):MateEdgeGeometry[]=>{
+      const reference=references[i].reference;if(!reference)return [];
+      const common={name:formatEdgeReference(reference),number:i+1,length:edge.length};
+      if(edge.curve==='line'&&edge.points.length>=2){
+       const p=edge.points[0],q=edge.points[edge.points.length-1],d=[q[0]-p[0],q[1]-p[1],q[2]-p[2]],n=Math.hypot(d[0],d[1],d[2]);
+       return n>1e-12?[{...common,curve:'line',point:[p[0],p[1],p[2]],direction:[d[0]/n,d[1]/n,d[2]/n]}]:[];
+      }
+      if(edge.curve==='circle'&&edge.center&&edge.axis&&edge.radius!==undefined)return [{...common,curve:'circle',point:[...edge.center] as Vec3,direction:[...edge.axis] as Vec3,radius:edge.radius}];
+      return [];
+     });
+    }
+    return {id,name:doc.nodes[id].name,faces,...(edges?{edges}:{}),unnamed,...(mesh?pickMesh(solid,faces,budget):{})};
    }))};
   },
   importStep(bytes,file,options={}){

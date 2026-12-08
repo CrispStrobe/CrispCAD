@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Mates (document version 51): coincident, concentric and distance relations between named faces
-// of two top-level bodies (or linked instances), solved into the bodies' placements.
+// of two top-level bodies (or linked instances), solved into the bodies' placements. Document
+// version 53 adds angle, tangent (plane and cylinder), edge-coincident (named edges `faceA+faceB`)
+// and symmetric mates, distance and angle limits (`min`/`max` instead of one value), and the
+// assembly's chosen grounded bodies (`assembly.grounded`).
 //
 // - Faces are named as the exact backend names them for edge references (document version 44,
 //   exact-edge-references.ts): `<leaf node id>:f<k>`, with pattern-copy prefixes. A linked
@@ -9,8 +12,10 @@
 //   `faces`); a mate whose face no longer exists is an error naming the mate and the face, never
 //   another face. Coincident and distance need planar faces, concentric faces with an axis
 //   (cylinders, cones, tori, surfaces of revolution).
-// - Solving: in each connected set of mated bodies the bodies with static physics stay where they
-//   are, or else the first body of the set's first mate; every other body moves rigidly. A
+// - Solving: in each connected set of mated bodies the bodies with static physics and the bodies
+//   the assembly grounds (version 53) stay where they are, or else the first body of the set's first
+//   mate; every other body moves rigidly. A limit holds as long as the value lies between `min` and
+//   `max` and pulls the value to the nearer bound otherwise. A
 //   constructive pass turns and shifts each body onto its first mates, then a damped Gauss-Newton
 //   solve satisfies all mates together. Mates that cannot all hold are over-constrained: the
 //   error names the first mate that conflicts with the ones before it. A mate that adds nothing
@@ -20,32 +25,59 @@
 // Original code. The mate kinds follow the kernel lab's assembly guides; the solver is our own.
 import {t} from './i18n.js';
 import type {CadDocument,Transform,Vec3} from './document.js';
-import {isExactFaceName,exactFaceNameIds} from './exact-edge-references.js';
+import {isExactFaceName,exactFaceNameIds,formatEdgeReference,parseEdgeReference} from './exact-edge-references.js';
 import {composeRigid,rigidOf,transformOf} from './instances.js';
 import type {RigidPlacement} from './instances.js';
 
 export const MATE_DOCUMENT_VERSION=51;
-export type MateKind='coincident'|'concentric'|'distance';
-export const MATE_KINDS:readonly MateKind[]=Object.freeze(['coincident','concentric','distance']);
+/** Angle, tangent, edge-coincident and symmetric mates, limits and grounded bodies. */
+export const MATE_KINDS_DOCUMENT_VERSION=53;
+export type MateKind='coincident'|'concentric'|'distance'|'angle'|'tangent'|'edge-coincident'|'symmetric';
+export const MATE_KINDS:readonly MateKind[]=Object.freeze(['coincident','concentric','distance','angle','tangent','edge-coincident','symmetric']);
+const V51_KINDS:readonly MateKind[]=['coincident','concentric','distance'];
 /** One face of one top-level body. */
 export interface MateFace {body:string;face:string}
+/** One edge of one top-level body, as an exact edge reference `faceA+faceB` (`@k/n` when the two
+ * faces meet more than once); edge-coincident mates only. */
+export interface MateEdge {body:string;edge:string}
+export type MateSide=MateFace|MateEdge;
 export interface AssemblyMate {
  id:string;
  kind:MateKind;
- a:MateFace;
- b:MateFace;
+ a:MateSide;
+ b:MateSide;
+ /** `symmetric` only: the planar face a and b are mirrored in (a face of any top-level body). */
+ plane?:MateFace;
  /** `distance` only: millimetres from face a to face b along face a's outward normal. */
  distance?:number;
+ /** `angle` only: degrees between the outward normals of faces a and b, more than 0 and less than 180. */
+ angle?:number;
+ /** `distance` and `angle` with a limit instead of one value: the least and greatest value allowed
+  * (millimetres or degrees). */
+ min?:number;
+ max?:number;
  /** Planar mates: the outward normals point the same way (default: against each other). */
  aligned?:true;
+}
+/** The face or edge name of a mate's side. */
+export const mateSideName=(side:MateSide)=>'edge' in side?side.edge:side.face;
+/** Every body a mate involves: its two bodies and, for a symmetric mate, the body of its plane. */
+export const mateBodies=(mate:AssemblyMate)=>[mate.a.body,mate.b.body,...(mate.plane?[mate.plane.body]:[])];
+/** The bodies of all mates, each once, in order. */
+export const matedBodies=(mates:readonly AssemblyMate[])=>[...new Set(mates.flatMap(mateBodies))];
+/** The document version mates (and grounded bodies) need: 51, or 53 for what version 53 added. */
+export function mateDocumentVersion(mates:readonly AssemblyMate[],grounded?:readonly string[]):51|53{
+ return grounded?.length||mates.some(m=>!V51_KINDS.includes(m.kind)||m.min!==undefined||m.max!==undefined||m.plane!==undefined||'edge' in m.a||'edge' in m.b)?53:51;
 }
 export const MATE_LIMITS={mates:500,bodies:64} as const;
 
 const idOk=(v:unknown):v is string=>typeof v==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/.test(v)&&!['constructor','prototype','__proto__'].includes(v);
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 
-/** Refuses malformed mates (called from checkAssembly for version 51 documents). Face names are
- * checked for form only: a face an edit removed is reported when the mates are solved. */
+const finiteWithin=(v:unknown,limit:number):v is number=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=limit;
+const edgeOk=(v:unknown)=>{if(typeof v!=='string')return false;try{return formatEdgeReference(parseEdgeReference(v))===v;}catch{return false;}};
+/** Refuses malformed mates (called from checkAssembly for version 51 documents and later). Face and
+ * edge names are checked for form only: one an edit removed is reported when the mates are solved. */
 export function checkMates(doc:CadDocument,value:unknown,fail:(why:string)=>never){
  if(doc.version<MATE_DOCUMENT_VERSION)fail(t('mates require document version 51'));
  if(!Array.isArray(value)||value.length>MATE_LIMITS.mates)fail(t('too many mates'));
@@ -53,19 +85,45 @@ export function checkMates(doc:CadDocument,value:unknown,fail:(why:string)=>neve
  for(const m of value as unknown[]){
   if(!record(m)||!idOk(m.id)||ids.has(m.id)||!(MATE_KINDS as readonly unknown[]).includes(m.kind))fail(t('bad mate'));
   const mate=m as unknown as AssemblyMate;ids.add(mate.id);
-  for(const key of Object.keys(m))if(!['id','kind','a','b','distance','aligned'].includes(key))fail(t`unknown mate field ${key}`);
-  for(const side of [m.a,m.b])if(!record(side)||Object.keys(side).some(k=>k!=='body'&&k!=='face')||typeof side.body!=='string'||!roots.has(side.body)||!isExactFaceName(side.face))fail(t('a mate names a face of a top-level body as <node>:f<k>'));
+  for(const key of Object.keys(m))if(!['id','kind','a','b','plane','distance','angle','min','max','aligned'].includes(key))fail(t`unknown mate field ${key}`);
+  const edges=mate.kind==='edge-coincident';
+  for(const side of [m.a,m.b])if(!record(side)||typeof side.body!=='string'||!roots.has(side.body)||(edges
+   ?Object.keys(side).some(k=>k!=='body'&&k!=='edge')||!edgeOk(side.edge)
+   :Object.keys(side).some(k=>k!=='body'&&k!=='face')||!isExactFaceName(side.face)))fail(edges?t('an edge-coincident mate names an edge of a top-level body as <face>+<face>'):t('a mate names a face of a top-level body as <node>:f<k>'));
   if(mate.a.body===mate.b.body)fail(t('a mate joins two different bodies'));
-  if((mate.kind==='distance')!==(mate.distance!==undefined)||mate.distance!==undefined&&!(typeof mate.distance==='number'&&Number.isFinite(mate.distance)&&Math.abs(mate.distance)<=100000))fail(t('only a distance mate has a distance (at most 100000 mm)'));
-  if(mate.aligned!==undefined&&(mate.aligned!==true||mate.kind==='concentric'))fail(t('only planar mates can be aligned'));
+  if((mate.kind==='symmetric')!==(m.plane!==undefined))fail(t('only a symmetric mate has a plane'));
+  if(m.plane!==undefined&&(!record(m.plane)||Object.keys(m.plane).some(k=>k!=='body'&&k!=='face')||typeof m.plane.body!=='string'||!roots.has(m.plane.body)||!isExactFaceName(m.plane.face)))fail(t('a mate names a face of a top-level body as <node>:f<k>'));
+  const limited=mate.min!==undefined||mate.max!==undefined;
+  if(limited&&!(mate.kind==='distance'||mate.kind==='angle'))fail(t('only distance and angle mates have limits'));
+  if((mate.kind==='distance')!==(mate.distance!==undefined||limited&&mate.kind==='distance')||mate.distance!==undefined&&(limited||!finiteWithin(mate.distance,100000)))fail(t('only a distance mate has a distance (at most 100000 mm)'));
+  if((mate.kind==='angle')!==(mate.angle!==undefined||limited&&mate.kind==='angle')||mate.angle!==undefined&&(limited||!(finiteWithin(mate.angle,180)&&mate.angle>0&&mate.angle<180)))fail(t('only an angle mate has an angle (more than 0° and less than 180°)'));
+  if(limited&&!(mate.min!==undefined&&mate.max!==undefined&&(mate.kind==='angle'?finiteWithin(mate.min,180)&&finiteWithin(mate.max,180)&&mate.min>=0:finiteWithin(mate.min,100000)&&finiteWithin(mate.max,100000))&&mate.min<=mate.max))fail(t('a limit has a least and a greatest value, the least first (angles from 0° to 180°)'));
+  if(mate.aligned!==undefined&&(mate.aligned!==true||!(mate.kind==='coincident'||mate.kind==='distance')))fail(t('only planar mates can be aligned'));
+  if(mateDocumentVersion([mate])>doc.version)fail(t('angle, tangent, edge-coincident and symmetric mates and limits require document version 53'));
  }
 }
+/** Refuses a malformed list of grounded bodies (document version 53). */
+export function checkGroundedBodies(doc:CadDocument,value:unknown,fail:(why:string)=>never){
+ if(doc.version<MATE_KINDS_DOCUMENT_VERSION)fail(t('grounded bodies require document version 53'));
+ const roots=new Set(doc.roots);
+ if(!Array.isArray(value)||!value.length||value.length>MATE_LIMITS.bodies||new Set(value).size!==value.length||!value.every(id=>typeof id==='string'&&roots.has(id)))fail(t('grounded bodies must list existing top-level bodies once each'));
+}
 /** Mates whose bodies are all top-level (the others are dropped with their body). */
-export const prunedMates=(mates:readonly AssemblyMate[],roots:ReadonlySet<string>)=>mates.filter(m=>roots.has(m.a.body)&&roots.has(m.b.body));
-/** Rewrites the node ids inside the face names of mates on `body` (an instance made independent). */
+export const prunedMates=(mates:readonly AssemblyMate[],roots:ReadonlySet<string>)=>mates.filter(m=>mateBodies(m).every(b=>roots.has(b)));
+/** Rewrites the node ids inside a face name or edge reference. */
+const renamed=(name:string,map:(id:string)=>string|undefined)=>name.replace(/(^|[\/+])([a-zA-Z0-9][a-zA-Z0-9_-]{0,95})(?=[#:])/g,(_,lead:string,id:string)=>lead+(map(id)??id));
+function remapSide<S extends MateSide>(side:S,map:(id:string)=>string|undefined,body:(id:string)=>string=id=>id):S{
+ return ('edge' in side?{...side,body:body(side.body),edge:renamed(side.edge,map)}:{...side,body:body(side.body),face:renamed(side.face,map)}) as S;
+}
+/** Rewrites the node ids inside the face and edge names of mates on `body` (an instance made independent). */
 export function remapMateFaces(mates:readonly AssemblyMate[],body:string,map:(id:string)=>string|undefined):AssemblyMate[]{
- const face=(name:string)=>name.replace(/(^|\/)([a-zA-Z0-9][a-zA-Z0-9_-]{0,95})(?=[#:])/g,(_,lead:string,id:string)=>lead+(map(id)??id));
- return mates.map(m=>({...m,a:m.a.body===body?{...m.a,face:face(m.a.face)}:m.a,b:m.b.body===body?{...m.b,face:face(m.b.face)}:m.b}));
+ const side=<S extends MateSide>(s:S)=>s.body===body?remapSide(s,map):s;
+ return mates.map(m=>({...m,a:side(m.a),b:side(m.b),...(m.plane?{plane:side(m.plane)}:{})}));
+}
+/** Mates copied with their bodies (paste, insert): new mate ids, bodies and node ids mapped. */
+export function copiedMates(mates:readonly AssemblyMate[],ids:ReadonlyMap<string,string>,newId:()=>string):AssemblyMate[]{
+ const map=(id:string)=>ids.get(id),body=(id:string)=>ids.get(id)!;
+ return mates.map(m=>({...structuredClone(m),id:newId(),a:remapSide(m.a,map,body),b:remapSide(m.b,map,body),...(m.plane?{plane:remapSide(m.plane,map,body)}:{})}));
 }
 /** The leaf node a face name belongs to. */
 export const mateFaceLeaf=(face:string)=>exactFaceNameIds(face).at(-1);
@@ -88,14 +146,31 @@ export interface MateFaceGeometry {
  * `face[i]` is triangle i's face (its position in `MateBodyFaces.faces`), -1 for a face without one
  * of our names. */
 export interface MateFaceMesh {readonly positions:Float32Array;readonly indices:Uint32Array;readonly face:Int32Array}
+/** One named straight or circular edge of a body, in world millimetres (exact operation `faces`). */
+export interface MateEdgeGeometry {
+ /** The edge reference, `faceA+faceB` (`@k/n` when the two faces meet more than once). */
+ name:string;
+ /** Its number in the `edges` command's list of the body (1-based). */
+ number:number;
+ curve:'line'|'circle';
+ length:number;
+ /** A line: its start; a circle: its centre. */
+ point:Vec3;
+ /** A line: its direction; a circle: its axis. */
+ direction:Vec3;
+ radius?:number;
+}
 export interface MateBodyFaces {id:string;name:string;faces:readonly MateFaceGeometry[];
+ /** The body's named lines and circles, for edge-coincident mates (absent when the body has more
+  * edges than can be listed). */
+ edges?:readonly MateEdgeGeometry[];
  /** Faces without one of our names (a fillet's round): not mateable. */
  unnamed:number;
  /** With the `faceMesh` request: the triangles, unless the kernel could not mesh the body face by
   * face or it has more triangles than picking takes. */
  mesh?:MateFaceMesh}
 
-export type MateErrorCode='stale-face'|'wrong-surface'|'over-constrained'|'redundant'|'too-many'|'unknown-body';
+export type MateErrorCode='stale-face'|'stale-edge'|'wrong-surface'|'over-constrained'|'redundant'|'too-many'|'unknown-body';
 /** Why mates cannot be solved; `mate` is the id of the mate the message names. */
 export class MateError extends Error {
  constructor(readonly code:MateErrorCode,message:string,readonly mate?:string){super(message);this.name='MateError';}
@@ -104,6 +179,14 @@ const planar=(f:MateFaceGeometry)=>f.surface==='plane';
 const axial=(f:MateFaceGeometry)=>!!f.axis&&f.surface!=='plane'&&f.surface!=='sphere';
 /** Text label of a mate: its number and kind. */
 export const mateLabel=(mates:readonly AssemblyMate[],mate:AssemblyMate)=>t`Mate ${mates.indexOf(mate)+1} (${t(mate.kind)})`;
+/** The value of a distance or angle mate as text: `12 mm`, `30°`, or a limit `0–40 mm`. */
+export function mateValue(mate:AssemblyMate):string{
+ const n=(v:number)=>String(+v.toFixed(4)),unit=mate.kind==='angle'?'°':' mm';
+ if(mate.min!==undefined&&mate.max!==undefined)return `${n(mate.min)}–${n(mate.max)}${unit}`;
+ if(mate.kind==='distance')return `${n(mate.distance!)} mm`;
+ if(mate.kind==='angle')return `${n(mate.angle!)}°`;
+ return '';
+}
 
 // --- Small linear algebra -----------------------------------------------------------------------
 
@@ -152,13 +235,26 @@ function solveLinear(A:Float64Array,b:Float64Array,n:number):Float64Array|undefi
 
 // --- Solving --------------------------------------------------------------------------------------
 
-/** A face's frame on the body that carries it, moved with the body during the solve. */
-interface Frame {point:V;dir:V}
-interface Prepared {mate:AssemblyMate;fa:Frame;fb:Frame;kind:'plane'|'axis';sign:1|-1;distance:number}
+/** A face's or edge's frame on the body that carries it, moved with the body during the solve. */
+interface Frame {body:string;point:V;dir:V}
+/** What a mate asks of its frames (see mateResidual). */
+type Shape='plane'|'axis'|'circle'|'angle'|'tangent'|'symmetric';
+interface Prepared {
+ mate:AssemblyMate;shape:Shape;frames:Frame[];
+ /** Planar mates: 1 when the normals oppose, -1 when aligned. */
+ sign:1|-1;
+ /** The scalar condition's allowed values: one value (lo = hi) or a limit. */
+ lo:number;hi:number;range:boolean;
+ /** A limit held at this bound (it bound in an earlier pass of the solve). */
+ active?:number;
+ /** Tangent: the cylinder's radius. */
+ radius:number;
+}
+const ROWS:Record<Shape,number>={plane:4,axis:6,circle:6,angle:1,tangent:2,symmetric:4};
 export interface MateSolution {
  /** New transforms of the bodies the mates move (bodies already in place are left out). */
  placements:{id:string;transform:Transform}[];
- /** Bodies that stayed where they were (one per connected set of mated bodies, or static ones). */
+ /** Bodies that stayed where they were (one per connected set of mated bodies, or static or grounded ones). */
  grounded:string[];
  /** Degrees of freedom the mates leave (0: every moved body is fully placed). */
  freedom:number;
@@ -166,38 +262,74 @@ export interface MateSolution {
  residual:number;
 }
 const TOLERANCE=1e-7;
+const DEGREE=Math.PI/180;
 
 /**
  * Places the bodies so that every mate holds (see the module header). `faces` holds each mated
- * body's named faces in world space at its current placement. Throws MateError for a stale face,
- * a face of the wrong kind, or over-constrained mates; nothing is moved then.
+ * body's named faces (and lines and circles) in world space at its current placement. Throws
+ * MateError for a stale face or edge, one of the wrong kind, or over-constrained mates; nothing is
+ * moved then.
  */
 export function solveMates(doc:CadDocument,mates:readonly AssemblyMate[],faces:readonly MateBodyFaces[]):MateSolution{
  if(!mates.length)return {placements:[],grounded:[],freedom:0,residual:0};
  const bodyFaces=new Map(faces.map(b=>[b.id,b]));
  const name=(id:string)=>doc.nodes[id]?.name??id;
- const bodies=[...new Set(mates.flatMap(m=>[m.a.body,m.b.body]))];
+ const bodies=matedBodies(mates);
  if(bodies.length>MATE_LIMITS.bodies)throw new MateError('too-many',t`Mates are limited to ${MATE_LIMITS.bodies} bodies.`);
- const lookup=(mate:AssemblyMate,side:MateFace)=>{
-  if(!doc.roots.includes(side.body))throw new MateError('unknown-body',t`${mateLabel(mates,mate)}: ${name(side.body)} is not a top-level body.`,mate.id);
-  const face=bodyFaces.get(side.body)?.faces.find(f=>f.name===side.face);
-  if(!face)throw new MateError('stale-face',t`${mateLabel(mates,mate)}: ${name(side.body)} has no face ${side.face} any more (an upstream change removed it). Choose the face again or delete the mate; nothing was moved.`,mate.id);
+ const known=(mate:AssemblyMate,body:string)=>{if(!doc.roots.includes(body))throw new MateError('unknown-body',t`${mateLabel(mates,mate)}: ${name(body)} is not a top-level body.`,mate.id);};
+ const lookup=(mate:AssemblyMate,side:MateSide)=>{
+  known(mate,side.body);
+  const face=bodyFaces.get(side.body)?.faces.find(f=>f.name===mateSideName(side));
+  if(!face)throw new MateError('stale-face',t`${mateLabel(mates,mate)}: ${name(side.body)} has no face ${mateSideName(side)} any more (an upstream change removed it). Choose the face again or delete the mate; nothing was moved.`,mate.id);
   return face;
  };
+ const lookupEdge=(mate:AssemblyMate,side:MateSide)=>{
+  known(mate,side.body);
+  const edge=bodyFaces.get(side.body)?.edges?.find(e=>e.name===mateSideName(side));
+  if(!edge)throw new MateError('stale-edge',t`${mateLabel(mates,mate)}: ${name(side.body)} has no edge ${mateSideName(side)} that is a line or a circle (an upstream change removed it, or it is another curve). Choose the edge again or delete the mate; nothing was moved.`,mate.id);
+  return edge;
+ };
+ const wrong=(mate:AssemblyMate,side:MateSide,f:MateFaceGeometry,want:string)=>new MateError('wrong-surface',t`${mateLabel(mates,mate)}: face ${mateSideName(side)} of ${name(side.body)} is a ${t(f.surface)}, not ${want}.`,mate.id);
+ const plane=(mate:AssemblyMate,side:MateSide):Frame=>{const f=lookup(mate,side);if(!planar(f))throw wrong(mate,side,f,t('a plane'));return {body:side.body,point:[...f.point] as V,dir:unit(f.normal)};};
+ const axisOf=(mate:AssemblyMate,side:MateSide,f:MateFaceGeometry):Frame=>({body:side.body,point:[...f.axis!.origin] as V,dir:unit(f.axis!.direction)});
+ const base={sign:1 as const,lo:0,hi:0,range:false,radius:0};
  const prepared:Prepared[]=mates.map(mate=>{
-  const fa=lookup(mate,mate.a),fb=lookup(mate,mate.b);
-  if(mate.kind==='concentric'){
-   for(const [f,side] of [[fa,mate.a],[fb,mate.b]] as const)if(!axial(f))throw new MateError('wrong-surface',t`${mateLabel(mates,mate)}: face ${side.face} of ${name(side.body)} is a ${f.surface}, not a face with an axis (cylinder, cone).`,mate.id);
-   return {mate,kind:'axis',sign:1,distance:0,fa:{point:[...fa.axis!.origin] as V,dir:unit(fa.axis!.direction)},fb:{point:[...fb.axis!.origin] as V,dir:unit(fb.axis!.direction)}};
+  switch(mate.kind){
+   case 'concentric':{
+    const frames=[mate.a,mate.b].map(side=>{const f=lookup(mate,side);if(!axial(f))throw wrong(mate,side,f,t('a face with an axis (cylinder, cone)'));return axisOf(mate,side,f);});
+    return {...base,mate,shape:'axis',frames};
+   }
+   case 'tangent':{
+    const fa=lookup(mate,mate.a),fb=lookup(mate,mate.b);
+    const [planeSide,roundSide,round]=planar(fa)?[mate.a,mate.b,fb] as const:[mate.b,mate.a,fa] as const;
+    if(!planar(planar(fa)?fa:fb))throw wrong(mate,mate.a,fa,t('a plane'));
+    if(round.surface!=='cylinder'||!round.axis||round.radius===undefined)throw wrong(mate,roundSide,round,t('a cylinder'));
+    return {...base,mate,shape:'tangent',frames:[plane(mate,planeSide),axisOf(mate,roundSide,round)],radius:round.radius};
+   }
+   case 'edge-coincident':{
+    const ea=lookupEdge(mate,mate.a),eb=lookupEdge(mate,mate.b);
+    if(ea.curve!==eb.curve)throw new MateError('wrong-surface',t`${mateLabel(mates,mate)}: edge ${mateSideName(mate.a)} is a ${t(ea.curve)} and edge ${mateSideName(mate.b)} a ${t(eb.curve)}; edge-coincident mates join two lines or two circles.`,mate.id);
+    const frames=[[mate.a,ea],[mate.b,eb]].map(([side,e])=>({body:(side as MateSide).body,point:[...(e as MateEdgeGeometry).point] as V,dir:unit((e as MateEdgeGeometry).direction)}));
+    return {...base,mate,shape:ea.curve==='line'?'axis':'circle',frames};
+   }
+   case 'symmetric':return {...base,mate,shape:'symmetric',frames:[plane(mate,mate.a),plane(mate,mate.b),plane(mate,mate.plane!)]};
+   case 'angle':{
+    const range=mate.min!==undefined&&mate.max!==undefined;
+    // The scalar is the cosine of the angle between the normals (it falls as the angle grows).
+    const lo=Math.cos((range?mate.max!:mate.angle!)*DEGREE),hi=range?Math.cos(mate.min!*DEGREE):lo;
+    return {...base,mate,shape:'angle',frames:[plane(mate,mate.a),plane(mate,mate.b)],lo,hi,range};
+   }
+   default:{
+    const range=mate.min!==undefined&&mate.max!==undefined,value=mate.kind==='distance'&&!range?mate.distance!:0;
+    return {...base,mate,shape:'plane',frames:[plane(mate,mate.a),plane(mate,mate.b)],sign:mate.aligned?-1:1,lo:range?mate.min!:value,hi:range?mate.max!:value,range};
+   }
   }
-  for(const [f,side] of [[fa,mate.a],[fb,mate.b]] as const)if(!planar(f))throw new MateError('wrong-surface',t`${mateLabel(mates,mate)}: face ${side.face} of ${name(side.body)} is a ${f.surface}, not a plane.`,mate.id);
-  return {mate,kind:'plane',sign:mate.aligned?-1:1,distance:mate.kind==='distance'?mate.distance!:0,fa:{point:[...fa.point] as V,dir:unit(fa.normal)},fb:{point:[...fb.point] as V,dir:unit(fb.normal)}};
  });
  // Connected sets of mated bodies, each with its grounded bodies.
  const parent=new Map(bodies.map(b=>[b,b])),find=(b:string):string=>{let r=b;while(parent.get(r)!==r)r=parent.get(r)!;parent.set(b,r);return r;};
- for(const m of mates)parent.set(find(m.a.body),find(m.b.body));
- const grounded=new Set<string>();
- for(const b of bodies)if(doc.nodes[b].physics?.motion==='static')grounded.add(b);
+ for(const m of mates){const [first,...rest]=mateBodies(m);for(const b of rest)parent.set(find(b),find(first));}
+ const grounded=new Set<string>(),chosen=new Set(doc.assembly?.grounded??[]);
+ for(const b of bodies)if(doc.nodes[b].physics?.motion==='static'||chosen.has(b))grounded.add(b);
  for(const m of mates){const root=find(m.a.body);if(![...grounded].some(g=>find(g)===root))grounded.add(m.a.body);}
  const run=(list:readonly Prepared[])=>solvePrepared(list,bodies,grounded);
  const result=run(prepared);
@@ -220,35 +352,39 @@ export function solveMates(doc:CadDocument,mates:readonly AssemblyMate[],faces:r
  return {placements,grounded:bodies.filter(b=>grounded.has(b)),freedom:result.freedom,residual:result.residual};
 }
 
+/** How far `v` lies outside [lo, hi] (signed; 0 inside). */
+const outside=(v:number,lo:number,hi:number)=>v<lo?v-lo:v>hi?v-hi:0;
+
 function solvePrepared(input:readonly Prepared[],bodies:readonly string[],grounded:ReadonlySet<string>){
- const list=input.map(p=>({...p,fa:{point:[...p.fa.point] as V,dir:[...p.fa.dir] as V},fb:{point:[...p.fb.point] as V,dir:[...p.fb.dir] as V}}));
- const involved=new Set(list.flatMap(p=>[p.mate.a.body,p.mate.b.body]));
+ const list=input.map(p=>({...p,frames:p.frames.map(f=>({body:f.body,point:[...f.point] as V,dir:[...f.dir] as V}))}));
+ const involved=new Set(list.flatMap(p=>p.frames.map(f=>f.body)));
  const movable=bodies.filter(b=>involved.has(b)&&!grounded.has(b));
  const motions=new Map<string,RigidPlacement>(movable.map(b=>[b,{rotation:[...IDENTITY] as M3,translation:[0,0,0]}]));
  // Rigidly move every frame of `body` by rotation R about c, then by τ (and record it).
  const move=(body:string,R:M3,c:V,tau:V)=>{
-  for(const p of list)for(const [side,frame] of [[p.mate.a,p.fa],[p.mate.b,p.fb]] as const){
-   if(side.body!==body)continue;
+  for(const p of list)for(const frame of p.frames){
+   if(frame.body!==body)continue;
    const q=add(add(apply(R,sub(frame.point,c)),c),tau);frame.point[0]=q[0];frame.point[1]=q[1];frame.point[2]=q[2];
    const d=unit(apply(R,frame.dir));frame.dir[0]=d[0];frame.dir[1]=d[1];frame.dir[2]=d[2];
   }
   const step:RigidPlacement={rotation:R,translation:add(sub(c,apply(R,c)),tau)};
   motions.set(body,composeRigid(step,motions.get(body)!));
  };
- const centre=(body:string):V=>{const pts=list.flatMap(p=>[...(p.mate.a.body===body?[p.fa.point]:[]),...(p.mate.b.body===body?[p.fb.point]:[])]);return pts.length?scale(pts.reduce((s,q)=>add(s,q),[0,0,0] as V),1/pts.length):[0,0,0];};
+ const centre=(body:string):V=>{const pts=list.flatMap(p=>p.frames.filter(f=>f.body===body).map(f=>f.point));return pts.length?scale(pts.reduce((s,q)=>add(s,q),[0,0,0] as V),1/pts.length):[0,0,0];};
  // Constructive pass: each body, once reached from a placed one, is turned and shifted onto the
- // mates it has with placed bodies.
+ // planar, axis and circle mates it has with placed bodies (the other kinds are left to the solve).
  const placed=new Set(grounded);
+ const constructive=list.filter(p=>p.shape==='plane'||p.shape==='axis'||p.shape==='circle');
  for(let progress=true;progress;){
   progress=false;
   for(const body of movable){
    if(placed.has(body))continue;
-   const links=list.filter(p=>p.mate.a.body===body&&placed.has(p.mate.b.body)||p.mate.b.body===body&&placed.has(p.mate.a.body));
+   const links=constructive.filter(p=>p.frames[0].body===body&&placed.has(p.frames[1].body)||p.frames[1].body===body&&placed.has(p.frames[0].body));
    if(!links.length)continue;
-   const oriented=links.map(p=>{const moving=p.mate.b.body===body?p.fb:p.fa,fixed=p.mate.b.body===body?p.fa:p.fb;return {p,moving,fixed};});
+   const oriented=links.map(p=>{const second=p.frames[1].body===body;return {p,moving:second?p.frames[1]:p.frames[0],fixed:second?p.frames[0]:p.frames[1],second};});
    const c=centre(body);
    // Directions: a planar mate wants the moving normal at −sign × the fixed one; an axis either way.
-   const target=(o:typeof oriented[number],current:V):V=>o.p.kind==='plane'?scale(o.fixed.dir,-o.p.sign):(dot(current,o.fixed.dir)>=0?o.fixed.dir:scale(o.fixed.dir,-1));
+   const target=(o:typeof oriented[number],current:V):V=>o.p.shape==='plane'?scale(o.fixed.dir,-o.p.sign):(dot(current,o.fixed.dir)>=0?o.fixed.dir:scale(o.fixed.dir,-1));
    const first=oriented[0],R1=rotationBetween(first.moving.dir,target(first,first.moving.dir)),w1=target(first,first.moving.dir);
    let R=R1;
    for(const o of oriented.slice(1)){
@@ -261,14 +397,20 @@ function solvePrepared(input:readonly Prepared[],bodies:readonly string[],ground
    // Shift: least squares over the linear position conditions, smallest move for free directions.
    const rows:{a:V;b:number}[]=[];
    for(const o of oriented){
-    if(o.p.kind==='plane'){
-     // The distance runs from face a to face b along a's normal; b's normal is −sign × a's.
+    if(o.p.shape==='plane'){
+     // The distance runs from face a to face b along a's normal; b's normal is −sign × a's. A limit
+     // asks for the nearer bound when the distance lies outside it, and for nothing inside.
+     const [fa,fb]=o.p.frames,now=dot(sub(fb.point,fa.point),fa.dir),value=o.p.range?Math.min(o.p.hi,Math.max(o.p.lo,now)):o.p.lo;
+     if(o.p.range&&value===now)continue;
      const n=o.fixed.dir;
-     if(o.moving===o.p.fb)rows.push({a:n,b:o.p.distance-dot(sub(o.moving.point,o.fixed.point),n)});
-     else rows.push({a:n,b:dot(sub(o.fixed.point,o.moving.point),n)+o.p.sign*o.p.distance});
-    }else{
+     if(o.second)rows.push({a:n,b:value-dot(sub(o.moving.point,o.fixed.point),n)});
+     else rows.push({a:n,b:dot(sub(o.fixed.point,o.moving.point),n)+o.p.sign*value});
+    }else if(o.p.shape==='axis'){
      const d=o.fixed.dir,helper:V=Math.abs(d[0])<.9?[1,0,0]:[0,1,0],u=unit(cross(d,helper)),w=cross(d,u),off=sub(o.moving.point,o.fixed.point);
      rows.push({a:u,b:-dot(off,u)},{a:w,b:-dot(off,w)});
+    }else{
+     const off=sub(o.fixed.point,o.moving.point);
+     rows.push({a:[1,0,0],b:off[0]},{a:[0,1,0],b:off[1]},{a:[0,0,1],b:off[2]});
     }
    }
    const AtA=new Float64Array(9),Atb=new Float64Array(3);
@@ -279,20 +421,47 @@ function solvePrepared(input:readonly Prepared[],bodies:readonly string[],ground
    placed.add(body);progress=true;
   }
  }
+ // An angle mate between parallel faces has no slope to follow (the cosine is flat there): turn a
+ // movable body of it about an axis across the normals, straight to the nearest allowed angle.
+ for(const p of list){
+  if(p.shape!=='angle')continue;
+  const [a,b]=p.frames,c=dot(a.dir,b.dir);
+  if(!outside(c,p.lo,p.hi)||norm(cross(a.dir,b.dir))>1e-6)continue;
+  const moving=movable.includes(b.body)?b:movable.includes(a.body)?a:undefined;if(!moving)continue;
+  const other=moving===b?a:b,clamp=(v:number)=>Math.max(-1,Math.min(1,v));
+  const turn=Math.acos(clamp(c<p.lo?p.lo:p.hi))-Math.acos(clamp(c));
+  const helper:V=Math.abs(other.dir[0])<.9?[1,0,0]:[0,1,0];
+  move(moving.body,rotationVector(scale(unit(cross(other.dir,helper)),turn)),centre(moving.body),[0,0,0]);
+ }
  // Residuals of every mate with the movable bodies moved by x (6 values each: rotation vector about
  // the body's centre, then translation).
  const index=new Map(movable.map((b,i)=>[b,i])),centres=new Map(movable.map(b=>[b,centre(b)]));
- const rowsOf=(p:Prepared)=>p.kind==='plane'?4:6;
+ const rowsOf=(p:Prepared)=>ROWS[p.shape];
  const m=list.reduce((s,p)=>s+rowsOf(p),0),n=6*movable.length;
- const framed=(body:string,frame:Frame,x:Float64Array,point:boolean):V=>{
-  const i=index.get(body);if(i===undefined)return point?frame.point:frame.dir;
-  const R=rotationVector([x[6*i],x[6*i+1],x[6*i+2]]),c=centres.get(body)!;
-  return point?add(add(apply(R,sub(frame.point,c)),c),[x[6*i+3],x[6*i+4],x[6*i+5]]):apply(R,frame.dir);
+ const framed=(frame:Frame,x:Float64Array):{p:V;d:V}=>{
+  const i=index.get(frame.body);if(i===undefined)return {p:frame.point,d:frame.dir};
+  const R=rotationVector([x[6*i],x[6*i+1],x[6*i+2]]),c=centres.get(frame.body)!;
+  return {p:add(add(apply(R,sub(frame.point,c)),c),[x[6*i+3],x[6*i+4],x[6*i+5]]),d:apply(R,frame.dir)};
  };
+ // A limit asks for nothing until a pass of the solve finds it outside; then it holds the nearer bound.
+ const held=(p:Prepared,value:number)=>p.range?p.active===undefined?0:value-p.active:value-p.lo;
+ const scalar=(p:Prepared)=>{const [a,b]=p.frames;return p.shape==='plane'?dot(sub(b.point,a.point),a.dir):dot(a.dir,b.dir);};
  const mateResidual=(p:Prepared,x:Float64Array,out:Float64Array,at:number)=>{
-  const pa=framed(p.mate.a.body,p.fa,x,true),da=framed(p.mate.a.body,p.fa,x,false),pb=framed(p.mate.b.body,p.fb,x,true),db=framed(p.mate.b.body,p.fb,x,false);
-  if(p.kind==='plane'){const s=add(da,scale(db,p.sign));out[at]=s[0];out[at+1]=s[1];out[at+2]=s[2];out[at+3]=dot(sub(pb,pa),da)-p.distance;}
-  else{const c1=cross(da,db),c2=cross(sub(pb,pa),da);out[at]=c1[0];out[at+1]=c1[1];out[at+2]=c1[2];out[at+3]=c2[0];out[at+4]=c2[1];out[at+5]=c2[2];}
+  const [a,b,s]=p.frames.map(f=>framed(f,x));
+  const put=(...values:number[])=>values.forEach((v,i)=>{out[at+i]=v;});
+  switch(p.shape){
+   case 'plane':put(...add(a.d,scale(b.d,p.sign)),held(p,dot(sub(b.p,a.p),a.d)));break;
+   case 'axis':put(...cross(a.d,b.d),...cross(sub(b.p,a.p),a.d));break;
+   case 'circle':put(...cross(a.d,b.d),...sub(b.p,a.p));break;
+   case 'angle':put(held(p,dot(a.d,b.d)));break;
+   // a: the plane, b: the cylinder's axis, parallel to the plane at the radius on its outer side.
+   case 'tangent':put(dot(b.d,a.d),dot(sub(b.p,a.p),a.d)-p.radius);break;
+   case 'symmetric':{
+    // b is a mirrored in s: its normal is a's reflected, and it passes through a's reflected point.
+    const reflect=(v:V)=>sub(v,scale(s.d,2*dot(v,s.d))),mirrored=sub(a.p,scale(s.d,2*dot(sub(a.p,s.p),s.d)));
+    put(...sub(reflect(a.d),b.d),dot(sub(b.p,mirrored),b.d));break;
+   }
+  }
  };
  const residual=(x:Float64Array)=>{const out=new Float64Array(m);let at=0;for(const p of list){mateResidual(p,x,out,at);at+=rowsOf(p);}return out;};
  const jacobian=(x:Float64Array)=>{
@@ -303,7 +472,7 @@ function solvePrepared(input:readonly Prepared[],bodies:readonly string[],ground
    let at=0;
    for(const p of list){
     const rows=rowsOf(p);
-    if(p.mate.a.body===body||p.mate.b.body===body){
+    if(p.frames.some(f=>f.body===body)){
      const rp=new Float64Array(rows),rm=new Float64Array(rows);mateResidual(p,plus,rp,0);mateResidual(p,minus,rm,0);
      for(let r=0;r<rows;r++)J[(at+r)*n+col]=(rp[r]-rm[r])/(2*h);
     }
@@ -311,28 +480,53 @@ function solvePrepared(input:readonly Prepared[],bodies:readonly string[],ground
    }
    plus[col]=x[col];minus[col]=x[col];
   }
+  // Central differences leave rounding noise (about 1e-10 of the coordinates) where a derivative is
+  // zero; damped steps would amplify it along the directions the mates leave free. Drop it.
+  const floor=1e-8*Math.max(1,J.reduce((s,v)=>Math.max(s,Math.abs(v)),0));
+  for(let i=0;i<J.length;i++)if(Math.abs(J[i])<floor)J[i]=0;
   return J;
  };
  const zero=new Float64Array(n),sumSq=(r:Float64Array)=>r.reduce((s,v)=>s+v*v,0),maxAbs=(r:Float64Array)=>r.reduce((s,v)=>Math.max(s,Math.abs(v)),0);
  // Damped Gauss-Newton (Levenberg-Marquardt) from the constructive placement.
+ const descend=()=>{
  let r=residual(zero),lambda=1e-3;
  for(let iteration=0;iteration<200&&n&&maxAbs(r)>TOLERANCE*1e-2;iteration++){
   const J=jacobian(zero),A=new Float64Array(n*n),g=new Float64Array(n);
   for(let i=0;i<m;i++){const ri=r[i];if(!ri&&!J.subarray(i*n,(i+1)*n).some(Boolean))continue;for(let a=0;a<n;a++){const ja=J[i*n+a];if(!ja)continue;g[a]+=ja*ri;for(let b=0;b<n;b++)A[a*n+b]+=ja*J[i*n+b];}}
   let improved=false;
-  for(let attempt=0;attempt<20&&!improved;attempt++){
-   const D=Float64Array.from(A);for(let i=0;i<n;i++)D[i*n+i]+=lambda*(A[i*n+i]+1e-9);
+  // First the plain Gauss-Newton step (the smallest one that solves the linearised mates: a tiny
+  // Tikhonov term only steadies the free directions); damped steps only when it does not help, as
+  // damping trades one mate's error for another's where bodies are far apart.
+  const steady=1e-10*Math.max(1,...Array.from({length:n},(_,i)=>A[i*n+i]));
+  for(let attempt=-1;attempt<20&&!improved;attempt++){
+   const D=Float64Array.from(A);for(let i=0;i<n;i++)D[i*n+i]+=attempt<0?steady:lambda*(A[i*n+i]+1e-9);
    const step=solveLinear(D,g.map(v=>-v),n);
-   if(!step){lambda*=10;continue;}
+   if(!step){if(attempt>=0)lambda*=10;continue;}
    const next=residual(step);
    if(sumSq(next)<sumSq(r)){
     for(const body of movable){const i=index.get(body)!,c=centres.get(body)!;move(body,rotationVector([step[6*i],step[6*i+1],step[6*i+2]]),c,[step[6*i+3],step[6*i+4],step[6*i+5]]);centres.set(body,centre(body));}
-    r=residual(zero);lambda=Math.max(1e-12,lambda/3);improved=true;
-   }else lambda*=4;
+    r=residual(zero);if(attempt>=0)lambda=Math.max(1e-12,lambda/3);improved=true;
+   }else if(attempt>=0)lambda*=4;
   }
   if(!improved)break;
  }
- // Rank of the conditions at the solution: redundancy per mate and the freedom left.
+ return r;
+ };
+ // Limits: solve with the ones that do not bind left out, then hold each that ends up outside at its
+ // nearer bound and solve again (a bound once held stays held).
+ let r=descend();
+ for(let pass=0;pass<list.length;pass++){
+  let binding=false;
+  for(const p of list){
+   if(!p.range||p.active!==undefined||!(p.shape==='plane'||p.shape==='angle'))continue;
+   const value=scalar(p);
+   if(value<p.lo-1e-9||value>p.hi+1e-9){p.active=value<p.lo?p.lo:p.hi;binding=true;}
+  }
+  if(!binding)break;
+  r=descend();
+ }
+ // Rank of the conditions at the solution: redundancy per mate and the freedom left. A limit that
+ // does not bind adds nothing now and is not redundant for that.
  const J=jacobian(zero),basis:Float64Array[]=[];let redundant:AssemblyMate|undefined,at=0;
  for(const p of list){
   let added=0;
@@ -343,7 +537,7 @@ function solvePrepared(input:readonly Prepared[],bodies:readonly string[],ground
    const rest=Math.sqrt(sumSq(v));
    if(rest>1e-6*length){for(let i=0;i<n;i++)v[i]/=rest;basis.push(v);added++;}
   }
-  if(!added&&!redundant)redundant=p.mate;
+  if(!added&&!p.range&&!redundant)redundant=p.mate;
   at+=rowsOf(p);
  }
  return {motions,residual:maxAbs(r),freedom:n-basis.length,redundant};
@@ -360,9 +554,11 @@ export function formatMateSolution(doc:CadDocument,mates:readonly AssemblyMate[]
 /** Text listing of the mates. */
 export function listMates(doc:CadDocument):string{
  const mates=doc.assembly?.mates??[];
- if(!mates.length)return t('No mates. Add one with mate coincident|concentric|distance; list a body\'s faces with mate faces "body".');
- const name=(id:string)=>doc.nodes[id]?.name??id;
- return mates.map((m,i)=>`${i+1}. ${t(m.kind)}${m.kind==='distance'?` ${+m.distance!.toFixed(6)} mm`:''}${m.aligned?t(' (aligned)'):''}: ${name(m.a.body)} ${m.a.face} – ${name(m.b.body)} ${m.b.face}  ${m.id}`).join('\n');
+ if(!mates.length)return t('No mates. Add one with mate coincident|concentric|distance|angle|tangent|edge-coincident|symmetric; list a body\'s faces with mate faces "body".');
+ const name=(id:string)=>doc.nodes[id]?.name??id,grounded=doc.assembly?.grounded??[];
+ const value=(m:AssemblyMate)=>m.kind==='distance'&&m.min===undefined?` ${+m.distance!.toFixed(6)} mm`:mateValue(m)?` ${mateValue(m)}`:'';
+ return [...mates.map((m,i)=>`${i+1}. ${t(m.kind)}${value(m)}${m.aligned?t(' (aligned)'):''}: ${name(m.a.body)} ${mateSideName(m.a)} – ${name(m.b.body)} ${mateSideName(m.b)}${m.plane?t` about ${name(m.plane.body)} ${m.plane.face}`:''}  ${m.id}`),
+  ...(grounded.length?[t`Grounded: ${grounded.map(name).join(', ')}.`]:[])].join('\n');
 }
 
 /** The mateable faces of a body, numbered as `mate` accepts them (1-based, in kernel order). */

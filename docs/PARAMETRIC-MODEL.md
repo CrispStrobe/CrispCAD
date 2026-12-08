@@ -341,6 +341,33 @@ attached to another face. A document reaches 52 only when such a sheet is saved;
 earlier version, and no geometry or other field changes. Builds that predate 52 refuse such a
 document.
 
+**Version 53 (2026-12-08) adds mate kinds, limits and grounded bodies**
+([CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08), task 4).
+
+```ts
+// In the assembly block (packages/core/src/mates.ts), besides version 51's mates:
+mates?:{id;kind:'coincident'|'concentric'|'distance'|'angle'|'tangent'|'edge-coincident'|'symmetric';
+ a:{body;face}|{body;edge};b:{body;face}|{body;edge}; // edge (edge-coincident only): `faceA+faceB[@k/n]`
+ plane?:{body;face};   // symmetric only: the planar face a and b are mirrored in
+ distance?:number;     // distance: mm from face a to face b along a's outward normal
+ angle?:number;        // angle: degrees between the outward normals, more than 0 and less than 180
+ min?:number;max?:number; // distance or angle: a limit instead of one value (angles 0 to 180)
+ aligned?:true}[];     // coincident and distance only
+grounded?:string[];    // top-level bodies the mates never move
+```
+
+- Angle and the limits take two planar faces; tangent a plane and a cylinder (in either order: the
+  cylinder lies on the plane's outer side, its axis at its radius); edge-coincident two named lines
+  (made collinear) or two named circles (centres together, axes parallel); symmetric three planar
+  faces. A limit holds while the value lies between `min` and `max` and pulls it to the nearer bound
+  otherwise.
+- Without `grounded`, each connected set of mated bodies keeps its static bodies or else the first
+  body of its first mate in place, as in version 51. Grounded bodies stay with their design: a copy
+  or an insert keeps the mates but not the choice.
+- `checkDocument` accepts the new kinds, edges, planes, limits and `grounded` only in version 53
+  documents; a document reaches 53 only when one of them is added; Undo returns to the earlier
+  version. Version 51 mates stay at 51. Builds that predate 53 refuse such a document.
+
 ## Graph and errors
 
 `designGraph(doc)` derives a deterministic topological order from canonical

@@ -151,7 +151,10 @@ read-only. Assembly edits go through `cad_run_commands`: `group`, `ungroup`, `su
 `unsuppress`, `config save|use|delete`, `explode auto|delete`, `planetary [... fixed ring|sun]`,
 and since document version 51 `instance "body" [count n] [step X,Y,Z] [rotate X,Y,Z]` (linked
 instances), `unlink`, and `mate faces "body"`, `mate coincident|concentric "A" <face> "B" <face>
-[aligned]`, `mate distance <mm> ...`, `mate solve`, `mate delete <n>` (faces by number from
+[aligned]`, `mate distance <mm> ...`, `mate solve`, `mate delete <n>`, and since version 53
+`mate angle <degrees> ...`, `mate tangent ...`, `mate edge-coincident "A" <edge> "B" <edge>` (edge
+numbers from `edges` or references `faceA+faceB`), `mate symmetric "A" <face> "B" <face> "C" <face>`,
+limits as `mate distance|angle <min>..<max> ...`, and `mate ground "body" | none` (faces by number from
 `mate faces` or by name; the result records the names; mates that cannot all hold, and a face an
 edit removed, are errors and change nothing). `cad_assembly` also lists `mates` and `instances`
 (id, name, source). The CLI has the verbs

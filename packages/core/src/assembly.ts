@@ -12,7 +12,7 @@ import type {CadJoint} from './physics.js';
 import type {ExactDrawingData} from './exact-drawing.js';
 import {localToWorldPoint,rotatePoint} from './simulation.js';
 import {evaluateParameters} from './parameters.js';
-import {checkMates,prunedMates} from './mates.js';
+import {checkGroundedBodies,checkMates,prunedMates} from './mates.js';
 import type {AssemblyMate} from './mates.js';
 import {modelInputs} from './document.js';
 import {materializeInstance} from './instances.js';
@@ -60,6 +60,9 @@ export interface AssemblyDesign {
  suppressed?:string[];
  /** Document version 51: coincident, concentric and distance mates between named faces (mates.ts). */
  mates?:AssemblyMate[];
+ /** Document version 53: bodies the mates never move (each connected set of mated bodies without
+  * one keeps the first body of its first mate in place). */
+ grounded?:string[];
 }
 export const ASSEMBLY_DOCUMENT_VERSION=50;
 export const ASSEMBLY_LIMITS={groups:500,views:32,steps:500,configurations:64,parameters:256} as const;
@@ -75,7 +78,7 @@ export function checkAssembly(doc:CadDocument){
  const fail=(why:string):never=>{throw new Error(t`Invalid assembly: ${why}`);};
  if(doc.version<ASSEMBLY_DOCUMENT_VERSION)fail(t('assemblies require document version 50'));
  if(!record(a)||a.version!==1)fail(t('unknown assembly format'));
- const known=new Set(Object.keys(a));for(const key of known)if(!['version','groups','views','configurations','active','suppressed','mates'].includes(key))fail(t`unknown field ${key}`);
+ const known=new Set(Object.keys(a));for(const key of known)if(!['version','groups','views','configurations','active','suppressed','mates','grounded'].includes(key))fail(t`unknown field ${key}`);
  const roots=new Set(doc.roots);
  const bodyList=(list:unknown,what:string)=>{if(!Array.isArray(list)||list.length>2000||new Set(list).size!==list.length||!list.every(id=>typeof id==='string'&&roots.has(id)))fail(t`${what} must list existing top-level bodies once each`);return list as string[];};
  const groups=new Map<string,AssemblyGroup>();
@@ -125,6 +128,7 @@ export function checkAssembly(doc:CadDocument){
  if(a.active!==undefined&&!a.configurations?.some(c=>c.id===a.active))fail(t('the active configuration does not exist'));
  if(a.suppressed!==undefined)bodyList(a.suppressed,t('suppressed bodies'));
  if(a.mates!==undefined)checkMates(doc,a.mates,fail);
+ if(a.grounded!==undefined)checkGroundedBodies(doc,a.grounded,fail);
 }
 
 /** Drops references to bodies that are no longer top-level (deleted, combined), and groups and
@@ -139,8 +143,8 @@ export function prunedAssembly(doc:Pick<CadDocument,'roots'|'parametric'>&{assem
  const ids=new Set(groups.map(g=>g.id));groups=groups.map(g=>g.parent&&!ids.has(g.parent)?(({parent:_p,...rest})=>rest)(g):g);
  const views=(a.views??[]).map(v=>({...v,steps:v.steps.flatMap(s=>s.group!==undefined?(ids.has(s.group)?[s]:[]):(()=>{const bodies=keep(s.bodies??[]);return bodies.length?[{...s,bodies}]:[];})())}));
  const configurations=(a.configurations??[]).map(c=>({...c,parameters:Object.fromEntries(Object.entries(c.parameters).filter(([name])=>Object.hasOwn(params,name))),suppressed:keep(c.suppressed)}));
- const suppressed=keep(a.suppressed??[]),mates=prunedMates(a.mates??[],roots);
- const next:AssemblyDesign={version:1,...(groups.length?{groups}:{}),...(views.length?{views}:{}),...(configurations.length?{configurations}:{}),...(a.active&&configurations.some(c=>c.id===a.active)?{active:a.active}:{}),...(suppressed.length?{suppressed}:{}),...(mates.length?{mates}:{})};
+ const suppressed=keep(a.suppressed??[]),mates=prunedMates(a.mates??[],roots),grounded=keep(a.grounded??[]);
+ const next:AssemblyDesign={version:1,...(groups.length?{groups}:{}),...(views.length?{views}:{}),...(configurations.length?{configurations}:{}),...(a.active&&configurations.some(c=>c.id===a.active)?{active:a.active}:{}),...(suppressed.length?{suppressed}:{}),...(mates.length?{mates}:{}),...(grounded.length?{grounded}:{})};
  return Object.keys(next).length>1?next:undefined;
 }
 
