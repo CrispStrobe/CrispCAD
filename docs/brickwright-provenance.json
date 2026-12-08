@@ -18,8 +18,8 @@
     {
       "file": "packages/editor/src/vendor/touch-gestures.js",
       "source": "overlay/scratch-gui/src/lib/bw-sim/editor/touch-gestures.js",
-      "commit": "83a66c6b65bfd9aad49b69ab30382a9b5b6b611c",
-      "sha256": "db8fdba540af7d27f4bea702c21827a49569800031baab0b00753596bff3047f"
+      "commit": "2ec42874e5a929ca859d681e48c98e64701436fd",
+      "sha256": "a9836708a75cc2247d6b0c8040a1c243c583d88c7a406a6991556de5dc8b2819"
     },
     {
       "file": "packages/editor/src/vendor/transform-math.js",
