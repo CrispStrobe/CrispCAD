@@ -2066,8 +2066,8 @@ continues: each task says what to build, where, how to check it and when it is d
 | Repo | State |
 |---|---|
 | crispcad-kernel-lab | Exact kernel `@crispcad/exact-kernel` 0.1.11 released (STEP product structure), default branch `develop`. No open PRs. The branches with commits not on `develop` (`fix/*`, `polyfork/*`, `release`, `split/prune`, …, all from before 2026-11-24) came with the kernelCAD fork and are not ours to merge; the `work/exact-kernel-*` branches are fully merged and can be deleted. |
-| CrispCAD | `main` at 12dc760 (task 2's menu entries in 3e6887f; `transform-math` and `touch-gestures` re-vendored from BrickWright in 64c47b4 and 12dc760); no open PRs; the only other branch, `exp/exact-kernel-smlib`, is fully merged. Pins exact kernel 0.1.11. Highest document version 52 (`GDT_DRAWING_DOCUMENT_VERSION`); the next feature that saves new data takes **53**. The iPad app (build 19) was built from 1c21666 with `npm run ipad:archive` and installed with `npm run ipad:install` ([IPAD.md](IPAD.md)). |
-| BrickWright | `main` pins CrispCAD 12dc760 (PR #2584, merged 2026-12-08 as b32d5d7c), so it is current with CrispCAD. Nothing CAD-related is open there. |
+| CrispCAD | `main` at 55e957f (task 3, picking mate faces in the 3D view; task 2's menu entries in 3e6887f; `transform-math` and `touch-gestures` re-vendored from BrickWright in 64c47b4 and 12dc760); no open PRs; the only other branch, `exp/exact-kernel-smlib`, is fully merged. Pins exact kernel 0.1.11. Highest document version 52 (`GDT_DRAWING_DOCUMENT_VERSION`); the next feature that saves new data takes **53**. The iPad app (build 19) was built from 1c21666 with `npm run ipad:archive` and installed with `npm run ipad:install` ([IPAD.md](IPAD.md)). |
+| BrickWright | `main` pins CrispCAD 55e957f (PR #2593, merged 2026-12-08 as 7cdbdf2f; before it #2584 pinned 12dc760), so it is current with CrispCAD. Nothing CAD-related is open there. |
 
 **Rules that hold for every task** (besides the repo's AGENTS.md)
 
@@ -2168,7 +2168,8 @@ the unit tests check). Escape or **Cancel** ends picking with nothing chosen; th
 fallback. The canvas publishes a tap point on each visible face in `data-face-pick-targets` for
 tests and assistive tools. `tests/mate-face-pick.test.ts` (kernel meshes, ray hits, a fillet's round
 as -1) and `tests/browser/mate-face-pick.spec.ts` (`ipad`, by touch: two taps, a coincident mate
-that turns the lid over onto the base). No document version: nothing new is saved.
+that turns the lid over onto the base). No document version: nothing new is saved. BrickWright pins
+55e957f (#2593): the two-tap mate works in its CAD tab on desktop and iPad.
 
 **Task 4. More mate kinds.**
 Add angle, tangent (plane–cylinder), edge-coincident and symmetric mates, plus distance/angle
