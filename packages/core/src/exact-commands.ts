@@ -7,7 +7,7 @@
  * the request. There is no fallback: without an exact host the commands fail,
  * and a body without an exact construction is an error naming the feature.
  */
-import type {CadDocument,Vec3} from './document.js';
+import type {CadDocument,Transform,Vec3} from './document.js';
 import {stepImportGroups} from './assembly.js';
 import type {StepImportOccurrence} from './assembly.js';
 import {newId} from './document.js';
@@ -18,7 +18,7 @@ import type {ExactFaceSelector,ExactFeatureDisplay,ExactFeatureOperation,ExactFe
 import {checkEdgeReferences,formatEdgeReference,parseEdgeReference} from './exact-edge-references.js';
 import type {ExactEdgeReference} from './exact-edge-references.js';
 import type {KernelIdentity} from './session-commands.js';
-import type {ExactBodyData} from './exact-body.js';
+import type {ExactBodyData,ExactBodyEntry} from './exact-body.js';
 import type {ExactDrawingBody,ExactDrawingFailure,ExactSectionBody} from './exact-drawing.js';
 import type {StepEvidence} from './step-evidence.js';
 import {formatStepEvidence} from './step-evidence.js';
@@ -46,10 +46,14 @@ export interface ExactCommandRequest {
  readonly faceMesh?:boolean;
 }
 /** One body of an imported STEP file, as the exact kernel read and stored it. */
-export interface ImportedExactBodyReport {readonly name:string;readonly color:string|null;readonly body:Omit<ExactBodyData,'origin'>;
+export type ImportedExactBodyReport={readonly name:string;readonly color:string|null;
  /** Where the body sits in the file's product structure (top product first), or null when the
   * kernel could not match it (exact kernel 0.1.11; absent from older kernels). */
- readonly occurrence?:readonly StepImportOccurrence[]|null}
+ readonly occurrence?:readonly StepImportOccurrence[]|null}&(
+ |{readonly body:Omit<ExactBodyData,'origin'>;readonly copyOf?:undefined}
+ /** A placed copy of the earlier body `source` (exact kernel 0.1.12): no B-rep of its own; it is
+  * imported as a linked instance of that body at `transform`. */
+ |{readonly body?:undefined;readonly copyOf:{readonly source:number;readonly transform:Transform}})
 export interface ExactKernelReport extends KernelIdentity {readonly smlib?:string;readonly licence?:string}
 export interface ExactBodyMeasureReport {
  readonly id:string;readonly name:string;
@@ -359,11 +363,21 @@ export async function runStepImport(session:CadSession,host:ExactCommandHost,fil
  const invocation=`import step ${/^[\w.-]+$/.test(name)?name:quote(name)}`,count=result.bodies.length;
  // The file's assembly becomes named groups; a body alone in its occurrence takes that occurrence's name.
  const structure=stepImportGroups(result.bodies.map(body=>body.occurrence??null),result.bodies.map(body=>body.name));
- const entries=result.bodies.map((body,i)=>({name:structure.names[i],color:body.color,body:{...body.body,origin:{file:name,sha256,bytes:file.bytes.byteLength,body:i+1,bodies:count}}}));
+ // A placed copy of an earlier body (exact kernel 0.1.12) becomes a linked instance of it.
+ const entries=result.bodies.map((body,i):ExactBodyEntry=>body.copyOf
+  ?{name:structure.names[i],color:body.color,copyOf:{source:body.copyOf.source,transform:body.copyOf.transform}}
+  :{name:structure.names[i],color:body.color,body:{...body.body,origin:{file:name,sha256,bytes:file.bytes.byteLength,body:i+1,bodies:count}}});
  const groups=structure.groups.map(g=>({...g,name:g.parent===undefined&&!g.source.product&&!g.source.instance?name.replace(/\.(step|stp)$/i,''):g.name}));
  const ids=(options.record??plain)(invocation,()=>session.withKernel(result.kernel,()=>session.addExactBodies(entries,'Import STEP',groups)));
- const lines=result.bodies.map((body,i)=>t`${entries[i].name} (${ids[i]}): exact volume ${formatNumber(body.body.measures.volume)} mm³ · area ${formatNumber(body.body.measures.area)} mm² · bounds ${formatPoint(body.body.measures.min)} – ${formatPoint(body.body.measures.max)} · display ${body.body.display.indices.length/3} triangles`);
- const notes=result.notes.map(note=>/^The product structure was not kept/.test(note)?t('The file’s product structure could not be matched to its bodies, so they were imported without groups.'):t`Repaired while reading: ${note}`);
+ const lines=result.bodies.map((body,i)=>body.copyOf?t`${entries[i].name} (${ids[i]}): linked instance of ${entries[body.copyOf.source].name} (${ids[body.copyOf.source]}), the same part placed again`:t`${entries[i].name} (${ids[i]}): exact volume ${formatNumber(body.body.measures.volume)} mm³ · area ${formatNumber(body.body.measures.area)} mm² · bounds ${formatPoint(body.body.measures.min)} – ${formatPoint(body.body.measures.max)} · display ${body.body.display.indices.length/3} triangles`);
+ const copies=result.bodies.filter(body=>body.copyOf).length;
+ const notes=result.notes.map(note=>{
+  let match:RegExpExecArray|null;
+  if(/^The product structure was not kept/.test(note))return t('The file’s product structure could not be matched to its bodies, so they were imported without groups.');
+  if((match=/^(\d+) occurrences of repeated parts are not placed copies/.exec(note)))return t`${match[1]} occurrences of repeated parts did not match their first occurrence exactly (mirrored, or read differently), so they were imported as bodies of their own.`;
+  return t`Repaired while reading: ${note}`;
+ });
+ const linked=copies?[t`${copies} of the bodies are further occurrences of repeated parts, imported as linked instances: edit the part once and every instance follows.`]:[];
  const grouped=structure.groups.length?[t`Kept the file’s assembly as ${structure.groups.length} groups: ${structure.groups.map(g=>g.name).slice(0,12).join(', ')}${structure.groups.length>12?' …':''}.`]:[];
- return {output:[t`Imported ${count} exact bodies from ${name} (${kernelLabel(result.kernel)}):`,...lines,...grouped,...notes].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation,ids};
+ return {output:[t`Imported ${count} exact bodies from ${name} (${kernelLabel(result.kernel)}):`,...lines,...linked,...grouped,...notes].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation,ids};
 }

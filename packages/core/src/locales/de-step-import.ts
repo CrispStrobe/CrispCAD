@@ -57,4 +57,8 @@ export const messages:Record<string,string>={
  'Invalid base64':'Ungültiges base64',
  'The STEP file exceeds the 3 MiB limit of this host; import it in the editor.':'Die STEP-Datei überschreitet die 3-MiB-Grenze dieser Umgebung; importiere sie im Editor.',
  'History exact body data is missing':'Daten des exakten Körpers im Verlauf fehlen',
+ '{0} ({1}): linked instance of {2} ({3}), the same part placed again':'{0} ({1}): verknüpfte Instanz von {2} ({3}), dasselbe Teil noch einmal platziert',
+ '{0} occurrences of repeated parts did not match their first occurrence exactly (mirrored, or read differently), so they were imported as bodies of their own.':'{0} Vorkommen wiederholter Teile stimmten nicht genau mit ihrem ersten Vorkommen überein (gespiegelt oder anders gelesen) und wurden deshalb als eigene Körper importiert.',
+ '{0} of the bodies are further occurrences of repeated parts, imported as linked instances: edit the part once and every instance follows.':'{0} der Körper sind weitere Vorkommen wiederholter Teile und wurden als verknüpfte Instanzen importiert: Ändern Sie das Teil einmal, und jede Instanz folgt.',
+ 'A repeated part must follow the body it repeats.':'Ein wiederholtes Teil muss auf den Körper folgen, den es wiederholt.',
 };

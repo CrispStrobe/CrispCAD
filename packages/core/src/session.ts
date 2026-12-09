@@ -35,7 +35,7 @@ import {mergeFragmentParameters,selectionFragment,uniqueObjectName,offsetPositio
 import {exactFeatureKey} from './exact-feature.js';
 import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,isEdgeReferences,mapEdgeReferenceIds} from './exact-edge-references.js';
 import {exactBodyNode} from './exact-body.js';
-import type {ExactBodyData} from './exact-body.js';
+import type {ExactBodyData,ExactBodyEntry} from './exact-body.js';
 import type {ExactFeature,ExactFeatureDisplay,ExactFeatureSettings} from './exact-feature.js';
 import {INSTANCE_DOCUMENT_VERSION,MAX_INSTANCES,materializeInstance,retargetedPlacement} from './instances.js';
 import {MATE_KINDS_DOCUMENT_VERSION,copiedMates,mateDocumentVersion,remapMateFaces} from './mates.js';
@@ -921,17 +921,23 @@ export function createCadSession(initial: CadDocument = createDocument(), option
      * (document version 45). Only inside `withKernel`: the B-rep and display are the kernel's. */
     /** With `groups` (a STEP file's product structure), the bodies are grouped as the file
      * assembles them: each group lists the indices of its entries and of its parent group. */
-    addExactBodies(entries:readonly {body:ExactBodyData;name:string;color?:string|null;id?:string;position?:Vec3}[],label='Import STEP',groups:readonly ImportGroup[]=[]):string[]{
+    addExactBodies(entries:readonly ExactBodyEntry[],label='Import STEP',groups:readonly ImportGroup[]=[]):string[]{
       if(!entries.length)throw new Error(t('The STEP file holds no solid to import.'));
       if(!activeKernel)throw new Error(t('Imported exact bodies can only be committed by the exact kernel.'));
+      // A copy names an earlier entry that is a body of its own (linked instances, version 51).
+      entries.forEach((entry,i)=>{if(entry.copyOf&&!(Number.isInteger(entry.copyOf.source)&&entry.copyOf.source>=0&&entry.copyOf.source<i&&!entries[entry.copyOf.source].copyOf))throw new Error(t('A repeated part must follow the body it repeats.'));});
       const ids=entries.map(entry=>entry.id??newId());
       commit(label,d=>{
-        upgradeModelFeatures(d,45);
+        upgradeModelFeatures(d,entries.some(entry=>entry.copyOf)?INSTANCE_DOCUMENT_VERSION:45);
         const names=new Set(d.roots.map(key=>d.nodes[key].name));
         entries.forEach((entry,i)=>{
           if(Object.hasOwn(d.nodes,ids[i]))throw new Error(t('Object identity already exists'));
           const name=uniqueObjectName(entry.name.trim()||t('STEP body'),names);names.add(name);
-          d.nodes[ids[i]]={...exactBodyNode(entry.body),id:ids[i],name,color:entry.color&&/^#[0-9a-fA-F]{6}$/.test(entry.color)?entry.color:'#9aa7b4',
+          const color=entry.color&&/^#[0-9a-fA-F]{6}$/.test(entry.color)?entry.color:'#9aa7b4';
+          if(entry.copyOf){
+            const {position,rotation}=entry.copyOf.transform;
+            d.nodes[ids[i]]={id:ids[i],kind:'instance',instanceVersion:1,source:ids[entry.copyOf.source],name,color,transform:{position:[...position] as Vec3,rotation:[...rotation] as Vec3,scale:[1,1,1]}} as SolidNode;
+          }else d.nodes[ids[i]]={...exactBodyNode(entry.body),id:ids[i],name,color,
             transform:{...identityTransform(),position:entry.position?[...entry.position] as Vec3:[0,0,0]}} as SolidNode;
           d.roots.push(ids[i]);
         });

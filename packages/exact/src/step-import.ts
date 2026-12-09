@@ -8,13 +8,13 @@
 // below), so exact work never runs on a body that does not read back as it was imported. Import
 // itself does not read it back: that read took a quarter of the import time (the 58-body Feather
 // RP2040 board: 8 s of 38 s CPU) and was repeated by the first exact request anyway.
-import {MAX_EXACT_BODY_BREP_CHARS,MAX_STEP_IMPORT_BODIES,MAX_STEP_IMPORT_BYTES,STEP_IMPORT_DISPLAY_TOLERANCE,exactBodyKey,t} from '@brickwright/cad-core';
-import type {ExactBody,ExactBodyData,ExactProgress,StepImportOccurrence,Vec3} from '@brickwright/cad-core';
+import {MAX_EXACT_BODY_BREP_CHARS,MAX_STEP_IMPORT_BODIES,MAX_STEP_IMPORT_BYTES,STEP_IMPORT_DISPLAY_TOLERANCE,eulerFromMatrix,exactBodyKey,t} from '@brickwright/cad-core';
+import type {ExactBody,ExactBodyData,ExactProgress,StepImportOccurrence,Transform,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactSolid} from '@crispcad/exact-kernel';
 import {displayTessellation} from './display.js';
 
-export interface ImportedExactBody {
+export type ImportedExactBody={
  /** The body's name in the file, or the file's name with its index. */
  name:string;
  /** The body's place in the file's product structure, top product first (exact kernel 0.1.11),
@@ -22,8 +22,12 @@ export interface ImportedExactBody {
  occurrence:StepImportOccurrence[]|null;
  /** `#rrggbb` from the file, or null. */
  color:string|null;
- body:Omit<ExactBodyData,'origin'>;
-}
+}&(
+ |{body:Omit<ExactBodyData,'origin'>;copyOf?:undefined}
+ /** A placed copy of the earlier body `source` (exact kernel 0.1.12): its B-rep is that body's,
+  * moved by `transform` (the body sits where the file puts it, untransformed), so it is neither
+  * stored nor meshed again. */
+ |{body?:undefined;copyOf:{source:number;transform:Transform}});
 export interface ExactStepImport {bodies:ImportedExactBody[];notes:string[]}
 
 /** Relative agreement of the stored B-rep's volume and area with the measures taken at import. The
@@ -68,10 +72,16 @@ export function importStepBodies(k:ExactKernel,bytes:Uint8Array,file:string,prog
  try{read=k.importStepBodies(bytes,{maxBodies:MAX_STEP_IMPORT_BODIES});}
  catch(error){throw translatedStepError(error);}
  const base=file.replace(/\.(step|stp)$/i,'')||'STEP body',total=read.bodies.length;
- const bodies=read.bodies.map(({solid,name,color,occurrence},i)=>{
+ const bodies=read.bodies.map(({solid,name,color,occurrence,instanceOf,placement},i):ImportedExactBody=>{
   progress?.({phase:'body',done:i,total});
   const label=cleanName(name)||(total>1?`${base} ${i+1}`:base);
-  return {name:label,occurrence:occurrence?occurrence.map(o=>({product:o.product,instance:o.instance})):null,color:hex(color),body:storedBody(k,solid,label)};
+  const common={name:label,occurrence:occurrence?occurrence.map(o=>({product:o.product,instance:o.instance})):null,color:hex(color)};
+  // Exact kernel 0.1.12 marks the further occurrences of a repeated part (older kernels: undefined).
+  if(typeof instanceOf==='number'&&placement){
+   const r=placement.rotation;
+   return {...common,copyOf:{source:instanceOf,transform:{position:point(placement.translation),rotation:eulerFromMatrix([r[0][0],r[0][1],r[0][2],r[1][0],r[1][1],r[1][2],r[2][0],r[2][1],r[2][2]]),scale:[1,1,1]}}};
+  }
+  return {...common,body:storedBody(k,solid,label)};
  });
 
  progress?.({phase:'body',done:total,total});

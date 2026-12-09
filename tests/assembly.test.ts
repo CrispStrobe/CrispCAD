@@ -92,8 +92,12 @@ describe('STEP product structure',()=>{
   const bytes=readFileSync('library/sources/adafruit-electronics/4739 MPM3610 5V Buck.step');
   const done=await runStepImport(session,host,{name:'4739 MPM3610 5V Buck.step',bytes});
   const doc=session.state.document,groups=doc.assembly!.groups!;
-  expect(doc.version).toBe(50);
+  // Three components repeat an earlier one (exact kernel 0.1.12): linked instances (version 51).
+  expect(doc.version).toBe(51);
   expect(doc.roots).toHaveLength(23);
+  const instances=doc.roots.filter(id=>doc.nodes[id].kind==='instance');
+  expect(instances).toHaveLength(3);
+  for(const id of instances){const node=doc.nodes[id];expect(node.kind==='instance'&&doc.nodes[node.source].kind).toBe('exact-body');}
   // The top product holds the board and every component; the IC (several bodies) is its own group.
   const top=groups.find(g=>g.parent===undefined)!;
   expect(top.name).toBe('PCB Component');

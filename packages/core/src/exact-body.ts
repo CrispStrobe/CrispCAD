@@ -14,7 +14,7 @@
 import {t} from './i18n.js';
 import {geometrySignature} from './hash.js';
 import {MAX_EXACT_DISPLAY_INDICES,MAX_EXACT_DISPLAY_POSITIONS} from './exact-feature.js';
-import type {Vec3} from './document.js';
+import type {Transform,Vec3} from './document.js';
 
 /** The first document version that may contain `exact-body` nodes. */
 export const EXACT_BODY_DOCUMENT_VERSION=45;
@@ -52,6 +52,11 @@ export interface ExactBodyOrigin {
  body:number;
  bodies:number;
 }
+/** One body of a STEP import for `CadSession.addExactBodies`: an exact body, or a placed copy of an
+ * earlier entry (`copyOf.source`, an index into the same list), added as a linked instance of it. */
+export type ExactBodyEntry={name:string;color?:string|null;id?:string;position?:Vec3}&(
+ |{body:ExactBodyData;copyOf?:undefined}
+ |{body?:undefined;copyOf:{source:number;transform:Transform}});
 export interface ExactBody {
  kind:'exact-body';
  bodyVersion:1;

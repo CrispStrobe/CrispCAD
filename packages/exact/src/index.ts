@@ -2,7 +2,7 @@
 // Optional exact B-rep backend. Importing this module loads no WebAssembly; `createExactBackend`
 // loads the kernel lab's SMLib build once per process or worker. Hosts import this module
 // lazily (dynamic import) so the default Manifold path never pays for it.
-import {formatEdgeReference,isExactFaceName,activeRoots,modelInputs,edgeReferences,staleExactFeatures,validateDocument,t} from '@brickwright/cad-core';
+import {formatEdgeReference,isExactFaceName,activeRoots,modelInputs,edgeReferences,rotationMatrix,staleExactFeatures,validateDocument,t} from '@brickwright/cad-core';
 import type {MateBodyFaces,MateEdgeGeometry,MateFaceGeometry,Vec3,CadDocument,ExactBodyEdgesReport,ExactCommandHost,ExactCommandRequest,ExactCommandResult,ExactFeatureDisplay,ExactProgress,KernelIdentity} from '@brickwright/cad-core';
 import {createSmlibKernel,ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactSolid,SmlibKernel,SmlibLoadOptions} from '@crispcad/exact-kernel';
@@ -135,6 +135,29 @@ function reachable(doc:CadDocument,ids:readonly string[]){
 
 /** `#rrggbb` as [r, g, b] from 0 to 1. */
 const rgb=(color:string):[number,number,number]=>[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255) as [number,number,number];
+type Rows=[Vec3,Vec3,Vec3];
+const IDENTITY_PLACEMENT={rotation:[[1,0,0],[0,1,0],[0,0,1]] as Rows,translation:[0,0,0] as Vec3};
+/**
+ * For STEP export: each exported linked instance whose part is exported too, with the rigid
+ * placement carrying the part's lowered (world) solid onto the instance. The part is its source's
+ * construction scaled by the source's scale, then turned and moved by the source's transform; the
+ * instance turns and moves the same scaled construction by its own (instances.ts), so the
+ * placement is R_i · R_sᵀ and t_i − R · t_s, and the scale drops out. Undefined when there is none.
+ */
+function instancePlacements(doc:CadDocument,targets:readonly string[]){
+ const out=new Map<string,{source:string;placement:{rotation:Rows;translation:Vec3}}>();
+ const rows=(m:readonly number[]):Rows=>[[m[0],m[1],m[2]],[m[3],m[4],m[5]],[m[6],m[7],m[8]]];
+ for(const id of targets){
+  const node=doc.nodes[id];
+  if(node?.kind!=='instance'||!targets.includes(node.source))continue;
+  const s=rows(rotationMatrix(doc.nodes[node.source].transform.rotation)),i=rows(rotationMatrix(node.transform.rotation));
+  const r=[0,1,2].map(a=>[0,1,2].map(b=>i[a][0]*s[b][0]+i[a][1]*s[b][1]+i[a][2]*s[b][2])) as unknown as Rows;
+  const ts=doc.nodes[node.source].transform.position,ti=node.transform.position;
+  const translation=[0,1,2].map(a=>ti[a]-(r[a][0]*ts[0]+r[a][1]*ts[1]+r[a][2]*ts[2])) as unknown as Vec3;
+  out.set(id,{source:node.source,placement:{rotation:r,translation}});
+ }
+ return out.size?out:undefined;
+}
 /** A document title the kernel accepts as a STEP product name (it refuses control characters). */
 const stepName=(text:string)=>text.length>0&&text.length<=1000&&![...text].some(c=>c.charCodeAt(0)<32||c.charCodeAt(0)===127);
 
@@ -280,7 +303,11 @@ export function createExactBackendFromKernel(kernel:ExactKernel,memoryCapBytes=(
    const prepared=prepare(input,ids);
    return kernel.scope(()=>{
     const {doc,targets,solids}=lower(prepared,options);
-    if(solids.length>1){
+    // Linked instances exported with their part (kernel 0.1.12): the file becomes an assembly, the
+    // part written once and placed per occurrence. Parts are then separate products, so bodies
+    // that touch (a screw in its plate) cannot merge and are not refused.
+    const placements=instancePlacements(doc,targets);
+    if(solids.length>1&&!placements){
      // One STEP solid per body: a union may only collect bodies that stay apart.
      const expected=solids.reduce((sum,solid)=>sum+kernel.solidCount(solid),0);
      const combined=kernel.union(solids[0],...solids.slice(1));
@@ -294,7 +321,11 @@ export function createExactBackendFromKernel(kernel:ExactKernel,memoryCapBytes=(
     }
     // Each body is written as its own solid under its name and colour (kernel 0.1.10), so a STEP
     // round trip keeps them; the product is named after the document when there are several.
-    const step=kernel.exportStep(targets.map((id,i)=>({solid:solids[i],name:doc.nodes[id].name,color:rgb(doc.nodes[id].color)})),targets.length>1&&stepName(doc.title)?{product:doc.title}:{});
+    const step=kernel.exportStep(targets.map((id,i)=>{
+     const body={name:doc.nodes[id].name,color:rgb(doc.nodes[id].color)},placed=placements?.get(id);
+     if(!placements)return {...body,solid:solids[i]};
+     return placed?{...body,solid:solids[targets.indexOf(placed.source)],placement:placed.placement}:{...body,solid:solids[i],placement:IDENTITY_PLACEMENT};
+    }),targets.length>1&&stepName(doc.title)?{product:doc.title}:{});
     const bytes=new TextEncoder().encode(step).byteLength;
     if(bytes>MAX_STEP_BYTES)throw new ExactKernelError('unsupported',t('The STEP file exceeds 64 MiB.'));
     return {kernel:info,bodies:targets.map(id=>({id,name:doc.nodes[id].name})),step,bytes};
