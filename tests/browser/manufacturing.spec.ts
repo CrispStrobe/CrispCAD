@@ -97,6 +97,8 @@ test('checks a milled pocket for CNC on the mesh and on the exact B-rep and mark
  await expect(body.locator('dd[data-check="mold.draft"]')).toHaveAttribute('data-status','fail',{timeout:60_000});
  await expect(body.locator('dd[data-check="mold.undercuts"]')).toHaveAttribute('data-status','pass');
  await expect(body.locator('dd[data-check="mold.wall-uniformity"]')).toBeVisible();
+ await expect(body.locator('dd[data-check="mold.ribs"]')).toHaveAttribute('data-status','pass');
+ await expect(body.locator('dd[data-check="mold.ribs"]')).toContainText('No ribs or bosses.');
  if(process.env.MANUFACTURING_SHOT)await dialog.screenshot({path:process.env.MANUFACTURING_SHOT});
  await dialog.getByRole('button',{name:'Close',exact:true}).tap();
  await expect(dialog).toBeHidden();

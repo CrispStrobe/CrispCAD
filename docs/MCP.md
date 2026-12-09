@@ -176,8 +176,9 @@ above; along a tool axis), floor fillets against standard bull-nose
 corner radii and the tool's ball-nose radius, and internal corners that need dogbones (their suggested
 centres and circles with `dogbones:true`). Molding (injection moulding along `pullAxis`, `+z`): draft
 angle (`minDraftDeg`, 1), undercuts that release toward neither mould half, minimum wall
-(`minWallMm`, 0.8) and wall uniformity around the nominal (median) wall (`wallVariation`, 0.4;
-`maxWallMm`, 4). Laser: a flat sheet of one
+(`minWallMm`, 0.8), wall uniformity around the nominal (median) wall (`wallVariation`, 0.4;
+`maxWallMm`, 4), and ribs and bosses (walls at most 0.6 × the wall they stand on, ribs at most 3 ×
+as tall, solid bosses cored out; exact B-rep only). Laser: a flat sheet of one
 thickness, minimum web (the thickness, or `minWallMm`) and hole size. Every process adds the
 edge-radius check (`minRadiusMm`, `maxRadiusMm`, `edgeBreak`: `none`, `external`, `internal`,
 `all`). Each check reports `geometry` (`exact` or `mesh`); findings carry a world `location`,

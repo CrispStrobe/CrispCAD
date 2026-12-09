@@ -182,7 +182,7 @@ describe('injection moulding',()=>{
  });
  it('runs the edge-radius and minimum-wall checks for moulding too',()=>{
   const report=run(cup(2).state.document,{process:'molding',minWallMm:2.5});
-  expect(report.bodies[0].checks.map(c=>c.id)).toEqual(['mold.draft','mold.undercuts','mold.min-wall','mold.wall-uniformity','edges.radius']);
+  expect(report.bodies[0].checks.map(c=>c.id)).toEqual(['mold.draft','mold.undercuts','mold.min-wall','mold.wall-uniformity','mold.ribs','edges.radius']);
   expect(find(report,'mold.min-wall').status).toBe('fail');
  });
 });

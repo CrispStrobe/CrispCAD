@@ -1716,7 +1716,7 @@ Suggest dogbones, marks a dogbone in the 3D view and runs moulding.
 Left open: pocket width against the tool and floor-to-wall radii against standard tools (**done
 2026-12-09**, `cnc.pocket-width` and `cnc.floor-radius`, see task 9), minimum hole size per tool for CNC (**done
 2026-12-09**, `cnc.holes`), chamfer widths on cone rings and bevels
-that are not strips, ribs and bosses for moulding (rib thickness against the wall, boss walls),
+that are not strips, ribs and bosses for moulding (**done 2026-12-09**, `mold.ribs`),
 gates, parting-line choice (the pull axis is given, not found), bridges on the exact body, a
 saved per-document process, laser kerf and part size against the bed. (The sheet-metal checks
 were added on 2026-12-09; see the next section.)
@@ -2365,7 +2365,15 @@ full concave cylinder along a tool axis narrower than the end mill is drilled, a
 round. Drilled holes fail below the new setting `minDrillMm` (1 mm; `--min-drill`, "Smallest drill
 (mm)" in the CNC fieldset, MCP `minDrillMm`) and warn when not a standard metric drill size (0.1 mm
 steps to Ø13, 0.5 mm above) or deeper than 10 × their diameter; a hole along no tool axis warns
-that it needs another setup. Tests `tests/manufacturing-cnc-holes.test.ts`); ribs and bosses for moulding. Analysis only (no document
+that it needs another setup. Tests `tests/manufacturing-cnc-holes.test.ts`); ribs and bosses for moulding (**done 2026-12-09**:
+`mold.ribs`. A rib is two opposite planar faces, material between them, that both meet one base
+face concavely and one top face convexly; a boss a full convex cylinder whose foot meets a planar
+base concavely, with a coaxial bore or solid. Each is measured against the wall under its base face
+(median of sampled thicknesses): a rib or boss wall above 0.6 × that wall, a rib taller than 3 × it
+and a solid boss wider than 0.6 × it warn (1 % allowance, since the wall is sampled). Ribs with a
+filleted root are not recognised yet; drafted sides are, measured between the two faces'
+reference points. Tests `tests/manufacturing-ribs-bosses.test.ts`).
+**Task 9 is done** except hole-to-bend distance for sheet metal. Analysis only (no document
 version) unless a saved per-document process is added. Done per check: a row in the checks panel,
 the `check` command, MCP and CLI, German, unit tests and the `manufacturing.spec.ts` walkthrough.
 

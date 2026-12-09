@@ -1192,6 +1192,81 @@ function wallUniformityCheck(s:Surface,settings:ManufacturingSettings,model?:Exa
  return check('mold.wall-uniformity',label,geometry,'pass',t`Walls are even: ${range}, within ${mm(100*v)} % and at most ${mm(maxWall)} mm.`,[],extra);
 }
 
+/** Moulding: a rib or boss wall at most this × the wall it stands on, a rib at most RIB_HEIGHT × as tall. */
+const RIB_RATIO=.6,RIB_HEIGHT=3;
+/**
+ * Ribs and bosses (injection moulding). A rib is a thin plate standing on a wall: two opposite planar
+ * faces (outward normals apart, at most half the rib's length apart) that both meet one base face
+ * concavely and one top face convexly; its thickness is the faces' distance and its height the top
+ * above the base. A boss is a full convex cylinder meeting a planar base face concavely at its foot,
+ * with a coaxial bore (its wall the difference of the radii) or solid. Each is measured against the
+ * wall it stands on (the median thickness under the base face): a rib or boss wall above 0.6 × that
+ * wall leaves a sink mark opposite, a solid boss is a thick section, and a rib taller than 3 × the
+ * wall is hard to fill and eject. All warn.
+ */
+function ribBossCheck(m:ExactModel):ManufacturingCheck{
+ const label=t('Ribs and bosses'),{body,edges}=m;
+ const kindBetween=(f:number,g:number)=>{for(const e of m.faceEdges[f])if(body.edges[e].faces.includes(g))return edges[e].kind;return undefined;};
+ const neighbours=(f:number,kind:string)=>{const out=new Set<number>();for(const e of m.faceEdges[f])if(edges[e].kind===kind)for(const g of body.edges[e].faces)if(g!==f)out.add(g);return out;};
+ const wallCache=new Map<number,number>();
+ const wallUnder=(f:number)=>{
+  if(!wallCache.has(f)){
+   const collected:WallSample[]=[];
+   sampleWalls(m.surface,Infinity,{model:m,collect:collected,budget:2000,filter:tri=>body.mesh.faceOf[tri]===f});
+   const ok=collected.filter(x=>Number.isFinite(x.thickness)&&x.thickness>0);
+   wallCache.set(f,ok.length?nominalThickness(ok):NaN);
+  }
+  return wallCache.get(f)!;
+ };
+ const planes=body.faces.map((face,f)=>face.surface==='plane'&&m.faceTris[f].length?f:-1).filter(f=>f>=0);
+ type Item={kind:'rib'|'boss';faces:number[];base:number;wall:number;thickness:number;height?:number;diameter?:number;solid?:boolean};
+ const items:Item[]=[];
+ for(const f of planes)for(const g of planes){
+  if(g<=f)continue;
+  const nf=body.faces[f].normal,ng=body.faces[g].normal;
+  if(dot(nf,ng)>-PARALLEL)continue;
+  const thickness=dot(sub(body.faces[f].point,body.faces[g].point),nf);
+  if(!(thickness>1e-6))continue;
+  const bases=[...neighbours(f,'concave')].filter(b=>neighbours(g,'concave').has(b)&&body.faces[b].surface==='plane'&&Math.abs(dot(body.faces[b].normal,nf))<1-PARALLEL);
+  const tops=[...neighbours(f,'convex')].filter(c=>neighbours(g,'convex').has(c)&&body.faces[c].surface==='plane');
+  for(const b of bases){
+   const nb=body.faces[b].normal,top=tops.find(c=>dot(body.faces[c].normal,nb)>PARALLEL);
+   if(top===undefined)continue;
+   const height=dot(sub(body.faces[top].point,body.faces[b].point),nb);
+   if(!(height>0)||m.faceArea[f]/height<2*thickness)continue;
+   items.push({kind:'rib',faces:[f,g,top],base:b,wall:wallUnder(b),thickness,height});
+   break;
+  }
+ }
+ for(const c of m.cylinders){
+  if(c.concave||!c.full)continue;
+  const base=[...new Set(c.faces.flatMap(f=>[...neighbours(f,'concave')]))].find(b=>body.faces[b].surface==='plane'&&Math.abs(dot(body.faces[b].normal,c.direction))>PARALLEL);
+  if(base===undefined)continue;
+  const offAxis=(o:Vec3)=>{const d=sub(o,c.origin);return length(sub(d,scale(c.direction,dot(d,c.direction))));};
+  const bore=m.cylinders.find(h=>h.concave&&h.full&&h.radius<c.radius&&Math.abs(dot(h.direction,c.direction))>PARALLEL&&offAxis(h.origin)<1e-4*Math.max(1,c.radius));
+  items.push({kind:'boss',faces:[...c.faces,...(bore?bore.faces:[])],base,wall:wallUnder(base),thickness:bore?c.radius-bore.radius:2*c.radius,diameter:2*c.radius,solid:!bore});
+ }
+ const extra={unit:'mm' as const};
+ if(!items.length)return check('mold.ribs',label,'exact','pass',t('No ribs or bosses.'),[],extra);
+ const findings:ManufacturingFinding[]=[];
+ const finding=(x:Item,text:string,value:number)=>findings.push({text,value,location:location(faceCentre(m,x.faces)),faces:[x.base,...x.faces],mark:faceMark(m,x.faces)});
+ // The limits are guidelines and the wall is sampled: 1 % over them is still within.
+ const over=(value:number,limit:number)=>value>limit*1.01;
+ for(const x of items){
+  if(!Number.isFinite(x.wall))continue;
+  const limit=RIB_RATIO*x.wall;
+  if(x.kind==='rib'){
+   if(over(x.thickness,limit))finding(x,t`Rib ${mm(x.thickness)} mm thick on a ${mm(x.wall)} mm wall: ${mm(x.thickness/x.wall)} × the wall, above ${mm(RIB_RATIO)} ×; it leaves a sink mark opposite`,x.thickness);
+   if(over(x.height!,RIB_HEIGHT*x.wall))finding(x,t`Rib ${mm(x.height!)} mm tall on a ${mm(x.wall)} mm wall: ${mm(x.height!/x.wall)} × the wall, above ${mm(RIB_HEIGHT)} ×; it is hard to fill and to eject`,x.height!);
+  }else if(x.solid){
+   if(over(x.diameter!,limit))finding(x,t`Solid boss Ø${mm(x.diameter!)} on a ${mm(x.wall)} mm wall: a thick section; core it out to a wall of at most ${mm(limit)} mm`,x.diameter!);
+  }else if(over(x.thickness,limit))finding(x,t`Boss Ø${mm(x.diameter!)} with a ${mm(x.thickness)} mm wall on a ${mm(x.wall)} mm wall: above ${mm(RIB_RATIO)} ×; it leaves a sink mark opposite`,x.thickness);
+ }
+ const ribs=items.filter(x=>x.kind==='rib').length,bosses=items.length-ribs;
+ if(findings.length)return check('mold.ribs',label,'exact','warn',t`${findings.length} findings on ${ribs} ribs and ${bosses} bosses: make rib and boss walls at most ${mm(RIB_RATIO)} × the wall they stand on, and ribs at most ${mm(RIB_HEIGHT)} × as tall, to avoid sink marks and short shots.`,findings,extra);
+ return check('mold.ribs',label,'exact','pass',t`${ribs} ribs and ${bosses} bosses, each wall at most ${mm(RIB_RATIO)} × the wall it stands on and each rib at most ${mm(RIB_HEIGHT)} × as tall.`,[],extra);
+}
+
 // ---------------------------------------------------------------------------------------------
 // FDM rows from the mesh printability screen
 
@@ -1270,6 +1345,7 @@ export function checkManufacturing(input:ManufacturingInput,options:Partial<Manu
    checks.push(undercutCheck(surface,settings,model,true));
    checks.push(wallCheck('mold.min-wall',t('Minimum wall thickness'),surface,settings.minWallMm??.8,model));
    checks.push(wallUniformityCheck(surface,settings,model));
+   checks.push(model?ribBossCheck(model):notChecked('mold.ribs',t('Ribs and bosses'),'mesh',t('Ribs and bosses need the exact B-rep.')));
   }else if(settings.process==='sheet-metal')checks.push(...sheetMetalChecks(surface,settings,model));
   else checks.push(...laserChecks(surface,settings,model));
   checks.push(model?edgeRadiusCheck(model,settings):notChecked('edges.radius',t('Edge radius'),'mesh',t('Fillet radii and sharp edges need the exact B-rep.')));
