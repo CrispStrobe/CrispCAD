@@ -125,7 +125,9 @@ test('checks a bent bracket as sheet metal: bend radius, flanges and bend relief
  await dialog.getByLabel('Process',{exact:true}).selectOption('sheet-metal');
  const ratio=dialog.getByLabel('Smallest inner bend radius (× thickness)',{exact:true}),flange=dialog.getByLabel('Shortest flange (× thickness)',{exact:true});
  await expect(ratio).toHaveValue('1');await expect(flange).toHaveValue('4');
- for(const field of [ratio,flange])expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+ const kFactor=dialog.getByLabel('K-factor',{exact:true});
+ await expect(kFactor).toHaveValue('0.44');
+ for(const field of [ratio,flange,kFactor])expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(44);
  await expect(dialog.getByLabel('End mill diameter (mm)',{exact:true})).toBeHidden();
  await dialog.getByRole('button',{name:'Run check',exact:true}).tap();
  const body=dialog.locator('.manufacturing-body').first();
@@ -135,6 +137,9 @@ test('checks a bent bracket as sheet metal: bend radius, flanges and bend relief
  await expect(radius).toHaveAttribute('data-status','fail');
  await expect(body.locator('dd[data-check="sheet.flange"]')).toHaveAttribute('data-status','pass');
  await expect(relief).toHaveAttribute('data-status','warn');
+ await expect(body.locator('dd[data-check="sheet.flat"]')).toHaveAttribute('data-status','info');
+ await expect(body.locator('dd[data-check="sheet.flat"]')).toContainText('with K-factor 0.44');
+ await expect(body.locator('dd[data-check="sheet.hole-bend"]')).toHaveAttribute('data-status','pass');
  await expect(relief.locator('button.manufacturing-finding')).toHaveCount(2);
  // A relief finding is marked in the 3D view.
  await relief.locator('button.manufacturing-finding').first().tap();

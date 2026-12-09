@@ -68,7 +68,7 @@ export function mountManufacturingPanel(shell:HTMLElement,viewHost:HTMLElement,h
  const draft=numberField(molding,'Minimum draft (°)',d.minDraftDeg,.5),moldWall=numberField(molding,'Minimum wall (mm)',.8,.1),moldMaxWall=numberField(molding,'Maximum wall (mm)',4,.5);
  const variation=numberField(molding,'Wall variation (%)',100*d.wallVariation,5);
  const sheet=el('fieldset','manufacturing-process');sheet.dataset.process='sheet-metal';sheet.append(el('legend','',processLabel('sheet-metal')));
- const bendRatio=numberField(sheet,'Smallest inner bend radius (× thickness)',d.minBendRadiusRatio,.5),flange=numberField(sheet,'Shortest flange (× thickness)',d.minFlangeThicknesses,.5);
+ const bendRatio=numberField(sheet,'Smallest inner bend radius (× thickness)',d.minBendRadiusRatio,.5),flange=numberField(sheet,'Shortest flange (× thickness)',d.minFlangeThicknesses,.5),kFactor=numberField(sheet,'K-factor',d.kFactor,.01);
  const edges=el('fieldset','manufacturing-edges');edges.append(el('legend','',t('Edge radius')));
  const minRadius=numberField(edges,'Minimum fillet radius (mm)',undefined,.1,t('none')),maxRadius=numberField(edges,'Maximum fillet radius (mm)',undefined,.1,t('none'));
  const breakWrap=el('label','',t('Sharp edges not allowed')),edgeBreak=el('select');edgeBreak.setAttribute('aria-label',t('Sharp edges not allowed'));
@@ -101,7 +101,7 @@ export function mountManufacturingPanel(shell:HTMLElement,viewHost:HTMLElement,h
   approachAxes:APPROACH_AXES.filter(axis=>axes.get(axis)!.checked),
   maxPocketDepthRatio:Number(depthRatio.value),minDrillMm:Number(minDrill.value),dogbones:dogbones.checked,
   pullAxis:pull.value as ApproachAxis,minDraftDeg:Number(draft.value),wallVariation:Number(variation.value)/100,
-  minBendRadiusRatio:Number(bendRatio.value),minFlangeThicknesses:Number(flange.value),
+  minBendRadiusRatio:Number(bendRatio.value),minFlangeThicknesses:Number(flange.value),kFactor:Number(kFactor.value),
   ...(process.value==='molding'&&optional(moldWall)!==undefined?{minWallMm:optional(moldWall)}:{}),
   ...(process.value==='molding'&&optional(moldMaxWall)!==undefined?{maxWallMm:optional(moldMaxWall)}:{}),
   ...(process.value==='fdm'&&optional(fdmWall)!==undefined?{minWallMm:optional(fdmWall)}:{}),

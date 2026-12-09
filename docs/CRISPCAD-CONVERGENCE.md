@@ -2419,7 +2419,13 @@ base concavely, with a coaxial bore or solid. Each is measured against the wall 
 and a solid boss wider than 0.6 × it warn (1 % allowance, since the wall is sampled). Ribs with a
 filleted root are not recognised yet; drafted sides are, measured between the two faces'
 reference points. Tests `tests/manufacturing-ribs-bosses.test.ts`).
-**Task 9 is done** except hole-to-bend distance for sheet metal. Analysis only (no document
+Sheet-metal additions (2026-12-09): **holes near bends** (`sheet.hole-bend`, warn: a hole through a flange,
+a full concave cylinder along the flange normal sharing an edge with it, whose edge is closer than
+2 × thickness to the bend's tangent line) and the **flat blank** (`sheet.flat`, information: the
+mid-surface area, volume over thickness from the exact body's mesh, corrected per bend by
+θ·t·(K − 0.5)·width for the new setting `kFactor` (0.44; `--k-factor`, "K-factor" field, MCP), each
+bend's allowance θ·(r + K·t), and the developed length when all bends are parallel and equally wide;
+the method from kernelCAD upstream's sheet-metal flattening, d313602ab). **Task 9 is done.** Analysis only (no document
 version) unless a saved per-document process is added. Done per check: a row in the checks panel,
 the `check` command, MCP and CLI, German, unit tests and the `manufacturing.spec.ts` walkthrough.
 

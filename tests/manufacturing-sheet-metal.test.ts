@@ -40,14 +40,38 @@ const find=(report:ManufacturingReport,id:string):ManufacturingCheck=>{
  * W wide), joined by a 90° bend of inner radius r. `relief` cuts slots of that width into the base
  * beside both ends of the bend, reaching r + t past it.
  */
-function bracket({t=2,r=3,L1=30,L2=20,W=30,baseW=W,relief=0}:{t?:number;r?:number;L1?:number;L2?:number;W?:number;baseW?:number;relief?:number}={}){
+function bracket({t=2,r=3,L1=30,L2=20,W=30,baseW=W,relief=0,hole}:{t?:number;r?:number;L1?:number;L2?:number;W?:number;baseW?:number;relief?:number;hole?:number}={}){
  const R=r+t,depth=r+t,slot=(side:number)=>`move([${(depth-(R+1))/2}, ${side*(W/2+relief/2)}, ${t/2}], box(${R+1+depth}, ${relief}, ${t+2}))`;
  const part=`union(move([${L1/2}, 0, ${t/2}], box(${L1}, ${baseW}, ${t})), move([${-(r+t/2)}, 0, ${R+L2/2}], box(${t}, ${W}, ${L2})),
   intersect(move([0, 0, ${R}], rotate([90, 0, 0], subtract(cylinder(${R}, ${W}), cylinder(${r}, ${W+2})))), move([${-(R+1)/2}, 0, ${(R-1)/2}], box(${R+1}, ${W+2}, ${R+1}))))`;
- return code(`return ${relief?`subtract(${part}, ${slot(1)}, ${slot(-1)})`:part};`);
+ // `hole`: a Ø4 hole through the base, its centre that far from the bend's tangent line (x 0).
+ const cuts=[...(relief?[slot(1),slot(-1)]:[]),...(hole!==undefined?[`move([${hole}, 0, ${t/2}], cylinder(2, ${t+4}, 48))`]:[])];
+ return code(`return ${cuts.length?`subtract(${part}, ${cuts.join(', ')})`:part};`);
 }
 
 describe('bent sheet metal',()=>{
+ it('lays the blank flat with the K-factor and lists the bend allowance',()=>{
+  // 30 + 20 straight and a 90° bend of R3 in 2 mm sheet: θ·(r + K·t) = π/2 · (3 + 0.44 · 2).
+  const allowance=Math.PI/2*(3+.44*2),flat=find(run(bracket()),'sheet.flat');
+  expect(flat.status).toBe('info');
+  expect(flat.unit).toBe('mm2');
+  expect(flat.value!).toBeCloseTo(30*(50+allowance),0);
+  expect(flat.summary).toContain('with K-factor 0.44. Developed length about 56.1 mm over the 30 mm width.');
+  expect(flat.summary).toContain('Bend allowances θ·(r + K·t): 90° R3: 6.095 mm.');
+  const half=find(run(bracket(),{kFactor:.5}),'sheet.flat');
+  expect(half.value!).toBeCloseTo(30*(50+Math.PI/2*4),0);
+  expect(()=>resolveManufacturingSettings({kFactor:.6})).toThrow('The K-factor must be more than 0 and at most 0.5.');
+ });
+ it('warns of a hole too close to where its flange bends',()=>{
+  // A Ø4 hole 5 mm from the tangent line: its edge is 3 mm from the bend, under 2 × 2 mm.
+  const near=find(run(bracket({hole:5})),'sheet.hole-bend');
+  expect(near.status).toBe('warn');
+  expect(near.findings.map(f=>f.text)).toEqual(['Hole Ø4 3 mm from the bend']);
+  expect(near.value).toBeCloseTo(3,6);
+  expect(near.limit).toBe(4);
+  expect(find(run(bracket({hole:15})),'sheet.hole-bend')).toMatchObject({status:'pass',summary:'1 holes in the flanges, the nearest 13 mm from its bend (limit 4 mm).'});
+  expect(find(run(bracket()),'sheet.hole-bend').summary).toBe('No holes in the flanges next to the bends.');
+ });
  it('finds the bend and passes a bracket that follows the rules',()=>{
   const report=run(bracket());
   expect(report.bodies[0].geometry).toBe('exact');
@@ -91,14 +115,15 @@ describe('bent sheet metal',()=>{
  it('takes a flat sheet as a part without bends, and refuses a block',()=>{
   const flat=run(code('return box(40, 30, 2);','Plate'));
   expect(find(flat,'sheet.sheet')).toMatchObject({status:'pass',summary:'A flat sheet 2 mm thick, without bends.'});
-  for(const id of ['sheet.bend-radius','sheet.flange','sheet.relief'])expect(find(flat,id)).toMatchObject({status:'pass',summary:'No bends.'});
+  for(const id of ['sheet.bend-radius','sheet.flange','sheet.relief','sheet.hole-bend'])expect(find(flat,id)).toMatchObject({status:'pass',summary:'No bends.'});
+  expect(find(flat,'sheet.flat')).toMatchObject({status:'info',summary:'No bends: the blank is the part itself.'});
   // A milled pocket's fillets are concave cylinders without a coaxial outside: not bends.
   const block=run(code('return subtract(box(70,50,20), extrudeProfile(11, offset2d(2.5, true, 32, rectangle2d(35,25,true))));','Pocket block'));
   expect(find(block,'sheet.sheet').status).toBe('fail');
-  for(const id of ['sheet.bend-radius','sheet.flange','sheet.relief'])expect(find(block,id).status).toBe('not-checked');
+  for(const id of ['sheet.bend-radius','sheet.flange','sheet.relief','sheet.hole-bend','sheet.flat'])expect(find(block,id).status).toBe('not-checked');
   // Without the exact B-rep nothing is measured.
   const mesh=run(bracket(),{exact:false});
-  expect(mesh.bodies[0].checks.filter(c=>c.id.startsWith('sheet.')).map(c=>c.status)).toEqual(['not-checked','not-checked','not-checked','not-checked']);
+  expect(mesh.bodies[0].checks.filter(c=>c.id.startsWith('sheet.')).map(c=>c.status)).toEqual(Array(6).fill('not-checked'));
  });
 
  it('is the check command and the CLI option, with German text',()=>{

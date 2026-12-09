@@ -179,7 +179,11 @@ angle (`minDraftDeg`, 1), undercuts that release toward neither mould half, mini
 (`minWallMm`, 0.8), wall uniformity around the nominal (median) wall (`wallVariation`, 0.4;
 `maxWallMm`, 4), and ribs and bosses (walls at most 0.6 × the wall they stand on, ribs at most 3 ×
 as tall, solid bosses cored out; exact B-rep only). Laser: a flat sheet of one
-thickness, minimum web (the thickness, or `minWallMm`) and hole size. Every process adds the
+thickness, minimum web (the thickness, or `minWallMm`) and hole size. Sheet metal (`sheet-metal`, exact
+B-rep only): one thickness across the bends, inner bend radius (`minBendRadiusRatio`, 1 ×
+thickness), flange length (`minFlangeThicknesses`, 4), bend relief, holes at least 2 × thickness
+from where their flange bends, and the flat blank (area, developed length, bend allowances with
+`kFactor`, 0.44) as information. Every process adds the
 edge-radius check (`minRadiusMm`, `maxRadiusMm`, `edgeBreak`: `none`, `external`, `internal`,
 `all`). Each check reports `geometry` (`exact` or `mesh`); findings carry a world `location`,
 B-rep `faces`/`edges` indices on exact geometry and, with `includeMarks:true`, the triangles and
@@ -187,7 +191,8 @@ lines the editor draws. The result also has a `verdict` and a plain-text `text`.
 is the registry command `check fdm|cnc|laser|molding|sheet-metal [targets] [--tool <mm>] [--axes +z,+x] [--dogbones] [--pull +z] ...` in
 `cad_run_commands`, and the CLI verb `manufacturing` (`--process`, `--tool`, `--axes`,
 `--depth-ratio`, `--dogbones`, `--pull`, `--draft`, `--min-wall`, `--max-wall`, `--variation`,
-`--min-radius`, `--max-radius`, `--edge-break`, `--bend-ratio`, `--flange`, `--mesh`). See
+`--min-radius`, `--max-radius`, `--edge-break`, `--bend-ratio`, `--flange`, `--k-factor`, `--min-drill`,
+`--mesh`). See
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#check-for-manufacturing-done-2026-11-27).
 
 ## Phase 6.5 tools

@@ -1049,16 +1049,19 @@ function reliefGap(m:ExactModel,bend:Bend,leg:Leg,end:'min'|'max'):number{
 }
 
 function sheetMetalChecks(s:Surface,settings:ManufacturingSettings,model?:ExactModel):ManufacturingCheck[]{
- const label=t('Sheet metal'),radiusLabel=t('Bend radius'),flangeLabel=t('Flange length'),reliefLabel=t('Bend relief');
+ const label=t('Sheet metal'),radiusLabel=t('Bend radius'),flangeLabel=t('Flange length'),reliefLabel=t('Bend relief'),holeLabel=t('Holes near bends'),flatLabel=t('Flat blank');
  if(!model)return [notChecked('sheet.sheet',label,'mesh',t('Bends need the exact B-rep.')),notChecked('sheet.bend-radius',radiusLabel,'mesh',t('Bends need the exact B-rep.')),
-  notChecked('sheet.flange',flangeLabel,'mesh',t('Bends need the exact B-rep.')),notChecked('sheet.relief',reliefLabel,'mesh',t('Bends need the exact B-rep.'))];
+  notChecked('sheet.flange',flangeLabel,'mesh',t('Bends need the exact B-rep.')),notChecked('sheet.relief',reliefLabel,'mesh',t('Bends need the exact B-rep.')),
+  notChecked('sheet.hole-bend',holeLabel,'mesh',t('Bends need the exact B-rep.')),notChecked('sheet.flat',flatLabel,'mesh',t('Bends need the exact B-rep.'))];
  const bends=bendsOf(model);
  if(!bends.length){
   const {sheet}=sheetOf(s,model);
   if(!sheet)return [check('sheet.sheet',label,'exact','fail',t('Not a sheet-metal part: no bends (a pair of cylinders on one axis, the outer one sheet thickness larger) and not a flat sheet of one thickness.')),
-   notChecked('sheet.bend-radius',radiusLabel,'exact',t('Not a sheet-metal part.')),notChecked('sheet.flange',flangeLabel,'exact',t('Not a sheet-metal part.')),notChecked('sheet.relief',reliefLabel,'exact',t('Not a sheet-metal part.'))];
+   notChecked('sheet.bend-radius',radiusLabel,'exact',t('Not a sheet-metal part.')),notChecked('sheet.flange',flangeLabel,'exact',t('Not a sheet-metal part.')),notChecked('sheet.relief',reliefLabel,'exact',t('Not a sheet-metal part.')),
+   notChecked('sheet.hole-bend',holeLabel,'exact',t('Not a sheet-metal part.')),notChecked('sheet.flat',flatLabel,'exact',t('Not a sheet-metal part.'))];
   return [check('sheet.sheet',label,'exact','pass',t`A flat sheet ${mm(sheet.thickness)} mm thick, without bends.`,[],{value:sheet.thickness,unit:'mm'}),
-   check('sheet.bend-radius',radiusLabel,'exact','pass',t('No bends.')),check('sheet.flange',flangeLabel,'exact','pass',t('No bends.')),check('sheet.relief',reliefLabel,'exact','pass',t('No bends.'))];
+   check('sheet.bend-radius',radiusLabel,'exact','pass',t('No bends.')),check('sheet.flange',flangeLabel,'exact','pass',t('No bends.')),check('sheet.relief',reliefLabel,'exact','pass',t('No bends.')),
+   check('sheet.hole-bend',holeLabel,'exact','pass',t('No bends.')),check('sheet.flat',flatLabel,'exact','info',t('No bends: the blank is the part itself.'))];
  }
  const thickness=Math.min(...bends.map(b=>b.thickness)),thickest=Math.max(...bends.map(b=>b.thickness));
  const out:ManufacturingCheck[]=[];
@@ -1103,7 +1106,60 @@ function sheetMetalChecks(s:Surface,settings:ManufacturingSettings,model?:ExactM
  out.push(reliefFindings.length
   ?check('sheet.relief',reliefLabel,'exact','warn',t`${reliefFindings.length} bend ends where a leg goes on past the bend without a relief at least ${mm(thickness)} mm wide (the sheet thickness) and reaching ${mm(thickness)} mm into the leg; the sheet tears or bulges there.`,reliefFindings,{value:narrowest,limit:thickness,unit:'mm'})
   :check('sheet.relief',reliefLabel,'exact','pass',narrowest===Infinity?t('Every bend runs the full width of its legs.'):t`Every bend end next to material has a relief at least ${mm(thickness)} mm wide.`,[],{limit:thickness,unit:'mm'}));
+ out.push(holeBendCheck(model,bends,legs,thickness),flatBlankCheck(model,bends,thickness,settings.kFactor));
  return out;
+}
+
+/** A hole's edge at least this many sheet thicknesses from where a bend starts on its flange. */
+const HOLE_BEND_THICKNESSES=2;
+/**
+ * Holes near bends: a round hole through a flange whose edge is closer than 2 × the thickness to
+ * the bend's tangent line (where the flange starts to bend) is pulled out of round when the sheet is
+ * bent. The hole is a full concave cylinder along the flange's normal that shares an edge with the
+ * flange face; the distance is measured across the flange, away from the bend. Warns.
+ */
+function holeBendCheck(m:ExactModel,bends:readonly Bend[],legs:readonly Leg[],thickness:number):ManufacturingCheck{
+ const label=t('Holes near bends'),limit=HOLE_BEND_THICKNESSES*thickness,extra={limit,unit:'mm' as const};
+ const holes=m.cylinders.filter(g=>g.concave&&g.full);
+ const touches=(hole:CylinderGroup,face:number)=>hole.faces.some(f=>m.faceEdges[f].some(e=>m.body.edges[e].faces.includes(face)));
+ const found:{hole:CylinderGroup;distance:number;bend:Bend;leg:Leg}[]=[];
+ for(const hole of holes){
+  let best:{distance:number;bend:Bend;leg:Leg}|undefined;
+  for(const leg of legs){
+   if(Math.abs(dot(hole.direction,m.body.faces[leg.face].normal))<PARALLEL||!touches(hole,leg.face))continue;
+   const bend=bends[leg.bend],d=bend.inner.direction,along=dot(sub(hole.origin,bend.inner.origin),d);
+   if(along<bend.inner.hMin-hole.radius||along>bend.inner.hMax+hole.radius)continue;
+   const distance=dot(sub(hole.origin,leg.origin),leg.side)-hole.radius;
+   if(!best||distance<best.distance)best={distance,bend,leg};
+  }
+  if(best)found.push({hole,...best});
+ }
+ if(!found.length)return check('sheet.hole-bend',label,'exact','pass',t('No holes in the flanges next to the bends.'),[],extra);
+ const nearest=Math.min(...found.map(x=>x.distance));
+ const findings=found.filter(x=>x.distance<limit-RADIUS_TOLERANCE).sort((a,b)=>a.distance-b.distance).map((x):ManufacturingFinding=>({
+  text:t`Hole Ø${mm(2*x.hole.radius)} ${mm(Math.max(0,x.distance))} mm from the bend`,value:x.distance,location:location(faceCentre(m,x.hole.faces)),faces:[...x.hole.faces,x.leg.face],mark:faceMark(m,x.hole.faces)}));
+ if(findings.length)return check('sheet.hole-bend',label,'exact','warn',t`${findings.length} of ${found.length} holes closer than ${mm(limit)} mm (${HOLE_BEND_THICKNESSES} × thickness) to where their flange bends; they are pulled out of round. Move them away or cut them after bending.`,findings,{...extra,value:nearest});
+ return check('sheet.hole-bend',label,'exact','pass',t`${found.length} holes in the flanges, the nearest ${mm(nearest)} mm from its bend (limit ${mm(limit)} mm).`,[],{...extra,value:nearest});
+}
+
+/**
+ * Flat blank (information): the sheet's area laid flat and each bend's allowance. Volume over
+ * thickness is the mid-surface area, which is the blank with every bend at K = 0.5; each bend then
+ * adds θ·t·(K − 0.5) per unit width for the given K-factor. The bend allowance is θ·(r + K·t).
+ * When every bend runs parallel and equally wide, the developed length is the area over that width.
+ * The volume is the exact body's mesh's, so the area is close, not exact.
+ */
+function flatBlankCheck(m:ExactModel,bends:readonly Bend[],thickness:number,k:number):ManufacturingCheck{
+ const label=t('Flat blank'),{positions,indices}=m.body.mesh,about=(v:number)=>Number(v.toFixed(1)).toLocaleString(undefined,{maximumFractionDigits:1});
+ let volume=0;
+ for(let i=0;i<indices.length;i+=3){const p=(j:number)=>[positions[3*indices[i+j]],positions[3*indices[i+j]+1],positions[3*indices[i+j]+2]];volume+=dot(p(0),cross(p(1),p(2)))/6;}
+ volume=Math.abs(volume);
+ const width=(b:Bend)=>b.inner.hMax-b.inner.hMin,angle=(b:Bend)=>b.angleDeg*DEG;
+ const area=volume/thickness+bends.reduce((sum,b)=>sum+angle(b)*thickness*(k-.5)*width(b),0);
+ const allowances=bends.map(b=>t`${mm(b.angleDeg)}° R${mm(b.radius)}: ${mm(angle(b)*(b.radius+k*thickness))} mm`).join(', ');
+ const w=width(bends[0]),strip=bends.every(b=>Math.abs(width(b)-w)<SHEET_EPS&&Math.abs(dot(b.inner.direction,bends[0].inner.direction))>PARALLEL);
+ const length=strip&&w>0?t` Developed length about ${about(area/w)} mm over the ${mm(w)} mm width.`:'';
+ return check('sheet.flat',label,'exact','info',t`About ${about(area)} mm² of ${mm(thickness)} mm sheet with K-factor ${mm(k)}.${length} Bend allowances θ·(r + K·t): ${allowances}.`,[],{value:area,unit:'mm2'});
 }
 
 // ---------------------------------------------------------------------------------------------
