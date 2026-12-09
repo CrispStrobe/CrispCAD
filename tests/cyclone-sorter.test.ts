@@ -91,4 +91,4 @@ it('positions gantry A/B and sweeps puck-1 with servo C in Jolt physics simulati
  }finally{
   world.dispose();
  }
-},30000);
+},240_000); // Collision shapes and 50 Jolt steps; CPU-bound: about 17 s at load 45, over 100 s on a saturated machine.
