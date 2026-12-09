@@ -986,8 +986,11 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     const fragment=createDocument(name.replace(/\.(stl|step|stp)$/i,''));
     if(kind==='stl'){
       const id=newId();
-      fragment.nodes[id]={...importSTL(bytes),id,kind:'mesh',name:fragment.title,color:'#eea52b',transform:identityTransform()};
+      const {positions,indices,reoriented}=importSTL(bytes);
+      fragment.nodes[id]={positions,indices,id,kind:'mesh',name:fragment.title,color:'#eea52b',transform:identityTransform()};
       fragment.roots=[id];
+      // Shells written facing the wrong way (a void as extra solid) were turned on import.
+      if(reoriented)message.textContent=t`Turned ${reoriented} mesh shells of the STL file to face the right way: a shell inside another is a sealed void.`;
     }else if(kind==='step'||kind==='stp'){
       message.textContent=t('Reading STEP geometry…');
       const meshes=await importStep(bytes,fileLifetime.signal);

@@ -953,6 +953,7 @@ export const messages: Record<string,string> = {
   "Mount target is already in use": "Der Einfügebereich wird bereits verwendet",
   "Project exceeds 64 MiB": "Das Projekt überschreitet 64 MiB",
   "STL exceeds 16 MiB": "Die STL-Datei überschreitet 16 MiB",
+  "Turned {0} mesh shells of the STL file to face the right way: a shell inside another is a sealed void.": "{0} Netzschalen der STL-Datei wurden richtig ausgerichtet: Eine Schale in einer anderen ist ein geschlossener Hohlraum.",
   "Shape insertion was canceled because a different model was opened": "Das Einfügen der Form wurde abgebrochen, weil ein anderes Modell geöffnet wurde",
   "The model changed while generating this shape. Apply again.": "Das Modell wurde während der Formerstellung geändert. Wenden Sie die Änderung erneut an.",
   "The model changed while importing. Try importing again.": "Das Modell wurde während des Imports geändert. Versuchen Sie den Import erneut.",

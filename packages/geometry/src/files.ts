@@ -19,7 +19,9 @@ export function exportSTL(bodies: readonly BodyMesh[]): Uint8Array {
     [...n.map(x => x / len), ...p.flat()].forEach((v, i) => view.setFloat32(offset + i * 4, v, true)); offset += 50;
   } return bytes;
 }
-export function importSTL(bytes: Uint8Array): { positions: number[]; indices: number[] } {
+/** Reads a binary or ASCII STL as a triangle soup. `reoriented` counts the closed shells turned to
+ * face the right way for their nesting (see `orientShells`). */
+export function importSTL(bytes: Uint8Array): { positions: number[]; indices: number[]; reoriented?: number } {
   if (bytes.byteLength > 16 * 1024 * 1024) throw new Error(t('STL exceeds 16 MiB'));
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); const positions: number[] = [];
   const count = bytes.length >= 84 ? view.getUint32(80, true) : 0;
@@ -32,7 +34,56 @@ export function importSTL(bytes: Uint8Array): { positions: number[]; indices: nu
     for (const v of vertices) positions.push(Number(v[1]), Number(v[2]), Number(v[3]));
   }
   if (positions.length < 36 || positions.length % 9 || positions.length > 750000 || positions.some(x => !Number.isFinite(x) || Math.abs(x) > 1e6)) throw new Error(t('STL has invalid or excessive triangle data'));
-  return { positions, indices: Array.from({ length: positions.length / 3 }, (_, i) => i) };
+  const reoriented = orientShells(positions);
+  return { positions, indices: Array.from({ length: positions.length / 3 }, (_, i) => i), ...(reoriented ? { reoriented } : {}) };
+}
+
+/**
+ * Orients the closed shells of an STL triangle soup by nesting (even-odd): a shell inside an even
+ * number of others faces outward, one inside an odd number faces inward (a sealed void). Some
+ * exporters write every shell facing outward, which would make a void count as extra solid. Shells
+ * that are not closed are left alone. Flips triangles in place; returns how many shells it turned.
+ * (kernelCAD's sealed-void import, upstream 606ce6f06, keeps inward shells as voids; this also
+ * repairs the outward-written case.)
+ */
+function orientShells(positions: number[]): number {
+  const triangles = positions.length / 9, key = (v: number) => `${positions[3 * v]},${positions[3 * v + 1]},${positions[3 * v + 2]}`;
+  const ids = new Map<string, number>(), vertex = (v: number) => { const k = key(v); let id = ids.get(k); if (id === undefined) { id = ids.size; ids.set(k, id); } return id; };
+  const corners = Array.from({ length: triangles }, (_, tri) => [vertex(3 * tri), vertex(3 * tri + 1), vertex(3 * tri + 2)]);
+  // Shells: triangles joined through shared vertices.
+  const parent = Array.from({ length: ids.size }, (_, i) => i), root = (i: number): number => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+  for (const [a, b, c] of corners) { parent[root(b)] = root(a); parent[root(c)] = root(a); }
+  const shells = new Map<number, number[]>();
+  corners.forEach(([a], tri) => { const r = root(a); const list = shells.get(r); if (list) list.push(tri); else shells.set(r, [tri]); });
+  if (shells.size < 2) return 0;
+  const point = (tri: number, k: number): [number, number, number] => [positions[9 * tri + 3 * k], positions[9 * tri + 3 * k + 1], positions[9 * tri + 3 * k + 2]];
+  const closed = (tris: number[]) => { const edges = new Map<string, number>(); for (const tri of tris) for (let k = 0; k < 3; k++) { const a = corners[tri][k], b = corners[tri][(k + 1) % 3], e = a < b ? `${a}|${b}` : `${b}|${a}`; edges.set(e, (edges.get(e) ?? 0) + 1); } return [...edges.values()].every(n => n === 2); };
+  const volume = (tris: number[]) => { let v = 0; for (const tri of tris) { const [a, b, c] = [0, 1, 2].map(k => point(tri, k)); v += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]); } return v / 6; };
+  // Ray parity from a point along a direction no axis-aligned model lines up with.
+  const dir: [number, number, number] = [0.8017837, 0.5345225, 0.2672612];
+  const inside = (p: [number, number, number], tris: number[]) => {
+    let crossings = 0;
+    for (const tri of tris) {
+      const [a, b, c] = [0, 1, 2].map(k => point(tri, k)), e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      const h = [dir[1] * e2[2] - dir[2] * e2[1], dir[2] * e2[0] - dir[0] * e2[2], dir[0] * e2[1] - dir[1] * e2[0]], det = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2];
+      if (Math.abs(det) < 1e-12) continue;
+      const s = [p[0] - a[0], p[1] - a[1], p[2] - a[2]], u = (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]) / det;
+      if (u < 0 || u > 1) continue;
+      const q = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]], v = (dir[0] * q[0] + dir[1] * q[1] + dir[2] * q[2]) / det;
+      if (v < 0 || u + v > 1) continue;
+      if ((e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det > 1e-9) crossings++;
+    }
+    return crossings % 2 === 1;
+  };
+  const list = [...shells.values()].filter(closed);
+  let turned = 0;
+  for (const tris of list) {
+    const p = point(tris[0], 0), depth = list.filter(other => other !== tris && inside(p, other)).length;
+    if ((volume(tris) > 0) === (depth % 2 === 0)) continue;
+    for (const tri of tris) for (let c = 0; c < 3; c++) { const i = 9 * tri + 3 + c, j = 9 * tri + 6 + c; [positions[i], positions[j]] = [positions[j], positions[i]]; }
+    turned++;
+  }
+  return turned;
 }
 const escape = (s: string) => s.replace(/[<>&"']/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c]!);
 export function export3MF(bodies: readonly BodyMesh[]): Uint8Array {
