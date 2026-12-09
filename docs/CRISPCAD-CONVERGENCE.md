@@ -1713,7 +1713,7 @@ mesh); the check list for moulding; the parser's canonical invocation and refusa
 MCP/CLI test lists the two new CNC rows. Browser: `manufacturing.spec.ts` (ipad) now also turns on
 Suggest dogbones, marks a dogbone in the 3D view and runs moulding.
 
-Left open: pocket width against the tool (a pocket narrower than the tool), floor-to-wall radii
+Left open: pocket width against the tool (**done 2026-12-09**, `cnc.pocket-width`, see task 9), floor-to-wall radii
 against standard tools, minimum hole size per tool for CNC, chamfer widths on cone rings and bevels
 that are not strips, ribs and bosses for moulding (rib thickness against the wall, boss walls),
 gates, parting-line choice (the pull axis is given, not found), bridges on the exact body, a
@@ -2345,7 +2345,15 @@ with 3 instances), `tests/step-import-progress.test.ts`, `tests/browser/step-imp
 
 **Task 9. Manufacturing gaps.**
 In order of use: sheet-metal checks (**done 2026-12-09**, see "Bent sheet metal": bend radius,
-bend relief, flange length; hole-to-bend distance is the natural next rule); pocket width against the tool; floor-to-wall
+bend relief, flange length; hole-to-bend distance is the natural next rule); pocket width against
+the tool (**done 2026-12-09**: `cnc.pocket-width` in `packages/geometry/src/analysis/manufacturing.ts`.
+The pockets are the depth check's, now found by `findPockets`. In the floor's plane, rays from
+points along every wall, at most half a tool diameter apart, cross to the first facing wall within
+45° of parallel; islands (inner loops rising into walls) count, holes through the floor do not. A
+pocket narrower than the tool diameter fails, with the narrowest span marked. Tapering ends and
+corners stay the internal-corner check's. Tests `tests/manufacturing-pocket-width.test.ts` (square,
+R2.5 corners, a slot, an island, a hole, mesh), the MCP row list, the `manufacturing.spec.ts`
+walkthrough); floor-to-wall
 radii; minimum hole size per tool; ribs and bosses for moulding. Analysis only (no document
 version) unless a saved per-document process is added. Done per check: a row in the checks panel,
 the `check` command, MCP and CLI, German, unit tests and the `manufacturing.spec.ts` walkthrough.

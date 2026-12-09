@@ -77,6 +77,8 @@ test('checks a milled pocket for CNC on the mesh and on the exact B-rep and mark
  await expect(dogbones.locator('button.manufacturing-finding').first()).toContainText('dogbone Ø6 centred at');
  await expect(body.locator('dd[data-check="cnc.pocket-depth"]')).toHaveAttribute('data-status','pass');
  await expect(body.locator('dd[data-check="cnc.pocket-depth"]')).toContainText('the deepest 10 mm');
+ await expect(body.locator('dd[data-check="cnc.pocket-width"]')).toHaveAttribute('data-status','pass');
+ await expect(body.locator('dd[data-check="cnc.pocket-width"]')).toContainText('the narrowest 30 mm');
  await dogbones.locator('button.manufacturing-finding').first().tap();
  await expect(bar).toContainText('Dogbones');
  await expect(page.locator('canvas[data-finding]')).toHaveCount(1);

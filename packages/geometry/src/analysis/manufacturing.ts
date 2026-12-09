@@ -653,10 +653,11 @@ function faceLoops(m:ExactModel,f:number):{loops:number[][];outer:number}{
  * from the top of the outermost pocket. A depth above `maxPocketDepthRatio` tool diameters fails:
  * a standard end mill's reach.
  */
-function pocketDepthCheck(m:ExactModel,s:ManufacturingSettings):ManufacturingCheck{
- const label=t('Pocket depth'),D=s.toolDiameterMm,limit=s.maxPocketDepthRatio*D,axes=axisVectors(s.approachAxes),{body,edges}=m;
+interface Pocket {floor:number;own:number;walls:number[];axis:Vec3;loops:number[][];outer:number;parent?:number;depth:number}
+function findPockets(m:ExactModel,s:ManufacturingSettings):Pocket[]{
+ const axes=axisVectors(s.approachAxes),{body,edges}=m;
  const height=(faces:Iterable<number>,a:Vec3)=>{let hi=-Infinity;for(const f of faces)for(const tri of m.faceTris[f])for(const p of corners(m.surface,tri))hi=Math.max(hi,dot(p,a));return hi;};
- const pockets=new Map<number,{floor:number;own:number;walls:number[];axis:Vec3;parent?:number}>();
+ const pockets=new Map<number,Omit<Pocket,'depth'>>();
  body.faces.forEach((face,f)=>{
   if(face.surface!=='plane'||!m.faceTris[f].length)return;
   const a=axes.find(axis=>dot(face.normal,axis)>PARALLEL);if(!a)return;
@@ -678,7 +679,7 @@ function pocketDepthCheck(m:ExactModel,s:ManufacturingSettings):ManufacturingChe
   while(queue.length&&walls.size<500){const g=queue.pop()!;for(const e of m.faceEdges[g])if(edges[e].kind==='concave'||edges[e].kind==='tangent')visit(e,g);}
   if(!walls.size)return;
   const own=height(walls,a)-dot(face.point,a);
-  if(own>1e-6)pockets.set(f,{floor:f,own,walls:[...walls],axis:a});
+  if(own>1e-6)pockets.set(f,{floor:f,own,walls:[...walls],axis:a,loops,outer});
  });
  // A pocket whose walls end (convex) in the floor of another pocket lies in that pocket.
  for(const p of pockets.values())for(const w of p.walls)for(const e of m.faceEdges[w]){
@@ -687,7 +688,12 @@ function pocketDepthCheck(m:ExactModel,s:ManufacturingSettings):ManufacturingChe
   if(other!==undefined)p.parent=other;
  }
  const depthOf=(f:number,seen=new Set<number>()):number=>{const p=pockets.get(f)!;if(p.parent===undefined||seen.has(f))return p.own;seen.add(f);return p.own+depthOf(p.parent,seen);};
- const list=[...pockets.values()].map(p=>({...p,depth:depthOf(p.floor)}));
+ return [...pockets.values()].map(p=>({...p,depth:depthOf(p.floor)}));
+}
+
+function pocketDepthCheck(m:ExactModel,s:ManufacturingSettings):ManufacturingCheck{
+ const label=t('Pocket depth'),D=s.toolDiameterMm,limit=s.maxPocketDepthRatio*D;
+ const list=findPockets(m,s);
  const extra={limit,unit:'mm' as const};
  if(!list.length)return check('cnc.pocket-depth',label,'exact','pass',t('No pockets along the tool axes.'),[],extra);
  const deepest=Math.max(...list.map(p=>p.depth));
@@ -696,6 +702,64 @@ function pocketDepthCheck(m:ExactModel,s:ManufacturingSettings):ManufacturingChe
   value:p.depth,location:location(faceCentre(m,[p.floor])),faces:[p.floor,...p.walls],mark:faceMark(m,[p.floor])}));
  if(findings.length)return check('cnc.pocket-depth',label,'exact','fail',t`${findings.length} of ${list.length} pockets deeper than ${mm(s.maxPocketDepthRatio)} × the Ø${mm(D)} end mill (${mm(limit)} mm), the deepest ${mm(deepest)} mm; use a larger or long-reach tool, or a shallower pocket.`,findings,{...extra,value:deepest});
  return check('cnc.pocket-depth',label,'exact','pass',t`${list.length} pockets, the deepest ${mm(deepest)} mm (limit ${mm(s.maxPocketDepthRatio)} × Ø${mm(D)} = ${mm(limit)} mm).`,[],{...extra,value:deepest});
+}
+
+/**
+ * Pocket width against the tool: the end mill has to fit between a pocket's walls. In the floor's
+ * plane, the pocket is its outer loop less its islands (inner loops that rise into walls; holes
+ * through the floor are no obstacle). From points along every wall, at most half a tool diameter
+ * apart, a ray across the floor to the first facing wall (within 45° of parallel) measures the
+ * width there; the pocket's narrowest width below the tool diameter fails, because the tool cannot
+ * reach that part of the floor. Tapering ends and corners are the internal-corner check's.
+ */
+function pocketWidthCheck(m:ExactModel,s:ManufacturingSettings):ManufacturingCheck{
+ const label=t('Pocket width'),D=s.toolDiameterMm,{body,edges}=m;
+ const list=findPockets(m,s);
+ const extra={limit:D,unit:'mm' as const};
+ if(!list.length)return check('cnc.pocket-width',label,'exact','pass',t('No pockets along the tool axes.'),[],extra);
+ const measured=list.map(p=>{
+  const n=body.faces[p.floor].normal,u=unit(cross(Math.abs(n[0])<.9?[1,0,0]:[0,1,0],n)),v=cross(n,u),h=dot(body.faces[p.floor].point,n);
+  const rising=(loop:number[])=>loop.every(e=>edges[e].kind==='concave'||edges[e].kind==='tangent');
+  const segs:[number,number,number,number][]=[];
+  p.loops.forEach((loop,i)=>{
+   if(i!==p.outer&&!rising(loop))return;
+   for(const e of loop){const pts=body.edges[e].points;for(let k=3;k<pts.length;k+=3){
+    const a=[pts[k-3],pts[k-2],pts[k-1]],b=[pts[k],pts[k+1],pts[k+2]];
+    const seg:[number,number,number,number]=[dot(a,u),dot(a,v),dot(b,u),dot(b,v)];
+    if(Math.hypot(seg[2]-seg[0],seg[3]-seg[1])>1e-9)segs.push(seg);
+   }}
+  });
+  const inside=(x:number,y:number)=>{let c=false;for(const [x0,y0,x1,y1] of segs)if((y0>y)!==(y1>y)&&x<x0+(y-y0)*(x1-x0)/(y1-y0))c=!c;return c;};
+  const eps=1e-4*Math.max(1,m.surface.diagonal*1e-3);
+  let best:{w:number;from:[number,number];to:[number,number]}|undefined;
+  segs.forEach(([x0,y0,x1,y1],i)=>{
+   const len=Math.hypot(x1-x0,y1-y0),dx=(x1-x0)/len,dy=(y1-y0)/len,count=Math.max(1,Math.ceil(len/(D/2)));
+   for(let k=0;k<count;k++){
+    const f=(k+.5)/count,px=x0+f*(x1-x0),py=y0+f*(y1-y0);
+    let nx=-dy,ny=dx;if(!inside(px+eps*nx,py+eps*ny)){nx=-nx;ny=-ny;if(!inside(px+eps*nx,py+eps*ny))continue;}
+    let hit=Infinity;
+    segs.forEach(([a0,b0,a1,b1],j)=>{
+     if(j===i)return;
+     const ex=a1-a0,ey=b1-b0,el=Math.hypot(ex,ey);
+     if(Math.abs((ex*dx+ey*dy)/el)<Math.SQRT1_2)return;
+     const den=nx*ey-ny*ex;if(Math.abs(den)<1e-12)return;
+     const wx=a0-px,wy=b0-py,tt=(wx*ey-wy*ex)/den,ss=(wx*ny-wy*nx)/den;
+     if(tt>eps&&ss>=-1e-9&&ss<=1+1e-9)hit=Math.min(hit,tt);
+    });
+    if(Number.isFinite(hit)&&(!best||hit<best.w))best={w:hit,from:[px,py],to:[px+hit*nx,py+hit*ny]};
+   }
+  });
+  const at=([x,y]:[number,number])=>add(add(scale(u,x),scale(v,y)),scale(n,h));
+  return best?{pocket:p,width:best.w,from:at(best.from),to:at(best.to)}:undefined;
+ }).filter(x=>x!==undefined);
+ if(!measured.length)return check('cnc.pocket-width',label,'exact','info',t('No facing walls found across the pockets.'),[],extra);
+ const narrowest=Math.min(...measured.map(x=>x.width));
+ const findings=measured.filter(x=>x.width<D-RADIUS_TOLERANCE).sort((x,y)=>x.width-y.width).map((x):ManufacturingFinding=>({
+  text:t`Pocket ${mm(x.width)} mm wide: narrower than the Ø${mm(D)} end mill`,
+  value:x.width,location:location(add(x.from,scale(sub(x.to,x.from),.5))),faces:[x.pocket.floor,...x.pocket.walls],
+  mark:faceMark(m,[x.pocket.floor],{lines:[[...x.from,...x.to]],points:[...x.from,...x.to]})}));
+ if(findings.length)return check('cnc.pocket-width',label,'exact','fail',t`${findings.length} of ${measured.length} pockets narrower than the Ø${mm(D)} end mill, the narrowest ${mm(narrowest)} mm; use a smaller tool, or widen the pocket.`,findings,{...extra,value:narrowest});
+ return check('cnc.pocket-width',label,'exact','pass',t`${measured.length} pockets, the narrowest ${mm(narrowest)} mm (the Ø${mm(D)} end mill fits).`,[],{...extra,value:narrowest});
 }
 
 /** Surface no setup reaches: facing away from every approach axis, or under material along it. */
@@ -1102,6 +1166,7 @@ export function checkManufacturing(input:ManufacturingInput,options:Partial<Manu
   }else if(settings.process==='cnc'){
    checks.push(model?cncCornerCheck(model,settings):meshCornerCheck(surface,settings));
    checks.push(model?pocketDepthCheck(model,settings):notChecked('cnc.pocket-depth',t('Pocket depth'),'mesh',t('Pocket floors and walls need the exact B-rep.')));
+   checks.push(model?pocketWidthCheck(model,settings):notChecked('cnc.pocket-width',t('Pocket width'),'mesh',t('Pocket floors and walls need the exact B-rep.')));
    checks.push(model?dogboneCheck(model,settings):notChecked('cnc.dogbones',t('Dogbones'),'mesh',t('Corner radii need the exact B-rep; the mesh check lists sharp internal corners.')));
    checks.push(undercutCheck(surface,settings,model));
    checks.push(wallCheck('cnc.min-wall',t('Minimum wall thickness'),surface,settings.minWallMm??.8,model));
