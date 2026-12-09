@@ -1713,8 +1713,8 @@ mesh); the check list for moulding; the parser's canonical invocation and refusa
 MCP/CLI test lists the two new CNC rows. Browser: `manufacturing.spec.ts` (ipad) now also turns on
 Suggest dogbones, marks a dogbone in the 3D view and runs moulding.
 
-Left open: pocket width against the tool (**done 2026-12-09**, `cnc.pocket-width`, see task 9), floor-to-wall radii
-against standard tools, minimum hole size per tool for CNC, chamfer widths on cone rings and bevels
+Left open: pocket width against the tool and floor-to-wall radii against standard tools (**done
+2026-12-09**, `cnc.pocket-width` and `cnc.floor-radius`, see task 9), minimum hole size per tool for CNC, chamfer widths on cone rings and bevels
 that are not strips, ribs and bosses for moulding (rib thickness against the wall, boss walls),
 gates, parting-line choice (the pull axis is given, not found), bridges on the exact body, a
 saved per-document process, laser kerf and part size against the bed. (The sheet-metal checks
@@ -2353,8 +2353,13 @@ points along every wall, at most half a tool diameter apart, cross to the first 
 pocket narrower than the tool diameter fails, with the narrowest span marked. Tapering ends and
 corners stay the internal-corner check's. Tests `tests/manufacturing-pocket-width.test.ts` (square,
 R2.5 corners, a slot, an island, a hole, mesh), the MCP row list, the `manufacturing.spec.ts`
-walkthrough); floor-to-wall
-radii; minimum hole size per tool; ribs and bosses for moulding. Analysis only (no document
+walkthrough); floor-to-wall radii (**done 2026-12-09**: `cnc.floor-radius`. A floor fillet is a
+concave cylinder along the floor, or the blend round a corner that joins such cylinders, tangent to a
+pocket floor. It passes when it is a standard bull-nose corner radius (`STANDARD_CORNER_RADII`,
+0.2 to 6 mm) up to the tool's half diameter, or exactly that (the tool's ball-nose), and warns
+otherwise: larger than the tool's ball-nose (a larger ball-nose or 3D finishing) or not a standard
+radius (a special tool). The pocket width is now measured wall to wall above floor fillets. Tests
+`tests/manufacturing-floor-radius.test.ts`); minimum hole size per tool; ribs and bosses for moulding. Analysis only (no document
 version) unless a saved per-document process is added. Done per check: a row in the checks panel,
 the `check` command, MCP and CLI, German, unit tests and the `manufacturing.spec.ts` walkthrough.
 

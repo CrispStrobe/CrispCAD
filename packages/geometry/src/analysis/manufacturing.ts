@@ -704,13 +704,33 @@ function pocketDepthCheck(m:ExactModel,s:ManufacturingSettings):ManufacturingChe
  return check('cnc.pocket-depth',label,'exact','pass',t`${list.length} pockets, the deepest ${mm(deepest)} mm (limit ${mm(s.maxPocketDepthRatio)} × Ø${mm(D)} = ${mm(limit)} mm).`,[],{...extra,value:deepest});
 }
 
+
+/**
+ * The radius of the floor fillet along a pocket floor's edge, 0 where the floor meets its wall
+ * sharply. A blend round a corner (a torus or surface of revolution without a radius of its own)
+ * takes the radius of the cylindrical fillets it joins.
+ */
+function floorBlendRadius(m:ExactModel,floor:number,e:number):number{
+ const {body,edges}=m;
+ if(edges[e].kind!=='tangent')return 0;
+ const g=body.edges[e].faces.find(h=>h!==floor);if(g===undefined)return 0;
+ // A floor fillet's cylinder lies along the floor; a vertical one is the pocket's corner radius.
+ const n=body.faces[floor].normal;
+ const own=(h:number)=>{const fc=body.faces[h];return fc.surface==='cylinder'&&fc.radius!==undefined&&fc.axis&&Math.abs(dot(unit(fc.axis.direction),n))<1-PARALLEL?fc.radius:fc.surface==='torus'&&fc.radius!==undefined&&!isConvexBlend(body,h)?fc.radius:undefined;};
+ const r=own(g);if(r!==undefined)return r;
+ for(const k of m.faceEdges[g])if(edges[k].kind==='tangent')for(const h of body.edges[k].faces){if(h===g||h===floor)continue;const rr=own(h);if(rr!==undefined)return rr;}
+ return 0;
+}
+
 /**
  * Pocket width against the tool: the end mill has to fit between a pocket's walls. In the floor's
  * plane, the pocket is its outer loop less its islands (inner loops that rise into walls; holes
  * through the floor are no obstacle). From points along every wall, at most half a tool diameter
  * apart, a ray across the floor to the first facing wall (within 45° of parallel) measures the
- * width there; the pocket's narrowest width below the tool diameter fails, because the tool cannot
- * reach that part of the floor. Tapering ends and corners are the internal-corner check's.
+ * width there, wall to wall: a floor fillet's radius is added at each end, since a bull-nose tool
+ * of that corner radius fills it. The pocket's narrowest width below the tool diameter fails,
+ * because the tool cannot reach that part of the floor. Tapering ends and corners are the
+ * internal-corner check's.
  */
 function pocketWidthCheck(m:ExactModel,s:ManufacturingSettings):ManufacturingCheck{
  const label=t('Pocket width'),D=s.toolDiameterMm,{body,edges}=m;
@@ -720,13 +740,13 @@ function pocketWidthCheck(m:ExactModel,s:ManufacturingSettings):ManufacturingChe
  const measured=list.map(p=>{
   const n=body.faces[p.floor].normal,u=unit(cross(Math.abs(n[0])<.9?[1,0,0]:[0,1,0],n)),v=cross(n,u),h=dot(body.faces[p.floor].point,n);
   const rising=(loop:number[])=>loop.every(e=>edges[e].kind==='concave'||edges[e].kind==='tangent');
-  const segs:[number,number,number,number][]=[];
+  const segs:[number,number,number,number][]=[],radii:number[]=[];
   p.loops.forEach((loop,i)=>{
    if(i!==p.outer&&!rising(loop))return;
-   for(const e of loop){const pts=body.edges[e].points;for(let k=3;k<pts.length;k+=3){
+   for(const e of loop){const pts=body.edges[e].points,r=floorBlendRadius(m,p.floor,e);for(let k=3;k<pts.length;k+=3){
     const a=[pts[k-3],pts[k-2],pts[k-1]],b=[pts[k],pts[k+1],pts[k+2]];
     const seg:[number,number,number,number]=[dot(a,u),dot(a,v),dot(b,u),dot(b,v)];
-    if(Math.hypot(seg[2]-seg[0],seg[3]-seg[1])>1e-9)segs.push(seg);
+    if(Math.hypot(seg[2]-seg[0],seg[3]-seg[1])>1e-9){segs.push(seg);radii.push(r);}
    }}
   });
   const inside=(x:number,y:number)=>{let c=false;for(const [x0,y0,x1,y1] of segs)if((y0>y)!==(y1>y)&&x<x0+(y-y0)*(x1-x0)/(y1-y0))c=!c;return c;};
@@ -737,16 +757,18 @@ function pocketWidthCheck(m:ExactModel,s:ManufacturingSettings):ManufacturingChe
    for(let k=0;k<count;k++){
     const f=(k+.5)/count,px=x0+f*(x1-x0),py=y0+f*(y1-y0);
     let nx=-dy,ny=dx;if(!inside(px+eps*nx,py+eps*ny)){nx=-nx;ny=-ny;if(!inside(px+eps*nx,py+eps*ny))continue;}
-    let hit=Infinity;
+    let hit=Infinity,hitR=0;
     segs.forEach(([a0,b0,a1,b1],j)=>{
      if(j===i)return;
      const ex=a1-a0,ey=b1-b0,el=Math.hypot(ex,ey);
      if(Math.abs((ex*dx+ey*dy)/el)<Math.SQRT1_2)return;
      const den=nx*ey-ny*ex;if(Math.abs(den)<1e-12)return;
      const wx=a0-px,wy=b0-py,tt=(wx*ey-wy*ex)/den,ss=(wx*ny-wy*nx)/den;
-     if(tt>eps&&ss>=-1e-9&&ss<=1+1e-9)hit=Math.min(hit,tt);
+     if(tt>eps&&ss>=-1e-9&&ss<=1+1e-9&&tt<hit){hit=tt;hitR=radii[j];}
     });
-    if(Number.isFinite(hit)&&(!best||hit<best.w))best={w:hit,from:[px,py],to:[px+hit*nx,py+hit*ny]};
+    if(!Number.isFinite(hit))continue;
+    const r0=radii[i],w=hit+r0+hitR;
+    if(!best||w<best.w)best={w,from:[px-r0*nx,py-r0*ny],to:[px+(hit+hitR)*nx,py+(hit+hitR)*ny]};
    }
   });
   const at=([x,y]:[number,number])=>add(add(scale(u,x),scale(v,y)),scale(n,h));
@@ -760,6 +782,46 @@ function pocketWidthCheck(m:ExactModel,s:ManufacturingSettings):ManufacturingChe
   mark:faceMark(m,[x.pocket.floor],{lines:[[...x.from,...x.to]],points:[...x.from,...x.to]})}));
  if(findings.length)return check('cnc.pocket-width',label,'exact','fail',t`${findings.length} of ${measured.length} pockets narrower than the Ø${mm(D)} end mill, the narrowest ${mm(narrowest)} mm; use a smaller tool, or widen the pocket.`,findings,{...extra,value:narrowest});
  return check('cnc.pocket-width',label,'exact','pass',t`${measured.length} pockets, the narrowest ${mm(narrowest)} mm (the Ø${mm(D)} end mill fits).`,[],{...extra,value:narrowest});
+}
+
+/** Corner radii of standard bull-nose end mills (mm); a ball-nose mill's is half its diameter. */
+const STANDARD_CORNER_RADII=[.2,.25,.3,.4,.5,.75,1,1.5,2,2.5,3,4,5,6];
+/**
+ * Floor-to-wall radii against standard tools: a fillet where a pocket's floor runs into its walls is
+ * cut by the corner of the end mill, so its radius must be one an end mill has: a standard
+ * bull-nose corner radius, or half the tool diameter (a ball-nose of the tool's size). A radius
+ * larger than the tool's half diameter needs a larger ball-nose or 3D finishing in steps; another
+ * radius needs a special tool. Both warn: the part can be made, at a cost. A floor fillet is a
+ * concave cylinder (or the blend round a corner) joined tangentially to a pocket floor.
+ */
+function floorRadiusCheck(m:ExactModel,s:ManufacturingSettings):ManufacturingCheck{
+ const label=t('Floor fillets'),D=s.toolDiameterMm,ball=D/2,{body,edges}=m;
+ const groups=new Map<string,{radius:number;floor:number;faces:Set<number>}>();
+ for(const p of findPockets(m,s))p.loops.forEach((loop,i)=>{
+  if(i!==p.outer&&!loop.every(e=>edges[e].kind==='concave'||edges[e].kind==='tangent'))return;
+  for(const e of loop){
+   const r=floorBlendRadius(m,p.floor,e);if(r<=0)continue;
+   const key=p.floor+'|'+Math.round(r*1e5),g=body.edges[e].faces.find(h=>h!==p.floor)!;
+   const group=groups.get(key)??{radius:r,floor:p.floor,faces:new Set<number>()};
+   group.faces.add(g);groups.set(key,group);
+  }
+ });
+ const list=[...groups.values()];
+ if(!list.length)return check('cnc.floor-radius',label,'exact','pass',t('No floor fillets in the pockets: a flat end mill leaves a sharp edge at the floor.'));
+ const near=(a:number,b:number)=>Math.abs(a-b)<=1e-4*Math.max(1,b);
+ const findings:ManufacturingFinding[]=[];
+ for(const g of list.sort((a,b)=>b.radius-a.radius)){
+  if(near(g.radius,ball)||(g.radius<ball&&STANDARD_CORNER_RADII.some(c=>near(g.radius,c))))continue;
+  const faces=[...g.faces];
+  const nearest=STANDARD_CORNER_RADII.filter(c=>c<=ball).sort((a,b)=>Math.abs(a-g.radius)-Math.abs(b-g.radius))[0]??ball;
+  findings.push({
+   text:g.radius>ball?t`Floor fillet R${mm(g.radius)} is larger than the Ø${mm(D)} end mill's R${mm(ball)}: a larger ball-nose, or 3D finishing in steps`
+    :t`Floor fillet R${mm(g.radius)} is not a standard corner radius (nearest R${mm(nearest)}): a special tool`,
+   value:g.radius,location:location(faceCentre(m,faces)),faces:[g.floor,...faces],mark:faceMark(m,faces)});
+ }
+ const radii=[...new Set(list.map(g=>mm(g.radius)))].map(r=>'R'+r).join(', '),extra={unit:'mm' as const,value:Math.max(...list.map(g=>g.radius)),limit:ball};
+ if(findings.length)return check('cnc.floor-radius',label,'exact','warn',t`${findings.length} of ${list.length} floor fillets need a special tool or 3D finishing (${radii}); use a standard corner radius up to R${mm(ball)}.`,findings,extra);
+ return check('cnc.floor-radius',label,'exact','pass',t`${list.length} floor fillets (${radii}), each a standard bull-nose corner or the Ø${mm(D)} ball-nose.`,[],extra);
 }
 
 /** Surface no setup reaches: facing away from every approach axis, or under material along it. */
@@ -1167,6 +1229,7 @@ export function checkManufacturing(input:ManufacturingInput,options:Partial<Manu
    checks.push(model?cncCornerCheck(model,settings):meshCornerCheck(surface,settings));
    checks.push(model?pocketDepthCheck(model,settings):notChecked('cnc.pocket-depth',t('Pocket depth'),'mesh',t('Pocket floors and walls need the exact B-rep.')));
    checks.push(model?pocketWidthCheck(model,settings):notChecked('cnc.pocket-width',t('Pocket width'),'mesh',t('Pocket floors and walls need the exact B-rep.')));
+   checks.push(model?floorRadiusCheck(model,settings):notChecked('cnc.floor-radius',t('Floor fillets'),'mesh',t('Pocket floors and walls need the exact B-rep.')));
    checks.push(model?dogboneCheck(model,settings):notChecked('cnc.dogbones',t('Dogbones'),'mesh',t('Corner radii need the exact B-rep; the mesh check lists sharp internal corners.')));
    checks.push(undercutCheck(surface,settings,model));
    checks.push(wallCheck('cnc.min-wall',t('Minimum wall thickness'),surface,settings.minWallMm??.8,model));
