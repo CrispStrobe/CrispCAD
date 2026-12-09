@@ -89,9 +89,10 @@ export function mountDxfImportControls<P>(parent:HTMLElement,options:{
   dialog?.addEventListener('close',close);
   try{
    if(chosen.size>maxSketchExchangeBytes)throw new Error(isDwg?t('Choose a DWG file up to 1 MB.'):t('Choose a DXF file up to 1 MB.'));
-   const bytes=isDwg?await chosen.arrayBuffer():undefined;
+   const bytes=await chosen.arrayBuffer();
    if(!options.active())return;
-   const text=bytes?await readSketchDwg(bytes,controller.signal):await chosen.text();
+   // DXF is read as bytes: binary DXF is detected by its sentinel, anything else is UTF-8 text.
+   const text=isDwg?await readSketchDwg(bytes,controller.signal):new Uint8Array(bytes);
    if(!options.active())return;
    options.checkCurrent();
    if(revision!==options.revision())throw new Error(isDwg?t('The sketch changed while reading DWG. Choose the file again.'):t('The sketch changed while reading DXF. Choose the file again.'));

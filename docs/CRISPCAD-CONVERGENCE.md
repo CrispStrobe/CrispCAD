@@ -1749,6 +1749,44 @@ in `tests/browser/manufacturing.spec.ts` (iPad). Not covered yet: K-factor and f
 hole-to-bend and hole-to-edge distances (the lab's other rules), and bends that are not made of
 cylinders (a sharp-cornered "bend" is two plane faces and is not recognised).
 
+#### DXF import from kernelCAD upstream. **Done 2026-12-09**
+
+The sketch DXF import (`packages/editor/src/import-sketch-dxf.ts`, outline and path, also behind
+DWG import) now reads what kernelCAD's upstream reader reads, as far as a 2D sketch can hold it.
+Ported from the lab's `upstream/develop` (7c53fcde2), MIT headers kept, listed in
+THIRD-PARTY-NOTICES.md:
+
+- **Binary DXF** (0ed1cc9d7, a71d7ae3c): `dxf-binary.ts`. The import controls now read DXF files
+  as bytes; binary files are recognised by their sentinel, everything else is UTF-8 text.
+- **SPLINE and ELLIPSE**: control-net splines (rational, unclamped and periodic ones evaluated on
+  their knot domain) and fit-point-only cubics (`dxf-spline-fit.ts`, Piegl & Tiller interpolation);
+  full and partial ellipses with the counter-clockwise span convention. A sketch stores only lines
+  and bulge arcs, so both become tangent-continuous arc pairs (biarcs) within 0.005 mm
+  (`dxf-curves.ts`, original); an ellipse with equal axes stays an exact circle.
+- **HATCH boundaries** (2629e5150 spline weights default to 1, 4165253a4 elliptic edges with both
+  angle conventions, the ambiguous case refused): `dxf-hatch.ts`. Polyline and edge paths (line,
+  arc, elliptic arc, spline edges) become loops of one region; the outer and ignore styles drop
+  nested paths as upstream does.
+- **INSERT and MINSERT** (33bddb714): `dxf-blocks.ts`. Base point, rotation, X/Y scale, grids,
+  nesting and the -Z mirror; a non-uniform scale turns arcs into ellipses (then biarcs). Missing,
+  external and self-referencing blocks are refused, and so is block geometry off the block plane.
+  Text and other annotation inside a block is skipped; the inserted geometry takes the INSERT's layer.
+- **SOLID** (36da5338e) and **legacy POLYLINE** including flat 3D polylines (574d1f83a,
+  0ced80bdc); polygon and polyface meshes are refused.
+- Paper space and application data (43a84c50e, 89aa8088d, d670dc1ba) were already handled by
+  `dxf-model-space.ts`; elevations (dee97662f, 1b8117655, 7a9c44a5c) are unfolded onto the sketch
+  plane as before instead of being refused, and only non-coplanar geometry is refused.
+
+Left out: exact NURBS (sketch profiles have no spline segment); upstream's tolerant contour
+assembly that closes gaps and drops duplicates (CrispCAD keeps its strict 1e-6 mm join and refuses
+duplicates); HATCH islands inside holes, which upstream returns as extra profiles (a sketch region is
+one boundary with holes, so they are refused); widths of legacy POLYLINEs and of polylines inside
+blocks (only top-level LWPOLYLINE keeps `dxfWidths`); skipping annotation at the top level (it is still
+refused per layer, and the layer picker excludes it); the extra unit codes (yd, um, dm) and byte
+offsets in binary error messages. Tests: `tests/sketch-dxf-entities.test.ts` (cases adapted from
+upstream's `importDxf.test.ts` and `dxfBinary.test.ts`), `tests/sketch-dxf.test.ts`, and
+`tests/browser/sketch-dxf-entities.spec.ts` (iPad: a binary DXF with an ellipse and a block of holes).
+
 #### Smaller tools (Phase 6.5, document version 49). **Done 2026-11-27**
 
 Four tools after the lab guides `split-by-plane`, `multi-material-inspection`, `mcp-step-evidence`

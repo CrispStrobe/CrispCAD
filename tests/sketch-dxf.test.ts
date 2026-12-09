@@ -266,7 +266,7 @@ it('rejects branches, parallel paths, closed cycles, multiple layers and nonplan
  ])expect(()=>readSketchPathDxf(drawing(entities.join('\n')))).toThrow('one open path');
  expect(()=>readSketchPathDxf(drawing([openLine,openArc.replace('Guides','Other')].join('\n')))).toThrow('same DXF layer');
  expect(()=>readSketchPathDxf(drawing([openArc,openLine+'\n31\n1'].join('\n')))).toThrow('not coplanar');
- expect(()=>readSketchPathDxf(drawing(square))).toThrow('one open lightweight polyline');
+ expect(()=>readSketchPathDxf(drawing(square))).toThrow('one open polyline');
 });
 
 it('filters a mixed drawing before validating geometry and preserves the selected layer names',()=>{
@@ -281,7 +281,8 @@ it('filters a mixed drawing before validating geometry and preserves the selecte
  const prepared=prepareSketchDxf(source);
  expect(prepared.layers).toEqual(['Bohrungen Ä','0','Notes','Legacy','Xref|Guides']);
  expect(()=>prepared.outline()).toThrow('Exclude layers');
- expect(()=>prepared.outline(false,['Legacy','0'])).toThrow('Exclude layers');
+ // The legacy polyline has a single vertex, and the INSERT names a block the file does not define.
+ expect(()=>prepared.outline(false,['Legacy','0'])).toThrow('supported text DXF');
  expect(()=>prepared.outline(false,['Xref|Guides'])).toThrow('Invalid DXF layer name');
  expect(()=>prepared.outline(false,[])).toThrow('Select at least one');
  expect(()=>prepared.outline(false,['missing','0'])).toThrow('unavailable');

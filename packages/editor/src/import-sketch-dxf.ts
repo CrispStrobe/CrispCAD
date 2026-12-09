@@ -3,10 +3,17 @@ import {evaluateSketchRegion, isDxfSegmentWidth, isSketchDxfLayer, isSketchPoint
 import type {DxfSegmentWidth, SketchLoop, SketchPoint, SketchProfile, Vec3} from '@brickwright/cad-core';
 import {dxfRecords,readDxfLayerStyles} from './dxf-layer-tables.js';
 import type {DxfGroup as Group} from './dxf-layer-tables.js';
-import {dxfEntityFields,dxfPaperSpaceOwners,isDxfPaperSpace} from './dxf-model-space.js';
+import {dxfPaperSpaceOwners,isDxfPaperSpace} from './dxf-model-space.js';
 import {dxfObjectPlane,dxfSketchPlane} from './dxf-sketch-plane.js';
 import {joinDxfEdges} from './sketch-dxf-chains.js';
 import type {DxfEdge} from './sketch-dxf-chains.js';
+import {isBinaryDxf,parseBinaryDxf} from './dxf-binary.js';
+import {dxfBlockDefinitions} from './dxf-blocks.js';
+import {dxfFullCircle,dxfLinearMap,dxfPrimEdges,mapDxfPrim,tooDetailed} from './dxf-curves.js';
+import type {DxfPrim} from './dxf-curves.js';
+import {dxfGeometryKinds,readDxfEntity} from './dxf-entities.js';
+import type {DxfGeometry,DxfPiece} from './dxf-entities.js';
+import {groupDxfEntities} from './dxf-fields.js';
 
 import {maxSketchExchangeBytes} from './sketch-exchange-limits.js';
 type DxfLoop = Omit<Extract<SketchLoop,{kind:'outline'}>,'id'> |
@@ -15,13 +22,13 @@ type DxfPath=Extract<SketchProfile,{kind:'path'}>;
 export type DxfSketchImport<P>={profile:P;unfolded:boolean};
 const mmPerUnit: Record<number, number> = {1: 25.4, 2: 304.8, 4: 1, 5: 10, 6: 1000};
 
-type DxfEntity={kind:string;fields:Group[];layer:string};
+type DxfEntity={kind:string;fields:Group[];children?:Group[][];layer:string};
 
-export function readSketchDxf(source:string,assumeMm=false):SketchProfile{
+export function readSketchDxf(source:string|Uint8Array,assumeMm=false):SketchProfile{
  return prepareSketchDxf(source).outline(assumeMm).profile;
 }
 
-export function readSketchPathDxf(source:string,assumeMm=false):DxfPath{
+export function readSketchPathDxf(source:string|Uint8Array,assumeMm=false):DxfPath{
  return prepareSketchDxf(source).path(assumeMm).profile;
 }
 
@@ -33,8 +40,7 @@ const number=(value:string|undefined)=>{
  return result;
 };
 
-/** Catalog model-space layers before validating the geometry in the selected layers. */
-export function prepareSketchDxf(source:string){
+function textGroups(source:string){
   if (source.length > maxSketchExchangeBytes || source.includes('\0')) throw invalid();
   const lines = source.replace(/^\uFEFF/, '').split(/\r?\n/);
   if (lines.at(-1) === '') lines.pop();
@@ -45,6 +51,20 @@ export function prepareSketchDxf(source:string){
     if (!/^\d{1,4}$/.test(code)) throw invalid();
     if (Number(code) !== 999) groups.push({code: Number(code), value: lines[i + 1].trim()});
   }
+  return groups;
+}
+
+/** Text or binary DXF as group records. Bytes that are not binary DXF are read as UTF-8 text. */
+function dxfGroups(source:string|Uint8Array){
+  if(typeof source==='string')return textGroups(source);
+  if(source.length>maxSketchExchangeBytes)throw invalid();
+  if(!isBinaryDxf(source))return textGroups(new TextDecoder().decode(source));
+  return parseBinaryDxf(source).flatMap(({code,value})=>code===999?[]:[{code,value:value.trim()}]);
+}
+
+/** Catalog model-space layers before validating the geometry in the selected layers. */
+export function prepareSketchDxf(source:string|Uint8Array){
+  const groups=dxfGroups(source);
   const sections = new Map<string, Group[]>();
   for (let i = 0; i < groups.length;) {
     const group = groups[i++];
@@ -65,26 +85,19 @@ export function prepareSketchDxf(source:string){
   const tables=sections.get('TABLES')??[],paperOwners=dxfPaperSpaceOwners(tables);
   const entityGroups=sections.get('ENTITIES')??[];
   if(entityGroups.length&&entityGroups[0].code!==0)throw invalid();
-  const records=dxfRecords(entityGroups);
   const entities:DxfEntity[]=[],names=new Map<string,string>();
   let skippedPaperSpace=false;
-  for(let i=0;i<records.length;i++){
-    const [entity,...groups]=records[i],kind=entity.value,fields=dxfEntityFields(groups);
-
-    // Subentities belong to their parent, even if their own layer is different.
-    const child=kind==='POLYLINE'?'VERTEX':kind==='INSERT'&&fields.some(group=>group.code===66&&group.value==='1')?'ATTRIB':undefined;
-    if(child){
-      while(records[i+1]?.[0].value===child)i++;
-      if(records[i+1]?.[0].value!=='SEQEND')throw invalid();
-      i++;
-    }
+  // Subentities belong to their parent, even if their own layer is different.
+  for(const {kind,fields,children} of groupDxfEntities(dxfRecords(entityGroups))){
     if(isDxfPaperSpace(fields,paperOwners)){skippedPaperSpace=true;continue;}
     const layerFields=fields.filter(group=>group.code===8);
     const layer=layerFields[0]?.value??'0';
     if(layerFields.length>1||!layer||layer.length>255)throw new Error(t('Invalid DXF layer name.'));
-    entities.push({kind,fields,layer});
+    entities.push({kind,fields,children,layer});
     if(!names.has(layer.toUpperCase()))names.set(layer.toUpperCase(),layer);
   }
+  // Blocks are read only when a selected INSERT needs them.
+  const blocks=()=>dxfBlockDefinitions(dxfRecords(sections.get('BLOCKS')??[]));
   const pick=(selected?:readonly string[])=>{
     if(!selected)return entities;
     const keys=new Set(selected.map(layer=>layer.toUpperCase()));
@@ -95,18 +108,19 @@ export function prepareSketchDxf(source:string){
   return {
     skippedPaperSpace,
     layers:[...names.values()] as readonly string[],
-    outline:(assumeMm=false,selected?:readonly string[])=>readDxf(pick(selected),tables,units,assumeMm,'outline'),
-    path:(assumeMm=false,selected?:readonly string[])=>readDxf(pick(selected),tables,units,assumeMm,'path')
+    outline:(assumeMm=false,selected?:readonly string[])=>readDxf(pick(selected),tables,blocks,units,assumeMm,'outline'),
+    path:(assumeMm=false,selected?:readonly string[])=>readDxf(pick(selected),tables,blocks,units,assumeMm,'path')
   };
 }
 
-function readDxf(entities:DxfEntity[],tables:Group[],units:number,assumeMm:boolean,mode:'path'):DxfSketchImport<DxfPath>;
-function readDxf(entities:DxfEntity[],tables:Group[],units:number,assumeMm:boolean,mode:'outline'):DxfSketchImport<SketchProfile>;
-function readDxf(entities:DxfEntity[],tables:Group[],units:number,assumeMm:boolean,mode:'outline'|'path'):DxfSketchImport<SketchProfile>{
+type Blocks=()=>ReturnType<typeof dxfBlockDefinitions>;
+function readDxf(entities:DxfEntity[],tables:Group[],blocks:Blocks,units:number,assumeMm:boolean,mode:'path'):DxfSketchImport<DxfPath>;
+function readDxf(entities:DxfEntity[],tables:Group[],blocks:Blocks,units:number,assumeMm:boolean,mode:'outline'):DxfSketchImport<SketchProfile>;
+function readDxf(entities:DxfEntity[],tables:Group[],blocks:Blocks,units:number,assumeMm:boolean,mode:'outline'|'path'):DxfSketchImport<SketchProfile>{
   const closed=mode==='outline';
   const unsupported=()=>new Error(closed
-    ?t('Use circles, closed lightweight polylines, or closed chains of 2D lines and arcs. Exclude layers with unsupported entities or remove those entities before importing.')
-    :t('Use one open lightweight polyline or one connected chain of planar lines and arcs.'));
+    ?t('Use circles, ellipses, splines, hatches, blocks, closed polylines or closed chains of 2D lines and arcs. Exclude layers with unsupported entities or remove those entities before importing.')
+    :t('Use one open polyline or one connected chain of planar lines, arcs, elliptical arcs and splines.'));
   if(!entities.length)throw new Error(t('This DXF has no model-space entities to import.'));
   const scale=units===0&&assumeMm?1:mmPerUnit[units];
   if(!scale)throw new Error(units===0
@@ -117,8 +131,9 @@ function readDxf(entities:DxfEntity[],tables:Group[],units:number,assumeMm:boole
   const indexed:({index:number}&DxfLoop)[]=[];
   const edges:DxfEdge[]=[];
   const paths:DxfPath[]=[];
-  const prepared=entities.map(({kind,fields,layer},index)=>{
-    if(!['CIRCLE','ARC','LINE','LWPOLYLINE'].includes(kind)||!closed&&kind==='CIRCLE')throw unsupported();
+  const context={scale,unsupported,blocks:entities.some(entity=>entity.kind==='INSERT')?blocks():new Map(),stack:[],cache:new Map<string,DxfGeometry>()};
+  const prepared=entities.map(({kind,fields,children,layer},index)=>{
+    if(!dxfGeometryKinds.includes(kind)||!closed&&kind==='CIRCLE')throw unsupported();
     if(!isSketchDxfLayer(layer))throw new Error(t('Invalid DXF layer name.'));
     const style=styles.get(layer.toUpperCase());
     const binding={...(layer==='0'?{}:{dxfLayer:layer}),...(style?{dxfLayerStyle:style}:{})};
@@ -127,6 +142,10 @@ function readDxf(entities:DxfEntity[],tables:Group[],units:number,assumeMm:boole
       if(matches.length>1)throw invalid();
       return !matches.length&&fallback!==undefined?fallback:number(matches[0]?.value);
     };
+    if(!['CIRCLE','ARC','LINE','LWPOLYLINE'].includes(kind)){
+      if(read(67,0)!==0)throw unsupported();
+      return {kind,index,binding,pieces:readDxfEntity({kind,fields,children},context)};
+    }
     if(read(67,0)!==0||fields.some(group=>{
       if(group.code===39)return number(group.value)!==0;
       if(kind==='LWPOLYLINE')return group.code===30&&number(group.value)!==0;
@@ -140,10 +159,26 @@ function readDxf(entities:DxfEntity[],tables:Group[],units:number,assumeMm:boole
     const plane=dxfObjectPlane([read(210,0),read(220,0),read(230,1)],read(kind==='LWPOLYLINE'?38:30,0)*scale);
     return {kind,index,binding,fields,read,plane};
   });
-  const frame=dxfSketchPlane(prepared.flatMap(entity=>entity.plane?[entity.plane]:[]),prepared.flatMap(entity=>entity.points??[]));
+  const pieces=(entity:typeof prepared[number])=>entity.pieces??[];
+  const frame=dxfSketchPlane(
+    prepared.flatMap(entity=>entity.plane?[entity.plane]:pieces(entity).flatMap(piece=>'plane' in piece?[piece.plane]:[])),
+    prepared.flatMap(entity=>entity.points??pieces(entity).flatMap(piece=>'points' in piece?piece.points:[])));
   const result=<P extends SketchProfile>(profile:P):DxfSketchImport<P>=>({profile,unfolded:frame.unfolded});
+  const edgeBudget=maxSketchRegionLoops*maxSketchOutlinePoints;
   for(const entity of prepared){
     const {index,binding,kind}=entity;
+    if(entity.pieces){
+      for(const piece of entity.pieces){
+        const {closed:loops,open}=placeDxfPiece(piece,frame);
+        if(loops.length&&!closed)throw unsupported();
+        for(const loop of loops)indexed.push({index,...dxfPrimLoop(loop,index),...binding});
+        for(const prim of open){
+          edges.push(...dxfPrimEdges(prim).map(edge=>({index,...edge,...binding})));
+          if(edges.length>edgeBudget)throw tooDetailed();
+        }
+      }
+      continue;
+    }
     if(!entity.plane){
       edges.push({index,a:frame.project(entity.points[0]),b:frame.project(entity.points[1]),bulge:0,...binding});
       continue;
@@ -227,4 +262,27 @@ function readDxf(entities:DxfEntity[],tables:Group[],units:number,assumeMm:boole
   if (loops.length === 1) return result({...loops[0],id:'dxf-profile'});
   evaluateSketchRegion(loops);
   return result({kind:'region',id:'dxf-profile',loops});
+}
+
+/** Curve pieces in sketch-plane coordinates. */
+function placeDxfPiece(piece:DxfPiece,frame:ReturnType<typeof dxfSketchPlane>):DxfGeometry{
+  if(!('plane' in piece))return piece.build(frame.project);
+  const map=dxfLinearMap(frame.orient(piece.plane).project);
+  return {closed:piece.closed.map(loop=>loop.map(prim=>mapDxfPrim(map,prim))),open:piece.open.map(prim=>mapDxfPrim(map,prim))};
+}
+
+/** One closed curve as an analytic circle or as a closed outline of lines and arcs. */
+function dxfPrimLoop(loop:DxfPrim[],index:number):DxfLoop{
+  const circle=dxfFullCircle(loop);
+  if(circle){
+    if(circle.radius<.01||circle.radius>100000)throw new Error(t('Dimension must be between 0.01 and 100000 mm'));
+    if(!isSketchPoint(circle.center))throw new Error(t('Circle center must be within 100000 mm of the sketch origin.'));
+    return {kind:'circle',radius:circle.radius,segments:64,center:circle.center};
+  }
+  const edges=loop.flatMap(prim=>dxfPrimEdges(prim));
+  if(edges.length>maxSketchOutlinePoints)throw tooDetailed();
+  const chains=joinDxfEdges(edges.map(edge=>({index,...edge})),'outline');
+  if(chains.length!==1)throw new Error(t('DXF lines and arcs must join into closed loops without branches or duplicate edges.'));
+  const {points,bulges}=chains[0];
+  return {kind:'outline',points,...(bulges?{bulges}:{})};
 }

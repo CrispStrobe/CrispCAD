@@ -24,6 +24,12 @@ Adapted kernelCAD source (MIT):
   `src/modeling/parts/fastenerStockTables.ts`, `fastenerIsoDims.ts` and `holeInsert.ts` at
   c4bea5b93 (same licence and copyright header; regrouped by thread, counterbore and
   heat-set insert rows added); the code around them is original
+- packages/editor/src/dxf-binary.ts, dxf-spline-fit.ts, dxf-hatch.ts and dxf-blocks.ts: the
+  binary DXF decoder, fit-point spline interpolation, HATCH boundary paths and block
+  references, ported from CrispStrobe/crispcad-kernel-lab (kernelCAD upstream)
+  `src/kernel/import/dxfBinary.ts`, `dxfSplineFit.ts`, `dxfHatch.ts` and `dxfInsert.ts` at
+  7c53fcde2 (same licence and copyright header; each file states what was modified);
+  tests/sketch-dxf-entities.test.ts adapts cases from that revision's `importDxf.test.ts`
 are copied from w1ne/kernelCAD-web commit 964fa6cfe94ecf16c2c44b94770846ae23665d82
 with their SPDX/copyright headers retained; each file states what was modified
 (import paths, local types and, for spurGear.ts, a local error renderer). They do
