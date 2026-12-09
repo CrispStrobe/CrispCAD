@@ -1707,9 +1707,37 @@ Suggest dogbones, marks a dogbone in the 3D view and runs moulding.
 Left open: pocket width against the tool (a pocket narrower than the tool), floor-to-wall radii
 against standard tools, minimum hole size per tool for CNC, chamfer widths on cone rings and bevels
 that are not strips, ribs and bosses for moulding (rib thickness against the wall, boss walls),
-gates, parting-line choice (the pull axis is given, not found), **sheet-metal checks** (bend radius,
-relief, flange length; still a gap), bridges on the exact body, a saved per-document process,
-laser kerf and part size against the bed.
+gates, parting-line choice (the pull axis is given, not found), bridges on the exact body, a
+saved per-document process, laser kerf and part size against the bed. (The sheet-metal checks
+were added on 2026-12-09; see the next section.)
+
+#### Bent sheet metal. **Done 2026-12-09**
+
+A fifth process, `sheet-metal` ("Bent sheet metal"), for parts bent on a press brake. The
+lab's sheet-metal guide (after Fabcon's DFM guide) supplies the rules; the measuring is CrispCAD's own,
+on the exact B-rep (`sheetMetalChecks` in `packages/geometry/src/analysis/manufacturing.ts`).
+
+- **Bends**: a concave partial cylinder (the inside of the bend, radius r) with a coaxial convex
+  partial cylinder of larger radius (the outside, r + t). The sheet thickness t is their
+  difference. A milled fillet has no coaxial outside, so a block is refused as "not a sheet-metal
+  part". A part without bends that is one flat thickness passes as a flat sheet.
+- `sheet.sheet`: one thickness across all bends (fail otherwise).
+- `sheet.bend-radius`: inner radius at least `minBendRadiusRatio` × t (default 1; fail).
+- `sheet.flange`: for each bend and side, the longest plane face tangent to the bend; its length
+  away from the bend plus r + t, at least `minFlangeThicknesses` × t (default 4; fail).
+- `sheet.relief`: at each end of a bend, the leg faces' outline within t of the tangent line
+  is clipped against the bend's axial extent. Material closer than t to the end of the bend is a
+  missing or too-narrow relief (warn, with a finding at that end).
+- Mesh-only bodies report all four as not checked.
+
+Surfaces: the process choice and two fields in the checks panel; `check sheet-metal [targets]
+[--bend-ratio <n>] [--flange <n>]`; MCP `cad_check_manufacturing` with `process:'sheet-metal'`,
+`minBendRadiusRatio`, `minFlangeThicknesses`; the CLI `manufacturing --process sheet-metal`.
+Tests: `tests/manufacturing-sheet-metal.test.ts` (L-brackets built from two boxes and a quarter
+tube, with and without relief slots), `tests/mcp-manufacturing.test.ts`, and the second walkthrough
+in `tests/browser/manufacturing.spec.ts` (iPad). Not covered yet: K-factor and flat-pattern length,
+hole-to-bend and hole-to-edge distances (the lab's other rules), and bends that are not made of
+cylinders (a sharp-cornered "bend" is two plane faces and is not recognised).
 
 #### Smaller tools (Phase 6.5, document version 49). **Done 2026-11-27**
 
@@ -2257,7 +2285,14 @@ BrickWright pins c79218f (#2604); its `verify-cad-editor.mjs` follows the new me
 Flaky before this task (they fail at fd498bd as well, on alternate runs): the iPad specs that
 open the Objects panel to reach **Create assembly drawing** or **Create drawing sheet**
 (`exact-drawing-export`, `drawing-gdt`, `exact-drawing`, and three tests in `drawing-sheet`).
-The button is sometimes not there after Objects is opened; not looked into yet.
+The button is sometimes not there after Objects is opened. **Fixed 2026-12-09**: the Objects and
+Properties buttons toggle, and the specs tapped them whenever the target was not yet visible,
+which closed a panel that was already open (on the iPad layout Objects is open at start). The
+helper `reveal()` in `tests/browser/panels.ts` taps only while the panel's heading is hidden and
+polls for the target; every spec uses it. `drawing-sheet.spec.ts` runs with a 240 s test timeout.
+Under a load average above 100, a test can still time out because the test worker gets no CPU (the
+trace shows the browser done with a tap and the next command not sent for minutes). Each such test
+passes when run alone.
 
 **Task 7. Datums and tolerances outside the dialog.**
 Add terminal, MCP and CLI commands to place and remove datums and tolerance frames on a saved
@@ -2286,8 +2321,8 @@ part id (a new kernel release); in CrispCAD, import one body per part and an `in
 body and linked instances, and its exported STEP matches the original's product structure.
 
 **Task 9. Manufacturing gaps.**
-In order of use: sheet-metal checks (bend radius against thickness, bend relief, minimum flange
-length; the lab's `sheet-metal` process is the guide); pocket width against the tool; floor-to-wall
+In order of use: sheet-metal checks (**done 2026-12-09**, see "Bent sheet metal": bend radius,
+bend relief, flange length; hole-to-bend distance is the natural next rule); pocket width against the tool; floor-to-wall
 radii; minimum hole size per tool; ribs and bosses for moulding. Analysis only (no document
 version) unless a saved per-document process is added. Done per check: a row in the checks panel,
 the `check` command, MCP and CLI, German, unit tests and the `manufacturing.spec.ts` walkthrough.

@@ -17,8 +17,8 @@ import {commandNumber,commandTokens} from './command-arguments.js';
 import {t} from './i18n.js';
 
 export const MANUFACTURING_CHECK_VERSION=1;
-export type ManufacturingProcess='fdm'|'cnc'|'laser'|'molding';
-export const MANUFACTURING_PROCESSES:readonly ManufacturingProcess[]=Object.freeze(['fdm','cnc','laser','molding']);
+export type ManufacturingProcess='fdm'|'cnc'|'laser'|'molding'|'sheet-metal';
+export const MANUFACTURING_PROCESSES:readonly ManufacturingProcess[]=Object.freeze(['fdm','cnc','laser','molding','sheet-metal']);
 /** Which sharp edges the edge-radius check refuses: none, convex (external), concave (internal) or both. */
 export type EdgeBreakRule='none'|'external'|'internal'|'all';
 export type ApproachAxis='+x'|'-x'|'+y'|'-y'|'+z'|'-z';
@@ -57,12 +57,16 @@ export interface ManufacturingSettings {
  readonly minRadiusMm?:number;
  readonly maxRadiusMm?:number;
  readonly edgeBreak:EdgeBreakRule;
+ /** Bent sheet metal: the inner bend radius at least this × the thickness, and each flange (from the
+  * outside of its bend) at least `minFlangeThicknesses` × the thickness. */
+ readonly minBendRadiusRatio:number;
+ readonly minFlangeThicknesses:number;
 }
 
 export const DEFAULT_MANUFACTURING_SETTINGS:Readonly<ManufacturingSettings>=Object.freeze({
  process:'cnc',exact:true,nozzleMm:.4,minHoleMm:2,maxOverhangDeg:45,maxBridgeMm:10,bedSizeMm:Object.freeze({x:220,y:220,z:250}),
  toolDiameterMm:6,approachAxes:Object.freeze(['+z']) as readonly ApproachAxis[],maxUndercutAreaMm2:1,maxPocketDepthRatio:4,dogbones:false,
- pullAxis:'+z',minDraftDeg:1,wallVariation:.4,edgeBreak:'none',
+ pullAxis:'+z',minDraftDeg:1,wallVariation:.4,edgeBreak:'none',minBendRadiusRatio:1,minFlangeThicknesses:4,
 });
 
 const positive=(value:unknown,max=1e5)=>typeof value==='number'&&Number.isFinite(value)&&value>0&&value<=max;
@@ -70,13 +74,15 @@ const positive=(value:unknown,max=1e5)=>typeof value==='number'&&Number.isFinite
 export function resolveManufacturingSettings(input:Partial<ManufacturingSettings>={}):ManufacturingSettings{
  const d=DEFAULT_MANUFACTURING_SETTINGS;
  const s={...d,...Object.fromEntries(Object.entries(input).filter(([,v])=>v!==undefined)),bedSizeMm:{...d.bedSizeMm,...input.bedSizeMm}} as ManufacturingSettings;
- if(!MANUFACTURING_PROCESSES.includes(s.process))throw new RangeError(t('Choose the process fdm, cnc, laser or molding.'));
+ if(!MANUFACTURING_PROCESSES.includes(s.process))throw new RangeError(t('Choose the process fdm, cnc, laser, molding or sheet-metal.'));
  for(const [key,value] of [['nozzleMm',s.nozzleMm],['minHoleMm',s.minHoleMm],['maxBridgeMm',s.maxBridgeMm],['toolDiameterMm',s.toolDiameterMm],['bedSizeMm.x',s.bedSizeMm.x],['bedSizeMm.y',s.bedSizeMm.y],['bedSizeMm.z',s.bedSizeMm.z]] as const)
   if(!positive(value))throw new RangeError(t`${key} must be a positive number of millimetres.`);
  for(const [key,value] of [['minWallMm',s.minWallMm],['maxWallMm',s.maxWallMm],['minRadiusMm',s.minRadiusMm],['maxRadiusMm',s.maxRadiusMm]] as const)
   if(value!==undefined&&!positive(value))throw new RangeError(t`${key} must be a positive number of millimetres.`);
  if(!(typeof s.maxUndercutAreaMm2==='number'&&s.maxUndercutAreaMm2>=0&&Number.isFinite(s.maxUndercutAreaMm2)))throw new RangeError(t('The tolerated undercut area must be zero or more square millimetres.'));
  if(!(s.maxOverhangDeg>0&&s.maxOverhangDeg<90))throw new RangeError(t('The overhang angle must be between 0 and 90 degrees.'));
+ if(!positive(s.minBendRadiusRatio,100))throw new RangeError(t('The bend radius ratio must be a positive number of sheet thicknesses.'));
+ if(!positive(s.minFlangeThicknesses,1000))throw new RangeError(t('The flange length must be a positive number of sheet thicknesses.'));
  if(!positive(s.maxPocketDepthRatio,1000))throw new RangeError(t('The pocket depth ratio must be a positive number of tool diameters.'));
  if(!(typeof s.minDraftDeg==='number'&&s.minDraftDeg>=0&&s.minDraftDeg<45))throw new RangeError(t('The draft angle must be from 0 to 45 degrees.'));
  if(!(typeof s.wallVariation==='number'&&s.wallVariation>0&&s.wallVariation<1))throw new RangeError(t('The wall variation must be a fraction between 0 and 1.'));
@@ -146,11 +152,11 @@ export interface ManufacturingHost {
  check(document:CadDocument,request:{readonly bodies:readonly string[];readonly settings:ManufacturingSettings},signal?:AbortSignal):Promise<ManufacturingReport>;
 }
 
-export const processLabel=(process:ManufacturingProcess)=>process==='fdm'?t('FDM printing'):process==='cnc'?t('CNC milling (3-axis)'):process==='molding'?t('Injection moulding'):t('Laser-cut sheet');
+export const processLabel=(process:ManufacturingProcess)=>process==='fdm'?t('FDM printing'):process==='cnc'?t('CNC milling (3-axis)'):process==='molding'?t('Injection moulding'):process==='sheet-metal'?t('Bent sheet metal'):t('Laser-cut sheet');
 
 const quote=(value:string)=>/^[A-Za-z0-9_-]+$/.test(value)?value:'"'+value.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
 const formatNumber=(value:number)=>String(Number(value.toPrecision(12))+0);
-const usage=()=>t('Usage: check fdm|cnc|laser|molding [all|"name"|id ...] [--tool <mm>] [--axes +z,+x] [--depth-ratio <n>] [--dogbones] [--pull +z] [--draft <deg>] [--min-wall <mm>] [--max-wall <mm>] [--variation <fraction>] [--nozzle <mm>] [--min-hole <mm>] [--min-radius <mm>] [--max-radius <mm>] [--edge-break none|external|internal|all] [--mesh].');
+const usage=()=>t('Usage: check fdm|cnc|laser|molding|sheet-metal [all|"name"|id ...] [--tool <mm>] [--axes +z,+x] [--depth-ratio <n>] [--dogbones] [--pull +z] [--draft <deg>] [--min-wall <mm>] [--max-wall <mm>] [--variation <fraction>] [--nozzle <mm>] [--min-hole <mm>] [--min-radius <mm>] [--max-radius <mm>] [--edge-break none|external|internal|all] [--bend-ratio <n>] [--flange <n>] [--mesh].');
 
 /**
  * `check <process> [targets] [options]`: the bodies (IDs or exact names, `all`, or without
@@ -176,6 +182,8 @@ export function parseManufacturingCommand(session:CadSession,tail:string):{bodie
   else if(flag==='--max-radius')given.maxRadiusMm=commandNumber(value(++i));
   else if(flag==='--edge-break')given.edgeBreak=value(++i).toLowerCase() as EdgeBreakRule;
   else if(flag==='--dogbones')given.dogbones=true;
+  else if(flag==='--bend-ratio')given.minBendRadiusRatio=commandNumber(value(++i));
+  else if(flag==='--flange')given.minFlangeThicknesses=commandNumber(value(++i));
   else if(flag==='--depth-ratio')given.maxPocketDepthRatio=commandNumber(value(++i));
   else if(flag==='--draft')given.minDraftDeg=commandNumber(value(++i));
   else if(flag==='--max-wall')given.maxWallMm=commandNumber(value(++i));
@@ -217,6 +225,8 @@ export function parseManufacturingCommand(session:CadSession,tail:string):{bodie
  if(settings.minRadiusMm!==undefined)options.push(`--min-radius ${formatNumber(settings.minRadiusMm)}`);
  if(settings.maxRadiusMm!==undefined)options.push(`--max-radius ${formatNumber(settings.maxRadiusMm)}`);
  if(settings.edgeBreak!==d.edgeBreak)options.push(`--edge-break ${settings.edgeBreak}`);
+ if(settings.minBendRadiusRatio!==d.minBendRadiusRatio)options.push(`--bend-ratio ${formatNumber(settings.minBendRadiusRatio)}`);
+ if(settings.minFlangeThicknesses!==d.minFlangeThicknesses)options.push(`--flange ${formatNumber(settings.minFlangeThicknesses)}`);
  return {bodies,settings,invocation:['check',process,bodies.length?bodies.map(quote).join(' '):'all',...options].join(' ')};
 }
 

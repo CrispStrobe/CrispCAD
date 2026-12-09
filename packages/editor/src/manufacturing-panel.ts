@@ -34,7 +34,7 @@ export function mountManufacturingPanel(shell:HTMLElement,viewHost:HTMLElement,h
  const heading=el('h2','',t('Check for manufacturing'));
  const form=el('div','manufacturing-settings');
  const processWrap=el('label','',t('Process')),process=el('select');process.setAttribute('aria-label',t('Process'));
- for(const value of ['fdm','cnc','laser','molding'] as const){const option=el('option','',processLabel(value));option.value=value;process.append(option);}
+ for(const value of ['fdm','cnc','laser','molding','sheet-metal'] as const){const option=el('option','',processLabel(value));option.value=value;process.append(option);}
  process.value=DEFAULT_MANUFACTURING_SETTINGS.process;processWrap.append(process);form.append(processWrap);
  const exactWrap=el('label','manufacturing-toggle'),exact=el('input');exact.type='checkbox';exact.checked=true;
  exactWrap.append(exact,document.createTextNode(' '+t('Exact B-rep where available (loads the exact kernel)')));
@@ -66,13 +66,15 @@ export function mountManufacturingPanel(shell:HTMLElement,viewHost:HTMLElement,h
  pull.value=d.pullAxis;pullWrap.append(pull);molding.append(pullWrap);
  const draft=numberField(molding,'Minimum draft (°)',d.minDraftDeg,.5),moldWall=numberField(molding,'Minimum wall (mm)',.8,.1),moldMaxWall=numberField(molding,'Maximum wall (mm)',4,.5);
  const variation=numberField(molding,'Wall variation (%)',100*d.wallVariation,5);
+ const sheet=el('fieldset','manufacturing-process');sheet.dataset.process='sheet-metal';sheet.append(el('legend','',processLabel('sheet-metal')));
+ const bendRatio=numberField(sheet,'Smallest inner bend radius (× thickness)',d.minBendRadiusRatio,.5),flange=numberField(sheet,'Shortest flange (× thickness)',d.minFlangeThicknesses,.5);
  const edges=el('fieldset','manufacturing-edges');edges.append(el('legend','',t('Edge radius')));
  const minRadius=numberField(edges,'Minimum fillet radius (mm)',undefined,.1,t('none')),maxRadius=numberField(edges,'Maximum fillet radius (mm)',undefined,.1,t('none'));
  const breakWrap=el('label','',t('Sharp edges not allowed')),edgeBreak=el('select');edgeBreak.setAttribute('aria-label',t('Sharp edges not allowed'));
  for(const [value,label] of [['none','None'],['external','External (convex)'],['internal','Internal (concave)'],['all','All']] as const){const option=el('option','',t(label));option.value=value;edgeBreak.append(option);}
  breakWrap.append(edgeBreak);edges.append(breakWrap);
- form.append(fdm,cnc,laser,molding,edges);
- const showProcess=()=>{for(const set of [fdm,cnc,laser,molding])set.hidden=set.dataset.process!==process.value;};
+ form.append(fdm,cnc,laser,molding,sheet,edges);
+ const showProcess=()=>{for(const set of [fdm,cnc,laser,molding,sheet])set.hidden=set.dataset.process!==process.value;};
  process.addEventListener('change',()=>{showProcess();results.replaceChildren();});showProcess();
  const results=el('div','manufacturing-results');results.setAttribute('aria-live','polite');
  const footer=el('footer'),close=el('button','',t('Close')),run=el('button','primary',t('Run check'));
@@ -98,6 +100,7 @@ export function mountManufacturingPanel(shell:HTMLElement,viewHost:HTMLElement,h
   approachAxes:APPROACH_AXES.filter(axis=>axes.get(axis)!.checked),
   maxPocketDepthRatio:Number(depthRatio.value),dogbones:dogbones.checked,
   pullAxis:pull.value as ApproachAxis,minDraftDeg:Number(draft.value),wallVariation:Number(variation.value)/100,
+  minBendRadiusRatio:Number(bendRatio.value),minFlangeThicknesses:Number(flange.value),
   ...(process.value==='molding'&&optional(moldWall)!==undefined?{minWallMm:optional(moldWall)}:{}),
   ...(process.value==='molding'&&optional(moldMaxWall)!==undefined?{maxWallMm:optional(moldMaxWall)}:{}),
   ...(process.value==='fdm'&&optional(fdmWall)!==undefined?{minWallMm:optional(fdmWall)}:{}),

@@ -94,3 +94,48 @@ test('checks a milled pocket for CNC on the mesh and on the exact B-rep and mark
  expect(await page.getByLabel('Model iteration',{exact:true}).locator('option').count()).toBe(iterations);
  await expect(root).not.toHaveAttribute('data-state','error');
 });
+
+test('checks a bent bracket as sheet metal: bend radius, flanges and bend relief',async({page},info)=>{
+ test.skip(!info.project.use.hasTouch,'A touch walkthrough: run on the ipad project.');
+ test.setTimeout(300_000);
+ // An L-bracket 2 mm thick bent about Y with inner radius 1 mm (tighter than the thickness), on a
+ // base 60 mm wide under a bend 30 mm wide with no relief slots.
+ const session=createCadSession();
+ session.addCode({version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},
+  source:'return union(move([15, 0, 1], box(30, 60, 2)), move([-2, 0, 13], box(2, 30, 20)), intersect(move([0, 0, 3], rotate([90, 0, 0], subtract(cylinder(3, 30), cylinder(1, 32)))), move([-2, 0, 1], box(4, 32, 4))));'},'Bracket');
+ await page.addInitScript(document=>localStorage.setItem('brickwright-cad:standalone:v1',document),serializeDocument(session.state.document));
+ await page.goto('/');
+ const root=page.locator('#cad-root');
+ await expect(root).toHaveAttribute('data-state','ready',{timeout:120_000});
+ const iterations=await page.getByLabel('Model iteration',{exact:true}).locator('option').count();
+ await page.getByLabel('File menu',{exact:true}).tap();
+ await page.getByRole('button',{name:'Check for manufacturing…',exact:true}).tap();
+ const dialog=page.getByRole('dialog',{name:'Check for manufacturing',exact:true});
+ await dialog.getByLabel('Process',{exact:true}).selectOption('sheet-metal');
+ const ratio=dialog.getByLabel('Smallest inner bend radius (× thickness)',{exact:true}),flange=dialog.getByLabel('Shortest flange (× thickness)',{exact:true});
+ await expect(ratio).toHaveValue('1');await expect(flange).toHaveValue('4');
+ for(const field of [ratio,flange])expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+ await expect(dialog.getByLabel('End mill diameter (mm)',{exact:true})).toBeHidden();
+ await dialog.getByRole('button',{name:'Run check',exact:true}).tap();
+ const body=dialog.locator('.manufacturing-body').first();
+ await expect(body.locator('dd[data-check="sheet.sheet"]')).toHaveAttribute('data-status','pass',{timeout:180_000});
+ await expect(body.locator('dd[data-check="sheet.sheet"]')).toContainText('2 mm thick with 1 bends');
+ const radius=body.locator('dd[data-check="sheet.bend-radius"]'),relief=body.locator('dd[data-check="sheet.relief"]');
+ await expect(radius).toHaveAttribute('data-status','fail');
+ await expect(body.locator('dd[data-check="sheet.flange"]')).toHaveAttribute('data-status','pass');
+ await expect(relief).toHaveAttribute('data-status','warn');
+ await expect(relief.locator('button.manufacturing-finding')).toHaveCount(2);
+ // A relief finding is marked in the 3D view.
+ await relief.locator('button.manufacturing-finding').first().tap();
+ const bar=page.getByRole('toolbar',{name:'Manufacturing finding'});
+ await expect(bar).toContainText('No bend relief');
+ await expect(page.locator('canvas[data-finding]')).toHaveCount(1);
+ await bar.getByRole('button',{name:'Back to report',exact:true}).tap();
+ // Half a thickness is enough for this material: the bend passes.
+ await ratio.fill('0.5');
+ await dialog.getByRole('button',{name:'Run check',exact:true}).tap();
+ await expect(radius).toHaveAttribute('data-status','pass',{timeout:120_000});
+ await dialog.getByRole('button',{name:'Close',exact:true}).tap();
+ expect(await page.getByLabel('Model iteration',{exact:true}).locator('option').count()).toBe(iterations);
+ await expect(root).not.toHaveAttribute('data-state','error');
+});

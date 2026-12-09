@@ -58,3 +58,27 @@ it('runs check as a registry command and through the CLI',async()=>{
  const german=JSON.parse((await exec(process.execPath,[cli,'manufacturing',project,'--process','laser','--locale','de'])).stdout);
  expect(german.bodies[0].checks[0]).toMatchObject({id:'laser.sheet',status:'fail',label:'Ebenes Blech'});
 },120000);
+
+it('checks bent sheet metal over MCP, as a command and through the CLI',async()=>{
+ const host=await createCodeHost();cleanups.push(()=>host.dispose());
+ const {revision}=await host.call('cad_get_model');
+ // An L-bracket 2 mm thick, inner bend radius 1 mm (too tight), on a base wider than the bend without relief.
+ const source='return union(move([15, 0, 1], box(30, 60, 2)), move([-2, 0, 13], box(2, 30, 20)), intersect(move([0, 0, 3], rotate([90, 0, 0], subtract(cylinder(3, 30), cylinder(1, 32)))), move([-2, 0, 1], box(4, 32, 4))));';
+ const made=await host.call('cad_create_code_object',{source,name:'Bracket',expectedRevision:revision});
+ const report=await host.call('cad_check_manufacturing',{process:'sheet-metal'});
+ expect(report.verdict).toBe('fail');
+ const checks=Object.fromEntries(report.bodies[0].checks.map((c:any)=>[c.id,c.status]));
+ expect(checks).toMatchObject({'sheet.sheet':'pass','sheet.bend-radius':'fail','sheet.flange':'pass','sheet.relief':'warn'});
+ const looser=await host.call('cad_check_manufacturing',{process:'sheet-metal',minBendRadiusRatio:.5});
+ expect(looser.bodies[0].checks.find((c:any)=>c.id==='sheet.bend-radius').status).toBe('pass');
+ const run=await host.call('cad_run_commands',{commands:'check sheet-metal all --flange 20',expectedRevision:made.revision});
+ expect(run.results[0].invocation).toBe('check sheet-metal all --flange 20');
+ expect(run.results[0].output).toMatch(/fail +Flange length \[exact B-rep\]: 2 of 2 flanges shorter than 40 mm \(20 × thickness\), the shortest 23 mm/);
+ const directory=await mkdtemp(join(tmpdir(),'crispcad-sheet-metal-'));cleanups.push(()=>rm(directory,{recursive:true,force:true}));
+ const project=join(directory,'bracket.bcad'),exported=await host.call('cad_export_project');
+ await writeFile(project,Buffer.from(exported.base64,'base64'));
+ await host.dispose();
+ const cli=resolve('apps/cli/crispcad.mjs'),exec=promisify(execFile);
+ const german=JSON.parse((await exec(process.execPath,[cli,'manufacturing',project,'--process','sheet-metal','--bend-ratio','0.5','--locale','de'])).stdout);
+ expect(german.bodies[0].checks.slice(0,4).map((c:any)=>[c.id,c.status,c.label])).toEqual([['sheet.sheet','pass','Blechteil'],['sheet.bend-radius','pass','Biegeradius'],['sheet.flange','pass','Schenkellänge'],['sheet.relief','warn','Biegefreistich']]);
+},180000);

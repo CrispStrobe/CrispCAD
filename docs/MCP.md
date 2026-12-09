@@ -180,10 +180,10 @@ edge-radius check (`minRadiusMm`, `maxRadiusMm`, `edgeBreak`: `none`, `external`
 `all`). Each check reports `geometry` (`exact` or `mesh`); findings carry a world `location`,
 B-rep `faces`/`edges` indices on exact geometry and, with `includeMarks:true`, the triangles and
 lines the editor draws. The result also has a `verdict` and a plain-text `text`. The same check
-is the registry command `check fdm|cnc|laser|molding [targets] [--tool <mm>] [--axes +z,+x] [--dogbones] [--pull +z] ...` in
+is the registry command `check fdm|cnc|laser|molding|sheet-metal [targets] [--tool <mm>] [--axes +z,+x] [--dogbones] [--pull +z] ...` in
 `cad_run_commands`, and the CLI verb `manufacturing` (`--process`, `--tool`, `--axes`,
 `--depth-ratio`, `--dogbones`, `--pull`, `--draft`, `--min-wall`, `--max-wall`, `--variation`,
-`--min-radius`, `--max-radius`, `--edge-break`, `--mesh`). See
+`--min-radius`, `--max-radius`, `--edge-break`, `--bend-ratio`, `--flange`, `--mesh`). See
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#check-for-manufacturing-done-2026-11-27).
 
 ## Phase 6.5 tools

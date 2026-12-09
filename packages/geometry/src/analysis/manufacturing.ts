@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // "Check for manufacturing" (Phase 6.3 of docs/CRISPCAD-CONVERGENCE.md): FDM printing, 3-axis CNC
-// milling (with pocket depth and dogbones), laser-cut sheet and injection moulding (draft,
+// milling (with pocket depth and dogbones), laser-cut sheet, bent sheet metal and injection moulding (draft,
 // undercuts along the pull, wall uniformity), plus an edge-radius check. Original code; the rules and their
 // numbers follow the kernel lab's guides (cnc-internal-corner-radius, edge-radius-check,
 // fdm-design-rules), not its implementation.
@@ -829,6 +829,127 @@ function laserChecks(s:Surface,settings:ManufacturingSettings,model?:ExactModel)
 }
 
 // ---------------------------------------------------------------------------------------------
+// Bent sheet metal
+//
+// A bend is a partial cylinder pair on one axis: the inside of the bend (concave, radius r) and its
+// outside (convex, r + t), t the sheet thickness. A leg is a plane face tangent to a bend's
+// cylinder. Rules (the kernel lab's sheet-metal guide, after Fabcon's DFM guide): the inner bend
+// radius at least `minBendRadiusRatio` × t; each flange, from the outside of the bend to its free
+// edge (straight leg + r + t), at least `minFlangeThicknesses` × t; and where a leg goes on past the
+// end of a bend, a relief cut at least t wide reaching at least t into the leg, or the sheet tears.
+
+interface Bend {readonly inner:CylinderGroup;readonly outer:CylinderGroup;readonly radius:number;readonly thickness:number;readonly angleDeg:number}
+interface Leg {readonly bend:number;readonly face:number;readonly side:Vec3;readonly origin:Vec3;readonly straight:number}
+const SHEET_EPS=1e-3;
+
+function bendsOf(m:ExactModel):Bend[]{
+ const coaxial=(a:CylinderGroup,b:CylinderGroup)=>Math.abs(dot(a.direction,b.direction))>1-1e-9&&length(cross(sub(b.origin,a.origin),a.direction))<1e-6;
+ const out:Bend[]=[];
+ for(const inner of m.cylinders.filter(g=>g.concave&&!g.full)){
+  const outer=m.cylinders.filter(g=>!g.concave&&!g.full&&g.radius>inner.radius+SHEET_EPS&&coaxial(inner,g)).sort((a,b)=>a.radius-b.radius)[0];
+  if(outer)out.push({inner,outer,radius:inner.radius,thickness:outer.radius-inner.radius,angleDeg:inner.span/DEG});
+ }
+ return out;
+}
+/** The plane faces tangent to a bend, with the direction away from it and their straight length. */
+function legsOf(m:ExactModel,bends:readonly Bend[]):Leg[]{
+ const legs:Leg[]=[];
+ bends.forEach((bend,b)=>{
+  const cylinder=new Set([...bend.inner.faces,...bend.outer.faces]);
+  for(const edge of m.edges){
+   if(edge.kind!=='tangent')continue;
+   const [f0,f1]=m.body.edges[edge.index].faces,face=cylinder.has(f0)&&!cylinder.has(f1)?f1:cylinder.has(f1)&&!cylinder.has(f0)?f0:undefined;
+   if(face===undefined||m.body.faces[face].surface!=='plane'||legs.some(l=>l.bend===b&&l.face===face))continue;
+   const n=m.body.faces[face].normal,origin=edge.point;
+   let side=unit(cross(bend.inner.direction,n));
+   if(dot(sub(faceCentre(m,[face]),origin),side)<0)side=scale(side,-1);
+   let straight=0;
+   for(const e of m.faceEdges[face]){const p=m.body.edges[e].points;for(let i=0;i+2<p.length;i+=3)straight=Math.max(straight,dot(sub([p[i],p[i+1],p[i+2]],origin),side));}
+   legs.push({bend:b,face,side,origin,straight});
+  }
+ });
+ return legs;
+}
+/** The narrowest gap (mm) between the end of a bend and the material of a leg that goes on past it, within t of the bend. */
+function reliefGap(m:ExactModel,bend:Bend,leg:Leg,end:'min'|'max'):number{
+ const d=bend.inner.direction,limit=end==='max'?bend.inner.hMax:bend.inner.hMin,sign=end==='max'?1:-1;
+ const h=(p:readonly number[])=>sign*(dot(sub(p,bend.inner.origin),d)-limit),across=(p:readonly number[])=>dot(sub(p,leg.origin),leg.side);
+ let gap=Infinity;
+ for(const e of m.faceEdges[leg.face]){
+  const p=m.body.edges[e].points;
+  for(let i=0;i+5<p.length;i+=3){
+   const a=[p[i],p[i+1],p[i+2]],b=[p[i+3],p[i+4],p[i+5]],da=across(a),db=across(b);
+   // The part of the segment within the band 0 ≤ across ≤ t.
+   let s0=0,s1=1;
+   if(Math.abs(db-da)<1e-12){if(da<-SHEET_EPS||da>bend.thickness+SHEET_EPS)continue;}
+   else{const lo=(-SHEET_EPS-da)/(db-da),hi=(bend.thickness+SHEET_EPS-da)/(db-da);s0=Math.max(0,Math.min(lo,hi));s1=Math.min(1,Math.max(lo,hi));if(s0>s1)continue;}
+   const ha=h(a),hb=h(b),h0=ha+(hb-ha)*s0,h1=ha+(hb-ha)*s1,low=Math.min(h0,h1),high=Math.max(h0,h1);
+   if(high<=SHEET_EPS)continue;
+   gap=Math.min(gap,Math.max(low,0));
+  }
+ }
+ return gap;
+}
+
+function sheetMetalChecks(s:Surface,settings:ManufacturingSettings,model?:ExactModel):ManufacturingCheck[]{
+ const label=t('Sheet metal'),radiusLabel=t('Bend radius'),flangeLabel=t('Flange length'),reliefLabel=t('Bend relief');
+ if(!model)return [notChecked('sheet.sheet',label,'mesh',t('Bends need the exact B-rep.')),notChecked('sheet.bend-radius',radiusLabel,'mesh',t('Bends need the exact B-rep.')),
+  notChecked('sheet.flange',flangeLabel,'mesh',t('Bends need the exact B-rep.')),notChecked('sheet.relief',reliefLabel,'mesh',t('Bends need the exact B-rep.'))];
+ const bends=bendsOf(model);
+ if(!bends.length){
+  const {sheet}=sheetOf(s,model);
+  if(!sheet)return [check('sheet.sheet',label,'exact','fail',t('Not a sheet-metal part: no bends (a pair of cylinders on one axis, the outer one sheet thickness larger) and not a flat sheet of one thickness.')),
+   notChecked('sheet.bend-radius',radiusLabel,'exact',t('Not a sheet-metal part.')),notChecked('sheet.flange',flangeLabel,'exact',t('Not a sheet-metal part.')),notChecked('sheet.relief',reliefLabel,'exact',t('Not a sheet-metal part.'))];
+  return [check('sheet.sheet',label,'exact','pass',t`A flat sheet ${mm(sheet.thickness)} mm thick, without bends.`,[],{value:sheet.thickness,unit:'mm'}),
+   check('sheet.bend-radius',radiusLabel,'exact','pass',t('No bends.')),check('sheet.flange',flangeLabel,'exact','pass',t('No bends.')),check('sheet.relief',reliefLabel,'exact','pass',t('No bends.'))];
+ }
+ const thickness=Math.min(...bends.map(b=>b.thickness)),thickest=Math.max(...bends.map(b=>b.thickness));
+ const out:ManufacturingCheck[]=[];
+ if(thickest-thickness>SHEET_EPS){
+  const findings=bends.filter(b=>b.thickness-thickness>SHEET_EPS).map((b):ManufacturingFinding=>({text:t`Bend ${mm(b.thickness)} mm thick`,value:b.thickness,location:location(faceCentre(model,b.outer.faces)),faces:[...b.inner.faces,...b.outer.faces],mark:faceMark(model,[...b.inner.faces,...b.outer.faces])}));
+  out.push(check('sheet.sheet',label,'exact','fail',t`The bends are not one sheet thickness: from ${mm(thickness)} to ${mm(thickest)} mm.`,findings,{value:thickest,unit:'mm'}));
+ }else out.push(check('sheet.sheet',label,'exact','pass',t`A sheet ${mm(thickness)} mm thick with ${bends.length} bends.`,[],{value:thickness,unit:'mm'}));
+ // Inner bend radius.
+ const minRadius=settings.minBendRadiusRatio*thickness,tight=bends.filter(b=>b.radius<minRadius-RADIUS_TOLERANCE),smallest=Math.min(...bends.map(b=>b.radius));
+ const radiusFindings=tight.map((b):ManufacturingFinding=>({text:t`Bend of ${mm(b.angleDeg)}° with inner radius ${mm(b.radius)} mm`,value:b.radius,location:location(faceCentre(model,b.inner.faces)),faces:b.inner.faces,mark:faceMark(model,b.inner.faces)}));
+ out.push(radiusFindings.length
+  ?check('sheet.bend-radius',radiusLabel,'exact','fail',t`${radiusFindings.length} of ${bends.length} bends tighter than R${mm(minRadius)} (${mm(settings.minBendRadiusRatio)} × ${mm(thickness)} mm thickness), as tight as R${mm(smallest)}; the outside of the bend can crack.`,radiusFindings,{value:smallest,limit:minRadius,unit:'mm'})
+  :check('sheet.bend-radius',radiusLabel,'exact','pass',t`${bends.length} bends, the tightest R${mm(smallest)} (limit R${mm(minRadius)}, ${mm(settings.minBendRadiusRatio)} × thickness).`,[],{value:smallest,limit:minRadius,unit:'mm'}));
+ // Flanges: per bend and side, the longest straight leg tangent to it, plus r + t.
+ const legs=legsOf(model,bends),minFlange=settings.minFlangeThicknesses*thickness;
+ const flanges:{bend:number;length:number;leg:Leg}[]=[];
+ for(const leg of legs){
+  const bend=bends[leg.bend],length=leg.straight+bend.radius+bend.thickness;
+  const same=flanges.find(f=>f.bend===leg.bend&&dot(f.leg.side,leg.side)>PARALLEL);
+  if(!same)flanges.push({bend:leg.bend,length,leg});else if(length>same.length){same.length=length;same.leg=leg;}
+ }
+ if(!flanges.length)out.push(check('sheet.flange',flangeLabel,'exact','info',t('No flat legs found next to the bends.')));
+ else{
+  const short=flanges.filter(f=>f.length<minFlange-RADIUS_TOLERANCE).sort((a,b)=>a.length-b.length),shortest=Math.min(...flanges.map(f=>f.length));
+  const findings=short.map((f):ManufacturingFinding=>({text:t`Flange ${mm(f.length)} mm from the outside of the bend`,value:f.length,location:location(add(f.leg.origin,scale(f.leg.side,f.leg.straight/2))),faces:[f.leg.face],mark:faceMark(model,[f.leg.face])}));
+  out.push(findings.length
+   ?check('sheet.flange',flangeLabel,'exact','fail',t`${findings.length} of ${flanges.length} flanges shorter than ${mm(minFlange)} mm (${mm(settings.minFlangeThicknesses)} × thickness), the shortest ${mm(shortest)} mm; it will not sit on the press-brake die.`,findings,{value:shortest,limit:minFlange,unit:'mm'})
+   :check('sheet.flange',flangeLabel,'exact','pass',t`${flanges.length} flanges, the shortest ${mm(shortest)} mm from the outside of its bend (limit ${mm(minFlange)} mm).`,[],{value:shortest,limit:minFlange,unit:'mm'}));
+ }
+ // Relief at both ends of every bend, on every leg.
+ const reliefFindings:ManufacturingFinding[]=[];let narrowest=Infinity;
+ bends.forEach((bend,b)=>{for(const end of ['min','max'] as const){
+  let gap=Infinity,at:Leg|undefined;
+  for(const leg of legs.filter(l=>l.bend===b)){const g=reliefGap(model,bend,leg,end);if(g<gap){gap=g;at=leg;}}
+  if(!at||gap===Infinity)continue;
+  narrowest=Math.min(narrowest,gap);
+  if(gap>=bend.thickness-SHEET_EPS)continue;
+  const point=add(bend.inner.origin,scale(bend.inner.direction,end==='max'?bend.inner.hMax:bend.inner.hMin));
+  const near=add(at.origin,scale(bend.inner.direction,dot(sub(point,at.origin),bend.inner.direction)));
+  reliefFindings.push({text:gap<SHEET_EPS?t('No bend relief: the leg goes on past the end of the bend'):t`Bend relief ${mm(gap)} mm wide`,value:gap,location:location(near),faces:[at.face],mark:{...faceMark(model,bend.inner.faces),points:[...near]}});
+ }});
+ out.push(reliefFindings.length
+  ?check('sheet.relief',reliefLabel,'exact','warn',t`${reliefFindings.length} bend ends where a leg goes on past the bend without a relief at least ${mm(thickness)} mm wide (the sheet thickness) and reaching ${mm(thickness)} mm into the leg; the sheet tears or bulges there.`,reliefFindings,{value:narrowest,limit:thickness,unit:'mm'})
+  :check('sheet.relief',reliefLabel,'exact','pass',narrowest===Infinity?t('Every bend runs the full width of its legs.'):t`Every bend end next to material has a relief at least ${mm(thickness)} mm wide.`,[],{limit:thickness,unit:'mm'}));
+ return out;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Injection moulding
 
 /**
@@ -989,7 +1110,8 @@ export function checkManufacturing(input:ManufacturingInput,options:Partial<Manu
    checks.push(undercutCheck(surface,settings,model,true));
    checks.push(wallCheck('mold.min-wall',t('Minimum wall thickness'),surface,settings.minWallMm??.8,model));
    checks.push(wallUniformityCheck(surface,settings,model));
-  }else checks.push(...laserChecks(surface,settings,model));
+  }else if(settings.process==='sheet-metal')checks.push(...sheetMetalChecks(surface,settings,model));
+  else checks.push(...laserChecks(surface,settings,model));
   checks.push(model?edgeRadiusCheck(model,settings):notChecked('edges.radius',t('Edge radius'),'mesh',t('Fillet radii and sharp edges need the exact B-rep.')));
   return {id:mesh.id,name:mesh.name,geometry:model?'exact':'mesh',...(reason?{reason}:{}),checks};
  });
