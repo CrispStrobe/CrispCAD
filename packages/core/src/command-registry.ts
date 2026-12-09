@@ -27,6 +27,8 @@ import type {MaterialsHost} from './materials.js';
 import {formatSurfaceBlendReport,parseSurfaceBlendCommand} from './surface-blends.js';
 import type {SurfaceBlendHost} from './surface-blends.js';
 import {parseStepEvidenceCommand} from './step-evidence.js';
+import {DRAWING_GDT_COMMANDS,parseDrawingGdtCommand} from './drawing-gdt-commands.js';
+import type {DrawingGdtHost} from './drawing-gdt-commands.js';
 
 export type CommandCategory='terminal'|'create'|'sketch'|'feature'|'selection'|'transform'|'history'|'edit'|'boolean'|'view'|'panel'|'replay'|'exchange'|'analysis';
 export type CommandArgumentKind='point'|'vector'|'number'|'sketch'|'bodies'|'command'|'alias'|'json'|'keyword'|'file';
@@ -122,6 +124,8 @@ const drafting:readonly Draft[]=[
  {name:'unlink',aliases:[],description:'Make linked instances independent copies of their part',usage:'unlink [instances…]',category:'edit',editsModel:true,arguments:[arg('targets','bodies',{optional:true,repeated:true})],headless:true},
  {name:'mate',aliases:['mates'],description:'Mates between faces of two bodies (coincident, concentric, distance), solved into the bodies\' placements; list faces, solve, delete',usage:'mate [coincident|concentric "A" <face> "B" <face> [aligned] | distance <mm> "A" <face> "B" <face> [aligned] | faces "body" | solve | delete <number>]',category:'edit',editsModel:true,arguments:[arg('action','keyword',{optional:true,values:['coincident','concentric','distance','faces','solve','delete']})],headless:true},
  {name:'planetary',aliases:[],description:'Insert a planetary gear set: sun, planets and ring gear on hinges with gear meshes; the carrier is held, or turns with the ring or the sun fixed',usage:'planetary [sun <teeth>] [planet <teeth>] [planets <n>] [module <mm>] [width <mm>] [backlash <mm>] [fixed carrier|ring|sun]',category:'create',editsModel:true,arguments:[],headless:true},
+ {name:'datum',aliases:['datums'],description:'Place a datum feature symbol on a face or edge of a saved exact drawing sheet, remove one, or list the datums and tolerances',usage:'datum ["sheet"] | datum "sheet" <letter> <face|edge> [top|front|right] [at X,Y] | datum delete "sheet" <letter>',category:'edit',editsModel:true,arguments:[arg('sheet','keyword',{optional:true})],headless:true},
+ {name:'tolerance',aliases:['tolerances','fcf'],description:'Place a geometric tolerance frame on a face or edge of a saved exact drawing sheet, remove one, or list them',usage:'tolerance ["sheet"] | tolerance "sheet" <characteristic> <mm> [diameter] [M|L] [datums A,B,C] <face|edge> [top|front|right] [at X,Y] | tolerance delete "sheet" <number|id>',category:'edit',editsModel:true,arguments:[arg('sheet','keyword',{optional:true})],headless:true},
  {name:'journal',aliases:[],description:'Summarize or export the command journal',usage:'journal [export [cadscript|replay]]',category:'terminal',editsModel:false,arguments:[arg('action','keyword',{optional:true,values:['export']}),arg('format','keyword',{optional:true,values:['cadscript','replay']})],headless:true},
 ];
 type PaletteDraft={command:string;label:string;alias?:string;requires?:CommandAvailability};
@@ -381,6 +385,8 @@ export interface CommandRunnerOptions {
  readFile?:(path:string)=>Promise<{name:string;bytes:Uint8Array}>;
  /** Serves `explode auto` (body bounds) and `mechanism` (the mechanism check). */
  assembly?:AssemblyHost;
+ /** Lays out exact sheets for `datum` and `tolerance` (placing on a face or edge). */
+ drawing?:DrawingGdtHost;
  /** Builds threaded screws for `part` and `fasten` (the editor's createPresetDocument); without it
   * screws are inserted as envelopes. */
  generated?:GeneratedBuilder;
@@ -436,6 +442,13 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
    if(!command.async)return run(raw);
    const before=session.state.revision;
    const output=await command.run(session,options.assembly,options.signal,options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined,options.exact);
+   return {command:spec.name,invocation:command.invocation,output,edited:session.state.revision!==before};
+  }
+  if((DRAWING_GDT_COMMANDS as readonly string[]).includes(spec.name)){
+   const command=parseDrawingGdtCommand(session,spec.name,tail);
+   if(!command.async)return run(raw);
+   const before=session.state.revision;
+   const output=await command.run(session,options.drawing,options.signal,options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined);
    return {command:spec.name,invocation:command.invocation,output,edited:session.state.revision!==before};
   }
   if(spec.name==='check'){
@@ -501,6 +514,12 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
   if((ASSEMBLY_COMMANDS as readonly string[]).includes(name)){
    const command=parseAssemblyCommand(session,name,tail);
    if(command.async)throw new Error(t`${name} needs evaluated geometry; run it in a host that provides it.`);
+   const output=options.journal&&command.edits?options.journal.withInvocation(command.invocation,()=>command.run(session) as string):command.run(session) as string;
+   return done(command.invocation,output);
+  }
+  if((DRAWING_GDT_COMMANDS as readonly string[]).includes(name)){
+   const command=parseDrawingGdtCommand(session,name,tail);
+   if(command.async)throw new Error(t('Placing datums and tolerances lays out the sheet on the exact kernel; run it in the editor, over MCP or in the CLI.'));
    const output=options.journal&&command.edits?options.journal.withInvocation(command.invocation,()=>command.run(session) as string):command.run(session) as string;
    return done(command.invocation,output);
   }

@@ -1475,8 +1475,7 @@ worker); a sheet writer would map the layout's lines, arcs, ellipses and text on
 MIT/BSD DWG reader is at hand). Also open: the DXF `TOLERANCE` entity (frames are lines and text: its
 `gdt` font codes render differently per application) and `ARC_DIMENSION` (needs R2004+); datums
 and tolerances on sketch-extrusion and mesh sheets (they need exact names); placing them from the
-terminal, MCP or CLI (saved sheets with them are drawn and exported by `cad_drawing` and the CLI
-verb); thread lengths shorter than the hole (the node stores none) and modelled threads; datum
+terminal, MCP or CLI was added later (handoff task 7); thread lengths shorter than the hole (the node stores none) and modelled threads; datum
 targets, composite frames, projected zones and all-around symbols; automatic placement that keeps
 other annotations clear of a datum or frame placed later (automatic dimensions avoid them, but a
 datum placed on top of a dimension is drawn there).
@@ -2263,7 +2262,21 @@ The button is sometimes not there after Objects is opened; not looked into yet.
 **Task 7. Datums and tolerances outside the dialog.**
 Add terminal, MCP and CLI commands to place and remove datums and tolerance frames on a saved
 exact sheet (by face name), alongside `cad_drawing`. Done when the three surfaces can add a datum
-and the result matches one placed in the dialog.
+and the result matches one placed in the dialog. **Done 2026-12-09.** The registry commands `datum` and `tolerance`
+(`packages/core/src/drawing-gdt-commands.ts`) place by stable face name or edge reference, move a
+datum given its letter again, and remove them with `delete` (a datum a frame uses stays until the
+frame goes). A drawing host lays the sheet out on the exact model and refuses a name that does not
+resolve; without a view or `at X,Y` it takes the view showing the face edge-on (else drawn longest)
+and a free place beside it (`packages/editor/src/drawing-gdt-place.ts`). The canonical invocation
+records the view and place. Surfaces: the editor terminal (the dialog's projection, on the
+script's own model), `cad_run_commands` and the new MCP tool `cad_drawing_gdt`, and the CLI's
+`run`. `renderDrawingSheet` (MCP `cad_drawing`, CLI `drawing`) now draws a sheet saved in an
+exploded view exploded, as the dialog does. It used to draw the bodies in place. No document version: the data is
+version 52's. Checks: `tests/drawing-gdt-commands.test.ts` (the same datum by command and by the
+dialog's data: equal saved item and identical paths and text; automatic placement in range and
+without overlaps; refusals; replay of the canonical lines; MCP and CLI on a `.bcad`) and
+`tests/browser/drawing-gdt-terminal.spec.ts` (iPad: the terminal places datum A, the dialog draws
+it, the same datum tapped by hand saves the same face, view and place).
 
 **Task 8. STEP import of repeated parts as linked instances.**
 The kernel's STEP reader returns each occurrence placed as its own B-rep, so a repeated part is

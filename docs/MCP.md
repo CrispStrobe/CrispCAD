@@ -61,6 +61,8 @@ history. Use a dedicated file: this process is its writer until closed.
 | `cad_fasten` | Place the ISO screw, washers and nut (or insert) each standard hole is made for, as one saved step |
 | `cad_insert_part` | Insert one ISO standard part (screw, nut, washer, heat-set insert) as one saved step |
 | `cad_split_body` | Split a top-level body at a plane into its two sides (or keep one; document version 49) as one saved step |
+| `cad_drawing` | Read-only: render a saved drawing sheet (or a default A4 assembly sheet) as PDF, SVG or DXF, returned as base64 with notes |
+| `cad_drawing_gdt` | Place or remove a datum or a geometric tolerance frame on a face or edge (stable name) of a saved exact sheet as one saved step; without `add` or `remove`, list them. The terminal commands `datum` and `tolerance` |
 | `cad_inspect_materials` | Read-only material, colour, volume and mass per body, per material and per colour (filament), with fused and overlapping materials |
 | `cad_surface_blends` | Read-only fillets, rounds, chamfers and freeform blends on the exact B-rep, with radii, setbacks and tangency (G1) evidence |
 | `cad_step_evidence` | Read-only exact measures and topology summary of a STEP file (base64), or a round trip of the model's bodies |

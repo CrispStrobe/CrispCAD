@@ -3,7 +3,7 @@
 // for exact edges, the exact kernel's drawing and section data) and write it as PDF, SVG or DXF.
 // The MCP tool `cad_drawing` and the CLI verb `drawing` use it; the editor's dialog runs the same
 // layout and writers. Plain functions: no DOM, so it runs in Node.
-import {drawingScales,isAssemblyDrawingSource,t} from '@brickwright/cad-core';
+import {drawingScales,explodeOffsets,explodedExactDrawing,isAssemblyDrawingSource,t} from '@brickwright/cad-core';
 import type {CadDocument,DrawingInputs,DrawingScale,ExactDrawingData,ExactSectionData} from '@brickwright/cad-core';
 import type {AssemblyCut,AssemblySection,GeometryResult} from '@brickwright/cad-geometry';
 import {assemblyCutJogs} from '@brickwright/cad-geometry';
@@ -21,6 +21,7 @@ export {DXF_VERSIONS,drawingDxfBytes} from './drawing-dxf.js';
 export type {DxfVersion} from './drawing-dxf.js';
 export {drawingSvg} from './drawing-svg.js';
 export {resolveAssemblyCut} from './assembly-drawing.js';
+export {createDrawingGdtHost,placeDrawingGdt} from './drawing-gdt-place.js';
 
 export type DrawingFormat='pdf'|'svg'|'dxf';
 export const DRAWING_FORMATS:readonly DrawingFormat[]=['pdf','svg','dxf'];
@@ -71,6 +72,14 @@ export interface DrawingRender {
  notes:string[];
 }
 
+function explodedGeometry(geometry:GeometryResult,offsets:ReadonlyMap<string,readonly number[]>):GeometryResult{
+ return {...geometry,bodies:geometry.bodies.map(body=>{
+  const d=offsets.get(body.id);if(!d)return body;
+  const positions=new Float32Array(body.positions);for(let i=0;i<positions.length;i+=3){positions[i]+=d[0];positions[i+1]+=d[1];positions[i+2]+=d[2];}
+  return {...body,positions,bounds:{min:body.bounds.min.map((v,k)=>v+d[k]),max:body.bounds.max.map((v,k)=>v+d[k])}};
+ })};
+}
+
 /**
  * Lay out a sheet. With `fit`, an assembly sheet that does not fit at its scale is tried at smaller
  * scales (and a larger one first when it is small), so a default sheet always lands on A4.
@@ -79,7 +88,12 @@ export function renderDrawingSheet(doc:CadDocument,sheet:DrawingInputs,input:Dra
  const assembly=isAssemblyDrawingSource(sheet.source);
  let projection:AssemblyProjection|undefined;
  if(assembly){
-  projection=sheet.exactEdges&&input.exact?projectExactAssembly(input.geometry,input.exact):projectAssembly(input.geometry);
+  // A sheet drawn in an exploded view projects the bodies (meshes and exact data) where the view puts
+  // them, as the editor's dialog does.
+  const offsets=sheet.explode?explodeOffsets(doc,sheet.explode.view,sheet.explode.factor):undefined;
+  const geometry=offsets?.size?explodedGeometry(input.geometry,offsets):input.geometry;
+  const exact=offsets&&input.exact?explodedExactDrawing(input.exact,offsets):input.exact;
+  projection=sheet.exactEdges&&exact?projectExactAssembly(geometry,exact):projectAssembly(geometry);
   if(sheet.exactEdges&&!input.exact)throw new Error(t('Exact edges are unavailable: the exact kernel did not run.'));
   if(input.section)projection={...projection,sections:[input.section]};
  }

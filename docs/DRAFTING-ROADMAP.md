@@ -396,6 +396,17 @@ way it was saved. A sheet saved without exact edges is unchanged.
 assembly sheet) as PDF, SVG or DXF, and `node apps/cli/crispcad.mjs drawing project.bcad out.dxf`
 writes one; `--mesh`, `--no-dimensions`, `--scale`, `--sheet` and `--dxf r12` change it.
 
+**Datums and tolerances by command.** On a saved exact sheet, the terminal commands `datum` and
+`tolerance` (also in `cad_run_commands` and the CLI's `run`, and as the MCP tool `cad_drawing_gdt`)
+place a datum feature symbol or a feature control frame on a face or edge by its stable name
+(`node:f2`, or `node:f1+node:f2` for an edge; `mate faces "body"` lists the faces), and
+`datum delete` and `tolerance delete` remove them. `datum "Plate" A node:f1 front at 60,75` saves
+what the dialog saves for a tap on that face in the front view and a tap at (60, 75). Without a view
+the command takes the one that shows a face edge-on (else the one where it is drawn longest), and
+without a position a free place beside that view, on the side the feature faces, clear of the
+sheet's other datums and frames. The name must resolve on the exact model as it is now: it is
+refused otherwise, never bound to another face. The journal records the view and place chosen.
+
 ## Completion criteria
 
 Keep each deliverable open until its acceptance workflow passes unit tests and

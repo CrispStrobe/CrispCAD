@@ -3,27 +3,14 @@
 // datum letter or a tolerance, tap a face or edge in a drawing view (the nearest outline; faces seen
 // edge-on first, and every face or edge near the tap is offered in "Attached to"), then tap where the
 // symbol goes. Touch first: no keyboard is needed, and every control is at least 44 px high.
-import {drawingGdtLimit,gdtCharacteristics,gdtDatumCharacteristics,gdtDatumLetters,gdtDiameterCharacteristics,gdtFormCharacteristics,newId,t,validDrawingPosition} from '@brickwright/cad-core';
+import {drawingGdtLimit,gdtCharacteristicNames,gdtCharacteristics,gdtDatumLetters,newId,t,toleranceFrameProblem,validDrawingPosition} from '@brickwright/cad-core';
 import type {CadDocument,DrawingDatum,DrawingToleranceFrame,GdtCharacteristic,SketchPoint} from '@brickwright/cad-core';
+import {gdtDiameterCharacteristics,gdtFormCharacteristics} from '@brickwright/cad-core';
 import {describeGdtTarget,gdtCandidates,gdtTargetLines} from './drawing-gdt.js';
 import type {GdtCandidate} from './drawing-gdt.js';
 import type {DrawingLayout} from './drawing-page.js';
 
-export const gdtCharacteristicNames=():Record<GdtCharacteristic,string>=>({
- straightness:t('Straightness'),flatness:t('Flatness'),circularity:t('Circularity'),cylindricity:t('Cylindricity'),
- 'profile-line':t('Profile of a line'),'profile-surface':t('Profile of a surface'),parallelism:t('Parallelism'),
- perpendicularity:t('Perpendicularity'),angularity:t('Angularity'),position:t('Position'),concentricity:t('Concentricity'),
- symmetry:t('Symmetry'),'circular-runout':t('Circular runout'),'total-runout':t('Total runout'),
-});
-
-/** Why a tolerance frame cannot be saved as given, or undefined. */
-export function toleranceFrameProblem(frame:Pick<DrawingToleranceFrame,'characteristic'|'tolerance'|'diameter'|'modifier'|'datums'>):string|undefined{
- if(!(frame.tolerance>0&&frame.tolerance<=100))return t('Enter a tolerance between 0 and 100 mm.');
- if(gdtFormCharacteristics.includes(frame.characteristic)&&frame.datums)return t('A form tolerance has no datums.');
- if(gdtDatumCharacteristics.includes(frame.characteristic)&&!frame.datums)return t('This tolerance needs at least one datum. Add a datum first.');
- if((frame.diameter||frame.modifier)&&!gdtDiameterCharacteristics.includes(frame.characteristic))return t('This tolerance has no Ø zone or material condition.');
- return undefined;
-}
+export {gdtCharacteristicNames,toleranceFrameProblem};
 
 export function mountDrawingGdtControls(panel:HTMLDetailsElement,preview:HTMLElement,status:HTMLElement,datums:DrawingDatum[],tolerances:DrawingToleranceFrame[],
  current:()=>CadDocument,layout:()=>DrawingLayout|undefined,showDrawing:()=>void,render:()=>void){

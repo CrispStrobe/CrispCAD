@@ -68,6 +68,7 @@ export {compileBlocksToCadScript,applyBlocksModel,exportBlocksOpenSCAD,exportBlo
 export type {CadBlocksProgram,BlockStmt,BlockExpr,BlockParam,BlockShapeKind,BlockBinaryOp,BlockMathFn,BlockAxis,CompiledBlocks,CompiledBlocksPart,BlocksModelResult} from './cad-blocks.js';
 
 export * from './drawing-sheet.js';
+export * from './drawing-gdt-commands.js';
 export {trimSketchProfile} from './sketch-trim.js';
 
 export * from './outline-relations.js';

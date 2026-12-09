@@ -5,7 +5,7 @@ import {dirname,resolve} from 'node:path';
 import {CAD_SCRIPT_REVISION,compileBlocksToCadScript,exportBlocksOpenSCAD,exportBlocksJSCAD,createCadSession,createDocument,compileCode,defaultCodeProgram,codeExamples,importOpenSCAD,getOpenSCADImportWarnings,importJSCAD,exportOpenSCAD,exportJSCAD,exportCodeSource,newId,serializeDocument,CODE_LIMITS,basicGeneratorPresets,enclosureGeneratorPresets,curvedGeneratorPresets,transitionGeneratorPresets,defaultGenerator,screwVariant,redesignScrew,t,getLocale,hasModelAttribution,createModelAttributionSidecar,validateDocument,commandRegistry,createCommandRunner,createCommandJournal,resolveManufacturingSettings,formatManufacturingReport,manufacturingVerdict} from '@brickwright/cad-core';
 import {appendPortableRevision,readPortableHistory} from '@brickwright/cad-history';
 import {createPresetDocument} from '@brickwright/cad-editor';
-import {drawingSheetCut,drawingSheetFor,renderDrawingSheet,sectionPlanes,writeDrawing} from '@brickwright/cad-editor/drawing';
+import {createDrawingGdtHost,drawingSheetCut,drawingSheetFor,renderDrawingSheet,sectionPlanes,writeDrawing} from '@brickwright/cad-editor/drawing';
 import {exportSTL} from '@brickwright/cad-geometry';
 import {exactKernelIdentity} from '@brickwright/cad-exact/identity';
 import {formatMechanismReport,groupBodies,explodeOffsets,jointFrom,listGroups} from '@brickwright/cad-core';
@@ -49,6 +49,7 @@ export const toolDefinitions=[
  spec('cad_export_step','Return an exact STEP (AP214) file as base64, built with the optional exact B-rep kernel (SMLib, loaded on first use). One solid per body; objectIds limits the bodies (default: every solid body). Bodies without an exact construction, such as imported meshes or minkowski, fail with a diagnostic naming the body and feature; no mesh is ever written as STEP. Recorded library sources are refused (STL with attribution only).',{objectIds:{type:'array',maxItems:64,items:{type:'string'}}}),
  spec('cad_import_step','Import a STEP file (AP203, AP214 or AP242 B-rep) as exact bodies with the optional exact B-rep kernel (SMLib, loaded on first use): one body per solid in the file, at the file\'s coordinates in millimetres, each keeping its exact B-rep (exact STEP export, measures, fillet, chamfer, shell) and the kernel\'s display mesh. The file is refused as a whole, never imported in part: text that is not STEP, malformed or cut short, no solid, a body the kernel cannot read, an open surface, more than 64 bodies. Saved as one history step; preview saves nothing. base64 holds the file\'s bytes.',{name:{type:'string',minLength:1,maxLength:255},base64:{type:'string',minLength:4,maxLength:4194304},expectedRevision:revision,preview:{type:'boolean'}},['name','base64','expectedRevision'],false),
  spec('cad_drawing','Render a drawing sheet (read-only, no history entry) as PDF, SVG or DXF and return it as base64. sheet names a saved sheet by id or title; without it, an A4 assembly sheet of every solid body (top, front and right views, isometric view) at the largest scale that fits. exact (default: the saved sheet\'s choice, true for the default sheet) takes edges, circles, ellipses and silhouettes from the exact B-rep kernel (loaded on first use); bodies it cannot build are drawn from their mesh and named in notes. autoDimensions (exact sheets) adds the overall size, hole positions, hole callouts (ISO 129 style, from standard holes), diameters and radii without overlaps. DXF is in paper millimetres (R2000 with ARC, CIRCLE and ELLIPSE entities, or R12 with ellipses as polylines within 0.01 mm); SVG is in millimetres at actual size; PDF includes parts list pages. scale and hiddenLines override the sheet for this rendering only.',{format:{type:'string',enum:['pdf','svg','dxf']},sheet:{type:'string',minLength:1,maxLength:96},exact:{type:'boolean'},autoDimensions:{type:'boolean'},scale:{type:'string',enum:['1:5','1:2','1:1','2:1','5:1']},hiddenLines:{type:'boolean'},dxfVersion:{type:'string',enum:['R2000','R12']}},['format']),
+ spec('cad_drawing_gdt','Place or remove a datum feature symbol (ISO 5459) or a geometric tolerance frame (ISO 1101) on a saved exact assembly sheet (document version 52) as one saved step, as the drawing dialog does. target is a stable face name (node:f2; mate faces lists them) or an edge reference (node:f1+node:f2); a name that does not resolve on the exact model is refused, never bound to another face. view (top, front or right) and at (paper mm, [x, y]) default to the view that shows the face edge-on and a free place beside it. add datum needs letter (A, B, C…; an existing letter is moved); add tolerance needs characteristic and tolerance (mm), with diameter (Ø zone) and modifier (M or L) where the characteristic allows and datums (letters on the sheet, in order) where it needs them. remove datum takes letter, remove tolerance its number (1-based) or id. Without add or remove, lists the datums and tolerances. Same as the terminal commands datum and tolerance in cad_run_commands.',{sheet:{type:'string',minLength:1,maxLength:96},add:{type:'string',enum:['datum','tolerance']},remove:{type:'string',enum:['datum','tolerance']},letter:{type:'string',minLength:1,maxLength:1},characteristic:{type:'string',enum:['straightness','flatness','circularity','cylindricity','profile-line','profile-surface','parallelism','perpendicularity','angularity','position','concentricity','symmetry','circular-runout','total-runout']},tolerance:{type:'number',exclusiveMinimum:0,maximum:100},diameter:{type:'boolean'},modifier:{type:'string',enum:['M','L']},datums:{type:'array',maxItems:3,items:{type:'string'}},target:{type:'string',minLength:1,maxLength:2100},view:{type:'string',enum:['top','front','right']},at:{type:'array',maxItems:2,items:{type:'number'}},number:{type:'string',minLength:1,maxLength:96},expectedRevision:revision,preview:{type:'boolean'}},['sheet'],false),
  spec('cad_measure_exact','Measure bodies exactly with the optional B-rep kernel: volume, surface area, bounding box and centroid from the exact solid, not a mesh. objectIds limits the bodies.',{objectIds:{type:'array',maxItems:64,items:{type:'string'}}}),
  spec('cad_export_stl','Return printable binary STL as base64. Recorded library sources automatically include a paired attribution JSON file; supply accurate modificationNotes describing changes since insertion (including when unchanged) and distribute both files together.',{modificationNotes:{type:'string',minLength:1,maxLength:4096}})
 ];
@@ -130,6 +131,28 @@ export async function createCodeHost(options={}){
   async bounds(document,signal){return (await geometry.evaluate(document,signal)).bodies.map(b=>({id:b.id,bounds:b.bounds}));},
   async mechanism(document,settings,signal){return (await geometry.evaluate(document,signal,undefined,{kind:'mechanism',options:settings})).report;},
  };
+ // An exact or mesh sheet laid out as cad_drawing draws it: meshes, the exact kernel's drawing and section data.
+ async function layoutSheet(document,sheet,signal,options={}){
+  const result=await geometry.evaluate(document,signal);cancelled(signal);
+  let exactData;
+  if(sheet.exactEdges){
+   const drawn=await exact.run({operation:'drawing',document,bodies:[]},signal);cancelled(signal);
+   if(drawn.operation!=='drawing')throw new Error(t('The exact kernel returned an unexpected result.'));
+   exactData={bodies:drawn.bodies,failures:drawn.failures};
+  }
+  const cut=drawingSheetCut(document,sheet);let section;
+  if(cut){
+   section=(await geometry.evaluate(document,signal,undefined,{kind:'slice',options:{cut}})).section;cancelled(signal);
+   if(sheet.exactEdges){
+    const cutFaces=await exact.run({operation:'section',document,bodies:[],section:sectionPlanes(cut)},signal);cancelled(signal);
+    if(cutFaces.operation!=='section')throw new Error(t('The exact kernel returned an unexpected result.'));
+    section={...section,exact:{axis:cutFaces.axis,positions:cutFaces.positions,bodies:cutFaces.bodies,failures:cutFaces.failures}};
+   }
+  }
+  return renderDrawingSheet(document,sheet,{geometry:result,...(exactData?{exact:exactData}:{}),...(section?{section}:{})},options);
+ }
+ // datum and tolerance (cad_drawing_gdt, cad_run_commands): placed on the sheet's own layout.
+ const drawing=createDrawingGdtHost(async(document,sheet,signal)=>(await layoutSheet(document,sheet,signal)).pages[0]);
  const summary=result=>({volumeMm3:result.volume,triangles:result.triangles,bodies:result.bodies.map(b=>({id:b.id,name:b.name,volumeMm3:b.volume,boundsMm:b.bounds}))});
  function info(){return {revision:metadata.project.serial,projectId:session.state.document.id,title:session.state.document.title,projectFile:projectPath??null,objects:session.state.document.roots.map(id=>{const n=session.state.document.nodes[id];return {id,name:n.name,kind:n.kind,transform:n.transform};})};}
  async function accept(doc,label,signal,parent){cancelled(signal);if(new TextEncoder().encode(serializeDocument(doc)).length>1024*1024)throw new Error(t('MCP editable model exceeds 1 MiB; the GUI supports larger projects'));const nextArchive=await appendPortableRevision(archive,doc,label,parent);const nextMetadata=await readPortableHistory(nextArchive);cancelled(signal);await persist(nextArchive);archive=nextArchive;metadata=nextMetadata;session.load(doc);}
@@ -212,23 +235,7 @@ export async function createCodeHost(options={}){
    // Snapshot first: the sheet, the meshes, the exact data and the section all describe this revision.
    const document=validateDocument(session.state.document),revision=metadata.project.serial;
    const {sheet,saved}=drawingSheetFor(document,args.sheet,{...(args.scale?{scale:args.scale}:{}),...(args.hiddenLines!==undefined?{hiddenLines:args.hiddenLines}:{}),...(args.exact!==undefined?{exactEdges:args.exact}:{}),...(args.autoDimensions!==undefined?{autoDimensions:args.autoDimensions}:{})});
-   const result=await geometry.evaluate(document,signal);cancelled(signal);
-   let exactData;
-   if(sheet.exactEdges){
-    const drawn=await exact.run({operation:'drawing',document,bodies:[]},signal);cancelled(signal);
-    if(drawn.operation!=='drawing')throw new Error(t('The exact kernel returned an unexpected result.'));
-    exactData={bodies:drawn.bodies,failures:drawn.failures};
-   }
-   const cut=drawingSheetCut(document,sheet);let section;
-   if(cut){
-    section=(await geometry.evaluate(document,signal,undefined,{kind:'slice',options:{cut}})).section;cancelled(signal);
-    if(sheet.exactEdges){
-     const cutFaces=await exact.run({operation:'section',document,bodies:[],section:sectionPlanes(cut)},signal);cancelled(signal);
-     if(cutFaces.operation!=='section')throw new Error(t('The exact kernel returned an unexpected result.'));
-     section={...section,exact:{axis:cutFaces.axis,positions:cutFaces.positions,bodies:cutFaces.bodies,failures:cutFaces.failures}};
-    }
-   }
-   const render=renderDrawingSheet(document,sheet,{geometry:result,...(exactData?{exact:exactData}:{}),...(section?{section}:{})},{fit:!saved&&!args.scale});
+   const render=await layoutSheet(document,sheet,signal,{fit:!saved&&!args.scale});
    const file=writeDrawing(render,sheet.title,args.format,args.dxfVersion??'R2000'),base64=Buffer.from(file.bytes).toString('base64');
    if(base64.length>3*1024*1024)throw new Error(t('The drawing exceeds the MCP 3 MiB limit; draw it in the editor.'));
    return {revision,sheet:sheet.title,scale:render.scale,exact:!!sheet.exactEdges,pages:args.format==='pdf'?render.pages.length:1,notes:render.notes,name:file.name,mime:file.mime,bytes:file.bytes.length,base64};
@@ -249,6 +256,12 @@ export async function createCodeHost(options={}){
    return {format:'brickwright-attributed-stl',version:1,files:[file,{name:`${file.name}.attribution.json`,mime:'application/json',base64:Buffer.from(sidecarBytes).toString('base64')}],distribution:t('Distribute both files together. Retain any licence texts and notices required by the recorded grants.')};
   }
   if(name==='cad_preview_code'){const p=program(args.source,args.parameters),compiled=compileCode(p),trial=createCadSession();trial.addCode(p);return {...summary(await geometry.evaluate(trial.state.document,signal)),parameters:compiled.parameters,values:compiled.values,committed:false,revision:metadata.project.serial};}
+  if(name==='cad_drawing_gdt'&&!args.add&&!args.remove){
+   // Read-only: the sheet's datums and tolerances.
+   const trial=createCadSession(session.state.document);
+   try{return {revision:metadata.project.serial,output:createCommandRunner(trial).run(`datum "${args.sheet.replace(/\\/g,'\\\\').replace(/"/g,'\\"')}"`).output};}finally{trial.dispose();}
+  }
+  if(name==='cad_drawing_gdt'&&args.expectedRevision===undefined)throw new Error(t`Missing argument ${'expectedRevision'}`);
   if(args.expectedRevision!==metadata.project.serial)throw new Error(t`Stale model revision. Current revision is ${metadata.project.serial}; read the model and retry.`);
   if(name==='cad_redesign_screw'){
    const expected=metadata.project.serial,n=session.state.document.nodes[args.objectId];if(n?.generator?.preset!=='screw')throw new Error(t('Select a screw with retained parameters'));
@@ -283,12 +296,33 @@ export async function createCodeHost(options={}){
    else line=['part',args.family,args.thread,...(args.length!==undefined?[args.length]:[]),'at',point(args.position,'0,0,0'),'axis',point(args.axis,'0,0,-1'),...(args.detail==='envelope'?['envelope']:[])].join(' ');
    args={commands:line,expectedRevision:args.expectedRevision,...(args.preview?{preview:true}:{})};name='cad_run_commands';
   }
+  if(name==='cad_drawing_gdt'){
+   // A thin wrapper over the registry commands `datum` and `tolerance`: one validated, saved step.
+   const word=value=>/^[A-Za-z0-9_.:+-]+$/.test(value)?value:'"'+String(value).replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
+   const kind=args.add??args.remove;
+   if(args.add&&args.remove)throw new Error(t('Give add or remove, not both.'));
+   let line;
+   if(args.remove)line=kind==='datum'?`datum delete ${word(args.sheet)} ${word(args.letter??'')}`:`tolerance delete ${word(args.sheet)} ${word(args.number??'')}`;
+   else{
+    if(!args.target)throw new Error(t`Missing argument ${'target'}`);
+    if(args.at&&(args.at.length!==2||args.at.some(v=>typeof v!=='number')))throw new Error(t`Invalid ${'at'}`);
+    if(args.datums?.some(v=>typeof v!=='string'||!/^[A-Z]$/.test(v)))throw new Error(t`Invalid ${'datums'}`);
+    const where=[word(args.target),...(args.view?[args.view]:[]),...(args.at?['at',args.at.join(',')]:[])];
+    if(kind==='datum'){if(!args.letter)throw new Error(t`Missing argument ${'letter'}`);line=['datum',word(args.sheet),word(args.letter),...where].join(' ');}
+    else{
+     if(!args.characteristic)throw new Error(t`Missing argument ${'characteristic'}`);
+     if(args.tolerance===undefined)throw new Error(t`Missing argument ${'tolerance'}`);
+     line=['tolerance',word(args.sheet),args.characteristic,String(args.tolerance),...(args.diameter?['diameter']:[]),...(args.modifier?[args.modifier]:[]),...(args.datums?.length?['datums',args.datums.join(',')]:[]),...where].join(' ');
+    }
+   }
+   args={commands:line,expectedRevision:args.expectedRevision,...(args.preview?{preview:true}:{})};name='cad_run_commands';
+  }
   if(name==='cad_run_commands'){
    // The registry runs data-only commands on a private trial session: no JavaScript, files or view state.
    const expected=metadata.project.serial,trial=createCadSession(session.state.document,{kernels}),journal=createCommandJournal(trial);
    try{
     let fileBytes=0;
-    const results=(await createCommandRunner(trial,{journal,exact,manufacturing,materials,blends,assembly,signal,generated:(recipe,title)=>createPresetDocument(recipe.preset,title,{recipe})}).runScriptAsync(args.commands,{maxLines:64})).map(r=>{
+    const results=(await createCommandRunner(trial,{journal,exact,manufacturing,materials,blends,assembly,drawing,signal,generated:(recipe,title)=>createPresetDocument(recipe.preset,title,{recipe})}).runScriptAsync(args.commands,{maxLines:64})).map(r=>{
      const file=r.file&&{name:r.file.name,mime:r.file.mime,base64:Buffer.from(r.file.text).toString('base64')};
      if(file&&(fileBytes+=file.base64.length)>3*1024*1024)throw new Error(t('Command files exceed the MCP 3 MiB limit; export fewer bodies per command.'));
      return {command:r.command,invocation:r.invocation,edited:r.edited,...(r.output!==undefined?{output:r.output}:{}),...(file?{file}:{}),...(r.kernel?{kernel:r.kernel}:{})};

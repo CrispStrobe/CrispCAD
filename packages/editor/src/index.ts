@@ -54,6 +54,8 @@ import {assemblyCutKey,resolveAssemblyCut} from './assembly-drawing.js';
 import type {DrawnAssemblySection} from './assembly-section-view.js';
 import {createAssemblyProjectionClient} from './assembly-projection-client.js';
 import {mountDrawingPanel} from './drawing-panel.js';
+import {createDrawingGdtHost} from './drawing-gdt-place.js';
+import {layoutDrawingPages} from './drawing-layout.js';
 import {exportSketchPdf} from './sketch-pdf.js';
 import {mountSketchPanel} from './sketch-panel.js';
 import {mountPathPanel} from './path-panel.js';
@@ -385,10 +387,12 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     async bounds(doc){const geometry=doc===session.state.document?await whenIdle():await client.evaluate(doc);return geometry.bodies.map(body=>({id:body.id,bounds:body.bounds}));},
     mechanism:(doc,settings,signal)=>client.checkMechanism(doc,settings,signal),
   };
-  async function projectDrawingAssembly(sheets:readonly DrawingInputs[],options:{exact?:boolean}={}){
-    const current=session.state.document;
-    const active=()=>!disposed&&session.state.document===current;
-    const built=await whenIdle();
+  async function projectDrawingAssembly(sheets:readonly DrawingInputs[],options:{exact?:boolean;document?:CadDocument}={}){
+    // `document`: a model other than the session's (a terminal script's trial copy); it is evaluated
+    // on its own and stays valid whatever the session does meanwhile.
+    const current=options.document??session.state.document,own=current!==session.state.document;
+    const active=()=>!disposed&&(own||session.state.document===current);
+    const built=own?await client.evaluate(current):await whenIdle();
     if(!active())return undefined;
     // A sheet drawn in an exploded view projects the bodies where the view puts them.
     const explode=sheets.find(sheet=>isAssemblyDrawingSource(sheet.source)&&sheet.explode)?.explode;
@@ -437,12 +441,18 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     cache.set(key,result);return result;
   }
   const drawingPanel=mountDrawingPanel(shell,session,projectDrawingAssembly,options.onExport);
+  // `datum` and `tolerance` in the terminal: the sheet laid out on the projection the dialog uses.
+  const drawingHost=createDrawingGdtHost(async(doc,sheet)=>{
+    const projection=await projectDrawingAssembly([sheet],{exact:true,document:doc});
+    if(!projection)throw new Error(t('The model changed while the sheet was laid out. Run the command again.'));
+    return layoutDrawingPages(doc,sheet,projection)[0];
+  });
   const modelSourcePanel=mountModelSourcePanel(shell,status,session,doc=>client.evaluate(doc),(recipe,name)=>createPresetDocument(recipe.preset,name,{recipe}));
   const codePanel=mountCodePanel(shell,session,doc=>client.evaluate(doc),async()=>{await whenIdle();viewport.frame();},options.onExport,()=>run(()=>modelSourcePanel.open()),{workspaceStorage:options.workspaceStorage});
   const openCodeWorkspace=()=>codePanel.openWorkspace(session.state.selection.length===1&&session.state.document.nodes[session.state.selection[0]]?.kind==='code'?session.state.selection[0]:undefined);
   const terminalToggle=button('Terminal',()=>terminal.toggle(),status,'panel-toggle');
   terminalToggle.title=t('CAD terminal (Ctrl/⌘+`)');terminalToggle.setAttribute('aria-keyshortcuts','Control+Backquote Meta+Backquote');
-  const terminal=mountTerminalPanel(shell,session,{executeEditorCommand:executeCommand,openCodeWorkspace,storage:options.workspaceStorage,exact:exactEdits,manufacturing:manufacturingHost,materials:materialsHost,blends:blendsHost,assembly:assemblyHost,saveFile:async file=>{if(!options.onExport)throw new Error(t('This host has not provided file export'));await options.onExport({name:file.name,bytes:new TextEncoder().encode(file.text),mime:file.mime});},pickStepFile:()=>pickExactStep(),afterStepImport:ids=>afterExactImport(ids),pickPoint:(done,plane)=>viewport.pickDraftPoint(done,plane),focusCanvas:()=>viewport.canvas.focus({preventScroll:true}),onVisibilityChange:visible=>terminalToggle.setAttribute('aria-pressed',String(visible))});
+  const terminal=mountTerminalPanel(shell,session,{executeEditorCommand:executeCommand,openCodeWorkspace,storage:options.workspaceStorage,exact:exactEdits,manufacturing:manufacturingHost,materials:materialsHost,blends:blendsHost,assembly:assemblyHost,drawing:drawingHost,saveFile:async file=>{if(!options.onExport)throw new Error(t('This host has not provided file export'));await options.onExport({name:file.name,bytes:new TextEncoder().encode(file.text),mime:file.mime});},pickStepFile:()=>pickExactStep(),afterStepImport:ids=>afterExactImport(ids),pickPoint:(done,plane)=>viewport.pickDraftPoint(done,plane),focusCanvas:()=>viewport.canvas.focus({preventScroll:true}),onVisibilityChange:visible=>terminalToggle.setAttribute('aria-pressed',String(visible))});
   button('Code',()=>codePanel.open(session.state.selection.length===1&&session.state.document.nodes[session.state.selection[0]]?.kind==='code'?session.state.selection[0]:undefined),toolbar,'compact-icon').title=t('Code an object');
   const parametersButton=button('Parameters',()=>parametersPanel.open(),toolbar,'compact-icon');parametersButton.title=t('Model parameters and formulas');
   if(options.headerContent){options.headerContent.classList.add('host-actions');designBar.append(options.headerContent);}

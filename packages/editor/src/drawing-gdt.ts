@@ -11,7 +11,7 @@
 // the two faces no longer meet, or meet at another number of edges) is drawn crossed out with the
 // reason, and the sheet cannot be exported until it is repaired or removed: it is never attached to
 // another face or edge.
-import {edgeReferences,formatEdgeReference,isExactFaceName,parseEdgeReference,resolveEdgeReferences,splitExactFaceName,t} from '@brickwright/cad-core';
+import {describeGdtTarget,edgeReferences,formatEdgeReference,isExactFaceName,parseEdgeReference,resolveEdgeReferences,splitExactFaceName,t} from '@brickwright/cad-core';
 import type {CadDocument,DrawingDatum,DrawingInputs,DrawingToleranceFrame,EdgeNamingTopology,SketchPoint} from '@brickwright/cad-core';
 import {dimensionText} from './drawing-annotation.js';
 import {drawingViews} from './drawing-page.js';
@@ -23,7 +23,7 @@ type Polyline=(readonly number[])[];
 export type GdtResolution={body:string;polylines:Polyline[]}|{reason:'missing'|'count'|'mesh';found?:number};
 
 const naming=new WeakMap<ExactNamedTopology,EdgeNamingTopology>();
-function namingTopology(body:ExactNamedTopology):EdgeNamingTopology{
+export function namingTopology(body:ExactNamedTopology):EdgeNamingTopology{
  let value=naming.get(body);
  if(!value){
   value={faces:body.faces.map(face=>({name:face.name})),edges:body.edges.map(edge=>({faces:edge.faces,points:points(edge.points)}))};
@@ -31,7 +31,7 @@ function namingTopology(body:ExactNamedTopology):EdgeNamingTopology{
  }
  return value;
 }
-const points=(flat:readonly number[]):Polyline=>{const out:number[][]=[];for(let i=0;i+2<flat.length;i+=3)out.push([flat[i],flat[i+1],flat[i+2]]);return out;};
+export const points=(flat:readonly number[]):Polyline=>{const out:number[][]=[];for(let i=0;i+2<flat.length;i+=3)out.push([flat[i],flat[i+1],flat[i+2]]);return out;};
 
 /** The face or edge a target names, on the exact topology of the drawn bodies, or why it has none. */
 export function resolveGdtTarget(topology:readonly ExactNamedTopology[],target:string):GdtResolution{
@@ -58,25 +58,13 @@ export function resolveGdtTarget(topology:readonly ExactNamedTopology[],target:s
  return {reason:'missing'};
 }
 
-/** "Plate face 3" (with pattern copies), or "Plate face 3 / Plate face 5" for an edge. */
-export function describeGdtTarget(doc:CadDocument,target:string):string{
- const face=(name:string)=>{
-  try{
-   const {copies,node,face}=splitExactFaceName(name);
-   const label=t`${doc.nodes[node]?.name??node} face ${face+1}`;
-   return copies.length?label+' ('+copies.map(({pattern,copy})=>t`copy ${copy+1} of ${doc.nodes[pattern]?.name??pattern}`).join(', ')+')':label;
-  }catch{return name;}
- };
- if(isExactFaceName(target))return face(target);
- try{const reference=parseEdgeReference(target);return t`edge of ${face(reference.faces[0])} and ${face(reference.faces[1])}`+(reference.of?` (${(reference.index??0)+1}/${reference.of})`:'');}
- catch{return target;}
-}
+export {describeGdtTarget};
 
-const paperPoint=(pick:DrawingGdtPick,view:number,p:readonly number[]):SketchPoint=>{
+export const paperPoint=(pick:DrawingGdtPick,view:number,p:readonly number[]):SketchPoint=>{
  const {horizontal,vertical}=drawingViews[view],{left,bottom}=pick.views[view];
  return [left+(p[horizontal]-pick.origin[horizontal])*pick.factor,bottom+(p[vertical]-pick.origin[vertical])*pick.factor];
 };
-function nearestOn(lines:SketchPoint[][],point:SketchPoint):{point:SketchPoint;distance:number}{
+export function nearestOn(lines:SketchPoint[][],point:SketchPoint):{point:SketchPoint;distance:number}{
  let best:SketchPoint=lines[0]?.[0]??point,distance=Infinity;
  for(const line of lines)for(let i=0;i<line.length;i++){
   const a=line[i],b=line[Math.min(i+1,line.length-1)],dx=b[0]-a[0],dy=b[1]-a[1],span=dx*dx+dy*dy;
@@ -189,7 +177,7 @@ function drawFrame(frame:Pick<DrawingToleranceFrame,'characteristic'|'tolerance'
  out.paths.push({stroke:'annotation',closed:true,points:[anchor,[anchor[0]+2.2*Math.cos(back-.3),anchor[1]+2.2*Math.sin(back-.3)],[anchor[0]+2.2*Math.cos(back+.3),anchor[1]+2.2*Math.sin(back+.3)]]});
 }
 /** Where a datum or frame is drawn (its frame), for the error cross. */
-function extent(item:DrawingDatum|DrawingToleranceFrame){
+export function extent(item:DrawingDatum|DrawingToleranceFrame){
  if('letter' in item)return {l:item.at[0]-DATUM/2,b:item.at[1]-DATUM/2,r:item.at[0]+DATUM/2,t:item.at[1]+DATUM/2};
  return {l:item.at[0],b:item.at[1]-FRAME/2,r:item.at[0]+toleranceFrameCells(item).width,t:item.at[1]+FRAME/2};
 }
