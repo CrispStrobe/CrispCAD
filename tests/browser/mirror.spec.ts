@@ -2,6 +2,7 @@
 import {expect,test} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {readPortableHistory} from '@brickwright/cad-history';
+import {reveal} from './panels.js';
 
 test('mirror an editable bracket, handle invalid input, and reopen the retained feature',async({page,hasTouch},info)=>{
  const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click();
@@ -40,7 +41,7 @@ test('mirror an editable bracket, handle invalid input, and reopen the retained 
  await expect(mirrored).toBeVisible();
 
  const edit=page.getByRole('button',{name:'Edit mirror',exact:true});
- if(!await edit.isVisible())await press(page.getByRole('button',{name:'Properties',exact:true}));
+ await reveal(page,edit,'Properties');
  await press(edit);
  const editDialog=page.getByRole('dialog',{name:'Edit mirror'});
  await editDialog.getByLabel('Mirror plane').selectOption('XZ');
@@ -73,7 +74,7 @@ test('mirror an editable bracket, handle invalid input, and reopen the retained 
  await (await chooser).setFiles(project);
  await ready();
  await press(mirrored);
- if(!await edit.isVisible())await press(page.getByRole('button',{name:'Properties',exact:true}));
+ await reveal(page,edit,'Properties');
  await press(edit);
  await expect(editDialog.getByLabel('Plane offset (mm)')).toHaveValue('14');
  await expect(editDialog.getByLabel('Mirror plane')).toHaveValue('XZ');

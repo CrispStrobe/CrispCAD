@@ -1,6 +1,7 @@
 import {expect,test} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {readPortableHistory} from '@brickwright/cad-history';
+import {reveal} from './panels.js';
 
 test('create and re-edit a revolved shaft, validate the axis, undo and reopen',async({page,hasTouch},info)=>{
  const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click();
@@ -32,7 +33,7 @@ test('create and re-edit a revolved shaft, validate the axis, undo and reopen',a
  expect(full).toBeGreaterThan(128);
 
  const edit=page.getByRole('button',{name:'Edit sketch & revolution'});
- if(!await edit.isVisible())await press(page.getByRole('button',{name:'Properties',exact:true}));
+ await reveal(page,edit,'Properties');
  await press(edit);
  const sweep=dialog.getByLabel('Sweep angle (deg)');
  await sweep.fill('90');
@@ -66,7 +67,7 @@ test('create and re-edit a revolved shaft, validate the axis, undo and reopen',a
  await (await chooser).setFiles(project);
  await ready();
  await press(page.getByTestId('object-name').filter({hasText:'Revolution'}));
- if(!await edit.isVisible())await press(page.getByRole('button',{name:'Properties',exact:true}));
+ await reveal(page,edit,'Properties');
  await press(edit);
  await expect(sweep).toHaveValue('90');
  await expect(dialog.getByLabel('Sketch depth (mm)')).toHaveValue('24');

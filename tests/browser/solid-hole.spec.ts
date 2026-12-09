@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
+import {reveal} from './panels.js';
 import{expect,test}from'@playwright/test';
 import{addShape,clickTool}from'./ui.js';
 const ready=async(page:any)=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
 const model=(page:any)=>page.evaluate(()=>JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!));
 test('Hole is retained on reload, Union cuts it and undo restores the editable cutters',async({page})=>{
  await page.goto('/');await ready(page);await addShape(page,'Box');await ready(page);await addShape(page,'Cylinder');await ready(page);
- const hole=page.getByTestId('role-hole');if(!await hole.isVisible())await page.getByRole('button',{name:'Properties',exact:true}).click();await hole.click();await ready(page);await expect(page.getByTestId('role-hole')).toHaveAttribute('aria-pressed','true');let d=await model(page);const cutter=d.roots.find((id:string)=>d.nodes[id].role==='hole');expect(cutter).toBeTruthy();
+ const hole=page.getByTestId('role-hole');await reveal(page,hole,'Properties');await hole.click();await ready(page);await expect(page.getByTestId('role-hole')).toHaveAttribute('aria-pressed','true');let d=await model(page);const cutter=d.roots.find((id:string)=>d.nodes[id].role==='hole');expect(cutter).toBeTruthy();
  await page.reload();await ready(page);await page.getByTestId('cad-canvas').focus();await page.keyboard.press('ControlOrMeta+a');await clickTool(page,'Union');await ready(page);d=await model(page);expect(d.roots).toHaveLength(1);expect(d.nodes[d.roots[0]].useHoleRoles).toBe(true);
  await page.getByRole('button',{name:'Undo',exact:true}).click();await ready(page);d=await model(page);expect(d.roots).toHaveLength(2);expect(d.nodes[cutter].role).toBe('hole');
 });

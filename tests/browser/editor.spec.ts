@@ -1,5 +1,6 @@
 import {addShape,clickTool,restoreIteration} from './ui.js';
 import { expect, test } from '@playwright/test';
+import {reveal} from './panels.js';
 const ready = async (page: import('@playwright/test').Page, selector = '#cad-root') => { await expect(page.locator(selector)).toHaveAttribute('data-state', 'ready'); };
 test('edit dimensions, retain a boolean, export project and STL, reopen after reload', async ({ page }) => {
   const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
@@ -113,7 +114,7 @@ test('compact iterations restore a branch and project saves include full history
  await page.goto('/');await ready(page);await addShape(page,'Box');await ready(page);
  await page.getByLabel('Width (mm)',{exact:true}).fill('40');await page.getByLabel('Width (mm)',{exact:true}).press('Tab');await ready(page);
  await restoreIteration(page,2);
- await page.locator('[data-testid=object-name]').first().click();const width=page.getByLabel('Width (mm)',{exact:true});if(!await width.isVisible())await page.getByRole('button',{name:'Properties',exact:true}).click();await expect(width).toHaveValue('30');
+ await page.locator('[data-testid=object-name]').first().click();const width=page.getByLabel('Width (mm)',{exact:true});await reveal(page,width,'Properties');await expect(width).toHaveValue('30');
  await page.reload();await ready(page);await expect(page.getByLabel('Model iteration',{exact:true}).locator('option').filter({hasText:/^#3 ·/})).toHaveCount(1);
  const event=page.waitForEvent('download');await clickTool(page,'Save project');const saved=await event;expect(saved.suggestedFilename()).toMatch(/\.bcad$/);
  await page.getByLabel('File menu',{exact:true}).click();await page.getByRole('button',{name:'Project library',exact:true}).click();const library=page.getByRole('dialog',{name:'Project library',exact:true});

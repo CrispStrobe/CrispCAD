@@ -5,6 +5,7 @@
 import {expect,test} from '@playwright/test';
 import type {Locator,Page} from '@playwright/test';
 import {createCadSession,createDocument,identityTransform,serializeDocument} from '@brickwright/cad-core';
+import {reveal} from './panels.js';
 
 const STORAGE='brickwright-cad:standalone:v1';
 test.describe.configure({timeout:1_200_000});
@@ -50,7 +51,7 @@ test('a datum placed in the terminal matches one placed in the drawing dialog',a
 
  // The dialog draws it, attached (no lost reference).
  const open=page.getByRole('button',{name:'Drawing: Plate',exact:true});
- if(!await open.isVisible())await page.getByRole('button',{name:'Objects',exact:true}).click();
+ await reveal(page,open,'Objects');
  await press(open);
  const dialog=page.getByRole('dialog',{name:'Drawing sheet',exact:true});
  const preview=dialog.getByRole('img',{name:'Drawing preview'});

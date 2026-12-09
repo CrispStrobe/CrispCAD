@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {expect,test,type Locator,type Page} from '@playwright/test';
 import {sketchBulgeArc} from '@brickwright/cad-core';
+import {reveal} from './panels.js';
 
 async function startDrag(page:Page,vertex:Locator,dx:number,dy:number){
  await vertex.scrollIntoViewIfNeeded();
@@ -101,7 +102,7 @@ test('solves retained outline relations when parameters change and undoes each e
  await expect(parameterStatus).toContainText('Parameters applied');
  await press(closeParameters);
  const edit=page.getByRole('button',{name:'Edit sketch & extrusion',exact:true});
- if(!await edit.isVisible())await press(page.getByRole('button',{name:'Properties',exact:true}));
+ await reveal(page,edit,'Properties');
  await press(edit);
  const expanded=await coordinates.inputValue();
  expect(rounded(expanded)).toEqual([[0,0],[60,0],[60,20],[0,20]]);
@@ -201,7 +202,7 @@ test('drives the radius of a closed outline arc and rejects a radius below half 
  await expect(parameterStatus).toContainText('Parameters applied');
  await press(closeParameters);
  const edit=page.getByRole('button',{name:'Edit sketch & extrusion',exact:true});
- if(!await edit.isVisible())await press(page.getByRole('button',{name:'Properties',exact:true}));
+ await reveal(page,edit,'Properties');
  await press(edit);
  expect(await radius()).toBeCloseTo(25);
  await press(sketch.getByRole('button',{name:'Close sketch',exact:true}));
@@ -241,7 +242,7 @@ test('retains a smooth join from an outline arc to an adjoining straight segment
  await press(sketch.getByRole('button',{name:'Create extrusion',exact:true}));
  await expect(sketch).toBeHidden();
  const edit=page.getByRole('button',{name:'Edit sketch & extrusion',exact:true});
- if(!await edit.isVisible())await press(page.getByRole('button',{name:'Properties',exact:true}));
+ await reveal(page,edit,'Properties');
  await press(edit);
  await expect(coordinates).toHaveValue(solved);
  await expect(sketch.getByRole('button',{name:'Edit constraint 1',exact:true})).toBeVisible();
@@ -279,7 +280,7 @@ test('retains a directed tangent join between adjoining arcs',async({page,hasTou
  await press(sketch.getByRole('button',{name:'Create extrusion',exact:true}));
  await expect(sketch).toBeHidden();
  const edit=page.getByRole('button',{name:'Edit sketch & extrusion',exact:true});
- if(!await edit.isVisible())await press(page.getByRole('button',{name:'Properties',exact:true}));
+ await reveal(page,edit,'Properties');
  await press(edit);
  await expect(coordinates).toHaveValue(solved);
  await press(sketch.getByRole('button',{name:'Edit constraint 1',exact:true}));
@@ -327,7 +328,7 @@ test('edits and retains independent constraints on a region boundary and a cutou
  await press(create);
  await expect(sketch).toBeHidden();
  const edit=page.getByRole('button',{name:'Edit sketch & extrusion',exact:true});
- if(!await edit.isVisible())await press(page.getByRole('button',{name:'Properties',exact:true}));
+ await reveal(page,edit,'Properties');
  await press(edit);
  await expect(rows).toHaveValue(solved);
  await press(sketch.getByRole('button',{name:'Edit constraint 1',exact:true}));
@@ -370,7 +371,7 @@ test('positions a cutout from the first vertex of its reference loop and rolls b
  await press(sketch.getByRole('button',{name:'Create extrusion',exact:true}));
  await expect(sketch).toBeHidden();
  const edit=page.getByRole('button',{name:'Edit sketch & extrusion',exact:true});
- if(!await edit.isVisible())await press(page.getByRole('button',{name:'Properties',exact:true}));
+ await reveal(page,edit,'Properties');
  await press(edit);
  await expect(rows).toHaveValue(positioned);
  await press(editPosition);
@@ -410,7 +411,7 @@ test('positions both loops by selected edge midpoints and reopens the same refer
  await press(sketch.getByRole('button',{name:'Create extrusion',exact:true}));
  await expect(sketch).toBeHidden();
  const edit=page.getByRole('button',{name:'Edit sketch & extrusion',exact:true});
- if(!await edit.isVisible())await press(page.getByRole('button',{name:'Properties',exact:true}));
+ await reveal(page,edit,'Properties');
  await press(edit);
  await press(sketch.getByRole('button',{name:'Edit loop position 1',exact:true}));
  await expect(reference.locator('option:checked')).toHaveText('Edge 1 midpoint');
@@ -477,7 +478,7 @@ test('matches edges on separate region loops and re-solves when the reference ch
  await press(create);
  await expect(sketch).toBeHidden();
  const edit=page.getByRole('button',{name:'Edit sketch & extrusion',exact:true});
- if(!await edit.isVisible())await press(page.getByRole('button',{name:'Properties',exact:true}));
+ await reveal(page,edit,'Properties');
  await press(edit);
  await expect(sketch.getByRole('button',{name:'Remove edge match 1',exact:true})).toBeVisible();
  expect(await measured()).toBeCloseTo(16);

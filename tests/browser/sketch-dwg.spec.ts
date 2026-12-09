@@ -2,6 +2,7 @@
 import {expect,test} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {sketchDwgFixture} from '../sketch-dwg-fixture.js';
+import {reveal} from './panels.js';
 
 test('round-trips an editable DWG outline through the worker',async({page,hasTouch},testInfo)=>{
  const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click();
@@ -31,7 +32,7 @@ test('round-trips an editable DWG outline through the worker',async({page,hasTou
  await expect(sketch).toBeHidden();
 
  const exportDxf=page.getByRole('button',{name:'Export sketch as DXF',exact:true});
- if(!await exportDxf.isVisible())await press(page.getByRole('button',{name:'Properties',exact:true}));
+ await reveal(page,exportDxf,'Properties');
  const [download]=await Promise.all([page.waitForEvent('download'),press(exportDxf)]);
  const dxf=await readFile((await download.path())!,'utf8');
  expect(dxf).toContain('$INSUNITS\r\n70\r\n4');

@@ -1,6 +1,10 @@
 import {expect,test} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {addShape} from './ui.js';
+import {reveal} from './panels.js';
+
+// Each test is a long walkthrough (sketch, sheet, dimensions, export, reopen); 45 s is too short on a loaded machine.
+test.describe.configure({timeout:240_000});
 
 test('a linked sheet follows its sketch and survives reopen, source removal, and Undo',async({page})=>{
  await page.goto('/');
@@ -26,7 +30,7 @@ test('a linked sheet follows its sketch and survives reopen, source removal, and
  await ready();
 
  const create=page.getByRole('button',{name:'Create drawing sheet',exact:true});
- if(!await create.isVisible())await page.getByRole('button',{name:'Properties',exact:true}).click();
+ await reveal(page,create,'Properties');
  await create.click();
  const dialog=page.getByRole('dialog',{name:'Drawing sheet',exact:true});
  const preview=dialog.getByRole('img',{name:'Drawing preview'});
@@ -92,7 +96,7 @@ test('a linked sheet follows its sketch and survives reopen, source removal, and
  await expect(dialog).toBeHidden();
 
  const sheet=page.getByRole('button',{name:'Drawing: Motor plate drawing',exact:true});
- if(!await sheet.isVisible())await page.getByRole('button',{name:'Objects',exact:true}).click();
+ await reveal(page,sheet,'Objects');
  await expect(sheet).toBeVisible();
  await openParameters.click();
  await spacing.fill('28');
@@ -121,7 +125,7 @@ test('a linked sheet follows its sketch and survives reopen, source removal, and
 
  await page.reload();
  await ready();
- if(!await sheet.isVisible())await page.getByRole('button',{name:'Objects',exact:true}).click();
+ await reveal(page,sheet,'Objects');
  await sheet.click();
  await expect(scale).toHaveValue('2:1');
  await expect(showSection).toBeChecked();
@@ -148,7 +152,7 @@ test('a linked sheet follows its sketch and survives reopen, source removal, and
  expect(await holeSpacing()).toBe(56);
  await closeDrawing.click();
  await page.getByTestId('object-name').click();
- if(!await create.isVisible())await page.getByRole('button',{name:'Properties',exact:true}).click();
+ await reveal(page,create,'Properties');
  await create.click();
  await title.fill('Motor plate overview');
  await scale.selectOption('1:2');
@@ -177,7 +181,7 @@ test('aligned dimensions follow point edits and block PDF export after an anchor
  await press(sketch.getByRole('button',{name:'Create extrusion'}));
  await ready();
  const create=page.getByRole('button',{name:'Create drawing sheet',exact:true});
- if(!await create.isVisible())await press(page.getByRole('button',{name:'Properties',exact:true}));
+ await reveal(page,create,'Properties');
  await press(create);
  const dialog=page.getByRole('dialog',{name:'Drawing sheet',exact:true});
  const preview=dialog.getByRole('img',{name:'Drawing preview'});
@@ -202,7 +206,7 @@ test('aligned dimensions follow point edits and block PDF export after an anchor
  };
  await change('0, 0\n40, 0\n40, 30\n22, 35\n0, 30');
  const sheet=page.getByRole('button',{name:'Drawing: Vertex dimensions',exact:true});
- if(!await sheet.isVisible())await press(page.getByRole('button',{name:'Objects',exact:true}));
+ await reveal(page,sheet,'Objects');
  await press(sheet);
  await expect(preview).toContainText('18.682 mm');
  await press(dialog.getByRole('button',{name:'Close drawing',exact:true}));
@@ -226,7 +230,7 @@ test('curved dimensions follow the authored arc and survive drawing reopen',asyn
  await press(sketch.getByRole('button',{name:'Create extrusion'}));
  await ready();
  const create=page.getByRole('button',{name:'Create drawing sheet',exact:true});
- if(!await create.isVisible())await press(page.getByRole('button',{name:'Properties',exact:true}));
+ await reveal(page,create,'Properties');
  await press(create);
  const dialog=page.getByRole('dialog',{name:'Drawing sheet',exact:true});
  const preview=dialog.getByRole('img',{name:'Drawing preview'});
@@ -254,7 +258,7 @@ test('curved dimensions follow the authored arc and survive drawing reopen',asyn
  await press(sketch.getByRole('button',{name:'Apply sketch changes',exact:true}));
  await ready();
  const sheet=page.getByRole('button',{name:'Drawing: Curve dimensions',exact:true});
- if(!await sheet.isVisible())await press(page.getByRole('button',{name:'Objects',exact:true}));
+ await reveal(page,sheet,'Objects');
  await press(sheet);
  await expect(preview).toContainText('R42.5 mm');
  await expect(preview).toContainText('Arc length 41.646 mm');
@@ -289,12 +293,12 @@ test('assembly views use current solid placements and export a linked PDF',async
  await addShape(page,'Box',hasTouch);
  await ready();
  const position=page.getByLabel('Position Y',{exact:true});
- if(!await position.isVisible())await press(page.getByRole('button',{name:'Properties',exact:true}));
+ await reveal(page,position,'Properties');
  await position.fill('20');
  await position.press('Tab');
  await ready();
  const open=page.getByRole('button',{name:'Create assembly drawing',exact:true});
- if(!await open.isVisible())await press(page.getByRole('button',{name:'Objects',exact:true}));
+ await reveal(page,open,'Objects');
  await press(open);
  const dialog=page.getByRole('dialog',{name:'Drawing sheet',exact:true});
  const preview=dialog.getByRole('img',{name:'Drawing preview'});
@@ -398,7 +402,7 @@ test('assembly views use current solid placements and export a linked PDF',async
  await expect(dialog).toBeHidden();
  await page.reload();
  await ready();
- if(!await sheet.isVisible())await press(page.getByRole('button',{name:'Objects',exact:true}));
+ await reveal(page,sheet,'Objects');
  await press(sheet);
  await expect(preview).toContainText('Assembly · 2 bodies');
  await expect(dialog.getByLabel('Show hidden lines')).not.toBeChecked();
@@ -432,7 +436,7 @@ test('assembly curve dimensions follow a hole and a retained sketch arc',async({
  await press(sketch.getByRole('button',{name:'Create extrusion'}));
  await ready();
  const create=page.getByRole('button',{name:'Create assembly drawing',exact:true});
- if(!await create.isVisible())await press(page.getByRole('button',{name:'Objects',exact:true}));
+ await reveal(page,create,'Objects');
  await press(create);
  const dialog=page.getByRole('dialog',{name:'Drawing sheet',exact:true});
  const preview=dialog.getByRole('img',{name:'Drawing preview'});
@@ -465,13 +469,13 @@ test('assembly curve dimensions follow a hole and a retained sketch arc',async({
  await expect(dialog).toBeHidden();
 
  const edit=page.getByRole('button',{name:'Edit sketch & extrusion',exact:true});
- if(!await edit.isVisible())await press(page.getByRole('button',{name:'Properties',exact:true}));
+ await reveal(page,edit,'Properties');
  await press(edit);
  await points.fill(region.replace('-0.5','-0.25').replace('10, 8, 3','10, 8, 4'));
  await press(sketch.getByRole('button',{name:'Apply sketch changes',exact:true}));
  await ready();
  const sheet=page.getByRole('button',{name:'Drawing: Assembly curves',exact:true});
- if(!await sheet.isVisible())await press(page.getByRole('button',{name:'Objects',exact:true}));
+ await reveal(page,sheet,'Objects');
  await press(sheet);
  await expect(preview.getByText('Ø8 mm',{exact:true})).toBeVisible();
  await expect(preview.getByText('Arc length 41.646 mm',{exact:true})).toBeVisible();
@@ -483,7 +487,7 @@ test('assembly curve dimensions follow a hole and a retained sketch arc',async({
  await press(dialog.getByRole('button',{name:'Close drawing',exact:true}));
  await page.reload();
  await ready();
- if(!await sheet.isVisible())await press(page.getByRole('button',{name:'Objects',exact:true}));
+ await reveal(page,sheet,'Objects');
  await press(sheet);
  await expect(preview.getByText('Ø8 mm',{exact:true})).toBeVisible();
  await expect(preview.getByText('Arc length 41.646 mm',{exact:true})).toBeVisible();
@@ -496,7 +500,7 @@ test('drawing title block saves, reopens, and prints without displacing the scal
  await addShape(page,'Box',hasTouch);
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
  const create=page.getByRole('button',{name:'Create assembly drawing',exact:true});
- if(!await create.isVisible())await press(page.getByRole('button',{name:'Objects',exact:true}));
+ await reveal(page,create,'Objects');
  await press(create);
  const dialog=page.getByRole('dialog',{name:'Drawing sheet',exact:true});
  const preview=dialog.getByRole('img',{name:'Drawing preview'});

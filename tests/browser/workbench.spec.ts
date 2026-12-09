@@ -1,9 +1,10 @@
 import {expect,test} from '@playwright/test';
 import {addShape,clickTool} from './ui.js';
+import {reveal} from './panels.js';
 test('compact workbench exposes shape controls, numeric transforms, selection and normal dragging',async({page})=>{
  await page.goto('/');const root=page.locator('#cad-root');await expect(root).toHaveAttribute('data-state','ready');
  await addShape(page,'Screw');await expect(root).toHaveAttribute('data-state','ready');
- const properties=page.getByLabel('Thread pitch (mm)',{exact:true});if(!await properties.isVisible())await page.getByRole('button',{name:'Properties',exact:true}).click();
+ const properties=page.getByLabel('Thread pitch (mm)',{exact:true});await reveal(page,properties,'Properties');
  await expect(page.locator('[data-testid=object-name]')).toHaveCount(1);await expect(page.locator('[data-testid=object-name]')).toHaveAttribute('aria-pressed','true');
  await properties.fill('2.5');await properties.press('Tab');await page.getByRole('button',{name:'Apply shape parameters',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>{const d=JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!);return d.nodes[d.roots[0]].generator?.values.pitch;})).toBe(2.5);
@@ -20,12 +21,12 @@ test('compact workbench exposes shape controls, numeric transforms, selection an
 });
 test('heart generators retain editable bending through save and reload',async({page})=>{
  await page.goto('/');await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');await addShape(page,'Heart');
- const bend=page.getByLabel('Bend angle (°)',{exact:true});if(!await bend.isVisible())await page.getByRole('button',{name:'Properties',exact:true}).click();
+ const bend=page.getByLabel('Bend angle (°)',{exact:true});await reveal(page,bend,'Properties');
  await bend.fill('30');await bend.press('Tab');await page.getByRole('button',{name:'Apply shape parameters',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>{const d=JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!);return d.nodes[d.roots[0]].generator?.values.bend;})).toBe(30);
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');await page.reload();await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
  if(!await page.locator('[data-testid=object-name]').isVisible())await page.getByRole('button',{name:'Objects',exact:true}).click();await page.locator('[data-testid=object-name]').click();
- if(!await bend.isVisible())await page.getByRole('button',{name:'Properties',exact:true}).click();await expect(bend).toHaveValue('30');
+ await reveal(page,bend,'Properties');await expect(bend).toHaveValue('30');
 });
 test('a rotated screw scales with its actual local-axis handle and remains undoable',async({page})=>{
  await page.goto('/');const root=page.locator('#cad-root');await expect(root).toHaveAttribute('data-state','ready');await addShape(page,'Screw');await expect(root).toHaveAttribute('data-state','ready');await page.getByRole('button',{name:'Rotate',exact:true}).click();await page.getByLabel('Rotation Z',{exact:true}).fill('37');await page.getByLabel('Rotation Z',{exact:true}).press('Tab');await expect(root).toHaveAttribute('data-state','ready');await page.getByRole('button',{name:'Scale',exact:true}).click();

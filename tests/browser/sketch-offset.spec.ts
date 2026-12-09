@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {expect,test} from '@playwright/test';
+import {reveal} from './panels.js';
 
 test('offset an editable region, reject a collapsed hole, and undo the saved edit',async({page,hasTouch})=>{
  const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click();
@@ -21,7 +22,7 @@ test('offset an editable region, reject a collapsed hole, and undo the saved edi
  const before=await snapshot();
 
  const edit=page.getByRole('button',{name:'Edit sketch & extrusion'});
- if(!await edit.isVisible())await press(page.getByRole('button',{name:'Properties',exact:true}));
+ await reveal(page,edit,'Properties');
  await press(edit);
  await press(dialog.getByText('Offset profile',{exact:true}));
  const distance=dialog.getByLabel('Offset distance (mm)');
@@ -81,7 +82,7 @@ test('offset an arc outline and retain editable arcs after applying the draft',a
  await expect(dialog).toBeHidden();
  await ready();
  const edit=page.getByRole('button',{name:'Edit sketch & extrusion'});
- if(!await edit.isVisible())await press(page.getByRole('button',{name:'Properties',exact:true}));
+ await reveal(page,edit,'Properties');
  await press(edit);
  await expect(outline).toHaveValue(draft);
  await dialog.getByLabel('Edit edge curves').check();

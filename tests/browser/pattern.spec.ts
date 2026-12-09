@@ -2,6 +2,7 @@
 import {expect,test} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {readPortableHistory} from '@brickwright/cad-history';
+import {reveal} from './panels.js';
 
 test('pattern a sketch into a row and bolt circle, then Undo and reopen',async({page,hasTouch},info)=>{
  const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click();
@@ -36,7 +37,7 @@ test('pattern a sketch into a row and bolt circle, then Undo and reopen',async({
  await ready();
 
  const edit=page.getByRole('button',{name:'Edit pattern',exact:true});
- if(!await edit.isVisible())await press(page.getByRole('button',{name:'Properties',exact:true}));
+ await reveal(page,edit,'Properties');
  await press(edit);
  const dialog=page.getByRole('dialog',{name:'Edit pattern'});
  const mode=dialog.getByLabel('Pattern type');
@@ -81,7 +82,7 @@ test('pattern a sketch into a row and bolt circle, then Undo and reopen',async({
  await (await chooser).setFiles(project);
  await ready();
  await press(page.getByTestId('object-name').filter({hasText:'Pattern of Extrusion'}));
- if(!await edit.isVisible())await press(page.getByRole('button',{name:'Properties',exact:true}));
+ await reveal(page,edit,'Properties');
  await press(edit);
  await expect(mode).toHaveValue('circular');
  await expect(dialog.getByLabel('Center X (mm)')).toHaveValue('4');

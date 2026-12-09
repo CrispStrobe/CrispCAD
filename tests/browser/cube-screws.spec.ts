@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {expect,test} from '@playwright/test';
 import {addShape} from './ui.js';
+import {reveal} from './panels.js';
 const ready=async(page:any)=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
 const stored=(page:any)=>page.evaluate(()=>JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!));
-async function inspector(page:any){const panel=page.locator('.inspector');if(!await panel.isVisible())await page.getByRole('button',{name:'Properties',exact:true}).click();return panel;}
+async function inspector(page:any){const panel=page.locator('.inspector');await reveal(page,panel,'Properties');return panel;}
 test('Cube edges stay linked through numeric edits, actual gizmo drag, undo and reload',async({page})=>{
  await page.goto('/');await ready(page);await addShape(page,'Cube');await ready(page);const panel=await inspector(page);await expect(panel.getByLabel('Edge length (mm)',{exact:true})).toHaveValue('30');await expect(panel.getByLabel('Width (mm)',{exact:true})).toHaveCount(0);
  await panel.getByLabel('Edge length (mm)',{exact:true}).fill('40');await panel.getByLabel('Edge length (mm)',{exact:true}).press('Tab');await ready(page);await page.getByRole('button',{name:'Scale',exact:true}).click();await panel.getByLabel('Scale Y',{exact:true}).fill('1.5');await panel.getByLabel('Scale Y',{exact:true}).press('Tab');await ready(page);

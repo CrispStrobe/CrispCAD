@@ -5,6 +5,7 @@
 import {readFileSync} from 'node:fs';
 import {expect,test} from '@playwright/test';
 import {DwgReader,DxfReader} from '@node-projects/acad-ts';
+import {reveal} from './panels.js';
 
 type Read={entities:Iterable<{objectName:string}>};
 const counts=(doc:Read)=>{const out:Record<string,number>={};for(const e of doc.entities)out[e.objectName]=(out[e.objectName]??0)+1;return out;};
@@ -24,7 +25,7 @@ test('an exact sheet exports as DWG with the DXF export\'s entities',async({page
  await sketch.getByRole('button',{name:'Create extrusion'}).tap();
  await ready();
  const open=page.getByRole('button',{name:'Create assembly drawing',exact:true});
- if(!await open.isVisible())await page.getByRole('button',{name:'Objects',exact:true}).tap();
+ await reveal(page,open,'Objects');
  await open.tap();
  const dialog=page.getByRole('dialog',{name:'Drawing sheet',exact:true}),preview=dialog.getByRole('img',{name:'Drawing preview'});
  await dialog.getByLabel('Drawing scale').selectOption('1:1');

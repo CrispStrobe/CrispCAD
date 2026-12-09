@@ -2,12 +2,13 @@
 import {test,expect} from '@playwright/test';
 import {createPresetDocument} from '../../packages/editor/dist/shapes.js';
 import {screwVariant,screwTipStyles} from '../../packages/core/dist/index.js';
+import {reveal} from './panels.js';
 const ready=async(page:any)=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
 async function openScrew(page:any,headStyle='cylindrical',tipStyle='flat'){
  const r=screwVariant('socket-head-screw')!;Object.assign(r,{headStyle,tipStyle,tipLength:5,tipDiameter:6,cupDepth:1,driveStyle:headStyle==='hex'?'none':'cross',driveDepth:.8});r.values.slotWidth=2;
  const doc=createPresetDocument('screw','BW',{recipe:r});doc.nodes[doc.roots[0]].transform.position[2]=20;
  await page.addInitScript(doc=>localStorage.setItem('brickwright-cad:standalone:v1',JSON.stringify(doc)),doc);await page.goto('/');await ready(page);await page.getByTestId('object-name').click();
- const panel=page.locator('.inspector');if(!await panel.isVisible())await page.getByRole('button',{name:'Properties',exact:true}).click();return panel;
+ const panel=page.locator('.inspector');await reveal(page,panel,'Properties');return panel;
 }
 test('head and drive changes update their dimensional controls before Apply; Undo keeps the original',async({page})=>{
  const p=await openScrew(page),before=await page.evaluate(()=>localStorage.getItem('brickwright-cad:standalone:v1'));

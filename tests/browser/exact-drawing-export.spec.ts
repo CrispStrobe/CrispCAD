@@ -4,6 +4,7 @@
 // hole a true CIRCLE of radius 5 on paper at 1:1), and the exact-edges choice saved with the sheet.
 import {readFileSync} from 'node:fs';
 import {expect,test} from '@playwright/test';
+import {reveal} from './panels.js';
 
 test('an exact assembly sheet dimensions itself and exports SVG and DXF',async({page})=>{
  test.setTimeout(300_000);
@@ -21,7 +22,7 @@ test('an exact assembly sheet dimensions itself and exports SVG and DXF',async({
  await ready();
 
  const open=page.getByRole('button',{name:'Create assembly drawing',exact:true});
- if(!await open.isVisible())await page.getByRole('button',{name:'Objects',exact:true}).click();
+ await reveal(page,open,'Objects');
  await open.click();
  const dialog=page.getByRole('dialog',{name:'Drawing sheet',exact:true});
  const preview=dialog.getByRole('img',{name:'Drawing preview'});
@@ -56,7 +57,7 @@ test('an exact assembly sheet dimensions itself and exports SVG and DXF',async({
  await dialog.getByRole('button',{name:'Save drawing sheet'}).tap();
  await expect(dialog).toBeHidden();
  const saved=page.getByRole('button',{name:/^Drawing: /});
- if(!await saved.isVisible())await page.getByRole('button',{name:'Objects',exact:true}).click();
+ await reveal(page,saved,'Objects');
  await saved.click();
  await expect(dialog.getByRole('checkbox',{name:'Exact edges (B-rep)'})).toBeChecked();
  await expect(preview).toContainText('Edges: exact B-rep (1 body)',{timeout:120_000});

@@ -5,6 +5,7 @@
 // datum is drawn again on reopening.
 import {readFileSync} from 'node:fs';
 import {expect,test} from '@playwright/test';
+import {reveal} from './panels.js';
 
 test('datums and tolerance frames attach to exact faces and are saved with the sheet',async({page})=>{
  test.setTimeout(300_000);
@@ -24,7 +25,7 @@ test('datums and tolerance frames attach to exact faces and are saved with the s
  await ready();
 
  const open=page.getByRole('button',{name:'Create assembly drawing',exact:true});
- if(!await open.isVisible())await page.getByRole('button',{name:'Objects',exact:true}).click();
+ await reveal(page,open,'Objects');
  await open.click();
  const dialog=page.getByRole('dialog',{name:'Drawing sheet',exact:true});
  const preview=dialog.getByRole('img',{name:'Drawing preview'});
@@ -79,7 +80,7 @@ test('datums and tolerance frames attach to exact faces and are saved with the s
  await press(dialog.getByRole('button',{name:'Save drawing sheet'}));
  await expect(dialog).toBeHidden();
  const saved=page.getByRole('button',{name:/^Drawing: /});
- if(!await saved.isVisible())await page.getByRole('button',{name:'Objects',exact:true}).click();
+ await reveal(page,saved,'Objects');
  await saved.click();
  await expect(preview).toContainText('Edges: exact B-rep (1 body)',{timeout:120_000});
  await expect(preview.locator('text').filter({hasText:/^A$/})).toHaveCount(1);

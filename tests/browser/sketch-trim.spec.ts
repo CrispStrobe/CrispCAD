@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {expect,test} from '@playwright/test';
+import {reveal} from './panels.js';
 
 test('pick a trim line and shorten an arc without flattening it',async({page,hasTouch})=>{
  const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click();
@@ -50,7 +51,7 @@ test('pick a trim line and shorten an arc without flattening it',async({page,has
  await expect(dialog).toBeHidden();
  await ready();
  const edit=page.getByRole('button',{name:'Edit sketch & extrusion'});
- if(!await edit.isVisible())await press(page.getByRole('button',{name:'Properties',exact:true}));
+ await reveal(page,edit,'Properties');
  await press(edit);
  await expect(points).toHaveValue(new RegExp(String(bulge)));
  await press(dialog.getByRole('button',{name:'Close sketch'}));

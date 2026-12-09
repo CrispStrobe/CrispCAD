@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {expect,test} from '@playwright/test';
+import {reveal} from './panels.js';
 
 test('draw an outline on the 2D grid, save it, and extrude it later',async({page,hasTouch})=>{
   const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click();
@@ -24,7 +25,7 @@ test('draw an outline on the 2D grid, save it, and extrude it later',async({page
   await expect(sketch).toBeHidden();
   await expect(page.getByTestId('object-name')).toHaveCount(0);
   const saved=page.getByRole('button',{name:'Edit sketch: Drawn bracket',exact:true});
-  if(!await saved.isVisible())await press(page.getByRole('button',{name:'Objects',exact:true}));
+  await reveal(page,saved,'Objects');
   await press(saved);
   await expect(outline).toHaveValue('0, 0\n30, 0\n30, 15\n10, 15\n10, 25\n0, 25');
   await press(sketch.getByRole('button',{name:'Close sketch'}));

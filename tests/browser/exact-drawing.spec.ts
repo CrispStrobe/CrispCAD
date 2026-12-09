@@ -4,6 +4,7 @@
 // sheet names its edge source and adds the isometric view and exact measures, the PDF draws Bézier
 // arcs, and switching back draws the mesh projection again.
 import {expect,test} from '@playwright/test';
+import {reveal} from './panels.js';
 
 test('an assembly sheet switches to exact B-rep edges and exports them',async({page})=>{
  test.setTimeout(300_000);
@@ -22,7 +23,7 @@ test('an assembly sheet switches to exact B-rep edges and exports them',async({p
  await ready();
 
  const open=page.getByRole('button',{name:'Create assembly drawing',exact:true});
- if(!await open.isVisible())await page.getByRole('button',{name:'Objects',exact:true}).click();
+ await reveal(page,open,'Objects');
  await open.click();
  const dialog=page.getByRole('dialog',{name:'Drawing sheet',exact:true});
  const preview=dialog.getByRole('img',{name:'Drawing preview'});

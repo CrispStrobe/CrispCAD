@@ -1,5 +1,6 @@
 import {addShape,clickTool,restoreIteration} from './ui.js';
 import {expect,test} from '@playwright/test';
+import {reveal} from './panels.js';
 test('named dimensions drive geometry, survive reload, reject cycles and restore through history',async({page})=>{
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto('/');const editor=page.locator('#cad-root');const ready=()=>expect(editor).toHaveAttribute('data-state','ready');await ready();
@@ -19,7 +20,7 @@ test('named dimensions drive geometry, survive reload, reject cycles and restore
   await panel.getByRole('button',{name:'Apply parameters',exact:true}).click();await expect(panel.getByRole('status',{name:'Parameter status'})).toContainText('Parameters applied');await ready();
   await page.screenshot({path:`test-results/parameters-${test.info().project.name}.png`,fullPage:true});
   await panel.getByRole('button',{name:'Close parameters',exact:true}).click();
-  const width=page.getByLabel('Width (mm)',{exact:true});if(!await width.isVisible())await page.getByRole('button',{name:'Properties',exact:true}).click();
+  const width=page.getByLabel('Width (mm)',{exact:true});await reveal(page,width,'Properties');
   await expect(width).toHaveValue('60');await expect(width).toBeDisabled();
   await page.getByRole('button',{name:'Undo',exact:true}).click();await ready();await expect(width).toHaveValue('40');
   await page.reload();await ready();
