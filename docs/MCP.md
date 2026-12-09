@@ -170,7 +170,9 @@ use); `exact:false` skips the kernel. FDM: wall thickness (2 × `nozzleMm`, or `
 diameter (`minHoleMm`, 2), and the printability screen's overhangs, orientation and bed fit. CNC:
 internal corner radius against `toolDiameterMm` (6) along `approachAxes` (`["+z"]`), undercuts
 (`maxUndercutAreaMm2`, 1), wall thickness (`minWallMm`, 0.8), pocket depth against
-`maxPocketDepthRatio` (4) tool diameters, pocket width against the tool diameter, floor fillets against standard bull-nose
+`maxPocketDepthRatio` (4) tool diameters, pocket width against the tool diameter, round holes per tool (drilled below the tool
+diameter: at least `minDrillMm` (1), a standard drill size, at most 10 × as deep as wide; milled
+above; along a tool axis), floor fillets against standard bull-nose
 corner radii and the tool's ball-nose radius, and internal corners that need dogbones (their suggested
 centres and circles with `dogbones:true`). Molding (injection moulding along `pullAxis`, `+z`): draft
 angle (`minDraftDeg`, 1), undercuts that release toward neither mould half, minimum wall

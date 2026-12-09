@@ -1714,7 +1714,8 @@ MCP/CLI test lists the two new CNC rows. Browser: `manufacturing.spec.ts` (ipad)
 Suggest dogbones, marks a dogbone in the 3D view and runs moulding.
 
 Left open: pocket width against the tool and floor-to-wall radii against standard tools (**done
-2026-12-09**, `cnc.pocket-width` and `cnc.floor-radius`, see task 9), minimum hole size per tool for CNC, chamfer widths on cone rings and bevels
+2026-12-09**, `cnc.pocket-width` and `cnc.floor-radius`, see task 9), minimum hole size per tool for CNC (**done
+2026-12-09**, `cnc.holes`), chamfer widths on cone rings and bevels
 that are not strips, ribs and bosses for moulding (rib thickness against the wall, boss walls),
 gates, parting-line choice (the pull axis is given, not found), bridges on the exact body, a
 saved per-document process, laser kerf and part size against the bed. (The sheet-metal checks
@@ -2359,7 +2360,12 @@ pocket floor. It passes when it is a standard bull-nose corner radius (`STANDARD
 0.2 to 6 mm) up to the tool's half diameter, or exactly that (the tool's ball-nose), and warns
 otherwise: larger than the tool's ball-nose (a larger ball-nose or 3D finishing) or not a standard
 radius (a special tool). The pocket width is now measured wall to wall above floor fillets. Tests
-`tests/manufacturing-floor-radius.test.ts`); minimum hole size per tool; ribs and bosses for moulding. Analysis only (no document
+`tests/manufacturing-floor-radius.test.ts`); minimum hole size per tool (**done 2026-12-09**: `cnc.holes`. A
+full concave cylinder along a tool axis narrower than the end mill is drilled, a wider one milled
+round. Drilled holes fail below the new setting `minDrillMm` (1 mm; `--min-drill`, "Smallest drill
+(mm)" in the CNC fieldset, MCP `minDrillMm`) and warn when not a standard metric drill size (0.1 mm
+steps to Ø13, 0.5 mm above) or deeper than 10 × their diameter; a hole along no tool axis warns
+that it needs another setup. Tests `tests/manufacturing-cnc-holes.test.ts`); ribs and bosses for moulding. Analysis only (no document
 version) unless a saved per-document process is added. Done per check: a row in the checks panel,
 the `check` command, MCP and CLI, German, unit tests and the `manufacturing.spec.ts` walkthrough.
 

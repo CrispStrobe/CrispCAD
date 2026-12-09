@@ -81,6 +81,11 @@ test('checks a milled pocket for CNC on the mesh and on the exact B-rep and mark
  await expect(body.locator('dd[data-check="cnc.pocket-width"]')).toContainText('the narrowest 30 mm');
  await expect(body.locator('dd[data-check="cnc.floor-radius"]')).toHaveAttribute('data-status','pass');
  await expect(body.locator('dd[data-check="cnc.floor-radius"]')).toContainText('No floor fillets in the pockets');
+ await expect(body.locator('dd[data-check="cnc.holes"]')).toHaveAttribute('data-status','pass');
+ await expect(body.locator('dd[data-check="cnc.holes"]')).toContainText('No round holes.');
+ const drill=dialog.getByLabel('Smallest drill (mm)',{exact:true});
+ await expect(drill).toHaveValue('1');
+ expect((await drill.boundingBox())!.height).toBeGreaterThanOrEqual(44);
  await dogbones.locator('button.manufacturing-finding').first().tap();
  await expect(bar).toContainText('Dogbones');
  await expect(page.locator('canvas[data-finding]')).toHaveCount(1);

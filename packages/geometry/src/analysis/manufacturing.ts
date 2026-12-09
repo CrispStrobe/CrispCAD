@@ -824,6 +824,37 @@ function floorRadiusCheck(m:ExactModel,s:ManufacturingSettings):ManufacturingChe
  return check('cnc.floor-radius',label,'exact','pass',t`${list.length} floor fillets (${radii}), each a standard bull-nose corner or the Ø${mm(D)} ball-nose.`,[],extra);
 }
 
+/**
+ * Holes per tool (CNC): a round hole along a tool axis narrower than the end mill is drilled, a
+ * wider one is milled round with the end mill. A hole below the smallest drill (`minDrillMm`) fails.
+ * A drilled hole warns when it is not a standard metric drill size (0.1 mm steps up to Ø13, 0.5 mm
+ * above) or deeper than 10 × its diameter (peck drilling or a long drill); a hole along no tool axis
+ * warns that it needs another setup.
+ */
+function cncHoleCheck(m:ExactModel,s:ManufacturingSettings):ManufacturingCheck{
+ const label=t('Hole size'),D=s.toolDiameterMm,min=s.minDrillMm,axes=axisVectors(s.approachAxes);
+ const bores=m.cylinders.filter(g=>g.concave&&g.full);
+ const extra={limit:min,unit:'mm' as const};
+ if(!bores.length)return check('cnc.holes',label,'exact','pass',t('No round holes.'),[],extra);
+ const fails:ManufacturingFinding[]=[],warns:ManufacturingFinding[]=[];
+ let drilled=0,milled=0;
+ const finding=(g:CylinderGroup,text:string):ManufacturingFinding=>({text,value:2*g.radius,location:location(faceCentre(m,g.faces)),faces:g.faces,mark:faceMark(m,g.faces)});
+ for(const g of [...bores].sort((a,b)=>a.radius-b.radius)){
+  const d=2*g.radius,depth=g.hMax-g.hMin;
+  if(!axes.some(a=>Math.abs(dot(g.direction,a))>PARALLEL)){warns.push(finding(g,t`Hole Ø${mm(d)} along no tool axis (${s.approachAxes.join(', ')}): another setup`));continue;}
+  if(d>=D-RADIUS_TOLERANCE){milled++;continue;}
+  drilled++;
+  if(d<min-RADIUS_TOLERANCE){fails.push(finding(g,t`Hole Ø${mm(d)} below the smallest drill Ø${mm(min)}`));continue;}
+  const step=d<=13?.1:.5,standard=Math.round(d/step)*step;
+  if(Math.abs(d-standard)>1e-3)warns.push(finding(g,t`Hole Ø${mm(d)} is not a standard drill size (nearest Ø${mm(standard)}): a special drill or a reamer`));
+  if(depth>10*d+RADIUS_TOLERANCE)warns.push(finding(g,t`Hole Ø${mm(d)} is ${mm(depth)} mm deep, ${mm(depth/d)} × its diameter: peck drilling or a long drill`));
+ }
+ const smallest=Math.min(...bores.map(g=>2*g.radius)),findings=[...fails,...warns];
+ if(fails.length)return check('cnc.holes',label,'exact','fail',t`${fails.length} of ${bores.length} round holes below the smallest drill Ø${mm(min)} (smallest Ø${mm(smallest)}); enlarge them, or make them another way.`,findings,{...extra,value:smallest});
+ if(warns.length)return check('cnc.holes',label,'exact','warn',t`${warns.length} holes need another setup, a special drill or a long drill (${bores.length} round holes, the smallest Ø${mm(smallest)}).`,findings,{...extra,value:smallest});
+ return check('cnc.holes',label,'exact','pass',t`${bores.length} round holes: ${drilled} drilled, ${milled} milled with the Ø${mm(D)} end mill; the smallest Ø${mm(smallest)}.`,[],{...extra,value:smallest});
+}
+
 /** Surface no setup reaches: facing away from every approach axis, or under material along it. */
 function undercutCheck(s:Surface,settings:ManufacturingSettings,model?:ExactModel,mould=false):ManufacturingCheck{
  const label=t('Undercuts'),geometry:ManufacturingGeometry=model?'exact':'mesh';
@@ -1230,6 +1261,7 @@ export function checkManufacturing(input:ManufacturingInput,options:Partial<Manu
    checks.push(model?pocketDepthCheck(model,settings):notChecked('cnc.pocket-depth',t('Pocket depth'),'mesh',t('Pocket floors and walls need the exact B-rep.')));
    checks.push(model?pocketWidthCheck(model,settings):notChecked('cnc.pocket-width',t('Pocket width'),'mesh',t('Pocket floors and walls need the exact B-rep.')));
    checks.push(model?floorRadiusCheck(model,settings):notChecked('cnc.floor-radius',t('Floor fillets'),'mesh',t('Pocket floors and walls need the exact B-rep.')));
+   checks.push(model?cncHoleCheck(model,settings):notChecked('cnc.holes',t('Hole size'),'mesh',t('Hole diameters need the exact B-rep.')));
    checks.push(model?dogboneCheck(model,settings):notChecked('cnc.dogbones',t('Dogbones'),'mesh',t('Corner radii need the exact B-rep; the mesh check lists sharp internal corners.')));
    checks.push(undercutCheck(surface,settings,model));
    checks.push(wallCheck('cnc.min-wall',t('Minimum wall thickness'),surface,settings.minWallMm??.8,model));

@@ -61,12 +61,14 @@ export interface ManufacturingSettings {
   * outside of its bend) at least `minFlangeThicknesses` × the thickness. */
  readonly minBendRadiusRatio:number;
  readonly minFlangeThicknesses:number;
+ /** CNC: the smallest drill (mm); a round hole below it fails. */
+ readonly minDrillMm:number;
 }
 
 export const DEFAULT_MANUFACTURING_SETTINGS:Readonly<ManufacturingSettings>=Object.freeze({
  process:'cnc',exact:true,nozzleMm:.4,minHoleMm:2,maxOverhangDeg:45,maxBridgeMm:10,bedSizeMm:Object.freeze({x:220,y:220,z:250}),
  toolDiameterMm:6,approachAxes:Object.freeze(['+z']) as readonly ApproachAxis[],maxUndercutAreaMm2:1,maxPocketDepthRatio:4,dogbones:false,
- pullAxis:'+z',minDraftDeg:1,wallVariation:.4,edgeBreak:'none',minBendRadiusRatio:1,minFlangeThicknesses:4,
+ pullAxis:'+z',minDraftDeg:1,wallVariation:.4,edgeBreak:'none',minBendRadiusRatio:1,minFlangeThicknesses:4,minDrillMm:1,
 });
 
 const positive=(value:unknown,max=1e5)=>typeof value==='number'&&Number.isFinite(value)&&value>0&&value<=max;
@@ -75,7 +77,7 @@ export function resolveManufacturingSettings(input:Partial<ManufacturingSettings
  const d=DEFAULT_MANUFACTURING_SETTINGS;
  const s={...d,...Object.fromEntries(Object.entries(input).filter(([,v])=>v!==undefined)),bedSizeMm:{...d.bedSizeMm,...input.bedSizeMm}} as ManufacturingSettings;
  if(!MANUFACTURING_PROCESSES.includes(s.process))throw new RangeError(t('Choose the process fdm, cnc, laser, molding or sheet-metal.'));
- for(const [key,value] of [['nozzleMm',s.nozzleMm],['minHoleMm',s.minHoleMm],['maxBridgeMm',s.maxBridgeMm],['toolDiameterMm',s.toolDiameterMm],['bedSizeMm.x',s.bedSizeMm.x],['bedSizeMm.y',s.bedSizeMm.y],['bedSizeMm.z',s.bedSizeMm.z]] as const)
+ for(const [key,value] of [['nozzleMm',s.nozzleMm],['minHoleMm',s.minHoleMm],['maxBridgeMm',s.maxBridgeMm],['toolDiameterMm',s.toolDiameterMm],['minDrillMm',s.minDrillMm],['bedSizeMm.x',s.bedSizeMm.x],['bedSizeMm.y',s.bedSizeMm.y],['bedSizeMm.z',s.bedSizeMm.z]] as const)
   if(!positive(value))throw new RangeError(t`${key} must be a positive number of millimetres.`);
  for(const [key,value] of [['minWallMm',s.minWallMm],['maxWallMm',s.maxWallMm],['minRadiusMm',s.minRadiusMm],['maxRadiusMm',s.maxRadiusMm]] as const)
   if(value!==undefined&&!positive(value))throw new RangeError(t`${key} must be a positive number of millimetres.`);
@@ -156,7 +158,7 @@ export const processLabel=(process:ManufacturingProcess)=>process==='fdm'?t('FDM
 
 const quote=(value:string)=>/^[A-Za-z0-9_-]+$/.test(value)?value:'"'+value.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
 const formatNumber=(value:number)=>String(Number(value.toPrecision(12))+0);
-const usage=()=>t('Usage: check fdm|cnc|laser|molding|sheet-metal [all|"name"|id ...] [--tool <mm>] [--axes +z,+x] [--depth-ratio <n>] [--dogbones] [--pull +z] [--draft <deg>] [--min-wall <mm>] [--max-wall <mm>] [--variation <fraction>] [--nozzle <mm>] [--min-hole <mm>] [--min-radius <mm>] [--max-radius <mm>] [--edge-break none|external|internal|all] [--bend-ratio <n>] [--flange <n>] [--mesh].');
+const usage=()=>t('Usage: check fdm|cnc|laser|molding|sheet-metal [all|"name"|id ...] [--tool <mm>] [--axes +z,+x] [--depth-ratio <n>] [--dogbones] [--pull +z] [--draft <deg>] [--min-wall <mm>] [--max-wall <mm>] [--variation <fraction>] [--nozzle <mm>] [--min-hole <mm>] [--min-drill <mm>] [--min-radius <mm>] [--max-radius <mm>] [--edge-break none|external|internal|all] [--bend-ratio <n>] [--flange <n>] [--mesh].');
 
 /**
  * `check <process> [targets] [options]`: the bodies (IDs or exact names, `all`, or without
@@ -178,6 +180,7 @@ export function parseManufacturingCommand(session:CadSession,tail:string):{bodie
   else if(flag==='--nozzle')given.nozzleMm=commandNumber(value(++i));
   else if(flag==='--min-wall')given.minWallMm=commandNumber(value(++i));
   else if(flag==='--min-hole')given.minHoleMm=commandNumber(value(++i));
+  else if(flag==='--min-drill')given.minDrillMm=commandNumber(value(++i));
   else if(flag==='--min-radius')given.minRadiusMm=commandNumber(value(++i));
   else if(flag==='--max-radius')given.maxRadiusMm=commandNumber(value(++i));
   else if(flag==='--edge-break')given.edgeBreak=value(++i).toLowerCase() as EdgeBreakRule;
@@ -227,6 +230,7 @@ export function parseManufacturingCommand(session:CadSession,tail:string):{bodie
  if(settings.edgeBreak!==d.edgeBreak)options.push(`--edge-break ${settings.edgeBreak}`);
  if(settings.minBendRadiusRatio!==d.minBendRadiusRatio)options.push(`--bend-ratio ${formatNumber(settings.minBendRadiusRatio)}`);
  if(settings.minFlangeThicknesses!==d.minFlangeThicknesses)options.push(`--flange ${formatNumber(settings.minFlangeThicknesses)}`);
+ if(settings.minDrillMm!==d.minDrillMm)options.push(`--min-drill ${formatNumber(settings.minDrillMm)}`);
  return {bodies,settings,invocation:['check',process,bodies.length?bodies.map(quote).join(' '):'all',...options].join(' ')};
 }
 

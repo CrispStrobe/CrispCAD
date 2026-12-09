@@ -53,6 +53,7 @@ export function mountManufacturingPanel(shell:HTMLElement,viewHost:HTMLElement,h
  for(const axis of APPROACH_AXES){const wrap=el('label'),input=el('input');input.type='checkbox';input.checked=d.approachAxes.includes(axis);input.setAttribute('aria-label',t`Tool from ${axis}`);wrap.append(input,document.createTextNode(' '+axis));axesWrap.append(wrap);axes.set(axis,input);}
  cnc.append(axesWrap);
  const depthRatio=numberField(cnc,'Deepest pocket (× tool diameter)',d.maxPocketDepthRatio,.5);
+ const minDrill=numberField(cnc,'Smallest drill (mm)',d.minDrillMm,.1);
  const dogboneWrap=el('label','manufacturing-toggle'),dogbones=el('input');dogbones.type='checkbox';dogbones.checked=d.dogbones;
  dogbones.setAttribute('aria-label',t('Suggest dogbones'));
  dogboneWrap.append(dogbones,document.createTextNode(' '+t('Suggest dogbones')));
@@ -98,7 +99,7 @@ export function mountManufacturingPanel(shell:HTMLElement,viewHost:HTMLElement,h
   process:process.value as ManufacturingProcess,exact:exact.checked,
   nozzleMm:Number(nozzle.value),minHoleMm:Number(minHole.value),toolDiameterMm:Number(tool.value),
   approachAxes:APPROACH_AXES.filter(axis=>axes.get(axis)!.checked),
-  maxPocketDepthRatio:Number(depthRatio.value),dogbones:dogbones.checked,
+  maxPocketDepthRatio:Number(depthRatio.value),minDrillMm:Number(minDrill.value),dogbones:dogbones.checked,
   pullAxis:pull.value as ApproachAxis,minDraftDeg:Number(draft.value),wallVariation:Number(variation.value)/100,
   minBendRadiusRatio:Number(bendRatio.value),minFlangeThicknesses:Number(flange.value),
   ...(process.value==='molding'&&optional(moldWall)!==undefined?{minWallMm:optional(moldWall)}:{}),
