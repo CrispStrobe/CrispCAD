@@ -48,7 +48,7 @@ export interface ExactCommandRequest {
 /** One body of an imported STEP file, as the exact kernel read and stored it. */
 export type ImportedExactBodyReport={readonly name:string;readonly color:string|null;
  /** Where the body sits in the file's product structure (top product first), or null when the
-  * kernel could not match it (exact kernel 0.1.11; absent from older kernels). */
+  * kernel could not match it (exact kernel 0.1.11 and later; absent from older kernels). */
  readonly occurrence?:readonly StepImportOccurrence[]|null}&(
  |{readonly body:Omit<ExactBodyData,'origin'>;readonly copyOf?:undefined}
  /** A placed copy of the earlier body `source` (exact kernel 0.1.12): no B-rep of its own; it is

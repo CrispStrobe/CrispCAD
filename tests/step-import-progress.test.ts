@@ -38,7 +38,10 @@ describe('STEP import progress',()=>{
   expect(seen.slice(1)).toEqual(Array.from({length:24},(_,done)=>({phase:'body',done,total:23})));
   const plain=runExactRequest(exact,{operation:'import-step',document:createCadSession().state.document,bodies:[],step:{name:'mpm.step',bytes}},0,{limits:EXACT_LIMITS_TABLET});
   if(plain.operation!=='import-step')throw new Error('unexpected');
-  expect(plain.bodies.map(b=>b.body.measures)).toEqual(result.bodies.map(b=>b.body.measures));
+  // Copies of repeated parts (exact kernel 0.1.12) carry their placement instead of a body.
+  const summary=(bodies:typeof plain.bodies)=>bodies.map(b=>b.body?b.body.measures:b.copyOf);
+  expect(summary(plain.bodies)).toEqual(summary(result.bodies));
+  expect(result.bodies.filter(b=>b.copyOf)).toHaveLength(3);
  },120_000);
 
  it('reaches the exact activity while the request is still running, and clears with it',async()=>{

@@ -6,10 +6,10 @@ from `experiments/exact-kernel` on 2026-11-25).
 
 Runtime dependencies:
 - `@brickwright/cad-core` 0.1.0 (this repository, BSD-3-Clause).
-- `@crispcad/exact-kernel` 0.1.11 from the CrispCAD kernel lab
-  (https://github.com/CrispStrobe/crispcad-kernel-lab, release `exact-kernel-v0.1.11`,
-  tarball `crispcad-exact-kernel-0.1.11.tgz`, SHA-256
-  24ce04fc2ffe88f9ed6360ed5779588f39d24a05d22c1af42e773c4a28ea6716), declared
+- `@crispcad/exact-kernel` 0.1.12 from the CrispCAD kernel lab
+  (https://github.com/CrispStrobe/crispcad-kernel-lab, release `exact-kernel-v0.1.12`,
+  tarball `crispcad-exact-kernel-0.1.12.tgz`, SHA-256
+  2586383f7c6ac6fe123db45ab8f3ef197503ba79c4d11f0990086b739699f03c), declared
   `MIT AND Apache-2.0`, copyright CrispCAD contributors. It has no runtime dependencies.
   Its `dist/` prebundles:
   - smlibwasm 0.6.2 (`@classcad/smlibwasm`), MIT, copyright 2026 AWV Informatik AG,

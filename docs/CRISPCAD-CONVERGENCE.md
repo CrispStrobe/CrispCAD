@@ -342,10 +342,19 @@ Product entry additionally needs:
 
 ### Phase 2b: move the exact kernel into the lab as a package. **Done 2026-11-25**
 
-Release: [`exact-kernel-v0.1.11`](https://github.com/CrispStrobe/crispcad-kernel-lab/releases/tag/exact-kernel-v0.1.11)
-of the kernel lab, tarball `crispcad-exact-kernel-0.1.11.tgz`, SHA-256
-`24ce04fc2ffe88f9ed6360ed5779588f39d24a05d22c1af42e773c4a28ea6716`, integrity
-`sha512-q5+he8RO8MJFTJiaAQ+glgthncnvUh3wmNmeVw9IlBSMJqlin1TdUf55nH4Pf6fvpcCaAaliR2bnRdsbLzUSuw==`.
+Release: [`exact-kernel-v0.1.12`](https://github.com/CrispStrobe/crispcad-kernel-lab/releases/tag/exact-kernel-v0.1.12)
+of the kernel lab, tarball `crispcad-exact-kernel-0.1.12.tgz`, SHA-256
+`2586383f7c6ac6fe123db45ab8f3ef197503ba79c4d11f0990086b739699f03c`, integrity
+`sha512-hpWfkHMOnJnhVNoUVkAwPWnK5s4AjKbfjRtnWudn211WXDqHG1WHoBQNQRRm2UMFnFVvTNXciOFlUZTKr3dCBg==`.
+
+0.1.12 replaced 0.1.11 (SHA-256 `24ce04fc…ea6716`) on 2026-12-09 (lab `develop` 47bed0b93). Its
+`importStepBodies` marks the further occurrences of a repeated part (`instanceOf`, `placement`),
+and `exportStep` bodies with a `placement` are written as an assembly (handoff task 8). It also
+ships `step-structure.d.ts`, which 0.1.11's types imported but its tarball lacked. Built from the
+smlibwasm source build (Emscripten 6.0.12; all 119 files identical to the pins and to npm), 161
+package tests, licence test green. Recorded commands carry kernel 0.1.12; 0.1.11 recordings replay
+as stale, as designed. The lab's agent instructions now name this GitHub release as the one thing
+the lab publishes.
 
 0.1.11 replaced 0.1.10 (SHA-256 `ffe86ae0…9b7d`) on 2026-11-27 (lab `develop` df3498a8c). Its
 `importStepBodies` reports the file's product structure: each body's `occurrence` (products and
@@ -2319,25 +2328,20 @@ stored once per occurrence. In the lab, return each occurrence's placement toget
 part id (a new kernel release); in CrispCAD, import one body per part and an `instance` node
 (version 51) per further occurrence. Done when a STEP file with a repeated part opens with one
 body and linked instances, and its exported STEP matches the original's product structure.
-**Built 2026-12-09, waiting for the kernel release.** Lab `develop` bc07094e6 (`@crispcad/exact-kernel`
-0.1.12): `importStepBodies` gives each further occurrence of a repeated solid `instanceOf` and a
+**Done 2026-12-09.** Kernel release `exact-kernel-v0.1.12` (lab `develop` 47bed0b93): `importStepBodies` gives each further occurrence of a repeated solid `instanceOf` and a
 rigid `placement`, fitted to the vertices and centroid and kept only when every vertex, the
 volume, the centroid and the inertia tensor agree (a mirror image stays a body of its own);
 `exportStep` bodies with a `placement` are written as an assembly, one product per solid and one
 named, placed occurrence per body. It also ships the `step-structure.d.ts` that 0.1.11's types
 import but its tarball lacked. Fusion files: Feather RP2040 58 bodies in 24 parts, Metro Mini 55
-in 42, MPM3610 23 in 20, SO-100 arm 19 in 15, no refusals. In CrispCAD (branch
-`work/step-instances`): a copy is neither stored nor meshed; it becomes an `instance` node of the
+in 42, MPM3610 23 in 20, SO-100 arm 19 in 15, no refusals. In CrispCAD: a copy is neither stored nor meshed; it becomes an `instance` node of the
 first occurrence at the kernel's placement (version 51; Euler angles from the rotation matrix);
 `export step` of a part and its instances passes the part's solid with each instance's relative
 placement, so the file is an assembly again, and bodies that touch are then not refused (they are
 separate products). Tests: `tests/step-import-instances.test.ts` (import, export round trip of
 products, occurrence names and copies, German), `tests/assembly.test.ts` (MPM3610 now version 51
-with 3 instances), `tests/browser/step-import-instances.spec.ts` (iPad). To finish: publish the
-release (`sh packages/exact-kernel/scripts/release.sh`, which builds smlibwasm from source with
-Emscripten 6.0.12), pin its tarball in `packages/exact/package.json` and the lock, update
-`tests/exact-backend.test.ts`, both NOTICE files and the About dialog, merge to `main`, sync
-BrickWright. Recorded exact commands from 0.1.11 then replay as stale, as with every kernel bump.
+with 3 instances), `tests/step-import-progress.test.ts`, `tests/browser/step-import-instances.spec.ts`
+(iPad). Recorded exact commands from 0.1.11 replay as stale, as with every kernel bump.
 
 **Task 9. Manufacturing gaps.**
 In order of use: sheet-metal checks (**done 2026-12-09**, see "Bent sheet metal": bend radius,
