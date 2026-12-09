@@ -101,6 +101,16 @@ test('groups, suppression, configurations, exploded view and mechanism check of 
  await press(dialog.getByRole('button',{name:'Check mechanism'}));
  await expect(dialog.locator('.assembly-results')).toContainText('No collisions at any sampled pose.',{timeout:180_000});
  await expect(dialog.locator('.assembly-results')).toContainText('4 gears turned through meshes');
+ await expect(dialog.locator('.assembly-results .mechanism-note')).toHaveCount(0);
+ // A whole turn in two steps turns each planet 180° between samples: the panel warns.
+ await dialog.getByRole('spinbutton',{name:'To'}).fill('360');
+ await dialog.getByRole('spinbutton',{name:'Steps'}).fill('2');
+ await press(dialog.getByRole('button',{name:'Check mechanism'}));
+ await expect(dialog.locator('.assembly-results .mechanism-note').first()).toContainText('turns 180° between samples, so a collision can fall between them; use more steps.',{timeout:180_000});
+ await dialog.getByRole('spinbutton',{name:'To'}).fill('30');
+ await dialog.getByRole('spinbutton',{name:'Steps'}).fill('3');
+ await press(dialog.getByRole('button',{name:'Check mechanism'}));
+ await expect(dialog.locator('.assembly-results .mechanism-note')).toHaveCount(0,{timeout:180_000});
  // The pose on the slider: the sun turned, the coupled gears with it.
  await press(dialog.getByRole('button',{name:'Move on a slider'}));
  await bar.getByRole('slider',{name:'Explosion'}).fill('500');

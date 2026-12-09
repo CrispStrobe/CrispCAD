@@ -391,7 +391,9 @@ export function jointedPairs(doc:CadDocument):Set<string>{
 export const pairKey=(a:string,b:string)=>a<b?`${a}|${b}`:`${b}|${a}`;
 
 /** What a mechanism check reports (computed in the geometry package with Manifold). */
-export interface MechanismCollision {a:string;b:string;aName:string;bName:string;firstAt:number;lastAt:number;poses:number;maxVolumeMm3:number;atRest:boolean}
+export interface MechanismCollision {a:string;b:string;aName:string;bName:string;firstAt:number;lastAt:number;poses:number;maxVolumeMm3:number;atRest:boolean;
+ /** The separate stretches of the sweep where the pair overlaps, their ends refined between samples. */
+ stretches?:{from:number;to:number}[]}
 export interface MechanismReport {
  joint:string;jointName:string;unit:'deg'|'mm';range:[number,number];samples:number;
  moving:string[];coupled:{joint:string;ratio:number}[];
@@ -401,9 +403,15 @@ export interface MechanismReport {
  /** Jointed pairs left out of the check. */
  skippedPairs:number;
  clear:boolean;
+ /** Where a pair's overlap changed between two samples, the step was bisected this many times; the
+  * contact starts and ends are known to within `resolution` (degrees or mm; 0 when nothing was
+  * refined). `refinementSamples` counts the extra poses measured. */
+ refineRounds?:number;resolution?:number;refinementSamples?:number;
+ /** Gears turned through meshes so far between two samples that a collision can fall between them. */
+ coarse?:{joint:string;name:string;degreesPerStep:number}[];
 }
 export interface MechanismSettings {joint:string;range?:[number,number];steps?:number;clearanceMm?:number;minVolumeMm3?:number}
-export const MECHANISM_LIMITS={maxSteps:720,defaultSteps:36,maxBodies:64} as const;
+export const MECHANISM_LIMITS={maxSteps:720,defaultSteps:36,maxBodies:64,refineRounds:6,maxRefinementSamples:2000,coarseDegrees:45} as const;
 export function sweepValues(range:[number,number],steps:number):number[]{
  const n=Math.max(1,Math.min(MECHANISM_LIMITS.maxSteps,Math.round(steps)));
  if(range[0]===range[1])return [range[0]];
@@ -412,12 +420,22 @@ export function sweepValues(range:[number,number],steps:number):number[]{
  return values.sort((a,b)=>a-b);
 }
 const unitText=(unit:'deg'|'mm',v:number)=>unit==='deg'?`${+v.toFixed(2)}°`:`${+v.toFixed(3)} mm`;
+/** The report's notes on separate collision stretches, the refinement between samples and gears
+ * sampled too coarsely (terminal and assembly panel). */
+export function mechanismNotes(r:MechanismReport):string[]{
+ const lines:string[]=[];
+ for(const c of r.collisions)if((c.stretches?.length??0)>1)lines.push(t`${c.aName} and ${c.bName} collide in ${c.stretches!.length} separate stretches: ${c.stretches!.map(x=>`${unitText(r.unit,x.from)} – ${unitText(r.unit,x.to)}`).join(', ')}.`);
+ if(r.resolution)lines.push(t`Where contact starts and ends between two samples, the step was bisected ${r.refineRounds??0} times: those ends are found to within ${unitText(r.unit,r.resolution)}.`);
+ for(const g of r.coarse??[])lines.push(t`${g.name} turns ${+g.degreesPerStep.toFixed(1)}° between samples, so a collision can fall between them; use more steps.`);
+ return lines;
+}
 /** Terminal text for a mechanism report. */
 export function formatMechanismReport(r:MechanismReport):string{
  const lines=[t`Mechanism check of ${r.jointName}: ${r.samples} poses from ${unitText(r.unit,r.range[0])} to ${unitText(r.unit,r.range[1])}; ${r.moving.length} moving bodies${r.coupled.length?t`, ${r.coupled.length} gears turned through meshes`:''}.`];
  if(r.clear)lines.push(t('No collisions at any sampled pose.'));
  for(const c of r.collisions)lines.push(t`Collision: ${c.aName} and ${c.bName}, ${c.atRest?t('already at rest, '):''}from ${unitText(r.unit,c.firstAt)} to ${unitText(r.unit,c.lastAt)} (${c.poses} poses), up to ${+c.maxVolumeMm3.toFixed(3)} mm³ overlap.`);
  for(const n of r.near)lines.push(t`Closer than the clearance: ${n.aName} and ${n.bName}, ${+n.gapMm.toFixed(3)} mm at ${unitText(r.unit,n.at)}.`);
+ lines.push(...mechanismNotes(r));
  if(r.skippedPairs)lines.push(t`${r.skippedPairs} jointed pairs were not checked against each other.`);
  lines.push(t('Sampled poses only: clearance between samples is not proven.'));
  return lines.join('\n');

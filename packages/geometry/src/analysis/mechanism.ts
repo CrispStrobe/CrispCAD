@@ -3,7 +3,10 @@
 // and measures every pair of bodies at each sampled pose with Manifold, so collisions and
 // interference along the travel are found, not only at rest. Original code; the rules (rest pose
 // kept apart from the sweep, jointed pairs exempt, sampled poses never claimed as continuous proof)
-// follow the kernel lab's mechanism-validation guide.
+// follow the kernel lab's mechanism-validation guide. Bisecting the steps where a pair's overlap
+// changes, and warning when a gear turns too far between samples, follow kernelCAD's swept-overlap
+// refinement (src/kinematic/sweptOverlapRefine.ts, MIT, Copyright (c) 2026 Andrii Shylenko and
+// kernelCAD contributors), reimplemented for this sweep.
 import {MECHANISM_LIMITS,activeRoots,applyMotion,jointedPairs,pairKey,planMechanism,mechanismPose,sweepValues,t} from '@brickwright/cad-core';
 import type {CadDocument,MechanismCollision,MechanismReport,MechanismSettings} from '@brickwright/cad-core';
 import type {BodyMesh,GeometryResult} from '../kernel.js';
@@ -55,13 +58,54 @@ export function checkMechanism(interference:Interference,doc:CadDocument,geometr
  const options={minVolumeMm3:settings.minVolumeMm3??1e-3,...(settings.clearanceMm?{clearanceMm:settings.clearanceMm}:{})};
  // Rest pose: every pair.
  record(0,true,interference(bodies,options),false);
+ // Per sample, the moving pairs that overlap (the rest pose is a sample only if the sweep has it).
+ const overlapping:Set<string>[]=[];
+ const byId=new Map(bodies.map(b=>[b.id,b]));
  for(const value of values){
   signal?.throwIfAborted();
-  if(Math.abs(value)<1e-12)continue;
+  if(Math.abs(value)<1e-12){
+   const at=new Set<string>();for(const c of collisions.values())if(c.atRest&&(movingIds.has(c.a)||movingIds.has(c.b)))at.add(pairKey(c.a,c.b));
+   overlapping.push(at);continue;
+  }
   const pose=mechanismPose(doc,plan,value);
   const posed=bodies.map(b=>{const m=pose.get(b.id);return m?moved(b,m):b;});
-  record(value,false,interference(posed,options),true);
+  const result=interference(posed,options);
+  record(value,false,result,true);
+  overlapping.push(new Set(result.interfering.map(h=>pairKey(h.a,h.b)).filter(k=>!exempt.has(k)&&collisions.has(k)&&(movingIds.has(collisions.get(k)!.a)||movingIds.has(collisions.get(k)!.b)))));
  }
+ // Bisect each step where a pair starts or stops overlapping, measuring that pair alone.
+ const rounds=MECHANISM_LIMITS.refineRounds;let refinementSamples=0,resolution=0;
+ const overlapsAt=(a:string,b:string,value:number)=>{
+  refinementSamples++;
+  const pose=mechanismPose(doc,plan,value),pair=[byId.get(a)!,byId.get(b)!].map(body=>{const m=pose.get(body.id);return m?moved(body,m):body;});
+  const hit=interference(pair,{minVolumeMm3:options.minVolumeMm3}).interfering[0];
+  if(hit){const c=collisions.get(pairKey(a,b));if(c)c.maxVolumeMm3=Math.max(c.maxVolumeMm3,hit.volumeMm3);}
+  return !!hit;
+ };
+ /** The value where the pair's state flips between samples i and i+1: the overlapping end of the final bracket. */
+ const flip=(c:MechanismCollision,i:number)=>{
+  let lo=values[i],hi=values[i+1];const loIn=overlapping[i].has(pairKey(c.a,c.b));
+  if(refinementSamples+rounds>MECHANISM_LIMITS.maxRefinementSamples)return loIn?lo:hi;
+  for(let k=0;k<rounds;k++){signal?.throwIfAborted();const mid=(lo+hi)/2;if(overlapsAt(c.a,c.b,mid)===loIn)lo=mid;else hi=mid;}
+  resolution=Math.max(resolution,hi-lo);
+  return loIn?lo:hi;
+ };
+ for(const c of collisions.values()){
+  const key=pairKey(c.a,c.b),stretches:{from:number;to:number}[]=[];
+  let open:number|undefined;
+  for(let i=0;i<values.length;i++){
+   const inside=overlapping[i]?.has(key)??false;
+   if(inside&&open===undefined)open=i>0?flip(c,i-1):values[i];
+   if(!inside&&open!==undefined){stretches.push({from:open,to:flip(c,i-1)});open=undefined;}
+  }
+  if(open!==undefined)stretches.push({from:open,to:values[values.length-1]});
+  if(!stretches.length)continue;
+  c.stretches=stretches;
+  c.firstAt=Math.min(stretches[0].from,c.atRest?0:Infinity);c.lastAt=Math.max(stretches[stretches.length-1].to,c.atRest?0:-Infinity);
+ }
+ // A gear turned through meshes far between two samples can pass through another body unseen.
+ const step=values.length>1?(plan.range[1]-plan.range[0])/(values.length-1):0;
+ const coarse=plan.unit==='deg'?plan.coupled.map(g=>({joint:g.joint.id,name:names.get(g.joint.bodyB)??g.joint.bodyB,degreesPerStep:Math.abs(g.ratio*step)})).filter(g=>g.degreesPerStep>MECHANISM_LIMITS.coarseDegrees):[];
  const list=[...collisions.values()];
  for(const key of collisions.keys())near.delete(key);
  return {
@@ -69,5 +113,6 @@ export function checkMechanism(interference:Interference,doc:CadDocument,geometr
   unit:plan.unit,range:plan.range,samples:values.length,moving:plan.moving,
   coupled:plan.coupled.map(c=>({joint:c.joint.id,ratio:c.ratio})),
   collisions:list,near:[...near.values()],skippedPairs:skipped,clear:!list.length,
+  refineRounds:rounds,resolution,refinementSamples,coarse,
  };
 }

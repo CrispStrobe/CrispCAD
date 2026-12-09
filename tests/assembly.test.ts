@@ -5,7 +5,7 @@
 // the planetary gear preset.
 import {readFileSync} from 'node:fs';
 import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
-import {activeRoots,configuredDocument,createCadSession,createCommandJournal,createCommandRunner,createDocument,createPlanetaryDocument,documentGeometryKey,explodeOffsets,generateModelSource,groupBodies,identityTransform,parseDocument,planetaryLayout,planMechanism,mechanismPose,applyMotion,runStepImport,serializeDocument,setLocale,stepImportGroups,validateDocument} from '@brickwright/cad-core';
+import {activeRoots,formatMechanismReport,configuredDocument,createCadSession,createCommandJournal,createCommandRunner,createDocument,createPlanetaryDocument,documentGeometryKey,explodeOffsets,generateModelSource,groupBodies,identityTransform,parseDocument,planetaryLayout,planMechanism,mechanismPose,applyMotion,runStepImport,serializeDocument,setLocale,stepImportGroups,validateDocument} from '@brickwright/cad-core';
 import type {AssemblyHost,CadDocument,ExactCommandHost} from '@brickwright/cad-core';
 import {checkMechanism,createGeometryKernel} from '@brickwright/cad-geometry';
 import type {GeometryKernel} from '@brickwright/cad-geometry';
@@ -240,7 +240,10 @@ describe('mechanism check',()=>{
   expect(runner.run('mechanism').output).toMatch(/1\. \[A\] hinge Base – Arm \(0° … 180°\)/);
   const done=await runner.runAsync('mechanism A steps 36');
   expect(done.invocation).toBe('mechanism A steps 36');
-  expect(done.output).toMatch(/Collision: Arm and Stop, from 85° to 95° \(3 poses\)/);
+  // Sampled every 5°, the arm overlaps the stop at 85°, 90° and 95°; bisecting the steps on either
+  // side finds where its edge meets the stop's corner (28 cos θ − 2 sin θ = 2: 81.8° and 98.2°).
+  expect(done.output).toMatch(/Collision: Arm and Stop, from 81\.88° to 98\.13° \(3 poses\)/);
+  expect(done.output).toContain('the step was bisected 6 times: those ends are found to within 0.08°.');
   const report=await assemblyHost().mechanism(s.state.document,{joint:hinge,range:[0,45],steps:9});
   expect(report.clear).toBe(true);
   expect(report.skippedPairs).toBe(1);
@@ -249,6 +252,29 @@ describe('mechanism check',()=>{
   const plan=planMechanism(s.state.document,hinge),pose=mechanismPose(s.state.document,plan,90);
   applyMotion(pose.get(arm)!,[45,0,12]).forEach((v,i)=>expect(v).toBeCloseTo([0,45,12][i],9));
   expect(()=>planMechanism(s.state.document,'nope')).toThrow(/Unknown joint/);
+ });
+ it('reports each separate stretch of a full turn, and warns of a gear turned too far between samples',async()=>{
+  // A bar through the axis meets the stop twice in a turn.
+  const s=createCadSession();
+  const base=s.add({kind:'box',size:[10,10,10]},{name:'Base',transform:{...identityTransform(),position:[0,0,5]}});
+  const bar=s.add({kind:'box',size:[90,4,4]},{name:'Bar',transform:{...identityTransform(),position:[0,0,12]}});
+  s.add({kind:'box',size:[4,4,20]},{name:'Stop',transform:{...identityTransform(),position:[0,30,12]}});
+  const hinge=s.addJoint('hinge',base,bar,[0,0,12],[0,0,1]);
+  const report=await assemblyHost().mechanism(s.state.document,{joint:hinge,steps:72});
+  expect(report.collisions).toHaveLength(1);
+  const stretches=report.collisions[0].stretches!;
+  expect(stretches).toHaveLength(2);
+  expect(stretches[0].from).toBeCloseTo(81.8,0);expect(stretches[0].to).toBeCloseTo(98.2,0);
+  expect(stretches[1].from).toBeCloseTo(261.8,0);expect(stretches[1].to).toBeCloseTo(278.2,0);
+  expect(report.resolution).toBeCloseTo(5/64,9);
+  expect(report.refinementSamples).toBe(4*6);
+  expect(formatMechanismReport(report)).toMatch(/Bar and Stop collide in 2 separate stretches: 81\.\d+° – 98\.\d+°, 261\.\d+° – 278\.\d+°\./);
+  // Four steps of a sun turn the planets 90° each between samples.
+  const doc=createPlanetaryDocument(),sun=doc.joints!.find(j=>doc.nodes[j.bodyB].name==='Sun gear')!;
+  const coarse=await assemblyHost().mechanism(doc,{joint:sun.id,steps:4});
+  expect(coarse.coarse!.map(g=>g.degreesPerStep)).toEqual([90,90,90]);
+  expect(formatMechanismReport(coarse)).toContain('turns 90° between samples, so a collision can fall between them; use more steps.');
+  expect((await assemblyHost().mechanism(doc,{joint:sun.id,steps:24})).coarse).toEqual([]);
  });
  it('refuses closed loops, fixed joints and a slider without limits',()=>{
   const {s,a,b}=boxes();

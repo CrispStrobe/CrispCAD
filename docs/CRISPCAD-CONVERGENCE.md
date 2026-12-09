@@ -1861,7 +1861,15 @@ terminal, MCP and CLI commands:
   than the clearance); the rest pose is checked for every pair, each sweep pose for pairs with a
   moving body. Pairs a joint connects are exempt unless the joint sets `collideConnected`. A
   collision in the dialog shows that pose on the slider bar; **Move on a slider** poses the joint
-  by hand. Read-only.
+  by hand. Read-only. **Refined between samples (2026-12-09, from kernelCAD upstream's swept-overlap refinement,
+  `src/kinematic/sweptOverlapRefine.ts`, issues #1680/#1965/#1986, reimplemented):** where a pair
+  starts or stops overlapping between two samples the step is bisected 6 times measuring that pair
+  alone, so the first and last values and each separate overlap stretch (`stretches`) are found to
+  within the reported `resolution` (a 5° step: 0.08°; at most 2,000 extra poses). Gears turned
+  through meshes more than 45° between samples are listed (`coarse`) with a warning to use more
+  steps, in the terminal and the dialog. Tests in `tests/assembly.test.ts` (the arm meets the stop
+  at 81.88°, as its geometry gives; two stretches of a full turn; the coarse planets) and
+  `tests/browser/assembly.spec.ts`.
 - **Planetary gear set.** `planetary [sun 12] [planet 12] [planets 3] [module 2] [width 6]
   [backlash 0.2]` (palette, Assemblies menu, the Mechanism tab of an empty design) inserts sun,
   planets and an internal ring gear as editable CAD Script gears (the ported involute profiles,
