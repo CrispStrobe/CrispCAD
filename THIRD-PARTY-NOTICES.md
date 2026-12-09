@@ -30,8 +30,8 @@ Adapted kernelCAD source (MIT):
   `src/kernel/import/dxfBinary.ts`, `dxfSplineFit.ts`, `dxfHatch.ts` and `dxfInsert.ts` at
   7c53fcde2 (same licence and copyright header; each file states what was modified);
   tests/sketch-dxf-entities.test.ts adapts cases from that revision's `importDxf.test.ts`
-are copied from w1ne/kernelCAD-web commit 964fa6cfe94ecf16c2c44b94770846ae23665d82
-with their SPDX/copyright headers retained; each file states what was modified
+Unless a line above names another revision, these are copied from w1ne/kernelCAD-web commit
+964fa6cfe94ecf16c2c44b94770846ae23665d82 with their SPDX/copyright headers retained; each file states what was modified
 (import paths, local types and, for spurGear.ts, a local error renderer). They do
 not depend on OpenCASCADE, replicad or any kernelCAD runtime. The kernelCAD name is
 not used for any Brickwright product (see upstream TRADEMARKS.md). Licence text:
