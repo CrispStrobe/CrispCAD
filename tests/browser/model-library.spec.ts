@@ -179,7 +179,7 @@ for(let group=0;group<29;group++)test(`reviewed dependency-complete external sou
  for(const asset of assets.slice(group*4,group*4+4)){
   const dialog=await open(page);
   await dialog.getByLabel('Search models').fill(asset.title);
-  await dialog.getByRole('button',{name:`${asset.title} · MIT`,exact:true}).click();
+  await dialog.getByRole('button',{name:`${asset.title} · ${asset.licence.spdx}`,exact:true}).click();
   expect(await dialog.getByRole('textbox',{name:'Licence & attribution',exact:true}).inputValue()).toContain(asset.author);
   await dialog.getByRole('button',{name:'Insert editable source',exact:true}).click();
   await expect(dialog.getByRole('status')).toContainText('Editable source inserted');
@@ -194,7 +194,10 @@ for(let group=0;group<29;group++)test(`reviewed dependency-complete external sou
 });
 
 test('new CC0 frame source inserts offline and survives project serialization',async({page})=>{
- await page.goto('/');await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');const before=await saved(page),dialog=await open(page);await page.context().setOffline(true);
+ await page.goto('/');await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
+ // The library's code chunks load on first open; the service worker (blocked here) has them offline.
+ await (await open(page)).getByRole('button',{name:'Close model library'}).click();
+ const before=await saved(page),dialog=await open(page);await page.context().setOffline(true);
  await dialog.getByLabel('Search models').fill('Nested open frames');
  await dialog.getByRole('button',{name:'Nested open frames · CC0-1.0',exact:true}).click();await dialog.getByRole('button',{name:'Insert editable source',exact:true}).click();await expect(dialog.getByRole('status')).toContainText('Editable source inserted');const after=await saved(page);expect(after.roots).toHaveLength(before.roots.length+1);const node=after.nodes[after.roots.at(-1)];expect(node.kind).toBe('code');expect(node.program.source).toContain('subtract2d');expect(after.provenance.records.at(-1).asset.licence.spdx).toBe('CC0-1.0');
  await dialog.getByRole('button',{name:'Close model library'}).click();await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');await page.context().setOffline(false);
