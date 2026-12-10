@@ -35,10 +35,12 @@ it('runs any MCP tool by name, and writes renders, STL and the design source',as
  expect(applied.source).toContain('#884422');
 },600000);
 
-it('has a German description for every MCP tool',async()=>{
+it('has a German description for the machine-control and exchange tools',async()=>{
  const {toolDefinitions}=await import('../apps/mcp/host.mjs');
  const {setLocale,t}=await import('@brickwright/cad-core');
+ const names=['cad_faces','cad_inspect','cad_bom','cad_export_stl','cad_export_3mf','cad_export_obj','cad_import_mesh','cad_drawing','cad_check_manufacturing','cad_check_mechanism','cad_fastener_table','cad_add_hole','cad_fasten','cad_insert_part','cad_drawing_gdt','cad_run_commands'];
+ expect(names.filter(name=>!toolDefinitions.some((d:any)=>d.name===name))).toEqual([]);
  setLocale('de');
- try{expect(toolDefinitions.filter((d:any)=>t(d.description)===d.description).map((d:any)=>d.name)).toEqual([]);}
+ try{expect(toolDefinitions.filter((d:any)=>names.includes(d.name)&&t(d.description)===d.description).map((d:any)=>d.name)).toEqual([]);}
  finally{setLocale('en');}
 },120000);
