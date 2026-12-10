@@ -110,7 +110,36 @@ Enter on the canvas or in the terminal. Selection itself does not add Undo steps
 Existing commands such as `undo`, `redo`, `duplicate`, `delete`, `union`,
 `subtract`, `intersect`, `fit`, `top`, `front`, `parameters`, `sketch`, `sketch-path`,
 `mirror`, `pattern`, and `model-source` route through the editor's command bridge.
-Commands that require their existing editor panel open that panel. Common aliases
+Commands that require their existing editor panel open that panel.
+
+### Typed edit commands
+
+These edits were dialog or toolbar actions only. Typed with arguments they run on every front
+end (terminal, MCP `cad_run_commands`, the CLI `run`) through `packages/core/src/edit-commands.ts`,
+which calls the same session method the editor action calls: the same commit, the same history
+label, no extra persisted fields. Typed without arguments, `union`, `subtract`, `intersect`,
+`delete`, `duplicate` and `drop` act on the selection and `mirror`, `pattern` and `revolve` open
+their dialog, as before. Bodies are IDs, unique quoted names or `all`; a number may instead be a
+quoted parameter expression (`"width / 2"`), as in the dialogs.
+
+| Command | Arguments | History entry |
+| --- | --- | --- |
+| `union`, `intersect` | bodies (default: the selection) | Union / Intersect |
+| `subtract` | base body, then the tools (default: the selection, first selected is the base) | Subtract |
+| `delete`, `duplicate` | bodies (default: the selection) | Delete / Duplicate |
+| `drop` | bodies (default: the selection); moves each so its lowest point rests on Z = 0, from the evaluated bounds (needs a host with geometry: the editor, MCP, the CLI) | Transform selection |
+| `mirror` | optional body (default: the one selected body); plane `yz`, `xz` or `xy`; offset (mm, default 0) | Mirror body |
+| `pattern` | optional body; `linear <x\|y\|z> <count> <spacing>` or `circular <x\|y\|z> <count> [sweep <deg>] [center <a>,<b>]` (defaults: 360°, centre 0,0) | Pattern body |
+| `revolve` | closed sketch ID or unique name; angle (default 360); `axis <offset>` (default: automatic) | Revolve sketch |
+| `rename` | optional body; new name | Edit object |
+| `color` (`colour`) | bodies (default: the selection); `#rrggbb` (one Undo step per body, as the colour swatch) | Edit object |
+| `material` | bodies (default: the selection); `plastic`, `wood`, `steel`, `rubber`, `ice` or `foam` | Change physics material |
+| `param` (`parameter`) | none: list the parameters; `<name> <expression> [mm\|deg\|scalar]` sets one (unit default: its current unit, else mm); `delete <name>` | Edit parameters |
+
+Values are checked before the commit as the dialog's preview checks them (pattern count 2–64,
+sweep 0.1–360°, revolved profiles on one side of the axis, parameter cycles and unknown names).
+A `param` change that moves constrained sketch outlines needs the outline solver, which runs in
+the editor: the command refuses it and names the Parameters panel. Common aliases
 include `u`, `re`, `dup`, `erase`/`del`, `join`, and `zoom`. The command palette finds
 commands by these aliases too; labels and the default order are unchanged.
 

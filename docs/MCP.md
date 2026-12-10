@@ -300,6 +300,9 @@ headless command runner from `packages/core`:
 - The script starts with an empty selection. Use `select` before
   `move`/`rotate`/`scale`. `undo` and `redo` act within the script.
 - `apply …` and `select [...]` replay canonical journal records (data only).
+- The typed edit commands `union`, `subtract`, `intersect`, `delete`, `duplicate`, `drop`,
+  `mirror`, `pattern`, `revolve`, `rename`, `color`, `material` and `param` make the same edits
+  as the editor's dialogs ([typed edit commands](TERMINAL-WORKSPACE.md#typed-edit-commands)).
 - View, panel and clipboard commands are refused. Nothing evaluates JavaScript;
   there are no file paths or shell commands.
 - The first failing line stops the script, nothing is saved, and the error

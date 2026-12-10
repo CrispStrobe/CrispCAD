@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/**
+ * Model edits that were reachable only from editor dialogs and toolbar buttons, as typed commands
+ * for every front end (terminal, MCP `cad_run_commands`, the CLI `run`): booleans, delete,
+ * duplicate, drop to workplane, mirror, pattern, revolve, rename, colour, material and parameters.
+ * Each command calls the same session method the editor action calls, so it makes the same commit
+ * and the same history entry; nothing here writes a persisted field the editor would not.
+ */
+import {t} from './i18n.js';
+import type {CadSession} from './session.js';
+import type {CadDocument} from './document.js';
+import {commandTokens} from './command-arguments.js';
+import type {CommandToken} from './command-arguments.js';
+import {evaluateMirror,evaluatePattern,evaluateRevolution,FeatureEvaluationError} from './features.js';
+import type {FeatureScalar,PatternSettings,SketchPlane} from './features.js';
+import {evaluateParameters} from './parameters.js';
+import type {ParameterUnit,ParametricDesign} from './parameters.js';
+import {physicsMaterials} from './simulation.js';
+import type {ExplodeBodyBounds} from './assembly.js';
+
+export const EDIT_COMMANDS=['union','subtract','intersect','delete','duplicate','drop','mirror','pattern','revolve','rename','color','material','param'] as const;
+export type EditCommandName=typeof EDIT_COMMANDS[number];
+/** Body bounds in world millimetres, for `drop` (the assembly host's `bounds`). */
+export interface EditHost {bounds(doc:CadDocument,signal?:AbortSignal):Promise<ExplodeBodyBounds[]>}
+export interface EditCommand {
+ /** Canonical, absolute form of the command (ids, not the selection). */
+ invocation:string;
+ edits:boolean;
+ /** Needs evaluated geometry (`drop`): run it with a host, inside `record`. */
+ async?:true;
+ /** Makes at most the commits the editor action makes. Async commands commit inside `record`. */
+ run(session:CadSession,host?:EditHost,signal?:AbortSignal,record?:<T>(line:string,commit:()=>T)=>T):string|Promise<string>;
+}
+
+const quote=(value:string)=>/^[A-Za-z0-9_.:-]+$/.test(value)?value:'"'+value.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
+const numberPattern=/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+const formatScalar=(value:FeatureScalar)=>typeof value==='number'?String(Number(value.toPrecision(12))+0):quote(value);
+const names=(doc:CadDocument,ids:readonly string[])=>ids.map(id=>doc.nodes[id]?.name??id).join(', ');
+const isWord=(token:CommandToken|undefined,...words:string[])=>!!token&&!token.quoted&&words.includes(token.value.toLowerCase());
+/** A number, or a parameter expression (quoted, or a bare parameter name). */
+function scalar(token:CommandToken|undefined,usage:string):FeatureScalar{
+ if(!token)throw new Error(usage);
+ if(!token.quoted&&numberPattern.test(token.value)&&Number.isFinite(Number(token.value)))return Number(token.value);
+ if(/^[A-Za-z_][A-Za-z0-9_+\-*/(). ]*$/.test(token.value)&&token.value.length<=256)return token.value.trim();
+ throw new Error(usage);
+}
+/** Runs a feature evaluation on a trial node so a bad value fails before the commit, as the dialog's preview does. */
+function check(evaluate:()=>unknown){try{evaluate();}catch(error){throw new Error(error instanceof FeatureEvaluationError?error.diagnostic.message:error instanceof Error?error.message:String(error));}}
+
+function bodyId(doc:CadDocument,value:string):string{
+ if(doc.roots.includes(value))return value;
+ const matches=doc.roots.filter(id=>doc.nodes[id].name===value);
+ if(matches.length!==1)throw new Error(t`Choose one existing object ID or unique name: ${value}`);
+ return matches[0];
+}
+/** Named bodies (`all` for every top-level body), or the selected top-level bodies when none are named. */
+function bodiesFrom(session:CadSession,tokens:readonly CommandToken[]):string[]{
+ const doc=session.state.document;
+ if(!tokens.length){const ids=session.state.selection.filter(id=>doc.roots.includes(id));if(!ids.length)throw new Error(t('Select top-level bodies, or name them'));return ids;}
+ if(tokens.length===1&&isWord(tokens[0],'all'))return [...doc.roots];
+ return [...new Set(tokens.map(token=>bodyId(doc,token.value)))];
+}
+/** One body: the named one, or the one selected top-level body. */
+function oneBody(session:CadSession,token:CommandToken|undefined,message:string):string{
+ const doc=session.state.document;
+ if(token)return bodyId(doc,token.value);
+ const selected=session.state.selection.filter(id=>doc.roots.includes(id));
+ if(selected.length!==1)throw new Error(message);
+ return selected[0];
+}
+const invocationOf=(name:string,words:readonly string[])=>[name,...words].join(' ');
+
+/**
+ * Parses one edit command line (`tail` is everything after the command word). Throws the usage
+ * when the line does not parse; nothing changes until `run`.
+ */
+export function parseEditCommand(session:CadSession,name:EditCommandName,tail:string):EditCommand{
+ const tokens=commandTokens(tail),doc=session.state.document;
+ if(name==='union'||name==='subtract'||name==='intersect'){
+  // Named bodies or the selection; subtract keeps the first as the base, as the editor does.
+  const named=tokens.length?bodiesFrom(session,tokens):undefined;
+  return {invocation:named?invocationOf(name,named.map(quote)):name,edits:true,run(target){
+   const label=t(name==='union'?'Union':name==='subtract'?'Subtract':'Intersect'),inputs=named??target.state.selection.filter(id=>target.state.document.roots.includes(id));
+   const before=names(target.state.document,inputs),id=target.combine(name,named??target.state.selection);
+   return t`${label}: ${before} → ${target.state.document.nodes[id].name}.`;
+  }};
+ }
+ if(name==='delete'||name==='duplicate'){
+  const named=tokens.length?bodiesFrom(session,tokens):undefined;
+  return {invocation:named?invocationOf(name,named.map(quote)):name,edits:true,run(target){
+   const ids=named??target.state.selection.filter(id=>target.state.document.roots.includes(id)),before=names(target.state.document,ids);
+   if(name==='delete'){target.remove(named??target.state.selection);return t`Deleted ${before}.`;}
+   target.duplicate(named??target.state.selection);
+   return t`Duplicated ${before}: ${names(target.state.document,target.state.selection)}.`;
+  }};
+ }
+ if(name==='drop'){
+  // The editor drops each selected body so its lowest point rests on Z = 0 (the workplane).
+  const ids=bodiesFrom(session,tokens);
+  return {invocation:invocationOf('drop',ids.map(quote)),edits:true,async:true,async run(target,host,signal,record){
+   if(!host)throw new Error(t('drop needs evaluated geometry; run it in a host that provides it.'));
+   const document=target.state.document,bounds=new Map((await host.bounds(document,signal)).map(entry=>[entry.id,entry.bounds]));
+   signal?.throwIfAborted();
+   if(target.state.document!==document)throw new Error(t('The model changed while measuring. Run the command again.'));
+   const updates=ids.filter(id=>document.roots.includes(id)&&bounds.has(id)&&Number.isFinite(bounds.get(id)!.min[2])).map(id=>{
+    const transform=structuredClone(document.nodes[id].transform);transform.position[2]-=bounds.get(id)!.min[2];return {id,transform};
+   });
+   if(!updates.length)throw new Error(t('No body to drop: the named bodies have no evaluated geometry.'));
+   const commit=()=>target.transform(updates);
+   if(record)record(invocationOf('drop',ids.map(quote)),commit);else commit();
+   return t`Dropped ${names(document,updates.map(u=>u.id))} to the workplane.`;
+  }};
+ }
+ if(name==='mirror'){
+  const usage=t('Usage: mirror ["name"|id] <yz|xz|xy> [offset].');
+  let i=0;
+  const source=tokens[0]&&!isWord(tokens[0],'yz','xz','xy')?oneBody(session,tokens[i++],usage):oneBody(session,undefined,t('Select one top-level body to mirror'));
+  const planeWord=tokens[i++]?.value.toUpperCase();
+  if(planeWord!=='YZ'&&planeWord!=='XZ'&&planeWord!=='XY')throw new Error(usage);
+  const plane=planeWord as SketchPlane,offset=i<tokens.length?scalar(tokens[i++],usage):0;
+  if(i<tokens.length)throw new Error(usage);
+  check(()=>evaluateMirror({kind:'mirror',id:'mirror',source,plane,offset},doc));
+  const invocation=invocationOf('mirror',[quote(source),plane.toLowerCase(),formatScalar(offset)]);
+  return {invocation,edits:true,run(target){
+   const sourceName=target.state.document.nodes[source]?.name??source,id=target.mirrorBody(source,{plane,offset});
+   return t`Mirrored ${sourceName} across ${plane} at ${String(offset)} mm: ${target.state.document.nodes[id].name}.`;
+  }};
+ }
+ if(name==='pattern'){
+  const usage=t('Usage: pattern ["name"|id] linear <x|y|z> <count> <spacing> | pattern ["name"|id] circular <x|y|z> <count> [sweep <deg>] [center <a>,<b>].');
+  let i=0;
+  const source=tokens[0]&&!isWord(tokens[0],'linear','circular')?oneBody(session,tokens[i++],usage):oneBody(session,undefined,t('Select one top-level body to pattern'));
+  const mode=tokens[i++]?.value.toLowerCase(),axisWord=tokens[i++]?.value.toUpperCase();
+  if(mode!=='linear'&&mode!=='circular'||axisWord!=='X'&&axisWord!=='Y'&&axisWord!=='Z')throw new Error(usage);
+  const axis=axisWord as PatternSettings['axis'],count=scalar(tokens[i++],usage);
+  let settings:PatternSettings;
+  if(mode==='linear'){settings={axis,count,mode:'linear',spacing:scalar(tokens[i++],usage)};}
+  else{
+   // The editor's defaults: a full turn about the axis through the origin.
+   let sweep:FeatureScalar=360,center:[FeatureScalar,FeatureScalar]=[0,0];
+   while(i<tokens.length){
+    if(isWord(tokens[i],'sweep')){sweep=scalar(tokens[i+1],usage);i+=2;}
+    else if(isWord(tokens[i],'center','centre')){const parts=tokens[i+1]?.value.split(',');if(parts?.length!==2)throw new Error(usage);center=parts.map(part=>scalar({value:part.trim(),quoted:tokens[i+1].quoted,start:0,end:0},usage)) as [FeatureScalar,FeatureScalar];i+=2;}
+    else throw new Error(usage);
+   }
+   settings={axis,count,mode:'circular',sweep,center};
+  }
+  if(i<tokens.length)throw new Error(usage);
+  check(()=>evaluatePattern({kind:'pattern',id:'pattern',source,pattern:settings},doc));
+  const words=settings.mode==='linear'?[formatScalar(settings.spacing)]:['sweep',formatScalar(settings.sweep),'center',settings.center.map(v=>typeof v==='number'?formatScalar(v):v).join(',')];
+  return {invocation:invocationOf('pattern',[quote(source),mode,axis.toLowerCase(),formatScalar(count),...words]),edits:true,run(target){
+   const sourceName=target.state.document.nodes[source]?.name??source,id=target.patternBody(source,settings);
+   return t`Patterned ${sourceName} (${mode}, ${axis}, ${String(count)} instances): ${target.state.document.nodes[id].name}.`;
+  }};
+ }
+ if(name==='revolve'){
+  const usage=t('Usage: revolve <sketch ID or "name"> [angle] [axis <offset>].');
+  if(!tokens.length)throw new Error(usage);
+  const sketches=Object.values(doc.sketches??{}),target=tokens[0].value,byId=sketches.find(sketch=>sketch.id===target),matches=byId?[byId]:sketches.filter(sketch=>sketch.name===target);
+  if(matches.length!==1||matches[0].profile.kind==='path')throw new Error(t('Choose one closed sketch by ID or unique name.'));
+  const sketchId=matches[0].id;let i=1,angle:FeatureScalar=360,axisOffset:FeatureScalar|undefined;
+  if(i<tokens.length&&!isWord(tokens[i],'axis'))angle=scalar(tokens[i++],usage);
+  if(isWord(tokens[i],'axis')){axisOffset=scalar(tokens[i+1],usage);i+=2;}
+  if(i<tokens.length)throw new Error(usage);
+  check(()=>evaluateRevolution({kind:'revolution',featureVersion:1,id:'revolution',sketchId,angle,...(axisOffset===undefined?{}:{axisOffset})},doc));
+  return {invocation:invocationOf('revolve',[quote(sketchId),formatScalar(angle),...(axisOffset===undefined?[]:['axis',formatScalar(axisOffset)])]),edits:true,run(session){
+   // As the sketch dialog revolves a saved sketch: the angle, and the axis offset unless automatic.
+   const id=session.revolveSketch(sketchId,{angle,...(axisOffset===undefined?{}:{axisOffset})});
+   return t`Revolved ${matches[0].name} by ${String(angle)}°: ${session.state.document.nodes[id].name}.`;
+  }};
+ }
+ if(name==='rename'){
+  const usage=t('Usage: rename ["name"|id] "new name".');
+  if(tokens.length!==1&&tokens.length!==2)throw new Error(usage);
+  const id=tokens.length===2?bodyId(doc,tokens[0].value):oneBody(session,undefined,t('Select one top-level body to rename')),next=tokens.at(-1)!.value.trim();
+  if(!next||next.length>160||/[\u0000-\u001f]/.test(next))throw new Error(t('Enter a name of at most 160 characters.'));
+  return {invocation:invocationOf('rename',[quote(id),quote(next)]),edits:true,run(target){
+   const before=target.state.document.nodes[id].name;target.update(id,{name:next});
+   return t`Renamed ${before} to ${next}.`;
+  }};
+ }
+ if(name==='color'){
+  // Each body is one inspector edit, as when its colour swatch changes.
+  const usage=t('Usage: color [all|"name"|id ...] <#rrggbb>.'),last=tokens.at(-1);
+  if(!last||!/^#?[0-9a-f]{6}$/i.test(last.value))throw new Error(usage);
+  const color='#'+last.value.replace(/^#/,'').toLowerCase(),ids=bodiesFrom(session,tokens.slice(0,-1));
+  return {invocation:invocationOf('color',[...ids.map(quote),quote(color)]),edits:true,run(target){
+   for(const id of ids)target.update(id,{color});
+   return t`Coloured ${names(target.state.document,ids)} ${color}.`;
+  }};
+ }
+ if(name==='material'){
+  const ids=physicsMaterials.map(material=>material.id),usage=t`Usage: material [all|"name"|id ...] <${ids.join('|')}>.`,last=tokens.at(-1);
+  const material=last&&!last.quoted?physicsMaterials.find(entry=>entry.id===last.value.toLowerCase()):undefined;
+  if(!material)throw new Error(usage);
+  const bodies=bodiesFrom(session,tokens.slice(0,-1));
+  return {invocation:invocationOf('material',[...bodies.map(quote),material.id]),edits:true,run(target){
+   target.applyPhysicsMaterial(material.id,bodies);
+   return t`Material ${t(material.name)} (${String(material.densityKgM3)} kg/m³): ${names(target.state.document,bodies)}.`;
+  }};
+ }
+ // param: list, set or delete a named parameter (the Parameters panel's table, one row at a time).
+ const usage=t('Usage: param [<name> <expression> [mm|deg|scalar] | delete <name>].'),design=doc.parametric;
+ if(!tokens.length)return {invocation:'param',edits:false,run(){
+  if(!design||!Object.keys(design.parameters).length)return t('The model has no named parameters.');
+  const values=evaluateParameters(design);
+  return Object.entries(design.parameters).map(([key,p])=>`${key} = ${p.expression}  (${Number(values[key].value.toPrecision(12))}${p.unit==='scalar'?'':' '+p.unit})`).join('\n');
+ }};
+ const next:ParametricDesign=design?structuredClone(design):{version:1,parameters:Object.create(null),bindings:[]};
+ let key:string,invocation:string;
+ if(isWord(tokens[0],'delete')&&tokens.length===2){
+  key=tokens[1].value;
+  if(!Object.hasOwn(next.parameters,key))throw new Error(t`Unknown parameter “${key}”`);
+  delete next.parameters[key];invocation=invocationOf('param',['delete',key]);
+ }else{
+  if(tokens.length<2||tokens.length>3)throw new Error(usage);
+  key=tokens[0].value;
+  const unitWord=tokens[2]?.value.toLowerCase();
+  if(unitWord!==undefined&&!['mm','deg','scalar'].includes(unitWord))throw new Error(usage);
+  const unit=(unitWord??next.parameters[key]?.unit??'mm') as ParameterUnit,expression=tokens[1].value.trim();
+  if(!expression||expression.length>256)throw new Error(usage);
+  next.parameters[key]={expression,unit};invocation=invocationOf('param',[key,quote(expression),unit]);
+ }
+ // A bad name, expression, cycle or a binding to a deleted parameter fails here, before the commit.
+ const values=evaluateParameters(next);
+ return {invocation,edits:true,run(target){
+  try{target.setParametric(next);}
+  catch(error){
+   if(error instanceof Error&&error.message===t('This parameter edit requires solving its outline constraints.'))throw new Error(t('This parameter drives constrained sketch outlines; change it in the Parameters panel, which solves them.'));
+   throw error;
+  }
+  if(!Object.hasOwn(values,key))return t`Deleted parameter ${key}.`;
+  const p=next.parameters[key];
+  return t`Parameter ${key} = ${p.expression} (${String(Number(values[key].value.toPrecision(12)))}${p.unit==='scalar'?'':' '+p.unit}).`;
+ }};
+}

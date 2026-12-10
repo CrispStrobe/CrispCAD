@@ -28,6 +28,8 @@ import {formatSurfaceBlendReport,parseSurfaceBlendCommand} from './surface-blend
 import type {SurfaceBlendHost} from './surface-blends.js';
 import {parseStepEvidenceCommand} from './step-evidence.js';
 import {DRAWING_GDT_COMMANDS,parseDrawingGdtCommand} from './drawing-gdt-commands.js';
+import {EDIT_COMMANDS,parseEditCommand} from './edit-commands.js';
+import type {EditCommandName,EditHost} from './edit-commands.js';
 import type {DrawingGdtHost} from './drawing-gdt-commands.js';
 
 export type CommandCategory='terminal'|'create'|'sketch'|'feature'|'selection'|'transform'|'history'|'edit'|'boolean'|'view'|'panel'|'replay'|'exchange'|'analysis';
@@ -126,6 +128,10 @@ const drafting:readonly Draft[]=[
  {name:'planetary',aliases:[],description:'Insert a planetary gear set: sun, planets and ring gear on hinges with gear meshes; the carrier is held, or turns with the ring or the sun fixed',usage:'planetary [sun <teeth>] [planet <teeth>] [planets <n>] [module <mm>] [width <mm>] [backlash <mm>] [fixed carrier|ring|sun]',category:'create',editsModel:true,arguments:[],headless:true},
  {name:'datum',aliases:['datums'],description:'Place a datum feature symbol on a face or edge of a saved exact drawing sheet, remove one, or list the datums and tolerances',usage:'datum ["sheet"] | datum "sheet" <letter> <face|edge> [top|front|right] [at X,Y] | datum delete "sheet" <letter>',category:'edit',editsModel:true,arguments:[arg('sheet','keyword',{optional:true})],headless:true},
  {name:'tolerance',aliases:['tolerances','fcf'],description:'Place a geometric tolerance frame on a face or edge of a saved exact drawing sheet, remove one, or list them',usage:'tolerance ["sheet"] | tolerance "sheet" <characteristic> <mm> [diameter] [M|L] [datums A,B,C] <face|edge> [top|front|right] [at X,Y] | tolerance delete "sheet" <number|id>',category:'edit',editsModel:true,arguments:[arg('sheet','keyword',{optional:true})],headless:true},
+ {name:'rename',aliases:[],description:'Rename a body',usage:'rename ["name"|id] "new name"',category:'edit',editsModel:true,arguments:[arg('target','bodies',{optional:true}),arg('name','keyword')],headless:true},
+ {name:'color',aliases:['colour'],description:'Set the colour of bodies',usage:'color [all|"name"|id ...] <#rrggbb>',category:'edit',editsModel:true,arguments:[arg('targets','bodies',{optional:true,repeated:true}),arg('color','keyword')],headless:true},
+ {name:'material',aliases:[],description:'Apply a material preset (density, friction, restitution) to bodies',usage:'material [all|"name"|id ...] <plastic|wood|steel|rubber|ice|foam>',category:'edit',editsModel:true,arguments:[arg('targets','bodies',{optional:true,repeated:true}),arg('material','keyword',{values:['plastic','wood','steel','rubber','ice','foam']})],headless:true},
+ {name:'param',aliases:['parameter'],description:'List, set or delete a named parameter',usage:'param [<name> <expression> [mm|deg|scalar] | delete <name>]',category:'edit',editsModel:true,arguments:[arg('name','keyword',{optional:true}),arg('expression','keyword',{optional:true}),arg('unit','keyword',{optional:true,values:['mm','deg','scalar']})],headless:true},
  {name:'journal',aliases:[],description:'Summarize or export the command journal',usage:'journal [export [cadscript|replay]]',category:'terminal',editsModel:false,arguments:[arg('action','keyword',{optional:true,values:['export']}),arg('format','keyword',{optional:true,values:['cadscript','replay']})],headless:true},
 ];
 type PaletteDraft={command:string;label:string;alias?:string;requires?:CommandAvailability};
@@ -195,10 +201,24 @@ const palette:readonly PaletteDraft[]=[
  {command:'export',label:'Export geometry',alias:'STL 3MF',requires:'canExport'}
 ];
 const bridgeAliases:Record<string,readonly string[]>={undo:['u'],redo:['re'],delete:['erase','del'],duplicate:['dup'],fit:['zoom'],union:['join']};
-const bridgeCategory:Record<string,CommandCategory>={manufacturing:'analysis','surface-blends':'analysis','step-evidence':'analysis','split-body':'feature','edit-split':'feature',undo:'history',redo:'history',copy:'edit',cut:'edit',paste:'edit',duplicate:'edit',delete:'edit',drop:'transform',union:'boolean',subtract:'boolean',intersect:'boolean','select-all':'selection',deselect:'selection',fit:'view',home:'view',top:'view',front:'view',right:'view',back:'view',left:'view',bottom:'view',projection:'view',workplane:'view'};
-/** Bridged commands that also have a pure headless executor below. */
-const headlessBridge=new Set(['undo','redo','duplicate','delete','union','subtract','intersect','select-all','deselect']);
-const bridgeEdits=new Set(['undo','redo','cut','paste','duplicate','delete','drop','union','subtract','intersect']);
+const bridgeCategory:Record<string,CommandCategory>={mirror:'feature',pattern:'feature',revolve:'feature',manufacturing:'analysis','surface-blends':'analysis','step-evidence':'analysis','split-body':'feature','edit-split':'feature',undo:'history',redo:'history',copy:'edit',cut:'edit',paste:'edit',duplicate:'edit',delete:'edit',drop:'transform',union:'boolean',subtract:'boolean',intersect:'boolean','select-all':'selection',deselect:'selection',fit:'view',home:'view',top:'view',front:'view',right:'view',back:'view',left:'view',bottom:'view',projection:'view',workplane:'view'};
+/** Bridged commands that also run headlessly (below, or as edit commands with arguments). */
+const headlessBridge=new Set(['undo','redo','duplicate','delete','union','subtract','intersect','select-all','deselect','drop','mirror','pattern','revolve']);
+const bridgeEdits=new Set(['undo','redo','cut','paste','duplicate','delete','drop','union','subtract','intersect','mirror','pattern','revolve']);
+/** Typed forms of bridged commands. Without arguments the editor opens its dialog or acts on the
+ * selection; with them the command runs as an edit command (edit-commands.ts) on every front end. */
+const bodies=arg('targets','bodies',{optional:true,repeated:true});
+const bridgeTyped:Record<string,Pick<CommandSpec,'usage'|'arguments'>>={
+ union:{usage:'union [all|"name"|id ...]',arguments:[bodies]},
+ subtract:{usage:'subtract ["base" "tool" ...]',arguments:[bodies]},
+ intersect:{usage:'intersect [all|"name"|id ...]',arguments:[bodies]},
+ delete:{usage:'delete [all|"name"|id ...]',arguments:[bodies]},
+ duplicate:{usage:'duplicate [all|"name"|id ...]',arguments:[bodies]},
+ drop:{usage:'drop [all|"name"|id ...]',arguments:[bodies]},
+ mirror:{usage:'mirror ["name"|id] <yz|xz|xy> [offset]',arguments:[arg('target','bodies',{optional:true}),arg('plane','keyword',{values:['yz','xz','xy']}),arg('offset','number',{optional:true,min:-100000,max:100000})]},
+ pattern:{usage:'pattern ["name"|id] linear <x|y|z> <count> <spacing> | pattern ["name"|id] circular <x|y|z> <count> [sweep <deg>] [center <a>,<b>]',arguments:[arg('target','bodies',{optional:true}),arg('mode','keyword',{values:['linear','circular']}),arg('axis','keyword',{values:['x','y','z']}),arg('count','number',{min:2,max:64}),arg('options','keyword',{optional:true,repeated:true})]},
+ revolve:{usage:'revolve <sketch ID or "name"> [angle] [axis <offset>]',arguments:[arg('sketch','sketch'),arg('angle','number',{optional:true,min:-360,max:360}),arg('axis','keyword',{optional:true,values:['axis']})]},
+};
 /** Front-end toggles that open the surface they are typed into. */
 const notInTerminal=new Set(['terminal','code-workspace']);
 
@@ -212,7 +232,7 @@ export const commandRegistry:readonly CommandSpec[]=freeze([
  ...drafting.map(({headless,...entry}):CommandSpec=>{const spec=paletteSpec(entry.name);return {...entry,headless:!!headless,terminal:true,editorBridge:false,...(spec?{palette:spec}:{})} as CommandSpec;}),
  ...palette.filter(entry=>!drafting.some(d=>d.name===entry.command)).map(({command,label}):CommandSpec=>{
   const spec=paletteSpec(command)!;
-  return {name:command,aliases:bridgeAliases[command]??[],description:label,usage:command,category:bridgeCategory[command]??'panel',editsModel:bridgeEdits.has(command),arguments:[],headless:headlessBridge.has(command),terminal:!notInTerminal.has(command),editorBridge:true,palette:spec};
+  return {name:command,aliases:bridgeAliases[command]??[],description:label,usage:bridgeTyped[command]?.usage??command,category:bridgeCategory[command]??'panel',editsModel:bridgeEdits.has(command),arguments:bridgeTyped[command]?.arguments??[],headless:headlessBridge.has(command),terminal:!notInTerminal.has(command),editorBridge:true,palette:spec};
  }),
 ]);
 
@@ -246,6 +266,7 @@ export interface PreparedCommand {
 }
 export interface CommandContext {lastPoint?:()=>Vec3|undefined}
 
+const isEditCommand=(name:string):name is EditCommandName=>(EDIT_COMMANDS as readonly string[]).includes(name);
 const formatNumber=(value:number)=>String(Object.is(value,-0)?0:value);
 const formatVector=(value:readonly number[])=>value.map(formatNumber).join(',');
 const quoteWord=(value:string)=>/^[A-Za-z0-9_-]+$/.test(value)?value:'"'+value.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
@@ -326,8 +347,6 @@ export const interactiveCommandNames:readonly string[]=Object.freeze(['box','sph
 /** Headless executors for bridged editor commands. Same session calls as the editor. */
 const bridgeExecutors:Record<string,(session:CadSession)=>void>={
  undo:session=>session.undo(),redo:session=>session.redo(),
- duplicate:session=>session.duplicate(),delete:session=>session.remove(),
- union:session=>session.combine('union'),subtract:session=>session.combine('subtract'),intersect:session=>session.combine('intersect'),
  'select-all':session=>session.select(session.state.document.roots),deselect:session=>session.select([]),
 };
 
@@ -387,6 +406,8 @@ export interface CommandRunnerOptions {
  assembly?:AssemblyHost;
  /** Lays out exact sheets for `datum` and `tolerance` (placing on a face or edge). */
  drawing?:DrawingGdtHost;
+ /** Serves `drop` (body bounds); the assembly host's `bounds` when not given. */
+ edit?:EditHost;
  /** Builds threaded screws for `part` and `fasten` (the editor's createPresetDocument); without it
   * screws are inserted as envelopes. */
  generated?:GeneratedBuilder;
@@ -449,6 +470,13 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
    if(!command.async)return run(raw);
    const before=session.state.revision;
    const output=await command.run(session,options.drawing,options.signal,options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined);
+   return {command:spec.name,invocation:command.invocation,output,edited:session.state.revision!==before};
+  }
+  if(isEditCommand(spec.name)){
+   const command=parseEditCommand(session,spec.name,tail);
+   if(!command.async)return run(raw);
+   const before=session.state.revision;
+   const output=await command.run(session,options.edit??options.assembly,options.signal,options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined);
    return {command:spec.name,invocation:command.invocation,output,edited:session.state.revision!==before};
   }
   if(spec.name==='check'){
@@ -520,6 +548,12 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
   if((DRAWING_GDT_COMMANDS as readonly string[]).includes(name)){
    const command=parseDrawingGdtCommand(session,name,tail);
    if(command.async)throw new Error(t('Placing datums and tolerances lays out the sheet on the exact kernel; run it in the editor, over MCP or in the CLI.'));
+   const output=options.journal&&command.edits?options.journal.withInvocation(command.invocation,()=>command.run(session) as string):command.run(session) as string;
+   return done(command.invocation,output);
+  }
+  if(isEditCommand(name)){
+   const command=parseEditCommand(session,name,tail);
+   if(command.async)throw new Error(t`${name} needs evaluated geometry; run it in a host that provides it.`);
    const output=options.journal&&command.edits?options.journal.withInvocation(command.invocation,()=>command.run(session) as string):command.run(session) as string;
    return done(command.invocation,output);
   }

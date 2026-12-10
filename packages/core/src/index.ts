@@ -16,6 +16,7 @@ export type * from './exact-drawing.js';
 export * from './exact-body.js';
 export * from './fasteners.js';
 export * from './split.js';
+export * from './edit-commands.js';
 export * from './materials.js';
 export * from './surface-blends.js';
 export * from './step-evidence.js';
