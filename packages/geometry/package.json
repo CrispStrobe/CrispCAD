@@ -27,6 +27,10 @@
     "./mechanism": {
       "types": "./dist/analysis/mechanism.d.ts",
       "import": "./dist/analysis/mechanism.js"
+    },
+    "./inspect": {
+      "types": "./dist/analysis/inspect.d.ts",
+      "import": "./dist/analysis/inspect.js"
     }
   },
   "files": [

@@ -162,6 +162,8 @@ const palette:readonly PaletteDraft[]=[
  {command:'explode-view',label:'Exploded view',alias:'explode assembly animation',requires:'hasBodies'},
  {command:'configurations',label:'Configurations',alias:'variants parameter sets suppress',requires:'hasBodies'},
  {command:'mechanism-check',label:'Check mechanism',alias:'joint sweep collision interference gear motion',requires:'hasBodies'},
+ {command:'interference',label:'Check interference',alias:'overlap collision clearance clash static',requires:'hasBodies'},
+ {command:'measure-mesh',label:'Measure (mesh)',alias:'volume area surface topology watertight inspect',requires:'hasBodies'},
  {command:'planetary-gear',label:'Planetary gear set',alias:'epicyclic sun planet ring gear transmission'},
  {command:'manufacturing',label:'Check for manufacturing',alias:'DFM CNC milling FDM printing laser sheet wall thickness corner radius edge radius undercut',requires:'hasBodies'},
  {command:'exact-feature',label:'Fillet, chamfer or shell',alias:'round bevel hollow exact B-rep',requires:'canWrapBody'},
@@ -204,7 +206,7 @@ const palette:readonly PaletteDraft[]=[
  {command:'export',label:'Export geometry',alias:'STL 3MF',requires:'canExport'}
 ];
 const bridgeAliases:Record<string,readonly string[]>={undo:['u'],redo:['re'],delete:['erase','del'],duplicate:['dup'],fit:['zoom'],union:['join']};
-const bridgeCategory:Record<string,CommandCategory>={mirror:'feature',pattern:'feature',revolve:'feature',manufacturing:'analysis','surface-blends':'analysis','step-evidence':'analysis','split-body':'feature','edit-split':'feature',undo:'history',redo:'history',copy:'edit',cut:'edit',paste:'edit',duplicate:'edit',delete:'edit',drop:'transform',union:'boolean',subtract:'boolean',intersect:'boolean','select-all':'selection',deselect:'selection',fit:'view',home:'view',top:'view',front:'view',right:'view',back:'view',left:'view',bottom:'view',projection:'view',workplane:'view'};
+const bridgeCategory:Record<string,CommandCategory>={mirror:'feature',pattern:'feature',revolve:'feature',manufacturing:'analysis',interference:'analysis','measure-mesh':'analysis','surface-blends':'analysis','step-evidence':'analysis','split-body':'feature','edit-split':'feature',undo:'history',redo:'history',copy:'edit',cut:'edit',paste:'edit',duplicate:'edit',delete:'edit',drop:'transform',union:'boolean',subtract:'boolean',intersect:'boolean','select-all':'selection',deselect:'selection',fit:'view',home:'view',top:'view',front:'view',right:'view',back:'view',left:'view',bottom:'view',projection:'view',workplane:'view'};
 /** Bridged commands that also run headlessly (below, or as edit commands with arguments). */
 const headlessBridge=new Set(['undo','redo','duplicate','delete','union','subtract','intersect','select-all','deselect','drop','mirror','pattern','revolve']);
 const bridgeEdits=new Set(['undo','redo','cut','paste','duplicate','delete','drop','union','subtract','intersect','mirror','pattern','revolve']);

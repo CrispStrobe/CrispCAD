@@ -85,6 +85,8 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('drawing',1,'printability','Check printability…',{requires:'canExport'}),
  entry('drawing',1,'manufacturing','Check for manufacturing…',{requires:'canExport',exact:true}),
  entry('drawing',1,'materials','Materials and mass…',{requires:'canExport'}),
+ entry('drawing',1,'interference','Check interference…',{requires:'canExport',hint:'Bodies that overlap, and pairs closer than a clearance, as the model stands'}),
+ entry('drawing',1,'measure-mesh','Measure (mesh)…',{requires:'canExport',hint:'Volume, area and mesh topology per body from the meshes, without the exact kernel'}),
  entry('edit',0,'undo','Undo',{requires:'canUndo',toolbar:false}),
  entry('edit',0,'redo','Redo',{requires:'canRedo',toolbar:false}),
  entry('edit',1,'cut','Cut',{requires:'canDelete'}),

@@ -150,7 +150,8 @@ export const editorStyle = `
 .split-dialog label{display:flex;flex-direction:column;gap:4px}
 .split-dialog select,.split-dialog input{min-height:44px;font-size:16px;box-sizing:border-box}
 .split-dialog button.fastening-pick,.split-dialog footer button{min-height:44px;min-width:96px}
-.inspection-dialog footer button,.inspection-dialog .manufacturing-settings>button{min-height:44px;min-width:96px}@media(pointer:coarse){.manufacturing-dialog .manufacturing-settings input[type=number],.manufacturing-dialog .manufacturing-settings select{min-height:44px}}
+.inspection-dialog footer button,.inspection-dialog .manufacturing-settings>button{min-height:44px;min-width:96px}
+.inspection-dialog .manufacturing-settings input[type=number],.inspection-dialog .manufacturing-settings select,.inspection-dialog .manufacturing-finding,.inspection-dialog .manufacturing-toggle{min-height:44px}@media(pointer:coarse){.manufacturing-dialog .manufacturing-settings input[type=number],.manufacturing-dialog .manufacturing-settings select{min-height:44px}}
 .inspection-dialog .manufacturing-finding{min-height:44px}
 .inspection-table{width:100%;border-collapse:collapse;font-size:12px;margin:4px 0 8px}
 .inspection-table th,.inspection-table td{text-align:left;padding:4px 6px;border-bottom:1px solid #2b3f4f;vertical-align:top}

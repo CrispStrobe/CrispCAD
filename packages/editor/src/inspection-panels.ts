@@ -5,6 +5,7 @@
 // model's bodies). Dialogs in the manufacturing check's style: touch-sized controls, no keyboard
 // needed, nothing saved with the model and no history entry.
 import {FILAMENT_DIAMETER_MM,surfaceBlendLabel,t} from '@brickwright/cad-core';
+import type {BodyInspection} from '@brickwright/cad-geometry';
 import type {CadDocument,ManufacturingMark,MaterialsReport,MaterialsRequest,StepEvidence,SurfaceBlend,SurfaceBlendReport,SurfaceBlendRequest} from '@brickwright/cad-core';
 
 const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text?:string)=>{const e=document.createElement(tag);if(className)e.className=className;if(text!==undefined)e.textContent=text;return e;};
@@ -205,4 +206,81 @@ export function mountStepEvidencePanel(shell:HTMLElement,host:StepEvidencePanelH
   /** Evidence of a file given by the host (e.g. a file dropped on the dialog). */
   inspectFile(file:{name:string;bytes:Uint8Array}){f.dialog.showModal();return work(file);},
   get evidence(){return evidence;},dispose:f.dispose};
+}
+
+/** A number input in the options grid (touch-sized, decimal keyboard). */
+function numberField(parent:HTMLElement,label:string,value:string,step:number,min?:number){
+ const wrap=el('label','',label),input=el('input');
+ input.type='number';input.step=String(step);input.inputMode='decimal';input.value=value;input.setAttribute('aria-label',label);
+ if(min!==undefined)input.min=String(min);
+ wrap.append(input);parent.append(wrap);return input;
+}
+const nameOf=(doc:CadDocument,id:string)=>doc.nodes[id]?.name??id;
+
+export interface InterferencePanelHost {
+ document():CadDocument;
+ check(document:CadDocument,options:{minVolumeMm3?:number;clearanceMm?:number},signal:AbortSignal):Promise<InterferenceResult>;
+ /** Select the bodies of a pair (a view action; the model is unchanged). */
+ select(ids:readonly string[]):void;
+}
+export type InterferenceResult={interfering:{a:string;b:string;volumeMm3:number}[];closerThanClearance:{a:string;b:string;gapMm:number}[]};
+/** Check interference: solids that overlap and, with a clearance, pairs closer than it, in the pose the
+ * model is in (no joint needed; Check mechanism sweeps a joint). The same check as cad_check_interference. */
+export function mountInterferencePanel(shell:HTMLElement,host:InterferencePanelHost){
+ const f=frame(shell,t('Check interference'),'interference');
+ f.options.append(el('p','',t('Finds solid bodies that overlap, and pairs closer than the clearance, as the model stands. Nothing is saved.')));
+ const clearance=numberField(f.options,t('Clearance (mm)'),'0',.1,0);
+ const minVolume=numberField(f.options,t('Smallest overlap (mm³)'),'0.001',.001,0);
+ let report:InterferenceResult|undefined;
+ const pair=(text:string,ids:string[])=>{const item=el('li'),b=el('button','manufacturing-finding',text);b.type='button';b.title=t('Select these bodies');b.onclick=()=>host.select(ids);item.append(b);return item;};
+ function render(value:InterferenceResult,gap:number){
+  const r=f.results,doc=host.document();r.replaceChildren();
+  r.append(el('p','inspection-total',gap>0?t`${value.interfering.length} overlapping pairs · ${value.closerThanClearance.length} pairs closer than ${fmt(gap)} mm`:t`${value.interfering.length} overlapping pairs`));
+  if(!value.interfering.length&&!value.closerThanClearance.length)r.append(el('p','',gap>0?t`No bodies overlap or come closer than ${fmt(gap)} mm.`:t('No bodies overlap.')));
+  const list=el('ul','manufacturing-findings');
+  for(const item of value.interfering)list.append(pair(t`${nameOf(doc,item.a)} and ${nameOf(doc,item.b)} overlap by ${fmt(item.volumeMm3)} mm³`,[item.a,item.b]));
+  for(const item of value.closerThanClearance)list.append(pair(t`${nameOf(doc,item.a)} and ${nameOf(doc,item.b)} are ${fmt(item.gapMm)} mm apart`,[item.a,item.b]));
+  if(list.childElementCount)r.append(list);
+  r.append(el('p','manufacturing-note',t('Measured on the evaluated meshes (Manifold). Reference helpers and hole cutters are left out.')));
+ }
+ f.run.onclick=()=>void f.execute(t('Checking…'),async signal=>{
+  const id=f.current(),gap=Number(clearance.value||0),smallest=Number(minVolume.value||0.001);
+  if(!Number.isFinite(gap)||gap<0||gap>100)throw new Error(t('Enter a clearance between 0 and 100 mm.'));
+  if(!Number.isFinite(smallest)||smallest<=0)throw new Error(t('Enter a smallest overlap greater than zero.'));
+  const value=await host.check(host.document(),{minVolumeMm3:smallest,...(gap>0?{clearanceMm:gap}:{})},signal);
+  if(id!==f.current())return;
+  report=value;render(value,gap);
+ });
+ return {open(){f.dialog.showModal();if(!report)void f.run.click();},get report(){return report;},dispose:f.dispose};
+}
+
+export interface MeshMeasurePanelHost {
+ document():CadDocument;
+ selection():string[];
+ inspect(document:CadDocument,signal:AbortSignal):Promise<BodyInspection[]>;
+}
+/** Measure (mesh): volume, area, bounds, centroid and mesh topology per body from the evaluated
+ * meshes, as cad_inspect reports them. It never loads the exact kernel (light on a tablet). */
+export function mountMeshMeasurePanel(shell:HTMLElement,host:MeshMeasurePanelHost){
+ const f=frame(shell,t('Measure (mesh)'),'mesh-measure');
+ f.options.append(el('p','',t('Volume, area, size and mesh topology from the display meshes, without the exact kernel. Measure exactly reads the B-rep.')));
+ const selected=toggle(f.options,t('Selected bodies only'));
+ let bodies:BodyInspection[]|undefined;
+ const topology=(b:BodyInspection)=>b.topology.watertight?t('closed'):t`${b.topology.openEdges} open edges, ${b.topology.nonManifoldEdges} non-manifold`;
+ function render(value:BodyInspection[]){
+  const r=f.results;r.replaceChildren();
+  const volume=value.reduce((sum,b)=>sum+b.volumeMm3,0),area=value.reduce((sum,b)=>sum+b.surfaceAreaMm2,0);
+  r.append(el('p','inspection-total',t`${value.length} bodies · ${fmt(volume)} mm³ · ${fmt(area)} mm²`));
+  r.append(table([t('Body'),t('Volume (mm³)'),t('Area (mm²)'),t('Size (mm)'),t('Centroid (mm)'),t('Triangles'),t('Mesh')],value.map(b=>[b.name,fmt(b.volumeMm3),fmt(b.surfaceAreaMm2),b.sizeMm.map(v=>fmt(v)).join(' × '),b.centroidMm.map(v=>fmt(v)).join(', '),b.triangles.toLocaleString(),topology(b)])));
+  if(value.some(b=>!b.topology.watertight))r.append(el('p','manufacturing-reason',t('A body whose mesh is not closed has no reliable volume.')));
+  r.append(el('p','manufacturing-note',t('Mesh measures: curved faces are faceted, so volumes and areas are slightly below the exact values.')));
+ }
+ f.run.onclick=()=>void f.execute(t('Measuring…'),async signal=>{
+  const id=f.current(),ids=selected.checked?host.selection():[];
+  if(selected.checked&&!ids.length)throw new Error(t('Select the bodies to inspect, or turn off Selected bodies only.'));
+  const all=await host.inspect(host.document(),signal);
+  if(id!==f.current())return;
+  bodies=ids.length?all.filter(b=>ids.includes(b.id)):all;render(bodies);
+ });
+ return {open(){f.dialog.showModal();if(!bodies)void f.run.click();},get bodies(){return bodies;},dispose:f.dispose};
 }

@@ -66,6 +66,15 @@ self.onmessage = async (event: MessageEvent<GeometryRequest>) => {
       self.postMessage({request,result:materialMeasures(ready,result.bodies)});
       return;
     }
+    if(event.data.interference){
+      self.postMessage({request,result:ready.interference(result.bodies,event.data.interference)});
+      return;
+    }
+    if(event.data.inspect){
+      const {inspectBodies}=await import('@brickwright/cad-geometry/inspect');
+      self.postMessage({request,result:inspectBodies(result.bodies)});
+      return;
+    }
     if(event.data.mechanism){
       const {checkMechanism}=await import('@brickwright/cad-geometry/mechanism');
       self.postMessage({request,result:checkMechanism((bodies,options)=>ready.interference(bodies,options),event.data.document,result,event.data.mechanism)});

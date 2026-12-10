@@ -336,6 +336,12 @@ overlap. `cad_render` is an original headless software rasterizer (orthographic,
 z-buffered, flat-shaded in body colours, PNG via fflate's zlib), up to four views
 of 64–1024 px; the images arrive as MCP `image` content beside a short JSON summary.
 
+In the editor the same checks have dialogs that never load the exact kernel: **Check
+interference…** (overlaps and, with a clearance, near pairs, in the pose the model stands in; no
+joint needed, unlike Check mechanism) and **Measure (mesh)…** (volume, area, size, centroid,
+triangles and closed-mesh topology per body, as `cad_inspect` reports them), both in Drawings and
+checks and in the command palette.
+
 ## Shared command vocabulary
 
 `cad_list_commands` returns the same registry that drives the terminal, the

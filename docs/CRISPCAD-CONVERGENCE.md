@@ -2587,6 +2587,16 @@ refused with the dialog's message. Not covered: edge and curve dimensions on ass
 (picked on the projected edges in the dialog). Tests `tests/drawing-sheet-commands.test.ts`
 (dialog parity byte for byte, defaults, version, refusals, replay, MCP and CLI).
 
+**Check interference and Measure (mesh) in the GUI.** Static interference with a clearance
+(`cad_check_interference`, the CLI's `interference`) was in the GUI only inside Check mechanism,
+which needs a joint; and the mesh measures of `cad_inspect` had no dialog (Measure exactly loads
+the exact kernel, heavy on an iPad). Two dialogs in Drawings and checks and the command palette
+(`packages/editor/src/inspection-panels.ts`): **Check interference…** (clearance and smallest
+overlap; each overlapping or near pair selects its bodies) and **Measure (mesh)…** (volume, area,
+size, centroid, triangles and closed-mesh topology per body, selected bodies only optional). Both
+run in the geometry worker (new requests `interference` and `inspect`; meshes stay there) and
+never load the exact kernel; neither saves anything.
+
 ## Owner decisions (2026-11-24)
 
 - **Licence of the exact kernel: MIT + Apache-2.0 only.** `@classcad/smlibwasm`

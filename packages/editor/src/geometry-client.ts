@@ -2,7 +2,7 @@
 import {FeatureEvaluationError,getLocale,t} from '@brickwright/cad-core';
 import type {MechanismReport,MechanismSettings,FeatureDiagnostic,ExactCommandRequest,ExactCommandResult,ExactCommandHost,ExactProgress,ExactDrawingData,ManufacturingReport,ManufacturingSettings,MaterialOverlap,MaterialVolume,SurfaceBlendReport} from '@brickwright/cad-core';
 import type { CadDocument,PlanarSketch,SketchProfile } from '@brickwright/cad-core';
-import type { AssemblyCut,AssemblySection,GeometryResult,PrintabilityReport,PrintabilitySettings } from '@brickwright/cad-geometry';
+import type { AssemblyCut,AssemblySection,BodyInspection,GeometryResult,PrintabilityReport,PrintabilitySettings } from '@brickwright/cad-geometry';
 import {EXACT_LIMITS_TABLET,resolveExactLimits} from '@brickwright/cad-exact/limits';
 import type {ExactLimits} from '@brickwright/cad-exact/limits';
 /** A timed-out/crashed kernel is discarded; the next edit starts a fresh worker. */
@@ -15,9 +15,12 @@ export type ManufacturingRequest={settings:ManufacturingSettings;bodies:string[]
 export type SurfaceBlendWorkerRequest={blends:{document:CadDocument;exact:ExactDrawingData;bodies:string[];kernel?:string;marks?:boolean}};
 /** The multi-material inspection's measures: volumes and overlaps of the evaluated meshes. */
 export type MaterialMeasures={volumes:MaterialVolume[];overlaps?:MaterialOverlap[]};
-type GeometryPayload={document:CadDocument;printability?:Partial<PrintabilitySettings>;manufacturing?:ManufacturingRequest;materials?:true;mechanism?:MechanismSettings}|OffsetRequest|SliceRequest|ExactRequest|SurfaceBlendWorkerRequest;
+/** Static interference of the evaluated solids (Manifold), as cad_check_interference reports it. */
+export type InterferenceOptions={minVolumeMm3?:number;clearanceMm?:number};
+export type InterferenceReport={interfering:{a:string;b:string;volumeMm3:number;boundsMm?:{min:number[];max:number[]}}[];closerThanClearance:{a:string;b:string;gapMm:number}[]};
+type GeometryPayload={document:CadDocument;printability?:Partial<PrintabilitySettings>;manufacturing?:ManufacturingRequest;materials?:true;mechanism?:MechanismSettings;interference?:InterferenceOptions;inspect?:true}|OffsetRequest|SliceRequest|ExactRequest|SurfaceBlendWorkerRequest;
 export type GeometryRequest=GeometryPayload&{request:number;wasmURL:string;locale:string;exactLimits?:ExactLimits};
-type WorkerResult=GeometryResult|SketchProfile|AssemblySection|PrintabilityReport|ManufacturingReport|MechanismReport|ExactCommandResult|SurfaceBlendReport|MaterialMeasures;
+type WorkerResult=GeometryResult|SketchProfile|AssemblySection|PrintabilityReport|ManufacturingReport|MechanismReport|ExactCommandResult|SurfaceBlendReport|MaterialMeasures|InterferenceReport|BodyInspection[];
 /** An exact-kernel failure with the body and feature it names (see @brickwright/cad-exact). */
 export class ExactCommandError extends Error {
   constructor(message:string,readonly diagnostic?:{code:string;bodyId:string;nodeId:string;feature:string;message:string}){super(message);this.name='ExactCommandError';}
@@ -177,6 +180,14 @@ export function createGeometryClient(wasmURL: string, createWorker?: () => Worke
     /** The surface-blend analysis of exact data, in the worker. */
     inspectBlends(request:SurfaceBlendWorkerRequest['blends'],signal?:AbortSignal){
       return geometry.send<SurfaceBlendReport>({blends:request},signal);
+    },
+    /** Static interference of the solids, in the worker (meshes stay there): overlaps and, with a clearance, near pairs. */
+    checkInterference(document:CadDocument,options:InterferenceOptions,signal?:AbortSignal){
+      return geometry.send<InterferenceReport>({document,interference:options},signal);
+    },
+    /** Mesh measures of the evaluated bodies (volume, area, bounds, topology), without the exact kernel. */
+    inspectMeshes(document:CadDocument,signal?:AbortSignal){
+      return geometry.send<BodyInspection[]>({document,inspect:true},signal);
     },
     /** The mechanism check (Phase 6.4): sweeps a joint in the worker with Manifold. */
     checkMechanism(document:CadDocument,settings:MechanismSettings,signal?:AbortSignal){
