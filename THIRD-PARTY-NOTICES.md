@@ -30,6 +30,15 @@ Adapted kernelCAD source (MIT):
   `src/kernel/import/dxfBinary.ts`, `dxfSplineFit.ts`, `dxfHatch.ts` and `dxfInsert.ts` at
   7c53fcde2 (same licence and copyright header; each file states what was modified);
   tests/sketch-dxf-entities.test.ts adapts cases from that revision's `importDxf.test.ts`
+- packages/core/src/kcad-compatible-sections.ts: the polar rule that matches loft sections of
+  different point counts, ported from CrispStrobe/crispcad-kernel-lab
+  `src/modeling/backends/smlib/compatibleSections.ts` at c61e505eb (same licence and copyright
+  header; import paths and local types changed)
+- library/kcad-catalog/: the 2,402 catalog models of CrispStrobe/crispcad-kernel-lab at c61e505eb
+  (`catalog/kits/*/*.kcad.ts`, each declaring CC0-1.0 in meta()) as type-stripped scripts, and
+  their preview renders (`catalog/previews/`, images of those CC0 models) downscaled into WebP
+  sprites; see docs/MODEL-LIBRARY.md, "Kernel lab catalog". CC0 needs no notice; the source
+  revision and each file's SHA-256 are recorded for provenance
 Unless a line above names another revision, these are copied from w1ne/kernelCAD-web commit
 964fa6cfe94ecf16c2c44b94770846ae23665d82 with their SPDX/copyright headers retained; each file states what was modified
 (import paths, local types and, for spurGear.ts, a local error renderer). They do

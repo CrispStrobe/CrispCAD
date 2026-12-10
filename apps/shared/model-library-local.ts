@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /// <reference path="../../packages/editor/src/library-preview-assets.d.ts" />
 /// <reference path="./library-catalogue-assets.d.ts" />
+/// <reference path="./kcad-catalog-assets.d.ts" />
 import {bundledLibraryFiles,bundledAssetLicenceTexts} from './model-library-files.js';
-import {createLocalModelLibraryCatalogue, parseModelLibraryCatalogue, validateModelLibraryCatalogue} from '@brickwright/cad-core';
+import {t, createLocalModelLibraryCatalogue, parseModelLibraryCatalogue, validateModelLibraryCatalogue} from '@brickwright/cad-core';
 import readManifests from 'brickwright:cad-catalogue-manifests';
 import seedText from '../../library/seed-catalogue.json?raw';
 import previewData from 'brickwright:cad-model-previews';
+import kcadFiles from 'brickwright:kcad-catalog';
 import bsdNotice from '../../library/evidence/brickwright-examples-LICENSE.txt?raw';
 import cc0Notice from '../../library/evidence/slicer-test-models-LICENSE.md?raw';
 import mitNotice from '../../library/evidence/jscad-LICENSE.txt?raw';
@@ -14,6 +16,15 @@ import mitNotice from '../../library/evidence/jscad-LICENSE.txt?raw';
 const sources = import.meta.glob(['../../library/sources/**/*.cad','../../library/sources/**/*.scad','../../library/sources/**/*.js','../../library/sources/**/*.dat'], {query:'?raw',import:'default',eager:true}) as Record<string,string>;
 const licenceDocuments = import.meta.glob(['../../library/evidence/*.txt','../../library/evidence/*.md'], {query:'?raw',import:'default',eager:true}) as Record<string,string>;
 const meshData = import.meta.glob('../../library/meshes/ldraw/*.stl', {query: '?url&inline', import: 'default', eager: true}) as Record<string, string>;
+// The kernel lab catalog (docs/MODEL-LIBRARY.md): file URLs only; the panel fetches the catalog when the
+// library opens and each kit's bundle and sprite when that kit is shown.
+async function fetchCatalogFile(url: string|undefined) {
+  if (!url) throw new Error(t('Model catalog file is not bundled.'));
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(t`Model catalog file unavailable (${response.status}).`);
+  return new Uint8Array(await response.arrayBuffer());
+}
+const kcadCatalog = kcadFiles['catalog.json.gz'] ? {catalog: () => fetchCatalogFile(kcadFiles['catalog.json.gz']), file: (name: string) => fetchCatalogFile(Object.hasOwn(kcadFiles, name) ? kcadFiles[name] : undefined)} : undefined;
 export function createBundledModelLibraryOptions() {
   const bundledFiles = bundledLibraryFiles(sources,meshData);
   // Attribution needs the original manifest records as well as the normalized catalogue.
@@ -34,7 +45,7 @@ export function createBundledModelLibraryOptions() {
   const previews=new Map<string,string>(Object.entries(previewData.previews));
   for(const asset of checked.catalogue.assets)if(!previews.has(asset.original.sha256))throw new Error('Missing bundled model preview: '+asset.id);
   const notices = bundledAssetLicenceTexts([...manifests.flatMap(manifest=>manifest.assets), ...seeds.catalogue.assets],licenceDocuments);
-  return {catalogue:checked.catalogue,bundledFiles,previews,licenceTexts:new Map([['BSD-3-Clause',bsdNotice],['CC0-1.0',cc0Notice],['MIT',mitNotice],...notices])};
+  return {catalogue:checked.catalogue,bundledFiles,previews,kcadCatalog,licenceTexts:new Map([['BSD-3-Clause',bsdNotice],['CC0-1.0',cc0Notice],['MIT',mitNotice],...notices])};
 }
 
 export function createBundledModelLibrary() {

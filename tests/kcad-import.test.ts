@@ -74,4 +74,62 @@ describe('kernelCAD .kcad converter',()=>{
   expect(converted.skippedParts).toEqual([]);expect(converted.parts.length).toBeGreaterThan(3);
   for(const part of converted.parts)expect(evaluate(part.program).volume).toBeGreaterThan(0);
  });
+
+ it('maps holes, mask prisms, mutable paths, ParamRef arithmetic and flat boolean chains (2026-12-10)',()=>{
+  const volume=(src:string)=>{const c=importKernelCAD(mit+src);return c.parts.reduce((v,p)=>v+evaluate(p.program).volume,0);};
+  // A through hole in a translated box's top face, (u, v) from the face centre; a blind hole 4 deep on the left face.
+  const disc=48/2*Math.sin(2*Math.PI/48);
+  expect(volume("return box(40, 20, 10).translate(5, 0, 0).holes('top', { positions: [{ u: -10, v: 0 }, { u: 10, v: 0 }], diameter: 4, depth: 'through' });")).toBeCloseTo(8000-2*disc*4*10,6);
+  expect(volume("return box(40, 20, 10, true).hole('left', { u: 0, v: 0, diameter: 6, depth: 4 });")).toBeCloseTo(8000-disc*9*4,6);
+  expect(()=>importKernelCAD(mit+"return box(10, 10, 10).rotateZ(30).hole('top', { u: 0, v: 0, diameter: 2 });")).toThrow(/shape.hole on a solid other than a box or cylinder/);
+  expect(()=>importKernelCAD(mit+"return box(10, 10, 10).hole('top', { u: 9, v: 0, diameter: 2 });")).toThrow(/off its face/);
+  // prismSideY: (s, z) polygon through Y from y0 to y1; prismFront: (y, z) along X.
+  const side=importKernelCAD(mit+'return prismSideY([[0, 0], [10, 0], [10, 5], [0, 5]], -2, 3);').parts[0].program;
+  const sideResult=evaluate(side);expect(sideResult.volume).toBeCloseTo(250,6);
+  expect(volume('return prismFront([[0, 0], [10, 0], [10, 5], [0, 5]], 1, 4);')).toBeCloseTo(150,6);
+  // The path builder is mutable (calls append), a second moveTo starts an inner loop.
+  expect(volume('const p = path().moveTo(0, 0); p.lineTo(10, 0); p.lineTo(10, 10); p.lineTo(0, 10); return p.close().extrude(1);')).toBeCloseTo(100,6);
+  expect(volume('return path().moveTo(0, 0).lineTo(10, 0).lineTo(10, 10).lineTo(0, 10).moveTo(2, 2).lineTo(4, 2).lineTo(4, 4).lineTo(2, 4).close().extrude(1);')).toBeCloseTo(96,6);
+  expect(volume("const w = param('w', 4); return box(w.multiply(2).add(2), [...Array(3)].length, 'ab'[1] === 'b' ? 1 : 2);")).toBeCloseTo(30,6);
+  // Chained booleans stay one flat call, so long chains stay under CAD Script's nesting limit.
+  const chain=importKernelCAD(mit+'let s = box(100, 10, 10); for (let i = 0; i < 40; i++) s = s.subtract(box(1, 12, 12).translate(i * 2 + 10, -1, -1)); return s;').parts[0].program.source;
+  expect(chain.startsWith('return subtract(move(')).toBe(true);expect(chain.match(/subtract\(/g)).toHaveLength(1);
+ });
+
+ it('matches loft sections with different point counts by the polar rule and lofts on YZ planes',()=>{
+  const ngon=(r:number,n:number)=>`(() => { const p = path().moveTo(${r}, 0); for (let k = 1; k < ${n}; k++) p.lineTo(${r} * Math.cos(2 * Math.PI * k / ${n}), ${r} * Math.sin(2 * Math.PI * k / ${n})); return p.close(); })()`;
+  // A square (4) to a smaller square drawn with 8 points (4 corners, 4 midpoints): the same frustum.
+  const square8='path().moveTo(5, 0).lineTo(5, 5).lineTo(0, 5).lineTo(-5, 5).lineTo(-5, 0).lineTo(-5, -5).lineTo(0, -5).lineTo(5, -5).close()';
+  const frustum=importKernelCAD(mit+`return path().moveTo(10, 10).lineTo(-10, 10).lineTo(-10, -10).lineTo(10, -10).close().loft(${square8}, { spacing: 6, ruled: true });`);
+  expect(evaluate(frustum.parts[0].program).volume).toBeCloseTo(6/3*(400+100+200),6);
+  const mixed=importKernelCAD(mit+`return ${ngon(10,6)}.loft(${ngon(6,5)}, { spacing: 8, ruled: true });`);
+  expect(evaluate(mixed.parts[0].program).volume).toBeGreaterThan(0);
+  // YZ planes: sections in (Y, Z), stacked along X.
+  const yz=importKernelCAD(mit+"return path().moveTo(-5, -5).lineTo(5, -5).lineTo(5, 5).lineTo(-5, 5).close().loft(path().moveTo(-5, -5).lineTo(5, -5).lineTo(5, 5).lineTo(-5, 5).close(), { planes: [{ plane: 'YZ', origin: [0, 0, 0] }, { plane: 'YZ', origin: [20, 0, 0] }], ruled: true });");
+  const r=evaluate(yz.parts[0].program);expect(r.volume).toBeCloseTo(2000,6);
+  const xs=r.bodies[0].positions.filter((_,i)=>i%3===0);expect(Math.min(...xs)).toBeCloseTo(0,6);expect(Math.max(...xs)).toBeCloseTo(20,6);
+ });
+ it('sweeps along exact helices, lofts sections out of order or to points, and splits touching outlines',()=>{
+  const volume=(src:string)=>evaluate(importKernelCAD(mit+src).parts[0].program).volume;
+  const rect="path().moveTo(-2, -0.5).lineTo(2, -0.5).lineTo(2, 0.5).lineTo(-2, 0.5).close()";
+  // Transverse: the section in XY, turned and raised: a twisted extrusion of area × height (360 slices a
+  // turn; this thin, flat section is the faceting worst case).
+  expect(volume("return path().moveTo(8, -0.5).lineTo(12, -0.5).lineTo(12, 0.5).lineTo(8, 0.5).close().sweep(helix({ radius: 10, pitch: 6, turns: 2 }), { spine: 'helix', section: 'transverse' });")/48).toBeCloseTo(1,1);
+  // Axial: a 4 × 1 section 10 mm from the axis swept three turns: Pappus, 2π·10·4·3 (faceted at 24 per turn).
+  expect(volume(`return ${rect}.sweep(helix({ radius: 10, pitch: 5, turns: 3 }), { spine: 'helix' });`)/(2*Math.PI*10*4*3)).toBeCloseTo(1,1);
+  expect(()=>importKernelCAD(mit+`return ${rect}.sweep([[0, 0, 0], [0, 0, 10]]);`)).toThrow(/sweep along a rail other than an exact helix/);
+  // A lathed ring whose sections turn back down (heights 0, 10, 0): written as its polyhedron.
+  const sq=(r:number)=>`path().moveTo(${r}, ${r}).lineTo(${-r}, ${r}).lineTo(${-r}, ${-r}).lineTo(${r}, ${-r}).close()`;
+  const ring=importKernelCAD(mit+`return ${sq(10)}.loft([${sq(10)}, ${sq(5)}], { ruled: true, planes: [{ plane: 'XY', origin: [0, 0, 0] }, { plane: 'XY', origin: [0, 0, 10] }, { plane: 'XY', origin: [0, 0, 0] }] });`);
+  expect(ring.parts[0].program.source).toContain('polyhedron(');
+  // Point ends: a double pyramid over a 20 × 20 square, 10 down and 10 up.
+  expect(volume(`return ${sq(10)}.loft(${sq(10)}, { ruled: true, planes: [{ plane: 'XY', origin: [0, 0, 0] }, { plane: 'XY', origin: [0, 0, 0.001] }], startPoint: [0, 0, -10], endPoint: [0, 0, 10.001] });`)).toBeCloseTo(2*400*10/3+0.4,2);
+  // A keyhole outline (the two loops share a vertex) and a spike back along the first edge.
+  expect(volume('return extrudePolygon([[0, 0], [4, 0], [2, 2], [4, 0], [8, 0], [6, 2]], 1);')).toBeCloseTo(8,6);
+  expect(volume('return extrudePolygon([[-10, 0], [10, 0], [10, 10], [-5, 0]], 1);')).toBeCloseTo(75,6);
+  // Outlines over 256 points are written as generated point sequences.
+  const many=importKernelCAD(mit+'const pts = []; for (let i = 0; i < 600; i++) pts.push([10 * Math.cos(2 * Math.PI * i / 600), 10 * Math.sin(2 * Math.PI * i / 600)]); return extrudePolygon(pts, 1);');
+  expect(many.parts[0].program.source).toContain('polygonGenerated2d(pointConcat(');
+  expect(evaluate(many.parts[0].program).volume).toBeCloseTo(Math.PI*100,0);
+ },120000);
 });

@@ -520,6 +520,55 @@ not a reusable runtime collision proof; runtime shapes still require fresh
 qualification. The one-step preview does not establish contacts, fit, printability,
 or mechanical behavior. Local source records do not inherit a mesh's qualification.
 
+## Kernel lab catalog
+
+The model library also lists the 2,402 catalog models of the CrispCAD kernel lab
+([CrispStrobe/crispcad-kernel-lab](https://github.com/CrispStrobe/crispcad-kernel-lab), `catalog/`),
+every one dedicated to the public domain under CC0 1.0 by its `meta()` and its kit README. They are
+inserted as editable CAD Script code bodies, one per assembly part with its colour, converted by the
+same bounded interpreter as File → Import kernelCAD script… ([CODE-CONVERTERS.md](CODE-CONVERTERS.md#kernelcad-kcadts-models-2026-11-24)).
+
+**Bundles.** `node scripts/build-kcad-catalog.mjs <lab checkout> --commit <rev>` reads the lab's
+`catalog/index.json`, the `.kcad.ts` sources and their preview renders from git objects at one commit
+(never the working tree) and writes `library/kcad-catalog/`:
+
+| File | Content | Bytes |
+|---|---|---|
+| `catalog.json.gz` | title, kit, tags, description, conversion status (and reason), part count and sprite tile of every model; the source commit and the pinned SHA-256 of every kit file | 267,993 |
+| `kits/<kit>.json.gz` (50 files) | the kit's scripts (TypeScript annotations and comments stripped), each with its source path, the original file's SHA-256 and size, the stripped script's SHA-256, parameters and presets | 2,204,796 |
+| `thumbs/<kit>.webp` (50 files) | the kit's preview renders, 128 px tiles in 8 columns, WebP quality 72 | 2,222,882 |
+| total | | 4,695,671 (4.5 MiB, 101 files) |
+
+The build checks each source's SHA-256 against the lab index and its CC0 declaration, converts every
+script at its default parameters and records the result. `--check` rebuilds in memory and fails when the
+committed files differ. Hashes are taken over the decompressed content, so a server that already decoded
+the gzip still verifies. The Vite plugin `scripts/kcad-catalog-assets.js` emits the files as hashed assets
+(module `brickwright:kcad-catalog`, a name → URL map) and serves them in development.
+
+**Loading.** Nothing of the catalog loads at startup: the bundled library module is itself loaded only
+when the library opens. Opening it fetches `catalog.json.gz` (267,993); choosing a kit (or showing
+its cards) fetches that kit's sprite, verified against its pinned hash and painted only for visible cards;
+choosing a model fetches its kit bundle, verified the same way. Kits stay cached while the panel is open.
+
+**Library UI.** Each kit is a category in the type filter ("Kernel lab catalog (CC0)"), and search
+covers titles, tags, descriptions and kit names. The details pane shows the preview, CC0 badge, kit,
+description and conversion status (a partial conversion names the skipped parts), a preset choice,
+the model's parameters (number, colour, choice and switch controls at least 44 px tall) and
+"Insert editable CAD Script". Insertion converts the script with the chosen values in the browser,
+evaluates the result in a trial session, requires every part to build a solid body and then inserts
+it as one undoable step. Every inserted part references one provenance record (document version 5):
+the source URL at the pinned commit, the original file's SHA-256 and size, licence CC0-1.0 with an
+attribution naming the model, its kit and the kernel lab catalog, and modification notes naming the conversion, the
+changed parameters, the preset and any skipped parts.
+
+**Previews.** The preview PNGs are renders the lab generates from the CC0 sources themselves
+(`npm run catalog:previews`, 512 × 512, background `#eef3f8`); they contain no third-party
+material. They are treated as CC0 like the sources they depict (the kits' Licence sections dedicate
+"every source in this kit", and a render of a CC0 model adds no new authorship); the sprites are
+downscaled copies. THIRD-PARTY-NOTICES.md records the source revision.
+
+**Status at lab `c61e505eb` (2026-12-10).** All 2,402 models convert completely at their default parameters (none partial, none refused), and with the Manifold kernel all 71,110 of their parts build solid bodies (`scripts/convert-kcad.mjs --evaluate`). Every model's total volume is within 1.0 % of the lab's native OpenCASCADE build (2,399 within 1 %, 1,877 within 0.1 %, 1,027 within 1e-6); the largest differences are spheres and balls, faceted at 48 segments here and exact there.
+
 ## Reviewed archival source corpus
 
 The November 14 admission adds 1,406 pinned OpenSCAD source files from 20

@@ -58,6 +58,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('file',2,'import','Import STL or STEP…'),
  entry('file',2,'import-step','Import STEP as exact bodies…',{exact:true}),
  entry('file',2,'import-iges','Import IGES as exact bodies…',{exact:true}),
+ entry('file',2,'import-kcad','Import kernelCAD script…',{hint:'A .kcad.ts or .kcad.js model (CC0-1.0 or MIT) as editable CAD Script parts'}),
  entry('file',3,'export','Export…',{requires:'canExport'}),
  entry('file',3,'export-step','Export STEP (exact B-rep)…',{requires:'canExport',exact:true}),
  entry('file',3,'step-evidence','STEP evidence…',{exact:true}),

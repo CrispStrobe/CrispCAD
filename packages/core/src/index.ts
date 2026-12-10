@@ -78,6 +78,11 @@ export type {SpurGearProfileOptions,SpurGearOutline,SpurGearRadii} from './gears
 export {externalCenterDistanceMm,externalSpeedRatio,meshAlignDeg,pitchRadiusMm,tipRadiusMm} from './gears/spurGearPairMath.js';
 export {importKernelCAD,KCAD_IMPORT_LIMITS,KCAD_ACCEPTED_LICENSES} from './kcad-import.js';
 export type {KernelCADImport,KernelCADPart} from './kcad-import.js';
+export {KCAD_CATALOG_FORMAT,KCAD_CATALOG_KIT_FORMAT,KCAD_CATALOG_REPOSITORY,KCAD_CATALOG_TILE,KCAD_CATALOG_LIMITS,decodeKcadCatalogFile,validateKcadCatalog,validateKcadCatalogKit,readKcadCatalog,readKcadCatalogKit,verifyKcadCatalogSprite,searchKcadCatalog,kcadParameterValues,convertKcadCatalogEntry,kcadCatalogAsset} from './kcad-catalog.js';
+export {kernelCADFragment,importKernelCADFile,isKernelCADFileName} from './kcad-file.js';
+export type {KernelCADFileImport} from './kcad-file.js';
+export {stripKcadTypes} from './kcad-strip-types.js';
+export type {KcadCatalog,KcadCatalogKit,KcadCatalogModel,KcadCatalogEntry,KcadCatalogKitBundle,KcadCatalogParameter,KcadCatalogStatus,KcadParameterValues} from './kcad-catalog.js';
 
 
 export {commandNumber,parseCommandPoint,commandTokens,commandArguments} from './command-arguments.js';

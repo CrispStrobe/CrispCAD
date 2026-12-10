@@ -749,9 +749,9 @@ sketch `extrude/revolve/loft` (XY planes, `spacing`, `ruled`), shape
 `switch`, template strings, array/Map/string methods, `Object.entries`, `in`,
 regular-expression `.test`). kernelCAD's `mirror` keeps the source and its reflection, as
 upstream does. `mate` (at pose 0, the as-built pose), `place` and `connector` are reported and
-skipped; a mate at another pose is refused. Exact-B-rep operations (fillet, chamfer, shell,
-holes, sweeps, helices) and lofts whose sections have different point counts are refused with
-their names.
+skipped; a mate at another pose is refused. Exact-B-rep operations (fillet, chamfer, shell)
+are refused with their names; holes, helix sweeps and lofts whose sections have different point
+counts are converted since 2026-12-10 (see [On the fly and the whole catalog](#on-the-fly-and-the-whole-catalog-2026-12-10)).
 
 Circular primitives keep the source format's meaning. `cylinder(h, r, n)` ignores *n*
 (kernelCAD's cylinder is always exact) and becomes CAD Script's `cylinder(r, h)`, whose
@@ -812,3 +812,61 @@ one), so the converter writes every loft and smooth loft with `{pairing: "closes
 that rounding to 1e-6 mm would decide differently are written with every digit. Against lab
 `4bd3ee9c9`: 2,360 models agree in all three builds and no converted model is a converter error
 ([the cross-check](../experiments/catalog-crosscheck/README.md#results-loft-pairing-closest-2026-11-27-second-run-on-019)).
+
+### On the fly and the whole catalog (2026-12-10)
+
+**Import in the editor, CLI and MCP.** File → Import kernelCAD script… (command `import-kcad`, also in
+the macOS menus) reads a `.kcad.ts` or `.kcad.js` file of at most 64 KiB and inserts its parts as
+coloured, editable code bodies in one undoable step. `crispcad import <project.bcad> <model.kcad.ts>`
+and the MCP tool `cad_import_kcad` do the same after checking that every part builds a solid;
+`cad_convert_code` accepts inputFormat `kcad` read-only ([MCP.md](MCP.md)). The licence gate is
+unchanged (CC0-1.0 or MIT in `meta()`). A local file has no source URL to record as a provenance
+asset, so each program starts with a comment naming the file, its SHA-256, the licence and any
+parameter values; no persisted field is added. Catalog models inserted from the model library carry
+a full provenance record ([MODEL-LIBRARY.md](MODEL-LIBRARY.md#kernel-lab-catalog)).
+
+**Type stripping without the TypeScript compiler.** `stripKcadTypes` (`packages/core/src/kcad-strip-types.ts`)
+is a bounded tokenizer that blanks TypeScript syntax with spaces, so line and column numbers of
+errors stay those of the file: `type` aliases, `interface` declarations, annotations on every
+declarator of a `let/const/var` list and on parameters (with `?` and defaults), return types, `as`,
+`as const`, `satisfies`, non-null `!`, and type arguments of calls, `new` and generic functions.
+Anything else that is not JavaScript fails with the parser's error. It is 7.1 KB minified
+(2.5 KB gzipped); the TypeScript compiler it replaces in the browser is about 9 MB. On all 2,402
+catalog files at lab `c61e505eb` the conversion after `stripKcadTypes` equals the conversion after
+the TypeScript compiler (parts, parameters and skipped parts) for 2,402 of 2,402. With the converter
+(13.6 KB gzipped) and the file import (1 KB), import on the fly adds about 17 KB gzipped to the
+editor; Acorn was already in it. `scripts/convert-kcad.mjs`
+and the catalog build keep the compiler (development dependency).
+
+**Closing the gaps.** Since the 2026-11-25 measurement the converter also handles:
+
+- `Shape.hole(face, {u, v, diameter, depth})` and `holes(face, {positions, diameter, depth})`
+  (`depth` a number or `'through'`) on boxes and cylinders and their translations, cut from 1 mm
+  outside the entry face;
+- `prismSide`, `prismSideY`, `prismFront`, `prismPlan`; a mutable `path()` whose second `moveTo`
+  starts an inner loop; `Array(n)`, `void`, number methods of parameters, `toFixed`;
+- union and subtract chains written as one flat call (exactly equivalent), so long chains stay
+  under the nesting limit of 32;
+- lofts whose sections have different point counts, matched by the polar rule of OpenCASCADE's
+  ThruSections (`packages/core/src/kcad-compatible-sections.ts`, ported from the lab, MIT), and
+  lofts on YZ and XZ planes;
+- ruled lofts whose sections are not stacked in one direction (a lathed rim that turns back) or that
+  end in `startPoint`/`endPoint`: written as the ruled surface's `polyhedron`, the same faces the
+  loft would have (twisted quads split around their mean point);
+- `helix()` rails swept with `{spine: 'helix'}`: a `transverse` section is a twisted
+  `extrudeProfile` (360 slices a turn), an `axial` one the swept polyhedron (24 steps a turn, in
+  pieces within the polyhedron limits);
+- outlines that touch themselves (a vertex on another edge or visited twice: keyhole bands, spikes
+  back along an edge): split into simple loops at the touching points, which enclose the same
+  region; CAD Script refuses touching outlines, OpenCASCADE builds them;
+- outlines over 256 points: written as `polygonGenerated2d(pointConcat(...))` (up to 4,096 points).
+
+Measured at lab `c61e505eb` (the commit the library bundles, 2,402 models, all CC0): all 2,402 convert completely (before these
+changes, on the lab's working tree that day: 2,351 completely, 12 partially, 27 unsupported, 12
+failed), and all 71,110 parts build
+solid bodies with Manifold. Against the lab's native OpenCASCADE volumes every model is within
+1.0 % (2,399 within 1 %, 1,877 within 0.1 %, 1,027 within 1e-6); the largest differences are
+spheres faceted at 48 segments. Nothing in the catalog is left that CAD Script cannot express; what
+the converter still refuses is outside the catalog: exact-B-rep operations (fillet, chamfer,
+shell), sweeps along rails other than an exact Z helix, smooth lofts with point ends or unordered
+sections, and axial helix sweeps of profiles with holes.

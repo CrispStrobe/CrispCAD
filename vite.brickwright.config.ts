@@ -1,12 +1,13 @@
 import {libraryPreviewAssets} from './scripts/library-preview-assets.js';
 import {libraryCatalogueAssets} from './scripts/library-catalogue-assets.js';
+import {kcadCatalogAssets} from './scripts/kcad-catalog-assets.js';
 // SPDX-License-Identifier: BSD-3-Clause
 import {defineConfig} from 'vite';
 import {resolve} from 'node:path';
 import {preserveDwgClassNames} from './scripts/preserve-dwg-class-names.js';
 import {exactKernelWorkerOutput,emitWasmFiles} from './scripts/exact-kernel-assets.js';
 export default defineConfig({
-  plugins: [libraryPreviewAssets(), libraryCatalogueAssets()],
+  plugins: [libraryPreviewAssets(), libraryCatalogueAssets(), kcadCatalogAssets()],
   base:'./',
   build:{outDir:'dist/brickwright-sdk',emptyOutDir:true,target:'es2020',
     // The SDK packager uses the emitted files. Gzip size reporting duplicates

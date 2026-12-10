@@ -2534,6 +2534,36 @@ display mesh; `origin` the IGES file). The exact kernel is unchanged (0.1.12).
   conic arcs (104) and parametric splines (112/114), open sheets (needs a sheet form in the
   kernel and the document), placed copies for repeated 408 instances (they are separate bodies).
 
+### Kernel lab catalog in the model library, kernelCAD import on the fly (2026-12-10)
+
+All 2,402 CC0 catalog models of the kernel lab at `c61e505eb` are browsable and insertable in the
+model library ([MODEL-LIBRARY.md](MODEL-LIBRARY.md#kernel-lab-catalog)), so BrickWright's CAD editor gets
+them with the SDK. They convert completely (none partial or refused) and every part builds
+([CODE-CONVERTERS.md](CODE-CONVERTERS.md#on-the-fly-and-the-whole-catalog-2026-12-10)).
+
+- **Shipping.** `library/kcad-catalog/`: one catalog file (268 KB), one gzipped script bundle per
+  kit (50, 2.2 MB) and one WebP sprite of 128 px previews per kit (50, 2.2 MB); 4.7 MB in all, built by
+  `scripts/build-kcad-catalog.mjs` from lab git objects and pinned by SHA-256. Startup loads none of it;
+  opening the library loads the catalog file, a kit's sprite and bundle load when that kit is shown.
+- **Library UI.** Kits are categories; search covers title, tags, description and kit; parameters and
+  presets; insertion as editable CAD Script parts with one provenance record (source URL at the commit,
+  SHA-256, CC0-1.0). English and German, 44 px controls.
+- **Import on the fly.** File → Import kernelCAD script… (`.kcad.ts`/`.kcad.js`), `crispcad import
+  <project.bcad> <model.kcad.ts>`, MCP `cad_import_kcad` and `cad_convert_code` with inputFormat
+  `kcad`. A bounded type stripper of our own (7.1 KB minified, 2.5 KB gzipped) replaces the
+  TypeScript compiler in the browser. Licence gate CC0-1.0/MIT; the file name, SHA-256 and licence
+  are written at the head of each program (no new persisted field, document version unchanged).
+- **Converter.** Holes, helix sweeps, lofts with different section counts (the polar rule, ported
+  from the lab under MIT), lofts that turn back or end in points, self-touching outlines and long
+  outlines are converted.
+- **Tests.** `tests/kcad-catalog.test.ts` (bundle format, loader, hashes, search, parameters,
+  provenance, insertion from the committed bundle), `tests/kcad-strip-types.test.ts`,
+  `tests/mcp-kcad.test.ts`, `tests/kcad-import.test.ts`, and the `ipad` spec
+  `tests/browser/model-library-kcad-catalog.spec.ts` (open, filter a kit, search, insert, check the
+  bodies, then import a `.kcad.ts` from the File menu).
+- **Updating.** Rerun the build at a new lab commit and commit `library/kcad-catalog/`; the
+  committed-bundle test pins the model count.
+
 ## Owner decisions (2026-11-24)
 
 - **Licence of the exact kernel: MIT + Apache-2.0 only.** `@classcad/smlibwasm`

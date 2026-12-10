@@ -5,13 +5,19 @@ const files = (await list('dist')).filter(f => !f.endsWith('.map') && !f.endsWit
 // The optional exact kernel (assets/exact/: 9.4 MB WebAssembly plus its chunks) is never
 // precached; it is cached on first use, so users who never run an exact command never download it.
 const exactFiles = files.filter(file => file.startsWith('dist/assets/exact/'));
-const eagerFiles = files.filter(file => !file.startsWith('dist/previews/') && !exactFiles.includes(file));
+// The kernel lab catalog (kcad-catalog/: 4.7 MB of kit bundles and sprites, docs/MODEL-LIBRARY.md) is not
+// precached either: the model library fetches a kit when it is shown, and it is cached then.
+const catalogFiles = files.filter(file => file.startsWith('dist/kcad-catalog/'));
+const eagerFiles = files.filter(file => !file.startsWith('dist/previews/') && !exactFiles.includes(file) && !catalogFiles.includes(file));
 const hash = createHash('sha256'); for (const f of files) hash.update(await readFile(f));
 const cache = `bw-cad-${hash.digest('hex').slice(0, 16)}`;
 const exactHash = createHash('sha256'); for (const f of exactFiles) exactHash.update(f).update(await readFile(f));
 const exactCache = `bw-cad-exact-${exactHash.digest('hex').slice(0, 16)}`;
+const catalogHash = createHash('sha256'); for (const f of catalogFiles) catalogHash.update(f);
+const catalogCache = `bw-cad-kcad-${catalogHash.digest('hex').slice(0, 16)}`;
 await writeFile('dist/sw.js', `const CACHE=${JSON.stringify(cache)};const FILES=${JSON.stringify(eagerFiles.map(f => './' + f.slice(5)))};
 const EXACT=${JSON.stringify(exactCache)};const EXACT_FILES=${JSON.stringify(exactFiles.map(f => './' + f.slice(5)))};
+const CATALOG=${JSON.stringify(catalogCache)};const CATALOG_FILES=${JSON.stringify(catalogFiles.map(f => './' + f.slice(5)))};
 const PREVIEWS='bw-cad-previews-v1';
 let previewWrites=Promise.resolve();
 function rememberPreview(cache,request,response){
@@ -25,8 +31,8 @@ function rememberPreview(cache,request,response){
 }
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES)).then(()=>self.skipWaiting())));
 // Older exact-kernel caches hold superseded 9 MB builds; drop them once this worker takes over.
-self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('bw-cad-exact-')&&key!==EXACT).map(key=>caches.delete(key)))).catch(()=>{}).then(()=>self.clients.claim())));
-const exactPaths=new Set(EXACT_FILES.map(file=>new URL(file,self.location).pathname));
+self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('bw-cad-exact-')&&key!==EXACT||key.startsWith('bw-cad-kcad-')&&key!==CATALOG).map(key=>caches.delete(key)))).catch(()=>{}).then(()=>self.clients.claim())));
+const exactPaths=new Set(EXACT_FILES.map(file=>new URL(file,self.location).pathname)),catalogPaths=new Set(CATALOG_FILES.map(file=>new URL(file,self.location).pathname));
 self.addEventListener('fetch',event=>{
  const request=event.request,url=new URL(request.url);
  if(request.method!=='GET'||url.origin!==self.location.origin)return;
@@ -38,9 +44,9 @@ self.addEventListener('fetch',event=>{
   event.respondWith(cached.then(async hit=>hit?.ok?hit:(await network)||Response.error()));
   return;
  }
- if(exactPaths.has(url.pathname)){
-  // Lazy exact kernel: cache first, filled on first use (also for offline use afterwards).
-  event.respondWith(caches.open(EXACT).then(async store=>{
+ if(exactPaths.has(url.pathname)||catalogPaths.has(url.pathname)){
+  // Lazy exact kernel and model catalog: cache first, filled on first use (also for offline use afterwards).
+  event.respondWith(caches.open(exactPaths.has(url.pathname)?EXACT:CATALOG).then(async store=>{
    const hit=await store.match(request,{ignoreVary:true});if(hit)return hit;
    const response=await fetch(request);
    if(response.ok&&response.status===200)event.waitUntil(store.put(request,response.clone()).catch(()=>{}));
