@@ -86,7 +86,8 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
   if(value instanceof Pattern&&key==='test')return new Api('pattern.test',value);
   if(value instanceof MapValue){if(key==='size')return value.map.size;if(['get','set','has','keys','values','entries','forEach'].includes(key))return new Api(`map.${key}`,value);}
   if(Array.isArray(value)){if(key==='length')return value.length;if(['push','concat','map','forEach','slice','filter','reduce','some','every','find','findIndex','includes','indexOf','splice','join','flatMap','flat','reverse','fill','at','entries','unshift','sort'].includes(key))return new Api(`array.${key}`,value);if(/^\d+$/.test(key))return value[Number(key)];}
-  if(value instanceof Shape||value instanceof Sketch||value instanceof PathBuilder||value instanceof Assembly)return new Api(`${value.constructor.name}.${key}`,value);
+  // Explicit names: a minified build renames the classes, so constructor.name cannot be the dispatch key.
+  const kind=value instanceof Shape?'Shape':value instanceof Sketch?'Sketch':value instanceof PathBuilder?'PathBuilder':value instanceof Assembly?'Assembly':undefined;if(kind)return new Api(`${kind}.${key}`,value);
   if(plain(value))return value[key];
   if(value===undefined||value===null)return fail(t`Cannot read “${key}” of nothing`,node);
   return unsupported(`property ${key}`,node);}

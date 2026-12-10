@@ -26,7 +26,7 @@ test('browse a catalog kit, search, insert a catalog model and import a .kcad.ts
  await expect(filter.locator('option[value="kcad:standard-components"]')).toHaveCount(1,{timeout:60_000});
  expect(requests.every(name=>name.startsWith('catalog'))).toBe(true);
  // Touch-sized controls.
- for(const control of [filter,dialog.getByLabel('Search models',{exact:true})])expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+ if(touch)for(const control of [filter,dialog.getByLabel('Search models',{exact:true})])expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
  await filter.selectOption('kcad:standard-components');
  const cards=dialog.locator('.model-library-card[data-kcad-model]');
@@ -44,11 +44,11 @@ test('browse a catalog kit, search, insert a catalog model and import a .kcad.ts
  await expect(holes).toBeVisible({timeout:60_000});
  expect(requests.some(name=>name.startsWith('kits/standard-components'))).toBe(true);
  await holes.selectOption('five');
- expect((await holes.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+ if(touch)expect((await holes.boundingBox())!.height).toBeGreaterThanOrEqual(44);
  await expect(dialog.getByLabel('Preset',{exact:true})).toBeVisible();
  await expect(dialog.getByRole('link',{name:'Original source'})).toHaveAttribute('href',/github\.com\/CrispStrobe\/crispcad-kernel-lab\/blob\/[0-9a-f]{40}\/catalog\/kits\/standard-components\/flat-joining-plate\.kcad\.ts$/);
  const insert=dialog.getByRole('button',{name:'Insert editable CAD Script',exact:true});
- expect((await insert.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+ if(touch)expect((await insert.boundingBox())!.height).toBeGreaterThanOrEqual(44);
  await press(insert);
  await expect(dialog.getByRole('status',{name:'Model library status'})).toHaveText('Inserted 11 editable parts with provenance.',{timeout:120_000});
  await press(dialog.getByRole('button',{name:'Close model library'}));

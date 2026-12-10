@@ -160,4 +160,6 @@ export const editorStyle = `
 .inspection-summary{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:12px;word-break:break-word}
 .inspection-summary dd{margin:0}
 .inspection-total,.inspection-authored{font-size:13px;margin:6px 0}
+/* Touch: 44 px menu items and export buttons; last, so it overrides the 36 px base rule. */
+@media(pointer:coarse){.command-popup button,.export-dialog footer button{min-height:44px}.command-popup{max-height:calc(100dvh - 60px);overflow-y:auto}}
 `;
