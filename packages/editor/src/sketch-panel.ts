@@ -292,6 +292,13 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
   type OutlineEdit = {field:HTMLTextAreaElement; original:string; loop:number; index:number; points:SketchPoint[]; bulges?:number[]; dxfWidths?:DxfSegmentWidth[]; targets:SketchSnap[]};
   let drag:{id:number;x:number;y:number;w:number;h:number;r:number;d:number;inverse:DOMMatrix;kind:string;viewBox:string;outlineEdit?:OutlineEdit;target?:SketchSnap;constrained?:ConstrainedDrag}|undefined;
   let dragOutline:ReturnType<typeof definition>|undefined,regionDragSolve:AbortController|undefined;
+  // A finger's touch events stay with the node it first touched. draw() rebuilds the preview, and
+  // a handle replaced during the drag, or by the redraw on pointerup, took the touchend with it to
+  // a detached node. Chromium on Linux then synthesised no click for the next tap: Create or Close
+  // after a corner drag did nothing (Brickwright CI, verify-cad-dxf-region-browser and
+  // verify-cad-outline-constraints-browser). The pressed handle is kept in the redrawn preview
+  // until its own touchend or touchcancel.
+  let pressedHandle:{node:SVGCircleElement;key:string;reused:boolean}|undefined;
   const constrainsVertexDrag=(outlineId:string,model:SketchProfile)=>model.kind==='outline'?outlineConstraints.hasConstraints:
    model.kind==='region'&&(regionConstraints.hasLoopConstraints(outlineId)||
     model.placements?.some(item=>item.target===outlineId||item.reference===outlineId)||
@@ -300,8 +307,26 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
   const bounded=(value:number)=>Math.min(100000,Math.max(.01,value));
   const compact=(input:HTMLInputElement,icon:string)=>{const label=input.parentElement!;label.firstChild!.textContent='';label.classList.add('sketch-dimension');const picture=toolIcon(icon);if(picture)label.prepend(picture);input.title=input.getAttribute('aria-label')!;label.append(element('small','mm'));const caption=element('span',input.getAttribute('aria-label')!);caption.className='sketch-dimension-name';label.prepend(caption);};
   compact(width,'Sketch width');compact(depth,'Sketch depth');compact(radius,'Sketch radius');compact(length,'Extrude');
+  const handleKey=(node:Element)=>{const data=(node as SVGElement).dataset;return [data.resize,data.loop,data.vertex,data.edge].join('/');};
+  const adoptPressedHandle=(fresh:SVGCircleElement)=>{
+   const pressed=pressedHandle!,node=pressed.node;
+   for(const attribute of [...node.attributes])node.removeAttribute(attribute.name);
+   for(const attribute of [...fresh.attributes])node.setAttribute(attribute.name,attribute.value);
+   node.replaceChildren(...fresh.childNodes);
+   pressed.reused=true;
+   return node;
+  };
+  const releasePressedHandle=(event:Event)=>{
+   const pressed=pressedHandle;
+   if(!pressed||event.currentTarget!==pressed.node)return;
+   pressedHandle=undefined;
+   pressed.node.removeEventListener('touchend',releasePressedHandle);
+   pressed.node.removeEventListener('touchcancel',releasePressedHandle);
+   if(pressed.node.getAttribute('visibility')==='hidden')pressed.node.remove();
+  };
   function draw(){
    disposeDragPreview?.();
+   if(pressedHandle)pressedHandle.reused=false;
    outlineConstraints.refresh();
    regionConstraints.refresh();
    regionPositions.refresh();
@@ -403,7 +428,8 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
      title.textContent=t(mode==='curve'?'Drag edge curve':mode==='vertex'?'Drag outline point':'Drag to change dimensions');hit.append(title);
      const dot=document.createElementNS(ns,'circle');
      dot.setAttribute('cx',String(x));dot.setAttribute('cy',String(y));dot.setAttribute('r',String(span*.023));
-     dot.classList.add('sketch-handle');if(mode==='curve')dot.classList.add('sketch-curve-handle');svg.append(dot,hit);
+     dot.classList.add('sketch-handle');if(mode==='curve')dot.classList.add('sketch-curve-handle');
+     svg.append(dot,pressedHandle&&!pressedHandle.reused&&pressedHandle.key===handleKey(hit)?adoptPressedHandle(hit):hit);
     };
     const numeric=(s:string)=>s.trim()!==''&&Number.isFinite(Number(s));
     const p=snapshot.sketch.profile;
@@ -454,6 +480,10 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
      marker.setAttribute('class','sketch-snap-marker');svg.append(marker);
      const snapLabel=element('output',t(drag.target.kind));
      snapLabel.className='sketch-snap-label';preview.append(snapLabel);
+    }
+    if(pressedHandle&&!pressedHandle.reused){
+     const {node}=pressedHandle;
+     node.setAttribute('visibility','hidden');node.setAttribute('pointer-events','none');svg.append(node);
     }
     preview.prepend(svg);
     preview.append(element('output',shape.angle!==undefined?t`${w.toLocaleString()} × ${h.toLocaleString()} mm · ${shape.angle.toLocaleString()}° sweep`:t`${w.toLocaleString()} × ${h.toLocaleString()} mm · ${shape.distance.toLocaleString()} mm extrusion`));status.textContent='';valid=true;
@@ -536,6 +566,12 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
     outlineEdit={field,original:field.value,loop,index,points:outline.points,bulges:outline.bulges,dxfWidths:outline.dxfWidths,targets};
    }
    event.preventDefault();
+   if(event.pointerType==='touch'&&handle instanceof SVGCircleElement){
+    if(pressedHandle&&pressedHandle.node!==handle)pressedHandle.node.dispatchEvent(new Event('touchcancel'));
+    pressedHandle={node:handle,key:handleKey(handle),reused:false};
+    handle.addEventListener('touchend',releasePressedHandle);
+    handle.addEventListener('touchcancel',releasePressedHandle);
+   }
    drag={id:event.pointerId,x:start.x,y:start.y,w:Number(width.value),h:Number(depth.value),r:Number(radius.value),d:Number(length.value),inverse,kind:mode,viewBox:svg.getAttribute('viewBox')!,outlineEdit,constrained};
    preview.setPointerCapture(event.pointerId);
    apply.disabled=true;
@@ -797,7 +833,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
    };
   }
   const apply=element('button',t(featureId?'Apply sketch changes':revolving?'Create revolution':'Create extrusion'));apply.className='primary';
-  apply.onclick=async()=>{if(busy||drag||constraintPending())return;const ticket=epoch;busy=true;apply.disabled=true;try{
+  apply.onclick=async()=>{if(busy||drag||constraintPending()){status.textContent=t('Wait until the current drag or solve finishes, then apply again.');return;}const ticket=epoch;busy=true;apply.disabled=true;try{
    const snapshot=readForm(true);
    if(session.state.revision!==expected)throw new Error(t('The model changed. Close and reopen this dialog before applying.'));
    const candidate=draft(snapshot);const geometry=await evaluate(candidate.document);const created=geometry.bodies.find(body=>body.id===candidate.id);if(disposed||epoch!==ticket||!dialog.open)return;
