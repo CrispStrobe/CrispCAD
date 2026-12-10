@@ -12,6 +12,7 @@ const analyses={
  manufacturing:(bodies,{settings,bodies:ids,exact,exactUnavailable,kernel})=>({report:checkManufacturing({meshes:bodies,bodies:ids,...(exact?{exact}:{}),...(exactUnavailable?{exactUnavailable}:{}),...(kernel?{kernel}:{})},settings)}),
  interference:(bodies,options)=>kernel.interference(bodies,options),
  slice:(bodies,{cut})=>({section:kernel.sliceAssembly({bodies},cut)}),
+ section:(bodies,request)=>({report:kernel.probeSections(bodies,request)}),
  materials:bodies=>materialMeasures(kernel,bodies),
  blends:(_bodies,{document,exact,bodies:ids,kernel:label,marks})=>({report:inspectSurfaceBlends({document,exact,bodies:ids,...(label?{kernel:label}:{}),marks:!!marks})}),
  mechanism:(bodies,settings,document,result)=>({report:checkMechanism((list,options)=>kernel.interference(list,options),document,result,settings)}),

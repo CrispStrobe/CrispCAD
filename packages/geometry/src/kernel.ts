@@ -10,6 +10,8 @@ import type { CadDocument, SolidNode, CodeShape,CodeProfile,PlanarSketch,Vec3 } 
 import { collisionCSG } from './collision-csg.js';
 import { partitionConvex } from './convex.js';
 import {sliceAssemblyGeometry} from './assembly-section.js';
+import {probeSections} from './analysis/section-probe.js';
+import type {SectionProbeRequest} from '@brickwright/cad-core';
 import type {AssemblyCut} from './assembly-section.js';
 import {offsetSketchProfile} from './sketch-offset.js';
 export interface BodyMesh { id: string; name: string; color: string; reference?: boolean; hole?: boolean; positions: Float32Array; indices: Uint32Array; volume: number; bounds: { min: number[]; max: number[] } }
@@ -31,6 +33,8 @@ export async function createGeometryKernel(options: { wasmURL?: string; wasmBina
     isConvexPiece(piece:{positions:Float64Array;indices:Uint32Array}){const snapshot=convexRegistry.get(piece);return !!snapshot&&snapshot.positions.length===piece.positions.length&&snapshot.indices.length===piece.indices.length&&snapshot.positions.every((v,i)=>v===piece.positions[i])&&snapshot.indices.every((v,i)=>v===piece.indices[i]);},
     collisionCSG: collisionCSG(module,remember),
     sliceAssembly(geometry:GeometryResult,cut:AssemblyCut){return sliceAssemblyGeometry(module,geometry,cut);},
+    /** Section probe: area, perimeter and loops of the bodies cut at a plane, and an optional stack scan. */
+    probeSections(bodies:readonly BodyMesh[],request:SectionProbeRequest){return probeSections(module,bodies,request);},
     offsetSketch(sketch:PlanarSketch,context:Pick<CadDocument,'parametric'>,distance:number){return offsetSketchProfile(module,sketch,context,distance);},
     /** Pairwise common volume of evaluated solids (bounding-box prefiltered). */
     interference(bodies: readonly BodyMesh[], options: { minVolumeMm3?: number; clearanceMm?: number } = {}) {

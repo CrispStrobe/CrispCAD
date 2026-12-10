@@ -69,6 +69,7 @@ history. Use a dedicated file: this process is its writer until closed.
 | `cad_drawing` | Read-only: render a saved drawing sheet (or a default A4 assembly sheet) as PDF, SVG, DXF or DWG (AutoCAD 2018, the views page), returned as base64 with notes |
 | `cad_drawing_sheet` | Create, change, list or remove drawing sheets (assembly or sketch extrusion) and part-sheet dimensions, each edit one saved step, exactly as the drawing dialog saves them. The terminal command `drawing` |
 | `cad_drawing_gdt` | Place or remove a datum or a geometric tolerance frame on a face or edge (stable name) of a saved exact sheet as one saved step; without `add` or `remove`, list them. The terminal commands `datum` and `tolerance` |
+| `cad_section_probe` | Read-only area, perimeter and loops of the bodies cut at a plane, and a stack scan for the thinnest section. The terminal command `section` |
 | `cad_inspect_materials` | Read-only material, colour, volume and mass per body, per material and per colour (filament), with fused and overlapping materials |
 | `cad_surface_blends` | Read-only fillets, rounds, chamfers and freeform blends on the exact B-rep, with radii, setbacks and tangency (G1) evidence |
 | `cad_step_evidence` | Read-only exact measures and topology summary of a STEP file (base64), or a round trip of the model's bodies |
@@ -341,6 +342,16 @@ interference…** (overlaps and, with a clearance, near pairs, in the pose the m
 joint needed, unlike Check mechanism) and **Measure (mesh)…** (volume, area, size, centroid,
 triangles and closed-mesh topology per body, as `cad_inspect` reports them), both in Drawings and
 checks and in the command palette.
+
+`cad_section_probe` (`normal`: `x`, `y`, `z`, `-x`, `-y`, `-z` or [x, y, z]; `offset` mm, the
+plane's signed distance from the origin along the unit normal, default the middle of the bodies;
+`scan`, 2–200 planes; `objectIds`) cuts each solid body's evaluated mesh with Manifold and reports
+per body `areaMm2`, `perimeterMm`, `loops`, `holes` and `regions`, the `total`, the bodies the
+plane `missed`, and with `scan` the `samples` at evenly spaced planes across the bodies with the
+`thinnest` section that has material and the `largest`. Overlapping bodies are measured each on
+its own. Registry command: `section <x|y|z|-x|-y|-z|X,Y,Z> [at <mm>] [scan [<planes>]] [targets]`
+(terminal, `cad_run_commands`, the CLI's `run`); in the editor, **Section probe…**, where tapping
+the thinnest or largest section probes at that plane.
 
 ## Shared command vocabulary
 

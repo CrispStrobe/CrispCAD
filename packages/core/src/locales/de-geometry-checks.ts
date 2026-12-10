@@ -1,6 +1,30 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Read-only checks on the evaluated meshes: Check interference and Measure (mesh).
+// Read-only checks on the evaluated meshes: Check interference, Measure (mesh), and the section
+// probe (terminal `section`, MCP cad_section_probe, the Section probe dialog).
 export const messages:Record<string,string>={
+ // Section probe (core, geometry, terminal, MCP).
+ 'Section probe: area, perimeter and loops of the bodies cut at a plane, and a stack scan for the thinnest section; read-only':'Schnittsonde: Fläche, Umfang und Konturen der Körper, an einer Ebene geschnitten, und ein Stapelscan nach dem dünnsten Querschnitt; nur lesend',
+ 'The section probe is not available in this host.':'Die Schnittsonde ist in dieser Umgebung nicht verfügbar.',
+ 'section cuts the evaluated bodies; run it in a host that provides it.':'section schneidet die berechneten Körper; führen Sie den Befehl in einer Umgebung aus, die das anbietet.',
+ 'Usage: section <x|y|z|-x|-y|-z|X,Y,Z> [at <mm>] [scan [<planes>]] [all|"name"|id ...]':'Verwendung: section <x|y|z|-x|-y|-z|X,Y,Z> [at <mm>] [scan [<Ebenen>]] [all|"Name"|ID ...]',
+ 'The section normal must not be zero.':'Die Schnittnormale darf nicht null sein.',
+ 'Enter a value between -1000000 and 1000000 mm.':'Geben Sie einen Wert zwischen -1000000 und 1000000 mm ein.',
+ 'Scan between 2 and {0} planes.':'Scannen Sie zwischen 2 und {0} Ebenen.',
+ 'Reference helpers and hole cutters have no material to section.':'Referenzhilfen und Lochkörper haben kein Material zum Schneiden.',
+ 'The design has no solid bodies to section.':'Das Modell hat keine Volumenkörper zum Schneiden.',
+ 'The section probe is limited to 64 bodies.':'Die Schnittsonde ist auf 64 Körper begrenzt.',
+ '{0} mm along {1}':'{0} mm entlang {1}',
+ 'area {0} mm² · perimeter {1} mm · {2} loops ({3} holes) · {4} regions':'Fläche {0} mm² · Umfang {1} mm · {2} Konturen ({3} Löcher) · {4} Bereiche',
+ 'Section at {0}: {1} bodies cut':'Schnitt bei {0}: {1} Körper geschnitten',
+ 'Total':'Summe',
+ 'Not cut: {0}':'Nicht geschnitten: {0}',
+ 'Stack scan: {0} planes from {1} to {2}':'Stapelscan: {0} Ebenen von {1} bis {2}',
+ 'Thinnest section: {0} mm² at {1}':'Dünnster Querschnitt: {0} mm² bei {1}',
+ 'Largest section: {0} mm² at {1}':'Größter Querschnitt: {0} mm² bei {1}',
+ 'No plane of the scan cuts material.':'Keine Ebene des Scans schneidet Material.',
+ '{0} mm² · {1} loops':'{0} mm² · {1} Konturen',
+ 'Cutting the bodies…':'Körper werden geschnitten …',
+ 'Section probe (read-only, no history entry): cut the solid bodies at a plane and report each body\'s section area (mm²), perimeter (mm), loops (outer boundaries and holes) and separate regions, from the evaluated meshes. normal is x, y, z, -x, -y, -z or [x, y, z]; offset is the plane\'s signed distance from the origin along the unit normal (default: the middle of the bodies). scan (2-200 planes) also cuts at evenly spaced planes across the bodies and reports the thinnest section with material and the largest. objectIds limits the bodies. Same as the terminal command section.':'Schnittsonde (nur lesend, kein Verlaufseintrag): schneidet die Volumenkörper an einer Ebene und meldet je Körper Schnittfläche (mm²), Umfang (mm), Konturen (Außenränder und Löcher) und getrennte Bereiche, aus den berechneten Netzen. normal ist x, y, z, -x, -y, -z oder [x, y, z]; offset ist der vorzeichenbehaftete Abstand der Ebene vom Ursprung entlang der Einheitsnormalen (Vorgabe: die Mitte der Körper). scan (2–200 Ebenen) schneidet zusätzlich an gleichmäßig verteilten Ebenen durch die Körper und meldet den dünnsten Querschnitt mit Material und den größten. objectIds beschränkt die Körper. Entspricht dem Terminalbefehl section.',
  // Dialogs.
  'Check interference':'Durchdringung prüfen',
  'Check interference…':'Durchdringung prüfen …',
@@ -25,7 +49,23 @@ export const messages:Record<string,string>={
  'Triangles':'Dreiecke',
  'A body whose mesh is not closed has no reliable volume.':'Ein Körper mit nicht geschlossenem Netz hat kein verlässliches Volumen.',
  'Mesh measures: curved faces are faceted, so volumes and areas are slightly below the exact values.':'Netzmaße: Gekrümmte Flächen sind facettiert, daher liegen Volumen und Flächen etwas unter den exakten Werten.',
+ 'Section probe':'Schnittsonde',
+ 'Section probe…':'Schnittsonde …',
+ 'Cuts the bodies at a plane and measures the section. Leave the offset empty to cut through the middle.':'Schneidet die Körper an einer Ebene und misst den Schnitt. Ohne Versatz wird durch die Mitte geschnitten.',
+ 'Stack scan for the thinnest section':'Stapelscan nach dem dünnsten Querschnitt',
+ 'Planes in the scan':'Ebenen im Scan',
+ 'Probe':'Messen',
+ 'Perimeter (mm)':'Umfang (mm)',
+ 'Loops':'Konturen',
+ 'Holes':'Löcher',
+ 'Regions':'Bereiche',
+ 'The plane does not cut any body.':'Die Ebene schneidet keinen Körper.',
+ 'Stack scan: {0} planes':'Stapelscan: {0} Ebenen',
+ 'Probe at this plane':'An dieser Ebene messen',
+ 'Plane':'Ebene',
+ 'Cut from the evaluated meshes (Manifold): curved outlines are faceted. Overlapping bodies are measured each on its own.':'Aus den berechneten Netzen geschnitten (Manifold): Gekrümmte Konturen sind facettiert. Überlappende Körper werden einzeln gemessen.',
  // Menu hints and palette keywords.
  'Bodies that overlap, and pairs closer than a clearance, as the model stands':'Körper, die sich überlappen, und Paare näher als ein Mindestabstand, so wie das Modell steht',
  'Volume, area and mesh topology per body from the meshes, without the exact kernel':'Volumen, Fläche und Netztopologie je Körper aus den Netzen, ohne den exakten Kernel',
+ 'Area, perimeter and loops of the bodies cut at a plane, and the thinnest section':'Fläche, Umfang und Konturen der an einer Ebene geschnittenen Körper und der dünnste Querschnitt',
 };

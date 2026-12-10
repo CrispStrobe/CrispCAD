@@ -4,8 +4,9 @@
 // view) and STEP evidence (exact measures and topology of a STEP file, or a round trip of the
 // model's bodies). Dialogs in the manufacturing check's style: touch-sized controls, no keyboard
 // needed, nothing saved with the model and no history entry.
-import {FILAMENT_DIAMETER_MM,surfaceBlendLabel,t} from '@brickwright/cad-core';
+import {FILAMENT_DIAMETER_MM,SECTION_SCAN_DEFAULT_PLANES,SECTION_SCAN_MAX_PLANES,sectionPlaneLabel,surfaceBlendLabel,t} from '@brickwright/cad-core';
 import type {BodyInspection} from '@brickwright/cad-geometry';
+import type {SectionMeasure,SectionProbeReport,SectionProbeRequest} from '@brickwright/cad-core';
 import type {CadDocument,ManufacturingMark,MaterialsReport,MaterialsRequest,StepEvidence,SurfaceBlend,SurfaceBlendReport,SurfaceBlendRequest} from '@brickwright/cad-core';
 
 const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text?:string)=>{const e=document.createElement(tag);if(className)e.className=className;if(text!==undefined)e.textContent=text;return e;};
@@ -283,4 +284,64 @@ export function mountMeshMeasurePanel(shell:HTMLElement,host:MeshMeasurePanelHos
   bodies=ids.length?all.filter(b=>ids.includes(b.id)):all;render(bodies);
  });
  return {open(){f.dialog.showModal();if(!bodies)void f.run.click();},get bodies(){return bodies;},dispose:f.dispose};
+}
+
+export interface SectionProbePanelHost {
+ document():CadDocument;
+ selection():string[];
+ probe(document:CadDocument,request:SectionProbeRequest,signal:AbortSignal):Promise<SectionProbeReport>;
+}
+/** Section probe: the bodies cut at a plane (area, perimeter, loops), and a stack scan for the thinnest
+ * section. The same as the terminal's `section` and MCP's cad_section_probe. */
+export function mountSectionProbePanel(shell:HTMLElement,host:SectionProbePanelHost){
+ const f=frame(shell,t('Section probe'),'section-probe');
+ f.options.append(el('p','',t('Cuts the bodies at a plane and measures the section. Leave the offset empty to cut through the middle.')));
+ const normalWrap=el('label','',t('Plane normal')),normal=el('select');
+ normal.setAttribute('aria-label',t('Plane normal'));
+ for(const axis of ['x','y','z'])normal.add(new Option(axis.toUpperCase(),axis));
+ normal.value='z';normalWrap.append(normal);f.options.append(normalWrap);
+ const offset=numberField(f.options,t('Offset along the normal (mm)'),'',.5);
+ const scan=toggle(f.options,t('Stack scan for the thinnest section'));
+ const planes=numberField(f.options,t('Planes in the scan'),String(SECTION_SCAN_DEFAULT_PLANES),1,2);
+ planes.max=String(SECTION_SCAN_MAX_PLANES);
+ const selected=toggle(f.options,t('Selected bodies only'));
+ const update=()=>{planes.parentElement!.hidden=!scan.checked;};scan.onchange=update;update();
+ f.run.textContent=t('Probe');
+ let report:SectionProbeReport|undefined;
+ function render(value:SectionProbeReport){
+  const r=f.results;r.replaceChildren();
+  r.append(el('p','inspection-total',t`Section at ${sectionPlaneLabel(value.normal,value.offset)}: ${value.bodies.length} bodies cut`));
+  const row=(name:string,m:SectionMeasure)=>[name,fmt(m.areaMm2),fmt(m.perimeterMm),String(m.loops),String(m.holes),String(m.regions)];
+  if(value.bodies.length)r.append(table([t('Body'),t('Area (mm²)'),t('Perimeter (mm)'),t('Loops'),t('Holes'),t('Regions')],
+   [...value.bodies.map(b=>row(b.name,b)),...(value.bodies.length>1?[row(t('Total'),value.total)]:[])]));
+  else r.append(el('p','',t('The plane does not cut any body.')));
+  if(value.missed.length)r.append(el('p','manufacturing-reason',t`Not cut: ${value.missed.map(b=>b.name).join(', ')}`));
+  if(value.scan){
+   const {samples,thinnest,largest}=value.scan;
+   r.append(el('h3','',t`Stack scan: ${samples.length} planes`));
+   if(thinnest&&largest){
+    const list=el('ul','manufacturing-findings');
+    for(const [label,sample] of [[t`Thinnest section: ${fmt(thinnest.areaMm2)} mm² at ${sectionPlaneLabel(value.normal,thinnest.offset)}`,thinnest],[t`Largest section: ${fmt(largest.areaMm2)} mm² at ${sectionPlaneLabel(value.normal,largest.offset)}`,largest]] as const){
+     const item=el('li'),b=el('button','manufacturing-finding',label);b.type='button';b.title=t('Probe at this plane');
+     b.onclick=()=>{offset.value=String(Number(sample.offset.toFixed(4)));scan.checked=false;update();f.run.click();};
+     item.append(b);list.append(item);
+    }
+    r.append(list);
+   }else r.append(el('p','',t('No plane of the scan cuts material.')));
+   r.append(table([t('Plane'),t('Area (mm²)'),t('Perimeter (mm)'),t('Loops')],samples.map(s=>[sectionPlaneLabel(value.normal,s.offset),fmt(s.areaMm2),fmt(s.perimeterMm),String(s.loops)])));
+  }
+  r.append(el('p','manufacturing-note',t('Cut from the evaluated meshes (Manifold): curved outlines are faceted. Overlapping bodies are measured each on its own.')));
+ }
+ f.run.onclick=()=>void f.execute(t('Cutting the bodies…'),async signal=>{
+  const id=f.current(),bodies=selected.checked?host.selection():[];
+  if(selected.checked&&!bodies.length)throw new Error(t('Select the bodies to inspect, or turn off Selected bodies only.'));
+  const at=offset.value.trim()===''?undefined:Number(offset.value),count=Number(planes.value);
+  if(at!==undefined&&(!Number.isFinite(at)||Math.abs(at)>1e6))throw new Error(t('Enter a value between -1000000 and 1000000 mm.'));
+  if(scan.checked&&!(Number.isInteger(count)&&count>=2&&count<=SECTION_SCAN_MAX_PLANES))throw new Error(t`Scan between 2 and ${SECTION_SCAN_MAX_PLANES} planes.`);
+  const axis=normal.value as 'x'|'y'|'z',vector:[number,number,number]=[axis==='x'?1:0,axis==='y'?1:0,axis==='z'?1:0];
+  const value=await host.probe(host.document(),{normal:vector,...(at!==undefined?{offset:at}:{}),...(scan.checked?{scan:{planes:count}}:{}),bodies},signal);
+  if(id!==f.current())return;
+  report=value;render(value);
+ });
+ return {open(){f.dialog.showModal();if(!report)void f.run.click();},get report(){return report;},dispose:f.dispose};
 }

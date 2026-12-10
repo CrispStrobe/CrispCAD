@@ -2597,6 +2597,17 @@ size, centroid, triangles and closed-mesh topology per body, selected bodies onl
 run in the geometry worker (new requests `interference` and `inspect`; meshes stay there) and
 never load the exact kernel; neither saves anything.
 
+**Section probe.** Area, perimeter and loops of the model cut at a plane, with a stack scan for
+the thinnest section: `packages/geometry/src/analysis/section-probe.ts` turns each body's mesh so
+the normal is +Z (a proper rotation, so Manifold's outer and hole loops keep their orientation)
+and slices it; data, parser and formatter in `packages/core/src/section-probe.ts`. Registry
+command `section <x|y|z|-x|-y|-z|X,Y,Z> [at <mm>] [scan [<planes>]] [targets]` (terminal,
+`cad_run_commands`, the CLI's `run`), MCP `cad_section_probe`, and **Section probe…** in the
+inspection menu (tapping the thinnest or largest section probes at that plane). Read-only, no
+document version. Tests `tests/section-probe.test.ts` and the browser walkthrough
+`tests/browser/geometry-checks.spec.ts` (`ipad` project: the three dialogs, 44 px targets, no
+history entry, no exact-kernel request).
+
 ## Owner decisions (2026-11-24)
 
 - **Licence of the exact kernel: MIT + Apache-2.0 only.** `@classcad/smlibwasm`

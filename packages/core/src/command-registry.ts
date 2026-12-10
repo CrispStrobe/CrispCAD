@@ -27,6 +27,8 @@ import type {MaterialsHost} from './materials.js';
 import {formatSurfaceBlendReport,parseSurfaceBlendCommand} from './surface-blends.js';
 import type {SurfaceBlendHost} from './surface-blends.js';
 import {parseStepEvidenceCommand} from './step-evidence.js';
+import {formatSectionProbeReport,parseSectionProbeCommand} from './section-probe.js';
+import type {SectionProbeHost} from './section-probe.js';
 import {DRAWING_GDT_COMMANDS,parseDrawingGdtCommand} from './drawing-gdt-commands.js';
 import {EDIT_COMMANDS,parseEditCommand} from './edit-commands.js';
 import {formatFaceListing,listFaces,parseFacesCommand} from './face-listing.js';
@@ -135,6 +137,7 @@ const drafting:readonly Draft[]=[
  {name:'color',aliases:['colour'],description:'Set the colour of bodies',usage:'color [all|"name"|id ...] <#rrggbb>',category:'edit',editsModel:true,arguments:[arg('targets','bodies',{optional:true,repeated:true}),arg('color','keyword')],headless:true},
  {name:'material',aliases:[],description:'Apply a material preset (density, friction, restitution) to bodies',usage:'material [all|"name"|id ...] <plastic|wood|steel|rubber|ice|foam>',category:'edit',editsModel:true,arguments:[arg('targets','bodies',{optional:true,repeated:true}),arg('material','keyword',{values:['plastic','wood','steel','rubber','ice','foam']})],headless:true},
  {name:'param',aliases:['parameter'],description:'List, set or delete a named parameter',usage:'param [<name> <expression> [mm|deg|scalar] | delete <name>]',category:'edit',editsModel:true,arguments:[arg('name','keyword',{optional:true}),arg('expression','keyword',{optional:true}),arg('unit','keyword',{optional:true,values:['mm','deg','scalar']})],headless:true},
+ {name:'section',aliases:['cross-section'],description:'Section probe: area, perimeter and loops of the bodies cut at a plane, and a stack scan for the thinnest section; read-only',usage:'section <x|y|z|-x|-y|-z|X,Y,Z> [at <mm>] [scan [<planes>]] [all|"name"|id ...]',category:'analysis',editsModel:false,arguments:[arg('normal','keyword'),arg('targets','bodies',{optional:true,repeated:true})],headless:true},
  {name:'journal',aliases:[],description:'Summarize or export the command journal',usage:'journal [export [cadscript|replay]]',category:'terminal',editsModel:false,arguments:[arg('action','keyword',{optional:true,values:['export']}),arg('format','keyword',{optional:true,values:['cadscript','replay']})],headless:true},
 ];
 type PaletteDraft={command:string;label:string;alias?:string;requires?:CommandAvailability};
@@ -164,6 +167,7 @@ const palette:readonly PaletteDraft[]=[
  {command:'mechanism-check',label:'Check mechanism',alias:'joint sweep collision interference gear motion',requires:'hasBodies'},
  {command:'interference',label:'Check interference',alias:'overlap collision clearance clash static',requires:'hasBodies'},
  {command:'measure-mesh',label:'Measure (mesh)',alias:'volume area surface topology watertight inspect',requires:'hasBodies'},
+ {command:'section-probe',label:'Section probe',alias:'cross section cut plane area perimeter thinnest',requires:'hasBodies'},
  {command:'planetary-gear',label:'Planetary gear set',alias:'epicyclic sun planet ring gear transmission'},
  {command:'manufacturing',label:'Check for manufacturing',alias:'DFM CNC milling FDM printing laser sheet wall thickness corner radius edge radius undercut',requires:'hasBodies'},
  {command:'exact-feature',label:'Fillet, chamfer or shell',alias:'round bevel hollow exact B-rep',requires:'canWrapBody'},
@@ -206,7 +210,7 @@ const palette:readonly PaletteDraft[]=[
  {command:'export',label:'Export geometry',alias:'STL 3MF',requires:'canExport'}
 ];
 const bridgeAliases:Record<string,readonly string[]>={undo:['u'],redo:['re'],delete:['erase','del'],duplicate:['dup'],fit:['zoom'],union:['join']};
-const bridgeCategory:Record<string,CommandCategory>={mirror:'feature',pattern:'feature',revolve:'feature',manufacturing:'analysis',interference:'analysis','measure-mesh':'analysis','surface-blends':'analysis','step-evidence':'analysis','split-body':'feature','edit-split':'feature',undo:'history',redo:'history',copy:'edit',cut:'edit',paste:'edit',duplicate:'edit',delete:'edit',drop:'transform',union:'boolean',subtract:'boolean',intersect:'boolean','select-all':'selection',deselect:'selection',fit:'view',home:'view',top:'view',front:'view',right:'view',back:'view',left:'view',bottom:'view',projection:'view',workplane:'view'};
+const bridgeCategory:Record<string,CommandCategory>={mirror:'feature',pattern:'feature',revolve:'feature',manufacturing:'analysis',interference:'analysis','measure-mesh':'analysis','section-probe':'analysis','surface-blends':'analysis','step-evidence':'analysis','split-body':'feature','edit-split':'feature',undo:'history',redo:'history',copy:'edit',cut:'edit',paste:'edit',duplicate:'edit',delete:'edit',drop:'transform',union:'boolean',subtract:'boolean',intersect:'boolean','select-all':'selection',deselect:'selection',fit:'view',home:'view',top:'view',front:'view',right:'view',back:'view',left:'view',bottom:'view',projection:'view',workplane:'view'};
 /** Bridged commands that also run headlessly (below, or as edit commands with arguments). */
 const headlessBridge=new Set(['undo','redo','duplicate','delete','union','subtract','intersect','select-all','deselect','drop','mirror','pattern','revolve']);
 const bridgeEdits=new Set(['undo','redo','cut','paste','duplicate','delete','drop','union','subtract','intersect','mirror','pattern','revolve']);
@@ -422,6 +426,8 @@ export interface CommandRunnerOptions {
  drawing?:DrawingGdtHost;
  /** Serves `drop` (body bounds); the assembly host's `bounds` when not given. */
  edit?:EditHost;
+ /** Serves `section` (the section probe on the evaluated meshes). */
+ section?:SectionProbeHost;
  /** Builds threaded screws for `part` and `fasten` (the editor's createPresetDocument); without it
   * screws are inserted as envelopes. */
  generated?:GeneratedBuilder;
@@ -511,6 +517,12 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
    const report=await options.materials.inspect(session.state.document,{bodies:parsed.bodies,exact:parsed.exact},options.signal);
    return {command:spec.name,invocation:parsed.invocation,output:formatMaterialsReport(report),edited:false};
   }
+  if(spec.name==='section'){
+   const parsed=parseSectionProbeCommand(session,tail);
+   if(!options.section)throw new Error(t('The section probe is not available in this host.'));
+   const report=await options.section.probe(session.state.document,parsed.request,options.signal);
+   return {command:spec.name,invocation:parsed.invocation,output:formatSectionProbeReport(report),edited:false};
+  }
   if(spec.name==='blends'){
    const parsed=parseSurfaceBlendCommand(session,tail);
    if(!options.blends)throw new Error(t('The surface-blend inspection is not available in this host.'));
@@ -542,6 +554,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
   const {text,spec,tail}=parse(raw);
   if(spec.name==='check')throw new Error(t('check runs the manufacturing check; run it in a host that provides it.'));
   if(spec.name==='materials')throw new Error(t('materials measures the evaluated bodies; run it in a host that provides it.'));
+  if(spec.name==='section')throw new Error(t('section cuts the evaluated bodies; run it in a host that provides it.'));
   if(spec.name==='blends'||spec.name==='evidence'||spec.name==='faces')throw new Error(t`${spec.name} uses the exact kernel; run it in a host that loads it.`);
   if(EXACT_FEATURE_COMMANDS.includes(spec.name)||spec.name==='recompute'||spec.name==='import'||exactRequest(spec,tail))throw new Error(t`${spec.name} uses the exact kernel; run it in a host that loads it.`);
   const name=spec.name,before=session.state.revision;
