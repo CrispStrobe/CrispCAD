@@ -541,3 +541,41 @@ test('drawing title block saves, reopens, and prints without displacing the scal
  await press(open);
  await expect(preview).toContainText('BW-020');
 });
+
+test('the ISO 5457 zone grid is a sheet setting that survives reopen',async({page})=>{
+ await page.goto('/');
+ const ready=()=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
+ await ready();
+ await page.getByRole('button',{name:'Sketch',exact:true}).click();
+ const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
+ await sketch.getByLabel('Profile',{exact:true}).selectOption('region');
+ await sketch.getByLabel('Region loops (mm)').fill('0, 0 | 40, 0 | 40, 30 | 0, 30\nCIRCLE 12, 15, 5');
+ await sketch.getByRole('button',{name:'Create extrusion'}).click();
+ await ready();
+ const create=page.getByRole('button',{name:'Create drawing sheet',exact:true});
+ await reveal(page,create,'Properties');
+ await create.click();
+ const dialog=page.getByRole('dialog',{name:'Drawing sheet',exact:true});
+ const preview=dialog.getByRole('img',{name:'Drawing preview'});
+ const zones=dialog.getByLabel('Zone grid (ISO 5457)');
+ const rowLetters=preview.locator('text').filter({hasText:/^[A-D]$/});
+ await expect(zones).not.toBeChecked();
+ await expect(rowLetters).toHaveCount(0);
+ // The label wraps the checkbox: the whole row is the touch target.
+ const field=zones.locator('xpath=..');
+ expect((await field.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+ await zones.tap();
+ await expect(zones).toBeChecked();
+ // Rows A to D, each on both sides.
+ await expect(rowLetters).toHaveCount(8);
+ await dialog.getByLabel('Sheet title').fill('Zoned plate');
+ await dialog.getByRole('button',{name:'Save drawing sheet',exact:true}).click();
+ await expect(dialog).toBeHidden();
+ await page.reload();
+ await ready();
+ const sheet=page.getByRole('button',{name:'Drawing: Zoned plate',exact:true});
+ await reveal(page,sheet,'Objects');
+ await sheet.click();
+ await expect(zones).toBeChecked();
+ await expect(rowLetters).toHaveCount(8);
+});

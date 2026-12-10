@@ -32,7 +32,11 @@ export type DrawingInputs = {title:string; titleBlock?:DrawingTitleBlock; source
  /** Assembly sheets, document version 48: lines from the exact B-rep, and automatic dimensions on them. */
  exactEdges?:true; autoDimensions?:true;
  /** Exact assembly sheets, document version 52: datum features and geometric tolerances on exact faces and edges. */
- datums?:DrawingDatum[]; tolerances?:DrawingToleranceFrame[]};
+ datums?:DrawingDatum[]; tolerances?:DrawingToleranceFrame[];
+ /** Document version 54: the ISO 5457 zone grid around the frame (columns 1–6, rows A–D). */
+ zones?:true};
+/** The document version that stores a sheet's ISO 5457 zone grid. */
+export const ZONE_GRID_DOCUMENT_VERSION=54;
 /** The document version that stores an assembly sheet's exact-edges and automatic-dimensions choice. */
 export const EXACT_DRAWING_DOCUMENT_VERSION=48;
 /** An assembly sheet drawn in an exploded view (document version 50): the view and how far. */
@@ -126,6 +130,7 @@ export function checkDrawingSheets(doc:CadDocument) {
   if(sheet.partsList!==undefined&&(doc.version<22||!isAssemblyDrawingSource(sheet.source)||typeof sheet.partsList!=='boolean'))throw invalid();
   if((sheet.exactEdges!==undefined||sheet.autoDimensions!==undefined)&&(doc.version<EXACT_DRAWING_DOCUMENT_VERSION||!isAssemblyDrawingSource(sheet.source)||
      sheet.exactEdges!==undefined&&sheet.exactEdges!==true||sheet.autoDimensions!==undefined&&(sheet.autoDimensions!==true||sheet.exactEdges!==true)))throw invalid();
+  if(sheet.zones!==undefined&&(doc.version<ZONE_GRID_DOCUMENT_VERSION||sheet.zones!==true))throw invalid();
   if(sheet.datums!==undefined||sheet.tolerances!==undefined)checkDrawingGdt(sheet as DrawingSheet,doc.version,invalid);
   if(sheet.section!==undefined){
    if(doc.version<10||!record(sheet.section)||!['u','v'].includes(String(sheet.section.axis)))throw invalid();

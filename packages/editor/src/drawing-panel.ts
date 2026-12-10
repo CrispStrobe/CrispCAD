@@ -102,12 +102,13 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
    for(const ratio of drawingScales)scale.add(new Option(ratio,ratio));
    scale.value=saved?.scale??(assembly?'1:2':'1:1');
    const hidden=element('input');hidden.type='checkbox';hidden.checked=saved?.hiddenLines??true;
+   const zones=element('input');zones.type='checkbox';zones.checked=!!saved?.zones;
    const form=element('div');form.className='drawing-form';
    const label=(text:string,control:HTMLInputElement|HTMLSelectElement,parent:HTMLElement=form)=>{
     control.setAttribute('aria-label',t(text));
     const field=element('label',t(text));field.append(control);parent.append(field);
    };
-   label('Sheet title',title);if(!assembly)label('Drawing source',source);label('Drawing scale',scale);label('Show hidden lines',hidden);
+   label('Sheet title',title);if(!assembly)label('Drawing source',source);label('Drawing scale',scale);label('Show hidden lines',hidden);label('Zone grid (ISO 5457)',zones);
    const titleBlockForm=element('details');
    titleBlockForm.className='drawing-dimensions';
    titleBlockForm.append(element('summary',t('Title block')));
@@ -295,7 +296,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
      if(value)titleBlock[key]=value;
     }
     const settings={title:title.value.trim(),scale:scale.value as DrawingScale,hiddenLines:hidden.checked,
-     ...(Object.keys(titleBlock).length?{titleBlock}:{})};
+     ...(Object.keys(titleBlock).length?{titleBlock}:{}),...(zones.checked?{zones:true as const}:{})};
     const cut=operationScalar(position),second=operationScalar(secondPosition),at=operationScalar(jogAt);
     if(section.checked&&cut==='')throw new Error(t('Enter a section position in millimetres.'));
     const useJog=section.checked&&offset.checked;
@@ -505,7 +506,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
    position.oninput=()=>{centerAutomatically=false;render();};
    section.onchange=offset.onchange=render;
    secondPosition.oninput=jogAt.oninput=render;
-   title.oninput=scale.onchange=hidden.onchange=partsList.onchange=explodeSelect.onchange=render;
+   title.oninput=scale.onchange=hidden.onchange=zones.onchange=partsList.onchange=explodeSelect.onchange=render;
    const updateAuto=()=>{autoInput.disabled=!exactInput.checked;};updateAuto();
    exactInput.onchange=()=>{exactEdges=exactInput.checked;updateAuto();render();};
    autoInput.onchange=render;

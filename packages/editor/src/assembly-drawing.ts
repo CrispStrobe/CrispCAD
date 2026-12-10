@@ -256,7 +256,7 @@ export function layoutAssemblyDrawing(doc:CadDocument,sheet:DrawingInputs,projec
  }
  const count=projection.bodyIds.length;
  const subtitle=count===1?t('Assembly · 1 body'):t`Assembly · ${count} bodies`;
- addDrawingFrame(page,sheet.title,subtitle,{scale:sheet.scale,titleBlock:sheet.titleBlock});
+ addDrawingFrame(page,sheet.title,subtitle,{scale:sheet.scale,titleBlock:sheet.titleBlock,zones:sheet.zones});
  if(exact&&sheet.autoDimensions){
   // Automatic dimensions keep clear of the views, the isometric and section views, the cutting
   // line, saved dimensions and every text already on the sheet.

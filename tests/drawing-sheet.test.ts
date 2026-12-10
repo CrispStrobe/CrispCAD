@@ -6,6 +6,8 @@ import {placeDrawingAnnotation} from '../packages/editor/src/drawing-annotation.
 import {layoutDrawing} from '../packages/editor/src/drawing-layout.js';
 import {offsetSectionMaterial,sectionMaterial} from '../packages/editor/src/drawing-section.js';
 import {exportDrawingPdf,exportDrawingSetPdf} from '../packages/editor/src/drawing-pdf.js';
+import {drawingZoneAt} from '../packages/editor/src/drawing-page.js';
+import {exportDrawingSvg} from '../packages/editor/src/drawing-svg.js';
 
 function fixture(plane:SketchPlane='XY'){
  const s=createCadSession();
@@ -413,4 +415,47 @@ it('retains an optional title block with the sheet and places it clear of the sc
  expect(s.state.document.drawings?.[0].titleBlock).toEqual(titleBlock);
  s.undo();
  expect(s.state.document).toEqual(before);
+});
+
+it('draws the ISO 5457 zone grid when the sheet asks for it (document version 54)',()=>{
+ const {s,id,inputs}=fixture();
+ const sheetId=s.saveDrawingSheet(inputs);
+ const before=s.state.document,plain=layoutDrawing(before,inputs);
+ expect(plain.texts.some(label=>label.text==='A')).toBe(false);
+ s.saveDrawingSheet({...inputs,zones:true},sheetId);
+ const updated=s.state.document;
+ expect(updated.version).toBe(54);
+ expect(updated.nodes[id]).toBe(before.nodes[id]);
+ const restored=parseDocument(s.serialize());
+ expect(restored.drawings?.[0].zones).toBe(true);
+ expect(compileModelSource(s.modelSource,restored).drawings).toEqual(restored.drawings);
+ expect(()=>validateDocument({...restored,version:53})).toThrow('drawing sheets');
+ expect(()=>s.saveDrawingSheet({...inputs,zones:false as unknown as true},sheetId)).toThrow('drawing sheets');
+ expect(s.state.document).toBe(updated);
+
+ const page=layoutDrawing(restored,restored.drawings![0]);
+ // Six column numbers and four row letters, each on both sides; the band 5 mm outside the frame.
+ const labels=page.texts.filter(label=>label.size===2.6).map(label=>label.text);
+ for(const mark of ['1','2','3','4','5','6','A','B','C','D'])expect(labels.filter(text=>text===mark)).toHaveLength(2);
+ expect(page.paths).toContainEqual(expect.objectContaining({stroke:'border',closed:true,points:[[3,3],[294,3],[294,207],[3,207]]}));
+ expect(page.paths.length-plain.paths.length).toBe(1+8+2*5+2*3);
+ // Column numbers run left to right, row letters top to bottom.
+ const at=(text:string)=>page.texts.filter(label=>label.text===text&&label.size===2.6);
+ expect(at('1')[0].x).toBeLessThan(at('6')[0].x);
+ expect(at('A')[0].y).toBeGreaterThan(at('D')[0].y);
+ const svg=new TextDecoder().decode(exportDrawingSvg(page,'Plate drawing').bytes);
+ expect(svg).toContain('>D</text>');
+ // Saving without it keeps the version and drops the grid; Undo restores it.
+ s.saveDrawingSheet(inputs,sheetId);
+ expect(s.state.document.drawings?.[0].zones).toBeUndefined();
+ s.undo();
+ expect(s.state.document.drawings?.[0].zones).toBe(true);
+});
+
+it('names the zone a point on paper lies in',()=>{
+ expect(drawingZoneAt([10,200])).toBe('A1');
+ expect(drawingZoneAt([287,10])).toBe('D6');
+ expect(drawingZoneAt([148.5,105])).toBe('C4');
+ expect(drawingZoneAt([289,202])).toBe('A6');
+ expect(drawingZoneAt([5,105])).toBeUndefined();
 });

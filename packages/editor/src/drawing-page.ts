@@ -58,11 +58,48 @@ export const drawingViews = [
 ] as const;
 export const drawingBorder=(x:number,y:number,w:number,h:number):SketchPoint[]=>[[x,y],[x+w,y],[x+w,y+h],[x,y+h]];
 
+/** The A4 landscape frame: 8 mm from each edge of the 297 × 210 mm sheet. */
+const FRAME={left:8,bottom:8,right:289,top:202};
+/** ISO 5457 zones on A4 landscape: six columns numbered from the left, four rows lettered from the top. */
+export const DRAWING_ZONE_COLUMNS=6,DRAWING_ZONE_ROWS=['A','B','C','D'] as const;
+/** The zone (such as `B3`) a point on paper lies in, or undefined outside the frame. */
+export function drawingZoneAt([x,y]:SketchPoint):string|undefined{
+ if(!(x>=FRAME.left&&x<=FRAME.right&&y>=FRAME.bottom&&y<=FRAME.top))return undefined;
+ const column=Math.min(DRAWING_ZONE_COLUMNS-1,Math.floor((x-FRAME.left)/((FRAME.right-FRAME.left)/DRAWING_ZONE_COLUMNS)));
+ const row=Math.min(DRAWING_ZONE_ROWS.length-1,Math.floor((FRAME.top-y)/((FRAME.top-FRAME.bottom)/DRAWING_ZONE_ROWS.length)));
+ return `${DRAWING_ZONE_ROWS[row]}${column+1}`;
+}
+/**
+ * The ISO 5457 zone grid in the margin: a 5 mm band outside the frame, divided where the zones meet,
+ * with the column numbers above and below and the row letters left and right of each zone. The
+ * layout follows kernelCAD upstream's `zoneGridSvg` (MIT), drawn here with the sheet's own lines.
+ */
+function addZoneGrid(path:(stroke:Stroke,points:SketchPoint[],closed?:boolean)=>void,text:(x:number,y:number,size:number,text:string)=>void){
+ const band=5,{left,bottom,right,top}=FRAME,outer={left:left-band,bottom:bottom-band,right:right+band,top:top+band};
+ const width=(right-left)/DRAWING_ZONE_COLUMNS,height=(top-bottom)/DRAWING_ZONE_ROWS.length,size=2.6;
+ path('border',drawingBorder(outer.left,outer.bottom,outer.right-outer.left,outer.top-outer.bottom),true);
+ // The corners: each band closed where it meets the next.
+ for(const x of [left,right])for(const [y0,y1] of [[outer.bottom,bottom],[top,outer.top]])path('border',[[x,y0],[x,y1]]);
+ for(const y of [bottom,top])for(const [x0,x1] of [[outer.left,left],[right,outer.right]])path('border',[[x0,y],[x1,y]]);
+ for(let i=0;i<DRAWING_ZONE_COLUMNS;i++){
+  const x=left+i*width;
+  if(i)for(const [y0,y1] of [[outer.bottom,bottom],[top,outer.top]])path('border',[[x,y0],[x,y1]]);
+  // A digit is about 0.6 × the text size wide; text starts at x.
+  for(const y of [outer.bottom+band/2-size*.35,top+band/2-size*.35])text(x+width/2-size*.3,y,size,String(i+1));
+ }
+ DRAWING_ZONE_ROWS.forEach((letter,j)=>{
+  const y=top-j*height;
+  if(j)for(const [x0,x1] of [[outer.left,left],[right,outer.right]])path('border',[[x0,y],[x1,y]]);
+  for(const x of [outer.left+band/2-size*.35,right+band/2-size*.35])text(x,y-height/2-size*.35,size,letter);
+ });
+}
+
 export function addDrawingFrame(page:Pick<DrawingLayout,'paths'|'texts'>,title:string,subtitle:string,
- {scale,titleBlock,continuation}: {scale?:DrawingScale;titleBlock?:DrawingTitleBlock;continuation?:string}){
+ {scale,titleBlock,continuation,zones}: {scale?:DrawingScale;titleBlock?:DrawingTitleBlock;continuation?:string;zones?:boolean}){
  const path=(stroke:Stroke,points:SketchPoint[],closed?:boolean)=>page.paths.push({stroke,points,closed});
  const text=(x:number,y:number,size:number,text:string)=>page.texts.push({x,y,size,text});
- path('border',drawingBorder(8,8,281,194),true);
+ path('border',drawingBorder(FRAME.left,FRAME.bottom,FRAME.right-FRAME.left,FRAME.top-FRAME.bottom),true);
+ if(zones)addZoneGrid(path,text);
  text(14,190,5,title);
  text(14,183,3.5,subtitle);
  if(!scale&&!continuation)return;

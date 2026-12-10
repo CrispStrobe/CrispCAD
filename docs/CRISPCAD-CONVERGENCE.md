@@ -1337,10 +1337,10 @@ and surfaces of revolution (at the chord tolerance today).
    tessellated silhouettes now covers only surfaces of revolution and splines.
 7. **MCP and CLI**: the read-only MCP tool `cad_drawing` (`format` pdf, svg or dxf; `sheet` by id
    or title, or a default A4 assembly sheet at the largest scale that fits; `exact`,
-   `autoDimensions`, `scale`, `hiddenLines`, `dxfVersion`) returns the file as base64 with notes
+   `autoDimensions`, `scale`, `hiddenLines`, `zones`, `dxfVersion`) returns the file as base64 with notes
    (bodies drawn from exact edges or meshes, dimensions placed and left off), and the CLI verb
    `drawing <project.bcad> <out.pdf|out.svg|out.dxf> [--sheet …] [--scale 1:2] [--mesh]
-   [--no-dimensions] [--dxf r12|r2000] [--no-hidden]` writes it.
+   [--no-dimensions] [--dxf r12|r2000] [--no-hidden] [--zones]` writes it.
 8. **Saved choice** (document version 48): an assembly sheet stores `exactEdges` and
    `autoDimensions` (see [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions)), so a
    saved exact sheet opens exact and **Export drawing set (PDF)** projects each sheet the way it
@@ -1786,6 +1786,20 @@ refused per layer, and the layer picker excludes it); the extra unit codes (yd, 
 offsets in binary error messages. Tests: `tests/sketch-dxf-entities.test.ts` (cases adapted from
 upstream's `importDxf.test.ts` and `dxfBinary.test.ts`), `tests/sketch-dxf.test.ts`, and
 `tests/browser/sketch-dxf-entities.spec.ts` (iPad: a binary DXF with an ellipse and a block of holes).
+
+#### STL voids and the ISO 5457 zone grid from kernelCAD upstream. **Done 2026-12-09/10**
+
+- **STL voids** (upstream's mesh-import fix): `importSTL` orients each closed shell by its nesting
+  (even-odd ray parity), so a sealed void stays a void even when the exporter wrote its shell facing
+  outward; the editor reports how many shells it turned. `tests/stl-voids.test.ts`.
+- **Zone grid** (upstream 57cf804f7, `zoneGridSvg`): a sheet's `zones` (document version 54) draws
+  the ISO 5457 grid in a 5 mm band outside the A4 frame, columns 1–6 and rows A–D on all four sides,
+  on every page, in the preview, PDF, SVG and DXF. **Zone grid (ISO 5457)** in the drawing panel,
+  `zones` on the MCP tool `cad_drawing` and `--zones` on the CLI verb `drawing` (for one rendering),
+  `drawingZoneAt` for a point's zone. `tests/drawing-sheet.test.ts`, the `ipad` walkthrough in
+  `tests/browser/drawing-sheet.spec.ts`, and `verify:brickwright`'s version 54 case.
+- **Not yet:** upstream's ordinate and baseline dimension sets (same commit). They need a new kind
+  of sheet annotation that refers to several anchors at once; the next drawing task.
 
 #### Smaller tools (Phase 6.5, document version 49). **Done 2026-11-27**
 

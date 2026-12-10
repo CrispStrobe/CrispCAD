@@ -39,7 +39,7 @@ export function layoutAssemblyPartsList(doc:CadDocument,sheet:DrawingInputs,proj
   y-=lines.length*lineHeight;
  }
  for(const [i,page] of pages.entries()){
-  addDrawingFrame(page,sheet.title,t('Parts list'),{titleBlock:sheet.titleBlock,continuation:t`Parts list ${i+1} of ${pages.length}`});
+  addDrawingFrame(page,sheet.title,t('Parts list'),{titleBlock:sheet.titleBlock,zones:sheet.zones,continuation:t`Parts list ${i+1} of ${pages.length}`});
  }
  return pages;
 }

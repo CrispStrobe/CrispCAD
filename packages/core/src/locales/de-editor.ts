@@ -606,6 +606,7 @@ export const messages: Record<string,string> = {
   "Drawing status": "Zeichnungsstatus",
   "Close drawing": "Zeichnung schließen",
   "Show hidden lines": "Verdeckte Kanten anzeigen",
+  "Zone grid (ISO 5457)": "Feldeinteilung (ISO 5457)",
   "Drawing scale": "Zeichnungsmaßstab",
   "Drawing source": "Zeichnungsquelle",
   "Sheet title": "Blatttitel",

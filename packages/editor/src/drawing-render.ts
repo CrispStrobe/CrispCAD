@@ -28,7 +28,7 @@ export const DRAWING_FORMATS:readonly DrawingFormat[]=['pdf','svg','dxf'];
 
 /** The sheet a request names (a saved sheet's id or title), or a new assembly sheet with exact edges
  * and automatic dimensions; `overrides` change it for this rendering only. */
-export function drawingSheetFor(doc:CadDocument,name?:string,overrides:{scale?:DrawingScale;hiddenLines?:boolean;exactEdges?:boolean;autoDimensions?:boolean}={}):{sheet:DrawingInputs;saved:boolean}{
+export function drawingSheetFor(doc:CadDocument,name?:string,overrides:{scale?:DrawingScale;hiddenLines?:boolean;exactEdges?:boolean;autoDimensions?:boolean;zones?:boolean}={}):{sheet:DrawingInputs;saved:boolean}{
  let sheet:DrawingInputs;
  const saved=name!==undefined;
  if(name!==undefined){
@@ -41,6 +41,7 @@ export function drawingSheetFor(doc:CadDocument,name?:string,overrides:{scale?:D
   sheet.scale=overrides.scale;
  }
  if(overrides.hiddenLines!==undefined)sheet.hiddenLines=overrides.hiddenLines;
+ if(overrides.zones!==undefined){delete sheet.zones;if(overrides.zones)sheet.zones=true;}
  if(isAssemblyDrawingSource(sheet.source)){
   const exact=overrides.exactEdges??!!sheet.exactEdges,auto=exact&&(overrides.autoDimensions??(overrides.exactEdges&&!saved?true:!!sheet.autoDimensions));
   delete sheet.exactEdges;delete sheet.autoDimensions;

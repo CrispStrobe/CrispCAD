@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -265,4 +265,14 @@ try {
  assert.ok(Math.abs(shown53.get(lid53).min[2] - 16) < 1e-6, `the lid is 6 mm above the plate (${shown53.get(lid53).min[2]})`);
  assert.match((await createCommandRunner(createCadSession(v53, { kernels }), { exact: exactHost }).runAsync('mate solve')).output, /5 mates hold; 0 bodies moved/);
  console.log('PASS: document version 53 (an edge-coincident, a tangent, an angle, a symmetric and a limited distance mate, and a grounded body) survives the real Brickwright SB3 writer and loader unchanged, parses with this SDK and keeps the mates satisfied around the grounded body.');
+ // Document version 54 (the ISO 5457 zone grid): the version 48 sheet of the drilled plate with zones;
+ // the loaded sheet keeps them and the model is unchanged.
+ const zoned = createCadSession(v48);
+ const { id: zonedId, ...zonedInputs } = structuredClone(zoned.state.document.drawings[0]);
+ zoned.saveDrawingSheet({ ...zonedInputs, zones: true }, zonedId);
+ assert.equal(ZONE_GRID_DOCUMENT_VERSION, 54);
+ const v54 = await roundTrip(zoned, 54);
+ assert.deepEqual(v54.drawings?.map(sheet => [sheet.id, sheet.zones, sheet.exactEdges]), [[zonedId, true, true]]);
+ assert.ok(Math.abs(manifold.evaluate(v54).bodies[0].volume - drilledVolume) < 1e-6, 'the zone grid does not change the model');
+ console.log('PASS: document version 54 (a drawing sheet with the ISO 5457 zone grid) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }

@@ -368,6 +368,20 @@ grounded?:string[];    // top-level bodies the mates never move
   documents; a document reaches 53 only when one of them is added; Undo returns to the earlier
   version. Version 51 mates stay at 51. Builds that predate 53 refuse such a document.
 
+**Version 54 (2026-12-10) adds the ISO 5457 zone grid to a drawing sheet**
+
+```ts
+// On a drawing sheet (packages/core/src/drawing-sheet.ts), besides the older fields:
+zones?:true;           // the zone grid in the margin: columns 1-6 from the left, rows A-D from the top
+```
+
+- The grid lies in a 5 mm band outside the A4 frame, divided where the zones meet, with the column
+  numbers above and below and the row letters on either side; every page of the sheet has it, the
+  parts list pages too. `drawingZoneAt([x,y])` names the zone of a point on paper (`B3`).
+- `checkDocument` accepts `zones` only as `true` and only in version 54 documents; a document reaches
+  54 only when a sheet turns it on; Undo returns to the earlier version. Builds that predate 54
+  refuse such a document.
+
 ## Graph and errors
 
 `designGraph(doc)` derives a deterministic topological order from canonical
