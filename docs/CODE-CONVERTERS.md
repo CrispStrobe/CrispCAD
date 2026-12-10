@@ -832,7 +832,7 @@ declarator of a `let/const/var` list and on parameters (with `?` and defaults), 
 `as const`, `satisfies`, non-null `!`, and type arguments of calls, `new` and generic functions.
 Anything else that is not JavaScript fails with the parser's error. It is 7.1 KB minified
 (2.5 KB gzipped); the TypeScript compiler it replaces in the browser is about 9 MB. On all 2,402
-catalog files at lab `c61e505eb` the conversion after `stripKcadTypes` equals the conversion after
+catalog files at lab `c61e505eb` (and the 15 changed at `13c378e8d`) the conversion after `stripKcadTypes` equals the conversion after
 the TypeScript compiler (parts, parameters and skipped parts) for 2,402 of 2,402. With the converter
 (13.6 KB gzipped) and the file import (1 KB), import on the fly adds about 17 KB gzipped to the
 editor; Acorn was already in it. `scripts/convert-kcad.mjs`
@@ -861,10 +861,11 @@ and the catalog build keep the compiler (development dependency).
   region; CAD Script refuses touching outlines, OpenCASCADE builds them;
 - outlines over 256 points: written as `polygonGenerated2d(pointConcat(...))` (up to 4,096 points).
 
-Measured at lab `c61e505eb` (the commit the library bundles, 2,402 models, all CC0): all 2,402 convert completely (before these
+Measured at lab `c61e505eb` (2,402 models, all CC0) and again for the 15 models changed at `13c378e8d`,
+the commit the library bundles: all 2,402 convert completely (before these
 changes, on the lab's working tree that day: 2,351 completely, 12 partially, 27 unsupported, 12
-failed), and all 71,110 parts build
-solid bodies with Manifold. Against the lab's native OpenCASCADE volumes every model is within
+failed), and all 71,113 parts build
+solid bodies with Manifold. Against the lab's native OpenCASCADE volumes (lab `5a182bfc1`) every model is within
 1.0 % (2,399 within 1 %, 1,877 within 0.1 %, 1,027 within 1e-6); the largest differences are
 spheres faceted at 48 segments. Nothing in the catalog is left that CAD Script cannot express; what
 the converter still refuses is outside the catalog: exact-B-rep operations (fillet, chamfer,

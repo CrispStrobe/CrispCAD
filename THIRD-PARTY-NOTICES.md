@@ -34,7 +34,7 @@ Adapted kernelCAD source (MIT):
   different point counts, ported from CrispStrobe/crispcad-kernel-lab
   `src/modeling/backends/smlib/compatibleSections.ts` at c61e505eb (same licence and copyright
   header; import paths and local types changed)
-- library/kcad-catalog/: the 2,402 catalog models of CrispStrobe/crispcad-kernel-lab at c61e505eb
+- library/kcad-catalog/: the 2,402 catalog models of CrispStrobe/crispcad-kernel-lab at 13c378e8d
   (`catalog/kits/*/*.kcad.ts`, each declaring CC0-1.0 in meta()) as type-stripped scripts, and
   their preview renders (`catalog/previews/`, images of those CC0 models) downscaled into WebP
   sprites; see docs/MODEL-LIBRARY.md, "Kernel lab catalog". CC0 needs no notice; the source

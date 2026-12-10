@@ -534,10 +534,10 @@ same bounded interpreter as File → Import kernelCAD script… ([CODE-CONVERTER
 
 | File | Content | Bytes |
 |---|---|---|
-| `catalog.json.gz` | title, kit, tags, description, conversion status (and reason), part count and sprite tile of every model; the source commit and the pinned SHA-256 of every kit file | 267,993 |
-| `kits/<kit>.json.gz` (50 files) | the kit's scripts (TypeScript annotations and comments stripped), each with its source path, the original file's SHA-256 and size, the stripped script's SHA-256, parameters and presets | 2,204,796 |
-| `thumbs/<kit>.webp` (50 files) | the kit's preview renders, 128 px tiles in 8 columns, WebP quality 72 | 2,222,882 |
-| total | | 4,695,671 (4.5 MiB, 101 files) |
+| `catalog.json.gz` | title, kit, tags, description, conversion status (and reason), part count and sprite tile of every model; the source commit and the pinned SHA-256 of every kit file | 267,997 |
+| `kits/<kit>.json.gz` (50 files) | the kit's scripts (TypeScript annotations and comments stripped), each with its source path, the original file's SHA-256 and size, the stripped script's SHA-256, parameters and presets | 2,205,354 |
+| `thumbs/<kit>.webp` (50 files) | the kit's preview renders, 128 px tiles in 8 columns, WebP quality 72 | 2,222,832 |
+| total | | 4,696,183 (4.5 MiB, 101 files) |
 
 The build checks each source's SHA-256 against the lab index and its CC0 declaration, converts every
 script at its default parameters and records the result. `--check` rebuilds in memory and fails when the
@@ -546,7 +546,7 @@ the gzip still verifies. The Vite plugin `scripts/kcad-catalog-assets.js` emits 
 (module `brickwright:kcad-catalog`, a name → URL map) and serves them in development.
 
 **Loading.** Nothing of the catalog loads at startup: the bundled library module is itself loaded only
-when the library opens. Opening it fetches `catalog.json.gz` (267,993); choosing a kit (or showing
+when the library opens. Opening it fetches `catalog.json.gz` (267,997); choosing a kit (or showing
 its cards) fetches that kit's sprite, verified against its pinned hash and painted only for visible cards;
 choosing a model fetches its kit bundle, verified the same way. Kits stay cached while the panel is open.
 
@@ -567,7 +567,7 @@ material. They are treated as CC0 like the sources they depict (the kits' Licenc
 "every source in this kit", and a render of a CC0 model adds no new authorship); the sprites are
 downscaled copies. THIRD-PARTY-NOTICES.md records the source revision.
 
-**Status at lab `c61e505eb` (2026-12-10).** All 2,402 models convert completely at their default parameters (none partial, none refused), and with the Manifold kernel all 71,110 of their parts build solid bodies (`scripts/convert-kcad.mjs --evaluate`). Every model's total volume is within 1.0 % of the lab's native OpenCASCADE build (2,399 within 1 %, 1,877 within 0.1 %, 1,027 within 1e-6); the largest differences are spheres and balls, faceted at 48 segments here and exact there.
+**Status at lab `13c378e8d` (2026-12-10).** All 2,402 models convert completely at their default parameters (none partial, none refused), and with the Manifold kernel all 71,113 of their parts build solid bodies (`scripts/convert-kcad.mjs --evaluate`). Every model's total volume at `c61e505eb` is within 1.0 % of the lab's native OpenCASCADE build (2,399 within 1 %, 1,877 within 0.1 %, 1,027 within 1e-6); the largest differences are spheres and balls, faceted at 48 segments here and exact there.
 
 ## Reviewed archival source corpus
 

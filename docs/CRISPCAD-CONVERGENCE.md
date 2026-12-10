@@ -2536,7 +2536,7 @@ display mesh; `origin` the IGES file). The exact kernel is unchanged (0.1.12).
 
 ### Kernel lab catalog in the model library, kernelCAD import on the fly (2026-12-10)
 
-All 2,402 CC0 catalog models of the kernel lab at `c61e505eb` are browsable and insertable in the
+All 2,402 CC0 catalog models of the kernel lab at `13c378e8d` are browsable and insertable in the
 model library ([MODEL-LIBRARY.md](MODEL-LIBRARY.md#kernel-lab-catalog)), so BrickWright's CAD editor gets
 them with the SDK. They convert completely (none partial or refused) and every part builds
 ([CODE-CONVERTERS.md](CODE-CONVERTERS.md#on-the-fly-and-the-whole-catalog-2026-12-10)).
