@@ -9,6 +9,10 @@
       "import": "./dist/index.js"
     },
     "./worker": "./dist/geometry.worker.js",
+    "./drawing-dwg": {
+      "types": "./dist/drawing-dwg.d.ts",
+      "import": "./dist/drawing-dwg.js"
+    },
     "./drawing": {
       "types": "./dist/drawing-render.d.ts",
       "import": "./dist/drawing-render.js"

@@ -46,22 +46,27 @@ history. Use a dedicated file: this process is its writer until closed.
 | `cad_list_revisions` | Paginated iteration metadata |
 | `cad_restore_revision` | Append a restore, preserving later work |
 | `cad_export_project` | Base64 complete history-inclusive project |
-| `cad_inspect` | Read-only per-body volume, area, bounds, centroid and topology, with object kinds, placements, code parameters and joints |
+| `cad_inspect` | Read-only per-body volume, area, bounds, centroid and topology, with object kinds, placements, code parameters and joints; `mass` per body at its material's density: `massG`, `centroidMm`, the inertia tensor about the centroid in world axes (`inertiaKgMm2`, products of inertia with the minus sign) and the principal moments and axes, from the mesh |
+| `cad_bom` | Read-only bill of materials: item, quantity, name, kind, material, density, colour, volume and mass per piece and in total, assembly group; linked instances count as their part, generated parts with one recipe, material and colour share a row; `exact` measures on the B-rep; `format: "csv"` adds a CSV table |
 | `cad_check_interference` | Read-only overlapping body pairs (common volume) and, with `clearanceMm`, near misses |
 | `cad_render` | Read-only PNG views (iso/top/front/right/back/left/bottom) returned as MCP image content |
 | `cad_check_printability` | Read-only FDM screening of the current model: watertightness, sampled minimum wall, overhangs/bridges, bed fit, six ranked axis orientations |
 | `cad_check_manufacturing` | Read-only check for FDM printing, 3-axis CNC milling or a laser-cut sheet, plus edge-radius rules; exact B-rep where a body has one, mesh otherwise, each check labelled |
 | `cad_assembly` | Read-only assembly: groups (a STEP import's product structure), suppressed bodies, configurations, exploded views (with `view`/`factor`, each body's offset), joints, mates and linked instances |
 | `cad_check_mechanism` | Read-only mechanism check: sweep a hinge or slider (with the gears it drives through gear meshes) and report collisions per sampled pose |
-| `cad_export_stl` | Base64 printable mesh; automatic paired attribution for recorded library sources |
+| `cad_export_stl` | Base64 printable mesh; `objectIds` limits the bodies; automatic paired attribution for recorded library sources |
+| `cad_export_3mf` | Base64 3MF package (core specification): one object per solid body with its name and colour (a base material); `objectIds` limits the bodies; refused for recorded library sources (STL with attribution instead) |
+| `cad_export_obj` | Two base64 files: Wavefront OBJ (millimetres, one `o` object per solid body with its name) and the MTL library it names (one material per body colour, diffuse `Kd`); `name` sets the file names, `objectIds` limits the bodies; refused for recorded library sources |
+| `cad_import_mesh` | STL, OBJ, PLY or 3MF (by the extension of `name`) as mesh bodies, as the editor's Import: one body per object of the file with its name and colour where the file gives them (OBJ `usemtl` with the `mtl` text, OBJ and PLY vertex colours, 3MF base materials and colour groups), placed beside the model on the workplane; inward-facing shells are turned and counted in `reoriented`; one saved step, `preview` saves nothing; base64 up to 4 MiB over MCP |
 | `cad_export_step` | Read-only exact STEP (AP214) as base64 from the optional exact B-rep kernel; `objectIds` limits the bodies; unsupported bodies fail with a diagnostic naming body and feature |
 | `cad_measure_exact` | Read-only exact volume, area, bounds and centroid per body from the exact kernel |
+| `cad_faces` | Read-only exact faces per body with their stable names (as mates, datums, tolerances and edge references use them), surface kind, area, point, normal, radius and axis; `kind` filters, `near` sorts by distance on the face mesh, `limit` caps. The terminal command `faces` |
 | `cad_fastener_table` | Read-only ISO fastener tables: clearance holes (ISO 273), tap drills, heads, nuts, washers, counterbores, heat-set inserts, stocked lengths |
 | `cad_add_hole` | Add a standard hole (clearance, tapped, counterbore, countersink, heat-set pocket; document version 47) as one saved step |
 | `cad_fasten` | Place the ISO screw, washers and nut (or insert) each standard hole is made for, as one saved step |
 | `cad_insert_part` | Insert one ISO standard part (screw, nut, washer, heat-set insert) as one saved step |
 | `cad_split_body` | Split a top-level body at a plane into its two sides (or keep one; document version 49) as one saved step |
-| `cad_drawing` | Read-only: render a saved drawing sheet (or a default A4 assembly sheet) as PDF, SVG or DXF, returned as base64 with notes |
+| `cad_drawing` | Read-only: render a saved drawing sheet (or a default A4 assembly sheet) as PDF, SVG, DXF or DWG (AutoCAD 2018, the views page), returned as base64 with notes |
 | `cad_drawing_gdt` | Place or remove a datum or a geometric tolerance frame on a face or edge (stable name) of a saved exact sheet as one saved step; without `add` or `remove`, list them. The terminal commands `datum` and `tolerance` |
 | `cad_inspect_materials` | Read-only material, colour, volume and mass per body, per material and per colour (filament), with fused and overlapping materials |
 | `cad_surface_blends` | Read-only fillets, rounds, chamfers and freeform blends on the exact B-rep, with radii, setbacks and tangency (G1) evidence |
@@ -373,7 +378,31 @@ node apps/cli/crispcad.mjs evidence design.bcad part.step    # read-only; no fil
 node apps/cli/crispcad.mjs step design.bcad design.step  # exact STEP via the exact kernel
 node apps/cli/crispcad.mjs import design.bcad part.igs   # IGES (or STEP) as exact bodies
 node apps/cli/crispcad.mjs run design.bcad "export step all" --out exports/
+node apps/cli/crispcad.mjs run design.bcad 'mirror "Bracket" yz' 'color all #336699'
+node apps/cli/crispcad.mjs call design.bcad cad_split_body '{"objectId":"…","normal":[0,0,1]}'
+node apps/cli/crispcad.mjs call cad_code_help                  # no project: an empty in-memory model
+node apps/cli/crispcad.mjs render design.bcad review.png --views iso,top --size 512
+node apps/cli/crispcad.mjs stl design.bcad design.stl [--notes "…"] [--objects <id>,<id>]
+node apps/cli/crispcad.mjs 3mf design.bcad design.3mf [--objects <id>,<id>]
+node apps/cli/crispcad.mjs obj design.bcad design.obj     # also writes design.mtl
+node apps/cli/crispcad.mjs import design.bcad scan.ply [--dry-run]  # .stl, .obj, .ply, .3mf as meshes; .step exact
+node apps/cli/crispcad.mjs drawing design.bcad sheet.dwg
+node apps/cli/crispcad.mjs bom design.bcad [--exact] [--csv bom.csv]
+node apps/cli/crispcad.mjs source get design.bcad design.txt
+node apps/cli/crispcad.mjs source apply design.bcad design.txt [--dry-run]
+node apps/cli/crispcad.mjs printability design.bcad --nozzle 0.6 --bed 220,220,250
+node apps/cli/crispcad.mjs interference design.bcad --min-volume 0.5 --clearance 0.2
 ```
+
+`call <tool> '<json>'` runs any MCP tool through the same `host.call`, with the same argument
+validation; when the tool takes `expectedRevision` and the JSON leaves it out, the CLI fills in the
+current revision. Files in the result (`name` and `base64`) are written to `--out`, and the JSON
+keeps their names, sizes and paths. `render` writes one PNG, or `<name>-<view>.png` for several
+views. `stl` writes the STL and, for recorded library sources, its attribution JSON beside it.
+The CLI host returns files up to 256 MiB (it writes them to disk) and reads files to import up to
+16 MiB; over MCP the limits stay 3 MiB. `import` sends `.stl`, `.obj`, `.ply` and `.3mf` files to
+`cad_import_mesh` (an OBJ with the `.mtl` file its `mtllib` line names, when that file lies beside
+it) and `.step` files to `cad_import_step`. `obj` writes the OBJ and its MTL side by side.
 
 `measure` and `step` use the exact kernel (`cad_measure_exact`, `cad_export_step`), and so do
 `run` scripts with `fillet`, `chamfer`, `shell` or `recompute exact`, for example

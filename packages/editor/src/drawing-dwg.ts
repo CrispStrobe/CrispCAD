@@ -13,6 +13,7 @@ import type {DrawingLayout,DrawingPath,DrawingText} from './drawing-page.js';
 import {extraLayers,layers,linetypes} from './drawing-dxf.js';
 import type {DrawingLayer} from './drawing-dxf.js';
 import {helveticaWidth} from './drawing-symbols.js';
+import {drawingFileName} from './drawing-svg.js';
 
 /** Largest DWG a sheet may produce. */
 export const MAX_DRAWING_DWG_BYTES=64*1024*1024;
@@ -20,6 +21,11 @@ export const MAX_DRAWING_DWG_BYTES=64*1024*1024;
 const xyz=([x,y]:readonly number[])=>new XYZ(x,y,0);
 const radians=(degrees:number)=>degrees*Math.PI/180;
 
+/** A sheet's views page as a DWG file, for hosts that write it outside a worker (MCP, the CLI). */
+export function drawingDwgFile(layout:DrawingLayout,title:string):{name:string;mime:string;bytes:Uint8Array}{
+ const bytes=new Uint8Array(drawingDwgBytes(layout));
+ return {name:drawingFileName(title,'.dwg'),mime:'image/vnd.dwg',bytes};
+}
 /** The DWG bytes of one sheet (its first page: the views). */
 export function drawingDwgBytes(layout:DrawingLayout):ArrayBuffer{
  const doc=new CadDocument();

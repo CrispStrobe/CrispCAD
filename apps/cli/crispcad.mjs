@@ -2,13 +2,24 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Headless CLI over the shared command registry. It reuses the MCP host, so it
 // has the same writer lock, validation, size limits and atomic history append.
-import {resolve,basename,join} from 'node:path';
+import {resolve,basename,dirname,join} from 'node:path';
 import {readFile,writeFile} from 'node:fs/promises';
 import {t,setLocale} from '@brickwright/cad-core';
 import {createCodeHost} from '../mcp/host.mjs';
 
-const usage=()=>t('CrispCAD CLI\nnode apps/cli/crispcad.mjs commands\nnode apps/cli/crispcad.mjs run <project.bcad> "<command>" ["<command>" ...] [--dry-run] [--out <directory>]\nnode apps/cli/crispcad.mjs inspect|interference|printability|measure <project.bcad>\nnode apps/cli/crispcad.mjs drawing <project.bcad> <out.pdf|out.svg|out.dxf> [--sheet <id or title>] [--scale 1:2] [--mesh] [--no-dimensions] [--dxf r12|r2000] [--no-hidden] [--zones]\nnode apps/cli/crispcad.mjs manufacturing <project.bcad> [--process fdm|cnc|laser|molding|sheet-metal] [--tool <mm>] [--axes +z,+x] [--depth-ratio <n>] [--min-drill <mm>] [--dogbones] [--pull +z] [--draft <deg>] [--min-wall <mm>] [--max-wall <mm>] [--variation <fraction>] [--min-radius <mm>] [--max-radius <mm>] [--edge-break none|external|internal|all] [--bend-ratio <n>] [--flange <n>] [--k-factor <n>] [--mesh]\nnode apps/cli/crispcad.mjs materials <project.bcad> [--exact]\nnode apps/cli/crispcad.mjs blends <project.bcad>\nnode apps/cli/crispcad.mjs evidence <project.bcad> [<file.step>]\nnode apps/cli/crispcad.mjs step <project.bcad> <file.step>\nnode apps/cli/crispcad.mjs import <project.bcad> <file.step|file.igs|model.kcad.ts|model.kcad.js> [--dry-run]\nnode apps/cli/crispcad.mjs mechanism <project.bcad> [joint] [--range <from>,<to>] [--steps <n>] [--clearance <mm>]\nnode apps/cli/crispcad.mjs assembly <project.bcad>\nOptions: --locale en|de. Output is JSON on stdout. measure, blends, evidence, step, import and the commands fillet, chamfer, shell and recompute exact use the exact B-rep kernel; --out writes files that commands produce, such as export step.\n');
-const argv=process.argv.slice(2),positional=[];let dryRun=false,outDir,materialsExact=false;
+const usage=()=>t('CrispCAD CLI\nnode apps/cli/crispcad.mjs commands\nnode apps/cli/crispcad.mjs run <project.bcad> "<command>" ["<command>" ...] [--dry-run] [--out <directory>]\nnode apps/cli/crispcad.mjs inspect|interference|printability|measure <project.bcad>\nnode apps/cli/crispcad.mjs drawing <project.bcad> <out.pdf|out.svg|out.dxf> [--sheet <id or title>] [--scale 1:2] [--mesh] [--no-dimensions] [--dxf r12|r2000] [--no-hidden] [--zones]\nnode apps/cli/crispcad.mjs manufacturing <project.bcad> [--process fdm|cnc|laser|molding|sheet-metal] [--tool <mm>] [--axes +z,+x] [--depth-ratio <n>] [--min-drill <mm>] [--dogbones] [--pull +z] [--draft <deg>] [--min-wall <mm>] [--max-wall <mm>] [--variation <fraction>] [--min-radius <mm>] [--max-radius <mm>] [--edge-break none|external|internal|all] [--bend-ratio <n>] [--flange <n>] [--k-factor <n>] [--mesh]\nnode apps/cli/crispcad.mjs materials <project.bcad> [--exact]\nnode apps/cli/crispcad.mjs blends <project.bcad>\nnode apps/cli/crispcad.mjs evidence <project.bcad> [<file.step>]\nnode apps/cli/crispcad.mjs step <project.bcad> <file.step>\nnode apps/cli/crispcad.mjs import <project.bcad> <file.step|file.igs|model.kcad.ts|model.kcad.js> [--dry-run]\nnode apps/cli/crispcad.mjs mechanism <project.bcad> [joint] [--range <from>,<to>] [--steps <n>] [--clearance <mm>]\nnode apps/cli/crispcad.mjs assembly <project.bcad>\nOptions: --locale en|de. Output is JSON on stdout. measure, blends, evidence, step, import and the commands fillet, chamfer, shell and recompute exact use the exact B-rep kernel; --out writes files that commands produce, such as export step.\n')
+ +t('node apps/cli/crispcad.mjs call [<project.bcad>] <tool> [\'<json>\'] [--out <directory>]\n')
+ +t('node apps/cli/crispcad.mjs render <project.bcad> <out.png> [--views iso,top,front,right,back,left,bottom] [--size <px>]\n')
+ +t('node apps/cli/crispcad.mjs stl <project.bcad> <out.stl> [--notes "<modification notes>"]\n')
+ +t('node apps/cli/crispcad.mjs 3mf <project.bcad> <out.3mf>\n')
+ +t('node apps/cli/crispcad.mjs bom <project.bcad> [--exact] [--csv <out.csv>]\n')
+ +t('node apps/cli/crispcad.mjs obj <project.bcad> <out.obj> (writes out.obj and out.mtl)\n')
+ +t('stl, 3mf and obj take [--objects <id>,<id>...] for some bodies only. import also reads <file.stl|file.obj|file.ply|file.3mf> as mesh bodies (an OBJ with the .mtl beside it), up to 16 MiB; drawing also writes .dwg.\n')
+ +t('node apps/cli/crispcad.mjs source get <project.bcad> [<out.txt>] | source apply <project.bcad> <source.txt> [--dry-run]\n')
+ +t('printability takes [--nozzle <mm>] [--min-wall <mm>] [--max-overhang <deg>] [--max-bridge <mm>] [--bed X,Y,Z]; interference takes [--min-volume <mm³>] [--clearance <mm>]. call runs any MCP tool by name with JSON arguments (expectedRevision is filled in when missing) and writes returned files with --out.\n');
+const argv=process.argv.slice(2),positional=[];let dryRun=false,outDir,materialsExact=false,notes,objectIds,csvPath;
+// Options of the review verbs (printability, interference, render).
+const printability={},interference={},render={};
 // Manufacturing check options (read-only; the CLI's "manufacturing" verb).
 const drawing={},check={},mechanism={},numberOptions={'--bend-ratio':'minBendRadiusRatio','--flange':'minFlangeThicknesses','--k-factor':'kFactor','--tool':'toolDiameterMm','--min-wall':'minWallMm','--min-radius':'minRadiusMm','--max-radius':'maxRadiusMm','--nozzle':'nozzleMm','--min-hole':'minHoleMm','--min-drill':'minDrillMm','--depth-ratio':'maxPocketDepthRatio','--draft':'minDraftDeg','--max-wall':'maxWallMm','--variation':'wallVariation'};
 for(let i=0;i<argv.length;i++){
@@ -33,14 +44,43 @@ for(let i=0;i<argv.length;i++){
  else if(argv[i]==='--steps'&&argv[i+1])mechanism.steps=Number(argv[++i]);
  else if(argv[i]==='--clearance'&&argv[i+1])mechanism.clearanceMm=Number(argv[++i]);
  else if(argv[i]==='--range'&&argv[i+1])mechanism.range=argv[++i].split(',').map(Number);
+ else if(argv[i]==='--max-overhang'&&argv[i+1])printability.maxOverhangDeg=Number(argv[++i]);
+ else if(argv[i]==='--max-bridge'&&argv[i+1])printability.maxBridgeMm=Number(argv[++i]);
+ else if(argv[i]==='--bed'&&argv[i+1]){const [x,y,z]=argv[++i].split(',').map(Number);Object.assign(printability,{bedXMm:x,bedYMm:y,bedZMm:z});}
+ else if(argv[i]==='--min-volume'&&argv[i+1])interference.minVolumeMm3=Number(argv[++i]);
+ else if(argv[i]==='--views'&&argv[i+1])render.views=argv[++i].split(',').map(v=>v.trim().toLowerCase());
+ else if(argv[i]==='--size'&&argv[i+1])render.size=Number(argv[++i]);
+ else if(argv[i]==='--notes'&&argv[i+1])notes=argv[++i];
+ else if(argv[i]==='--objects'&&argv[i+1])objectIds=argv[++i].split(',').map(v=>v.trim()).filter(Boolean);
+ else if(argv[i]==='--csv'&&argv[i+1])csvPath=resolve(argv[++i]);
  else if(argv[i]==='--help'||argv[i]==='-h'){process.stdout.write(usage());process.exit(0);}
  else if(argv[i].startsWith('--')){process.stderr.write(t`Unknown argument: ${argv[i]}\n`);process.exit(1);}
  else positional.push(argv[i]);
 }
+// call takes an optional project before the tool: `call cad_get_model` or `call p.bcad cad_get_model '{}'`.
+if(positional[0]==='call'&&positional[1]&&/^cad_/.test(positional[1]))positional.splice(1,0,undefined);
+// source takes its action before the project: `source get p.bcad`.
+if(positional[0]==='source'&&(positional[1]==='get'||positional[1]==='apply'))[positional[1],positional[2]]=[positional[2],positional[1]];
 const [verb,project,...commands]=positional;
 const tools={inspect:'cad_inspect',interference:'cad_check_interference',printability:'cad_check_printability',measure:'cad_measure_exact',manufacturing:'cad_check_manufacturing',mechanism:'cad_check_mechanism',assembly:'cad_assembly',materials:'cad_inspect_materials',blends:'cad_surface_blends'};
-if(!verb||verb!=='commands'&&!project||verb==='run'&&!commands.length||(verb==='step'||verb==='import'||verb==='drawing')&&commands.length!==1||verb==='evidence'&&commands.length>1||!['commands','run','step','import','drawing','evidence',...Object.keys(tools)].includes(verb)){process.stderr.write(usage());process.exit(1);}
-const host=await createCodeHost(verb==='commands'?{}:{project:resolve(project)});
+const counts={'3mf':[1,1],obj:[1,1],bom:[0,0],step:[1,1],import:[1,1],drawing:[1,1],evidence:[0,1],render:[1,1],stl:[1,1],call:[1,2],source:[1,2],run:[1,Infinity]};
+const known=['commands','run','3mf','obj','bom','step','import','drawing','evidence','call','render','stl','source',...Object.keys(tools)];
+const [least,most]=counts[verb]??[0,Infinity];
+if(!verb||!known.includes(verb)||verb!=='commands'&&verb!=='call'&&!project||commands.length<least||commands.length>most||verb==='source'&&!(commands[0]==='get'&&commands.length<=2||commands[0]==='apply'&&commands.length===2)){process.stderr.write(usage());process.exit(1);}
+// The CLI writes the files it gets, so its host returns files up to 256 MiB instead of the MCP 3 MiB,
+// and reads files to import up to the editor's 16 MiB.
+const host=await createCodeHost({...(project?{project:resolve(project)}:{}),outputLimitBytes:256*1024*1024,inputLimitBytes:16*1024*1024});
+/** Files in a tool result ({name, base64}) are written to --out; the JSON keeps their names, sizes and paths. */
+async function writeFiles(value){
+ if(Array.isArray(value)){for(const item of value)await writeFiles(item);return;}
+ if(!value||typeof value!=='object')return;
+ if(typeof value.base64==='string'&&typeof value.name==='string'){
+  const bytes=Buffer.from(value.base64,'base64');delete value.base64;value.bytes=bytes.length;
+  if(outDir){const path=join(outDir,basename(value.name));await writeFile(path,bytes);value.path=path;}
+  return;
+ }
+ for(const item of Object.values(value))await writeFiles(item);
+}
 let code=0;
 try{
  let result;
@@ -54,21 +94,77 @@ try{
    else entry.file={name:entry.file.name,mime:entry.file.mime,bytes:bytes.length};
   }
  }
+ else if(verb==='call'){
+  // Any MCP tool, with the MCP validation; a missing expectedRevision is the current one.
+  const [tool,json='{}']=commands;let args;
+  try{args=JSON.parse(json);}catch{throw new Error(t('The tool arguments are not valid JSON.'));}
+  const definition=host.definitions.find(d=>d.name===tool);
+  if(!definition)throw new Error(t`Unknown tool: ${tool}. Tools: ${host.definitions.map(d=>d.name).join(', ')}`);
+  if(args&&typeof args==='object'&&!Array.isArray(args)&&definition.inputSchema.properties.expectedRevision&&args.expectedRevision===undefined&&(definition.inputSchema.required.includes('expectedRevision')||args.add||args.remove))args.expectedRevision=(await host.call('cad_get_model')).revision;
+  result=await host.call(tool,args);
+  if(tool!=='cad_render')await writeFiles(result);
+  else for(const image of result.images){const bytes=Buffer.from(image.data,'base64');delete image.data;image.bytes=bytes.length;if(outDir){image.path=join(outDir,`${image.view}.png`);await writeFile(image.path,bytes);}}
+ }
+ else if(verb==='render'){
+  // One view writes the named file; several write <name>-<view>.png beside it.
+  const path=resolve(commands[0]),rendered=await host.call('cad_render',render),many=rendered.images.length>1;
+  const images=[];
+  for(const image of rendered.images){const bytes=Buffer.from(image.data,'base64'),target=many?path.replace(/(\.png)?$/i,`-${image.view}.png`):path;await writeFile(target,bytes);images.push({view:image.view,path:target,bytes:bytes.length});}
+  result={revision:rendered.revision,images};
+ }
+ else if(verb==='stl'){
+  const exported=await host.call('cad_export_stl',{...(notes?{modificationNotes:notes}:{}),...(objectIds?{objectIds}:{})}),path=resolve(commands[0]);
+  // An attributed export is the STL and its attribution JSON; both are written, side by side.
+  const files=exported.files??[exported],written=[];
+  for(const [index,file] of files.entries()){const bytes=Buffer.from(file.base64,'base64'),target=index?`${path}.attribution.json`:path;await writeFile(target,bytes);written.push({name:file.name,mime:file.mime,path:target,bytes:bytes.length});}
+  result={...(exported.files?{format:exported.format,distribution:exported.distribution}:{}),files:written};
+ }
+ else if(verb==='3mf'){
+  const {base64,...rest}=await host.call('cad_export_3mf',objectIds?{objectIds}:{}),path=resolve(commands[0]),bytes=Buffer.from(base64,'base64');
+  await writeFile(path,bytes);result={...rest,path,bytes:bytes.length};
+ }
+ else if(verb==='obj'){
+  // The OBJ and the MTL its mtllib line names, side by side.
+  const path=resolve(commands[0]),base=basename(path).replace(/\.obj$/i,''),exported=await host.call('cad_export_obj',{name:base,...(objectIds?{objectIds}:{})}),written=[];
+  for(const file of exported.files){const bytes=Buffer.from(file.base64,'base64'),target=resolve(dirname(path),file.name);await writeFile(target,bytes);written.push({name:file.name,mime:file.mime,path:target,bytes:bytes.length});}
+  result={revision:exported.revision,bodies:exported.bodies,files:written};
+ }
+ else if(verb==='bom'){
+  // JSON on stdout; --csv also writes the table for spreadsheets.
+  result=await host.call('cad_bom',{...(materialsExact?{exact:true}:{}),...(csvPath?{format:'csv'}:{})});
+  if(csvPath){await writeFile(csvPath,result.csv);const {csv:_csv,...rest}=result;result={...rest,csvPath};}
+ }
+ else if(verb==='source'){
+  if(commands[0]==='get'){
+   const source=await host.call('cad_get_model_source');
+   if(commands[1]){const path=resolve(commands[1]);await writeFile(path,source.source);result={revision:source.revision,projectId:source.projectId,language:source.language,path,characters:source.source.length};}
+   else result=source;
+  }else{
+   const text=await readFile(resolve(commands[1]),'utf8'),{revision}=await host.call('cad_get_model');
+   result=await host.call('cad_apply_model_source',{source:text,expectedRevision:revision,...(dryRun?{preview:true}:{})});
+  }
+ }
  else if(verb==='import'){
-  // STEP or IGES (by the file's extension) as exact bodies: the file's bytes go to cad_import_step
-  // or cad_import_iges (strict: all bodies or none).
+  // kernelCAD scripts (.kcad.ts/.kcad.js, CC0-1.0 or MIT) become editable code bodies through cad_import_kcad;
+  // STEP or IGES (by the extension) exact bodies through cad_import_step or cad_import_iges (strict: all
+  // bodies or none); STL, OBJ, PLY and 3MF mesh bodies through cad_import_mesh, an OBJ with the .mtl
+  // file its mtllib names when that file is beside it.
   const path=resolve(commands[0]),iges=/\.(igs|iges)$/i.test(path),bytes=await readFile(path),{revision}=await host.call('cad_get_model');
-  // kernelCAD scripts (.kcad.ts/.kcad.js, CC0-1.0 or MIT) become editable code bodies through cad_import_kcad.
   if(/\.kcad\.(?:ts|js)$/i.test(path))result=await host.call('cad_import_kcad',{name:basename(path),source:bytes.toString('utf8'),expectedRevision:revision,...(dryRun?{preview:true}:{})});
   else{
-  if(bytes.length>3*1024*1024)throw new Error(iges?t('The IGES file exceeds the 3 MiB limit of this host; import it in the editor.'):t('The STEP file exceeds the 3 MiB limit of this host; import it in the editor.'));
-  result=await host.call(iges?'cad_import_iges':'cad_import_step',{name:basename(path),base64:bytes.toString('base64'),expectedRevision:revision,...(dryRun?{preview:true}:{})});
+  if(bytes.length>16*1024*1024)throw new Error(t('The file exceeds the 16 MiB import limit.'));
+  if(/\.(stl|obj|ply|3mf)$/i.test(path)){
+   let mtl;const library=/\.obj$/i.test(path)&&/^mtllib\s+(.+?)\s*$/m.exec(bytes.toString('utf8'))?.[1];
+   if(library&&!/[\\/]/.test(library))try{mtl=await readFile(resolve(dirname(path),library),'utf8');}catch{}
+   result=await host.call('cad_import_mesh',{name:basename(path),base64:bytes.toString('base64'),...(mtl!==undefined?{mtl}:{}),expectedRevision:revision,...(dryRun?{preview:true}:{})});
+  }
+  else result=await host.call(iges?'cad_import_iges':'cad_import_step',{name:basename(path),base64:bytes.toString('base64'),expectedRevision:revision,...(dryRun?{preview:true}:{})});
   }
  }
  else if(verb==='drawing'){
   // The format from the file's extension; --mesh draws from the display meshes instead of exact edges.
-  const path=resolve(commands[0]),format=path.toLowerCase().match(/\.(pdf|svg|dxf)$/)?.[1];
-  if(!format)throw new Error(t('Name a .pdf, .svg or .dxf file for the drawing.'));
+  const path=resolve(commands[0]),format=path.toLowerCase().match(/\.(pdf|svg|dxf|dwg)$/)?.[1];
+  if(!format)throw new Error(t('Name a .pdf, .svg, .dxf or .dwg file for the drawing.'));
   const {base64,...rest}=await host.call('cad_drawing',{format,...drawing,...(check.exact===false?{exact:false}:{})}),bytes=Buffer.from(base64,'base64');
   await writeFile(path,bytes);result={...rest,path,bytes:bytes.length};
  }
@@ -84,7 +180,7 @@ try{
    result=await host.call('cad_step_evidence',{name:basename(path),base64:bytes.toString('base64')});
   }else result=await host.call('cad_step_evidence',{});
  }
- else result=await host.call(tools[verb],verb==='manufacturing'?{process:'cnc',...check}:verb==='materials'?{exact:materialsExact}:verb==='mechanism'?{joint:commands[0]??'1',...mechanism}:{});
+ else result=await host.call(tools[verb],verb==='manufacturing'?{process:'cnc',...check}:verb==='printability'?{...printability,...(check.nozzleMm!==undefined?{nozzleMm:check.nozzleMm}:{}),...(check.minWallMm!==undefined?{minWallMm:check.minWallMm}:{})}:verb==='interference'?{...interference,...(mechanism.clearanceMm!==undefined?{clearanceMm:mechanism.clearanceMm}:{})}:verb==='materials'?{exact:materialsExact}:verb==='mechanism'?{joint:commands[0]??'1',...mechanism}:{});
  process.stdout.write(JSON.stringify(result,null,2)+'\n');
 }catch(error){process.stderr.write((error instanceof Error?error.message:String(error))+'\n');code=1;}
 finally{await host.dispose();}
