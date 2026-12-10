@@ -214,7 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     /// definition's label and have no shortcut.
     private let nativeCommands:[String:(title:String,key:String,modifiers:NSEvent.ModifierFlags)]=[
         "new":("New Project","n",[.command]),"open":("Open Project…","o",[.command]),"save":("Save Project…","s",[.command]),"model-library":("Model Library…","",[]),
-        "import":("Import STL or STEP…","i",[.command]),"export":("Export…","e",[.command,.shift]),"printability":("Check Printability…","",[]),"manufacturing":("Check for Manufacturing…","",[]),
+        "import":("Import mesh or STEP…","i",[.command]),"export":("Export…","e",[.command,.shift]),"printability":("Check Printability…","",[]),"manufacturing":("Check for Manufacturing…","",[]),
         "undo":("Undo","z",[.command]),"redo":("Redo","z",[.command,.shift]),"cut":("Cut","x",[.command]),"copy":("Copy","c",[.command]),"paste":("Paste","v",[.command]),
         "duplicate":("Duplicate","d",[.command]),"delete":("Delete","\u{7f}",[]),"select-all":("Select All","a",[.command]),"deselect":("Deselect All","",[]),
         "fit":("Fit Model","0",[.command]),"home":("Home View","0",[.command,.shift]),"top":("Top","1",[.command]),"front":("Front","2",[.command]),"right":("Right","3",[.command]),
@@ -356,8 +356,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             let item=NSPasteboardItem();item.setString(text,forType:clipboardType);item.setString(text,forType:.string);pasteboard.clearContents();guard pasteboard.writeObjects([item]) else{reply(nil,L("The clipboard could not be written; the model was kept"));return};reply(true,nil)
         case "open":
             let panel=NSOpenPanel();panel.canChooseDirectories=false;panel.allowsMultipleSelection=false
-            let geometry=body["mode"] == "geometry";panel.title=geometry ? L("Import STL or STEP Geometry") : L("Open CAD Project")
-            panel.allowedContentTypes=geometry ? ["stl","step","stp","igs","iges"].compactMap { UTType(filenameExtension:$0) } : [.json,UTType(filenameExtension:"bcad") ?? .data,UTType(filenameExtension:"bcadhistory") ?? .data]
+            let geometry=body["mode"] == "geometry";panel.title=geometry ? L("Import Mesh or STEP Geometry") : L("Open CAD Project")
+            panel.allowedContentTypes=geometry ? ["stl","obj","ply","3mf","step","stp","igs","iges"].compactMap { UTType(filenameExtension:$0) } : [.json,UTType(filenameExtension:"bcad") ?? .data,UTType(filenameExtension:"bcadhistory") ?? .data]
             panel.beginSheetModal(for:window){result in guard result == .OK,let url=panel.url else{reply(NSNull(),nil);return};do{let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0;guard size<=(geometry ? 16:64)*1024*1024 else{reply(nil,self.L("File exceeds the import limit"));return};reply(["name":url.lastPathComponent,"data":try Data(contentsOf:url).base64EncodedString()],nil)}catch{reply(nil,error.localizedDescription)}}
         default:reply(nil,L("Unknown host request"))
         }

@@ -15,7 +15,7 @@ test('imports a STEP motor as editable placement references with one Undo',async
  const chooser=async()=>{
   await fileMenu();
   const [picker]=await Promise.all([
-   page.waitForEvent('filechooser'),press(page.getByRole('button',{name:'Import STL or STEP…',exact:true}))
+   page.waitForEvent('filechooser'),press(page.getByRole('button',{name:'Import mesh or STEP…',exact:true}))
   ]);
   return picker;
  };

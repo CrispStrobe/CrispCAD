@@ -61,7 +61,7 @@ bridge, and is enabled from the editor's own availability (`editor.menuItems()`,
 app with the command state); items the editor does not offer in the app are hidden.
 
 File provides New Project (⌘N), Open Project (⌘O), Project Library (⇧⌘O),
-Save Project (⌘S), Model Library, Import STL or STEP (⌘I), Import STEP as exact bodies, Export
+Save Project (⌘S), Model Library, Import mesh or STEP (STL, OBJ, PLY, 3MF, STEP; ⌘I), Import STEP as exact bodies, Export
 (⇧⌘E), Export STEP (exact B-rep) and STEP evidence, then one submenu per further section of the
 definition, in its order: **Exact modeling (B-rep)** (fillet, chamfer or shell, chosen edges,
 measure exactly, recompute, surface blends), **Holes and fasteners** (standard hole, fasten

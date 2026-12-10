@@ -46,7 +46,7 @@ export function importSTL(bytes: Uint8Array): { positions: number[]; indices: nu
  * (kernelCAD's sealed-void import, upstream 606ce6f06, keeps inward shells as voids; this also
  * repairs the outward-written case.)
  */
-function orientShells(positions: number[]): number {
+export function orientShells(positions: number[]): number {
   const triangles = positions.length / 9, key = (v: number) => `${positions[3 * v]},${positions[3 * v + 1]},${positions[3 * v + 2]}`;
   const ids = new Map<string, number>(), vertex = (v: number) => { const k = key(v); let id = ids.get(k); if (id === undefined) { id = ids.size; ids.set(k, id); } return id; };
   const corners = Array.from({ length: triangles }, (_, tri) => [vertex(3 * tri), vertex(3 * tri + 1), vertex(3 * tri + 2)]);
@@ -86,12 +86,17 @@ function orientShells(positions: number[]): number {
   return turned;
 }
 const escape = (s: string) => s.replace(/[<>&"']/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c]!);
+/** #RRGGBB, upper case as 3MF writes sRGB colours; anything else is light grey. */
+const colorOf = (color: string) => /^#[0-9a-f]{6}$/i.test(color) ? color.toUpperCase() : '#CCCCCC';
 export function export3MF(bodies: readonly BodyMesh[]): Uint8Array {
   // Empty boolean results have no printable object in the 3MF core format.
   bodies = bodies.filter(body => !body.reference&&!body.hole && body.indices.length > 0);
   if (!bodies.some(b => b.indices.length)) throw new Error(t('The design has no solid triangles to export'));
-  const objects = bodies.map((b, i) => `<object id="${i + 1}" type="model" name="${escape(b.name)}"><mesh><vertices>${Array.from({ length: b.positions.length / 3 }, (_, n) => `<vertex x="${b.positions[n * 3]}" y="${b.positions[n * 3 + 1]}" z="${b.positions[n * 3 + 2]}"/>`).join('')}</vertices><triangles>${Array.from({ length: b.indices.length / 3 }, (_, n) => `<triangle v1="${b.indices[n * 3]}" v2="${b.indices[n * 3 + 1]}" v3="${b.indices[n * 3 + 2]}"/>`).join('')}</triangles></mesh></object>`).join('');
-  const model = `<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>${objects}</resources><build>${bodies.map((_, i) => `<item objectid="${i + 1}"/>`).join('')}</build></model>`;
+  // Each body's colour as a core-spec base material (one per distinct colour), so slicers keep per-part colours.
+  const colors = [...new Set(bodies.map(b => colorOf(b.color)))];
+  const materials = `<basematerials id="1">${colors.map(c => `<base name="${c}" displaycolor="${c}"/>`).join('')}</basematerials>`;
+  const objects = materials + bodies.map((b, i) => `<object id="${i + 2}" type="model" name="${escape(b.name)}" pid="1" pindex="${colors.indexOf(colorOf(b.color))}"><mesh><vertices>${Array.from({ length: b.positions.length / 3 }, (_, n) => `<vertex x="${b.positions[n * 3]}" y="${b.positions[n * 3 + 1]}" z="${b.positions[n * 3 + 2]}"/>`).join('')}</vertices><triangles>${Array.from({ length: b.indices.length / 3 }, (_, n) => `<triangle v1="${b.indices[n * 3]}" v2="${b.indices[n * 3 + 1]}" v3="${b.indices[n * 3 + 2]}"/>`).join('')}</triangles></mesh></object>`).join('');
+  const model = `<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>${objects}</resources><build>${bodies.map((_, i) => `<item objectid="${i + 2}"/>`).join('')}</build></model>`;
   return zipSync({ '[Content_Types].xml': strToU8('<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>'), '_rels/.rels': strToU8('<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'), '3D/3dmodel.model': strToU8(model) });
 }
 

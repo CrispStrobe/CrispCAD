@@ -261,7 +261,8 @@ such as Projects, About and Settings remain host responsibilities.
 
 Supply `requestOpen`, `requestImport`, `readClipboard` and `writeClipboard` for
 native panels/clipboard access. The browser fallback uses its file chooser and
-Clipboard API. `editor.importFile(name, bytes)` adds a validated STL fragment;
+Clipboard API. `editor.importFile(name, bytes)` adds a validated STL, OBJ, PLY or 3MF fragment (one mesh body
+per object, with the file's names and colours) or STEP reference meshes;
 `editor.openFile` replaces the workspace only after import preflight succeeds.
 
 ### The editor's menu as data (2026-11-27)

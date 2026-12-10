@@ -55,7 +55,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('file',0,'save','Save project'),
  entry('file',1,'model-library','Model library…',{short:'Model library'}),
  entry('file',1,'robot-projects','Robot projects…'),
- entry('file',2,'import','Import STL or STEP…'),
+ entry('file',2,'import','Import mesh or STEP…'),
  entry('file',2,'import-step','Import STEP as exact bodies…',{exact:true}),
  entry('file',2,'import-iges','Import IGES as exact bodies…',{exact:true}),
  entry('file',2,'import-kcad','Import kernelCAD script…',{hint:'A .kcad.ts or .kcad.js model (CC0-1.0 or MIT) as editable CAD Script parts'}),

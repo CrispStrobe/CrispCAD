@@ -48,7 +48,7 @@ roadmap, with stable face/edge references and evaluated backend choices.
 
 ### STEP supplier-part references
 
-Choose **File → Import STL or STEP…** and select a text `.step` or `.stp`
+Choose **File → Import mesh or STEP…** and select a text `.step` or `.stp`
 file. Brickwright tessellates AP203, AP214 and AP242 in a local WebAssembly
 worker. It converts the source coordinates to millimetres, resolves assembly
 placements, and names the resulting references from the STEP parts and

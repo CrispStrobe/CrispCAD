@@ -16,7 +16,7 @@ import { isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDoc
 import { describeHole,drawingAssemblyAvailable,isAssemblyDrawingSource,constructionInputs, createCadSession, createDocument, identityTransform, newId, parseDocument, defaultPartPhysics,defaultGenerator,generatorFields,validateDocument,serializeDocument,designGraph,evaluateParameters,compileCode,hasModelAttribution,isCube,screwTipStyles,screwTipParameters,redesignScrew } from '@brickwright/cad-core';
 import type { CadDocument, CadSession, DrawingInputs, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, StepEvidence, AssemblyHost } from '@brickwright/cad-core';
 import {configuredDocument,createPlanetaryDocument,explodeOffsets,explodedExactDrawing} from '@brickwright/cad-core';
-import { assemblyCutJogs,importSTL } from '@brickwright/cad-geometry';
+import { assemblyCutJogs,meshFileFragment } from '@brickwright/cad-geometry';
 import {inspectMaterials,printableBodies} from '@brickwright/cad-core';
 import {importStep} from './step-import.js';
 import type { AssemblyCut,AssemblySection,GeometryResult } from '@brickwright/cad-geometry';
@@ -548,7 +548,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   async function newProject(){if(!options.requestNew||await options.requestNew())session.load(createDocument());}
   const input = el('input'); input.type = 'file'; input.setAttribute('aria-label',t('Open CAD project or geometry')); input.hidden = true; shell.append(input);
   async function chooseOpen(){if(options.requestOpen){const file=await options.requestOpen();if(file)await openFile(file.name,file.bytes);}else input.click();}
-  input.accept='.bcad,.bcadhistory,.json,.stl,.step,.stp';input.addEventListener('change', () => { const file = input.files?.[0]; input.value = ''; if (file) run(async () => { if (file.size > 64 * 1024 * 1024) throw new Error(t('Project exceeds 64 MiB')); await openFile(file.name, new Uint8Array(await file.arrayBuffer())); }); });
+  input.accept='.bcad,.bcadhistory,.json,.stl,.obj,.ply,.3mf,.step,.stp';input.addEventListener('change', () => { const file = input.files?.[0]; input.value = ''; if (file) run(async () => { if (file.size > 64 * 1024 * 1024) throw new Error(t('Project exceeds 64 MiB')); await openFile(file.name, new Uint8Array(await file.arrayBuffer())); }); });
   const save = menuButton('save'); save.classList.add('primary'); const canSave = !!options.onExport||!!options.saveProject; save.disabled = !canSave;
   const projectActions=el('div','project-actions');projectActions.setAttribute('role','group');projectActions.setAttribute('aria-label',t('Project actions'));
   projectActions.hidden=options.embedded===true;
@@ -556,7 +556,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   quickAction('New','New project',newProject);quickAction('Open','Open project',chooseOpen);
   const quickSave=quickAction('Save project','Save project file',()=>deliver('bcad'));quickSave.disabled=save.disabled;quickSave.title=t('Save a portable project file, including history. Your working project autosaves.');
   designBar.insertBefore(projectActions,toolbar);
-  const importInput=el('input');importInput.type='file';importInput.accept='.stl,.step,.stp';importInput.hidden=true;importInput.setAttribute('aria-label',t('Import STL or STEP geometry'));shell.append(importInput);
+  const importInput=el('input');importInput.type='file';importInput.accept='.stl,.obj,.ply,.3mf,.step,.stp';importInput.hidden=true;importInput.setAttribute('aria-label',t('Import mesh or STEP geometry (STL, OBJ, PLY, 3MF, STEP)'));shell.append(importInput);
   importInput.onchange=()=>{const file=importInput.files?.[0];importInput.value='';if(file)run(async()=>{if(file.size>16*1024*1024)throw new Error(t('Geometry file exceeds 16 MiB'));await importFile(file.name,new Uint8Array(await file.arrayBuffer()));});};
   const kcadInput=el('input');kcadInput.type='file';kcadInput.accept='.ts,.js';kcadInput.hidden=true;kcadInput.setAttribute('aria-label',t('Import kernelCAD script'));shell.append(kcadInput);
   kcadInput.onchange=()=>{const file=kcadInput.files?.[0];kcadInput.value='';if(file)run(async()=>{if(file.size>64*1024)throw new Error(t('kernelCAD source exceeds 64 KiB'));if(!isKernelCADFileName(file.name))throw new Error(t('Choose a .kcad.ts or .kcad.js file'));await importFile(file.name,new Uint8Array(await file.arrayBuffer()));});};
@@ -605,7 +605,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   }
   async function exportStep(){if(exportButton.disabled)throw new Error(t('Build a solid before exporting'));showExport();exportFormat.value='step';exportFormat.dispatchEvent(new Event('change'));}
   const exportDialog=el('dialog','export-dialog');exportDialog.setAttribute('aria-label',t('Export model'));exportDialog.append(el('h2','',t('Export model')));
-  const exportFormat=el('select');exportFormat.setAttribute('aria-label',t('Export format'));for(const [value,label] of [['stl','STL · triangle mesh'],['3mf','3MF · packaged mesh'],['step','STEP · exact B-rep (loads the exact kernel)']]){const option=el('option','',t(label));option.value=value;exportFormat.append(option);}exportDialog.append(exportFormat);
+  const exportFormat=el('select');exportFormat.setAttribute('aria-label',t('Export format'));for(const [value,label] of [['stl','STL · triangle mesh'],['3mf','3MF · packaged mesh with colours'],['obj','OBJ · mesh with colours (OBJ and MTL in a ZIP)'],['step','STEP · exact B-rep (loads the exact kernel)']]){const option=el('option','',t(label));option.value=value;exportFormat.append(option);}exportDialog.append(exportFormat);
   const attributionHelp=el('p','',t('Recorded sources export as one ZIP containing STL and attribution JSON. Distribute both files together and retain any separately required licence texts and notices.'));
   const notesLabel=el('label','',t('Changes since insertion'));
   const exportNotes=el('textarea');exportNotes.maxLength=4096;exportNotes.rows=3;exportNotes.setAttribute('aria-label',t('Changes since insertion'));notesLabel.append(exportNotes);
@@ -621,7 +621,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const exportRun=button('Export',async()=>{
     if(exporting)return;
     exporting=true;refreshButtons();
-    try{await deliver(exportFormat.value as 'stl'|'3mf'|'step',exportNotes.value,()=>{
+    try{await deliver(exportFormat.value as 'stl'|'3mf'|'obj'|'step',exportNotes.value,()=>{
       if(exportCanceled||!exportDialog.open)throw new Error(t('Export canceled'));
       if(session.state.revision!==exportDialogRevision)throw new Error(t('The model changed while exporting. Export again from the current model.'));
     });exportDialog.close();}finally{exporting=false;refreshButtons();}
@@ -1008,15 +1008,14 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   async function geometryDocument(name:string,bytes:Uint8Array):Promise<CadDocument>{
     // kernelCAD model scripts (CC0-1.0 or MIT only): one editable code body per part.
     if(isKernelCADFileName(name))return (await importKernelCADFile(name,new TextDecoder('utf-8',{fatal:true}).decode(bytes))).fragment;
-    const kind=/\.(stl|step|stp)$/i.exec(name)?.[1].toLowerCase();
-    const fragment=createDocument(name.replace(/\.(stl|step|stp)$/i,''));
-    if(kind==='stl'){
-      const id=newId();
-      const {positions,indices,reoriented}=importSTL(bytes);
-      fragment.nodes[id]={positions,indices,id,kind:'mesh',name:fragment.title,color:'#eea52b',transform:identityTransform()};
-      fragment.roots=[id];
+    const kind=/\.(stl|obj|ply|3mf|step|stp)$/i.exec(name)?.[1].toLowerCase();
+    const fragment=createDocument(name.replace(/\.(stl|obj|ply|3mf|step|stp)$/i,''));
+    const meshes=kind==='step'||kind==='stp'?undefined:meshFileFragment(name,bytes);
+    if(meshes){
+      // One mesh body per object of the file, with its name and colour where the file gives them.
       // Shells written facing the wrong way (a void as extra solid) were turned on import.
-      if(reoriented)message.textContent=t`Turned ${reoriented} mesh shells of the STL file to face the right way: a shell inside another is a sealed void.`;
+      if(meshes.reoriented)message.textContent=kind==='stl'?t`Turned ${meshes.reoriented} mesh shells of the STL file to face the right way: a shell inside another is a sealed void.`:t`Turned ${meshes.reoriented} mesh shells of the file to face the right way: a shell inside another is a sealed void.`;
+      return meshes.fragment;
     }else if(kind==='step'||kind==='stp'){
       message.textContent=t('Reading STEP geometry…');
       const meshes=await importStep(bytes,fileLifetime.signal);
@@ -1029,12 +1028,12 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
         };
         fragment.roots.push(id);
       }
-    }else throw new Error(t('Geometry import accepts STL and STEP files.'));
+    }else throw new Error(t('Geometry import accepts STL, OBJ, PLY, 3MF and STEP files.'));
     return fragment;
   }
   async function openFile(name:string,bytes:Uint8Array){
     const expectedRevision=session.state.revision;
-    const doc=/\.(stl|step|stp)$/i.test(name)?await geometryDocument(name,bytes):
+    const doc=/\.(stl|obj|ply|3mf|step|stp)$/i.test(name)?await geometryDocument(name,bytes):
       options.decodeProject?await options.decodeProject(bytes):parseDocument(new TextDecoder().decode(bytes));
     await client.evaluate(doc);
     if(disposed)return;
@@ -1118,7 +1117,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     }
     if(!['open','import','import-step','import-iges','import-kcad','save','export','parameters','shapes','code','code-workspace','terminal','model-source','sketch','sketch-path','revolve','mirror','pattern','edit-mirror','edit-pattern','exact-feature','model-library','robot-projects','command-palette','hole','standard-part','fasten','exact-edges','measure-exact','export-step','drawing','drawing-exact','drawing-export','split-body','edit-split','materials','surface-blends','step-evidence','assembly','configurations','mechanism-check','mates','add-datum','add-tolerance'].includes(command))viewport.canvas.focus({preventScroll:true});
   }
-  async function deliver(format: 'bcad' | 'stl' | '3mf' | 'step', modificationNotes?: string, checkCanceled: () => void = () => {}) {
+  async function deliver(format: 'bcad' | 'stl' | '3mf' | 'obj' | 'step', modificationNotes?: string, checkCanceled: () => void = () => {}) {
     if(format==='bcad'&&options.saveProject){await options.saveProject();return;}
     if (!options.onExport) throw new Error(t('This host has not provided file export'));
     if(format==='bcad'){

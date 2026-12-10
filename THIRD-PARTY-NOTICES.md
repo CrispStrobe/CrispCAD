@@ -39,6 +39,13 @@ Adapted kernelCAD source (MIT):
   their preview renders (`catalog/previews/`, images of those CC0 models) downscaled into WebP
   sprites; see docs/MODEL-LIBRARY.md, "Kernel lab catalog". CC0 needs no notice; the source
   revision and each file's SHA-256 are recorded for provenance
+- packages/geometry/src/mesh-formats.ts: the PLY reader (header, ASCII and binary records,
+  skipped elements, per-face texcoord lists from upstream 85699216c) and the 3MF package reader
+  (root relationship, Production-extension part paths, components, units, row-to-column transform
+  conversion) adapted from CrispStrobe/crispcad-kernel-lab `src/kernel/backends/occt/importPly.ts`,
+  `import3mf.ts` and `import3mfPackage.ts` at f7451981b (MIT header retained; modified to return
+  coloured triangle soups for mesh bodies instead of OCCT solids, as the file states); the OBJ
+  reader and writer in that file are original
 Unless a line above names another revision, these are copied from w1ne/kernelCAD-web commit
 964fa6cfe94ecf16c2c44b94770846ae23665d82 with their SPDX/copyright headers retained; each file states what was modified
 (import paths, local types and, for spurGear.ts, a local error renderer). They do
