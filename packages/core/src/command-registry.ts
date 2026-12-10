@@ -13,7 +13,7 @@ import type {Vec3} from './document.js';
 import {t} from './i18n.js';
 import type {CadSession} from './session.js';
 import {commandArguments,commandNumber,commandTokens,parseCommandPoint} from './command-arguments.js';
-import {EXACT_FEATURE_COMMANDS,formatExactResult,parseExactCommand,parseExactFeatureCommand,parseImportCommand,parseRecomputeCommand,recomputeExactFeatures,runExactFeatureCommand,runStepImport} from './exact-commands.js';
+import {EXACT_FEATURE_COMMANDS,formatExactResult,parseExactCommand,parseExactFeatureCommand,parseImportCommand,parseRecomputeCommand,recomputeExactFeatures,runExactFeatureCommand,runStepImport,runIgesImport} from './exact-commands.js';
 import type {ExactCommandFile,ExactCommandHost,ExactKernelReport} from './exact-commands.js';
 import {fastenerTable,parseFastenCommand,parseHoleCommand,parsePartCommand} from './fastening-commands.js';
 import type {GeneratedBuilder} from './fasteners.js';
@@ -95,7 +95,7 @@ const drafting:readonly Draft[]=[
  {name:'code',aliases:['script'],description:'Open the persistent code workspace',usage:'code',category:'panel',editsModel:false,arguments:[]},
  {name:'apply',aliases:[],description:'Replay a recorded model edit',usage:'apply <recorded JSON>',category:'replay',editsModel:true,arguments:[arg('record','json')],headless:true},
  {name:'export',aliases:[],description:'Export geometry',usage:'export [step [all|"name"|id ...]]',category:'exchange',editsModel:false,arguments:[arg('format','keyword',{optional:true,values:['step']}),arg('targets','bodies',{optional:true,repeated:true})],headless:true,kernel:'exact'},
- {name:'import',aliases:[],description:'Import a STEP file as exact bodies with the B-rep kernel',usage:'import step [file]',category:'exchange',editsModel:true,arguments:[arg('format','keyword',{values:['step']}),arg('file','file',{optional:true})],headless:true,kernel:'exact'},
+ {name:'import',aliases:[],description:'Import a STEP or IGES file as exact bodies with the B-rep kernel',usage:'import step|iges [file]',category:'exchange',editsModel:true,arguments:[arg('format','keyword',{values:['step','iges']}),arg('file','file',{optional:true})],headless:true,kernel:'exact'},
  {name:'measure',aliases:[],description:'Measure volume, area and bounds exactly with the B-rep kernel',usage:'measure exact [all|"name"|id ...]',category:'analysis',editsModel:false,arguments:[arg('mode','keyword',{values:['exact']}),arg('targets','bodies',{optional:true,repeated:true})],headless:true,kernel:'exact'},
  {name:'check',aliases:['dfm'],description:'Check bodies for manufacturing (FDM, CNC milling, laser-cut sheet, injection moulding, bent sheet metal) on the exact B-rep where they have one; read-only',usage:'check fdm|cnc|laser|molding|sheet-metal [all|"name"|id ...] [--tool <mm>] [--axes +z,+x] [--depth-ratio <n>] [--dogbones] [--pull +z] [--draft <deg>] [--min-wall <mm>] [--max-wall <mm>] [--variation <fraction>] [--nozzle <mm>] [--min-hole <mm>] [--min-radius <mm>] [--max-radius <mm>] [--edge-break none|external|internal|all] [--bend-ratio <n>] [--flange <n>] [--mesh]',category:'analysis',editsModel:false,arguments:[arg('process','keyword',{values:['fdm','cnc','laser','molding']}),arg('targets','bodies',{optional:true,repeated:true})],headless:true},
  {name:'edges',aliases:[],description:'List the exact B-rep edges of bodies, numbered for fillet and chamfer',usage:'edges ["name"|id ...]',category:'analysis',editsModel:false,arguments:[arg('targets','bodies',{optional:true,repeated:true})],headless:true,kernel:'exact'},
@@ -429,12 +429,12 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
    return {command:spec.name,invocation:done.invocation,output:done.output,edited:session.state.revision!==before,...(done.kernel?{kernel:done.kernel}:{})};
   }
   if(spec.name==='import'){
-   const {file}=parseImportCommand(tail);
+   const {format,file}=parseImportCommand(tail),iges=format==='iges';
    if(!options.exact)throw new Error(t('The exact kernel is not available in this host.'));
-   if(!file)throw new Error(t('Usage: import step <file>.'));
-   if(!options.readFile)throw new Error(t('import step needs a host that can read files: use File › Import STEP in the editor, cad_import_step over MCP, or the CLI.'));
+   if(!file)throw new Error(iges?t('Usage: import iges <file>.'):t('Usage: import step <file>.'));
+   if(!options.readFile)throw new Error(iges?t('import iges needs a host that can read files: use File › Import IGES in the editor, cad_import_iges over MCP, or the CLI.'):t('import step needs a host that can read files: use File › Import STEP in the editor, cad_import_step over MCP, or the CLI.'));
    const before=session.state.revision,record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;
-   const done=await runStepImport(session,options.exact,await options.readFile(file),{signal:options.signal,record});
+   const done=await (iges?runIgesImport:runStepImport)(session,options.exact,await options.readFile(file),{signal:options.signal,record});
    return {command:spec.name,invocation:done.invocation,output:done.output,edited:session.state.revision!==before,...(done.kernel?{kernel:done.kernel}:{})};
   }
   if((ASSEMBLY_COMMANDS as readonly string[]).includes(spec.name)){

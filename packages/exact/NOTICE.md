@@ -3,6 +3,9 @@
 Original CrispCAD code: BSD-3-Clause, see LICENSE. `src/lower-cad-script.ts` and
 `src/lower-document.ts` are original CrispCAD code (the CAD Script lowering moved here
 from `experiments/exact-kernel` on 2026-11-25).
+`src/iges/` and `src/iges-import.ts` (the IGES reader, 2026-12-10) are original CrispCAD code
+written clean-room from the public IGES 5.3 specification; no other IGES implementation was read
+or copied, and they add no dependency (see docs/IGES-IMPORT.md).
 
 Runtime dependencies:
 - `@brickwright/cad-core` 0.1.0 (this repository, BSD-3-Clause).

@@ -357,7 +357,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         case "open":
             let panel=NSOpenPanel();panel.canChooseDirectories=false;panel.allowsMultipleSelection=false
             let geometry=body["mode"] == "geometry";panel.title=geometry ? L("Import STL or STEP Geometry") : L("Open CAD Project")
-            panel.allowedContentTypes=geometry ? ["stl","step","stp"].compactMap { UTType(filenameExtension:$0) } : [.json,UTType(filenameExtension:"bcad") ?? .data,UTType(filenameExtension:"bcadhistory") ?? .data]
+            panel.allowedContentTypes=geometry ? ["stl","step","stp","igs","iges"].compactMap { UTType(filenameExtension:$0) } : [.json,UTType(filenameExtension:"bcad") ?? .data,UTType(filenameExtension:"bcadhistory") ?? .data]
             panel.beginSheetModal(for:window){result in guard result == .OK,let url=panel.url else{reply(NSNull(),nil);return};do{let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0;guard size<=(geometry ? 16:64)*1024*1024 else{reply(nil,self.L("File exceeds the import limit"));return};reply(["name":url.lastPathComponent,"data":try Data(contentsOf:url).base64EncodedString()],nil)}catch{reply(nil,error.localizedDescription)}}
         default:reply(nil,L("Unknown host request"))
         }

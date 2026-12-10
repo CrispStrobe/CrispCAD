@@ -2494,6 +2494,46 @@ rest; an entry's optional `toolbar`, `short` and `hint` say where and how it app
 command added to the definition reaches every host's menus; `tests/editor-menu.test.ts` checks
 the generated Swift table is current.
 
+### IGES import as exact bodies (2026-12-10)
+
+IGES files import as exact bodies through the same path as STEP, with no new persisted form and
+no new document version: a clean-room IGES reader (`packages/exact/src/iges/`, original
+BSD-3-Clause code written from the public IGES 5.3 specification only; no OpenCASCADE,
+occt-import-js, FreeCAD or other GPL/LGPL code read; no dependencies) turns the file's solids into
+AP214 STEP text in memory, the kernel's strict `importStepBodies` builds them, and each body is
+stored like an imported STEP body (`exact-body`, version 45, the kernel's own STEP, measures,
+display mesh; `origin` the IGES file). The exact kernel is unchanged (0.1.12).
+
+- **Reader**: fixed 80-column ASCII form (sections, Hollerith strings, delimiters, Terminate
+  counts), Global units flag and model scale, 124 matrices (chained), 308/408 subfigures.
+- **Geometry**: 186 B-reps (502/504/508/510/514, voids), closed 514 shells, and 144/142, 143/141,
+  128, 108, 118, 120, 122 surfaces stitched along shared edges into closed shells; faces of a B-rep
+  may lie on 108 or 190–198; boundaries from 110, 100, 102, 106 (polylines) and 126. Surfaces of
+  revolution and tabulated cylinders become planes, cylinders, cones, spheres or tori where they
+  are one (else `SURFACE_OF_REVOLUTION`/`SURFACE_OF_LINEAR_EXTRUSION`), ruled surfaces rational
+  B-spline surfaces. Every loop is oriented on its surface in parameter space (seams, poles and
+  apexes handled) and faces against their neighbours; boundaries must lie on their surfaces.
+- **Report and refusals**: entities it leaves out (wireframe, annotation, hidden, unbounded,
+  unsupported) are listed in the import's output by type and directory entry; anything that would
+  make the import partial or inexact refuses the whole file, naming the entity (open sheets too:
+  the kernel stores closed solids only). Limits: 16 MiB (4 MiB on tablets through the existing
+  `maxStepImportBytes`), 200,000 entities, 250,000 control points per B-spline, 64 solids, 20,000
+  faces, 1,000 subfigure instances, nesting 16.
+- **Wiring**: `runIgesImport` (core; `import iges [file]` in the registry and terminal), File ›
+  "Import IGES as exact bodies…" (editor menu, toolbar, generated macOS menu; the macOS open panel
+  now also offers `.igs`/`.iges`), MCP `cad_import_iges`, CLI `import <project> <file.igs>`
+  (chosen by extension), history label "Import IGES", German in `locales/de-iges-import.ts`.
+- **Checks**: `tests/iges-import.test.ts` (17 original fixtures from `tests/iges-fixture-writer.ts`:
+  volume, area and box against analytic values for a 186 box, with reversed loops and with a
+  cavity, inches with a 124, two 408 instances, cylinders from 120 and 122, a trimmed rational
+  B-spline patch, sphere, cone, torus, a turned B-spline, a B-spline prism; report; refusals;
+  German; tablet limit; fillet on an imported body; registry, MCP, CLI) and
+  `tests/browser/iges-import.spec.ts` (desktop and `ipad`). Details: [IGES-IMPORT.md](IGES-IMPORT.md).
+- **Open**: qualification on real-world IGES exports (trimmed-surface files with T-junctions
+  between faces are refused as open today; splitting edges at such vertices is the next step),
+  conic arcs (104) and parametric splines (112/114), open sheets (needs a sheet form in the
+  kernel and the document), placed copies for repeated 408 instances (they are separate bodies).
+
 ## Owner decisions (2026-11-24)
 
 - **Licence of the exact kernel: MIT + Apache-2.0 only.** `@classcad/smlibwasm`

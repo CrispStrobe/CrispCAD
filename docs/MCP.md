@@ -66,6 +66,8 @@ history. Use a dedicated file: this process is its writer until closed.
 | `cad_inspect_materials` | Read-only material, colour, volume and mass per body, per material and per colour (filament), with fused and overlapping materials |
 | `cad_surface_blends` | Read-only fillets, rounds, chamfers and freeform blends on the exact B-rep, with radii, setbacks and tangency (G1) evidence |
 | `cad_step_evidence` | Read-only exact measures and topology summary of a STEP file (base64), or a round trip of the model's bodies |
+| `cad_import_step` | Import a STEP file (base64) as exact bodies with the exact kernel, as one saved step (`preview` saves nothing); refused as a whole if any body is not a closed solid |
+| `cad_import_iges` | Import an IGES file (base64, `.igs`/`.iges`) as exact bodies: the clean-room IGES reader turns its solids into STEP for the kernel; stored like STEP bodies; what it leaves out is listed in `output` ([IGES-IMPORT.md](IGES-IMPORT.md)) |
 | `cad_list_commands` | Read-only list of the shared command vocabulary with typed arguments |
 | `cad_run_commands` | Run terminal commands headlessly; all edits become one history step |
 
@@ -228,6 +230,22 @@ The three inspections change nothing (no revision, no history entry):
   smallest face; `file` has `bytes`, `sha256` and the header (`schema`, `originatingSystem`, …).
   Nothing is imported. Registry command: `evidence step [targets]` (or `--file <path>` where the
   host reads files); CLI verb `evidence <project.bcad> [<file.step>]`.
+- `cad_import_iges` (`name`, `base64`, `expectedRevision`, `preview`): an IGES 5.3 file (fixed
+  80-column ASCII form) as exact bodies, saved as one history step labelled "Import IGES". The
+  exact host's IGES reader (original BSD-3-Clause code written from the public specification; see
+  [IGES-IMPORT.md](IGES-IMPORT.md)) builds closed shells from manifold solid B-reps (186 with
+  502/504/508/510/514), closed shells (514), and trimmed (144/142), bounded (143/141) and
+  untrimmed surfaces (128, 108, 118, 120, 122) that stitch into closed shells, placed by
+  transformation matrices (124), subfigure instances (408 of 308) and the file's units and model
+  scale; the kernel reads them as STEP, and each body is stored as an imported STEP body is
+  (`exact-body`, document version 45; origin = the IGES file). `output` lists the units, the
+  solids built and, by entity type and directory entry, what was not imported (wireframe,
+  annotation, hidden or unsupported entities). Refused as a whole, naming the entity: not IGES,
+  malformed or cut short, no closed solid, surfaces that do not close (open sheets), geometry it
+  cannot carry over exactly (conic arcs, offset curves and surfaces, CSG solids), more than 64
+  solids or the reader's limits. Registry command: `import iges <file>` (where the host reads
+  files; in the editor `import iges` opens a file chooser); CLI verb
+  `import <project.bcad> <file.igs>`.
 
 See [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#smaller-tools-phase-65-document-version-49-done-2026-11-27).
 
@@ -339,6 +357,7 @@ node apps/cli/crispcad.mjs manufacturing design.bcad --process cnc --tool 6  # r
 node apps/cli/crispcad.mjs materials design.bcad --exact      # read-only; also: blends
 node apps/cli/crispcad.mjs evidence design.bcad part.step    # read-only; no file: round trip
 node apps/cli/crispcad.mjs step design.bcad design.step  # exact STEP via the exact kernel
+node apps/cli/crispcad.mjs import design.bcad part.igs   # IGES (or STEP) as exact bodies
 node apps/cli/crispcad.mjs run design.bcad "export step all" --out exports/
 ```
 

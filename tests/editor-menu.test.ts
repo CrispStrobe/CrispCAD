@@ -22,7 +22,7 @@ it('names only commands the editor executes, each once',()=>{
 it('offers the exact features, STEP exchange and drawings in the menu',()=>{
  const commands=editorMenu.map(item=>item.command);
  for(const command of ['import-step','export-step','exact-feature','exact-edges','measure-exact','recompute-exact','drawing','drawing-exact','printability','manufacturing','hole','fasten','standard-part','split-body','materials','surface-blends','step-evidence'])expect(commands).toContain(command);
- expect(editorMenu.filter(item=>item.exact).map(item=>item.command)).toEqual(['import-step','export-step','step-evidence','exact-feature','exact-edges','measure-exact','recompute-exact','surface-blends','drawing-exact','manufacturing']);
+ expect(editorMenu.filter(item=>item.exact).map(item=>item.command)).toEqual(['import-step','import-iges','export-step','step-evidence','exact-feature','exact-edges','measure-exact','recompute-exact','surface-blends','drawing-exact','manufacturing']);
 });
 it('offers mates, linked copies, datums and tolerance frames directly (document versions 51 and 52)',()=>{
  const find=(command:string)=>editorMenu.find(item=>item.command===command)!;

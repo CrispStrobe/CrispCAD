@@ -19,6 +19,7 @@ import {exactSectionData} from './section.js';
 import type {ExactDrawingData} from './drawing.js';
 import type {ExactSectionData} from '@brickwright/cad-core';
 import type {ExactStepImport} from './step-import.js';
+import {importIgesBodies,isIgesFileName} from './iges-import.js';
 import {stepFileEvidence} from './step-evidence.js';
 import {STEP_ROUND_TRIP_TOLERANCE,sha256HexSync} from '@brickwright/cad-core';
 import type {StepEvidence} from '@brickwright/cad-core';
@@ -29,6 +30,10 @@ export {lowerDocumentBody,lowerDocumentNode,sketchProfile,ExactLoweringError,des
 export {displayMesh,displayTessellation,exactFeatureDisplay} from './display.js';
 export {triangulatePolygon,facewiseMesh,MANY_LOOPS} from './face-mesh.js';
 export {importStepBodies,storedBody,readStoredBody,createBrepCache} from './step-import.js';
+export {importIgesBodies,isIgesFileName} from './iges-import.js';
+export type {ExactIgesImport} from './iges-import.js';
+export {igesToStep,IGES_ENTITY_NAMES,MAX_IGES_BODIES,MAX_IGES_FACES,MAX_IGES_INSTANCES,MAX_IGES_POLES} from './iges/translate.js';
+export {readIges,MAX_IGES_IMPORT_BYTES,MAX_IGES_ENTITIES} from './iges/read.js';
 export {sectionEdges,exactSectionData,MAX_SECTION_PLANES,MAX_SECTION_EDGES} from './section.js';
 export {stepFileEvidence} from './step-evidence.js';
 export {exactDrawingBody,exactDrawingData,drawingMeshTolerance,MAX_DRAWING_FACES,MAX_DRAWING_EDGES,MAX_DRAWING_TRIANGLES} from './drawing.js';
@@ -70,7 +75,9 @@ export const MAX_LISTED_EDGES=5000;
  * past the budget comes without its mesh (its faces are then chosen from the list). */
 export const MAX_PICK_TRIANGLES=400_000;
 export interface ExactStepResult {kernel:ExactKernelInfo;bodies:{id:string;name:string}[];step:string;bytes:number}
-export interface ExactStepImportResult extends ExactStepImport {kernel:ExactKernelInfo}
+export interface ExactStepImportResult extends ExactStepImport {kernel:ExactKernelInfo;
+ /** IGES files (.igs, .iges): the IGES reader's report, one translated line each. */
+ report?:string[]}
 export interface ExactDrawingResult extends ExactDrawingData {kernel:ExactKernelInfo}
 export interface ExactSectionResult extends ExactSectionData {kernel:ExactKernelInfo}
 export interface ExactFacesResult {kernel:ExactKernelInfo;bodies:MateBodyFaces[]}
@@ -270,7 +277,11 @@ export function createExactBackendFromKernel(kernel:ExactKernel,memoryCapBytes=(
   },
   importStep(bytes,file,options={}){
    const limit=options.limits?.maxStepImportBytes;
-   if(limit!==undefined&&bytes.byteLength>limit)throw new ExactKernelError('unsupported',t`${file} is ${(bytes.byteLength/1048576).toFixed(1)} MiB; this device imports STEP files of up to ${Math.round(limit/1048576)} MiB. Import it on a computer, or split the assembly.`);
+   if(limit!==undefined&&bytes.byteLength>limit)throw new ExactKernelError('unsupported',isIgesFileName(file)
+    ?t`${file} is ${(bytes.byteLength/1048576).toFixed(1)} MiB; this device imports IGES files of up to ${Math.round(limit/1048576)} MiB. Import it on a computer.`
+    :t`${file} is ${(bytes.byteLength/1048576).toFixed(1)} MiB; this device imports STEP files of up to ${Math.round(limit/1048576)} MiB. Import it on a computer, or split the assembly.`);
+   // IGES files go through the clean-room IGES reader, which hands the kernel STEP text.
+   if(isIgesFileName(file))return {kernel:info,...kernel.scope(()=>importIgesBodies(kernel,bytes,file,options.progress))};
    return {kernel:info,...kernel.scope(()=>importStepBodies(kernel,bytes,file,options.progress))};
   },
   stepEvidence(input,options={}){

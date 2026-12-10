@@ -1,0 +1,908 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// IGES entities → closed shells → AP214 STEP text for the exact kernel's strict reader.
+//
+// Solids come from manifold solid B-rep objects (186, with their shells, faces, loops, edges and
+// vertices 514/510/508/504/502), from closed shells (514 form 1), and from surfaces (trimmed 144,
+// bounded 143, and untrimmed 128, 118, 120, 122, bounded planes 108) stitched along shared edges
+// into closed shells. Subfigure instances (408 of 308) and transformation matrices (124) place
+// them; the global units and model scale turn them into millimetres. Every face boundary is
+// oriented on its surface here (in the surface's parameters), so the kernel gets consistent faces.
+// Everything else is reported, by entity type and directory entry, never dropped silently.
+//
+// Clean-room provenance: written for CrispCAD from the public IGES 5.3 specification (US Product
+// Data Association / NIST) and general knowledge of the format; no existing IGES implementation
+// (OpenCASCADE, occt-import-js, FreeCAD or any other GPL/LGPL code) was read or copied. See
+// docs/IGES-IMPORT.md.
+import {getLocale,t} from '@brickwright/cad-core';
+import {IgesError} from './errors.js';
+import type {IgesEntity,IgesFile,IgesParameter} from './read.js';
+import {igesNumber,readIges} from './read.js';
+import type {Affine,Curve,Surface,V3} from './geometry.js';
+import {IDENTITY,add,apply,circleToNurbs,compose,cross,curvePoint,curveRange,curveSampleCount,curveToNurbs,dist,dot,invertSurface,len,linear,loopWinding,mul,nurbsIsoCurve,perpendicular,scaling,sub,surfaceDomain,surfacePoint,transformCurve,unit} from './geometry.js';
+import type {StepBody,StepBound,StepEdge,StepFace,StepModel,StepShell} from './step.js';
+import {writeStep} from './step.js';
+
+/** Bodies one IGES import may produce (the STEP import's limit). */
+export const MAX_IGES_BODIES=64;
+/** Faces in all bodies of one file. */
+export const MAX_IGES_FACES=20_000;
+/** Subfigure instances (408) one file may expand, nested ones included. */
+export const MAX_IGES_INSTANCES=1_000;
+/** Control points of one B-spline curve or surface. */
+export const MAX_IGES_POLES=250_000;
+/** Nesting of composite curves, subfigures and transformation chains. */
+const MAX_DEPTH=16;
+/** The STEP text handed to the kernel (its STEP import limit). */
+export const MAX_IGES_STEP_CHARS=64*1024*1024;
+
+/** English names of IGES entity types (translated where they are shown). */
+export const IGES_ENTITY_NAMES:Readonly<Record<number,string>>={
+ 0:'null entity',100:'circular arc',102:'composite curve',104:'conic arc',106:'copious data',108:'plane',110:'line',112:'parametric spline curve',
+ 114:'parametric spline surface',116:'point',118:'ruled surface',120:'surface of revolution',122:'tabulated cylinder',123:'direction',
+ 124:'transformation matrix',125:'flash',126:'rational B-spline curve',128:'rational B-spline surface',130:'offset curve',132:'connect point',
+ 134:'node',136:'finite element',138:'nodal displacement and rotation',140:'offset surface',141:'boundary',142:'curve on a parametric surface',
+ 143:'bounded surface',144:'trimmed surface',146:'nodal results',148:'element results',150:'block',152:'right angular wedge',
+ 154:'right circular cylinder',156:'right circular cone frustum',158:'sphere',160:'torus',162:'solid of revolution',164:'solid of linear extrusion',
+ 168:'ellipsoid',180:'boolean tree',182:'selected component',184:'solid assembly',186:'manifold solid B-rep object',190:'plane surface',
+ 192:'right circular cylindrical surface',194:'right circular conical surface',196:'spherical surface',198:'toroidal surface',
+ 202:'angular dimension',204:'curve dimension',206:'diameter dimension',208:'flag note',210:'general label',212:'general note',213:'new general note',
+ 214:'leader (arrow)',216:'linear dimension',218:'ordinate dimension',220:'point dimension',222:'radius dimension',228:'general symbol',230:'sectioned area',
+ 302:'associativity definition',304:'line font definition',306:'macro definition',308:'subfigure definition',310:'text font definition',
+ 312:'text display template',314:'color definition',316:'units data',320:'network subfigure definition',322:'attribute table definition',
+ 402:'associativity instance',404:'drawing',406:'property',408:'singular subfigure instance',410:'view',412:'rectangular array subfigure instance',
+ 414:'circular array subfigure instance',416:'external reference',418:'nodal load/constraint',420:'network subfigure instance',
+ 422:'attribute table instance',430:'solid instance',502:'vertex list',504:'edge list',508:'loop',510:'face',514:'shell',
+};
+/** German names of IGES entity types. */
+const IGES_ENTITY_NAMES_DE:Readonly<Record<number,string>>={
+ 0:'Null-Entität',100:'Kreisbogen',102:'zusammengesetzte Kurve',104:'Kegelschnittbogen',106:'Copious Data',108:'Ebene',110:'Linie',112:'parametrische Spline-Kurve',
+ 114:'parametrische Spline-Fläche',116:'Punkt',118:'Regelfläche',120:'Rotationsfläche',122:'tabellierter Zylinder',123:'Richtung',
+ 124:'Transformationsmatrix',125:'Flash',126:'rationale B-Spline-Kurve',128:'rationale B-Spline-Fläche',130:'Offsetkurve',132:'Verbindungspunkt',
+ 134:'Knoten',136:'finites Element',138:'Knotenverschiebung und -drehung',140:'Offsetfläche',141:'Rand',142:'Kurve auf einer parametrischen Fläche',
+ 143:'begrenzte Fläche',144:'getrimmte Fläche',146:'Knotenergebnisse',148:'Elementergebnisse',150:'Quader',152:'rechtwinkliger Keil',
+ 154:'gerader Kreiszylinder',156:'gerader Kreiskegelstumpf',158:'Kugel',160:'Torus',162:'Rotationskörper',164:'Extrusionskörper',
+ 168:'Ellipsoid',180:'boolescher Baum',182:'ausgewählte Komponente',184:'Körperbaugruppe',186:'B-Rep-Volumenkörper (Manifold Solid)',190:'ebene Fläche',
+ 192:'gerade Kreiszylinderfläche',194:'gerade Kreiskegelfläche',196:'Kugelfläche',198:'Torusfläche',
+ 202:'Winkelmaß',204:'Kurvenmaß',206:'Durchmessermaß',208:'Fahnennotiz',210:'allgemeine Beschriftung',212:'allgemeine Notiz',213:'neue allgemeine Notiz',
+ 214:'Hinweislinie (Pfeil)',216:'Längenmaß',218:'Ordinatenmaß',220:'Punktmaß',222:'Radiusmaß',228:'allgemeines Symbol',230:'Schnittfläche',
+ 302:'Assoziativitätsdefinition',304:'Linienartdefinition',306:'Makrodefinition',308:'Unterfigur-Definition',310:'Schriftdefinition',
+ 312:'Textanzeigevorlage',314:'Farbdefinition',316:'Einheitendaten',320:'Netzwerk-Unterfigur-Definition',322:'Attributtabellendefinition',
+ 402:'Assoziativitätsinstanz',404:'Zeichnung',406:'Eigenschaft',408:'einzelne Unterfigur-Instanz',410:'Ansicht',412:'rechteckige Unterfigur-Anordnung',
+ 414:'kreisförmige Unterfigur-Anordnung',416:'externer Verweis',418:'Knotenlast/-randbedingung',420:'Netzwerk-Unterfigur-Instanz',
+ 422:'Attributtabelleninstanz',430:'Körperinstanz',502:'Eckpunktliste',504:'Kantenliste',508:'Schleife',510:'Fläche',514:'Schale',
+};
+/** The entity type's name in the current locale. */
+export const igesEntityName=(type:number)=>(getLocale()==='de'?IGES_ENTITY_NAMES_DE[type]:IGES_ENTITY_NAMES[type])??t('unknown entity');
+const describe=(e:IgesEntity)=>t`entity ${e.type} (${igesEntityName(e.type)}) at directory entry ${e.de}`;
+
+const CURVES=new Set([100,102,104,106,110,112,116,123,126,130,142]);
+const SURFACES=new Set([108,118,120,122,128,143,144,190,192,194,196,198]);
+const STANDARD_COLORS:Record<number,string>={1:'#000000',2:'#ff0000',3:'#00ff00',4:'#0000ff',5:'#ffff00',6:'#ff00ff',7:'#00ffff',8:'#ffffff'};
+
+/** A curve walked forwards (`reversed` false) or backwards over its range. */
+interface Seg {readonly curve:Curve;readonly reversed:boolean}
+const segPoint=(s:Seg,f:number)=>{const [a,b]=curveRange(s.curve);return curvePoint(s.curve,s.reversed?b+(a-b)*f:a+(b-a)*f);};
+const reverseSeg=(s:Seg):Seg=>({curve:s.curve,reversed:!s.reversed});
+interface RawLoop {segs:Seg[];outer:boolean}
+interface RawFace {surface:Surface;loops:RawLoop[];source:IgesEntity;color:number;
+ /** From a B-rep (186/514): the file's own face orientation (true: outward along the surface normal). */
+ outward?:boolean}
+interface Pending {faces:RawFace[];voids:RawFace[][];source:IgesEntity;name:string;color:number}
+
+export interface IgesTranslation {
+ readonly step:string;
+ readonly bodies:readonly {name:string;color:string|null;faces:number}[];
+ /** What was read, built and left out (translated lines). */
+ readonly report:readonly string[];
+}
+
+/**
+ * Translate an IGES file into AP214 STEP text holding its closed solids. Refuses (IgesError) a file
+ * that is not readable IGES, one without a closed solid, surfaces that do not close, and geometry
+ * this reader cannot carry over exactly, naming the entity.
+ */
+export function igesToStep(bytes:Uint8Array,fileName:string):IgesTranslation{
+ const file=readIges(bytes);
+ return new Translator(file,fileName).run();
+}
+
+class Translator{
+ private readonly unit:Affine;
+ private readonly used=new Set<number>();
+ private readonly matrices=new Map<number,Affine>();
+ private instances=0;
+ private readonly notes:string[]=[];
+ constructor(private readonly file:IgesFile,private readonly fileName:string){
+  this.unit=scaling(file.global.unitMm/file.global.modelScale);
+ }
+
+ // ------------------------------------------------------------ parameters
+ private params(e:IgesEntity){return this.file.parameters(e);}
+ private num(e:IgesEntity,p:readonly IgesParameter[],i:number,fallback?:number):number{
+  const q=p[i];
+  if(!q||q.text===''){if(fallback!==undefined)return fallback;throw new IgesError(t`The IGES file is malformed: ${describe(e)} is missing parameter ${i+1}.`);}
+  const v=igesNumber(q.text);
+  if(!Number.isFinite(v)||q.string)throw new IgesError(t`The IGES file is malformed: parameter ${i+1} of ${describe(e)} is not a number.`);
+  return v;
+ }
+ private int(e:IgesEntity,p:readonly IgesParameter[],i:number,fallback?:number):number{
+  const v=this.num(e,p,i,fallback);
+  if(!Number.isInteger(v))throw new IgesError(t`The IGES file is malformed: parameter ${i+1} of ${describe(e)} is not an integer.`);
+  return v;
+ }
+ private count(e:IgesEntity,p:readonly IgesParameter[],i:number,max:number):number{
+  const v=this.int(e,p,i);
+  if(v<0||v>max)throw new IgesError(t`The IGES file is malformed: parameter ${i+1} of ${describe(e)} is out of range.`);
+  return v;
+ }
+ private ref(e:IgesEntity,p:readonly IgesParameter[],i:number):IgesEntity{
+  const v=Math.abs(this.int(e,p,i));
+  const child=this.file.entity(v);
+  if(!child)throw new IgesError(t`The IGES file is malformed: ${describe(e)} points to directory entry ${v}, which does not exist.`);
+  return child;
+ }
+ private point(e:IgesEntity,p:readonly IgesParameter[],i:number):V3{return [this.num(e,p,i),this.num(e,p,i+1),this.num(e,p,i+2)];}
+ private unsupported(e:IgesEntity,what:string):never{throw new IgesError(t`${describe(e)}: ${what}`,'unsupported');}
+
+ // ------------------------------------------------------------ placement
+ /** The entity's own transformation (its 124 chain), definition space → parent space. */
+ private matrix(e:IgesEntity,depth=0):Affine{
+  if(!e.transform)return IDENTITY;
+  const cached=this.matrices.get(e.de);if(cached)return cached;
+  if(depth>MAX_DEPTH)throw new IgesError(t`The IGES file is malformed: the transformation matrices of ${describe(e)} are nested too deep or form a cycle.`);
+  const m=this.file.entity(e.transform);
+  if(!m||m.type!==124)throw new IgesError(t`The IGES file is malformed: ${describe(e)} names directory entry ${e.transform} as its transformation, which is not a transformation matrix (124).`);
+  this.used.add(m.de);
+  const p=this.params(m),v=Array.from({length:12},(_,i)=>this.num(m,p,i));
+  const own:Affine={m:[v[0],v[1],v[2],v[4],v[5],v[6],v[8],v[9],v[10]],t:[v[3],v[7],v[11]]};
+  if(!own.m.every(Number.isFinite)||Math.abs(own.m[0]*(own.m[4]*own.m[8]-own.m[5]*own.m[7])-own.m[1]*(own.m[3]*own.m[8]-own.m[5]*own.m[6])+own.m[2]*(own.m[3]*own.m[7]-own.m[4]*own.m[6]))<1e-12)
+   throw new IgesError(t`${describe(m)} is singular, so the geometry it places cannot be read.`,'unsupported');
+  const out=compose(this.matrix(m,depth+1),own);
+  this.matrices.set(e.de,out);
+  return out;
+ }
+ private place(parent:Affine,e:IgesEntity){this.used.add(e.de);return compose(parent,this.matrix(e));}
+
+ // ------------------------------------------------------------ curves
+ /** The curve entity as segments in parent space, in the order and direction it runs. */
+ private curve(e:IgesEntity,parent:Affine,depth=0):Seg[]{
+  if(depth>MAX_DEPTH)throw new IgesError(t`The IGES file is malformed: composite curves are nested too deep or form a cycle at ${describe(e)}.`);
+  const a=this.place(parent,e),p=this.params(e);
+  switch(e.type){
+   case 110:{
+    if(e.form!==0)this.unsupported(e,t('an unbounded line cannot bound a face.'));
+    return [{curve:{kind:'line',p:apply(a,this.point(e,p,0)),q:apply(a,this.point(e,p,3))},reversed:false}];
+   }
+   case 100:{
+    const z=this.num(e,p,0),c:V3=[this.num(e,p,1),this.num(e,p,2),z],s:V3=[this.num(e,p,3),this.num(e,p,4),z],f:V3=[this.num(e,p,5),this.num(e,p,6),z];
+    const r=dist(c,s);
+    if(!(r>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has zero radius.`);
+    const x=unit(sub(s,c)),y=cross([0,0,1],x),d=sub(f,c);
+    let sweep=Math.atan2(dot(d,y),dot(d,x));
+    if(sweep<=1e-12)sweep+=2*Math.PI;
+    return [{curve:transformCurve({kind:'circle',c,n:[0,0,1],x,r,a0:0,a1:sweep},a),reversed:false}];
+   }
+   case 126:return [{curve:transformCurve(this.bsplineCurve(e,p),a),reversed:false}];
+   case 102:{
+    const n=this.count(e,p,0,100_000),out:Seg[]=[];
+    for(let i=0;i<n;i++)out.push(...this.curve(this.ref(e,p,1+i),a,depth+1));
+    return out;
+   }
+   case 106:{
+    const ip=this.int(e,p,0),n=this.count(e,p,1,1_000_000);
+    if(![11,12,13,63].includes(e.form))this.unsupported(e,t('copious data that is a set of points, not a polyline, cannot bound a face.'));
+    const pts:V3[]=[];
+    if(ip===1){const z=this.num(e,p,2);for(let i=0;i<n;i++)pts.push([this.num(e,p,3+2*i),this.num(e,p,4+2*i),z]);}
+    else if(ip===2)for(let i=0;i<n;i++)pts.push(this.point(e,p,2+3*i));
+    else if(ip===3)for(let i=0;i<n;i++)pts.push(this.point(e,p,2+6*i));
+    else throw new IgesError(t`The IGES file is malformed: ${describe(e)} has an unknown interpretation flag.`);
+    if(e.form===63&&pts.length>1&&dist(pts[0],pts[pts.length-1])>0)pts.push(pts[0]);
+    const out:Seg[]=[];
+    for(let i=0;i+1<pts.length;i++)if(dist(pts[i],pts[i+1])>0)out.push({curve:{kind:'line',p:apply(a,pts[i]),q:apply(a,pts[i+1])},reversed:false});
+    return out;
+   }
+   case 142:{
+    // Curve on a surface: its model-space curve.
+    const c=this.int(e,p,3,0);
+    if(!c)this.unsupported(e,t('the curve on a surface has no model-space curve.'));
+    return this.curve(this.ref(e,p,3),a,depth+1);
+   }
+   default:
+    return this.unsupported(e,t('this curve type is not supported.'));
+  }
+ }
+ private bsplineCurve(e:IgesEntity,p:readonly IgesParameter[]):Extract<Curve,{kind:'nurbs'}>{
+  const k=this.int(e,p,0),m=this.int(e,p,1);
+  if(k<1||m<1||m>25||k+1>MAX_IGES_POLES||m>k)throw new IgesError(k+1>MAX_IGES_POLES?t`${describe(e)} has more than ${MAX_IGES_POLES} control points.`:t`The IGES file is malformed: ${describe(e)} has an invalid degree or control point count.`,k+1>MAX_IGES_POLES?'unsupported':'invalid-input');
+  const polynomial=this.int(e,p,4,0)===1;
+  let i=6;
+  const knots:number[]=[];for(let j=0;j<k+m+2;j++)knots.push(this.num(e,p,i++));
+  const weights:number[]=[];for(let j=0;j<=k;j++)weights.push(this.num(e,p,i++));
+  const poles:V3[]=[];for(let j=0;j<=k;j++){poles.push(this.point(e,p,i));i+=3;}
+  const t0=this.num(e,p,i),t1=this.num(e,p,i+1);
+  this.checkKnots(e,knots);
+  if(weights.some(w=>!(w>0)))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a weight that is not positive.`);
+  if(!(t1>t0)||t0<knots[m]-1e-9*Math.abs(knots[m]||1)||t1>knots[k+1]+1e-9*Math.abs(knots[k+1]||1))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a parameter range outside its knots.`);
+  const rational=!polynomial&&weights.some(w=>Math.abs(w-weights[0])>1e-12*weights[0]);
+  return {kind:'nurbs',degree:m,knots,poles,weights:rational?weights:null,t0:Math.max(t0,knots[m]),t1:Math.min(t1,knots[k+1])};
+ }
+ private checkKnots(e:IgesEntity,knots:readonly number[]){
+  for(let j=1;j<knots.length;j++)if(!(knots[j]>=knots[j-1]))throw new IgesError(t`The IGES file is malformed: the knots of ${describe(e)} decrease.`);
+ }
+ /** The one curve a surface is built from; `refusal` says which one is composite. */
+ private single(e:IgesEntity,segs:Seg[],role:string):Curve{
+  if(segs.length!==1)this.unsupported(e,role);
+  const s=segs[0];
+  if(!s.reversed)return s.curve;
+  return reversedCurve(s.curve);
+ }
+
+ // ------------------------------------------------------------ surfaces
+ /** The surface entity in parent space, and its natural boundary (when it has one). */
+ private surface(e:IgesEntity,parent:Affine):{surface:Surface;boundary:(()=>Seg[])|null}{
+  const a=this.place(parent,e),p=this.params(e);
+  switch(e.type){
+   case 128:{
+    const k1=this.int(e,p,0),k2=this.int(e,p,1),m1=this.int(e,p,2),m2=this.int(e,p,3);
+    if(k1<1||k2<1||m1<1||m2<1||m1>25||m2>25||m1>k1||m2>k2)throw new IgesError(t`The IGES file is malformed: ${describe(e)} has an invalid degree or control point count.`);
+    if((k1+1)*(k2+1)>MAX_IGES_POLES)throw new IgesError(t`${describe(e)} has more than ${MAX_IGES_POLES} control points.`,'unsupported');
+    const polynomial=this.int(e,p,6,0)===1;
+    let i=9;
+    const ku:number[]=[],kv:number[]=[];
+    for(let j=0;j<k1+m1+2;j++)ku.push(this.num(e,p,i++));
+    for(let j=0;j<k2+m2+2;j++)kv.push(this.num(e,p,i++));
+    this.checkKnots(e,ku);this.checkKnots(e,kv);
+    const w:number[][]=Array.from({length:k1+1},()=>[]),poles:V3[][]=Array.from({length:k1+1},()=>[]);
+    for(let jv=0;jv<=k2;jv++)for(let iu=0;iu<=k1;iu++)w[iu][jv]=this.num(e,p,i++);
+    for(let jv=0;jv<=k2;jv++)for(let iu=0;iu<=k1;iu++){poles[iu][jv]=apply(a,this.point(e,p,i));i+=3;}
+    if(w.flat().some(x=>!(x>0)))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a weight that is not positive.`);
+    const u0=this.num(e,p,i,ku[m1]),u1=this.num(e,p,i+1,ku[k1+1]),v0=this.num(e,p,i+2,kv[m2]),v1=this.num(e,p,i+3,kv[k2+1]);
+    const rational=!polynomial&&w.flat().some(x=>Math.abs(x-w[0][0])>1e-12*w[0][0]);
+    const surface:Surface={kind:'nurbs',degreeU:m1,degreeV:m2,knotsU:ku,knotsV:kv,poles,weights:rational?w:null};
+    const U0=Math.max(u0,ku[m1]),U1=Math.min(u1,ku[k1+1]),V0=Math.max(v0,kv[m2]),V1=Math.min(v1,kv[k2+1]);
+    if(!(U1>U0&&V1>V0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has an empty parameter range.`);
+    return {surface,boundary:()=>{
+     const iso=(dir:'u'|'v',value:number,from:number,to:number):Seg=>{
+      const c=nurbsIsoCurve(surface,dir,value);
+      return {curve:{kind:'nurbs',...c,t0:Math.min(from,to),t1:Math.max(from,to)},reversed:from>to};
+     };
+     return [iso('v',V0,U0,U1),iso('u',U1,V0,V1),iso('v',V1,U1,U0),iso('u',U0,V1,V0)];
+    }};
+   }
+   case 108:{
+    const n0:V3=[this.num(e,p,0),this.num(e,p,1),this.num(e,p,2)],d=this.num(e,p,3),l=len(n0);
+    if(!(l>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has no normal.`);
+    const n=unit(n0),o=mul(n,d/l),x=perpendicular(n),y=cross(n,x);
+    const surface=planeThrough(apply(a,o),linear(a,x),linear(a,y));
+    const boundary=e.form===1?()=>{const b=this.int(e,p,4,0);if(!b)this.unsupported(e,t('the bounded plane has no boundary curve.'));return this.curve(this.ref(e,p,4),a);}:null;
+    return {surface,boundary};
+   }
+   case 190:case 192:case 194:case 196:case 198:return {surface:this.analytic(e,p,a),boundary:null};
+   case 118:return this.ruled(e,p,a);
+   case 120:return this.revolution(e,p,a);
+   case 122:{
+    const directrix=this.single(e,this.curve(this.ref(e,p,0),a),t('its directrix is a composite curve; only a single line, arc or B-spline curve is supported there.'));
+    const [r0]=curveRange(directrix),start=curvePoint(directrix,r0);
+    // The generatrix ends at (LX, LY, LZ), given in this entity's definition space.
+    const end=apply(a,this.point(e,p,1)),d=sub(end,start);
+    if(!(len(d)>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a zero-length generatrix.`);
+    return {surface:extrusionSurface(directrix,d),boundary:()=>{
+     const moved=transformCurve(directrix,{m:IDENTITY.m,t:d});
+     const [s0,s1]=curveRange(directrix),pa=curvePoint(directrix,s0),pb=curvePoint(directrix,s1);
+     return [{curve:directrix,reversed:false},{curve:{kind:'line',p:pb,q:add(pb,d)},reversed:false},{curve:moved,reversed:true},{curve:{kind:'line',p:pa,q:add(pa,d)},reversed:true}];
+    }};
+   }
+   default:
+    return this.unsupported(e,t('this surface type is not supported.'));
+  }
+ }
+ /** 190–198: the analytic surfaces a B-rep face may lie on (unbounded). */
+ private analytic(e:IgesEntity,p:readonly IgesParameter[],a:Affine):Surface{
+  const pointOf=(i:number)=>{const q=this.ref(e,p,i);if(q.type!==116)throw new IgesError(t`The IGES file is malformed: ${describe(e)} needs a point (116) as parameter ${i+1}.`);return apply(this.place(a,q),this.point(q,this.params(q),0));};
+  const dirOf=(i:number)=>{const q=this.ref(e,p,i);if(q.type!==123)throw new IgesError(t`The IGES file is malformed: ${describe(e)} needs a direction (123) as parameter ${i+1}.`);const d=unit(linear(this.place(a,q),this.point(q,this.params(q),0)));if(!(len(d)>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a zero direction.`);return d;};
+  const ref=(z:V3,i:number)=>{const has=e.form===1&&this.int(e,p,i,0)!==0;if(!has)return perpendicular(z);const x=dirOf(i);return unit(sub(x,mul(z,dot(x,z))));};
+  const s=scaleOf(a);
+  switch(e.type){
+   case 190:{const o=pointOf(0),n=dirOf(1),x=ref(n,2);return {kind:'plane',o,n,x};}
+   case 192:{const o=pointOf(0),z=dirOf(1),r=this.num(e,p,2)*s;return {kind:'cylinder',o,z,x:ref(z,3),r};}
+   case 194:{const o=pointOf(0),z=dirOf(1),r=this.num(e,p,2)*s,angle=this.num(e,p,3)*Math.PI/180;
+    if(!(angle>0&&angle<Math.PI/2))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a semi-angle outside 0°–90°.`);
+    return {kind:'cone',o,z,x:ref(z,4),r,semiAngle:angle};}
+   case 196:{const o=pointOf(0),r=this.num(e,p,1)*s,z=e.form===1?dirOf(2):unit(linear(a,[0,0,1]));return {kind:'sphere',o,z,x:e.form===1?ref(z,3):perpendicular(z),r};}
+   default:{const o=pointOf(0),z=dirOf(1),major=this.num(e,p,2)*s,minor=this.num(e,p,3)*s;return {kind:'torus',o,z,x:ref(z,4),major,minor};}
+  }
+ }
+ private ruled(e:IgesEntity,p:readonly IgesParameter[],a:Affine){
+  let c1=this.single(e,this.curve(this.ref(e,p,0),a),t('its first curve is a composite curve; only a single line, arc or B-spline curve is supported there.')),c2=this.single(e,this.curve(this.ref(e,p,1),a),t('its second curve is a composite curve; only a single line, arc or B-spline curve is supported there.'));
+  if(this.int(e,p,2,0)===1)c2=reversedCurve(c2);
+  const devflg=this.int(e,p,3,0);
+  let n1:Extract<Curve,{kind:'nurbs'}>,n2:Extract<Curve,{kind:'nurbs'}>;
+  if(c1.kind==='line'&&c2.kind==='line'){n1=curveToNurbs(c1);n2=curveToNurbs(c2);}
+  else if(c1.kind==='circle'&&c2.kind==='circle'&&Math.abs((c1.a1-c1.a0)-(c2.a1-c2.a0))<1e-9){n1=circleToNurbs(c1);n2=circleToNurbs(c2);}
+  else if(c1.kind==='nurbs'&&c2.kind==='nurbs'){
+   n1=normalized(c1);n2=normalized(c2);
+   if(n1.degree!==n2.degree||n1.knots.length!==n2.knots.length||n1.knots.some((k,i)=>Math.abs(k-n2.knots[i])>1e-9))
+    this.unsupported(e,t('its two B-spline curves have different degrees or knots; only compatible curves can be ruled exactly.'));
+   if(devflg!==1)this.notes.push(t`${describe(e)}: ruled by equal parameter (the file asks for equal arc length).`);
+  }else return this.unsupported(e,t('it rules curves of different kinds (or arcs of different sweep); only two lines, two arcs of equal sweep or two compatible B-spline curves can be ruled exactly.'));
+  const weights=n1.weights||n2.weights?n1.poles.map((_,i)=>[n1.weights?.[i]??1,n2.weights?.[i]??1]):null;
+  const surface:Surface={kind:'nurbs',degreeU:n1.degree,degreeV:1,knotsU:[...n1.knots],knotsV:[0,0,1,1],poles:n1.poles.map((q,i)=>[q,n2.poles[i]]),weights};
+  return {surface,boundary:()=>{
+   const [, b1]=curveRange(c1),[a1]=curveRange(c1),[a2,b2]=curveRange(c2);
+   const segs:Seg[]=[{curve:c1,reversed:false}];
+   const r1:Seg={curve:{kind:'line',p:curvePoint(c1,b1),q:curvePoint(c2,b2)},reversed:false};
+   const r0:Seg={curve:{kind:'line',p:curvePoint(c1,a1),q:curvePoint(c2,a2)},reversed:true};
+   segs.push(r1,{curve:c2,reversed:true},r0);
+   return segs;
+  }};
+ }
+ private revolution(e:IgesEntity,p:readonly IgesParameter[],a:Affine){
+  const axisEntity=this.ref(e,p,0);
+  if(axisEntity.type!==110)throw new IgesError(t`The IGES file is malformed: the axis of ${describe(e)} is not a line (110).`);
+  const axis=this.single(e,this.curve(axisEntity,a),t('its axis is a composite curve; only a single line is supported there.'));
+  if(axis.kind!=='line')throw new IgesError(t`The IGES file is malformed: the axis of ${describe(e)} is not a line (110).`);
+  const generatrix=this.single(e,this.curve(this.ref(e,p,1),a),t('its generatrix is a composite curve; only a single line, arc or B-spline curve is supported there.'));
+  const sa=this.num(e,p,2,0),ta=this.num(e,p,3,2*Math.PI);
+  if(!(ta>sa)||ta-sa>2*Math.PI+1e-9)throw new IgesError(t`The IGES file is malformed: ${describe(e)} has invalid start and end angles.`);
+  const o=axis.p,d=unit(sub(axis.q,axis.p));
+  if(!(len(sub(axis.q,axis.p))>0))throw new IgesError(t`The IGES file is malformed: the axis of ${describe(e)} has zero length.`);
+  const surface=revolutionSurface(o,d,generatrix);
+  return {surface,boundary:()=>{
+   const [g0,g1]=curveRange(generatrix),ps=curvePoint(generatrix,g0),pe=curvePoint(generatrix,g1);
+   const turn=(angle:number)=>transformCurve(generatrix,rotation(o,d,angle));
+   const rim=(q:V3):Curve|null=>{
+    const c=add(o,mul(d,dot(sub(q,o),d))),r=dist(q,c);
+    if(r<=1e-9*Math.max(1,len(q)))return null;
+    const x=unit(sub(q,c));
+    return {kind:'circle',c,n:d,x,r,a0:sa,a1:ta};
+   };
+   const segs:Seg[]=[];
+   const r0=rim(ps),r1=rim(pe);
+   if(r0)segs.push({curve:r0,reversed:false});
+   segs.push({curve:turn(ta),reversed:false});
+   if(r1)segs.push({curve:r1,reversed:true});
+   segs.push({curve:turn(sa),reversed:true});
+   return segs;
+  }};
+ }
+
+ // ------------------------------------------------------------ faces
+ /** A trimmed (144), bounded (143) or untrimmed surface as one face. */
+ private face(e:IgesEntity,parent:Affine):RawFace{
+  const a=this.place(parent,e),p=this.params(e);
+  if(e.type===144){
+   const s=this.ref(e,p,0),{surface,boundary}=this.surface(s,a);
+   const n1=this.int(e,p,1,0),n2=this.count(e,p,2,100_000);
+   const loops:RawLoop[]=[];
+   if(n1===0){
+    if(!boundary)this.unsupported(e,t('its surface is unbounded and the trimmed surface gives no outer boundary.'));
+    loops.push({segs:boundary(),outer:true});
+   }else loops.push({segs:this.boundaryCurve(this.ref(e,p,3),a,surface),outer:true});
+   for(let i=0;i<n2;i++)loops.push({segs:this.boundaryCurve(this.ref(e,p,4+i),a,surface),outer:false});
+   return {surface,loops,source:e,color:e.color};
+  }
+  if(e.type===143){
+   const s=this.ref(e,p,1),{surface}=this.surface(s,a),n=this.count(e,p,2,100_000);
+   const loops:RawLoop[]=[];
+   for(let i=0;i<n;i++){
+    const b=this.ref(e,p,3+i);
+    if(b.type!==141)throw new IgesError(t`The IGES file is malformed: ${describe(e)} names a boundary that is not a boundary entity (141).`);
+    const ab=this.place(a,b),bp=this.params(b),count=this.count(b,bp,3,100_000);
+    const segs:Seg[]=[];let at=4;
+    for(let j=0;j<count;j++){
+     const c=this.ref(b,bp,at),sense=this.int(b,bp,at+1,1),k=this.count(b,bp,at+2,1000);
+     const part=this.curve(c,ab);
+     segs.push(...(sense===2?part.reverse().map(reverseSeg):part));
+     for(let q=0;q<k;q++)this.used.add(Math.abs(this.int(b,bp,at+3+q)));
+     at+=3+k;
+    }
+    loops.push({segs,outer:i===0});
+   }
+   if(!loops.length)this.unsupported(e,t('the bounded surface has no boundary.'));
+   return {surface,loops,source:e,color:e.color};
+  }
+  const {surface,boundary}=this.surface(e,parent);
+  if(!boundary)this.unsupported(e,t('an unbounded surface cannot be a face on its own.'));
+  return {surface,loops:[{segs:boundary(),outer:true}],source:e,color:e.color};
+ }
+ /** A 142 curve on a surface (or a plain curve) bounding a trimmed surface. */
+ private boundaryCurve(e:IgesEntity,a:Affine,surface:Surface):Seg[]{
+  if(e.type!==142)return this.curve(e,a);
+  const ac=this.place(a,e),p=this.params(e),c=this.int(e,p,3,0);
+  if(c)return this.curve(this.ref(e,p,3),ac);
+  // Only a parameter-space curve: exact where it runs along iso-parameter lines of a B-spline surface.
+  const b=this.int(e,p,2,0);
+  if(!b||surface.kind!=='nurbs')this.unsupported(e,t('the trimming curve has only a parameter-space form, which is supported for straight iso-parameter lines on B-spline surfaces only.'));
+  const segs=this.curve(this.ref(e,p,2),IDENTITY);
+  return segs.map(s=>{
+   const [r0,r1]=curveRange(s.curve),from=segPoint(s,0),to=segPoint(s,1);
+   if(s.curve.kind!=='line'&&!(s.curve.kind==='nurbs'&&s.curve.degree===1&&s.curve.poles.length===2)||(r0===r1))
+    this.unsupported(e,t('the trimming curve has only a parameter-space form, which is supported for straight iso-parameter lines on B-spline surfaces only.'));
+   const tol=1e-9*Math.max(1,Math.abs(from[0])+Math.abs(from[1]));
+   let iso:Curve;
+   if(Math.abs(from[0]-to[0])<=tol){const c2=nurbsIsoCurve(surface,'u',from[0]);iso={kind:'nurbs',...c2,t0:Math.min(from[1],to[1]),t1:Math.max(from[1],to[1])};return {curve:iso,reversed:from[1]>to[1]};}
+   if(Math.abs(from[1]-to[1])<=tol){const c2=nurbsIsoCurve(surface,'v',from[1]);iso={kind:'nurbs',...c2,t0:Math.min(from[0],to[0]),t1:Math.max(from[0],to[0])};return {curve:iso,reversed:from[0]>to[0]};}
+   return this.unsupported(e,t('the trimming curve has only a parameter-space form, which is supported for straight iso-parameter lines on B-spline surfaces only.'));
+  });
+ }
+ /** The faces of a shell (514), with the file's orientation flags. */
+ private shellFaces(e:IgesEntity,parent:Affine,outward:boolean):RawFace[]{
+  if(e.type!==514)throw new IgesError(t`The IGES file is malformed: ${describe(e)} is not a shell (514).`);
+  const a=this.place(parent,e),p=this.params(e),n=this.count(e,p,0,MAX_IGES_FACES);
+  const faces:RawFace[]=[];
+  for(let i=0;i<n;i++){
+   const f=this.ref(e,p,1+2*i),of=this.int(e,p,2+2*i,1)!==0;
+   if(f.type!==510)throw new IgesError(t`The IGES file is malformed: ${describe(e)} names a face that is not a face (510).`);
+   faces.push(this.brepFace(f,a,of===outward));
+  }
+  return faces;
+ }
+ private brepFace(e:IgesEntity,parent:Affine,outward:boolean):RawFace{
+  const a=this.place(parent,e),p=this.params(e);
+  const surfaceEntity=this.ref(e,p,0),{surface}=this.surface(surfaceEntity,a);
+  const n=this.count(e,p,1,100_000),firstOuter=this.int(e,p,2,1)!==0;
+  const loops:RawLoop[]=[];
+  for(let i=0;i<n;i++){
+   const l=this.ref(e,p,3+i);
+   if(l.type!==508)throw new IgesError(t`The IGES file is malformed: ${describe(e)} names a loop that is not a loop (508).`);
+   loops.push({segs:this.brepLoop(l,a),outer:firstOuter&&i===0});
+  }
+  // The file's flag is relative to its surface's normal, which the STEP surface keeps for B-spline
+  // surfaces and planes only (analytic specialisations may reverse it).
+  return {surface,loops,source:e,color:e.color,...([128,108,190].includes(surfaceEntity.type)?{outward}:{})};
+ }
+ private brepLoop(e:IgesEntity,parent:Affine):Seg[]{
+  const a=this.place(parent,e),p=this.params(e),n=this.count(e,p,0,100_000);
+  const segs:Seg[]=[];let at=1;
+  for(let i=0;i<n;i++){
+   const type=this.int(e,p,at),list=this.ref(e,p,at+1),index=this.int(e,p,at+2),of=this.int(e,p,at+3,1)!==0,k=this.count(e,p,at+4,1000);
+   for(let q=0;q<k;q++)this.used.add(Math.abs(this.int(e,p,at+6+2*q,0)));
+   at+=5+2*k;
+   if(type===1){this.used.add(list.de);continue;}// a vertex: a degenerate edge, nothing to walk
+   if(list.type!==504)throw new IgesError(t`The IGES file is malformed: ${describe(e)} names an edge list that is not an edge list (504).`);
+   const al=this.place(a,list),lp=this.params(list),count=this.count(list,lp,0,1_000_000);
+   if(index<1||index>count)throw new IgesError(t`The IGES file is malformed: ${describe(e)} names edge ${index} of a list of ${count}.`);
+   const base=1+5*(index-1);
+   const part=this.curve(this.ref(list,lp,base),al);
+   for(const v of [base+1,base+3])this.used.add(Math.abs(this.int(list,lp,v,0)));
+   segs.push(...(of?part:part.reverse().map(reverseSeg)));
+  }
+  return segs;
+ }
+
+ // ------------------------------------------------------------ the file
+ run():IgesTranslation{
+  const file=this.file,g=file.global;
+  const roots=this.roots();
+  const pending:Pending[]=[],pool:RawFace[]=[];
+  const skipped=new Map<string,{type:number;reason:string;des:number[]}>();
+  const skip=(e:IgesEntity,reason:string)=>{const key=`${e.type}|${reason}`;const s=skipped.get(key)??{type:e.type,reason,des:[]};s.des.push(e.de);skipped.set(key,s);};
+  const visit=(e:IgesEntity,a:Affine,depth:number)=>{
+   if(e.type===186){
+    const ab=this.place(a,e),p=this.params(e);
+    const sof=this.int(e,p,1,1)!==0,nv=this.count(e,p,2,1000);
+    const faces=this.shellFaces(this.ref(e,p,0),ab,sof);
+    const voids:RawFace[][]=[];
+    for(let i=0;i<nv;i++)voids.push(this.shellFaces(this.ref(e,p,3+2*i),ab,(this.int(e,p,4+2*i,1)!==0)===sof));
+    pending.push({faces,voids,source:e,name:labelOf(e),color:e.color});
+   }else if(e.type===514){
+    if(e.form!==1){skip(e,t('an open shell, not a solid'));return;}
+    pending.push({faces:this.shellFaces(e,a,true),voids:[],source:e,name:labelOf(e),color:e.color});
+   }else if(e.type===408){
+    if(++this.instances>MAX_IGES_INSTANCES)throw new IgesError(t`The IGES file places more than ${MAX_IGES_INSTANCES} subfigure instances.`,'unsupported');
+    if(depth>MAX_DEPTH)throw new IgesError(t`The IGES file is malformed: subfigures are nested too deep or form a cycle at ${describe(e)}.`);
+    const p=this.params(e),def=this.ref(e,p,0);
+    if(def.type!==308)throw new IgesError(t`The IGES file is malformed: ${describe(e)} does not name a subfigure definition (308).`);
+    const at:V3=[this.num(e,p,1,0),this.num(e,p,2,0),this.num(e,p,3,0)],s=this.num(e,p,4,1);
+    if(!(s>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a scale that is not positive.`);
+    const placed=compose(this.place(a,e),{m:[s,0,0,0,s,0,0,0,s],t:at});
+    const ad=this.place(placed,def),dp=this.params(def),n=this.count(def,dp,2,1_000_000);
+    for(let i=0;i<n;i++)visit(this.ref(def,dp,3+i),ad,depth+1);
+   }else if(e.type===308){
+    // A definition on its own is placed only by its instances.
+    skip(e,t('a subfigure definition without an instance'));
+   }else if(SURFACES.has(e.type)){
+    if(e.type===108&&e.form!==1||e.type>=190){skip(e,t('an unbounded surface'));return;}
+    pool.push(this.face(e,a));
+   }else if(CURVES.has(e.type))skip(e,t('wireframe geometry (curves and points are not imported)'));
+   else if(e.type===124||e.type===314||e.type===406||e.type===402||e.type===0)skip(e,t('not geometry'));
+   else if(e.type>=200)skip(e,t('annotation or structure, not geometry'));
+   else skip(e,t('not supported by this reader'));
+  };
+  for(const e of roots){
+   if(e.blank===1&&e.type!==408){skip(e,t('hidden (blanked)'));continue;}
+   if(e.use===6||e.use===5){skip(e,t('construction or parameter-space geometry'));continue;}
+   visit(e,this.unit,0);
+  }
+  const report:string[]=[];
+  const unitLabel=g.unitsFlag===3?g.unitsName:({1:'inch',2:'mm',4:'foot',5:'mile',6:'metre',7:'km',8:'mil',9:'micron',10:'cm',11:'microinch'} as Record<number,string>)[g.unitsFlag];
+  const factor=g.unitMm/g.modelScale;
+  report.push(t`IGES file from ${(g.system||g.preprocessor||'an unnamed system').trim()}: ${file.entities.length} entities, units ${unitLabel}${factor!==1?t` (× ${fmt(factor)} to millimetres${g.modelScale!==1?t`, model scale ${fmt(g.modelScale)}`:''})`:''}.`);
+
+  // Stitch the loose faces into closed shells.
+  const tolerance=this.tolerance([...pending.flatMap(b=>[...b.faces,...b.voids.flat()]),...pool]);
+  const model:{vertices:{point:V3}[];edges:StepEdge[];bodies:StepBody[]}={vertices:[],edges:[],bodies:[]};
+  const outBodies:{name:string;color:string|null;faces:number}[]=[];
+  const base=this.fileName.replace(/\.(igs|iges)$/i,'')||'IGES body';
+  let faceCount=0;
+  const addBody=(name:string,shell:StepShell,voids:StepShell[],color:string|null)=>{
+   faceCount+=shell.faces.length+voids.reduce((n,v)=>n+v.faces.length,0);
+   if(faceCount>MAX_IGES_FACES)throw new IgesError(t`The IGES file's solids have more than ${MAX_IGES_FACES} faces.`,'unsupported');
+   if(model.bodies.length>=MAX_IGES_BODIES)throw new IgesError(t`The IGES file holds more than ${MAX_IGES_BODIES} solids; at most ${MAX_IGES_BODIES} can be imported at once.`,'unsupported');
+   model.bodies.push({name,shell,voids});outBodies.push({name,color,faces:shell.faces.length});
+  };
+  const sources:string[]=[];
+  for(const b of pending){
+   const st=new Stitcher(tolerance,model);
+   const shell=st.shell(b.faces,'solid',describe(b.source));
+   const voids=b.voids.map(v=>st.shell(v,'solid',describe(b.source)));
+   addBody(b.name,shell,voids,this.color(b.color));
+   sources.push(t`${b.faces.length} faces from ${describe(b.source)}`);
+  }
+  if(pool.length){
+   const st=new Stitcher(tolerance,model);
+   const groups=st.groups(pool);
+   const open=groups.filter(g=>!g.closed);
+   if(open.length){
+    const faces=open.flatMap(g=>g.faces),list=faces.slice(0,6).map(f=>describe(f.source)).join('; ');
+    throw new IgesError(t`${faces.length} of the file's ${pool.length} surfaces do not close into a solid (${open.reduce((n,g)=>n+g.openEdges,0)} open edges; ${list}${faces.length>6?' …':''}). The exact kernel imports closed solids only, so nothing was imported.`,'unsupported');
+   }
+   for(const g of groups){
+    const shell=st.shell(g.faces,'pool',describe(g.faces[0].source));
+    const colors=new Set(g.faces.map(f=>f.color));
+    addBody('',shell,[],colors.size===1?this.color(g.faces[0].color):null);
+    sources.push(t`${g.faces.length} surfaces stitched into a closed shell (${[...new Set(g.faces.map(f=>f.source.type))].sort().map(n=>`${n}`).join(', ')})`);
+   }
+  }
+  if(!model.bodies.length){
+   const what=[...skipped.values()].map(s=>`${s.des.length} × ${s.type}`).join(', ');
+   throw new IgesError(t`The IGES file holds no solid and no surfaces that close into one${what?t` (it holds ${what})`:''}, so nothing was imported.`,'unsupported');
+  }
+  // Names: the entity's label, else the file's name with the body's number.
+  const names=outBodies.map((b,i)=>b.name||(outBodies.length>1?`${base} ${i+1}`:base));
+  outBodies.forEach((b,i)=>{b.name=names[i];});
+  model.bodies=model.bodies.map((b,i)=>({...b,name:names[i]}));
+  report.push(t`Closed solids: ${model.bodies.length} (${sources.join("; ")}).`);
+  for(const s of skipped.values()){
+   const list=s.des.slice(0,8).join(', ')+(s.des.length>8?' …':'');
+   report.push(t`Not imported: ${s.des.length} × entity ${s.type} (${igesEntityName(s.type)}), ${s.reason}: directory entries ${list}.`);
+  }
+  report.push(...this.notes);
+  const step=writeStep(model as StepModel,this.fileName);
+  if(step.length>MAX_IGES_STEP_CHARS)throw new IgesError(t`The IGES file's solids are larger than ${MAX_IGES_STEP_CHARS/1048576} MiB as STEP.`,'unsupported');
+  return {step,bodies:outBodies,report};
+ }
+ /** Independent entities not referenced by another entity's structure. */
+ private roots():IgesEntity[]{
+  const referenced=new Set<number>();
+  const mark=(e:IgesEntity,indices:number[])=>{const p=this.params(e);for(const i of indices){const v=igesNumber(p[i]?.text??'');if(Number.isInteger(v)&&v)referenced.add(Math.abs(v));}};
+  const range=(from:number,count:number,step=1)=>Array.from({length:Math.max(0,count)},(_,i)=>from+i*step);
+  for(const e of this.file.entities){
+   const n=(i:number)=>{const v=igesNumber(this.params(e)[i]?.text??'');return Number.isInteger(v)?v:0;};
+   try{
+    switch(e.type){
+     case 102:mark(e,range(1,n(0)));break;
+     case 108:if(e.form===1)mark(e,[4]);break;
+     case 118:mark(e,[0,1]);break;
+     case 120:mark(e,[0,1]);break;
+     case 122:mark(e,[0]);break;
+     case 142:mark(e,[1,2,3]);break;
+     case 143:mark(e,[1,...range(3,n(2))]);break;
+     case 144:mark(e,[0,3,...range(4,n(2))]);break;
+     case 141:mark(e,[2]);break;
+     case 186:mark(e,[0,...range(3,n(2),2)]);break;
+     case 514:mark(e,range(1,n(0),2));break;
+     case 510:mark(e,[0,...range(3,n(1))]);break;
+     case 308:mark(e,range(3,n(2)));break;
+     case 408:mark(e,[0]);break;
+     case 190:case 192:case 194:case 196:case 198:mark(e,[0,1,2,3,4].filter(i=>i<this.params(e).length));break;
+    }
+   }catch{/* reported when the entity itself is read */}
+  }
+  return this.file.entities.filter(e=>e.subordinate===0&&!referenced.has(e.de)&&e.type!==124&&e.type!==314&&!this.isDependentKind(e));
+ }
+ private isDependentKind(e:IgesEntity){
+  // Topology and boundaries make sense only inside their owners.
+  return [141,142,502,504,508,510].includes(e.type);
+ }
+ private color(c:number):string|null{
+  if(c>0)return STANDARD_COLORS[c]??null;
+  if(c<0){
+   const e=this.file.entity(-c);
+   if(!e||e.type!==314)return null;
+   try{
+    const p=this.params(e),v=[0,1,2].map(i=>Math.round(Math.min(100,Math.max(0,this.num(e,p,i)))*2.55));
+    return '#'+v.map(x=>x.toString(16).padStart(2,'0')).join('');
+   }catch{return null;}
+  }
+  return null;
+ }
+ private tolerance(faces:RawFace[]):number{
+  let min:V3=[Infinity,Infinity,Infinity],max:V3=[-Infinity,-Infinity,-Infinity];
+  for(const f of faces)for(const l of f.loops)for(const s of l.segs)for(const q of [segPoint(s,0),segPoint(s,.5)])for(let k=0;k<3;k++){min[k]=Math.min(min[k],q[k]);max[k]=Math.max(max[k],q[k]);}
+  const diag=Number.isFinite(min[0])?dist(min,max):1;
+  const resolution=this.file.global.resolution*this.file.global.unitMm/this.file.global.modelScale;
+  return Math.min(Math.max(resolution,1e-6*diag,1e-9),1e-3*diag||1e-3);
+ }
+}
+
+// ---------------------------------------------------------------- stitching and orientation
+
+interface Use {face:number;loop:number;index:number;sense:boolean}
+/** A piece of a chained loop with its end vertices. */
+interface Piece {seg:Seg;from:number;to:number}
+class Stitcher{
+ private readonly grid=new Map<string,number[]>();
+ constructor(private readonly tol:number,private readonly model:{vertices:{point:V3}[];edges:StepEdge[]}){}
+ private vertex(p:V3):number{
+  const cell=this.tol*4,key=(i:number,j:number,k:number)=>`${i},${j},${k}`;
+  const ci=Math.floor(p[0]/cell),cj=Math.floor(p[1]/cell),ck=Math.floor(p[2]/cell);
+  let best=-1,bestD=Infinity;
+  for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)for(let c=-1;c<=1;c++)for(const v of this.grid.get(key(ci+a,cj+b,ck+c))??[]){
+   const d=dist(this.model.vertices[v].point,p);if(d<=this.tol&&d<bestD){best=v;bestD=d;}
+  }
+  if(best>=0)return best;
+  const id=this.model.vertices.length;this.model.vertices.push({point:p});
+  const k=key(ci,cj,ck);(this.grid.get(k)??this.grid.set(k,[]).get(k)!).push(id);
+  return id;
+ }
+ /** Loops chained head to tail, without degenerate pieces; each piece with its end vertices. */
+ private chain(face:RawFace,source:string):Piece[][]{
+  return face.loops.map(loop=>{
+   let segs=loop.segs.map(s=>({seg:s,from:this.vertex(segPoint(s,0)),to:this.vertex(segPoint(s,1))}));
+   // Pieces with both ends at one vertex and no length (collapsed iso-curves at poles) go.
+   segs=segs.filter(s=>!(s.from===s.to&&dist(segPoint(s.seg,.5),this.model.vertices[s.from].point)<=this.tol&&dist(segPoint(s.seg,.25),this.model.vertices[s.from].point)<=this.tol));
+   if(!segs.length)throw new IgesError(t`${source}: a face boundary has no length.`,'unsupported');
+   const flip=(s:{seg:Seg;from:number;to:number})=>({seg:reverseSeg(s.seg),from:s.to,to:s.from});
+   if(segs.length>1&&segs[0].to!==segs[1].from&&segs[0].to!==segs[1].to&&(segs[0].from===segs[1].from||segs[0].from===segs[1].to))segs[0]=flip(segs[0]);
+   for(let i=1;i<segs.length;i++){
+    if(segs[i].from===segs[i-1].to)continue;
+    if(segs[i].to===segs[i-1].to){segs[i]=flip(segs[i]);continue;}
+    const gap=Math.min(dist(this.model.vertices[segs[i].from].point,this.model.vertices[segs[i-1].to].point),dist(this.model.vertices[segs[i].to].point,this.model.vertices[segs[i-1].to].point));
+    throw new IgesError(t`${source}: a face boundary is not connected (a gap of ${fmt(gap)} mm).`,'unsupported');
+   }
+   if(segs[segs.length-1].to!==segs[0].from){
+    const gap=dist(this.model.vertices[segs[segs.length-1].to].point,this.model.vertices[segs[0].from].point);
+    throw new IgesError(t`${source}: a face boundary does not close (a gap of ${fmt(gap)} mm).`,'unsupported');
+   }
+   return segs;
+  });
+ }
+/**
+  * Faces that meet at a T-junction (one face's edge runs along two edges of its neighbours, a
+  * vertex of theirs lying inside it) share no edge as written: split such pieces at those
+  * vertices, so every piece meets exactly one other. Only pieces that match no other are
+  * looked at, and only against the ends of other unmatched pieces.
+  */
+ private splitTJunctions(chained:Piece[][][]){
+  const match=Math.max(10*this.tol,1e-9);
+  const same=(a:Piece,b:Piece)=>curveDistance(b.seg.curve,segPoint(a.seg,.5))<=match&&curveDistance(a.seg.curve,segPoint(b.seg,.5))<=match;
+  for(let round=0;round<8;round++){
+   const all:{piece:Piece;loop:Piece[]}[]=[];
+   for(const loops of chained)for(const loop of loops)for(const piece of loop)all.push({piece,loop});
+   const byKey=new Map<string,Piece[]>();
+   const keyOf=(p:Piece)=>p.from<p.to?`${p.from}-${p.to}`:`${p.to}-${p.from}`;
+   for(const {piece} of all)(byKey.get(keyOf(piece))??byKey.set(keyOf(piece),[]).get(keyOf(piece))!).push(piece);
+   const open=all.filter(({piece})=>!(byKey.get(keyOf(piece))??[]).some(other=>other!==piece&&same(piece,other)));
+   if(!open.length)return;
+   const ends=[...new Set(open.flatMap(({piece})=>[piece.from,piece.to]))];
+   if(open.length*ends.length>2_000_000)return;
+   let changed=false;
+   for(const {piece,loop} of open){
+    const c=piece.seg.curve,[a,b]=curveRange(c);
+    for(const v of ends){
+     if(v===piece.from||v===piece.to)continue;
+     const q=this.model.vertices[v].point,at=curveParameter(c,q);
+     if(dist(curvePoint(c,at),q)>this.tol||dist(curvePoint(c,a),q)<=this.tol||dist(curvePoint(c,b),q)<=this.tol)continue;
+     const first:Seg={curve:subCurve(c,a,at),reversed:piece.seg.reversed},second:Seg={curve:subCurve(c,at,b),reversed:piece.seg.reversed};
+     const parts:Piece[]=piece.seg.reversed?[{seg:second,from:piece.from,to:v},{seg:first,from:v,to:piece.to}]:[{seg:first,from:piece.from,to:v},{seg:second,from:v,to:piece.to}];
+     loop.splice(loop.indexOf(piece),1,...parts);
+     changed=true;
+     break;
+    }
+   }
+   if(!changed)return;
+  }
+ }
+ private readonly edgeIndex=new Map<string,number[]>();
+ /** The model edge a piece runs along (made on first use), and whether it runs the edge's way. */
+ private edge(s:{seg:Seg;from:number;to:number}):{edge:number;sense:boolean}{
+  const key=s.from<s.to?`${s.from}-${s.to}`:`${s.to}-${s.from}`;
+  const mid=segPoint(s.seg,.5),match=Math.max(10*this.tol,1e-9);
+  for(const i of this.edgeIndex.get(key)??[]){
+   const e=this.model.edges[i];
+   if(curveDistance(e.curve,mid)>match||segDistance(s.seg,curvePoint(e.curve,curveMid(e.curve)))>match)continue;
+   if(e.start!==e.end)return {edge:i,sense:s.from===e.start};
+   // A closed edge: compare the order of two points along it.
+   const a=curveParameter(e.curve,segPoint(s.seg,.25)),b=curveParameter(e.curve,segPoint(s.seg,.75));
+   return {edge:i,sense:a<b};
+  }
+  const c=s.seg.reversed?reversedCurve(s.seg.curve):s.seg.curve;
+  const id=this.model.edges.length;this.model.edges.push({curve:c,start:s.from,end:s.to});
+  (this.edgeIndex.get(key)??this.edgeIndex.set(key,[]).get(key)!).push(id);
+  return {edge:id,sense:true};
+ }
+ /** Faces grouped by shared edges, each group closed or not. */
+ groups(faces:RawFace[]):{faces:RawFace[];closed:boolean;openEdges:number}[]{
+  const chained=faces.map(f=>this.chain(f,describe(f.source)));
+  this.splitTJunctions(chained);
+  const parent=faces.map((_,i)=>i),find=(i:number):number=>parent[i]===i?i:(parent[i]=find(parent[i]));
+  const uses=new Map<number,number[]>();
+  chained.forEach((loops,f)=>{for(const l of loops)for(const s of l){const {edge}=this.edge(s);(uses.get(edge)??uses.set(edge,[]).get(edge)!).push(f);}});
+  for(const fs of uses.values())for(const f of fs)parent[find(f)]=find(fs[0]);
+  const out=new Map<number,{faces:RawFace[];closed:boolean;openEdges:number}>();
+  faces.forEach((f,i)=>{const r=find(i);(out.get(r)??out.set(r,{faces:[],closed:true,openEdges:0}).get(r)!).faces.push(f);});
+  for(const [edge,fs] of uses)if(fs.length!==2){const g=out.get(find(fs[0]))!;g.closed=false;g.openEdges++;void edge;}
+  return [...out.values()];
+ }
+ /** One closed shell: faces with their loops oriented on their surfaces and against each other. */
+ shell(faces:RawFace[],mode:'solid'|'pool',source:string):StepShell{
+  const chained=faces.map(f=>this.chain(f,describe(f.source)));
+  this.splitTJunctions(chained);
+  const uses=new Map<number,Use[]>();
+  const bounds:{edges:{edge:number;sense:boolean}[];orientation:boolean;outer:boolean}[][]=chained.map((loops,fi)=>loops.map((l,li)=>({
+   edges:l.map((s,si)=>{const r=this.edge(s);(uses.get(r.edge)??uses.set(r.edge,[]).get(r.edge)!).push({face:fi,loop:li,index:si,sense:r.sense});return r;}),
+   orientation:true,outer:faces[fi].loops[li].outer})));
+  let open=0;for(const u of uses.values())if(u.length!==2)open++;
+  if(open)throw new IgesError(t`${source}: the shell is not closed (${open} edges are not shared by exactly two faces), so it is not a solid.`,'unsupported');
+  // Each loop runs counter-clockwise (outer) or clockwise (holes) about its surface's normal.
+  const sameSense=faces.map(()=>true);
+  faces.forEach((f,fi)=>{
+   const windings=chained[fi].map(l=>{
+    const pts:V3[]=[];
+    for(const s of l){const n=curveSampleCount(s.seg.curve);for(let k=0;k<n-1;k++)pts.push(segPoint(s.seg,k/(n-1)));}
+    const w=loopWinding(f.surface,pts,this.tol);
+    if(w.gap>Math.max(100*this.tol,1e-6))throw new IgesError(t`${describe(f.source)}: its boundary lies up to ${fmt(w.gap)} mm off its surface.`,'unsupported');
+    return w;
+   });
+   const wraps=windings.filter(w=>w.kind==='wrap') as Extract<ReturnType<typeof loopWinding>,{kind:'wrap'}>[];
+   const meanAcross=wraps.length?wraps.reduce((n,w)=>n+w.across,0)/wraps.length:0;
+   windings.forEach((w,li)=>{
+    const b=bounds[fi][li];
+    if(w.kind==='closed'){if(Math.abs(w.area)>0)b.orientation=(w.area>0)===(b.outer||windings.length===1);}
+    else if(wraps.length>1){
+     // Two rims of a band: the lower runs forwards (u) or backwards (v).
+     const lower=w.across<meanAcross,want=w.along==='u'?(lower?1:-1):(lower?-1:1);
+     b.orientation=w.advance===want;
+    }else if(mode==='solid'){/* one rim: the file's direction decides, with the face's flag */if(f.outward===false)sameSense[fi]=false;}
+    else{
+     const d=surfaceDomain(f.surface),toward=poleSide(f.surface,w.along,d);
+     const want=w.along==='u'?toward:-toward;
+     b.orientation=w.advance===want;
+    }
+   });
+  });
+  // Neighbours traverse a shared edge in opposite directions: flip whole faces until they do.
+  const flip=faces.map(()=>0),seen=faces.map(()=>false),adjacent=faces.map(()=>[] as {face:number;same:boolean}[]);
+  const eff=(u:Use)=>u.sense===bounds[u.face][u.loop].orientation;
+  for(const [, us] of uses){
+   const [a,b]=us;if(a.face===b.face)continue;
+   const same=eff(a)===eff(b);
+   adjacent[a.face].push({face:b.face,same});adjacent[b.face].push({face:a.face,same});
+  }
+  for(let start=0;start<faces.length;start++){
+   if(seen[start])continue;
+   seen[start]=true;const queue=[start];
+   while(queue.length){
+    const f=queue.pop()!;
+    for(const {face,same} of adjacent[f]){
+     const want=flip[f]^(same?1:0);
+     if(!seen[face]){seen[face]=true;flip[face]=want;queue.push(face);}
+     else if(flip[face]!==want)throw new IgesError(t`${source}: its faces cannot be oriented consistently (the shell is not orientable or its faces are joined wrongly).`,'unsupported');
+    }
+   }
+  }
+  // A B-rep says which side is outside: follow the majority of its faces.
+  if(mode==='solid'){
+   let agree=0,disagree=0;
+   faces.forEach((f,i)=>{if(f.outward===undefined)return;((sameSense[i]!==!!flip[i])===f.outward?agree++:disagree++);});
+   if(disagree>agree)for(let i=0;i<flip.length;i++)flip[i]^=1;
+  }
+  const out:StepFace[]=faces.map((f,fi)=>({surface:f.surface,sameSense:sameSense[fi]!==!!flip[fi],
+   bounds:bounds[fi].map((b):StepBound=>({edges:b.edges,orientation:b.orientation!==!!flip[fi],outer:b.outer}))}));
+  return {faces:out};
+ }
+}
+
+/** +1 when the surface collapses at the high end of the other parameter (a pole), −1 at the low end. */
+function poleSide(s:Surface,along:'u'|'v',d:ReturnType<typeof surfaceDomain>):number{
+ const range=along==='u'?d.v:d.u;
+ const spread=(x:number)=>{
+  const pts=[0,.25,.5,.75].map(f=>along==='u'?surfacePoint(s,d.u[0]+f*(d.u[1]-d.u[0]),x):surfacePoint(s,x,d.v[0]+f*(d.v[1]-d.v[0])));
+  return Math.max(...pts.map(q=>dist(q,pts[0])));
+ };
+ return spread(range[1])<spread(range[0])?1:-1;
+}
+/** The part of a curve between parameters a < b. */
+function subCurve(c:Curve,a:number,b:number):Curve{
+ if(c.kind==='line')return {kind:'line',p:curvePoint(c,a),q:curvePoint(c,b)};
+ if(c.kind==='circle')return {...c,a0:a,a1:b};
+ return {...c,t0:a,t1:b};
+}
+function curveMid(c:Curve){const [a,b]=curveRange(c);return (a+b)/2;}
+/** The curve's parameter nearest p (sampling, then golden-section refinement). */
+function curveParameter(c:Curve,p:V3):number{
+ const [a,b]=curveRange(c),n=Math.max(32,2*curveSampleCount(c));
+ let best=a,bd=Infinity;
+ for(let i=0;i<=n;i++){const x=a+(b-a)*i/n,d=dist(curvePoint(c,x),p);if(d<bd){bd=d;best=x;}}
+ let lo=Math.max(a,best-(b-a)/n),hi=Math.min(b,best+(b-a)/n);
+ for(let k=0;k<60;k++){const m1=lo+(hi-lo)*0.382,m2=lo+(hi-lo)*0.618;if(dist(curvePoint(c,m1),p)<dist(curvePoint(c,m2),p))hi=m2;else lo=m1;}
+ return (lo+hi)/2;
+}
+const curveDistance=(c:Curve,p:V3)=>dist(curvePoint(c,curveParameter(c,p)),p);
+const segDistance=(s:Seg,p:V3)=>curveDistance(s.curve,p);
+/** The same curve walked the other way, as a curve of its own. */
+function reversedCurve(c:Curve):Curve{
+ if(c.kind==='line')return {kind:'line',p:c.q,q:c.p};
+ if(c.kind==='circle'){
+  // Mirror the parameter: the circle about −n, starting where the arc ended.
+  const n=mul(c.n,-1),y=cross(c.n,c.x);
+  const end=add(mul(c.x,Math.cos(c.a1)),mul(y,Math.sin(c.a1)));
+  return {kind:'circle',c:c.c,n,x:unit(end),r:c.r,a0:0,a1:c.a1-c.a0};
+ }
+ const [a,b]=[c.t0,c.t1],m=c.knots.length;
+ const knots=c.knots.map((_,i)=>-c.knots[m-1-i]);
+ return {kind:'nurbs',degree:c.degree,knots,poles:[...c.poles].reverse(),weights:c.weights?[...c.weights].reverse():null,t0:-b,t1:-a};
+}
+/** A B-spline reparameterised onto [0, 1] over its range (knots outside the range kept as they map). */
+function normalized(c:Extract<Curve,{kind:'nurbs'}>):Extract<Curve,{kind:'nurbs'}>{
+ const a=c.knots[c.degree],b=c.knots[c.poles.length];
+ if(Math.abs(c.t0-a)>1e-9*(Math.abs(a)+1)||Math.abs(c.t1-b)>1e-9*(Math.abs(b)+1))return c;
+ return {...c,knots:c.knots.map(k=>(k-a)/(b-a)),t0:0,t1:1};
+}
+function rotation(o:V3,d:V3,angle:number):Affine{
+ const c=Math.cos(angle),s=Math.sin(angle),[x,y,z]=d,C=1-c;
+ const m=[c+x*x*C,x*y*C-z*s,x*z*C+y*s,y*x*C+z*s,c+y*y*C,y*z*C-x*s,z*x*C-y*s,z*y*C+x*s,c+z*z*C];
+ const r:Affine={m,t:[0,0,0]};
+ return {m,t:sub(o,linear(r,o))};
+}
+const scaleOf=(a:Affine)=>Math.cbrt(Math.abs(a.m[0]*(a.m[4]*a.m[8]-a.m[5]*a.m[7])-a.m[1]*(a.m[3]*a.m[8]-a.m[5]*a.m[6])+a.m[2]*(a.m[3]*a.m[7]-a.m[4]*a.m[6])));
+function planeThrough(o:V3,x:V3,y:V3):Surface{
+ const n=unit(cross(x,y));return {kind:'plane',o,n,x:unit(x)};
+}
+/** A surface of revolution, as the analytic surface it is where it is one. */
+function revolutionSurface(o:V3,d:V3,g:Curve):Surface{
+ const foot=(q:V3)=>add(o,mul(d,dot(sub(q,o),d)));
+ if(g.kind==='line'){
+  const dir=sub(g.q,g.p),l=len(dir),u=unit(dir),off=sub(g.p,foot(g.p));
+  // Coplanar with the axis: the line, the axis and the offset lie in one plane.
+  const coplanar=Math.abs(dot(cross(d,off),u))<=1e-12*Math.max(1,len(off))*l/l;
+  const along=dot(u,d);
+  if(coplanar&&Math.abs(Math.abs(along)-1)<1e-12&&len(off)>0)
+   return {kind:'cylinder',o:foot(g.p),z:d,x:unit(off),r:len(off)};
+  if(coplanar&&Math.abs(along)<1e-12){
+   const c=foot(g.p),x=len(off)>len(sub(g.q,foot(g.q)))?unit(off):unit(sub(g.q,foot(g.q)));
+   return {kind:'plane',o:c,n:d,x:len(x)>0?x:perpendicular(d)};
+  }
+  if(coplanar){
+   const rp=len(off),rq=len(sub(g.q,foot(g.q)));
+   const far=rp>=rq?g.p:g.q,near=rp>=rq?g.q:g.p,R=Math.max(rp,rq);
+   if(R>0){
+    const z=unit(sub(foot(far),foot(near)));const zz=len(z)>0?z:d;
+    const semi=Math.atan2(Math.abs(rp-rq),Math.abs(dot(sub(far,near),d)));
+    if(semi>1e-12&&semi<Math.PI/2-1e-12)return {kind:'cone',o:foot(far),z:zz,x:unit(sub(far,foot(far))),r:R,semiAngle:semi};
+   }
+  }
+ }
+ if(g.kind==='circle'){
+  const inPlane=Math.abs(dot(g.n,d))<1e-12;
+  const off=sub(g.c,foot(g.c));
+  const axisInPlane=inPlane&&Math.abs(dot(sub(g.c,o),g.n))<=1e-9*Math.max(1,g.r);
+  if(axisInPlane&&len(off)<=1e-9*Math.max(1,g.r))return {kind:'sphere',o:g.c,z:d,x:perpendicular(d),r:g.r};
+  if(axisInPlane&&len(off)>g.r)return {kind:'torus',o:foot(g.c),z:d,x:unit(off),major:len(off),minor:g.r};
+ }
+ return {kind:'revolution',p:o,d,curve:g};
+}
+function extrusionSurface(c:Curve,d:V3):Surface{
+ if(c.kind==='line'){const x=sub(c.q,c.p);if(len(cross(x,d))>0)return planeThrough(c.p,x,d);}
+ if(c.kind==='circle'&&len(cross(c.n,unit(d)))<1e-12){
+  const z=unit(d);return {kind:'cylinder',o:c.c,z,x:c.x,r:c.r};
+ }
+ return {kind:'extrusion',curve:c,d};
+}
+/** The entity's label (and subscript) as a body name, or '' without one. */
+const labelOf=(e:IgesEntity)=>{
+ const l=e.label.replace(/[\u0000-\u001f\u007f]/g,' ').trim();
+ return l&&e.subscript?`${l} ${e.subscript}`:l;
+};
+const fmt=(x:number)=>Number(x.toPrecision(6)).toString();

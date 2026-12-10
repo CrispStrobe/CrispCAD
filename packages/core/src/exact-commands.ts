@@ -76,7 +76,9 @@ export type ExactCommandResult=
  |{readonly operation:'edges';readonly kernel:ExactKernelReport;readonly bodies:readonly ExactBodyEdgesReport[];readonly timing?:ExactTiming}
  |{readonly operation:'drawing';readonly kernel:ExactKernelReport;readonly bodies:readonly ExactDrawingBody[];readonly failures:readonly ExactDrawingFailure[];readonly timing?:ExactTiming}
  |{readonly operation:'section';readonly kernel:ExactKernelReport;readonly axis:0|1;readonly positions:readonly number[];readonly bodies:readonly ExactSectionBody[];readonly failures:readonly ExactDrawingFailure[];readonly timing?:ExactTiming}
- |{readonly operation:'import-step';readonly kernel:ExactKernelReport;readonly bodies:readonly ImportedExactBodyReport[];readonly notes:readonly string[];readonly timing?:ExactTiming}
+ |{readonly operation:'import-step';readonly kernel:ExactKernelReport;readonly bodies:readonly ImportedExactBodyReport[];readonly notes:readonly string[];
+  /** IGES files: the IGES reader's report (translated lines: what it read, built and left out). */
+  readonly report?:readonly string[];readonly timing?:ExactTiming}
  |{readonly operation:'step-evidence';readonly kernel:ExactKernelReport;readonly evidence:StepEvidence;readonly timing?:ExactTiming}
  /** The named faces of top-level bodies in world space, for mates (document version 51). */
  |{readonly operation:'faces';readonly kernel:ExactKernelReport;readonly bodies:readonly MateBodyFaces[];readonly timing?:ExactTiming};
@@ -331,11 +333,12 @@ export async function editExactFeatureWithKernel(session:CadSession,host:ExactCo
  return {output:[t`Edited exact feature (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation:''};
 }
 
-/** `import step [file]`: the file to import, or undefined to choose one (the editor's picker). */
-export function parseImportCommand(tail:string):{file?:string}{
- const tokens=commandTokens(tail);
- if(!tokens.length||tokens[0].quoted||tokens[0].value.toLowerCase()!=='step'||tokens.length>2)throw new Error(t('Usage: import step [file].'));
- return tokens[1]?{file:tokens[1].value}:{};
+/** `import step|iges [file]`: the format and the file to import, or no file to choose one (the
+ * editor's picker). */
+export function parseImportCommand(tail:string):{format:'step'|'iges';file?:string}{
+ const tokens=commandTokens(tail),format=tokens[0]?.value.toLowerCase();
+ if(!tokens.length||tokens[0].quoted||format!=='step'&&format!=='iges'||tokens.length>2)throw new Error(t('Usage: import step|iges [file].'));
+ return {format,...(tokens[1]?{file:tokens[1].value}:{})};
 }
 
 /** A STEP file's name for the model: no path, printable, at most 255 characters. */
@@ -356,11 +359,32 @@ export async function runStepImport(session:CadSession,host:ExactCommandHost,fil
  if(!/\.(step|stp)$/i.test(name))throw new Error(t('Import STEP accepts .step and .stp files.'));
  if(!file.bytes.byteLength)throw new Error(t('The STEP file is empty.'));
  if(file.bytes.byteLength>MAX_STEP_IMPORT_BYTES)throw new Error(t`The STEP file is larger than ${MAX_STEP_IMPORT_BYTES/1048576} MiB.`);
+ return runExactImport(session,host,{name,bytes:file.bytes},'step',options);
+}
+
+/**
+ * `import iges`: the same as `import step` for an IGES file (.igs, .iges). The exact host's
+ * clean-room IGES reader turns the file's solids (manifold solid B-reps, closed shells, and
+ * surfaces that stitch into closed shells) into STEP for the kernel, so the bodies are stored in
+ * the same `exact-body` form (document version 45) with the IGES file as their origin. Entities
+ * the reader leaves out are listed in the output, by type and directory entry.
+ */
+export async function runIgesImport(session:CadSession,host:ExactCommandHost,file:{name:string;bytes:Uint8Array},options:{signal?:AbortSignal;record?:CommitWrapper}={}):Promise<ExactEditOutput&{ids:string[]}>{
+ const name=file.name.split(/[\\/]/).pop()!.replace(/[\u0000-\u001f\u007f]/g,'').trim().slice(-255);
+ if(!name)throw new Error(t('Give the IGES file a name.'));
+ if(!/\.(igs|iges)$/i.test(name))throw new Error(t('Import IGES accepts .igs and .iges files.'));
+ if(!file.bytes.byteLength)throw new Error(t('The IGES file is empty.'));
+ if(file.bytes.byteLength>MAX_STEP_IMPORT_BYTES)throw new Error(t`The IGES file is larger than ${MAX_STEP_IMPORT_BYTES/1048576} MiB.`);
+ return runExactImport(session,host,{name,bytes:file.bytes},'iges',options);
+}
+
+async function runExactImport(session:CadSession,host:ExactCommandHost,file:{name:string;bytes:Uint8Array},format:'step'|'iges',options:{signal?:AbortSignal;record?:CommitWrapper}):Promise<ExactEditOutput&{ids:string[]}>{
+ const name=file.name;
  const revision=session.state.revision,sha256=await sha256Hex(file.bytes);
  const result=await host.run({operation:'import-step',document:session.state.document,bodies:[],step:{name,bytes:file.bytes}},options.signal);
  if(result.operation!=='import-step')throw new Error(t('The exact kernel returned an unexpected result.'));
- if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was reading the STEP file. Import it again.'));
- const invocation=`import step ${/^[\w.-]+$/.test(name)?name:quote(name)}`,count=result.bodies.length;
+ if(session.state.revision!==revision)throw new Error(format==='iges'?t('The model changed while the exact kernel was reading the IGES file. Import it again.'):t('The model changed while the exact kernel was reading the STEP file. Import it again.'));
+ const invocation=`import ${format} ${/^[\w.-]+$/.test(name)?name:quote(name)}`,count=result.bodies.length;
  // The file's assembly becomes named groups; a body alone in its occurrence takes that occurrence's name.
  const structure=stepImportGroups(result.bodies.map(body=>body.occurrence??null),result.bodies.map(body=>body.name));
  // A placed copy of an earlier body (exact kernel 0.1.12) becomes a linked instance of it.
@@ -368,7 +392,7 @@ export async function runStepImport(session:CadSession,host:ExactCommandHost,fil
   ?{name:structure.names[i],color:body.color,copyOf:{source:body.copyOf.source,transform:body.copyOf.transform}}
   :{name:structure.names[i],color:body.color,body:{...body.body,origin:{file:name,sha256,bytes:file.bytes.byteLength,body:i+1,bodies:count}}});
  const groups=structure.groups.map(g=>({...g,name:g.parent===undefined&&!g.source.product&&!g.source.instance?name.replace(/\.(step|stp)$/i,''):g.name}));
- const ids=(options.record??plain)(invocation,()=>session.withKernel(result.kernel,()=>session.addExactBodies(entries,'Import STEP',groups)));
+ const ids=(options.record??plain)(invocation,()=>session.withKernel(result.kernel,()=>session.addExactBodies(entries,format==='iges'?'Import IGES':'Import STEP',groups)));
  const lines=result.bodies.map((body,i)=>body.copyOf?t`${entries[i].name} (${ids[i]}): linked instance of ${entries[body.copyOf.source].name} (${ids[body.copyOf.source]}), the same part placed again`:t`${entries[i].name} (${ids[i]}): exact volume ${formatNumber(body.body.measures.volume)} mm³ · area ${formatNumber(body.body.measures.area)} mm² · bounds ${formatPoint(body.body.measures.min)} – ${formatPoint(body.body.measures.max)} · display ${body.body.display.indices.length/3} triangles`);
  const copies=result.bodies.filter(body=>body.copyOf).length;
  const notes=result.notes.map(note=>{
@@ -379,5 +403,7 @@ export async function runStepImport(session:CadSession,host:ExactCommandHost,fil
  });
  const linked=copies?[t`${copies} of the bodies are further occurrences of repeated parts, imported as linked instances: edit the part once and every instance follows.`]:[];
  const grouped=structure.groups.length?[t`Kept the file’s assembly as ${structure.groups.length} groups: ${structure.groups.map(g=>g.name).slice(0,12).join(', ')}${structure.groups.length>12?' …':''}.`]:[];
- return {output:[t`Imported ${count} exact bodies from ${name} (${kernelLabel(result.kernel)}):`,...lines,...linked,...grouped,...notes].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation,ids};
+ // The IGES reader's report: what it read, built and left out.
+ const report=format==='iges'?[...(result.report??[])]:[];
+ return {output:[t`Imported ${count} exact bodies from ${name} (${kernelLabel(result.kernel)}):`,...lines,...linked,...grouped,...report,...notes].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation,ids};
 }

@@ -12,7 +12,7 @@ const labels = new Set([
   'union', 'intersect', 'Subtract (first selected is the base)', 'Separate operands',
   'Duplicate', 'Delete', 'Detach joints', 'Import geometry', 'Cut objects',
   'Paste objects', 'Restore coded project', 'Imported project', 'Duplicate project', 'Rename project', 'Edit model source', 'Run commands', 'Run command script',
-  'Fillet body', 'Chamfer body', 'Shell body', 'Add exact features', 'Edit exact feature', 'Recompute exact features', 'Import STEP',
+  'Fillet body', 'Chamfer body', 'Shell body', 'Add exact features', 'Edit exact feature', 'Recompute exact features', 'Import STEP', 'Import IGES',
   'Add standard hole', 'Insert standard part', 'Insert standard parts', 'Fasten holes',
   'Split body', 'Edit split',
   'Group bodies', 'Rename group', 'Ungroup', 'Edit exploded view', 'Remove exploded view', 'Suppress bodies', 'Unsuppress bodies',

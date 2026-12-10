@@ -1,0 +1,11 @@
+CrispCAD IGES import test fixture (original, BSD-3-Clause)              S      1
+1H,,1H;,16Hcrispcad-fixture,11Hfixture.igs,23HCrispCAD fixture writer,3HG      1
+1.0,32,38,6,308,15,16Hcrispcad-fixture,1,2,2HMM,1,0.01,15H20261210.12000G      2
+0,1D-6,1000,8HCrispCAD,8HCrispCAD,11,0,15H20261210.120000;              G      3
+     104       1       0       0       0       0       0       000010000D      1
+     104       0       0       1       1                               0D      2
+     108       2       0       0       0       0       0       000000000D      3
+     108       0       0       1       1                               0D      4
+104,6.25D-2,0,2.5D-1,0,0,-1,0,4,0,4,0;                                 1P      1
+108,0,0,1,0,1,0,0,0,0;                                                 3P      2
+S      1G      3D      4P      2                                        T      1
