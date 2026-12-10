@@ -10,7 +10,7 @@
       "path": "../scripts/generate-a2d-editor-library.mjs",
       "sha256": "08e55470f6ba9145e3d97c7f4a2c1554aa9ebb625fbd01491d0246d53edd7914"
     },
-    "packageLockSha256": "ac30c6aa7289924f2992cb2f440699b9b912f1485fdcf2806e77055ef508276f",
+    "packageLockSha256": "8b67f9f6e2246b179be54baf577a329f979bfa209b1fd2ca058b2d53d28e8679",
     "manifoldWasmSha256": "73e3b419ad31294f6b1cc478173944e50efc4a34bfdeeff0107bdfc12975f11c"
   },
   "selection": {

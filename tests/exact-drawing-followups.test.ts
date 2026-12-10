@@ -357,5 +357,5 @@ it('renders drawing sheets through the MCP tool and the CLI',async()=>{
  const result=JSON.parse((await cli('drawing',path,out,'--dxf','r12')).stdout);
  expect(result).toMatchObject({exact:true,mime:'application/pdf',path:out});
  expect((await readFile(out)).subarray(0,8).toString()).toBe('%PDF-1.6');
- await expect(cli('drawing',path,join(folder,'plate.png'))).rejects.toMatchObject({stderr:expect.stringMatching(/\.pdf, \.svg or \.dxf/)});
+ await expect(cli('drawing',path,join(folder,'plate.png'))).rejects.toMatchObject({stderr:expect.stringMatching(/\.pdf, \.svg, \.dxf or \.dwg/)});
 });
