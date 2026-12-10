@@ -90,6 +90,7 @@ commands use the same placement default.
 | `export step` | optional bodies: `all`, IDs or quoted names (default: the selection, else every solid body) | |
 | `measure exact` | optional bodies, as for `export step` | |
 | `edges` | bodies (default: the selection); lists their exact B-rep edges, numbered for `fillet … edges` | |
+| `faces` | bodies (default: every top-level body); `--kind plane\|cylinder\|…`; `--near X,Y,Z`; lists their exact faces with stable names (`node:f2`, as `mate`, `datum` and `tolerance` take them), numbered as `mate` numbers them; `--near` sorts nearest first with the distance measured on the kernel's face mesh. Read-only; MCP `cad_faces` | |
 | `fillet` | radius; optional bodies (default: the selection); `--face <normal>`, or one body and `edges <number\|reference> …` | |
 | `chamfer` | distance; optional bodies; `--face <normal>`, or one body and `edges <number\|reference> …` | |
 | `shell` | wall thickness; optional bodies; one or more `--open <normal>` | |

@@ -29,6 +29,7 @@ import type {SurfaceBlendHost} from './surface-blends.js';
 import {parseStepEvidenceCommand} from './step-evidence.js';
 import {DRAWING_GDT_COMMANDS,parseDrawingGdtCommand} from './drawing-gdt-commands.js';
 import {EDIT_COMMANDS,parseEditCommand} from './edit-commands.js';
+import {formatFaceListing,listFaces,parseFacesCommand} from './face-listing.js';
 import type {EditCommandName,EditHost} from './edit-commands.js';
 import type {DrawingGdtHost} from './drawing-gdt-commands.js';
 
@@ -100,6 +101,7 @@ const drafting:readonly Draft[]=[
  {name:'import',aliases:[],description:'Import a STEP or IGES file as exact bodies with the B-rep kernel',usage:'import step|iges [file]',category:'exchange',editsModel:true,arguments:[arg('format','keyword',{values:['step','iges']}),arg('file','file',{optional:true})],headless:true,kernel:'exact'},
  {name:'measure',aliases:[],description:'Measure volume, area and bounds exactly with the B-rep kernel',usage:'measure exact [all|"name"|id ...]',category:'analysis',editsModel:false,arguments:[arg('mode','keyword',{values:['exact']}),arg('targets','bodies',{optional:true,repeated:true})],headless:true,kernel:'exact'},
  {name:'check',aliases:['dfm'],description:'Check bodies for manufacturing (FDM, CNC milling, laser-cut sheet, injection moulding, bent sheet metal) on the exact B-rep where they have one; read-only',usage:'check fdm|cnc|laser|molding|sheet-metal [all|"name"|id ...] [--tool <mm>] [--axes +z,+x] [--depth-ratio <n>] [--dogbones] [--pull +z] [--draft <deg>] [--min-wall <mm>] [--max-wall <mm>] [--variation <fraction>] [--nozzle <mm>] [--min-hole <mm>] [--min-radius <mm>] [--max-radius <mm>] [--edge-break none|external|internal|all] [--bend-ratio <n>] [--flange <n>] [--mesh]',category:'analysis',editsModel:false,arguments:[arg('process','keyword',{values:['fdm','cnc','laser','molding']}),arg('targets','bodies',{optional:true,repeated:true})],headless:true},
+ {name:'faces',aliases:[],description:'List the exact faces of bodies with their stable names, optionally of one surface kind or nearest a point; read-only',usage:'faces [all|"name"|id ...] [--kind plane|cylinder|cone|sphere|torus|…] [--near X,Y,Z]',category:'analysis',editsModel:false,arguments:[arg('targets','bodies',{optional:true,repeated:true}),arg('kind','keyword',{optional:true,values:['--kind']}),arg('near','keyword',{optional:true,values:['--near']})],headless:true,kernel:'exact'},
  {name:'edges',aliases:[],description:'List the exact B-rep edges of bodies, numbered for fillet and chamfer',usage:'edges ["name"|id ...]',category:'analysis',editsModel:false,arguments:[arg('targets','bodies',{optional:true,repeated:true})],headless:true,kernel:'exact'},
  {name:'fillet',aliases:[],description:'Round edges exactly with the B-rep kernel',usage:'fillet <radius> [all|"name"|id ...] [--face <normal>] | fillet <radius> "name"|id edges <number|reference> ...',category:'feature',editsModel:true,arguments:[arg('radius','number',{min:.01,max:10000}),arg('targets','bodies',{optional:true,repeated:true}),arg('face','keyword',{optional:true,values:['--face']})],headless:true,kernel:'exact'},
  {name:'chamfer',aliases:[],description:'Bevel edges exactly with the B-rep kernel',usage:'chamfer <distance> [all|"name"|id ...] [--face <normal>] | chamfer <distance> "name"|id edges <number|reference> ...',category:'feature',editsModel:true,arguments:[arg('distance','number',{min:.01,max:10000}),arg('targets','bodies',{optional:true,repeated:true}),arg('face','keyword',{optional:true,values:['--face']})],headless:true,kernel:'exact'},
@@ -266,6 +268,15 @@ export interface PreparedCommand {
 }
 export interface CommandContext {lastPoint?:()=>Vec3|undefined}
 
+/** `faces`: the exact kernel's named faces (with the face mesh when measuring `--near`), filtered. */
+export async function runFaceListing(session:CadSession,exact:ExactCommandHost,query:ReturnType<typeof parseFacesCommand>,signal?:AbortSignal){
+ const document=session.state.document,bodies=query.bodies.length?query.bodies:document.roots.filter(id=>!document.nodes[id].reference);
+ if(!bodies.length)throw new Error(t('No objects or sketches.'));
+ const result=await exact.run({operation:'faces',document,bodies,...(query.near?{faceMesh:true}:{})},signal);
+ if(result.operation!=='faces')throw new Error(t('The exact kernel returned an unexpected result.'));
+ const listed=listFaces(result.bodies,query);
+ return {bodies:listed,kernel:result.kernel,text:formatFaceListing(listed)};
+}
 const isEditCommand=(name:string):name is EditCommandName=>(EDIT_COMMANDS as readonly string[]).includes(name);
 const formatNumber=(value:number)=>String(Object.is(value,-0)?0:value);
 const formatVector=(value:readonly number[])=>value.map(formatNumber).join(',');
@@ -434,7 +445,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
  }
  /** Exact commands read the model; the request holds the snapshot taken now. */
  function exactRequest(spec:CommandSpec,tail:string){
-  if(spec.kernel!=='exact'||EXACT_FEATURE_COMMANDS.includes(spec.name)||spec.name==='recompute'||spec.name==='import'||spec.name==='blends'||spec.name==='evidence')return undefined;
+  if(spec.kernel!=='exact'||EXACT_FEATURE_COMMANDS.includes(spec.name)||spec.name==='recompute'||spec.name==='faces'||spec.name==='import'||spec.name==='blends'||spec.name==='evidence')return undefined;
   const parsed=parseExactCommand(session,spec.name,tail);
   if(!parsed)throw new Error(t('Usage: export step [all|"name"|id ...].'));
   return parsed;
@@ -471,6 +482,12 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
    const before=session.state.revision;
    const output=await command.run(session,options.drawing,options.signal,options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined);
    return {command:spec.name,invocation:command.invocation,output,edited:session.state.revision!==before};
+  }
+  if(spec.name==='faces'){
+   const query=parseFacesCommand(session,tail);
+   if(!options.exact)throw new Error(t('The exact kernel is not available in this host.'));
+   const output=await runFaceListing(session,options.exact,query,options.signal);
+   return {command:spec.name,invocation:query.invocation,output:output.text,edited:false,kernel:output.kernel};
   }
   if(isEditCommand(spec.name)){
    const command=parseEditCommand(session,spec.name,tail);
@@ -522,7 +539,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
   const {text,spec,tail}=parse(raw);
   if(spec.name==='check')throw new Error(t('check runs the manufacturing check; run it in a host that provides it.'));
   if(spec.name==='materials')throw new Error(t('materials measures the evaluated bodies; run it in a host that provides it.'));
-  if(spec.name==='blends'||spec.name==='evidence')throw new Error(t`${spec.name} uses the exact kernel; run it in a host that loads it.`);
+  if(spec.name==='blends'||spec.name==='evidence'||spec.name==='faces')throw new Error(t`${spec.name} uses the exact kernel; run it in a host that loads it.`);
   if(EXACT_FEATURE_COMMANDS.includes(spec.name)||spec.name==='recompute'||spec.name==='import'||exactRequest(spec,tail))throw new Error(t`${spec.name} uses the exact kernel; run it in a host that loads it.`);
   const name=spec.name,before=session.state.revision;
   const done=(invocation:string,output?:string):CommandRunResult=>({command:name,invocation,...(output!==undefined?{output}:{}),edited:session.state.revision!==before});

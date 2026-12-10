@@ -17,6 +17,8 @@ export * from './exact-body.js';
 export * from './fasteners.js';
 export * from './split.js';
 export * from './edit-commands.js';
+export * from './face-listing.js';
+export * from './bom.js';
 export * from './materials.js';
 export * from './surface-blends.js';
 export * from './step-evidence.js';
@@ -88,7 +90,7 @@ export type {KcadCatalog,KcadCatalogKit,KcadCatalogModel,KcadCatalogEntry,KcadCa
 
 export {commandNumber,parseCommandPoint,commandTokens,commandArguments} from './command-arguments.js';
 export type {CommandToken} from './command-arguments.js';
-export {commandRegistry,findCommandSpec,paletteCommandSpecs,prepareCommand,interactiveCommandNames,commandHelp,listModel,parseUpgradeLofts,createCommandRunner,COMMAND_LINE_LIMIT} from './command-registry.js';
+export {commandRegistry,findCommandSpec,paletteCommandSpecs,prepareCommand,interactiveCommandNames,commandHelp,listModel,parseUpgradeLofts,createCommandRunner,runFaceListing,COMMAND_LINE_LIMIT} from './command-registry.js';
 export type {CommandSpec,CommandArgumentSpec,CommandArgumentKind,CommandCategory,CommandAvailability,CommandPaletteSpec,CommandStep,CommandValue,PreparedCommand,CommandContext,CommandRunResult,CommandRunnerOptions,CommandRunner} from './command-registry.js';
 export {runCommandScript,commandScriptLines,COMMAND_SCRIPT_LABEL} from './command-script.js';
 export type {CommandScriptOptions,CommandScriptResult} from './command-script.js';
