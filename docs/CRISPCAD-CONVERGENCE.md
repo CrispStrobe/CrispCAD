@@ -2564,6 +2564,29 @@ them with the SDK. They convert completely (none partial or refused) and every p
 - **Updating.** Rerun the build at a new lab commit and commit `library/kcad-catalog/`; the
   committed-bundle test pins the model count.
 
+### Audit follow-ups (2026-12-10)
+
+An audit found features reachable from only one side (GUI or MCP/CLI). Closed here:
+
+**Drawing sheets by command.** Sheets could be rendered (`cad_drawing`) and given datums and
+tolerances (`cad_drawing_gdt`) without the GUI, but not created or edited. The registry command
+`drawing` (`drawing [list]`, `drawing "sheet"`, `drawing new assembly|<body> [options]`,
+`drawing set "sheet" [options]`, `drawing remove "sheet"`, `drawing anchors "sheet"`,
+`drawing dimension "sheet" <kind> <from> [<to>] at X,Y`, `drawing dimension "sheet" delete <n>`)
+and the MCP tool `cad_drawing_sheet` (a thin wrapper over it) cover title, scale, hidden lines,
+zone grid, title block, section with jogs, and on assembly sheets parts list, exact edges,
+automatic dimensions and exploded view; on part sheets the dialog's six dimension kinds by anchor
+id. `packages/core/src/drawing-sheet-commands.ts` builds the saved sheet as the dialog's `read()`
+does (same fields and key order, no others; the dialog's defaults for a new sheet) and saves it
+with `session.saveDrawingSheet`, so validation and the document version (no new version; 54 with
+zones, 48 with exact edges, …) are the dialog's. It shares the `datum`/`tolerance` dispatch and
+host: `DrawingGdtHost.layout` (new, optional; `createDrawingGdtHost` provides it in the editor and
+the MCP host) lays the sheet out first, so a sheet the dialog would not let you save (does not
+fit, section legs miss the material) is refused, and a dimension whose anchors do not resolve is
+refused with the dialog's message. Not covered: edge and curve dimensions on assembly sheets
+(picked on the projected edges in the dialog). Tests `tests/drawing-sheet-commands.test.ts`
+(dialog parity byte for byte, defaults, version, refusals, replay, MCP and CLI).
+
 ## Owner decisions (2026-11-24)
 
 - **Licence of the exact kernel: MIT + Apache-2.0 only.** `@classcad/smlibwasm`

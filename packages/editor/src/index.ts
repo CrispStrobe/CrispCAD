@@ -443,8 +443,10 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   }
   const drawingPanel=mountDrawingPanel(shell,session,projectDrawingAssembly,options.onExport);
   // `datum` and `tolerance` in the terminal: the sheet laid out on the projection the dialog uses.
+  // `drawing` lays out part sheets without a projection, and assembly sheets with the sheet's own choice of edges.
   const drawingHost=createDrawingGdtHost(async(doc,sheet)=>{
-    const projection=await projectDrawingAssembly([sheet],{exact:true,document:doc});
+    if(!isAssemblyDrawingSource(sheet.source))return layoutDrawingPages(doc,sheet)[0];
+    const projection=await projectDrawingAssembly([sheet],{exact:sheet.exactEdges===true,document:doc});
     if(!projection)throw new Error(t('The model changed while the sheet was laid out. Run the command again.'));
     return layoutDrawingPages(doc,sheet,projection)[0];
   });

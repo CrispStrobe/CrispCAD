@@ -80,5 +80,11 @@ export function createDrawingGdtHost(layout:(doc:CadDocument,sheet:DrawingInputs
    const {datums:_d,tolerances:_t,...sheet}=request.sheet;
    return placeDrawingGdt(await layout(doc,sheet,signal),doc,request);
   },
+  // `drawing new|set|dimension|anchors`: the sheet laid out as the dialog's preview lays it out.
+  async layout(doc,sheet,signal){
+   const page=await layout(doc,sheet,signal);
+   return {anchors:page.anchors.map(anchor=>({id:anchor.id,label:anchor.label,...(anchor.radius!==undefined?{radius:anchor.radius}:{}),...(anchor.arc?{arc:true}:{})})),
+    annotationIssues:[...page.annotationIssues]};
+  },
  };
 }

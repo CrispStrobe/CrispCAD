@@ -67,6 +67,7 @@ history. Use a dedicated file: this process is its writer until closed.
 | `cad_insert_part` | Insert one ISO standard part (screw, nut, washer, heat-set insert) as one saved step |
 | `cad_split_body` | Split a top-level body at a plane into its two sides (or keep one; document version 49) as one saved step |
 | `cad_drawing` | Read-only: render a saved drawing sheet (or a default A4 assembly sheet) as PDF, SVG, DXF or DWG (AutoCAD 2018, the views page), returned as base64 with notes |
+| `cad_drawing_sheet` | Create, change, list or remove drawing sheets (assembly or sketch extrusion) and part-sheet dimensions, each edit one saved step, exactly as the drawing dialog saves them. The terminal command `drawing` |
 | `cad_drawing_gdt` | Place or remove a datum or a geometric tolerance frame on a face or edge (stable name) of a saved exact sheet as one saved step; without `add` or `remove`, list them. The terminal commands `datum` and `tolerance` |
 | `cad_inspect_materials` | Read-only material, colour, volume and mass per body, per material and per colour (filament), with fused and overlapping materials |
 | `cad_surface_blends` | Read-only fillets, rounds, chamfers and freeform blends on the exact B-rep, with radii, setbacks and tangency (G1) evidence |
@@ -264,6 +265,53 @@ The three inspections change nothing (no revision, no history entry):
   `import <project.bcad> <file.igs>`.
 
 See [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#smaller-tools-phase-65-document-version-49-done-2026-11-27).
+
+## Drawing sheets by command
+
+`cad_drawing_sheet` and the registry command `drawing` (terminal, `cad_run_commands`, the CLI's
+`run`) create and edit the sheets the drawing dialog saves, so a sheet no longer needs the GUI
+before `cad_drawing` renders it or `cad_drawing_gdt` places datums on it.
+
+```
+drawing [list]                               the saved sheets
+drawing "sheet"                              one sheet's settings and dimensions
+drawing new assembly|<body> [options]        a sheet of the assembly or of a sketch extrusion
+drawing set "sheet" [options]                change a saved sheet
+drawing remove "sheet"
+drawing anchors "sheet"                      a part sheet's dimension anchors (ids and labels)
+drawing dimension "sheet" <kind> <from> [<to>] at X,Y
+drawing dimension "sheet" delete <number|id>
+```
+
+Options: `title "T"`, `scale 1:5|1:2|1:1|2:1|5:1`, `hidden on|off`, `zones on|off`,
+`number|revision|drawn-by "text"|none` (title block), `section x|y <mm> [jog <at> <mm>]…` or
+`section off`, `source <body>` (part sheets, `set` only), and on assembly sheets
+`parts-list on|off`, `exact on|off`, `auto-dimensions on|off` and `explode "view"|off`; `new`
+also takes `id <id>`. A part sheet's `<body>` is the extrusion's id or name, or its sketch's name.
+Dimension kinds are those of the dialog: `linear-x`, `linear-y`, `aligned` (two anchors),
+`diameter`, `radius`, `arc-length` (one circle or arc anchor); `at` is in paper millimetres.
+
+The saved sheet is built field by field as the dialog's Save builds it (a new sheet takes the
+dialog's defaults: the project or sketch title, 1:2 for the assembly and 1:1 for a part, hidden
+lines on; a new exact sheet gets automatic dimensions unless `auto-dimensions off`; an exploded
+view is drawn at factor 1) and saved through the same session call, so the document version moves
+exactly as it does in the dialog (version 54 with `zones on`, 48 with `exact on`, and so on);
+nothing else is written. Like the dialog, which only enables Save once the preview is laid out,
+the command lays the sheet out first (exact edges when the sheet has them) and refuses one that
+does not lay out, for example one that does not fit on A4 at its scale or an offset section whose
+legs miss the material. A dimension is checked against the sheet's anchors and refused with the
+dialog's message when it does not resolve. `set` changes only what it names and keeps edge and
+curve dimensions, datums and tolerances; it refuses `exact off` while the sheet has datums or
+tolerances. The canonical invocation of `drawing new` records the sheet id, so a replay makes the
+identical sheet. Edge and curve dimensions on assembly sheets are still placed in the dialog.
+
+`cad_drawing_sheet` arguments: `action` (`list`, the default without `sheet`; `show`, the default
+with it; `new`, `set`, `remove`, `anchors`, `add-dimension`, `remove-dimension`), `sheet`,
+`source` (`assembly` or a sketch extrusion), `id`, `title`, `scale`, `hiddenLines`, `zones`,
+`titleNumber`, `titleRevision`, `titleDrawnBy` (an empty string clears), `section` (`x`, `y`,
+`off`) with `sectionPosition` and `jogs` ([at, position, …]), `partsList`, `exact`,
+`autoDimensions`, `explode` (view id or name, or `off`), `dimensionKind`, `anchors`, `at`,
+`dimension`, and `expectedRevision`/`preview` for edits.
 
 ## Printability screening
 

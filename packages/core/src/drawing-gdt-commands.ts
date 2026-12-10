@@ -24,10 +24,13 @@ import type {CadDocument} from './document.js';
 import {newId} from './document.js';
 import {drawingGdtLimit,gdtCharacteristics,gdtDatumCharacteristics,gdtDatumLetters,gdtDiameterCharacteristics,gdtFormCharacteristics,
  isAssemblyDrawingSource,isDrawingGdtTarget,validDrawingPosition} from './drawing-sheet.js';
-import type {DrawingDatum,DrawingSheet,DrawingToleranceFrame,GdtCharacteristic} from './drawing-sheet.js';
+import type {DrawingDatum,DrawingInputs,DrawingSheet,DrawingToleranceFrame,GdtCharacteristic} from './drawing-sheet.js';
+import {parseDrawingSheetCommand} from './drawing-sheet-commands.js';
+import type {DrawingSheetLayout} from './drawing-sheet-commands.js';
 import {formatEdgeReference,isExactFaceName,parseEdgeReference,splitExactFaceName} from './exact-edge-references.js';
 
-export const DRAWING_GDT_COMMANDS=['datum','tolerance'] as const;
+/** `drawing` (drawing-sheet-commands.ts) shares this dispatch: the same host, async run and journal. */
+export const DRAWING_GDT_COMMANDS=['datum','tolerance','drawing'] as const;
 export type GdtView=0|1|2;
 /** A datum or frame without the placement the host decides. */
 export type GdtDraft=Omit<DrawingDatum,'view'|'at'>|Omit<DrawingToleranceFrame,'view'|'at'>;
@@ -42,6 +45,9 @@ export interface GdtPlacementRequest {
  * host's `cad_drawing` pipeline). Throws when the target does not resolve on the exact model. */
 export interface DrawingGdtHost {
  place(doc:CadDocument,request:GdtPlacementRequest,signal?:AbortSignal):Promise<{view:GdtView;at:[number,number]}>;
+ /** Lays a sheet out as the drawing dialog's preview does (`drawing new|set|dimension|anchors`);
+  * throws where the dialog shows an error instead of the preview, and so keeps Save disabled. */
+ layout?(doc:CadDocument,sheet:DrawingInputs,signal?:AbortSignal):Promise<DrawingSheetLayout>;
 }
 export interface DrawingGdtCommand {
  invocation:string;
@@ -144,6 +150,7 @@ function store(session:CadSession,sheet:DrawingSheet,datums:DrawingDatum[],toler
 }
 
 export function parseDrawingGdtCommand(session:CadSession,name:string,tail:string):DrawingGdtCommand{
+ if(name==='drawing')return parseDrawingSheetCommand(session,tail);
  const tokens=commandTokens(tail),doc=session.state.document;
  const datum=name==='datum';
  const usage=()=>new Error(datum

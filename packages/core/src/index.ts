@@ -72,6 +72,7 @@ export type {CadBlocksProgram,BlockStmt,BlockExpr,BlockParam,BlockShapeKind,Bloc
 
 export * from './drawing-sheet.js';
 export * from './drawing-gdt-commands.js';
+export * from './drawing-sheet-commands.js';
 export {trimSketchProfile} from './sketch-trim.js';
 
 export * from './outline-relations.js';

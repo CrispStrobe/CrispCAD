@@ -655,14 +655,16 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         d.assembly=next;
       });
     },
-    saveDrawingSheet(inputs:DrawingInputs,sheetId?:string){
-      const id=sheetId??newId();
+    /** `newSheetId`: the id of a new sheet (a replayed `drawing new`); otherwise a fresh one. */
+    saveDrawingSheet(inputs:DrawingInputs,sheetId?:string,newSheetId?:string){
+      const id=sheetId??newSheetId??newId();
       commit(sheetId?'Edit drawing sheet':'Add drawing sheet',d=>{
         const assembly=isAssemblyDrawingSource(inputs.source);
         const source=isAssemblyDrawingSource(inputs.source)?undefined:resolveDrawingSource(d,inputs.source);
         if(assembly?!drawingAssemblyAvailable(d):!source)throw new Error(t('Choose an available drawing source.'));
         const sheets=d.drawings??[];
         if(sheetId&&!sheets.some(sheet=>sheet.id===id))throw new Error(t('Drawing sheet does not exist.'));
+        if(!sheetId&&sheets.some(sheet=>sheet.id===id))throw new Error(t`A drawing sheet with id ${id} exists.`);
         const sheet={...structuredClone(inputs),id};
         const outlineAnnotations=sheet.annotations?.filter(annotation=>
           [annotation.from,annotation.to].some(anchor=>isDrawingVertex(anchor)||isDrawingArc(anchor)))??[];
