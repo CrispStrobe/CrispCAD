@@ -546,11 +546,15 @@ the gzip still verifies. The Vite plugin `scripts/kcad-catalog-assets.js` emits 
 (module `brickwright:kcad-catalog`, a name → URL map) and serves them in development.
 
 **Loading.** Nothing of the catalog loads at startup: the bundled library module is itself loaded only
-when the library opens. Opening it fetches `catalog.json.gz` (267,997); choosing a kit (or showing
-its cards) fetches that kit's sprite, verified against its pinned hash and painted only for visible cards;
+when the library opens, and opening it fetches nothing of the catalog either: browsing, searching and
+inserting the other models stays request-free (offline too). Choosing "All catalog kits" under "Kernel
+lab catalog (CC0)" in the type filter fetches `catalog.json.gz` (267,997); its kits then join the filter
+and its models the other lists and search for as long as the panel exists. Showing a kit's cards
+fetches that kit's sprite, verified against its pinned hash and painted only for visible cards;
 choosing a model fetches its kit bundle, verified the same way. Kits stay cached while the panel is open.
 
-**Library UI.** Each kit is a category in the type filter ("Kernel lab catalog (CC0)"), and search
+**Library UI.** Each kit is a category in the type filter ("Kernel lab catalog (CC0)", listed once
+the catalog is chosen), and search
 covers titles, tags, descriptions and kit names. The details pane shows the preview, CC0 badge, kit,
 description and conversion status (a partial conversion names the skipped parts), a preset choice,
 the model's parameters (number, colour, choice and switch controls at least 44 px tall) and

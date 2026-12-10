@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // The kernel lab catalog in the model library (docs/MODEL-LIBRARY.md, "Kernel lab catalog"), by touch on the
-// `ipad` project: nothing of the catalog loads at startup; opening the library fetches the catalog file only;
-// a kit filter fetches that kit's sprite; search narrows the kit; choosing a model fetches its kit bundle,
+// `ipad` project: nothing of the catalog loads at startup or when the library opens; choosing the catalog in
+// the type filter fetches the catalog file only; a kit filter fetches that kit's sprite; search narrows the kit; choosing a model fetches its kit bundle,
 // shows its parameters and presets; inserting it adds editable CAD Script bodies with provenance. Then
 // File › Import kernelCAD script… imports a .kcad.ts file the same way.
 import {expect,test} from '@playwright/test';
@@ -23,8 +23,13 @@ test('browse a catalog kit, search, insert a catalog model and import a .kcad.ts
  await press(page.getByRole('button',{name:'Model library',exact:true}));
  const dialog=page.getByRole('dialog',{name:'Model library',exact:true});
  const filter=dialog.getByLabel('Model type',{exact:true});
+ await expect(filter.locator('option[value="kcad"]')).toHaveCount(1,{timeout:60_000});
+ await expect(dialog.locator('.model-library-card').first()).toBeVisible();
+ expect(requests).toEqual([]);
+ await filter.selectOption('kcad');
  await expect(filter.locator('option[value="kcad:standard-components"]')).toHaveCount(1,{timeout:60_000});
- expect(requests.every(name=>name.startsWith('catalog'))).toBe(true);
+ expect(requests.some(name=>name.startsWith('catalog'))).toBe(true);
+ expect(requests.some(name=>name.startsWith('kits/'))).toBe(false);
  // Touch-sized controls.
  if(touch)for(const control of [filter,dialog.getByLabel('Search models',{exact:true})])expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 

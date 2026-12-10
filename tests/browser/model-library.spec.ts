@@ -27,6 +27,12 @@ async function reportedCatalogue():Promise<ModelLibraryCatalogue>{
 }
 async function open(page:Page){await page.getByLabel('File menu',{exact:true}).click();await page.getByRole('button',{name:'Model library',exact:true}).click();return page.getByRole('dialog',{name:'Model library',exact:true});}
 async function load(page:Page,value:unknown){await page.getByLabel('Catalogue file',{exact:true}).setInputFiles({name:'catalogue.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});}
+// The app's own files: card thumbnails (the bundled preview images, /previews/<sha-256>.png, loaded per
+// visible card since 3ba608d) and the library's lazily imported code chunks (/assets/*.js, loaded when the
+// library opens). The service worker, blocked here, precaches or caches them in production. They are never
+// model data, so the "no requests while browsing or inserting" checks count everything else; the kernel lab
+// catalog is not fetched at all until it is chosen in the type filter.
+const appFile=(url:string)=>{const {pathname}=new URL(url);return /^\/previews\/[0-9a-f]{64}\.png$/.test(pathname)||/^\/assets\/[^/]+\.js$/.test(pathname);};
 async function saved(page:Page){return page.evaluate(()=>JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!));}
 
 test('browse without fetching, insert one verified model with provenance, undo and reuse cached bytes offline',async({page})=>{
@@ -68,7 +74,7 @@ test('bundled CAD and OpenSCAD sources insert offline, stay editable through und
  await page.goto('/');await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
  const before=await saved(page),dialog=await open(page);
  await expect(dialog.locator('.model-library-card:has(.model-card-meta)')).not.toHaveCount(0);
- let requests=0;page.on('request',()=>requests++);await context.setOffline(true);
+ let requests=0;page.on('request',request=>{if(!appFile(request.url()))requests++;});await context.setOffline(true);
  const selected=['10 mm geometric cube fixture · CC0-1.0','Named dependencies · BSD-3-Clause'];
  for(const name of selected){
   await dialog.getByLabel('Search models').fill(name.split(' · ')[0]);
@@ -104,7 +110,7 @@ test('reviewed gear inserts offline as a default snapshot and exports its MIT no
  await dialog.getByRole('button',{name:'Parametric Involute Gear · MIT',exact:true}).click();
  await expect(dialog).toContainText('Original JavaScript parameters and face colours are not retained');
  await expect(dialog.getByRole('link',{name:'Original source',exact:true})).toHaveAttribute('href',/720f3688312ed3bad1702fe83906be153b8ab8fc/);
- let requests=0;page.on('request',()=>requests++);await context.setOffline(true);
+ let requests=0;page.on('request',request=>{if(!appFile(request.url()))requests++;});await context.setOffline(true);
  await dialog.getByLabel('Incorporation modification notes',{exact:true}).fill('Default gear snapshot; original coordinates preserved.');
  await dialog.getByRole('button',{name:'Insert editable source',exact:true}).click();await expect(dialog.getByRole('status')).toContainText('Editable source inserted with provenance. Available offline.');expect(requests).toBe(0);
  const inserted=await saved(page),record=inserted.provenance.records[0],node=inserted.nodes[inserted.roots.at(-1)];
@@ -118,7 +124,7 @@ test('reviewed gear inserts offline as a default snapshot and exports its MIT no
 
 test('recorded collision reports expose bindings and limits without qualifying or fetching during browsing',async({page})=>{
  await page.goto('/');await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
- const before=await saved(page),dialog=await open(page);let requests=0;page.on('request',()=>requests++);
+ const before=await saved(page),dialog=await open(page);let requests=0;page.on('request',request=>{if(!appFile(request.url()))requests++;});
  const value=await reportedCatalogue(),asset=value.assets[0];
  // Same bytes at a different identity do not inherit the first file's full report.
  asset.derivatives.push({...asset.original,url:'https://library-test.example/another.stl'});
@@ -162,11 +168,14 @@ test('bundled gallery pages show previews and allow insertion without mandatory 
 });
 
 for(let group=0;group<29;group++)test(`reviewed dependency-complete external sources insert offline: group ${group+1}`,async({page,context})=>{
+ test.setTimeout(90_000);
  const assets=[...JSON.parse(readFileSync('library/editor-corpus-manifest.json','utf8')).assets,...JSON.parse(readFileSync('library/a2d-editor-manifest.json','utf8')).assets,...JSON.parse(readFileSync('library/scon-editor-manifest.json','utf8')).assets,...JSON.parse(readFileSync('library/jscad-editor-manifest.json','utf8')).assets];
- expect(assets).toHaveLength(114);
+ expect(assets).toHaveLength(115);
  await page.goto('/');await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
- const before=await saved(page);let requests=0;await context.setOffline(true);page.on('request',()=>requests++);
- // Four complete UI cycles per case keep the normal 45-second test budget.
+ // The library's code chunks load on first open; the service worker (blocked here) has them offline.
+ await (await open(page)).getByRole('button',{name:'Close model library'}).click();
+ const before=await saved(page);let requests=0;await context.setOffline(true);page.on('request',request=>{if(!appFile(request.url()))requests++;});
+ // Four complete UI cycles per case, after one warm-up open.
  for(const asset of assets.slice(group*4,group*4+4)){
   const dialog=await open(page);
   await dialog.getByLabel('Search models').fill(asset.title);

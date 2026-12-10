@@ -29,6 +29,7 @@ export const messages: Record<string,string> = {
   "Inserted {0} editable parts with provenance.": "{0} bearbeitbare Teile mit Herkunftsangaben eingefügt.",
   "Kernel lab catalog (CC0)": "Katalog des Kernel-Labors (CC0)",
   "All catalog kits ({0})": "Alle Katalog-Bausätze ({0})",
+  "All catalog kits": "Alle Katalog-Bausätze",
   "Unterminated template literal": "Nicht abgeschlossenes Template-Literal",
   "Unterminated comment": "Nicht abgeschlossener Kommentar",
   "Unterminated string": "Nicht abgeschlossene Zeichenkette",

@@ -255,7 +255,7 @@ export function mountModelLibraryPanel(parent:HTMLElement,session:CadSession,eva
     cursor=card.nextSibling;
    }
   }else{
-   emptyList.textContent=!loaded&&loading&&!search.value.trim()?'':(catalogue.assets.length||archive.folders.length||projects?.items.length||kcad?.catalog?.models.length)?t('No matching models.'):t('No published catalogue is bundled. Open a reviewed remote catalogue JSON to browse models.');
+   emptyList.textContent=(!loaded&&loading||kcadLoading)&&!search.value.trim()?'':(catalogue.assets.length||archive.folders.length||projects?.items.length||kcad?.catalog?.models.length)?t('No matching models.'):t('No published catalogue is bundled. Open a reviewed remote catalogue JSON to browse models.');
    if(emptyList.parentNode!==list)list.append(emptyList);
   }
   refreshCards();
@@ -399,16 +399,23 @@ export function mountModelLibraryPanel(parent:HTMLElement,session:CadSession,eva
    busy:()=>working,setBusy:busy=>{working=busy;if(busy)controller=new AbortController();else controller=undefined;search.disabled=filter.disabled=file.disabled=busy;refreshCards();},
    status:message=>{status.textContent=message;},inserted,signal:()=>controller?.signal??new AbortController().signal,isDisposed:()=>disposed});
  }
- // The catalog file is fetched when the library opens; kit bundles and sprites when a kit is shown.
+ // Opening the library fetches nothing of the kernel lab catalog: the filter offers it, and choosing it
+ // fetches the catalog file (then its kits join the filter and its models the other lists and search);
+ // kit bundles and sprites follow when a kit's models are shown. Browsing other models stays request-free.
+ let kcadGroup:HTMLOptGroupElement|undefined;
+ function offerKcad(){
+  if(kcadGroup||!options?.kcadCatalog)return;
+  kcadGroup=el('optgroup');kcadGroup.label=t('Kernel lab catalog (CC0)');
+  const all=el('option',t('All catalog kits'));all.value='kcad';kcadGroup.append(all);filter.append(kcadGroup);
+ }
  function loadKcad(){
   if(kcad?.catalog||kcadLoading||!options?.kcadCatalog)return;
-  kcad??=createKcadCatalogBrowser(options.kcadCatalog);kcadLoading=true;
+  offerKcad();kcad??=createKcadCatalogBrowser(options.kcadCatalog);kcadLoading=true;
   kcad.load().then(value=>{
    if(disposed)return;
-   const group=el('optgroup');group.label=t('Kernel lab catalog (CC0)');
-   const all=el('option',t`All catalog kits (${value.models.length})`);all.value='kcad';group.append(all);
-   for(const kit of value.kits){const option=el('option',`${kit.title} (${kit.models})`);option.value=`kcad:${kit.id}`;group.append(option);}
-   filter.append(group);renderList();
+   kcadGroup!.querySelector('option')!.textContent=t`All catalog kits (${value.models.length})`;
+   for(const kit of value.kits){const option=el('option',`${kit.title} (${kit.models})`);option.value=`kcad:${kit.id}`;kcadGroup!.append(option);}
+   renderList();
   }).catch(error=>{if(!disposed&&!working)report(error);}).finally(()=>{kcadLoading=false;});
  }
  function loadCatalogue(){
@@ -425,7 +432,7 @@ export function mountModelLibraryPanel(parent:HTMLElement,session:CadSession,eva
    if(filter.value==='projects')return;
    if(!working)status.textContent='';
    renderList();
-   loadKcad();
+   offerKcad();
    if(!working&&!archiveSelection&&!selectedProject&&!catalogSelection)renderDetails();
   }).catch(error=>{
    if(!disposed&&!loaded&&!working&&filter.value!=='projects')report(error);
@@ -438,7 +445,7 @@ export function mountModelLibraryPanel(parent:HTMLElement,session:CadSession,eva
  filter.onchange=()=>{
   resetPage();selectedProject=undefined;selected=undefined;archiveSelection=undefined;catalogSelection=undefined;
   if(filter.value==='projects'&&!loaded&&!working)status.textContent='';
-  loadCatalogue();renderList();renderDetails();
+  loadCatalogue();if(filter.value==='kcad'||filter.value.startsWith('kcad:'))loadKcad();renderList();renderDetails();
  };
  file.onchange=async()=>{const chosen=file.files?.[0];file.value='';if(!chosen||working)return;try{if(chosen.size>4*1024*1024)throw new Error(t('Catalogue exceeds 4 MiB'));const parsed=parseModelLibraryCatalogue(await chosen.text());if(disposed||working)return;if(!parsed.valid)throw new Error(parsed.errors.join(' '));catalogue=parsed.catalogue;loaded=true;resetPage();selectedProject=undefined;selected=undefined;archiveSelection=undefined;catalogSelection=undefined;search.value=filter.value='';status.textContent='';renderList();renderDetails();}catch(error){if(!disposed)report(error);}};
  return {
@@ -448,7 +455,7 @@ export function mountModelLibraryPanel(parent:HTMLElement,session:CadSession,eva
     resetPage();filter.value=filterMode;search.value='';selectedProject=undefined;selected=undefined;archiveSelection=undefined;catalogSelection=undefined;
     if(!loaded&&!working)status.textContent='';
    }
-   loadCatalogue();loadKcad();renderList();if(!working)renderDetails();
+   loadCatalogue();offerKcad();renderList();if(!working)renderDetails();
    dialog.showModal();search.focus();
   },
   dispose(){disposed=true;controller?.abort();previewObserver?.disconnect();kcad?.dispose();recentCards.clear();cards.clear();dialog.remove();}
