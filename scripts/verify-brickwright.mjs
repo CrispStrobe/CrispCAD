@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -275,4 +275,24 @@ try {
  assert.deepEqual(v54.drawings?.map(sheet => [sheet.id, sheet.zones, sheet.exactEdges]), [[zonedId, true, true]]);
  assert.ok(Math.abs(manifold.evaluate(v54).bodies[0].volume - drilledVolume) < 1e-6, 'the zone grid does not change the model');
  console.log('PASS: document version 54 (a drawing sheet with the ISO 5457 zone grid) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+ // Document version 55 (ordinate and baseline dimension sets): a part sheet of a sketch extrusion with
+ // one set of each kind, on outline points and a hole; the loaded sheet keeps both sets.
+ const sets = createCadSession(v54);
+ const setsBody = sets.addSketchExtrusion({ kind: 'region', id: 'bracket', loops: [
+  { kind: 'outline', id: 'outer', points: [[0, 0], [40, 0], [40, 20], [0, 20]] },
+  { kind: 'circle', id: 'hole', center: [20, 10], radius: 4, segments: 32 },
+ ] }, { name: 'Bracket' });
+ const bracketSource = drawingSourceFor(sets.state.document, setsBody);
+ const setsVolume = manifold.evaluate(sets.state.document).bodies.reduce((sum, body) => sum + body.volume, 0);
+ const setsId = sets.saveDrawingSheet({ title: 'Bracket', source: bracketSource, scale: '1:1', hiddenLines: true, dimensionSets: [
+  { id: 'ordinates', sketchId: bracketSource.sketchId, kind: 'ordinate', axis: 'x', origin: 'vertex:outer:p0', anchors: ['circle:hole', 'vertex:outer:p1'], at: [30, 150] },
+  { id: 'baselines', sketchId: bracketSource.sketchId, kind: 'baseline', axis: 'y', origin: 'bounds:sw', anchors: ['bounds:nw', 'circle:hole'], at: [120, 100] },
+ ] });
+ assert.equal(DIMENSION_SET_DOCUMENT_VERSION, 55);
+ const v55 = await roundTrip(sets, 55);
+ const loadedSets = v55.drawings.find(sheet => sheet.id === setsId).dimensionSets;
+ assert.deepEqual(loadedSets.map(set => [set.id, set.kind, set.axis, set.anchors.length, set.at]), [['ordinates', 'ordinate', 'x', 2, [30, 150]], ['baselines', 'baseline', 'y', 2, [120, 100]]]);
+ assert.match(loadedSets[0].origin, /^vertex:outer:(?!p0)/, 'the outline point got a persistent identity');
+ assert.ok(Math.abs(manifold.evaluate(v55).bodies.reduce((sum, body) => sum + body.volume, 0) - setsVolume) < 1e-6, 'dimension sets do not change the model');
+ console.log('PASS: document version 55 (a part drawing sheet with an ordinate and a baseline dimension set) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }

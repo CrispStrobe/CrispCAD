@@ -34,7 +34,24 @@ export type DrawingInputs = {title:string; titleBlock?:DrawingTitleBlock; source
  /** Exact assembly sheets, document version 52: datum features and geometric tolerances on exact faces and edges. */
  datums?:DrawingDatum[]; tolerances?:DrawingToleranceFrame[];
  /** Document version 54: the ISO 5457 zone grid around the frame (columns 1–6, rows A–D). */
- zones?:true};
+ zones?:true;
+ /** Part sheets, document version 55: ordinate and baseline dimension sets. */
+ dimensionSets?:DrawingDimensionSet[]};
+/** The document version that stores ordinate and baseline dimension sets on part sheets. */
+export const DIMENSION_SET_DOCUMENT_VERSION=55;
+export const drawingDimensionSetKinds=['ordinate','baseline'] as const;
+export type DrawingDimensionSetKind=typeof drawingDimensionSetKinds[number];
+/**
+ * One dimension annotation that refers to several anchors of a part sheet's face-on view (the same
+ * anchor ids as single dimensions): `origin`, and the `anchors` measured from it along paper `axis`.
+ * An ordinate set draws a leader from each point with its coordinate at the leader's end; a baseline
+ * set draws one dimension line per anchor, stacked outward from the origin. `at` places the set on
+ * paper: for axis x the leader ends (ordinate) or the first dimension line (baseline) lie at its Y;
+ * for axis y at its X.
+ */
+export type DrawingDimensionSet={id:string; sketchId:string; kind:DrawingDimensionSetKind; axis:'x'|'y'; origin:string; anchors:string[]; at:[number,number]};
+export const drawingDimensionSetLimit=8,drawingDimensionSetAnchorLimit=16;
+const dimensionSetKeys=['id','sketchId','kind','axis','origin','anchors','at'];
 /** The document version that stores a sheet's ISO 5457 zone grid. */
 export const ZONE_GRID_DOCUMENT_VERSION=54;
 /** The document version that stores an assembly sheet's exact-edges and automatic-dimensions choice. */
@@ -185,6 +202,19 @@ export function checkDrawingSheets(doc:CadDocument) {
     }else if(!['linear-x','linear-y','aligned'].includes(String(dimension.kind))||
       !anchor(dimension.from)||!anchor(dimension.to)||dimension.to===dimension.from)throw invalid();
     annotationIds.add(dimension.id);
+   }
+  }
+  if(sheet.dimensionSets!==undefined){
+   const sets=sheet.dimensionSets;
+   if(doc.version<DIMENSION_SET_DOCUMENT_VERSION||isAssemblyDrawingSource(sheet.source)||!Array.isArray(sets)||!sets.length||sets.length>drawingDimensionSetLimit)throw invalid();
+   const ids=new Set((sheet.annotations??[]).map(dimension=>dimension.id));
+   for(const set of sets){
+    if(!record(set)||Object.keys(set).length!==dimensionSetKeys.length||!dimensionSetKeys.every(key=>Object.hasOwn(set,key))||
+       !id(set.id)||ids.has(set.id)||!id(set.sketchId)||!drawingDimensionSetKinds.includes(set.kind)||(set.axis!=='x'&&set.axis!=='y')||
+       !anchor(set.origin)||!Array.isArray(set.anchors)||!set.anchors.length||set.anchors.length>drawingDimensionSetAnchorLimit||
+       !Array.from(set.anchors).every(anchor)||new Set([set.origin,...set.anchors]).size!==set.anchors.length+1||
+       !Array.isArray(set.at)||set.at.length!==2||!validDrawingPosition(set.at[0],set.at[1]))throw invalid();
+    ids.add(set.id);
    }
   }
   unique.add(sheet.id);

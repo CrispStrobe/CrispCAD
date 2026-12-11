@@ -283,7 +283,9 @@ drawing set "sheet" [options]                change a saved sheet
 drawing remove "sheet"
 drawing anchors "sheet"                      a part sheet's dimension anchors (ids and labels)
 drawing dimension "sheet" <kind> <from> [<to>] at X,Y
-drawing dimension "sheet" delete <number|id>
+drawing dimension "sheet" ordinate|baseline x|y <origin> <anchor> [<anchor>…] at X,Y
+drawing dimension "sheet" delete <number|id>          (a dimension, or a dimension set by id)
+drawing dimension "sheet" delete set <number>
 ```
 
 Options: `title "T"`, `scale 1:5|1:2|1:1|2:1|5:1`, `hidden on|off`, `zones on|off`,
@@ -293,6 +295,12 @@ Options: `title "T"`, `scale 1:5|1:2|1:1|2:1|5:1`, `hidden on|off`, `zones on|of
 also takes `id <id>`. A part sheet's `<body>` is the extrusion's id or name, or its sketch's name.
 Dimension kinds are those of the dialog: `linear-x`, `linear-y`, `aligned` (two anchors),
 `diameter`, `radius`, `arc-length` (one circle or arc anchor); `at` is in paper millimetres.
+A dimension set (document version 55, part sheets) measures up to 16 point anchors from an origin
+anchor along paper `x` or `y`: `ordinate` labels a leader from each point with its distance from the
+origin, `baseline` stacks one dimension line per anchor; `at` places the leader ends or the first
+dimension line. It is refused with the dialog's message ("Choose point anchors, each at a
+measurable distance from the origin along the set axis.") when an anchor does not resolve or has no
+distance along the axis, and saved with the dialog's fields in the dialog's order.
 
 The saved sheet is built field by field as the dialog's Save builds it (a new sheet takes the
 dialog's defaults: the project or sketch title, 1:2 for the assembly and 1:1 for a part, hidden
@@ -313,8 +321,9 @@ with it; `new`, `set`, `remove`, `anchors`, `add-dimension`, `remove-dimension`)
 `source` (`assembly` or a sketch extrusion), `id`, `title`, `scale`, `hiddenLines`, `zones`,
 `titleNumber`, `titleRevision`, `titleDrawnBy` (an empty string clears), `section` (`x`, `y`,
 `off`) with `sectionPosition` and `jogs` ([at, position, …]), `partsList`, `exact`,
-`autoDimensions`, `explode` (view id or name, or `off`), `dimensionKind`, `anchors`, `at`,
-`dimension`, and `expectedRevision`/`preview` for edits.
+`autoDimensions`, `explode` (view id or name, or `off`), `dimensionKind` (also `ordinate` and
+`baseline`), `axis` (`x` or `y`, for sets), `anchors` (for a set: the origin first, then up to 16),
+`at`, `dimension`, and `expectedRevision`/`preview` for edits.
 
 ## Printability screening
 

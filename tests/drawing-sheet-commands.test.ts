@@ -208,3 +208,77 @@ it('creates and edits a sheet through the MCP tool and the CLI',async()=>{
  expect(result).toMatchObject({committed:true,results:[{command:'drawing',edited:true}]});
  expect(result.results[0].invocation).toMatch(/^drawing new \S+ id part1$/);
 },300_000);
+
+it('adds ordinate and baseline dimension sets as the dialog does (document version 55), from the terminal, MCP and the CLI',async()=>{
+ const {session}=model(),run=runner(session);
+ await run.runAsync('drawing new Bracket id part zones on');
+ expect(session.state.document.version).toBe(54);
+ const sheet=only(session),sketchId=(sheet.source as {sketchId:string}).sketchId,beforeSet=createCadSession(session.state.document);
+ const added=await run.runAsync('drawing dimension part ordinate x bounds:sw circle:hole bounds:se at 30,150');
+ expect(added.output).toBe('Dimension set 1 on Bracket.');
+ expect(added.invocation).toBe('drawing dimension part ordinate x bounds:sw circle:hole bounds:se at 30,150');
+ const [set]=only(session).dimensionSets!;
+ // The dialog's set: the same fields in the same order, nothing else; saved through the same call.
+ const dialogSet={id:set.id,sketchId,kind:'ordinate' as const,axis:'x' as const,origin:'bounds:sw',anchors:['circle:hole','bounds:se'],at:[30,150] as [number,number]};
+ const {id:_,...inputs}=sheet;
+ const saved=dialogSave(beforeSet,{...inputs,dimensionSets:[dialogSet]},sheet.id);
+ expect(JSON.stringify(only(session))).toBe(JSON.stringify(saved.sheet));
+ expect(session.state.document.version).toBe(55);
+ expect(saved.version).toBe(55);
+ // Outline points get persistent identities, as in the dialog.
+ await run.runAsync('drawing dimension part baseline y vertex:outer:p0 vertex:outer:p3 circle:hole at 120,100');
+ const baseline=only(session).dimensionSets![1];
+ expect(baseline).toMatchObject({kind:'baseline',axis:'y',at:[120,100]});
+ expect(baseline.origin).toMatch(/^vertex:outer:(?!p0)/);
+ expect(createCommandRunner(session).run('drawing part').output).toContain('Dimension set 2 · baseline y ');
+ // Refusals: the dialog's message for anchors without distance or that do not exist; usage errors; nothing saved.
+ const revision=session.state.revision;
+ await expect(run.runAsync('drawing dimension part baseline x bounds:sw bounds:nw at 30,150')).rejects.toThrow('Choose point anchors, each at a measurable distance from the origin along the set axis.');
+ await expect(run.runAsync('drawing dimension part ordinate x bounds:sw circle:nothing at 30,150')).rejects.toThrow('Choose point anchors');
+ await expect(run.runAsync('drawing dimension part ordinate z bounds:sw bounds:se at 30,150')).rejects.toThrow('Give the set axis after ordinate');
+ await expect(run.runAsync('drawing dimension part ordinate x bounds:sw at 30,150')).rejects.toThrow('Give the origin anchor and at least one anchor');
+ await expect(run.runAsync('drawing dimension part ordinate x bounds:sw bounds:sw at 30,150')).rejects.toThrow('Give each anchor once');
+ await expect(run.runAsync('drawing dimension part ordinate x bounds:sw bounds:se at 1,1')).rejects.toThrow('Pick a position inside the drawing area.');
+ expect(session.state.revision).toBe(revision);
+ // Replay of the canonical line on a copy makes the same set (with a new id).
+ const replay=createCadSession(structuredClone(session.state.document));
+ await runner(replay).runAsync(added.invocation);
+ expect((({id:_i,...rest})=>rest)(only(replay).dimensionSets![2])).toEqual((({id:_i,...rest})=>rest)(set));
+ // set keeps the sets; delete by number and by id.
+ await run.runAsync('drawing set part scale 1:2');
+ expect(only(session).dimensionSets).toHaveLength(2);
+ expect((await run.runAsync('drawing dimension part delete set 1')).output).toBe('Removed dimension set 1 from Bracket.');
+ expect(createCommandRunner(session).run(`drawing dimension part delete ${baseline.id}`).output).toBe('Removed dimension set 1 from Bracket.');
+ expect(only(session).dimensionSets).toBeUndefined();
+ await expect(run.runAsync('drawing dimension part delete set 3')).rejects.toThrow('Bracket has no dimension set 3.');
+ // On an assembly sheet there are no part anchors.
+ await run.runAsync('drawing new assembly id asm');
+ await expect(run.runAsync('drawing dimension asm ordinate x bounds:sw bounds:se at 30,150')).rejects.toThrow('is an assembly sheet');
+ setLocale('de');
+ try{await expect(run.runAsync('drawing dimension part baseline x bounds:sw bounds:nw at 30,150')).rejects.toThrow('messbaren Abstand zum Ursprung');}
+ finally{setLocale('en');}
+
+ // MCP: add-dimension with dimensionKind ordinate|baseline and axis; the CLI's run.
+ const folder=await mkdtemp(join(tmpdir(),'cad-sets-')),path=join(folder,'bracket.bcad');cleanups.push(()=>rm(folder,{recursive:true,force:true}));
+ await writeFile(path,await appendPortableRevision(undefined,session.state.document,'Bracket'));
+ const mcp=await createCodeHost({project:path});
+ try{
+  let {revision:serial}=await mcp.call('cad_get_model');
+  await expect(mcp.call('cad_drawing_sheet',{action:'add-dimension',sheet:'part',dimensionKind:'ordinate',anchors:['bounds:sw','bounds:se'],at:[30,150],expectedRevision:serial})).rejects.toThrow('Missing argument axis');
+  const made=await mcp.call('cad_drawing_sheet',{action:'add-dimension',sheet:'part',dimensionKind:'ordinate',axis:'x',anchors:['bounds:sw','circle:hole','bounds:se'],at:[30,150],expectedRevision:serial});
+  expect(made.results[0].invocation).toBe('drawing dimension part ordinate x bounds:sw circle:hole bounds:se at 30,150');
+  const shown=await mcp.call('cad_drawing_sheet',{sheet:'part'});
+  expect(shown.output).toContain('Dimension set 1 · ordinate x bounds:sw circle:hole bounds:se at 30,150');
+  const svg=await mcp.call('cad_drawing',{format:'svg',sheet:'part'});
+  expect(Buffer.from(svg.base64,'base64').toString()).toContain('rotate(-90');
+  ({revision:serial}=await mcp.call('cad_get_model'));
+  const id=/ordinate x bounds:sw circle:hole bounds:se at 30,150  (\S+)/.exec(shown.output)![1];
+  const removed=await mcp.call('cad_drawing_sheet',{action:'remove-dimension',sheet:'part',dimension:id,expectedRevision:serial});
+  expect(removed.results[0].invocation).toBe(`drawing dimension part delete ${id}`);
+ }finally{await mcp.dispose();}
+ const cli=(...args:string[])=>promisify(execFile)(process.execPath,[resolve('apps/cli/crispcad.mjs'),...args]);
+ const result=JSON.parse((await cli('run',path,'drawing dimension part baseline x bounds:sw circle:hole bounds:se at 30,40')).stdout);
+ expect(result).toMatchObject({committed:true,results:[{command:'drawing',edited:true,invocation:'drawing dimension part baseline x bounds:sw circle:hole bounds:se at 30,40'}]});
+ expect((await cli('--help')).stdout).toContain('ordinate|baseline x|y <origin> <anchor>… at X,Y');
+ expect((await cli('--locale','de','--help')).stdout).toContain('ordinate|baseline x|y <Ursprung> <Bezugspunkt>… at X,Y');
+},300_000);

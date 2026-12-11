@@ -11,6 +11,7 @@ export type {DrawingLayout} from './drawing-page.js';
 
 import {addPlacedAnnotation,dimensionText,placeDrawingAnnotation} from './drawing-annotation.js';
 import type {DrawingAnchorPoint} from './drawing-annotation.js';
+import {addPlacedDimensionSet,placeDrawingDimensionSet} from './drawing-dimension-set.js';
 import {offsetSectionMaterial,sectionMaterial} from './drawing-section.js';
 
 const label=dimensionText;
@@ -274,6 +275,14 @@ export function layoutDrawing(doc:CadDocument,sheet:DrawingInputs,geometry?:Geom
    continue;
   }
   addPlacedAnnotation(page,drawing);
+ }
+ for(const set of sheet.dimensionSets??[]){
+  const drawing=placeDrawingDimensionSet(set,sketch.id,anchors,factor);
+  if(!drawing){
+   annotationIssues.push(set.id);
+   continue;
+  }
+  addPlacedDimensionSet(page,drawing);
  }
  return page;
 }

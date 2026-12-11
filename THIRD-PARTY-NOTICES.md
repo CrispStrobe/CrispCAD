@@ -46,6 +46,12 @@ Adapted kernelCAD source (MIT):
   `import3mf.ts` and `import3mfPackage.ts` at f7451981b (MIT header retained; modified to return
   coloured triangle soups for mesh bodies instead of OCCT solids, as the file states); the OBJ
   reader and writer in that file are original
+- packages/editor/src/drawing-ordinate-spread.ts: the ordinate label spreading of dimension sets
+  (`spreadOrdinateCoords`), ported from CrispStrobe/crispcad-kernel-lab (kernelCAD upstream)
+  `src/kernel/backends/occt/drawingDimensionSets.ts` at 57cf804f7 (MIT header retained; renamed);
+  the set layout around it (packages/editor/src/drawing-dimension-set.ts) is original and only
+  follows that file's ideas (one origin extension line, baselines stacked by distance, jogged
+  ordinate leaders)
 Unless a line above names another revision, these are copied from w1ne/kernelCAD-web commit
 964fa6cfe94ecf16c2c44b94770846ae23665d82 with their SPDX/copyright headers retained; each file states what was modified
 (import paths, local types and, for spurGear.ts, a local error renderer). They do

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {compileModelSource,createCadSession,drawingSourceFor,parseDocument,resolveDrawingSource,validateDocument} from '@brickwright/cad-core';
-import type {DrawingInputs,DrawingSource,SketchPlane} from '@brickwright/cad-core';
+import type {DrawingDimensionSet,DrawingInputs,DrawingSource,SketchPlane} from '@brickwright/cad-core';
 import {expect,it} from 'vitest';
 import {placeDrawingAnnotation} from '../packages/editor/src/drawing-annotation.js';
 import {layoutDrawing} from '../packages/editor/src/drawing-layout.js';
@@ -8,6 +8,8 @@ import {offsetSectionMaterial,sectionMaterial} from '../packages/editor/src/draw
 import {exportDrawingPdf,exportDrawingSetPdf} from '../packages/editor/src/drawing-pdf.js';
 import {drawingZoneAt} from '../packages/editor/src/drawing-page.js';
 import {exportDrawingSvg} from '../packages/editor/src/drawing-svg.js';
+import {exportDrawingDxf} from '../packages/editor/src/drawing-dxf.js';
+import {spreadOrdinateCoordinates} from '../packages/editor/src/drawing-dimension-set.js';
 
 function fixture(plane:SketchPlane='XY'){
  const s=createCadSession();
@@ -458,4 +460,120 @@ it('names the zone a point on paper lies in',()=>{
  expect(drawingZoneAt([148.5,105])).toBe('C4');
  expect(drawingZoneAt([289,202])).toBe('A6');
  expect(drawingZoneAt([5,105])).toBeUndefined();
+});
+
+it('saves ordinate and baseline dimension sets in document version 55 only when a sheet uses one',()=>{
+ const {s,id,inputs}=fixture();
+ const sheetId=s.saveDrawingSheet({...inputs,zones:true});
+ expect(s.state.document.version).toBe(54);
+ const sketchId=inputs.source.sketchId,before=s.state.document;
+ const ordinate:DrawingDimensionSet={id:'ords',sketchId,kind:'ordinate',axis:'x',origin:'bounds:sw',anchors:['circle:first','circle:second','bounds:se'],at:[30,150]};
+ s.saveDrawingSheet({...inputs,zones:true,dimensionSets:[ordinate]},sheetId);
+ const updated=s.state.document;
+ expect(updated.version).toBe(55);
+ expect(updated.nodes[id]).toBe(before.nodes[id]);
+ const restored=parseDocument(s.serialize());
+ expect(restored.drawings?.[0].dimensionSets).toEqual([ordinate]);
+ expect(compileModelSource(s.modelSource,restored).drawings).toEqual(restored.drawings);
+ // Builds before 55 refuse it; malformed sets are refused; nothing is spread into the saved set.
+ expect(()=>validateDocument({...restored,version:54})).toThrow('drawing sheets');
+ const bad=(set:Record<string,unknown>)=>()=>validateDocument({...restored,drawings:[{...restored.drawings![0],dimensionSets:[set as DrawingDimensionSet]}]});
+ expect(bad({...ordinate,extra:1})).toThrow('drawing sheets');
+ expect(bad({...ordinate,axis:'z'})).toThrow('drawing sheets');
+ expect(bad({...ordinate,kind:'chain'})).toThrow('drawing sheets');
+ expect(bad({...ordinate,anchors:[]})).toThrow('drawing sheets');
+ expect(bad({...ordinate,anchors:['bounds:sw']})).toThrow('drawing sheets');
+ expect(bad({...ordinate,anchors:['bounds:se','bounds:se']})).toThrow('drawing sheets');
+ expect(bad({...ordinate,at:[1,1]})).toThrow('drawing sheets');
+ expect(()=>validateDocument({...restored,drawings:[{...restored.drawings![0],dimensionSets:[]}]})).toThrow('drawing sheets');
+ expect(()=>s.saveDrawingSheet({...inputs,dimensionSets:[{...ordinate,origin:'nowhere'}]},sheetId)).toThrow('drawing sheets');
+ expect(s.state.document).toBe(updated);
+ // A sheet without a set keeps its version (a later version is never lowered); Undo restores the set.
+ s.saveDrawingSheet(inputs,sheetId);
+ expect(s.state.document.drawings?.[0].dimensionSets).toBeUndefined();
+ s.undo();
+ expect(s.state.document.drawings?.[0].dimensionSets).toEqual([ordinate]);
+ s.undo();
+ expect(s.state.document.version).toBe(54);
+ // Another project: only the sheet with a set moves to 55; the zone grid alone stays 54.
+ const other=fixture();
+ other.s.saveDrawingSheet({...other.inputs,dimensionSets:[{...ordinate,sketchId:other.inputs.source.sketchId}]});
+ expect(other.s.state.document.version).toBe(55);
+});
+
+it('lays out ordinate and baseline sets from their anchors and refuses unmeasurable ones',()=>{
+ const {s,inputs}=fixture();
+ const sketchId=inputs.source.sketchId;
+ const plain=layoutDrawing(s.state.document,inputs);
+ const anchor=(name:string)=>plain.anchors.find(item=>item.id===name)!.point;
+ const ordinate:DrawingDimensionSet={id:'ords',sketchId,kind:'ordinate',axis:'x',origin:'bounds:sw',anchors:['circle:first','circle:second','bounds:se'],at:[30,150]};
+ const page=layoutDrawing(s.state.document,{...inputs,dimensionSets:[ordinate]});
+ expect(page.annotationIssues).toEqual([]);
+ const labels=page.texts.filter(text=>text.angle===90).map(text=>text.text);
+ // The origin is 0; holes at 10 and 30, the right edge at 40 (the same values at any scale).
+ expect(labels).toEqual(['0','10','30','40']);
+ const leaders=page.paths.slice(plain.paths.length);
+ expect(leaders).toHaveLength(4);
+ // Each leader starts 1 mm from its point and ends on the set's line (paper Y 150).
+ const sw=anchor('bounds:sw');
+ expect(leaders[0].points).toEqual([[sw[0],sw[1]+1],[sw[0],150]]);
+ expect(leaders.every(path=>path.stroke==='annotation'&&path.points.at(-1)![1]===150)).toBe(true);
+ // Labels closer than the pitch are spread apart with jogged leaders.
+ const close=layoutDrawing(s.state.document,{...inputs,scale:'1:5',dimensionSets:[{...ordinate,anchors:['circle:first','circle:second']}]});
+ const xs=close.texts.filter(text=>text.angle===90).map(text=>text.x);
+ expect(xs[1]-xs[0]).toBeGreaterThanOrEqual(4.5-1e-9);
+ expect(close.paths.slice(-3).some(path=>path.points.length===4)).toBe(true);
+ expect(close.texts.filter(text=>text.angle===90).map(text=>text.text)).toEqual(['0','10','30']);
+
+ // Baseline along Y: one line per anchor, stacked 7 mm apart by distance, each recorded for DXF.
+ const baseline:DrawingDimensionSet={id:'base',sketchId,kind:'baseline',axis:'y',origin:'bounds:sw',anchors:['bounds:nw','circle:first'],at:[80,100]};
+ const based=layoutDrawing(s.state.document,{...inputs,dimensionSets:[baseline]});
+ expect(based.annotationIssues).toEqual([]);
+ const recorded=based.dimensions!.slice(plain.dimensions!.length);
+ expect(recorded.map(item=>[item.text,item.angle,item.measurement])).toEqual([['15',90,15],['30',90,30]]);
+ expect(recorded.map(item=>item.points[2][0])).toEqual([80,87]);
+ expect(recorded.every(item=>item.texts[0].angle===90)).toBe(true);
+ const dxf=new TextDecoder().decode(exportDrawingDxf(based,'Plate').bytes);
+ expect(dxf.match(/AcDbRotatedDimension/g)?.length).toBe(based.dimensions!.length);
+ const svg=new TextDecoder().decode(exportDrawingSvg(based,'Plate').bytes);
+ expect(svg).toContain('>30</text>');
+ expect(exportDrawingPdf(based,'Plate').bytes.length).toBeGreaterThan(1000);
+
+ // An anchor without distance along the axis, an arc-less missing anchor, another sketch: not drawn, and exports refuse.
+ for(const set of [{...baseline,anchors:['bounds:se']},{...ordinate,anchors:['circle:gone']},{...ordinate,sketchId:'elsewhere'}]){
+  const broken=layoutDrawing(s.state.document,{...inputs,dimensionSets:[set]});
+  expect(broken.annotationIssues).toEqual([set.id]);
+  expect(()=>exportDrawingPdf(broken,'Plate')).toThrow('Repair or remove unavailable drawing dimensions');
+  expect(()=>exportDrawingSvg(broken,'Plate')).toThrow('Repair or remove unavailable drawing dimensions');
+  expect(()=>exportDrawingDxf(broken,'Plate')).toThrow('Repair or remove unavailable drawing dimensions');
+ }
+ expect(spreadOrdinateCoordinates([0,1,2,20])).toEqual([-3.5,1,5.5,20]);
+ expect(spreadOrdinateCoordinates([0,10])).toEqual([0,10]);
+});
+
+it('keeps dimension sets on outline points through moves, and blocks export when a point disappears',()=>{
+ const s=createCadSession();
+ const profile={kind:'outline' as const,id:'outline',points:[[0,0],[40,0],[40,30],[15,35],[0,30]] as [number,number][]};
+ const feature=s.addSketchExtrusion(profile,{plane:'XZ',name:'Bracket section'});
+ const source=drawingSourceFor(s.state.document,feature)!;
+ const set:DrawingDimensionSet={id:'ords',sketchId:source.sketchId,kind:'ordinate',axis:'x',origin:'vertex:outline:p0',anchors:['vertex:outline:p3','vertex:outline:p1'],at:[60,160]};
+ const draft:DrawingInputs={title:'Bracket section',source,scale:'1:1',hiddenLines:false,dimensionSets:[set]};
+ const labels=(sheet:DrawingInputs)=>layoutDrawing(s.state.document,sheet).texts.filter(text=>text.angle===90).map(text=>text.text);
+ expect(labels(draft)).toEqual(['0','15','40']);
+ s.saveDrawingSheet(draft);
+ const sheet=s.state.document.drawings![0];
+ expect(s.state.document.version).toBe(55);
+ // The outline gets persistent vertex identities, as for single dimensions.
+ expect(sheet.dimensionSets![0].origin).toMatch(/^vertex:outline:(?!p0)/);
+ expect(sheet.dimensionSets![0].anchors.every(anchor=>!/:p\d$/.test(anchor))).toBe(true);
+ const moved={...profile,points:structuredClone(profile.points)};
+ moved.points[3]=[22,35];
+ s.editExtrusion(feature,{distance:10,symmetric:false,sketch:{profile:moved}});
+ expect(labels(sheet)).toEqual(['0','22','40']);
+ const removed={...moved,points:moved.points.filter((_,i)=>i!==3)};
+ s.updateSketch(source.sketchId,{profile:removed});
+ expect(layoutDrawing(s.state.document,sheet).annotationIssues).toEqual(['ords']);
+ expect(()=>exportDrawingSetPdf(s.state.document)).toThrow('Repair or remove');
+ s.undo();
+ expect(layoutDrawing(s.state.document,sheet).annotationIssues).toEqual([]);
 });

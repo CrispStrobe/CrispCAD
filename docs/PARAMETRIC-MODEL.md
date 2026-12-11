@@ -382,6 +382,43 @@ zones?:true;           // the zone grid in the margin: columns 1-6 from the left
   54 only when a sheet turns it on; Undo returns to the earlier version. Builds that predate 54
   refuse such a document.
 
+**Version 55 (2026-12-11) adds ordinate and baseline dimension sets to part drawing sheets**
+
+```ts
+// On a part drawing sheet (packages/core/src/drawing-sheet.ts), besides the older fields:
+dimensionSets?:DrawingDimensionSet[];   // 1 to 8 sets
+type DrawingDimensionSet={
+ id:string; sketchId:string;            // the sheet's sketch, as for single dimensions
+ kind:'ordinate'|'baseline';
+ axis:'x'|'y';                          // measured along paper X or paper Y of the face-on view
+ origin:string;                         // a point anchor: bounds:sw|se|nw|ne, circle:<loop>, vertex:<outline>:<vertex>
+ anchors:string[];                      // 1 to 16 point anchors, distinct, not the origin
+ at:[number,number];                    // paper mm: for x the leader ends (ordinate) or the first
+};                                      // dimension line (baseline) lie at Y, for y at X
+```
+
+- One annotation refers to several anchors at once. An ordinate set draws a leader from the origin
+  and from each anchor to the line through `at`, labelled with its signed distance from the origin
+  (the origin `0`); labels closer than 4.5 mm are spread apart with jogged leaders. A baseline set
+  draws one dimension line per anchor, stacked 7 mm apart outward from `at` by distance, from one
+  shared extension line at the origin; each line is a DXF DIMENSION entity. Values are model
+  millimetres at any scale.
+- Sets follow their anchors as single dimensions do: outline points get persistent vertex
+  identities when a sheet with a set on them is saved (as in version 18), so a moved point moves the
+  set. When an anchor no longer resolves (or no longer has a distance from the origin along the
+  axis) the set is listed in `annotationIssues`, the dialog marks it "Anchor unavailable", and PDF,
+  SVG, DXF and DWG exports are refused with "Repair or remove unavailable drawing dimensions before
+  exporting."
+- `checkDocument` accepts `dimensionSets` only on part sheets, only in version 55 documents, only as
+  a non-empty array of exactly these seven fields; set ids differ from each other and from the
+  sheet's dimension ids. A document reaches 55 only when a sheet with a set is saved (that version
+  takes precedence over every older drawing field); Undo returns to the earlier version. Builds
+  that predate 55 refuse such a document.
+- Made in the drawing dialog (**Dimension sets**) or by command:
+  `drawing dimension "sheet" ordinate|baseline x|y <origin> <anchor>… at X,Y` (terminal,
+  `cad_run_commands`, MCP `cad_drawing_sheet` with `dimensionKind` `ordinate`/`baseline` and
+  `axis`, the CLI's `run`); both write the same fields in the same order.
+
 ## Graph and errors
 
 `designGraph(doc)` derives a deterministic topological order from canonical

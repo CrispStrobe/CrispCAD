@@ -9,7 +9,8 @@
 //   drawing remove "sheet"
 //   drawing anchors "sheet"                      the dimension anchors of a part sheet
 //   drawing dimension "sheet" <kind> <from> [<to>] at X,Y
-//   drawing dimension "sheet" delete <number|id>
+//   drawing dimension "sheet" ordinate|baseline x|y <origin> <anchor> [<anchor>…] at X,Y   a dimension set (version 55)
+//   drawing dimension "sheet" delete <number|id>  | delete set <number>
 //
 // Options: title "T", scale 1:2, hidden on|off, zones on|off, number|revision|drawn-by "text"|none,
 // section x|y <mm> [jog <at> <mm>]… | section off, source <body> (part sheets), and on assembly
@@ -26,9 +27,9 @@ import type {CommandToken} from './command-arguments.js';
 import type {CadSession} from './session.js';
 import type {CadDocument} from './document.js';
 import {newId} from './document.js';
-import {assemblySectionJogLimit,drawingAnnotationLimit,drawingAssemblyAvailable,drawingScales,drawingSourceFor,drawingTitleBlockLimits,
+import {assemblySectionJogLimit,drawingAnnotationLimit,drawingAssemblyAvailable,drawingDimensionSetAnchorLimit,drawingDimensionSetKinds,drawingDimensionSetLimit,drawingScales,drawingSourceFor,drawingTitleBlockLimits,
  isAssemblyDrawingSource,resolveDrawingSource,validDrawingPosition} from './drawing-sheet.js';
-import type {DrawingAnnotation,DrawingDimensionKind,DrawingInputs,DrawingScale,DrawingSectionJog,DrawingSheet,DrawingTitleBlock} from './drawing-sheet.js';
+import type {DrawingAnnotation,DrawingDimensionKind,DrawingDimensionSet,DrawingDimensionSetKind,DrawingInputs,DrawingScale,DrawingSectionJog,DrawingSheet,DrawingTitleBlock} from './drawing-sheet.js';
 import type {FeatureScalar} from './features.js';
 import type {DrawingGdtCommand,DrawingGdtHost} from './drawing-gdt-commands.js';
 
@@ -53,7 +54,7 @@ interface SheetForm {
  section?:{axis:'u'|'v';position:FeatureScalar;jogs:DrawingSectionJog[]};
  assembly:boolean; featureId?:string;
  partsList:boolean; exact:boolean; auto:boolean; explode?:{view:string;factor:number};
- annotations:DrawingAnnotation[];
+ annotations:DrawingAnnotation[]; dimensionSets:DrawingDimensionSet[];
  rest:Pick<DrawingInputs,'edgeDimensions'|'curveDimensions'|'datums'|'tolerances'>;
 }
 
@@ -63,7 +64,7 @@ function formOf(sheet:DrawingSheet):SheetForm{
   ...(section?{section:{axis:section.axis,position:section.position,jogs:section.jog?[section.jog,...section.additionalJogs??[]]:[]}}:{}),
   assembly:isAssemblyDrawingSource(sheet.source),...(isAssemblyDrawingSource(sheet.source)?{}:{featureId:sheet.source.featureId}),
   partsList:!!sheet.partsList,exact:!!sheet.exactEdges,auto:!!sheet.autoDimensions,...(sheet.explode?{explode:{...sheet.explode}}:{}),
-  annotations:structuredClone(sheet.annotations??[]),
+  annotations:structuredClone(sheet.annotations??[]),dimensionSets:structuredClone(sheet.dimensionSets??[]),
   rest:structuredClone({edgeDimensions:sheet.edgeDimensions,curveDimensions:sheet.curveDimensions,datums:sheet.datums,tolerances:sheet.tolerances})};
 }
 
@@ -89,7 +90,8 @@ function inputsOf(doc:CadDocument,form:SheetForm):DrawingInputs{
  }
  const ref=form.featureId?drawingSourceFor(doc,form.featureId):undefined;
  if(!ref||!resolveDrawingSource(doc,ref))throw new Error(t('Drawing source unavailable. Choose another sketch extrusion.'));
- return {...settings,source:ref,...cuttingPlane,...(form.annotations.length?{annotations:form.annotations}:{})};
+ return {...settings,source:ref,...cuttingPlane,...(form.annotations.length?{annotations:form.annotations}:{}),
+  ...(form.dimensionSets.length?{dimensionSets:form.dimensionSets}:{})};
 }
 
 /** The saved sheet a command names, by id or title. */
@@ -140,6 +142,8 @@ function describeSheet(doc:CadDocument,sheet:DrawingSheet):string[]{
  }
  for(const [i,item] of (sheet.annotations??[]).entries())
   lines.push(`  ${t`Dimension ${i+1}`} · ${item.kind} ${item.from}${item.to?' '+item.to:''} ${t('at')} ${num(item.at[0])},${num(item.at[1])}  ${item.id}`);
+ for(const [i,item] of (sheet.dimensionSets??[]).entries())
+  lines.push(`  ${t`Dimension set ${i+1}`} · ${item.kind} ${item.axis} ${item.origin} ${item.anchors.join(' ')} ${t('at')} ${num(item.at[0])},${num(item.at[1])}  ${item.id}`);
  return lines;
 }
 export function listDrawingSheets(doc:CadDocument):string{
@@ -238,13 +242,50 @@ function applyOptions(doc:CadDocument,form:SheetForm,tokens:readonly CommandToke
  return canonical;
 }
 
-const usage=()=>new Error(t('Usage: drawing [list] | drawing "sheet" | drawing new assembly|<body> [options] | drawing set "sheet" [options] | drawing remove "sheet" | drawing anchors "sheet" | drawing dimension "sheet" <kind> <from> [<to>] at X,Y | drawing dimension "sheet" delete <number|id>'));
+const usage=()=>new Error(t('Usage: drawing [list] | drawing "sheet" | drawing new assembly|<body> [options] | drawing set "sheet" [options] | drawing remove "sheet" | drawing anchors "sheet" | drawing dimension "sheet" <kind> <from> [<to>] at X,Y | drawing dimension "sheet" ordinate|baseline x|y <origin> <anchor> [<anchor>…] at X,Y | drawing dimension "sheet" delete <number|id> | drawing dimension "sheet" delete set <number>'));
+/** The dialog's message when a dimension set does not lay out. */
+export const dimensionSetRefusal=()=>t('Choose point anchors, each at a measurable distance from the origin along the set axis.');
+/** `at X,Y` closing a dimension command: the position, checked as the dialog checks it. */
+function paperPosition(words:readonly CommandToken[]):{at:[number,number];atIndex:number}{
+ const atIndex=words.findIndex(token=>!token.quoted&&token.value.toLowerCase()==='at');
+ if(atIndex<0)throw new Error(t('Give the position on the sheet as at X,Y in paper millimetres.'));
+ const parts=(words[atIndex+1]?.value??'').split(',');
+ if(parts.length!==2||atIndex+2!==words.length)throw new Error(t('Give the position on the sheet as at X,Y in paper millimetres.'));
+ const at:[number,number]=[commandNumber(parts[0]),commandNumber(parts[1])];
+ if(!validDrawingPosition(...at))throw new Error(t('Pick a position inside the drawing area.'));
+ return {at,atIndex};
+}
 const needsHost=()=>new Error(t('Saving a drawing sheet lays it out first, as the drawing dialog does; run it in the editor, over MCP or in the CLI.'));
 
 /** Lays the sheet out (the dialog's preview); throws what the preview would show instead. */
 async function layOut(host:DrawingGdtHost|undefined,doc:CadDocument,sheet:DrawingInputs,signal?:AbortSignal){
  if(!host?.layout)throw needsHost();
  return host.layout(doc,sheet,signal);
+}
+
+/** `ordinate|baseline x|y <origin> <anchor>… at X,Y`: a dimension set, as the dialog adds it. */
+function dimensionSetCommand(sheet:DrawingSheet,form:SheetForm,kind:DrawingDimensionSetKind,words:readonly CommandToken[]):DrawingGdtCommand{
+ const axis=words[0]?.value.toLowerCase();
+ if(axis!=='x'&&axis!=='y')throw new Error(t`Give the set axis after ${kind}: x (along the sheet) or y (up the sheet).`);
+ const {at,atIndex}=paperPosition(words);
+ const [origin,...anchors]=words.slice(1,atIndex).map(token=>token.value);
+ if(!origin||!anchors.length)throw new Error(t('Give the origin anchor and at least one anchor to measure; drawing anchors "sheet" lists them.'));
+ if(anchors.length>drawingDimensionSetAnchorLimit)throw new Error(t`A dimension set measures at most ${drawingDimensionSetAnchorLimit} anchors.`);
+ if(new Set([origin,...anchors]).size!==anchors.length+1)throw new Error(t('Give each anchor once, and not the origin again.'));
+ if(form.dimensionSets.length>=drawingDimensionSetLimit)throw new Error(t`A sheet holds at most ${drawingDimensionSetLimit} dimension sets.`);
+ const source=sheet.source as Exclude<DrawingSheet['source'],{kind:'assembly'}>;
+ // The dialog's key order: id, sketchId, kind, axis, origin, anchors, at.
+ const set:DrawingDimensionSet={id:newId(),sketchId:source.sketchId,kind,axis,origin,anchors,at};
+ form.dimensionSets.push(set);
+ const line=`drawing dimension ${quote(sheet.id)} ${kind} ${axis} ${[origin,...anchors].map(quote).join(' ')} at ${num(at[0])},${num(at[1])}`;
+ return {invocation:line,edits:true,async:true,run:async(s,host,signal,record)=>{
+  const before=s.state.revision,inputs=inputsOf(s.state.document,form);
+  const laid=await layOut(host,s.state.document,inputs,signal);
+  if(s.state.revision!==before)throw new Error(t('The model changed while the sheet was laid out. Run the command again.'));
+  if(laid.annotationIssues.includes(set.id))throw new Error(dimensionSetRefusal());
+  (record??((_line,commit)=>commit()))(line,()=>s.saveDrawingSheet(inputs,sheet.id));
+  return t`Dimension set ${form.dimensionSets.length} on ${sheet.title}.`;
+ }};
 }
 
 export function parseDrawingSheetCommand(session:CadSession,tail:string):DrawingGdtCommand{
@@ -271,22 +312,29 @@ export function parseDrawingSheetCommand(session:CadSession,tail:string):Drawing
   if(isAssemblyDrawingSource(sheet.source))throw new Error(t`${sheet.title} is an assembly sheet: its dimensions are placed on edges in the drawing dialog.`);
   const words=tokens.slice(2),form=formOf(sheet);
   if(words[0]&&!words[0].quoted&&words[0].value.toLowerCase()==='delete'){
-   if(words.length!==2)throw usage();
-   const key=words[1].value,index=/^\d+$/.test(key)?Number(key)-1:form.annotations.findIndex(item=>item.id===key),found=form.annotations[index];
+   const setWord=words.length===3&&!words[1].quoted&&words[1].value.toLowerCase()==='set';
+   if(words.length!==2&&!setWord)throw usage();
+   const key=words[words.length-1].value,setIndex=setWord?(/^\d+$/.test(key)?Number(key)-1:-1):form.dimensionSets.findIndex(item=>item.id===key);
+   if(setWord||setIndex>=0){
+    const found=form.dimensionSets[setIndex];
+    if(!found)throw new Error(t`${sheet.title} has no dimension set ${key}.`);
+    form.dimensionSets.splice(setIndex,1);
+    return {invocation:`drawing dimension ${quote(sheet.id)} delete ${quote(found.id)}`,edits:true,run:s=>{
+     s.saveDrawingSheet(inputsOf(s.state.document,form),sheet.id);return t`Removed dimension set ${setIndex+1} from ${sheet.title}.`;
+    }};
+   }
+   const index=/^\d+$/.test(key)?Number(key)-1:form.annotations.findIndex(item=>item.id===key),found=form.annotations[index];
    if(!found)throw new Error(t`${sheet.title} has no dimension ${key}.`);
    form.annotations.splice(index,1);
    return {invocation:`drawing dimension ${quote(sheet.id)} delete ${quote(found.id)}`,edits:true,run:s=>{
     s.saveDrawingSheet(inputsOf(s.state.document,form),sheet.id);return t`Removed dimension ${index+1} from ${sheet.title}.`;
    }};
   }
+  const setKind=words[0]?.value.toLowerCase() as DrawingDimensionSetKind;
+  if(drawingDimensionSetKinds.includes(setKind))return dimensionSetCommand(sheet,form,setKind,words.slice(1));
   const kind=words[0]?.value.toLowerCase() as DrawingDimensionKind;
-  if(!dimensionKinds.includes(kind))throw new Error(t`Choose a dimension type: ${dimensionKinds.join(', ')}`);
-  const atIndex=words.findIndex(token=>!token.quoted&&token.value.toLowerCase()==='at');
-  if(atIndex<0)throw new Error(t('Give the position on the sheet as at X,Y in paper millimetres.'));
-  const parts=(words[atIndex+1]?.value??'').split(',');
-  if(parts.length!==2||atIndex+2!==words.length)throw new Error(t('Give the position on the sheet as at X,Y in paper millimetres.'));
-  const at:[number,number]=[commandNumber(parts[0]),commandNumber(parts[1])];
-  if(!validDrawingPosition(...at))throw new Error(t('Pick a position inside the drawing area.'));
+  if(!dimensionKinds.includes(kind))throw new Error(t`Choose a dimension type: ${[...dimensionKinds,...drawingDimensionSetKinds].join(', ')}`);
+  const {at,atIndex}=paperPosition(words);
   const single=kind==='diameter'||kind==='radius'||kind==='arc-length',anchors=words.slice(1,atIndex).map(token=>token.value);
   if(anchors.length!==(single?1:2))throw new Error(single?t('Give one anchor (a circle or an arc); drawing anchors "sheet" lists them.'):t('Give two anchors; drawing anchors "sheet" lists them.'));
   if(form.annotations.length>=drawingAnnotationLimit)throw new Error(t`A sheet holds at most ${drawingAnnotationLimit} dimensions.`);
@@ -314,7 +362,7 @@ export function parseDrawingSheetCommand(session:CadSession,tail:string):Drawing
    const sketch=featureId?doc.sketches?.[drawingSourceFor(doc,featureId)!.sketchId]:undefined;
    // The dialog's defaults for a new sheet.
    form={title:(assembly?doc.title:sketch?.name??t('Drawing sheet')).trim().slice(0,80),scale:assembly?'1:2':'1:1',hiddenLines:true,zones:false,titleBlock:{},
-    assembly,...(featureId?{featureId}:{}),partsList:false,exact:false,auto:true,annotations:[],rest:{}};
+    assembly,...(featureId?{featureId}:{}),partsList:false,exact:false,auto:true,annotations:[],dimensionSets:[],rest:{}};
    if(!form.title)form.title=t('Drawing sheet');
    canonicalHead=`drawing new ${assembly?'assembly':quote(featureId!)}`;
   }else{

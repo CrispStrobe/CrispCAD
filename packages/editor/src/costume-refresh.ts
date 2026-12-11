@@ -63,7 +63,7 @@ export async function prepareArtworkSketchRefresh(session:CadSession,evaluate:(d
    throw new Error(t('The CAD design changed. Preview the sketch update again.'));
  };
  const used=dependentBodies(document,id);
- if(document.drawings?.some(sheet=>sheet.annotations?.some(note=>note.sketchId===id)||
+ if(document.drawings?.some(sheet=>sheet.annotations?.some(note=>note.sketchId===id)||sheet.dimensionSets?.some(set=>set.sketchId===id)||
      sheet.edgeDimensions?.some(note=>used.has(note.bodyId))||sheet.curveDimensions?.some(note=>
       used.has(note.bodyId)||typeof note.source==='object'&&note.source.sketchId===id)))
   throw new Error(t('This sketch has drawing dimensions. Add the artwork as a new sketch.'));

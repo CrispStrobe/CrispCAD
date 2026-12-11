@@ -5,6 +5,7 @@ import type {AssemblyProjection} from './assembly-drawing.js';
 import type {CadFile} from './index.js';
 import {mountAssemblyEdgeControls} from './assembly-edge-controls.js';
 import {mountDrawingGdtControls} from './drawing-gdt-controls.js';
+import {mountDrawingSetControls} from './drawing-set-controls.js';
 import {layoutDrawingPages} from './drawing-layout.js';
 import type {DrawingLayout} from './drawing-layout.js';
 import {drawingArcPoints,placeDrawingAnnotation} from './drawing-annotation.js';
@@ -205,11 +206,13 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
     };
    }
    const annotations=structuredClone(saved?.annotations??[]),edgeDimensions=structuredClone(saved?.edgeDimensions??[]);
+   const dimensionSets=structuredClone(saved?.dimensionSets??[]);
    const curveDimensions=structuredClone(saved?.curveDimensions??[]);
    const datums=structuredClone(saved?.datums??[]),tolerances=structuredClone(saved?.tolerances??[]);
    const edgePanel=element('details');edgePanel.className='drawing-dimensions';
    const gdtPanel=element('details');gdtPanel.className='drawing-dimensions drawing-gdt';
    const dimensions=element('details');dimensions.className='drawing-dimensions';
+   const setPanel=element('details');
    dimensions.append(element('summary',t('Drawing dimensions')));
    const labels:Record<DrawingDimensionKind,string>={
     'linear-x':t('Horizontal dimension'),'linear-y':t('Vertical dimension'),
@@ -229,6 +232,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
    const add=element('button',t('Add dimension'));
    const list=element('ul');list.className='drawing-dimension-list';
    dimensions.append(pick,add,list);form.append(assembly?edgePanel:dimensions);
+   if(!assembly)form.append(setPanel);
    if(assembly)form.append(gdtPanel);
    const heading=element('header');
    const close=element('button','×');close.setAttribute('aria-label',t('Close drawing'));
@@ -321,7 +325,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
     const ref=drawingSourceFor(current,source.value);
     if(!ref)throw new Error(t('Drawing source unavailable. Choose another sketch extrusion.'));
     return {...settings,source:ref,...cuttingPlane,
-     ...(annotations.length?{annotations}:{})};
+     ...(annotations.length?{annotations}:{}),...(dimensionSets.length?{dimensionSets}:{})};
    };
    let layout:DrawingLayout|undefined,pages:DrawingLayout[]=[];
    const showPreview=()=>{
@@ -447,8 +451,9 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
       void projectAssembly([draft],{exact:exactInput.checked}).then(projection=>{if(active()&&projection)show(draft,projection);}).catch(error=>{if(active())report(error);});
      }else show(draft);
     }catch(error){report(error);}
-    if(!assembly)refreshDimensions();
+    if(!assembly){refreshDimensions();setControls?.refresh();}
     if(!layout&&picking)setPicking(false);
+    if(!layout)setControls?.stop();
    };
    kind.onchange=refreshDimensions;
    from.onchange=to.onchange=dimensions.ontoggle=highlightAnchors;
@@ -481,11 +486,12 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
     else render();
    };
    preview.onpointerup=event=>{
-    if(!picking||!layout||event.button!==0)return;
+    if(!(picking||setControls?.picking)||!layout||event.button!==0)return;
     const matrix=preview.querySelector('svg')?.getScreenCTM();
     if(!matrix)return;
     const point=new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());
     const x=Number(point.x.toFixed(2)),y=Number((layout.height-point.y).toFixed(2));
+    if(setControls?.picking){setControls.pickAt(x,y);return;}
     if(!validDrawingPosition(x,y)){
      status.textContent=t('Pick a position inside the drawing area.');
      return;
@@ -540,6 +546,8 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
    const gdtControls=assembly?mountDrawingGdtControls(gdtPanel,preview,status,datums,tolerances,
     ()=>session.state.document,()=>layout,()=>{previewPage.value='0';showPreview();},render):undefined;
    if(options.gdt)gdtControls?.begin(options.gdt);
+   const setControls=assembly?undefined:mountDrawingSetControls(setPanel,preview,status,dimensionSets,()=>layout,
+    ()=>{const ref=drawingSourceFor(session.state.document,source.value);return ref?.sketchId;},render);
    setPicking(false);refresh();dialog.showModal();
    // Opened to export: the export controls in view.
    if(exportFocus&&onExport){dxfVersion.scrollIntoView({block:'nearest'});pdf.focus({preventScroll:true});}

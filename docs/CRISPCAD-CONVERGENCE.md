@@ -1798,8 +1798,23 @@ upstream's `importDxf.test.ts` and `dxfBinary.test.ts`), `tests/sketch-dxf.test.
   `zones` on the MCP tool `cad_drawing` and `--zones` on the CLI verb `drawing` (for one rendering),
   `drawingZoneAt` for a point's zone. `tests/drawing-sheet.test.ts`, the `ipad` walkthrough in
   `tests/browser/drawing-sheet.spec.ts`, and `verify:brickwright`'s version 54 case.
-- **Not yet:** upstream's ordinate and baseline dimension sets (same commit). They need a new kind
-  of sheet annotation that refers to several anchors at once; the next drawing task.
+- **Ordinate and baseline dimension sets** (same upstream commit, `drawingDimensionSets.ts`; done
+  2026-12-11, document version 55): a part sheet's `dimensionSets`, a new sheet annotation that
+  refers to several anchors at once (an origin and up to 16 point anchors, one paper axis, a place on
+  the sheet). Ordinate sets label each leader with its distance from the origin and spread close
+  labels with jogged leaders (upstream's `spreadOrdinateCoords`, ported with its MIT header as
+  `packages/editor/src/drawing-ordinate-spread.ts`); baseline sets stack one dimension line per
+  anchor from a shared origin extension line (DXF DIMENSION entities). Drawn in the preview, PDF,
+  SVG, DXF and DWG; sets follow their anchors and block export when one disappears, as single
+  dimensions do. **Dimension sets** in the drawing dialog (pick type, axis, origin, a 44 px checkbox
+  per anchor, type or tap the place; edit and remove in its list), and
+  `drawing dimension "sheet" ordinate|baseline x|y <origin> <anchor>… at X,Y` /
+  `delete set <n>` in the command layer (terminal, `cad_run_commands`, MCP `cad_drawing_sheet`, CLI
+  `run`), which saves the dialog's fields byte for byte. Assembly sheets have no sets (their
+  dimensions are placed on projected edges). Tests: `tests/drawing-sheet.test.ts` (version gating,
+  layout, follow and refusal, exports), `tests/drawing-sheet-commands.test.ts` (command, MCP, CLI,
+  parity), `tests/browser/drawing-dimension-sets.spec.ts` (`ipad`), `verify:brickwright`'s version
+  55 case.
 
 #### Smaller tools (Phase 6.5, document version 49). **Done 2026-11-27**
 
@@ -2576,9 +2591,10 @@ tolerances (`cad_drawing_gdt`) without the GUI, but not created or edited. The r
 and the MCP tool `cad_drawing_sheet` (a thin wrapper over it) cover title, scale, hidden lines,
 zone grid, title block, section with jogs, and on assembly sheets parts list, exact edges,
 automatic dimensions and exploded view; on part sheets the dialog's six dimension kinds by anchor
-id. `packages/core/src/drawing-sheet-commands.ts` builds the saved sheet as the dialog's `read()`
-does (same fields and key order, no others; the dialog's defaults for a new sheet) and saves it
-with `session.saveDrawingSheet`, so validation and the document version (no new version; 54 with
+id and (2026-12-11, version 55) ordinate and baseline dimension sets.
+`packages/core/src/drawing-sheet-commands.ts` builds the saved sheet as the dialog's `read()` does
+(same fields and key order, no others; the dialog's defaults for a new sheet) and saves it with
+`session.saveDrawingSheet`, so validation and the document version (55 with dimension sets, 54 with
 zones, 48 with exact edges, …) are the dialog's. It shares the `datum`/`tolerance` dispatch and
 host: `DrawingGdtHost.layout` (new, optional; `createDrawingGdtHost` provides it in the editor and
 the MCP host) lays the sheet out first, so a sheet the dialog would not let you save (does not
