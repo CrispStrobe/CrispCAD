@@ -2512,6 +2512,21 @@ rest; an entry's optional `toolbar`, `short` and `hint` say where and how it app
 command added to the definition reaches every host's menus; `tests/editor-menu.test.ts` checks
 the generated Swift table is current.
 
+### Layerling project import (2026-12-11)
+
+Layerling (`.lyl`) projects import as one history step through `File › Import layerling project…`,
+`import lyl`, `cad_import_lyl` and the CLI. The reader (`packages/geometry/src/lyl/`) is clean-room
+BSD-3-Clause code written from layerling's published format description at `1ddfbe1b`, with the
+node field names observed as data in files saved by the public app; no layerling (AGPL) code was
+read. No new persisted form or document version: objects become primitives, shape generators,
+solid/hole unions, assembly groups (version 50, existing) and meshes; hidden objects use the
+existing `assembly.suppressed` (the session's `insert` gained a `keepSuppressed` option so a paste
+is unchanged). Everything else is listed in the report by kind. Checked against layerling's own
+STL/3MF exports of the same designs: bounding boxes agree exactly for every mapped shape (turned,
+lifted, on faces, in a turned group with a hole, an imported STL), volumes within tessellation
+(≤ 1.2 %). No `.lyl` export: the node schema is not specified, so a valid file cannot be checked.
+Details, limits and coverage: [LYL-IMPORT.md](LYL-IMPORT.md).
+
 ### IGES import as exact bodies (2026-12-10)
 
 IGES files import as exact bodies through the same path as STEP, with no new persisted form and

@@ -199,7 +199,7 @@ export interface CadSessionOptions {
   kernels?: readonly KernelIdentity[];
 }
 /** Copy a validated fragment into a draft with fresh ids (paste, library insert, standard parts). */
-function insertFragment(d:CadDocument,source:CadDocument,placeRoot:(root:SolidNode)=>void,mergeOffset?:[number,number,number]):string[]{
+function insertFragment(d:CadDocument,source:CadDocument,placeRoot:(root:SolidNode)=>void,mergeOffset?:[number,number,number],keepSuppressed=false):string[]{
  const ids = new Map(Object.keys(source.nodes).map(id => [id, newId()]));
 
         if(Math.max(d.version,source.version)>=5){assertProvenanceUpgrade(d);assertProvenanceUpgrade(source);}
@@ -229,6 +229,11 @@ function insertFragment(d:CadDocument,source:CadDocument,placeRoot:(root:SolidNo
         if(source.assembly?.mates?.length){
           const a=d.assembly??{version:1 as const};
           d.assembly={...a,mates:[...(a.mates??[]),...copiedMates(source.assembly.mates,ids,newId)]};
+        }
+        // Suppressed bodies stay suppressed only when the caller asks (a file import); a paste brings them in.
+        if(keepSuppressed&&source.assembly?.suppressed?.length){
+          const a=d.assembly??{version:1 as const};
+          d.assembly={...a,suppressed:[...(a.suppressed??[]),...source.assembly.suppressed.map(m=>ids.get(m)!)]};
         }
         
  return roots;
@@ -964,10 +969,10 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       commit('Recompute exact features',d=>{for(const {id,display} of displays)attachExactDisplay(d,id,display);});
     },
     fragment(ids:readonly string[]=selection){return selectionFragment(document,ids);},
-    insert(fragment: CadDocument, offset: [number, number, number] = [0, 0, 0],options:{mergeParameters?:boolean;label?:string}={}) {
+    insert(fragment: CadDocument, offset: [number, number, number] = [0, 0, 0],options:{mergeParameters?:boolean;label?:string;keepSuppressed?:boolean}={}) {
       const source = validateDocument(fragment);
       if(source.parametric&&!options.mergeParameters)throw new Error(t('Enable parameter namespace merging when inserting a parametric model'));
-      commit(options.label??'Add shape', d => insertFragment(d,source,root=>{root.transform.position = root.transform.position.map((v, i) => v + offset[i]) as [number, number, number];},options.mergeParameters?offset:undefined));
+      commit(options.label??'Add shape', d => insertFragment(d,source,root=>{root.transform.position = root.transform.position.map((v, i) => v + offset[i]) as [number, number, number];},options.mergeParameters?offset:undefined,options.keepSuppressed));
     },
     /** Standard parts (fasteners.ts) placed by world transforms, in one Undo step. Each fragment
      * root gets `transform` composed with its own. Returns the new root ids. */

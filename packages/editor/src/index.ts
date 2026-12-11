@@ -17,7 +17,7 @@ import { runParameterSweep,sweepVariant,applySweepValues,diffRevisions,isKernelC
 import { describeHole,drawingAssemblyAvailable,isAssemblyDrawingSource,constructionInputs, createCadSession, createDocument, identityTransform, newId, parseDocument, defaultPartPhysics,defaultGenerator,generatorFields,validateDocument,serializeDocument,designGraph,evaluateParameters,compileCode,hasModelAttribution,isCube,screwTipStyles,screwTipParameters,redesignScrew } from '@brickwright/cad-core';
 import type { CadDocument, CadSession, DrawingInputs, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
 import {configuredDocument,createPlanetaryDocument,explodeOffsets,explodedExactDrawing} from '@brickwright/cad-core';
-import { assemblyCutJogs,meshFileFragment } from '@brickwright/cad-geometry';
+import { assemblyCutJogs,meshFileFragment,lylImport,formatLylReport,LYL_LIMITS_DESKTOP,LYL_LIMITS_TABLET } from '@brickwright/cad-geometry';
 import {inspectMaterials,printableBodies} from '@brickwright/cad-core';
 import {importStep} from './step-import.js';
 import type { AssemblyCut,AssemblySection,GeometryResult } from '@brickwright/cad-geometry';
@@ -68,6 +68,7 @@ import {editorToolbarMenu,resolveEditorMenu} from './editor-menu.js';
 import type {EditorMenuItem,EditorToolbarMenu} from './editor-menu.js';
 import {mountExactActivity} from './exact-activity.js';
 import type {ExactLimits} from '@brickwright/cad-exact/limits';
+import {resolveExactLimits} from '@brickwright/cad-exact/limits';
 import {mountCommandPalette} from './command-palette.js';
 import { mountParametersPanel, propertyLabels } from './parameters-panel.js';
 import {solveOutlinePoints} from './outline-constraint-solve.js';
@@ -111,7 +112,7 @@ export interface CadEditorOptions {
    * (`accept` '.step,.stp'), or purpose 'kcad-script' for Import kernelCAD script (`accept` '.ts,.js': a
    * .kcad.ts or .kcad.js file); without it the chooser offers STL and STEP.
    */
-  requestImport?:(request?:{accept:string;purpose:'exact-step'|'exact-iges'|'kcad-script'})=>Promise<{name:string;bytes:Uint8Array}|null>;
+  requestImport?:(request?:{accept:string;purpose:'exact-step'|'exact-iges'|'kcad-script'|'lyl-project'})=>Promise<{name:string;bytes:Uint8Array}|null>;
   onCommandStateChange?:(state:CadCommandState)=>void;
   wasmURL: string;
   session?: CadSession;
@@ -136,7 +137,7 @@ export interface CadEditorOptions {
 export interface CadCommandState {canUndo:boolean;canRedo:boolean;hasSelection:boolean;canDelete:boolean;canCombine:boolean;canExport:boolean;hasBodies:boolean;ready:boolean}
 /** The sheet that datums and tolerance frames go on from the menu: the first exact assembly sheet. */
 function exactDrawingSheet(doc:CadDocument){return doc.drawings?.find(sheet=>sheet.exactEdges===true&&isAssemblyDrawingSource(sheet.source));}
-export type CadCommand='new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-kcad'|'export'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'objects'|'properties'|'drop'|'parameters'|'shapes'|'sketch'|'sketch-path'|'revolve'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance';
+export type CadCommand='new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-lyl'|'import-kcad'|'export'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'objects'|'properties'|'drop'|'parameters'|'shapes'|'sketch'|'sketch-path'|'revolve'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance';
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag); element.className = className; if (text !== undefined) element.textContent = text; return element;
 }
@@ -462,7 +463,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const openCodeWorkspace=()=>codePanel.openWorkspace(session.state.selection.length===1&&session.state.document.nodes[session.state.selection[0]]?.kind==='code'?session.state.selection[0]:undefined);
   const terminalToggle=button('Terminal',()=>terminal.toggle(),status,'panel-toggle');
   terminalToggle.title=t('CAD terminal (Ctrl/⌘+`)');terminalToggle.setAttribute('aria-keyshortcuts','Control+Backquote Meta+Backquote');
-  const terminal=mountTerminalPanel(shell,session,{executeEditorCommand:executeCommand,openCodeWorkspace,storage:options.workspaceStorage,exact:exactEdits,manufacturing:manufacturingHost,materials:materialsHost,blends:blendsHost,assembly:assemblyHost,drawing:drawingHost,section:sectionHost,measure:measureHost,saveFile:async file=>{if(!options.onExport)throw new Error(t('This host has not provided file export'));await options.onExport({name:file.name,bytes:new TextEncoder().encode(file.text),mime:file.mime});},pickStepFile:()=>pickExactStep(),pickIgesFile:()=>pickExactIges(),afterStepImport:ids=>afterExactImport(ids),pickPoint:(done,plane)=>viewport.pickDraftPoint(done,plane),focusCanvas:()=>viewport.canvas.focus({preventScroll:true}),onVisibilityChange:visible=>terminalToggle.setAttribute('aria-pressed',String(visible))});
+  const terminal=mountTerminalPanel(shell,session,{executeEditorCommand:executeCommand,importLyl:()=>chooseLylImport(),openCodeWorkspace,storage:options.workspaceStorage,exact:exactEdits,manufacturing:manufacturingHost,materials:materialsHost,blends:blendsHost,assembly:assemblyHost,drawing:drawingHost,section:sectionHost,measure:measureHost,saveFile:async file=>{if(!options.onExport)throw new Error(t('This host has not provided file export'));await options.onExport({name:file.name,bytes:new TextEncoder().encode(file.text),mime:file.mime});},pickStepFile:()=>pickExactStep(),pickIgesFile:()=>pickExactIges(),afterStepImport:ids=>afterExactImport(ids),pickPoint:(done,plane)=>viewport.pickDraftPoint(done,plane),focusCanvas:()=>viewport.canvas.focus({preventScroll:true}),onVisibilityChange:visible=>terminalToggle.setAttribute('aria-pressed',String(visible))});
   button('Code',()=>codePanel.open(session.state.selection.length===1&&session.state.document.nodes[session.state.selection[0]]?.kind==='code'?session.state.selection[0]:undefined),toolbar,'compact-icon').title=t('Code an object');
   const parametersButton=button('Parameters',()=>parametersPanel.open(),toolbar,'compact-icon');parametersButton.title=t('Model parameters and formulas');
   if(options.headerContent){options.headerContent.classList.add('host-actions');designBar.append(options.headerContent);}
@@ -603,6 +604,33 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     const done=await runIgesImport(session,exactEdits,file);
     message.textContent=done.output.split('\n')[0];
     await afterExactImport(done.ids);
+  }
+  // Layerling projects (.lyl): the current state's objects in one step, at their own place. The
+  // device's limits follow the exact limits: tablet unless the host chose desktop ones.
+  const lylLimits=resolveExactLimits(options.exactLimits).maxStepImportBytes>4*1048576?LYL_LIMITS_DESKTOP:LYL_LIMITS_TABLET;
+  const lylInput=el('input');lylInput.type='file';lylInput.accept='.lyl,.skf';lylInput.hidden=true;lylInput.setAttribute('aria-label',t('Import layerling project'));shell.append(lylInput);
+  let lylChoice:((file:{name:string;bytes:Uint8Array}|undefined)=>void)|undefined;
+  lylInput.onchange=()=>{const file=lylInput.files?.[0];lylInput.value='';const done=lylChoice;lylChoice=undefined;if(!done)return;if(!file){done(undefined);return;}
+    if(file.size>lylLimits.maxFileBytes){done(undefined);run(()=>{throw new Error(t`The .lyl file is larger than ${Math.floor(lylLimits.maxFileBytes/1048576)} MiB.`);});return;}
+    void file.arrayBuffer().then(buffer=>done({name:file.name,bytes:new Uint8Array(buffer)}),()=>done(undefined));};
+  lylInput.addEventListener('cancel',()=>{const done=lylChoice;lylChoice=undefined;done?.(undefined);});
+  async function pickLyl():Promise<{name:string;bytes:Uint8Array}|undefined>{
+    if(options.requestImport){const file=await options.requestImport({accept:'.lyl,.skf',purpose:'lyl-project'});if(file&&!/\.(lyl|skf)$/i.test(file.name))throw new Error(t('Import layerling project accepts .lyl and .skf files.'));return file??undefined;}
+    lylChoice?.(undefined);
+    return new Promise(resolve=>{lylChoice=resolve;lylInput.click();});
+  }
+  /** Chooses and imports a layerling project; returns the import report (undefined: cancelled). */
+  async function chooseLylImport():Promise<string|undefined>{
+    const file=await pickLyl();if(!file)return undefined;
+    const expected=session.state.revision,{fragment,report}=lylImport(file.name,file.bytes,{limits:lylLimits,generated:(recipe,title)=>createPresetDocument(recipe.preset,title,{recipe})});
+    await client.evaluate(fragment);
+    if(disposed)return undefined;
+    if(session.state.revision!==expected)throw new Error(t('The model changed while importing. Try importing again.'));
+    const before=new Set(session.state.document.roots);
+    session.insert(fragment,[0,0,0],{label:'Import layerling project',keepSuppressed:true});
+    const output=formatLylReport(report);message.textContent=output.split('\n').join(' ');
+    await afterExactImport(session.state.document.roots.filter(id=>!before.has(id)));
+    return output;
   }
   async function afterExactImport(ids:readonly string[]){await whenIdle();session.select([...ids]);viewport.frame(undefined,true);viewport.canvas.focus({preventScroll:true});}
   async function importExactStep(){
@@ -1103,7 +1131,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   async function executeCommand(command:CadCommand){
     switch(command){
       case 'terminal':terminal.toggle();break;case 'code-workspace':openCodeWorkspace();break;
-      case 'new':await newProject();break;case 'open':await chooseOpen();break;case 'save':await deliver('bcad');break;case 'import':await chooseImport();break;case 'import-step':await importExactStep();break;case 'import-iges':await importExactIges();break;case 'import-kcad':await chooseKcadImport();break;case 'export':if(exportButton.disabled)throw new Error(t('Build a solid before exporting'));showExport();break;case 'printability':if(printabilityButton.disabled)throw new Error(t('Build a solid before checking printability'));printabilityPanel.open();break;case 'manufacturing':if(manufacturingButton.disabled)throw new Error(t('Build a solid before checking for manufacturing'));manufacturingPanel.open();break;
+      case 'new':await newProject();break;case 'open':await chooseOpen();break;case 'save':await deliver('bcad');break;case 'import':await chooseImport();break;case 'import-step':await importExactStep();break;case 'import-iges':await importExactIges();break;case 'import-lyl':await chooseLylImport();break;case 'import-kcad':await chooseKcadImport();break;case 'export':if(exportButton.disabled)throw new Error(t('Build a solid before exporting'));showExport();break;case 'printability':if(printabilityButton.disabled)throw new Error(t('Build a solid before checking printability'));printabilityPanel.open();break;case 'manufacturing':if(manufacturingButton.disabled)throw new Error(t('Build a solid before checking for manufacturing'));manufacturingPanel.open();break;
       case 'undo':session.undo();break;case 'redo':session.redo();break;case 'cut':await copySelection(true);break;case 'copy':await copySelection();break;case 'paste':await pasteSelection();break;case 'duplicate':session.duplicate();break;case 'delete':session.remove();break;
       case 'select-all':session.select(session.state.document.roots);break;case 'deselect':session.select([]);break;
       case 'select':setMode('select');break;case 'move':setMode('translate');break;case 'rotate':setMode('rotate');break;case 'scale':setMode('scale');break;
@@ -1155,7 +1183,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       case 'hole':fasteningPanel.openHole();break;case 'standard-part':fasteningPanel.openPart();break;case 'fasten':fasteningPanel.openFasten();break;
       default:throw new Error(t('Unknown editor command'));
     }
-    if(!['open','import','import-step','import-iges','import-kcad','save','export','parameters','shapes','code','code-workspace','terminal','model-source','sketch','sketch-path','revolve','mirror','pattern','edit-mirror','edit-pattern','exact-feature','model-library','robot-projects','command-palette','hole','standard-part','fasten','exact-edges','measure-exact','export-step','drawing','drawing-exact','drawing-export','split-body','edit-split','materials','surface-blends','step-evidence','assembly','configurations','mechanism-check','interference','measure-mesh','section-probe','parameter-sweep','revision-diff','mates','add-datum','add-tolerance'].includes(command))viewport.canvas.focus({preventScroll:true});
+    if(!['open','import','import-step','import-iges','import-lyl','import-kcad','save','export','parameters','shapes','code','code-workspace','terminal','model-source','sketch','sketch-path','revolve','mirror','pattern','edit-mirror','edit-pattern','exact-feature','model-library','robot-projects','command-palette','hole','standard-part','fasten','exact-edges','measure-exact','export-step','drawing','drawing-exact','drawing-export','split-body','edit-split','materials','surface-blends','step-evidence','assembly','configurations','mechanism-check','interference','measure-mesh','section-probe','parameter-sweep','revision-diff','mates','add-datum','add-tolerance'].includes(command))viewport.canvas.focus({preventScroll:true});
   }
   async function deliver(format: 'bcad' | 'stl' | '3mf' | 'obj' | 'step', modificationNotes?: string, checkCanceled: () => void = () => {}) {
     if(format==='bcad'&&options.saveProject){await options.saveProject();return;}

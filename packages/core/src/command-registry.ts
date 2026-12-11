@@ -9,7 +9,7 @@
  * Descriptions, labels and prompts are English i18n keys; translate with t().
  */
 import {identityTransform,newId} from './document.js';
-import type {Vec3} from './document.js';
+import type {CadDocument,Vec3} from './document.js';
 import {t} from './i18n.js';
 import type {CadSession} from './session.js';
 import {commandArguments,commandNumber,commandTokens,parseCommandPoint} from './command-arguments.js';
@@ -104,7 +104,7 @@ const drafting:readonly Draft[]=[
  {name:'code',aliases:['script'],description:'Open the persistent code workspace',usage:'code',category:'panel',editsModel:false,arguments:[]},
  {name:'apply',aliases:[],description:'Replay a recorded model edit',usage:'apply <recorded JSON>',category:'replay',editsModel:true,arguments:[arg('record','json')],headless:true},
  {name:'export',aliases:[],description:'Export geometry',usage:'export [step [all|"name"|id ...]]',category:'exchange',editsModel:false,arguments:[arg('format','keyword',{optional:true,values:['step']}),arg('targets','bodies',{optional:true,repeated:true})],headless:true,kernel:'exact'},
- {name:'import',aliases:[],description:'Import a STEP or IGES file as exact bodies with the B-rep kernel',usage:'import step|iges [file]',category:'exchange',editsModel:true,arguments:[arg('format','keyword',{values:['step','iges']}),arg('file','file',{optional:true})],headless:true,kernel:'exact'},
+ {name:'import',aliases:[],description:'Import a STEP or IGES file as exact bodies with the B-rep kernel, or a layerling project',usage:'import step|iges|lyl [file]',category:'exchange',editsModel:true,arguments:[arg('format','keyword',{values:['step','iges','lyl']}),arg('file','file',{optional:true})],headless:true,kernel:'exact'},
  {name:'measure',aliases:[],description:'Measure volume, area and bounds exactly with the B-rep kernel',usage:'measure exact [all|"name"|id ...]',category:'analysis',editsModel:false,arguments:[arg('mode','keyword',{values:['exact']}),arg('targets','bodies',{optional:true,repeated:true})],headless:true,kernel:'exact'},
  {name:'check',aliases:['dfm'],description:'Check bodies for manufacturing (FDM, CNC milling, laser-cut sheet, injection moulding, bent sheet metal) on the exact B-rep where they have one; read-only',usage:'check fdm|cnc|laser|molding|sheet-metal [all|"name"|id ...] [--tool <mm>] [--axes +z,+x] [--depth-ratio <n>] [--dogbones] [--pull +z] [--draft <deg>] [--min-wall <mm>] [--max-wall <mm>] [--variation <fraction>] [--nozzle <mm>] [--min-hole <mm>] [--min-radius <mm>] [--max-radius <mm>] [--edge-break none|external|internal|all] [--bend-ratio <n>] [--flange <n>] [--mesh]',category:'analysis',editsModel:false,arguments:[arg('process','keyword',{values:['fdm','cnc','laser','molding']}),arg('targets','bodies',{optional:true,repeated:true})],headless:true},
  {name:'faces',aliases:[],description:'List the exact faces of bodies with their stable names, optionally of one surface kind or nearest a point; read-only',usage:'faces [all|"name"|id ...] [--kind plane|cylinder|cone|sphere|torus|…] [--near X,Y,Z]',category:'analysis',editsModel:false,arguments:[arg('targets','bodies',{optional:true,repeated:true}),arg('kind','keyword',{optional:true,values:['--kind']}),arg('near','keyword',{optional:true,values:['--near']})],headless:true,kernel:'exact'},
@@ -443,6 +443,9 @@ export interface CommandRunnerOptions {
  /** Builds threaded screws for `part` and `fasten` (the editor's createPresetDocument); without it
   * screws are inserted as envelopes. */
  generated?:GeneratedBuilder;
+ /** Reads a layerling project (.lyl) for `import lyl <file>`: the fragment to insert and the
+  * report (the geometry package's lylImport; core does not read ZIP files). */
+ lyl?:(file:{name:string;bytes:Uint8Array})=>{fragment:CadDocument;output:string};
  signal?:AbortSignal;
 }
 export const COMMAND_LINE_LIMIT=256*1024;
@@ -483,6 +486,16 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
   }
   if(spec.name==='import'){
    const {format,file}=parseImportCommand(tail),iges=format==='iges';
+   if(format==='lyl'){
+    // A layerling project: its objects in one step, at their own place (no kernel needed).
+    if(!file)throw new Error(t('Usage: import lyl <file>.'));
+    if(!options.readFile)throw new Error(t('import lyl needs a host that can read files: use File › Import layerling project in the editor, cad_import_lyl over MCP, or the CLI.'));
+    if(!options.lyl)throw new Error(t('This host cannot read layerling projects.'));
+    const read=options.lyl(await options.readFile(file)),before=session.state.revision,invocation=`import lyl ${JSON.stringify(file)}`;
+    const commit=()=>session.insert(read.fragment,[0,0,0],{label:'Import layerling project',keepSuppressed:true});
+    if(options.journal)options.journal.withInvocation(invocation,commit);else commit();
+    return {command:spec.name,invocation,output:read.output,edited:session.state.revision!==before};
+   }
    if(!options.exact)throw new Error(t('The exact kernel is not available in this host.'));
    if(!file)throw new Error(iges?t('Usage: import iges <file>.'):t('Usage: import step <file>.'));
    if(!options.readFile)throw new Error(iges?t('import iges needs a host that can read files: use File › Import IGES in the editor, cad_import_iges over MCP, or the CLI.'):t('import step needs a host that can read files: use File › Import STEP in the editor, cad_import_step over MCP, or the CLI.'));

@@ -41,6 +41,8 @@ export type TerminalOptions={executeEditorCommand:(command:CadCommand)=>void|Pro
  pickStepFile?:()=>Promise<{name:string;bytes:Uint8Array}|undefined>;
  /** `import iges`: choose an IGES file (.igs, .iges). */
  pickIgesFile?:()=>Promise<{name:string;bytes:Uint8Array}|undefined>;
+ /** `import lyl`: choose and import a layerling project; its report, or undefined when cancelled. */
+ importLyl?:()=>Promise<string|undefined>;
  /** Called after `import step` added bodies, e.g. to frame them. */
  afterStepImport?:(ids:readonly string[])=>void|Promise<void>};
 /** Terminal help/completion order comes from the shared command registry. */
@@ -316,6 +318,12 @@ export function createTerminalController(session:CadSession,options:TerminalOpti
    }
    if(name==='import'){
     const {format,file}=parseImportCommand(tail),iges=format==='iges';
+    if(format==='lyl'){
+     if(file)throw new Error(t('In the editor, type import lyl and choose the file.'));
+     if(!options.importLyl)throw new Error(t('This host cannot open files.'));
+     const output=await options.importLyl();
+     append('output',output??t('Import cancelled.'));return;
+    }
     if(file)throw new Error(iges?t('In the editor, type import iges and choose the file.'):t('In the editor, type import step and choose the file.'));
     if(!options.exact)throw new Error(t('The exact kernel is not available in this host.'));
     const pick=iges?options.pickIgesFile:options.pickStepFile;

@@ -189,11 +189,17 @@ try{
  }
  else if(verb==='import'){
   // kernelCAD scripts (.kcad.ts/.kcad.js, CC0-1.0 or MIT) become editable code bodies through cad_import_kcad;
+  // layerling projects (.lyl, .skf) their objects through cad_import_lyl;
   // STEP or IGES (by the extension) exact bodies through cad_import_step or cad_import_iges (strict: all
   // bodies or none); STL, OBJ, PLY and 3MF mesh bodies through cad_import_mesh, an OBJ with the .mtl
   // file its mtllib names when that file is beside it.
   const path=resolve(commands[0]),iges=/\.(igs|iges)$/i.test(path),bytes=await readFile(path),{revision}=await host.call('cad_get_model');
   if(/\.kcad\.(?:ts|js)$/i.test(path))result=await host.call('cad_import_kcad',{name:basename(path),source:bytes.toString('utf8'),expectedRevision:revision,...(dryRun?{preview:true}:{})});
+  else if(/\.(lyl|skf)$/i.test(path)){
+   // A layerling project: its objects in one step (cad_import_lyl).
+   if(bytes.length>16*1024*1024)throw new Error(t('The file exceeds the 16 MiB import limit.'));
+   result=await host.call('cad_import_lyl',{name:basename(path),base64:bytes.toString('base64'),expectedRevision:revision,...(dryRun?{preview:true}:{})});
+  }
   else{
   if(bytes.length>16*1024*1024)throw new Error(t('The file exceeds the 16 MiB import limit.'));
   if(/\.(stl|obj|ply|3mf)$/i.test(path)){

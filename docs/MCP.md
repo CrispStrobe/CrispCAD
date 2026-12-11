@@ -76,6 +76,7 @@ history. Use a dedicated file: this process is its writer until closed.
 | `cad_surface_blends` | Read-only fillets, rounds, chamfers and freeform blends on the exact B-rep, with radii, setbacks and tangency (G1) evidence |
 | `cad_step_evidence` | Read-only exact measures and topology summary of a STEP file (base64), or a round trip of the model's bodies |
 | `cad_import_step` | Import a STEP file (base64) as exact bodies with the exact kernel, as one saved step (`preview` saves nothing); refused as a whole if any body is not a closed solid |
+| `cad_import_lyl` | Import a layerling project (base64, `.lyl`/`.skf`) in one step: the current state's objects at their place as primitives, shape generators, solid/hole unions, assembly groups (bundles) and meshes; what does not carry over is listed in `output` ([LYL-IMPORT.md](LYL-IMPORT.md)) |
 | `cad_import_iges` | Import an IGES file (base64, `.igs`/`.iges`) as exact bodies: the clean-room IGES reader turns its solids into STEP for the kernel; stored like STEP bodies; what it leaves out is listed in `output` ([IGES-IMPORT.md](IGES-IMPORT.md)) |
 | `cad_list_commands` | Read-only list of the shared command vocabulary with typed arguments |
 | `cad_run_commands` | Run terminal commands headlessly; all edits become one history step |
@@ -250,6 +251,20 @@ The three inspections change nothing (no revision, no history entry):
   smallest face; `file` has `bytes`, `sha256` and the header (`schema`, `originatingSystem`, …).
   Nothing is imported. Registry command: `evidence step [targets]` (or `--file <path>` where the
   host reads files); CLI verb `evidence <project.bcad> [<file.step>]`.
+- `cad_import_lyl` (`name`, `base64`, `expectedRevision`, `preview`): a layerling project file
+  (`.lyl`, format versions 1–4, or `.skf`), saved as one history step labelled "Import layerling
+  project". The clean-room reader (written from layerling's published format description; see
+  [LYL-IMPORT.md](LYL-IMPORT.md)) checks the whole package first (ZIP safety and limits, schema,
+  version, every asset's length and SHA-256, node references) and refuses a broken file as a whole.
+  The current state's objects keep their coordinates, names, colours and solid/hole roles: boxes,
+  cylinders and spheres become primitives, other native shapes CrispCAD's shape generators, groups
+  solid/hole unions of their rebuilt parts, bundles assembly groups, imported STL/OBJ/3MF sources
+  and baked results mesh bodies, hidden objects suppressed bodies. `output` (and `report`) list by
+  kind what did not carry over (other shape kinds, undo states, attachments, settings). Limits:
+  4 MiB of base64 (CLI 16 MiB files), 256 MiB expanded, 10,000 objects, 1 million mesh vertices; the
+  saved model stays within the MCP's 1 MiB editable-model limit (larger projects: the editor).
+  Registry command: `import lyl <file>` where the host reads files; CLI verb
+  `import <project.bcad> <file.lyl>`.
 - `cad_import_iges` (`name`, `base64`, `expectedRevision`, `preview`): an IGES 5.3 file (fixed
   80-column ASCII form) as exact bodies, saved as one history step labelled "Import IGES". The
   exact host's IGES reader (original BSD-3-Clause code written from the public specification; see

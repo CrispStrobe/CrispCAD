@@ -333,11 +333,11 @@ export async function editExactFeatureWithKernel(session:CadSession,host:ExactCo
  return {output:[t`Edited exact feature (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation:''};
 }
 
-/** `import step|iges [file]`: the format and the file to import, or no file to choose one (the
+/** `import step|iges|lyl [file]`: the format and the file to import, or no file to choose one (the
  * editor's picker). */
-export function parseImportCommand(tail:string):{format:'step'|'iges';file?:string}{
+export function parseImportCommand(tail:string):{format:'step'|'iges'|'lyl';file?:string}{
  const tokens=commandTokens(tail),format=tokens[0]?.value.toLowerCase();
- if(!tokens.length||tokens[0].quoted||format!=='step'&&format!=='iges'||tokens.length>2)throw new Error(t('Usage: import step|iges [file].'));
+ if(!tokens.length||tokens[0].quoted||format!=='step'&&format!=='iges'&&format!=='lyl'||tokens.length>2)throw new Error(t('Usage: import step|iges|lyl [file].'));
  return {format,...(tokens[1]?{file:tokens[1].value}:{})};
 }
 
