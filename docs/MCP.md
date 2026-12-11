@@ -70,6 +70,8 @@ history. Use a dedicated file: this process is its writer until closed.
 | `cad_drawing_sheet` | Create, change, list or remove drawing sheets (assembly or sketch extrusion) and part-sheet dimensions, each edit one saved step, exactly as the drawing dialog saves them. The terminal command `drawing` |
 | `cad_drawing_gdt` | Place or remove a datum or a geometric tolerance frame on a face or edge (stable name) of a saved exact sheet as one saved step; without `add` or `remove`, list them. The terminal commands `datum` and `tolerance` |
 | `cad_section_probe` | Read-only area, perimeter and loops of the bodies cut at a plane, and a stack scan for the thinnest section. The terminal command `section` |
+| `cad_parameter_sweep` | Read-only: build the model over values of one or two parameters (at most 50 evaluations) and report per case builds or fails, volume, area, box, mass and optional interference and printability; CSV with `format: "csv"`. The terminal command `sweep` |
+| `cad_diff` | Read-only: compare a saved revision (`serial`) or another project file (`base64`) with the current model: nodes added, removed and changed, parameters, source line diffs, and volume and box per body. The terminal command `diff` |
 | `cad_inspect_materials` | Read-only material, colour, volume and mass per body, per material and per colour (filament), with fused and overlapping materials |
 | `cad_surface_blends` | Read-only fillets, rounds, chamfers and freeform blends on the exact B-rep, with radii, setbacks and tangency (G1) evidence |
 | `cad_step_evidence` | Read-only exact measures and topology summary of a STEP file (base64), or a round trip of the model's bodies |
@@ -353,6 +355,46 @@ its own. Registry command: `section <x|y|z|-x|-y|-z|X,Y,Z> [at <mm>] [scan [<pla
 (terminal, `cad_run_commands`, the CLI's `run`); in the editor, **Section probe…**, where tapping
 the thinnest or largest section probes at that plane.
 
+## Parameter sweep and revision diff
+
+`cad_parameter_sweep` evaluates the model over values of a parameter without changing it. A
+parameter is a document parameter (the Parameters table, by name) or a `param` of a coded body
+(`<body>.<param>`, the body by its name or, when names repeat, its id); without `parameter` the
+tool lists them with their current values and units. Values are `values` (a list) or `from`/`to`
+with `step` or `count` (5 by default), in the parameter's own unit; `parameter2` with `values2` or
+`from2`/`to2`/`step2`/`count2` crosses a second parameter. At most 50 evaluations (the product of
+both lists); a larger sweep is refused before anything is built. Each case is built on a private
+trial session (as a parameter or code edit would be) and measured in the geometry worker: `ok`, or
+`error` with the message when the model does not build; per solid body `volumeMm3`, `areaMm2`,
+`boundsMm` and `massG` when the body has a physics material (its density); the `total`; with
+`interference` (and `clearanceMm`) the overlapping pairs, and with `printability` the printability
+check's issues at its default settings. `format: "csv"` adds the cases as CSV (one row per case,
+totals). Nothing is saved: commit a case with `cad_run_commands` and `sweep apply <parameter>
+<value> [by <parameter> <value>]`, one Undo step labelled "Apply parameter sweep value".
+
+`cad_diff` compares an earlier state with the current model, read-only: `serial` (a saved revision
+of this project, see `cad_list_revisions`) or `base64` (another `.bcad` project, its head revision,
+or model JSON; `name` labels it, `currentName` labels the current model). It reports `nodes.added`,
+`nodes.removed` and `nodes.changed` (id, name, kind, whether top-level; for changed nodes the
+fields whose value changed, a rename, a coded body's source as a line diff with two lines of
+context and its parameter overrides), `parameters` (document parameters added, removed and changed,
+by expression), `document.fields` (other changed document fields such as `title`, `version`,
+`joints`, `assembly`, `drawings`, `parametric.bindings`, `roots` order) and the model source diff,
+and unless `geometry: false`, per top-level solid body the volume and box before and after with the
+volume and size change (`added`, `removed`, `changed`, `unchanged`); a state that does not build is
+reported in `geometry.errors`. Nodes are matched by id.
+
+Registry commands (terminal, `cad_run_commands`, the CLI's `run`): `sweep` (list), `sweep
+<parameter> <values> [by <parameter> <values>] [interference [<clearance mm>]] [printability]`
+with values `10,15,20` or `10..30 [step 5|count 5]`, `sweep apply …`; and `diff [undo <n> |
+revision <serial>] [--no-geometry]`, where `undo <n>` compares with the model n Undo steps ago (in
+the editor's terminal; in `cad_run_commands` a script has only its own steps) and `revision` needs
+a host with a saved history (MCP, CLI). In the editor: **Parameter sweep…** (Drawings and checks,
+command palette) shows the cases as a table; tapping a row previews that case in the 3D view
+without committing it (Previous, Next, Back to table), and **Apply** commits it as one history
+step. **Compare revisions…** compares an Undo step, or a project file chosen with **Choose a
+project file…**, with the current model; a body in the lists or the geometry table selects it.
+
 ## Shared command vocabulary
 
 `cad_list_commands` returns the same registry that drives the terminal, the
@@ -457,6 +499,11 @@ node apps/cli/crispcad.mjs source get design.bcad design.txt
 node apps/cli/crispcad.mjs source apply design.bcad design.txt [--dry-run]
 node apps/cli/crispcad.mjs printability design.bcad --nozzle 0.6 --bed 220,220,250
 node apps/cli/crispcad.mjs interference design.bcad --min-volume 0.5 --clearance 0.2
+node apps/cli/crispcad.mjs sweep design.bcad                       # list the parameters
+node apps/cli/crispcad.mjs sweep design.bcad width 10..30 step 5 by Lid.wall 1.2,2 --interference --csv sweep.csv
+node apps/cli/crispcad.mjs sweep design.bcad width 10,20 --format csv  # CSV on stdout
+node apps/cli/crispcad.mjs diff old.bcad new.bcad [--no-geometry]  # changes from old to new
+node apps/cli/crispcad.mjs diff design.bcad --revision 3           # revision 3 against the head
 ```
 
 `call <tool> '<json>'` runs any MCP tool through the same `host.call`, with the same argument

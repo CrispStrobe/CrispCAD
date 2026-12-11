@@ -29,3 +29,4 @@ export {checkMechanism} from './analysis/mechanism.js';
 export {meshFileFragment,importMeshFile,importOBJ,importPLY,import3MF,exportOBJ,exportOBJArchive,parseMTL,MESH_IMPORT_FORMATS} from './mesh-formats.js';
 export type {ImportedMeshBody,MeshImportFormat} from './mesh-formats.js';
 export {probeSections,sectionFrame} from './analysis/section-probe.js';
+export {measureDesign} from './analysis/design-measure.js';

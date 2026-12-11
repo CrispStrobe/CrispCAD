@@ -31,6 +31,10 @@
     "./inspect": {
       "types": "./dist/analysis/inspect.d.ts",
       "import": "./dist/analysis/inspect.js"
+    },
+    "./design-measure": {
+      "types": "./dist/analysis/design-measure.d.ts",
+      "import": "./dist/analysis/design-measure.js"
     }
   },
   "files": [

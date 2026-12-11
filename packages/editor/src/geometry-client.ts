@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {FeatureEvaluationError,getLocale,t} from '@brickwright/cad-core';
-import type {MechanismReport,MechanismSettings,FeatureDiagnostic,ExactCommandRequest,ExactCommandResult,ExactCommandHost,ExactProgress,ExactDrawingData,ManufacturingReport,ManufacturingSettings,MaterialOverlap,MaterialVolume,SurfaceBlendReport,SectionProbeReport,SectionProbeRequest} from '@brickwright/cad-core';
+import type {MechanismReport,MechanismSettings,FeatureDiagnostic,ExactCommandRequest,ExactCommandResult,ExactCommandHost,ExactProgress,ExactDrawingData,ManufacturingReport,ManufacturingSettings,MaterialOverlap,MaterialVolume,SurfaceBlendReport,SectionProbeReport,SectionProbeRequest,DesignMeasureRequest,DesignMeasurement} from '@brickwright/cad-core';
 import type { CadDocument,PlanarSketch,SketchProfile } from '@brickwright/cad-core';
 import type { AssemblyCut,AssemblySection,BodyInspection,GeometryResult,PrintabilityReport,PrintabilitySettings } from '@brickwright/cad-geometry';
 import {EXACT_LIMITS_TABLET,resolveExactLimits} from '@brickwright/cad-exact/limits';
@@ -18,9 +18,9 @@ export type MaterialMeasures={volumes:MaterialVolume[];overlaps?:MaterialOverlap
 /** Static interference of the evaluated solids (Manifold), as cad_check_interference reports it. */
 export type InterferenceOptions={minVolumeMm3?:number;clearanceMm?:number};
 export type InterferenceReport={interfering:{a:string;b:string;volumeMm3:number;boundsMm?:{min:number[];max:number[]}}[];closerThanClearance:{a:string;b:string;gapMm:number}[]};
-type GeometryPayload={document:CadDocument;printability?:Partial<PrintabilitySettings>;manufacturing?:ManufacturingRequest;materials?:true;mechanism?:MechanismSettings;interference?:InterferenceOptions;inspect?:true;sectionProbe?:SectionProbeRequest}|OffsetRequest|SliceRequest|ExactRequest|SurfaceBlendWorkerRequest;
+type GeometryPayload={document:CadDocument;printability?:Partial<PrintabilitySettings>;manufacturing?:ManufacturingRequest;materials?:true;mechanism?:MechanismSettings;interference?:InterferenceOptions;inspect?:true;sectionProbe?:SectionProbeRequest;measure?:DesignMeasureRequest}|OffsetRequest|SliceRequest|ExactRequest|SurfaceBlendWorkerRequest;
 export type GeometryRequest=GeometryPayload&{request:number;wasmURL:string;locale:string;exactLimits?:ExactLimits};
-type WorkerResult=GeometryResult|SketchProfile|AssemblySection|PrintabilityReport|ManufacturingReport|MechanismReport|ExactCommandResult|SurfaceBlendReport|MaterialMeasures|InterferenceReport|BodyInspection[]|SectionProbeReport;
+type WorkerResult=GeometryResult|SketchProfile|AssemblySection|PrintabilityReport|ManufacturingReport|MechanismReport|ExactCommandResult|SurfaceBlendReport|MaterialMeasures|InterferenceReport|BodyInspection[]|SectionProbeReport|DesignMeasurement;
 /** An exact-kernel failure with the body and feature it names (see @brickwright/cad-exact). */
 export class ExactCommandError extends Error {
   constructor(message:string,readonly diagnostic?:{code:string;bodyId:string;nodeId:string;feature:string;message:string}){super(message);this.name='ExactCommandError';}
@@ -190,6 +190,10 @@ export function createGeometryClient(wasmURL: string, createWorker?: () => Worke
       return geometry.send<BodyInspection[]>({document,inspect:true},signal);
     },
     /** The section probe: the bodies cut at a plane (and a stack scan), in the worker. */
+    /** Volume, area and bounds per body, and the asked checks (parameter sweep, revision diff). */
+    measureDesign(document:CadDocument,request:DesignMeasureRequest,signal?:AbortSignal){
+      return geometry.send<DesignMeasurement>({document,measure:request},signal);
+    },
     probeSections(document:CadDocument,request:SectionProbeRequest,signal?:AbortSignal){
       return geometry.send<SectionProbeReport>({document,sectionProbe:request},signal);
     },

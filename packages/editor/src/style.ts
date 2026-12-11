@@ -153,6 +153,9 @@ export const editorStyle = `
 .inspection-dialog footer button,.inspection-dialog .manufacturing-settings>button{min-height:44px;min-width:96px}
 .inspection-dialog .manufacturing-settings input[type=number],.inspection-dialog .manufacturing-settings select,.inspection-dialog .manufacturing-finding,.inspection-dialog .manufacturing-toggle{min-height:44px}@media(pointer:coarse){.manufacturing-dialog .manufacturing-settings input[type=number],.manufacturing-dialog .manufacturing-settings select{min-height:44px}}
 .inspection-dialog .manufacturing-finding{min-height:44px}
+.inspection-dialog .manufacturing-settings input[type=text]{min-height:44px;min-width:12em}
+.revision-diff-source pre{margin:4px 0;padding:6px 8px;max-height:16em;overflow:auto;font-size:11px;line-height:1.35;background:#0b161e;border-radius:6px;white-space:pre}
+.inspection-table tr[data-failed=true] td{color:#ffb39a}
 .inspection-table{width:100%;border-collapse:collapse;font-size:12px;margin:4px 0 8px}
 .inspection-table th,.inspection-table td{text-align:left;padding:4px 6px;border-bottom:1px solid #2b3f4f;vertical-align:top}
 .inspection-table th{color:#b9c7d3;font-weight:600}

@@ -3,7 +3,7 @@
 // Headless CLI over the shared command registry. It reuses the MCP host, so it
 // has the same writer lock, validation, size limits and atomic history append.
 import {resolve,basename,dirname,join} from 'node:path';
-import {readFile,writeFile} from 'node:fs/promises';
+import {readFile,writeFile,stat} from 'node:fs/promises';
 import {t,setLocale} from '@brickwright/cad-core';
 import {createCodeHost} from '../mcp/host.mjs';
 
@@ -15,9 +15,11 @@ const usage=()=>t('CrispCAD CLI\nnode apps/cli/crispcad.mjs commands\nnode apps/
  +t('node apps/cli/crispcad.mjs bom <project.bcad> [--exact] [--csv <out.csv>]\n')
  +t('node apps/cli/crispcad.mjs obj <project.bcad> <out.obj> (writes out.obj and out.mtl)\n')
  +t('stl, 3mf and obj take [--objects <id>,<id>...] for some bodies only. import also reads <file.stl|file.obj|file.ply|file.3mf> as mesh bodies (an OBJ with the .mtl beside it), up to 16 MiB; drawing also writes .dwg.\n')
+ +t('node apps/cli/crispcad.mjs sweep <project.bcad> [<parameter> <values> [by <parameter> <values>]] [--interference] [--clearance <mm>] [--printability] [--format json|csv] [--csv <out.csv>] (values: 10,15,20 or 10..30 [step 5|count 5]; no parameter lists them)\n')
+ +t('node apps/cli/crispcad.mjs diff <a.bcad> <b.bcad> [--no-geometry] | diff <project.bcad> --revision <serial> [--no-geometry]\n')
  +t('node apps/cli/crispcad.mjs source get <project.bcad> [<out.txt>] | source apply <project.bcad> <source.txt> [--dry-run]\n')
  +t('printability takes [--nozzle <mm>] [--min-wall <mm>] [--max-overhang <deg>] [--max-bridge <mm>] [--bed X,Y,Z]; interference takes [--min-volume <mm³>] [--clearance <mm>]. call runs any MCP tool by name with JSON arguments (expectedRevision is filled in when missing) and writes returned files with --out.\n');
-const argv=process.argv.slice(2),positional=[];let dryRun=false,outDir,materialsExact=false,notes,objectIds,csvPath;
+const argv=process.argv.slice(2),positional=[];let dryRun=false,outDir,materialsExact=false,notes,objectIds,csvPath,format,sweepChecks={},diffRevision,noGeometry=false;
 // Options of the review verbs (printability, interference, render).
 const printability={},interference={},render={};
 // Manufacturing check options (read-only; the CLI's "manufacturing" verb).
@@ -53,6 +55,11 @@ for(let i=0;i<argv.length;i++){
  else if(argv[i]==='--notes'&&argv[i+1])notes=argv[++i];
  else if(argv[i]==='--objects'&&argv[i+1])objectIds=argv[++i].split(',').map(v=>v.trim()).filter(Boolean);
  else if(argv[i]==='--csv'&&argv[i+1])csvPath=resolve(argv[++i]);
+ else if(argv[i]==='--format'&&['json','csv'].includes(argv[i+1]))format=argv[++i];
+ else if(argv[i]==='--interference')sweepChecks.interference=true;
+ else if(argv[i]==='--printability')sweepChecks.printability=true;
+ else if(argv[i]==='--revision'&&argv[i+1])diffRevision=Number(argv[++i]);
+ else if(argv[i]==='--no-geometry')noGeometry=true;
  else if(argv[i]==='--help'||argv[i]==='-h'){process.stdout.write(usage());process.exit(0);}
  else if(argv[i].startsWith('--')){process.stderr.write(t`Unknown argument: ${argv[i]}\n`);process.exit(1);}
  else positional.push(argv[i]);
@@ -63,13 +70,21 @@ if(positional[0]==='call'&&positional[1]&&/^cad_/.test(positional[1]))positional
 if(positional[0]==='source'&&(positional[1]==='get'||positional[1]==='apply'))[positional[1],positional[2]]=[positional[2],positional[1]];
 const [verb,project,...commands]=positional;
 const tools={inspect:'cad_inspect',interference:'cad_check_interference',printability:'cad_check_printability',measure:'cad_measure_exact',manufacturing:'cad_check_manufacturing',mechanism:'cad_check_mechanism',assembly:'cad_assembly',materials:'cad_inspect_materials',blends:'cad_surface_blends'};
-const counts={'3mf':[1,1],obj:[1,1],bom:[0,0],step:[1,1],import:[1,1],drawing:[1,1],evidence:[0,1],render:[1,1],stl:[1,1],call:[1,2],source:[1,2],run:[1,Infinity]};
-const known=['commands','run','3mf','obj','bom','step','import','drawing','evidence','call','render','stl','source',...Object.keys(tools)];
+const counts={sweep:[0,8],diff:[0,1],'3mf':[1,1],obj:[1,1],bom:[0,0],step:[1,1],import:[1,1],drawing:[1,1],evidence:[0,1],render:[1,1],stl:[1,1],call:[1,2],source:[1,2],run:[1,Infinity]};
+const known=['commands','run','sweep','diff','3mf','obj','bom','step','import','drawing','evidence','call','render','stl','source',...Object.keys(tools)];
 const [least,most]=counts[verb]??[0,Infinity];
-if(!verb||!known.includes(verb)||verb!=='commands'&&verb!=='call'&&!project||commands.length<least||commands.length>most||verb==='source'&&!(commands[0]==='get'&&commands.length<=2||commands[0]==='apply'&&commands.length===2)){process.stderr.write(usage());process.exit(1);}
+if(!verb||!known.includes(verb)||verb!=='commands'&&verb!=='call'&&!project||commands.length<least||commands.length>most||verb==='diff'&&(commands.length===1)===(diffRevision!==undefined)||verb==='source'&&!(commands[0]==='get'&&commands.length<=2||commands[0]==='apply'&&commands.length===2)){process.stderr.write(usage());process.exit(1);}
+// diff a.bcad b.bcad: the host opens b (the later state) and compares it with a; neither file is changed,
+// and neither may be created by opening it.
+let diffBase;
+if(verb==='diff'){
+ if(commands.length)diffBase=resolve(project);
+ for(const file of [project,commands[0]].filter(Boolean)){const info=await stat(resolve(file)).catch(()=>undefined);if(!info?.isFile()){process.stderr.write(t`Not a project file: ${file}\n`);process.exit(1);}}
+}
+const opened=verb==='diff'&&commands.length?commands[0]:project;
 // The CLI writes the files it gets, so its host returns files up to 256 MiB instead of the MCP 3 MiB,
 // and reads files to import up to the editor's 16 MiB.
-const host=await createCodeHost({...(project?{project:resolve(project)}:{}),outputLimitBytes:256*1024*1024,inputLimitBytes:16*1024*1024});
+const host=await createCodeHost({...(opened?{project:resolve(opened)}:{}),outputLimitBytes:256*1024*1024,inputLimitBytes:16*1024*1024});
 /** Files in a tool result ({name, base64}) are written to --out; the JSON keeps their names, sizes and paths. */
 async function writeFiles(value){
  if(Array.isArray(value)){for(const item of value)await writeFiles(item);return;}
@@ -134,6 +149,33 @@ try{
   result=await host.call('cad_bom',{...(materialsExact?{exact:true}:{}),...(csvPath?{format:'csv'}:{})});
   if(csvPath){await writeFile(csvPath,result.csv);const {csv:_csv,...rest}=result;result={...rest,csvPath};}
  }
+ else if(verb==='sweep'){
+  // sweep p.bcad <parameter> <values> [by <parameter> <values>]: values 10,15,20 or 10..30 [step 5|count 5].
+  const args={...sweepChecks,...(sweepChecks.interference&&mechanism.clearanceMm!==undefined?{clearanceMm:mechanism.clearanceMm}:{}),...(format==='csv'||csvPath?{format:'csv'}:{})};
+  let i=0;
+  const axis=suffix=>{
+   const parameter=commands[i++],text=commands[i++];
+   if(parameter===undefined||text===undefined)throw new Error(usage());
+   args['parameter'+suffix]=parameter;
+   const range=/^(.+?)\.\.(.+)$/.exec(text);
+   if(range){
+    args['from'+suffix]=Number(range[1]);args['to'+suffix]=Number(range[2]);
+    if(commands[i]==='step'||commands[i]==='count'){const key=commands[i++]+suffix;args[key]=Number(commands[i++]);}
+   }else args['values'+suffix]=text.split(',').map(Number);
+  };
+  if(commands.length){axis('');if(commands[i]==='by'){i++;axis('2');}if(i!==commands.length)throw new Error(usage());}
+  else if(Object.keys(args).length)throw new Error(usage());
+  result=await host.call('cad_parameter_sweep',args);
+  if(csvPath){await writeFile(csvPath,result.csv);const {csv:_csv,...rest}=result;result={...rest,csvPath};}
+  else if(format==='csv'){process.stdout.write(result.csv);result=undefined;}
+ }
+ else if(verb==='diff'){
+  // diff a.bcad b.bcad (changes from a to b), or diff p.bcad --revision <serial> (from that revision to the head).
+  const geometry=noGeometry?{geometry:false}:{};
+  if(diffBase)result=await host.call('cad_diff',{base64:(await readFile(diffBase)).toString('base64'),name:basename(diffBase),currentName:basename(resolve(commands[0])),...geometry});
+  else result=await host.call('cad_diff',{serial:diffRevision,...geometry});
+  if(format==='csv')throw new Error(t('diff writes JSON; --format csv is for sweep.'));
+ }
  else if(verb==='source'){
   if(commands[0]==='get'){
    const source=await host.call('cad_get_model_source');
@@ -181,7 +223,7 @@ try{
   }else result=await host.call('cad_step_evidence',{});
  }
  else result=await host.call(tools[verb],verb==='manufacturing'?{process:'cnc',...check}:verb==='printability'?{...printability,...(check.nozzleMm!==undefined?{nozzleMm:check.nozzleMm}:{}),...(check.minWallMm!==undefined?{minWallMm:check.minWallMm}:{})}:verb==='interference'?{...interference,...(mechanism.clearanceMm!==undefined?{clearanceMm:mechanism.clearanceMm}:{})}:verb==='materials'?{exact:materialsExact}:verb==='mechanism'?{joint:commands[0]??'1',...mechanism}:{});
- process.stdout.write(JSON.stringify(result,null,2)+'\n');
+ if(result!==undefined)process.stdout.write(JSON.stringify(result,null,2)+'\n');
 }catch(error){process.stderr.write((error instanceof Error?error.message:String(error))+'\n');code=1;}
 finally{await host.dispose();}
 process.exit(code);

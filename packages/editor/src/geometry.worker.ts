@@ -75,6 +75,11 @@ self.onmessage = async (event: MessageEvent<GeometryRequest>) => {
       self.postMessage({request,result:inspectBodies(result.bodies)});
       return;
     }
+    if(event.data.measure){
+      const {measureDesign}=await import('@brickwright/cad-geometry/design-measure');
+      self.postMessage({request,result:measureDesign(result.bodies,event.data.measure,(bodies,options)=>ready.interference(bodies,options))});
+      return;
+    }
     if(event.data.sectionProbe){
       self.postMessage({request,result:ready.probeSections(result.bodies,event.data.sectionProbe)});
       return;

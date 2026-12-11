@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import {ASSEMBLY_COMMANDS,DRAWING_GDT_COMMANDS,parseAssemblyCommand,parseDrawingGdtCommand,commandHelp,commandRegistry,commandScriptLines,runCommandScript,createCommandJournal,EXACT_FEATURE_COMMANDS,findCommandSpec,formatExactResult,interactiveCommandNames,listModel,parseUpgradeLofts,parseExactCommand,parseExactFeatureCommand,parseImportCommand,parseRecomputeCommand,prepareCommand,fastenerTable,parseFastenCommand,parseHoleCommand,parsePartCommand,recomputeExactFeatures,runExactFeatureCommand,runStepImport,runIgesImport,t,formatManufacturingReport,parseManufacturingCommand,parseSplitCommand,parseMaterialsCommand,formatMaterialsReport,parseSurfaceBlendCommand,formatSurfaceBlendReport,parseStepEvidenceCommand,parseSectionProbeCommand,formatSectionProbeReport,EDIT_COMMANDS,parseEditCommand,parseFacesCommand,runFaceListing} from '@brickwright/cad-core';
-import type {EditCommandName,GeneratorRecipe,CadSession,Vec3,SessionCommandRecord,CommandSpec,CommandStep,CommandValue,PreparedCommand,JournalExportFormat,ExactCommandHost,ExactCommandFile,ManufacturingHost,MaterialsHost,SurfaceBlendHost,AssemblyHost,DrawingGdtHost,SectionProbeHost} from '@brickwright/cad-core';
+import {runParameterSweepCommand,runRevisionDiffCommand,ASSEMBLY_COMMANDS,DRAWING_GDT_COMMANDS,parseAssemblyCommand,parseDrawingGdtCommand,commandHelp,commandRegistry,commandScriptLines,runCommandScript,createCommandJournal,EXACT_FEATURE_COMMANDS,findCommandSpec,formatExactResult,interactiveCommandNames,listModel,parseUpgradeLofts,parseExactCommand,parseExactFeatureCommand,parseImportCommand,parseRecomputeCommand,prepareCommand,fastenerTable,parseFastenCommand,parseHoleCommand,parsePartCommand,recomputeExactFeatures,runExactFeatureCommand,runStepImport,runIgesImport,t,formatManufacturingReport,parseManufacturingCommand,parseSplitCommand,parseMaterialsCommand,formatMaterialsReport,parseSurfaceBlendCommand,formatSurfaceBlendReport,parseStepEvidenceCommand,parseSectionProbeCommand,formatSectionProbeReport,EDIT_COMMANDS,parseEditCommand,parseFacesCommand,runFaceListing} from '@brickwright/cad-core';
+import type {EditCommandName,GeneratorRecipe,CadSession,Vec3,SessionCommandRecord,CommandSpec,CommandStep,CommandValue,PreparedCommand,JournalExportFormat,ExactCommandHost,ExactCommandFile,ManufacturingHost,MaterialsHost,SurfaceBlendHost,AssemblyHost,DrawingGdtHost,SectionProbeHost,DesignMeasureHost} from '@brickwright/cad-core';
 import type {CadCommand} from './index.js';
 import {terminalArguments,terminalTokens} from './terminal-coordinates.js';
 import {createPresetDocument} from './shapes.js';
@@ -33,6 +33,8 @@ export type TerminalOptions={executeEditorCommand:(command:CadCommand)=>void|Pro
  drawing?:DrawingGdtHost;
  /** Serves `section` (the section probe, in the geometry worker). */
  section?:SectionProbeHost;
+ /** Serves `sweep` and the geometry of `diff` (the geometry worker). */
+ measure?:DesignMeasureHost;
  /** Delivers a file a command produced, such as the STEP export. */
  saveFile?:(file:ExactCommandFile)=>Promise<void>;
  /** Lets the user choose a STEP file for `import step` (undefined: cancelled). */
@@ -160,7 +162,7 @@ export function createTerminalController(session:CadSession,options:TerminalOpti
   const count=commandScriptLines(script),shown=script.split(/\r?\n/);
   append('input',(shown.length>24?[...shown.slice(0,23),'…']:shown).join('\n').slice(0,4000));
   try{
-   const done=await runCommandScript(session,expandScriptAliases(script),{exact:options.exact,generated:presetBuilder,...(options.manufacturing?{manufacturing:options.manufacturing}:{}),...(options.materials?{materials:options.materials}:{}),...(options.blends?{blends:options.blends}:{}),...(options.assembly?{assembly:options.assembly}:{}),...(options.drawing?{drawing:options.drawing}:{}),...(options.section?{section:options.section}:{}),journal,record:(line,commit)=>journal.withInvocation(line,commit)});
+   const done=await runCommandScript(session,expandScriptAliases(script),{exact:options.exact,generated:presetBuilder,...(options.manufacturing?{manufacturing:options.manufacturing}:{}),...(options.materials?{materials:options.materials}:{}),...(options.blends?{blends:options.blends}:{}),...(options.assembly?{assembly:options.assembly}:{}),...(options.drawing?{drawing:options.drawing}:{}),...(options.section?{section:options.section}:{}),...(options.measure?{measure:options.measure}:{}),journal,record:(line,commit)=>journal.withInvocation(line,commit)});
    for(const result of done.results)if(result.output!==undefined)append('output',result.output);
    for(const file of done.files){
     if(!options.saveFile)throw new Error(t('This host has not provided file export'));
@@ -242,6 +244,15 @@ export function createTerminalController(session:CadSession,options:TerminalOpti
     if(!options.section)throw new Error(t('The section probe is not available in this host.'));
     append('output',t('Cutting the bodies…'));
     append('output',formatSectionProbeReport(await options.section.probe(session.state.document,parsed.request)));
+    return;
+   }
+   if(name==='sweep'){
+    if(tail.trim()&&!/^\s*apply\b/i.test(tail))append('output',t('Building the cases…'));
+    append('output',(await runParameterSweepCommand(session,tail,options.measure,{record:(line,commit)=>journal.withInvocation(line,commit)})).output);
+    return;
+   }
+   if(name==='diff'){
+    append('output',(await runRevisionDiffCommand(session,tail,{...(options.measure?{measure:options.measure}:{})})).output);
     return;
    }
    if(name==='blends'){

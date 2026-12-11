@@ -74,6 +74,8 @@ export * from './drawing-sheet.js';
 export * from './drawing-gdt-commands.js';
 export * from './drawing-sheet-commands.js';
 export * from './section-probe.js';
+export * from './parameter-sweep.js';
+export * from './revision-diff.js';
 export {trimSketchProfile} from './sketch-trim.js';
 
 export * from './outline-relations.js';

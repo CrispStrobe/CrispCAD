@@ -2608,6 +2608,45 @@ document version. Tests `tests/section-probe.test.ts` and the browser walkthroug
 `tests/browser/geometry-checks.spec.ts` (`ipad` project: the three dialogs, 44 px targets, no
 history entry, no exact-kernel request).
 
+**Parameter sweep.** Evaluating the model over a range of parameter values had no tool on any side
+(configurations store named value sets, one at a time). `packages/core/src/parameter-sweep.ts`
+lists the sweepable parameters (document parameters by name, coded bodies' `param`s as
+`<body>.<param>`), parses ranges and lists, builds each case on a private trial session through the
+ordinary `setParametric`/`updateCode` edits (so a value the editor would refuse fails the same
+way, and is reported per case with its message) and measures it through a `DesignMeasureHost`:
+one evaluation per case in the geometry worker (`packages/geometry/src/analysis/design-measure.ts`:
+volume, area, bounds per solid body; optional interference and printability issues). Mass is
+volume × the body's physics density, reported only where a body has one. At most 50 evaluations
+(`SWEEP_MAX_EVALUATIONS`, the product of both axes), refused before anything is built. Registry
+command `sweep` (list; `sweep <parameter> <values> [by <parameter> <values>] [interference
+[<mm>]] [printability]`; `sweep apply …` commits values as one Undo step "Apply parameter sweep
+value" through `createDocumentCommand`), MCP `cad_parameter_sweep` (JSON, `format: "csv"`), CLI
+`sweep` (JSON, `--format csv`, `--csv <file>`), and **Parameter sweep…** in Drawings and checks and
+the command palette (`packages/editor/src/sweep-diff-panels.ts`): a table of cases; tapping a row
+closes the dialog and shows that case in the 3D view (an evaluated variant, never committed) with
+Previous/Next/Back to table/Apply/Done; Apply commits it as one history step, a model change ends
+the preview. No persisted data and no document version.
+
+**Revision diff.** Comparing two states of a project was not possible anywhere (history could be
+listed and restored, not compared). `packages/core/src/revision-diff.ts` diffs two documents by
+node id: added, removed and changed nodes (changed fields by a key-order-independent comparison,
+renames, coded bodies' sources as an LCS line diff with two lines of context and their parameter
+overrides), document parameters (by expression), other document fields (`parametric.bindings`,
+`roots` order, model source as a line diff), and with a measure host the volume and box of each
+top-level body before and after. Registry command `diff [undo <n> | revision <serial>]
+[--no-geometry]`; the Undo steps come from a new read-only `session.pastDocument(steps)` (the
+undo snapshots the session already keeps), saved revisions from a `RevisionSourceHost` (the MCP
+host's history archive). MCP `cad_diff` (`serial`, or `base64` of another `.bcad` or model JSON),
+CLI `crispcad diff a.bcad b.bcad` and `diff p.bcad --revision <n>` (neither file is written), and
+**Compare revisions…** (an Undo step, or a project file through the host's `requestImport` with
+purpose `compare-project` or a file input; tapping a body selects it). Read-only, no document
+version. Not covered: the standalone app's saved iterations (IndexedDB history) are not offered in
+the dialog (use a saved `.bcad` file, or the MCP/CLI `revision` form), and generator presets' own
+parameters (shape generators) are not sweepable, only document parameters and code `param`s.
+Tests `tests/sweep-diff.test.ts` (registry, MCP, CLI, German) and the browser walkthrough
+`tests/browser/sweep-diff.spec.ts` (`ipad` project: both dialogs, preview, Apply as one step, file
+comparison, 44 px targets, no exact-kernel request).
+
 ## Owner decisions (2026-11-24)
 
 - **Licence of the exact kernel: MIT + Apache-2.0 only.** `@classcad/smlibwasm`

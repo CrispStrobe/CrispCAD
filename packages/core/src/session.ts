@@ -428,6 +428,9 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     get state() { return state(); },
     // Labels describe the actions restored by each undo/redo, without copying geometry.
     get history() { return {past:undo.map((_,i)=>undo[i+1]?.label??label),future:[...redo].reverse().map(step=>step.label)}; },
+    /** The model as it was `steps` Undo steps ago (1: before the last edit), read-only; undefined
+     * past the start of the history. For comparisons (`diff undo <n>`); it changes nothing. */
+    pastDocument(steps:number):CadDocument|undefined{return Number.isSafeInteger(steps)&&steps>=1?undo[undo.length-steps]?.document:undefined;},
     get modelSource(){return document.version>=6&&document.modelSource?document.modelSource.source:generateModelSource(document);},
     enableModelSource(){sourceReady();liveModelSource=true;},
     /** True after `enableModelSource`: every commit keeps the model source up to date. */

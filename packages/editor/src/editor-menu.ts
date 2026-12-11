@@ -88,6 +88,8 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('drawing',1,'interference','Check interference…',{requires:'canExport',hint:'Bodies that overlap, and pairs closer than a clearance, as the model stands'}),
  entry('drawing',1,'measure-mesh','Measure (mesh)…',{requires:'canExport',hint:'Volume, area and mesh topology per body from the meshes, without the exact kernel'}),
  entry('drawing',1,'section-probe','Section probe…',{requires:'canExport',hint:'Area, perimeter and loops of the bodies cut at a plane, and the thinnest section'}),
+ entry('drawing',1,'parameter-sweep','Parameter sweep…',{requires:'hasBodies',hint:'Build the model over a range of parameter values and compare volume, area, box and mass, without changing it'}),
+ entry('drawing',1,'revision-diff','Compare revisions…',{hint:'What changed since an Undo step or against a project file: nodes, parameters, sources and geometry'}),
  entry('edit',0,'undo','Undo',{requires:'canUndo',toolbar:false}),
  entry('edit',0,'redo','Redo',{requires:'canRedo',toolbar:false}),
  entry('edit',1,'cut','Cut',{requires:'canDelete'}),

@@ -9,6 +9,7 @@ import { download } from './files.js';
 import {historyStore,mountHistoryUI} from './history-ui.js';
 import type {CadEditor} from '@brickwright/cad-editor';
 import type {ModelRevision} from '@brickwright/cad-history';
+import {readPortableHistory} from '@brickwright/cad-history';
 import {saveProject,decodeProject,scheduleLibrarySave,flushLibrary,initializeLibrary} from './library.js';
 import {mountAppDialogs} from './app-dialogs.js';
 import {createModelLibraryBrowserCache} from './model-library-cache.js';
@@ -91,6 +92,7 @@ function start(doc?: CadDocument) {
       showTransformReadout:showReadout,onTransformReadoutChange:saveReadout,appearance,
       saveProject:async()=>{if(editor)await saveProject(editor.session.state.document);},
       decodeProject,
+      readHistoryFile:async bytes=>{const history=await readPortableHistory(bytes);return history.readDocument(history.project.headId);},
       requestOpen:desktop.available?()=>desktop.open('project'):undefined,
       requestImport:desktop.available?()=>desktop.open('geometry'):undefined,
       readClipboard:desktop.available?desktop.readClipboard:undefined,

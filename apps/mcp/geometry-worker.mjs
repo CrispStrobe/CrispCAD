@@ -3,7 +3,7 @@ import {parentPort} from 'node:worker_threads';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {setLocale} from '@brickwright/cad-core';
-import {createGeometryKernel,checkPrintability,checkManufacturing,checkMechanism,inspectBodies,renderBodies,materialMeasures,inspectSurfaceBlends} from '@brickwright/cad-geometry';
+import {createGeometryKernel,checkPrintability,checkManufacturing,checkMechanism,inspectBodies,renderBodies,materialMeasures,inspectSurfaceBlends,measureDesign} from '@brickwright/cad-geometry';
 const kernel=await createGeometryKernel({wasmBinary:readFileSync(fileURLToPath(import.meta.resolve('manifold-3d/manifold.wasm')))});
 // Analyses run beside the evaluation so meshes never cross the thread boundary.
 const analyses={
@@ -13,6 +13,7 @@ const analyses={
  interference:(bodies,options)=>kernel.interference(bodies,options),
  slice:(bodies,{cut})=>({section:kernel.sliceAssembly({bodies},cut)}),
  section:(bodies,request)=>({report:kernel.probeSections(bodies,request)}),
+ measure:(bodies,request)=>({measurement:measureDesign(bodies,request,(list,options)=>kernel.interference(list,options))}),
  materials:bodies=>materialMeasures(kernel,bodies),
  blends:(_bodies,{document,exact,bodies:ids,kernel:label,marks})=>({report:inspectSurfaceBlends({document,exact,bodies:ids,...(label?{kernel:label}:{}),marks:!!marks})}),
  mechanism:(bodies,settings,document,result)=>({report:checkMechanism((list,options)=>kernel.interference(list,options),document,result,settings)}),
