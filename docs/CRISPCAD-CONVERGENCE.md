@@ -2168,6 +2168,9 @@ work (hidden-line views from exact edges done 2026-11-27), then the rest of Phas
 
 ### Handoff: state and next tasks (2026-12-08, state updated 2026-12-09)
 
+> **Superseded as the entry point by [PLAN.md](PLAN.md) (checkpoint 2026-12-11).** The state table
+> below is from 2026-12-09; the rules and task 0 (BrickWright sync) still apply.
+
 Phases 5 and 6 and item 7.1 are done; so are the follow-ups recorded above as document
 versions 51 (linked instances, mates, turning planetary carrier) and 52 (datums, geometric
 tolerances, thread symbols, DXF `DIMENSION` entities), the manufacturing checks of 2026-11-28 and

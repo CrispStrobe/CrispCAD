@@ -1,0 +1,160 @@
+# Plan: where CrispCAD stands and what to do next (checkpoint 2026-12-11)
+
+This is the entry point for whoever continues. Read this file, then the repo's `AGENTS.md`. The
+long history and the reasons behind earlier decisions are in
+[CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md) (its "Handoff: state and next tasks" section
+of 2026-12-08 explains the recurring BrickWright sync, task 0, in full); the document versions
+are in [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
+
+## State of the chain
+
+| Repo | State at this checkpoint |
+|---|---|
+| crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, default branch `develop`) | `develop` at 13c378e8d. kernelCAD upstream merged up to 7c53fcde2 (630 commits). Catalog: 2,402 CC0 models in 50 kits, all built natively; 74 upstream build123d `.py` files kept as **Python twins** next to our `.kcad.ts` and used as an oracle (`experiments/python-twin-oracle/`, `catalog/python-twins.json`). Exact kernel `@crispcad/exact-kernel` 0.1.12 is the released one. |
+| CrispCAD (`~/code/brickwright-cad`, `main`) | `main` at 7bf2424 or later. Document version **55** (ordinate and baseline dimension sets). See "What landed" below. |
+| BrickWright (`~/code/local/lite-work`, `main`) | `main` pins CrispCAD **3d2cc5f** (PR #2663, merge e04fd2d38, 2026-12-11). It does **not** yet have 52b25b0 (sweep/diff) or 7bf2424 (dimension sets): task P1. BrickWright's own integration handoff is `docs/HANDOFF-2026-12-11-MAIN-GREEN.md` (PR #2665) in that repo. |
+
+## What landed 2026-12-10/11 (all on CrispCAD `main`, tested as noted)
+
+- **Model library: the kernel lab catalog** (bd56298, 646c0ce, 3d2cc5f). 2,402 CC0 models as
+  editable CAD Script; loaded only when the user chooses "Kernel lab catalog (CC0)". Volumes within
+  1 % of the lab's native build (spheres facet at 48 segments). `library/kcad-catalog/` (4.5 MB).
+- **kernelCAD import on the fly** (bd56298): File › Import kernelCAD script…, `crispcad import`,
+  MCP `cad_import_kcad` / `cad_convert_code` with `kcad`. Own type stripper, CC0/MIT gate.
+  5fd5686 fixed a minified-build bug (class names as dispatch keys); 3d2cc5f added a guard test
+  that bundles the converter minified.
+- **IGES import** (e499b10): clean-room reader, solids as exact bodies, refuses partial imports.
+  See `docs/IGES-IMPORT.md`.
+- **Mesh formats** (2daac08): OBJ/PLY/3MF import, OBJ (+MTL, ZIP) and coloured 3MF export.
+- **Typed edit commands, faces, mass, BOM, MCP/CLI parity** (a285ecb, ecf6b5a, e2d1b65).
+- **Drawing sheets by command** (184200d), **Check interference / Measure (mesh)** (cf27112),
+  **Section probe** (71a4a66).
+- **Parameter sweep and revision diff** (52b25b0): registry `sweep`/`diff`, MCP
+  `cad_parameter_sweep`/`cad_diff`, CLI `crispcad sweep`/`crispcad diff`, two dialogs.
+- **Ordinate and baseline dimension sets** (7bf2424, document version 55).
+- **Touch**: 44 px File/Edit menu items and Export buttons (5fd5686).
+- **Test debt paid**: library manifests' lockfile hash (stale since the 0.1.12 pin), German MCP
+  descriptions for every tool (now enforced by `tests/cli-verbs.test.ts`), model-library spec
+  fixed (count 115, own licence per source, warm-up before going offline).
+
+Test state at the checkpoint: full vitest run 2566 pass, the 10 failures of that run fixed and
+passing alone (4ee17c7). iPad Playwright: model-library (all 39), kcad catalog, IGES, mesh formats,
+drawing sheet, geometry checks, editor menus, sweep-diff pass. Not run since 7bf2424: the full
+vitest suite and the full browser suite (task P0).
+
+## Rules for every task
+
+Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
+- Work in your own worktree under `~/code/local` (`git worktree add ~/code/local/<name> origin/main`,
+  `npm ci`); remove it when pushed. Commit straight to `main` (`git fetch && git rebase origin/main
+  && git push origin HEAD:main`), staging files by explicit path. **No AI attribution lines.** No
+  bare `git stash`.
+- New saved data → next document version (56, …), gated; a `scripts/verify-brickwright.mjs` case
+  per version; never rename persisted identifiers or spread extra fields into persisted nodes.
+- English and German for every string (`node scripts/check-i18n.mjs`; MCP tool descriptions too);
+  44 px touch targets; an `ipad` Playwright spec for anything used by hand.
+- Dependencies MIT/Apache/BSD only. kernelCAD (MIT) may be ported with attribution in
+  `THIRD-PARTY-NOTICES.md`. **Layerling (AGPL), OpenSCAD, ImplicitCAD: ideas and published docs
+  only, never their code.**
+- No Tauri/native builds (owner decision); browser tests suffice.
+- Machine load: a browser test that fails with "Geometry exceeded 30 seconds" or a startup timeout
+  is load if `sysctl -n vm.loadavg` is above ~15. Wait, rerun it alone, and only then call it a
+  failure. Keep more than 15 GB free (`df -h ~`); never delete the shared caches.
+
+## Tasks (in order of priority)
+
+**P0. Full test pass on current `main`.**
+Build (`npm run build`), then run the full vitest suite and `npx playwright test --project=ipad`
+and `--project=chromium` at load below 15. Fix what fails, or record it here as known with the
+reason. **Done when** both suites pass on one commit (or every failure is listed here with cause),
+and that commit is named in this file.
+
+**P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).**
+Brings sweep/diff (52b25b0), dimension sets (7bf2424, version 55) and whatever lands later. Branch
+`chore/cad-sdk-<sha>` from BrickWright `main`, one PR. Lessons from #2663:
+- The pin must also update `scripts/gen-cad-browser-dwg-fixture.mjs` and
+  `test/fixtures/cad/browser/provenance.json` whenever the DWG worker's hashed file name changes
+  (regenerate with `TZ=UTC node scripts/gen-cad-browser-dwg-fixture.mjs`; the `.dwg` must stay
+  byte-identical; record the old worker as `previousWorker`). Grep `test/` and `scripts/` for any
+  other hashed `cad-sdk/` file names.
+- PRs run only source checks unless labelled: add `ci:build` and `ci:browser`.
+- BrickWright has **no required status checks**, so `gh pr merge --auto` merges at once. Wait for
+  green yourself, then `gh pr merge --merge`.
+- Coordinate with whoever is integrating BrickWright `main` (check open PRs and the handoff file
+  there); don't merge while their main Build is the deploy candidate.
+**Done when** BrickWright `main` pins the new CrispCAD commit, CI's CAD jobs (unit shard with
+`cad-browser-fixtures`, the CAD browser groups) are green, and `docs/CAD-EDITOR-INTEGRATION.md`
+there has the dated note.
+
+**P2. Confirm BrickWright `main` after #2663.** (BrickWright's handoff lists it as T9.)
+#2663 merged before its last CI run finished. Check main's Build after e04fd2d38: unit shard 4/8
+(`test/cad-browser-fixtures.test.mjs`) must pass; the `light3` GIF-costume test failure seen on
+the PR must be shown to be unrelated to CAD (does it fail on main without the pin?). **Done when**
+both are confirmed, or a fix-forward PR is merged.
+
+**P3. Ordinate/baseline dimension sets: open items.**
+Landed in 7bf2424 (version 55; `dimensionSets` on part sheets; ordinate label spreading ported
+from kernelCAD, MIT). Unit tests, i18n, typecheck and the v55 `verify:brickwright` case pass.
+1. Run `tests/browser/drawing-dimension-sets.spec.ts --project=ipad` alone at load < 15. Its last
+   run passed everything up to the final step; that step was changed (swap the round hole for a
+   square one instead of removing the only hole) and not rerun. If it fails because the new hole
+   keeps the `hole` loop id, delete a corner point instead and use a vertex anchor in the set.
+   **Done when** it passes.
+2. Rerun `tests/assembly-drawing.test.ts` alone on a quiet machine (failed once, presumed load).
+   **Done when** it passes.
+3. Optional: dimension sets on assembly sheets (part sheets only today); an edit-in-place command
+   (today delete and re-add). **Done when** the owner wants them and they have tests.
+
+**P4. `.lyl` (Layerling project) import/export.**
+Owner approved 2026-12-11. Clean-room: written only from `~/code/layerling/docs/LYL_PROJECT_FORMAT.md`
+and Layerling's prose docs and example files, never its code; provenance in every file header and
+in `docs/LYL-IMPORT.md`. State at the checkpoint: *see the agent's report; if unfinished it is on
+branch `wip/lyl-import`.* Reachable as File menu item, registry `import lyl`, MCP `cad_import_lyl`
+(German description), CLI by extension; unsupported content listed, malformed files refused whole;
+bounded parsing; export only if the spec allows a faithful file. **Done when** that is on `main`
+with unit tests on own fixtures and an `ipad` spec, and BrickWright is synced (P1).
+
+**P5. Revision diff and sweep: gaps.**
+- Offer the standalone app's saved iterations (its in-browser history) in Compare revisions.
+- BrickWright: provide the editor option `readHistoryFile` so Compare revisions accepts `.bcad`
+  files there (today model JSON only). This is a BrickWright host change (in its CAD tab host).
+- Sweep: shape-generator presets' parameters; document parameters that need the sketch solver
+  currently show as failed cases.
+**Done when** each works from the GUI with a unit test and an `ipad` spec.
+
+**P6. IGES: remaining coverage.**
+Conic arcs (104), parametric splines (112/114), repeated 408 instances as linked instances, the
+exact-activity chip naming IGES (not "STEP import"), and tests against real-world IGES exports
+(collect a few permissively licensed files). Open sheets need a sheet form in kernel and document
+(new document version) — only if the owner wants it. **Done when** each item has a fixture test.
+
+**P7. Drawings: edge and curve dimensions on assembly sheets by command.**
+Today only the dialog can place them (picked on projected edges). Add anchor ids for projected
+edges to `drawing anchors` and accept them in `drawing dimension`. **Done when** the command
+output matches the dialog byte for byte, as `tests/drawing-sheet-commands.test.ts` does for parts.
+
+**P8. Remaining audit gaps (GUI vs MCP/CLI).**
+Not yet scoped in detail: a review tool, attaching MCP/CLI to a live GUI session, joint ranges,
+flat-pattern DXF export for sheet metal. Scope each in CONVERGENCE's audit section first (what
+exists on which side), then close it with the pattern used there: one registry command, a thin
+MCP tool, the CLI, a dialog. **Done when** each has a scoped entry, and the ones the owner picks
+are closed.
+
+**P9. kernelCAD converter: features the catalog doesn't use.**
+Fillet, chamfer, shell; sweeps along rails other than a Z helix; smooth lofts with point ends or
+sections out of order; axial helix sweeps of profiles with holes. Only when a user model needs
+them. **Done when** each has a test against the lab's native build.
+
+**P10. Kernel lab: future upstream merges.**
+For each Python-only model upstream adds: hand-port it to `.kcad.ts` (20–40 min each), accept it
+with the oracle (`experiments/python-twin-oracle/`, build123d venv recreated as described in its
+README), add the `.py` as a twin. A translator only pays off above ~30 new models per merge. Also
+run the lab's full quality/cycle ratchet on `develop` at low load (it timed out at 480 s under
+load on 13c378e8d). **Done when** a merge leaves every catalog model built natively and the
+ratchet green.
+
+**P11. Owner decisions and device work (not for an agent alone).**
+- Physical iPad measurement (CONVERGENCE task 1).
+- macOS app: `Main.swift` accepts `.igs`/`.iges`, and the generated menus gained entries; none of
+  it was built (no native builds). Build and smoke-test when the owner allows.
+- BrickWright required status checks (so `--auto` would wait) — BrickWright handoff T11.

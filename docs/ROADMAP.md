@@ -1,6 +1,9 @@
 # Roadmap
 
-**Current plan (2026-11-24):** [CrispCAD convergence](CRISPCAD-CONVERGENCE.md)
+**Start here (checkpoint 2026-12-11):** [PLAN.md](PLAN.md) — state of the chain and the open
+tasks with definitions of done.
+
+**Earlier plan (2026-11-24):** [CrispCAD convergence](CRISPCAD-CONVERGENCE.md)
 covers the terminal and command layer, the optional exact SMLib backend and the
 catalog cross-check. The sections below are earlier milestones, kept as a
 record.
