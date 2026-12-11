@@ -11,8 +11,8 @@ are in [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 | Repo | State at this checkpoint |
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, default branch `develop`) | `develop` at 13c378e8d. kernelCAD upstream merged up to 7c53fcde2 (630 commits). Catalog: 2,402 CC0 models in 50 kits, all built natively; 74 upstream build123d `.py` files kept as **Python twins** next to our `.kcad.ts` and used as an oracle (`experiments/python-twin-oracle/`, `catalog/python-twins.json`). Exact kernel `@crispcad/exact-kernel` 0.1.12 is the released one. |
-| CrispCAD (`~/code/brickwright-cad`, `main`) | `main` at 7bf2424 or later. Document version **55** (ordinate and baseline dimension sets). See "What landed" below. |
-| BrickWright (`~/code/local/lite-work`, `main`) | `main` pins CrispCAD **3d2cc5f** (PR #2663, merge e04fd2d38, 2026-12-11). It does **not** yet have 52b25b0 (sweep/diff) or 7bf2424 (dimension sets): task P1. BrickWright's own integration handoff is `docs/HANDOFF-2026-12-11-MAIN-GREEN.md` (PR #2665) in that repo. |
+| CrispCAD (`~/code/brickwright-cad`, `main`) | `main` at 344fd00 or later. Document version **55** (ordinate and baseline dimension sets). See "What landed" below. |
+| BrickWright (`~/code/local/lite-work`, `main`) | `main` pins CrispCAD **3d2cc5f** (PR #2663, merge e04fd2d38, 2026-12-11). It does **not** yet have 52b25b0 (sweep/diff), 7bf2424 (dimension sets) or 344fd00 (`.lyl` import): task P1. BrickWright's own integration handoff is `docs/HANDOFF-2026-12-11-MAIN-GREEN.md` (PR #2665) in that repo. |
 
 ## What landed 2026-12-10/11 (all on CrispCAD `main`, tested as noted)
 
@@ -32,6 +32,7 @@ are in [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 - **Parameter sweep and revision diff** (52b25b0): registry `sweep`/`diff`, MCP
   `cad_parameter_sweep`/`cad_diff`, CLI `crispcad sweep`/`crispcad diff`, two dialogs.
 - **Ordinate and baseline dimension sets** (7bf2424, document version 55).
+- **Layerling `.lyl` import** (344fd00), clean-room; see P4.
 - **Touch**: 44 px File/Edit menu items and Export buttons (5fd5686).
 - **Test debt paid**: library manifests' lockfile hash (stale since the 0.1.12 pin), German MCP
   descriptions for every tool (now enforced by `tests/cli-verbs.test.ts`), model-library spec
@@ -39,7 +40,7 @@ are in [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 
 Test state at the checkpoint: full vitest run 2566 pass, the 10 failures of that run fixed and
 passing alone (4ee17c7). iPad Playwright: model-library (all 39), kcad catalog, IGES, mesh formats,
-drawing sheet, geometry checks, editor menus, sweep-diff pass. Not run since 7bf2424: the full
+drawing sheet, geometry checks, editor menus, sweep-diff pass. Not run since 7bf2424/344fd00: the full
 vitest suite and the full browser suite (task P0).
 
 ## Rules for every task
@@ -70,7 +71,7 @@ reason. **Done when** both suites pass on one commit (or every failure is listed
 and that commit is named in this file.
 
 **P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).**
-Brings sweep/diff (52b25b0), dimension sets (7bf2424, version 55) and whatever lands later. Branch
+Brings sweep/diff (52b25b0), dimension sets (7bf2424, version 55), `.lyl` import (344fd00) and whatever lands later. Branch
 `chore/cad-sdk-<sha>` from BrickWright `main`, one PR. Lessons from #2663:
 - The pin must also update `scripts/gen-cad-browser-dwg-fixture.mjs` and
   `test/fixtures/cad/browser/provenance.json` whenever the DWG worker's hashed file name changes
@@ -105,14 +106,24 @@ from kernelCAD, MIT). Unit tests, i18n, typecheck and the v55 `verify:brickwrigh
 3. Optional: dimension sets on assembly sheets (part sheets only today); an edit-in-place command
    (today delete and re-add). **Done when** the owner wants them and they have tests.
 
-**P4. `.lyl` (Layerling project) import/export.**
-Owner approved 2026-12-11. Clean-room: written only from `~/code/layerling/docs/LYL_PROJECT_FORMAT.md`
-and Layerling's prose docs and example files, never its code; provenance in every file header and
-in `docs/LYL-IMPORT.md`. State at the checkpoint: *see the agent's report; if unfinished it is on
-branch `wip/lyl-import`.* Reachable as File menu item, registry `import lyl`, MCP `cad_import_lyl`
-(German description), CLI by extension; unsupported content listed, malformed files refused whole;
-bounded parsing; export only if the spec allows a faithful file. **Done when** that is on `main`
-with unit tests on own fixtures and an `ipad` spec, and BrickWright is synced (P1).
+**P4. `.lyl` (Layerling project) import: open items.**
+Landed in 344fd00 (`packages/geometry/src/lyl/`, `docs/LYL-IMPORT.md`): File › Import layerling
+project…, `import lyl`, MCP `cad_import_lyl`, CLI by extension; primitives and shape generators
+editable, groups/bundles/meshes, unsupported content reported, broken packages refused whole,
+bounded (lower limits on tablets), one history step, no new document version. No export (the
+object format is not published; documented). **Clean-room rule stays:** Layerling's prose docs
+and `.lyl` files as data only, never its code; field names were taken from files saved by the
+public layerling.com app, not from its code; none of those files are committed (tests build
+fixtures with `tests/lyl-fixture-writer.ts`). Unit tests (`tests/lyl-import.test.ts`), menu,
+CLI-verbs and i18n pass.
+1. Run `tests/browser/lyl-import.spec.ts --project=ipad` alone at load < 15 on a port you checked
+   is free (`lsof -i :<port>`). Never passed yet (port clash, then load). **Done when** it passes:
+   menu item ≥ 44 px, picker accepts `.lyl,.skf`, two bodies plus a report naming
+   "shape text (1): Label", a broken file refused with "not a ZIP archive", one Undo clears it.
+   Change only selectors if needed.
+2. Optional: round roofs, other pyramids, text. **Done when** each matches layerling's own 3MF
+   export within 0.01 mm (bounding box) and 2 % (volume), with fixture tests.
+3. Optional, owner's call: `.lyl` export, only if layerling publishes the object format.
 
 **P5. Revision diff and sweep: gaps.**
 - Offer the standalone app's saved iterations (its in-browser history) in Compare revisions.
