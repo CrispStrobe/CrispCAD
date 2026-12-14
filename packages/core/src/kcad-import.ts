@@ -4,6 +4,7 @@
 // content licence). Acorn parses JavaScript; no submitted code is executed.
 // TypeScript annotations must be stripped first (see scripts/convert-kcad.mjs).
 // Output is an evaluated snapshot: one CAD Script program per assembly part.
+import {THREADS} from './fastener-tables.js';
 import {compactCadScript} from './kcad-compact.js';
 import * as outline from './kcad-outline.js';
 import {assertLicenceForImport} from './content-licence.js';
@@ -74,7 +75,9 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
  const unsupported:(feature:string,node?:Ast)=>never=(feature,node)=>fail(t`Unsupported kernelCAD feature “${feature}”`,node,'unsupported-feature');
  const tick=(node:Ast)=>{location=node.start;if(++steps>KCAD_IMPORT_LIMITS.steps)fail(t('kernelCAD evaluation budget exceeded'),node,'resource-limit');};
  if(new TextEncoder().encode(source).length>KCAD_IMPORT_LIMITS.sourceBytes)fail(t('kernelCAD source exceeds 64 KiB'));
- let tree:Ast;try{tree=parse(source,{ecmaVersion:2022,sourceType:'script',allowReturnOutsideFunction:true,allowAwaitOutsideFunction:true}) as Ast;}catch(error){if(error instanceof RangeError)fail(t('kernelCAD syntax nesting limit exceeded'),undefined,'resource-limit');return fail(t('Invalid JavaScript syntax; strip TypeScript annotations first'),{type:'error',start:(error as {pos?:number}).pos??0});}
+ // `export default <model>` is how module scripts return theirs; the replacement keeps every position.
+ const body=source.replace(/^export default /m,'return         ');
+ let tree:Ast;try{tree=parse(body,{ecmaVersion:2022,sourceType:'script',allowReturnOutsideFunction:true,allowAwaitOutsideFunction:true}) as Ast;}catch(error){if(error instanceof RangeError)fail(t('kernelCAD syntax nesting limit exceeded'),undefined,'resource-limit');return fail(t('Invalid JavaScript syntax; strip TypeScript annotations first'),{type:'error',start:(error as {pos?:number}).pos??0});}
  {const pending=[tree];let nodes=0;while(pending.length){const node=pending.pop()!;if(++nodes>KCAD_IMPORT_LIMITS.astNodes)fail(t('kernelCAD syntax tree limit exceeded'),node,'resource-limit');for(const value of Object.values(node))for(const child of Array.isArray(value)?value:[value])if(child&&typeof child==='object'&&typeof child.type==='string')pending.push(child);}}
  const safe=(key:string)=>{if(['__proto__','prototype','constructor'].includes(key))unsupported(key);return key;};
  const record=():RecordValue=>Object.create(null);
@@ -93,7 +96,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
  const segments=(v:Value)=>{if(v===undefined)return KCAD_IMPORT_LIMITS.defaultSegments;const n=Math.round(number(v));if(n<3||n>512)fail(t('kernelCAD segment count must be from 3 to 512'));return n;};
 
  let meta:RecordValue|undefined;const parameters:Record<string,number|string|boolean>=Object.create(null);
- const root=new Scope();for(const name of ['Math','Object','Number','String','Array','meta','param','params','presets','assembly','box','cylinder','sphere','torus','path','helix','extrudePolygon','extrudeRect','extrudeCircle','extrudeRoundedRect','filletPolygon','prismSide','prismSideY','prismFront','prismPlan','union','rib','sketch'])root.values.set(name,new Api(name));root.values.set('undefined',undefined);root.values.set('Infinity',Infinity);
+ const root=new Scope();for(const name of ['Math','Object','Number','String','Array','meta','param','params','presets','assembly','box','cylinder','sphere','torus','path','helix','extrudePolygon','extrudeRect','extrudeCircle','extrudeRoundedRect','filletPolygon','prismSide','prismSideY','prismFront','prismPlan','union','rib','sketch','spurGear','Promise','dfmSpec','setCameraTarget','setCameraDistance','setRenderEnvironment','animationView'])root.values.set(name,new Api(name));root.values.set('undefined',undefined);root.values.set('Infinity',Infinity);
 
  function lookup(scope:Scope,key:string):Value{safe(key);const found=scope.find(key);if(!found)fail(t`Unknown kernelCAD name “${key}”`);return found.values.get(key);}
  function member(value:Value,key:string,node?:Ast):Value{safe(key);
@@ -121,7 +124,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
   case 'ObjectExpression':{const value=record();for(const p of node.properties){if(p.type==='SpreadElement'){const other=evaluate(p.argument,scope);if(!plain(other))return unsupported('object spread',p);for(const [key,item]of Object.entries(other))value[safe(key)]=item;continue;}if(p.type!=='Property'||p.kind!=='init'||p.method)unsupported('object property',p);const key=p.computed?String(evaluate(p.key,scope)):String(p.key.name??p.key.value);value[safe(key)]=evaluate(p.value,scope);}return value;}
   case 'MemberExpression':{const object=evaluate(node.object,scope);if(node.optional&&(object===undefined||object===null))return undefined;return member(object,keyOf(node,scope),node);}
   case 'ChainExpression':return evaluate(node.expression,scope);
-  case 'ArrowFunctionExpression':case 'FunctionExpression':if(node.async||node.generator)unsupported('async/generator',node);return new Procedure(node,scope);
+  case 'ArrowFunctionExpression':case 'FunctionExpression':if(node.generator)unsupported('generator',node);return new Procedure(node,scope);
   case 'CallExpression':{const fn=evaluate(node.callee,scope);if(node.optional&&(fn===undefined||fn===null))return undefined;const args:Value[]=[];for(const a of node.arguments){if(a.type==='SpreadElement')args.push(...list(evaluate(a.argument,scope)));else args.push(evaluate(a,scope));array(args);}location=node.start;return call(fn,args);}
   case 'NewExpression':{if(node.callee.type==='Identifier'&&node.callee.name==='Array'){const args=node.arguments.map((a:Ast)=>evaluate(a,scope));return call(new Api('Array'),args);}if(node.callee.type!=='Identifier'||node.callee.name!=='Map')return unsupported('new',node);const out=new MapValue();if(node.arguments[0])for(const entry of list(evaluate(node.arguments[0],scope))){const [k,v]=list(entry);if(typeof k!=='string'&&typeof k!=='number')unsupported('Map key',node);out.map.set(k,v);}return out;}
   case 'BinaryExpression':if(node.operator==='in'){const key=evaluate(node.left,scope),target=evaluate(node.right,scope);if((typeof key==='string'||typeof key==='number')&&plain(target))return Object.hasOwn(target,safe(String(key)));if(typeof key==='number'&&Array.isArray(target))return Number.isInteger(key)&&key>=0&&key<target.length;return unsupported('in',node);}if(node.operator==='instanceof')return unsupported(node.operator,node);return binary(node.operator,evaluate(node.left,scope),evaluate(node.right,scope));
@@ -134,7 +137,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
   case 'SequenceExpression':{let last:Value;for(const e of node.expressions)last=evaluate(e,scope);return last;}
   default:return unsupported(node.type,node);
  }}
- function block(nodes:Ast[],scope:Scope):Returned|'break'|'continue'|undefined{for(const node of nodes)if(node.type==='FunctionDeclaration'){if(node.async||node.generator)unsupported('async/generator',node);scope.values.set(safe(node.id.name),new Procedure(node,scope));}for(const node of nodes){const result=statement(node,scope);if(result)return result;}}
+ function block(nodes:Ast[],scope:Scope):Returned|'break'|'continue'|undefined{for(const node of nodes)if(node.type==='FunctionDeclaration'){if(node.generator)unsupported('generator',node);scope.values.set(safe(node.id.name),new Procedure(node,scope));}for(const node of nodes){const result=statement(node,scope);if(result)return result;}}
  function loopBody(body:Ast,scope:Scope):Returned|'break'|undefined{const result=statement(body,scope);if(result==='continue')return;return result;}
  function statement(node:Ast,scope:Scope):Returned|'break'|'continue'|undefined{tick(node);switch(node.type){
   case 'VariableDeclaration':for(const d of node.declarations)bind(d.id,d.init?evaluate(d.init,scope):undefined,scope,node.kind==='const');return;
@@ -223,6 +226,33 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
   if(volume<0)for(const f of faces)f.reverse();
   return `polyhedron(${JSON.stringify(points.map(p=>p.map(v=>Number(fmt(v)))))}, ${JSON.stringify(faces)})`;
  }
+ /** A round section along a rail of straight legs, with mitred corners or bends of a given radius. (Other sections
+  * need kernelCAD's orientation rule along the rail, and smooth spines its spline; both are refused.) */
+ function pipe(s:Sketch,railValue:Value,o:RecordValue):Shape{
+  const refuse=()=>unsupported('sweep along a rail other than an exact helix');
+  if(!s.circle||Math.hypot(s.circle.cx,s.circle.cy)>1e-9||o.spine!==undefined&&o.spine!=='polyline'||o.section!==undefined||o.transitionMode!==undefined&&o.transitionMode!=='right'||!Array.isArray(railValue))return refuse();
+  type V=number[];const add=(a:V,b:V,k=1)=>a.map((v,i)=>v+b[i]*k),dot=(a:V,b:V)=>a.reduce((x,v,i)=>x+v*b[i],0),size=(v:V)=>Math.hypot(...v),norm=(v:V)=>v.map(x=>x/size(v)),cross=(a:V,b:V)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const rail=railValue.map(p=>vector(p)),r=s.circle.r,bend=number(o.bendRadius??0);if(rail.length<2||rail.length>256)return refuse();
+  const legs=rail.slice(1).map((p,i)=>add(p,rail[i],-1));if(legs.some(l=>size(l)<1e-9))fail(t('A kernelCAD rail needs distinct points'));const u=legs.map(norm);
+  // Written as true cylinders and torus bends, so it stays exact for STEP. `placed` puts a shape's own axes
+  // along x, y, z = x × y at p.
+  const placed=(p:V,x:V,y:V,z:V,body:string)=>`affine([${[0,1,2].flatMap(k=>[x[k],y[k],z[k],p[k]]).map(fmt).join(', ')}], ${body})`,across=(z:V)=>{const x=norm(cross(z,Math.abs(z[0])<.9?[1,0,0]:[0,1,0]));return [x,cross(z,x)];};
+  const from=legs.map((_,i)=>rail[i]),to=legs.map((_,i)=>rail[i+1]),used=legs.map(()=>0),cuts:string[][]=legs.map(()=>[]),pieces:string[]=[],big=4*(r+legs.reduce((x,l)=>x+size(l),0));
+  for(let i=1;i<legs.length;i++){
+   const a=u[i-1],b=u[i],turn=Math.acos(Math.max(-1,Math.min(1,dot(a,b))));if(turn<1e-9)continue;if(Math.PI-turn<.02)return unsupported('sweep rail that turns back on itself');
+   if(bend>0){
+    if(bend<=r)fail(t('The kernelCAD bend radius must be larger than the pipe'));const cut=bend*Math.tan(turn/2);used[i-1]+=cut;used[i]+=cut;to[i-1]=add(rail[i],a,-cut);from[i]=add(rail[i],b,cut);
+    const inward=norm(add(b,a,-dot(a,b))),x=inward.map(v=>-v);
+    pieces.push(placed(add(to[i-1],inward,bend),x,a,cross(x,a),`revolve(move2d(${fmt(bend)}, 0, circle2d(${fmt(r)}, ${KCAD_IMPORT_LIMITS.defaultSegments})), ${fmt(turn*180/Math.PI)}, 96)`));
+   }else{
+    // A mitre: both legs run past the corner and are cut at the plane between them.
+    const n=norm(add(a,b)),past=r*Math.tan(turn/2)+r/10,block=(dir:V)=>{const [x,y]=across(dir);return placed(add(rail[i],dir,big/2),x,y,dir,`box(${fmt(big)}, ${fmt(big)}, ${fmt(big)})`);};
+    to[i-1]=add(rail[i],a,past);from[i]=add(rail[i],b,-past);cuts[i-1].push(block(n));cuts[i].push(block(n.map(v=>-v)));}
+  }
+  if(legs.some((l,i)=>used[i]>size(l)+1e-9))fail(t('A leg of the kernelCAD rail is too short for its bends'));
+  legs.forEach((_,i)=>{const l=size(add(to[i],from[i],-1));if(l<1e-9)return;const [x,y]=across(u[i]),leg=placed(add(from[i],u[i],l/2),x,y,u[i],`cylinder(${fmt(r)}, ${fmt(l)})`);pieces.push(cuts[i].length?`subtract(${leg}, ${cuts[i].join(', ')})`:leg);});
+  return shape(pieces.length===1?pieces[0]:`union(${pieces.join(', ')})`,undefined,pieces.length===1?undefined:{kind:'union',items:pieces});
+ }
  const CARDINAL:Record<string,number[]>={xy:[0,0,1],xz:[0,1,0],yz:[1,0,0]};
  /** A mirror plane as its normal and a point on it. */
  function mirrorPlane(v:Value,what:string):{normal:number[];origin:number[]}{
@@ -254,6 +284,14 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
   const b=shapeBoundsBySide(tree);if([...b.min,...b.max].some(v=>v===undefined))return unsupported(`${what} of a cut or intersected solid whose bounds are not certain`);
   return {min:b.min as number[],max:b.max as number[]};
  }
+ const FACES:Record<string,[number,number,number,number]>={top:[2,1,0,1],bottom:[2,-1,0,1],front:[1,-1,0,2],back:[1,1,0,2],left:[0,-1,1,2],right:[0,1,1,2]};
+ function faceFrame(self:Shape,name:Value,what:string){
+  const face=typeof name==='string'?FACES[name]:undefined;if(!face)return unsupported(`${what} face ${typeof name==='string'?name:'selector'}`);
+  if(!self.frame)return unsupported(`shape.${what} on a solid other than a box or cylinder`);
+  const [n,sign,ua,va]=face;return {frame:self.frame,n,sign,ua,va};
+ }
+ /** Turns +Z onto a face's outward normal with x along u. */
+ const outward=(n:number,sign:number,s:string)=>n===2?(sign>0?s:`axisRotate([1, 0, 0], 180, ${s})`):n===1?`axisRotate([1, 0, 0], ${sign>0?-90:90}, ${s})`:sign>0?`axisRotate([1, 1, 1], 120, ${s})`:`axisRotate([0, 0, 1], 90, axisRotate([1, 0, 0], ${-90}, ${s}))`;
  const circleContour=(cx:number,cy:number,r:number,n:number)=>Array.from({length:n},(_,i)=>[cx+r*Math.cos(2*Math.PI*i/n),cy+r*Math.sin(2*Math.PI*i/n)]);
  function call(fn:Value,args:Value[]):Value{
   if(++depth>KCAD_IMPORT_LIMITS.callDepth)fail(t('kernelCAD call depth exceeded'),undefined,'resource-limit');try{
@@ -278,6 +316,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
     case 'presets':return undefined;
     case 'param':{const name=args[0];if(typeof name!=='string')return unsupported('param name');const value=Object.hasOwn(overrides,name)?overrides[name]:args[1];if(!['number','string','boolean'].includes(typeof value))return unsupported('param default');const opts=plain(args[2])?args[2]:undefined;if(typeof value==='number'&&opts&&(typeof opts.min==='number'&&value<opts.min||typeof opts.max==='number'&&value>opts.max))fail(t`kernelCAD parameter “${name}” is outside its declared range`);parameters[name]=value as number|string|boolean;return value;}
     case 'params':{if(!plain(args[0]))return unsupported('params declaration');const out=record();for(const [name,spec] of Object.entries(args[0])){const value=Object.hasOwn(overrides,name)?overrides[name]:plain(spec)?spec.default:spec;if(!['number','string','boolean'].includes(typeof value))return unsupported('params default');parameters[name]=value as number;out[name]=value;}return out;}
+    case 'Promise.all':return args[0];case 'Promise.resolve':return args[0];
     case 'assembly':return new Assembly(typeof args[0]==='string'?args[0]:'model');
     case 'box':{
      // A negative size spans [size, 0] from the corner, as in OCCT; centred boxes use |size|.
@@ -296,6 +335,9 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
     case 'extrudeCircle':{const [r,d]=args.slice(0,2).map(number);return extruded(new Sketch([],undefined,`circle2d(${fmt(r)}, ${KCAD_IMPORT_LIMITS.defaultSegments})`),d,args[2],'extrudeCircle');}
     case 'path':return new PathBuilder();
     case 'union':{const all=args.flat().map(asShape);if(!all.length)fail(t('Expected kernelCAD solid geometry'));return all.length===1?all[0]:call(new Api('Shape.union',all[0]),all.slice(1));}
+    case 'dfmSpec':case 'setCameraTarget':case 'setCameraDistance':case 'setRenderEnvironment':case 'animationView':warnings.add(t`Ignored kernelCAD metadata ${path}()`);return undefined;
+    case 'spurGear':{const o=optionsOf(args[0],['module','teeth','faceWidth','bore','backlash','pressureAngle','faceLabels'],'spurGear'),width=number(o.faceWidth),bore=number(o.bore??0),gear=`spurGear2d(${fmt(number(o.module))}, ${fmt(number(o.teeth))}, ${fmt(number(o.pressureAngle??20))}, ${fmt(number(o.backlash??0))})`;
+     if(!(width>0))fail(t('Expected a positive kernelCAD extrusion depth'));return shape(`extrudeProfile(${fmt(width)}, ${bore>0?`subtract2d(${gear}, circle2d(${fmt(bore/2)}, ${KCAD_IMPORT_LIMITS.defaultSegments}))`:gear})`);}
     case 'sketch.text':{
      if(typeof args[0]!=='string'||!args[0].trim())return unsupported('sketch.text content');const o=optionsOf(args[1],['size','align','position','rotation'],'sketch.text'),size=number(o.size),align=o.align===undefined?'left':String(o.align),[x,y]=o.position===undefined?[0,0]:vector(o.position,2);
      if(size<=0||!['left','center','right'].includes(align))fail(t('Invalid kernelCAD text size or alignment'));
@@ -361,8 +403,8 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
      // about Z while it rises pitch per turn). A transverse section (in XY, origin on the axis) is a twisted
      // extrusion; an axial one (x radial from the helix start point, y along the axis) is written as the
      // swept polyhedron, in pieces within the polyhedron limits.
-     case 'Sketch.sweep':{const o=optionsOf(args[1],['spine','section'],'sweep'),helix=Array.isArray(args[0])?helices.get(args[0]):undefined;
-      if(o.spine!=='helix'||!helix)return unsupported('sweep along a rail other than an exact helix');
+     case 'Sketch.sweep':{const o=optionsOf(args[1],['spine','section','bendRadius','transitionMode','frenet','faceLabels'],'sweep'),helix=Array.isArray(args[0])?helices.get(args[0]):undefined;
+      if(o.spine!=='helix'||!helix)return pipe(self,args[0],o);
       const section=o.section===undefined?'axial':String(o.section),height=helix.pitch*helix.turns,deg=helix.start*180/Math.PI;
       if(section==='transverse')return shape(`axisRotate([0, 0, 1], ${fmt(deg)}, extrudeProfile(${fmt(height)}, ${profile(self)}, ${fmt(360*helix.turns)}, ${Math.min(4096,Math.max(1,Math.ceil(helix.turns*360)))}))`);
       if(section!=='axial')fail(t('Expected a kernelCAD sweep section of axial or transverse'));
@@ -434,23 +476,46 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
       if(kind==='intersect')return shape(`intersect(${[self,...others].map(s=>s.source).join(', ')})`,self.color);
       const head=self.op?.kind===kind?self.op.items:[self.source],tail=others.flatMap(o=>kind==='union'&&o.op?.kind==='union'?o.op.items:[o.source]),items=[...head,...tail];
       return shape(`${kind}(${items.join(', ')})`,self.color,{kind,items});}
-     case 'Shape.hole':case 'Shape.holes':{
+     case 'Shape.hole':case 'Shape.holes':case 'Shape.threadedHole':{
       // Holes on a named face of a box or cylinder (translated, not turned): (u, v) from the centre of the
       // face's outer boundary, top/bottom u=+X v=+Y, front/back u=+X v=+Z, left/right u=+Y v=+Z.
-      const faces:Record<string,[number,number,number,number]>={top:[2,1,0,1],bottom:[2,-1,0,1],front:[1,-1,0,2],back:[1,1,0,2],left:[0,-1,1,2],right:[0,1,1,2]};
-      const face=typeof args[0]==='string'?faces[args[0]]:undefined;if(!face)return unsupported(`${path.slice(6)} face ${typeof args[0]==='string'?args[0]:'selector'}`);
-      const frame=self.frame;if(!frame)return unsupported(`shape.${path.slice(6)} on a solid other than a box or cylinder`);
-      const o=path==='Shape.hole'?optionsOf(args[1],['u','v','diameter','depth'],'hole'):optionsOf(args[1],['positions','diameter','depth'],'holes');
-      const positions=path==='Shape.hole'?[[number(o.u??0),number(o.v??0)]]:list(o.positions).map(p=>{if(!plain(p))return unsupported('holes position');return [number(p.u??0),number(p.v??0)];});
-      const d=number(o.diameter),[n,sign,ua,va]=face;if(d<=0)fail(t('Expected a positive kernelCAD hole diameter'));
-      const entry=sign>0?frame.max[n]:frame.min[n],extent=frame.max[n]-frame.min[n],depth=o.depth===undefined||o.depth==='through'?extent:number(o.depth);if(!(depth>0))fail(t('Expected a positive kernelCAD hole depth'));
-      const turn=n===2?(s:string)=>s:n===1?(s:string)=>`axisRotate([1, 0, 0], 90, ${s})`:(s:string)=>`axisRotate([0, 1, 0], 90, ${s})`;
-      const cutters=positions.map(([u,v])=>{const c=[0,0,0];c[ua]=(frame.min[ua]+frame.max[ua])/2+u;c[va]=(frame.min[va]+frame.max[va])/2+v;
+      const what=path.slice(6),{frame,n,sign,ua,va}=faceFrame(self,args[0],what);
+      const shared=['diameter','depth','name','counterbore','countersink','drillPoint','thread'],o=optionsOf(args[1],path==='Shape.hole'?['u','v',...shared]:path==='Shape.holes'?['positions',...shared]:['u','v','spec','depth','name','modeled'],what);
+      const positions=path==='Shape.holes'?list(o.positions).map(p=>{if(!plain(p))return unsupported('holes position');return [number(p.u??0),number(p.v??0)];}):[[number(o.u??0),number(o.v??0)]];
+      let d:number;
+      if(path==='Shape.threadedHole'||o.thread!==undefined&&o.thread!==false){
+       // Tapped: the bore is the thread's minor diameter; the groove itself is not cut here.
+       const spec=path==='Shape.threadedHole'?/^M(\d+(?:\.\d+)?)(?:x(\d+(?:\.\d+)?))?$/.exec(String(o.spec)):null,given=plain(o.thread)?o.thread:record();
+       if(path==='Shape.threadedHole'&&!spec)return unsupported(`thread ${String(o.spec)}`);if(o.modeled===true||given.modeled===true)return unsupported('modelled thread in a hole');
+       d=spec?Number(spec[1]):number(o.diameter);const coarse=(THREADS as Record<string,{pitch:number}|undefined>)[`M${d}`]?.pitch,pitch=spec?.[2]?Number(spec[2]):given.pitch===undefined?coarse:number(given.pitch);
+       if(!pitch)return unsupported(`thread pitch of M${d}`);d-=1.0825*pitch;warnings.add(t('Tapped holes are drilled to the thread’s minor diameter; the thread itself is not modelled'));
+      }else d=number(o.diameter);
+      if(!(d>0))fail(t('Expected a positive kernelCAD hole diameter'));
+      const extent=frame.max[n]-frame.min[n],through=o.depth===undefined||o.depth==='through',depth=through?extent:number(o.depth);if(!(depth>0))fail(t('Expected a positive kernelCAD hole depth'));
+      // Cutters are made along Z with the entry face at 0 and the body below, then turned onto the face.
+      const tools=[(len=>`move(${vec([0,0,1-len/2])}, cylinder(${fmt(d/2)}, ${fmt(len)}))`)(Math.min(depth,extent)+(depth>=extent?2:1))];
+      const cone=(top:number,bottom:number,from:number,height:number)=>`move(${vec([0,0,from-height/2])}, frustum(${fmt(bottom)}, ${fmt(top)}, ${fmt(height)}))`;
+      if(o.counterbore!==undefined){const c=optionsOf(o.counterbore,['diameter','depth'],'counterbore'),D=number(c.diameter),deep=number(c.depth);if(!(D>d&&deep>0))fail(t('A kernelCAD counterbore must be wider than its hole'));tools.push(`move(${vec([0,0,(1-deep)/2])}, cylinder(${fmt(D/2)}, ${fmt(deep+1)}))`);}
+      if(o.countersink!==undefined){const c=optionsOf(o.countersink,['diameter','angleDeg'],'countersink'),D=number(c.diameter),slope=Math.tan(number(c.angleDeg??90)*Math.PI/360);if(!(D>d&&slope>0))fail(t('A kernelCAD countersink must be wider than its hole'));
+       // The cone is carried 0.01 mm past the face, at its own slope, so that the rim is cut cleanly.
+       const past=.01;tools.push(cone(D/2+past*slope,d/2,past,(D-d)/2/slope+past));}
+      if(o.drillPoint!==undefined&&o.drillPoint!==false){if(through)fail(t('A kernelCAD drill point needs a numeric depth'));const c=o.drillPoint===true?record():optionsOf(o.drillPoint,['angleDeg'],'drillPoint'),h=d/2/Math.tan(number(c.angleDeg??118)*Math.PI/360);tools.push(`move(${vec([0,0,-depth-h/2])}, frustum(0, ${fmt(d/2)}, ${fmt(h)}))`);}
+      const cutters=positions.flatMap(([u,v])=>{const c=[0,0,0];c[ua]=(frame.min[ua]+frame.max[ua])/2+u;c[va]=(frame.min[va]+frame.max[va])/2+v;c[n]=sign>0?frame.max[n]:frame.min[n];
        if(c[ua]<frame.min[ua]||c[ua]>frame.max[ua]||c[va]<frame.min[va]||c[va]>frame.max[va])fail(t('kernelCAD hole centre lies off its face'));
-       // The cutter starts 1 mm outside the entry face and reaches the depth (through: 1 mm past the back).
-       const len=Math.min(depth,extent)+(depth>=extent?2:1);c[n]=entry-sign*(len/2-1);return `move(${vec(c)}, ${turn(`cylinder(${fmt(d/2)}, ${fmt(len)})`)})`;});
+       return tools.map(tool=>`move(${vec(c)}, ${outward(n,sign,tool)})`);});
       const items=[...(self.op?.kind==='subtract'?self.op.items:[self.source]),...cutters];
       return shape(`subtract(${items.join(', ')})`,self.color,{kind:'subtract',items},frame);}
+     case 'Shape.cutout':case 'Shape.pad':{
+      // A closed profile in the face's frame, cut inwards or grown outwards. x runs along hole u; on bottom,
+      // back and left y runs against hole v.
+      const pad=path==='Shape.pad',s=args[0],o=optionsOf(args[1],['face','depth','name'],path.slice(6));if(!(s instanceof Sketch))return unsupported(`${path.slice(6)} of something other than a closed profile`);
+      const {frame,n,sign,ua,va}=faceFrame(self,o.face,path.slice(6)),extent=frame.max[n]-frame.min[n],through=!pad&&(o.depth===undefined||o.depth==='through'),depth=through?extent+1:number(o.depth);if(!(depth>0))fail(t('Expected a positive kernelCAD hole depth'));
+      const c=[0,0,0];c[ua]=(frame.min[ua]+frame.max[ua])/2;c[va]=(frame.min[va]+frame.max[va])/2;c[n]=sign>0?frame.max[n]:frame.min[n];
+      // x, y and the outward normal form a right-handed frame for every face, which is why y turns round on three.
+      const body=`extrudeProfile(${fmt(depth+(pad?.01:1))}, ${profile(s)})`,tool=`move(${vec(c)}, ${outward(n,sign,`move(${vec([0,0,pad?-.01:-depth])}, ${body})`)})`;
+      if(pad)return shape(`union(${[...(self.op?.kind==='union'?self.op.items:[self.source]),tool].join(', ')})`,self.color);
+      const items=[...(self.op?.kind==='subtract'?self.op.items:[self.source]),tool];return shape(`subtract(${items.join(', ')})`,self.color,{kind:'subtract',items},frame);}
+     case 'Shape.finish':{const o=plain(args[1])?args[1]:record();warnings.add(t`Ignored kernelCAD metadata ${path.slice(6)}()`);return typeof o.color==='string'?shape(self.source,o.color,self.op,self.frame):self;}
      case 'Shape.mirror':return shape(`union(${self.source}, ${reflected(self,mirrorPlane(args[0],'mirror'))})`,self.color);
      case 'Shape.reflect':return shape(reflected(self,mirrorPlane(args[0],'reflect')),self.color);
      case 'Shape.patternLinear':case 'Shape.patternGrid':case 'Shape.patternCircular':{
@@ -528,11 +593,12 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
  const license=typeof meta?.license==='string'?meta.license:use.ownWork?'':'CC-BY-4.0',said=(v:Value)=>typeof v==='string'&&v.trim()?v:undefined;
  const terms=license?assertLicenceForImport(license,said(meta?.title)??said(meta?.name)??t('kernelCAD script'),use):undefined;
  const returned=result instanceof Returned?result.value:undefined;
- const parts=returned instanceof Assembly?returned.parts:returned instanceof Shape?[{name:typeof meta?.name==='string'?meta.name:'model',shape:returned}]:fail(t('kernelCAD source must return a shape or an assembly model'));
+ const listed=Array.isArray(returned)&&returned.length&&returned.every(v=>v instanceof Shape)?(returned as Shape[]).map((shape,i)=>({name:`part ${i+1}`,shape})):plain(returned)&&Object.keys(returned).length&&Object.values(returned).every(v=>v instanceof Shape)?Object.entries(returned).map(([name,shape])=>({name,shape:shape as Shape})):undefined;
+ const parts=listed??(returned instanceof Assembly?returned.parts:returned instanceof Shape?[{name:typeof meta?.name==='string'?meta.name:'model',shape:returned}]:fail(t('kernelCAD source must return a shape or an assembly model')));
  const out:KernelCADPart[]=[],skippedParts:{name:string;reason:string}[]=[];
  // kernelCAD's ruled lofts are ruled surfaces: programs with a loft are revision 2, the others revision 1 (identical).
  for(const part of parts){const program:CodeProgram={version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:programSource(part.shape.source)};try{if(!compileCode(program).usesLoft)program.version=1;out.push({name:part.name,...(part.shape.color?{color:part.shape.color}:{}),program});}catch(error){skippedParts.push({name:part.name,reason:error instanceof Error?error.message:String(error)});}}
- if(!out.length)fail(t('No kernelCAD part fits the CAD Script limits'),undefined,'resource-limit');
+ if(!out.length)fail(t`No kernelCAD part fits the CAD Script limits: ${skippedParts[0]?.reason??''}`,undefined,'resource-limit');
  const text=(v:Value)=>typeof v==='string'?v:undefined;
  return {...(text(meta?.name)?{name:text(meta?.name)}:{}),...(text(meta?.title)?{title:text(meta?.title)}:{}),...(text(meta?.description)?{description:text(meta?.description)}:{}),license:terms?.id??'',...(terms?{terms}:{}),...(said(meta?.author)?{author:said(meta?.author)}:{}),...(/^https:\/\/\S+$/.test(said(meta?.source)??'')?{sourceUrl:said(meta?.source)}:{}),parts:out,skippedParts,warnings:[...warnings],parameters:{...parameters}};
 }

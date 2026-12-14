@@ -726,6 +726,8 @@ OpenSCAD grammar probes, and the independent angular-tessellation matrix.
 
 ## kernelCAD `.kcad.ts` models (2026-11-24)
 
+What converts and what does not, with counts: [KERNELCAD-COVERAGE.md](KERNELCAD-COVERAGE.md).
+
 `importKernelCAD(javascript, overrides)` in `@brickwright/cad-core` is an original
 bounded interpreter (Acorn parse, nothing executed) for a subset of the
 [kernelCAD](https://github.com/w1ne/kernelCAD-web) model API. It returns an

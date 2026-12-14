@@ -91,6 +91,37 @@ describe('solids', () => {
   });
 });
 
+describe('features on faces', () => {
+  const plate = 'box(40, 30, 10)', bore = (r: number, h: number) => Math.PI * r * r * h, removed = (call: string) => 12000 - build(`return ${plate}.${call};`).v;
+  it('cuts counterbored, countersunk, pointed and tapped holes', () => {
+    near(removed("hole('top', { u: 0, v: 0, diameter: 6, name: 'a', counterbore: { diameter: 11, depth: 4 } })"), bore(3, 6) + bore(5.5, 4), 0.01);
+    const h = 1; near(removed("hole('bottom', { diameter: 6, countersink: { diameter: 8 } })"), bore(3, 10 - h) + Math.PI * h / 3 * (16 + 9 + 12), 0.01);
+    const tip = 4 / Math.tan(59 * Math.PI / 180); near(removed("hole('front', { diameter: 8, depth: 10, drillPoint: true })"), bore(4, 10) + bore(4, tip) / 3, 0.01);
+    near(removed("holes('top', { positions: [{ u: -10, v: 0 }, { u: 10, v: 0 }], diameter: 6, thread: true })"), 2 * bore((6 - 1.0825) / 2, 10), 0.01);
+    near(removed("threadedHole('top', { u: 0, v: 12, spec: 'M5', depth: 8 })"), bore((5 - 1.0825 * 0.8) / 2, 8), 0.01);
+    expect(() => build(`return ${plate}.hole('top', { diameter: 6, thread: { modeled: true } });`)).toThrow(/modelled thread/);
+  });
+  it('turns a cutout and a pad onto each face as kernelCAD does', () => {
+    // A 4 x 2 block in the corner x 5..9, y 3..5 of the face frame, 1 deep: its box names the frame.
+    const block = 'path().moveTo(5, 3).lineTo(9, 3).lineTo(9, 5).lineTo(5, 5).close()', at = (face: string) => build(`return box(40, 30, 20).pad(${block}, { face: '${face}', depth: 50 }).subtract(box(40, 30, 20));`);
+    for (const [face, min, max] of [['top', [25, 18, 20], [29, 20, 70]], ['bottom', [25, 10, -50], [29, 12, 0]], ['front', [25, -50, 13], [29, 0, 15]], ['back', [25, 30, 5], [29, 80, 7]], ['right', [40, 20, 13], [90, 24, 15]], ['left', [-50, 20, 5], [0, 24, 7]]] as const)
+      { const b = at(face); min.forEach((v, i) => expect(b.min[i], face).toBeCloseTo(v, 5)); max.forEach((v, i) => expect(b.max[i], face).toBeCloseTo(v, 5)); }
+    near(removed("cutout(path().slot(0, 0, { width: 4, length: 12 }), { face: 'top', depth: 3 })"), 3 * (32 + Math.PI * 4)); near(removed("cutout(path().circle(0, 0, 4), { face: 'left', depth: 'through' })"), bore(4, 40), 0.01);
+  });
+  it('bends pipes, mitres them, and cuts gears', () => {
+    const quarter = 6 * Math.PI / 2; near(build('return path().circle(0, 0, 2).sweep([[0, 0, 0], [30, 0, 0], [30, 30, 0]], { bendRadius: 6 });').v, Math.PI * 4 * (48 + quarter), 0.01);
+    near(build('return path().circle(0, 0, 2).sweep([[0, 0, 0], [30, 0, 0], [30, 30, 0], [30, 30, 20]]);').v, Math.PI * 4 * 80, 0.01);
+    expect(() => build('return path().circle(0, 0, 2).sweep([[0, 0, 0], [5, 0, 0], [5, 5, 0]], { bendRadius: 6 });')).toThrow(/too short/);
+    const gear = build('return spurGear({ module: 2, teeth: 20, faceWidth: 5, bore: 6 });'); expect(gear.max[0]).toBeCloseTo(22, 2); expect(gear.max[2]).toBeCloseTo(5, 9); near(gear.v, 5 * Math.PI * (400 - 9), 0.04);
+  });
+  it('takes the other ways a script can return its parts', async () => {
+    const names = (source: string) => importKernelCAD(source, {}, { ownWork: true }).parts.map(p => p.name);
+    expect(names('return [box(1, 1, 1), box(2, 2, 2)];')).toEqual(['part 1', 'part 2']); expect(names('return { lid: box(1, 1, 1), tray: box(2, 2, 2) };')).toEqual(['lid', 'tray']);
+    expect(names('const make = async (n) => box(n, n, n);\nexport default await make(3);')).toEqual(['model']);
+    expect(importKernelCAD("dfmSpec({ minWall: 1 });\nreturn box(1, 1, 1).finish('steel', { color: '#112233' });", {}, { ownWork: true }).parts[0].color).toBe('#112233');
+  });
+});
+
 it('names repeated solids when a script would not fit, with the same result', () => {
   const pegs = (n: number) => `const peg = cylinder(8, 2).union(cylinder(2, 3)).subtract(box(1, 1, 20, true));\nlet plate = box(400, 400, 2);\nfor (let i = 0; i < ${n}; i++) plate = plate.union(peg.translate(10 + 8 * (i % 45), 10 + 8 * Math.floor(i / 45), 1));\nreturn plate;`;
   const few = importKernelCAD(pegs(5), {}, { ownWork: true }).parts[0].program.source, many = importKernelCAD(pegs(200), {}, { ownWork: true }).parts[0].program.source;

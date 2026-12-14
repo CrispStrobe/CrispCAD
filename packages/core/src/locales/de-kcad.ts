@@ -16,7 +16,7 @@ export const messages: Record<string,string> = {
   "Invalid JavaScript syntax; strip TypeScript annotations first": "Ungültige JavaScript-Syntax; entfernen Sie zuerst TypeScript-Typangaben",
   "Invalid kernelCAD fillet radius": "Ungültiger kernelCAD-Rundungsradius",
   "Invalid kernelCAD rounded rectangle": "Ungültiges abgerundetes kernelCAD-Rechteck",
-  "No kernelCAD part fits the CAD Script limits": "Kein kernelCAD-Teil passt in die Grenzen von CAD Script",
+  "No kernelCAD part fits the CAD Script limits: {0}": "Kein kernelCAD-Teil passt in die Grenzen von CAD Script: {0}",
   "Unknown kernelCAD name “{0}”": "Unbekannter kernelCAD-Name „{0}“",
   "Unsupported kernelCAD feature “{0}”": "Nicht unterstützte kernelCAD-Funktion „{0}“",
   "kernelCAD array limit exceeded": "kernelCAD-Array-Grenze überschritten",

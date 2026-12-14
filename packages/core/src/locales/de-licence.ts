@@ -117,4 +117,11 @@ export const messages: Readonly<Record<string, string>> = {
  "Expected a positive kernelCAD scale": "Erwartet wird ein positiver kernelCAD-Maßstab",
  "The kernelCAD offset leaves nothing of the profile": "Der kernelCAD-Versatz lässt nichts vom Profil übrig",
  "Expected a whole kernelCAD pattern count": "Erwartet wird eine ganze Anzahl für das kernelCAD-Muster",
+ "A kernelCAD rail needs distinct points": "Eine kernelCAD-Bahn braucht verschiedene Punkte",
+ "The kernelCAD bend radius must be larger than the pipe": "Der kernelCAD-Biegeradius muss größer als das Rohr sein",
+ "A leg of the kernelCAD rail is too short for its bends": "Ein Abschnitt der kernelCAD-Bahn ist zu kurz für seine Bögen",
+ "Tapped holes are drilled to the thread’s minor diameter; the thread itself is not modelled": "Gewindelöcher werden auf den Kerndurchmesser gebohrt; das Gewinde selbst wird nicht modelliert",
+ "A kernelCAD counterbore must be wider than its hole": "Eine kernelCAD-Zylindersenkung muss breiter als ihr Loch sein",
+ "A kernelCAD countersink must be wider than its hole": "Eine kernelCAD-Kegelsenkung muss breiter als ihr Loch sein",
+ "A kernelCAD drill point needs a numeric depth": "Eine kernelCAD-Bohrspitze braucht eine Tiefe als Zahl",
 };
