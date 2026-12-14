@@ -3,7 +3,7 @@
 // what to measure (a distance takes two), then tap where the dimension goes. When several lines lie
 // under one tap (a bore inside its recess), "Selected feature" lists them all, nearest first. Touch
 // first: no keyboard is needed, and every control is at least 44 px high.
-import {bodyShapeKey,drawingAnnotationLimit,newId,t,validDrawingPosition} from '@brickwright/cad-core';
+import {confirmDimension,drawingAnnotationLimit,newId,t,validDrawingPosition} from '@brickwright/cad-core';
 import type {AssemblyCurveDimension,AssemblyDistanceDimension,AssemblyEdgeDimension,CadDocument,EdgeIdentity,SketchPoint} from '@brickwright/cad-core';
 import {drawingAssemblyAnchors} from './assembly-distance-dimension.js';
 import type {PickableAnchor} from './assembly-distance-dimension.js';
@@ -157,12 +157,10 @@ export function mountAssemblyEdgeControls(
    }
    if(page?.annotationWarnings?.includes(id)){
     const warning=document.createElement('small'),keep=document.createElement('button');
-    warning.textContent=t('The body has changed; check that this is still the edge you chose.');
+    warning.textContent=page.annotationNames?.[id]?t('Saved in an older version with face numbers that can change; check that this is the edge you chose.'):t('The body has changed; check that this is still the edge you chose.');
     keep.textContent=t`Keep dimension ${i+1}`;
     keep.onclick=()=>{
-     const doc=current(),confirm=(bodyId:string,identity:EdgeIdentity)=>{if(identity.shape!==undefined)identity.shape=bodyShapeKey(doc,bodyId);};
-     for(const item of dimensions)if(item.id===id)confirm(item.bodyId,item);
-     for(const item of distances)if(item.id===id)for(const anchor of [item.from,item.to])if('edge' in anchor)confirm(anchor.bodyId,anchor);
+     confirmDimension(current(),{edges:dimensions,curves,distances},id,page?.annotationNames?.[id]);
      render();
     };
     row.append(warning,keep);
@@ -174,7 +172,7 @@ export function mountAssemblyEdgeControls(
   curves.forEach((item,i)=>show(item.id,item.kind,dimensions.length+i,()=>curves.splice(i,1)));
   distances.forEach((item,i)=>show(item.id,item.axis==='x'?'linear-x':'linear-y',dimensions.length+curves.length+i,()=>distances.splice(i,1)));
   status.textContent=page?.annotationIssues.length?t('Repair or remove unavailable drawing dimensions before exporting.'):
-   page?.annotationWarnings?.length?t('Check the marked dimensions: the body has changed, and their edges are known only by their end points.'):'';
+   page?.annotationNames?t('Check the marked entries: they were saved in an older version with face numbers that can change.'):page?.annotationWarnings?.length?t('Check the marked dimensions: the body has changed, and their edges are known only by their end points.'):'';
  }
  reset();
  return {reset,refresh};

@@ -4,7 +4,7 @@
 // anchors that are gone or have become something else, and the dimensions in PDF, SVG, DXF and DWG.
 import {readFileSync} from 'node:fs';
 import {afterAll,beforeAll,expect,it,vi} from 'vitest';
-import {createCadSession,createCommandRunner,DIMENSION_IDENTITY_DOCUMENT_VERSION,identityTransform,parseDocument,serializeDocument,setLocale,validateDocument} from '@brickwright/cad-core';
+import {createCadSession,createCommandRunner,DIMENSION_IDENTITY_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,identityTransform,parseDocument,serializeDocument,setLocale,validateDocument} from '@brickwright/cad-core';
 import type {CadDocument,CadSession,DrawingInputs,ExactDrawingData} from '@brickwright/cad-core';
 import {createGeometryKernel} from '@brickwright/cad-geometry';
 import type {GeometryKernel} from '@brickwright/cad-geometry';
@@ -118,7 +118,7 @@ it('places every kind of dimension and saves exactly what the dialog saves',asyn
   expect(result.invocation).toBe(`drawing dimension sheet ${kind} ${ids.map(id).join(' ')} at ${place.join(',')}`);
   expect(texts(page(session))).toContain(text);
  }
- expect(session.state.document.version).toBe(DIMENSION_IDENTITY_DOCUMENT_VERSION);
+ expect(session.state.document.version).toBe(FACE_PROVENANCE_DOCUMENT_VERSION);
  expect(page(session).annotationIssues).toEqual([]);
  // The body's name works in place of its id, and the recorded command keeps the id.
  const named=await run.runAsync('drawing dimension sheet linear-x circle:Plate:top:20,15,8:r2 circle:Plate:top:30,15,8:r2 at 60,152');
@@ -179,12 +179,14 @@ it('follows the same face of the same script operation when parameters change',a
 });
 
 it('never measures another feature: reports what it cannot identify',async()=>{
- // Edited source text: the operations cannot be compared. The second hole lies where the third was, but it
- // is another face, so the dimension is unavailable; what has the same place and faces stays.
+ // The call that makes the holes is written differently: they are other faces now. The second hole lies where the
+ // third was, but is never measured for it.
  const edited=await placed(SOURCE,[twoPitches,'diameter circle:B:top:10,15,8:r2 at 100,120']);
- const layout=edited.set({},SOURCE.replace('pitch: mm = 10','pitch: mm = 20'));
- expect(layout.annotationIssues).toEqual([sheetOf(edited.session).distanceDimensions![0].id]);
- expect(texts(layout)).toEqual(['Ø4 mm']);
+ // A number in the text is no other operation: the dimensions follow it.
+ expect(texts(edited.set({},SOURCE.replace('pitch: mm = 10','pitch: mm = 12')))).toEqual(['Ø4 mm','24 mm']);
+ edited.set({},SOURCE);
+ const layout=edited.set({},SOURCE.replace('pitch: mm = 10','pitch: mm = 20').replace('cylinder(bore/2,40,32)','cylinder(bore/2+0 mm,40,32)'));
+ expect(layout.annotationIssues).toHaveLength(2);expect(texts(layout)).toEqual([]);
  // A dimension saved by version 57 (faces, no operation) keeps that rule for parameter changes too.
  const old=await placed(SOURCE,[twoPitches]),sheet=structuredClone(sheetOf(old.session)) as DrawingInputs&{id?:string};
  delete sheet.id;
@@ -275,12 +277,13 @@ it('gates the new fields on document versions 57 and 58',async()=>{
  const {session,body}=coded();
  await runner(session).runAsync(`drawing dimension sheet linear-x circle:${body}:top:10,15,8:r2 edge:${body}:top:60,0,8:60,30,8 at 50,140`);
  await runner(session).runAsync(`drawing dimension sheet diameter circle:${body}:top:10,15,8:r2 at 100,120`);
- const good=session.state.document,bad=(change:(doc:any)=>void)=>{const doc=JSON.parse(JSON.stringify(good));change(doc);return ()=>validateDocument(doc);};
+ let n=0;const good=session.state.document,bad=(change:(doc:any)=>void)=>{const doc=JSON.parse(JSON.stringify(good));change(doc);return ()=>validateDocument(doc);};
  expect(()=>validateDocument(JSON.parse(JSON.stringify(good)))).not.toThrow();
- expect(good.version).toBe(58);
+ expect(good.version).toBe(59);
+ expect(bad(doc=>{doc.version=58;})).toThrow('this kind of face name requires document version 59');
  // Without operations it is a version 57 sheet, and those need 58.
  expect(bad(doc=>{doc.version=57;})).toThrow('Invalid drawing sheets');
- expect(bad(doc=>{const sheet=doc.drawings[0];for(const item of [sheet.curveDimensions[0].source,sheet.distanceDimensions[0].from.curve,sheet.distanceDimensions[0].to])delete item.origin;doc.version=57;})).not.toThrow();
+ expect(bad(doc=>{const sheet=doc.drawings[0];for(const item of [sheet.curveDimensions[0].source,sheet.distanceDimensions[0].from.curve,sheet.distanceDimensions[0].to]){delete item.origin;item.faces=item.faces.replace(/:g[^+&]*/g,()=>`:f${n++}`);}doc.version=57;})).not.toThrow();
  expect(bad(doc=>{doc.drawings[0].distanceDimensions[0].to.origin='nonsense';})).toThrow('Invalid drawing sheets');
  expect(bad(doc=>{doc.drawings[0].distanceDimensions[0].to.shape='xyz';})).toThrow('Invalid drawing sheets');
  const invalid='Invalid drawing sheets in this CAD project.';

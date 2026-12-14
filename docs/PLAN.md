@@ -201,13 +201,11 @@ document version), finer sampling of long shallow arcs, `connect` of assembly pa
 Z helix; smooth lofts with point ends or sections out of order; axial helix sweeps of profiles with holes. Only when a user model needs
 them. **Done when** each has a test against the lab's native build.
 
-**P9b. Face numbers of extrusions are not stable (found 2026-12-14).**
-The exact kernel lists the side faces of an extrusion in an order that depends on its memory: one 10 × 10 × 5 block gave
-five orders in 81 evaluations between other models (box and box-minus-cylinder bodies: always one; a union of two boxes:
-two). Saved edge references and drawing dimensions name faces by that number (`<node>:f<k>`), so a recompute can
-report a lost edge or, on a symmetric part, take another one. The kernelCAD import checks its results for this; picked edges and
-drawings do not. **Done when** numbers follow from the geometry, as a new naming with its own document version, so that
-references saved before keep their meaning.
+**P9b. Face names that follow the construction: done 2026-12-14 (document version 59).**
+Rules and what is weaker: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md). Tests: `tests/face-names.test.ts`, and
+`tests/face-numbers-old-documents.test.ts` with files written by the last version before it. Open: faces that coincide in a
+union go to either body (kernel); pieces and edges with equal surroundings are told apart by position; a structural edit of
+the call that made a face loses its references (reported).
 
 **P10. Kernel lab: future upstream merges.**
 For each Python-only model upstream adds: hand-port it to `.kcad.ts` (20–40 min each), accept it

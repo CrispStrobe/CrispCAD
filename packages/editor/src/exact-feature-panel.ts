@@ -5,7 +5,7 @@
 // MCP and CLI. "Chosen edges" asks the exact kernel for the body's edges and shows them in a
 // tap-to-pick drawing (edge-picker.ts); "Pick in the 3D view" sets the dialog aside and lets the
 // same edges be tapped on the model itself (viewport-edge-pick.ts). Both toggle one choice.
-import {commandNumber,constructionInputs,editExactFeatureWithKernel,formatEdgeReference,isEdgeReferences,localToWorldPoint,parseExactFeatureCommand,parseFaceNormal,runExactFeatureCommand,t} from '@brickwright/cad-core';
+import {commandNumber,constructionInputs,editExactFeatureWithKernel,formatEdgeReference,isEdgeReferences,localToWorldPoint,parseExactFeatureCommand,parseFaceNormal,runExactFeatureCommand,t,isOldEdgeReference} from '@brickwright/cad-core';
 import type {CadDocument,CadSession,ExactBodyEdge,ExactCommandHost,ExactEdgeReference,ExactFaceSelector,ExactFeatureOperation,Vec3} from '@brickwright/cad-core';
 import {operationField} from './body-operation-panel.js';
 import {createEdgePicker} from './edge-picker.js';
@@ -116,7 +116,15 @@ export function mountExactFeaturePanel(parent:HTMLElement,session:CadSession,exa
    if(result.operation!=='edges')throw new Error(t('The exact kernel returned an unexpected result.'));
    if(epoch!==ticket)return;
    pickerStatus.textContent='';
-   picker.show(result.bodies[0]?.edges??[],previousReferences);
+   let known=previousReferences;
+   if(id&&known?.some(reference=>isOldEdgeReference(session.state.document,reference))){
+    // Chosen in an older version by face numbers that can change: the same edges by their names of now.
+    const named=await host.run({operation:'edge-names',document:session.state.document,bodies:[id]});
+    if(epoch!==ticket)return;
+    const feature=named.operation==='edge-names'?named.features[0]:undefined;
+    known=feature?.references?[...feature.references]:undefined;if(feature?.problem)pickerStatus.textContent=feature.problem;
+   }
+   picker.show(result.bodies[0]?.edges??[],known);
    inView.disabled=!picker.edges().some(edge=>edge.reference);
   })().catch(error=>{loaded=undefined;if(epoch===ticket)pickerStatus.textContent=error instanceof Error?error.message:String(error);});
   const open=document.createElement('fieldset'),legend=document.createElement('legend');legend.textContent=t('Open faces');open.append(legend);

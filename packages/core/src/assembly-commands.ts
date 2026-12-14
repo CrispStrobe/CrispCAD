@@ -14,7 +14,7 @@ import {PLANETARY_FIXED,createPlanetaryDocument,planetaryLayout} from './planeta
 import type {PlanetaryFixed,PlanetaryOptions} from './planetary.js';
 import {newId} from './document.js';
 import type {CadJoint} from './physics.js';
-import {MATE_KINDS,formatMateFaces,formatMateSolution,listMates,matedBodies,mateLabel,mateSideName,solveMates} from './mates.js';
+import {MATE_KINDS,formatMateFaces,formatMateSolution,listMates,matedBodies,mateLabel,mateSideName,sessionMates,solveMates} from './mates.js';
 import type {AssemblyMate,MateBodyFaces,MateKind} from './mates.js';
 import type {ExactCommandHost} from './exact-commands.js';
 import {formatEdgeReference,parseEdgeReference} from './exact-edge-references.js';
@@ -221,10 +221,10 @@ export function parseAssemblyCommand(session:CadSession,name:string,tail:string)
    if(tokens.length!==1)throw new Error(t('Usage: mate solve'));
    if(!mates.length)throw new Error(t('No mates to solve.'));
    return {invocation:'mate solve',edits:true,async:true,run:async(s,_host,signal,record,exact)=>{
-    const before=s.state.revision,current=s.state.document,list=current.assembly?.mates??[];
+    const before=s.state.revision,current=s.state.document,list=await sessionMates(s,(doc,ids)=>mateFaces(doc,ids,exact,signal)),renamed=JSON.stringify(list)!==JSON.stringify(current.assembly?.mates??[]);
     const solution=solveMates(current,list,await mateFaces(current,matedBodies(list),exact,signal));
     if(s.state.revision!==before)throw new Error(t('The model changed while the mates were solved. Run mate solve again.'));
-    if(solution.placements.length)(record??((_line,commit)=>commit()))('mate solve',()=>s.setMates('Solve mates',list,solution.placements));
+    if(solution.placements.length||renamed)(record??((_line,commit)=>commit()))('mate solve',()=>s.setMates('Solve mates',list,solution.placements));
     return formatMateSolution(s.state.document,list,solution);
    }};
   }
@@ -258,7 +258,7 @@ export function parseAssemblyCommand(session:CadSession,name:string,tail:string)
   const valueText=limit?` ${num(limit.min)}..${num(limit.max)}`:value!==undefined?` ${num(value)}`:'';
   const line=(a:string,b:string,c:string)=>`mate ${kind}${valueText} ${quote(bodyA)} ${quote(a)} ${quote(bodyB)} ${quote(b)}${kind==='symmetric'?` ${quote(bodyC)} ${quote(c)}`:''}${aligned?' aligned':''}`;
   const command:AssemblyCommand={invocation:line(faceA,faceB,faceC),edits:true,async:true,run:async(s,_host,signal,record,exact)=>{
-   const before=s.state.revision,current=s.state.document,list=current.assembly?.mates??[];
+   const before=s.state.revision,current=s.state.document,list=await sessionMates(s,(doc,ids)=>mateFaces(doc,ids,exact,signal));
    const found=await mateFaces(current,[...new Set([...matedBodies(list),bodyA,bodyB,...(bodyC?[bodyC]:[])])],exact,signal);
    const pick=(body:string,face:string)=>{
     const faces=found.find(b=>b.id===body)!.faces;

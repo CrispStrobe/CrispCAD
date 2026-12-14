@@ -20,7 +20,7 @@ import {gdtSymbol,helveticaWidth,modifierCircle} from './drawing-symbols.js';
 import type {ExactAssemblyProjection,ExactNamedTopology} from './exact-drawing-projection.js';
 
 type Polyline=(readonly number[])[];
-export type GdtResolution={body:string;polylines:Polyline[]}|{reason:'missing'|'count'|'mesh';found?:number};
+export type GdtResolution={body:string;polylines:Polyline[];/** The target as it is called now, where it was saved with a number from before version 59. */now?:string;/** That number did not always mean the same face: confirm it. */check?:true}|{reason:'missing'|'count'|'mesh';found?:number};
 
 const naming=new WeakMap<ExactNamedTopology,EdgeNamingTopology>();
 export function namingTopology(body:ExactNamedTopology):EdgeNamingTopology{
@@ -37,19 +37,21 @@ export const points=(flat:readonly number[]):Polyline=>{const out:number[][]=[];
 export function resolveGdtTarget(topology:readonly ExactNamedTopology[],target:string):GdtResolution{
  if(isExactFaceName(target)){
   for(const body of topology){
-   const faces=new Set(body.faces.flatMap((face,i)=>face.name===target?[i]:[]));
+   const faces=new Set(body.faces.flatMap((face,i)=>face.name===target||face.old?.name===target?[i]:[]));
    if(!faces.size)continue;
-   return {body:body.id,polylines:body.edges.filter(edge=>edge.faces.some(face=>faces.has(face))).map(edge=>points(edge.points))};
+   const was=body.faces[[...faces][0]];
+   return {...(was.name!==target?{now:was.name!,...(was.old!.sure?{}:{check:true as const})}:{}),body:body.id,polylines:body.edges.filter(edge=>edge.faces.some(face=>faces.has(face))).map(edge=>points(edge.points))};
   }
   return {reason:'missing'};
  }
  const reference=parseEdgeReference(target);
  for(const body of topology){
-  const names=new Set(body.faces.map(face=>face.name));
-  if(!reference.faces.every(face=>names.has(face)))continue;
+  const names=new Set(body.faces.map(face=>face.name)),before=!reference.faces.every(face=>names.has(face)),old=new Map(body.faces.map(face=>[face.old?.name??face.name,face.old]));
+  if(before&&!reference.faces.every(face=>old.has(face)))continue;
   try{
-   const [index]=resolveEdgeReferences(namingTopology(body),[reference]);
-   return {body:body.id,polylines:[points(body.edges[index].points)]};
+   const naming=namingTopology(body),[index]=resolveEdgeReferences(before?{faces:body.faces.map(face=>({name:face.old?.name??face.name})),edges:naming.edges}:naming,[reference]);
+   const now=before?edgeReferences(naming)[index].reference:undefined;
+   return {...(now?{now:formatEdgeReference(now),...(reference.faces.every(face=>old.get(face)?.sure??true)?{}:{check:true as const})}:{}),body:body.id,polylines:[points(body.edges[index].points)]};
   }catch(error){
    const stale=(error as {stale?:{reason:'missing'|'count';found:number}[]}).stale?.[0];
    return stale?{reason:stale.reason,found:stale.found}:{reason:'missing'};
@@ -215,6 +217,7 @@ export function addDrawingGdt(page:DrawingLayout,doc:CadDocument,sheet:DrawingIn
   if('polylines' in resolved){
    const lines=resolved.polylines.map(line=>line.map(p=>paperPoint(pick,item.view,p)));
    anchor=nearestOn(lines,item.at).point;
+   if(resolved.check){(page.annotationWarnings??=[]).push(item.id);(page.annotationNames??={})[item.id]=[{target:resolved.now!}];}
   }
   if('letter' in item)drawDatum(item,anchor,out);else drawFrame(item,anchor,out);
   if(!anchor){

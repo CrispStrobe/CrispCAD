@@ -120,8 +120,9 @@ only for features that hold references. Builds that predate 44 refuse such a doc
 
 ```ts
 interface ExactFaceSelector { faceNormal: [number, number, number]; outermost?: true }
-// Version 44. Face names: `<leaf node id>:f<k>`, prefixed `<pattern id>#<copy>/` per pattern copy.
-interface ExactEdgeReference { faces: [string, string]; index?: number; of?: number }
+// Version 44. Face names: `<leaf node id>:f<k>`, since version 59 also `<leaf node id>:g<token>` (below),
+// prefixed `<pattern id>#<copy>/` per pattern copy.
+interface ExactEdgeReference { faces: [string, string]; index?: number; of?: number; ends?: string /* 59 */ }
 interface ExactFeature {
   kind: 'exact-feature';
   featureVersion: 1;
@@ -154,6 +155,33 @@ interface ExactFeature {
   stays stale; no other edge is picked. Paste, duplicate and regenerate rewrite the node ids in
   face names, and `exactFeatureKey` replaces them by their position in the source subtree, so a
   pasted feature keeps its display mesh.
+- **Version 59 (2026-12-14) names faces after what made them** (`packages/exact/src/face-names.ts`). Until then `f<k>` was
+  the kernel's own order, and for anything extruded that order depends on the kernel's memory: one block gave
+  five orders in 81 evaluations. Boxes, cylinders, spheres and imported exact bodies always have the same faces in the
+  same order and keep `f<k>`. All other leaves use `g<token>`:
+  - extrusion: `b` and `t` (its ends), `s<i>.<n>` (outline side i of n), `c` (a circle), `l<loop>.<loops>.` before them for a
+    sketch region; revolutions and holes the same by their profile;
+  - code objects: `<call>.` first, a hash of the call that made the shape: its function and arguments without number
+    literals, the functions, `let` name, loop pass and `choose` branch around it; `x<i>.<n>` after it where n calls read the
+    same. Then `<k>.<n>` (primitives), the extrusion and revolution names, `p<k>.`/`o.`/`v.`/`h…` for operands, offset
+    sides, offset corners and tangents of 2D profiles, `p<i>.<n>` (polyhedron), `l<section>.<i>.<n>` (loft), `h<hash>`
+    (hull, after the points a face spans), `~<copy>` for `repeat`.
+  - Faces of one name are pieces of one face that was cut apart: `~<hash>` of their neighbours' names tells them apart.
+  So a name survives changed parameters and number literals, and other calls added or removed elsewhere. It is lost (and
+  the reference reported) when its own call is written differently, when the number of calls that read the same changes,
+  when a range starts at another value, or when an outline gets more or fewer points.
+- Where two faces meet at several edges, version 59 stores `ends`, a hash of the names of the faces at the edge's two
+  ends (`@~<ends>` in text), instead of its number by position, which changed when the part was turned.
+- **Weaker names.** By position still, so another face can take the name after a change: pieces with the same
+  neighbours (`~w<i>.<n>`), faces nothing is known about (`w<i>.<n>`), and edges whose ends read the same (`@k/n`).
+  Unions whose faces coincide: the kernel gives a shared face to either body, so such a reference may be reported as lost.
+- **Numbers of older documents.** Files are not changed on opening. A number `f<k>` is followed where the order is
+  certain (scripts without extrusions, unions, intersections, hulls or `repeat`; revolutions; holes). Elsewhere it needs proof:
+  a feature's edges must give exactly the stored display mesh, else the edges missing from that mesh are taken if they do; a
+  mate's faces must be the only ones with which it holds in place; a dimension must still have the same place and size.
+  The proof is taken from the document, or from the last state in this session before the edit. Recomputing, solving or
+  confirming stores the new names. Without proof, features and mates are refused, and dimensions, datums and tolerances are
+  drawn with a warning until confirmed (`drawing dimension … confirm`, `datum confirm`, `tolerance confirm`, or Keep).
 - `display` is a cache: the exact result tessellated at 0.01 mm / 10°, bounded like a `mesh`
   node (750 000 coordinates, 1 500 000 indices). `sourceKey` is `exactFeatureKey(doc, id)`, a
   signature of the settings, the source subtree's geometry (ignoring IDs, names, colours,
@@ -491,7 +519,8 @@ shape?:string;    // sheets without exact edges: 16 hex digits, the body's shape
   construction, not its place, name or colour) it carries a warning in the dialog, in command output and
   in the notes of `cad_drawing`, until it is kept (`drawing dimension "sheet" confirm <number>`, or
   **Keep dimension** in the dialog) or placed again. Export stays possible. Edges saved before
-  version 58 have no `shape` and give no warning.
+  version 58 have no `shape` and give no warning. Since version 59 `origin` on exact sheets holds the two faces' names
+  (`<node>~g.<token>`), so edges of extrusions and every other named face are followed too; the older form is still read.
 - A document reaches 58 only when a sheet that stores one of these is saved; Undo returns to the earlier
   version. Builds that predate 58 refuse such a document.
 

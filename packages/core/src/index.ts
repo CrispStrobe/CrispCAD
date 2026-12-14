@@ -12,6 +12,7 @@ export * from './fragments.js';
 export * from './features.js';
 export * from './exact-feature.js';
 export * from './exact-edge-references.js';
+export {distanceToMesh} from './mesh-distance.js';
 export type * from './exact-drawing.js';
 export * from './exact-body.js';
 export * from './fasteners.js';

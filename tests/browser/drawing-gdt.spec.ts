@@ -50,7 +50,7 @@ test('datums and tolerance frames attach to exact faces and are saved with the s
  await preview.scrollIntoViewIfNeeded();
  await tap(44,57.2);
  await expect(preview.locator('.drawing-gdt-marker')).toHaveCount(1);
- await expect(gdt.getByLabel('Attached to')).toContainText('face');
+ await expect(gdt.getByLabel('Attached to')).toContainText('Extrusion top');
  await tap(44,72);
  await expect(gdt.getByRole('button',{name:'Datum A',exact:true})).toBeVisible({timeout:60_000});
  await expect(preview.locator('text').filter({hasText:/^A$/})).toHaveCount(1);
@@ -88,4 +88,27 @@ test('datums and tolerance frames attach to exact faces and are saved with the s
  await expect(dialog.getByText('Reference lost')).toHaveCount(0);
  await expect(dialog.getByRole('button',{name:'Export drawing DXF'})).toBeEnabled();
  await expect(root).not.toHaveAttribute('data-state','error');
+});
+
+test('a sheet from an older version asks about a datum whose face number proves nothing, and keeps it by name',async({page})=>{
+ test.setTimeout(300_000);
+ const {sheet0}=JSON.parse(readFileSync(new URL('../fixtures/face-numbers-v58.json',import.meta.url),'utf8')) as {sheet0:{document:object}};
+ await page.goto('/');
+ const ready=()=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready',{timeout:120_000});
+ await ready();
+ const hasTouch=await page.evaluate(()=>navigator.maxTouchPoints>0);
+ const press=async(locator:ReturnType<typeof page.locator>)=>{if(hasTouch)await locator.tap();else await locator.click();};
+ await page.getByLabel('Open CAD project or geometry',{exact:true}).setInputFiles({name:'old.bcad',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(sheet0.document))});
+ await expect(page.getByTestId('object-name')).toHaveCount(3);await ready();
+ const sheets=page.getByRole('button',{name:'Drawing: Sheet',exact:true});
+ await reveal(page,sheets,'Objects');await press(sheets);
+ const dialog=page.getByRole('dialog',{name:'Drawing sheet',exact:true}),gdt=dialog.locator('details.drawing-gdt');
+ await expect(dialog.getByRole('img',{name:'Drawing preview'})).toContainText('Edges: exact B-rep (3 bodies)',{timeout:120_000});
+ await expect(dialog).toContainText('saved in an older version with face numbers that can change');
+ if(!await gdt.evaluate(node=>(node as HTMLDetailsElement).open))await press(gdt.locator('summary'));
+ const keep=gdt.getByRole('button',{name:'Keep Datum A',exact:true});
+ await expect(keep).toBeVisible();if(hasTouch)expect((await keep.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+ if(process.env.CAD_SHOTS)await page.screenshot({path:`${process.env.CAD_SHOTS}/old-datum.png`});
+ await press(keep);await expect(keep).toHaveCount(0,{timeout:60_000});
+ await expect(gdt.getByRole('button',{name:'Datum A',exact:true})).toBeVisible();
 });

@@ -14,7 +14,8 @@ import type {CadDocument,ExactDrawingBody,ExactDrawingData,ExactDrawingFailure} 
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactSolid} from '@crispcad/exact-kernel';
 import {facewiseMesh} from './face-mesh.js';
-import {ExactLoweringError,lowerDocumentBody} from './lower-document.js';
+import {ExactLoweringError,lowerDocumentBody,faceNotes,oldFaceNames} from './lower-document.js';
+import type {FaceNotes} from './lower-document.js';
 import type {ExactFeatureLimits} from './lower-document.js';
 import type {BrepCache} from './step-import.js';
 
@@ -43,7 +44,8 @@ function faceOrigin(name:string|null,origins?:ReadonlyMap<string,string>):string
  const leaf=name.lastIndexOf('/')+1,origin=origins.get(name.slice(leaf));
  return origin&&name.slice(0,leaf)+origin;
 }
-export function exactDrawingBody(k:ExactKernel,solid:ExactSolid,id:string,name:string,budget:{triangles:number}=({triangles:MAX_DRAWING_TRIANGLES}),origins?:ReadonlyMap<string,string>):ExactDrawingBody{
+export function exactDrawingBody(k:ExactKernel,solid:ExactSolid,id:string,name:string,budget:{triangles:number}=({triangles:MAX_DRAWING_TRIANGLES}),notes?:FaceNotes):ExactDrawingBody{
+ const was=notes&&oldFaceNames(notes);
  const topology=k.topology(solid);
  if(topology.faces.length>MAX_DRAWING_FACES||topology.edges.length>MAX_DRAWING_EDGES)
   throw new ExactKernelError('unsupported',t`${name} has ${topology.faces.length} faces and ${topology.edges.length} edges, more than an exact drawing takes (${MAX_DRAWING_FACES} and ${MAX_DRAWING_EDGES}).`);
@@ -58,7 +60,7 @@ export function exactDrawingBody(k:ExactKernel,solid:ExactSolid,id:string,name:s
  budget.triangles-=triangles;
  return {
   id,name,tolerance,bounds,
-  faces:topology.faces.map(face=>{const origin=faceOrigin(face.name,origins);return {surface:face.surface,...(face.name?{name:face.name}:{}),...(origin?{origin}:{}),point:[...face.point],normal:[...face.normal],
+  faces:topology.faces.map(face=>{const origin=faceOrigin(face.name,notes?.origins),old=face.name?was?.(face.name):undefined;return {surface:face.surface,...(face.name?{name:face.name}:{}),...(origin?{origin}:{}),...(old?{old}:{}),point:[...face.point],normal:[...face.normal],
    ...(face.radius!==undefined?{radius:face.radius}:{}),
    ...(face.axis?{axis:{origin:[...face.axis.origin],direction:[...face.axis.direction]}}:{})};}),
   edges:topology.edges.map(edge=>({curve:edge.curve,faces:[...edge.faces],points:flat(edge.points),closed:edge.closed,length:edge.length,
@@ -79,9 +81,9 @@ export function exactDrawingData(k:ExactKernel,doc:CadDocument,targets:readonly 
   try{
    bodies.push(k.scope(()=>{
     // Faces named as for edge references: datums and tolerances on a sheet attach to them by name.
-    const origins=new Map<string,string>(),solid=lowerDocumentBody(k,doc,id,{limits:options.limits,breps:options.breps,named:true,origins});
+    const notes=faceNotes(),solid=lowerDocumentBody(k,doc,id,{limits:options.limits,breps:options.breps,named:true,notes});
     if(!k.isValid(solid))throw new ExactKernelError('kernel-failure',t`${name}: the exact result is not a valid closed solid.`);
-    return exactDrawingBody(k,solid,id,name,budget,origins);
+    return exactDrawingBody(k,solid,id,name,budget,notes);
    }));
   }catch(error){
    if(options.fatal(error))throw error;

@@ -121,7 +121,7 @@ export function renderDrawingSheet(doc:CadDocument,sheet:DrawingInputs,input:Dra
    }
    const auto=pages[0].autoDimensions;
    if(auto)notes.push(t`Automatic dimensions: ${auto.placed} placed, ${auto.callouts} hole callouts, ${auto.omitted} left off for lack of room`);
-   const warning=dimensionWarningNote(sheet,pages[0].annotationWarnings);
+   const warning=dimensionWarningNote(sheet,pages[0]);
    if(warning)notes.push(warning);
    return {pages,scale,notes};
   }catch(error){failure=error;if(!options.fit)throw error;}

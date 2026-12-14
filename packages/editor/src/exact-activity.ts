@@ -7,7 +7,7 @@ import {t} from '@brickwright/cad-core';
 import type {ExactActivity} from './geometry-client.js';
 
 const labels:Record<NonNullable<ExactActivity['operation']>,string>={
- 'feature-display':'Exact feature',
+ 'feature-display':'Exact feature','edge-names':'Exact feature',
  'export-step':'STEP export',
  measure:'Exact measure',
  edges:'Exact edges',

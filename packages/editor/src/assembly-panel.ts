@@ -5,7 +5,7 @@
 // Touch first: selects, number fields, sliders and 44 px buttons, so it works on an iPad without a
 // keyboard. Names are edited in place (no browser prompt). Document version 51 adds linked instances
 // (Groups tab) and mates between faces (Mates tab; the exact kernel names the faces).
-import {MATE_KINDS,MateError,createPlanetaryDocument,explodeOffsets,formatMateSolution,formatMechanismReport,mechanismNotes,groupBodies,listJoints,matedBodies,mateLabel,mateValue,mechanismPose,newId,planExplodedView,planMechanism,solveMates,t} from '@brickwright/cad-core';
+import {MATE_KINDS,MateError,createPlanetaryDocument,explodeOffsets,formatMateSolution,formatMechanismReport,mechanismNotes,groupBodies,listJoints,matedBodies,mateLabel,mateValue,mechanismPose,newId,planExplodedView,planMechanism,sessionMates,solveMates,t} from '@brickwright/cad-core';
 import type {AssemblyMate,CadDocument,CadSession,ExplodeBodyBounds,MateBodyFaces,MateFace,MateKind,MechanismReport,MechanismSettings,RigidMotion,Vec3} from '@brickwright/cad-core';
 import type {FaceHit,PickableFaces} from './viewport-face-pick.js';
 
@@ -280,8 +280,8 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
    finally{inView.disabled=load.disabled=false;}
   })());
   inView.hidden=!host.pickFaces;
-  const solveWith=async(next:AssemblyMate[],title:string)=>{
-   const revision=session.state.revision,bodies=matedBodies(next);
+  const solveWith=async(given:AssemblyMate[],title:string)=>{
+   const revision=session.state.revision,known=await sessionMates(session,(document,ids)=>host.faces!(document,ids,mateBusy?.signal)),next=given.map(mate=>known.find(m=>m.id===mate.id)??mate),bodies=matedBodies(next);
    const faces=await host.faces!(doc(),bodies,mateBusy?.signal);
    if(session.state.revision!==revision)throw new Error(t('The design changed before this edit could be applied.'));
    const solution=solveMates(doc(),next,faces);

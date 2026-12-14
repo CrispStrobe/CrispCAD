@@ -39,6 +39,8 @@ export type DrawingLayout = {
  anchors:DrawingAnchorPoint[]; annotationIssues:string[]; factor:number;
  /** Dimensions drawn on an edge that may be another one than was chosen (shapeChanged): shown, with a warning. */
  annotationWarnings?:string[];
+ /** For items that name their faces as documents before version 59 did: what confirming them stores. */
+ annotationNames?:Record<string,({faces?:string;origin?:string}|{target:string}|undefined)[]>;
  /** What automatic dimensions placed (exact assembly sheets with automatic dimensions). */
  autoDimensions?:{placed:number;omitted:number;callouts:number}; assemblyEdges?:AssemblyDrawingEdge[]; assemblyCurves?:AssemblyDrawingCurve[];
  /** Dimensions drawn on the page, for DXF DIMENSION entities. */

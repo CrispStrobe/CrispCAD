@@ -27,7 +27,7 @@ import {drawingGdtLimit,gdtCharacteristics,gdtDatumCharacteristics,gdtDatumLette
 import type {DrawingDatum,DrawingInputs,DrawingSheet,DrawingToleranceFrame,GdtCharacteristic} from './drawing-sheet.js';
 import {parseDrawingSheetCommand} from './drawing-sheet-commands.js';
 import type {DrawingSheetLayout} from './drawing-sheet-commands.js';
-import {formatEdgeReference,isExactFaceName,parseEdgeReference,splitExactFaceName} from './exact-edge-references.js';
+import {describeFaceName,formatEdgeReference,isExactFaceName,parseEdgeReference} from './exact-edge-references.js';
 
 /** `drawing` (drawing-sheet-commands.ts) shares this dispatch: the same host, async run and journal. */
 export const DRAWING_GDT_COMMANDS=['datum','tolerance','drawing'] as const;
@@ -75,13 +75,7 @@ export function toleranceFrameProblem(frame:Pick<DrawingToleranceFrame,'characte
 
 /** "Plate face 3" (with pattern copies), or "edge of Plate face 3 and Plate face 5". */
 export function describeGdtTarget(doc:CadDocument,target:string):string{
- const face=(name:string)=>{
-  try{
-   const {copies,node,face}=splitExactFaceName(name);
-   const label=t`${doc.nodes[node]?.name??node} face ${face+1}`;
-   return copies.length?label+' ('+copies.map(({pattern,copy})=>t`copy ${copy+1} of ${doc.nodes[pattern]?.name??pattern}`).join(', ')+')':label;
-  }catch{return name;}
- };
+ const face=(name:string)=>describeFaceName(doc,name);
  if(isExactFaceName(target))return face(target);
  try{const reference=parseEdgeReference(target);return t`edge of ${face(reference.faces[0])} and ${face(reference.faces[1])}`+(reference.of?` (${(reference.index??0)+1}/${reference.of})`:'');}
  catch{return target;}
@@ -154,8 +148,8 @@ export function parseDrawingGdtCommand(session:CadSession,name:string,tail:strin
  const tokens=commandTokens(tail),doc=session.state.document;
  const datum=name==='datum';
  const usage=()=>new Error(datum
-  ?t('Usage: datum ["sheet"] | datum "sheet" <letter> <face|edge> [top|front|right] [at X,Y] | datum delete "sheet" <letter>')
-  :t('Usage: tolerance ["sheet"] | tolerance "sheet" <characteristic> <mm> [diameter] [M|L] [datums A,B,C] <face|edge> [top|front|right] [at X,Y] | tolerance delete "sheet" <number|id>'));
+  ?t('Usage: datum ["sheet"] | datum "sheet" <letter> <face|edge> [top|front|right] [at X,Y] | datum delete|confirm "sheet" <letter>')
+  :t('Usage: tolerance ["sheet"] | tolerance "sheet" <characteristic> <mm> [diameter] [M|L] [datums A,B,C] <face|edge> [top|front|right] [at X,Y] | tolerance delete|confirm "sheet" <number|id>'));
  if(!tokens.length)return {invocation:name,edits:false,run:s=>listDrawingGdt(s.state.document)};
  const first=tokens[0];
  if(!first.quoted&&first.value.toLowerCase()==='delete'){
@@ -177,6 +171,23 @@ export function parseDrawingGdtCommand(session:CadSession,name:string,tail:strin
   return {invocation:`tolerance delete ${quote(sheet.id)} ${quote(found.id)}`,edits:true,run:s=>{
    store(s,sheet,[...sheet.datums??[]],frames.filter(item=>item!==found));
    return t`Removed tolerance ${number+1} from ${sheet.title}.`;
+  }};
+ }
+ if(!first.quoted&&first.value.toLowerCase()==='confirm'){
+  // A face number from before document version 59 that could change: take the face it is drawn on now.
+  if(tokens.length!==3)throw usage();
+  const sheet=exactSheetFrom(doc,tokens[1].value),key=tokens[2].value,frames=sheet.tolerances??[];
+  const found=datum?(sheet.datums??[]).find(item=>item.letter===key.toUpperCase()):frames[/^\d+$/.test(key)?Number(key)-1:frames.findIndex(item=>item.id===key)];
+  if(!found)throw new Error(datum?t`${sheet.title} has no datum ${key.toUpperCase()}.`:t`${sheet.title} has no tolerance ${key}. Type tolerance "${sheet.title}" to list them.`);
+  const line=`${name} confirm ${quote(sheet.id)} ${quote('letter' in found?found.letter:found.id)}`;
+  return {invocation:line,edits:true,async:true,run:async(s,host,signal,record)=>{
+   if(!host?.layout)throw new Error(t('Placing datums and tolerances lays out the sheet on the exact kernel; run it in the editor, over MCP or in the CLI.'));
+   const before=s.state.revision,laid=await host.layout(s.state.document,sheet,signal),names=laid.annotationNames?.[found.id]?.[0];
+   if(s.state.revision!==before)throw new Error(t('The model changed while the sheet was laid out. Run the command again.'));
+   if(!names||!('target' in names))throw new Error(t('There is nothing to confirm: its face or edge is certain, or is gone.'));
+   const kept=<T extends DrawingDatum|DrawingToleranceFrame>(items:readonly T[]|undefined)=>(items??[]).map(item=>item.id===found.id?{...item,target:names.target}:item);
+   (record??((_line,commit)=>commit()))(line,()=>store(s,sheet,kept(sheet.datums),kept(sheet.tolerances)));
+   return t`Kept ${'letter' in found?t`Datum ${found.letter}`:t`Tolerance ${frames.indexOf(found)+1}`} on ${describeGdtTarget(s.state.document,names.target)} (${sheet.title}).`;
   }};
  }
  const sheet=exactSheetFrom(doc,first.value);

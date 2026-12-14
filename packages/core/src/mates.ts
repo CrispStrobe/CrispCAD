@@ -24,8 +24,9 @@
 //
 // Original code. The mate kinds follow the kernel lab's assembly guides; the solver is our own.
 import {t} from './i18n.js';
+import {bodyShapeKey} from './document.js';
 import type {CadDocument,Transform,Vec3} from './document.js';
-import {isExactFaceName,exactFaceNameIds,formatEdgeReference,parseEdgeReference} from './exact-edge-references.js';
+import {isExactFaceName,exactFaceNameIds,formatEdgeReference,parseEdgeReference,isOldFaceName} from './exact-edge-references.js';
 import {composeRigid,rigidOf,transformOf} from './instances.js';
 import type {RigidPlacement} from './instances.js';
 
@@ -141,6 +142,8 @@ export interface MateFaceGeometry {
  normal:Vec3;
  radius?:number;
  axis?:{origin:Vec3;direction:Vec3};
+ /** What documents before version 59 call this face; `sure` when that number always means it. */
+ old?:{name:string;sure:boolean};
 }
 /** A body's exact faces as triangles in world millimetres, for picking faces in the 3D view:
  * `face[i]` is triangle i's face (its position in `MateBodyFaces.faces`), -1 for a face without one
@@ -159,6 +162,8 @@ export interface MateEdgeGeometry {
  /** A line: its direction; a circle: its axis. */
  direction:Vec3;
  radius?:number;
+ /** As for faces. */
+ old?:{name:string;sure:boolean};
 }
 export interface MateBodyFaces {id:string;name:string;faces:readonly MateFaceGeometry[];
  /** The body's named lines and circles, for edge-coincident mates (absent when the body has more
@@ -261,8 +266,65 @@ export interface MateSolution {
  /** Largest remaining mate error (mm or, for directions, the sine of the angle). */
  residual:number;
 }
+/**
+ * The session's mates as currentMates has them. Faces numbered before document version 59 are read off the bodies'
+ * places: those of this model, or of the last one of this session in which each mate still held.
+ */
+export async function sessionMates(session:{readonly state:{readonly document:CadDocument};pastDocument(steps:number):CadDocument|undefined},faces:(doc:CadDocument,ids:readonly string[])=>Promise<readonly MateBodyFaces[]>):Promise<AssemblyMate[]>{
+ const now=session.state.document,out:AssemblyMate[]=[];
+ for(const mate of now.assembly?.mates??[]){
+  const sides=[mate.a,mate.b,...(mate.plane?[mate.plane]:[])];
+  if(!sides.some(side=>'edge' in side?parseEdgeReference(side.edge).faces.some(f=>isOldFaceName(now,f)):isOldFaceName(now,side.face))){out.push(mate);continue;}
+  const ids=mateBodies(mate),saved=JSON.stringify(mate),shape=(doc:CadDocument)=>JSON.stringify(ids.map(id=>bodyShapeKey(doc,id)+JSON.stringify(doc.nodes[id]?.transform)));
+  let problem:unknown,found:AssemblyMate|undefined;const tried=new Set<string>();
+  for(let steps=0,doc:CadDocument|undefined=now;doc&&!found&&tried.size<8;doc=session.pastDocument(++steps)){
+   if(!doc.assembly?.mates?.some(m=>JSON.stringify(m)===saved)||ids.some(id=>!doc!.roots.includes(id)))break;
+   const key=shape(doc);if(tried.has(key))continue;tried.add(key);
+   try{[found]=currentMates(doc,[mate],await faces(doc,ids));}catch(error){if(!(error instanceof MateError))throw error;problem??=error;}
+  }
+  if(!found)throw problem;
+  out.push(found);
+ }
+ return out;
+}
 const TOLERANCE=1e-7;
 const DEGREE=Math.PI/180;
+
+const leafPath=(name:string)=>name.slice(0,name.lastIndexOf(':'));
+/**
+ * The mates with every face and edge called as it is now. Mates from before version 59 name faces of extruded
+ * and coded bodies by numbers the kernel does not keep. Such a number is followed where it is certain, or where
+ * the mate holds in the bodies' present places with that face and with no other face of the same leaf; if it
+ * holds with exactly one other, that one was meant. Anything else is a MateError for that mate: choose again.
+ */
+export function currentMates(doc:CadDocument,mates:readonly AssemblyMate[],faces:readonly MateBodyFaces[]):AssemblyMate[]{
+ const bodies=new Map(faces.map(b=>[b.id,b]));
+ const old=(side:MateSide)=>'edge' in side?parseEdgeReference(side.edge).faces.some(f=>isOldFaceName(doc,f)):isOldFaceName(doc,side.face);
+ return mates.map(mate=>{
+  const sides=(['a','b','plane'] as const).filter(key=>mate[key]&&old(mate[key]!));
+  if(!sides.length)return mate;
+  const fail=():never=>{throw new MateError('stale-face',t`${mateLabel(mates,mate)} was made in an older version with a face number that can change, and the bodies do not show any more which face was meant. Choose the faces again or delete the mate; nothing was moved.`,mate.id);};
+  const options=sides.map(key=>{
+   const side=mate[key]!,body=bodies.get(side.body),edge='edge' in side,name=mateSideName(side);
+   const list:readonly (MateFaceGeometry|MateEdgeGeometry)[]=(edge?body?.edges:body?.faces)??[],numbered=list.find(item=>item.old?.name===name);
+   if(!numbered&&!list.length)return fail();
+   const path=edge?undefined:leafPath(name),all=list.filter(item=>edge?item.old&&!item.old.sure:leafPath(item.name)===path);
+   return {key,numbered,all,with:(item:MateFaceGeometry|MateEdgeGeometry):MateSide=>(edge?{body:side.body,edge:item.name}:{body:side.body,face:item.name}) as MateSide};
+  });
+  const made=(picked:readonly (MateFaceGeometry|MateEdgeGeometry)[])=>({...mate,...Object.fromEntries(options.map((option,i)=>[option.key,option.with(picked[i])]))}) as AssemblyMate;
+  if(options.every(option=>option.numbered?.old?.sure))return made(options.map(option=>option.numbered!));
+  const choices=options.map(option=>option.numbered?.old?.sure?[option.numbered]:option.all);
+  if(choices.reduce((n,list)=>n*list.length,1)>4096)return fail();
+  const holding:AssemblyMate[]=[],visit=(picked:(MateFaceGeometry|MateEdgeGeometry)[])=>{
+   if(holding.length>1)return;
+   if(picked.length<choices.length){for(const item of choices[picked.length])visit([...picked,item]);return;}
+   const candidate=made(picked);
+   try{if(!solveMates(doc,[candidate],faces).placements.length)holding.push(candidate);}catch{/* Not this one. */}
+  };
+  visit([]);
+  return holding.length===1?holding[0]:fail();
+ });
+}
 
 /**
  * Places the bodies so that every mate holds (see the module header). `faces` holds each mated
@@ -270,7 +332,8 @@ const DEGREE=Math.PI/180;
  * MateError for a stale face or edge, one of the wrong kind, or over-constrained mates; nothing is
  * moved then.
  */
-export function solveMates(doc:CadDocument,mates:readonly AssemblyMate[],faces:readonly MateBodyFaces[]):MateSolution{
+export function solveMates(doc:CadDocument,given:readonly AssemblyMate[],faces:readonly MateBodyFaces[]):MateSolution{
+ const mates=currentMates(doc,given,faces);
  if(!mates.length)return {placements:[],grounded:[],freedom:0,residual:0};
  const bodyFaces=new Map(faces.map(b=>[b.id,b]));
  const name=(id:string)=>doc.nodes[id]?.name??id;

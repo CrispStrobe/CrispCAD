@@ -440,7 +440,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
      save.disabled=false;
      pdf.disabled=svgButton.disabled=dxfButton.disabled=dwgButton.disabled=!!layout.annotationIssues.length;
      status.textContent=layout.annotationIssues.length?t('Repair or remove unavailable drawing dimensions before exporting.'):
-      layout.annotationWarnings?.length?t('Check the marked dimensions: the body has changed, and their edges are known only by their end points.'):'';
+      layout.annotationNames?t('Check the marked entries: they were saved in an older version with face numbers that can change.'):layout.annotationWarnings?.length?t('Check the marked dimensions: the body has changed, and their edges are known only by their end points.'):'';
      gdtControls?.refresh();gdtControls?.startPending();
     };
     const report=(error:unknown)=>{status.textContent=error instanceof Error?error.message:String(error);};

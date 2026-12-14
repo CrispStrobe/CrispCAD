@@ -12,15 +12,15 @@ const STORAGE='brickwright-cad:standalone:v1';
 test.describe.configure({timeout:1_200_000});
 
 /** A 60 × 30 × 8 plate, corner at the origin, with three recessed holes in a row. */
-const source=(pitch:number)=>`let cutter = union(cylinder(2,40,32),move([0,0,4],cylinder(2.6,2,32)));
+const source=(pitch:number,hole='2')=>`let cutter = union(cylinder(${hole},40,32),move([0,0,4],cylinder(2.6,2,32)));
 return subtract(move([30,15,4],box(60,30,8)),repeat(3,[${pitch},0,0],move([10,15,4],cutter)));`;
-function seed(pitch=10,drawings?:unknown,nodeId?:string){
+function seed(pitch=10,drawings?:unknown,nodeId?:string,hole?:string){
  const s=createCadSession(createDocument('Feature dimensions'));
- const id=s.addCode({version:1,language:'brickwright-cad-script',source:source(pitch),parameters:{}},'Plate');
+ const id=s.addCode({version:1,language:'brickwright-cad-script',source:source(pitch,hole),parameters:{}},'Plate');
  s.saveDrawingSheet({title:'Plate',scale:'1:1',hiddenLines:false,source:{kind:'assembly'},exactEdges:true},undefined,'plate');
  const text=serializeDocument(s.state.document);
  if(!drawings)return text;
- const doc=JSON.parse(text.split(id).join(nodeId!));doc.drawings=drawings;doc.version=58;
+ const doc=JSON.parse(text.split(id).join(nodeId!));doc.drawings=drawings;doc.version=59;
  return JSON.stringify(doc);
 }
 const stored=(page:Page)=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)!),STORAGE);
@@ -89,7 +89,7 @@ test('distances and diameters on a coded part, by touch and by command',async({p
  await press(dialog.getByRole('button',{name:'Save drawing sheet',exact:true}));
  await expect(dialog).toBeHidden();
  const byDialog=await stored(page),sheet=byDialog.drawings[0];
- expect(byDialog.version).toBe(58);
+ expect(byDialog.version).toBe(59);
  expect(sheet.distanceDimensions).toHaveLength(2);
 
  // The same distance by command: the same fields, order and values (only the id differs).
@@ -112,10 +112,10 @@ test('distances and diameters on a coded part, by touch and by command',async({p
  await press(dialog.getByRole('button',{name:'Save drawing sheet',exact:true}));
  await expect(dialog).toBeHidden();
 
- // Twice the pitch, written into the script: the second hole now lies where the third was. The edited
- // script's operations cannot be compared with the old ones, so it is not taken for it.
+ // Twice the pitch, and the holes' call written differently: the second hole now lies where the third was, but
+ // these are other faces than the ones dimensioned, so it is not taken for it.
  const drawings=(await stored(page)).drawings;
- await page.evaluate(([key,value])=>localStorage.setItem(key,value),[STORAGE,seed(20,drawings,body)] as const);
+ await page.evaluate(([key,value])=>localStorage.setItem(key,value),[STORAGE,seed(20,drawings,body,'4/2')] as const);
  await page.reload();await ready();
  await reveal(page,open,'Objects');await press(open);
  await expect(status).toHaveText('Repair or remove unavailable drawing dimensions before exporting.',{timeout:120_000});

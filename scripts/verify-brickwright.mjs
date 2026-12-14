@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -214,7 +214,8 @@ try {
  const holeNode = Object.values(v47.nodes).find(node => node.kind === 'hole').id, plateNode = Object.values(v47.nodes).find(node => node.kind === 'box').id;
  const v47Faces = await faces(v47);
  const topFace = v47Faces.find(face => face.name?.startsWith(plateNode + ':f') && face.surface === 'plane' && Math.abs(face.normal[2] - 1) < 1e-9)?.name;
- const boreFace = v47Faces.find(face => face.name?.startsWith(holeNode + ':f') && face.surface === 'cylinder')?.name;
+ // The hole's bore by the number documents before version 59 hold (its name of now needs 59, below).
+ const boreFace = v47Faces.find(face => face.name?.startsWith(holeNode + ':') && face.surface === 'cylinder')?.old?.name;
  assert.ok(topFace && boreFace, 'named faces in the drawing data');
  const toleranced = createCadSession(v47);
  const datums = [{ id: 'datumA', letter: 'A', target: topFace, view: 1, at: [60, 75] }, { id: 'datumB', letter: 'B', target: boreFace, view: 0, at: [20, 160] }];
@@ -225,7 +226,7 @@ try {
  const v52 = await roundTrip(toleranced, 52);
  assert.deepEqual(v52.drawings?.[0].datums, datums); assert.deepEqual(v52.drawings?.[0].tolerances, tolerances);
  assert.deepEqual(v52.nodes, v47.nodes, 'the sheet does not change the model');
- const v52Faces = new Set((await faces(v52)).map(face => face.name));
+ const v52Faces = new Set((await faces(v52)).flatMap(face => [face.name, face.old?.name]));
  assert.ok(v52Faces.has(topFace) && v52Faces.has(boreFace), 'the datum faces resolve on the loaded model');
  console.log('PASS: document version 52 (2 datums and 2 tolerance frames on exact faces, by stable name) survives the real Brickwright SB3 writer and loader unchanged, parses with this SDK, leaves the model unchanged and still resolves on the exact B-rep.');
  // Document version 53 (more mate kinds, limits, a grounded body): the drilled plate stays put; a rod
@@ -327,4 +328,13 @@ try {
  const v58 = await roundTrip(identity, 58);
  assert.deepEqual(v58.drawings, identity.state.document.drawings);
  console.log('PASS: document version 58 (dimensions with the operations and the shape they were placed on) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+ // Document version 59 (faces named after what made them): a datum on a named side, an edge told apart by its ends.
+ const provenance = createCadSession(v58), { id: datumSheetId, ...datumSheet } = structuredClone(provenance.state.document.drawings.find(sheet => sheet.id === featureSheet));
+ const side = `${platePart}:g0a1b2c3d4e.s1.4`, cap = `${platePart}:g0a1b2c3d4e.t~00aa11bb`;
+ datumSheet.datums = [{ id: 'datum-a', letter: 'A', target: side, view: 0, at: [60, 75] }, { id: 'datum-b', letter: 'B', target: `${side}+${cap}@~0123abcd`, view: 0, at: [80, 75] }];
+ provenance.saveDrawingSheet(datumSheet, datumSheetId);
+ assert.equal(FACE_PROVENANCE_DOCUMENT_VERSION, 59);
+ const v59 = await roundTrip(provenance, 59);
+ assert.deepEqual(v59.drawings, provenance.state.document.drawings);
+ console.log('PASS: document version 59 (faces named after what made them) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }

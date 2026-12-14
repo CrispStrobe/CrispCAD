@@ -70,27 +70,44 @@ export type ExactAssemblyProjection=AssemblyProjection&{
  topology:ExactNamedTopology[];
 };
 /** A body's faces (stable names, or null) and edges (the faces they bound, sample points flat x,y,z in world mm). */
-export type ExactNamedTopology={id:string;faces:{name:string|null;origin?:string;surface:string;normal:readonly number[]}[];edges:{faces:readonly number[];points:readonly number[];
+export type ExactNamedTopology={id:string;faces:{name:string|null;origin?:string;/** What documents before version 59 call it (see ExactDrawingBody). */old?:{readonly name:string;readonly sure:boolean};surface:string;normal:readonly number[]}[];edges:{faces:readonly number[];points:readonly number[];
  /** Circular edges: the exact circle and the edge's length (millimetres). */
  circle?:ExactDrawingEdge['circle'];length?:number}[]};
-/** The operations that made the two faces an exact edge lies between, sorted, or undefined where one is not certain. */
-export function exactEdgeOrigin(body:ExactNamedTopology,faces:readonly number[]):string|undefined{
- const origins=faces.map(i=>body.faces[i]?.origin);
+/** A face's name as the origin of a dimension: the same face whatever its size and place. None where the name
+ * says no more than a position (face-names.ts), or a number from before version 59. */
+const nameOrigin=(name:string|null|undefined)=>name&&!/(?:^|[.:~])g?w\d/.test(name.slice(name.lastIndexOf('/')+1))?name.replace(/:([fg])([^:]*)$/,'~$1.$2'):undefined;
+/** What made the two faces an exact edge lies between, sorted, or undefined where one is not certain.
+ * `stored`: in the form documents of version 58 hold (the script call or primitive). */
+export function exactEdgeOrigin(body:ExactNamedTopology,faces:readonly number[],stored=false):string|undefined{
+ const origins=faces.map(i=>stored?body.faces[i]?.origin:nameOrigin(body.faces[i]?.name));
  return origins.length===2&&origins.every(origin=>origin!==undefined)&&origins[0]!==origins[1]?[...origins].sort().join('+'):undefined;
 }
 /** Whether what is drawn now is the edge or circle a dimension was saved on. `geometry`: it has the same
  * place and size. Where both know the operations that made their faces, and the scripts and primitives
  * are still the same ones, those decide: the same is followed wherever it is now, another is refused even
  * at the same place. Otherwise the geometry and the names of the faces must both agree. */
-export function sameFeature(saved:{faces?:string;origin?:string},now:{faces?:string;origin?:string},geometry:()=>boolean):boolean{
+/** An edge or circle as a drawing finds it now; `was`: the same in the terms of documents before version 59. */
+export type DrawnIdentity={faces?:string;origin?:string;was?:{faces?:string;origin?:string;sure:boolean}};
+/** `check`: at the same place and size, but saved with face numbers that can change and that name another edge
+ * now, so whether it is the one chosen has to be confirmed. */
+export function sameFeature(saved:{faces?:string;origin?:string},now:DrawnIdentity,geometry:()=>boolean):boolean|'check'{
  const groups=(origin:string)=>[...new Set(origin.split(/[+&]/).map(exactOriginGroup))].sort().join();
- if(saved.origin!==undefined&&now.origin!==undefined&&groups(saved.origin)===groups(now.origin))return saved.origin===now.origin;
- return (saved.faces===undefined||saved.faces===now.faces)&&geometry();
+ if(saved.origin!==undefined)for(const origin of [now.origin,now.was?.origin])if(origin!==undefined&&groups(saved.origin)===groups(origin))return saved.origin===origin;
+ if(saved.faces===undefined||saved.faces===now.faces||saved.faces===now.was?.faces)return geometry();
+ // Numbers from before version 59 that did not always mean the same face.
+ return now.was?.faces!==undefined&&!now.was.sure&&/:f\d/.test(saved.faces)&&!/:g/.test(saved.faces)&&geometry()?'check':false;
 }
 /** The two named faces an exact edge lies between, sorted, or undefined (a seam, or a face without a stable name). */
 export function exactEdgeFaces(body:ExactNamedTopology,faces:readonly number[]):ExactEdgeFaces|undefined{
  const names=faces.map(i=>body.faces[i]?.name);
  return names.length===2&&names.every(isExactFaceName)&&names[0]!==names[1]?[...names].sort().join('+'):undefined;
+}
+/** The same edge as documents before version 59 know it, or undefined where nothing about it has changed. */
+export function exactEdgeWas(body:ExactNamedTopology,faces:readonly number[],single=true):DrawnIdentity['was']{
+ const sides=faces.map(i=>body.faces[i]),old=sides.map(side=>side?.old);
+ if(sides.length!==2||!sides.every(side=>side?.name)||!old.some(Boolean)&&!sides.every(side=>side!.origin))return undefined;
+ const origin=single?exactEdgeOrigin(body,faces,true):undefined;
+ return {faces:sides.map((side,i)=>old[i]?.name??side!.name!).sort().join('+'),...(origin?{origin}:{}),sure:old.every(side=>side?.sure??true)};
 }
 export const isExactProjection=(projection:AssemblyProjection):projection is ExactAssemblyProjection=>'exact' in projection;
 
@@ -840,7 +857,7 @@ export function projectExactAssembly(geometry:GeometryResult,exact:ExactDrawingD
   iso:{width:isoSize[0],height:isoSize[1],segments:Float64Array.from(isoOut.segments),lines:isoOut.lines},
   exact:{exactBodies,meshBodies,tessellatedSilhouettes:report.tessellated,tolerance,...measured},
   topology:exactBodies.map(id=>{const body=byId.get(id)!;return {id,
-   faces:body.faces.map(face=>({name:face.name??null,...(face.origin?{origin:face.origin}:{}),surface:face.surface,normal:face.normal})),
+   faces:body.faces.map(face=>({name:face.name??null,...(face.origin?{origin:face.origin}:{}),...(face.old?{old:face.old}:{}),surface:face.surface,normal:face.normal})),
    edges:body.edges.map(edge=>({faces:edge.faces,points:edge.points,...(edge.circle?{circle:edge.circle,length:edge.length}:{})}))};}),
  };
 }

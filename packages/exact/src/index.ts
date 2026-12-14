@@ -2,16 +2,16 @@
 // Optional exact B-rep backend. Importing this module loads no WebAssembly; `createExactBackend`
 // loads the kernel lab's SMLib build once per process or worker. Hosts import this module
 // lazily (dynamic import) so the default Manifold path never pays for it.
-import {formatEdgeReference,isExactFaceName,activeRoots,modelInputs,edgeReferences,rotationMatrix,staleExactFeatures,validateDocument,t} from '@brickwright/cad-core';
-import type {MateBodyFaces,MateEdgeGeometry,MateFaceGeometry,Vec3,CadDocument,ExactBodyEdgesReport,ExactCommandHost,ExactCommandRequest,ExactCommandResult,ExactFeatureDisplay,ExactProgress,KernelIdentity} from '@brickwright/cad-core';
+import {evaluateExactFeature,formatEdgeReference,isEdgeReferences,isExactFaceName,activeRoots,modelInputs,edgeReferences,rotationMatrix,staleExactFeatures,validateDocument,t} from '@brickwright/cad-core';
+import type {ExactEdgeReference,MateBodyFaces,MateEdgeGeometry,MateFaceGeometry,Vec3,CadDocument,ExactBodyEdgesReport,ExactCommandHost,ExactCommandRequest,ExactCommandResult,ExactFeatureDisplay,ExactProgress,KernelIdentity} from '@brickwright/cad-core';
 import {createSmlibKernel,ExactKernelError} from '@crispcad/exact-kernel';
-import type {ExactKernel,ExactSolid,SmlibKernel,SmlibLoadOptions} from '@crispcad/exact-kernel';
+import type {ExactKernel,ExactSolid,ExactTopology,SmlibKernel,SmlibLoadOptions} from '@crispcad/exact-kernel';
 import {exactKernelIdentity} from './identity.js';
-import {lowerDocumentBody,lowerDocumentNode} from './lower-document.js';
+import {faceNotes,featureEdges,lowerDocumentBody,lowerDocumentNode,oldFaceNames} from './lower-document.js';
 import {exactFeatureDisplay} from './display.js';
 import {exactKernelOptions} from './limits.js';
 import type {ExactLimits} from './limits.js';
-import type {ExactFeatureLimits} from './lower-document.js';
+import type {ExactFeatureLimits,FaceNotes} from './lower-document.js';
 import {createBrepCache,importStepBodies} from './step-import.js';
 import {drawingMeshTolerance,exactDrawingData} from './drawing.js';
 import {facewiseMesh} from './face-mesh.js';
@@ -26,7 +26,7 @@ import type {StepEvidence} from '@brickwright/cad-core';
 
 export * from './identity.js';
 export {lowerCodeShape,evaluateCadScript,cadScript,revolveProfile,MIN_EXACT_SEGMENTS,MAX_POLYHEDRON_FACES} from './lower-cad-script.js';
-export {lowerDocumentBody,lowerDocumentNode,sketchProfile,ExactLoweringError,describeExactFace,resolveFeatureEdges} from './lower-document.js';
+export {lowerDocumentBody,lowerDocumentNode,sketchProfile,ExactLoweringError,featureEdges,faceNotes,resolveFeatureEdges} from './lower-document.js';
 export {displayMesh,displayTessellation,exactFeatureDisplay} from './display.js';
 export {triangulatePolygon,facewiseMesh,MANY_LOOPS} from './face-mesh.js';
 export {importStepBodies,storedBody,readStoredBody,createBrepCache} from './step-import.js';
@@ -118,6 +118,8 @@ export interface ExactBackend {
  /** Display meshes of exact features (default: every missing or stale one), for the model given. */
  /** The B-rep edges of top-level bodies (or exact-feature sources) with their stable references, for picking. */
  edges(doc:CadDocument,ids:readonly string[],options?:ExactRunOptions):ExactEdgesResult;
+ /** Exact features whose edges are named by face numbers from before version 59: their edges as they are named now, or why not. */
+ edgeNames(doc:CadDocument,ids:readonly string[],options?:ExactRunOptions):{kernel:ExactKernelInfo;features:{id:string;references?:ExactEdgeReference[];problem?:string}[]};
  featureDisplays(doc:CadDocument,ids?:readonly string[],options?:ExactRunOptions):ExactFeatureDisplayResult;
  /** Edges, faces and a face-wise mesh of each body for a hidden-line drawing; a body the kernel
   * cannot build is listed in `failures` with the reason (the drawing projects its mesh instead). */
@@ -165,6 +167,20 @@ function instancePlacements(doc:CadDocument,targets:readonly string[]){
  }
  return out.size?out:undefined;
 }
+/** Edge and face lists in the kernel's order where that is always the same, else by position, so that a number
+ * from one list means the same in the next. */
+const place=(points:readonly (readonly number[])[])=>[0,1,2].map(i=>Math.round(points.reduce((s,p)=>s+p[i],0)/points.length*1e5)/1e5);
+const compare=(a:readonly number[],b:readonly number[])=>a[0]-b[0]||a[1]-b[1]||a[2]-b[2];
+function edgeOrder(topology:ExactTopology,notes:FaceNotes):number[]{
+ const all=topology.edges.map((_,i)=>i);if(!notes.unsteady)return all;
+ const places=topology.edges.map(edge=>place(edge.points));return all.sort((a,b)=>compare(places[a],places[b])||topology.edges[a].length-topology.edges[b].length);
+}
+function faceOrder(topology:ExactTopology,notes:FaceNotes):ExactTopology['faces']{
+ if(!notes.unsteady)return topology.faces;
+ const points=topology.faces.map(():(readonly number[])[]=>[]);for(const edge of topology.edges)for(const f of edge.faces)points[f].push(place(edge.points));
+ const places=points.map((list,i)=>list.length?place(list):[...topology.faces[i].point]);
+ return topology.faces.map((_,i)=>i).sort((a,b)=>compare(places[a],places[b])||topology.faces[a].area-topology.faces[b].area).map(i=>topology.faces[i]);
+}
 /** A document title the kernel accepts as a STEP product name (it refuses control characters). */
 const stepName=(text:string)=>text.length>0&&text.length<=1000&&![...text].some(c=>c.charCodeAt(0)<32||c.charCodeAt(0)===127);
 
@@ -205,13 +221,26 @@ export function createExactBackendFromKernel(kernel:ExactKernel,memoryCapBytes=(
    breps.warm(reachable(doc,targets));
    return {kernel:info,bodies:targets.map(id=>kernel.scope(()=>{
     // The body as an exact feature on it would see it: its own transform applied, faces named.
-    const solid=lowerDocumentNode(kernel,doc,id,{named:true,limits:options.limits,breps}),topology=kernel.topology(solid);
+    const notes=faceNotes(),solid=lowerDocumentNode(kernel,doc,id,{named:true,limits:options.limits,breps,notes}),topology=kernel.topology(solid);
     if(topology.edges.length>MAX_LISTED_EDGES)throw new ExactKernelError('unsupported',t`${doc.nodes[id].name} has ${topology.edges.length} edges, more than ${MAX_LISTED_EDGES} can be listed. Fillet every edge or a face instead.`);
     const references=edgeReferences(topology);
-    return {id,name:doc.nodes[id].name,edges:topology.edges.map((edge,i)=>{
-     const ref=references[i];
-     return {number:i+1,curve:edge.curve,length:edge.length,points:edge.points.map(p=>[...p]),...(ref.reference?{reference:ref.reference}:{unreferable:ref.reason})};
+    return {id,name:doc.nodes[id].name,edges:edgeOrder(topology,notes).map((i,n)=>{
+     const edge=topology.edges[i],ref=references[i];
+     return {number:n+1,curve:edge.curve,length:edge.length,points:edge.points.map(p=>[...p]),...(ref.reference?{reference:ref.reference}:{unreferable:ref.reason})};
     })};
+   }))};
+  },
+  edgeNames(input,ids,options={}){
+   const doc=validateDocument(input);breps.warm(reachable(doc,ids));
+   return {kernel:info,features:ids.map(id=>kernel.scope(()=>{
+    const node=doc.nodes[id];
+    if(node?.kind!=='exact-feature')throw new ExactKernelError('invalid-input',t`${id} is not an exact feature`);
+    const edges=evaluateExactFeature(node,doc).edges;
+    if(!isEdgeReferences(edges))return {id};
+    try{
+     const notes=faceNotes(),source=lowerDocumentNode(kernel,doc,node.source,{named:true,limits:options.limits,breps,notes}),indices=featureEdges(kernel,doc,node,source,edges.references,notes),names=edgeReferences(kernel.topology(source));
+     return {id,references:indices.map(i=>names[i].reference!)};
+    }catch(error){if(isFatalExactError(error))throw error;return {id,problem:error instanceof Error?error.message:String(error)};}
    }))};
   },
   featureDisplays(input,ids,options={}){
@@ -249,10 +278,10 @@ export function createExactBackendFromKernel(kernel:ExactKernel,memoryCapBytes=(
    };
    return {kernel:info,bodies:targets.map(id=>kernel.scope(()=>{
     // World space with the faces named as edge references name them (a body's own transform applied).
-    const solid=lowerDocumentNode(kernel,doc,id,{named:true,limits:options.limits,breps}),byName=new Map<string,MateFaceGeometry>(),topology=kernel.topology(solid);let unnamed=0;
-    for(const face of topology.faces){
+    const notes=faceNotes(),solid=lowerDocumentNode(kernel,doc,id,{named:true,limits:options.limits,breps,notes}),byName=new Map<string,MateFaceGeometry>(),topology=kernel.topology(solid),was=oldFaceNames(notes);let unnamed=0;
+    for(const face of faceOrder(topology,notes)){
      if(!face.name||!isExactFaceName(face.name)){unnamed++;continue;}
-     const known=byName.get(face.name),entry:MateFaceGeometry={name:face.name,surface:face.surface,area:face.area,point:[...face.point] as Vec3,normal:[...face.normal] as Vec3,...(face.radius!==undefined?{radius:face.radius}:{}),...(face.axis?{axis:{origin:[...face.axis.origin] as Vec3,direction:[...face.axis.direction] as Vec3}}:{})};
+     const known=byName.get(face.name),old=was(face.name),entry:MateFaceGeometry={name:face.name,...(old?{old}:{}),surface:face.surface,area:face.area,point:[...face.point] as Vec3,normal:[...face.normal] as Vec3,...(face.radius!==undefined?{radius:face.radius}:{}),...(face.axis?{axis:{origin:[...face.axis.origin] as Vec3,direction:[...face.axis.direction] as Vec3}}:{})};
      // Pieces of one named face (cut apart by a Boolean): the largest piece stands for the face.
      if(!known)byName.set(face.name,entry);else byName.set(face.name,{...(entry.area>known.area?entry:known),area:known.area+entry.area});
     }
@@ -260,10 +289,11 @@ export function createExactBackendFromKernel(kernel:ExactKernel,memoryCapBytes=(
     // Named lines and circles, for edge-coincident mates, numbered as the edges command lists them.
     let edges:MateEdgeGeometry[]|undefined;
     if(topology.edges.length<=MAX_LISTED_EDGES){
-     const references=edgeReferences(topology);
-     edges=topology.edges.flatMap((edge,i):MateEdgeGeometry[]=>{
-      const reference=references[i].reference;if(!reference)return [];
-      const common={name:formatEdgeReference(reference),number:i+1,length:edge.length};
+     const references=edgeReferences(topology),before=edgeReferences({faces:topology.faces.map(face=>({name:face.name&&(was(face.name)?.name??face.name)})),edges:topology.edges},true);
+     edges=edgeOrder(topology,notes).flatMap((i,n):MateEdgeGeometry[]=>{
+      const edge=topology.edges[i],reference=references[i].reference;if(!reference)return [];
+      const then=before[i].reference,sides=edge.faces.map(f=>was(topology.faces[f].name!)),old=then&&sides.some(Boolean)?{name:formatEdgeReference(then),sure:sides.every(side=>!side||side.sure)}:undefined;
+      const common={name:formatEdgeReference(reference),...(old?{old}:{}),number:n+1,length:edge.length};
       if(edge.curve==='line'&&edge.points.length>=2){
        const p=edge.points[0],q=edge.points[edge.points.length-1],d=[q[0]-p[0],q[1]-p[1],q[2]-p[2]],n=Math.hypot(d[0],d[1],d[2]);
        return n>1e-12?[{...common,curve:'line',point:[p[0],p[1],p[2]],direction:[d[0]/n,d[1]/n,d[2]/n]}]:[];
@@ -397,6 +427,7 @@ export function runExactRequest(backend:ExactBackend,request:ExactCommandRequest
  const started=performance.now();
  const computed=request.operation==='measure'?{operation:'measure' as const,...backend.measure(request.document,request.bodies,options)}
   :request.operation==='feature-display'?{operation:'feature-display' as const,...backend.featureDisplays(request.document,request.bodies,options)}
+  :request.operation==='edge-names'?{operation:'edge-names' as const,...backend.edgeNames(request.document,request.bodies,options)}
   :request.operation==='edges'?{operation:'edges' as const,...backend.edges(request.document,request.bodies,options)}
   :request.operation==='drawing'?{operation:'drawing' as const,...backend.drawing(request.document,request.bodies,options)}
   :request.operation==='section'?{operation:'section' as const,...backend.section(request.document,request.bodies,sectionInput(request),options)}

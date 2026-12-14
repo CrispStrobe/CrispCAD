@@ -7,6 +7,7 @@
 // Anything without an exact construction is an ExactKernelError('unsupported'); nothing falls
 // back to Manifold or to a mesh.
 import { codeShapeOperation, compileCode, shortHash, CadCodeError, smoothLoftCurves, smoothLoftVolume, type CodeProgram, type CodeShape, type CodeProfile } from '@brickwright/cad-core';
+import { nameExtruded, nameHull, nameLoft, nameNumbered, namePolyhedron, nameRevolved, nameRoundedBox, polygonSource, profileSource, shapeOperands, type ScriptNames } from './face-names.js';
 import { convexHull, ExactKernelError, isConvexPolyhedron, type ExactKernel, type ExactProfile, type ExactSolid, type Vec2, type Vec3 } from '@crispcad/exact-kernel';
 
 /** Below this many segments a circle is ambiguous (e.g. `cylinder(r, h, 6)` as a hexagonal
@@ -189,25 +190,26 @@ function collectHull(shape: CodeShape, m: M34, out: HullLeaves): void {
     default: unsupported(`hull of '${shape.kind}' has no exact lowering (supported: polyhedral solids, or equal spheres at the corners of a box).`);
   }
 }
-function lowerHull(k: ExactKernel, shapes: readonly CodeShape[]): ExactSolid | null {
+function lowerHull(k: ExactKernel, shapes: readonly CodeShape[], prefix?: string): ExactSolid | null {
   const leaves: HullLeaves = { points: [], spheres: [] };
   for (const s of shapes) collectHull(s, IDENTITY, leaves);
   if (leaves.points.length && leaves.spheres.length) unsupported('hull mixing spheres and polyhedral solids has no exact lowering.');
-  if (leaves.points.length) { const hull = convexHull(leaves.points); return k.polyhedron(hull.points, hull.faces); }
+  if (leaves.points.length) { const hull = convexHull(leaves.points), solid = k.polyhedron(hull.points, hull.faces); return prefix === undefined ? solid : nameHull(k, solid, leaves.points, prefix); }
   if (!leaves.spheres.length) return null;
   const r = leaves.spheres[0].radius;
   if (leaves.spheres.some(s => Math.abs(s.radius - r) > 1e-12 * r)) unsupported('hull of spheres with different radii has no exact lowering.');
   const centres = leaves.spheres.map(s => s.centre);
   const min = [0, 1, 2].map(i => Math.min(...centres.map(c => c[i]))), max = [0, 1, 2].map(i => Math.max(...centres.map(c => c[i])));
   const size = max.map((v, i) => v - min[i]), eps = 1e-9 * Math.max(1, ...size);
-  if (size.every(s => s <= eps)) return k.translate(k.sphere(r), min as unknown as Vec3);
+  if (size.every(s => s <= eps)) return k.translate(prefix === undefined ? k.sphere(r) : nameNumbered(k, k.sphere(r), prefix), min as unknown as Vec3);
   // hull(equal spheres) = Minkowski(hull(centres), ball). With the centres spanning an
   // axis-aligned box that is the box grown by r with every edge filleted at r: exact.
   const corner = (i: number) => [i & 1 ? max[0] : min[0], i & 2 ? max[1] : min[1], i & 4 ? max[2] : min[2]];
   const boxCorners = [0, 1, 2, 3, 4, 5, 6, 7].every(i => centres.some(c => c.every((v, j) => Math.abs(v - corner(i)[j]) <= eps)));
   if (!boxCorners || size.some(s => s <= eps)) unsupported('hull of spheres is lowered exactly only when the centres span an axis-aligned box (an all-edge fillet).');
   const grown = k.box(size.map(s => s + 2 * r) as unknown as Vec3);
-  return k.translate(k.fillet(grown, r, 'all'), min.map((v, i) => v + size[i] / 2) as unknown as Vec3);
+  const round = k.fillet(grown, r, 'all');
+  return k.translate(prefix === undefined ? round : nameRoundedBox(k, round, prefix), min.map((v, i) => v + size[i] / 2) as unknown as Vec3);
 }
 
 /** Revolve an XY profile (X radial, Y height) about world Z with the Manifold evaluator's
@@ -231,48 +233,57 @@ function rigid(k: ExactKernel, s: ExactSolid, m: M34): ExactSolid {
   return translate.some(v => v !== 0) ? k.translate(out, translate) : out;
 }
 
-/** With `path` (an empty string to start), faces of boxes, cylinders, cones and spheres are named after the
- * script call that made them (codeShapeOperation along the tree, hashed) and their number on it. */
-export function lowerCodeShape(k: ExactKernel, shape: CodeShape, path?: string): ExactSolid | null {
-  const here = path === undefined ? undefined : `${path}>${codeShapeOperation(shape) ?? ''}`;
-  const child = (s: CodeShape, at = here) => lowerCodeShape(k, s, at);
+/** Where in the script's shape tree a shape is, for naming: operand numbers, and the calls by their offsets (the
+ * origins of document version 58). */
+interface NamingPlace { names: ScriptNames; at: string; calls: string }
+/** With `naming`, every face is named after the script call that made it and its part of it (face-names.ts). */
+export function lowerCodeShape(k: ExactKernel, shape: CodeShape, naming?: ScriptNames | NamingPlace): ExactSolid | null {
+  const place: NamingPlace | undefined = naming && ('names' in naming ? naming : { names: naming, at: '', calls: '' });
+  const calls = place && `${place.calls}>${codeShapeOperation(shape) ?? ''}`, under = (i: number): NamingPlace | undefined => place && { names: place.names, at: `${place.at}/${i}`, calls: calls! };
+  const child = (s: CodeShape, at = under(0)) => lowerCodeShape(k, s, at);
+  const prefix = place && shapeOperands(shape).length === 0 ? place.names.prefix(place.at) : undefined;
   // Names the faces of a primitive that always has the same ones after the call that made it.
   const made = (solid: ExactSolid) => {
-    if (here === undefined) return solid;
-    const { faces } = k.topology(solid), operation = shortHash(here);
-    return k.nameFaces(solid, faces.map(face => `${operation}.${face.index}/${faces.length}`));
+    if (prefix === undefined) return solid;
+    const { faces } = k.topology(solid), operation = shortHash(calls!);
+    for (const face of faces) place!.names.origins.set(`${prefix}${face.index}.${faces.length}`, `${operation}.${face.index}/${faces.length}`);
+    return nameNumbered(k, solid, prefix);
   };
+  const extent = (p: CodeProfile) => { const lowered = lowerProfile(k, p); return lowered ? k.profile.bounds(lowered) : undefined; };
   switch (shape.kind) {
     case 'empty': return null;
     case 'box': return made(k.box(shape.size));
     case 'cylinder': circular('cylinder', shape.segments); return made(k.cylinder(shape.radius, shape.height));
     case 'frustum': circular('frustum', shape.segments); return made(k.cone(shape.bottom, shape.top, shape.height));
     case 'sphere': circular('sphere', shape.segments); return made(k.sphere(shape.radius));
-    case 'extrude': return k.extrude(k.profile.polygon([shape.points]), shape.height);
+    case 'extrude': { const solid = k.extrude(k.profile.polygon([shape.points]), shape.height); return prefix === undefined ? solid : nameExtruded(k, solid, polygonSource(shape.points), prefix); }
     case 'profile-extrude': {
       if (shape.twist !== 0) unsupported('Twisted extrusions (extrudeProfile twist) have no exact lowering yet (would need a helical sweep).');
       if (shape.scaleTop[0] !== 1 || shape.scaleTop[1] !== 1) unsupported('Tapered extrusions (extrudeProfile top scale) have no exact lowering yet (would need a ruled loft).');
       const profile = lowerProfile(k, shape.profile);
-      return profile && k.extrude(profile, shape.height);
+      const solid = profile && k.extrude(profile, shape.height);
+      return solid && prefix !== undefined ? nameExtruded(k, solid, profileSource(shape.profile, extent), prefix) : solid;
     }
     case 'revolve': {
       circular('revolve', shape.segments);
       if (shape.angle === 0) return null;
       const profile = lowerProfile(k, shape.profile);
-      return profile && revolveProfile(k, profile, shape.angle);
+      const solid = profile && revolveProfile(k, profile, shape.angle);
+      return solid && prefix !== undefined ? nameRevolved(k, solid, profileSource(shape.profile, extent), k.profile.bounds(profile!).max[0] <= 0, prefix) : solid;
     }
     case 'polyhedron': {
-      if (shape.smooth) return smoothLoft(k, shape.smooth, shape.closest);
-      if (shape.ruled) return ruledLoft(k, shape.closest ?? shape.ruled, shape.points, shape.faces, shape.closest ? 'closest' : 'authored');
+      if (shape.smooth) { const solid = smoothLoft(k, shape.smooth, shape.closest); return prefix === undefined ? solid : nameLoft(k, solid, shape.closest ?? shape.smooth, prefix); }
+      if (shape.ruled) { const solid = ruledLoft(k, shape.closest ?? shape.ruled, shape.points, shape.faces, shape.closest ? 'closest' : 'authored'); return prefix === undefined ? solid : nameLoft(k, solid, shape.closest ?? shape.ruled, prefix); }
+      const named = (solid: ExactSolid) => prefix === undefined ? solid : namePolyhedron(k, solid, shape.points, shape.faces, prefix);
       if (shape.faces.length > MAX_POLYHEDRON_FACES) unsupported(`A polyhedron of ${shape.faces.length} faces exceeds the exact faceted-solid budget (${MAX_POLYHEDRON_FACES} faces).`);
-      if (isConvexPolyhedron(shape.points, shape.faces)) { const hull = convexHull(shape.points); return k.polyhedron(hull.points, hull.faces); }
-      return k.polyhedron(shape.points, shape.faces);
+      if (isConvexPolyhedron(shape.points, shape.faces)) { const hull = convexHull(shape.points); return named(k.polyhedron(hull.points, hull.faces)); }
+      return named(k.polyhedron(shape.points, shape.faces));
     }
     case 'union': case 'subtract': case 'intersect': {
       // a - (b ∪ c) = a - b - c: one n-ary cut is faster in SMLib than fusing the cutters first.
-      type Operand = [shape: CodeShape, path: string | undefined];
-      const flatten = ([s, at]: Operand): Operand[] => (s.kind === 'union' ? s.shapes.flatMap(inner => flatten([inner, at === undefined ? at : `${at}>${codeShapeOperation(s) ?? ''}`])) : [[s, at]]);
-      const direct = shape.shapes.map((s): Operand => [s, here]);
+      type Operand = [shape: CodeShape, at: NamingPlace | undefined];
+      const flatten = ([s, at]: Operand): Operand[] => (s.kind === 'union' ? s.shapes.flatMap((inner, i) => flatten([inner, at && { names: at.names, at: `${at.at}/${i}`, calls: `${at.calls}>${codeShapeOperation(s) ?? ''}` }])) : [[s, at]]);
+      const direct = shape.shapes.map((s, i): Operand => [s, under(i)]);
       const operands = shape.kind === 'subtract' ? [direct[0], ...direct.slice(1).flatMap(flatten)] : direct;
       const parts = operands.map(([s, at]) => child(s, at));
       const present = parts.filter((p): p is ExactSolid => p !== null);
@@ -282,7 +293,7 @@ export function lowerCodeShape(k: ExactKernel, shape: CodeShape, path?: string):
       const cutters = parts.slice(1).filter((p): p is ExactSolid => p !== null);
       return cutters.length ? k.subtract(parts[0], ...cutters) : parts[0];
     }
-    case 'hull': return lowerHull(k, shape.shapes);
+    case 'hull': return lowerHull(k, shape.shapes, prefix);
     case 'minkowski': return unsupported('minkowski has no exact lowering (a general Minkowski sum is not a B-rep operation of this adapter; use fillet/offset intent instead).');
     case 'move': { const s = child(shape.shape); return s && k.translate(s, shape.vector); }
     case 'rotate': {
@@ -306,7 +317,8 @@ export function lowerCodeShape(k: ExactKernel, shape: CodeShape, path?: string):
       const s = shape.count >= 1 ? child(shape.shape) : null;
       if (!s) return null;
       // Each copy is an operation of its own: the faces are numbered before the copy is made.
-      const names = here === undefined ? undefined : k.topology(s).faces.map(face => face.name);
+      const names = place && k.topology(s).faces.map(face => face.name);
+      if (place) for (const name of names!) { const origin = name && place.names.origins.get(name); if (origin) for (let i = 0; i < shape.count; i++) place.names.origins.set(`${name}~${i}`, `${origin}~${i}`); }
       const numbered = (i: number) => names ? k.nameFaces(s, names.map(name => name && `${name}~${i}`)) : s;
       const copies = Array.from({ length: shape.count }, (_, i) => (i === 0 ? numbered(i) : k.translate(numbered(i), shape.step.map(v => v * i) as unknown as Vec3)));
       return copies.length > 1 ? k.union(copies[0], ...copies.slice(1)) : copies[0];

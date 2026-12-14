@@ -9,7 +9,7 @@ import {sha256Hex} from './hash.js';
 import {t} from './i18n.js';
 import {importKernelCAD,kcadProgram,KCAD_IMPORT_LIMITS} from './kcad-import.js';
 import {buildKernelCADFeatures} from './kcad-features.js';
-import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION} from './exact-edge-references.js';
+import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,usesFaceProvenance} from './exact-edge-references.js';
 import type {ExactCommandHost} from './exact-commands.js';
 import type {CodeProgram} from './code.js';
 import type {KernelCADImport,KernelCADUse} from './kcad-import.js';
@@ -41,7 +41,7 @@ export function kernelCADFragment(converted:KernelCADImport,title:string,options
  const name=(part:string,count:number)=>count===1?title:`${title} · ${part}`;
  for(const part of options.built??[]){
   // Exact features with edge references: document version 44.
-  version=Math.max(version,EXACT_EDGE_REFERENCE_DOCUMENT_VERSION);
+  version=Math.max(version,EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,...(Object.values(part.nodes).some(node=>node.kind==='exact-feature'&&usesFaceProvenance(node.edges))?[FACE_PROVENANCE_DOCUMENT_VERSION]:[]));
   for(const [id,node] of Object.entries(part.nodes)){
    const top=id===part.root;
    const next={...node,...(top?{name:name(part.name,options.built!.length),color:hex(part.color)}:{}),...(options.provenance?{provenance:[recordId]}:{})} as SolidNode;

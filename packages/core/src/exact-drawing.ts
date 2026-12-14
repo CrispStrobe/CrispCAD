@@ -24,6 +24,8 @@ export interface ExactDrawingFace {
  readonly name?:string;
  /** The operation that made the face (exact-edge-references.ts, ExactFaceOrigin), where that is certain. */
  readonly origin?:string;
+ /** What documents before version 59 call this face; `sure` when that number always means it. */
+ readonly old?:{readonly name:string;readonly sure:boolean};
  /** A point on the face and the outward normal there. */
  readonly point:readonly number[];
  readonly normal:readonly number[];

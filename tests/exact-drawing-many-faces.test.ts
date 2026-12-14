@@ -18,7 +18,7 @@ it('draws the UNO R3 chassis with named faces well inside the request limit',asy
  expect(result.bodies).toHaveLength(1);
  const names=result.bodies[0].faces.map(face=>face.name);
  expect(names.length).toBeGreaterThan(200);
- for(const name of names)expect(name).toMatch(/:f\d+$/);
+ for(const name of names)expect(name).toMatch(/:g[0-9a-f]{10}/);
  expect(new Set(names).size).toBeGreaterThan(200);
  // The request limit is 60 s. The measured time is far below this bound, which leaves room for a busy machine.
  expect(elapsed).toBeLessThan(30_000);

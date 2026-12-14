@@ -11,10 +11,11 @@
 // edge references. What cannot be answered with certainty is refused by name.
 import {carryExactFeatureKeys,exactFeatureKey,EXACT_FEATURE_DOCUMENT_VERSION} from './exact-feature.js';
 import type {ExactEdgeSelector,ExactFaceSelector,ExactFeature,ExactFeatureOperation} from './exact-feature.js';
-import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,MAX_EXACT_EDGE_REFERENCES,edgeReferences,isEdgeReferences,mapEdgeReferenceIds} from './exact-edge-references.js';
+import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,MAX_EXACT_EDGE_REFERENCES,edgeReferences,isEdgeReferences,mapEdgeReferenceIds} from './exact-edge-references.js';
 import type {ExactEdgeReference} from './exact-edge-references.js';
 import type {ExactDrawingBody} from './exact-drawing.js';
 import type {ExactCommandHost} from './exact-commands.js';
+import {distanceToMesh} from './mesh-distance.js';
 import {identityTransform,newId} from './document.js';
 import type {CadDocument,SolidNode,Transform,Vec3} from './document.js';
 import {eulerFromMatrix,rotationMatrix} from './fasteners.js';
@@ -134,20 +135,6 @@ function build(expression:string,features:readonly Built[],program:(source:strin
 }
 
 const SIDES:Record<string,number[]>={top:[0,0,1],bottom:[0,0,-1],front:[0,-1,0],back:[0,1,0],left:[-1,0,0],right:[1,0,0]};
-/** Distance of a point to a triangle mesh. */
-function distanceTo(p:readonly number[],mesh:{readonly positions:ArrayLike<number>;readonly indices:ArrayLike<number>}):number{
- const corner=(i:number)=>[mesh.positions[3*i],mesh.positions[3*i+1],mesh.positions[3*i+2]];let best=Infinity;
- for(let k=0;k<mesh.indices.length;k+=3){
-  const t3=[corner(mesh.indices[k]),corner(mesh.indices[k+1]),corner(mesh.indices[k+2])],normal=cross(sub(t3[1],t3[0]),sub(t3[2],t3[0])),l=Math.hypot(...normal);if(l<1e-18)continue;
-  let inside=true;
-  for(let j=0;j<3;j++){
-   const s=t3[j],d=sub(t3[(j+1)%3],s),w=sub([...p],s);if(dot(cross(d,w),normal)<0)inside=false;
-   const u=Math.max(0,Math.min(1,dot(w,d)/(dot(d,d)||1)));best=Math.min(best,Math.hypot(...w.map((v,i)=>v-u*d[i])));
-  }
-  if(inside)best=Math.min(best,Math.abs(dot(sub([...p],t3[0]),normal))/l);
- }
- return best;
-}
 interface FaceData {area:number;center:number[];normal:number[];plane:boolean;surface:string}
 /** Answers queries on one exact solid. */
 class Topology {
@@ -243,8 +230,8 @@ class Topology {
    const {points}=this.body.edges[i],n=points.length/3,q=(j:number)=>points.slice(3*j,3*j+3);
    // The middle of a straight edge, or the points of a curve away from its ends.
    const probes=n===2?[q(0).map((v,k)=>(v+q(1)[k])/2)]:Array.from({length:Math.min(5,n)},(_,k)=>q(Math.round((n-1)*(.3+.1*k))));
-   const before=Math.max(...probes.map(p=>distanceTo(p,this.body.mesh)));
-   return Math.max(...probes.map(p=>distanceTo(p,after)))>3*before+1e-5*size;
+   const before=Math.max(...probes.map(p=>distanceToMesh(p,this.body.mesh)));
+   return Math.max(...probes.map(p=>distanceToMesh(p,after)))>3*before+1e-5*size;
   });
  }
  /** Stable references of edges, or undefined when one lies at an earlier round, whose faces have no names. */
@@ -256,7 +243,7 @@ class Topology {
  }
 }
 
-const documentOf=({root,nodes}:Built,version:number):CadDocument=>({format:'brickwright-cad',id:newId(),version:version as CadDocument['version'],title:'kernelCAD',units:'mm',roots:[root],nodes});
+const documentOf=({root,nodes}:Built,version:number):CadDocument=>({format:'brickwright-cad',id:newId(),version:Math.max(version,FACE_PROVENANCE_DOCUMENT_VERSION) as CadDocument['version'],title:'kernelCAD',units:'mm',roots:[root],nodes});
 /** Builds the parts' constructions, answering every query and computing every display mesh on the exact kernel. */
 export async function buildKernelCADFeatures(features:readonly KcadFeature[],parts:readonly KcadFeaturePart[],program:(source:string)=>CodeProgram,host:ExactCommandHost,version:number,signal?:AbortSignal):Promise<{name:string;color?:string;root:string;nodes:Nodes}[]>{
  const documentVersion=Math.max(version,EXACT_FEATURE_DOCUMENT_VERSION,EXACT_EDGE_REFERENCE_DOCUMENT_VERSION),done:Built[]=[],color='#76b7ce';

@@ -34,7 +34,7 @@ import type {CadSession} from './session.js';
 import type {CadDocument} from './document.js';
 import {bodyShapeKey,newId} from './document.js';
 import {assemblySectionJogLimit,drawingAnnotationLimit,drawingAssemblyAvailable,drawingDimensionSetAnchorLimit,drawingDimensionSetKinds,drawingDimensionSetLimit,drawingScales,drawingSourceFor,drawingTitleBlockLimits,
- isAssemblyDrawingSource,resolveDrawingSource,validDrawingPosition} from './drawing-sheet.js';
+ isAssemblyCircleSource,isAssemblyDrawingSource,resolveDrawingSource,validDrawingPosition} from './drawing-sheet.js';
 import {anchorWithBodyId,drawingAnchorListLimit,drawingAnchorListMaximum,drawingCurveSourceId,drawingDistanceAnchorId,drawingEdgeAnchorId,drawingViewWords,filterDrawingAnchors,findDrawingAssemblyAnchor} from './drawing-assembly-anchors.js';
 import type {DrawingAnchorFilter,DrawingAssemblyAnchor,DrawingViewIndex} from './drawing-assembly-anchors.js';
 import type {AssemblyCurveDimension,AssemblyDistanceDimension,AssemblyEdgeDimension,EdgeIdentity,DrawingAnnotation,DrawingDimensionKind,DrawingDimensionSet,DrawingDimensionSetKind,DrawingInputs,DrawingScale,DrawingSectionJog,DrawingSheet,DrawingTitleBlock} from './drawing-sheet.js';
@@ -49,6 +49,9 @@ export interface DrawingSheetLayout {
  annotationIssues:string[];
  /** Saved dimensions on an edge that may be another one since the body changed (the dialog offers to keep them). */
  annotationWarnings?:string[];
+ /** For items saved with face numbers from before document version 59 that can change: the names confirming them
+  * stores, one per end of a dimension. */
+ annotationNames?:Record<string,({faces?:string;origin?:string}|{target:string}|undefined)[]>;
  /** Assembly sheets: the visible edges, circles and arcs the dialog lets a user tap. */
  assemblyAnchors?:DrawingAssemblyAnchor[];
 }
@@ -310,12 +313,26 @@ function dimensionSetCommand(sheet:DrawingSheet,form:SheetForm,kind:DrawingDimen
 }
 
 /** The warning for dimensions whose edge may be another one than was chosen, or nothing. */
-export const dimensionWarningNote=(sheet:Pick<DrawingInputs,'edgeDimensions'|'curveDimensions'|'distanceDimensions'>,ids:readonly string[]|undefined):string=>{
- const numbers=assemblyDimensions(sheet).flatMap((item,i)=>ids?.includes(item.id)?[i+1]:[]);
- return numbers.length?t`Check dimension ${numbers.join(', ')}: its edge is known only by its end points, and the body has changed since, so another edge may lie there now. Keep it with drawing dimension "sheet" confirm <number>, place it again, or turn on exact edges before placing dimensions.`:'';
+export const dimensionWarningNote=(sheet:Pick<DrawingInputs,'edgeDimensions'|'curveDimensions'|'distanceDimensions'|'datums'|'tolerances'>,{annotationWarnings:ids,annotationNames:names}:Pick<DrawingSheetLayout,'annotationWarnings'|'annotationNames'>):string=>{
+ const list=(old:boolean)=>assemblyDimensions(sheet).flatMap((item,i)=>ids?.includes(item.id)&&!!names?.[item.id]===old?[i+1]:[]),numbers=list(false),renumbered=list(true);
+ const marks=[...(sheet.datums??[]).flatMap(item=>ids?.includes(item.id)?[t`Datum ${item.letter}`]:[]),...(sheet.tolerances??[]).flatMap((item,i)=>ids?.includes(item.id)?[t`Tolerance ${i+1}`]:[])];
+ return [...(renumbered.length?[t`Check dimension ${renumbered.join(', ')}: it was saved in an older version with face numbers that can change. Keep it with drawing dimension "sheet" confirm <number> if it is on the right edge, or place it again.`]:[]),
+  ...(marks.length?[t`Check ${marks.join(', ')}: saved in an older version with a face number that can change. Keep it with datum confirm "sheet" <letter> or tolerance confirm "sheet" <number> if it is on the right face or edge, or place it again.`]:[]),
+  ...(numbers.length?[t`Check dimension ${numbers.join(', ')}: its edge is known only by its end points, and the body has changed since, so another edge may lie there now. Keep it with drawing dimension "sheet" confirm <number>, place it again, or turn on exact edges before placing dimensions.`]:[])].join('\n');
 };
-/** Takes the body's present shape as the one an edge was chosen on. */
-function confirmIdentity(doc:CadDocument,bodyId:string,identity:EdgeIdentity){if(identity.shape!==undefined)identity.shape=bodyShapeKey(doc,bodyId);}
+/** Takes the body's present shape as the one an edge was chosen on, and the names its faces have now. */
+export function confirmIdentity(doc:CadDocument,bodyId:string,identity:EdgeIdentity,names?:{faces?:string;origin?:string}|{target:string}){
+ if(identity.shape!==undefined)identity.shape=bodyShapeKey(doc,bodyId);
+ if(names&&'faces' in names){identity.faces=names.faces;if(names.origin)identity.origin=names.origin;else delete identity.origin;}
+}
+/** Confirms the dimension `id` among `sheet`'s: what "Keep" in the dialog and `drawing dimension … confirm` do. */
+export function confirmDimension(doc:CadDocument,sheet:{edges?:AssemblyEdgeDimension[];curves?:AssemblyCurveDimension[];distances?:AssemblyDistanceDimension[]},id:string,names?:NonNullable<DrawingSheetLayout['annotationNames']>[string]){
+ for(const item of sheet.edges??[])if(item.id===id)confirmIdentity(doc,item.bodyId,item,names?.[0]);
+ for(const item of sheet.curves??[])if(item.id===id&&isAssemblyCircleSource(item.source))confirmIdentity(doc,item.bodyId,item.source,names?.[0]);
+ for(const item of sheet.distances??[])if(item.id===id)[item.from,item.to].forEach((anchor,i)=>{
+  if('edge' in anchor)confirmIdentity(doc,anchor.bodyId,anchor,names?.[i]);else if(isAssemblyCircleSource(anchor.curve))confirmIdentity(doc,anchor.bodyId,anchor.curve,names?.[i]);
+ });
+}
 /** `drawing dimension "sheet" confirm <number|id>`. */
 function confirmDimensionCommand(sheet:DrawingSheet,form:SheetForm,key:string):DrawingGdtCommand{
  const items=assemblyDimensions(sheet),index=/^\d+$/.test(key)?Number(key)-1:items.findIndex(item=>item.id===key),found=items[index];
@@ -326,8 +343,7 @@ function confirmDimensionCommand(sheet:DrawingSheet,form:SheetForm,key:string):D
   if(s.state.revision!==before)throw new Error(t('The model changed while the sheet was laid out. Run the command again.'));
   if(laid.annotationIssues.includes(found.id))throw new Error(t`Dimension ${index+1} is unavailable; there is no edge to keep. Place it again or delete it.`);
   if(!laid.annotationWarnings?.includes(found.id))throw new Error(t`Dimension ${index+1} has no warning to confirm.`);
-  for(const item of form.edges)if(item.id===found.id)confirmIdentity(doc,item.bodyId,item);
-  for(const item of form.distances)if(item.id===found.id)for(const anchor of [item.from,item.to])if('edge' in anchor)confirmIdentity(doc,anchor.bodyId,anchor);
+  confirmDimension(doc,form,found.id,laid.annotationNames?.[found.id]);
   (record??((_line,commit)=>commit()))(line,()=>s.saveDrawingSheet(inputsOf(doc,form),sheet.id));
   return t`Kept dimension ${index+1} on ${sheet.title}.`;
  }};
@@ -404,7 +420,7 @@ function assemblyDimensionCommand(doc:CadDocument,sheet:DrawingSheet,form:SheetF
   if(s.state.revision!==before)throw new Error(t('The model changed while the sheet was laid out. Run the command again.'));
   if(laid.annotationIssues.includes(id))throw new Error(linear?t('Choose anchors that have a measurable distance along the selected axis.'):t('Choose an available curve.'));
   (record??((_line,commit)=>commit()))(line,()=>s.saveDrawingSheet(inputs,sheet.id));
-  const warning=dimensionWarningNote(inputs,laid.annotationWarnings);
+  const warning=dimensionWarningNote(inputs,laid);
   return t`Dimension ${assemblyDimensions(inputs).findIndex(item=>item.id===id)+1} on ${sheet.title}.`+(warning?'\n'+warning:'');
  }};
 }
@@ -514,7 +530,7 @@ export function parseDrawingSheetCommand(session:CadSession,tail:string):Drawing
    if(s.state.revision!==before)throw new Error(t('The model changed while the sheet was laid out. Run the command again.'));
    (record??((_line,commit)=>commit()))(line,()=>sheetId?s.saveDrawingSheet(inputs,sheetId):s.saveDrawingSheet(inputs,undefined,id));
    const saved=s.state.document.drawings!.find(sheet=>sheet.id===id)!;
-   const note=(laid.annotationIssues.length?'\n'+t('Repair or remove unavailable drawing dimensions before exporting.'):'')+[dimensionWarningNote(inputs,laid.annotationWarnings)].filter(Boolean).map(text=>'\n'+text).join('');
+   const note=(laid.annotationIssues.length?'\n'+t('Repair or remove unavailable drawing dimensions before exporting.'):'')+[dimensionWarningNote(inputs,laid)].filter(Boolean).map(text=>'\n'+text).join('');
    return (sheetId?t`Saved drawing sheet ${saved.title}.`:t`Created drawing sheet ${saved.title} (${id}).`)+'\n'+describeSheet(s.state.document,saved).join('\n')+note;
   }};
  }

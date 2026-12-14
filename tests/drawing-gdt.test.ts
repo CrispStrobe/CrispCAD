@@ -55,7 +55,7 @@ const holes=(doc:CadDocument)=>Object.values(doc.nodes).filter(node=>node.kind==
 /** The stable name of a face of `node` found by its surface and normal. */
 function faceName(projection:ExactAssemblyProjection,node:string,surface:string,normal?:number[]){
  for(const body of projection.topology)for(const face of body.faces)
-  if(face.name?.startsWith(node+':f')&&face.surface===surface&&(!normal||normal.every((v,i)=>Math.abs(face.normal[i]-v)<1e-9)))return face.name;
+  if(face.name?.startsWith(node+':')&&face.surface===surface&&(!normal||normal.every((v,i)=>Math.abs(face.normal[i]-v)<1e-9)))return face.name;
  throw new Error('no such face');
 }
 /** Paper y of world z in the front view, and paper x of world x. */
@@ -128,7 +128,7 @@ it('marks a datum or tolerance whose face is gone and never attaches it to anoth
  expect(page.annotationIssues).toEqual(['datumB','round']);
  expect(page.paths.filter(path=>path.stroke==='error').length).toBe(4);
  const notes=page.texts.filter(text=>text.text.includes('reference lost'));
- expect(notes.map(note=>note.text)).toEqual([expect.stringMatching(/^Datum B: reference lost \(.* face \d+ no longer exists\)$/),expect.stringMatching(/^Tolerance 1: reference lost/)]);
+ expect(notes.map(note=>note.text)).toEqual([expect.stringMatching(/^Datum B: reference lost \(.* (?:face|side) \d+ no longer exists\)$/),expect.stringMatching(/^Tolerance 1: reference lost/)]);
  // No leader is drawn to any face: no datum triangle, no arrowhead.
  expect(page.paths.some(path=>path.closed&&path.points.length===3)).toBe(false);
  expect(()=>exportDrawingDxf(page,'Plate')).toThrow('Repair or remove');

@@ -7,16 +7,16 @@
  * the request. There is no fallback: without an exact host the commands fail,
  * and a body without an exact construction is an error naming the feature.
  */
-import type {CadDocument,Transform,Vec3} from './document.js';
+import type {CadDocument,SolidNode,Transform,Vec3} from './document.js';
 import {stepImportGroups} from './assembly.js';
 import type {StepImportOccurrence} from './assembly.js';
 import {newId} from './document.js';
 import {createCadSession} from './session.js';
 import type {CadSession} from './session.js';
-import {staleExactFeatures} from './exact-feature.js';
+import {exactFeatureKey,staleExactFeatures} from './exact-feature.js';
 import type {ExactFaceSelector,ExactFeatureDisplay,ExactFeatureOperation,ExactFeatureSettings} from './exact-feature.js';
-import {checkEdgeReferences,formatEdgeReference,parseEdgeReference} from './exact-edge-references.js';
-import type {ExactEdgeReference} from './exact-edge-references.js';
+import {checkEdgeReferences,formatEdgeReference,parseEdgeReference,isEdgeReferences,isOldEdgeReference,FACE_PROVENANCE_DOCUMENT_VERSION} from './exact-edge-references.js';
+import type {ExactEdgeReference,ExactEdgeReferences} from './exact-edge-references.js';
 import type {KernelIdentity} from './session-commands.js';
 import type {ExactBodyData,ExactBodyEntry} from './exact-body.js';
 import type {ExactDrawingBody,ExactDrawingFailure,ExactSectionBody} from './exact-drawing.js';
@@ -30,7 +30,7 @@ import {t} from './i18n.js';
 import type {MateBodyFaces} from './mates.js';
 import {formatMateFaces} from './mates.js';
 
-export type ExactOperation='export-step'|'measure'|'feature-display'|'edges'|'import-step'|'drawing'|'section'|'step-evidence'|'faces';
+export type ExactOperation='export-step'|'measure'|'feature-display'|'edges'|'edge-names'|'import-step'|'drawing'|'section'|'step-evidence'|'faces';
 export interface ExactCommandRequest {
  readonly operation:ExactOperation;
  /** Snapshot taken when the command ran. */
@@ -74,6 +74,8 @@ export type ExactCommandResult=
  |{readonly operation:'measure';readonly kernel:ExactKernelReport;readonly bodies:readonly ExactBodyMeasureReport[];readonly timing?:ExactTiming}
  |{readonly operation:'export-step';readonly kernel:ExactKernelReport;readonly bodies:readonly {id:string;name:string}[];readonly step:string;readonly bytes:number;readonly timing?:ExactTiming}
  |{readonly operation:'feature-display';readonly kernel:ExactKernelReport;readonly features:readonly ExactFeatureDisplayReport[];readonly timing?:ExactTiming}
+ /** The edges of features chosen before version 59, as they are named now, or why that is not known. */
+ |{readonly operation:'edge-names';readonly kernel:ExactKernelReport;readonly features:readonly {readonly id:string;readonly references?:readonly ExactEdgeReference[];readonly problem?:string}[];readonly timing?:ExactTiming}
  |{readonly operation:'edges';readonly kernel:ExactKernelReport;readonly bodies:readonly ExactBodyEdgesReport[];readonly timing?:ExactTiming}
  |{readonly operation:'drawing';readonly kernel:ExactKernelReport;readonly bodies:readonly ExactDrawingBody[];readonly failures:readonly ExactDrawingFailure[];readonly timing?:ExactTiming}
  |{readonly operation:'section';readonly kernel:ExactKernelReport;readonly axis:0|1;readonly positions:readonly number[];readonly bodies:readonly ExactSectionBody[];readonly failures:readonly ExactDrawingFailure[];readonly timing?:ExactTiming}
@@ -163,6 +165,7 @@ export function formatExactResult(result:ExactCommandResult,document:CadDocument
  }
  if(result.operation==='faces')return {output:[t`Faces for mates (${kernelLabel(result.kernel)}):`,...result.bodies.map(body=>formatMateFaces(body))].join('\n')+timingLine(result.timing).join(''),kernel:result.kernel};
  if(result.operation==='step-evidence')return {output:formatStepEvidence(result.evidence)+'\n'+t`Exact kernel: ${kernelLabel(result.kernel)}`+timingLine(result.timing).join(''),kernel:result.kernel};
+ if(result.operation==='edge-names')return {output:result.features.map(feature=>feature.problem??(feature.references??[]).map(formatEdgeReference).join(' ')).join('\n'),kernel:result.kernel};
  if(result.operation==='feature-display')return {output:[t`Exact display meshes (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),kernel:result.kernel};
  const title=document.title.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g,'-').trim().slice(0,230)||'design';
  const file={name:`${title}.step`,mime:STEP_MIME,text:creditStep(result.step,exportPolicy(document,'step',result.bodies.map(body=>body.id)))};
@@ -298,6 +301,37 @@ export async function runExactFeatureCommand(session:CadSession,host:ExactComman
  return {output:[t`${label} (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation:parsed.invocation};
 }
 
+/**
+ * The edges of features chosen before document version 59, as they are named now. Face numbers on extruded and
+ * coded bodies could change from one evaluation to the next, so what they meant is read off the last model
+ * (this one, or an earlier one of this session) that the feature's stored mesh belongs to.
+ */
+async function currentEdgeNames(session:CadSession,host:ExactCommandHost,ids:readonly string[],signal?:AbortSignal):Promise<Map<string,ExactEdgeReferences>>{
+ const now=session.state.document,names=new Map<string,ExactEdgeReferences>();
+ for(const id of ids){
+  const node=now.nodes[id];
+  if(node?.kind!=='exact-feature'||!isEdgeReferences(node.edges)||!node.edges.references.some(reference=>isOldEdgeReference(now,reference)))continue;
+  const chosen=JSON.stringify(node.edges);let proof:CadDocument|undefined;
+  for(let steps=0,doc:CadDocument|undefined=now;doc&&!proof;doc=session.pastDocument(++steps)){
+   const then=doc.nodes[id];
+   if(then?.kind!=='exact-feature'||JSON.stringify(then.edges)!==chosen)break;
+   try{if(then.display?.sourceKey===exactFeatureKey(doc,id))proof=doc;}catch{/* Not a model to read it off. */}
+  }
+  const result=await host.run({operation:'edge-names',document:proof??now,bodies:[id]},signal);
+  if(result.operation!=='edge-names')throw new Error(t('The exact kernel returned an unexpected result.'));
+  const [feature]=result.features;
+  if(!feature?.references)throw new Error(feature?.problem?`${node.name}: ${feature.problem}`:t('The exact kernel returned an unexpected result.'));
+  names.set(id,checkEdgeReferences({references:feature.references}));
+ }
+ return names;
+}
+/** A copy of the model with those names, to compute on. */
+function withEdgeNames(document:CadDocument,names:ReadonlyMap<string,ExactEdgeReferences>):CadDocument{
+ if(!names.size)return document;
+ const nodes={...document.nodes};for(const [id,edges] of names)nodes[id]={...nodes[id],edges} as SolidNode;
+ return {...document,version:Math.max(document.version,FACE_PROVENANCE_DOCUMENT_VERSION) as CadDocument['version'],nodes};
+}
+
 /** Edge numbers (as `edges` lists them on the current model) become stable references. */
 async function resolveEdgeNumbers(session:CadSession,host:ExactCommandHost,parsed:ParsedExactFeatureCommand,signal?:AbortSignal):Promise<ParsedExactFeatureCommand>{
  const revision=session.state.revision,body=parsed.bodies[0];
@@ -320,15 +354,18 @@ async function resolveEdgeNumbers(session:CadSession,host:ExactCommandHost,parse
 export async function recomputeExactFeatures(session:CadSession,host:ExactCommandHost,features:readonly string[],options:{signal?:AbortSignal;record?:CommitWrapper;invocation?:string}={}):Promise<ExactEditOutput>{
  const invocation=options.invocation??'recompute exact all';
  if(!features.length)return {output:t('Every exact feature is up to date.'),edited:false,invocation};
- const revision=session.state.revision,document=session.state.document;
+ const revision=session.state.revision,names=await currentEdgeNames(session,host,features,options.signal),document=withEdgeNames(session.state.document,names);
  const result=displayResult(await host.run({operation:'feature-display',document,bodies:[...features]},options.signal));
  if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Recompute the exact features again.'));
- (options.record??plain)(invocation,()=>session.withKernel(result.kernel,()=>session.setExactFeatureDisplays(result.features.map(({id,display})=>({id,display})))));
+ (options.record??plain)(invocation,()=>session.withKernel(result.kernel,()=>session.setExactFeatureDisplays(result.features.map(({id,display})=>({id,display,...(names.has(id)?{edges:names.get(id)!}:{})})))));
  return {output:[t`Recomputed exact features (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation};
 }
 
 /** Change an exact feature's settings and commit the recomputed display mesh with them (one Undo step). */
-export async function editExactFeatureWithKernel(session:CadSession,host:ExactCommandHost,id:string,settings:ExactFeatureSettings,options:{signal?:AbortSignal}={}):Promise<ExactEditOutput>{
+export async function editExactFeatureWithKernel(session:CadSession,host:ExactCommandHost,id:string,given:ExactFeatureSettings,options:{signal?:AbortSignal}={}):Promise<ExactEditOutput>{
+ const node=session.state.document.nodes[id];let settings=given;
+ // The same edges as before, chosen in an older version: by the names they have now.
+ if(node?.kind==='exact-feature'&&isEdgeReferences(given.edges)&&JSON.stringify(given.edges)===JSON.stringify(node.edges)){const names=await currentEdgeNames(session,host,[id],options.signal);if(names.has(id))settings={...given,edges:names.get(id)!};}
  const revision=session.state.revision,trial=createCadSession(session.state.document);
  let candidate:CadDocument;
  try{trial.editExactFeature(id,settings);candidate=trial.state.document;}finally{trial.dispose();}

@@ -35,7 +35,8 @@ import {solveRegionEdgeLengths} from './region-edge-lengths.js';
 import type { ParametricDesign } from './parameters.js';
 import {mergeFragmentParameters,selectionFragment,uniqueObjectName,offsetPositionExpression} from './fragments.js';
 import {carryExactFeatureKeys,exactFeatureKey} from './exact-feature.js';
-import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,isEdgeReferences,mapEdgeReferenceIds} from './exact-edge-references.js';
+import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,checkEdgeReferences,documentUsesFaceProvenance,isEdgeReferences,mapEdgeReferenceIds} from './exact-edge-references.js';
+import type {ExactEdgeReferences} from './exact-edge-references.js';
 import {exactBodyNode} from './exact-body.js';
 import type {ExactBodyData,ExactBodyEntry} from './exact-body.js';
 import type {ExactFeature,ExactFeatureDisplay,ExactFeatureSettings} from './exact-feature.js';
@@ -47,7 +48,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53){
+function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -316,6 +317,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     normalizeCodeRevisions(document,draft);
     pruneAssemblyReferences(draft);
     if(liveModelSource||draft.version>=6&&draft.modelSource){assertProvenanceUpgrade(draft);draft.version=Math.max(6,draft.version) as CadDocument['version'];draft.modelSource={version:1,language:'brickwright-design',source:updateModelSource(draft.modelSource?.source,draft)};}
+    if(draft.version<FACE_PROVENANCE_DOCUMENT_VERSION&&documentUsesFaceProvenance(draft))upgradeModelFeatures(draft,FACE_PROVENANCE_DOCUMENT_VERSION);
     checkDocument(draft);
     for(const id of positioned)assertSketchJointsEditable(draft,id);
     if(expected&&!sameModelValue(draft,expected))throw new Error('Recorded command no longer matches the current model rules');
@@ -974,9 +976,13 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       return ids;
     },
     /** Commit display meshes the exact kernel computed for the current model, in one Undo step. */
-    setExactFeatureDisplays(displays:readonly {id:string;display:ExactFeatureDisplay}[]){
+    /** With `edges`, the feature's edges as they are named now (it was chosen before document version 59). */
+    setExactFeatureDisplays(displays:readonly {id:string;display:ExactFeatureDisplay;edges?:ExactEdgeReferences}[]){
       if(!displays.length)return;
-      commit('Recompute exact features',d=>{for(const {id,display} of displays)attachExactDisplay(d,id,display);});
+      commit('Recompute exact features',d=>{
+        for(const {id,edges} of displays)if(edges){const node=d.nodes[id];if(node?.kind!=='exact-feature')throw new Error(t('Select an exact feature'));d.nodes[id]={...node,edges:checkEdgeReferences(edges)} as SolidNode;}
+        for(const {id,display} of displays)attachExactDisplay(d,id,display);
+      });
     },
     fragment(ids:readonly string[]=selection){return selectionFragment(document,ids);},
     insert(fragment: CadDocument, offset: [number, number, number] = [0, 0, 0],options:{mergeParameters?:boolean;label?:string;keepSuppressed?:boolean;/** Top-level bodies this fragment takes the place of, in the same Undo step. */replace?:readonly string[]}={}) {

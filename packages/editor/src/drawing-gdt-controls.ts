@@ -137,6 +137,11 @@ export function mountDrawingGdtControls(panel:HTMLDetailsElement,preview:HTMLEle
    editButton.title=describeGdtTarget(current(),target);
    removeButton.setAttribute('aria-label',t`Remove ${text}`);removeButton.onclick=remove;
    if(page?.annotationIssues.includes(id))item.append(el('small',t('Reference lost')));
+   const names=page?.annotationNames?.[id]?.[0];
+   if(names&&'target' in names){
+    const keep=el('button',t`Keep ${text}`);keep.onclick=()=>{for(const entry of [...datums,...tolerances])if(entry.id===id)entry.target=names.target;render();};
+    item.append(el('small',t('Saved in an older version with a face number that can change; check that it is on the right face or edge.')),keep);
+   }
    editButton.onpointerenter=()=>{if(page&&!picking)mark(gdtTargetLines(page,target,view));};
    editButton.onpointerleave=()=>{if(!picking)clearMarker();};
    item.append(editButton,removeButton);list.append(item);

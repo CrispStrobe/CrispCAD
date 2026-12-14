@@ -54,7 +54,7 @@ function plate(){
 }
 function faceName(projection:ExactAssemblyProjection,node:string,surface:string,normal?:number[]){
  for(const body of projection.topology)for(const face of body.faces)
-  if(face.name?.startsWith(node+':f')&&face.surface===surface&&(!normal||normal.every((v,i)=>Math.abs(face.normal[i]-v)<1e-9)))return face.name;
+  if(face.name?.startsWith(node+':')&&face.surface===surface&&(!normal||normal.every((v,i)=>Math.abs(face.normal[i]-v)<1e-9)))return face.name;
  throw new Error('no such face');
 }
 const runner=(session:CadSession)=>createCommandRunner(session,{drawing:host});

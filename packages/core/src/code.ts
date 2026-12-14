@@ -37,6 +37,24 @@ const object=(value:unknown):value is Record<string,unknown>=>!!value&&typeof va
  * it by number and value. Loops themselves have none (their iterations do), nor do shapes the compiler
  * rewrote. The same call in another iteration, or another call, is another operation. */
 const shapeOperations=new WeakMap<CodeShape,string>();
+/**
+ * What the call that made a shape says, for naming its faces (document version 59): the `let` it stands in, the
+ * function, and its arguments with every number literal left out, then the number of each loop pass around it (with
+ * the first value of a range: once that changes, the n-th pass may mean another one) and each branch taken. So it
+ * stays the same when a number or parameter changes or another call is added elsewhere; equal calls are told
+ * apart by whoever walks the whole shape (packages/exact/src/face-names.ts).
+ */
+const shapeCalls=new WeakMap<CodeShape,(whole:boolean)=>string>();
+/** `whole`: with the arguments; else only where the call stands and its function, for the calls around a shape. */
+export const codeShapeCall=(shape:CodeShape,whole=true):string|undefined=>shapeCalls.get(shape)?.(whole);
+const plainText=(text:string)=>text.replace(/\/\/[^\n]*/g,'').replace(/\s+/g,'').replace(/(?<![A-Za-z0-9_.])(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/g,'#').replace(/^-#/,'#');
+const callTexts=new WeakMap<object,string>();
+/** A call's own arguments as text without numbers and offsets; nested shapes only where `nested`. */
+function callText(ast:ShapeAst,nested=false):string{
+ const known=nested?undefined:callTexts.get(ast);if(known)return known;
+ const text=JSON.stringify(ast,(key,value)=>key==='at'||key==='message'||key==='shapes'&&!nested?undefined:key==='text'&&typeof value==='string'?plainText(value):value);
+ if(!nested)callTexts.set(ast,text);return text;
+}
 export const codeShapeOperation=(shape:CodeShape):string|undefined=>shapeOperations.get(shape);
 export function compileCode(program:CodeProgram):CompiledCode{try{return compileCodeInner(program);}catch(error){if(error instanceof ParameterResourceLimitError)throw new CadCodeError(error.message,0,program?.source??'','resource-limit');throw error;}}
 function compileCodeInner(program:CodeProgram):CompiledCode {
@@ -98,7 +116,7 @@ function compileCodeInner(program:CodeProgram):CompiledCode {
  }
  if(!output)fail(t('Finish the program with return shape;'));
  const resolved=structuredClone({...parameters,...constants});for(const [key,value] of Object.entries(program.parameters)){if(!Object.hasOwn(parameters,key))fail(t`Unknown parameter override “${key}”`);if(typeof value!=='string'||!value.trim())fail(t`Invalid override for “${key}”`);resolved[key].expression=value;}
- let loopBindings=new Map<string,Quantity>(),loopPath='';let evaluationSteps=0;
+ let loopBindings=new Map<string,Quantity>(),loopPath='',loopPasses='',defined='';let evaluationSteps=0;
  // Constants are lazy expressions, evaluated in their consuming loop/reduction scope.
  // Cache keys include reduction bindings: evaluateExpression mutates those bindings
  // while walking a retained range; an identity-only cache would reuse stale values.
@@ -117,15 +135,15 @@ function compileCodeInner(program:CodeProgram):CompiledCode {
  const builtByScope=new WeakMap<Map<string,Quantity>,Map<string,CodeShape>>(),visiting=new Set<string>();
  function resolve(ast:ShapeAst,depth=0):CodeShape{
   const shape=resolveShape(ast,depth);
-  if(ast.kind==='call'&&ast.name!=='forRange'&&ast.name!=='forValues'&&!shapeOperations.has(shape))shapeOperations.set(shape,ast.at+loopPath);
+  if(ast.kind==='call'&&ast.name!=='forRange'&&ast.name!=='forValues'&&!shapeOperations.has(shape)){shapeOperations.set(shape,ast.at+loopPath);const where=defined,passes=loopPasses;shapeCalls.set(shape,whole=>`${where}=${whole?callText(ast,ast.name==='hull'):ast.name}${passes}`);}
   return shape;
  }
- function resolveShape(ast:ShapeAst,depth=0):CodeShape {if(++evaluationSteps>16384)throw new CadCodeError(t('Code evaluation budget exceeded'),ast.at,source,'resource-limit');if(depth>32)limited(t('Dependency depth exceeds 32'),ast.at);if(ast.kind==='reference'){let built=builtByScope.get(loopBindings);if(!built){built=new Map();builtByScope.set(loopBindings,built);}if(built.has(ast.name))return built.get(ast.name)!;if(visiting.has(ast.name))fail(t`Shape dependency cycle at “${ast.name}”`,ast.at);const definition=definitions.get(ast.name);if(!definition)fail(t`Unknown shape “${ast.name}”`,ast.at);visiting.add(ast.name);const result=resolve(definition!,depth+1);visiting.delete(ast.name);built.set(ast.name,result);return result;}
+ function resolveShape(ast:ShapeAst,depth=0):CodeShape {if(++evaluationSteps>16384)throw new CadCodeError(t('Code evaluation budget exceeded'),ast.at,source,'resource-limit');if(depth>32)limited(t('Dependency depth exceeds 32'),ast.at);if(ast.kind==='reference'){let built=builtByScope.get(loopBindings);if(!built){built=new Map();builtByScope.set(loopBindings,built);}if(built.has(ast.name))return built.get(ast.name)!;if(visiting.has(ast.name))fail(t`Shape dependency cycle at “${ast.name}”`,ast.at);const definition=definitions.get(ast.name);if(!definition)fail(t`Unknown shape “${ast.name}”`,ast.at);visiting.add(ast.name);const outside=defined;defined=ast.name;const result=resolve(definition!,depth+1);defined=outside;visiting.delete(ast.name);built.set(ast.name,result);return result;}
   const n=ast.scalars.length,arity=(min:number,max=min)=>{if(n<min||n>max)fail(t`${ast.name} requires ${min}${max===min?'':`–${max}`} numeric arguments`,ast.at);},mm=(i:number)=>number(ast.scalars[i],'mm',.01,100000),segments=(i:number,min=4,max=4096)=>ast.scalars[i]?number(ast.scalars[i],'scalar',min,max,true):48;
   if(ast.name==='empty'){arity(0);return {kind:'empty'};}
   if(ast.name==='assertShape'){arity(1);if(!number(ast.scalars[0],'scalar',-1e9,1e9,false,true))fail(t('Assertion failed'),ast.at);return resolve(ast.shapes[0],depth+1);}
   if(ast.name==='assertCode'){if(!number(ast.scalars[0],'scalar',-1e9,1e9,false,true)){const message=ast.message?resolveCodeText(ast.message,(s,scad)=>{const q=evaluateExpression(s.text,lookupValue);return q.boolean?String(q.value!==0):scad?formatSCADNumber(q.value):String(q.value);}):undefined;fail(message?t`Source assertion failed: ${message}`:t('Source assertion failed'),ast.at);}return resolve(ast.shapes[0],depth+1);}
-  if(ast.name==='choose'){arity(1);return resolve(ast.shapes[number(ast.scalars[0],'scalar',-1e9,1e9,false,true)!==0?0:1],depth+1);}
+  if(ast.name==='choose'){arity(1);const taken=number(ast.scalars[0],'scalar',-1e9,1e9,false,true)!==0?0:1,outer=loopPasses;loopPasses+=`?${taken}`;try{return resolve(ast.shapes[taken],depth+1);}finally{loopPasses=outer;}}
   if(ast.name==='forRange'||ast.name==='forValues'){
    let items:number[];
    if(ast.name==='forRange'){
@@ -133,9 +151,9 @@ function compileCodeInner(program:CodeProgram):CompiledCode {
     if(step===0)fail(t('Loop step must be nonzero'),ast.at);const q=(end-start)/step,count=q<0?0:Math.floor(q+4*Number.EPSILON*Math.max(1,Math.abs(q)))+1;
     if(!Number.isSafeInteger(count)||count>256)throw new CadCodeError(t('Loop exceeds 256 values'),ast.at,source,'resource-limit');items=Array.from({length:count},(_,i)=>start+i*step);
    }else items=ast.scalars.map(expr=>number(expr,'scalar',-1e6,1e6));
-   const shapes:CodeShape[]=[],outer=loopBindings,outerPath=loopPath;
-   try{for(const [i,value] of items.entries()){loopPath=`${outerPath}[${i}:${value}]`;loopBindings=new Map(outer);loopBindings.set(ast.variable!,{value,length:0,angle:0});shapes.push(resolve(ast.shapes[0],depth+1));}}
-   finally{loopBindings=outer;loopPath=outerPath;}
+   const shapes:CodeShape[]=[],outer=loopBindings,outerPath=loopPath,outerPasses=loopPasses;
+   try{for(const [i,value] of items.entries()){loopPath=`${outerPath}[${i}:${value}]`;loopPasses=`${outerPasses}[${i}${ast.name==='forRange'?':'+items[0]:''}]`;loopBindings=new Map(outer);loopBindings.set(ast.variable!,{value,length:0,angle:0});shapes.push(resolve(ast.shapes[0],depth+1));}}
+   finally{loopBindings=outer;loopPath=outerPath;loopPasses=outerPasses;}
    return shapes.length===0?{kind:'empty'}:shapes.length===1?shapes[0]:{kind:'union',shapes};
   }
   if(ast.name==='extrudeProfile'||ast.name==='revolve'){
