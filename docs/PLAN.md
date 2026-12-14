@@ -230,6 +230,8 @@ smlibwasm 0.6.2, already in our bundle, has the geometry: `fold`, `flange`, `unf
 with two 25 mm flanges (inner radius 3, K 0.44) unfolds to 152.18937949592842 mm, the formula gives 152.1893794959284;
 a surface through 7×7 points thickened by 2 mm is one part after 1.6 s. Needed first: the `@crispcad/exact-kernel`
 release that exposes them (with `draft`, P9). Steps, each shipped on its own, in this order:
+- **0. Shared tool base in the editor** (binding rules: [UX-MODELLING-TOOLS.md](UX-MODELLING-TOOLS.md)): selection bar, handle with
+  number, side panel or bottom sheet, preview, error with a fix. Fillet, chamfer and shell move onto it; no modal window.
 - **a. Sheet metal, basics.** Base plate from a sketch, flanges, folds at a line, cut-outs, K-factor; flat pattern with
   bend lines as DXF, bent part as STEP. Editable features with undo; command, MCP/CLI, dialog, converter
   (`sheetMetal().bend()`). The existing `check sheet-metal` runs on the result. **Done when** flat lengths match the
