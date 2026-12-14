@@ -103,10 +103,18 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 | 5 | P12b surfaces, basics | approved |
 | 6 | P12c sheet metal, complete | approved |
 | 7 | P12d freeform: prototype shown to the owner first | approved |
-| – | P13 to P22, from comparing other CAD apps | **proposed: the owner sets the order** |
+| – | P13 to P32, from comparing other CAD apps | **proposed: the owner sets the order** |
 
-Suggested order for the proposals: P15, P14, P13, P17, P16, then the rest. A second comparison (MiniCAD, Mitcad, SketchCraft,
-Procedura, Macad3D, CoffeeSCad) is running and may add to the list. Effort: S = days, M = 1–2 weeks, L = several weeks.
+Suggested order for the proposals, by value for effort:
+1. P23 newer kernel base, because it fixes faults under everything else.
+2. P24 agents cannot lose parts unnoticed, P17 and P22: small and useful at once.
+3. P14 sketch on a face.
+4. P13 numbers in scripts from the view, with P25 snapping.
+5. P28 fits, P27 mesh repair, P29 print helpers: for 3D printing.
+6. P26 FreeCAD import, bodies and parameters first.
+7. P16, P20, P21, then P18, P19, P30 to P32.
+
+Effort: S = days, M = 1–2 weeks, L = several weeks.
 
 **P0. Full test pass on current `main`.**
 State 2026-12-14, app code 0f57f95 (document version 59): vitest 2725 pass, 1 skipped (290 files). Every
@@ -251,15 +259,18 @@ with two 25 mm flanges (inner radius 3, K 0.44) unfolds to 152.18937949592842 mm
 a surface through 7×7 points thickened by 2 mm is one part after 1.6 s. `@crispcad/exact-kernel` 0.1.14 (2026-12-14) exposes
 them as `k.sheetMetal` and `k.sheet`, with `draft`. Steps, each shipped on its own, in this order:
 - **0. Shared tool base in the editor** (binding rules: [UX-MODELLING-TOOLS.md](UX-MODELLING-TOOLS.md)): selection bar, handle with
-  number, side panel or bottom sheet, preview, error with a fix. Fillet, chamfer and shell move onto it; no modal window.
+  number, side panel or bottom sheet, preview, error with a fix. Fillet, chamfer and shell move onto it; no modal window. Also: list
+  what lies under the pointer, hidden selections faint and dashed, last valid handle kept after an error.
 - **a. Sheet metal, basics.** Base plate from a sketch, flanges, folds at a line, cut-outs, K-factor; flat pattern with
   bend lines as DXF, bent part as STEP. Editable features with undo; command, MCP/CLI, dialog, converter
   (`sheetMetal().bend()`). The existing `check sheet-metal` runs on the result. **Done when** flat lengths match the
   formula within 1e-6 mm, and cut-outs stay on their flange when a bend changes.
 - **b. Surfaces, basics.** Surface through points, between curves, filled boundary; thicken, join, cut a solid with one.
-  Open sheets are a kind of their own: never exported or printed as solids. **Done when** a thickened and a stitched
+  "Close this" caps flat openings and sews. Check volume as well as closedness. Open sheets are a kind of their own: never exported or
+  printed as solids. **Done when** a thickened and a stitched
   closed body pass the watertight check and STEP round trip.
-- **c. Sheet metal, complete.** Corner and bend reliefs, hems, bend table on the drawing sheet, bends of imported parts.
+- **c. Sheet metal, complete.** Partial flanges, reliefs (tear, rectangular, round; measured from where the bend lines meet), hems, bend
+  order on the flat pattern, bend table on the drawing sheet, bends of imported parts (K-factor asked for, STEP has none).
 - **d. Freeform modelling.** Control points dragged in 3D (mouse, touch, pencil) with live preview, symmetry, G1/G2
   transitions, curvature display. Several weeks; write the interaction design into docs first and ship in slices.
 New saved data: one gated document version per step. Solidcraft has sheet metal too: its UI and look stay excluded.
@@ -310,8 +321,49 @@ An agent can ask "which edge?" and the user taps it, or offers up to three varia
 **P22. Find tools by the names other apps use (S).**
 "Push/pull", "press pull", "group", "pocket", "hole tool" and their German names in the command palette's aliases.
 
+**P23. Kernel on USD BRep 1.0.2 (M, kernel lab).**
+`@classcad/smlibwasm` 0.6.2, still its newest release, builds on USD BRep commit c9c5979 from before 1.0.1 and 1.0.2, which fix Booleans,
+fillets, shells and tolerances. It also carries its own kernel patches (time limits, crash fixes) that must stay.
+1. Turn the cases from both changelogs into tests against our 0.1.14, to learn which ones affect us: mirrored unions, crossing equal
+   cylinders, inward shells, a moved torus, three-sided fillet corners, shells that are not solids, stitched solids with zero volume.
+2. If some do: move the submodule, rebase the patches, release a new `@crispcad/exact-kernel`.
+3. Compare saved documents before and after: face names, volumes, STEP. Face order and seams may move.
+**Done when** the cases pass, no old document loses a reference without a report, and the package keeps its limits.
+
+**P24. Agents cannot lose parts unnoticed (S).**
+Where a script body is replaced by MCP or CLI (`cad_update_code_object`), compare bodies, volume and calls before and after. A loss the
+agent did not name is refused, with a recorded override. Report loose pieces as a warning, not an error: separate bodies are normal here.
+Mark names and texts from files as data in MCP answers. Later: a small set of tasks for agents, scored by the resulting geometry.
+
+**P25. Snapping that remembers (M).**
+Rest on two points, then land where their lines cross; also parallel to, or on the extension of, an edge. A label says what was met ("middle
+of the edge"). One pure function from points, edges and pointer to position, reason and guide lines; first for moving, then for P14.
+Fixed priority and one switch, so that it does not get in the way.
+
+**P26. Import FreeCAD files (M, then L).**
+First bodies and parameters: own reader for the ZIP, `Document.xml` and the stored shapes as exact bodies (`importBrep` is in smlibwasm, our
+kernel package does not expose it yet). Then replay pads, pockets and fillets, and keep a step only if it matches the shape stored in the
+file; otherwise use that shape and say so. Test with real files first. Not planned: `.f3d`, `.ipt`, `.sldprt` (undocumented formats; the legal
+side would be the owner's decision).
+
+**P27. Repair a downloaded mesh (M).**
+One command and tool that closes, turns and cleans an STL, lists every change, and is one undo step. We have parts of it for unions and LDraw.
+
+**P28. Fits by name (S).**
+"Screw M3 loose", "bearing press fit", "LEGO pin" as project parameters with a printed test piece, instead of numbers typed by hand.
+
+**P29. Ready to print (M).**
+Choose the face that lies on the bed; split a part that is too large, with pins for alignment. Sending to a slicer needs the Mac app.
+
+**P30. KiCad board as a reference body (M–L).** Own reader: outline, holes, component heights; for cases around one's own boards.
+
+**P31. Finger and half-lap joints between two bodies (M).** With the play as a value; for laser-cut boxes, after P12a.
+
+**P32. Export mechanisms for robot simulators (M).** URDF from our joints, with masses and meshes.
+
 **Considered and not proposed:** JavaScript as the model (opening a file would run its code; our bounded language is safer for shared
-files and schools); a hub for packages that run code; FluidCAD's kernel and feature SDK (OpenCascade, LGPL).
+files and schools); a hub for packages that run code; FluidCAD's kernel and feature SDK (OpenCascade, LGPL); a node graph (we have
+script, blocks and parameters); a push/pull mesh model (would cost exact bodies and names).
 
 **P11. Owner decisions and device work (not for an agent alone).**
 - Physical iPad measurement (CONVERGENCE task 1).

@@ -250,3 +250,19 @@ several parameter variants, mate a pin/hinge, export/reopen, and qualify the res
 rigid geometry. Complete the basic modeling task on an iPad without a keyboard.
 Pass analytic dimension/volume checks and retain reference identities throughout.
 A broad feature list or screenshots alone do not demonstrate this acceptance.
+
+## Source review: MiniCAD, Mitcad, SketchCraft, Procedura, Macad3D, CoffeeSCad
+
+Reviewed 2026-12-14, nothing was run; no code, text or assets were taken. All are MIT at the top level, several bundle parts with other
+licences. Tasks in [PLAN.md](PLAN.md) (P23 to P32).
+
+| Project, commit | What it is | What we take |
+| --- | --- | --- |
+| [MiniCAD](https://github.com/CHMOSE023/MiniCAD/tree/9740e7fbc288f1ea5a71af2b89503fce1496389c) | 2D/3D CAD on SMLib 1.0.1, compiled in directly | newer kernel base (P23), closing openings (P12b), Tab through overlapping edges |
+| [Mitcad](https://github.com/mitcad/Mitcad/tree/bbde65584081c4cb64347ad2813cd462f0a371b8) | large desktop CAD (Qt, OpenCascade); replays the history of FreeCAD, Fusion and Inventor files by its own documentation | every replayed step is checked against the stored body (P26); named fits (P28); relief rules (P12c) |
+| [SketchCraft](https://github.com/jasonsutter87/sketchcraft/tree/93a7114e82a00c79df330b22e2ca996e290f994d) | SketchUp-like, flat-faced meshes, one month old | snapping with memory and a label (P25), repair with a report (P27) |
+| [Procedura](https://github.com/SpatiaOS/Procedura/tree/2bbbbccb891a4c53a96de24750b7b366eebee574) | research pipeline, prompt to OpenSCAD | a rewrite may not lose parts silently (P24) |
+| [Macad3D](https://github.com/Macad3D/Macad3D/tree/ed314a9e04480f2c76ebeab9a4bac7a6b90410f8) | mature Windows CAD on OpenCascade, reviewed before | flange handles (P12a), handles that survive an error (P12.0), box joints (P31) |
+| [CoffeeSCad](https://github.com/kaosat-dev/CoffeeSCad/tree/5c991d82f3be1b078c278411f1d205540f557a34) | discontinued 2017 | linking view and code matters (P13) |
+
+Mitcad's import success is not published, and its decoder was read in its documentation, not line by line.
