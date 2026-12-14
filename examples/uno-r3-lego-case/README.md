@@ -30,7 +30,8 @@ Jumper leads plug in through the lid. A shield needs the lid off.
 ## Printing
 
 Print both parts as modelled, without supports. The web above each pin hole is 0.7 mm, the same as
-on a Technic brick, so the 0.8 mm wall check reports it. A few sockets grip
+on a Technic brick, so the 0.8 mm wall check reports it. On the
+lid the check reports only the corners of the engraved letters; its thinnest wall is 1.1 mm. A few sockets grip
 (`socket_clutch`, eight in each part); the rest only clear the studs (`socket_clear`), so the parts
 do not jam.
 

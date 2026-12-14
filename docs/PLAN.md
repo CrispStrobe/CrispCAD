@@ -43,6 +43,26 @@ passing alone (4ee17c7). iPad Playwright: model-library (all 39), kcad catalog, 
 drawing sheet, geometry checks, editor menus, sweep-diff pass. Not run since 7bf2424/344fd00: the full
 vitest suite and the full browser suite (task P0).
 
+## What landed 2026-12-14 (from the UNO R3 chassis session)
+
+A design session built an Arduino chassis with CrispCAD and logged eight obstacles (CAD-01 to 08).
+Its failing models are in `tests/fixtures/uno-chassis/`. Full vitest at 972a862: 2606 pass.
+- **CAD-01, non-manifold unions: fixed.** Touching parts an ulp apart became 4-use edges in
+  Float32. Bodies with collapsed vertices are evaluated again with touching union parts welded
+  (`weldTouching` in `packages/geometry/src/kernel.ts`); used per body, only when it closes the mesh.
+- **CAD-02, inspect and export disagree: fixed.** Inspection judges the welded mesh, as
+  printability does. STL/3MF/OBJ exports name bodies that are not closed (`meshIssues`, `warning`;
+  status line in the editor). The file is still written.
+- **CAD-05, hidden unsupported regions: fixed.** They are listed first, with `unsupportedRegions`
+  and `overhangsOmitted`. Open: retrieving the full list by MCP.
+- **CAD-04, exact drawing over 60 s: cause found.** The kernel's `nameFaces` copied the solid once
+  per face (32.6 of 34.8 s); fixed by exact-kernel 0.1.13.
+- **CAD-07/08: solved for this design** in `examples/uno-r3-lego-case/`, whose reference board
+  takes its pose from the base's parameters. Open: document-level parameters shared by several
+  code objects, and reusable board/LEGO templates.
+- **Open: CAD-03** (dimension anchors on code bodies; see P7) and **CAD-06** (live session; see P8).
+- The case itself is **not printed yet**: coupons first, then diameters into the three scripts.
+
 ## Rules for every task
 
 Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
