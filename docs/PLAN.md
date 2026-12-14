@@ -224,6 +224,24 @@ ratchet has been green since 2214c81be (2026-12-14); keep it so.
 **Done when** a merge leaves every catalog model built natively and the
 ratchet green.
 
+**P12. Sheet metal and freeform surfaces (approved by the owner 2026-12-14).**
+smlibwasm 0.6.2, already in our bundle, has the geometry: `fold`, `flange`, `unfold`, `flatPattern`, `surface`,
+`nurbsSurface`, `ruled`, `thicken`, `stitch`, `fill`, `surfaceFillet`. Tried on the raw kernel on 2026-12-14: a 100×60×2 plate
+with two 25 mm flanges (inner radius 3, K 0.44) unfolds to 152.18937949592842 mm, the formula gives 152.1893794959284;
+a surface through 7×7 points thickened by 2 mm is one part after 1.6 s. Needed first: the `@crispcad/exact-kernel`
+release that exposes them (with `draft`, P9). Steps, each shipped on its own, in this order:
+- **a. Sheet metal, basics.** Base plate from a sketch, flanges, folds at a line, cut-outs, K-factor; flat pattern with
+  bend lines as DXF, bent part as STEP. Editable features with undo; command, MCP/CLI, dialog, converter
+  (`sheetMetal().bend()`). The existing `check sheet-metal` runs on the result. **Done when** flat lengths match the
+  formula within 1e-6 mm, and cut-outs stay on their flange when a bend changes.
+- **b. Surfaces, basics.** Surface through points, between curves, filled boundary; thicken, join, cut a solid with one.
+  Open sheets are a kind of their own: never exported or printed as solids. **Done when** a thickened and a stitched
+  closed body pass the watertight check and STEP round trip.
+- **c. Sheet metal, complete.** Corner and bend reliefs, hems, bend table on the drawing sheet, bends of imported parts.
+- **d. Freeform modelling.** Control points dragged in 3D (mouse, touch, pencil) with live preview, symmetry, G1/G2
+  transitions, curvature display. Several weeks; write the interaction design into docs first and ship in slices.
+New saved data: one gated document version per step. Solidcraft has sheet metal too: its UI and look stay excluded.
+
 **P11. Owner decisions and device work (not for an agent alone).**
 - Physical iPad measurement (CONVERGENCE task 1).
 - macOS app: `Main.swift` accepts `.igs`/`.iges`, and the generated menus gained entries; none of
