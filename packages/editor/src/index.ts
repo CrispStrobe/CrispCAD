@@ -19,6 +19,11 @@ import type { CadDocument, CadSession, DrawingInputs, Primitive, SolidNode, Tran
 import {configuredDocument,createPlanetaryDocument,explodeOffsets,explodedExactDrawing} from '@brickwright/cad-core';
 import { assemblyCutJogs,meshFileFragment,lylImport,formatLylReport,LYL_LIMITS_DESKTOP,LYL_LIMITS_TABLET,formatExportMeshIssues } from '@brickwright/cad-geometry';
 import {inspectMaterials,printableBodies} from '@brickwright/cad-core';
+import {insertLdraw,LDRAW_MODEL_LABEL,LDRAW_PART_LABEL} from '@brickwright/cad-core';
+import type {LdrawHost} from '@brickwright/cad-core';
+import {ldrawImport,formatLdrawReport,exportDocumentLdraw,formatLdrawExport,LdrawMissingError,LDRAW_LIMITS_DESKTOP,LDRAW_LIMITS_TABLET} from '@brickwright/cad-geometry';
+import type {LdrawImportOptions,LdrawInput} from '@brickwright/cad-geometry';
+import {mountLdrawPanel} from './ldraw-panel.js';
 import {importStep} from './step-import.js';
 import type { AssemblyCut,AssemblySection,GeometryResult } from '@brickwright/cad-geometry';
 import { createGeometryClient } from './geometry-client.js';
@@ -112,7 +117,7 @@ export interface CadEditorOptions {
    * (`accept` '.step,.stp'), or purpose 'kcad-script' for Import kernelCAD script (`accept` '.ts,.js': a
    * .kcad.ts or .kcad.js file); without it the chooser offers STL and STEP.
    */
-  requestImport?:(request?:{accept:string;purpose:'exact-step'|'exact-iges'|'kcad-script'|'lyl-project'})=>Promise<{name:string;bytes:Uint8Array}|null>;
+  requestImport?:(request?:{accept:string;purpose:'exact-step'|'exact-iges'|'kcad-script'|'lyl-project'|'ldraw-model'})=>Promise<{name:string;bytes:Uint8Array}|null>;
   onCommandStateChange?:(state:CadCommandState)=>void;
   wasmURL: string;
   session?: CadSession;
@@ -137,7 +142,7 @@ export interface CadEditorOptions {
 export interface CadCommandState {canUndo:boolean;canRedo:boolean;hasSelection:boolean;canDelete:boolean;canCombine:boolean;canExport:boolean;hasBodies:boolean;ready:boolean}
 /** The sheet that datums and tolerance frames go on from the menu: the first exact assembly sheet. */
 function exactDrawingSheet(doc:CadDocument){return doc.drawings?.find(sheet=>sheet.exactEdges===true&&isAssemblyDrawingSource(sheet.source));}
-export type CadCommand='new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-lyl'|'import-kcad'|'export'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'objects'|'properties'|'drop'|'parameters'|'shapes'|'sketch'|'sketch-path'|'revolve'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance';
+export type CadCommand='new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-lyl'|'import-ldraw'|'ldraw-part'|'import-kcad'|'export'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'objects'|'properties'|'drop'|'parameters'|'shapes'|'sketch'|'sketch-path'|'revolve'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance';
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag); element.className = className; if (text !== undefined) element.textContent = text; return element;
 }
@@ -391,6 +396,12 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   // `section` in the terminal and the Section probe dialog: the meshes are cut in the geometry worker.
   const sectionHost:SectionProbeHost={probe:(doc,request,signal)=>client.probeSections(doc,request,signal)};
   // `sweep` and `diff` in the terminal, Parameter sweep and Compare revisions: measures in the geometry worker.
+  // ldraw part, import ldraw and export ldraw in the terminal; a missing library is asked for (ldraw-panel.ts).
+  const ldrawHost:LdrawHost={
+    async part(request){const read=await readLdraw({part:request.part},{reference:!request.solid,...(request.colour!==undefined?{colour:request.colour}:{}),...(request.at?{at:request.at}:{})},request.online);await client.evaluate(read.fragment);return {fragment:read.fragment,output:formatLdrawReport(read.report)};},
+    async model(file,request){const read=await readLdraw({name:file.name,text:new TextDecoder().decode(file.bytes)},request.split?{split:request.split}:{},request.online);await client.evaluate(read.fragment);return {fragment:read.fragment,output:formatLdrawReport(read.report)};},
+    async export(document,bodies,request){const file=exportDocumentLdraw(document,(await client.evaluate(document)).bodies,bodies,request);return {file:{name:file.name,mime:file.mime,text:file.text},output:formatLdrawExport(file)};},
+  };
   const measureHost:DesignMeasureHost={measure:(doc,request,signal)=>client.measureDesign(doc,request,signal)};
   const assemblyHost:AssemblyHost={
     async bounds(doc){const geometry=doc===session.state.document?await whenIdle():await client.evaluate(doc);return geometry.bodies.map(body=>({id:body.id,bounds:body.bounds}));},
@@ -463,7 +474,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const openCodeWorkspace=()=>codePanel.openWorkspace(session.state.selection.length===1&&session.state.document.nodes[session.state.selection[0]]?.kind==='code'?session.state.selection[0]:undefined);
   const terminalToggle=button('Terminal',()=>terminal.toggle(),status,'panel-toggle');
   terminalToggle.title=t('CAD terminal (Ctrl/⌘+`)');terminalToggle.setAttribute('aria-keyshortcuts','Control+Backquote Meta+Backquote');
-  const terminal=mountTerminalPanel(shell,session,{executeEditorCommand:executeCommand,importLyl:()=>chooseLylImport(),openCodeWorkspace,storage:options.workspaceStorage,exact:exactEdits,manufacturing:manufacturingHost,materials:materialsHost,blends:blendsHost,assembly:assemblyHost,drawing:drawingHost,section:sectionHost,measure:measureHost,saveFile:async file=>{if(!options.onExport)throw new Error(t('This host has not provided file export'));await options.onExport({name:file.name,bytes:new TextEncoder().encode(file.text),mime:file.mime});},pickStepFile:()=>pickExactStep(),pickIgesFile:()=>pickExactIges(),afterStepImport:ids=>afterExactImport(ids),pickPoint:(done,plane)=>viewport.pickDraftPoint(done,plane),focusCanvas:()=>viewport.canvas.focus({preventScroll:true}),onVisibilityChange:visible=>terminalToggle.setAttribute('aria-pressed',String(visible))});
+  const terminal=mountTerminalPanel(shell,session,{executeEditorCommand:executeCommand,importLyl:()=>chooseLylImport(),ldraw:ldrawHost,pickLdrawFile:()=>pickLdraw(),openCodeWorkspace,storage:options.workspaceStorage,exact:exactEdits,manufacturing:manufacturingHost,materials:materialsHost,blends:blendsHost,assembly:assemblyHost,drawing:drawingHost,section:sectionHost,measure:measureHost,saveFile:async file=>{if(!options.onExport)throw new Error(t('This host has not provided file export'));await options.onExport({name:file.name,bytes:new TextEncoder().encode(file.text),mime:file.mime});},pickStepFile:()=>pickExactStep(),pickIgesFile:()=>pickExactIges(),afterStepImport:ids=>afterExactImport(ids),pickPoint:(done,plane)=>viewport.pickDraftPoint(done,plane),focusCanvas:()=>viewport.canvas.focus({preventScroll:true}),onVisibilityChange:visible=>terminalToggle.setAttribute('aria-pressed',String(visible))});
   button('Code',()=>codePanel.open(session.state.selection.length===1&&session.state.document.nodes[session.state.selection[0]]?.kind==='code'?session.state.selection[0]:undefined),toolbar,'compact-icon').title=t('Code an object');
   const parametersButton=button('Parameters',()=>parametersPanel.open(),toolbar,'compact-icon');parametersButton.title=t('Model parameters and formulas');
   if(options.headerContent){options.headerContent.classList.add('host-actions');designBar.append(options.headerContent);}
@@ -632,6 +643,45 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     await afterExactImport(session.state.document.roots.filter(id=>!before.has(id)));
     return output;
   }
+  // LDraw models and library parts (ldraw-panel.ts holds the library): meshes in one step, refused
+  // whole when a file is missing. A model that needs no library files never asks for one.
+  const ldrawLimits=lylLimits===LYL_LIMITS_DESKTOP?LDRAW_LIMITS_DESKTOP:LDRAW_LIMITS_TABLET;
+  const ldrawPanel=mountLdrawPanel(shell,{insert:async choice=>insertLdrawRead(await readLdraw({part:choice.part},{reference:!choice.solid}),LDRAW_PART_LABEL)});
+  const ldrawInput=el('input');ldrawInput.type='file';ldrawInput.accept='.ldr,.mpd,.dat';ldrawInput.hidden=true;ldrawInput.setAttribute('aria-label',t('Import LDraw model'));shell.append(ldrawInput);
+  let ldrawChoice:((file:{name:string;bytes:Uint8Array}|undefined)=>void)|undefined;
+  ldrawInput.onchange=()=>{const file=ldrawInput.files?.[0];ldrawInput.value='';const done=ldrawChoice;ldrawChoice=undefined;if(!done)return;if(!file){done(undefined);return;}
+    if(file.size>ldrawLimits.maxModelBytes){done(undefined);run(()=>{throw new Error(t`The LDraw model is larger than ${Math.floor(ldrawLimits.maxModelBytes/1048576)} MiB.`);});return;}
+    void file.arrayBuffer().then(buffer=>done({name:file.name,bytes:new Uint8Array(buffer)}),()=>done(undefined));};
+  ldrawInput.addEventListener('cancel',()=>{const done=ldrawChoice;ldrawChoice=undefined;done?.(undefined);});
+  async function pickLdraw():Promise<{name:string;bytes:Uint8Array}|undefined>{
+    const file=options.requestImport?await options.requestImport({accept:'.ldr,.mpd,.dat',purpose:'ldraw-model'})??undefined:(ldrawChoice?.(undefined),await new Promise<{name:string;bytes:Uint8Array}|undefined>(resolve=>{ldrawChoice=resolve;ldrawInput.click();}));
+    if(file&&!/\.(ldr|mpd|dat)$/i.test(file.name))throw new Error(t('Import LDraw model accepts .ldr, .mpd and .dat files.'));
+    return file;
+  }
+  async function readLdraw(input:LdrawInput,settings:LdrawImportOptions,online=false){
+    const read=(library:typeof ldrawPanel.library)=>ldrawImport(library,input,{...settings,limits:ldrawLimits});
+    if(online)return read(await ldrawPanel.online());
+    try{return await read(ldrawPanel.library);}
+    catch(error){
+      if(!(error instanceof LdrawMissingError)||error.hadLibrary)throw error;
+      const library=await ldrawPanel.require(error.message);if(!library||disposed)throw error;
+      return read(library);
+    }
+  }
+  async function insertLdrawRead(read:Awaited<ReturnType<typeof ldrawImport>>,label:typeof LDRAW_MODEL_LABEL|typeof LDRAW_PART_LABEL){
+    const expected=session.state.revision;await client.evaluate(read.fragment);
+    if(disposed)throw new Error(t('Editor was disposed'));
+    if(session.state.revision!==expected)throw new Error(t('The model changed while importing. Try importing again.'));
+    const ids=insertLdraw(session,read.fragment,label),output=formatLdrawReport(read.report);
+    // The finished build writes the status line too: the report comes after it.
+    await whenIdle();session.select(ids);viewport.frame(undefined,true);message.textContent=label===LDRAW_PART_LABEL?output.split('\n')[0]:output.split('\n').join(' ');
+    return output;
+  }
+  async function importLdraw(){
+    const file=await pickLdraw();if(!file)return;
+    await insertLdrawRead(await readLdraw({name:file.name,text:new TextDecoder().decode(file.bytes)},{}),LDRAW_MODEL_LABEL);
+    viewport.canvas.focus({preventScroll:true});
+  }
   async function afterExactImport(ids:readonly string[]){await whenIdle();session.select([...ids]);viewport.frame(undefined,true);viewport.canvas.focus({preventScroll:true});}
   async function importExactStep(){
     const file=await pickExactStep();if(!file)return;
@@ -642,7 +692,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   }
   async function exportStep(){if(exportButton.disabled)throw new Error(t('Build a solid before exporting'));showExport();exportFormat.value='step';exportFormat.dispatchEvent(new Event('change'));}
   const exportDialog=el('dialog','export-dialog');exportDialog.setAttribute('aria-label',t('Export model'));exportDialog.append(el('h2','',t('Export model')));
-  const exportFormat=el('select');exportFormat.setAttribute('aria-label',t('Export format'));for(const [value,label] of [['stl','STL · triangle mesh'],['3mf','3MF · packaged mesh with colours'],['obj','OBJ · mesh with colours (OBJ and MTL in a ZIP)'],['step','STEP · exact B-rep (loads the exact kernel)']]){const option=el('option','',t(label));option.value=value;exportFormat.append(option);}exportDialog.append(exportFormat);
+  const exportFormat=el('select');exportFormat.setAttribute('aria-label',t('Export format'));for(const [value,label] of [['stl','STL · triangle mesh'],['3mf','3MF · packaged mesh with colours'],['obj','OBJ · mesh with colours (OBJ and MTL in a ZIP)'],['ldraw','LDraw part · .dat with edge lines'],['step','STEP · exact B-rep (loads the exact kernel)']]){const option=el('option','',t(label));option.value=value;exportFormat.append(option);}exportDialog.append(exportFormat);
   const attributionHelp=el('p','',t('Recorded sources export as one ZIP containing STL and attribution JSON. Distribute both files together and retain any separately required licence texts and notices.'));
   const notesLabel=el('label','',t('Changes since insertion'));
   const exportNotes=el('textarea');exportNotes.maxLength=4096;exportNotes.rows=3;exportNotes.setAttribute('aria-label',t('Changes since insertion'));notesLabel.append(exportNotes);
@@ -650,7 +700,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   exportDialog.append(attributionHelp,notesLabel,notesHelp);
   let exporting=false,exportCanceled=false,exportDialogRevision=-1;
   function showExport(){exportNotes.value='';exportCanceled=false;exportDialogRevision=session.state.revision;refreshExportAttribution();exportDialog.showModal();}
-  function refreshExportAttribution(){const attributed=hasModelAttribution(session.state.document)&&exportFormat.value!=='step';attributionHelp.hidden=notesLabel.hidden=notesHelp.hidden=!attributed;exportNotes.required=attributed;}
+  function refreshExportAttribution(){const attributed=hasModelAttribution(session.state.document)&&exportFormat.value!=='step'&&exportFormat.value!=='ldraw';attributionHelp.hidden=notesLabel.hidden=notesHelp.hidden=!attributed;exportNotes.required=attributed;}
   const stepHelp=el('p','export-step-help',t('STEP export rebuilds the selected bodies (or all bodies) with the exact B-rep kernel, which loads on first use (about 9 MB). Bodies without an exact construction, such as imported meshes, are reported instead of being exported as triangles.'));stepHelp.hidden=true;exportDialog.append(stepHelp);
   exportFormat.addEventListener('change',()=>{stepHelp.hidden=exportFormat.value!=='step';refreshExportAttribution();});
   const exportActions=el('footer');button('Cancel export',()=>{exportCanceled=true;if(exporting&&exportFormat.value==='step')client.cancelExact();exportDialog.close();},exportActions);
@@ -658,7 +708,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const exportRun=button('Export',async()=>{
     if(exporting)return;
     exporting=true;refreshButtons();
-    try{await deliver(exportFormat.value as 'stl'|'3mf'|'obj'|'step',exportNotes.value,()=>{
+    try{await deliver(exportFormat.value as 'stl'|'3mf'|'obj'|'ldraw'|'step',exportNotes.value,()=>{
       if(exportCanceled||!exportDialog.open)throw new Error(t('Export canceled'));
       if(session.state.revision!==exportDialogRevision)throw new Error(t('The model changed while exporting. Export again from the current model.'));
     });exportDialog.close();}finally{exporting=false;refreshButtons();}
@@ -1131,7 +1181,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   async function executeCommand(command:CadCommand){
     switch(command){
       case 'terminal':terminal.toggle();break;case 'code-workspace':openCodeWorkspace();break;
-      case 'new':await newProject();break;case 'open':await chooseOpen();break;case 'save':await deliver('bcad');break;case 'import':await chooseImport();break;case 'import-step':await importExactStep();break;case 'import-iges':await importExactIges();break;case 'import-lyl':await chooseLylImport();break;case 'import-kcad':await chooseKcadImport();break;case 'export':if(exportButton.disabled)throw new Error(t('Build a solid before exporting'));showExport();break;case 'printability':if(printabilityButton.disabled)throw new Error(t('Build a solid before checking printability'));printabilityPanel.open();break;case 'manufacturing':if(manufacturingButton.disabled)throw new Error(t('Build a solid before checking for manufacturing'));manufacturingPanel.open();break;
+      case 'new':await newProject();break;case 'open':await chooseOpen();break;case 'save':await deliver('bcad');break;case 'import':await chooseImport();break;case 'import-step':await importExactStep();break;case 'import-iges':await importExactIges();break;case 'import-lyl':await chooseLylImport();break;case 'import-ldraw':await importLdraw();break;case 'ldraw-part':ldrawPanel.open();break;case 'import-kcad':await chooseKcadImport();break;case 'export':if(exportButton.disabled)throw new Error(t('Build a solid before exporting'));showExport();break;case 'printability':if(printabilityButton.disabled)throw new Error(t('Build a solid before checking printability'));printabilityPanel.open();break;case 'manufacturing':if(manufacturingButton.disabled)throw new Error(t('Build a solid before checking for manufacturing'));manufacturingPanel.open();break;
       case 'undo':session.undo();break;case 'redo':session.redo();break;case 'cut':await copySelection(true);break;case 'copy':await copySelection();break;case 'paste':await pasteSelection();break;case 'duplicate':session.duplicate();break;case 'delete':session.remove();break;
       case 'select-all':session.select(session.state.document.roots);break;case 'deselect':session.select([]);break;
       case 'select':setMode('select');break;case 'move':setMode('translate');break;case 'rotate':setMode('rotate');break;case 'scale':setMode('scale');break;
@@ -1183,9 +1233,9 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       case 'hole':fasteningPanel.openHole();break;case 'standard-part':fasteningPanel.openPart();break;case 'fasten':fasteningPanel.openFasten();break;
       default:throw new Error(t('Unknown editor command'));
     }
-    if(!['open','import','import-step','import-iges','import-lyl','import-kcad','save','export','parameters','shapes','code','code-workspace','terminal','model-source','sketch','sketch-path','revolve','mirror','pattern','edit-mirror','edit-pattern','exact-feature','model-library','robot-projects','command-palette','hole','standard-part','fasten','exact-edges','measure-exact','export-step','drawing','drawing-exact','drawing-export','split-body','edit-split','materials','surface-blends','step-evidence','assembly','configurations','mechanism-check','interference','measure-mesh','section-probe','parameter-sweep','revision-diff','mates','add-datum','add-tolerance'].includes(command))viewport.canvas.focus({preventScroll:true});
+    if(!['open','import','import-step','import-iges','import-lyl','import-ldraw','ldraw-part','import-kcad','save','export','parameters','shapes','code','code-workspace','terminal','model-source','sketch','sketch-path','revolve','mirror','pattern','edit-mirror','edit-pattern','exact-feature','model-library','robot-projects','command-palette','hole','standard-part','fasten','exact-edges','measure-exact','export-step','drawing','drawing-exact','drawing-export','split-body','edit-split','materials','surface-blends','step-evidence','assembly','configurations','mechanism-check','interference','measure-mesh','section-probe','parameter-sweep','revision-diff','mates','add-datum','add-tolerance'].includes(command))viewport.canvas.focus({preventScroll:true});
   }
-  async function deliver(format: 'bcad' | 'stl' | '3mf' | 'obj' | 'step', modificationNotes?: string, checkCanceled: () => void = () => {}) {
+  async function deliver(format: 'bcad' | 'stl' | '3mf' | 'obj' | 'ldraw' | 'step', modificationNotes?: string, checkCanceled: () => void = () => {}) {
     if(format==='bcad'&&options.saveProject){await options.saveProject();return;}
     if (!options.onExport) throw new Error(t('This host has not provided file export'));
     if(format==='bcad'){
@@ -1208,6 +1258,13 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       const {file}=formatExactResult(result,snapshot);
       await options.onExport({name:file!.name,bytes:new TextEncoder().encode(file!.text),mime:file!.mime});
       return;
+    }
+    if(format==='ldraw'){
+      // Selected bodies (or all solid ones) as one part; recorded sources are credited in the file.
+      const document=validateDocument(session.state.document),{bodies}=await whenIdle();checkCurrent();
+      const file=exportDocumentLdraw(document,bodies,session.state.selection.filter(id=>document.roots.includes(id)&&!document.nodes[id].reference&&document.nodes[id].role!=='hole'));
+      await options.onExport({name:file.name,bytes:new TextEncoder().encode(file.text),mime:file.mime});
+      message.textContent=formatLdrawExport(file).split('\n').join(' ');return;
     }
     const {meshIssues,...file}=await prepareMeshExport(session.state.document,format,()=>whenIdle(),checkCurrent,modificationNotes);
     checkCurrent();
@@ -1238,7 +1295,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     setTransformReadoutVisible(visible:boolean){readout.setVisible(visible);},get transformReadoutVisible(){return readout.visible;},
     focus() { simulation.refresh(); viewport.canvas.focus(); },
     setStatus(text: string) { if (!disposed) message.textContent = text; },
-    dispose() { if (disposed) return;fasteningPanel.dispose();assemblyPanel.dispose();cancelShapePlacement(); simulation.dispose();manufacturingPanel.dispose();materialsPanel.dispose();blendsPanel.dispose();interferencePanel.dispose();meshMeasurePanel.dispose();sectionProbePanel.dispose();sweepPanel.dispose();revisionDiffPanel.dispose();stepEvidencePanel.dispose();splitPanel.dispose(); disposed = true; fileLifetime.abort(); toolbarResize.disconnect();unsubscribe();document.removeEventListener('pointerdown',dismissMenus,true);document.removeEventListener('focusin',dismissMenus,true); shell.removeEventListener('keydown', keyboard); picker.dispose(); modelLibraryPanel?.dispose(); parametersPanel.dispose(); sketchPanel.dispose(); pathPanel.dispose(); mirrorPanel.dispose(); patternPanel.dispose(); exactFeaturePanel.dispose(); exactActivity.dispose(); unsubscribeRecompute(); palette.dispose(); drawingPanel.dispose(); assemblyProjection.dispose(); terminal.dispose(); codePanel.dispose(); modelSourcePanel.dispose(); printabilityPanel.dispose(); readout.dispose(); viewport.dispose(); client.dispose(); for (const w of waiters) w.reject(new Error(t('Editor was disposed'))); waiters.clear(); if (ownsSession) session.dispose(); shadow.replaceChildren(); options.toolbarContent?.remove(); host.removeAttribute('data-state'); host.removeAttribute('data-triangles'); },
+    dispose() { if (disposed) return;ldrawPanel.dispose();fasteningPanel.dispose();assemblyPanel.dispose();cancelShapePlacement(); simulation.dispose();manufacturingPanel.dispose();materialsPanel.dispose();blendsPanel.dispose();interferencePanel.dispose();meshMeasurePanel.dispose();sectionProbePanel.dispose();sweepPanel.dispose();revisionDiffPanel.dispose();stepEvidencePanel.dispose();splitPanel.dispose(); disposed = true; fileLifetime.abort(); toolbarResize.disconnect();unsubscribe();document.removeEventListener('pointerdown',dismissMenus,true);document.removeEventListener('focusin',dismissMenus,true); shell.removeEventListener('keydown', keyboard); picker.dispose(); modelLibraryPanel?.dispose(); parametersPanel.dispose(); sketchPanel.dispose(); pathPanel.dispose(); mirrorPanel.dispose(); patternPanel.dispose(); exactFeaturePanel.dispose(); exactActivity.dispose(); unsubscribeRecompute(); palette.dispose(); drawingPanel.dispose(); assemblyProjection.dispose(); terminal.dispose(); codePanel.dispose(); modelSourcePanel.dispose(); printabilityPanel.dispose(); readout.dispose(); viewport.dispose(); client.dispose(); for (const w of waiters) w.reject(new Error(t('Editor was disposed'))); waiters.clear(); if (ownsSession) session.dispose(); shadow.replaceChildren(); options.toolbarContent?.remove(); host.removeAttribute('data-state'); host.removeAttribute('data-triangles'); },
   };
 }
 export type CadEditor = ReturnType<typeof mountCadEditor>;

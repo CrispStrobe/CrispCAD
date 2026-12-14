@@ -5,6 +5,7 @@
 import {resolve,basename,dirname,join} from 'node:path';
 import {readFile,writeFile,stat} from 'node:fs/promises';
 import {t,setLocale} from '@brickwright/cad-core';
+import {packLdrawModel} from '@brickwright/cad-geometry';
 import {createCodeHost} from '../mcp/host.mjs';
 
 const usage=()=>t('CrispCAD CLI\nnode apps/cli/crispcad.mjs commands\nnode apps/cli/crispcad.mjs run <project.bcad> "<command>" ["<command>" ...] [--dry-run] [--out <directory>]\nnode apps/cli/crispcad.mjs inspect|interference|printability|measure <project.bcad>\nnode apps/cli/crispcad.mjs drawing <project.bcad> <out.pdf|out.svg|out.dxf> [--sheet <id or title>] [--scale 1:2] [--mesh] [--no-dimensions] [--dxf r12|r2000] [--no-hidden] [--zones]\nnode apps/cli/crispcad.mjs manufacturing <project.bcad> [--process fdm|cnc|laser|molding|sheet-metal] [--tool <mm>] [--axes +z,+x] [--depth-ratio <n>] [--min-drill <mm>] [--dogbones] [--pull +z] [--draft <deg>] [--min-wall <mm>] [--max-wall <mm>] [--variation <fraction>] [--min-radius <mm>] [--max-radius <mm>] [--edge-break none|external|internal|all] [--bend-ratio <n>] [--flange <n>] [--k-factor <n>] [--mesh]\nnode apps/cli/crispcad.mjs materials <project.bcad> [--exact]\nnode apps/cli/crispcad.mjs blends <project.bcad>\nnode apps/cli/crispcad.mjs evidence <project.bcad> [<file.step>]\nnode apps/cli/crispcad.mjs step <project.bcad> <file.step>\nnode apps/cli/crispcad.mjs import <project.bcad> <file.step|file.igs|model.kcad.ts|model.kcad.js> [--dry-run]\nnode apps/cli/crispcad.mjs mechanism <project.bcad> [joint] [--range <from>,<to>] [--steps <n>] [--clearance <mm>]\nnode apps/cli/crispcad.mjs assembly <project.bcad>\nOptions: --locale en|de. Output is JSON on stdout. measure, blends, evidence, step, import and the commands fillet, chamfer, shell and recompute exact use the exact B-rep kernel; --out writes files that commands produce, such as export step.\n')
@@ -15,6 +16,7 @@ const usage=()=>t('CrispCAD CLI\nnode apps/cli/crispcad.mjs commands\nnode apps/
  +t('node apps/cli/crispcad.mjs bom <project.bcad> [--exact] [--csv <out.csv>]\n')
  +t('node apps/cli/crispcad.mjs obj <project.bcad> <out.obj> (writes out.obj and out.mtl)\n')
  +t('stl, 3mf and obj take [--objects <id>,<id>...] for some bodies only. import also reads <file.stl|file.obj|file.ply|file.3mf> as mesh bodies (an OBJ with the .mtl beside it), up to 16 MiB; drawing also writes .dwg.\n')
+ +t('node apps/cli/crispcad.mjs dat <project.bcad> <out.dat> [--objects <id>,<id>...] [--title <text>] [--author <name>] [--license <text>] (LDraw part). import also reads LDraw models <file.ldr|file.mpd|file.dat> [--by-colour] [--credits <out.txt>], with sub-models beside them; run <project.bcad> "ldraw part 3001" inserts a library part. LDraw files come from LDRAW_LIB or [--ldraw-lib <complete.zip|folder>], or with [--online] from the online mirror.\n')
  +t('node apps/cli/crispcad.mjs sweep <project.bcad> [<parameter> <values> [by <parameter> <values>]] [--interference] [--clearance <mm>] [--printability] [--format json|csv] [--csv <out.csv>] (values: 10,15,20 or 10..30 [step 5|count 5]; no parameter lists them)\n')
  +t('node apps/cli/crispcad.mjs diff <a.bcad> <b.bcad> [--no-geometry] | diff <project.bcad> --revision <serial> [--no-geometry]\n')
  +t('Drawing sheets by command: run <project.bcad> "drawing new <body>", then "drawing dimension \\"sheet\\" <kind> <from> [<to>] at X,Y" or "drawing dimension \\"sheet\\" ordinate|baseline x|y <origin> <anchor>… at X,Y" (drawing anchors \\"sheet\\" lists the anchors).\n')
@@ -22,6 +24,7 @@ const usage=()=>t('CrispCAD CLI\nnode apps/cli/crispcad.mjs commands\nnode apps/
  +t('printability takes [--nozzle <mm>] [--min-wall <mm>] [--max-overhang <deg>] [--max-bridge <mm>] [--bed X,Y,Z]; interference takes [--min-volume <mm³>] [--clearance <mm>]. call runs any MCP tool by name with JSON arguments (expectedRevision is filled in when missing) and writes returned files with --out.\n');
 const argv=process.argv.slice(2),positional=[];let dryRun=false,outDir,materialsExact=false,notes,objectIds,csvPath,format,sweepChecks={},diffRevision,noGeometry=false;
 // Options of the review verbs (printability, interference, render).
+const ldraw={},ldrawHeader={};let ldrawLibrary,creditsPath;
 const printability={},interference={},render={};
 // Manufacturing check options (read-only; the CLI's "manufacturing" verb).
 const drawing={},check={},mechanism={},numberOptions={'--bend-ratio':'minBendRadiusRatio','--flange':'minFlangeThicknesses','--k-factor':'kFactor','--tool':'toolDiameterMm','--min-wall':'minWallMm','--min-radius':'minRadiusMm','--max-radius':'maxRadiusMm','--nozzle':'nozzleMm','--min-hole':'minHoleMm','--min-drill':'minDrillMm','--depth-ratio':'maxPocketDepthRatio','--draft':'minDraftDeg','--max-wall':'maxWallMm','--variation':'wallVariation'};
@@ -60,6 +63,11 @@ for(let i=0;i<argv.length;i++){
  else if(argv[i]==='--interference')sweepChecks.interference=true;
  else if(argv[i]==='--printability')sweepChecks.printability=true;
  else if(argv[i]==='--revision'&&argv[i+1])diffRevision=Number(argv[++i]);
+ else if(argv[i]==='--ldraw-lib'&&argv[i+1])ldrawLibrary=argv[++i];
+ else if(argv[i]==='--online')ldraw.online=true;
+ else if(argv[i]==='--by-colour')ldraw.split='colour';
+ else if(argv[i]==='--credits'&&argv[i+1])creditsPath=resolve(argv[++i]);
+ else if(['--title','--author','--license'].includes(argv[i])&&argv[i+1])ldrawHeader[argv[i].slice(2)]=argv[++i];
  else if(argv[i]==='--no-geometry')noGeometry=true;
  else if(argv[i]==='--help'||argv[i]==='-h'){process.stdout.write(usage());process.exit(0);}
  else if(argv[i].startsWith('--')){process.stderr.write(t`Unknown argument: ${argv[i]}\n`);process.exit(1);}
@@ -71,8 +79,8 @@ if(positional[0]==='call'&&positional[1]&&/^cad_/.test(positional[1]))positional
 if(positional[0]==='source'&&(positional[1]==='get'||positional[1]==='apply'))[positional[1],positional[2]]=[positional[2],positional[1]];
 const [verb,project,...commands]=positional;
 const tools={inspect:'cad_inspect',interference:'cad_check_interference',printability:'cad_check_printability',measure:'cad_measure_exact',manufacturing:'cad_check_manufacturing',mechanism:'cad_check_mechanism',assembly:'cad_assembly',materials:'cad_inspect_materials',blends:'cad_surface_blends'};
-const counts={sweep:[0,8],diff:[0,1],'3mf':[1,1],obj:[1,1],bom:[0,0],step:[1,1],import:[1,1],drawing:[1,1],evidence:[0,1],render:[1,1],stl:[1,1],call:[1,2],source:[1,2],run:[1,Infinity]};
-const known=['commands','run','sweep','diff','3mf','obj','bom','step','import','drawing','evidence','call','render','stl','source',...Object.keys(tools)];
+const counts={sweep:[0,8],diff:[0,1],'3mf':[1,1],dat:[1,1],obj:[1,1],bom:[0,0],step:[1,1],import:[1,1],drawing:[1,1],evidence:[0,1],render:[1,1],stl:[1,1],call:[1,2],source:[1,2],run:[1,Infinity]};
+const known=['commands','run','sweep','diff','3mf','dat','obj','bom','step','import','drawing','evidence','call','render','stl','source',...Object.keys(tools)];
 const [least,most]=counts[verb]??[0,Infinity];
 if(!verb||!known.includes(verb)||verb!=='commands'&&verb!=='call'&&!project||commands.length<least||commands.length>most||verb==='diff'&&(commands.length===1)===(diffRevision!==undefined)||verb==='source'&&!(commands[0]==='get'&&commands.length<=2||commands[0]==='apply'&&commands.length===2)){process.stderr.write(usage());process.exit(1);}
 // diff a.bcad b.bcad: the host opens b (the later state) and compares it with a; neither file is changed,
@@ -85,7 +93,7 @@ if(verb==='diff'){
 const opened=verb==='diff'&&commands.length?commands[0]:project;
 // The CLI writes the files it gets, so its host returns files up to 256 MiB instead of the MCP 3 MiB,
 // and reads files to import up to the editor's 16 MiB.
-const host=await createCodeHost({...(opened?{project:resolve(opened)}:{}),outputLimitBytes:256*1024*1024,inputLimitBytes:16*1024*1024});
+const host=await createCodeHost({...(opened?{project:resolve(opened)}:{}),outputLimitBytes:256*1024*1024,inputLimitBytes:16*1024*1024,...(ldrawLibrary?{ldrawLibrary}:{})});
 /** Files in a tool result ({name, base64}) are written to --out; the JSON keeps their names, sizes and paths. */
 async function writeFiles(value){
  if(Array.isArray(value)){for(const item of value)await writeFiles(item);return;}
@@ -139,6 +147,11 @@ try{
   const {base64,...rest}=await host.call('cad_export_3mf',objectIds?{objectIds}:{}),path=resolve(commands[0]),bytes=Buffer.from(base64,'base64');
   await writeFile(path,bytes);result={...rest,path,bytes:bytes.length};
  }
+ else if(verb==='dat'){
+  // One LDraw part file; the JSON keeps its report.
+  const path=resolve(commands[0]),{base64,...rest}=await host.call('cad_export_ldraw',{title:basename(path).replace(/\.dat$/i,''),...ldrawHeader,...(objectIds?{objectIds}:{})}),bytes=Buffer.from(base64,'base64');
+  await writeFile(path,bytes);result={...rest,path,bytes:bytes.length};
+ }
  else if(verb==='obj'){
   // The OBJ and the MTL its mtllib line names, side by side.
   const path=resolve(commands[0]),base=basename(path).replace(/\.obj$/i,''),exported=await host.call('cad_export_obj',{name:base,...(objectIds?{objectIds}:{})}),written=[];
@@ -189,12 +202,23 @@ try{
  }
  else if(verb==='import'){
   // kernelCAD scripts (.kcad.ts/.kcad.js, CC0-1.0 or MIT) become editable code bodies through cad_import_kcad;
-  // layerling projects (.lyl, .skf) their objects through cad_import_lyl;
+  // layerling projects (.lyl, .skf) their objects through cad_import_lyl; LDraw models through cad_import_ldraw;
   // STEP or IGES (by the extension) exact bodies through cad_import_step or cad_import_iges (strict: all
   // bodies or none); STL, OBJ, PLY and 3MF mesh bodies through cad_import_mesh, an OBJ with the .mtl
   // file its mtllib names when that file is beside it.
   const path=resolve(commands[0]),iges=/\.(igs|iges)$/i.test(path),bytes=await readFile(path),{revision}=await host.call('cad_get_model');
   if(/\.kcad\.(?:ts|js)$/i.test(path))result=await host.call('cad_import_kcad',{name:basename(path),source:bytes.toString('utf8'),expectedRevision:revision,...(dryRun?{preview:true}:{})});
+  else if(/\.(ldr|mpd|dat)$/i.test(path)){
+   // An LDraw model with the sub-models beside it, packed as one MPD (cad_import_ldraw).
+   if(bytes.length>16*1024*1024)throw new Error(t('The file exceeds the 16 MiB import limit.'));
+   const folder=dirname(path),text=await packLdrawModel(basename(path),bytes.toString('utf8'),async ref=>{
+    const name=ref.replace(/\\/g,'/');if(name.startsWith('/')||/^[A-Za-z]:/.test(name)||name.split('/').includes('..'))return null;
+    const file=join(folder,name),info=await stat(file).catch(()=>undefined);return info?.isFile()&&info.size<=8*1024*1024?readFile(file,'utf8'):null;
+   });
+   const {credits,...rest}=await host.call('cad_import_ldraw',{name:basename(path),base64:Buffer.from(text).toString('base64'),...ldraw,expectedRevision:revision,...(dryRun?{preview:true}:{})});
+   if(creditsPath)await writeFile(creditsPath,credits);
+   result={...rest,...(creditsPath?{creditsPath}:{credits})};
+  }
   else if(/\.(lyl|skf)$/i.test(path)){
    // A layerling project: its objects in one step (cad_import_lyl).
    if(bytes.length>16*1024*1024)throw new Error(t('The file exceeds the 16 MiB import limit.'));

@@ -76,6 +76,7 @@ history. Use a dedicated file: this process is its writer until closed.
 | `cad_surface_blends` | Read-only fillets, rounds, chamfers and freeform blends on the exact B-rep, with radii, setbacks and tangency (G1) evidence |
 | `cad_step_evidence` | Read-only exact measures and topology summary of a STEP file (base64), or a round trip of the model's bodies |
 | `cad_import_step` | Import a STEP file (base64) as exact bodies with the exact kernel, as one saved step (`preview` saves nothing); refused as a whole if any body is not a closed solid |
+| `cad_import_ldraw`, `cad_insert_ldraw_part`, `cad_export_ldraw` | LDraw: a model (`.ldr`, `.mpd`, `.dat`) as mesh bodies, a library part by number as a reference for fit checks (`solid` for an ordinary body), bodies as a `.dat` part. Library from `LDRAW_LIB` or `--ldraw-lib`; the online mirror only with `online: true`; CC BY credits in `credits` and saved with the bodies ([LDRAW.md](LDRAW.md)) |
 | `cad_import_lyl` | Import a layerling project (base64, `.lyl`/`.skf`) in one step: the current state's objects at their place as primitives, shape generators, solid/hole unions, assembly groups (bundles) and meshes; what does not carry over is listed in `output` ([LYL-IMPORT.md](LYL-IMPORT.md)) |
 | `cad_import_iges` | Import an IGES file (base64, `.igs`/`.iges`) as exact bodies: the clean-room IGES reader turns its solids into STEP for the kernel; stored like STEP bodies; what it leaves out is listed in `output` ([IGES-IMPORT.md](IGES-IMPORT.md)) |
 | `cad_list_commands` | Read-only list of the shared command vocabulary with typed arguments |
@@ -515,6 +516,7 @@ node apps/cli/crispcad.mjs call cad_code_help                  # no project: an 
 node apps/cli/crispcad.mjs render design.bcad review.png --views iso,top --size 512
 node apps/cli/crispcad.mjs stl design.bcad design.stl [--notes "…"] [--objects <id>,<id>]
 node apps/cli/crispcad.mjs 3mf design.bcad design.3mf [--objects <id>,<id>]
+node apps/cli/crispcad.mjs dat design.bcad design.dat     # LDraw part; import also reads .ldr, .mpd, .dat
 node apps/cli/crispcad.mjs obj design.bcad design.obj     # also writes design.mtl
 node apps/cli/crispcad.mjs import design.bcad scan.ply [--dry-run]  # .stl, .obj, .ply, .3mf as meshes; .step exact
 node apps/cli/crispcad.mjs drawing design.bcad sheet.dwg

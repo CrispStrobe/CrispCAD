@@ -10,6 +10,13 @@ retained. These files have no imports from Scratch or the LEGO simulation.
 The new solid model, worker, integration adapter and UI are independent code.
 No Layerling code/assets/translations are included.
 
+Adapted from ldraw-stl by its author:
+- packages/geometry/src/ldraw/ and apps/mcp/ldraw-library.mjs are adapted from
+  https://github.com/CrispStrobe/ldraw-stl at defa2e2 (published under MPL-2.0). Its sole author and
+  copyright holder, CrispStrobe, contributes the adaptation to CrispCAD under BSD-3-Clause.
+  No LDraw library file comes with this code; what users import from the LDraw.org Parts Library is
+  CC BY and keeps its credits (docs/LDRAW.md).
+
 Adapted kernelCAD source (MIT):
 - packages/geometry/src/analysis/meshBvh.ts, meshClosestPoint.ts, minWall.ts and
   fdmOrientation.ts

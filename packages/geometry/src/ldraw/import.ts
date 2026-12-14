@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// LDraw models (.ldr, .mpd, .dat) and library parts as a CrispCAD document fragment: one mesh body
+// per part (or per colour), in millimetres, Z up, standing on the workplane, with each body's
+// library credits as its provenance record. Shells that do not close come in as reference surfaces
+// and are reported; a model with missing files, unreadable numbers or past the limits is refused whole.
+//
+// Adapted from ldraw-stl (https://github.com/CrispStrobe/ldraw-stl, src/core/convert.mjs at defa2e2) by
+// its author, CrispStrobe, the sole copyright holder, who contributes this adaptation to CrispCAD
+// under BSD-3-Clause (ldraw-stl itself is published under MPL-2.0). See THIRD-PARTY-NOTICES.md and
+// docs/LDRAW.md.
+import {createDocument,identityTransform,newId,t} from '@brickwright/cad-core';
+import type {CadDocument,SolidNode,Vec3} from '@brickwright/cad-core';
+import {collectCredits,creditsText,isoDate,ldrawAsset} from './credits.js';
+import type {LdrawCredits} from './credits.js';
+import type {LdrawLibrary} from './library.js';
+import {bounds,buildShells,meshReport,toPrintSpace} from './mesh.js';
+import type {Shell} from './mesh.js';
+import {LdrawError,Resolver,colourInfo,flatten,normName,parseColours,refsOf,splitMpd} from './parse.js';
+
+export interface LdrawLimits {
+ readonly maxModelBytes:number;
+ /** LDraw files one import may read, each and all together. */
+ readonly maxFiles:number;readonly maxFileBytes:number;readonly maxTotalBytes:number;
+ readonly maxTriangles:number;
+ /** Part instances. */
+ readonly maxParts:number;
+}
+export const LDRAW_LIMITS_DESKTOP:LdrawLimits=Object.freeze({maxModelBytes:16*1048576,maxFiles:6000,maxFileBytes:8*1048576,maxTotalBytes:128*1048576,maxTriangles:1_500_000,maxParts:3000});
+export const LDRAW_LIMITS_TABLET:LdrawLimits=Object.freeze({maxModelBytes:4*1048576,maxFiles:2000,maxFileBytes:4*1048576,maxTotalBytes:32*1048576,maxTriangles:400_000,maxParts:600});
+/** Files the library (or the model's folder) does not have: nothing is imported. */
+export class LdrawMissingError extends LdrawError{
+ constructor(readonly missing:readonly string[],readonly hadLibrary:boolean){
+  const shown=missing.slice(0,12).join(', ')+(missing.length>12?', …':'');
+  super(hadLibrary?t`The LDraw library and the model do not have ${missing.length} needed files: ${shown}. Nothing was imported.`
+   :t`The model needs LDraw library files (${shown}), and no LDraw library is chosen. Nothing was imported.`);
+  this.name='LdrawMissingError';
+ }
+}
+export type LdrawInput={readonly name:string;readonly text:string}|{readonly part:string};
+export interface LdrawImportOptions {
+ readonly limits?:LdrawLimits;
+ /** One body per part (default) or per colour. */
+ readonly split?:'part'|'colour';
+ /** LDraw colour code for what the model leaves in the main colour (16). Parts: default 71, light bluish grey. */
+ readonly colour?:string;
+ /** Bodies as reference helpers: shown, never printed or exported. */
+ readonly reference?:boolean;
+ /** Middle of the underside (default 0, 0, 0). */
+ readonly at?:Vec3;
+ /** Companion files by name (sub-models beside the model). */
+ readonly local?:ReadonlyMap<string,string>;
+ readonly loadLocal?:(ref:string)=>Promise<string|null>;
+ /** Import date kept in the credits (YYYY-MM-DD, default today). */
+ readonly date?:string;
+}
+export interface LdrawImportReport {
+ readonly title:string;
+ readonly bodies:number;
+ /** Part instances in the model. */
+ readonly parts:number;
+ readonly triangles:number;
+ readonly sizeMm:readonly number[];
+ readonly holesCapped:number;
+ /** Shells that do not close, kept as reference surfaces. */
+ readonly surfaces:readonly {readonly name:string;readonly openEdges:number}[];
+ /** Parts with faces in several colours (the body has the one with the largest area). */
+ readonly multicoloured:number;
+ readonly uncertifiedFaces:number;
+ readonly library?:string;
+ readonly filesRead:number;
+ readonly credits:{readonly files:number;readonly authors:readonly string[];readonly licences:readonly string[];readonly unlicensed:readonly string[];readonly own:readonly string[]};
+}
+export interface LdrawImport {readonly fragment:CadDocument;readonly report:LdrawImportReport;
+ /** The full credits, per file, as a text file to keep with the mesh. */
+ readonly creditsText:string}
+
+const coloursOf=new WeakMap<LdrawLibrary,ReturnType<typeof parseColours>>();
+async function libraryColours(library:LdrawLibrary|undefined){
+ if(!library)return new Map() as ReturnType<typeof parseColours>;
+ let colours=coloursOf.get(library);
+ if(!colours)coloursOf.set(library,colours=library.has('ldconfig.ldr')?parseColours(await library.read('ldconfig.ldr')):new Map());
+ return colours;
+}
+const tidy=(name:string)=>name.replace(/[\u0000-\u001f\u007f]/g,' ').replace(/^[~_=|]+/,'').replace(/\s+/g,' ').trim();
+const round=(v:number)=>{const r=Math.round(v*1e4)/1e4;return r===0?0:r;};
+/** `3001`, `3001.dat` or `3001.DAT` as a library part name. */
+export function ldrawPartName(part:string):string{
+ const name=part.trim().replace(/\.dat$/i,'').toLowerCase();
+ if(!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(name))throw new LdrawError(t`${part.slice(0,80)} is not an LDraw part number (for example 3001 or 3062b).`);
+ return `${name}.dat`;
+}
+/** A model with the sub-models found beside it, as one multi-part (MPD) text: for hosts that pass a
+ * model on as one file. `beside` returns a neighbouring file's text, or null. */
+export async function packLdrawModel(name:string,text:string,beside:(ref:string)=>Promise<string|null>,maxFiles=256):Promise<string>{
+ const mpd=/^\s*0\s+FILE\s/m.test(text)?splitMpd(text):null,own=new Set(mpd?mpd.files.keys():[normName(name)]),added:string[]=[],seen=new Set<string>();
+ const queue=refsOf(text.split(/\r?\n/));
+ while(queue.length){
+  const ref=queue.pop()!,key=normName(ref);if(own.has(key)||seen.has(key))continue;seen.add(key);
+  const found=await beside(ref);if(found===null)continue;
+  if(added.length>=maxFiles)throw new LdrawError(t`The model uses more than ${maxFiles} files beside it.`);
+  // A neighbour that is an MPD itself counts with its first file.
+  const part=/^\s*0\s+FILE\s/m.test(found)?splitMpd(found):null,body=part?part.files.get(part.main!)!:found;
+  added.push(`0 FILE ${key}\n${body}\n0 NOFILE`);queue.push(...refsOf(body.split(/\r?\n/)));
+  if(part)for(const [k,v] of part.files)if(k!==part.main&&!own.has(k)&&!seen.has(k)){seen.add(k);added.push(`0 FILE ${k}\n${v}\n0 NOFILE`);queue.push(...refsOf(v.split(/\r?\n/)));}
+ }
+ return added.length?[mpd?text:`0 FILE ${normName(name)}\n${text}\n0 NOFILE`,...added].join('\n'):text;
+}
+const ROOT='__root__';
+
+/** Reads a model or a library part and builds its bodies; nothing is added to a session here. */
+export async function ldrawImport(library:LdrawLibrary|undefined,input:LdrawInput,options:LdrawImportOptions={}):Promise<LdrawImport>{
+ const limits=options.limits??LDRAW_LIMITS_DESKTOP,files=new Map([...options.local??[]].map(([k,v])=>[normName(k),v] as const));
+ const colour=options.colour??('part' in input?'71':'16');
+ if(!/^(?:\d{1,5}|0x2[0-9A-Fa-f]{6})$/.test(colour))throw new LdrawError(t`${colour} is not an LDraw colour code.`);
+ if(options.at&&!options.at.every(v=>Number.isFinite(v)&&Math.abs(v)<=1e5))throw new LdrawError(t('The position needs three numbers in millimetres.'));
+ let base:string,root:string;
+ if('part' in input){
+  root=ldrawPartName(input.part);base=root.replace(/\.dat$/,'');
+  if(!library)throw new LdrawMissingError([root],false);
+  if(!library.has('parts/'+root))throw new LdrawError(t`Part ${base} is not in the LDraw library (${library.label}).`);
+ }else{
+  if(new TextEncoder().encode(input.text).length>limits.maxModelBytes)throw new LdrawError(t`The LDraw model is larger than ${Math.floor(limits.maxModelBytes/1048576)} MiB.`);
+  if(input.text.includes('\u0000')||!/^\s*[0-5]\s/m.test(input.text))throw new LdrawError(t('This is not an LDraw file: no line starts with an LDraw line type (0 to 5).'));
+  base=tidy(input.name.replace(/^.*[\\/]/,'').replace(/\.(ldr|mpd|dat)$/i,''))||'LDraw';root=ROOT;
+  const mpd=/^\s*0\s+FILE\s/m.test(input.text)?splitMpd(input.text):null;
+  if(mpd)for(const [k,v] of mpd.files)files.set(k,v);
+  files.set(ROOT,mpd?mpd.files.get(mpd.main!)!:input.text);
+ }
+ const rootLines=[`1 ${colour} 0 0 0 1 0 0 0 1 0 0 0 1 ${root}`];
+ const resolver=new Resolver(library,{local:files,...(options.loadLocal?{loadLocal:options.loadLocal}:{}),limits});
+ await resolver.prefetch(rootLines);
+ const state={uncertified:0,missing:new Set<string>(),names:new Map([[0,base]]),instances:0};
+ const ldu=flatten(resolver,rootLines,state,limits);
+ if(state.missing.size)throw new LdrawMissingError([...state.missing],!!library);
+ if(!ldu.length)throw new LdrawError(t('The LDraw model has no surfaces.'));
+ const tris=toPrintSpace(ldu),box=bounds(tris),at=options.at??[0,0,0];
+ const shift=[at[0]-(box.min[0]+box.max[0])/2,at[1]-(box.min[1]+box.max[1])/2,at[2]-box.min[2]];
+ for(const {v} of tris)for(let i=0;i<9;i++)v[i]+=shift[i%3];
+ const shells=buildShells(tris,{names:state.names,base}).filter(s=>s.mesh.faces.length),colours=await libraryColours(library);
+ if(!shells.length)throw new LdrawError(t('The LDraw model has no surfaces.'));
+
+ // Credits: one record per distinct set of library files.
+ const used=(names:Iterable<string>)=>[...names].filter(n=>n!==ROOT).flatMap(n=>{const o=resolver.origin.get(n);return o?[{name:n,...o}]:[];});
+ const date=options.date??isoDate(),libraryDate=library?.date,texts=new Map([...resolver.origin.values()].filter(o=>o.source==='library').map(o=>[o.rel,o.text]));
+ const records=new Map<string,string>(),fragment=createDocument(base),provenance:NonNullable<CadDocument['provenance']>={version:1,records:[]};
+ const titleOf=(shell:Shell)=>tidy(resolver.origin.get(normName(shell.instance?shell.name:root))?.header.title??'');
+ const creditOf=new Map<string,string|null>();
+ const partFiles=new Set<string>();
+ for(const [instance,name] of state.names)if(instance)partFiles.add(normName(name));
+ const credit=(shell:Shell):string|null=>{
+  const ref=shell.instance?normName(shell.name):root,key=shell.instance?ref:'';
+  if(creditOf.has(key))return creditOf.get(key)!;
+  // Faces outside any part (instance 0) come from the model's own files and the primitives they use.
+  const credits=collectCredits(used(resolver.closure(ref,shell.instance?undefined:partFiles)));
+  const rel=resolver.origin.get(ref),asset=ldrawAsset(credits,{title:titleOf(shell)||base,...(rel?.source==='library'?{rel:rel.rel}:{})},r=>texts.get(r),{date,...(libraryDate?{libraryDate}:{})});
+  let id:string|null=null;
+  if(asset){const signature=`${asset.title}\n${credits.library.map(f=>f.rel).join('\n')}`;id=records.get(signature)??null;if(!id){id=newId();records.set(signature,id);provenance.records.push({id,asset,selectedFile:{...asset.original},modificationNotes:asset.modificationNotes});}}
+  creditOf.set(key,id);return id;
+ };
+
+ const names=new Set<string>(),surfaces:{name:string;openEdges:number}[]=[];
+ const add=(shells:readonly Shell[],title:string,code:string,surface:boolean)=>{
+  let name=title.slice(0,150)||base;for(let n=2;names.has(name);n++)name=`${title.slice(0,140)} ${n}`;names.add(name);
+  const verts:number[][]=[],indices:number[]=[];
+  for(const {mesh} of shells){const offset=verts.length;for(const v of mesh.verts)verts.push(v);for(const [a,b,c] of mesh.faces)indices.push(a+offset,b+offset,c+offset);}
+  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+  for(const v of verts)for(let i=0;i<3;i++){min[i]=Math.min(min[i],v[i]);max[i]=Math.max(max[i],v[i]);}
+  const centre=min.map((v,i)=>round((v+max[i])/2)) as Vec3,id=newId(),refs=[...new Set(shells.map(credit).filter((r):r is string=>r!==null))];
+  fragment.nodes[id]={id,kind:'mesh',name,color:`#${colourInfo(colours,code).hex.toLowerCase()}`,transform:{...identityTransform(),position:centre},
+   positions:verts.flatMap(v=>v.map((x,i)=>round(x-centre[i]))),indices,...(surface?{surface:true as const}:{}),...(surface||options.reference?{reference:true}:{}),...(refs.length?{provenance:refs}:{})} as SolidNode;
+  fragment.roots.push(id);
+  if(surface){surfaces.push({name,openEdges:shells.reduce((n,s)=>n+s.report.boundaryEdges+s.report.nonManifoldEdges,0)});fragment.version=30;}
+ };
+ const closed=(s:Shell)=>s.report.watertight&&meshReport({...s.mesh,verts:s.mesh.verts.map(v=>v.map(round))}).watertight;
+ const label=(s:Shell)=>{const title=titleOf(s),part=s.instance?s.name.replace(/^.*[\\/]/,'').replace(/\.(dat|ldr)$/i,''):'';return title&&part?`${title} (${part})`:part||base;};
+ if(options.split==='colour'){
+  const groups=new Map<string,Shell[]>();
+  for(const s of shells)if(closed(s)){const g=groups.get(s.colour);if(g)g.push(s);else groups.set(s.colour,[s]);}
+  for(const [code,group] of groups)add(group,`${base} ${colourInfo(colours,code).name.replace(/_/g,' ')}`,code,false);
+  for(const s of shells)if(!closed(s))add([s],label(s),s.colour,true);
+ }else for(const s of shells)add([s],label(s),s.colour,!closed(s));
+ if(provenance.records.length){fragment.provenance=provenance;if(fragment.version<5)fragment.version=5;}
+
+ const credits:LdrawCredits=collectCredits(used(resolver.origin.keys()));
+ const report:LdrawImportReport={title:base,bodies:fragment.roots.length,parts:state.instances,triangles:shells.reduce((n,s)=>n+s.mesh.faces.length,0),sizeMm:box.size.map(x=>+x.toFixed(2)),
+  holesCapped:shells.reduce((n,s)=>n+s.holes.capped,0),surfaces,multicoloured:shells.filter(s=>new Set(s.mesh.faces.map(f=>f[3])).size>1).length,uncertifiedFaces:state.uncertified,
+  ...(library?{library:library.label}:{}),filesRead:resolver.fetched,
+  credits:{files:credits.library.length,authors:credits.authors,licences:credits.licenses,unlicensed:credits.unlicensed,own:credits.local.map(f=>f.name)}};
+ return {fragment,report,creditsText:creditsText(credits,{title:base,...(libraryDate?{libraryDate}:{})})};
+}
+
+/** The report as the terminal, the status line and MCP show it. */
+export function formatLdrawReport(r:LdrawImportReport):string{
+ const some=(names:readonly string[],max=8)=>names.slice(0,max).join(', ')+(names.length>max?', …':'');
+ return [t`Imported ${r.title} (LDraw): ${r.bodies} bodies from ${r.parts} parts, ${r.triangles} triangles, ${r.sizeMm.join(' × ')} mm.`,
+  ...(r.surfaces.length?[t`${r.surfaces.length} parts do not close and came in as reference surfaces (shown, not printed or exported): ${some(r.surfaces.map(s=>s.name))}.`]:[]),
+  ...(r.multicoloured?[t`${r.multicoloured} parts have several colours; each body has the one with the largest area.`]:[]),
+  ...(r.uncertifiedFaces?[t`${r.uncertifiedFaces} faces came from files without BFC certification (winding as authored).`]:[]),
+  ...(r.library&&r.filesRead?[t`Library: ${r.library}, ${r.filesRead} files read.`]:[]),
+  ...(r.credits.files?[t`Credits: ${r.credits.files} files of the LDraw.org Parts Library (${r.credits.licences.join(', ')}) by ${some(r.credits.authors,12)}. Keep the credits with the mesh when you share it; they are saved with the bodies.`]:[]),
+  ...(r.credits.unlicensed.length?[t`Without a CC BY 4.0 licence line, so no credits were saved with their bodies: ${some(r.credits.unlicensed)}. Check their licence before sharing.`]:[])].join('\n');
+}

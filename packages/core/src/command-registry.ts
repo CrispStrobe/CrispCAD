@@ -12,6 +12,8 @@ import {identityTransform,newId} from './document.js';
 import type {CadDocument,Vec3} from './document.js';
 import {t} from './i18n.js';
 import type {CadSession} from './session.js';
+import {parseLdrawCommand,runLdrawCommand} from './ldraw-commands.js';
+import type {LdrawHost} from './ldraw-commands.js';
 import {commandArguments,commandNumber,commandTokens,parseCommandPoint} from './command-arguments.js';
 import {EXACT_FEATURE_COMMANDS,formatExactResult,parseExactCommand,parseExactFeatureCommand,parseImportCommand,parseRecomputeCommand,recomputeExactFeatures,runExactFeatureCommand,runStepImport,runIgesImport} from './exact-commands.js';
 import type {ExactCommandFile,ExactCommandHost,ExactKernelReport} from './exact-commands.js';
@@ -103,8 +105,9 @@ const drafting:readonly Draft[]=[
  {name:'select',aliases:['sel'],description:'Select bodies by ID or exact name',usage:'select [all|none|"name"|id ...]',category:'selection',editsModel:false,arguments:[arg('targets','bodies',{optional:true,repeated:true})],headless:true},
  {name:'code',aliases:['script'],description:'Open the persistent code workspace',usage:'code',category:'panel',editsModel:false,arguments:[]},
  {name:'apply',aliases:[],description:'Replay a recorded model edit',usage:'apply <recorded JSON>',category:'replay',editsModel:true,arguments:[arg('record','json')],headless:true},
- {name:'export',aliases:[],description:'Export geometry',usage:'export [step [all|"name"|id ...]]',category:'exchange',editsModel:false,arguments:[arg('format','keyword',{optional:true,values:['step']}),arg('targets','bodies',{optional:true,repeated:true})],headless:true,kernel:'exact'},
- {name:'import',aliases:[],description:'Import a STEP or IGES file as exact bodies with the B-rep kernel, or a layerling project',usage:'import step|iges|lyl [file]',category:'exchange',editsModel:true,arguments:[arg('format','keyword',{values:['step','iges','lyl']}),arg('file','file',{optional:true})],headless:true,kernel:'exact'},
+ {name:'export',aliases:[],description:'Export geometry',usage:'export [step|ldraw [all|"name"|id ...]]',category:'exchange',editsModel:false,arguments:[arg('format','keyword',{optional:true,values:['step','ldraw']}),arg('targets','bodies',{optional:true,repeated:true})],headless:true,kernel:'exact'},
+ {name:'import',aliases:[],description:'Import a STEP or IGES file as exact bodies with the B-rep kernel, a layerling project or an LDraw model',usage:'import step|iges|lyl|ldraw [file]',category:'exchange',editsModel:true,arguments:[arg('format','keyword',{values:['step','iges','lyl','ldraw']}),arg('file','file',{optional:true})],headless:true,kernel:'exact'},
+ {name:'ldraw',aliases:[],description:'Insert an LDraw library part by number (for example 3001) as a reference body for fit checks',usage:'ldraw part <number> [--colour <code>] [--at X,Y,Z] [--solid] [--online]',category:'exchange',editsModel:true,arguments:[arg('action','keyword',{values:['part']}),arg('part','keyword')],headless:true},
  {name:'measure',aliases:[],description:'Measure volume, area and bounds exactly with the B-rep kernel',usage:'measure exact [all|"name"|id ...]',category:'analysis',editsModel:false,arguments:[arg('mode','keyword',{values:['exact']}),arg('targets','bodies',{optional:true,repeated:true})],headless:true,kernel:'exact'},
  {name:'check',aliases:['dfm'],description:'Check bodies for manufacturing (FDM, CNC milling, laser-cut sheet, injection moulding, bent sheet metal) on the exact B-rep where they have one; read-only',usage:'check fdm|cnc|laser|molding|sheet-metal [all|"name"|id ...] [--tool <mm>] [--axes +z,+x] [--depth-ratio <n>] [--dogbones] [--pull +z] [--draft <deg>] [--min-wall <mm>] [--max-wall <mm>] [--variation <fraction>] [--nozzle <mm>] [--min-hole <mm>] [--min-radius <mm>] [--max-radius <mm>] [--edge-break none|external|internal|all] [--bend-ratio <n>] [--flange <n>] [--mesh]',category:'analysis',editsModel:false,arguments:[arg('process','keyword',{values:['fdm','cnc','laser','molding']}),arg('targets','bodies',{optional:true,repeated:true})],headless:true},
  {name:'faces',aliases:[],description:'List the exact faces of bodies with their stable names, optionally of one surface kind or nearest a point; read-only',usage:'faces [all|"name"|id ...] [--kind plane|cylinder|cone|sphere|torus|…] [--near X,Y,Z]',category:'analysis',editsModel:false,arguments:[arg('targets','bodies',{optional:true,repeated:true}),arg('kind','keyword',{optional:true,values:['--kind']}),arg('near','keyword',{optional:true,values:['--near']})],headless:true,kernel:'exact'},
@@ -446,6 +449,8 @@ export interface CommandRunnerOptions {
  /** Reads a layerling project (.lyl) for `import lyl <file>`: the fragment to insert and the
   * report (the geometry package's lylImport; core does not read ZIP files). */
  lyl?:(file:{name:string;bytes:Uint8Array})=>{fragment:CadDocument;output:string};
+ /** Serves `import ldraw`, `ldraw part` and `export ldraw` (the geometry package's ldraw module). */
+ ldraw?:LdrawHost;
  signal?:AbortSignal;
 }
 export const COMMAND_LINE_LIMIT=256*1024;
@@ -483,6 +488,16 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
    const before=session.state.revision,record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;
    const done=parsed?await runExactFeatureCommand(session,options.exact,parsed,{signal:options.signal,record}):await recomputeExactFeatures(session,options.exact,recompute!.features,{signal:options.signal,record,invocation:recompute!.invocation});
    return {command:spec.name,invocation:done.invocation,output:done.output,edited:session.state.revision!==before,...(done.kernel?{kernel:done.kernel}:{})};
+  }
+  const ldraw=spec.name==='ldraw'||spec.name==='import'||spec.name==='export'?parseLdrawCommand(session,spec.name,tail):undefined;
+  if(ldraw){
+   if(ldraw.kind==='model'){
+    if(!ldraw.file)throw new Error(t('Usage: import ldraw [file] [--by-colour] [--online].'));
+    if(!options.readFile)throw new Error(t('import ldraw needs a host that can read files: use File › Import LDraw model in the editor, cad_import_ldraw over MCP, or the CLI.'));
+   }
+   const before=session.state.revision,record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;
+   const done=await runLdrawCommand(session,options.ldraw,ldraw,{signal:options.signal,record,...(ldraw.kind==='model'?{file:await options.readFile!(ldraw.file!)}:{})});
+   return {command:spec.name,invocation:ldraw.invocation,output:done.output,edited:session.state.revision!==before,...(done.file?{file:done.file}:{})};
   }
   if(spec.name==='import'){
    const {format,file}=parseImportCommand(tail),iges=format==='iges';
@@ -586,6 +601,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
  }
  function run(raw:string):CommandRunResult{
   const {text,spec,tail}=parse(raw);
+  if(spec.name==='ldraw'||spec.name==='export'&&/^\s*ldraw\b/i.test(tail))throw new Error(t`${spec.name} reads the model asynchronously; run it with runAsync.`);
   if(spec.name==='check')throw new Error(t('check runs the manufacturing check; run it in a host that provides it.'));
   if(spec.name==='materials')throw new Error(t('materials measures the evaluated bodies; run it in a host that provides it.'));
   if(spec.name==='section')throw new Error(t('section cuts the evaluated bodies; run it in a host that provides it.'));

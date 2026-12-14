@@ -7,8 +7,6 @@ export const messages:Record<string,string>={
  'Import layerling project…':'layerling-Projekt importieren…',
  'A layerling design (.lyl) with its shapes, groups, colours and imported meshes':'Ein layerling-Entwurf (.lyl) mit seinen Formen, Gruppen, Farben und importierten Netzen',
  'Import layerling project accepts .lyl and .skf files.':'layerling-Projekt importieren nimmt .lyl- und .skf-Dateien an.',
- 'Import a STEP or IGES file as exact bodies with the B-rep kernel, or a layerling project':'Eine STEP- oder IGES-Datei mit dem B-Rep-Kern als exakte Körper importieren, oder ein layerling-Projekt',
- 'Usage: import step|iges|lyl [file].':'Verwendung: import step|iges|lyl [Datei].',
  'Usage: import lyl <file>.':'Verwendung: import lyl <Datei>.',
  'import lyl needs a host that can read files: use File › Import layerling project in the editor, cad_import_lyl over MCP, or the CLI.':'import lyl braucht eine Umgebung, die Dateien lesen kann: Datei › layerling-Projekt importieren im Editor, cad_import_lyl über MCP oder die CLI.',
  'This host cannot read layerling projects.':'Diese Umgebung kann keine layerling-Projekte lesen.',

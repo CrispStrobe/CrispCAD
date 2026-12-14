@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
+import {parseLdrawCommand,runLdrawCommand} from '@brickwright/cad-core';
+import type {LdrawHost} from '@brickwright/cad-core';
 import {runParameterSweepCommand,runRevisionDiffCommand,ASSEMBLY_COMMANDS,DRAWING_GDT_COMMANDS,parseAssemblyCommand,parseDrawingGdtCommand,commandHelp,commandRegistry,commandScriptLines,runCommandScript,createCommandJournal,EXACT_FEATURE_COMMANDS,findCommandSpec,formatExactResult,interactiveCommandNames,listModel,parseUpgradeLofts,parseExactCommand,parseExactFeatureCommand,parseImportCommand,parseRecomputeCommand,prepareCommand,fastenerTable,parseFastenCommand,parseHoleCommand,parsePartCommand,recomputeExactFeatures,runExactFeatureCommand,runStepImport,runIgesImport,t,formatManufacturingReport,parseManufacturingCommand,parseSplitCommand,parseMaterialsCommand,formatMaterialsReport,parseSurfaceBlendCommand,formatSurfaceBlendReport,parseStepEvidenceCommand,parseSectionProbeCommand,formatSectionProbeReport,EDIT_COMMANDS,parseEditCommand,parseFacesCommand,runFaceListing} from '@brickwright/cad-core';
 import type {EditCommandName,GeneratorRecipe,CadSession,Vec3,SessionCommandRecord,CommandSpec,CommandStep,CommandValue,PreparedCommand,JournalExportFormat,ExactCommandHost,ExactCommandFile,ManufacturingHost,MaterialsHost,SurfaceBlendHost,AssemblyHost,DrawingGdtHost,SectionProbeHost,DesignMeasureHost} from '@brickwright/cad-core';
 import type {CadCommand} from './index.js';
@@ -43,6 +45,10 @@ export type TerminalOptions={executeEditorCommand:(command:CadCommand)=>void|Pro
  pickIgesFile?:()=>Promise<{name:string;bytes:Uint8Array}|undefined>;
  /** `import lyl`: choose and import a layerling project; its report, or undefined when cancelled. */
  importLyl?:()=>Promise<string|undefined>;
+ /** Serves `import ldraw`, `ldraw part` and `export ldraw`. */
+ ldraw?:LdrawHost;
+ /** `import ldraw`: choose an LDraw model (.ldr, .mpd, .dat). */
+ pickLdrawFile?:()=>Promise<{name:string;bytes:Uint8Array}|undefined>;
  /** Called after `import step` added bodies, e.g. to frame them. */
  afterStepImport?:(ids:readonly string[])=>void|Promise<void>};
 /** Terminal help/completion order comes from the shared command registry. */
@@ -314,6 +320,23 @@ export function createTerminalController(session:CadSession,options:TerminalOpti
     append('output',parsed.settings.exact?t('Checking on the exact kernel…'):t('Checking…'));
     const report=await options.manufacturing.check(session.state.document,{bodies:parsed.bodies,settings:parsed.settings});
     append('output',formatManufacturingReport(report));
+    return;
+   }
+   const ldraw=name==='ldraw'&&tail.trim()||name==='import'||name==='export'?parseLdrawCommand(session,name,tail):undefined;
+   if(name==='ldraw'&&!ldraw){await options.executeEditorCommand('ldraw-part');return;}
+   if(ldraw){
+    let file:{name:string;bytes:Uint8Array}|undefined;
+    if(ldraw.kind==='model'){
+     if(ldraw.file)throw new Error(t('In the editor, type import ldraw and choose the file.'));
+     if(!options.pickLdrawFile)throw new Error(t('This host cannot open files.'));
+     file=await options.pickLdrawFile();
+     if(!file){append('output',t('Import cancelled.'));return;}
+    }
+    append('output',ldraw.kind==='export'?t('Writing the LDraw part…'):t('Reading the LDraw files…'));
+    const done=await runLdrawCommand(session,options.ldraw,ldraw,{...(file?{file}:{}),record:(line,commit)=>journal.withInvocation(line,commit)});
+    append('output',done.output);
+    if(done.file){if(!options.saveFile)throw new Error(t('This host has not provided file export'));await options.saveFile(done.file);}
+    else await options.afterStepImport?.(done.ids);
     return;
    }
    if(name==='import'){

@@ -337,7 +337,7 @@ export async function editExactFeatureWithKernel(session:CadSession,host:ExactCo
  * editor's picker). */
 export function parseImportCommand(tail:string):{format:'step'|'iges'|'lyl';file?:string}{
  const tokens=commandTokens(tail),format=tokens[0]?.value.toLowerCase();
- if(!tokens.length||tokens[0].quoted||format!=='step'&&format!=='iges'&&format!=='lyl'||tokens.length>2)throw new Error(t('Usage: import step|iges|lyl [file].'));
+ if(!tokens.length||tokens[0].quoted||format!=='step'&&format!=='iges'&&format!=='lyl'||tokens.length>2)throw new Error(t('Usage: import step|iges|lyl|ldraw [file].'));
  return {format,...(tokens[1]?{file:tokens[1].value}:{})};
 }
 

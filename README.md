@@ -27,6 +27,8 @@ CrispCAD is used in our **Brickwright** App. See the `@brickwright/cad-*` packag
   [Curved shapes and vessels](docs/CURVED-SHAPES.md) retain their profiles, walls,
   floors and seats. [Transitions and sliding profiles](docs/RETAINED-TRANSITIONS.md)
   add editable tube bends, rectangular ducts and dovetail face clearance.
+- [LDraw](docs/LDRAW.md): import models (`.ldr`, `.mpd`, `.dat`), insert library parts by number as
+  references for fit checks, export bodies as `.dat` parts. CC BY credits stay with the bodies.
 - Editable screw/thread generators with seven conventional point styles, including
   cup, dog and tapered ends, plus headless and wood-screw presets.
   [Optional thread redesign](docs/SCREW-REDESIGN.md) after resizing keeps pitch

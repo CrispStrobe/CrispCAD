@@ -32,3 +32,4 @@ export type {ImportedMeshBody,MeshImportFormat} from './mesh-formats.js';
 export {probeSections,sectionFrame} from './analysis/section-probe.js';
 export {measureDesign} from './analysis/design-measure.js';
 export * from './lyl/index.js';
+export * from './ldraw/index.js';
