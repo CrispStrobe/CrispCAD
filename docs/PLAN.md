@@ -96,9 +96,9 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 
 | Order | Task | State (2026-12-14) |
 |---|---|---|
-| 1 | P1 BrickWright: #2789, then #2786 | in CI |
+| 1 | P1 BrickWright: #2789, then #2786 with a newer pin | #2789 in CI, #2786 on hold |
 | 2 | P12.0 shared tool base in the editor | in work |
-| 3 | P9 labelled faces and queries, then splines | in work |
+| 3 | P9 labelled faces and queries, then splines | first part done (fc311ac), splines in work |
 | 4 | P12a sheet metal, basics | in work |
 | 5 | P12b surfaces, basics | approved |
 | 6 | P12c sheet metal, complete | approved |
@@ -138,9 +138,12 @@ reason. **Done when** both suites pass on one commit (or every failure is listed
 and that commit is named in this file.
 
 **P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).**
-State: #2789 (SDK commit in the address of `sdk.js` and `manifold.wasm`, so the first visit after an update works) merges first, then
-#2786 (pin 0f57f95). "Connect to an agent…" stays in BrickWright's File menu (owner, 2026-12-14). **Next pin after #2786** brings the
-Model source fix (0f57f95 refuses edits in version-59 projects while Model source is on), draft, the tool base and sheet metal.
+State: #2789 (SDK commit in the address of `sdk.js` and `manifold.wasm`, so the first visit after an update works) merges first.
+**#2786 must not merge with pin 0f57f95** (document version 59). Two faults are fixed after it: edits are refused in version-59 projects
+while Model source is on (8f80179), and a copied fillet or chamfer whose edge is told apart by its ends cannot be rebuilt, which stays in the
+saved file until the edge is chosen again (fc311ac). Move the pin to a commit that has both, the tool base, and a full test pass (P0).
+"Connect to an agent…" stays in BrickWright's File menu (owner, 2026-12-14). BrickWright `main` fails browser gates of its own since
+#2759 (light2, lightartwork, robotbench2 in run 49360772353): repaired separately, compare against them.
 Branch `chore/cad-sdk-<sha>` from BrickWright `main`, one PR. Lessons from #2663:
 - The pin must also update `scripts/gen-cad-browser-dwg-fixture.mjs` and
   `test/fixtures/cad/browser/provenance.json` whenever the DWG worker's hashed file name changes
