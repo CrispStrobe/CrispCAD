@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import 'fake-indexeddb/auto';
 import {expect,it} from 'vitest';
-import {createCadSession,generateModelSource,compileModelSource,updateModelSource,validateDocument,modelSourceEntityAt,modelSourceEntityRange,defaultCodeProgram} from '@brickwright/cad-core';
+import {createCadSession,generateModelSource,compileModelSource,updateModelSource,validateDocument,modelSourceEntityAt,modelSourceEntityRange,defaultCodeProgram,LATEST_DOCUMENT_VERSION} from '@brickwright/cad-core';
 const base=()=>{const session=createCadSession();const id=session.add({kind:'box',size:[10,20,30]});return {session,id};};
 it('round-trips retained features, formula bindings, embedded native source and metadata',()=>{
  const {session,id}=base();session.setParametric({version:1,parameters:{width:{unit:'mm',expression:'40'}},bindings:[{nodeId:id,property:'width',expression:'width'}]});session.addSketchExtrusion({kind:'rectangle',id:'profile',width:'width',depth:10},{distance:'width/2'});session.addCode(defaultCodeProgram());
@@ -73,4 +73,12 @@ it('keeps mesh buffers in the project and retains attribution across the v6 sour
 it('refuses opaque legacy-field upgrades and source operations that consume reference helpers',()=>{
  const {session,id}=base(),legacy:any=structuredClone(session.state.document);legacy.modelSource={privateLegacyField:'keep'};const old=createCadSession(legacy);expect(()=>old.enableModelSource()).toThrow('Legacy');expect(old.state.document).toEqual(legacy);
  const source=session.modelSource.replace('roots([',`box("helper", {size:[1,1,1],reference:true});\ncombine("combined",{operation:"union",inputs:["${id}","helper"]});\nroots([`).replace(`roots(["${id}"]);`,'roots(["combined"]);');expect(()=>session.prepareModelSource(source)).toThrow('Reference helpers');
+});
+it('keeps working in a project of the newest document version',()=>{
+ const start=base(),saved=structuredClone(start.session.state.document) as any;saved.version=LATEST_DOCUMENT_VERSION;
+ const session=createCadSession(validateDocument(saved));session.enableModelSource();
+ session.update(start.id,{size:[40,20,30]});expect(session.modelSource).toContain('size: [40, 20, 30]');expect(session.state.document.version).toBe(LATEST_DOCUMENT_VERSION);
+ const edited=session.prepareModelSource(session.modelSource.replace('size: [40, 20, 30]','size: [60, 20, 30]'));session.applyPreparedModelSource(edited);
+ expect((session.state.document.nodes[start.id] as any).size[0]).toBe(60);
+ const future=structuredClone(saved);future.version=LATEST_DOCUMENT_VERSION+1;expect(()=>validateDocument(future)).toThrow();
 });
