@@ -10,6 +10,7 @@ parts grip depends on your printer, so print the three coupons before the case.
 | `base.cadcode` | Walls with 51 Technic pin holes on all four sides, studs on top, sockets underneath |
 | `lid.cadcode` | Openings for all GPIO, power and analog pins, both ICSP headers, reset, USB and power |
 | `coupon-studs`, `coupon-pins`, `coupon-sockets` | Find the diameters that suit your printer |
+| `drawing.txt` | Commands that draw the base with its main dimensions |
 | `reference.mjs` | Simplified UNO R3 for the fit checks |
 | `build.mjs` | Builds STL, 3MF, projects and views, and runs the checks |
 
@@ -17,6 +18,19 @@ parts grip depends on your printer, so print the three coupons before the case.
 npm run build:packages
 node examples/uno-r3-lego-case/build.mjs --out /path/to/folder   # --check only tests the fit
 ```
+
+## Drawing
+
+`drawing.txt` makes an A4 sheet of the base at 1:1 with the overall size, the board posts, the pin
+holes' pitch, bore and recess. It needs a project whose body is called `base`:
+
+```sh
+node apps/cli/crispcad.mjs run case.bcad "$(cat examples/uno-r3-lego-case/drawing.txt)"
+node apps/cli/crispcad.mjs drawing case.bcad base.pdf --sheet base-sheet
+```
+
+Change a parameter that moves a dimensioned edge or hole, and its dimension is reported as
+unavailable instead of showing another one.
 
 ## Assembly
 

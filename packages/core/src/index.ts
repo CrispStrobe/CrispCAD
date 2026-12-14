@@ -73,6 +73,7 @@ export type {CadBlocksProgram,BlockStmt,BlockExpr,BlockParam,BlockShapeKind,Bloc
 export * from './drawing-sheet.js';
 export * from './drawing-gdt-commands.js';
 export * from './drawing-sheet-commands.js';
+export * from './drawing-assembly-anchors.js';
 export * from './section-probe.js';
 export * from './parameter-sweep.js';
 export * from './revision-diff.js';

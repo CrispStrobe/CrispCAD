@@ -8,7 +8,11 @@
 //   drawing set "sheet" [options]                change a saved sheet
 //   drawing remove "sheet"
 //   drawing anchors "sheet"                      the dimension anchors of a part sheet
+//   drawing anchors "sheet" [body <body>] [view top|front|right] [kind edge|circle] [near X,Y[,Z]] [limit <n>]
+//                                                the visible edges and circles of an assembly sheet
 //   drawing dimension "sheet" <kind> <from> [<to>] at X,Y
+//                                                on an assembly sheet: linear-x|linear-y between two edges or circle
+//                                                centres, aligned <edge> (its length), diameter|radius|arc-length <circle>
 //   drawing dimension "sheet" ordinate|baseline x|y <origin> <anchor> [<anchor>…] at X,Y   a dimension set (version 55)
 //   drawing dimension "sheet" delete <number|id>  | delete set <number>
 //
@@ -29,7 +33,9 @@ import type {CadDocument} from './document.js';
 import {newId} from './document.js';
 import {assemblySectionJogLimit,drawingAnnotationLimit,drawingAssemblyAvailable,drawingDimensionSetAnchorLimit,drawingDimensionSetKinds,drawingDimensionSetLimit,drawingScales,drawingSourceFor,drawingTitleBlockLimits,
  isAssemblyDrawingSource,resolveDrawingSource,validDrawingPosition} from './drawing-sheet.js';
-import type {DrawingAnnotation,DrawingDimensionKind,DrawingDimensionSet,DrawingDimensionSetKind,DrawingInputs,DrawingScale,DrawingSectionJog,DrawingSheet,DrawingTitleBlock} from './drawing-sheet.js';
+import {anchorWithBodyId,drawingAnchorListLimit,drawingAnchorListMaximum,drawingCurveSourceId,drawingDistanceAnchorId,drawingEdgeAnchorId,drawingViewWords,filterDrawingAnchors,findDrawingAssemblyAnchor} from './drawing-assembly-anchors.js';
+import type {DrawingAnchorFilter,DrawingAssemblyAnchor,DrawingViewIndex} from './drawing-assembly-anchors.js';
+import type {AssemblyCurveDimension,AssemblyDistanceDimension,AssemblyEdgeDimension,DrawingAnnotation,DrawingDimensionKind,DrawingDimensionSet,DrawingDimensionSetKind,DrawingInputs,DrawingScale,DrawingSectionJog,DrawingSheet,DrawingTitleBlock} from './drawing-sheet.js';
 import type {FeatureScalar} from './features.js';
 import type {DrawingGdtCommand,DrawingGdtHost} from './drawing-gdt-commands.js';
 
@@ -39,11 +45,15 @@ export interface DrawingSheetLayout {
  anchors:{id:string;label:string;radius?:number;arc?:boolean}[];
  /** Saved dimensions whose anchors are unavailable (the dialog marks them; exports are blocked). */
  annotationIssues:string[];
+ /** Assembly sheets: the visible edges, circles and arcs the dialog lets a user tap. */
+ assemblyAnchors?:DrawingAssemblyAnchor[];
 }
 
 const dimensionKinds:readonly DrawingDimensionKind[]=['linear-x','linear-y','aligned','diameter','radius','arc-length'];
 const titleBlockWords={number:'number',revision:'revision','drawn-by':'drawnBy'} as const;
 const quote=(value:string)=>/^[A-Za-z0-9_.:+-]+$/.test(value)?value:'"'+value.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
+/** Edge and circle ids hold coordinates (never at an end), which need no quotes. */
+const anchorWord=(value:string)=>/^(edge|circle|arc):[A-Za-z0-9_.:,-]*[A-Za-z0-9]$/.test(value)?value:quote(value);
 const num=(value:number)=>String(+value.toFixed(6));
 const scalarText=(value:FeatureScalar)=>typeof value==='number'?num(value):quote(value);
 
@@ -55,7 +65,8 @@ interface SheetForm {
  assembly:boolean; featureId?:string;
  partsList:boolean; exact:boolean; auto:boolean; explode?:{view:string;factor:number};
  annotations:DrawingAnnotation[]; dimensionSets:DrawingDimensionSet[];
- rest:Pick<DrawingInputs,'edgeDimensions'|'curveDimensions'|'datums'|'tolerances'>;
+ edges:AssemblyEdgeDimension[]; curves:AssemblyCurveDimension[]; distances:AssemblyDistanceDimension[];
+ rest:Pick<DrawingInputs,'datums'|'tolerances'>;
 }
 
 function formOf(sheet:DrawingSheet):SheetForm{
@@ -65,7 +76,8 @@ function formOf(sheet:DrawingSheet):SheetForm{
   assembly:isAssemblyDrawingSource(sheet.source),...(isAssemblyDrawingSource(sheet.source)?{}:{featureId:sheet.source.featureId}),
   partsList:!!sheet.partsList,exact:!!sheet.exactEdges,auto:!!sheet.autoDimensions,...(sheet.explode?{explode:{...sheet.explode}}:{}),
   annotations:structuredClone(sheet.annotations??[]),dimensionSets:structuredClone(sheet.dimensionSets??[]),
-  rest:structuredClone({edgeDimensions:sheet.edgeDimensions,curveDimensions:sheet.curveDimensions,datums:sheet.datums,tolerances:sheet.tolerances})};
+  edges:structuredClone(sheet.edgeDimensions??[]),curves:structuredClone(sheet.curveDimensions??[]),distances:structuredClone(sheet.distanceDimensions??[]),
+  rest:structuredClone({datums:sheet.datums,tolerances:sheet.tolerances})};
 }
 
 /** The dialog's read(): the saved sheet, field by field as its Save writes it. */
@@ -78,14 +90,14 @@ function inputsOf(doc:CadDocument,form:SheetForm):DrawingInputs{
  const [jog,...additionalJogs]=form.section?.jogs??[];
  const cuttingPlane=form.section?{section:{axis:form.section.axis,position:form.section.position,
   ...(jog?{jog:{at:jog.at,position:jog.position}}:{}),...(additionalJogs.length?{additionalJogs:additionalJogs.map(item=>({at:item.at,position:item.position}))}:{})}}:{};
- const {edgeDimensions,curveDimensions,datums,tolerances}=form.rest;
+ const {edges,curves,distances,rest:{datums,tolerances}}=form;
  if(form.assembly){
   if(!drawingAssemblyAvailable(doc))throw new Error(t('Add a solid body to draw the assembly.'));
   const exactChoice=form.exact?{exactEdges:true as const,...(form.auto?{autoDimensions:true as const}:{})}:{};
   if((datums?.length||tolerances?.length)&&!form.exact)throw new Error(t('Datums and tolerances attach to exact faces and edges. Turn on Exact edges (B-rep), or remove them.'));
   return {...settings,source:{kind:'assembly'},...cuttingPlane,...(form.partsList?{partsList:true}:{}),...exactChoice,
    ...(form.explode?{explode:{view:form.explode.view,factor:form.explode.factor}}:{}),
-   ...(edgeDimensions?.length?{edgeDimensions}:{}),...(curveDimensions?.length?{curveDimensions}:{}),
+   ...(edges.length?{edgeDimensions:edges}:{}),...(curves.length?{curveDimensions:curves}:{}),...(distances.length?{distanceDimensions:distances}:{}),
    ...(datums?.length?{datums}:{}),...(tolerances?.length?{tolerances}:{})};
  }
  const ref=form.featureId?drawingSourceFor(doc,form.featureId):undefined;
@@ -122,6 +134,12 @@ function sheetSource(doc:CadDocument,sheet:DrawingInputs){
  const node=doc.nodes[sheet.source.featureId],sketch=doc.sketches?.[sheet.source.sketchId];
  return node&&sketch?t`Sketch extrusion · ${sketch.name} · ${node.name}`:t('Unavailable drawing source');
 }
+/** An assembly sheet's dimensions in the dialog's order: edge lengths, curves, distances. */
+function assemblyDimensions(sheet:Pick<DrawingInputs,'edgeDimensions'|'curveDimensions'|'distanceDimensions'>):{id:string;text:string;at:[number,number]}[]{
+ return [...(sheet.edgeDimensions??[]).map(item=>({id:item.id,at:item.at,text:`aligned ${drawingEdgeAnchorId(item.bodyId,item.view,item.endpoints)}`})),
+  ...(sheet.curveDimensions??[]).map(item=>({id:item.id,at:item.at as [number,number],text:`${item.kind} ${drawingCurveSourceId(item.bodyId,item.view,item.source)}`})),
+  ...(sheet.distanceDimensions??[]).map(item=>({id:item.id,at:item.at,text:`linear-${item.axis} ${drawingDistanceAnchorId(item.from,item.view)} ${drawingDistanceAnchorId(item.to,item.view)}`}))];
+}
 const onOff=(value:boolean)=>value?t('on'):t('off');
 function describeSheet(doc:CadDocument,sheet:DrawingSheet):string[]{
  const assembly=isAssemblyDrawingSource(sheet.source);
@@ -136,8 +154,7 @@ function describeSheet(doc:CadDocument,sheet:DrawingSheet):string[]{
  if(assembly){
   lines.push(`  ${t('Exact edges (B-rep)')} ${onOff(!!sheet.exactEdges)} · ${t('Automatic dimensions')} ${onOff(!!sheet.autoDimensions)} · ${t('Include parts list')} ${onOff(!!sheet.partsList)}`+
    (sheet.explode?` · ${t('Exploded view')} ${doc.assembly?.views?.find(view=>view.id===sheet.explode!.view)?.name??sheet.explode.view}`:''));
-  const edges=(sheet.edgeDimensions?.length??0)+(sheet.curveDimensions?.length??0);
-  if(edges)lines.push('  '+t`${edges} edge and curve dimensions`);
+  for(const [i,item] of assemblyDimensions(sheet).entries())lines.push(`  ${t`Dimension ${i+1}`} · ${item.text} ${t('at')} ${num(item.at[0])},${num(item.at[1])}  ${item.id}`);
   if(sheet.datums?.length||sheet.tolerances?.length)lines.push('  '+t`${sheet.datums?.length??0} datums, ${sheet.tolerances?.length??0} tolerances`);
  }
  for(const [i,item] of (sheet.annotations??[]).entries())
@@ -288,6 +305,81 @@ function dimensionSetCommand(sheet:DrawingSheet,form:SheetForm,kind:DrawingDimen
  }};
 }
 
+const anchorsUsage=()=>new Error(t('Usage: drawing anchors "sheet" [body <body>] [view top|front|right] [kind edge|circle] [near X,Y[,Z]] [limit <number>]'));
+/** `drawing anchors` on an assembly sheet: the visible edges and circles, filtered. */
+function assemblyAnchorsCommand(doc:CadDocument,sheet:DrawingSheet,tokens:readonly CommandToken[]):DrawingGdtCommand{
+ const filter:DrawingAnchorFilter={},canonical:string[]=[];
+ for(let i=0;i<tokens.length;i+=2){
+  const word=tokens[i].value.toLowerCase(),value=tokens[i+1]?.value;
+  if(value===undefined)throw anchorsUsage();
+  if(word==='body'){
+   const bodies=doc.roots.filter(id=>id===value||doc.nodes[id].name===value),exact=bodies.includes(value)?[value]:bodies;
+   if(exact.length!==1)throw new Error(exact.length?t`Several bodies are called ${value}; give its id.`:t`No body ${value} on this sheet.`);
+   filter.body=exact[0];canonical.push('body',quote(exact[0]));
+  }else if(word==='view'){
+   const view=drawingViewWords.findIndex(name=>name===value.toLowerCase());
+   if(view<0)throw new Error(t('Choose a view: top, front or right.'));
+   filter.view=view as DrawingViewIndex;canonical.push('view',drawingViewWords[view]);
+  }else if(word==='kind'){
+   const kind=value.toLowerCase();
+   if(kind!=='edge'&&kind!=='circle')throw new Error(t('Choose a kind of anchor: edge or circle.'));
+   filter.kind=kind;canonical.push('kind',kind);
+  }else if(word==='near'){
+   const near=value.split(',').map(part=>commandNumber(part));
+   if(near.length!==2&&near.length!==3)throw new Error(t('Give near as x,y,z in model millimetres, or with a view as the two coordinates it shows.'));
+   filter.near=near;canonical.push('near',near.map(num).join(','));
+  }else if(word==='limit'){
+   const limit=Number(value);
+   if(!Number.isInteger(limit)||limit<1||limit>drawingAnchorListMaximum)throw new Error(t`Give a limit from 1 to ${drawingAnchorListMaximum}.`);
+   filter.limit=limit;canonical.push('limit',String(limit));
+  }else throw anchorsUsage();
+ }
+ if(filter.near?.length===2&&filter.view===undefined)throw new Error(t('Give near as x,y,z in model millimetres, or with a view as the two coordinates it shows.'));
+ return {invocation:['drawing anchors',quote(sheet.id),...canonical].join(' '),edits:false,async:true,run:async(s,host,signal)=>{
+  const laid=await layOut(host,s.state.document,sheet,signal),found=filterDrawingAnchors(laid.assemblyAnchors??[],filter);
+  if(!found.length)return t`No visible edges or circles match on ${sheet.title}.`;
+  const shown=found.slice(0,filter.limit??drawingAnchorListLimit),more=found.length-shown.length;
+  return [t`Edges and circles of ${sheet.title} (body coordinates in mm):`,...shown.map(anchor=>`  ${anchor.id}  ${anchor.label}`),
+   ...(more?[t`… and ${more} more. Narrow the list with body, view, kind or near, or raise limit.`]:[]),
+   ...(sheet.exactEdges?[]:[t('Circles of coded and combined bodies need exact edges: drawing set "sheet" exact on.')])].join('\n');
+ }};
+}
+
+/** `drawing dimension` on an assembly sheet: what the dialog saves for the same edges and circles. */
+function assemblyDimensionCommand(doc:CadDocument,sheet:DrawingSheet,form:SheetForm,words:readonly CommandToken[]):DrawingGdtCommand{
+ const kind=words[0]?.value.toLowerCase() as DrawingDimensionKind;
+ if(drawingDimensionSetKinds.includes(kind as string as DrawingDimensionSetKind))throw new Error(t`${sheet.title} is an assembly sheet; dimension sets belong to part sheets. Place distances with linear-x and linear-y.`);
+ if(!dimensionKinds.includes(kind))throw new Error(t`Choose a dimension type: ${dimensionKinds.join(', ')}`);
+ const {at,atIndex}=paperPosition(words),ids=words.slice(1,atIndex).map(token=>anchorWithBodyId(doc,token.value)),linear=kind==='linear-x'||kind==='linear-y';
+ if(ids.length!==(linear?2:1))throw new Error(linear?t('Give two edges or circles; drawing anchors "sheet" lists them.')
+  :kind==='aligned'?t('Give one edge, whose length is measured; drawing anchors "sheet" lists them.'):t('Give one circle or arc; drawing anchors "sheet" lists them.'));
+ if(form.edges.length+form.curves.length+form.distances.length>=drawingAnnotationLimit)throw new Error(t`A sheet holds at most ${drawingAnnotationLimit} dimensions.`);
+ const line=`drawing dimension ${quote(sheet.id)} ${kind} ${ids.map(anchorWord).join(' ')} at ${num(at[0])},${num(at[1])}`;
+ return {invocation:line,edits:true,async:true,run:async(s,host,signal,record)=>{
+  const before=s.state.revision,doc=s.state.document;
+  const anchors=(await layOut(host,doc,inputsOf(doc,form),signal)).assemblyAnchors??[];
+  const [from,to]=ids.map(id=>findDrawingAssemblyAnchor(anchors,id)),id=newId();
+  if(linear){
+   const axis=kind==='linear-x'?'x' as const:'y' as const;
+   if(from.view!==to.view)throw new Error(t('Choose two anchors in the same view.'));
+   for(const anchor of [from,to])if(!anchor.axes.includes(axis))throw new Error(t`${anchor.id} does not run across the measured direction, so it has no single position along it.`);
+   // The dialog's key order: id, view, axis, from, to, at.
+   form.distances.push({id,view:from.view,axis,from:from.distance,to:to.distance,at});
+  }else if(kind==='aligned'){
+   if(!from.endpoints)throw new Error(t('Give one edge, whose length is measured; drawing anchors "sheet" lists them.'));
+   form.edges.push({id,bodyId:from.bodyId,view:from.view,at,endpoints:from.endpoints,...(from.faces?{faces:from.faces}:{})});
+  }else{
+   if(!from.source||!from.curveKinds?.includes(kind))throw new Error(from.curveKinds?.length?t`${from.id} can be measured as: ${from.curveKinds.join(', ')}.`:t('Give one circle or arc; drawing anchors "sheet" lists them.'));
+   form.curves.push({id,bodyId:from.bodyId,view:from.view,source:from.source,at,kind});
+  }
+  const inputs=inputsOf(doc,form),laid=await layOut(host,doc,inputs,signal);
+  if(s.state.revision!==before)throw new Error(t('The model changed while the sheet was laid out. Run the command again.'));
+  if(laid.annotationIssues.includes(id))throw new Error(linear?t('Choose anchors that have a measurable distance along the selected axis.'):t('Choose an available curve.'));
+  (record??((_line,commit)=>commit()))(line,()=>s.saveDrawingSheet(inputs,sheet.id));
+  return t`Dimension ${assemblyDimensions(inputs).findIndex(item=>item.id===id)+1} on ${sheet.title}.`;
+ }};
+}
+
 export function parseDrawingSheetCommand(session:CadSession,tail:string):DrawingGdtCommand{
  const tokens=commandTokens(tail),doc=session.state.document;
  const first=tokens[0],verb=first&&!first.quoted?first.value.toLowerCase():'';
@@ -298,9 +390,10 @@ export function parseDrawingSheetCommand(session:CadSession,tail:string):Drawing
   return {invocation:`drawing remove ${quote(sheet.id)}`,edits:true,run:s=>{s.removeDrawingSheet(sheet.id);return t`Removed drawing sheet ${sheet.title}.`;}};
  }
  if(verb==='anchors'){
-  if(tokens.length!==2)throw usage();
+  if(tokens.length<2)throw usage();
   const sheet=drawingSheetFrom(doc,tokens[1].value);
-  if(isAssemblyDrawingSource(sheet.source))throw new Error(t`${sheet.title} is an assembly sheet: its dimensions are placed on edges in the drawing dialog.`);
+  if(isAssemblyDrawingSource(sheet.source))return assemblyAnchorsCommand(doc,sheet,tokens.slice(2));
+  if(tokens.length!==2)throw new Error(t('The anchors of a part sheet are listed whole: drawing anchors "sheet".'));
   return {invocation:`drawing anchors ${quote(sheet.id)}`,edits:false,async:true,run:async(s,host,signal)=>{
    const {anchors}=await layOut(host,s.state.document,sheet,signal);
    return [t`Dimension anchors of ${sheet.title}:`,...anchors.map(anchor=>`  ${anchor.id}  ${anchor.label}${anchor.radius!==undefined?` · R${num(anchor.radius)}`:''}`)].join('\n');
@@ -309,8 +402,17 @@ export function parseDrawingSheetCommand(session:CadSession,tail:string):Drawing
  if(verb==='dimension'||verb==='dimensions'){
   if(tokens.length<2)throw usage();
   const sheet=drawingSheetFrom(doc,tokens[1].value);
-  if(isAssemblyDrawingSource(sheet.source))throw new Error(t`${sheet.title} is an assembly sheet: its dimensions are placed on edges in the drawing dialog.`);
   const words=tokens.slice(2),form=formOf(sheet);
+  if(isAssemblyDrawingSource(sheet.source)){
+   if(!words[0]||words[0].quoted||words[0].value.toLowerCase()!=='delete')return assemblyDimensionCommand(doc,sheet,form,words);
+   if(words.length!==2)throw usage();
+   const items=assemblyDimensions(sheet),key=words[1].value,index=/^\d+$/.test(key)?Number(key)-1:items.findIndex(item=>item.id===key),found=items[index];
+   if(!found)throw new Error(t`${sheet.title} has no dimension ${key}.`);
+   for(const list of [form.edges,form.curves,form.distances] as {id:string}[][]){const i=list.findIndex(item=>item.id===found.id);if(i>=0)list.splice(i,1);}
+   return {invocation:`drawing dimension ${quote(sheet.id)} delete ${quote(found.id)}`,edits:true,run:s=>{
+    s.saveDrawingSheet(inputsOf(s.state.document,form),sheet.id);return t`Removed dimension ${index+1} from ${sheet.title}.`;
+   }};
+  }
   if(words[0]&&!words[0].quoted&&words[0].value.toLowerCase()==='delete'){
    const setWord=words.length===3&&!words[1].quoted&&words[1].value.toLowerCase()==='set';
    if(words.length!==2&&!setWord)throw usage();
@@ -362,7 +464,7 @@ export function parseDrawingSheetCommand(session:CadSession,tail:string):Drawing
    const sketch=featureId?doc.sketches?.[drawingSourceFor(doc,featureId)!.sketchId]:undefined;
    // The dialog's defaults for a new sheet.
    form={title:(assembly?doc.title:sketch?.name??t('Drawing sheet')).trim().slice(0,80),scale:assembly?'1:2':'1:1',hiddenLines:true,zones:false,titleBlock:{},
-    assembly,...(featureId?{featureId}:{}),partsList:false,exact:false,auto:true,annotations:[],dimensionSets:[],rest:{}};
+    assembly,...(featureId?{featureId}:{}),partsList:false,exact:false,auto:true,annotations:[],dimensionSets:[],edges:[],curves:[],distances:[],rest:{}};
    if(!form.title)form.title=t('Drawing sheet');
    canonicalHead=`drawing new ${assembly?'assembly':quote(featureId!)}`;
   }else{

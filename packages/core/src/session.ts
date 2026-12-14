@@ -1,4 +1,4 @@
-import {DIMENSION_SET_DOCUMENT_VERSION,EXACT_DRAWING_DOCUMENT_VERSION,GDT_DRAWING_DOCUMENT_VERSION,ZONE_GRID_DOCUMENT_VERSION,drawingAssemblyAvailable,initializeDrawingOutlineIds,isAssemblyDrawingSource,isDrawingArc,isDrawingVertex,resolveDrawingSource,retainDrawingVertexIds} from './drawing-sheet.js';
+import {DIMENSION_SET_DOCUMENT_VERSION,FEATURE_DIMENSION_DOCUMENT_VERSION,isAssemblyCircleSource,EXACT_DRAWING_DOCUMENT_VERSION,GDT_DRAWING_DOCUMENT_VERSION,ZONE_GRID_DOCUMENT_VERSION,drawingAssemblyAvailable,initializeDrawingOutlineIds,isAssemblyDrawingSource,isDrawingArc,isDrawingVertex,resolveDrawingSource,retainDrawingVertexIds} from './drawing-sheet.js';
 import type {DrawingInputs} from './drawing-sheet.js';
 import {upgradeSimulation,jointAtWorldFrame,localToWorldPoint,materialPhysics,simulationTracers} from './simulation.js';
 import {eulerFromMatrix,rotationMatrix} from './fasteners.js';
@@ -694,9 +694,11 @@ export function createCadSession(initial: CadDocument = createDocument(), option
           }
         }
         const outlineLinks=new Map<string,Map<string,string>>();
-        for(const dimension of Array.isArray(sheet.curveDimensions)?sheet.curveDimensions:[]){
+        const distanceCurves=(Array.isArray(sheet.distanceDimensions)?sheet.distanceDimensions:[]).flatMap(item=>[item?.from,item?.to])
+          .flatMap(anchor=>anchor&&'curve' in anchor?[{bodyId:anchor.bodyId,source:anchor.curve}]:[]);
+        for(const dimension of [...Array.isArray(sheet.curveDimensions)?sheet.curveDimensions:[],...distanceCurves]){
           const ref=dimension?.source;
-          if(!ref||ref==='cylinder'||!isDrawingArc(ref.anchor))continue;
+          if(!ref||ref==='cylinder'||isAssemblyCircleSource(ref)||!isDrawingArc(ref.anchor))continue;
           const linked=resolveDrawingSource(d,{...ref,featureId:dimension.bodyId});
           if(!linked)continue;
           let links=outlineLinks.get(ref.sketchId);
@@ -713,6 +715,9 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         // The zone grid (version 54) takes precedence over every older field, and dimension sets (version 55) over the zone grid.
         const needed=sheet.dimensionSets!==undefined?DIMENSION_SET_DOCUMENT_VERSION:sheet.zones!==undefined?ZONE_GRID_DOCUMENT_VERSION:sheet.datums!==undefined||sheet.tolerances!==undefined?GDT_DRAWING_DOCUMENT_VERSION:version;
         if(d.version<needed)d.version=needed as CadDocument['version'];
+        // Distances and circles of the exact model (version 57) over every older field.
+        const features=sheet.distanceDimensions!==undefined||Array.isArray(sheet.edgeDimensions)&&sheet.edgeDimensions.some(item=>item?.faces!==undefined)||Array.isArray(sheet.curveDimensions)&&sheet.curveDimensions.some(item=>item?.source&&isAssemblyCircleSource(item.source));
+        if(features&&d.version<FEATURE_DIMENSION_DOCUMENT_VERSION)d.version=FEATURE_DIMENSION_DOCUMENT_VERSION;
         d.drawings=sheetId?sheets.map(item=>item.id===id?sheet:item):[...sheets,sheet];
       });
       return id;

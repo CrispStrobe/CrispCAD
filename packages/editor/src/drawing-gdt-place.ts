@@ -7,6 +7,7 @@
 // sheet's other datums and frames.
 import {describeGdtTarget,t,validDrawingPosition} from '@brickwright/cad-core';
 import type {CadDocument,DrawingGdtHost,DrawingInputs,GdtPlacementRequest,GdtView,SketchPoint} from '@brickwright/cad-core';
+import {drawingAssemblyAnchors} from './assembly-distance-dimension.js';
 import {drawingViews} from './drawing-page.js';
 import type {DrawingLayout} from './drawing-page.js';
 import {extent,paperPoint,points,resolveGdtTarget,toleranceFrameCells} from './drawing-gdt.js';
@@ -84,7 +85,8 @@ export function createDrawingGdtHost(layout:(doc:CadDocument,sheet:DrawingInputs
   async layout(doc,sheet,signal){
    const page=await layout(doc,sheet,signal);
    return {anchors:page.anchors.map(anchor=>({id:anchor.id,label:anchor.label,...(anchor.radius!==undefined?{radius:anchor.radius}:{}),...(anchor.arc?{arc:true}:{})})),
-    annotationIssues:[...page.annotationIssues]};
+    annotationIssues:[...page.annotationIssues],
+    ...(page.assemblyEdges?{assemblyAnchors:drawingAssemblyAnchors(page,doc).map(({visible:_visible,...anchor})=>anchor)}:{})};
   },
  };
 }

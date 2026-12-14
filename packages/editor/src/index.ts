@@ -1,4 +1,4 @@
-import {physicsMaterials} from '@brickwright/cad-core';
+import {physicsMaterials,documentGeometryKey} from '@brickwright/cad-core';
 import {canAddRobotElectronics,addRobotElectronics} from './robot-electronics.js';
 import {mountSimulationPanel} from './simulation-panel.js';
 import {mountScrewRedesign} from './screw-redesign.js';
@@ -309,15 +309,20 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   // Exact drawing data per document, fetched from the exact worker only when a sheet or the
   // manufacturing check asks for it (both read the same B-rep data, so they share it).
   const exactDrawings=new WeakMap<CadDocument,Promise<ExactDrawingData>>();
+  let lastExactDrawing:{key:string;data:Promise<ExactDrawingData>}|undefined;
   function exactBrepData(doc:CadDocument,signal?:AbortSignal){
     let data=exactDrawings.get(doc);
+    // A commit that leaves the geometry alone (a saved sheet) keeps the data and its projection.
+    const key=data?undefined:documentGeometryKey(doc);
+    if(!data&&lastExactDrawing?.key===key){data=lastExactDrawing!.data;exactDrawings.set(doc,data);}
     if(!data){
       data=client.exact.run({operation:'drawing',document:doc,bodies:[]},signal).then(result=>{
         if(result.operation!=='drawing')throw new Error(t('The exact kernel returned an unexpected result.'));
         return {bodies:result.bodies,failures:result.failures};
       });
-      exactDrawings.set(doc,data);
-      void data.catch(()=>{if(exactDrawings.get(doc)===data)exactDrawings.delete(doc);});
+      const latest={key:key!,data};
+      exactDrawings.set(doc,data);lastExactDrawing=latest;
+      void data.catch(()=>{if(exactDrawings.get(doc)===data)exactDrawings.delete(doc);if(lastExactDrawing===latest)lastExactDrawing=undefined;});
     }
     return data;
   }

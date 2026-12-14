@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -303,4 +303,16 @@ try {
  assert.deepEqual(v56.provenance.records.map(r => [r.asset.title, r.asset.licence.spdx, r.asset.licence.review]), [['Borrowed bracket', 'CC-BY-NC-4.0', 'declared']]);
  assert.equal(exportTerms(v56).nonCommercial.length, 1, 'the loaded project still asks before a commercial export');
  console.log('PASS: document version 56 (a declared non-commercial source) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+ // Document version 57 (dimensions on edges and circles of any body): an assembly sheet of a CAD Script
+ // plate with a distance between two exact holes and a bore's diameter, each with its face names.
+ const features = createCadSession();
+ const platePart = features.addCode({ version: 1, language: 'brickwright-cad-script', parameters: {}, source: 'return subtract(move([30,15,4],box(60,30,8)),repeat(2,[20,0,0],move([10,15,4],cylinder(2,40,32))));' }, 'Plate');
+ const plateHole = (x, wall) => ({ center: [x, 15, 8], radius: 2, faces: `${platePart}:f1+${platePart}:f${wall}` });
+ const featureSheet = features.saveDrawingSheet({ title: 'Plate', scale: '1:1', hiddenLines: false, source: { kind: 'assembly' }, exactEdges: true,
+  curveDimensions: [{ id: 'bore', bodyId: platePart, view: 0, source: plateHole(10, 6), at: [100, 120], kind: 'diameter' }],
+  distanceDimensions: [{ id: 'pitch', view: 0, axis: 'x', from: { bodyId: platePart, curve: plateHole(10, 6) }, to: { bodyId: platePart, curve: plateHole(30, 7) }, at: [50, 140] }] });
+ assert.equal(FEATURE_DIMENSION_DOCUMENT_VERSION, 57);
+ const v57 = await roundTrip(features, 57);
+ assert.deepEqual(v57.drawings.find(sheet => sheet.id === featureSheet), features.state.document.drawings[0]);
+ console.log('PASS: document version 57 (an assembly drawing sheet with a distance and a diameter on holes of a coded body) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }

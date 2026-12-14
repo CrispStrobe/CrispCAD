@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import {drawingArcId,drawingOutlines,evaluateExtrusion,featureValue,localToWorldPoint,rotatePoint,sketchBulgeTessellation,sketchPoint} from '@brickwright/cad-core';
-import type {AssemblyCurveDimension,AssemblyCurveSource,CadDocument,SketchPlane,SketchPoint,SolidNode,Transform,Vec3} from '@brickwright/cad-core';
+import {drawingArcId,drawingOutlines,evaluateExtrusion,featureValue,isAssemblyCircleSource,localToWorldPoint,worldToLocalPoint,rotatePoint,sketchBulgeTessellation,sketchPoint} from '@brickwright/cad-core';
+import type {AssemblyCircleSource,AssemblyCurveDimension,AssemblyCurveSource,ExactEdgeFaces,CadDocument,SketchPlane,SketchPoint,SolidNode,Transform,Vec3} from '@brickwright/cad-core';
 import type {AssemblyDrawingEdge} from './assembly-edge-dimension.js';
 import type {PaperArc} from './exact-drawing-layout.js';
 import {addPlacedAnnotation,placeDrawingAnnotation} from './drawing-annotation.js';
 import type {DrawingAnchorPoint} from './drawing-annotation.js';
+import {exactEdgeFaces} from './exact-drawing-projection.js';
+import type {ExactNamedTopology} from './exact-drawing-projection.js';
 import type {DrawingLayout} from './drawing-page.js';
 import {drawingViews} from './drawing-page.js';
 
@@ -14,7 +16,17 @@ type Segment=AssemblyDrawingEdge['visible'];
 
 export type AssemblyDrawingCurve={
  bodyId:string;view:View;source:AssemblyCurveSource;anchor:DrawingAnchorPoint;visible:Segment[];
+ /** The circles drawn as this one (a hole's two rims), nearest to the viewer first: centre in model
+  * coordinates, and the named faces it lies between on the exact B-rep. */
+ rims:{center:Vec3;faces?:ExactEdgeFaces}[];
 };
+
+/** A circle facing view `view`, in the coordinates of a body: undefined where the body's scale makes it an ellipse. */
+export function localCircle(center:Vec3,radius:number,view:View,transform:Transform):{center:Vec3;radius:number}|undefined{
+ const {horizontal,vertical}=drawingViews[view],local=worldToLocalPoint(center,transform);
+ const [a,b]=[horizontal,vertical].map(axis=>Math.hypot(...worldToLocalPoint(center.map((v,i)=>i===axis?v+radius:v) as Vec3,transform).map((v,i)=>v-local[i])));
+ return Math.abs(a-b)<=1e-6*a?{center:local,radius:a}:undefined;
+}
 
 function bodyCurves(node:SolidNode,doc:CadDocument){
  if(node.kind==='cylinder'){
@@ -93,18 +105,65 @@ export function assemblyDrawingCurves(
     if(!visible.length)continue;
     const anchor:DrawingAnchorPoint={id:'curve',label:'',point:paperPoint(view,world(center,station)),radius:radius*axes.scale};
     if(arc)anchor.arc={start:axes.angle(arc.start),sweep:arc.sweep*axes.handedness};
-    result.push({bodyId,view,source,anchor,visible});
+    result.push({bodyId,view,source,anchor,visible,rims:[{center:world(center,station)},{center:world(center,station===end?start:end)}]});
    }
   }
  }
  return result;
 }
 
+const TAU=2*Math.PI;
+/**
+ * Circles and arcs of the exact B-rep seen face-on that no cylinder or sketch in `authored` describes:
+ * holes and bosses of CAD Script bodies, combined bodies, imported solids. Circles of one body that
+ * project onto each other (the two rims of a hole) are one, at the rim nearest to the viewer.
+ */
+export function exactDrawingCurves(doc:CadDocument,topology:readonly ExactNamedTopology[],authored:readonly AssemblyDrawingCurve[],
+ paperPoint:(view:View,world:Vec3)=>SketchPoint,arcs:PaperArc[][]):AssemblyDrawingCurve[]{
+ const result:AssemblyDrawingCurve[]=[];
+ for(const body of topology){
+  const transform=doc.nodes[body.id]?.transform;
+  if(!transform)continue;
+  for(const view of [0,1,2] as const){
+   const {depth,near}=drawingViews[view];
+   type Group={paper:SketchPoint;radius:number;rims:{center:Vec3;sweep:number;faces:Set<string|undefined>}[]};
+   const groups:Group[]=[];
+   for(const {circle,length,faces} of body.edges){
+    if(!circle||!length||Math.abs(circle.axis[depth])<1-1e-9)continue;
+    const center=[...circle.center] as Vec3,paper=paperPoint(view,center),{radius}=circle;
+    let group=groups.find(item=>Math.hypot(item.paper[0]-paper[0],item.paper[1]-paper[1])<1e-5&&Math.abs(item.radius-radius)<=1e-6*Math.max(1,radius));
+    if(!group){group={paper,radius,rims:[]};groups.push(group);}
+    const rim=group.rims.find(item=>Math.abs(item.center[depth]-center[depth])<1e-5);
+    if(rim){rim.sweep+=length/radius;rim.faces.add(exactEdgeFaces(body,faces));}else group.rims.push({center,sweep:length/radius,faces:new Set([exactEdgeFaces(body,faces)])});
+   }
+   for(const {paper,radius,rims} of groups){
+    if(authored.some(curve=>curve.bodyId===body.id&&curve.view===view&&Math.hypot(curve.anchor.point[0]-paper[0],curve.anchor.point[1]-paper[1])<1e-5&&Math.abs(curve.anchor.radius!-radius)<=1e-6*Math.max(1,radius)))continue;
+    const seen=(arcs[view]??[]).filter(arc=>sameCircle(arc,paper,radius));
+    const visible=exactArcSegments(seen,paper,radius);
+    if(!visible.length)continue;
+    rims.sort((a,b)=>(b.center[depth]-a.center[depth])*near);
+    const local=localCircle(rims[0].center,radius,view,transform);
+    if(!local)continue;
+    const full=rims.some(rim=>rim.sweep>=TAU-1e-4),longest=seen.reduce((best,arc)=>Math.abs(arc.sweep)>Math.abs(best.sweep)?arc:best);
+    const named=rims.map(({center,faces})=>({center,...(faces.has(undefined)?{}:{faces:[...faces].sort().join('&')})}));
+    // A circle cut into more pieces than a saved reference holds cannot be identified later.
+    if((named[0].faces?.length??0)>4000)continue;
+    result.push({bodyId:body.id,view,source:{...local,...(named[0].faces?{faces:named[0].faces}:{})},visible,rims:named,
+     anchor:{id:'curve',label:'',point:paper,radius,...(full?{}:{arc:{start:longest.start,sweep:longest.sweep}})}});
+   }
+  }
+ }
+ return result;
+}
+
+const sameCircle=(arc:PaperArc,center:SketchPoint,radius:number)=>
+ Math.hypot(arc.center[0]-center[0],arc.center[1]-center[1])<=1e-3&&Math.abs(arc.radius-radius)<=Math.max(1e-6,radius*1e-6);
+
 /** Chords on paper of the visible exact arcs with this centre (paper) and radius (model mm). */
 function exactArcSegments(arcs:PaperArc[],center:SketchPoint,radius:number):Segment[]{
  const out:Segment[]=[];
  for(const arc of arcs){
-  if(Math.hypot(arc.center[0]-center[0],arc.center[1]-center[1])>1e-3||Math.abs(arc.radius-radius)>Math.max(1e-6,radius*1e-6))continue;
+  if(!sameCircle(arc,center,radius))continue;
   const steps=Math.max(2,Math.ceil(Math.abs(arc.sweep)/(Math.PI/24)));
   const at=(k:number):SketchPoint=>{const a=arc.start+arc.sweep*k/steps;return [arc.center[0]+arc.paperRadius*Math.cos(a),arc.center[1]+arc.paperRadius*Math.sin(a)];};
   for(let i=0;i<steps;i++)out.push([at(i),at(i+1)]);
@@ -133,17 +192,32 @@ function indexVisibleChords(edges:AssemblyDrawingEdge[],axis:number){
  };
 }
 
+/** Whether a curve of the sheet is the one a dimension was saved on. */
+export const matchesCurveSource=(curve:AssemblyDrawingCurve,source:AssemblyCurveSource,doc:CadDocument):boolean=>
+ isAssemblyCircleSource(source)?matchesCircle(curve,source,doc):sameSource(curve.source,source);
 const sameSource=(a:AssemblyCurveSource,b:AssemblyCurveSource)=>
- a==='cylinder'||b==='cylinder'?a===b:a.sketchId===b.sketchId&&a.profileId===b.profileId&&a.anchor===b.anchor;
+ a==='cylinder'||b==='cylinder'||isAssemblyCircleSource(a)||isAssemblyCircleSource(b)?a===b:a.sketchId===b.sketchId&&a.profileId===b.profileId&&a.anchor===b.anchor;
 
-export function supportsCurveDimension(curve:AssemblyDrawingCurve,kind:AssemblyCurveDimension['kind']){
- return kind==='radius'||(kind==='arc-length'?!!curve.anchor.arc:!curve.anchor.arc);
+/** Whether `curve` is drawn from the circle with this centre and radius (body coordinates): the same
+ * centre within the mesh's accuracy, the same radius, and between the same faces if those were saved.
+ * A changed radius or place, or other faces, is another circle. */
+export function matchesCircle(curve:AssemblyDrawingCurve,circle:AssemblyCircleSource,doc:CadDocument):boolean{
+ const transform=doc.nodes[curve.bodyId]?.transform;
+ if(!transform)return false;
+ const world=localToWorldPoint(circle.center,transform),local=localCircle(curve.rims[0].center,curve.anchor.radius!,curve.view,transform);
+ return !!local&&Math.abs(local.radius-circle.radius)<=1e-5*Math.max(1,circle.radius)&&
+  curve.rims.some(({center,faces})=>(circle.faces===undefined||faces===circle.faces)&&center.every((v,i)=>Math.abs(v-world[i])<=Math.max(2e-4,Math.abs(v)*2e-7)));
 }
 
-export function addAssemblyCurveDimensions(page:DrawingLayout,dimensions:AssemblyCurveDimension[]){
+export function supportsCurveDimension(curve:AssemblyDrawingCurve,kind:AssemblyCurveDimension['kind']){
+ return kind==='radius'||(kind==='arc-length'?!!curve.anchor.arc&&!isAssemblyCircleSource(curve.source):!curve.anchor.arc);
+}
+
+export function addAssemblyCurveDimensions(page:DrawingLayout,doc:CadDocument,dimensions:AssemblyCurveDimension[]){
  for(const dimension of dimensions){
+  const {source}=dimension;
   const curve=page.assemblyCurves?.find(curve=>curve.bodyId===dimension.bodyId&&curve.view===dimension.view&&
-   sameSource(curve.source,dimension.source)&&supportsCurveDimension(curve,dimension.kind));
+   matchesCurveSource(curve,source,doc)&&supportsCurveDimension(curve,dimension.kind));
   const drawing=curve?placeDrawingAnnotation({id:dimension.id,sketchId:'assembly',kind:dimension.kind,from:curve.anchor.id,at:dimension.at},
    'assembly',[curve.anchor],page.factor):undefined;
   if(!drawing){page.annotationIssues.push(dimension.id);continue;}

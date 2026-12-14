@@ -67,7 +67,7 @@ history. Use a dedicated file: this process is its writer until closed.
 | `cad_insert_part` | Insert one ISO standard part (screw, nut, washer, heat-set insert) as one saved step |
 | `cad_split_body` | Split a top-level body at a plane into its two sides (or keep one; document version 49) as one saved step |
 | `cad_drawing` | Read-only: render a saved drawing sheet (or a default A4 assembly sheet) as PDF, SVG, DXF or DWG (AutoCAD 2018, the views page), returned as base64 with notes |
-| `cad_drawing_sheet` | Create, change, list or remove drawing sheets (assembly or sketch extrusion) and part-sheet dimensions, each edit one saved step, exactly as the drawing dialog saves them. The terminal command `drawing` |
+| `cad_drawing_sheet` | Create, change, list or remove drawing sheets (assembly or sketch extrusion) and their dimensions, each edit one saved step, exactly as the drawing dialog saves them. The terminal command `drawing` |
 | `cad_drawing_gdt` | Place or remove a datum or a geometric tolerance frame on a face or edge (stable name) of a saved exact sheet as one saved step; without `add` or `remove`, list them. The terminal commands `datum` and `tolerance` |
 | `cad_section_probe` | Read-only area, perimeter and loops of the bodies cut at a plane, and a stack scan for the thinnest section. The terminal command `section` |
 | `cad_parameter_sweep` | Read-only: build the model over values of one or two parameters (at most 50 evaluations) and report per case builds or fails, volume, area, box, mass and optional interference and printability; CSV with `format: "csv"`. The terminal command `sweep` |
@@ -299,6 +299,8 @@ drawing new assembly|<body> [options]        a sheet of the assembly or of a ske
 drawing set "sheet" [options]                change a saved sheet
 drawing remove "sheet"
 drawing anchors "sheet"                      a part sheet's dimension anchors (ids and labels)
+drawing anchors "sheet" [body <body>] [view top|front|right] [kind edge|circle] [near X,Y[,Z]] [limit <n>]
+                                             an assembly sheet's visible edges and circles
 drawing dimension "sheet" <kind> <from> [<to>] at X,Y
 drawing dimension "sheet" ordinate|baseline x|y <origin> <anchor> [<anchor>…] at X,Y
 drawing dimension "sheet" delete <number|id>          (a dimension, or a dimension set by id)
@@ -329,9 +331,34 @@ the command lays the sheet out first (exact edges when the sheet has them) and r
 does not lay out, for example one that does not fit on A4 at its scale or an offset section whose
 legs miss the material. A dimension is checked against the sheet's anchors and refused with the
 dialog's message when it does not resolve. `set` changes only what it names and keeps edge and
-curve dimensions, datums and tolerances; it refuses `exact off` while the sheet has datums or
+curve dimensions, distances, datums and tolerances; it refuses `exact off` while the sheet has datums or
 tolerances. The canonical invocation of `drawing new` records the sheet id, so a replay makes the
-identical sheet. Edge and curve dimensions on assembly sheets are still placed in the dialog.
+identical sheet.
+
+**Dimensions on assembly sheets** (document version 57 where an older field cannot hold them) attach to
+edges and circles of any body, including parts that are only CAD Script. `drawing anchors` lists them
+with ids that say what they are, in the body's own millimetres:
+
+```
+edge:<body>:top:0,0,8:60,0,8        horizontal edge 60 mm at y 0 · Plate · Top view
+circle:<body>:top:10,15,8:r2        circle Ø4 at x 10, y 15 · Plate · Top view
+```
+
+`near` takes model coordinates `x,y,z`, or with `view` the two that view shows, and sorts by distance;
+without `limit` 40 are listed. Circles of coded, combined and imported bodies exist only on sheets with
+`exact on`. A boss seen from the side is listed as the straight edge it is drawn as.
+
+| Kind | Anchors |
+| --- | --- |
+| `linear-x`, `linear-y` | two in one view: edges that run across that direction, circle centres, or one of each |
+| `aligned` | one edge: its projected length |
+| `diameter`, `radius`, `arc-length` | one circle or arc (exact circles have no `arc-length`) |
+
+`<body>` in an id may be the body's name, so a script can be kept in a file; the recorded command holds
+the id. After a change of the model a dimension shows the same feature or is marked unavailable
+([PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md), version 57). Dimensions are numbered edge lengths first,
+then curves, then distances; ids do not shift. The exact model is computed once for a script that does
+not change it. Example: [`drawing.txt`](../examples/uno-r3-lego-case/drawing.txt).
 
 `cad_drawing_sheet` arguments: `action` (`list`, the default without `sheet`; `show`, the default
 with it; `new`, `set`, `remove`, `anchors`, `add-dimension`, `remove-dimension`), `sheet`,
@@ -340,7 +367,8 @@ with it; `new`, `set`, `remove`, `anchors`, `add-dimension`, `remove-dimension`)
 `off`) with `sectionPosition` and `jogs` ([at, position, …]), `partsList`, `exact`,
 `autoDimensions`, `explode` (view id or name, or `off`), `dimensionKind` (also `ordinate` and
 `baseline`), `axis` (`x` or `y`, for sets), `anchors` (for a set: the origin first, then up to 16),
-`at`, `dimension`, and `expectedRevision`/`preview` for edits.
+`at`, `dimension`, for `anchors` on an assembly sheet `body`, `view`, `anchorKind` (`edge` or
+`circle`), `near` ([x, y, z] or [x, y]) and `limit`, and `expectedRevision`/`preview` for edits.
 
 ## Printability screening
 

@@ -26,8 +26,8 @@
 //
 // Bodies the kernel could not build are projected from their display mesh, as the mesh path does
 // (mesh creases and silhouettes), in the same hidden-line pass, and listed with the reason.
-import {t} from '@brickwright/cad-core';
-import type {ExactDrawingBody,ExactDrawingData,ExactDrawingEdge,ExactDrawingFace,SketchPoint,Vec3} from '@brickwright/cad-core';
+import {isExactFaceName,t} from '@brickwright/cad-core';
+import type {ExactDrawingBody,ExactDrawingData,ExactDrawingEdge,ExactDrawingFace,ExactEdgeFaces,SketchPoint,Vec3} from '@brickwright/cad-core';
 import type {BodyMesh,GeometryResult} from '@brickwright/cad-geometry';
 import {meshDrawingTopology} from './assembly-drawing.js';
 import type {AssemblyProjection} from './assembly-drawing.js';
@@ -70,7 +70,14 @@ export type ExactAssemblyProjection=AssemblyProjection&{
  topology:ExactNamedTopology[];
 };
 /** A body's faces (stable names, or null) and edges (the faces they bound, sample points flat x,y,z in world mm). */
-export type ExactNamedTopology={id:string;faces:{name:string|null;surface:string;normal:readonly number[]}[];edges:{faces:readonly number[];points:readonly number[]}[]};
+export type ExactNamedTopology={id:string;faces:{name:string|null;surface:string;normal:readonly number[]}[];edges:{faces:readonly number[];points:readonly number[];
+ /** Circular edges: the exact circle and the edge's length (millimetres). */
+ circle?:ExactDrawingEdge['circle'];length?:number}[]};
+/** The two named faces an exact edge lies between, sorted, or undefined (a seam, or a face without a stable name). */
+export function exactEdgeFaces(body:ExactNamedTopology,faces:readonly number[]):ExactEdgeFaces|undefined{
+ const names=faces.map(i=>body.faces[i]?.name);
+ return names.length===2&&names.every(isExactFaceName)&&names[0]!==names[1]?[...names].sort().join('+'):undefined;
+}
 export const isExactProjection=(projection:AssemblyProjection):projection is ExactAssemblyProjection=>'exact' in projection;
 
 type Frame={u:Vec3;v:Vec3;d:Vec3};
@@ -88,9 +95,12 @@ export const isoFrame:Frame=(()=>{
  return {u:cross(v,d),v,d};
 })();
 
-const bins=48;
-const maxBucketVisits=24000000;
-const maxCoverageChecks=4000000;
+// The grid only decides how many triangles are looked at, not what is drawn. The limits bound the time of
+// one view: a case with 670 faces and 84,000 triangles needs 20 million visits and 6 million checks in
+// its costliest view and is projected in 4 s, and the editor's worker stops at 30 s in any case.
+const bins=96;
+const maxBucketVisits=40000000;
+const maxCoverageChecks=10000000;
 const cosineCrease=Math.cos(Math.PI/6);
 const detailError=()=>new Error(t('This assembly exceeds the drawing detail limit. Use a simpler representation.'));
 
@@ -795,6 +805,6 @@ export function projectExactAssembly(geometry:GeometryResult,exact:ExactDrawingD
   exact:{exactBodies,meshBodies,tessellatedSilhouettes:report.tessellated,tolerance,...measured},
   topology:exactBodies.map(id=>{const body=byId.get(id)!;return {id,
    faces:body.faces.map(face=>({name:face.name??null,surface:face.surface,normal:face.normal})),
-   edges:body.edges.map(edge=>({faces:edge.faces,points:edge.points}))};}),
+   edges:body.edges.map(edge=>({faces:edge.faces,points:edge.points,...(edge.circle?{circle:edge.circle,length:edge.length}:{})}))};}),
  };
 }

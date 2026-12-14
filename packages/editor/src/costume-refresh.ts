@@ -64,8 +64,8 @@ export async function prepareArtworkSketchRefresh(session:CadSession,evaluate:(d
  };
  const used=dependentBodies(document,id);
  if(document.drawings?.some(sheet=>sheet.annotations?.some(note=>note.sketchId===id)||sheet.dimensionSets?.some(set=>set.sketchId===id)||
-     sheet.edgeDimensions?.some(note=>used.has(note.bodyId))||sheet.curveDimensions?.some(note=>
-      used.has(note.bodyId)||typeof note.source==='object'&&note.source.sketchId===id)))
+     sheet.edgeDimensions?.some(note=>used.has(note.bodyId))||sheet.distanceDimensions?.some(note=>used.has(note.from.bodyId)||used.has(note.to.bodyId))||sheet.curveDimensions?.some(note=>
+      used.has(note.bodyId)||typeof note.source==='object'&&'sketchId' in note.source&&note.source.sketchId===id)))
   throw new Error(t('This sketch has drawing dimensions. Add the artwork as a new sketch.'));
  const profile=replacement(before.profile,incoming);
  const sourceId=before.artworkSourceId??(artwork.link?artwork.sourceId:undefined);

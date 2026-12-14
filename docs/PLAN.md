@@ -57,7 +57,8 @@ Its failing models are in `tests/fixtures/uno-chassis/`. Full vitest at 972a862:
   and `overhangsOmitted`. `allOverhangs` (MCP), `--all-overhangs` (CLI) list all.
 - **CAD-04, exact drawing over 60 s: fixed** by exact-kernel 0.1.13 (`nameFaces` copied the solid once per
   face). `tests/exact-drawing-many-faces.test.ts` holds the old chassis under 30 s.
-- **CAD-03, dimensions on code bodies:** see P7.
+- **CAD-03, dimensions on code bodies: done.** By command, MCP and dialog, document version 57 (P7);
+  `examples/uno-r3-lego-case/drawing.txt` dimensions the base by commands only.
 - **CAD-06, live session: done.** `cad_live_session` (MCP) opens a loopback link, the user pastes its address
   under File › Connect to an agent…; tool edits arrive as single Undo steps and are refused when the user
   changed the model meanwhile (`apps/mcp/live.mjs`, `packages/editor/src/live-panel.ts`).
@@ -177,10 +178,12 @@ exact-activity chip naming IGES (not "STEP import"), and tests against real-worl
 (collect a few permissively licensed files). Open sheets need a sheet form in kernel and document
 (new document version) — only if the owner wants it. **Done when** each item has a fixture test.
 
-**P7. Drawings: edge and curve dimensions on assembly sheets by command.**
-Today only the dialog can place them (picked on projected edges). Add anchor ids for projected
-edges to `drawing anchors` and accept them in `drawing dimension`. **Done when** the command
-output matches the dialog byte for byte, as `tests/drawing-sheet-commands.test.ts` does for parts.
+**P7. Drawings: edge and curve dimensions on assembly sheets by command. Done 2026-12-14.**
+`drawing anchors` lists an assembly sheet's visible edges and circles, `drawing dimension` and MCP
+`cad_drawing_sheet` place distances, edge lengths, diameters and radii on them, for coded bodies too
+(document version 57). The saved data equals the dialog's byte for byte
+(`tests/drawing-assembly-dimensions.test.ts`). Open, only if wanted: following a hole whose own size or
+place changed (today reported as unavailable), and vertical text for `linear-y` dimensions.
 
 **P8. Remaining audit gaps (GUI vs MCP/CLI).**
 Not yet scoped in detail: a review tool, attaching MCP/CLI to a live GUI session, joint ranges,

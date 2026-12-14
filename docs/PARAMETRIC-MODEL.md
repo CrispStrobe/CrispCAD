@@ -431,6 +431,42 @@ sees the number. One design parameter can so drive several scripts and the posit
 `param drive "Base" board_fit board_fit`, or the Parameters panel. An edit of the script that contradicts a
 driven parameter is refused.
 
+**Version 57 (2026-12-14) adds dimensions on the edges and circles of any body to assembly drawing sheets**
+
+```ts
+// On an assembly drawing sheet (packages/core/src/drawing-sheet.ts), besides the older fields:
+distanceDimensions?:{                    // along paper x or y, in one view (0 top, 1 front, 2 right)
+ id:string; view:0|1|2; axis:'x'|'y'; from:Anchor; to:Anchor; at:[number,number];
+}[];
+type Anchor={bodyId:string; edge:[Vec3,Vec3]; faces?:string}   // a straight edge that runs across the axis
+           |{bodyId:string; curve:Source};                     // the centre of a circle or arc
+type Source='cylinder'|{sketchId:string;profileId:string;anchor:string}   // as in curveDimensions (version 27)
+           |{center:Vec3; radius:number; faces?:string};                  // new: a circle of the exact B-rep
+// curveDimensions[].source also takes the new form (radius and diameter), and edgeDimensions[] an optional `faces`.
+```
+
+- For bodies without a sketch, such as CAD Script parts: their holes and bosses are circles only on the
+  exact B-rep, so those need a sheet with `exactEdges`. Points and radii are millimetres in the body's
+  coordinates, so a body that is moved or turned in the view plane keeps its dimensions.
+- **Finding an anchor again.** Circles of cylinders and sketches are saved as such and follow them. Every
+  other edge or circle must match twice: the same end points, or centre and radius (within 0.0002 mm),
+  and the same `faces`, the stable names of the two faces it lies between (`faceA+faceB`, as in exact
+  edge references; several edges of one circle joined by `&`). Geometry alone would accept the second
+  hole of a row after the pitch was doubled, because it then lies where the third was. An anchor that
+  does not match is never replaced by another: the dimension is listed in `annotationIssues`, the
+  dialog marks it "Anchor unavailable", and exports are refused until it is repaired or removed. A hole
+  whose own diameter or place changed is therefore reported too, not followed. Editing the script can
+  renumber its faces; its dimensions are then reported and are placed again.
+- Sheets without exact edges have no face names; their edges are found by their end points alone, as
+  since version 25.
+- `checkDocument` accepts the fields only on assembly sheets of version 57 documents, with exactly these
+  keys; edge, curve and distance dimensions share the limit of 24 and have distinct ids. A document
+  reaches 57 only when a sheet that uses them is saved; Undo returns to the earlier version. Builds that
+  predate 57 refuse such a document.
+- Made in the drawing dialog (**Model edge dimensions**) or by command (`drawing anchors`,
+  `drawing dimension`; see [MCP.md](MCP.md#drawing-sheets-by-command)); both write the same fields in
+  the same order.
+
 ## Graph and errors
 
 `designGraph(doc)` derives a deterministic topological order from canonical

@@ -19,16 +19,46 @@ export type DrawingAnnotation = {
 };
 export type AssemblyEdgeDimension={
  id:string; bodyId:string; view:0|1|2; endpoints:[Vec3,Vec3]; at:[number,number];
+ /** Exact sheets, document version 57: the faces the edge lies between (see ExactEdgeFaces). */
+ faces?:ExactEdgeFaces;
 };
-export type AssemblyCurveSource='cylinder'|{sketchId:string; profileId:string; anchor:string};
+/**
+ * The stable names of the two faces an exact edge lies between, `faceA+faceB` (exact-edge-references.ts),
+ * several joined by `&` for a circle made of several edges. Saved beside an edge's or circle's geometry:
+ * both must still agree. Geometry alone would accept another hole that a changed spacing moved to the
+ * same place; names alone would accept an edge that had become another size.
+ */
+export type ExactEdgeFaces=string;
+/** A circle of the exact B-rep that no cylinder or sketch describes (a hole in a CAD Script body):
+ * centre and radius in the body's coordinates (document version 57). */
+export type AssemblyCircleSource={center:Vec3; radius:number; faces?:ExactEdgeFaces};
+export type AssemblyCurveSource='cylinder'|{sketchId:string; profileId:string; anchor:string}|AssemblyCircleSource;
 export type AssemblyCurveDimension={
  id:string; bodyId:string; view:AssemblyEdgeDimension['view']; at:SketchPoint;
  kind:'radius'|'diameter'|'arc-length'; source:AssemblyCurveSource;
 };
+/** One end of a distance on an assembly sheet: a straight edge by its end points in the body's
+ * coordinates, or the centre of a circle or arc by what it comes from. */
+export type AssemblyDistanceAnchor={bodyId:string; edge:[Vec3,Vec3]; faces?:ExactEdgeFaces}|{bodyId:string; curve:AssemblyCurveSource};
+/**
+ * The distance along paper `axis` between two edges that run across it, two circle centres, or one of
+ * each, in one view of an assembly sheet (document version 57). Both ends are found again on every
+ * drawing: circles of cylinders and sketches follow them, exact circles and edges must still have the
+ * same geometry between the same faces. Otherwise the dimension is unavailable; it is never moved to
+ * another edge or circle.
+ */
+export type AssemblyDistanceDimension={
+ id:string; view:AssemblyEdgeDimension['view']; axis:'x'|'y'; from:AssemblyDistanceAnchor; to:AssemblyDistanceAnchor; at:[number,number];
+};
+/** The document version that stores distances and exact circles of any body on assembly sheets. */
+export const FEATURE_DIMENSION_DOCUMENT_VERSION=57;
+export const isAssemblyCircleSource=(source:AssemblyCurveSource):source is AssemblyCircleSource=>typeof source==='object'&&'center' in source;
 export const drawingAnnotationLimit=24;
 export const drawingTitleBlockLimits={number:24,revision:12,drawnBy:16} as const;
 export type DrawingTitleBlock=Partial<Record<keyof typeof drawingTitleBlockLimits,string>>;
 export type DrawingInputs = {title:string; titleBlock?:DrawingTitleBlock; source:DrawingSource|AssemblyDrawingSource; scale:DrawingScale; hiddenLines:boolean; section?:DrawingSection; annotations?:DrawingAnnotation[]; partsList?:boolean; explode?:DrawingExplode; edgeDimensions?:AssemblyEdgeDimension[]; curveDimensions?:AssemblyCurveDimension[];
+ /** Assembly sheets, document version 57: distances between edges and circle centres. */
+ distanceDimensions?:AssemblyDistanceDimension[];
  /** Assembly sheets, document version 48: lines from the exact B-rep, and automatic dimensions on them. */
  exactEdges?:true; autoDimensions?:true;
  /** Exact assembly sheets, document version 52: datum features and geometric tolerances on exact faces and edges. */
@@ -115,6 +145,20 @@ export function validDrawingPosition(x:number,y:number){
 const edgePoint=(value:unknown):value is Vec3=>Array.isArray(value)&&value.length===3&&
  Array.from(value).every(axis=>typeof axis==='number'&&Number.isFinite(axis)&&Math.abs(axis)<=1e6);
 
+const radiusOk=(value:unknown)=>typeof value==='number'&&Number.isFinite(value)&&value>0&&value<=1e6;
+const onlyKeys=(value:Record<string,unknown>,keys:string[])=>Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
+const edgeFaces=(value:unknown)=>typeof value==='string'&&value.length<=4200&&value.split('&').every(pair=>{const names=pair.split('+');return names.length===2&&names.every(isExactFaceName);});
+const withFaces=(value:Record<string,unknown>,keys:string[])=>onlyKeys(value,Object.hasOwn(value,'faces')?[...keys,'faces']:keys)&&(!Object.hasOwn(value,'faces')||edgeFaces(value.faces));
+const circleSource=(value:unknown)=>record(value)&&withFaces(value,['center','radius'])&&edgePoint(value.center)&&radiusOk(value.radius);
+const sketchSource=(value:unknown)=>record(value)&&onlyKeys(value,['sketchId','profileId','anchor'])&&id(value.sketchId)&&id(value.profileId)&&
+ typeof value.anchor==='string'&&(isDrawingArc(value.anchor)||isDrawingCircle(value.anchor));
+function distanceAnchor(value:unknown):boolean{
+ if(!record(value)||!id(value.bodyId))return false;
+ if(!Object.hasOwn(value,'edge'))return onlyKeys(value,['bodyId','curve'])&&(value.curve==='cylinder'||circleSource(value.curve)||sketchSource(value.curve));
+ const edge=value.edge;
+ return withFaces(value,['bodyId','edge'])&&Array.isArray(edge)&&edge.length===2&&Array.from(edge).every(edgePoint)&&(edge[0] as Vec3).some((v,i)=>v!==(edge[1] as Vec3)[i]);
+}
+
 const sectionScalar=(value:unknown):value is FeatureScalar=>typeof value==='number'
  ? Number.isFinite(value)&&Math.abs(value)<=100000
  : typeof value==='string'&&!!value.trim()&&value.length<=160&&!/[\u0000-\u001f]/.test(value);
@@ -165,6 +209,7 @@ export function checkDrawingSheets(doc:CadDocument) {
     if(!record(edge)||!id(edge.id)||edgeIds.has(edge.id)||!id(edge.bodyId)||(edge.view!==0&&edge.view!==1&&edge.view!==2)||
        !Array.isArray(edge.endpoints)||edge.endpoints.length!==2||
        !Array.isArray(edge.at)||edge.at.length!==2||!validDrawingPosition(edge.at[0],edge.at[1]))throw invalid();
+    if(edge.faces!==undefined&&(doc.version<FEATURE_DIMENSION_DOCUMENT_VERSION||!edgeFaces(edge.faces)))throw invalid();
     const [a,b]=edge.endpoints;
     if(!edgePoint(a)||!edgePoint(b)||a.every((coordinate,index)=>coordinate===b[index]))throw invalid();
     edgeIds.add(edge.id);
@@ -177,12 +222,25 @@ export function checkDrawingSheets(doc:CadDocument) {
    for(const curve of sheet.curveDimensions){
     if(!record(curve)||!id(curve.id)||ids.has(curve.id)||!id(curve.bodyId)||(curve.view!==0&&curve.view!==1&&curve.view!==2)||
        !Array.isArray(curve.at)||curve.at.length!==2||!validDrawingPosition(curve.at[0],curve.at[1]))throw invalid();
-    const source=curve.source;
+    const source:unknown=curve.source;
+    const exact=record(source)&&Object.hasOwn(source,'center');
+    if(exact&&(doc.version<FEATURE_DIMENSION_DOCUMENT_VERSION||!circleSource(source)||(curve.kind!=='radius'&&curve.kind!=='diameter')))throw invalid();
     const arc=record(source)&&isDrawingArc(source.anchor);
-    if(source!=='cylinder'&&(!record(source)||!id(source.sketchId)||!id(source.profileId)||
+    if(!exact&&source!=='cylinder'&&(!record(source)||!id(source.sketchId)||!id(source.profileId)||
        typeof source.anchor!=='string'||(!arc&&!isDrawingCircle(source.anchor))))throw invalid();
     if(curve.kind!=='radius'&&(arc?curve.kind!=='arc-length':curve.kind!=='diameter'))throw invalid();
     ids.add(curve.id);
+   }
+  }
+  if(sheet.distanceDimensions!==undefined){
+   const items=sheet.distanceDimensions,others=[...(sheet.edgeDimensions??[]),...(sheet.curveDimensions??[])];
+   if(doc.version<FEATURE_DIMENSION_DOCUMENT_VERSION||!isAssemblyDrawingSource(sheet.source)||!Array.isArray(items)||!items.length||items.length+others.length>drawingAnnotationLimit)throw invalid();
+   const ids=new Set(others.map(item=>item.id));
+   for(const item of items){
+    if(!record(item)||!onlyKeys(item,['id','view','axis','from','to','at'])||!id(item.id)||ids.has(item.id)||(item.view!==0&&item.view!==1&&item.view!==2)||
+       (item.axis!=='x'&&item.axis!=='y')||!distanceAnchor(item.from)||!distanceAnchor(item.to)||
+       !Array.isArray(item.at)||item.at.length!==2||!validDrawingPosition(item.at[0],item.at[1]))throw invalid();
+    ids.add(item.id);
    }
   }
   if(sheet.annotations!==undefined){
@@ -223,7 +281,7 @@ export function checkDrawingSheets(doc:CadDocument) {
 
 function checkDrawingGdt(sheet:DrawingSheet,version:number,invalid:()=>Error){
  if(version<GDT_DRAWING_DOCUMENT_VERSION||!isAssemblyDrawingSource(sheet.source)||sheet.exactEdges!==true)throw invalid();
- const ids=new Set<string>([...(sheet.edgeDimensions??[]),...(sheet.curveDimensions??[])].map(item=>item.id)),letters=new Set<string>();
+ const ids=new Set<string>([...(sheet.edgeDimensions??[]),...(sheet.curveDimensions??[]),...(sheet.distanceDimensions??[])].map(item=>item.id)),letters=new Set<string>();
  const placed=(item:Record<string,unknown>)=>id(item.id)&&!ids.has(item.id)&&isDrawingGdtTarget(item.target)&&(item.view===0||item.view===1||item.view===2)&&
   Array.isArray(item.at)&&item.at.length===2&&validDrawingPosition(item.at[0],item.at[1]);
  if(sheet.datums!==undefined){

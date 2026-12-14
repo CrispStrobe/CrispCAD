@@ -207,7 +207,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
    }
    const annotations=structuredClone(saved?.annotations??[]),edgeDimensions=structuredClone(saved?.edgeDimensions??[]);
    const dimensionSets=structuredClone(saved?.dimensionSets??[]);
-   const curveDimensions=structuredClone(saved?.curveDimensions??[]);
+   const curveDimensions=structuredClone(saved?.curveDimensions??[]),distanceDimensions=structuredClone(saved?.distanceDimensions??[]);
    const datums=structuredClone(saved?.datums??[]),tolerances=structuredClone(saved?.tolerances??[]);
    const edgePanel=element('details');edgePanel.className='drawing-dimensions';
    const gdtPanel=element('details');gdtPanel.className='drawing-dimensions drawing-gdt';
@@ -320,7 +320,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
      if((datums.length||tolerances.length)&&!exactInput.checked)throw new Error(t('Datums and tolerances attach to exact faces and edges. Turn on Exact edges (B-rep), or remove them.'));
      const gdt={...(datums.length?{datums}:{}),...(tolerances.length?{tolerances}:{})};
      return {...settings,source:{kind:'assembly'},...cuttingPlane,...(partsList.checked?{partsList:true}:{}),...exactChoice,...(explodeSelect.value?{explode:{view:explodeSelect.value,factor:1}}:{}),
-      ...(edgeDimensions.length?{edgeDimensions}:{}),...(curveDimensions.length?{curveDimensions}:{}),...gdt};
+      ...(edgeDimensions.length?{edgeDimensions}:{}),...(curveDimensions.length?{curveDimensions}:{}),...(distanceDimensions.length?{distanceDimensions}:{}),...gdt};
     }
     const ref=drawingSourceFor(current,source.value);
     if(!ref)throw new Error(t('Drawing source unavailable. Choose another sketch extrusion.'));
@@ -541,7 +541,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
    dxfButton.onclick=()=>exportFile(dxfButton,(page,title)=>exportDrawingDxf(page,title,dxfVersion.value as DxfVersion));
    // DWG is written in a worker; closing the dialog abandons it.
    dwgButton.onclick=()=>{const writing=new AbortController();dialog.addEventListener('close',()=>writing.abort(new Error(t('DWG export was cancelled.'))),{once:true});return exportFile(dwgButton,(page,title)=>exportDrawingDwg(page,title,writing.signal));};
-   const edgeControls=assembly?mountAssemblyEdgeControls(edgePanel,preview,status,edgeDimensions,curveDimensions,
+   const edgeControls=assembly?mountAssemblyEdgeControls(edgePanel,preview,status,edgeDimensions,curveDimensions,distanceDimensions,
     ()=>session.state.document,()=>layout,()=>{previewPage.value='0';showPreview();},render):undefined;
    const gdtControls=assembly?mountDrawingGdtControls(gdtPanel,preview,status,datums,tolerances,
     ()=>session.state.document,()=>layout,()=>{previewPage.value='0';showPreview();},render):undefined;

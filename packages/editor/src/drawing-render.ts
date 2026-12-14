@@ -81,6 +81,17 @@ function explodedGeometry(geometry:GeometryResult,offsets:ReadonlyMap<string,rea
  })};
 }
 
+/** The projection of the last exact data drawn: a host that keeps its data between two layouts of an
+ * unchanged model (a dimension placed by command) projects it once. */
+const exactProjections=new WeakMap<ExactDrawingData,{geometry:GeometryResult;projection:AssemblyProjection}>();
+function exactProjectionOf(geometry:GeometryResult,exact:ExactDrawingData):AssemblyProjection{
+ const known=exactProjections.get(exact);
+ if(known?.geometry===geometry)return known.projection;
+ const projection=projectExactAssembly(geometry,exact);
+ exactProjections.set(exact,{geometry,projection});
+ return projection;
+}
+
 /**
  * Lay out a sheet. With `fit`, an assembly sheet that does not fit at its scale is tried at smaller
  * scales (and a larger one first when it is small), so a default sheet always lands on A4.
@@ -94,7 +105,7 @@ export function renderDrawingSheet(doc:CadDocument,sheet:DrawingInputs,input:Dra
   const offsets=sheet.explode?explodeOffsets(doc,sheet.explode.view,sheet.explode.factor):undefined;
   const geometry=offsets?.size?explodedGeometry(input.geometry,offsets):input.geometry;
   const exact=offsets&&input.exact?explodedExactDrawing(input.exact,offsets):input.exact;
-  projection=sheet.exactEdges&&exact?projectExactAssembly(geometry,exact):projectAssembly(geometry);
+  projection=sheet.exactEdges&&exact?exactProjectionOf(geometry,exact):projectAssembly(geometry);
   if(sheet.exactEdges&&!input.exact)throw new Error(t('Exact edges are unavailable: the exact kernel did not run.'));
   if(input.section)projection={...projection,sections:[input.section]};
  }

@@ -3,8 +3,9 @@ import {featureValue,t} from '@brickwright/cad-core';
 import type {CadDocument,DrawingInputs,DrawingSection,SketchPoint,Vec3} from '@brickwright/cad-core';
 import {assemblyCutJogs} from '@brickwright/cad-geometry';
 import type {AssemblyCut,BodyMesh,GeometryResult} from '@brickwright/cad-geometry';
-import {addAssemblyCurveDimensions,assemblyDrawingCurves} from './assembly-curve-dimension.js';
-import {addAssemblyEdgeDimensions,assemblyDrawingEdges} from './assembly-edge-dimension.js';
+import {addAssemblyCurveDimensions,assemblyDrawingCurves,exactDrawingCurves} from './assembly-curve-dimension.js';
+import {addAssemblyEdgeDimensions,assemblyDrawingEdges,exactRimEdges,nameExactEdges} from './assembly-edge-dimension.js';
+import {addAssemblyDistanceDimensions} from './assembly-distance-dimension.js';
 import {addAssemblySection} from './assembly-section-view.js';
 import type {DrawnAssemblySection} from './assembly-section-view.js';
 import {addExactAssemblyLines,exactProjection} from './exact-drawing-layout.js';
@@ -242,13 +243,18 @@ export function layoutAssemblyDrawing(doc:CadDocument,sheet:DrawingInputs,projec
   addAssemblySection(page,projection,section,x,topY,rightX);
  }
  page.assemblyEdges=assemblyDrawingEdges(projection,placements,factor);
+ if(exact){nameExactEdges(page.assemblyEdges,exact.topology);page.assemblyEdges.push(...exactRimEdges(exact,placements,factor));}
  addAssemblyEdgeDimensions(page,doc,sheet.edgeDimensions??[]);
- page.assemblyCurves=assemblyDrawingCurves(doc,page.assemblyEdges,(view,point)=>{
+ const paperPoint=(view:0|1|2,point:Vec3):SketchPoint=>{
   const {horizontal,vertical}=drawingViews[view],{origin}=projection;
   const [,left,bottom]=placements[view];
   return [left+(point[horizontal]-origin[horizontal])*factor,bottom+(point[vertical]-origin[vertical])*factor];
- },arcs);
- addAssemblyCurveDimensions(page,sheet.curveDimensions??[]);
+ };
+ page.assemblyCurves=assemblyDrawingCurves(doc,page.assemblyEdges,paperPoint,arcs);
+ // Holes and bosses that only the exact model knows: CAD Script bodies, combined bodies, imports.
+ if(exact&&arcs)page.assemblyCurves.push(...exactDrawingCurves(doc,exact.topology,page.assemblyCurves,paperPoint,arcs));
+ addAssemblyCurveDimensions(page,doc,sheet.curveDimensions??[]);
+ addAssemblyDistanceDimensions(page,doc,sheet.distanceDimensions??[]);
  if(exact){
   // Cosmetic threads of tapped standard holes; datums and tolerances on named exact faces and edges.
   addThreadSymbols(page,doc,exact,placements,factor,sheet.hiddenLines);
