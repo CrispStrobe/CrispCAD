@@ -177,6 +177,9 @@ export const editorStyle = `
 @keyframes selection-bar-turn{to{transform:rotate(1turn)}}
 @media(prefers-reduced-motion:reduce){.selection-bar[data-state=reading] p:before{animation:none}}
 .selection-bar[data-rows='2']{flex-wrap:wrap;row-gap:2px;max-width:calc(100% - 16px);padding:2px 6px 6px}.selection-bar[data-rows='2'] p{flex:1;max-width:none;padding-left:8px}.selection-bar[data-rows='2'] .selection-bar-tools{order:3;flex:1 0 100%;flex-wrap:wrap}.selection-bar[data-rows='2'] .selection-bar-tools button{flex:1 1 auto;justify-content:center;padding:6px 8px}
+/* What lies under a long press, nearest first. */
+.part-list{position:absolute;z-index:8;display:flex;flex-direction:column;min-width:190px;max-width:calc(100% - 16px);max-height:60%;overflow:auto;padding:6px;border:1px solid #67757b;border-radius:12px;background:#17232ef2;box-shadow:0 6px 24px #0006}.part-list[hidden]{display:none}
+.part-list button{min-height:44px;padding:6px 12px;text-align:left;font-size:13px;border-color:transparent;background:transparent}.part-list button[aria-checked=true]{background:#3a352b;border-color:#b58e48}
 /* A running tool: its settings take the side panel's place, or a low sheet at the bottom of a narrow editor. */
 .main[data-tool]{grid-template-columns:170px minmax(0,1fr) 250px!important;grid-template-rows:minmax(0,1fr)!important}.main[data-tool]:has(.tree.closed){grid-template-columns:0 minmax(0,1fr) 250px!important}
 .main[data-tool]>.inspector,.main[data-tool]>.shape-picker{display:none!important}

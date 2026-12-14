@@ -89,7 +89,9 @@ export function pickEdgeAt(edges:readonly ProjectedEdge[],x:number,y:number,radi
  * the edge's closest point to the tap on screen). A nearer hidden edge never wins over a visible
  * one, and a hidden edge alone is not picked. Returns the edge's index or -1.
  */
-export function pickVisibleEdgeAt(edges:readonly ProjectedEdge[],x:number,y:number,radius:number,visible:(index:number,segment:number,t:number)=>boolean):number{
+export const pickVisibleEdgeAt=(edges:readonly ProjectedEdge[],x:number,y:number,radius:number,visible:(index:number,segment:number,t:number)=>boolean):number=>visibleEdgesAt(edges,x,y,radius,visible,1)[0]??-1;
+/** The same for all such edges (at most `most`), nearest first. */
+export function visibleEdgesAt(edges:readonly ProjectedEdge[],x:number,y:number,radius:number,visible:(index:number,segment:number,t:number)=>boolean,most=8):number[]{
  const candidates:{index:number;distance:number;segment:number;t:number}[]=[];
  edges.forEach((edge,index)=>{
   if(!edge.pickable||!edge.xy.length)return;
@@ -97,8 +99,9 @@ export function pickVisibleEdgeAt(edges:readonly ProjectedEdge[],x:number,y:numb
   if(near.distance<=radius)candidates.push({index,...near});
  });
  candidates.sort((a,b)=>a.distance-b.distance||a.index-b.index);
- for(const c of candidates)if(visible(c.index,c.segment,c.t))return c.index;
- return -1;
+ const found:number[]=[];
+ for(const c of candidates){if(found.length>=most)break;if(visible(c.index,c.segment,c.t))found.push(c.index);}
+ return found;
 }
 
 const COLOURS={pickable:'#6fd3ff',picked:'#0a5fe0',casing:'#ffffff',failed:'#d3222a',unpickable:'#5c6f7c'};

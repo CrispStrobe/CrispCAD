@@ -6,7 +6,7 @@ import {editExactFeatureWithKernel,EXACT_FEATURE_SETTING_KEYS,featureValue,forma
 import type {BendReport,CadDocument,ExactCommandHost,ExactFeatureSettings,FeatureScalar,SheetKFactor,SheetRegionReport,Vec3} from '@brickwright/cad-core';
 import {enclosingNodes,isolated} from './body-parts.js';
 import type {BodyParts} from './body-parts.js';
-import {edgeLabel,faceLabel} from './exact-feature-tools.js';
+import {edgeLabel,faceLabel} from './part-labels.js';
 import type {ExactFeatureNode} from './exact-feature-tools.js';
 import {describeChoice} from './part-selection.js';
 import type {PartChoice} from './part-selection.js';

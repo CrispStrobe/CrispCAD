@@ -60,6 +60,9 @@ already selected goes one step deeper. The status line says so.
   24 px or 10 px counts. On a face that a tool made it is 4 px, because roundings are narrow. A small face needs a closer view. Hidden edges never take a tap.
 - The resize handles of the whole body lie on its edges and faces. Dragged they resize; a tap on one goes to the edge or
   face under it.
+- **What lies behind one another.** With the pointer over the body, Tab steps through the edges and faces there, nearest first, also
+  faces behind the front one; the bar says "2 of 4 here". On touch a long press lists the same parts. Without a pointer over the
+  body Tab moves the focus as usual.
 - The same tap adds for every pointer, because a finger has no Shift key. A long press, Shift and Multi-select keep their
   meaning for whole bodies, and the second tap goes in only with the Select tool.
 - A tap on a face that a tool made (a rounding, the inside of a hollow body) opens that tool with its values.

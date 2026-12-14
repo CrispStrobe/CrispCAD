@@ -3,9 +3,10 @@
 // session. Each describes what can be chosen, where its arrow sits and its quick preview, and runs the
 // command the terminal, MCP and scripts use. Opened on an existing feature it starts from that
 // feature's settings and keeps every setting it does not show.
-import {EXACT_FEATURE_SETTING_KEYS,describeFaceName,editExactFeatureWithKernel,featureFaceSources,featureValue,formatEdgeReference,isEdgeReferences,removeExactFeatureWithKernel,runExactFeatureCommand,t} from '@brickwright/cad-core';
+import {EXACT_FEATURE_SETTING_KEYS,editExactFeatureWithKernel,featureFaceSources,featureValue,formatEdgeReference,isEdgeReferences,removeExactFeatureWithKernel,runExactFeatureCommand,t} from '@brickwright/cad-core';
 import type {CadDocument,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactFeatureOperation,ExactFeatureSettings,FeatureScalar,SolidNode,Vec3} from '@brickwright/cad-core';
 import {edgesOfFace,inWorld,outermostFace} from './body-parts.js';
+import {edgeLabel,faceLabel} from './part-labels.js';
 import type {BodyParts} from './body-parts.js';
 import {edgeGroups} from './edge-groups.js';
 import type {EdgeGroup} from './edge-groups.js';
@@ -26,13 +27,6 @@ const words=():Record<string,{title:string;hint:string;icon:string;value:string}
  draft:{title:t('Tilt faces'),hint:t('Tilt faces so that the body comes out of a mould (draft)'),icon:'Tilt faces',value:t('Angle')},
  shell:{title:t('Hollow'),hint:t('Hollow the body, open at this face (shell)'),icon:'Hollow body',value:t('Wall')},
 });
-const curves:Record<string,()=>string>={line:()=>t('straight'),circle:()=>t('round')};
-export const edgeLabel=(edge:BodyParts['edges'][number])=>t`Edge ${edge.number}: ${curves[edge.curve]?.()??t('curved')}, ${Number(edge.length.toPrecision(4))} mm`;
-const sides:readonly [string,readonly number[]][]=[['Top',[0,0,1]],['Bottom',[0,0,-1]],['Front',[0,-1,0]],['Back',[0,1,0]],['Right',[1,0,0]],['Left',[-1,0,0]]];
-export function faceLabel(doc:CadDocument,parts:BodyParts,index:number):string{
- const face=parts.faces[index],side=face.surface==='plane'&&outermostFace(parts,index)?sides.find(([,n])=>n.every((v,i)=>Math.abs(v-face.normal[i])<1e-6)):undefined;
- return side?t(side[0]):describeFaceName(doc,face.name);
-}
 /** The face a feature's choice means in this listing, or -1. */
 export function selectedFaceIndex(parts:BodyParts,choice:ExactFaceChoice):number{
  if('face' in choice)return parts.faces.findIndex(face=>face.name===choice.face);

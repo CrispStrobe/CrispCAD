@@ -100,3 +100,26 @@ test('the bar opens the tool with the choice, and a tapped rounding opens its ow
  await m.tapAt({x:left+(right-left)*.08,y:(await m.centre()).y});
  await expect(page.getByRole('region',{name:'Round edges',exact:true}).getByRole('textbox',{name:'Radius',exact:true})).toHaveValue('4',{timeout:60_000});
 });
+
+test('what lies behind one another is reached with Tab by mouse and from a list by a long press',async({page},info)=>{
+ test.setTimeout(300_000);
+ await openModel(page,session=>{addBlock(session,[40,30,20]);});
+ const m=modelling(page,info);await m.goInside();
+ const face=(await m.faces())[0],box=(await m.canvas.boundingBox())!,at={x:box.x+face.x,y:box.y+face.y};
+ if(m.touch){
+  const cdp=await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[at]});await page.waitForTimeout(800);await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  const list=page.getByRole('menu',{name:'What lies here'});await expect(list).toBeVisible();
+  const entries=list.getByRole('menuitemcheckbox');expect(await entries.count()).toBeGreaterThanOrEqual(2);
+  expect((await entries.first().boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // The last one lies furthest back: a face that no tap could reach from here.
+  const name=(await entries.last().textContent())!;await entries.last().tap();await expect(list).toBeHidden();await expect(m.bar).toContainText(/\d faces?/);
+  expect(name).toMatch(/^Face: /);
+ }else{
+  for(let i=0;i<3&&await m.bar.getAttribute('data-state')==='chosen';i++)await m.tapAt(face);
+  await expect(m.bar).toHaveAttribute('data-state','empty');
+  await page.mouse.click(at.x,at.y);await expect(m.bar).toContainText('1 face');
+  await page.keyboard.press('Tab');await expect(m.bar).toContainText(/^Face: .+ · 2 of \d here, Tab: next/);
+  await page.keyboard.press('Shift+Tab');await expect(m.bar).toContainText(/ · 1 of \d here/);
+ }
+});

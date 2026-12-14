@@ -52,7 +52,10 @@ test('a hidden edge next to a visible one never takes the tap, on the body or of
  // Wherever a hidden edge is tapped, only visible edges are ever chosen.
  for(const h of hidden){
   await m.tapAt(h);
-  await page.waitForTimeout(400);
+  // The panel counts the choice at once, the view publishes its marks a moment later: wait until both agree.
+  await page.waitForTimeout(300);
+  const counted=async()=>{const text=await tool.locator('.tool-panel-choice p').innerText();return /^Edge, /.test(text)?1:Number(/^(\d+) edges/.exec(text)?.[1]??0);};
+  await expect.poll(async()=>(await m.edges()).filter(t=>t.picked).length===await counted()).toBe(true);
   const picked=(await m.edges()).filter(t=>t.picked);
   expect(picked.every(t=>t.visible)).toBe(true);
   if(picked.length){

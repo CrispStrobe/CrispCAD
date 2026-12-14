@@ -30,14 +30,14 @@ import {resizedTransforms} from './resize-math.js';
 import {scalePivotRotation,applyGizmoDelta,transformMatrix} from './transform-selection.js';
 import type {TransformPreview,TransformAxisAnchor} from './transform-readout.js';
 import { snapDelta } from './vendor/transform-math.js';
-import {EDGE_PICK_MOUSE_PX,EDGE_PICK_TOUCH_PX,createEdgeOverlay,pickVisibleEdgeAt,worldParameter} from './viewport-edge-pick.js';
+import {EDGE_PICK_MOUSE_PX,EDGE_PICK_TOUCH_PX,createEdgeOverlay,pickVisibleEdgeAt,visibleEdgesAt,worldParameter} from './viewport-edge-pick.js';
 import type {EdgeOverlay,PickableEdge} from './viewport-edge-pick.js';
-import {createFaceOverlay,faceAt,faceTargets,prepareFaces} from './viewport-face-pick.js';
+import {createFaceOverlay,faceAt,facesAlong,faceTargets,prepareFaces} from './viewport-face-pick.js';
 import {PART_EDGE_ON_FACE_PX} from './part-selection.js';
 import type {ScreenBox} from './bar-placement.js';
 import {createPreviewOverlay} from './viewport-tool-preview.js';
 import type {ToolPreview} from './tool-preview.js';
-import type {PartPickOptions,PartPickView,PartTap} from './part-selection.js';
+import type {PartHit,PartPickOptions,PartPickView,PartTap} from './part-selection.js';
 import type {FaceHit,FaceOverlay,PickableFaces} from './viewport-face-pick.js';
 import {createFindingOverlay,markBounds} from './viewport-findings.js';
 import type {FindingOverlay} from './viewport-findings.js';
@@ -408,7 +408,7 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
     if (!touches.count) suppressTap = false;
     if (!allow) return;
     if(facePick){tapFace(e);return;}
-    if(partPick){tapPart(e);return;}
+    if(partPick){tapPart(e,gesture?.type==='end'&&gesture.was==='longPress');return;}
     const rect = canvas.getBoundingClientRect(); pointer.set((e.clientX - rect.left) / rect.width * 2 - 1, -(e.clientY - rect.top) / rect.height * 2 + 1); ray.setFromCamera(pointer, camera);
     const hit = ray.intersectObjects([...meshes.values()], false)[0]; const id = hit?.object.userData.id as string | undefined;
     const multi = multiSelect || e.shiftKey || e.ctrlKey || e.metaKey || (gesture?.type === 'end' && gesture.was === 'longPress');
@@ -458,7 +458,15 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
     if(front)return {face:-1,point:front.point.toArray() as Vec3};
     return {};
   }
-  function tapPart(e:PointerEvent){partPick?.options.tap(hitPart({x:e.clientX,y:e.clientY,pointer:e.pointerType}));}
+  function tapPart(e:PointerEvent,long=false){const at={x:e.clientX,y:e.clientY,pointer:e.pointerType};if(long&&partPick?.options.hold?.(at))return;partPick?.options.tap(hitPart(at));}
+  /** Everything at a client position: edges that can be seen, nearest first, then the faces along the view ray. */
+  function partsUnder(tap:PartTap):PartHit[]{
+    const pick=partPick;if(!pick)return [];
+    const rect=canvas.getBoundingClientRect(),x=tap.x-rect.left,y=tap.y-rect.top;scene.updateMatrixWorld(true);camera.updateMatrixWorld();
+    const r=edgeRay(x,y),origin=r.origin.clone(),direction=r.direction.clone(),projected=pick.edges?.project(camera,rect.width,rect.height,origin,direction);
+    const edges=projected?visibleEdgesAt(projected,x,y,tap.pointer==='mouse'?EDGE_PICK_MOUSE_PX:EDGE_PICK_TOUCH_PX,(i,segment,t)=>partPointVisible(pick.edges!.pointOn(i,segment,worldParameter(projected[i],segment,t)))):[];
+    return [...edges.map(edge=>({edge})),...(pick.faces?facesAlong(pick.bodies,origin.toArray(),direction.toArray()).map(({face,point})=>({face,point:point as Vec3})):[])];
+  }
   /** As edgePointVisible, against the surface the edges were listed on: the shown body may be a result made from it. */
   function partPointVisible(point:THREE.Vector3){
     const pick=partPick;if(!pick?.bodies.length)return edgePointVisible(point);
@@ -591,6 +599,7 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
       return {
         setPicked(picked){if(partPick!==mine)return;mine.picked=picked;edges?.paint(new Set(picked.edges),picked);faces?.paint(picked.quiet?[]:[...picked.faces.map(face=>({body:options.body,face,tone:0})),...(picked.marked??[]).map(({face,tone})=>({body:options.body,face,tone}))],picked.seeThrough?.22:.85);scheduleDraw();},
         hit:tap=>partPick===mine?hitPart(tap):{},
+        under:tap=>partPick===mine?partsUnder(tap):[],
         end(){if(partPick===mine)endPartPick(false);},
       };
     },

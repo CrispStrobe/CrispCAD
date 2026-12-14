@@ -32,6 +32,16 @@ function boxHit(origin:readonly number[],direction:readonly number[],min:readonl
  }
  return near<=far&&far>=0;
 }
+/** Every named face the ray crosses, nearest first, each once: also those behind the front one. */
+export function facesAlong(bodies:readonly Prepared[],origin:readonly number[],direction:readonly number[],most=6):FaceHit[]{
+ const found:FaceHit[]=[];let from=[...origin],passed=0;
+ for(let guard=0;guard<40&&found.length<most;guard++){
+  const hit=faceAt(bodies,from,direction);if(!hit)break;
+  if(hit.face>=0&&!found.some(other=>other.body===hit.body&&other.face===hit.face))found.push({...hit,distance:hit.distance+passed});
+  const step=hit.distance+1e-4;passed+=step;from=from.map((v,i)=>v+direction[i]*step);
+ }
+ return found;
+}
 /** The face the ray from `origin` along the unit `direction` meets first, over all bodies (both
  * sides of each triangle count, so a tap from inside a body still names a face). */
 export function faceAt(bodies:readonly Prepared[],origin:readonly number[],direction:readonly number[]):FaceHit|undefined{

@@ -10,6 +10,7 @@ import {t} from '@brickwright/cad-core';
 import type {CadSession,Vec3} from '@brickwright/cad-core';
 import {toolIcon} from './icons.js';
 import {placeBar} from './bar-placement.js';
+import {edgeLabel,faceLabel} from './part-labels.js';
 import type {BarPlace,ScreenBox} from './bar-placement.js';
 import {makerOf} from './body-parts.js';
 import type {BodyParts,createPartsCache} from './body-parts.js';
@@ -33,6 +34,8 @@ export interface PartPickOptions {
  readonly made?:ReadonlySet<number>;
  readonly faceColours?:readonly number[];
  tap(hit:PartHit):void;
+ /** A long press; returns whether it was used. */
+ hold?(at:PartTap):boolean;
  /** A key pressed in the view; returns whether it was used. */
  key?(event:KeyboardEvent):boolean;
  end():void;
@@ -42,6 +45,8 @@ export interface PartPickView {
   * `quiet` shows the chosen edges only, thinly, over a finished result and `seeThrough` keeps a preview under a face visible. */
  setPicked(picked:{edges:readonly number[];faces:readonly number[];failed?:boolean;focus?:number;quiet?:boolean;seeThrough?:boolean;/** Further faces in another of `faceColours`. */marked?:readonly {face:number;tone:number}[]}):void;
  hit(tap:PartTap):PartHit;
+ /** All edges and faces at a position, nearest first, also faces behind the front one. */
+ under(tap:PartTap):readonly PartHit[];
  end():void;
 }
 export interface PartView {pickParts(options:PartPickOptions):PartPickView;readonly canvas:HTMLElement;screenBox(body:string):ScreenBox|undefined;onDraw(listener:()=>void):()=>void}
@@ -125,14 +130,50 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
  const stopFollowing=options.view.onDraw(()=>{if(!inside)return;clearTimeout(settling);settling=setTimeout(place,140);});
  /** `stop` also ends a reading that still runs; otherwise it finishes and is kept for the next tap. */
  function leave(focus:boolean,stop=false){
-  const was=inside;if(!was)return;inside=undefined;
+  const was=inside;if(!was)return;inside=undefined;cycle=undefined;closeList();
   if(stop)was.controller?.abort();was.pick?.end();render();
   if(focus)view.canvas.focus({preventScroll:true});
  }
+ // What lies under the pointer: Tab steps through it, a long press lists it.
+ let pointer:PartTap|undefined,cycle:{hits:readonly PartHit[];at:number;edges:number[];faces:number[]}|undefined;
+ const followed=(event:PointerEvent)=>{if(event.type==='pointerleave'||event.pointerType==='touch')pointer=undefined;else{if(pointer&&Math.hypot(event.clientX-pointer.x,event.clientY-pointer.y)>2)cycle=undefined;pointer={x:event.clientX,y:event.clientY,pointer:event.pointerType};}};
+ for(const name of ['pointermove','pointerdown','pointerleave'] as const)view.canvas.addEventListener(name,followed);
+ function cycleParts(back:boolean):boolean{
+  const at=inside;if(!at?.pick||!pointer)return false;
+  if(!cycle){
+   const hits=at.pick.under(pointer);if(hits.length<2)return false;
+   // A tap just chose the nearest one: go on from there, in its place.
+   const hit=at.pick.hit(pointer),here=hits.findIndex(other=>hit.edge!==undefined?other.edge===hit.edge:other.face===hit.face),chosen=hit.edge!==undefined?at.edges.includes(hit.edge):hit.face!==undefined&&at.faces.includes(hit.face);
+   cycle={hits,at:chosen?here:-1,edges:at.edges.filter(edge=>!chosen||edge!==hit.edge),faces:at.faces.filter(face=>!chosen||face!==hit.face)};
+  }
+  const count=cycle.hits.length;cycle.at=cycle.at<0?back?count-1:0:(cycle.at+(back?count-1:1))%count;
+  const {edge,face}=cycle.hits[cycle.at];
+  at.edges=edge!==undefined?[...cycle.edges.filter(i=>i!==edge),edge]:[];at.faces=face!==undefined?[...cycle.faces.filter(i=>i!==face),face]:[];
+  at.note=t`${label(cycle.hits[cycle.at])} · ${cycle.at+1} of ${count} here, Tab: next`;render();return true;
+ }
+ const label=(hit:PartHit)=>hit.edge!==undefined?edgeLabel(inside!.parts!.edges[hit.edge]):t`Face: ${faceLabel(session.state.document,inside!.parts!,hit.face!)}`;
+ const list=document.createElement('div');list.className='part-list';list.hidden=true;list.setAttribute('role','menu');list.setAttribute('aria-label',t('What lies here'));parent.append(list);
+ const closeList=(event?:Event)=>{if(!list.hidden&&!(event&&event.composedPath().includes(list))){list.hidden=true;list.replaceChildren();}};
+ view.canvas.addEventListener('pointerdown',closeList);
+ function hold(at:PartTap):boolean{
+  const here=inside;if(!here?.pick||!here.parts)return false;
+  const hits=here.pick.under(at);if(hits.length<2)return false;
+  list.replaceChildren(...hits.map(hit=>{
+   const button=document.createElement('button');button.type='button';button.setAttribute('role','menuitemcheckbox');button.setAttribute('aria-checked',String(hit.edge!==undefined?here.edges.includes(hit.edge):here.faces.includes(hit.face!)));button.textContent=label(hit);
+   button.onclick=()=>{closeList();if(inside!==here)return;here.note='';if(hit.edge!==undefined){here.faces=[];toggle(here.edges,hit.edge);}else{here.edges=[];toggle(here.faces,hit.face!);}render();view.canvas.focus({preventScroll:true});};
+   return button;
+  }));
+  list.hidden=false;
+  // Above the finger, inside the view.
+  const box=parent.getBoundingClientRect(),x=at.x-box.left,y=at.y-box.top;
+  list.style.left=`${Math.max(8,Math.min(box.width-list.offsetWidth-8,x-list.offsetWidth/2))}px`;list.style.top=`${Math.max(8,y-list.offsetHeight-28)}px`;
+  return true;
+ }
+ list.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeList();view.canvas.focus({preventScroll:true});}});
  function toggle(list:number[],value:number){const at=list.indexOf(value);if(at<0)list.push(value);else list.splice(at,1);}
  function tapped(hit:PartHit){
   const at=inside;if(!at?.parts)return;
-  at.note='';
+  at.note='';cycle=undefined;
   const maker=hit.face!==undefined&&hit.point?makerOf(at.parts,hit.face):undefined;
   if(maker&&hit.point&&options.change(at.body,hit.point,{feature:maker,face:at.parts.faces[hit.face!].name})===true){leave(false);return;}
   if(hit.edge!==undefined){at.faces=[];toggle(at.edges,hit.edge);}
@@ -148,6 +189,7 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
  /** Arrow keys walk through the edges (left, right) and faces (up, down); Shift keeps what is chosen. */
  function key(event:KeyboardEvent):boolean{
   const at=inside;if(!at?.parts||event.ctrlKey||event.metaKey||event.altKey)return false;
+  if(event.key==='Tab')return cycleParts(event.shiftKey);
   if(event.key==='Enter'){const first=buttons.find(({button})=>!button.hidden);if(first)first.button.focus();return true;}
   const step=event.key==='ArrowRight'||event.key==='ArrowDown'?1:event.key==='ArrowLeft'||event.key==='ArrowUp'?-1:0;
   if(!step)return false;
@@ -166,7 +208,7 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
    const parts=await options.cache.read(session.state.document,body,controller.signal);
    if(inside!==mine)return;
    mine.controller=undefined;mine.parts=parts;mine.note='';
-   mine.pick=view.pickParts({body,edges:pickableEdges(parts),...(parts.mesh?{surface:{body,mesh:parts.mesh},faces:true}:{}),made:madeFaces(parts),faceColours:[0x4fb3ff],tap:tapped,key,end:()=>leave(true)});
+   mine.pick=view.pickParts({body,edges:pickableEdges(parts),...(parts.mesh?{surface:{body,mesh:parts.mesh},faces:true}:{}),made:madeFaces(parts),faceColours:[0x4fb3ff],tap:tapped,hold,key,end:()=>leave(true)});
    if(tap){const hit=mine.pick.hit(tap);if(hit.edge!==undefined||hit.face!==undefined){tapped(hit);return;}}
    else{const first=parts.edges.findIndex(edge=>edge.reference);if(first>=0)mine.edges=[first];else if(parts.faces.length)mine.faces=[0];}
   }catch(error){
@@ -188,6 +230,6 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
   /** The chosen edges or faces, for a tool started from the menu. */
   get choice(){return choice();},
   leave:()=>leave(false),
-  dispose(){leave(false);unsubscribe();stopFollowing();clearTimeout(settling);bar.remove();},
+  dispose(){leave(false);unsubscribe();stopFollowing();clearTimeout(settling);list.remove();view.canvas.removeEventListener('pointerdown',closeList);for(const name of ['pointermove','pointerdown','pointerleave'] as const)view.canvas.removeEventListener(name,followed);bar.remove();},
  };
 }
