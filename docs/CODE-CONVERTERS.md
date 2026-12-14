@@ -826,6 +826,17 @@ the file, its SHA-256, the licence and any parameter values. A licence that asks
 provenance record of the parts (document version 56, [LICENCES.md](LICENCES.md)), so exports carry it. Catalog models inserted from the model library carry
 a full provenance record ([MODEL-LIBRARY.md](MODEL-LIBRARY.md#kernel-lab-catalog)).
 
+**Fillets, chamfers and shells (2026-12-14).** A part whose script uses one becomes a small tree instead of one
+program: code bodies, `exact-feature` nodes on them (document version 44, with stable edge references) and
+`boolean`, `mirror` and transform nodes for what the script does afterwards (`packages/core/src/kcad-features.ts`). The
+converter writes a placeholder where a feature's result goes; the host's exact kernel then names the faces and edges
+of the source, the script's selection is answered on them with kernelCAD's rules (positions within 1 mm, directions within
+10°, an edge's middle and direction are its chord's), and the display mesh is computed. What cannot be
+named or matched with certainty is refused with its line. Other parts are converted exactly as before, and the
+kernel is only asked (in the browser: loaded) when a script needs it. `cad_convert_code` returns programs, so it
+still refuses these scripts. Coverage and the comparison with kernelCAD:
+[KERNELCAD-COVERAGE.md](KERNELCAD-COVERAGE.md).
+
 **Type stripping without the TypeScript compiler.** `stripKcadTypes` (`packages/core/src/kcad-strip-types.ts`)
 is a bounded tokenizer that blanks TypeScript syntax with spaces, so line and column numbers of
 errors stay those of the file: `type` aliases, `interface` declarations, annotations on every

@@ -123,5 +123,12 @@ export const messages: Readonly<Record<string, string>> = {
  "Tapped holes are drilled to the thread’s minor diameter; the thread itself is not modelled": "Gewindelöcher werden auf den Kerndurchmesser gebohrt; das Gewinde selbst wird nicht modelliert",
  "A kernelCAD counterbore must be wider than its hole": "Eine kernelCAD-Zylindersenkung muss breiter als ihr Loch sein",
  "A kernelCAD countersink must be wider than its hole": "Eine kernelCAD-Kegelsenkung muss breiter als ihr Loch sein",
+ "Script": "Skript",
+ "Chamfer": "Fase",
+ "Shell": "Schale",
+ "Computing fillets, chamfers and shells on the exact kernel…": "Verrundungen, Fasen und Schalen werden im exakten Kernel berechnet…",
+ "{0} fillets, chamfers or shells were computed by the exact kernel.": "{0} Verrundungen, Fasen oder Schalen hat der exakte Kernel berechnet.",
+ "This kernelCAD script uses fillets, chamfers or shells, which need the exact kernel.": "Dieses kernelCAD-Skript enthält Verrundungen, Fasen oder Schalen, die den exakten Kernel brauchen.",
+ "Fillets, chamfers and shells (computed by the exact kernel):\n.fillet(radius) .chamfer(size) all sharp edges\n.fillet(2, { parallel: 'z' }) .chamfer(1, { face: 'top' })\n.shell(wall, { face: 'top' })": "Verrundungen, Fasen und Schalen (berechnet der exakte Kernel):\n.fillet(Radius) .chamfer(Maß) alle scharfen Kanten\n.fillet(2, { parallel: 'z' }) .chamfer(1, { face: 'top' })\n.shell(Wand, { face: 'top' })",
  "A kernelCAD drill point needs a numeric depth": "Eine kernelCAD-Bohrspitze braucht eine Tiefe als Zahl",
 };

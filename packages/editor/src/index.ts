@@ -481,7 +481,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const codePanel=mountCodePanel(shell,session,doc=>client.evaluate(doc),async()=>{await whenIdle();viewport.frame();},options.onExport,()=>run(()=>modelSourcePanel.open()),{workspaceStorage:options.workspaceStorage,openKernelCad:()=>kcadPanel.open()});
   const licencePanel=mountLicencePanel(shell,session);
   const livePanel=mountLivePanel(shell,session,{evaluate:doc=>client.evaluate(doc),busy:()=>!!shell.querySelector('dialog[open]:not(.live-dialog):not(.code-workspace)'),say:text=>{message.textContent=text;}});
-  const kcadPanel=mountKcadPanel(shell,session,{evaluate:doc=>client.evaluate(doc),withConfirmation:licencePanel.withConfirmation,after:async()=>{await whenIdle();viewport.frame();},...(options.onExport?{onExport:options.onExport}:{}),...(options.workspaceStorage?{storage:options.workspaceStorage}:{}),openCadScript:()=>openCodeWorkspace()});
+  const kcadPanel=mountKcadPanel(shell,session,{evaluate:doc=>client.evaluate(doc),exact:client.exact,withConfirmation:licencePanel.withConfirmation,after:async()=>{await whenIdle();viewport.frame();},...(options.onExport?{onExport:options.onExport}:{}),...(options.workspaceStorage?{storage:options.workspaceStorage}:{}),openCadScript:()=>openCodeWorkspace()});
   const openCodeWorkspace=()=>codePanel.openWorkspace(session.state.selection.length===1&&session.state.document.nodes[session.state.selection[0]]?.kind==='code'?session.state.selection[0]:undefined);
   const terminalToggle=button('Terminal',()=>terminal.toggle(),status,'panel-toggle');
   terminalToggle.title=t('CAD terminal (Ctrl/⌘+`)');terminalToggle.setAttribute('aria-keyshortcuts','Control+Backquote Meta+Backquote');
@@ -1142,10 +1142,12 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   // Written to the status line after the build, which writes there too.
   let importNote='';
   const attributionNote=({records,changed}:{records:number;changed:boolean})=>changed?t`Credits of ${records} sources were recorded again. The model in the file was changed since CrispCAD wrote it, so they count for every body.`:t`Credits of ${records} sources were recorded again.`;
+  /** The exact kernel for a kernelCAD script: loaded when the first fillet, chamfer or shell asks for it. */
+  const exactFileHost=()=>({run:(request:Parameters<typeof client.exact.run>[0],signal?:AbortSignal)=>{message.textContent=t('Computing fillets, chamfers and shells on the exact kernel…');return client.exact.run(request,signal);}});
   async function geometryDocument(name:string,bytes:Uint8Array):Promise<CadDocument>{
     // kernelCAD model scripts: one editable code body per part, with the licence's credits.
     if(isKernelCADFileName(name)){
-      const read=await licencePanel.withConfirmation(confirmed=>importKernelCADFile(name,new TextDecoder('utf-8',{fatal:true}).decode(bytes),{},confirmed));
+      const read=await licencePanel.withConfirmation(confirmed=>importKernelCADFile(name,new TextDecoder('utf-8',{fatal:true}).decode(bytes),{},confirmed,exactFileHost(),fileLifetime.signal));
       if(!read)throw new Error(t('Not imported: the licence allows non-commercial use only.'));
       return read.fragment;
     }

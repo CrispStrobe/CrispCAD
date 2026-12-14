@@ -164,6 +164,16 @@ export function exactFeatureKey(doc:CadDocument,id:string):string{
  return geometrySignature(canonical([1,settings,nodes,parameters]));
 }
 
+/** After a subtree was copied under new ids (and nothing else changed): the meshes that were up to date stay so.
+ * The key of a feature on another feature names the inner one's faces by node id, so it changes with the ids. */
+export function carryExactFeatureKeys(from:CadDocument,to:CadDocument,ids:ReadonlyMap<string,string>):void{
+ for(const [old,next] of ids){
+  const before=from.nodes[old],after=to.nodes[next];
+  if(before?.kind!=='exact-feature'||!before.display||after?.kind!=='exact-feature'||!after.display)continue;
+  if(before.display.sourceKey===exactFeatureKey(from,old))after.display={...after.display,sourceKey:exactFeatureKey(to,next)};
+ }
+}
+
 /** Exact features whose display is missing or out of date, in dependency order (sources first). */
 export function staleExactFeatures(doc:CadDocument,within?:readonly string[]):string[]{
  const result:string[]=[],seen=new Set<string>();

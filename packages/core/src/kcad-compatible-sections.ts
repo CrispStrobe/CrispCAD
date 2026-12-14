@@ -297,3 +297,6 @@ export function computeOrigin(sections: readonly (readonly P3[])[]): P3[][] {
   }
   return out;
 }
+
+/** Centre of a section's outline, as the polar rule sees it. */
+export const sectionCentre = (section: readonly P3[]): P3 => planeOf(section).pos;

@@ -195,9 +195,19 @@ MCP tool, the CLI, a dialog. **Done when** each has a scoped entry, and the ones
 are closed.
 
 **P9. kernelCAD converter: features the catalog doesn't use.**
-Fillet, chamfer, shell; sweeps along rails other than a Z helix; smooth lofts with point ends or
-sections out of order; axial helix sweeps of profiles with holes. Only when a user model needs
+Fillets, chamfers and shells convert since 2026-12-14 ([coverage](KERNELCAD-COVERAGE.md)). Open: features on labelled
+faces (hole walls and rims, about 20 scripts), draft (8; needs `draft` in the exact-kernel package, a feature kind and a
+document version), finer sampling of long shallow arcs, `connect` of assembly parts; sweeps along rails other than a
+Z helix; smooth lofts with point ends or sections out of order; axial helix sweeps of profiles with holes. Only when a user model needs
 them. **Done when** each has a test against the lab's native build.
+
+**P9b. Face numbers of extrusions are not stable (found 2026-12-14).**
+The exact kernel lists the side faces of an extrusion in an order that depends on its memory: one 10 × 10 × 5 block gave
+five orders in 81 evaluations between other models (box and box-minus-cylinder bodies: always one; a union of two boxes:
+two). Saved edge references and drawing dimensions name faces by that number (`<node>:f<k>`), so a recompute can
+report a lost edge or, on a symmetric part, take another one. The kernelCAD import checks its results for this; picked edges and
+drawings do not. **Done when** numbers follow from the geometry, as a new naming with its own document version, so that
+references saved before keep their meaning.
 
 **P10. Kernel lab: future upstream merges.**
 For each Python-only model upstream adds: hand-port it to `.kcad.ts` (20–40 min each), accept it

@@ -4,7 +4,7 @@
 // CAD Script body in one Undo step. The script itself is a draft of this device (it can be saved as
 // a .kcad.ts file); the bounded converter reads it, nothing is executed.
 import {t,importKernelCADFile,CadCodeError} from '@brickwright/cad-core';
-import type {CadDocument,CadSession,KernelCADFileImport} from '@brickwright/cad-core';
+import type {CadDocument,CadSession,ExactCommandHost,KernelCADFileImport} from '@brickwright/cad-core';
 import type {GeometryResult} from '@brickwright/cad-geometry';
 import type {CodeWorkspaceStorage} from './code-workspace-state.js';
 import {evaluatedPreview} from './shapes.js';
@@ -25,6 +25,8 @@ return assembly('bracket')
   .model();
 `;
 export interface KcadPanelHost {
+ /** The exact kernel, loaded when a script first uses a fillet, chamfer or shell. */
+ exact?:ExactCommandHost;
  evaluate(document:CadDocument):Promise<GeometryResult>;
  /** Asks for the non-commercial confirmation when the script's licence needs it. */
  withConfirmation<T>(action:(confirmed:{nonCommercial?:boolean})=>Promise<T>):Promise<T|undefined>;
@@ -47,6 +49,7 @@ export function mountKcadPanel(shell:HTMLElement,session:CadSession,host:KcadPan
  files.append(button(t('Open file…'),()=>picker.click()),picker,save,button(t('Load example'),()=>{source.value=KCAD_STARTER;overrides={};changed();}));
  const note=el('p','code-workspace-note',t('Your own script needs no licence. With meta({ license: … }) the credits stay with the parts. Saved as a draft on this device.'));
  const help=el('details');help.append(el('summary','',t('Language reference')),el('pre','',t('box(x, y, z), cylinder(height, radius), sphere(r), torus(R, r)\n.translate(x, y, z) .rotateX(deg) .rotateY(deg) .rotateZ(deg) .scale(s)\n.union(a) .subtract(a) .intersect(a) .color("#rrggbb")\n.mirror("xz") .reflect("yz") .patternLinear({count, direction, spacing}) .patternCircular({count, axis})\n.splitByPlane([x, y, z], offset)\npath().moveTo(x, y).lineTo(x, y).tangentArc(x, y).close().extrude(h, {taperDeg}) or .revolve()\npath().circle(x, y, r), .slot(x, y, {width, length}), .ellipse(x, y, rx, ry)\nsketch.text("AB", {size}).extrude(h); sketches also take .offset(d), .union(s), .subtract(s)\nparam("name", value) adds a parameter field; combine with .add .subtract .multiply .divide.\nReturn one shape, or assembly("name").part("part", shape).model().\nNot supported: fillet, chamfer, shell and other exact operations.')));
+ help.append(el('pre','',t("Fillets, chamfers and shells (computed by the exact kernel):\n.fillet(radius) .chamfer(size) all sharp edges\n.fillet(2, { parallel: 'z' }) .chamfer(1, { face: 'top' })\n.shell(wall, { face: 'top' })")));
  left.append(files,source,note,help);
  const image=el('img');image.alt=t('Preview of the script’s parts');image.hidden=true;const measures=el('p'),fields=el('div','code-parameters');right.append(image,measures,fields);layout.append(left,right);
  const footer=el('footer'),status=el('p');status.setAttribute('role','status');status.setAttribute('aria-label',t('Code status'));
@@ -71,12 +74,14 @@ export function mountKcadPanel(shell:HTMLElement,session:CadSession,host:KcadPan
    wrap.append(input);fields.append(wrap);
   }
  }
+ /** Says in the status line that the exact kernel is at work, before it loads. */
+ const exactHost=():ExactCommandHost|undefined=>host.exact&&{run:(request,signal)=>{status.textContent=t('Computing fillets, chamfers and shells on the exact kernel…');return host.exact!.run(request,signal);}};
  async function build(commit:boolean,automatic=false){
   if(disposed||!dialog.open)return;
   if(busy){if(automatic){clearTimeout(timer);timer=setTimeout(()=>void build(false,true),300);}return;}
   busy=true;preview.disabled=apply.disabled=true;clearTimeout(timer);const started=version,expected=session.state.revision;status.textContent=t('Building coded solid…');
   try{
-   const convert=(confirmed:{nonCommercial?:boolean})=>importKernelCADFile('script.kcad.ts',source.value,overrides,{ownWork:true,...confirmed});
+   const convert=(confirmed:{nonCommercial?:boolean})=>importKernelCADFile('script.kcad.ts',source.value,overrides,{ownWork:true,...confirmed},exactHost());
    // A preview makes nothing to keep; the question comes when the parts enter the model.
    const read=commit?await host.withConfirmation(convert):await convert({nonCommercial:true});
    if(!read){status.textContent=t('Not created.');return;}
@@ -84,8 +89,8 @@ export function mountKcadPanel(shell:HTMLElement,session:CadSession,host:KcadPan
    if(disposed||!dialog.open||started!==version)return;
    const triangles=result.bodies.reduce((sum,body)=>sum+body.indices.length/3,0);
    image.hidden=triangles>30000;if(!image.hidden)image.src=evaluatedPreview(result.bodies);
-   measures.textContent=t`${read.converted.parts.length} parts · ${result.volume.toLocaleString(undefined,{maximumFractionDigits:2})} mm³`;parameters(read);
-   const notes=[...read.converted.warnings,...read.converted.skippedParts.map(part=>t`Part ${part.name} left out: ${part.reason}`)];
+   measures.textContent=t`${read.fragment.roots.length} parts · ${result.volume.toLocaleString(undefined,{maximumFractionDigits:2})} mm³`;parameters(read);
+   const notes=[...(read.converted.features?[t`${read.converted.features.length} fillets, chamfers or shells were computed by the exact kernel.`]:[]),...read.converted.warnings,...read.converted.skippedParts.map(part=>t`Part ${part.name} left out: ${part.reason}`)];
    if(commit){
     if(session.state.revision!==expected)throw new Error(t('The model changed while importing. Try importing again.'));
     const before=new Set(session.state.document.roots),replaced=current();

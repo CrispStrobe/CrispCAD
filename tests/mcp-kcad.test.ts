@@ -23,3 +23,10 @@ it('converts and imports a .kcad.ts model with its licence gate and provenance h
  expect(body.name).toBe('crate · body');expect(body.program.source).toContain(`crate.kcad.ts (SHA-256 ${imported.sha256}); content licence CC0-1.0`);
  expect((await host.call('cad_get_model')).objects.filter((o:{name:string})=>o.name.startsWith('crate · '))).toHaveLength(2);
 },120000);
+it('computes fillets and shells of a kernelCAD script on the exact kernel',async()=>{
+ const host=await createCodeHost({});cleanups.push(()=>host.dispose());const revision=(await host.call('cad_get_model')).revision;
+ const source="meta({ license: 'CC0-1.0' });\nreturn box(20, 10, 5).fillet(2, { parallel: 'z' }).shell(1, { face: 'top' });";
+ const imported=await host.call('cad_import_kcad',{name:'tray.kcad.ts',source,expectedRevision:revision});
+ expect(imported.committed).toBe(true);expect(imported.exactFeatures).toBe(2);expect(imported.objectIds).toHaveLength(1);
+ const step=await host.call('cad_export_step',{});expect(Buffer.from(step.base64??'','base64').toString('utf8')||step.text||JSON.stringify(step)).toContain('ISO-10303-21');
+},120000);

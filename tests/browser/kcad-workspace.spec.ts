@@ -69,3 +69,30 @@ test('write kernelCAD code with a live preview, update its parts, and confirm no
  const download=page.waitForEvent('download');await press(ask.getByRole('button',{name:'My use is non-commercial'}));
  expect((await download).suggestedFilename()).toMatch(/\.3mf$/);await expect(exporting).toBeHidden();
 });
+
+test('a kernelCAD script with a fillet and a shell: the preview names the exact kernel, the part is an editable tree',async({page},info)=>{
+ test.setTimeout(180_000);
+ const touch=!!info.project.use.hasTouch,press=async(target:Locator)=>touch?target.tap():target.click();
+ // The exact kernel is fetched when a script needs it, not before.
+ const kernel:string[]=[];page.on('request',request=>{if(/smlib.*\.wasm/i.test(request.url()))kernel.push(request.url());});
+ await page.goto('/');
+ await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready',{timeout:120_000});
+ const names=page.getByTestId('object-name'),before=await names.count();
+ await press(page.getByRole('button',{name:'Command palette',exact:true}));
+ await page.getByRole('combobox',{name:'Search CAD commands'}).fill('kernelCAD script');
+ await press(page.getByRole('dialog',{name:'Command palette'}).getByRole('option',{name:/kernelCAD script/}).first());
+ const workspace=page.getByRole('dialog',{name:'kernelCAD script workspace'}),source=workspace.getByRole('textbox',{name:'kernelCAD source'}),status=workspace.getByRole('status'),volume=workspace.locator('.code-preview-pane > p');
+ await expect(status).toContainText('Preview ready',{timeout:120_000});
+ const plain=kernel.length;expect(plain).toBe(0);
+ await source.fill("return box(40, 30, 20).fillet(4, { parallel: 'z' }).shell(2, { face: 'top' }).color('#3478c8');");
+ await expect(status).toContainText('Preview ready',{timeout:120_000});
+ await expect(status).toContainText('2 fillets, chamfers or shells were computed by the exact kernel.');
+ await expect(volume).toContainText('1 parts');
+ expect(kernel.length).toBeGreaterThan(0);
+ await info.attach('exact-preview',{body:await page.screenshot({path:process.env.CAD_SHOTS?`${process.env.CAD_SHOTS}/kcad-exact.png`:undefined}),contentType:'image/png'});
+ await press(workspace.getByRole('button',{name:'Create parts'}));
+ await expect(status).toContainText('In the model',{timeout:60_000});
+ await expect(names).not.toHaveCount(before);
+ await press(workspace.getByRole('button',{name:'Close code'}));
+ await info.attach('exact-model',{body:await page.screenshot({path:process.env.CAD_SHOTS?`${process.env.CAD_SHOTS}/kcad-exact-model.png`:undefined}),contentType:'image/png'});
+});

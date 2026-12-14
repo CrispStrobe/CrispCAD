@@ -15,7 +15,9 @@ import type {CodeProgram} from './code.js';
 import {t} from './i18n.js';
 import {shapeBoundsBySide} from './kcad-bounds.js';
 import {closestLoftOrders,twistedLoftQuad} from './code-loft.js';
-import {compatibleSections} from './kcad-compatible-sections.js';
+import {KCAD_FEATURE,kcadFeatureName} from './kcad-features.js';
+import type {KcadEdgeQuery,KcadFaceQuery,KcadFeature,KcadFeaturePart} from './kcad-features.js';
+import {compatibleSections,computeOrigin,sectionCentre} from './kcad-compatible-sections.js';
 
 type Ast={type:string;start:number;[key:string]:any};
 type RecordValue={[key:string]:Value};
@@ -34,7 +36,7 @@ class Sketch {constructor(readonly contours:number[][][],readonly circle?:{cx:nu
  readonly expression?:string){}}
 /** Mutable, as the source format's builder is: each call appends and returns the builder. A
  * further moveTo starts another contour (an inner loop of the same profile). */
-class PathBuilder {readonly contours:number[][][]=[];/** Direction at the pen, for tangentArc. */tangent?:number[];}
+class PathBuilder {readonly contours:number[][][]=[];/** Per contour, the points at which a drawn line or curve starts. */readonly starts:number[][]=[];/** Direction at the pen, for tangentArc. */tangent?:number[];}
 class Assembly {readonly parts:{name:string;shape:Shape}[]=[];constructor(readonly name:string){}}
 class Procedure {constructor(readonly node:Ast,readonly scope:Scope){}}
 class Api {constructor(readonly path:string,readonly receiver?:Value){}}
@@ -46,6 +48,8 @@ class Scope {readonly values=new Map<string,Value>();readonly constants=new Set<
 
 export const KCAD_IMPORT_LIMITS=Object.freeze({sourceBytes:65536,expandedBytes:2*1024*1024,steps:400000,loopIterations:1024,arrayItems:4096,callDepth:64,astNodes:40000,arcSegments:16,defaultSegments:48});
 export interface KernelCADUse {
+ /** Accept fillet, chamfer and shell: parts with them are returned in `featureParts` and need the exact kernel (kcad-features.ts). */
+ features?:boolean;
  /** The user wrote this script: with no licence in meta() it is theirs, not under kernelCAD's CC-BY-4.0 default. */
  ownWork?:boolean;
  /** The user confirmed non-commercial use (needed for -NC licences). */
@@ -53,7 +57,10 @@ export interface KernelCADUse {
 }
 export interface KernelCADPart {name:string;color?:string;program:CodeProgram}
 /** `license` is empty for the user's own script without one. */
-export interface KernelCADImport {name?:string;title?:string;license:string;terms?:LicenceTerms;author?:string;sourceUrl?:string;description?:string;parts:KernelCADPart[];skippedParts:{name:string;reason:string}[];warnings:string[];parameters:Record<string,number|string|boolean>}
+export interface KernelCADImport {name?:string;title?:string;license:string;terms?:LicenceTerms;author?:string;sourceUrl?:string;description?:string;parts:KernelCADPart[];skippedParts:{name:string;reason:string}[];warnings:string[];parameters:Record<string,number|string|boolean>;
+ /** With `use.features`, when the script uses a fillet, chamfer or shell: every part in order, the ones with
+  * a feature only here (an expression that names entries of `features`), the others also in `parts`. */
+ features?:readonly KcadFeature[];featureParts?:readonly KcadFeaturePart[]}
 
 const fmt=(n:number)=>{const v=Math.abs(n)<1e-12?0:Number(n.toFixed(6));return String(Object.is(v,-0)?0:v);};
 const vec=(v:readonly number[])=>`[${v.map(fmt).join(', ')}]`;
@@ -63,14 +70,20 @@ const exact=(n:number)=>String(Object.is(n,-0)?0:n);
 
 /** The plain expression when it fits the language's limits, else the same construction with repeated solids
  * named (kcad-compact.ts). Scripts that always fitted keep their exact spelling. */
-function programSource(expression:string):string{
+export function programSource(expression:string):string{
  const plain=`return ${expression};`;
  try{compileCode({version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:plain});return plain;}
  catch(error){if(!(error instanceof CadCodeError)||error.code!=='resource-limit')throw error;return compactCadScript(expression);}
 }
+/** One CAD Script program of an expression, in the lowest language revision that means the same. */
+export function kcadProgram(expression:string):CodeProgram{
+ const program:CodeProgram={version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:programSource(expression)};
+ if(!compileCode(program).usesLoft)program.version=1;
+ return program;
+}
 export function importKernelCAD(source:string,overrides:Record<string,number|string|boolean>={},use:KernelCADUse={}):KernelCADImport{
  if(typeof source!=='string')throw new CadCodeError(t('Expected source text'),0,'');
- let steps=0,depth=0,location=0;const warnings=new Set<string>();
+ let steps=0,depth=0,location=0;const warnings=new Set<string>(),features:KcadFeature[]=[];
  const fail:(message:string,node?:Ast,code?:string)=>never=(message,node,code='invalid-source')=>{throw new CadCodeError(message,node?.start??location,source,code);};
  const unsupported:(feature:string,node?:Ast)=>never=(feature,node)=>fail(t`Unsupported kernelCAD feature “${feature}”`,node,'unsupported-feature');
  const tick=(node:Ast)=>{location=node.start;if(++steps>KCAD_IMPORT_LIMITS.steps)fail(t('kernelCAD evaluation budget exceeded'),node,'resource-limit');};
@@ -194,6 +207,8 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
  // A ruled loft as a polyhedron: sections matched as the source's loft matches them (compatibleSections,
  // "closest"), side quads as two triangles or, where the quad is twisted, four around its mean (the ruled
  // surface's volume), ends as fans from the end point or the section's centre, faces turned outwards.
+ /** Outlines with curves: the points at which their edges start (an outline without an entry has an edge per point). */
+ const edgeStarts=new WeakMap<object,number[]>();
  const helices=new WeakMap<object,{radius:number;pitch:number;turns:number;start:number}>();
  const area2=(loop:number[][])=>loop.reduce((sum,p,i)=>{const q=loop[(i+1)%loop.length];return sum+p[0]*q[1]-q[0]*p[1];},0);
  function screwPolyhedra(contour:number[][],helix:{radius:number;pitch:number;turns:number;start:number}):string{
@@ -210,6 +225,50 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
    if(volume<0)for(const f of faces)f.reverse();
    pieces.push(`polyhedron(${JSON.stringify(points.map(p=>p.map(v=>Number(fmt(v)))))}, ${JSON.stringify(faces)})`);}
   return pieces.length===1?pieces[0]:`union(${pieces.join(', ')})`;
+ }
+ /** Sections with different numbers of edges: every one cut where another has a corner, seen from the sections'
+  * centres (OpenCASCADE's polar rule), so that edges can be paired. Undefined for an outline its centre does not see whole. */
+ function cutAtCorners(rings:number[][][],starts:number[][]):{rings:number[][][];starts:number[][];at:number[][]}|undefined{
+  const full=2*Math.PI,turn=(a:number)=>((a%full)+full)%full,sections=rings.map((ring,i)=>{
+   const centre=sectionCentre(ring as [number,number,number][]),ccw=area2(ring)>0,angle=(p:number[])=>turn(Math.atan2(p[1]-centre[1],p[0]-centre[0]));
+   const points=ccw?ring:ring.slice().reverse(),corners=new Set(ccw?starts[i]:starts[i].map(k=>ring.length-1-k)),angles=points.map(angle);
+   return {points,corners,angles,seen:points.every((_,k)=>{const step=turn(angles[(k+1)%points.length]-angles[k]);return step>1e-9&&step<Math.PI;})};
+  });
+  if(sections.some(s=>!s.seen))return undefined;
+  const cuts:number[]=[];for(const s of sections)for(const k of s.corners)if(!cuts.some(a=>Math.abs(turn(a-s.angles[k]+Math.PI)-Math.PI)<1e-6))cuts.push(s.angles[k]);
+  cuts.sort((a,b)=>a-b);if(cuts.length<3||cuts.length>256)return undefined;
+  const out=sections.map(({points,corners,angles})=>{
+   // `at`: where each point lies on its curve, counted in the curve's own steps.
+   const ring:number[][]=[],marks:number[]=[],at:number[]=[];
+   cuts.forEach((from,c)=>{
+    const span=turn(cuts[(c+1)%cuts.length]-from)||full;marks.push(ring.length);
+    // The point of the outline on the ray at this angle, then the curve's own points up to the next cut.
+    const near=angles.findIndex(a=>Math.abs(turn(a-from+Math.PI)-Math.PI)<1e-6);
+    if(near>=0){ring.push(points[near]);at.push(near);}
+    else{
+     const k=angles.findIndex((a,i)=>turn(from-a)<turn(angles[(i+1)%angles.length]-a)),p=points[k],q=points[(k+1)%points.length],n=[-Math.sin(from),Math.cos(from)],centre=sectionCentre(points as [number,number,number][]);
+     const dp=(p[0]-centre[0])*n[0]+(p[1]-centre[1])*n[1],dq=(q[0]-centre[0])*n[0]+(q[1]-centre[1])*n[1],u=dp/(dp-dq);ring.push(p.map((v,i)=>v+(q[i]-v)*u));at.push(k+u);
+    }
+    angles.map((a,i)=>({i,d:turn(a-from)})).filter(x=>x.d>1e-6&&x.d<span-1e-6&&!corners.has(x.i)).sort((a,b)=>a.d-b.d).forEach(x=>{ring.push(points[x.i]);at.push(x.i);});
+   });
+   const length=points.length;return {ring,marks,at:at.map(a=>a%length)};
+  });
+  return {rings:out.map(o=>o.ring),starts:out.map(o=>o.marks),at:out.map(o=>o.at)};
+ }
+ /** Sections with equally many edges, edge paired with edge as OpenCASCADE pairs them (each section started at the
+  * corner, and run in the direction, that keeps the corners closest), every pair cut into the same number of steps. */
+ function pairedEdges(rings:number[][][],starts:number[][],measure?:number[][],sizes?:number[]):number[][][]{
+  const corners=starts.map((e,i)=>e.map(k=>[rings[i][k][0],rings[i][k][1],rings[i][k][2]] as const)),ordered=!measure&&corners[0].length>2?computeOrigin(corners):corners,count=corners[0].length;
+  // Each section's edges in their new order, as runs of points from corner to corner.
+  const runs=rings.map((ring,i)=>{
+   const at=ordered[i].map(p=>corners[i].indexOf(p)),forward=(at[1]-at[0]+count)%count===1;
+   return at.map((edge,k)=>{const a=starts[i][forward?edge:at[(k+1)%count]],b=starts[i][forward?(edge+1)%count:edge],steps=(b-a+ring.length)%ring.length||ring.length,run=Array.from({length:steps+1},(_,n)=>{const k=(a+n)%ring.length;return {p:ring[k],f:n/steps,w:measure?.[i][k]};});
+    // Cut curves keep their own measure: a piece may begin or end between two of the curve's points.
+    if(measure&&steps>1){const size=sizes![i],from=run[0].w!,reach=(w:number)=>((w-from)%size+size)%size||0,whole=reach(run[steps].w!)||size;for(const q of run.slice(1,-1))q.f=reach(q.w!)/whole;}
+    return forward?run:run.reverse().map(q=>({...q,f:1-q.f}));});
+  });
+  const along=(run:{p:number[];f:number}[],f:number)=>{let k=0;while(k<run.length-2&&run[k+1].f<=f+1e-12)k++;const u=(f-run[k].f)/(run[k+1].f-run[k].f);return u<1e-9?run[k].p:run[k].p.map((v,c)=>v+(run[k+1].p[c]-v)*u);};
+  return runs.map(section=>section.flatMap((run,k)=>{const steps=Math.max(...runs.map(other=>other[k].length-1));return Array.from({length:steps},(_,n)=>along(run,n/steps));}));
  }
  function loftMesh(rings:number[][][],start?:number[],end?:number[]):string{
   const matched=compatibleSections(rings as [number,number,number][][],'closest');if(!matched)return unsupported('loft sections that the polar rule cannot match');
@@ -262,7 +321,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
   return unsupported(`${what} plane`);
  }
  const reflected=(s:Shape,{normal,origin}:{normal:number[];origin:number[]})=>origin.every(x=>x===0)?`mirror(${vec(normal)}, ${s.source})`:`move(${vec(origin)}, mirror(${vec(normal)}, move(${vec(origin.map(x=>-x))}, ${s.source})))`;
- const reflectSketch=(s:Sketch,f:(p:number[])=>number[],expression:(inner:string)=>string,circle?:(c:{cx:number;cy:number;r:number})=>{cx:number;cy:number;r:number})=>s.expression?new Sketch([],undefined,expression(s.expression)):new Sketch(s.contours.map(c=>c.map(f)),s.circle&&circle?.(s.circle));
+ const reflectSketch=(s:Sketch,f:(p:number[])=>number[],expression:(inner:string)=>string,circle?:(c:{cx:number;cy:number;r:number})=>{cx:number;cy:number;r:number})=>s.expression?new Sketch([],undefined,expression(s.expression)):new Sketch(s.contours.map(c=>{const moved=c.map(f),starts=edgeStarts.get(c);if(starts)edgeStarts.set(moved,starts);return moved;}),s.circle&&circle?.(s.circle));
  /** extrude(): straight, twisted about the sketch origin, drafted, or centred on the sketch plane. */
  function extruded(s:Sketch,depth:number,options:Value,what:string):Shape{
   const o=optionsOf(options,what==='extrude'?['twistAngle','taperDeg','symmetric','faceLabels']:['twistAngle','faceLabels'],what),twist=number(o.twistAngle??0),taper=number(o.taperDeg??0),centred=o.symmetric===true;
@@ -280,6 +339,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
  }
  /** The axis-aligned box of a converted part, only when every side is certain. */
  function certainBounds(s:Shape,what:string):{min:number[];max:number[]}{
+  if(KCAD_FEATURE.test(s.source))return unsupported(`${what} after a fillet, chamfer or shell`);
   let tree;try{tree=compileCode({version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:programSource(s.source)}).shape;}catch{return unsupported(`${what} of a part over the CAD Script limits`);}
   const b=shapeBoundsBySide(tree);if([...b.min,...b.max].some(v=>v===undefined))return unsupported(`${what} of a cut or intersected solid whose bounds are not certain`);
   return {min:b.min as number[],max:b.max as number[]};
@@ -293,6 +353,60 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
  /** Turns +Z onto a face's outward normal with x along u. */
  const outward=(n:number,sign:number,s:string)=>n===2?(sign>0?s:`axisRotate([1, 0, 0], 180, ${s})`):n===1?`axisRotate([1, 0, 0], ${sign>0?-90:90}, ${s})`:sign>0?`axisRotate([1, 1, 1], 120, ${s})`:`axisRotate([0, 0, 1], 90, axisRotate([1, 0, 0], ${-90}, ${s}))`;
  const circleContour=(cx:number,cy:number,r:number,n:number)=>Array.from({length:n},(_,i)=>[cx+r*Math.cos(2*Math.PI*i/n),cy+r*Math.sin(2*Math.PI*i/n)]);
+ const DIRECTIONS:Record<string,number[]>={X:[1,0,0],Y:[0,1,0],Z:[0,0,1]};
+ /** An axis letter (with a sign) or a vector. */
+ const direction=(v:Value,what:string):number[]=>{
+  if(typeof v==='string'){const m=/^([+-]?)([xyz])$/i.exec(v);return m?DIRECTIONS[m[2].toUpperCase()].map(x=>m[1]==='-'?-x:x):unsupported(`${what} ${v}`);}
+  const d=vector(v);if(Math.hypot(...d)<1e-12)fail(t('Transform axis must be nonzero'));return d;
+ };
+ const positions=(o:RecordValue)=>{const p=['atX','atY','atZ'].map(k=>o[k]===undefined?undefined:number(o[k]));return p.some(v=>v!==undefined)?{at:p}:{};};
+ const optional=(o:RecordValue,key:string)=>o[key]===undefined?{}:{[key]:number(o[key])};
+ const SURFACES:Record<string,string>={PLANE:'plane',CYLINDER:'cylinder',CYLINDRE:'cylinder',CONE:'cone',SPHERE:'sphere',TORUS:'torus'};
+ function faceQuery(v:Value,what:string):KcadFaceQuery{
+  if(typeof v==='string')return v in FACES?{side:v as 'top'}:unsupported(`${what} at the named face '${v}'`);
+  const o=plain(v)?optionsOf(v,['atX','atY','atZ','byNormal','parallelTo','parallel','extreme','minArea','maxArea','ofSurfaceType','tolerance'],`${what} face`):unsupported(`${what} face`);
+  const along=o.parallelTo??o.parallel,planes:Record<string,number[]>={XY:[0,0,1],XZ:[0,1,0],YZ:[1,0,0]},surface=o.ofSurfaceType===undefined?undefined:SURFACES[String(o.ofSurfaceType)]??unsupported(`${what} face of type ${String(o.ofSurfaceType)}`);
+  return {...positions(o),...(o.byNormal===undefined?{}:{normal:direction(o.byNormal,`${what} face normal`)}),...(along===undefined?{}:{parallel:typeof along==='string'&&planes[along]||direction(along,`${what} face`)}),
+   ...(o.extreme===undefined?{}:{extreme:direction(o.extreme,`${what} face`)}),...optional(o,'minArea'),...optional(o,'maxArea'),...optional(o,'tolerance'),...(surface?{surface}:{})};
+ }
+ const CURVES:Record<string,string>={LINE:'line',CIRCLE:'circle',ELLIPSE:'ellipse'};
+ /** The edges a fillet or chamfer names, by any of the forms the source format takes. */
+ function edgeQuery(v:Value,what:string):KcadEdgeQuery{
+  if(v===undefined)return {all:true};
+  if(typeof v==='string')return {faces:[faceQuery(v,what)]};
+  if(!plain(v))return unsupported(`${what} edges chosen by a query object or an earlier selection`);
+  if('face' in v){optionsOf(v,['face'],`${what} edges`);return {faces:(Array.isArray(v.face)?v.face:[v.face]).map(f=>faceQuery(f,what))};}
+  // `near` only sorts the matches, so it changes nothing for an operation on all of them.
+  const o=optionsOf(v,['atX','atY','atZ','near','within','parallel','parallelTo','perpendicular','perpendicularTo','convex','concave','ofCurveType','tolerance','angleTolerance','ofFace'],`${what} edges`);
+  const along=o.parallel??o.parallelTo,across=o.perpendicular??o.perpendicularTo,curve=o.ofCurveType===undefined?undefined:CURVES[String(o.ofCurveType)]??unsupported(`${what} edges of type ${String(o.ofCurveType)}`);
+  for(const key of ['convex','concave'])if(o[key]!==undefined&&typeof o[key]!=='boolean')return unsupported(`${what} edges option ${key}`);
+  const bulges=o.convex!==undefined?o.convex as boolean:o.concave!==undefined?!o.concave:undefined;
+  if(o.convex!==undefined&&o.concave!==undefined&&o.convex===o.concave)return unsupported(`${what} edges both convex and concave`);
+  let within:{min:(number|undefined)[];max:(number|undefined)[]}|undefined;
+  if(o.within!==undefined){const w=optionsOf(o.within,['min','max','xMin','xMax','yMin','yMax','zMin','zMax'],`${what} edges within`),side=(corner:'min'|'max',end:string)=>w[corner]!==undefined?vector(w[corner]):['x','y','z'].map(a=>w[a+end]===undefined?undefined:number(w[a+end]));within={min:side('min','Min'),max:side('max','Max')};}
+  return {...positions(o),...(along===undefined?{}:{parallel:direction(along,`${what} edges along`)}),...(across===undefined?{}:{perpendicular:direction(across,`${what} edges across`)}),...(bulges===undefined?{}:{convex:bulges}),
+   ...(curve?{curve}:{}),...optional(o,'tolerance'),...optional(o,'angleTolerance'),...(within?{within}:{}),...(o.ofFace===undefined?{}:{ofFace:faceQuery(o.ofFace,what)})};
+ }
+ /** A fillet, chamfer or shell: noted, and named in the expression where its result goes. */
+ function feature(self:Shape,operation:'fillet'|'chamfer'|'shell',args:Value[]):Shape{
+  const what=`shape.${operation}`,line=source.slice(0,location).split('\n').length;
+  const size=(v:Value)=>{const n=number(v);if(!(n>=.01&&n<=10000))fail(t('Fillet and chamfer sizes must be between 0.01 and 10000 mm'));return n;};
+  if(operation==='shell'){
+   const o=optionsOf(args[1],['face','direction'],what);if(o.direction!==undefined&&o.direction!=='inward')return unsupported(`${what} outward`);
+   if(o.face===undefined)return unsupported(`${what} without an open face`);
+   features.push({operation,source:self.source,wall:size(args[0]),open:(Array.isArray(o.face)?o.face:[o.face]).map(f=>faceQuery(f,what)),line});
+  }else if(Array.isArray(args[0])){
+   const key=operation==='fillet'?'radius':'distance';if(!args[0].length)fail(t('Expected a bounded kernelCAD array'));
+   features.push({operation,source:self.source,line,groups:args[0].map(g=>{const o=optionsOf(g,['edges',key],`${what} group`);return {size:size(o[key]),edges:edgeQuery(o.edges,what)};})});
+  }else{
+   if(args.length>2||plain(args[0]))return unsupported(`${what} with two distances or an angle`);
+   features.push({operation,source:self.source,line,groups:[{size:size(args[0]),edges:edgeQuery(args[1],what)}]});
+  }
+  if(features.length>64)fail(t('kernelCAD array limit exceeded'),undefined,'resource-limit');
+  // Faces keep their middle only when every side is treated alike; holes placed on them afterwards need that.
+  const groups=features.at(-1)!.groups,alike=operation!=='shell'&&groups?.length===1&&('all' in groups[0].edges||Object.keys(groups[0].edges).every(k=>['parallel','convex','tolerance','angleTolerance'].includes(k)));
+  return shape(kcadFeatureName(features.length-1),self.color,undefined,alike?self.frame:undefined);
+ }
  function call(fn:Value,args:Value[]):Value{
   if(++depth>KCAD_IMPORT_LIMITS.callDepth)fail(t('kernelCAD call depth exceeded'),undefined,'resource-limit');try{
    if(fn instanceof Procedure){const local=new Scope(fn.scope);if(fn.node.id)local.values.set(fn.node.id.name,fn);fn.node.params.forEach((p:Ast,i:number)=>{if(p.type==='RestElement')bind(p.argument,args.slice(i),local);else bind(p,args[i],local);});if(fn.node.body.type!=='BlockStatement')return evaluate(fn.node.body,local);const result=block(fn.node.body.body,local);return result instanceof Returned?result.value:undefined;}
@@ -336,7 +450,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
     case 'path':return new PathBuilder();
     case 'union':{const all=args.flat().map(asShape);if(!all.length)fail(t('Expected kernelCAD solid geometry'));return all.length===1?all[0]:call(new Api('Shape.union',all[0]),all.slice(1));}
     case 'dfmSpec':case 'setCameraTarget':case 'setCameraDistance':case 'setRenderEnvironment':case 'animationView':warnings.add(t`Ignored kernelCAD metadata ${path}()`);return undefined;
-    case 'spurGear':{const o=optionsOf(args[0],['module','teeth','faceWidth','bore','backlash','pressureAngle','faceLabels'],'spurGear'),width=number(o.faceWidth),bore=number(o.bore??0),gear=`spurGear2d(${fmt(number(o.module))}, ${fmt(number(o.teeth))}, ${fmt(number(o.pressureAngle??20))}, ${fmt(number(o.backlash??0))})`;
+    case 'spurGear':{const o=optionsOf(args[0],['module','teeth','faceWidth','bore','backlash','pressureAngle','faceLabels'],'spurGear'),width=number(o.faceWidth),bore=number(o.bore??0),gear=`spurGear2d(${fmt(number(o.module))}, ${fmt(number(o.teeth))}, ${fmt(number(o.pressureAngle??20))}, ${fmt(number(o.backlash??.05*number(o.module)))})`; // kernelCAD's default play
      if(!(width>0))fail(t('Expected a positive kernelCAD extrusion depth'));return shape(`extrudeProfile(${fmt(width)}, ${bore>0?`subtract2d(${gear}, circle2d(${fmt(bore/2)}, ${KCAD_IMPORT_LIMITS.defaultSegments}))`:gear})`);}
     case 'sketch.text':{
      if(typeof args[0]!=='string'||!args[0].trim())return unsupported('sketch.text content');const o=optionsOf(args[1],['size','align','position','rotation'],'sketch.text'),size=number(o.size),align=o.align===undefined?'left':String(o.align),[x,y]=o.position===undefined?[0,0]:vector(o.position,2);
@@ -369,9 +483,9 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
      return shape(`move(${vec([0,hi,0])}, ${side.source})`);}
     case 'filletPolygon':{const points=list(args[0]).map(p=>vector(p,2)),r=number(args[1]),o=optionsOf(args[2],['segments'],'filletPolygon'),n=o.segments===undefined?8:Math.max(1,Math.min(64,Math.round(number(o.segments))));if(r<0)fail(t('Invalid kernelCAD fillet radius'));return filletCorners(points,r,n);}
    }
-   if(self instanceof PathBuilder){const contours=self.contours,current=()=>{const c=contours.at(-1);if(!c?.length)fail(t('kernelCAD path needs moveTo first'));return c;};
+   if(self instanceof PathBuilder){const contours=self.contours,current=()=>{const c=contours.at(-1);if(!c?.length)fail(t('kernelCAD path needs moveTo first'));self.starts.at(-1)!.push(c.length-1);return c;};
     switch(path){
-     case 'PathBuilder.moveTo':contours.push([[number(args[0]),number(args[1])]]);self.tangent=undefined;return self;
+     case 'PathBuilder.moveTo':contours.push([[number(args[0]),number(args[1])]]);self.starts.push([]);self.tangent=undefined;return self;
      case 'PathBuilder.lineTo':{const c=current(),from=c.at(-1)!,to=[number(args[0]),number(args[1])];if(Math.hypot(to[0]-from[0],to[1]-from[1])>1e-12)self.tangent=[to[0]-from[0],to[1]-from[1]];c.push(to);return self;}
      case 'PathBuilder.threePointsArc':{const c=current(),from=c.at(-1)!,to=[number(args[0]),number(args[1])],mid=[number(args[2]),number(args[3])];c.push(...arc(from,to,mid));
       // Direction at the end: the chord turned by the angle the arc's middle sees.
@@ -390,7 +504,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
      case 'PathBuilder.slot':{const o=optionsOf(args[2],['width','centerDistance','length','angleDeg'],'slot'),width=number(o.width);if((o.length===undefined)===(o.centerDistance===undefined))fail(t('A kernelCAD slot takes either centerDistance or length'));const centres=o.length===undefined?number(o.centerDistance):number(o.length)-width;
       if(!(width>0&&centres>0))fail(t('Expected a kernelCAD slot longer than it is wide'));return new Sketch([outline.slot(number(args[0]),number(args[1]),width,centres,number(o.angleDeg??0))]);}
      case 'PathBuilder.label':return self;
-     case 'PathBuilder.close':{const loops=contours.map(points=>{const contour=points.slice();if(contour.length>1&&Math.hypot(contour[0][0]-contour.at(-1)![0],contour[0][1]-contour.at(-1)![1])<1e-9)contour.pop();if(contour.length<3)fail(t('kernelCAD path needs at least three points'));return contour;});if(!loops.length)fail(t('kernelCAD path needs moveTo first'));return new Sketch(loops);}
+     case 'PathBuilder.close':{const loops=contours.map((points,index)=>{const contour=points.slice(),starts=self.starts[index].slice();if(contour.length>1&&Math.hypot(contour[0][0]-contour.at(-1)![0],contour[0][1]-contour.at(-1)![1])<1e-9)contour.pop();else starts.push(contour.length-1);if(contour.length<3)fail(t('kernelCAD path needs at least three points'));if(starts.length<contour.length)edgeStarts.set(contour,starts);return contour;});if(!loops.length)fail(t('kernelCAD path needs moveTo first'));return new Sketch(loops);}
      case 'PathBuilder.circle':{const [cx,cy,r]=args.slice(0,3).map(number);if(r<=0)fail(t('Expected a positive kernelCAD circle radius'));
       // Without a segment count the source circle is exact: keep it a true circle2d (the contour only serves lofts).
       return new Sketch([circleContour(cx,cy,r,segments(args[3]))],args[3]===undefined?{cx,cy,r}:undefined);}
@@ -435,6 +549,17 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
       const local=(u:number,v:number,[x,y,z]:number[])=>kind==='XY'?[u+x,v+y,z]:kind==='YZ'?[u+y,v+z,x]:[u+x,v+z,-y];
       const place=(body:string)=>kind==='XY'?body:kind==='YZ'?`axisRotate([1, 1, 1], 120, ${body})`:`axisRotate([1, 0, 0], 90, ${body})`;
       let rings=(sections as Sketch[]).map((s,i)=>s.contours[0].map(p=>local(p[0],p[1],origins[i])));
+      // Curved outlines: the source's loft pairs whole edges (an arc with the side it meets), not our points on
+      // them. With as many edges in every section they are paired here, each pair divided alike.
+      const starts=(sections as Sketch[]).map(s=>edgeStarts.get(s.contours[0]));
+      let paired=false;
+      const round=(sections as Sketch[]).map(s=>!!s.circle);
+      if(starts.some(Boolean)||round.some(Boolean)&&!round.every(Boolean)){
+       // A circle is one edge, closed at its first point.
+       const edges=rings.map((r,i)=>round[i]?[0]:starts[i]??r.map((_,k)=>k));
+       if(edges.every(e=>e.length===edges[0].length)){if(edges[0].length>1){rings=pairedEdges(rings,edges);paired=true;}}
+       else{const cut=cutAtCorners(rings,edges);if(cut){rings=pairedEdges(cut.rings,cut.starts,cut.at,rings.map(r=>r.length));paired=true;}}
+      }
       const smooth=o.ruled!==true&&sections.length>2;
       // Point ends, or sections that are not stacked in one direction (a profile turning back, as in a
       // lathed rim): CAD Script's loft needs neither, so the ruled loft is written as its polyhedron.
@@ -443,6 +568,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
        if(smooth)return unsupported('smooth loft with point ends or sections out of order');
        const ends=[o.startPoint,o.endPoint].map(p=>{if(p===undefined)return undefined;const [x,y,z]=vector(p);return kind==='XY'?[x,y,z]:kind==='YZ'?[y,z,x]:[x,z,-y];});
        return shape(place(loftMesh(rings,ends[0],ends[1])));}
+      if(paired)return shape(place(`${smooth?'smoothLoft':'loft'}([${rings.map(r=>`[${r.map(p=>vec(p)).join(', ')}]`).join(', ')}])`));
       if(new Set(rings.map(r=>r.length)).size!==1){
        // Different point counts: matched as the source format's loft (OpenCASCADE's ThruSections) matches
        // them, by the polar rule; the matched sections are then joined vertex by vertex.
@@ -515,6 +641,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
       const body=`extrudeProfile(${fmt(depth+(pad?.01:1))}, ${profile(s)})`,tool=`move(${vec(c)}, ${outward(n,sign,`move(${vec([0,0,pad?-.01:-depth])}, ${body})`)})`;
       if(pad)return shape(`union(${[...(self.op?.kind==='union'?self.op.items:[self.source]),tool].join(', ')})`,self.color);
       const items=[...(self.op?.kind==='subtract'?self.op.items:[self.source]),tool];return shape(`subtract(${items.join(', ')})`,self.color,{kind:'subtract',items},frame);}
+     case 'Shape.fillet':case 'Shape.chamfer':case 'Shape.shell':if(!use.features)return unsupported(path.replace('Shape.','shape.'));return feature(self,path.slice(6) as 'fillet',args);
      case 'Shape.finish':{const o=plain(args[1])?args[1]:record();warnings.add(t`Ignored kernelCAD metadata ${path.slice(6)}()`);return typeof o.color==='string'?shape(self.source,o.color,self.op,self.frame):self;}
      case 'Shape.mirror':return shape(`union(${self.source}, ${reflected(self,mirrorPlane(args[0],'mirror'))})`,self.color);
      case 'Shape.reflect':return shape(reflected(self,mirrorPlane(args[0],'reflect')),self.color);
@@ -537,6 +664,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
       // Evaluated at conversion time from the converted part: exact bounds of the modelled solid
       // (true circles, cylinders and spheres), which is what { exact: true } asks for.
       const o=optionsOf(args[0],['exact'],'boundingBox');if(o.exact!==true)return unsupported('shape.boundingBox without { exact: true } (padded kernel bounds)');
+      if(KCAD_FEATURE.test(self.source))return unsupported('shape.boundingBox after a fillet, chamfer or shell');
       let tree;try{tree=compileCode({version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:programSource(self.source)}).shape;}catch{return unsupported('shape.boundingBox of a part over the CAD Script limits');}
       // A side that is not guaranteed (a cutter reaching it, an intersection) becomes a marker that
       // refuses conversion only when the script actually reads it.
@@ -548,7 +676,10 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
    }
    if(self instanceof Assembly){
     switch(path){
-     case 'Assembly.part':{const name=args[0];if(typeof name!=='string')return unsupported('part name');const value=args[1] instanceof Procedure?call(args[1],[]):args[1];if(value instanceof Assembly)return unsupported('nested assembly');self.parts.push({name,shape:asShape(value)});return self;}
+     case 'Assembly.part':{const name=args[0];if(typeof name!=='string')return unsupported('part name');const value=args[1] instanceof Procedure?call(args[1],[]):args[1];if(value instanceof Assembly)return unsupported('nested assembly');
+      // { at } places the part; the other options (material, density, labels) do not change its shape.
+      if(plain(args[2])&&args[2].connect!==undefined)return unsupported('assembly part option connect');
+      const placed=plain(args[2])&&args[2].at!==undefined?call(new Api('Shape.translate',asShape(value)),[vector(args[2].at)]) as Shape:asShape(value);self.parts.push({name,shape:placed});return self;}
      case 'Assembly.model':return self;
      // Connectors only name frames for mates; a mate at pose 0 is the as-built placement, so both
      // leave the converted geometry unchanged. Another pose would move parts and is refused.
@@ -597,8 +728,12 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
  const parts=listed??(returned instanceof Assembly?returned.parts:returned instanceof Shape?[{name:typeof meta?.name==='string'?meta.name:'model',shape:returned}]:fail(t('kernelCAD source must return a shape or an assembly model')));
  const out:KernelCADPart[]=[],skippedParts:{name:string;reason:string}[]=[];
  // kernelCAD's ruled lofts are ruled surfaces: programs with a loft are revision 2, the others revision 1 (identical).
- for(const part of parts){const program:CodeProgram={version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:programSource(part.shape.source)};try{if(!compileCode(program).usesLoft)program.version=1;out.push({name:part.name,...(part.shape.color?{color:part.shape.color}:{}),program});}catch(error){skippedParts.push({name:part.name,reason:error instanceof Error?error.message:String(error)});}}
- if(!out.length)fail(t`No kernelCAD part fits the CAD Script limits: ${skippedParts[0]?.reason??''}`,undefined,'resource-limit');
+ const featureParts:KcadFeaturePart[]=[],withFeatures=parts.some(part=>KCAD_FEATURE.test(part.shape.source));
+ for(const part of parts){
+  if(withFeatures)featureParts.push({name:part.name,...(part.shape.color?{color:part.shape.color}:{}),expression:part.shape.source});
+  if(KCAD_FEATURE.test(part.shape.source))continue;
+  const program:CodeProgram={version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:programSource(part.shape.source)};try{if(!compileCode(program).usesLoft)program.version=1;out.push({name:part.name,...(part.shape.color?{color:part.shape.color}:{}),program});}catch(error){skippedParts.push({name:part.name,reason:error instanceof Error?error.message:String(error)});}}
+ if(!out.length&&!withFeatures)fail(t`No kernelCAD part fits the CAD Script limits: ${skippedParts[0]?.reason??''}`,undefined,'resource-limit');
  const text=(v:Value)=>typeof v==='string'?v:undefined;
- return {...(text(meta?.name)?{name:text(meta?.name)}:{}),...(text(meta?.title)?{title:text(meta?.title)}:{}),...(text(meta?.description)?{description:text(meta?.description)}:{}),license:terms?.id??'',...(terms?{terms}:{}),...(said(meta?.author)?{author:said(meta?.author)}:{}),...(/^https:\/\/\S+$/.test(said(meta?.source)??'')?{sourceUrl:said(meta?.source)}:{}),parts:out,skippedParts,warnings:[...warnings],parameters:{...parameters}};
+ return {...(text(meta?.name)?{name:text(meta?.name)}:{}),...(text(meta?.title)?{title:text(meta?.title)}:{}),...(text(meta?.description)?{description:text(meta?.description)}:{}),license:terms?.id??'',...(terms?{terms}:{}),...(said(meta?.author)?{author:said(meta?.author)}:{}),...(/^https:\/\/\S+$/.test(said(meta?.source)??'')?{sourceUrl:said(meta?.source)}:{}),parts:out,skippedParts,warnings:[...warnings],parameters:{...parameters},...(withFeatures?{features,featureParts}:{})};
 }
