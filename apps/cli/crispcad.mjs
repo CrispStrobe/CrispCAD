@@ -159,7 +159,7 @@ try{
  }
  else if(verb==='obj'){
   // The OBJ and the MTL its mtllib line names, side by side.
-  const path=resolve(commands[0]),base=basename(path).replace(/\.obj$/i,''),exported=await host.call('cad_export_obj',{name:base,...(objectIds?{objectIds}:{})}),written=[];
+  const path=resolve(commands[0]),base=basename(path).replace(/\.obj$/i,''),exported=await host.call('cad_export_obj',{name:base,...(nonCommercial?{nonCommercial:true}:{}),...(objectIds?{objectIds}:{})}),written=[];
   for(const file of exported.files){const bytes=Buffer.from(file.base64,'base64'),target=resolve(dirname(path),file.name);await writeFile(target,bytes);written.push({name:file.name,mime:file.mime,path:target,bytes:bytes.length});}
   result={revision:exported.revision,bodies:exported.bodies,files:written};
  }
@@ -247,7 +247,7 @@ try{
   await writeFile(path,bytes);result={...rest,path,bytes:bytes.length};
  }
  else if(verb==='step'){
-  const {base64,...rest}=await host.call('cad_export_step',{}),path=resolve(commands[0]),bytes=Buffer.from(base64,'base64');
+  const {base64,...rest}=await host.call('cad_export_step',nonCommercial?{nonCommercial:true}:{}),path=resolve(commands[0]),bytes=Buffer.from(base64,'base64');
   await writeFile(path,bytes);result={...rest,path,bytes:bytes.length};
  }
  else if(verb==='evidence'){

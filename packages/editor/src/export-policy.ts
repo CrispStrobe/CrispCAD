@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import {attributedExport, validateDocument} from '@brickwright/cad-core';
+import {attributedExport, attributionLines, validateDocument} from '@brickwright/cad-core';
 import type {CadDocument} from '@brickwright/cad-core';
 import {export3MF, exportOBJArchive, exportSTL, exportAttributedSTL, exportAttributed3MF, exportMeshIssues} from '@brickwright/cad-geometry';
 import type {GeometryResult} from '@brickwright/cad-geometry';
@@ -20,7 +20,7 @@ export async function prepareMeshExport(input: CadDocument, format: 'stl' | '3mf
   const name = `${attributed ? title.slice(0, 230) : title}.${format}`;
   if (format === 'obj') {
     // OBJ keeps colours in a companion MTL file; both travel in one ZIP.
-    const bytes = exportOBJArchive(result.bodies, title);
+    const bytes = exportOBJArchive(result.bodies, title, attributionLines(policy));
     checkCurrent();
     return {name: `${name}.zip`, bytes, mime: 'application/zip', meshIssues};
   }

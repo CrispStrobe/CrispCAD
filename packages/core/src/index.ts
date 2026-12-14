@@ -109,5 +109,5 @@ export {licenceTerms,assertLicenceForImport,declaredRecord,recordedSources,expor
 export type {LicenceTerms,LicencedSource,ExportTerms} from './content-licence.js';
 export {parseLdrawCommand,runLdrawCommand,insertLdraw,LDRAW_MODEL_LABEL,LDRAW_PART_LABEL} from './ldraw-commands.js';
 export type {LdrawCommand,LdrawCommandResult,LdrawExportRequest,LdrawHost,LdrawModelRequest,LdrawPartRequest,LdrawRead} from './ldraw-commands.js';
-export {attributedExport,exportPolicy,isPrintableRoot,validModificationNotes} from './attributed-export.js';
+export {attributedExport,attributionLines,creditObj,creditStep,exportPolicy,isPrintableRoot,validModificationNotes} from './attributed-export.js';
 export type {AttributionCarrier,ExportFormat,ExportPolicy} from './attributed-export.js';

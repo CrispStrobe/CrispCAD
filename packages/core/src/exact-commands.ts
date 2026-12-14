@@ -24,7 +24,7 @@ import type {StepEvidence} from './step-evidence.js';
 import {formatStepEvidence} from './step-evidence.js';
 import {MAX_STEP_IMPORT_BYTES} from './exact-body.js';
 import {sha256Hex} from './hash.js';
-import {attributedExport} from './attributed-export.js';
+import {attributedExport,creditStep,exportPolicy} from './attributed-export.js';
 import {commandNumber,commandTokens} from './command-arguments.js';
 import {t} from './i18n.js';
 import type {MateBodyFaces} from './mates.js';
@@ -134,11 +134,13 @@ export function parseExactCommand(session:CadSession,name:string,tail:string):{o
  }else if(name==='measure'){
   if(!tokens.length||tokens[0].quoted||tokens[0].value.toLowerCase()!=='exact')throw new Error(t('Usage: measure exact [all|"name"|id ...].'));
  }else return undefined;
- const rest=tail.slice(tokens[0].end),bodies=resolveExactTargets(session,rest);
+ // `--non-commercial`: the user's word, needed when a body carries a non-commercial licence.
+ const flag=name==='export'?tokens.find(token=>!token.quoted&&token.value.toLowerCase()==='--non-commercial'):undefined;
+ const rest=flag?tail.slice(tokens[0].end,flag.start)+tail.slice(flag.end):tail.slice(tokens[0].end),bodies=resolveExactTargets(session,rest);
  // The same gate as every other export: recorded library sources never leave without attribution.
- if(name==='export')attributedExport(session.state.document,'step',{rootIds:bodies});
+ if(name==='export')attributedExport(session.state.document,'step',{rootIds:bodies,nonCommercial:!!flag});
  const operation:ExactOperation=name==='export'?'export-step':'measure';
- return {operation,bodies,invocation:`${name} ${name==='export'?'step':'exact'}${bodies.length?' '+bodies.map(quote).join(' '):' all'}`};
+ return {operation,bodies,invocation:`${name} ${name==='export'?'step':'exact'}${bodies.length?' '+bodies.map(quote).join(' '):' all'}${flag?' --non-commercial':''}`};
 }
 
 const kernelLabel=(kernel:ExactKernelReport)=>`${kernel.id} · ${kernel.package} ${kernel.version}`;
@@ -163,7 +165,7 @@ export function formatExactResult(result:ExactCommandResult,document:CadDocument
  if(result.operation==='step-evidence')return {output:formatStepEvidence(result.evidence)+'\n'+t`Exact kernel: ${kernelLabel(result.kernel)}`+timingLine(result.timing).join(''),kernel:result.kernel};
  if(result.operation==='feature-display')return {output:[t`Exact display meshes (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),kernel:result.kernel};
  const title=document.title.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g,'-').trim().slice(0,230)||'design';
- const file={name:`${title}.step`,mime:STEP_MIME,text:result.step};
+ const file={name:`${title}.step`,mime:STEP_MIME,text:creditStep(result.step,exportPolicy(document,'step',result.bodies.map(body=>body.id)))};
  return {output:t`STEP export: ${result.bodies.length} bodies, ${Math.ceil(result.bytes/1024)} KiB, exact B-rep (${kernelLabel(result.kernel)}).`+timingLine(result.timing).join(''),file,kernel:result.kernel};
 }
 

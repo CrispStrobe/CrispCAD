@@ -143,9 +143,10 @@ export function exportOBJ(bodies:readonly BodyMesh[],mtlName='model.mtl'):{obj:s
 }
 
 /** `<title>.obj` and `<title>.mtl` in one ZIP, so the colours travel with the mesh. */
-export function exportOBJArchive(bodies:readonly BodyMesh[],title:string):Uint8Array{
+/** `credits`: lines for recorded sources (core attributionLines), written as comments at the top. */
+export function exportOBJArchive(bodies:readonly BodyMesh[],title:string,credits:readonly string[]=[]):Uint8Array{
  const {obj,mtl}=exportOBJ(bodies,`${title}.mtl`);
- return zipSync({[`${title}.obj`]:strToU8(obj),[`${title}.mtl`]:strToU8(mtl)});
+ return zipSync({[`${title}.obj`]:strToU8(credits.map(line=>`# ${line}\n`).join('')+obj),[`${title}.mtl`]:strToU8(mtl)});
 }
 
 // --- PLY (adapted from kernelCAD importPly.ts) --------------------------------------------------

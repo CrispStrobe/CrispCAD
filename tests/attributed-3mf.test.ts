@@ -78,7 +78,7 @@ describe('3MF with recorded sources',()=>{
   const {session,root,own,reference}=project(),document=session.state.document;
   expect(exportPolicy(document,'3mf')).toMatchObject({attributed:true,carrier:'embedded',notesRequired:true});expect(exportPolicy(document,'stl').carrier).toBe('sidecar');
   expect(exportPolicy(document,'ldraw')).toMatchObject({carrier:'comments',notesRequired:false});
-  for(const format of ['obj','step'] as const){expect(()=>attributedExport(document,format,{modificationNotes:NOTES})).toThrow(/as STL or 3MF/);expect(attributedExport(document,format,{rootIds:[own]}).attributed).toBe(false);}
+  for(const format of ['obj','step'] as const){expect(attributedExport(document,format)).toMatchObject({attributed:true,carrier:'comments',notesRequired:false});expect(attributedExport(document,format,{rootIds:[own]}).attributed).toBe(false);}
   expect(exportPolicy(document,'stl',[reference])).toMatchObject({attributed:false,rootIds:[]});
   const runner=createCommandRunner(session);runner.run(`instance ${JSON.stringify(document.nodes[root].name)}`);
   const copy=session.state.document.roots.find(id=>session.state.document.nodes[id].kind==='instance')!;
@@ -95,8 +95,7 @@ describe('3MF with recorded sources',()=>{
    expect(await host.call('cad_import_mesh',{name:'again.3mf',base64:done.base64,expectedRevision:revision,preview:true})).toMatchObject({committed:false});
    // Bodies of one's own export plainly, also next to credited ones.
    expect(await host.call('cad_export_3mf',{objectIds:[own]})).not.toHaveProperty('attribution');expect(await host.call('cad_export_stl',{objectIds:[own]})).toHaveProperty('base64');expect((await host.call('cad_export_obj',{objectIds:[own]})).files).toHaveLength(2);
-   await expect(host.call('cad_export_obj',{})).rejects.toThrow(/OBJ/);await expect(host.call('cad_export_step',{})).rejects.toThrow(/STEP/);
-   await expect(host.call('cad_run_commands',{commands:'export step',expectedRevision:revision})).rejects.toThrow(/STEP export is not available/);
+   const obj=Buffer.from((await host.call('cad_export_obj',{})).files[0].base64,'base64').toString();expect(obj).toMatch(/^# Contains "/);expect(obj).toContain('# Attribution: ');
   }finally{await host.dispose();}
   const out=join(folder,'out.3mf'),cli=(...args:string[])=>promisify(execFile)(process.execPath,[resolve('apps/cli/crispcad.mjs'),'3mf',path,out,...args]);
   await expect(cli()).rejects.toMatchObject({stderr:expect.stringContaining('modificationNotes')});await cli('--notes',NOTES);checkPackage(await readFile(out));

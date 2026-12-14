@@ -13,6 +13,9 @@ and this is not legal advice.
 | any -ND licence | refused: an imported model is editable, and changed versions may not be shared | |
 | unknown or "all rights reserved" | refused | |
 
+Every format carries the credits: STL in a JSON file beside it, 3MF inside its package, STEP, OBJ and LDraw
+as comment lines at the top of the file. Some programs drop comments when they save the file again.
+
 The question comes again at every export, because the use can change. Credits also cover parts that were
 cut away from or joined with a body, and linked copies. Reference bodies are never exported.
 

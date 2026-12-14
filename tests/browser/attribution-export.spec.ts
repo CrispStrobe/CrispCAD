@@ -22,8 +22,7 @@ test('browser export requires notes, refuses attributed OBJ, cancels safely and 
  await expect(notes).toBeVisible();await expect(dialog).toContainText('one ZIP');
  let downloads=0;page.on('download',()=>downloads++);
  await dialog.getByRole('button',{name:'Export',exact:true}).click();await expect(page.getByRole('status',{name:'Editor status'})).toContainText('Describe changes');await expect(dialog).toBeVisible();expect(downloads).toBe(0);
- await dialog.getByLabel('Export format',{exact:true}).selectOption('obj');await expect(notes).toBeHidden();await expect(dialog).toContainText('OBJ attribution export is not supported');
- await dialog.getByRole('button',{name:'Export',exact:true}).click();await expect(page.getByRole('status',{name:'Editor status'})).toContainText('OBJ attribution export is not supported');expect(downloads).toBe(0);
+ await dialog.getByLabel('Export format',{exact:true}).selectOption('obj');await expect(notes).toBeHidden();await expect(dialog).toContainText('credited in comment lines');
  await dialog.getByRole('button',{name:'Cancel export',exact:true}).click();await expect(dialog).toBeHidden();expect(downloads).toBe(0);
  await openExport(page);await expect(notes).toHaveValue('');await dialog.getByLabel('Export format',{exact:true}).selectOption('stl');await notes.fill('Unchanged since insertion.');
  const pending=page.waitForEvent('download');await dialog.getByRole('button',{name:'Export',exact:true}).click();const download=await pending;await expect(dialog).toBeHidden();

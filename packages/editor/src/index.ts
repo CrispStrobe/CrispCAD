@@ -714,8 +714,8 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   function showExport(){exportNotes.value='';exportCanceled=false;exportDialogRevision=session.state.revision;refreshExportAttribution();exportDialog.showModal();}
   function refreshExportAttribution(){
     const policy=exportPolicy(session.state.document,exportFormat.value as 'stl'|'3mf'|'obj'|'ldraw'|'step');
-    attributionHelp.textContent=policy.refusal??(policy.carrier==='embedded'?t('Recorded sources export inside the 3MF package, with credits and licences. Retain any separately required licence texts and notices.'):policy.carrier==='comments'?t('Recorded sources are credited in comment lines of the file.'):t('Recorded sources export as one ZIP containing STL and attribution JSON. Distribute both files together and retain any separately required licence texts and notices.'));
-    if(policy.attributed&&!policy.refusal)attributionHelp.textContent=[attributionHelp.textContent,...policy.terms.obligations,...policy.terms.conflicts].join(' ');
+    attributionHelp.textContent=(policy.carrier==='embedded'?t('Recorded sources export inside the 3MF package, with credits and licences. Retain any separately required licence texts and notices.'):policy.carrier==='comments'?t('Recorded sources are credited in comment lines of the file.'):t('Recorded sources export as one ZIP containing STL and attribution JSON. Distribute both files together and retain any separately required licence texts and notices.'));
+    if(policy.attributed)attributionHelp.textContent=[attributionHelp.textContent,...policy.terms.obligations,...policy.terms.conflicts].join(' ');
     attributionHelp.hidden=!policy.attributed;notesLabel.hidden=notesHelp.hidden=!policy.notesRequired;exportNotes.required=policy.notesRequired;
   }
   const stepHelp=el('p','export-step-help',t('STEP export rebuilds the selected bodies (or all bodies) with the exact B-rep kernel, which loads on first use (about 9 MB). Bodies without an exact construction, such as imported meshes, are reported instead of being exported as triangles.'));stepHelp.hidden=true;exportDialog.append(stepHelp);
@@ -1273,7 +1273,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       // Exact B-rep only: never a Manifold mesh. Unsupported bodies fail with their feature named.
       const snapshot=validateExportDocument(session.state.document);
       const bodies=session.state.selection.filter(id=>snapshot.roots.includes(id));
-      attributedExport(snapshot,'step',{rootIds:bodies});
+      attributedExport(snapshot,'step',{rootIds:bodies,...confirmed});
       const result=await client.exact.run({operation:'export-step',document:snapshot,bodies});
       checkCurrent();
       const {file}=formatExactResult(result,snapshot);
