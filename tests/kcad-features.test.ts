@@ -50,7 +50,9 @@ it('places features by what the script does afterwards: moves, turns, scales, mi
  expect(staleExactFeatures(copies.fragment)).toEqual([]);expect((await measure(copies.fragment))[0].volume).toBeCloseTo(3*one,4);
 },90000);
 it('refuses by name what it cannot select with certainty',async()=>{
- for(const [shape,message] of [["box(9, 9, 9).fillet(1, { face: 'rim' })",/named face 'rim'/],["box(9, 9, 9).chamfer(1, 2, {})",/two distances/],["box(9, 9, 9).draft(3)",/shape\.draft/],["box(9, 9, 9).fillet(1, { parallel: 'z' }).chamfer(1, { face: 'top' })",/edges at an earlier fillet/],["box(9, 9, 9).shell(1, { face: 'top', direction: 'outward' })",/outward/],["box(9, 9, 9).fillet(1, { minAngle: 20 })",/minAngle/]] as const)await expect(read(`return ${shape};`)).rejects.toThrow(message);
+ for(const [shape,message] of [["box(9, 9, 9).fillet(1, { face: 'rim' })",/labelled 'rim'/],["box(9, 9, 9).chamfer(1, 'top', {})",/second leg/],["box(9, 9, 9).fillet(1, 'top', 2)",/changes along the edge/],["box(9, 9, 9).draft(3)",/shape\.draft/],["box(9, 9, 9).shell(1)",/without an open face/],["box(9, 9, 9).fillet(1, { minAngle: 20 })",/minAngle/],
+  // The corner between three rounds has no name of its own.
+  ["box(9, 9, 9).fillet(1).chamfer(0.2, { atX: 8.6, atY: 8.6, atZ: 8.6, tolerance: 0.3 })",/earlier fillet|matches no edge/]] as const)await expect(read(`return ${shape};`)).rejects.toThrow(message);
  await expect(read("return box(9, 9, 9).fillet(1, { atZ: 2 });")).rejects.toThrow(/Line 1/);
 },60000);
 it('enters the model as an editable tree without stale features',async()=>{

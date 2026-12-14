@@ -11,7 +11,7 @@ import type {CadDocument,CodeShape,EvaluatedExactFeature,ExactEdgeReference,Exac
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactProfile,ExactSolid,NeutralPlane,PathSegment} from '@crispcad/exact-kernel';
 import {lowerCodeShape,revolveProfile} from './lower-cad-script.js';
-import {nameExtruded,nameRevolved,polygonSource,scriptNames,settledNames,shiftedSource,sketchSource,steadyOrder} from './face-names.js';
+import {nameExtruded,nameFeatureFaces,nameRevolved,polygonSource,scriptNames,settledNames,shiftedSource,sketchSource,steadyOrder} from './face-names.js';
 import type {ScriptNames} from './face-names.js';
 import {displayTessellation as displayTessellationOf,meshVolume} from './display-mesh.js';
 import {checkExactFeatureCost} from './feature-cost.js';
@@ -307,6 +307,7 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     // Refuse a job that is too large for this host before the kernel runs it (see limits.ts).
     if(limits)checkExactFeatureCost(source,feature.operation,edges,limits);
     solid=applyExactFeature(k,doc,source,feature,edges);
+    if(named||references||exactFeatureFaceNames(feature).length)solid=nameFeatureFaces(k,solid,source,node.id,feature.operation,feature.size);
     break;
    }
    case 'exact-body':

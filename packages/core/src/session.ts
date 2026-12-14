@@ -35,7 +35,7 @@ import {solveRegionEdgeLengths} from './region-edge-lengths.js';
 import type { ParametricDesign } from './parameters.js';
 import {mergeFragmentParameters,selectionFragment,uniqueObjectName,offsetPositionExpression} from './fragments.js';
 import {EXACT_DRAFT_DOCUMENT_VERSION,EXACT_FEATURE_SETTING_KEYS,carryExactFeatureKeys,exactFeatureKey,mapExactFeatureIds,needsExactDraftVersion} from './exact-feature.js';
-import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,checkEdgeReferences,documentUsesFaceProvenance,isEdgeReferences,mapEdgeReferenceIds} from './exact-edge-references.js';
+import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,checkEdgeReferences,documentUsesFaceProvenance,documentUsesFeatureFaces,isEdgeReferences,mapEdgeReferenceIds} from './exact-edge-references.js';
 import type {ExactEdgeReferences} from './exact-edge-references.js';
 import {exactBodyNode} from './exact-body.js';
 import type {ExactBodyData,ExactBodyEntry} from './exact-body.js';
@@ -318,6 +318,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     pruneAssemblyReferences(draft);
     if(liveModelSource||draft.version>=6&&draft.modelSource){assertProvenanceUpgrade(draft);draft.version=Math.max(6,draft.version) as CadDocument['version'];draft.modelSource={version:1,language:'brickwright-design',source:updateModelSource(draft.modelSource?.source,draft)};}
     if(draft.version<FACE_PROVENANCE_DOCUMENT_VERSION&&documentUsesFaceProvenance(draft))upgradeModelFeatures(draft,FACE_PROVENANCE_DOCUMENT_VERSION);
+    if(draft.version<EXACT_DRAFT_DOCUMENT_VERSION&&documentUsesFeatureFaces(draft))upgradeModelFeatures(draft,EXACT_DRAFT_DOCUMENT_VERSION);
     checkDocument(draft);
     for(const id of positioned)assertSketchJointsEditable(draft,id);
     if(expected&&!sameModelValue(draft,expected))throw new Error('Recorded command no longer matches the current model rules');
@@ -1115,6 +1116,8 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         const id = copy(root); const n = d.nodes[id]; n.name=uniqueObjectName(n.name.replace(/(?: copy| Kopie)(?: \d+)?$/,'')+t(' copy'),new Set(d.roots.map(id=>d.nodes[id].name))); n.transform.position[0] += 10; d.roots.push(id); copied.push(id); for(const [old,next] of map)allCopied.set(old,next);
         if(d.parametric)d.parametric.bindings.push(...sourceBindings.filter(b=>map.has(b.nodeId)).map(b=>({...b,nodeId:map.get(b.nodeId)!,expression:b.nodeId===root&&b.property==='positionX'?offsetPositionExpression(b.expression,d.parametric!,10):b.expression})));
       }
+      // A feature on a feature names the inner one's faces by id: its mesh stays valid, its key changes.
+      carryExactFeatureKeys(d,d,allCopied);
       if(d.version>=8&&d.tracers){const sourceTraces=d.tracers.slice();d.tracers.push(...sourceTraces.filter(trace=>allCopied.has(trace.bodyId)).map(trace=>({...structuredClone(trace),id:newId(),bodyId:allCopied.get(trace.bodyId)!})));}
       if(d.joints)d.joints.push(...copyAssemblyJoints(d.joints.filter(j=>roots.includes(j.bodyA)&&roots.includes(j.bodyB)),allCopied,d.joints));
       return copied;

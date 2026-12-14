@@ -273,16 +273,18 @@ describe('limits and errors',()=>{
   await expect(runner.runAsync('fillet 1 Block edges nope')).rejects.toThrow(/Not an edge reference/);
   expect(session.state.revision).toBe(before);
  },120_000);
- it('an edge on a fillet round cannot be chosen',async()=>{
+ it('an edge at a fillet round can be chosen since version 60, one at a corner between rounds cannot',async()=>{
   const {session,runner}=blockSession();
-  await runner.runAsync('fillet 1 Block --face +z');
+  await runner.runAsync('fillet 1 Block');
   const id=session.state.document.roots[0];
   const edges=await edgeList(session,id);
-  const unnamed=edges.find(e=>!e.reference);
+  const unnamed=edges.find(e=>!e.reference),round=edges.find(e=>e.reference?.faces.some(face=>/:g\(/.test(face)))!;
+  expect(round.reference!.faces.filter(face=>/:f\d/.test(face))).toHaveLength(1);
   expect(unnamed?.unreferable).toBe('unnamed');
   await expect(runner.runAsync(`chamfer 0.5 "${session.state.document.nodes[id].name}" edges ${unnamed!.number}`)).rejects.toThrow(/without a stable name/);
   // An edge between two named faces of the filleted body can still be chosen (nested feature).
-  const named=edges.find(e=>e.reference)!;
-  expect((await runner.runAsync(`chamfer 0.5 "${session.state.document.nodes[id].name}" edges ${named.number}`)).edited).toBe(true);
+  const {session:other,runner:again}=blockSession();await again.runAsync('fillet 1 Block --face +z');
+  const body=other.state.document.roots[0],named=(await edgeList(other,body)).find(e=>e.reference&&!/:g\(/.test(e.reference.faces.join()))!;
+  expect((await again.runAsync(`chamfer 0.5 "${other.state.document.nodes[body].name}" edges ${named.number}`)).edited).toBe(true);
  },180_000);
 });

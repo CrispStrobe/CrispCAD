@@ -15,6 +15,10 @@ export const messages:Record<string,string>={
  '{0} base':'{0} Grundfläche',
  '{0} top':'{0} Deckfläche',
  '{0} side {1}':'{0} Seite {1}',
+ // Faces an exact feature makes (document version 60)
+ '{0}, between {1} and {2}':'{0}, zwischen {1} und {2}',
+ '{0}, along {1}':'{0}, entlang {1}',
+ '{0}, at {1}':'{0}, an {1}',
  'Its edges were chosen in an older version by face numbers that can change, and nothing shows any more which edges were meant. Choose the edges again; nothing was rebuilt.':'Die Kanten wurden in einer älteren Version über Flächennummern gewählt, die sich ändern können, und nichts zeigt mehr, welche Kanten gemeint waren. Wähle die Kanten erneut; es wurde nichts neu erzeugt.',
  '{0} was made in an older version with a face number that can change, and the bodies do not show any more which face was meant. Choose the faces again or delete the mate; nothing was moved.':'{0} stammt aus einer älteren Version mit einer Flächennummer, die sich ändern kann, und die Körper zeigen nicht mehr, welche Fläche gemeint war. Wähle die Flächen erneut oder lösche die Verknüpfung; es wurde nichts bewegt.',
  'Check dimension {0}: it was saved in an older version with face numbers that can change. Keep it with drawing dimension "sheet" confirm <number> if it is on the right edge, or place it again.':'Maß {0} prüfen: Es wurde in einer älteren Version mit Flächennummern gespeichert, die sich ändern können. Behalte es mit drawing dimension "Blatt" confirm <Nummer>, wenn es an der richtigen Kante sitzt, oder setze es neu.',

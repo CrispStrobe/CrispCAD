@@ -206,8 +206,8 @@ recompute exact                     # rebuild out-of-date exact features
   upstream parameter edits: each recompute resolves them on the new B-rep. A reference whose faces
   no longer meet (or meet at another number of edges) makes the recompute fail with a message
   naming the faces (`stale-edge-reference`); the feature stays stale and no other edge is picked.
-  Edges on faces without a stable name (a fillet's round, imported geometry) and seams cannot be
-  chosen. The Edit menu's dialog has **Chosen edges (tap to pick)**: a line drawing of the edges
+  Edges at a round or bevel of an earlier feature can be chosen since document version 60. Edges at
+  faces without a name (the corner between three rounds) and seams cannot. The Edit menu's dialog has **Chosen edges (tap to pick)**: a line drawing of the edges
   (Iso, Top, Front, Right) where each edge is tapped on or off; no keyboard is needed.
   [Design](PARAMETRIC-MODEL.md#document-versions).
 - **Draft (document version 60).** `draft <angle> <body> --face <face> ... [--keep <face>]` tilts faces so that a

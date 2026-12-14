@@ -340,9 +340,9 @@ try {
  // Document version 60: a draft with faces by name and by normal, and a chamfer with two legs.
  const drafted = createCadSession(), draftBox = drafted.add({ kind: 'box', size: [40, 30, 20] });
  const [draftNode] = drafted.addExactFeatures([{ source: draftBox, settings: { operation: 'draft', size: 3, faces: [{ face: `${draftBox}:f1` }, { faceNormal: [0, 1, 0], outermost: true }], neutral: { origin: [0, 0, -10], normal: [0, 0, 1] } } }]);
- drafted.addExactFeatures([{ source: draftNode, settings: { operation: 'chamfer', size: 1, edges: { faceNormal: [0, 0, 1], outermost: true }, distance2: 2, measuredOn: [{ faceNormal: [0, 0, 1], outermost: true }] } }]);
+ drafted.addExactFeatures([{ source: draftNode, settings: { operation: 'chamfer', size: 1, edges: { faceNormal: [0, 0, 1], outermost: true }, distance2: 2, measuredOn: [{ faceNormal: [0, 0, 1], outermost: true }, { face: `${draftNode}:g(${draftBox}=f1!${draftBox}=f5)` }] } }]);
  assert.equal(EXACT_DRAFT_DOCUMENT_VERSION, 60);
  const v60 = await roundTrip(drafted, 60);
  assert.deepEqual(v60.nodes, drafted.state.document.nodes);
- console.log('PASS: document version 60 (an exact draft with faces by name, a chamfer with two legs) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+ console.log('PASS: document version 60 (an exact draft with faces by name, a chamfer with two legs measured on a face another feature made) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }

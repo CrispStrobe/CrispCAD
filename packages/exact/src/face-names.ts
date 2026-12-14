@@ -15,7 +15,7 @@
 // `x<i>.<n>` where n calls read the same) and followed by `~<copy>` for repeat(). Faces of one name are
 // pieces of one face, cut apart: `~<hash>` of their neighbours tells them apart, `~w<i>.<n>` (by position)
 // where even those are the same. Faces nothing can be said about are `w<i>.<n>`, by position too.
-import {codeShapeCall,codeShapeOperation,shortHash,sketchBulgeMidpoint} from '@brickwright/cad-core';
+import {MAX_FEATURE_FACE_NAME,codeShapeCall,codeShapeOperation,exactFeatureFaceName,isExactFaceName,shortHash,sketchBulgeMidpoint} from '@brickwright/cad-core';
 import type {CodeShape,PlanarSketch,SketchPoint} from '@brickwright/cad-core';
 import type {ExactFaceInfo,ExactKernel,ExactSolid,ExactTopology} from '@crispcad/exact-kernel';
 
@@ -215,6 +215,38 @@ export function scriptNames(shape:CodeShape):ScriptNames{
  };
 }
 export {codeShapeOperation};
+
+/**
+ * Names for the faces an exact feature makes on its named source (document version 60): a round or bevel after the
+ * named faces it touches, the new side of a shell's wall after the face it runs along. Only where the name is the only
+ * one of its kind: the others stay without, as every such face did before.
+ */
+export function nameFeatureFaces(k:ExactKernel,solid:ExactSolid,source:ExactSolid,nodeId:string,operation:string,size:number):ExactSolid{
+ const topology=k.topology(solid),unnamed=topology.faces.filter(face=>!face.name);
+ if(!unnamed.length||unnamed.length>2000)return solid;
+ const made=topology.faces.map(():string|null=>null);
+ if(operation==='shell'){
+  // Both sides of a wall are one thickness apart: a plane shifted, a cylinder, sphere or torus of another radius.
+  const before=k.topology(source).faces.filter(face=>isExactFaceName(face.name)),near=1e-5*Math.max(1,size);
+  const along=(a:P3,b:P3)=>Math.abs(dot(a,b))/(Math.hypot(...a)*Math.hypot(...b)||1)>1-1e-9;
+  const wall=(a:ExactFaceInfo,b:ExactFaceInfo)=>{
+   if(a.surface!==b.surface)return false;
+   if(a.surface==='plane')return dot(a.normal,b.normal)<-1+1e-9&&Math.abs(Math.abs(dot(minus(b.point,a.point),a.normal))-size)<near;
+   if(!a.axis||!b.axis||a.radius===undefined||b.radius===undefined||Math.abs(Math.abs(a.radius-b.radius)-size)>near)return false;
+   const apart=minus(b.axis.origin,a.axis.origin);
+   if(a.surface==='cylinder')return along(a.axis.direction,b.axis.direction)&&Math.hypot(...cross(apart,a.axis.direction))<near*Math.hypot(...a.axis.direction);
+   return (a.surface==='sphere'||a.surface==='torus'&&along(a.axis.direction,b.axis.direction))&&Math.hypot(...apart)<near;
+  };
+  for(const face of unnamed){const from=before.filter(other=>wall(other,face));if(from.length===1)made[face.index]=exactFeatureFaceName(nodeId,'along',[from[0].name!]);}
+ }else{
+  const touched=topology.faces.map(()=>new Set<string>());
+  for(const edge of topology.edges)if(edge.faces.length===2){const [a,b]=edge.faces;for(const [one,other] of [[a,b],[b,a]]){const name=topology.faces[other].name;if(isExactFaceName(name))touched[one].add(name);}}
+  for(const face of unnamed)if(touched[face.index].size>1)made[face.index]=exactFeatureFaceName(nodeId,'between',[...touched[face.index]]);
+ }
+ const count=new Map<string,number>();for(const name of made)if(name)count.set(name,(count.get(name)??0)+1);
+ const names=made.map(name=>name&&count.get(name)===1&&name.length<=MAX_FEATURE_FACE_NAME&&isExactFaceName(name)?name:null);
+ return names.some(Boolean)?k.nameFaces(solid,names):solid;
+}
 
 /** The final names of a leaf's faces: `names` (as made, kept by the kernel through Booleans) told apart where
  * several faces carry the same one. Indexed like the topology. */

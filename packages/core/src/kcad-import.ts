@@ -15,13 +15,17 @@ import type {CodeProgram} from './code.js';
 import {t} from './i18n.js';
 import {shapeBoundsBySide} from './kcad-bounds.js';
 import {closestLoftOrders,twistedLoftQuad} from './code-loft.js';
-import {KCAD_FEATURE,kcadFeatureName} from './kcad-features.js';
-import type {KcadEdgeQuery,KcadFaceQuery,KcadFeature,KcadFeaturePart} from './kcad-features.js';
+import {KCAD_FEATURE,KCAD_SIDES,kcadFeatureName,inKcadLineage} from './kcad-features.js';
+import {boxLabels,cutoutLabels,faceDirections,holeLabels,holeTools} from './kcad-placed.js';
+import type {HoleSpec,KcadBirth} from './kcad-placed.js';
+import {KCAD_QUERY_KINDS,KcadQuery,kindQuery,queryText} from './kcad-query.js';
+import type {KcadQueryTree} from './kcad-query.js';
+import type {KcadAlias,KcadEdgeQuery,KcadFaceQuery,KcadFeature,KcadFeaturePart,KcadLabels} from './kcad-features.js';
 import {compatibleSections,computeOrigin,sectionCentre} from './kcad-compatible-sections.js';
 
 type Ast={type:string;start:number;[key:string]:any};
 type RecordValue={[key:string]:Value};
-type Value=undefined|null|number|boolean|string|Value[]|RecordValue|Shape|Sketch|PathBuilder|Assembly|Procedure|Api|Pattern|MapValue|UncertainBound;
+type Value=undefined|null|number|boolean|string|Value[]|RecordValue|Shape|Sketch|PathBuilder|Assembly|Procedure|Api|Pattern|MapValue|UncertainBound|KcadQuery|Selection;
 class Pattern {constructor(readonly regex:RegExp){}}
 class MapValue {readonly map=new Map<string|number,Value>();}
 /** `op` keeps the operands of a top-level union or subtraction so chained calls stay one flat call
@@ -33,10 +37,14 @@ class Shape {constructor(readonly source:string,readonly color?:string,readonly 
 /** `circle` marks a sketch that is one exact circle (path().circle without a segment count). */
 class Sketch {constructor(readonly contours:number[][][],readonly circle?:{cx:number;cy:number;r:number},
  /** A CAD Script profile expression for what is not a list of outlines (2D booleans, offsets, text). */
- readonly expression?:string){}}
+ readonly expression?:string,
+ /** Outline segments the script named: the name and the segment's two ends. */
+ readonly labels:readonly {name:string;from:number[];to:number[]}[]=[]){}}
+/** Edges chosen on a shape beforehand (selectEdges): they hold for that shape only. */
+class Selection {constructor(readonly shape:Shape,readonly edges:KcadEdgeQuery){}}
 /** Mutable, as the source format's builder is: each call appends and returns the builder. A
  * further moveTo starts another contour (an inner loop of the same profile). */
-class PathBuilder {readonly contours:number[][][]=[];/** Per contour, the points at which a drawn line or curve starts. */readonly starts:number[][]=[];/** Direction at the pen, for tangentArc. */tangent?:number[];}
+class PathBuilder {readonly contours:number[][][]=[];/** Per contour, the points at which a drawn line or curve starts. */readonly starts:number[][]=[];/** Direction at the pen, for tangentArc. */tangent?:number[];/** Named segments. */readonly labels:{name:string;from:number[];to:number[]}[]=[];}
 class Assembly {readonly parts:{name:string;shape:Shape}[]=[];constructor(readonly name:string){}}
 class Procedure {constructor(readonly node:Ast,readonly scope:Scope){}}
 class Api {constructor(readonly path:string,readonly receiver?:Value){}}
@@ -60,7 +68,7 @@ export interface KernelCADPart {name:string;color?:string;program:CodeProgram}
 export interface KernelCADImport {name?:string;title?:string;license:string;terms?:LicenceTerms;author?:string;sourceUrl?:string;description?:string;parts:KernelCADPart[];skippedParts:{name:string;reason:string}[];warnings:string[];parameters:Record<string,number|string|boolean>;
  /** With `use.features`, when the script uses a fillet, chamfer or shell: every part in order, the ones with
   * a feature only here (an expression that names entries of `features`), the others also in `parts`. */
- features?:readonly KcadFeature[];featureParts?:readonly KcadFeaturePart[]}
+ features?:readonly KcadFeature[];featureParts?:readonly KcadFeaturePart[];labels?:KcadLabels}
 
 const fmt=(n:number)=>{const v=Math.abs(n)<1e-12?0:Number(n.toFixed(6));return String(Object.is(v,-0)?0:v);};
 const vec=(v:readonly number[])=>`[${v.map(fmt).join(', ')}]`;
@@ -83,7 +91,7 @@ export function kcadProgram(expression:string):CodeProgram{
 }
 export function importKernelCAD(source:string,overrides:Record<string,number|string|boolean>={},use:KernelCADUse={}):KernelCADImport{
  if(typeof source!=='string')throw new CadCodeError(t('Expected source text'),0,'');
- let steps=0,depth=0,location=0;const warnings=new Set<string>(),features:KcadFeature[]=[];
+ let steps=0,depth=0,location=0,ended:Value;const warnings=new Set<string>(),features:KcadFeature[]=[],births:KcadBirth[]=[],aliases:KcadAlias[]=[],ids:string[]=[],ordinals:Record<string,number>={hole:0,holes:0,cutout:0};
  const fail:(message:string,node?:Ast,code?:string)=>never=(message,node,code='invalid-source')=>{throw new CadCodeError(message,node?.start??location,source,code);};
  const unsupported:(feature:string,node?:Ast)=>never=(feature,node)=>fail(t`Unsupported kernelCAD feature “${feature}”`,node,'unsupported-feature');
  const tick=(node:Ast)=>{location=node.start;if(++steps>KCAD_IMPORT_LIMITS.steps)fail(t('kernelCAD evaluation budget exceeded'),node,'resource-limit');};
@@ -100,6 +108,8 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
  const extended=(v:Value):number=>typeof v==="number"&&(v===Infinity||v===-Infinity)?v:number(v);
  // Script arithmetic (e.g. seeded pseudo-random generators) may pass 1e9 in intermediates; geometry may not.
  const integerSafe=(v:Value):number=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=Number.MAX_SAFE_INTEGER?v:number(v);
+ /** Plain data (JSON) as the interpreter keeps it. */
+ const values=(v:unknown):Value=>Array.isArray(v)?v.map(values):v!==null&&typeof v==='object'?Object.assign(record(),Object.fromEntries(Object.entries(v).filter(([key,item])=>safe(key)&&item!==undefined).map(([key,item])=>[key,values(item)]))):v as Value;
  const list=(v:Value):Value[]=>{if(!Array.isArray(v)||v.length>KCAD_IMPORT_LIMITS.arrayItems)fail(t('Expected a bounded kernelCAD array'));return v;};
  const vector=(v:Value,size=3):number[]=>{const a=list(v);if(a.length!==size)fail(t`Expected a kernelCAD vector with ${size} components`);return a.map(number);};
  const array=(v:Value[]):Value[]=>{if(v.length>KCAD_IMPORT_LIMITS.arrayItems)fail(t('kernelCAD array limit exceeded'),undefined,'resource-limit');return v;};
@@ -109,17 +119,22 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
  const segments=(v:Value)=>{if(v===undefined)return KCAD_IMPORT_LIMITS.defaultSegments;const n=Math.round(number(v));if(n<3||n>512)fail(t('kernelCAD segment count must be from 3 to 512'));return n;};
 
  let meta:RecordValue|undefined;const parameters:Record<string,number|string|boolean>=Object.create(null);
- const root=new Scope();for(const name of ['Math','Object','Number','String','Array','meta','param','params','presets','assembly','box','cylinder','sphere','torus','path','helix','extrudePolygon','extrudeRect','extrudeCircle','extrudeRoundedRect','filletPolygon','prismSide','prismSideY','prismFront','prismPlan','union','rib','sketch','spurGear','Promise','dfmSpec','setCameraTarget','setCameraDistance','setRenderEnvironment','animationView'])root.values.set(name,new Api(name));root.values.set('undefined',undefined);root.values.set('Infinity',Infinity);
+ const root=new Scope();for(const name of ['Math','Object','Number','String','Array','meta','param','params','presets','assembly','box','cylinder','sphere','torus','path','helix','extrudePolygon','extrudeRect','extrudeCircle','extrudeRoundedRect','filletPolygon','prismSide','prismSideY','prismFront','prismPlan','union','rib','sketch','spurGear','Promise','dfmSpec','setCameraTarget','setCameraDistance','setRenderEnvironment','animationView','selectEdges','JSON'])root.values.set(name,new Api(name));root.values.set('undefined',undefined);root.values.set('q',new Api('q'));root.values.set('kc',new Api('kc'));root.values.set('Infinity',Infinity);
 
  function lookup(scope:Scope,key:string):Value{safe(key);const found=scope.find(key);if(!found)fail(t`Unknown kernelCAD name “${key}”`);return found.values.get(key);}
  function member(value:Value,key:string,node?:Ast):Value{safe(key);
-  if(value instanceof Api){if(value.path==='Math'&&key in {PI:1,E:1,SQRT2:1,SQRT1_2:1})return Math[key as 'PI'];if(value.receiver===undefined)return new Api(`${value.path}.${key}`);}
+  if(value instanceof Api){if(value.path==='Math'&&key in {PI:1,E:1,SQRT2:1,SQRT1_2:1})return Math[key as 'PI'];if(value.path==='kc'&&key==='q')return new Api('q');if(value.receiver===undefined)return new Api(`${value.path}.${key}`);}
   if((typeof value==='number'||typeof value==='string'||typeof value==='boolean')&&key==='value')return value; // param refs evaluate to their value
   if(typeof value==='string'){if(key==='length')return value.length;if(/^\d+$/.test(key))return value[Number(key)];if(['startsWith','endsWith','includes','toUpperCase','toLowerCase','slice','padStart','split','replace','replaceAll','trim'].includes(key))return new Api(`string.${key}`,value);}
   if(typeof value==='number'&&['toFixed','add','subtract','multiply','divide','negate','min','max','abs','clamp'].includes(key))return new Api(`number.${key}`,value); // add…negate: the source format's ParamRef arithmetic
   if(value instanceof Pattern&&key==='test')return new Api('pattern.test',value);
   if(value instanceof MapValue){if(key==='size')return value.map.size;if(['get','set','has','keys','values','entries','forEach'].includes(key))return new Api(`map.${key}`,value);}
   if(Array.isArray(value)){if(key==='length')return value.length;if(['push','concat','map','forEach','slice','filter','reduce','some','every','find','findIndex','includes','indexOf','splice','join','flatMap','flat','reverse','fill','at','entries','unshift','sort'].includes(key))return new Api(`array.${key}`,value);if(/^\d+$/.test(key))return value[Number(key)];}
+  if(value instanceof KcadQuery){
+   if(key==='_kind')return 'kc.query';if(key==='target')return value.target;if(key==='lenient')return value.lenient||undefined;if(key==='ast')return values(value.ast);
+   if(['and','or','minus','asLenient','nth','toString','toJSON'].includes(key))return new Api(`Query.${key}`,value);return unsupported(`query ${key}`,node);}
+  // A shape's id names what made it, for q.createdBy and q.derivedFrom.
+  if(value instanceof Shape&&key==='id'){let i=ids.indexOf(value.source);if(i<0)i=ids.push(value.source)-1;return `shape-${i+1}`;}
   // Explicit names: a minified build renames the classes, so constructor.name cannot be the dispatch key.
   const kind=value instanceof Shape?'Shape':value instanceof Sketch?'Sketch':value instanceof PathBuilder?'PathBuilder':value instanceof Assembly?'Assembly':undefined;if(kind)return new Api(`${kind}.${key}`,value);
   if(plain(value))return value[key];
@@ -155,7 +170,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
  function statement(node:Ast,scope:Scope):Returned|'break'|'continue'|undefined{tick(node);switch(node.type){
   case 'VariableDeclaration':for(const d of node.declarations)bind(d.id,d.init?evaluate(d.init,scope):undefined,scope,node.kind==='const');return;
   case 'FunctionDeclaration':return;
-  case 'ExpressionStatement':evaluate(node.expression,scope);return;
+  case 'ExpressionStatement':ended=evaluate(node.expression,scope);return;
   case 'ReturnStatement':return new Returned(node.argument?evaluate(node.argument,scope):undefined);
   case 'BlockStatement':return block(node.body,new Scope(scope));
   case 'EmptyStatement':return;
@@ -335,7 +350,15 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
     const top=outline.insetOutline(s.contours[0],inset);if(!top)return fail(t('The kernelCAD taper closes the profile'));
     body=`loft([[${s.contours[0].map(p=>vec([p[0],p[1],0])).join(', ')}], [${top.map(p=>vec([p[0],p[1],depth])).join(', ')}]])`;}
   }else body=twist===0?`extrudeProfile(${fmt(depth)}, ${profile(s)})`:`extrudeProfile(${fmt(depth)}, ${profile(s)}, ${fmt(twist)}, ${Math.min(4096,Math.max(1,Math.ceil(Math.abs(twist))))})`;
-  return shape(centred?`move(${vec([0,0,-depth/2])}, ${body})`:body);
+  const made=shape(centred?`move(${vec([0,0,-depth/2])}, ${body})`:body);
+  // A named outline segment stands for the edges around the side it makes, at the place it was drawn.
+  for(const {name,from,to} of s.labels){const side=(pick:(...v:number[])=>number,by:number)=>[0,1].map(a=>pick(from[a],to[a])+by);aliases.push({origin:made.source,name,edges:{within:{min:[...side(Math.min,-1e-3),-1e-3],max:[...side(Math.max,1e-3),depth+1e-3]}}});}
+  named(made.source,o.faceLabels);return made;
+ }
+ /** faceLabels: other names for a side or a face query, answered on the solid they are used on. */
+ function named(origin:string,given:Value):void{
+  if(given===undefined)return;if(!plain(given))return unsupported('faceLabels');
+  for(const [name,face] of Object.entries(given))aliases.push({origin,name,face:faceQuery(face,'faceLabels')});
  }
  /** The axis-aligned box of a converted part, only when every side is certain. */
  function certainBounds(s:Shape,what:string):{min:number[];max:number[]}{
@@ -345,10 +368,12 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
   return {min:b.min as number[],max:b.max as number[]};
  }
  const FACES:Record<string,[number,number,number,number]>={top:[2,1,0,1],bottom:[2,-1,0,1],front:[1,-1,0,2],back:[1,1,0,2],left:[0,-1,1,2],right:[0,1,1,2]};
- function faceFrame(self:Shape,name:Value,what:string){
-  const face=typeof name==='string'?FACES[name]:undefined;if(!face)return unsupported(`${what} face ${typeof name==='string'?name:'selector'}`);
-  if(!self.frame)return unsupported(`shape.${what} on a solid other than a box or cylinder`);
-  const [n,sign,ua,va]=face;return {frame:self.frame,n,sign,ua,va};
+ const deferred=(self:Shape,what:string,face:Value,known:boolean)=>{if(known)return false;if(!use.features)return unsupported(typeof face==='string'&&face in FACES?`shape.${what} on a solid other than a box or cylinder`:`${what} face ${typeof face==='string'?face:'selector'}`);return true;};
+ /** The frame of a named side of a box or cylinder that was only moved, or undefined where the exact solid has to tell. */
+ function faceFrame(self:Shape,name:Value){
+  if(typeof name!=='string'||!self.frame)return undefined;
+  const found=aliases.filter(a=>a.name===name&&a.face&&inKcadLineage(self.source,a.origin,features)),alias=found.length===1?found[0].face:undefined,side=alias&&'side' in alias?alias.side:name,face=FACES[side];
+  if(!face)return undefined;const [n,sign,ua,va]=face;return {frame:self.frame,n,sign,ua,va};
  }
  /** Turns +Z onto a face's outward normal with x along u. */
  const outward=(n:number,sign:number,s:string)=>n===2?(sign>0?s:`axisRotate([1, 0, 0], 180, ${s})`):n===1?`axisRotate([1, 0, 0], ${sign>0?-90:90}, ${s})`:sign>0?`axisRotate([1, 1, 1], 120, ${s})`:`axisRotate([0, 0, 1], 90, axisRotate([1, 0, 0], ${-90}, ${s}))`;
@@ -363,16 +388,24 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
  const optional=(o:RecordValue,key:string)=>o[key]===undefined?{}:{[key]:number(o[key])};
  const SURFACES:Record<string,string>={PLANE:'plane',CYLINDER:'cylinder',CYLINDRE:'cylinder',CONE:'cone',SPHERE:'sphere',TORUS:'torus'};
  function faceQuery(v:Value,what:string):KcadFaceQuery{
-  if(typeof v==='string')return v in FACES?{side:v as 'top'}:unsupported(`${what} at the named face '${v}'`);
-  const o=plain(v)?optionsOf(v,['atX','atY','atZ','byNormal','parallelTo','parallel','extreme','minArea','maxArea','ofSurfaceType','tolerance'],`${what} face`):unsupported(`${what} face`);
+  if(v instanceof KcadQuery){if(v.target!=='face'&&v.target!=='any')return unsupported(`${what} face by a query for ${v.target}s`);return {query:v.ast};}
+  if(typeof v==='string'){
+   if(v in FACES)return {side:v as 'top'};
+   // `pilot.wall`, `hole1.floor`, a bare label, or the printed form `@kc[pilot/face/wall]`.
+   const printed=/^@kc\[([^/\]]+)\/(?:face|edge)\/([^/\]]+)\]$/.exec(v),dotted=/^([A-Za-z][\w-]*)\.(.+)$/.exec(v);
+   return printed?{label:printed[2],...(printed[1]==='base'?{}:{owner:printed[1]})}:dotted?{label:dotted[2],owner:dotted[1]}:/^[\w-]+$/.test(v)?{label:v}:unsupported(`${what} at the named face '${v}'`);
+  }
+  const o=plain(v)?optionsOf(v,['atX','atY','atZ','containsPoint','byNormal','parallelTo','parallel','extreme','minArea','maxArea','ofSurfaceType','tolerance'],`${what} face`):unsupported(`${what} face`);
   const along=o.parallelTo??o.parallel,planes:Record<string,number[]>={XY:[0,0,1],XZ:[0,1,0],YZ:[1,0,0]},surface=o.ofSurfaceType===undefined?undefined:SURFACES[String(o.ofSurfaceType)]??unsupported(`${what} face of type ${String(o.ofSurfaceType)}`);
-  return {...positions(o),...(o.byNormal===undefined?{}:{normal:direction(o.byNormal,`${what} face normal`)}),...(along===undefined?{}:{parallel:typeof along==='string'&&planes[along]||direction(along,`${what} face`)}),
+  return {...positions(o),...(o.containsPoint===undefined?{}:{contains:vector(o.containsPoint)}),...(o.byNormal===undefined?{}:{normal:direction(o.byNormal,`${what} face normal`)}),...(along===undefined?{}:{parallel:typeof along==='string'&&planes[along]||direction(along,`${what} face`)}),
    ...(o.extreme===undefined?{}:{extreme:direction(o.extreme,`${what} face`)}),...optional(o,'minArea'),...optional(o,'maxArea'),...optional(o,'tolerance'),...(surface?{surface}:{})};
  }
  const CURVES:Record<string,string>={LINE:'line',CIRCLE:'circle',ELLIPSE:'ellipse'};
  /** The edges a fillet or chamfer names, by any of the forms the source format takes. */
- function edgeQuery(v:Value,what:string):KcadEdgeQuery{
+ function edgeQuery(v:Value,what:string,self?:Shape):KcadEdgeQuery{
   if(v===undefined)return {all:true};
+  if(v instanceof KcadQuery)return v.target==='edge'?{query:v.ast}:{faces:[faceQuery(v,what)]};
+  if(v instanceof Selection)return self&&v.shape.source===self.source?v.edges:unsupported(`${what} edges selected on another shape`);
   if(typeof v==='string')return {faces:[faceQuery(v,what)]};
   if(!plain(v))return unsupported(`${what} edges chosen by a query object or an earlier selection`);
   if('face' in v){optionsOf(v,['face'],`${what} edges`);return {faces:(Array.isArray(v.face)?v.face:[v.face]).map(f=>faceQuery(f,what))};}
@@ -397,21 +430,61 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
    if(o.face===undefined)return unsupported(`${what} without a face`);
    features.push({operation,source:self.source,line,draft:{angle,faces:(Array.isArray(o.face)?o.face:[o.face]).map(f=>faceQuery(f,what)),...(o.neutralPlane===undefined?{}:{neutral:faceQuery(o.neutralPlane,what)}),...(o.pullDir===undefined?{}:{pull:direction(o.pullDir,`${what} pull direction`)})}});
   }else if(operation==='shell'){
-   const o=optionsOf(args[1],['face','direction'],what);if(o.direction!==undefined&&o.direction!=='inward')return unsupported(`${what} outward`);
-   if(o.face===undefined)return unsupported(`${what} without an open face`);
-   features.push({operation,source:self.source,wall:size(args[0]),open:(Array.isArray(o.face)?o.face:[o.face]).map(f=>faceQuery(f,what)),line});
+   const o=optionsOf(args[1],['face','direction','closed'],what);if(o.direction!==undefined&&o.direction!=='inward'&&o.direction!=='outward')return unsupported(`${what} direction ${String(o.direction)}`);
+   if((o.face===undefined)!==(o.closed===true))return unsupported(`${what} without an open face`);
+   features.push({operation,source:self.source,wall:size(args[0]),open:o.face===undefined?[]:(Array.isArray(o.face)?o.face:[o.face]).map(f=>faceQuery(f,what)),...(o.direction==='outward'?{outward:true}:{}),line});
   }else if(Array.isArray(args[0])){
    const key=operation==='fillet'?'radius':'distance';if(!args[0].length)fail(t('Expected a bounded kernelCAD array'));
-   features.push({operation,source:self.source,line,groups:args[0].map(g=>{const o=optionsOf(g,['edges',key],`${what} group`);return {size:size(o[key]),edges:edgeQuery(o.edges,what)};})});
+   features.push({operation,source:self.source,line,groups:args[0].map(g=>{const o=optionsOf(g,['edges',key],`${what} group`);return {size:size(o[key]),edges:edgeQuery(o.edges,what,self)};})});
   }else{
-   if(args.length>2||plain(args[0]))return unsupported(`${what} with two distances or an angle`);
-   features.push({operation,source:self.source,line,groups:[{size:size(args[0]),edges:edgeQuery(args[1],what)}]});
+   if(plain(args[0])||operation==='fillet'&&args.length>2)return unsupported(`${what} with a radius that changes along the edge`);
+   let leg:KcadFeature['leg'];
+   if(args[2]!==undefined){
+    const o=optionsOf(args[2],['distance2','angleDeg','face'],what);if((o.distance2===undefined)===(o.angleDeg===undefined))return unsupported(`${what} without one second leg`);
+    // Without a face of its own, the first leg is measured on the face whose edges are bevelled.
+    const on=o.face??(typeof args[1]==='string'?args[1]:plain(args[1])&&Object.keys(args[1]).length===1?args[1].face:undefined);if(on===undefined||Array.isArray(on))return unsupported(`${what} with two legs and no face to measure on`);
+    leg={...(o.distance2!==undefined?{distance2:size(o.distance2)}:{angle:number(o.angleDeg)}),on:faceQuery(on,what)};
+   }
+   features.push({operation,source:self.source,line,groups:[{size:size(args[0]),edges:edgeQuery(args[1],what,self)}],...(leg?{leg}:{})});
   }
   if(features.length>64)fail(t('kernelCAD array limit exceeded'),undefined,'resource-limit');
   // Faces keep their middle only when every side is treated alike; holes placed on them afterwards need that.
   const groups=features.at(-1)!.groups,alike=operation!=='shell'&&operation!=='draft'&&groups?.length===1&&('all' in groups[0].edges||Object.keys(groups[0].edges).every(k=>['parallel','convex','tolerance','angleTolerance'].includes(k)));
   return shape(kcadFeatureName(features.length-1),self.color,undefined,alike?self.frame:undefined);
  }
+ /** A hole, cutout or pad whose place only the exact solid tells: noted like a fillet. */
+ function placed(self:Shape,place:NonNullable<KcadFeature['place']>):Shape{
+  features.push({operation:place.pad?'pad':'cut',source:self.source,line:source.slice(0,location).split('\n').length,place});
+  if(features.length>64)fail(t('kernelCAD array limit exceeded'),undefined,'resource-limit');
+  return shape(kcadFeatureName(features.length-1),self.color,undefined,place.pad?undefined:self.frame);
+ }
+ const asQuery=(v:Value):KcadQuery=>v instanceof KcadQuery?v:unsupported('query argument');
+ function queryCall(name:string,args:Value[],self?:KcadQuery):Value{
+  const text=(v:Value)=>typeof v==='string'?v:unsupported(`query ${name} argument`),tree=(ast:KcadQueryTree)=>new KcadQuery('any',ast),kind=(v:Value)=>v===undefined?{}:{kind:KCAD_QUERY_KINDS.find(k=>k===v)??unsupported('query kind')};
+  if(self){
+   if(name==='asLenient')return new KcadQuery(self.target,self.ast,true);if(name==='toString')return queryText(self);
+   if(name==='toJSON')return values({_kind:'kc.query',target:self.target,ast:self.ast,...(self.lenient?{lenient:true}:{})});
+   if(name==='nth')return new KcadQuery(self.target,{op:'nthElement',query:self.ast,index:number(args[0])},self.lenient);
+   const other=asQuery(args[0]).ast;return new KcadQuery(self.target,name==='minus'?{op:'subtraction',a:self.ast,b:other}:{op:name==='and'?'intersection':'union',queries:[self.ast,other]},self.lenient);
+  }
+  if(KCAD_QUERY_KINDS.some(k=>k===name))return kindQuery(name as 'face',args.map(asQuery));
+  switch(name){
+   case 'nothing':return tree({op:'nothing'});case 'everything':{const of=kind(args[0]).kind;return of?new KcadQuery(of,{op:'everything',kind:of}):unsupported('query kind');}
+   case 'createdBy':case 'newSince':case 'derivedFrom':return tree({op:name,id:text(args[0]),...kind(args[1])});
+   case 'ownedByPart':return tree({op:name,query:asQuery(args[0]).ast});case 'ownerPart':return new KcadQuery('part',{op:name,query:asQuery(args[0]).ast});
+   case 'union':case 'intersection':{const all=args.map(asQuery);if(!all.length)return unsupported(`query ${name} of nothing`);return new KcadQuery(all[0].target,{op:name,queries:all.map(v=>v.ast)});}
+   case 'subtraction':{const [a,b]=[asQuery(args[0]),asQuery(args[1])];return new KcadQuery(a.target,{op:name,a:a.ast,b:b.ast});}
+   case 'containsPoint':return tree({op:name,query:{op:'nothing'},point:vector(args[0])});
+   case 'closestTo':return tree({op:name,query:{op:'nothing'},point:vector(args[0]),...(args[1]===undefined?{}:{k:number(args[1])})});
+   case 'geometryType':return tree({op:name,query:{op:'nothing'},geomType:text(args[0])});
+   case 'withLabel':return tree({op:name,query:{op:'nothing'},label:text(args[0])});case 'withFeatureName':return tree({op:name,query:{op:'nothing'},name:text(args[0])});
+   case 'nthElement':{const a=asQuery(args[0]);return new KcadQuery(a.target,{op:name,query:a.ast,index:number(args[1])});}
+   case 'fromString':return tree({op:name,ref:text(args[0])});
+   default:return unsupported(`query ${name}`);
+  }
+ }
+ /** Values as JSON.stringify sees them. */
+ const data=(v:Value):unknown=>v instanceof KcadQuery?data(queryCall('toJSON',[],v)):Array.isArray(v)?v.map(data):plain(v)?Object.fromEntries(Object.entries(v).map(([key,item])=>[key,data(item)])):v===undefined||v===null||['number','string','boolean'].includes(typeof v)?v:unsupported('JSON.stringify of a shape');
  function call(fn:Value,args:Value[]):Value{
   if(++depth>KCAD_IMPORT_LIMITS.callDepth)fail(t('kernelCAD call depth exceeded'),undefined,'resource-limit');try{
    if(fn instanceof Procedure){const local=new Scope(fn.scope);if(fn.node.id)local.values.set(fn.node.id.name,fn);fn.node.params.forEach((p:Ast,i:number)=>{if(p.type==='RestElement')bind(p.argument,args.slice(i),local);else bind(p,args[i],local);});if(fn.node.body.type!=='BlockStatement')return evaluate(fn.node.body,local);const result=block(fn.node.body.body,local);return result instanceof Returned?result.value:undefined;}
@@ -424,7 +497,11 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
      return new UncertainBound(low?Math.min(best,...open.map(u=>u.lower)):Math.max(best,...open.map(u=>u.lower)),low?Math.min(best,...open.map(u=>u.upper)):Math.max(best,...open.map(u=>u.upper)));
     }
     return method(...args.map(extended));}
+   if(path.startsWith('q.'))return queryCall(path.slice(2),args);if(path.startsWith('Query.'))return queryCall(path.slice(6),args,self as KcadQuery);
    switch(path){
+    case 'JSON.stringify':if(args.length!==1)return unsupported('JSON.stringify options');return JSON.stringify(data(args[0]));
+    case 'JSON.parse':{if(args.length!==1||typeof args[0]!=='string')return unsupported('JSON.parse options');let parsed:unknown;try{parsed=JSON.parse(args[0]);}catch{return fail(t('kernelCAD source threw an error'));}return values(parsed);}
+    case 'selectEdges':{if(!use.features)return unsupported('selectEdges');const of=asShape(args[0]);return new Selection(of,edgeQuery(args[1],'selectEdges',of));}
     case 'Array':{if(args.length!==1||typeof args[0]!=='number')return array([...args]);const n=args[0];if(!Number.isInteger(n)||n<0||n>KCAD_IMPORT_LIMITS.arrayItems)fail(t('kernelCAD array limit exceeded'),undefined,'resource-limit');return Array.from({length:n},()=>undefined);}
     case 'Number':return Number(args[0]);case 'String':return String(args[0]);case 'Number.isFinite':return typeof args[0]==='number'&&Number.isFinite(args[0]);case 'Array.isArray':return Array.isArray(args[0]);
     case 'Array.from':{const spec=args[0];if(!plain(spec)||typeof spec.length!=='number')return unsupported('Array.from source');const n=number(spec.length);if(n<0||n>KCAD_IMPORT_LIMITS.arrayItems)fail(t('kernelCAD array limit exceeded'),undefined,'resource-limit');return Array.from({length:n},(_,i)=>args[1]===undefined?undefined:call(args[1],[undefined,i]));}
@@ -439,10 +516,10 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
     case 'assembly':return new Assembly(typeof args[0]==='string'?args[0]:'model');
     case 'box':{
      // A negative size spans [size, 0] from the corner, as in OCCT; centred boxes use |size|.
-     const [x,y,z]=args.slice(0,3).map(number);if(x===0||y===0||z===0)fail(t('Expected nonzero kernelCAD box dimensions'));if(args[4]!==undefined)optionsOf(args[4],['faceLabels'],'box');const body=`box(${fmt(Math.abs(x))}, ${fmt(Math.abs(y))}, ${fmt(Math.abs(z))})`,size=[x,y,z],frame=args[3]===true?{min:size.map(v=>-Math.abs(v)/2),max:size.map(v=>Math.abs(v)/2)}:{min:size.map(v=>Math.min(0,v)),max:size.map(v=>Math.max(0,v))};return shape(args[3]===true?body:`move(${vec([x/2,y/2,z/2])}, ${body})`,undefined,undefined,frame);}
-    case 'cylinder':{const h=number(args[0]),r=number(args[1]);if(h<=0||r<=0)fail(t('Expected positive kernelCAD cylinder dimensions'));if(plain(args[2]))unsupported('cylinder options in the segments argument');if(args[3]!==undefined)optionsOf(args[3],['faceLabels'],'cylinder');
+     const [x,y,z]=args.slice(0,3).map(number);if(x===0||y===0||z===0)fail(t('Expected nonzero kernelCAD box dimensions'));const labels=args[4]===undefined?undefined:optionsOf(args[4],['faceLabels'],'box').faceLabels;const body=`box(${fmt(Math.abs(x))}, ${fmt(Math.abs(y))}, ${fmt(Math.abs(z))})`,size=[x,y,z],frame=args[3]===true?{min:size.map(v=>-Math.abs(v)/2),max:size.map(v=>Math.abs(v)/2)}:{min:size.map(v=>Math.min(0,v)),max:size.map(v=>Math.max(0,v))};const made=shape(args[3]===true?body:`move(${vec([x/2,y/2,z/2])}, ${body})`,undefined,undefined,frame);births.push(boxLabels(frame.min,frame.max,made.source));named(made.source,labels);return made;}
+    case 'cylinder':{const h=number(args[0]),r=number(args[1]);if(h<=0||r<=0)fail(t('Expected positive kernelCAD cylinder dimensions'));if(plain(args[2]))unsupported('cylinder options in the segments argument');const labels=args[3]===undefined?undefined:optionsOf(args[3],['faceLabels'],'cylinder').faceLabels;
      // The source format ignores the segment count: its cylinder is always exact, so it keeps CAD Script's default (a true circle).
-     return shape(`move([0, 0, ${fmt(h/2)}], cylinder(${fmt(r)}, ${fmt(h)}))`,undefined,undefined,{min:[-r,-r,0],max:[r,r,h]});}
+     const made=shape(`move([0, 0, ${fmt(h/2)}], cylinder(${fmt(r)}, ${fmt(h)}))`,undefined,undefined,{min:[-r,-r,0],max:[r,r,h]});named(made.source,labels);births.push({origin:made.source,labels:([['top',h,1],['bottom',0,-1]] as const).map(([side,z,sign])=>({owners:[],slot:`side:${side}`,patch:{kind:'plane' as const,origin:[0,0,z],normal:[0,0,sign]}}))});return made;}
     case 'sphere':{const r=number(args[0]);if(r<=0)fail(t('Expected a positive kernelCAD sphere radius'));return shape(`sphere(${fmt(r)}, ${KCAD_IMPORT_LIMITS.defaultSegments})`);}
     case 'torus':{const R=number(args[0]),r=number(args[1]);if(R<=r||r<=0)fail(t('Expected a kernelCAD torus with a positive tube inside its ring'));
      // Without a count the tube is an exact circle; with one it is an n-gon (first vertex at the
@@ -508,8 +585,8 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
      case 'PathBuilder.ellipse':{const [cx,cy,rx,ry]=args.slice(0,4).map(number),o=optionsOf(args[4],['rotationDeg'],'ellipse');if(rx<=0||ry<=0)fail(t('Expected positive kernelCAD ellipse radii'));return new Sketch([outline.ellipse(cx,cy,rx,ry,number(o.rotationDeg??0),KCAD_IMPORT_LIMITS.defaultSegments)]);}
      case 'PathBuilder.slot':{const o=optionsOf(args[2],['width','centerDistance','length','angleDeg'],'slot'),width=number(o.width);if((o.length===undefined)===(o.centerDistance===undefined))fail(t('A kernelCAD slot takes either centerDistance or length'));const centres=o.length===undefined?number(o.centerDistance):number(o.length)-width;
       if(!(width>0&&centres>0))fail(t('Expected a kernelCAD slot longer than it is wide'));return new Sketch([outline.slot(number(args[0]),number(args[1]),width,centres,number(o.angleDeg??0))]);}
-     case 'PathBuilder.label':return self;
-     case 'PathBuilder.close':{const loops=contours.map((points,index)=>{const contour=points.slice(),starts=self.starts[index].slice();if(contour.length>1&&Math.hypot(contour[0][0]-contour.at(-1)![0],contour[0][1]-contour.at(-1)![1])<1e-9)contour.pop();else starts.push(contour.length-1);if(contour.length<3)fail(t('kernelCAD path needs at least three points'));if(starts.length<contour.length)edgeStarts.set(contour,starts);return contour;});if(!loops.length)fail(t('kernelCAD path needs moveTo first'));return new Sketch(loops);}
+     case 'PathBuilder.label':{const points=contours.at(-1),start=self.starts.at(-1)?.at(-1),from=start===undefined?undefined:points?.[start],to=points?.at(-1);if(typeof args[0]==='string'&&from&&to)self.labels.push({name:args[0],from:[...from],to:[...to]});return self;}
+     case 'PathBuilder.close':{const loops=contours.map((points,index)=>{const contour=points.slice(),starts=self.starts[index].slice();if(contour.length>1&&Math.hypot(contour[0][0]-contour.at(-1)![0],contour[0][1]-contour.at(-1)![1])<1e-9)contour.pop();else starts.push(contour.length-1);if(contour.length<3)fail(t('kernelCAD path needs at least three points'));if(starts.length<contour.length)edgeStarts.set(contour,starts);return contour;});if(!loops.length)fail(t('kernelCAD path needs moveTo first'));return new Sketch(loops,undefined,undefined,[...self.labels]);}
      case 'PathBuilder.circle':{const [cx,cy,r]=args.slice(0,3).map(number);if(r<=0)fail(t('Expected a positive kernelCAD circle radius'));
       // Without a segment count the source circle is exact: keep it a true circle2d (the contour only serves lofts).
       return new Sketch([circleContour(cx,cy,r,segments(args[3]))],args[3]===undefined?{cx,cy,r}:undefined);}
@@ -610,8 +687,10 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
      case 'Shape.hole':case 'Shape.holes':case 'Shape.threadedHole':{
       // Holes on a named face of a box or cylinder (translated, not turned): (u, v) from the centre of the
       // face's outer boundary, top/bottom u=+X v=+Y, front/back u=+X v=+Z, left/right u=+Y v=+Z.
-      const what=path.slice(6),{frame,n,sign,ua,va}=faceFrame(self,args[0],what);
-      const shared=['diameter','depth','name','counterbore','countersink','drillPoint','thread'],o=optionsOf(args[1],path==='Shape.hole'?['u','v',...shared]:path==='Shape.holes'?['positions',...shared]:['u','v','spec','depth','name','modeled'],what);
+      const what=path.slice(6),side=faceFrame(self,args[0]);
+      const shared=['diameter','depth','name','counterbore','countersink','drillPoint','thread','upToFace','enabled'],o=optionsOf(args[1],path==='Shape.hole'?['u','v','at',...shared]:path==='Shape.holes'?['positions',...shared]:['u','v','spec','depth','name','modeled'],what);
+      const kind=what==='holes'?'holes':'hole',owners=[`${kind}${++ordinals[kind]}`,...(typeof o.name==='string'?[o.name]:[])];
+      if(o.enabled===false)return self;if(o.enabled!==undefined&&o.enabled!==true)return unsupported(`${what} option enabled`);
       const positions=path==='Shape.holes'?list(o.positions).map(p=>{if(!plain(p))return unsupported('holes position');return [number(p.u??0),number(p.v??0)];}):[[number(o.u??0),number(o.v??0)]];
       let d:number;
       if(path==='Shape.threadedHole'||o.thread!==undefined&&o.thread!==false){
@@ -622,29 +701,38 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
        if(!pitch)return unsupported(`thread pitch of M${d}`);d-=1.0825*pitch;warnings.add(t('Tapped holes are drilled to the thread’s minor diameter; the thread itself is not modelled'));
       }else d=number(o.diameter);
       if(!(d>0))fail(t('Expected a positive kernelCAD hole diameter'));
-      const extent=frame.max[n]-frame.min[n],through=o.depth===undefined||o.depth==='through',depth=through?extent:number(o.depth);if(!(depth>0))fail(t('Expected a positive kernelCAD hole depth'));
+      const through=o.upToFace===undefined&&(o.depth===undefined||o.depth==='through'),given=through||o.upToFace!==undefined?undefined:number(o.depth);if(given!==undefined&&!(given>0))fail(t('Expected a positive kernelCAD hole depth'));
+      const spec:HoleSpec={diameter:d};
+      if(o.counterbore!==undefined){const c=optionsOf(o.counterbore,['diameter','depth'],'counterbore'),D=number(c.diameter),deep=number(c.depth);if(!(D>d&&deep>0))fail(t('A kernelCAD counterbore must be wider than its hole'));spec.counterbore={diameter:D,depth:deep};}
+      if(o.countersink!==undefined){const c=optionsOf(o.countersink,['diameter','angleDeg'],'countersink'),D=number(c.diameter),slope=Math.tan(number(c.angleDeg??90)*Math.PI/360);if(!(D>d&&slope>0))fail(t('A kernelCAD countersink must be wider than its hole'));spec.countersink={diameter:D,slope};}
+      if(o.drillPoint!==undefined&&o.drillPoint!==false){if(given===undefined)fail(t('A kernelCAD drill point needs a numeric depth'));const c=o.drillPoint===true?record():optionsOf(o.drillPoint,['angleDeg'],'drillPoint');spec.tip=d/2/Math.tan(number(c.angleDeg??118)*Math.PI/360);}
+      if(deferred(self,what,args[0],!!side&&o.at===undefined&&o.upToFace===undefined)){
+       const at=o.at===undefined?undefined:plain(o.at)?(()=>{const p=optionsOf(o.at,['angleDeg','z'],'hole at');return {angle:number(p.angleDeg),z:number(p.z)};})():vector(o.at);
+       return placed(self,{face:faceQuery(args[0],what),owners,hole:spec,...(at?{at}:{positions}),...(given!==undefined?{depth:given}:{}),...(o.upToFace===undefined?{}:{upTo:faceQuery(o.upToFace,what)})});
+      }
+      const {frame,n,sign,ua,va}=side!,extent=frame.max[n]-frame.min[n],depth=given??extent;
       // Cutters are made along Z with the entry face at 0 and the body below, then turned onto the face.
-      const tools=[(len=>`move(${vec([0,0,1-len/2])}, cylinder(${fmt(d/2)}, ${fmt(len)}))`)(Math.min(depth,extent)+(depth>=extent?2:1))];
-      const cone=(top:number,bottom:number,from:number,height:number)=>`move(${vec([0,0,from-height/2])}, frustum(${fmt(bottom)}, ${fmt(top)}, ${fmt(height)}))`;
-      if(o.counterbore!==undefined){const c=optionsOf(o.counterbore,['diameter','depth'],'counterbore'),D=number(c.diameter),deep=number(c.depth);if(!(D>d&&deep>0))fail(t('A kernelCAD counterbore must be wider than its hole'));tools.push(`move(${vec([0,0,(1-deep)/2])}, cylinder(${fmt(D/2)}, ${fmt(deep+1)}))`);}
-      if(o.countersink!==undefined){const c=optionsOf(o.countersink,['diameter','angleDeg'],'countersink'),D=number(c.diameter),slope=Math.tan(number(c.angleDeg??90)*Math.PI/360);if(!(D>d&&slope>0))fail(t('A kernelCAD countersink must be wider than its hole'));
-       // The cone is carried 0.01 mm past the face, at its own slope, so that the rim is cut cleanly.
-       const past=.01;tools.push(cone(D/2+past*slope,d/2,past,(D-d)/2/slope+past));}
-      if(o.drillPoint!==undefined&&o.drillPoint!==false){if(through)fail(t('A kernelCAD drill point needs a numeric depth'));const c=o.drillPoint===true?record():optionsOf(o.drillPoint,['angleDeg'],'drillPoint'),h=d/2/Math.tan(number(c.angleDeg??118)*Math.PI/360);tools.push(`move(${vec([0,0,-depth-h/2])}, frustum(0, ${fmt(d/2)}, ${fmt(h)}))`);}
+      const deep=Math.min(depth,extent),tools=holeTools(spec,deep,1,depth>=extent?1:0),into=[0,0,0];into[n]=-sign;
       const cutters=positions.flatMap(([u,v])=>{const c=[0,0,0];c[ua]=(frame.min[ua]+frame.max[ua])/2+u;c[va]=(frame.min[va]+frame.max[va])/2+v;c[n]=sign>0?frame.max[n]:frame.min[n];
        if(c[ua]<frame.min[ua]||c[ua]>frame.max[ua]||c[va]<frame.min[va]||c[va]>frame.max[va])fail(t('kernelCAD hole centre lies off its face'));
-       return tools.map(tool=>`move(${vec(c)}, ${outward(n,sign,tool)})`);});
+       const made=tools.map(tool=>`move(${vec(c)}, ${outward(n,sign,tool)})`);births.push({origin:made[0],labels:holeLabels(spec,owners,c,into,deep,depth>=extent)});return made;});
       const items=[...(self.op?.kind==='subtract'?self.op.items:[self.source]),...cutters];
       return shape(`subtract(${items.join(', ')})`,self.color,{kind:'subtract',items},frame);}
      case 'Shape.cutout':case 'Shape.pad':{
       // A closed profile in the face's frame, cut inwards or grown outwards. x runs along hole u; on bottom,
       // back and left y runs against hole v.
-      const pad=path==='Shape.pad',s=args[0],o=optionsOf(args[1],['face','depth','name'],path.slice(6));if(!(s instanceof Sketch))return unsupported(`${path.slice(6)} of something other than a closed profile`);
-      const {frame,n,sign,ua,va}=faceFrame(self,o.face,path.slice(6)),extent=frame.max[n]-frame.min[n],through=!pad&&(o.depth===undefined||o.depth==='through'),depth=through?extent+1:number(o.depth);if(!(depth>0))fail(t('Expected a positive kernelCAD hole depth'));
+      const pad=path==='Shape.pad',what=path.slice(6),s=args[0],o=optionsOf(args[1],['face','depth','name','enabled','upToFace'],what);if(!(s instanceof Sketch))return unsupported(`${what} of something other than a closed profile`);
+      const owners=pad?[]:[`cutout${++ordinals.cutout}`,...(typeof o.name==='string'?[o.name]:[])];
+      if(o.enabled===false)return self;if(o.enabled!==undefined&&o.enabled!==true)return unsupported(`${what} option enabled`);
+      const side=faceFrame(self,o.face),through=!pad&&o.upToFace===undefined&&(o.depth===undefined||o.depth==='through'),given=through||o.upToFace!==undefined?undefined:number(o.depth);if(given!==undefined&&!(given>0))fail(t('Expected a positive kernelCAD hole depth'));
+      if(deferred(self,what,o.face,!!side&&o.upToFace===undefined))return placed(self,{face:faceQuery(o.face,what),owners,profile:profile(s),outlines:s.expression?[]:s.contours,...(pad?{pad}:{}),...(given!==undefined?{depth:given}:{}),...(o.upToFace===undefined?{}:{upTo:faceQuery(o.upToFace,what)})});
+      const {frame,n,sign,ua,va}=side!,extent=frame.max[n]-frame.min[n],depth=given??extent+1;
       const c=[0,0,0];c[ua]=(frame.min[ua]+frame.max[ua])/2;c[va]=(frame.min[va]+frame.max[va])/2;c[n]=sign>0?frame.max[n]:frame.min[n];
       // x, y and the outward normal form a right-handed frame for every face, which is why y turns round on three.
       const body=`extrudeProfile(${fmt(depth+(pad?.01:1))}, ${profile(s)})`,tool=`move(${vec(c)}, ${outward(n,sign,`move(${vec([0,0,pad?-.01:-depth])}, ${body})`)})`;
       if(pad)return shape(`union(${[...(self.op?.kind==='union'?self.op.items:[self.source]),tool].join(', ')})`,self.color);
+      const normal=[0,0,0];normal[n]=sign;const {u}=faceDirections(normal),y=[normal[1]*u[2]-normal[2]*u[1],normal[2]*u[0]-normal[0]*u[2],normal[0]*u[1]-normal[1]*u[0]];
+      if(!s.expression)births.push({origin:tool,labels:cutoutLabels(owners,s.contours,c,u,y,normal.map(v=>-v),Math.min(depth,extent),depth>=extent)});
       const items=[...(self.op?.kind==='subtract'?self.op.items:[self.source]),tool];return shape(`subtract(${items.join(', ')})`,self.color,{kind:'subtract',items},frame);}
      case 'Shape.fillet':case 'Shape.chamfer':case 'Shape.shell':case 'Shape.draft':if(!use.features)return unsupported(path.replace('Shape.','shape.'));return feature(self,path.slice(6) as 'fillet',args);
      case 'Shape.finish':{const o=plain(args[1])?args[1]:record();warnings.add(t`Ignored kernelCAD metadata ${path.slice(6)}()`);return typeof o.color==='string'?shape(self.source,o.color,self.op,self.frame):self;}
@@ -675,7 +763,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
       // refuses conversion only when the script actually reads it.
       const b=shapeBoundsBySide(tree),side=(v:number|undefined,lower:number,upper:number):Value=>v===undefined?new UncertainBound(lower,upper):Number(fmt(v)),both=(f:(lo:number,hi:number)=>number)=>b.min.map((lo,i)=>lo===undefined||b.max[i]===undefined?new UncertainBound(-Infinity,Infinity):Number(fmt(f(lo,b.max[i]!))));
       const box=record();box.min=b.min.map((v,i)=>side(v,b.limit.min[i],Infinity));box.max=b.max.map((v,i)=>side(v,-Infinity,b.limit.max[i]));box.size=both((lo,hi)=>hi-lo);box.center=both((lo,hi)=>(lo+hi)/2);return box;}
-     case 'Shape.name':case 'Shape.label':case 'Shape.material':case 'Shape.tag':warnings.add(t`Ignored kernelCAD metadata ${path.slice(6)}()`);return self;
+     case 'Shape.name':case 'Shape.label':case 'Shape.material':case 'Shape.tag':case 'Shape.datum':case 'Shape.tolerance':case 'Shape.dimension':warnings.add(t`Ignored kernelCAD metadata ${path.slice(6)}()`);return self;
     }
     return unsupported(path.replace('Shape.','shape.'));
    }
@@ -728,7 +816,8 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
  const result=block(tree.body,root);
  const license=typeof meta?.license==='string'?meta.license:use.ownWork?'':'CC-BY-4.0',said=(v:Value)=>typeof v==='string'&&v.trim()?v:undefined;
  const terms=license?assertLicenceForImport(license,said(meta?.title)??said(meta?.name)??t('kernelCAD script'),use):undefined;
- const returned=result instanceof Returned?result.value:undefined;
+ // Without a return the source format takes the last shape; that is certain when the script ends with one.
+ const last=tree.body.at(-1),returned=result instanceof Returned?result.value:!result&&last?.type==='ExpressionStatement'&&ended instanceof Shape?ended:undefined;
  const listed=Array.isArray(returned)&&returned.length&&returned.every(v=>v instanceof Shape)?(returned as Shape[]).map((shape,i)=>({name:`part ${i+1}`,shape})):plain(returned)&&Object.keys(returned).length&&Object.values(returned).every(v=>v instanceof Shape)?Object.entries(returned).map(([name,shape])=>({name,shape:shape as Shape})):undefined;
  const parts=listed??(returned instanceof Assembly?returned.parts:returned instanceof Shape?[{name:typeof meta?.name==='string'?meta.name:'model',shape:returned}]:fail(t('kernelCAD source must return a shape or an assembly model')));
  const out:KernelCADPart[]=[],skippedParts:{name:string;reason:string}[]=[];
@@ -740,5 +829,5 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
   const program:CodeProgram={version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:programSource(part.shape.source)};try{if(!compileCode(program).usesLoft)program.version=1;out.push({name:part.name,...(part.shape.color?{color:part.shape.color}:{}),program});}catch(error){skippedParts.push({name:part.name,reason:error instanceof Error?error.message:String(error)});}}
  if(!out.length&&!withFeatures)fail(t`No kernelCAD part fits the CAD Script limits: ${skippedParts[0]?.reason??''}`,undefined,'resource-limit');
  const text=(v:Value)=>typeof v==='string'?v:undefined;
- return {...(text(meta?.name)?{name:text(meta?.name)}:{}),...(text(meta?.title)?{title:text(meta?.title)}:{}),...(text(meta?.description)?{description:text(meta?.description)}:{}),license:terms?.id??'',...(terms?{terms}:{}),...(said(meta?.author)?{author:said(meta?.author)}:{}),...(/^https:\/\/\S+$/.test(said(meta?.source)??'')?{sourceUrl:said(meta?.source)}:{}),parts:out,skippedParts,warnings:[...warnings],parameters:{...parameters},...(withFeatures?{features,featureParts}:{})};
+ return {...(text(meta?.name)?{name:text(meta?.name)}:{}),...(text(meta?.title)?{title:text(meta?.title)}:{}),...(text(meta?.description)?{description:text(meta?.description)}:{}),license:terms?.id??'',...(terms?{terms}:{}),...(said(meta?.author)?{author:said(meta?.author)}:{}),...(/^https:\/\/\S+$/.test(said(meta?.source)??'')?{sourceUrl:said(meta?.source)}:{}),parts:out,skippedParts,warnings:[...warnings],parameters:{...parameters},...(withFeatures?{features,featureParts,labels:{births,aliases,ids}}:{})};
 }

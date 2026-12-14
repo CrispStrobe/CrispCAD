@@ -198,6 +198,14 @@ interface ExactFeature {
   angle makes the body narrower away from the neutral face (or along the normal of a plane). A face that ran smoothly into a
   tilted one has to be tilted with it. A named face that is gone, a normal that several faces or none share, and a
   neutral face that is not flat are errors that name the face; no other face is taken. Builds that predate 60 refuse such a document.
+- **Version 60 also names the faces an exact feature makes.** `<feature id>:g(a!b)` is the face a fillet or chamfer puts
+  where the faces a, b, … were (every named face it touches), `<feature id>:go(a)` the side a shell gives its wall along
+  face a. The names inside are written out, with `=`, `*` and `|` for `:`, `#` and `/`, not hashed: a copy's ids can follow,
+  and another face never gets the name. A face has none where two would share one, where it touches fewer than two named
+  faces (the corner between three rounds), or where the name would pass 940 characters. So edges at an earlier round can
+  be chosen. Writing such a name raises the document to 60.
+- `ends` is written out the same way since version 60, `(a!b;c)`. The hash of version 59 is still read, but a copy made
+  by an older build cannot be rebuilt from it: the loss is reported, and choosing the edge again repairs it.
 - `display` is a cache: the exact result tessellated at 0.01 mm / 10°, bounded like a `mesh`
   node (750 000 coordinates, 1 500 000 indices). `sourceKey` is `exactFeatureKey(doc, id)`, a
   signature of the settings, the source subtree's geometry (ignoring IDs, names, colours,

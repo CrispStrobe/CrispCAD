@@ -2,7 +2,7 @@
 // Document version 59: faces are named after what made them. The kernel lists an extrusion's side faces in an order
 // that changes with its memory, and older documents stored those numbers.
 import {beforeAll,expect,it} from 'vitest';
-import {createDocument,createCadSession,currentMates,describeFaceName,editExactFeatureWithKernel,exactFeatureKey,formatEdgeReference,identityTransform,parseDocument,recomputeExactFeatures,runExactFeatureCommand,parseExactFeatureCommand,serializeDocument,staleExactFeatures,validateDocument} from '@brickwright/cad-core';
+import {createDocument,createCadSession,createCommandRunner,shortHash,currentMates,describeFaceName,editExactFeatureWithKernel,exactFeatureKey,formatEdgeReference,identityTransform,parseDocument,recomputeExactFeatures,runExactFeatureCommand,parseExactFeatureCommand,serializeDocument,staleExactFeatures,validateDocument} from '@brickwright/cad-core';
 import type {CadDocument,ExactCommandHost,ExactEdgeReference,MateBodyFaces,SolidNode} from '@brickwright/cad-core';
 import {createExactBackend,exactKernelIdentity,runExactRequest} from '@brickwright/cad-exact';
 import type {ExactBackend} from '@brickwright/cad-exact';
@@ -109,9 +109,23 @@ it('opens an older document unchanged and reads its edges off the stored mesh, n
 it('tells edges between the same two faces apart by what is at their ends, so turning the part changes nothing',()=>{
  const notched=(rotation:number[])=>body({...code(`return subtract(${block(30,10)}, move([12, 0, 5], box(4, 4, 4)));`),transform:{...identityTransform(),rotation}});
  const top=(document:CadDocument)=>Object.fromEntries(faces(document)[0].edges!.filter(e=>e.name.includes('@')).map(e=>[e.name,e.length.toFixed(3)]));
- const straight=top(notched([0,0,0]));expect(Object.keys(straight).length).toBeGreaterThan(1);for(const name of Object.keys(straight))expect(name).toMatch(/@~[0-9a-f]{8}$/);
+ const straight=top(notched([0,0,0]));expect(Object.keys(straight).length).toBeGreaterThan(1);for(const name of Object.keys(straight))expect(name).toMatch(/@~\(n=[^;]+;n=[^;]+\)$/);
  expect(top(notched([0,0,180]))).toEqual(straight);
 });
+
+it('follows an edge told apart by its ends into a copy, and still reads the hash that version 59 stored',async()=>{
+ const s=createCadSession(undefined,{kernels:[exactKernelIdentity]}),a=s.add({kind:'box',size:[40,20,10]},{name:'A',transform:identityTransform()}),b=s.add({kind:'box',size:[6,30,4]},{name:'B',transform:{...identityTransform(),position:[5,0,5]}});
+ s.combine('subtract',[a,b]);const runner=createCommandRunner(s,{exact:host}),list=(await runner.runAsync('edges '+s.state.document.roots[0])).output;
+ await runner.runAsync(`fillet 1 ${s.state.document.roots[0]} edges ${/(\d+): line · 12 mm/.exec(list)![1]}`);
+ const [id]=s.state.document.roots;expect(s.state.document.version).toBe(60);
+ s.duplicate([id]);const doc=s.state.document,volumes=backend.measure(doc).bodies.map(body=>body.volume);
+ expect(volumes).toHaveLength(2);expect(volumes[1]).toBeCloseTo(volumes[0],9);
+ // The same edge with the hash of the two end faces, as a version 59 document has it.
+ const old=structuredClone(doc) as any,edge=old.nodes[id].edges.references[0],ends=edge.ends.slice(1,-1).split(';').map((name:string)=>name.replace('=',':')).sort();
+ edge.ends=shortHash(ends.join('|')).slice(0,8);
+ expect(backend.measure(validateDocument(old),[id]).bodies[0].volume).toBeCloseTo(volumes[0],9);
+ edge.ends='00000000';expect(()=>backend.measure(validateDocument(old),[id])).toThrow(/no longer/);
+},60000);
 
 it('reads the faces of older mates off the bodies’ places, and reports a mate that does not show them',()=>{
  const two=(x:number):CadDocument=>validateDocument({...body(code(`return ${block(10,10)};`)),version:58,roots:['n','m'],nodes:{n:body(code(`return ${block(10,10)};`)).nodes.n,m:{id:'m',name:'Lid',color:'#888888',...code(`return ${block(10,10)};`),transform:{...identityTransform(),position:[x,0,0]}} as unknown as SolidNode}} as CadDocument);

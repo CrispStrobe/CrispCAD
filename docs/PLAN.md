@@ -230,15 +230,16 @@ CONVERGENCE's audit section first, then close it with the pattern used there: on
 a tool in the GUI. **Done when** both have a scoped entry, and the ones the owner picks are closed.
 
 **P9. kernelCAD converter: features the catalog doesn't use.**
-Fillets, chamfers, shells and drafts convert since 2026-12-14; 334 of 717 lab scripts do ([coverage](KERNELCAD-COVERAGE.md)). Script counts
+Fillets, chamfers, shells, drafts, labels and queries convert since 2026-12-14; 398 of 717 lab scripts do ([coverage](KERNELCAD-COVERAGE.md)). Script counts
 below overlap. Every newly converting script is compared with kernelCAD itself in volume and box; what cannot be found with
 certainty is refused by name.
-- **a. Labelled faces and queries** (in work, about 65 scripts): `'wall'`, `'rim'`, `'hole1.wall'`, `q`, `selectEdges`; holes on other solids;
-  chamfers with two legs; outward and closed shells; edges at an earlier fillet.
+- **a. Labelled faces and queries: done 2026-12-14** (64 scripts). `'wall'`, `'rim'`, `'hole1.wall'`, `q`, `selectEdges`; holes on other solids;
+  chamfers with two legs; outward and closed shells; edges at an earlier fillet (exact features name the faces they make,
+  document version 60). A query is answered once and stored as names. Tests: `tests/kcad-labels.test.ts`.
 - **b. Splines and changing sections along a rail** (next, about 20).
 - **c. Assemblies** (about 95, not started, L): `connect`, joints and poses. First slice: place parts by `connect` in their zero pose; then map
   joints to our mates and mechanisms. **Done when** placements match the lab within 1e-6 mm.
-- **d. Smaller:** long shallow arcs (finer sampling), smooth lofts with point ends or sections out of order, axial helix sweeps of
+- **d. Smaller:** long shallow arcs (finer sampling; two scripts are refused because their rounded corner turns into narrow flat faces), smooth lofts with point ends or sections out of order, axial helix sweeps of
   profiles with holes, modelled threads. Only when a user's model needs them.
 - **Not planned:** `lib.from…` and `lib.fetchPart` (81): scripts may not read files or the network. Signed distance fields.
 - **Check:** a kernelCAD part that was filleted or combined, or a reopened project, may get a second copy on **Update** in the script

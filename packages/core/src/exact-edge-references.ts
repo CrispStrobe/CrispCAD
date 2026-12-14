@@ -19,7 +19,7 @@
  *   makes anew (a fillet's round) have none.
  * - **An edge is named by the two faces it bounds**, sorted. Where several edges bound the same
  *   two faces (a face split by a cut meets another face more than once), the reference also
- *   records the faces that meet the edge at its ends (`ends`, a hash of their names; document version 59).
+ *   records the faces that meet the edge at its ends (`ends`: their names, document version 60; a hash of them in 59).
  *   Only where those are the same too does it count: `index`, 0-based, in the order of the edges' sample
  *   centroids by x, then y, then z, and how many there were (`of`).
  * - **Resolution happens at every recompute**, on the exact B-rep of the current model. Upstream
@@ -48,8 +48,32 @@ export interface ExactEdgeReferences {references:ExactEdgeReference[]}
 const ID='[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}';
 /** The first document version with faces named after what made them (`<node>:g…`) and edges told apart by their ends. */
 export const FACE_PROVENANCE_DOCUMENT_VERSION=59;
-/** `<pattern id>#<copy>/` (at most 8 levels) then `<leaf node id>:f<k>` or `<leaf node id>:g<token>`. */
-const FACE_NAME=new RegExp(`^(?:${ID}#\\d{1,5}/){0,8}${ID}:(?:f\\d{1,6}|g[0-9a-z][0-9a-z.~]{0,159})$`);
+/**
+ * `<pattern id>#<copy>/` (at most 8 levels) then `<leaf node id>:f<k>` or `<leaf node id>:g<token>`. Since document
+ * version 60 also the faces an exact feature makes: `<feature id>:g(<faces>)` the face a fillet or chamfer puts
+ * between named faces (all of those it touches, sorted, joined by `!`), `<feature id>:go(<face>)` the inner or outer
+ * side a shell gives a face. The names inside are spelled with `=`, `*` and `|` for `:`, `#` and `/`. They are written
+ * out, not hashed, so that ids can follow a copy and another face never takes the name.
+ */
+const FACE_NAME=new RegExp(`^(?:${ID}#\\d{1,5}/){0,8}${ID}:(?:f\\d{1,6}|g[0-9a-z][0-9a-z.~]{0,159}|go?\\([0-9a-zA-Z_=*|!()~.-]{1,900}\\))$`);
+/** The longest name a feature gives a face it makes. */
+export const MAX_FEATURE_FACE_NAME=940;
+const inner=(name:string)=>name.replace(/[:#/]/g,c=>c===':'?'=':c==='#'?'*':'|');
+/** The other way round; what stands in parentheses is a name inside that name and stays. */
+const outer=(name:string)=>{const at=name.indexOf('('),head=at<0?name:name.slice(0,at);return head.replace(/[=*|]/g,c=>c==='='?':':c==='*'?'#':'/')+(at<0?'':name.slice(at));};
+/** The name of a face that an exact feature made, after the faces it lies between or the one it runs along. */
+export const exactFeatureFaceName=(nodeId:string,kind:'between'|'along',faces:readonly string[]):string=>`${nodeId}:g${kind==='along'?'o':''}(${[...faces].sort().map(inner).join('!')})`;
+/** Text cut at a separator that stands outside parentheses. */
+function splitOutside(text:string,separator:string):string[]{
+ const out:string[]=[];let depth=0,from=0;
+ for(let i=0;i<=text.length;i++){const c=text[i];if(c==='(')depth++;else if(c===')')depth--;else if(c===undefined||c===separator&&!depth){out.push(text.slice(from,i));from=i+1;}}
+ return out;
+}
+/** The faces such a name was made after, or undefined for other names. */
+export function featureFaceSources(name:string):{kind:'between'|'along';faces:string[]}|undefined{
+ const match=/:(go?)\((.*)\)$/.exec(name);if(!match)return undefined;
+ return {kind:match[1]==='go'?'along':'between',faces:splitOutside(match[2],'!').map(outer)};
+}
 export const isExactFaceName=(name:unknown):name is string=>typeof name==='string'&&name.length<=1000&&FACE_NAME.test(name);
 export const exactFaceName=(nodeId:string,face:number)=>`${nodeId}:f${face}`;
 export const exactMadeFaceName=(nodeId:string,token:string)=>`${nodeId}:g${token}`;
@@ -69,13 +93,18 @@ export function usesFaceProvenance(value:unknown):boolean{
  if(!value||typeof value!=='object')return false;
  return Object.entries(value).some(([key,item])=>{
   if(key==='ends')return true;
-  if(['face','edge','target','faces','origin'].includes(key)){const names=Array.isArray(item)?item.filter(v=>typeof v==='string'):typeof item==='string'?[item]:[];if(names.some(name=>/:g[0-9a-z]|@~|~[fg]\./.test(name)))return true;}
+  if(['face','edge','target','faces','origin'].includes(key)){const names=Array.isArray(item)?item.filter(v=>typeof v==='string'):typeof item==='string'?[item]:[];if(names.some(name=>/:g[0-9a-z(]|@~|~[fg]\./.test(name)))return true;}
   return typeof item==='object'&&usesFaceProvenance(item);
  });
 }
 /** The same for a whole document: exact features, mates and drawings. */
 export const documentUsesFaceProvenance=(doc:Pick<CadDocument,'nodes'|'assembly'|'drawings'>):boolean=>
  Object.values(doc.nodes).some(node=>node.kind==='exact-feature'&&isEdgeReferences(node.edges)&&usesFaceProvenance(node.edges))||usesFaceProvenance(doc.assembly?.mates)||usesFaceProvenance(doc.drawings);
+const namesFeatureFace=(value:unknown):boolean=>Array.isArray(value)?value.some(namesFeatureFace):!!value&&typeof value==='object'&&Object.entries(value).some(([key,item])=>
+ ['face','edge','target','faces'].includes(key)&&[item].flat().some(name=>typeof name==='string'&&/:go?\(|@~\(/.test(name))||key==='ends'&&typeof item==='string'&&item.startsWith('(')||typeof item==='object'&&namesFeatureFace(item));
+/** Whether a document names a face that an exact feature made, or writes out the faces at an edge's ends (document version 60). */
+export const documentUsesFeatureFaces=(doc:Pick<CadDocument,'nodes'|'assembly'|'drawings'>):boolean=>
+ Object.values(doc.nodes).some(node=>node.kind==='exact-feature'&&[node.edges,node.openFaces,node.measuredOn,node.faces,node.neutral].some(namesFeatureFace))||namesFeatureFace(doc.assembly?.mates)||namesFeatureFace(doc.drawings);
 export const exactCopyFaceName=(patternId:string,copy:number,name:string)=>`${patternId}#${copy}/${name}`;
 
 /**
@@ -92,6 +121,15 @@ export const isExactFaceOrigin=(value:unknown):value is ExactFaceOrigin=>typeof 
 /** The part of an origin that must be equal for two origins to be comparable. */
 export const exactOriginGroup=(origin:ExactFaceOrigin):string=>FACE_ORIGIN.exec(origin)?.[1]??'';
 
+/** The faces at the two ends of an edge, written out: `(a!b;c)`, each end and both ends in order (document version 60).
+ * Version 59 stored a hash of them, which a copy with other ids could not follow. */
+const endsText=(ends:readonly (readonly string[])[]):string=>`(${ends.map(names=>[...names].sort().map(inner).join('!')).sort().join(';')})`;
+const endsFaces=(text:string):string[][]|undefined=>{
+ if(!/^\(.*\)$/.test(text)||text.length>MAX_FEATURE_FACE_NAME)return undefined;
+ const ends=splitOutside(text.slice(1,-1),';').map(end=>splitOutside(end,'!').map(outer));
+ return ends.length===2&&ends.flat().every(isExactFaceName)&&endsText(ends)===text?ends:undefined;
+};
+const isEnds=(value:unknown):value is string=>typeof value==='string'&&(/^[0-9a-f]{8}$/.test(value)||endsFaces(value)!==undefined);
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 export const isEdgeReferences=(v:unknown):v is ExactEdgeReferences=>record(v)&&Object.hasOwn(v,'references');
 
@@ -104,7 +142,7 @@ export function checkEdgeReferences(value:unknown):ExactEdgeReferences{
  const references=refs.map(ref=>{
   if(!record(ref)||Object.keys(ref).some(key=>!['faces','index','of','ends'].includes(key))||!Array.isArray(ref.faces)||ref.faces.length!==2||!ref.faces.every(isExactFaceName)||ref.faces[0]===ref.faces[1])return bad();
   const faces=[...ref.faces as string[]].sort() as [string,string];
-  if(ref.ends!==undefined)return typeof ref.ends==='string'&&/^[0-9a-f]{8}$/.test(ref.ends)&&ref.index===undefined&&ref.of===undefined?{faces,ends:ref.ends}:bad();
+  if(ref.ends!==undefined)return isEnds(ref.ends)&&ref.index===undefined&&ref.of===undefined?{faces,ends:ref.ends}:bad();
   if(ref.index===undefined&&ref.of===undefined)return {faces};
   const {index,of}=ref;
   if(!Number.isInteger(of)||!Number.isInteger(index)||(of as number)<2||(of as number)>10000||(index as number)<0||(index as number)>=(of as number))return bad();
@@ -120,7 +158,7 @@ export function formatEdgeReference(ref:ExactEdgeReference):string{
  return `${ref.faces[0]}+${ref.faces[1]}${ref.ends?`@~${ref.ends}`:ref.of?`@${(ref.index??0)+1}/${ref.of}`:''}`;
 }
 export function parseEdgeReference(text:string):ExactEdgeReference{
- const match=/^([^+@\s]+)\+([^+@\s]+)(?:@(\d{1,5})\/(\d{1,5})|@~([0-9a-f]{8}))?$/.exec(text.trim());
+ const match=/^([^+@\s]+)\+([^+@\s]+)(?:@(\d{1,5})\/(\d{1,5})|@~([0-9a-f]{8}|\([^+@\s]+\)))?$/.exec(text.trim());
  if(!match)throw new Error(t`Not an edge reference: ${text}. Use an edge number from the edges command or faceA+faceB.`);
  const value={faces:[match[1],match[2]],...(match[5]?{ends:match[5]}:match[3]?{index:Number(match[3])-1,of:Number(match[4])}:{})};
  return checkEdgeReferences({references:[value]}).references[0];
@@ -162,17 +200,18 @@ function edgeGroups(topology:EdgeNamingTopology):Map<string,number[]>{
  return groups;
 }
 
-/** The names of the faces that meet an edge at its two ends (besides its own two), as a hash, or undefined for a
- * closed edge or an end at an unnamed face. */
-function edgeEnds(topology:EdgeNamingTopology,index:number):string|undefined{
+/** The names of the faces that meet an edge at its two ends (besides its own two), or undefined for a closed edge or an
+ * end at an unnamed face. */
+function edgeEnds(topology:EdgeNamingTopology,index:number):{text:string;hash:string}|undefined{
  const edge=topology.edges[index],a=edge.points[0],b=edge.points.at(-1)!,near=(p:readonly number[],q:readonly number[])=>Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2])<1e-5*Math.max(1,Math.abs(p[0]),Math.abs(p[1]),Math.abs(p[2]));
  if(near(a,b))return undefined;
  const ends=[a,b].map(p=>{
   const found=new Set<string>();
   for(const other of topology.edges)if(other!==edge&&(near(p,other.points[0])||near(p,other.points.at(-1)!)))for(const f of other.faces)if(!edge.faces.includes(f)){const name=topology.faces[f]?.name;if(!isExactFaceName(name))return undefined;found.add(name);}
-  return [...found].sort().join('&');
+  return found.size?[...found].sort():undefined;
  });
- return ends.every(end=>end)?shortHash((ends as string[]).sort().join('|')).slice(0,8):undefined;
+ if(!ends.every(end=>end!==undefined))return undefined;
+ const text=endsText(ends);return text.length<=MAX_FEATURE_FACE_NAME?{text,hash:shortHash(ends.map(end=>end!.join('&')).sort().join('|')).slice(0,8)}:undefined;
 }
 export type EdgeReferenceResult={reference:ExactEdgeReference}|{reference?:undefined;reason:'unnamed'|'seam'};
 /** The stable reference of edge `index` of `topology`, or why it cannot have one. */
@@ -183,8 +222,8 @@ export function edgeReferenceAt(topology:EdgeNamingTopology,index:number,groups=
  if(typeof pair==='string')return {reason:pair};
  const group=groups.get(pair.join('+'))!,faces:[string,string]=[pair[0],pair[1]];
  if(group.length===1)return {reference:{faces}};
- const ends=numbered?undefined:edgeEnds(topology,index);
- if(ends&&group.every(i=>i===index||edgeEnds(topology,i)!==ends))return {reference:{faces,ends}};
+ const ends=numbered?undefined:edgeEnds(topology,index)?.text;
+ if(ends&&group.every(i=>i===index||edgeEnds(topology,i)?.text!==ends))return {reference:{faces,ends}};
  return {reference:{faces,index:group.indexOf(index),of:group.length}};
 }
 /** Every edge's reference (or reason), indexed like `topology.edges`. `numbered`: as before version 59, edges between
@@ -209,7 +248,7 @@ export class ExactEdgeReferenceError extends Error {
 export function resolveEdgeReferences(topology:EdgeNamingTopology,references:readonly ExactEdgeReference[],describe:(face:string)=>string=face=>face):number[]{
  const groups=edgeGroups(topology),stale:StaleEdgeReference[]=[],indices:number[]=[];
  for(const reference of references){
-  const all=groups.get(reference.faces.join('+'))??[],group=reference.ends?all.filter(i=>edgeEnds(topology,i)===reference.ends):all,expected=reference.of??1;
+  const all=groups.get(reference.faces.join('+'))??[],group=reference.ends?all.filter(i=>{const ends=edgeEnds(topology,i);return ends?.text===reference.ends||ends?.hash===reference.ends;}):all,expected=reference.of??1;
   if(reference.ends&&group.length!==1){stale.push({reference,reason:'missing',found:group.length});continue;}
   if(group.length!==expected){stale.push({reference,reason:group.length?'count':'missing',found:group.length});continue;}
   indices.push(group[reference.index??0]);
@@ -226,12 +265,16 @@ export function resolveEdgeReferences(topology:EdgeNamingTopology,references:rea
 
 const idPart=new RegExp(`(^|/)(${ID})(?=[#:])`,'g');
 /** Rewrite the node ids inside face names (paste, duplicate, regenerate). Unknown ids stay. */
-export const mapFaceNameIds=(name:string,map:(id:string)=>string|undefined):string=>name.replace(idPart,(_,lead:string,id:string)=>lead+(map(id)??id));
-export function mapEdgeReferenceIds(references:ExactEdgeReferences,map:(id:string)=>string|undefined):ExactEdgeReferences{
- return checkEdgeReferences({references:references.references.map(ref=>({...ref,faces:ref.faces.map(face=>mapFaceNameIds(face,map))}))});
+export function mapFaceNameIds(name:string,map:(id:string)=>string|undefined):string{
+ const made=featureFaceSources(name),way=(made?name.slice(0,name.indexOf(':')):name).replace(made?new RegExp(`(^|/)(${ID})(?=#|$)`,'g'):idPart,(_,lead:string,id:string)=>lead+(map(id)??id));
+ // The faces inside are put in order again: their order follows their ids.
+ return made?exactFeatureFaceName(way,made.kind,made.faces.map(face=>mapFaceNameIds(face,map))):way;
 }
-/** The node ids a face name mentions (leaf last). */
-export const exactFaceNameIds=(name:string):string[]=>[...name.matchAll(idPart)].map(match=>match[2]);
+export function mapEdgeReferenceIds(references:ExactEdgeReferences,map:(id:string)=>string|undefined):ExactEdgeReferences{
+ return checkEdgeReferences({references:references.references.map(ref=>{const ends=ref.ends&&endsFaces(ref.ends);return {...ref,faces:ref.faces.map(face=>mapFaceNameIds(face,map)),...(ends?{ends:endsText(ends.map(names=>names.map(face=>mapFaceNameIds(face,map))))}:{})};})});
+}
+/** The node ids on the way to a face (leaf last; not those of the faces a feature's face was made after). */
+export const exactFaceNameIds=(name:string):string[]=>[...name.replace(/\(.*$/,'').matchAll(idPart)].map(match=>match[2]);
 /** A face name → the leaf node id and its face (a number from 0, or the token of what made it), with the copy path. */
 export function splitExactFaceName(name:string):{copies:{pattern:string;copy:number}[];node:string;face:number|string}{
  const parts=name.split('/'),leaf=parts.pop()!,[node,face]=leaf.split(':');
@@ -241,8 +284,9 @@ export function splitExactFaceName(name:string):{copies:{pattern:string;copy:num
 export function describeFaceName(doc:CadDocument,name:string):string{
  try{
   const {copies,node,face}=splitExactFaceName(name),body=doc.nodes[node]?.name??node;
-  let label:string;
-  if(typeof face==='number')label=t`${body} face ${face+1}`;
+  let label:string;const made=featureFaceSources(name);
+  if(made){const [a,b]=made.faces.map(f=>describeFaceName(doc,f));label=made.kind==='along'?t`${body}, along ${a}`:made.faces.length===2?t`${body}, between ${a} and ${b}`:t`${body}, at ${made.faces.map(f=>describeFaceName(doc,f)).join(', ')}`;}
+  else if(typeof face==='number')label=t`${body} face ${face+1}`;
   else{
    // `<call>.<part>` in a script, `<part>` alone on other bodies; `~` starts copies and pieces.
    const [made,...pieces]=face.split('~'),call=/^([0-9a-f]{10}(?:x\d+\.\d+)?)\.(.+)$/.exec(made),part=call?call[2]:made,side=/(?:^|\.)s(?:\d+\.)?(\d+)\.\d+$/.exec(part);

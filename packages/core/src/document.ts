@@ -6,7 +6,7 @@ import type {SimulationSettings,MotionTracer} from './simulation.js';
 // SPDX-License-Identifier: BSD-3-Clause
 import {checkModelProvenance,pruneModelProvenance} from './model-provenance.js';
 import type {ModelProvenance} from './model-provenance.js';
-import {FACE_PROVENANCE_DOCUMENT_VERSION,documentUsesFaceProvenance} from './exact-edge-references.js';
+import {FACE_PROVENANCE_DOCUMENT_VERSION,documentUsesFaceProvenance,documentUsesFeatureFaces} from './exact-edge-references.js';
 import {t as translate} from './i18n.js';
 import {checkModelSource} from './model-source.js';
 import {isDocumentVersion} from './document-version.js';
@@ -15,7 +15,7 @@ import {compileCode} from './code.js';
 import type {CodeProgram} from './code.js';
 import {checkFeatures} from './features.js';
 import type {PlanarSketch,ExtrusionFeature,RevolutionFeature,MirrorFeature,PatternFeature} from './features.js';
-import {checkExactFeatureShape} from './exact-feature.js';
+import {EXACT_DRAFT_DOCUMENT_VERSION,checkExactFeatureShape} from './exact-feature.js';
 import type {ExactFeature} from './exact-feature.js';
 import {checkExactBodyShape} from './exact-body.js';
 import type {ExactBody} from './exact-body.js';
@@ -174,6 +174,7 @@ export function checkDocument(value: unknown): CadDocument {
   checkDrawingSheets(value as unknown as CadDocument);
   // Faces named after what made them (version 59): an older reader would take such a name for a damaged one.
   if((value.version as number)<FACE_PROVENANCE_DOCUMENT_VERSION&&documentUsesFaceProvenance(value as unknown as CadDocument))fail('this kind of face name requires document version 59');
+  if((value.version as number)<EXACT_DRAFT_DOCUMENT_VERSION&&documentUsesFeatureFaces(value as unknown as CadDocument))fail('a face made by an exact feature can be named since document version 60');
   checkAssembly(value as unknown as CadDocument);
   checkModelSource(value as unknown as CadDocument);
   return value as unknown as CadDocument;

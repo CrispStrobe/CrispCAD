@@ -10,7 +10,7 @@ import {t} from './i18n.js';
 import {importKernelCAD,kcadProgram,KCAD_IMPORT_LIMITS} from './kcad-import.js';
 import {buildKernelCADFeatures} from './kcad-features.js';
 import {EXACT_DRAFT_DOCUMENT_VERSION,needsExactDraftVersion} from './exact-feature.js';
-import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,usesFaceProvenance} from './exact-edge-references.js';
+import {documentUsesFeatureFaces,EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,usesFaceProvenance} from './exact-edge-references.js';
 import type {ExactCommandHost} from './exact-commands.js';
 import type {CodeProgram} from './code.js';
 import type {KernelCADImport,KernelCADUse} from './kcad-import.js';
@@ -42,7 +42,7 @@ export function kernelCADFragment(converted:KernelCADImport,title:string,options
  const name=(part:string,count:number)=>count===1?title:`${title} · ${part}`;
  for(const part of options.built??[]){
   // Exact features with edge references: document version 44.
-  version=Math.max(version,EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,...(Object.values(part.nodes).some(node=>node.kind==='exact-feature'&&usesFaceProvenance(node.edges))?[FACE_PROVENANCE_DOCUMENT_VERSION]:[]),...(Object.values(part.nodes).some(node=>node.kind==='exact-feature'&&needsExactDraftVersion(node))?[EXACT_DRAFT_DOCUMENT_VERSION]:[]));
+  version=Math.max(version,EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,...(Object.values(part.nodes).some(node=>node.kind==='exact-feature'&&usesFaceProvenance(node.edges))?[FACE_PROVENANCE_DOCUMENT_VERSION]:[]),...(Object.values(part.nodes).some(node=>node.kind==='exact-feature'&&needsExactDraftVersion(node))||documentUsesFeatureFaces({nodes:part.nodes})?[EXACT_DRAFT_DOCUMENT_VERSION]:[]));
   for(const [id,node] of Object.entries(part.nodes)){
    const top=id===part.root;
    const next={...node,...(top?{name:name(part.name,options.built!.length),color:hex(part.color)}:{}),...(options.provenance?{provenance:[recordId]}:{})} as SolidNode;
@@ -84,6 +84,6 @@ export async function importKernelCADFile(name:string,source:string,overrides:Re
  const title=converted.title??converted.name??file.replace(/\.kcad\.(?:ts|js)$/i,'');
  let provenance:Omit<ModelProvenanceRecord,'id'>|undefined;
  if(converted.terms?.attribution){const {id:_,...record}=declaredRecord({title,author:converted.author,sourceUrl:converted.sourceUrl,licence:converted.terms},{bytes,format:'kcad'},'Converted from the kernelCAD script to CAD Script');provenance=record;}
- const built=converted.features?await buildKernelCADFeatures(converted.features,converted.featureParts!,expression=>{const program=kcadProgram(expression);return {...program,source:header+program.source};},exact!,46,signal):undefined;
+ const built=converted.features?await buildKernelCADFeatures(converted.features,converted.featureParts!,expression=>{const program=kcadProgram(expression);return {...program,source:header+program.source};},exact!,46,signal,converted.labels):undefined;
  return {fragment:kernelCADFragment(converted,title,{header,...(built?{built}:{}),...(provenance?{provenance}:{})}),converted,sha256};
 }
