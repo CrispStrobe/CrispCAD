@@ -141,9 +141,24 @@ CLI-verbs and i18n pass.
    menu item ≥ 44 px, picker accepts `.lyl,.skf`, two bodies plus a report naming
    "shape text (1): Label", a broken file refused with "not a ZIP archive", one Undo clears it.
    Change only selectors if needed.
+   Cause found 2026-12-14 (fails at load 10 too): `chooseLylImport` writes the report to the status
+   line before `afterExactImport` waits for the build, which overwrites it. Write it afterwards, as
+   `insertLdrawRead` does.
 2. Optional: round roofs, other pyramids, text. **Done when** each matches layerling's own 3MF
    export within 0.01 mm (bounding box) and 2 % (volume), with fixture tests.
 3. Optional, owner's call: `.lyl` export, only if layerling publishes the object format.
+
+**P4b. LDraw: open items.** Landed 2026-12-14 (`packages/geometry/src/ldraw/`, [LDRAW.md](LDRAW.md)):
+model import, library parts as fit references, `.dat` export on every side; no new document version
+(credits are version 5 provenance records). Unit, iPad and desktop specs pass.
+1. Parts that do not close (the friction pin 2780) are reference surfaces without volume, so clearance
+   checks skip them. **Done when** 2780 imports as a closed solid, its size unchanged.
+2. Check interference skips reference bodies; a fit check needs `--solid`. Owner's call: an option to include
+   references. **Done when** decided.
+3. 3MF export with credits (`Metadata/credits.txt`) for recorded sources; refused today. **Done when** a
+   3MF of an imported model carries its attribution and reopens.
+4. Not tried with the official `complete.zip` (no copy on the machine): tests use a made-up ZIP, real parts came
+   from the mirror. **Done when** 3001 imports from it in the editor and the CLI.
 
 **P5. Revision diff and sweep: gaps.**
 - Offer the standalone app's saved iterations (its in-browser history) in Compare revisions.
