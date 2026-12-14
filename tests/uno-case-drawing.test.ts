@@ -19,8 +19,8 @@ it('draws the UNO R3 case base with the dimensions its source gives',async()=>{
   const svg=Buffer.from((await host.call('cad_drawing',{format:'svg',sheet:'base-sheet'})).base64,'base64').toString('utf8');
   const values=[...svg.matchAll(/>((?:Ø)?[\d.]+ mm)</g)].map(match=>match[1]).sort();
   // Overall 87.8 × 71.8 × 21; posts: pcb_x + 13.97 - 0.1 = 22.12 and so on, then the UNO hole pattern
-  // (52.07, 27.94, 48.26); pin holes on the 8 mm stud grid, rows 15.4 - 5.8 apart, bore 5.0, recess 6.4.
-  expect(values).toEqual(['87.8 mm','71.8 mm','21 mm','22.12 mm','52.07 mm','16.85 mm','27.94 mm','11.77 mm','48.26 mm','23.39 mm','8 mm','9.6 mm','Ø5 mm','Ø6.4 mm'].sort());
+  // (52.07, 27.94, 48.26); pin holes on the 8 mm stud grid, rows 15.4 - 5.8 apart, bore 5.1, recess 6.4.
+  expect(values).toEqual(['87.8 mm','71.8 mm','21 mm','22.12 mm','52.07 mm','16.85 mm','27.94 mm','11.77 mm','48.26 mm','23.39 mm','8 mm','9.6 mm','Ø5.1 mm','Ø6.4 mm'].sort());
   // The anchors by MCP arguments: the four circles of the first post, nearest first.
   const near=(await host.call('cad_drawing_sheet',{action:'anchors',sheet:'base-sheet',body:'base',view:'top',anchorKind:'circle',near:[22.22,11.87],limit:3})).output as string;
   expect(near.split('\n').slice(1,4).map(line=>/circle Ø[\d.]+/.exec(line)![0])).toEqual(['circle Ø1.7','circle Ø5','circle Ø6.387']);

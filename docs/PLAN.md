@@ -103,14 +103,14 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 | 5 | P12b surfaces, basics | approved |
 | 6 | P12c sheet metal, complete | approved |
 | 7 | P12d freeform: prototype shown to the owner first | approved |
-| – | P13 to P32, from comparing other CAD apps | **proposed: the owner sets the order** |
+| – | P13 to P33, from comparing other CAD apps | **proposed: the owner sets the order** |
 
 Suggested order for the proposals, by value for effort:
 1. P23 newer kernel base, because it fixes faults under everything else.
 2. P24 agents cannot lose parts unnoticed, P17 and P22: small and useful at once.
 3. P14 sketch on a face.
 4. P13 numbers in scripts from the view, with P25 snapping.
-5. P28 fits, P27 mesh repair, P29 print helpers: for 3D printing.
+5. P28 fits (first values measured), P27 mesh repair, P29 print helpers: for 3D printing.
 6. P26 FreeCAD import, bodies and parameters first.
 7. P16, P20, P21, then P18, P19, P30 to P32.
 
@@ -349,8 +349,21 @@ side would be the owner's decision).
 **P27. Repair a downloaded mesh (M).**
 One command and tool that closes, turns and cleans an STL, lists every change, and is one undo step. We have parts of it for unions and LDraw.
 
-**P28. Fits by name (S).**
-"Screw M3 loose", "bearing press fit", "LEGO pin" as project parameters with a printed test piece, instead of numbers typed by hand.
+**P28. Fits by name, measured per printer (S–M).**
+First measured values (owner, 2026-12-14, Bambu Lab A1, standard mode, coupons of `examples/uno-r3-lego-case/`), as modelled diameters:
+
+| Fit | Best, as modelled | Assumed before |
+|---|---|---|
+| Stud that holds a brick | **4.9 mm** | 4.8 |
+| Socket that grips a stud | **5.1 mm** | 4.9 |
+| Bore for a Technic pin | **5.1 mm** | 5.0 |
+
+1. A printer profile holds such values (name, material, nozzle, date, measured or assumed). Built-in start values are marked as assumed.
+2. Script bodies and shapes take a fit by name ("LEGO stud", "LEGO socket", "Technic pin", "M3 loose", "bearing press fit") from the profile.
+3. *Print a test piece* makes the coupon for one fit; the user taps the one that fits best, and the value goes into the profile.
+4. A coupon must be made like the real part: same number of circle sides, same depth, same print direction. The case had 48 sides
+   where its coupons had 64; corrected 2026-12-14.
+**Done when** the UNO case takes its three values from a profile, and a second printer needs no change in the scripts.
 
 **P29. Ready to print (M).**
 Choose the face that lies on the bed; split a part that is too large, with pins for alignment. Sending to a slicer needs the Mac app.
@@ -361,6 +374,15 @@ Choose the face that lies on the bed; split a part that is too large, with pins 
 
 **P32. Export mechanisms for robot simulators (M).** URDF from our joints, with masses and meshes.
 
+**P33. Small ideas from the same reviews (each S, take them along with the task named).**
+- With P12.0: tap a finished rounding to remove just that edge; prompts that say the next step and can be tapped.
+- With P12b: surface through a network of curves and from four boundary curves; extend a surface (P12d); split at creases before meshing.
+- With P12a and P31: *For cutting* knows the width of the laser cut.
+- With P24: time limit per agent command with a full rollback; face and edge lists for agents filtered by kind, direction, radius and box.
+- With P16: an agent's edit counts as done only after it was built and looked at.
+- Parameters: check a part at both ends of each parameter's range, as one command on top of the sweep.
+- With P26: colours and names of the FreeCAD bodies.
+
 **Considered and not proposed:** JavaScript as the model (opening a file would run its code; our bounded language is safer for shared
 files and schools); a hub for packages that run code; FluidCAD's kernel and feature SDK (OpenCascade, LGPL); a node graph (we have
 script, blocks and parameters); a push/pull mesh model (would cost exact bodies and names).
@@ -370,5 +392,6 @@ script, blocks and parameters); a push/pull mesh model (would cost exact bodies 
 - macOS app: `Main.swift` accepts `.igs`/`.iges`, and the generated menus gained entries; none of
   it was built (no native builds). Build and smoke-test when the owner allows.
 - BrickWright required status checks (so `--auto` would wait) — BrickWright handoff T11.
-- UNO case (`examples/uno-r3-lego-case/`): print the three coupons, enter the fitting diameters in the scripts, then print base and
-  lid and try them with a real board. Everything before that is checked by computation only.
+- UNO case (`examples/uno-r3-lego-case/`): the fit is measured (P28) and entered in base and lid on 2026-12-14. Open: print both parts
+  with these values and report how the lid holds, how the case sits on a LEGO plate, whether pins go in from outside, and whether the
+  real board, screws and plugs fit. Other printers and materials are not measured.

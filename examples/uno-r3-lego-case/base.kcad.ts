@@ -4,8 +4,8 @@
 meta({ name: 'uno-r3-case-base', title: 'UNO R3 case base', license: 'CC0-1.0' });
 
 const boardFit = 0.35, boardClearance = 5.2;
-const studD = 4.8, studH = 1.8, pinBore = 5.0, recessD = 6.4, recessDepth = 0.8;
-const socketGrip = 4.9, socketClear = 5.3, pilotD = 1.7, locatorD = 2.8;
+const studD = 4.9, studH = 1.8, pinBore = 5.1, recessD = 6.4, recessDepth = 0.8;
+const socketGrip = 5.1, socketClear = 5.3, pilotD = 1.7, locatorD = 2.8;
 const floorZ = 3.2, wallTop = 19.2, rows = [5.8, 15.4];
 const boardZ = floorZ + boardClearance, pcbX = 7.9 + boardFit, pcbY = 9.33, pcbTop = boardZ + 1.6, ribTop = pcbTop + 0.4;
 

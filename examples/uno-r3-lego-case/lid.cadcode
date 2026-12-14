@@ -5,9 +5,9 @@
 // Jumper leads go straight down through the slots into the board's headers.
 
 param board_fit: mm = 0.35;         // keep equal to the base
-param stud_diameter: mm = 4.8;
+param stud_diameter: mm = 4.9;      // measured with the coupons, as in the base
 param stud_height: mm = 1.8;
-param socket_clutch: mm = 4.9;      // eight gripping sockets
+param socket_clutch: mm = 5.1;      // measured; eight gripping sockets
 param socket_clear: mm = 5.3;       // the others only clear a stud
 param slot_width: mm = 3.6;         // header slots; a jumper housing is 2.54 wide
 param text_depth: mm = 0.5;
@@ -38,7 +38,7 @@ let vents = move([48,24,plate/2],repeat(3,[0,8,0],box(26,2,plate+2 mm)));
 // Studs wherever a whole one fits beside the openings.
 let stud = move([0,0,plate],revolve(polygon2d([
   [0,-eps],[stud_diameter/2,-eps],[stud_diameter/2,stud_height-0.2 mm],
-  [stud_diameter/2-0.15 mm,stud_height],[0,stud_height]]),360,48));
+  [stud_diameter/2-0.15 mm,stud_height],[0,stud_height]]),360,64));
 let studs = union(
   move([4,4,0],repeat(11,[8,0,0],stud)),
   move([4,68,0],repeat(11,[8,0,0],stud)),

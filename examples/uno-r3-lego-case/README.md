@@ -1,9 +1,19 @@
 # Arduino UNO R3 case for LEGO and Technic
 
 Two printed parts: a base two bricks high and a lid one plate thick, 11 x 9 studs
-(87.8 x 71.8 mm). **Not printed yet.** On the computer nothing overlaps: not a simplified
-board with its plugs, and not the nominal outlines of LEGO pins, bricks and plates (LDraw library). How firmly
-parts grip depends on your printer, so print the three coupons before the case.
+(87.8 x 71.8 mm). On the computer nothing overlaps: not a simplified board with its plugs, and not the
+nominal outlines of LEGO pins, bricks and plates (LDraw library).
+
+**Measured fit.** With the three coupons on a Bambu Lab A1 in standard mode (2026-12-14) these diameters
+gripped best, and both parts use them:
+
+| | Modelled diameter | Parameter |
+| --- | --- | --- |
+| Studs | 4.9 mm | `stud_diameter` |
+| Gripping sockets | 5.1 mm | `socket_clutch` |
+| Technic pin bores | 5.1 mm | `pin_bore` |
+
+With another printer or material, print the coupons first: 0.1 mm decides between loose and stuck.
 
 | | |
 | --- | --- |
@@ -62,7 +72,8 @@ reports it. On the lid the check reports only the corners of the engraved letter
 1.1 mm. A few sockets grip (`socket_clutch`, eight in each part); the rest only clear the studs
 (`socket_clear`), so the parts do not jam.
 
-Transfer the coupon results to `stud_diameter`, `pin_bore` and `socket_clutch`. `board_fit` sets
+Enter other coupon results in `stud_diameter`, `pin_bore` and `socket_clutch`, in both parts where both have them.
+`board_fit` sets
 the gap at the board edge and must be the same in both parts.
 
 ## Limits

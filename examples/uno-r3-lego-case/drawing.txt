@@ -7,7 +7,7 @@ drawing new assembly id base-sheet title "UNO R3 case base" scale 1:1 hidden off
 // Overall size: length and width over the walls, height over the studs.
 drawing dimension base-sheet linear-x edge:base:top:0.1,54.33,19.2:0.1,71.9,19.2 edge:base:top:87.9,0.1,19.2:87.9,71.9,19.2 at 66,175
 drawing dimension base-sheet linear-x edge:base:right:87.9,0.1,0:87.9,0.1,19.2 edge:base:right:87.9,71.9,0:87.9,71.9,19.2 at 162,41
-drawing dimension base-sheet linear-y edge:base:right:87.9,0.1,0:87.9,71.9,0 edge:base:right:84,57.75,21:84,62.25,21 at 210,52
+drawing dimension base-sheet linear-y edge:base:right:87.9,0.1,0:87.9,71.9,0 edge:base:right:84,57.7,21:84,62.3,21 at 210,52
 
 // Board posts from the front left corner: the first post, then from post to post (the UNO R3 hole pattern).
 drawing dimension base-sheet linear-x edge:base:top:0.1,0.1,19.2:0.1,11.128,19.2 circle:base:top:22.22,11.87,8.4:r0.85 at 28,80
@@ -19,7 +19,7 @@ drawing dimension base-sheet linear-y circle:base:top:22.22,11.87,8.4:r0.85 circ
 drawing dimension base-sheet linear-x edge:base:top:0.1,54.33,19.2:0.1,71.9,19.2 circle:base:top:23.49,60.13,9.2:r1.4 at 29,169
 
 // Technic pin holes: pitch along the wall and between the rows, bore and recess.
-drawing dimension base-sheet linear-x circle:base:front:16,0.9,5.8:r2.5 circle:base:front:24,0.9,5.8:r2.5 at 50,41
-drawing dimension base-sheet linear-y circle:base:front:16,0.9,5.8:r2.5 circle:base:front:16,0.9,15.4:r2.5 at 15,41
-drawing dimension base-sheet diameter circle:base:front:72,0.9,15.4:r2.5 at 114,61
+drawing dimension base-sheet linear-x circle:base:front:16,0.9,5.8:r2.55 circle:base:front:24,0.9,5.8:r2.55 at 50,41
+drawing dimension base-sheet linear-y circle:base:front:16,0.9,5.8:r2.55 circle:base:front:16,0.9,15.4:r2.55 at 15,41
+drawing dimension base-sheet diameter circle:base:front:72,0.9,15.4:r2.55 at 114,61
 drawing dimension base-sheet diameter circle:base:front:72,0.1,5.8:r3.2 at 114,51

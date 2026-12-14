@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // UNO R3 case, base. 11 x 9 studs, two bricks high. Units mm, Z up.
 // Stud grid: centres at 4+8i. USB-B and power face -X; digital headers at high Y.
-// Printed fit is unqualified: print the stud and pin coupons first.
+// Studs, pin bores and gripping sockets are measured: coupons on a Bambu Lab A1, standard mode,
+// 2026-12-14. Another printer or material may need other values: print the coupons first.
 
 param board_fit: mm = 0.35;         // gap between PCB edge and the locating ribs
 param board_clearance: mm = 5.2;    // floor to PCB underside
-param stud_diameter: mm = 4.8;
+param stud_diameter: mm = 4.9;      // measured with the coupon
 param stud_height: mm = 1.8;
-param pin_bore: mm = 5.0;
+param pin_bore: mm = 5.1;           // measured with the coupon
 param pin_recess_diameter: mm = 6.4;  // a pin's collar is nominally 6.4
 param pin_recess_depth: mm = 0.8;
-param socket_clutch: mm = 4.9;      // underside sockets that grip (8 of them)
+param socket_clutch: mm = 5.1;      // measured; underside sockets that grip (8 of them)
 param socket_clear: mm = 5.3;       // the others only clear a stud
 param screw_pilot: mm = 1.7;        // M2 x 6 thread-forming screw
 param locator_diameter: mm = 2.8;
@@ -33,7 +34,7 @@ let shell = subtract(
 // Studs on the wall tops, except where the connector openings cut the front wall.
 let stud = move([0,0,wall_top],revolve(polygon2d([
   [0,-eps],[stud_diameter/2,-eps],[stud_diameter/2,stud_height-0.2 mm],
-  [stud_diameter/2-0.15 mm,stud_height],[0,stud_height]]),360,48));
+  [stud_diameter/2-0.15 mm,stud_height],[0,stud_height]]),360,64));
 let studs = union(
   move([4,4,0],repeat(11,[8,0,0],stud)),
   move([4,68,0],repeat(11,[8,0,0],stud)),
@@ -57,7 +58,7 @@ let ribs = union(
 
 // Technic pin holes: both faces recessed. Cutters run along X or Y, centred in the wall.
 let pin_cutter = union(
-  cylinder(pin_bore/2,8.2,48),
+  cylinder(pin_bore/2,8.2,64),         // as round as the coupon's
   move([0,0,3.9 mm-pin_recess_depth/2+0.1 mm],cylinder(pin_recess_diameter/2,pin_recess_depth+0.2 mm,48)),
   move([0,0,-(3.9 mm-pin_recess_depth/2+0.1 mm)],cylinder(pin_recess_diameter/2,pin_recess_depth+0.2 mm,48)));
 let pin_y = rotate([90,0,0],pin_cutter);

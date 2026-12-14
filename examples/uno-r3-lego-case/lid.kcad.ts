@@ -2,7 +2,7 @@
 // UNO R3 case, lid: the same part as lid.cadcode, written as a kernelCAD script.
 meta({ name: 'uno-r3-case-lid', title: 'UNO R3 case lid', license: 'CC0-1.0' });
 
-const boardFit = 0.35, studD = 4.8, studH = 1.8, socketGrip = 4.9, socketClear = 5.3, slotWidth = 3.6, textDepth = 0.5;
+const boardFit = 0.35, studD = 4.9, studH = 1.8, socketGrip = 5.1, socketClear = 5.3, slotWidth = 3.6, textDepth = 0.5;
 const plate = 3.2, pcbX = 7.9 + boardFit, pcbY = 9.33, yLow = pcbY + 2.54, yHigh = pcbY + 50.8;
 const range = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
 const all = (shapes: Shape[]): Shape => shapes.slice(1).reduce((sum, s) => sum.union(s), shapes[0]);
