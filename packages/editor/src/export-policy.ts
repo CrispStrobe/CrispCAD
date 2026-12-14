@@ -1,22 +1,16 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import {hasModelAttribution, validateDocument, t} from '@brickwright/cad-core';
+import {attributedExport, validateDocument} from '@brickwright/cad-core';
 import type {CadDocument} from '@brickwright/cad-core';
-import {export3MF, exportOBJArchive, exportSTL, exportAttributedSTL, exportMeshIssues} from '@brickwright/cad-geometry';
+import {export3MF, exportOBJArchive, exportSTL, exportAttributedSTL, exportAttributed3MF, exportMeshIssues} from '@brickwright/cad-geometry';
 import type {GeometryResult} from '@brickwright/cad-geometry';
-
-/** Hosts requesting a plain mesh must never silently drop recorded obligations. */
-export function assertPlainMeshExport(document: CadDocument): void {
-  if (hasModelAttribution(document)) throw new Error(t('Recorded library sources require STL with attribution. 3MF attribution export is not supported.'));
-}
 
 /** Evaluate and package one captured document. The host checks cancellation and
  * revision before/after every asynchronous boundary, including sidecar hashing.
  */
 export async function prepareMeshExport(input: CadDocument, format: 'stl' | '3mf' | 'obj', evaluate: (document: CadDocument) => Promise<GeometryResult>, checkCurrent: () => void, modificationNotes?: string) {
   const snapshot = validateDocument(input);
-  const attributed = hasModelAttribution(snapshot);
-  if (attributed && format !== 'stl') assertPlainMeshExport(snapshot);
-  if (attributed && (typeof modificationNotes !== 'string' || !modificationNotes.trim() || modificationNotes.length > 4096 || /[\u0000-\u001f]/.test(modificationNotes))) throw new Error(t('Describe changes since insertion accurately, including when unchanged.'));
+  // Which sources, which formats and which statements: decided in core for every host.
+  const policy = attributedExport(snapshot, format, {modificationNotes}), {attributed} = policy;
   checkCurrent();
   const result = await evaluate(snapshot);
   checkCurrent();
@@ -29,6 +23,12 @@ export async function prepareMeshExport(input: CadDocument, format: 'stl' | '3mf
     const bytes = exportOBJArchive(result.bodies, title);
     checkCurrent();
     return {name: `${name}.zip`, bytes, mime: 'application/zip', meshIssues};
+  }
+  if (attributed && format === '3mf') {
+    // One package: the credits travel inside it.
+    const {bytes} = await exportAttributed3MF(snapshot, result.bodies, policy, modificationNotes!);
+    checkCurrent();
+    return {name, bytes, mime: 'model/3mf', meshIssues};
   }
   const bytes = attributed ? await exportAttributedSTL(snapshot, result.bodies, name, modificationNotes!) : format === 'stl' ? exportSTL(result.bodies) : export3MF(result.bodies);
   checkCurrent();

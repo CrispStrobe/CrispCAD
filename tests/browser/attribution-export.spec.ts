@@ -13,7 +13,7 @@ async function fixture(){
  session.attachProvenance([id],{id:'source',asset,selectedFile:asset.original,modificationNotes:'Inserted at declared scale.'});
  return serializeDocument(session.state.document);
 }
-test('browser export requires notes, refuses attributed 3MF, cancels safely and downloads STL plus attribution as one ZIP',async({page})=>{
+test('browser export requires notes, refuses attributed OBJ, cancels safely and downloads STL plus attribution as one ZIP, and 3MF with the credits inside',async({page})=>{
  const document=await fixture();
  await page.addInitScript(document=>localStorage.setItem('brickwright-cad:standalone:v1',document),document);
  await page.goto('/');await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
@@ -22,15 +22,18 @@ test('browser export requires notes, refuses attributed 3MF, cancels safely and 
  await expect(notes).toBeVisible();await expect(dialog).toContainText('one ZIP');
  let downloads=0;page.on('download',()=>downloads++);
  await dialog.getByRole('button',{name:'Export',exact:true}).click();await expect(page.getByRole('status',{name:'Editor status'})).toContainText('Describe changes');await expect(dialog).toBeVisible();expect(downloads).toBe(0);
- await notes.fill('Unchanged since insertion.');await dialog.getByLabel('Export format',{exact:true}).selectOption('3mf');
- await dialog.getByRole('button',{name:'Export',exact:true}).click();await expect(page.getByRole('status',{name:'Editor status'})).toContainText('3MF attribution export is not supported');expect(downloads).toBe(0);
+ await dialog.getByLabel('Export format',{exact:true}).selectOption('obj');await expect(notes).toBeHidden();await expect(dialog).toContainText('OBJ attribution export is not supported');
+ await dialog.getByRole('button',{name:'Export',exact:true}).click();await expect(page.getByRole('status',{name:'Editor status'})).toContainText('OBJ attribution export is not supported');expect(downloads).toBe(0);
  await dialog.getByRole('button',{name:'Cancel export',exact:true}).click();await expect(dialog).toBeHidden();expect(downloads).toBe(0);
- await openExport(page);await expect(notes).toHaveValue('');await notes.fill('Unchanged since insertion.');await dialog.getByLabel('Export format',{exact:true}).selectOption('stl');
+ await openExport(page);await expect(notes).toHaveValue('');await dialog.getByLabel('Export format',{exact:true}).selectOption('stl');await notes.fill('Unchanged since insertion.');
  const pending=page.waitForEvent('download');await dialog.getByRole('button',{name:'Export',exact:true}).click();const download=await pending;await expect(dialog).toBeHidden();
  expect(download.suggestedFilename()).toMatch(/\.stl\.zip$/);const entries=unzipSync(new Uint8Array(await readFile((await download.path())!))),name=download.suggestedFilename().slice(0,-4);
  expect(Object.keys(entries)).toEqual([name,`${name}.attribution.json`]);
  const sidecar=JSON.parse(new TextDecoder().decode(entries[`${name}.attribution.json`]));
  expect(sidecar.output.sha256).toBe(createHash('sha256').update(entries[name]).digest('hex'));expect(sidecar.output.modificationNotes).toBe('Unchanged since insertion.');expect(sidecar.project.sha256).toBe(createHash('sha256').update(document).digest('hex'));expect(sidecar.records[0].id).toBe('source');expect(downloads).toBe(1);
+ await openExport(page);await dialog.getByLabel('Export format',{exact:true}).selectOption('3mf');await expect(dialog).toContainText('inside the 3MF package');await notes.fill('Unchanged since insertion.');
+ const packed=page.waitForEvent('download');await dialog.getByRole('button',{name:'Export',exact:true}).click();const single=await packed;expect(single.suggestedFilename()).toMatch(/\.3mf$/);
+ const parts=unzipSync(new Uint8Array(await readFile((await single.path())!)));expect(new TextDecoder().decode(parts['Metadata/credits.txt'])).toContain('Unchanged since insertion.');
  expect(await page.evaluate(()=>localStorage.getItem('brickwright-cad:standalone:v1'))).toBe(before);
 });
 test('native paired export keeps the notes dialog open when the save is canceled',async({page})=>{

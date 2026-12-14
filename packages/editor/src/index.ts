@@ -14,7 +14,7 @@ import type {mountModelLibraryPanel, ModelLibraryOptions, ModelLibraryProject} f
 export type {ModelLibraryOptions} from './model-library-panel.js';
 import {fineNumberKeys} from './precision.js';
 import { runParameterSweep,sweepVariant,applySweepValues,diffRevisions,isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDocument as validateExportDocument,FeatureEvaluationError,STALE_EXACT_CODE,staleExactFeatures,recomputeExactFeatures,runStepImport,runIgesImport,MAX_STEP_IMPORT_BYTES } from '@brickwright/cad-core';
-import { describeHole,drawingAssemblyAvailable,isAssemblyDrawingSource,constructionInputs, createCadSession, createDocument, identityTransform, newId, parseDocument, defaultPartPhysics,defaultGenerator,generatorFields,validateDocument,serializeDocument,designGraph,evaluateParameters,compileCode,hasModelAttribution,isCube,screwTipStyles,screwTipParameters,redesignScrew } from '@brickwright/cad-core';
+import { describeHole,drawingAssemblyAvailable,isAssemblyDrawingSource,constructionInputs, createCadSession, createDocument, identityTransform, newId, parseDocument, defaultPartPhysics,defaultGenerator,generatorFields,validateDocument,serializeDocument,designGraph,evaluateParameters,compileCode,attributedExport,exportPolicy,isCube,screwTipStyles,screwTipParameters,redesignScrew } from '@brickwright/cad-core';
 import type { CadDocument, CadSession, DrawingInputs, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
 import {configuredDocument,createPlanetaryDocument,explodeOffsets,explodedExactDrawing} from '@brickwright/cad-core';
 import { assemblyCutJogs,meshFileFragment,lylImport,formatLylReport,LYL_LIMITS_DESKTOP,LYL_LIMITS_TABLET,formatExportMeshIssues } from '@brickwright/cad-geometry';
@@ -701,7 +701,11 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   exportDialog.append(attributionHelp,notesLabel,notesHelp);
   let exporting=false,exportCanceled=false,exportDialogRevision=-1;
   function showExport(){exportNotes.value='';exportCanceled=false;exportDialogRevision=session.state.revision;refreshExportAttribution();exportDialog.showModal();}
-  function refreshExportAttribution(){const attributed=hasModelAttribution(session.state.document)&&exportFormat.value!=='step'&&exportFormat.value!=='ldraw';attributionHelp.hidden=notesLabel.hidden=notesHelp.hidden=!attributed;exportNotes.required=attributed;}
+  function refreshExportAttribution(){
+    const policy=exportPolicy(session.state.document,exportFormat.value as 'stl'|'3mf'|'obj'|'ldraw'|'step');
+    attributionHelp.textContent=policy.refusal??(policy.carrier==='embedded'?t('Recorded sources export inside the 3MF package, with credits and licences. Retain any separately required licence texts and notices.'):policy.carrier==='comments'?t('Recorded sources are credited in comment lines of the file.'):t('Recorded sources export as one ZIP containing STL and attribution JSON. Distribute both files together and retain any separately required licence texts and notices.'));
+    attributionHelp.hidden=!policy.attributed;notesLabel.hidden=notesHelp.hidden=!policy.notesRequired;exportNotes.required=policy.notesRequired;
+  }
   const stepHelp=el('p','export-step-help',t('STEP export rebuilds the selected bodies (or all bodies) with the exact B-rep kernel, which loads on first use (about 9 MB). Bodies without an exact construction, such as imported meshes, are reported instead of being exported as triangles.'));stepHelp.hidden=true;exportDialog.append(stepHelp);
   exportFormat.addEventListener('change',()=>{stepHelp.hidden=exportFormat.value!=='step';refreshExportAttribution();});
   const exportActions=el('footer');button('Cancel export',()=>{exportCanceled=true;if(exporting&&exportFormat.value==='step')client.cancelExact();exportDialog.close();},exportActions);
@@ -1252,8 +1256,8 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if(format==='step'){
       // Exact B-rep only: never a Manifold mesh. Unsupported bodies fail with their feature named.
       const snapshot=validateExportDocument(session.state.document);
-      if(hasModelAttribution(snapshot))throw new Error(t('Recorded library sources export as STL with attribution; exact STEP export is not available for them yet.'));
       const bodies=session.state.selection.filter(id=>snapshot.roots.includes(id));
+      attributedExport(snapshot,'step',{rootIds:bodies});
       const result=await client.exact.run({operation:'export-step',document:snapshot,bodies});
       checkCurrent();
       const {file}=formatExactResult(result,snapshot);

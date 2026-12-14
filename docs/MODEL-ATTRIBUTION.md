@@ -1,4 +1,43 @@
-# Attribution sidecars
+# Exports with recorded sources
+
+## One policy for every host
+
+`attributedExport(document, format, {rootIds, modificationNotes})`
+(`packages/core/src/attributed-export.ts`) decides everything about exporting bodies made from
+recorded library sources. The editor, MCP, the CLI, and the commands `export step` and `export ldraw`
+call it; none decides on its own. Add conditions (such as a licence confirmation) there. It throws
+when a format cannot carry the sources or the notes are missing, and otherwise returns the records
+and roots to export by. `exportPolicy` is the same without throwing, for showing what an export will ask.
+
+| Format | Recorded sources | Notes on changes |
+|---|---|---|
+| STL | attribution JSON beside it (editor: one ZIP) | required |
+| 3MF | inside the package | required |
+| LDraw `.dat` | comment lines | not asked |
+| OBJ, STEP | refused | |
+
+It looks at the bodies being exported, with their operands and, for linked copies, the original.
+Bodies of your own export plainly even when the model also holds credited ones (MCP and CLI:
+`objectIds`, `--objects`). References and holes are never exported, so they need no credits.
+
+## 3MF
+
+One `.3mf` file (`exportAttributed3MF`), in the editor, `cad_export_3mf` and the CLI
+(`3mf p.bcad out.3mf --notes "…"`):
+
+- `Metadata/credits.txt`: title, author, licence, attribution, source and changes of each source, to read.
+- `Metadata/attribution.json`: the manifest described below, with `format: '3mf'`; its hash is that
+  of the model part `3D/3dmodel.model`, since a package cannot contain its own hash.
+- Both have content types and a *must preserve* relationship from the model part
+  (`3D/_rels/3dmodel.model.rels`), which asks editors to keep them. A slicer that saves its own project
+  may still drop them.
+- Core metadata `Title`, `Application`, `Copyright` (authors) and `LicenseTerms` (licences and where
+  the full text is).
+
+A 3MF without recorded sources is unchanged. Importing an attributed 3MF reads its bodies; the records
+are not attached again, so keep the original project or package for its credits.
+
+## Attribution sidecars
 
 The core `createModelAttributionSidecar(document, output)` function builds a
 version 1 `brickwright-model-attribution` JSON manifest from validated v5 project
@@ -77,11 +116,11 @@ captured snapshot and exact STL bytes. Canceling the native save/share remains
 host-owned; a canceled macOS save reports cancellation and leaves the notes
 dialog open. The model and history are unchanged by exporting or cancellation.
 
-Attributed 3MF remains refused. Plain STL/3MF, reference-only sources, and project
+Attributed 3MF is described above. Plain STL/3MF, reference-only sources, and project
 backups retain their existing behavior. The reusable editor's existing
-`onExport(CadFile)` receives a single `application/zip` file for attributed STL;
-programmatic `editor.export('stl', modificationNotes)` also requires explicit
-notes. `prepareMeshExport` is an internal editor helper; geometry SDK callers of
+`onExport(CadFile)` receives a single `application/zip` file for attributed STL
+and a single `model/3mf` file for attributed 3MF; programmatic
+`editor.export(format, modificationNotes)` requires explicit notes for both. `prepareMeshExport` is an internal editor helper; geometry SDK callers of
 `exportAttributedSTL(document, bodies, filename, modificationNotes)` must supply
 all printable bodies evaluated from that same document. The low-level helper
 cannot independently establish that binding.

@@ -12,7 +12,7 @@ const usage=()=>t('CrispCAD CLI\nnode apps/cli/crispcad.mjs commands\nnode apps/
  +t('node apps/cli/crispcad.mjs call [<project.bcad>] <tool> [\'<json>\'] [--out <directory>]\n')
  +t('node apps/cli/crispcad.mjs render <project.bcad> <out.png> [--views iso,top,front,right,back,left,bottom] [--size <px>]\n')
  +t('node apps/cli/crispcad.mjs stl <project.bcad> <out.stl> [--notes "<modification notes>"]\n')
- +t('node apps/cli/crispcad.mjs 3mf <project.bcad> <out.3mf>\n')
+ +t('node apps/cli/crispcad.mjs 3mf <project.bcad> <out.3mf> [--notes "<modification notes>"]\n')
  +t('node apps/cli/crispcad.mjs bom <project.bcad> [--exact] [--csv <out.csv>]\n')
  +t('node apps/cli/crispcad.mjs obj <project.bcad> <out.obj> (writes out.obj and out.mtl)\n')
  +t('stl, 3mf and obj take [--objects <id>,<id>...] for some bodies only. import also reads <file.stl|file.obj|file.ply|file.3mf> as mesh bodies (an OBJ with the .mtl beside it), up to 16 MiB; drawing also writes .dwg.\n')
@@ -145,7 +145,7 @@ try{
   result={...(exported.files?{format:exported.format,distribution:exported.distribution}:{}),files:written};
  }
  else if(verb==='3mf'){
-  const {base64,...rest}=await host.call('cad_export_3mf',objectIds?{objectIds}:{}),path=resolve(commands[0]),bytes=Buffer.from(base64,'base64');
+  const {base64,...rest}=await host.call('cad_export_3mf',{...(notes?{modificationNotes:notes}:{}),...(objectIds?{objectIds}:{})}),path=resolve(commands[0]),bytes=Buffer.from(base64,'base64');
   await writeFile(path,bytes);result={...rest,path,bytes:bytes.length};
  }
  else if(verb==='dat'){

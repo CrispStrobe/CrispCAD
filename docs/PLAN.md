@@ -149,8 +149,8 @@ model import, library parts as fit references, `.dat` export on every side; no n
    checks skip them. **Done when** 2780 imports as a closed solid, its size unchanged.
 2. Done 2026-12-14: Check interference takes `includeReferences` (MCP), `--references` (CLI) or **Include
    reference parts** (dialog), off by default. References that are not closed are named, not skipped silently.
-3. 3MF export with credits (`Metadata/credits.txt`) for recorded sources; refused today. **Done when** a
-   3MF of an imported model carries its attribution and reopens.
+3. Done 2026-12-14: 3MF export carries recorded sources inside the package; one policy function
+   (`attributedExport`) for every host ([MODEL-ATTRIBUTION.md](MODEL-ATTRIBUTION.md)).
 4. Not tried with the official `complete.zip` (no copy on the machine): tests use a made-up ZIP, real parts came
    from the mirror. **Done when** 3001 imports from it in the editor and the CLI.
 

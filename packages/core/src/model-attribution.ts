@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import {constructionInputs,serializeDocument, validateDocument} from './document.js';
+import {exportPolicy, isPrintableRoot, validModificationNotes} from './attributed-export.js';
+import {serializeDocument, validateDocument} from './document.js';
 import type {CadDocument} from './document.js';
 import {sha256Hex} from './hash.js';
 import type {ModelProvenanceRecord} from './model-provenance.js';
 
 export interface ModelAttributionExport {
+  /** The STL file, or for 3MF the model part inside the package (3dmodel.model). */
   filename: string;
-  format: 'stl';
+  format: 'stl' | '3mf';
   bytes: Uint8Array;
   /** Describe changes made after catalogue insertion, including when unchanged. */
   modificationNotes: string;
@@ -20,7 +22,7 @@ export interface ModelAttributionSidecar {
   /** This covers recorded library sources, never a claim about unrecorded sources. */
   scope: 'recorded-library-provenance';
   geometryBinding: 'caller-supplied-export';
-  output: {filename: string; format: 'stl'; sha256: string; bytes: number; units: 'mm'; modificationNotes: string};
+  output: {filename: string; format: 'stl' | '3mf'; sha256: string; bytes: number; units: 'mm'; modificationNotes: string};
   project: {id: string; title: string; sha256: string; hashEncoding: 'utf8-serializeDocument'};
   rootIds: string[];
   nodes: {id: string; provenanceIds: string[]}[];
@@ -31,16 +33,7 @@ export interface ModelAttributionSidecar {
  * Legacy extension fields are opaque. Validate before deciding to omit a sidecar.
  */
 export function hasModelAttribution(input: CadDocument): boolean {
-  const document = validateDocument(input);
-  if (document.version < 5) return false;
-  const seen = new Set<string>();
-  const visit = (id: string): boolean => {
-    if (seen.has(id)) return false;
-    seen.add(id);
-    const node = document.nodes[id];
-    return !!node.provenance?.length || constructionInputs(node).some(visit);
-  };
-  return document.roots.filter(id => !document.nodes[id].reference&&document.nodes[id].role!=='hole').some(visit);
+  return exportPolicy(input, 'stl').attributed;
 }
 
 /**
@@ -55,51 +48,49 @@ export async function createModelAttributionSidecar(
 ): Promise<ModelAttributionSidecar> {
   const document = validateDocument(input);
   if(document.version<5)throw new Error('No recorded library provenance for selected geometry; legacy fields are opaque.');
-  if (output.format !== 'stl' || typeof output.filename !== 'string' ||
+  if (!['stl', '3mf'].includes(output.format) || typeof output.filename !== 'string' ||
       !output.filename.trim() || output.filename.length > 240 ||
-      /[\u0000-\u001f\u007f/\\]/.test(output.filename) || !/\.stl$/i.test(output.filename)) {
-    throw new Error('Attribution requires an STL filename without a path.');
+      /[\u0000-\u001f\u007f/\\]/.test(output.filename) || !(output.format === 'stl' ? /\.stl$/i : /\.model$/i).test(output.filename)) {
+    throw new Error('Attribution requires an STL or 3MF model part filename without a path.');
   }
   if (!(output.bytes instanceof Uint8Array) || !output.bytes.byteLength) {
     throw new Error('Attribution requires nonempty export bytes.');
   }
-  if (typeof output.modificationNotes !== 'string' || !output.modificationNotes.trim() ||
-      output.modificationNotes.length > 4096 || /[\u0000-\u001f]/.test(output.modificationNotes)) {
+  if (!validModificationNotes(output.modificationNotes)) {
     throw new Error('Explicit export modification notes are required.');
   }
-  const rootIds = [...(output.rootIds ?? document.roots.filter(id => !document.nodes[id].reference&&document.nodes[id].role!=='hole'))];
+  const rootIds = [...(output.rootIds ?? document.roots.filter(id => isPrintableRoot(document, id)))];
   if (!rootIds.length || new Set(rootIds).size !== rootIds.length ||
-      rootIds.some(id => !document.roots.includes(id) || document.nodes[id].reference||document.nodes[id].role==='hole')) {
+      rootIds.some(id => !isPrintableRoot(document, id))) {
     throw new Error('Attribution requires distinct printable document roots.');
   }
-  const seen = new Set<string>();
-  const provenanceIds = new Set<string>();
-  const nodes: ModelAttributionSidecar['nodes'] = [];
-  const visit = (id: string) => {
-    if (seen.has(id)) return;
-    seen.add(id);
-    const node = document.nodes[id];
-    const references = [...(node.provenance ?? [])];
-    nodes.push({id, provenanceIds: references});
-    references.forEach(reference => provenanceIds.add(reference));
-    constructionInputs(node).forEach(visit);
-  };
-  rootIds.forEach(visit);
-  const records = (document.provenance?.records ?? []).filter(record => provenanceIds.has(record.id));
-  if (!records.length || records.length !== provenanceIds.size) {
-    throw new Error('No recorded library provenance for selected geometry.');
-  }
+  const policy = exportPolicy(document, output.format, rootIds), records = [...policy.records];
+  const nodes = policy.nodes.map(({id, provenanceIds}) => ({id, provenanceIds: [...provenanceIds]}));
+  if (!records.length) throw new Error('No recorded library provenance for selected geometry.');
   // Capture both byte and metadata inputs before awaiting host hashing APIs.
   const bytes = output.bytes.slice();
-  const filename = output.filename;
+  const {filename, format} = output;
   const modificationNotes = output.modificationNotes;
   const source = new TextEncoder().encode(serializeDocument(document));
   const [outputHash, projectHash] = await Promise.all([sha256Hex(bytes), sha256Hex(source)]);
   return {
     format: 'brickwright-model-attribution', version: 1,
     scope: 'recorded-library-provenance', geometryBinding: 'caller-supplied-export',
-    output: {filename, format: 'stl', sha256: outputHash, bytes: bytes.byteLength, units: 'mm', modificationNotes},
+    output: {filename, format, sha256: outputHash, bytes: bytes.byteLength, units: 'mm', modificationNotes},
     project: {id: document.id, title: document.title, sha256: projectHash, hashEncoding: 'utf8-serializeDocument'},
     rootIds, nodes, records,
   };
+}
+
+/** The recorded sources as a text to read: who made what, under which licence, where it comes from and
+ * what was changed. 3MF packages carry it beside the JSON manifest. */
+export function modelAttributionText(sidecar: ModelAttributionSidecar): string {
+  const lines = [`Credits and licences for: ${sidecar.project.title}`, '',
+    `This model contains ${sidecar.records.length} recorded source${sidecar.records.length === 1 ? '' : 's'}. Keep these credits with the model when you share it.`,
+    `Changes before this export: ${sidecar.output.modificationNotes}`, ''];
+  for (const {asset, selectedFile, modificationNotes} of sidecar.records) {
+    lines.push(`${asset.title} (version ${asset.version})`, `  Author: ${asset.author}`, `  Licence: ${asset.licence.spdx}`, `  Attribution: ${asset.licence.attribution}`,
+      `  Source: ${asset.sourceUrl}`, `  File: ${selectedFile.url ?? selectedFile.path} (SHA-256 ${selectedFile.sha256})`, `  Changes when inserted: ${modificationNotes}`, '');
+  }
+  return lines.join('\n');
 }

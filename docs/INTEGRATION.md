@@ -350,8 +350,8 @@ a mounted editor. See [MCP setup and limitations](MCP.md).
 For recorded printable library sources, editor STL export requires explicit
 modification notes and invokes `onExport` once with `application/zip`, containing
 the STL and its attribution JSON. Programmatic callers use
-`editor.export('stl', modificationNotes)`. Attributed 3MF is refused. Hosts must
-save/share this ZIP intact; plain mesh and project export contracts are unchanged.
+`editor.export('stl', modificationNotes)`. Attributed 3MF is one `model/3mf` file with the
+credits inside, with the same notes. Hosts must save/share these files intact; plain mesh and project export contracts are unchanged.
 See [attribution export](MODEL-ATTRIBUTION.md) for snapshot and cancellation behavior.
 
 `ModelLibrarySourceBundle` version 1 also accepts `brickwright-ldraw-bundle` for

@@ -166,8 +166,8 @@ export step all
 - `export step` writes one AP214 file with one solid per body, in world millimetres, through
   the host's file export (a download in the browser). Bodies that touch or overlap are refused,
   because one STEP solid would merge them; export them separately or combine them first.
-  Reference and hole bodies are never exported. Recorded library sources (STL with
-  attribution) are refused.
+  Reference and hole bodies are never exported. Recorded library sources (STL or
+  3MF with attribution) are refused.
 - `measure exact` reports volume (mm³), surface area (mm²), bounds and centroid from the
   B-rep, not from a mesh.
 - Plain `export` still opens the export dialog, which also offers **STEP · exact B-rep**.

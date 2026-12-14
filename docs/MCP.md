@@ -55,7 +55,7 @@ history. Use a dedicated file: this process is its writer until closed.
 | `cad_assembly` | Read-only assembly: groups (a STEP import's product structure), suppressed bodies, configurations, exploded views (with `view`/`factor`, each body's offset), joints, mates and linked instances |
 | `cad_check_mechanism` | Read-only mechanism check: sweep a hinge or slider (with the gears it drives through gear meshes) and report collisions per sampled pose |
 | `cad_export_stl` | Base64 printable mesh; `objectIds` limits the bodies; automatic paired attribution for recorded library sources |
-| `cad_export_3mf` | Base64 3MF package (core specification): one object per solid body with its name and colour (a base material); `objectIds` limits the bodies; refused for recorded library sources (STL with attribution instead) |
+| `cad_export_3mf` | Base64 3MF package (core specification): one object per solid body with its name and colour (a base material); `objectIds` limits the bodies; recorded library sources are credited inside the package and need `modificationNotes` ([MODEL-ATTRIBUTION.md](MODEL-ATTRIBUTION.md)) |
 | `cad_export_obj` | Two base64 files: Wavefront OBJ (millimetres, one `o` object per solid body with its name) and the MTL library it names (one material per body colour, diffuse `Kd`); `name` sets the file names, `objectIds` limits the bodies; refused for recorded library sources |
 | `cad_import_mesh` | STL, OBJ, PLY or 3MF (by the extension of `name`) as mesh bodies, as the editor's Import: one body per object of the file with its name and colour where the file gives them (OBJ `usemtl` with the `mtl` text, OBJ and PLY vertex colours, 3MF base materials and colour groups), placed beside the model on the workplane; inward-facing shells are turned and counted in `reoriented`; one saved step, `preview` saves nothing; base64 up to 4 MiB over MCP |
 | `cad_export_step` | Read-only exact STEP (AP214) as base64 from the optional exact B-rep kernel; `objectIds` limits the bodies; unsupported bodies fail with a diagnostic naming body and feature |
@@ -515,7 +515,7 @@ node apps/cli/crispcad.mjs call design.bcad cad_split_body '{"objectId":"…","n
 node apps/cli/crispcad.mjs call cad_code_help                  # no project: an empty in-memory model
 node apps/cli/crispcad.mjs render design.bcad review.png --views iso,top --size 512
 node apps/cli/crispcad.mjs stl design.bcad design.stl [--notes "…"] [--objects <id>,<id>]
-node apps/cli/crispcad.mjs 3mf design.bcad design.3mf [--objects <id>,<id>]
+node apps/cli/crispcad.mjs 3mf design.bcad design.3mf [--notes "…"] [--objects <id>,<id>]
 node apps/cli/crispcad.mjs dat design.bcad design.dat     # LDraw part; import also reads .ldr, .mpd, .dat
 node apps/cli/crispcad.mjs obj design.bcad design.obj     # also writes design.mtl
 node apps/cli/crispcad.mjs import design.bcad scan.ply [--dry-run]  # .stl, .obj, .ply, .3mf as meshes; .step exact

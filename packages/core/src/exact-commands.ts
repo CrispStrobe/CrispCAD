@@ -24,6 +24,7 @@ import type {StepEvidence} from './step-evidence.js';
 import {formatStepEvidence} from './step-evidence.js';
 import {MAX_STEP_IMPORT_BYTES} from './exact-body.js';
 import {sha256Hex} from './hash.js';
+import {attributedExport} from './attributed-export.js';
 import {commandNumber,commandTokens} from './command-arguments.js';
 import {t} from './i18n.js';
 import type {MateBodyFaces} from './mates.js';
@@ -134,6 +135,8 @@ export function parseExactCommand(session:CadSession,name:string,tail:string):{o
   if(!tokens.length||tokens[0].quoted||tokens[0].value.toLowerCase()!=='exact')throw new Error(t('Usage: measure exact [all|"name"|id ...].'));
  }else return undefined;
  const rest=tail.slice(tokens[0].end),bodies=resolveExactTargets(session,rest);
+ // The same gate as every other export: recorded library sources never leave without attribution.
+ if(name==='export')attributedExport(session.state.document,'step',{rootIds:bodies});
  const operation:ExactOperation=name==='export'?'export-step':'measure';
  return {operation,bodies,invocation:`${name} ${name==='export'?'step':'exact'}${bodies.length?' '+bodies.map(quote).join(' '):' all'}`};
 }

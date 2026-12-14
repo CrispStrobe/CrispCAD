@@ -56,9 +56,9 @@ Each body made from library files keeps a provenance record (document version 5,
 model library uses): title, authors, licence, source address, files, SHA-256 and changes. **No new
 saved field or document version was needed.** Consequences:
 
-- STL export of such bodies comes with the attribution file and asks for a note on changes; 3MF, OBJ
-  and STEP refuse them, as for every recorded source. ldraw-stl's 3MF with `Metadata/credits.txt` is
-  not carried over: it needs attribution in the 3MF exporter for all recorded sources.
+- STL export of such bodies comes with the attribution file, 3MF carries the credits inside
+  (`Metadata/credits.txt`); both ask for a note on changes. OBJ and STEP refuse them, as for every
+  recorded source ([MODEL-ATTRIBUTION.md](MODEL-ATTRIBUTION.md)).
 - A `.dat` export carries the credits as comment lines. Very long author or file lists are shortened
   in the record ("and 12 more"); the full per-file text is MCP's `credits` and the CLI's `--credits`.
 - The record names CC BY 4.0 and mentions CC BY 2.0 in its text where it applies. The "review" field

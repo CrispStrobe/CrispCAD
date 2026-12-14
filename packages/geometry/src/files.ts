@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import {createModelAttributionSidecar, t} from '@brickwright/cad-core';
-import type {CadDocument} from '@brickwright/cad-core';
+import {createModelAttributionSidecar, modelAttributionText, t} from '@brickwright/cad-core';
+import type {CadDocument, ExportPolicy, ModelAttributionSidecar} from '@brickwright/cad-core';
 import { strToU8, zipSync } from 'fflate';
 import type { BodyMesh } from './kernel.js';
 /** Binary STL, world-space millimetres. Normals are calculated from winding. */
@@ -88,7 +88,8 @@ export function orientShells(positions: number[]): number {
 const escape = (s: string) => s.replace(/[<>&"']/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[c]!);
 /** #RRGGBB, upper case as 3MF writes sRGB colours; anything else is light grey. */
 const colorOf = (color: string) => /^#[0-9a-f]{6}$/i.test(color) ? color.toUpperCase() : '#CCCCCC';
-export function export3MF(bodies: readonly BodyMesh[]): Uint8Array {
+/** The 3D model part; `metadata` are core-specification metadata elements, written before the resources. */
+function modelPart(bodies: readonly BodyMesh[], metadata: readonly (readonly [string, string])[] = []): Uint8Array {
   // Empty boolean results have no printable object in the 3MF core format.
   bodies = bodies.filter(body => !body.reference&&!body.hole && body.indices.length > 0);
   if (!bodies.some(b => b.indices.length)) throw new Error(t('The design has no solid triangles to export'));
@@ -96,8 +97,33 @@ export function export3MF(bodies: readonly BodyMesh[]): Uint8Array {
   const colors = [...new Set(bodies.map(b => colorOf(b.color)))];
   const materials = `<basematerials id="1">${colors.map(c => `<base name="${c}" displaycolor="${c}"/>`).join('')}</basematerials>`;
   const objects = materials + bodies.map((b, i) => `<object id="${i + 2}" type="model" name="${escape(b.name)}" pid="1" pindex="${colors.indexOf(colorOf(b.color))}"><mesh><vertices>${Array.from({ length: b.positions.length / 3 }, (_, n) => `<vertex x="${b.positions[n * 3]}" y="${b.positions[n * 3 + 1]}" z="${b.positions[n * 3 + 2]}"/>`).join('')}</vertices><triangles>${Array.from({ length: b.indices.length / 3 }, (_, n) => `<triangle v1="${b.indices[n * 3]}" v2="${b.indices[n * 3 + 1]}" v3="${b.indices[n * 3 + 2]}"/>`).join('')}</triangles></mesh></object>`).join('');
-  const model = `<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>${objects}</resources><build>${bodies.map((_, i) => `<item objectid="${i + 2}"/>`).join('')}</build></model>`;
-  return zipSync({ '[Content_Types].xml': strToU8('<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>'), '_rels/.rels': strToU8('<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'), '3D/3dmodel.model': strToU8(model) });
+  const model = `<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">${metadata.map(([name, value]) => `<metadata name="${name}">${escape(value)}</metadata>`).join('')}<resources>${objects}</resources><build>${bodies.map((_, i) => `<item objectid="${i + 2}"/>`).join('')}</build></model>`;
+  return strToU8(model);
+}
+const XML = '<?xml version="1.0"?>', RELATIONSHIPS = 'http://schemas.openxmlformats.org/package/2006/relationships';
+/** The OPC package: content types, the root relationship, the model part and any further parts. */
+function package3MF(model: Uint8Array, contentTypes = '', parts: Record<string, Uint8Array> = {}): Uint8Array {
+  return zipSync({ '[Content_Types].xml': strToU8(`${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>${contentTypes}</Types>`), '_rels/.rels': strToU8(`${XML}<Relationships xmlns="${RELATIONSHIPS}"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>`), '3D/3dmodel.model': model, ...parts });
+}
+export function export3MF(bodies: readonly BodyMesh[]): Uint8Array { return package3MF(modelPart(bodies)); }
+
+/** 3MF package parts that hold the recorded sources (docs/MODEL-ATTRIBUTION.md). */
+export const ATTRIBUTION_3MF_PARTS = Object.freeze({ credits: 'Metadata/credits.txt', manifest: 'Metadata/attribution.json' });
+/** One 3MF with its recorded sources inside: a readable credits text and the attribution manifest as
+ * package parts, related to the model part as "must preserve" so editors keep them, and the core
+ * metadata Title, Copyright and LicenseTerms. `policy` comes from core's `attributedExport`; `bodies`
+ * are its roots, evaluated from this document. */
+export async function exportAttributed3MF(document: CadDocument, bodies: readonly BodyMesh[], policy: ExportPolicy, modificationNotes: string): Promise<{ bytes: Uint8Array; sidecar: ModelAttributionSidecar }> {
+  const authors = [...new Set(policy.records.map(r => r.asset.author))].join('; '), licences = [...new Set(policy.records.map(r => r.asset.licence.spdx))].join(', ');
+  const model = modelPart(bodies, [['Title', document.title], ['Application', 'CrispCAD'], ['Copyright', `Contains sources by: ${authors}`],
+    ['LicenseTerms', `Contains sources under ${licences}. Full credits, licences and changes: ${ATTRIBUTION_3MF_PARTS.credits} in this package.`]]);
+  const sidecar = await createModelAttributionSidecar(document, { filename: '3dmodel.model', format: '3mf', bytes: model, modificationNotes, rootIds: policy.rootIds });
+  const preserve = `${RELATIONSHIPS}/mustpreserve`, { credits, manifest } = ATTRIBUTION_3MF_PARTS;
+  const bytes = package3MF(model, '<Default Extension="txt" ContentType="text/plain"/><Default Extension="json" ContentType="application/json"/>', {
+    '3D/_rels/3dmodel.model.rels': strToU8(`${XML}<Relationships xmlns="${RELATIONSHIPS}"><Relationship Target="/${credits}" Id="credits" Type="${preserve}"/><Relationship Target="/${manifest}" Id="attribution" Type="${preserve}"/></Relationships>`),
+    [credits]: strToU8(modelAttributionText(sidecar)), [manifest]: strToU8(JSON.stringify(sidecar, null, 2)) });
+  if (bytes.byteLength > 64 * 1024 * 1024) throw new Error(t('The 3MF with its attribution exceeds 64 MiB; no export was delivered.'));
+  return { bytes, sidecar };
 }
 
 /** Package the caller's same-snapshot STL and recorded attribution as one download.

@@ -9,7 +9,7 @@ import {createCadSession, serializeDocument, hasModelAttribution} from '@brickwr
 import type {ModelProvenanceRecord} from '@brickwright/cad-core';
 import {appendPortableRevision, readPortableHistory} from '@brickwright/cad-history';
 import {createGeometryKernel, exportSTL} from '@brickwright/cad-geometry';
-import {assertPlainMeshExport} from '../packages/editor/src/export-policy.js';
+import {attributedExport} from '@brickwright/cad-core';
 
 const cleanups: Array<() => Promise<unknown>> = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
@@ -69,19 +69,20 @@ it('automatically returns exact STL and operand-source attribution together from
   expect((await host.call('cad_get_model')).objects).toHaveLength(3);
 }, 30000);
 
-it('refuses editor STL/3MF policy for operand sources, permits reference-only and legacy sources, and preserves plain MCP response', async () => {
+it('applies one export policy for operand sources, permits reference-only and legacy sources, and preserves plain MCP response', async () => {
   const {session, root, tool, reference} = project();
   expect(hasModelAttribution(session.state.document)).toBe(true);
-  expect(() => assertPlainMeshExport(session.state.document)).toThrow('3MF');
+  expect(() => attributedExport(session.state.document, 'obj')).toThrow('OBJ');
+  expect(() => attributedExport(session.state.document, '3mf')).toThrow('Describe changes');
   session.update(root, {reference: true});
   session.update(reference, {reference: false});
   expect(hasModelAttribution(session.state.document)).toBe(false);
-  expect(() => assertPlainMeshExport(session.state.document)).not.toThrow();
+  for (const format of ['stl', '3mf', 'obj', 'step'] as const) expect(attributedExport(session.state.document, format).attributed).toBe(false);
   const {host} = await open(session.state.document);
   const result = await host.call('cad_export_stl');
   expect(Object.keys(result).sort()).toEqual(['base64', 'mime', 'name']);
   const legacy = structuredClone(session.state.document); legacy.version = 4;
   expect(hasModelAttribution(legacy)).toBe(false);
   const malformed = structuredClone(session.state.document); malformed.nodes[tool].provenance = ['missing'];
-  expect(() => assertPlainMeshExport(malformed)).toThrow();
+  expect(() => attributedExport(malformed, '3mf')).toThrow();
 }, 30000);
