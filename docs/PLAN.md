@@ -348,7 +348,8 @@ An agent can ask "which edge?" and the user taps it, or offers up to three varia
 
 **P23a. Guard against wrong exact results (S, before everything else).**
 Kernel 0.1.14 can join bodies into a result that counts as valid but lacks material: a pipe elbow with a ball of the same radius, a
-flange and a body in one union has 22,094,535 mm³ and 2 solids; without the ball, which lies inside the pipes, 24,273,674 and 1. STEP, exact
+flange and a body in one union has 22,094,535 mm³ and 2 solids. Without the ball, which can only add material, it is already 24,273,674
+and 1 solid, so at least 9 % are missing. STEP, exact
 measures and features built on it are wrong without a word. Every exact result that is exported, shown as a measure or built on is
 compared with the mesh kernel's result (volume, box, number of solids) within what faceting explains; beyond that it is refused by name
 with a way out. **Done when** the case is refused everywhere, and no script or catalog model is refused that was right.
