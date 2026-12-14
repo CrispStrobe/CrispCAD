@@ -143,17 +143,17 @@ CLI-verbs and i18n pass.
    export within 0.01 mm (bounding box) and 2 % (volume), with fixture tests.
 3. Optional, owner's call: `.lyl` export, only if layerling publishes the object format.
 
-**P4b. LDraw: open items.** Landed 2026-12-14 (`packages/geometry/src/ldraw/`, [LDRAW.md](LDRAW.md)):
-model import, library parts as fit references, `.dat` export on every side; no new document version
-(credits are version 5 provenance records). Unit, iPad and desktop specs pass.
-1. Parts that do not close (the friction pin 2780) are reference surfaces without volume, so clearance
-   checks skip them. **Done when** 2780 imports as a closed solid, its size unchanged.
-2. Done 2026-12-14: Check interference takes `includeReferences` (MCP), `--references` (CLI) or **Include
-   reference parts** (dialog), off by default. References that are not closed are named, not skipped silently.
-3. Done 2026-12-14: 3MF export carries recorded sources inside the package; one policy function
-   (`attributedExport`) for every host ([MODEL-ATTRIBUTION.md](MODEL-ATTRIBUTION.md)).
-4. Not tried with the official `complete.zip` (no copy on the machine): tests use a made-up ZIP, real parts came
-   from the mirror. **Done when** 3001 imports from it in the editor and the CLI.
+**P4b. LDraw: done; what could follow.** Landed 2026-12-14 (`packages/geometry/src/ldraw/`,
+[LDRAW.md](LDRAW.md)): model import, library parts as fit references, `.dat` export on every side; no new
+document version (credits are version 5 provenance records). All four open items are closed: parts such
+as 2780 import as closed solids (mesh repair, "Closing parts" in LDRAW.md), Check interference can include
+references, 3MF export carries recorded sources ([MODEL-ATTRIBUTION.md](MODEL-ATTRIBUTION.md), one policy
+function for every host), and the official `complete.zip` works in the editor and the CLI.
+1. Optional: about one numbered part in six still comes in as a reference surface (the differential 6573 and the
+   wheel 3739 among them); 3678b, 54120, 57585 and 77 closed before, some by filling an opening that shows.
+   **Done when** the ones the owner needs close; add each as a made-up fixture in `tests/ldraw-fixture-writer.ts`.
+2. Optional: re-importing an attributed 3MF does not attach its credits again.
+`tests/browser/ldraw-official.spec.ts` runs only with `LDRAW_COMPLETE_ZIP` set.
 
 **P5. Revision diff and sweep: gaps.**
 - Offer the standalone app's saved iterations (its in-browser history) in Compare revisions.

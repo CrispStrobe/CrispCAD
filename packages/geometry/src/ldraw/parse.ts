@@ -89,6 +89,13 @@ function mul(m:M34,n:M34):M34{
 }
 const det3=(m:M34)=>m[0]*(m[5]*m[10]-m[6]*m[9])-m[1]*(m[4]*m[10]-m[6]*m[8])+m[2]*(m[4]*m[9]-m[5]*m[8]);
 const apply=(m:M34,x:number,y:number,z:number)=>[m[0]*x+m[1]*y+m[2]*z+m[3],m[4]*x+m[5]*y+m[6]*z+m[7],m[8]*x+m[9]*y+m[10]*z+m[11]];
+/** The rigid motion that takes one placement to another (LDU), or null when either is not a rotation. */
+export function motionBetween(from:readonly number[],to:readonly number[]):number[]|null{
+ const rigid=(m:readonly number[])=>Math.abs(det3(m as M34)-1)<1e-4&&[0,1,2].every(c=>Math.abs(Math.hypot(m[c],m[4+c],m[8+c])-1)<1e-4)&&Math.abs(m[0]*m[1]+m[4]*m[5]+m[8]*m[9])<1e-4;
+ if(!rigid(from)||!rigid(to))return null;
+ const [a,b,c,x,d,e,f,y,g,h,i,z]=from,back=[a,d,g,-(a*x+d*y+g*z),b,e,h,-(b*x+e*y+h*z),c,f,i,-(c*x+f*y+i*z)];
+ return mul(to as M34,back);
+}
 /** The files a file references (type 1 lines). */
 export const refsOf=(lines:readonly string[])=>lines.map(l=>l.trim().split(/\s+/)).filter(tk=>tk[0]==='1'&&tk.length>=15).map(tk=>tk.slice(14).join(' '));
 
@@ -173,7 +180,9 @@ export class Resolver {
 
 /** A triangle: colour code, three corners (LDU), the part instance it belongs to (0: none). */
 export interface LdrawTriangle {c:string;v:number[];p:number}
-export interface FlattenState {uncertified:number;readonly missing:Set<string>;readonly names:Map<number,string>;instances:number}
+export interface FlattenState {uncertified:number;readonly missing:Set<string>;readonly names:Map<number,string>;instances:number;
+ /** Where each part instance stands (row-major 3 × 4, LDU) and the colour it was given. */
+ readonly placements?:Map<number,{matrix:readonly number[];colour:string}>}
 /** Flattens a model into triangles; everything it references must be loaded (Resolver.prefetch). */
 export function flatten(resolver:Resolver,lines:readonly string[],state:FlattenState,limits:{maxTriangles:number;maxParts:number}):LdrawTriangle[]{
  const tris:LdrawTriangle[]=[];let references=0;
@@ -208,7 +217,7 @@ export function flatten(resolver:Resolver,lines:readonly string[],state:FlattenS
     if(inst===null&&resolver.isPart(ref)){
      childInst=++state.instances;
      if(childInst>limits.maxParts)throw new LdrawError(t`The model has more than ${limits.maxParts} parts.`);
-     state.names.set(childInst,ref);
+     state.names.set(childInst,ref);state.placements?.set(childInst,{matrix:mul(m,child),colour:c});
     }
     walk(sub,mul(m,child),c,invert!==invertNext,depth+1,childInst);
     invertNext=false;

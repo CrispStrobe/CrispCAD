@@ -63,6 +63,9 @@ export interface LdrawImportReport {
  readonly holesCapped:number;
  /** Shells that do not close, kept as reference surfaces. */
  readonly surfaces:readonly {readonly name:string;readonly openEdges:number}[];
+ /** Closed parts whose volume is approximate: openings without a surface in the file were closed
+  * (`closedMm2` of cap shows), or the part is drawn from shapes that overlap (counted twice). */
+ readonly approximate:readonly {readonly name:string;readonly closedMm2:number;readonly overlapping:boolean}[];
  /** Parts with faces in several colours (the body has the one with the largest area). */
  readonly multicoloured:number;
  readonly uncertifiedFaces:number;
@@ -105,6 +108,8 @@ export async function packLdrawModel(name:string,text:string,beside:(ref:string)
  }
  return added.length?[mpd?text:`0 FILE ${normName(name)}\n${text}\n0 NOFILE`,...added].join('\n'):text;
 }
+/** Overlaps are reported from this share of the surface on. */
+const OVERLAP=0.03;
 const ROOT='__root__';
 
 /** Reads a model or a library part and builds its bodies; nothing is added to a session here. */
@@ -129,14 +134,14 @@ export async function ldrawImport(library:LdrawLibrary|undefined,input:LdrawInpu
  const rootLines=[`1 ${colour} 0 0 0 1 0 0 0 1 0 0 0 1 ${root}`];
  const resolver=new Resolver(library,{local:files,...(options.loadLocal?{loadLocal:options.loadLocal}:{}),limits});
  await resolver.prefetch(rootLines);
- const state={uncertified:0,missing:new Set<string>(),names:new Map([[0,base]]),instances:0};
+ const state={uncertified:0,missing:new Set<string>(),names:new Map([[0,base]]),instances:0,placements:new Map<number,{matrix:readonly number[];colour:string}>()};
  const ldu=flatten(resolver,rootLines,state,limits);
  if(state.missing.size)throw new LdrawMissingError([...state.missing],!!library);
  if(!ldu.length)throw new LdrawError(t('The LDraw model has no surfaces.'));
  const tris=toPrintSpace(ldu),box=bounds(tris),at=options.at??[0,0,0];
  const shift=[at[0]-(box.min[0]+box.max[0])/2,at[1]-(box.min[1]+box.max[1])/2,at[2]-box.min[2]];
  for(const {v} of tris)for(let i=0;i<9;i++)v[i]+=shift[i%3];
- const shells=buildShells(tris,{names:state.names,base}).filter(s=>s.mesh.faces.length),colours=await libraryColours(library);
+ const shells=buildShells(tris,{names:state.names,base,placements:state.placements,shift}).filter(s=>s.mesh.faces.length),colours=await libraryColours(library);
  if(!shells.length)throw new LdrawError(t('The LDraw model has no surfaces.'));
 
  // Credits: one record per distinct set of library files.
@@ -159,6 +164,7 @@ export async function ldrawImport(library:LdrawLibrary|undefined,input:LdrawInpu
  };
 
  const names=new Set<string>(),surfaces:{name:string;openEdges:number}[]=[];
+ const approximate:{name:string;closedMm2:number;overlapping:boolean}[]=[];
  const add=(shells:readonly Shell[],title:string,code:string,surface:boolean)=>{
   let name=title.slice(0,150)||base;for(let n=2;names.has(name);n++)name=`${title.slice(0,140)} ${n}`;names.add(name);
   const verts:number[][]=[],indices:number[]=[];
@@ -169,6 +175,8 @@ export async function ldrawImport(library:LdrawLibrary|undefined,input:LdrawInpu
   fragment.nodes[id]={id,kind:'mesh',name,color:`#${colourInfo(colours,code).hex.toLowerCase()}`,transform:{...identityTransform(),position:centre},
    positions:verts.flatMap(v=>v.map((x,i)=>round(x-centre[i]))),indices,...(surface?{surface:true as const}:{}),...(surface||options.reference?{reference:true}:{}),...(refs.length?{provenance:refs}:{})} as SolidNode;
   fragment.roots.push(id);
+  const closedMm2=shells.reduce((n,s)=>n+s.visible.areaMm2,0),overlapping=shells.some(s=>s.overlap>=OVERLAP);
+  if(!surface&&(closedMm2>0||overlapping))approximate.push({name,closedMm2:+closedMm2.toFixed(2),overlapping});
   if(surface){surfaces.push({name,openEdges:shells.reduce((n,s)=>n+s.report.boundaryEdges+s.report.nonManifoldEdges,0)});fragment.version=30;}
  };
  const closed=(s:Shell)=>s.report.watertight&&meshReport({...s.mesh,verts:s.mesh.verts.map(v=>v.map(round))}).watertight;
@@ -183,7 +191,7 @@ export async function ldrawImport(library:LdrawLibrary|undefined,input:LdrawInpu
 
  const credits:LdrawCredits=collectCredits(used(resolver.origin.keys()));
  const report:LdrawImportReport={title:base,bodies:fragment.roots.length,parts:state.instances,triangles:shells.reduce((n,s)=>n+s.mesh.faces.length,0),sizeMm:box.size.map(x=>+x.toFixed(2)),
-  holesCapped:shells.reduce((n,s)=>n+s.holes.capped,0),surfaces,multicoloured:shells.filter(s=>new Set(s.mesh.faces.map(f=>f[3])).size>1).length,uncertifiedFaces:state.uncertified,
+  holesCapped:shells.reduce((n,s)=>n+s.holes.capped,0),surfaces,approximate,multicoloured:shells.filter(s=>new Set(s.mesh.faces.map(f=>f[3])).size>1).length,uncertifiedFaces:state.uncertified,
   ...(library?{library:library.label}:{}),filesRead:resolver.fetched,
   credits:{files:credits.library.length,authors:credits.authors,licences:credits.licenses,unlicensed:credits.unlicensed,own:credits.local.map(f=>f.name)}};
  return {fragment,report,creditsText:creditsText(credits,{title:base,...(libraryDate?{libraryDate}:{})})};
@@ -194,6 +202,8 @@ export function formatLdrawReport(r:LdrawImportReport):string{
  const some=(names:readonly string[],max=8)=>names.slice(0,max).join(', ')+(names.length>max?', …':'');
  return [t`Imported ${r.title} (LDraw): ${r.bodies} bodies from ${r.parts} parts, ${r.triangles} triangles, ${r.sizeMm.join(' × ')} mm.`,
   ...(r.surfaces.length?[t`${r.surfaces.length} parts do not close and came in as reference surfaces (shown, not printed or exported): ${some(r.surfaces.map(s=>s.name))}.`]:[]),
+  ...(r.approximate.some(a=>a.closedMm2)?[t`Volume approximate, openings without a surface in the file were closed: ${some(r.approximate.filter(a=>a.closedMm2).map(a=>`${a.name} (${a.closedMm2} mm²)`))}.`]:[]),
+  ...(r.approximate.some(a=>a.overlapping)?[t`Volume approximate, drawn from shapes that overlap (counted twice there): ${some(r.approximate.filter(a=>a.overlapping).map(a=>a.name))}.`]:[]),
   ...(r.multicoloured?[t`${r.multicoloured} parts have several colours; each body has the one with the largest area.`]:[]),
   ...(r.uncertifiedFaces?[t`${r.uncertifiedFaces} faces came from files without BFC certification (winding as authored).`]:[]),
   ...(r.library&&r.filesRead?[t`Library: ${r.library}, ${r.filesRead} files read.`]:[]),

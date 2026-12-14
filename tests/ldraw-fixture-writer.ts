@@ -12,6 +12,25 @@ function box(x0:number,x1:number,y0:number,y1:number,z0:number,z1:number,without
   left:[[x0,y0,z0],[x0,y0,z1],[x0,y1,z1],[x0,y1,z0]],right:[[x1,y0,z0],[x1,y1,z0],[x1,y1,z1],[x1,y0,z1]]};
  return Object.entries(sides).filter(([side])=>!without.includes(side)).map(([,c])=>`4 16 ${c.map(p=>p.join(' ')).join(' ')}`);
 }
+const SIDES=['top','bottom','front','back','left','right'];
+const only=(...sides:string[])=>SIDES.filter(s=>!sides.includes(s));
+const part=(name:string,title:string,faces:readonly string[])=>[...header(title,name,'Part','Part Maker [maker]'),...faces].join('\r\n');
+/** Parts authored the ways real ones are (docs/LDRAW.md, "Closing parts"), without their hidden faces. */
+export const gapParts=():Record<string,string>=>({
+ // A rib over a block's edge, open where it lies on the block: its rim bends around the corner.
+ 'parts/9101.dat':part('9101.dat','Test Rib',[...box(-20,20,0,24,-10,10),
+  '4 16 16 0 -5 16 -2 -5 16 -2 5 16 0 5','4 16 16 -2 -5 22 -2 -5 22 -2 5 16 -2 5','4 16 22 -2 -5 22 4 -5 22 4 5 22 -2 5','4 16 22 4 -5 20 4 -5 20 4 5 22 4 5',
+  '4 16 20 0 -5 22 -2 -5 16 -2 -5 16 0 -5','4 16 20 4 -5 22 4 -5 22 -2 -5 20 0 -5','4 16 16 -2 5 22 -2 5 20 0 5 16 0 5','4 16 22 -2 5 22 4 5 20 4 5 20 0 5']),
+ // Two blocks with a web between them that is only drawn as its two flat sides.
+ 'parts/9102.dat':part('9102.dat','Test Web',[...box(-20,-5,0,20,-10,10),...box(5,20,0,20,-10,10),...box(-5,5,5,15,-2,2,only('front','back'))]),
+ // A square ring without the wall of its bore.
+ 'parts/9103.dat':part('9103.dat','Test Ring',[...box(-20,20,0,8,-20,20,['top','bottom']),...([[-20,20,-20,-10],[-20,20,10,20],[-20,-10,-10,10],[10,20,-10,10]] as const).flatMap(([a,b,c,d])=>box(a,b,0,8,c,d,only('top','bottom')))]),
+ // Two blocks that touch along one edge.
+ 'parts/9104.dat':part('9104.dat','Test Touching',[...box(-20,0,0,20,-10,0),...box(0,20,0,20,0,10)]),
+ // A block without its underside; two blocks that run into each other.
+ 'parts/9105.dat':part('9105.dat','Test Open Box',box(-10,10,0,20,-10,10,['bottom'])),
+ 'parts/9106.dat':part('9106.dat','Test Overlap',[...box(-20,5,0,20,-10,10),...box(-5,20,2,18,-8,8)]),
+});
 /** Files by library path. 9001: a 40 × 24 × 20 LDU block with a knob that has no underside, the
  * block's top split so it meets the sides in T-junctions. 9002: a block with a fin of no thickness
  * on one edge (does not close). 9003: an alias of two 9001. 9004: no licence line. */

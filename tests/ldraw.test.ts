@@ -13,7 +13,7 @@ import {deflateSync,strToU8} from 'fflate';
 import {createCadSession,createCommandJournal,createCommandRunner,hasModelAttribution,parseDocument,serializeDocument,setLocale,validateDocument} from '@brickwright/cad-core';
 import type {LdrawHost} from '@brickwright/cad-core';
 import {LDRAW_LIMITS_DESKTOP,LdrawError,LdrawMissingError,blobSource,createGeometryKernel,entriesLdrawLibrary,exportDocumentLdraw,exportLdrawPart,formatLdrawReport,ldrawImport,openLdrawMirror,openZipLdrawLibrary,packLdrawModel} from '@brickwright/cad-geometry';
-import {libraryFiles,libraryZip,model} from './ldraw-fixture-writer.js';
+import {gapParts,libraryFiles,libraryZip,model} from './ldraw-fixture-writer.js';
 
 let kernel:Awaited<ReturnType<typeof createGeometryKernel>>;
 beforeAll(async()=>{kernel=await createGeometryKernel({wasmBinary:readFileSync('node_modules/manifold-3d/manifold.wasm')});});
@@ -59,6 +59,30 @@ describe('LDraw import',()=>{
   expect(report).toMatchObject({bodies:1,filesRead:0,credits:{files:0,own:['sub part.dat']}});expect(fragment.provenance).toBeUndefined();
   const packed=await packLdrawModel('main.ldr','0 Main\n1 4 0 0 0 1 0 0 0 1 0 0 0 1 Sub.dat',async ref=>ref==='Sub.dat'?own:null);
   expect((await ldrawImport(undefined,{name:'main.ldr',text:packed})).report.bodies).toBe(1);
+ });
+ it('repairs a repeated part once and moves the copies to their place',async()=>{
+  const lib=library({...libraryFiles(),...gapParts()}),c=Math.cos(0.5),s=Math.sin(0.5),ref=(place:string)=>`1 4 ${place} 9101.dat`;
+  // Upright, turned and tipped, mirrored (built on its own): each as if it were alone.
+  const places=['0 0 0 1 0 0 0 1 0 0 0 1',`100 8 40 ${c} 0 ${s} 0 1 0 ${-s} 0 ${c}`,'0 0 100 1 0 0 0 0 -1 0 1 0','0 0 -100 -1 0 0 0 1 0 0 0 1'];
+  const all=kernel.evaluate((await ldrawImport(lib,{name:'m.ldr',text:places.map(ref).join('\n')})).fragment).bodies;expect(all).toHaveLength(4);
+  for(const [i,place] of places.entries()){
+   const alone=kernel.evaluate((await ldrawImport(lib,{name:'m.ldr',text:ref(place)})).fragment).bodies[0],size=(b:typeof alone)=>b.bounds.max.map((v,k)=>v-b.bounds.min[k]);
+   expect(all[i].volume).toBeCloseTo(alone.volume,1);size(all[i]).forEach((v,k)=>expect(v).toBeCloseTo(size(alone)[k],3));
+  }
+  // Their places relative to each other are the file's: 100 LDU apart along LDraw's z is 40 mm along y.
+  const middle=(b:any,k:number)=>(b.bounds.min[k]+b.bounds.max[k])/2;expect(middle(all[0],1)-middle(all[3],1)).toBeCloseTo(40,3);
+ });
+ it('closes parts drawn without their hidden faces, with their size and shape unchanged, and says what is approximate',async()=>{
+  const lib=library({...libraryFiles(),...gapParts()}),read=async(name:string)=>{const r=await ldrawImport(lib,{part:name}),[body]=kernel.evaluate(r.fragment).bodies;return {report:r.report,volume:body.volume/0.064,size:body.bounds.max.map((v:number,i:number)=>+((v-body.bounds.min[i])/0.4).toFixed(2))};};
+  // The rib closes inside the block: nothing shows, only the hidden part of it counts twice.
+  const rib=await read('9101');expect(rib.report).toMatchObject({surfaces:[],bodies:1});expect(rib.size).toEqual([42,20,26]);
+  expect(rib.volume).toBeGreaterThanOrEqual(19200+200-1);expect(rib.volume).toBeLessThanOrEqual(19200+360);expect(rib.report.approximate.every(a=>!a.closedMm2)).toBe(true);
+  const web=await read('9102');expect(web.report.surfaces).toEqual([]);expect(web.size).toEqual([40,20,20]);expect(web.volume).toBeCloseTo(2*15*20*20+10*10*4,0);
+  // The bore gets its wall; it is not filled.
+  const ring=await read('9103');expect(ring.report.surfaces).toEqual([]);expect(ring.volume).toBeCloseTo((1600-400)*8,0);
+  const touching=await read('9104');expect(touching.report).toMatchObject({surfaces:[],approximate:[]});expect(touching.volume).toBeCloseTo(2*20*20*10,0);
+  const openBox=await read('9105');expect(openBox.volume).toBeCloseTo(8000,0);expect(openBox.report.approximate).toEqual([{name:'Test Open Box (9105)',closedMm2:64,overlapping:false}]);expect(formatLdrawReport(openBox.report)).toContain('openings without a surface in the file were closed: Test Open Box (9105) (64 mm²)');
+  const overlap=await read('9106');expect(overlap.report.approximate).toEqual([{name:'Test Overlap (9106)',closedMm2:0,overlapping:true}]);expect(formatLdrawReport(overlap.report)).toContain('shapes that overlap');
  });
  it('keeps a part that does not close as a reference surface and says so',async()=>{
   const {fragment,report}=await part('9002');validateDocument(fragment);

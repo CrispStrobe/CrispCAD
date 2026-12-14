@@ -53,6 +53,8 @@ export const messages:Record<string,string>={
  // Report and export
  'Imported {0} (LDraw): {1} bodies from {2} parts, {3} triangles, {4} mm.':'{0} importiert (LDraw): {1} Körper aus {2} Teilen, {3} Dreiecke, {4} mm.',
  '{0} parts do not close and came in as reference surfaces (shown, not printed or exported): {1}.':'{0} Teile schließen sich nicht und kamen als Referenzflächen (sichtbar, nicht gedruckt oder exportiert): {1}.',
+ 'Volume approximate, openings without a surface in the file were closed: {0}.':'Volumen angenähert, Öffnungen ohne Fläche in der Datei wurden geschlossen: {0}.',
+ 'Volume approximate, drawn from shapes that overlap (counted twice there): {0}.':'Volumen angenähert, aus überlappenden Formen gezeichnet (dort doppelt gezählt): {0}.',
  '{0} parts have several colours; each body has the one with the largest area.':'{0} Teile haben mehrere Farben; jeder Körper hat die mit der größten Fläche.',
  '{0} faces came from files without BFC certification (winding as authored).':'{0} Flächen stammen aus Dateien ohne BFC-Zertifizierung (Umlaufsinn wie in der Datei).',
  'Library: {0}, {1} files read.':'Bibliothek: {0}, {1} Dateien gelesen.',
