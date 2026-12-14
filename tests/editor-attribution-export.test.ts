@@ -37,10 +37,10 @@ it('packages operand attribution and exact printable STL from one snapshot, pres
   expect(sidecar.project.sha256).toBe(hash(before));
   expect(serializeDocument(session.state.document)).toBe(before);expect(session.state.revision).toBe(revision);
 });
-it('requires explicit valid notes and refuses attributed 3MF before evaluating or delivering',async()=>{
+it('requires explicit valid notes for STL and 3MF before evaluating or delivering',async()=>{
   const {session}=await project(),evaluate=vi.fn();
   for(const notes of [undefined,'','  ','a\nb','x'.repeat(4097)])await expect(prepareMeshExport(session.state.document,'stl',evaluate,()=>{},notes)).rejects.toThrow('changes');
-  await expect(prepareMeshExport(session.state.document,'3mf',evaluate,()=>{},'Unchanged.')).rejects.toThrow('3MF');
+  await expect(prepareMeshExport(session.state.document,'3mf',evaluate,()=>{})).rejects.toThrow('modificationNotes');
   expect(evaluate).not.toHaveBeenCalled();
 });
 it('refuses canceled, disposed or edited exports after asynchronous evaluation, and cancellation during hashing',async()=>{

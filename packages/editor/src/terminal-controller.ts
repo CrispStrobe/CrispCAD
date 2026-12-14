@@ -288,6 +288,7 @@ export function createTerminalController(session:CadSession,options:TerminalOpti
    }
    if(name==='upgrade-lofts'){const command=parseUpgradeLofts(session,tail);append('output',journal.withInvocation(command.invocation,()=>command.run()));return;}
    if(name==='code'){if(args.length)throw new Error(t('Too many arguments. Use help for command syntax.'));options.openCodeWorkspace();return;}
+   if(name==='kcad'){if(args.length)throw new Error(t('Too many arguments. Use help for command syntax.'));await options.executeEditorCommand('kcad-workspace');return;}
    if(name==='journal'){
     if(!args.length){append('output',journal.summary());return;}
     if(args[0]!=='export'||args.length>2||args[1]!==undefined&&!['cadscript','replay'].includes(args[1]))throw new Error(t('Usage: journal [export [cadscript|replay]].'));

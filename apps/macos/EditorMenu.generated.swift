@@ -27,7 +27,9 @@ let editorMenuEntries: [EditorMenuEntry] = [
     EditorMenuEntry(command: "import-ldraw", label: "Import LDraw model…", section: "file", group: 2, requires: nil, exact: false),
     EditorMenuEntry(command: "ldraw-part", label: "Insert LDraw part…", section: "file", group: 2, requires: nil, exact: false),
     EditorMenuEntry(command: "import-kcad", label: "Import kernelCAD script…", section: "file", group: 2, requires: nil, exact: false),
+    EditorMenuEntry(command: "licences", label: "Source and licence…", section: "file", group: 2, requires: "hasBodies", exact: false),
     EditorMenuEntry(command: "export", label: "Export…", section: "file", group: 3, requires: "canExport", exact: false),
+    EditorMenuEntry(command: "connect-agent", label: "Connect to an agent…", section: "file", group: 4, requires: nil, exact: false),
     EditorMenuEntry(command: "export-step", label: "Export STEP (exact B-rep)…", section: "file", group: 3, requires: "canExport", exact: true),
     EditorMenuEntry(command: "step-evidence", label: "STEP evidence…", section: "file", group: 3, requires: nil, exact: true),
     EditorMenuEntry(command: "exact-feature", label: "Fillet, chamfer or shell…", section: "exact", group: 0, requires: "oneBody", exact: true),
@@ -101,6 +103,7 @@ let editorMenuEntries: [EditorMenuEntry] = [
     EditorMenuEntry(command: "terminal", label: "CAD terminal", section: "tools", group: 0, requires: nil, exact: false),
     EditorMenuEntry(command: "command-palette", label: "Command palette", section: "tools", group: 0, requires: nil, exact: false),
     EditorMenuEntry(command: "code-workspace", label: "Code workspace", section: "tools", group: 0, requires: nil, exact: false),
+    EditorMenuEntry(command: "kcad-workspace", label: "kernelCAD script workspace", section: "tools", group: 0, requires: nil, exact: false),
     EditorMenuEntry(command: "upgrade-lofts", label: "Upgrade lofts to ruled surfaces", section: "tools", group: 1, requires: "hasBodies", exact: false),
 ]
 
@@ -141,7 +144,9 @@ let editorMenuGerman: [String: String] = [
     "Import LDraw model…": "LDraw-Modell importieren…",
     "Insert LDraw part…": "LDraw-Teil einfügen…",
     "Import kernelCAD script…": "kernelCAD-Skript importieren…",
+    "Source and licence…": "Quelle und Lizenz …",
     "Export…": "Exportieren…",
+    "Connect to an agent…": "Mit einem Agenten verbinden …",
     "Export STEP (exact B-rep)…": "STEP exportieren (exakte B-Rep)…",
     "STEP evidence…": "STEP-Nachweis…",
     "Fillet, chamfer or shell…": "Verrunden, anfasen oder aushöhlen…",
@@ -215,5 +220,6 @@ let editorMenuGerman: [String: String] = [
     "CAD terminal": "CAD-Terminal",
     "Command palette": "Befehlspalette",
     "Code workspace": "Code-Arbeitsbereich",
+    "kernelCAD script workspace": "kernelCAD-Skriptbereich",
     "Upgrade lofts to ruled surfaces": "Lofts auf Regelflächen umstellen",
 ]

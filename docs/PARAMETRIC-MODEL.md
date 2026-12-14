@@ -419,6 +419,18 @@ type DrawingDimensionSet={
   `cad_run_commands`, MCP `cad_drawing_sheet` with `dimensionKind` `ordinate`/`baseline` and
   `axis`, the CLI's `run`); both write the same fields in the same order.
 
+**Version 56 (2026-12-14) widens provenance records.** A record's licence may be any of
+`DECLARED_CONTENT_LICENCES` (adding share-alike and non-commercial Creative Commons licences), its review
+may be `declared` (stated by the imported file or the user, not checked), and a declared source without
+a web address is named by `urn:sha256:<hash>`. Only such a record raises a project to 56. Licences
+that forbid changed versions are not stored. See [LICENCES.md](LICENCES.md).
+
+Version 56 also lets a parameter binding drive a parameter of a code object's script: `property` is
+`code:<name>`, and the solved value is kept in the program's own overrides, so every reader of the program
+sees the number. One design parameter can so drive several scripts and the position of other bodies:
+`param drive "Base" board_fit board_fit`, or the Parameters panel. An edit of the script that contradicts a
+driven parameter is refused.
+
 ## Graph and errors
 
 `designGraph(doc)` derives a deterministic topological order from canonical

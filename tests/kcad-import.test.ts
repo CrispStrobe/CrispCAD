@@ -47,9 +47,15 @@ describe('kernelCAD .kcad converter',()=>{
   for(let i=0;i<3;i++){expect(r.bodies[0].bounds.min[i]).toBeCloseTo(min[i],1);expect(r.bodies[0].bounds.max[i]).toBeCloseTo(max[i],1);}
  });
 
- it('refuses models without an accepted content licence',()=>{
-  expect(()=>importKernelCAD('return box(1, 1, 1);')).toThrow(/CC-BY-4.0 is not accepted/);
-  expect(()=>importKernelCAD("meta({ license: 'CC-BY-SA-4.0' });\nreturn box(1, 1, 1);")).toThrow(/not accepted/);
+ it('reads the licence, asks before non-commercial use and refuses no-derivatives models',()=>{
+  expect(importKernelCAD('return box(1, 1, 1);').license).toBe('CC-BY-4.0'); // kernelCAD's default
+  expect(importKernelCAD('return box(1, 1, 1);',{},{ownWork:true}).license).toBe('');
+  expect(importKernelCAD("meta({ license: 'CC-BY-SA-4.0' });\nreturn box(1, 1, 1);").terms?.shareAlike).toBe(true);
+  const nc="meta({ license: 'CC BY-NC 4.0' });\nreturn box(1, 1, 1);";
+  expect(()=>importKernelCAD(nc)).toThrow(/non-commercial use only/);expect(()=>importKernelCAD(nc,{},{ownWork:true})).toThrow(/non-commercial use only/);
+  expect(importKernelCAD(nc,{},{nonCommercial:true}).license).toBe('CC-BY-NC-4.0');
+  expect(()=>importKernelCAD("meta({ license: 'CC-BY-ND-4.0' });\nreturn box(1, 1, 1);",{},{nonCommercial:true})).toThrow(/does not allow sharing changed versions/);
+  expect(()=>importKernelCAD("meta({ license: 'All rights reserved' });\nreturn box(1, 1, 1);")).toThrow(/not one CrispCAD knows/);
   expect(importKernelCAD("meta({ license: 'CC0-1.0' });\nreturn box(1, 1, 1);").license).toBe('CC0-1.0');
  });
 

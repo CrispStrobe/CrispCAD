@@ -135,7 +135,7 @@ outputFormat (cadcode/openscad/jscad), optional parameter overrides and optional
 JSCAD entryPoint/arguments. Results identify snapshots and return warnings plus
 JSCAD separate-output metadata. It neither modifies the model nor adds history.
 inputFormat `kcad` takes a kernelCAD model script (`.kcad.ts` or `.kcad.js`; TypeScript
-annotations are stripped by the bounded stripper) whose `meta()` declares CC0-1.0 or MIT, and
+annotations are stripped by the bounded stripper) ([licences](LICENCES.md)) and
 returns its parts (name, colour, CAD Script program), licence, parameters, skipped parts and,
 when the parts compile together, their union as `source`
 ([CODE-CONVERTERS.md](CODE-CONVERTERS.md#kernelcad-kcadts-models-2026-11-24)).
@@ -143,7 +143,8 @@ when the parts compile together, their union as `source`
 `cad_import_kcad` imports such a script into the model: name (ending `.kcad.ts` or `.kcad.js`),
 source (at most 64 KiB), optional parameter values, expectedRevision and preview. Every part
 becomes a coloured, editable code body whose program starts with a comment naming the file,
-its SHA-256 and the licence; all of them must build a solid before the import is saved as one
+its SHA-256 and the licence, and the credits are recorded with the bodies. Non-commercial licences
+need `nonCommercial: true`, which is the user's decision; all of them must build a solid before the import is saved as one
 step. The CLI's `crispcad import <project.bcad> <model.kcad.ts>` uses it.
 
 ## Shared design source

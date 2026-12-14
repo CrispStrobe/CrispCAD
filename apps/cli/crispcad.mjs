@@ -21,9 +21,11 @@ const usage=()=>t('CrispCAD CLI\nnode apps/cli/crispcad.mjs commands\nnode apps/
  +t('node apps/cli/crispcad.mjs diff <a.bcad> <b.bcad> [--no-geometry] | diff <project.bcad> --revision <serial> [--no-geometry]\n')
  +t('Drawing sheets by command: run <project.bcad> "drawing new <body>", then "drawing dimension \\"sheet\\" <kind> <from> [<to>] at X,Y" or "drawing dimension \\"sheet\\" ordinate|baseline x|y <origin> <anchor>… at X,Y" (drawing anchors \\"sheet\\" lists the anchors).\n')
  +t('node apps/cli/crispcad.mjs source get <project.bcad> [<out.txt>] | source apply <project.bcad> <source.txt> [--dry-run]\n')
- +t('printability takes [--nozzle <mm>] [--min-wall <mm>] [--max-overhang <deg>] [--max-bridge <mm>] [--bed X,Y,Z]; interference takes [--min-volume <mm³>] [--clearance <mm>] [--references]. call runs any MCP tool by name with JSON arguments (expectedRevision is filled in when missing) and writes returned files with --out.\n');
+ +t('printability takes [--nozzle <mm>] [--min-wall <mm>] [--max-overhang <deg>] [--max-bridge <mm>] [--bed X,Y,Z] [--all-overhangs]; interference takes [--min-volume <mm³>] [--clearance <mm>] [--references]. call runs any MCP tool by name with JSON arguments (expectedRevision is filled in when missing) and writes returned files with --out.\n');
 const argv=process.argv.slice(2),positional=[];let dryRun=false,outDir,materialsExact=false,notes,objectIds,csvPath,format,sweepChecks={},diffRevision,noGeometry=false;
 // Options of the review verbs (printability, interference, render).
+// The user's word that the use is not commercial (imports and exports of -NC licensed parts).
+let nonCommercial=false;
 const ldraw={},ldrawHeader={};let ldrawLibrary,creditsPath;
 const printability={},interference={},render={};
 // Manufacturing check options (read-only; the CLI's "manufacturing" verb).
@@ -31,6 +33,7 @@ const drawing={},check={},mechanism={},numberOptions={'--bend-ratio':'minBendRad
 for(let i=0;i<argv.length;i++){
  if(argv[i]==='--locale'&&['en','de'].includes(argv[i+1]))setLocale(argv[++i]);
  else if(argv[i]==='--dry-run')dryRun=true;
+ else if(argv[i]==='--non-commercial')nonCommercial=true;
  else if(argv[i]==='--out'&&argv[i+1])outDir=resolve(argv[++i]);
  else if(argv[i]==='--process'&&argv[i+1])check.process=argv[++i];
  else if(Object.hasOwn(numberOptions,argv[i])&&argv[i+1])check[numberOptions[argv[i]]]=Number(argv[++i]);
@@ -53,6 +56,7 @@ for(let i=0;i<argv.length;i++){
  else if(argv[i]==='--max-overhang'&&argv[i+1])printability.maxOverhangDeg=Number(argv[++i]);
  else if(argv[i]==='--max-bridge'&&argv[i+1])printability.maxBridgeMm=Number(argv[++i]);
  else if(argv[i]==='--bed'&&argv[i+1]){const [x,y,z]=argv[++i].split(',').map(Number);Object.assign(printability,{bedXMm:x,bedYMm:y,bedZMm:z});}
+ else if(argv[i]==='--all-overhangs')printability.allOverhangs=true;
  else if(argv[i]==='--references')interference.includeReferences=true;
  else if(argv[i]==='--min-volume'&&argv[i+1])interference.minVolumeMm3=Number(argv[++i]);
  else if(argv[i]==='--views'&&argv[i+1])render.views=argv[++i].split(',').map(v=>v.trim().toLowerCase());
@@ -138,19 +142,19 @@ try{
   result={revision:rendered.revision,images};
  }
  else if(verb==='stl'){
-  const exported=await host.call('cad_export_stl',{...(notes?{modificationNotes:notes}:{}),...(objectIds?{objectIds}:{})}),path=resolve(commands[0]);
+  const exported=await host.call('cad_export_stl',{...(notes?{modificationNotes:notes}:{}),...(nonCommercial?{nonCommercial:true}:{}),...(objectIds?{objectIds}:{})}),path=resolve(commands[0]);
   // An attributed export is the STL and its attribution JSON; both are written, side by side.
   const files=exported.files??[exported],written=[];
   for(const [index,file] of files.entries()){const bytes=Buffer.from(file.base64,'base64'),target=index?`${path}.attribution.json`:path;await writeFile(target,bytes);written.push({name:file.name,mime:file.mime,path:target,bytes:bytes.length});}
   result={...(exported.files?{format:exported.format,distribution:exported.distribution}:{}),files:written};
  }
  else if(verb==='3mf'){
-  const {base64,...rest}=await host.call('cad_export_3mf',{...(notes?{modificationNotes:notes}:{}),...(objectIds?{objectIds}:{})}),path=resolve(commands[0]),bytes=Buffer.from(base64,'base64');
+  const {base64,...rest}=await host.call('cad_export_3mf',{...(notes?{modificationNotes:notes}:{}),...(nonCommercial?{nonCommercial:true}:{}),...(objectIds?{objectIds}:{})}),path=resolve(commands[0]),bytes=Buffer.from(base64,'base64');
   await writeFile(path,bytes);result={...rest,path,bytes:bytes.length};
  }
  else if(verb==='dat'){
   // One LDraw part file; the JSON keeps its report.
-  const path=resolve(commands[0]),{base64,...rest}=await host.call('cad_export_ldraw',{title:basename(path).replace(/\.dat$/i,''),...ldrawHeader,...(objectIds?{objectIds}:{})}),bytes=Buffer.from(base64,'base64');
+  const path=resolve(commands[0]),{base64,...rest}=await host.call('cad_export_ldraw',{title:basename(path).replace(/\.dat$/i,''),...ldrawHeader,...(nonCommercial?{nonCommercial:true}:{}),...(objectIds?{objectIds}:{})}),bytes=Buffer.from(base64,'base64');
   await writeFile(path,bytes);result={...rest,path,bytes:bytes.length};
  }
  else if(verb==='obj'){
@@ -202,13 +206,13 @@ try{
   }
  }
  else if(verb==='import'){
-  // kernelCAD scripts (.kcad.ts/.kcad.js, CC0-1.0 or MIT) become editable code bodies through cad_import_kcad;
+  // kernelCAD scripts (.kcad.ts/.kcad.js; --non-commercial for -NC licences) become editable code bodies through cad_import_kcad;
   // layerling projects (.lyl, .skf) their objects through cad_import_lyl; LDraw models through cad_import_ldraw;
   // STEP or IGES (by the extension) exact bodies through cad_import_step or cad_import_iges (strict: all
   // bodies or none); STL, OBJ, PLY and 3MF mesh bodies through cad_import_mesh, an OBJ with the .mtl
   // file its mtllib names when that file is beside it.
   const path=resolve(commands[0]),iges=/\.(igs|iges)$/i.test(path),bytes=await readFile(path),{revision}=await host.call('cad_get_model');
-  if(/\.kcad\.(?:ts|js)$/i.test(path))result=await host.call('cad_import_kcad',{name:basename(path),source:bytes.toString('utf8'),expectedRevision:revision,...(dryRun?{preview:true}:{})});
+  if(/\.kcad\.(?:ts|js)$/i.test(path))result=await host.call('cad_import_kcad',{name:basename(path),source:bytes.toString('utf8'),expectedRevision:revision,...(dryRun?{preview:true}:{}),...(nonCommercial?{nonCommercial:true}:{})});
   else if(/\.(ldr|mpd|dat)$/i.test(path)){
    // An LDraw model with the sub-models beside it, packed as one MPD (cad_import_ldraw).
    if(bytes.length>16*1024*1024)throw new Error(t('The file exceeds the 16 MiB import limit.'));

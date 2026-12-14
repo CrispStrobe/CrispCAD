@@ -8,7 +8,7 @@ export const messages:Record<string,string>={
  'Usage: import step|iges|lyl|ldraw [file].':'Verwendung: import step|iges|lyl|ldraw [Datei].',
  'Usage: import ldraw [file] [--by-colour] [--online].':'Verwendung: import ldraw [Datei] [--by-colour] [--online].',
  'Usage: ldraw part <number> [--colour <code>] [--at X,Y,Z] [--solid] [--online].':'Verwendung: ldraw part <Nummer> [--colour <Code>] [--at X,Y,Z] [--solid] [--online].',
- 'Usage: export ldraw [all|"name"|id ...] [--title <text>] [--author <name>] [--license <text>] [--edge-angle <deg>] [--conditional] [--keep-origin].':'Verwendung: export ldraw [all|"Name"|ID ...] [--title <Text>] [--author <Name>] [--license <Text>] [--edge-angle <Grad>] [--conditional] [--keep-origin].',
+ 'Usage: export ldraw [all|"name"|id ...] [--title <text>] [--author <name>] [--license <text>] [--edge-angle <deg>] [--conditional] [--keep-origin] [--non-commercial].':'Verwendung: export ldraw [all|"Name"|ID ...] [--title <Text>] [--author <Name>] [--license <Text>] [--edge-angle <Grad>] [--conditional] [--keep-origin] [--non-commercial].',
  'import ldraw needs a host that can read files: use File › Import LDraw model in the editor, cad_import_ldraw over MCP, or the CLI.':'import ldraw braucht eine Umgebung, die Dateien lesen kann: Datei › LDraw-Modell importieren im Editor, cad_import_ldraw über MCP oder die CLI.',
  'This host has no LDraw support.':'Diese Umgebung unterstützt LDraw nicht.',
  'In the editor, type import ldraw and choose the file.':'Im Editor import ldraw eingeben und die Datei wählen.',

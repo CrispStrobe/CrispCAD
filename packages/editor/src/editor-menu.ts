@@ -61,8 +61,10 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('file',2,'import-lyl','Import layerling project…',{hint:'A layerling design (.lyl) with its shapes, groups, colours and imported meshes'}),
  entry('file',2,'import-ldraw','Import LDraw model…',{hint:'A model of LEGO-compatible parts (.ldr, .mpd, .dat) as mesh bodies with their colours and credits'}),
  entry('file',2,'ldraw-part','Insert LDraw part…',{hint:'A library part by number, such as 3001, as a reference to check fits against'}),
- entry('file',2,'import-kcad','Import kernelCAD script…',{hint:'A .kcad.ts or .kcad.js model (CC0-1.0 or MIT) as editable CAD Script parts'}),
+ entry('file',2,'import-kcad','Import kernelCAD script…',{hint:'A .kcad.ts or .kcad.js model as editable CAD Script parts, with its credits'}),
+ entry('file',2,'licences','Source and licence…',{requires:'hasBodies',hint:'Who made the parts you imported and under which licence; exports carry it'}),
  entry('file',3,'export','Export…',{requires:'canExport'}),
+ entry('file',4,'connect-agent','Connect to an agent…',{hint:'Let an agent on this computer work in this window over MCP; each edit is one Undo step'}),
  entry('file',3,'export-step','Export STEP (exact B-rep)…',{requires:'canExport',exact:true}),
  entry('file',3,'step-evidence','STEP evidence…',{exact:true}),
  entry('exact',0,'exact-feature','Fillet, chamfer or shell…',{requires:'oneBody',exact:true,short:'Fillet, chamfer, shell',hint:'Round, bevel or hollow a selected body exactly with the B-rep kernel'}),
@@ -136,6 +138,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('tools',0,'terminal','CAD terminal'),
  entry('tools',0,'command-palette','Command palette'),
  entry('tools',0,'code-workspace','Code workspace'),
+ entry('tools',0,'kcad-workspace','kernelCAD script workspace'),
  entry('tools',1,'upgrade-lofts','Upgrade lofts to ruled surfaces',{requires:'hasBodies'}),
 ].map(item=>Object.freeze(item)));
 

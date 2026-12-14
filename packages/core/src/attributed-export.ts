@@ -7,6 +7,8 @@ import {modelInputs,validateDocument} from './document.js';
 import type {CadDocument} from './document.js';
 import {t} from './i18n.js';
 import type {ModelProvenanceRecord} from './model-provenance.js';
+import {NonCommercialUseError,recordTerms} from './content-licence.js';
+import type {ExportTerms} from './content-licence.js';
 
 export type ExportFormat='stl'|'3mf'|'obj'|'step'|'ldraw';
 /** How a format carries recorded sources: `sidecar` beside the file, `embedded` in the package,
@@ -27,6 +29,8 @@ export interface ExportPolicy {
  readonly carrier:AttributionCarrier|null;
  /** The user must describe changes since insertion. */
  readonly notesRequired:boolean;
+ /** What the licences ask for; `nonCommercial` sources need the user's confirmation at every export. */
+ readonly terms:ExportTerms;
  /** Why this format is refused (translated), or undefined. */
  readonly refusal?:string;
 }
@@ -50,13 +54,14 @@ export function exportPolicy(input:CadDocument,format:ExportFormat,rootIds?:read
  const records=(document.version>=5?document.provenance?.records??[]:[]).filter(record=>used.has(record.id)),attributed=records.length>0,carrier=CARRIERS[format];
  const refusal=!attributed||carrier?undefined:format==='step'?t('Recorded library sources export as STL or 3MF with attribution; exact STEP export is not available for them yet.')
   :t('Recorded library sources export as STL or 3MF with attribution. OBJ attribution export is not supported.');
- return {format,rootIds:roots,attributed,records,nodes,carrier,notesRequired:attributed&&(carrier==='sidecar'||carrier==='embedded'),...(refusal?{refusal}:{})};
+ return {format,rootIds:roots,attributed,records,nodes,carrier,terms:recordTerms(records),notesRequired:attributed&&(carrier==='sidecar'||carrier==='embedded'),...(refusal?{refusal}:{})};
 }
 /** The gate every export passes: throws when the format cannot carry the recorded sources or the notes
  * are missing; returns the policy to export by. */
-export function attributedExport(document:CadDocument,format:ExportFormat,options:{rootIds?:readonly string[];modificationNotes?:unknown}={}):ExportPolicy{
+export function attributedExport(document:CadDocument,format:ExportFormat,options:{rootIds?:readonly string[];modificationNotes?:unknown;/** The user confirmed that this export is for non-commercial use. */nonCommercial?:boolean}={}):ExportPolicy{
  const policy=exportPolicy(document,format,options.rootIds);
  if(policy.refusal)throw new Error(policy.refusal);
+ if(policy.terms.nonCommercial.length&&!options.nonCommercial)throw new NonCommercialUseError(policy.terms.nonCommercial,'export');
  if(policy.notesRequired&&!validModificationNotes(options.modificationNotes))throw new Error(t('Describe changes since insertion accurately (modificationNotes), including when unchanged.'));
  return policy;
 }

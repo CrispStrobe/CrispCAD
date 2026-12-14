@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -295,4 +295,12 @@ try {
  assert.match(loadedSets[0].origin, /^vertex:outer:(?!p0)/, 'the outline point got a persistent identity');
  assert.ok(Math.abs(manifold.evaluate(v55).bodies.reduce((sum, body) => sum + body.volume, 0) - setsVolume) < 1e-6, 'dimension sets do not change the model');
  console.log('PASS: document version 55 (a part drawing sheet with an ordinate and a baseline dimension set) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+ // Document version 56 (declared licences): a body whose source the user recorded as non-commercial.
+ const licensed = createCadSession(v55);
+ licensed.recordLicence([licensed.state.document.roots[0]], { title: 'Borrowed bracket', author: 'Ada', sourceUrl: 'https://example.org/bracket', licence: licenceTerms('CC-BY-NC-4.0') });
+ assert.equal(DECLARED_LICENCE_DOCUMENT_VERSION, 56);
+ const v56 = await roundTrip(licensed, 56);
+ assert.deepEqual(v56.provenance.records.map(r => [r.asset.title, r.asset.licence.spdx, r.asset.licence.review]), [['Borrowed bracket', 'CC-BY-NC-4.0', 'declared']]);
+ assert.equal(exportTerms(v56).nonCommercial.length, 1, 'the loaded project still asks before a commercial export');
+ console.log('PASS: document version 56 (a declared non-commercial source) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }

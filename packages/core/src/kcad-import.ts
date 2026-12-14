@@ -4,6 +4,8 @@
 // content licence). Acorn parses JavaScript; no submitted code is executed.
 // TypeScript annotations must be stripped first (see scripts/convert-kcad.mjs).
 // Output is an evaluated snapshot: one CAD Script program per assembly part.
+import {assertLicenceForImport} from './content-licence.js';
+import type {LicenceTerms} from './content-licence.js';
 import {parse} from 'acorn';
 import {CAD_SCRIPT_REVISION,CadCodeError,CODE_LIMITS,compileCode} from './code.js';
 import type {CodeProgram} from './code.js';
@@ -38,10 +40,15 @@ class Returned {constructor(readonly value:Value){}}
 class Scope {readonly values=new Map<string,Value>();readonly constants=new Set<string>();constructor(readonly parent?:Scope){} find(key:string):Scope|undefined{return this.values.has(key)?this:this.parent?.find(key);}}
 
 export const KCAD_IMPORT_LIMITS=Object.freeze({sourceBytes:65536,steps:400000,loopIterations:1024,arrayItems:4096,callDepth:64,astNodes:40000,arcSegments:16,defaultSegments:48});
-/** Content licences accepted for import; anything else, including kernelCAD's implicit CC-BY-4.0 default, is refused. */
-export const KCAD_ACCEPTED_LICENSES=Object.freeze(['CC0-1.0','MIT']);
+export interface KernelCADUse {
+ /** The user wrote this script: with no licence in meta() it is theirs, not under kernelCAD's CC-BY-4.0 default. */
+ ownWork?:boolean;
+ /** The user confirmed non-commercial use (needed for -NC licences). */
+ nonCommercial?:boolean;
+}
 export interface KernelCADPart {name:string;color?:string;program:CodeProgram}
-export interface KernelCADImport {name?:string;title?:string;license:string;description?:string;parts:KernelCADPart[];skippedParts:{name:string;reason:string}[];warnings:string[];parameters:Record<string,number|string|boolean>}
+/** `license` is empty for the user's own script without one. */
+export interface KernelCADImport {name?:string;title?:string;license:string;terms?:LicenceTerms;author?:string;sourceUrl?:string;description?:string;parts:KernelCADPart[];skippedParts:{name:string;reason:string}[];warnings:string[];parameters:Record<string,number|string|boolean>}
 
 const fmt=(n:number)=>{const v=Math.abs(n)<1e-12?0:Number(n.toFixed(6));return String(Object.is(v,-0)?0:v);};
 const vec=(v:readonly number[])=>`[${v.map(fmt).join(', ')}]`;
@@ -49,7 +56,7 @@ const vec=(v:readonly number[])=>`[${v.map(fmt).join(', ')}]`;
  * would decide a tie of the closest pairing differently from the source's own numbers. */
 const exact=(n:number)=>String(Object.is(n,-0)?0:n);
 
-export function importKernelCAD(source:string,overrides:Record<string,number|string|boolean>={}):KernelCADImport{
+export function importKernelCAD(source:string,overrides:Record<string,number|string|boolean>={},use:KernelCADUse={}):KernelCADImport{
  if(typeof source!=='string')throw new CadCodeError(t('Expected source text'),0,'');
  let steps=0,depth=0,location=0;const warnings=new Set<string>();
  const fail:(message:string,node?:Ast,code?:string)=>never=(message,node,code='invalid-source')=>{throw new CadCodeError(message,node?.start??location,source,code);};
@@ -424,8 +431,8 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
   }finally{depth--;}
  }
  const result=block(tree.body,root);
- const license=typeof meta?.license==='string'?meta.license:'CC-BY-4.0';
- if(!KCAD_ACCEPTED_LICENSES.includes(license))fail(t`kernelCAD content licence ${license} is not accepted; only CC0-1.0 and MIT models can be imported`,undefined,'licence');
+ const license=typeof meta?.license==='string'?meta.license:use.ownWork?'':'CC-BY-4.0',said=(v:Value)=>typeof v==='string'&&v.trim()?v:undefined;
+ const terms=license?assertLicenceForImport(license,said(meta?.title)??said(meta?.name)??t('kernelCAD script'),use):undefined;
  const returned=result instanceof Returned?result.value:undefined;
  const parts=returned instanceof Assembly?returned.parts:returned instanceof Shape?[{name:typeof meta?.name==='string'?meta.name:'model',shape:returned}]:fail(t('kernelCAD source must return a shape or an assembly model'));
  const out:KernelCADPart[]=[],skippedParts:{name:string;reason:string}[]=[];
@@ -433,5 +440,5 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
  for(const part of parts){const program:CodeProgram={version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:`return ${part.shape.source};`};try{if(!compileCode(program).usesLoft)program.version=1;out.push({name:part.name,...(part.shape.color?{color:part.shape.color}:{}),program});}catch(error){skippedParts.push({name:part.name,reason:error instanceof Error?error.message:String(error)});}}
  if(!out.length)fail(t('No kernelCAD part fits the CAD Script limits'),undefined,'resource-limit');
  const text=(v:Value)=>typeof v==='string'?v:undefined;
- return {...(text(meta?.name)?{name:text(meta?.name)}:{}),...(text(meta?.title)?{title:text(meta?.title)}:{}),...(text(meta?.description)?{description:text(meta?.description)}:{}),license,parts:out,skippedParts,warnings:[...warnings],parameters:{...parameters}};
+ return {...(text(meta?.name)?{name:text(meta?.name)}:{}),...(text(meta?.title)?{title:text(meta?.title)}:{}),...(text(meta?.description)?{description:text(meta?.description)}:{}),license:terms?.id??'',...(terms?{terms}:{}),...(said(meta?.author)?{author:said(meta?.author)}:{}),...(/^https:\/\/\S+$/.test(said(meta?.source)??'')?{sourceUrl:said(meta?.source)}:{}),parts:out,skippedParts,warnings:[...warnings],parameters:{...parameters}};
 }

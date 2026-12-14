@@ -10,15 +10,16 @@ import {t} from './i18n.js';
 import type {CadSession} from './session.js';
 import type {CadDocument} from './document.js';
 import {commandTokens} from './command-arguments.js';
+import {assertLicenceForImport,exportTerms,recordedSources} from './content-licence.js';
 import type {CommandToken} from './command-arguments.js';
 import {evaluateMirror,evaluatePattern,evaluateRevolution,FeatureEvaluationError} from './features.js';
 import type {FeatureScalar,PatternSettings,SketchPlane} from './features.js';
-import {evaluateParameters} from './parameters.js';
+import {codeParameter,drivenProperties,evaluateParameters,propertyValue} from './parameters.js';
 import type {ParameterUnit,ParametricDesign} from './parameters.js';
 import {physicsMaterials} from './simulation.js';
 import type {ExplodeBodyBounds} from './assembly.js';
 
-export const EDIT_COMMANDS=['union','subtract','intersect','delete','duplicate','drop','mirror','pattern','revolve','rename','color','material','param'] as const;
+export const EDIT_COMMANDS=['union','subtract','intersect','delete','duplicate','drop','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
 export type EditCommandName=typeof EDIT_COMMANDS[number];
 /** Body bounds in world millimetres, for `drop` (the assembly host's `bounds`). */
 export interface EditHost {bounds(doc:CadDocument,signal?:AbortSignal):Promise<ExplodeBodyBounds[]>}
@@ -47,6 +48,13 @@ function scalar(token:CommandToken|undefined,usage:string):FeatureScalar{
 /** Runs a feature evaluation on a trial node so a bad value fails before the commit, as the dialog's preview does. */
 function check(evaluate:()=>unknown){try{evaluate();}catch(error){throw new Error(error instanceof FeatureEvaluationError?error.diagnostic.message:error instanceof Error?error.message:String(error));}}
 
+/** Every recorded source with the bodies that use it, then what the licences ask for. */
+export function formatLicences(doc:CadDocument):string{
+ const records=recordedSources(doc,doc.roots);
+ if(!records.length)return t('No sources are recorded. Bodies you import without one need a look at their licence.');
+ const terms=exportTerms(doc,doc.roots);
+ return [...records.map(r=>t`${r.asset.title} · ${r.asset.licence.spdx} · ${r.asset.author} (used by ${doc.roots.filter(id=>recordedSources(doc,[id]).some(x=>x.id===r.id)).map(id=>doc.nodes[id].name).join(', ')})`),...terms.obligations,...terms.conflicts].join('\n');
+}
 function bodyId(doc:CadDocument,value:string):string{
  if(doc.roots.includes(value))return value;
  const matches=doc.roots.filter(id=>doc.nodes[id].name===value);
@@ -179,6 +187,26 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
    return t`Renamed ${before} to ${next}.`;
   }};
  }
+ if(name==='licence'){
+  const usage=t('Usage: licence [list], or licence [all|"name"|id ...] <licence|none> [--title <text>] [--author <name>] [--source <https address>].');
+  if(!tokens.length||tokens.length===1&&isWord(tokens[0],'list'))return {invocation:'licence list',edits:false,run:target=>formatLicences(target.state.document)};
+  const found=new Map<string,string>(),rest:CommandToken[]=[];
+  for(let i=0;i<tokens.length;i++){
+   const key=tokens[i].quoted?'':tokens[i].value.toLowerCase();
+   if(!key.startsWith('--')){rest.push(tokens[i]);continue;}
+   if(!['--title','--author','--source'].includes(key)||found.has(key)||!tokens[i+1])throw new Error(usage);
+   found.set(key,tokens[++i].value.trim());
+  }
+  const last=rest.at(-1);if(!last)throw new Error(usage);
+  const ids=bodiesFrom(session,rest.slice(0,-1));
+  if(isWord(last,'none'))return {invocation:invocationOf('licence',[...ids.map(quote),'none']),edits:true,run:target=>target.clearRecordedLicence(ids)?t`Removed the recorded licence of ${names(doc,ids)}.`:t('These bodies have no licence you recorded.')};
+  const title=found.get('--title')||doc.nodes[ids[0]].name,terms=assertLicenceForImport(last.value,title,{nonCommercial:true});
+  const source={title,licence:terms,...(found.get('--author')?{author:found.get('--author')}:{}),...(found.get('--source')?{sourceUrl:found.get('--source')}:{})};
+  return {invocation:invocationOf('licence',[...ids.map(quote),quote(terms.id),...[...found].flatMap(([key,value])=>[key,JSON.stringify(value)])]),edits:true,run(target){
+   target.recordLicence(ids,source);
+   return [t`${names(target.state.document,ids)}: ${terms.id}.`,...exportTerms(target.state.document,ids).obligations].join('\n');
+  }};
+ }
  if(name==='color'){
   // Each body is one inspector edit, as when its colour swatch changes.
   const usage=t('Usage: color [all|"name"|id ...] <#rrggbb>.'),last=tokens.at(-1);
@@ -200,13 +228,25 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
   }};
  }
  // param: list, set or delete a named parameter (the Parameters panel's table, one row at a time).
- const usage=t('Usage: param [<name> <expression> [mm|deg|scalar] | delete <name>].'),design=doc.parametric;
+ const usage=t('Usage: param [<name> <expression> [mm|deg|scalar] | delete <name> | drive <body> <property> <expression> | release <body> <property>].'),design=doc.parametric;
  if(!tokens.length)return {invocation:'param',edits:false,run(){
   if(!design||!Object.keys(design.parameters).length)return t('The model has no named parameters.');
   const values=evaluateParameters(design);
   return Object.entries(design.parameters).map(([key,p])=>`${key} = ${p.expression}  (${Number(values[key].value.toPrecision(12))}${p.unit==='scalar'?'':' '+p.unit})`).join('\n');
  }};
  const next:ParametricDesign=design?structuredClone(design):{version:1,parameters:Object.create(null),bindings:[]};
+ if(isWord(tokens[0],'drive','release')&&tokens.length===(isWord(tokens[0],'drive')?4:3)){
+  // One driving expression per property: a dimension, a position, or a parameter of a script.
+  const drive=isWord(tokens[0],'drive'),id=bodyId(doc,tokens[1].value),node=doc.nodes[id],known=drivenProperties(node),wanted=tokens[2].value;
+  const property=known.find(p=>p===wanted)??known.find(p=>codeParameter(p)===wanted);
+  if(!property)throw new Error(t`${node.name} has no property ${wanted}. Available: ${known.map(p=>codeParameter(p)??p).join(', ')}`);
+  const index=next.bindings.findIndex(b=>b.nodeId===id&&b.property===property);if(index>=0)next.bindings.splice(index,1);else if(!drive)throw new Error(t`${wanted} of ${node.name} is not driven.`);
+  if(drive)next.bindings.push({nodeId:id,property,expression:tokens[3].value.trim()});
+  return {invocation:invocationOf('param',[drive?'drive':'release',quote(id),quote(codeParameter(property)??property),...(drive?[quote(tokens[3].value.trim())]:[])]),edits:true,run(target){
+   target.setParametric(next);
+   return drive?t`${wanted} of ${node.name} = ${tokens[3].value.trim()} (${String(Number(propertyValue(target.state.document.nodes[id],property).toPrecision(12)))}).`:t`${wanted} of ${node.name} keeps its value and is free again.`;
+  }};
+ }
  let key:string,invocation:string;
  if(isWord(tokens[0],'delete')&&tokens.length===2){
   key=tokens[1].value;

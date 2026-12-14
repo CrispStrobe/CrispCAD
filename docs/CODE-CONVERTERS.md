@@ -734,8 +734,8 @@ colour. `scripts/convert-kcad.mjs <file|dir> [--out dir] [--report r.json]
 [--evaluate]` strips TypeScript annotations with the TypeScript compiler (a
 development dependency) and converts files or whole catalog folders.
 
-Licence gate: only models whose `meta()` declares `CC0-1.0` or `MIT` are converted;
-kernelCAD's implicit default (CC-BY-4.0) and every other licence are refused. The
+Licence policy since 2026-12-14: the licence in `meta()` (kernelCAD's default CC-BY-4.0 when it names
+none) is kept with the parts, see [LICENCES.md](LICENCES.md). Until then only CC0-1.0 and MIT were accepted. The
 generated `.cad` files record the source path, SHA-256 and licence.
 
 Supported: `box` (corner-anchored unless centred; a negative size spans [size, 0] as in
@@ -819,10 +819,9 @@ that rounding to 1e-6 mm would decide differently are written with every digit. 
 the macOS menus) reads a `.kcad.ts` or `.kcad.js` file of at most 64 KiB and inserts its parts as
 coloured, editable code bodies in one undoable step. `crispcad import <project.bcad> <model.kcad.ts>`
 and the MCP tool `cad_import_kcad` do the same after checking that every part builds a solid;
-`cad_convert_code` accepts inputFormat `kcad` read-only ([MCP.md](MCP.md)). The licence gate is
-unchanged (CC0-1.0 or MIT in `meta()`). A local file has no source URL to record as a provenance
-asset, so each program starts with a comment naming the file, its SHA-256, the licence and any
-parameter values; no persisted field is added. Catalog models inserted from the model library carry
+`cad_convert_code` accepts inputFormat `kcad` read-only ([MCP.md](MCP.md)). Each program starts with a comment naming
+the file, its SHA-256, the licence and any parameter values. A licence that asks for credit also becomes a
+provenance record of the parts (document version 56, [LICENCES.md](LICENCES.md)), so exports carry it. Catalog models inserted from the model library carry
 a full provenance record ([MODEL-LIBRARY.md](MODEL-LIBRARY.md#kernel-lab-catalog)).
 
 **Type stripping without the TypeScript compiler.** `stripKcadTypes` (`packages/core/src/kcad-strip-types.ts`)

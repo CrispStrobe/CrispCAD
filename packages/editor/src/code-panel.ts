@@ -9,7 +9,7 @@ import {codeWorkspaceStyle} from './code-workspace-style.js';
 const el=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
 const sameProgram=(a:CodeProgram|undefined,b:CodeProgram|undefined)=>JSON.stringify(a)===JSON.stringify(b);
 let nextPanelId=0;
-export function mountCodePanel(parent:HTMLElement,session:CadSession,evaluate:(doc:CadDocument)=>Promise<GeometryResult>,after:()=>Promise<unknown>,onExport?:(file:{name:string;bytes:Uint8Array;mime:string})=>void|Promise<void>,onModelSource?:()=>void,options:{workspaceStorage?:CodeWorkspaceStorage}={}){
+export function mountCodePanel(parent:HTMLElement,session:CadSession,evaluate:(doc:CadDocument)=>Promise<GeometryResult>,after:()=>Promise<unknown>,onExport?:(file:{name:string;bytes:Uint8Array;mime:string})=>void|Promise<void>,onModelSource?:()=>void,options:{workspaceStorage?:CodeWorkspaceStorage;/** Switches the workspace to kernelCAD scripts. */openKernelCad?:()=>void}={}){
  const panelId=++nextPanelId;
  const dialog=el('dialog'),style=el('style');style.textContent=codeWorkspaceStyle;
  dialog.className='code-dialog';dialog.setAttribute('aria-label',t('Code object'));parent.append(style,dialog);
@@ -44,6 +44,11 @@ export function mountCodePanel(parent:HTMLElement,session:CadSession,evaluate:(d
   dialog.replaceChildren();
   const header=el('header'),heading=el('h2',t(workspace?'CAD code workspace':id?'Edit code object':'Code an object')),close=el('button',t('Close code'));
   close.onclick=()=>hide();header.append(heading);
+  if(workspace&&options.openKernelCad){
+   const language=el('select');language.setAttribute('aria-label',t('Language'));
+   for(const [value,label] of [['cadcode','CAD Script'],['kcad','kernelCAD']]){const option=el('option',label);option.value=value;language.append(option);}
+   language.onchange=()=>{if(language.value!=='kcad')return;hide(false);options.openKernelCad!();};header.append(language);
+  }
   if(workspace){const create=el('button',t('New code draft'));create.onclick=()=>show(undefined,true,true);header.append(create);}
   let linked:HTMLButtonElement|undefined;
   if(onModelSource){linked=el('button',t(id?'Apply & show model source':'Create & show model source'));linked.onclick=async()=>{if(await build(true)){hide();onModelSource();}};header.append(linked);}

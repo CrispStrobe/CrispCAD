@@ -83,7 +83,7 @@ export {spurGearPolygon,internalSpurGearPolygon,SPUR_GEAR_MAX_TEETH} from './gea
 export {spurGearOutline,internalSpurGearBoreOutline,spurGearRadii,assertPlanetaryToothCompatibility,SpurGearProfileError} from './gears/spurGear.js';
 export type {SpurGearProfileOptions,SpurGearOutline,SpurGearRadii} from './gears/spurGear.js';
 export {externalCenterDistanceMm,externalSpeedRatio,meshAlignDeg,pitchRadiusMm,tipRadiusMm} from './gears/spurGearPairMath.js';
-export {importKernelCAD,KCAD_IMPORT_LIMITS,KCAD_ACCEPTED_LICENSES} from './kcad-import.js';
+export {importKernelCAD,KCAD_IMPORT_LIMITS} from './kcad-import.js';
 export type {KernelCADImport,KernelCADPart} from './kcad-import.js';
 export {KCAD_CATALOG_FORMAT,KCAD_CATALOG_KIT_FORMAT,KCAD_CATALOG_REPOSITORY,KCAD_CATALOG_TILE,KCAD_CATALOG_LIMITS,decodeKcadCatalogFile,validateKcadCatalog,validateKcadCatalogKit,readKcadCatalog,readKcadCatalogKit,verifyKcadCatalogSprite,searchKcadCatalog,kcadParameterValues,convertKcadCatalogEntry,kcadCatalogAsset} from './kcad-catalog.js';
 export {kernelCADFragment,importKernelCADFile,isKernelCADFileName} from './kcad-file.js';
@@ -104,6 +104,8 @@ export {parseExactCommand,resolveExactTargets,formatExactResult,STEP_MIME,parseF
 export type {ExactOperation,ExactCommandRequest,ExactCommandResult,ExactCommandHost,ExactCommandFile,ExactCommandOutput,ExactKernelReport,ExactBodyMeasureReport,ExactTiming,ExactProgress,ExactFeatureDisplayReport,ExactBodyEdge,ExactBodyEdgesReport,ParsedExactFeatureCommand,ExactEditOutput,ImportedExactBodyReport} from './exact-commands.js';
 export {MANUFACTURING_CHECK_VERSION,MANUFACTURING_PROCESSES,APPROACH_AXES,DEFAULT_MANUFACTURING_SETTINGS,resolveManufacturingSettings,parseManufacturingCommand,formatManufacturingReport,manufacturingVerdict,processLabel} from './manufacturing.js';
 export type {ManufacturingProcess,EdgeBreakRule,ApproachAxis,ManufacturingSettings,ManufacturingMark,ManufacturingFinding,ManufacturingStatus,ManufacturingGeometry,ManufacturingCheck,ManufacturingBodyReport,ManufacturingReport,ManufacturingHost} from './manufacturing.js';
+export {licenceTerms,assertLicenceForImport,declaredRecord,recordedSources,exportTerms,recordTerms,NonCommercialUseError,DECLARED_LICENCE_DOCUMENT_VERSION,DECLARED_CONTENT_LICENCES} from './content-licence.js';
+export type {LicenceTerms,LicencedSource,ExportTerms} from './content-licence.js';
 export {parseLdrawCommand,runLdrawCommand,insertLdraw,LDRAW_MODEL_LABEL,LDRAW_PART_LABEL} from './ldraw-commands.js';
 export type {LdrawCommand,LdrawCommandResult,LdrawExportRequest,LdrawHost,LdrawModelRequest,LdrawPartRequest,LdrawRead} from './ldraw-commands.js';
 export {attributedExport,exportPolicy,isPrintableRoot,validModificationNotes} from './attributed-export.js';

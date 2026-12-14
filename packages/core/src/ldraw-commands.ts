@@ -23,6 +23,8 @@ export interface LdrawPartRequest {
 export interface LdrawModelRequest {readonly split?:'part'|'colour';readonly online?:boolean}
 export interface LdrawExportRequest {
  readonly title?:string;readonly author?:string;readonly license?:string;
+ /** The user confirmed non-commercial use (needed for -NC sources). */
+ readonly nonCommercial?:boolean;
  readonly edgeAngle?:number;readonly conditionalLines?:boolean;readonly keepOrigin?:boolean;
 }
 export interface LdrawRead {readonly fragment:CadDocument;readonly output:string}
@@ -56,7 +58,7 @@ function splitOptions(tail:string,flags:readonly string[],valued:readonly string
 }
 const partUsage=()=>t('Usage: ldraw part <number> [--colour <code>] [--at X,Y,Z] [--solid] [--online].');
 const importUsage=()=>t('Usage: import ldraw [file] [--by-colour] [--online].');
-const exportUsage=()=>t('Usage: export ldraw [all|"name"|id ...] [--title <text>] [--author <name>] [--license <text>] [--edge-angle <deg>] [--conditional] [--keep-origin].');
+const exportUsage=()=>t('Usage: export ldraw [all|"name"|id ...] [--title <text>] [--author <name>] [--license <text>] [--edge-angle <deg>] [--conditional] [--keep-origin] [--non-commercial].');
 
 /** The LDraw command in a line, or undefined when `import` or `export` name another format. */
 export function parseLdrawCommand(session:CadSession,name:string,tail:string):LdrawCommand|undefined{
@@ -77,11 +79,11 @@ export function parseLdrawCommand(session:CadSession,name:string,tail:string):Ld
   return {kind:'model',...(files[0]?{file:files[0].value}:{}),request,invocation:`import ldraw${files[0]?' '+quote(files[0].value):''}${request.split?' --by-colour':''}${request.online?' --online':''}`};
  }
  if(name==='export'){
-  const {found,rest}=splitOptions(tail.slice(first.end),['--conditional','--keep-origin'],['--title','--author','--license','--edge-angle'],exportUsage),bodies=resolveExactTargets(session,rest);
+  const {found,rest}=splitOptions(tail.slice(first.end),['--conditional','--keep-origin','--non-commercial'],['--title','--author','--license','--edge-angle'],exportUsage),bodies=resolveExactTargets(session,rest);
   const angle=found.get('--edge-angle'),text=(key:string)=>found.get(key);
   const request:LdrawExportRequest={...(text('--title')!==undefined?{title:text('--title')}:{}),...(text('--author')!==undefined?{author:text('--author')}:{}),...(text('--license')!==undefined?{license:text('--license')}:{}),
-   ...(angle!==undefined?{edgeAngle:commandNumber(angle)}:{}),...(found.has('--conditional')?{conditionalLines:true}:{}),...(found.has('--keep-origin')?{keepOrigin:true}:{})};
-  const options=[...found].map(([key,value])=>value===''&&['--conditional','--keep-origin'].includes(key)?key:`${key} ${quote(value)}`).join(' ');
+   ...(angle!==undefined?{edgeAngle:commandNumber(angle)}:{}),...(found.has('--conditional')?{conditionalLines:true}:{}),...(found.has('--keep-origin')?{keepOrigin:true}:{}),...(found.has('--non-commercial')?{nonCommercial:true}:{})};
+  const options=[...found].map(([key,value])=>value===''&&['--conditional','--keep-origin','--non-commercial'].includes(key)?key:`${key} ${quote(value)}`).join(' ');
   return {kind:'export',bodies,request,invocation:`export ldraw ${bodies.length?bodies.map(quote).join(' '):'all'}${options?' '+options:''}`};
  }
  return undefined;

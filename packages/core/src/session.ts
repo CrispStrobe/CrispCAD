@@ -10,6 +10,8 @@ import type {SimulationSettings} from './simulation.js';
 import {generateModelSource,compileModelSource,updateModelSource,sameModelValue} from './model-source.js';
 import {t} from './i18n.js';
 import type {ModelProvenanceRecord} from './model-provenance.js';
+import {declaredRecord,DECLARED_LICENCE_DOCUMENT_VERSION} from './content-licence.js';
+import type {LicencedSource} from './content-licence.js';
 import {assertProvenanceUpgrade,pruneModelProvenance} from './model-provenance.js';
 import {pruneAssemblyReferences,constructionInputs,isCube,constrainCubeEdit,constrainCubeTransform, checkDocument, createDocument, freezeDocument, identityTransform, newId, parseDocument, pruneDocument, serializeDocument, validateDocument } from './document.js';
 import type { CadDocument, Primitive, SolidNode, Transform, Vec3 } from './document.js';
@@ -20,7 +22,7 @@ import type {KernelIdentity} from './session-commands.js';
 import type {SessionCommand,SessionCommandRecord} from './session-commands.js';
 import type {CadJoint} from './physics.js';
 import { defaultPartPhysics, allocateMotorPort, pruneGearMeshes } from './physics.js';
-import { applyParametricBindings, assertDrivenEdit } from './parameters.js';
+import {CODE_BINDING_DOCUMENT_VERSION,codeParameter, applyParametricBindings, assertDrivenEdit } from './parameters.js';
 import type {CodeProgram} from './code.js';
 import {hasTriangulatedLofts,normalizeCodeRevisions} from './code-revision.js';
 import {checkSketchCollection,closePathProfile,evaluateSketch,featureValue,isSketchFeature} from './features.js';
@@ -335,6 +337,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
   function editParameters(design:ParametricDesign,profiles:ReadonlyMap<string,SketchProfile>=new Map()){
     commit('Edit parameters',draft=>{
       if(draft.version===1)draft.version=2;
+      if(draft.version<CODE_BINDING_DOCUMENT_VERSION&&design.bindings.some(b=>codeParameter(b.property)!==undefined)){assertProvenanceUpgrade(draft);draft.version=CODE_BINDING_DOCUMENT_VERSION;}
       draft.parametric=structuredClone(design);
       for(const [id,profile] of profiles)editSketch(draft,id,{profile});
     });
@@ -751,7 +754,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       });
     },
     addCode(program:CodeProgram,name='Code object',options:{position?:Vec3}={}){const id=newId();commit('Add code object',d=>{d.version=Math.max(d.version,4) as CadDocument['version'];d.nodes[id]={id,kind:'code',program:structuredClone(program),name:uniqueObjectName(name,new Set(d.roots.map(key=>d.nodes[key].name))),color:'#76b7ce',transform:{...identityTransform(),position:options.position??[0,0,0]}};d.roots.push(id);return [id];});return id;},
-    updateCode(id:string,program:CodeProgram){commit('Edit code object',d=>{const node=d.nodes[id];if(node?.kind!=='code')throw new Error(t('Select a code object'));guardConstructionEdit(d,id);const next={...node,program:structuredClone(program)};if(next.physics&&!sameModelValue(node.program,program)){next.physics={...next.physics};delete next.physics.collisionAssembly;}d.nodes[id]=next;});},
+    updateCode(id:string,program:CodeProgram){commit('Edit code object',d=>{const node=d.nodes[id];if(node?.kind!=='code')throw new Error(t('Select a code object'));guardConstructionEdit(d,id);const next={...node,program:structuredClone(program)};assertDrivenEdit(d,next);if(next.physics&&!sameModelValue(node.program,program)){next.physics={...next.physics};delete next.physics.collisionAssembly;}d.nodes[id]=next;});},
     /** Rebuild the revision-1 (triangulated) lofts of these code objects, or of every code object,
      * as ruled surfaces (CAD Script revision 2): one Undo step that changes their geometry. */
     upgradeLofts(ids?:readonly string[]){
@@ -969,10 +972,34 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       commit('Recompute exact features',d=>{for(const {id,display} of displays)attachExactDisplay(d,id,display);});
     },
     fragment(ids:readonly string[]=selection){return selectionFragment(document,ids);},
-    insert(fragment: CadDocument, offset: [number, number, number] = [0, 0, 0],options:{mergeParameters?:boolean;label?:string;keepSuppressed?:boolean}={}) {
+    insert(fragment: CadDocument, offset: [number, number, number] = [0, 0, 0],options:{mergeParameters?:boolean;label?:string;keepSuppressed?:boolean;/** Top-level bodies this fragment takes the place of, in the same Undo step. */replace?:readonly string[]}={}) {
       const source = validateDocument(fragment);
       if(source.parametric&&!options.mergeParameters)throw new Error(t('Enable parameter namespace merging when inserting a parametric model'));
-      commit(options.label??'Add shape', d => insertFragment(d,source,root=>{root.transform.position = root.transform.position.map((v, i) => v + offset[i]) as [number, number, number];},options.mergeParameters?offset:undefined,options.keepSuppressed));
+      const replace=options.replace??[];
+      commit(options.label??'Add shape', d => {if(replace.length){if(replace.some(id=>!d.roots.includes(id)))throw new Error(t('Select a top-level body'));d.roots=d.roots.filter(id=>!replace.includes(id));if(d.joints)d.joints=pruneGearMeshes(d.joints.filter(j=>d.roots.includes(j.bodyA)&&d.roots.includes(j.bodyB)));pruneDocument(d);}return insertFragment(d,source,root=>{root.transform.position = root.transform.position.map((v, i) => v + offset[i]) as [number, number, number];},options.mergeParameters?offset:undefined,options.keepSuppressed);});
+    },
+    /** Records where bodies come from and under which licence (document version 56). Exports carry it. */
+    recordLicence(ids:readonly string[],source:LicencedSource){
+      if(!ids.length||ids.some(id=>!document.roots.includes(id)))throw new Error(t('Select top-level bodies, or name them'));
+      commit('Record source and licence',d=>{
+        assertProvenanceUpgrade(d);d.version=Math.max(DECLARED_LICENCE_DOCUMENT_VERSION,d.version) as CadDocument['version'];
+        const content=new TextEncoder().encode(JSON.stringify(ids.map(id=>document.nodes[id])));
+        const record=declaredRecord(source,{bytes:content,format:'crispcad-body'},'Recorded for the body as it was in CrispCAD at this time');
+        d.provenance={version:1,records:[...(d.provenance?.records??[]).map(r=>structuredClone(r)),record]};
+        for(const id of ids)d.nodes[id]={...d.nodes[id],provenance:[...(d.nodes[id].provenance??[]),record.id]} as SolidNode;
+        return [...ids];
+      });
+    },
+    /** Takes back licences the user recorded. Records from a library or an imported file stay. */
+    clearRecordedLicence(ids:readonly string[]):number{
+      const own=new Set((document.version>=5?document.provenance?.records??[]:[]).filter(r=>r.asset.licence.review==='declared'&&r.selectedFile.format==='crispcad-body').map(r=>r.id));
+      const affected=ids.filter(id=>document.nodes[id]?.provenance?.some(ref=>own.has(ref)));
+      if(affected.length)commit('Remove recorded licence',d=>{
+        for(const id of affected){const {provenance,...node}=d.nodes[id],kept=provenance!.filter(ref=>!own.has(ref));d.nodes[id]={...node,...(kept.length?{provenance:kept}:{})} as SolidNode;}
+        pruneModelProvenance(d);if(!d.provenance?.records.length)delete d.provenance;
+        return [...ids];
+      });
+      return affected.length;
     },
     /** Standard parts (fasteners.ts) placed by world transforms, in one Undo step. Each fragment
      * root gets `transform` composed with its own. Returns the new root ids. */
@@ -1099,6 +1126,11 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     detachJoints(ids: readonly string[] = selection) { commit('Detach joints',d=>{if(d.joints)d.joints=pruneGearMeshes(d.joints.filter(j=>!ids.includes(j.bodyA)&&!ids.includes(j.bodyB)));}); },
     undo() { const prev = undo.pop(); if (!prev) return; const undone=label;redo.push(snapshot()); ({ document, selection, label } = prev); revision++;emitCommand({version:1,kind:'undo'},`Undo: ${undone}`); emit(); },
     redo() { const next = redo.pop(); if (!next) return; undo.push(snapshot()); ({ document, selection, label } = next); revision++;emitCommand({version:1,kind:'redo'},`Redo: ${label}`); emit(); },
+    /** Takes another state of this project (from a connected agent) as one Undo step. */
+    replaceDocument(next:CadDocument,label:string){
+      const target=validateDocument(next);if(target.id!==document.id)throw new Error(t('The change belongs to another project.'));
+      commit(label,d=>{const draft=d as unknown as Record<string,unknown>;for(const key of Object.keys(draft))delete draft[key];Object.assign(draft,structuredClone(target));return selection.filter(id=>target.roots.includes(id));});
+    },
     load(next: CadDocument | string) {
       const validated = freezeDocument(typeof next === 'string' ? parseDocument(next) : validateDocument(next));
       document = validated;liveModelSource=false; selection = []; undo.length = 0; redo.length = 0; label = 'Opened'; revision++; emit();

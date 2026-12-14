@@ -117,7 +117,7 @@ export function checkMeshTopology(mesh: { vertices: ArrayLike<number>; triangles
   return { watertight: openEdges === 0 && nonManifoldEdges === 0 && degenerateTriangles === 0, openEdges, nonManifoldEdges, degenerateTriangles };
 }
 
-function summarize(result: FdmOrientationResult): PrintOrientationSummary {
+function summarize(result: FdmOrientationResult, limit = MAX_REPORTED_OVERHANGS): PrintOrientationSummary {
   return {
     ...(result.label !== undefined ? { label: result.label } : {}),
     buildDirection: result.buildDirection,
@@ -127,8 +127,8 @@ function summarize(result: FdmOrientationResult): PrintOrientationSummary {
     unsupportedAreaMm2: result.unsupportedAreaMm2,
     overhangRegions: result.overhangs.length,
     unsupportedRegions: result.overhangs.filter(o => o.status === 'unsupported').length,
-    overhangsOmitted: Math.max(0, result.overhangs.length - MAX_REPORTED_OVERHANGS),
-    overhangs: [...result.overhangs].sort((a, b) => OVERHANG_PRIORITY[a.status] - OVERHANG_PRIORITY[b.status] || b.areaMm2 - a.areaMm2).slice(0, MAX_REPORTED_OVERHANGS).map(({ status, areaMm2, maxOverhangDeg, spanMm, reachMm, bboxMin, bboxMax }) => ({ status, areaMm2, maxOverhangDeg, ...(spanMm !== undefined ? { spanMm } : {}), ...(reachMm !== undefined && Number.isFinite(reachMm) ? { reachMm } : {}), bboxMin, bboxMax })),
+    overhangsOmitted: Math.max(0, result.overhangs.length - limit),
+    overhangs: [...result.overhangs].sort((a, b) => OVERHANG_PRIORITY[a.status] - OVERHANG_PRIORITY[b.status] || b.areaMm2 - a.areaMm2).slice(0, limit).map(({ status, areaMm2, maxOverhangDeg, spanMm, reachMm, bboxMin, bboxMax }) => ({ status, areaMm2, maxOverhangDeg, ...(spanMm !== undefined ? { spanMm } : {}), ...(reachMm !== undefined && Number.isFinite(reachMm) ? { reachMm } : {}), bboxMin, bboxMax })),
     bedContactMm2: result.bedContact.areaMm2,
     bedContactLow: result.bedContactLow,
     tipRisk: result.tipRisk,
@@ -145,7 +145,7 @@ function validSettings(input: Partial<PrintabilitySettings>): PrintabilitySettin
 
 /** Screen evaluated solid bodies for FDM printing: watertightness, sampled
  *  minimum wall thickness, overhangs/bridges and the six axis orientations. */
-export function checkPrintability(bodies: readonly BodyMesh[], options: Partial<PrintabilitySettings> = {}): PrintabilityReport {
+export function checkPrintability(bodies: readonly BodyMesh[], { allOverhangs, ...options }: Partial<PrintabilitySettings> & { /** List every steep region (up to 1000 per orientation) instead of the first ten. */ allOverhangs?: boolean } = {}): PrintabilityReport {
   const settings = validSettings(options);
   const solids = bodies.filter(b => !b.reference && !b.hole && b.indices.length > 0);
   const total = solids.reduce((n, b) => n + b.indices.length / 3, 0);
@@ -162,7 +162,7 @@ export function checkPrintability(bodies: readonly BodyMesh[], options: Partial<
     else {
       const triCount = mesh.triangles.length / 3;
       const prep = prepareFdmMesh({ vertices: mesh.vertices, triangles: mesh.triangles, faceOfTri: Array.from({ length: triCount }, (_, i) => i), faceRefs: [] });
-      const ranked = rankOrientations(prep, settings).map(summarize);
+      const ranked = rankOrientations(prep, settings).map(result => summarize(result, allOverhangs ? 1000 : MAX_REPORTED_OVERHANGS));
       report.orientations = ranked;
       report.current = ranked.find(r => r.label === '+z');
       const best = ranked[0];

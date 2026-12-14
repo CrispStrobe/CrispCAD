@@ -1,10 +1,10 @@
 import { t } from '@brickwright/cad-core';
 // SPDX-License-Identifier: BSD-3-Clause
-import {drivenProperties, evaluateParameters, designGraph} from '@brickwright/cad-core';
+import {codeParameter, drivenProperties, evaluateParameters, designGraph} from '@brickwright/cad-core';
 import type {CadSession, DrivenProperty, NamedParameter, ParameterUnit, ParametricDesign} from '@brickwright/cad-core';
 import {solveOutlinePoints} from './outline-constraint-solve.js';
 
-export const propertyLabels: Record<DrivenProperty,string> = {
+export const propertyLabels: Partial<Record<DrivenProperty,string>> = {
   width:'Width (mm)',depth:'Depth (mm)',height:'Height (mm)',radius:'Radius (mm)',
   positionX:'Position X',positionY:'Position Y',positionZ:'Position Z',
   rotationX:'Rotation X',rotationY:'Rotation Y',rotationZ:'Rotation Z',
@@ -51,7 +51,7 @@ export function mountParametersPanel(parent:HTMLElement, session:CadSession) {
       for(const node of Object.values(doc.nodes)){const option=element('option',doc.roots.includes(node.id)?node.name:t`${node.name} · operand`);option.value=node.id;object.append(option);}
       if(nodeId&&doc.nodes[nodeId])object.value=nodeId;
       const field=element('select');field.setAttribute('aria-label',t('Driven property'));
-      const updateFields=()=>{field.replaceChildren();const node=doc.nodes[object.value];if(!node)return;for(const key of drivenProperties(node)){const option=element('option',t(propertyLabels[key]));option.value=key;field.append(option);}};
+      const updateFields=()=>{field.replaceChildren();const node=doc.nodes[object.value];if(!node)return;for(const key of drivenProperties(node)){const option=element('option',codeParameter(key)!==undefined?t`Script parameter ${codeParameter(key)!}`:t(propertyLabels[key]!));option.value=key;field.append(option);}};
       object.onchange=updateFields;updateFields();if(Array.from(field.options).some(o=>o.value===property))field.value=property;
       const source=input('Driving expression',expression);source.placeholder=t('e.g. width / 2');
       row.append(object,field,source,button('Remove binding',()=>row.remove()));bindingList.append(row);

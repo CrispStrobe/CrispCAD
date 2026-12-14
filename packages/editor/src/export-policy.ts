@@ -7,10 +7,10 @@ import type {GeometryResult} from '@brickwright/cad-geometry';
 /** Evaluate and package one captured document. The host checks cancellation and
  * revision before/after every asynchronous boundary, including sidecar hashing.
  */
-export async function prepareMeshExport(input: CadDocument, format: 'stl' | '3mf' | 'obj', evaluate: (document: CadDocument) => Promise<GeometryResult>, checkCurrent: () => void, modificationNotes?: string) {
+export async function prepareMeshExport(input: CadDocument, format: 'stl' | '3mf' | 'obj', evaluate: (document: CadDocument) => Promise<GeometryResult>, checkCurrent: () => void, modificationNotes?: string, confirmed: {nonCommercial?: boolean} = {}) {
   const snapshot = validateDocument(input);
   // Which sources, which formats and which statements: decided in core for every host.
-  const policy = attributedExport(snapshot, format, {modificationNotes}), {attributed} = policy;
+  const policy = attributedExport(snapshot, format, {modificationNotes, ...confirmed}), {attributed} = policy;
   checkCurrent();
   const result = await evaluate(snapshot);
   checkCurrent();

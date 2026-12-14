@@ -84,6 +84,12 @@ for (const [name, printed] of Object.entries(scenes)) {
       const { objectId } = await host.call('cad_create_code_object', { source: key === 'base' ? source.base : key === 'lid' ? placedLid : `return ${parts[key]};`, name: printed.includes(key) ? key : `reference ${key}`, expectedRevision: revision });
       await host.call('cad_run_commands', { commands: `color ${objectId} ${COLORS[key] ?? (key.startsWith('screw') ? '#c4cad1' : '#252e38')}`, expectedRevision: (await host.call('cad_get_model')).revision });
     }
+    // One design parameter each moves the printed parts and the board together (Parameters panel).
+    const named = Object.fromEntries((await host.call('cad_get_model')).objects.map(o => [o.name, o.id])), drive = [`param board_fit ${base.board_fit} mm`, `param board_clearance ${base.board_clearance} mm`];
+    for (const key of printed) drive.push(`param drive ${named[key]} board_fit board_fit`);
+    drive.push(`param drive ${named.base} board_clearance board_clearance`);
+    for (const [n, id] of Object.entries(named)) if (n.startsWith('reference ')) drive.push(`param drive ${id} positionX "board_fit - ${base.board_fit} mm"`, `param drive ${id} positionZ "board_clearance - ${base.board_clearance} mm"`);
+    await host.call('cad_run_commands', { commands: drive.join('\n'), expectedRevision: (await host.call('cad_get_model')).revision });
     for (const image of (await host.call('cad_render', { views: ['iso', 'top', 'front', 'left'].filter(v => v !== 'left'), size: 1024 })).images) await write(`${name}-${image.view}.png`, Buffer.from(image.data, 'base64'));
   } finally { await host.dispose(); }
 }

@@ -4,7 +4,14 @@ import {validModelLibraryCollisionReport, type ModelLibraryCollisionReport} from
 export const MODEL_LIBRARY_CONTENT_LICENCES = [
   'CC0-1.0', 'MIT', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', 'CC-BY-3.0', 'CC-BY-4.0',
 ] as const;
-export type ModelLibraryContentLicence = typeof MODEL_LIBRARY_CONTENT_LICENCES[number];
+/** Licences a project's own provenance records may carry (document version 56), beyond what the curated
+ * library accepts: share-alike and non-commercial ones too. No-derivatives licences are left out,
+ * because an imported model is edited. What each asks of the user is in content-licence.ts. */
+export const DECLARED_CONTENT_LICENCES = [
+  ...MODEL_LIBRARY_CONTENT_LICENCES, 'CC-BY-2.0', 'CC-BY-2.5', 'CC-BY-SA-2.0', 'CC-BY-SA-2.5', 'CC-BY-SA-3.0', 'CC-BY-SA-4.0',
+  'CC-BY-NC-2.0', 'CC-BY-NC-2.5', 'CC-BY-NC-3.0', 'CC-BY-NC-4.0', 'CC-BY-NC-SA-2.0', 'CC-BY-NC-SA-2.5', 'CC-BY-NC-SA-3.0', 'CC-BY-NC-SA-4.0',
+] as const;
+export type ModelLibraryContentLicence = typeof DECLARED_CONTENT_LICENCES[number];
 /** Program formats are explicit: a .js suffix alone does not establish JSCAD. */
 export const MODEL_LIBRARY_SOURCE_FORMATS = ['cad-script', 'openscad', 'jscad'] as const;
 export type ModelLibrarySourceFormat = typeof MODEL_LIBRARY_SOURCE_FORMATS[number];
@@ -31,7 +38,8 @@ export interface ModelLibraryContentGrant {
   attribution: string;
   evidenceUrl: string;
   capturedOn: string;
-  review: 'accepted';
+  /** `declared`: stated by the imported file or the user, not reviewed (document version 56). */
+  review: 'accepted' | 'declared';
   reviewer: string;
 }
 /** Exact local originals used by a bounded source closure. LDraw is archival, not executable source interchange. */
@@ -102,6 +110,8 @@ const url = (v: unknown): boolean => {
   if (!text(v, 8192)) return false;
   try { const u = new URL(v); return u.protocol === 'https:' && !u.username && !u.password; } catch { return false; }
 };
+/** A declared source without a web address is identified by the hash of its bytes. */
+const declaredUrl = (v: unknown): boolean => url(v) || typeof v === 'string' && /^urn:sha256:[a-f0-9]{64}$/.test(v);
 const date = (v: unknown): boolean => {
   if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
   const parsed = new Date(v); return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === v;
@@ -109,8 +119,8 @@ const date = (v: unknown): boolean => {
 const keys = (v: Record<string, unknown>, allowed: string): boolean => Object.keys(v).every(key => allowed.split(' ').includes(key));
 /** Local identities are rooted at library/, never OS paths or network endpoints. */
 export const isModelLibraryLocalPath = (v: unknown): v is string => typeof v === 'string' && v.length <= 512 && /^(?:sources|meshes|evidence)\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.[A-Za-z0-9._-]+$/.test(v);
-const file = (v: unknown): v is unknown & ModelLibraryFile => object(v) && keys(v, 'url path format sha256 bytes') && ((Object.hasOwn(v, 'url') && !Object.hasOwn(v, 'path') && url(v.url)) || (Object.hasOwn(v, 'path') && !Object.hasOwn(v, 'url') && isModelLibraryLocalPath(v.path))) && text(v.format, 80) && /^[a-zA-Z0-9][a-zA-Z0-9.+_-]*$/.test(v.format) && hash(v.sha256) && Number.isSafeInteger(v.bytes) && (v.bytes as number) > 0;
-const grant = (v: unknown): boolean => object(v) && keys(v, 'spdx scope attribution evidenceUrl capturedOn review reviewer') && (MODEL_LIBRARY_CONTENT_LICENCES as readonly unknown[]).includes(v.spdx) && v.scope === 'asset' && v.review === 'accepted' && text(v.reviewer, 240) && text(v.attribution) && url(v.evidenceUrl) && date(v.capturedOn);
+const file = (v: unknown, declared = false): v is unknown & ModelLibraryFile => object(v) && keys(v, 'url path format sha256 bytes') && ((Object.hasOwn(v, 'url') && !Object.hasOwn(v, 'path') && (declared ? declaredUrl(v.url) : url(v.url))) || (Object.hasOwn(v, 'path') && !Object.hasOwn(v, 'url') && isModelLibraryLocalPath(v.path))) && text(v.format, 80) && /^[a-zA-Z0-9][a-zA-Z0-9.+_-]*$/.test(v.format) && hash(v.sha256) && Number.isSafeInteger(v.bytes) && (v.bytes as number) > 0;
+const grant = (v: unknown, declared = false): boolean => object(v) && keys(v, 'spdx scope attribution evidenceUrl capturedOn review reviewer') && ((declared ? DECLARED_CONTENT_LICENCES : MODEL_LIBRARY_CONTENT_LICENCES) as readonly unknown[]).includes(v.spdx) && v.scope === 'asset' && (v.review === 'accepted' || declared && v.review === 'declared') && text(v.reviewer, 240) && text(v.attribution) && url(v.evidenceUrl) && date(v.capturedOn);
 const revision = (v: unknown): boolean => object(v) && keys(v, 'repositoryUrl commit') && url(v.repositoryUrl) && typeof v.commit === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(v.commit);
 const bundlePath = (v: unknown, format = 'openscad'): v is string => typeof v === 'string' && v.length <= 512 && (format === 'ldraw' ? /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.dat$/ : /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.scad$/).test(v);
 function invertibleAffine(value: unknown): boolean {
@@ -124,11 +134,11 @@ function invertibleAffine(value: unknown): boolean {
  * The accepted review and evidence fields record curation; they do not verify it.
  * Unknown versions are refused. Invalid input returns diagnostics without mutation.
  */
-export function validateModelLibraryCatalogue(value: unknown): ModelLibraryValidation {
-  try { return checkModelLibraryCatalogue(value); }
+export function validateModelLibraryCatalogue(value: unknown, options: {declared?: boolean} = {}): ModelLibraryValidation {
+  try { return checkModelLibraryCatalogue(value, options.declared === true); }
   catch { return {valid: false, errors: ['Catalogue must contain plain serializable metadata.']}; }
 }
-function checkModelLibraryCatalogue(value: unknown): ModelLibraryValidation {
+function checkModelLibraryCatalogue(value: unknown, declaredAllowed: boolean): ModelLibraryValidation {
   const errors: string[] = [];
   if (!object(value) || !keys(value, 'format version assets') || value.format !== 'brickwright-model-library' || value.version !== 1 || !Array.isArray(value.assets) || value.assets.length > 1000) {
     return {valid: false, errors: ['Unsupported model library format, version or asset list (maximum 1000).']};
@@ -137,18 +147,19 @@ function checkModelLibraryCatalogue(value: unknown): ModelLibraryValidation {
   value.assets.forEach((asset: unknown, index: number) => {
     const error = (message: string) => errors.push(`assets[${index}]: ${message}`);
     if (!object(asset)) { error('Expected an asset record.'); return; }
+    const declared = declaredAllowed && object(asset.licence) && asset.licence.review === 'declared';
     if (!keys(asset, 'id version title author sourceUrl sourceRevision licence original sourceBundle editableSource derivatives modificationNotes conversion quality')) error('Unknown asset fields; review the schema before extending it.');
     if (!text(asset.id, 96) || !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(asset.id) || ['__proto__', 'prototype', 'constructor'].includes(asset.id)) error('Invalid stable asset ID.');
     else if (ids.has(asset.id)) error('Duplicate asset ID.');
     else ids.add(asset.id);
-    if (!text(asset.version, 96) || !text(asset.title, 240) || !text(asset.author, 1000) || !url(asset.sourceUrl)) error('Missing identity or HTTPS source URL.');
+    if (!text(asset.version, 96) || !text(asset.title, 240) || !text(asset.author, 1000) || !(declared ? declaredUrl(asset.sourceUrl) : url(asset.sourceUrl))) error('Missing identity or HTTPS source URL.');
     if (asset.sourceRevision !== undefined) {
       const revision = asset.sourceRevision;
       if (!object(revision) || !keys(revision, 'repositoryUrl commit') || !url(revision.repositoryUrl) || typeof revision.commit !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(revision.commit)) error('Source revision requires an HTTPS repository URL and full lowercase Git commit hash.');
     }
     const licence = asset.licence;
-    if (!grant(licence)) error('An allowlisted exact content licence, asset grant, attribution and reviewed evidence are required.');
-    if (!file(asset.original)) error('Invalid original file identity.');
+    if (!grant(licence, declaredAllowed)) error('An allowlisted exact content licence, asset grant, attribution and reviewed evidence are required.');
+    if (!file(asset.original, declared)) error('Invalid original file identity.');
     if (asset.sourceBundle !== undefined) {
       const bundle = asset.sourceBundle;
       const sourceFormat = object(bundle) && bundle.format === 'brickwright-ldraw-bundle' ? 'ldraw' : 'openscad';
@@ -164,7 +175,7 @@ function checkModelLibraryCatalogue(value: unknown): ModelLibraryValidation {
       }
     }
     if (asset.editableSource !== undefined && !file(asset.editableSource)) error('Invalid editable source identity.');
-    if (!Array.isArray(asset.derivatives) || asset.derivatives.length > 32 || !asset.derivatives.every(file)) error('Invalid derivative file identities (maximum 32).');
+    if (!Array.isArray(asset.derivatives) || asset.derivatives.length > 32 || !asset.derivatives.every(f => file(f))) error('Invalid derivative file identities (maximum 32).');
     if (!text(asset.modificationNotes)) error('Explicit modification notes are required, including when unchanged.');
     const conversion = asset.conversion;
     if (!object(conversion) || !keys(conversion, 'sourceUnits unitAssumption sourceUpAxis toMillimetresZUp') || !['mm', 'cm', 'm', 'in', 'ldu'].includes(String(conversion.sourceUnits)) || !text(conversion.unitAssumption) || !['X', 'Y', 'Z', '-X', '-Y', '-Z'].includes(String(conversion.sourceUpAxis))) error('Explicit source units, assumption and up axis are required.');

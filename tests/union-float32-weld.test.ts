@@ -70,6 +70,8 @@ describe('printability summary lists unsupported regions first (CAD-05)', () => 
     const current = checkPrintability(evaluate(source)).bodies[0].current!;
     expect(current.overhangRegions).toBe(13);
     expect(current.overhangsOmitted).toBe(3);
+    const all = checkPrintability(evaluate(source), { allOverhangs: true }).bodies[0].current!;
+    expect(all.overhangs).toHaveLength(13); expect(all.overhangsOmitted).toBe(0);
     expect(current.unsupportedRegions).toBe(1);
     expect(current.unsupportedAreaMm2).toBeGreaterThan(10);
     expect(current.overhangs[0]).toMatchObject({ status: 'unsupported' });

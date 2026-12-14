@@ -40,6 +40,8 @@ describe('kernelCAD type stripper',()=>{
   const first=fragment.nodes[fragment.roots[0]];
   expect(first.kind==='code'&&first.program.source.startsWith(`// Converted from the kernelCAD script reflector-board.kcad.ts (SHA-256 ${sha256}); content licence CC0-1.0.`)).toBe(true);
   expect(first.kind==='code'&&first.program.source).toContain('"scale":1.2');
-  await expect(importKernelCADFile('x.kcad.js',"meta({ license: 'CC-BY-4.0' });\nreturn box(1, 1, 1);")).rejects.toThrow(/not accepted/);
+  const credited=await importKernelCADFile('x.kcad.js',"meta({ title: 'Cube', author: 'Ada', license: 'CC-BY-4.0' });\nreturn box(1, 1, 1);");
+  expect(credited.fragment.version).toBe(56);expect(credited.fragment.provenance?.records[0].asset).toMatchObject({title:'Cube',author:'Ada',licence:{spdx:'CC-BY-4.0',review:'declared'}});
+  expect(fragment.provenance).toBeUndefined();
  });
 });

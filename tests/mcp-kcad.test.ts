@@ -13,7 +13,7 @@ it('converts and imports a .kcad.ts model with its licence gate and provenance h
  const source="meta({ name: 'crate', license: 'CC0-1.0' });\nconst size: number = param('size', 20, { min: 10, max: 40 });\nconst a = assembly('crate');\na.part('body', box(size, size, size).color('#aa5522'));\na.part('lid', box(size, size, 2).translate(0, 0, size) as Shape);\nreturn a.model();\n";
  const converted=await host.call('cad_convert_code',{inputFormat:'kcad',outputFormat:'cadcode',source});
  expect(converted.licence).toBe('CC0-1.0');expect(converted.parts.map((part:{name:string})=>part.name)).toEqual(['body','lid']);expect(converted.source).toContain('union(');
- await expect(host.call('cad_convert_code',{inputFormat:'kcad',outputFormat:'cadcode',source:source.replace('CC0-1.0','CC-BY-4.0')})).rejects.toThrow(/not accepted/);
+ await expect(host.call('cad_convert_code',{inputFormat:'kcad',outputFormat:'cadcode',source:source.replace('CC0-1.0','CC-BY-NC-4.0')})).rejects.toThrow(/non-commercial use only/);
  const revision=(await host.call('cad_get_model')).revision;
  const preview=await host.call('cad_import_kcad',{name:'crate.kcad.ts',source,parameters:{size:30},expectedRevision:revision,preview:true});
  expect(preview.committed).toBe(false);expect(preview.objectIds).toHaveLength(2);expect(preview.geometry.volumeMm3).toBeCloseTo(30*30*30+30*30*2,3);

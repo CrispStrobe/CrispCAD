@@ -3,12 +3,18 @@ import {formatSCADNumber} from './scad-numbers.js';
 import {t} from './i18n.js';
 import {constructionInputs,isCube} from './document.js';
 import type {CadDocument, SolidNode} from './document.js';
+import {compileCode} from './code.js';
 
 export type ParameterUnit = 'mm' | 'deg' | 'scalar';
 export interface NamedParameter {expression: string; unit: ParameterUnit}
 export type DrivenProperty = 'width' | 'depth' | 'height' | 'radius' |
   'positionX' | 'positionY' | 'positionZ' | 'rotationX' | 'rotationY' | 'rotationZ' |
-  'scaleX' | 'scaleY' | 'scaleZ';
+  'scaleX' | 'scaleY' | 'scaleZ' |
+  /** A parameter of a code object's own script (document version 56). */
+  `code:${string}`;
+/** The document version whose bindings may drive code object parameters. */
+export const CODE_BINDING_DOCUMENT_VERSION = 56;
+export const codeParameter = (property: string) => property.startsWith('code:') ? property.slice(5) : undefined;
 export interface ParameterBinding {nodeId: string; property: DrivenProperty; expression: string}
 export interface ParametricDesign {version: 1; parameters: Record<string, NamedParameter>; bindings: ParameterBinding[]}
 export interface Quantity {value: number; length: number; angle: number; boolean?: true}
@@ -188,20 +194,22 @@ const transformFields: Record<string, ['position'|'rotation'|'scale', number]> =
   scaleX:['scale',0],scaleY:['scale',1],scaleZ:['scale',2],
 };
 export function drivenProperties(node: SolidNode): DrivenProperty[] {
-  const shape: DrivenProperty[] = node.kind === 'box' ? isCube(node)?['width']:['width','depth','height'] : node.kind === 'cylinder' ? ['radius','height'] : node.kind === 'sphere' ? ['radius'] : [];
+  const shape: DrivenProperty[] = node.kind === 'box' ? isCube(node)?['width']:['width','depth','height'] : node.kind === 'cylinder' ? ['radius','height'] : node.kind === 'sphere' ? ['radius'] : node.kind === 'code' ? Object.keys(compileCode(node.program).parameters).map(name => `code:${name}` as const) : [];
   return [...shape, ...Object.keys(transformFields).filter(key=>!isCube(node)||!['scaleY','scaleZ'].includes(key)) as DrivenProperty[]];
 }
-export const propertyUnit = (property: DrivenProperty): ParameterUnit => property.startsWith('rotation') ? 'deg' : property.startsWith('scale') ? 'scalar' : 'mm';
+export const propertyUnit = (property: DrivenProperty, node?: SolidNode): ParameterUnit => property.startsWith('code:') && node?.kind === 'code' ? compileCode(node.program).parameters[property.slice(5)]?.unit ?? 'scalar' : property.startsWith('rotation') ? 'deg' : property.startsWith('scale') ? 'scalar' : 'mm';
 export function propertyValue(node: SolidNode, property: DrivenProperty): number {
   if (!drivenProperties(node).includes(property)) error(t`“${property}” is not available on ${node.name}`);
   if (Object.hasOwn(transformFields, property)) {const [key, axis] = transformFields[property]; return node.transform[key][axis];}
   if (node.kind === 'box') return node.size[['width','depth','height'].indexOf(property)];
   if (node.kind === 'cylinder') return property === 'radius' ? node.radius : node.height;
   if (node.kind === 'sphere') return node.radius;
+  if (node.kind === 'code') return compileCode(node.program).values[codeParameter(property)!].value;
   return error(t('unsupported driven property'));
 }
 function setProperty(node: SolidNode, property: DrivenProperty, value: number) {
-  if (Object.hasOwn(transformFields, property)) {const [key, axis] = transformFields[property]; if(isCube(node)&&key==='scale')node.transform.scale=[value,value,value];else node.transform[key][axis] = value;}
+  if (node.kind === 'code' && property.startsWith('code:')) {const unit = propertyUnit(property, node), text = String(Number(value.toPrecision(15))); node.program = {...node.program, parameters: {...node.program.parameters, [property.slice(5)]: unit === 'scalar' ? text : `${text} ${unit}`}};}
+  else if (Object.hasOwn(transformFields, property)) {const [key, axis] = transformFields[property]; if(isCube(node)&&key==='scale')node.transform.scale=[value,value,value];else node.transform[key][axis] = value;}
   else if (node.kind === 'box'){if(isCube(node)){node.size=[value,value,value];node.generator={...node.generator!,values:{edge:value}};}else node.size[['width','depth','height'].indexOf(property)] = value;}
   else if (node.kind === 'cylinder' && property === 'height') node.height = value;
   else if (node.kind === 'cylinder' || node.kind === 'sphere') node.radius = value;
@@ -218,6 +226,7 @@ function solvedBindings(doc: CadDocument) {
   return design.bindings.map(binding => {
     if (!record(binding) || typeof binding.nodeId !== 'string' || !Object.hasOwn(doc.nodes,binding.nodeId) || typeof binding.property !== 'string' || typeof binding.expression !== 'string') error(t('invalid binding'));
     const node = doc.nodes[binding.nodeId];
+    if (binding.property.startsWith('code:') && doc.version < CODE_BINDING_DOCUMENT_VERSION) error(t('driving a script parameter requires document version 56'));
     propertyValue(node, binding.property);
     if (connected.has(node.id)) error(t('detach joints before driving this body or its operands'));
     const key = node.id + ':' + binding.property;
@@ -226,7 +235,7 @@ function solvedBindings(doc: CadDocument) {
     const result = asUnit(evaluateExpression(binding.expression, name => {
       if (!Object.hasOwn(values, name)) error(t`unknown parameter “${name}”`);
       return values[name];
-    }), propertyUnit(binding.property));
+    }), propertyUnit(binding.property, node));
     return {binding, value: result.value};
   });
 }

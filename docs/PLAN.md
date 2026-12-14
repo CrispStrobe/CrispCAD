@@ -54,14 +54,22 @@ Its failing models are in `tests/fixtures/uno-chassis/`. Full vitest at 972a862:
   printability does. STL/3MF/OBJ exports name bodies that are not closed (`meshIssues`, `warning`;
   status line in the editor). The file is still written.
 - **CAD-05, hidden unsupported regions: fixed.** They are listed first, with `unsupportedRegions`
-  and `overhangsOmitted`. Open: retrieving the full list by MCP.
-- **CAD-04, exact drawing over 60 s: fixed.** The kernel's `nameFaces` copied the solid once
-  per face (32.6 of 34.8 s); fixed by exact-kernel 0.1.13, pinned here; `tests/exact-drawing-many-faces.test.ts` draws
-  the chassis and fails over 30 s.
-- **CAD-07/08: solved for this design** in `examples/uno-r3-lego-case/`, whose reference board
-  takes its pose from the base's parameters. Open: document-level parameters shared by several
-  code objects, and reusable board/LEGO templates.
-- **Open: CAD-03** (dimension anchors on code bodies; see P7) and **CAD-06** (live session; see P8).
+  and `overhangsOmitted`. `allOverhangs` (MCP), `--all-overhangs` (CLI) list all.
+- **CAD-04, exact drawing over 60 s: fixed** by exact-kernel 0.1.13 (`nameFaces` copied the solid once per
+  face). `tests/exact-drawing-many-faces.test.ts` holds the old chassis under 30 s.
+- **CAD-03, dimensions on code bodies:** see P7.
+- **CAD-06, live session: done.** `cad_live_session` (MCP) opens a loopback link, the user pastes its address
+  under File › Connect to an agent…; tool edits arrive as single Undo steps and are refused when the user
+  changed the model meanwhile (`apps/mcp/live.mjs`, `packages/editor/src/live-panel.ts`).
+- **CAD-08, shared configuration: done.** A design parameter can drive parameters of several scripts and the
+  position of other bodies (`param drive`, Parameters panel; document version 56).
+- **CAD-07, templates:** `examples/uno-r3-lego-case/` for the UNO, LDraw parts for LEGO. A general library of
+  board templates is not planned until a second board needs one.
+- **Licences** ([LICENCES.md](LICENCES.md)): any Creative Commons licence except -ND, confirmation of
+  non-commercial use at import and at every export, `licence` command and dialog (document version 56).
+- **kernelCAD script workspace** in the editor (language switch of the code workspace, command `kcad`).
+  The code workspaces used to grow past the window and hide Apply; fixed and tested.
+- BrickWright gets all of this with the next pin (P1).
 - The case itself is **not printed yet**: coupons first, then diameters into the three scripts.
 
 ## Rules for every task

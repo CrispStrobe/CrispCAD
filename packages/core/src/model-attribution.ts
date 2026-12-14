@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
+import {recordTerms} from './content-licence.js';
 import {exportPolicy, isPrintableRoot, validModificationNotes} from './attributed-export.js';
 import {serializeDocument, validateDocument} from './document.js';
 import type {CadDocument} from './document.js';
@@ -27,6 +28,8 @@ export interface ModelAttributionSidecar {
   rootIds: string[];
   nodes: {id: string; provenanceIds: string[]}[];
   records: ModelProvenanceRecord[];
+  /** Present when the export contains non-commercial sources: they need this confirmation. */
+  nonCommercialUseConfirmed?: true;
 }
 
 /** Whether any printable root or boolean operand retains recorded library sources.
@@ -78,7 +81,7 @@ export async function createModelAttributionSidecar(
     scope: 'recorded-library-provenance', geometryBinding: 'caller-supplied-export',
     output: {filename, format, sha256: outputHash, bytes: bytes.byteLength, units: 'mm', modificationNotes},
     project: {id: document.id, title: document.title, sha256: projectHash, hashEncoding: 'utf8-serializeDocument'},
-    rootIds, nodes, records,
+    rootIds, nodes, records, ...(policy.terms.nonCommercial.length ? {nonCommercialUseConfirmed: true as const} : {}),
   };
 }
 
@@ -88,6 +91,8 @@ export function modelAttributionText(sidecar: ModelAttributionSidecar): string {
   const lines = [`Credits and licences for: ${sidecar.project.title}`, '',
     `This model contains ${sidecar.records.length} recorded source${sidecar.records.length === 1 ? '' : 's'}. Keep these credits with the model when you share it.`,
     `Changes before this export: ${sidecar.output.modificationNotes}`, ''];
+  const terms = recordTerms(sidecar.records);
+  if (terms.nonCommercial.length) lines.push(`Non-commercial use only: ${terms.nonCommercial.join(', ')}. Exported after the user confirmed non-commercial use.`, '');
   for (const {asset, selectedFile, modificationNotes} of sidecar.records) {
     lines.push(`${asset.title} (version ${asset.version})`, `  Author: ${asset.author}`, `  Licence: ${asset.licence.spdx}`, `  Attribution: ${asset.licence.attribution}`,
       `  Source: ${asset.sourceUrl}`, `  File: ${selectedFile.url ?? selectedFile.path} (SHA-256 ${selectedFile.sha256})`, `  Changes when inserted: ${modificationNotes}`, '');

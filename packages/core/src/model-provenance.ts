@@ -31,7 +31,7 @@ export function checkModelProvenance(document:CadDocument):void {
     if(!object(raw)||!keys(raw,'id asset selectedFile modificationNotes')||!id(raw.id)||known.has(raw.id))fail('invalid or duplicate record identity');
     known.add(raw.id);
     if(typeof raw.modificationNotes!=='string'||!raw.modificationNotes.trim()||raw.modificationNotes.length>4096||/[\u0000-\u001f]/.test(raw.modificationNotes))fail('explicit modification notes required');
-    const checked=validateModelLibraryCatalogue({format:'brickwright-model-library',version:1,assets:[raw.asset]});
+    const checked=validateModelLibraryCatalogue({format:'brickwright-model-library',version:1,assets:[raw.asset]},{declared:document.version>=56});
     if(!checked.valid)fail(checked.errors.join(' '));
     const asset=checked.catalogue.assets[0];
     if(!object(raw.selectedFile)||!keys(raw.selectedFile,'url path format sha256 bytes')||![asset.original,asset.editableSource,...asset.derivatives].some(f=>f&&sameFile(f,raw.selectedFile as unknown as ModelLibraryFile)))fail('selected file must exactly identify a retained asset file');

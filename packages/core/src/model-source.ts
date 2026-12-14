@@ -5,6 +5,7 @@ import type {CadDocument,SolidNode} from './document.js';
 import {constructionInputs,identityTransform,validateDocument} from './document.js';
 import {mapPatternScalars} from './features.js';
 import {applyParametricBindings} from './parameters.js';
+import {codeParameter} from './parameters.js';
 import type {DrivenProperty} from './parameters.js';
 import {pruneModelProvenance} from './model-provenance.js';
 import {CadCodeError} from './code.js';
@@ -18,8 +19,8 @@ class Formula {constructor(readonly expression:string){}}
 class Asset {constructor(readonly id:string){}}
 type RecordSpec={key:string;kind:string;args:any[]};
 type SourceRecord=RecordSpec&{node:Ast;call:Ast};
-const fields:Record<DrivenProperty,string[]>={width:['size','0'],depth:['size','1'],height:['height'],radius:['radius'],positionX:['transform','position','0'],positionY:['transform','position','1'],positionZ:['transform','position','2'],rotationX:['transform','rotation','0'],rotationY:['transform','rotation','1'],rotationZ:['transform','rotation','2'],scaleX:['transform','scale','0'],scaleY:['transform','scale','1'],scaleZ:['transform','scale','2']};
-const pathFor=(node:SolidNode,property:DrivenProperty)=>node.kind==='box'&&property==='height'?['size','2']:fields[property];
+const fields:Record<Exclude<DrivenProperty,`code:${string}`>,string[]>={width:['size','0'],depth:['size','1'],height:['height'],radius:['radius'],positionX:['transform','position','0'],positionY:['transform','position','1'],positionZ:['transform','position','2'],rotationX:['transform','rotation','0'],rotationY:['transform','rotation','1'],rotationZ:['transform','rotation','2'],scaleX:['transform','scale','0'],scaleY:['transform','scale','1'],scaleZ:['transform','scale','2']};
+const pathFor=(node:SolidNode,property:DrivenProperty)=>node.kind==='box'&&property==='height'?['size','2']:fields[property as keyof typeof fields];
 const clean=<T>(value:T):T=>JSON.parse(JSON.stringify(value));
 export const sameModelValue=(a:any,b:any):boolean=>{
  if(a===b)return true;if(a instanceof Formula||b instanceof Formula)return a instanceof Formula&&b instanceof Formula&&a.expression===b.expression;
@@ -54,7 +55,7 @@ function modelRecords(document:CadDocument):RecordSpec[]{
  for(const [id,raw] of Object.entries(doc.nodes)){
   if(hidden.has(id))continue;
   let metadata:any={...raw};delete metadata.id;delete metadata.kind;if(raw.kind==='mesh'){delete metadata.positions;delete metadata.indices;}if(raw.kind==='exact-body'){delete metadata.brep;delete metadata.display;delete metadata.measures;delete metadata.origin;delete metadata.bodyVersion;}if(raw.kind==='code')delete metadata.program;metadata=clean(metadata);
-  for(const binding of doc.parametric?.bindings??[])if(binding.nodeId===id)put(metadata,pathFor(raw,binding.property),new Formula(binding.expression));
+  for(const binding of doc.parametric?.bindings??[])if(binding.nodeId===id){const name=codeParameter(binding.property);if(name===undefined)put(metadata,pathFor(raw,binding.property),new Formula(binding.expression));else (metadata.drives??={})[name]=new Formula(binding.expression);}
   if(raw.kind==='extrusion'&&typeof raw.distance==='string')metadata.distance=new Formula(raw.distance);
   if(raw.kind==='pattern')metadata.pattern=mapPatternScalars(raw.pattern,value=>typeof value==='string'?new Formula(value):value);
   if((raw.kind==='mirror'||raw.kind==='split')&&typeof raw.offset==='string')metadata.offset=new Formula(raw.offset);
@@ -127,7 +128,7 @@ function parseRecords(source:string):SourceRecord[]{
 export function compileModelSource(source:string,context:CadDocument,options:{regenerate?:(recipe:GeneratorRecipe,name:string)=>CadDocument}={}):CadDocument{
  const records=parseRecords(source),fail=(detail:string,record?:SourceRecord):never=>{throw new CadCodeError(detail,record?.node.start??0,source);};
  const project=records.find(r=>r.key==='project')!;if(project.args.length!==1||!project.args[0]||typeof project.args[0]!=='object'||Array.isArray(project.args[0]))fail(t('Invalid project declaration'),project);
- if(![6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55].includes(project.args[0].version))fail(t('Model source uses project version 6 through 55'),project);
+ if(![6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56].includes(project.args[0].version))fail(t('Model source uses project version 6 through 56'),project);
  const doc:any={...project.args[0],nodes:Object.create(null),roots:[],modelSource:{version:1,language:'brickwright-design',source}};
  if(doc.id!==context.id)fail(t('Keep the current project identity in model source'),project);
  delete doc.provenance;delete doc.sketches;delete doc.joints;
@@ -175,6 +176,12 @@ export function compileModelSource(source:string,context:CadDocument,options:{re
    node.bodyVersion=original.bodyVersion;node.brep=original.brep;node.measures=original.measures;node.display=original.display;if(original.origin)node.origin=original.origin;
   }else if(kind!=='generated'&&args.length!==2)fail(t('Unexpected design call arguments'),record);
   if(kind==='cylinder'||kind==='sphere')node.segments??=48;
+  // `drives`: expressions of the design that set a script's own parameters.
+  if(kind==='code'&&node.drives!==undefined){
+   if(!node.drives||typeof node.drives!=='object')fail(t('Unexpected design call arguments'),record);
+   for(const [name,value] of Object.entries(node.drives)){if(!(value instanceof Formula))return fail(t('Unexpected design call arguments'),record);bindings.push({nodeId:node.id,property:`code:${name}`,expression:value.expression});hasParameters=true;}
+   delete node.drives;
+  }
   for(const [property,path] of Object.entries(fields)){
    const resolved=pathFor(node,property as DrivenProperty),value=at(node,resolved);if(!(value instanceof Formula))continue;
    bindings.push({nodeId:node.id,property,expression:value.expression});put(node,resolved,property.startsWith('scale')?1:1);hasParameters=true;
