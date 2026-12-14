@@ -22,7 +22,8 @@ import type {ExactStepImport} from './step-import.js';
 import {importIgesBodies,isIgesFileName} from './iges-import.js';
 import {stepFileEvidence} from './step-evidence.js';
 import {STEP_ROUND_TRIP_TOLERANCE,sha256HexSync} from '@brickwright/cad-core';
-import type {StepEvidence} from '@brickwright/cad-core';
+import type {BendReport,FlatPatternReport,FlatPatternRequest,StepEvidence} from '@brickwright/cad-core';
+import {flatPatternOf,sheetChain} from './sheet-metal.js';
 
 export * from './identity.js';
 export {lowerCodeShape,evaluateCadScript,cadScript,revolveProfile,MIN_EXACT_SEGMENTS,MAX_POLYHEDRON_FACES} from './lower-cad-script.js';
@@ -67,7 +68,7 @@ export interface ExactBodyMeasure {
  solids:number;
 }
 export interface ExactMeasureResult {kernel:ExactKernelInfo;bodies:ExactBodyMeasure[]}
-export interface ExactFeatureDisplayResult {kernel:ExactKernelInfo;features:{id:string;name:string;display:ExactFeatureDisplay;volume:number}[]}
+export interface ExactFeatureDisplayResult {kernel:ExactKernelInfo;features:{id:string;name:string;display:ExactFeatureDisplay;volume:number;bend?:BendReport}[]}
 export interface ExactEdgesResult {kernel:ExactKernelInfo;bodies:ExactBodyEdgesReport[]}
 /** At most this many edges are listed per body (a listing is for picking, not for export). */
 export const MAX_LISTED_EDGES=5000;
@@ -115,6 +116,8 @@ export interface ExactBackend {
  measure(doc:CadDocument,ids?:readonly string[],options?:ExactRunOptions):ExactMeasureResult;
  /** One AP214 STEP file with one solid per body, in world millimetres. */
  exportStep(doc:CadDocument,ids?:readonly string[],options?:ExactRunOptions):ExactStepResult;
+ /** Sheet-metal bodies laid flat: size, contour, bend table, overlaps and the DXF for cutting. */
+ flatPatterns(doc:CadDocument,ids:readonly string[],request:FlatPatternRequest,options?:ExactRunOptions):{kernel:ExactKernelInfo;bodies:FlatPatternReport[]};
  /** Display meshes of exact features (default: every missing or stale one), for the model given. */
  /** The B-rep edges of top-level bodies (or exact-feature sources) with their stable references, for picking. */
  edges(doc:CadDocument,ids:readonly string[],options?:ExactRunOptions):ExactEdgesResult;
@@ -228,6 +231,21 @@ export function createExactBackendFromKernel(kernel:ExactKernel,memoryCapBytes=(
      const edge=topology.edges[i],ref=references[i];
      return {number:n+1,curve:edge.curve,length:edge.length,points:edge.points.map(p=>[...p]),...(ref.reference?{reference:ref.reference}:{unreferable:ref.reason})};
     })};
+   }))};
+  },
+  flatPatterns(input,ids,request,options={}){
+   const {doc,targets}=prepare(input,ids);
+   return {kernel:info,bodies:targets.map(id=>kernel.scope(()=>{
+    const solid=lowerDocumentNode(kernel,doc,id,{named:true,limits:options.limits,breps});
+    try{return flatPatternOf(kernel,doc,id,solid,request);}
+    catch(error){
+     if(isFatalExactError(error))throw error;
+     // Which feature made a body the kernel cannot lay flat? The first one after which it fails.
+     const chain=sheetChain(doc,id),flat=(key:string)=>{try{kernel.scope(()=>{const part=lowerDocumentNode(kernel,doc,key,{named:true,limits:options.limits,breps});kernel.sheetMetal.flatPattern(part);});return true;}catch(failure){if(isFatalExactError(failure))throw failure;return false;}};
+     const good=chain.map(flat),last=good.lastIndexOf(true),culprit=last>=0&&last<chain.length-1?doc.nodes[chain[last+1]]:undefined,message=error instanceof Error?error.message:String(error);
+     throw new ExactKernelError('invalid-input',culprit?t`${doc.nodes[id].name} cannot be laid flat since ${culprit.name}: it changes the sheet in a way that has no flat form. Cut sheet metal with a cut-out (sheetmetal cut), straight through the sheet. (${message})`
+      :t`${doc.nodes[id].name} cannot be laid flat: it is not a sheet of one thickness with round bends. (${message})`);
+    }
    }))};
   },
   edgeNames(input,ids,options={}){
@@ -428,6 +446,7 @@ export function runExactRequest(backend:ExactBackend,request:ExactCommandRequest
  const computed=request.operation==='measure'?{operation:'measure' as const,...backend.measure(request.document,request.bodies,options)}
   :request.operation==='feature-display'?{operation:'feature-display' as const,...backend.featureDisplays(request.document,request.bodies,options)}
   :request.operation==='edge-names'?{operation:'edge-names' as const,...backend.edgeNames(request.document,request.bodies,options)}
+  :request.operation==='flat-pattern'?{operation:'flat-pattern' as const,...backend.flatPatterns(request.document,request.bodies,request.flat??{},options)}
   :request.operation==='edges'?{operation:'edges' as const,...backend.edges(request.document,request.bodies,options)}
   :request.operation==='drawing'?{operation:'drawing' as const,...backend.drawing(request.document,request.bodies,options)}
   :request.operation==='section'?{operation:'section' as const,...backend.section(request.document,request.bodies,sectionInput(request),options)}

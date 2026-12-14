@@ -16,6 +16,7 @@ import {parseLdrawCommand,runLdrawCommand} from './ldraw-commands.js';
 import type {LdrawHost} from './ldraw-commands.js';
 import {commandArguments,commandNumber,commandTokens,parseCommandPoint} from './command-arguments.js';
 import {EXACT_FEATURE_COMMANDS,formatExactResult,parseExactCommand,parseExactFeatureCommand,parseImportCommand,parseRecomputeCommand,recomputeExactFeatures,runExactFeatureCommand,runStepImport,runIgesImport} from './exact-commands.js';
+import {parseSheetCommand,runSheetCommand} from './sheet-metal-commands.js';
 import type {ExactCommandFile,ExactCommandHost,ExactKernelReport} from './exact-commands.js';
 import {fastenerTable,parseFastenCommand,parseHoleCommand,parsePartCommand} from './fastening-commands.js';
 import type {GeneratedBuilder} from './fasteners.js';
@@ -117,6 +118,7 @@ const drafting:readonly Draft[]=[
  {name:'chamfer',aliases:[],description:'Bevel edges exactly with the B-rep kernel',usage:'chamfer <distance> [all|"name"|id ...] [--face <normal>] [--distance2 <mm>|--angle <degrees> --on <normal>] | chamfer <distance> "name"|id edges <number|reference> ...',category:'feature',editsModel:true,arguments:[arg('distance','number',{min:.01,max:10000}),arg('targets','bodies',{optional:true,repeated:true}),arg('face','keyword',{optional:true,values:['--face']}),arg('leg','keyword',{optional:true,values:['--distance2','--angle','--on']})],headless:true,kernel:'exact'},
  {name:'shell',aliases:[],description:'Hollow a body to a wall thickness with open faces, exactly with the B-rep kernel',usage:'shell <thickness> [all|"name"|id ...] --open <normal> [--open <normal> ...] [--outward] | shell <thickness> [all|"name"|id ...] --closed [--outward]',category:'feature',editsModel:true,arguments:[arg('thickness','number',{min:.01,max:10000}),arg('targets','bodies',{optional:true,repeated:true}),arg('open','keyword',{values:['--open','--closed','--outward'],repeated:true})],headless:true,kernel:'exact'},
  {name:'draft',aliases:[],description:'Tilt faces by a draft angle so that a moulded part comes out of its mould, exactly with the B-rep kernel',usage:'draft <angle> [all|"name"|id ...] --face <normal> [--face <normal> ...] [--keep <normal>]',category:'feature',editsModel:true,arguments:[arg('angle','number',{min:-89,max:89}),arg('targets','bodies',{optional:true,repeated:true}),arg('face','keyword',{values:['--face'],repeated:true}),arg('keep','keyword',{optional:true,values:['--keep']})],headless:true,kernel:'exact'},
+ {name:'sheetmetal',aliases:[],description:'Sheet metal: make a plate, add flanges, bends and cut-outs, change them, and unfold the part with its bend table and DXF for cutting',usage:'sheetmetal plate <width>x<depth>x<thickness>|<thickness> --sketch "name"|"body" [--radius <mm>] [--k <0…1>|din6935] | sheetmetal flange <length> ["body"] [--angle <deg>] [--position inward|edge] [--radius <mm>] [--k <k>] edges <number|reference> ... | sheetmetal bend <angle> ["body"] --line X1,Y1,X2,Y2 [--on <face>] [--moves left|right] [--radius <mm>] [--k <k>] | sheetmetal cut ["body"] --circle <d>|--rect <w>x<h>|--sketch "name" [--at X,Y] [--turn <deg>] [--on <face>] | sheetmetal edit <feature> --length|--angle|--position|--radius|--k|--thickness|--line|--moves|--at|--size|--height|--turn <value> ... | sheetmetal list ["body"] | sheetmetal flat ["body"] [--dxf [--bend-lines]] [--k <k>]',category:'feature',editsModel:true,arguments:[arg('action','keyword',{values:['plate','flange','bend','cut','edit','list','flat']}),arg('options','keyword',{optional:true,repeated:true})],headless:true,kernel:'exact'},
  {name:'recompute',aliases:[],description:'Recompute out-of-date exact fillets, chamfers, shells and drafts with the B-rep kernel',usage:'recompute exact [all|"name"|id ...]',category:'feature',editsModel:true,arguments:[arg('mode','keyword',{values:['exact']}),arg('targets','bodies',{optional:true,repeated:true})],headless:true,kernel:'exact'},
  {name:'upgrade-lofts',aliases:[],description:'Rebuild triangulated lofts (CAD Script revision 1) as ruled surfaces in one Undo step',usage:'upgrade-lofts [all|"name"|id ...]',category:'edit',editsModel:true,arguments:[arg('targets','bodies',{optional:true,repeated:true})],headless:true},
  {name:'hole',aliases:[],description:'Add a standard hole: ISO 273 clearance, tapped, counterbore, countersink or heat-set insert pocket',usage:'hole <clearance|tapped|counterbore|countersink|heat-set> <M2…M20> [close|normal|loose] [<depth>|through <thickness>] [at X,Y,Z] [axis X,Y,Z] [in "body"|id]',category:'feature',editsModel:true,arguments:[arg('type','keyword',{values:['clearance','tapped','counterbore','countersink','heat-set']}),arg('thread','keyword',{values:['M2','M2.5','M3','M4','M5','M6','M8','M10','M12','M16','M20']}),arg('options','keyword',{optional:true,repeated:true})],headless:true},
@@ -482,7 +484,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
  }
  /** Exact commands read the model; the request holds the snapshot taken now. */
  function exactRequest(spec:CommandSpec,tail:string){
-  if(spec.kernel!=='exact'||EXACT_FEATURE_COMMANDS.includes(spec.name)||spec.name==='recompute'||spec.name==='faces'||spec.name==='import'||spec.name==='blends'||spec.name==='evidence')return undefined;
+  if(spec.kernel!=='exact'||EXACT_FEATURE_COMMANDS.includes(spec.name)||spec.name==='recompute'||spec.name==='sheetmetal'||spec.name==='faces'||spec.name==='import'||spec.name==='blends'||spec.name==='evidence')return undefined;
   const parsed=parseExactCommand(session,spec.name,tail);
   if(!parsed)throw new Error(t('Usage: export step [all|"name"|id ...].'));
   return parsed;
@@ -496,6 +498,11 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
    const before=session.state.revision,record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;
    const done=parsed?await runExactFeatureCommand(session,options.exact,parsed,{signal:options.signal,record}):await recomputeExactFeatures(session,options.exact,recompute!.features,{signal:options.signal,record,invocation:recompute!.invocation});
    return {command:spec.name,invocation:done.invocation,output:done.output,edited:session.state.revision!==before,...(done.kernel?{kernel:done.kernel}:{})};
+  }
+  if(spec.name==='sheetmetal'){
+   const before=session.state.revision,record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;
+   const done=await runSheetCommand(session,options.exact,parseSheetCommand(session,tail),{signal:options.signal,record});
+   return {command:spec.name,invocation:done.invocation,output:done.output,edited:session.state.revision!==before,...(done.kernel?{kernel:done.kernel}:{}),...(done.file?{file:done.file}:{})};
   }
   const ldraw=spec.name==='ldraw'||spec.name==='import'||spec.name==='export'?parseLdrawCommand(session,spec.name,tail):undefined;
   if(ldraw){
@@ -615,7 +622,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
   if(spec.name==='section')throw new Error(t('section cuts the evaluated bodies; run it in a host that provides it.'));
   if(spec.name==='sweep'||spec.name==='diff')throw new Error(t`${spec.name} reads the model asynchronously; run it with runAsync.`);
   if(spec.name==='blends'||spec.name==='evidence'||spec.name==='faces')throw new Error(t`${spec.name} uses the exact kernel; run it in a host that loads it.`);
-  if(EXACT_FEATURE_COMMANDS.includes(spec.name)||spec.name==='recompute'||spec.name==='import'||exactRequest(spec,tail))throw new Error(t`${spec.name} uses the exact kernel; run it in a host that loads it.`);
+  if(EXACT_FEATURE_COMMANDS.includes(spec.name)||spec.name==='recompute'||spec.name==='sheetmetal'||spec.name==='import'||exactRequest(spec,tail))throw new Error(t`${spec.name} uses the exact kernel; run it in a host that loads it.`);
   const name=spec.name,before=session.state.revision;
   const done=(invocation:string,output?:string):CommandRunResult=>({command:name,invocation,...(output!==undefined?{output}:{}),edited:session.state.revision!==before});
   if(name==='apply'||name==='select'&&tail.trim().startsWith('[')){session.executeCommand(name+' '+tail);return done(text.length>240?name:text);}

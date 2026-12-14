@@ -244,6 +244,37 @@ and circular patterns, Booleans including solid/hole combinations, exact fillets
 shells (rebuilt on their exact source), and CAD Script objects (see
 [experiments/exact-kernel](../experiments/exact-kernel/README.md#cad-script-lowering)).
 
+### Sheet metal
+
+```text
+sheetmetal plate 100x60x2 --radius 3 --k din6935   # or: sheetmetal plate 2 --sketch "Outline" | sheetmetal plate "Body" --radius 3
+edges "Sheet"                                 # numbers of the edges
+sheetmetal flange 25 edges 2 4                     # 25 mm outside, 90°, the outside size stays
+sheetmetal flange 25 --angle 60 --position edge edges 7
+sheetmetal bend 90 --line -20,-30,-20,30 --moves left
+sheetmetal cut --circle 6 --at 10,15 --on <flange id>:gfo0
+sheetmetal edit "Flange" --angle 45 --radius 4
+sheetmetal list                                    # the features with their IDs and values
+sheetmetal flat                                    # size, bend table, overlaps
+sheetmetal flat --dxf                              # for cutting: the contour only; --bend-lines adds BEND_UP and BEND_DOWN
+```
+
+- **Where a flange bends.** By default (`--position inward`) the outside size stays: a 100 mm plate with a flange measures 100 mm
+  on the outside afterwards, because the sheet is cut back first. `--position edge` starts the bend at the edge; the part grows.
+  The answer says which was used, with the inside radius, the K-factor and the bend allowance of the bend.
+- **K-factor.** A number, or `din6935`, which gives it from radius and thickness (0.369 at radius 3 and 2 mm, 0.250 at
+  radius 1). Without `--k` a plate uses 0.44. STEP does not carry it: `sheetmetal flat` of an imported body says that it is assumed,
+  and `--k` sets it.
+- **Changes.** `sheetmetal edit` rebuilds the feature and all that stand on it in one Undo step, or changes nothing and says which
+  one no longer fits. `--thickness` on the sheet changes its drawn plate. After a change of parameters: `recompute exact`.
+- **Flanges take whole edges.** For a part of an edge cut slots first (`sheetmetal cut --rect`). Flanges over part of an edge, reliefs, hems
+  and corners that are not square with the outside size kept come with PLAN P12c. Flanges on both sides of a corner wider than 90°
+  (a hexagon) are refused: the kernel does not bend them.
+- **Overlaps.** Parts that lie on each other in the flat are named and no DXF is written.
+- CAD Script has no words for sheet metal. A script is one solid that the mesh kernel evaluates too; bends need the exact
+  kernel and faces chosen on its result, as fillets do. A script may be the plate: `sheetmetal plate "Script" --radius 3`.
+- `remove-feature "Flange"` takes a feature out again. There are no tools in the editor yet (PLAN P12a).
+
 ### Custom aliases
 
 Define a shortcut with `alias <name> <command>`, inspect it with `alias <name>`,

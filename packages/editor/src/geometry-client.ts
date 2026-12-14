@@ -156,7 +156,7 @@ export function createGeometryClient(wasmURL: string, createWorker?: () => Worke
   });
   const exactHost:ExactCommandHost={
     run(request,signal){
-      return exact.send<ExactCommandResult>({exact:{operation:request.operation,document:request.document,bodies:[...request.bodies],...(request.step?{step:{name:request.step.name,bytes:request.step.bytes}}:{}),...(request.faceMesh?{faceMesh:true}:{})}},signal);
+      return exact.send<ExactCommandResult>({exact:{operation:request.operation,document:request.document,bodies:[...request.bodies],...(request.step?{step:{name:request.step.name,bytes:request.step.bytes}}:{}),...(request.faceMesh?{faceMesh:true}:{}),...(request.flat?{flat:{...request.flat}}:{})}},signal);
     },
   };
   return {

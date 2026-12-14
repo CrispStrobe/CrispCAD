@@ -75,6 +75,7 @@ import {mountPartSelection} from './part-selection.js';
 import {mountToolSession} from './tool-session.js';
 import {exactFeatureTool} from './exact-feature-tools.js';
 import type {ToolModel} from './tool-session.js';
+import {isToolOperation} from './exact-feature-tools.js';
 import type {ToolOperation} from './exact-feature-tools.js';
 import type {PartChoice} from './part-selection.js';
 import {mountExactMeasurePanel} from './exact-measure-panel.js';
@@ -281,11 +282,11 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const roundable=({edges,faces}:PartChoice)=>edges.length>0||faces.length>0;
   const startTool=(operation:ToolOperation,{parts,edges,faces}:PartChoice)=>beginTool(exactFeatureTool({doc:session.state.document,parts,operation,choice:{edges,faces}}));
   /** Why an exact feature cannot be opened in a tool, or undefined. */
-  function cannotChange(id:string):string|undefined{const node=session.state.document.nodes[id];return node?.kind==='exact-feature'&&node.operation==='draft'?t`${node.name} has settings that cannot be changed here yet.`:undefined;}
+  function cannotChange(id:string):string|undefined{const node=session.state.document.nodes[id];return node?.kind==='exact-feature'&&!isToolOperation(node.operation)?t`${node.name} has settings that cannot be changed here yet.`:undefined;}
   /** A rounding, bevel or hollow body opens its own tool with its values. */
   async function changeFeature(id:string){
     const doc=session.state.document,node=doc.nodes[id],refused=cannotChange(id);
-    if(node?.kind!=='exact-feature'||node.operation==='draft')throw new Error(refused??t('Select an exact feature'));
+    if(node?.kind!=='exact-feature'||!isToolOperation(node.operation))throw new Error(refused??t('Select an exact feature'));
     message.textContent=t('Reading edges and faces…');
     const parts=await partsCache.read(doc,node.source);let references:readonly ExactEdgeReference[]|undefined;
     if(isEdgeReferences(node.edges)&&node.edges.references.some(reference=>isOldEdgeReference(doc,reference))){
@@ -979,9 +980,9 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if(n.kind==='split'){inspector.append(el('p','hint',t`Split at ${n.normal.map(v=>Number(v.toFixed(4))).join(', ')} · ${String(n.offset)} mm · ${n.side==='positive'?t('+ side'):t('− side')}`));button('Edit split',()=>splitPanel.open(id,true),inspector);}
     if(n.kind==='pattern')button('Edit pattern',()=>patternPanel.open(id,true),inspector);
     if(n.kind==='exact-feature'){
-      const size=typeof n.size==='number'?n.operation==='draft'?`${n.size}°`:`${n.size} mm`:n.size,stale=staleExactFeatures(session.state.document,[id]).includes(id);
+      const size=typeof n.size==='number'?n.operation==='draft'||n.operation==='bend'?`${n.size}°`:`${n.size} mm`:n.size,stale=staleExactFeatures(session.state.document,[id]).includes(id);
       inspector.append(el('p','hint',t`Exact ${t(n.operation)} · ${size} · ${stale?t('out of date'):t('up to date')}`));
-      if(n.operation!=='draft')button(n.operation==='fillet'?'Change rounding':n.operation==='chamfer'?'Change bevel':'Change hollow',()=>changeFeature(id),inspector);
+      if(isToolOperation(n.operation))button(n.operation==='fillet'?'Change rounding':n.operation==='chamfer'?'Change bevel':'Change hollow',()=>changeFeature(id),inspector);
       const recompute=button('Recompute exact',()=>recomputeExact(),inspector);recompute.disabled=!stale;
     }
     if(n.kind==='hole'){

@@ -129,7 +129,7 @@ interface ExactFeature {
   kind: 'exact-feature';
   featureVersion: 1;
   source: string;                       // the body it rounds, bevels or hollows
-  operation: 'fillet' | 'chamfer' | 'shell' | 'draft' /* 60 */;
+  operation: 'fillet' | 'chamfer' | 'shell' | 'draft' /* 60 */ | 'sheet' | 'flange' | 'bend' | 'cutout' /* 61, below */;
   size: FeatureScalar;                  // radius, distance or wall thickness (mm), draft angle (degrees)
   edges?: 'all' | ExactFaceSelector     // fillet and chamfer only
     | { references: ExactEdgeReference[] };  // version 44: chosen edges
@@ -206,6 +206,34 @@ interface ExactFeature {
   be chosen. Writing such a name raises the document to 60.
 - `ends` is written out the same way since version 60, `(a!b;c)`. The hash of version 59 is still read, but a copy made
   by an older build cannot be rebuilt from it: the loss is reported, and choosing the edge again repairs it.
+- **Version 61 (2026-12-14) adds sheet metal** (`packages/core/src/sheet-metal.ts`, built by `packages/exact/src/sheet-metal.ts`): a chain
+  of exact features on a flat plate. Every number may be a formula.
+
+  | Operation | `size` | Other fields |
+  | --- | --- | --- |
+  | `sheet` | inside radius its bends use | `kFactor` (a number from 0 to 1, or `'din6935'`) |
+  | `flange` | length, outside, from where the outside planes meet | `edges` (references, 1 to 32, whole edges), `bendPosition` (**always stored**: `'inward'` or `'edge'`), `angle` (1 to 179°), `radius?`, `kFactor?` |
+  | `bend` | angle (1 to 179°) | `line` [x1, y1, x2, y2], `moves` (`'left'`/`'right'` of the line, seen from above `on`), `on?`, `radius?`, `kFactor?` |
+  | `cutout` | diameter, width, or scale of `loops` | `at` [x, y], `height?` (a rectangle) or `loops?` (a drawn shape), `angle?` (turn), `on?` |
+
+  - The source of `sheet` must be a flat plate of one thickness. The thickness is the plate's own (for a drawn plate the distance of
+    its extrusion); it is not stored twice. A bend or flange without `radius` or `kFactor` takes the sheet's.
+  - `bendPosition` `inward` keeps the outside size: the sheet is cut back by (radius + thickness) × tan(angle / 2), so the outside
+    planes meet where the edge was. At a right angle that is the outside size. Beyond 90° the corner lies in the air and the round of
+    the bend stays behind it. Flanges on the sides next to the edge get shorter too, as if both edges had been moved first. `edge` starts
+    the bend at the edge and the part grows. A flange without the field is an invalid document.
+  - `line` and `at` are places on the flat part they lie on, so they do not move when a bend changes: on the plate the
+    coordinates of its sketch; on a flange X along the edge, going on from the plate (0 beside its 0), and Y from the outside corner
+    towards the free end; beyond a fold the plate's coordinates go on.
+  - New faces are named: `fi`/`fo` inside and outside, `fe` free edge, `fs`/`fz` the two ends, `fbi`/`fbo`/`fbs`/`fbz` the same of the bend,
+    each with the number of the edge (from 0); `go(a)`/`g(a)` the pieces of another face a that a fold moved or bent. Cut-outs name their
+    walls as a sketch extrusion does.
+  - Refused, with what to do: a flange no longer than its bend; radii under 0.11 mm; bends between standing sheet without slots; a line
+    that does not divide the sheet; flanges and folds that would run through the part; cut-outs that miss the sheet, reach into
+    a bend or cut it apart; cut-outs lost to an `inward` flange; `inward` at corners that are not square; flanges on both sides of a corner wider than 90° (a limit of the kernel). Results are checked
+    against the volume the formula gives. Folds of 180° are refused because the kernel returns solids its own check rejects.
+  - The flat pattern is computed, never stored. Other features may follow (holes by Boolean, rounded corners); a body that
+    can no longer be laid flat names the feature that did it.
 - `display` is a cache: the exact result tessellated at 0.01 mm / 10°, bounded like a `mesh`
   node (750 000 coordinates, 1 500 000 indices). `sourceKey` is `exactFeatureKey(doc, id)`, a
   signature of the settings, the source subtree's geometry (ignoring IDs, names, colours,

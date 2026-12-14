@@ -280,6 +280,11 @@ export function splitExactFaceName(name:string):{copies:{pattern:string;copy:num
  const parts=name.split('/'),leaf=parts.pop()!,[node,face]=leaf.split(':');
  return {copies:parts.map(part=>{const [pattern,copy]=part.split('#');return {pattern,copy:Number(copy)};}),node,face:face[0]==='g'?face.slice(1):Number(face.slice(1))};
 }
+/** A face of a flange or of the side a fold moved (packages/exact/src/sheet-metal.ts). */
+function sheetFace(body:string,face:string,edge:number):string{
+ const label=face==='i'?t`${body} inside`:face==='o'?t`${body} outside`:face==='e'?t`${body} free edge`:face==='s'?t`${body} start`:face==='z'?t`${body} end`:face==='bi'?t`${body} bend, inside`:face==='bo'?t`${body} bend, outside`:face==='bs'?t`${body} bend, start`:t`${body} bend, end`;
+ return edge?`${label} ${edge+1}`:label;
+}
 /** A face in words: "Plate face 3", "Plate side 2", "Plate top (a1b2)" (with pattern copies). */
 export function describeFaceName(doc:CadDocument,name:string):string{
  try{
@@ -290,7 +295,8 @@ export function describeFaceName(doc:CadDocument,name:string):string{
   else{
    // `<call>.<part>` in a script, `<part>` alone on other bodies; `~` starts copies and pieces.
    const [made,...pieces]=face.split('~'),call=/^([0-9a-f]{10}(?:x\d+\.\d+)?)\.(.+)$/.exec(made),part=call?call[2]:made,side=/(?:^|\.)s(?:\d+\.)?(\d+)\.\d+$/.exec(part);
-   label=part==='b'?t`${body} base`:part==='t'?t`${body} top`:side?t`${body} side ${Number(side[1])+1}`:/^\d+\.\d+$/.test(part)?t`${body} face ${parseInt(part)+1}`:t`${body} face ${part}`;
+   const sheet=/^f(i|o|e|s|z|bi|bo|bs|bz)(\d+)$/.exec(made);
+   label=sheet?sheetFace(body,sheet[1],Number(sheet[2])):part==='b'?t`${body} base`:part==='t'?t`${body} top`:side?t`${body} side ${Number(side[1])+1}`:/^\d+\.\d+$/.test(part)?t`${body} face ${parseInt(part)+1}`:t`${body} face ${part}`;
    const more=[...(call?[call[1].slice(0,4)+call[1].slice(10)]:[]),...pieces];if(more.length)label+=` (${more.join(' ')})`;
   }
   return copies.length?label+' ('+copies.map(({pattern,copy})=>t`copy ${copy+1} of ${doc.nodes[pattern]?.name??pattern}`).join(', ')+')':label;

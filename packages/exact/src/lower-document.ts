@@ -6,7 +6,7 @@
 //
 // Nothing falls back to a mesh: an imported mesh or any construction without an exact lowering is
 // an ExactKernelError naming the body and the feature.
-import {t,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
+import {t,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
 import type {CadDocument,CodeShape,EvaluatedExactFeature,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactNeutralPlane,PlanarSketch,SketchLoop,SketchPoint,SolidNode,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactProfile,ExactSolid,NeutralPlane,PathSegment} from '@crispcad/exact-kernel';
@@ -16,6 +16,7 @@ import type {ScriptNames} from './face-names.js';
 import {displayTessellation as displayTessellationOf,meshVolume} from './display-mesh.js';
 import {checkExactFeatureCost} from './feature-cost.js';
 import {createBrepCache} from './step-import.js';
+import {applySheetMetal,keepSheetPart,moveSheetPart} from './sheet-metal.js';
 import type {BrepCache} from './step-import.js';
 import type {ExactLimits} from './limits.js';
 
@@ -197,6 +198,7 @@ function neutralPlane(k:ExactKernel,doc:CadDocument,source:ExactSolid,neutral:Ex
  if(first.surface!=='plane'||!rest.every(level))throw new ExactKernelError('invalid-input',t('The face that keeps its size must be flat.'));
  return {origin:first.point,normal:first.normal.map(v=>-v) as [number,number,number]};
 }
+const isRounding=(operation:string)=>operation==='fillet'||operation==='chamfer';
 type KernelEdges=Parameters<ExactKernel['fillet']>[2];
 function applyExactFeature(k:ExactKernel,doc:CadDocument,source:ExactSolid,feature:EvaluatedExactFeature,edges:KernelEdges):ExactSolid{
  const {operation,size}=feature,indices=(choices:readonly ExactFaceChoice[])=>({faceIndices:featureFaces(k,doc,source,choices)});
@@ -257,8 +259,11 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
    case 'mirror':{
     const {axis,offset}=evaluateMirror(node,doc),normal:[number,number,number]=[0,0,0];
     normal[axis]=1;
-    solid=k.mirror(lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes),normal);
+    const source=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes);
+    solid=k.mirror(source,normal);
     if(offset){const position:[number,number,number]=[0,0,0];position[axis]=2*offset;solid=k.translate(solid,position);}
+    const turn=(v:Vec3)=>v.map((c,i)=>i===axis?-c:c) as Vec3;
+    moveSheetPart(source,solid,turn,p=>turn(p).map((c,i)=>i===axis?c+2*offset:c) as Vec3);
     break;
    }
    case 'split':{
@@ -270,6 +275,7 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     try{parts=k.splitByPlane(source,normal,offset);}catch(error){if(error instanceof Error&&/nothing of the part lies/i.test(error.message))throw empty();throw error;}
     solid=node.side==='positive'?parts[0]:parts[1];
     if(k.solidCount(solid)<1||!(k.volume(solid)>1e-8))throw empty();
+    keepSheetPart(source,solid);
     break;
    }
    case 'pattern':{
@@ -294,7 +300,10 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
      if(!solids.length)unsupported('A combination of holes only has no solid to export.');
      const base=solids.length>1?k.union(solids[0],...solids.slice(1)):solids[0];
      solid=holes.length?k.subtract(base,...holes):base;
+     if(solids.length===1)keepSheetPart(base,solid);
     }else solid=node.operation==='union'?k.union(operands[0],...operands.slice(1)):node.operation==='subtract'?k.subtract(operands[0],...operands.slice(1)):k.intersect(operands[0],...operands.slice(1));
+    // A sheet with something drilled or cut away is still that sheet.
+    if(!node.useHoleRoles&&node.operation==='subtract')keepSheetPart(operands[0],solid);
     break;
    }
    case 'exact-feature':{
@@ -302,12 +311,17 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     // Edge references need face names on the source (only then are faces named: documents
     // without them lower exactly as before).
     const feature=evaluateExactFeature(node,doc),references=isEdgeReferences(feature.edges)?feature.edges.references:undefined;
-    const source=lowerNode(k,doc,node.source,bodyId,cache,limits,named||!!references||exactFeatureFaceNames(feature).length>0,breps,notes);
+    const source=lowerNode(k,doc,node.source,bodyId,cache,limits,named||!!references||!!feature.sheet||exactFeatureFaceNames(feature).length>0,breps,notes);
+    if(feature.sheet){
+     solid=applySheetMetal(k,doc,source,id,feature.sheet,{edges:()=>resolveFeatureEdges(k,doc,source,references!),faces:choices=>featureFaces(k,doc,source,choices),profile:sketch=>sketchProfile(k,sketch,doc)});
+     break;
+    }
     const edges=references?{edgeIndices:featureEdges(k,doc,node,source,references,notes)}:feature.edges as 'all'|{faceNormal:Vec3;outermost?:true}|undefined;
     // Refuse a job that is too large for this host before the kernel runs it (see limits.ts).
     if(limits)checkExactFeatureCost(source,feature.operation,edges,limits);
     solid=applyExactFeature(k,doc,source,feature,edges);
     if(named||references||exactFeatureFaceNames(feature).length)solid=nameFeatureFaces(k,solid,source,node.id,feature.operation,feature.size);
+    if(isRounding(feature.operation))keepSheetPart(source,solid);
     break;
    }
    case 'exact-body':
@@ -329,10 +343,14 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
    default:return unsupported(`'${(node as {kind:string}).kind}' has no exact lowering.`);
   }
   if(named&&LEAF_KINDS.has(node.kind))solid=nameLeafFaces(k,solid,node,notes,script);
-  const {scale,rotation,position}=node.transform;
+  const {scale,rotation,position}=node.transform,own=solid;
   if(scale.some(v=>v!==1))solid=k.scale(solid,scale);
   solid=rotateXYZ(k,solid,rotation);
   if(position.some(v=>v!==0))solid=k.translate(solid,position);
+  if(solid!==own&&scale.every(v=>v===scale[0])){
+   const m=rotationMatrix(rotation) as readonly number[],turn=(v:Vec3)=>[0,1,2].map(i=>m[3*i]*v[0]+m[3*i+1]*v[1]+m[3*i+2]*v[2]) as Vec3;
+   moveSheetPart(own,solid,turn,p=>turn(p).map((v,i)=>v*scale[0]+position[i]) as Vec3,scale[0]);
+  }
  }catch(error){
   if(error instanceof ExactLoweringError)throw error;
   const code=error instanceof ExactKernelError?error.code:'invalid-input';

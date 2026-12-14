@@ -65,6 +65,8 @@ history. Use a dedicated file: this process is its writer until closed.
 | `cad_add_hole` | Add a standard hole (clearance, tapped, counterbore, countersink, heat-set pocket; document version 47) as one saved step |
 | `cad_fasten` | Place the ISO screw, washers and nut (or insert) each standard hole is made for, as one saved step |
 | `cad_insert_part` | Insert one ISO standard part (screw, nut, washer, heat-set insert) as one saved step |
+| `cad_sheet_metal` | Sheet metal as one saved step (document version 61): `action` `plate`, `flange` (`position` `inward` by default: the outside size stays; `edge`: the part grows), `bend`, `cut` or `edit`; the same as the command [`sheetmetal`](TERMINAL-WORKSPACE.md#sheet-metal) |
+| `cad_flat_pattern` | Read-only: unfold a sheet-metal body: size, area, contour, bend table with the K-factors used and their source, overlaps; `dxf` adds the drawing for cutting as base64, `bendLines` the bend lines on layers of their own |
 | `cad_split_body` | Split a top-level body at a plane into its two sides (or keep one; document version 49) as one saved step |
 | `cad_drawing` | Read-only: render a saved drawing sheet (or a default A4 assembly sheet) as PDF, SVG, DXF or DWG (AutoCAD 2018, the views page), returned as base64 with notes |
 | `cad_drawing_sheet` | Create, change, list or remove drawing sheets (assembly or sketch extrusion) and their dimensions, each edit one saved step, exactly as the drawing dialog saves them. The terminal command `drawing` |

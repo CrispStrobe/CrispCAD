@@ -12,6 +12,10 @@
 import {carryExactFeatureKeys,exactFeatureKey,mapExactFeatureIds,needsExactDraftVersion,EXACT_DRAFT_DOCUMENT_VERSION,EXACT_FEATURE_DOCUMENT_VERSION} from './exact-feature.js';
 import type {ExactEdgeSelector,ExactFaceChoice,ExactFeature,ExactFeatureOperation,ExactFeatureSettings} from './exact-feature.js';
 import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,MAX_EXACT_EDGE_REFERENCES,documentUsesFeatureFaces,edgeReferences,isExactFaceName} from './exact-edge-references.js';
+import {SHEET_METAL_DOCUMENT_VERSION,needsSheetMetalVersion} from './sheet-metal.js';
+import type {SheetMetalOperation} from './sheet-metal.js';
+import {kcadBendSteps} from './kcad-sheet-metal.js';
+import type {KcadBend} from './kcad-sheet-metal.js';
 import type {ExactEdgeReference} from './exact-edge-references.js';
 import type {ExactDrawingBody} from './exact-drawing.js';
 import type {ExactCommandHost} from './exact-commands.js';
@@ -20,7 +24,7 @@ import {cutoutLabels,edgeOnPatch,faceDirections,faceOnPatch,firstExit,holeLabels
 import type {HoleSpec,KcadBirth,KcadLabel} from './kcad-placed.js';
 import {answerQuery} from './kcad-query.js';
 import type {KcadQueryTree} from './kcad-query.js';
-import {identityTransform,newId} from './document.js';
+import {constructionInputs,identityTransform,newId} from './document.js';
 import type {CadDocument,SolidNode,Transform,Vec3} from './document.js';
 import {eulerFromMatrix,rotationMatrix} from './fasteners.js';
 import type {CodeProgram} from './code.js';
@@ -33,7 +37,9 @@ export interface KcadLabelQuery {label:string;owner?:string}
 /** An edge choice: every edge, the edges of faces, or every condition of a query. */
 export type KcadEdgeQuery={all:true}|{query:KcadQueryTree}|{faces:KcadFaceQuery[]}|{at?:(number|undefined)[];parallel?:number[];perpendicular?:number[];convex?:boolean;curve?:string;tolerance?:number;angleTolerance?:number;within?:{min:(number|undefined)[];max:(number|undefined)[]};ofFace?:KcadFaceQuery};
 export interface KcadFeature {
- operation:ExactFeatureOperation|'cut'|'pad'; source:string;
+ operation:Exclude<ExactFeatureOperation,SheetMetalOperation>|'bend'|'cut'|'pad'; source:string;
+ /** A bend of a sheet (kcad-sheet-metal.ts). */
+ bend?:KcadBend;
  /** Fillet and chamfer: one entry per size. */
  groups?:{size:number;edges:KcadEdgeQuery}[];
  /** Shell: the wall and the faces left open. */
@@ -497,7 +503,14 @@ function placedCutters(topology:Topology,place:NonNullable<KcadFeature['place']>
 }
 
 const usesDraftVersion=(nodes:Nodes)=>documentUsesFeatureFaces({nodes})||Object.values(nodes).some(node=>node.kind==='exact-feature'&&needsExactDraftVersion(node));
-const documentOf=({root,nodes}:Built,version:number):CadDocument=>({format:'brickwright-cad',id:newId(),version:Math.max(version,FACE_PROVENANCE_DOCUMENT_VERSION,usesDraftVersion(nodes)?EXACT_DRAFT_DOCUMENT_VERSION:0) as CadDocument['version'],title:'kernelCAD',units:'mm',roots:[root],nodes});
+/** A node with everything it is made of. */
+function below(root:string,nodes:Nodes):Nodes{
+ const out:Nodes={},queue=[root];
+ while(queue.length){const id=queue.pop()!;if(out[id])continue;out[id]=nodes[id];queue.push(...constructionInputs(nodes[id]));}
+ return out;
+}
+const sheetVersion=(nodes:Nodes)=>Object.values(nodes).some(node=>node.kind==='exact-feature'&&needsSheetMetalVersion(node))?SHEET_METAL_DOCUMENT_VERSION:0;
+const documentOf=({root,nodes}:Built,version:number):CadDocument=>({format:'brickwright-cad',id:newId(),version:Math.max(version,FACE_PROVENANCE_DOCUMENT_VERSION,usesDraftVersion(nodes)?EXACT_DRAFT_DOCUMENT_VERSION:0,sheetVersion(nodes)) as CadDocument['version'],title:'kernelCAD',units:'mm',roots:[root],nodes});
 /** Builds the parts' constructions, answering every query and computing every display mesh on the exact kernel. */
 export async function buildKernelCADFeatures(features:readonly KcadFeature[],parts:readonly KcadFeaturePart[],program:(source:string)=>CodeProgram,host:ExactCommandHost,version:number,signal?:AbortSignal,names:KcadLabels={births:[],aliases:[],ids:[]}):Promise<{name:string;color?:string;root:string;nodes:Nodes}[]>{
  const documentVersion=Math.max(version,EXACT_FEATURE_DOCUMENT_VERSION,EXACT_EDGE_REFERENCE_DOCUMENT_VERSION),done:Built[]=[],made:(readonly KcadLabel[])[]=[],color='#76b7ce';
@@ -513,19 +526,23 @@ export async function buildKernelCADFeatures(features:readonly KcadFeature[],par
   // are named by those numbers. So the result is checked (are the chosen edges gone?) and else built again.
   for(let attempt=1;;attempt++){
   const solid:Built={root:base.root,nodes:{...base.nodes}},chosenEdges:number[]=[];
-  const drawn=await host.run({operation:'drawing',document:documentOf(solid,documentVersion),bodies:[]},signal);
-  if(drawn.operation!=='drawing')throw new Error(t('The exact kernel returned an unexpected result.'));
-  if(!drawn.bodies.length)throw at(feature.line,drawn.failures[0]?.message??t('The exact kernel returned an unexpected result.'));
+  const draw=async(root:string)=>{
+   const drawn=await host.run({operation:'drawing',document:documentOf({root,nodes:below(root,solid.nodes)},documentVersion),bodies:[root]},signal);
+   if(drawn.operation!=='drawing')throw new Error(t('The exact kernel returned an unexpected result.'));
+   if(!drawn.bodies.length)throw at(feature.line,drawn.failures[0]?.message??t('The exact kernel returned an unexpected result.'));
+   return drawn.bodies[0];
+  };
   const lineage=(origin:string,from=feature.source)=>inKcadLineage(from,origin,features),id=(text:string)=>names.ids[Number(/^shape-(\d+)$/.exec(text)?.[1]??0)-1];
-  const topology=new Topology(drawn.bodies[0],refuse,{labels:labelsIn(feature.source,names.births,features,made),aliases:names.aliases.filter(a=>lineage(a.origin)),made:id,is:text=>id(text)===feature.source,derived:(from,origin)=>lineage(origin,from)});
+  const topology=new Topology(await draw(solid.root),refuse,{labels:labelsIn(feature.source,names.births,features,made),aliases:names.aliases.filter(a=>lineage(a.origin)),made:id,is:text=>id(text)===feature.source,derived:(from,origin)=>lineage(origin,from)});
   if(feature.place){
    const {cutters,labels}=placedCutters(topology,feature.place,refuse);made[index]=labels;
    try{done.push(build(`${feature.operation==='pad'?'union':'subtract'}(${feature.source}, ${cutters.join(', ')})`,done,program,color));}catch(error){throw at(feature.line,error instanceof Error?error.message:String(error));}
    break;
   }
-  const name={fillet:t('Fillet'),chamfer:t('Chamfer'),shell:t('Shell'),draft:t('Draft')}[feature.operation as ExactFeatureOperation];
-  const steps:(Omit<Partial<ExactFeatureSettings>,'operation'|'size'>&{size:number})[]=[];
-  if(feature.operation==='draft')steps.push(draftStep(topology,feature.draft!,refuse));
+  const name={fillet:t('Fillet'),chamfer:t('Chamfer'),shell:t('Shell'),draft:t('Draft'),bend:t('Bend')}[feature.operation as 'bend'];
+  const steps:(Omit<Partial<ExactFeatureSettings>,'size'>&{size:ExactFeatureSettings['size']})[]=[];
+  if(feature.bend)steps.push(...await kcadBendSteps(feature.bend,solid.root,solid.nodes,draw,refuse));
+  else if(feature.operation==='draft')steps.push(draftStep(topology,feature.draft!,refuse));
   else if(feature.operation==='shell'){
    const openFaces=feature.open!.flatMap(query=>'label' in query?[topology.faceOf(query,'shape.shell')]:topology.facesOf(query)).map((i):ExactFaceChoice=>{
     // The document names an open face by its outward normal, the outermost one where there are several.
@@ -548,7 +565,7 @@ export async function buildKernelCADFeatures(features:readonly KcadFeature[],par
     steps.push({size,edges:{references},...leg});
    }
   }
-  for(const step of steps){const id=newId();solid.nodes[id]={id,kind:'exact-feature',featureVersion:1,name,color,source:solid.root,operation:feature.operation,transform:identityTransform(),...step} as unknown as SolidNode;solid.root=id;}
+  for(const step of steps){const id=newId();solid.nodes[id]={id,kind:'exact-feature',featureVersion:1,name,color,source:solid.root,operation:feature.operation,transform:identityTransform(),...step,...(step.operation==='sheet'?{name:t('Sheet')}:{})} as unknown as SolidNode;solid.root=id;}
   const ids=Object.values(solid.nodes).filter(node=>node.kind==='exact-feature'&&!node.display).map(node=>node.id),document=documentOf(solid,documentVersion);
   let shown;try{shown=await host.run({operation:'feature-display',document,bodies:ids},signal);}catch(error){if(signal?.aborted)throw error;if(attempt<4&&error instanceof Error&&steps.some(s=>typeof s.edges==='object'))continue;throw at(feature.line,`${name}: ${error instanceof Error?error.message:String(error)}`);}
   if(shown.operation!=='feature-display')throw new Error(t('The exact kernel returned an unexpected result.'));

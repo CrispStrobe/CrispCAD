@@ -1,0 +1,431 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Sheet metal on the exact kernel (document version 61, packages/core/src/sheet-metal.ts).
+//
+// The kernel folds, adds flanges and unfolds. What it does not know is which part of a bent body is which, so
+// every solid made here carries a `SheetPart`: the flat regions of the sheet (the plate, each flange, the far side
+// of each fold) with the names of their two sides and their frames, and the bends between them. The regions are
+// also laid out flat, by the same formula the kernel unfolds with; that gives places on the sheet which stay put
+// when a bend changes, says when a cut-out would reach into a bend, and finds parts that overlap in the flat
+// (the kernel joins those without a word).
+//
+// New faces get names (`<feature>:g…`): `fi`, `fo` the inside and outside of a flange or of the side a fold moved,
+// `fe` a flange's free end, `fs`, `fz` its two ends along the edge, `fbi`, `fbo`, `fbs`, `fbz` the same of the bend, each
+// with the number of the edge; `go(a)` and `g(a)` pieces a fold made of another face a, moved and in the bend; the walls of a
+// cut-out are named as those of an extruded sketch.
+import {DEFAULT_K_FACTOR,MIN_BEND_RADIUS,MAX_FEATURE_FACE_NAME,exactFeatureFaceName,exactMadeFaceName,isExactFaceName,t} from '@brickwright/cad-core';
+import type {BendReport,CadDocument,EvaluatedSheetMetal,ExactFaceChoice,FlatPatternBend,FlatPatternOverlap,FlatPatternReport,FlatPatternRequest,PlanarSketch,SketchLoop,SketchPoint,Vec3} from '@brickwright/cad-core';
+import {ExactKernelError} from '@crispcad/exact-kernel';
+import type {ExactFaceInfo,ExactKernel,ExactSolid,ExactTopology} from '@crispcad/exact-kernel';
+import {nameExtruded,sketchSource} from './face-names.js';
+import {facewiseMesh} from './face-mesh.js';
+
+type V3=readonly number[];
+type V2=readonly [number,number];
+const dot=(a:V3,b:V3)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],add=(a:V3,b:V3,s=1):Vec3=>[a[0]+b[0]*s,a[1]+b[1]*s,a[2]+b[2]*s],sub=(a:V3,b:V3):Vec3=>add(a,b,-1),times=(a:V3,s:number):Vec3=>[a[0]*s,a[1]*s,a[2]*s];
+const cross=(a:V3,b:V3):Vec3=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],length=(a:V3)=>Math.hypot(a[0],a[1],a[2]),unit=(a:V3):Vec3=>times(a,1/(length(a)||1));
+const RAD=Math.PI/180;
+const invalid=(message:string):never=>{throw new ExactKernelError('invalid-input',message);};
+
+/** Where the plane of a region's first side lies: `origin` is its place 0,0, `n` points out of the sheet. */
+interface Frame {origin:Vec3;u:Vec3;v:Vec3;n:Vec3}
+/** A place (x, y) of a region in the flat layout: o + x·u + y·v. */
+interface Layout {o:V2;u:V2;v:V2}
+interface SheetRegion {feature:string;a:string;b:string;frame:Frame;flat:Layout}
+interface SheetBend {
+ feature:string;inner:string;outer:string;
+ angle:number;radius:number;kFactor:number;din:boolean;allowance:number;
+ /** Flanges: whether the sheet was cut back for the bend, and by how much. */
+ position?:'inward'|'edge';cutBack?:number;
+ /** A point of the axis, the directions along it, from it to where the bend starts, and away from the fixed side. */
+ axis:Vec3;along:Vec3;start:Vec3;out:Vec3;
+ from:number;to:number;
+ /** In the layout: the corner the strip starts at, the directions along and across it, and its extent along. */
+ strip:{o:V2;u:V2;v:V2;from:number;to:number};
+ /** Towards the side the first faces look to. */
+ up:boolean;
+}
+/** What is known about a sheet-metal solid. Never changed in place. */
+export interface SheetPart {readonly thickness:number;readonly radius:number;readonly kFactor:number|'din6935';readonly regions:readonly SheetRegion[];readonly bends:readonly SheetBend[]}
+const parts=new WeakMap<ExactSolid,SheetPart>();
+export const sheetPartOf=(solid:ExactSolid):SheetPart|undefined=>parts.get(solid);
+/** Says that `solid` is the same sheet as `from` (a hole was drilled, a corner rounded). */
+export function keepSheetPart(from:ExactSolid|undefined,solid:ExactSolid):ExactSolid{const part=from&&parts.get(from);if(part&&from!==solid)parts.set(solid,part);return solid;}
+/** `solid` is `from` moved by `point` (directions by `turn`) and scaled by the same factor every way. */
+export function moveSheetPart(from:ExactSolid,solid:ExactSolid,turn:(v:Vec3)=>Vec3,point:(p:Vec3)=>Vec3,scale=1):ExactSolid{
+ const part=parts.get(from);if(!part)return solid;
+ const place=(p:V2):V2=>[p[0]*scale,p[1]*scale],frame=(f:Frame):Frame=>({origin:point(f.origin),u:turn(f.u),v:turn(f.v),n:turn(f.n)});
+ parts.set(solid,{...part,thickness:part.thickness*scale,regions:part.regions.map(region=>({...region,frame:frame(region.frame),flat:{...region.flat,o:place(region.flat.o)}})),
+  bends:part.bends.map(bend=>({...bend,radius:bend.radius*scale,allowance:bend.allowance*scale,axis:point(bend.axis),along:turn(bend.along),start:turn(bend.start),out:turn(bend.out),strip:{...bend.strip,o:place(bend.strip.o),from:bend.strip.from*scale,to:bend.strip.to*scale}}))});
+ return solid;
+}
+
+/** The values a flange or fold was built with. */
+export function bendReport(solid:ExactSolid,feature:string):BendReport|undefined{
+ const bend=parts.get(solid)?.bends.find(b=>b.feature===feature);
+ return bend&&{radius:bend.radius,kFactor:bend.kFactor,kSource:bend.din?'din6935':'feature',allowance:bend.allowance,...(bend.position?{bendPosition:bend.position,cutBack:bend.cutBack??0}:{})};
+}
+
+const laid=(flat:Layout,x:number,y:number):V2=>[flat.o[0]+x*flat.u[0]+y*flat.v[0],flat.o[1]+x*flat.u[1]+y*flat.v[1]];
+const laidAlong=(flat:Layout,x:number,y:number):V2=>[x*flat.u[0]+y*flat.v[0],x*flat.u[1]+y*flat.v[1]];
+const inFrame=(frame:Frame,p:V3):V2=>{const q=sub(p,frame.origin);return [dot(q,frame.u),dot(q,frame.v)];};
+const placed=(frame:Frame,x:number,y:number):Vec3=>add(add(frame.origin,frame.u,x),frame.v,y);
+const needPart=(solid:ExactSolid):SheetPart=>parts.get(solid)??invalid(t('This body is not sheet metal. Make a sheet of a flat plate first (sheetmetal plate).'));
+const near=(a:number,b:number,scale:number)=>Math.abs(a-b)<=1e-6*Math.max(1,scale);
+
+/** A flat plate as a sheet: two equal faces a thickness apart and nothing else but a rim square to them. */
+function makeSheet(k:ExactKernel,source:ExactSolid,settings:EvaluatedSheetMetal):ExactSolid{
+ const flat=():never=>invalid(t('A sheet is a flat plate of one thickness: extrude a closed sketch, and round or bevel its edges after bending.'));
+ if(k.solidCount(source)!==1)return invalid(t('A sheet is one piece; this body has several.'));
+ const {faces}=k.topology(source),main=faces.filter(f=>f.surface==='plane').sort((p,q)=>q.area-p.area)[0];
+ if(!main)return flat();
+ const other=faces.filter(f=>f.surface==='plane'&&dot(f.normal,main.normal)<-1+1e-9&&near(f.area,main.area,main.area)).sort((p,q)=>dot(sub(main.point,q.point),main.normal)-dot(sub(main.point,p.point),main.normal))[0];
+ const thickness=other?dot(sub(main.point,other.point),main.normal):0;
+ if(!other||!(thickness>0)||!near(k.volume(source),thickness*main.area,thickness*main.area))return flat();
+ const strongest=[0,1,2].reduce((best,i)=>Math.abs(main.normal[i])>Math.abs(main.normal[best])+1e-9?i:best,0),a=main.normal[strongest]>0?main:other,b=a===main?other:main,n=unit(a.normal);
+ if(!a.name||!b.name)return flat();
+ // The plate's own coordinates: those of the sketch it was drawn with.
+ const right=strongest===0?[0,1,0]:[1,0,0],u=unit(add(right,n,-dot(right,n))),up=strongest===2?[0,1,0]:[0,0,1],v=unit(add(add(up,n,-dot(up,n)),u,-dot(up,u)));
+ const solid=k.nameFaces(source,faces.map(()=>null));
+ parts.set(solid,{thickness,radius:settings.size,kFactor:settings.kFactor??DEFAULT_K_FACTOR,regions:[{feature:'',a:a.name,b:b.name,frame:{origin:times(n,dot(n,a.point)),u,v,n},flat:{o:[0,0],u:[1,0],v:[0,1]}}],bends:[]});
+ return solid;
+}
+
+/** The radius, K-factor and allowance of one bend. */
+function bendValues(k:ExactKernel,part:SheetPart,settings:EvaluatedSheetMetal,angle:number):Pick<SheetBend,'angle'|'radius'|'kFactor'|'din'|'allowance'>{
+ const radius=settings.radius??part.radius,given=settings.kFactor??part.kFactor,{thickness}=part;
+ if(!(radius>=MIN_BEND_RADIUS))invalid(t`The inside radius of a bend must be at least ${MIN_BEND_RADIUS} mm.`);
+ // DIN 6935 gives the factor from radius and thickness; the kernel folds with numbers.
+ const kFactor=given==='din6935'?(k.sheetMetal.bendAllowance(90,{radius,thickness,kFactor:'din6935'})/(90*RAD)-radius)/thickness:given;
+ return {angle,radius,kFactor,din:given==='din6935',allowance:angle*RAD*(radius+kFactor*thickness)};
+}
+const shown=(value:number)=>String(Number(value.toFixed(3)));
+/** The kernel's refusals in our words, with what to do about them. */
+function bendError(error:unknown,allowance:number):never{
+ const message=error instanceof Error?error.message:String(error);
+ if(/not cut free/i.test(message))return invalid(t`Beside this bend the sheet stands still, so it would tear. Cut a slot at both ends of the bend first, from the edge to at least ${shown(allowance/2)} mm past the bend line, or bend along a whole side.`);
+ if(/does not cross the sheet/i.test(message))return invalid(t('The bend line does not cross the sheet.'));
+ if(/does not cut the sheet in two/i.test(message))return invalid(t`The bend does not divide the sheet in two. Keep the line at least ${shown(allowance/2)} mm away from edges along it, and let it cross the whole sheet.`);
+ if(/holds more than the sheet/i.test(message))return invalid(t('Another bend or flange stands where this bend would be. Move the bend line.'));
+ throw error;
+}
+/** The common volume of two solids. */
+const overlap=(k:ExactKernel,a:ExactSolid,b:ExactSolid):number=>{
+ const p=k.bbox(a),q=k.bbox(b);if([0,1,2].some(i=>p.max[i]<=q.min[i]||q.max[i]<=p.min[i]))return 0;
+ const common=k.intersect(a,b);return Math.abs(k.volume(common));
+};
+/** A solid drawn in the XY plane and up, put on a frame: X to u, Y to v, Z to u × v. */
+function putOn(k:ExactKernel,solid:ExactSolid,{u,v}:Frame,origin:V3):ExactSolid{
+ const w=cross(u,v),m=[[u[0],v[0],w[0]],[u[1],v[1],w[1]],[u[2],v[2],w[2]]],trace=m[0][0]+m[1][1]+m[2][2],cos=Math.max(-1,Math.min(1,(trace-1)/2));
+ const skew:Vec3=[m[2][1]-m[1][2],m[0][2]-m[2][0],m[1][0]-m[0][1]],sin=length(skew)/2;let out=solid;
+ if(sin>1e-12)out=k.rotate(out,unit(skew) as [number,number,number],Math.atan2(sin,cos)/RAD);
+ else if(cos<0){
+  // Half a turn: the axis is the direction the matrix keeps.
+  const i=[0,1,2].reduce((best,j)=>m[j][j]>m[best][best]?j:best,0),axis=[0,1,2].map(j=>(m[j][i]+(i===j?1:0))/2);
+  out=k.rotate(out,unit(axis) as [number,number,number],180);
+ }
+ return k.translate(out,[origin[0],origin[1],origin[2]]);
+}
+
+/** Whether faces of group 0 and group 1 of a solid pass through each other, on its triangles. */
+function piercing(k:ExactKernel,solid:ExactSolid,group:(face:number)=>0|1|undefined):boolean{
+ const mesh=facewiseMesh(k,solid,{tolerance:.02,angleDeg:10,faces:true});if(!mesh?.faceOf)return false;
+ type Triangle={p:Vec3[];min:number[];max:number[]};const sides:[Triangle[],Triangle[]]=[[],[]];
+ for(let i=0;i<mesh.faceOf.length;i++){
+  const side=group(mesh.faceOf[i]);if(side===undefined)continue;
+  const p=[0,1,2].map(j=>{const v=3*mesh.indices[3*i+j];return [mesh.positions[v],mesh.positions[v+1],mesh.positions[v+2]] as Vec3;});
+  sides[side].push({p,min:[0,1,2].map(a=>Math.min(p[0][a],p[1][a],p[2][a])),max:[0,1,2].map(a=>Math.max(p[0][a],p[1][a],p[2][a]))});
+ }
+ // An edge of one goes through the inside of the other.
+ const through=(a:Triangle,b:Triangle)=>{
+  const [p,q,r]=b.p,n=cross(sub(q,p),sub(r,p)),size=length(n);if(size<1e-12)return false;
+  const heights=a.p.map(v=>dot(sub(v,p),n)/size);
+  return [0,1,2].some(i=>{
+   const j=(i+1)%3,h=heights[i],g=heights[j];if(!(h>1e-5&&g<-1e-5||h<-1e-5&&g>1e-5))return false;
+   const at=add(a.p[i],sub(a.p[j],a.p[i]),h/(h-g));
+   return [[p,q],[q,r],[r,p]].every(([from,to])=>dot(cross(sub(to,from),sub(at,from)),n)>=0);
+  });
+ };
+ return sides[0].some(a=>sides[1].some(b=>[0,1,2].every(i=>a.min[i]<b.max[i]&&b.min[i]<a.max[i])&&(through(a,b)||through(b,a))));
+}
+const sameFace=(a:ExactFaceInfo,b:ExactFaceInfo,size:number)=>a.name===b.name&&a.surface===b.surface&&near(a.area,b.area,a.area)&&(a.surface!=='plane'?near(a.radius??0,b.radius??0,size):dot(a.normal,b.normal)>1-1e-9&&Math.abs(dot(sub(a.point,b.point),a.normal))<1e-6*Math.max(1,size));
+const sizeOf=(topology:ExactTopology)=>topology.edges.reduce((m,e)=>e.points.reduce((n,p)=>Math.max(n,Math.abs(p[0]),Math.abs(p[1]),Math.abs(p[2])),m),1);
+/** Names without an owner, by position, so that every face has one. */
+function finish(k:ExactKernel,solid:ExactSolid,topology:ExactTopology,feature:string,names:(string|null)[]):ExactSolid{
+ const rest=topology.faces.filter((face,i)=>!isExactFaceName(names[i]??face.name)).sort((p,q)=>p.point[0]-q.point[0]||p.point[1]-q.point[1]||p.point[2]-q.point[2]);
+ rest.forEach((face,i)=>{names[face.index]=exactMadeFaceName(feature,`w${i}.${rest.length}`);});
+ return k.nameFaces(solid,names);
+}
+/** One edge to bend at: its ends, and the region and side it belongs to. */
+interface BendEdge {p:V3;q:V3;region:number;top:boolean}
+function bendEdge(part:SheetPart,topology:ExactTopology,index:number):BendEdge{
+ const edge=topology.edges[index],names=edge.faces.map(f=>topology.faces[f].name);
+ const region=part.regions.findIndex(r=>names.includes(r.a)||names.includes(r.b)),found=part.regions[region];
+ const main=found&&edge.faces.find(f=>[found.a,found.b].includes(topology.faces[f].name!)),rim=edge.faces.find(f=>f!==main);
+ if(!found||main===undefined||rim===undefined||edge.curve!=='line'||Math.abs(dot(topology.faces[rim].normal,topology.faces[main].normal))>1e-6||topology.faces[rim].surface!=='plane')
+  return invalid(t('A flange stands on a straight edge between a flat side of the sheet and its rim. Choose such an edge.'));
+ return {p:edge.points[0],q:edge.points.at(-1)!,region,top:topology.faces[main].name===found.a};
+}
+/** What is left of an edge after other flanges cut the sheet back at its ends: the straight edge on the same line, on the same
+ * flat side. `shift` moves the line. */
+function edgeOn(topology:ExactTopology,part:SheetPart,edge:BendEdge,shift:V3=[0,0,0]):{index:number;p:V3;q:V3}[]{
+ const way=unit(sub(edge.q,edge.p)),from=add(edge.p,shift),side=edge.top?part.regions[edge.region].a:part.regions[edge.region].b,on=(p:V3)=>length(cross(sub(p,from),way))<1e-5*Math.max(1,length(from));
+ return topology.edges.flatMap(e=>e.curve==='line'&&e.faces.some(f=>topology.faces[f].name===side&&topology.faces[f].surface==='plane')&&on(e.points[0])&&on(e.points.at(-1)!)?[{index:e.index,p:e.points[0],q:e.points.at(-1)!}]:[]);
+}
+/** The closed loops a face's edges form. */
+function loopsOf(topology:ExactTopology,face:number):number{
+ const ends:V3[]=[],group:number[]=[],root=(i:number):number=>group[i]===i?i:group[i]=root(group[i]);
+ const at=(p:V3)=>{const i=ends.findIndex(e=>length(sub(e,p))<1e-6*Math.max(1,length(p)));if(i>=0)return i;ends.push(p);group.push(ends.length-1);return ends.length-1;};
+ for(const edge of topology.edges)if(edge.faces.includes(face))group[root(at(edge.points[0]))]=root(at(edge.points.at(-1)!));
+ return new Set(group.map((_,i)=>root(i))).size;
+}
+/**
+ * The sheet cut back by `by` at an edge, with everything that stands on that strip: flanges on the sides next to it get
+ * shorter by the same amount, as if both edges had been moved first. What would be lost is refused by name.
+ */
+function cutBack(k:ExactKernel,doc:CadDocument,source:ExactSolid,feature:string,edge:BendEdge,out:Vec3,by:number):ExactSolid{
+ const part=needPart(source),before=k.topology(source),size=4*sizeOf(before),along=unit(sub(edge.q,edge.p)),up=cross(out,along),offset=(p:V3)=>dot(sub(p,edge.p),out),middle=times(add(edge.p,edge.q),.5),main=edge.top?part.regions[edge.region].a:part.regions[edge.region].b;
+ const block=(lo:Vec3,hi:Vec3)=>putOn(k,k.translate(k.extrude(k.profile.polygon([[[lo[0],lo[1]],[hi[0],lo[1]],[hi[0],hi[1]],[lo[0],hi[1]]]]),hi[2]-lo[2]),[0,0,lo[2]]),{u:out,v:along,n:up,origin:add(edge.p,[0,0,0])},edge.p);
+ // The strip, with a little more outside: material there would go on beyond the edge.
+ const strips=k.components(k.intersect(source,block([-by,-size,-size],[1,size,size]))),strip=strips.find(s=>edgeOn(k.topology(s),part,edge).some(e=>dot(sub(e.p,middle),along)*dot(sub(e.q,middle),along)<=0));
+ if(!strip)throw new ExactKernelError('kernel-failure',t('The sheet could not be cut back for this bend. The model was not changed.'));
+ const cut=k.topology(strip),points=cut.edges.flatMap(e=>e.points),named=new Set(cut.faces.map(f=>f.name));
+ const tooFar=():never=>invalid(t`The outside size can only stay if the sheet is cut back by ${shown(by)} mm for this bend, and there is not that much sheet here. Bend it at the edge (position edge), or use a smaller radius or angle.`);
+ for(const bend of part.bends)if((named.has(bend.inner)||named.has(bend.outer))&&Math.abs(dot(bend.along,out))<1-1e-7)
+  return Math.abs(dot(bend.along,out))<1e-7?invalid(t`The outside size can only stay if the sheet is cut back by ${shown(by)} mm, and the bend of ${doc.nodes[bend.feature]?.name??bend.feature} lies there. Bend it at the edge (position edge), or use a smaller radius or angle.`)
+   :invalid(t`This flange meets ${doc.nodes[bend.feature]?.name??bend.feature} at a corner that is not square. There the outside size cannot be kept yet. At corners under 90° both can bend at the edge (position edge); at wider ones flanges side by side are not possible yet.`);
+ if(points.some(p=>offset(p)>1e-5))return invalid(t`Beside this bend the sheet stands still, so it would tear. Cut a slot at both ends of the bend first, from the edge to at least ${shown(by)} mm past where the bend starts, or bend along a whole side.`);
+ // A hole in the strip, or one that the new edge would cut open.
+ const lost=(faces:readonly ExactFaceInfo[]):never=>{const owner=faces.map(f=>f.name?.split('/').pop()!.split(':')[0]).map(id=>id&&doc.nodes[id]).find(node=>node&&node.kind==='exact-feature');return invalid(t`${owner?owner.name:t('A hole')} lies where this flange bends, because the outside size stays and the sheet is cut back by ${shown(by)} mm. Move it, or bend at the edge (position edge).`);};
+ const walls=cut.faces.filter(f=>exactFeatureOf(doc,f.name)==='cutout');
+ const tool=strips.length===1?block([-by,Math.min(...points.map(p=>dot(sub(p,edge.p),along)))-1,Math.min(...points.map(p=>dot(sub(p,edge.p),up)))-1],[1,Math.max(...points.map(p=>dot(sub(p,edge.p),along)))+1,Math.max(...points.map(p=>dot(sub(p,edge.p),up)))+1]):strip;
+ if(edgeOn(cut,part,edge).length>1||cut.faces.some(f=>f.name===main&&f.surface==='plane'&&loopsOf(cut,f.index)>1))return lost(walls);
+ let solid:ExactSolid;try{solid=k.subtract(source,tool);}catch{return tooFar();}
+ if(!(k.volume(solid)>1e-6)||k.solidCount(solid)!==1)return tooFar();
+ const after=k.topology(solid),edges=edgeOn(after,part,edge,times(out,-by));
+ if(!edges.length)return tooFar();
+ if(edges.length>1)return lost(walls);
+ // The new ends of what was shortened are called what the old ones were, after the faces they lie against.
+ const beside=(topology:ExactTopology,face:number)=>new Set(topology.edges.filter(e=>e.faces.includes(face)).flatMap(e=>e.faces).filter(f=>f!==face).map(f=>topology.faces[f].name));
+ const facing=(topology:ExactTopology,at:number)=>topology.faces.filter(f=>f.surface==='plane'&&dot(f.normal,out)>1-1e-7&&Math.abs(offset(f.point)-at)<1e-5),ends=facing(before,0).map(f=>({name:f.name,next:beside(before,f.index)}));
+ const names:(string|null)[]=after.faces.map(()=>null);
+ for(const face of facing(after,-by)){const next=beside(after,face.index);let best:string|null=null,most=0;for(const end of ends){const same=[...end.next].filter(name=>name&&next.has(name)).length;if(same>most){most=same;best=end.name;}}if(best)names[face.index]=best;}
+ return keepSheetPart(source,finish(k,solid,after,feature,names));
+}
+const exactFeatureOf=(doc:CadDocument,name:string|null):string|undefined=>{const node=name?doc.nodes[name.split('/').pop()!.split(':')[0]]:undefined;return node?.kind==='exact-feature'?node.operation:undefined;};
+
+function addFlange(k:ExactKernel,doc:CadDocument,given:ExactSolid,feature:string,settings:EvaluatedSheetMetal,edge:BendEdge,number:number):ExactSolid{
+ const part=needPart(given),{thickness:t0}=part,angle=settings.angle!,bend=bendValues(k,part,settings,angle),{radius,allowance}=bend,parent=part.regions[edge.region];
+ const setback=(radius+t0)*Math.tan(angle*RAD/2),size=settings.size;
+ if(size<=setback+1e-6)invalid(t`This flange must be longer than ${shown(setback)} mm: that much of its length is the bend itself (radius ${shown(radius)}, thickness ${shown(t0)}, ${shown(angle)}°).`);
+ const gone=():never=>invalid(t('An earlier flange of this feature took an edge away. Give the edges to separate flange features.'));
+ const first=k.topology(given),[old,...others]=edgeOn(first,part,edge).filter(e=>[e.p,e.q].every(p=>dot(sub(p,edge.p),sub(p,edge.q))<1e-6));
+ if(!old||others.length)return gone();
+ const out=unit(first.edges[old.index].faces.map(f=>first.faces[f]).find(f=>f.name!==parent.a&&f.name!==parent.b)!.normal),inward=settings.bendPosition==='inward';
+ const source=inward?cutBack(k,doc,given,feature,{...edge,p:old.p,q:old.q},out,setback):given,before=inward?k.topology(source):first,found=inward?edgeOn(before,part,{...edge,p:old.p,q:old.q},times(out,-setback))[0]:old;
+ if(!found)return gone();
+ const index=found.index;
+ // Along the edge, the way the coordinates of the part it stands on grow.
+ let [p,q]=[found.p,found.q];const way=unit(sub(q,p)),x=dot(way,parent.frame.u),y=dot(way,parent.frame.v);
+ if(Math.abs(x)>1e-9?x<0:y<0)[p,q]=[q,p];
+ const along=unit(sub(q,p)),width=length(sub(q,p)),normal=edge.top?parent.frame.n:times(parent.frame.n,-1);
+ // X goes on from the part it stands on: 0 lies next to that part's 0, whatever is cut off at the ends.
+ const start=dot(sub(p,parent.frame.origin),along);
+ const cos=Math.cos(angle*RAD),sin=Math.sin(angle*RAD),v=add(times(out,cos),normal,sin),lean=add(times(normal,cos),out,-sin);
+ const axis=add(p,normal,radius),tangent=add(axis,lean,-(edge.top?radius:radius+t0)),corner:Frame={origin:add(tangent,v,-setback),u:along,v,n:edge.top?lean:times(lean,-1)},frame:Frame={...corner,origin:add(corner.origin,along,-start)};
+ // Does it run into the part? The kernel would let one pass through the other.
+ const gap=Math.min(1e-3,t0/100),slab=k.translate(k.extrude(k.profile.polygon([[[gap,setback+gap],[width-gap,setback+gap],[width-gap,size-gap],[gap,size-gap]]]),t0-2*gap),[0,0,gap]);
+ const depth=dot(cross(corner.u,corner.v),corner.n)>0?times(corner.n,-t0):[0,0,0] as Vec3;
+ if(size-setback>2*gap&&width>2*gap&&overlap(k,putOn(k,slab,corner,add(corner.origin,depth)),source)>1e-6)invalid(t('This flange would run into another part of the sheet. Make it shorter or bend it less.'));
+ let built:ExactSolid;
+ try{built=k.sheetMetal.flange(source,[index],size,{radius,angle,kFactor:bend.kFactor});}catch(error){
+  // The kernel looks along the whole line of the bend, also past its ends.
+  if(/holds more than the sheet/i.test(error instanceof Error?error.message:''))return invalid(t('Another bend or flange reaches beside this edge. Flanges on both sides of a corner wider than 90° are not possible yet (a limit of the exact kernel).'));
+  return bendError(error,allowance);
+ }
+ const grown=k.volume(built)-k.volume(source),expected=width*t0*(size-setback+angle*RAD*(radius+t0/2));
+ if(Math.abs(grown-expected)>1e-5*expected)throw new ExactKernelError('kernel-failure',t`The exact kernel built a flange of ${shown(grown)} mm³ instead of ${shown(expected)} mm³. The model was not changed.`);
+ // Names for the new faces.
+ const topology=k.topology(built),span=sizeOf(topology),inner=exactMadeFaceName(feature,`fbi${number}`),outer=exactMadeFaceName(feature,`fbo${number}`);
+ const names=topology.faces.map((face):string|null=>{
+  if(before.faces.some(old=>sameFace(old,face,span)))return null;
+  const name=(token:string)=>exactMadeFaceName(feature,token+number),place=(n:Vec3,at:V3)=>face.surface==='plane'&&dot(face.normal,n)>1-1e-7&&Math.abs(dot(sub(face.point,at),n))<1e-5*span;
+  if(face.surface==='cylinder')return near(face.radius??0,radius,span)?inner:near(face.radius??0,radius+t0,span)?outer:null;
+  const inside=add(axis,lean,-radius);
+  if(place(lean,inside))return name('fi');
+  if(place(times(lean,-1),add(axis,lean,-(radius+t0))))return name('fo');
+  if(place(v,add(frame.origin,v,size)))return name('fe');
+  const end=place(times(along,-1),p)?'s':place(along,q)?'z':undefined;
+  // The end of the bend touches both its round sides; the end of the flange does not.
+  const around=topology.edges.filter(e=>e.faces.includes(face.index)).flatMap(e=>e.faces).map(f=>topology.faces[f]).filter(f=>f.surface==='cylinder');
+  return end?name([radius,radius+t0].every(r=>around.some(f=>near(f.radius??0,r,span)))?`fb${end}`:`f${end}`):null;
+ });
+ const solid=finish(k,built,topology,feature,names),flat=parent.flat,at=inFrame(parent.frame,p),o=laid(flat,at[0],at[1]),u=laidAlong(flat,dot(along,parent.frame.u),dot(along,parent.frame.v)),across=laidAlong(flat,dot(out,parent.frame.u),dot(out,parent.frame.v)),shift=allowance-setback;
+ const inside=exactMadeFaceName(feature,`fi${number}`),outside=exactMadeFaceName(feature,`fo${number}`);
+ parts.set(solid,{...part,
+  regions:[...part.regions,{feature,a:edge.top?inside:outside,b:edge.top?outside:inside,frame,flat:{o:[o[0]+across[0]*shift-u[0]*start,o[1]+across[1]*shift-u[1]*start],u,v:across}}],
+  bends:[...part.bends,{feature,inner,outer,...bend,position:settings.bendPosition!,cutBack:settings.bendPosition==='inward'?setback:0,axis,along,start:times(normal,-1),out,from:edge.region,to:part.regions.length,strip:{o,u,v:across,from:0,to:width},up:edge.top}]});
+ return solid;
+}
+/** The angle from `start` towards `out` (0 to 2π) of a direction across an axis. */
+const angleAbout=(q:V3,start:V3,out:V3)=>{const a=Math.atan2(dot(q,out),dot(q,start));return a<-1e-9?a+2*Math.PI:a;};
+
+function foldSheet(k:ExactKernel,source:ExactSolid,feature:string,settings:EvaluatedSheetMetal,chosen:{region:number;top:boolean}):ExactSolid{
+ const part=needPart(source),{thickness:t0}=part,angle=settings.size,bend=bendValues(k,part,settings,angle),{radius,allowance}=bend,parent=part.regions[chosen.region],{frame}=parent,[x0,y0,x1,y1]=settings.line!;
+ const normal=chosen.top?frame.n:times(frame.n,-1),side=chosen.top?0:-t0,lift=(p:Vec3)=>add(p,frame.n,side),from=lift(placed(frame,x0,y0)),to=lift(placed(frame,x1,y1)),along=unit(sub(to,from));
+ // Seen from above `on`: right of the line is along × normal.
+ const right=cross(along,normal),out=settings.moves==='left'?times(right,-1):right;
+ const before=k.topology(source),fixed=add(from,out,-allowance);
+ let built:ExactSolid;
+ try{built=k.sheetMetal.fold(source,[from as [number,number,number],to as [number,number,number]],angle,{radius,kFactor:bend.kFactor,fixed:fixed as [number,number,number]});}catch(error){return bendError(error,allowance);}
+ const start=add(from,out,-allowance/2),axis=add(start,normal,radius),cos=Math.cos(angle*RAD),sin=Math.sin(angle*RAD);
+ const turn=(v:V3):Vec3=>{const s=dot(v,out),h=dot(v,normal);return add(add(add(v,out,s*(cos-1)-h*sin),normal,h*(cos-1)+s*sin),along,0);};
+ const move=(p:V3):Vec3=>add(axis,turn(sub(add(p,out,-allowance),axis)));
+ const volume=k.volume(source),strip=angle*RAD*t0*t0*Math.abs(.5-bend.kFactor),topology=k.topology(built),span=sizeOf(topology);
+ const own=before.edges.filter(e=>e.faces.some(f=>before.faces[f].name===parent.a)).flatMap(e=>e.points.map(p=>dot(sub(p,from),along))),low=Math.min(...own),high=Math.max(...own);
+ if(Math.abs(k.volume(built)-volume)>3*strip*(high-low)+1e-5*volume)throw new ExactKernelError('kernel-failure',t`The exact kernel folded ${shown(volume)} mm³ into ${shown(k.volume(built))} mm³. The model was not changed.`);
+ // Which faces are in the bend, and which hang together beyond it.
+ const radial=(face:ExactFaceInfo,r:number)=>face.surface==='cylinder'&&near(face.radius??0,r,span)&&!!face.axis&&Math.abs(dot(unit(face.axis.direction),along))>1-1e-9&&length(cross(sub(face.axis.origin,axis),along))<1e-5*span;
+ const role=topology.faces.map(face=>radial(face,radius)?'inner':radial(face,radius+t0)?'outer':'rest'),touching=topology.faces.map(()=>new Set<number>());
+ for(const edge of topology.edges)for(const a of edge.faces)for(const b of edge.faces)if(a!==b)touching[a].add(b);
+ const strips=new Set(topology.faces.flatMap((_,i)=>role[i]!=='rest'||[...touching[i]].some(j=>role[j]==='inner')&&[...touching[i]].some(j=>role[j]==='outer')?[i]:[]));
+ const beyond=new Set<number>(),queue:number[]=[],movedNormal=turn(normal),movedPoint=move(add(from,out,allowance/2));
+ topology.faces.forEach((face,i)=>{
+  if(role[i]!=='rest'||face.surface!=='plane'||![...touching[i]].some(j=>role[j]!=='rest'))return;
+  for(const [n,h] of [[movedNormal,0],[times(movedNormal,-1),-t0]] as const)if(dot(face.normal,n)>1-1e-7&&Math.abs(dot(sub(face.point,add(movedPoint,movedNormal,h)),n))<1e-5*span&&dot(sub(face.point,movedPoint),turn(out))>-1e-6*span)queue.push(i);
+ });
+ while(queue.length){const i=queue.pop()!;if(beyond.has(i)||strips.has(i))continue;beyond.add(i);queue.push(...touching[i]);}
+ // The kernel folds one side into the other without a word.
+ if(piercing(k,built,i=>beyond.has(i)?1:strips.has(i)?undefined:0))invalid(t('Folded like this the sheet would run into itself. Bend it less, or move the line.'));
+ // A name that stays on the fixed side goes on there; its pieces elsewhere get names of this feature.
+ const still=new Set(topology.faces.flatMap((face,i)=>!beyond.has(i)&&!strips.has(i)&&face.name?[face.name]:[])),name=(token:string)=>exactMadeFaceName(feature,token),on=chosen.top?parent.a:parent.b,under=chosen.top?parent.b:parent.a;
+ const gone=new Set(topology.faces.flatMap((face,i)=>beyond.has(i)&&face.name?[face.name]:[])),inner=name('fbi0'),outer=name('fbo0');
+ // Written out, not hashed: a copy's ids can follow. A name that gets too long is left to `finish`.
+ const piece=(kind:'along'|'between',of:string)=>{const made=exactFeatureFaceName(feature,kind,[of]);return made.length<=MAX_FEATURE_FACE_NAME&&isExactFaceName(made)?made:'';};
+ const names=topology.faces.map((face,i):string|null=>{
+  if(role[i]==='inner')return inner;if(role[i]==='outer')return outer;
+  if(beyond.has(i)){if(face.name===on)return name('fi0');if(face.name===under)return name('fo0');return face.name&&still.has(face.name)?piece('along',face.name):null;}
+  if(strips.has(i)&&face.name&&(still.has(face.name)||gone.has(face.name)))return piece('between',face.name);
+  return null;
+ });
+ const solid=finish(k,built,topology,feature,names),swing=(f:Frame):Frame=>({origin:move(f.origin),u:turn(f.u),v:turn(f.v),n:turn(f.n)});
+ const regions=part.regions.map((region,i)=>i!==chosen.region&&gone.has(region.a)?{...region,frame:swing(region.frame)}:region),next=regions.length;
+ const swungBends=part.bends.map((b):SheetBend=>gone.has(b.inner)?{...b,axis:move(b.axis),along:turn(b.along),start:turn(b.start),out:turn(b.out),from:b.from===chosen.region?next:b.from,to:b.to===chosen.region?next:b.to}:b);
+ const at=inFrame(frame,start),u=laidAlong(parent.flat,dot(along,frame.u),dot(along,frame.v)),across=laidAlong(parent.flat,dot(out,frame.u),dot(out,frame.v));
+ const inside=name('fi0'),outside=name('fo0');
+ parts.set(solid,{...part,regions:[...regions,{feature,a:chosen.top?inside:outside,b:chosen.top?outside:inside,frame:swing(frame),flat:parent.flat}],
+  bends:[...swungBends,{feature,inner,outer,...bend,axis,along,start:times(normal,-1),out,from:chosen.region,to:next,strip:{o:laid(parent.flat,at[0],at[1]),u,v:across,from:low,to:high},up:chosen.top}]});
+ return solid;
+}
+
+/** The area two flat polygons share, the second one convex and counterclockwise or clockwise. */
+function sharedArea(subject:readonly V2[],convex:readonly V2[]):number{
+ const turn=convex.reduce((s,[x,y],i)=>{const [a,b]=convex[(i+1)%convex.length];return s+x*b-a*y;},0)<0?-1:1;
+ let ring=[...subject];
+ for(let i=0;i<convex.length&&ring.length;i++){
+  const [ax,ay]=convex[i],[bx,by]=convex[(i+1)%convex.length],inside=([x,y]:V2)=>turn*((bx-ax)*(y-ay)-(by-ay)*(x-ax)),out:V2[]=[];
+  ring.forEach((p,j)=>{const q=ring[(j+1)%ring.length],dp=inside(p),dq=inside(q);if(dp>=0)out.push(p);if(dp>0&&dq<0||dp<0&&dq>0){const s=dp/(dp-dq);out.push([p[0]+s*(q[0]-p[0]),p[1]+s*(q[1]-p[1])]);}});
+  ring=out;
+ }
+ return Math.abs(ring.reduce((s,[x,y],i)=>{const [a,b]=ring[(i+1)%ring.length];return s+x*b-a*y;},0))/2;
+}
+/** The cut-out as a sketch profile about its own place, and its contours as polygons. */
+function cutoutShape(settings:EvaluatedSheetMetal):PlanarSketch['profile']{
+ const {size,height,loops}=settings;
+ if(!loops)return height!==undefined?{kind:'rectangle',width:size,depth:height} as PlanarSketch['profile']:{kind:'circle',radius:size/2,segments:64} as PlanarSketch['profile'];
+ const scaled=loops.map((loop,i):SketchLoop=>loop.kind==='circle'?{kind:'circle',id:`l${i}`,center:[loop.center[0]*size,loop.center[1]*size],radius:loop.radius*size,segments:64}:{kind:'outline',id:`l${i}`,points:loop.points.map(([x,y])=>[x*size,y*size] as SketchPoint),...(loop.bulges?{bulges:loop.bulges}:{})});
+ if(scaled.length>1)return {kind:'region',loops:scaled} as PlanarSketch['profile'];
+ const [only]=scaled;return only.kind==='circle'?{kind:'circle',center:only.center,radius:only.radius,segments:64} as PlanarSketch['profile']:{kind:'outline',points:only.points,...(only.bulges?{bulges:only.bulges}:{})} as PlanarSketch['profile'];
+}
+type Profiler=(sketch:PlanarSketch)=>ReturnType<ExactKernel['profile']['polygon']>;
+function cutSheet(k:ExactKernel,doc:CadDocument,source:ExactSolid,feature:string,settings:EvaluatedSheetMetal,chosen:{region:number;top:boolean},profile:Profiler):ExactSolid{
+ const part=needPart(source),{thickness:t0}=part,region=part.regions[chosen.region],[x,y]=settings.at!,sketch={version:1,id:'cut',name:'',plane:'XY',profile:cutoutShape(settings)} as PlanarSketch;
+ const margin=Math.min(.05,MIN_BEND_RADIUS/4),drawn=k.profile.translate(settings.angle?k.profile.rotate(profile(sketch),settings.angle):profile(sketch),[x,y]);
+ const prism=k.extrude(profile(sketch),t0+2*margin);let tool=nameExtruded(k,prism,sketchSource(sketch,v=>Number(v)),`${feature}:g`);
+ if(settings.angle)tool=k.rotate(tool,[0,0,1],settings.angle);
+ const {frame}=region,facing=dot(cross(frame.u,frame.v),frame.n)>0,placedTool=putOn(k,k.translate(tool,[x,y,0]),frame,add(frame.origin,frame.n,facing?-t0-margin:margin));
+ // Into a bend it would cut a hole that is not the one drawn.
+ const triangles=k.tessellate(k.extrude(drawn,1),{tolerance:.01,angleDeg:5}),flat:V2[][]=[];
+ for(let i=0;i<triangles.indices.length;i+=3){const corner=[0,1,2].map(j=>{const v=3*triangles.indices[i+j];return [triangles.positions[v],triangles.positions[v+1],triangles.positions[v+2]];});if(corner.every(p=>Math.abs(p[2])<1e-9))flat.push(corner.map(p=>laid(region.flat,p[0],p[1])));}
+ for(const bend of part.bends){
+  if(bend.from!==chosen.region&&bend.to!==chosen.region)continue;
+  const {o,u,v,from,to}=bend.strip,corner=(a:number,b:number):V2=>[o[0]+a*u[0]+b*v[0],o[1]+a*u[1]+b*v[1]],strip=[corner(from,0),corner(to,0),corner(to,bend.allowance),corner(from,bend.allowance)];
+  if(flat.reduce((sum,triangle)=>sum+sharedArea(triangle,strip),0)>1e-6)invalid(t`This cut-out reaches into the bend of ${doc.nodes[bend.feature]?.name??bend.feature}. Move it, or cut it into the flat sheet before that bend (a cut-out may run across the line of a later bend).`);
+ }
+ const before=k.volume(source),solid=k.subtract(source,placedTool),removed=before-k.volume(solid),most=k.profile.area(drawn)*t0;
+ if(!(removed>1e-6))invalid(t('This cut-out misses the sheet.'));
+ if(removed>most*(1+1e-5)+1e-6)throw new ExactKernelError('kernel-failure',t`The exact kernel cut ${shown(removed)} mm³ out of the sheet instead of at most ${shown(most)} mm³. The model was not changed.`);
+ if(k.solidCount(solid)!==1)invalid(t('This cut-out would cut the sheet into pieces.'));
+ return keepSheetPart(source,solid);
+}
+
+/** Builds a sheet-metal feature on its source, whose faces carry names. */
+export function applySheetMetal(k:ExactKernel,doc:CadDocument,source:ExactSolid,feature:string,settings:EvaluatedSheetMetal,resolve:{edges:()=>number[];faces:(choices:readonly ExactFaceChoice[])=>number[];profile:Profiler}):ExactSolid{
+ if(settings.operation==='sheet'){const made=makeSheet(k,source,settings),part=parts.get(made)!;parts.set(made,{...part,regions:part.regions.map(region=>({...region,feature}))});return made;}
+ const part=needPart(source);
+ if(settings.operation==='flange'){
+  const topology=k.topology(source),edges=resolve.edges().map(i=>bendEdge(part,topology,i));
+  return edges.reduce((solid,edge,i)=>addFlange(k,doc,solid,feature,settings,edge,i),source);
+ }
+ const side=():{region:number;top:boolean}=>{
+  if(!settings.on)return {region:0,top:true};
+  const {faces}=k.topology(source),names=new Set(resolve.faces([settings.on]).map(i=>faces[i].name)),region=part.regions.findIndex(r=>names.has(r.a)||names.has(r.b));
+  if(region<0)return invalid(t('Choose a flat side of the sheet, not its rim or a bend.'));
+  return {region,top:names.has(part.regions[region].a)};
+ };
+ return settings.operation==='bend'?foldSheet(k,source,feature,settings,side()):cutSheet(k,doc,source,feature,settings,side(),resolve.profile);
+}
+
+/** One piece of the sheet laid flat, as triangles. */
+interface Piece {feature:string;triangles:V2[][];box:[number,number,number,number]}
+function flatPieces(k:ExactKernel,solid:ExactSolid,part:SheetPart):Piece[]{
+ const mesh=facewiseMesh(k,solid,{tolerance:.02,angleDeg:5,faces:true}),{faces}=k.topology(solid);
+ if(!mesh?.faceOf)return [];
+ const corners=new Map<number,V3[][]>();
+ mesh.faceOf.forEach((face,i)=>{const triangle=[0,1,2].map(j=>{const v=3*mesh.indices[3*i+j];return [mesh.positions[v],mesh.positions[v+1],mesh.positions[v+2]];});const list=corners.get(face);if(list)list.push(triangle);else corners.set(face,[triangle]);});
+ const piece=(feature:string,name:string,surface:string,map:(p:V3)=>V2):Piece=>{
+  const triangles=faces.filter(f=>f.name===name&&f.surface===surface).flatMap(f=>corners.get(f.index)??[]).map(triangle=>triangle.map(map)),all=triangles.flat();
+  return {feature,triangles,box:all.reduce((b,[x,y])=>[Math.min(b[0],x),Math.min(b[1],y),Math.max(b[2],x),Math.max(b[3],y)],[Infinity,Infinity,-Infinity,-Infinity] as Piece['box'])};
+ };
+ return [...part.regions.map(r=>piece(r.feature,r.a,'plane',p=>{const [x,y]=inFrame(r.frame,p);return laid(r.flat,x,y);})),
+  ...part.bends.map(b=>piece(b.feature,b.inner,'cylinder',p=>{const q=sub(p,b.axis),across=Math.min(1,angleAbout(q,b.start,b.out)/(b.angle*RAD))*b.allowance,along=dot(q,b.along),{o,u,v}=b.strip;return [o[0]+along*u[0]+across*v[0],o[1]+along*u[1]+across*v[1]];}))];
+}
+/** Parts of the sheet that lie on each other in the flat, by feature. */
+function findOverlaps(doc:CadDocument,pieces:readonly Piece[]):FlatPatternOverlap[]{
+ const found=new Map<string,{a:string;b:string;area:number}>();
+ pieces.forEach((a,i)=>pieces.slice(i+1).forEach(b=>{
+  if(a.box[0]>=b.box[2]||b.box[0]>=a.box[2]||a.box[1]>=b.box[3]||b.box[1]>=a.box[3])return;
+  let area=0;for(const p of a.triangles)for(const q of b.triangles)area+=sharedArea(p,q);
+  if(area<.01)return;
+  const key=[a.feature,b.feature].sort().join('|'),entry=found.get(key);if(entry)entry.area+=area;else found.set(key,{a:a.feature,b:b.feature,area});
+ }));
+ return [...found.values()].map(({a,b,area})=>({features:[a,b],names:[doc.nodes[a]?.name??a,doc.nodes[b]?.name??b],area}));
+}
+
+/** Unfolds a body: one made here, or any sheet of constant thickness with bends the kernel finds. */
+export function flatPatternOf(k:ExactKernel,doc:CadDocument,id:string,solid:ExactSolid,request:FlatPatternRequest):FlatPatternReport{
+ const part=parts.get(solid),topology=k.topology(solid),name=doc.nodes[id].name;
+ const overlaps=part?findOverlaps(doc,flatPieces(k,solid,part)):[];
+ // Seen from the side the plate's first face looks to.
+ const base=part&&topology.faces.filter(f=>f.name===part.regions[0].b&&f.surface==='plane').sort((a,b)=>b.area-a.area)[0];
+ const flat=k.sheetMetal.flatPattern(solid,{...(base?{fixedFace:base.index}:{}),...(part?{}:{kFactor:request.kFactor??DEFAULT_K_FACTOR})}),folded=k.sheetMetal.bends(solid);
+ // Was every part of the sheet laid flat? Each flat side keeps its area; volumes alone can hide a missing flange.
+ if(part&&!overlaps.length){
+  const areas=(list:readonly ExactFaceInfo[])=>{const sum=new Map<string,number>();for(const f of list)if(f.name&&f.surface==='plane')sum.set(f.name,(sum.get(f.name)??0)+f.area);return sum;},bent=areas(topology.faces),laidDown=areas(k.topology(flat.solid).faces);
+  for(const region of part.regions)for(const side of [region.a,region.b]){const area=bent.get(side);if(area!==undefined&&!near(area,laidDown.get(side)??0,area))throw new ExactKernelError('kernel-failure',t`The flat pattern is not complete: ${doc.nodes[region.feature]?.name??region.feature} has ${shown(area)} mm² on the bent part and ${shown(laidDown.get(side)??0)} mm² in the flat.`);}
+ }
+ const bends=flat.bends.map((bend,i):FlatPatternBend=>{
+  const axis=folded.length===flat.bends.length?folded[i]?.axis:undefined,own=axis&&part?.bends.find(b=>near(b.radius,bend.radius,1)&&Math.abs(dot(unit(axis.direction),b.along))>1-1e-7&&length(cross(sub(axis.origin,b.axis),b.along))<1e-4);
+  return {...(own?{feature:own.feature,name:doc.nodes[own.feature]?.name??own.feature}:{}),angle:bend.angle,radius:bend.radius,kFactor:bend.kFactor,kSource:own?own.din?'din6935':'feature':request.kFactor==='din6935'?'din6935':'assumed',
+   allowance:bend.allowance,length:bend.length,direction:bend.direction,line:[[bend.line[0][0],bend.line[0][1]],[bend.line[1][0],bend.line[1][1]]]};
+ });
+ const laidFlat=k.topology(flat.solid),bottom=laidFlat.faces.map(f=>f.surface==='plane'&&f.normal[2]<-1+1e-9);
+ const outline=laidFlat.edges.filter(e=>e.faces.filter(f=>bottom[f]).length===1).map(e=>e.points.flatMap(p=>[p[0],p[1]]));
+ return {id,name,thickness:flat.thickness,size:[flat.size[0],flat.size[1]],area:k.profile.area(flat.outline),outline,bends,overlaps,
+  ...(request.dxf&&!overlaps.length?{dxf:k.sheetMetal.flatPatternDxf(flat,{bendLines:!!request.bendLines})}:{})};
+}
+/** The features of a body below and including `id`, first to last, along its sheet. */
+export function sheetChain(doc:CadDocument,id:string):string[]{
+ const chain:string[]=[];
+ for(let at:string|undefined=id;at&&doc.nodes[at]&&!chain.includes(at);){chain.unshift(at);const node=doc.nodes[at] as {source?:string;inputs?:readonly string[]};at=node.source??node.inputs?.[0];}
+ return chain;
+}

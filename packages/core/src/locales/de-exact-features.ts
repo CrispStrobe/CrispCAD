@@ -9,7 +9,6 @@ export const messages:Record<string,string>={
  'draft':'Formschräge',
  'Choose a face by a non-zero outward normal X,Y,Z.':'Wähle eine Fläche über eine von null verschiedene äußere Normale X,Y,Z.',
  'Unsupported exact feature definition version':'Nicht unterstützte Version der exakten Feature-Definition',
- 'Choose fillet, chamfer, shell or draft':'Wähle Verrundung, Fase, Schale oder Formschräge',
  'Wall thickness must be between 0.01 and 10000 mm':'Die Wandstärke muss zwischen 0,01 und 10000 mm liegen',
  'Fillet and chamfer sizes must be between 0.01 and 10000 mm':'Verrundungs- und Fasengrößen müssen zwischen 0,01 und 10000 mm liegen',
  'A shell removes faces; it has no edge selection':'Eine Schale entfernt Flächen; sie hat keine Kantenauswahl',

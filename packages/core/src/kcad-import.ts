@@ -119,7 +119,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
  const segments=(v:Value)=>{if(v===undefined)return KCAD_IMPORT_LIMITS.defaultSegments;const n=Math.round(number(v));if(n<3||n>512)fail(t('kernelCAD segment count must be from 3 to 512'));return n;};
 
  let meta:RecordValue|undefined;const parameters:Record<string,number|string|boolean>=Object.create(null);
- const root=new Scope();for(const name of ['Math','Object','Number','String','Array','meta','param','params','presets','assembly','box','cylinder','sphere','torus','path','helix','extrudePolygon','extrudeRect','extrudeCircle','extrudeRoundedRect','filletPolygon','prismSide','prismSideY','prismFront','prismPlan','union','rib','sketch','spurGear','Promise','dfmSpec','setCameraTarget','setCameraDistance','setRenderEnvironment','animationView','selectEdges','JSON'])root.values.set(name,new Api(name));root.values.set('undefined',undefined);root.values.set('q',new Api('q'));root.values.set('kc',new Api('kc'));root.values.set('Infinity',Infinity);
+ const root=new Scope();for(const name of ['Math','Object','Number','String','Array','meta','param','params','presets','assembly','sheetMetal','box','cylinder','sphere','torus','path','helix','extrudePolygon','extrudeRect','extrudeCircle','extrudeRoundedRect','filletPolygon','prismSide','prismSideY','prismFront','prismPlan','union','rib','sketch','spurGear','Promise','dfmSpec','setCameraTarget','setCameraDistance','setRenderEnvironment','animationView','selectEdges','JSON'])root.values.set(name,new Api(name));root.values.set('undefined',undefined);root.values.set('q',new Api('q'));root.values.set('kc',new Api('kc'));root.values.set('Infinity',Infinity);
 
  function lookup(scope:Scope,key:string):Value{safe(key);const found=scope.find(key);if(!found)fail(t`Unknown kernelCAD name “${key}”`);return found.values.get(key);}
  function member(value:Value,key:string,node?:Ast):Value{safe(key);
@@ -485,6 +485,24 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
  }
  /** Values as JSON.stringify sees them. */
  const data=(v:Value):unknown=>v instanceof KcadQuery?data(queryCall('toJSON',[],v)):Array.isArray(v)?v.map(data):plain(v)?Object.fromEntries(Object.entries(v).map(([key,item])=>[key,data(item)])):v===undefined||v===null||['number','string','boolean'].includes(typeof v)?v:unsupported('JSON.stringify of a shape');
+ /** The K-factors of the sheets of this script, by the expression of the blank. */
+ const sheets=new Map<string,number>();
+ function sheetMetal(args:Value[]):Shape{
+  const o=optionsOf(args[1],['thickness','kFactor','faceLabels'],'sheetMetal');if(!(args[0] instanceof Sketch))return unsupported('sheetMetal of something other than a closed profile');
+  const k=number(o.kFactor);if(!(k>=0&&k<=1))fail(t('The K-factor must be between 0 (inside) and 1 (outside).'));
+  const blank=extruded(args[0],number(o.thickness),undefined,'sheetMetal');sheets.set(blank.source,k);return blank;
+ }
+ /** shape.bend({ atX | atY }, angle, radius): noted for the exact kernel, as the other features. */
+ function bend(self:Shape,args:Value[]):Shape{
+  const line=source.slice(0,location).split('\n').length;
+  if(!plain(args[0])||Object.keys(args[0]).length!==1||args[0].atX===undefined&&args[0].atY===undefined)return unsupported('shape.bend at something other than { atX } or { atY }');
+  const axis=args[0].atX!==undefined?'x' as const:'y' as const,at=number(args[0].atX??args[0].atY),angle=number(args[1]),radius=number(args[2]);
+  let text=self.source,first=true;for(let m=KCAD_FEATURE.exec(text);m;m=KCAD_FEATURE.exec(text)){const before=features[Number(m[1])];if(before.bend)first=false;text=before.source;}
+  const found=[...sheets].filter(([blank])=>text.includes(blank));if(found.length!==1)return unsupported('shape.bend of something other than one sheetMetal() blank');
+  features.push({operation:'bend',source:self.source,line,bend:{axis,at,angle,radius,kFactor:found[0][1],first}});
+  if(features.length>64)fail(t('kernelCAD array limit exceeded'),undefined,'resource-limit');
+  return shape(kcadFeatureName(features.length-1),self.color);
+ }
  function call(fn:Value,args:Value[]):Value{
   if(++depth>KCAD_IMPORT_LIMITS.callDepth)fail(t('kernelCAD call depth exceeded'),undefined,'resource-limit');try{
    if(fn instanceof Procedure){const local=new Scope(fn.scope);if(fn.node.id)local.values.set(fn.node.id.name,fn);fn.node.params.forEach((p:Ast,i:number)=>{if(p.type==='RestElement')bind(p.argument,args.slice(i),local);else bind(p,args[i],local);});if(fn.node.body.type!=='BlockStatement')return evaluate(fn.node.body,local);const result=block(fn.node.body.body,local);return result instanceof Returned?result.value:undefined;}
@@ -529,6 +547,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
     case 'extrudePolygon':{const points=list(args[0]).map(p=>vector(p,2)),d=number(args[1]);return extruded(new Sketch([points]),d,args[2],'extrudePolygon');}
     case 'extrudeRect':{const [w,h,d]=args.slice(0,3).map(number);return extruded(new Sketch([],undefined,`rectangle2d(${fmt(w)}, ${fmt(h)}, true)`),d,args[3],'extrudeRect');}
     case 'extrudeCircle':{const [r,d]=args.slice(0,2).map(number);return extruded(new Sketch([],undefined,`circle2d(${fmt(r)}, ${KCAD_IMPORT_LIMITS.defaultSegments})`),d,args[2],'extrudeCircle');}
+    case 'sheetMetal':return sheetMetal(args);
     case 'path':return new PathBuilder();
     case 'union':{const all=args.flat().map(asShape);if(!all.length)fail(t('Expected kernelCAD solid geometry'));return all.length===1?all[0]:call(new Api('Shape.union',all[0]),all.slice(1));}
     case 'dfmSpec':case 'setCameraTarget':case 'setCameraDistance':case 'setRenderEnvironment':case 'animationView':warnings.add(t`Ignored kernelCAD metadata ${path}()`);return undefined;
@@ -735,6 +754,8 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
       if(!s.expression)births.push({origin:tool,labels:cutoutLabels(owners,s.contours,c,u,y,normal.map(v=>-v),Math.min(depth,extent),depth>=extent)});
       const items=[...(self.op?.kind==='subtract'?self.op.items:[self.source]),tool];return shape(`subtract(${items.join(', ')})`,self.color,{kind:'subtract',items},frame);}
      case 'Shape.fillet':case 'Shape.chamfer':case 'Shape.shell':case 'Shape.draft':if(!use.features)return unsupported(path.replace('Shape.','shape.'));return feature(self,path.slice(6) as 'fillet',args);
+     case 'Shape.bend':if(!use.features)return unsupported('shape.bend');return bend(self,args);
+     case 'Shape.flattenPattern':return unsupported('shape.flattenPattern (leave it out: sheetmetal flat unfolds the converted part)');
      case 'Shape.finish':{const o=plain(args[1])?args[1]:record();warnings.add(t`Ignored kernelCAD metadata ${path.slice(6)}()`);return typeof o.color==='string'?shape(self.source,o.color,self.op,self.frame):self;}
      case 'Shape.mirror':return shape(`union(${self.source}, ${reflected(self,mirrorPlane(args[0],'mirror'))})`,self.color);
      case 'Shape.reflect':return shape(reflected(self,mirrorPlane(args[0],'reflect')),self.color);

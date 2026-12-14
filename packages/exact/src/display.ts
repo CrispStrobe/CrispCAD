@@ -3,17 +3,18 @@
 // the feature's local frame, keyed to the model it was computed from (exactFeatureKey), so the
 // Manifold evaluator can show it without the kernel and refuse it once it is out of date.
 import {exactFeatureKey,t} from '@brickwright/cad-core';
-import type {CadDocument,ExactFeatureDisplay} from '@brickwright/cad-core';
+import type {BendReport,CadDocument,ExactFeatureDisplay} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel} from '@crispcad/exact-kernel';
 import {lowerDocumentNode} from './lower-document.js';
 import type {ExactFeatureLimits} from './lower-document.js';
 import type {BrepCache} from './step-import.js';
+import {bendReport} from './sheet-metal.js';
 import {displayTessellation} from './display-mesh.js';
 
 export {displayMesh,displayTessellation} from './display-mesh.js';
 
-export interface ExactFeatureResult {display:ExactFeatureDisplay;volume:number}
+export interface ExactFeatureResult {display:ExactFeatureDisplay;volume:number;bend?:BendReport}
 /** The exact feature `id` built on the exact kernel and tessellated for display. Call inside `k.scope`. */
 export function exactFeatureDisplay(k:ExactKernel,doc:CadDocument,id:string,options:{limits?:ExactFeatureLimits;breps?:BrepCache}={}):ExactFeatureResult{
  const node=doc.nodes[id];
@@ -21,5 +22,6 @@ export function exactFeatureDisplay(k:ExactKernel,doc:CadDocument,id:string,opti
  const solid=lowerDocumentNode(k,doc,id,{local:true,limits:options.limits,breps:options.breps});
  if(!k.isValid(solid))throw new ExactKernelError('kernel-failure',t`${node.name}: the exact result is not a valid closed solid.`);
  const mesh=displayTessellation(k,solid,node.name);
- return {display:{sourceKey:exactFeatureKey(doc,id),...mesh},volume:k.volume(solid)};
+ const bend=bendReport(solid,id);
+ return {display:{sourceKey:exactFeatureKey(doc,id),...mesh},volume:k.volume(solid),...(bend?{bend}:{})};
 }

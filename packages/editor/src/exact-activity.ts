@@ -15,6 +15,7 @@ const labels:Record<NonNullable<ExactActivity['operation']>,string>={
  drawing:'Exact drawing',
  section:'Exact section',
  'step-evidence':'STEP evidence',
+ 'flat-pattern':'Flat pattern',
  faces:'Faces for mates',
 };
 

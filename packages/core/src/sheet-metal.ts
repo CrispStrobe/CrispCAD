@@ -1,0 +1,203 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/**
+ * Sheet metal (document version 61): four more operations of the exact feature.
+ *
+ * A sheet-metal part is a chain of exact features, each on the one before: `sheet` takes a flat plate of one
+ * thickness (an extruded sketch, a box, a script) and gives it the inside radius and K-factor its bends use
+ * unless they have their own; `flange` adds a flange along whole edges; `bend` folds the sheet at a line;
+ * `cutout` cuts straight through the sheet. The plate keeps its thickness where it was drawn.
+ *
+ * **Places on a sheet** (`line`, `at`) are positions on the laid-out part it belongs to, so they do not move when a
+ * bend changes. On the plate they are the coordinates of its own frame (those of the sketch it was drawn with). On
+ * a flange X runs along its edge and goes on from the part it stands on (0 is next to that part's 0, so X is the same on
+ * both for an edge along an axis), and Y away from the bend, from the corner its length is measured from too: where the
+ * two outside planes meet. Beyond a fold the plate's own coordinates go on.
+ *
+ * **Where a flange bends** (`bendPosition`, stored with every flange): `inward` keeps the outside size. The plate is cut back
+ * until the outside planes of plate and flange meet where its edge was, by (radius + thickness) × tan(angle / 2). `edge`
+ * starts the bend at the edge, so the part grows. Beyond 90° that corner lies in the air and the round of the bend stays
+ * behind it; sizes are still measured to the corner, as the length of the flange is.
+ */
+import {t} from './i18n.js';
+import {featureValue} from './features.js';
+import type {FeatureScalar} from './features.js';
+import type {CadDocument} from './document.js';
+import {checkEdgeReferences,isEdgeReferences} from './exact-edge-references.js';
+import type {ExactEdgeReferences} from './exact-edge-references.js';
+import type {ExactFaceChoice,ExactFeature} from './exact-feature.js';
+
+/** The first document version with sheet metal. */
+export const SHEET_METAL_DOCUMENT_VERSION=61;
+export const SHEET_METAL_OPERATIONS=['sheet','flange','bend','cutout'] as const;
+export type SheetMetalOperation=typeof SHEET_METAL_OPERATIONS[number];
+export const isSheetMetalOperation=(value:unknown):value is SheetMetalOperation=>(SHEET_METAL_OPERATIONS as readonly unknown[]).includes(value);
+/** The position of the neutral fibre, 0 (inside) to 1 (outside), or the value DIN 6935 gives for radius and thickness. */
+export type SheetKFactor=FeatureScalar|'din6935';
+export type BendPosition='inward'|'edge';
+export const DEFAULT_K_FACTOR=.44;
+/** The tightest bend the kernel folds. */
+export const MIN_BEND_RADIUS=.11;
+/** At most this many edges in one flange feature. */
+export const MAX_FLANGE_EDGES=32;
+export const MAX_CUTOUT_LOOPS=64,MAX_CUTOUT_POINTS=1024;
+/** One contour of a cut-out with a shape of its own: the outer one and its islands, as in a sketch. */
+export type CutoutLoop={kind:'circle';center:[FeatureScalar,FeatureScalar];radius:FeatureScalar}|{kind:'outline';points:[number,number][];bulges?:number[]};
+/** What only sheet-metal features hold. Their `size` is the inside radius of a sheet, the length of a flange (outside,
+ * from where the two outside planes meet), the angle of a bend, and of a cut-out the diameter of a circle,
+ * the width of a rectangle (with `height`) or the scale of `loops`. `angle` is a flange's bend angle and
+ * turns a cut-out about its place. */
+export interface SheetMetalSettings {
+/** Flange, always given: whether the outside size stays (`inward`) or the bend starts at the edge and the part grows. */
+ bendPosition?:BendPosition;
+ /** Flange and bend: the inside radius, where it differs from the sheet's. */
+ radius?:FeatureScalar;
+ /** Sheet, flange, bend. */
+ kFactor?:SheetKFactor;
+ /** Bend and cutout: the flat side it is on. Default: the plate's side that looks up (+X, +Y or +Z). */
+ on?:ExactFaceChoice;
+ /** Bend: two points of the line; the sheet folds towards the side `on` looks to. */
+ line?:[FeatureScalar,FeatureScalar,FeatureScalar,FeatureScalar];
+ /** Bend: the side of the line (seen along it, from above `on`) that moves. */
+ moves?:'left'|'right';
+ /** Cutout: where its middle (or the origin of its loops) lies. */
+ at?:[FeatureScalar,FeatureScalar];
+ height?:FeatureScalar;
+ loops?:CutoutLoop[];
+}
+export const SHEET_METAL_SETTING_KEYS=['bendPosition','radius','kFactor','on','line','moves','at','height','loops'] as const;
+
+export interface EvaluatedSheetMetal {
+ readonly operation:SheetMetalOperation;readonly size:number;
+ readonly radius?:number;readonly kFactor?:number|'din6935';
+ readonly edges?:ExactEdgeReferences;readonly angle?:number;readonly bendPosition?:BendPosition;
+ readonly on?:ExactFaceChoice;
+ readonly line?:readonly [number,number,number,number];readonly moves?:'left'|'right';
+ readonly at?:readonly [number,number];readonly height?:number;
+ readonly loops?:readonly ({kind:'circle';center:[number,number];radius:number}|{kind:'outline';points:[number,number][];bulges?:number[]})[];
+}
+/** The settings each operation takes besides `operation` and `size`. */
+const TAKES:Readonly<Record<SheetMetalOperation,readonly string[]>>={sheet:['kFactor'],flange:['edges','angle','bendPosition','radius','kFactor'],bend:['on','line','moves','radius','kFactor'],cutout:['on','at','angle','height','loops']};
+const OTHERS=['edges','openFaces','direction','corners','distance2','angle','measuredOn','faces','neutral',...SHEET_METAL_SETTING_KEYS] as const;
+/** Whether settings hold what only document version 61 can. */
+export const needsSheetMetalVersion=(feature:object&{operation?:unknown}):boolean=>isSheetMetalOperation(feature.operation)||SHEET_METAL_SETTING_KEYS.some(key=>(feature as Record<string,unknown>)[key]!==undefined);
+
+const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=1e6;
+const scalar=(v:unknown):v is FeatureScalar=>finite(v)||typeof v==='string'&&!!v.trim()&&v.length<=1024;
+const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
+const numbersOf=(value:unknown,count:number,doc:Pick<CadDocument,'parametric'>,message:()=>string):number[]=>{
+ if(!Array.isArray(value)||value.length!==count||!value.every(scalar))throw new Error(message());
+ return value.map(v=>featureValue(v,doc));
+};
+function checkLoops(value:unknown,doc:Pick<CadDocument,'parametric'>):NonNullable<EvaluatedSheetMetal['loops']>{
+ const bad=():never=>{throw new Error(t`Draw a cut-out with 1 to ${MAX_CUTOUT_LOOPS} closed contours.`);};
+ if(!Array.isArray(value)||!value.length||value.length>MAX_CUTOUT_LOOPS)return bad();
+ let points=0;
+ return value.map(loop=>{
+  if(!record(loop))return bad();
+  if(loop.kind==='circle'){
+   if(Object.keys(loop).some(key=>!['kind','center','radius'].includes(key))||!scalar(loop.radius))return bad();
+   const center=numbersOf(loop.center,2,doc,()=>t`Draw a cut-out with 1 to ${MAX_CUTOUT_LOOPS} closed contours.`) as [number,number],radius=featureValue(loop.radius,doc);
+   if(!(radius>=.01&&radius<=1e5))return bad();
+   return {kind:'circle' as const,center,radius};
+  }
+  const {points:list,bulges}=loop;
+  if(loop.kind!=='outline'||Object.keys(loop).some(key=>!['kind','points','bulges'].includes(key))||!Array.isArray(list)||list.length<2||(points+=list.length)>MAX_CUTOUT_POINTS
+   ||!list.every(p=>Array.isArray(p)&&p.length===2&&p.every(finite))||bulges!==undefined&&(!Array.isArray(bulges)||bulges.length!==list.length||!bulges.every(finite)))return bad();
+  return {kind:'outline' as const,points:list as [number,number][],...(bulges?{bulges:bulges as number[]}:{})};
+ });
+}
+/** Validated settings with every number resolved. `face` checks a face choice (exact-feature.ts). */
+export function evaluateSheetMetal(node:ExactFeature,doc:Pick<CadDocument,'parametric'>,face:(value:unknown)=>ExactFaceChoice):EvaluatedSheetMetal{
+ const operation=node.operation as SheetMetalOperation,takes=TAKES[operation];
+ if(OTHERS.some(key=>node[key]!==undefined&&!takes.includes(key)))throw new Error(t('This sheet-metal feature has settings that belong to another one.'));
+ const size=featureValue(node.size,doc,operation==='bend'?'deg':'mm'),bendRadius=(value:number)=>{
+  if(!(value>=MIN_BEND_RADIUS))throw new Error(t`The inside radius of a bend must be at least ${MIN_BEND_RADIUS} mm.`);
+  if(value>1000)throw new Error(t('The inside radius of a bend may be at most 1000 mm.'));
+  return value;
+ };
+ const bending=():Pick<EvaluatedSheetMetal,'radius'|'kFactor'>=>{
+  let kFactor:number|'din6935'|undefined;
+  if(node.kFactor!==undefined){
+   kFactor=node.kFactor==='din6935'?'din6935':featureValue(node.kFactor,doc);
+   if(typeof kFactor==='number'&&!(kFactor>=0&&kFactor<=1))throw new Error(t('The K-factor must be between 0 (inside) and 1 (outside).'));
+  }
+  return {...(node.radius!==undefined?{radius:bendRadius(featureValue(node.radius,doc))}:{}),...(kFactor!==undefined?{kFactor}:{})};
+ };
+ const on=node.on===undefined?{}:{on:face(node.on)};
+ if(operation==='sheet')return {operation,size:bendRadius(size),...bending()};
+ if(operation==='flange'){
+  if(!(size>0&&size<=1e5))throw new Error(t('A flange must be longer than 0 mm.'));
+  const angle=node.angle===undefined?90:featureValue(node.angle,doc,'deg');
+  if(!(angle>=1&&angle<=179))throw new Error(t('A flange is bent by 1 to 179 degrees. To bend it the other way, choose the edge on the other side of the sheet.'));
+  if(!isEdgeReferences(node.edges))throw new Error(t('Choose the edges a flange stands on.'));
+  const edges=checkEdgeReferences(node.edges);
+  if(edges.references.length>MAX_FLANGE_EDGES)throw new Error(t`Choose at most ${MAX_FLANGE_EDGES} edges for one flange feature.`);
+  if(node.bendPosition!=='inward'&&node.bendPosition!=='edge')throw new Error(t('Say where a flange bends: inward (the outside size stays) or edge (the bend starts at the edge and the part grows).'));
+  return {operation,size,edges,angle,bendPosition:node.bendPosition,...bending()};
+ }
+ if(operation==='bend'){
+  // The kernel folds some plates flat onto themselves (180°) into solids its own check refuses.
+  if(!(size>=1&&size<=179))throw new Error(t('A sheet is folded by 1 to 179 degrees. To fold it the other way, choose the other side of the sheet.'));
+  const line=numbersOf(node.line,4,doc,()=>t('Give the bend line as two points on the sheet.')) as [number,number,number,number];
+  if(Math.hypot(line[2]-line[0],line[3]-line[1])<.01)throw new Error(t('The two points of a bend line must be at least 0.01 mm apart.'));
+  if(node.moves!==undefined&&node.moves!=='left'&&node.moves!=='right')throw new Error(t('Choose the side of the bend line that moves: left or right.'));
+  return {operation,size,line,moves:node.moves??'right',...on,...bending()};
+ }
+ const at=node.at===undefined?[0,0] as const:numbersOf(node.at,2,doc,()=>t('Give the place of a cut-out as X and Y on the sheet.')) as [number,number];
+ const angle=node.angle===undefined?0:featureValue(node.angle,doc,'deg'),positive=(value:number)=>{if(!(value>=.01&&value<=1e5))throw new Error(t('The size of a cut-out must be between 0.01 and 100000 mm.'));return value;};
+ if(Math.abs(angle)>360)throw new Error(t('Turn a cut-out by at most 360 degrees.'));
+ if(node.loops!==undefined){
+  if(node.height!==undefined)throw new Error(t('A cut-out is a circle, a rectangle or a drawn shape, not two of them.'));
+  if(!(size>=1e-3&&size<=1000))throw new Error(t('The scale of a drawn cut-out must be between 0.001 and 1000.'));
+  return {operation,size,at,angle,loops:checkLoops(node.loops,doc),...on};
+ }
+ return {operation,size:positive(size),at,angle,...(node.height!==undefined?{height:positive(featureValue(node.height,doc))}:{}),...on};
+}
+/** Every formula of the sheet-metal settings, and the settings with each rewritten. */
+export function mapSheetMetalScalars<T extends SheetMetalSettings>(node:T,map:(value:FeatureScalar)=>FeatureScalar):T{
+ const out={...node};
+ for(const key of ['radius','height'] as const)if(node[key]!==undefined)out[key]=map(node[key]!);
+ if(node.kFactor!==undefined&&node.kFactor!=='din6935')out.kFactor=map(node.kFactor);
+ if(node.line)out.line=node.line.map(map) as typeof node.line;
+ if(node.at)out.at=node.at.map(map) as typeof node.at;
+ if(node.loops)out.loops=node.loops.map(loop=>loop.kind==='circle'?{...loop,center:loop.center.map(map) as [FeatureScalar,FeatureScalar],radius:map(loop.radius)}:loop);
+ return out;
+}
+export function sheetMetalExpressions(node:SheetMetalSettings):string[]{
+ const found:string[]=[];mapSheetMetalScalars(node,value=>{if(typeof value==='string')found.push(value);return value;});return found;
+}
+
+/** What a flange or bend came to, reported when it is built. */
+export interface BendReport {readonly radius:number;readonly kFactor:number;readonly kSource:'feature'|'din6935';readonly allowance:number;/** Flanges: the choice made, and how far the plate was cut back. */readonly bendPosition?:BendPosition;readonly cutBack?:number}
+/** One bend of a flat pattern, as the bend table lists it (millimetres and degrees). */
+export interface FlatPatternBend {
+ /** The feature that made it, or none for bends found on an imported body. */
+ readonly feature?:string;readonly name?:string;
+ readonly angle:number;readonly radius:number;
+ /** The K-factor used, and where it comes from. */
+ readonly kFactor:number;readonly kSource:'feature'|'din6935'|'assumed';
+ /** The width of its strip in the flat, and its length along the line. */
+ readonly allowance:number;readonly length:number;
+ /** Seen from above the flat pattern. */
+ readonly direction:'up'|'down';
+ readonly line:readonly [readonly [number,number],readonly [number,number]];
+}
+/** Two parts of the sheet that lie on each other in the flat: they cannot be cut from one sheet. */
+export interface FlatPatternOverlap {readonly features:readonly [string|undefined,string|undefined];readonly names:readonly [string,string];readonly area:number}
+/** The unfolded part, its longer side along X, its box starting at the origin. */
+export interface FlatPatternReport {
+ readonly id:string;readonly name:string;
+ readonly thickness:number;readonly size:readonly [number,number];readonly area:number;
+ /** The cut contour as polylines [x0, y0, x1, y1, …], each edge by itself (for display; the DXF has true arcs). */
+ readonly outline:readonly (readonly number[])[];
+ readonly bends:readonly FlatPatternBend[];
+ readonly overlaps:readonly FlatPatternOverlap[];
+ /** The drawing for cutting, when asked for and nothing overlaps. */
+ readonly dxf?:string;
+}
+export interface FlatPatternRequest {
+ /** Write the DXF, with the bend lines on layers of their own only when asked: a cutter may cut along them. */
+ readonly dxf?:boolean;readonly bendLines?:boolean;
+ /** For bends without a K-factor of their own (imported bodies): STEP does not carry it. */
+ readonly kFactor?:number|'din6935';
+}

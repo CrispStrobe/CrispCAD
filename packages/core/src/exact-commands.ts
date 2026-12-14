@@ -10,15 +10,18 @@
 import type {CadDocument,SolidNode,Transform,Vec3} from './document.js';
 import {stepImportGroups} from './assembly.js';
 import type {StepImportOccurrence} from './assembly.js';
-import {newId} from './document.js';
+import {modelInputs,newId} from './document.js';
 import {createCadSession} from './session.js';
 import type {CadSession} from './session.js';
 import {exactFeatureKey,staleExactFeatures} from './exact-feature.js';
 import type {ExactFaceChoice,ExactFaceSelector,ExactFeatureDisplay,ExactFeatureOperation,ExactFeatureSettings} from './exact-feature.js';
 import {checkEdgeReferences,formatEdgeReference,parseEdgeReference,isEdgeReferences,isExactFaceName,isOldEdgeReference,FACE_PROVENANCE_DOCUMENT_VERSION} from './exact-edge-references.js';
 import type {ExactEdgeReference,ExactEdgeReferences} from './exact-edge-references.js';
+import type {FeatureScalar} from './features.js';
 import type {KernelIdentity} from './session-commands.js';
 import type {ExactBodyData,ExactBodyEntry} from './exact-body.js';
+import {formatBendReport,formatFlatPattern} from './sheet-metal-commands.js';
+import type {BendReport,SheetMetalOperation,FlatPatternReport,FlatPatternRequest} from './sheet-metal.js';
 import type {ExactDrawingBody,ExactDrawingFailure,ExactSectionBody} from './exact-drawing.js';
 import type {StepEvidence} from './step-evidence.js';
 import {formatStepEvidence} from './step-evidence.js';
@@ -30,7 +33,7 @@ import {t} from './i18n.js';
 import type {MateBodyFaces} from './mates.js';
 import {formatMateFaces} from './mates.js';
 
-export type ExactOperation='export-step'|'measure'|'feature-display'|'edges'|'edge-names'|'import-step'|'drawing'|'section'|'step-evidence'|'faces';
+export type ExactOperation='export-step'|'measure'|'feature-display'|'edges'|'edge-names'|'import-step'|'drawing'|'section'|'step-evidence'|'faces'|'flat-pattern';
 export interface ExactCommandRequest {
  readonly operation:ExactOperation;
  /** Snapshot taken when the command ran. */
@@ -45,6 +48,8 @@ export interface ExactCommandRequest {
  /** `section` only: the world axis the cutting planes are normal to (0: X, 1: Y) and their positions. */
  readonly section?:{readonly axis:0|1;readonly positions:readonly number[]}; /** `faces` only: also each body's face-wise mesh, for picking faces by tapping them in the 3D view. */
  readonly faceMesh?:boolean;
+ /** `flat-pattern` only: the drawing for cutting, and the K-factor of bends that have none. */
+ readonly flat?:FlatPatternRequest;
 }
 /** One body of an imported STEP file, as the exact kernel read and stored it. */
 export type ImportedExactBodyReport={readonly name:string;readonly color:string|null;
@@ -73,6 +78,8 @@ export interface ExactProgress {readonly phase:'read'|'body';readonly done:numbe
 export type ExactCommandResult=
  |{readonly operation:'measure';readonly kernel:ExactKernelReport;readonly bodies:readonly ExactBodyMeasureReport[];readonly timing?:ExactTiming}
  |{readonly operation:'export-step';readonly kernel:ExactKernelReport;readonly bodies:readonly {id:string;name:string}[];readonly step:string;readonly bytes:number;readonly timing?:ExactTiming}
+ /** Sheet-metal bodies laid flat. */
+ |{readonly operation:'flat-pattern';readonly kernel:ExactKernelReport;readonly bodies:readonly FlatPatternReport[];readonly timing?:ExactTiming}
  |{readonly operation:'feature-display';readonly kernel:ExactKernelReport;readonly features:readonly ExactFeatureDisplayReport[];readonly timing?:ExactTiming}
  /** The edges of features chosen before version 59, as they are named now, or why that is not known. */
  |{readonly operation:'edge-names';readonly kernel:ExactKernelReport;readonly features:readonly {readonly id:string;readonly references?:readonly ExactEdgeReference[];readonly problem?:string}[];readonly timing?:ExactTiming}
@@ -98,7 +105,7 @@ export interface ExactBodyEdge {
 }
 export interface ExactBodyEdgesReport {readonly id:string;readonly name:string;readonly edges:readonly ExactBodyEdge[]}
 /** One exact feature's display mesh (tessellated at EXACT_DISPLAY_TOLERANCE) and exact volume. */
-export interface ExactFeatureDisplayReport {readonly id:string;readonly name:string;readonly display:ExactFeatureDisplay;readonly volume:number}
+export interface ExactFeatureDisplayReport {readonly id:string;readonly name:string;readonly display:ExactFeatureDisplay;readonly volume:number;/** Sheet-metal flanges and bends. */readonly bend?:BendReport}
 /** Runs exact requests. Implemented by the editor's geometry client and the MCP host. */
 export interface ExactCommandHost {run(request:ExactCommandRequest,signal?:AbortSignal):Promise<ExactCommandResult>}
 export interface ExactCommandFile {readonly name:string;readonly mime:string;readonly text:string}
@@ -145,8 +152,8 @@ export function parseExactCommand(session:CadSession,name:string,tail:string):{o
  return {operation,bodies,invocation:`${name} ${name==='export'?'step':'exact'}${bodies.length?' '+bodies.map(quote).join(' '):' all'}${flag?' --non-commercial':''}`};
 }
 
-const kernelLabel=(kernel:ExactKernelReport)=>`${kernel.id} · ${kernel.package} ${kernel.version}`;
-const timingLine=(timing?:ExactTiming)=>timing?['\n'+t`Exact kernel: load ${Math.round(timing.loadMs)} ms · run ${Math.round(timing.runMs)} ms · WASM memory ${Math.round(timing.memoryBytes/1048576)} MiB`]:[];
+export const kernelLabel=(kernel:ExactKernelReport)=>`${kernel.id} · ${kernel.package} ${kernel.version}`;
+export const timingLine=(timing?:ExactTiming)=>timing?['\n'+t`Exact kernel: load ${Math.round(timing.loadMs)} ms · run ${Math.round(timing.runMs)} ms · WASM memory ${Math.round(timing.memoryBytes/1048576)} MiB`]:[];
 /** Terminal/CLI text for a result, and the STEP file for an export. */
 export function formatExactResult(result:ExactCommandResult,document:CadDocument):ExactCommandOutput{
  if(result.operation==='import-step')throw new Error(t('Import STEP files with import step.'));
@@ -165,6 +172,7 @@ export function formatExactResult(result:ExactCommandResult,document:CadDocument
  }
  if(result.operation==='faces')return {output:[t`Faces for mates (${kernelLabel(result.kernel)}):`,...result.bodies.map(body=>formatMateFaces(body))].join('\n')+timingLine(result.timing).join(''),kernel:result.kernel};
  if(result.operation==='step-evidence')return {output:formatStepEvidence(result.evidence)+'\n'+t`Exact kernel: ${kernelLabel(result.kernel)}`+timingLine(result.timing).join(''),kernel:result.kernel};
+ if(result.operation==='flat-pattern')return {output:result.bodies.map(body=>formatFlatPattern(body)).join('\n'),kernel:result.kernel};
  if(result.operation==='edge-names')return {output:result.features.map(feature=>feature.problem??(feature.references??[]).map(formatEdgeReference).join(' ')).join('\n'),kernel:result.kernel};
  if(result.operation==='feature-display')return {output:[t`Exact display meshes (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),kernel:result.kernel};
  const title=document.title.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g,'-').trim().slice(0,230)||'design';
@@ -196,7 +204,7 @@ interface ExactOptions {faces:ExactFaceChoice[];opens:ExactFaceChoice[];on:Exact
 type ExactOption=((options:ExactOptions,value:string)=>void)|((options:ExactOptions)=>void);
 const faceOption:ExactOption=(options,value)=>{options.faces.push(faceChoice(value));};
 /** The options each exact feature takes; those with a value declare it as a second parameter. */
-const EXACT_OPTIONS:Readonly<Record<ExactFeatureOperation,Readonly<Record<string,ExactOption>>>>={
+const EXACT_OPTIONS:Readonly<Record<CommandOperation,Readonly<Record<string,ExactOption>>>>={
  fillet:{'--face':faceOption},
  chamfer:{'--face':faceOption,'--distance2':(options,value)=>{options.distance2=commandNumber(value);},'--angle':(options,value)=>{options.angle=commandNumber(value);},'--on':(options,value)=>{options.on.push(faceChoice(value));}},
  shell:{'--open':(options,value)=>{options.opens.push(faceChoice(value));},'--closed':(options:ExactOptions)=>{options.closed=true;},'--outward':(options:ExactOptions)=>{options.outward=true;}},
@@ -204,6 +212,7 @@ const EXACT_OPTIONS:Readonly<Record<ExactFeatureOperation,Readonly<Record<string
 };
 const chamferLeg=({distance2,angle,on}:ExactOptions):Pick<ExactFeatureSettings,'distance2'|'angle'|'measuredOn'>=>on.length?{...(distance2!==undefined?{distance2}:{}),...(angle!==undefined?{angle}:{}),measuredOn:on}:{};
 const legText=({distance2,angle,on}:ExactOptions)=>on.length?`${distance2!==undefined?` --distance2 ${formatNumber(distance2)}`:` --angle ${formatNumber(angle!)}`}${on.map(face=>` --on ${formatFace(face)}`).join('')}`:'';
+type CommandOperation=Exclude<ExactFeatureOperation,SheetMetalOperation>;
 export const EXACT_FEATURE_COMMANDS:readonly string[]=Object.freeze(['fillet','chamfer','shell','draft']);
 export interface ParsedExactFeatureCommand {
  readonly operation:ExactFeatureOperation;readonly settings:ExactFeatureSettings;readonly bodies:readonly string[];readonly invocation:string;
@@ -241,7 +250,7 @@ function featureTargets(session:CadSession,tokens:readonly {value:string;quoted:
  * given). A face is an outward normal or a stable face name.
  */
 export function parseExactFeatureCommand(session:CadSession,name:string,tail:string):ParsedExactFeatureCommand{
- const operation=name as ExactFeatureOperation;
+ const operation=name as CommandOperation;
  if(!EXACT_FEATURE_COMMANDS.includes(name))throw new Error(t('Unknown editor command'));
  const usage=operation==='shell'?t('Usage: shell <thickness> [all|"name"|id ...] --open <normal> [--open <normal> ...] [--outward], or shell <thickness> ... --closed.'):operation==='draft'?t('Usage: draft <angle> [all|"name"|id ...] --face <normal> [--face <normal> ...] [--keep <normal>].'):operation==='fillet'?t('Usage: fillet <radius> [all|"name"|id ...] [--face <normal>], or fillet <radius> "name" edges <number|reference> ....'):t('Usage: chamfer <distance> [all|"name"|id ...] [--face <normal>] [--distance2 <mm>|--angle <degrees> --on <normal>], or chamfer <distance> "name" edges <number|reference> ....');
  const tokens=commandTokens(tail);
@@ -305,13 +314,13 @@ export function parseRecomputeCommand(session:CadSession,tail:string):{features:
 }
 
 export interface ExactEditOutput {readonly output:string;readonly edited:boolean;readonly kernel?:ExactKernelReport;readonly invocation:string}
-type CommitWrapper=<T>(invocation:string,run:()=>T)=>T;
+export type CommitWrapper=<T>(invocation:string,run:()=>T)=>T;
 const plain:CommitWrapper=(_invocation,run)=>run();
 function displayResult(result:ExactCommandResult){
  if(result.operation!=='feature-display')throw new Error(t('The exact kernel returned an unexpected result.'));
  return result;
 }
-const featureLines=(result:Extract<ExactCommandResult,{operation:'feature-display'}>)=>result.features.map(feature=>t`${feature.name} (${feature.id}): exact volume ${formatNumber(feature.volume)} mm³ · display ${feature.display.indices.length/3} triangles`);
+export const featureLines=(result:Extract<ExactCommandResult,{operation:'feature-display'}>)=>result.features.map(feature=>t`${feature.name} (${feature.id}): exact volume ${formatNumber(feature.volume)} mm³ · display ${feature.display.indices.length/3} triangles`+(feature.bend?`\n${formatBendReport(feature.bend)}`:''));
 
 /**
  * Add an exact fillet, chamfer or shell: the exact kernel computes the display mesh for a
@@ -328,7 +337,7 @@ export async function runExactFeatureCommand(session:CadSession,host:ExactComman
  if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
  const displays=new Map(result.features.map(feature=>[feature.id,feature.display]));
  (options.record??plain)(parsed.invocation,()=>session.withKernel(result.kernel,()=>session.addExactFeatures(entries.map(entry=>({...entry,display:displays.get(entry.id)})))));
- const label=parsed.operation==='fillet'?t('Exact fillet'):parsed.operation==='chamfer'?t('Exact chamfer'):parsed.operation==='shell'?t('Exact shell'):t('Exact draft');
+ const label=parsed.operation==='fillet'?t('Exact fillet'):parsed.operation==='chamfer'?t('Exact chamfer'):parsed.operation==='shell'?t('Exact shell'):parsed.operation==='draft'?t('Exact draft'):parsed.operation==='sheet'?t('Sheet metal'):parsed.operation==='flange'?t('Flange'):parsed.operation==='bend'?t('Bend'):t('Cut-out');
  return {output:[t`${label} (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation:parsed.invocation};
 }
 
@@ -392,20 +401,31 @@ export async function recomputeExactFeatures(session:CadSession,host:ExactComman
  return {output:[t`Recomputed exact features (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation};
 }
 
-/** Change an exact feature's settings and commit the recomputed display mesh with them (one Undo step). */
-export async function editExactFeatureWithKernel(session:CadSession,host:ExactCommandHost,id:string,given:ExactFeatureSettings,options:{signal?:AbortSignal}={}):Promise<ExactEditOutput>{
+/** Change an exact feature's settings and commit the recomputed display mesh with them, and those of every exact
+ * feature built on it (one Undo step). Where one of those can no longer be built, nothing changes. */
+export async function editExactFeatureWithKernel(session:CadSession,host:ExactCommandHost,id:string,given:ExactFeatureSettings,options:{signal?:AbortSignal;record?:CommitWrapper;invocation?:string;/** A sheet's plate gets this thickness in the same step. */thickness?:FeatureScalar}={}):Promise<ExactEditOutput>{
  const node=session.state.document.nodes[id];let settings=given;
  // The same edges as before, chosen in an older version: by the names they have now.
  if(node?.kind==='exact-feature'&&isEdgeReferences(given.edges)&&JSON.stringify(given.edges)===JSON.stringify(node.edges)){const names=await currentEdgeNames(session,host,[id],options.signal);if(names.has(id))settings={...given,edges:names.get(id)!};}
  const revision=session.state.revision,trial=createCadSession(session.state.document);
  let candidate:CadDocument;
- try{trial.editExactFeature(id,settings);candidate=trial.state.document;}finally{trial.dispose();}
+ try{trial.editExactFeature(id,settings,undefined,[],options.thickness);candidate=trial.state.document;}finally{trial.dispose();}
  // Features made on this one change with it: computed and committed in the same step.
  const before=new Set(staleExactFeatures(session.state.document)),above=staleExactFeatures(candidate).filter(key=>key!==id&&!before.has(key));
  const result=displayResult(await host.run({operation:'feature-display',document:candidate,bodies:[id,...above]},options.signal));
  if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
- session.withKernel(result.kernel,()=>session.editExactFeature(id,settings,result.features[0].display,result.features.slice(1)));
- return {output:[t`Edited exact feature (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation:''};
+ (options.record??plain)(options.invocation??'',()=>session.withKernel(result.kernel,()=>session.editExactFeature(id,settings,result.features[0].display,result.features.slice(1),options.thickness)));
+ return {output:[t`Edited exact feature (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation:options.invocation??''};
+}
+/** A plate of sheet metal from a sketch, with its display mesh, in one Undo step. */
+export async function commitSheetPlate(session:CadSession,host:ExactCommandHost,given:{sketch:Parameters<CadSession['addSheetPlate']>[0]['sketch'];thickness:FeatureScalar;settings:ExactFeatureSettings;invocation:string},options:{signal?:AbortSignal;record?:CommitWrapper}={}):Promise<ExactEditOutput>{
+ const {sketch,thickness,settings,invocation}=given,entry={sketch,thickness,settings,id:newId(),plateId:newId(),sketchId:newId()},revision=session.state.revision,trial=createCadSession(session.state.document);
+ let candidate:CadDocument;
+ try{trial.addSheetPlate(entry);candidate=trial.state.document;}finally{trial.dispose();}
+ const result=displayResult(await host.run({operation:'feature-display',document:candidate,bodies:[entry.id]},options.signal));
+ if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
+ (options.record??plain)(invocation,()=>session.withKernel(result.kernel,()=>session.addSheetPlate({...entry,display:result.features[0].display})));
+ return {output:[t`${t('Sheet metal')} (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation};
 }
 
 /** `import step|iges|lyl [file]`: the format and the file to import, or no file to choose one (the

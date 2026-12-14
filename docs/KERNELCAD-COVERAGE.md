@@ -18,6 +18,7 @@ The script API changes often; run the survey again before relying on the numbers
 | Labels and queries | `faceLabels`, named outline segments, what holes and cutouts call their parts (`'bolt.wall'`, `'hole1.entry-rim'`, `'floor'`, also as `@kc[…]`), a box's `corner` and `top-perimeter` edges; `q`/`kc.q` by label, `createdBy`, `derivedFrom`, `closestTo`, `containsPoint`, type and set operations; `selectEdges` on the same shape |
 | Features on faces | hole, holes, threadedHole (bore only), counterbore, countersink, drill point, cutout, pad; on box and cylinder sides directly, on any other solid where the exact kernel finds one face for the choice: u, v from its middle, a point, or an angle and height on a round face; through, to a depth or up to a face |
 | Chamfers and shells | two distances or a distance and an angle; shells inward, outward and closed |
+| Sheet metal | `sheetMetal` with `.bend({ atX \| atY }, angle, radius)`, chained, up and down: editable sheet metal; all 16 scripts that use it |
 | Scripts | parameters and their arithmetic, functions (async too), loops, arrays, maps, array/map/default-export returns; assembly parts placed with `at` |
 
 Display and checking settings (finish, dfmSpec, camera, environment, animation) are ignored and named in the notes.
@@ -30,7 +31,8 @@ Display and checking settings (finish, dfmSpec, camera, environment, animation) 
 | fillets whose radius changes along the edge, some fillets our kernel cannot build | 2 | the message names the place. After import: `fillet` with another size |
 | `lib.from…`, `lib.fetchPart` | 81 | scripts may not read files or the network. Import the file itself |
 | joints, mates with a pose, kinematics | about 95 | parts keep their modelled placement; a part placed by `connect` is refused. CrispCAD has its own mates and mechanisms |
-| sheet metal, tubes, surfaces, signed distance fields | about 35 | no counterpart in CAD Script (sheet metal and NURBS surfaces: none in CrispCAD) |
+| tubes, surfaces, signed distance fields | about 20 | no counterpart in CAD Script (NURBS surfaces: none in CrispCAD) |
+| sheet metal: bends at a face, bends that cross, `flattenPattern()` in a script | none seen | `sheetmetal flat` unfolds the converted part |
 | splines, other sections along a rail | about 20 | kernelCAD's spline and orientation rules are not reproduced yet |
 | modelled threads | 3 | the bore is drilled; threaded rods and screws exist as CrispCAD standard parts |
 
@@ -51,6 +53,9 @@ compared part by part in volume and bounding box: the 283 without exact features
 - Labels, queries, holes on other solids, two-legged chamfers, outward and closed shells (64 scripts): 62 agree within
   1e-4 in volume, most within 1e-9, and all boxes within 1e-4 mm. Two differ by 1.1e-4 and 1.4e-4 because arcs become
   short straight sides.
+- Sheet metal (2026-12-14, lab c8bface2): 15 bent scripts and 9 of our own with chained bends on both axes. Volumes agree within
+  1e-12, boxes and flat sizes within 1e-12 mm, and kernelCAD's flat area where nothing is round. One blank with rounded corners differs
+  by 0.015 % because arcs become short sides. kernelCAD's `bend()` leaves the flat blank as it is, as our `bend` does.
 - Remaining differences: text uses CrispCAD's font. Arcs in paths become short straight sides (48 or 32 per turn), so
   a long shallow arc loses up to a few tenths of a millimetre (1 % of the volume in the worst script, a computer mouse).
   kernelCAD's own box is sometimes too large for turned or smoothly lofted parts and slightly too small for spheres.

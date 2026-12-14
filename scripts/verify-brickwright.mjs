@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -345,4 +345,14 @@ try {
  const v60 = await roundTrip(drafted, 60);
  assert.deepEqual(v60.nodes, drafted.state.document.nodes);
  console.log('PASS: document version 60 (an exact draft with faces by name, a chamfer with two legs measured on a face another feature made) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+ // Document version 61: a sheet-metal plate with a flange, a bend and a cut-out on the flange, with formulas.
+ const sheetMetal = createCadSession(); sheetMetal.setParametric({ version: 1, parameters: { r: { expression: '3', unit: 'mm' } }, bindings: [] });
+ const sheetPlate = sheetMetal.addSheetPlate({ sketch: { kind: 'rectangle', id: 'outline', width: 100, depth: 60 }, thickness: 2, plateId: 'plate', settings: { operation: 'sheet', size: 'r', kFactor: 'din6935' } });
+ const [flange] = sheetMetal.addExactFeatures([{ source: sheetPlate, settings: { operation: 'flange', size: 25, angle: 90, bendPosition: 'inward', edges: { references: [{ faces: ['plate:gs1.4', 'plate:gt'] }] }, kFactor: 0.44 } }]);
+ const [bent] = sheetMetal.addExactFeatures([{ source: flange, settings: { operation: 'bend', size: 45, line: [-20, -30, -20, 30], moves: 'left', radius: 2 } }]);
+ sheetMetal.addExactFeatures([{ source: bent, settings: { operation: 'cutout', size: 1, loops: [{ kind: 'circle', center: [0, 0], radius: 'r' }], at: [-10, 15], angle: 30, on: { face: `${flange}:gfo0` } } }]);
+ assert.equal(SHEET_METAL_DOCUMENT_VERSION, 61);
+ const v61 = await roundTrip(sheetMetal, 61);
+ assert.deepEqual(v61.nodes, sheetMetal.state.document.nodes);
+ console.log('PASS: document version 61 (sheet metal: plate, flange, bend, cut-out) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }

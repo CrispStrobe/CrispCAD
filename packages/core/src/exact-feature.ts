@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /**
- * Exact fillet, chamfer and shell (document version 41) and draft (version 60).
+ * Exact fillet, chamfer and shell (document version 41), draft (version 60) and sheet metal (version 61,
+ * sheet-metal.ts).
  *
  * The node stores the design intent (operation, size, selectors) and, as a cache, the exact
  * kernel's tessellation of the result (`display`). Manifold-only hosts display, simulate and
@@ -24,12 +25,14 @@ import {evaluateParameters} from './parameters.js';
 import type {CadDocument,SolidNode,Vec3} from './document.js';
 import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,checkEdgeReferences,isEdgeReferences,isExactFaceName,mapEdgeReferenceIds,mapFaceNameIds} from './exact-edge-references.js';
 import type {ExactEdgeReferences} from './exact-edge-references.js';
+import {SHEET_METAL_DOCUMENT_VERSION,SHEET_METAL_OPERATIONS,SHEET_METAL_SETTING_KEYS,evaluateSheetMetal,isSheetMetalOperation,mapSheetMetalScalars,needsSheetMetalVersion,sheetMetalExpressions} from './sheet-metal.js';
+import type {EvaluatedSheetMetal,SheetMetalSettings} from './sheet-metal.js';
 
 /** The first document version that may contain `exact-feature` nodes. */
 export const EXACT_FEATURE_DOCUMENT_VERSION=41;
 /** The first document version with drafts, faces chosen by name, chamfers with two legs and outward or closed shells. */
 export const EXACT_DRAFT_DOCUMENT_VERSION=60;
-export const EXACT_FEATURE_OPERATIONS=['fillet','chamfer','shell','draft'] as const;
+export const EXACT_FEATURE_OPERATIONS=['fillet','chamfer','shell','draft',...SHEET_METAL_OPERATIONS] as const;
 export type ExactFeatureOperation=typeof EXACT_FEATURE_OPERATIONS[number];
 /** The planar face whose outward normal is `faceNormal`; with `outermost`, the matching face
  * furthest along the normal (otherwise exactly one face must match). Normals are in the
@@ -46,14 +49,15 @@ export type ExactNeutralPlane=ExactFaceReference|ExactFaceSelector|{origin:Vec3;
 export type ExactEdgeSelector='all'|ExactFaceSelector|ExactEdgeReferences;
 /** Exact kernel tessellation of the result, valid only for the model it was computed from. */
 export interface ExactFeatureDisplay {sourceKey:string;positions:number[];indices:number[]}
-export interface ExactFeature {
+export interface ExactFeature extends SheetMetalSettings {
  kind:'exact-feature';
  featureVersion:1;
  source:string;
  operation:ExactFeatureOperation;
- /** Fillet radius, chamfer distance or shell wall thickness (mm), or draft angle (degrees, not 0). */
+ /** Fillet radius, chamfer distance or shell wall thickness (mm), or draft angle (degrees, not 0). Sheet metal: see
+  * SheetMetalSettings. */
  size:FeatureScalar;
- /** Fillet and chamfer only. */
+ /** Fillet, chamfer, and the edges of a flange. */
  edges?:ExactEdgeSelector;
  /** Shell only: the faces removed (open) by the shell. */
  openFaces?:ExactFaceChoice[];
@@ -74,7 +78,7 @@ export interface ExactFeature {
  display?:ExactFeatureDisplay;
 }
 /** What makes up an exact feature besides its source: copied, compared and replaced as a whole. */
-export const EXACT_FEATURE_SETTING_KEYS=['operation','size','edges','openFaces','direction','corners','distance2','angle','measuredOn','faces','neutral'] as const;
+export const EXACT_FEATURE_SETTING_KEYS=['operation','size','edges','openFaces','direction','corners','distance2','angle','measuredOn','faces','neutral',...SHEET_METAL_SETTING_KEYS] as const;
 export type ExactFeatureSettings=Pick<ExactFeature,typeof EXACT_FEATURE_SETTING_KEYS[number]>;
 /** Same bounds as imported `mesh` nodes. */
 export const MAX_EXACT_DISPLAY_POSITIONS=750000;
@@ -118,30 +122,32 @@ function checkNeutralPlane(value:unknown):ExactNeutralPlane{
  const length=Math.hypot(...value.normal);
  return {origin:[...value.origin],normal:value.normal.map(v=>v/length) as Vec3};
 }
-/** Whether a feature holds what only document version 60 can. */
-export const needsExactDraftVersion=(feature:Partial<ExactFeatureSettings>):boolean=>feature.operation==='draft'||
+/** Whether a feature holds what only document version 60 or later can. */
+export const needsExactDraftVersion=(feature:Partial<ExactFeatureSettings>):boolean=>feature.operation==='draft'||needsSheetMetalVersion(feature)||
  (['direction','corners','distance2','angle','measuredOn','faces','neutral'] as const).some(key=>feature[key]!==undefined)||
  Array.isArray(feature.openFaces)&&(!feature.openFaces.length||feature.openFaces.some(isFaceReference));
 /** The formulas of a feature's numbers. */
-export const exactFeatureExpressions=(node:ExactFeatureSettings):string[]=>[node.size,node.distance2,node.angle].filter((v):v is string=>typeof v==='string');
+export const exactFeatureExpressions=(node:ExactFeatureSettings):string[]=>[...[node.size,node.distance2,node.angle].filter((v):v is string=>typeof v==='string'),...sheetMetalExpressions(node)];
 /** A feature's settings with its formulas rewritten (paste under other parameter names). */
-export const mapExactFeatureExpressions=<T extends ExactFeatureSettings>(node:T,rewrite:(expression:string)=>string):T=>({...node,...Object.fromEntries((['size','distance2','angle'] as const).filter(key=>typeof node[key]==='string').map(key=>[key,rewrite(node[key] as string)]))});
+export const mapExactFeatureExpressions=<T extends ExactFeatureSettings>(node:T,rewrite:(expression:string)=>string):T=>({...mapSheetMetalScalars(node,value=>typeof value==='string'?rewrite(value):value),...Object.fromEntries((['size','distance2','angle'] as const).filter(key=>typeof node[key]==='string').map(key=>[key,rewrite(node[key] as string)]))});
 /** A feature's edges and faces with the node ids in their names rewritten (copy, paste, regenerate). */
 export function mapExactFeatureIds<T extends Partial<ExactFeatureSettings>>(node:T,map:(id:string)=>string|undefined):T{
  const face=<F extends ExactNeutralPlane>(choice:F):F=>isFaceReference(choice)?{face:mapFaceNameIds(choice.face,map)} as F:choice,out={...node};
  if(isEdgeReferences(node.edges))out.edges=mapEdgeReferenceIds(node.edges,map);
  for(const key of ['openFaces','measuredOn','faces'] as const)if(node[key])out[key]=node[key]!.map(face);
  if(node.neutral)out.neutral=face(node.neutral);
+ if(node.on)out.on=face(node.on);
  return out;
 }
 /** Every face name a feature's settings mention outside its edges. */
-export const exactFeatureFaceNames=(node:Partial<ExactFeatureSettings>):string[]=>[...(node.openFaces??[]),...(node.measuredOn??[]),...(node.faces??[]),...(node.neutral?[node.neutral]:[])].flatMap(choice=>isFaceReference(choice)?[choice.face]:[]);
+export const exactFeatureFaceNames=(node:Partial<ExactFeatureSettings>):string[]=>[...(node.openFaces??[]),...(node.measuredOn??[]),...(node.faces??[]),...(node.neutral?[node.neutral]:[]),...(node.on?[node.on]:[])].flatMap(choice=>isFaceReference(choice)?[choice.face]:[]);
 
 /** Structural checks run during document validation (version, source, display buffers). */
 export function checkExactFeatureShape(raw:Record<string,unknown>,version:number,hasNode:(id:unknown)=>boolean):boolean{
  if(version<EXACT_FEATURE_DOCUMENT_VERSION||raw.featureVersion!==1||!hasNode(raw.source)||raw.source===raw.id)return false;
  if(isEdgeReferences(raw.edges)&&version<EXACT_EDGE_REFERENCE_DOCUMENT_VERSION)return false;
  if(version<EXACT_DRAFT_DOCUMENT_VERSION&&needsExactDraftVersion(raw as Partial<ExactFeatureSettings>))return false;
+ if(version<SHEET_METAL_DOCUMENT_VERSION&&needsSheetMetalVersion(raw))return false;
  if(raw.display===undefined)return true;
  const d=raw.display;
  if(!record(d)||Object.keys(d).some(key=>!['sourceKey','positions','indices'].includes(key))||typeof d.sourceKey!=='string'||!sourceKeyPattern.test(d.sourceKey))return false;
@@ -159,6 +165,8 @@ export interface EvaluatedExactFeature {
  direction?:'outward';corners?:'round'|'sharp';
  distance2?:number;angle?:number;measuredOn?:ExactFaceChoice[];
  faces?:ExactFaceChoice[];neutral?:ExactNeutralPlane;
+ /** Sheet, flange, bend and cutout: everything about them. */
+ sheet?:EvaluatedSheetMetal;
 }
 const SHELL_KEYS=['openFaces','direction','corners'] as const,LEG_KEYS=['distance2','angle','measuredOn'] as const,DRAFT_KEYS=['faces','neutral'] as const;
 /** The second leg of a chamfer, when it has one. */
@@ -182,7 +190,9 @@ function evaluateShell(node:ExactFeature,size:number):EvaluatedExactFeature{
 export function evaluateExactFeature(node:ExactFeature&{id:string},doc:Pick<CadDocument,'parametric'>):EvaluatedExactFeature{
  try{
   if(node.featureVersion!==1)throw new Error(t('Unsupported exact feature definition version'));
-  if(!(EXACT_FEATURE_OPERATIONS as readonly string[]).includes(node.operation))throw new Error(t('Choose fillet, chamfer, shell or draft'));
+  if(!(EXACT_FEATURE_OPERATIONS as readonly string[]).includes(node.operation))throw new Error(t('Choose fillet, chamfer, shell, draft or a sheet-metal feature'));
+  if(isSheetMetalOperation(node.operation)){const sheet=evaluateSheetMetal(node,doc,checkFaceChoice);return {operation:node.operation,size:sheet.size,...(sheet.edges?{edges:sheet.edges}:{}),sheet};}
+  if(needsSheetMetalVersion(node))throw new Error(t('Only a sheet-metal feature has a bend radius, a K-factor or a place on the sheet'));
   const size=featureValue(node.size,doc),other=(keys:readonly (keyof ExactFeature)[])=>keys.some(key=>node[key]!==undefined);
   if(node.operation!=='draft'&&other(DRAFT_KEYS))throw new Error(t('Only a draft has faces to tilt and a plane that keeps its size'));
   if(node.operation!=='chamfer'&&other(LEG_KEYS))throw new Error(t('Only a chamfer has a second distance or an angle'));
@@ -241,7 +251,8 @@ export function exactFeatureKey(doc:CadDocument,id:string):string{
  };
  visit(node.source);
  // Edge references name faces by node id; the key uses each node's position in the subtree.
- const named=mapExactFeatureIds(settings,id=>{const index=order.get(id);return index===undefined?undefined:`n${index}`;});
+ const position=(id:string)=>{const index=order.get(id);return index===undefined?undefined:`n${index}`;};
+ const named={...mapExactFeatureIds(settings,position),...(settings.sheet?{sheet:mapExactFeatureIds(settings.sheet as Partial<ExactFeatureSettings>,position)}:{})};
  texts.push(...exactFeatureExpressions(node));
  // Expressions name parameters; their evaluated values are part of the geometry.
  let parameters:unknown=null;
@@ -279,7 +290,7 @@ export function staleExactFeatures(doc:CadDocument,within?:readonly string[]):st
 
 /** The error Manifold-only evaluation raises for a missing or out-of-date exact display mesh. */
 export function staleExactFeatureError(node:ExactFeature&{id:string;name:string}):FeatureEvaluationError{
- const operation=node.operation==='fillet'?t('fillet'):node.operation==='chamfer'?t('chamfer'):node.operation==='shell'?t('shell'):t('draft');
+ const operation=node.operation==='fillet'?t('fillet'):node.operation==='chamfer'?t('chamfer'):node.operation==='shell'?t('shell'):node.operation==='draft'?t('draft'):node.operation==='sheet'?t('sheet'):node.operation==='flange'?t('flange'):node.operation==='bend'?t('bend'):t('cut-out');
  return new FeatureEvaluationError({source:'feature',id:node.id,code:STALE_EXACT_CODE,
   message:node.display?t`${node.name}: the exact ${operation} is out of date after an upstream change. Recompute it with the exact kernel (Recompute exact, or the terminal command recompute exact).`
    :t`${node.name}: the exact ${operation} has not been computed yet. Recompute it with the exact kernel (Recompute exact, or the terminal command recompute exact).`});

@@ -11,7 +11,7 @@ are in [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 | Repo | State at this checkpoint |
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, default branch `develop`) | `develop` at 2214c81be. kernelCAD upstream merged up to 8155f8ff1 (c847a2212, which the model library bundles). The quality and cycle ratchets are green. Catalog: 2,402 CC0 models in 50 kits, all built natively; 74 upstream build123d `.py` files kept as **Python twins** next to our `.kcad.ts` and used as an oracle (`experiments/python-twin-oracle/`, `catalog/python-twins.json`). Exact kernel `@crispcad/exact-kernel` 0.1.13 is the released one. |
-| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **60** (draft, 1373079; the newest version is one constant, `packages/core/src/document-version.ts`). Exact kernel package 0.1.14. See "What landed" below. |
+| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **61** (sheet metal; 60: draft, 1373079; the newest version is one constant, `packages/core/src/document-version.ts`). Exact kernel package 0.1.14. See "What landed" below. |
 | BrickWright (`~/code/local/lite-work`, `main`) | `main` still pins CrispCAD **3d2cc5f**. PR #2786 moves it to 0f57f95 (document version 59), after PR #2789. #2759 (2026-12-14) repaired `main`'s own red checks. Task P1. |
 
 ## What landed 2026-12-10/11 (all on CrispCAD `main`, tested as noted)
@@ -99,7 +99,7 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 | 1 | P1 BrickWright: #2789, then #2786 with a newer pin | #2789 in CI, #2786 on hold |
 | 2 | P12.0 shared tool base in the editor | in work |
 | 3 | P9 labelled faces and queries, then splines | first part done (fc311ac), splines in work |
-| 4 | P12a sheet metal, basics | in work |
+| 4 | P12a sheet metal, basics | by command, MCP, CLI and converter done 2026-12-14 (document version 61); the interface is next |
 | 5 | P12b surfaces, basics | approved |
 | 6 | P12c sheet metal, complete | approved |
 | 7 | P12d freeform: prototype shown to the owner first | approved |
@@ -277,11 +277,19 @@ them as `k.sheetMetal` and `k.sheet`, with `draft`. Steps, each shipped on its o
   bend moves inward); "bend starts at the edge" is the other choice. Each flange stores which one it uses. The existing
   `check sheet-metal` runs on the result. **Done when** flat lengths match the
   formula within 1e-6 mm, and cut-outs stay on their flange when a bend changes.
+  **Done 2026-12-14 without the interface:** command [`sheetmetal`](TERMINAL-WORKSPACE.md#sheet-metal), MCP `cad_sheet_metal` and `cad_flat_pattern`,
+  model in [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md), tests `tests/sheet-metal.test.ts`, `mcp-sheet-metal`, `kcad-sheet-metal`. Left: the
+  tools in the editor (Sheet, Flange, Bend, the flat pattern beside the model, For cutting). `flat-pattern` of the exact
+  host gives the contour, the bend table with the features' IDs (for linked selection) and the DXF. For the handles: dragging
+  the angle through 0 should move the flange to the edge on the other side of the sheet; the model itself takes 1 to 179°.
 - **b. Surfaces, basics.** Surface through points, between curves, filled boundary; thicken, join, cut a solid with one.
   "Close this" caps flat openings and sews. Check volume as well as closedness. Open sheets are a kind of their own: never exported or
   printed as solids. **Done when** a thickened and a stitched
   closed body pass the watertight check and STEP round trip.
 - **c. Sheet metal, complete.** Partial flanges, reliefs (tear, rectangular, round; measured from where the bend lines meet), hems, a bend order that is called one only if it is checked, bend table on the drawing sheet, bends of imported parts (K-factor asked for, STEP has none).
+  Also: flanges with the outside size kept at corners that are not square (refused today), flanges on both sides
+  of a corner wider than 90° (a hexagonal tray; the kernel's check of the bend zone looks along the whole line, past its ends), and folds of 180°
+  (the kernel folds an extruded plate into a solid its own check rejects, while the same box passes).
 - **d. Freeform modelling.** Control points dragged in 3D (mouse, touch, pencil) with live preview, symmetry, G1/G2
   transitions, curvature display. Several weeks; write the interaction design into docs first and ship in slices.
 New saved data: one gated document version per step. Solidcraft has sheet metal too: its UI and look stay excluded.

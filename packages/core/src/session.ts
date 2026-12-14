@@ -34,6 +34,7 @@ import {hasOutlineRelations,positionRegionLoops,sketchOutlineProfiles} from './s
 import {solveRegionEdgeLengths} from './region-edge-lengths.js';
 import type { ParametricDesign } from './parameters.js';
 import {mergeFragmentParameters,selectionFragment,uniqueObjectName,offsetPositionExpression} from './fragments.js';
+import {SHEET_METAL_DOCUMENT_VERSION,needsSheetMetalVersion} from './sheet-metal.js';
 import {EXACT_DRAFT_DOCUMENT_VERSION,EXACT_FEATURE_SETTING_KEYS,carryExactFeatureKeys,exactFeatureKey,mapExactFeatureIds,needsExactDraftVersion} from './exact-feature.js';
 import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,checkEdgeReferences,documentUsesFaceProvenance,documentUsesFeatureFaces,isEdgeReferences,mapEdgeReferenceIds} from './exact-edge-references.js';
 import type {ExactEdgeReferences} from './exact-edge-references.js';
@@ -49,7 +50,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60){
+function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -95,9 +96,9 @@ const operationGuard=(kind:'mirror'|'pattern'|'exact-feature'|'split')=>kind==='
   joints:t('Detach this body’s joints before patterning'),
   tracers:t('Remove this body’s motion tracers before patterning')
 };
-const exactOperationName=(operation:ExactFeature['operation'],body:string)=>operation==='fillet'?t`Fillet of ${body}`:operation==='chamfer'?t`Chamfer of ${body}`:operation==='shell'?t`Shell of ${body}`:t`Draft of ${body}`;
+const exactOperationName=(operation:ExactFeature['operation'],body:string)=>operation==='fillet'?t`Fillet of ${body}`:operation==='chamfer'?t`Chamfer of ${body}`:operation==='shell'?t`Shell of ${body}`:operation==='draft'?t`Draft of ${body}`:operation==='sheet'?t`Sheet of ${body}`:operation==='flange'?t('Flange'):operation==='bend'?t('Bend'):t('Cut-out');
 /** The lowest document version that can hold these settings of an exact feature. */
-const exactFeatureVersion=(settings:ExactFeatureSettings)=>needsExactDraftVersion(settings)?EXACT_DRAFT_DOCUMENT_VERSION:isEdgeReferences(settings.edges)?EXACT_EDGE_REFERENCE_DOCUMENT_VERSION:41;
+const exactFeatureVersion=(settings:ExactFeatureSettings)=>needsSheetMetalVersion(settings)?SHEET_METAL_DOCUMENT_VERSION:needsExactDraftVersion(settings)?EXACT_DRAFT_DOCUMENT_VERSION:isEdgeReferences(settings.edges)?EXACT_EDGE_REFERENCE_DOCUMENT_VERSION:41;
 function appendBodyOperation(doc:CadDocument,id:string,operation:MirrorFeature|PatternFeature|ExactFeature){
   const {kind,source}=operation,body=doc.nodes[source],index=doc.roots.indexOf(source),guard=operationGuard(kind);
   if(index<0||!body||body.reference)throw new Error(guard.selection);
@@ -927,7 +928,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       if(!entries.length)throw new Error(t('Select a top-level body for the exact feature'));
       const ids=entries.map(entry=>entry.id??newId()),operations=new Set(entries.map(entry=>entry.settings.operation));
       const op=operations.size===1?entries[0].settings.operation:undefined;
-      commit(op==='fillet'?'Fillet body':op==='chamfer'?'Chamfer body':op==='shell'?'Shell body':op==='draft'?'Draft body':'Add exact features',d=>{
+      commit(op==='fillet'?'Fillet body':op==='chamfer'?'Chamfer body':op==='shell'?'Shell body':op==='draft'?'Draft body':op==='sheet'?'Make sheet metal':op==='flange'?'Add flange':op==='bend'?'Bend sheet':op==='cutout'?'Cut sheet':'Add exact features',d=>{
         entries.forEach((entry,i)=>{
           if(Object.hasOwn(d.nodes,ids[i]))throw new Error(t('Object identity already exists'));
           appendBodyOperation(d,ids[i],{kind:'exact-feature',featureVersion:1,source:entry.source,...exactSettings(entry.settings)});
@@ -937,9 +938,26 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       });
       return ids;
     },
+    /** A plate of sheet metal in one Undo step (document version 61): a closed sketch extruded by the thickness,
+     * as a sheet with its bend radius and K-factor. `sketch` is one of the model, or a new outline. */
+    addSheetPlate(entry:{sketch:string|SketchProfile;thickness:FeatureScalar;settings:ExactFeatureSettings;plateId?:string;sketchId?:string;id?:string;position?:Vec3;display?:ExactFeatureDisplay}):string{
+      const id=entry.id??newId(),plate=entry.plateId??newId(),sketchId=typeof entry.sketch==='string'?entry.sketch:entry.sketchId??newId();
+      commit('Make sheet metal',d=>{
+        if([id,plate].some(key=>Object.hasOwn(d.nodes,key)))throw new Error(t('Object identity already exists'));
+        if(typeof entry.sketch!=='string'){upgradeSketchProfile(d,entry.sketch);d.sketches??={};d.sketches[sketchId]={version:1,id:sketchId,name:t('Plate'),plane:'XY',profile:structuredClone(entry.sketch)};}
+        d.version=Math.max(d.version,3) as CadDocument['version'];
+        d.nodes[plate]={id:plate,kind:'extrusion',featureVersion:1,sketchId,distance:entry.thickness,symmetric:false,name:uniqueObjectName(t('Plate'),new Set(d.roots.map(key=>d.nodes[key].name))),color:'#9aa7b4',transform:{...identityTransform(),...(entry.position?{position:[...entry.position] as Vec3}:{})}};
+        d.roots.push(plate);
+        appendBodyOperation(d,id,{kind:'exact-feature',featureVersion:1,source:plate,...exactSettings(entry.settings)});
+        d.nodes[id].name=uniqueObjectName(t('Sheet'),new Set(d.roots.filter(key=>key!==id).map(key=>d.nodes[key].name)));
+        if(entry.display)attachExactDisplay(d,id,entry.display);
+        return [id];
+      });
+      return id;
+    },
     /** Change an exact feature's settings. Without a new display the old mesh is dropped (stale). */
-    /** `above`: features made on it, computed again for the new settings, in the same Undo step. */
-    editExactFeature(id:string,settings:ExactFeatureSettings,display?:ExactFeatureDisplay,above:readonly {id:string;display:ExactFeatureDisplay}[]=[]){
+    /** `above`: features made on it, computed again for the new settings, in the same Undo step. `thickness`: of the plate a sheet is made of. */
+    editExactFeature(id:string,settings:ExactFeatureSettings,display?:ExactFeatureDisplay,above:readonly {id:string;display:ExactFeatureDisplay}[]=[],thickness?:FeatureScalar){
       commit('Edit exact feature',d=>{
         const node=d.nodes[id];
         if(node?.kind!=='exact-feature')throw new Error(t('Select an exact feature'));
@@ -947,6 +965,11 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         upgradeModelFeatures(d,exactFeatureVersion(settings));
         const rest:Record<string,unknown>={...node};delete rest.display;for(const key of EXACT_FEATURE_SETTING_KEYS)delete rest[key];
         d.nodes[id]={...rest,...exactSettings(settings)} as unknown as SolidNode;
+        if(thickness!==undefined){
+          const plate=d.nodes[node.source];
+          if(plate.kind!=='extrusion')throw new Error(t('Only a plate drawn as a sketch has a thickness to change here. Change the body the sheet was made of.'));
+          d.nodes[plate.id]={...plate,distance:thickness};
+        }
         if(display)attachExactDisplay(d,id,display);
         for(const other of above)attachExactDisplay(d,other.id,other.display);
       });

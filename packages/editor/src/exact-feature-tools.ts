@@ -15,7 +15,8 @@ import {createEdgeFrames,createHollowPreview,edgeSpot,edgeTreatmentPreview,first
 import type {ToolPreview} from './tool-preview.js';
 
 /** The exact features that have a tool so far. */
-export type ToolOperation=Exclude<ExactFeatureOperation,'draft'>;
+export type ToolOperation=Extract<ExactFeatureOperation,'fillet'|'chamfer'|'shell'>;
+export const isToolOperation=(operation:ExactFeatureOperation):operation is ToolOperation=>operation==='fillet'||operation==='chamfer'||operation==='shell';
 export type ExactFeatureNode=Extract<SolidNode,{kind:'exact-feature'}>;
 const words=():Record<string,{title:string;hint:string;icon:string;value:string}>=>({
  fillet:{title:t('Round edges'),hint:t('Round the edges (fillet)'),icon:'Round edges',value:t('Radius')},
