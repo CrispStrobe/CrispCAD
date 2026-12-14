@@ -101,7 +101,7 @@ export function pickVisibleEdgeAt(edges:readonly ProjectedEdge[],x:number,y:numb
  return -1;
 }
 
-const COLOURS={pickable:'#6fd3ff',picked:'#0a5fe0',casing:'#ffffff',unpickable:'#5c6f7c'};
+const COLOURS={pickable:'#6fd3ff',picked:'#0a5fe0',casing:'#ffffff',failed:'#d3222a',unpickable:'#5c6f7c'};
 
 /** The overlay of edges in the scene; `project` gives screen positions for hit tests. */
 export function createEdgeOverlay(scene:THREE.Scene,edges:readonly PickableEdge[]){
@@ -124,24 +124,25 @@ export function createEdgeOverlay(scene:THREE.Scene,edges:readonly PickableEdge[
  // Chosen edges: a blue line in a white casing, which shows on a body of any colour; faint where hidden.
  const line=(color:string,linewidth:number,renderOrder:number,seen:boolean)=>{
   const material=new LineMaterial({color:new THREE.Color(color),linewidth,depthTest:seen,transparent:true,opacity:seen?1:.45,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-6,polygonOffsetUnits:-6});
-  return {material,renderOrder};
+  return {material,renderOrder,tinted:color===COLOURS.picked};
  };
  const chosen=[line(COLOURS.picked,2,61,false),line(COLOURS.casing,8,62,true),line(COLOURS.picked,4.5,63,true)];
  let chosenGeometry:LineSegmentsGeometry|undefined,chosenLines:LineSegments2[]=[];
  function clearChosen(){group.remove(...chosenLines);chosenLines=[];chosenGeometry?.dispose();chosenGeometry=undefined;}
  const colour=new THREE.Color();
- function paint(picked:ReadonlySet<number>){
+ function paint(picked:ReadonlySet<number>,{failed=false,focus=-1,quiet=false}:{failed?:boolean;focus?:number;quiet?:boolean}={}){
+  frontLines.visible=hiddenLines.visible=!quiet||focus>=0;
   edges.forEach((edge,i)=>{
-   colour.set(picked.has(i)?COLOURS.picked:edge.pickable?COLOURS.pickable:COLOURS.unpickable);
+   colour.set(i===focus?COLOURS.casing:picked.has(i)?COLOURS.picked:edge.pickable?COLOURS.pickable:COLOURS.unpickable);
    const {start,count}=ranges[i];
    for(let s=start;s<start+count;s++)for(let v=0;v<2;v++)colours.set([colour.r,colour.g,colour.b],6*s+3*v);
   });
   geometry.setColors(colours);
-  clearChosen();
+  clearChosen();for(const {material,tinted} of chosen)if(tinted)material.color.set(failed?COLOURS.failed:COLOURS.picked);
   const segments=[...picked].flatMap(i=>ranges[i]?positions.slice(6*ranges[i].start,6*(ranges[i].start+ranges[i].count)):[]);
   if(!segments.length)return;
   chosenGeometry=new LineSegmentsGeometry();chosenGeometry.setPositions(segments);
-  chosenLines=chosen.map(({material,renderOrder})=>{const lines=new LineSegments2(chosenGeometry!,material);lines.renderOrder=renderOrder;return lines;});
+  chosenLines=(quiet?chosen.slice(0,1):chosen).map(({material,renderOrder})=>{const lines=new LineSegments2(chosenGeometry!,material);lines.renderOrder=renderOrder;return lines;});
   group.add(...chosenLines);
  }
  paint(new Set());

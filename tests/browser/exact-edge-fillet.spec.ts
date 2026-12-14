@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Fillet and chamfer of individual edges in the editor, by touch (run it on the `ipad` project):
-// the Fillet, chamfer, shell dialog lists the body's B-rep edges from the exact kernel, two edges
-// are tapped in the edge drawing, the chamfer is built, and after an upstream edit the stable edge
+// the bevel tool lists the body's B-rep edges from the exact kernel, two edges are ticked in its list, the chamfer is built, and after an upstream edit the stable edge
 // references resolve again in the automatic "Recompute exact features" step. No keyboard is used
 // for the picking itself.
 import {expect,test} from '@playwright/test';
@@ -36,31 +35,22 @@ test('tap two edges, chamfer them exactly, and keep them through an upstream edi
 
  await run(page,'select "Block"',/Select 1 object/);
  await press(page.locator('summary[aria-label="Edit menu"]'),touch);
- await press(page.getByRole('button',{name:'Fillet, chamfer, shell',exact:true}),touch);
- const dialog=page.getByRole('dialog',{name:'Fillet, chamfer or shell'});
- await dialog.getByRole('combobox',{name:'Operation',exact:true}).selectOption('chamfer');
- await dialog.getByRole('spinbutton',{name:'Distance (mm)',exact:true}).fill('2');
- await dialog.getByRole('combobox',{name:'Edges',exact:true}).selectOption('chosen');
- // The exact kernel lists the 12 edges; each is a tap target in the drawing.
- const edges=dialog.getByRole('checkbox',{name:/^Edge \d+: /});
- await expect(edges).toHaveCount(12,{timeout:120_000});
- const long=dialog.getByRole('checkbox',{name:/: line, 30 mm$/});
- await expect(long).toHaveCount(4);
- // Turn the drawing to the front view and back: the targets stay tappable.
- await press(dialog.getByRole('button',{name:'Front',exact:true}),touch);
- await press(dialog.getByRole('button',{name:'Iso',exact:true}),touch);
- await press(long.nth(0),touch);
- await press(long.nth(1),touch);
- await expect(long.nth(0)).toHaveAttribute('aria-checked','true');
- await expect(dialog.getByText('2 edges chosen')).toBeVisible();
+ await press(page.getByRole('button',{name:'Bevel edges',exact:true}),touch);
+ // Started without a choice, the tool asks for the edges; its list under More has all 12.
+ const tool=page.getByRole('region',{name:'Bevel edges',exact:true});
+ await expect(tool).toContainText('Tap the edges to bevel.',{timeout:120_000});
+ await press(tool.getByText('More',{exact:true}),touch);
+ await expect(tool.getByRole('checkbox',{name:/^Edge \d+: /})).toHaveCount(12);
+ const long=tool.getByRole('checkbox',{name:/: straight, 30 mm$/});await expect(long).toHaveCount(4);
+ await press(long.nth(0),touch);await press(long.nth(1),touch);
+ await expect(long.nth(0)).toBeChecked();await expect(tool).toContainText('2 edges');
  // Tapping a chosen edge again takes it off; tap it once more to keep it.
- await press(long.nth(1),touch);
- await expect(dialog.getByText('1 edges chosen')).toBeVisible();
- await press(long.nth(1),touch);
- const box=await dialog.locator('.edge-picker-views button').first().boundingBox();
- expect(box!.height).toBeGreaterThanOrEqual(44);
- await press(dialog.getByRole('button',{name:'Apply exact feature'}),touch);
- await expect(dialog).toBeHidden({timeout:120_000});
+ await press(long.nth(1),touch);await expect(tool).toContainText('Edge, 30 mm');await press(long.nth(1),touch);
+ if(touch)expect((await tool.locator('.tool-panel-list label').first().boundingBox())!.height).toBeGreaterThanOrEqual(44);
+ const width=tool.getByRole('textbox',{name:'Width',exact:true});await width.fill('2');await width.press('Enter');
+ await expect(tool).toHaveAttribute('data-phase','exact',{timeout:120_000});
+ await press(tool.getByRole('button',{name:'Apply'}),touch);
+ await expect(tool).toBeHidden({timeout:120_000});
  await ready();
  await expect(page.getByTestId('object-name').filter({hasText:'Chamfer of Block'})).toBeVisible();
  // Two parallel 30 mm edges bevelled by 2: 6000 − 2 · ½ · 2² · 30.
@@ -80,8 +70,8 @@ test('tap two edges, chamfer them exactly, and keep them through an upstream edi
  // The terminal lists the edges the same way, and the dialog of the feature shows the choice.
  expect(await run(page,'edges "Chamfer of Block"',/edges/)).toMatch(/Chamfer of Block \(.+\): \d+ edges/);
  await run(page,'select "Chamfer of Block"',/Select 1 object/);
- await page.getByRole('button',{name:'Edit exact feature'}).click();
- const edit=page.getByRole('dialog',{name:'Edit exact feature'});
- await expect(edit.getByRole('checkbox',{name:/^Edge \d+: /})).toHaveCount(12,{timeout:120_000});
- await expect(edit.getByText('2 edges chosen')).toBeVisible();
+ await press(page.getByRole('button',{name:'Change bevel'}),touch);
+ await expect(tool).toContainText('2 edges',{timeout:120_000});
+ await press(tool.getByText('More',{exact:true}),touch);
+ await expect(tool.getByRole('checkbox',{name:/^Edge \d+: /})).toHaveCount(12);await expect(tool.getByRole('checkbox',{checked:true})).toHaveCount(2);
 });

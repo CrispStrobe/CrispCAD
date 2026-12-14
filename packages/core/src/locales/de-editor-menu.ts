@@ -14,8 +14,6 @@ export const messages:Record<string,string>={
  'Model library…':'Modellbibliothek…',
  'Robot projects…':'Roboterprojekte…',
  'Export STEP (exact B-rep)…':'STEP exportieren (exakte B-Rep)…',
- 'Fillet, chamfer or shell…':'Verrunden, anfasen oder aushöhlen…',
- 'Fillet or chamfer chosen edges…':'Gewählte Kanten verrunden oder anfasen…',
  'Measure exactly':'Exakt messen',
  'Assembly drawing…':'Baugruppenzeichnung…',
  'Assembly drawing from exact edges…':'Baugruppenzeichnung aus exakten Kanten…',

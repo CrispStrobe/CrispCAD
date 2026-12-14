@@ -35,6 +35,8 @@ import type {EdgeOverlay,PickableEdge} from './viewport-edge-pick.js';
 import {createFaceOverlay,faceAt,faceTargets,prepareFaces} from './viewport-face-pick.js';
 import {PART_EDGE_ON_FACE_PX} from './part-selection.js';
 import type {ScreenBox} from './bar-placement.js';
+import {createPreviewOverlay} from './viewport-tool-preview.js';
+import type {ToolPreview} from './tool-preview.js';
 import type {PartPickOptions,PartPickView,PartTap} from './part-selection.js';
 import type {FaceHit,FaceOverlay,PickableFaces} from './viewport-face-pick.js';
 import {createFindingOverlay,markBounds} from './viewport-findings.js';
@@ -97,21 +99,16 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
   const traceGroup=new THREE.Group();scene.add(traceGroup);
   const traceLines=new Map<string,{line:THREE.Line;marker:THREE.Mesh;write:ReturnType<typeof createTraceVertices>['write']}>();
   let pointPick:{done:(point:SimulationPoint|null)=>void;gizmo:boolean;cursor:string;draftPlane?:'XY'|'surface'}|undefined;
-  // Picking B-rep edges for exact fillets and chamfers (viewport-edge-pick.ts): taps toggle edges, the
-  // camera still turns, nothing is selected or moved.
-  let edgeTargetsTimer:ReturnType<typeof setTimeout>|undefined;
   let findingOverlay:FindingOverlay|undefined;
-  let edgePick:{overlay:EdgeOverlay;edges:readonly PickableEdge[];picked:Set<number>;toggle:(index:number)=>void;end:()=>void;gizmo:boolean;cursor:string}|undefined;
   // Picking exact faces for mates (pickFaces): a tap names the face the view ray meets first.
   let facePick:{overlay:FaceOverlay;bodies:ReturnType<typeof prepareFaces>;pick:(hit:FaceHit)=>void;end:()=>void;gizmo:boolean;cursor:string}|undefined;
   let faceTargetsTimer:ReturnType<typeof setTimeout>|undefined;
   // Edges and faces of one selected body (part-selection.ts): taps choose them, dragging turns the view.
   let partPick:{options:PartPickOptions;edges?:EdgeOverlay;faces?:FaceOverlay;bodies:ReturnType<typeof prepareFaces>;picked:{edges:readonly number[];faces:readonly number[]};gizmo:boolean;cursor:string}|undefined;
   let partTargetsTimer:ReturnType<typeof setTimeout>|undefined,partTap:((id:string,tap:PartTap)=>boolean)|undefined;
-  const drawListeners=new Set<()=>void>();
+  const drawListeners=new Set<()=>void>();let toolPreview:ReturnType<typeof createPreviewOverlay>|undefined;
   function endPartPick(notify=true){if(!partPick)return;const previous=partPick;partPick=undefined;clearTimeout(partTargetsTimer);previous.edges?.dispose();previous.faces?.dispose();gizmo.enabled=previous.gizmo;canvas.style.cursor=previous.cursor;for(const key of ['partPick','edgePickTargets','facePickTargets'])delete canvas.dataset[key];for(const helper of selectionBoxes.values())helper.visible=true;if(notify)previous.options.end();scheduleDraw();}
   function endFacePick(notify=true){if(!facePick)return;const previous=facePick;facePick=undefined;clearTimeout(faceTargetsTimer);previous.overlay.dispose();gizmo.enabled=previous.gizmo;canvas.style.cursor=previous.cursor;delete canvas.dataset.facePick;delete canvas.dataset.facePickTargets;if(notify)previous.end();scheduleDraw();}
-  function endEdgePick(notify=true){if(!edgePick)return;const previous=edgePick;edgePick=undefined;clearTimeout(edgeTargetsTimer);previous.overlay.dispose();gizmo.enabled=previous.gizmo;canvas.style.cursor=previous.cursor;delete canvas.dataset.edgePick;delete canvas.dataset.edgePickTargets;if(notify)previous.end();scheduleDraw();}
   function cancelPointPick(){if(!pointPick)return;const previous=pointPick;pointPick=undefined;if(cameraDrag)cameraDrag.gizmoEnabled=previous.gizmo;else gizmo.enabled=previous.gizmo;canvas.style.cursor=previous.cursor;previous.done(null);scheduleDraw();}
   // Poses and traces arrive together. Coalesce their invalidations into one
   // browser frame; synchronous rendering here drew the same scene twice.
@@ -233,7 +230,7 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
     if(canvas.dataset.transformAxis!==axis)canvas.dataset.transformAxis=axis;
     connectorHandles?.update();resizeControls?.update();publishPreview();
     for(const helper of selectionBoxes.values())helper.update();
-    wiring.update();if(edgePick){clearTimeout(edgeTargetsTimer);edgeTargetsTimer=setTimeout(()=>publishEdgeTargets(),120);}if(facePick){clearTimeout(faceTargetsTimer);faceTargetsTimer=setTimeout(()=>publishFaceTargets(),120);}if(partPick){clearTimeout(partTargetsTimer);partTargetsTimer=setTimeout(publishPartTargets,120);}renderer.render(scene, camera);for(const listener of drawListeners)listener();
+    wiring.update();if(facePick){clearTimeout(faceTargetsTimer);faceTargetsTimer=setTimeout(()=>publishFaceTargets(),120);}if(partPick){clearTimeout(partTargetsTimer);partTargetsTimer=setTimeout(publishPartTargets,120);}renderer.render(scene, camera);for(const listener of drawListeners)listener();
     if(canvas.dataset.simulationRecording)canvas.dispatchEvent(new Event('brickwright-simulation-frame'));
   };
   canvas.addEventListener('brickwright-simulation-capture',draw);
@@ -336,7 +333,7 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
   const wheel=(event:WheelEvent)=>{event.preventDefault();event.stopImmediatePropagation();if(drag||directDrag?.moved||cameraDrag)return;const action=cameraWheelAction(event,navigationPreset,canvas.clientHeight,cameraGestures);if(action)action.kind==='zoom'?zoomCamera(action.factor):navigate(action.kind,action.dx,action.dy);};canvas.addEventListener('wheel',wheel,{capture:true,passive:false});
   let gestureScale=1;const gesture=(event:Event)=>{event.preventDefault();const scale=(event as Event&{scale:number}).scale;if(event.type==='gesturestart'){gestureScale=1;return;}if(event.type==='gestureend'){gestureScale=1;return;}if(scale>0&&Number.isFinite(scale)){if(!drag&&!directDrag?.moved)zoomCamera(scale/gestureScale);gestureScale=scale;}};for(const name of ['gesturestart','gesturechange','gestureend'])canvas.addEventListener(name,gesture,{passive:false});
   const nativeGesture=(event:Event)=>{const data=(event as CustomEvent).detail;if(!data||!Number.isFinite(data.x)||!Number.isFinite(data.y))return;let hit:Element|null=document.elementFromPoint(data.x,data.y);while(hit?.shadowRoot)hit=hit.shadowRoot.elementFromPoint(data.x,data.y);if(hit!==canvas)return;data.handled=true;if(drag||directDrag?.moved||cameraDrag)return;if(data.kind==='zoom')zoomCamera(data.factor);else if(data.kind==='wheel'){const action=cameraWheelAction(data,navigationPreset,canvas.clientHeight,cameraGestures);if(action)action.kind==='zoom'?zoomCamera(action.factor):navigate(action.kind,action.dx,action.dy);}};window.addEventListener('brickwright-camera-input',nativeGesture);
-  const cameraKey=(event:KeyboardEvent)=>{if(partPick){if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();endPartPick();return;}if(partPick.options.key?.(event)){event.preventDefault();event.stopImmediatePropagation();return;}}if(event.key==='Escape'&&edgePick){event.preventDefault();event.stopImmediatePropagation();endEdgePick();return;}if(event.key==='Escape'&&facePick){event.preventDefault();event.stopImmediatePropagation();endFacePick();return;}if(event.key==='Escape'&&pointPick){event.preventDefault();event.stopImmediatePropagation();cancelPointPick();return;}if(event.code==='Space'){spaceHeld=true;event.preventDefault();}};canvas.addEventListener('keydown',cameraKey);
+  const cameraKey=(event:KeyboardEvent)=>{if(partPick){if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();endPartPick();return;}if(partPick.options.key?.(event)){event.preventDefault();event.stopImmediatePropagation();return;}}if(event.key==='Escape'&&facePick){event.preventDefault();event.stopImmediatePropagation();endFacePick();return;}if(event.key==='Escape'&&pointPick){event.preventDefault();event.stopImmediatePropagation();cancelPointPick();return;}if(event.code==='Space'){spaceHeld=true;event.preventDefault();}};canvas.addEventListener('keydown',cameraKey);
   const resetCameraKeys=()=>{endGrab();cancelPointPick();if(surfacePlacement.active)endPlacement();endBox();spaceHeld=false;shiftHeld=false;if(cameraDrag){gizmo.enabled=cameraDrag.gizmoEnabled;cameraDrag=undefined;orbit.enabled=true;}};window.addEventListener('blur',resetCameraKeys);
   const onDown = (e: PointerEvent) => {shiftHeld=e.shiftKey;canvas.dataset.fine=String(gizmo.isFine());
     canvas.focus({ preventScroll: true });
@@ -356,7 +353,7 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
     if(simulating){if(grabEnabled&&simulationDrag&&e.button===0){if(grab){endGrab();return;}pointerRay(e);scene.updateMatrixWorld(true);const hit=ray.intersectObjects([...meshes.values(),...previewBalls.values()],false)[0];if(hit){const bodyId=hit.object.userData.id as string;if(session.state.document.nodes[bodyId]?.physics?.motion==='static')return;const point=hit.point.toArray() as Vec3;grab={pointerId:e.pointerId,bodyId,point,target:point,plane:new THREE.Plane().setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()),hit.point),orbit:orbit.enabled};orbit.enabled=false;canvas.setPointerCapture(e.pointerId);simulationDrag({bodyId,point,target:point});e.preventDefault();e.stopImmediatePropagation();}}return;}
     if (e.pointerType === 'touch') { touches.down({ id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp }); if (touches.count > 1) suppressTap = true; }
     if (!down) { down = { x: e.clientX, y: e.clientY, t: e.timeStamp, pointerId: e.pointerId, ...(selected.length===1?{alone:selected[0]}:{}) }; if (e.pointerType !== 'touch') suppressTap = false; }
-    if(edgePick||facePick||partPick)return;
+    if(facePick||partPick)return;
     if(surfacePlacement.active){surfacePlacement.move(e);draw();return;}
     if (gizmo.axis) suppressTap = true;
     if(touches.count>1){endBox();if(directDrag)cancelTransform();return;}
@@ -410,7 +407,6 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
     const allow = !suppressTap && !drag && Math.hypot(e.clientX - start.x, e.clientY - start.y) <= TOUCH_SLOP_PX;
     if (!touches.count) suppressTap = false;
     if (!allow) return;
-    if(edgePick){tapEdge(e);return;}
     if(facePick){tapFace(e);return;}
     if(partPick){tapPart(e);return;}
     const rect = canvas.getBoundingClientRect(); pointer.set((e.clientX - rect.left) / rect.width * 2 - 1, -(e.clientY - rect.top) / rect.height * 2 + 1); ray.setFromCamera(pointer, camera);
@@ -435,18 +431,6 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
    const hit=ray.intersectObjects([...meshes.values()],false)[0];
    return !hit||hit.distance>=distance-(3*worldPerPixel(Math.max(distance,1e-6))+.05);
   }
-  function tapEdge(e:PointerEvent){
-    const pick=edgePick;if(!pick)return;
-    const rect=canvas.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top;
-    scene.updateMatrixWorld(true);camera.updateMatrixWorld();
-    const r=edgeRay(x,y),origin=r.origin.clone(),direction=r.direction.clone();
-    const radius=e.pointerType==='touch'||e.pointerType==='pen'?EDGE_PICK_TOUCH_PX:EDGE_PICK_MOUSE_PX;
-    // Visibility at each candidate edge's own point under the tap, not at the tap: a hidden edge
-    // next to a visible one never takes the tap, on the body or just off its silhouette.
-    const projected=pick.overlay.project(camera,rect.width,rect.height,origin,direction);
-    const index=pickVisibleEdgeAt(projected,x,y,radius,(i,segment,t)=>edgePointVisible(pick.overlay.pointOn(i,segment,worldParameter(projected[i],segment,t))));
-    if(index>=0)pick.toggle(index);
-  }
   function tapFace(e:PointerEvent){
     const pick=facePick;if(!pick)return;
     const rect=canvas.getBoundingClientRect();camera.updateMatrixWorld();
@@ -463,7 +447,8 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
     if(pick.edges){
       const finger=tap.pointer==='touch'||tap.pointer==='pen',wide=finger?EDGE_PICK_TOUCH_PX:EDGE_PICK_MOUSE_PX;
       // On a face that can be chosen too, the edge must be meant: a narrower band around it.
-      const radius=face&&pick.faces?(finger?PART_EDGE_ON_FACE_PX.touch:PART_EDGE_ON_FACE_PX.mouse):wide;
+      // A round or bevel is narrow and opens its own tool: there only a tap right on an edge means the edge.
+      const radius=face&&pick.faces?face.face<0||pick.options.made?.has(face.face)?PART_EDGE_ON_FACE_PX.made:finger?PART_EDGE_ON_FACE_PX.touch:PART_EDGE_ON_FACE_PX.mouse:wide;
       const projected=pick.edges.project(camera,rect.width,rect.height,origin,direction);
       const edge=pickVisibleEdgeAt(projected,x,y,radius,(i,segment,t)=>partPointVisible(pick.edges!.pointOn(i,segment,worldParameter(projected[i],segment,t))));
       if(edge>=0)return {edge};
@@ -497,10 +482,9 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
       p=>{point.set(p[0],p[1],p[2]).project(camera);if(point.z<-1||point.z>1)return undefined;const x=(point.x+1)/2*rect.width,y=(1-point.y)/2*rect.height;return x>=0&&y>=0&&x<=rect.width&&y<=rect.height?[x,y]:undefined;});
     const value=JSON.stringify(targets);if(canvas.dataset.facePickTargets!==value)canvas.dataset.facePickTargets=value;
   }
-  function publishEdgeTargets(given?:EdgeOverlay,givenPicked?:ReadonlySet<number>,seen:(point:THREE.Vector3)=>boolean=edgePointVisible){
+  function publishEdgeTargets(overlay:EdgeOverlay,picked:ReadonlySet<number>,seen:(point:THREE.Vector3)=>boolean){
     // Where each pickable edge's midpoint is on the screen (CSS px from the canvas's top left), for
     // tests and assistive tools; hidden edges are listed too, with visible false at their midpoint.
-    const overlay=given??edgePick?.overlay,picked=givenPicked??edgePick?.picked;if(!overlay||!picked)return;
     const rect=canvas.getBoundingClientRect();camera.updateMatrixWorld();
     const projected=overlay.project(camera,rect.width,rect.height,camera.position.clone(),camera.getWorldDirection(new THREE.Vector3()));
     const targets=projected.flatMap((edge,index)=>{
@@ -567,36 +551,21 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
     camera.position.copy(center).addScaledVector(dir.normalize(), distance); orbit.target.copy(center); orbit.update(); draw();
   }
   resizeControls=mountResizeControls(container,{
-    frame:()=>resizeStyle==='dimensions'&&!pointPick&&!edgePick&&!partPick&&!surfacePlacement.active&&!directDrag?.moved&&!boxSelect&&!cameraDrag&&(activeMode==='select'||activeMode==='scale')?resizeFrame:undefined,
+    frame:()=>resizeStyle==='dimensions'&&!pointPick&&!partPick&&!surfacePlacement.active&&!directDrag?.moved&&!boxSelect&&!cameraDrag&&(activeMode==='select'||activeMode==='scale')?resizeFrame:undefined,
     project:p=>{const v=p.clone().project(camera);return [(v.x+1)*container.clientWidth/2,(1-v.y)*container.clientHeight/2,v.z];},
     ray:(x,y)=>{const r=canvas.getBoundingClientRect(),caster=new THREE.Raycaster();caster.setFromCamera(new THREE.Vector2((x-r.left)/r.width*2-1,-(y-r.top)/r.height*2+1),camera);return caster.ray;},camera:()=>camera,grid:()=>gridStep,fine:()=>fineEnabled,
     begin:()=>{cancelTransform();const transforms=new Map<string,Transform>();for(const id of resizeFrame?.ids??[])transforms.set(id,structuredClone(session.state.document.nodes[id].transform));drag={matrix:new THREE.Matrix4(),transforms};resizeDelta=new THREE.Matrix4();resizeFactors=[1,1,1];orbit.enabled=false;},
     preview:r=>{if(!drag)return;const updates=resizedTransforms([...drag.transforms].map(([id,transform])=>({id,transform})),r);for(const u of updates)assertDrivenEdit(session.state.document,{...session.state.document.nodes[u.id],transform:u.transform});resizeDelta=r.delta;resizeFactors=r.factors;previewTransform();},
     commit:r=>{resizeFrame=r.frame;orbit.enabled=true;endTransform();},cancel:()=>{orbit.enabled=true;cancelTransform();},error:onError,
+    tap:at=>{canvas.focus({preventScroll:true});if(!multiSelect&&activeMode==='select'&&selected.length===1)partTap?.(selected[0],at);},
   });
   refreshGrid();draw();
   return {
-    /** Show `edges` over the model and toggle one on each tap; `end` runs when Escape ends picking. */
-    pickEdges(options:{edges:readonly PickableEdge[];picked:readonly number[];toggle:(index:number)=>void;end:()=>void}){
-      if(simulating)throw new Error(t('Reset simulation before picking edges.'));
-      endEdgePick(false);cancelPointPick();if(surfacePlacement.active)endPlacement();cancelTransform();endBox();
-      const overlay=createEdgeOverlay(scene,options.edges);
-      edgePick={overlay,edges:options.edges,picked:new Set(options.picked),toggle:options.toggle,end:options.end,gizmo:gizmo.enabled,cursor:canvas.style.cursor};
-      overlay.paint(edgePick.picked);gizmo.enabled=false;canvas.style.cursor='pointer';canvas.dataset.edgePick=String(options.edges.length);
-      // Fill the view with the body (it is the selection), so neighbouring edges lie apart for a finger.
-      frame(undefined,true);
-      scheduleDraw();
-      return {
-        setPicked(indices:readonly number[]){if(!edgePick||edgePick.overlay!==overlay)return;edgePick.picked=new Set(indices);overlay.paint(edgePick.picked);scheduleDraw();},
-        end(){if(edgePick?.overlay===overlay)endEdgePick(false);},
-      };
-    },
-    get edgePicking(){return !!edgePick;},
     /** Offer the bodies' faces (exact kernel, world millimetres) and report each tap's face; `picked`
      * are drawn over the model; `end` runs when Escape ends picking. The camera stays where it is. */
     pickFaces(options:{bodies:readonly PickableFaces[];picked:readonly {body:string;face:number}[];pick:(hit:FaceHit)=>void;end:()=>void}){
       if(simulating)throw new Error(t('Reset simulation before picking faces.'));
-      endFacePick(false);endEdgePick(false);cancelPointPick();if(surfacePlacement.active)endPlacement();cancelTransform();endBox();
+      endFacePick(false);cancelPointPick();if(surfacePlacement.active)endPlacement();cancelTransform();endBox();
       const overlay=createFaceOverlay(scene,options.bodies);
       facePick={overlay,bodies:prepareFaces(options.bodies),pick:options.pick,end:options.end,gizmo:gizmo.enabled,cursor:canvas.style.cursor};
       overlay.paint(options.picked);gizmo.enabled=false;canvas.style.cursor='pointer';canvas.dataset.facePick=String(options.bodies.length);
@@ -613,14 +582,14 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
      * whole-body handles rest. `end` runs when the view ends it (Escape, simulation). */
     pickParts(options:PartPickOptions):PartPickView{
       if(simulating)throw new Error(t('Reset simulation before picking edges.'));
-      endPartPick(false);endFacePick(false);endEdgePick(false);cancelPointPick();if(surfacePlacement.active)endPlacement();cancelTransform();endBox();
+      endPartPick(false);endFacePick(false);cancelPointPick();if(surfacePlacement.active)endPlacement();cancelTransform();endBox();
       const edges=options.edges&&createEdgeOverlay(scene,options.edges),faces=options.faces&&options.surface?createFaceOverlay(scene,[options.surface],options.faceColours):undefined;
       const mine=partPick={options,...(edges?{edges}:{}),...(faces?{faces}:{}),bodies:options.surface?prepareFaces([options.surface]):[],picked:{edges:[] as readonly number[],faces:[] as readonly number[]},gizmo:gizmo.enabled,cursor:canvas.style.cursor};
       gizmo.enabled=false;canvas.style.cursor='pointer';canvas.dataset.partPick=options.body;
       for(const helper of selectionBoxes.values())helper.visible=false;
       scheduleDraw();
       return {
-        setPicked(picked){if(partPick!==mine)return;mine.picked=picked;edges?.paint(new Set(picked.edges));faces?.paint(picked.faces.map(face=>({body:options.body,face})));scheduleDraw();},
+        setPicked(picked){if(partPick!==mine)return;mine.picked=picked;edges?.paint(new Set(picked.edges),picked);faces?.paint(picked.quiet?[]:picked.faces.map(face=>({body:options.body,face})),picked.seeThrough?.22:.85);scheduleDraw();},
         hit:tap=>partPick===mine?hitPart(tap):{},
         end(){if(partPick===mine)endPartPick(false);},
       };
@@ -628,6 +597,12 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
     get partPicking(){return !!partPick;},
     /** Called after each drawn frame; returns a function that removes the listener. */
     onDraw(listener:()=>void){drawListeners.add(listener);return ()=>{drawListeners.delete(listener);};},
+    // What a tool's arrow needs (tool-handle.ts), and its quick preview.
+    project(point:Vec3):readonly [number,number]|undefined{const p=new THREE.Vector3(...point).project(camera);return p.z<-1||p.z>1?undefined:[(p.x+1)/2*container.clientWidth,(1-p.y)/2*container.clientHeight];},
+    scaleAt(point:Vec3){return worldPerPixel(Math.max(1e-6,new THREE.Vector3(...point).sub(camera.position).dot(camera.getWorldDirection(new THREE.Vector3()))));},
+    visible(point:Vec3){camera.updateMatrixWorld();const p=new THREE.Vector3(...point),seen=p.clone().project(camera);return Math.abs(seen.x)<1&&Math.abs(seen.y)<1&&(partPick?partPointVisible(p):edgePointVisible(p));},
+    get size(){return {width:container.clientWidth,height:container.clientHeight};},
+    showPreview(preview:ToolPreview|undefined){toolPreview?.dispose();toolPreview=preview?.positions.length?createPreviewOverlay(scene,preview):undefined;if(preview)canvas.dataset.toolPreview='true';else delete canvas.dataset.toolPreview;scheduleDraw();},
     /** The rectangle a body covers in the view (CSS px), undefined when part of it is behind the eye. */
     screenBox(id:string):ScreenBox|undefined{
       const mesh=meshes.get(id),positions=mesh&&meshBounds.positions(mesh);if(!mesh||!positions)return undefined;
@@ -665,7 +640,7 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
         scene.remove(mesh);mesh.geometry.dispose();(mesh.material as THREE.Material).dispose();previewBalls.delete(id);
       }
       if(!value)endGrab();
-      cancelPointPick();if(value){endEdgePick();endFacePick();endPartPick();}cancelTransform();simulating=value!==null;gizmo.enabled=!simulating;
+      cancelPointPick();if(value){endFacePick();endPartPick();}cancelTransform();simulating=value!==null;gizmo.enabled=!simulating;
       for(const [id,mesh] of meshes)if(!presentedPoses.has(id)&&!mesh.matrix.equals(authoredMatrix)){
         mesh.matrix.copy(authoredMatrix);mesh.matrixWorldNeedsUpdate=true;
       }
@@ -730,6 +705,6 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
       const offset = snapDelta([dx, dy, dz], (gridStep || .1)/(fine?10:1));
       session.transform(selected.filter(id => session.state.document.roots.includes(id)).map(id => { const transform = structuredClone(session.state.document.nodes[id].transform); transform.position = transform.position.map((v, i) => v + offset[i]) as Vec3; return { id, transform }; }));
     },
-    dispose() {endEdgePick(false);endFacePick(false);endPartPick(false);drawListeners.clear();canvas.removeEventListener('brickwright-simulation-capture',draw);connectorHandles.dispose();endGrab();clearPreviewBalls();cancelPointPick();for(const objects of traceLines.values()){objects.line.geometry.dispose();(objects.line.material as THREE.Material).dispose();objects.marker.geometry.dispose();(objects.marker.material as THREE.Material).dispose();}traceLines.clear();resizeControls?.dispose();resizeControls=undefined;endPlacement(false);surfacePlacement.dispose();moveSurface.dispose(); endBox();marquee.remove();disposed = true;if(pendingDraw!==undefined)cancelAnimationFrame(pendingDraw);canvas.removeEventListener('wheel',wheel,true);canvas.removeEventListener('contextmenu',contextMenu,true);canvas.removeEventListener('keydown',cameraKey);for(const name of ['gesturestart','gesturechange','gestureend'])canvas.removeEventListener(name,gesture);window.removeEventListener('brickwright-camera-input',nativeGesture);window.removeEventListener('blur',resetCameraKeys);window.removeEventListener('keyup',releaseShift); resize.disconnect(); touches.reset(); canvas.removeEventListener('pointerdown', onDown,true); canvas.removeEventListener('pointermove', onMove,true); canvas.removeEventListener('pointerup', onUp,true); canvas.removeEventListener('pointercancel', onCancel); gizmo.removeEventListener('dragging-changed', onDrag); gizmo.removeEventListener('mouseDown', startTransform); gizmo.removeEventListener('objectChange', previewTransform); gizmo.removeEventListener('mouseUp', endTransform); gizmo.removeEventListener('change', scheduleDraw); orbit.removeEventListener('change', cameraChanged); gizmo.dispose(); orbit.dispose();for(const helper of selectionBoxes.values()){scene.remove(helper);helper.geometry.dispose();(helper.material as THREE.Material).dispose();}selectionBoxes.clear(); wiring.dispose();clear(); for (const object of [grid, majorGrid, border, plate, axes]) { object.geometry.dispose(); const materials = Array.isArray(object.material) ? object.material : [object.material]; materials.forEach(material => material.dispose()); } for (const sprite of textSprites) { sprite.material.map?.dispose(); sprite.material.dispose(); } renderer.dispose(); renderer.forceContextLoss(); canvas.remove(); cube.remove(); },
+    dispose() {endFacePick(false);endPartPick(false);drawListeners.clear();toolPreview?.dispose();canvas.removeEventListener('brickwright-simulation-capture',draw);connectorHandles.dispose();endGrab();clearPreviewBalls();cancelPointPick();for(const objects of traceLines.values()){objects.line.geometry.dispose();(objects.line.material as THREE.Material).dispose();objects.marker.geometry.dispose();(objects.marker.material as THREE.Material).dispose();}traceLines.clear();resizeControls?.dispose();resizeControls=undefined;endPlacement(false);surfacePlacement.dispose();moveSurface.dispose(); endBox();marquee.remove();disposed = true;if(pendingDraw!==undefined)cancelAnimationFrame(pendingDraw);canvas.removeEventListener('wheel',wheel,true);canvas.removeEventListener('contextmenu',contextMenu,true);canvas.removeEventListener('keydown',cameraKey);for(const name of ['gesturestart','gesturechange','gestureend'])canvas.removeEventListener(name,gesture);window.removeEventListener('brickwright-camera-input',nativeGesture);window.removeEventListener('blur',resetCameraKeys);window.removeEventListener('keyup',releaseShift); resize.disconnect(); touches.reset(); canvas.removeEventListener('pointerdown', onDown,true); canvas.removeEventListener('pointermove', onMove,true); canvas.removeEventListener('pointerup', onUp,true); canvas.removeEventListener('pointercancel', onCancel); gizmo.removeEventListener('dragging-changed', onDrag); gizmo.removeEventListener('mouseDown', startTransform); gizmo.removeEventListener('objectChange', previewTransform); gizmo.removeEventListener('mouseUp', endTransform); gizmo.removeEventListener('change', scheduleDraw); orbit.removeEventListener('change', cameraChanged); gizmo.dispose(); orbit.dispose();for(const helper of selectionBoxes.values()){scene.remove(helper);helper.geometry.dispose();(helper.material as THREE.Material).dispose();}selectionBoxes.clear(); wiring.dispose();clear(); for (const object of [grid, majorGrid, border, plate, axes]) { object.geometry.dispose(); const materials = Array.isArray(object.material) ? object.material : [object.material]; materials.forEach(material => material.dispose()); } for (const sprite of textSprites) { sprite.material.map?.dispose(); sprite.material.dispose(); } renderer.dispose(); renderer.forceContextLoss(); canvas.remove(); cube.remove(); },
   };
 }

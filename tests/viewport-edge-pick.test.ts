@@ -4,10 +4,9 @@
 import {describe,expect,it} from 'vitest';
 import * as THREE from 'three';
 import {createCadSession} from '@brickwright/cad-core';
-import type {ExactBodyEdge} from '@brickwright/cad-core';
 import {EDGE_PICK_MOUSE_PX,EDGE_PICK_TOUCH_PX,closestOnPolyline,createEdgeOverlay,depthAlong,pickEdgeAt,pickVisibleEdgeAt,worldParameter} from '../packages/editor/src/viewport-edge-pick.js';
 import type {ProjectedEdge} from '../packages/editor/src/viewport-edge-pick.js';
-import {edgesInWorld} from '../packages/editor/src/exact-feature-panel.js';
+import {inWorld} from '../packages/editor/src/body-parts.js';
 
 const edge=(xy:[number,number][],depth:number,pickable=true):ProjectedEdge=>({xy,depth:xy.map(()=>depth),pickable});
 
@@ -114,11 +113,10 @@ describe('edge picking in the 3D view',()=>{
   const union=session.state.document.roots.find(id=>session.state.document.nodes[id].kind==='boolean')!;
   session.transform([{id:union,transform:{position:[5,0,0],rotation:[0,0,90],scale:[1,1,1]}}]);
   const doc=session.state.document;
-  const listed:ExactBodyEdge[]=[{number:1,curve:'line',length:10,points:[[10,0,0],[10,0,10]]}];
-  // A top-level body's edges are already in world coordinates.
-  expect(edgesInWorld(doc,union,listed)[0]).toEqual([[10,0,0],[10,0,10]]);
-  // An input's edges are in its parent's frame: the union's transform places them.
-  const placed=edgesInWorld(doc,block,listed)[0];
-  expect(placed[0][0]).toBeCloseTo(5,9);expect(placed[0][1]).toBeCloseTo(10,9);expect(placed[1][2]).toBeCloseTo(10,9);
+  // A top-level body's points are already in world coordinates.
+  expect(inWorld(doc,union,[10,0,10])).toEqual([10,0,10]);
+  // An input's points are in its parent's frame: the union's transform places them.
+  const placed=inWorld(doc,block,[10,0,10]);
+  expect(placed[0]).toBeCloseTo(5,9);expect(placed[1]).toBeCloseTo(10,9);expect(placed[2]).toBeCloseTo(10,9);
  });
 });

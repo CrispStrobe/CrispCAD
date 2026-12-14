@@ -3,7 +3,7 @@
 // exact kernel's listing (the numbers the `edges` command shows, stable references, face names) in
 // world millimetres, with the body's surface as triangles tagged by face. Read once per model state;
 // the kernel loads on the first read, which only happens when the user asks for an edge or a face.
-import {constructionInputs,localToWorldPoint,modelInputs,t,worldToLocalPoint} from '@brickwright/cad-core';
+import {constructionInputs,featureFaceSources,localToWorldPoint,modelInputs,t,worldToLocalPoint} from '@brickwright/cad-core';
 import type {CadDocument,ExactBodyEdge,ExactCommandHost,ExactFaceSelector,MateFaceGeometry,MateFaceMesh,SolidNode,Vec3} from '@brickwright/cad-core';
 
 export interface BodyParts {
@@ -11,8 +11,8 @@ export interface BodyParts {
  readonly body:string;
  /** Edges in listing order, points in world millimetres. */
  readonly edges:readonly (Omit<ExactBodyEdge,'points'>&{readonly points:readonly Vec3[]})[];
- /** Named faces, as the kernel lists them: in the frame the body is placed in (world for a top-level
-  * body), which is also the frame of a feature on it. A fillet's round has no name: it is in `mesh` as face -1. */
+ /** Named faces, also those that exact features made (`makerOf`), as the kernel lists them: in the frame the body is placed in (world for a top-level
+  * body), which is also the frame of a feature on it. A face without a name of its own is in `mesh` as face -1. */
  readonly faces:readonly MateFaceGeometry[];
  /** Absent when the body has more triangles than picking takes. */
  readonly mesh?:MateFaceMesh;
@@ -29,6 +29,8 @@ export function enclosingNodes(doc:CadDocument,id:string):SolidNode[]{
  return parents;
 }
 const placed=(point:readonly number[],parents:readonly SolidNode[]):Vec3=>parents.reduce((p,node)=>localToWorldPoint(p,node.transform),[point[0],point[1],point[2]] as Vec3);
+/** A point as the kernel lists it for `id` (in its parent's frame), in world millimetres. */
+export const inWorld=(doc:CadDocument,id:string,point:readonly number[]):Vec3=>placed(point,enclosingNodes(doc,id));
 
 /** The model with `id` as its only body, so the kernel can list the faces of a feature's input. */
 function isolated(doc:CadDocument,id:string):CadDocument{
@@ -112,6 +114,12 @@ export function nearestTriangle(positions:ArrayLike<number>,indices:ArrayLike<nu
  return {triangle,distance:Math.sqrt(best)};
 }
 
+/** The exact feature that a face's name says made it (a round, a bevel, an inner wall), or undefined. Copies a
+ * pattern made are left out: their feature is not theirs alone to change. */
+export function makerOf(parts:Pick<BodyParts,'faces'>,face:number):string|undefined{
+ const name=parts.faces[face]?.name;
+ return name&&featureFaceSources(name)&&!name.slice(0,name.indexOf(':')).includes('/')?name.slice(0,name.indexOf(':')):undefined;
+}
 /** How far (mm) a point may lie from a stored result's triangles and still be on it. */
 const ON_SURFACE_MM=.06;
 /**

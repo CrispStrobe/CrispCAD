@@ -11,12 +11,13 @@ import type {CadSession,Vec3} from '@brickwright/cad-core';
 import {toolIcon} from './icons.js';
 import {placeBar} from './bar-placement.js';
 import type {BarPlace,ScreenBox} from './bar-placement.js';
+import {makerOf} from './body-parts.js';
 import type {BodyParts,createPartsCache} from './body-parts.js';
 import type {PickableEdge} from './viewport-edge-pick.js';
 import type {PickableFaces} from './viewport-face-pick.js';
 
-/** How near (CSS px) a tap on a face must be to an edge to mean the edge. */
-export const PART_EDGE_ON_FACE_PX={touch:14,mouse:7};
+/** How near (CSS px) a tap on a face must be to an edge to mean the edge; `made`: on a round, bevel or inner wall. */
+export const PART_EDGE_ON_FACE_PX={touch:14,mouse:7,made:4};
 /** A tap in client coordinates. */
 export interface PartTap {readonly x:number;readonly y:number;readonly pointer:string}
 /** What a tap met: an edge, a face (-1: one without a name, such as a round), another body, or nothing. */
@@ -28,6 +29,8 @@ export interface PartPickOptions {
  /** The body's surface, which hides edges behind it; with `faces` its faces are offered too. */
  readonly surface?:PickableFaces;
  readonly faces?:boolean;
+ /** Faces that tools made: a tap there means the face unless it is right on an edge. */
+ readonly made?:ReadonlySet<number>;
  readonly faceColours?:readonly number[];
  tap(hit:PartHit):void;
  /** A key pressed in the view; returns whether it was used. */
@@ -35,7 +38,9 @@ export interface PartPickOptions {
  end():void;
 }
 export interface PartPickView {
- setPicked(picked:{edges:readonly number[];faces:readonly number[]}):void;
+ /** `failed` marks the chosen edges as the place of an error; `focus` is the one a list points at;
+  * `quiet` shows the chosen edges only, thinly, over a finished result and `seeThrough` keeps a preview under a face visible. */
+ setPicked(picked:{edges:readonly number[];faces:readonly number[];failed?:boolean;focus?:number;quiet?:boolean;seeThrough?:boolean}):void;
  hit(tap:PartTap):PartHit;
  end():void;
 }
@@ -49,6 +54,8 @@ export interface PartTool {
  fits(choice:PartChoice):boolean;
  start(choice:PartChoice):void;
 }
+/** The faces of a body that exact features made. */
+export const madeFaces=(parts:BodyParts):ReadonlySet<number>=>new Set(parts.faces.flatMap((_,i)=>makerOf(parts,i)?[i]:[]));
 export const pickableEdges=(parts:BodyParts):PickableEdge[]=>parts.edges.map(edge=>({points:edge.points,pickable:!!edge.reference}));
 /** "3 edges", "Edge, 30 mm", "Face". */
 export function describeChoice({parts,edges,faces}:Pick<PartChoice,'parts'|'edges'|'faces'>):string{
@@ -65,7 +72,7 @@ export interface PartSelectionOptions {
  /** Whether the editor can go into a body now (nothing else is being done in the view). */
  available():boolean;
  /** A face without a name was tapped (a round, an inner wall): open what made it. Returns whether it was found, or why it cannot be opened. */
- change(body:string,point:Vec3):boolean|string;
+ change(body:string,point:Vec3,maker?:string):boolean|string;
  /** Going into a body or back out of it. */
  changed?():void;
 }
@@ -126,6 +133,8 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
  function tapped(hit:PartHit){
   const at=inside;if(!at?.parts)return;
   at.note='';
+  const maker=hit.face!==undefined&&hit.point?makerOf(at.parts,hit.face):undefined;
+  if(maker&&hit.point&&options.change(at.body,hit.point,maker)===true){leave(false);return;}
   if(hit.edge!==undefined){at.faces=[];toggle(at.edges,hit.edge);}
   else if(hit.face!==undefined&&hit.face>=0){at.edges=[];toggle(at.faces,hit.face);}
   else if(hit.face!==undefined){
@@ -157,7 +166,7 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
    const parts=await options.cache.read(session.state.document,body,controller.signal);
    if(inside!==mine)return;
    mine.controller=undefined;mine.parts=parts;mine.note='';
-   mine.pick=view.pickParts({body,edges:pickableEdges(parts),...(parts.mesh?{surface:{body,mesh:parts.mesh},faces:true}:{}),faceColours:[0x4fb3ff],tap:tapped,key,end:()=>leave(true)});
+   mine.pick=view.pickParts({body,edges:pickableEdges(parts),...(parts.mesh?{surface:{body,mesh:parts.mesh},faces:true}:{}),made:madeFaces(parts),faceColours:[0x4fb3ff],tap:tapped,key,end:()=>leave(true)});
    if(tap){const hit=mine.pick.hit(tap);if(hit.edge!==undefined||hit.face!==undefined){tapped(hit);return;}}
    else{const first=parts.edges.findIndex(edge=>edge.reference);if(first>=0)mine.edges=[first];else if(parts.faces.length)mine.faces=[0];}
   }catch(error){

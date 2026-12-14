@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Exact fillet, chamfer and shell in the editor: the Edit menu dialog builds the feature on the
+// Exact fillet, chamfer and shell in the editor: the tool in the view builds the feature on the
 // lazily loaded exact kernel, the Manifold viewport shows its display mesh, an upstream edit is
 // followed by one attributed "Recompute exact features" step, and Undo/Redo and saving keep it.
 import {expect,test} from '@playwright/test';
 import type {Page} from '@playwright/test';
 import {createCadSession,serializeDocument} from '@brickwright/cad-core';
+import {modelling} from './modelling-helpers.js';
 
 const STORAGE='brickwright-cad:standalone:v1';
 async function terminal(page:Page){
@@ -20,7 +21,7 @@ async function run(page:Page,command:string,done:RegExp){
  return (await entries.last().textContent())??'';
 }
 
-test('chamfer a body from the Edit menu, recompute it after an upstream edit, and keep it through Undo and Redo',async({page})=>{
+test('bevel the edges of a face, recompute it after an upstream edit, and keep it through Undo and Redo',async({page},info)=>{
  test.setTimeout(300_000);
  const session=createCadSession();
  session.add({kind:'box',size:[20,30,10]},{name:'Block',transform:{position:[0,0,5],rotation:[0,0,0],scale:[1,1,1]}});
@@ -32,15 +33,15 @@ test('chamfer a body from the Edit menu, recompute it after an upstream edit, an
  expect(requests.filter(path=>path.includes('/assets/exact/'))).toEqual([]);
 
  await run(page,'select "Block"',/Select 1 object/);
- const editMenu=page.locator('summary[aria-label="Edit menu"]');
- await editMenu.click();
- await page.getByRole('button',{name:'Fillet, chamfer, shell',exact:true}).click();
- const dialog=page.getByRole('dialog',{name:'Fillet, chamfer or shell'});
- await dialog.getByRole('combobox',{name:'Operation',exact:true}).selectOption('chamfer');
- await dialog.getByRole('spinbutton',{name:'Distance (mm)',exact:true}).fill('2');
- await dialog.getByRole('combobox',{name:'Edges',exact:true}).selectOption('+z');
- await dialog.getByRole('button',{name:'Apply exact feature'}).click();
- await expect(dialog).toBeHidden({timeout:120_000});
+ // From above, tap the body again: its top face. Bevel edges takes the edges of that face.
+ const m=modelling(page,info),tool=page.getByRole('region',{name:'Bevel edges',exact:true});
+ await page.getByRole('combobox',{name:'View direction'}).selectOption('top');await m.goInside();
+ await m.press(m.bar.getByRole('button',{name:'Bevel edges'}));
+ await expect(tool).toContainText('Edges of: Top');
+ const width=tool.getByRole('textbox',{name:'Width',exact:true});await width.fill('2');await width.press('Enter');
+ await expect(tool).toHaveAttribute('data-phase','exact',{timeout:120_000});
+ await m.press(tool.getByRole('button',{name:'Apply'}));
+ await expect(tool).toBeHidden({timeout:120_000});
  await ready();
  expect(requests.some(path=>/\/assets\/exact\/smlibwasm-[^/]+\.wasm$/.test(path))).toBe(true);
  await expect(page.getByTestId('object-name').filter({hasText:'Chamfer of Block'})).toBeVisible();

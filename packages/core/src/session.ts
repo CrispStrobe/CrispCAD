@@ -40,6 +40,7 @@ import type {ExactEdgeReferences} from './exact-edge-references.js';
 import {exactBodyNode} from './exact-body.js';
 import type {ExactBodyData,ExactBodyEntry} from './exact-body.js';
 import type {ExactFeature,ExactFeatureDisplay,ExactFeatureSettings} from './exact-feature.js';
+import {replaceFeatureBySource} from './exact-feature-remove.js';
 import {INSTANCE_DOCUMENT_VERSION,MAX_INSTANCES,materializeInstance,retargetedPlacement} from './instances.js';
 import {MATE_KINDS_DOCUMENT_VERSION,copiedMates,mateDocumentVersion,remapMateFaces} from './mates.js';
 import type {AssemblyMate} from './mates.js';
@@ -125,6 +126,7 @@ function guardBodyOperationEdit(doc:CadDocument,id:string,kind:'mirror'|'pattern
   if(doc.joints?.some(j=>contains(j.bodyA)||contains(j.bodyB)))throw new Error(guard.joints);
   if(doc.tracers?.some(trace=>contains(trace.bodyId)))throw new Error(guard.tracers);
 }
+const reachesNode=(doc:CadDocument,from:string,id:string):boolean=>from===id||constructionInputs(doc.nodes[from]).some(input=>reachesNode(doc,input,id));
 function exactSettings(settings:ExactFeatureSettings):ExactFeatureSettings{
   return Object.fromEntries(EXACT_FEATURE_SETTING_KEYS.filter(key=>settings[key]!==undefined).map(key=>[key,structuredClone(settings[key])])) as unknown as ExactFeatureSettings;
 }
@@ -936,7 +938,8 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       return ids;
     },
     /** Change an exact feature's settings. Without a new display the old mesh is dropped (stale). */
-    editExactFeature(id:string,settings:ExactFeatureSettings,display?:ExactFeatureDisplay){
+    /** `above`: features made on it, computed again for the new settings, in the same Undo step. */
+    editExactFeature(id:string,settings:ExactFeatureSettings,display?:ExactFeatureDisplay,above:readonly {id:string;display:ExactFeatureDisplay}[]=[]){
       commit('Edit exact feature',d=>{
         const node=d.nodes[id];
         if(node?.kind!=='exact-feature')throw new Error(t('Select an exact feature'));
@@ -945,6 +948,17 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         const rest:Record<string,unknown>={...node};delete rest.display;for(const key of EXACT_FEATURE_SETTING_KEYS)delete rest[key];
         d.nodes[id]={...rest,...exactSettings(settings)} as unknown as SolidNode;
         if(display)attachExactDisplay(d,id,display);
+        for(const other of above)attachExactDisplay(d,other.id,other.display);
+      });
+    },
+    /** Take an exact feature out again: its source takes its place. `above`: the features made on it, computed again. */
+    removeExactFeature(id:string,above:readonly {id:string;display:ExactFeatureDisplay}[]=[]){
+      commit('Remove exact feature',d=>{
+        if(d.nodes[id]?.kind!=='exact-feature')throw new Error(t('Select an exact feature'));
+        guardBodyOperationEdit(d,id,'exact-feature');
+        const root=d.roots.find(key=>reachesNode(d,key,id)),source=replaceFeatureBySource(d,id);
+        for(const {id:key,display} of above)attachExactDisplay(d,key,display);
+        return [root===undefined||root===id?source:root];
       });
     },
     /** Bodies read from a STEP file by the exact kernel, as `exact-body` nodes in one Undo step

@@ -50,21 +50,10 @@ export const messages:Record<string,string>={
  '{0} has {1} edges, more than {2} can be listed. Fillet every edge or a face instead.':'{0} hat {1} Kanten, mehr als {2} aufgelistet werden können. Verrunde stattdessen alle Kanten oder eine Fläche.',
  'Exact edges':'Exakte Kanten',
  // Editor: edge picker
- 'Chosen edges (tap to pick)':'Gewählte Kanten (zum Wählen tippen)',
- 'Listing the edges on the exact kernel…':'Kanten werden mit dem exakten Kern aufgelistet …',
- 'Tap at least one edge to round or bevel.':'Tippe mindestens eine Kante zum Verrunden oder Fasen an.',
- 'Edge view':'Kantenansicht',
- 'Tap edges to choose them':'Kanten zum Wählen antippen',
- 'Clear edges':'Kantenauswahl leeren',
  '{0} edges chosen':'{0} Kanten gewählt',
- 'Tap the edges to round or bevel.':'Tippe die Kanten an, die verrundet oder gefast werden sollen.',
- '{0} previously chosen edges no longer exist; choose them again.':'{0} zuvor gewählte Kanten gibt es nicht mehr; wähle sie erneut.',
  'Edge {0}: {1}, {2} mm':'Kante {0}: {1}, {2} mm',
  'Iso':'Iso',
  // Picking edges in the 3D view
- 'Pick in the 3D view':'In der 3D-Ansicht wählen',
- 'Edge picking':'Kantenauswahl',
- 'Tap edges on the model.':'Tippe Kanten am Modell an.',
  'Done':'Fertig',
  'Reset simulation before picking edges.':'Setze die Simulation zurück, bevor du Kanten wählst.',
 };

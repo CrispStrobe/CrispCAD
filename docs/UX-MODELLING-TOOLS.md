@@ -19,8 +19,8 @@ Solidcraft's interface stays excluded (PARAMETRIC-CAD-STRATEGY.md); layerling is
 
 ## Where we are
 
-Fillet, chamfer and shell open a modal window over the model. Edges are picked in a list, or the window steps aside
-and comes back. The size is typed; the result appears only after Apply. That is what these rules replace.
+Round, bevel and hollow work by these rules since 2026-12-14. Before, they opened a modal window over the model, edges were
+picked in a list, the size was typed, and the result appeared only after Apply. Mirror, pattern, split and holes still open windows.
 
 ## Rules
 
@@ -56,7 +56,9 @@ already selected goes one step deeper. The status line says so.
 
 - Edges or faces are chosen, never both: a tap on the other kind starts over with it.
 - A tap on a face means an edge only within 14 px (finger, pencil) or 7 px (mouse) of it; beside the body the full width of
-  24 px or 10 px counts. A small face needs a closer view. Hidden edges never take a tap.
+  24 px or 10 px counts. On a face that a tool made it is 4 px, because roundings are narrow. A small face needs a closer view. Hidden edges never take a tap.
+- The resize handles of the whole body lie on its edges and faces. Dragged they resize; a tap on one goes to the edge or
+  face under it.
 - The same tap adds for every pointer, because a finger has no Shift key. A long press, Shift and Multi-select keep their
   meaning for whole bodies, and the second tap goes in only with the Select tool.
 - A tap on a face that a tool made (a rounding, the inside of a hollow body) opens that tool with its values.
@@ -81,10 +83,47 @@ to both sides. *Join* marks open edges in red until the body is closed; only the
 face; one manipulator moves it. Mirror is one switch, shown as a line. Two displays: smooth and cage. Reach ("how far the
 neighbours follow") is one slider. Needs a tested prototype before the build.
 
+## While a tool runs
+
+- **Keys.** Enter applies, Escape leaves without a change. A digit starts typing the value, the arrow keys step it, Shift makes
+  the steps fine. In the field in the panel, Enter first shows a newly typed value; the next Enter applies it. The editor's other
+  letter shortcuts rest, so none of them can change the model meanwhile.
+- **Preview.** Blue and see-through with a dashed number: quick and approximate. Solid body with a solid number and "Exact result": what
+  Apply keeps. While the exact result is worked out the preview stays. After 1.5 s the panel shows the time and a Stop button.
+- **A value that does not fit.** The preview stays to show why (not for walls, where it says nothing), the chosen edges are red, and
+  the arrow waits at the last value that fitted. The search for the largest that fits narrows the
+  gap until it is about 1 %, for at most nine tries or 20 s, and offers only a value the kernel has built.
+- **Changing the model** by any other way (undo, terminal, an agent) ends the tool without a change.
+- All chosen edges are marked red together: the kernel does not say which one fails.
+
+## Adding a tool
+
+The base is in `packages/editor/src`: `part-selection.ts` (second tap, bar), `tool-session.ts` (one running tool),
+`tool-handle.ts` (arrow and number), `tool-preview.ts` (quick previews, plain geometry), `body-parts.ts` (edges and faces in world
+millimetres). `exact-feature-tools.ts` holds round, bevel and hollow as examples.
+
+1. **Write the command first** in `packages/core`, as for every feature: one function that takes a session, the exact host and the
+   settings, and makes one commit. The tool calls that same function, so terminal, MCP, CLI and scripts get the same result.
+2. **Describe the tool as a `ToolModel`**: title, hint with the technical term and icon; `value` (label, unit, range, first
+   value); `accepts` edges or faces; `chosen`, `tap`, `picks`, `summary` and `missing` for the choice; `spots` (where the arrow sits and
+   which way it pulls; `direction` is where the value grows); `preview(value)`; `run(target, host, value, signal)`.
+   `state()` has to change with every setting except the value: it decides whether a shown result still holds.
+3. **`run` is called on a copy** of the model to show the exact result and on the model itself to apply it. It must not read the editor
+   or the screen, and it has to use the `host` it is given: that one keeps finished results, so applying does not compute again.
+4. **Settings beyond the main value** go into `fields` (at most two, always visible) or `more`. Call the function given to `connect` after a change.
+   Opened on an existing feature, keep what the tool does not show (`kept` in `exact-feature-tools.ts`).
+5. **Offer it**: an entry in the `tools` of `mountPartSelection` in `index.ts` (`fits` says for which choice), an `editor-menu.ts` entry with
+   its command, a palette entry in `command-registry.ts`, German in `de-modelling-tools.ts`. For a face the tool makes, let
+   `changeFeature` open it, so that a tap on the result opens the tool. Then `node scripts/generate-mac-menus.mjs`.
+6. **Failures**: `failure(error, value)` gives a plain sentence and says whether a smaller value can help (`limit` when one is
+   known). Never hand over a kernel message when you know what it means.
+7. **Test** the preview geometry on real listings (`tests/tool-preview.test.ts`), the command on the exact kernel, and the tool in
+   `tests/browser` on `chromium` and `ipad` with `modelling-helpers.ts` (`goInside`, `chooseEdges`, `drag`).
+
 ## Order
 
-1. The shared base: selection bar, handle with number, side panel or bottom sheet, preview, error with fix. Fillet,
-   chamfer and shell move onto it first; their modal window goes.
+1. Done 2026-12-14: the shared base (selection bar, handle with number, side panel or bottom sheet, preview, error with fix), with
+   fillet, chamfer and shell on it. Their modal window is gone.
 2. Draft, then sheet metal, then surfaces, then freeform (PLAN.md P9, P12).
 
 **Done for a tool means:** usable from selection to result without a menu; German and English; mouse, touch and keyboard

@@ -49,6 +49,16 @@ export function modelling(page:Page,info:TestInfo){
    for(let i=1;i<=steps;i++){await send('touchMove',[at(i)]);await page.waitForTimeout(16);}
    await held?.();await send('touchEnd',[]);await cdp.detach();
   },
+  /** Inside a body: choose exactly these edges. */
+  async chooseEdges(...wanted:EdgeTarget[]){
+   // The view publishes its marks a moment after it draws.
+   await page.waitForTimeout(300);
+   const chosen=(await edges()).filter(edge=>edge.picked),kept=new Set(wanted.map(edge=>edge.index));
+   for(const edge of chosen)if(!kept.has(edge.index))await tapAt(edge);
+   for(const edge of wanted)if(!chosen.some(other=>other.index===edge.index))await tapAt(edge);
+   await expect.poll(async()=>(await edges()).filter(edge=>edge.picked).map(edge=>edge.index).sort()).toEqual(wanted.map(edge=>edge.index).sort());
+   await expect(bar).toContainText(wanted.length===1?/Edge, [\d.]+ mm/:`${wanted.length} edges`);
+  },
   /** Select the body in the middle of the view and go into it with a second tap. */
   async goInside(){
    await press(page.getByRole('button',{name:'Fit',exact:true}));

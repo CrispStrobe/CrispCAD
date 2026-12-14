@@ -87,18 +87,16 @@ test('the bar opens the tool with the choice, and a tapped rounding opens its ow
  await openModel(page,session=>{addBlock(session);});
  const m=modelling(page,info);await m.goInside();
  const shown=(await m.edges()).filter(edge=>edge.visible);
- await m.tapAt(shown[0]);await m.tapAt(shown[1]);await expect(m.bar).toContainText('2 edges');
+ await m.chooseEdges(shown[0],shown[1]);
  await m.press(m.bar.getByRole('button',{name:'Bevel edges'}));
- const dialog=page.getByRole('dialog',{name:'Fillet, chamfer or shell'});
- await expect(dialog.getByRole('combobox',{name:'Operation',exact:true})).toHaveValue('chamfer');
- await expect(dialog.getByText('2 edges chosen')).toBeVisible({timeout:60_000});
- await m.press(dialog.getByRole('button',{name:'Close exact feature'}));
+ const tool=page.getByRole('region',{name:'Bevel edges',exact:true});
+ await expect(tool).toContainText('2 edges');await expect(m.bar).toBeHidden();
+ await m.press(tool.getByRole('button',{name:'Cancel',exact:true}));await expect(tool).toBeHidden();
  // Round the top face's edges, then tap the round seen from above.
  await m.run('fillet 4 "Block" --face +z',/Exact fillet/);await ready(page);
  await page.getByRole('combobox',{name:'View direction'}).selectOption('top');
  await m.goInside();
  const sides=(await m.edges()).map(edge=>edge.x),left=Math.min(...sides),right=Math.max(...sides);
  await m.tapAt({x:left+(right-left)*.08,y:(await m.centre()).y});
- const edit=page.getByRole('dialog',{name:'Edit exact feature'});
- await expect(edit.getByRole('spinbutton',{name:'Radius (mm)'})).toHaveValue('4');
+ await expect(page.getByRole('region',{name:'Round edges',exact:true}).getByRole('textbox',{name:'Radius',exact:true})).toHaveValue('4',{timeout:60_000});
 });

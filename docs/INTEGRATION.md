@@ -122,7 +122,7 @@ them changes the model or its history: exact output is committed only after the 
 A worker whose kernel reported memory exhaustion or a WebAssembly trap is ended and queued
 requests rerun in a new one. While an exact job runs, the status bar shows what it is, for how
 long, and a Cancel button (`client.exactActivity`/`onExactActivity` in the geometry client); the
-Fillet, chamfer, shell dialog has its own Cancel. The standalone app uses the desktop limits in the
+modelling tools have a Stop button of their own. The standalone app uses the desktop limits in the
 macOS app and on computers without touch, and the tablet limits elsewhere (`?exact-limits=` overrides
 it). `createInThreadExactHost({limits})` applies the same pre-flight to the in-thread fallback; given
 full `ExactLimits` it also loads the kernel with their memory ceiling and guard, which there is the
@@ -279,9 +279,8 @@ one with `editor.executeCommand(item.command)`. Re-read it on `onCommandStateCha
 `editorMenu`, `editorMenuSections` and `resolveEditorMenu`.
 
 Commands added for the menu: `import-step` (Import STEP as exact bodies…), `export-step` (the
-Export dialog with STEP chosen), `exact-feature`, `exact-edges` (the Fillet, chamfer, shell
-dialog on "Chosen edges", then picking in the 3D view as soon as the kernel has listed the
-edges), `measure-exact` (a dialog with the `measure exact` result for the selected bodies, or
+Export dialog with STEP chosen), `round-edges`, `bevel-edges` and `hollow-body` (modelling tools in the 3D view and the side panel,
+with what is chosen there; the older names `exact-feature` and `exact-edges` still run and open Round edges), `measure-exact` (a dialog with the `measure exact` result for the selected bodies, or
 all), `recompute-exact`, `drawing` and `drawing-exact` (the assembly drawing with "Exact edges
 (B-rep)" off or on). The standalone toolbar shows the same exact and drawing items in its File
 and Edit menus. BrickWright lists the menu in its own File menu (STEP import/export at the top

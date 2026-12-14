@@ -5,7 +5,7 @@ import {describe,expect,it} from 'vitest';
 import {createInThreadExactHost} from '@brickwright/cad-exact';
 import {parseExactFeatureCommand,runExactFeatureCommand} from '@brickwright/cad-core';
 import {createEditorSession} from '@brickwright/cad-editor';
-import {edgesOfFace,exactFeatureAt,nearestTriangle,outermostFace,readBodyParts} from '../packages/editor/dist/body-parts.js';
+import {edgesOfFace,exactFeatureAt,makerOf,nearestTriangle,outermostFace,readBodyParts} from '../packages/editor/dist/body-parts.js';
 
 const host=createInThreadExactHost();
 const block=()=>{const session=createEditorSession();return {session,id:session.add({kind:'box',size:[40,30,20]},{name:'Block',transform:{position:[5,0,10],rotation:[0,0,0],scale:[1,1,1]}})};};
@@ -35,6 +35,9 @@ describe('body parts',()=>{
   const doc=session.state.document,s=4*(1-Math.SQRT1_2);
   expect(exactFeatureAt(doc,bevel,[25-s,0,20-s])).toBe(round);
   expect(exactFeatureAt(doc,bevel,[24,0,1])).toBe(bevel);
+  // The faces' names say it too, where they have one; a face of the block itself has no maker.
+  const parts=await readBodyParts(host,doc,bevel),makers=parts.faces.map((_,i)=>makerOf(parts,i));
+  expect(makers.filter(id=>id===round)).toHaveLength(4);expect(makers.filter(id=>id===bevel)).toHaveLength(4);expect(makers.filter(id=>!id)).toHaveLength(6);
  },120_000);
 
  it('does not name a face that another flat face of the same direction lies in front of',async()=>{

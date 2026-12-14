@@ -400,9 +400,11 @@ export async function editExactFeatureWithKernel(session:CadSession,host:ExactCo
  const revision=session.state.revision,trial=createCadSession(session.state.document);
  let candidate:CadDocument;
  try{trial.editExactFeature(id,settings);candidate=trial.state.document;}finally{trial.dispose();}
- const result=displayResult(await host.run({operation:'feature-display',document:candidate,bodies:[id]},options.signal));
+ // Features made on this one change with it: computed and committed in the same step.
+ const before=new Set(staleExactFeatures(session.state.document)),above=staleExactFeatures(candidate).filter(key=>key!==id&&!before.has(key));
+ const result=displayResult(await host.run({operation:'feature-display',document:candidate,bodies:[id,...above]},options.signal));
  if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
- session.withKernel(result.kernel,()=>session.editExactFeature(id,settings,result.features[0].display));
+ session.withKernel(result.kernel,()=>session.editExactFeature(id,settings,result.features[0].display,result.features.slice(1)));
  return {output:[t`Edited exact feature (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation:''};
 }
 

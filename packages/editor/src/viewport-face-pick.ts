@@ -92,7 +92,8 @@ export function createFaceOverlay(scene:THREE.Scene,bodies:readonly PickableFace
  const clear=()=>{for(const child of [...group.children]){group.remove(child);(child as THREE.Mesh).geometry.dispose();}};
  return {
   /** Draw `picks` (in order: first, second). */
-  paint(picks:readonly {body:string;face:number}[]){
+  paint(picks:readonly {body:string;face:number}[],opacity=.85){
+   for(const material of materials)material.opacity=opacity;
    clear();
    picks.forEach((pick,order)=>{
     const source=bodies.find(b=>b.body===pick.body)?.mesh;if(!source||pick.face<0)return;

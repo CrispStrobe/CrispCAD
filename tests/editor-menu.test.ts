@@ -21,8 +21,8 @@ it('names only commands the editor executes, each once',()=>{
 });
 it('offers the exact features, STEP exchange and drawings in the menu',()=>{
  const commands=editorMenu.map(item=>item.command);
- for(const command of ['import-step','export-step','exact-feature','exact-edges','measure-exact','recompute-exact','drawing','drawing-exact','printability','manufacturing','hole','fasten','standard-part','split-body','materials','surface-blends','step-evidence'])expect(commands).toContain(command);
- expect(editorMenu.filter(item=>item.exact).map(item=>item.command)).toEqual(['import-step','import-iges','export-step','step-evidence','exact-feature','exact-edges','measure-exact','recompute-exact','surface-blends','drawing-exact','manufacturing']);
+ for(const command of ['import-step','export-step','round-edges','bevel-edges','hollow-body','measure-exact','recompute-exact','drawing','drawing-exact','printability','manufacturing','hole','fasten','standard-part','split-body','materials','surface-blends','step-evidence'])expect(commands).toContain(command);
+ expect(editorMenu.filter(item=>item.exact).map(item=>item.command)).toEqual(['import-step','import-iges','export-step','step-evidence','round-edges','bevel-edges','hollow-body','measure-exact','recompute-exact','surface-blends','drawing-exact','manufacturing']);
 });
 it('offers mates, linked copies, datums and tolerance frames directly (document versions 51 and 52)',()=>{
  const find=(command:string)=>editorMenu.find(item=>item.command===command)!;
@@ -69,7 +69,7 @@ it('keeps the generated macOS menu table up to date with the definition',()=>{
  const german=(key:string)=>{setLocale('de');try{return t(key);}finally{setLocale('en');}};
  const generated=readFileSync(new URL('../apps/macos/EditorMenu.generated.swift',import.meta.url),'utf8');
  expect(generated,'run node scripts/generate-mac-menus.mjs').toBe(macMenuSwift({editorMenu,editorMenuSections,german}));
- for(const command of ['import-step','export-step','exact-feature','hole','drawing-exact','manufacturing'])expect(generated).toContain(`command: "${command}"`);
+ for(const command of ['import-step','export-step','round-edges','hole','drawing-exact','manufacturing'])expect(generated).toContain(`command: "${command}"`);
  expect(generated).toContain('"Exact modeling (B-rep)": "');
 });
 it('renders the toolbar File and Edit dropdowns from the definition',()=>{
@@ -77,7 +77,7 @@ it('renders the toolbar File and Edit dropdowns from the definition',()=>{
  expect(file.slice(0,3)).toEqual(['new','open','save']);
  for(const command of ['import-step','export-step','hole','fasten','drawing','drawing-exact','printability','manufacturing'])expect(file).toContain(command);
  expect(edit.slice(0,3)).toEqual(['mirror','pattern','split-body']);
- for(const command of ['split-body','exact-feature','exact-edges','measure-exact','recompute-exact','surface-blends','assembly','explode-view','cut','copy','paste','duplicate','delete'])expect(edit).toContain(command);
+ for(const command of ['split-body','round-edges','bevel-edges','hollow-body','measure-exact','recompute-exact','surface-blends','assembly','explode-view','cut','copy','paste','duplicate','delete'])expect(edit).toContain(command);
  for(const command of ['step-evidence','drawing-export','materials'])expect(file).toContain(command);
  expect([...file,...edit]).not.toContain('undo');
  expect(editorToolbarMenu('file',new Set(['robot-projects']))).not.toContainEqual(expect.objectContaining({command:'robot-projects'}));

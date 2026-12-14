@@ -13,7 +13,7 @@ import {mountAssemblyPanel} from './assembly-panel.js';
 import type {mountModelLibraryPanel, ModelLibraryOptions, ModelLibraryProject} from './model-library-panel.js';
 export type {ModelLibraryOptions} from './model-library-panel.js';
 import {fineNumberKeys} from './precision.js';
-import { runParameterSweep,sweepVariant,applySweepValues,diffRevisions,isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDocument as validateExportDocument,FeatureEvaluationError,STALE_EXACT_CODE,staleExactFeatures,needsExactDraftVersion,recomputeExactFeatures,runStepImport,runIgesImport,MAX_STEP_IMPORT_BYTES } from '@brickwright/cad-core';
+import { runParameterSweep,sweepVariant,applySweepValues,diffRevisions,isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDocument as validateExportDocument,FeatureEvaluationError,STALE_EXACT_CODE,staleExactFeatures,isEdgeReferences,isOldEdgeReference,recomputeExactFeatures,runStepImport,runIgesImport,MAX_STEP_IMPORT_BYTES } from '@brickwright/cad-core';
 import { describeHole,drawingAssemblyAvailable,isAssemblyDrawingSource,constructionInputs, createCadSession, createDocument, identityTransform, newId, parseDocument, defaultPartPhysics,defaultGenerator,generatorFields,validateDocument,serializeDocument,designGraph,evaluateParameters,compileCode,attributedExport,exportPolicy,isCube,screwTipStyles,screwTipParameters,redesignScrew } from '@brickwright/cad-core';
 import type { CadDocument, CadSession, DrawingInputs, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
 import {configuredDocument,createPlanetaryDocument,explodeOffsets,explodedExactDrawing} from '@brickwright/cad-core';
@@ -30,7 +30,7 @@ import { createGeometryClient } from './geometry-client.js';
 // Identity only: no WebAssembly is loaded until an exact command runs in the exact worker.
 import {createEditorSession,exactEditHost,exactKernelIdentity,providesKernel} from './kernels.js';
 import {artworkSketchTargets,prepareArtworkSketchRefresh} from './costume-refresh.js';
-import type {ExactCommandHost,SketchProfile} from '@brickwright/cad-core';
+import type {ExactCommandHost,ExactEdgeReference,SketchProfile} from '@brickwright/cad-core';
 import {mountTransformReadout} from './transform-readout.js';
 import type {GridDisplay} from './workplane-grid.js';
 export type {GridDisplay} from './workplane-grid.js';
@@ -70,9 +70,12 @@ import {mountSketchPanel} from './sketch-panel.js';
 import {mountPathPanel} from './path-panel.js';
 import {mountMirrorPanel} from './mirror-panel.js';
 import {mountPatternPanel} from './pattern-panel.js';
-import {mountExactFeaturePanel} from './exact-feature-panel.js';
 import {createPartsCache,edgesOfFace,exactFeatureAt,outermostFace} from './body-parts.js';
 import {mountPartSelection} from './part-selection.js';
+import {mountToolSession} from './tool-session.js';
+import {exactFeatureTool} from './exact-feature-tools.js';
+import type {ToolModel} from './tool-session.js';
+import type {ToolOperation} from './exact-feature-tools.js';
 import type {PartChoice} from './part-selection.js';
 import {mountExactMeasurePanel} from './exact-measure-panel.js';
 import {editorToolbarMenu,resolveEditorMenu} from './editor-menu.js';
@@ -148,7 +151,7 @@ export interface CadEditorOptions {
 export interface CadCommandState {canUndo:boolean;canRedo:boolean;hasSelection:boolean;canDelete:boolean;canCombine:boolean;canExport:boolean;hasBodies:boolean;ready:boolean}
 /** The sheet that datums and tolerance frames go on from the menu: the first exact assembly sheet. */
 function exactDrawingSheet(doc:CadDocument){return doc.drawings?.find(sheet=>sheet.exactEdges===true&&isAssemblyDrawingSource(sheet.source));}
-export type CadCommand='new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-lyl'|'import-ldraw'|'ldraw-part'|'import-kcad'|'kcad-workspace'|'licences'|'connect-agent'|'export'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'objects'|'properties'|'drop'|'parameters'|'shapes'|'sketch'|'sketch-path'|'revolve'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance';
+export type CadCommand='new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-lyl'|'import-ldraw'|'ldraw-part'|'import-kcad'|'kcad-workspace'|'licences'|'connect-agent'|'export'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'objects'|'properties'|'drop'|'parameters'|'shapes'|'sketch'|'sketch-path'|'revolve'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'round-edges'|'bevel-edges'|'hollow-body'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance';
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag); element.className = className; if (text !== undefined) element.textContent = text; return element;
 }
@@ -269,31 +272,51 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   // Exact features commit kernel output, which only a session declaring the exact kernel accepts
   // (see createEditorSession). Refuse before loading and running the kernel, not after.
   const exactEdits=exactEditHost(session,client.exact);
-  const exactFeaturePanel=mountExactFeaturePanel(shell,session,()=>exactEdits,async()=>{await whenIdle();viewport.frame();},{pickEdges:options=>viewport.pickEdges(options)});
   // A second tap on the selected body chooses its edges and faces; the bar offers what fits them.
   const partsCache=createPartsCache(()=>exactEdits);
-  const roundable=({edges,faces}:PartChoice)=>edges.length>0||faces.length===1;
-  const openWith=(operation:'fillet'|'chamfer'|'shell',{parts,edges,faces}:PartChoice)=>{
-    const face=faces.length?outermostFace(parts,faces[0]):undefined,chosen=edges.length?edges:face||operation==='shell'?[]:edgesOfFace(parts,faces[0]);
-    exactFeaturePanel.open(parts.body,false,{operation,face,...(chosen.length?{references:chosen.flatMap(i=>parts.edges[i].reference??[])}:{})});
-  };
+  // The modelling tools on the tool session: arrow with number, side panel, preview, exact result.
+  const toolSession=mountToolSession({session,view:viewport,main,viewHost,shell,exact:()=>exactEdits,evaluate:doc=>client.evaluate(doc),
+    show:result=>{if(result??built)viewport.update((result??built)!);},started:()=>{message.textContent=t('Drag the arrow or type a number. Enter applies, Escape leaves.');},ended:()=>{if(!operationError&&!running&&built)message.textContent=readyMessage();}});
+  const beginTool=(model:ToolModel)=>{partSelection.leave();toolSession.start(model);};
+  const roundable=({edges,faces}:PartChoice)=>edges.length>0||faces.length>0;
+  const startTool=(operation:ToolOperation,{parts,edges,faces}:PartChoice)=>beginTool(exactFeatureTool({doc:session.state.document,parts,operation,choice:{edges,faces}}));
+  /** Why an exact feature cannot be opened in a tool, or undefined. */
+  function cannotChange(id:string):string|undefined{const node=session.state.document.nodes[id];return node?.kind==='exact-feature'&&node.operation==='draft'?t`${node.name} has settings that cannot be changed here yet.`:undefined;}
+  /** A rounding, bevel or hollow body opens its own tool with its values. */
+  async function changeFeature(id:string){
+    const doc=session.state.document,node=doc.nodes[id],refused=cannotChange(id);
+    if(node?.kind!=='exact-feature'||node.operation==='draft')throw new Error(refused??t('Select an exact feature'));
+    message.textContent=t('Reading edges and faces…');
+    const parts=await partsCache.read(doc,node.source);let references:readonly ExactEdgeReference[]|undefined;
+    if(isEdgeReferences(node.edges)&&node.edges.references.some(reference=>isOldEdgeReference(doc,reference))){
+      // Chosen in an older version by face numbers that can change: the same edges by their names of now.
+      const named=await exactEdits.run({operation:'edge-names',document:doc,bodies:[id]});
+      references=named.operation==='edge-names'?named.features[0]?.references:undefined;
+    }
+    if(disposed||session.state.document!==doc)return;
+    message.textContent=readyMessage();beginTool(exactFeatureTool({doc,parts,operation:node.operation,edit:{node,references}}));
+  }
+  /** From the menu: with what is chosen in the view, else the tool asks for it. */
+  async function openTool(operation:ToolOperation){
+    const chosen=partSelection.choice,{selection,document:doc}=session.state;
+    if(chosen){partSelection.leave();startTool(operation,chosen);return;}
+    if(selection.length!==1||!partSelection.enterable(selection[0]))throw new Error(t('Select a top-level body for the exact feature'));
+    message.textContent=t('Reading edges and faces…');
+    const parts=await partsCache.read(doc,selection[0]);
+    if(disposed||session.state.document!==doc||session.state.selection[0]!==parts.body)return;
+    message.textContent=readyMessage();startTool(operation,{parts,edges:[],faces:[]});
+  }
   const partSelection:ReturnType<typeof mountPartSelection>=mountPartSelection(viewHost,{session,view:viewport,cache:partsCache,
-    available:()=>!simulation.active&&mode==='select'&&!multi&&providesKernel(session.kernels,exactKernelIdentity),
+    available:()=>!simulation.active&&!toolSession.active&&mode==='select'&&!multi&&providesKernel(session.kernels,exactKernelIdentity),
     tools:[
-      {label:t('Round edges'),hint:t('Round the edges (fillet)'),icon:'Round edges',fits:roundable,start:choice=>openWith('fillet',choice)},
-      {label:t('Bevel edges'),hint:t('Bevel the edges (chamfer)'),icon:'Bevel edges',fits:roundable,start:choice=>openWith('chamfer',choice)},
-      {label:t('Hollow'),hint:t('Hollow the body, open at this face (shell)'),icon:'Hollow body',fits:({parts,faces})=>faces.length===1&&!!outermostFace(parts,faces[0]),start:choice=>openWith('shell',choice)},
+      {label:t('Round edges'),hint:t('Round the edges (fillet)'),icon:'Round edges',fits:roundable,start:choice=>startTool('fillet',choice)},
+      {label:t('Bevel edges'),hint:t('Bevel the edges (chamfer)'),icon:'Bevel edges',fits:roundable,start:choice=>startTool('chamfer',choice)},
+      {label:t('Hollow'),hint:t('Hollow the body, open at this face (shell)'),icon:'Hollow body',fits:({faces})=>faces.length>0&&faces.length<=6,start:choice=>startTool('shell',choice)},
     ],
-    change:(body,point)=>{const feature=exactFeatureAt(session.state.document,body,point),made=feature?session.state.document.nodes[feature]:undefined;if(!feature||made?.kind!=='exact-feature')return false;if(needsExactDraftVersion(made))return t`${made.name} has settings that cannot be changed here yet.`;exactFeaturePanel.open(feature,true);return true;},
+    change:(body,point,maker)=>{const feature=maker&&session.state.document.nodes[maker]?.kind==='exact-feature'?maker:exactFeatureAt(session.state.document,body,point);if(!feature)return false;const refused=cannotChange(feature);if(refused)return refused;run(()=>changeFeature(feature));return true;},
     changed:()=>{if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   viewport.setPartTap((id,tap)=>partSelection.tap(id,tap));
   const fasteningPanel=mountFasteningPanel(shell,session,{evaluate:doc=>client.evaluate(doc),afterApply:async()=>{await whenIdle();},pickPoint:done=>viewport.pickPoint(done),bodies:()=>built?.bodies,generated:(recipe,name)=>createPresetDocument(recipe.preset,name,{recipe})});
-  const openExactFeature=(start:{chosen?:boolean;pickInView?:boolean}={})=>{
-    const [id]=session.state.selection,node=session.state.document.nodes[id];
-    if(session.state.selection.length!==1)throw new Error(t('Select a top-level body for the exact feature'));
-    // The dialog knows nothing of document version 60 (drafts, two legs, outward shells): a new feature on top then.
-    exactFeaturePanel.open(id,node?.kind==='exact-feature'&&!needsExactDraftVersion(node),start);
-  };
   const exactMeasurePanel=mountExactMeasurePanel(shell,session,exactEdits);
   // Recompute policy: after a committed user edit (never a preview, Undo, Redo or load) leaves an
   // exact feature stale, the editor recomputes it once on the exact kernel and commits the new
@@ -575,7 +598,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const menuButton=(command:CadCommand)=>menuButtons.get(command)!;
   toolGroup('Edit');
   renderToolbarMenu('edit');
-  const mirrorButton=menuButton('mirror'),patternButton=menuButton('pattern'),splitButton=menuButton('split-body'),exactFeatureButton=menuButton('exact-feature');
+  const mirrorButton=menuButton('mirror'),patternButton=menuButton('pattern'),splitButton=menuButton('split-body'),toolButtons=(['round-edges','bevel-edges','hollow-body'] as const).map(menuButton);
   const cutButton=menuButton('cut'),copyButton=menuButton('copy'),duplicateButton=menuButton('duplicate'),deleteButton=menuButton('delete');
   const contextActions=el('div','context-actions');contextActions.setAttribute('role','group');contextActions.setAttribute('aria-label',t('Selection actions'));toolbar.append(contextActions);for(const [label,command] of [['Copy','copy'],['Duplicate','duplicate'],['Delete','delete']] as const)button(label,()=>executeCommand(command),contextActions,'compact-icon');
   const fitSelectionActions=()=>{const other=[...toolbar.children].filter(child=>child!==contextActions).reduce((sum,child)=>sum+(child as HTMLElement).getBoundingClientRect().width,0);const gap=parseFloat(getComputedStyle(toolbar).gap)||0;contextActions.dataset.room=String(toolbar.clientWidth>=other+112+gap*toolbar.children.length);};
@@ -958,7 +981,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if(n.kind==='exact-feature'){
       const size=typeof n.size==='number'?n.operation==='draft'?`${n.size}°`:`${n.size} mm`:n.size,stale=staleExactFeatures(session.state.document,[id]).includes(id);
       inspector.append(el('p','hint',t`Exact ${t(n.operation)} · ${size} · ${stale?t('out of date'):t('up to date')}`));
-      if(!needsExactDraftVersion(n))button('Edit exact feature',()=>exactFeaturePanel.open(id,true),inspector);
+      if(n.operation!=='draft')button(n.operation==='fillet'?'Change rounding':n.operation==='chamfer'?'Change bevel':'Change hollow',()=>changeFeature(id),inspector);
       const recompute=button('Recompute exact',()=>recomputeExact(),inspector);recompute.disabled=!stale;
     }
     if(n.kind==='hole'){
@@ -979,7 +1002,6 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if(n.kind==='exact-body'){
       const from=n.origin?t`from ${n.origin.file}, body ${n.origin.body} of ${n.origin.bodies}`:t('imported');
       inspector.append(el('p','hint',t`Exact body (STEP B-rep) ${from} · volume ${Number(n.measures.volume.toPrecision(9))} mm³`));
-      button('Fillet, chamfer, shell',()=>openExactFeature(),inspector);
     }
     if(n.kind==='extrusion'||n.kind==='revolution'){
       const sketch=session.state.document.sketches![n.sketchId];inspector.append(el('p','hint',t`${sketch.name} · ${t(sketch.profile.kind)} · ${sketch.plane} plane`));
@@ -1053,7 +1075,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     for(const binding of bindings){const label=isCube(n)&&binding.property==='width'?'Edge length (mm)':propertyLabels[binding.property];if(!label)continue;const input=Array.from(inspector.querySelectorAll('input')).find(input=>input.getAttribute('aria-label')===t(label));if(input){input.disabled=true;input.title=t`Driven by ${binding.expression}`;input.parentElement?.append(el('small','driven-expression',`= ${binding.expression}`));}}
     if(bindings.length)button('Edit driving expressions',()=>parametersPanel.open(),inspector);
   }
-  const readyMessage=()=>!session.state.document.roots.length?t('Add a solid to begin'):session.state.selection.length===1&&!partSelection.active&&partSelection.enterable(session.state.selection[0])?t('Tap the body again to choose an edge or a face.'):t('Ready · mm · Z up');
+  const readyMessage=()=>toolSession.active?t('Drag the arrow or type a number. Enter applies, Escape leaves.'):!session.state.document.roots.length?t('Add a solid to begin'):session.state.selection.length===1&&!partSelection.active&&partSelection.enterable(session.state.selection[0])?t('Tap the body again to choose an edge or a face.'):t('Ready · mm · Z up');
   async function buildLatest() {
     if (running || disposed || builtRevision === session.state.revision) return;
     running = true; busy.hidden = false; host.dataset.state = 'building';
@@ -1085,7 +1107,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     undoButton.disabled = !state.canUndo; redoButton.disabled = !state.canRedo; duplicateButton.disabled = deleteButton.disabled = !roots.length;
     cutButton.disabled=copyButton.disabled=!roots.length;
     dropButton.disabled = !roots.length || running || builtRevision !== state.revision || !built;
-    patternButton.disabled=mirrorButton.disabled=splitButton.disabled=exactFeatureButton.disabled=running||state.selection.length!==1||roots.length!==1||!!state.document.nodes[roots[0]]?.reference;
+    patternButton.disabled=mirrorButton.disabled=splitButton.disabled=running||state.selection.length!==1||roots.length!==1||!!state.document.nodes[roots[0]]?.reference;for(const button of toolButtons)button.disabled=patternButton.disabled;
     opButtons.forEach(b => { b.disabled = roots.length < 2; });
     fitSelectionActions();contextActions.hidden=!state.selection.some(id=>state.document.roots.includes(id));for(const control of contextActions.querySelectorAll<HTMLButtonElement>('button'))control.disabled=running;
     refreshExportAttribution();
@@ -1256,8 +1278,9 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       case 'surface-blends':if(!printableBodies(session.state.document).length)throw new Error(t('The design has no solid bodies to export'));blendsPanel.open();break;
       case 'step-evidence':stepEvidencePanel.open();break;
       case 'edit-pattern':patternPanel.open(session.state.selection[0],true);break;
-      case 'exact-feature':openExactFeature();break;
-      case 'exact-edges':openExactFeature({chosen:true,pickInView:true});break;
+      case 'round-edges':case 'exact-feature':case 'exact-edges':await openTool('fillet');break;
+      case 'bevel-edges':await openTool('chamfer');break;
+      case 'hollow-body':await openTool('shell');break;
       case 'measure-exact':await exactMeasurePanel.open();break;
       case 'recompute-exact':if(!staleExactFeatures(session.state.document).length){message.textContent=t('No exact feature is out of date.');break;}await recomputeExact();message.textContent=t('Exact features recomputed.');break;
       case 'export-step':await exportStep();break;
@@ -1290,7 +1313,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       case 'hole':fasteningPanel.openHole();break;case 'standard-part':fasteningPanel.openPart();break;case 'fasten':fasteningPanel.openFasten();break;
       default:throw new Error(t('Unknown editor command'));
     }
-    if(!['kcad-workspace','licences','connect-agent','open','import','import-step','import-iges','import-lyl','import-ldraw','ldraw-part','import-kcad','save','export','parameters','shapes','code','code-workspace','terminal','model-source','sketch','sketch-path','revolve','mirror','pattern','edit-mirror','edit-pattern','exact-feature','model-library','robot-projects','command-palette','hole','standard-part','fasten','exact-edges','measure-exact','export-step','drawing','drawing-exact','drawing-export','split-body','edit-split','materials','surface-blends','step-evidence','assembly','configurations','mechanism-check','interference','measure-mesh','section-probe','parameter-sweep','revision-diff','mates','add-datum','add-tolerance'].includes(command))viewport.canvas.focus({preventScroll:true});
+    if(!['kcad-workspace','licences','connect-agent','open','import','import-step','import-iges','import-lyl','import-ldraw','ldraw-part','import-kcad','save','export','parameters','shapes','code','code-workspace','terminal','model-source','sketch','sketch-path','revolve','mirror','pattern','edit-mirror','edit-pattern','exact-feature','round-edges','bevel-edges','hollow-body','model-library','robot-projects','command-palette','hole','standard-part','fasten','exact-edges','measure-exact','export-step','drawing','drawing-exact','drawing-export','split-body','edit-split','materials','surface-blends','step-evidence','assembly','configurations','mechanism-check','interference','measure-mesh','section-probe','parameter-sweep','revision-diff','mates','add-datum','add-tolerance'].includes(command))viewport.canvas.focus({preventScroll:true});
   }
   async function deliver(format: 'bcad' | 'stl' | '3mf' | 'obj' | 'ldraw' | 'step', modificationNotes?: string, checkCanceled: () => void = () => {}, confirmed: {nonCommercial?: boolean} = {}): Promise<void> {
     if(format==='bcad'&&options.saveProject){await options.saveProject();return;}
@@ -1352,7 +1375,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     setTransformReadoutVisible(visible:boolean){readout.setVisible(visible);},get transformReadoutVisible(){return readout.visible;},
     focus() { simulation.refresh(); viewport.canvas.focus(); },
     setStatus(text: string) { if (!disposed) message.textContent = text; },
-    dispose() { if (disposed) return;ldrawPanel.dispose();fasteningPanel.dispose();assemblyPanel.dispose();cancelShapePlacement(); simulation.dispose();manufacturingPanel.dispose();materialsPanel.dispose();blendsPanel.dispose();interferencePanel.dispose();meshMeasurePanel.dispose();sectionProbePanel.dispose();sweepPanel.dispose();revisionDiffPanel.dispose();stepEvidencePanel.dispose();splitPanel.dispose(); disposed = true; fileLifetime.abort(); toolbarResize.disconnect();unsubscribe();document.removeEventListener('pointerdown',dismissMenus,true);document.removeEventListener('focusin',dismissMenus,true); shell.removeEventListener('keydown', keyboard); picker.dispose(); modelLibraryPanel?.dispose(); parametersPanel.dispose(); sketchPanel.dispose(); pathPanel.dispose(); mirrorPanel.dispose(); patternPanel.dispose(); exactFeaturePanel.dispose(); exactActivity.dispose(); unsubscribeRecompute(); palette.dispose(); drawingPanel.dispose(); assemblyProjection.dispose(); terminal.dispose(); codePanel.dispose();kcadPanel.dispose();licencePanel.dispose();livePanel.dispose(); modelSourcePanel.dispose(); printabilityPanel.dispose(); readout.dispose(); viewport.dispose(); client.dispose(); for (const w of waiters) w.reject(new Error(t('Editor was disposed'))); waiters.clear(); if (ownsSession) session.dispose(); shadow.replaceChildren(); options.toolbarContent?.remove(); host.removeAttribute('data-state'); host.removeAttribute('data-triangles'); },
+    dispose() { if (disposed) return;toolSession.dispose();partSelection.dispose();ldrawPanel.dispose();fasteningPanel.dispose();assemblyPanel.dispose();cancelShapePlacement(); simulation.dispose();manufacturingPanel.dispose();materialsPanel.dispose();blendsPanel.dispose();interferencePanel.dispose();meshMeasurePanel.dispose();sectionProbePanel.dispose();sweepPanel.dispose();revisionDiffPanel.dispose();stepEvidencePanel.dispose();splitPanel.dispose(); disposed = true; fileLifetime.abort(); toolbarResize.disconnect();unsubscribe();document.removeEventListener('pointerdown',dismissMenus,true);document.removeEventListener('focusin',dismissMenus,true); shell.removeEventListener('keydown', keyboard); picker.dispose(); modelLibraryPanel?.dispose(); parametersPanel.dispose(); sketchPanel.dispose(); pathPanel.dispose(); mirrorPanel.dispose(); patternPanel.dispose();  exactActivity.dispose(); unsubscribeRecompute(); palette.dispose(); drawingPanel.dispose(); assemblyProjection.dispose(); terminal.dispose(); codePanel.dispose();kcadPanel.dispose();licencePanel.dispose();livePanel.dispose(); modelSourcePanel.dispose(); printabilityPanel.dispose(); readout.dispose(); viewport.dispose(); client.dispose(); for (const w of waiters) w.reject(new Error(t('Editor was disposed'))); waiters.clear(); if (ownsSession) session.dispose(); shadow.replaceChildren(); options.toolbarContent?.remove(); host.removeAttribute('data-state'); host.removeAttribute('data-triangles'); },
   };
 }
 export type CadEditor = ReturnType<typeof mountCadEditor>;

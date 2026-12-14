@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // The exact and drawing items of the editor's menu (editor-menu.ts) in the standalone toolbar's
 // File and Edit menus, by touch on the `ipad` project: nothing under assets/exact/ is fetched
-// until one runs; Measure exactly shows the kernel's volume; Fillet or chamfer chosen edges goes
-// straight to picking edges in the 3D view; Export STEP opens the export dialog on STEP; the
+// until one runs; Measure exactly shows the kernel's volume; Round edges starts its tool
+// and asks for the edges in the 3D view; Export STEP opens the export dialog on STEP; the
 // assembly drawing from exact edges opens with "Exact edges (B-rep)" on.
 import {expect,test} from '@playwright/test';
 import type {Locator,Page} from '@playwright/test';
@@ -50,17 +50,14 @@ test('exact items of the editor menu run from the File and Edit menus',async({pa
  expect(exactRequests.some(url=>/smlibwasm-[^/]+\.wasm$/.test(url))).toBe(true);
  await press(measure.getByRole('button',{name:'Done',exact:true}));
 
- // Fillet or chamfer chosen edges: needs one body; goes on to the 3D view's edge picking.
- await press(editMenu);await expect(item('Fillet or chamfer chosen edges…')).toBeDisabled();await press(editMenu);
+ // The modelling tools: need one body; started without a choice they ask for it in the view.
+ await press(editMenu);for(const name of ['Round edges','Bevel edges','Hollow'])await expect(item(name)).toBeDisabled();await press(editMenu);
  await run(page,'select "Block"',/Select 1 object/);
- await press(editMenu);await press(item('Fillet or chamfer chosen edges…'));
- const bar=page.getByRole('toolbar',{name:'Edge picking'});
- await expect(bar).toBeVisible({timeout:120_000});
- await expect(page.getByTestId('cad-canvas')).toHaveAttribute('data-edge-pick','12');
- await press(bar.getByRole('button',{name:'Done',exact:true}));
- const feature=page.getByRole('dialog',{name:'Fillet, chamfer or shell'});
- await expect(feature.getByRole('combobox',{name:'Edges',exact:true})).toHaveValue('chosen');
- await press(feature.getByRole('button',{name:'Close exact feature',exact:true}));
+ await press(editMenu);await press(item('Round edges'));
+ const tool=page.getByRole('region',{name:'Round edges',exact:true});
+ await expect(tool).toContainText('Tap the edges to round.',{timeout:120_000});
+ await expect(page.getByTestId('cad-canvas')).toHaveAttribute('data-part-pick',/.+/);
+ await press(tool.getByRole('button',{name:'Cancel',exact:true}));await expect(tool).toBeHidden();
 
  // Assembly drawing from exact edges: the drawing opens with the exact option on.
  await press(fileMenu);await press(item('Assembly drawing from exact edges…'));

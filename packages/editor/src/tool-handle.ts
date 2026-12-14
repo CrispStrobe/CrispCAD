@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// The handle of a modelling tool in the 3D view: an arrow beside the model with its number. Pulling
+// the arrow along its direction changes the number; tapping the number types it. The arrow is a
+// 44 px target a finger's width away from the point it belongs to, and the number sits beyond it,
+// so neither the point nor the number is under the fingertip.
+import {t} from '@brickwright/cad-core';
+import type {Vec3} from '@brickwright/cad-core';
+import {fineNumberKeys,precisionTracker} from './precision.js';
+import {roundStep} from './tool-preview.js';
+import type {HandleSpot} from './tool-preview.js';
+
+/** What the handle needs of the view (CSS px from the view's top left). */
+export interface HandleView {
+ /** Screen position of a world point, undefined outside the view's depth range. */
+ project(point:Vec3):readonly [number,number]|undefined;
+ /** Millimetres that one CSS pixel covers at a world point. */
+ scaleAt(point:Vec3):number;
+ visible(point:Vec3):boolean;
+ readonly size:{readonly width:number;readonly height:number};
+ readonly fine:boolean;
+ onDraw(listener:()=>void):()=>void;
+}
+export interface ToolHandleOptions {
+ readonly view:HandleView;
+ readonly label:string;
+ readonly unit:string;
+ value():number;
+ /** After a value that does not fit: the last one that did. The arrow waits there, to be pulled on from it. */
+ rest?():number|undefined;
+ readonly min:number;readonly max:number;
+ spots():readonly HandleSpot[];
+ /** The value while it is dragged, then once more when the drag ends. */
+ drag(value:number,done:boolean):void;
+ /** The drag was given up (Escape, a lost pointer): the value from before it. */
+ cancelled(value:number):void;
+ /** Text typed into the number; throws when it is no value. */
+ type(text:string):void;
+ /** Space the handle keeps clear of at the view's edges. */
+ inset?():{left:number;top:number;right:number;bottom:number};
+}
+/** Distance (px) of the arrow from its point and of the number from the arrow; the arrow's size. */
+const ARROW_PX=54,GAP_PX=8,TARGET_PX=44;
+
+export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
+ const {view}=options,ns='http://www.w3.org/2000/svg';
+ const layer=document.createElement('div');layer.className='tool-handle-layer';
+ const svg=document.createElementNS(ns,'svg'),lead=document.createElementNS(ns,'line'),dot=document.createElementNS(ns,'circle');dot.setAttribute('r','4');svg.append(lead,dot);
+ const knob=document.createElement('button');knob.type='button';knob.className='tool-handle';knob.setAttribute('role','slider');knob.setAttribute('aria-label',options.label);knob.title=t('Drag, or use the arrow keys. Shift: fine');
+ knob.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h20M7 7l-5 5 5 5M17 7l5 5-5 5"/></svg>';
+ const bubble=document.createElement('label');bubble.className='tool-handle-number';
+ const input=document.createElement('input');input.type='text';input.inputMode='decimal';input.autocomplete='off';input.setAttribute('aria-label',`${options.label} (${options.unit})`);
+ const unit=document.createElement('span');unit.textContent=options.unit;bubble.append(input,unit);
+ layer.append(svg,knob,bubble);parent.append(layer);
+ let held:{id:number;x:number;y:number;from:number;before:number;axis:readonly [number,number];scale:number;value:number;precision:ReturnType<typeof precisionTracker>}|undefined;
+ let current:HandleSpot|undefined,axis:readonly [number,number]=[0,1];
+ const editing=()=>(layer.getRootNode() as Document|ShadowRoot).activeElement===input;
+ const tidy=(value:number)=>Number(value.toFixed(4));
+ /** On the screen: where the point is and which way the arrow pulls. Seen end-on it pulls downwards. */
+ function screen(spot:HandleSpot):{at:readonly [number,number];axis:readonly [number,number]}|undefined{
+  const at=view.project(spot.at);if(!at)return undefined;
+  const reach=60*view.scaleAt(spot.at),to=view.project([0,1,2].map(i=>spot.at[i]+spot.direction[i]*reach) as Vec3);if(!to)return undefined;
+  const dx=to[0]-at[0],dy=to[1]-at[1],length=Math.hypot(dx,dy);
+  return {at,axis:length<9?[0,1]:[dx/length,dy/length]};
+ }
+ function choose():HandleSpot|undefined{
+  // Keep the spot while it can be seen, so the handle does not jump about when the view turns.
+  const spots=options.spots(),same=current&&spots.find(spot=>spot.at.every((v,i)=>v===current!.at[i]));
+  if(same&&view.visible(same.at))return same;
+  // Seen from the side an arrow says most; one that points at the eye is taken only when there is no other.
+  const turned=(spot:HandleSpot)=>{const at=view.project(spot.at),to=view.project(spot.at.map((v,i)=>v+spot.direction[i]*60*view.scaleAt(spot.at)) as Vec3);return at&&to?Math.hypot(to[0]-at[0],to[1]-at[1])/60:0;};
+  const seen=spots.filter(spot=>view.visible(spot.at)),clear=seen.find(spot=>turned(spot)>.35);
+  return clear??seen.sort((a,b)=>turned(b)-turned(a))[0]??same??spots[0];
+ }
+ function update(){
+  if(!held)current=choose();
+  const place=current&&screen(current);
+  layer.hidden=!place;if(!place||!current)return;
+  if(!held)axis=place.axis;
+  const {width,height}=view.size,inset=options.inset?.()??{left:0,top:0,right:0,bottom:0},value=options.value();
+  const moved=(held?value:options.rest?.()??value)/view.scaleAt(current.at),half=TARGET_PX/2+4;
+  const clamp=(x:number,y:number):[number,number]=>[Math.max(inset.left+half,Math.min(width-inset.right-half,x)),Math.max(inset.top+half,Math.min(height-inset.bottom-half,y))];
+  const knobAt=clamp(place.at[0]+axis[0]*(moved-ARROW_PX),place.at[1]+axis[1]*(moved-ARROW_PX));
+  // Beyond the arrow, seen from the model; to the side where that would leave the view.
+  const wide=bubble.offsetWidth/2+TARGET_PX/2+GAP_PX,high=bubble.offsetHeight/2+TARGET_PX/2+GAP_PX,apart=Math.min(wide/Math.max(1e-6,Math.abs(axis[0])),high/Math.max(1e-6,Math.abs(axis[1])));
+  let numberAt=clamp(knobAt[0]-axis[0]*apart,knobAt[1]-axis[1]*apart);
+  if(Math.abs(numberAt[0]-knobAt[0])<wide-1&&Math.abs(numberAt[1]-knobAt[1])<high-1)numberAt=clamp(knobAt[0]+(knobAt[0]>width/2?-wide:wide),knobAt[1]);
+  knob.style.transform=`translate(${knobAt[0]-TARGET_PX/2}px,${knobAt[1]-TARGET_PX/2}px)`;
+  (knob.firstElementChild as SVGElement).style.transform=`rotate(${Math.atan2(axis[1],axis[0])}rad)`;
+  bubble.style.left=`${numberAt[0]}px`;bubble.style.top=`${numberAt[1]}px`;
+  for(const [name,number] of [['x1',place.at[0]],['y1',place.at[1]],['x2',knobAt[0]],['y2',knobAt[1]]] as const)lead.setAttribute(name,String(number));
+  dot.setAttribute('cx',String(place.at[0]));dot.setAttribute('cy',String(place.at[1]));
+  knob.setAttribute('aria-valuenow',String(tidy(value)));knob.setAttribute('aria-valuetext',`${tidy(value)} ${options.unit}`);
+  if(!editing()){input.value=String(tidy(value));input.style.width=`${Math.max(1,input.value.length)+.6}ch`;}
+ }
+ const fine=(event:{shiftKey:boolean})=>view.fine||event.shiftKey;
+ const snap=(value:number,step:number)=>tidy(Math.max(options.min,Math.min(options.max,Math.round(value/step)*step)));
+ knob.onpointerdown=event=>{
+  if(event.button!==0||held||!current)return;event.preventDefault();event.stopPropagation();
+  knob.focus({preventScroll:true});knob.setPointerCapture(event.pointerId);
+  held={id:event.pointerId,x:event.clientX,y:event.clientY,from:options.rest?.()??options.value(),before:options.value(),axis,scale:view.scaleAt(current.at),value:options.value(),precision:precisionTracker([0,0,0])};
+  layer.dataset.dragging='true';
+ };
+ knob.onpointermove=event=>{
+  if(held?.id!==event.pointerId)return;event.preventDefault();
+  const along=((event.clientX-held.x)*held.axis[0]+(event.clientY-held.y)*held.axis[1])*held.scale,[travel]=held.precision.sample([along,0,0],fine(event));
+  // Steps of at least 5 px, so a finger can hold a round value.
+  const value=snap(held.from+travel,roundStep(5*held.scale*(fine(event)?.1:1),fine(event)?.01:.1));
+  if(value!==held.value){held.value=value;options.drag(value,false);}
+  update();
+ };
+ function end(commit:boolean){
+  const was=held;if(!was)return;held=undefined;delete layer.dataset.dragging;
+  if(knob.hasPointerCapture(was.id))knob.releasePointerCapture(was.id);
+  if(!commit)options.cancelled(was.before);else if(was.value!==was.before)options.drag(was.value,true);
+  update();
+ }
+ knob.onpointerup=event=>{if(held?.id===event.pointerId){event.preventDefault();end(true);}};
+ knob.onpointercancel=()=>end(false);knob.onlostpointercapture=()=>end(false);
+ /** One round step up or down, as the arrow keys do. */
+ function nudge(direction:number,small=false){
+  const value=options.value(),step=small?.01:roundStep(value*.1,.1);
+  options.drag(snap(Math.abs(value/step-Math.round(value/step))<1e-6?value+direction*step:direction>0?Math.ceil(value/step)*step:Math.floor(value/step)*step,step),true);update();
+ }
+ knob.onkeydown=event=>{
+  const direction=event.key==='ArrowUp'||event.key==='ArrowRight'?1:event.key==='ArrowDown'||event.key==='ArrowLeft'?-1:0;
+  if(direction){event.preventDefault();event.stopPropagation();nudge(direction,fine(event));}
+ };
+ function take(){
+  const text=input.value.trim();if(text===String(tidy(options.value())))return false;
+  try{options.type(text);input.removeAttribute('aria-invalid');return true;}catch{input.setAttribute('aria-invalid','true');return true;}
+ }
+ input.onfocus=()=>{input.select();};
+ input.onblur=()=>{take();input.removeAttribute('aria-invalid');update();};
+ input.onkeydown=event=>{
+  if(fineNumberKeys(input,event)){event.stopPropagation();return;}
+  if(event.key==='Enter'&&take()){event.preventDefault();event.stopPropagation();if(!input.hasAttribute('aria-invalid'))knob.focus({preventScroll:true});}
+  else if(event.key==='Escape'&&input.value!==String(tidy(options.value()))){event.preventDefault();event.stopPropagation();input.value=String(tidy(options.value()));input.removeAttribute('aria-invalid');knob.focus({preventScroll:true});}
+ };
+ const unsubscribe=view.onDraw(update);update();
+ return {
+  update,nudge,
+  get dragging(){return !!held;},
+  cancel:()=>end(false),
+  focus(){knob.focus({preventScroll:true});},
+  /** Start typing the number, with a first character when a digit was pressed in the view. */
+  edit(first?:string){input.focus({preventScroll:true});if(first!==undefined){input.value=first;input.setSelectionRange(first.length,first.length);}},
+  set state(value:'preview'|'exact'|'failed'){layer.dataset.state=value;},
+  dispose(){held=undefined;unsubscribe();layer.remove();},
+ };
+}
