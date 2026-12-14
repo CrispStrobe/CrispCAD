@@ -95,6 +95,15 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 ## Tasks (in order of priority)
 
 **P0. Full test pass on current `main`.**
+State 2026-12-14, app code 0f57f95 (document version 59): vitest 2725 pass, 1 skipped (290 files). Every
+`chromium` spec file ran that day and passes, over several runs on 674e051 to 0f57f95 rather than one run on
+one commit. **Still open:** the full `ipad` project; only the drawing, planetary and printability specs ran there.
+- `embedded-regressions` and `simlab-parity` import the sources, so they skip on the built preview. Run them
+  with `npm run build:brickwright-sdk`, `npx vite --host 127.0.0.1 --port 4397` and `BW_CAD_TEST_PORT=4397`.
+  The first test on a freshly started server can time out (apparently Vite reloads the page while it
+  loads); it passes when rerun.
+- The run takes hours: `caffeinate -i`, lid open. A sleeping Mac shows up as 120 s timeouts.
+
 Build (`npm run build`), then run the full vitest suite and `npx playwright test --project=ipad`
 and `--project=chromium` at load below 15. Fix what fails, or record it here as known with the
 reason. **Done when** both suites pass on one commit (or every failure is listed here with cause),
