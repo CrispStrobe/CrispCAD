@@ -342,10 +342,15 @@ Product entry additionally needs:
 
 ### Phase 2b: move the exact kernel into the lab as a package. **Done 2026-11-25**
 
-Release: [`exact-kernel-v0.1.13`](https://github.com/CrispStrobe/crispcad-kernel-lab/releases/tag/exact-kernel-v0.1.13)
-of the kernel lab, tarball `crispcad-exact-kernel-0.1.13.tgz`, SHA-256
-`697fcc5e4ad8117d60ed9de91b9baa9c3bb63e260141a82581362ff5a0c7bf1e`, integrity
-`sha512-AyNiVsvOD9eKYa4BZF+uZQq73LLtPmDcMjL9GIUyD0yz4zKMt/x61DoRFbqy27Kob5+Yhy1K3arMGSMOSbLcng==`.
+Release: [`exact-kernel-v0.1.14`](https://github.com/CrispStrobe/crispcad-kernel-lab/releases/tag/exact-kernel-v0.1.14)
+of the kernel lab, tarball `crispcad-exact-kernel-0.1.14.tgz`, SHA-256
+`e2e521e3e6301b3488cb623d4a6de1fb83919eda63e79e57c26da32563d1405f`, integrity
+`sha512-0S5kW+nBvX8ORHTis54A1dByuWvXZw+7YCwrKaxpWqeQ9pux7seRGSSyjTehMWqgNJVwB7KLcpS1TxhaUe+Yag==`.
+
+0.1.14 replaced 0.1.13 (SHA-256 `697fcc5e…c7bf1e`) on 2026-12-14 (lab `develop` c8bface2). New: `draft`, chamfers with two
+legs, outward shells, sweeps along curved rails, sheet metal (`k.sheetMetal`) and surfaces (`k.sheet`, with a handle type
+of their own). Existing calls and the WebAssembly module are unchanged; 195 package tests, licence test green. CrispCAD uses
+`draft`, the chamfer and the shell options so far. 0.1.13 recordings replay as stale, as designed.
 
 0.1.13 replaced 0.1.12 (SHA-256 `2586383f…99f03c`) on 2026-12-14 (lab `develop` 06b10dbb3). Its
 `nameFaces` copies the solid once instead of once per named face (276 faces: 0.16 s instead of

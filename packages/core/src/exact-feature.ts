@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /**
- * Exact fillet, chamfer and shell (document version 41).
+ * Exact fillet, chamfer and shell (document version 41) and draft (version 60).
  *
  * The node stores the design intent (operation, size, selectors) and, as a cache, the exact
  * kernel's tessellation of the result (`display`). Manifold-only hosts display, simulate and
@@ -12,6 +12,8 @@
  * Selectors follow the kernel interface: every edge, or the edges of one planar face chosen by
  * its outward normal; shell faces are removed by outward normal. Since document version 44 a
  * fillet or chamfer may also name individual edges by stable references (exact-edge-references.ts).
+ * Since version 60 a face may be chosen by its stable name too, a chamfer may have two different
+ * legs, and a shell may grow outward or stay closed.
  */
 import {t} from './i18n.js';
 import {geometrySignature} from './hash.js';
@@ -20,17 +22,26 @@ import {featureValue,FeatureEvaluationError} from './features.js';
 import type {FeatureScalar} from './features.js';
 import {evaluateParameters} from './parameters.js';
 import type {CadDocument,SolidNode,Vec3} from './document.js';
-import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,checkEdgeReferences,isEdgeReferences,mapEdgeReferenceIds} from './exact-edge-references.js';
+import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,checkEdgeReferences,isEdgeReferences,isExactFaceName,mapEdgeReferenceIds,mapFaceNameIds} from './exact-edge-references.js';
 import type {ExactEdgeReferences} from './exact-edge-references.js';
 
 /** The first document version that may contain `exact-feature` nodes. */
 export const EXACT_FEATURE_DOCUMENT_VERSION=41;
-export const EXACT_FEATURE_OPERATIONS=['fillet','chamfer','shell'] as const;
+/** The first document version with drafts, faces chosen by name, chamfers with two legs and outward or closed shells. */
+export const EXACT_DRAFT_DOCUMENT_VERSION=60;
+export const EXACT_FEATURE_OPERATIONS=['fillet','chamfer','shell','draft'] as const;
 export type ExactFeatureOperation=typeof EXACT_FEATURE_OPERATIONS[number];
 /** The planar face whose outward normal is `faceNormal`; with `outermost`, the matching face
  * furthest along the normal (otherwise exactly one face must match). Normals are in the
  * feature's local frame, the frame its source is placed in. */
 export interface ExactFaceSelector {faceNormal:Vec3;outermost?:true}
+/** A face by its stable name (exact-edge-references.ts), with every piece a later cut made of it (version 60). */
+export interface ExactFaceReference {face:string}
+export type ExactFaceChoice=ExactFaceSelector|ExactFaceReference;
+/** What drafted faces turn about (version 60): the plane of a planar face of the source, the part getting
+ * narrower away from that face for a positive angle; or a plane, narrower along its normal. Both in the
+ * feature's local frame. */
+export type ExactNeutralPlane=ExactFaceReference|ExactFaceSelector|{origin:Vec3;normal:Vec3};
 /** Every edge, the edges of one planar face, or chosen edges by stable reference (version 44). */
 export type ExactEdgeSelector='all'|ExactFaceSelector|ExactEdgeReferences;
 /** Exact kernel tessellation of the result, valid only for the model it was computed from. */
@@ -40,20 +51,37 @@ export interface ExactFeature {
  featureVersion:1;
  source:string;
  operation:ExactFeatureOperation;
- /** Fillet radius, chamfer distance or shell wall thickness (mm). */
+ /** Fillet radius, chamfer distance or shell wall thickness (mm), or draft angle (degrees, not 0). */
  size:FeatureScalar;
  /** Fillet and chamfer only. */
  edges?:ExactEdgeSelector;
  /** Shell only: the faces removed (open) by the shell. */
- openFaces?:ExactFaceSelector[];
+ openFaces?:ExactFaceChoice[];
+ /** Shell only (version 60): the walls grow outward, the source stays as the cavity. `openFaces` may be empty
+  * since version 60: a closed shell with a cavity inside. */
+ direction?:'outward';
+ /** Shell only (version 60): how the new side of the walls turns at edges that grow apart. Default: the kernel's choice. */
+ corners?:'round'|'sharp';
+ /** Chamfer only (version 60): the other leg, as a length or as the angle (degrees) between the bevel and the
+  * `measuredOn` faces, on which `size` is measured. Every edge lies on one of them. */
+ distance2?:FeatureScalar;
+ angle?:FeatureScalar;
+ measuredOn?:ExactFaceChoice[];
+ /** Draft only: the faces to tilt, and the plane they keep their size in. */
+ faces?:ExactFaceChoice[];
+ neutral?:ExactNeutralPlane;
  /** Absent until a host with the exact kernel has computed it. */
  display?:ExactFeatureDisplay;
 }
-export type ExactFeatureSettings=Pick<ExactFeature,'operation'|'size'|'edges'|'openFaces'>;
+/** What makes up an exact feature besides its source: copied, compared and replaced as a whole. */
+export const EXACT_FEATURE_SETTING_KEYS=['operation','size','edges','openFaces','direction','corners','distance2','angle','measuredOn','faces','neutral'] as const;
+export type ExactFeatureSettings=Pick<ExactFeature,typeof EXACT_FEATURE_SETTING_KEYS[number]>;
 /** Same bounds as imported `mesh` nodes. */
 export const MAX_EXACT_DISPLAY_POSITIONS=750000;
 export const MAX_EXACT_DISPLAY_INDICES=1500000;
 export const MAX_EXACT_OPEN_FACES=6;
+/** At most this many faces in one draft, or reference faces of one chamfer. */
+export const MAX_EXACT_FEATURE_FACES=64;
 /** Tessellation used for display meshes: chordal tolerance (mm) and normal deviation (degrees). */
 export const EXACT_DISPLAY_TOLERANCE={tolerance:.01,angleDeg:10} as const;
 export const STALE_EXACT_CODE='stale-exact';
@@ -70,10 +98,50 @@ function checkFaceSelector(value:unknown):ExactFaceSelector{
  return {faceNormal:n.map(v=>v/length) as Vec3,...(value.outermost?{outermost:true as const}:{})};
 }
 
+const isFaceReference=(value:unknown):value is ExactFaceReference=>record(value)&&Object.hasOwn(value,'face');
+function checkFaceChoice(value:unknown):ExactFaceChoice{
+ if(!isFaceReference(value))return checkFaceSelector(value);
+ if(Object.keys(value).length!==1||!isExactFaceName(value.face))throw new Error(t('Choose a face by its outward normal or by its name.'));
+ return {face:value.face};
+}
+const choiceKey=(face:ExactFaceChoice)=>isFaceReference(face)?face.face:face.faceNormal.map(v=>v.toFixed(9)).join(',');
+function checkFaceChoices(value:unknown,limit:number,message:()=>string):ExactFaceChoice[]{
+ if(!Array.isArray(value)||!value.length||value.length>limit)throw new Error(message());
+ const faces=value.map(checkFaceChoice);
+ if(new Set(faces.map(choiceKey)).size!==faces.length)throw new Error(t('Each face may be selected once.'));
+ return faces;
+}
+function checkNeutralPlane(value:unknown):ExactNeutralPlane{
+ if(!record(value)||!Object.hasOwn(value,'origin'))return checkFaceChoice(value);
+ const point=(v:unknown):v is Vec3=>Array.isArray(v)&&v.length===3&&v.every(c=>finite(c));
+ if(Object.keys(value).some(key=>key!=='origin'&&key!=='normal')||!point(value.origin)||!point(value.normal)||Math.hypot(...value.normal)<1e-9)throw new Error(t('Give the plane that keeps its size as a face, or as a point and a non-zero normal.'));
+ const length=Math.hypot(...value.normal);
+ return {origin:[...value.origin],normal:value.normal.map(v=>v/length) as Vec3};
+}
+/** Whether a feature holds what only document version 60 can. */
+export const needsExactDraftVersion=(feature:Partial<ExactFeatureSettings>):boolean=>feature.operation==='draft'||
+ (['direction','corners','distance2','angle','measuredOn','faces','neutral'] as const).some(key=>feature[key]!==undefined)||
+ Array.isArray(feature.openFaces)&&(!feature.openFaces.length||feature.openFaces.some(isFaceReference));
+/** The formulas of a feature's numbers. */
+export const exactFeatureExpressions=(node:ExactFeatureSettings):string[]=>[node.size,node.distance2,node.angle].filter((v):v is string=>typeof v==='string');
+/** A feature's settings with its formulas rewritten (paste under other parameter names). */
+export const mapExactFeatureExpressions=<T extends ExactFeatureSettings>(node:T,rewrite:(expression:string)=>string):T=>({...node,...Object.fromEntries((['size','distance2','angle'] as const).filter(key=>typeof node[key]==='string').map(key=>[key,rewrite(node[key] as string)]))});
+/** A feature's edges and faces with the node ids in their names rewritten (copy, paste, regenerate). */
+export function mapExactFeatureIds<T extends Partial<ExactFeatureSettings>>(node:T,map:(id:string)=>string|undefined):T{
+ const face=<F extends ExactNeutralPlane>(choice:F):F=>isFaceReference(choice)?{face:mapFaceNameIds(choice.face,map)} as F:choice,out={...node};
+ if(isEdgeReferences(node.edges))out.edges=mapEdgeReferenceIds(node.edges,map);
+ for(const key of ['openFaces','measuredOn','faces'] as const)if(node[key])out[key]=node[key]!.map(face);
+ if(node.neutral)out.neutral=face(node.neutral);
+ return out;
+}
+/** Every face name a feature's settings mention outside its edges. */
+export const exactFeatureFaceNames=(node:Partial<ExactFeatureSettings>):string[]=>[...(node.openFaces??[]),...(node.measuredOn??[]),...(node.faces??[]),...(node.neutral?[node.neutral]:[])].flatMap(choice=>isFaceReference(choice)?[choice.face]:[]);
+
 /** Structural checks run during document validation (version, source, display buffers). */
 export function checkExactFeatureShape(raw:Record<string,unknown>,version:number,hasNode:(id:unknown)=>boolean):boolean{
  if(version<EXACT_FEATURE_DOCUMENT_VERSION||raw.featureVersion!==1||!hasNode(raw.source)||raw.source===raw.id)return false;
  if(isEdgeReferences(raw.edges)&&version<EXACT_EDGE_REFERENCE_DOCUMENT_VERSION)return false;
+ if(version<EXACT_DRAFT_DOCUMENT_VERSION&&needsExactDraftVersion(raw as Partial<ExactFeatureSettings>))return false;
  if(raw.display===undefined)return true;
  const d=raw.display;
  if(!record(d)||Object.keys(d).some(key=>!['sourceKey','positions','indices'].includes(key))||typeof d.sourceKey!=='string'||!sourceKeyPattern.test(d.sourceKey))return false;
@@ -87,26 +155,47 @@ export interface EvaluatedExactFeature {
  operation:ExactFeatureOperation;
  size:number;
  edges?:'all'|ExactFaceSelector|ExactEdgeReferences;
- openFaces?:ExactFaceSelector[];
+ openFaces?:ExactFaceChoice[];
+ direction?:'outward';corners?:'round'|'sharp';
+ distance2?:number;angle?:number;measuredOn?:ExactFaceChoice[];
+ faces?:ExactFaceChoice[];neutral?:ExactNeutralPlane;
+}
+const SHELL_KEYS=['openFaces','direction','corners'] as const,LEG_KEYS=['distance2','angle','measuredOn'] as const,DRAFT_KEYS=['faces','neutral'] as const;
+/** The second leg of a chamfer, when it has one. */
+function evaluateLeg(node:ExactFeature,doc:Pick<CadDocument,'parametric'>):Pick<EvaluatedExactFeature,typeof LEG_KEYS[number]>{
+ if(LEG_KEYS.every(key=>node[key]===undefined))return {};
+ if((node.distance2===undefined)===(node.angle===undefined))throw new Error(t('A chamfer with two different legs takes either a second distance or an angle.'));
+ const measuredOn=checkFaceChoices(node.measuredOn,MAX_EXACT_FEATURE_FACES,()=>t('Choose the face on which the chamfer distance is measured.'));
+ if(node.angle!==undefined){const angle=featureValue(node.angle,doc);if(angle<1||angle>89)throw new Error(t('The chamfer angle must be between 1 and 89 degrees'));return {angle,measuredOn};}
+ const distance2=featureValue(node.distance2!,doc);
+ if(distance2<.01||distance2>10000)throw new Error(t('Fillet and chamfer sizes must be between 0.01 and 10000 mm'));
+ return {distance2,measuredOn};
+}
+function evaluateShell(node:ExactFeature,size:number):EvaluatedExactFeature{
+ if(node.edges!==undefined)throw new Error(t('A shell removes faces; it has no edge selection'));
+ if(node.direction!==undefined&&node.direction!=='outward'||node.corners!==undefined&&node.corners!=='round'&&node.corners!=='sharp')throw new Error(t('Unsupported exact feature definition version'));
+ // An empty list is a closed shell (version 60, checked with the document).
+ const openFaces=Array.isArray(node.openFaces)&&!node.openFaces.length?[]:checkFaceChoices(node.openFaces,MAX_EXACT_OPEN_FACES,()=>t`Open between 1 and ${MAX_EXACT_OPEN_FACES} faces of the shell, each by its outward normal`);
+ return {operation:'shell',size,openFaces,...(node.direction?{direction:node.direction}:{}),...(node.corners?{corners:node.corners}:{})};
 }
 /** Validated settings with the size resolved and face normals normalised. */
 export function evaluateExactFeature(node:ExactFeature&{id:string},doc:Pick<CadDocument,'parametric'>):EvaluatedExactFeature{
  try{
   if(node.featureVersion!==1)throw new Error(t('Unsupported exact feature definition version'));
-  if(!(EXACT_FEATURE_OPERATIONS as readonly string[]).includes(node.operation))throw new Error(t('Choose fillet, chamfer or shell'));
-  const size=featureValue(node.size,doc);
-  if(size<.01||size>10000)throw new Error(node.operation==='shell'?t('Wall thickness must be between 0.01 and 10000 mm'):t('Fillet and chamfer sizes must be between 0.01 and 10000 mm'));
-  if(node.operation==='shell'){
-   if(node.edges!==undefined)throw new Error(t('A shell removes faces; it has no edge selection'));
-   if(!Array.isArray(node.openFaces)||!node.openFaces.length||node.openFaces.length>MAX_EXACT_OPEN_FACES)throw new Error(t`Open between 1 and ${MAX_EXACT_OPEN_FACES} faces of the shell, each by its outward normal`);
-   const openFaces=node.openFaces.map(checkFaceSelector);
-   const keys=openFaces.map(face=>face.faceNormal.map(v=>v.toFixed(9)).join(','));
-   if(new Set(keys).size!==keys.length)throw new Error(t('Each open shell face needs a different normal'));
-   return {operation:node.operation,size,openFaces};
+  if(!(EXACT_FEATURE_OPERATIONS as readonly string[]).includes(node.operation))throw new Error(t('Choose fillet, chamfer, shell or draft'));
+  const size=featureValue(node.size,doc),other=(keys:readonly (keyof ExactFeature)[])=>keys.some(key=>node[key]!==undefined);
+  if(node.operation!=='draft'&&other(DRAFT_KEYS))throw new Error(t('Only a draft has faces to tilt and a plane that keeps its size'));
+  if(node.operation!=='chamfer'&&other(LEG_KEYS))throw new Error(t('Only a chamfer has a second distance or an angle'));
+  if(node.operation!=='shell'&&other(SHELL_KEYS))throw new Error(t('Only a shell has open faces'));
+  if(node.operation==='draft'){
+   if(node.edges!==undefined)throw new Error(t('A draft tilts faces; it has no edge selection'));
+   if(!(Math.abs(size)>=.01&&Math.abs(size)<=89))throw new Error(t('The draft angle must be between 0.01 and 89 degrees, or negative to tilt the other way'));
+   return {operation:node.operation,size,faces:checkFaceChoices(node.faces,MAX_EXACT_FEATURE_FACES,()=>t`Choose between 1 and ${MAX_EXACT_FEATURE_FACES} faces to tilt`),neutral:checkNeutralPlane(node.neutral)};
   }
-  if(node.openFaces!==undefined)throw new Error(t('Only a shell has open faces'));
+  if(size<.01||size>10000)throw new Error(node.operation==='shell'?t('Wall thickness must be between 0.01 and 10000 mm'):t('Fillet and chamfer sizes must be between 0.01 and 10000 mm'));
+  if(node.operation==='shell')return evaluateShell(node,size);
   if(node.edges===undefined)throw new Error(t('Choose all edges or the edges of one face'));
-  return {operation:node.operation,size,edges:node.edges==='all'?'all':isEdgeReferences(node.edges)?checkEdgeReferences(node.edges):checkFaceSelector(node.edges)};
+  return {operation:node.operation,size,edges:node.edges==='all'?'all':isEdgeReferences(node.edges)?checkEdgeReferences(node.edges):checkFaceSelector(node.edges),...evaluateLeg(node,doc)};
  }catch(error){
   throw new FeatureEvaluationError({source:'feature',id:node.id,message:error instanceof Error?error.message:String(error)});
  }
@@ -152,8 +241,8 @@ export function exactFeatureKey(doc:CadDocument,id:string):string{
  };
  visit(node.source);
  // Edge references name faces by node id; the key uses each node's position in the subtree.
- if(settings.edges&&isEdgeReferences(settings.edges))settings.edges=mapEdgeReferenceIds(settings.edges,id=>{const index=order.get(id);return index===undefined?undefined:`n${index}`;});
- if(typeof node.size==='string')texts.push(node.size);
+ const named=mapExactFeatureIds(settings,id=>{const index=order.get(id);return index===undefined?undefined:`n${index}`;});
+ texts.push(...exactFeatureExpressions(node));
  // Expressions name parameters; their evaluated values are part of the geometry.
  let parameters:unknown=null;
  if(doc.parametric){
@@ -161,7 +250,7 @@ export function exactFeatureKey(doc:CadDocument,id:string):string{
   try{const values=evaluateParameters(doc.parametric);parameters=Object.fromEntries(Object.keys(values).filter(name=>names.has(name)).sort().map(name=>[name,values[name]]));}
   catch{parameters=doc.parametric.parameters;}
  }
- return geometrySignature(canonical([1,settings,nodes,parameters]));
+ return geometrySignature(canonical([1,named,nodes,parameters]));
 }
 
 /** After a subtree was copied under new ids (and nothing else changed): the meshes that were up to date stay so.
@@ -190,7 +279,7 @@ export function staleExactFeatures(doc:CadDocument,within?:readonly string[]):st
 
 /** The error Manifold-only evaluation raises for a missing or out-of-date exact display mesh. */
 export function staleExactFeatureError(node:ExactFeature&{id:string;name:string}):FeatureEvaluationError{
- const operation=node.operation==='fillet'?t('fillet'):node.operation==='chamfer'?t('chamfer'):t('shell');
+ const operation=node.operation==='fillet'?t('fillet'):node.operation==='chamfer'?t('chamfer'):node.operation==='shell'?t('shell'):t('draft');
  return new FeatureEvaluationError({source:'feature',id:node.id,code:STALE_EXACT_CODE,
   message:node.display?t`${node.name}: the exact ${operation} is out of date after an upstream change. Recompute it with the exact kernel (Recompute exact, or the terminal command recompute exact).`
    :t`${node.name}: the exact ${operation} has not been computed yet. Recompute it with the exact kernel (Recompute exact, or the terminal command recompute exact).`});

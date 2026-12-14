@@ -14,7 +14,7 @@ import type {SketchPoint} from './sketch-outline.js';
 import {constructionInputs} from './document.js';
 import type {CadDocument, Vec3} from './document.js';
 import {evaluateExpression, evaluateParameters} from './parameters.js';
-import {evaluateExactFeature} from './exact-feature.js';
+import {evaluateExactFeature,exactFeatureExpressions} from './exact-feature.js';
 import type {Quantity, ParameterUnit} from './parameters.js';
 
 /** A literal or bounded expression, never an executable script or a triangle index. */
@@ -342,7 +342,7 @@ export function designGraph(doc:CadDocument):DesignGraphEntry[] {
     if(isSketchFeature(n))deps.push(`sketch:${n.sketchId}`,...sketchFeatureExpressions(n).flatMap(references));
     if((n.kind==='mirror'||n.kind==='split')&&typeof n.offset==='string')deps.push(...references(n.offset));
     if(n.kind==='pattern')deps.push(...patternExpressions(n.pattern).flatMap(references));
-    if(n.kind==='exact-feature'&&typeof n.size==='string')deps.push(...references(n.size));
+    if(n.kind==='exact-feature')deps.push(...exactFeatureExpressions(n).flatMap(references));
     for(const b of doc.parametric?.bindings??[])if(b.nodeId===n.id)deps.push(...references(b.expression));
     entries.push({key:`feature:${n.id}`,id:n.id,kind:'feature',label:n.name,dependencies:[...new Set(deps)]});}
   const byKey=new Map(entries.map(e=>[e.key,e])),ordered:DesignGraphEntry[]=[],seen=new Set<string>(),visiting=new Set<string>();

@@ -9,7 +9,7 @@
       "path": "../scripts/generate-fixture-library.mjs",
       "sha256": "a20c59239ba26802d1be238f754875b2200094af293f61e0fc16b327ca6eaf06"
     },
-    "packageLockSha256": "8d4732bce5c88f9041228a852a1b6fa70383c78c4a5c5033e1c5097bb3c8dd50",
+    "packageLockSha256": "a590c6326089b91dfb072b6400455c739081a642e762e5437dcf9c4bf9910cef",
     "manifoldWasmSha256": "73e3b419ad31294f6b1cc478173944e50efc4a34bfdeeff0107bdfc12975f11c"
   },
   "assets": [

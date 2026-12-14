@@ -9,6 +9,7 @@ import {sha256Hex} from './hash.js';
 import {t} from './i18n.js';
 import {importKernelCAD,kcadProgram,KCAD_IMPORT_LIMITS} from './kcad-import.js';
 import {buildKernelCADFeatures} from './kcad-features.js';
+import {EXACT_DRAFT_DOCUMENT_VERSION,needsExactDraftVersion} from './exact-feature.js';
 import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,usesFaceProvenance} from './exact-edge-references.js';
 import type {ExactCommandHost} from './exact-commands.js';
 import type {CodeProgram} from './code.js';
@@ -31,7 +32,7 @@ const hex=(color:string|undefined)=>{
  * features, as buildKernelCADFeatures made them (their programs have their header already). */
 export function kernelCADFragment(converted:KernelCADImport,title:string,options:{header?:string;provenance?:Omit<ModelProvenanceRecord,'id'>;built?:readonly KernelCADBuiltPart[]}={}):CadDocument{
  const recordId=newId(),nodes:Record<string,SolidNode>={},roots:string[]=[];
- if(converted.features&&!options.built)throw new Error(t('This kernelCAD script uses fillets, chamfers or shells, which need the exact kernel.'));
+ if(converted.features&&!options.built)throw new Error(t('This kernelCAD script uses fillets, chamfers, shells or drafts, which need the exact kernel.'));
  let version=options.provenance?(options.provenance.asset.licence.review==='declared'?DECLARED_LICENCE_DOCUMENT_VERSION:5):4;
  const raise=(program:CodeProgram)=>{
   if(program.version===2)version=Math.max(version,42);
@@ -41,7 +42,7 @@ export function kernelCADFragment(converted:KernelCADImport,title:string,options
  const name=(part:string,count:number)=>count===1?title:`${title} · ${part}`;
  for(const part of options.built??[]){
   // Exact features with edge references: document version 44.
-  version=Math.max(version,EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,...(Object.values(part.nodes).some(node=>node.kind==='exact-feature'&&usesFaceProvenance(node.edges))?[FACE_PROVENANCE_DOCUMENT_VERSION]:[]));
+  version=Math.max(version,EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,...(Object.values(part.nodes).some(node=>node.kind==='exact-feature'&&usesFaceProvenance(node.edges))?[FACE_PROVENANCE_DOCUMENT_VERSION]:[]),...(Object.values(part.nodes).some(node=>node.kind==='exact-feature'&&needsExactDraftVersion(node))?[EXACT_DRAFT_DOCUMENT_VERSION]:[]));
   for(const [id,node] of Object.entries(part.nodes)){
    const top=id===part.root;
    const next={...node,...(top?{name:name(part.name,options.built!.length),color:hex(part.color)}:{}),...(options.provenance?{provenance:[recordId]}:{})} as SolidNode;

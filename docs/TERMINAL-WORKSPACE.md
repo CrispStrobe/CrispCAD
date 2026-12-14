@@ -176,7 +176,7 @@ export step all
 
 ### Exact fillet, chamfer and shell
 
-`fillet`, `chamfer` and `shell` add an exact feature (document version 41) built by the same
+`fillet`, `chamfer`, `shell` and `draft` add an exact feature (document version 41, `draft` 60) built by the same
 kernel. They edit the model, so each is one Undo step, recorded with the kernel that built it.
 
 ```text
@@ -185,6 +185,10 @@ chamfer 1 "Bracket" --face top      # bevel the edges of the top face by 1 mm
 edges "Bracket"                     # list its B-rep edges: 1: line · 30 mm · [..] – [..]
 fillet 2 "Bracket" edges 3 7        # round edges 3 and 7 only (recorded as stable references)
 shell 1.5 "Box" --open +z --open -y # hollow to a 1.5 mm wall, open at the top and front
+shell 2 "Box" --open top --outward  # walls around the body, which stays as the cavity
+shell 2 "Box" --closed              # a cavity without an opening
+chamfer 1 "Bracket" --face top --distance2 3 --on top  # 1 mm back on the top, 3 mm down the sides
+draft 2 "Box" --face front --face back --face left --face right  # sides lean in by 2 degrees from the bottom up
 recompute exact                     # rebuild out-of-date exact features
 ```
 
@@ -206,6 +210,16 @@ recompute exact                     # rebuild out-of-date exact features
   chosen. The Edit menu's dialog has **Chosen edges (tap to pick)**: a line drawing of the edges
   (Iso, Top, Front, Right) where each edge is tapped on or off; no keyboard is needed.
   [Design](PARAMETRIC-MODEL.md#document-versions).
+- **Draft (document version 60).** `draft <angle> <body> --face <face> ... [--keep <face>]` tilts faces so that a
+  moulded part comes out of its mould. The `--keep` face keeps its size (the bottom when left out) and the body gets
+  narrower away from it; a negative angle makes it wider. Flat faces can be tilted, and round ones whose axis runs
+  across the kept face (a pin becomes a cone). The editor has no dialog for it yet.
+- **Two legs, outward, closed (document version 60).** `--distance2 <mm>` or `--angle <degrees>` gives a chamfer a
+  second leg; the first is measured on the `--on` face, which every edge must touch. `--outward` grows the walls of
+  a shell around the body, `--closed` leaves no opening.
+- **Faces by name (document version 60).** Where a face is asked for, its stable name works too (from MCP `cad_faces`),
+  e.g. `--face 3f2a…:f1`. A name stands for every piece a cut made of the face; if it is gone, nothing is rebuilt and the
+  message names it. `--face` of `fillet` and `chamfer` still takes a normal only.
 - **Targets** are top-level bodies by ID or exact name, `all`, or (no target) the selection.
   The body becomes the feature's source, under Inputs, and stays editable.
 - **How it is stored.** The node keeps the operation, size and selectors, plus the exact

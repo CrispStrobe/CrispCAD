@@ -204,9 +204,9 @@ MCP tool, the CLI, a dialog. **Done when** each has a scoped entry, and the ones
 are closed.
 
 **P9. kernelCAD converter: features the catalog doesn't use.**
-Fillets, chamfers and shells convert since 2026-12-14 ([coverage](KERNELCAD-COVERAGE.md)). Open: features on labelled
-faces (hole walls and rims, about 20 scripts), draft (8; needs `draft` in the exact-kernel package, a feature kind and a
-document version), finer sampling of long shallow arcs, `connect` of assembly parts; sweeps along rails other than a
+Fillets, chamfers, shells and drafts convert since 2026-12-14 ([coverage](KERNELCAD-COVERAGE.md)). `draft` is an exact feature
+of document version 60 with a command; its interface comes with the shared tool base (P12, step 0). Open: features on labelled
+faces (hole walls and rims, about 20 scripts), finer sampling of long shallow arcs, `connect` of assembly parts; sweeps along rails other than a
 Z helix; smooth lofts with point ends or sections out of order; axial helix sweeps of profiles with holes. Only when a user model needs
 them. **Done when** each has a test against the lab's native build.
 
@@ -228,8 +228,8 @@ ratchet green.
 smlibwasm 0.6.2, already in our bundle, has the geometry: `fold`, `flange`, `unfold`, `flatPattern`, `surface`,
 `nurbsSurface`, `ruled`, `thicken`, `stitch`, `fill`, `surfaceFillet`. Tried on the raw kernel on 2026-12-14: a 100×60×2 plate
 with two 25 mm flanges (inner radius 3, K 0.44) unfolds to 152.18937949592842 mm, the formula gives 152.1893794959284;
-a surface through 7×7 points thickened by 2 mm is one part after 1.6 s. Needed first: the `@crispcad/exact-kernel`
-release that exposes them (with `draft`, P9). Steps, each shipped on its own, in this order:
+a surface through 7×7 points thickened by 2 mm is one part after 1.6 s. `@crispcad/exact-kernel` 0.1.14 (2026-12-14) exposes
+them as `k.sheetMetal` and `k.sheet`, with `draft`. Steps, each shipped on its own, in this order:
 - **0. Shared tool base in the editor** (binding rules: [UX-MODELLING-TOOLS.md](UX-MODELLING-TOOLS.md)): selection bar, handle with
   number, side panel or bottom sheet, preview, error with a fix. Fillet, chamfer and shell move onto it; no modal window.
 - **a. Sheet metal, basics.** Base plate from a sketch, flanges, folds at a line, cut-outs, K-factor; flat pattern with

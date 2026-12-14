@@ -13,7 +13,7 @@ import {mountAssemblyPanel} from './assembly-panel.js';
 import type {mountModelLibraryPanel, ModelLibraryOptions, ModelLibraryProject} from './model-library-panel.js';
 export type {ModelLibraryOptions} from './model-library-panel.js';
 import {fineNumberKeys} from './precision.js';
-import { runParameterSweep,sweepVariant,applySweepValues,diffRevisions,isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDocument as validateExportDocument,FeatureEvaluationError,STALE_EXACT_CODE,staleExactFeatures,recomputeExactFeatures,runStepImport,runIgesImport,MAX_STEP_IMPORT_BYTES } from '@brickwright/cad-core';
+import { runParameterSweep,sweepVariant,applySweepValues,diffRevisions,isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDocument as validateExportDocument,FeatureEvaluationError,STALE_EXACT_CODE,staleExactFeatures,needsExactDraftVersion,recomputeExactFeatures,runStepImport,runIgesImport,MAX_STEP_IMPORT_BYTES } from '@brickwright/cad-core';
 import { describeHole,drawingAssemblyAvailable,isAssemblyDrawingSource,constructionInputs, createCadSession, createDocument, identityTransform, newId, parseDocument, defaultPartPhysics,defaultGenerator,generatorFields,validateDocument,serializeDocument,designGraph,evaluateParameters,compileCode,attributedExport,exportPolicy,isCube,screwTipStyles,screwTipParameters,redesignScrew } from '@brickwright/cad-core';
 import type { CadDocument, CadSession, DrawingInputs, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
 import {configuredDocument,createPlanetaryDocument,explodeOffsets,explodedExactDrawing} from '@brickwright/cad-core';
@@ -271,7 +271,8 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const openExactFeature=(start:{chosen?:boolean;pickInView?:boolean}={})=>{
     const [id]=session.state.selection,node=session.state.document.nodes[id];
     if(session.state.selection.length!==1)throw new Error(t('Select a top-level body for the exact feature'));
-    exactFeaturePanel.open(id,node?.kind==='exact-feature',start);
+    // The dialog knows nothing of document version 60 (drafts, two legs, outward shells): a new feature on top then.
+    exactFeaturePanel.open(id,node?.kind==='exact-feature'&&!needsExactDraftVersion(node),start);
   };
   const exactMeasurePanel=mountExactMeasurePanel(shell,session,exactEdits);
   // Recompute policy: after a committed user edit (never a preview, Undo, Redo or load) leaves an
@@ -935,9 +936,9 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if(n.kind==='split'){inspector.append(el('p','hint',t`Split at ${n.normal.map(v=>Number(v.toFixed(4))).join(', ')} · ${String(n.offset)} mm · ${n.side==='positive'?t('+ side'):t('− side')}`));button('Edit split',()=>splitPanel.open(id,true),inspector);}
     if(n.kind==='pattern')button('Edit pattern',()=>patternPanel.open(id,true),inspector);
     if(n.kind==='exact-feature'){
-      const size=typeof n.size==='number'?`${n.size} mm`:n.size,stale=staleExactFeatures(session.state.document,[id]).includes(id);
+      const size=typeof n.size==='number'?n.operation==='draft'?`${n.size}°`:`${n.size} mm`:n.size,stale=staleExactFeatures(session.state.document,[id]).includes(id);
       inspector.append(el('p','hint',t`Exact ${t(n.operation)} · ${size} · ${stale?t('out of date'):t('up to date')}`));
-      button('Edit exact feature',()=>exactFeaturePanel.open(id,true),inspector);
+      if(!needsExactDraftVersion(n))button('Edit exact feature',()=>exactFeaturePanel.open(id,true),inspector);
       const recompute=button('Recompute exact',()=>recomputeExact(),inspector);recompute.disabled=!stale;
     }
     if(n.kind==='hole'){

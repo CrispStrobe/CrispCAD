@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Fillets, chamfers and shells of kernelCAD scripts. A CAD Script program cannot hold them, so a part that
+// Fillets, chamfers, shells and drafts of kernelCAD scripts. A CAD Script program cannot hold them, so a part that
 // uses one becomes a small construction of document nodes: CAD Script bodies, exact features on them, and
 // Booleans, mirrors and placements above. kcad-import.ts writes each feature into the expression of the
 // part as a name (`kcadFeature_3`); here the expressions that mention one are taken apart, everything else
@@ -9,9 +9,9 @@
 // on the exact B-rep of the solid the feature is applied to, by kernelCAD's rules (an edge's middle is the
 // middle of its chord, positions agree within 1 mm, directions within 10°), and stored as CrispCAD's stable
 // edge references. What cannot be answered with certainty is refused by name.
-import {carryExactFeatureKeys,exactFeatureKey,EXACT_FEATURE_DOCUMENT_VERSION} from './exact-feature.js';
-import type {ExactEdgeSelector,ExactFaceSelector,ExactFeature,ExactFeatureOperation} from './exact-feature.js';
-import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,MAX_EXACT_EDGE_REFERENCES,edgeReferences,isEdgeReferences,mapEdgeReferenceIds} from './exact-edge-references.js';
+import {carryExactFeatureKeys,exactFeatureKey,mapExactFeatureIds,needsExactDraftVersion,EXACT_DRAFT_DOCUMENT_VERSION,EXACT_FEATURE_DOCUMENT_VERSION} from './exact-feature.js';
+import type {ExactEdgeSelector,ExactFaceChoice,ExactFeature,ExactFeatureOperation,ExactFeatureSettings} from './exact-feature.js';
+import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,MAX_EXACT_EDGE_REFERENCES,edgeReferences,isExactFaceName} from './exact-edge-references.js';
 import type {ExactEdgeReference} from './exact-edge-references.js';
 import type {ExactDrawingBody} from './exact-drawing.js';
 import type {ExactCommandHost} from './exact-commands.js';
@@ -32,6 +32,8 @@ export interface KcadFeature {
  groups?:{size:number;edges:KcadEdgeQuery}[];
  /** Shell: the wall and the faces left open. */
  wall?:number; open?:KcadFaceQuery[];
+ /** Draft: the angle, the faces, and where they keep their size (kernelCAD derives what is left out). */
+ draft?:{angle:number;faces:KcadFaceQuery[];neutral?:KcadFaceQuery;pull?:number[]};
  /** Where in the script it stands, for messages. */
  line:number;
 }
@@ -68,7 +70,7 @@ function rotationAbout(axis:readonly number[],degrees:number):Matrix{
 /** A placement as a node transform, mirrored first when it turns the solid inside out. */
 function placement(m:Matrix,refuse:(what:string)=>never):{transform:Transform;mirrored:boolean}{
  const columns=[0,1,2].map(c=>m.map(row=>row[c])),lengths=columns.map(c=>Math.hypot(...c)),scale=lengths[0];
- if(lengths.some(l=>Math.abs(l-scale)>1e-9*scale)||Math.abs(dot(columns[0],columns[1]))+Math.abs(dot(columns[0],columns[2]))+Math.abs(dot(columns[1],columns[2]))>1e-9*scale*scale)return refuse('scale by different factors after a fillet, chamfer or shell');
+ if(lengths.some(l=>Math.abs(l-scale)>1e-9*scale)||Math.abs(dot(columns[0],columns[1]))+Math.abs(dot(columns[0],columns[2]))+Math.abs(dot(columns[1],columns[2]))>1e-9*scale*scale)return refuse('scale by different factors after a fillet, chamfer, shell or draft');
  const mirrored=dot(cross(columns[0],columns[1]),columns[2])<0,turned=m.map(row=>[(mirrored?-row[0]:row[0])/scale,row[1]/scale,row[2]/scale]);
  const clean=(v:number)=>Math.abs(v)<1e-12?0:v;
  return {mirrored,transform:{position:m.map(row=>clean(row[3])) as Vec3,rotation:(eulerFromMatrix(turned.flat() as never) as number[]).map(clean) as Vec3,scale:[scale,scale,scale]}};
@@ -78,11 +80,10 @@ function placement(m:Matrix,refuse:(what:string)=>never):{transform:Transform;mi
 function copyOf({root,nodes}:Built):Built{
  const ids=new Map(Object.keys(nodes).map(id=>[id,newId()])),out:Nodes={};
  for(const [id,node] of Object.entries(nodes)){
-  const next=structuredClone(node) as SolidNode&{inputs?:string[];source?:string;edges?:ExactEdgeSelector};
+  const copied=structuredClone(node),next=(copied.kind==='exact-feature'?mapExactFeatureIds(copied,old=>ids.get(old)):copied) as SolidNode&{inputs?:string[];source?:string};
   next.id=ids.get(id)!;
   if(next.inputs)next.inputs=next.inputs.map(input=>ids.get(input)!);
   if(next.source)next.source=ids.get(next.source)!;
-  if(isEdgeReferences(next.edges))next.edges=mapEdgeReferenceIds(next.edges,old=>ids.get(old));
   out[next.id]=next;
  }
  const copy={root:ids.get(root)!,nodes:out};
@@ -103,7 +104,7 @@ function build(expression:string,features:readonly Built[],program:(source:strin
   const bare=/^\s*kcadFeature_(\d+)\s*$/.exec(text);
   if(bare){const copy=copyOf(features[Number(bare[1])]);Object.assign(nodes,copy.nodes);return m===IDENTITY?copy.root:place(copy.root,m);}
   const call=callOf(text);
-  if(!call)return refuse('expression after a fillet, chamfer or shell');
+  if(!call)return refuse('expression after a fillet, chamfer, shell or draft');
   const {name,args}=call;
   switch(name){
    case 'move':{const v=numbers(args[0]);return walk(args[1],multiply(m,[[1,0,0,v[0]],[0,1,0,v[1]],[0,0,1,v[2]]]));}
@@ -119,7 +120,7 @@ function build(expression:string,features:readonly Built[],program:(source:strin
     const id=inputs.length===1?inputs[0]:add({kind:'boolean',name:name==='union'?t('Union'):name==='subtract'?t('Subtract'):t('Intersect'),operation:name,inputs});
     return m===IDENTITY?id:place(id,m);
    }
-   default:return refuse(`${name} after a fillet, chamfer or shell`);
+   default:return refuse(`${name} after a fillet, chamfer, shell or draft`);
   }
  };
  const place=(id:string,m:Matrix):string=>{
@@ -234,6 +235,18 @@ class Topology {
    return Math.max(...probes.map(p=>distanceToMesh(p,after)))>3*before+1e-5*size;
   });
  }
+ /** A face by its stable name, when it has one and is all there is of it. */
+ named(face:number):ExactFaceChoice|undefined{
+  const name=this.body.faces[face].name;
+  return isExactFaceName(name)&&this.body.faces.filter(f=>f.name===name).length===1?{face:name}:undefined;
+ }
+ /** These faces and every face that runs on smoothly from them, as kernelCAD's draft takes them. */
+ smoothly(faces:readonly number[]):number[]{
+  const found=new Set(faces);
+  for(const face of found)this.body.edges.forEach((edge,i)=>{if(edge.faces.length===2&&edge.faces.includes(face)&&this.smooth(i))for(const f of edge.faces)found.add(f);});
+  return [...found];
+ }
+ private smooth(edge:number):boolean{const [a,b]=this.sides[edge];return !!a&&!!b&&dot(a.normal,b.normal)>Math.cos(4*Math.PI/180);}
  /** Stable references of edges, or undefined when one lies at an earlier round, whose faces have no names. */
  references(edges:readonly number[]):ExactEdgeReference[]|undefined{
   const points=(flat:readonly number[])=>Array.from({length:flat.length/3},(_,i)=>flat.slice(3*i,3*i+3));
@@ -243,7 +256,33 @@ class Topology {
  }
 }
 
-const documentOf=({root,nodes}:Built,version:number):CadDocument=>({format:'brickwright-cad',id:newId(),version:Math.max(version,FACE_PROVENANCE_DOCUMENT_VERSION) as CadDocument['version'],title:'kernelCAD',units:'mm',roots:[root],nodes});
+/**
+ * A draft as kernelCAD builds it. The faces turn where they meet the neutral plane: the plane of a named face, or
+ * one at the end of the body the pull starts from. Without a pull direction it is the main axis most nearly along
+ * the first face, +Z before the others. A positive angle narrows the body along the pull, as ours does along the
+ * plane's normal (measured on kernelCAD itself). A draft runs on over smooth edges (OpenCASCADE's does).
+ */
+function draftStep(topology:Topology,{angle,faces,neutral,pull}:NonNullable<KcadFeature['draft']>,refuse:(what:string)=>never):Partial<ExactFeatureSettings>&{size:number}{
+ // kernelCAD takes the first face a query matches, in an order of its own: only one match is certain.
+ const chosen=[...new Set(faces.map(query=>{const found=topology.facesOf(query);return found.length===1?found[0]:refuse('shape.draft face query that matches several faces');}))],first=topology.faces[chosen[0]];
+ if(chosen.some(i=>!topology.faces[i].plane))return refuse('shape.draft of a curved face');
+ const axes=[[0,0,1],[0,0,-1],[0,1,0],[0,-1,0],[1,0,0],[-1,0,0]];
+ const along=unit(pull??axes.reduce((best,axis)=>Math.abs(dot(axis,first.normal))<Math.abs(dot(best,first.normal))-1e-9?axis:best));
+ let origin:number[],normal=along;
+ if(neutral){
+  const named=topology.facesOf(neutral);
+  if(named.length!==1||!topology.faces[named[0]].plane)return refuse('shape.draft about a face that is not one flat face');
+  const face=topology.faces[named[0]];origin=face.center;normal=dot(face.normal,along)<0?face.normal.map(v=>-v):face.normal;
+ }else{const {min,max}=topology.body.bounds;origin=along.map((v,i)=>Math.abs(v)>.5?(v>=0?min:max)[i]:first.center[i]);}
+ const all=topology.smoothly(chosen),choices=all.map(i=>topology.named(i));
+ if(all.some(i=>Math.abs(dot(topology.faces[i].normal,normal))>1-1e-6&&topology.faces[i].plane))return refuse('shape.draft that runs on over a face across the pull direction');
+ if(!choices.every(choice=>choice!==undefined))return refuse('shape.draft of a face at an earlier fillet, chamfer or shell, or cut into pieces');
+ const clean=(v:number)=>Math.abs(v)<1e-12?0:v;
+ return {size:angle,faces:choices as ExactFaceChoice[],neutral:{origin:origin.map(clean) as Vec3,normal:normal.map(clean) as Vec3}};
+}
+
+const usesDraftVersion=(nodes:Nodes)=>Object.values(nodes).some(node=>node.kind==='exact-feature'&&needsExactDraftVersion(node));
+const documentOf=({root,nodes}:Built,version:number):CadDocument=>({format:'brickwright-cad',id:newId(),version:Math.max(version,FACE_PROVENANCE_DOCUMENT_VERSION,usesDraftVersion(nodes)?EXACT_DRAFT_DOCUMENT_VERSION:0) as CadDocument['version'],title:'kernelCAD',units:'mm',roots:[root],nodes});
 /** Builds the parts' constructions, answering every query and computing every display mesh on the exact kernel. */
 export async function buildKernelCADFeatures(features:readonly KcadFeature[],parts:readonly KcadFeaturePart[],program:(source:string)=>CodeProgram,host:ExactCommandHost,version:number,signal?:AbortSignal):Promise<{name:string;color?:string;root:string;nodes:Nodes}[]>{
  const documentVersion=Math.max(version,EXACT_FEATURE_DOCUMENT_VERSION,EXACT_EDGE_REFERENCE_DOCUMENT_VERSION),done:Built[]=[],color='#76b7ce';
@@ -262,9 +301,10 @@ export async function buildKernelCADFeatures(features:readonly KcadFeature[],par
   const drawn=await host.run({operation:'drawing',document:documentOf(solid,documentVersion),bodies:[]},signal);
   if(drawn.operation!=='drawing')throw new Error(t('The exact kernel returned an unexpected result.'));
   if(!drawn.bodies.length)throw at(feature.line,drawn.failures[0]?.message??t('The exact kernel returned an unexpected result.'));
-  const topology=new Topology(drawn.bodies[0],refuse),name={fillet:t('Fillet'),chamfer:t('Chamfer'),shell:t('Shell')}[feature.operation];
-  const steps:{size:number;edges?:ExactEdgeSelector;openFaces?:ExactFaceSelector[]}[]=[];
-  if(feature.operation==='shell'){
+  const topology=new Topology(drawn.bodies[0],refuse),name={fillet:t('Fillet'),chamfer:t('Chamfer'),shell:t('Shell'),draft:t('Draft')}[feature.operation];
+  const steps:(Partial<ExactFeatureSettings>&{size:number})[]=[];
+  if(feature.operation==='draft')steps.push(draftStep(topology,feature.draft!,refuse));
+  else if(feature.operation==='shell'){
    const openFaces=feature.open!.flatMap(query=>topology.facesOf(query)).map(i=>{
     // The document names an open face by its outward normal, the outermost one where there are several.
     const face=topology.faces[i],same=topology.faces.flatMap((f,k)=>f.plane&&dot(f.normal,face.normal)>1-1e-9?[k]:[]);

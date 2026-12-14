@@ -6,10 +6,10 @@
 //
 // Nothing falls back to a mesh: an imported mesh or any construction without an exact lowering is
 // an ExactKernelError naming the body and the feature.
-import {t,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
-import type {CadDocument,CodeShape,ExactEdgeReference,PlanarSketch,SketchLoop,SketchPoint,SolidNode,Vec3} from '@brickwright/cad-core';
+import {t,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
+import type {CadDocument,CodeShape,EvaluatedExactFeature,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactNeutralPlane,PlanarSketch,SketchLoop,SketchPoint,SolidNode,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
-import type {ExactKernel,ExactProfile,ExactSolid,PathSegment} from '@crispcad/exact-kernel';
+import type {ExactKernel,ExactProfile,ExactSolid,NeutralPlane,PathSegment} from '@crispcad/exact-kernel';
 import {lowerCodeShape,revolveProfile} from './lower-cad-script.js';
 import {nameExtruded,nameRevolved,polygonSource,scriptNames,settledNames,shiftedSource,sketchSource,steadyOrder} from './face-names.js';
 import type {ScriptNames} from './face-names.js';
@@ -168,6 +168,53 @@ export function featureEdges(k:ExactKernel,doc:CadDocument,node:ExactFeatureNode
  return fail();
 }
 
+/**
+ * Face indices on `source` (lowered with face names where a choice names one). A name stands for the face
+ * with every piece a later cut made of it; a face that is gone, or a normal that fits no or several faces, is an error.
+ */
+export function featureFaces(k:ExactKernel,doc:CadDocument,source:ExactSolid,choices:readonly ExactFaceChoice[]):number[]{
+ const {faces}=k.topology(source),chosen=new Set<number>();
+ for(const choice of choices){
+  let found:number[];
+  if('face' in choice){
+   found=faces.flatMap(face=>face.name===choice.face?[face.index]:[]);
+   if(!found.length)throw new ExactKernelError('invalid-input',t`The face ${describeFaceName(doc,choice.face)} no longer exists after an upstream change. Choose the face again; nothing was rebuilt.`);
+  }else{
+   const [x,y,z]=choice.faceNormal,along=(p:readonly number[])=>p[0]*x+p[1]*y+p[2]*z,facing=faces.filter(face=>face.surface==='plane'&&along(face.normal)>1-1e-9);
+   const far=Math.max(...facing.map(face=>along(face.point))),outer=choice.outermost?facing.filter(face=>far-along(face.point)<1e-6*Math.max(1,Math.abs(far))):facing;
+   if(!outer.length||!choice.outermost&&outer.length>1)throw new ExactKernelError('invalid-input',outer.length?t`Several flat faces look in the direction ${choice.faceNormal.join(', ')}; choose one by its name.`:t`No flat face looks in the direction ${choice.faceNormal.join(', ')}.`);
+   found=outer.map(face=>face.index);
+  }
+  for(const index of found)chosen.add(index);
+ }
+ return [...chosen];
+}
+/** The plane drafted faces keep their size in: with the normal pointing the way the body gets narrower. */
+function neutralPlane(k:ExactKernel,doc:CadDocument,source:ExactSolid,neutral:ExactNeutralPlane):NeutralPlane{
+ if('origin' in neutral)return neutral;
+ const {faces}=k.topology(source),[first,...rest]=featureFaces(k,doc,source,[neutral]).map(index=>faces[index]);
+ const level=(face:typeof first)=>face.surface==='plane'&&face.normal.every((v,i)=>Math.abs(v-first.normal[i])<1e-9)&&Math.abs(face.normal.reduce((sum,v,i)=>sum+v*(face.point[i]-first.point[i]),0))<1e-6;
+ if(first.surface!=='plane'||!rest.every(level))throw new ExactKernelError('invalid-input',t('The face that keeps its size must be flat.'));
+ return {origin:first.point,normal:first.normal.map(v=>-v) as [number,number,number]};
+}
+type KernelEdges=Parameters<ExactKernel['fillet']>[2];
+function applyExactFeature(k:ExactKernel,doc:CadDocument,source:ExactSolid,feature:EvaluatedExactFeature,edges:KernelEdges):ExactSolid{
+ const {operation,size}=feature,indices=(choices:readonly ExactFaceChoice[])=>({faceIndices:featureFaces(k,doc,source,choices)});
+ if(operation==='fillet')return k.fillet(source,size,edges);
+ if(operation==='chamfer'){
+  if(!feature.measuredOn)return k.chamfer(source,size,edges);
+  const reference=indices(feature.measuredOn);
+  return k.chamfer(source,size,edges,feature.angle!==undefined?{angle:feature.angle,reference}:{distance2:feature.distance2!,reference});
+ }
+ if(operation==='shell'){
+  const {openFaces=[],direction,corners}=feature,options={...(direction?{direction}:{}),...(corners?{corners}:{})};
+  // Open faces by normal go to the kernel as they are (as before version 60).
+  if(openFaces.every((face):face is ExactFaceSelector=>'faceNormal' in face))return k.shell(source,size,openFaces,options);
+  return k.shell(source,size,indices(openFaces),options);
+ }
+ return k.draft(source,indices(feature.faces!),size,neutralPlane(k,doc,source,feature.neutral!));
+}
+
 function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:Map<string,ExactSolid>,limits?:ExactFeatureLimits,named=false,breps?:BrepCache,notes:FaceNotes=faceNotes()):ExactSolid{
  const key=named?'named:'+id:id;
  const cached=cache.get(key);if(cached)return cached;
@@ -255,13 +302,11 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     // Edge references need face names on the source (only then are faces named: documents
     // without them lower exactly as before).
     const feature=evaluateExactFeature(node,doc),references=isEdgeReferences(feature.edges)?feature.edges.references:undefined;
-    const source=lowerNode(k,doc,node.source,bodyId,cache,limits,named||!!references,breps,notes);
+    const source=lowerNode(k,doc,node.source,bodyId,cache,limits,named||!!references||exactFeatureFaceNames(feature).length>0,breps,notes);
     const edges=references?{edgeIndices:featureEdges(k,doc,node,source,references,notes)}:feature.edges as 'all'|{faceNormal:Vec3;outermost?:true}|undefined;
     // Refuse a job that is too large for this host before the kernel runs it (see limits.ts).
     if(limits)checkExactFeatureCost(source,feature.operation,edges,limits);
-    solid=feature.operation==='fillet'?k.fillet(source,feature.size,edges)
-     :feature.operation==='chamfer'?k.chamfer(source,feature.size,edges)
-     :k.shell(source,feature.size,feature.openFaces);
+    solid=applyExactFeature(k,doc,source,feature,edges);
     break;
    }
    case 'exact-body':

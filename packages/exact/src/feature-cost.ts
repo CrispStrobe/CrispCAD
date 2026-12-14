@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Pre-flight for exact features: count what a fillet, chamfer or shell would touch on its source
+// Pre-flight for exact features: count what a fillet, chamfer, shell or draft would touch on its source
 // solid and refuse it before the kernel runs when that exceeds the host's limits (limits.ts).
 import {t} from '@brickwright/cad-core';
 import type {ExactFeatureOperation,ExactFaceSelector} from '@brickwright/cad-core';
@@ -55,11 +55,11 @@ export function exactFeatureCost(source:ExactSolid,operation:ExactFeatureOperati
  if(!part)return undefined;
  const faces=[...part.faces()];
  let selected:Iterable<SmEdge>;
- if(operation!=='shell'&&edges!=='all'&&'edgeIndices' in edges){
+ if(operation!=='shell'&&operation!=='draft'&&edges!=='all'&&'edgeIndices' in edges){
   if(!part.edges)return undefined;
   const all=[...part.edges()];
   selected=edges.edgeIndices.map(i=>all[i]).filter(Boolean);
- }else if(operation!=='shell'&&edges!=='all'){
+ }else if(operation!=='shell'&&operation!=='draft'&&edges!=='all'){
   const face=selectedFace(faces,edges as ExactFaceSelector);
   // No (unique) face: the kernel refuses the selector itself, with its own message.
   if(!face)return {edges:0,curvedEdges:0,faces:faces.length,weightedEdges:0};
@@ -86,6 +86,9 @@ export function checkExactFeatureCost(source:ExactSolid,operation:ExactFeatureOp
  if(operation==='shell'){
   if(cost.faces>limits.maxShellFaces)
    throw new ExactKernelError('unsupported',t`Shelling a body with ${cost.faces} faces is too much for the exact kernel on this device, which allows ${limits.maxShellFaces}. Shell a simpler body, or add the holes after shelling.`);
+ }else if(operation==='draft'){
+  // A draft rebuilds every face that meets a tilted one: the shell's limit on faces holds for it too.
+  if(cost.faces>limits.maxShellFaces)throw new ExactKernelError('unsupported',t`Drafting a body with ${cost.faces} faces is too much for the exact kernel on this device, which allows ${limits.maxShellFaces}. Draft a simpler body, or add the details after the draft. The model was not changed.`);
  }else if(cost.weightedEdges>limits.maxFeatureEdges){
   const curved=Math.floor(limits.maxFeatureEdges/CURVED_EDGE_WEIGHT),straight=limits.maxFeatureEdges;
   throw new ExactKernelError('unsupported',operation==='fillet'

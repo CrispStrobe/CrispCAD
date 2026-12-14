@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -337,4 +337,12 @@ try {
  const v59 = await roundTrip(provenance, 59);
  assert.deepEqual(v59.drawings, provenance.state.document.drawings);
  console.log('PASS: document version 59 (faces named after what made them) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+ // Document version 60: a draft with faces by name and by normal, and a chamfer with two legs.
+ const drafted = createCadSession(), draftBox = drafted.add({ kind: 'box', size: [40, 30, 20] });
+ const [draftNode] = drafted.addExactFeatures([{ source: draftBox, settings: { operation: 'draft', size: 3, faces: [{ face: `${draftBox}:f1` }, { faceNormal: [0, 1, 0], outermost: true }], neutral: { origin: [0, 0, -10], normal: [0, 0, 1] } } }]);
+ drafted.addExactFeatures([{ source: draftNode, settings: { operation: 'chamfer', size: 1, edges: { faceNormal: [0, 0, 1], outermost: true }, distance2: 2, measuredOn: [{ faceNormal: [0, 0, 1], outermost: true }] } }]);
+ assert.equal(EXACT_DRAFT_DOCUMENT_VERSION, 60);
+ const v60 = await roundTrip(drafted, 60);
+ assert.deepEqual(v60.nodes, drafted.state.document.nodes);
+ console.log('PASS: document version 60 (an exact draft with faces by name, a chamfer with two legs) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }

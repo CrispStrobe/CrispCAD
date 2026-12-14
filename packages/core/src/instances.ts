@@ -18,7 +18,7 @@ import {t} from './i18n.js';
 import type {CadDocument,SolidNode,Transform,Vec3} from './document.js';
 import {eulerFromMatrix,rotationMatrix} from './fasteners.js';
 import {isSketchFeature} from './features.js';
-import {isEdgeReferences,mapEdgeReferenceIds} from './exact-edge-references.js';
+import {mapExactFeatureIds} from './exact-feature.js';
 
 export const INSTANCE_DOCUMENT_VERSION=51;
 /** A placement of a top-level body's construction (see the module header). */
@@ -102,7 +102,7 @@ export function materializeInstance(d:CadDocument,id:string,from:CadDocument,mak
   const n=structuredClone(from.nodes[key]) as SolidNode;n.id=next;
   if(n.kind==='boolean')n.inputs=n.inputs.map(copy);
   if(n.kind==='mirror'||n.kind==='split'||n.kind==='pattern'||n.kind==='exact-feature')n.source=copy(n.source);
-  if(n.kind==='exact-feature'&&isEdgeReferences(n.edges))n.edges=mapEdgeReferenceIds(n.edges,old=>map.get(old));
+  if(n.kind==='exact-feature')Object.assign(n,mapExactFeatureIds(n,old=>map.get(old)));
   if(isSketchFeature(n)){
    let sketchId=sketches.get(n.sketchId);
    if(!sketchId){sketchId=makeId();sketches.set(n.sketchId,sketchId);const sketch=structuredClone(from.sketches![n.sketchId]);sketch.id=sketchId;sketch.profile.id=makeId();delete sketch.artworkSourceId;delete sketch.artworkProfile;(d.sketches??={})[sketchId]=sketch;}

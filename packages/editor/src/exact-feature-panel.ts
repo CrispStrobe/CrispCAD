@@ -6,7 +6,7 @@
 // tap-to-pick drawing (edge-picker.ts); "Pick in the 3D view" sets the dialog aside and lets the
 // same edges be tapped on the model itself (viewport-edge-pick.ts). Both toggle one choice.
 import {commandNumber,constructionInputs,editExactFeatureWithKernel,formatEdgeReference,isEdgeReferences,localToWorldPoint,parseExactFeatureCommand,parseFaceNormal,runExactFeatureCommand,t,isOldEdgeReference} from '@brickwright/cad-core';
-import type {CadDocument,CadSession,ExactBodyEdge,ExactCommandHost,ExactEdgeReference,ExactFaceSelector,ExactFeatureOperation,Vec3} from '@brickwright/cad-core';
+import type {CadDocument,CadSession,ExactBodyEdge,ExactCommandHost,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactFeatureOperation,Vec3} from '@brickwright/cad-core';
 import {operationField} from './body-operation-panel.js';
 import {createEdgePicker} from './edge-picker.js';
 
@@ -30,7 +30,7 @@ export function edgesInWorld(doc:CadDocument,id:string,edges:readonly ExactBodyE
  return edges.map(edge=>edge.points.map(point=>parents.reduce((p,node)=>localToWorldPoint(p,node.transform),[point[0],point[1],point[2]] as Vec3)));
 }
 
-const faceKey=(selector:ExactFaceSelector|undefined)=>selector&&!('faceNormal' in selector)?undefined:faces.find(face=>selector&&face.normal.every((v,i)=>Math.abs(v-selector.faceNormal[i])<1e-9))?.key;
+const faceKey=(selector:ExactFaceChoice|undefined)=>selector&&!('faceNormal' in selector)?undefined:faces.find(face=>selector&&face.normal.every((v,i)=>Math.abs(v-selector.faceNormal[i])<1e-9))?.key;
 
 export function mountExactFeaturePanel(parent:HTMLElement,session:CadSession,exact:()=>ExactCommandHost|undefined,afterApply:()=>Promise<unknown>,view?:EdgePickView){
  const dialog=document.createElement('dialog');

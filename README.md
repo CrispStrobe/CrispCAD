@@ -120,6 +120,7 @@ faces, on the same exact kernel. The result is stored with its exact tessellatio
 physics and printing keep using Manifold; STEP and exact measures rebuild it exactly. After an
 upstream edit the editor recomputes it as one attributed Undo step; `recompute exact` does it
 on request. Projects with exact features are document version 41; others keep their version.
+`draft` tilts faces for moulding, and shells can grow outward (document version 60).
 See [exact fillet, chamfer and shell](docs/TERMINAL-WORKSPACE.md#exact-fillet-chamfer-and-shell).
 
 **Ruled lofts.** CAD Script's `loft` builds ruled side surfaces between sections turned against

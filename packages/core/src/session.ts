@@ -34,7 +34,7 @@ import {hasOutlineRelations,positionRegionLoops,sketchOutlineProfiles} from './s
 import {solveRegionEdgeLengths} from './region-edge-lengths.js';
 import type { ParametricDesign } from './parameters.js';
 import {mergeFragmentParameters,selectionFragment,uniqueObjectName,offsetPositionExpression} from './fragments.js';
-import {carryExactFeatureKeys,exactFeatureKey} from './exact-feature.js';
+import {EXACT_DRAFT_DOCUMENT_VERSION,EXACT_FEATURE_SETTING_KEYS,carryExactFeatureKeys,exactFeatureKey,mapExactFeatureIds,needsExactDraftVersion} from './exact-feature.js';
 import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,checkEdgeReferences,documentUsesFaceProvenance,isEdgeReferences,mapEdgeReferenceIds} from './exact-edge-references.js';
 import type {ExactEdgeReferences} from './exact-edge-references.js';
 import {exactBodyNode} from './exact-body.js';
@@ -48,7 +48,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59){
+function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -94,13 +94,15 @@ const operationGuard=(kind:'mirror'|'pattern'|'exact-feature'|'split')=>kind==='
   joints:t('Detach this body’s joints before patterning'),
   tracers:t('Remove this body’s motion tracers before patterning')
 };
-const exactOperationName=(operation:ExactFeature['operation'],body:string)=>operation==='fillet'?t`Fillet of ${body}`:operation==='chamfer'?t`Chamfer of ${body}`:t`Shell of ${body}`;
+const exactOperationName=(operation:ExactFeature['operation'],body:string)=>operation==='fillet'?t`Fillet of ${body}`:operation==='chamfer'?t`Chamfer of ${body}`:operation==='shell'?t`Shell of ${body}`:t`Draft of ${body}`;
+/** The lowest document version that can hold these settings of an exact feature. */
+const exactFeatureVersion=(settings:ExactFeatureSettings)=>needsExactDraftVersion(settings)?EXACT_DRAFT_DOCUMENT_VERSION:isEdgeReferences(settings.edges)?EXACT_EDGE_REFERENCE_DOCUMENT_VERSION:41;
 function appendBodyOperation(doc:CadDocument,id:string,operation:MirrorFeature|PatternFeature|ExactFeature){
   const {kind,source}=operation,body=doc.nodes[source],index=doc.roots.indexOf(source),guard=operationGuard(kind);
   if(index<0||!body||body.reference)throw new Error(guard.selection);
   if(doc.joints?.some(j=>j.bodyA===source||j.bodyB===source))throw new Error(guard.joints);
   if(doc.tracers?.some(trace=>trace.bodyId===source))throw new Error(guard.tracers);
-  upgradeModelFeatures(doc,kind==='mirror'?13:kind==='pattern'?14:isEdgeReferences(operation.edges)?EXACT_EDGE_REFERENCE_DOCUMENT_VERSION:41);
+  upgradeModelFeatures(doc,kind==='mirror'?13:kind==='pattern'?14:exactFeatureVersion(operation));
   const material=body.physics;
   const name=kind==='mirror'?t`Mirror of ${body.name}`:kind==='pattern'?t`Pattern of ${body.name}`:exactOperationName(operation.operation,body.name);
   doc.nodes[id]={...operation,id,name:uniqueObjectName(name,new Set(doc.roots.map(key=>doc.nodes[key].name))),
@@ -124,9 +126,7 @@ function guardBodyOperationEdit(doc:CadDocument,id:string,kind:'mirror'|'pattern
   if(doc.tracers?.some(trace=>contains(trace.bodyId)))throw new Error(guard.tracers);
 }
 function exactSettings(settings:ExactFeatureSettings):ExactFeatureSettings{
-  return {operation:settings.operation,size:settings.size,
-    ...(settings.edges!==undefined?{edges:structuredClone(settings.edges)}:{}),
-    ...(settings.openFaces!==undefined?{openFaces:structuredClone(settings.openFaces)}:{})};
+  return Object.fromEntries(EXACT_FEATURE_SETTING_KEYS.filter(key=>settings[key]!==undefined).map(key=>[key,structuredClone(settings[key])])) as unknown as ExactFeatureSettings;
 }
 export interface SessionState { document: CadDocument; selection: readonly string[]; revision: number; canUndo: boolean; canRedo: boolean; label: string }
 const cloneNode = (node: SolidNode): SolidNode => ({ ...node,
@@ -216,7 +216,7 @@ function insertFragment(d:CadDocument,source:CadDocument,placeRoot:(root:SolidNo
         const sketches=new Map(Object.keys(source.sketches??{}).map(id=>[id,newId()]));
         for(const [id,sketch] of Object.entries(source.sketches??{})){d.sketches??={};const next=structuredClone(sketch);next.id=sketches.get(id)!;next.profile.id=newId();delete next.artworkSourceId;delete next.artworkProfile;d.sketches[next.id]=next;}
         const names=new Set(d.roots.map(id=>d.nodes[id].name));
-        for (const [id, original] of Object.entries(source.nodes)) { const node = cloneNode(original); if(source.version>=5&&node.provenance)node.provenance=node.provenance.map(ref=>provenanceIds.get(ref)!); node.id = ids.get(id)!; if(isSketchFeature(node))node.sketchId=sketches.get(node.sketchId)!; if (node.kind === 'boolean') node.inputs = node.inputs.map(input => ids.get(input)!); if(node.kind==='mirror'||node.kind==='split'||node.kind==='pattern'||node.kind==='exact-feature'||node.kind==='instance')node.source=ids.get(node.source)!; if(node.kind==='exact-feature'&&isEdgeReferences(node.edges))node.edges=mapEdgeReferenceIds(node.edges,key=>ids.get(key)); if (source.roots.includes(id)) placeRoot(node); d.nodes[node.id] = node; }
+        for (const [id, original] of Object.entries(source.nodes)) { const node = cloneNode(original); if(source.version>=5&&node.provenance)node.provenance=node.provenance.map(ref=>provenanceIds.get(ref)!); node.id = ids.get(id)!; if(isSketchFeature(node))node.sketchId=sketches.get(node.sketchId)!; if (node.kind === 'boolean') node.inputs = node.inputs.map(input => ids.get(input)!); if(node.kind==='mirror'||node.kind==='split'||node.kind==='pattern'||node.kind==='exact-feature'||node.kind==='instance')node.source=ids.get(node.source)!; if(node.kind==='exact-feature')Object.assign(node,mapExactFeatureIds(node,key=>ids.get(key))); if (source.roots.includes(id)) placeRoot(node); d.nodes[node.id] = node; }
         if(!source.parametric)carryExactFeatureKeys(source,d,ids);
         const roots = source.roots.map(id => ids.get(id)!); d.roots.push(...roots);
         for(const id of roots){d.nodes[id].name=uniqueObjectName(d.nodes[id].name,names);names.add(d.nodes[id].name);}
@@ -754,7 +754,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         const connected=(key:string,seen=new Set<string>()):boolean=>{if(key===id)return true;if(seen.has(key))return false;seen.add(key);const n=d.nodes[key];return constructionInputs(n).some(child=>connected(child,seen));};
         if(d.joints?.some(j=>connected(j.bodyA)||connected(j.bodyB)))throw new Error(t('Detach joints before regenerating their bodies'));
         const map=new Map(Object.keys(source.nodes).map(key=>[key,key===source.roots[0]?id:newId()]));
-        for(const [key,node] of Object.entries(source.nodes)){const next=cloneNode(node);next.id=map.get(key)!;if(next.kind==='boolean')next.inputs=next.inputs.map(input=>map.get(input)!);if(next.kind==='mirror'||next.kind==='split'||next.kind==='pattern'||next.kind==='exact-feature')next.source=map.get(next.source)!;if(next.kind==='exact-feature'&&isEdgeReferences(next.edges))next.edges=mapEdgeReferenceIds(next.edges,key=>map.get(key));d.nodes[next.id]=next;}
+        for(const [key,node] of Object.entries(source.nodes)){const next=cloneNode(node);next.id=map.get(key)!;if(next.kind==='boolean')next.inputs=next.inputs.map(input=>map.get(input)!);if(next.kind==='mirror'||next.kind==='split'||next.kind==='pattern'||next.kind==='exact-feature')next.source=map.get(next.source)!;if(next.kind==='exact-feature')Object.assign(next,mapExactFeatureIds(next,key=>map.get(key)));d.nodes[next.id]=next;}
         const retained=d.version>=5?[...new Set([...descendants].flatMap(key=>document.nodes[key]?.provenance??[]))]:[];
         if(d.version<5&&Object.hasOwn(previous,'provenance'))d.nodes[id].provenance=structuredClone(previous.provenance);
         const next=d.nodes[id];if(retained.length)next.provenance=retained;next.name=previous.name;next.color=previous.color;if(previous.role)next.role=previous.role;next.transform=structuredClone(previous.transform);if(options.resetScale)next.transform.scale=[1,1,1];
@@ -918,13 +918,13 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         node.pattern=structuredClone(settings);
       });
     },
-    /** Exact fillet, chamfer or shell of top-level bodies, in one Undo step (document version 41).
+    /** Exact fillet, chamfer, shell or draft of top-level bodies, in one Undo step (document version 41).
      * A `display` mesh is accepted only inside `withKernel` and only for the current model. */
     addExactFeatures(entries:readonly {source:string;settings:ExactFeatureSettings;id?:string;display?:ExactFeatureDisplay}[]):string[]{
       if(!entries.length)throw new Error(t('Select a top-level body for the exact feature'));
       const ids=entries.map(entry=>entry.id??newId()),operations=new Set(entries.map(entry=>entry.settings.operation));
       const op=operations.size===1?entries[0].settings.operation:undefined;
-      commit(op==='fillet'?'Fillet body':op==='chamfer'?'Chamfer body':op==='shell'?'Shell body':'Add exact features',d=>{
+      commit(op==='fillet'?'Fillet body':op==='chamfer'?'Chamfer body':op==='shell'?'Shell body':op==='draft'?'Draft body':'Add exact features',d=>{
         entries.forEach((entry,i)=>{
           if(Object.hasOwn(d.nodes,ids[i]))throw new Error(t('Object identity already exists'));
           appendBodyOperation(d,ids[i],{kind:'exact-feature',featureVersion:1,source:entry.source,...exactSettings(entry.settings)});
@@ -940,9 +940,9 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         const node=d.nodes[id];
         if(node?.kind!=='exact-feature')throw new Error(t('Select an exact feature'));
         guardBodyOperationEdit(d,id,node.kind);
-        if(isEdgeReferences(settings.edges))upgradeModelFeatures(d,EXACT_EDGE_REFERENCE_DOCUMENT_VERSION);
-        const {display:_old,edges:_edges,openFaces:_faces,...rest}=node;
-        d.nodes[id]={...rest,...exactSettings(settings)} as SolidNode;
+        upgradeModelFeatures(d,exactFeatureVersion(settings));
+        const rest:Record<string,unknown>={...node};delete rest.display;for(const key of EXACT_FEATURE_SETTING_KEYS)delete rest[key];
+        d.nodes[id]={...rest,...exactSettings(settings)} as unknown as SolidNode;
         if(display)attachExactDisplay(d,id,display);
       });
     },
@@ -1066,7 +1066,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       if('program' in patch)throw new Error(t('Use updateCode to edit a code program'));
       if('generator' in patch)throw new Error(t('Use shape regeneration to change generator inputs'));
       if(d.nodes[id].kind==='exact-body'&&['brep','display','measures','origin','bodyVersion'].some(key=>key in patch))throw new Error(t('An imported exact body keeps its B-rep; import the STEP file again to replace it'));
-      if(d.nodes[id].kind==='exact-feature'&&['display','source','operation','size','edges','openFaces','featureVersion'].some(key=>key in patch))throw new Error(t('Edit an exact feature with Edit exact feature, or recompute it with the exact kernel'));
+      if(d.nodes[id].kind==='exact-feature'&&['display','source','featureVersion',...EXACT_FEATURE_SETTING_KEYS].some(key=>key in patch))throw new Error(t('Edit an exact feature with Edit exact feature, or recompute it with the exact kernel'));
       // Kind and identity cannot be changed by inspector edits.
       if ((patch.id && patch.id !== id) || (patch.kind && patch.kind !== d.nodes[id].kind)) throw new Error(t('Cannot change object identity or kind'));
       const next = constrainCubeEdit(d.nodes[id],{ ...d.nodes[id], ...structuredClone(patch) } as SolidNode);
@@ -1108,7 +1108,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
           const next = newId(); map.set(id, next); const n = cloneNode(d.nodes[id]); n.id = next;
           if (n.kind === 'boolean') n.inputs = n.inputs.map(copy);
           if(n.kind==='mirror'||n.kind==='split'||n.kind==='pattern'||n.kind==='exact-feature')n.source=copy(n.source);
-          if(n.kind==='exact-feature'&&isEdgeReferences(n.edges))n.edges=mapEdgeReferenceIds(n.edges,key=>map.get(key));
+          if(n.kind==='exact-feature')Object.assign(n,mapExactFeatureIds(n,key=>map.get(key)));
           if(isSketchFeature(n)){let sketchId=copiedSketches.get(n.sketchId);if(!sketchId){sketchId=newId();copiedSketches.set(n.sketchId,sketchId);const sketch=structuredClone(d.sketches![n.sketchId]);sketch.id=sketchId;sketch.profile.id=newId();delete sketch.artworkSourceId;delete sketch.artworkProfile;d.sketches![sketchId]=sketch;}n.sketchId=sketchId;}
           d.nodes[next] = n; return next;
         };

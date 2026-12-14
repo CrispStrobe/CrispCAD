@@ -9,10 +9,10 @@ or copied, and they add no dependency (see docs/IGES-IMPORT.md).
 
 Runtime dependencies:
 - `@brickwright/cad-core` 0.1.0 (this repository, BSD-3-Clause).
-- `@crispcad/exact-kernel` 0.1.13 from the CrispCAD kernel lab
-  (https://github.com/CrispStrobe/crispcad-kernel-lab, release `exact-kernel-v0.1.13`,
-  tarball `crispcad-exact-kernel-0.1.13.tgz`, SHA-256
-  697fcc5e4ad8117d60ed9de91b9baa9c3bb63e260141a82581362ff5a0c7bf1e), declared
+- `@crispcad/exact-kernel` 0.1.14 from the CrispCAD kernel lab
+  (https://github.com/CrispStrobe/crispcad-kernel-lab, release `exact-kernel-v0.1.14`,
+  tarball `crispcad-exact-kernel-0.1.14.tgz`, SHA-256
+  e2e521e3e6301b3488cb623d4a6de1fb83919eda63e79e57c26da32563d1405f), declared
   `MIT AND Apache-2.0`, copyright CrispCAD contributors. It has no runtime dependencies.
   Its `dist/` prebundles:
   - smlibwasm 0.6.2 (`@classcad/smlibwasm`), MIT, copyright 2026 AWV Informatik AG,

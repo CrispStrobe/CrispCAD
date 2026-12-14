@@ -226,9 +226,9 @@ export function resolveEdgeReferences(topology:EdgeNamingTopology,references:rea
 
 const idPart=new RegExp(`(^|/)(${ID})(?=[#:])`,'g');
 /** Rewrite the node ids inside face names (paste, duplicate, regenerate). Unknown ids stay. */
+export const mapFaceNameIds=(name:string,map:(id:string)=>string|undefined):string=>name.replace(idPart,(_,lead:string,id:string)=>lead+(map(id)??id));
 export function mapEdgeReferenceIds(references:ExactEdgeReferences,map:(id:string)=>string|undefined):ExactEdgeReferences{
- const face=(name:string)=>name.replace(idPart,(_,lead:string,id:string)=>lead+(map(id)??id));
- return checkEdgeReferences({references:references.references.map(ref=>({...ref,faces:ref.faces.map(face)}))});
+ return checkEdgeReferences({references:references.references.map(ref=>({...ref,faces:ref.faces.map(face=>mapFaceNameIds(face,map))}))});
 }
 /** The node ids a face name mentions (leaf last). */
 export const exactFaceNameIds=(name:string):string[]=>[...name.matchAll(idPart)].map(match=>match[2]);

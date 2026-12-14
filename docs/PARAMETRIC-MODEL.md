@@ -123,15 +123,24 @@ interface ExactFaceSelector { faceNormal: [number, number, number]; outermost?: 
 // Version 44. Face names: `<leaf node id>:f<k>`, since version 59 also `<leaf node id>:g<token>` (below),
 // prefixed `<pattern id>#<copy>/` per pattern copy.
 interface ExactEdgeReference { faces: [string, string]; index?: number; of?: number; ends?: string /* 59 */ }
+// Version 60: a face by its name stands for every piece a later cut made of it.
+type ExactFaceChoice = ExactFaceSelector | { face: string };
 interface ExactFeature {
   kind: 'exact-feature';
   featureVersion: 1;
   source: string;                       // the body it rounds, bevels or hollows
-  operation: 'fillet' | 'chamfer' | 'shell';
-  size: FeatureScalar;                  // radius, distance or wall thickness (mm)
+  operation: 'fillet' | 'chamfer' | 'shell' | 'draft' /* 60 */;
+  size: FeatureScalar;                  // radius, distance or wall thickness (mm), draft angle (degrees)
   edges?: 'all' | ExactFaceSelector     // fillet and chamfer only
     | { references: ExactEdgeReference[] };  // version 44: chosen edges
-  openFaces?: ExactFaceSelector[];      // shell only: 1–6 removed faces
+  openFaces?: ExactFaceChoice[];        // shell only: 1–6 removed faces; none (60): a closed shell
+  direction?: 'outward';                // 60, shell: walls around the source, which stays as the cavity
+  corners?: 'round' | 'sharp';          // 60, shell: the new side where faces grow apart (default: the kernel's choice)
+  distance2?: FeatureScalar;            // 60, chamfer: the other leg, or
+  angle?: FeatureScalar;                //   the angle between the bevel and the measuredOn faces
+  measuredOn?: ExactFaceChoice[];       //   the faces `size` is measured on (every edge lies on one)
+  faces?: ExactFaceChoice[];            // 60, draft: 1–64 faces to tilt
+  neutral?: ExactFaceChoice | { origin: Vec3; normal: Vec3 };  // 60, draft: where they keep their size
   display?: { sourceKey: string; positions: number[]; indices: number[] };
   // Normal SolidNode identity, name, color, transform and physics also apply.
 }
@@ -182,6 +191,13 @@ interface ExactFeature {
   The proof is taken from the document, or from the last state in this session before the edit. Recomputing, solving or
   confirming stores the new names. Without proof, features and mates are refused, and dimensions, datums and tolerances are
   drawn with a warning until confirmed (`drawing dimension … confirm`, `datum confirm`, `tolerance confirm`, or Keep).
+- **Version 60 (2026-12-14) adds drafts**, faces chosen by name, chamfers with two different legs, and outward or
+  closed shells. `checkDocument` accepts these fields only in version 60 documents; a document reaches 60 only when
+  such a feature is added or edited in, and Undo returns to the earlier version. Features without them keep their version
+  and are lowered as before. A draft turns each face about the line where it meets the neutral plane. A positive
+  angle makes the body narrower away from the neutral face (or along the normal of a plane). A face that ran smoothly into a
+  tilted one has to be tilted with it. A named face that is gone, a normal that several faces or none share, and a
+  neutral face that is not flat are errors that name the face; no other face is taken. Builds that predate 60 refuse such a document.
 - `display` is a cache: the exact result tessellated at 0.01 mm / 10°, bounded like a `mesh`
   node (750 000 coordinates, 1 500 000 indices). `sourceKey` is `exactFeatureKey(doc, id)`, a
   signature of the settings, the source subtree's geometry (ignoring IDs, names, colours,

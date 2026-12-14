@@ -339,7 +339,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
  }
  /** The axis-aligned box of a converted part, only when every side is certain. */
  function certainBounds(s:Shape,what:string):{min:number[];max:number[]}{
-  if(KCAD_FEATURE.test(s.source))return unsupported(`${what} after a fillet, chamfer or shell`);
+  if(KCAD_FEATURE.test(s.source))return unsupported(`${what} after a fillet, chamfer, shell or draft`);
   let tree;try{tree=compileCode({version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:programSource(s.source)}).shape;}catch{return unsupported(`${what} of a part over the CAD Script limits`);}
   const b=shapeBoundsBySide(tree);if([...b.min,...b.max].some(v=>v===undefined))return unsupported(`${what} of a cut or intersected solid whose bounds are not certain`);
   return {min:b.min as number[],max:b.max as number[]};
@@ -387,11 +387,16 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
   return {...positions(o),...(along===undefined?{}:{parallel:direction(along,`${what} edges along`)}),...(across===undefined?{}:{perpendicular:direction(across,`${what} edges across`)}),...(bulges===undefined?{}:{convex:bulges}),
    ...(curve?{curve}:{}),...optional(o,'tolerance'),...optional(o,'angleTolerance'),...(within?{within}:{}),...(o.ofFace===undefined?{}:{ofFace:faceQuery(o.ofFace,what)})};
  }
- /** A fillet, chamfer or shell: noted, and named in the expression where its result goes. */
- function feature(self:Shape,operation:'fillet'|'chamfer'|'shell',args:Value[]):Shape{
+ /** A fillet, chamfer, shell or draft: noted, and named in the expression where its result goes. */
+ function feature(self:Shape,operation:'fillet'|'chamfer'|'shell'|'draft',args:Value[]):Shape{
   const what=`shape.${operation}`,line=source.slice(0,location).split('\n').length;
   const size=(v:Value)=>{const n=number(v);if(!(n>=.01&&n<=10000))fail(t('Fillet and chamfer sizes must be between 0.01 and 10000 mm'));return n;};
-  if(operation==='shell'){
+  if(operation==='draft'){
+   const o=optionsOf(args[1],['face','neutralPlane','pullDir'],what),angle=number(args[0]);
+   if(!(Math.abs(angle)>=.01&&Math.abs(angle)<=89))fail(t('The draft angle must be between 0.01 and 89 degrees, or negative to tilt the other way'));
+   if(o.face===undefined)return unsupported(`${what} without a face`);
+   features.push({operation,source:self.source,line,draft:{angle,faces:(Array.isArray(o.face)?o.face:[o.face]).map(f=>faceQuery(f,what)),...(o.neutralPlane===undefined?{}:{neutral:faceQuery(o.neutralPlane,what)}),...(o.pullDir===undefined?{}:{pull:direction(o.pullDir,`${what} pull direction`)})}});
+  }else if(operation==='shell'){
    const o=optionsOf(args[1],['face','direction'],what);if(o.direction!==undefined&&o.direction!=='inward')return unsupported(`${what} outward`);
    if(o.face===undefined)return unsupported(`${what} without an open face`);
    features.push({operation,source:self.source,wall:size(args[0]),open:(Array.isArray(o.face)?o.face:[o.face]).map(f=>faceQuery(f,what)),line});
@@ -404,7 +409,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
   }
   if(features.length>64)fail(t('kernelCAD array limit exceeded'),undefined,'resource-limit');
   // Faces keep their middle only when every side is treated alike; holes placed on them afterwards need that.
-  const groups=features.at(-1)!.groups,alike=operation!=='shell'&&groups?.length===1&&('all' in groups[0].edges||Object.keys(groups[0].edges).every(k=>['parallel','convex','tolerance','angleTolerance'].includes(k)));
+  const groups=features.at(-1)!.groups,alike=operation!=='shell'&&operation!=='draft'&&groups?.length===1&&('all' in groups[0].edges||Object.keys(groups[0].edges).every(k=>['parallel','convex','tolerance','angleTolerance'].includes(k)));
   return shape(kcadFeatureName(features.length-1),self.color,undefined,alike?self.frame:undefined);
  }
  function call(fn:Value,args:Value[]):Value{
@@ -641,7 +646,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
       const body=`extrudeProfile(${fmt(depth+(pad?.01:1))}, ${profile(s)})`,tool=`move(${vec(c)}, ${outward(n,sign,`move(${vec([0,0,pad?-.01:-depth])}, ${body})`)})`;
       if(pad)return shape(`union(${[...(self.op?.kind==='union'?self.op.items:[self.source]),tool].join(', ')})`,self.color);
       const items=[...(self.op?.kind==='subtract'?self.op.items:[self.source]),tool];return shape(`subtract(${items.join(', ')})`,self.color,{kind:'subtract',items},frame);}
-     case 'Shape.fillet':case 'Shape.chamfer':case 'Shape.shell':if(!use.features)return unsupported(path.replace('Shape.','shape.'));return feature(self,path.slice(6) as 'fillet',args);
+     case 'Shape.fillet':case 'Shape.chamfer':case 'Shape.shell':case 'Shape.draft':if(!use.features)return unsupported(path.replace('Shape.','shape.'));return feature(self,path.slice(6) as 'fillet',args);
      case 'Shape.finish':{const o=plain(args[1])?args[1]:record();warnings.add(t`Ignored kernelCAD metadata ${path.slice(6)}()`);return typeof o.color==='string'?shape(self.source,o.color,self.op,self.frame):self;}
      case 'Shape.mirror':return shape(`union(${self.source}, ${reflected(self,mirrorPlane(args[0],'mirror'))})`,self.color);
      case 'Shape.reflect':return shape(reflected(self,mirrorPlane(args[0],'reflect')),self.color);
@@ -664,7 +669,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
       // Evaluated at conversion time from the converted part: exact bounds of the modelled solid
       // (true circles, cylinders and spheres), which is what { exact: true } asks for.
       const o=optionsOf(args[0],['exact'],'boundingBox');if(o.exact!==true)return unsupported('shape.boundingBox without { exact: true } (padded kernel bounds)');
-      if(KCAD_FEATURE.test(self.source))return unsupported('shape.boundingBox after a fillet, chamfer or shell');
+      if(KCAD_FEATURE.test(self.source))return unsupported('shape.boundingBox after a fillet, chamfer, shell or draft');
       let tree;try{tree=compileCode({version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:programSource(self.source)}).shape;}catch{return unsupported('shape.boundingBox of a part over the CAD Script limits');}
       // A side that is not guaranteed (a cutter reaching it, an intersection) becomes a marker that
       // refuses conversion only when the script actually reads it.

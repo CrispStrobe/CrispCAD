@@ -36,7 +36,7 @@ export const messages:Record<string,string>={
  'Exact edges ({0}):':'Exakte Kanten ({0}):',
  'Fillet or chamfer chosen edges with: fillet <radius> "name" edges <number> ...':'Gewählte Kanten verrunden oder fasen mit: fillet <Radius> "Name" edges <Nummer> ...',
  'Usage: fillet <radius> [all|"name"|id ...] [--face <normal>], or fillet <radius> "name" edges <number|reference> ....':'Verwendung: fillet <Radius> [all|"Name"|ID ...] [--face <Normale>] oder fillet <Radius> "Name" edges <Nummer|Verweis> ....',
- 'Usage: chamfer <distance> [all|"name"|id ...] [--face <normal>], or chamfer <distance> "name" edges <number|reference> ....':'Verwendung: chamfer <Abstand> [all|"Name"|ID ...] [--face <Normale>] oder chamfer <Abstand> "Name" edges <Nummer|Verweis> ....',
+ 'Usage: chamfer <distance> [all|"name"|id ...] [--face <normal>] [--distance2 <mm>|--angle <degrees> --on <normal>], or chamfer <distance> "name" edges <number|reference> ....':'Verwendung: chamfer <Abstand> [all|"Name"|ID ...] [--face <Normale>] [--distance2 <mm>|--angle <Grad> --on <Normale>] oder chamfer <Abstand> "Name" edges <Nummer|Verweis> ....',
  'Edge numbers start at 1: {0}':'Kantennummern beginnen bei 1: {0}',
  'Choose edges or a face, not both.':'Wähle Kanten oder eine Fläche, nicht beides.',
  'Choose the edges of one body at a time.':'Wähle die Kanten jeweils eines Körpers.',
