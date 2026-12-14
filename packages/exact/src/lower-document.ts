@@ -19,6 +19,8 @@ import {createBrepCache} from './step-import.js';
 import {applySheetMetal,keepSheetPart,moveSheetPart} from './sheet-metal.js';
 import type {BrepCache} from './step-import.js';
 import type {ExactLimits} from './limits.js';
+import {checkedKernel,loweringChecks} from './cross-check.js';
+import type {LoweringChecks} from './cross-check.js';
 
 /** The pre-flight part of ExactLimits: what one exact feature may touch. */
 export type ExactFeatureLimits=Pick<ExactLimits,'maxFeatureEdges'|'maxShellFaces'>&Partial<Pick<ExactLimits,'maxStepImportBytes'>>;
@@ -217,7 +219,7 @@ function applyExactFeature(k:ExactKernel,doc:CadDocument,source:ExactSolid,featu
  return k.draft(source,indices(feature.faces!),size,neutralPlane(k,doc,source,feature.neutral!));
 }
 
-function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:Map<string,ExactSolid>,limits?:ExactFeatureLimits,named=false,breps?:BrepCache,notes:FaceNotes=faceNotes()):ExactSolid{
+function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:Map<string,ExactSolid>,limits?:ExactFeatureLimits,named=false,breps?:BrepCache,notes:FaceNotes=faceNotes(),checks?:LoweringChecks):ExactSolid{
  const key=named?'named:'+id:id;
  const cached=cache.get(key);if(cached)return cached;
  const node=doc.nodes[id] as SolidNode;
@@ -259,7 +261,7 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
    case 'mirror':{
     const {axis,offset}=evaluateMirror(node,doc),normal:[number,number,number]=[0,0,0];
     normal[axis]=1;
-    const source=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes);
+    const source=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes,checks);
     solid=k.mirror(source,normal);
     if(offset){const position:[number,number,number]=[0,0,0];position[axis]=2*offset;solid=k.translate(solid,position);}
     const turn=(v:Vec3)=>v.map((c,i)=>i===axis?-c:c) as Vec3;
@@ -268,7 +270,7 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
    }
    case 'split':{
     // The exact kernel cuts the B-rep: the cut face is an exact plane, the others keep their surfaces.
-    const {normal,offset}=evaluateSplit(node,doc),source=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes);
+    const {normal,offset}=evaluateSplit(node,doc),source=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes,checks);
     const empty=()=>new ExactKernelError('invalid-input',node.side==='positive'?t('Nothing of the body lies on the + side of the split plane'):t('Nothing of the body lies on the − side of the split plane'));
     let parts:[ExactSolid,ExactSolid];
     // The kernel refuses a plane that leaves one side empty; that is this node's error, in our words.
@@ -279,7 +281,7 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     break;
    }
    case 'pattern':{
-    const pattern=evaluatePattern(node,doc),source=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes),copies=[source];
+    const pattern=evaluatePattern(node,doc),source=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes,checks),copies=[source];
     if(pattern.mode==='linear'){
      for(let i=1;i<pattern.count;i++){const delta:[number,number,number]=[0,0,0];delta[pattern.axis]=i*pattern.spacing;copies.push(k.translate(source,delta));}
     }else{
@@ -294,7 +296,7 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
    }
    case 'boolean':{
     if(node.useHoleRoles||node.operation!=='subtract')notes.unsteady=true;
-    const operands=node.inputs.map(input=>lowerNode(k,doc,input,bodyId,cache,limits,named,breps,notes));
+    const operands=node.inputs.map(input=>lowerNode(k,doc,input,bodyId,cache,limits,named,breps,notes,checks));
     if(node.useHoleRoles){
      const solids=operands.filter((_,i)=>doc.nodes[node.inputs[i]].role!=='hole'),holes=operands.filter((_,i)=>doc.nodes[node.inputs[i]].role==='hole');
      if(!solids.length)unsupported('A combination of holes only has no solid to export.');
@@ -311,15 +313,18 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     // Edge references need face names on the source (only then are faces named: documents
     // without them lower exactly as before).
     const feature=evaluateExactFeature(node,doc),references=isEdgeReferences(feature.edges)?feature.edges.references:undefined;
-    const source=lowerNode(k,doc,node.source,bodyId,cache,limits,named||!!references||!!feature.sheet||exactFeatureFaceNames(feature).length>0,breps,notes);
+    const source=lowerNode(k,doc,node.source,bodyId,cache,limits,named||!!references||!!feature.sheet||exactFeatureFaceNames(feature).length>0,breps,notes,checks);
+    checks?.body(doc,node.source,source);
     if(feature.sheet){
      solid=applySheetMetal(k,doc,source,id,feature.sheet,{edges:()=>resolveFeatureEdges(k,doc,source,references!),faces:choices=>featureFaces(k,doc,source,choices),profile:sketch=>sketchProfile(k,sketch,doc)});
+     checks?.feature(doc,node,feature,source,solid,()=>displayTessellationOf(k,solid,node.name));
      break;
     }
     const edges=references?{edgeIndices:featureEdges(k,doc,node,source,references,notes)}:feature.edges as 'all'|{faceNormal:Vec3;outermost?:true}|undefined;
     // Refuse a job that is too large for this host before the kernel runs it (see limits.ts).
     if(limits)checkExactFeatureCost(source,feature.operation,edges,limits);
     solid=applyExactFeature(k,doc,source,feature,edges);
+    checks?.feature(doc,node,feature,source,solid,()=>displayTessellationOf(k,solid,node.name));
     if(named||references||exactFeatureFaceNames(feature).length)solid=nameFeatureFaces(k,solid,source,node.id,feature.operation,feature.size);
     if(isRounding(feature.operation))keepSheetPart(source,solid);
     break;
@@ -335,7 +340,7 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     let base=cache.get(localKey);
     if(!base){
      const local={...doc,nodes:{...doc.nodes,[source.id]:{...source,transform:{...identityTransform(),scale:[...source.transform.scale] as Vec3}}}};
-     base=lowerNode(k,local,source.id,bodyId,new Map(),limits,named,breps,notes);cache.set(localKey,base);
+     base=lowerNode(k,local,source.id,bodyId,new Map(),limits,named,breps,notes,checks);cache.set(localKey,base);
     }
     solid=base;break;
    }
@@ -367,11 +372,16 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
  cache.set(key,solid);return solid;
 }
 
+/** A node built and checked against the mesh kernel (cross-check.ts): the one way to an exact solid of a document. */
+function checkedNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,named:boolean,options:{limits?:ExactFeatureLimits;breps?:BrepCache;notes?:FaceNotes}):ExactSolid{
+ const checks=loweringChecks(k),solid=lowerNode(checkedKernel(k),doc,id,bodyId,new Map(),options.limits,named,options.breps,options.notes,checks);
+ checks?.body(doc,id,solid);return solid;
+}
 /** One top-level body as an exact solid, in world millimetres. Call inside `k.scope` (or dispose
  * the result); intermediate solids are owned by the caller's scope. */
 export function lowerDocumentBody(k:ExactKernel,doc:CadDocument,bodyId:string,options:{limits?:ExactFeatureLimits;breps?:BrepCache;named?:boolean;notes?:FaceNotes}={}):ExactSolid{
  if(!doc.roots.includes(bodyId))throw new ExactKernelError('invalid-input',`${bodyId} is not a top-level body.`);
- return lowerNode(k,doc,bodyId,bodyId,new Map(),options.limits,!!options.named,options.breps,options.notes);
+ return checkedNode(k,doc,bodyId,bodyId,!!options.named,options);
 }
 
 /** Any node as an exact solid in its parent's frame (its own transform applied). Call inside
@@ -381,5 +391,5 @@ export function lowerDocumentNode(k:ExactKernel,doc:CadDocument,id:string,option
  if(!node)throw new ExactKernelError('invalid-input',`${id} is not a node of this model.`);
  const source=options.local?{...doc,nodes:{...doc.nodes,[id]:{...node,transform:identityTransform()}}}:doc;
  const bodyId=doc.roots.find(root=>root===id)??id;
- return lowerNode(k,source,id,bodyId,new Map(),options.limits,options.named,options.breps,options.notes);
+ return checkedNode(k,source,id,bodyId,!!options.named,options);
 }

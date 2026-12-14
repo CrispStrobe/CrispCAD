@@ -21,6 +21,8 @@ import type {ExactSectionData} from '@brickwright/cad-core';
 import type {ExactStepImport} from './step-import.js';
 import {importIgesBodies,isIgesFileName} from './iges-import.js';
 import {stepFileEvidence} from './step-evidence.js';
+import {CrossCheckError,checkMeasured,checkedKernel,guardKernel,measuredBox} from './cross-check.js';
+import type {MeshSource} from './cross-check.js';
 import {STEP_ROUND_TRIP_TOLERANCE,sha256HexSync} from '@brickwright/cad-core';
 import type {BendReport,FlatPatternReport,FlatPatternRequest,StepEvidence} from '@brickwright/cad-core';
 import {flatPatternOf,sheetChain} from './sheet-metal.js';
@@ -44,6 +46,8 @@ export type {ExactFeatureResult} from './display.js';
 export type {ExactDiagnostic,ExactFeatureLimits} from './lower-document.js';
 export {EXACT_LIMITS_TABLET,EXACT_LIMITS_DESKTOP,EXACT_LIMITS_NONE,CURVED_EDGE_WEIGHT,resolveExactLimits,exactGuardSeconds,exactKernelOptions} from './limits.js';
 export type {ExactLimits} from './limits.js';
+export {guardKernel,isGuarded,compareWithMesh,checkedKernel,CrossCheckError} from './cross-check.js';
+export type {MeshSource,CrossCheck,CrossCheckFault} from './cross-check.js';
 export {exactFeatureCost,checkExactFeatureCost} from './feature-cost.js';
 export type {ExactFeatureCost} from './feature-cost.js';
 export {ExactKernelError} from '@crispcad/exact-kernel';
@@ -187,7 +191,9 @@ function faceOrder(topology:ExactTopology,notes:FaceNotes):ExactTopology['faces'
 /** A document title the kernel accepts as a STEP product name (it refuses control characters). */
 const stepName=(text:string)=>text.length>0&&text.length<=1000&&![...text].some(c=>c.charCodeAt(0)<32||c.charCodeAt(0)===127);
 
-export function createExactBackendFromKernel(kernel:ExactKernel,memoryCapBytes=(kernel as Partial<SmlibKernel>).maxMemoryBytes):ExactBackend{
+/** `mesh`: the mesh kernel every result is checked against (cross-check.ts). */
+export function createExactBackendFromKernel(kernel:ExactKernel,mesh:MeshSource,memoryCapBytes=(kernel as Partial<SmlibKernel>).maxMemoryBytes):ExactBackend{
+ guardKernel(kernel,mesh);
  const info:ExactKernelInfo=Object.freeze({...exactKernelIdentity,smlib:kernel.version,licence:kernel.licence});
  // Imported bodies' B-reps, read once and kept between requests (outside any request's scope).
  const breps=createBrepCache(kernel);
@@ -210,8 +216,9 @@ export function createExactBackendFromKernel(kernel:ExactKernel,memoryCapBytes=(
    return kernel.scope(()=>{
     const {doc,targets,solids}=lower(prepared,options);
     return {kernel:info,bodies:solids.map((solid,i)=>{
-     const box=kernel.bbox(solid),mass=kernel.massProperties(solid);
-     return {id:targets[i],name:doc.nodes[targets[i]].name,volume:kernel.volume(solid),area:kernel.area(solid),bounds:{min:[...box.min],max:[...box.max]},centroid:[...mass.centroid],solids:kernel.solidCount(solid)};
+     const box=measuredBox(kernel,solid),mass=kernel.massProperties(solid),volume=kernel.volume(solid);
+     if(reachable(doc,[targets[i]]).some(node=>node.kind==='exact-feature'))checkMeasured(kernel,doc.nodes[targets[i]].name,solid,volume);
+     return {id:targets[i],name:doc.nodes[targets[i]].name,volume,area:kernel.area(solid),bounds:{min:[...box.min],max:[...box.max]},centroid:[...mass.centroid],solids:kernel.solidCount(solid)};
     })};
    });
   },
@@ -361,7 +368,10 @@ export function createExactBackendFromKernel(kernel:ExactKernel,memoryCapBytes=(
   exportStep(input,ids,options){
    const prepared=prepare(input,ids);
    return kernel.scope(()=>{
-    const {doc,targets,solids}=lower(prepared,options);
+    const {doc,targets,solids}=(()=>{
+     try{return lower(prepared,options);}
+     catch(error){if(error instanceof CrossCheckError)throw new CrossCheckError(error.bodyName,error.finding,error.wayOut,t('STEP export was stopped; nothing was written.'));throw error;}
+    })();
     // Linked instances exported with their part (kernel 0.1.12): the file becomes an assembly, the
     // part written once and placed per occurrence. Parts are then separate products, so bodies
     // that touch (a screw in its plate) cannot merge and are not refused.
@@ -369,7 +379,7 @@ export function createExactBackendFromKernel(kernel:ExactKernel,memoryCapBytes=(
     if(solids.length>1&&!placements){
      // One STEP solid per body: a union may only collect bodies that stay apart.
      const expected=solids.reduce((sum,solid)=>sum+kernel.solidCount(solid),0);
-     const combined=kernel.union(solids[0],...solids.slice(1));
+     const combined=checkedKernel(kernel).union(solids[0],...solids.slice(1));
      if(kernel.solidCount(combined)!==expected){
       for(let i=0;i<solids.length;i++)for(let j=i+1;j<solids.length;j++){
        if(kernel.solidCount(kernel.union(solids[i],solids[j]))<kernel.solidCount(solids[i])+kernel.solidCount(solids[j]))
@@ -403,11 +413,15 @@ export function createExactBackendFromKernel(kernel:ExactKernel,memoryCapBytes=(
  * - `guardSeconds`: the kernel's guard for shell, offset and similar steps (default 20 s; 0: none).
  * Like the other options, they count only on the first call in a process or worker.
  */
-export type ExactBackendOptions=SmlibLoadOptions;
+export interface ExactBackendOptions extends SmlibLoadOptions {
+ /** The mesh kernel results are checked against (`createGeometryKernel`); by default one is loaded. */
+ readonly mesh?:MeshSource|Promise<MeshSource>;
+}
 let shared:Promise<ExactBackend>|undefined;
 /** Load SMLib once (per process or worker) and return the exact backend on it. */
 export function createExactBackend(options:ExactBackendOptions={}):Promise<ExactBackend>{
- shared??=createSmlibKernel(options).then(kernel=>createExactBackendFromKernel(kernel),error=>{shared=undefined;throw error;});
+ const {mesh,...load}=options;
+ shared??=Promise.all([createSmlibKernel(load),mesh??import('@brickwright/cad-geometry').then(module=>module.createGeometryKernel())]).then(([kernel,source])=>createExactBackendFromKernel(kernel,source),error=>{shared=undefined;throw error;});
  return shared;
 }
 

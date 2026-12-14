@@ -13,6 +13,7 @@ import type {ExactBody,ExactBodyData,ExactProgress,StepImportOccurrence,Transfor
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactSolid} from '@crispcad/exact-kernel';
 import {displayTessellation} from './display.js';
+import {checkImported} from './cross-check.js';
 
 export type ImportedExactBody={
  /** The body's name in the file, or the file's name with its index. */
@@ -93,7 +94,9 @@ export function storedBody(k:ExactKernel,solid:ExactSolid,name:string):Omit<Exac
  const volume=k.volume(solid),area=k.area(solid),box=k.bbox(solid);
  const text=k.exportStep(solid);
  if(text.length>MAX_EXACT_BODY_BREP_CHARS)throw new ExactKernelError('unsupported',t`${name}: its exact B-rep is larger than ${MAX_EXACT_BODY_BREP_CHARS/1048576} MiB as STEP, so it cannot be stored in the model.`);
- return {brep:{format:'step',text},measures:{volume,area,min:point(box.min),max:point(box.max)},display:displayTessellation(k,solid,name,STEP_IMPORT_DISPLAY_TOLERANCE)};
+ const display=displayTessellation(k,solid,name,STEP_IMPORT_DISPLAY_TOLERANCE);
+ checkImported(name,volume,box,display,STEP_IMPORT_DISPLAY_TOLERANCE.tolerance);
+ return {brep:{format:'step',text},measures:{volume,area,min:point(box.min),max:point(box.max)},display};
 }
 
 /**

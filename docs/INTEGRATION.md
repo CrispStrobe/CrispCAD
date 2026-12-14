@@ -124,7 +124,8 @@ requests rerun in a new one. While an exact job runs, the status bar shows what 
 long, and a Cancel button (`client.exactActivity`/`onExactActivity` in the geometry client); the
 modelling tools have a Stop button of their own. The standalone app uses the desktop limits in the
 macOS app and on computers without touch, and the tablet limits elsewhere (`?exact-limits=` overrides
-it). `createInThreadExactHost({limits})` applies the same pre-flight to the in-thread fallback; given
+it). Exact results are checked against the mesh kernel; pass your loaded one as `mesh` (`createGeometryKernel({wasmURL})`), or a
+second one is loaded from the package. `createInThreadExactHost({limits})` applies the same pre-flight to the in-thread fallback; given
 full `ExactLimits` it also loads the kernel with their memory ceiling and guard, which there is the
 only stop a shell-like step has (a kernel call on the page's thread cannot be ended).
 

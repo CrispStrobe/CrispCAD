@@ -217,9 +217,9 @@ describe('documents, paste and duplicate',()=>{
  it('a face or all-edge feature stays version 41 and never names faces',async()=>{
   const {session,runner}=blockSession();
   const calls:string[]=[];
-  const spy=new Proxy(exact.kernel,{get(target,key,receiver){const value=Reflect.get(target,key,receiver);return typeof value==='function'&&(key==='nameFaces'||key==='topology')?(...args:unknown[])=>{calls.push(String(key));return value.apply(target,args);}:value;}});
+  const spy=new Proxy(exact.kernel,{get(target,key,receiver){const value=Reflect.get(target,key,receiver);return typeof value==='function'&&key==='nameFaces'?(...args:unknown[])=>{calls.push(String(key));return value.apply(target,args);}:value;}});
   const {createExactBackendFromKernel}=await import('@brickwright/cad-exact');
-  const watched=createExactBackendFromKernel(spy);
+  const watched=createExactBackendFromKernel(spy,await (await import('@brickwright/cad-geometry')).createGeometryKernel());
   const spyHost:ExactCommandHost={run:async request=>runExactRequest(watched,request)};
   await createCommandRunner(session,{exact:spyHost}).runAsync('fillet 1 Block --face +z');
   void runner;

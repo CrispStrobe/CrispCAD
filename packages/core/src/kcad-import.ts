@@ -356,7 +356,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
    }else if(o.transitionMode==='round'&&angle>=slight){
     // Both legs end at the corner; the outer half of the section turns about it and closes the gap.
     if(!outline&&circle===undefined&&!s.ring)return refuse();
-    if(flat||!outline||outline.some(p=>dot(add(add(here.at,here.x,p[0]),here.y,p[1]),out)>1e-9))pieces.push(placed(rail[i],out,a,axis,`revolve(intersect2d(${flat?text:radial(0)}, move2d(${fmt(big/2+1e-5)}, 0, rectangle2d(${fmt(big)}, ${fmt(2*big)}, true))), ${fmt(angle*180/Math.PI)}, ${fine(angle)})`));
+    if(flat||!outline||outline.some(p=>dot(add(add(here.at,here.x,p[0]),here.y,p[1]),out)>1e-9))pieces.push(placed(rail[i],out,a,axis,`revolve(intersect2d(${flat?text:radial(0)}, move2d(${fmt(big/2)}, 0, rectangle2d(${fmt(big)}, ${fmt(2*big)}, true))), ${fmt(angle*180/Math.PI)}, ${fine(angle)})`));
    }else{
     // A mitre: both legs run past the corner and are cut at the plane between them.
     const n=norm(add(a,b)),past=reach*Math.tan(angle/2)+reach/10,block=(dir:V)=>{const [p,q]=across(dir);return placed(add(rail[i],dir,big/2),p,q,dir,`box(${fmt(big)}, ${fmt(big)}, ${fmt(big)})`);};

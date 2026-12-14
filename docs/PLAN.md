@@ -366,7 +366,9 @@ fillets, shells and tolerances. It also carries its own kernel patches (time lim
 2. If some do: move the submodule, rebase the patches, release a new `@crispcad/exact-kernel`.
    Found in 0.1.14 while converting kernelCAD scripts: a pipe elbow made of two cylinders and a ball of the same radius, joined to a body
    with a flange, comes out 10 % too small **and counts as valid** (two solids; the mesh kernel has it right), so a STEP file of such
-   a body would be wrong; a half outline that touches its axis fails to revolve by less than a full turn.
+   a body would be wrong (refused since 2026-12-15: every exact result is [checked against the mesh kernel](PRECISION-AND-WORKSPACE.md#every-exact-result-is-checked);
+   of the 717 scripts only this one was wrong); an outline that misses its axis by 0.00001 mm fails
+   to revolve by a quarter turn or more (one that touches it is fine).
 3. Compare saved documents before and after: face names, volumes, STEP. Face order and seams may move.
 **Done when** the cases pass, no old document loses a reference without a report, and the package keeps its limits.
 

@@ -26,7 +26,9 @@ self.onmessage = async (event: MessageEvent<GeometryRequest>) => {
       // first exact request); the client starts a new worker when its limits change. The request
       // budget, ending this worker, stays the real stop for a job the guard does not reach.
       const limits=event.data.exactLimits;
-      exact??=import('@brickwright/cad-exact').then(async module=>({module,backend:await module.createExactBackend(limits?module.exactKernelOptions(limits):{})})).catch(error=>{exact=null;throw error;});
+      // Every exact result is checked against the mesh kernel (cad-exact, cross-check.ts), so both load here.
+      kernel??=createGeometryKernel({wasmURL});const mesh=kernel;
+      exact??=import('@brickwright/cad-exact').then(async module=>({module,backend:await module.createExactBackend({...(limits?module.exactKernelOptions(limits):{}),mesh})})).catch(error=>{exact=null;throw error;});
       const {module,backend}=await exact;
       try{
         // Progress of a long job (STEP import) reaches the client while the kernel keeps working.

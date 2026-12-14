@@ -6,10 +6,12 @@ import {triangulatePolyhedron} from './polyhedron.js';
 import {textProfileContours} from './font-profile.js';
 import Module from 'manifold-3d';
 import type { Manifold, ManifoldToplevel, CrossSection } from 'manifold-3d';
-import { validateDocument, documentGeometryKey, evaluateExtrusion, evaluateRevolution, evaluateMirror, evaluatePattern, evaluateSplit, FeatureEvaluationError, compileCode, exactFeatureKey, staleExactFeatureError } from '@brickwright/cad-core';
+import { validateDocument, documentGeometryKey, evaluateExtrusion, evaluateRevolution, evaluateMirror, evaluatePattern, evaluateSplit, FeatureEvaluationError, compileCode, exactFeatureKey, staleExactFeatureError, EXACT_DISPLAY_TOLERANCE, STEP_IMPORT_DISPLAY_TOLERANCE } from '@brickwright/cad-core';
 import type { CadDocument, SolidNode, CodeShape,CodeProfile,PlanarSketch,Vec3 } from '@brickwright/cad-core';
 import { collisionCSG } from './collision-csg.js';
 import { partitionConvex } from './convex.js';
+import {finerDocument,finerShape,nodeFaceting} from './faceting.js';
+import type {Faceting} from './faceting.js';
 import {sliceAssemblyGeometry} from './assembly-section.js';
 import {probeSections} from './analysis/section-probe.js';
 import type {SectionProbeRequest} from '@brickwright/cad-core';
@@ -36,6 +38,10 @@ export async function createGeometryKernel(options: { wasmURL?: string; wasmBina
       return {...first,bodies,volume:solids.reduce((sum,b)=>sum+b.volume,0),triangles:solids.reduce((sum,b)=>sum+b.indices.length/3,0)};
     }, partitionConvex: (mesh: Pick<BodyMesh,'positions'|'indices'>, maxPieces=2048) => partitionConvex(module,mesh.positions,mesh.indices,maxPieces).map(remember),
     isConvexPiece(piece:{positions:Float64Array;indices:Uint32Array}){const snapshot=convexRegistry.get(piece);return !!snapshot&&snapshot.positions.length===piece.positions.length&&snapshot.indices.length===piece.indices.length&&snapshot.positions.every((v,i)=>v===piece.positions[i])&&snapshot.indices.every((v,i)=>v===piece.indices[i]);},
+    /** What the exact kernel's result for a node is held against (see cross-check.ts in cad-exact): the same model
+     * built here, independently, and how far its straight sides can be off. `doc` is already validated; `about` is
+     * roughly the volume, to choose how finely curves are drawn. */
+    witness(doc:CadDocument,id:string,displays?:ReadonlyMap<string,ExactDisplayMesh>,about?:number):MeshWitness{return witnessOf(module,doc,id,displays,about);},
     collisionCSG: collisionCSG(module,remember),
     sliceAssembly(geometry:GeometryResult,cut:AssemblyCut){return sliceAssemblyGeometry(module,geometry,cut);},
     /** Section probe: area, perimeter and loops of the bodies cut at a plane, and an optional stack scan. */
@@ -109,8 +115,30 @@ function referenceMesh(node:Extract<SolidNode,{kind:'mesh'}>):BodyMesh{
     indices:new Uint32Array(node.indices),volume:0,bounds:{min,max}};
 }
 
-function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCylinderOrigins=false, retry?:{value:boolean}): GeometryResult {
-  const doc = validateDocument(input); const cache = new Map<string, Manifold>(); const owned = new Set<Manifold>();
+/** The mesh of an exact feature, as just built by the exact kernel, in the feature's own frame. */
+export interface ExactDisplayMesh {positions:ArrayLike<number>;indices:ArrayLike<number>;sag:number}
+export interface MeshWitness {
+  volume:number;area:number;bounds:{min:number[];max:number[]};
+  /** Separate solids: as built, and with those counted as one that are closer than the straight sides can tell. */
+  solids:{most:number;least:number};
+  faceting:Faceting;
+}
+/** A body's mesh is drawn with straight sides, and what those can hide is no more than this share of its volume, where
+ * sixteen times as many sides are enough for that. */
+const WITNESS_PRECISION=2e-3;
+function witnessOf(module:ManifoldToplevel,doc:CadDocument,id:string,displays?:ReadonlyMap<string,ExactDisplayMesh>,about?:number):MeshWitness{
+  const look=(finer:number,size=0)=>{let out:MeshWitness|undefined;evaluateDocument(module,finer>1?finerDocument(doc,finer):doc,false,undefined,{id,displays,finer,size,done:witness=>{out=witness;}});return out;};
+
+  // Thin round walls: their straight sides alone could hide a real fault. Four times as many leave a sixteenth of it.
+  // How much is known before the body is built, so it is built once.
+  for(const finer of about?[1,2,4,8,16]:[])try{const found=look(finer,about!*WITNESS_PRECISION);if(found)return found;}catch{break;} // too many faces
+  for(const finer of [16,4,1])try{const found=look(about?finer:1);if(found)return found;}catch(error){if(finer===1)throw error;}
+  throw new Error('unreachable');
+}
+interface Probe {id:string;/** Curves drawn with so many times the sides. */finer:number;/** Report nothing (and build nothing) if the straight sides could hide more than this volume. */size:number;displays?:ReadonlyMap<string,ExactDisplayMesh>;done(witness:MeshWitness):void}
+/** With `probe`, only that node is built and reported, from a document that is already validated. */
+function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCylinderOrigins=false, retry?:{value:boolean}, probe?:Probe): GeometryResult {
+  const doc = probe?input:validateDocument(input); const cache = new Map<string, Manifold>(); const owned = new Set<Manifold>();
   const keep = (m: Manifold) => { owned.add(m); return m; };
   const profiles=new Set<CrossSection>(),profileCache=new WeakMap<CodeProfile,CrossSection>();
   const keepProfile=(p:CrossSection)=>{profiles.add(p);return p;};
@@ -186,6 +214,8 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
     }
     return solid;
   };
+  const scripts=new Map<string,CodeShape>(),turnSegments=Math.min(2048,128*(probe?.finer??1));
+  const scriptShape=(node:Extract<SolidNode,{kind:'code'}>):CodeShape=>{let shape=scripts.get(node.id);if(!shape){shape=compileCode(node.program).shape;if(probe&&probe.finer>1)shape=finerShape(shape,probe.finer);scripts.set(node.id,shape);}return shape;};
   const codeCache=new WeakMap<CodeShape,Manifold>();
   const buildCode=(shape:CodeShape):Manifold=>{
     const previous=codeCache.get(shape);if(previous)return previous;let solid:Manifold;
@@ -238,7 +268,7 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
       case 'sphere': solid = keep(module.Manifold.sphere(node.radius, node.segments)); break;
       // A standard hole: the profile both kernels revolve (fasteners.ts), mouth at z = 0, axis -Z.
       case 'hole': solid = keep(keepProfile(new module.CrossSection([holeProfile(node)])).revolve(node.segments, 360)); break;
-      case 'code': solid=buildCode(compileCode(node.program).shape);if(solid.isEmpty()||solid.volume()<=1e-8)throw new Error(t('Code produces no printable solid'));if(solid.numTri()>200000)throw new GeometryResourceLimitError(t('Evaluated solid exceeds 200000 faces'));break;
+      case 'code': solid=buildCode(scriptShape(node));if(solid.isEmpty()||solid.volume()<=1e-8)throw new Error(t('Code produces no printable solid'));if(solid.numTri()>200000)throw new GeometryResourceLimitError(t('Evaluated solid exceeds 200000 faces'));break;
       case 'extrusion': {
         const profile=evaluateExtrusion(node,doc);
         solid=keep(module.Manifold.extrude([profile.contour,...(profile.holes??[])],profile.distance));
@@ -253,7 +283,7 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
           const radial=x-axisOffset;
           return [Math.abs(radial)<1e-8?0:radial,y];
         }));
-        solid=revolve(keepProfile(new module.CrossSection(polygons,'EvenOdd')),angle,128);
+        solid=revolve(keepProfile(new module.CrossSection(polygons,'EvenOdd')),angle,turnSegments);
         if(solid.isEmpty()||solid.volume()<=1e-8)throw new Error(t('Revolution produces no printable solid'));
         if(plane==='XY')solid=keep(solid.rotate([-90,0,0]));
         else if(plane==='YZ')solid=keep(solid.rotate([0,0,90]));
@@ -310,8 +340,10 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
       case 'exact-feature': {
         // Manifold never builds the exact operation; it shows the exact kernel's mesh, and only
         // while that mesh still belongs to the current source geometry and settings.
-        if(!node.display||node.display.sourceKey!==exactFeatureKey(doc,id))throw staleExactFeatureError(node);
-        const mesh = new module.Mesh({ numProp: 3, vertProperties: new Float32Array(node.display.positions), triVerts: new Uint32Array(node.display.indices) });
+        const built=probe?.displays?.get(id);
+        if(!built&&(!node.display||node.display.sourceKey!==exactFeatureKey(doc,id)))throw staleExactFeatureError(node);
+        const shown=built??node.display!;
+        const mesh = new module.Mesh({ numProp: 3, vertProperties: new Float32Array(shown.positions), triVerts: new Uint32Array(shown.indices) });
         mesh.merge(); solid = keep(new module.Manifold(mesh)); break;
       }
       case 'exact-body': {
@@ -344,6 +376,19 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
     } catch(error){if(error instanceof FeatureEvaluationError)throw error;throw new FeatureEvaluationError({source:'feature',id,...(error&&typeof error==='object'&&'code'in error&&typeof error.code==='string'?{code:error.code}:{}),message:`${node.name}: ${error instanceof Error?error.message:String(error)}`});}
   };
   try {
+    if(probe){
+      const faceting=nodeFaceting(doc,probe.id,{module,script:scriptShape,turnSegments,profile:buildProfile,solid:buildCode,local:buildLocal,displaySag:node=>probe.displays?.get(node.id)?.sag??(node.kind==='exact-body'?STEP_IMPORT_DISPLAY_TOLERANCE:EXACT_DISPLAY_TOLERANCE).tolerance});
+      if(probe.size&&faceting.volume>probe.size)return {bodies:[],volume:0,triangles:0};
+      const solid=build(probe.id),box=solid.boundingBox();
+      // Closed shells inside the material (voids) come as pieces of negative volume: they are no solids.
+      const pieces=solid.decompose().map(keep).filter(piece=>piece.volume()>1e-9);let least=pieces.length;
+      if(pieces.length>1&&pieces.length<=512){
+        const near=2*faceting.sag+1e-4,boxes=pieces.map(piece=>piece.boundingBox()),group=pieces.map((_,i)=>i),root=(i:number):number=>group[i]===i?i:root(group[i]);
+        for(let i=0;i<pieces.length;i++)for(let j=0;j<i;j++)if(root(i)!==root(j)&&[0,1,2].every(k=>boxes[i].min[k]<=boxes[j].max[k]+near&&boxes[j].min[k]<=boxes[i].max[k]+near)&&pieces[i].minGap(pieces[j],near)<near){group[root(i)]=root(j);least--;}
+      }
+      probe.done({volume:solid.volume(),area:solid.surfaceArea(),bounds:{min:[...box.min],max:[...box.max]},solids:{most:pieces.length,least},faceting});
+      return {bodies:[],volume:0,triangles:0};
+    }
     // Suppressed bodies (the active configuration leaves them out) are not built.
     const bodies = activeRoots(doc).map(id => {
       const node=doc.nodes[id];

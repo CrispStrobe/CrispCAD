@@ -25,3 +25,32 @@ Code examples are original programs with English/German titles in the core SDK,
 selected explicitly using Load example in Code an object. Loading changes only
 the draft. Preview does not change history; Create/Apply commits the result. All
 34 examples compile, evaluate, export and reimport as solid STL in local tests.
+
+## Every exact result is checked
+
+The exact kernel can return a body that is closed, valid and still wrong. Found on 2026-12-14: a pipe elbow with a ball in its corner,
+joined to a body with a flange, came out 10 % too small. So STEP files, exact measures, exact features and their sources, drawings,
+sections, named faces and edges, and flat patterns only ever use a body that passed this check (`packages/exact/src/cross-check.ts`).
+It is part of lowering, so the editor, MCP and CLI cannot skip it.
+
+- **Against the mesh kernel.** The same body is built a second time with the mesh kernel. Volume, box and number of separate solids must agree.
+- **How far they may differ** follows from the straight sides of that mesh, not from a fixed percentage. A circle with n sides
+  lacks (π − n/2 · sin(2π/n)) · r²; balls, turned bodies, arcs and lofts have such a value too. Added up over all parts of a body, that is the most any
+  combination can be off (`packages/geometry/src/faceting.ts`). Where it is more than 0.2 % of the volume, the second body is
+  drawn with 2 to 16 times as many sides. The boxes may differ by four times the height of one straight
+  side; where they differ more, the body is drawn finer once more, and the difference has to shrink with it (a fault would stay).
+- **Every join, cut and intersection:** a union holds at least its largest part and at most all of them together, a cut takes no more than its tools, a
+  common part fits into every operand.
+- **Fillets, chamfers, shells and drafts** have no second kernel. Their source is checked as above, their result against the most such a step can add or
+  remove, against the source's box and its number of solids. What is built on top is compared using their mesh. Sheet metal checks
+  each flange, fold, cut-out and flat pattern against its own formula.
+- **Exact measures of such bodies** are also held against a fine mesh of the body itself: the kernel integrates rounded corners that are not
+  square slightly wrong (under 0.01 % where it builds them at all).
+- **Imported STEP and IGES bodies:** the kernel's volume against the volume their surface encloses, and the two boxes. A body that the
+  file itself describes wrongly cannot be noticed.
+
+A body that fails is refused by name, with a way out. Nothing is written and nothing falls back to the mesh unseen (a drawing names the
+bodies it draws from their mesh, and why).
+
+**What can still slip through:** a fault smaller than the limit. In the 717 test scripts it is below 0.002 % of the volume for half the bodies, below 0.12 % for 99 of 100, and 5 % at worst (thin-walled twisted lofts, whose sampling is fixed). A shift of the same volume inside the same box is not noticed either, and a fillet that is wrong by less than
+2.5 · radius² · edge length.

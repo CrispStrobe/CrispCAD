@@ -8,6 +8,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./faceting": {
+      "types": "./dist/faceting.d.ts",
+      "import": "./dist/faceting.js"
+    },
     "./printability": {
       "types": "./dist/analysis/printability.d.ts",
       "import": "./dist/analysis/printability.js"
