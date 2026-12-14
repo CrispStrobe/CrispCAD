@@ -24,10 +24,15 @@ one shared model. CrispCAD says so in the list and at export; using the model yo
 
 ## Where the licence comes from
 
-- **Model library and LDraw parts:** recorded automatically, from reviewed sources.
+- **Model library and official LDraw parts:** recorded automatically, from reviewed sources.
+- **Other LDraw files** (your models, unofficial parts): the file's `0 !LICENSE` line, recorded as the file states
+  it. "Not redistributable", "all rights reserved" and unknown texts are refused; a file without a line is
+  imported and named in the report ([LDRAW.md](LDRAW.md#licences-of-ldraw-files)).
+- **3MF that CrispCAD exported:** its credits come back when you import it, with the same question for
+  non-commercial ones ([MODEL-ATTRIBUTION.md](MODEL-ATTRIBUTION.md#3mf)).
 - **kernelCAD scripts:** `meta({ license, title, author, source })`. A file that names no licence is CC BY 4.0,
   which is kernelCAD's default. A script you write in the kernelCAD workspace is your own and needs none.
-- **Everything else (STL, 3MF, OBJ, STEP, OpenSCAD …):** the file rarely says. Record it yourself:
+- **Everything else (STL, other 3MF, OBJ, STEP, OpenSCAD …):** the file rarely says. Record it yourself:
   File › Source and licence…, or the command
 
   ```text

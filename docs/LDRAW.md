@@ -6,8 +6,8 @@ to check printed parts against, and writes bodies as LDraw parts. The core is ad
 
 | | Editor | Command | MCP | CLI |
 |---|---|---|---|---|
-| Import a model | File › Import LDraw model… | `import ldraw [file] [--by-colour] [--online]` | `cad_import_ldraw` | `import p.bcad model.ldr [--by-colour] [--online] [--credits out.txt]` |
-| Insert a part | File › Insert LDraw part… | `ldraw part 3001 [--colour 4] [--at X,Y,Z] [--solid] [--online]` | `cad_insert_ldraw_part` | `run p.bcad "ldraw part 3001"` |
+| Import a model | File › Import LDraw model… | `import ldraw [file] [--by-colour] [--online] [--non-commercial]` | `cad_import_ldraw` | `import p.bcad model.ldr [--by-colour] [--online] [--credits out.txt]` |
+| Insert a part | File › Insert LDraw part… | `ldraw part 3001 [--colour 4] [--at X,Y,Z] [--solid] [--online] [--non-commercial]` | `cad_insert_ldraw_part` | `run p.bcad "ldraw part 3001"` |
 | Export a part | Export… › LDraw part | `export ldraw [targets] [--title …] [--author …] [--license …] [--edge-angle 30] [--conditional] [--keep-origin]` | `cad_export_ldraw` | `dat p.bcad out.dat [--objects …] [--title …] [--author …] [--license …]` |
 
 Every import is one history step.
@@ -89,14 +89,30 @@ model library uses): title, authors, licence, source address, files, SHA-256 and
 saved field or document version was needed.** Consequences:
 
 - STL export of such bodies comes with the attribution file, 3MF carries the credits inside
-  (`Metadata/credits.txt`); both ask for a note on changes. OBJ and STEP refuse them, as for every
-  recorded source ([MODEL-ATTRIBUTION.md](MODEL-ATTRIBUTION.md)).
+  (`Metadata/credits.txt`); both ask for a note on changes. OBJ, STEP and `.dat` carry
+  them in comments ([MODEL-ATTRIBUTION.md](MODEL-ATTRIBUTION.md)).
 - A `.dat` export carries the credits as comment lines. Very long author or file lists are shortened
   in the record ("and 12 more"); the full per-file text is MCP's `credits` and the CLI's `--credits`.
 - The record names CC BY 4.0 and mentions CC BY 2.0 in its text where it applies. The "review" field
   states that this was an automatic check of each file's `!LICENSE` line, not a person's.
-- Files without a CC BY 4.0 line (some unofficial parts) get no record; the report names them. Your own
-  files are never credited to the library.
+- A body has one record per licence, so bodies under a free licence export without the question that others
+  in the same model need. Sub-models and shortcuts count for the parts they place.
+
+## Licences of LDraw files
+
+Every file an import uses is judged by its `0 !LICENSE` line, with the rules of [LICENCES.md](LICENCES.md):
+
+| Line | What happens |
+|---|---|
+| CC BY 4.0, or CC BY 2.0 and CC BY 4.0, in an official library file | reviewed record |
+| any other Creative Commons licence, MIT, BSD, Apache; "CCAL version 2.0" is CC BY 2.0 | recorded as the file states it, not verified |
+| with NC | the same, after the user confirms non-commercial use (one question for all files): the dialog, `--non-commercial`, or `nonCommercial: true`, which only the user may decide |
+| with ND | refused: an imported model is editable |
+| "Not redistributable", "All rights reserved" | refused: every export or shared project would pass it on |
+| any other text | refused: CrispCAD cannot tell what it allows. In a file of your own, change the line |
+| no line | imported. Library files are named in the report and get no record; files of the model are taken as yours |
+
+A refusal names the file and its line, and nothing is imported. With two licences in a line the stricter one counts.
 
 ## Export
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import {createModelAttributionSidecar, modelAttributionText, t} from '@brickwright/cad-core';
+import {createModelAttributionSidecar, modelAttributionText, recordedSources, t} from '@brickwright/cad-core';
 import type {CadDocument, ExportPolicy, ModelAttributionSidecar} from '@brickwright/cad-core';
 import { strToU8, zipSync } from 'fflate';
 import type { BodyMesh } from './kernel.js';
@@ -118,6 +118,8 @@ export async function exportAttributed3MF(document: CadDocument, bodies: readonl
   const model = modelPart(bodies, [['Title', document.title], ['Application', 'CrispCAD'], ['Copyright', `Contains sources by: ${authors}`],
     ['LicenseTerms', `Contains sources under ${licences}. Full credits, licences and changes: ${ATTRIBUTION_3MF_PARTS.credits} in this package.`]]);
   const sidecar = await createModelAttributionSidecar(document, { filename: '3dmodel.model', format: '3mf', bytes: model, modificationNotes, rootIds: policy.rootIds });
+  // Object ids as modelPart numbers them.
+  sidecar.objects = bodies.filter(b => !b.reference && !b.hole && b.indices.length > 0).map((b, i) => ({ object: i + 2, provenanceIds: recordedSources(document, [b.id]).map(r => r.id) }));
   const preserve = `${RELATIONSHIPS}/mustpreserve`, { credits, manifest } = ATTRIBUTION_3MF_PARTS;
   const bytes = package3MF(model, '<Default Extension="txt" ContentType="text/plain"/><Default Extension="json" ContentType="application/json"/>', {
     '3D/_rels/3dmodel.model.rels': strToU8(`${XML}<Relationships xmlns="${RELATIONSHIPS}"><Relationship Target="/${credits}" Id="credits" Type="${preserve}"/><Relationship Target="/${manifest}" Id="attribution" Type="${preserve}"/></Relationships>`),

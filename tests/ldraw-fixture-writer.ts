@@ -46,5 +46,12 @@ export const libraryFiles=():Record<string,string>=>({
 });
 /** The library as complete.zip holds it, under ldraw/. */
 export const libraryZip=(files=libraryFiles())=>zipSync(Object.fromEntries(Object.entries(files).map(([path,text])=>[`ldraw/${path}`,strToU8(text)])));
+/** Parts with licences of their own (made-up authors); 9201 is official, the rest unofficial or the user's. */
+export const licensedParts=():Record<string,string>=>{
+ const made=(name:string,org:string,license:string)=>[...header(`Test ${name}`,`${name}.dat`,org,'Maker Two [two]',license),...box(-10,10,0,20,-10,10)].join('\r\n');
+ return {'parts/9201.dat':made('9201','Part','Licensed under CC BY 2.0 and CC BY 4.0 : see CAreadme.txt'),'parts/9202.dat':made('9202','Unofficial_Part','CC BY-NC 4.0'),'parts/9203.dat':made('9203','Unofficial_Part','Licensed under CC BY-ND 4.0'),
+  'parts/9204.dat':made('9204','Part','Not redistributable : see NonCAreadme.txt'),'parts/9205.dat':made('9205','Unofficial_Part','Ask me first'),'parts/9206.dat':made('9206','Part','Redistributable under CCAL version 2.0 : see CAreadme.txt'),
+  'parts/9207.dat':made('9207','Unofficial_Part','https://creativecommons.org/licenses/by-sa/4.0/'),'parts/9208.dat':made('9208','Part','Marked with CC0 1.0 : see CAreadme.txt')};
+};
 /** A model: a red block, a yellow (direct colour) one turned and beside it, and a box of its own. */
 export const model=()=>['0 Test model','0 Name: model.ldr','0 BFC CERTIFY CCW','1 4 0 0 0 1 0 0 0 1 0 0 0 1 9001.dat','1 0x2FFCC00 0 -24 0 0 0 1 0 1 0 -1 0 0 9001.DAT',...box(50,70,0,24,-10,10).map(l=>l.replace('4 16','4 4'))].join('\r\n');

@@ -8,11 +8,13 @@
 // its author, CrispStrobe, the sole copyright holder, who contributes this adaptation to CrispCAD
 // under BSD-3-Clause (ldraw-stl itself is published under MPL-2.0). See THIRD-PARTY-NOTICES.md and
 // docs/LDRAW.md.
-import {createDocument,identityTransform,newId,t} from '@brickwright/cad-core';
-import type {CadDocument,SolidNode,Vec3} from '@brickwright/cad-core';
-import {collectCredits,creditsText,isoDate,ldrawAsset} from './credits.js';
+import {DECLARED_LICENCE_DOCUMENT_VERSION,createDocument,declaredRecord,identityTransform,newId,t} from '@brickwright/cad-core';
+import type {CadDocument,ModelProvenanceRecord,SolidNode,Vec3} from '@brickwright/cad-core';
+import {LDRAW_CHANGES,collectCredits,creditsText,isoDate,ldrawAsset} from './credits.js';
 import type {LdrawCredits} from './credits.js';
 import type {LdrawLibrary} from './library.js';
+import {checkLdrawLicences} from './licences.js';
+import type {LdrawLicence} from './licences.js';
 import {bounds,buildShells,meshReport,toPrintSpace} from './mesh.js';
 import type {Shell} from './mesh.js';
 import {LdrawError,Resolver,colourInfo,flatten,normName,parseColours,refsOf,splitMpd} from './parse.js';
@@ -47,6 +49,8 @@ export interface LdrawImportOptions {
  readonly reference?:boolean;
  /** Middle of the underside (default 0, 0, 0). */
  readonly at?:Vec3;
+ /** The user confirmed non-commercial use (files under a -NC licence). */
+ readonly nonCommercial?:boolean;
  /** Companion files by name (sub-models beside the model). */
  readonly local?:ReadonlyMap<string,string>;
  readonly loadLocal?:(ref:string)=>Promise<string|null>;
@@ -71,7 +75,9 @@ export interface LdrawImportReport {
  readonly uncertifiedFaces:number;
  readonly library?:string;
  readonly filesRead:number;
- readonly credits:{readonly files:number;readonly authors:readonly string[];readonly licences:readonly string[];readonly unlicensed:readonly string[];readonly own:readonly string[]};
+ readonly credits:{readonly files:number;readonly authors:readonly string[];readonly licences:readonly string[];readonly unlicensed:readonly string[];readonly own:readonly string[];
+  /** Files with a licence of their own, as they state it. */
+  readonly stated:readonly {readonly name:string;readonly licence:string}[]};
 }
 export interface LdrawImport {readonly fragment:CadDocument;readonly report:LdrawImportReport;
  /** The full credits, per file, as a text file to keep with the mesh. */
@@ -134,9 +140,12 @@ export async function ldrawImport(library:LdrawLibrary|undefined,input:LdrawInpu
  const rootLines=[`1 ${colour} 0 0 0 1 0 0 0 1 0 0 0 1 ${root}`];
  const resolver=new Resolver(library,{local:files,...(options.loadLocal?{loadLocal:options.loadLocal}:{}),limits});
  await resolver.prefetch(rootLines);
- const state={uncertified:0,missing:new Set<string>(),names:new Map([[0,base]]),instances:0,placements:new Map<number,{matrix:readonly number[];colour:string}>()};
+ const state={uncertified:0,missing:new Set<string>(),names:new Map([[0,base]]),instances:0,placements:new Map<number,{matrix:readonly number[];colour:string}>(),containers:new Map<number,readonly string[]>()};
  const ldu=flatten(resolver,rootLines,state,limits);
  if(state.missing.size)throw new LdrawMissingError([...state.missing],!!library);
+ // Licences before geometry: a refusal or a question costs nothing yet.
+ const fileTitle=(name:string)=>{const header=resolver.origin.get(name)?.header,title=tidy(header?.title??''),shown=name===ROOT?base:name;return title&&title!==shown?`${title} (${shown})`:shown;};
+ const licences=checkLdrawLicences([...resolver.origin].map(([name,origin])=>({name,title:fileTitle(name),origin})),{nonCommercial:options.nonCommercial});
  if(!ldu.length)throw new LdrawError(t('The LDraw model has no surfaces.'));
  const tris=toPrintSpace(ldu),box=bounds(tris),at=options.at??[0,0,0];
  const shift=[at[0]-(box.min[0]+box.max[0])/2,at[1]-(box.min[1]+box.max[1])/2,at[2]-box.min[2]];
@@ -149,18 +158,37 @@ export async function ldrawImport(library:LdrawLibrary|undefined,input:LdrawInpu
  const date=options.date??isoDate(),libraryDate=library?.date,texts=new Map([...resolver.origin.values()].filter(o=>o.source==='library').map(o=>[o.rel,o.text]));
  const records=new Map<string,string>(),fragment=createDocument(base),provenance:NonNullable<CadDocument['provenance']>={version:1,records:[]};
  const titleOf=(shell:Shell)=>tidy(resolver.origin.get(normName(shell.instance?shell.name:root))?.header.title??'');
- const creditOf=new Map<string,string|null>();
- const partFiles=new Set<string>();
+ // One record per licence: the official library files of a body together (reviewed), and for each other
+ // licence the files that state it. The sub-models and shortcuts a part was reached through count too:
+ // their arrangement is their author's work.
+ const partFiles=new Set<string>(),creditOf=new Map<string,readonly string[]>();
  for(const [instance,name] of state.names)if(instance)partFiles.add(normName(name));
- const credit=(shell:Shell):string|null=>{
-  const ref=shell.instance?normName(shell.name):root,key=shell.instance?ref:'';
-  if(creditOf.has(key))return creditOf.get(key)!;
+ const addRecord=(signature:string,make:()=>Omit<ModelProvenanceRecord,'id'>|null):string|null=>{
+  let id=records.get(signature);if(id)return id;
+  const record=make();if(!record)return null;
+  id=newId();records.set(signature,id);provenance.records.push({...record,id});return id;
+ };
+ const credit=(shell:Shell):readonly string[]=>{
+  const ref=shell.instance?normName(shell.name):root,via=shell.instance?state.containers.get(shell.instance)??[]:[],key=[shell.instance?ref:'',...via].join('\n'),known=creditOf.get(key);
+  if(known)return known;
   // Faces outside any part (instance 0) come from the model's own files and the primitives they use.
-  const credits=collectCredits(used(resolver.closure(ref,shell.instance?undefined:partFiles)));
-  const rel=resolver.origin.get(ref),asset=ldrawAsset(credits,{title:titleOf(shell)||base,...(rel?.source==='library'?{rel:rel.rel}:{})},r=>texts.get(r),{date,...(libraryDate?{libraryDate}:{})});
-  let id:string|null=null;
-  if(asset){const signature=`${asset.title}\n${credits.library.map(f=>f.rel).join('\n')}`;id=records.get(signature)??null;if(!id){id=newId();records.set(signature,id);provenance.records.push({id,asset,selectedFile:{...asset.original},modificationNotes:asset.modificationNotes});}}
-  creditOf.set(key,id);return id;
+  const files=[...new Set([...resolver.closure(ref,shell.instance?undefined:partFiles),...via])],kinds=(n:string)=>licences.get(n),ids:string[]=[];
+  const official=collectCredits(used(files.filter(n=>kinds(n)?.kind==='official'))),own=resolver.origin.get(ref);
+  if(official.library.length){
+   const main=kinds(ref)?.kind==='official',id=addRecord(`official\n${main?ref:''}\n${official.library.map(f=>f.rel).join('\n')}`,()=>{
+    const asset=ldrawAsset(official,{title:main?titleOf(shell)||base:'',...(main?{rel:own!.rel}:{})},r=>texts.get(r),{date,...(libraryDate?{libraryDate}:{})});
+    return asset&&{asset,selectedFile:{...asset.original},modificationNotes:asset.modificationNotes};
+   });
+   if(id)ids.push(id);
+  }
+  const stated=new Map<string,string[]>();
+  for(const n of files){const licence=kinds(n);if(licence?.kind==='stated'){const list=stated.get(licence.terms.id);if(list)list.push(n);else stated.set(licence.terms.id,[n]);}}
+  for(const [licence,list] of stated)ids.push(addRecord(`${licence}\n${list.slice().sort().join('\n')}`,()=>{
+   const first=resolver.origin.get(list[0])!,authors=[...new Set(list.map(n=>tidy(resolver.origin.get(n)!.header.author??'')).filter(Boolean))],kind=licences.get(list[0])!;
+   return declaredRecord({title:list.length>1?`${fileTitle(list[0])} and ${list.length-1} more files`:fileTitle(list[0]),author:authors.join('; '),licence:(kind as Extract<LdrawLicence,{kind:'stated'}>).terms},{bytes:new TextEncoder().encode(first.text),format:'ldraw'},
+    `${LDRAW_CHANGES} Files: ${list.map(n=>n===ROOT?base:n).join(', ')}`,new Date(`${date}T00:00:00Z`));
+  })!);
+  creditOf.set(key,ids);return ids;
  };
 
  const names=new Set<string>(),surfaces:{name:string;openEdges:number}[]=[];
@@ -171,7 +199,7 @@ export async function ldrawImport(library:LdrawLibrary|undefined,input:LdrawInpu
   for(const {mesh} of shells){const offset=verts.length;for(const v of mesh.verts)verts.push(v);for(const [a,b,c] of mesh.faces)indices.push(a+offset,b+offset,c+offset);}
   const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
   for(const v of verts)for(let i=0;i<3;i++){min[i]=Math.min(min[i],v[i]);max[i]=Math.max(max[i],v[i]);}
-  const centre=min.map((v,i)=>round((v+max[i])/2)) as Vec3,id=newId(),refs=[...new Set(shells.map(credit).filter((r):r is string=>r!==null))];
+  const centre=min.map((v,i)=>round((v+max[i])/2)) as Vec3,id=newId(),refs=[...new Set(shells.flatMap(credit))];
   fragment.nodes[id]={id,kind:'mesh',name,color:`#${colourInfo(colours,code).hex.toLowerCase()}`,transform:{...identityTransform(),position:centre},
    positions:verts.flatMap(v=>v.map((x,i)=>round(x-centre[i]))),indices,...(surface?{surface:true as const}:{}),...(surface||options.reference?{reference:true}:{}),...(refs.length?{provenance:refs}:{})} as SolidNode;
   fragment.roots.push(id);
@@ -187,13 +215,18 @@ export async function ldrawImport(library:LdrawLibrary|undefined,input:LdrawInpu
   for(const [code,group] of groups)add(group,`${base} ${colourInfo(colours,code).name.replace(/_/g,' ')}`,code,false);
   for(const s of shells)if(!closed(s))add([s],label(s),s.colour,true);
  }else for(const s of shells)add([s],label(s),s.colour,!closed(s));
- if(provenance.records.length){fragment.provenance=provenance;if(fragment.version<5)fragment.version=5;}
+ if(provenance.records.length){
+  fragment.provenance=provenance;
+  const declared=provenance.records.some(r=>r.asset.licence.review==='declared');
+  fragment.version=Math.max(fragment.version,declared?DECLARED_LICENCE_DOCUMENT_VERSION:5) as CadDocument['version'];
+ }
 
- const credits:LdrawCredits=collectCredits(used(resolver.origin.keys()));
+ const rootFile=resolver.origin.get(ROOT),credits:LdrawCredits=collectCredits([...used(resolver.origin.keys()),...(rootFile?.header.license?[{name:base,...rootFile}]:[])]);
  const report:LdrawImportReport={title:base,bodies:fragment.roots.length,parts:state.instances,triangles:shells.reduce((n,s)=>n+s.mesh.faces.length,0),sizeMm:box.size.map(x=>+x.toFixed(2)),
   holesCapped:shells.reduce((n,s)=>n+s.holes.capped,0),surfaces,approximate,multicoloured:shells.filter(s=>new Set(s.mesh.faces.map(f=>f[3])).size>1).length,uncertifiedFaces:state.uncertified,
   ...(library?{library:library.label}:{}),filesRead:resolver.fetched,
-  credits:{files:credits.library.length,authors:credits.authors,licences:credits.licenses,unlicensed:credits.unlicensed,own:credits.local.map(f=>f.name)}};
+  credits:{files:credits.library.length,authors:credits.authors,licences:credits.licenses,unlicensed:[...licences].filter(([n,l])=>l.kind==='none'&&resolver.origin.get(n)!.source==='library').map(([n])=>resolver.origin.get(n)!.rel),own:credits.local.filter(f=>licences.get(f.name)?.kind==='none').map(f=>f.name),
+   stated:[...licences].flatMap(([n,l])=>l.kind==='stated'?[{name:fileTitle(n),licence:l.terms.id}]:[])}};
  return {fragment,report,creditsText:creditsText(credits,{title:base,...(libraryDate?{libraryDate}:{})})};
 }
 
@@ -208,5 +241,6 @@ export function formatLdrawReport(r:LdrawImportReport):string{
   ...(r.uncertifiedFaces?[t`${r.uncertifiedFaces} faces came from files without BFC certification (winding as authored).`]:[]),
   ...(r.library&&r.filesRead?[t`Library: ${r.library}, ${r.filesRead} files read.`]:[]),
   ...(r.credits.files?[t`Credits: ${r.credits.files} files of the LDraw.org Parts Library (${r.credits.licences.join(', ')}) by ${some(r.credits.authors,12)}. Keep the credits with the mesh when you share it; they are saved with the bodies.`]:[]),
-  ...(r.credits.unlicensed.length?[t`Without a CC BY 4.0 licence line, so no credits were saved with their bodies: ${some(r.credits.unlicensed)}. Check their licence before sharing.`]:[])].join('\n');
+  ...(r.credits.unlicensed.length?[t`Library files without a licence line, so without recorded credits: ${some(r.credits.unlicensed)}. Check their licence before sharing.`]:[]),
+  ...(r.credits.stated.length?[t`Licences the files state, recorded with the bodies and not verified: ${some(r.credits.stated.map(f=>`${f.name}: ${f.licence}`))}.`]:[])].join('\n');
 }

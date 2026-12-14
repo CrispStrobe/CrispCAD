@@ -34,8 +34,17 @@ One `.3mf` file (`exportAttributed3MF`), in the editor, `cad_export_3mf` and the
 - Core metadata `Title`, `Application`, `Copyright` (authors) and `LicenseTerms` (licences and where
   the full text is).
 
-A 3MF without recorded sources is unchanged. Importing an attributed 3MF reads its bodies; the records
-are not attached again, so keep the original project or package for its credits.
+A 3MF without recorded sources is unchanged.
+
+Importing such a 3MF again attaches its records to the bodies they belong to (`objects` in the manifest names
+them by 3MF object; `packages/core/src/attribution-import.ts`). The manifest is untrusted input:
+
+- It passes the same check as a project's records. A damaged one refuses the import, so that no credit is
+  lost unseen; a part of that name from another program is ignored.
+- Its licences pass the import policy: -ND is refused, -NC asks again.
+- Records come back as *declared*: the file's word, whatever review it claims (document version 56).
+- If the model part is not the one the manifest describes (another program changed it), or the manifest
+  names no objects (written before 2026-12-14), every record counts for every body.
 
 ## Attribution sidecars
 

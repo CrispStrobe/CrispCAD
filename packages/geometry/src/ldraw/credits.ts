@@ -22,7 +22,7 @@ export interface LdrawFileCredit {readonly rel:string;readonly title:string;read
 export interface LdrawCredits {
  readonly library:readonly LdrawFileCredit[];
  /** The model's own files (not from the library): their licence is the user's to state. */
- readonly local:readonly {readonly name:string;readonly title:string;readonly author:string|null}[];
+ readonly local:readonly {readonly name:string;readonly title:string;readonly author:string|null;readonly license:string|null}[];
  readonly authors:readonly string[];
  readonly licenses:readonly string[];
  /** Library files without a CC BY 4.0 licence line (unofficial or very old files). */
@@ -37,12 +37,12 @@ const sanitize=(s:string)=>s.replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/
 export function collectCredits(used:readonly (LdrawOrigin&{name:string})[]):LdrawCredits{
  const library=used.filter(f=>f.source==='library').sort((a,b)=>rank(a.rel)-rank(b.rel)||a.rel.localeCompare(b.rel)).map((f):LdrawFileCredit=>({
   rel:f.rel,title:sanitize(f.header.title),author:sanitize(f.header.author??'unknown'),editors:f.header.editors.map(sanitize),
-  license:sanitize(f.header.license??'see CAreadme.txt'),licenses:licencesOf(f.header.license),url:`${LDRAW_LIBRARY_URL}/library/official/${f.rel}`}));
+  license:sanitize(f.header.license??'see CAreadme.txt'),licenses:licencesOf(f.header.license),url:`${LDRAW_LIBRARY_URL}/library/${/^Unofficial_/i.test(f.header.org??'')?'unofficial':'official'}/${f.rel}`}));
  // Editors appear as bare user names: show them as "Real Name [user]" where an author line knows them.
  const fullName=new Map<string,string>();
  for(const f of library){const m=/^(.*?)\s*\[([^\]]+)\]$/.exec(f.author);if(m&&m[1])fullName.set(m[2].toLowerCase(),f.author);}
  for(const f of library)f.editors=[...new Set(f.editors.map(e=>fullName.get(e.toLowerCase())??e))].filter(e=>e!==f.author);
- const local=used.filter(f=>f.source==='local').map(f=>({name:f.name,title:sanitize(f.header.title),author:f.header.author?sanitize(f.header.author):null}));
+ const local=used.filter(f=>f.source==='local').map(f=>({name:f.name,title:sanitize(f.header.title),author:f.header.author?sanitize(f.header.author):null,license:f.header.license?sanitize(f.header.license):null}));
  const authors=[...new Set(library.flatMap(f=>[f.author,...f.editors]))].sort((a,b)=>a.localeCompare(b));
  const licenses=[...new Set(library.flatMap(f=>f.licenses))];
  return {library,local,authors,licenses,unlicensed:library.filter(f=>!f.licenses.includes('CC BY 4.0')).map(f=>f.rel)};
@@ -61,8 +61,8 @@ export function creditsText(credits:LdrawCredits,{title,libraryDate=''}:{title:s
   lines.push('');
  }
  if(credits.local.length){
-  lines.push('Your own files (not from the LDraw library, their licence is yours to state):');
-  for(const f of credits.local)lines.push(`  ${f.name}${f.title?` - ${f.title}`:''}${f.author?` - ${f.author}`:''}`);
+  lines.push('Files of the model itself (not from the LDraw library; a licence is what the file states):');
+  for(const f of credits.local)lines.push(`  ${f.name}${f.title?` - ${f.title}`:''}${f.author?` - ${f.author}`:''}${f.license?` - ${f.license}`:''}`);
   lines.push('');
  }
  lines.push(LDRAW_TRADEMARKS,'');

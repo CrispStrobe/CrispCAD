@@ -72,7 +72,7 @@ it('automatically returns exact STL and operand-source attribution together from
 it('applies one export policy for operand sources, permits reference-only and legacy sources, and preserves plain MCP response', async () => {
   const {session, root, tool, reference} = project();
   expect(hasModelAttribution(session.state.document)).toBe(true);
-  expect(() => attributedExport(session.state.document, 'obj')).toThrow('OBJ');
+  expect(attributedExport(session.state.document, 'obj')).toMatchObject({attributed: true, carrier: 'comments'});
   expect(() => attributedExport(session.state.document, '3mf')).toThrow('Describe changes');
   session.update(root, {reference: true});
   session.update(reference, {reference: false});

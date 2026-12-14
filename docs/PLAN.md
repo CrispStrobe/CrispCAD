@@ -161,7 +161,7 @@ function for every host), and the official `complete.zip` works in the editor an
 1. Optional: about one numbered part in six still comes in as a reference surface (the differential 6573 and the
    wheel 3739 among them); 3678b, 54120, 57585 and 77 closed before, some by filling an opening that shows.
    **Done when** the ones the owner needs close; add each as a made-up fixture in `tests/ldraw-fixture-writer.ts`.
-2. Optional: re-importing an attributed 3MF does not attach its credits again.
+2. Done 2026-12-14: licences of LDraw files and the credits of re-imported 3MF ([LICENCES.md](LICENCES.md)).
 `tests/browser/ldraw-official.spec.ts` runs only with `LDRAW_COMPLETE_ZIP` set.
 
 **P5. Revision diff and sweep: gaps.**

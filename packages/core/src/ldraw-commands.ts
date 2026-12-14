@@ -19,8 +19,10 @@ export interface LdrawPartRequest {
  readonly solid?:boolean;
  /** Read the part from the online mirror (network access, only when asked for). */
  readonly online?:boolean;
+ /** The user confirmed non-commercial use (needed for -NC files). */
+ readonly nonCommercial?:boolean;
 }
-export interface LdrawModelRequest {readonly split?:'part'|'colour';readonly online?:boolean}
+export interface LdrawModelRequest {readonly split?:'part'|'colour';readonly online?:boolean;readonly nonCommercial?:boolean}
 export interface LdrawExportRequest {
  readonly title?:string;readonly author?:string;readonly license?:string;
  /** The user confirmed non-commercial use (needed for -NC sources). */
@@ -56,8 +58,8 @@ function splitOptions(tail:string,flags:readonly string[],valued:readonly string
  }
  return {found,rest:rest.trim()};
 }
-const partUsage=()=>t('Usage: ldraw part <number> [--colour <code>] [--at X,Y,Z] [--solid] [--online].');
-const importUsage=()=>t('Usage: import ldraw [file] [--by-colour] [--online].');
+const partUsage=()=>t('Usage: ldraw part <number> [--colour <code>] [--at X,Y,Z] [--solid] [--online] [--non-commercial].');
+const importUsage=()=>t('Usage: import ldraw [file] [--by-colour] [--online] [--non-commercial].');
 const exportUsage=()=>t('Usage: export ldraw [all|"name"|id ...] [--title <text>] [--author <name>] [--license <text>] [--edge-angle <deg>] [--conditional] [--keep-origin] [--non-commercial].');
 
 /** The LDraw command in a line, or undefined when `import` or `export` name another format. */
@@ -65,18 +67,18 @@ export function parseLdrawCommand(session:CadSession,name:string,tail:string):Ld
  const tokens=commandTokens(tail),first=tokens[0];
  if(name==='ldraw'){
   if(!first||first.value.toLowerCase()!=='part')throw new Error(partUsage());
-  const {found,rest}=splitOptions(tail.slice(first.end),['--solid','--online'],['--colour','--at'],partUsage),numbers=commandTokens(rest);
+  const {found,rest}=splitOptions(tail.slice(first.end),['--solid','--online','--non-commercial'],['--colour','--at'],partUsage),numbers=commandTokens(rest);
   if(numbers.length!==1)throw new Error(partUsage());
   const colour=found.get('--colour'),at=found.has('--at')?parseCommandPoint(found.get('--at')!):undefined;
-  const request:LdrawPartRequest={part:numbers[0].value,...(colour!==undefined?{colour}:{}),...(at?{at}:{}),...(found.has('--solid')?{solid:true}:{}),...(found.has('--online')?{online:true}:{})};
-  return {kind:'part',request,invocation:`ldraw part ${quote(request.part)}${colour!==undefined?` --colour ${colour}`:''}${at?` --at ${at.join(',')}`:''}${request.solid?' --solid':''}${request.online?' --online':''}`};
+  const request:LdrawPartRequest={part:numbers[0].value,...(colour!==undefined?{colour}:{}),...(at?{at}:{}),...(found.has('--solid')?{solid:true}:{}),...(found.has('--online')?{online:true}:{}),...(found.has('--non-commercial')?{nonCommercial:true}:{})};
+  return {kind:'part',request,invocation:`ldraw part ${quote(request.part)}${colour!==undefined?` --colour ${colour}`:''}${at?` --at ${at.join(',')}`:''}${request.solid?' --solid':''}${request.online?' --online':''}${request.nonCommercial?' --non-commercial':''}`};
  }
  if(!first||first.quoted||first.value.toLowerCase()!=='ldraw')return undefined;
  if(name==='import'){
-  const {found,rest}=splitOptions(tail.slice(first.end),['--by-colour','--online'],[],importUsage),files=commandTokens(rest);
+  const {found,rest}=splitOptions(tail.slice(first.end),['--by-colour','--online','--non-commercial'],[],importUsage),files=commandTokens(rest);
   if(files.length>1)throw new Error(importUsage());
-  const request:LdrawModelRequest={...(found.has('--by-colour')?{split:'colour' as const}:{}),...(found.has('--online')?{online:true}:{})};
-  return {kind:'model',...(files[0]?{file:files[0].value}:{}),request,invocation:`import ldraw${files[0]?' '+quote(files[0].value):''}${request.split?' --by-colour':''}${request.online?' --online':''}`};
+  const request:LdrawModelRequest={...(found.has('--by-colour')?{split:'colour' as const}:{}),...(found.has('--online')?{online:true}:{}),...(found.has('--non-commercial')?{nonCommercial:true}:{})};
+  return {kind:'model',...(files[0]?{file:files[0].value}:{}),request,invocation:`import ldraw${files[0]?' '+quote(files[0].value):''}${request.split?' --by-colour':''}${request.online?' --online':''}${request.nonCommercial?' --non-commercial':''}`};
  }
  if(name==='export'){
   const {found,rest}=splitOptions(tail.slice(first.end),['--conditional','--keep-origin','--non-commercial'],['--title','--author','--license','--edge-angle'],exportUsage),bodies=resolveExactTargets(session,rest);

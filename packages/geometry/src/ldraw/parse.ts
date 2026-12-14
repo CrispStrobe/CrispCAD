@@ -182,11 +182,13 @@ export class Resolver {
 export interface LdrawTriangle {c:string;v:number[];p:number}
 export interface FlattenState {uncertified:number;readonly missing:Set<string>;readonly names:Map<number,string>;instances:number;
  /** Where each part instance stands (row-major 3 × 4, LDU) and the colour it was given. */
- readonly placements?:Map<number,{matrix:readonly number[];colour:string}>}
+ readonly placements?:Map<number,{matrix:readonly number[];colour:string}>;
+ /** The files each part instance was reached through (sub-models, shortcuts), outermost first. */
+ readonly containers?:Map<number,readonly string[]>}
 /** Flattens a model into triangles; everything it references must be loaded (Resolver.prefetch). */
 export function flatten(resolver:Resolver,lines:readonly string[],state:FlattenState,limits:{maxTriangles:number;maxParts:number}):LdrawTriangle[]{
  const tris:LdrawTriangle[]=[];let references=0;
- const walk=(lines:readonly string[],m:M34,colour:string,invert:boolean,depth:number,inst:number|null)=>{
+ const walk=(lines:readonly string[],m:M34,colour:string,invert:boolean,depth:number,inst:number|null,via:readonly string[]=[])=>{
   if(depth>LDRAW_MAX_DEPTH)throw new LdrawError(t`LDraw references nest deeper than ${LDRAW_MAX_DEPTH} levels (a recursive model?).`);
   let certified=false,localCW=false,invertNext=false;
   const flipLeaf=det3(m)<0;
@@ -217,9 +219,9 @@ export function flatten(resolver:Resolver,lines:readonly string[],state:FlattenS
     if(inst===null&&resolver.isPart(ref)){
      childInst=++state.instances;
      if(childInst>limits.maxParts)throw new LdrawError(t`The model has more than ${limits.maxParts} parts.`);
-     state.names.set(childInst,ref);state.placements?.set(childInst,{matrix:mul(m,child),colour:c});
+     state.names.set(childInst,ref);state.containers?.set(childInst,via);state.placements?.set(childInst,{matrix:mul(m,child),colour:c});
     }
-    walk(sub,mul(m,child),c,invert!==invertNext,depth+1,childInst);
+    walk(sub,mul(m,child),c,invert!==invertNext,depth+1,childInst,childInst===null?[...via,normName(ref)]:via);
     invertNext=false;
    }else if(type==='3'||type==='4'){
     const p=tk.slice(2).map(Number),corners=type==='3'?3:4;

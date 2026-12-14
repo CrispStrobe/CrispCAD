@@ -406,8 +406,8 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   // `sweep` and `diff` in the terminal, Parameter sweep and Compare revisions: measures in the geometry worker.
   // ldraw part, import ldraw and export ldraw in the terminal; a missing library is asked for (ldraw-panel.ts).
   const ldrawHost:LdrawHost={
-    async part(request){const read=await readLdraw({part:request.part},{reference:!request.solid,...(request.colour!==undefined?{colour:request.colour}:{}),...(request.at?{at:request.at}:{})},request.online);await client.evaluate(read.fragment);return {fragment:read.fragment,output:formatLdrawReport(read.report)};},
-    async model(file,request){const read=await readLdraw({name:file.name,text:new TextDecoder().decode(file.bytes)},request.split?{split:request.split}:{},request.online);await client.evaluate(read.fragment);return {fragment:read.fragment,output:formatLdrawReport(read.report)};},
+    async part(request){const read=await readLdraw({part:request.part},{reference:!request.solid,...(request.nonCommercial?{nonCommercial:true}:{}),...(request.colour!==undefined?{colour:request.colour}:{}),...(request.at?{at:request.at}:{})},request.online);await client.evaluate(read.fragment);return {fragment:read.fragment,output:formatLdrawReport(read.report)};},
+    async model(file,request){const read=await readLdraw({name:file.name,text:new TextDecoder().decode(file.bytes)},{...(request.split?{split:request.split}:{}),...(request.nonCommercial?{nonCommercial:true}:{})},request.online);await client.evaluate(read.fragment);return {fragment:read.fragment,output:formatLdrawReport(read.report)};},
     async export(document,bodies,request){const evaluated=(await client.evaluate(document)).bodies,file=await licencePanel.withConfirmation(confirmed=>exportDocumentLdraw(document,evaluated,bodies,{...request,...confirmed}));if(!file)throw new Error(t('Not exported: the licence allows non-commercial use only.'));return {file:{name:file.name,mime:file.mime,text:file.text},output:formatLdrawExport(file)};},
   };
   const measureHost:DesignMeasureHost={measure:(doc,request,signal)=>client.measureDesign(doc,request,signal)};
@@ -671,7 +671,11 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     return file;
   }
   async function readLdraw(input:LdrawInput,settings:LdrawImportOptions,online=false){
-    const read=(library:typeof ldrawPanel.library)=>ldrawImport(library,input,{...settings,limits:ldrawLimits});
+    const read=async(library:typeof ldrawPanel.library)=>{
+      const done=await licencePanel.withConfirmation(confirmed=>ldrawImport(library,input,{...settings,...confirmed,limits:ldrawLimits}));
+      if(!done)throw new Error(t('Not imported: the licence allows non-commercial use only.'));
+      return done;
+    };
     if(online)return read(await ldrawPanel.online());
     try{return await read(ldrawPanel.library);}
     catch(error){
@@ -1135,6 +1139,9 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if (!running && builtRevision === session.state.revision) return built ? Promise.resolve(built) : Promise.reject(new Error(geometryError));
     return new Promise((resolve, reject) => { waiters.add({ resolve, reject }); });
   }
+  // Written to the status line after the build, which writes there too.
+  let importNote='';
+  const attributionNote=({records,changed}:{records:number;changed:boolean})=>changed?t`Credits of ${records} sources were recorded again. The model in the file was changed since CrispCAD wrote it, so they count for every body.`:t`Credits of ${records} sources were recorded again.`;
   async function geometryDocument(name:string,bytes:Uint8Array):Promise<CadDocument>{
     // kernelCAD model scripts: one editable code body per part, with the licence's credits.
     if(isKernelCADFileName(name)){
@@ -1144,11 +1151,13 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     }
     const kind=/\.(stl|obj|ply|3mf|step|stp)$/i.exec(name)?.[1].toLowerCase();
     const fragment=createDocument(name.replace(/\.(stl|obj|ply|3mf|step|stp)$/i,''));
-    const meshes=kind==='step'||kind==='stp'?undefined:meshFileFragment(name,bytes);
+    const meshes=kind==='step'||kind==='stp'?undefined:await licencePanel.withConfirmation(confirmed=>meshFileFragment(name,bytes,confirmed)??null);
+    if(meshes===undefined&&kind!=='step'&&kind!=='stp')throw new Error(t('Not imported: the licence allows non-commercial use only.'));
     if(meshes){
       // One mesh body per object of the file, with its name and colour where the file gives them.
       // Shells written facing the wrong way (a void as extra solid) were turned on import.
       if(meshes.reoriented)message.textContent=kind==='stl'?t`Turned ${meshes.reoriented} mesh shells of the STL file to face the right way: a shell inside another is a sealed void.`:t`Turned ${meshes.reoriented} mesh shells of the file to face the right way: a shell inside another is a sealed void.`;
+      if(meshes.attribution)importNote=attributionNote(meshes.attribution);
       return meshes.fragment;
     }else if(kind==='step'||kind==='stp'){
       message.textContent=t('Reading STEP geometry…');
@@ -1175,13 +1184,14 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     session.load(doc);await whenIdle();viewport.frame();viewport.canvas.focus({preventScroll:true});
   }
   async function importFile(name:string,bytes:Uint8Array){
+    importNote='';
     const expected=session.state.revision,fragment=await geometryDocument(name,bytes);
     const geometry=await client.evaluate(fragment);
     if(disposed)return;
     if(session.state.revision!==expected)throw new Error(t('The model changed while importing. Try importing again.'));
     const bottom=Math.min(...geometry.bodies.map(body=>body.bounds.min[2]));
     session.insert(fragment,[session.state.document.roots.length*12,0,-bottom],{label:'Import geometry'});
-    await whenIdle();viewport.frame();
+    await whenIdle();viewport.frame();if(importNote)message.textContent=importNote;
   }
   let clipboardText='',pasteCount=0;
   async function copySelection(cut=false){

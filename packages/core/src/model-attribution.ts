@@ -28,6 +28,8 @@ export interface ModelAttributionSidecar {
   rootIds: string[];
   nodes: {id: string; provenanceIds: string[]}[];
   records: ModelProvenanceRecord[];
+  /** 3MF only: the records behind each object of the model part, for importing the package again. */
+  objects?: {object: number; provenanceIds: string[]}[];
   /** Present when the export contains non-commercial sources: they need this confirmation. */
   nonCommercialUseConfirmed?: true;
 }

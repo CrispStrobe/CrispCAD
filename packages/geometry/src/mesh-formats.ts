@@ -15,13 +15,13 @@
 // orientation apply), and use CrispCAD's limits and translated messages. The OBJ reader and writer
 // are original.
 import {strToU8,unzipSync,zipSync} from 'fflate';
-import {createDocument,identityTransform,newId,t} from '@brickwright/cad-core';
-import type {CadDocument} from '@brickwright/cad-core';
-import {importSTL,orientShells} from './files.js';
+import {createDocument,identityTransform,newId,readAttributionManifest,sha256HexSync,t,ATTRIBUTION_MANIFEST_MAX_BYTES,DECLARED_LICENCE_DOCUMENT_VERSION} from '@brickwright/cad-core';
+import type {CadDocument,ImportedAttribution} from '@brickwright/cad-core';
+import {ATTRIBUTION_3MF_PARTS,importSTL,orientShells} from './files.js';
 import type {BodyMesh} from './kernel.js';
 
 /** One imported body: a triangle soup in millimetres (indices 0…n−1), its name and colour if known. */
-export interface ImportedMeshBody {name:string;color?:string;positions:number[];indices:number[];reoriented?:number}
+export interface ImportedMeshBody {name:string;color?:string;positions:number[];indices:number[];reoriented?:number;/** The 3MF object the body is. */objectId?:string}
 export type MeshImportFormat='obj'|'ply'|'3mf';
 export const MESH_IMPORT_FORMATS:readonly MeshImportFormat[]=['obj','ply','3mf'];
 /** Same budgets as STL import: 16 MiB of file, 250 000 vertices (≈83 000 triangles) over all bodies. */
@@ -47,21 +47,32 @@ export function importMeshFile(name:string,bytes:Uint8Array,options:{mtl?:string
  * A document fragment of mesh bodies from an STL, OBJ, PLY or 3MF file, as the editor's Import adds it:
  * one body per object of the file with its name and colour where the file gives them, else the file
  * name and the import colour. `reoriented` counts shells that were turned to face outward.
- * Undefined for other file types.
+ * A 3MF that CrispCAD wrote with recorded sources brings its provenance records back
+ * (attribution-import.ts). Undefined for other file types.
  */
-export function meshFileFragment(name:string,bytes:Uint8Array,options:{mtl?:string}={}):{fragment:CadDocument;reoriented:number}|undefined{
+export function meshFileFragment(name:string,bytes:Uint8Array,options:{mtl?:string;/** The user confirmed non-commercial use (a 3MF whose credits name -NC sources). */nonCommercial?:boolean}={}):{fragment:CadDocument;reoriented:number;/** Credits a CrispCAD 3MF brought along. */attribution?:{records:number;changed:boolean}}|undefined{
  const title=name.replace(/^.*[\\/]/,'').replace(/\.(stl|obj|ply|3mf)$/i,'');
  let meshes:ImportedMeshBody[]|undefined;
  if(/\.stl$/i.test(name)){if(bytes.byteLength>MAX_BYTES)throw new Error(t`The ${'STL'} file exceeds 16 MiB.`);const {positions,indices,reoriented}=importSTL(bytes);meshes=[{name:title,positions,indices,...(reoriented?{reoriented}:{})}];}
  else meshes=importMeshFile(name,bytes,options);
  if(!meshes)return undefined;
+ const attribution=/\.3mf$/i.test(name)?packageAttribution(bytes,options):undefined,used=new Set<string>();
  const fragment=createDocument(title),names=new Set<string>();let reoriented=0;
  for(const mesh of meshes){
   const id=newId(),base=(mesh.name.trim()||title).slice(0,150);let unique=base;for(let n=2;names.has(unique);n++)unique=`${base} ${n}`;names.add(unique);
   fragment.nodes[id]={positions:mesh.positions,indices:mesh.indices,id,kind:'mesh',name:unique,color:mesh.color??'#eea52b',transform:identityTransform()};
+  const sources=attribution?.recordsOf(mesh.objectId??'')??[];if(sources.length){fragment.nodes[id].provenance=[...sources];sources.forEach(ref=>used.add(ref));}
   fragment.roots.push(id);reoriented+=mesh.reoriented??0;
  }
- return {fragment,reoriented};
+ if(used.size){fragment.version=DECLARED_LICENCE_DOCUMENT_VERSION;fragment.provenance={version:1,records:attribution!.records.filter(r=>used.has(r.id))};}
+ return {fragment,reoriented,...(used.size?{attribution:{records:used.size,changed:attribution!.changed}}:{})};
+}
+/** The attribution manifest of a 3MF package, if it is one of ours; only its two parts are unpacked. */
+function packageAttribution(bytes:Uint8Array,confirmed:{nonCommercial?:boolean}):ImportedAttribution|undefined{
+ const manifest=ATTRIBUTION_3MF_PARTS.manifest.toLowerCase(),model='3d/3dmodel.model',path=(name:string)=>name.replace(/^\/+/,'').toLowerCase();
+ const checked=(size:number)=>{if(size>ATTRIBUTION_MANIFEST_MAX_BYTES)throw new Error(t('The credits in this 3MF (Metadata/attribution.json) are too large to read. Nothing was imported, so that no credit is lost.'));return true;};
+ const files=unzipSync(bytes,{filter:file=>path(file.name)===model||path(file.name)===manifest&&checked(file.originalSize)}),part=(wanted:string)=>Object.entries(files).find(([name])=>path(name)===wanted)?.[1];
+ const found=part(manifest);return found&&readAttributionManifest(found,sha256HexSync(part(model)??new Uint8Array()),confirmed);
 }
 
 // --- OBJ --------------------------------------------------------------------------------------------
@@ -332,7 +343,7 @@ export function import3MF(bytes:Uint8Array):ImportedMeshBody[]{
  const items=root.build!==undefined?[...root.build.matchAll(new RegExp(`<item\\b(${TAG})>`,'gi'))].map(m=>({objectId:attribute(m[1],'objectid')??'',path:root.pathAttribute?attribute(m[1],root.pathAttribute):undefined,transform:transformOf(attribute(m[1],'transform'))})):[...root.objects.keys()].map(objectId=>({objectId,path:undefined,transform:transformOf(undefined)}));
  for(const item of items){
   const resource=(item.path?part(item.path):root).objects.get(item.objectId);
-  const body:ImportedMeshBody={name:resource?.name?.trim()||t`Object ${item.objectId}`,positions:[],indices:[]};
+  const body:ImportedMeshBody={name:resource?.name?.trim()||t`Object ${item.objectId}`,positions:[],indices:[],...(item.path?{}:{objectId:item.objectId})};
   place(item.objectId,item.path,item.transform,body,0);bodies.push(body);
  }
  return finish(bodies,'3MF');

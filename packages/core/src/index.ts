@@ -111,3 +111,5 @@ export {parseLdrawCommand,runLdrawCommand,insertLdraw,LDRAW_MODEL_LABEL,LDRAW_PA
 export type {LdrawCommand,LdrawCommandResult,LdrawExportRequest,LdrawHost,LdrawModelRequest,LdrawPartRequest,LdrawRead} from './ldraw-commands.js';
 export {attributedExport,attributionLines,creditObj,creditStep,exportPolicy,isPrintableRoot,validModificationNotes} from './attributed-export.js';
 export type {AttributionCarrier,ExportFormat,ExportPolicy} from './attributed-export.js';
+export {readAttributionManifest,ATTRIBUTION_MANIFEST_MAX_BYTES} from './attribution-import.js';
+export type {ImportedAttribution} from './attribution-import.js';

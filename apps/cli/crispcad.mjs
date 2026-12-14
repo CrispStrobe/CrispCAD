@@ -16,7 +16,7 @@ const usage=()=>t('CrispCAD CLI\nnode apps/cli/crispcad.mjs commands\nnode apps/
  +t('node apps/cli/crispcad.mjs bom <project.bcad> [--exact] [--csv <out.csv>]\n')
  +t('node apps/cli/crispcad.mjs obj <project.bcad> <out.obj> (writes out.obj and out.mtl)\n')
  +t('stl, 3mf and obj take [--objects <id>,<id>...] for some bodies only. import also reads <file.stl|file.obj|file.ply|file.3mf> as mesh bodies (an OBJ with the .mtl beside it), up to 16 MiB; drawing also writes .dwg.\n')
- +t('node apps/cli/crispcad.mjs dat <project.bcad> <out.dat> [--objects <id>,<id>...] [--title <text>] [--author <name>] [--license <text>] (LDraw part). import also reads LDraw models <file.ldr|file.mpd|file.dat> [--by-colour] [--credits <out.txt>], with sub-models beside them; run <project.bcad> "ldraw part 3001" inserts a library part. LDraw files come from LDRAW_LIB or [--ldraw-lib <complete.zip|folder>], or with [--online] from the online mirror.\n')
+ +t('node apps/cli/crispcad.mjs dat <project.bcad> <out.dat> [--objects <id>,<id>...] [--title <text>] [--author <name>] [--license <text>] (LDraw part). import also reads LDraw models <file.ldr|file.mpd|file.dat> [--by-colour] [--non-commercial] [--credits <out.txt>], with sub-models beside them; run <project.bcad> "ldraw part 3001" inserts a library part. LDraw files come from LDRAW_LIB or [--ldraw-lib <complete.zip|folder>], or with [--online] from the online mirror.\n')
  +t('node apps/cli/crispcad.mjs sweep <project.bcad> [<parameter> <values> [by <parameter> <values>]] [--interference] [--clearance <mm>] [--printability] [--format json|csv] [--csv <out.csv>] (values: 10,15,20 or 10..30 [step 5|count 5]; no parameter lists them)\n')
  +t('node apps/cli/crispcad.mjs diff <a.bcad> <b.bcad> [--no-geometry] | diff <project.bcad> --revision <serial> [--no-geometry]\n')
  +t('Drawing sheets by command: run <project.bcad> "drawing new <body>", then "drawing dimension \\"sheet\\" <kind> <from> [<to>] at X,Y" or "drawing dimension \\"sheet\\" ordinate|baseline x|y <origin> <anchor>… at X,Y" (drawing anchors \\"sheet\\" lists the anchors; on an assembly sheet, the edges and circles of every body).\n')
@@ -220,7 +220,7 @@ try{
     const name=ref.replace(/\\/g,'/');if(name.startsWith('/')||/^[A-Za-z]:/.test(name)||name.split('/').includes('..'))return null;
     const file=join(folder,name),info=await stat(file).catch(()=>undefined);return info?.isFile()&&info.size<=8*1024*1024?readFile(file,'utf8'):null;
    });
-   const {credits,...rest}=await host.call('cad_import_ldraw',{name:basename(path),base64:Buffer.from(text).toString('base64'),...ldraw,expectedRevision:revision,...(dryRun?{preview:true}:{})});
+   const {credits,...rest}=await host.call('cad_import_ldraw',{name:basename(path),base64:Buffer.from(text).toString('base64'),...ldraw,...(nonCommercial?{nonCommercial:true}:{}),expectedRevision:revision,...(dryRun?{preview:true}:{})});
    if(creditsPath)await writeFile(creditsPath,credits);
    result={...rest,...(creditsPath?{creditsPath}:{credits})};
   }
@@ -234,7 +234,7 @@ try{
   if(/\.(stl|obj|ply|3mf)$/i.test(path)){
    let mtl;const library=/\.obj$/i.test(path)&&/^mtllib\s+(.+?)\s*$/m.exec(bytes.toString('utf8'))?.[1];
    if(library&&!/[\\/]/.test(library))try{mtl=await readFile(resolve(dirname(path),library),'utf8');}catch{}
-   result=await host.call('cad_import_mesh',{name:basename(path),base64:bytes.toString('base64'),...(mtl!==undefined?{mtl}:{}),expectedRevision:revision,...(dryRun?{preview:true}:{})});
+   result=await host.call('cad_import_mesh',{name:basename(path),base64:bytes.toString('base64'),...(mtl!==undefined?{mtl}:{}),...(nonCommercial?{nonCommercial:true}:{}),expectedRevision:revision,...(dryRun?{preview:true}:{})});
   }
   else result=await host.call(iges?'cad_import_iges':'cad_import_step',{name:basename(path),base64:bytes.toString('base64'),expectedRevision:revision,...(dryRun?{preview:true}:{})});
   }

@@ -92,7 +92,7 @@ describe('LDraw import',()=>{
  });
  it('reports library files without a licence instead of inventing credits',async()=>{
   const {fragment,report}=await part('9004');
-  expect(fragment.provenance).toBeUndefined();expect(report.credits.unlicensed).toEqual(['parts/9004.dat']);expect(formatLdrawReport(report)).toContain('Without a CC BY 4.0 licence line');
+  expect(fragment.provenance).toBeUndefined();expect(report.credits.unlicensed).toEqual(['parts/9004.dat']);expect(formatLdrawReport(report)).toContain('Library files without a licence line');
  });
  it('refuses missing files, unreadable numbers, recursion, other files and the limits as a whole',async()=>{
   const read=(text:string,options={})=>ldrawImport(library(),{name:'m.ldr',text},options),ref=(name:string)=>`1 4 0 0 0 1 0 0 0 1 0 0 0 1 ${name}`;
