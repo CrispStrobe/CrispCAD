@@ -861,10 +861,10 @@ and the catalog build keep the compiler (development dependency).
   region; CAD Script refuses touching outlines, OpenCASCADE builds them;
 - outlines over 256 points: written as `polygonGenerated2d(pointConcat(...))` (up to 4,096 points).
 
-Measured at lab `c61e505eb` (2,402 models, all CC0) and again for the 15 models changed at `13c378e8d`,
-the commit the library bundles: all 2,402 convert completely (before these
+Measured at lab `c61e505eb` (2,402 models, all CC0) and again for the 15 models changed at `13c378e8d`
+and the one changed at `c847a2212`, the commit the library bundles: all 2,402 convert completely (before these
 changes, on the lab's working tree that day: 2,351 completely, 12 partially, 27 unsupported, 12
-failed), and all 71,113 parts build
+failed), and all 71,112 parts build
 solid bodies with Manifold. Against the lab's native OpenCASCADE volumes (lab `5a182bfc1`) every model is within
 1.0 % (2,399 within 1 %, 1,877 within 0.1 %, 1,027 within 1e-6); the largest differences are
 spheres faceted at 48 segments. Nothing in the catalog is left that CAD Script cannot express; what

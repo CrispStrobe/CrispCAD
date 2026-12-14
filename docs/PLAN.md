@@ -10,7 +10,7 @@ are in [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 
 | Repo | State at this checkpoint |
 |---|---|
-| crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, default branch `develop`) | `develop` at 13c378e8d. kernelCAD upstream merged up to 7c53fcde2 (630 commits). Catalog: 2,402 CC0 models in 50 kits, all built natively; 74 upstream build123d `.py` files kept as **Python twins** next to our `.kcad.ts` and used as an oracle (`experiments/python-twin-oracle/`, `catalog/python-twins.json`). Exact kernel `@crispcad/exact-kernel` 0.1.12 is the released one. |
+| crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, default branch `develop`) | `develop` at 13c378e8d (upstream up to 7c53fcde2, 630 commits). Upstream up to 8155f8ff1 is merged at c847a2212 on branch `sync/upstream-8155f8ff1`, not yet on `develop`: the quality ratchet is red (P10). The model library bundles c847a2212. Catalog: 2,402 CC0 models in 50 kits, all built natively; 74 upstream build123d `.py` files kept as **Python twins** next to our `.kcad.ts` and used as an oracle (`experiments/python-twin-oracle/`, `catalog/python-twins.json`). Exact kernel `@crispcad/exact-kernel` 0.1.12 is the released one. |
 | CrispCAD (`~/code/brickwright-cad`, `main`) | `main` at 344fd00 or later. Document version **55** (ordinate and baseline dimension sets). See "What landed" below. |
 | BrickWright (`~/code/local/lite-work`, `main`) | `main` pins CrispCAD **3d2cc5f** (PR #2663, merge e04fd2d38, 2026-12-11). It does **not** yet have 52b25b0 (sweep/diff), 7bf2424 (dimension sets) or 344fd00 (`.lyl` import): task P1. BrickWright's own integration handoff is `docs/HANDOFF-2026-12-11-MAIN-GREEN.md` (PR #2665) in that repo. |
 
@@ -160,8 +160,10 @@ them. **Done when** each has a test against the lab's native build.
 For each Python-only model upstream adds: hand-port it to `.kcad.ts` (20–40 min each), accept it
 with the oracle (`experiments/python-twin-oracle/`, build123d venv recreated as described in its
 README), add the `.py` as a twin. A translator only pays off above ~30 new models per merge. Also
-run the lab's full quality/cycle ratchet on `develop` at low load (it timed out at 480 s under
-load on 13c378e8d). **Done when** a merge leaves every catalog model built natively and the
+get the lab's quality ratchet green: at low load it finishes in 30 s and fails on four functions
+over the complexity limit, unchanged since 13c378e8d (`compatibleSections` and `hitOnLoop` in
+`smlib/compatibleSections.ts`, `loft` and `sketch` in `smlib/nativeLowerer.ts`); the cycle ratchet
+passes. Then fast-forward `develop` to `sync/upstream-8155f8ff1`. **Done when** a merge leaves every catalog model built natively and the
 ratchet green.
 
 **P11. Owner decisions and device work (not for an agent alone).**

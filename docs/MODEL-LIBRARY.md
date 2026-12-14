@@ -571,7 +571,7 @@ material. They are treated as CC0 like the sources they depict (the kits' Licenc
 "every source in this kit", and a render of a CC0 model adds no new authorship); the sprites are
 downscaled copies. THIRD-PARTY-NOTICES.md records the source revision.
 
-**Status at lab `13c378e8d` (2026-12-10).** All 2,402 models convert completely at their default parameters (none partial, none refused), and with the Manifold kernel all 71,113 of their parts build solid bodies (`scripts/convert-kcad.mjs --evaluate`). Every model's total volume at `c61e505eb` is within 1.0 % of the lab's native OpenCASCADE build (2,399 within 1 %, 1,877 within 0.1 %, 1,027 within 1e-6); the largest differences are spheres and balls, faceted at 48 segments here and exact there.
+**Status at lab `c847a2212` (2026-12-14).** All 2,402 models convert completely at their default parameters (none partial, none refused), and with the Manifold kernel all 71,112 of their parts build solid bodies (`scripts/convert-kcad.mjs --evaluate`; since `13c378e8d` only `lab-infrastructure/wet-lab-sink-bench` changed and was evaluated again: 12 parts, total volume within 5e-7 of the lab's native build). Every model's total volume at `c61e505eb` is within 1.0 % of the lab's native OpenCASCADE build (2,399 within 1 %, 1,877 within 0.1 %, 1,027 within 1e-6); the largest differences are spheres and balls, faceted at 48 segments here and exact there.
 
 ## Reviewed archival source corpus
 
