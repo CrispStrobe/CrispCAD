@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Original minimal CrispCAD reproduction. Units: mm.
+// Same plate and first stud as the five-group coupon; only repetition is removed.
+// Plate X=0.1..111.9, Y=0.1..15.9, Z=0..3.2; stud center X=4,Y=4.
+param diameter: mm = 4.6;
+param studHeight: mm = 1.8;
+param baseThickness: mm = 3.2;
+const embed: mm = 0.05;
+const bevelHeight: mm = 0.2;
+const bevelRun: mm = 0.15;
+const segments: scalar = 64;
+let base = move([56,8,baseThickness/2],box(111.8,15.8,baseThickness));
+// Separate solids meet at the nominal Z=4.8 shoulder.
+let stud = move([4,4,0],union(
+  move([0,0,baseThickness+(studHeight-bevelHeight-embed)/2],
+    cylinder(diameter/2,studHeight-bevelHeight+embed,segments)),
+  move([0,0,baseThickness+studHeight-bevelHeight/2],
+    frustum(diameter/2,diameter/2-bevelRun,bevelHeight,segments))));
+return union(base,stud);

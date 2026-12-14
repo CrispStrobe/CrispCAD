@@ -6,7 +6,7 @@ import {CAD_SCRIPT_REVISION,compileBlocksToCadScript,exportBlocksOpenSCAD,export
 import {appendPortableRevision,readPortableHistory} from '@brickwright/cad-history';
 import {createPresetDocument} from '@brickwright/cad-editor';
 import {createDrawingGdtHost,drawingSheetCut,drawingSheetFor,renderDrawingSheet,sectionPlanes,writeDrawing} from '@brickwright/cad-editor/drawing';
-import {exportSTL,export3MF,exportOBJ,massProperties,meshFileFragment,lylImport,formatLylReport} from '@brickwright/cad-geometry';
+import {exportSTL,export3MF,exportOBJ,massProperties,meshFileFragment,lylImport,formatLylReport,exportMeshIssues,formatExportMeshIssues} from '@brickwright/cad-geometry';
 import {exactKernelIdentity} from '@brickwright/cad-exact/identity';
 import {formatMechanismReport,formatSectionProbeReport,sweepParameters,findSweepParameter,sweepRange,runParameterSweep,formatSweepParameters,formatParameterSweepReport,parameterSweepCsv,diffRevisions,formatRevisionDiff,translateHistoryLabel,groupBodies,explodeOffsets,jointFrom,listGroups} from '@brickwright/cad-core';
 import {importKernelCAD,importKernelCADFile,stripKcadTypes} from '@brickwright/cad-core';
@@ -66,6 +66,9 @@ export const toolDefinitions=[
  spec('cad_export_obj','Return Wavefront OBJ (millimetres) and its MTL material library as two base64 files: one OBJ object per solid body with its name, one material per body colour (diffuse Kd). name sets the file names (default coded-project). objectIds limits the bodies (default: every solid body). Recorded library sources export as STL with attribution instead.',{name:{type:'string',minLength:1,maxLength:120},objectIds:{type:'array',maxItems:64,items:{type:'string'}}}),
  spec('cad_export_3mf','Return a 3MF package (core specification, millimetres) as base64: one object per solid body with its name and its colour as a base material. objectIds limits the bodies (default: every solid body). Recorded library sources export as STL with attribution instead.',{objectIds:{type:'array',maxItems:64,items:{type:'string'}}})
 ];
+// Every mesh export names bodies that are not closed solids after Float32 welding (the file is
+// still written): the same criterion as cad_inspect and cad_check_printability.
+function meshScreen(bodies){const meshIssues=exportMeshIssues(bodies);return meshIssues.length?{meshIssues,warning:formatExportMeshIssues(meshIssues)}:{};}
 function validateArguments(definition,args,base64Limit=0){
  if(!args||typeof args!=='object'||Array.isArray(args))throw new Error(t('Tool arguments must be an object'));const schema=definition.inputSchema;
  for(const key of Object.keys(args))if(!Object.hasOwn(schema.properties,key))throw new Error(t`Unknown argument ${key}`);
@@ -366,7 +369,7 @@ export async function createCodeHost(options={}){
    const result=await geometry.evaluate(document,signal);cancelled(signal);
    const bodies=ids.length?result.bodies.filter(b=>ids.includes(b.id)):result.bodies,bytes=export3MF(bodies);
    if(bytes.length>outputLimit)throw fileTooLarge(t('The 3MF export exceeds the MCP 3 MiB limit; export fewer bodies or use the editor.'));
-   return {revision,name:'coded-project.3mf',mime:'model/3mf',bodies:bodies.filter(b=>!b.reference&&!b.hole&&b.indices.length).map(b=>({id:b.id,name:b.name,color:b.color})),base64:Buffer.from(bytes).toString('base64')};
+   return {revision,name:'coded-project.3mf',mime:'model/3mf',bodies:bodies.filter(b=>!b.reference&&!b.hole&&b.indices.length).map(b=>({id:b.id,name:b.name,color:b.color})),...meshScreen(bodies),base64:Buffer.from(bytes).toString('base64')};
   }
   if(name==='cad_export_obj'){
    // As the editor's OBJ export: plain meshes only; colours as MTL materials.
@@ -378,23 +381,23 @@ export async function createCodeHost(options={}){
    const bodies=ids.length?result.bodies.filter(b=>ids.includes(b.id)):result.bodies,{obj,mtl}=exportOBJ(bodies,`${base}.mtl`);
    const objBytes=Buffer.from(obj),mtlBytes=Buffer.from(mtl);
    if(objBytes.length+mtlBytes.length>outputLimit)throw fileTooLarge(t('The OBJ export exceeds the MCP 3 MiB limit; export fewer bodies or use the editor.'));
-   return {revision,bodies:bodies.filter(b=>!b.reference&&!b.hole&&b.indices.length).map(b=>({id:b.id,name:b.name,color:b.color})),files:[{name:`${base}.obj`,mime:'model/obj',base64:objBytes.toString('base64')},{name:`${base}.mtl`,mime:'model/mtl',base64:mtlBytes.toString('base64')}]};
+   return {revision,bodies:bodies.filter(b=>!b.reference&&!b.hole&&b.indices.length).map(b=>({id:b.id,name:b.name,color:b.color})),...meshScreen(bodies),files:[{name:`${base}.obj`,mime:'model/obj',base64:objBytes.toString('base64')},{name:`${base}.mtl`,mime:'model/mtl',base64:mtlBytes.toString('base64')}]};
   }
   if(name==='cad_export_stl'){
    // Snapshot before worker IO: concurrent requests may advance the live project.
    const document=validateDocument(session.state.document),attributed=hasModelAttribution(document);
    if(attributed&&(typeof args.modificationNotes!=='string'||!args.modificationNotes.trim()||/[\u0000-\u001f]/.test(args.modificationNotes)))throw new Error(t('Recorded library sources require accurate modificationNotes describing changes since insertion, including when unchanged.'));
    const ids=args.objectIds??[];if(ids.some(id=>!document.roots.includes(id)))throw new Error(t('Unknown object id'));
-   const result=await geometry.evaluate(document,signal),bytes=exportSTL(ids.length?result.bodies.filter(b=>ids.includes(b.id)):result.bodies);
+   const result=await geometry.evaluate(document,signal),exported=ids.length?result.bodies.filter(b=>ids.includes(b.id)):result.bodies,bytes=exportSTL(exported);
    if(bytes.length>outputLimit)throw fileTooLarge(attributed?t('Attributed STL exceeds the MCP 3 MiB limit; reduce model complexity or use the editor ZIP export.'):t('Open the project in the GUI to export meshes above 3 MiB'));
    const file={name:'coded-project.stl',mime:'model/stl',base64:Buffer.from(bytes).toString('base64')};
-   if(!attributed)return file;
+   if(!attributed)return {...file,...meshScreen(exported)};
    const rootIds=document.roots.filter(id=>!document.nodes[id].reference&&(!ids.length||ids.includes(id)));
    const sidecar=await createModelAttributionSidecar(document,{filename:file.name,format:'stl',bytes,rootIds,modificationNotes:args.modificationNotes});
    const sidecarBytes=new TextEncoder().encode(JSON.stringify(sidecar,null,2));
    if(bytes.length+sidecarBytes.length>outputLimit)throw fileTooLarge(t('STL and attribution exceed the MCP 3 MiB limit; no partial export was returned. Reduce model or source metadata size.'));
    cancelled(signal);
-   return {format:'brickwright-attributed-stl',version:1,files:[file,{name:`${file.name}.attribution.json`,mime:'application/json',base64:Buffer.from(sidecarBytes).toString('base64')}],distribution:t('Distribute both files together. Retain any licence texts and notices required by the recorded grants.')};
+   return {format:'brickwright-attributed-stl',version:1,...meshScreen(exported),files:[file,{name:`${file.name}.attribution.json`,mime:'application/json',base64:Buffer.from(sidecarBytes).toString('base64')}],distribution:t('Distribute both files together. Retain any licence texts and notices required by the recorded grants.')};
   }
   if(name==='cad_preview_code'){const p=program(args.source,args.parameters),compiled=compileCode(p),trial=createCadSession();trial.addCode(p);return {...summary(await geometry.evaluate(trial.state.document,signal)),parameters:compiled.parameters,values:compiled.values,committed:false,revision:metadata.project.serial};}
   if(name==='cad_drawing_gdt'&&!args.add&&!args.remove){

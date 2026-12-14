@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
+import { checkMeshTopology, weldMesh } from './analysis/printability.js';
 import {activeRoots,holeProfile,localToWorldPoint,t} from '@brickwright/cad-core';
 import {GeometryResourceLimitError} from './limits.js';
 import {triangulatePolyhedron} from './polyhedron.js';
@@ -28,7 +29,11 @@ export async function createGeometryKernel(options: { wasmURL?: string; wasmBina
   const remember=<T extends {positions:Float64Array;indices:Uint32Array}>(piece:T):T=>{convexRegistry.set(piece,{positions:new Float64Array(piece.positions),indices:new Uint32Array(piece.indices)});return piece;};
   return { evaluate: (doc: CadDocument) => {
       const retry={value:false},first=evaluateDocument(module,doc,false,retry);
-      return retry.value?evaluateDocument(module,doc,true):first;
+      if(!retry.value)return first;
+      // Per body, keep the stable first mesh unless the repair pass closes it completely.
+      const repaired=evaluateDocument(module,doc,true);
+      const bodies=first.bodies.map((body,i)=>weldedDefects(body)>0&&weldedDefects(repaired.bodies[i])===0?repaired.bodies[i]:body),solids=bodies.filter(b=>!b.reference&&!b.hole);
+      return {...first,bodies,volume:solids.reduce((sum,b)=>sum+b.volume,0),triangles:solids.reduce((sum,b)=>sum+b.indices.length/3,0)};
     }, partitionConvex: (mesh: Pick<BodyMesh,'positions'|'indices'>, maxPieces=2048) => partitionConvex(module,mesh.positions,mesh.indices,maxPieces).map(remember),
     isConvexPiece(piece:{positions:Float64Array;indices:Uint32Array}){const snapshot=convexRegistry.get(piece);return !!snapshot&&snapshot.positions.length===piece.positions.length&&snapshot.indices.length===piece.indices.length&&snapshot.positions.every((v,i)=>v===piece.positions[i])&&snapshot.indices.every((v,i)=>v===piece.indices[i]);},
     collisionCSG: collisionCSG(module,remember),
@@ -61,12 +66,16 @@ export async function createGeometryKernel(options: { wasmURL?: string; wasmBina
 }
 export type GeometryKernel = Awaited<ReturnType<typeof createGeometryKernel>>;
 // Do not globally replace centred construction: it changes stable CSG triangulations.
-// Retry the equivalent origin construction only when distinct manifold vertices
-// collapse to the same Float32 export coordinate. No snapping or gap tolerance is used.
+// Retry with the repair pass (origin construction of centred cylinders, Float32 welding of
+// touching union parts) only when distinct manifold vertices collapse to the same Float32 export
+// coordinate. Normal evaluation uses no snapping or gap tolerance.
 function hasCollapsedVertices(mesh:BodyMesh):boolean {
   const seen=new Set<string>();
   for(let i=0;i<mesh.positions.length;i+=3){const key=`${mesh.positions[i]},${mesh.positions[i+1]},${mesh.positions[i+2]}`;if(seen.has(key))return true;seen.add(key);}
   return false;
+}
+function weldedDefects(body:BodyMesh):number {
+  const check=checkMeshTopology(weldMesh(body));return check.openEdges+check.nonManifoldEdges+check.degenerateTriangles;
 }
 function referenceMesh(node:Extract<SolidNode,{kind:'mesh'}>):BodyMesh{
   const origin=node.transform.position;
@@ -86,7 +95,6 @@ function referenceMesh(node:Extract<SolidNode,{kind:'mesh'}>):BodyMesh{
 }
 
 function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCylinderOrigins=false, retry?:{value:boolean}): GeometryResult {
-  let hasOriginCylinder=false;
   const doc = validateDocument(input); const cache = new Map<string, Manifold>(); const owned = new Set<Manifold>();
   const keep = (m: Manifold) => { owned.add(m); return m; };
   const profiles=new Set<CrossSection>(),profileCache=new WeakMap<CodeProfile,CrossSection>();
@@ -120,6 +128,21 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
     if(negative&&angle!==360)solid=keep(solid.rotate([0,0,180]));
     return solid;
   };
+  // Repair pass only (see hasCollapsedVertices): parts of a union that should share a face can
+  // miss each other by an ulp in double precision (a centred primitive moved into place), so
+  // Manifold keeps them as separate shells; Float32 export then stacks their coincident faces into
+  // non-manifold edges. Snapping each part to the Float32 grid the export uses makes the faces
+  // exactly coincident, and Manifold's union merges them. Normal evaluation never snaps.
+  const weldTouching=(solid:Manifold):Manifold=>{
+    if(!exactCylinderOrigins||solid.isEmpty())return solid;
+    const parts=solid.decompose();parts.forEach(keep);
+    if(parts.length<2)return solid;
+    const snapped=parts.map(part=>keep(new module.Manifold(part.getMesh())));
+    if(snapped.some(part=>part.status()!=='NoError'))return solid;
+    const merged=keep(module.Manifold.union(snapped));
+    return merged.status()==='NoError'&&merged.decompose().map(keep).length<parts.length?merged:solid;
+  };
+  const unionAll=(inputs:Manifold[]):Manifold=>weldTouching(keep(module.Manifold.union(inputs)));
   const codeCache=new WeakMap<CodeShape,Manifold>();
   const buildCode=(shape:CodeShape):Manifold=>{
     const previous=codeCache.get(shape);if(previous)return previous;let solid:Manifold;
@@ -137,8 +160,8 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
     else if(shape.kind==='axisRotate'){const child=buildCode(shape.shape),length=Math.hypot(...shape.vector),[x,y,z]=shape.vector.map(v=>v/length),a=shape.angle*Math.PI/180,c=Math.cos(a),s=Math.sin(a),t=1-c;solid=keep(child.transform([t*x*x+c,t*x*y+s*z,t*x*z-s*y,0,t*x*y-s*z,t*y*y+c,t*y*z+s*x,0,t*x*z+s*y,t*y*z-s*x,t*z*z+c,0,0,0,0,1]));}
     else if(shape.kind==='resize'){const child=buildCode(shape.shape),bounds=child.boundingBox();solid=child.numTri()?keep(child.scale(resizeFactors(shape.vector,shape.auto,bounds.min,bounds.max) as [number,number,number])):child;}
     else if(shape.kind==='minkowski'){const inputs=shape.shapes.map(buildCode);solid=inputs[0];for(const child of inputs.slice(1)){if(solid.numTri()*child.numTri()>2500000)throw new GeometryResourceLimitError(t('Minkowski operation exceeds the pair budget'));solid=keep(solid.minkowskiSum(child));if(solid.numTri()>200000)throw new GeometryResourceLimitError(t('Evaluated solid exceeds 200000 faces'));}}
-    else if('shapes' in shape){const inputs=shape.shapes.map(buildCode);solid=keep(shape.kind==='hull'?module.Manifold.hull(inputs):shape.kind==='union'?module.Manifold.union(inputs):shape.kind==='subtract'?module.Manifold.difference(inputs):module.Manifold.intersection(inputs));}
-    else if(shape.kind==='repeat'){const child=buildCode(shape.shape);const copies=Array.from({length:shape.count},(_,i)=>keep(child.translate(shape.step.map(v=>v*i) as [number,number,number])));solid=keep(module.Manifold.union(copies));}
+    else if('shapes' in shape){const inputs=shape.shapes.map(buildCode);solid=keep(shape.kind==='hull'?module.Manifold.hull(inputs):shape.kind==='union'?unionAll(inputs):shape.kind==='subtract'?module.Manifold.difference(inputs):module.Manifold.intersection(inputs));}
+    else if(shape.kind==='repeat'){const child=buildCode(shape.shape);const copies=Array.from({length:shape.count},(_,i)=>keep(child.translate(shape.step.map(v=>v*i) as [number,number,number])));solid=unionAll(copies);}
     else {
       const childShape=shape.shape;
       // A half-size move of a centred box is exactly a box from the origin.
@@ -147,7 +170,6 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
       if(shape.kind==='move'&&childShape.kind==='box'&&shape.vector.every((v,i)=>v===childShape.size[i]/2))solid=keep(module.Manifold.cube(childShape.size,false));
       else {
         const originCylinder=shape.kind==='move'&&(childShape.kind==='cylinder'||(childShape.kind==='frustum'&&childShape.bottom===childShape.top))&&shape.vector[0]===0&&shape.vector[1]===0&&shape.vector[2]===childShape.height/2;
-        if(originCylinder)hasOriginCylinder=true;
         if(exactCylinderOrigins&&originCylinder&&(childShape.kind==='cylinder'||childShape.kind==='frustum')){const radius=childShape.kind==='cylinder'?childShape.radius:childShape.bottom;solid=keep(module.Manifold.cylinder(childShape.height,radius,radius,childShape.segments,false));}
         else {const child=buildCode(childShape);solid=keep(shape.kind==='move'?child.translate(shape.vector):shape.kind==='rotate'?child.rotate(shape.vector):child.scale(shape.vector));}
       }
@@ -234,7 +256,7 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
             copies.push(keep(keep(centered.rotate(angles)).translate(pattern.center)));
           }
         }
-        solid=keep(module.Manifold.union(copies));
+        solid=unionAll(copies);
         break;
       }
       case 'mesh': {
@@ -257,8 +279,8 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
       }
       case 'boolean': {
         const operands = node.inputs.map(build);
-        if(node.useHoleRoles){const solids=operands.filter((_,i)=>doc.nodes[node.inputs[i]].role!=='hole'),holes=operands.filter((_,i)=>doc.nodes[node.inputs[i]].role==='hole');solid=solids.length?keep(module.Manifold.difference([keep(module.Manifold.union(solids)),...holes])):keep(module.Manifold.union(holes));break;}
-        solid = keep(node.operation === 'union' ? module.Manifold.union(operands) : node.operation === 'subtract' ? module.Manifold.difference(operands) : module.Manifold.intersection(operands)); break;
+        if(node.useHoleRoles){const solids=operands.filter((_,i)=>doc.nodes[node.inputs[i]].role!=='hole'),holes=operands.filter((_,i)=>doc.nodes[node.inputs[i]].role==='hole');solid=solids.length?keep(module.Manifold.difference([unionAll(solids),...holes])):unionAll(holes);break;}
+        solid = keep(node.operation === 'union' ? unionAll(operands) : node.operation === 'subtract' ? module.Manifold.difference(operands) : module.Manifold.intersection(operands)); break;
       }
     }
     return solid;
@@ -289,7 +311,7 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
       const bounds = solid.boundingBox();
       return { id, name: node.name, color: node.color, reference: node.reference,...(node.role==='hole'?{hole:true}:{}), positions, indices: new Uint32Array(mesh.triVerts), volume: solid.volume(), bounds };
     });
-    if(retry&&hasOriginCylinder)retry.value=bodies.some(body=>!body.reference&&hasCollapsedVertices(body));
+    if(retry)retry.value=bodies.some(body=>!body.reference&&hasCollapsedVertices(body));
     return { sourceKey:documentGeometryKey(doc), bodies, volume: bodies.filter(b=>!b.reference&&!b.hole).reduce((s, b) => s + b.volume, 0), triangles: bodies.filter(b=>!b.reference&&!b.hole).reduce((s, b) => s + b.indices.length / 3, 0) };
   } finally { for (const solid of [...owned].reverse()) solid.delete();for(const profile of [...profiles].reverse())profile.delete(); }
 }

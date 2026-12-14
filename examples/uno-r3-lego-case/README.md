@@ -1,0 +1,47 @@
+# Arduino UNO R3 case for LEGO and Technic
+
+Two printed parts: a base two bricks high and a lid one plate thick, 11 x 9 studs
+(87.8 x 71.8 mm). **Not printed yet.** The fit is checked against a simplified board model only,
+so print the three coupons before the case.
+
+| | |
+| --- | --- |
+| `base.cadcode` | Walls with 51 Technic pin holes on all four sides, studs on top, sockets underneath |
+| `lid.cadcode` | Openings for all GPIO, power and analog pins, both ICSP headers, reset, USB and power |
+| `coupon-studs`, `coupon-pins`, `coupon-sockets` | Find the diameters that suit your printer |
+| `reference.mjs` | Simplified UNO R3 for the fit checks |
+| `build.mjs` | Builds STL, 3MF, projects and views, and runs the checks |
+
+```sh
+npm run build:packages
+node examples/uno-r3-lego-case/build.mjs --out /path/to/folder   # --check only tests the fit
+```
+
+## Assembly
+
+1. Drop the board straight in. The locator enters the hole beside the reset button; ribs and the
+   front wall hold the edges (nominal play 0.2 mm or less).
+2. Fasten with three M2 x 6 thread-forming screws, heads no wider than 3.8 mm, no washers. The
+   head beside the power jack has about 0.4 mm to spare.
+3. Press the lid onto the wall studs. Lift it at the connector notches.
+
+Jumper leads plug in through the lid. A shield needs the lid off.
+
+## Printing
+
+Print both parts as modelled, without supports. The web above each pin hole is 0.7 mm, the same as
+on a Technic brick, so the 0.8 mm wall check reports it. A few sockets grip
+(`socket_clutch`, eight in each part); the rest only clear the studs (`socket_clear`), so the parts
+do not jam.
+
+Transfer the coupon results to `stud_diameter`, `pin_bore` and `socket_clutch`. `board_fit` sets
+the gap at the board edge and must be the same in both parts.
+
+## Limits
+
+- Board outline, holes and header positions come from Arduino's `UNO-TH_Rev3e.brd`. Component
+  heights (USB 11 mm, power jack 10.5 mm) and plug sizes are assumptions. Clones may differ.
+- The front wall has one upper pin hole; the USB and power openings take the rest.
+- Use pins that end flush with the inner wall (2L). Longer ones reach the board.
+
+Not affiliated with Arduino or the LEGO Group.

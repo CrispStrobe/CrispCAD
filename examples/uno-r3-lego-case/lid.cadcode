@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// UNO R3 case, lid. One plate (3.2) thick, clips onto the base's wall studs; lift it at the
+// connector notches. Units mm, Z up.
+// Local Z=0 is the underside; in the assembly it sits at Z=19.2. Print as modelled.
+// Jumper leads go straight down through the slots into the board's headers.
+
+param board_fit: mm = 0.35;         // keep equal to the base
+param stud_diameter: mm = 4.8;
+param stud_height: mm = 1.8;
+param socket_clutch: mm = 4.9;      // eight gripping sockets
+param socket_clear: mm = 5.3;       // the others only clear a stud
+param slot_width: mm = 3.6;         // header slots; a jumper housing is 2.54 wide
+param text_depth: mm = 0.5;
+
+const plate = 3.2 mm;
+const pcb_x = 7.9 mm + board_fit;
+const pcb_y = 9.33 mm;
+const y_low = pcb_y + 2.54 mm;      // power and analog header row
+const y_high = pcb_y + 50.8 mm;     // digital header row
+const eps = 0.05 mm;
+
+let body = move([44,36,plate/2],box(87.8,71.8,plate));
+
+// Openings. GPIO first, then ICSP, reset, connectors.
+let gpio = union(
+  move([pcb_x+41.145 mm,y_high,plate/2],box(48.4,slot_width,plate+2 mm)),
+  move([pcb_x+36.83 mm,y_low,plate/2],box(21.4,slot_width,plate+2 mm)),
+  move([pcb_x+57.15 mm,y_low,plate/2],box(16.3,slot_width,plate+2 mm)));
+let icsp = union(
+  move([pcb_x+64.897 mm,pcb_y+27.94 mm,plate/2],box(6.0,8.6,plate+2 mm)),
+  move([pcb_x+18.288 mm,pcb_y+46.228 mm,plate/2],box(8.6,6.0,plate+2 mm)));
+let reset = move([pcb_x+6.35 mm,pcb_y+49.403 mm,plate/2],cylinder(3.3,plate+2 mm,48));
+let connectors = union(
+  move([(pcb_x+12.3 mm)/2,pcb_y+7.798 mm,plate/2],box(pcb_x+12.3 mm,12,plate+2 mm)),
+  move([(pcb_x+10 mm)/2,pcb_y+38.1 mm,plate/2],box(pcb_x+10 mm,13.8,plate+2 mm)));
+let vents = move([48,24,plate/2],repeat(3,[0,8,0],box(26,2,plate+2 mm)));
+
+// Studs wherever a whole one fits beside the openings.
+let stud = move([0,0,plate],revolve(polygon2d([
+  [0,-eps],[stud_diameter/2,-eps],[stud_diameter/2,stud_height-0.2 mm],
+  [stud_diameter/2-0.15 mm,stud_height],[0,stud_height]]),360,48));
+let studs = union(
+  move([4,4,0],repeat(11,[8,0,0],stud)),
+  move([4,68,0],repeat(11,[8,0,0],stud)),
+  move([84,12,0],repeat(7,[0,8,0],stud)),
+  move([28,12,0],stud),
+  move([28,20,0],repeat(7,[8,0,0],stud)),
+  move([4,28,0],repeat(10,[8,0,0],stud)),
+  move([4,36,0],repeat(8,[8,0,0],stud)),
+  move([28,44,0],repeat(5,[8,0,0],stud)),
+  move([36,52,0],repeat(6,[8,0,0],stud)),
+  move([4,60,0],stud));
+
+// Sockets for the base's wall studs, in the same places.
+let grip = move([0,0,0.9],cylinder(socket_clutch/2,2.2,32));
+let clear = move([0,0,0.9],cylinder(socket_clear/2,2.2,32));
+let sockets = union(
+  forRange(i,0,10,1,move([4+8*i,4,0],choose(i==0||i==5||i==10,grip,clear))),
+  forRange(i,0,10,1,move([4+8*i,68,0],choose(i==0||i==5||i==10,grip,clear))),
+  forRange(j,1,7,1,move([84,4+8*j,0],choose(j==4,grip,clear))),
+  move([4,28,0],clear), move([4,36,0],grip), move([4,60,0],clear));
+
+// Engraved pin names at the ends of each header, inboard of the slots.
+let d13 = move([pcb_x+28.956 mm,y_high-4.6 mm,plate-text_depth],extrudeProfile(1,text2d("13",2.6,"sans","center","baseline",1,4)));
+let d8 = move([pcb_x+41.2 mm,y_high-4.6 mm,plate-text_depth],extrudeProfile(1,text2d("8",2.6,"sans","center","baseline",1,4)));
+let d7 = move([pcb_x+46.2 mm,y_high-4.6 mm,plate-text_depth],extrudeProfile(1,text2d("7",2.6,"sans","center","baseline",1,4)));
+let d0 = move([pcb_x+63.5 mm,y_high-4.6 mm,plate-text_depth],extrudeProfile(1,text2d("0",2.6,"sans","center","baseline",1,4)));
+let a0 = move([pcb_x+50.8 mm,y_low+2.2 mm,plate-text_depth],extrudeProfile(1,text2d("A0",2.6,"sans","center","baseline",1,4)));
+let a5 = move([pcb_x+63.5 mm,y_low+2.2 mm,plate-text_depth],extrudeProfile(1,text2d("A5",2.6,"sans","center","baseline",1,4)));
+let vin = move([pcb_x+44.6 mm,y_low+2.2 mm,plate-text_depth],extrudeProfile(1,text2d("VIN",2.6,"sans","center","baseline",1,4)));
+let labels = union(d13,d8,d7,d0,a0,a5,vin);
+
+return assertCode(
+  board_fit>=0.15 mm && board_fit<=0.8 mm && slot_width>=3.2 mm && slot_width<=4.2 mm && stud_height<=1.9 mm,
+  "Outside the checked range: recheck slots against headers and studs.",
+  subtract(union(body,studs),gpio,icsp,reset,connectors,vents,sockets,labels));

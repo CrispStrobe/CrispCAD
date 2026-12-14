@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Original CrispCAD Arduino UNO / LEGO-compatible stud fit coupon. Units: mm.
+// Original construction; no third-party CAD geometry copied.
+// Print the flat underside at Z=0. Physical clutch fit remains unqualified.
+// Five 2 x 2 groups run left to right along +X: 4.6, 4.7, 4.8, 4.9, 5.0 mm.
+// Each group uses 8 mm pitch; first X centers are 4, 28, 52, 76, 100 mm.
+// Y centers are 4 and 12 mm. Diameter values are experiments, not fit claims.
+// Base bounds: X 0.1..111.9, Y 0.1..15.9, Z 0..3.2 at default parameters.
+// Match the chassis: 64 segments and a 0.2 mm top bevel reducing radius by 0.15 mm.
+
+param firstDiameter: mm = 4.6;
+param diameterStep: mm = 0.1;
+param studHeight: mm = 1.8;
+param baseThickness: mm = 3.2;
+
+const embed: mm = 0.05;
+const bevelHeight: mm = 0.2;
+const bevelRun: mm = 0.15;
+const segments: scalar = 64;
+
+let base = move([56, 8, baseThickness / 2],
+                box(111.8, 15.8, baseThickness));
+
+// A small overlap joins every stud to the plate while retaining its top height.
+// Reproduction: coplanar cylinder/frustum join before the profile workaround.
+let studs = forRange(g, 0, 4, 1,
+  move([4 + 24 * g, 4, 0],
+    repeat(2, [8, 0, 0],
+      repeat(2, [0, 8, 0],
+        union(
+          move([0, 0, baseThickness + (studHeight - bevelHeight - embed) / 2],
+            cylinder((firstDiameter + g * diameterStep) / 2,
+                     studHeight - bevelHeight + embed, segments)),
+          move([0, 0, baseThickness + studHeight - bevelHeight / 2],
+            frustum((firstDiameter + g * diameterStep) / 2,
+                    (firstDiameter + g * diameterStep) / 2 - bevelRun,
+                    bevelHeight, segments)))))));
+
+return assertCode(firstDiameter > 2 * bevelRun && diameterStep >= 0 mm &&
+                  firstDiameter + 4 * diameterStep < 7.8 mm,
+  "Keep stud diameters wider than the bevel and below the 8 mm connection pitch.",
+  assertCode(baseThickness >= 1 mm && studHeight > bevelHeight,
+    "Use a base at least 1 mm thick and a stud taller than its top bevel.",
+    union(base, studs)));

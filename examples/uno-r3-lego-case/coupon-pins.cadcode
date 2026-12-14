@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Original CrispCAD Arduino UNO / LEGO-compatible Technic pin fit coupon.
+// Original construction; no third-party CAD geometry copied. Units: mm.
+// Print the flat underside at Z=0; the bores run along Y, matching the chassis.
+// Five pairs run left to right along +X: bore diameters 4.8, 4.9, 5.0, 5.1, 5.2.
+// Pair X centers: 8/16, 32/40, 56/64, 80/88, 104/112 mm (8 mm pair pitch).
+// Rail bounds: X 0.1..119.9, Y 0.1..7.9, Z 0..12.8 at default parameters.
+// Bore axes: Z=9.0. Each mouth has a 6.2 mm diameter x 0.8 mm deep recess.
+// Default cylindrical engagement length: 7.8 - 2*0.8 = 6.2 mm.
+// Test real pins and beams; these diameter trials do not certify physical fit.
+
+param firstBore: mm = 4.8;
+param boreStep: mm = 0.1;
+param mouthDiameter: mm = 6.2;
+param recessDepth: mm = 0.8;
+param holeAxis: mm = 9.0;
+param railHeight: mm = 12.8;
+
+const railThickness: mm = 7.8;
+const cutterOvershoot: mm = 0.2;
+const segments: scalar = 64;
+
+let rail = move([60, 4, railHeight / 2],
+                box(119.8, railThickness, railHeight));
+
+// Both mouth cutters extend beyond the rail faces; their internal shoulders
+// remain exactly recessDepth from Y=0.1 and Y=7.9 respectively.
+let cutters = forRange(g, 0, 4, 1,
+  repeat(2, [8, 0, 0],
+    union(
+      move([8 + 24 * g, 4, holeAxis],
+        rotate([90, 0, 0],
+          cylinder((firstBore + g * boreStep) / 2,
+                   railThickness + 2 * cutterOvershoot, segments))),
+      move([8 + 24 * g, 0.1 mm + (recessDepth - cutterOvershoot) / 2, holeAxis],
+        rotate([90, 0, 0],
+          cylinder(mouthDiameter / 2, recessDepth + cutterOvershoot, segments))),
+      move([8 + 24 * g, 7.9 mm - (recessDepth - cutterOvershoot) / 2, holeAxis],
+        rotate([90, 0, 0],
+          cylinder(mouthDiameter / 2, recessDepth + cutterOvershoot, segments))))));
+
+return assertCode(firstBore > 0 mm && boreStep >= 0 mm &&
+                  firstBore + 4 * boreStep < mouthDiameter,
+  "Use positive bores smaller than the pin-mouth recess diameter.",
+  assertCode(mouthDiameter < 8 mm && recessDepth > 0 mm &&
+              2 * recessDepth < railThickness,
+    "Preserve material between the 8 mm-spaced holes and between the recesses.",
+    assertCode(holeAxis > mouthDiameter / 2 &&
+                holeAxis + mouthDiameter / 2 < railHeight,
+      "Keep each recess within the rail height and retain a connected underside.",
+      subtract(rail, cutters))));

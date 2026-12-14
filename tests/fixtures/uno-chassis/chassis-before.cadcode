@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Original UNO R3 chassis prototype, 2026-12-14. Units: mm; Z up.
+// CrispCAD CAD Script, not OpenSCAD. cylinder() takes a RADIUS.
+// Chassis grid x=0..96,y=0..96; PCB lower-left at (12,21.33).
+// USB-B and barrel jack face -X; digital headers at high Y.
+// Physical fit UNQUALIFIED: print supplied interface coupons first.
+// Studs accept bricks above; flat underside has no baseplate clutch sockets.
+
+param stud_diameter: mm = 4.8;
+param stud_height: mm = 1.8;
+param pin_bore: mm = 5.0;
+param pin_recess_diameter: mm = 6.2;
+param pin_recess_depth: mm = 0.8;
+param board_clearance: mm = 7.2;
+param screw_bore: mm = 2.3;
+param nut_af: mm = 4.2;
+param locator_diameter: mm = 2.8;
+
+const base = 3.2 mm;
+const deck = 12.8 mm;
+const pin_z = deck - 3.8 mm;
+const board_z = base + board_clearance;
+const pcb_x = 12 mm;
+const pcb_y = 21.33 mm;
+const eps = 0.05 mm;
+const nut_r = nut_af / 1.7320508075688772;
+
+let floor = move([48,48,base/2],box(95.8,95.8,base));
+// 7.8 mm rail through-thickness. The connector end (-X) has no wall.
+let side_rail = box(95.8,7.8,deck-base+eps);
+let rails = union(
+  move([48,4,(base+deck-eps)/2],side_rail),
+  move([48,92,(base+deck-eps)/2],side_rail),
+  move([92,48,(base+deck-eps)/2],box(7.8,80.3,deck-base+eps)));
+
+// 34 studs: 12 on each side plus 10 between the rear corners.
+// A 0.2-high leading bevel retains the 8 mm pitch and main diameter.
+let stud = union(
+  move([0,0,deck+(stud_height-0.2 mm-eps)/2],cylinder(stud_diameter/2,stud_height-0.2 mm+eps,64)),
+  move([0,0,deck+stud_height-0.1 mm],frustum(stud_diameter/2,stud_diameter/2-0.15 mm,0.2,64)));
+let studs = union(
+  move([4,4,0],repeat(12,[8,0,0],stud)),
+  move([4,92,0],repeat(12,[8,0,0],stud)),
+  move([92,12,0],repeat(10,[0,8,0],stud)));
+
+// Ten holes per side. Omit the rear position so its inner mouth is not
+// obstructed by the perpendicular rear rail. Recess BOTH pin-hole faces.
+let pin_core = rotate([90,0,0],cylinder(pin_bore/2,8.0,64));
+let pin_mouth = rotate([90,0,0],cylinder(pin_recess_diameter/2,pin_recess_depth+eps,64));
+let pin_cutter = union(
+  pin_core,
+  move([0,-3.9 mm+pin_recess_depth/2-eps/2,0],pin_mouth),
+  move([0,3.9 mm-pin_recess_depth/2+eps/2,0],pin_mouth));
+let pin_holes = union(
+  move([8,4,pin_z],repeat(10,[8,0,0],pin_cutter)),
+  move([8,92,pin_z],repeat(10,[8,0,0],pin_cutter)));
+
+// Official UNO-TH_Rev3e.brd hole coordinates: not a rectangular pattern.
+// Three M2 through-bolts, with nuts captured below. The crowded upper-left
+// mount uses a narrow support and passive locator, without a screw head.
+let post = move([0,0,base+(board_clearance-eps)/2],frustum(3.2,2.5,board_clearance+eps,64));
+// Keep the upper 3 mm of the crowded support narrow for nearby solder leads.
+let locator_support = union(
+  move([0,0,base+(board_clearance-3 mm-eps)/2],frustum(2.4,1.9,board_clearance-3 mm+eps,64)),
+  move([0,0,board_z-1.5 mm-eps/2],cylinder(1.9,3 mm+eps,64)));
+let supports = union(
+  move([pcb_x+13.97 mm,pcb_y+2.54 mm,0],post),
+  move([pcb_x+66.04 mm,pcb_y+7.62 mm,0],post),
+  move([pcb_x+66.04 mm,pcb_y+35.56 mm,0],post),
+  move([pcb_x+15.24 mm,pcb_y+50.8 mm,0],locator_support));
+let locator = move([pcb_x+15.24 mm,pcb_y+50.8 mm,0],union(
+  move([0,0,board_z+0.275 mm],cylinder(locator_diameter/2,0.65,64)),
+  move([0,0,board_z+0.7 mm],frustum(locator_diameter/2,locator_diameter/2-0.15 mm,0.2,64))));
+
+// M2 screws enter from the PCB top, with heads <=3.8 mm diameter, no washers.
+// Default PCB top is z=12.0: nominal M2x12 tips are flush at z=0.
+// Pocket depth 1.8 leaves 1.4 mm floor above an M2 nut (~1.6 mm thick).
+// Hardware dimensions, length and solder clearance need physical checks.
+let nut_pocket = move([0,0,-eps],extrude(1.8 mm+eps,
+  [[nut_r,0],[nut_r/2,nut_af/2],[-nut_r/2,nut_af/2],[-nut_r,0],[-nut_r/2,-nut_af/2],[nut_r/2,-nut_af/2]]));
+let bolt = union(
+  move([0,0,board_z/2],cylinder(screw_bore/2,board_z+2 mm,64)),nut_pocket);
+let bolts = union(
+  move([pcb_x+13.97 mm,pcb_y+2.54 mm,0],bolt),
+  move([pcb_x+66.04 mm,pcb_y+7.62 mm,0],bolt),
+  move([pcb_x+66.04 mm,pcb_y+35.56 mm,0],bolt));
+
+let vents = move([36,48,base/2],repeat(5,[8,0,0],box(3,24,base+2 mm)));
+let strap_slots = union(
+  move([84,32,base/2],box(2.5,9,base+2 mm)),
+  move([84,64,base/2],box(2.5,9,base+2 mm)));
+
+return assertCode(
+  stud_diameter>=4.6 mm && stud_diameter<=5.0 mm && stud_height>=1.6 mm && stud_height<=1.9 mm &&
+  pin_bore>=4.8 mm && pin_bore<=5.2 mm && pin_recess_diameter>=6.1 mm && pin_recess_diameter<=6.4 mm &&
+  pin_recess_depth>=0.6 mm && pin_recess_depth<=1.0 mm && board_clearance>=6 mm && board_clearance<=10 mm &&
+  screw_bore>=2.2 mm && screw_bore<=2.5 mm && nut_af>=4.1 mm && nut_af<=4.4 mm && locator_diameter>=2.6 mm && locator_diameter<=3.0 mm,
+  "Outside prototype adjustment bounds; re-engineer and recheck clearances.",
+  subtract(union(floor,rails,studs,supports,locator),pin_holes,bolts,vents,strap_slots));

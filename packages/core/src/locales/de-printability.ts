@@ -33,4 +33,5 @@ export const messages: Record<string,string> = {
   "Bed Z (mm)": "Druckbett Z (mm)",
   "Printability settings must be finite positive millimetres and an overhang angle between 0 and 90 degrees": "Druckbarkeitseinstellungen müssen endliche positive Millimeterwerte und einen Überhangwinkel zwischen 0 und 90 Grad enthalten",
   "Printability check is limited to {0} triangles; the design has {1}": "Die Druckbarkeitsprüfung ist auf {0} Dreiecke begrenzt; das Design hat {1}",
+  "Not a closed solid after welding, check before printing: {0} ({1} open, {2} non-manifold edges, {3} degenerate triangles)": "Nach dem Verschweißen kein geschlossener Körper, vor dem Drucken prüfen: {0} ({1} offene, {2} nicht-mannigfaltige Kanten, {3} entartete Dreiecke)",
 };

@@ -45,8 +45,11 @@ export interface PrintOrientationSummary {
   sizeMm: { x: number; y: number; z: number };
   fitsBed: boolean;
   unsupportedAreaMm2: number;
-  /** Total steep regions; `overhangs` lists the largest few. */
+  /** Total steep regions; `overhangs` lists a few: unsupported regions first, then the largest
+   * of the rest. `overhangsOmitted` counts what was left out. */
   overhangRegions: number;
+  unsupportedRegions: number;
+  overhangsOmitted: number;
   overhangs: { status: OverhangStatus; areaMm2: number; maxOverhangDeg: number; spanMm?: number; reachMm?: number; bboxMin: Vec3; bboxMax: Vec3 }[];
   bedContactMm2: number;
   bedContactLow: boolean;
@@ -76,9 +79,14 @@ export interface PrintabilityReport {
 
 const MAX_TRIANGLES = 500_000;
 const MAX_REPORTED_OVERHANGS = 10;
+// A small unsupported pocket roof must never hide behind larger bridged regions (it did:
+// a chassis with three unsupported nut pockets listed ten bridged regions only).
+const OVERHANG_PRIORITY: Record<OverhangStatus, number> = { unsupported: 0, 'short-reach': 1, 'first-layer': 2, bridged: 3 };
 
-/** Weld exact duplicate coordinates; manifold output is normally already welded. */
-function weld(body: Pick<BodyMesh, 'positions' | 'indices'>): { vertices: number[]; triangles: number[] } {
+/** Weld exact duplicate coordinates; manifold output is normally already welded. Inspection,
+ * printability and export screening all judge topology on this welded mesh (the geometry an STL
+ * or 3MF file carries), never on the evaluator's indices alone. */
+export function weldMesh(body: Pick<BodyMesh, 'positions' | 'indices'>): { vertices: number[]; triangles: number[] } {
   const map = new Map<string, number>(), remap = new Int32Array(body.positions.length / 3), vertices: number[] = [];
   for (let i = 0; i < remap.length; i++) {
     const x = body.positions[3 * i], y = body.positions[3 * i + 1], z = body.positions[3 * i + 2], key = `${x},${y},${z}`;
@@ -118,7 +126,9 @@ function summarize(result: FdmOrientationResult): PrintOrientationSummary {
     fitsBed: result.fitsBed,
     unsupportedAreaMm2: result.unsupportedAreaMm2,
     overhangRegions: result.overhangs.length,
-    overhangs: result.overhangs.slice(0, MAX_REPORTED_OVERHANGS).map(({ status, areaMm2, maxOverhangDeg, spanMm, reachMm, bboxMin, bboxMax }) => ({ status, areaMm2, maxOverhangDeg, ...(spanMm !== undefined ? { spanMm } : {}), ...(reachMm !== undefined && Number.isFinite(reachMm) ? { reachMm } : {}), bboxMin, bboxMax })),
+    unsupportedRegions: result.overhangs.filter(o => o.status === 'unsupported').length,
+    overhangsOmitted: Math.max(0, result.overhangs.length - MAX_REPORTED_OVERHANGS),
+    overhangs: [...result.overhangs].sort((a, b) => OVERHANG_PRIORITY[a.status] - OVERHANG_PRIORITY[b.status] || b.areaMm2 - a.areaMm2).slice(0, MAX_REPORTED_OVERHANGS).map(({ status, areaMm2, maxOverhangDeg, spanMm, reachMm, bboxMin, bboxMax }) => ({ status, areaMm2, maxOverhangDeg, ...(spanMm !== undefined ? { spanMm } : {}), ...(reachMm !== undefined && Number.isFinite(reachMm) ? { reachMm } : {}), bboxMin, bboxMax })),
     bedContactMm2: result.bedContact.areaMm2,
     bedContactLow: result.bedContactLow,
     tipRisk: result.tipRisk,
@@ -142,7 +152,7 @@ export function checkPrintability(bodies: readonly BodyMesh[], options: Partial<
   if (total > MAX_TRIANGLES) throw new RangeError(t`Printability check is limited to ${MAX_TRIANGLES} triangles; the design has ${total}`);
   const issues: string[] = [];
   const reports = solids.map((body): BodyPrintability => {
-    const mesh = weld(body), topology = checkMeshTopology(mesh);
+    const mesh = weldMesh(body), topology = checkMeshTopology(mesh);
     const wall = checkMinWall(mesh, settings.minWallMm, { bvh: new TriangleBvh(mesh) });
     const report: BodyPrintability = {
       id: body.id, name: body.name, triangles: mesh.triangles.length / 3, topology,

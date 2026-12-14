@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// UNO R3 case, base. 11 x 9 studs, two bricks high. Units mm, Z up.
+// Stud grid: centres at 4+8i. USB-B and power face -X; digital headers at high Y.
+// Printed fit is unqualified: print the stud and pin coupons first.
+
+param board_fit: mm = 0.35;         // gap between PCB edge and the locating ribs
+param board_clearance: mm = 5.2;    // floor to PCB underside
+param stud_diameter: mm = 4.8;
+param stud_height: mm = 1.8;
+param pin_bore: mm = 5.0;
+param pin_recess_diameter: mm = 6.2;
+param pin_recess_depth: mm = 0.8;
+param socket_clutch: mm = 4.9;      // underside sockets that grip (8 of them)
+param socket_clear: mm = 5.3;       // the others only clear a stud
+param screw_pilot: mm = 1.7;        // M2 x 6 thread-forming screw
+param locator_diameter: mm = 2.8;
+
+const floor_z = 3.2 mm;
+const wall_top = 19.2 mm;           // two bricks
+const row_low = 5.8 mm;             // Technic hole height in the first brick
+const row_high = 15.4 mm;           // and in the second
+const board_z = floor_z + board_clearance;
+const pcb_x = 7.9 mm + board_fit;   // left PCB edge locates on the front wall
+const pcb_y = 9.33 mm;              // 53.34 wide board centred in 72
+const pcb_top = board_z + 1.6 mm;
+const rib_top = pcb_top + 0.4 mm;
+const eps = 0.05 mm;
+
+let shell = subtract(
+  move([44,36,wall_top/2],box(87.8,71.8,wall_top)),
+  move([44,36,floor_z+10 mm],box(72.2,56.2,20)));
+
+// Studs on the wall tops, except where the connector openings cut the front wall.
+let stud = move([0,0,wall_top],revolve(polygon2d([
+  [0,-eps],[stud_diameter/2,-eps],[stud_diameter/2,stud_height-0.2 mm],
+  [stud_diameter/2-0.15 mm,stud_height],[0,stud_height]]),360,48));
+let studs = union(
+  move([4,4,0],repeat(11,[8,0,0],stud)),
+  move([4,68,0],repeat(11,[8,0,0],stud)),
+  move([84,12,0],repeat(7,[0,8,0],stud)),
+  move([4,28,0],repeat(2,[0,8,0],stud)),
+  move([4,60,0],stud));
+
+// Ribs close the gap between the 7.8 mm Technic walls and the PCB edge. They sit between
+// pin holes and have a sloped lead-in. The walls stay 7.8 so that pins latch.
+let rib_side = hull(
+  move([0,(1.43 mm-board_fit)/2,(floor_z+rib_top)/2-eps],box(1.6,1.43 mm-board_fit,rib_top-floor_z)),
+  move([0,0.1,rib_top+0.6 mm],box(1.6,0.2,1.2)));
+const rear_gap = 80.1 mm - (pcb_x + 68.58 mm);
+let rib_rear = hull(
+  move([-(rear_gap-board_fit)/2,0,(floor_z+rib_top)/2-eps],box(rear_gap-board_fit,1.6,rib_top-floor_z)),
+  move([-0.1,0,rib_top+1.6 mm],box(0.2,1.6,3.2)));
+let ribs = union(
+  move([28,7.9 mm-eps,0],rib_side), move([60,7.9 mm-eps,0],rib_side),
+  move([28,64.1 mm+eps,0],mirror([0,1,0],rib_side)), move([60,64.1 mm+eps,0],mirror([0,1,0],rib_side)),
+  move([80.1 mm+eps,20,0],rib_rear), move([80.1 mm+eps,44,0],rib_rear));
+
+// Technic pin holes: both faces recessed. Cutters run along X or Y, centred in the wall.
+let pin_cutter = union(
+  cylinder(pin_bore/2,8.2,48),
+  move([0,0,3.9 mm-pin_recess_depth/2+0.1 mm],cylinder(pin_recess_diameter/2,pin_recess_depth+0.2 mm,48)),
+  move([0,0,-(3.9 mm-pin_recess_depth/2+0.1 mm)],cylinder(pin_recess_diameter/2,pin_recess_depth+0.2 mm,48)));
+let pin_y = rotate([90,0,0],pin_cutter);
+let pin_x = rotate([0,90,0],pin_cutter);
+let side_row = union(move([16,4,0],repeat(8,[8,0,0],pin_y)),move([16,68,0],repeat(8,[8,0,0],pin_y)));
+let pin_holes = union(
+  move([0,0,row_low],side_row), move([0,0,row_high],side_row),
+  move([84,16,row_low],repeat(6,[0,8,0],pin_x)), move([84,16,row_high],repeat(6,[0,8,0],pin_x)),
+  move([4,16,row_low],repeat(6,[0,8,0],pin_x)), move([4,32,row_high],pin_x));
+
+// Connector openings, open at the top so the board drops straight in.
+const opening_z = pcb_top - 0.4 mm;
+let openings = union(
+  move([4,pcb_y+7.798 mm,opening_z+10 mm],box(8.2,12,20)),
+  move([4,pcb_y+38.1 mm,opening_z+10 mm],box(8.2,13.8,20)));
+
+// Official UNO-TH_Rev3e.brd holes. Three thread-forming M2 x 6 screws (head up to 3.8) and
+// one narrow locator at the crowded hole beside ICSP1.
+let post = move([0,0,(floor_z-eps+board_z)/2],frustum(3.2,2.5,board_clearance+eps,48));
+let locator_post = union(
+  move([0,0,floor_z+(board_clearance-3 mm)/2],frustum(2.4,1.9,board_clearance-3 mm+2*eps,48)),
+  move([0,0,board_z-1.5 mm],cylinder(1.9,3,48)),
+  move([0,0,board_z],revolve(polygon2d([[0,-eps],[locator_diameter/2,-eps],[locator_diameter/2,0.8],
+    [locator_diameter/2-0.4 mm,1.4],[0,1.4]]),360,48)));
+let posts = union(
+  move([pcb_x+13.97 mm,pcb_y+2.54 mm,0],post),
+  move([pcb_x+66.04 mm,pcb_y+7.62 mm,0],post),
+  move([pcb_x+66.04 mm,pcb_y+35.56 mm,0],post),
+  move([pcb_x+15.24 mm,pcb_y+50.8 mm,0],locator_post));
+let pilot = move([0,0,board_z-2.4 mm],cylinder(screw_pilot/2,5.2,32));
+let pilots = union(
+  move([pcb_x+13.97 mm,pcb_y+2.54 mm,0],pilot),
+  move([pcb_x+66.04 mm,pcb_y+7.62 mm,0],pilot),
+  move([pcb_x+66.04 mm,pcb_y+35.56 mm,0],pilot));
+
+// Underside: sits on a studded plate. Eight sockets grip; the centre block is ventilation.
+let sockets = forRange(i,0,10,1,forRange(j,0,8,1,
+  choose(i>=4 && i<=6 && j>=3 && j<=5, empty(),
+    move([4+8*i,4+8*j,0.9],cylinder(
+      ((i==0 || i==5 || i==10) && (j==0 || j==4 || j==8)) ? socket_clutch/2 : socket_clear/2, 2.2, 32)))));
+let vents = move([34,36,floor_z/2],repeat(5,[5,0,0],box(2.4,20,floor_z+2 mm)));
+
+return assertCode(
+  board_fit>=0.15 mm && board_fit<=0.8 mm && board_clearance>=4.8 mm && board_clearance<=5.6 mm &&
+  pin_bore>=4.8 mm && pin_bore<=5.2 mm && pin_recess_diameter<=6.3 mm && stud_height<=1.9 mm && locator_diameter<=3.0 mm,
+  "Outside the checked range: recheck headers, openings and lid before changing this.",
+  subtract(union(shell,studs,ribs,posts),pin_holes,openings,pilots,sockets,vents));

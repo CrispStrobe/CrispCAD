@@ -17,7 +17,7 @@ import { runParameterSweep,sweepVariant,applySweepValues,diffRevisions,isKernelC
 import { describeHole,drawingAssemblyAvailable,isAssemblyDrawingSource,constructionInputs, createCadSession, createDocument, identityTransform, newId, parseDocument, defaultPartPhysics,defaultGenerator,generatorFields,validateDocument,serializeDocument,designGraph,evaluateParameters,compileCode,hasModelAttribution,isCube,screwTipStyles,screwTipParameters,redesignScrew } from '@brickwright/cad-core';
 import type { CadDocument, CadSession, DrawingInputs, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
 import {configuredDocument,createPlanetaryDocument,explodeOffsets,explodedExactDrawing} from '@brickwright/cad-core';
-import { assemblyCutJogs,meshFileFragment,lylImport,formatLylReport,LYL_LIMITS_DESKTOP,LYL_LIMITS_TABLET } from '@brickwright/cad-geometry';
+import { assemblyCutJogs,meshFileFragment,lylImport,formatLylReport,LYL_LIMITS_DESKTOP,LYL_LIMITS_TABLET,formatExportMeshIssues } from '@brickwright/cad-geometry';
 import {inspectMaterials,printableBodies} from '@brickwright/cad-core';
 import {importStep} from './step-import.js';
 import type { AssemblyCut,AssemblySection,GeometryResult } from '@brickwright/cad-geometry';
@@ -1209,9 +1209,10 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       await options.onExport({name:file!.name,bytes:new TextEncoder().encode(file!.text),mime:file!.mime});
       return;
     }
-    const file=await prepareMeshExport(session.state.document,format,()=>whenIdle(),checkCurrent,modificationNotes);
+    const {meshIssues,...file}=await prepareMeshExport(session.state.document,format,()=>whenIdle(),checkCurrent,modificationNotes);
     checkCurrent();
     await options.onExport(file);
+    if(meshIssues.length&&!disposed)message.textContent=formatExportMeshIssues(meshIssues);
   }
   buildTree(); buildInspector(); lastRevision = session.state.revision; lastSelection = JSON.stringify(session.state.selection); viewport.setSelection(session.state.selection); void buildLatest(); refreshButtons();
   return {

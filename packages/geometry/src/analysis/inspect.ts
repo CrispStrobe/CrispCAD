@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
+import { t } from '@brickwright/cad-core';
 import type { BodyMesh } from '../kernel.js';
-import { checkMeshTopology, type MeshTopologyCheck } from './printability.js';
+import { checkMeshTopology, weldMesh, type MeshTopologyCheck } from './printability.js';
 
 export interface BodyInspection {
   id: string; name: string; color: string; triangles: number;
@@ -30,7 +31,8 @@ export function inspectBodies(bodies: readonly BodyMesh[]): BodyInspection[] {
       const ux = bx - ax, uy = by - ay, uz = bz - az, wx = cx - ax, wy = cy - ay, wz = cz - az;
       area += Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx) / 2;
     }
-    const topology = checkMeshTopology({ vertices: P, triangles: I });
+    // Welded, as printability and export judge it: Float32 positions that coincide are one vertex.
+    const topology = checkMeshTopology(weldMesh(body));
     const c = Math.abs(volume) > 1e-12 ? moment.map(m => m / volume) : [0, 0, 0];
     const central = [second[0] - volume * c[0] * c[0], second[1] - volume * c[1] * c[1], second[2] - volume * c[2] * c[2],
       second[3] - volume * c[0] * c[1], second[4] - volume * c[1] * c[2], second[5] - volume * c[2] * c[0]] as BodyInspection['secondMomentsMm5'];
@@ -78,4 +80,22 @@ export function symmetricEigen(matrix: readonly (readonly number[])[]): { values
   }
   const order = [0, 1, 2].sort((i, j) => a[i][i] - a[j][j]);
   return { values: order.map(i => a[i][i]), vectors: order.map(i => [v[0][i], v[1][i], v[2][i]]) };
+}
+
+export interface ExportMeshIssue { id: string; name: string; openEdges: number; nonManifoldEdges: number; degenerateTriangles: number }
+/**
+ * The bodies a mesh export would write that are not closed manifold solids once their Float32
+ * coordinates are welded — the same criterion as inspection and printability. Exports still
+ * write the file, and every host names these bodies next to it, so a "watertight" label can
+ * never hide a mesh a slicer will reject.
+ */
+export function exportMeshIssues(bodies: readonly BodyMesh[]): ExportMeshIssue[] {
+  return bodies.filter(b => !b.reference && !b.hole && b.indices.length).flatMap(body => {
+    const { openEdges, nonManifoldEdges, degenerateTriangles, watertight } = checkMeshTopology(weldMesh(body));
+    return watertight ? [] : [{ id: body.id, name: body.name, openEdges, nonManifoldEdges, degenerateTriangles }];
+  });
+}
+/** One line for hosts: empty when every exported body is closed. */
+export function formatExportMeshIssues(issues: readonly ExportMeshIssue[]): string {
+  return issues.map(i => t`Not a closed solid after welding, check before printing: ${i.name} (${i.openEdges} open, ${i.nonManifoldEdges} non-manifold edges, ${i.degenerateTriangles} degenerate triangles)`).join('\n');
 }
