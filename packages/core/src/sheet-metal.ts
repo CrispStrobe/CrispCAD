@@ -181,9 +181,19 @@ export interface FlatPatternBend {
  /** Seen from above the flat pattern. */
  readonly direction:'up'|'down';
  readonly line:readonly [readonly [number,number],readonly [number,number]];
+ /** Its outlines on the bent part [x, y, z, …], to mark it there. */
+ readonly marks?:readonly (readonly number[])[];
 }
 /** Two parts of the sheet that lie on each other in the flat: they cannot be cut from one sheet. */
 export interface FlatPatternOverlap {readonly features:readonly [string|undefined,string|undefined];readonly names:readonly [string,string];readonly area:number}
+/** A flat part of a bent sheet: the plate, a flange, or the far side of a fold, in the frame its body is placed in. */
+export interface SheetRegionReport {
+ readonly feature:string;
+ /** The names of its two sides; `n` points out of `a`. */
+ readonly a:string;readonly b:string;
+ /** Its place 0,0 on `a`, and the directions of X and Y. */
+ readonly origin:readonly number[];readonly u:readonly number[];readonly v:readonly number[];readonly n:readonly number[];
+}
 /** The unfolded part, its longer side along X, its box starting at the origin. */
 export interface FlatPatternReport {
  readonly id:string;readonly name:string;
@@ -192,12 +202,17 @@ export interface FlatPatternReport {
  readonly outline:readonly (readonly number[])[];
  readonly bends:readonly FlatPatternBend[];
  readonly overlaps:readonly FlatPatternOverlap[];
+ /** For tools: the flat parts of the bent body, and what its bends take unless they have their own. */
+ readonly regions?:readonly SheetRegionReport[];
+ readonly defaults?:{readonly radius:number;readonly kFactor:number|'din6935'};
  /** The drawing for cutting, when asked for and nothing overlaps. */
  readonly dxf?:string;
 }
 export interface FlatPatternRequest {
  /** Write the DXF, with the bend lines on layers of their own only when asked: a cutter may cut along them. */
  readonly dxf?:boolean;readonly bendLines?:boolean;
+ /** Only `thickness`, `regions` and `defaults`, without unfolding. */
+ readonly partsOnly?:boolean;
  /** For bends without a K-factor of their own (imported bodies): STEP does not carry it. */
  readonly kFactor?:number|'din6935';
 }

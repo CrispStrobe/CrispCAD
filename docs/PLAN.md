@@ -100,7 +100,7 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 | 1 | P1 BrickWright: #2789, then #2786 with a newer pin | #2789 in CI, #2786 on hold |
 | 2 | P12.0 shared tool base in the editor | in work |
 | 3 | P9 labelled faces and queries, splines | done (fc311ac, 67a1a5b): 435 of 717 scripts; assemblies (c) open |
-| 4 | P12a sheet metal, basics | commands and flat pattern done (8bd1e9b, version 61); GUI next |
+| 4 | P12a sheet metal, basics | by command, MCP, CLI and converter done 2026-12-14 (document version 61); tools in the editor since 2026-12-14; open: an arc for the angle |
 | 5 | P12b surfaces, basics | approved |
 | 6 | P12c sheet metal, complete | approved |
 | 7 | P12d freeform: prototype shown to the owner first | approved |
@@ -283,11 +283,12 @@ them as `k.sheetMetal` and `k.sheet`, with `draft`. Steps, each shipped on its o
   bend moves inward); "bend starts at the edge" is the other choice. Each flange stores which one it uses. The existing
   `check sheet-metal` runs on the result. **Done when** flat lengths match the
   formula within 1e-6 mm, and cut-outs stay on their flange when a bend changes.
-  **Done 2026-12-14 without the interface:** command [`sheetmetal`](TERMINAL-WORKSPACE.md#sheet-metal), MCP `cad_sheet_metal` and `cad_flat_pattern`,
-  model in [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md), tests `tests/sheet-metal.test.ts`, `mcp-sheet-metal`, `kcad-sheet-metal`. Left: the
-  tools in the editor (Sheet, Flange, Bend, the flat pattern beside the model, For cutting). `flat-pattern` of the exact
-  host gives the contour, the bend table with the features' IDs (for linked selection) and the DXF. For the handles: dragging
-  the angle through 0 should move the flange to the edge on the other side of the sheet; the model itself takes 1 to 179°.
+  **Done 2026-12-14:** command [`sheetmetal`](TERMINAL-WORKSPACE.md#sheet-metal), MCP `cad_sheet_metal` and `cad_flat_pattern`, model in
+  [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md); in the editor Sheet, Flange, Bend and the flat pattern beside the model with linked
+  selection and *For cutting* (`packages/editor/src/sheet-metal-tools.ts`, `sheet-plate-panel.ts`, `flat-pattern-panel.ts`). Tests:
+  `tests/sheet-metal*.test.ts`, `mcp-sheet-metal`, `kcad-sheet-metal`, `tests/browser/sheet-metal.spec.ts`. Left: the flange's angle is a
+  field; its arc in the view comes with the angle value of the tool base (made for draft). Dragging it through 0 should move the
+  flange to the edge on the other side of the sheet; the model itself takes 1 to 179°. Cut-outs have a command, no tool.
 - **b. Surfaces, basics.** Surface through points, between curves, filled boundary; thicken, join, cut a solid with one.
   "Close this" caps flat openings and sews. Check volume as well as closedness. Open sheets are a kind of their own: never exported or
   printed as solids. **Done when** a thickened and a stitched

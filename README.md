@@ -122,7 +122,7 @@ upstream edit the editor recomputes it as one attributed Undo step; `recompute e
 on request. Projects with exact features are document version 41; others keep their version.
 `draft` tilts faces for moulding, and shells can grow outward (document version 60).
 `sheetmetal` makes sheet metal: plates, flanges, bends, cut-outs, and the flat pattern with bend table and DXF (document version 61;
-by command, MCP and CLI, [how](docs/TERMINAL-WORKSPACE.md#sheet-metal)).
+in the editor, by command, MCP and CLI, [how](docs/TERMINAL-WORKSPACE.md#sheet-metal)).
 See [exact fillet, chamfer and shell](docs/TERMINAL-WORKSPACE.md#exact-fillet-chamfer-and-shell).
 
 **Ruled lofts.** CAD Script's `loft` builds ruled side surfaces between sections turned against

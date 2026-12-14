@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Flange and Bend as modelling tools on the tool session. The flat parts of the sheet, their frames and
+// the sheet's own radius and K-factor come from the exact kernel (`readSheet`); the tools run the same
+// commands as the terminal, MCP and the CLI.
+import {editExactFeatureWithKernel,EXACT_FEATURE_SETTING_KEYS,featureValue,formatBendReport,formatEdgeReference,isEdgeReferences,isSheet,localToWorldPoint,removeExactFeatureWithKernel,runExactFeatureCommand,sheetFeatures,t} from '@brickwright/cad-core';
+import type {BendReport,CadDocument,ExactCommandHost,ExactFeatureSettings,FeatureScalar,SheetKFactor,SheetRegionReport,Vec3} from '@brickwright/cad-core';
+import {enclosingNodes,isolated} from './body-parts.js';
+import type {BodyParts} from './body-parts.js';
+import {edgeLabel,faceLabel} from './exact-feature-tools.js';
+import type {ExactFeatureNode} from './exact-feature-tools.js';
+import {describeChoice} from './part-selection.js';
+import type {PartChoice} from './part-selection.js';
+import {createEdgeFrames,mergePreviews} from './tool-preview.js';
+import type {ToolPreview} from './tool-preview.js';
+import {readToolValue} from './tool-session.js';
+import type {ToolModel} from './tool-session.js';
+
+/** A bent or flat sheet in world millimetres. */
+export interface SheetInfo {readonly thickness:number;readonly radius:number;readonly kFactor:number|'din6935';readonly regions:readonly SheetRegionReport[]}
+/** Whether Flange and Bend fit a body: it is sheet metal. */
+export const isSheetBody=(doc:CadDocument,id:string)=>isSheet(doc,id);
+export async function readSheet(host:ExactCommandHost,doc:CadDocument,id:string):Promise<SheetInfo>{
+ const parents=enclosingNodes(doc,id),alone=doc.roots.includes(id)?doc:isolated(doc,id);
+ const result=await host.run({operation:'flat-pattern',document:alone,bodies:[id],flat:{partsOnly:true}});
+ const body=result.operation==='flat-pattern'?result.bodies[0]:undefined;
+ if(!body?.regions||!body.defaults)throw new Error(t('This body is not sheet metal. Make a sheet of a flat plate first (sheetmetal plate).'));
+ const place=(p:readonly number[])=>parents.reduce((q,node)=>localToWorldPoint(q,node.transform),[p[0],p[1],p[2]] as Vec3);
+ const turn=(origin:readonly number[],d:readonly number[])=>unit(sub(place([0,1,2].map(i=>origin[i]+d[i])),place(origin)));
+ return {thickness:body.thickness,...body.defaults,regions:body.regions.map(r=>({...r,origin:place(r.origin),u:turn(r.origin,r.u),v:turn(r.origin,r.v),n:turn(r.origin,r.n)}))};
+}
+
+const add=(a:readonly number[],b:readonly number[],s=1):Vec3=>[a[0]+s*b[0],a[1]+s*b[1],a[2]+s*b[2]],sub=(a:readonly number[],b:readonly number[]):Vec3=>add(a,b,-1);
+const dot=(a:readonly number[],b:readonly number[])=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],unit=(a:readonly number[]):Vec3=>{const l=Math.hypot(a[0],a[1],a[2])||1;return [a[0]/l,a[1]/l,a[2]/l];};
+const RAD=Math.PI/180;
+
+function labelled(label:string,control:HTMLElement):HTMLLabelElement{const wrap=document.createElement('label'),name=document.createElement('span');wrap.className='tool-setting';name.textContent=label;wrap.append(name,control);return wrap;}
+export function textField(label:string,value:string,change:(text:string)=>void,placeholder=''):{wrap:HTMLLabelElement;input:HTMLInputElement}{
+ const input=document.createElement('input');input.type='text';input.autocomplete='off';input.spellcheck=false;input.value=value;input.placeholder=placeholder;
+ input.onchange=()=>{try{change(input.value);input.removeAttribute('aria-invalid');input.title='';}catch(error){input.setAttribute('aria-invalid','true');input.title=error instanceof Error?error.message:String(error);}};
+ return {wrap:labelled(label,input),input};
+}
+export function choiceField(label:string,entries:readonly (readonly [string,string])[],value:string,change:(value:string)=>void):{wrap:HTMLLabelElement;select:HTMLSelectElement}{
+ const select=document.createElement('select');for(const [key,text] of entries){const option=document.createElement('option');option.value=key;option.textContent=text;select.append(option);}
+ select.value=value;select.onchange=()=>change(select.value);return {wrap:labelled(label,select),select};
+}
+/** A K-factor as typed: a number, a formula, or DIN 6935. */
+export function readKFactor(text:string,doc:CadDocument):SheetKFactor{
+ if(/^din\s*6935$/i.test(text.trim()))return 'din6935';
+ return readToolValue(text,doc,'mm',0,1);
+}
+/** Radius and K-factor of one bend: empty fields take the sheet's. Shows what the last result was built with. */
+function bendSettings(doc:CadDocument,sheet:SheetInfo,node:ExactFeatureNode|undefined,changed:()=>void){
+ let radius=node?.radius,kFactor=node?.kFactor;
+ const element=document.createElement('div'),used=document.createElement('p');used.className='hint';
+ const own=t('from the sheet'),r=textField(t('Inside radius (mm)'),radius===undefined?'':String(radius),text=>{radius=text.trim()?readToolValue(text,doc,'mm',.11,1000):undefined;changed();},`${sheet.radius} · ${own}`);
+ const k=textField(t('K-factor (0 to 1, or DIN 6935)'),kFactor===undefined?'':kFactor==='din6935'?t('DIN 6935'):String(kFactor),text=>{kFactor=text.trim()?readKFactor(text,doc):undefined;changed();},`${sheet.kFactor==='din6935'?t('DIN 6935'):sheet.kFactor} · ${own}`);
+ element.append(r.wrap,k.wrap,used);
+ return {element,settings:()=>({radius,kFactor}),radius:()=>{try{return radius===undefined?sheet.radius:featureValue(radius,doc);}catch{return sheet.radius;}},
+  show(bends?:readonly BendReport[]){if(bends?.length)used.textContent=formatBendReport(bends[0]).trim();}};
+}
+/** Our own messages without the name of the feature in front, and whether a smaller value can help. */
+export function sheetFailure(error:unknown):{message:string;smaller:boolean}{
+ const text=(error instanceof Error?error.message:String(error)).replace(/^[^:]*\(exact-feature\): /,'');
+ return {message:text,smaller:[t('This flange would run into another part of the sheet. Make it shorter or bend it less.'),t('Folded like this the sheet would run into itself. Bend it less, or move the line.')].includes(text)};
+}
+const kept=(node:ExactFeatureNode)=>Object.fromEntries(EXACT_FEATURE_SETTING_KEYS.filter(key=>node[key]!==undefined).map(key=>[key,node[key]]));
+interface Options {readonly doc:CadDocument;readonly parts:BodyParts;readonly sheet:SheetInfo;readonly choice?:Pick<PartChoice,'edges'|'faces'>;readonly at?:readonly number[];readonly edit?:ExactFeatureNode}
+function running({doc,parts,edit}:Options,show:(bends?:readonly BendReport[])=>void){
+ void doc;
+ return (settings:(size:FeatureScalar)=>ExactFeatureSettings):Pick<ToolModel,'run'|'remove'|'failure'>=>({
+  async run(target,host,size,signal){
+   const done=edit?await editExactFeatureWithKernel(target,host,edit.id,{...kept(edit),...settings(size)},{signal}):await runExactFeatureCommand(target,host,{operation:settings(size).operation,settings:settings(size),bodies:[parts.body],invocation:''},{signal});
+   show(done.bends);
+  },
+  ...(edit?{remove:(target,host,signal)=>removeExactFeatureWithKernel(target,host,edit.id,{signal})}:{}),
+  failure:sheetFailure,
+ });
+}
+
+/** The edges a flange can stand on: straight, between a flat side of the sheet and its rim. */
+export function flangeEdges(parts:BodyParts,sheet:Pick<SheetInfo,'regions'>):number[]{
+ const sides=new Set(sheet.regions.flatMap(r=>[r.a,r.b])),flat=new Set(parts.faces.filter(f=>f.surface==='plane').map(f=>f.name));
+ return parts.edges.flatMap((edge,i)=>{const faces=edge.reference?.faces;return edge.curve==='line'&&faces&&faces.filter(f=>sides.has(f)).length===1&&faces.every(f=>flat.has(f))?[i]:[];});
+}
+export function flangeTool(options:Options):ToolModel{
+ const {doc,parts,sheet,choice,edit}=options,frames=createEdgeFrames(parts),sides=new Set(sheet.regions.flatMap(r=>[r.a,r.b])),usable=flangeEdges(parts,sheet),can=new Set(usable);
+ let chosen=(choice?.edges??[]).filter(i=>can.has(i)),gone=0,changed=()=>{};
+ if(edit&&isEdgeReferences(edit.edges)){
+  const index=new Map(usable.map(i=>[formatEdgeReference(parts.edges[i].reference!),i]));
+  for(const reference of edit.edges.references){const i=index.get(formatEdgeReference(reference));if(i===undefined)gone++;else chosen.push(i);}
+ }
+ let angle:FeatureScalar=edit?.angle??90,position=edit?.bendPosition??'inward';
+ const degrees=()=>{try{return featureValue(angle,doc,'deg');}catch{return 90;}};
+ const bend=bendSettings(doc,sheet,edit,()=>changed()),fields=document.createElement('div');fields.className='tool-fields';
+ fields.append(textField(t('Angle (°)'),String(angle),text=>{angle=readToolValue(text,doc,'°',1,179);changed();}).wrap,
+  choiceField(t('Where it bends'),[['inward',t('Outside size stays')],['edge',t('At the edge: the part grows')]],position,value=>{position=value as typeof position;changed();}).wrap);
+ /** The edge in the world: its ends, away from the sheet, and the side it is bent to. */
+ const frame=(edge:number)=>{
+  const found=frames(edge),given=parts.edges[edge];if(!found||!given?.reference)return undefined;
+  const {a,b,point}=found.middle,first=sides.has(given.reference.faces[0]),out=(first?a:b).map(v=>-v) as Vec3,up=(first?b:a).map(v=>-v) as Vec3;
+  return {from:given.points[0] as Vec3,to:given.points[given.points.length-1] as Vec3,middle:point,out,up};
+ };
+ const shape=()=>{const turn=degrees()*RAD,r=bend.radius(),setback=(r+sheet.thickness)*Math.tan(turn/2);return {turn,r,setback,back:position==='inward'?setback:0};};
+ const smallest=shape().setback;
+ return {title:t('Flange'),hint:t('Bend a flange up from an edge of the sheet'),icon:'Flange',parts,accepts:'edges',
+  value:{label:t('Length'),unit:'mm',min:.1,max:10_000,initial:edit?.size??Math.max(Math.ceil(smallest*1.5),Math.round(sheet.thickness*10))},
+  fields,more:bend.element,connect(next){changed=next;},
+  chosen:()=>({edges:chosen,faces:[]}),state:()=>JSON.stringify([chosen,angle,position,bend.settings()]),
+  summary:()=>`${describeChoice({parts,edges:chosen,faces:[]})} · ${position==='inward'?t('outside size stays'):t('the part grows')}`,
+  missing:()=>chosen.length?undefined:gone?t('The edges of this feature no longer exist. Tap the edges again.'):t('Tap the edges of the sheet that get a flange.'),
+  tap({edge}){
+   if(edge===undefined||!can.has(edge))return t('A flange stands on a straight edge between a flat side of the sheet and its rim. Choose such an edge.');
+   chosen=chosen.includes(edge)?chosen.filter(i=>i!==edge):[...chosen,edge];gone=0;return undefined;
+  },
+  picks:()=>usable.map(index=>({index,label:edgeLabel(parts.edges[index])})),
+  spots:()=>[...chosen].reverse().flatMap(i=>{const edge=frame(i);if(!edge)return [];const {turn}=shape();return [{at:edge.middle,direction:unit(add(edge.out.map(v=>v*Math.cos(turn)),edge.up,Math.sin(turn)))}];}),
+  preview:length=>mergePreviews(chosen.flatMap(i=>{const edge=frame(i);return edge?[flangePreview(edge,sheet.thickness,length,shape())]:[];})),
+  ...running(options,bend.show)(size=>({operation:'flange',size,angle,bendPosition:position,edges:{references:[...chosen].sort((a,b)=>a-b).map(i=>parts.edges[i].reference!)},...bend.settings()})),
+ };
+}
+/** A flange as a band along its edge: the bend and the flat part behind it, inside and outside. */
+export function flangePreview({from,to,out,up}:{from:Vec3;to:Vec3;out:Vec3;up:Vec3},thickness:number,length:number,{turn,r,setback,back}:{turn:number;r:number;setback:number;back:number}):ToolPreview{
+ const steps=8,section=(radius:number)=>{
+  const arc=Array.from({length:steps+1},(_,i)=>{const a=turn*i/steps;return [-back+radius*Math.sin(a),r-radius*Math.cos(a)];}),end=arc[steps],far=Math.max(0,length-setback);
+  return [...arc,[end[0]+Math.cos(turn)*far,end[1]+Math.sin(turn)*far]];
+ },inner=section(r),outer=section(r+thickness),ring=[...inner,...[...outer].reverse()];
+ const at=(end:Vec3,[x,y]:number[])=>add(add(end,out,x),up,y),positions:number[]=[],indices:number[]=[];
+ ring.forEach(p=>positions.push(...at(from,p),...at(to,p)));
+ for(let i=0;i<ring.length;i++){const a=2*i,b=2*((i+1)%ring.length);indices.push(a,a+1,b,a+1,b+1,b);}
+ const loop=(end:Vec3)=>[...ring,ring[0]].map(p=>at(end,p));
+ return {positions,indices,lines:[loop(from),loop(to),[at(from,inner[steps+1]),at(to,inner[steps+1])],[at(from,outer[steps+1]),at(to,outer[steps+1])]]};
+}
+
+/** A place on a flat part as X and Y, and back. */
+export const onRegion=(region:SheetRegionReport,p:readonly number[]):[number,number]=>{const d=sub(p,region.origin);return [dot(d,region.u),dot(d,region.v)];};
+export function bendTool(options:Options):ToolModel{
+ const {doc,parts,sheet,choice,at,edit}=options,regionOf=(face:number)=>sheet.regions.findIndex(r=>r.a===parts.faces[face]?.name||r.b===parts.faces[face]?.name),faceOf=(region:number,top:boolean)=>parts.faces.findIndex(f=>f.name===(top?sheet.regions[region].a:sheet.regions[region].b));
+ /** How far a flat part reaches in X and Y. */
+ const extent=(region:number)=>{const {a,b}=sheet.regions[region],points=parts.edges.filter(e=>e.reference?.faces.some(f=>f===a||f===b)).flatMap(e=>e.points).map(p=>onRegion(sheet.regions[region],p)),of=(i:0|1)=>points.map(p=>p[i]);return {min:[Math.min(...of(0)),Math.min(...of(1))],max:[Math.max(...of(0)),Math.max(...of(1))]};};
+ let region=-1,top=true,axis:0|1=0,where=0,far=true,drawn:ExactFeatureSettings['line'],changed=()=>{};
+ const place=(face:number,point?:readonly number[])=>{
+  region=regionOf(face);if(region<0)return false;
+  top=parts.faces[face].name===sheet.regions[region].a;drawn=undefined;
+  const {min,max}=extent(region),size=[max[0]-min[0],max[1]-min[1]];axis=size[0]>=size[1]?0:1;
+  const spot=point?onRegion(sheet.regions[region],point)[axis]:(min[axis]+max[axis])/2;where=Math.round(spot);far=max[axis]-where<=where-min[axis];show();return true;
+ };
+ const run=choiceField(t('The line runs'),[['0',t('along Y')],['1',t('along X')]],'0',value=>{axis=Number(value) as 0|1;drawn=undefined;const {min,max}=extent(region);where=Math.round((min[axis]+max[axis])/2);far=true;show();changed();});
+ const position=textField(t('At (mm)'),'0',text=>{where=featureValue(readToolValue(text,doc,'mm',-1e5,1e5),doc);drawn=undefined;changed();});
+ function show(){run.select.value=String(axis);position.input.value=String(where);position.wrap.querySelector('span')!.textContent=axis===0?t('At X (mm)'):t('At Y (mm)');}
+ const fields=document.createElement('div');fields.className='tool-fields';fields.append(run.wrap,position.wrap);
+ const bend=bendSettings(doc,sheet,edit,()=>changed());
+ // Seen from above the side it is on, along +Y (a line at X) the larger X lies right; along +X the larger Y lies left.
+ const right=()=>(axis===0)===top,ends=()=>{const {min,max}=extent(region),o=1-axis;return [min[o],max[o]].map(v=>axis===0?[where,v]:[v,where]);};
+ if(edit){
+  const face=edit.on&&'face' in edit.on?parts.faces.findIndex(f=>f.name===(edit.on as {face:string}).face):edit.on?-1:faceOf(0,true);
+  if(face>=0&&place(face)){
+   const line=edit.line!,plain=line.every(v=>typeof v==='number')?line as number[]:undefined,straight=plain&&(plain[0]===plain[2]?0:plain[1]===plain[3]?1:undefined);
+   if(plain&&straight!==undefined){axis=straight;where=plain[axis];const forwards=plain[3-axis]>plain[1-axis];far=(edit.moves!=='left')===(right()===forwards);}
+   else drawn=edit.line;
+   show();
+  }
+ }else if(choice?.faces.length)place(choice.faces[0],at);
+ const world=([x,y]:number[])=>{const r=sheet.regions[region];return add(add(add(r.origin,r.u,x),r.v,y),r.n,top?0:-sheet.thickness);};
+ return {title:t('Bend'),hint:t('Fold the sheet at a line across it'),icon:'Bend',parts,accepts:'faces',
+  value:{label:t('Angle'),unit:'°',min:1,max:179,initial:edit?.size??90},
+  fields,more:bend.element,connect(next){changed=next;},
+  buttons:[{label:t('Other side moves'),hint:t('The part on the other side of the line is folded'),run(){far=!far;}}],
+  chosen:()=>({edges:[],faces:region<0?[]:[faceOf(region,top)].filter(i=>i>=0)}),
+  state:()=>JSON.stringify([region,top,axis,where,far,drawn,bend.settings()]),
+  summary:()=>drawn?t('Along the line as it is'):axis===0?t`Line at X ${where}`:t`Line at Y ${where}`,
+  missing:()=>region<0?t('Tap the flat side of the sheet where it bends.'):undefined,
+  tap({face,point}){if(face===undefined||face<0||regionOf(face)<0)return t('Choose a flat side of the sheet, not its rim or a bend.');place(face,point);return undefined;},
+  picks:()=>parts.faces.flatMap((_,index)=>regionOf(index)>=0?[{index,label:faceLabel(doc,parts,index)}]:[]),
+  spots:()=>{if(region<0)return [];const [p,q]=ends().map(world),n=sheet.regions[region].n;return [{at:p.map((v,i)=>(v+q[i])/2) as unknown as Vec3,direction:(top?n:n.map(v=>-v)) as Vec3}];},
+  preview(){if(region<0||drawn)return undefined;const [p,q]=ends().map(world),n=sheet.regions[region].n,lift=(v:Vec3)=>add(v,n,top?.2:-.2);return {positions:[],indices:[],lines:[[lift(p),lift(q)]]};},
+  ...running(options,bend.show)(size=>({operation:'bend',size,line:drawn??ends().flat() as [number,number,number,number],moves:drawn?edit?.moves??'right':right()===far?'right':'left',
+   on:region===0&&top&&!edit?.on?undefined:{face:top?sheet.regions[region].a:sheet.regions[region].b},...bend.settings()})),
+ };
+}
+/** The sheet-metal feature that made a face, by the face's name. */
+export const sheetFeatureOf=(doc:CadDocument,root:string,face:string):string|undefined=>{const id=face.split('/').pop()!.split(':')[0];return sheetFeatures(doc,root).find(feature=>feature===id);};

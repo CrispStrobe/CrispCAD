@@ -18,6 +18,7 @@ import type {ExactFaceChoice,ExactFaceSelector,ExactFeatureDisplay,ExactFeatureO
 import {checkEdgeReferences,formatEdgeReference,parseEdgeReference,isEdgeReferences,isExactFaceName,isOldEdgeReference,FACE_PROVENANCE_DOCUMENT_VERSION} from './exact-edge-references.js';
 import type {ExactEdgeReference,ExactEdgeReferences} from './exact-edge-references.js';
 import type {FeatureScalar} from './features.js';
+import type {PartPhysics} from './physics.js';
 import type {KernelIdentity} from './session-commands.js';
 import type {ExactBodyData,ExactBodyEntry} from './exact-body.js';
 import {formatBendReport,formatFlatPattern} from './sheet-metal-commands.js';
@@ -313,7 +314,8 @@ export function parseRecomputeCommand(session:CadSession,tail:string):{features:
  return {features:staleExactFeatures(doc,roots),invocation:`recompute exact${roots.length?' '+roots.map(quote).join(' '):' all'}`};
 }
 
-export interface ExactEditOutput {readonly output:string;readonly edited:boolean;readonly kernel?:ExactKernelReport;readonly invocation:string}
+export interface ExactEditOutput {readonly output:string;readonly edited:boolean;readonly kernel?:ExactKernelReport;readonly invocation:string;/** What the flanges and bends came to. */readonly bends?:readonly BendReport[]}
+const bendsOf=(result:Extract<ExactCommandResult,{operation:'feature-display'}>)=>{const bends=result.features.flatMap(feature=>feature.bend?[feature.bend]:[]);return bends.length?{bends}:{};};
 export type CommitWrapper=<T>(invocation:string,run:()=>T)=>T;
 const plain:CommitWrapper=(_invocation,run)=>run();
 function displayResult(result:ExactCommandResult){
@@ -338,7 +340,7 @@ export async function runExactFeatureCommand(session:CadSession,host:ExactComman
  const displays=new Map(result.features.map(feature=>[feature.id,feature.display]));
  (options.record??plain)(parsed.invocation,()=>session.withKernel(result.kernel,()=>session.addExactFeatures(entries.map(entry=>({...entry,display:displays.get(entry.id)})))));
  const label=parsed.operation==='fillet'?t('Exact fillet'):parsed.operation==='chamfer'?t('Exact chamfer'):parsed.operation==='shell'?t('Exact shell'):parsed.operation==='draft'?t('Exact draft'):parsed.operation==='sheet'?t('Sheet metal'):parsed.operation==='flange'?t('Flange'):parsed.operation==='bend'?t('Bend'):t('Cut-out');
- return {output:[t`${label} (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation:parsed.invocation};
+ return {output:[t`${label} (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation:parsed.invocation,...bendsOf(result)};
 }
 
 /**
@@ -415,11 +417,11 @@ export async function editExactFeatureWithKernel(session:CadSession,host:ExactCo
  const result=displayResult(await host.run({operation:'feature-display',document:candidate,bodies:[id,...above]},options.signal));
  if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
  (options.record??plain)(options.invocation??'',()=>session.withKernel(result.kernel,()=>session.editExactFeature(id,settings,result.features[0].display,result.features.slice(1),options.thickness)));
- return {output:[t`Edited exact feature (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation:options.invocation??''};
+ return {output:[t`Edited exact feature (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation:options.invocation??'',...bendsOf(result)};
 }
 /** A plate of sheet metal from a sketch, with its display mesh, in one Undo step. */
-export async function commitSheetPlate(session:CadSession,host:ExactCommandHost,given:{sketch:Parameters<CadSession['addSheetPlate']>[0]['sketch'];thickness:FeatureScalar;settings:ExactFeatureSettings;invocation:string},options:{signal?:AbortSignal;record?:CommitWrapper}={}):Promise<ExactEditOutput>{
- const {sketch,thickness,settings,invocation}=given,entry={sketch,thickness,settings,id:newId(),plateId:newId(),sketchId:newId()},revision=session.state.revision,trial=createCadSession(session.state.document);
+export async function commitSheetPlate(session:CadSession,host:ExactCommandHost,given:{sketch:Parameters<CadSession['addSheetPlate']>[0]['sketch'];thickness:FeatureScalar;settings:ExactFeatureSettings;invocation:string;physics?:PartPhysics},options:{signal?:AbortSignal;record?:CommitWrapper}={}):Promise<ExactEditOutput>{
+ const {sketch,thickness,settings,invocation,physics}=given,entry={sketch,thickness,settings,...(physics?{physics}:{}),id:newId(),plateId:newId(),sketchId:newId()},revision=session.state.revision,trial=createCadSession(session.state.document);
  let candidate:CadDocument;
  try{trial.addSheetPlate(entry);candidate=trial.state.document;}finally{trial.dispose();}
  const result=displayResult(await host.run({operation:'feature-display',document:candidate,bodies:[entry.id]},options.signal));

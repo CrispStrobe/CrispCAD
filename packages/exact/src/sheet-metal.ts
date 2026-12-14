@@ -404,6 +404,8 @@ function findOverlaps(doc:CadDocument,pieces:readonly Piece[]):FlatPatternOverla
 /** Unfolds a body: one made here, or any sheet of constant thickness with bends the kernel finds. */
 export function flatPatternOf(k:ExactKernel,doc:CadDocument,id:string,solid:ExactSolid,request:FlatPatternRequest):FlatPatternReport{
  const part=parts.get(solid),topology=k.topology(solid),name=doc.nodes[id].name;
+ const told=part?{regions:part.regions.map(({feature,a,b,frame})=>({feature,a,b,...frame})),defaults:{radius:part.radius,kFactor:part.kFactor}}:{};
+ if(request.partsOnly)return {id,name,thickness:part?.thickness??0,size:[0,0],area:0,outline:[],bends:[],overlaps:[],...told};
  const overlaps=part?findOverlaps(doc,flatPieces(k,solid,part)):[];
  // Seen from the side the plate's first face looks to.
  const base=part&&topology.faces.filter(f=>f.name===part.regions[0].b&&f.surface==='plane').sort((a,b)=>b.area-a.area)[0];
@@ -416,11 +418,12 @@ export function flatPatternOf(k:ExactKernel,doc:CadDocument,id:string,solid:Exac
  const bends=flat.bends.map((bend,i):FlatPatternBend=>{
   const axis=folded.length===flat.bends.length?folded[i]?.axis:undefined,own=axis&&part?.bends.find(b=>near(b.radius,bend.radius,1)&&Math.abs(dot(unit(axis.direction),b.along))>1-1e-7&&length(cross(sub(axis.origin,b.axis),b.along))<1e-4);
   return {...(own?{feature:own.feature,name:doc.nodes[own.feature]?.name??own.feature}:{}),angle:bend.angle,radius:bend.radius,kFactor:bend.kFactor,kSource:own?own.din?'din6935':'feature':request.kFactor==='din6935'?'din6935':'assumed',
-   allowance:bend.allowance,length:bend.length,direction:bend.direction,line:[[bend.line[0][0],bend.line[0][1]],[bend.line[1][0],bend.line[1][1]]]};
+   allowance:bend.allowance,length:bend.length,direction:bend.direction,line:[[bend.line[0][0],bend.line[0][1]],[bend.line[1][0],bend.line[1][1]]],
+   ...(own?{marks:topology.edges.filter(e=>e.faces.some(f=>topology.faces[f].name===own.inner||topology.faces[f].name===own.outer)).map(e=>e.points.flat())}:{})};
  });
  const laidFlat=k.topology(flat.solid),bottom=laidFlat.faces.map(f=>f.surface==='plane'&&f.normal[2]<-1+1e-9);
  const outline=laidFlat.edges.filter(e=>e.faces.filter(f=>bottom[f]).length===1).map(e=>e.points.flatMap(p=>[p[0],p[1]]));
- return {id,name,thickness:flat.thickness,size:[flat.size[0],flat.size[1]],area:k.profile.area(flat.outline),outline,bends,overlaps,
+ return {id,name,thickness:flat.thickness,size:[flat.size[0],flat.size[1]],area:k.profile.area(flat.outline),outline,bends,overlaps,...told,
   ...(request.dxf&&!overlaps.length?{dxf:k.sheetMetal.flatPatternDxf(flat,{bendLines:!!request.bendLines})}:{})};
 }
 /** The features of a body below and including `id`, first to last, along its sheet. */

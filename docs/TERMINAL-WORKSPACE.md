@@ -273,7 +273,8 @@ sheetmetal flat --dxf                              # for cutting: the contour on
 - **Overlaps.** Parts that lie on each other in the flat are named and no DXF is written.
 - CAD Script has no words for sheet metal. A script is one solid that the mesh kernel evaluates too; bends need the exact
   kernel and faces chosen on its result, as fillets do. A script may be the plate: `sheetmetal plate "Script" --radius 3`.
-- `remove-feature "Flange"` takes a feature out again. There are no tools in the editor yet (PLAN P12a).
+- `remove-feature "Flange"` takes a feature out again. In the editor: *Sheet*, *Flange*, *Bend* and *Flat pattern* in the
+  Exact menu and on the selection bar; cut-outs by command.
 
 ### Custom aliases
 

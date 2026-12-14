@@ -20,7 +20,7 @@ import type {AssemblyDesign,AssemblyGroup,ExplodedView} from './assembly.js';
 import {applyDocumentCommand,checkKernelIdentity,copySessionCommand,createDocumentCommand,parseSessionCommand,sameSessionValue,sessionCommandRecord} from './session-commands.js';
 import type {KernelIdentity} from './session-commands.js';
 import type {SessionCommand,SessionCommandRecord} from './session-commands.js';
-import type {CadJoint} from './physics.js';
+import type {CadJoint, PartPhysics } from './physics.js';
 import { defaultPartPhysics, allocateMotorPort, pruneGearMeshes } from './physics.js';
 import {CODE_BINDING_DOCUMENT_VERSION,codeParameter, applyParametricBindings, assertDrivenEdit } from './parameters.js';
 import type {CodeProgram} from './code.js';
@@ -940,13 +940,13 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     },
     /** A plate of sheet metal in one Undo step (document version 61): a closed sketch extruded by the thickness,
      * as a sheet with its bend radius and K-factor. `sketch` is one of the model, or a new outline. */
-    addSheetPlate(entry:{sketch:string|SketchProfile;thickness:FeatureScalar;settings:ExactFeatureSettings;plateId?:string;sketchId?:string;id?:string;position?:Vec3;display?:ExactFeatureDisplay}):string{
+    addSheetPlate(entry:{sketch:string|SketchProfile;thickness:FeatureScalar;settings:ExactFeatureSettings;plateId?:string;sketchId?:string;id?:string;position?:Vec3;physics?:PartPhysics;display?:ExactFeatureDisplay}):string{
       const id=entry.id??newId(),plate=entry.plateId??newId(),sketchId=typeof entry.sketch==='string'?entry.sketch:entry.sketchId??newId();
       commit('Make sheet metal',d=>{
         if([id,plate].some(key=>Object.hasOwn(d.nodes,key)))throw new Error(t('Object identity already exists'));
         if(typeof entry.sketch!=='string'){upgradeSketchProfile(d,entry.sketch);d.sketches??={};d.sketches[sketchId]={version:1,id:sketchId,name:t('Plate'),plane:'XY',profile:structuredClone(entry.sketch)};}
         d.version=Math.max(d.version,3) as CadDocument['version'];
-        d.nodes[plate]={id:plate,kind:'extrusion',featureVersion:1,sketchId,distance:entry.thickness,symmetric:false,name:uniqueObjectName(t('Plate'),new Set(d.roots.map(key=>d.nodes[key].name))),color:'#9aa7b4',transform:{...identityTransform(),...(entry.position?{position:[...entry.position] as Vec3}:{})}};
+        d.nodes[plate]={id:plate,kind:'extrusion',featureVersion:1,sketchId,distance:entry.thickness,symmetric:false,name:uniqueObjectName(t('Plate'),new Set(d.roots.map(key=>d.nodes[key].name))),color:'#9aa7b4',transform:{...identityTransform(),...(entry.position?{position:[...entry.position] as Vec3}:{})},...(entry.physics?{physics:structuredClone(entry.physics)}:{})};
         d.roots.push(plate);
         appendBodyOperation(d,id,{kind:'exact-feature',featureVersion:1,source:plate,...exactSettings(entry.settings)});
         d.nodes[id].name=uniqueObjectName(t('Sheet'),new Set(d.roots.filter(key=>key!==id).map(key=>d.nodes[key].name)));

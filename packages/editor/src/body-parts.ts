@@ -33,7 +33,7 @@ const placed=(point:readonly number[],parents:readonly SolidNode[]):Vec3=>parent
 export const inWorld=(doc:CadDocument,id:string,point:readonly number[]):Vec3=>placed(point,enclosingNodes(doc,id));
 
 /** The model with `id` as its only body, so the kernel can list the faces of a feature's input. */
-function isolated(doc:CadDocument,id:string):CadDocument{
+export function isolated(doc:CadDocument,id:string):CadDocument{
  const keep=new Set<string>(),visit=(key:string)=>{if(keep.has(key))return;keep.add(key);modelInputs(doc.nodes[key]).forEach(visit);};
  visit(id);
  const {joints:_j,tracers:_t,drawings:_d,assembly:_a,modelSource:_m,...rest}=doc as CadDocument&Record<string,unknown>;
@@ -118,6 +118,8 @@ export function nearestTriangle(positions:ArrayLike<number>,indices:ArrayLike<nu
  * pattern made are left out: their feature is not theirs alone to change. */
 export function makerOf(parts:Pick<BodyParts,'faces'>,face:number):string|undefined{
  const name=parts.faces[face]?.name;
+ // The round of a flange or fold: its tool. Their flat sides are sides of the sheet, to be chosen.
+ const bend=name&&/^([^/:]+):gfb[io]\d+$/.exec(name);if(bend)return bend[1];
  return name&&featureFaceSources(name)&&!name.slice(0,name.indexOf(':')).includes('/')?name.slice(0,name.indexOf(':')):undefined;
 }
 /** How far (mm) a point may lie from a stored result's triangles and still be on it. */
