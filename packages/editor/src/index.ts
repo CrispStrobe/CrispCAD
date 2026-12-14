@@ -28,7 +28,7 @@ import {importStep} from './step-import.js';
 import type { AssemblyCut,AssemblySection,GeometryResult } from '@brickwright/cad-geometry';
 import { createGeometryClient } from './geometry-client.js';
 // Identity only: no WebAssembly is loaded until an exact command runs in the exact worker.
-import {createEditorSession,exactEditHost,exactKernelIdentity} from './kernels.js';
+import {createEditorSession,exactEditHost,exactKernelIdentity,providesKernel} from './kernels.js';
 import {artworkSketchTargets,prepareArtworkSketchRefresh} from './costume-refresh.js';
 import type {ExactCommandHost,SketchProfile} from '@brickwright/cad-core';
 import {mountTransformReadout} from './transform-readout.js';
@@ -71,6 +71,9 @@ import {mountPathPanel} from './path-panel.js';
 import {mountMirrorPanel} from './mirror-panel.js';
 import {mountPatternPanel} from './pattern-panel.js';
 import {mountExactFeaturePanel} from './exact-feature-panel.js';
+import {createPartsCache,edgesOfFace,exactFeatureAt,outermostFace} from './body-parts.js';
+import {mountPartSelection} from './part-selection.js';
+import type {PartChoice} from './part-selection.js';
 import {mountExactMeasurePanel} from './exact-measure-panel.js';
 import {editorToolbarMenu,resolveEditorMenu} from './editor-menu.js';
 import type {EditorMenuItem,EditorToolbarMenu} from './editor-menu.js';
@@ -267,6 +270,23 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   // (see createEditorSession). Refuse before loading and running the kernel, not after.
   const exactEdits=exactEditHost(session,client.exact);
   const exactFeaturePanel=mountExactFeaturePanel(shell,session,()=>exactEdits,async()=>{await whenIdle();viewport.frame();},{pickEdges:options=>viewport.pickEdges(options)});
+  // A second tap on the selected body chooses its edges and faces; the bar offers what fits them.
+  const partsCache=createPartsCache(()=>exactEdits);
+  const roundable=({edges,faces}:PartChoice)=>edges.length>0||faces.length===1;
+  const openWith=(operation:'fillet'|'chamfer'|'shell',{parts,edges,faces}:PartChoice)=>{
+    const face=faces.length?outermostFace(parts,faces[0]):undefined,chosen=edges.length?edges:face||operation==='shell'?[]:edgesOfFace(parts,faces[0]);
+    exactFeaturePanel.open(parts.body,false,{operation,face,...(chosen.length?{references:chosen.flatMap(i=>parts.edges[i].reference??[])}:{})});
+  };
+  const partSelection:ReturnType<typeof mountPartSelection>=mountPartSelection(viewHost,{session,view:viewport,cache:partsCache,
+    available:()=>!simulation.active&&mode==='select'&&!multi&&providesKernel(session.kernels,exactKernelIdentity),
+    tools:[
+      {label:t('Round edges'),hint:t('Round the edges (fillet)'),icon:'Round edges',fits:roundable,start:choice=>openWith('fillet',choice)},
+      {label:t('Bevel edges'),hint:t('Bevel the edges (chamfer)'),icon:'Bevel edges',fits:roundable,start:choice=>openWith('chamfer',choice)},
+      {label:t('Hollow'),hint:t('Hollow the body, open at this face (shell)'),icon:'Hollow body',fits:({parts,faces})=>faces.length===1&&!!outermostFace(parts,faces[0]),start:choice=>openWith('shell',choice)},
+    ],
+    change:(body,point)=>{const feature=exactFeatureAt(session.state.document,body,point),made=feature?session.state.document.nodes[feature]:undefined;if(!feature||made?.kind!=='exact-feature')return false;if(needsExactDraftVersion(made))return t`${made.name} has settings that cannot be changed here yet.`;exactFeaturePanel.open(feature,true);return true;},
+    changed:()=>{if(!operationError&&!running&&built)message.textContent=readyMessage();}});
+  viewport.setPartTap((id,tap)=>partSelection.tap(id,tap));
   const fasteningPanel=mountFasteningPanel(shell,session,{evaluate:doc=>client.evaluate(doc),afterApply:async()=>{await whenIdle();},pickPoint:done=>viewport.pickPoint(done),bodies:()=>built?.bodies,generated:(recipe,name)=>createPresetDocument(recipe.preset,name,{recipe})});
   const openExactFeature=(start:{chosen?:boolean;pickInView?:boolean}={})=>{
     const [id]=session.state.selection,node=session.state.document.nodes[id];
@@ -1033,6 +1053,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     for(const binding of bindings){const label=isCube(n)&&binding.property==='width'?'Edge length (mm)':propertyLabels[binding.property];if(!label)continue;const input=Array.from(inspector.querySelectorAll('input')).find(input=>input.getAttribute('aria-label')===t(label));if(input){input.disabled=true;input.title=t`Driven by ${binding.expression}`;input.parentElement?.append(el('small','driven-expression',`= ${binding.expression}`));}}
     if(bindings.length)button('Edit driving expressions',()=>parametersPanel.open(),inspector);
   }
+  const readyMessage=()=>!session.state.document.roots.length?t('Add a solid to begin'):session.state.selection.length===1&&!partSelection.active&&partSelection.enterable(session.state.selection[0])?t('Tap the body again to choose an edge or a face.'):t('Ready · mm · Z up');
   async function buildLatest() {
     if (running || disposed || builtRevision === session.state.revision) return;
     running = true; busy.hidden = false; host.dataset.state = 'building';
@@ -1044,7 +1065,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
         if (revision !== session.state.revision) continue;
         built = result; builtRevision = revision; geometryError = ''; errorPanel.hidden = true; viewport.update(result); empty.hidden = !!doc.roots.length;
         stats.textContent = doc.roots.length === 1 ? t`${doc.roots.length} body · ${result.triangles.toLocaleString()} triangles · ${result.volume.toLocaleString(undefined, { maximumFractionDigits: 1 })} mm³` : t`${doc.roots.length} bodies · ${result.triangles.toLocaleString()} triangles · ${result.volume.toLocaleString(undefined, { maximumFractionDigits: 1 })} mm³`;
-        message.textContent = operationError || (doc.roots.length ? t('Ready · mm · Z up') : t('Add a solid to begin'));
+        message.textContent = operationError || readyMessage();
         host.dataset.state = 'ready'; host.dataset.triangles = String(result.triangles);
         for (const w of waiters) w.resolve(result); waiters.clear();
       } catch (e) {
@@ -1087,7 +1108,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       run(() => options.onDocumentChange?.(state.document, state.revision)); void buildLatest();
     } else { buildTree(); buildInspector(); }
     const selection = JSON.stringify(state.selection);
-    if (selection !== lastSelection) { lastSelection = selection; viewport.setSelection(state.selection); run(() => options.onSelectionChange?.(state.selection)); }
+    if (selection !== lastSelection) { lastSelection = selection; viewport.setSelection(state.selection);if(!operationError&&!running&&built)message.textContent=readyMessage(); run(() => options.onSelectionChange?.(state.selection)); }
     refreshButtons();
   });
   const keyboard = (event: KeyboardEvent) => {
@@ -1102,6 +1123,8 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if(editable&&(key==='escape'||command&&key==='s'))(event.composedPath()[0] as HTMLElement).blur();
     if(placing&&!command&&['h','s'].includes(key)){placing.role=key==='h'?'hole':'solid';viewport.setPlacementRole(placing.role);event.preventDefault();event.stopPropagation();return;}
     if(placing&&(key==='delete'||key==='backspace')){cancelShapePlacement();event.preventDefault();event.stopPropagation();return;}
+    // Enter in the view goes into the selected body: its edges and faces, without a tap.
+    if(!editable&&!command&&key==='enter'&&event.composedPath()[0]===viewport.canvas&&partSelection.enter()){event.preventDefault();event.stopPropagation();return;}
     if (command && key === 'z') action = () => event.shiftKey ? session.redo() : session.undo();
     else if (command && key === 'y') action = () => session.redo();
     else if (command && key === 's') action = () => deliver('bcad');

@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Selecting edges and faces of a body, and the bar with the tools that fit them.
+//
+// Whole bodies stay the default: the first tap selects a body, a drag moves it. A second tap on the
+// body that is already selected goes one step deeper, to the edge or face under the tap. Inside a
+// body each tap adds or removes an edge or a face and a drag turns the view; Escape or a tap beside
+// the body leads back to the whole body. The rules, also for the keyboard, are in
+// docs/UX-MODELLING-TOOLS.md ("Bodies, edges and faces").
+import {t} from '@brickwright/cad-core';
+import type {CadSession,Vec3} from '@brickwright/cad-core';
+import {toolIcon} from './icons.js';
+import {placeBar} from './bar-placement.js';
+import type {BarPlace,ScreenBox} from './bar-placement.js';
+import type {BodyParts,createPartsCache} from './body-parts.js';
+import type {PickableEdge} from './viewport-edge-pick.js';
+import type {PickableFaces} from './viewport-face-pick.js';
+
+/** How near (CSS px) a tap on a face must be to an edge to mean the edge. */
+export const PART_EDGE_ON_FACE_PX={touch:14,mouse:7};
+/** A tap in client coordinates. */
+export interface PartTap {readonly x:number;readonly y:number;readonly pointer:string}
+/** What a tap met: an edge, a face (-1: one without a name, such as a round), another body, or nothing. */
+export interface PartHit {readonly edge?:number;readonly face?:number;readonly point?:Vec3;readonly other?:string}
+export interface PartPickOptions {
+ readonly body:string;
+ /** Edges to offer; none when only faces are asked for. */
+ readonly edges?:readonly PickableEdge[];
+ /** The body's surface, which hides edges behind it; with `faces` its faces are offered too. */
+ readonly surface?:PickableFaces;
+ readonly faces?:boolean;
+ readonly faceColours?:readonly number[];
+ tap(hit:PartHit):void;
+ /** A key pressed in the view; returns whether it was used. */
+ key?(event:KeyboardEvent):boolean;
+ end():void;
+}
+export interface PartPickView {
+ setPicked(picked:{edges:readonly number[];faces:readonly number[]}):void;
+ hit(tap:PartTap):PartHit;
+ end():void;
+}
+export interface PartView {pickParts(options:PartPickOptions):PartPickView;readonly canvas:HTMLElement;screenBox(body:string):ScreenBox|undefined;onDraw(listener:()=>void):()=>void}
+
+/** The chosen parts of one body: edges or faces, never both. */
+export interface PartChoice {readonly parts:BodyParts;readonly edges:readonly number[];readonly faces:readonly number[]}
+/** A tool the bar can offer for a choice. */
+export interface PartTool {
+ readonly label:string;readonly hint:string;readonly icon:string;
+ fits(choice:PartChoice):boolean;
+ start(choice:PartChoice):void;
+}
+export const pickableEdges=(parts:BodyParts):PickableEdge[]=>parts.edges.map(edge=>({points:edge.points,pickable:!!edge.reference}));
+/** "3 edges", "Edge, 30 mm", "Face". */
+export function describeChoice({parts,edges,faces}:Pick<PartChoice,'parts'|'edges'|'faces'>):string{
+ if(edges.length===1)return t`Edge, ${Number(parts.edges[edges[0]].length.toPrecision(4))} mm`;
+ if(edges.length)return t`${edges.length} edges`;
+ return faces.length===1?t('1 face'):faces.length?t`${faces.length} faces`:'';
+}
+
+export interface PartSelectionOptions {
+ readonly session:CadSession;
+ readonly view:PartView;
+ readonly cache:ReturnType<typeof createPartsCache>;
+ readonly tools:readonly PartTool[];
+ /** Whether the editor can go into a body now (nothing else is being done in the view). */
+ available():boolean;
+ /** A face without a name was tapped (a round, an inner wall): open what made it. Returns whether it was found, or why it cannot be opened. */
+ change(body:string,point:Vec3):boolean|string;
+ /** Going into a body or back out of it. */
+ changed?():void;
+}
+
+export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptions){
+ const {session,view}=options;
+ const bar=document.createElement('div');bar.className='selection-bar';bar.hidden=true;bar.setAttribute('role','toolbar');bar.setAttribute('aria-label',t('Edges and faces'));
+ const text=document.createElement('p');text.setAttribute('aria-live','polite');
+ const tools=document.createElement('div');tools.className='selection-bar-tools';
+ const close=document.createElement('button');close.type='button';close.className='selection-bar-close';close.textContent='×';close.title=t('Back to the whole body (Escape)');close.setAttribute('aria-label',t('Back to the whole body'));
+ close.onclick=()=>leave(true,true);
+ bar.append(text,tools,close);parent.append(bar);
+ const buttons=options.tools.map(tool=>{
+  const button=document.createElement('button'),icon=toolIcon(tool.icon),label=document.createElement('span');button.type='button';button.title=tool.hint;
+  label.textContent=tool.label;if(icon)button.append(icon);button.append(label);
+  button.onclick=()=>{if(inside?.parts&&tool.fits(choice()!)){const chosen=choice()!;leave(false);tool.start(chosen);}};
+  tools.append(button);return {tool,button};
+ });
+ bar.addEventListener('keydown',event=>{
+  if(event.key==='Escape'){event.preventDefault();event.stopPropagation();leave(true,true);return;}
+  if(event.key==='Enter'||event.key===' '){event.stopPropagation();return;}
+  if(event.key!=='ArrowRight'&&event.key!=='ArrowLeft')return;
+  const all=[...bar.querySelectorAll<HTMLButtonElement>('button')].filter(button=>!button.hidden),at=all.indexOf(event.target as HTMLButtonElement);
+  if(at>=0){event.preventDefault();event.stopPropagation();all[(at+(event.key==='ArrowRight'?1:all.length-1))%all.length].focus();}
+ });
+ let inside:{body:string;parts?:BodyParts;pick?:PartPickView;edges:number[];faces:number[];note:string;revision:number;controller?:AbortController}|undefined;
+ const choice=():PartChoice|undefined=>inside?.parts&&{parts:inside.parts,edges:[...inside.edges],faces:[...inside.faces]};
+
+ function render(){
+  bar.hidden=!inside;options.changed?.();if(!inside){place();return;}
+  const chosen=choice(),some=!!chosen&&!!(chosen.edges.length+chosen.faces.length);
+  bar.dataset.state=inside.parts?some?'chosen':'empty':inside.controller?'reading':'failed';
+  text.textContent=inside.note||(some?describeChoice(chosen):t('Tap an edge or a face.'));
+  for(const {tool,button} of buttons)button.hidden=!some||!tool.fits(chosen);
+  inside.pick?.setPicked({edges:inside.edges,faces:inside.faces});
+  place();
+ }
+ // Beside the body, clear of it and of the view's controls; docked at the bottom, in the place of the
+ // workplane controls, when the body fills the view. It settles when the view comes to rest.
+ let side:BarPlace['side']|undefined,settling:ReturnType<typeof setTimeout>|undefined;
+ function place(){
+  if(!inside){side=undefined;delete parent.dataset.selectionBar;return;}
+  const view=parent.getBoundingClientRect(),obstacles=[...parent.querySelectorAll<HTMLElement>(':scope>.view-actions,:scope>.view-cube,:scope>.plane-bar')].map(element=>element.getBoundingClientRect()).filter(box=>box.width&&box.height).map(box=>({left:box.left-view.left,top:box.top-view.top,right:box.right-view.left,bottom:box.bottom-view.top}));
+  // In a narrow view the tools get a row of their own under the text and ×.
+  bar.dataset.rows='1';if(bar.offsetWidth>view.width-16)bar.dataset.rows='2';
+  const at=placeBar({width:view.width,height:view.height},{width:bar.offsetWidth,height:bar.offsetHeight},options.view.screenBox(inside.body),obstacles,side);
+  side=at.side;bar.dataset.side=side;parent.dataset.selectionBar=side;
+  bar.style.left=at.side==='docked'?'':`${Math.round(at.left)}px`;bar.style.top=at.side==='docked'?'':`${Math.round(at.top)}px`;
+ }
+ const stopFollowing=options.view.onDraw(()=>{if(!inside)return;clearTimeout(settling);settling=setTimeout(place,140);});
+ /** `stop` also ends a reading that still runs; otherwise it finishes and is kept for the next tap. */
+ function leave(focus:boolean,stop=false){
+  const was=inside;if(!was)return;inside=undefined;
+  if(stop)was.controller?.abort();was.pick?.end();render();
+  if(focus)view.canvas.focus({preventScroll:true});
+ }
+ function toggle(list:number[],value:number){const at=list.indexOf(value);if(at<0)list.push(value);else list.splice(at,1);}
+ function tapped(hit:PartHit){
+  const at=inside;if(!at?.parts)return;
+  at.note='';
+  if(hit.edge!==undefined){at.faces=[];toggle(at.edges,hit.edge);}
+  else if(hit.face!==undefined&&hit.face>=0){at.edges=[];toggle(at.faces,hit.face);}
+  else if(hit.face!==undefined){
+   const {body}=at;
+   const opened=hit.point?options.change(body,hit.point):false;
+   if(opened===true){leave(false);return;}
+   at.note=opened||t('This face cannot be chosen. Tap another face or an edge.');
+  }else{leave(true);if(hit.other)session.select([hit.other]);return;}
+  render();
+ }
+ /** Arrow keys walk through the edges (left, right) and faces (up, down); Shift keeps what is chosen. */
+ function key(event:KeyboardEvent):boolean{
+  const at=inside;if(!at?.parts||event.ctrlKey||event.metaKey||event.altKey)return false;
+  if(event.key==='Enter'){const first=buttons.find(({button})=>!button.hidden);if(first)first.button.focus();return true;}
+  const step=event.key==='ArrowRight'||event.key==='ArrowDown'?1:event.key==='ArrowLeft'||event.key==='ArrowUp'?-1:0;
+  if(!step)return false;
+  const onEdges=event.key==='ArrowRight'||event.key==='ArrowLeft',all=onEdges?at.parts.edges.flatMap((edge,i)=>edge.reference?[i]:[]):at.parts.faces.map((_,i)=>i);
+  if(!all.length)return true;
+  const now=onEdges?at.edges:at.faces,last=now.length?all.indexOf(now[now.length-1]):step>0?-1:0,next=all[(last+step+all.length)%all.length];
+  const kept=event.shiftKey?now.filter(value=>value!==next):[];
+  at.edges=onEdges?[...kept,next]:[];at.faces=onEdges?[]:[...kept,next];at.note='';render();
+  return true;
+ }
+ async function enter(body:string,tap?:PartTap){
+  leave(false);
+  const controller=new AbortController(),mine=inside={body,edges:[] as number[],faces:[] as number[],note:t('Reading edges and faces…'),revision:session.state.revision,controller} as NonNullable<typeof inside>;
+  render();
+  try{
+   const parts=await options.cache.read(session.state.document,body,controller.signal);
+   if(inside!==mine)return;
+   mine.controller=undefined;mine.parts=parts;mine.note='';
+   mine.pick=view.pickParts({body,edges:pickableEdges(parts),...(parts.mesh?{surface:{body,mesh:parts.mesh},faces:true}:{}),faceColours:[0x4fb3ff],tap:tapped,key,end:()=>leave(true)});
+   if(tap){const hit=mine.pick.hit(tap);if(hit.edge!==undefined||hit.face!==undefined){tapped(hit);return;}}
+   else{const first=parts.edges.findIndex(edge=>edge.reference);if(first>=0)mine.edges=[first];else if(parts.faces.length)mine.faces=[0];}
+  }catch(error){
+   if(inside!==mine)return;
+   mine.controller=undefined;mine.note=t`Edges and faces cannot be read: ${error instanceof Error?error.message:String(error)}`;
+  }
+  render();
+ }
+ const unsubscribe=session.subscribe(state=>{if(inside&&(state.revision!==inside.revision||state.selection.length!==1||state.selection[0]!==inside.body))leave(false);});
+ const enterable=(id:string|undefined)=>{const node=id?session.state.document.nodes[id]:undefined;return !!node&&!node.reference&&node.role!=='hole'&&session.state.document.roots.includes(id!)&&options.available();};
+ return {
+  /** A tap on the body that was already selected alone. */
+  tap(body:string,tap:PartTap):boolean{if(!enterable(body))return false;if(inside?.body===body)return true;void enter(body,tap);return true;},
+  /** Go into the selected body without a tap (Enter in the view). */
+  enter():boolean{const [id]=session.state.selection;if(session.state.selection.length!==1||!enterable(id))return false;void enter(id);return true;},
+  /** Whether a tap on the selected body `id` would go into it. */
+  enterable,
+  get active(){return !!inside;},
+  /** The chosen edges or faces, for a tool started from the menu. */
+  get choice(){return choice();},
+  leave:()=>leave(false),
+  dispose(){leave(false);unsubscribe();stopFollowing();clearTimeout(settling);bar.remove();},
+ };
+}

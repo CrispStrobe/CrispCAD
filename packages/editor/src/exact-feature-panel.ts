@@ -47,7 +47,7 @@ export function mountExactFeaturePanel(parent:HTMLElement,session:CadSession,exa
   * starts on "Chosen edges"; `pickInView` then also starts picking them in the 3D view once the
   * kernel has listed them (the menu's "Fillet or chamfer chosen edges…").
   */
- function open(id:string,edit=false,start:{chosen?:boolean;pickInView?:boolean}={}){
+ function open(id:string,edit=false,start:{chosen?:boolean;pickInView?:boolean;operation?:ExactFeatureOperation;references?:readonly ExactEdgeReference[];face?:ExactFaceSelector}={}){
   endViewPick?.();
   const doc=session.state.document,node=doc.nodes[id],revision=session.state.revision;
   if(edit?node?.kind!=='exact-feature':!node||node.reference||!doc.roots.includes(id))throw new Error(t('Select a top-level body for the exact feature'));
@@ -63,15 +63,15 @@ export function mountExactFeaturePanel(parent:HTMLElement,session:CadSession,exa
   for(const [value,label] of [['fillet',t('Fillet (round edges)')],['chamfer',t('Chamfer (bevel edges)')],['shell',t('Shell (hollow with open faces)')]]){
    const option=document.createElement('option');option.value=value;option.textContent=label;operation.append(option);
   }
-  operation.value=previous?.operation??'fillet';
+  operation.value=previous?.operation??start.operation??'fillet';
   const size=document.createElement('input');size.type='number';size.min='0.01';size.step='any';
   size.value=String(typeof previous?.size==='number'?previous.size:previous?.size??1);
   const edges=document.createElement('select');
   for(const [value,label] of [['all',t('All edges')],...faces.map(face=>[face.key,t`Edges of the ${t(face.label)} face`]),['chosen',t('Chosen edges (tap to pick)')]]){
    const option=document.createElement('option');option.value=value;option.textContent=label;edges.append(option);
   }
-  const previousReferences=previous&&isEdgeReferences(previous.edges)?previous.edges.references:undefined;
-  edges.value=previousReferences?'chosen':previous?.edges&&previous.edges!=='all'&&!isEdgeReferences(previous.edges)?faceKey(previous.edges as ExactFaceSelector)??'all':'all';
+  const previousReferences=previous&&isEdgeReferences(previous.edges)?previous.edges.references:start.references;
+  edges.value=previousReferences?'chosen':previous?.edges&&previous.edges!=='all'&&!isEdgeReferences(previous.edges)?faceKey(previous.edges as ExactFaceSelector)??'all':faceKey(start.face)??'all';
   // Chosen edges: listed by the exact kernel on the body the feature rounds (its source when editing).
   const picker=createEdgePicker(),pickerStatus=document.createElement('p');
   pickerStatus.className='parameter-status';pickerStatus.setAttribute('role','status');
@@ -130,7 +130,7 @@ export function mountExactFeaturePanel(parent:HTMLElement,session:CadSession,exa
   const open=document.createElement('fieldset'),legend=document.createElement('legend');legend.textContent=t('Open faces');open.append(legend);
   const checks=faces.map(face=>{
    const label=document.createElement('label'),box=document.createElement('input');box.type='checkbox';box.value=face.key;
-   box.checked=previous?.openFaces?previous.openFaces.some(selector=>faceKey(selector)===face.key):face.key==='+z';
+   box.checked=previous?.openFaces?previous.openFaces.some(selector=>faceKey(selector)===face.key):face.key===(faceKey(start.face)??'+z');
    label.append(box,document.createTextNode(' '+t(face.label)));open.append(label);return box;
   });
   const sizeField=operationField(t('Radius (mm)'),size),edgeField=operationField(t('Edges'),edges);

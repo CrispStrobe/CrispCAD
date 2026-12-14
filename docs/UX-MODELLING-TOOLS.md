@@ -40,6 +40,30 @@ and comes back. The size is typed; the result appears only after Apply. That is 
 9. **Same for mouse, finger and pencil.** Handles have 44 px targets and sit beside the fingertip, not under it. Every
    tool works by keyboard, and everything has the same command for CLI, MCP and scripts.
 
+## Bodies, edges and faces
+
+Whole bodies stay the default: the first tap selects a body, a drag moves it, as always. A tap on the body that is
+already selected goes one step deeper. The status line says so.
+
+| | Whole body | Inside the body |
+| --- | --- | --- |
+| Mouse, finger, pencil: tap | selects the body; on the selected body: goes in, to the edge or face under the tap | adds an edge or face, or takes it off again |
+| Drag | moves the body | turns the view; the body cannot be moved by accident |
+| Tap beside the body, × | deselects | back to the whole body |
+| Enter | goes in, to the first edge | to the first tool in the bar |
+| Arrow keys | move the body | left, right: edges; up, down: faces; with Shift they are added |
+| Escape | deselects | back to the whole body |
+
+- Edges or faces are chosen, never both: a tap on the other kind starts over with it.
+- A tap on a face means an edge only within 14 px (finger, pencil) or 7 px (mouse) of it; beside the body the full width of
+  24 px or 10 px counts. A small face needs a closer view. Hidden edges never take a tap.
+- The same tap adds for every pointer, because a finger has no Shift key. A long press, Shift and Multi-select keep their
+  meaning for whole bodies, and the second tap goes in only with the Select tool.
+- A tap on a face that a tool made (a rounding, the inside of a hollow body) opens that tool with its values.
+- The bar stands above the body, else beside or below it, never on it or on the view's controls. When the body fills the
+  view the bar docks at the bottom in place of the workplane controls. It settles when the view comes to rest.
+- The first time, going in loads the exact kernel (about 9 MB). Nothing is loaded for whole bodies.
+
 ## The tools
 
 **Draft.** Tap the faces, tap the face that keeps its size, drag the angle. Faces that still stick in the mould are red.

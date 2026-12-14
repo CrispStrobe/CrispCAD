@@ -167,6 +167,19 @@ export const editorStyle = `
 .inspection-summary{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0;font-size:12px;word-break:break-word}
 .inspection-summary dd{margin:0}
 .inspection-total,.inspection-authored{font-size:13px;margin:6px 0}
+/* The bar for a chosen edge or face: placed beside the body (bar-placement.ts), or docked over the workplane controls. */
+.selection-bar{position:absolute;z-index:6;display:flex;align-items:center;gap:8px;width:max-content;padding:6px 6px 6px 14px;background:#17232ef2;border:1px solid #67757b;border-radius:12px;box-shadow:0 6px 24px #0006;color:#e7edf5}
+.selection-bar[data-side=docked]{left:50%;bottom:6px;transform:translateX(-50%)}.viewport[data-selection-bar=docked]>.plane-bar{visibility:hidden}
+.selection-bar[hidden],.selection-bar button[hidden]{display:none}
+.selection-bar p{margin:0;font-size:13px;min-width:0;max-width:36ch}
+.selection-bar-tools{display:flex;gap:6px}.selection-bar-tools:not(:has(button:not([hidden]))){display:none}
+.selection-bar button{display:flex;align-items:center;gap:7px;min-height:44px;padding:6px 12px;font-size:13px;white-space:nowrap;border-radius:8px}
+.selection-bar button .tool-icon{width:20px;height:20px;flex:none}
+.selection-bar .selection-bar-close{justify-content:center;width:44px;padding:0;font-size:20px;border-color:transparent;background:transparent}
+.selection-bar[data-state=reading] p:before{content:'';display:inline-block;width:12px;height:12px;margin-right:8px;vertical-align:-1px;border:2px solid #67757b;border-top-color:#fac15a;border-radius:50%;animation:selection-bar-turn .8s linear infinite}
+@keyframes selection-bar-turn{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){.selection-bar[data-state=reading] p:before{animation:none}}
+.selection-bar[data-rows='2']{flex-wrap:wrap;row-gap:2px;max-width:calc(100% - 16px);padding:2px 6px 6px}.selection-bar[data-rows='2'] p{flex:1;max-width:none;padding-left:8px}.selection-bar[data-rows='2'] .selection-bar-tools{order:3;flex:1 0 100%;flex-wrap:wrap}.selection-bar[data-rows='2'] .selection-bar-tools button{flex:1 1 auto;justify-content:center;padding:6px 8px}
 /* Touch: 44 px menu items and export buttons; last, so it overrides the 36 px base rule. */
 @media(pointer:coarse){.command-popup button,.export-dialog footer button{min-height:44px}.command-popup{max-height:calc(100dvh - 60px);overflow-y:auto}}
 `;

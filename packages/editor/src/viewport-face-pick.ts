@@ -86,9 +86,8 @@ export function faceTargets(bodies:readonly Prepared[],ray:(point:readonly numbe
 }
 
 /** Picked faces drawn over the model: the first in one colour, the second in another. */
-export function createFaceOverlay(scene:THREE.Scene,bodies:readonly PickableFaces[]){
+export function createFaceOverlay(scene:THREE.Scene,bodies:readonly PickableFaces[],colours:readonly number[]=[0x4fb3ff,0xfac15a]){
  const group=new THREE.Group();group.name='face-pick-overlay';group.renderOrder=3;scene.add(group);
- const colours=[0x4fb3ff,0xfac15a];
  const materials=colours.map(color=>new THREE.MeshBasicMaterial({color,transparent:true,opacity:.85,side:THREE.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
  const clear=()=>{for(const child of [...group.children]){group.remove(child);(child as THREE.Mesh).geometry.dispose();}};
  return {
