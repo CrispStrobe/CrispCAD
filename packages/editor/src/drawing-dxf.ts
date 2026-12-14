@@ -22,7 +22,7 @@
 import {t} from '@brickwright/cad-core';
 import {ellipsePoint} from './drawing-conic.js';
 import type {DrawingLayout,DrawingPath,DrawingText} from './drawing-page.js';
-import {helveticaWidth} from './drawing-symbols.js';
+import {helveticaWidth,textMiddle} from './drawing-symbols.js';
 import {drawingFileName} from './drawing-svg.js';
 
 export type DxfVersion='R12'|'R2000';
@@ -285,7 +285,7 @@ export function drawingDxfBytes(layout:DrawingLayout,version:DxfVersion='R2000')
   const definition=dimension.kind==='diameter'?p1:dimension.kind==='radius'?p0:p2;
   point(definition[0],definition[1]);
   const first=dimension.texts[0],size=first?.size??2.5,width=helveticaWidth(dimension.text,size);
-  const middle=first?.angle===90?[dimension.textAt[0]-size/2,dimension.textAt[1]+width/2]:[dimension.textAt[0]+width/2,dimension.textAt[1]+size/2];
+  const middle=textMiddle(dimension.textAt,width,size,first?.angle);
   point(middle[0],middle[1],11);
   // 32: the block belongs to this dimension only; 128: the text stays where the sheet put it.
   pair(70,{rotated:0,aligned:1,diameter:3,radius:4}[dimension.kind]|32|128);

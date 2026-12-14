@@ -30,8 +30,8 @@ node apps/cli/crispcad.mjs run case.bcad "$(cat examples/uno-r3-lego-case/drawin
 node apps/cli/crispcad.mjs drawing case.bcad base.pdf --sheet base-sheet
 ```
 
-Change a parameter that moves a dimensioned edge or hole, and its dimension is reported as
-unavailable instead of showing another one.
+Change a parameter, and the dimensions follow the holes and edges they were placed on; one that cannot be
+identified any more is reported as unavailable instead of showing another.
 
 Either language also builds without `build.mjs`, from the command line or, with the tools
 `cad_create_code_object` (CAD Script) and `cad_import_kcad` (kernelCAD), over MCP:

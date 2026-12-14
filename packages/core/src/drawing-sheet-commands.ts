@@ -14,6 +14,8 @@
 //                                                on an assembly sheet: linear-x|linear-y between two edges or circle
 //                                                centres, aligned <edge> (its length), diameter|radius|arc-length <circle>
 //   drawing dimension "sheet" ordinate|baseline x|y <origin> <anchor> [<anchor>…] at X,Y   a dimension set (version 55)
+//   drawing dimension "sheet" confirm <number|id>  keep a dimension whose edge is known only by its end
+//                                                points after its body changed (assembly sheets)
 //   drawing dimension "sheet" delete <number|id>  | delete set <number>
 //
 // Options: title "T", scale 1:2, hidden on|off, zones on|off, number|revision|drawn-by "text"|none,
@@ -30,12 +32,12 @@ import {commandNumber,commandTokens} from './command-arguments.js';
 import type {CommandToken} from './command-arguments.js';
 import type {CadSession} from './session.js';
 import type {CadDocument} from './document.js';
-import {newId} from './document.js';
+import {bodyShapeKey,newId} from './document.js';
 import {assemblySectionJogLimit,drawingAnnotationLimit,drawingAssemblyAvailable,drawingDimensionSetAnchorLimit,drawingDimensionSetKinds,drawingDimensionSetLimit,drawingScales,drawingSourceFor,drawingTitleBlockLimits,
  isAssemblyDrawingSource,resolveDrawingSource,validDrawingPosition} from './drawing-sheet.js';
 import {anchorWithBodyId,drawingAnchorListLimit,drawingAnchorListMaximum,drawingCurveSourceId,drawingDistanceAnchorId,drawingEdgeAnchorId,drawingViewWords,filterDrawingAnchors,findDrawingAssemblyAnchor} from './drawing-assembly-anchors.js';
 import type {DrawingAnchorFilter,DrawingAssemblyAnchor,DrawingViewIndex} from './drawing-assembly-anchors.js';
-import type {AssemblyCurveDimension,AssemblyDistanceDimension,AssemblyEdgeDimension,DrawingAnnotation,DrawingDimensionKind,DrawingDimensionSet,DrawingDimensionSetKind,DrawingInputs,DrawingScale,DrawingSectionJog,DrawingSheet,DrawingTitleBlock} from './drawing-sheet.js';
+import type {AssemblyCurveDimension,AssemblyDistanceDimension,AssemblyEdgeDimension,EdgeIdentity,DrawingAnnotation,DrawingDimensionKind,DrawingDimensionSet,DrawingDimensionSetKind,DrawingInputs,DrawingScale,DrawingSectionJog,DrawingSheet,DrawingTitleBlock} from './drawing-sheet.js';
 import type {FeatureScalar} from './features.js';
 import type {DrawingGdtCommand,DrawingGdtHost} from './drawing-gdt-commands.js';
 
@@ -45,6 +47,8 @@ export interface DrawingSheetLayout {
  anchors:{id:string;label:string;radius?:number;arc?:boolean}[];
  /** Saved dimensions whose anchors are unavailable (the dialog marks them; exports are blocked). */
  annotationIssues:string[];
+ /** Saved dimensions on an edge that may be another one since the body changed (the dialog offers to keep them). */
+ annotationWarnings?:string[];
  /** Assembly sheets: the visible edges, circles and arcs the dialog lets a user tap. */
  assemblyAnchors?:DrawingAssemblyAnchor[];
 }
@@ -305,6 +309,30 @@ function dimensionSetCommand(sheet:DrawingSheet,form:SheetForm,kind:DrawingDimen
  }};
 }
 
+/** The warning for dimensions whose edge may be another one than was chosen, or nothing. */
+export const dimensionWarningNote=(sheet:Pick<DrawingInputs,'edgeDimensions'|'curveDimensions'|'distanceDimensions'>,ids:readonly string[]|undefined):string=>{
+ const numbers=assemblyDimensions(sheet).flatMap((item,i)=>ids?.includes(item.id)?[i+1]:[]);
+ return numbers.length?t`Check dimension ${numbers.join(', ')}: its edge is known only by its end points, and the body has changed since, so another edge may lie there now. Keep it with drawing dimension "sheet" confirm <number>, place it again, or turn on exact edges before placing dimensions.`:'';
+};
+/** Takes the body's present shape as the one an edge was chosen on. */
+function confirmIdentity(doc:CadDocument,bodyId:string,identity:EdgeIdentity){if(identity.shape!==undefined)identity.shape=bodyShapeKey(doc,bodyId);}
+/** `drawing dimension "sheet" confirm <number|id>`. */
+function confirmDimensionCommand(sheet:DrawingSheet,form:SheetForm,key:string):DrawingGdtCommand{
+ const items=assemblyDimensions(sheet),index=/^\d+$/.test(key)?Number(key)-1:items.findIndex(item=>item.id===key),found=items[index];
+ if(!found)throw new Error(t`${sheet.title} has no dimension ${key}.`);
+ const line=`drawing dimension ${quote(sheet.id)} confirm ${quote(found.id)}`;
+ return {invocation:line,edits:true,async:true,run:async(s,host,signal,record)=>{
+  const before=s.state.revision,doc=s.state.document,laid=await layOut(host,doc,sheet,signal);
+  if(s.state.revision!==before)throw new Error(t('The model changed while the sheet was laid out. Run the command again.'));
+  if(laid.annotationIssues.includes(found.id))throw new Error(t`Dimension ${index+1} is unavailable; there is no edge to keep. Place it again or delete it.`);
+  if(!laid.annotationWarnings?.includes(found.id))throw new Error(t`Dimension ${index+1} has no warning to confirm.`);
+  for(const item of form.edges)if(item.id===found.id)confirmIdentity(doc,item.bodyId,item);
+  for(const item of form.distances)if(item.id===found.id)for(const anchor of [item.from,item.to])if('edge' in anchor)confirmIdentity(doc,anchor.bodyId,anchor);
+  (record??((_line,commit)=>commit()))(line,()=>s.saveDrawingSheet(inputsOf(doc,form),sheet.id));
+  return t`Kept dimension ${index+1} on ${sheet.title}.`;
+ }};
+}
+
 const anchorsUsage=()=>new Error(t('Usage: drawing anchors "sheet" [body <body>] [view top|front|right] [kind edge|circle] [near X,Y[,Z]] [limit <number>]'));
 /** `drawing anchors` on an assembly sheet: the visible edges and circles, filtered. */
 function assemblyAnchorsCommand(doc:CadDocument,sheet:DrawingSheet,tokens:readonly CommandToken[]):DrawingGdtCommand{
@@ -367,7 +395,7 @@ function assemblyDimensionCommand(doc:CadDocument,sheet:DrawingSheet,form:SheetF
    form.distances.push({id,view:from.view,axis,from:from.distance,to:to.distance,at});
   }else if(kind==='aligned'){
    if(!from.endpoints)throw new Error(t('Give one edge, whose length is measured; drawing anchors "sheet" lists them.'));
-   form.edges.push({id,bodyId:from.bodyId,view:from.view,at,endpoints:from.endpoints,...(from.faces?{faces:from.faces}:{})});
+   form.edges.push({id,bodyId:from.bodyId,view:from.view,at,endpoints:from.endpoints,...from.identity});
   }else{
    if(!from.source||!from.curveKinds?.includes(kind))throw new Error(from.curveKinds?.length?t`${from.id} can be measured as: ${from.curveKinds.join(', ')}.`:t('Give one circle or arc; drawing anchors "sheet" lists them.'));
    form.curves.push({id,bodyId:from.bodyId,view:from.view,source:from.source,at,kind});
@@ -376,7 +404,8 @@ function assemblyDimensionCommand(doc:CadDocument,sheet:DrawingSheet,form:SheetF
   if(s.state.revision!==before)throw new Error(t('The model changed while the sheet was laid out. Run the command again.'));
   if(laid.annotationIssues.includes(id))throw new Error(linear?t('Choose anchors that have a measurable distance along the selected axis.'):t('Choose an available curve.'));
   (record??((_line,commit)=>commit()))(line,()=>s.saveDrawingSheet(inputs,sheet.id));
-  return t`Dimension ${assemblyDimensions(inputs).findIndex(item=>item.id===id)+1} on ${sheet.title}.`;
+  const warning=dimensionWarningNote(inputs,laid.annotationWarnings);
+  return t`Dimension ${assemblyDimensions(inputs).findIndex(item=>item.id===id)+1} on ${sheet.title}.`+(warning?'\n'+warning:'');
  }};
 }
 
@@ -404,7 +433,9 @@ export function parseDrawingSheetCommand(session:CadSession,tail:string):Drawing
   const sheet=drawingSheetFrom(doc,tokens[1].value);
   const words=tokens.slice(2),form=formOf(sheet);
   if(isAssemblyDrawingSource(sheet.source)){
-   if(!words[0]||words[0].quoted||words[0].value.toLowerCase()!=='delete')return assemblyDimensionCommand(doc,sheet,form,words);
+   const verb=words[0]&&!words[0].quoted?words[0].value.toLowerCase():'';
+   if(verb==='confirm'&&words.length===2)return confirmDimensionCommand(sheet,form,words[1].value);
+   if(verb!=='delete')return assemblyDimensionCommand(doc,sheet,form,words);
    if(words.length!==2)throw usage();
    const items=assemblyDimensions(sheet),key=words[1].value,index=/^\d+$/.test(key)?Number(key)-1:items.findIndex(item=>item.id===key),found=items[index];
    if(!found)throw new Error(t`${sheet.title} has no dimension ${key}.`);
@@ -483,7 +514,7 @@ export function parseDrawingSheetCommand(session:CadSession,tail:string):Drawing
    if(s.state.revision!==before)throw new Error(t('The model changed while the sheet was laid out. Run the command again.'));
    (record??((_line,commit)=>commit()))(line,()=>sheetId?s.saveDrawingSheet(inputs,sheetId):s.saveDrawingSheet(inputs,undefined,id));
    const saved=s.state.document.drawings!.find(sheet=>sheet.id===id)!;
-   const note=laid.annotationIssues.length?'\n'+t('Repair or remove unavailable drawing dimensions before exporting.'):'';
+   const note=(laid.annotationIssues.length?'\n'+t('Repair or remove unavailable drawing dimensions before exporting.'):'')+[dimensionWarningNote(inputs,laid.annotationWarnings)].filter(Boolean).map(text=>'\n'+text).join('');
    return (sheetId?t`Saved drawing sheet ${saved.title}.`:t`Created drawing sheet ${saved.title} (${id}).`)+'\n'+describeSheet(s.state.document,saved).join('\n')+note;
   }};
  }

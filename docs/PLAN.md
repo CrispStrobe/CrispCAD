@@ -182,8 +182,10 @@ exact-activity chip naming IGES (not "STEP import"), and tests against real-worl
 `drawing anchors` lists an assembly sheet's visible edges and circles, `drawing dimension` and MCP
 `cad_drawing_sheet` place distances, edge lengths, diameters and radii on them, for coded bodies too
 (document version 57). The saved data equals the dialog's byte for byte
-(`tests/drawing-assembly-dimensions.test.ts`). Open, only if wanted: following a hole whose own size or
-place changed (today reported as unavailable), and vertical text for `linear-y` dimensions.
+(`tests/drawing-assembly-dimensions.test.ts`). Since version 58 a dimension follows
+a hole or edge whose script call or primitive is certain, and is reported otherwise; sheets without exact
+edges warn after a change; linear dimension text runs along its line (ISO 129-1); hidden lines no longer
+show through beside curved edges (`tests/exact-drawing-hidden-gaps.test.ts`).
 
 **P8. Remaining audit gaps (GUI vs MCP/CLI).**
 Not yet scoped in detail: a review tool, attaching MCP/CLI to a live GUI session, joint ranges,

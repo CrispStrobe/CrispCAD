@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -315,4 +315,16 @@ try {
  const v57 = await roundTrip(features, 57);
  assert.deepEqual(v57.drawings.find(sheet => sheet.id === featureSheet), features.state.document.drawings[0]);
  console.log('PASS: document version 57 (an assembly drawing sheet with a distance and a diameter on holes of a coded body) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+ // Document version 58 (how dimensions are recognised after a change): the same sheet with the script
+ // operations of the holes' faces, and an edge with the shape it was chosen on, as a mesh sheet stores it.
+ const identity = createCadSession(v57), made = number => `${platePart}~0123456789abcdef.00112233aabbccdd.${number}/3~0`;
+ const { id: identifiedId, ...identified } = structuredClone(identity.state.document.drawings.find(sheet => sheet.id === featureSheet));
+ const pitchDimension = identified.distanceDimensions[0];
+ for (const circle of [identified.curveDimensions[0].source, pitchDimension.from.curve, pitchDimension.to.curve]) circle.origin = [made(0), made(1)].join('+');
+ identified.edgeDimensions = [{ id: 'width', bodyId: platePart, view: 0, at: [50, 70], endpoints: [[0, 0, 8], [60, 0, 8]], shape: bodyShapeKey(identity.state.document, platePart) }];
+ identity.saveDrawingSheet(identified, identifiedId);
+ assert.equal(DIMENSION_IDENTITY_DOCUMENT_VERSION, 58);
+ const v58 = await roundTrip(identity, 58);
+ assert.deepEqual(v58.drawings, identity.state.document.drawings);
+ console.log('PASS: document version 58 (dimensions with the operations and the shape they were placed on) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }

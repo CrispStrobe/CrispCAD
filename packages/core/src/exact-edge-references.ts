@@ -44,6 +44,20 @@ export const isExactFaceName=(name:unknown):name is string=>typeof name==='strin
 export const exactFaceName=(nodeId:string,face:number)=>`${nodeId}:f${face}`;
 export const exactCopyFaceName=(patternId:string,copy:number,name:string)=>`${patternId}#${copy}/${name}`;
 
+/**
+ * Which operation made a face, for recognising it after parameters changed: `<node>~<group>.<face>`, with
+ * the copy prefixes of a face name. For a CAD Script object `group` is a hash of its source text and
+ * `face` names the call (its place in the source, loop iterations and copies, hashed) and the face of the
+ * box, cylinder, cone or sphere it made; for a primitive node `group` is its kind. Only operations
+ * whose faces are always the same have one. The same origin is the same face of the same operation,
+ * whatever its size and place; another source text gives other groups, which cannot be compared.
+ */
+export type ExactFaceOrigin=string;
+const FACE_ORIGIN=new RegExp(`^((?:${ID}#\\d{1,5}/){0,8}${ID}~[a-z0-9]{1,16})\\.[0-9a-z~./]{1,400}$`);
+export const isExactFaceOrigin=(value:unknown):value is ExactFaceOrigin=>typeof value==='string'&&value.length<=1500&&FACE_ORIGIN.test(value);
+/** The part of an origin that must be equal for two origins to be comparable. */
+export const exactOriginGroup=(origin:ExactFaceOrigin):string=>FACE_ORIGIN.exec(origin)?.[1]??'';
+
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 export const isEdgeReferences=(v:unknown):v is ExactEdgeReferences=>record(v)&&Object.hasOwn(v,'references');
 

@@ -19,5 +19,10 @@ export function geometrySignature(source:string):string {
  }
  return `${source.length}:${a>>>0}:${b>>>0}`;
 }
+/** 16 hex digits for telling texts apart (not for security). */
+export function shortHash(source:string):string{
+ const [,a,b]=geometrySignature(source).split(':').map(Number);
+ return a.toString(16).padStart(8,'0')+b.toString(16).padStart(8,'0');
+}
 /** `sha256Hex` without a promise, for hosts that hash inside a synchronous request (the exact worker). */
 export function sha256HexSync(bytes:Uint8Array):string{return bytesToHex(sha256(bytes));}

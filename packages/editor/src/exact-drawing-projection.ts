@@ -26,7 +26,7 @@
 //
 // Bodies the kernel could not build are projected from their display mesh, as the mesh path does
 // (mesh creases and silhouettes), in the same hidden-line pass, and listed with the reason.
-import {isExactFaceName,t} from '@brickwright/cad-core';
+import {exactOriginGroup,isExactFaceName,t} from '@brickwright/cad-core';
 import type {ExactDrawingBody,ExactDrawingData,ExactDrawingEdge,ExactDrawingFace,ExactEdgeFaces,SketchPoint,Vec3} from '@brickwright/cad-core';
 import type {BodyMesh,GeometryResult} from '@brickwright/cad-geometry';
 import {meshDrawingTopology} from './assembly-drawing.js';
@@ -70,9 +70,23 @@ export type ExactAssemblyProjection=AssemblyProjection&{
  topology:ExactNamedTopology[];
 };
 /** A body's faces (stable names, or null) and edges (the faces they bound, sample points flat x,y,z in world mm). */
-export type ExactNamedTopology={id:string;faces:{name:string|null;surface:string;normal:readonly number[]}[];edges:{faces:readonly number[];points:readonly number[];
+export type ExactNamedTopology={id:string;faces:{name:string|null;origin?:string;surface:string;normal:readonly number[]}[];edges:{faces:readonly number[];points:readonly number[];
  /** Circular edges: the exact circle and the edge's length (millimetres). */
  circle?:ExactDrawingEdge['circle'];length?:number}[]};
+/** The operations that made the two faces an exact edge lies between, sorted, or undefined where one is not certain. */
+export function exactEdgeOrigin(body:ExactNamedTopology,faces:readonly number[]):string|undefined{
+ const origins=faces.map(i=>body.faces[i]?.origin);
+ return origins.length===2&&origins.every(origin=>origin!==undefined)&&origins[0]!==origins[1]?[...origins].sort().join('+'):undefined;
+}
+/** Whether what is drawn now is the edge or circle a dimension was saved on. `geometry`: it has the same
+ * place and size. Where both know the operations that made their faces, and the scripts and primitives
+ * are still the same ones, those decide: the same is followed wherever it is now, another is refused even
+ * at the same place. Otherwise the geometry and the names of the faces must both agree. */
+export function sameFeature(saved:{faces?:string;origin?:string},now:{faces?:string;origin?:string},geometry:()=>boolean):boolean{
+ const groups=(origin:string)=>[...new Set(origin.split(/[+&]/).map(exactOriginGroup))].sort().join();
+ if(saved.origin!==undefined&&now.origin!==undefined&&groups(saved.origin)===groups(now.origin))return saved.origin===now.origin;
+ return (saved.faces===undefined||saved.faces===now.faces)&&geometry();
+}
 /** The two named faces an exact edge lies between, sorted, or undefined (a seam, or a face without a stable name). */
 export function exactEdgeFaces(body:ExactNamedTopology,faces:readonly number[]):ExactEdgeFaces|undefined{
  const names=faces.map(i=>body.faces[i]?.name);
@@ -104,12 +118,17 @@ const maxCoverageChecks=10000000;
 const cosineCrease=Math.cos(Math.PI/6);
 const detailError=()=>new Error(t('This assembly exceeds the drawing detail limit. Use a simpler representation.'));
 
-type Triangle={a:Vec3;b:Vec3;c:Vec3;det:number;left:number;bottom:number;right:number;top:number;nearest:number;margin:[number,number,number];stamp:number;owner:number};
+type Triangle={a:Vec3;b:Vec3;c:Vec3;det:number;left:number;bottom:number;right:number;top:number;nearest:number;
+ /** Barycentric margins of the sides opposite a, b and c: for lines that touch one of the two faces that
+  * meet at the side (this triangle's, or `across` it), and for all others. */
+ margin:[number,number,number];narrow:[number,number,number];across:[number,number,number];stamp:number;owner:number};
 /** A line to draw: 3D points (a polyline), what it is, and how to report it. */
 type Candidate={
  body:number;points:Vec3[];
  /** A silhouette of a cylinder, cone, sphere or torus, which its own face never hides: the face's owner key. */
  own?:number;
+ /** The faces this line bounds or runs along (owner keys): it may bulge past the chords where they end. */
+ bounds?:ReadonlySet<number>;
  /** A straight B-rep or mesh edge (picked for edge dimensions with its full end points). */
  line?:[Vec3,Vec3];
  /** Points lie on this conic, center + U cos a + V sin a at `angles` (a circular or elliptical edge,
@@ -305,7 +324,8 @@ function exactCandidates(body:ExactDrawingBody,index:number,frame:Frame,report:{
    if(f&&g&&f.surface==='plane'&&g.surface==='plane'&&dot(f.normal,g.normal)>1-1e-9&&Math.abs(dot(sub(f.point,g.point),f.normal))<1e-6)continue;
   }
   const first=point(edge.points,0),last=point(edge.points,count-1);
-  if(edge.curve==='line'){out.push({body:index,points:[first,last],line:[first,last]});continue;}
+  const bounds=new Set(edge.faces.map(face=>ownerKey(index,face)));
+  if(edge.curve==='line'){out.push({body:index,bounds,points:[first,last],line:[first,last]});continue;}
   let conic:Omit<Conic,'angles'>|undefined;
   if(edge.circle&&edge.circle.radius>0)conic=circleConic(edge.circle.center,edge.circle.radius,edge.circle.axis,first);
   else if(edge.curve==='ellipse')conic=planeCylinderEllipse(faces,edge.faces,edge.points);
@@ -316,10 +336,10 @@ function exactCandidates(body:ExactDrawingBody,index:number,frame:Frame,report:{
     const direction=Math.sign(full.angles[1]-full.angles[0])||1;
     full.angles=arcAngles(direction*Math.min(2*Math.PI,edge.length/edge.circle.radius),full.U,full.V,frame);
    }
-   out.push({body:index,points:full.angles.map(a=>conicPoint(full,a)),conic:full});
+   out.push({body:index,bounds,points:full.angles.map(a=>conicPoint(full,a)),conic:full});
    continue;
   }
-  out.push({body:index,points:Array.from({length:count},(_,i)=>point(edge.points,i))});
+  out.push({body:index,bounds,points:Array.from({length:count},(_,i)=>point(edge.points,i))});
  }
  // Silhouettes: inside one curved face, mesh edges between a triangle facing the viewer and one not.
  const {positions}=body.mesh,{normals,pairs}=meshAdjacency(body);
@@ -331,8 +351,13 @@ function exactCandidates(body:ExactDrawingBody,index:number,frame:Frame,report:{
   const face=pairs[i+2],list=byFace.get(face),segment:[number,number]=[pairs[i],pairs[i+1]];
   if(list)list.push(segment);else byFace.set(face,[segment]);
  }
+ // An outline may run along the edge to a neighbouring face (a fillet seen along its axis).
+ const neighbours=new Map<number,Set<number>>();
+ for(const edge of body.edges)for(const face of edge.faces){let set=neighbours.get(face);if(!set)neighbours.set(face,set=new Set([ownerKey(index,face)]));for(const other of edge.faces)set.add(ownerKey(index,other));}
  for(const [faceIndex,segments] of byFace){
   const face=faces[faceIndex];
+  // The straight outlines of cylinders and cones cross or touch curved edges, but never run along one.
+  const bounds=face.surface==='cylinder'||face.surface==='cone'?undefined:neighbours.get(faceIndex);
   let snap:Snap|undefined;
   if(face.surface==='cylinder'&&face.axis&&face.radius){
    const o=face.axis.origin,a=norm(face.axis.direction),side=cross(a,frame.d),l=Math.hypot(...side);
@@ -359,8 +384,8 @@ function exactCandidates(body:ExactDrawingBody,index:number,frame:Frame,report:{
    if(circle){
     const angles=points.map(p=>conicAngle(circle,p));
     for(let i=1;i<angles.length;i++){while(angles[i]-angles[i-1]>Math.PI)angles[i]-=2*Math.PI;while(angles[i]-angles[i-1]<-Math.PI)angles[i]+=2*Math.PI;}
-    out.push({body:index,points:angles.map(a=>conicPoint(circle,a)),own,conic:{...circle,angles}});
-   }else out.push({body:index,points,own});
+    out.push({body:index,bounds,points:angles.map(a=>conicPoint(circle,a)),own,conic:{...circle,angles}});
+   }else out.push({body:index,bounds,points,own});
   }
  }
  return out;
@@ -399,26 +424,32 @@ function meshCandidates(model:ReturnType<typeof meshDrawingTopology>,index:numbe
  return out;
 }
 
-/** `margin(k, j)`: how far inside side j of triangle k a point must lie to be hidden (0 inside a face). */
-type Occluder={positions:ArrayLike<number>;indices:ArrayLike<number>;margin?:(triangle:number,side:number)=>number;faceOf?:ArrayLike<number>};
+/** `margin(k, j, own)`: how far inside side j of triangle k a point must lie to be hidden (0 inside a
+ * face); `own` for a line that touches one of the two faces that meet at the side. */
+type Occluder={positions:ArrayLike<number>;indices:ArrayLike<number>;margin?:(triangle:number,side:number,own:boolean)=>number;
+ /** The face on the other side of side j (its number in the body), or -1. */
+ across?:(triangle:number,side:number)=>number;faceOf?:ArrayLike<number>};
 const ownerKey=(body:number,face:number)=>body*1048576+face;
 
 /** Sides along a straight B-rep edge (two planes meet in a line) get the `straight` margin; sides
- * along a curve, whose chords the exact curve bulges past, the `curved` one. */
+ * along a curve, whose chords the exact curve bulges past, the `curved` one, but only for lines that touch
+ * a face there: the curve itself, and others on the same cylinder (where a cross bore meets it). With it
+ * for every line, the two faces that meet at a curve would leave a strip beside it through which lines
+ * far behind show (the outline of a bore below a stud). */
 function exactOccluder(body:ExactDrawingBody,straight:number,curved:number):Occluder{
- const {indices,faceOf}=body.mesh,{boundary}=meshAdjacency(body);
- return {positions:body.mesh.positions,indices,faceOf,margin:(k,j)=>boundary[3*k+j]===0?0:boundary[3*k+j]===1?straight:curved};
+ const {indices,faceOf}=body.mesh,{boundary,across}=meshAdjacency(body);
+ return {positions:body.mesh.positions,indices,faceOf,margin:(k,j,own)=>boundary[3*k+j]===0?0:boundary[3*k+j]===1||!own?straight:curved,across:(k,j)=>across[3*k+j]};
 }
 
 /** Per body, once: unit triangle normals, which triangle sides bound their face (1 between two
  * planes, 2 otherwise), and the sides shared by two triangles of one curved face (a, b, face,
- * triangle, other triangle). */
-const adjacency=new WeakMap<ExactDrawingBody,{normals:Float64Array;boundary:Uint8Array;pairs:Uint32Array}>();
+ * triangle, other triangle). `across`: the face on the other side of a bounding side, -1 where unknown. */
+const adjacency=new WeakMap<ExactDrawingBody,{normals:Float64Array;boundary:Uint8Array;across:Int32Array;pairs:Uint32Array}>();
 function meshAdjacency(body:ExactDrawingBody){
  let cached=adjacency.get(body);
  if(cached)return cached;
  const {positions:p,indices,faceOf}=body.mesh,count=indices.length/3,vertices=p.length/3;
- const normals=new Float64Array(3*count),boundary=new Uint8Array(3*count),pairs:number[]=[];
+ const normals=new Float64Array(3*count),boundary=new Uint8Array(3*count),across=new Int32Array(3*count).fill(-1),pairs:number[]=[];
  const sides=new Map<number,number>();
  for(let k=0;k<count;k++){
   const a=3*indices[3*k],b=3*indices[3*k+1],c=3*indices[3*k+2];
@@ -431,10 +462,10 @@ function meshAdjacency(body:ExactDrawingBody){
  for(let k=0;k<count;k++)for(let j=0;j<3;j++){
   const a=indices[3*k+j],b=indices[3*k+(j+1)%3],other=sides.get(b*vertices+a);
   // A side is a face boundary when no triangle of the same face runs along it the other way.
-  if(other===undefined||faceOf[other]!==faceOf[k]){boundary[3*k+j]=other!==undefined&&!curved[faceOf[k]]&&!curved[faceOf[other]]?1:2;continue;}
+  if(other===undefined||faceOf[other]!==faceOf[k]){if(other!==undefined)across[3*k+j]=faceOf[other];boundary[3*k+j]=other!==undefined&&!curved[faceOf[k]]&&!curved[faceOf[other]]?1:2;continue;}
   if(a<b&&curved[faceOf[k]])pairs.push(a,b,faceOf[k],k,other);
  }
- cached={normals,boundary,pairs:Uint32Array.from(pairs)};
+ cached={normals,boundary,across,pairs:Uint32Array.from(pairs)};
  adjacency.set(body,cached);
  return cached;
 }
@@ -455,25 +486,28 @@ function hiddenLines(candidates:Candidate[],occluders:Occluder[],frame:Frame,off
    if(Math.abs(det)<1e-10)continue;
    // Barycentric margins: lambda_a measures the distance to side bc, and so on.
    const side=(p:Vec3,q:Vec3)=>Math.hypot(q[0]-p[0],q[1]-p[1]);
-   const m=(j:number,p:Vec3,q:Vec3)=>{const margin=occluder.margin?.(k,j)??0;return margin?margin*side(p,q)/Math.abs(det):0;};
+   const m=(j:number,p:Vec3,q:Vec3,own:boolean)=>{const margin=occluder.margin?.(k,j,own)??0;return margin?margin*side(p,q)/Math.abs(det):0;};
+   const next=(j:number)=>{const face=occluder.across?.(k,j)??-1;return face<0?-1:ownerKey(o,face);};
+   const margins=(own:boolean):[number,number,number]=>[m(1,b,c,own),m(2,c,a,own),m(0,a,b,own)];
    const triangle:Triangle={a,b,c,det,left:Math.min(a[0],b[0],c[0]),bottom:Math.min(a[1],b[1],c[1]),right:Math.max(a[0],b[0],c[0]),top:Math.max(a[1],b[1],c[1]),
-    nearest:Math.max(a[2],b[2],c[2]),margin:[m(1,b,c),m(2,c,a),m(0,a,b)],stamp:-1,owner:faceOf?ownerKey(o,faceOf[k]):-1};
+    nearest:Math.max(a[2],b[2],c[2]),margin:margins(true),narrow:margins(false),across:[next(1),next(2),next(0)],stamp:-1,owner:faceOf?ownerKey(o,faceOf[k]):-1};
    for(let y=bin(triangle.bottom,height);y<=bin(triangle.top,height);y++)for(let x=bin(triangle.left,width);x<=bin(triangle.right,width);x++){spend();cells[y*bins+x].push(triangle);}
   }
  }
- const cover=(tri:Triangle,p:Vec3,q:Vec3):[number,number]|undefined=>{
-  const {a,b,c,det}=tri;
+ const cover=(tri:Triangle,p:Vec3,q:Vec3,touches:ReadonlySet<number>|undefined):[number,number]|undefined=>{
+  const {a,b,c,det}=tri,own=touches?.has(tri.owner);
+  const margin=own?tri.margin:touches?tri.narrow.map((narrow,k)=>touches.has(tri.across[k])?tri.margin[k]:narrow):tri.narrow;
   const f=(s:Vec3)=>{
    const x=s[0]-a[0],y=s[1]-a[1];
    const u=(x*(c[1]-a[1])-y*(c[0]-a[0]))/det,v=((b[0]-a[0])*y-(b[1]-a[1])*x)/det;
-   return [1-u-v-tri.margin[0],u-tri.margin[1],v-tri.margin[2],a[2]+u*(b[2]-a[2])+v*(c[2]-a[2])-s[2]-tolerance];
+   return [1-u-v-margin[0],u-margin[1],v-margin[2],a[2]+u*(b[2]-a[2])+v*(c[2]-a[2])-s[2]-tolerance];
   };
   const start=f(p),end=f(q);
   let lo=0,hi=1;
   for(let k=0;k<4;k++){
    if(start[k]<=0&&end[k]<=0){
     // On a mesh side inside a face the neighbouring triangle continues the cover.
-    if(k===3||tri.margin[k]>0||start[k]<-1e-10||end[k]<-1e-10)return undefined;
+    if(k===3||margin[k]>0||start[k]<-1e-10||end[k]<-1e-10)return undefined;
     continue;
    }
    if(start[k]<0)lo=Math.max(lo,start[k]/(start[k]-end[k]));
@@ -503,7 +537,7 @@ function hiddenLines(candidates:Candidate[],occluders:Occluder[],frame:Frame,off
       tri.stamp=stamp;
       if(tri.right<Math.min(p[0],q[0])||tri.left>Math.max(p[0],q[0])||tri.top<Math.min(p[1],q[1])||tri.bottom>Math.max(p[1],q[1]))continue;
       if(++checks>maxCoverageChecks)throw detailError();
-      const interval=cover(tri,p,q);
+      const interval=cover(tri,p,q,candidate.bounds);
       if(!interval)continue;
       if(interval[0]<=1e-9&&interval[1]>=1-1e-9){hidden=true;break;}
       covered.push(interval);
@@ -530,26 +564,28 @@ function hiddenLines(candidates:Candidate[],occluders:Occluder[],frame:Frame,off
 }
 
 /**
- * Along one line (its pieces in order): a hidden run shorter than `stub` between visible ones is
- * visible (a steep triangle next to a tangent edge grazing it within the chord tolerance), and
- * then a visible run shorter than `stub` next to hidden ones is hidden (where a hidden line meets
- * the boundary of the face that hides it, inside the lateral margin).
+ * Along one line (its pieces in order), runs no longer than `stub` take the visibility of their
+ * neighbours: a hidden one where a steep triangle next to a tangent edge grazes the line within the
+ * chord tolerance, a visible one where a hidden line meets the boundary of the face that hides it.
+ * The shortest run goes first, so the gaps between the slivers that hide a line together close
+ * before the slivers themselves are judged.
  */
 function smooth(pieces:Piece[],lengths:Map<Piece,number>,stub:number):Piece[]{
- const runs=()=>{
-  const out:{hidden:boolean;pieces:Piece[];length:number}[]=[];
-  for(const piece of pieces){
-   const last=out.at(-1);
-   if(last&&last.hidden===piece.hidden){last.pieces.push(piece);last.length+=lengths.get(piece)??0;}
-   else out.push({hidden:piece.hidden,pieces:[piece],length:lengths.get(piece)??0});
-  }
-  return out;
+ const runs:{hidden:boolean;pieces:Piece[];length:number}[]=[];
+ const append=(hidden:boolean,own:Piece[],length:number)=>{
+  const last=runs.at(-1);
+  if(last&&last.hidden===hidden){last.pieces.push(...own);last.length+=length;}else runs.push({hidden,pieces:[...own],length});
  };
- for(const hidden of [true,false]){
-  const list=runs();
-  if(list.length<2)break;
-  for(const run of list)if(run.hidden===hidden&&run.length<=stub)for(const piece of run.pieces)piece.hidden=!hidden;
+ for(const piece of pieces)append(piece.hidden,[piece],lengths.get(piece)??0);
+ while(runs.length>1){
+  let k=0;
+  for(let i=1;i<runs.length;i++)if(runs[i].length<runs[k].length)k=i;
+  if(runs[k].length>stub)break;
+  // The run and its neighbours become one.
+  const from=Math.max(0,k-1),joined=runs.slice(from,k+2),hidden=!runs[k].hidden;
+  runs.splice(from,joined.length,{hidden,pieces:joined.flatMap(run=>run.pieces),length:joined.reduce((sum,run)=>sum+run.length,0)});
  }
+ for(const run of runs)for(const piece of run.pieces)piece.hidden=run.hidden;
  return pieces;
 }
 
@@ -804,7 +840,7 @@ export function projectExactAssembly(geometry:GeometryResult,exact:ExactDrawingD
   iso:{width:isoSize[0],height:isoSize[1],segments:Float64Array.from(isoOut.segments),lines:isoOut.lines},
   exact:{exactBodies,meshBodies,tessellatedSilhouettes:report.tessellated,tolerance,...measured},
   topology:exactBodies.map(id=>{const body=byId.get(id)!;return {id,
-   faces:body.faces.map(face=>({name:face.name??null,surface:face.surface,normal:face.normal})),
+   faces:body.faces.map(face=>({name:face.name??null,...(face.origin?{origin:face.origin}:{}),surface:face.surface,normal:face.normal})),
    edges:body.edges.map(edge=>({faces:edge.faces,points:edge.points,...(edge.circle?{circle:edge.circle,length:edge.length}:{})}))};}),
  };
 }

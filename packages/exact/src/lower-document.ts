@@ -6,7 +6,7 @@
 //
 // Nothing falls back to a mesh: an imported mesh or any construction without an exact lowering is
 // an ExactKernelError naming the body and the feature.
-import {t,compileCode,holeProfile,evaluateExactFeature,exactCopyFaceName,exactFaceName,isEdgeReferences,isExactFaceName,resolveEdgeReferences,splitExactFaceName,ExactEdgeReferenceError,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
+import {t,compileCode,shortHash,holeProfile,evaluateExactFeature,exactCopyFaceName,exactFaceName,isEdgeReferences,isExactFaceName,resolveEdgeReferences,splitExactFaceName,ExactEdgeReferenceError,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
 import type {CadDocument,PlanarSketch,SketchLoop,SketchPoint,SolidNode,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactProfile,ExactSolid,PathSegment} from '@crispcad/exact-kernel';
@@ -84,7 +84,20 @@ function rotateXYZ(k:ExactKernel,solid:ExactSolid,degrees:readonly number[]):Exa
 /** Leaf constructions: their faces are named `<id>:f<k>` when the result must carry face names. */
 // An imported exact body is a leaf too: its B-rep never changes, so its face numbers are stable.
 const LEAF_KINDS=new Set(['box','cylinder','sphere','hole','code','extrusion','revolution','exact-body']);
-const nameLeafFaces=(k:ExactKernel,solid:ExactSolid,id:string)=>k.nameFaces(solid,k.topology(solid).faces.map(face=>exactFaceName(id,face.index)));
+/** Primitives that always have the same faces in the same order. */
+const FIXED_FACES=new Set(['box','cylinder','sphere']);
+/** With `origins`, also notes which operation made each face (ExactFaceOrigin), where that is certain. */
+function nameLeafFaces(k:ExactKernel,solid:ExactSolid,node:SolidNode,origins?:Map<string,string>):ExactSolid{
+ const {faces}=k.topology(solid),{id}=node;
+ if(origins){
+  const script=node.kind==='code'?shortHash(node.program.version+node.program.source):undefined;
+  for(const face of faces){
+   const made=script?face.name&&`${script}.${face.name}`:FIXED_FACES.has(node.kind)?`${node.kind}.${face.index}/${faces.length}`:undefined;
+   if(made)origins.set(exactFaceName(id,face.index),`${id}~${made}`);
+  }
+ }
+ return k.nameFaces(solid,faces.map(face=>exactFaceName(id,face.index)));
+}
 /** A pattern copy's faces get the prefix `<pattern>#<copy>/` (faces without our names are left). */
 const nameCopyFaces=(k:ExactKernel,solid:ExactSolid,patternId:string,copy:number)=>k.nameFaces(solid,k.topology(solid).faces.map(face=>isExactFaceName(face.name)?exactCopyFaceName(patternId,copy,face.name):null));
 
@@ -105,7 +118,7 @@ export function resolveFeatureEdges(k:ExactKernel,doc:CadDocument,source:ExactSo
  return resolveEdgeReferences(k.topology(source),references,face=>describeExactFace(doc,face));
 }
 
-function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:Map<string,ExactSolid>,limits?:ExactFeatureLimits,named=false,breps?:BrepCache):ExactSolid{
+function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:Map<string,ExactSolid>,limits?:ExactFeatureLimits,named=false,breps?:BrepCache,origins?:Map<string,string>):ExactSolid{
  const key=named?'named:'+id:id;
  const cached=cache.get(key);if(cached)return cached;
  const node=doc.nodes[id] as SolidNode;
@@ -118,7 +131,7 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
    // A standard hole: the same profile Manifold revolves; SMLib makes its walls true cylinders and cones.
    case 'hole':solid=k.revolve(k.profile.polygon([holeProfile(node)]),360);break;
    case 'code':{
-    const lowered=lowerCodeShape(k,compileCode(node.program).shape);
+    const lowered=lowerCodeShape(k,compileCode(node.program).shape,named&&origins?'':undefined);
     if(!lowered)throw new ExactKernelError('invalid-input','Code produces no printable solid.');
     solid=lowered;break;
    }
@@ -143,13 +156,13 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
    case 'mirror':{
     const {axis,offset}=evaluateMirror(node,doc),normal:[number,number,number]=[0,0,0];
     normal[axis]=1;
-    solid=k.mirror(lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps),normal);
+    solid=k.mirror(lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,origins),normal);
     if(offset){const position:[number,number,number]=[0,0,0];position[axis]=2*offset;solid=k.translate(solid,position);}
     break;
    }
    case 'split':{
     // The exact kernel cuts the B-rep: the cut face is an exact plane, the others keep their surfaces.
-    const {normal,offset}=evaluateSplit(node,doc),source=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps);
+    const {normal,offset}=evaluateSplit(node,doc),source=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,origins);
     const empty=()=>new ExactKernelError('invalid-input',node.side==='positive'?t('Nothing of the body lies on the + side of the split plane'):t('Nothing of the body lies on the − side of the split plane'));
     let parts:[ExactSolid,ExactSolid];
     // The kernel refuses a plane that leaves one side empty; that is this node's error, in our words.
@@ -159,7 +172,7 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     break;
    }
    case 'pattern':{
-    const pattern=evaluatePattern(node,doc),source=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps),copies=[source];
+    const pattern=evaluatePattern(node,doc),source=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,origins),copies=[source];
     if(pattern.mode==='linear'){
      for(let i=1;i<pattern.count;i++){const delta:[number,number,number]=[0,0,0];delta[pattern.axis]=i*pattern.spacing;copies.push(k.translate(source,delta));}
     }else{
@@ -173,7 +186,7 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     break;
    }
    case 'boolean':{
-    const operands=node.inputs.map(input=>lowerNode(k,doc,input,bodyId,cache,limits,named,breps));
+    const operands=node.inputs.map(input=>lowerNode(k,doc,input,bodyId,cache,limits,named,breps,origins));
     if(node.useHoleRoles){
      const solids=operands.filter((_,i)=>doc.nodes[node.inputs[i]].role!=='hole'),holes=operands.filter((_,i)=>doc.nodes[node.inputs[i]].role==='hole');
      if(!solids.length)unsupported('A combination of holes only has no solid to export.');
@@ -187,7 +200,7 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     // Edge references need face names on the source (only then are faces named: documents
     // without them lower exactly as before).
     const feature=evaluateExactFeature(node,doc),references=isEdgeReferences(feature.edges)?feature.edges.references:undefined;
-    const source=lowerNode(k,doc,node.source,bodyId,cache,limits,named||!!references,breps);
+    const source=lowerNode(k,doc,node.source,bodyId,cache,limits,named||!!references,breps,origins);
     const edges=references?{edgeIndices:resolveFeatureEdges(k,doc,source,references)}:feature.edges as 'all'|{faceNormal:Vec3;outermost?:true}|undefined;
     // Refuse a job that is too large for this host before the kernel runs it (see limits.ts).
     if(limits)checkExactFeatureCost(source,feature.operation,edges,limits);
@@ -207,14 +220,14 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     let base=cache.get(localKey);
     if(!base){
      const local={...doc,nodes:{...doc.nodes,[source.id]:{...source,transform:{...identityTransform(),scale:[...source.transform.scale] as Vec3}}}};
-     base=lowerNode(k,local,source.id,bodyId,new Map(),limits,named,breps);cache.set(localKey,base);
+     base=lowerNode(k,local,source.id,bodyId,new Map(),limits,named,breps,origins);cache.set(localKey,base);
     }
     solid=base;break;
    }
    case 'mesh':return unsupported(node.surface?'Reference surfaces have no exact solid.':'Imported meshes have no exact B-rep; only bodies built from primitives, sketches, features and CAD Script can be exported or measured exactly.');
    default:return unsupported(`'${(node as {kind:string}).kind}' has no exact lowering.`);
   }
-  if(named&&LEAF_KINDS.has(node.kind))solid=nameLeafFaces(k,solid,id);
+  if(named&&LEAF_KINDS.has(node.kind))solid=nameLeafFaces(k,solid,node,origins);
   const {scale,rotation,position}=node.transform;
   if(scale.some(v=>v!==1))solid=k.scale(solid,scale);
   solid=rotateXYZ(k,solid,rotation);
@@ -237,9 +250,9 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
 
 /** One top-level body as an exact solid, in world millimetres. Call inside `k.scope` (or dispose
  * the result); intermediate solids are owned by the caller's scope. */
-export function lowerDocumentBody(k:ExactKernel,doc:CadDocument,bodyId:string,options:{limits?:ExactFeatureLimits;breps?:BrepCache;named?:boolean}={}):ExactSolid{
+export function lowerDocumentBody(k:ExactKernel,doc:CadDocument,bodyId:string,options:{limits?:ExactFeatureLimits;breps?:BrepCache;named?:boolean;origins?:Map<string,string>}={}):ExactSolid{
  if(!doc.roots.includes(bodyId))throw new ExactKernelError('invalid-input',`${bodyId} is not a top-level body.`);
- return lowerNode(k,doc,bodyId,bodyId,new Map(),options.limits,!!options.named,options.breps);
+ return lowerNode(k,doc,bodyId,bodyId,new Map(),options.limits,!!options.named,options.breps,options.origins);
 }
 
 /** Any node as an exact solid in its parent's frame (its own transform applied). Call inside

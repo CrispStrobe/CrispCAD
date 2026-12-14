@@ -455,8 +455,8 @@ type Source='cylinder'|{sketchId:string;profileId:string;anchor:string}   // as 
   hole of a row after the pitch was doubled, because it then lies where the third was. An anchor that
   does not match is never replaced by another: the dimension is listed in `annotationIssues`, the
   dialog marks it "Anchor unavailable", and exports are refused until it is repaired or removed. A hole
-  whose own diameter or place changed is therefore reported too, not followed. Editing the script can
-  renumber its faces; its dimensions are then reported and are placed again.
+  whose own diameter or place changed is followed only where version 58 identifies it. Editing the script
+  can renumber its faces; its dimensions are then reported and are placed again.
 - Sheets without exact edges have no face names; their edges are found by their end points alone, as
   since version 25.
 - `checkDocument` accepts the fields only on assembly sheets of version 57 documents, with exactly these
@@ -466,6 +466,34 @@ type Source='cylinder'|{sketchId:string;profileId:string;anchor:string}   // as 
 - Made in the drawing dialog (**Model edge dimensions**) or by command (`drawing anchors`,
   `drawing dimension`; see [MCP.md](MCP.md#drawing-sheets-by-command)); both write the same fields in
   the same order.
+
+**Version 58 (2026-12-14) stores how a dimension's edge or circle is recognised after a change**
+
+```ts
+// On an edge dimension, the `edge` form of a distance anchor, and (without `shape`) an exact circle:
+origin?:string;   // exact sheets: the operations that made the two faces, `origin+origin`, beside `faces`
+shape?:string;    // sheets without exact edges: 16 hex digits, the body's shape when the edge was chosen
+```
+
+- **`origin`.** A face of a box, cylinder, cone or sphere made by a CAD Script call has the origin
+  `<node>~<source hash>.<operation hash>.<face>/<faces>[~<copy>…]`: which call in the script (its place
+  in the source), in which loop iteration (number and value) and which copy of `repeat`. A face of a box,
+  cylinder or sphere body has `<node>~<kind>.<face>/<faces>`. Faces of extrusions, revolutions, hulls,
+  lofts and polyhedra have none: their numbering can change with their parameters. It is saved only when no
+  other edge of the body lies between faces of the same two origins.
+- While the script text is the same, the edge or circle with the saved origin is the one that was
+  dimensioned, wherever it moved and whatever size it has now, and the dimension shows its present value.
+  Another one at the old place is refused. When the origin is gone (fewer copies, another branch of
+  `choose`), not visible, no longer unique, or the script text was edited, the rule of version 57
+  applies: same geometry between the same faces, or the dimension is unavailable.
+- **`shape`.** Without exact edges an edge is known only by its end points. The dimension is drawn while
+  an edge with those end points exists, but once the body has another shape (`bodyShapeKey`: its
+  construction, not its place, name or colour) it carries a warning in the dialog, in command output and
+  in the notes of `cad_drawing`, until it is kept (`drawing dimension "sheet" confirm <number>`, or
+  **Keep dimension** in the dialog) or placed again. Export stays possible. Edges saved before
+  version 58 have no `shape` and give no warning.
+- A document reaches 58 only when a sheet that stores one of these is saved; Undo returns to the earlier
+  version. Builds that predate 58 refuse such a document.
 
 ## Graph and errors
 

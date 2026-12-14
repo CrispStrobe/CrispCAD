@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Dimensions between edges and circles of assembly sheets (document version 57): dialog and commands.
 export const messages:Record<string,string>={
+ 'Check dimension {0}: its edge is known only by its end points, and the body has changed since, so another edge may lie there now. Keep it with drawing dimension "sheet" confirm <number>, place it again, or turn on exact edges before placing dimensions.':'Maß {0} prüfen: Seine Kante ist nur über ihre Endpunkte bekannt, und der Körper hat sich seitdem geändert; dort kann jetzt eine andere Kante liegen. Behalten Sie es mit drawing dimension "Blatt" confirm <Nummer>, setzen Sie es neu, oder schalten Sie vor dem Bemaßen exakte Kanten ein.',
+ 'Dimension {0} is unavailable; there is no edge to keep. Place it again or delete it.':'Maß {0} ist nicht verfügbar; es gibt keine Kante, die behalten werden kann. Setzen Sie es neu oder löschen Sie es.',
+ 'Dimension {0} has no warning to confirm.':'Maß {0} hat keine Warnung, die zu bestätigen wäre.',
+ 'Kept dimension {0} on {1}.':'Maß {0} auf {1} behalten.',
+ 'Keep dimension {0}':'Maß {0} behalten',
+ 'The body has changed; check that this is still the edge you chose.':'Der Körper hat sich geändert; prüfe, ob das noch die gewählte Kante ist.',
+ 'Check the marked dimensions: the body has changed, and their edges are known only by their end points.':'Prüfe die markierten Maße: Der Körper hat sich geändert, und ihre Kanten sind nur über die Endpunkte bekannt.',
  '{0} is not an edge or circle of an assembly sheet. List them with drawing anchors "sheet".':'{0} ist keine Kante und kein Kreis eines Baugruppenblatts. drawing anchors "Blatt" listet sie auf.',
  '{0} is not a visible edge or circle of this sheet now. List them with drawing anchors "sheet".':'{0} ist auf diesem Blatt derzeit keine sichtbare Kante und kein sichtbarer Kreis. drawing anchors "Blatt" listet sie auf.',
  'Usage: drawing anchors "sheet" [body <body>] [view top|front|right] [kind edge|circle] [near X,Y[,Z]] [limit <number>]':'Verwendung: drawing anchors "Blatt" [body <Körper>] [view top|front|right] [kind edge|circle] [near X,Y[,Z]] [limit <Anzahl>]',

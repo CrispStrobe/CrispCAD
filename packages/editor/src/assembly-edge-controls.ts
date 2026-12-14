@@ -3,8 +3,8 @@
 // what to measure (a distance takes two), then tap where the dimension goes. When several lines lie
 // under one tap (a bore inside its recess), "Selected feature" lists them all, nearest first. Touch
 // first: no keyboard is needed, and every control is at least 44 px high.
-import {drawingAnnotationLimit,newId,t,validDrawingPosition} from '@brickwright/cad-core';
-import type {AssemblyCurveDimension,AssemblyDistanceDimension,AssemblyEdgeDimension,CadDocument,SketchPoint} from '@brickwright/cad-core';
+import {bodyShapeKey,drawingAnnotationLimit,newId,t,validDrawingPosition} from '@brickwright/cad-core';
+import type {AssemblyCurveDimension,AssemblyDistanceDimension,AssemblyEdgeDimension,CadDocument,EdgeIdentity,SketchPoint} from '@brickwright/cad-core';
 import {drawingAssemblyAnchors} from './assembly-distance-dimension.js';
 import type {PickableAnchor} from './assembly-distance-dimension.js';
 import type {DrawingLayout} from './drawing-page.js';
@@ -124,7 +124,7 @@ export function mountAssemblyEdgeControls(
    const along=page.factor*Math.abs(midpoint(from,axis)-midpoint(to,axis));
    if(along<1e-6){status.textContent=t('Choose anchors that have a measurable distance along the selected axis.');return;}
    store(distances,{id,view:from.view,axis,from:from.distance,to:to.distance,at});
-  }else if(kind==='aligned')store(dimensions,{id,bodyId:from.bodyId,view:from.view,at,endpoints:from.endpoints!,...(from.faces?{faces:from.faces}:{})});
+  }else if(kind==='aligned')store(dimensions,{id,bodyId:from.bodyId,view:from.view,at,endpoints:from.endpoints!,...from.identity});
   else store(curves,{id,bodyId:from.bodyId,view:from.view,source:from.source!,at,kind:kind as AssemblyCurveDimension['kind']});
   reset();
   render();
@@ -155,13 +155,26 @@ export function mountAssemblyEdgeControls(
     warning.textContent=t('Anchor unavailable');
     row.append(warning);
    }
+   if(page?.annotationWarnings?.includes(id)){
+    const warning=document.createElement('small'),keep=document.createElement('button');
+    warning.textContent=t('The body has changed; check that this is still the edge you chose.');
+    keep.textContent=t`Keep dimension ${i+1}`;
+    keep.onclick=()=>{
+     const doc=current(),confirm=(bodyId:string,identity:EdgeIdentity)=>{if(identity.shape!==undefined)identity.shape=bodyShapeKey(doc,bodyId);};
+     for(const item of dimensions)if(item.id===id)confirm(item.bodyId,item);
+     for(const item of distances)if(item.id===id)for(const anchor of [item.from,item.to])if('edge' in anchor)confirm(anchor.bodyId,anchor);
+     render();
+    };
+    row.append(warning,keep);
+   }
    row.append(replace,remove);
    list.append(row);
   };
   dimensions.forEach((item,i)=>show(item.id,'aligned',i,()=>dimensions.splice(i,1)));
   curves.forEach((item,i)=>show(item.id,item.kind,dimensions.length+i,()=>curves.splice(i,1)));
   distances.forEach((item,i)=>show(item.id,item.axis==='x'?'linear-x':'linear-y',dimensions.length+curves.length+i,()=>distances.splice(i,1)));
-  status.textContent=page?.annotationIssues.length?t('Repair or remove unavailable drawing dimensions before exporting.'):'';
+  status.textContent=page?.annotationIssues.length?t('Repair or remove unavailable drawing dimensions before exporting.'):
+   page?.annotationWarnings?.length?t('Check the marked dimensions: the body has changed, and their edges are known only by their end points.'):'';
  }
  reset();
  return {reset,refresh};

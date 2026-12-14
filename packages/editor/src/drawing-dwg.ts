@@ -12,7 +12,7 @@ import type {Dimension,Entity} from '@node-projects/acad-ts';
 import type {DrawingLayout,DrawingPath,DrawingText} from './drawing-page.js';
 import {extraLayers,layers,linetypes} from './drawing-dxf.js';
 import type {DrawingLayer} from './drawing-dxf.js';
-import {helveticaWidth} from './drawing-symbols.js';
+import {helveticaWidth,textMiddle} from './drawing-symbols.js';
 import {drawingFileName} from './drawing-svg.js';
 
 /** Largest DWG a sheet may produce. */
@@ -111,7 +111,7 @@ export function drawingDwgBytes(layout:DrawingLayout):ArrayBuffer{
   }
   // The text stays where the sheet put it, as drawn.
   const first=d.texts[0],size=first?.size??2.5,width=helveticaWidth(d.text,size);
-  dimension.textMiddlePoint=xyz(first?.angle===90?[d.textAt[0]-size/2,d.textAt[1]+width/2]:[d.textAt[0]+width/2,d.textAt[1]+size/2]);
+  dimension.textMiddlePoint=xyz(textMiddle(d.textAt,width,size,first?.angle));
   if(first?.angle)dimension.textRotation=radians(first.angle);
   dimension.isTextUserDefinedLocation=true;
   dimension.text=d.text;dimension.style=style;dimension.block=block;

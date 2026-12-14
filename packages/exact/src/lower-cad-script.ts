@@ -6,7 +6,7 @@
 //
 // Anything without an exact construction is an ExactKernelError('unsupported'); nothing falls
 // back to Manifold or to a mesh.
-import { compileCode, CadCodeError, smoothLoftCurves, smoothLoftVolume, type CodeProgram, type CodeShape, type CodeProfile } from '@brickwright/cad-core';
+import { codeShapeOperation, compileCode, shortHash, CadCodeError, smoothLoftCurves, smoothLoftVolume, type CodeProgram, type CodeShape, type CodeProfile } from '@brickwright/cad-core';
 import { convexHull, ExactKernelError, isConvexPolyhedron, type ExactKernel, type ExactProfile, type ExactSolid, type Vec2, type Vec3 } from '@crispcad/exact-kernel';
 
 /** Below this many segments a circle is ambiguous (e.g. `cylinder(r, h, 6)` as a hexagonal
@@ -231,14 +231,23 @@ function rigid(k: ExactKernel, s: ExactSolid, m: M34): ExactSolid {
   return translate.some(v => v !== 0) ? k.translate(out, translate) : out;
 }
 
-export function lowerCodeShape(k: ExactKernel, shape: CodeShape): ExactSolid | null {
-  const child = (s: CodeShape) => lowerCodeShape(k, s);
+/** With `path` (an empty string to start), faces of boxes, cylinders, cones and spheres are named after the
+ * script call that made them (codeShapeOperation along the tree, hashed) and their number on it. */
+export function lowerCodeShape(k: ExactKernel, shape: CodeShape, path?: string): ExactSolid | null {
+  const here = path === undefined ? undefined : `${path}>${codeShapeOperation(shape) ?? ''}`;
+  const child = (s: CodeShape, at = here) => lowerCodeShape(k, s, at);
+  // Names the faces of a primitive that always has the same ones after the call that made it.
+  const made = (solid: ExactSolid) => {
+    if (here === undefined) return solid;
+    const { faces } = k.topology(solid), operation = shortHash(here);
+    return k.nameFaces(solid, faces.map(face => `${operation}.${face.index}/${faces.length}`));
+  };
   switch (shape.kind) {
     case 'empty': return null;
-    case 'box': return k.box(shape.size);
-    case 'cylinder': circular('cylinder', shape.segments); return k.cylinder(shape.radius, shape.height);
-    case 'frustum': circular('frustum', shape.segments); return k.cone(shape.bottom, shape.top, shape.height);
-    case 'sphere': circular('sphere', shape.segments); return k.sphere(shape.radius);
+    case 'box': return made(k.box(shape.size));
+    case 'cylinder': circular('cylinder', shape.segments); return made(k.cylinder(shape.radius, shape.height));
+    case 'frustum': circular('frustum', shape.segments); return made(k.cone(shape.bottom, shape.top, shape.height));
+    case 'sphere': circular('sphere', shape.segments); return made(k.sphere(shape.radius));
     case 'extrude': return k.extrude(k.profile.polygon([shape.points]), shape.height);
     case 'profile-extrude': {
       if (shape.twist !== 0) unsupported('Twisted extrusions (extrudeProfile twist) have no exact lowering yet (would need a helical sweep).');
@@ -261,9 +270,11 @@ export function lowerCodeShape(k: ExactKernel, shape: CodeShape): ExactSolid | n
     }
     case 'union': case 'subtract': case 'intersect': {
       // a - (b ∪ c) = a - b - c: one n-ary cut is faster in SMLib than fusing the cutters first.
-      const flatten = (s: CodeShape): CodeShape[] => (s.kind === 'union' ? s.shapes.flatMap(flatten) : [s]);
-      const operands = shape.kind === 'subtract' ? [shape.shapes[0], ...shape.shapes.slice(1).flatMap(flatten)] : shape.shapes;
-      const parts = operands.map(child);
+      type Operand = [shape: CodeShape, path: string | undefined];
+      const flatten = ([s, at]: Operand): Operand[] => (s.kind === 'union' ? s.shapes.flatMap(inner => flatten([inner, at === undefined ? at : `${at}>${codeShapeOperation(s) ?? ''}`])) : [[s, at]]);
+      const direct = shape.shapes.map((s): Operand => [s, here]);
+      const operands = shape.kind === 'subtract' ? [direct[0], ...direct.slice(1).flatMap(flatten)] : direct;
+      const parts = operands.map(([s, at]) => child(s, at));
       const present = parts.filter((p): p is ExactSolid => p !== null);
       if (shape.kind === 'union') return present.length ? k.union(present[0], ...present.slice(1)) : null;
       if (shape.kind === 'intersect') return parts.some(p => p === null) || !present.length ? null : k.intersect(present[0], ...present.slice(1));
@@ -294,7 +305,10 @@ export function lowerCodeShape(k: ExactKernel, shape: CodeShape): ExactSolid | n
     case 'repeat': {
       const s = shape.count >= 1 ? child(shape.shape) : null;
       if (!s) return null;
-      const copies = Array.from({ length: shape.count }, (_, i) => (i === 0 ? s : k.translate(s, shape.step.map(v => v * i) as unknown as Vec3)));
+      // Each copy is an operation of its own: the faces are numbered before the copy is made.
+      const names = here === undefined ? undefined : k.topology(s).faces.map(face => face.name);
+      const numbered = (i: number) => names ? k.nameFaces(s, names.map(name => name && `${name}~${i}`)) : s;
+      const copies = Array.from({ length: shape.count }, (_, i) => (i === 0 ? numbered(i) : k.translate(numbered(i), shape.step.map(v => v * i) as unknown as Vec3)));
       return copies.length > 1 ? k.union(copies[0], ...copies.slice(1)) : copies[0];
     }
     default: return unsupported(`CAD Script '${(shape as { kind: string }).kind}' has no exact lowering.`);

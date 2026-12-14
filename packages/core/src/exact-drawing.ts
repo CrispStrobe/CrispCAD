@@ -22,6 +22,8 @@ export interface ExactDrawingFace {
  /** The face's stable name `<node>:f<k>` (exact-edge-references.ts), where it has one. Drawing data
   * names the faces of every body, so datums and tolerances can be attached by name. */
  readonly name?:string;
+ /** The operation that made the face (exact-edge-references.ts, ExactFaceOrigin), where that is certain. */
+ readonly origin?:string;
  /** A point on the face and the outward normal there. */
  readonly point:readonly number[];
  readonly normal:readonly number[];

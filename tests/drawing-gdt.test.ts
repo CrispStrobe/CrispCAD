@@ -272,13 +272,14 @@ it('exports dimensions as DXF DIMENSION entities with their block geometry, and 
  expect(types.filter(type=>type===0).length).toBe(7); // six view sizes and the horizontal dimension
  expect(types.filter(type=>type!==0).sort()).toEqual([1,3,4]);
  // Sheets without dimensions, and every R12 file, are byte-identical to the writer before DIMENSION entities.
+ // (The exact sheet's hashes are of 2026-12-14, when its isometric view lost ten fragments under 0.5 mm.)
  const noDims=layoutDrawing(doc,exactSheet,projection),mesh=layoutDrawing(doc,base,geometry);
  expect(noDims.dimensions).toBeUndefined();
- expect(sha(drawingDxfBytes(noDims,'R2000'))).toBe('3d4fd8a13aa09c7fb379d989319070725d3128cfac1fdf93a33c5933eb244955');
- expect(sha(drawingDxfBytes(noDims,'R12'))).toBe('39184c8fa0a81289c5820928f6d54ada8a2b1565927e352da356fe1d50094f41');
+ expect(sha(drawingDxfBytes(noDims,'R2000'))).toBe('0f93a1e76931008c601385b7182bdc95e4626648ac6361c7e8997eead3b9d472');
+ expect(sha(drawingDxfBytes(noDims,'R12'))).toBe('053d54b8fc117c4269287269c81b7ca0a59e2d1859e32856931eb84dd4a356e9');
  expect(sha(drawingDxfBytes(mesh,'R2000'))).toBe('6e170b1e29c3bb864314374b058dc20df90a184c0a0bd445290cf1494e75dda1');
  expect(sha(drawingDxfBytes(mesh,'R12'))).toBe('fc55763def1b5398fef807cf2c324fd45600c6158084d2c883263f6737a884a5');
- expect(sha(drawingDxfBytes(auto,'R12'))).toBe('d31a61b6ff6a6bd9c51cc6df5d6afcdcdc72f00742b22374744b14c54975bf32');
+ expect(sha(drawingDxfBytes(auto,'R12'))).toBe('398406a84e116ba7a239b4bdac9858a89b8ce286d8ed97b0022f2a05915dbd86');
  const tapped=plate(true).session.state.document;
  const tappedMesh=layoutDrawing(tapped,base,manifold.evaluate(tapped));
  expect(sha(drawingDxfBytes(tappedMesh,'R2000'))).toBe('812fe6f1aca9f033be0b337c023c8f2461963d382326ca8730b4d22b87d5ecf1');

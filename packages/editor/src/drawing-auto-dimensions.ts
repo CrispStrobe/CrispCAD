@@ -48,6 +48,11 @@ function segmentHits(a:SketchPoint,b:SketchPoint,box:Box){
 }
 export function textBox(text:{x:number;y:number;size:number;text:string;angle?:number}):Box{
  const w=textWidth(text.text,text.size);
+ if(text.angle&&text.angle!==90){
+  const a=text.angle*Math.PI/180,c=Math.cos(a),s=Math.sin(a),corners=[[0,-.3],[w,-.3],[0,text.size],[w,text.size]].map(([along,up])=>[text.x+c*along-s*up,text.y+s*along+c*up]);
+  const xs=corners.map(p=>p[0]),ys=corners.map(p=>p[1]);
+  return {l:Math.min(...xs),b:Math.min(...ys),r:Math.max(...xs),t:Math.max(...ys)};
+ }
  return text.angle===90?{l:text.x-text.size,b:text.y,r:text.x+.3,t:text.y+w}:{l:text.x,b:text.y-.3*text.size,r:text.x+w,t:text.y+text.size};
 }
 

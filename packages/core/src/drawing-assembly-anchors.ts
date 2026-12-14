@@ -10,7 +10,7 @@
 // circle again or is refused. It never stands for another one.
 import {t} from './i18n.js';
 import type {CadDocument,Vec3} from './document.js';
-import type {AssemblyCurveSource,AssemblyDistanceAnchor,ExactEdgeFaces} from './drawing-sheet.js';
+import type {AssemblyCurveSource,AssemblyDistanceAnchor,EdgeIdentity} from './drawing-sheet.js';
 
 export type DrawingViewIndex=0|1|2;
 export const drawingViewWords=['top','front','right'] as const;
@@ -26,7 +26,7 @@ export interface DrawingAssemblyAnchor {
  /** What a distance dimension saves. */
  distance:AssemblyDistanceAnchor;
  /** Edges: what an edge length saves. */
- endpoints?:[Vec3,Vec3]; faces?:ExactEdgeFaces;
+ endpoints?:[Vec3,Vec3]; identity?:EdgeIdentity;
  /** Circles and arcs: what a diameter, radius or arc length saves, and which of them it has. */
  source?:AssemblyCurveSource; curveKinds?:('radius'|'diameter'|'arc-length')[];
 }

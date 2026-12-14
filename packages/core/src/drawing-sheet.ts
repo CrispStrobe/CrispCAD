@@ -4,7 +4,7 @@ import type {FeatureScalar,SketchProfile} from './features.js';
 import type {SketchPoint} from './sketch-outline.js';
 import type {SketchOutlineProfile} from './sketch-region.js';
 import type {CadDocument,Vec3} from './document.js';
-import {isExactFaceName,parseEdgeReference} from './exact-edge-references.js';
+import {isExactFaceName,isExactFaceOrigin,parseEdgeReference} from './exact-edge-references.js';
 
 export const drawingScales = ['1:5','1:2','1:1','2:1','5:1'] as const;
 export type DrawingScale = typeof drawingScales[number];
@@ -17,10 +17,8 @@ export type DrawingDimensionKind = 'linear-x'|'linear-y'|'aligned'|'diameter'|'r
 export type DrawingAnnotation = {
  id:string; sketchId:string; kind:DrawingDimensionKind; from:string; to?:string; at:[number,number];
 };
-export type AssemblyEdgeDimension={
+export type AssemblyEdgeDimension=EdgeIdentity&{
  id:string; bodyId:string; view:0|1|2; endpoints:[Vec3,Vec3]; at:[number,number];
- /** Exact sheets, document version 57: the faces the edge lies between (see ExactEdgeFaces). */
- faces?:ExactEdgeFaces;
 };
 /**
  * The stable names of the two faces an exact edge lies between, `faceA+faceB` (exact-edge-references.ts),
@@ -29,9 +27,21 @@ export type AssemblyEdgeDimension={
  * same place; names alone would accept an edge that had become another size.
  */
 export type ExactEdgeFaces=string;
+/** What a saved edge is recognised by after the model changed, besides its end points. */
+export interface EdgeIdentity {
+ /** Exact sheets, document version 57: the faces the edge lies between. */
+ faces?:ExactEdgeFaces;
+ /** Exact sheets, document version 58: the operations that made those faces, joined in the same way,
+  * where they are certain and no other edge of the body has the same two. While the script or primitive
+  * is the same, the edge is the one with these origins, also when it moved or changed size. */
+ origin?:string;
+ /** Other sheets, document version 58: the body's shape when the dimension was placed (bodyShapeKey). Such
+  * an edge is known only by its end points; once the shape is another one the dimension carries a warning. */
+ shape?:string;
+}
 /** A circle of the exact B-rep that no cylinder or sketch describes (a hole in a CAD Script body):
  * centre and radius in the body's coordinates (document version 57). */
-export type AssemblyCircleSource={center:Vec3; radius:number; faces?:ExactEdgeFaces};
+export type AssemblyCircleSource={center:Vec3; radius:number; faces?:ExactEdgeFaces; origin?:string};
 export type AssemblyCurveSource='cylinder'|{sketchId:string; profileId:string; anchor:string}|AssemblyCircleSource;
 export type AssemblyCurveDimension={
  id:string; bodyId:string; view:AssemblyEdgeDimension['view']; at:SketchPoint;
@@ -39,7 +49,7 @@ export type AssemblyCurveDimension={
 };
 /** One end of a distance on an assembly sheet: a straight edge by its end points in the body's
  * coordinates, or the centre of a circle or arc by what it comes from. */
-export type AssemblyDistanceAnchor={bodyId:string; edge:[Vec3,Vec3]; faces?:ExactEdgeFaces}|{bodyId:string; curve:AssemblyCurveSource};
+export type AssemblyDistanceAnchor=({bodyId:string; edge:[Vec3,Vec3]}&EdgeIdentity)|{bodyId:string; curve:AssemblyCurveSource};
 /**
  * The distance along paper `axis` between two edges that run across it, two circle centres, or one of
  * each, in one view of an assembly sheet (document version 57). Both ends are found again on every
@@ -52,6 +62,8 @@ export type AssemblyDistanceDimension={
 };
 /** The document version that stores distances and exact circles of any body on assembly sheets. */
 export const FEATURE_DIMENSION_DOCUMENT_VERSION=57;
+/** The document version that stores how a dimension's edges and circles are recognised after a change. */
+export const DIMENSION_IDENTITY_DOCUMENT_VERSION=58;
 export const isAssemblyCircleSource=(source:AssemblyCurveSource):source is AssemblyCircleSource=>typeof source==='object'&&'center' in source;
 export const drawingAnnotationLimit=24;
 export const drawingTitleBlockLimits={number:24,revision:12,drawnBy:16} as const;
@@ -148,15 +160,20 @@ const edgePoint=(value:unknown):value is Vec3=>Array.isArray(value)&&value.lengt
 const radiusOk=(value:unknown)=>typeof value==='number'&&Number.isFinite(value)&&value>0&&value<=1e6;
 const onlyKeys=(value:Record<string,unknown>,keys:string[])=>Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 const edgeFaces=(value:unknown)=>typeof value==='string'&&value.length<=4200&&value.split('&').every(pair=>{const names=pair.split('+');return names.length===2&&names.every(isExactFaceName);});
-const withFaces=(value:Record<string,unknown>,keys:string[])=>onlyKeys(value,Object.hasOwn(value,'faces')?[...keys,'faces']:keys)&&(!Object.hasOwn(value,'faces')||edgeFaces(value.faces));
-const circleSource=(value:unknown)=>record(value)&&withFaces(value,['center','radius'])&&edgePoint(value.center)&&radiusOk(value.radius);
+const edgeOrigin=(value:unknown)=>typeof value==='string'&&value.length<=6200&&value.split('&').every(pair=>{const origins=pair.split('+');return origins.length===2&&origins.every(isExactFaceOrigin);});
+const identityOk=(value:Record<string,unknown>,version:number)=>(value.faces===undefined||version>=FEATURE_DIMENSION_DOCUMENT_VERSION&&edgeFaces(value.faces))&&
+ (value.origin===undefined&&value.shape===undefined||version>=DIMENSION_IDENTITY_DOCUMENT_VERSION&&(value.origin===undefined||value.faces!==undefined&&edgeOrigin(value.origin))&&
+  (value.shape===undefined||typeof value.shape==='string'&&/^[0-9a-f]{16}$/.test(value.shape)));
+const withIdentity=(value:Record<string,unknown>,keys:string[],identity:string[],version:number)=>
+ onlyKeys(value,[...keys,...identity.filter(key=>Object.hasOwn(value,key))])&&identity.every(key=>!Object.hasOwn(value,key)||value[key]!==undefined)&&identityOk(value,version);
+const circleSource=(value:unknown,version:number)=>record(value)&&withIdentity(value,['center','radius'],['faces','origin'],version)&&edgePoint(value.center)&&radiusOk(value.radius);
 const sketchSource=(value:unknown)=>record(value)&&onlyKeys(value,['sketchId','profileId','anchor'])&&id(value.sketchId)&&id(value.profileId)&&
  typeof value.anchor==='string'&&(isDrawingArc(value.anchor)||isDrawingCircle(value.anchor));
-function distanceAnchor(value:unknown):boolean{
+function distanceAnchor(value:unknown,version:number):boolean{
  if(!record(value)||!id(value.bodyId))return false;
- if(!Object.hasOwn(value,'edge'))return onlyKeys(value,['bodyId','curve'])&&(value.curve==='cylinder'||circleSource(value.curve)||sketchSource(value.curve));
+ if(!Object.hasOwn(value,'edge'))return onlyKeys(value,['bodyId','curve'])&&(value.curve==='cylinder'||circleSource(value.curve,version)||sketchSource(value.curve));
  const edge=value.edge;
- return withFaces(value,['bodyId','edge'])&&Array.isArray(edge)&&edge.length===2&&Array.from(edge).every(edgePoint)&&(edge[0] as Vec3).some((v,i)=>v!==(edge[1] as Vec3)[i]);
+ return withIdentity(value,['bodyId','edge'],['faces','origin','shape'],version)&&Array.isArray(edge)&&edge.length===2&&Array.from(edge).every(edgePoint)&&(edge[0] as Vec3).some((v,i)=>v!==(edge[1] as Vec3)[i]);
 }
 
 const sectionScalar=(value:unknown):value is FeatureScalar=>typeof value==='number'
@@ -209,7 +226,7 @@ export function checkDrawingSheets(doc:CadDocument) {
     if(!record(edge)||!id(edge.id)||edgeIds.has(edge.id)||!id(edge.bodyId)||(edge.view!==0&&edge.view!==1&&edge.view!==2)||
        !Array.isArray(edge.endpoints)||edge.endpoints.length!==2||
        !Array.isArray(edge.at)||edge.at.length!==2||!validDrawingPosition(edge.at[0],edge.at[1]))throw invalid();
-    if(edge.faces!==undefined&&(doc.version<FEATURE_DIMENSION_DOCUMENT_VERSION||!edgeFaces(edge.faces)))throw invalid();
+    if(!identityOk(edge,doc.version))throw invalid();
     const [a,b]=edge.endpoints;
     if(!edgePoint(a)||!edgePoint(b)||a.every((coordinate,index)=>coordinate===b[index]))throw invalid();
     edgeIds.add(edge.id);
@@ -224,7 +241,7 @@ export function checkDrawingSheets(doc:CadDocument) {
        !Array.isArray(curve.at)||curve.at.length!==2||!validDrawingPosition(curve.at[0],curve.at[1]))throw invalid();
     const source:unknown=curve.source;
     const exact=record(source)&&Object.hasOwn(source,'center');
-    if(exact&&(doc.version<FEATURE_DIMENSION_DOCUMENT_VERSION||!circleSource(source)||(curve.kind!=='radius'&&curve.kind!=='diameter')))throw invalid();
+    if(exact&&(doc.version<FEATURE_DIMENSION_DOCUMENT_VERSION||!circleSource(source,doc.version)||(curve.kind!=='radius'&&curve.kind!=='diameter')))throw invalid();
     const arc=record(source)&&isDrawingArc(source.anchor);
     if(!exact&&source!=='cylinder'&&(!record(source)||!id(source.sketchId)||!id(source.profileId)||
        typeof source.anchor!=='string'||(!arc&&!isDrawingCircle(source.anchor))))throw invalid();
@@ -238,7 +255,7 @@ export function checkDrawingSheets(doc:CadDocument) {
    const ids=new Set(others.map(item=>item.id));
    for(const item of items){
     if(!record(item)||!onlyKeys(item,['id','view','axis','from','to','at'])||!id(item.id)||ids.has(item.id)||(item.view!==0&&item.view!==1&&item.view!==2)||
-       (item.axis!=='x'&&item.axis!=='y')||!distanceAnchor(item.from)||!distanceAnchor(item.to)||
+       (item.axis!=='x'&&item.axis!=='y')||!distanceAnchor(item.from,doc.version)||!distanceAnchor(item.to,doc.version)||
        !Array.isArray(item.at)||item.at.length!==2||!validDrawingPosition(item.at[0],item.at[1]))throw invalid();
     ids.add(item.id);
    }
@@ -307,6 +324,14 @@ function checkDrawingGdt(sheet:DrawingSheet,version:number,invalid:()=>Error){
    ids.add(frame.id);
   }
  }
+}
+
+/** Whether a sheet's dimensions store an origin or a shape (document version 58). */
+export function dimensionIdentityUsed(sheet:DrawingInputs):boolean{
+ const stored=(value:object|undefined)=>!!value&&('origin' in value||'shape' in value);
+ const curve=(source:AssemblyCurveSource)=>typeof source==='object'&&stored(source);
+ return !!(sheet.edgeDimensions?.some(stored)||sheet.curveDimensions?.some(item=>curve(item.source))||
+  sheet.distanceDimensions?.some(item=>[item.from,item.to].some(anchor=>'curve' in anchor?curve(anchor.curve):stored(anchor))));
 }
 
 export function isAssemblyDrawingSource(value:unknown):value is AssemblyDrawingSource{

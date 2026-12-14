@@ -1,10 +1,10 @@
-export {constructionInputs,modelInputs,isCube,constrainCubeTransform, MAX_DOCUMENT_BYTES, documentGeometryKey, identityTransform, newId, createDocument, validateDocument, parseDocument, serializeDocument, freezeDocument, pruneDocument, pruneAssemblyReferences } from './document.js'; export * from './assembly.js'; export * from './instances.js'; export * from './mates.js'; export * from './planetary.js'; export * from './assembly-commands.js';
+export {constructionInputs,modelInputs,isCube,constrainCubeTransform, MAX_DOCUMENT_BYTES, documentGeometryKey,bodyShapeKey, identityTransform, newId, createDocument, validateDocument, parseDocument, serializeDocument, freezeDocument, pruneDocument, pruneAssemblyReferences } from './document.js'; export * from './assembly.js'; export * from './instances.js'; export * from './mates.js'; export * from './planetary.js'; export * from './assembly-commands.js';
 export type { Vec3, Transform, Primitive, Shape, SolidNode, CadDocument } from './document.js';
 export * from './session.js';
 export {parseSessionCommand,serializeSessionCommand,checkKernelIdentity,checkCommandKernel} from './session-commands.js';
 export type {KernelIdentity,SessionCommandEnvironment,SessionCommand,ApplySessionCommand,SessionCommandRecord,SessionValueChange,SessionCommandValue,SessionJsonValue,SessionSketchJointContext,SessionBodyOperationContext} from './session-commands.js';
 export * from './physics.js';
-export {sha256Hex,sha256HexSync,geometrySignature} from './hash.js';
+export {sha256Hex,sha256HexSync,geometrySignature,shortHash} from './hash.js';
 export * from './parameters.js';
 export * from './generators.js';
 export * from './fragments.js';

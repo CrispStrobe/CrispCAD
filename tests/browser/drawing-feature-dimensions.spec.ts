@@ -20,7 +20,7 @@ function seed(pitch=10,drawings?:unknown,nodeId?:string){
  s.saveDrawingSheet({title:'Plate',scale:'1:1',hiddenLines:false,source:{kind:'assembly'},exactEdges:true},undefined,'plate');
  const text=serializeDocument(s.state.document);
  if(!drawings)return text;
- const doc=JSON.parse(text.split(id).join(nodeId!));doc.drawings=drawings;doc.version=57;
+ const doc=JSON.parse(text.split(id).join(nodeId!));doc.drawings=drawings;doc.version=58;
  return JSON.stringify(doc);
 }
 const stored=(page:Page)=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)!),STORAGE);
@@ -76,6 +76,8 @@ test('distances and diameters on a coded part, by touch and by command',async({p
  await type.selectOption('linear-y');
  await press(add);await tap(24+50,75);await tap(24+50,75+30);await tap(94,90);
  await expect(annotation('30 mm')).toBeVisible();
+ // Its text runs along the line, readable from the right.
+ await expect(annotation('30 mm')).toHaveAttribute('transform',/^rotate\(-90 /);
  await type.selectOption('diameter');
  await press(add);await tap(24+20,75+15+2);
  await feature.selectOption({label:(await feature.locator('option').allTextContents()).find(text=>text.startsWith('circle Ø4 '))!});
@@ -87,7 +89,7 @@ test('distances and diameters on a coded part, by touch and by command',async({p
  await press(dialog.getByRole('button',{name:'Save drawing sheet',exact:true}));
  await expect(dialog).toBeHidden();
  const byDialog=await stored(page),sheet=byDialog.drawings[0];
- expect(byDialog.version).toBe(57);
+ expect(byDialog.version).toBe(58);
  expect(sheet.distanceDimensions).toHaveLength(2);
 
  // The same distance by command: the same fields, order and values (only the id differs).
@@ -110,7 +112,8 @@ test('distances and diameters on a coded part, by touch and by command',async({p
  await press(dialog.getByRole('button',{name:'Save drawing sheet',exact:true}));
  await expect(dialog).toBeHidden();
 
- // Twice the pitch: the second hole now lies where the third was. It is not taken for it.
+ // Twice the pitch, written into the script: the second hole now lies where the third was. The edited
+ // script's operations cannot be compared with the old ones, so it is not taken for it.
  const drawings=(await stored(page)).drawings;
  await page.evaluate(([key,value])=>localStorage.setItem(key,value),[STORAGE,seed(20,drawings,body)] as const);
  await page.reload();await ready();

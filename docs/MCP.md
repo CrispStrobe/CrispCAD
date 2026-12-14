@@ -303,6 +303,7 @@ drawing anchors "sheet" [body <body>] [view top|front|right] [kind edge|circle] 
                                              an assembly sheet's visible edges and circles
 drawing dimension "sheet" <kind> <from> [<to>] at X,Y
 drawing dimension "sheet" ordinate|baseline x|y <origin> <anchor> [<anchor>…] at X,Y
+drawing dimension "sheet" confirm <number|id>         (keep one with a warning; assembly sheets)
 drawing dimension "sheet" delete <number|id>          (a dimension, or a dimension set by id)
 drawing dimension "sheet" delete set <number>
 ```
@@ -355,13 +356,16 @@ without `limit` 40 are listed. Circles of coded, combined and imported bodies ex
 | `diameter`, `radius`, `arc-length` | one circle or arc (exact circles have no `arc-length`) |
 
 `<body>` in an id may be the body's name, so a script can be kept in a file; the recorded command holds
-the id. After a change of the model a dimension shows the same feature or is marked unavailable
-([PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md), version 57). Dimensions are numbered edge lengths first,
+the id. After a parameter change a dimension follows its edge or circle when the script call or
+primitive that made it is certain, and is marked unavailable otherwise; it never moves to another feature
+([PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md), version 58). On sheets without exact edges it carries a
+warning once the body's shape changed, until `drawing dimension "sheet" confirm <number>`. Dimensions are numbered edge lengths first,
 then curves, then distances; ids do not shift. The exact model is computed once for a script that does
 not change it. Example: [`drawing.txt`](../examples/uno-r3-lego-case/drawing.txt).
 
 `cad_drawing_sheet` arguments: `action` (`list`, the default without `sheet`; `show`, the default
-with it; `new`, `set`, `remove`, `anchors`, `add-dimension`, `remove-dimension`), `sheet`,
+with it; `new`, `set`, `remove`, `anchors`, `add-dimension`, `remove-dimension`,
+`confirm-dimension`), `sheet`,
 `source` (`assembly` or a sketch extrusion), `id`, `title`, `scale`, `hiddenLines`, `zones`,
 `titleNumber`, `titleRevision`, `titleDrawnBy` (an empty string clears), `section` (`x`, `y`,
 `off`) with `sectionPosition` and `jogs` ([at, position, …]), `partsList`, `exact`,

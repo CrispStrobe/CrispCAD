@@ -18,6 +18,12 @@ const widths:Record<string,number>={' ':278,'!':278,'"':355,'#':556,'$':556,'%':
  S:667,T:611,U:722,V:667,W:944,X:667,Y:667,Z:611,'[':278,'\\':278,']':278,'^':469,_:556,'`':333,a:556,b:556,c:500,d:556,e:556,f:278,g:556,h:556,i:222,j:222,k:500,l:222,
  m:833,n:556,o:556,p:556,q:556,r:333,s:500,t:278,u:556,v:500,w:722,x:500,y:500,z:500,'{':334,'|':260,'}':334,'~':584,'×':584,'Ø':778,'ø':611,'°':400,'±':584,'µ':556,
  'Ä':667,'Ö':778,'Ü':722,'ä':556,'ö':556,'ü':556,'ß':611,'é':556,'è':556,'–':556,'—':1000,'’':222,'…':1000};
+/** The middle of a text that starts at `at` (its lower left corner) and runs at `angle` degrees. */
+export function textMiddle([x,y]:readonly number[],width:number,size:number,angle=0):[number,number]{
+ if(angle===90)return [x-size/2,y+width/2];
+ const a=angle*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+ return [x+c*width/2-s*size/2,y+s*width/2+c*size/2];
+}
 /** Advance width of `text` in Helvetica at `size` (mm); digits are 0.556 em, unknown characters 0.556 em. */
 export function helveticaWidth(text:string,size:number){
  let total=0;

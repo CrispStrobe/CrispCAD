@@ -5,14 +5,15 @@
 //
 // An end on a cylinder's or sketch's circle is saved as that circle and follows it. Any other edge or
 // circle is saved as its geometry in the body's coordinates and, on exact sheets, the two faces it lies
-// between, and is looked up among the visible ones of every new layout. A part that moved as a whole
-// keeps its dimensions; an edge or circle that changed place, length or radius does not match, nor does
-// another one that a changed parameter moved to its place, and the dimension is reported as unavailable.
-import {drawingCircleAnchorId,drawingEdgeAnchorId,drawingViewAxes,t,worldToLocalPoint} from '@brickwright/cad-core';
-import type {AssemblyDistanceAnchor,AssemblyDistanceDimension,CadDocument,DrawingAssemblyAnchor,SketchPoint,Vec3} from '@brickwright/cad-core';
+// between and the operations that made them, and is looked up among the visible ones of every new
+// layout. While the script or primitive is the same one, an edge or circle made by the same operations is
+// followed wherever it moved, and another one at its old place is not taken for it. Where that cannot be
+// decided, its geometry and faces must both be unchanged; otherwise the dimension is unavailable.
+import {bodyShapeKey,drawingCircleAnchorId,drawingEdgeAnchorId,drawingViewAxes,t,worldToLocalPoint} from '@brickwright/cad-core';
+import type {AssemblyDistanceAnchor,AssemblyDistanceDimension,CadDocument,DrawingAssemblyAnchor,EdgeIdentity,SketchPoint,Vec3} from '@brickwright/cad-core';
 import {localCircle,matchesCurveSource,supportsCurveDimension} from './assembly-curve-dimension.js';
 import type {AssemblyDrawingCurve} from './assembly-curve-dimension.js';
-import {findAssemblyEdge} from './assembly-edge-dimension.js';
+import {findAssemblyEdge,shapeChanged} from './assembly-edge-dimension.js';
 import type {AssemblyDrawingEdge} from './assembly-edge-dimension.js';
 import {addPlacedAnnotation,dimensionText,placeDrawingAnnotation} from './drawing-annotation.js';
 import type {DrawingLayout} from './drawing-page.js';
@@ -29,7 +30,7 @@ const crosses=(edge:AssemblyDrawingEdge,axis:DistanceAxis)=>{
 /** Where an end of a distance is on paper now, or undefined when its edge or circle is gone. */
 function resolveDistanceAnchor(page:DrawingLayout,doc:CadDocument,anchor:AssemblyDistanceAnchor,view:View,axis:DistanceAxis,at:SketchPoint):{point:SketchPoint;radius?:number}|undefined{
  if('edge' in anchor){
-  const edge=findAssemblyEdge(page,doc,{bodyId:anchor.bodyId,view,endpoints:anchor.edge,faces:anchor.faces});
+  const edge=findAssemblyEdge(page,doc,{bodyId:anchor.bodyId,view,endpoints:anchor.edge,faces:anchor.faces,origin:anchor.origin});
   if(!edge||!crosses(edge,axis))return undefined;
   // The extension line starts at the end of the edge nearer to the dimension line.
   const along=axis==='x'?1:0,[a,b]=edge.projected;
@@ -53,6 +54,7 @@ export function addAssemblyDistanceDimensions(page:DrawingLayout,doc:CadDocument
    marked.add(key);
    page.paths.push({stroke:'center',points:[[x-arm,y],[x+arm,y]]},{stroke:'center',points:[[x,y-arm],[x,y+arm]]});
   }
+  if([item.from,item.to].some(anchor=>'edge' in anchor&&shapeChanged(doc,anchor.bodyId,anchor)))(page.annotationWarnings??=[]).push(item.id);
   addPlacedAnnotation(page,drawing);
  }
 }
@@ -66,18 +68,20 @@ const axisNames=['x','y','z'] as const;
 export function drawingAssemblyAnchors(page:DrawingLayout,doc:CadDocument):PickableAnchor[]{
  const known=cache.get(page);
  if(known)return known;
- const found=new Map<string,PickableAnchor>();
+ const found=new Map<string,PickableAnchor>(),shapes=new Map<string,string>();
+ const shapeOf=(id:string)=>{let key=shapes.get(id);if(!key)shapes.set(id,key=bodyShapeKey(doc,id));return key;};
  const name=(bodyId:string)=>doc.nodes[bodyId]?.name??bodyId,views=[t('Top view'),t('Front view'),t('Right view')];
  const add=(anchor:PickableAnchor)=>{const same=found.get(anchor.id);if(same)same.visible.push(...anchor.visible);else found.set(anchor.id,anchor);};
  for(const edge of page.assemblyEdges??[]){
   const transform=doc.nodes[edge.bodyId]?.transform;
   if(!transform)continue;
+  const identity:EdgeIdentity=edge.faces?{faces:edge.faces,...(edge.origin?{origin:edge.origin}:{})}:{shape:shapeOf(edge.bodyId)};
   const endpoints=edge.world.map(point=>worldToLocalPoint(point,transform)) as [Vec3,Vec3],[h,v]=drawingViewAxes[edge.view],[a,b]=edge.world;
   const length=dimensionText(Math.hypot(b[h]-a[h],b[v]-a[v])),vertical=crosses(edge,'x'),horizontal=crosses(edge,'y');
   const text=vertical?t`vertical edge ${length} mm at ${axisNames[h]} ${dimensionText(a[h])}`
    :horizontal?t`horizontal edge ${length} mm at ${axisNames[v]} ${dimensionText(a[v])}`:t`slanted edge ${length} mm`;
   add({id:drawingEdgeAnchorId(edge.bodyId,edge.view,endpoints),label:`${text} · ${name(edge.bodyId)} · ${views[edge.view]}`,kind:'edge',bodyId:edge.bodyId,view:edge.view,
-   world:[a,b],axes:vertical?['x']:horizontal?['y']:[],distance:{bodyId:edge.bodyId,edge:endpoints,...(edge.faces?{faces:edge.faces}:{})},endpoints,...(edge.faces?{faces:edge.faces}:{}),visible:[edge.visible]});
+   world:[a,b],axes:vertical?['x']:horizontal?['y']:[],distance:{bodyId:edge.bodyId,edge:endpoints,...identity},endpoints,identity,visible:[edge.visible]});
  }
  for(const curve of page.assemblyCurves??[]){
   const transform=doc.nodes[curve.bodyId]?.transform,radius=curve.anchor.radius!,local=transform&&localCircle(curve.rims[0].center,radius,curve.view,transform);

@@ -85,7 +85,7 @@ export function createDrawingGdtHost(layout:(doc:CadDocument,sheet:DrawingInputs
   async layout(doc,sheet,signal){
    const page=await layout(doc,sheet,signal);
    return {anchors:page.anchors.map(anchor=>({id:anchor.id,label:anchor.label,...(anchor.radius!==undefined?{radius:anchor.radius}:{}),...(anchor.arc?{arc:true}:{})})),
-    annotationIssues:[...page.annotationIssues],
+    annotationIssues:[...page.annotationIssues],...(page.annotationWarnings?{annotationWarnings:[...page.annotationWarnings]}:{}),
     ...(page.assemblyEdges?{assemblyAnchors:drawingAssemblyAnchors(page,doc).map(({visible:_visible,...anchor})=>anchor)}:{})};
   },
  };

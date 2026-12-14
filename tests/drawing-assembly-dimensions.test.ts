@@ -4,7 +4,7 @@
 // anchors that are gone or have become something else, and the dimensions in PDF, SVG, DXF and DWG.
 import {readFileSync} from 'node:fs';
 import {afterAll,beforeAll,expect,it,vi} from 'vitest';
-import {createCadSession,createCommandRunner,FEATURE_DIMENSION_DOCUMENT_VERSION,identityTransform,parseDocument,serializeDocument,setLocale,validateDocument} from '@brickwright/cad-core';
+import {createCadSession,createCommandRunner,DIMENSION_IDENTITY_DOCUMENT_VERSION,identityTransform,parseDocument,serializeDocument,setLocale,validateDocument} from '@brickwright/cad-core';
 import type {CadDocument,CadSession,DrawingInputs,ExactDrawingData} from '@brickwright/cad-core';
 import {createGeometryKernel} from '@brickwright/cad-geometry';
 import type {GeometryKernel} from '@brickwright/cad-geometry';
@@ -44,13 +44,12 @@ param height: mm = 8;
 return subtract(
  union(move([30,15,height/2],box(60,30,height)),move([50,15,height+2 mm],cylinder(5,4.1,48))),
  repeat(3,[pitch,0,0],move([10,15,height/2],cylinder(bore/2,40,32))));`;
-function coded(exactEdges=true){
+function coded(exactEdges=true,source=SOURCE){
  const session=createCadSession();
- const body=session.addCode({version:1,language:'brickwright-cad-script',source:SOURCE,parameters:{}},'Plate');
+ const body=session.addCode({version:1,language:'brickwright-cad-script',source,parameters:{}},'Plate');
  session.saveDrawingSheet({title:'Plate',scale:'1:1',hiddenLines:false,source:{kind:'assembly'},...(exactEdges?{exactEdges:true as const}:{})},undefined,'sheet');
  return {session,body};
 }
-const setParameter=(session:CadSession,body:string,parameters:Record<string,string>)=>session.updateCode(body,{...(session.state.document.nodes[body] as unknown as {program:{version:1;language:'brickwright-cad-script';source:string}}).program,parameters} as never);
 
 it('lists the visible edges and circles of a coded body, sorted and filtered',async()=>{
  const {session,body}=coded(),run=runner(session),before=session.state.revision;
@@ -88,7 +87,7 @@ function dialogSave(session:CadSession,kind:string,taps:[number,number][],at:[nu
  const picked=taps.map(tap=>pickDrawingAnchors(eligible,tap,3)[0]),[from,to]=picked;
  const {id:_id,edgeDimensions=[],curveDimensions=[],distanceDimensions=[],...settings}=structuredClone(sheetOf(session));
  if(axis)distanceDimensions.push({id:'new',view:from.view,axis,from:from.distance,to:to.distance,at});
- else if(kind==='aligned')edgeDimensions.push({id:'new',bodyId:from.bodyId,view:from.view,at,endpoints:from.endpoints!,...(from.faces?{faces:from.faces}:{})});
+ else if(kind==='aligned')edgeDimensions.push({id:'new',bodyId:from.bodyId,view:from.view,at,endpoints:from.endpoints!,...from.identity});
  else curveDimensions.push({id:'new',bodyId:from.bodyId,view:from.view,source:from.source!,at,kind:kind as 'radius'});
  const dialog=createCadSession(doc);
  // The order in which the dialog's Save writes its lists.
@@ -119,7 +118,7 @@ it('places every kind of dimension and saves exactly what the dialog saves',asyn
   expect(result.invocation).toBe(`drawing dimension sheet ${kind} ${ids.map(id).join(' ')} at ${place.join(',')}`);
   expect(texts(page(session))).toContain(text);
  }
- expect(session.state.document.version).toBe(FEATURE_DIMENSION_DOCUMENT_VERSION);
+ expect(session.state.document.version).toBe(DIMENSION_IDENTITY_DOCUMENT_VERSION);
  expect(page(session).annotationIssues).toEqual([]);
  // The body's name works in place of its id, and the recorded command keeps the id.
  const named=await run.runAsync('drawing dimension sheet linear-x circle:Plate:top:20,15,8:r2 circle:Plate:top:30,15,8:r2 at 60,152');
@@ -153,32 +152,101 @@ it('refuses anchors that do not fit the dimension, and changes nothing',async()=
  try{await expect(add('linear-x circle:B:top:10,15,8:r2 circle:B:top:99,15,8:r2 at 50,140')).rejects.toThrow('derzeit keine sichtbare Kante');}finally{setLocale('en');}
 });
 
-it('never measures another feature after a parameter change',async()=>{
- const build=async(...lines:string[])=>{const {session,body}=coded();for(const line of lines)await runner(session).runAsync(`drawing dimension sheet ${line.replace(/B:/g,body+':')}`);return {session,body};};
- const twoPitches='linear-x circle:B:top:10,15,8:r2 circle:B:top:30,15,8:r2 at 50,140';
- // Twice the pitch puts the second hole exactly where the third was: the same geometry, another hole.
- const pitch=await build(twoPitches);
- setParameter(pitch.session,pitch.body,{pitch:'20'});
- expect(page(pitch.session).annotationIssues).toEqual([sheetOf(pitch.session).distanceDimensions![0].id]);
- expect(texts(page(pitch.session))).toEqual([]);
- // Back again: the dimension is there again.
- setParameter(pitch.session,pitch.body,{});
- expect(texts(page(pitch.session))).toEqual(['20 mm']);
- // A changed diameter is reported, not followed to another size.
- const bore=await build('diameter circle:B:top:10,15,8:r2 at 100,120','linear-x circle:B:top:50,15,12.05:r5 edge:B:top:60,0,8:60,30,8 at 70,140');
- setParameter(bore.session,bore.body,{bore:'5'});
- const layout=page(bore.session);
- expect(layout.annotationIssues).toEqual([sheetOf(bore.session).curveDimensions![0].id]);
- // What the change did not touch stays.
- expect(texts(layout)).toEqual(['10 mm']);
- // Moving and turning the whole part keeps its dimensions.
- const moved=await build(twoPitches);
- moved.session.transform([{id:moved.body,transform:{...identityTransform(),position:[12.5,-7,3],rotation:[0,0,180]}}]);
- expect(page(moved.session).annotationIssues).toEqual([]);
- expect(texts(page(moved.session))).toEqual(['20 mm']);
+const placed=async(source:string,lines:string[],exactEdges=true)=>{
+ const {session,body}=coded(exactEdges,source);
+ for(const line of lines)await runner(session).runAsync(`drawing dimension sheet ${line.replace(/B:/g,body+':')}`);
+ const set=(parameters:Record<string,string>,text=source)=>{session.updateCode(body,{version:1,language:'brickwright-cad-script',source:text,parameters});return page(session);};
+ return {session,body,set};
+};
+const twoPitches='linear-x circle:B:top:10,15,8:r2 circle:B:top:30,15,8:r2 at 50,140';
+
+it('follows the same face of the same script operation when parameters change',async()=>{
+ const {session,body,set}=await placed(SOURCE,[twoPitches,'diameter circle:B:top:10,15,8:r2 at 100,120','linear-x circle:B:top:50,15,12.05:r5 edge:B:top:60,0,8:60,30,8 at 70,146',
+  'linear-y edge:B:front:0,0,0:60,0,0 edge:B:front:0,0,8:60,0,8 at 100,50']);
+ expect(texts(page(session))).toEqual(['Ø4 mm','20 mm','10 mm','8 mm']);
+ // Twice the pitch: the second hole is now where the third was, and the dimension stays on the third.
+ const layout=set({pitch:'14'});
+ expect(layout.annotationIssues).toEqual([]);
+ expect(texts(layout)).toEqual(['Ø4 mm','28 mm','10 mm','8 mm']);
+ expect(texts(set({pitch:'13',bore:'5',height:'11'}))).toEqual(['Ø5 mm','26 mm','10 mm','11 mm']);
+ // At a pitch of 20 the third hole ends below the boss: it is known, but not visible.
+ expect(set({pitch:'20'}).annotationIssues).toHaveLength(1);
+ expect(texts(set({}))).toEqual(['Ø4 mm','20 mm','10 mm','8 mm']);
+ // Moving and turning the whole part keeps what is still visible; the front edges are at the back now.
+ session.transform([{id:body,transform:{...identityTransform(),position:[12.5,-7,3],rotation:[0,0,180]}}]);
+ expect(page(session).annotationIssues).toEqual([sheetOf(session).distanceDimensions![2].id]);
+ expect(texts(page(session))).toEqual(['Ø4 mm','20 mm','10 mm']);
+});
+
+it('never measures another feature: reports what it cannot identify',async()=>{
+ // Edited source text: the operations cannot be compared. The second hole lies where the third was, but it
+ // is another face, so the dimension is unavailable; what has the same place and faces stays.
+ const edited=await placed(SOURCE,[twoPitches,'diameter circle:B:top:10,15,8:r2 at 100,120']);
+ const layout=edited.set({},SOURCE.replace('pitch: mm = 10','pitch: mm = 20'));
+ expect(layout.annotationIssues).toEqual([sheetOf(edited.session).distanceDimensions![0].id]);
+ expect(texts(layout)).toEqual(['Ø4 mm']);
+ // A dimension saved by version 57 (faces, no operation) keeps that rule for parameter changes too.
+ const old=await placed(SOURCE,[twoPitches]),sheet=structuredClone(sheetOf(old.session)) as DrawingInputs&{id?:string};
+ delete sheet.id;
+ for(const anchor of [sheet.distanceDimensions![0].from,sheet.distanceDimensions![0].to])if('curve' in anchor)delete (anchor.curve as {origin?:string}).origin;
+ old.session.saveDrawingSheet(sheet,'sheet');
+ expect(old.set({pitch:'20'}).annotationIssues).toHaveLength(1);
+ expect(texts(old.set({}))).toEqual(['20 mm']);
+ // Fewer copies: the third hole is gone, and no other one takes its place.
+ const counted=SOURCE.replace('param bore','param count: scalar = 3;\nparam bore').replace('repeat(3,','repeat(count,');
+ const copies=await placed(counted,[twoPitches]);
+ expect(copies.set({count:'2'}).annotationIssues).toHaveLength(1);
+ expect(copies.set({count:'2',pitch:'20'}).annotationIssues).toHaveLength(1);
+ expect(texts(copies.set({count:'4',pitch:'9'}))).toEqual(['18 mm']);
+ // Another branch of choose is another operation, also with the same size at the same place.
+ const branches=await placed(SOURCE.replace('param bore','param other: scalar = 0;\nparam bore').replace('cylinder(bore/2,40,32)','choose(other,cylinder(bore/2,41,32),cylinder(bore/2,40,32))'),[twoPitches]);
+ expect(branches.set({other:'1'}).annotationIssues).toHaveLength(1);
+ // Loops: an iteration is known by its number and its value.
+ const loop=await placed(SOURCE.replace('param bore','param first: scalar = 0;\nparam bore').replace('repeat(3,[pitch,0,0],move([10,15,height/2],cylinder(bore/2,40,32)))','forRange(i,first,first+2,1,move([10 mm+pitch*i,15,height/2],cylinder(bore/2,40,32)))'),[twoPitches]);
+ expect(texts(loop.set({pitch:'15'}))).toEqual(['30 mm']);
+ expect(loop.set({first:'1'}).annotationIssues).toHaveLength(1);
  // An unavailable dimension can be removed by command.
- await runner(bore.session).runAsync('drawing dimension sheet delete 1');
- expect(page(bore.session).annotationIssues).toEqual([]);
+ await runner(copies.session).runAsync('drawing dimension sheet delete 1');
+ expect(page(copies.session).annotationIssues).toEqual([]);
+});
+
+it('warns on sheets without exact edges when the body changed, until the dimension is confirmed',async()=>{
+ const {session,body,set}=await placed(SOURCE,['aligned edge:B:top:0,0,8:60,0,8 at 50,78','linear-x edge:B:top:0,0,8:0,30,8 edge:B:top:60,0,8:60,30,8 at 50,140'],false);
+ expect(sheetOf(session).edgeDimensions![0].shape).toMatch(/^[0-9a-f]{16}$/);
+ expect(session.state.document.version).toBe(DIMENSION_IDENTITY_DOCUMENT_VERSION);
+ expect(page(session).annotationWarnings).toBeUndefined();
+ // Moving the body is no change of its shape; a new bore is, although both edges are where they were.
+ session.transform([{id:body,transform:{...identityTransform(),position:[5,5,0]}}]);
+ expect(page(session).annotationWarnings).toBeUndefined();
+ const changed=set({bore:'5'});
+ expect(changed.annotationIssues).toEqual([]);
+ expect(texts(changed)).toEqual(['60 mm','60 mm']);
+ expect(changed.annotationWarnings).toHaveLength(2);
+ const notes=render(session.state.document,sheetOf(session)).notes.join('\n');
+ expect(notes).toContain('Check dimension 1, 2: its edge is known only by its end points');
+ expect((await runner(session).runAsync('drawing dimension sheet confirm 2')).output).toBe('Kept dimension 2 on Plate.');
+ expect(page(session).annotationWarnings).toEqual([sheetOf(session).edgeDimensions![0].id]);
+ await expect(runner(session).runAsync('drawing dimension sheet confirm 2')).rejects.toThrow('Dimension 2 has no warning to confirm.');
+ setLocale('de');
+ try{expect((await runner(session).runAsync('drawing set sheet zones on')).output).toContain('Maß 1 prüfen');}finally{setLocale('en');}
+ await runner(session).runAsync('drawing dimension sheet confirm 1');
+ expect(page(session).annotationWarnings).toBeUndefined();
+});
+
+it('writes linear dimension text along its line, readable from the right, inside the frame',async()=>{
+ const {session,body}=coded(),run=runner(session),add=(line:string)=>run.runAsync(`drawing dimension sheet ${line.replace(/B:/g,body+':')}`);
+ await add('linear-y edge:B:top:0,0,8:60,0,8 edge:B:top:0,30,8:60,30,8 at 18,84');
+ await add('linear-y edge:B:front:0,0,0:60,0,0 edge:B:front:0,0,8:60,0,8 at 10,60');
+ await add('aligned edge:B:top:0,0,8:0,30,8 at 21,84');
+ await add('linear-x edge:B:top:0,0,8:0,30,8 edge:B:top:60,0,8:60,30,8 at 50,140');
+ const layout=page(session),of=(text:string)=>layout.texts.filter(item=>item.text===text);
+ // Left of the line (above it when read from the right); at the frame, on the other side of it.
+ expect(of('30 mm').map(item=>[item.x,item.y,item.angle])).toEqual([[21-1.6,85.6,90],[18-1.6,85.6,90]]);
+ expect(of('8 mm').map(item=>[+item.x.toFixed(2),item.y,item.angle])).toEqual([[14.4,61.6,90]]);
+ expect(of('60 mm')[0]).toEqual({x:51.6,y:141.6,size:2.8,text:'60 mm'});
+ const drawn=render(session.state.document,sheetOf(session)),bytes=(format:'svg'|'pdf'|'dxf')=>Buffer.from(writeDrawing(drawn,'Plate',format).bytes).toString('latin1');
+ expect(bytes('svg').match(/rotate\(-90 [^>]*>(30|8) mm/g)).toHaveLength(3);
+ expect(bytes('dxf').match(/^ *53\r?\n90(\.0*)?\r?$/gm)).toHaveLength(3);
 });
 
 it('follows the circles of cylinders and sketches, with or without exact edges',async()=>{
@@ -203,13 +271,18 @@ it('follows the circles of cylinders and sketches, with or without exact edges',
  }
 });
 
-it('gates the new fields on document version 57',async()=>{
+it('gates the new fields on document versions 57 and 58',async()=>{
  const {session,body}=coded();
  await runner(session).runAsync(`drawing dimension sheet linear-x circle:${body}:top:10,15,8:r2 edge:${body}:top:60,0,8:60,30,8 at 50,140`);
  await runner(session).runAsync(`drawing dimension sheet diameter circle:${body}:top:10,15,8:r2 at 100,120`);
  const good=session.state.document,bad=(change:(doc:any)=>void)=>{const doc=JSON.parse(JSON.stringify(good));change(doc);return ()=>validateDocument(doc);};
  expect(()=>validateDocument(JSON.parse(JSON.stringify(good)))).not.toThrow();
- expect(good.version).toBe(57);
+ expect(good.version).toBe(58);
+ // Without operations it is a version 57 sheet, and those need 58.
+ expect(bad(doc=>{doc.version=57;})).toThrow('Invalid drawing sheets');
+ expect(bad(doc=>{const sheet=doc.drawings[0];for(const item of [sheet.curveDimensions[0].source,sheet.distanceDimensions[0].from.curve,sheet.distanceDimensions[0].to])delete item.origin;doc.version=57;})).not.toThrow();
+ expect(bad(doc=>{doc.drawings[0].distanceDimensions[0].to.origin='nonsense';})).toThrow('Invalid drawing sheets');
+ expect(bad(doc=>{doc.drawings[0].distanceDimensions[0].to.shape='xyz';})).toThrow('Invalid drawing sheets');
  const invalid='Invalid drawing sheets in this CAD project.';
  expect(bad(doc=>{doc.version=55;})).toThrow(invalid);
  expect(bad(doc=>{delete doc.drawings[0].distanceDimensions;doc.version=55;})).toThrow(invalid);

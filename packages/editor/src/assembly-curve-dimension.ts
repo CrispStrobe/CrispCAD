@@ -5,7 +5,7 @@ import type {AssemblyDrawingEdge} from './assembly-edge-dimension.js';
 import type {PaperArc} from './exact-drawing-layout.js';
 import {addPlacedAnnotation,placeDrawingAnnotation} from './drawing-annotation.js';
 import type {DrawingAnchorPoint} from './drawing-annotation.js';
-import {exactEdgeFaces} from './exact-drawing-projection.js';
+import {exactEdgeFaces,exactEdgeOrigin,sameFeature} from './exact-drawing-projection.js';
 import type {ExactNamedTopology} from './exact-drawing-projection.js';
 import type {DrawingLayout} from './drawing-page.js';
 import {drawingViews} from './drawing-page.js';
@@ -18,7 +18,7 @@ export type AssemblyDrawingCurve={
  bodyId:string;view:View;source:AssemblyCurveSource;anchor:DrawingAnchorPoint;visible:Segment[];
  /** The circles drawn as this one (a hole's two rims), nearest to the viewer first: centre in model
   * coordinates, and the named faces it lies between on the exact B-rep. */
- rims:{center:Vec3;faces?:ExactEdgeFaces}[];
+ rims:{center:Vec3;faces?:ExactEdgeFaces;origin?:string}[];
 };
 
 /** A circle facing view `view`, in the coordinates of a body: undefined where the body's scale makes it an ellipse. */
@@ -124,9 +124,17 @@ export function exactDrawingCurves(doc:CadDocument,topology:readonly ExactNamedT
  for(const body of topology){
   const transform=doc.nodes[body.id]?.transform;
   if(!transform)continue;
+  // Which edges have an origin: circles by centre, radius and axis (a circle may be several arcs), others each.
+  const circlesOf=new Map<string,Set<string>>();
+  for(const [i,{circle,faces}] of body.edges.entries()){
+   const origin=exactEdgeOrigin(body,faces);
+   if(!origin)continue;
+   const key=circle?[...circle.center,circle.radius,...circle.axis.map(Math.abs)].map(v=>(Math.round(v*1e5)/1e5+0).toFixed(5)).join():`edge ${i}`;
+   const known=circlesOf.get(origin);if(known)known.add(key);else circlesOf.set(origin,new Set([key]));
+  }
   for(const view of [0,1,2] as const){
    const {depth,near}=drawingViews[view];
-   type Group={paper:SketchPoint;radius:number;rims:{center:Vec3;sweep:number;faces:Set<string|undefined>}[]};
+   type Group={paper:SketchPoint;radius:number;rims:{center:Vec3;sweep:number;faces:Set<string|undefined>;origins:Set<string|undefined>}[]};
    const groups:Group[]=[];
    for(const {circle,length,faces} of body.edges){
     if(!circle||!length||Math.abs(circle.axis[depth])<1-1e-9)continue;
@@ -134,8 +142,10 @@ export function exactDrawingCurves(doc:CadDocument,topology:readonly ExactNamedT
     let group=groups.find(item=>Math.hypot(item.paper[0]-paper[0],item.paper[1]-paper[1])<1e-5&&Math.abs(item.radius-radius)<=1e-6*Math.max(1,radius));
     if(!group){group={paper,radius,rims:[]};groups.push(group);}
     const rim=group.rims.find(item=>Math.abs(item.center[depth]-center[depth])<1e-5);
-    if(rim){rim.sweep+=length/radius;rim.faces.add(exactEdgeFaces(body,faces));}else group.rims.push({center,sweep:length/radius,faces:new Set([exactEdgeFaces(body,faces)])});
+    if(rim){rim.sweep+=length/radius;rim.faces.add(exactEdgeFaces(body,faces));rim.origins.add(exactEdgeOrigin(body,faces));}else group.rims.push({center,sweep:length/radius,faces:new Set([exactEdgeFaces(body,faces)]),origins:new Set([exactEdgeOrigin(body,faces)])});
    }
+   // An origin identifies a circle only when no other edge of the body has any part of it.
+   const single=(rim:Group['rims'][number])=>!rim.origins.has(undefined)&&[...rim.origins].every(origin=>(circlesOf.get(origin!)?.size??0)===1);
    for(const {paper,radius,rims} of groups){
     if(authored.some(curve=>curve.bodyId===body.id&&curve.view===view&&Math.hypot(curve.anchor.point[0]-paper[0],curve.anchor.point[1]-paper[1])<1e-5&&Math.abs(curve.anchor.radius!-radius)<=1e-6*Math.max(1,radius)))continue;
     const seen=(arcs[view]??[]).filter(arc=>sameCircle(arc,paper,radius));
@@ -145,10 +155,10 @@ export function exactDrawingCurves(doc:CadDocument,topology:readonly ExactNamedT
     const local=localCircle(rims[0].center,radius,view,transform);
     if(!local)continue;
     const full=rims.some(rim=>rim.sweep>=TAU-1e-4),longest=seen.reduce((best,arc)=>Math.abs(arc.sweep)>Math.abs(best.sweep)?arc:best);
-    const named=rims.map(({center,faces})=>({center,...(faces.has(undefined)?{}:{faces:[...faces].sort().join('&')})}));
+    const named=rims.map(rim=>({center:rim.center,...(rim.faces.has(undefined)?{}:{faces:[...rim.faces].sort().join('&'),...(single(rim)?{origin:[...rim.origins].sort().join('&')}:{})})}));
     // A circle cut into more pieces than a saved reference holds cannot be identified later.
     if((named[0].faces?.length??0)>4000)continue;
-    result.push({bodyId:body.id,view,source:{...local,...(named[0].faces?{faces:named[0].faces}:{})},visible,rims:named,
+    result.push({bodyId:body.id,view,source:{...local,...(named[0].faces?{faces:named[0].faces}:{}),...(named[0].origin?{origin:named[0].origin}:{})},visible,rims:named,
      anchor:{id:'curve',label:'',point:paper,radius,...(full?{}:{arc:{start:longest.start,sweep:longest.sweep}})}});
    }
   }
@@ -198,15 +208,14 @@ export const matchesCurveSource=(curve:AssemblyDrawingCurve,source:AssemblyCurve
 const sameSource=(a:AssemblyCurveSource,b:AssemblyCurveSource)=>
  a==='cylinder'||b==='cylinder'||isAssemblyCircleSource(a)||isAssemblyCircleSource(b)?a===b:a.sketchId===b.sketchId&&a.profileId===b.profileId&&a.anchor===b.anchor;
 
-/** Whether `curve` is drawn from the circle with this centre and radius (body coordinates): the same
- * centre within the mesh's accuracy, the same radius, and between the same faces if those were saved.
- * A changed radius or place, or other faces, is another circle. */
+/** Whether `curve` is drawn from the circle a dimension was saved on (see sameFeature): made by the same
+ * operations, or with the same centre (within the mesh's accuracy), radius and faces. */
 export function matchesCircle(curve:AssemblyDrawingCurve,circle:AssemblyCircleSource,doc:CadDocument):boolean{
  const transform=doc.nodes[curve.bodyId]?.transform;
  if(!transform)return false;
  const world=localToWorldPoint(circle.center,transform),local=localCircle(curve.rims[0].center,curve.anchor.radius!,curve.view,transform);
- return !!local&&Math.abs(local.radius-circle.radius)<=1e-5*Math.max(1,circle.radius)&&
-  curve.rims.some(({center,faces})=>(circle.faces===undefined||faces===circle.faces)&&center.every((v,i)=>Math.abs(v-world[i])<=Math.max(2e-4,Math.abs(v)*2e-7)));
+ return !!local&&curve.rims.some(rim=>sameFeature(circle,rim,()=>Math.abs(local.radius-circle.radius)<=1e-5*Math.max(1,circle.radius)&&
+  rim.center.every((v,i)=>Math.abs(v-world[i])<=Math.max(2e-4,Math.abs(v)*2e-7))));
 }
 
 export function supportsCurveDimension(curve:AssemblyDrawingCurve,kind:AssemblyCurveDimension['kind']){

@@ -1,4 +1,4 @@
-import {DIMENSION_SET_DOCUMENT_VERSION,FEATURE_DIMENSION_DOCUMENT_VERSION,isAssemblyCircleSource,EXACT_DRAWING_DOCUMENT_VERSION,GDT_DRAWING_DOCUMENT_VERSION,ZONE_GRID_DOCUMENT_VERSION,drawingAssemblyAvailable,initializeDrawingOutlineIds,isAssemblyDrawingSource,isDrawingArc,isDrawingVertex,resolveDrawingSource,retainDrawingVertexIds} from './drawing-sheet.js';
+import {DIMENSION_SET_DOCUMENT_VERSION,FEATURE_DIMENSION_DOCUMENT_VERSION,DIMENSION_IDENTITY_DOCUMENT_VERSION,dimensionIdentityUsed,isAssemblyCircleSource,EXACT_DRAWING_DOCUMENT_VERSION,GDT_DRAWING_DOCUMENT_VERSION,ZONE_GRID_DOCUMENT_VERSION,drawingAssemblyAvailable,initializeDrawingOutlineIds,isAssemblyDrawingSource,isDrawingArc,isDrawingVertex,resolveDrawingSource,retainDrawingVertexIds} from './drawing-sheet.js';
 import type {DrawingInputs} from './drawing-sheet.js';
 import {upgradeSimulation,jointAtWorldFrame,localToWorldPoint,materialPhysics,simulationTracers} from './simulation.js';
 import {eulerFromMatrix,rotationMatrix} from './fasteners.js';
@@ -718,6 +718,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         // Distances and circles of the exact model (version 57) over every older field.
         const features=sheet.distanceDimensions!==undefined||Array.isArray(sheet.edgeDimensions)&&sheet.edgeDimensions.some(item=>item?.faces!==undefined)||Array.isArray(sheet.curveDimensions)&&sheet.curveDimensions.some(item=>item?.source&&isAssemblyCircleSource(item.source));
         if(features&&d.version<FEATURE_DIMENSION_DOCUMENT_VERSION)d.version=FEATURE_DIMENSION_DOCUMENT_VERSION;
+        if(dimensionIdentityUsed(sheet)&&d.version<DIMENSION_IDENTITY_DOCUMENT_VERSION)d.version=DIMENSION_IDENTITY_DOCUMENT_VERSION;
         d.drawings=sheetId?sheets.map(item=>item.id===id?sheet:item):[...sheets,sheet];
       });
       return id;

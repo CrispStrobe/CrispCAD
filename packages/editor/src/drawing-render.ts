@@ -3,7 +3,7 @@
 // for exact edges, the exact kernel's drawing and section data) and write it as PDF, SVG or DXF.
 // The MCP tool `cad_drawing` and the CLI verb `drawing` use it; the editor's dialog runs the same
 // layout and writers. Plain functions: no DOM, so it runs in Node.
-import {drawingScales,explodeOffsets,explodedExactDrawing,isAssemblyDrawingSource,t} from '@brickwright/cad-core';
+import {dimensionWarningNote,drawingScales,explodeOffsets,explodedExactDrawing,isAssemblyDrawingSource,t} from '@brickwright/cad-core';
 import type {CadDocument,DrawingInputs,DrawingScale,ExactDrawingData,ExactSectionData} from '@brickwright/cad-core';
 import type {AssemblyCut,AssemblySection,GeometryResult} from '@brickwright/cad-geometry';
 import {assemblyCutJogs} from '@brickwright/cad-geometry';
@@ -121,6 +121,8 @@ export function renderDrawingSheet(doc:CadDocument,sheet:DrawingInputs,input:Dra
    }
    const auto=pages[0].autoDimensions;
    if(auto)notes.push(t`Automatic dimensions: ${auto.placed} placed, ${auto.callouts} hole callouts, ${auto.omitted} left off for lack of room`);
+   const warning=dimensionWarningNote(sheet,pages[0].annotationWarnings);
+   if(warning)notes.push(warning);
    return {pages,scale,notes};
   }catch(error){failure=error;if(!options.fit)throw error;}
  }
