@@ -20,8 +20,13 @@ const railThickness: mm = 7.8;
 const cutterOvershoot: mm = 0.2;
 const segments: scalar = 64;
 
-let rail = move([60, 4, railHeight / 2],
-                box(119.8, railThickness, railHeight));
+let rail = move([64, 4, railHeight / 2],
+                box(127.8, railThickness, railHeight));
+
+// The bore is engraved on top, to the right of each pair (not above a hole, where the roof is thin).
+let labels = forRange(g, 0, 4, 1,
+  move([24 + 24 * g, 2.3, railHeight - 0.5 mm],
+    extrudeProfile(1, text2d(formatText("", round((firstBore / 1 mm + g * boreStep / 1 mm) * 10) / 10), 3.6, "sans", "center"))));
 
 // Both mouth cutters extend beyond the rail faces; their internal shoulders
 // remain exactly recessDepth from Y=0.1 and Y=7.9 respectively.
@@ -48,4 +53,4 @@ return assertCode(firstBore > 0 mm && boreStep >= 0 mm &&
     assertCode(holeAxis > mouthDiameter / 2 &&
                 holeAxis + mouthDiameter / 2 < railHeight,
       "Keep each recess within the rail height and retain a connected underside.",
-      subtract(rail, cutters))));
+      subtract(rail, cutters, labels))));

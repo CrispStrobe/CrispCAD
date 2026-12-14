@@ -5,7 +5,7 @@
 // Five 2 x 2 groups run left to right along +X: 4.6, 4.7, 4.8, 4.9, 5.0 mm.
 // Each group uses 8 mm pitch; first X centers are 4, 28, 52, 76, 100 mm.
 // Y centers are 4 and 12 mm. Diameter values are experiments, not fit claims.
-// Base bounds: X 0.1..111.9, Y 0.1..15.9, Z 0..3.2 at default parameters.
+// Base bounds: X 0.1..119.9, Y 0.1..15.9, Z 0..3.2 at default parameters.
 // Match the chassis: 64 segments and a 0.2 mm top bevel reducing radius by 0.15 mm.
 
 param firstDiameter: mm = 4.6;
@@ -18,8 +18,13 @@ const bevelHeight: mm = 0.2;
 const bevelRun: mm = 0.15;
 const segments: scalar = 64;
 
-let base = move([56, 8, baseThickness / 2],
-                box(111.8, 15.8, baseThickness));
+let base = move([60, 8, baseThickness / 2],
+                box(119.8, 15.8, baseThickness));
+
+// The diameter is engraved to the right of each group.
+let labels = forRange(g, 0, 4, 1,
+  move([20 + 24 * g, 6, baseThickness - 0.5 mm],
+    extrudeProfile(1, text2d(formatText("", round((firstDiameter / 1 mm + g * diameterStep / 1 mm) * 10) / 10), 4, "sans", "center"))));
 
 // A small overlap joins every stud to the plate while retaining its top height.
 // One revolved profile preserves the cylinder/bevel outline without a coplanar
@@ -42,4 +47,4 @@ return assertCode(firstDiameter > 2 * bevelRun && diameterStep >= 0 mm &&
   "Keep stud diameters wider than the bevel and below the 8 mm connection pitch.",
   assertCode(baseThickness >= 1 mm && studHeight > bevelHeight,
     "Use a base at least 1 mm thick and a stud taller than its top bevel.",
-    union(base, studs)));
+    subtract(union(base, studs), labels)));

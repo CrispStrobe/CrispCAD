@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Underside sockets for the lid and base: five pairs, 4.8 to 5.2 in 0.1 steps along +X.
-// The notch marks the 4.8 end. Press it onto a printed base and onto real bricks.
-let plate = subtract(move([40,4,1.6],box(79.8,7.8,3.2)), move([0.1,4,1.6],cylinder(1,5,24)));
+// Each pair is labelled. Press it onto a printed base and onto real bricks.
+let plate = move([40,4,1.6],box(79.8,7.8,3.2));
 let sockets = forRange(i,0,4,1,union(
   move([4+16*i,4,0.9],cylinder((4.8+0.1*i)/2,2.2,32)),
   move([12+16*i,4,0.9],cylinder((4.8+0.1*i)/2,2.2,32))));
-return subtract(plate,sockets);
+// The diameter is engraved above each pair.
+let labels = forRange(i,0,4,1,move([8+16*i,2,2.8],extrudeProfile(1,text2d(formatText("",(48+i)/10),4,"sans","center"))));
+return subtract(plate,sockets,labels);
