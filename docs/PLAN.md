@@ -159,9 +159,11 @@ Branch `chore/cad-sdk-<sha>` from BrickWright `main`, one PR. Lessons from #2663
 `cad-browser-fixtures`, the CAD browser groups) are green, and `docs/CAD-EDITOR-INTEGRATION.md`
 there has the dated note.
 
-**P2. BrickWright `main` green: the GIF-costume test is left.**
-Unit shards and source checks pass since #2759. The `light3` GIF-costume failure seen on #2663 runs only with `ci:browser`: read it
-off #2789 (no pin change) and #2786. **Done when** it passes on both, or is shown to fail without the pin too and is reported there.
+**P2. BrickWright `main` after #2663 and #2759.**
+The GIF-costume test (`light3`) passes on #2786 (run 49361078772), as do the CAD gates lightcad1 to 3, all unit shards and the first full build with
+the new SDK. Red on `main` itself (run 49360772353): light2, lightartwork, robotbench2, robotlab; in repair. Chance, not a fault, as far as seen:
+`heavy` on #2786 (passes three of three against the same build, and on `main`) and robotaddon24 on #2789 (failed once, passed once on the
+same commit). **Done when** `main` passes its browser gates.
 
 **P3. Ordinate/baseline dimension sets: open items.**
 Landed in 7bf2424 (version 55; `dimensionSets` on part sheets; ordinate label spreading ported
