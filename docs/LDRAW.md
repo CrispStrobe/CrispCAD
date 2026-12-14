@@ -31,8 +31,9 @@ Every import is one history step.
 ## Library parts as references
 
 `ldraw part` inserts a *reference* body by default: visible and to scale, never printed or exported.
-**Check interference skips references**, so to test a clearance against a brick insert it with
-`--solid` (MCP `solid: true`) and delete it, or leave it out of the export, afterwards. LDraw gives
+To check a printed part against one, turn on **Include reference parts** in Check interference (CLI
+`--references`, MCP `includeReferences: true`). Parts that are not closed solids, such as the pin
+2780, cannot be checked and are named in the result. `--solid` inserts an ordinary body. LDraw gives
 nominal outlines, not tolerances: printed fits still need a test print.
 
 ## Where library files come from
