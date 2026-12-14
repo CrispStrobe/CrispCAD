@@ -18,6 +18,8 @@ import {closestLoftOrders,twistedLoftQuad} from './code-loft.js';
 import {KCAD_FEATURE,KCAD_SIDES,kcadFeatureName,inKcadLineage} from './kcad-features.js';
 import {boxLabels,cutoutLabels,faceDirections,holeLabels,holeTools} from './kcad-placed.js';
 import type {HoleSpec,KcadBirth} from './kcad-placed.js';
+import {cubicCurve,curvePoints,nurbsCurve,splineCurve} from './kcad-curves.js';
+import type {Curve} from './kcad-curves.js';
 import {KCAD_QUERY_KINDS,KcadQuery,kindQuery,queryText} from './kcad-query.js';
 import type {KcadQueryTree} from './kcad-query.js';
 import type {KcadAlias,KcadEdgeQuery,KcadFaceQuery,KcadFeature,KcadFeaturePart,KcadLabels} from './kcad-features.js';
@@ -39,7 +41,9 @@ class Sketch {constructor(readonly contours:number[][][],readonly circle?:{cx:nu
  /** A CAD Script profile expression for what is not a list of outlines (2D booleans, offsets, text). */
  readonly expression?:string,
  /** Outline segments the script named: the name and the segment's two ends. */
- readonly labels:readonly {name:string;from:number[];to:number[]}[]=[]){}}
+ readonly labels:readonly {name:string;from:number[];to:number[]}[]=[],
+ /** A ring: a circle about the origin less a smaller one. */
+ readonly ring?:{outer:number;inner:number}){}}
 /** Edges chosen on a shape beforehand (selectEdges): they hold for that shape only. */
 class Selection {constructor(readonly shape:Shape,readonly edges:KcadEdgeQuery){}}
 /** Mutable, as the source format's builder is: each call appends and returns the builder. A
@@ -119,7 +123,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
  const segments=(v:Value)=>{if(v===undefined)return KCAD_IMPORT_LIMITS.defaultSegments;const n=Math.round(number(v));if(n<3||n>512)fail(t('kernelCAD segment count must be from 3 to 512'));return n;};
 
  let meta:RecordValue|undefined;const parameters:Record<string,number|string|boolean>=Object.create(null);
- const root=new Scope();for(const name of ['Math','Object','Number','String','Array','meta','param','params','presets','assembly','sheetMetal','box','cylinder','sphere','torus','path','helix','extrudePolygon','extrudeRect','extrudeCircle','extrudeRoundedRect','filletPolygon','prismSide','prismSideY','prismFront','prismPlan','union','rib','sketch','spurGear','Promise','dfmSpec','setCameraTarget','setCameraDistance','setRenderEnvironment','animationView','selectEdges','JSON'])root.values.set(name,new Api(name));root.values.set('undefined',undefined);root.values.set('q',new Api('q'));root.values.set('kc',new Api('kc'));root.values.set('Infinity',Infinity);
+ const root=new Scope();for(const name of ['Math','Object','Number','String','Array','meta','param','params','presets','assembly','sheetMetal','box','cylinder','sphere','torus','path','helix','extrudePolygon','extrudeRect','extrudeCircle','extrudeRoundedRect','filletPolygon','prismSide','prismSideY','prismFront','prismPlan','union','rib','sketch','spurGear','Promise','dfmSpec','setCameraTarget','setCameraDistance','setRenderEnvironment','animationView','selectEdges','JSON','spring'])root.values.set(name,new Api(name));root.values.set('undefined',undefined);root.values.set('q',new Api('q'));root.values.set('kc',new Api('kc'));root.values.set('Infinity',Infinity);
 
  function lookup(scope:Scope,key:string):Value{safe(key);const found=scope.find(key);if(!found)fail(t`Unknown kernelCAD name “${key}”`);return found.values.get(key);}
  function member(value:Value,key:string,node?:Ast):Value{safe(key);
@@ -226,7 +230,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
  const edgeStarts=new WeakMap<object,number[]>();
  const helices=new WeakMap<object,{radius:number;pitch:number;turns:number;start:number}>();
  const area2=(loop:number[][])=>loop.reduce((sum,p,i)=>{const q=loop[(i+1)%loop.length];return sum+p[0]*q[1]-q[0]*p[1];},0);
- function screwPolyhedra(contour:number[][],helix:{radius:number;pitch:number;turns:number;start:number}):string{
+ function screwPolyhedra(contour:number[][],helix:{radius:number;pitch:number;turns:number;start:number},digits=6):string{
   const loop=area2(contour)<0?contour.slice().reverse():contour,n=loop.length;
   if(loop.some(p=>helix.radius+p[0]<=0))fail(t('kernelCAD helix sweep profile crosses the helix axis'));
   const total=Math.max(2,Math.ceil(helix.turns*24)),perPiece=Math.max(1,Math.min(Math.floor((512-2*n)/(2*n)),Math.floor((512-n)/n)-1));
@@ -238,7 +242,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
    const last=(k1-k0)*n;faces.push(Array.from({length:n},(_,i)=>n-1-i),Array.from({length:n},(_,i)=>last+i));
    let volume=0;for(const f of faces)for(let i=1;i+1<f.length;i++){const [p,q,r]=[points[f[0]],points[f[i]],points[f[i+1]]];volume+=p[0]*(q[1]*r[2]-q[2]*r[1])-p[1]*(q[0]*r[2]-q[2]*r[0])+p[2]*(q[0]*r[1]-q[1]*r[0]);}
    if(volume<0)for(const f of faces)f.reverse();
-   pieces.push(`polyhedron(${JSON.stringify(points.map(p=>p.map(v=>Number(fmt(v)))))}, ${JSON.stringify(faces)})`);}
+   pieces.push(`polyhedron(${JSON.stringify(points.map(p=>p.map(v=>digits===6?Number(fmt(v)):Number(v.toFixed(digits))+0)))}, ${JSON.stringify(faces)})`);}
   return pieces.length===1?pieces[0]:`union(${pieces.join(', ')})`;
  }
  /** Sections with different numbers of edges: every one cut where another has a corner, seen from the sections'
@@ -300,31 +304,69 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
   if(volume<0)for(const f of faces)f.reverse();
   return `polyhedron(${JSON.stringify(points.map(p=>p.map(v=>Number(fmt(v)))))}, ${JSON.stringify(faces)})`;
  }
- /** A round section along a rail of straight legs, with mitred corners or bends of a given radius. (Other sections
-  * need kernelCAD's orientation rule along the rail, and smooth spines its spline; both are refused.) */
- function pipe(s:Sketch,railValue:Value,o:RecordValue):Shape{
+ /**
+  * A section along a rail of straight legs, with mitred, round or bent corners. Where the section goes was measured on
+  * kernelCAD: its +Z turns to the direction against the first leg, about the mean of the outline's corners (a
+  * circle's middle), unless the leg runs along Z already; from there it keeps its place beside the rail, also
+  * the bit it may stand ahead of the rail's start. A rail that does not start at the origin displaces or even
+  * reverses the body there, so it is refused. Circles stay true cylinders and torus bends, exact for STEP.
+  */
+ function alongRail(s:Sketch,railValue:Value,o:RecordValue):Shape{
   const refuse=()=>unsupported('sweep along a rail other than an exact helix');
-  if(!s.circle||Math.hypot(s.circle.cx,s.circle.cy)>1e-9||o.spine!==undefined&&o.spine!=='polyline'||o.section!==undefined||o.transitionMode!==undefined&&o.transitionMode!=='right'||!Array.isArray(railValue))return refuse();
+  if(o.section!==undefined||o.spine!==undefined&&o.spine!=='polyline'&&o.spine!=='smooth'||o.transitionMode!==undefined&&o.transitionMode!=='right'&&o.transitionMode!=='round'||!Array.isArray(railValue))return refuse();
   type V=number[];const add=(a:V,b:V,k=1)=>a.map((v,i)=>v+b[i]*k),dot=(a:V,b:V)=>a.reduce((x,v,i)=>x+v*b[i],0),size=(v:V)=>Math.hypot(...v),norm=(v:V)=>v.map(x=>x/size(v)),cross=(a:V,b:V)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
-  const rail=railValue.map(p=>vector(p)),r=s.circle.r,bend=number(o.bendRadius??0);if(rail.length<2||rail.length>256)return refuse();
+  const rail=railValue.map(p=>vector(p)),bend=number(o.bendRadius??0);if(rail.length<2||rail.length>256)return refuse();
+  if(o.spine==='smooth'&&rail.length>2)return unsupported('sweep along a smooth rail');if(size(rail[0])>1e-9)return unsupported('sweep along a rail that does not start at the origin');
   const legs=rail.slice(1).map((p,i)=>add(p,rail[i],-1));if(legs.some(l=>size(l)<1e-9))fail(t('A kernelCAD rail needs distinct points'));const u=legs.map(norm);
-  // Written as true cylinders and torus bends, so it stays exact for STEP. `placed` puts a shape's own axes
-  // along x, y, z = x × y at p.
-  const placed=(p:V,x:V,y:V,z:V,body:string)=>`affine([${[0,1,2].flatMap(k=>[x[k],y[k],z[k],p[k]]).map(fmt).join(', ')}], ${body})`,across=(z:V)=>{const x=norm(cross(z,Math.abs(z[0])<.9?[1,0,0]:[0,1,0]));return [x,cross(z,x)];};
-  const from=legs.map((_,i)=>rail[i]),to=legs.map((_,i)=>rail[i+1]),used=legs.map(()=>0),cuts:string[][]=legs.map(()=>[]),pieces:string[]=[],big=4*(r+legs.reduce((x,l)=>x+size(l),0));
+  // An outline of arcs that closes to one circle about the origin is that circle.
+  const drawn=!s.circle&&!s.expression&&s.contours.length===1&&edgeStarts.has(s.contours[0])?s.contours[0]:undefined,radius=drawn?Math.hypot(drawn[0][0],drawn[0][1]):0;
+  const around=!!drawn&&radius>0&&drawn.every((p,i)=>{const q=drawn[(i+1)%drawn.length],t=Math.abs(p[0]*q[1]-p[1]*q[0])/radius**2;return Math.abs(Math.hypot(p[0],p[1])-radius)<1e-9*radius&&t<Math.sin(Math.PI/12)&&p[0]*q[0]+p[1]*q[1]>0;});
+  const circle=around?radius:s.circle&&Math.hypot(s.circle.cx,s.circle.cy)<1e-9?s.circle.r:undefined,upright=Math.abs(u[0][2])>1-1e-12;
+  // Steps per full turn, so that a small turn still gets several (with less than one it would come out empty). A
+  // turn under 11.5° is mitred instead of rounded: the corner stands out by less than 0.5 % of the profile's reach.
+  const fine=(angle:number)=>Math.max(96,Math.min(256,Math.ceil(12*Math.PI/angle))),slight=.2;
+  /** v turned by what takes a to b. */
+  const turn=(v:V,a:V,b:V)=>{const c=dot(a,b),x=cross(a,b),n=size(x);if(n<1e-12)return v;const k=x.map(q=>q/n);return add(add(v.map(q=>q*c),cross(k,v),n),k,dot(k,v)*(1-c));};
+  // Where the section stands: the places of its x, y and origin, seen from the rail.
+  let middle=[0,0];
+  if(circle===undefined&&!s.ring&&!upright){
+   if(s.expression||s.contours.length!==1)return unsupported('sweep of a profile with holes to the side');
+   const c=s.contours[0],at=edgeStarts.get(c)?.map(i=>c[i])??c;middle=s.circle?[s.circle.cx,s.circle.cy]:[0,1].map(i=>at.reduce((m,p)=>m+p[i],0)/at.length);
+  }
+  const against=u[0].map(v=>-v),put=(v:V)=>upright?v:turn(v,[0,0,1],against);
+  let x=put([1,0,0]),y=put([0,1,0]),from0=add([middle[0],middle[1],0],put([-middle[0],-middle[1],0]));
+  const ahead=dot(from0,u[0]);from0=add(from0,u[0],-ahead);
+  const outline=s.contours[0]?.length&&!s.expression?s.contours.flat():undefined,seen=(p:V)=>add(add(from0,x,p[0]),y,p[1]);
+  const reach=circle??s.ring?.outer??(outline?Math.max(...outline.map(p=>size(seen(p)))):undefined);
+  const placed=(p:V,a:V,b:V,c:V,body:string)=>`affine([${[0,1,2].flatMap(k=>[a[k],b[k],c[k],p[k]]).map(v=>exact(Math.abs(v)<1e-15?0:v)).join(', ')}], ${body})`,across=(z:V)=>{const a=norm(cross(z,Math.abs(z[0])<.9?[1,0,0]:[0,1,0]));return [a,cross(z,a)];};
+  const ends=legs.map((l,i)=>[i?0:ahead,size(l)+(i===legs.length-1?ahead:0)]),used=legs.map(()=>0),cuts:string[][]=legs.map(()=>[]),pieces:string[]=[],frames:{x:V;y:V;at:V}[]=[],big=4*((reach??0)+Math.abs(ahead)+legs.reduce((a,l)=>a+size(l),0));
+  const text=circle===undefined?profile(s):`circle2d(${fmt(circle)}, ${KCAD_IMPORT_LIMITS.defaultSegments})`;
+  frames.push({x,y,at:from0});
   for(let i=1;i<legs.length;i++){
-   const a=u[i-1],b=u[i],turn=Math.acos(Math.max(-1,Math.min(1,dot(a,b))));if(turn<1e-9)continue;if(Math.PI-turn<.02)return unsupported('sweep rail that turns back on itself');
-   if(bend>0){
-    if(bend<=r)fail(t('The kernelCAD bend radius must be larger than the pipe'));const cut=bend*Math.tan(turn/2);used[i-1]+=cut;used[i]+=cut;to[i-1]=add(rail[i],a,-cut);from[i]=add(rail[i],b,cut);
-    const inward=norm(add(b,a,-dot(a,b))),x=inward.map(v=>-v);
-    pieces.push(placed(add(to[i-1],inward,bend),x,a,cross(x,a),`revolve(move2d(${fmt(bend)}, 0, circle2d(${fmt(r)}, ${KCAD_IMPORT_LIMITS.defaultSegments})), ${fmt(turn*180/Math.PI)}, 96)`));
+   const a=u[i-1],b=u[i],angle=Math.acos(Math.max(-1,Math.min(1,dot(a,b)))),here=frames[i-1];
+   frames.push({x:turn(here.x,a,b),y:turn(here.y,a,b),at:turn(here.at,a,b)});
+   if(angle<1e-9)continue;if(Math.PI-angle<.02)return unsupported('sweep rail that turns back on itself');if(reach===undefined)return unsupported('sweep of a combined profile round a corner');
+   const inward=norm(add(b,a,-dot(a,b))),out=inward.map(v=>-v),axis=cross(out,a);
+   // The section as seen by a turn: the distance from its axis across, the height along it.
+   const radial=(r:number)=>`affine2d(${[dot(here.x,out),dot(here.y,out),r+dot(here.at,out),dot(here.x,axis),dot(here.y,axis),dot(here.at,axis)].map(v=>exact(Math.abs(v)<1e-15?0:v)).join(', ')}, ${text})`,flat=circle!==undefined;
+   if(bend>0&&angle>=.08){
+    if(bend<=(flat?circle:outline?Math.max(...outline.map(p=>dot(add(add(here.at,here.x,p[0]),here.y,p[1]),inward))):reach))fail(t('The kernelCAD bend radius must be larger than the pipe'));
+    const cut=bend*Math.tan(angle/2);used[i-1]+=cut;used[i]+=cut;ends[i-1][1]-=cut;ends[i][0]+=cut;
+    pieces.push(placed(add(add(rail[i],a,-cut),inward,bend),out,a,axis,`revolve(${flat?`move2d(${fmt(bend)}, 0, ${text})`:radial(bend)}, ${fmt(angle*180/Math.PI)}, ${fine(angle)})`));
+   }else if(o.transitionMode==='round'&&angle>=slight){
+    // Both legs end at the corner; the outer half of the section turns about it and closes the gap.
+    if(!outline&&circle===undefined&&!s.ring)return refuse();
+    if(flat||!outline||outline.some(p=>dot(add(add(here.at,here.x,p[0]),here.y,p[1]),out)>1e-9))pieces.push(placed(rail[i],out,a,axis,`revolve(intersect2d(${flat?text:radial(0)}, move2d(${fmt(big/2+1e-5)}, 0, rectangle2d(${fmt(big)}, ${fmt(2*big)}, true))), ${fmt(angle*180/Math.PI)}, ${fine(angle)})`));
    }else{
     // A mitre: both legs run past the corner and are cut at the plane between them.
-    const n=norm(add(a,b)),past=r*Math.tan(turn/2)+r/10,block=(dir:V)=>{const [x,y]=across(dir);return placed(add(rail[i],dir,big/2),x,y,dir,`box(${fmt(big)}, ${fmt(big)}, ${fmt(big)})`);};
-    to[i-1]=add(rail[i],a,past);from[i]=add(rail[i],b,-past);cuts[i-1].push(block(n));cuts[i].push(block(n.map(v=>-v)));}
+    const n=norm(add(a,b)),past=reach*Math.tan(angle/2)+reach/10,block=(dir:V)=>{const [p,q]=across(dir);return placed(add(rail[i],dir,big/2),p,q,dir,`box(${fmt(big)}, ${fmt(big)}, ${fmt(big)})`);};
+    ends[i-1][1]+=past;ends[i][0]-=past;cuts[i-1].push(block(n));cuts[i].push(block(n.map(v=>-v)));}
   }
   if(legs.some((l,i)=>used[i]>size(l)+1e-9))fail(t('A leg of the kernelCAD rail is too short for its bends'));
-  legs.forEach((_,i)=>{const l=size(add(to[i],from[i],-1));if(l<1e-9)return;const [x,y]=across(u[i]),leg=placed(add(from[i],u[i],l/2),x,y,u[i],`cylinder(${fmt(r)}, ${fmt(l)})`);pieces.push(cuts[i].length?`subtract(${leg}, ${cuts[i].join(', ')})`:leg);});
+  legs.forEach((_,i)=>{
+   const [a,b]=ends[i],l=b-a;if(l<1e-9)return;const {x,y,at}=frames[i],z=cross(x,y),forward=dot(z,u[i])>0;
+   const leg=circle!==undefined?(()=>{const [p,q]=across(u[i]);return placed(add(rail[i],u[i],(a+b)/2),p,q,u[i],`cylinder(${fmt(circle)}, ${fmt(l)})`);})():placed(add(add(rail[i],at),u[i],forward?a:b),x,y,z,`extrudeProfile(${fmt(l)}, ${text})`);
+   pieces.push(cuts[i].length?`subtract(${leg}, ${cuts[i].join(', ')})`:leg);});
   return shape(pieces.length===1?pieces[0]:`union(${pieces.join(', ')})`,undefined,pieces.length===1?undefined:{kind:'union',items:pieces});
  }
  const CARDINAL:Record<string,number[]>={xy:[0,0,1],xz:[0,1,0],yz:[1,0,0]};
@@ -519,6 +561,17 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
    switch(path){
     case 'JSON.stringify':if(args.length!==1)return unsupported('JSON.stringify options');return JSON.stringify(data(args[0]));
     case 'JSON.parse':{if(args.length!==1||typeof args[0]!=='string')return unsupported('JSON.parse options');let parsed:unknown;try{parsed=JSON.parse(args[0]);}catch{return fail(t('kernelCAD source threw an error'));}return values(parsed);}
+    case 'spring':{
+     // A round wire along an exact helix about the axis, square to it: the screw motion of what the axial plane cuts from it.
+     const o=optionsOf(args[0],['length','coilRadius','wireRadius','turns','axis','endStyle','pointsPerTurn'],'spring'),[length,R,r,turns]=['length','coilRadius','wireRadius','turns'].map(k=>number(o[k])),axis=o.axis??'Z',pitch=length/turns;
+     if(!(length>0&&r>0&&turns>0&&R>r))fail(t('Expected a kernelCAD spring with positive sizes and a wire thinner than its coil'));if(o.endStyle!==undefined&&o.endStyle!=='open'||!['X','Y','Z'].includes(axis as string))return unsupported('spring option endStyle or axis');
+     const lean=Math.atan(pitch/(2*Math.PI*R));if(pitch*Math.cos(lean)<=2*r)return unsupported('spring whose coils touch');
+     // Written as equal pieces of a third of a turn at most, so that one text serves them all. The straight steps
+     // stand as far outside as inside the true curves, so that the wire keeps its volume.
+     const pieces=Math.ceil(turns*3-1e-9),each=turns/pieces,steps=Math.max(2,Math.ceil(each*24-1e-9)),even=(angle:number)=>Math.sqrt(angle/Math.sin(angle)),out=even(2*Math.PI*each/steps),wire=r*even(Math.PI/10);if(pieces>400)return unsupported('spring with more than 133 turns');
+     const cut=Array.from({length:20},(_,i)=>{const a=2*Math.PI*i/20,x=R+wire*Math.cos(a),y=-wire*Math.sin(a)*Math.sin(lean),z=wire*Math.sin(a)*Math.cos(lean);return [Math.hypot(x,y)*out-R,z-pitch*Math.atan2(y,x)/(2*Math.PI)];});
+     const piece=screwPolyhedra(cut,{radius:R,pitch,turns:each,start:0},10),parts=Array.from({length:pieces},(_,i)=>i?`move([0, 0, ${exact(i*each*pitch)}], axisRotate([0, 0, 1], ${exact(i*each*360)}, ${piece}))`:piece),body=parts.length===1?piece:`union(${parts.join(', ')})`;
+     return shape(axis==='Z'?body:axis==='X'?`axisRotate([0, 1, 0], 90, ${body})`:`axisRotate([1, 0, 0], -90, ${body})`);}
     case 'selectEdges':{if(!use.features)return unsupported('selectEdges');const of=asShape(args[0]);return new Selection(of,edgeQuery(args[1],'selectEdges',of));}
     case 'Array':{if(args.length!==1||typeof args[0]!=='number')return array([...args]);const n=args[0];if(!Number.isInteger(n)||n<0||n>KCAD_IMPORT_LIMITS.arrayItems)fail(t('kernelCAD array limit exceeded'),undefined,'resource-limit');return Array.from({length:n},()=>undefined);}
     case 'Number':return Number(args[0]);case 'String':return String(args[0]);case 'Number.isFinite':return typeof args[0]==='number'&&Number.isFinite(args[0]);case 'Array.isArray':return Array.isArray(args[0]);
@@ -591,6 +644,23 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
      case 'PathBuilder.threePointsArc':{const c=current(),from=c.at(-1)!,to=[number(args[0]),number(args[1])],mid=[number(args[2]),number(args[3])];c.push(...arc(from,to,mid));
       // Direction at the end: the chord turned by the angle the arc's middle sees.
       const u=[to[0]-from[0],to[1]-from[1]],a=[mid[0]-from[0],mid[1]-from[1]],b=[to[0]-mid[0],to[1]-mid[1]],turn=Math.atan2(a[0]*b[1]-a[1]*b[0],a[0]*b[0]+a[1]*b[1]),k=Math.cos(turn),q=Math.sin(turn);self.tangent=[u[0]*k-u[1]*q,u[0]*q+u[1]*k];return self;}
+     case 'PathBuilder.spline':case 'PathBuilder.nurbsSegment':case 'PathBuilder.smoothSpline':{
+      const c=current(),from=c.at(-1)!,kind=path.slice(12),pair=(v:Value)=>v===undefined?undefined:vector(v,2);let made:Curve|undefined,tangent:number[]|undefined;
+      if(kind==='smoothSpline'){
+       // A cubic whose inner control points lie a quarter of the chord from its ends: on the line before it (or +X
+       // after a free start), and on the end direction (+X unless given).
+       const o=optionsOf(args[2],['startTangent','endTangent'],kind),to=[number(args[0]),number(args[1])],reach=Math.hypot(to[0]-from[0],to[1]-from[1])/4,unit=(v:number[])=>{const l=Math.hypot(v[0],v[1]);return l>1e-9?v.map(x=>x/l):fail(t('Transform axis must be nonzero'));};
+       const a=unit(pair(o.startTangent)??self.tangent??[1,0]),b=unit(pair(o.endTangent)??[1,0]);if(reach<1e-9)fail(t('A kernelCAD arc needs two different end points'));
+       made=cubicCurve(from,[from[0]+a[0]*reach,from[1]+a[1]*reach],[to[0]-b[0]*reach,to[1]-b[1]*reach],to);tangent=b;
+      }else{
+       const points=list(args[0]).map(p=>vector(p,2)),o=optionsOf(args[1],kind==='spline'?['startTangent','endTangent','tension']:['degree','weights','knots'],`path.${kind}`);
+       if(!points.length||Math.hypot(points[0][0]-from[0],points[0][1]-from[1])>1e-6)fail(t('A kernelCAD spline must start where the path is'));if(points.length>512)fail(t('kernelCAD array limit exceeded'),undefined,'resource-limit');
+       const numbers=(v:Value)=>v===undefined?undefined:list(v).map(number);
+       made=kind==='spline'?splineCurve(points,pair(o.startTangent),pair(o.endTangent)):nurbsCurve(points,o.degree===undefined?3:number(o.degree),numbers(o.weights),numbers(o.knots));
+      }
+      if(!made)return unsupported(`path.${kind} with these points`);
+      // The next smoothSpline starts freely after a spline, as in the source format.
+      c.push(...curvePoints(made));self.tangent=tangent;return self;}
      case 'PathBuilder.sagittaArc':case 'PathBuilder.bulgeArc':case 'PathBuilder.radiusArc':case 'PathBuilder.tangentArc':case 'PathBuilder.bezierTo':case 'PathBuilder.quadraticTo':case 'PathBuilder.ellipseArc':{
       const c=current(),from=c.at(-1)!,kind=path.slice(12);let made:outline.Segment|undefined;
       if(kind==='bezierTo'||kind==='quadraticTo')made=outline.bezier([from,...args.slice(0,kind==='bezierTo'?3:2).map(p=>vector(p,2))]);
@@ -619,7 +689,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
      // extrusion; an axial one (x radial from the helix start point, y along the axis) is written as the
      // swept polyhedron, in pieces within the polyhedron limits.
      case 'Sketch.sweep':{const o=optionsOf(args[1],['spine','section','bendRadius','transitionMode','frenet','faceLabels'],'sweep'),helix=Array.isArray(args[0])?helices.get(args[0]):undefined;
-      if(o.spine!=='helix'||!helix)return pipe(self,args[0],o);
+      if(o.spine!=='helix'||!helix)return alongRail(self,args[0],o);
       const section=o.section===undefined?'axial':String(o.section),height=helix.pitch*helix.turns,deg=helix.start*180/Math.PI;
       if(section==='transverse')return shape(`axisRotate([0, 0, 1], ${fmt(deg)}, extrudeProfile(${fmt(height)}, ${profile(self)}, ${fmt(360*helix.turns)}, ${Math.min(4096,Math.max(1,Math.ceil(helix.turns*360)))}))`);
       if(section!=='axial')fail(t('Expected a kernelCAD sweep section of axial or transverse'));
@@ -637,19 +707,34 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
       if(self.circle){if(self.circle.r+d<=0)fail(t('The kernelCAD offset leaves nothing of the profile'));const c={...self.circle,r:self.circle.r+d};return new Sketch([circleContour(c.cx,c.cy,c.r,KCAD_IMPORT_LIMITS.defaultSegments)],c);}
       return new Sketch([],undefined,`offset2d(${fmt(d)}, ${corners==='round'?1:0}, ${KCAD_IMPORT_LIMITS.defaultSegments}, ${profile(self)})`);}
      case 'Sketch.union':case 'Sketch.subtract':case 'Sketch.intersect':{const others=args.flat();if(!others.length||!others.every(s=>s instanceof Sketch))return unsupported(`${path.slice(7)} of something other than sketches`);
-      return new Sketch([],undefined,`${path.slice(7)}2d(${[self,...others as Sketch[]].map(profile).join(', ')})`);}
-     case 'Sketch.revolve':{const o=optionsOf(args[0],['angleDeg','symmetric','faceLabels'],'revolve'),angle=o.angleDeg===undefined?360:number(o.angleDeg),body=`revolve(${profile(self)}, ${fmt(angle)}, ${KCAD_IMPORT_LIMITS.defaultSegments})`;return shape(o.symmetric===true&&angle!==360?`axisRotate([0, 0, 1], ${fmt(-angle/2)}, ${body})`:body);}
-     case 'Sketch.loft':{const others=Array.isArray(args[0])?args[0]:[args[0]],o=optionsOf(args[1],['spacing','planes','ruled','startPoint','endPoint'],'loft'),spacing=o.spacing===undefined?10:number(o.spacing),sections=[self,...others];if(!sections.every(s=>s instanceof Sketch&&s.contours.length===1))return unsupported('loft sections');
+      const centred=(q:Sketch)=>q.circle&&Math.hypot(q.circle.cx,q.circle.cy)<1e-9?q.circle.r:0,[outer,inner]=[self,others[0] as Sketch].map(centred),ring=path==='Sketch.subtract'&&others.length===1&&inner>0&&outer>inner?{outer,inner}:undefined;
+      return new Sketch([],undefined,`${path.slice(7)}2d(${[self,...others as Sketch[]].map(profile).join(', ')})`,[],ring);}
+     case 'Sketch.revolve':{const o=optionsOf(args[0],['angleDeg','symmetric','axis','faceLabels'],'revolve'),angle=o.angleDeg===undefined?360:number(o.angleDeg),body=`revolve(${profile(self)}, ${fmt(angle)}, ${KCAD_IMPORT_LIMITS.defaultSegments})`;
+      if(o.axis!==undefined){
+       // A full turn about a line of the sketch plane: distances from it across, heights along it.
+       const line=optionsOf(o.axis,['through','direction'],'revolve axis'),[px,py]=vector(line.through??[0,0],2),d=vector(line.direction,2),l=Math.hypot(d[0],d[1]);if(angle!==360||l<1e-12)return unsupported('part turn about a given axis');
+       const [a,b]=[d[0]/l,d[1]/l];if(self.expression||!self.contours.length)return unsupported('revolve of a combined profile about a given axis');
+       const side=self.contours.flat().map(([x,y])=>(x-px)*b-(y-py)*a),sign=Math.min(...side)<-1e-9?-1:1;if(sign<0&&Math.max(...side)>1e-9)return unsupported('revolve of a profile that crosses its axis');
+       // Columns: across the axis in the sketch plane, out of it, along the axis; then the point on the axis.
+       return shape(`affine([${[sign*b,0,a,px,-sign*a,0,b,py,0,-sign,0,0].map(fmt).join(', ')}], revolve(affine2d(${[sign*b,-sign*a,-sign*(px*b-py*a),a,b,-(px*a+py*b)].map(fmt).join(', ')}, ${profile(self)}), 360, ${KCAD_IMPORT_LIMITS.defaultSegments}))`);
+      }return shape(o.symmetric===true&&angle!==360?`axisRotate([0, 0, 1], ${fmt(-angle/2)}, ${body})`:body);}
+     case 'Sketch.loft':{const others=Array.isArray(args[0])?args[0]:[args[0]],o=optionsOf(args[1],['spacing','planes','ruled','startPoint','endPoint','twistCenter'],'loft'),spacing=o.spacing===undefined?10:number(o.spacing),sections=[self,...others];
+      // Two rings: the loft of their outsides less the loft of their insides, both cones.
+      if(sections.length===2&&o.planes===undefined&&o.startPoint===undefined&&o.endPoint===undefined&&sections.every(s=>s instanceof Sketch&&s.ring)){const [a,b]=(sections as Sketch[]).map(s=>s.ring!),cone=(p:number,q:number)=>`frustum(${fmt(p)}, ${fmt(q)}, ${fmt(spacing)})`;return shape(`move([0, 0, ${fmt(spacing/2)}], subtract(${cone(a.outer,b.outer)}, ${cone(a.inner,b.inner)}))`);}
+      if(!sections.every(s=>s instanceof Sketch&&s.contours.length===1))return unsupported('loft sections');
       // Planes: all XY, all YZ or all XZ, one per section (or one per added section, with the base at the origin).
       // A section on plane P at origin o is o + u·xDir + v·yDir (XY: X, Y; YZ: Y, Z; XZ: X, Z). The loft is
       // written in a frame whose Z is the planes' normal and turned into place: (a, b, c) is
       // (Y, Z, X) for YZ and (X, Z, -Y) for XZ.
-      let kind='XY',origins=sections.map((_,i)=>[0,0,i*spacing]);if(o.planes!==undefined){const planes=list(o.planes).map(p=>{if(!plain(p)||!['XY','YZ','XZ'].includes(p.plane as string)||Object.keys(p).some(k=>!['plane','origin'].includes(k)))return unsupported('loft plane options');return {plane:p.plane as string,origin:p.origin===undefined?[0,0,0]:vector(p.origin)};});
+      let turns=sections.map(()=>0);const about=o.twistCenter===undefined?[0,0]:vector(o.twistCenter,2),turned=([x,y]:number[],degrees:number)=>{if(!degrees)return [x,y];const a=degrees*Math.PI/180,c=Math.cos(a),s=Math.sin(a),u=x-about[0],v=y-about[1];return [about[0]+u*c-v*s,about[1]+u*s+v*c];};
+      let kind='XY',origins=sections.map((_,i)=>[0,0,i*spacing]);if(o.planes!==undefined){const planes=list(o.planes).map(p=>{if(!plain(p)||!['XY','YZ','XZ'].includes(p.plane as string)||Object.keys(p).some(k=>!['plane','origin','rotationDeg'].includes(k)))return unsupported('loft plane options');return {plane:p.plane as string,origin:p.origin===undefined?[0,0,0]:vector(p.origin),turn:p.rotationDeg===undefined?0:number(p.rotationDeg)};});
+       // A section may be turned in its own plane, about the sketch origin or a given point of it.
+       if(planes.length===sections.length)turns=planes.map(p=>p.turn);else if(planes.length===sections.length-1)turns=[0,...planes.map(p=>p.turn)];
        if(new Set(planes.map(p=>p.plane)).size>1)return unsupported('loft through planes of different orientations');kind=planes[0]?.plane??'XY';
        if(planes.length===sections.length)origins=planes.map(p=>p.origin);else if(planes.length===sections.length-1)origins=[[0,0,0],...planes.map(p=>p.origin)];else return unsupported('loft plane count');}
       const local=(u:number,v:number,[x,y,z]:number[])=>kind==='XY'?[u+x,v+y,z]:kind==='YZ'?[u+y,v+z,x]:[u+x,v+z,-y];
       const place=(body:string)=>kind==='XY'?body:kind==='YZ'?`axisRotate([1, 1, 1], 120, ${body})`:`axisRotate([1, 0, 0], 90, ${body})`;
-      let rings=(sections as Sketch[]).map((s,i)=>s.contours[0].map(p=>local(p[0],p[1],origins[i])));
+      let rings=(sections as Sketch[]).map((s,i)=>s.contours[0].map(p=>{const [x,y]=turned(p,turns[i]);return local(x,y,origins[i]);}));
       // Curved outlines: the source's loft pairs whole edges (an arc with the side it meets), not our points on
       // them. With as many edges in every section they are paired here, each pair divided alike.
       const starts=(sections as Sketch[]).map(s=>edgeStarts.get(s.contours[0]));

@@ -59,6 +59,21 @@ describe('inspection judges welded topology (CAD-02)', () => {
   });
 });
 
+describe('contacts that stand slanted in space', () => {
+  const turned = (parts: string) => evaluate(`return axisRotate([1, 2, 3], 37, union(${parts}));`)[0];
+  const each = (parts: string[]) => evaluate(`return union(${parts.map(p => `axisRotate([1, 2, 3], 37, ${p})`).join(', ')});`)[0];
+  it('joins parts that touch in a face', () => {
+    const body = each(['box(30, 2, 4)', 'move([16, 0, 0], box(2, 20, 4))', 'move([16, 12, 0], box(8, 4, 4))']);
+    expect(inspectBodies([body])[0].topology.watertight).toBe(true); expect(body.volume / (240 + 160 + 128)).toBeCloseTo(1, 4);
+  });
+  it('never bridges parts that touch along an edge or in a point', () => {
+    for (const at of ['2, 2, 0', '2, 2, 2']) {
+      const body = each(['box(2, 2, 2)', `move([${at}], box(2, 2, 2))`]), plain = turned(`box(2, 2, 2), move([${at}], box(2, 2, 2))`);
+      expect(body.volume).toBeCloseTo(16, 9); expect(plain.volume).toBeCloseTo(16, 9);
+    }
+  });
+});
+
 describe('printability summary lists unsupported regions first (CAD-05)', () => {
   it('names a small unsupported pocket behind many larger bridged holes', () => {
     // Twelve horizontal through-holes (bridged, 94 mm² each) and one underside hex nut pocket

@@ -123,7 +123,8 @@ describe('kernelCAD .kcad converter',()=>{
   expect(volume("return path().moveTo(8, -0.5).lineTo(12, -0.5).lineTo(12, 0.5).lineTo(8, 0.5).close().sweep(helix({ radius: 10, pitch: 6, turns: 2 }), { spine: 'helix', section: 'transverse' });")/48).toBeCloseTo(1,1);
   // Axial: a 4 × 1 section 10 mm from the axis swept three turns: Pappus, 2π·10·4·3 (faceted at 24 per turn).
   expect(volume(`return ${rect}.sweep(helix({ radius: 10, pitch: 5, turns: 3 }), { spine: 'helix' });`)/(2*Math.PI*10*4*3)).toBeCloseTo(1,1);
-  expect(()=>importKernelCAD(mit+`return ${rect}.sweep([[0, 0, 0], [0, 0, 10]]);`)).toThrow(/sweep along a rail other than an exact helix/);
+  expect(volume(`return ${rect}.sweep([[0, 0, 0], [0, 0, 10]]);`)).toBeCloseTo(40,6);
+  expect(()=>importKernelCAD(mit+`return ${rect}.sweep([[0, 0, 0], [0, 0, 10]], { spine: 'other' });`)).toThrow(/sweep along a rail other than an exact helix/);
   // A lathed ring whose sections turn back down (heights 0, 10, 0): written as its polyhedron.
   const sq=(r:number)=>`path().moveTo(${r}, ${r}).lineTo(${-r}, ${r}).lineTo(${-r}, ${-r}).lineTo(${r}, ${-r}).close()`;
   const ring=importKernelCAD(mit+`return ${sq(10)}.loft([${sq(10)}, ${sq(5)}], { ruled: true, planes: [{ plane: 'XY', origin: [0, 0, 0] }, { plane: 'XY', origin: [0, 0, 10] }, { plane: 'XY', origin: [0, 0, 0] }] });`);

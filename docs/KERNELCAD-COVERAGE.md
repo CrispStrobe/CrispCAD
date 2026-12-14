@@ -1,7 +1,8 @@
 # What CrispCAD can do with kernelCAD scripts, and what it cannot
 
-Measured on 2026-12-14 against the 717 example and test scripts in the kernel lab: 398 convert (220 before
-that day's work), 92 of them with fillets, chamfers, shells or drafts. The lab's catalog of 2,402 models converts completely.
+Measured on 2026-12-14 against the 717 example and test scripts in the kernel lab: 435 convert (220 before
+that day's work), 107 of them with fillets, chamfers, shells or drafts. A script counts when at least one of its parts converts;
+parts that do not are named with the reason. The lab's catalog of 2,402 models converts completely.
 The script API changes often; run the survey again before relying on the numbers.
 
 ## Converted
@@ -11,9 +12,9 @@ The script API changes often; run the survey again before relying on the numbers
 | Solids | box, cylinder, sphere, torus, the `extrude…` and `prism…` helpers, rib, spurGear |
 | Booleans | union, subtract, intersect, split (one side), splitByPlane |
 | Placement | translate, rotate, alongAxis, scale, reflect, mirror about any plane, recenter, seatOnFloor, linear, grid and circular patterns |
-| Paths | lines, all arc forms, tangent arcs, Bézier, ellipses, circles, slots; text (in CrispCAD's font) |
-| Sketches | move, turn, scale, reflect, offset, booleans; extrude (taper, twist, symmetric), revolve, ruled and smooth loft |
-| Sweeps | exact helix; round pipes along straight legs, mitred or with bends |
+| Paths | lines, all arc forms, tangent arcs, Bézier, splines through points (with or without end directions), smooth splines, control-point curves, ellipses, circles, slots; text (in CrispCAD's font) |
+| Sketches | move, turn, scale, reflect, offset, booleans; extrude (taper, twist, symmetric), revolve (also about a line of the sketch), ruled and smooth loft (sections turned in their planes; rings) |
+| Sweeps | exact helix; springs; any outline along straight legs, mitred, rounded or with bends; tubes |
 | Fillet, chamfer, shell, draft | computed by the exact kernel and kept as editable features between code bodies; edges chosen by nothing (all sharp ones), direction, position, box, convex/concave, curve type, named side, or a face by normal, height, area, surface or extreme; groups with different radii; moves, turns, scales, mirrors and copies afterwards |
 | Labels and queries | `faceLabels`, named outline segments, what holes and cutouts call their parts (`'bolt.wall'`, `'hole1.entry-rim'`, `'floor'`, also as `@kc[…]`), a box's `corner` and `top-perimeter` edges; `q`/`kc.q` by label, `createdBy`, `derivedFrom`, `closestTo`, `containsPoint`, type and set operations; `selectEdges` on the same shape |
 | Features on faces | hole, holes, threadedHole (bore only), counterbore, countersink, drill point, cutout, pad; on box and cylinder sides directly, on any other solid where the exact kernel finds one face for the choice: u, v from its middle, a point, or an angle and height on a round face; through, to a depth or up to a face |
@@ -33,7 +34,8 @@ Display and checking settings (finish, dfmSpec, camera, environment, animation) 
 | joints, mates with a pose, kinematics | about 95 | parts keep their modelled placement; a part placed by `connect` is refused. CrispCAD has its own mates and mechanisms |
 | tubes, surfaces, signed distance fields | about 20 | no counterpart in CAD Script (NURBS surfaces: none in CrispCAD) |
 | sheet metal: bends at a face, bends that cross, `flattenPattern()` in a script | none seen | `sheetmetal flat` unfolds the converted part |
-| splines, other sections along a rail | about 20 | kernelCAD's spline and orientation rules are not reproduced yet |
+| smooth rails, rails that do not start at the origin, outlines with holes led sideways, springs whose coils touch | few | kernelCAD moves or even reverses the body where a rail starts elsewhere; its rule for smooth rails is not reproduced |
+| very large bodies | 2 | one body's source may hold 32 KiB. The hatchback loses its body, glass and tail lamps this way; they are named |
 | modelled threads | 3 | the bore is drilled; threaded rods and screws exist as CrispCAD standard parts |
 
 ## Checked against kernelCAD itself
@@ -56,6 +58,12 @@ compared part by part in volume and bounding box: the 283 without exact features
 - Sheet metal (2026-12-14, lab c8bface2): 15 bent scripts and 9 of our own with chained bends on both axes. Volumes agree within
   1e-12, boxes and flat sizes within 1e-12 mm, and kernelCAD's flat area where nothing is round. One blank with rounded corners differs
   by 0.015 % because arcs become short sides. kernelCAD's `bend()` leaves the flat blank as it is, as our `bend` does.
+- Splines, sweeps, springs and turned lofts (21 scripts): 13 agree within 1e-4 in volume. Control points of splines are the ones OpenCASCADE
+  computes (within 1e-7 mm). Further off: the instrument lid (5.0e-4, an older faceted window), the spring (4.4e-4), the wing
+  (2.8e-4), two spectacle frames (1.5e-4 and 1.6e-4), the twisted blade (1.7e-4; its box by 0.1 mm at the sharp trailing edge).
+  The rocket engine is 0.15 % off in total, from arcs that become straight sides; the hatchback converts in part.
+- Where kernelCAD's own numbers are wrong: its volumes of bodies with spline faces (up to 20 % for the wing), so these were compared with
+  its fine mesh instead; its box of the twisted vase ends 1 mm above the vase.
 - Remaining differences: text uses CrispCAD's font. Arcs in paths become short straight sides (48 or 32 per turn), so
   a long shallow arc loses up to a few tenths of a millimetre (1 % of the volume in the worst script, a computer mouse).
   kernelCAD's own box is sometimes too large for turned or smoothly lofted parts and slightly too small for spheres.

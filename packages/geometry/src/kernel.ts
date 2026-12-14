@@ -148,6 +148,7 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
   // Manifold keeps them as separate shells; Float32 export then stacks their coincident faces into
   // non-manifold edges. Snapping each part to the Float32 grid the export uses makes the faces
   // exactly coincident, and Manifold's union merges them. Normal evaluation never snaps.
+  const sameVolume=(a:Manifold,b:Manifold)=>Math.abs(a.volume()-b.volume())<=1e-4*Math.abs(b.volume());
   const weldTouching=(solid:Manifold):Manifold=>{
     if(!exactCylinderOrigins||solid.isEmpty())return solid;
     const parts=solid.decompose();parts.forEach(keep);
@@ -155,9 +156,36 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
     const snapped=parts.map(part=>keep(new module.Manifold(part.getMesh())));
     if(snapped.some(part=>part.status()!=='NoError'))return solid;
     const merged=keep(module.Manifold.union(snapped));
-    return merged.status()==='NoError'&&merged.decompose().map(keep).length<parts.length?merged:solid;
+    // Snapping can also open a slanted contact and lose a part of the body: the volume has to stay.
+    return merged.status()==='NoError'&&sameVolume(merged,solid)&&merged.decompose().map(keep).length<parts.length?merged:solid;
   };
-  const unionAll=(inputs:Manifold[]):Manifold=>weldTouching(keep(module.Manifold.union(inputs)));
+  // The same miss on faces that stand slanted in space (two legs of a rail cut at the plane between them): no grid
+  // holds such a plane, so snapping does not help. There the parts are enlarged about their middles by some
+  // millionths, so that they overlap where they touched. Only a closed result of the same volume is taken.
+  const defects=(solid:Manifold,collapsed=true):number=>{const m=solid.getMesh(),positions=new Float32Array(m.numVert*3);for(let i=0;i<m.numVert;i++)for(let j=0;j<3;j++)positions[i*3+j]=m.vertProperties[i*m.numProp+j];const check=checkMeshTopology(weldMesh({positions,indices:m.triVerts}));return check.openEdges+check.nonManifoldEdges+(collapsed?check.degenerateTriangles:0);};
+  const larger=(part:Manifold,more:number):Manifold=>{if(part.isEmpty())return part;const {min,max}=part.boundingBox(),c=min.map((v,k)=>(v+max[k])/2*-more) as [number,number,number];return keep(keep(part.scale(1+more)).translate(c));};
+  // Parts that meet only along an edge or in a point are no solid body: that has to show, not be bridged. What two
+  // enlarged parts share grows with the enlargement where they touch in a face, with its square at an edge.
+  const meetInFaces=(inputs:Manifold[]):boolean=>{
+    const solids=inputs.filter(part=>!part.isEmpty()),one=solids.map(part=>larger(part,1e-5)),two=solids.map(part=>larger(part,2e-5)),boxes=two.map(part=>part.boundingBox());
+    for(let i=0;i<solids.length;i++)for(let j=0;j<i;j++){
+      if([0,1,2].some(k=>boxes[i].min[k]>boxes[j].max[k]||boxes[j].min[k]>boxes[i].max[k]))continue;
+      const shared=keep(module.Manifold.intersection([two[i],two[j]])).volume();
+      if(shared>0&&shared>3*keep(module.Manifold.intersection([one[i],one[j]])).volume())return false;
+    }
+    return true;
+  };
+  const unionAll=(inputs:Manifold[]):Manifold=>{
+    // (Triangles that merely became lines are dropped at the end, without moving anything: withoutCollapsedTriangles.)
+    const plain=keep(module.Manifold.union(inputs)),solid=weldTouching(plain);
+    if(!exactCylinderOrigins||inputs.length<2||solid.isEmpty()||inputs.length>256||solid.numTri()>50000||!defects(solid,false)||!meetInFaces(inputs))return solid;
+    for(const [least,spread] of [[2e-6,0],[4e-6,0],[8e-6,0],[4e-6,.5],[8e-6,.5],[4e-6,1.7],[16e-6,.5],[16e-6,1.7],[32e-6,.5],[32e-6,0]]){
+      const result=keep(module.Manifold.union(inputs.map((part,i)=>larger(part,least*(1+spread*(i%3))))));
+      // Points that the overlap leaves closer together than the export's grid are joined.
+      for(const clean of [result,keep(result.simplify(1e-5)),keep(result.simplify(5e-5))])if(clean.status()==='NoError'&&sameVolume(clean,plain)&&!defects(clean))return clean;
+    }
+    return solid;
+  };
   const codeCache=new WeakMap<CodeShape,Manifold>();
   const buildCode=(shape:CodeShape):Manifold=>{
     const previous=codeCache.get(shape);if(previous)return previous;let solid:Manifold;

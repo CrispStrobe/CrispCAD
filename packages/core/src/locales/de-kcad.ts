@@ -5,6 +5,8 @@ export const messages: Record<string,string> = {
   "Expected a finite kernelCAD number": "Eine endliche kernelCAD-Zahl wurde erwartet",
   "Expected a kernelCAD torus with a positive tube inside its ring": "Ein kernelCAD-Torus mit positivem Rohr innerhalb des Rings wurde erwartet",
   "Expected a kernelCAD vector with {0} components": "Ein kernelCAD-Vektor mit {0} Komponenten wurde erwartet",
+  "Expected a kernelCAD spring with positive sizes and a wire thinner than its coil": "Eine kernelCAD-Feder braucht positive Maße und einen Draht, der dünner ist als die Windung",
+  "A kernelCAD spline must start where the path is": "Ein kernelCAD-Spline muss dort beginnen, wo der Pfad steht",
   "Expected a positive kernelCAD extrusion depth": "Eine positive kernelCAD-Extrusionstiefe wurde erwartet",
   "Expected a positive kernelCAD sphere radius": "Ein positiver kernelCAD-Kugelradius wurde erwartet",
   "Expected kernelCAD solid geometry": "kernelCAD-Volumengeometrie wurde erwartet",

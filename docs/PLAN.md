@@ -98,7 +98,7 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 |---|---|---|
 | 1 | P1 BrickWright: #2789, then #2786 with a newer pin | #2789 in CI, #2786 on hold |
 | 2 | P12.0 shared tool base in the editor | in work |
-| 3 | P9 labelled faces and queries, then splines | first part done (fc311ac), splines in work |
+| 3 | P9 labelled faces and queries, then splines | done 2026-12-14 |
 | 4 | P12a sheet metal, basics | by command, MCP, CLI and converter done 2026-12-14 (document version 61); the interface is next |
 | 5 | P12b surfaces, basics | approved |
 | 6 | P12c sheet metal, complete | approved |
@@ -235,13 +235,15 @@ CONVERGENCE's audit section first, then close it with the pattern used there: on
 a tool in the GUI. **Done when** both have a scoped entry, and the ones the owner picks are closed.
 
 **P9. kernelCAD converter: features the catalog doesn't use.**
-Fillets, chamfers, shells, drafts, labels and queries convert since 2026-12-14; 398 of 717 lab scripts do ([coverage](KERNELCAD-COVERAGE.md)). Script counts
+Fillets, chamfers, shells, drafts, labels, queries, splines, sweeps and bent sheet metal convert since 2026-12-14; 435 of 717 lab scripts do ([coverage](KERNELCAD-COVERAGE.md)). Script counts
 below overlap. Every newly converting script is compared with kernelCAD itself in volume and box; what cannot be found with
 certainty is refused by name.
 - **a. Labelled faces and queries: done 2026-12-14** (64 scripts). `'wall'`, `'rim'`, `'hole1.wall'`, `q`, `selectEdges`; holes on other solids;
   chamfers with two legs; outward and closed shells; edges at an earlier fillet (exact features name the faces they make,
   document version 60). A query is answered once and stored as names. Tests: `tests/kcad-labels.test.ts`.
-- **b. Splines and changing sections along a rail** (next, about 20).
+- **b. Splines and sections along a rail: done 2026-12-14** (21 scripts). Splines have OpenCASCADE's control points; outlines follow straight rails with
+  kernelCAD's turn and place, mitred, rounded or bent; springs, tubes, turned loft sections, lathe axes. Refused: smooth rails, rails that start
+  away from the origin. Tests: `tests/kcad-curves.test.ts`.
 - **c. Assemblies** (about 95, not started, L): `connect`, joints and poses. First slice: place parts by `connect` in their zero pose; then map
   joints to our mates and mechanisms. **Done when** placements match the lab within 1e-6 mm.
 - **d. Smaller:** long shallow arcs (finer sampling; two scripts are refused because their rounded corner turns into narrow flat faces), smooth lofts with point ends or sections out of order, axial helix sweeps of
@@ -348,6 +350,9 @@ fillets, shells and tolerances. It also carries its own kernel patches (time lim
 1. Turn the cases from both changelogs into tests against our 0.1.14, to learn which ones affect us: mirrored unions, crossing equal
    cylinders, inward shells, a moved torus, three-sided fillet corners, shells that are not solids, stitched solids with zero volume.
 2. If some do: move the submodule, rebase the patches, release a new `@crispcad/exact-kernel`.
+   Found in 0.1.14 while converting kernelCAD scripts: a pipe elbow made of two cylinders and a ball of the same radius, joined to a body
+   with a flange, comes out 10 % too small **and counts as valid** (two solids; the mesh kernel has it right), so a STEP file of such
+   a body would be wrong; a half outline that touches its axis fails to revolve by less than a full turn.
 3. Compare saved documents before and after: face names, volumes, STEP. Face order and seams may move.
 **Done when** the cases pass, no old document loses a reference without a report, and the package keeps its limits.
 

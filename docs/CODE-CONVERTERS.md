@@ -881,5 +881,5 @@ solid bodies with Manifold. Against the lab's native OpenCASCADE volumes (lab `5
 1.0 % (2,399 within 1 %, 1,877 within 0.1 %, 1,027 within 1e-6); the largest differences are
 spheres faceted at 48 segments. Nothing in the catalog is left that CAD Script cannot express; what
 the converter still refuses is outside the catalog: exact-B-rep operations (fillet, chamfer,
-shell), sweeps along rails other than an exact Z helix, smooth lofts with point ends or unordered
+shell), sweeps along smooth rails, smooth lofts with point ends or unordered
 sections, and axial helix sweeps of profiles with holes.
