@@ -91,8 +91,8 @@ export function createFaceOverlay(scene:THREE.Scene,bodies:readonly PickableFace
  const materials=colours.map(color=>new THREE.MeshBasicMaterial({color,transparent:true,opacity:.85,side:THREE.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
  const clear=()=>{for(const child of [...group.children]){group.remove(child);(child as THREE.Mesh).geometry.dispose();}};
  return {
-  /** Draw `picks` (in order: first, second). */
-  paint(picks:readonly {body:string;face:number}[],opacity=.85){
+  /** Draw `picks`, each in the colour of its `tone`, else of its place in the list. */
+  paint(picks:readonly {body:string;face:number;tone?:number}[],opacity=.85){
    for(const material of materials)material.opacity=opacity;
    clear();
    picks.forEach((pick,order)=>{
@@ -100,7 +100,7 @@ export function createFaceOverlay(scene:THREE.Scene,bodies:readonly PickableFace
     const indices:number[]=[];
     for(let k=0;k<source.face.length;k++)if(source.face[k]===pick.face)indices.push(source.indices[3*k],source.indices[3*k+1],source.indices[3*k+2]);
     const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.BufferAttribute(source.positions,3));geometry.setIndex(indices);
-    const mesh=new THREE.Mesh(geometry,materials[Math.min(order,materials.length-1)]);mesh.renderOrder=3;group.add(mesh);
+    const mesh=new THREE.Mesh(geometry,materials[Math.min(pick.tone??order,materials.length-1)]);mesh.renderOrder=3;group.add(mesh);
    });
   },
   dispose(){clear();scene.remove(group);for(const m of materials)m.dispose();},

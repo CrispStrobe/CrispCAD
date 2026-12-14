@@ -22,6 +22,8 @@ test('pull the arrow to round two edges; the preview gives way to the exact resu
  const box=(await arrow.boundingBox())!,number=(await page.locator('.tool-handle-number').boundingBox())!;
  expect(Math.min(box.width,box.height)).toBeGreaterThanOrEqual(44);
  expect(number.x>=box.x+box.width||number.x+number.width<=box.x||number.y>=box.y+box.height||number.y+number.height<=box.y).toBe(true);
+ // Undo and Redo can be reached while the tool runs, however narrow the window is.
+ for(const name of ['Undo','Redo'])expect(await page.getByRole('button',{name,exact:true}).evaluate(button=>{const box=button.getBoundingClientRect(),top=(button.getRootNode() as ShadowRoot).elementFromPoint(box.left+box.width/2,box.top+box.height/2);return !!top&&button.contains(top);})).toBe(true);
  const before=Number(await arrow.getAttribute('aria-valuenow')),start={x:box.x+box.width/2,y:box.y+box.height/2},view=(await m.canvas.boundingBox())!,c=await m.centre();
  const far=Math.hypot(view.x+c.x-start.x,view.y+c.y-start.y),to={x:start.x+(view.x+c.x-start.x)/far*70,y:start.y+(view.y+c.y-start.y)/far*70};
  await m.drag(start,to,async()=>{
@@ -50,6 +52,8 @@ test('a size that does not fit is marked and the largest that fits is offered',a
  await m.canvas.focus();await page.keyboard.type('90');await page.keyboard.press('Enter');
  await expect(panel.getByRole('alert')).toContainText('A width of 90 mm does not fit at these edges.',{timeout:60_000});
  expect(await m.canvas.getAttribute('data-camera-position')).toBe(camera);
+ // No preview of what cannot be: the last result that fitted is back.
+ await expect(m.canvas).not.toHaveAttribute('data-tool-preview',/.*/);
  await expect(panel.getByRole('button',{name:'Apply'})).toBeDisabled();
  const fix=panel.getByRole('button',{name:/^Largest that fits: [\d.]+ mm$/});await expect(fix).toBeVisible({timeout:60_000});
  const largest=Number(/([\d.]+) mm/.exec((await fix.textContent())!)![1]);expect(largest).toBeGreaterThan(17);
@@ -98,6 +102,24 @@ test('tap a rounding to change it, keep the settings of a two-width bevel, and r
  await m.press(panel.getByRole('button',{name:'Remove'}));await expect(panel).toBeHidden({timeout:60_000});await ready(page);
  expect(await m.volume('Block')).toBeCloseTo(24000,6);
  await m.press(undo(page));await ready(page);expect(await m.volume('Chamfer of Block')).toBeCloseTo(24000-cut,3);
+});
+
+test('take a single edge off a finished rounding by tapping it there',async({page},info)=>{
+ test.setTimeout(400_000);
+ await openModel(page,session=>{addBlock(session,[40,30,20]);});
+ const m=modelling(page,info);await m.tapAt(await m.centre());
+ await m.run('fillet 3 "Block" --face +z',/Exact fillet/);await ready(page);
+ await m.press(page.getByRole('button',{name:'Orthographic view',exact:true}));
+ await page.getByRole('combobox',{name:'View direction'}).selectOption('top');await m.goInside();
+ const sides=(await m.edges()).map(edge=>edge.x),left=Math.min(...sides),right=Math.max(...sides);
+ await m.tapAt({x:left+(right-left)*.035,y:(await m.centre()).y});
+ const panel=panelOf(page,'Round edges');await exact(panel);await expect(panel).toContainText('Edges of: Top');
+ await m.press(panel.getByRole('button',{name:'Take off this edge · 3 stay'}));
+ await expect(panel).toContainText('3 edges');await exact(panel);
+ await m.press(panel.getByRole('button',{name:'Apply'}));await expect(panel).toBeHidden({timeout:60_000});await ready(page);
+ const listed=await m.run('edges "Fillet of Block"',/edges/);
+ // The short left side is sharp again: a straight edge of the block's full depth less the two rounds beside it.
+ expect(listed).toMatch(/line · 30 mm/);expect(await m.volume('Fillet of Block')).toBeGreaterThan(24000-(1-Math.PI/4)*9*110-1);
 });
 
 test('the tools work in an embedded editor, in a sheet at the bottom, and leave the editor beside it alone',async({page},info)=>{

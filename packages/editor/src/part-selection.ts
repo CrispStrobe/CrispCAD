@@ -40,7 +40,7 @@ export interface PartPickOptions {
 export interface PartPickView {
  /** `failed` marks the chosen edges as the place of an error; `focus` is the one a list points at;
   * `quiet` shows the chosen edges only, thinly, over a finished result and `seeThrough` keeps a preview under a face visible. */
- setPicked(picked:{edges:readonly number[];faces:readonly number[];failed?:boolean;focus?:number;quiet?:boolean;seeThrough?:boolean}):void;
+ setPicked(picked:{edges:readonly number[];faces:readonly number[];failed?:boolean;focus?:number;quiet?:boolean;seeThrough?:boolean;/** Further faces in another of `faceColours`. */marked?:readonly {face:number;tone:number}[]}):void;
  hit(tap:PartTap):PartHit;
  end():void;
 }
@@ -72,7 +72,7 @@ export interface PartSelectionOptions {
  /** Whether the editor can go into a body now (nothing else is being done in the view). */
  available():boolean;
  /** A face without a name was tapped (a round, an inner wall): open what made it. Returns whether it was found, or why it cannot be opened. */
- change(body:string,point:Vec3,maker?:string):boolean|string;
+ change(body:string,point:Vec3,made?:{readonly feature:string;readonly face:string}):boolean|string;
  /** Going into a body or back out of it. */
  changed?():void;
 }
@@ -134,7 +134,7 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
   const at=inside;if(!at?.parts)return;
   at.note='';
   const maker=hit.face!==undefined&&hit.point?makerOf(at.parts,hit.face):undefined;
-  if(maker&&hit.point&&options.change(at.body,hit.point,maker)===true){leave(false);return;}
+  if(maker&&hit.point&&options.change(at.body,hit.point,{feature:maker,face:at.parts.faces[hit.face!].name})===true){leave(false);return;}
   if(hit.edge!==undefined){at.faces=[];toggle(at.edges,hit.edge);}
   else if(hit.face!==undefined&&hit.face>=0){at.edges=[];toggle(at.faces,hit.face);}
   else if(hit.face!==undefined){

@@ -9,6 +9,9 @@ import {fineNumberKeys,precisionTracker} from './precision.js';
 import {roundStep} from './tool-preview.js';
 import type {HandleSpot} from './tool-preview.js';
 
+/** "3 mm", "3°". */
+export const withUnit=(value:number,unit:string)=>unit==='°'?`${value}°`:`${value} ${unit}`;
+
 /** What the handle needs of the view (CSS px from the view's top left). */
 export interface HandleView {
  /** Screen position of a world point, undefined outside the view's depth range. */
@@ -35,11 +38,12 @@ export interface ToolHandleOptions {
  cancelled(value:number):void;
  /** Text typed into the number; throws when it is no value. */
  type(text:string):void;
- /** Space the handle keeps clear of at the view's edges. */
- inset?():{left:number;top:number;right:number;bottom:number};
+ /** Space the handle keeps clear of at the view's edges, and boxes in the view it must not cover. */
+ inset?():{left:number;top:number;right:number;bottom:number;boxes?:readonly {left:number;top:number;right:number;bottom:number}[]};
 }
 /** Distance (px) of the arrow from its point and of the number from the arrow; the arrow's size. */
 const ARROW_PX=54,GAP_PX=8,TARGET_PX=44;
+const MAX_DEGREES_PER_PX=.4;
 
 export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
  const {view}=options,ns='http://www.w3.org/2000/svg';
@@ -54,7 +58,9 @@ export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
  let held:{id:number;x:number;y:number;from:number;before:number;axis:readonly [number,number];scale:number;value:number;precision:ReturnType<typeof precisionTracker>}|undefined;
  let current:HandleSpot|undefined,axis:readonly [number,number]=[0,1];
  const editing=()=>(layer.getRootNode() as Document|ShadowRoot).activeElement===input;
- const tidy=(value:number)=>Number(value.toFixed(4));
+ /** How much the value changes per pixel pulled: as the model moves, but for angles never too fast for a finger. */
+ const gain=(spot:HandleSpot)=>{const own=view.scaleAt(spot.at)*(spot.perMm??1);return spot.perMm===undefined?own:Math.min(own,MAX_DEGREES_PER_PX);};
+ const tidy=(value:number)=>Number(value.toFixed(4))+0;
  /** On the screen: where the point is and which way the arrow pulls. Seen end-on it pulls downwards. */
  function screen(spot:HandleSpot):{at:readonly [number,number];axis:readonly [number,number]}|undefined{
   const at=view.project(spot.at);if(!at)return undefined;
@@ -77,19 +83,29 @@ export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
   layer.hidden=!place;if(!place||!current)return;
   if(!held)axis=place.axis;
   const {width,height}=view.size,inset=options.inset?.()??{left:0,top:0,right:0,bottom:0},value=options.value();
-  const moved=(held?value:options.rest?.()??value)/view.scaleAt(current.at),half=TARGET_PX/2+4;
-  const clamp=(x:number,y:number):[number,number]=>[Math.max(inset.left+half,Math.min(width-inset.right-half,x)),Math.max(inset.top+half,Math.min(height-inset.bottom-half,y))];
+  const moved=(held?value:options.rest?.()??value)/gain(current),half=TARGET_PX/2+4;
+  const clamp=(x:number,y:number,halfW=half,halfH=half):[number,number]=>{
+   const at:[number,number]=[Math.max(inset.left+halfW,Math.min(width-inset.right-halfW,x)),Math.max(inset.top+halfH,Math.min(height-inset.bottom-halfH,y))];
+   // Out of a control's box sideways, towards the middle of the view.
+   for(const box of inset.boxes??[])if(at[0]+halfW>box.left&&at[0]-halfW<box.right&&at[1]+halfH>box.top&&at[1]-halfH<box.bottom)at[0]=(box.left+box.right)/2<width/2?box.right+halfW:box.left-halfW;
+   return at;
+  };
   const knobAt=clamp(place.at[0]+axis[0]*(moved-ARROW_PX),place.at[1]+axis[1]*(moved-ARROW_PX));
-  // Beyond the arrow, seen from the model; to the side where that would leave the view.
-  const wide=bubble.offsetWidth/2+TARGET_PX/2+GAP_PX,high=bubble.offsetHeight/2+TARGET_PX/2+GAP_PX,apart=Math.min(wide/Math.max(1e-6,Math.abs(axis[0])),high/Math.max(1e-6,Math.abs(axis[1])));
-  let numberAt=clamp(knobAt[0]-axis[0]*apart,knobAt[1]-axis[1]*apart);
-  if(Math.abs(numberAt[0]-knobAt[0])<wide-1&&Math.abs(numberAt[1]-knobAt[1])<high-1)numberAt=clamp(knobAt[0]+(knobAt[0]>width/2?-wide:wide),knobAt[1]);
+  // The number goes beyond the arrow, away from the model; where that has no room, to the side that covers least of
+  // what the tool works on: never back along the arrow unless nothing else is left.
+  const w=bubble.offsetWidth/2,h=bubble.offsetHeight/2,wide=w+TARGET_PX/2+GAP_PX,high=h+TARGET_PX/2+GAP_PX;
+  const ways=[[-axis[0],-axis[1]],[0,-1],[-1,0],[1,0],[0,1]].map(([x,y],order)=>({x,y,order,back:x*axis[0]+y*axis[1]})).sort((a,b)=>a.order===0?-1:b.order===0?1:a.back-b.back);
+  let numberAt:[number,number]=knobAt;
+  for(const {x,y} of ways){
+   const apart=Math.min(wide/Math.max(1e-6,Math.abs(x)),high/Math.max(1e-6,Math.abs(y))),wanted=[knobAt[0]+x*apart,knobAt[1]+y*apart],found=clamp(wanted[0],wanted[1],w+4,h+4);
+   numberAt=found;if(Math.abs(found[0]-knobAt[0])>=wide-1||Math.abs(found[1]-knobAt[1])>=high-1)break;
+  }
   knob.style.transform=`translate(${knobAt[0]-TARGET_PX/2}px,${knobAt[1]-TARGET_PX/2}px)`;
   (knob.firstElementChild as SVGElement).style.transform=`rotate(${Math.atan2(axis[1],axis[0])}rad)`;
   bubble.style.left=`${numberAt[0]}px`;bubble.style.top=`${numberAt[1]}px`;
   for(const [name,number] of [['x1',place.at[0]],['y1',place.at[1]],['x2',knobAt[0]],['y2',knobAt[1]]] as const)lead.setAttribute(name,String(number));
   dot.setAttribute('cx',String(place.at[0]));dot.setAttribute('cy',String(place.at[1]));
-  knob.setAttribute('aria-valuenow',String(tidy(value)));knob.setAttribute('aria-valuetext',`${tidy(value)} ${options.unit}`);
+  knob.setAttribute('aria-valuenow',String(tidy(value)));knob.setAttribute('aria-valuetext',withUnit(tidy(value),options.unit));
   if(!editing()){input.value=String(tidy(value));input.style.width=`${Math.max(1,input.value.length)+.6}ch`;}
  }
  const fine=(event:{shiftKey:boolean})=>view.fine||event.shiftKey;
@@ -97,7 +113,7 @@ export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
  knob.onpointerdown=event=>{
   if(event.button!==0||held||!current)return;event.preventDefault();event.stopPropagation();
   knob.focus({preventScroll:true});knob.setPointerCapture(event.pointerId);
-  held={id:event.pointerId,x:event.clientX,y:event.clientY,from:options.rest?.()??options.value(),before:options.value(),axis,scale:view.scaleAt(current.at),value:options.value(),precision:precisionTracker([0,0,0])};
+  held={id:event.pointerId,x:event.clientX,y:event.clientY,from:options.rest?.()??options.value(),before:options.value(),axis,scale:gain(current),value:options.value(),precision:precisionTracker([0,0,0])};
   layer.dataset.dragging='true';
  };
  knob.onpointermove=event=>{
@@ -118,7 +134,7 @@ export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
  knob.onpointercancel=()=>end(false);knob.onlostpointercapture=()=>end(false);
  /** One round step up or down, as the arrow keys do. */
  function nudge(direction:number,small=false){
-  const value=options.value(),step=small?.01:roundStep(value*.1,.1);
+  const value=options.value(),step=small?.01:roundStep(Math.abs(value)*.1,.1);
   options.drag(snap(Math.abs(value/step-Math.round(value/step))<1e-6?value+direction*step:direction>0?Math.ceil(value/step)*step:Math.floor(value/step)*step,step),true);update();
  }
  knob.onkeydown=event=>{

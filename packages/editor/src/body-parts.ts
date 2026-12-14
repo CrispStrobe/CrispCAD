@@ -3,7 +3,7 @@
 // exact kernel's listing (the numbers the `edges` command shows, stable references, face names) in
 // world millimetres, with the body's surface as triangles tagged by face. Read once per model state;
 // the kernel loads on the first read, which only happens when the user asks for an edge or a face.
-import {constructionInputs,featureFaceSources,localToWorldPoint,modelInputs,t,worldToLocalPoint} from '@brickwright/cad-core';
+import {constructionInputs,featureFaceSources,featureValue,localToWorldPoint,modelInputs,t,worldToLocalPoint} from '@brickwright/cad-core';
 import type {CadDocument,ExactBodyEdge,ExactCommandHost,ExactFaceSelector,MateFaceGeometry,MateFaceMesh,SolidNode,Vec3} from '@brickwright/cad-core';
 
 export interface BodyParts {
@@ -122,6 +122,25 @@ export function makerOf(parts:Pick<BodyParts,'faces'>,face:number):string|undefi
  const bend=name&&/^([^/:]+):gfb[io]\d+$/.exec(name);if(bend)return bend[1];
  return name&&featureFaceSources(name)&&!name.slice(0,name.indexOf(':')).includes('/')?name.slice(0,name.indexOf(':')):undefined;
 }
+/** The draft that tilted a face of a listed body, seen from the body's outermost features inwards, or undefined. */
+export function tiltedBy(doc:CadDocument,parts:BodyParts,face:number):string|undefined{
+ const given=parts.faces[face];if(!given)return undefined;
+ // A feature names directions in its own frame; `place` turns them into the listing's.
+ let place=(normal:Vec3):Vec3=>normal;
+ for(let node:SolidNode|undefined=doc.nodes[parts.body];node?.kind==='exact-feature';node=doc.nodes[node.source]){
+  const {transform}=node,outer=place,own=(normal:Vec3):Vec3=>{const a=localToWorldPoint([0,0,0],transform),b=localToWorldPoint(normal,transform);return outer([b[0]-a[0],b[1]-a[1],b[2]-a[2]]);},angle=node.size;
+  if(node.operation==='draft'&&(node.faces??[]).some(choice=>{
+   if('face' in choice)return choice.face===given.name;
+   // Chosen by the direction it had before: it leans from that by the angle now.
+   if(given.surface!=='plane')return false;
+   const was=own(choice.faceNormal),lean=Math.acos(Math.max(-1,Math.min(1,was.reduce((sum,v,k)=>sum+v*given.normal[k],0)/Math.hypot(...was))))*180/Math.PI;
+   try{return Math.abs(lean-Math.abs(featureValue(angle,doc,'deg')))<.01;}catch{return false;}
+  }))return node.id;
+  place=own;
+ }
+ return undefined;
+}
+
 /** How far (mm) a point may lie from a stored result's triangles and still be on it. */
 const ON_SURFACE_MM=.06;
 /**

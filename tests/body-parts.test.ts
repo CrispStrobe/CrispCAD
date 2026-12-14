@@ -5,7 +5,7 @@ import {describe,expect,it} from 'vitest';
 import {createInThreadExactHost} from '@brickwright/cad-exact';
 import {parseExactFeatureCommand,runExactFeatureCommand} from '@brickwright/cad-core';
 import {createEditorSession} from '@brickwright/cad-editor';
-import {edgesOfFace,exactFeatureAt,makerOf,nearestTriangle,outermostFace,readBodyParts} from '../packages/editor/dist/body-parts.js';
+import {edgesOfFace,exactFeatureAt,makerOf,nearestTriangle,outermostFace,readBodyParts,tiltedBy} from '../packages/editor/dist/body-parts.js';
 
 const host=createInThreadExactHost();
 const block=()=>{const session=createEditorSession();return {session,id:session.add({kind:'box',size:[40,30,20]},{name:'Block',transform:{position:[5,0,10],rotation:[0,0,0],scale:[1,1,1]}})};};
@@ -38,6 +38,17 @@ describe('body parts',()=>{
   // The faces' names say it too, where they have one; a face of the block itself has no maker.
   const parts=await readBodyParts(host,doc,bevel),makers=parts.faces.map((_,i)=>makerOf(parts,i));
   expect(makers.filter(id=>id===round)).toHaveLength(4);expect(makers.filter(id=>id===bevel)).toHaveLength(4);expect(makers.filter(id=>!id)).toHaveLength(6);
+ },120_000);
+
+ it('finds the draft that tilted a face, also under another feature and after a move',async()=>{
+  const {session,id}=block();
+  await run(session,'draft',`5 ${id} --face +x --face -x --keep -z`);const draft=session.state.document.roots[0];
+  await run(session,'chamfer',`1 ${draft} --face +z`);const top=session.state.document.roots[0];
+  session.transform([{id:top,transform:{position:[3,4,5],rotation:[0,0,90],scale:[1,1,1]}}]);
+  const doc=session.state.document,parts=await readBodyParts(host,doc,top),tilted=parts.faces.map((face,i)=>({face,by:tiltedBy(doc,parts,i)})).filter(({by})=>by);
+  expect(tilted.map(({by})=>by)).toEqual([draft,draft]);
+  // Turned by 90 degrees, the tilted sides face along Y now.
+  for(const {face} of tilted)expect(Math.abs(face.normal[1])).toBeGreaterThan(.99);
  },120_000);
 
  it('does not name a face that another flat face of the same direction lies in front of',async()=>{

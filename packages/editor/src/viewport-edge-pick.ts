@@ -124,9 +124,12 @@ export function createEdgeOverlay(scene:THREE.Scene,edges:readonly PickableEdge[
  // Chosen edges: a blue line in a white casing, which shows on a body of any colour; faint where hidden.
  const line=(color:string,linewidth:number,renderOrder:number,seen:boolean)=>{
   const material=new LineMaterial({color:new THREE.Color(color),linewidth,depthTest:seen,transparent:true,opacity:seen?1:.45,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-6,polygonOffsetUnits:-6});
-  return {material,renderOrder,tinted:color===COLOURS.picked};
+  return {material,renderOrder,seen,tinted:color===COLOURS.picked};
  };
+ const size=new THREE.Box3().setFromArray(positions).getSize(new THREE.Vector3()).length()||1;
  const chosen=[line(COLOURS.picked,2,61,false),line(COLOURS.casing,8,62,true),line(COLOURS.picked,4.5,63,true)];
+ // Hidden behind the body they are faint and dashed.
+ Object.assign(chosen[0].material,{dashed:true,dashSize:size/70,gapSize:size/110});
  let chosenGeometry:LineSegmentsGeometry|undefined,chosenLines:LineSegments2[]=[];
  function clearChosen(){group.remove(...chosenLines);chosenLines=[];chosenGeometry?.dispose();chosenGeometry=undefined;}
  const colour=new THREE.Color();
@@ -142,7 +145,7 @@ export function createEdgeOverlay(scene:THREE.Scene,edges:readonly PickableEdge[
   const segments=[...picked].flatMap(i=>ranges[i]?positions.slice(6*ranges[i].start,6*(ranges[i].start+ranges[i].count)):[]);
   if(!segments.length)return;
   chosenGeometry=new LineSegmentsGeometry();chosenGeometry.setPositions(segments);
-  chosenLines=(quiet?chosen.slice(0,1):chosen).map(({material,renderOrder})=>{const lines=new LineSegments2(chosenGeometry!,material);lines.renderOrder=renderOrder;return lines;});
+  chosenLines=(quiet?chosen.slice(0,1):chosen).map(({material,renderOrder,seen})=>{const lines=new LineSegments2(chosenGeometry!,material);lines.renderOrder=renderOrder;if(!seen)lines.computeLineDistances();return lines;});
   group.add(...chosenLines);
  }
  paint(new Set());

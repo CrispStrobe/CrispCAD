@@ -94,6 +94,7 @@ commands use the same placement default.
 | `fillet` | radius; optional bodies (default: the selection); `--face <normal>`, or one body and `edges <number\|reference> …` | |
 | `chamfer` | distance; optional bodies; `--face <normal>`, or one body and `edges <number\|reference> …` | |
 | `shell` | wall thickness; optional bodies; one or more `--open <normal>` | |
+| `remove-feature` | the exact feature by name or ID (default: the selection), also one that others are built on; the body under it takes its place in one Undo step | |
 | `recompute exact` | optional bodies (default: all) | |
 | `upgrade-lofts` | optional bodies: `all`, IDs or quoted names (default: every code object with triangulated lofts); rebuilds CAD Script revision-1 lofts as ruled surfaces in one Undo step ([language revisions](CODE-MODE.md#language-revisions)); also in the command palette, MCP `cad_run_commands` and the CLI | |
 

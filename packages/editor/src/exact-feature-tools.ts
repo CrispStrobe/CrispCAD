@@ -3,24 +3,27 @@
 // session. Each describes what can be chosen, where its arrow sits and its quick preview, and runs the
 // command the terminal, MCP and scripts use. Opened on an existing feature it starts from that
 // feature's settings and keeps every setting it does not show.
-import {EXACT_FEATURE_SETTING_KEYS,describeFaceName,editExactFeatureWithKernel,featureValue,formatEdgeReference,isEdgeReferences,removeExactFeatureWithKernel,runExactFeatureCommand,t} from '@brickwright/cad-core';
-import type {CadDocument,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactFeatureOperation,ExactFeatureSettings,FeatureScalar,SolidNode} from '@brickwright/cad-core';
-import {edgesOfFace,outermostFace} from './body-parts.js';
+import {EXACT_FEATURE_SETTING_KEYS,describeFaceName,editExactFeatureWithKernel,featureFaceSources,featureValue,formatEdgeReference,isEdgeReferences,removeExactFeatureWithKernel,runExactFeatureCommand,t} from '@brickwright/cad-core';
+import type {CadDocument,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactFeatureOperation,ExactFeatureSettings,FeatureScalar,SolidNode,Vec3} from '@brickwright/cad-core';
+import {edgesOfFace,inWorld,outermostFace} from './body-parts.js';
 import type {BodyParts} from './body-parts.js';
+import {edgeGroups} from './edge-groups.js';
+import type {EdgeGroup} from './edge-groups.js';
 import {describeChoice} from './part-selection.js';
 import type {PartChoice} from './part-selection.js';
 import {readToolValue} from './tool-session.js';
 import type {ToolModel} from './tool-session.js';
-import {createEdgeFrames,createHollowPreview,edgeSpot,edgeTreatmentPreview,firstSize,mergePreviews,rimSpots} from './tool-preview.js';
-import type {ToolPreview} from './tool-preview.js';
+import {createDraftPreview,createEdgeFrames,createHollowPreview,edgeSpot,edgeTreatmentPreview,firstSize,longestSide,mergePreviews,rimSpots,stickingFaces} from './tool-preview.js';
+import type {PullPlane,ToolPreview} from './tool-preview.js';
 
 /** The exact features that have a tool so far. */
-export type ToolOperation=Extract<ExactFeatureOperation,'fillet'|'chamfer'|'shell'>;
-export const isToolOperation=(operation:ExactFeatureOperation):operation is ToolOperation=>operation==='fillet'||operation==='chamfer'||operation==='shell';
+export type ToolOperation=Extract<ExactFeatureOperation,'fillet'|'chamfer'|'shell'|'draft'>;
+export const isToolOperation=(operation:ExactFeatureOperation):operation is ToolOperation=>operation==='fillet'||operation==='chamfer'||operation==='shell'||operation==='draft';
 export type ExactFeatureNode=Extract<SolidNode,{kind:'exact-feature'}>;
 const words=():Record<string,{title:string;hint:string;icon:string;value:string}>=>({
  fillet:{title:t('Round edges'),hint:t('Round the edges (fillet)'),icon:'Round edges',value:t('Radius')},
  chamfer:{title:t('Bevel edges'),hint:t('Bevel the edges (chamfer)'),icon:'Bevel edges',value:t('Width')},
+ draft:{title:t('Tilt faces'),hint:t('Tilt faces so that the body comes out of a mould (draft)'),icon:'Tilt faces',value:t('Angle')},
  shell:{title:t('Hollow'),hint:t('Hollow the body, open at this face (shell)'),icon:'Hollow body',value:t('Wall')},
 });
 const curves:Record<string,()=>string>={line:()=>t('straight'),circle:()=>t('round')};
@@ -53,7 +56,7 @@ export function sizeFailure(error:unknown,value:number,operation:ExactFeatureOpe
  const text=error instanceof Error?error.message:String(error),code=(error as {diagnostic?:{code?:string}})?.diagnostic?.code??(error as {code?:string})?.code;
  if(code!=='kernel-failure')return {message:text,smaller:false};
  const limit=Number(/largest possible setback here: ([\d.]+)/.exec(text)?.[1]);
- return {message:operation==='shell'?t`Walls of ${value} mm do not fit into this body.`:operation==='fillet'?t`A radius of ${value} mm does not fit at these edges.`:t`A width of ${value} mm does not fit at these edges.`,smaller:true,...(limit>0?{limit}:{})};
+ return {message:operation==='draft'?t`An angle of ${value}° does not fit at these faces.`:operation==='shell'?t`Walls of ${value} mm do not fit into this body.`:operation==='fillet'?t`A radius of ${value} mm does not fit at these edges.`:t`A width of ${value} mm does not fit at these edges.`,smaller:value>0,...(limit>0?{limit}:{})};
 }
 
 export interface ExactFeatureToolOptions {
@@ -63,19 +66,22 @@ export interface ExactFeatureToolOptions {
  /** What was chosen before the tool was started. */
  readonly choice?:Pick<PartChoice,'edges'|'faces'>;
  /** An existing feature to change; `references` are its edges as they are named now. */
- readonly edit?:{readonly node:ExactFeatureNode;readonly references?:readonly ExactEdgeReference[]};
+ readonly edit?:{readonly node:ExactFeatureNode;readonly references?:readonly ExactEdgeReference[];
+  /** The name of the tapped round or bevel: the arrow sits at its edge, which can be taken off alone. */
+  readonly touched?:string};
 }
 export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureToolOptions):ToolModel{
  const word=words()[operation],node=edit?.node,frames=createEdgeFrames(parts);
  const common={title:word.title,hint:word.hint,icon:word.icon,parts,
-  value:{label:word.value,unit:'mm' as const,min:.01,max:10_000,initial:node?.size??firstSize(parts,operation==='shell'?.08:.1)},
+  value:operation==='draft'?{label:word.value,unit:'°' as const,min:-89,max:89,initial:node?.size??3}
+   :{label:word.value,unit:'mm' as const,min:.01,max:10_000,initial:node?.size??firstSize(parts,operation==='shell'?.08:.1)},
   failure:(error:unknown,value:number)=>sizeFailure(error,value,operation)};
  const run=(settings:(size:FeatureScalar)=>ExactFeatureSettings):Pick<ToolModel,'run'|'remove'>=>({
   run:(target,host,size,signal)=>node?editExactFeatureWithKernel(target,host,node.id,{...kept(node),...settings(size)},{signal})
    :runExactFeatureCommand(target,host,{operation,settings:settings(size),bodies:[parts.body],invocation:''},{signal}),
   ...(node?{remove:(target,host,signal)=>removeExactFeatureWithKernel(target,host,node.id,{signal})}:{}),
  });
- return operation==='shell'?hollow():treatment(operation);
+ return operation==='shell'?hollow():operation==='draft'?draft():treatment(operation);
 
  function treatment(kind:'fillet'|'chamfer'):ToolModel{
   const usable=parts.edges.flatMap((edge,i)=>edge.reference?[i]:[]);
@@ -122,8 +128,11 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
    return (between:number):[number,number]=>{const turn=by*Math.PI/180,far=leg==='width'?by:value*Math.sin(turn)/Math.max(1e-6,Math.sin(Math.PI-between-turn));return first?[value,far]:[far,value];};
   };
   // The edge tapped last carries the arrow.
-  let last=chosen.edges[chosen.edges.length-1];
-  const previews=new Map<string,ToolPreview|undefined>();
+  const sides=edit?.touched?featureFaceSources(edit.touched)?.faces:undefined;
+  let touched=sides?.length===2?chosen.edges.find(i=>parts.edges[i].reference?.faces.every(name=>sides.includes(name))):undefined;
+  let last=touched??chosen.edges[chosen.edges.length-1];
+  const longest=longestSide(parts),previews=new Map<string,ToolPreview|undefined>(),groups=new Map<number,EdgeGroup[]>();
+  const groupsOf=(edge:number)=>{let found=groups.get(edge);if(!found)groups.set(edge,found=edgeGroups(parts,edge));return found;};
   return {...common,accepts:'edges',
    chosen:()=>({edges:chosen.edges,faces:[]}),
    state:()=>JSON.stringify([chosen.rule??chosen.edges,leg,leg==='same'?0:[second,measuredFaces()]]),
@@ -138,8 +147,21 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
    },
    picks:()=>usable.map(index=>({index,label:edgeLabel(parts.edges[index])})),
    buttons:[{label:t('All edges'),hint:t('Every edge, also after later changes of the body'),run(){chosen=all();gone=0;}},{label:t('Clear'),run(){chosen={edges:[]};gone=0;}}],
+   offers(){
+    const here=touched;
+    if(here!==undefined&&chosen.edges.includes(here)&&chosen.edges.length>1)return [{edges:[],label:t`Take off this edge · ${chosen.edges.length-1} stay`,hint:t('Take the tapped edge off and keep the others'),
+     run(){chosen={edges:chosen.edges.filter(i=>i!==here&&parts.edges[i].reference)};touched=undefined;last=chosen.edges[chosen.edges.length-1];}}];
+    if(last===undefined||chosen.rule||!chosen.edges.includes(last))return [];
+    const start=last,have=new Set(chosen.edges);
+    return groupsOf(start).filter(group=>group.edges.some(i=>!have.has(i))).map(group=>({edges:group.edges,
+     label:group.kind==='line'?t`Along the line · ${group.edges.length}`:group.kind==='size'?t`Same size · ${group.edges.length}`:t`Around ${faceLabel(doc,parts,group.face!)} · ${group.edges.length}`,
+     hint:group.kind==='line'?t('Every edge this one runs on into without a corner'):group.kind==='size'?t('Every edge of the same kind and length'):t('All edges of this face'),
+     run(){chosen={edges:[...new Set([...chosen.edges,...group.edges])]};last=start;}}));
+   },
    spots:()=>[...(last!==undefined&&chosen.edges.includes(last)?[last]:[]),...chosen.edges.filter(i=>i!==last)].flatMap(i=>{const edge=frames(i);return edge?[edgeSpot(edge)]:[];}),
    preview(value){
+    // A strip wider than the whole body cannot lie on it.
+    if(value>longest)return undefined;
     const key=`${value}|${this.state()}`;
     if(!previews.has(key)){previews.clear();previews.set(key,mergePreviews(chosen.edges.flatMap(i=>{const edge=frames(i),strip=edge&&edgeTreatmentPreview(edge,kind==='fillet'?'round':'bevel',value,parts.edges[i].reference?legs(value,i):undefined);return strip?[strip]:[];})));}
     return previews.get(key);
@@ -158,7 +180,7 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
   const closing=check(t('Closed on all sides'),closed,value=>{closed=value;changed();});
   settings.append(check(t('Walls grow outwards'),outward,value=>{outward=value;changed();}).wrap,closing.wrap,cornerField);
   const opened=()=>new Set(closed?[]:open),walls=new Map<string,((thickness:number)=>ToolPreview)|undefined>();
-  return {...common,accepts:'faces',hidesFailedPreview:true,more:settings,connect(next){changed=next;},
+  return {...common,accepts:'faces',more:settings,connect(next){changed=next;},
    chosen:()=>({edges:[],faces:[...opened()]}),
    state:()=>JSON.stringify([[...opened()].sort((a,b)=>a-b),closed,outward,corners??'']),
    summary:()=>closed?t('Closed on all sides'):t`Open: ${[...open].map(face=>faceLabel(doc,parts,face)).join(', ')}`,
@@ -174,6 +196,46 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
    spots:()=>{const spots=closed?parts.edges.flatMap((_,i)=>{const frame=frames(i);return frame?[{at:frame.middle.point,direction:frame.middle.a}]:[];}):rimSpots(parts,open,frames);return outward?spots.map(({at,direction})=>({at,direction:direction.map(v=>-v) as [number,number,number]})):spots;},
    preview(value){const faces=opened(),key=[...faces].join();if(!walls.has(key)){walls.clear();walls.set(key,createHollowPreview(parts,faces));}return walls.get(key)?.(outward?-value:value);},
    ...run(size=>({operation:'shell',size,openFaces:[...opened()].map(face=>faceChoiceOf(parts,face)),direction:outward?'outward':undefined,corners})),
+  };
+ }
+
+ function draft():ToolModel{
+  const tilted=new Set<number>();let gone=0,changed=()=>{},choosing=false;
+  // Kept: a face of the body, or a free plane an existing feature or a script gave.
+  const bottom=parts.faces.findIndex((face,i)=>face.surface==='plane'&&face.normal[2]<-1+1e-9&&!!outermostFace(parts,i)),given=node?.neutral;
+  let kept=given&&!('origin' in given)?selectedFaceIndex(parts,given):given?-1:bottom;
+  let free=given&&'origin' in given?given:undefined;
+  for(const face of node?.faces??[]){const index=selectedFaceIndex(parts,face);if(index<0)gone++;else tilted.add(index);}
+  if(!node)for(const face of choice?.faces??[])if(face!==kept)tilted.add(face);
+  const worldPoint=(point:Vec3)=>inWorld(doc,parts.body,point),worldWay=(way:Vec3)=>{const a=worldPoint([0,0,0]),b=worldPoint(way),d=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],n=Math.hypot(...d)||1;return d.map(v=>v/n) as Vec3;};
+  const plane=():PullPlane|undefined=>free?{origin:worldPoint(free.origin),along:worldWay(free.normal)}:kept>=0?{origin:worldPoint(parts.faces[kept].point),along:worldWay(parts.faces[kept].normal.map(v=>-v) as Vec3)}:undefined;
+  let made:{key:string;draft?:ReturnType<typeof createDraftPreview>}|undefined;
+  const current=()=>{const at=plane(),key=JSON.stringify([[...tilted],at]);if(made?.key!==key)made={key,draft:at&&createDraftPreview(parts,tilted,at)};return made.draft;};
+  const settings=document.createElement('div'),name=document.createElement('p'),pick=document.createElement('button');settings.className='tool-setting-row';pick.type='button';
+  const show=()=>{name.textContent=t`Keeps its size: ${free?t('a free plane'):kept>=0?faceLabel(doc,parts,kept):t('nothing yet')}`;pick.textContent=choosing?t('Tap the face'):t('Other face');pick.setAttribute('aria-pressed',String(choosing));};
+  pick.onclick=()=>{choosing=!choosing;show();changed();};settings.append(name,pick);show();
+  const sticking=()=>{const at=plane();return at?stickingFaces(parts,at).filter(face=>!tilted.has(face)&&face!==kept):[];};
+  const flat=(face:number)=>parts.faces[face].surface==='plane';
+  return {...common,accepts:'faces',fields:settings,connect(next){changed=next;},
+   chosen(){
+    return {edges:[],faces:[...tilted],kept:kept>=0?[kept]:[],wrong:sticking()};
+   },
+   state:()=>JSON.stringify([[...tilted].sort((a,b)=>a-b),free??kept]),
+   summary:()=>tilted.size===1?t`Tilted: ${faceLabel(doc,parts,[...tilted][0])}`:t`${tilted.size} faces tilted`,
+   missing:()=>choosing||!plane()?t('Tap the flat face that keeps its size.'):tilted.size?undefined:gone?t('The faces of this feature no longer exist. Tap the faces to tilt.'):t('Tap the faces to tilt. Red ones still stick in a mould.'),
+   tap({face}){
+    if(face===undefined||face<0)return t('This face cannot be tilted.');
+    if(choosing||!plane()){if(!flat(face))return t('Only a flat face can keep its size.');kept=face;free=undefined;choosing=false;tilted.delete(face);show();return undefined;}
+    if(face===kept)return t('This face keeps its size. Choose another one for that first.');
+    gone=0;if(!tilted.delete(face)){if(tilted.size>=64)return t('At most 64 faces can be tilted.');tilted.add(face);}
+    return undefined;
+   },
+   picks:()=>parts.faces.map((_,index)=>({index,label:faceLabel(doc,parts,index)})),
+   buttons:[{label:t('Clear'),run(){tilted.clear();gone=0;}}],
+   offers(){const red=choosing?[]:sticking();return red.length?[{label:t`All red faces · ${red.length}`,hint:t('Tilt every face that still sticks in a mould'),edges:[],run(){for(const face of red)tilted.add(face);gone=0;}}]:[];},
+   spots:()=>current()?.spots??[],
+   preview:value=>current()?.at(value),
+   ...run(size=>({operation:'draft',size,faces:[...tilted].map(face=>faceChoiceOf(parts,face)),neutral:free??faceChoiceOf(parts,kept)})),
   };
  }
 }

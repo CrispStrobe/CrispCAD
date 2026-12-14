@@ -6,7 +6,7 @@ import {createInThreadExactHost} from '@brickwright/cad-exact';
 import {createEditorSession} from '@brickwright/cad-editor';
 import {readBodyParts} from '../packages/editor/dist/body-parts.js';
 import type {BodyParts} from '../packages/editor/dist/body-parts.js';
-import {createEdgeFrames,createHollowPreview,edgeSpot,edgeTreatmentPreview,firstSize,rimSpots,roundStep} from '../packages/editor/dist/tool-preview.js';
+import {createDraftPreview,createEdgeFrames,createHollowPreview,edgeSpot,edgeTreatmentPreview,firstSize,rimSpots,roundStep,stickingFaces} from '../packages/editor/dist/tool-preview.js';
 
 const host=createInThreadExactHost();let box:BodyParts,step:BodyParts,rod:BodyParts;
 const points=(flat:readonly number[])=>Array.from({length:flat.length/3},(_,i)=>flat.slice(3*i,3*i+3));
@@ -47,6 +47,18 @@ describe('tool previews',()=>{
   const spots=rimSpots(box,open,createEdgeFrames(box));
   expect(spots).toHaveLength(4);
   for(const {at,direction} of spots){expect(at[2]).toBeCloseTo(5,6);expect(at[0]*direction[0]+at[1]*direction[1]).toBeLessThan(0);expect(direction[2]).toBeCloseTo(0,6);}
+ });
+ it('tilts faces about the plane that keeps its size, and knows which still stick in a mould',()=>{
+  const plane={origin:[0,0,-5] as [number,number,number],along:[0,0,1] as [number,number,number]},sides=stickingFaces(box,plane);
+  expect(sides.map(i=>Math.abs(box.faces[i].normal[2])<1e-9)).toEqual([true,true,true,true]);
+  const draft=createDraftPreview(box,new Set(sides),plane)!,inset=10*Math.tan(5*Math.PI/180);
+  for(const [x,y,z] of points(draft.at(5).positions)){
+   const at=z>0?inset:0;expect(Math.min(Math.abs(Math.abs(x)-(10-at)),Math.abs(Math.abs(y)-(15-at)))).toBeLessThan(1e-4);
+  }
+  expect(draft.spots).toHaveLength(4);
+  // The arrow sits at the far side and pulls inwards; 10 mm up, 1 mm is about 5.7 degrees.
+  for(const {at,direction,perMm} of draft.spots){expect(at[2]).toBeCloseTo(5,5);expect(at[0]*direction[0]+at[1]*direction[1]).toBeLessThan(0);expect(perMm).toBeCloseTo(5.73,2);}
+  expect(stickingFaces(rod,{origin:[0,0,-10],along:[0,0,1]})).toHaveLength(1);
  });
  it('starts with and steps in round numbers',()=>{
   expect(firstSize(box)).toBe(1);expect(roundStep(.037)).toBe(.1);expect(roundStep(.3)).toBe(.5);expect(roundStep(.7)).toBe(1);expect(roundStep(12)).toBe(20);expect(roundStep(.003,.01)).toBe(.01);

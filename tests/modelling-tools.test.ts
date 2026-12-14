@@ -3,7 +3,7 @@
 // settings kept through a change, features above a changed or removed one, and the typed value.
 import {describe,expect,it} from 'vitest';
 import {createInThreadExactHost} from '@brickwright/cad-exact';
-import {createCadSession,editExactFeatureWithKernel,parseExactFeatureCommand,removeExactFeatureWithKernel,runExactFeatureCommand,staleExactFeatures} from '@brickwright/cad-core';
+import {createCadSession,createCommandRunner,editExactFeatureWithKernel,parseExactFeatureCommand,removeExactFeatureWithKernel,runExactFeatureCommand,staleExactFeatures} from '@brickwright/cad-core';
 import type {CadSession,ExactCommandHost} from '@brickwright/cad-core';
 import {createEditorSession} from '@brickwright/cad-editor';
 import {readBodyParts} from '../packages/editor/dist/body-parts.js';
@@ -49,6 +49,14 @@ describe('modelling tools',()=>{
   const before=await listed();await removeExactFeatureWithKernel(session,kernel,session.state.document.roots[0]);
   expect(session.state.document.roots).toEqual([id]);(await listed()).forEach((v,i)=>expect(v).toBeCloseTo(before[i],6));
   session.undo();expect(session.state.document.nodes[session.state.document.roots[0]].kind).toBe('exact-feature');
+ },120_000);
+
+ it('removes a feature by command, named or selected, in the terminal, MCP and scripts alike',async()=>{
+  const {session,id}=block();await run(session,'fillet',`2 ${id} --face +z`);
+  const runner=createCommandRunner(session,{exact:kernel}),name=session.state.document.nodes[session.state.document.roots[0]].name;
+  await expect(runner.runAsync('remove-feature Block')).rejects.toThrow('Name one exact feature');
+  const done=await runner.runAsync(`remove-feature "${name}"`);
+  expect(done).toMatchObject({command:'remove-feature',edited:true});expect(done.output).toContain('is as it was before');expect(session.state.document.roots).toEqual([id]);
  },120_000);
 
  it('says in plain words that a size does not fit, with the limit the kernel names',async()=>{

@@ -98,7 +98,7 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 |---|---|---|
 | **0** | **P23a guard: no exact result that contradicts the model leaves the app** (wrong STEP without a warning, found 2026-12-14); then P23 | **in work, first** |
 | 1 | P1 BrickWright: #2789, then #2786 with a newer pin | #2789 in CI, #2786 on hold |
-| 2 | P12.0 shared tool base in the editor | in work |
+| 2 | P12.0 shared tool base in the editor | done 2026-12-14; open points below |
 | 3 | P9 labelled faces and queries, splines | done (fc311ac, 67a1a5b): 435 of 717 scripts; assemblies (c) open |
 | 4 | P12a sheet metal, basics | by command, MCP, CLI and converter done 2026-12-14 (document version 61); tools in the editor since 2026-12-14; open: an arc for the angle |
 | 5 | P12b surfaces, basics | approved |
@@ -276,9 +276,11 @@ smlibwasm 0.6.2, already in our bundle, has the geometry: `fold`, `flange`, `unf
 with two 25 mm flanges (inner radius 3, K 0.44) unfolds to 152.18937949592842 mm, the formula gives 152.1893794959284;
 a surface through 7×7 points thickened by 2 mm is one part after 1.6 s. `@crispcad/exact-kernel` 0.1.14 (2026-12-14) exposes
 them as `k.sheetMetal` and `k.sheet`, with `draft`. Steps, each shipped on its own, in this order:
-- **0. Shared tool base in the editor** (binding rules: [UX-MODELLING-TOOLS.md](UX-MODELLING-TOOLS.md)): selection bar, handle with
-  number, side panel or bottom sheet, preview, error with a fix. Fillet, chamfer and shell move onto it; no modal window. Also: list
-  what lies under the pointer, hidden selections faint and dashed, last valid handle kept after an error.
+- **0. Shared tool base in the editor: done 2026-12-14** (rules, keys and how to add a tool: [UX-MODELLING-TOOLS.md](UX-MODELLING-TOOLS.md)).
+  A second tap chooses edges and faces, a bar offers the tools, the tool runs in the view and the side panel. Round, bevel, hollow
+  and tilt (draft) are on it, for new and existing features, with edge groups (P15 part one); the modal window is gone. `remove-feature`
+  takes a feature out again in terminal, MCP and CLI. Open: a list of what lies under the pointer (Tab, long press); which of several
+  chosen edges fails (the kernel does not say); mirror, pattern, split and holes still use windows; a physical iPad and pencil.
 - **a. Sheet metal, basics.** Base plate from a sketch, flanges, folds at a line, cut-outs, K-factor; flat pattern with
   bend lines as DXF, bent part as STEP. Editable features with undo; command, MCP/CLI, dialog, converter
   (`sheetMetal().bend()`). **Owner decision 2026-12-14:** a flange keeps the outside size by default (a 100 mm plate stays 100 mm, the

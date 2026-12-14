@@ -34,7 +34,8 @@ picked in a list, the size was typed, and the result appeared only after Apply. 
 4. **Preview while dragging.** A quick mesh preview during the drag, the exact result on release. The old result stays
    until the new one is there. A slow step says what it is doing and can be cancelled.
 5. **Few questions.** At most three values are visible at first; the rest is under More, filled with sensible defaults.
-6. **Change it where it is.** Tapping a rounding, bend or drafted face opens its tool with its values. Remove is there too.
+6. **Change it where it is.** Tapping a rounding, bend or inner wall opens its tool with its values. Remove is there too. A tilted
+   face is a whole side of the part that people also want to choose for other tools, so there the bar offers *Change tilt* instead.
 7. **Errors at the place, with a way out.** Mark the edge or face and offer the fix: "Largest that fits: 2.4 mm".
 8. **Plain words** in English and German: Round, Bevel, Hollow, Bend, Flat pattern. The technical term goes in the hint.
 9. **Same for mouse, finger and pencil.** Handles have 44 px targets and sit beside the fingertip, not under it. Every
@@ -68,7 +69,8 @@ already selected goes one step deeper. The status line says so.
 
 ## The tools
 
-**Draft.** Tap the faces, tap the face that keeps its size, drag the angle. Faces that still stick in the mould are red.
+**Draft** (*Tilt faces*, done 2026-12-14). Tap the faces, or *All red faces*: red ones still stick in a mould pulled away from the
+face that keeps its size. That is the bottom unless another one is chosen (green). Then drag the angle.
 
 **Sheet metal.** *Sheet* on a closed sketch asks for material and thickness; the inner radius and K-factor follow.
 *Flange* on an edge: one arrow for the length, one arc for the angle; the outside size of the plate stays (under More: the bend
@@ -91,10 +93,12 @@ neighbours follow") is one slider. Needs a tested prototype before the build.
   letter shortcuts rest, so none of them can change the model meanwhile.
 - **Preview.** Blue and see-through with a dashed number: quick and approximate. Solid body with a solid number and "Exact result": what
   Apply keeps. While the exact result is worked out the preview stays. After 1.5 s the panel shows the time and a Stop button.
-- **A value that does not fit.** The preview stays to show why (not for walls, where it says nothing), the chosen edges are red, and
-  the arrow waits at the last value that fitted. The search for the largest that fits narrows the
+- **A value that does not fit.** The preview goes, because it would show what cannot be. The last result that fitted
+  comes back with the chosen edges in red over it, and the arrow waits at that value. The search for the largest that fits narrows the
   gap until it is about 1 %, for at most nine tries or 20 s, and offers only a value the kernel has built.
 - **Changing the model** by any other way (undo, terminal, an agent) ends the tool without a change.
+- **Edges that belong together.** Beside the last tapped edge the panel offers *Along the line*, *Around* each of its two faces and *Same size*,
+  with the number of edges. Pointing at an offer shows them. They are chosen one by one; no rule is stored.
 - All chosen edges are marked red together: the kernel does not say which one fails.
 
 ## Adding a tool
@@ -107,7 +111,7 @@ millimetres). `exact-feature-tools.ts` holds round, bevel and hollow as examples
    settings, and makes one commit. The tool calls that same function, so terminal, MCP, CLI and scripts get the same result.
 2. **Describe the tool as a `ToolModel`**: title, hint with the technical term and icon; `value` (label, unit, range, first
    value); `accepts` edges or faces; `chosen`, `tap`, `picks`, `summary` and `missing` for the choice; `spots` (where the arrow sits and
-   which way it pulls; `direction` is where the value grows); `preview(value)`; `run(target, host, value, signal)`.
+   which way it pulls; `direction` is where the value grows, `perMm` how much per millimetre, for angles); `preview(value)`; `run(target, host, value, signal)`.
    `state()` has to change with every setting except the value: it decides whether a shown result still holds.
 3. **`run` is called on a copy** of the model to show the exact result and on the model itself to apply it. It must not read the editor
    or the screen, and it has to use the `host` it is given: that one keeps finished results, so applying does not compute again.

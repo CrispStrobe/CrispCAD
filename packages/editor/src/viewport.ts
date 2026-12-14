@@ -589,7 +589,7 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
       for(const helper of selectionBoxes.values())helper.visible=false;
       scheduleDraw();
       return {
-        setPicked(picked){if(partPick!==mine)return;mine.picked=picked;edges?.paint(new Set(picked.edges),picked);faces?.paint(picked.quiet?[]:picked.faces.map(face=>({body:options.body,face})),picked.seeThrough?.22:.85);scheduleDraw();},
+        setPicked(picked){if(partPick!==mine)return;mine.picked=picked;edges?.paint(new Set(picked.edges),picked);faces?.paint(picked.quiet?[]:[...picked.faces.map(face=>({body:options.body,face,tone:0})),...(picked.marked??[]).map(({face,tone})=>({body:options.body,face,tone}))],picked.seeThrough?.22:.85);scheduleDraw();},
         hit:tap=>partPick===mine?hitPart(tap):{},
         end(){if(partPick===mine)endPartPick(false);},
       };

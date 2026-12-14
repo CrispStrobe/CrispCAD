@@ -15,7 +15,7 @@ import {toolIcon} from './icons.js';
 import {pickableEdges} from './part-selection.js';
 import type {PartHit,PartPickView,PartView} from './part-selection.js';
 import type {BodyParts} from './body-parts.js';
-import {mountToolHandle} from './tool-handle.js';
+import {mountToolHandle,withUnit} from './tool-handle.js';
 import type {HandleView} from './tool-handle.js';
 import {roundStep} from './tool-preview.js';
 import type {HandleSpot,ToolPreview} from './tool-preview.js';
@@ -27,7 +27,9 @@ export interface ToolModel {
  readonly parts:BodyParts;
  readonly value:{readonly label:string;readonly unit:'mm'|'°';readonly min:number;readonly max:number;readonly initial:FeatureScalar};
  /** What is chosen now, marked in the view; `state` identifies the choice and every other setting. */
- chosen():{readonly edges:readonly number[];readonly faces:readonly number[]};
+ chosen():{readonly edges:readonly number[];readonly faces:readonly number[];
+  /** Other faces to show: `kept` stays as it is, `wrong` are the ones that need attention. */
+  readonly kept?:readonly number[];readonly wrong?:readonly number[]};
  state():string;
  summary():string;
  /** Asks for the next step while something is missing, else undefined. */
@@ -38,6 +40,8 @@ export interface ToolModel {
  /** What can be chosen, for the list under More (keyboard, screen reader). */
  picks():readonly ToolPick[];
  readonly buttons?:readonly {readonly label:string;readonly hint?:string;run():void}[];
+ /** Offers that depend on the choice, such as the edges that belong to the last one, with what each would add. */
+ offers?():readonly {readonly label:string;readonly hint:string;readonly edges:readonly number[];run():void}[];
  /** Further settings: shown at once (`fields`) or under More. The tool calls `changed` after a change. */
  readonly fields?:HTMLElement;readonly more?:HTMLElement;
  /** Given once: called by the tool after one of its own settings changed. */
@@ -45,8 +49,6 @@ export interface ToolModel {
  spots():readonly HandleSpot[];
  /** The quick preview; undefined when this tool or choice has none. */
  preview(value:number):ToolPreview|undefined;
- /** Set when the preview says nothing for a value that does not fit. */
- readonly hidesFailedPreview?:boolean;
  /** The command: one commit on `target`. */
  run(target:CadSession,host:ExactCommandHost,value:FeatureScalar,signal:AbortSignal):Promise<unknown>;
  /** Take the feature away again (a tool opened on an existing one). */
@@ -115,7 +117,7 @@ export function mountToolSession(options:ToolSessionOptions){
  function start(model:ToolModel){
   const host=createResultCache(options.exact()),doc=session.state.document,revision=session.state.revision,{value:spec}=model;
   let value:FeatureScalar=spec.initial,phase:Phase='choose',note='',ended=false,committing=false;
-  let fitting:number|undefined,shown:string|undefined,job:{key:string;since:number;controller:AbortController;search?:boolean}|undefined,again=false;
+  let fitting:{value:number;key:string;choice:string;result:GeometryResult}|undefined,shown:string|undefined,job:{key:string;since:number;controller:AbortController;search?:boolean}|undefined,again=false;
   let failed:{key:string;message:string;smaller:boolean;limit?:number;fits?:number;none?:boolean}|undefined;
   const number=()=>{try{return featureValue(value,doc,spec.unit==='mm'?'mm':'deg');}catch{return spec.min;}};
   const key=()=>`${value}|${model.state()}`;
@@ -125,6 +127,7 @@ export function mountToolSession(options:ToolSessionOptions){
   const header=el('div','tool-panel-header'),heading=el('h2','',model.title),icon=toolIcon(model.icon);if(icon)header.append(icon);header.append(heading);heading.title=model.hint;
   const choice=el('div','tool-panel-choice'),summary=el('p');summary.setAttribute('aria-live','polite');choice.append(summary);
   const buttons=(model.buttons??[]).map(({label,hint,run})=>{const button=action(label,()=>{run();changed();});if(hint)button.title=hint;choice.append(button);return button;});
+  const offers=el('div','tool-panel-offers');offers.setAttribute('role','group');offers.setAttribute('aria-label',model.accepts==='edges'?t('Choose more edges'):t('Choose more faces'));
   const row=el('div','tool-panel-value'),name=el('label','',spec.label),input=el('input'),unit=el('span','tool-panel-unit',spec.unit);
   input.type='text';input.id='tool-value';name.htmlFor='tool-value';input.autocomplete='off';input.spellcheck=false;input.title=t('A number, a formula or the name of a parameter');
   const less=action('−',()=>handle.nudge(-1)),more=action('+',()=>handle.nudge(1));less.setAttribute('aria-label',t('Smaller'));more.setAttribute('aria-label',t('Larger'));
@@ -141,21 +144,24 @@ export function mountToolSession(options:ToolSessionOptions){
   const footer=el('div','tool-panel-footer'),remove=action(t('Remove'),()=>void takeAway(),'tool-panel-remove'),cancelButton=action(t('Cancel'),()=>finish()),apply=action(t('Apply'),()=>void commit(),'primary');
   cancelButton.title=t('Leave without a change (Escape)');apply.title=t('Keep this result (Enter)');
   if(model.remove)footer.append(remove);footer.append(cancelButton,apply);
-  panel.append(header,choice,row);if(model.fields)panel.append(model.fields);panel.append(problem,state,details,footer);
+  panel.append(header,choice,offers,row);if(model.fields)panel.append(model.fields);panel.append(problem,state,details,footer);
   options.main.append(panel);options.main.dataset.tool='true';
 
   // View ------------------------------------------------------------------------------------------
   // The body on the screen: the one the tool works on, or the finished one that is built on it.
   const body=doc.roots.find(root=>root===model.parts.body||isBuiltOn(doc,root,model.parts.body))??model.parts.body;
   const pick:PartPickView=view.pickParts({body,...(model.accepts==='edges'?{edges:pickableEdges(model.parts)}:{}),
-   ...(model.parts.mesh?{surface:{body,mesh:model.parts.mesh},faces:model.accepts==='faces'}:{}),faceColours:[0x4fb3ff,0x1f5f9e],tap:tapped,end:()=>finish()});
-  const handle=mountToolHandle(options.viewHost,{view,label:spec.label,unit:spec.unit,value:number,rest:()=>phase==='failed'?fitting:undefined,min:spec.min,max:spec.max,spots:()=>model.missing()?[]:model.spots(),
+   ...(model.parts.mesh?{surface:{body,mesh:model.parts.mesh},faces:model.accepts==='faces'}:{}),faceColours:[0x4fb3ff,0x3fae6a,0xe0483f],tap:tapped,end:()=>finish()});
+  const handle=mountToolHandle(options.viewHost,{view,label:spec.label,unit:spec.unit,value:number,rest:()=>phase==='failed'&&fitting?.choice===model.state()?fitting.value:undefined,min:spec.min,max:spec.max,spots:()=>model.missing()?[]:model.spots(),
    drag(next,done){value=next;note='';if(done)settle();else{phase='preview';failed=undefined;quick();render();}},
    cancelled(before){value=before;settle();},
    type:text=>setValue(readToolValue(text,doc,spec.unit,spec.min,spec.max)),
-   inset:()=>({left:76,top:8,right:8,bottom:panel.dataset.sheet==='true'?panel.offsetHeight:60})});
+   inset(){
+    const view=options.viewHost.getBoundingClientRect(),boxes=[...options.viewHost.querySelectorAll<HTMLElement>(':scope>.view-actions,:scope>.view-cube')].map(element=>element.getBoundingClientRect()).filter(box=>box.width).map(box=>({left:box.left-view.left,top:box.top-view.top,right:box.right-view.left,bottom:box.bottom-view.top}));
+    return {left:4,top:4,right:4,bottom:panel.dataset.sheet==='true'?panel.offsetHeight:56,boxes};
+   }});
   const isChosen=(index:number)=>(model.accepts==='edges'?model.chosen().edges:model.chosen().faces).includes(index);
-  function paint(focus?:number){const {edges,faces}=model.chosen();pick.setPicked({edges,faces,failed:phase==='failed',quiet:phase==='exact',seeThrough:phase==='preview'||phase==='working'||phase==='failed',...(focus===undefined?{}:{focus})});}
+  function paint(focus?:number,offered:readonly number[]=[]){const {edges:own,faces,kept=[],wrong=[]}=model.chosen(),edges=[...own,...offered];pick.setPicked({edges,faces,marked:[...kept.map(face=>({face,tone:1})),...wrong.map(face=>({face,tone:2}))],failed:phase==='failed',quiet:phase==='exact'&&!offered.length,seeThrough:phase==='preview'||phase==='working'||phase==='failed',...(focus===undefined?{}:{focus})});}
 
   /** The quick preview over the body as it was before the tool. */
   function quick(){if(shown!==undefined){shown=undefined;options.show(undefined);}view.showPreview(model.missing()?undefined:model.preview(number()));}
@@ -185,15 +191,16 @@ export function mountToolSession(options:ToolSessionOptions){
   async function solve(){
    if(job){again=true;if(job.search||Date.now()-job.since>SLOW_MS)job.controller.abort();return;}
    again=false;
-   const mine=job={key:key(),since:Date.now(),controller:new AbortController()},scalar=value,current=number(),clock=setInterval(render,1000);
+   const mine=job={key:key(),since:Date.now(),controller:new AbortController()},scalar=value,current=number(),choice=model.state(),clock=setInterval(render,1000);
    const slow=setTimeout(render,SLOW_MS);
    try{
     const candidate=await trial(scalar,mine.controller.signal),geometry=await options.evaluate(candidate);
-    if(!ended&&mine.key===key()&&!handle.dragging&&phase!=='stopped'){shown=mine.key;fitting=current;phase='exact';view.showPreview(undefined);options.show(asModelBodies(geometry,candidate,doc));}
+    if(!ended&&mine.key===key()&&!handle.dragging&&phase!=='stopped'){const result=asModelBodies(geometry,candidate,doc);shown=mine.key;fitting={value:current,key:mine.key,choice,result};phase='exact';view.showPreview(undefined);options.show(result);}
    }catch(error){
     if(!ended&&mine.key===key()&&!handle.dragging&&!mine.controller.signal.aborted){
-     if(model.hidesFailedPreview)view.showPreview(undefined);
      failed={key:mine.key,...(model.failure?.(error,current)??{message:error instanceof Error?error.message:String(error),smaller:false})};phase='failed';
+     // A preview of what cannot be says nothing: back to the last result that could be built for this choice.
+     view.showPreview(undefined);if(fitting?.choice===choice){shown=fitting.key;options.show(fitting.result);}
     }
    }finally{clearInterval(clock);clearTimeout(slow);job=undefined;}
    if(ended)return;
@@ -229,7 +236,17 @@ export function mountToolSession(options:ToolSessionOptions){
    stateText.textContent=phase==='choose'?'':phase==='preview'?t('Quick preview'):phase==='working'?late?t`Quick preview · the exact result takes ${seconds} s so far`:t('Quick preview · working out the exact result…'):phase==='exact'?t('Exact result'):phase==='stopped'?t('Stopped. Change the value to try again.'):phase==='applying'?t('Applying…'):searching?t('Looking for the largest that fits…'):'';
    stop.hidden=!(late&&(phase==='working'||searching));state.hidden=!stateText.textContent;
    problem.hidden=phase!=='failed';problemText.textContent=failed?.message??'';if(failed?.none)problemText.textContent+=' '+t('No smaller size was found either.');
-   fix.hidden=failed?.fits===undefined;if(failed?.fits!==undefined)fix.textContent=t`Largest that fits: ${failed.fits} ${spec.unit}`;
+   fix.hidden=failed?.fits===undefined;if(failed?.fits!==undefined)fix.textContent=t`Largest that fits: ${withUnit(failed.fits,spec.unit)}`;
+   const offered=phase==='applying'?[]:model.offers?.()??[],said=offered.map(({label,edges})=>label+edges.join()).join('|');
+   offers.hidden=!offered.length;
+   if(offers.dataset.said!==said){
+    offers.dataset.said=said;
+    offers.replaceChildren(...offered.map(({label,hint,edges,run})=>{
+     const button=action(label,()=>{run();changed();});button.title=hint;
+     // Pointing at an offer shows its edges before they are chosen.
+     button.onpointerenter=button.onfocus=()=>paint(undefined,edges);button.onpointerleave=button.onblur=()=>{if(!ended)paint();};return button;
+    }));
+   }
    const ready=!missing&&phase!=='failed'&&phase!=='applying'&&phase!=='stopped';
    apply.disabled=!ready;remove.disabled=phase==='applying';row.hidden=!!missing;
    buttons.forEach(button=>button.disabled=phase==='applying');

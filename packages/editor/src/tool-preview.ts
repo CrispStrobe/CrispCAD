@@ -11,7 +11,9 @@ import type {BodyParts} from './body-parts.js';
 /** A see-through surface with the lines that outline it, in world millimetres. */
 export interface ToolPreview {readonly positions:readonly number[];readonly indices:readonly number[];readonly lines:readonly (readonly Vec3[])[]}
 /** Where a handle can sit, and the direction in which pulling it makes the value larger. */
-export interface HandleSpot {readonly at:Vec3;readonly direction:Vec3}
+export interface HandleSpot {readonly at:Vec3;readonly direction:Vec3;
+ /** How much the value grows per millimetre pulled, where that is not 1 (an angle: degrees). */
+ readonly perMm?:number}
 
 const add=(a:Vec3,b:Vec3,s=1):Vec3=>[a[0]+s*b[0],a[1]+s*b[1],a[2]+s*b[2]];
 const sub=(a:Vec3,b:Vec3):Vec3=>add(a,b,-1);
@@ -149,16 +151,61 @@ export function rimSpots(parts:BodyParts,open:ReadonlySet<number>,frames:(edge:n
  });
 }
 
+/** What a draft turns about: a point of the plane that keeps its size, and the way the body gets narrower. */
+export interface PullPlane {readonly origin:Vec3;readonly along:Vec3}
+/** The face's outward direction at a point of triangle `k`, square to the pull; undefined for faces across it. */
+function lateral(normal:Vec3,along:Vec3):Vec3|undefined{const side=sub(normal,[along[0]*dot(normal,along),along[1]*dot(normal,along),along[2]*dot(normal,along)] as Vec3);return Math.hypot(...side)>.05?unit(side):undefined;}
+/** Chosen faces tilted about the plane, for any angle (degrees), and where an arrow can pull them. */
+export function createDraftPreview(parts:BodyParts,faces:ReadonlySet<number>,plane:PullPlane):{at(angle:number):ToolPreview;spots:readonly HandleSpot[]}|undefined{
+ const {mesh}=parts;if(!mesh)return undefined;
+ const corners:{point:Vec3;side:Vec3;height:number}[]=[],indices:number[]=[],ids=new Map<string,number>(),spots:HandleSpot[]=[];
+ for(const face of faces){
+  let top:{point:Vec3;side:Vec3;height:number}|undefined,sum:Vec3=[0,0,0],count=0;
+  const own:number[]=[];
+  for(let k=0;k<mesh.face.length;k++)if(mesh.face[k]===face){
+   const at=[0,1,2].map(i=>{const v=3*mesh.indices[3*k+i];return [mesh.positions[v],mesh.positions[v+1],mesh.positions[v+2]] as Vec3;}),normal=unit(cross(sub(at[1],at[0]),sub(at[2],at[0]))),side=normal&&lateral(normal,plane.along);
+   if(!side)continue;
+   for(const point of at){
+    const key=`${face}:${point.map(v=>Math.round(v*1e3)).join()}`;let id=ids.get(key);
+    if(id===undefined){id=corners.length;ids.set(key,id);corners.push({point,side,height:dot(sub(point,plane.origin),plane.along)});own.push(id);}
+    else corners[id].side=unit(add(corners[id].side,side))??side;
+    indices.push(id);
+   }
+  }
+  for(const id of own){const corner=corners[id];if(!top||Math.abs(corner.height)>Math.abs(top.height)+1e-4)top=corner;}
+  // The arrow sits at the middle of the side furthest from the plane, where the tilt moves most.
+  if(top)for(const id of own)if(Math.abs(corners[id].height-top.height)<1e-3){sum=add(sum,corners[id].point);count++;}
+  if(top&&Math.abs(top.height)>1e-6){const flat=parts.faces[face].surface==='plane',point=flat?sum.map(v=>v/count) as Vec3:top.point,away=Math.sign(top.height);spots.push({at:point,direction:top.side.map(v=>-v*away) as Vec3,perMm:180/Math.PI/Math.abs(top.height)});}
+ }
+ return {spots,at(angle){
+  const turn=Math.tan(Math.max(-89,Math.min(89,angle))*Math.PI/180);
+  return {positions:corners.flatMap(({point,side,height})=>add(point,side,-height*turn)),indices,lines:[]};
+ }};
+}
+/** Faces that still stick in a mould pulled along the plane's direction: upright ones, and those that lean
+ * the wrong way. The face that keeps its size lies on the parting plane and does not count. */
+export function stickingFaces(parts:BodyParts,plane:PullPlane):number[]{
+ return parts.faces.flatMap((face,i)=>{
+  if(face.surface==='plane'){const lean=dot(unit(face.normal)??face.normal,plane.along);return lean>.008||lean<-.9999&&Math.abs(dot(sub(face.point,plane.origin),plane.along))<1e-6?[]:[i];}
+  return face.surface==='cylinder'&&face.axis&&Math.abs(Math.abs(dot(unit(face.axis.direction)??plane.along,plane.along))-1)<1e-6?[i]:[];
+ });
+}
+
 /** Round steps: 1, 2 or 5 times a power of ten, at least `smallest`. */
 export function roundStep(least:number,smallest=.1):number{
  const wanted=Math.max(least,smallest),power=10**Math.floor(Math.log10(wanted)+1e-9);
  const step=[1,2,5,10].find(n=>n*power>=wanted*(1-1e-9))!*power;return Number(step.toPrecision(1));
 }
-/** A fitting first value for a body: about a tenth of its smallest side, rounded down to a round number. */
-export function firstSize(parts:BodyParts,share=.1):number{
+/** The lengths of the box around a body's edges. */
+function extent(parts:BodyParts):number[]{
  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
  for(const edge of parts.edges)for(const p of edge.points)for(let i=0;i<3;i++){min[i]=Math.min(min[i],p[i]);max[i]=Math.max(max[i],p[i]);}
- const least=Math.min(...max.map((v,i)=>v-min[i]))*share;if(!(least>0&&least<Infinity))return 1;
+ return max.map((v,i)=>v-min[i]);
+}
+export const longestSide=(parts:BodyParts):number=>{const side=Math.max(...extent(parts));return side>0?side:Infinity;};
+/** A fitting first value for a body: about a tenth of its smallest side, rounded down to a round number. */
+export function firstSize(parts:BodyParts,share=.1):number{
+ const least=Math.min(...extent(parts))*share;if(!(least>0&&least<Infinity))return 1;
  const power=10**Math.floor(Math.log10(least)+1e-9),size=[5,2,1].find(n=>n*power<=least*(1+1e-9))!*power;
  return Number(Math.min(10,Math.max(.1,size)).toPrecision(1));
 }
