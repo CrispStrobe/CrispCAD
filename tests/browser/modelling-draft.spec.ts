@@ -36,6 +36,24 @@ test('tilt every side of a block with the arrow, then let the top keep its size'
  expect(await m.volume('Draft of Block')).toBeCloseTo(frustum(5),3);
 });
 
+test('started from the top of a block, the top keeps its size and the sides are offered',async({page},info)=>{
+ test.setTimeout(300_000);
+ await openModel(page,session=>{addBlock(session,[40,30,20]);});
+ const m=modelling(page,info);await m.tapAt(await m.centre());
+ await page.getByRole('combobox',{name:'View direction'}).selectOption('top');await m.goInside();await expect(m.bar).toContainText('1 face');
+ await m.press(m.bar.getByRole('button',{name:'Tilt',exact:true}));
+ const panel=page.getByRole('region',{name:'Tilt faces',exact:true});
+ await expect(panel).toContainText('Keeps its size: Top');await expect(panel).toContainText('Tap the faces to tilt.');await expect(panel.getByRole('alert')).toBeHidden();
+ await m.press(panel.getByRole('button',{name:'All red faces · 4'}));
+ await expect(panel).toContainText('4 faces tilted');await expect(panel).toHaveAttribute('data-phase','exact',{timeout:60_000});
+ // The bottom lies level with the top: it says why it cannot tilt, and the result stays.
+ await m.press(panel.getByText('More',{exact:true}));await m.press(panel.getByRole('checkbox',{name:'Bottom',exact:true}));
+ await expect(panel).toContainText('Bottom lies level with the face that keeps its size. Tilt the sides, or choose another face to keep.');
+ await expect(panel.getByRole('checkbox',{name:'Bottom',exact:true})).not.toBeChecked();await expect(panel).toHaveAttribute('data-phase','exact');
+ await m.press(panel.getByRole('button',{name:'Apply'}));await expect(panel).toBeHidden({timeout:60_000});await ready(page);
+ expect(await m.volume('Draft of Block')).toBeCloseTo(frustum(3),3);
+});
+
 test('the groups around a chosen edge say how many edges they hold and choose them',async({page},info)=>{
  test.setTimeout(300_000);
  await openModel(page,session=>{addBlock(session,[40,30,20]);});

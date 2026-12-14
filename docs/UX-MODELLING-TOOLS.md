@@ -36,7 +36,8 @@ picked in a list, the size was typed, and the result appeared only after Apply. 
 5. **Few questions.** At most three values are visible at first; the rest is under More, filled with sensible defaults.
 6. **Change it where it is.** Tapping a rounding, bend or inner wall opens its tool with its values. Remove is there too. A tilted
    face is a whole side of the part that people also want to choose for other tools, so there the bar offers *Change tilt* instead.
-7. **Errors at the place, with a way out.** Mark the edge or face and offer the fix: "Largest that fits: 2.4 mm".
+7. **Errors at the place, with a way out.** Mark the edge or face and offer the fix: "Largest that fits: 2.4 mm". Never a dead end:
+   when no size fits, say why and offer the next step. What can be known before asking the kernel is said at once.
 8. **Plain words** in English and German: Round, Bevel, Hollow, Bend, Flat pattern. The technical term goes in the hint.
 9. **Same for mouse, finger and pencil.** Handles have 44 px targets and sit beside the fingertip, not under it. Every
    tool works by keyboard, and everything has the same command for CLI, MCP and scripts.
@@ -102,7 +103,11 @@ neighbours follow") is one slider. Needs a tested prototype before the build.
 - **Changing the model** by any other way (undo, terminal, an agent) ends the tool without a change.
 - **Edges that belong together.** Beside the last tapped edge the panel offers *Along the line*, *Around* each of its two faces and *Same size*,
   with the number of edges. Pointing at an offer shows them. They are chosen one by one; no rule is stored.
-- All chosen edges are marked red together: the kernel does not say which one fails.
+- **When no value fits,** the base tries each chosen edge or face alone (up to 16). It then names the one that stands in the way and
+  offers to leave it out, or says that each works alone but not together, or that it is not a matter of size, with *Choose others*.
+  The kernel's own words are under *Why*. While a smaller value would help, all chosen edges are red together.
+- **Tilt** knows before it asks that a face level with the one that keeps its size cannot tilt. Started from the top or the bottom alone,
+  that face keeps its size and the sides are offered.
 
 ## Adding a tool
 
@@ -124,7 +129,8 @@ millimetres). `exact-feature-tools.ts` holds round, bevel and hollow as examples
    its command, a palette entry in `command-registry.ts`, German in `de-modelling-tools.ts`. For a face the tool makes, let
    `changeFeature` open it, so that a tap on the result opens the tool. Then `node scripts/generate-mac-menus.mjs`.
 6. **Failures**: `failure(error, value)` gives a plain sentence and says whether a smaller value can help (`limit` when one is
-   known). Never hand over a kernel message when you know what it means.
+   known, `detail` for the kernel's words). Never hand over a kernel message when you know what it means. Give `single` (the command
+   on one edge or face) and `drop`, so that the base can say what stands in the way and offer to leave it out.
 7. **Test** the preview geometry on real listings (`tests/tool-preview.test.ts`), the command on the exact kernel, and the tool in
    `tests/browser` on `chromium` and `ipad` with `modelling-helpers.ts` (`goInside`, `chooseEdges`, `drag`).
 

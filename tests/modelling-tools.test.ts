@@ -62,7 +62,7 @@ describe('modelling tools',()=>{
  it('says in plain words that a size does not fit, with the limit the kernel names',async()=>{
   const {session,id}=block();
   const error=await run(session,'fillet',`25 ${id} --face +z`).then(()=>undefined,e=>e);
-  expect(sizeFailure(error,25,'fillet')).toEqual({message:'A radius of 25 mm does not fit at these edges.',smaller:true,limit:20});
+  expect(sizeFailure(error,25,'fillet')).toMatchObject({message:'A radius of 25 mm does not fit at these edges.',smaller:true,limit:20,detail:expect.stringMatching(/^fillet: the radius is too large/)});
   expect(sizeFailure(new Error('No kernel'),1,'fillet')).toEqual({message:'No kernel',smaller:false});
  },120_000);
 

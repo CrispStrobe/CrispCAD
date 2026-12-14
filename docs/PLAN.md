@@ -279,8 +279,7 @@ them as `k.sheetMetal` and `k.sheet`, with `draft`. Steps, each shipped on its o
 - **0. Shared tool base in the editor: done 2026-12-14** (rules, keys and how to add a tool: [UX-MODELLING-TOOLS.md](UX-MODELLING-TOOLS.md)).
   A second tap chooses edges and faces, a bar offers the tools, the tool runs in the view and the side panel. Round, bevel, hollow
   and tilt (draft) are on it, for new and existing features, with edge groups (P15 part one); the modal window is gone. `remove-feature`
-  takes a feature out again in terminal, MCP and CLI. Open: which of several
-  chosen edges fails (the kernel does not say); mirror, pattern, split and holes still use windows; a physical iPad and pencil.
+  takes a feature out again in terminal, MCP and CLI. Open: mirror, pattern, split and holes still use windows; a physical iPad and pencil.
 - **a. Sheet metal, basics.** Base plate from a sketch, flanges, folds at a line, cut-outs, K-factor; flat pattern with
   bend lines as DXF, bent part as STEP. Editable features with undo; command, MCP/CLI, dialog, converter
   (`sheetMetal().bend()`). **Owner decision 2026-12-14:** a flange keeps the outside size by default (a 100 mm plate stays 100 mm, the

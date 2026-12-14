@@ -4,7 +4,7 @@
 // command the terminal, MCP and scripts use. Opened on an existing feature it starts from that
 // feature's settings and keeps every setting it does not show.
 import {EXACT_FEATURE_SETTING_KEYS,editExactFeatureWithKernel,featureFaceSources,featureValue,formatEdgeReference,isEdgeReferences,removeExactFeatureWithKernel,runExactFeatureCommand,t} from '@brickwright/cad-core';
-import type {CadDocument,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactFeatureOperation,ExactFeatureSettings,FeatureScalar,SolidNode,Vec3} from '@brickwright/cad-core';
+import type {CadDocument,CadSession,ExactCommandHost,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactFeatureOperation,ExactFeatureSettings,FeatureScalar,SolidNode,Vec3} from '@brickwright/cad-core';
 import {edgesOfFace,inWorld,outermostFace} from './body-parts.js';
 import {edgeLabel,faceLabel} from './part-labels.js';
 import type {BodyParts} from './body-parts.js';
@@ -46,13 +46,15 @@ function choose(entries:readonly (readonly [string,string])[],value:string,chang
 function check(label:string,checked:boolean,change:(checked:boolean)=>void){const box=document.createElement('input');box.type='checkbox';box.checked=checked;box.onchange=()=>change(box.checked);const wrap=field(label,box);wrap.classList.add('tool-setting-check');wrap.prepend(box);return {wrap,box};}
 
 /** Plain words for the kernel's refusal of a size, and the limit it names. */
-export function sizeFailure(error:unknown,value:number,operation:ExactFeatureOperation):{message:string;smaller:boolean;limit?:number}{
+export function sizeFailure(error:unknown,value:number,operation:ExactFeatureOperation):{message:string;smaller:boolean;limit?:number;detail?:string}{
  const text=error instanceof Error?error.message:String(error),code=(error as {diagnostic?:{code?:string}})?.diagnostic?.code??(error as {code?:string})?.code;
  if(code!=='kernel-failure')return {message:text,smaller:false};
  const limit=Number(/largest possible setback here: ([\d.]+)/.exec(text)?.[1]);
- return {message:operation==='draft'?t`An angle of ${value}° does not fit at these faces.`:operation==='shell'?t`Walls of ${value} mm do not fit into this body.`:operation==='fillet'?t`A radius of ${value} mm does not fit at these edges.`:t`A width of ${value} mm does not fit at these edges.`,smaller:value>0,...(limit>0?{limit}:{})};
+ return {message:operation==='draft'?t`An angle of ${value}° does not fit at these faces.`:operation==='shell'?t`Walls of ${value} mm do not fit into this body.`:operation==='fillet'?t`A radius of ${value} mm does not fit at these edges.`:t`A width of ${value} mm does not fit at these edges.`,smaller:value!==0,detail:text.replace(/^.*?\(exact-feature\): (?:SMLib \w+ failed: )?/,''),...(limit>0?{limit}:{})};
 }
 
+/** The exact command for a new feature on `body`, for trying one edge or face alone. */
+const alone=(body:string,settings:ExactFeatureSettings,...[target,host,signal]:[CadSession,ExactCommandHost,AbortSignal])=>runExactFeatureCommand(target,host,{operation:settings.operation,settings,bodies:[body],invocation:''},{signal});
 export interface ExactFeatureToolOptions {
  readonly doc:CadDocument;
  readonly parts:BodyParts;
@@ -152,6 +154,8 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
      hint:group.kind==='line'?t('Every edge this one runs on into without a corner'):group.kind==='size'?t('Every edge of the same kind and length'):t('All edges of this face'),
      run(){chosen={edges:[...new Set([...chosen.edges,...group.edges])]};last=start;}}));
    },
+   ...(node?{}:{single:(index,target,host,size,signal)=>alone(parts.body,{operation:kind,size,edges:{references:[parts.edges[index].reference!]}},target,host,signal)}),
+   drop(indexes){chosen={edges:chosen.edges.filter(i=>!indexes.includes(i)&&parts.edges[i].reference)};gone=0;touched=undefined;last=chosen.edges[chosen.edges.length-1];},
    spots:()=>[...(last!==undefined&&chosen.edges.includes(last)?[last]:[]),...chosen.edges.filter(i=>i!==last)].flatMap(i=>{const edge=frames(i);return edge?[edgeSpot(edge)]:[];}),
    preview(value){
     // A strip wider than the whole body cannot lie on it.
@@ -187,6 +191,7 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
     open.add(face);return undefined;
    },
    picks:()=>parts.faces.map((_,index)=>({index,label:faceLabel(doc,parts,index)})),
+   drop(indexes){for(const face of indexes)open.delete(face);gone=0;},
    spots:()=>{const spots=closed?parts.edges.flatMap((_,i)=>{const frame=frames(i);return frame?[{at:frame.middle.point,direction:frame.middle.a}]:[];}):rimSpots(parts,open,frames);return outward?spots.map(({at,direction})=>({at,direction:direction.map(v=>-v) as [number,number,number]})):spots;},
    preview(value){const faces=opened(),key=[...faces].join();if(!walls.has(key)){walls.clear();walls.set(key,createHollowPreview(parts,faces));}return walls.get(key)?.(outward?-value:value);},
    ...run(size=>({operation:'shell',size,openFaces:[...opened()].map(face=>faceChoiceOf(parts,face)),direction:outward?'outward':undefined,corners})),
@@ -199,8 +204,17 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
   const bottom=parts.faces.findIndex((face,i)=>face.surface==='plane'&&face.normal[2]<-1+1e-9&&!!outermostFace(parts,i)),given=node?.neutral;
   let kept=given&&!('origin' in given)?selectedFaceIndex(parts,given):given?-1:bottom;
   let free=given&&'origin' in given?given:undefined;
+  // In the frame the faces are listed in. A flat face level with the kept one has no line to turn about.
+  const own=():PullPlane|undefined=>free?{origin:free.origin,along:free.normal}:kept>=0?{origin:parts.faces[kept].point,along:parts.faces[kept].normal.map(v=>-v) as Vec3}:undefined;
+  const level=(face:number)=>{const at=own(),{surface,normal}=parts.faces[face];return surface==='plane'&&!!at&&Math.abs(normal.reduce((sum,v,i)=>sum+v*at.along[i],0))/(Math.hypot(...normal)*Math.hypot(...at.along)||1)>1-1e-6;};
+  let notice='';
   for(const face of node?.faces??[]){const index=selectedFaceIndex(parts,face);if(index<0)gone++;else tilted.add(index);}
-  if(!node)for(const face of choice?.faces??[])if(face!==kept)tilted.add(face);
+  if(!node&&choice?.faces.length){
+   // Started from the top or the bottom alone: that face is meant to keep its size.
+   if(choice.faces.length===1&&level(choice.faces[0]))kept=choice.faces[0];
+   const left=choice.faces.filter(face=>face!==kept&&level(face));for(const face of choice.faces)if(face!==kept&&!level(face))tilted.add(face);
+   if(left.length)notice=t`Left out: ${left.map(face=>faceLabel(doc,parts,face)).join(', ')}. It lies level with the face that keeps its size.`;
+  }
   const worldPoint=(point:Vec3)=>inWorld(doc,parts.body,point),worldWay=(way:Vec3)=>{const a=worldPoint([0,0,0]),b=worldPoint(way),d=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],n=Math.hypot(...d)||1;return d.map(v=>v/n) as Vec3;};
   const plane=():PullPlane|undefined=>free?{origin:worldPoint(free.origin),along:worldWay(free.normal)}:kept>=0?{origin:worldPoint(parts.faces[kept].point),along:worldWay(parts.faces[kept].normal.map(v=>-v) as Vec3)}:undefined;
   let made:{key:string;draft?:ReturnType<typeof createDraftPreview>}|undefined;
@@ -208,25 +222,28 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
   const settings=document.createElement('div'),name=document.createElement('p'),pick=document.createElement('button');settings.className='tool-setting-row';pick.type='button';
   const show=()=>{name.textContent=t`Keeps its size: ${free?t('a free plane'):kept>=0?faceLabel(doc,parts,kept):t('nothing yet')}`;pick.textContent=choosing?t('Tap the face'):t('Other face');pick.setAttribute('aria-pressed',String(choosing));};
   pick.onclick=()=>{choosing=!choosing;show();changed();};settings.append(name,pick);show();
-  const sticking=()=>{const at=plane();return at?stickingFaces(parts,at).filter(face=>!tilted.has(face)&&face!==kept):[];};
+  const sticking=()=>{const at=own();return at?stickingFaces(parts,at).filter(face=>!tilted.has(face)&&face!==kept):[];},tiltable=()=>sticking().filter(face=>!level(face));
   const flat=(face:number)=>parts.faces[face].surface==='plane';
   return {...common,accepts:'faces',fields:settings,connect(next){changed=next;},
    chosen(){
     return {edges:[],faces:[...tilted],kept:kept>=0?[kept]:[],wrong:sticking()};
    },
    state:()=>JSON.stringify([[...tilted].sort((a,b)=>a-b),free??kept]),
-   summary:()=>tilted.size===1?t`Tilted: ${faceLabel(doc,parts,[...tilted][0])}`:t`${tilted.size} faces tilted`,
+   summary(){const stuck=sticking().length-tiltable().length,own=tilted.size===1?t`Tilted: ${faceLabel(doc,parts,[...tilted][0])}`:t`${tilted.size} faces tilted`;return notice||(stuck?own+' · '+t`${stuck} red ones stick at any angle`:own);},
    missing:()=>choosing||!plane()?t('Tap the flat face that keeps its size.'):tilted.size?undefined:gone?t('The faces of this feature no longer exist. Tap the faces to tilt.'):t('Tap the faces to tilt. Red ones still stick in a mould.'),
    tap({face}){
     if(face===undefined||face<0)return t('This face cannot be tilted.');
-    if(choosing||!plane()){if(!flat(face))return t('Only a flat face can keep its size.');kept=face;free=undefined;choosing=false;tilted.delete(face);show();return undefined;}
+    if(choosing||!plane()){if(!flat(face))return t('Only a flat face can keep its size.');kept=face;free=undefined;choosing=false;notice='';for(const other of [...tilted])if(other===face||level(other))tilted.delete(other);show();return undefined;}
     if(face===kept)return t('This face keeps its size. Choose another one for that first.');
-    gone=0;if(!tilted.delete(face)){if(tilted.size>=64)return t('At most 64 faces can be tilted.');tilted.add(face);}
+    if(level(face)&&!tilted.has(face))return t`${faceLabel(doc,parts,face)} lies level with the face that keeps its size. Tilt the sides, or choose another face to keep.`;
+    gone=0;notice='';if(!tilted.delete(face)){if(tilted.size>=64)return t('At most 64 faces can be tilted.');tilted.add(face);}
     return undefined;
    },
    picks:()=>parts.faces.map((_,index)=>({index,label:faceLabel(doc,parts,index)})),
-   buttons:[{label:t('Clear'),run(){tilted.clear();gone=0;}}],
-   offers(){const red=choosing?[]:sticking();return red.length?[{label:t`All red faces · ${red.length}`,hint:t('Tilt every face that still sticks in a mould'),edges:[],run(){for(const face of red)tilted.add(face);gone=0;}}]:[];},
+   buttons:[{label:t('Clear'),run(){tilted.clear();gone=0;notice='';}}],
+   ...(node?{}:{single:(index,target,host,size,signal)=>alone(parts.body,{operation:'draft',size,faces:[faceChoiceOf(parts,index)],neutral:free??faceChoiceOf(parts,kept)},target,host,signal)}),
+   drop(indexes){for(const face of indexes)tilted.delete(face);gone=0;notice='';},
+   offers(){const red=choosing?[]:tiltable();return red.length?[{label:t`All red faces · ${red.length}`,hint:t('Tilt every face that still sticks in a mould'),edges:[],run(){for(const face of red)tilted.add(face);gone=0;notice='';}}]:[];},
    spots:()=>current()?.spots??[],
    preview:value=>current()?.at(value),
    ...run(size=>({operation:'draft',size,faces:[...tilted].map(face=>faceChoiceOf(parts,face)),neutral:free??faceChoiceOf(parts,kept)})),

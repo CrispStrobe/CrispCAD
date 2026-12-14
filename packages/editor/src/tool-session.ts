@@ -54,7 +54,11 @@ export interface ToolModel {
  /** Take the feature away again (a tool opened on an existing one). */
  remove?(target:CadSession,host:ExactCommandHost,signal:AbortSignal):Promise<unknown>;
  /** Whether a smaller value can help after this error, and what to say at the place. */
- failure?(error:unknown,value:number):{readonly message:string;readonly smaller:boolean;/** A value that is known to be too large. */readonly limit?:number};
+ failure?(error:unknown,value:number):{readonly message:string;readonly smaller:boolean;/** A value that is known to be too large. */readonly limit?:number;/** The kernel's own words, shown under Why. */readonly detail?:string};
+ /** The command on one chosen edge or face alone: finds what stands in the way when no value fits. */
+ single?(index:number,target:CadSession,host:ExactCommandHost,value:FeatureScalar,signal:AbortSignal):Promise<unknown>;
+ /** Take edges or faces out of the choice; all of them for "Choose others". */
+ drop?(indexes:readonly number[]):void;
 }
 
 /** An exact host that remembers finished display meshes by the model they belong to. */
@@ -118,7 +122,7 @@ export function mountToolSession(options:ToolSessionOptions){
   const host=createResultCache(options.exact()),doc=session.state.document,revision=session.state.revision,{value:spec}=model;
   let value:FeatureScalar=spec.initial,phase:Phase='choose',note='',ended=false,committing=false;
   let fitting:{value:number;key:string;choice:string;result:GeometryResult}|undefined,shown:string|undefined,job:{key:string;since:number;controller:AbortController;search?:boolean}|undefined,again=false;
-  let failed:{key:string;message:string;smaller:boolean;limit?:number;fits?:number;none?:boolean}|undefined;
+  let failed:{key:string;message:string;smaller:boolean;limit?:number;detail?:string;fits?:number;why?:string;searched?:boolean;leave?:{label:string;indexes:readonly number[]}}|undefined;
   const number=()=>{try{return featureValue(value,doc,spec.unit==='mm'?'mm':'deg');}catch{return spec.min;}};
   const key=()=>`${value}|${model.state()}`;
 
@@ -133,7 +137,8 @@ export function mountToolSession(options:ToolSessionOptions){
   const less=action('−',()=>handle.nudge(-1)),more=action('+',()=>handle.nudge(1));less.setAttribute('aria-label',t('Smaller'));more.setAttribute('aria-label',t('Larger'));
   row.append(name,less,input,unit,more);
   const state=el('p','tool-panel-state');state.setAttribute('role','status');const stateText=el('span'),stop=action(t('Stop'),()=>{halt();phase='stopped';render();},'tool-panel-stop');state.append(stateText,stop);
-  const problem=el('div','tool-panel-problem');problem.setAttribute('role','alert');const problemText=el('p'),fix=action('',()=>{if(failed?.fits!==undefined)setValue(failed.fits);},'primary');problem.append(problemText,fix);
+  const problem=el('div','tool-panel-problem');problem.setAttribute('role','alert');const problemText=el('p'),fix=action('',()=>{if(failed?.fits!==undefined)setValue(failed.fits);else if(failed?.leave){model.drop!(failed.leave.indexes);changed();}},'primary'),others=action(t('Choose others'),()=>{const {edges,faces}=model.chosen();model.drop!(model.accepts==='edges'?edges:faces);changed();});
+  const reason=el('details'),reasonText=el('p');reason.append(el('summary','',t('Why')),reasonText);problem.append(problemText,fix,others,reason);
   const details=el('details','tool-panel-more');details.append(el('summary','',t('More')));if(model.more)details.append(model.more);
   const list=el('fieldset','tool-panel-list'),legend=el('legend','',model.accepts==='edges'?t('Edges'):t('Faces'));list.append(legend);details.append(list);
   const picks=model.picks(),checks=picks.slice(0,200).map(({index,label})=>{
@@ -208,20 +213,37 @@ export function mountToolSession(options:ToolSessionOptions){
    render();
    if(failed?.smaller&&failed.key===key())void search(current);
   }
+  /** No value fits, not even the small one tried last: say what stands in the way and offer a way on. */
+  async function explain(target:NonNullable<typeof failed>,tried:number,signal:AbortSignal){
+   const {edges,faces}=model.chosen(),members=model.accepts==='edges'?edges:faces,names=new Map(picks.map(({index,label})=>[index,label])),name=(index:number)=>names.get(index)??'';
+   const blocked:number[]=[];
+   if(model.single&&model.drop&&members.length>1&&members.length<=16)for(const index of members){
+    const copy=createCadSession(doc,{kernels:session.kernels});
+    try{await model.single(index,copy,host,tried,signal);}catch(error){if(signal.aborted)throw error;blocked.push(index);}finally{copy.dispose();}
+   }
+   if(blocked.length&&blocked.length<members.length){
+    const list=blocked.map(name).join(', ');target.why=blocked.length===1?t`${list} stands in the way: it does not work even alone.`:t`These stand in the way and do not work even alone: ${list}.`;target.leave={label:blocked.length===1?t`Leave out: ${list}`:t`Leave out these ${blocked.length}`,indexes:blocked};
+   }else if(!blocked.length&&model.single&&members.length>1&&members.length<=16){
+    const last=members[members.length-1];target.why=t('Each one works alone, but not all of them together.');target.leave={label:t`Leave out: ${name(last)}`,indexes:[last]};
+   }else target.why=t`Not even ${withUnit(tried,spec.unit)} works here, so it is not a matter of size.`;
+  }
   /** After a value that does not fit: halve the gap between what fits and what does not. */
   async function search(over:number){
    const target=failed!,mine=job={key:target.key,since:Date.now(),controller:new AbortController(),search:true};render();
-   let fits=0,fails=Math.min(over,target.limit??over);
+   // A value below zero (a tilt the other way) is searched by its size.
+   const sign=over<0?-1:1,least=Math.max(.01,spec.min);
+   let fits=0,fails=Math.min(Math.abs(over),target.limit??Infinity);
    try{
     for(let runs=0;runs<SEARCH_RUNS&&Date.now()-mine.since<SEARCH_MS&&!mine.controller.signal.aborted;runs++){
      const middle=!runs&&target.limit!==undefined?fails*.99:(fits+fails)/2,step=roundStep(middle*.004,.01),next=Number((Math.floor(middle/step+1e-9)*step).toFixed(4));
-     if(next<spec.min||next<=fits)break;
-     try{await trial(next,mine.controller.signal);fits=next;}catch(error){if(mine.controller.signal.aborted)throw error;fails=next;}
+     if(next<least||next<=fits)break;
+     try{await trial(sign*next,mine.controller.signal);fits=next;}catch(error){if(mine.controller.signal.aborted)throw error;fails=next;}
      if(fits&&fails-fits<=fits*.012)break;
     }
+    if(!fits&&!ended&&failed===target)await explain(target,sign*Number(Math.max(least,Math.min(fails,Math.abs(over)/4)).toFixed(4)),mine.controller.signal);
    }catch{/* Stopped or replaced by a newer value. */}finally{job=undefined;}
    if(ended)return;
-   if(failed===target){if(fits)target.fits=fits;else if(!mine.controller.signal.aborted)target.none=true;render();}
+   if(failed===target){if(fits)target.fits=sign*fits;target.searched=true;render();}
    if(again&&!model.missing()&&!handle.dragging)void solve();
   }
   function render(){
@@ -235,8 +257,9 @@ export function mountToolSession(options:ToolSessionOptions){
    const searching=!!job?.search;
    stateText.textContent=phase==='choose'?'':phase==='preview'?t('Quick preview'):phase==='working'?late?t`Quick preview · the exact result takes ${seconds} s so far`:t('Quick preview · working out the exact result…'):phase==='exact'?t('Exact result'):phase==='stopped'?t('Stopped. Change the value to try again.'):phase==='applying'?t('Applying…'):searching?t('Looking for the largest that fits…'):'';
    stop.hidden=!(late&&(phase==='working'||searching));state.hidden=!stateText.textContent;
-   problem.hidden=phase!=='failed';problemText.textContent=failed?.message??'';if(failed?.none)problemText.textContent+=' '+t('No smaller size was found either.');
-   fix.hidden=failed?.fits===undefined;if(failed?.fits!==undefined)fix.textContent=t`Largest that fits: ${withUnit(failed.fits,spec.unit)}`;
+   problem.hidden=phase!=='failed';problemText.textContent=failed?.message??'';if(failed?.why)problemText.textContent+=' '+failed.why;
+   fix.hidden=failed?.fits===undefined&&!failed?.leave;others.hidden=!model.drop||searching||!!failed?.smaller&&!failed.searched||failed?.fits!==undefined;reason.hidden=!failed?.detail;reasonText.textContent=failed?.detail??'';
+   if(failed?.leave)fix.textContent=failed.leave.label;if(failed?.fits!==undefined)fix.textContent=t`Largest that fits: ${withUnit(failed.fits,spec.unit)}`;
    const offered=phase==='applying'?[]:model.offers?.()??[],said=offered.map(({label,edges})=>label+edges.join()).join('|');
    offers.hidden=!offered.length;
    if(offers.dataset.said!==said){
