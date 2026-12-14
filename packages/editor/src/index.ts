@@ -639,8 +639,9 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if(session.state.revision!==expected)throw new Error(t('The model changed while importing. Try importing again.'));
     const before=new Set(session.state.document.roots);
     session.insert(fragment,[0,0,0],{label:'Import layerling project',keepSuppressed:true});
-    const output=formatLylReport(report);message.textContent=output.split('\n').join(' ');
-    await afterExactImport(session.state.document.roots.filter(id=>!before.has(id)));
+    const output=formatLylReport(report);
+    // The finished build writes the status line too: the report comes after it.
+    await afterExactImport(session.state.document.roots.filter(id=>!before.has(id)));message.textContent=output.split('\n').join(' ');
     return output;
   }
   // LDraw models and library parts (ldraw-panel.ts holds the library): meshes in one step, refused

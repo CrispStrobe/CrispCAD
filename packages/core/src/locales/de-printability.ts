@@ -34,4 +34,7 @@ export const messages: Record<string,string> = {
   "Printability settings must be finite positive millimetres and an overhang angle between 0 and 90 degrees": "Druckbarkeitseinstellungen müssen endliche positive Millimeterwerte und einen Überhangwinkel zwischen 0 und 90 Grad enthalten",
   "Printability check is limited to {0} triangles; the design has {1}": "Die Druckbarkeitsprüfung ist auf {0} Dreiecke begrenzt; das Design hat {1}",
   "Not a closed solid after welding, check before printing: {0} ({1} open, {2} non-manifold edges, {3} degenerate triangles)": "Nach dem Verschweißen kein geschlossener Körper, vor dem Drucken prüfen: {0} ({1} offene, {2} nicht-mannigfaltige Kanten, {3} entartete Dreiecke)",
+  "Include reference parts": "Referenzteile einbeziehen",
+  "Measured on the evaluated meshes (Manifold). Reference parts are checked against solid bodies; hole cutters are left out.": "Gemessen an den berechneten Netzen (Manifold). Referenzteile werden gegen Körper geprüft; Schneidkörper bleiben außen vor.",
+  "Not checked, because they are not closed solids: {0}": "Nicht geprüft, weil keine geschlossenen Körper: {0}",
 };

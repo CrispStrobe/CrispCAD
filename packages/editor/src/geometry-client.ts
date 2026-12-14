@@ -16,7 +16,7 @@ export type SurfaceBlendWorkerRequest={blends:{document:CadDocument;exact:ExactD
 /** The multi-material inspection's measures: volumes and overlaps of the evaluated meshes. */
 export type MaterialMeasures={volumes:MaterialVolume[];overlaps?:MaterialOverlap[]};
 /** Static interference of the evaluated solids (Manifold), as cad_check_interference reports it. */
-export type InterferenceOptions={minVolumeMm3?:number;clearanceMm?:number};
+export type InterferenceOptions={minVolumeMm3?:number;clearanceMm?:number;includeReferences?:boolean};
 export type InterferenceReport={interfering:{a:string;b:string;volumeMm3:number;boundsMm?:{min:number[];max:number[]}}[];closerThanClearance:{a:string;b:string;gapMm:number}[]};
 type GeometryPayload={document:CadDocument;printability?:Partial<PrintabilitySettings>;manufacturing?:ManufacturingRequest;materials?:true;mechanism?:MechanismSettings;interference?:InterferenceOptions;inspect?:true;sectionProbe?:SectionProbeRequest;measure?:DesignMeasureRequest}|OffsetRequest|SliceRequest|ExactRequest|SurfaceBlendWorkerRequest;
 export type GeometryRequest=GeometryPayload&{request:number;wasmURL:string;locale:string;exactLimits?:ExactLimits};

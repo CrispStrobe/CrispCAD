@@ -136,14 +136,8 @@ and `.lyl` files as data only, never its code; field names were taken from files
 public layerling.com app, not from its code; none of those files are committed (tests build
 fixtures with `tests/lyl-fixture-writer.ts`). Unit tests (`tests/lyl-import.test.ts`), menu,
 CLI-verbs and i18n pass.
-1. Run `tests/browser/lyl-import.spec.ts --project=ipad` alone at load < 15 on a port you checked
-   is free (`lsof -i :<port>`). Never passed yet (port clash, then load). **Done when** it passes:
-   menu item ≥ 44 px, picker accepts `.lyl,.skf`, two bodies plus a report naming
-   "shape text (1): Label", a broken file refused with "not a ZIP archive", one Undo clears it.
-   Change only selectors if needed.
-   Cause found 2026-12-14 (fails at load 10 too): `chooseLylImport` writes the report to the status
-   line before `afterExactImport` waits for the build, which overwrites it. Write it afterwards, as
-   `insertLdrawRead` does.
+1. Done 2026-12-14: the iPad spec passes. The import report is written after the build, which used to
+   overwrite it.
 2. Optional: round roofs, other pyramids, text. **Done when** each matches layerling's own 3MF
    export within 0.01 mm (bounding box) and 2 % (volume), with fixture tests.
 3. Optional, owner's call: `.lyl` export, only if layerling publishes the object format.
@@ -153,8 +147,8 @@ model import, library parts as fit references, `.dat` export on every side; no n
 (credits are version 5 provenance records). Unit, iPad and desktop specs pass.
 1. Parts that do not close (the friction pin 2780) are reference surfaces without volume, so clearance
    checks skip them. **Done when** 2780 imports as a closed solid, its size unchanged.
-2. Check interference skips reference bodies; a fit check needs `--solid`. Owner's call: an option to include
-   references. **Done when** decided.
+2. Done 2026-12-14: Check interference takes `includeReferences` (MCP), `--references` (CLI) or **Include
+   reference parts** (dialog), off by default. References that are not closed are named, not skipped silently.
 3. 3MF export with credits (`Metadata/credits.txt`) for recorded sources; refused today. **Done when** a
    3MF of an imported model carries its attribution and reopens.
 4. Not tried with the official `complete.zip` (no copy on the machine): tests use a made-up ZIP, real parts came

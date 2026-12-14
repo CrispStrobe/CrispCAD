@@ -41,15 +41,19 @@ export async function createGeometryKernel(options: { wasmURL?: string; wasmBina
     /** Section probe: area, perimeter and loops of the bodies cut at a plane, and an optional stack scan. */
     probeSections(bodies:readonly BodyMesh[],request:SectionProbeRequest){return probeSections(module,bodies,request);},
     offsetSketch(sketch:PlanarSketch,context:Pick<CadDocument,'parametric'>,distance:number){return offsetSketchProfile(module,sketch,context,distance);},
-    /** Pairwise common volume of evaluated solids (bounding-box prefiltered). */
-    interference(bodies: readonly BodyMesh[], options: { minVolumeMm3?: number; clearanceMm?: number } = {}) {
-      const solids = bodies.filter(b => !b.reference && !b.hole && b.indices.length);
+    /** Pairwise common volume of evaluated solids (bounding-box prefiltered). `includeReferences`
+     * also checks reference parts against the solids (not against each other); a reference that is
+     * not a closed solid has no volume to compare and is named in `skippedReferences`. */
+    interference(bodies: readonly BodyMesh[], options: InterferenceOptions = {}) {
+      const solids = bodies.filter(b => (!b.reference || options.includeReferences) && !b.hole && b.indices.length), open = new Set<string>();
       if (solids.length > 64) throw new GeometryResourceLimitError(t('Interference check is limited to 64 bodies'));
       const minVolume = options.minVolumeMm3 ?? 1e-3, gap = options.clearanceMm ?? 0, built = new Map<string, Manifold>(), pairs: { a: string; b: string; volumeMm3: number; boundsMm?: { min: number[]; max: number[] } }[] = [], touching: { a: string; b: string; gapMm: number }[] = [];
       const solid = (body: BodyMesh) => { let m = built.get(body.id); if (!m) { const mesh = new module.Mesh({ numProp: 3, vertProperties: new Float32Array(body.positions), triVerts: new Uint32Array(body.indices) }); mesh.merge(); m = new module.Manifold(mesh); built.set(body.id, m); if (m.status() !== 'NoError') throw new Error(t`${body.name} is not a closed solid; interference cannot be measured`); } return m; };
       try {
+        for (const body of solids) if (body.reference) try { if (!(Math.abs(solid(body).volume()) > 0)) open.add(body.id); } catch { open.add(body.id); }
         for (let i = 0; i < solids.length; i++) for (let j = i + 1; j < solids.length; j++) {
           const A = solids[i], B = solids[j];
+          if ((A.reference && B.reference) || open.has(A.id) || open.has(B.id)) continue;
           if ([0, 1, 2].some(k => A.bounds.min[k] > B.bounds.max[k] + gap || B.bounds.min[k] > A.bounds.max[k] + gap)) continue;
           const common = solid(A).intersect(solid(B));
           try {
@@ -59,11 +63,12 @@ export async function createGeometryKernel(options: { wasmURL?: string; wasmBina
           } finally { common.delete(); }
         }
       } finally { for (const m of built.values()) m.delete(); }
-      return { interfering: pairs, closerThanClearance: touching };
+      return { interfering: pairs, closerThanClearance: touching, ...(open.size ? { skippedReferences: [...open] } : {}) };
     },
     hullPoints(points: readonly [number,number,number][]) { if(points.length<4||points.length>4096||points.some(p=>p.length!==3||p.some(v=>!Number.isFinite(v)||Math.abs(v)>1e6)))throw new Error(t('Collision hull points exceed the finite geometry budget'));const hull=module.Manifold.hull(points);try{if(hull.isEmpty())throw new Error(t('Collision segment is degenerate'));const mesh=hull.getMesh();return remember({positions:new Float64Array(Array.from({length:mesh.numVert*3},(_,i)=>mesh.vertProperties[Math.floor(i/3)*mesh.numProp+i%3])),indices:new Uint32Array(mesh.triVerts)});}finally{hull.delete();} },
   };
 }
+export interface InterferenceOptions { minVolumeMm3?: number; clearanceMm?: number; includeReferences?: boolean }
 export type GeometryKernel = Awaited<ReturnType<typeof createGeometryKernel>>;
 // Do not globally replace centred construction: it changes stable CSG triangulations.
 // Retry with the repair pass (origin construction of centred cylinders, Float32 welding of

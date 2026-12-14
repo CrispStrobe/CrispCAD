@@ -47,7 +47,7 @@ test('check interference, measure meshes and probe sections without the exact ke
  await expect(interference).toContainText('Block B and Block C are 5 mm apart',{timeout:120_000});
  await expect(interference).toContainText('1 overlapping pairs · 1 pairs closer than 6 mm');
  const pairs=interference.locator('button.manufacturing-finding');
- await touchSized([clearance,interference.getByRole('spinbutton',{name:'Smallest overlap (mm³)'}),pairs.first(),interference.getByRole('button',{name:'Run',exact:true}),interference.getByRole('button',{name:'Close',exact:true})]);
+ await touchSized([clearance,interference.locator('label',{hasText:'Include reference parts'}),interference.getByRole('spinbutton',{name:'Smallest overlap (mm³)'}),pairs.first(),interference.getByRole('button',{name:'Run',exact:true}),interference.getByRole('button',{name:'Close',exact:true})]);
  // A pair selects its bodies (a view action).
  await press(pairs.first());
  await expect(page.locator('#cad-root')).not.toHaveAttribute('data-state','error');

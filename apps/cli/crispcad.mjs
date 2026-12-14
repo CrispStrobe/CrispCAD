@@ -21,7 +21,7 @@ const usage=()=>t('CrispCAD CLI\nnode apps/cli/crispcad.mjs commands\nnode apps/
  +t('node apps/cli/crispcad.mjs diff <a.bcad> <b.bcad> [--no-geometry] | diff <project.bcad> --revision <serial> [--no-geometry]\n')
  +t('Drawing sheets by command: run <project.bcad> "drawing new <body>", then "drawing dimension \\"sheet\\" <kind> <from> [<to>] at X,Y" or "drawing dimension \\"sheet\\" ordinate|baseline x|y <origin> <anchor>… at X,Y" (drawing anchors \\"sheet\\" lists the anchors).\n')
  +t('node apps/cli/crispcad.mjs source get <project.bcad> [<out.txt>] | source apply <project.bcad> <source.txt> [--dry-run]\n')
- +t('printability takes [--nozzle <mm>] [--min-wall <mm>] [--max-overhang <deg>] [--max-bridge <mm>] [--bed X,Y,Z]; interference takes [--min-volume <mm³>] [--clearance <mm>]. call runs any MCP tool by name with JSON arguments (expectedRevision is filled in when missing) and writes returned files with --out.\n');
+ +t('printability takes [--nozzle <mm>] [--min-wall <mm>] [--max-overhang <deg>] [--max-bridge <mm>] [--bed X,Y,Z]; interference takes [--min-volume <mm³>] [--clearance <mm>] [--references]. call runs any MCP tool by name with JSON arguments (expectedRevision is filled in when missing) and writes returned files with --out.\n');
 const argv=process.argv.slice(2),positional=[];let dryRun=false,outDir,materialsExact=false,notes,objectIds,csvPath,format,sweepChecks={},diffRevision,noGeometry=false;
 // Options of the review verbs (printability, interference, render).
 const ldraw={},ldrawHeader={};let ldrawLibrary,creditsPath;
@@ -53,6 +53,7 @@ for(let i=0;i<argv.length;i++){
  else if(argv[i]==='--max-overhang'&&argv[i+1])printability.maxOverhangDeg=Number(argv[++i]);
  else if(argv[i]==='--max-bridge'&&argv[i+1])printability.maxBridgeMm=Number(argv[++i]);
  else if(argv[i]==='--bed'&&argv[i+1]){const [x,y,z]=argv[++i].split(',').map(Number);Object.assign(printability,{bedXMm:x,bedYMm:y,bedZMm:z});}
+ else if(argv[i]==='--references')interference.includeReferences=true;
  else if(argv[i]==='--min-volume'&&argv[i+1])interference.minVolumeMm3=Number(argv[++i]);
  else if(argv[i]==='--views'&&argv[i+1])render.views=argv[++i].split(',').map(v=>v.trim().toLowerCase());
  else if(argv[i]==='--size'&&argv[i+1])render.size=Number(argv[++i]);

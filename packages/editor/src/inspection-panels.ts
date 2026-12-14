@@ -220,11 +220,11 @@ const nameOf=(doc:CadDocument,id:string)=>doc.nodes[id]?.name??id;
 
 export interface InterferencePanelHost {
  document():CadDocument;
- check(document:CadDocument,options:{minVolumeMm3?:number;clearanceMm?:number},signal:AbortSignal):Promise<InterferenceResult>;
+ check(document:CadDocument,options:{minVolumeMm3?:number;clearanceMm?:number;includeReferences?:boolean},signal:AbortSignal):Promise<InterferenceResult>;
  /** Select the bodies of a pair (a view action; the model is unchanged). */
  select(ids:readonly string[]):void;
 }
-export type InterferenceResult={interfering:{a:string;b:string;volumeMm3:number}[];closerThanClearance:{a:string;b:string;gapMm:number}[]};
+export type InterferenceResult={interfering:{a:string;b:string;volumeMm3:number}[];closerThanClearance:{a:string;b:string;gapMm:number}[];skippedReferences?:string[]};
 /** Check interference: solids that overlap and, with a clearance, pairs closer than it, in the pose the
  * model is in (no joint needed; Check mechanism sweeps a joint). The same check as cad_check_interference. */
 export function mountInterferencePanel(shell:HTMLElement,host:InterferencePanelHost){
@@ -232,6 +232,7 @@ export function mountInterferencePanel(shell:HTMLElement,host:InterferencePanelH
  f.options.append(el('p','',t('Finds solid bodies that overlap, and pairs closer than the clearance, as the model stands. Nothing is saved.')));
  const clearance=numberField(f.options,t('Clearance (mm)'),'0',.1,0);
  const minVolume=numberField(f.options,t('Smallest overlap (mm³)'),'0.001',.001,0);
+ const references=el('input');references.type='checkbox';const referencesLabel=el('label','manufacturing-toggle');referencesLabel.append(references,t('Include reference parts'));f.options.append(referencesLabel);
  let report:InterferenceResult|undefined;
  const pair=(text:string,ids:string[])=>{const item=el('li'),b=el('button','manufacturing-finding',text);b.type='button';b.title=t('Select these bodies');b.onclick=()=>host.select(ids);item.append(b);return item;};
  function render(value:InterferenceResult,gap:number){
@@ -242,13 +243,14 @@ export function mountInterferencePanel(shell:HTMLElement,host:InterferencePanelH
   for(const item of value.interfering)list.append(pair(t`${nameOf(doc,item.a)} and ${nameOf(doc,item.b)} overlap by ${fmt(item.volumeMm3)} mm³`,[item.a,item.b]));
   for(const item of value.closerThanClearance)list.append(pair(t`${nameOf(doc,item.a)} and ${nameOf(doc,item.b)} are ${fmt(item.gapMm)} mm apart`,[item.a,item.b]));
   if(list.childElementCount)r.append(list);
-  r.append(el('p','manufacturing-note',t('Measured on the evaluated meshes (Manifold). Reference helpers and hole cutters are left out.')));
+  if(value.skippedReferences?.length)r.append(el('p','manufacturing-note',t`Not checked, because they are not closed solids: ${value.skippedReferences.map(id=>nameOf(doc,id)).join(', ')}`));
+  r.append(el('p','manufacturing-note',references.checked?t('Measured on the evaluated meshes (Manifold). Reference parts are checked against solid bodies; hole cutters are left out.'):t('Measured on the evaluated meshes (Manifold). Reference helpers and hole cutters are left out.')));
  }
  f.run.onclick=()=>void f.execute(t('Checking…'),async signal=>{
   const id=f.current(),gap=Number(clearance.value||0),smallest=Number(minVolume.value||0.001);
   if(!Number.isFinite(gap)||gap<0||gap>100)throw new Error(t('Enter a clearance between 0 and 100 mm.'));
   if(!Number.isFinite(smallest)||smallest<=0)throw new Error(t('Enter a smallest overlap greater than zero.'));
-  const value=await host.check(host.document(),{minVolumeMm3:smallest,...(gap>0?{clearanceMm:gap}:{})},signal);
+  const value=await host.check(host.document(),{minVolumeMm3:smallest,...(gap>0?{clearanceMm:gap}:{}),...(references.checked?{includeReferences:true}:{})},signal);
   if(id!==f.current())return;
   report=value;render(value,gap);
  });
