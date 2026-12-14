@@ -15,7 +15,8 @@ const width = param('width', 60);
 const bore = param('bore', 6);
 
 const plate = box(width, 30, 5);
-const hole = cylinder(20, bore / 2).translate(width / 2, 15, -5);
+// Parameters are combined with methods: width.divide(2), width.add(5).
+const hole = cylinder(20, bore.divide(2)).translate(width.divide(2), 15, -5);
 const post = cylinder(12, 4).translate(8, 15, 5);
 
 return assembly('bracket')
@@ -45,7 +46,7 @@ export function mountKcadPanel(shell:HTMLElement,session:CadSession,host:KcadPan
  const save=button(t('Save as .kcad.ts'),()=>void host.onExport?.({name:'model.kcad.ts',bytes:new TextEncoder().encode(source.value),mime:'text/plain'}));save.hidden=!host.onExport;
  files.append(button(t('Open file…'),()=>picker.click()),picker,save,button(t('Load example'),()=>{source.value=KCAD_STARTER;overrides={};changed();}));
  const note=el('p','code-workspace-note',t('Your own script needs no licence. With meta({ license: … }) the credits stay with the parts. Saved as a draft on this device.'));
- const help=el('details');help.append(el('summary','',t('Language reference')),el('pre','',t('box(x, y, z), cylinder(height, radius), sphere(r), torus(R, r)\n.translate(x, y, z) .rotateX(deg) .rotateY(deg) .rotateZ(deg) .scale(s)\n.union(a) .subtract(a) .intersect(a) .color("#rrggbb")\npath().moveTo(x, y).lineTo(x, y).close().extrude(h)\nparam("name", value) adds a parameter field.\nReturn one shape, or assembly("name").part("part", shape).model().\nNot supported: fillet, chamfer, shell and other exact operations.')));
+ const help=el('details');help.append(el('summary','',t('Language reference')),el('pre','',t('box(x, y, z), cylinder(height, radius), sphere(r), torus(R, r)\n.translate(x, y, z) .rotateX(deg) .rotateY(deg) .rotateZ(deg) .scale(s)\n.union(a) .subtract(a) .intersect(a) .color("#rrggbb")\n.mirror("xz") .reflect("yz") .patternLinear({count, direction, spacing}) .patternCircular({count, axis})\n.splitByPlane([x, y, z], offset)\npath().moveTo(x, y).lineTo(x, y).tangentArc(x, y).close().extrude(h, {taperDeg}) or .revolve()\npath().circle(x, y, r), .slot(x, y, {width, length}), .ellipse(x, y, rx, ry)\nsketch.text("AB", {size}).extrude(h); sketches also take .offset(d), .union(s), .subtract(s)\nparam("name", value) adds a parameter field; combine with .add .subtract .multiply .divide.\nReturn one shape, or assembly("name").part("part", shape).model().\nNot supported: fillet, chamfer, shell and other exact operations.')));
  left.append(files,source,note,help);
  const image=el('img');image.alt=t('Preview of the script’s parts');image.hidden=true;const measures=el('p'),fields=el('div','code-parameters');right.append(image,measures,fields);layout.append(left,right);
  const footer=el('footer'),status=el('p');status.setAttribute('role','status');status.setAttribute('aria-label',t('Code status'));

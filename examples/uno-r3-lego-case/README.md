@@ -11,6 +11,7 @@ parts grip depends on your printer, so print the three coupons before the case.
 | `lid.cadcode` | Openings for all GPIO, power and analog pins, both ICSP headers, reset, USB and power |
 | `coupon-studs`, `coupon-pins`, `coupon-sockets` | Find the diameters that suit your printer |
 | `drawing.txt` | Commands that draw the base with its main dimensions |
+| `base.kcad.ts`, `lid.kcad.ts` | The same two parts as kernelCAD scripts |
 | `reference.mjs` | Simplified UNO R3 for the fit checks |
 | `build.mjs` | Builds STL, 3MF, projects and views, and runs the checks |
 
@@ -31,6 +32,17 @@ node apps/cli/crispcad.mjs drawing case.bcad base.pdf --sheet base-sheet
 
 Change a parameter that moves a dimensioned edge or hole, and its dimension is reported as
 unavailable instead of showing another one.
+
+Either language also builds without `build.mjs`, from the command line or, with the tools
+`cad_create_code_object` (CAD Script) and `cad_import_kcad` (kernelCAD), over MCP:
+
+```sh
+node apps/cli/crispcad.mjs import base.bcad examples/uno-r3-lego-case/base.cadcode   # or base.kcad.ts
+node apps/cli/crispcad.mjs printability base.bcad
+node apps/cli/crispcad.mjs stl base.bcad base.stl
+```
+
+The kernelCAD versions have no parameter fields for the fit; change the constants at the top.
 
 ## Assembly
 

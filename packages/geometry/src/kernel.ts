@@ -32,7 +32,7 @@ export async function createGeometryKernel(options: { wasmURL?: string; wasmBina
       if(!retry.value)return first;
       // Per body, keep the stable first mesh unless the repair pass closes it completely.
       const repaired=evaluateDocument(module,doc,true);
-      const bodies=first.bodies.map((body,i)=>weldedDefects(body)>0&&weldedDefects(repaired.bodies[i])===0?repaired.bodies[i]:body),solids=bodies.filter(b=>!b.reference&&!b.hole);
+      const bodies=first.bodies.map((body,i)=>weldedDefects(body)>0&&weldedDefects(repaired.bodies[i])===0?repaired.bodies[i]:withoutCollapsedTriangles(body)),solids=bodies.filter(b=>!b.reference&&!b.hole);
       return {...first,bodies,volume:solids.reduce((sum,b)=>sum+b.volume,0),triangles:solids.reduce((sum,b)=>sum+b.indices.length/3,0)};
     }, partitionConvex: (mesh: Pick<BodyMesh,'positions'|'indices'>, maxPieces=2048) => partitionConvex(module,mesh.positions,mesh.indices,maxPieces).map(remember),
     isConvexPiece(piece:{positions:Float64Array;indices:Uint32Array}){const snapshot=convexRegistry.get(piece);return !!snapshot&&snapshot.positions.length===piece.positions.length&&snapshot.indices.length===piece.indices.length&&snapshot.positions.every((v,i)=>v===piece.positions[i])&&snapshot.indices.every((v,i)=>v===piece.indices[i]);},
@@ -81,6 +81,16 @@ function hasCollapsedVertices(mesh:BodyMesh):boolean {
 }
 function weldedDefects(body:BodyMesh):number {
   const check=checkMeshTopology(weldMesh(body));return check.openEdges+check.nonManifoldEdges+check.degenerateTriangles;
+}
+/** Triangles whose corners became one point in Float32 are lines: without them the same closed surface
+ * remains, if every other edge already has its partner. Any other defect is left as it is, to be reported. */
+function withoutCollapsedTriangles(body:BodyMesh):BodyMesh {
+  if(body.reference)return body;
+  const mesh=weldMesh(body),check=checkMeshTopology(mesh);
+  if(!check.degenerateTriangles||check.openEdges||check.nonManifoldEdges)return body;
+  const indices:number[]=[],T=mesh.triangles;
+  for(let t=0;t<T.length;t+=3)if(T[t]!==T[t+1]&&T[t+1]!==T[t+2]&&T[t+2]!==T[t])indices.push(T[t],T[t+1],T[t+2]);
+  return {...body,positions:new Float32Array(mesh.vertices),indices:new Uint32Array(indices)};
 }
 function referenceMesh(node:Extract<SolidNode,{kind:'mesh'}>):BodyMesh{
   const origin=node.transform.position;

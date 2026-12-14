@@ -4,6 +4,8 @@
 // content licence). Acorn parses JavaScript; no submitted code is executed.
 // TypeScript annotations must be stripped first (see scripts/convert-kcad.mjs).
 // Output is an evaluated snapshot: one CAD Script program per assembly part.
+import {compactCadScript} from './kcad-compact.js';
+import * as outline from './kcad-outline.js';
 import {assertLicenceForImport} from './content-licence.js';
 import type {LicenceTerms} from './content-licence.js';
 import {parse} from 'acorn';
@@ -26,10 +28,12 @@ type ShapeOp={kind:'union'|'subtract';items:string[]};
 type Frame={min:number[];max:number[]};
 class Shape {constructor(readonly source:string,readonly color?:string,readonly op?:ShapeOp,readonly frame?:Frame){}}
 /** `circle` marks a sketch that is one exact circle (path().circle without a segment count). */
-class Sketch {constructor(readonly contours:number[][][],readonly circle?:{cx:number;cy:number;r:number}){}}
+class Sketch {constructor(readonly contours:number[][][],readonly circle?:{cx:number;cy:number;r:number},
+ /** A CAD Script profile expression for what is not a list of outlines (2D booleans, offsets, text). */
+ readonly expression?:string){}}
 /** Mutable, as the source format's builder is: each call appends and returns the builder. A
  * further moveTo starts another contour (an inner loop of the same profile). */
-class PathBuilder {readonly contours:number[][][]=[];}
+class PathBuilder {readonly contours:number[][][]=[];/** Direction at the pen, for tangentArc. */tangent?:number[];}
 class Assembly {readonly parts:{name:string;shape:Shape}[]=[];constructor(readonly name:string){}}
 class Procedure {constructor(readonly node:Ast,readonly scope:Scope){}}
 class Api {constructor(readonly path:string,readonly receiver?:Value){}}
@@ -39,7 +43,7 @@ class UncertainBound {constructor(readonly lower:number,readonly upper:number){}
 class Returned {constructor(readonly value:Value){}}
 class Scope {readonly values=new Map<string,Value>();readonly constants=new Set<string>();constructor(readonly parent?:Scope){} find(key:string):Scope|undefined{return this.values.has(key)?this:this.parent?.find(key);}}
 
-export const KCAD_IMPORT_LIMITS=Object.freeze({sourceBytes:65536,steps:400000,loopIterations:1024,arrayItems:4096,callDepth:64,astNodes:40000,arcSegments:16,defaultSegments:48});
+export const KCAD_IMPORT_LIMITS=Object.freeze({sourceBytes:65536,expandedBytes:2*1024*1024,steps:400000,loopIterations:1024,arrayItems:4096,callDepth:64,astNodes:40000,arcSegments:16,defaultSegments:48});
 export interface KernelCADUse {
  /** The user wrote this script: with no licence in meta() it is theirs, not under kernelCAD's CC-BY-4.0 default. */
  ownWork?:boolean;
@@ -56,6 +60,13 @@ const vec=(v:readonly number[])=>`[${v.map(fmt).join(', ')}]`;
  * would decide a tie of the closest pairing differently from the source's own numbers. */
 const exact=(n:number)=>String(Object.is(n,-0)?0:n);
 
+/** The plain expression when it fits the language's limits, else the same construction with repeated solids
+ * named (kcad-compact.ts). Scripts that always fitted keep their exact spelling. */
+function programSource(expression:string):string{
+ const plain=`return ${expression};`;
+ try{compileCode({version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:plain});return plain;}
+ catch(error){if(!(error instanceof CadCodeError)||error.code!=='resource-limit')throw error;return compactCadScript(expression);}
+}
 export function importKernelCAD(source:string,overrides:Record<string,number|string|boolean>={},use:KernelCADUse={}):KernelCADImport{
  if(typeof source!=='string')throw new CadCodeError(t('Expected source text'),0,'');
  let steps=0,depth=0,location=0;const warnings=new Set<string>();
@@ -76,20 +87,20 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
  const list=(v:Value):Value[]=>{if(!Array.isArray(v)||v.length>KCAD_IMPORT_LIMITS.arrayItems)fail(t('Expected a bounded kernelCAD array'));return v;};
  const vector=(v:Value,size=3):number[]=>{const a=list(v);if(a.length!==size)fail(t`Expected a kernelCAD vector with ${size} components`);return a.map(number);};
  const array=(v:Value[]):Value[]=>{if(v.length>KCAD_IMPORT_LIMITS.arrayItems)fail(t('kernelCAD array limit exceeded'),undefined,'resource-limit');return v;};
- const shape=(text:string,color?:string,op?:ShapeOp,frame?:Frame)=>{if(text.length>CODE_LIMITS.sourceBytes)fail(t('kernelCAD expanded source limit exceeded'),undefined,'resource-limit');return new Shape(text,color,op,frame);};
+ const shape=(text:string,color?:string,op?:ShapeOp,frame?:Frame)=>{if(text.length>KCAD_IMPORT_LIMITS.expandedBytes)fail(t('kernelCAD expanded source limit exceeded'),undefined,'resource-limit');return new Shape(text,color,op,frame);};
  const asShape=(v:Value):Shape=>{if(!(v instanceof Shape))fail(t('Expected kernelCAD solid geometry'));return v;};
  const optionsOf=(v:Value,allowed:string[],what:string):RecordValue=>{if(v===undefined)return record();if(!plain(v))return unsupported(`${what} options`);for(const key of Object.keys(v))if(!allowed.includes(key))unsupported(`${what} option ${key}`);return v;};
  const segments=(v:Value)=>{if(v===undefined)return KCAD_IMPORT_LIMITS.defaultSegments;const n=Math.round(number(v));if(n<3||n>512)fail(t('kernelCAD segment count must be from 3 to 512'));return n;};
 
  let meta:RecordValue|undefined;const parameters:Record<string,number|string|boolean>=Object.create(null);
- const root=new Scope();for(const name of ['Math','Object','Number','String','Array','meta','param','params','presets','assembly','box','cylinder','sphere','torus','path','helix','extrudePolygon','extrudeRect','extrudeCircle','extrudeRoundedRect','filletPolygon','prismSide','prismSideY','prismFront','prismPlan'])root.values.set(name,new Api(name));root.values.set('undefined',undefined);root.values.set('Infinity',Infinity);
+ const root=new Scope();for(const name of ['Math','Object','Number','String','Array','meta','param','params','presets','assembly','box','cylinder','sphere','torus','path','helix','extrudePolygon','extrudeRect','extrudeCircle','extrudeRoundedRect','filletPolygon','prismSide','prismSideY','prismFront','prismPlan','union','rib','sketch'])root.values.set(name,new Api(name));root.values.set('undefined',undefined);root.values.set('Infinity',Infinity);
 
  function lookup(scope:Scope,key:string):Value{safe(key);const found=scope.find(key);if(!found)fail(t`Unknown kernelCAD name “${key}”`);return found.values.get(key);}
  function member(value:Value,key:string,node?:Ast):Value{safe(key);
   if(value instanceof Api){if(value.path==='Math'&&key in {PI:1,E:1,SQRT2:1,SQRT1_2:1})return Math[key as 'PI'];if(value.receiver===undefined)return new Api(`${value.path}.${key}`);}
   if((typeof value==='number'||typeof value==='string'||typeof value==='boolean')&&key==='value')return value; // param refs evaluate to their value
   if(typeof value==='string'){if(key==='length')return value.length;if(/^\d+$/.test(key))return value[Number(key)];if(['startsWith','endsWith','includes','toUpperCase','toLowerCase','slice','padStart','split','replace','replaceAll','trim'].includes(key))return new Api(`string.${key}`,value);}
-  if(typeof value==='number'&&['toFixed','add','subtract','multiply','divide','negate'].includes(key))return new Api(`number.${key}`,value); // add…negate: the source format's ParamRef arithmetic
+  if(typeof value==='number'&&['toFixed','add','subtract','multiply','divide','negate','min','max','abs','clamp'].includes(key))return new Api(`number.${key}`,value); // add…negate: the source format's ParamRef arithmetic
   if(value instanceof Pattern&&key==='test')return new Api('pattern.test',value);
   if(value instanceof MapValue){if(key==='size')return value.map.size;if(['get','set','has','keys','values','entries','forEach'].includes(key))return new Api(`map.${key}`,value);}
   if(Array.isArray(value)){if(key==='length')return value.length;if(['push','concat','map','forEach','slice','filter','reduce','some','every','find','findIndex','includes','indexOf','splice','join','flatMap','flat','reverse','fill','at','entries','unshift','sort'].includes(key))return new Api(`array.${key}`,value);if(/^\d+$/.test(key))return value[Number(key)];}
@@ -173,7 +184,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
   };
   const loops=split(pts,0);return loops.length?loops:[contour];
  }
- const profile=(s:Sketch)=>{if(!s.circle&&s.contours.length===1){const loops=simpleLoops(s.contours[0]);if(loops.length>1||loops[0]!==s.contours[0]&&loops[0].length!==s.contours[0].length)return rawProfile(new Sketch(loops));}return rawProfile(s);};
+ const profile=(s:Sketch)=>{if(s.expression)return s.expression;if(!s.circle&&s.contours.length===1){const loops=simpleLoops(s.contours[0]);if(loops.length>1||loops[0]!==s.contours[0]&&loops[0].length!==s.contours[0].length)return rawProfile(new Sketch(loops));}return rawProfile(s);};
  const rawProfile=(s:Sketch)=>s.circle?`move2d(${fmt(s.circle.cx)}, ${fmt(s.circle.cy)}, circle2d(${fmt(s.circle.r)}))`:s.contours.length===1&&s.contours[0].length>256?generated(s.contours[0]):s.contours.length===1?`polygon2d(${JSON.stringify(s.contours[0].map(p=>p.map(v=>Number(fmt(v)))))})`:`polygon2d(${JSON.stringify(s.contours.flat().map(p=>p.map(v=>Number(fmt(v)))))}, ${JSON.stringify(s.contours.reduce<number[][]>((paths,c)=>{const start=paths.flat().length;paths.push(c.map((_,i)=>start+i));return paths;},[]))})`;
  // Original corner rounding: tangent arcs cut back along both edges, capped at half of each edge.
  function filletCorners(points:number[][],r:number,n:number):number[][]{if(points.length<3||r===0)return points;const out:number[][]=[];for(let i=0;i<points.length;i++){const p=points[(i+points.length-1)%points.length],c=points[i],q=points[(i+1)%points.length],u=[p[0]-c[0],p[1]-c[1]],v=[q[0]-c[0],q[1]-c[1]],lu=Math.hypot(...u),lv=Math.hypot(...v);if(lu<1e-12||lv<1e-12){out.push(c);continue;}const ua=[u[0]/lu,u[1]/lu],va=[v[0]/lv,v[1]/lv],cos=Math.max(-1,Math.min(1,ua[0]*va[0]+ua[1]*va[1])),theta=Math.acos(cos);if(theta<1e-6||Math.PI-theta<1e-6){out.push(c);continue;}let d=r/Math.tan(theta/2);d=Math.min(d,lu/2,lv/2);const radius=d*Math.tan(theta/2),a=[c[0]+ua[0]*d,c[1]+ua[1]*d],b=[c[0]+va[0]*d,c[1]+va[1]*d],bis=[ua[0]+va[0],ua[1]+va[1]],lb=Math.hypot(...bis),h=radius/Math.sin(theta/2),centre=[c[0]+bis[0]/lb*h,c[1]+bis[1]/lb*h],a0=Math.atan2(a[1]-centre[1],a[0]-centre[0]);let sweep=Math.atan2(b[1]-centre[1],b[0]-centre[0])-a0;while(sweep>Math.PI)sweep-=2*Math.PI;while(sweep<-Math.PI)sweep+=2*Math.PI;for(let k=0;k<=n;k++)out.push([centre[0]+radius*Math.cos(a0+sweep*k/n),centre[1]+radius*Math.sin(a0+sweep*k/n)]);}if(out.length>KCAD_IMPORT_LIMITS.arrayItems)fail(t('kernelCAD array limit exceeded'),undefined,'resource-limit');return out;}
@@ -212,6 +223,37 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
   if(volume<0)for(const f of faces)f.reverse();
   return `polyhedron(${JSON.stringify(points.map(p=>p.map(v=>Number(fmt(v)))))}, ${JSON.stringify(faces)})`;
  }
+ const CARDINAL:Record<string,number[]>={xy:[0,0,1],xz:[0,1,0],yz:[1,0,0]};
+ /** A mirror plane as its normal and a point on it. */
+ function mirrorPlane(v:Value,what:string):{normal:number[];origin:number[]}{
+  if(typeof v==='string'&&CARDINAL[v])return {normal:CARDINAL[v],origin:[0,0,0]};
+  if(plain(v)&&typeof v.plane==='string'&&CARDINAL[v.plane]&&Object.keys(v).every(k=>k==='plane'||k==='offset')){const n=CARDINAL[v.plane],d=number(v.offset??0);return {normal:n,origin:n.map(x=>x*d)};}
+  if(what==='mirror'&&plain(v)&&v.normal!==undefined&&Object.keys(v).every(k=>k==='normal'||k==='origin')){const n=vector(v.normal);if(Math.hypot(...n)<1e-12)fail(t('Transform axis must be nonzero'));return {normal:n,origin:vector(v.origin)};}
+  return unsupported(`${what} plane`);
+ }
+ const reflected=(s:Shape,{normal,origin}:{normal:number[];origin:number[]})=>origin.every(x=>x===0)?`mirror(${vec(normal)}, ${s.source})`:`move(${vec(origin)}, mirror(${vec(normal)}, move(${vec(origin.map(x=>-x))}, ${s.source})))`;
+ const reflectSketch=(s:Sketch,f:(p:number[])=>number[],expression:(inner:string)=>string,circle?:(c:{cx:number;cy:number;r:number})=>{cx:number;cy:number;r:number})=>s.expression?new Sketch([],undefined,expression(s.expression)):new Sketch(s.contours.map(c=>c.map(f)),s.circle&&circle?.(s.circle));
+ /** extrude(): straight, twisted about the sketch origin, drafted, or centred on the sketch plane. */
+ function extruded(s:Sketch,depth:number,options:Value,what:string):Shape{
+  const o=optionsOf(options,what==='extrude'?['twistAngle','taperDeg','symmetric','faceLabels']:['twistAngle','faceLabels'],what),twist=number(o.twistAngle??0),taper=number(o.taperDeg??0),centred=o.symmetric===true;
+  if(depth<=0)fail(t('Expected a positive kernelCAD extrusion depth'));if((twist!==0||centred)&&taper!==0||twist!==0&&centred)return unsupported(`${what} with two of twistAngle, taperDeg and symmetric`);
+  let body:string;
+  if(taper!==0){
+   if(Math.abs(taper)>=90)fail(t('Expected a kernelCAD taper between -90 and 90 degrees'));const inset=depth*Math.tan(taper*Math.PI/180);
+   if(s.circle){const top=s.circle.r-inset;if(top<=0)fail(t('The kernelCAD taper closes the profile'));body=`move(${vec([s.circle.cx,s.circle.cy,depth/2])}, frustum(${fmt(s.circle.r)}, ${fmt(top)}, ${fmt(depth)}))`;}
+   else{
+    if(s.expression||s.contours.length!==1||s.contours[0].length>256)return unsupported(`${what} taperDeg of a profile with holes`);
+    const top=outline.insetOutline(s.contours[0],inset);if(!top)return fail(t('The kernelCAD taper closes the profile'));
+    body=`loft([[${s.contours[0].map(p=>vec([p[0],p[1],0])).join(', ')}], [${top.map(p=>vec([p[0],p[1],depth])).join(', ')}]])`;}
+  }else body=twist===0?`extrudeProfile(${fmt(depth)}, ${profile(s)})`:`extrudeProfile(${fmt(depth)}, ${profile(s)}, ${fmt(twist)}, ${Math.min(4096,Math.max(1,Math.ceil(Math.abs(twist))))})`;
+  return shape(centred?`move(${vec([0,0,-depth/2])}, ${body})`:body);
+ }
+ /** The axis-aligned box of a converted part, only when every side is certain. */
+ function certainBounds(s:Shape,what:string):{min:number[];max:number[]}{
+  let tree;try{tree=compileCode({version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:programSource(s.source)}).shape;}catch{return unsupported(`${what} of a part over the CAD Script limits`);}
+  const b=shapeBoundsBySide(tree);if([...b.min,...b.max].some(v=>v===undefined))return unsupported(`${what} of a cut or intersected solid whose bounds are not certain`);
+  return {min:b.min as number[],max:b.max as number[]};
+ }
  const circleContour=(cx:number,cy:number,r:number,n:number)=>Array.from({length:n},(_,i)=>[cx+r*Math.cos(2*Math.PI*i/n),cy+r*Math.sin(2*Math.PI*i/n)]);
  function call(fn:Value,args:Value[]):Value{
   if(++depth>KCAD_IMPORT_LIMITS.callDepth)fail(t('kernelCAD call depth exceeded'),undefined,'resource-limit');try{
@@ -249,10 +291,19 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
      // outer equator) revolved exactly. Only the tube is faceted, never the ring.
      if(args[2]===undefined)return shape(`torus(${fmt(R)}, ${fmt(r)})`);
      return shape(`revolve(${profile(new Sketch([circleContour(R,0,r,segments(args[2]))]))}, 360)`);}
-    case 'extrudePolygon':{const points=list(args[0]).map(p=>vector(p,2)),d=number(args[1]);optionsOf(args[2],[],'extrudePolygon');return shape(`extrudeProfile(${fmt(d)}, ${profile(new Sketch([points]))})`);}
-    case 'extrudeRect':{const [w,h,d]=args.slice(0,3).map(number);optionsOf(args[3],[],'extrudeRect');return shape(`extrudeProfile(${fmt(d)}, rectangle2d(${fmt(w)}, ${fmt(h)}, true))`);}
-    case 'extrudeCircle':{const [r,d]=args.slice(0,2).map(number);optionsOf(args[2],[],'extrudeCircle');return shape(`extrudeProfile(${fmt(d)}, circle2d(${fmt(r)}, ${KCAD_IMPORT_LIMITS.defaultSegments}))`);}
+    case 'extrudePolygon':{const points=list(args[0]).map(p=>vector(p,2)),d=number(args[1]);return extruded(new Sketch([points]),d,args[2],'extrudePolygon');}
+    case 'extrudeRect':{const [w,h,d]=args.slice(0,3).map(number);return extruded(new Sketch([],undefined,`rectangle2d(${fmt(w)}, ${fmt(h)}, true)`),d,args[3],'extrudeRect');}
+    case 'extrudeCircle':{const [r,d]=args.slice(0,2).map(number);return extruded(new Sketch([],undefined,`circle2d(${fmt(r)}, ${KCAD_IMPORT_LIMITS.defaultSegments})`),d,args[2],'extrudeCircle');}
     case 'path':return new PathBuilder();
+    case 'union':{const all=args.flat().map(asShape);if(!all.length)fail(t('Expected kernelCAD solid geometry'));return all.length===1?all[0]:call(new Api('Shape.union',all[0]),all.slice(1));}
+    case 'sketch.text':{
+     if(typeof args[0]!=='string'||!args[0].trim())return unsupported('sketch.text content');const o=optionsOf(args[1],['size','align','position','rotation'],'sketch.text'),size=number(o.size),align=o.align===undefined?'left':String(o.align),[x,y]=o.position===undefined?[0,0]:vector(o.position,2);
+     if(size<=0||!['left','center','right'].includes(align))fail(t('Invalid kernelCAD text size or alignment'));
+     warnings.add(t('Text is drawn in CrispCAD’s own sans font; letter shapes and widths can differ from kernelCAD’s'));
+     return new Sketch([],undefined,`move2d(${fmt(x)}, ${fmt(y)}, rotate2d(${fmt(number(o.rotation??0))}, text2d(${JSON.stringify(args[0])}, ${fmt(size)}, "sans", "${align}", "baseline", 1, 8)))`);}
+    case 'rib':{const base=asShape(args[0]),line=list(args[1]).map(p=>vector(p,2)),o=optionsOf(args[2],['thickness','height','startZ'],'rib'),z=number(o.startZ??0);if(line.length<2||!(number(o.thickness)>0&&number(o.height)>0))fail(t('Invalid kernelCAD rib'));
+     const edge=outline.strip(line,number(o.thickness));if(!edge)return unsupported('rib with a bend too sharp to mitre');
+     return call(new Api('Shape.union',base),[shape(`move(${vec([0,0,z])}, extrudeProfile(${fmt(number(o.height))}, ${profile(new Sketch([edge]))}))`)]);}
     // helix(): the rail points as the source builds them, remembered as a helix for sweep(rail, {spine:'helix'}).
     case 'helix':{const o=optionsOf(args[0],['radius','pitch','turns','axis','pointsPerTurn','startAngle'],'helix'),radius=number(o.radius),pitch=number(o.pitch),turns=number(o.turns),perTurn=o.pointsPerTurn===undefined?32:number(o.pointsPerTurn),start=o.startAngle===undefined?0:number(o.startAngle),axis=o.axis===undefined?'Z':String(o.axis);
      if(!(radius>0&&pitch>0&&turns>0&&perTurn>=1))fail(t('Expected a kernelCAD helix with positive radius, pitch and turns'));if(axis!=='Z')return unsupported('helix axis other than Z');
@@ -278,9 +329,24 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
    }
    if(self instanceof PathBuilder){const contours=self.contours,current=()=>{const c=contours.at(-1);if(!c?.length)fail(t('kernelCAD path needs moveTo first'));return c;};
     switch(path){
-     case 'PathBuilder.moveTo':contours.push([[number(args[0]),number(args[1])]]);return self;
-     case 'PathBuilder.lineTo':current().push([number(args[0]),number(args[1])]);return self;
-     case 'PathBuilder.threePointsArc':{const c=current();c.push(...arc(c.at(-1)!,[number(args[0]),number(args[1])],[number(args[2]),number(args[3])]));return self;}
+     case 'PathBuilder.moveTo':contours.push([[number(args[0]),number(args[1])]]);self.tangent=undefined;return self;
+     case 'PathBuilder.lineTo':{const c=current(),from=c.at(-1)!,to=[number(args[0]),number(args[1])];if(Math.hypot(to[0]-from[0],to[1]-from[1])>1e-12)self.tangent=[to[0]-from[0],to[1]-from[1]];c.push(to);return self;}
+     case 'PathBuilder.threePointsArc':{const c=current(),from=c.at(-1)!,to=[number(args[0]),number(args[1])],mid=[number(args[2]),number(args[3])];c.push(...arc(from,to,mid));
+      // Direction at the end: the chord turned by the angle the arc's middle sees.
+      const u=[to[0]-from[0],to[1]-from[1]],a=[mid[0]-from[0],mid[1]-from[1]],b=[to[0]-mid[0],to[1]-mid[1]],turn=Math.atan2(a[0]*b[1]-a[1]*b[0],a[0]*b[0]+a[1]*b[1]),k=Math.cos(turn),q=Math.sin(turn);self.tangent=[u[0]*k-u[1]*q,u[0]*q+u[1]*k];return self;}
+     case 'PathBuilder.sagittaArc':case 'PathBuilder.bulgeArc':case 'PathBuilder.radiusArc':case 'PathBuilder.tangentArc':case 'PathBuilder.bezierTo':case 'PathBuilder.quadraticTo':case 'PathBuilder.ellipseArc':{
+      const c=current(),from=c.at(-1)!,kind=path.slice(12);let made:outline.Segment|undefined;
+      if(kind==='bezierTo'||kind==='quadraticTo')made=outline.bezier([from,...args.slice(0,kind==='bezierTo'?3:2).map(p=>vector(p,2))]);
+      else{
+       const to=[number(args[0]),number(args[1])];if(Math.hypot(to[0]-from[0],to[1]-from[1])<1e-9)fail(t('A kernelCAD arc needs two different end points'));
+       if(kind==='tangentArc'){if(!self.tangent)fail(t('kernelCAD tangentArc needs a segment before it'));made=outline.tangentArc(from,to,self.tangent);}
+       else if(kind==='ellipseArc'){const o=optionsOf(args[4],['rotationDeg','largeArc','clockwise'],'ellipseArc'),rx=number(args[2]),ry=number(args[3]);if(rx<=0||ry<=0)fail(t('Expected positive kernelCAD ellipse radii'));made=outline.ellipseArc(from,to,rx,ry,number(o.rotationDeg??0),o.largeArc===true,o.clockwise===true);}
+       else made=kind==='sagittaArc'?outline.sagittaArc(from,to,number(args[2])):kind==='bulgeArc'?outline.bulgeArc(from,to,number(args[2])):outline.radiusArc(from,to,number(args[2]));
+       if(!made)return fail(t('The radius of a kernelCAD radiusArc is smaller than half its chord'));}
+      c.push(...made.points);self.tangent=made.tangent;return self;}
+     case 'PathBuilder.ellipse':{const [cx,cy,rx,ry]=args.slice(0,4).map(number),o=optionsOf(args[4],['rotationDeg'],'ellipse');if(rx<=0||ry<=0)fail(t('Expected positive kernelCAD ellipse radii'));return new Sketch([outline.ellipse(cx,cy,rx,ry,number(o.rotationDeg??0),KCAD_IMPORT_LIMITS.defaultSegments)]);}
+     case 'PathBuilder.slot':{const o=optionsOf(args[2],['width','centerDistance','length','angleDeg'],'slot'),width=number(o.width);if((o.length===undefined)===(o.centerDistance===undefined))fail(t('A kernelCAD slot takes either centerDistance or length'));const centres=o.length===undefined?number(o.centerDistance):number(o.length)-width;
+      if(!(width>0&&centres>0))fail(t('Expected a kernelCAD slot longer than it is wide'));return new Sketch([outline.slot(number(args[0]),number(args[1]),width,centres,number(o.angleDeg??0))]);}
      case 'PathBuilder.label':return self;
      case 'PathBuilder.close':{const loops=contours.map(points=>{const contour=points.slice();if(contour.length>1&&Math.hypot(contour[0][0]-contour.at(-1)![0],contour[0][1]-contour.at(-1)![1])<1e-9)contour.pop();if(contour.length<3)fail(t('kernelCAD path needs at least three points'));return contour;});if(!loops.length)fail(t('kernelCAD path needs moveTo first'));return new Sketch(loops);}
      case 'PathBuilder.circle':{const [cx,cy,r]=args.slice(0,3).map(number);if(r<=0)fail(t('Expected a positive kernelCAD circle radius'));
@@ -300,10 +366,22 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
       const section=o.section===undefined?'axial':String(o.section),height=helix.pitch*helix.turns,deg=helix.start*180/Math.PI;
       if(section==='transverse')return shape(`axisRotate([0, 0, 1], ${fmt(deg)}, extrudeProfile(${fmt(height)}, ${profile(self)}, ${fmt(360*helix.turns)}, ${Math.min(4096,Math.max(1,Math.ceil(helix.turns*360)))}))`);
       if(section!=='axial')fail(t('Expected a kernelCAD sweep section of axial or transverse'));
-      if(self.circle||self.contours.length!==1||self.contours[0].length>64)return unsupported('axial helix sweep of a profile with holes or over 64 points');
+      if(self.expression||self.circle||self.contours.length!==1||self.contours[0].length>64)return unsupported('axial helix sweep of a profile with holes or over 64 points');
       return shape(screwPolyhedra(self.contours[0],helix));}
-     case 'Sketch.extrude':{const d=number(args[0]);optionsOf(args[1],[],'extrude');if(d<=0)fail(t('Expected a positive kernelCAD extrusion depth'));return shape(`extrudeProfile(${fmt(d)}, ${profile(self)})`);}
-     case 'Sketch.revolve':{const o=optionsOf(args[0],['angleDeg'],'revolve'),angle=o.angleDeg===undefined?360:number(o.angleDeg);return shape(`revolve(${profile(self)}, ${fmt(angle)}, ${KCAD_IMPORT_LIMITS.defaultSegments})`);}
+     case 'Sketch.extrude':return extruded(self,number(args[0]),args[1],'extrude');
+     case 'Sketch.translate':{const x=number(args[0]),y=number(args[1]);return reflectSketch(self,p=>[p[0]+x,p[1]+y],e=>`move2d(${fmt(x)}, ${fmt(y)}, ${e})`,c=>({...c,cx:c.cx+x,cy:c.cy+y}));}
+     case 'Sketch.rotate':{const a=number(args[0]),[ox,oy]=args[1]===undefined?[0,0]:vector(args[1],2),c=Math.cos(a*Math.PI/180),s=Math.sin(a*Math.PI/180),turn=(x:number,y:number)=>[ox+(x-ox)*c-(y-oy)*s,oy+(x-ox)*s+(y-oy)*c];
+      return reflectSketch(self,p=>turn(p[0],p[1]),e=>`move2d(${fmt(ox)}, ${fmt(oy)}, rotate2d(${fmt(a)}, move2d(${fmt(-ox)}, ${fmt(-oy)}, ${e})))`,k=>{const [cx,cy]=turn(k.cx,k.cy);return {...k,cx,cy};});}
+     case 'Sketch.scale':{const f=number(args[0]),[ox,oy]=args[1]===undefined?[0,0]:vector(args[1],2);if(f<=0)fail(t('Expected a positive kernelCAD scale'));
+      return reflectSketch(self,p=>[ox+(p[0]-ox)*f,oy+(p[1]-oy)*f],e=>`move2d(${fmt(ox*(1-f))}, ${fmt(oy*(1-f))}, scale2d(${fmt(f)}, ${fmt(f)}, ${e}))`,c=>({cx:ox+(c.cx-ox)*f,cy:oy+(c.cy-oy)*f,r:c.r*f}));}
+     case 'Sketch.reflect':{const spec=typeof args[0]==='string'?{axis:args[0],offset:0}:plain(args[0])?args[0]:record(),axis=spec.axis,d=number(spec.offset??0);if(axis!=='x'&&axis!=='y')return unsupported('sketch.reflect axis');const x=axis==='y';
+      return reflectSketch(self,p=>x?[2*d-p[0],p[1]]:[p[0],2*d-p[1]],e=>`move2d(${x?fmt(2*d):0}, ${x?0:fmt(2*d)}, scale2d(${x?-1:1}, ${x?1:-1}, ${e}))`,c=>x?{...c,cx:2*d-c.cx}:{...c,cy:2*d-c.cy});}
+     case 'Sketch.offset':{const d=number(args[0]),o=optionsOf(args[1],['corners'],'offset'),corners=o.corners===undefined?'round':o.corners;if(corners!=='round'&&corners!=='sharp')return unsupported('offset corners');if(d===0)return self;
+      if(self.circle){if(self.circle.r+d<=0)fail(t('The kernelCAD offset leaves nothing of the profile'));const c={...self.circle,r:self.circle.r+d};return new Sketch([circleContour(c.cx,c.cy,c.r,KCAD_IMPORT_LIMITS.defaultSegments)],c);}
+      return new Sketch([],undefined,`offset2d(${fmt(d)}, ${corners==='round'?1:0}, ${KCAD_IMPORT_LIMITS.defaultSegments}, ${profile(self)})`);}
+     case 'Sketch.union':case 'Sketch.subtract':case 'Sketch.intersect':{const others=args.flat();if(!others.length||!others.every(s=>s instanceof Sketch))return unsupported(`${path.slice(7)} of something other than sketches`);
+      return new Sketch([],undefined,`${path.slice(7)}2d(${[self,...others as Sketch[]].map(profile).join(', ')})`);}
+     case 'Sketch.revolve':{const o=optionsOf(args[0],['angleDeg','symmetric','faceLabels'],'revolve'),angle=o.angleDeg===undefined?360:number(o.angleDeg),body=`revolve(${profile(self)}, ${fmt(angle)}, ${KCAD_IMPORT_LIMITS.defaultSegments})`;return shape(o.symmetric===true&&angle!==360?`axisRotate([0, 0, 1], ${fmt(-angle/2)}, ${body})`:body);}
      case 'Sketch.loft':{const others=Array.isArray(args[0])?args[0]:[args[0]],o=optionsOf(args[1],['spacing','planes','ruled','startPoint','endPoint'],'loft'),spacing=o.spacing===undefined?10:number(o.spacing),sections=[self,...others];if(!sections.every(s=>s instanceof Sketch&&s.contours.length===1))return unsupported('loft sections');
       // Planes: all XY, all YZ or all XZ, one per section (or one per added section, with the base at the origin).
       // A section on plane P at origin o is o + u·xDir + v·yDir (XY: X, Y; YZ: Y, Z; XZ: X, Z). The loft is
@@ -373,12 +451,28 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
        const len=Math.min(depth,extent)+(depth>=extent?2:1);c[n]=entry-sign*(len/2-1);return `move(${vec(c)}, ${turn(`cylinder(${fmt(d/2)}, ${fmt(len)})`)})`;});
       const items=[...(self.op?.kind==='subtract'?self.op.items:[self.source]),...cutters];
       return shape(`subtract(${items.join(', ')})`,self.color,{kind:'subtract',items},frame);}
-     case 'Shape.mirror':{const plane=typeof args[0]==='string'?args[0]:plain(args[0])?args[0].plane:undefined;if(plain(args[0])&&args[0].offset!==undefined&&number(args[0].offset)!==0)return unsupported('mirror offset');const normal=plane==='xy'?[0,0,1]:plane==='xz'?[0,1,0]:plane==='yz'?[1,0,0]:unsupported('mirror plane');return shape(`union(${self.source}, mirror(${vec(normal)}, ${self.source}))`,self.color);}
+     case 'Shape.mirror':return shape(`union(${self.source}, ${reflected(self,mirrorPlane(args[0],'mirror'))})`,self.color);
+     case 'Shape.reflect':return shape(reflected(self,mirrorPlane(args[0],'reflect')),self.color);
+     case 'Shape.patternLinear':case 'Shape.patternGrid':case 'Shape.patternCircular':{
+      const copies:string[]=[],place=(v:number[])=>copies.push(v.every(x=>x===0)?self.source:`move(${vec(v)}, ${self.source})`),count=(v:Value)=>{const n=number(v);if(!Number.isInteger(n)||n<1)fail(t('Expected a whole kernelCAD pattern count'));return n;};
+      const row=(v:Value)=>{const o=optionsOf(v,['count','direction','spacing'],'pattern'),d=vector(o.direction),s=number(o.spacing);return {n:count(o.count),step:d.map(x=>x*s)};};
+      if(path==='Shape.patternLinear'){const {n,step}=row(args[0]);for(let i=0;i<n;i++)place(step.map(x=>x*i));}
+      else if(path==='Shape.patternGrid'){const o=optionsOf(args[0],['x','y'],'patternGrid'),x=row(o.x),y=row(o.y);for(let i=0;i<x.n;i++)for(let k=0;k<y.n;k++)place(x.step.map((v,a)=>v*i+y.step[a]*k));}
+      else{const o=optionsOf(args[0],['count','axis','angleDeg','pivot'],'patternCircular'),n=count(o.count),axes:Record<string,number[]>={X:[1,0,0],Y:[0,1,0],Z:[0,0,1],'-X':[-1,0,0],'-Y':[0,-1,0],'-Z':[0,0,-1]},axis=typeof o.axis==='string'?axes[o.axis]??unsupported('pattern axis'):vector(o.axis),total=number(o.angleDeg??360);
+       for(let i=0;i<n;i++)copies.push(i?rotation(self,axis,total/n*i,o.pivot).source:self.source);}
+      return copies.length===1?self:shape(`union(${copies.join(', ')})`,self.color,{kind:'union',items:copies});}
+     // The half space of a plane as a block far larger than any part within the CAD Script limits.
+     case 'Shape.splitByPlane':{const n=vector(args[0]),l=Math.hypot(...n),d=number(args[1]);if(l<1e-12)fail(t('Transform axis must be nonzero'));const u=n.map(v=>v/l),size=20000,block=shape(`move([0, 0, ${size/2}], box(${size}, ${size}, ${size}))`);
+      const half=`move(${vec(u.map(v=>v*d/l))}, ${(call(new Api('Shape.alongAxis',block),[u]) as Shape).source})`;
+      return [shape(`intersect(${self.source}, ${half})`,self.color),shape(`subtract(${self.source}, ${half})`,self.color)];}
+     case 'Shape.split':{const other=asShape(args[0]),o=optionsOf(args[1],['keep'],'split');if(o.keep==='intersection')return shape(`intersect(${self.source}, ${other.source})`,self.color);if(o.keep==='a_only')return shape(`subtract(${self.source}, ${other.source})`,self.color);if(o.keep==='b_only')return shape(`subtract(${other.source}, ${self.source})`,other.color);return unsupported('shape.split that keeps all parts');}
+     case 'Shape.recenter':{const o=optionsOf(args[0],['x','y','z'],'recenter'),b=certainBounds(self,'shape.recenter');return call(new Api('Shape.translate',self),['x','y','z'].map((k,i)=>o[k]===false?0:-(b.min[i]+b.max[i])/2));}
+     case 'Shape.seatOnFloor':{const o=optionsOf(args[0],['center'],'seatOnFloor'),b=certainBounds(self,'shape.seatOnFloor'),c=o.center!==false;return call(new Api('Shape.translate',self),[c?-(b.min[0]+b.max[0])/2:0,c?-(b.min[1]+b.max[1])/2:0,-b.min[2]]);}
      case 'Shape.boundingBox':{
       // Evaluated at conversion time from the converted part: exact bounds of the modelled solid
       // (true circles, cylinders and spheres), which is what { exact: true } asks for.
       const o=optionsOf(args[0],['exact'],'boundingBox');if(o.exact!==true)return unsupported('shape.boundingBox without { exact: true } (padded kernel bounds)');
-      let tree;try{tree=compileCode({version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:`return ${self.source};`}).shape;}catch{return unsupported('shape.boundingBox of a part over the CAD Script limits');}
+      let tree;try{tree=compileCode({version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:programSource(self.source)}).shape;}catch{return unsupported('shape.boundingBox of a part over the CAD Script limits');}
       // A side that is not guaranteed (a cutter reaching it, an intersection) becomes a marker that
       // refuses conversion only when the script actually reads it.
       const b=shapeBoundsBySide(tree),side=(v:number|undefined,lower:number,upper:number):Value=>v===undefined?new UncertainBound(lower,upper):Number(fmt(v)),both=(f:(lo:number,hi:number)=>number)=>b.min.map((lo,i)=>lo===undefined||b.max[i]===undefined?new UncertainBound(-Infinity,Infinity):Number(fmt(f(lo,b.max[i]!))));
@@ -424,7 +518,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
    }}
    if(typeof self==='string'){const s=self;switch(path){case 'string.startsWith':return s.startsWith(String(args[0]));case 'string.endsWith':return s.endsWith(String(args[0]));case 'string.includes':return s.includes(String(args[0]));case 'string.toUpperCase':return s.toUpperCase();case 'string.toLowerCase':return s.toLowerCase();case 'string.trim':return s.trim();case 'string.slice':return s.slice(args[0]===undefined?0:number(args[0]),args[1]===undefined?undefined:number(args[1]));case 'string.padStart':return s.padStart(number(args[0]),args[1]===undefined?' ':String(args[1]));case 'string.split':return s.split(String(args[0]));case 'string.replace':case 'string.replaceAll':{if(typeof args[0]!=='string'||typeof args[1]!=='string')return unsupported(`${path} with a non-string pattern or replacement`);return path==='string.replace'?s.replace(args[0],args[1]):s.replaceAll(args[0],args[1]);}}}
    if(path==='number.toFixed')return number(self).toFixed(args[0]===undefined?0:number(args[0]));
-   if(typeof self==='number'&&path.startsWith('number.')){const a=self,b=()=>number(args[0]);switch(path){case 'number.add':return a+b();case 'number.subtract':return a-b();case 'number.multiply':return a*b();case 'number.divide':return a/b();case 'number.negate':return -a;}}
+   if(typeof self==='number'&&path.startsWith('number.')){const a=self,b=()=>number(args[0]);switch(path){case 'number.add':return a+b();case 'number.subtract':return a-b();case 'number.multiply':return a*b();case 'number.divide':return a/b();case 'number.negate':return -a;case 'number.abs':return Math.abs(a);case 'number.min':return Math.min(a,b());case 'number.max':return Math.max(a,b());case 'number.clamp':return Math.max(b(),Math.min(number(args[1]),a));}}
    if(self instanceof Pattern&&path==='pattern.test'){const text=String(args[0]);if(text.length>256)return unsupported('long regular-expression subject');return self.regex.test(text);}
    if(self instanceof MapValue){const m=self.map,key=(v:Value)=>{if(typeof v!=='string'&&typeof v!=='number')return unsupported('Map key');return v;};switch(path){case 'map.get':return m.get(key(args[0]));case 'map.has':return m.has(key(args[0]));case 'map.set':if(m.size>=KCAD_IMPORT_LIMITS.arrayItems)fail(t('kernelCAD array limit exceeded'),undefined,'resource-limit');m.set(key(args[0]),args[1]);return self;case 'map.keys':return [...m.keys()];case 'map.values':return [...m.values()];case 'map.entries':return [...m.entries()].map(([k,v])=>[k,v]);case 'map.forEach':m.forEach((v,k)=>call(args[0],[v,k]));return undefined;}}
    return unsupported(path);
@@ -437,7 +531,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
  const parts=returned instanceof Assembly?returned.parts:returned instanceof Shape?[{name:typeof meta?.name==='string'?meta.name:'model',shape:returned}]:fail(t('kernelCAD source must return a shape or an assembly model'));
  const out:KernelCADPart[]=[],skippedParts:{name:string;reason:string}[]=[];
  // kernelCAD's ruled lofts are ruled surfaces: programs with a loft are revision 2, the others revision 1 (identical).
- for(const part of parts){const program:CodeProgram={version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:`return ${part.shape.source};`};try{if(!compileCode(program).usesLoft)program.version=1;out.push({name:part.name,...(part.shape.color?{color:part.shape.color}:{}),program});}catch(error){skippedParts.push({name:part.name,reason:error instanceof Error?error.message:String(error)});}}
+ for(const part of parts){const program:CodeProgram={version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:programSource(part.shape.source)};try{if(!compileCode(program).usesLoft)program.version=1;out.push({name:part.name,...(part.shape.color?{color:part.shape.color}:{}),program});}catch(error){skippedParts.push({name:part.name,reason:error instanceof Error?error.message:String(error)});}}
  if(!out.length)fail(t('No kernelCAD part fits the CAD Script limits'),undefined,'resource-limit');
  const text=(v:Value)=>typeof v==='string'?v:undefined;
  return {...(text(meta?.name)?{name:text(meta?.name)}:{}),...(text(meta?.title)?{title:text(meta?.title)}:{}),...(text(meta?.description)?{description:text(meta?.description)}:{}),license:terms?.id??'',...(terms?{terms}:{}),...(said(meta?.author)?{author:said(meta?.author)}:{}),...(/^https:\/\/\S+$/.test(said(meta?.source)??'')?{sourceUrl:said(meta?.source)}:{}),parts:out,skippedParts,warnings:[...warnings],parameters:{...parameters}};
