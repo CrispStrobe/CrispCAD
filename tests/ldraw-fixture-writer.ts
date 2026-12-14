@@ -15,25 +15,47 @@ function box(x0:number,x1:number,y0:number,y1:number,z0:number,z1:number,without
 const SIDES=['top','bottom','front','back','left','right'];
 const only=(...sides:string[])=>SIDES.filter(s=>!sides.includes(s));
 const part=(name:string,title:string,faces:readonly string[])=>[...header(title,name,'Part','Part Maker [maker]'),...faces].join('\r\n');
+/** Faces from corners in LDraw's axes, turned so that each looks away from `inside`. */
+const facing=(inside:readonly number[],...faces:readonly (readonly (readonly number[])[])[])=>faces.map(f=>{
+ const [a,b,c]=f,u=b.map((x,i)=>x-a[i]),v=c.map((x,i)=>x-a[i]),n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],out=n.reduce((s,x,i)=>s+x*(a[i]-inside[i]),0)>0;
+ return `${f.length} 16 ${(out?f:[...f].reverse()).map(p=>p.map(x=>+x.toFixed(4)).join(' ')).join(' ')}`;
+});
+/** An eight-sided tube along y (−8 … 8), outer radius 12, bore 8, with a stub standing on three of its
+ * sides: the stub's rim is bent around the tube, and its file leaves out the face against the tube. */
+function tubeWithStub(){
+ const at=(r:number,k:number)=>[r*Math.cos((k+0.5)*Math.PI/4),r*Math.sin((k+0.5)*Math.PI/4)],faces:string[]=[];
+ for(let k=0;k<8;k++){
+  const [a,b,c,d]=[at(12,k),at(12,k+1),at(8,k),at(8,k+1)],mid=[(a[0]+d[0])/2,0,(a[1]+d[1])/2];
+  faces.push(...facing(mid,[[a[0],-8,a[1]],[b[0],-8,b[1]],[b[0],8,b[1]],[a[0],8,a[1]]],[[c[0],-8,c[1]],[d[0],-8,d[1]],[d[0],8,d[1]],[c[0],8,c[1]]],[[a[0],-8,a[1]],[b[0],-8,b[1]],[d[0],-8,d[1]],[c[0],-8,c[1]]],[[a[0],8,a[1]],[b[0],8,b[1]],[d[0],8,d[1]],[c[0],8,c[1]]]));
+ }
+ const [x,z]=at(12,0),far=x-(9-z),end=30,inside=[20,0,0];
+ for(const y of [-4,4])faces.push(...facing(inside,[[end,y,-9],[end,y,-z],[x,y,-z],[far,y,-9]],[[end,y,-z],[end,y,z],[x,y,z],[x,y,-z]],[[end,y,z],[end,y,9],[far,y,9],[x,y,z]]));
+ faces.push(...facing(inside,[[end,-4,-9],[end,4,-9],[end,4,-z],[end,-4,-z]],[[end,-4,-z],[end,4,-z],[end,4,z],[end,-4,z]],[[end,-4,z],[end,4,z],[end,4,9],[end,-4,9]],[[end,-4,-9],[end,4,-9],[far,4,-9],[far,-4,-9]],[[end,-4,9],[end,4,9],[far,4,9],[far,-4,9]]));
+ return faces;
+}
 /** Parts authored the ways real ones are (docs/LDRAW.md, "Closing parts"), without their hidden faces. */
 export const gapParts=():Record<string,string>=>({
  // A rib over a block's edge, open where it lies on the block: its rim bends around the corner.
  'parts/9101.dat':part('9101.dat','Test Rib',[...box(-20,20,0,24,-10,10),
   '4 16 16 0 -5 16 -2 -5 16 -2 5 16 0 5','4 16 16 -2 -5 22 -2 -5 22 -2 5 16 -2 5','4 16 22 -2 -5 22 4 -5 22 4 5 22 -2 5','4 16 22 4 -5 20 4 -5 20 4 5 22 4 5',
   '4 16 20 0 -5 22 -2 -5 16 -2 -5 16 0 -5','4 16 20 4 -5 22 4 -5 22 -2 -5 20 0 -5','4 16 16 -2 5 22 -2 5 20 0 5 16 0 5','4 16 22 -2 5 22 4 5 20 4 5 20 0 5']),
- // Two blocks with a web between them that is only drawn as its two flat sides.
- 'parts/9102.dat':part('9102.dat','Test Web',[...box(-20,-5,0,20,-10,10),...box(5,20,0,20,-10,10),...box(-5,5,5,15,-2,2,only('front','back'))]),
+ // A frame with a web across its window that is only drawn as its two flat sides.
+ 'parts/9102.dat':part('9102.dat','Test Web',[...box(-20,-5,0,20,-10,10),...box(5,20,0,20,-10,10),...box(-5,5,0,5,-10,10),...box(-5,5,15,20,-10,10),...box(-5,5,5,15,-2,2,only('front','back'))]),
  // A square ring without the wall of its bore.
  'parts/9103.dat':part('9103.dat','Test Ring',[...box(-20,20,0,8,-20,20,['top','bottom']),...([[-20,20,-20,-10],[-20,20,10,20],[-20,-10,-10,10],[10,20,-10,10]] as const).flatMap(([a,b,c,d])=>box(a,b,0,8,c,d,only('top','bottom')))]),
  // Two blocks that touch along one edge.
  'parts/9104.dat':part('9104.dat','Test Touching',[...box(-20,0,0,20,-10,0),...box(0,20,0,20,0,10)]),
  // A block without its underside; two blocks that run into each other.
  'parts/9105.dat':part('9105.dat','Test Open Box',box(-10,10,0,20,-10,10,['bottom'])),
+ // A stub on a round tube; a block with a free flag without thickness; a sleeve without thickness or ends.
+ 'parts/9107.dat':part('9107.dat','Test Stub',tubeWithStub()),
+ 'parts/9108.dat':part('9108.dat','Test Flag',[...box(-10,10,0,20,-10,10),'4 16 12 0 -10 30 0 -10 30 20 -10 12 20 -10']),
+ 'parts/9109.dat':part('9109.dat','Test Sleeve',box(-10,10,0,20,-10,10,['top','bottom'])),
  'parts/9106.dat':part('9106.dat','Test Overlap',[...box(-20,5,0,20,-10,10),...box(-5,20,2,18,-8,8)]),
 });
 /** Files by library path. 9001: a 40 × 24 × 20 LDU block with a knob that has no underside, the
  * block's top split so it meets the sides in T-junctions. 9002: a block with a fin of no thickness
- * on one edge (does not close). 9003: an alias of two 9001. 9004: no licence line. */
+ * on one edge. 9003: an alias of two 9001. 9004: no licence line. */
 export const libraryFiles=():Record<string,string>=>({
  'LDConfig.ldr':'0 LDraw.org Configuration File\r\n0 !COLOUR Main_Colour CODE 16 VALUE #FFFF80 EDGE #333333\r\n0 !COLOUR Red CODE 4 VALUE #C91A09 EDGE #333333\r\n0 !COLOUR Grey CODE 71 VALUE #969696 EDGE #333333\r\n',
  'p/knob.dat':[...header('Knob without underside','knob.dat','Primitive','Prim Maker [prim]'),...box(-6,6,-4,0,-6,6,['bottom'])].join('\r\n'),

@@ -158,9 +158,9 @@ document version (credits are version 5 provenance records). All four open items
 as 2780 import as closed solids (mesh repair, "Closing parts" in LDRAW.md), Check interference can include
 references, 3MF export carries recorded sources ([MODEL-ATTRIBUTION.md](MODEL-ATTRIBUTION.md), one policy
 function for every host), and the official `complete.zip` works in the editor and the CLI.
-1. Optional: about one numbered part in six still comes in as a reference surface (the differential 6573 and the
-   wheel 3739 among them); 3678b, 54120, 57585 and 77 closed before, some by filling an opening that shows.
-   **Done when** the ones the owner needs close; add each as a made-up fixture in `tests/ldraw-fixture-writer.ts`.
+1. Done 2026-12-14: 311 of 319 shells of the first sample and 740 of 766 of a second one close, judged by what one
+   can see ("Closing parts" in LDRAW.md). What stays open has its reason in the import report. Optional next: a ring
+   or fill for the gaps in wheels and gears (3739, 6573), and the time for parts with a thousand rims (u9221).
 2. Done 2026-12-14: licences of LDraw files and the credits of re-imported 3MF ([LICENCES.md](LICENCES.md)).
 `tests/browser/ldraw-official.spec.ts` runs only with `LDRAW_COMPLETE_ZIP` set.
 

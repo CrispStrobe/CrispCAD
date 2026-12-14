@@ -29,35 +29,55 @@ Every import is one history step.
 
 ## Closing parts
 
-LDraw parts are drawn for looking at: faces nobody sees are left out. `packages/geometry/src/ldraw/mesh.ts`
-closes them without moving a vertex beyond the 0.015 mm weld, so a part's size stays what the file says:
+LDraw parts are drawn for looking at: faces nobody sees are left out, and some are drawn loosely.
+`packages/geometry/src/ldraw/mesh.ts` closes them by class, never by part number. No vertex moves beyond the
+0.015 mm weld, so a part's size stays what the file says.
 
-1. Weld, and split edges at vertices lying on them (T-junctions).
-2. Where shapes touch along an edge (more than two faces), pair the faces around it so that each shape
-   keeps its own surface.
-3. Cap every open rim (a rim inside another in the same plane bounds a ring with it): flat ones flat, bent ones (a friction rib on a round pin, 2780) with the smallest
-   surface over the rim's own points.
-4. Judge each cap. Inside the part or on one of its surfaces, it changes nothing that shows. One that shows
-   stays only if the file's own faces already enclose the space under it (their winding number there): an
-   open box gets its missing side, a tyre's bore is not filled.
-5. Join rims left over in facing pairs with a wall (a web drawn as its two sides, a ring without its bore),
-   by the same test. Whatever remains leaves the part open.
-6. Where rims can be read in more than one way, try each reading and keep the one that closes and shows least.
-7. If caps show over more than 2 % of the surface, compare the closed part with the file's own faces. Where
-   the inside changed by more than 4 %, the opening is real: the part stays a reference surface (6573, 40687).
+| What the file has | What happens |
+|---|---|
+| Vertices on a neighbour's edge (T-junctions) | the edge is split there |
+| Shapes touching along an edge (three or more faces) | faces paired by angle, each shape keeps its own surface |
+| An open rim, flat or bent | a lid over the rim's own points, as small as possible |
+| A rim bent around a round body (a stub on a tube) | a lid with its middle inside the material, so that it does not cross the bore |
+| A tube's end at a slanted or curved ceiling | a ring between its two rims, however many points each has |
+| Rims facing each other (a web drawn as its two sides, a ring without its bore) | a wall between them |
+| Flat facets attached to nothing: inside the part, on one of its faces, or narrower than 0.1 mm | left out |
+| Flat facets attached to nothing that stand free (a flag, a pane) | **thickened to 0.2 mm** |
 
-Further instances of a part in the same colour are moved copies of the first, so a model costs one repair
-per part and colour.
+Then two tests decide, because closing must not change what one sees:
 
-The report says when a volume is **approximate**: an opening was closed where it shows (with its area in
-mm²; small slits, up to 0.25 % of the surface, are always closed), or the part is drawn from shapes that
-run into each other, whose overlap counts twice (6536, 32013).
+- **Each lid:** every free line of sight to it is followed behind it. If the front of a face or open air is there, the
+  lid would cover something, and is taken back. If only the back of a face is there, the author left that side
+  open, and it may close.
+- **The whole part:** depth pictures of the file and the result from fourteen sides. A lid that changes one is taken
+  back and the rest tried again. If more than 0.2 % of a picture still differs, or the size does (0.02 mm, with
+  thickened sheets 0.22 mm), the part stays a reference surface.
 
-Measured 2026-12-14 on library update 2026-11-29: the common parts 2780, 3673, 4274, 6558, 32062, 3700, 3701,
-3702, 3023, 3024, 32316, 32524, 3749, 3001, 4459, 43093, 11214, 32013, 6536 and 41678 all close. Of 316
-shells of 300 parts spread evenly over the numbered library parts, 266 close (182 before this repair), none
-with another size. Checked against the winding number of the file's own faces at random points, three of
-the 266 differ in more than 3 % of their inside (44874 and 65826 by 6 %, and 4716b, a sliver of 0.8 mm³).
+The import report names, with the part:
+
+- parts that stayed open, and why: closing would cover something one can see, or the gaps bound no surface;
+- sides closed where the file leaves them open, and closings inside where nobody sees, with their area: the
+  volume is **approximate** there, because the file does not say what is behind;
+- sheets that got a thickness;
+- how many percent of the volume count twice, where a part is drawn from shapes that overlap (from 0.5 %).
+
+Further instances of a part in the same colour are moved copies of the first, so a model costs one repair per
+part and colour.
+
+Measured 2026-12-14 on library update 2026-11-29, each distinct shell once:
+
+| Sample | Shells | Closed |
+|---|---|---|
+| 300 numbered parts, evenly spread (the rules were made on these) | 319 | 311 (97.5 %) |
+| 600 parts drawn at random from the whole library, none of the first (not looked at while making the rules) | 766 | 740 (96.6 %) |
+
+Closing takes 0.08 s for half of the parts, 0.3 s for nine in ten; a track part of 12,500 triangles took 39 s.
+All closed shells keep their size; the few with thickened sheets grow by up to 0.2 mm.
+
+What stays open, as a reference surface with its reason: wheels and gears with gaps between their shells that one can
+see into (3739, 44772, 86652, 32020, the differential 6573), half shells of animals and figures whose rims run
+freely (40391, 60637, 30458), parts marked "Needs Work" in the library, single segments of hoses and strings that
+are only drawn to be stacked, and some moulded stickers.
 
 ## Library parts as references
 

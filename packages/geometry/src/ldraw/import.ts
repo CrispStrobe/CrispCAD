@@ -15,7 +15,7 @@ import type {LdrawCredits} from './credits.js';
 import type {LdrawLibrary} from './library.js';
 import {checkLdrawLicences} from './licences.js';
 import type {LdrawLicence} from './licences.js';
-import {bounds,buildShells,meshReport,toPrintSpace} from './mesh.js';
+import {SAME_LOOK,SHEET_THICKNESS_MM,bounds,buildShells,meshReport,toPrintSpace} from './mesh.js';
 import type {Shell} from './mesh.js';
 import {LdrawError,Resolver,colourInfo,flatten,normName,parseColours,refsOf,splitMpd} from './parse.js';
 
@@ -57,6 +57,18 @@ export interface LdrawImportOptions {
  /** Import date kept in the credits (YYYY-MM-DD, default today). */
  readonly date?:string;
 }
+/** What makes a closed part's volume approximate. */
+export interface LdrawApproximation {
+ readonly name:string;
+ /** A side the file leaves open, where one can see it, was closed; the area, where it was measured. */
+ readonly closedSide:boolean;readonly closedMm2:number;
+ /** Area closed inside, where nobody sees and the file does not say what is there. */
+ readonly hiddenMm2:number;
+ /** Area of sheets without thickness that got one (SHEET_THICKNESS_MM). */
+ readonly sheetsMm2:number;
+ /** Percent of the volume counted twice, because the part is drawn from shapes that overlap (0: below 0.5). */
+ readonly countedTwice:number;
+}
 export interface LdrawImportReport {
  readonly title:string;
  readonly bodies:number;
@@ -66,10 +78,11 @@ export interface LdrawImportReport {
  readonly sizeMm:readonly number[];
  readonly holesCapped:number;
  /** Shells that do not close, kept as reference surfaces. */
- readonly surfaces:readonly {readonly name:string;readonly openEdges:number}[];
- /** Closed parts whose volume is approximate: openings without a surface in the file were closed
-  * (`closedMm2` of cap shows), or the part is drawn from shapes that overlap (counted twice). */
- readonly approximate:readonly {readonly name:string;readonly closedMm2:number;readonly overlapping:boolean}[];
+ readonly surfaces:readonly {readonly name:string;readonly openEdges:number;
+  /** `opening`: closing it would cover something one can see; `unclosed`: its gaps bound no surface. */
+  readonly reason:'opening'|'unclosed'}[];
+ /** Closed parts whose shape or volume is not exactly the file's. */
+ readonly approximate:readonly LdrawApproximation[];
  /** Parts with faces in several colours (the body has the one with the largest area). */
  readonly multicoloured:number;
  readonly uncertifiedFaces:number;
@@ -114,8 +127,8 @@ export async function packLdrawModel(name:string,text:string,beside:(ref:string)
  }
  return added.length?[mpd?text:`0 FILE ${normName(name)}\n${text}\n0 NOFILE`,...added].join('\n'):text;
 }
-/** Overlaps are reported from this share of the surface on. */
-const OVERLAP=0.03;
+/** Overlaps are reported from this share of the volume on. */
+const DOUBLED=0.005;
 const ROOT='__root__';
 
 /** Reads a model or a library part and builds its bodies; nothing is added to a session here. */
@@ -191,8 +204,8 @@ export async function ldrawImport(library:LdrawLibrary|undefined,input:LdrawInpu
   creditOf.set(key,ids);return ids;
  };
 
- const names=new Set<string>(),surfaces:{name:string;openEdges:number}[]=[];
- const approximate:{name:string;closedMm2:number;overlapping:boolean}[]=[];
+ const names=new Set<string>(),surfaces:{name:string;openEdges:number;reason:'opening'|'unclosed'}[]=[];
+ const approximate:LdrawApproximation[]=[];
  const add=(shells:readonly Shell[],title:string,code:string,surface:boolean)=>{
   let name=title.slice(0,150)||base;for(let n=2;names.has(name);n++)name=`${title.slice(0,140)} ${n}`;names.add(name);
   const verts:number[][]=[],indices:number[]=[];
@@ -203,9 +216,12 @@ export async function ldrawImport(library:LdrawLibrary|undefined,input:LdrawInpu
   fragment.nodes[id]={id,kind:'mesh',name,color:`#${colourInfo(colours,code).hex.toLowerCase()}`,transform:{...identityTransform(),position:centre},
    positions:verts.flatMap(v=>v.map((x,i)=>round(x-centre[i]))),indices,...(surface?{surface:true as const}:{}),...(surface||options.reference?{reference:true}:{}),...(refs.length?{provenance:refs}:{})} as SolidNode;
   fragment.roots.push(id);
-  const closedMm2=shells.reduce((n,s)=>n+s.visible.areaMm2,0),overlapping=shells.some(s=>s.overlap>=OVERLAP);
-  if(!surface&&(closedMm2>0||overlapping))approximate.push({name,closedMm2:+closedMm2.toFixed(2),overlapping});
-  if(surface){surfaces.push({name,openEdges:shells.reduce((n,s)=>n+s.report.boundaryEdges+s.report.nonManifoldEdges,0)});fragment.version=30;}
+  if(!surface){
+   const sum=(of:(s:Shell)=>number)=>+shells.reduce((n,s)=>n+of(s),0).toFixed(2),volume=shells.reduce((n,s)=>n+s.report.volume,0),twice=shells.reduce((n,s)=>n+s.doubled*s.report.volume,0)/volume;
+   const entry={name,closedSide:shells.some(s=>s.visible.count>0||(s.repair?.look.unfinished??0)>SAME_LOOK),closedMm2:sum(s=>s.visible.areaMm2),hiddenMm2:sum(s=>s.repair?.unseenMm2??0),sheetsMm2:sum(s=>s.repair?.sheets.areaMm2??0),countedTwice:twice>=DOUBLED?+(twice*100).toFixed(1):0};
+   if(entry.closedSide||entry.hiddenMm2>=1||entry.sheetsMm2||entry.countedTwice)approximate.push(entry);
+  }
+  if(surface){surfaces.push({name,openEdges:shells.reduce((n,s)=>n+s.report.boundaryEdges+s.report.nonManifoldEdges,0),reason:shells[0].reason??'unclosed'});fragment.version=30;}
  };
  const closed=(s:Shell)=>s.report.watertight&&meshReport({...s.mesh,verts:s.mesh.verts.map(v=>v.map(round))}).watertight;
  const label=(s:Shell)=>{const title=titleOf(s),part=s.instance?s.name.replace(/^.*[\\/]/,'').replace(/\.(dat|ldr)$/i,''):'';return title&&part?`${title} (${part})`:part||base;};
@@ -233,10 +249,15 @@ export async function ldrawImport(library:LdrawLibrary|undefined,input:LdrawInpu
 /** The report as the terminal, the status line and MCP show it. */
 export function formatLdrawReport(r:LdrawImportReport):string{
  const some=(names:readonly string[],max=8)=>names.slice(0,max).join(', ')+(names.length>max?', …':'');
+ const listed=(names:readonly string[],say:(names:string)=>string)=>names.length?[say(some(names))]:[];
  return [t`Imported ${r.title} (LDraw): ${r.bodies} bodies from ${r.parts} parts, ${r.triangles} triangles, ${r.sizeMm.join(' × ')} mm.`,
-  ...(r.surfaces.length?[t`${r.surfaces.length} parts do not close and came in as reference surfaces (shown, not printed or exported): ${some(r.surfaces.map(s=>s.name))}.`]:[]),
-  ...(r.approximate.some(a=>a.closedMm2)?[t`Volume approximate, openings without a surface in the file were closed: ${some(r.approximate.filter(a=>a.closedMm2).map(a=>`${a.name} (${a.closedMm2} mm²)`))}.`]:[]),
-  ...(r.approximate.some(a=>a.overlapping)?[t`Volume approximate, drawn from shapes that overlap (counted twice there): ${some(r.approximate.filter(a=>a.overlapping).map(a=>a.name))}.`]:[]),
+  ...(r.surfaces.length?[t`${r.surfaces.length} parts came in as reference surfaces (shown, not printed or exported).`]:[]),
+  ...listed(r.surfaces.filter(s=>s.reason==='opening').map(s=>s.name),names=>t`Open, because closing them would cover something one can see: ${names}.`),
+  ...listed(r.surfaces.filter(s=>s.reason==='unclosed').map(s=>s.name),names=>t`Open, because their gaps do not bound a surface: ${names}.`),
+  ...listed(r.approximate.filter(a=>a.closedSide).map(a=>a.closedMm2?`${a.name} (${a.closedMm2} mm²)`:a.name),names=>t`Closed where the file leaves a side open, so the volume is approximate: ${names}.`),
+  ...listed(r.approximate.filter(a=>a.hiddenMm2>=1).map(a=>`${a.name} (${a.hiddenMm2} mm²)`),names=>t`Closed inside, where nobody sees it, so the volume is approximate: ${names}.`),
+  ...listed(r.approximate.filter(a=>a.sheetsMm2).map(a=>`${a.name} (${a.sheetsMm2} mm²)`),names=>t`Sheets without thickness made ${SHEET_THICKNESS_MM} mm thick: ${names}.`),
+  ...listed(r.approximate.filter(a=>a.countedTwice).map(a=>`${a.name} (${a.countedTwice} %)`),names=>t`Volume too large by what overlapping shapes count twice: ${names}.`),
   ...(r.multicoloured?[t`${r.multicoloured} parts have several colours; each body has the one with the largest area.`]:[]),
   ...(r.uncertifiedFaces?[t`${r.uncertifiedFaces} faces came from files without BFC certification (winding as authored).`]:[]),
   ...(r.library&&r.filesRead?[t`Library: ${r.library}, ${r.filesRead} files read.`]:[]),

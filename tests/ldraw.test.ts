@@ -77,18 +77,30 @@ describe('LDraw import',()=>{
   // The rib closes inside the block: nothing shows, only the hidden part of it counts twice.
   const rib=await read('9101');expect(rib.report).toMatchObject({surfaces:[],bodies:1});expect(rib.size).toEqual([42,20,26]);
   expect(rib.volume).toBeGreaterThanOrEqual(19200+200-1);expect(rib.volume).toBeLessThanOrEqual(19200+360);expect(rib.report.approximate.every(a=>!a.closedMm2)).toBe(true);
-  const web=await read('9102');expect(web.report.surfaces).toEqual([]);expect(web.size).toEqual([40,20,20]);expect(web.volume).toBeCloseTo(2*15*20*20+10*10*4,0);
+  const web=await read('9102');expect(web.report.surfaces).toEqual([]);expect(web.size).toEqual([40,20,20]);expect(web.volume).toBeCloseTo(2*15*20*20+2*10*5*20+10*10*4,0);
   // The bore gets its wall; it is not filled.
   const ring=await read('9103');expect(ring.report.surfaces).toEqual([]);expect(ring.volume).toBeCloseTo((1600-400)*8,0);
   const touching=await read('9104');expect(touching.report).toMatchObject({surfaces:[],approximate:[]});expect(touching.volume).toBeCloseTo(2*20*20*10,0);
-  const openBox=await read('9105');expect(openBox.volume).toBeCloseTo(8000,0);expect(openBox.report.approximate).toEqual([{name:'Test Open Box (9105)',closedMm2:64,overlapping:false}]);expect(formatLdrawReport(openBox.report)).toContain('openings without a surface in the file were closed: Test Open Box (9105) (64 mm²)');
-  const overlap=await read('9106');expect(overlap.report.approximate).toEqual([{name:'Test Overlap (9106)',closedMm2:0,overlapping:true}]);expect(formatLdrawReport(overlap.report)).toContain('shapes that overlap');
+  const openBox=await read('9105');expect(openBox.volume).toBeCloseTo(8000,0);expect(openBox.report.approximate).toEqual([{name:'Test Open Box (9105)',closedSide:true,closedMm2:64,hiddenMm2:0,sheetsMm2:0,countedTwice:0}]);expect(formatLdrawReport(openBox.report)).toContain('Closed where the file leaves a side open, so the volume is approximate: Test Open Box (9105) (64 mm²)');
+  // 10 × 16 × 16 of the two blocks' 25 × 20 × 20 + 25 × 16 × 16 count twice: 15.6 %.
+  const overlap=await read('9106');expect(overlap.report.approximate).toMatchObject([{name:'Test Overlap (9106)',closedMm2:0,hiddenMm2:0}]);expect(Math.abs(overlap.report.approximate[0].countedTwice-100*2560/16400)).toBeLessThan(1);expect(formatLdrawReport(overlap.report)).toContain('what overlapping shapes count twice');
+ });
+ it('never closes what one can see through: a bore stays open, a sleeve stays a surface, a sheet gets a stated thickness',async()=>{
+  const lib=library({...libraryFiles(),...gapParts()}),read=async(name:string)=>{const r=await ldrawImport(lib,{part:name}),[body]=kernel.evaluate(r.fragment).bodies;return {...r,body};};
+  const stub=await read('9107');expect(stub.report.surfaces).toEqual([]);
+  // No face crosses the bore (radius 7.39 LDU at its flats): looking along it, nothing is in the way.
+  const {positions:P,indices:I}=stub.body,middle=[0,1].map(k=>k?(stub.body.bounds.min[1]+stub.body.bounds.max[1])/2:stub.body.bounds.max[0]-30*0.4);
+  for(let i=0;i<I.length;i+=3){const c=[0,1].map(k=>(P[I[i]*3+k]+P[I[i+1]*3+k]+P[I[i+2]*3+k])/3-middle[k]);expect(Math.hypot(c[0],c[1])).toBeGreaterThan(7*0.4);}
+  const flag=await read('9108');expect(flag.report).toMatchObject({surfaces:[],approximate:[{sheetsMm2:57.6}]});expect(flag.body.volume).toBeCloseTo(8*8*8+57.6*0.2,1);expect(flag.body.bounds.max[1]-flag.body.bounds.min[1]).toBeLessThanOrEqual(8.2+1e-4);expect(formatLdrawReport(flag.report)).toContain('Sheets without thickness made 0.2 mm thick');
+  const sleeve=await read('9109');expect(sleeve.report.surfaces).toMatchObject([{name:'Test Sleeve (9109)',reason:'opening'}]);expect(formatLdrawReport(sleeve.report)).toContain('closing them would cover something one can see: Test Sleeve (9109)');
  });
  it('keeps a part that does not close as a reference surface and says so',async()=>{
-  const {fragment,report}=await part('9002');validateDocument(fragment);
+  const {fragment,report}=await ldrawImport(library({...libraryFiles(),...gapParts()}),{part:'9109'});validateDocument(fragment);
   expect(fragment.nodes[fragment.roots[0]]).toMatchObject({surface:true,reference:true});expect(fragment.version).toBe(30);
   expect(kernel.evaluate(fragment).bodies[0].indices.length).toBeGreaterThan(0);
-  expect(formatLdrawReport(report)).toMatch(/1 parts do not close and came in as reference surfaces.*Test Shell \(9002\)/);
+  expect(formatLdrawReport(report)).toMatch(/1 parts came in as reference surfaces[^]*Test Sleeve \(9109\)/);
+  // A fin of no thickness on one edge becomes a thin wall, and the report says so.
+  const fin=await part('9002');expect(fin.report.surfaces).toEqual([]);expect(fin.report.approximate).toMatchObject([{name:'Test Shell (9002)',sheetsMm2:32}]);
  });
  it('reports library files without a licence instead of inventing credits',async()=>{
   const {fragment,report}=await part('9004');
