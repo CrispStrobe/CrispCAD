@@ -266,3 +266,16 @@ licences. Tasks in [PLAN.md](PLAN.md) (P23 to P32).
 | [CoffeeSCad](https://github.com/kaosat-dev/CoffeeSCad/tree/5c991d82f3be1b078c278411f1d205540f557a34) | discontinued 2017 | linking view and code matters (P13) |
 
 Mitcad's import success is not published, and its decoder was read in its documentation, not line by line.
+
+## Source review: InventCraft
+
+Reviewed 2026-12-14, commit [731ec54](https://github.com/Artis-98/inventcraft/tree/731ec543ca8e0679fa6ed421c2a412a0896187c4), MIT; read in source, nothing was run, no code,
+text or assets were taken. A desktop app modelled on Autodesk Inventor (Python, Qt, OpenCASCADE, the latter LGPL and not adoptable), three months
+old, about 174,000 lines, mostly written with an AI assistant but with 302 test files.
+
+- **Taken:** requirements stored in the part (P34), picture instructions from an assembly (P35), recognising features in a STEP part
+  with a check against the original (P36), joints for printed parts (P37), filament estimate (P38), reference numbers and cases for sheet
+  metal (P12a, P12c).
+- **Better here:** scripts cannot run foreign code (its agent code runs Python), a lost face is reported instead of replaced by a similar
+  one, at most three values at first in a tool, bend lines left out of the cutting file by default.
+- **Not taken:** its interface, frames and cut lists, plate nesting (rows by bounding box in its code), Python plugins.

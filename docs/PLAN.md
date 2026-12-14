@@ -103,16 +103,17 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 | 5 | P12b surfaces, basics | approved |
 | 6 | P12c sheet metal, complete | approved |
 | 7 | P12d freeform: prototype shown to the owner first | approved |
-| – | P13 to P33, from comparing other CAD apps | **proposed: the owner sets the order** |
+| – | P13 to P38, from comparing other CAD apps | **proposed: the owner sets the order** |
 
 Suggested order for the proposals, by value for effort:
 1. P23 newer kernel base, because it fixes faults under everything else.
-2. P24 agents cannot lose parts unnoticed, P17 and P22: small and useful at once.
+2. P24 agents cannot lose parts unnoticed, P34 requirements in the model, P17 and P22: small and useful at once.
 3. P14 sketch on a face.
 4. P13 numbers in scripts from the view, with P25 snapping.
 5. P28 fits (first values measured), P27 mesh repair, P29 print helpers: for 3D printing.
-6. P26 FreeCAD import, bodies and parameters first.
-7. P16, P20, P21, then P18, P19, P30 to P32.
+6. P35 building instructions, for LEGO builders.
+7. P26 FreeCAD import, bodies and parameters first; then P36, which shares its check.
+8. P16, P20, P21, then P18, P19, P30 to P32, P37.
 
 Effort: S = days, M = 1–2 weeks, L = several weeks.
 
@@ -269,8 +270,8 @@ them as `k.sheetMetal` and `k.sheet`, with `draft`. Steps, each shipped on its o
   "Close this" caps flat openings and sews. Check volume as well as closedness. Open sheets are a kind of their own: never exported or
   printed as solids. **Done when** a thickened and a stitched
   closed body pass the watertight check and STEP round trip.
-- **c. Sheet metal, complete.** Partial flanges, reliefs (tear, rectangular, round; measured from where the bend lines meet), hems, bend
-  order on the flat pattern, bend table on the drawing sheet, bends of imported parts (K-factor asked for, STEP has none).
+- **c. Sheet metal, complete.** Choice "outside size stays" or "bend starts at the edge" (a only has the second); partial flanges, reliefs
+  (tear, rectangular, round; measured from where the bend lines meet), hems, a bend order that is called one only if it is checked, bend table on the drawing sheet, bends of imported parts (K-factor asked for, STEP has none).
 - **d. Freeform modelling.** Control points dragged in 3D (mouse, touch, pencil) with live preview, symmetry, G1/G2
   transitions, curvature display. Several weeks; write the interaction design into docs first and ship in slices.
 New saved data: one gated document version per step. Solidcraft has sheet metal too: its UI and look stay excluded.
@@ -374,7 +375,37 @@ Choose the face that lies on the bed; split a part that is too large, with pins 
 
 **P32. Export mechanisms for robot simulators (M).** URDF from our joints, with masses and meshes.
 
+**P34. Requirements kept in the model (S–M).**
+"At most 88 mm wide", "under 40 g", "0.2 mm clearance to the board", "M3 hole stays 3.2": a list in the document (new version), checked
+after every edit with the values `cad_inspect` and the sweep already compute. **Done when** GUI, MCP and CLI name the broken one, and
+the sweep shows pass or fail per case. Each result says whether it used the mesh or the exact body; slow checks do not block a drag.
+
+**P35. Building instructions (M, first slice about a week).**
+A PDF with a parts page and one page per step, new parts highlighted; for LEGO models and own kits.
+1. Try about 20 real `.mpd` files: how many contain `0 STEP`? Our reader (`packages/geometry/src/ldraw/parse.ts`) skips it, and the edge lines.
+2. Keep step, part number and colour per body on import; group the parts list (ten equal bricks are ten rows today, open parts are missing).
+3. Pages from the steps; reorder steps by hand; German and English; print the authors' credits from the files.
+**Done when** a model with steps gives a correct booklet. Models without steps need ordering by hand; no promise of automatic order.
+
+**P36. Read a STEP part back into features (L, after or with P26).**
+First a read-only report of plates, holes, roundings and bevels from what `check` and `cad_surface_blends` find. Then simple prismatic
+parts become editable if they match the original in volume, box and difference; everything else is refused, showing the faces left over.
+
+**P37. Joints for printed parts (M, one at a time, after P28).**
+Snap fit, then twist lock, print-in-place hinge, dovetail; the play comes from the printer profile. **Done when** each one was printed
+and measured on the owner's printer; nothing ships on looks alone.
+
+**P38. Filament and time estimate (S, with P29).**
+Walls and infill instead of solid bodies in `filamentM` (`packages/core/src/materials.ts`). **Done when** it was compared with the slicer for ten parts
+and shows a range with the measured error. Time is far less certain than weight: say so.
+
 **P33. Small ideas from the same reviews (each S, take them along with the task named).**
+- With P21: the agent can read what the user has selected, as stable names. Cheapest first slice.
+- With P19: "go back to here" is a view state, not saved; a move that breaks a working feature is undone, naming the feature.
+- With P24: tasks for agents are judged from the saved file only, including "every parameter +10 % still builds". MCP tools in groups,
+  so that the default list is shorter; errors always carry a fix.
+- With P28: coupons for pegs as well as holes; the material is part of the profile. With P29: pins are placed per pair of pieces, two at
+  least; a first-layer bevel as an export option.
 - With P12.0: tap a finished rounding to remove just that edge; prompts that say the next step and can be tapped.
 - With P12b: surface through a network of curves and from four boundary curves; extend a surface (P12d); split at creases before meshing.
 - With P12a and P31: *For cutting* knows the width of the laser cut.
@@ -385,7 +416,8 @@ Choose the face that lies on the bed; split a part that is too large, with pins 
 
 **Considered and not proposed:** JavaScript as the model (opening a file would run its code; our bounded language is safer for shared
 files and schools); a hub for packages that run code; FluidCAD's kernel and feature SDK (OpenCascade, LGPL); a node graph (we have
-script, blocks and parameters); a push/pull mesh model (would cost exact bodies and names).
+script, blocks and parameters); a push/pull mesh model (would cost exact bodies and names); steel frames, welding, plate nesting and
+milling (InventCraft; not our users); plugins that run code.
 
 **P11. Owner decisions and device work (not for an agent alone).**
 - Physical iPad measurement (CONVERGENCE task 1).
