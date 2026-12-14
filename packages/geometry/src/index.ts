@@ -11,8 +11,10 @@ export {GeometryResourceLimitError} from './limits.js';
 
 export {assemblyCutJogs} from './assembly-section.js';
 export type {AssemblyCut, AssemblySection} from './assembly-section.js';
-export {checkPrintability,checkMeshTopology,DEFAULT_PRINTABILITY_SETTINGS,PRINTABILITY_CHECK_VERSION} from './analysis/printability.js';
-export type {PrintabilityReport,PrintabilitySettings,BodyPrintability,PrintOrientationSummary,MeshTopologyCheck} from './analysis/printability.js';
+export {checkMeshTopology} from './analysis/mesh-topology.js';
+export type {MeshTopologyCheck} from './analysis/mesh-topology.js';
+export {checkPrintability,DEFAULT_PRINTABILITY_SETTINGS,PRINTABILITY_CHECK_VERSION} from './analysis/printability.js';
+export type {PrintabilityReport,PrintabilitySettings,BodyPrintability,PrintOrientationSummary} from './analysis/printability.js';
 export {TriangleBvh} from './analysis/meshBvh.js';
 export {checkMinWall} from './analysis/minWall.js';
 export {inspectBodies,massProperties,symmetricEigen,exportMeshIssues,formatExportMeshIssues} from './analysis/inspect.js';

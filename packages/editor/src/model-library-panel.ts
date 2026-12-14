@@ -447,7 +447,10 @@ export function mountModelLibraryPanel(parent:HTMLElement,session:CadSession,eva
   if(filter.value==='projects'&&!loaded&&!working)status.textContent='';
   loadCatalogue();if(filter.value==='kcad'||filter.value.startsWith('kcad:'))loadKcad();renderList();renderDetails();
  };
- file.onchange=async()=>{const chosen=file.files?.[0];file.value='';if(!chosen||working)return;try{if(chosen.size>4*1024*1024)throw new Error(t('Catalogue exceeds 4 MiB'));const parsed=parseModelLibraryCatalogue(await chosen.text());if(disposed||working)return;if(!parsed.valid)throw new Error(parsed.errors.join(' '));catalogue=parsed.catalogue;loaded=true;resetPage();selectedProject=undefined;selected=undefined;archiveSelection=undefined;catalogSelection=undefined;search.value=filter.value='';status.textContent='';renderList();renderDetails();}catch(error){if(!disposed)report(error);}};
+ file.onchange=async()=>{const chosen=file.files?.[0];file.value='';if(!chosen||working)return;try{if(chosen.size>4*1024*1024)throw new Error(t('Catalogue exceeds 4 MiB'));const parsed=parseModelLibraryCatalogue(await chosen.text());if(disposed||working)return;if(!parsed.valid)throw new Error(parsed.errors.join(' '));
+  // An opened catalogue refers to the bundled model files, so those have to arrive first.
+  if(!loaded){if(filter.value==='projects')filter.value='';loadCatalogue();await loading;if(disposed||working)return;}
+  catalogue=parsed.catalogue;loaded=true;resetPage();selectedProject=undefined;selected=undefined;archiveSelection=undefined;catalogSelection=undefined;search.value=filter.value='';status.textContent='';renderList();renderDetails();}catch(error){if(!disposed)report(error);}};
  return {
   open(filterMode?:'projects'){
    if(disposed||dialog.open)return;

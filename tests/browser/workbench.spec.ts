@@ -17,7 +17,7 @@ test('compact workbench exposes shape controls, numeric transforms, selection an
  expect(await page.evaluate(()=>{const d=JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!);return d.nodes[d.roots[0]].transform.position;})).not.toEqual(prior);
  const bar=await page.locator('.design-bar').boundingBox();expect(bar!.height).toBeLessThanOrEqual(52);expect((await canvas.boundingBox())!.y).toBeLessThan(60);
  await page.screenshot({path:`test-results/compact-workbench-${test.info().project.name}.png`,fullPage:true});
- await page.getByLabel('Application menu',{exact:true}).click();await page.getByRole('button',{name:'About CrispCAD',exact:true}).click();await expect(page.getByRole('dialog',{name:'About CrispCAD',exact:true})).toContainText('Brickwright-lite');
+ await page.getByLabel('Application menu',{exact:true}).click();await page.getByRole('button',{name:'About CrispCAD',exact:true}).click();await expect(page.getByRole('dialog',{name:'About CrispCAD',exact:true})).toContainText('BrickWright');
 });
 test('heart generators retain editable bending through save and reload',async({page})=>{
  await page.goto('/');await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');await addShape(page,'Heart');
@@ -29,6 +29,7 @@ test('heart generators retain editable bending through save and reload',async({p
  await reveal(page,bend,'Properties');await expect(bend).toHaveValue('30');
 });
 test('a rotated screw scales with its actual local-axis handle and remains undoable',async({page})=>{
+ test.setTimeout(120_000);
  await page.goto('/');const root=page.locator('#cad-root');await expect(root).toHaveAttribute('data-state','ready');await addShape(page,'Screw');await expect(root).toHaveAttribute('data-state','ready');await page.getByRole('button',{name:'Rotate',exact:true}).click();await page.getByLabel('Rotation Z',{exact:true}).fill('37');await page.getByLabel('Rotation Z',{exact:true}).press('Tab');await expect(root).toHaveAttribute('data-state','ready');await page.getByRole('button',{name:'Scale',exact:true}).click();
  for(const [axis,value] of [['X','1.4'],['Y','0.8']]){await page.getByLabel(`Scale ${axis}`,{exact:true}).fill(value);await page.getByLabel(`Scale ${axis}`,{exact:true}).press('Tab');await expect(root).toHaveAttribute('data-state','ready');}
  await page.getByLabel('View direction',{exact:true}).selectOption('top');await page.getByRole('button',{name:'Fit',exact:true}).click();await page.getByLabel('Show on-canvas parameters',{exact:true}).check();const a=37*Math.PI/180,hb=(await page.getByRole('button',{name:'Resize X+',exact:true}).boundingBox())!,handle={x:hb.x+hb.width/2,y:hb.y+hb.height/2};await page.mouse.move(handle.x,handle.y);

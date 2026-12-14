@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import { t } from '@brickwright/cad-core';
 import type { BodyMesh } from '../kernel.js';
-import { checkMeshTopology, weldMesh, type MeshTopologyCheck } from './printability.js';
+import { checkMeshTopology, weldMesh, type MeshTopologyCheck } from './mesh-topology.js';
 
 export interface BodyInspection {
   id: string; name: string; color: string; triangles: number;

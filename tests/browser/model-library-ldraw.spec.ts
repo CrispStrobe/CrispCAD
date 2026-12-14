@@ -21,6 +21,6 @@ test('authored LDraw tile preview and verified mesh insert offline with provenan
 test('local STL hash mismatch preserves the project before insertion',async({page})=>{
  await page.goto('/');await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');const before=await saved(page),dialog=await open(page),catalogue=createLocalModelLibraryCatalogue(manifest),bad=catalogue.assets[0];
  bad.derivatives[0].sha256='0'.repeat(64);bad.quality!.fileSha256='0'.repeat(64);
- await dialog.getByLabel('Catalogue file',{exact:true}).setInputFiles({name:'bad-local.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(catalogue))});
+ await dialog.getByLabel('Catalogue file',{exact:true}).setInputFiles({name:'bad-local.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(catalogue))});await expect(dialog.getByRole('button',{name:/ · CC/})).toHaveCount(1);
  await dialog.getByLabel('Search models',{exact:true}).fill(asset.title);await dialog.getByRole('button',{name:`${asset.title} · CC-BY-4.0`,exact:true}).click();await expect(dialog.getByRole('button',{name:'Insert selected STL',exact:true})).toBeEnabled();await dialog.getByRole('button',{name:'Insert selected STL',exact:true}).click();await expect(dialog.getByRole('status')).toContainText('SHA-256 mismatch');expect(await saved(page)).toEqual(before);
 });

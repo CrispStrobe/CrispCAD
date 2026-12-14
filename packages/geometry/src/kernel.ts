@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import { checkMeshTopology, weldMesh } from './analysis/printability.js';
+import { checkMeshTopology, weldMesh } from './analysis/mesh-topology.js';
 import {activeRoots,holeProfile,localToWorldPoint,t} from '@brickwright/cad-core';
 import {GeometryResourceLimitError} from './limits.js';
 import {triangulatePolyhedron} from './polyhedron.js';

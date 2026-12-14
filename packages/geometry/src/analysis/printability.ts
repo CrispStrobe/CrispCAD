@@ -4,6 +4,7 @@
 // guarantee that a slicer or printer will succeed.
 import { t } from '@brickwright/cad-core';
 import type { BodyMesh } from '../kernel.js';
+import { checkMeshTopology, weldMesh, type MeshTopologyCheck } from './mesh-topology.js';
 import { checkMinWall, type WallViolationCluster } from './minWall.js';
 import { prepareFdmMesh, rankOrientations, type FdmAxisLabel, type FdmOrientationResult, type OverhangStatus } from './fdmOrientation.js';
 import { TriangleBvh } from './meshBvh.js';
@@ -26,15 +27,6 @@ export const DEFAULT_PRINTABILITY_SETTINGS: Readonly<PrintabilitySettings> = Obj
   minWallMm: 0.8,
   bedSizeMm: Object.freeze({ x: 220, y: 220, z: 250 }),
 });
-
-export interface MeshTopologyCheck {
-  watertight: boolean;
-  /** Edges used by exactly one triangle. */
-  openEdges: number;
-  /** Edges used by more than two triangles, or twice with the same direction. */
-  nonManifoldEdges: number;
-  degenerateTriangles: number;
-}
 
 export interface PrintOrientationSummary {
   label?: FdmAxisLabel;
@@ -82,40 +74,6 @@ const MAX_REPORTED_OVERHANGS = 10;
 // A small unsupported pocket roof must never hide behind larger bridged regions (it did:
 // a chassis with three unsupported nut pockets listed ten bridged regions only).
 const OVERHANG_PRIORITY: Record<OverhangStatus, number> = { unsupported: 0, 'short-reach': 1, 'first-layer': 2, bridged: 3 };
-
-/** Weld exact duplicate coordinates; manifold output is normally already welded. Inspection,
- * printability and export screening all judge topology on this welded mesh (the geometry an STL
- * or 3MF file carries), never on the evaluator's indices alone. */
-export function weldMesh(body: Pick<BodyMesh, 'positions' | 'indices'>): { vertices: number[]; triangles: number[] } {
-  const map = new Map<string, number>(), remap = new Int32Array(body.positions.length / 3), vertices: number[] = [];
-  for (let i = 0; i < remap.length; i++) {
-    const x = body.positions[3 * i], y = body.positions[3 * i + 1], z = body.positions[3 * i + 2], key = `${x},${y},${z}`;
-    let index = map.get(key);
-    if (index === undefined) { index = vertices.length / 3; vertices.push(x, y, z); map.set(key, index); }
-    remap[i] = index;
-  }
-  return { vertices, triangles: Array.from(body.indices, i => remap[i]) };
-}
-
-export function checkMeshTopology(mesh: { vertices: ArrayLike<number>; triangles: ArrayLike<number> }): MeshTopologyCheck {
-  // Per undirected edge: uses in the low→high and high→low vertex direction.
-  const edges = new Map<string, [number, number]>();
-  let degenerateTriangles = 0;
-  for (let t = 0; t < mesh.triangles.length; t += 3) {
-    const v = [mesh.triangles[t], mesh.triangles[t + 1], mesh.triangles[t + 2]];
-    if (v[0] === v[1] || v[1] === v[2] || v[2] === v[0]) { degenerateTriangles++; continue; }
-    for (let k = 0; k < 3; k++) {
-      const a = v[k], b = v[(k + 1) % 3], key = a < b ? `${a},${b}` : `${b},${a}`, uses = edges.get(key) ?? [0, 0];
-      uses[a < b ? 0 : 1]++; edges.set(key, uses);
-    }
-  }
-  let openEdges = 0, nonManifoldEdges = 0;
-  for (const [forward, backward] of edges.values()) {
-    if (forward + backward === 1) openEdges++;
-    else if (forward !== 1 || backward !== 1) nonManifoldEdges++;
-  }
-  return { watertight: openEdges === 0 && nonManifoldEdges === 0 && degenerateTriangles === 0, openEdges, nonManifoldEdges, degenerateTriangles };
-}
 
 function summarize(result: FdmOrientationResult, limit = MAX_REPORTED_OVERHANGS): PrintOrientationSummary {
   return {

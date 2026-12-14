@@ -2,6 +2,11 @@
 import {test,expect} from '@playwright/test';
 import {createSimulationExample} from '../../packages/editor/src/simulation-examples.js';
 const root='/@fs'+process.cwd();
+// These import the sources, which only the dev server hands out: npm run dev -- --port 4317.
+test.beforeEach(async({request})=>{
+ const source=await request.get(root+'/packages/editor/src/index.ts');
+ test.skip(!/javascript/.test(source.headers()['content-type']??''),'Needs the dev server (npm run dev), not the built preview.');
+});
 test('linear program travel, single steps, traces, CSV, recording and cancellation preserve the design',async({page})=>{
  test.setTimeout(120000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('/');
  await page.evaluate(async({root,doc})=>{
