@@ -5,13 +5,13 @@
 // Five pairs run left to right along +X: bore diameters 4.8, 4.9, 5.0, 5.1, 5.2.
 // Pair X centers: 8/16, 32/40, 56/64, 80/88, 104/112 mm (8 mm pair pitch).
 // Rail bounds: X 0.1..119.9, Y 0.1..7.9, Z 0..12.8 at default parameters.
-// Bore axes: Z=9.0. Each mouth has a 6.2 mm diameter x 0.8 mm deep recess.
+// Bore axes: Z=9.0. Each mouth has a 6.4 mm diameter x 0.8 mm deep recess.
 // Default cylindrical engagement length: 7.8 - 2*0.8 = 6.2 mm.
 // Test real pins and beams; these diameter trials do not certify physical fit.
 
 param firstBore: mm = 4.8;
 param boreStep: mm = 0.1;
-param mouthDiameter: mm = 6.2;
+param mouthDiameter: mm = 6.4;
 param recessDepth: mm = 0.8;
 param holeAxis: mm = 9.0;
 param railHeight: mm = 12.8;

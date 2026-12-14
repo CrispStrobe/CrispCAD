@@ -1,8 +1,9 @@
 # Arduino UNO R3 case for LEGO and Technic
 
 Two printed parts: a base two bricks high and a lid one plate thick, 11 x 9 studs
-(87.8 x 71.8 mm). **Not printed yet.** The fit is checked against a simplified board model only,
-so print the three coupons before the case.
+(87.8 x 71.8 mm). **Not printed yet.** On the computer nothing overlaps: not a simplified
+board with its plugs, and not the nominal outlines of LEGO pins, bricks and plates (LDraw library). How firmly
+parts grip depends on your printer, so print the three coupons before the case.
 
 | | |
 | --- | --- |
@@ -29,11 +30,11 @@ Jumper leads plug in through the lid. A shield needs the lid off.
 
 ## Printing
 
-Print both parts as modelled, without supports. The web above each pin hole is 0.7 mm, the same as
-on a Technic brick, so the 0.8 mm wall check reports it. On the
-lid the check reports only the corners of the engraved letters; its thinnest wall is 1.1 mm. A few sockets grip
-(`socket_clutch`, eight in each part); the rest only clear the studs (`socket_clear`), so the parts
-do not jam.
+Print both parts as modelled, without supports. The web above each pin hole is 0.6 mm, close to the 0.7 mm
+on a Technic brick, so the 0.8 mm wall check
+reports it. On the lid the check reports only the corners of the engraved letters; its thinnest wall is
+1.1 mm. A few sockets grip (`socket_clutch`, eight in each part); the rest only clear the studs
+(`socket_clear`), so the parts do not jam.
 
 Transfer the coupon results to `stud_diameter`, `pin_bore` and `socket_clutch`. `board_fit` sets
 the gap at the board edge and must be the same in both parts.
@@ -43,6 +44,7 @@ the gap at the board edge and must be the same in both parts.
 - Board outline, holes and header positions come from Arduino's `UNO-TH_Rev3e.brd`. Component
   heights (USB 11 mm, power jack 10.5 mm) and plug sizes are assumptions. Clones may differ.
 - The front wall has one upper pin hole; the USB and power openings take the rest.
+- The 15 smaller holes in the floor let air through; a plate underneath closes them.
 - Use pins that end flush with the inner wall (2L). Longer ones reach the board.
 
 Not affiliated with Arduino or the LEGO Group.

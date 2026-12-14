@@ -8,7 +8,7 @@ param board_clearance: mm = 5.2;    // floor to PCB underside
 param stud_diameter: mm = 4.8;
 param stud_height: mm = 1.8;
 param pin_bore: mm = 5.0;
-param pin_recess_diameter: mm = 6.2;
+param pin_recess_diameter: mm = 6.4;  // a pin's collar is nominally 6.4
 param pin_recess_depth: mm = 0.8;
 param socket_clutch: mm = 4.9;      // underside sockets that grip (8 of them)
 param socket_clear: mm = 5.3;       // the others only clear a stud
@@ -93,15 +93,16 @@ let pilots = union(
   move([pcb_x+66.04 mm,pcb_y+7.62 mm,0],pilot),
   move([pcb_x+66.04 mm,pcb_y+35.56 mm,0],pilot));
 
-// Underside: sits on a studded plate. Eight sockets grip; the centre block is ventilation.
+// Underside: sits on a studded plate. Every stud position has a socket; eight of them grip. The
+// fifteen in the middle narrow through a cone (no flat ledge to support) into an air hole.
 let sockets = forRange(i,0,10,1,forRange(j,0,8,1,
-  choose(i>=4 && i<=6 && j>=3 && j<=5, empty(),
-    move([4+8*i,4+8*j,0.9],cylinder(
-      ((i==0 || i==5 || i==10) && (j==0 || j==4 || j==8)) ? socket_clutch/2 : socket_clear/2, 2.2, 32)))));
-let vents = move([34,36,floor_z/2],repeat(5,[5,0,0],box(2.4,20,floor_z+2 mm)));
+  move([4+8*i,4+8*j,0.9],cylinder(
+    ((i==0 || i==5 || i==10) && (j==0 || j==4 || j==8) && !(i==5 && j==4)) ? socket_clutch/2 : socket_clear/2, 2.2, 32))));
+let vents = move([28,28,floor_z/2],repeat(3,[0,8,0],repeat(5,[8,0,0],union(
+  cylinder(1.6,floor_z+2 mm,32), move([0,0,0.975],frustum(socket_clear/2,1.6,1.15,32))))));
 
 return assertCode(
   board_fit>=0.15 mm && board_fit<=0.8 mm && board_clearance>=4.8 mm && board_clearance<=5.6 mm &&
-  pin_bore>=4.8 mm && pin_bore<=5.2 mm && pin_recess_diameter<=6.3 mm && stud_height<=1.9 mm && locator_diameter<=3.0 mm,
+  pin_bore>=4.8 mm && pin_bore<=5.2 mm && pin_recess_diameter<=6.5 mm && stud_height<=1.9 mm && locator_diameter<=3.0 mm,
   "Outside the checked range: recheck headers, openings and lid before changing this.",
   subtract(union(shell,studs,ribs,posts),pin_holes,openings,pilots,sockets,vents));

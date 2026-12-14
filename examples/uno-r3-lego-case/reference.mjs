@@ -7,7 +7,9 @@
 // assumptions except the headers' nominal 8.5.
 const n = v => String(Number(v.toFixed(6)));
 const vec = v => `[${v.map(n).join(',')}]`;
-const union = shapes => shapes.length === 1 ? shapes[0] : `union(${shapes.join(',')})`;
+// A boolean takes at most 64 operands, so long lists are grouped.
+const union = shapes => shapes.length === 1 ? shapes[0] : shapes.length <= 60 ? `union(${shapes.join(',')})`
+  : union(Array.from({ length: Math.ceil(shapes.length / 60) }, (_, i) => union(shapes.slice(i * 60, (i + 1) * 60))));
 const box = (min, max) => `move(${vec(min.map((v, i) => (v + max[i]) / 2))},box(${min.map((v, i) => n(max[i] - v)).join(',')}))`;
 const cyl = ([x, y], bottom, top, r) => `move(${vec([x, y, (bottom + top) / 2])},cylinder(${n(r)},${n(top - bottom)},32))`;
 
@@ -47,5 +49,17 @@ export function unoReference({ x, y, bottom, lidTop }) {
   // Plug bodies slide in along +X up to the socket face: a 12 x 11 USB-B and an 11 mm round barrel plug.
   access.usb_plug = box([-30, y + 32.1, top], [x + USB.min[0], y + 44.1, top + 11]);
   access.dc_plug = `move(${vec([(x + DC.min[0] - 30) / 2, y + 7.798, top + 5.5])},rotate([0,90,0],cylinder(5.5,${n(x + DC.min[0] + 30)},48)))`;
+  // LEGO parts by their nominal outlines (as in LDraw): a studded plate under the base, bricks' studs
+  // must find a socket each, and pins with their collar seated in the recess, from all four sides.
+  const studs = []; for (let i = 0; i < 11; i++) for (let j = 0; j < 9; j++) studs.push([4 + 8 * i, 4 + 8 * j]);
+  access.plate_studs = union(studs.map(p => cyl(p, 0, 1.7, 2.4)));
+  const pin = (axis, at, from, dir) => {
+    const spin = axis === 'x' ? '[0,90,0]' : '[90,0,0]', place = along => axis === 'x' ? [from + dir * along, at[0], at[1]] : [at[0], from + dir * along, at[1]];
+    return `union(move(${vec(place(0))},rotate(${spin},cylinder(2.4,15.6,32))),move(${vec(place(0))},rotate(${spin},cylinder(3.19,1.5,32))))`;
+  };
+  const rows = [5.8, 15.4], across = [16, 24, 32, 40, 48, 56];
+  access.pins = union([
+    ...rows.flatMap(z => Array.from({ length: 8 }, (_, i) => 16 + 8 * i).flatMap(px => [pin('y', [px, z], 0, 1), pin('y', [px, z], 72, -1)])),
+    ...rows.flatMap(z => across.map(py => pin('x', [py, z], 88, -1))), ...across.map(py => pin('x', [py, 5.8], 0, 1)), pin('x', [32, 15.4], 0, 1)]);
   return { parts, access };
 }
