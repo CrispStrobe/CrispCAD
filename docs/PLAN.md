@@ -1,4 +1,4 @@
-# Plan: where CrispCAD stands and what to do next (checkpoint 2026-12-11)
+# Plan: where CrispCAD stands and what to do next (checkpoint 2026-12-14)
 
 This is the entry point for whoever continues. Read this file, then the repo's `AGENTS.md`. The
 long history and the reasons behind earlier decisions are in
@@ -11,8 +11,8 @@ are in [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 | Repo | State at this checkpoint |
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, default branch `develop`) | `develop` at 2214c81be. kernelCAD upstream merged up to 8155f8ff1 (c847a2212, which the model library bundles). The quality and cycle ratchets are green. Catalog: 2,402 CC0 models in 50 kits, all built natively; 74 upstream build123d `.py` files kept as **Python twins** next to our `.kcad.ts` and used as an oracle (`experiments/python-twin-oracle/`, `catalog/python-twins.json`). Exact kernel `@crispcad/exact-kernel` 0.1.13 is the released one. |
-| CrispCAD (`~/code/brickwright-cad`, `main`) | `main` at 344fd00 or later. Document version **55** (ordinate and baseline dimension sets). See "What landed" below. |
-| BrickWright (`~/code/local/lite-work`, `main`) | `main` pins CrispCAD **3d2cc5f** (PR #2663, merge e04fd2d38, 2026-12-11). It does **not** yet have 52b25b0 (sweep/diff), 7bf2424 (dimension sets) or 344fd00 (`.lyl` import): task P1. BrickWright's own integration handoff is `docs/HANDOFF-2026-12-11-MAIN-GREEN.md` (PR #2665) in that repo. |
+| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **60** (draft, 1373079; the newest version is one constant, `packages/core/src/document-version.ts`). Exact kernel package 0.1.14. See "What landed" below. |
+| BrickWright (`~/code/local/lite-work`, `main`) | `main` still pins CrispCAD **3d2cc5f**. PR #2786 moves it to 0f57f95 (document version 59), after PR #2789. #2759 (2026-12-14) repaired `main`'s own red checks. Task P1. |
 
 ## What landed 2026-12-10/11 (all on CrispCAD `main`, tested as noted)
 
@@ -94,6 +94,20 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 
 ## Tasks (in order of priority)
 
+| Order | Task | State (2026-12-14) |
+|---|---|---|
+| 1 | P1 BrickWright: #2789, then #2786 | in CI |
+| 2 | P12.0 shared tool base in the editor | in work |
+| 3 | P9 labelled faces and queries, then splines | in work |
+| 4 | P12a sheet metal, basics | in work |
+| 5 | P12b surfaces, basics | approved |
+| 6 | P12c sheet metal, complete | approved |
+| 7 | P12d freeform: prototype shown to the owner first | approved |
+| – | P13 to P22, from comparing other CAD apps | **proposed: the owner sets the order** |
+
+Suggested order for the proposals: P15, P14, P13, P17, P16, then the rest. A second comparison (MiniCAD, Mitcad, SketchCraft,
+Procedura, Macad3D, CoffeeSCad) is running and may add to the list. Effort: S = days, M = 1–2 weeks, L = several weeks.
+
 **P0. Full test pass on current `main`.**
 State 2026-12-14, app code 0f57f95 (document version 59): vitest 2725 pass, 1 skipped (290 files). Every
 `chromium` spec file ran that day and passes, over several runs on 674e051 to 0f57f95 rather than one run on
@@ -110,8 +124,10 @@ reason. **Done when** both suites pass on one commit (or every failure is listed
 and that commit is named in this file.
 
 **P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).**
-Brings sweep/diff (52b25b0), dimension sets (7bf2424, version 55), `.lyl` import (344fd00) and whatever lands later. Branch
-`chore/cad-sdk-<sha>` from BrickWright `main`, one PR. Lessons from #2663:
+State: #2789 (SDK commit in the address of `sdk.js` and `manifold.wasm`, so the first visit after an update works) merges first, then
+#2786 (pin 0f57f95). "Connect to an agent…" stays in BrickWright's File menu (owner, 2026-12-14). **Next pin after #2786** brings the
+Model source fix (0f57f95 refuses edits in version-59 projects while Model source is on), draft, the tool base and sheet metal.
+Branch `chore/cad-sdk-<sha>` from BrickWright `main`, one PR. Lessons from #2663:
 - The pin must also update `scripts/gen-cad-browser-dwg-fixture.mjs` and
   `test/fixtures/cad/browser/provenance.json` whenever the DWG worker's hashed file name changes
   (regenerate with `TZ=UTC node scripts/gen-cad-browser-dwg-fixture.mjs`; the `.dwg` must stay
@@ -126,11 +142,9 @@ Brings sweep/diff (52b25b0), dimension sets (7bf2424, version 55), `.lyl` import
 `cad-browser-fixtures`, the CAD browser groups) are green, and `docs/CAD-EDITOR-INTEGRATION.md`
 there has the dated note.
 
-**P2. Confirm BrickWright `main` after #2663.** (BrickWright's handoff lists it as T9.)
-#2663 merged before its last CI run finished. Check main's Build after e04fd2d38: unit shard 4/8
-(`test/cad-browser-fixtures.test.mjs`) must pass; the `light3` GIF-costume test failure seen on
-the PR must be shown to be unrelated to CAD (does it fail on main without the pin?). **Done when**
-both are confirmed, or a fix-forward PR is merged.
+**P2. BrickWright `main` green: the GIF-costume test is left.**
+Unit shards and source checks pass since #2759. The `light3` GIF-costume failure seen on #2663 runs only with `ci:browser`: read it
+off #2789 (no pin change) and #2786. **Done when** it passes on both, or is shown to fail without the pin too and is reported there.
 
 **P3. Ordinate/baseline dimension sets: open items.**
 Landed in 7bf2424 (version 55; `dimensionSets` on part sheets; ordinate label spreading ported
@@ -197,18 +211,24 @@ edges warn after a change; linear dimension text runs along its line (ISO 129-1)
 show through beside curved edges (`tests/exact-drawing-hidden-gaps.test.ts`).
 
 **P8. Remaining audit gaps (GUI vs MCP/CLI).**
-Not yet scoped in detail: a review tool, attaching MCP/CLI to a live GUI session, joint ranges,
-flat-pattern DXF export for sheet metal. Scope each in CONVERGENCE's audit section first (what
-exists on which side), then close it with the pattern used there: one registry command, a thin
-MCP tool, the CLI, a dialog. **Done when** each has a scoped entry, and the ones the owner picks
-are closed.
+Live sessions are done (`cad_live_session`), flat-pattern DXF moved to P12a. Not yet scoped: a review tool, joint ranges. Scope each in
+CONVERGENCE's audit section first, then close it with the pattern used there: one registry command, a thin MCP tool, the CLI,
+a tool in the GUI. **Done when** both have a scoped entry, and the ones the owner picks are closed.
 
 **P9. kernelCAD converter: features the catalog doesn't use.**
-Fillets, chamfers, shells and drafts convert since 2026-12-14 ([coverage](KERNELCAD-COVERAGE.md)). `draft` is an exact feature
-of document version 60 with a command; its interface comes with the shared tool base (P12, step 0). Open: features on labelled
-faces (hole walls and rims, about 20 scripts), finer sampling of long shallow arcs, `connect` of assembly parts; sweeps along rails other than a
-Z helix; smooth lofts with point ends or sections out of order; axial helix sweeps of profiles with holes. Only when a user model needs
-them. **Done when** each has a test against the lab's native build.
+Fillets, chamfers, shells and drafts convert since 2026-12-14; 334 of 717 lab scripts do ([coverage](KERNELCAD-COVERAGE.md)). Script counts
+below overlap. Every newly converting script is compared with kernelCAD itself in volume and box; what cannot be found with
+certainty is refused by name.
+- **a. Labelled faces and queries** (in work, about 65 scripts): `'wall'`, `'rim'`, `'hole1.wall'`, `q`, `selectEdges`; holes on other solids;
+  chamfers with two legs; outward and closed shells; edges at an earlier fillet.
+- **b. Splines and changing sections along a rail** (next, about 20).
+- **c. Assemblies** (about 95, not started, L): `connect`, joints and poses. First slice: place parts by `connect` in their zero pose; then map
+  joints to our mates and mechanisms. **Done when** placements match the lab within 1e-6 mm.
+- **d. Smaller:** long shallow arcs (finer sampling), smooth lofts with point ends or sections out of order, axial helix sweeps of
+  profiles with holes, modelled threads. Only when a user's model needs them.
+- **Not planned:** `lib.from…` and `lib.fetchPart` (81): scripts may not read files or the network. Signed distance fields.
+- **Check:** a kernelCAD part that was filleted or combined, or a reopened project, may get a second copy on **Update** in the script
+  workspace (`kcad-panel.ts`, read in the code, not tested). Reproduce first; then keep the link in the document.
 
 **P9b. Face names that follow the construction: done 2026-12-14 (document version 59).**
 Rules and what is weaker: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md). Tests: `tests/face-names.test.ts`, and
@@ -244,8 +264,59 @@ them as `k.sheetMetal` and `k.sheet`, with `draft`. Steps, each shipped on its o
   transitions, curvature display. Several weeks; write the interaction design into docs first and ship in slices.
 New saved data: one gated document version per step. Solidcraft has sheet metal too: its UI and look stay excluded.
 
+**Proposed tasks from comparing other apps.** Ideas only, built on our own model; sources and evidence in
+[PARAMETRIC-CAD-STRATEGY.md](PARAMETRIC-CAD-STRATEGY.md#fluidcad). GUI work follows [UX-MODELLING-TOOLS.md](UX-MODELLING-TOOLS.md).
+
+**P13. Change numbers inside a script body from the view (M).**
+Today the GUI can place a script body, set its parameters and build on it, not change a number in it. The compiler already knows
+each shape's call and loop pass (`packages/core/src/code.ts`), and face names carry a hash of the call that ignores number literals.
+1. The parser returns the text range of each call and argument; tapping a face marks its line in the code workspace.
+2. One command changes one literal and sends the old text it expects; a mismatch is refused. A parameter's value changes the parameter.
+3. The handle of the tool base drives that command. In a loop it says "changes all 6"; what cannot be mapped is refused with the reason.
+Structural edits (new calls, moving code) are out of scope. **Done when** a hole's diameter, an extrusion's height and a position can
+be dragged in a script body, comments and formatting survive, undo is one step, and picked edges stay attached.
+
+**P14. Sketch on a face (M–L).**
+`PlanarSketch.plane` knows XY, XZ and YZ only. Add a flat face by its version-59 name, with a fixed rule for origin and direction, in a new
+document version. The sketch follows the face; a lost face is reported with "choose another face". Extrude up, or cut to a depth or
+through. **Done when** a pocket on the top of a box stays there as the box grows, by GUI, command, MCP and script, and in STEP.
+
+**P15. Edge groups (S, first part goes into P12.0).**
+"Along the rounding line", "all edges of this face", "same size", with the number of edges. Part one stores the edges' names. Part two
+may store the rule, only if it matches exactly the edges picked, and asks when the count changes ("6 edges, now 8").
+
+**P16. See an agent's change before it applies (M).**
+In a live session (`packages/editor/src/live-panel.ts`) an edit waits for Apply or Discard, with pictures, size, volume and part count before
+and after, using the existing diff. A switch applies automatically; large models build the preview on request. **Done when** the
+agent gets "applied" or "discarded" with the reason the user typed, and nothing changes before Apply.
+
+**P17. Name what depends on a part before deleting it (S).**
+Use the dependency graph: "The rounding and 2 mates go too". Delete, or cancel; undo as today. Same text in command, MCP and CLI.
+
+**P18. More sketch constraints (L).**
+Angle, concentric, symmetric, midpoint and equal on free geometry, beyond closed outlines of up to 32 points; then DXF and SVG import as
+constrained sketch geometry. Start with a measurement of the present solver's limits (CONSTRAINTS.md, CONSTRAINT-PERFORMANCE.md).
+
+**P19. Change an earlier step (L, needs a design first).**
+We keep a graph of features, not a sequence. Write down what "go back to here" and "insert before" mean in it, before any code.
+
+**P20. First steps inside the app (S–M).**
+Three short guided builds in German and English: a box with a hole, a name tag, a LEGO-compatible holder. They run on the real
+tools, can be left at any time and also work offline. **Done when** someone new to CAD finishes the first one without help.
+
+**P21. Agents ask by pointing (M, after P16).**
+An agent can ask "which edge?" and the user taps it, or offers up to three variants to choose from.
+
+**P22. Find tools by the names other apps use (S).**
+"Push/pull", "press pull", "group", "pocket", "hole tool" and their German names in the command palette's aliases.
+
+**Considered and not proposed:** JavaScript as the model (opening a file would run its code; our bounded language is safer for shared
+files and schools); a hub for packages that run code; FluidCAD's kernel and feature SDK (OpenCascade, LGPL).
+
 **P11. Owner decisions and device work (not for an agent alone).**
 - Physical iPad measurement (CONVERGENCE task 1).
 - macOS app: `Main.swift` accepts `.igs`/`.iges`, and the generated menus gained entries; none of
   it was built (no native builds). Build and smoke-test when the owner allows.
 - BrickWright required status checks (so `--auto` would wait) — BrickWright handoff T11.
+- UNO case (`examples/uno-r3-lego-case/`): print the three coupons, enter the fitting diameters in the scripts, then print base and
+  lid and try them with a real board. Everything before that is checked by computation only.

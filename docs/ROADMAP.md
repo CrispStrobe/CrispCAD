@@ -1,6 +1,6 @@
 # Roadmap
 
-**Start here (checkpoint 2026-12-11):** [PLAN.md](PLAN.md) — state of the chain and the open
+**Start here (checkpoint 2026-12-14):** [PLAN.md](PLAN.md) — state of the chain and the open
 tasks with definitions of done.
 
 **Earlier plan (2026-11-24):** [CrispCAD convergence](CRISPCAD-CONVERGENCE.md)

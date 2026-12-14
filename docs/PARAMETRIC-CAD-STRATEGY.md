@@ -126,6 +126,21 @@ specifies LGPL 2.1 with an exception. That does not satisfy the owner's current
 MIT/Apache/BSD-like dependency requirement. FluidCAD is an architecture reference;
 its MIT wrapper is not approval to adopt that entire runtime.
 
+**Second review, 2026-12-14**, commit [6829477](https://github.com/Fluid-CAD/FluidCAD/tree/68294772bfa409402e537e6a6509dec1f479322e) (v0.1.0). Read in
+source, nothing was run; no code, text or assets were taken.
+
+- **Its JavaScript file is the model.** A tool finds the statement that made a feature by file and line, replaces only that text and refuses
+  when the text is not what it expects ([statement edits](https://github.com/Fluid-CAD/FluidCAD/blob/68294772bfa409402e537e6a6509dec1f479322e/server/src/apply-feature-edit)). Edits it cannot map, such as a sketch line
+  drawn in a loop, are refused with the reason. We take the guarded edit of one literal (PLAN.md P13), not the model as a program.
+- **References** are groups (`endEdges`), indexes or geometric filters, evaluated again after each change
+  ([selection](https://github.com/Fluid-CAD/FluidCAD/blob/68294772bfa409402e537e6a6509dec1f479322e/lib/selection/selection-groups.ts)). They adapt when the number of edges changes, but can match other edges without saying
+  so. Our names report a loss instead; we keep that, and take the edge groups for picking (P15).
+- **Ahead of us:** sketches on faces, 18 constraint types, rolling back and inserting in the history, before/after pictures of
+  agent changes, agents asking by pointing, tutorials (P14, P16, P18 to P21).
+- **Not found there:** printability checks, 3MF, dimensioned drawings, IGES/DWG/LDraw, simulation, offline use in the browser without a
+  server, German, touch handling for modelling.
+- Its kernel stays unsuitable for us (OpenCascade, LGPL with exception).
+
 ### Solidcraft
 
 Pinned review: [9686f93](https://github.com/tangency-labs/solidcraft/tree/9686f9314ad587c52b832f045fcd7208931bf131).
