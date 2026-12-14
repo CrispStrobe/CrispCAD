@@ -98,7 +98,7 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 |---|---|---|
 | **0** | **P23a guard: no exact result that contradicts the model leaves the app** (wrong STEP without a warning, found 2026-12-14); then P23 | **in work, first** |
 | 1 | P1 BrickWright: #2789, then #2786 with a newer pin | #2789 in CI, #2786 on hold |
-| 2 | P12.0 shared tool base in the editor | done 2026-12-14; open points below |
+| 2 | P12.0 shared tool base in the editor | done (043d249 to 18c1786): round, bevel, hollow, tilt; full test pass running |
 | 3 | P9 labelled faces and queries, splines | done (fc311ac, 67a1a5b): 435 of 717 scripts; assemblies (c) open |
 | 4 | P12a sheet metal, basics | by command, MCP, CLI and converter done 2026-12-14 (document version 61); tools in the editor since 2026-12-14; open: an arc for the angle |
 | 5 | P12b surfaces, basics | approved |
@@ -112,7 +112,7 @@ The owner approved all proposals and this order on 2026-12-14. A step starts whe
 |---|---|---|
 | 8 | P23 newer kernel base: moved to the front, see above | fixes faults under everything else |
 | 9 | P24 agents cannot lose parts, P34 requirements in the model, P17 dependents, P22 tool names | small, useful at once |
-| 10 | P14 sketch on a face | needed for almost every part |
+| 10 | P14 sketch on a face; P39 the remaining windows move onto the tool base | needed for almost every part |
 | 11 | P13 numbers in scripts from the view, P25 snapping | |
 | 12 | P28 fits per printer, then P37 joints, P27 mesh repair, P29 ready to print, P38 filament estimate | for 3D printing; P37 and P38 need test prints |
 | 13 | P35 building instructions | LEGO builders, kits |
@@ -438,6 +438,11 @@ and measured on the owner's printer; nothing ships on looks alone.
 Walls and infill instead of solid bodies in `filamentM` (`packages/core/src/materials.ts`). **Done when** it was compared with the slicer for ten parts
 and shows a range with the measured error. Time is far less certain than weight: say so.
 
+**P39. The remaining modelling windows move onto the tool base (M, one tool at a time).**
+Mirror, pattern, split and holes still open a window over the model (rule 2 of UX-MODELLING-TOOLS.md). Holes first: tap a face, pull the
+depth, choose the screw by name. Also: when an existing feature is changed and nothing fits, name the edge in the way, as for new ones.
+**Done when** no modelling tool opens a window, with browser tests by mouse, finger and keyboard, and the commands stay the same.
+
 **P33. Small ideas from the same reviews (each S, take them along with the task named).**
 - With P21: the agent can read what the user has selected, as stable names. Cheapest first slice.
 - With P19: "go back to here" is a view state, not saved; a move that breaks a working feature is undone, naming the feature.
@@ -463,6 +468,7 @@ milling (InventCraft; not our users); plugins that run code.
 - macOS app: `Main.swift` accepts `.igs`/`.iges`, and the generated menus gained entries; none of
   it was built (no native builds). Build and smoke-test when the owner allows.
 - BrickWright required status checks (so `--auto` would wait) — BrickWright handoff T11.
+- The tools of P12 were tried in an emulated iPad only: try tap, long press, arrow and pencil on a real one.
 - UNO case (`examples/uno-r3-lego-case/`): the fit is measured (P28) and entered in base and lid on 2026-12-14. Open: print both parts
   with these values and report how the lid holds, how the case sits on a LEGO plate, whether pins go in from outside, and whether the
   real board, screws and plugs fit. Other printers and materials are not measured.
