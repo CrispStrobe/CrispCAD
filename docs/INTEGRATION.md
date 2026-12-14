@@ -83,7 +83,7 @@ exact kernel's chunks and WebAssembly under `assets/exact/`, so its
 choose otherwise. `mountCadEditor` never adds kernels to a session the host
 passes (a session's kernels are fixed at creation and the host may replay its
 records elsewhere, or supply a `createWorker` without the exact kernel). With a
-host session that does not declare it, the editor refuses Fillet, chamfer, shell
+host session that does not declare it, the editor refuses the modelling tools
 and Recompute exact up front ("This editor session does not declare the exact
 kernel…") instead of running the kernel first; STEP export and `measure exact`
 commit nothing and still work.
@@ -279,7 +279,7 @@ one with `editor.executeCommand(item.command)`. Re-read it on `onCommandStateCha
 `editorMenu`, `editorMenuSections` and `resolveEditorMenu`.
 
 Commands added for the menu: `import-step` (Import STEP as exact bodies…), `export-step` (the
-Export dialog with STEP chosen), `round-edges`, `bevel-edges` and `hollow-body` (modelling tools in the 3D view and the side panel,
+Export dialog with STEP chosen), `round-edges`, `bevel-edges`, `tilt-faces` and `hollow-body` (modelling tools in the 3D view and the side panel,
 with what is chosen there; the older names `exact-feature` and `exact-edges` still run and open Round edges), `measure-exact` (a dialog with the `measure exact` result for the selected bodies, or
 all), `recompute-exact`, `drawing` and `drawing-exact` (the assembly drawing with "Exact edges
 (B-rep)" off or on). The standalone toolbar shows the same exact and drawing items in its File

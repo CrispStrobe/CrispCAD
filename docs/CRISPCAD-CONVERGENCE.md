@@ -880,7 +880,8 @@ What follows is the plan for the rest.
      `edges` request first), committed inside `withKernel` as before. Terminal, command palette
      usage, MCP `cad_run_commands`, CLI `run` share the registry. Host protocol: new exact
      operation `edges` (editor worker, MCP exact thread, in-thread host via `runExactRequest`).
-   - **Editor:** the Fillet, chamfer, shell dialog has **Chosen edges (tap to pick)**: the exact
+   - **Editor** (as it was then; since 2026-12-14 the tools in [UX-MODELLING-TOOLS.md](UX-MODELLING-TOOLS.md) replace this dialog):
+     the Fillet, chamfer, shell dialog has **Chosen edges (tap to pick)**: the exact
      kernel lists the body's edges and the dialog draws them as an SVG line drawing (Iso, Top,
      Front, Right; 44 px buttons) where each edge has a 22 px invisible hit stroke and toggles
      on tap; no keyboard needed. Edit exact feature reopens it with the chosen edges marked and

@@ -111,16 +111,16 @@ Manifold stays the default kernel; the exact kernel (9.4 MB WebAssembly) loads o
 use. Bodies without an exact construction, such as imported meshes, are reported by name
 instead of being written as triangles. See [terminal commands](docs/TERMINAL-WORKSPACE.md#exact-kernel-commands).
 
-**Exact fillet, chamfer and shell (opt-in).** `fillet`, `chamfer` and `shell` (terminal, the
-Edit menu's **Fillet, chamfer, shell** dialog, the command palette, MCP `cad_run_commands` and
-`crispcad run`) round or bevel every edge, the edges of one face or chosen edges (tapped in the
-dialog, or `edges` then `fillet <r> <body> edges 3 7`; stable references that survive upstream
+**Exact fillet, chamfer and shell (opt-in).** `fillet`, `chamfer` and `shell` (terminal,
+MCP `cad_run_commands` and `crispcad run`; in the editor **Round edges**, **Bevel edges** and **Hollow**
+with an arrow and a number in the view, [how](docs/UX-MODELLING-TOOLS.md)) round or bevel every edge, the edges of one face or chosen edges (tapped
+on the model, or `edges` then `fillet <r> <body> edges 3 7`; stable references that survive upstream
 edits, document version 44), or hollow a body with open
 faces, on the same exact kernel. The result is stored with its exact tessellation, so display,
 physics and printing keep using Manifold; STEP and exact measures rebuild it exactly. After an
 upstream edit the editor recomputes it as one attributed Undo step; `recompute exact` does it
 on request. Projects with exact features are document version 41; others keep their version.
-`draft` tilts faces for moulding, and shells can grow outward (document version 60).
+`draft` (**Tilt faces**) tilts faces for moulding, and shells can grow outward (document version 60).
 `sheetmetal` makes sheet metal: plates, flanges, bends, cut-outs, and the flat pattern with bend table and DXF (document version 61;
 in the editor, by command, MCP and CLI, [how](docs/TERMINAL-WORKSPACE.md#sheet-metal)).
 See [exact fillet, chamfer and shell](docs/TERMINAL-WORKSPACE.md#exact-fillet-chamfer-and-shell).
