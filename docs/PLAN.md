@@ -96,7 +96,7 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 
 | Order | Task | State (2026-12-14) |
 |---|---|---|
-| **0** | **P23a guard: no exact result that contradicts the model leaves the app** (wrong STEP without a warning, found 2026-12-14); then P23 | **in work, first** |
+| **0** | **P23a guard: no exact result that contradicts the model leaves the app**; then P23 | P23a done 2026-12-15 (115fe21); P23 step 1 done, step 2 waits for a decision |
 | 1 | P1 BrickWright: #2789, then #2786 with a newer pin | #2789 in CI, #2786 on hold |
 | 2 | P12.0 shared tool base in the editor | done (043d249 to 18c1786): round, bevel, hollow, tilt; full test pass running |
 | 3 | P9 labelled faces and queries, splines | done (fc311ac, 67a1a5b): 435 of 717 scripts; assemblies (c) open |
@@ -357,12 +357,25 @@ and 1 solid, so at least 9 % are missing. STEP, exact
 measures and features built on it are wrong without a word. Every exact result that is exported, shown as a measure or built on is
 compared with the mesh kernel's result (volume, box, number of solids) within what faceting explains; beyond that it is refused by name
 with a way out. **Done when** the case is refused everywhere, and no script or catalog model is refused that was right.
+**Done 2026-12-15 (115fe21)**: [how it works and what it can miss](PRECISION-AND-WORKSPACE.md#every-exact-result-is-checked). Of 717 scripts and 2,402
+catalog models only the dome is newly refused. Cost: 1.1 s on 3.8 s for building the UNO case's base exactly; repeated requests reuse the check.
 
 **P23. Kernel on USD BRep 1.0.2 (M, kernel lab).**
 `@classcad/smlibwasm` 0.6.2, still its newest release, builds on USD BRep commit c9c5979 from before 1.0.1 and 1.0.2, which fix Booleans,
 fillets, shells and tolerances. It also carries its own kernel patches (time limits, crash fixes) that must stay.
 1. Turn the cases from both changelogs into tests against our 0.1.14, to learn which ones affect us: mirrored unions, crossing equal
    cylinders, inward shells, a moved torus, three-sided fillet corners, shells that are not solids, stitched solids with zero volume.
+   **Done 2026-12-15:** `tests/exact-kernel-base.test.ts`; the same cases ran on USD BRep's own 1.0.0 and 1.0.2 (its Python package).
+   Right in 0.1.14 already: crossing pairs of cylinders at any angle and seam, mitres, mirrored unions (also lofts and splines), tori and
+   thin discs moved and through STEP, inward shells, the closed rim of a rounded open shell, fillets down to 0.001.
+   Wrong in 0.1.14 and repaired by 1.0.2: three equal cylinders through one point (0 of 20 seam positions right in 1.0.0, 20 of 20 in 1.0.2);
+   a fillet of radius 0.0001 takes 58 s (0.2 s). **Not** repaired by 1.0.2: the elbow with a ball in its corner (5.1 % or 98.7 %
+   too small there too; a ball turned about its centre gives the right body in both); rounded corners that are not square, whose
+   volume is integrated up to 0.24 % wrong (1.0.2 the same; such bodies are mostly refused as not closed already).
+   Estimate for step 2: smlibpy, which builds our kernel, is still on 1.0.0. Of its 29 patched kernel files 24 merge onto 1.0.2
+   without conflict, 5 have 19 conflicts (SmProtoTopology 8, SmOffsetExecutive 5, SmVertex 3, SmFace 2, SmMerge 1); some patches are
+   upstream now (`GetVertexuseOfFace`). The build is then no longer the npm package's bytes, so the provenance changes. About 2 to 3
+   days with tests, survey and catalog.
 2. If some do: move the submodule, rebase the patches, release a new `@crispcad/exact-kernel`.
    Found in 0.1.14 while converting kernelCAD scripts: a pipe elbow made of two cylinders and a ball of the same radius, joined to a body
    with a flange, comes out 10 % too small **and counts as valid** (two solids; the mesh kernel has it right), so a STEP file of such
