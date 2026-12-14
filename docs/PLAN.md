@@ -103,17 +103,22 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 | 5 | P12b surfaces, basics | approved |
 | 6 | P12c sheet metal, complete | approved |
 | 7 | P12d freeform: prototype shown to the owner first | approved |
-| – | P13 to P38, from comparing other CAD apps | **proposed: the owner sets the order** |
+| 8 to 15 | P13 to P38, from comparing other CAD apps, in the order below | approved 2026-12-14 |
 
-Suggested order for the proposals, by value for effort:
-1. P23 newer kernel base, because it fixes faults under everything else.
-2. P24 agents cannot lose parts unnoticed, P34 requirements in the model, P17 and P22: small and useful at once.
-3. P14 sketch on a face.
-4. P13 numbers in scripts from the view, with P25 snapping.
-5. P28 fits (first values measured), P27 mesh repair, P29 print helpers: for 3D printing.
-6. P35 building instructions, for LEGO builders.
-7. P26 FreeCAD import, bodies and parameters first; then P36, which shares its check.
-8. P16, P20, P21, then P18, P19, P30 to P32, P37.
+The owner approved all proposals and this order on 2026-12-14. A step starts when an agent is free; independent ones may run side by side.
+
+| Order | Tasks | Why here |
+|---|---|---|
+| 8 | P23 newer kernel base | fixes faults under everything else |
+| 9 | P24 agents cannot lose parts, P34 requirements in the model, P17 dependents, P22 tool names | small, useful at once |
+| 10 | P14 sketch on a face | needed for almost every part |
+| 11 | P13 numbers in scripts from the view, P25 snapping | |
+| 12 | P28 fits per printer, then P37 joints, P27 mesh repair, P29 ready to print, P38 filament estimate | for 3D printing; P37 and P38 need test prints |
+| 13 | P35 building instructions | LEGO builders, kits |
+| 14 | P26 FreeCAD import, then P36 STEP to features | share the check against the original |
+| 15 | P16, P20, P21, then P15 part two, P18, P19, P30, P31, P32 | |
+
+P33 holds small ideas that go along with the task they name. P15 part one is in P12.0.
 
 Effort: S = days, M = 1–2 weeks, L = several weeks.
 
@@ -264,19 +269,20 @@ them as `k.sheetMetal` and `k.sheet`, with `draft`. Steps, each shipped on its o
   what lies under the pointer, hidden selections faint and dashed, last valid handle kept after an error.
 - **a. Sheet metal, basics.** Base plate from a sketch, flanges, folds at a line, cut-outs, K-factor; flat pattern with
   bend lines as DXF, bent part as STEP. Editable features with undo; command, MCP/CLI, dialog, converter
-  (`sheetMetal().bend()`). The existing `check sheet-metal` runs on the result. **Done when** flat lengths match the
+  (`sheetMetal().bend()`). **Owner decision 2026-12-14:** a flange keeps the outside size by default (a 100 mm plate stays 100 mm, the
+  bend moves inward); "bend starts at the edge" is the other choice. Each flange stores which one it uses. The existing
+  `check sheet-metal` runs on the result. **Done when** flat lengths match the
   formula within 1e-6 mm, and cut-outs stay on their flange when a bend changes.
 - **b. Surfaces, basics.** Surface through points, between curves, filled boundary; thicken, join, cut a solid with one.
   "Close this" caps flat openings and sews. Check volume as well as closedness. Open sheets are a kind of their own: never exported or
   printed as solids. **Done when** a thickened and a stitched
   closed body pass the watertight check and STEP round trip.
-- **c. Sheet metal, complete.** Choice "outside size stays" or "bend starts at the edge" (a only has the second); partial flanges, reliefs
-  (tear, rectangular, round; measured from where the bend lines meet), hems, a bend order that is called one only if it is checked, bend table on the drawing sheet, bends of imported parts (K-factor asked for, STEP has none).
+- **c. Sheet metal, complete.** Partial flanges, reliefs (tear, rectangular, round; measured from where the bend lines meet), hems, a bend order that is called one only if it is checked, bend table on the drawing sheet, bends of imported parts (K-factor asked for, STEP has none).
 - **d. Freeform modelling.** Control points dragged in 3D (mouse, touch, pencil) with live preview, symmetry, G1/G2
   transitions, curvature display. Several weeks; write the interaction design into docs first and ship in slices.
 New saved data: one gated document version per step. Solidcraft has sheet metal too: its UI and look stay excluded.
 
-**Proposed tasks from comparing other apps.** Ideas only, built on our own model; sources and evidence in
+**Tasks from comparing other apps (approved 2026-12-14).** Ideas only, built on our own model; sources and evidence in
 [PARAMETRIC-CAD-STRATEGY.md](PARAMETRIC-CAD-STRATEGY.md#fluidcad). GUI work follows [UX-MODELLING-TOOLS.md](UX-MODELLING-TOOLS.md).
 
 **P13. Change numbers inside a script body from the view (M).**
@@ -414,7 +420,7 @@ and shows a range with the measured error. Time is far less certain than weight:
 - Parameters: check a part at both ends of each parameter's range, as one command on top of the sweep.
 - With P26: colours and names of the FreeCAD bodies.
 
-**Considered and not proposed:** JavaScript as the model (opening a file would run its code; our bounded language is safer for shared
+**Considered and left out:** JavaScript as the model (opening a file would run its code; our bounded language is safer for shared
 files and schools); a hub for packages that run code; FluidCAD's kernel and feature SDK (OpenCascade, LGPL); a node graph (we have
 script, blocks and parameters); a push/pull mesh model (would cost exact bodies and names); steel frames, welding, plate nesting and
 milling (InventCraft; not our users); plugins that run code.

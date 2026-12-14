@@ -69,7 +69,8 @@ already selected goes one step deeper. The status line says so.
 **Draft.** Tap the faces, tap the face that keeps its size, drag the angle. Faces that still stick in the mould are red.
 
 **Sheet metal.** *Sheet* on a closed sketch asks for material and thickness; the inner radius and K-factor follow.
-*Flange* on an edge: one arrow for the length, one arc for the angle. *Bend* on a line across the plate. The flat
+*Flange* on an edge: one arrow for the length, one arc for the angle; the outside size of the plate stays (under More: the bend
+starts at the edge and the plate grows). *Bend* on a line across the plate. The flat
 pattern sits beside the model, follows every change, and shares the selection. *For cutting* exports the DXF with the
 outline only, or with bend lines on their own layer. A flange that collides in the flat is red in both views.
 
