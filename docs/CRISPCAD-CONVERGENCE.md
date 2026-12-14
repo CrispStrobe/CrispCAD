@@ -342,10 +342,17 @@ Product entry additionally needs:
 
 ### Phase 2b: move the exact kernel into the lab as a package. **Done 2026-11-25**
 
-Release: [`exact-kernel-v0.1.12`](https://github.com/CrispStrobe/crispcad-kernel-lab/releases/tag/exact-kernel-v0.1.12)
-of the kernel lab, tarball `crispcad-exact-kernel-0.1.12.tgz`, SHA-256
-`2586383f7c6ac6fe123db45ab8f3ef197503ba79c4d11f0990086b739699f03c`, integrity
-`sha512-hpWfkHMOnJnhVNoUVkAwPWnK5s4AjKbfjRtnWudn211WXDqHG1WHoBQNQRRm2UMFnFVvTNXciOFlUZTKr3dCBg==`.
+Release: [`exact-kernel-v0.1.13`](https://github.com/CrispStrobe/crispcad-kernel-lab/releases/tag/exact-kernel-v0.1.13)
+of the kernel lab, tarball `crispcad-exact-kernel-0.1.13.tgz`, SHA-256
+`697fcc5e4ad8117d60ed9de91b9baa9c3bb63e260141a82581362ff5a0c7bf1e`, integrity
+`sha512-AyNiVsvOD9eKYa4BZF+uZQq73LLtPmDcMjL9GIUyD0yz4zKMt/x61DoRFbqy27Kob5+Yhy1K3arMGSMOSbLcng==`.
+
+0.1.13 replaced 0.1.12 (SHA-256 `2586383f…99f03c`) on 2026-12-14 (lab `develop` 06b10dbb3). Its
+`nameFaces` copies the solid once instead of once per named face (276 faces: 0.16 s instead of
+32.6 s), which kept exact drawings of parts with many faces near or over the 60 s request limit.
+Names and interface are unchanged. Built from the smlibwasm source build (all 119 files identical
+to the pins and to npm), 162 package tests, licence test green. Recorded commands carry kernel
+0.1.13; 0.1.12 recordings replay as stale, as designed.
 
 0.1.12 replaced 0.1.11 (SHA-256 `24ce04fc…ea6716`) on 2026-12-09 (lab `develop` 47bed0b93). Its
 `importStepBodies` marks the further occurrences of a repeated part (`instanceOf`, `placement`),
