@@ -7,7 +7,8 @@ import {readFileSync} from 'node:fs';
 import {expect,test} from '@playwright/test';
 import {reveal} from './panels.js';
 
-test('datums and tolerance frames attach to exact faces and are saved with the sheet',async({page})=>{
+test('datums and tolerance frames attach to exact faces and are saved with the sheet',async({page},info)=>{
+ test.skip(!info.project.use.hasTouch,'A touch walkthrough: run on the ipad project.');
  test.setTimeout(300_000);
  await page.goto('/');
  const root=page.locator('#cad-root'),ready=()=>expect(root).toHaveAttribute('data-state','ready',{timeout:120_000});

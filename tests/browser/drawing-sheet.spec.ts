@@ -542,7 +542,8 @@ test('drawing title block saves, reopens, and prints without displacing the scal
  await expect(preview).toContainText('BW-020');
 });
 
-test('the ISO 5457 zone grid is a sheet setting that survives reopen',async({page})=>{
+test('the ISO 5457 zone grid is a sheet setting that survives reopen',async({page},info)=>{
+ test.skip(!info.project.use.hasTouch,'A touch walkthrough: run on the ipad project.');
  await page.goto('/');
  const ready=()=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
  await ready();

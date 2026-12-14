@@ -56,10 +56,10 @@ test('narrow host panels remain usable and keyboard changes stay inside their ed
   await left.getByRole('button', { name: 'Properties', exact: true }).click(); await expect(left.getByLabel('Position X', { exact: true })).toHaveValue('1');
   await expect(right.locator('[data-testid="object-name"]')).toHaveCount(0);
 });
-test('touch taps select a solid after orbiting and selection stays usable in a narrow viewport', async ({ browser }) => {
+test('touch taps select a solid after orbiting and selection stays usable in a narrow viewport', async ({ browser, baseURL }) => {
   const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 600, height: 850 } }); const page = await context.newPage();
   try {
-    await page.goto('http://127.0.0.1:4317'); await ready(page); await addShape(page,'Box',true); await ready(page);
+    await page.goto(baseURL!); await ready(page); await addShape(page,'Box',true); await ready(page);
     await page.getByRole('button', { name: 'Fit', exact: true }).tap();
     const canvas = page.locator('canvas'); const bounds = (await canvas.boundingBox())!;
     await canvas.tap({ position: { x: bounds.width - 25, y: bounds.height - 65 } }); await expect(page.getByLabel('Select Box', { exact: true })).not.toBeChecked();

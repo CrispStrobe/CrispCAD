@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {test,expect} from '@playwright/test';
 const moduleRoot='/@fs'+process.cwd();
+// These import the sources, which only the dev server hands out: npm run dev -- --port 4317.
+test.beforeEach(async({request})=>{
+ const source=await request.get(moduleRoot+'/packages/editor/src/index.ts');
+ test.skip(!/javascript/.test(source.headers()['content-type']??''),'Needs the dev server (npm run dev), not the built preview.');
+});
 test('simulation closes from idle, running, and paused states',async({page})=>{
  test.setTimeout(120000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('/');await page.evaluate(async root=>{const {mountCadEditor}=await import(root+'/packages/editor/src/index.ts');const {createSimulationExample}=await import(root+'/packages/editor/src/simulation-examples.ts');const host=document.createElement('div');host.id='embedded';Object.assign(host.style,{position:'fixed',inset:'0',zIndex:1000});document.body.append(host);(window as any).embedded=mountCadEditor(host,{document:createSimulationExample('simlab-slider'),wasmURL:'/cad-assets/manifold.wasm'});await (window as any).embedded.whenIdle();},moduleRoot);
  const host=page.locator('#embedded'),panel=host.getByRole('region',{name:'Assembly simulation'});

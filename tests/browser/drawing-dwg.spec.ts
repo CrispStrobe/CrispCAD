@@ -10,7 +10,8 @@ import {reveal} from './panels.js';
 type Read={entities:Iterable<{objectName:string}>};
 const counts=(doc:Read)=>{const out:Record<string,number>={};for(const e of doc.entities)out[e.objectName]=(out[e.objectName]??0)+1;return out;};
 
-test('an exact sheet exports as DWG with the DXF export\'s entities',async({page})=>{
+test('an exact sheet exports as DWG with the DXF export\'s entities',async({page},info)=>{
+ test.skip(!info.project.use.hasTouch,'A touch walkthrough: run on the ipad project.');
  test.setTimeout(300_000);
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('/');

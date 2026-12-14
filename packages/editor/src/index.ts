@@ -1043,7 +1043,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
         if (revision !== session.state.revision) continue;
         built = result; builtRevision = revision; geometryError = ''; errorPanel.hidden = true; viewport.update(result); empty.hidden = !!doc.roots.length;
         stats.textContent = doc.roots.length === 1 ? t`${doc.roots.length} body · ${result.triangles.toLocaleString()} triangles · ${result.volume.toLocaleString(undefined, { maximumFractionDigits: 1 })} mm³` : t`${doc.roots.length} bodies · ${result.triangles.toLocaleString()} triangles · ${result.volume.toLocaleString(undefined, { maximumFractionDigits: 1 })} mm³`;
-        message.textContent = operationError || (doc.roots.length ? 'Ready · mm · Z up' : 'Add a solid to begin');
+        message.textContent = operationError || (doc.roots.length ? t('Ready · mm · Z up') : t('Add a solid to begin'));
         host.dataset.state = 'ready'; host.dataset.triangles = String(result.triangles);
         for (const w of waiters) w.resolve(result); waiters.clear();
       } catch (e) {

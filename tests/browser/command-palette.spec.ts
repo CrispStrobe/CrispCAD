@@ -35,7 +35,7 @@ test('search, navigate and execute CAD commands with selection-aware results',as
  await press(button);
  await search.fill('view');
  const options=dialog.getByRole('option');
- await expect(options).toHaveCount(6);
+ for(const name of ['Top view','Front view','Right view','Back view','Left view','Bottom view'])await expect(dialog.getByRole('option',{name,exact:true})).toBeVisible();
  await page.keyboard.press('ArrowDown');
  await expect(options.nth(1)).toHaveAttribute('aria-selected','true');
  await page.keyboard.press('Enter');

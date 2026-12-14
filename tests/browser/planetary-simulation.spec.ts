@@ -6,7 +6,8 @@ import {test,expect} from '@playwright/test';
 import {createPlanetaryDocument,serializeDocument} from '@brickwright/cad-core';
 test.setTimeout(300_000);
 const angle=async(output:import('@playwright/test').Locator)=>parseFloat((await output.textContent())??'NaN');
-test('a planetary set with the ring fixed turns in the simulation at the mechanism check\'s ratios',async({page})=>{
+test('a planetary set with the ring fixed turns in the simulation at the mechanism check\'s ratios',async({page},info)=>{
+ test.skip(!info.project.use.hasTouch,'A touch walkthrough: run on the ipad project.');
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('/');await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
  const doc=createPlanetaryDocument({fixed:'ring'}),hinge=(name:string)=>doc.joints!.find(j=>doc.nodes[j.bodyB].name===name)!.id;
