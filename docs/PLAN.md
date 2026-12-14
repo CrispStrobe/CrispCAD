@@ -96,10 +96,11 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 
 | Order | Task | State (2026-12-14) |
 |---|---|---|
+| **0** | **P23a guard: no exact result that contradicts the model leaves the app** (wrong STEP without a warning, found 2026-12-14); then P23 | **in work, first** |
 | 1 | P1 BrickWright: #2789, then #2786 with a newer pin | #2789 in CI, #2786 on hold |
 | 2 | P12.0 shared tool base in the editor | in work |
-| 3 | P9 labelled faces and queries, then splines | done 2026-12-14 |
-| 4 | P12a sheet metal, basics | by command, MCP, CLI and converter done 2026-12-14 (document version 61); the interface is next |
+| 3 | P9 labelled faces and queries, splines | done (fc311ac, 67a1a5b): 435 of 717 scripts; assemblies (c) open |
+| 4 | P12a sheet metal, basics | commands and flat pattern done (8bd1e9b, version 61); GUI next |
 | 5 | P12b surfaces, basics | approved |
 | 6 | P12c sheet metal, complete | approved |
 | 7 | P12d freeform: prototype shown to the owner first | approved |
@@ -109,7 +110,7 @@ The owner approved all proposals and this order on 2026-12-14. A step starts whe
 
 | Order | Tasks | Why here |
 |---|---|---|
-| 8 | P23 newer kernel base | fixes faults under everything else |
+| 8 | P23 newer kernel base: moved to the front, see above | fixes faults under everything else |
 | 9 | P24 agents cannot lose parts, P34 requirements in the model, P17 dependents, P22 tool names | small, useful at once |
 | 10 | P14 sketch on a face | needed for almost every part |
 | 11 | P13 numbers in scripts from the view, P25 snapping | |
@@ -141,7 +142,8 @@ and that commit is named in this file.
 State: #2789 (SDK commit in the address of `sdk.js` and `manifold.wasm`, so the first visit after an update works) merges first.
 **#2786 must not merge with pin 0f57f95** (document version 59). Two faults are fixed after it: edits are refused in version-59 projects
 while Model source is on (8f80179), and a copied fillet or chamfer whose edge is told apart by its ends cannot be rebuilt, which stays in the
-saved file until the edge is chosen again (fc311ac). Move the pin to a commit that has both, the tool base, and a full test pass (P0).
+saved file until the edge is chosen again (fc311ac). Move the pin to a commit that has both, the tool base, the guard P23a, and a full
+test pass (P0).
 "Connect to an agent…" stays in BrickWright's File menu (owner, 2026-12-14). BrickWright `main` fails browser gates of its own since
 #2759 (light2, lightartwork, robotbench2 in run 49360772353): repaired separately, compare against them.
 Branch `chore/cad-sdk-<sha>` from BrickWright `main`, one PR. Lessons from #2663:
@@ -343,6 +345,13 @@ An agent can ask "which edge?" and the user taps it, or offers up to three varia
 
 **P22. Find tools by the names other apps use (S).**
 "Push/pull", "press pull", "group", "pocket", "hole tool" and their German names in the command palette's aliases.
+
+**P23a. Guard against wrong exact results (S, before everything else).**
+Kernel 0.1.14 can join bodies into a result that counts as valid but lacks material: a pipe elbow with a ball of the same radius, a
+flange and a body in one union has 22,094,535 mm³ and 2 solids; without the ball, which lies inside the pipes, 24,273,674 and 1. STEP, exact
+measures and features built on it are wrong without a word. Every exact result that is exported, shown as a measure or built on is
+compared with the mesh kernel's result (volume, box, number of solids) within what faceting explains; beyond that it is refused by name
+with a way out. **Done when** the case is refused everywhere, and no script or catalog model is refused that was right.
 
 **P23. Kernel on USD BRep 1.0.2 (M, kernel lab).**
 `@classcad/smlibwasm` 0.6.2, still its newest release, builds on USD BRep commit c9c5979 from before 1.0.1 and 1.0.2, which fix Booleans,
