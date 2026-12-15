@@ -165,8 +165,9 @@ there has the dated note.
 The GIF-costume test (`light3`) passes on #2786 (run 49361078772), as do the CAD gates lightcad1 to 3, all unit shards and the first full build with
 the new SDK. Red on `main` itself (run 49360772353): light2, lightartwork, robotbench2, robotlab. Repaired and merged on 2026-12-15 (#2790 to #2795:
 four faults in the app, two in the gates); the combined run on #2789 (49414801888) confirmed them. It found one more: a board chosen in Code within
-about a second of loading an example with a circuit was dropped silently (app fault, older than these repairs), fixed in #2796. New full
-run 49448611113. Two waits in `sim-lab-measurement-experiments-gate.mjs` can still fail now and then. Chance, not a fault, as far as seen:
+about a second of loading an example with a circuit was dropped silently (app fault, older than these repairs), fixed in #2796. But run
+49448611039 fails at `verify-code-board-example-profiles.mjs` after #2796 (examples of the newly chosen board do not appear): probably a
+regression from it, being checked; #2789 waits. Two waits in `sim-lab-measurement-experiments-gate.mjs` can still fail now and then. Chance, not a fault, as far as seen:
 `heavy` on #2786 (passes three of three against the same build, and on `main`) and robotaddon24 on #2789 (failed once, passed once on the
 same commit). **Done when** `main` passes its browser gates.
 
