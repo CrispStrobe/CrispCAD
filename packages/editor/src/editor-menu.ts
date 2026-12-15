@@ -106,6 +106,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('drawing',0,'add-datum','Add datum…',{requires:'hasExactSheet',hint:'Place a datum on a face or edge of the exact assembly sheet'}),
  entry('drawing',0,'add-tolerance','Add tolerance frame…',{requires:'hasExactSheet',hint:'Place a geometric tolerance frame on a face or edge of the exact assembly sheet'}),
  entry('drawing',1,'printability','Check printability…',{requires:'canExport'}),
+ entry('drawing',2,'printer','Printer and fits…',{short:'Printer',hint:'The printer the model is built for, and the measured sizes of its fits'}),
  entry('drawing',2,'lay-flat','Put a face on the bed…',{requires:'oneBody',hint:'Tap the face of the selected body that should lie on the bed'}),
  entry('drawing',2,'joint','Joint for printed parts…',{requires:'oneBody',exact:true,hint:'Snap fit, twist lock, print-in-place hinge or dovetail: tap the flat face it goes on'}),
  entry('drawing',2,'fit-bed','Split to fit the bed…',{requires:'oneBody',hint:'Cut a body that is too large for the bed into pieces, with holes and pins for alignment'}),

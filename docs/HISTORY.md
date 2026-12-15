@@ -9,7 +9,20 @@ decisions are in [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md); document ve
 
 Newest first.
 
-## 2026-12-15 (night)
+## 2026-12-15 (night): UI cleanup after the owner tested the Mac app
+
+Rules now in [UX-MODELLING-TOOLS.md](UX-MODELLING-TOOLS.md#panels-and-buttons-owner-2026-12-15) (10 to 13).
+- **Icons for standard actions**: `iconButton` (`packages/editor/src/icons.ts`, new line icons Close, Add, Remove, Printer); every
+  written-out Close/Add/Remove/Delete/Edit button in the editor's panels, dialogs and bars is ×, +, −, bin or pencil with the words
+  as tooltip and accessible name (44 px). Dialog footers' *Close* moved to a × in the header.
+- **No walls of text**: explanatory paragraphs cut to one line or moved into tooltips.
+- **Test pieces in the shape library** (`test-pieces.ts`): one card per fit and joint play in the category *Test pieces*, made around
+  the active printer profile's value.
+- **Printer, its own panel** beside Parameters (bar button, menu Drawings and checks › Printer and fits…; no longer under
+  Properties): profile with + and bin, the fits as a table (value, a hollow dot for "Not measured yet", *Best size* per fit from
+  the test piece in the model). No "hole"/"peg"/"assumed" per row, no *Print a test piece* button.
+
+## 2026-12-15 (night): Brick names
 - **Brick names for our own things** (owner's rule, 2026-12-15; document version 73). The printer fits are `brick-stud` "Brick stud",
   `brick-socket` "Brick socket" and `brick-pin` "Brick pin hole"; the former ids and names (`lego-stud`, `lego-socket`, `technic-pin`,
   "LEGO stud", "LEGO socket", "Technic pin" and the German ones) are read forever in profiles, holes, scripts and commands
