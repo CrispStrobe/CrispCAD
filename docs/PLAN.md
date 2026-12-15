@@ -407,6 +407,15 @@ We keep a graph of features, not a sequence. Write down what "go back to here" a
 **P20. First steps inside the app (S–M).**
 Three short guided builds in German and English: a box with a hole, a name tag, a LEGO-compatible holder. They run on the real
 tools, can be left at any time and also work offline. **Done when** someone new to CAD finishes the first one without help.
+**Built 2026-12-15** (`packages/core/src/first-steps.ts`, `packages/editor/src/first-steps-panel.ts`): File › First steps…, the
+palette ("tutorial", "anleitung") and a button on the empty model open a card over the view with the three guides (6, 4 and 7 steps).
+Each step names the real control; *Show me* opens Properties or the menu and rings the control; the step is done when the model shows
+it (checked from the document, so any way of doing it counts) and the card moves on. × leaves; the guide is offered again where it was
+(a browser preference, nothing in the model). The end offers Export and the next guide. Offline: nothing is fetched. Tests:
+`tests/first-steps.test.ts` (each guide done with session commands, each check false before and true after its step, the finished
+parts measured: 8 sockets of 4.9 mm and the pen pocket), `tests/browser/first-steps.spec.ts` (guide 1 by hand with leave and resume,
+guide 2's own settings, German; chromium and ipad). **Not yet shown:** that someone new to CAD finishes guide 1 without help (needs a
+person); the LEGO holder's sockets are not printed and tried on a plate.
 
 **P21. Agents ask by pointing (M, after P16).**
 An agent can ask "which edge?" and the user taps it, or offers up to three variants to choose from.

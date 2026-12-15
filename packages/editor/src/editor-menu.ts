@@ -55,6 +55,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('file',0,'save','Save project'),
  entry('file',1,'model-library','Model library…',{short:'Model library'}),
  entry('file',1,'robot-projects','Robot projects…'),
+ entry('file',1,'first-steps','First steps…',{hint:'Three short guided builds on the real tools: a box with a hole, a name tag, a holder for LEGO plates'}),
  entry('file',2,'import','Import mesh or STEP…'),
  entry('file',2,'import-step','Import STEP as exact bodies…',{exact:true}),
  entry('file',2,'import-iges','Import IGES as exact bodies…',{exact:true}),

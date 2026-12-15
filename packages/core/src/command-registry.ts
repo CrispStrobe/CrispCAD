@@ -239,6 +239,7 @@ const palette:readonly PaletteDraft[]=[
  {command:'code-workspace',label:'Code workspace',alias:'persistent CAD Script editor'},
  {command:'kcad-workspace',label:'kernelCAD script workspace',alias:'kcad code javascript typescript script'},
  {command:'connect-agent',label:'Connect to an agent…',alias:'mcp live session claude ai assistant'},
+ {command:'first-steps',label:'First steps…',alias:'tutorial guide learn beginner start help lesson anleitung'},
  {command:'licences',label:'Source and licence…',alias:'license credits attribution non-commercial creative commons'},
  {command:'model-source',label:'Model source'},
  {command:'upgrade-lofts',label:'Upgrade lofts to ruled surfaces',alias:'ruled loft triangulated revision'},
@@ -294,7 +295,7 @@ const bridgeTyped:Record<string,Pick<CommandSpec,'usage'|'arguments'>>={
  revolve:{usage:'revolve <sketch ID or "name"> [angle] [axis <offset>]',arguments:[arg('sketch','sketch'),arg('angle','number',{optional:true,min:-360,max:360}),arg('axis','keyword',{optional:true,values:['axis']})]},
 };
 /** Front-end toggles that open the surface they are typed into. */
-const notInTerminal=new Set(['terminal','code-workspace','kcad-workspace','licences','connect-agent']);
+const notInTerminal=new Set(['terminal','code-workspace','kcad-workspace','licences','connect-agent','first-steps']);
 
 const freeze=<T extends object>(value:T):T=>{Object.freeze(value);for(const item of Object.values(value))if(item&&typeof item==='object'&&!Object.isFrozen(item))freeze(item);return value;};
 const paletteSpec=(command:string):CommandPaletteSpec|undefined=>{

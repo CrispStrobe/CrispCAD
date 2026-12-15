@@ -98,6 +98,7 @@ export * from './section-probe.js';
 export * from './parameter-sweep.js';
 export * from './revision-diff.js';
 export * from './agent-review.js';
+export * from './first-steps.js';
 export {trimSketchProfile} from './sketch-trim.js';
 
 export * from './outline-relations.js';
