@@ -21,8 +21,9 @@ const usage=()=>t('CrispCAD CLI\nnode apps/cli/crispcad.mjs commands\nnode apps/
  +t('node apps/cli/crispcad.mjs diff <a.bcad> <b.bcad> [--no-geometry] | diff <project.bcad> --revision <serial> [--no-geometry]\n')
  +t('Drawing sheets by command: run <project.bcad> "drawing new <body>", then "drawing dimension \\"sheet\\" <kind> <from> [<to>] at X,Y" or "drawing dimension \\"sheet\\" ordinate|baseline x|y <origin> <anchor>… at X,Y" (drawing anchors \\"sheet\\" lists the anchors; on an assembly sheet, the edges and circles of every body).\n')
  +t('node apps/cli/crispcad.mjs source get <project.bcad> [<out.txt>] | source apply <project.bcad> <source.txt> [--dry-run]\n')
+ +t('run and source apply refuse a change that removes bodies or parts of a script; name them to allow it: --accept-loss <id or name>,<…> "<reason>" (kept in the history). Every command stops after 120 s without a change; --time-limit <s> sets another limit.\n')
  +t('printability takes [--nozzle <mm>] [--min-wall <mm>] [--max-overhang <deg>] [--max-bridge <mm>] [--bed X,Y,Z] [--all-overhangs]; interference takes [--min-volume <mm³>] [--clearance <mm>] [--references]. call runs any MCP tool by name with JSON arguments (expectedRevision is filled in when missing) and writes returned files with --out.\n');
-const argv=process.argv.slice(2),positional=[];let dryRun=false,outDir,materialsExact=false,notes,objectIds,csvPath,format,sweepChecks={},diffRevision,noGeometry=false;
+const argv=process.argv.slice(2),positional=[];let dryRun=false,outDir,materialsExact=false,notes,objectIds,csvPath,format,sweepChecks={},diffRevision,noGeometry=false;let acceptLoss,commandSeconds;
 // Options of the review verbs (printability, interference, render).
 // The user's word that the use is not commercial (imports and exports of -NC licensed parts).
 let nonCommercial=false;
@@ -33,6 +34,8 @@ const drawing={},check={},mechanism={},numberOptions={'--bend-ratio':'minBendRad
 for(let i=0;i<argv.length;i++){
  if(argv[i]==='--locale'&&['en','de'].includes(argv[i+1]))setLocale(argv[++i]);
  else if(argv[i]==='--dry-run')dryRun=true;
+ else if(argv[i]==='--accept-loss'&&argv[i+1]&&argv[i+2]){acceptLoss={bodies:argv[++i].split(',').map(v=>v.trim()).filter(Boolean),reason:argv[++i]};}
+ else if(argv[i]==='--time-limit'&&Number(argv[i+1])>0)commandSeconds=Number(argv[++i]);
  else if(argv[i]==='--non-commercial')nonCommercial=true;
  else if(argv[i]==='--out'&&argv[i+1])outDir=resolve(argv[++i]);
  else if(argv[i]==='--process'&&argv[i+1])check.process=argv[++i];
@@ -98,7 +101,7 @@ if(verb==='diff'){
 const opened=verb==='diff'&&commands.length?commands[0]:project;
 // The CLI writes the files it gets, so its host returns files up to 256 MiB instead of the MCP 3 MiB,
 // and reads files to import up to the editor's 16 MiB.
-const host=await createCodeHost({...(opened?{project:resolve(opened)}:{}),outputLimitBytes:256*1024*1024,inputLimitBytes:16*1024*1024,...(ldrawLibrary?{ldrawLibrary}:{})});
+const host=await createCodeHost({...(opened?{project:resolve(opened)}:{}),outputLimitBytes:256*1024*1024,inputLimitBytes:16*1024*1024,...(commandSeconds?{commandSeconds}:{}),...(ldrawLibrary?{ldrawLibrary}:{})});
 /** Files in a tool result ({name, base64}) are written to --out; the JSON keeps their names, sizes and paths. */
 async function writeFiles(value){
  if(Array.isArray(value)){for(const item of value)await writeFiles(item);return;}
@@ -115,7 +118,7 @@ try{
  let result;
  if(verb==='commands')result=await host.call('cad_list_commands',{});
  else if(verb==='run'){
-  const {revision}=await host.call('cad_get_model');result=await host.call('cad_run_commands',{commands:commands.join('\n'),expectedRevision:revision,...(dryRun?{preview:true}:{})});
+  const {revision}=await host.call('cad_get_model');result=await host.call('cad_run_commands',{commands:commands.join('\n'),expectedRevision:revision,...(dryRun?{preview:true}:{}),...(acceptLoss?{acceptLoss}:{})});
   // Files (export step) are written with --out; the JSON keeps only their names and sizes.
   for(const entry of result.results??[])if(entry.file){
    const bytes=Buffer.from(entry.file.base64,'base64');
@@ -202,7 +205,7 @@ try{
    else result=source;
   }else{
    const text=await readFile(resolve(commands[1]),'utf8'),{revision}=await host.call('cad_get_model');
-   result=await host.call('cad_apply_model_source',{source:text,expectedRevision:revision,...(dryRun?{preview:true}:{})});
+   result=await host.call('cad_apply_model_source',{source:text,expectedRevision:revision,...(dryRun?{preview:true}:{}),...(acceptLoss?{acceptLoss}:{})});
   }
  }
  else if(verb==='import'){

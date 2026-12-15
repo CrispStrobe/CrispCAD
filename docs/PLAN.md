@@ -413,6 +413,11 @@ fillets, shells and tolerances. It also carries its own kernel patches (time lim
 Where a script body is replaced by MCP or CLI (`cad_update_code_object`), compare bodies, volume and calls before and after. A loss the
 agent did not name is refused, with a recorded override. Report loose pieces as a warning, not an error: separate bodies are normal here.
 Mark names and texts from files as data in MCP answers. Later: a small set of tasks for agents, scored by the resulting geometry.
+**Done 2026-12-15** ([MCP.md](MCP.md#no-part-is-lost-unnoticed), `tests/mcp-loss-guard.test.ts`): every change through MCP or the CLI is
+compared with the model before it (bodies, volume, separate pieces, the parts a script is built from); a loss not named in
+`acceptLoss` is refused and a named one recorded in the history step; more loose pieces are a warning; a time limit per command
+(120 s) stops a call without a change; answers mark texts from the model and files as data. Open from P33: tasks for agents scored
+from the saved file, MCP tools in groups.
 
 **P25. Snapping that remembers (M).**
 Rest on two points, then land where their lines cross; also parallel to, or on the extension of, an edge. A label says what was met ("middle

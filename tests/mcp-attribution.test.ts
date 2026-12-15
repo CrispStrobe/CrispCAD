@@ -80,7 +80,9 @@ it('applies one export policy for operand sources, permits reference-only and le
   for (const format of ['stl', '3mf', 'obj', 'step'] as const) expect(attributedExport(session.state.document, format).attributed).toBe(false);
   const {host} = await open(session.state.document);
   const result = await host.call('cad_export_stl');
-  expect(Object.keys(result).sort()).toEqual(['base64', 'mime', 'name']);
+  // No attribution fields; the file name comes from the model's title, so it is marked as data (P24).
+  expect(Object.keys(result).sort()).toEqual(['base64', 'dataFromModel', 'mime', 'name']);
+  expect(result.dataFromModel.fields).toEqual(['name']);
   const legacy = structuredClone(session.state.document); legacy.version = 4;
   expect(hasModelAttribution(legacy)).toBe(false);
   const malformed = structuredClone(session.state.document); malformed.nodes[tool].provenance = ['missing'];

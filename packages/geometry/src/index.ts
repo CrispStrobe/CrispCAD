@@ -23,6 +23,8 @@ export type {MassProperties} from './analysis/inspect.js';
 export type {BodyInspection} from './analysis/inspect.js';
 export {renderBodies,encodePNG,RENDER_VIEWS} from './analysis/render.js';
 export type {RenderView} from './analysis/render.js';
+export {compareModelChange,describeLoss,describePieces,meshPieces,scriptParts,LOST_VOLUME_SHARE} from './analysis/model-change.js';
+export type {ModelChange,BodyLoss,PieceWarning,ModelSide} from './analysis/model-change.js';
 export {checkManufacturing,MAX_MANUFACTURING_FINDINGS} from './analysis/manufacturing.js';
 export type {ManufacturingInput} from './analysis/manufacturing.js';
 export {inspectSurfaceBlends} from './analysis/blends.js';

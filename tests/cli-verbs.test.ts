@@ -45,3 +45,13 @@ it('has a German description for the machine-control and exchange tools, and for
   expect(toolDefinitions.filter((d:any)=>t(d.description)===d.description).map((d:any)=>d.name)).toEqual([]);}
  finally{setLocale('en');}
 },120000);
+
+it('refuses a change that removes a body unless --accept-loss names it (P24)',async()=>{
+ const folder=await mkdtemp(join(tmpdir(),'cad-cli-loss-')),path=join(folder,'p.bcad');cleanups.push(()=>rm(folder,{recursive:true,force:true}));
+ await json('call',path,'cad_run_commands',JSON.stringify({commands:'box 10,10,10\nbox 4,4,4 30,0,2'}));
+ const before=await readFile(path);
+ await expect(cli('run',path,'delete "Box 2"')).rejects.toMatchObject({stderr:expect.stringMatching(/Box 2 \(.+\) is gone\. Nothing was changed\./)});
+ expect(await readFile(path)).toEqual(before);
+ const removed=await json('run',path,'delete "Box 2"','--accept-loss','Box 2','a spare block');
+ expect(removed.acceptedLoss).toMatchObject({bodies:[{name:'Box 2',kind:'body'}],reason:'a spare block'});
+},60_000);
