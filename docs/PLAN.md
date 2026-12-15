@@ -84,12 +84,14 @@ a detent. Details and the other open points: [PRINTING.md](PRINTING.md#joints-p3
 **P15b. Edge groups, part two (S).** May store the rule ("all edges of this face", "same size") only if it matches exactly the
 edges picked, and asks when the count changes ("6 edges, now 8"). **Done when** that holds in a unit test and an `ipad` spec.
 
-**P18. More sketch constraints (L).** Angle, concentric, symmetric, midpoint and equal on free geometry beyond closed outlines of
-up to 32 points; then DXF and SVG import as constrained geometry. Start by measuring the present solver's limits
-([CONSTRAINTS.md](CONSTRAINTS.md), [CONSTRAINT-PERFORMANCE.md](CONSTRAINT-PERFORMANCE.md)).
+**P18. More sketch constraints (L).** The present solver's limits are measured ([CONSTRAINT-PERFORMANCE.md](CONSTRAINT-PERFORMANCE.md#limits-of-the-shipped-outline-solver--measured-2026-12-15-p18-step-one)).
+Next, in this order: a status per cause from the worker (too large, conflict with the relations involved, below minimum, not
+converged) shown at the place; then angle, concentric, symmetric, midpoint and equal on free geometry (entity sketch schema,
+[CONSTRAINTS.md](CONSTRAINTS.md)); then DXF and SVG import as constrained geometry. **Done when** each kind works by tool and
+command on chromium and ipad, and a refusal names its cause.
 
-**P19. Change an earlier step (L, design first).** We keep a graph of features, not a sequence: write down what "go back to
-here" and "insert before" mean in it, before any code. **Done when** the design is written and the owner agrees.
+**P19. Change an earlier step (L).** Design written: [CHANGE-EARLIER-STEP.md](CHANGE-EARLIER-STEP.md) ("go back to here" as a view
+state, "insert before" as a splice tried on a copy). **Done when** the owner agrees; then its three build steps become tasks here.
 
 ### Follow-ups of finished tasks
 

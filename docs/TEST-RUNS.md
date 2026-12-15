@@ -12,6 +12,24 @@ load below 15. Fix what fails, or record it as known with the reason.
   freshly started server can time out (apparently Vite reloads the page while it loads); it passes when rerun.
 - The run takes hours: `caffeinate -i`, lid open. A sleeping Mac shows up as 120 s timeouts.
 - Browser specs use the one shared Chromium (see `AGENTS.md`); `CAD_WEBKIT=1` only for WebKit questions.
+- **A server already on the port is reused** (`reuseExistingServer` unless `CI` is set). On 2026-12-15 a day-old `vite preview`
+  of another checkout was listening on 4391, and specs ran against that build without a word. Run with `CI=1` and a port of
+  your own (`lsof -i :<port> -sTCP:LISTEN` first), so Playwright starts the preview of the checkout under test.
+
+## On Colab CPU runtimes
+
+The 2026-12-15 runs used a small Python script per runtime that clones the commit,
+installs Node 22, runs `npm ci`, `npx playwright install --with-deps chromium`, `npm run build`, then
+`CI=1 npx playwright test --project=chromium --project=ipad --shard=k/n --reporter=line,json` and prints the failures from the
+JSON report. What was learned:
+- **Allocation is unreliable**: `colab new`/`colab run` for CPU, high-RAM or standard, often answer 503 for half an hour or more;
+  at most three or four runtimes at once. Retry every one to two minutes.
+- **Standard runtimes have 2 vCPUs**: one browser and the preview already make a load of about 5 there, about one test a minute;
+  that is not an unloaded machine. High-RAM runtimes have 8 vCPUs and 50 GB: two shards side by side stay well below 8.
+- **`colab run` dies with its client**: when the Mac was at load 400 the websocket dropped and two runs ended with "Connection
+  was lost" mid-way. For hours-long runs start the job detached on the VM (`colab new`, `colab exec` a script that starts it
+  with `nohup`, poll every few minutes with `colab exec`, fetch the summary, `colab stop`).
+- Decode output with `errors='replace'`: a `tail -c` cut through a UTF-8 character (`›` in every line) killed one runner.
 
 ## Machine load
 

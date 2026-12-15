@@ -5,8 +5,8 @@
 import {expect,test} from '@playwright/test';
 import {modelling,openModel,ready} from './modelling-helpers.js';
 
-/** A block with a hole whose place is a script parameter: at x 100 it misses the block. */
-const source='param x: mm = 100;\nreturn subtract(extrudeProfile(20, polygon2d([[-20, -15], [20, -15], [20, 15], [-20, 15]])), move([x, 0, -12], cylinder(3, 50)));';
+/** A block with a hole whose place is a script parameter: at x 100 it misses the block. The cylinder is centred, so it passes the top. */
+const source='param holex: mm = 100;\nreturn subtract(extrudeProfile(20, polygon2d([[-20, -15], [20, -15], [20, 15], [-20, 15]])), move([holex, 0, 10], cylinder(3, 50)));';
 const seed=(session:Parameters<Parameters<typeof openModel>[1]>[0])=>{session.addCode({version:1,language:'brickwright-cad-script',parameters:{},source},'Block');};
 
 test('a group of edges is kept as a rule and asks when it holds more',async({page},info)=>{
@@ -14,7 +14,7 @@ test('a group of edges is kept as a rule and asks when it holds more',async({pag
  await openModel(page,seed);
  const m=modelling(page,info);
  // The hole's place follows a design parameter, so changing it is an ordinary edit after which the features are recomputed.
- await m.tapAt(await m.centre());await m.run('param hx 100 mm',/hx/);await m.run('param drive Block x hx',/hx/);await ready(page);
+ await m.tapAt(await m.centre());await m.run('param hx 100 mm',/hx/);expect(await m.run('param drive Block holex hx',/hx/)).toContain('holex of Block = hx');await ready(page);
  await page.getByRole('combobox',{name:'View direction'}).selectOption('top');await m.goInside();
  await m.chooseEdges((await m.edges()).find(edge=>edge.visible)!);
  await m.press(m.bar.getByRole('button',{name:'Round edges'}));
@@ -26,7 +26,7 @@ test('a group of edges is kept as a rule and asks when it holds more',async({pag
  await page.screenshot({path:info.outputPath('kept-as-rule.png')});
  await m.press(panel.getByRole('button',{name:'Apply'}));await expect(panel).toBeHidden({timeout:60_000});await ready(page);
  // The hole moves into the block: the top has a fifth edge. Nothing is rebuilt; the question stands beside the model.
- await m.run('param hx 0 mm',/hx/);
+ expect(await m.run('param hx 0 mm',/hx/)).toContain('Parameter hx = 0');
  const ask=page.locator('[data-ask=edge-group]');
  await expect(ask).toBeVisible({timeout:120_000});
  await expect(ask).toContainText(/4 edges around .* were chosen, now there are 5/);
