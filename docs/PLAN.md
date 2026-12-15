@@ -111,7 +111,7 @@ The owner approved all proposals and this order on 2026-12-14. A step starts whe
 | Order | Tasks | Why here |
 |---|---|---|
 | 8 | P23 newer kernel base: moved to the front, see above | fixes faults under everything else |
-| 9 | P24 agents cannot lose parts, P34 requirements in the model, P17 dependents, P22 tool names | small, useful at once |
+| 9 | P24 agents cannot lose parts (done, 359750b), P34 requirements in the model, P17 dependents, P22 tool names | small, useful at once |
 | 10 | P14 sketch on a face; P39 the remaining windows move onto the tool base | needed for almost every part |
 | 11 | P13 numbers in scripts from the view, P25 snapping | |
 | 12 | P28 fits per printer, then P37 joints, P27 mesh repair, P29 ready to print, P38 filament estimate | for 3D printing; P37 and P38 need test prints |
