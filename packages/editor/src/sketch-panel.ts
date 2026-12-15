@@ -87,9 +87,10 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
   points.rows=4;
   points.spellcheck=false;
   points.value=profile?.kind==='outline'?formatPoints(profile.points,profile.bulges,profile.dxfWidths).join('\n'):'0, 0\n40, 0\n30, 30\n0, 30';
-  pointsLabel.append(points,element('small',t('For an arc, add its bulge as a third value. Use 1 for a semicircle, or -1 to curve in the opposite direction.')));
+  pointsLabel.append(points);
   form.append(pointsLabel);
-  const relativeHint=element('small',t('Start with X, Y. Use @dX, dY to enter a point relative to the previous one.'));
+  // How to type the points is the field's tooltip, not lines under it.
+  const relativeHint=element('small');relativeHint.hidden=true;points.title=`${t('Start with X, Y. Use @dX, dY to enter a point relative to the previous one.')} ${t('For an arc, add its bulge as a third value. Use 1 for a semicircle, or -1 to curve in the opposite direction.')}`;
   const regionLabel=element('label',t('Region loops (mm)'));
   const region=element('textarea');
   region.setAttribute('aria-label',t('Region loops (mm)'));
@@ -113,7 +114,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
    return ids;
   };
   region.value=regionLoops.length?formatLoops(regionLoops):'0, 0 | 40, 0 | 40, 30 | 0, 30\nCIRCLE 10, 15, 2';
-  regionLabel.append(region,element('small',t('One loop per line. Separate outline points with | and add an optional bulge for arcs. For circles type CIRCLE X, Y, radius. Circle values can use named dimensions.')));
+  regionLabel.append(region);region.title=t('One loop per line. Separate outline points with | and add an optional bulge for arcs. For circles type CIRCLE X, Y, radius. Circle values can use named dimensions.');
   form.append(regionLabel,relativeHint);
   const widthHint=element('small',t('DXF widths use X, Y, bulge, start width, end width. The solid follows the centerline.'));
   widthHint.hidden=true;
@@ -188,7 +189,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
   const trimPick=element('button',t('Pick trim line'));
   const trimApply=element('button',t('Trim draft'));
   trimPick.type=trimApply.type='button';
-  trimPanel.prepend(element('summary',t('Trim by line')),element('p',t('Choose two points and keep the left or right side looking from the first point to the second.')));
+  trimPanel.prepend(Object.assign(element('summary',t('Trim by line')),{title:t('Choose two points and keep the left or right side looking from the first point to the second.')}));
   trimPanel.append(trimPick,trimApply);
   form.append(trimPanel);
   let trimPicking=0,previewDepth=0;
@@ -810,8 +811,8 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
    offsetLabel.append(offsetInput);
    const offsetButton=element('button',t('Apply offset to draft'));
    offsetButton.type='button';
-   offsetPanel.append(offsetSummary,offsetLabel,offsetButton,
-    element('p',t('Positive grows the outside and shrinks holes. Negative does the reverse. Outlines with arcs use rounded corners where edges move apart.')));
+   offsetLabel.title=t('Positive grows the outside and shrinks holes. Negative does the reverse. Outlines with arcs use rounded corners where edges move apart.');
+   offsetPanel.append(offsetSummary,offsetLabel,offsetButton);
    form.append(offsetPanel);
    offsetButton.onclick=async()=>{
     if(busy||drag||constraintPending())return;

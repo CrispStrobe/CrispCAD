@@ -343,7 +343,7 @@ export function mountModelLibraryPanel(parent:HTMLElement,session:CadSession,eva
  }
  function renderArchive(archive:ModelLibraryArchive,folder:ModelLibraryArchive['folders'][number]){
   if(folder.name!=='Adafruit archive files'){const preview=el('div');preview.className='model-library-preview';preview.append(archiveImage(folder));details.append(preview);}
-  details.append(el('h3',folder.name),el('p','Adafruit Industries · MIT'),el('p',t('Original files; units and orientation have not been verified. STEP, Fusion and other formats are available as source files. These files have not been screened for insertion or collision.')),link(t('Licence evidence'),archive.licenceUrl));
+  details.append(el('h3',folder.name),el('p','Adafruit Industries · MIT'),Object.assign(el('p',t('Original files, not verified or screened.')),{title:t('Original files; units and orientation have not been verified. STEP, Fusion and other formats are available as source files. These files have not been screened for insertion or collision.')}),link(t('Licence evidence'),archive.licenceUrl));
   const notice=el('textarea');notice.readOnly=true;notice.setAttribute('aria-label',t('Licence & attribution'));notice.value=archive.licence;details.append(notice);
   const select=el('select');select.setAttribute('aria-label',t('Original file'));folder.files.forEach((f,i)=>{const option=el('option',`${f.path.split('/').pop()} · ${f.bytes.toLocaleString()} B`);option.value=String(i);select.append(option);});
   const firstSTL=folder.files.findIndex(f=>f.format==='stl');if(firstSTL>=0)select.value=String(firstSTL);

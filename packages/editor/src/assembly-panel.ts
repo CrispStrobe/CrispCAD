@@ -38,6 +38,8 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
  shell.append(dialog);
  let tab:Tab='groups',renaming:string|undefined;
  const tabButtons=new Map<Tab,HTMLButtonElement>();
+ // What a tab does is the tooltip of its tab button, not a paragraph above it.
+ const tabTip=(text:string)=>{const b=tabButtons.get(tab);if(b)b.title=text;};
  for(const [key,label] of [['groups','Groups'],['explode','Exploded view'],['configurations','Configurations'],['mates','Mates'],['mechanism','Mechanism']] as const){
   const b=button(t(label),()=>{tab=key;render();});b.setAttribute('role','tab');b.dataset.tab=key;tabButtons.set(key,b);tabs.append(b);
  }
@@ -125,7 +127,7 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
   make.append(groupName,button(t('Group selected bodies'),()=>attempt(()=>{const ids=session.state.selection.filter(id=>doc().roots.includes(id));if(!ids.length)throw new Error(t('Select top-level bodies to group'));session.groupBodies(groupName.value,ids);return t`Grouped ${ids.length} bodies as ${groupName.value}.`;}),'primary'));
   const link=el('div','assembly-row'),linkCount=el('input');linkCount.type='number';linkCount.min='1';linkCount.max='100';linkCount.step='1';linkCount.value='1';linkCount.inputMode='numeric';linkCount.setAttribute('aria-label',t('Linked copies'));
   link.append(linkCount,button(t('Linked copies of the selected body'),()=>void placeLinkedCopies(Number(linkCount.value)).then(text=>{report(text);render();},error=>report(error instanceof Error?error.message:String(error),true))));
-  body.append(el('p','assembly-hint',t('Tap a group or body to select it. Suppressed bodies are left out of the model (not built, exported, simulated or drawn) until you put them back.')),tree,make,link);
+  tabTip(t('Tap a group or body to select it. Suppressed bodies are left out of the model (not built, exported, simulated or drawn) until you put them back.'));body.append(tree,make,link);
  }
 
  /** Places `count` linked instances of the one selected top-level body beside it along X (one body
@@ -165,7 +167,7 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
    finally{create.disabled=false;}
   })(),'primary');
   form.append(labelled(t('Mode'),mode),labelled(t('Axis'),axis),labelled(t('Explode inside'),within),labelled(t('Spacing (mm)'),spacing),create);
-  body.append(el('p','assembly-hint',t('An exploded view moves groups and bodies apart for display and drawings; the model does not move. Show it to slide or play the explosion.')),list,form);
+  tabTip(t('An exploded view moves groups and bodies apart for display and drawings; the model does not move. Show it to slide or play the explosion.'));body.append(list,form);
  }
  function renderConfigurations(){
   const a=doc().assembly,configs=a?.configurations??[];
@@ -179,7 +181,7 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
   if(!configs.length)list.append(el('li','assembly-hint',t('No configurations yet.')));
   const save=el('div','assembly-row'),configName=el('input');configName.placeholder=t('Configuration name');configName.setAttribute('aria-label',t('Configuration name'));
   save.append(configName,button(t('Save current as configuration'),()=>attempt(()=>{if(!configName.value.trim())throw new Error(t('Name the configuration (at most 160 characters)'));session.saveConfiguration(configName.value);return t`Saved the configuration ${configName.value.trim()}: the current parameters and suppressed bodies.`;}),'primary'));
-  body.append(el('p','assembly-hint',t('A configuration keeps the values of every parameter and which bodies are suppressed. Change parameters (Parameters panel) and suppression (Groups), then save; Use switches in one Undo step.')),list,save);
+  tabTip(t('A configuration keeps the values of every parameter and which bodies are suppressed. Change parameters (Parameters panel) and suppression (Groups), then save; Use switches in one Undo step.'));body.append(list,save);
  }
  let mateFaces:MateBodyFaces[]|undefined,mateBusy:AbortController|undefined;
  // Faces picked in the 3D view for the next mate (filled into the Mates tab's lists), and how to end
@@ -319,11 +321,11 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
   ground.onchange=()=>attempt(()=>{session.setGroundedBodies(ground.value?[ground.value]:[]);return ground.value?t`${name(ground.value)} stays in place when mates are solved.`:t('The first body of the first mate stays in place when mates are solved.');});
   form.append(labelled(t('Mate'),kind),...sides[0].fields,...sides[1].fields,...sides[2].fields,fields.distance,fields.angle,fields.limit,fields.least,fields.greatest,fields.aligned,inView,load,add,solve,labelled(t('Stays in place'),ground));
   shown();
-  body.append(el('p','assembly-hint',t('A mate places the second body against the first: coincident, a distance or an angle between two flat faces, concentric between two round ones, tangent between a flat and a round face, edge-coincident between two straight or two round edges, symmetric about a third flat face. Distances and angles can be a limit instead. The body chosen under Stays in place (or else the first body of the first mate) does not move; mates that cannot all hold are refused, and nothing moves.')),list,form);
+  tabTip(t('A mate places the second body against the first: coincident, a distance or an angle between two flat faces, concentric between two round ones, tangent between a flat and a round face, edge-coincident between two straight or two round edges, symmetric about a third flat face. Distances and angles can be a limit instead. The body chosen under Stays in place (or else the first body of the first mate) does not move; mates that cannot all hold are refused, and nothing moves.'));body.append(list,form);
  }
  function renderMechanism(){
   const joints=doc().joints??[];
-  if(!joints.length){body.append(el('p','assembly-hint',t('The design has no joints. Add hinges or sliders in the simulation workbench, or insert a planetary gear set.')),button(t('Insert planetary gear set'),()=>attempt(()=>{session.insert(createPlanetaryDocument(),[0,0,0],{label:'Insert planetary gear set'});return t('Inserted a planetary gear set.');}),'primary'));return;}
+  if(!joints.length){body.append(Object.assign(el('p','assembly-hint',t('No joints yet.')),{title:t('The design has no joints. Add hinges or sliders in the simulation workbench, or insert a planetary gear set.')}),button(t('Insert planetary gear set'),()=>attempt(()=>{session.insert(createPlanetaryDocument(),[0,0,0],{label:'Insert planetary gear set'});return t('Inserted a planetary gear set.');}),'primary'));return;}
   const pick=el('select');pick.setAttribute('aria-label',t('Joint'));
   listJoints(doc()).split('\n').forEach((line,i)=>{const o=el('option','',line.replace(/\s+\S+$/,''));o.value=joints[i].id;pick.append(o);});
   const steps=el('input');steps.type='number';steps.min='1';steps.max='720';steps.step='1';steps.value='36';steps.inputMode='numeric';steps.setAttribute('aria-label',t('Steps'));
@@ -354,7 +356,7 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
   const pose=button(t('Move on a slider'),()=>{try{const s=settings(),plan=planMechanism(doc(),s.joint,s.range);startBar({kind:'pose',joint:s.joint,range:plan.range,unit:plan.unit},0);}catch(error){report(error instanceof Error?error.message:String(error),true);}});
   const form=el('div','assembly-form');
   form.append(labelled(t('Joint'),pick),labelled(t('From'),from),labelled(t('To'),to),labelled(t('Steps'),steps),labelled(t('Clearance (mm)'),clearance),run,pose);
-  body.append(el('p','assembly-hint',t('Sweeps the joint (and the gears it drives through gear meshes) through its limits, or a full turn, and measures every pair of bodies at each pose. Pairs a joint connects are not checked against each other. Reads the model; changes nothing.')),form,results);
+  tabTip(t('Sweeps the joint (and the gears it drives through gear meshes) through its limits, or a full turn, and measures every pair of bodies at each pose. Pairs a joint connects are not checked against each other. Reads the model; changes nothing.'));body.append(form,results);
   if(mechanismReport&&joints.some(j=>j.id===mechanismReport!.joint)){pick.value=mechanismReport.joint;showResults(mechanismReport);}
  }
 

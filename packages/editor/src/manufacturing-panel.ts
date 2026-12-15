@@ -180,7 +180,7 @@ export function mountManufacturingPanel(shell:HTMLElement,viewHost:HTMLElement,h
  dialog.addEventListener('cancel',()=>{if(run.disabled){controller?.abort();sequence++;run.disabled=false;}});
 
  return {
-  open(){endFindings(false);dialog.showModal();if(!report)results.replaceChildren(el('p','',t('Choose the process and run the check. It reads the model and changes nothing.')));},
+  open(){endFindings(false);dialog.showModal();if(!report){results.replaceChildren();heading.title=t('Choose the process and run the check. It reads the model and changes nothing.');}},
   get report(){return report;},
   get showing(){return current>=0;},
   dispose(){sequence++;controller?.abort();host.show(null);dialog.remove();bar.remove();},

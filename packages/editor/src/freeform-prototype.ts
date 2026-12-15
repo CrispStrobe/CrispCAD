@@ -57,7 +57,7 @@ export function mountFreeformPrototype(options:FreeformOptions){
   const panel=el('aside','tool-panel freeform-panel');panel.setAttribute('role','region');panel.setAttribute('aria-label',t('Freeform (prototype)'));panel.dataset.phase='preview';
   const header=el('div','tool-panel-header'),icon=toolIcon('Surface');if(icon)header.append(icon);
   const title=el('h2','',t('Freeform'));title.title=t('Control cage over a smooth surface (B-spline, as subdivision)');const badge=el('span','freeform-badge',t('Prototype'));header.append(title,badge);
-  const intro=el('p','freeform-intro',t('Tap a point, an edge or a face of the cage, then drag it or one of its arrows. The smooth surface follows; the exact solid is built when you let go.'));
+  const intro=el('p','freeform-intro',t('Drag a point, an edge or a face of the cage.'));intro.title=t('Tap a point, an edge or a face of the cage, then drag it or one of its arrows. The smooth surface follows; the exact solid is built when you let go.');
   const starts=el('div','tool-segments');starts.setAttribute('role','group');starts.setAttribute('aria-label',t('Start from'));
   const startButtons=(['box','sheet'] as const).map(kind=>{const b=el('button','',kind==='box'?t('Box'):t('Flat surface'));b.type='button';b.title=kind==='box'?t('A tube of 8 × 3 points with flat ends: a closed solid'):t('A flat sheet of 4 × 4 points, thickened into a solid');b.onclick=()=>{if(kind===(cage.closed?'box':'sheet'))return;remember();cage=kind==='box'?boxCage([40,40,30]):sheetCage(60,40,4,4);choose(undefined);changed(true);paintStarts();frameCage();};starts.append(b);return b;});
   /** The view frames the cage with room around it for the arrows, which stand a finger's width beside the points. */
@@ -140,7 +140,7 @@ export function mountFreeformPrototype(options:FreeformOptions){
    choice=next;draw();
    actions.replaceChildren();
    const rows=cage.points.length,columns=cage.points[0].length;
-   if(!choice){chosenText.textContent=t('Nothing chosen. Tap a point, an edge or a face of the cage.');for(const h of handles)h.hide();return;}
+   if(!choice){chosenText.textContent=t('Nothing chosen.');for(const h of handles)h.hide();return;}
    const c=choice;
    const button=(label:string,hint:string,run:()=>void)=>{const b=el('button','',label);b.type='button';b.title=hint;b.onclick=run;actions.append(b);return b;};
    if(c.kind==='point')chosenText.textContent=t`Point: row ${c.points[0][0]+1} of ${rows}, column ${c.points[0][1]+1} of ${columns}.`;

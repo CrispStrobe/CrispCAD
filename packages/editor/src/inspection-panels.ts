@@ -98,7 +98,7 @@ export interface SurfaceBlendPanelHost {
 /** Inspect surface blends: the blends of each body on its exact B-rep; each one can be marked in the 3D view. */
 export function mountSurfaceBlendPanel(shell:HTMLElement,viewHost:HTMLElement,host:SurfaceBlendPanelHost){
  const f=frame(shell,t('Inspect surface blends'),'blends');
- f.options.append(el('p','',t('Reads the exact B-rep (loads the exact kernel): fillet and round radii, chamfer setbacks and how tangent each blend is to its neighbours.')));
+ f.dialog.querySelector('h2')!.title=t('Reads the exact B-rep (loads the exact kernel): fillet and round radii, chamfer setbacks and how tangent each blend is to its neighbours.');
  const selected=toggle(f.options,t('Selected bodies only'));
  const bar=el('div','manufacturing-finding-bar');bar.hidden=true;bar.setAttribute('role','toolbar');bar.setAttribute('aria-label',t('Surface blend'));
  const barText=el('span','manufacturing-finding-text');barText.setAttribute('aria-live','polite');
@@ -128,7 +128,7 @@ export function mountSurfaceBlendPanel(shell:HTMLElement,viewHost:HTMLElement,ho
   }
   for(const failure of value.failures)r.append(el('p','manufacturing-reason',t`${failure.name}: not inspected (${failure.message})`));
   if(!value.bodies.length&&!value.failures.length)r.append(el('p','',t('No bodies to inspect.')));
-  if(value.kernel)r.append(el('p','manufacturing-note',t`Exact B-rep: ${value.kernel}. Tangent means the exact surface normals agree within ${value.tangentDeg}°.`));
+  if(value.kernel)r.title=t`Exact B-rep: ${value.kernel}. Tangent means the exact surface normals agree within ${value.tangentDeg}°.`;
  }
  function showBlend(index:number){
   const entry=listed[index];if(!entry)return;
@@ -161,7 +161,7 @@ export interface StepEvidencePanelHost {
 /** STEP evidence: what the exact kernel reads in a STEP file, or a round trip of the model's bodies. */
 export function mountStepEvidencePanel(shell:HTMLElement,host:StepEvidencePanelHost){
  const f=frame(shell,t('STEP evidence'),'step-evidence');
- f.options.append(el('p','',t('Exact measures and a topology summary as the exact kernel reads them (loads the exact kernel). Nothing is imported.')));
+ f.dialog.querySelector('h2')!.title=t('Exact measures and a topology summary as the exact kernel reads them (loads the exact kernel). Nothing is imported.');
  const choose=el('button','',t('Choose a STEP file…'));choose.type='button';choose.dataset.testid='step-evidence-file';
  f.options.append(choose);
  const selected=toggle(f.options,t('Round trip: selected bodies only'));
@@ -205,7 +205,7 @@ export function mountStepEvidencePanel(shell:HTMLElement,host:StepEvidencePanelH
  });
  choose.onclick=async()=>{try{const file=await host.chooseFile();if(file)await work(file);}catch(error){f.results.replaceChildren(el('p','manufacturing-error',error instanceof Error?error.message:String(error)));}};
  f.run.onclick=()=>void work();
- return {open(){f.dialog.showModal();if(!evidence)f.results.replaceChildren(el('p','',t('Choose a STEP file, or run a round trip of the model: its bodies are written as STEP and read back.')));},
+ return {open(){f.dialog.showModal();if(!evidence){f.results.replaceChildren();f.dialog.querySelector('h2')!.title=t('Choose a STEP file, or run a round trip of the model: its bodies are written as STEP and read back.');}},
   /** Evidence of a file given by the host (e.g. a file dropped on the dialog). */
   inspectFile(file:{name:string;bytes:Uint8Array}){f.dialog.showModal();return work(file);},
   get evidence(){return evidence;},dispose:f.dispose};
@@ -231,7 +231,7 @@ export type InterferenceResult={interfering:{a:string;b:string;volumeMm3:number}
  * model is in (no joint needed; Check mechanism sweeps a joint). The same check as cad_check_interference. */
 export function mountInterferencePanel(shell:HTMLElement,host:InterferencePanelHost){
  const f=frame(shell,t('Check interference'),'interference');
- f.options.append(el('p','',t('Finds solid bodies that overlap, and pairs closer than the clearance, as the model stands. Nothing is saved.')));
+ f.dialog.querySelector('h2')!.title=t('Finds solid bodies that overlap, and pairs closer than the clearance, as the model stands. Nothing is saved.');
  const clearance=numberField(f.options,t('Clearance (mm)'),'0',.1,0);
  const minVolume=numberField(f.options,t('Smallest overlap (mm³)'),'0.001',.001,0);
  const references=el('input');references.type='checkbox';const referencesLabel=el('label','manufacturing-toggle');referencesLabel.append(references,t('Include reference parts'));f.options.append(referencesLabel);
@@ -268,7 +268,7 @@ export interface MeshMeasurePanelHost {
  * meshes, as cad_inspect reports them. It never loads the exact kernel (light on a tablet). */
 export function mountMeshMeasurePanel(shell:HTMLElement,host:MeshMeasurePanelHost){
  const f=frame(shell,t('Measure (mesh)'),'mesh-measure');
- f.options.append(el('p','',t('Volume, area, size and mesh topology from the display meshes, without the exact kernel. Measure exactly reads the B-rep.')));
+ f.dialog.querySelector('h2')!.title=t('Volume, area, size and mesh topology from the display meshes, without the exact kernel. Measure exactly reads the B-rep.');
  const selected=toggle(f.options,t('Selected bodies only'));
  let bodies:BodyInspection[]|undefined;
  const topology=(b:BodyInspection)=>b.topology.watertight?t('closed'):t`${b.topology.openEdges} open edges, ${b.topology.nonManifoldEdges} non-manifold`;
@@ -278,7 +278,7 @@ export function mountMeshMeasurePanel(shell:HTMLElement,host:MeshMeasurePanelHos
   r.append(el('p','inspection-total',t`${value.length} bodies · ${fmt(volume)} mm³ · ${fmt(area)} mm²`));
   r.append(table([t('Body'),t('Volume (mm³)'),t('Area (mm²)'),t('Size (mm)'),t('Centroid (mm)'),t('Triangles'),t('Mesh')],value.map(b=>[b.name,fmt(b.volumeMm3),fmt(b.surfaceAreaMm2),b.sizeMm.map(v=>fmt(v)).join(' × '),b.centroidMm.map(v=>fmt(v)).join(', '),b.triangles.toLocaleString(),topology(b)])));
   if(value.some(b=>!b.topology.watertight))r.append(el('p','manufacturing-reason',t('A body whose mesh is not closed has no reliable volume.')));
-  r.append(el('p','manufacturing-note',t('Mesh measures: curved faces are faceted, so volumes and areas are slightly below the exact values.')));
+  r.title=t('Mesh measures: curved faces are faceted, so volumes and areas are slightly below the exact values.');
  }
  f.run.onclick=()=>void f.execute(t('Measuring…'),async signal=>{
   const id=f.current(),ids=selected.checked?host.selection():[];
@@ -299,7 +299,7 @@ export interface SectionProbePanelHost {
  * section. The same as the terminal's `section` and MCP's cad_section_probe. */
 export function mountSectionProbePanel(shell:HTMLElement,host:SectionProbePanelHost){
  const f=frame(shell,t('Section probe'),'section-probe');
- f.options.append(el('p','',t('Cuts the bodies at a plane and measures the section. Leave the offset empty to cut through the middle.')));
+ f.dialog.querySelector('h2')!.title=t('Cuts the bodies at a plane and measures the section. Leave the offset empty to cut through the middle.');
  const normalWrap=el('label','',t('Plane normal')),normal=el('select');
  normal.setAttribute('aria-label',t('Plane normal'));
  for(const axis of ['x','y','z'])normal.add(new Option(axis.toUpperCase(),axis));
@@ -334,7 +334,7 @@ export function mountSectionProbePanel(shell:HTMLElement,host:SectionProbePanelH
    }else r.append(el('p','',t('No plane of the scan cuts material.')));
    r.append(table([t('Plane'),t('Area (mm²)'),t('Perimeter (mm)'),t('Loops')],samples.map(s=>[sectionPlaneLabel(value.normal,s.offset),fmt(s.areaMm2),fmt(s.perimeterMm),String(s.loops)])));
   }
-  r.append(el('p','manufacturing-note',t('Cut from the evaluated meshes (Manifold): curved outlines are faceted. Overlapping bodies are measured each on its own.')));
+  r.title=t('Cut from the evaluated meshes (Manifold): curved outlines are faceted. Overlapping bodies are measured each on its own.');
  }
  f.run.onclick=()=>void f.execute(t('Cutting the bodies…'),async signal=>{
   const id=f.current(),bodies=selected.checked?host.selection():[];

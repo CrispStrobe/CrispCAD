@@ -9,7 +9,7 @@ export function mountModelSourcePanel(parent:HTMLElement,before:HTMLElement,sess
  const panel=el('section');panel.className='model-source-pane';panel.hidden=true;panel.setAttribute('aria-label',t('Model source'));
  const header=el('header'),heading=el('strong',t('Model source')),follow=el('input'),followLabel=el('label',t('Follow selection')),close=iconButton('Close',t('Close model source'),undefined,'dialog-close');
  follow.type='checkbox';follow.checked=true;follow.setAttribute('aria-label',t('Follow selection'));followLabel.prepend(follow);header.append(heading,followLabel,close);
- const help=el('p',t('GUI edits update this source. Apply creates one model-history step. Drafts do not change the model.'));
+ const help=el('p');help.hidden=true;heading.title=t('GUI edits update this source. Apply creates one model-history step. Drafts do not change the model.');
  const input=el('textarea');input.spellcheck=false;input.wrap='off';input.setAttribute('aria-label',t('Design source'));
  const footer=el('footer'),status=el('span'),merge=el('button',t('Merge GUI changes')),reload=el('button',t('Reload model source')),preview=el('button',t('Preview model source')),apply=el('button',t('Apply model source'));status.setAttribute('role','status');status.setAttribute('aria-label',t('Model source status'));apply.className='primary';footer.append(status,reload,merge,preview,apply);panel.append(header,help,input,footer);parent.insertBefore(panel,before);
  let baseSource='',baseRevision=-1,dirty=false,disposed=false,lastSelection='',pending:AbortController|undefined;

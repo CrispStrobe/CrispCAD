@@ -60,7 +60,7 @@ export function mountInstructionsPanel(shell:HTMLElement,session:CadSession,host
  function render(){
   const doc=session.state.document,b=doc.instructions,steps=b?.steps??[],booklet=planBooklet(doc);
   const parts=booklet.parts.reduce((n,r)=>n+r.quantity,0);
-  summary.textContent=steps.length?t`${steps.length} steps · ${parts} parts in ${booklet.parts.length} kinds`+(booklet.unplaced.length?' · '+t`${booklet.unplaced.length} bodies are in no step and are not in the booklet.`:''):t('No building steps yet. steps new makes one step per body in the model’s order, to be ordered by hand.');
+  summary.textContent=steps.length?t`${steps.length} steps · ${parts} parts in ${booklet.parts.length} kinds`+(booklet.unplaced.length?' · '+t`${booklet.unplaced.length} bodies are in no step and are not in the booklet.`:''):t('No building steps yet.');summary.title=steps.length?'':t('No building steps yet. steps new makes one step per body in the model’s order, to be ordered by hand.');
   const subs=new Map((b?.subassemblies??[]).map(s=>[s.id,s]));
   list.replaceChildren(...steps.map((step,i)=>{
    const item=el('li','assembly-row'),rows=buildPartRows(doc,step.bodies),sub=step.sub?subs.get(step.sub):undefined;
@@ -76,7 +76,7 @@ export function mountInstructionsPanel(shell:HTMLElement,session:CadSession,host
    item.append(name,text,up,down,join,remove,show);return item;
   }));
   const ids=selection();
-  chosen.textContent=ids.length?t`${ids.length} bodies selected in the model`:t('Select bodies in the model first, then open this again to put them into a step.');
+  chosen.textContent=ids.length?t`${ids.length} bodies selected in the model`:t('No bodies selected.');chosen.title=ids.length?'':t('Select bodies in the model first, then open this again to put them into a step.');
   target.select.replaceChildren(...steps.map((_,i)=>{const o=el('option','',String(i+1));o.value=String(i+1);return o;}));
   put.disabled=!ids.length||!steps.length;fresh.disabled=!ids.length;target.select.disabled=!steps.length;
   exportPdf.disabled=!steps.length||!!running;

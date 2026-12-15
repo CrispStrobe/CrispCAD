@@ -178,7 +178,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
      };
      relabel(row.at,t`Jog ${number} at (mm)`);
      relabel(row.position,t`Position after jog ${number} (mm)`);
-     row.remove.textContent=t`Remove jog ${number}`;
+     row.remove.title=t`Remove jog ${number}`;row.remove.setAttribute('aria-label',row.remove.title);
     }
     addJog.disabled=jogRows.length>=assemblySectionJogLimit-1;
    };
@@ -402,7 +402,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
       if(editing===item.id)editing=undefined;
       render();
      };
-     row.append(edit,remove);list.append(row);
+     row.append(element('span',labels[item.kind]),edit,remove);list.append(row);
     }
     highlightAnchors();
    };

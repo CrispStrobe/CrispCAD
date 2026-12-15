@@ -42,8 +42,7 @@ export function mountOutlineConstraintControls(form:HTMLElement,dialog:HTMLDialo
   panel.append(wrapper);
   return wrapper;
  };
- panel.append(element('summary',t('Outline constraints')),
-  element('p',t('Point 1 stays fixed. Lengths measure from vertex to vertex. Save keeps the constraints and solved points.')));
+ panel.append(Object.assign(element('summary',t('Outline constraints')),{title:t('Point 1 stays fixed. Lengths measure from vertex to vertex. Save keeps the constraints and solved points.')}));
  for(const [value,label] of Object.entries(labels()))constraint.add(new Option(label,value));
  field(t('Constraint'),constraint);
  field(t('Constrained segment'),edge);
@@ -53,9 +52,9 @@ export function mountOutlineConstraintControls(form:HTMLElement,dialog:HTMLDialo
  otherLabel.append(tangentHint,arcTangentHint);
  const lengthLabel=field(t('Segment length (mm)'),length);
  const radiusLabel=field(t('Arc radius (mm)'),radius);
- radiusLabel.append(element('small',t('Choose an existing arc. Solving keeps the side and sweep branch of that arc.')));
+ radiusLabel.title=t('Choose an existing arc. Solving keeps the side and sweep branch of that arc.');
  length.maxLength=radius.maxLength=160;
- const add=element('button',t('Add constraint')),solve=element('button',t('Solve outline'));
+ const add=element('button'),solve=element('button',t('Solve outline'));
  const cancel=element('button',t('Cancel constraint edit')),clear=element('button',t('Clear constraints'));
  add.type=solve.type=cancel.type=clear.type='button';
  const list=element('ul');

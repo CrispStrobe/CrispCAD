@@ -62,7 +62,8 @@ export function mountCodePanel(parent:HTMLElement,session:CadSession,evaluate:(d
   source.setAttribute('aria-autocomplete','list');source.setAttribute('aria-controls',completions.id);
   let completion:ReturnType<typeof codeParameterCompletions>|undefined,completionIndex=0;
   const note=el('p');note.className='code-workspace-note';note.hidden=!workspace;
-  const shortcuts=el('p',t('Ctrl+Space: parameter completion · Ctrl+Enter: preview · Shift+Tab: leave source'));shortcuts.className='code-workspace-note';shortcuts.hidden=!workspace;
+  // The keys are the source's tooltip, not a line of their own.
+  const shortcuts=el('p');shortcuts.hidden=true;source.title=t('Ctrl+Space: parameter completion · Ctrl+Enter: preview · Shift+Tab: leave source');
   const reload=el('button',t('Use current model'));reload.hidden=!stale;reload.onclick=()=>{
    const current=session.state;
    if(current.document.id!==projectId){status.textContent=t('A different design is open. Reopen the code workspace.');return;}

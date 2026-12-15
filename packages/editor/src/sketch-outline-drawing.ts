@@ -19,7 +19,7 @@ export function mountSketchOutlineDrawing(onFinish:(points:SketchPoint[])=>void,
   const gridId='sketch-grid-'+newId();
   const hoverLine=svgElement('line',{class:'sketch-drawing-hover'});
   const info=document.createElement('p');
-  info.textContent=t('Click or tap to add corners. Hold Shift for horizontal or vertical edges. Click the first point to close the outline.');
+  info.textContent=t('Tap to add corners; tap the first to close.');info.title=t('Click or tap to add corners. Hold Shift for horizontal or vertical edges. Click the first point to close the outline.');
   const button=(title:string,onClick:()=>void)=>{
     const control=document.createElement('button');control.type='button';control.textContent=t(title);control.onclick=onClick;toolbar.append(control);return control;
   };

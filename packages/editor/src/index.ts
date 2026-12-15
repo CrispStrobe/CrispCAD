@@ -206,7 +206,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const exactActivity=mountExactActivity(status,client);
   let viewport: ReturnType<typeof mountViewport>;let customAppearance=!!options.appearance;
   try { viewport = mountViewport(viewHost, session, report,options.appearance);if(!options.appearance&&options.colorMode==='light')viewport.setAppearance({background:'#e7eef7',baseplate:'#cdd9e8'});viewport.setNavigation(options.navigationPreset??'tinkercad');if(options.cameraGestures)viewport.setCameraGestures(options.cameraGestures);viewport.setResizeControls(options.resizeControls??'dimensions');viewport.setGridDisplay(options.gridDisplay??'snap');viewport.setSurfaceSnap(options.surfaceSnap??true); } catch (e) { client.dispose(); shadow.replaceChildren(); if (ownsSession) session.dispose(); throw e; }
-  const empty = el('div', 'empty'); empty.append(el('strong', '', t('Your next idea starts here.')), document.createTextNode(t('Pick a shape above. Set its dimensions in Properties. Drag to orbit; pinch to zoom.'))); viewHost.append(empty);
+  const empty = el('div', 'empty'); empty.append(el('strong', '', t('Your next idea starts here.')), document.createTextNode(t('Pick a shape above.'))); empty.title = t('Pick a shape above. Set its dimensions in Properties. Drag to orbit; pinch to zoom.'); viewHost.append(empty);
   // New to CAD: three short guided builds (P20).
   const firstStepsButton=el('button','empty-first-steps',t('First steps: three short guided builds'));firstStepsButton.type='button';firstStepsButton.onclick=()=>void run(()=>executeCommand('first-steps'));empty.append(firstStepsButton);
   const busy = el('div', 'busy', t('Building solid…')); busy.hidden = true; viewHost.append(busy);
@@ -1035,7 +1035,8 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const stepTitle=el('h2','',t('Import STEP file')),stepFile=el('p','step-import-file');
   const stepOption=el('label','step-import-option'),stepCheck=el('input');stepCheck.type='checkbox';stepCheck.setAttribute('aria-label',t('Recognise features'));
   stepOption.append(stepCheck,el('span','',t('Recognise features')));
-  const stepHint=el('p','',t('Holes, pockets, bosses, cut-outs, fillets and chamfers of prismatic parts become editable features with parameters, where the rebuilt part is the same solid as the imported one. Everything else stays the imported shape, named.'));
+  // What recognising does is the option's tooltip.
+  const stepHint=el('p');stepOption.title=t('Holes, pockets, bosses, cut-outs, fillets and chamfers of prismatic parts become editable features with parameters, where the rebuilt part is the same solid as the imported one. Everything else stays the imported shape, named.');
   const stepResults=el('ul','step-import-results');stepResults.setAttribute('aria-label',t('Recognised features'));stepResults.hidden=true;
   const stepActions=el('footer');
   let stepChoice:((features:boolean|undefined)=>void)|undefined;
@@ -1086,7 +1087,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const attributionHelp=el('p','',t('Recorded sources export as one ZIP containing STL and attribution JSON. Distribute both files together and retain any separately required licence texts and notices.'));
   const notesLabel=el('label','',t('Changes since insertion'));
   const exportNotes=el('textarea');exportNotes.maxLength=4096;exportNotes.rows=3;exportNotes.setAttribute('aria-label',t('Changes since insertion'));notesLabel.append(exportNotes);
-  const notesHelp=el('p','',t('Describe changes since insertion accurately, including when unchanged.'));
+  const notesHelp=el('p');exportNotes.title=exportNotes.placeholder=t('Describe changes since insertion accurately, including when unchanged.');
   exportDialog.append(attributionHelp,notesLabel,notesHelp);
   let exporting=false,exportCanceled=false,exportDialogRevision=-1;
   function showExport(){exportNotes.value='';exportCanceled=false;exportDialogRevision=session.state.revision;refreshExportAttribution();exportDialog.showModal();}
@@ -1096,7 +1097,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if(policy.attributed)attributionHelp.textContent=[attributionHelp.textContent,...policy.terms.obligations,...policy.terms.conflicts].join(' ');
     attributionHelp.hidden=!policy.attributed;notesLabel.hidden=notesHelp.hidden=!policy.notesRequired;exportNotes.required=policy.notesRequired;
   }
-  const stepHelp=el('p','export-step-help',t('STEP export rebuilds the selected bodies (or all bodies) with the exact B-rep kernel, which loads on first use (about 9 MB). Bodies without an exact construction, such as imported meshes, are reported instead of being exported as triangles.'));stepHelp.hidden=true;exportDialog.append(stepHelp);
+  const stepHelp=el('p','export-step-help',t('Exact bodies only; meshes are listed, not exported.'));stepHelp.title=t('STEP export rebuilds the selected bodies (or all bodies) with the exact B-rep kernel, which loads on first use (about 9 MB). Bodies without an exact construction, such as imported meshes, are reported instead of being exported as triangles.');stepHelp.hidden=true;exportDialog.append(stepHelp);
   // Print exports (STL, 3MF): an optional bevel of the first layer (P29), against the squashed first layer bulging out.
   const bevelLabel=el('label','export-bevel'),bevelCheck=el('input'),bevelText=el('span','',t('Bevel the first layer (mm)')),bevelSize=el('input');
   bevelCheck.type='checkbox';bevelCheck.setAttribute('aria-label',t('Bevel the first layer'));bevelSize.type='number';bevelSize.min='0.1';bevelSize.max='5';bevelSize.step='0.1';bevelSize.value='0.4';bevelSize.setAttribute('aria-label',t('First-layer bevel (mm)'));bevelSize.disabled=true;
@@ -1275,7 +1276,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if(recipe&&!isCube(n)){
       const draft=structuredClone(recipe);const legacyLettering=!n.generator&&['text','name-tag'].includes(recipe.preset);if(legacyLettering)draft.text='';const form=el('div','shape-parameters');form.append(el('div','inspect-title',t`${t(shapeCatalog.find(p=>p.id===recipe.preset)?.name??recipe.preset)} parameters`));
       let refreshScrewFields=()=>{};const screwExtraFields=new Map<string,HTMLInputElement>();
-      if(legacyLettering)form.append(el('p','hint',t('This older object did not retain its text. Enter the lettering to make it editable; the existing solid stays unchanged until Apply.')));
+      if(legacyLettering)form.append(Object.assign(el('p','hint',t('Enter the lettering to edit it.')),{title:t('This older object did not retain its text. Enter the lettering to make it editable; the existing solid stays unchanged until Apply.')}));
       if(draft.preset==='ruler'){const wrap=el('label','field',t('Ruler units')),unit=el('select');unit.setAttribute('aria-label',t('Ruler units'));for(const [value,label]of [['mm','mm'],['in','in']]){const o=el('option','',label);o.value=value;unit.append(o);}unit.value=draft.rulerUnit??'mm';unit.onchange=()=>draft.rulerUnit=unit.value as 'mm'|'in';wrap.append(unit);form.append(wrap);const numbers=el('label','field',t('Ruler numbers')),toggle=el('input');toggle.type='checkbox';toggle.checked=draft.rulerNumbers!==false;toggle.setAttribute('aria-label',t('Ruler numbers'));toggle.onchange=()=>draft.rulerNumbers=toggle.checked;numbers.append(toggle);form.append(numbers);}
       if(draft.preset==='text'||draft.preset==='name-tag'){
         field(form,'Text',draft.text??'',value=>draft.text=value,'text');const label=el('label','field',t('Font')),select=el('select');select.setAttribute('aria-label',t('Font'));
@@ -1416,7 +1417,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       const materialLabel=el('label','field',t('Material preset')),material=el('select');material.setAttribute('aria-label',t('Material preset'));for(const preset of [{id:'custom',name:'Custom'},...physicsMaterials]){const option=el('option','',t(preset.name));option.value=preset.id;material.append(option);}material.value=p.material??'custom';material.onchange=()=>{if(material.value!=='custom')run(()=>session.applyPhysicsMaterial(material.value,[id]));};materialLabel.append(material);physics.append(materialLabel);
       for(const [key,label,step] of [['densityKgM3','Density (kg/m³)','10'],['friction','Friction','0.05'],['restitution','Restitution','0.05']] as const)field(physics,label,p[key],value=>session.update(id,{physics:{...p,material:'custom',[key]:Number(value)}}),'number',step);
       const label=el('label','field',t('Body motion'));const select=el('select');select.setAttribute('aria-label',t('Body motion'));for(const motion of ['dynamic','static'] as const){const option=el('option','',t(motion==='dynamic'?'Dynamic':'Fixed in world'));option.value=motion;select.append(option);}select.value=p.motion;select.addEventListener('change',()=>run(()=>session.update(id,{physics:{...p,motion:select.value as 'dynamic'|'static'}})));label.append(select);physics.append(label);
-      if(p.intent!=='rigid')physics.append(el('p','hint',t`Mechanical role: ${t(p.intent)}. Rigid collision preview does not qualify elastic behavior, mating fit or a complete mechanism.`));
+      if(p.intent!=='rigid')physics.append(Object.assign(el('p','hint',t`Mechanical role: ${t(p.intent)}`),{title:t`Mechanical role: ${t(p.intent)}. Rigid collision preview does not qualify elastic behavior, mating fit or a complete mechanism.`}));
       if(session.state.document.joints?.some(j=>j.bodyA===id||j.bodyB===id))button('Detach joints',()=>session.detachJoints([id]),inspector);
     }
     const bindings=session.state.document.parametric?.bindings.filter(binding=>binding.nodeId===id)??[];

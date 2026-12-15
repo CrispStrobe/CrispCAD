@@ -19,7 +19,7 @@ export function mountDrawingSetControls(panel:HTMLDetailsElement,preview:HTMLEle
  for(const input of [paperX,paperY]){input.type='number';input.step='.1';input.inputMode='decimal';}
  const anchorList=el('fieldset');anchorList.className='drawing-set-anchors';
  const legend=el('legend',t('Anchors to measure'));
- const pick=el('button',t('Pick set position')),add=el('button',t('Add dimension set')),list=el('ul');
+ const pick=el('button',t('Pick set position')),add=el('button'),list=el('ul');
  list.className='drawing-dimension-list';
  panel.className='drawing-dimensions drawing-sets';
  panel.append(el('summary',t('Dimension sets')),field(t('Set type'),kind),field(t('Set axis'),axis),field(t('Set origin anchor'),origin),anchorList,
@@ -95,7 +95,7 @@ export function mountDrawingSetControls(panel:HTMLDetailsElement,preview:HTMLEle
     if(editing===item.id)editing=undefined;
     render();
    };
-   row.append(edit,remove);list.append(row);
+   row.append(el('span',names[item.kind]),edit,remove);list.append(row);
   }
  }
  origin.onchange=()=>listAnchors();

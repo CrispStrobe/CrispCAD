@@ -73,7 +73,7 @@ export interface ParameterSweepPanelHost {
 /** Parameter sweep: a table of cases; tap one to preview it, Apply commits it as one step. */
 export function mountParameterSweepPanel(shell:HTMLElement,viewHost:HTMLElement,host:ParameterSweepPanelHost){
  const f=frame(shell,t('Parameter sweep'),'parameter-sweep');
- f.options.append(el('p','',t`Builds the model for each value without changing it (at most ${SWEEP_MAX_EVALUATIONS} evaluations). Tap a row to preview it; Apply commits it as one step.`));
+ f.dialog.querySelector('h2')!.title=t`Builds the model for each value without changing it (at most ${SWEEP_MAX_EVALUATIONS} evaluations). Tap a row to preview it; Apply commits it as one step.`;
  const first=selectField(f.options,t('Parameter'));
  const from=numberField(f.options,t('From'),'','any'),to=numberField(f.options,t('To'),'','any'),count=numberField(f.options,t('Values in the range'),String(SWEEP_DEFAULT_COUNT),1,1);
  count.max=String(SWEEP_MAX_EVALUATIONS);
@@ -144,7 +144,7 @@ export function mountParameterSweepPanel(shell:HTMLElement,viewHost:HTMLElement,
   value.cases.forEach((entry,index)=>{if(!entry.ok)tableElement.tBodies[0].rows[index].dataset.failed='true';});
   r.append(tableElement);
   if(!value.cases.some(c=>c.bodies.some(b=>b.massG!==undefined)))r.append(el('p','manufacturing-note',t('Mass needs a physics material (density) on the body.')));
-  r.append(el('p','manufacturing-note',t('Measured on the evaluated meshes (Manifold). The model is unchanged until you apply a case.')));
+  r.title=t('Measured on the evaluated meshes (Manifold). The model is unchanged until you apply a case.');
  }
  async function showCase(index:number){
   const value=report,entry=value?.cases[index];if(!value||!entry)return;
@@ -205,7 +205,7 @@ export interface RevisionDiffPanelHost {
 /** Compare revisions: an Undo step or a project file against the current model. */
 export function mountRevisionDiffPanel(shell:HTMLElement,host:RevisionDiffPanelHost){
  const f=frame(shell,t('Compare revisions'),'revision-diff');
- f.options.append(el('p','',t('Compares an earlier state with the current model: nodes, parameters, program sources and the volume and box of each body. Nothing is changed.')));
+ f.dialog.querySelector('h2')!.title=t('Compares an earlier state with the current model: nodes, parameters, program sources and the volume and box of each body. Nothing is changed.');
  const against=selectField(f.options,t('Compare with'));
  const choose=el('button','',t('Choose a project file…'));choose.type='button';choose.dataset.testid='revision-diff-file';f.options.append(choose);
  // Inside the modal dialog, so the input is not inert while the dialog is open.
@@ -294,7 +294,7 @@ export function mountRevisionDiffPanel(shell:HTMLElement,host:RevisionDiffPanelH
  input.onchange=()=>{const chosen=input.files?.[0];input.value='';if(chosen)void chosen.arrayBuffer().then(buffer=>use({name:chosen.name,bytes:new Uint8Array(buffer)}));};
  choose.onclick=()=>input.click();
  return {
-  open(){refresh();f.dialog.showModal();diff=undefined;if(against.options.length)void f.run.click();else f.results.replaceChildren(el('p','',t('There is no Undo history to compare with yet. Choose a project file, or compare after an edit.')));},
+  open(){refresh();f.dialog.showModal();diff=undefined;if(against.options.length)void f.run.click();else f.results.replaceChildren(Object.assign(el('p','',t('No Undo history yet.')),{title:t('There is no Undo history to compare with yet. Choose a project file, or compare after an edit.')}));},
   get diff(){return diff;},dispose:f.dispose,
  };
 }

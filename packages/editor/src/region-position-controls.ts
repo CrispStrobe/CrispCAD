@@ -20,8 +20,7 @@ export function mountRegionPositionControls(form:HTMLElement,options:{
  changed:()=>void;
 }){
  const panel=element('details');panel.className='sketch-expressions';
- panel.append(element('summary',t('Region loop positions')),
-  element('p',t('Set X and Y offsets between a first vertex or edge midpoint on each loop.')));
+ panel.append(Object.assign(element('summary',t('Region loop positions')),{title:t('Set X and Y offsets between a first vertex or edge midpoint on each loop.')}));
  const reference=element('select'),target=element('select');
  const referenceAnchor=element('select'),targetAnchor=element('select'),x=element('input'),y=element('input');
  for(const [label,field] of [

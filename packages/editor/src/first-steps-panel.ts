@@ -59,7 +59,7 @@ export function mountFirstStepsPanel(host:FirstStepsHost){
   head.append(title,button('×',()=>close(),'first-steps-close'));head.lastElementChild!.setAttribute('aria-label',t('Leave the guide'));
   card.append(head);
   if(!guide){
-   card.append(el('p','first-steps-intro',t('Three short guided builds on the real tools. You can leave at any time; the guide waits where you left it.')));
+   title.title=t('Three short guided builds on the real tools. You can leave at any time; the guide waits where you left it.');
    const saved=storage.read();
    if(saved){const g=firstStepsGuide(saved.guide)!;card.append(button(t`Continue: ${t(g.title)}, step ${Math.min(saved.step+1,g.steps.length)} of ${g.steps.length}`,()=>resume(saved),'primary first-steps-continue'));}
    const list=el('div','first-steps-list');list.setAttribute('role','list');

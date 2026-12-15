@@ -50,8 +50,8 @@ export function mountPathPanel(parent:HTMLElement,session:CadSession,showObjects
   points.spellcheck=false;
   points.value=profile?formatSketchPoints(profile.points,profile.bulges,profile.dxfWidths).join('\n'):'0, 0\n30, 0\n30, 20';
   fields.append(operationField(t('Sketch name'),name).label,operationField(t('Sketch plane'),plane).label,
-   operationField(t('Path points X, Y (mm)'),points).label,
-   element('small',t('Enter one point per line. Use @dX, dY for a relative point. Add a third value for an arc bulge on the outgoing edge.')));
+   operationField(t('Path points X, Y (mm)'),points).label);
+  points.title=t('Enter one point per line. Use @dX, dY for a relative point. Add a third value for an arc bulge on the outgoing edge.');
 
   const widthHint=element('small',t('DXF widths use X, Y, bulge, start width, end width. The path preview follows the centerline.'));
   widthHint.hidden=true;
@@ -61,8 +61,7 @@ export function mountPathPanel(parent:HTMLElement,session:CadSession,showObjects
   locks.className='sketch-expressions';
   const vertex=element('select'),lockX=element('input'),lockY=element('input');
   const applyLock=element('button',t('Lock point')),removeLock=element('button',t('Unlock point'));
-  locks.append(element('summary',t('Point locks')),
-   element('p',t('Fix a point with millimetres or a project parameter, such as width / 2. Unlock points before inserting, removing, or reordering rows.')),
+  locks.append(Object.assign(element('summary',t('Point locks')),{title:t('Fix a point with millimetres or a project parameter, such as width / 2. Unlock points before inserting, removing, or reordering rows.')}),
    operationField(t('Path point'),vertex).label,operationField(t('Locked X (mm)'),lockX).label,
    operationField(t('Locked Y (mm)'),lockY).label,applyLock,removeLock);
   const closureHint=element('small',t('Closing uses the current path geometry and clears its path constraints.'));
@@ -82,7 +81,7 @@ export function mountPathPanel(parent:HTMLElement,session:CadSession,showObjects
   const first=element('input'),second=element('input'),side=element('select');
   side.add(new Option(t('Left of line'),'left'));side.add(new Option(t('Right of line'),'right'));
   const trimButton=element('button',t('Trim path draft'));
-  trim.append(element('summary',t('Trim by line')),element('p',t('Choose two points and keep the left or right side looking from the first point to the second.')),
+  trim.append(Object.assign(element('summary',t('Trim by line')),{title:t('Choose two points and keep the left or right side looking from the first point to the second.')}),
    operationField(t('First trim point X, Y (mm)'),first).label,operationField(t('Second trim point X, Y (mm)'),second).label,
    operationField(t('Keep side'),side).label,trimButton);
   fields.append(trim);

@@ -32,7 +32,7 @@ export function parseLiveAddress(text:string):{base:string;token:string}{
 }
 export function mountLivePanel(shell:HTMLElement,session:CadSession,host:LivePanelHost){
  const dialog=el('dialog','export-dialog manufacturing-dialog inspection-dialog live-dialog'),title=el('h2','',t('Connect to an agent'));dialog.setAttribute('aria-label',title.textContent!);
- const intro=el('p','',t('Lets an agent on this computer (over MCP) read this model and edit it while you watch. Each of its edits is one Undo step. Ask the agent for its connection address.'));
+ const intro=el('p');intro.hidden=true;title.title=t('Lets an agent on this computer (over MCP) read this model and edit it while you watch. Each of its edits is one Undo step. Ask the agent for its connection address.');
  const label=el('label','',t('Connection address')),input=el('input');input.type='text';input.placeholder='http://127.0.0.1:…/#…';input.autocomplete='off';input.spellcheck=false;label.append(input);
  const autoLabel=el('label','manufacturing-toggle live-auto'),auto=el('input');auto.type='checkbox';autoLabel.append(auto,document.createTextNode(t('Apply the agent’s changes at once, without showing them first')));
  auto.onchange=()=>applyAtOnce.set(auto.checked);

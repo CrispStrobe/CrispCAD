@@ -148,8 +148,6 @@ export function mountAssemblyEdgeControls(
    const replace=iconButton('Edit',kind==='aligned'?t`Edit edge dimension ${i+1}`:axisOf(kind)?t`Edit distance ${i+1} · ${names[kind]}`:t`Edit curve dimension ${i+1} · ${names[kind]}`);
    replace.disabled=!allowed.get(kind);
    replace.onclick=()=>start(kind,id);
-   remove.textContent='×';
-   remove.setAttribute('aria-label',t`Remove edge dimension ${i+1}`);
    remove.onclick=()=>{removeItem();render();};
    if(page?.annotationIssues.includes(id)){
     const warning=document.createElement('small');
@@ -166,7 +164,8 @@ export function mountAssemblyEdgeControls(
     };
     row.append(warning,keep);
    }
-   row.append(replace,remove);
+   const what=document.createElement('span');what.textContent=names[kind];
+   row.append(what,replace,remove);
    list.append(row);
   };
   dimensions.forEach((item,i)=>show(item.id,'aligned',i,()=>dimensions.splice(i,1)));

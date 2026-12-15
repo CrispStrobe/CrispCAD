@@ -21,9 +21,10 @@ export function mountLdrawPanel(shell:HTMLElement,host:LdrawPanelHost){
  const title=el('h2'),partFields=el('div','manufacturing-settings'),status=el('div','manufacturing-results');status.setAttribute('aria-live','polite');
  const partLabel=el('label','',t('Part number')),part=el('input');part.type='text';part.maxLength=68;part.autocapitalize='off';part.autocomplete='off';part.spellcheck=false;part.placeholder='3001';partLabel.append(part);
  const solidLabel=el('label','manufacturing-toggle'),solid=el('input');solid.type='checkbox';solidLabel.append(solid,document.createTextNode(' '+t('Solid body (printed, exported and checked for interference)')));
- partFields.append(el('p','',t('A part from the LDraw library, such as 3001 (brick 2 × 4), 3700 (Technic brick with hole) or 2780 (Technic pin), as a reference to design and check against. References are never printed or exported.')),partLabel,solidLabel);
+ partLabel.title=t('A part from the LDraw library, such as 3001 (brick 2 × 4), 3700 (Technic brick with hole) or 2780 (Technic pin), as a reference to design and check against. References are never printed or exported.');partFields.append(partLabel,solidLabel);
  const source=el('section'),current=el('p');source.setAttribute('aria-label',t('LDraw library'));
- const online=el('p','',t`The online library is the ldraw-stl mirror of the LDraw.org Parts Library (${LDRAW_MIRROR_URL}). Pressing the button downloads its file index (about 1.6 MB) and then only the files each part needs. The names of those files are visible to that server; your model is not sent.`);
+ // One line; the full privacy note (what is downloaded, what the server sees) is its tooltip.
+ const online=el('p','',t('Online: only part files are fetched; your model is not sent.'));online.title=t`The online library is the ldraw-stl mirror of the LDraw.org Parts Library (${LDRAW_MIRROR_URL}). Pressing the button downloads its file index (about 1.6 MB) and then only the files each part needs. The names of those files are visible to that server; your model is not sent.`;
  const zipInput=el('input');zipInput.type='file';zipInput.accept='.zip';zipInput.hidden=true;zipInput.setAttribute('aria-label',t('LDraw library ZIP'));
  const folderInput=el('input');folderInput.type='file';folderInput.hidden=true;folderInput.setAttribute('aria-label',t('LDraw library folder'));folderInput.setAttribute('webkitdirectory','');
  const button=(text:string,action:()=>void,className='')=>{const b=el('button',className,text);b.type='button';b.onclick=action;return b;};
