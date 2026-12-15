@@ -22,7 +22,12 @@ const CONTACT_MM3=1e-3;
  * How far `a` can move along ±axis (or ±X and ±Y for `xy`) before it runs into `b`, up to `search`: per way, one test at the
  * full distance, and only when that collides, halving the interval eight times (search / 256, about 0.003 mm for 0.8 mm).
  */
-function travel(a:BodyMesh,b:BodyMesh,direction:'x'|'y'|'z'|'xy',search:number,interference:Interference):{overlapMm3:number;gapMm:number|null;towards?:string}{
+function travel(a:BodyMesh,whole:BodyMesh,direction:'x'|'y'|'z'|'xy',search:number,interference:Interference,clip?:Clip):{overlapMm3:number;gapMm:number|null;towards?:string}{
+ // Only the part of the other body that the moving one can reach matters: clip it once to a box around the path (on
+ // the UNO case this leaves the board's surroundings instead of the whole base with its 51 bores and 99 studs).
+ const reach=(i:number)=>direction==='xy'?i<2:['x','y','z'].indexOf(direction)===i;
+ const b=clip?.(whole,{min:a.bounds.min.map((v,i)=>v-(reach(i)?search:0)-.01),max:a.bounds.max.map((v,i)=>v+(reach(i)?search:0)+.01)})??(clip?undefined:whole);
+ if(!b)return {overlapMm3:0,gapMm:null};
  const overlap=(by:readonly number[])=>{
   const moved=by.every(v=>v===0)?a:{...a,positions:Float32Array.from(a.positions,(v,i)=>v+by[i%3]),bounds:{min:a.bounds.min.map((v,i)=>v+by[i]),max:a.bounds.max.map((v,i)=>v+by[i])}};
   return interference([moved,b],{minVolumeMm3:CONTACT_MM3}).interfering.reduce((n,p)=>n+p.volumeMm3,0);
@@ -42,7 +47,8 @@ function travel(a:BodyMesh,b:BodyMesh,direction:'x'|'y'|'z'|'xy',search:number,i
  }
  return {overlapMm3:0,gapMm:best,...(towards?{towards}:{})};
 }
-export function measureDesign(bodies:readonly BodyMesh[],request:DesignMeasureRequest,interference:Interference):DesignMeasurement{
+type Clip=(body:BodyMesh,box:{min:readonly number[];max:readonly number[]})=>BodyMesh|undefined;
+export function measureDesign(bodies:readonly BodyMesh[],request:DesignMeasureRequest,interference:Interference,clip?:Clip):DesignMeasurement{
  const solids=bodies.filter(b=>!b.reference&&!b.hole);
  const measured=solids.map(b=>({id:b.id,name:b.name,volumeMm3:b.volume,areaMm2:area(b),boundsMm:{min:[...b.bounds.min],max:[...b.bounds.max]}}));
  let clash:DesignMeasurement['interference'];
@@ -55,7 +61,7 @@ export function measureDesign(bodies:readonly BodyMesh[],request:DesignMeasureRe
   const A=bodies.find(x=>x.id===a),B=bodies.find(x=>x.id===b);
   if(!A||!B||!A.indices.length||!B.indices.length)return [];
   const solidA={...A,reference:false,hole:false},solidB={...B,reference:false,hole:false};
-  if(direction)return [{a,b,searchMm,direction,...travel(solidA,solidB,direction,searchMm,interference)}];
+  if(direction)return [{a,b,searchMm,direction,...travel(solidA,solidB,direction,searchMm,interference,clip)}];
   const found=interference([solidA,solidB],{clearanceMm:searchMm});
   const overlap=found.interfering.reduce((n,p)=>n+p.volumeMm3,0),near=found.closerThanClearance[0];
   return [{a,b,searchMm,overlapMm3:overlap,gapMm:overlap>0?0:near?(near.gapMm<1e-6?0:near.gapMm):null}];

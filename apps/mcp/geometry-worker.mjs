@@ -13,7 +13,7 @@ const analyses={
  interference:(bodies,options)=>kernel.interference(bodies,options),
  slice:(bodies,{cut})=>({section:kernel.sliceAssembly({bodies},cut)}),
  section:(bodies,request)=>({report:kernel.probeSections(bodies,request)}),
- measure:(bodies,request)=>({measurement:measureDesign(bodies,request,(list,options)=>kernel.interference(list,options))}),
+ measure:(bodies,request)=>({measurement:measureDesign(bodies,request,(list,options)=>kernel.interference(list,options),(body,box)=>kernel.clipBody(body,box))}),
  materials:bodies=>materialMeasures(kernel,bodies),
  blends:(_bodies,{document,exact,bodies:ids,kernel:label,marks})=>({report:inspectSurfaceBlends({document,exact,bodies:ids,...(label?{kernel:label}:{}),marks:!!marks})}),
  mechanism:(bodies,settings,document,result)=>({report:checkMechanism((list,options)=>kernel.interference(list,options),document,result,settings)}),

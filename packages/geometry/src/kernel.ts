@@ -127,6 +127,20 @@ export async function createGeometryKernel(options: { wasmURL?: string; wasmBina
       });
       return { bodies: out, skipped };
     },
+    /** The part of a closed body inside a box (requirements: the other body near the one that moves). Undefined when it is not
+     * a closed solid or nothing of it is inside. */
+    clipBody(body: BodyMesh, box: { min: readonly number[]; max: readonly number[] }): BodyMesh | undefined {
+      const mesh = new module.Mesh({ numProp: 3, vertProperties: new Float32Array(body.positions), triVerts: new Uint32Array(body.indices) }); mesh.merge();
+      const solid = new module.Manifold(mesh), cube = module.Manifold.cube(box.max.map((v, i) => v - box.min[i]) as [number, number, number], false).translate(box.min as [number, number, number]);
+      const part = solid.intersect(cube);
+      try {
+        if (solid.status() !== 'NoError' || part.isEmpty()) return undefined;
+        const m = part.getMesh(), positions = new Float32Array(m.numVert * 3);
+        for (let i = 0; i < m.numVert; i++) for (let j = 0; j < 3; j++) positions[i * 3 + j] = m.vertProperties[i * m.numProp + j];
+        const b = part.boundingBox();
+        return { ...body, positions, indices: new Uint32Array(m.triVerts), volume: part.volume(), bounds: { min: [...b.min], max: [...b.max] } };
+      } finally { solid.delete(); cube.delete(); part.delete(); }
+    },
     hullPoints(points: readonly [number,number,number][]) { if(points.length<4||points.length>4096||points.some(p=>p.length!==3||p.some(v=>!Number.isFinite(v)||Math.abs(v)>1e6)))throw new Error(t('Collision hull points exceed the finite geometry budget'));const hull=module.Manifold.hull(points);try{if(hull.isEmpty())throw new Error(t('Collision segment is degenerate'));const mesh=hull.getMesh();return remember({positions:new Float64Array(Array.from({length:mesh.numVert*3},(_,i)=>mesh.vertProperties[Math.floor(i/3)*mesh.numProp+i%3])),indices:new Uint32Array(mesh.triVerts)});}finally{hull.delete();} },
   };
 }

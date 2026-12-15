@@ -17,7 +17,7 @@ import {createCodeHost} from '../apps/mcp/host.mjs';
 let kernel:GeometryKernel,host:DesignMeasureHost;
 beforeAll(async()=>{
  kernel=await createGeometryKernel({wasmBinary:await readFile('node_modules/manifold-3d/manifold.wasm')});
- host={async measure(doc,request){return measureDesign(kernel.evaluate(doc).bodies,request,(bodies,options)=>kernel.interference(bodies,options));}};
+ host={async measure(doc,request){return measureDesign(kernel.evaluate(doc).bodies,request,(bodies,options)=>kernel.interference(bodies,options),(body,box)=>kernel.clipBody(body,box));}};
 });
 afterEach(()=>{setLocale('en');});
 const program=(source:string)=>({version:1 as const,language:'brickwright-cad-script' as const,source,parameters:{}});
