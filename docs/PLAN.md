@@ -125,7 +125,7 @@ The owner approved all proposals and this order on 2026-12-14. A step starts whe
 | Order | Tasks | Why here |
 |---|---|---|
 | 8 | P23 newer kernel base: moved to the front, see above | fixes faults under everything else |
-| 9 | P24 agents cannot lose parts (done, 359750b), P34 requirements in the model (done, bae2a9b), P17 dependents (done, 006b8f6), P22 tool names (done, 6a504a8) | small, useful at once |
+| 9 | P24, P34 (version 64), P17, P22: done (359750b, bae2a9b, 006b8f6, 6a504a8) | |
 | 10 | P14 sketch on a face (done, bb91744, version 62); P40 sketch in the view, next; P39 the remaining windows | needed for almost every part |
 | 11 | P13 numbers in scripts from the view, P25 snapping | |
 | 12 | P28 fits per printer, then P37 joints, P27 mesh repair, P29 ready to print, P38 filament estimate | for 3D printing; P37 and P38 need test prints |
@@ -501,6 +501,10 @@ the sweep shows pass or fail per case. Each result says whether it used the mesh
 red box on the body. UNO case: 87.8 × 71.8 mm fits 88 × 72; the board rests on the base's posts, so "at least 0.2 mm between board and
 base" is broken (they touch). **Open:** a clearance along one direction only (the board's 0.35 mm lateral fit cannot be asked for
 today); holes are found by a point, not by a face name; the sweep does not check holes.
+
+**P34 follow-ups (S).** A clearance limited to one direction (the UNO board's 0.35 mm sideways fit; "board clearance at least 0.2 mm"
+is broken because the board rests on the posts, which is right); holes chosen by face name instead of a nearby point; when the delete
+question cannot be worked out, ask anyway instead of deleting.
 
 **P35. Building instructions (M, first slice about a week).**
 A PDF with a parts page and one page per step, new parts highlighted; for LEGO models and own kits.
