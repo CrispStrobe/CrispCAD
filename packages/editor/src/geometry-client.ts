@@ -20,7 +20,7 @@ export type MaterialMeasures={volumes:MaterialVolume[];overlaps?:MaterialOverlap
 /** Static interference of the evaluated solids (Manifold), as cad_check_interference reports it. */
 export type InterferenceOptions={minVolumeMm3?:number;clearanceMm?:number;includeReferences?:boolean};
 export type InterferenceReport={interfering:{a:string;b:string;volumeMm3:number;boundsMm?:{min:number[];max:number[]}}[];closerThanClearance:{a:string;b:string;gapMm:number}[]};
-type GeometryPayload={document:CadDocument;printability?:Partial<PrintabilitySettings>;manufacturing?:ManufacturingRequest;materials?:true;mechanism?:MechanismSettings;interference?:InterferenceOptions;inspect?:true;sectionProbe?:SectionProbeRequest;measure?:DesignMeasureRequest}|OffsetRequest|SliceRequest|MeshRepairRequest|ExactRequest|SurfaceBlendWorkerRequest;
+type GeometryPayload={document:CadDocument;firstLayerBevelMm?:number;printability?:Partial<PrintabilitySettings>;manufacturing?:ManufacturingRequest;materials?:true;mechanism?:MechanismSettings;interference?:InterferenceOptions;inspect?:true;sectionProbe?:SectionProbeRequest;measure?:DesignMeasureRequest}|OffsetRequest|SliceRequest|MeshRepairRequest|ExactRequest|SurfaceBlendWorkerRequest;
 export type GeometryRequest=GeometryPayload&{request:number;wasmURL:string;locale:string;exactLimits?:ExactLimits};
 type WorkerResult=MeshRepairResult|GeometryResult|SketchProfile|AssemblySection|PrintabilityReport|ManufacturingReport|MechanismReport|ExactCommandResult|SurfaceBlendReport|MaterialMeasures|InterferenceReport|BodyInspection[]|SectionProbeReport|DesignMeasurement;
 /** An exact-kernel failure with the body and feature it names (see @brickwright/cad-exact). */
@@ -163,6 +163,8 @@ export function createGeometryClient(wasmURL: string, createWorker?: () => Worke
   };
   return {
     evaluate(document:CadDocument){return geometry.send<GeometryResult>({document});},
+    /** The model for a print export: each solid's lowest `mm` bevelled inward at 45° (P29). */
+    evaluateBevelled(document:CadDocument,mm:number){return geometry.send<GeometryResult>({document,firstLayerBevelMm:mm});},
     sliceAssembly(geometry_:GeometryResult,cut:AssemblyCut){return geometry.send<AssemblySection>({slice:{geometry:geometry_,cut}});},
     /** Repair of one mesh (P27), in the worker beside Manifold. */
     repairMesh(mesh:{readonly positions:readonly number[];readonly indices:readonly number[]},settings:MeshRepairOptions={},signal?:AbortSignal){

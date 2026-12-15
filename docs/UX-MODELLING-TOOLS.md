@@ -123,6 +123,11 @@ file, 4 open edges: not a closed solid, so it is shown and not printed") and off
 model lists every change and every refusal at once, the repaired mesh is the preview and the old open edges are red. Apply or Enter keeps it
 as one Undo step, Escape leaves. It is not on the tool base: that needs the exact kernel's edges and faces, which a mesh does not have.
 
+**Ready to print** (P29, 2026-12-15). *Put a face down* (mesh bar, menu) waits for a tap on the face that should lie on the bed; a chosen
+flat face of an exact body offers *Put this face down* on its bar. *Split to fit the bed* is a panel beside the model: bed size, pin
+diameter and clearance at once, pin length and wall under More; the cut planes and pin circles are the preview, the list says each piece
+and joint. No value to drag, so not on the tool base.
+
 **Freeform.** Starts from a box, ball, cylinder or an existing surface, never from an empty view. Tap a point, edge or
 face; one manipulator moves it. Mirror is one switch, shown as a line. Two displays: smooth and cage. Reach ("how far the
 neighbours follow") is one slider. Needs a tested prototype before the build.

@@ -17,6 +17,7 @@ const analyses={
  materials:bodies=>materialMeasures(kernel,bodies),
  blends:(_bodies,{document,exact,bodies:ids,kernel:label,marks})=>({report:inspectSurfaceBlends({document,exact,bodies:ids,...(label?{kernel:label}:{}),marks:!!marks})}),
  mechanism:(bodies,settings,document,result)=>({report:checkMechanism((list,options)=>kernel.interference(list,options),document,result,settings)}),
+ bevel:(bodies,{mm})=>kernel.bevelFirstLayer(bodies,mm),
  render:(bodies,options)=>({views:options.views.map(view=>({view,png:Buffer.from(renderBodies(bodies,view,options.size)).toString('base64')}))}),
 };
 parentPort.on('message',({id,document,locale,printability,analysis})=>{try{setLocale(locale??'en');

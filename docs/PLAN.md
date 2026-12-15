@@ -507,6 +507,19 @@ First measured values (owner, 2026-12-14, Bambu Lab A1, standard mode, coupons o
 
 **P29. Ready to print (M).**
 Choose the face that lies on the bed; split a part that is too large, with pins for alignment. Sending to a slicer needs the Mac app.
+**Done 2026-12-15** (`packages/core/src/print-prep.ts`, `packages/editor/src/print-tools.ts`), no new document version:
+- `lay-flat ["name"|id] <direction>` (MCP `cad_lay_flat`): turns the body about its middle so that the direction out of a face points
+  down and drops it on the bed; says how much lies on the bed, or that only an edge or a point does. In the editor: *Put a face down* on the
+  mesh bar and *Put a face on the bed…* (tap the face), and *Put this face down* on the bar of a chosen flat face. One Undo step.
+- `fit-bed ["name"|id] [bed X,Y,Z] [pin d] [pin-length mm] [clearance mm] [wall mm] [no-pins]` (MCP `cad_fit_bed`), panel *Split to fit
+  the bed…* with the cuts and pins as a preview: evenly spaced cuts per axis as split nodes (pieces follow later edits), at every joint at
+  least two pin holes where the material is deepest and farthest apart (one more per 80 mm, at most six), the pins as bodies lying beside
+  the model. A joint too thin for two pins is named and left to glue. Clearance: 0.3 mm on the diameter by default, from the owner's
+  Technic-pin measurement (P28); P28's printer profiles had not landed, so it is a parameter. Bed default 220 × 220 × 250 mm.
+- First-layer bevel as an export option (STL and 3MF dialog, MCP `firstLayerBevelMm`, CLI `--first-layer-bevel <mm>`): the lowest
+  millimetres of each body bevelled inward at 45° in 0.1 mm steps; the model is not changed.
+Not done: sending to a slicer (needs the Mac app); a best-orientation button (cad_check_printability ranks the six axes); fit by turning
+on the bed (a part that fits diagonally is still cut); pins printed in the owner's material not yet tested on a real joint.
 
 **P30. KiCad board as a reference body (M–L).** Own reader: outline, holes, component heights; for cases around one's own boards.
 

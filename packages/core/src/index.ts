@@ -32,6 +32,7 @@ export * from './edit-commands.js';
 export * from './deletion-impact.js';
 export * from './requirements.js';
 export * from './mesh-repair.js';
+export * from './print-prep.js';
 export * from './face-listing.js';
 export * from './bom.js';
 export * from './materials.js';

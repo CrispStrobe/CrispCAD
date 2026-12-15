@@ -100,6 +100,8 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('drawing',0,'add-datum','Add datum…',{requires:'hasExactSheet',hint:'Place a datum on a face or edge of the exact assembly sheet'}),
  entry('drawing',0,'add-tolerance','Add tolerance frame…',{requires:'hasExactSheet',hint:'Place a geometric tolerance frame on a face or edge of the exact assembly sheet'}),
  entry('drawing',1,'printability','Check printability…',{requires:'canExport'}),
+ entry('drawing',2,'lay-flat','Put a face on the bed…',{requires:'oneBody',hint:'Tap the face of the selected body that should lie on the bed'}),
+ entry('drawing',2,'fit-bed','Split to fit the bed…',{requires:'oneBody',hint:'Cut a body that is too large for the bed into pieces, with holes and pins for alignment'}),
  entry('drawing',2,'repair-mesh','Repair mesh…',{requires:'oneBody',hint:'Close openings, turn faces the right way and clean a mesh from a file (STL, OBJ, PLY, 3MF)'}),
  entry('drawing',1,'manufacturing','Check for manufacturing…',{requires:'canExport',exact:true}),
  entry('drawing',1,'materials','Materials and mass…',{requires:'canExport'}),

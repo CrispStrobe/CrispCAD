@@ -30,6 +30,8 @@ export interface CommandScriptOptions {
  blends?:CommandRunnerOptions['blends'];
  /** Serves `repair`, as for `runScriptAsync`. */
  meshRepair?:CommandRunnerOptions['meshRepair'];
+ /** Serves `lay-flat`, `fit-bed` and `estimate`, as for `runScriptAsync`. */
+ print?:CommandRunnerOptions['print'];
  /** Serves `explode auto` and `mechanism`, as for `runScriptAsync`. */
  assembly?:CommandRunnerOptions['assembly'];
  /** Serves `datum` and `tolerance` placements, as for `runScriptAsync`. */
@@ -79,7 +81,7 @@ export async function runCommandScript(session:CadSession,script:string,options:
   if(session.modelSourceLive)trial.enableModelSource();
   trial.select(session.state.selection);
   const journal=options.journal?{withInvocation:<T,>(_line:string,run:()=>T)=>run(),summary:()=>options.journal!.summary(),export:(format?:'cadscript'|'replay')=>options.journal!.export(format)}:undefined;
-  const runner=createCommandRunner(trial,{exact:options.exact,generated:options.generated,...(options.manufacturing?{manufacturing:options.manufacturing}:{}),...(options.materials?{materials:options.materials}:{}),...(options.meshRepair?{meshRepair:options.meshRepair}:{}),...(options.blends?{blends:options.blends}:{}),...(options.assembly?{assembly:options.assembly}:{}),...(options.drawing?{drawing:options.drawing}:{}),...(options.section?{section:options.section}:{}),...(options.measure?{measure:options.measure}:{}),...(options.revisions?{revisions:options.revisions}:{}),signal:options.signal,...(journal?{journal}:{})});
+  const runner=createCommandRunner(trial,{exact:options.exact,generated:options.generated,...(options.manufacturing?{manufacturing:options.manufacturing}:{}),...(options.materials?{materials:options.materials}:{}),...(options.meshRepair?{meshRepair:options.meshRepair}:{}),...(options.print?{print:options.print}:{}),...(options.blends?{blends:options.blends}:{}),...(options.assembly?{assembly:options.assembly}:{}),...(options.drawing?{drawing:options.drawing}:{}),...(options.section?{section:options.section}:{}),...(options.measure?{measure:options.measure}:{}),...(options.revisions?{revisions:options.revisions}:{}),signal:options.signal,...(journal?{journal}:{})});
   const results=await runner.runScriptAsync(script,{maxLines:options.maxLines});
   if(!results.length)throw new Error(t('Enter a command.'));
   options.signal?.throwIfAborted();

@@ -90,8 +90,9 @@ describe('repairMesh',()=>{
   const s=sphere(40,140,296),broken=flip(without(s,[5000,5001,5002,20000,20001,40000]),[100,101,102,30000]);
   const start=performance.now(),r=repair(broken),ms=performance.now()-start;
   expect(r.solid).toBe(true);expect(kinds(r)['turned-triangles']).toBe(4);expect(r.changes.filter(c=>c.kind==='closed-opening')).toHaveLength(3);
-  expect(ms).toBeLessThan(20000);
- });
+  // About 2 s on a quiet machine; the bound only catches a runaway (the Mac is shared, its load reaches 60).
+  expect(ms).toBeLessThan(120000);
+ },180000);
 });
 
 describe('repair, the command',()=>{

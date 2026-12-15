@@ -94,6 +94,39 @@ export async function createGeometryKernel(options: { wasmURL?: string; wasmBina
         return { positions, indices: Array.from(mesh.triVerts), volume: result.volume() };
       } catch { return undefined; } finally { for (const m of built) m.delete(); }
     },
+    /** Ready to print (P29): each solid's lowest `mm` bevelled inward at 45° (in steps of at most 0.1 mm), so that the
+     * squashed first layer does not bulge out (elephant's foot). Undefined `mm` or 0: the bodies as they are. A body
+     * that would lose more than half its volume is left as it is and named in `skipped`. */
+    bevelFirstLayer(bodies: readonly BodyMesh[], mm: number): { bodies: BodyMesh[]; skipped: string[] } {
+      if (!(mm > 0)) return { bodies: [...bodies], skipped: [] };
+      if (mm > 5) throw new RangeError(t('The first-layer bevel is at most 5 mm.'));
+      const skipped: string[] = [];
+      const out = bodies.map(body => {
+        if (body.reference || body.hole || !body.indices.length) return body;
+        const made: { delete(): void }[] = [];
+        try {
+          const mesh = new module.Mesh({ numProp: 3, vertProperties: new Float32Array(body.positions), triVerts: new Uint32Array(body.indices) }); mesh.merge();
+          const solid = new module.Manifold(mesh); made.push(solid);
+          const { min, max } = solid.boundingBox(), foot = solid.slice(min[2] + Math.min(0.02, mm / 8)); made.push(foot);
+          if (foot.isEmpty()) return body;
+          const steps = Math.min(50, Math.max(2, Math.ceil(mm / 0.1))), h = mm / steps, pad = 10 + mm;
+          const outside = module.CrossSection.square([max[0] - min[0] + 2 * pad, max[1] - min[1] + 2 * pad]).translate([min[0] - pad, min[1] - pad]); made.push(outside);
+          const rings: Manifold[] = [];
+          for (let i = 0; i < steps; i++) {
+            const inset = foot.offset(-mm * (1 - i / steps), 'Miter', 2); made.push(inset);
+            const ring = module.CrossSection.difference([outside, inset]); made.push(ring);
+            const slab = ring.extrude(h + (i ? 0 : 0.01)).translate([0, 0, min[2] + i * h - (i ? 0 : 0.01)]); made.push(slab); rings.push(slab);
+          }
+          const cutter = module.Manifold.union(rings); made.push(cutter);
+          const result = solid.subtract(cutter); made.push(result);
+          if (result.status() !== 'NoError' || result.isEmpty() || result.volume() < solid.volume() / 2) { skipped.push(body.id); return body; }
+          const m = result.getMesh(), positions = new Float32Array(m.numVert * 3);
+          for (let i = 0; i < m.numVert; i++) for (let k = 0; k < 3; k++) positions[i * 3 + k] = m.vertProperties[i * m.numProp + k];
+          return { ...body, positions, indices: new Uint32Array(m.triVerts), volume: result.volume() };
+        } catch { skipped.push(body.id); return body; } finally { for (const m of made) m.delete(); }
+      });
+      return { bodies: out, skipped };
+    },
     hullPoints(points: readonly [number,number,number][]) { if(points.length<4||points.length>4096||points.some(p=>p.length!==3||p.some(v=>!Number.isFinite(v)||Math.abs(v)>1e6)))throw new Error(t('Collision hull points exceed the finite geometry budget'));const hull=module.Manifold.hull(points);try{if(hull.isEmpty())throw new Error(t('Collision segment is degenerate'));const mesh=hull.getMesh();return remember({positions:new Float64Array(Array.from({length:mesh.numVert*3},(_,i)=>mesh.vertProperties[Math.floor(i/3)*mesh.numProp+i%3])),indices:new Uint32Array(mesh.triVerts)});}finally{hull.delete();} },
   };
 }

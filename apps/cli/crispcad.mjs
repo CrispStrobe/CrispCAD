@@ -28,6 +28,8 @@ const argv=process.argv.slice(2),positional=[];let dryRun=false,outDir,materials
 // Options of the review verbs (printability, interference, render).
 // The user's word that the use is not commercial (imports and exports of -NC licensed parts).
 let nonCommercial=false;
+// The first-layer bevel of stl and 3mf exports (mm).
+let firstLayerBevelMm;
 const ldraw={},ldrawHeader={};let ldrawLibrary,creditsPath;
 const printability={},interference={},render={};
 // Manufacturing check options (read-only; the CLI's "manufacturing" verb).
@@ -38,6 +40,7 @@ for(let i=0;i<argv.length;i++){
  else if(argv[i]==='--accept-loss'&&argv[i+1]&&argv[i+2]){acceptLoss={bodies:argv[++i].split(',').map(v=>v.trim()).filter(Boolean),reason:argv[++i]};}
  else if(argv[i]==='--time-limit'&&Number(argv[i+1])>0)commandSeconds=Number(argv[++i]);
  else if(argv[i]==='--non-commercial')nonCommercial=true;
+ else if(argv[i]==='--first-layer-bevel'&&Number(argv[i+1])>=0)firstLayerBevelMm=Number(argv[++i]);
  else if(argv[i]==='--out'&&argv[i+1])outDir=resolve(argv[++i]);
  else if(argv[i]==='--process'&&argv[i+1])check.process=argv[++i];
  else if(Object.hasOwn(numberOptions,argv[i])&&argv[i+1])check[numberOptions[argv[i]]]=Number(argv[++i]);
@@ -146,14 +149,14 @@ try{
   result={revision:rendered.revision,images};
  }
  else if(verb==='stl'){
-  const exported=await host.call('cad_export_stl',{...(notes?{modificationNotes:notes}:{}),...(nonCommercial?{nonCommercial:true}:{}),...(objectIds?{objectIds}:{})}),path=resolve(commands[0]);
+  const exported=await host.call('cad_export_stl',{...(firstLayerBevelMm?{firstLayerBevelMm}:{}),...(notes?{modificationNotes:notes}:{}),...(nonCommercial?{nonCommercial:true}:{}),...(objectIds?{objectIds}:{})}),path=resolve(commands[0]);
   // An attributed export is the STL and its attribution JSON; both are written, side by side.
   const files=exported.files??[exported],written=[];
   for(const [index,file] of files.entries()){const bytes=Buffer.from(file.base64,'base64'),target=index?`${path}.attribution.json`:path;await writeFile(target,bytes);written.push({name:file.name,mime:file.mime,path:target,bytes:bytes.length});}
   result={...(exported.files?{format:exported.format,distribution:exported.distribution}:{}),files:written};
  }
  else if(verb==='3mf'){
-  const {base64,...rest}=await host.call('cad_export_3mf',{...(notes?{modificationNotes:notes}:{}),...(nonCommercial?{nonCommercial:true}:{}),...(objectIds?{objectIds}:{})}),path=resolve(commands[0]),bytes=Buffer.from(base64,'base64');
+  const {base64,...rest}=await host.call('cad_export_3mf',{...(firstLayerBevelMm?{firstLayerBevelMm}:{}),...(notes?{modificationNotes:notes}:{}),...(nonCommercial?{nonCommercial:true}:{}),...(objectIds?{objectIds}:{})}),path=resolve(commands[0]),bytes=Buffer.from(base64,'base64');
   await writeFile(path,bytes);result={...rest,path,bytes:bytes.length};
  }
  else if(verb==='dat'){

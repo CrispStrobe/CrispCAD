@@ -108,6 +108,8 @@ self.onmessage = async (event: MessageEvent<GeometryRequest>) => {
       self.postMessage({request,result:checkPrintability(result.bodies,event.data.printability)});
       return;
     }
+    // An export with a first-layer bevel (P29): the solids' lowest millimetres bevelled inward.
+    if(event.data.firstLayerBevelMm){const {bodies}=ready.bevelFirstLayer(result.bodies,event.data.firstLayerBevelMm);const bevelled={...result,bodies};self.postMessage({request,result:bevelled});return;}
     self.postMessage({ request, result }, { transfer: result.bodies.flatMap(b => [b.positions.buffer, b.indices.buffer]) });
   } catch (error) {
     const diagnostic=error instanceof FeatureEvaluationError?error.diagnostic:error&&typeof error==='object'&&'diagnostic' in error?(error as {diagnostic:unknown}).diagnostic:undefined;

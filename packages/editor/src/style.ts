@@ -185,6 +185,8 @@ export const editorStyle = `
 .main[data-tool]>.inspector,.main[data-tool]>.shape-picker{display:none!important}
 .tool-panel{grid-column:3;grid-row:1/-1;box-sizing:border-box;display:flex;flex-direction:column;gap:12px;min-height:0;overflow:auto;padding:14px 12px;background:#17232e;border-left:1px solid #304252;font-size:13px;overscroll-behavior:contain}
 .tool-panel [hidden]{display:none!important}.tool-panel p{margin:0}
+.export-bevel{display:flex;align-items:center;gap:8px;min-height:44px}.export-bevel[hidden]{display:none}.export-bevel input[type=checkbox]{width:24px;height:24px;margin:0}.export-bevel input[type=number]{width:84px;min-height:44px}
+.fit-bed-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.fit-bed-fields label,.fit-bed-pins label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#bdcdd8}.fit-bed-fields input,.fit-bed-pins input{min-height:44px;width:100%;box-sizing:border-box}.fit-bed-pins{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.fit-bed-plan{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;color:#e7edf5}
 .repair-changes{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;color:#e7edf5}.repair-body{font-weight:600;color:#e7edf5}.repair-before,.repair-after{color:#bdcdd8}.repair-refused p+p{margin-top:6px}
 .tool-panel button{min-height:44px;padding:6px 12px;border-radius:8px;font-size:13px}
 .tool-panel-header{display:flex;align-items:center;gap:9px}.tool-panel-header h2{margin:0;font-size:16px}.tool-panel-header .tool-icon{width:24px;height:24px;color:#fac15a}
