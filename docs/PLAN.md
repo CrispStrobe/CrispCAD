@@ -322,6 +322,9 @@ be dragged in a script body, comments and formatting survive, undo is one step, 
 `PlanarSketch.plane` knows XY, XZ and YZ only. Add a flat face by its version-59 name, with a fixed rule for origin and direction, in a new
 document version. The sketch follows the face; a lost face is reported with "choose another face". Extrude up, or cut to a depth or
 through. **Done when** a pocket on the top of a box stays there as the box grows, by GUI, command, MCP and script, and in STEP.
+The existing ways into a sketch must reach a face too: BrickWright's "Send to CAD" from a vector costume (artwork-linked sketches, versions 39–40,
+`costume-profiles.ts`, `costume-refresh.ts`; a refresh keeps the face), SVG icons, DXF/DWG import and lettering. BrickWright's plane picker gets a face
+option through the SDK in the next pin.
 
 **P15. Edge groups (S, first part goes into P12.0).**
 "Along the rounding line", "all edges of this face", "same size", with the number of edges. Part one stores the edges' names. Part two
