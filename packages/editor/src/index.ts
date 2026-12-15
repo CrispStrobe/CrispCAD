@@ -1,4 +1,5 @@
 import {describeSelection,formatEdgeReference,drawingBendTables,frameOfJoint,parseJointCommand,runLayFlatCommand,physicsMaterials,documentGeometryKey,deletionImpact,unknownDeletionImpact,isSurfaceOperation} from '@brickwright/cad-core';
+import {Box3,Vector3} from 'three';
 import {canAddRobotElectronics,addRobotElectronics} from './robot-electronics.js';
 import {mountSimulationPanel} from './simulation-panel.js';
 import {mountScrewRedesign} from './screw-redesign.js';
@@ -495,7 +496,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     start:(kind,chosen)=>beginTool(sheetTool({doc:session.state.document,kind,sheets:chosen.sheets,...(chosen.body?{body:chosen.body}:{})}))});
   // Meshes from files (P27): a bar with Repair mesh, and the repair panel beside the model.
   // Freeform, prototype (P12d): only the menu entry Exact › Freeform (Prototype) opens it.
-  const freeformPanel=mountFreeformPrototype({session,view:viewport,main,viewHost,exact:()=>client.exact,done:()=>{if(!operationError&&!running&&built)message.textContent=readyMessage();}});
+  const freeformPanel=mountFreeformPrototype({session,view:viewport,main,viewHost,exact:()=>client.exact,frame:(min,max,radius)=>viewport.frame(undefined,false,new Box3(new Vector3(...min),new Vector3(...max)),radius),done:()=>{if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   const repairPanel=mountRepairPanel({session,main,canvas:viewport.canvas,host:()=>meshRepairHost,preview:shape=>viewport.showPreview(shape),done:()=>{meshBar.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   // Ready to print (P29): Put a face down, and Split to fit the bed.
   const fitBedPanel=mountFitBedPanel({session,main,canvas:viewport.canvas,host:printHost,preview:shape=>viewport.showPreview(shape),done:()=>{meshBar.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});

@@ -26,6 +26,8 @@ export interface FreeformOptions {
  /** The editor's `.main` grid (the panel takes the side panel's place) and the 3D view. */
  readonly main:HTMLElement;readonly viewHost:HTMLElement;
  exact():ExactCommandHost;
+ /** Turns the view to a box of world millimetres, with `radius` mm around its middle at least. */
+ frame?(min:Vec3,max:Vec3,radius:number):void;
  /** After the panel closed; `added` names the new body. */
  done(added?:string):void;
 }
@@ -57,7 +59,12 @@ export function mountFreeformPrototype(options:FreeformOptions){
   const title=el('h2','',t('Freeform'));title.title=t('Control cage over a smooth surface (B-spline, as subdivision)');const badge=el('span','freeform-badge',t('Prototype'));header.append(title,badge);
   const intro=el('p','freeform-intro',t('Tap a point, an edge or a face of the cage, then drag it or one of its arrows. The smooth surface follows; the exact solid is built when you let go.'));
   const starts=el('div','tool-segments');starts.setAttribute('role','group');starts.setAttribute('aria-label',t('Start from'));
-  const startButtons=(['box','sheet'] as const).map(kind=>{const b=el('button','',kind==='box'?t('Box'):t('Flat surface'));b.type='button';b.title=kind==='box'?t('A tube of 8 × 3 points with flat ends: a closed solid'):t('A flat sheet of 4 × 4 points, thickened into a solid');b.onclick=()=>{if(kind===(cage.closed?'box':'sheet'))return;remember();cage=kind==='box'?boxCage([40,40,30]):sheetCage(60,40,4,4);choose(undefined);changed(true);paintStarts();};starts.append(b);return b;});
+  const startButtons=(['box','sheet'] as const).map(kind=>{const b=el('button','',kind==='box'?t('Box'):t('Flat surface'));b.type='button';b.title=kind==='box'?t('A tube of 8 × 3 points with flat ends: a closed solid'):t('A flat sheet of 4 × 4 points, thickened into a solid');b.onclick=()=>{if(kind===(cage.closed?'box':'sheet'))return;remember();cage=kind==='box'?boxCage([40,40,30]):sheetCage(60,40,4,4);choose(undefined);changed(true);paintStarts();frameCage();};starts.append(b);return b;});
+  /** The view frames the cage with room around it for the arrows, which stand a finger's width beside the points. */
+  const frameCage=()=>{
+   if(!options.frame)return;const all=cage.points.flat(),min=[0,1,2].map(i=>Math.min(...all.map(p=>p[i]))) as unknown as Vec3,max=[0,1,2].map(i=>Math.max(...all.map(p=>p[i]))) as unknown as Vec3;
+   options.frame(min,max,Math.hypot(...sub(max,min))*.8);
+  };
   const paintStarts=()=>startButtons.forEach((b,i)=>b.setAttribute('aria-pressed',String((i===0)===cage.closed)));
   const chosenText=el('p','freeform-choice');chosenText.setAttribute('aria-live','polite');
   const actions=el('div','tool-panel-offers freeform-actions');
@@ -168,23 +175,25 @@ export function mountFreeformPrototype(options:FreeformOptions){
    return next;
   }
 
-  // The arrows of the tool base: X, Y and Z at the middle of the choice, and Size for a ring.
+  // The arrows of the tool base: X, Y and Z at the middle of the choice, and Size for a ring. Each arrow's number is how far
+  // this drag moves the choice (and Size how much it scales it), so at rest it is 0 mm (100 %) and every arrow stands a
+  // finger's width from the middle on its own side: X, Y and Z point three ways and do not crowd one another.
   interface AxisHandle {show():void;hide():void;update():void;dispose():void}
   const centre=()=>choice?cageCentre(cage,choice.points):[0,0,0] as Vec3;
   let dragBase:FreeformCage|undefined,sizeBase:{cage:FreeformCage;value:number}|undefined;
   const handles:AxisHandle[]=([0,1,2] as const).map(axis=>{
    const direction=[0,0,0] as unknown as Vec3;(direction as number[])[axis]=1;
-   const label=['X','Y','Z'][axis];let mounted:ReturnType<typeof mountToolHandle>|undefined;
-   const moveTo=(value:number,base:FreeformCage)=>{const by=[0,0,0] as unknown as Vec3;(by as number[])[axis]=value-cageCentre(base,choice!.points)[axis];return moved(base,choice!.points,by);};
+   const label=['X','Y','Z'][axis];let mounted:ReturnType<typeof mountToolHandle>|undefined,moving=0;
+   const moveBy=(value:number,base:FreeformCage)=>{const by=[0,0,0] as unknown as Vec3;(by as number[])[axis]=value;return moved(base,choice!.points,by);};
    return {
     show(){
      if(mounted)return;
      mounted=mountToolHandle(viewHost,{view,label,unit:'mm',min:-10000,max:10000,
-      value:()=>Number(centre()[axis].toFixed(3)),
+      value:()=>moving,
       spots:()=>choice?[{at:centre(),direction}]:[],
-      drag(value,done){if(!choice)return;if(!dragBase){dragBase=cage;remember();framesOn();}cage=moveTo(value,dragBase);if(done){dragBase=undefined;framesOff();}changed(done,!done);},
-      cancelled(){if(dragBase){cage=dragBase;dragBase=undefined;history.pop();framesOff();changed(true);}},
-      type(text){const v=Number(text.replace(',','.'));if(!Number.isFinite(v))throw new Error(t('Enter a number.'));remember();cage=moveTo(v,cage);changed(true);},
+      drag(value,done){if(!choice)return;if(!dragBase){dragBase=cage;remember();framesOn();}moving=done?0:value;cage=moveBy(value,dragBase);if(done){dragBase=undefined;framesOff();}changed(done,!done);},
+      cancelled(){moving=0;if(dragBase){cage=dragBase;dragBase=undefined;history.pop();framesOff();changed(true);}},
+      type(text){const v=Number(text.replace(',','.'));if(!Number.isFinite(v))throw new Error(t('Enter a number.'));if(!v)return;remember();cage=moveBy(v,cage);changed(true);},
      });
      mounted.state='preview';
      (viewHost.lastElementChild as HTMLElement).dataset.axis=label;
@@ -204,9 +213,9 @@ export function mountFreeformPrototype(options:FreeformOptions){
      mounted=mountToolHandle(viewHost,{view,label:t('Size'),unit:'%',min:5,max:500,
       value:()=>sizeValue,
       spots:()=>choice?.kind==='ring'?[{at:cage.points[choice.row!][0],direction:outward(),perMm:100/Math.max(1,Math.hypot(...sub(cage.points[choice.row!][0],centre())))}]:[],
-      drag(value,done){if(choice?.kind!=='ring')return;if(!sizeBase){sizeBase={cage,value:sizeValue};remember();framesOn();}sizeValue=value;cage=scaleCagePoints(sizeBase.cage,choice.points,value/sizeBase.value);if(done){sizeBase=undefined;framesOff();}changed(done,!done);},
-      cancelled(){if(sizeBase){cage=sizeBase.cage;sizeValue=sizeBase.value;sizeBase=undefined;history.pop();framesOff();changed(true);}},
-      type(text){const v=Number(text.replace(',','.'));if(!(v>=5&&v<=500))throw new Error(t('Enter 5 to 500 %.'));if(choice?.kind!=='ring')return;remember();cage=scaleCagePoints(cage,choice.points,v/sizeValue);sizeValue=v;changed(true);},
+      drag(value,done){if(choice?.kind!=='ring')return;if(!sizeBase){sizeBase={cage,value:100};remember();framesOn();}sizeValue=done?100:value;cage=scaleCagePoints(sizeBase.cage,choice.points,value/100);if(done){sizeBase=undefined;framesOff();}changed(done,!done);},
+      cancelled(){sizeValue=100;if(sizeBase){cage=sizeBase.cage;sizeBase=undefined;history.pop();framesOff();changed(true);}},
+      type(text){const v=Number(text.replace(',','.'));if(!(v>=5&&v<=500))throw new Error(t('Enter 5 to 500 %.'));if(choice?.kind!=='ring'||v===100)return;remember();cage=scaleCagePoints(cage,choice.points,v/100);changed(true);},
      });
      (viewHost.lastElementChild as HTMLElement).dataset.axis='size';
     },
@@ -330,7 +339,7 @@ export function mountFreeformPrototype(options:FreeformOptions){
    else if(!event.ctrlKey&&!event.metaKey)event.stopPropagation();
   };
   const unsubscribe=session.subscribe(s=>{if(s.revision!==revision)end();});
-  paintStarts();choose(undefined);changed(true);
+  paintStarts();choose(undefined);changed(true);frameCage();
   close=()=>end();
  }
  return {open,close(){close?.();},get active(){return !!close;},dispose(){close?.();}};
