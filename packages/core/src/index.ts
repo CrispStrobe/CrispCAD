@@ -18,6 +18,7 @@ export * from './face-sketch.js';
 export * from './face-sketch-commands.js';
 export * from './code-number-commands.js';
 export * from './surfaces.js';
+export * from './freeform-cage.js';
 export * from './surface-commands.js';
 export * from './face-snap.js';
 export * from './face-outline-check.js';

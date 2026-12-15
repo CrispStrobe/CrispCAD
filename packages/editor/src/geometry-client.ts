@@ -10,7 +10,7 @@ type OffsetRequest={offset:{sketch:PlanarSketch;context:Pick<CadDocument,'parame
 type SliceRequest={slice:{geometry:GeometryResult;cut:AssemblyCut}};
 /** Mesh repair (P27): the mesh itself, beside the kernel that merges overlapping shells; no model is built. */
 type MeshRepairRequest={meshRepair:{positions:number[];indices:number[];settings:MeshRepairOptions}};
-type ExactRequest={exact:{operation:ExactCommandRequest['operation'];document:CadDocument;bodies:string[];step?:ExactCommandRequest['step']}};
+type ExactRequest={exact:{operation:ExactCommandRequest['operation'];document:CadDocument;bodies:string[];step?:ExactCommandRequest['step'];freeform?:ExactCommandRequest['freeform']}};
 /** The manufacturing check: the meshes are evaluated in the worker, the exact data comes with the request. */
 export type ManufacturingRequest={settings:ManufacturingSettings;bodies:string[];exact?:ExactDrawingData;exactUnavailable?:string;kernel?:string};
 /** The surface-blend inspection: the analysis of exact data, in the worker (no meshes are evaluated). */
@@ -164,7 +164,7 @@ export function createGeometryClient(wasmURL: string, createWorker?: () => Worke
   });
   const exactHost:ExactCommandHost={
     run(request,signal){
-      return exact.send<ExactCommandResult>({exact:{operation:request.operation,document:request.document,bodies:[...request.bodies],...(request.step?{step:{name:request.step.name,bytes:request.step.bytes}}:{}),...(request.faceMesh?{faceMesh:true}:{}),...(request.flat?{flat:{...request.flat}}:{})}},signal);
+      return exact.send<ExactCommandResult>({exact:{operation:request.operation,document:request.document,bodies:[...request.bodies],...(request.step?{step:{name:request.step.name,bytes:request.step.bytes}}:{}),...(request.faceMesh?{faceMesh:true}:{}),...(request.flat?{flat:{...request.flat}}:{}),...(request.freeform?{freeform:request.freeform}:{})}},signal);
     },
   };
   return {

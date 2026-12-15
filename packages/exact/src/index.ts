@@ -31,6 +31,7 @@ import {STEP_ROUND_TRIP_TOLERANCE,sha256HexSync} from '@brickwright/cad-core';
 import type {BendReport,FlatPatternReport,FlatPatternRequest,StepEvidence} from '@brickwright/cad-core';
 import {flatPatternOf,sheetChain} from './sheet-metal.js';
 import {surfaceDisplay} from './surfaces.js';
+import {buildFreeform} from './freeform.js';
 
 export * from './identity.js';
 export {lowerCodeShape,evaluateCadScript,cadScript,revolveProfile,MIN_EXACT_SEGMENTS,MAX_POLYHEDRON_FACES} from './lower-cad-script.js';
@@ -38,6 +39,8 @@ export {lowerDocumentBody,lowerDocumentNode,sketchProfile,ExactLoweringError,fea
 export {displayMesh,displayTessellation,exactFeatureDisplay} from './display.js';
 export {triangulatePolygon,facewiseMesh,MANY_LOOPS} from './face-mesh.js';
 export {importStepBodies,storedBody,readStoredBody,createBrepCache} from './step-import.js';
+export {buildFreeform} from './freeform.js';
+export type {FreeformBuild,FreeformFinish} from './freeform.js';
 export {importIgesBodies,isIgesFileName} from './iges-import.js';
 export {importFreecadFile} from './freecad-import.js';
 export {importStepFeatures,stepFeatureReport,stepHoles,MAX_RECOGNISED_FACES} from './step-features.js';
@@ -515,6 +518,13 @@ const stepInput=(request:ExactCommandRequest)=>{
  if(bytes instanceof ArrayBuffer)return new Uint8Array(bytes);
  throw new ExactKernelError('invalid-input',t('Give the STEP file to import.'));
 };
+/** The freeform prototype's cage built as an exact solid (P12d). */
+function freeformResult(backend:ExactBackend,request:ExactCommandRequest){
+ if(!request.freeform)throw new ExactKernelError('invalid-input',t('Give the cage to build.'));
+ const {cage,thickness,name}=request.freeform;
+ const built=buildFreeform(backend.kernel,cage,{...(thickness!==undefined?{thickness}:{}),...(name?{name}:{})});
+ return {body:built.body,kind:built.kind,pieces:built.pieces,checks:built.checks,buildMs:built.timing.buildMs,checkMs:built.timing.checkMs};
+}
 /**
  * One exact request on a loaded backend, with its timing: what the editor's exact worker, the MCP
  * exact thread and the in-thread fallback all run. `loadMs` is the caller's (0 once loaded).
@@ -532,6 +542,7 @@ export function runExactRequest(backend:ExactBackend,request:ExactCommandRequest
   :request.operation==='import-freecad'?{operation:'import-freecad' as const,...backend.importFreecad(stepInput(request),request.step!.name,options)}
   :request.operation==='import-step-features'?{operation:'import-step-features' as const,...backend.importStepFeatures(stepInput(request),request.step!.name,Object.keys(request.document.parametric?.parameters??{}),options)}
   :request.operation==='faces'?{operation:'faces' as const,...backend.faces(request.document,request.bodies,options,request.faceMesh===true)}
+  :request.operation==='freeform'?{operation:'freeform' as const,kernel:backend.info,...freeformResult(backend,request)}
   :request.operation==='step-evidence'?{operation:'step-evidence' as const,...backend.stepEvidence(request.step?{bytes:stepInput(request),file:request.step.name}:{doc:request.document,ids:request.bodies},options)}
   :{operation:'export-step' as const,...backend.exportStep(request.document,request.bodies,options)};
  return {...computed,timing:{loadMs,runMs:performance.now()-started,memoryBytes:backend.kernel.memory().heap}};

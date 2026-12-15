@@ -84,6 +84,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('exact',1,'thicken-sheet','Thicken',{requires:'hasBodies',exact:true,hint:'Give the sheet a thickness: a solid that can be printed'}),
  entry('exact',1,'join-sheets','Join',{requires:'hasBodies',exact:true,hint:'Sew sheets along their common edges; closed all round, they are a solid'}),
  entry('exact',1,'cut-with-sheet','Cut with it',{requires:'hasBodies',exact:true,hint:'Cut a body with the sheet (split)'}),
+ entry('exact',1,'freeform-prototype','Freeform (Prototype)',{exact:true,hint:'Try freeform modelling: drag a cage of points over a smooth surface (not finished; nothing of it is saved but the solid you add)'}),
  entry('exact',1,'flat-pattern','Flat pattern',{requires:'hasBodies',exact:true,hint:'The sheet laid flat beside the model: bend table and DXF for cutting'}),
  entry('exact',2,'measure-exact','Measure exactly',{requires:'hasBodies',exact:true,hint:'Volume, area, bounds and centroid from the exact B-rep kernel (selected bodies, or all)'}),
  entry('exact',2,'recompute-exact','Recompute exact features',{requires:'hasBodies',exact:true}),

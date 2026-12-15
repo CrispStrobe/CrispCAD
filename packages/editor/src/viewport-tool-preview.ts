@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // A tool's quick preview in the 3D view: a see-through blue surface with its outlines, drawn over the
-// body. It is never shaded like a body, so it cannot be taken for the exact result.
+// body. It is never shaded like a body, so it cannot be taken for the exact result. The freeform prototype asks for a lit blue
+// preview (`look: 'shaded'`, still blue and see-through) and shows its exact result as a body (`look: 'exact'`).
 import * as THREE from 'three';
 import {LineSegments2} from 'three/addons/lines/LineSegments2.js';
 import {LineSegmentsGeometry} from 'three/addons/lines/LineSegmentsGeometry.js';
@@ -10,7 +11,11 @@ import type {ToolPreview} from './tool-preview.js';
 export function createPreviewOverlay(scene:THREE.Scene,preview:ToolPreview){
  const group=new THREE.Group();group.name='tool-preview';group.matrixAutoUpdate=false;scene.add(group);
  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(preview.positions,3));geometry.setIndex([...preview.indices]);
- const surface=new THREE.MeshBasicMaterial({color:'#2f7fe8',transparent:true,opacity:.38,depthTest:false,depthWrite:false,side:THREE.DoubleSide}),mesh=new THREE.Mesh(geometry,surface);mesh.renderOrder=64;group.add(mesh);
+ if(preview.look)geometry.computeVertexNormals();
+ const surface=preview.look==='exact'?new THREE.MeshStandardMaterial({color:'#9aa7b4',metalness:.08,roughness:.65,side:THREE.DoubleSide})
+  :preview.look==='shaded'?new THREE.MeshStandardMaterial({color:'#4f93ee',metalness:0,roughness:.5,transparent:true,opacity:.8,side:THREE.DoubleSide})
+  :new THREE.MeshBasicMaterial({color:'#2f7fe8',transparent:true,opacity:.38,depthTest:false,depthWrite:false,side:THREE.DoubleSide});
+ const mesh=new THREE.Mesh(geometry,surface);mesh.renderOrder=64;group.add(mesh);
  const segments=preview.lines.flatMap(line=>line.slice(1).flatMap((point,i)=>[...line[i],...point])),lines=new LineSegmentsGeometry(),stroke=new LineMaterial({color:new THREE.Color('#0a3f9e'),linewidth:1.75,transparent:true,depthTest:false,depthWrite:false});
  if(segments.length){lines.setPositions(segments);const outline=new LineSegments2(lines,stroke);outline.renderOrder=65;group.add(outline);}
  const warned=(preview.warn??[]).flatMap(line=>line.slice(1).flatMap((point,i)=>[...line[i],...point])),warnLines=new LineSegmentsGeometry(),warnStroke=new LineMaterial({color:new THREE.Color('#e8741a'),linewidth:1.75,transparent:true,depthTest:false,depthWrite:false});

@@ -1,0 +1,337 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Freeform modelling, prototype (PLAN.md P12d; shown to the owner before the full build). Menu: Exact › Freeform (Prototype).
+//
+// A coarse cage of control points over a smooth surface (packages/core/src/freeform-cage.ts). The cage starts as a box or a
+// sheet beside the model. A tap on a point, an edge or a face of the cage chooses it; dragging it moves it in the plane of
+// the screen, and the X, Y and Z arrows of the tool base (tool-handle.ts) move it along one axis, with the number to type.
+// A face at the end of a tube (a ring) also has a Size arrow. The smooth surface follows live as a lit blue preview; the
+// exact solid is built on release in the exact worker (`freeform` request) and shown as a body. Mirror moves the partner
+// across the middle with it. A tapped edge can crease its whole line or make it smooth; a tapped face can get a new row or
+// column of points (a loop). Add to model keeps the exact solid as an exact body (document version 45), one Undo step.
+// Nothing of the cage is saved; with no menu entry chosen, nothing here runs.
+import {boxCage,cageCentre,cageEdges,cageFaces,cageMesh,canCrease,insertCageLoop,isCreased,moveCagePoints,scaleCagePoints,setCrease,sheetCage,t} from '@brickwright/cad-core';
+import type {CadSession,CageEdge,CagePoint,ExactCommandHost,ExactCommandResult,FreeformCage,Vec3} from '@brickwright/cad-core';
+import {mountToolHandle} from './tool-handle.js';
+import type {HandleView} from './tool-handle.js';
+import type {ToolPreview} from './tool-preview.js';
+import {toolIcon} from './icons.js';
+
+export interface FreeformView extends HandleView {
+ /** Where the ray through a view position meets a plane. */
+ planePoint(x:number,y:number,origin:Vec3,normal:Vec3):Vec3|undefined;
+ showPreview(preview:ToolPreview|undefined):void;
+}
+export interface FreeformOptions {
+ readonly session:CadSession;readonly view:FreeformView;
+ /** The editor's `.main` grid (the panel takes the side panel's place) and the 3D view. */
+ readonly main:HTMLElement;readonly viewHost:HTMLElement;
+ exact():ExactCommandHost;
+ /** After the panel closed; `added` names the new body. */
+ done(added?:string):void;
+}
+type Choice={readonly kind:'point'|'edge'|'face'|'ring';readonly points:readonly CagePoint[];readonly edge?:CageEdge;readonly face?:{readonly row:number;readonly column:number};readonly row?:number};
+type FreeformResult=Extract<ExactCommandResult,{operation:'freeform'}>;
+/** Quick-display steps per span of the cage: 8 × 8 quads per face of the cage. */
+const SAMPLES=8;
+const ns='http://www.w3.org/2000/svg';
+const sub=(a:readonly number[],b:readonly number[]):Vec3=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const key=([r,c]:CagePoint)=>`${r},${c}`;
+
+/** The speed of the quick display, measured while the cage is dragged: one update is the smooth mesh worked out and handed to
+ * the view; a frame is the time between two drawn frames during a drag. */
+export interface FreeformSpeed {updates:number;lastMs:number;meanMs:number;maxMs:number;frames:number;meanFrameMs:number;triangles:number}
+
+export function mountFreeformPrototype(options:FreeformOptions){
+ const {session,view,main,viewHost}=options;let close:(()=>void)|undefined;
+ const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text='')=>{const e=document.createElement(tag);e.className=className;e.textContent=text;return e;};
+ function open(start:'box'|'sheet'='box'){
+  close?.();
+  const revision=session.state.revision;
+  let cage:FreeformCage=start==='box'?boxCage([40,40,30],[0,0,0]):sheetCage(60,40,4,4,[0,0,0]);
+  let choice:Choice|undefined,mirror=false,thickness=2,ended=false,result:FreeformResult|undefined,resultFor:FreeformCage|undefined,working:AbortController|undefined;
+  const history:FreeformCage[]=[];
+  const speed:FreeformSpeed={updates:0,lastMs:0,meanMs:0,maxMs:0,frames:0,meanFrameMs:0,triangles:0};
+  // The panel.
+  const panel=el('aside','tool-panel freeform-panel');panel.setAttribute('role','region');panel.setAttribute('aria-label',t('Freeform (prototype)'));panel.dataset.phase='preview';
+  const header=el('div','tool-panel-header'),icon=toolIcon('Surface');if(icon)header.append(icon);
+  const title=el('h2','',t('Freeform'));title.title=t('Control cage over a smooth surface (B-spline, as subdivision)');const badge=el('span','freeform-badge',t('Prototype'));header.append(title,badge);
+  const intro=el('p','freeform-intro',t('Tap a point, an edge or a face of the cage, then drag it or one of its arrows. The smooth surface follows; the exact solid is built when you let go.'));
+  const starts=el('div','tool-segments');starts.setAttribute('role','group');starts.setAttribute('aria-label',t('Start from'));
+  const startButtons=(['box','sheet'] as const).map(kind=>{const b=el('button','',kind==='box'?t('Box'):t('Flat surface'));b.type='button';b.title=kind==='box'?t('A tube of 8 × 3 points with flat ends: a closed solid'):t('A flat sheet of 4 × 4 points, thickened into a solid');b.onclick=()=>{if(kind===(cage.closed?'box':'sheet'))return;remember();cage=kind==='box'?boxCage([40,40,30]):sheetCage(60,40,4,4);choose(undefined);changed(true);paintStarts();};starts.append(b);return b;});
+  const paintStarts=()=>startButtons.forEach((b,i)=>b.setAttribute('aria-pressed',String((i===0)===cage.closed)));
+  const chosenText=el('p','freeform-choice');chosenText.setAttribute('aria-live','polite');
+  const actions=el('div','tool-panel-offers freeform-actions');
+  const mirrorLabel=el('label','freeform-switch'),mirrorBox=document.createElement('input');mirrorBox.type='checkbox';mirrorLabel.append(mirrorBox,document.createTextNode(' '+t('Mirror (across the middle, X)')));
+  mirrorBox.onchange=()=>{mirror=mirrorBox.checked;draw();};
+  const thickLabel=el('label','freeform-thickness'),thickInput=document.createElement('input');thickInput.type='text';thickInput.inputMode='decimal';thickInput.value='2';thickInput.setAttribute('aria-label',t('Thickness (mm)'));
+  thickLabel.append(document.createTextNode(t('Thickness')+' '),thickInput,document.createTextNode(' mm'));
+  thickInput.onchange=()=>{const v=Number(thickInput.value.replace(',','.'));if(!(Math.abs(v)>=.2&&Math.abs(v)<=100)){thickInput.setAttribute('aria-invalid','true');return;}thickInput.removeAttribute('aria-invalid');thickness=v;exactSoon();};
+  const state=el('p','tool-panel-state');state.setAttribute('role','status');state.append(el('span'));
+  const checks=el('details','tool-panel-more freeform-checks'),checksSummary=el('summary','',t('What was checked')),checkList=el('ul','repair-changes');checks.append(checksSummary,checkList);checks.hidden=true;
+  const problem=el('div','tool-panel-problem');problem.setAttribute('role','alert');problem.hidden=true;
+  const speedText=el('p','freeform-speed');
+  const footer=el('div','tool-panel-footer'),undo=el('button','',t('Undo')),cancel=el('button','',t('Cancel')),apply=el('button','primary',t('Add to model'));
+  undo.type=cancel.type=apply.type='button';undo.title=t('Take back the last change of the cage');apply.title=t('Keep the exact solid as a body of the model; export it as STL or STEP from File');
+  footer.append(undo,cancel,apply);
+  panel.append(header,intro,starts,chosenText,actions,mirrorLabel,thickLabel,state,problem,checks,speedText,footer);
+  main.append(panel);main.dataset.tool='true';
+
+  // The cage in the view: lines, and targets for points, edges and faces (44 px).
+  const layer=el('div','freeform-layer'),svg=document.createElementNS(ns,'svg');layer.append(svg);viewHost.append(layer);
+  const say=(text:string,phase:string)=>{panel.dataset.phase=phase;state.firstElementChild!.textContent=text;state.hidden=!text;};
+  const remember=()=>{history.push(cage);if(history.length>50)history.shift();undo.disabled=false;};
+  undo.disabled=true;
+  undo.onclick=()=>{const last=history.pop();if(!last)return;cage=last;undo.disabled=!history.length;choose(undefined);changed(true);paintStarts();};
+
+  /** The quick display; `measure` counts it into the speed shown. */
+  function preview(measure=false){
+   const started=performance.now(),mesh=cageMesh(cage,SAMPLES);
+   view.showPreview({positions:mesh.positions,indices:mesh.indices,lines:[],look:'shaded'});
+   const took=performance.now()-started;speed.triangles=mesh.indices.length/3;
+   if(measure){speed.updates++;speed.lastMs=took;speed.meanMs+=(took-speed.meanMs)/speed.updates;speed.maxMs=Math.max(speed.maxMs,took);showSpeed();}
+  }
+  function showSpeed(){
+   const round=(v:number)=>v<10?v.toFixed(2):v.toFixed(0);
+   speedText.textContent=speed.updates?t`Live preview: ${speed.triangles} triangles, ${round(speed.meanMs)} ms per update on average (at most ${round(speed.maxMs)} ms, ${speed.updates} updates); ${speed.frames?`${round(speed.meanFrameMs)} ms`:'–'} per frame while dragging.`:'';
+   panel.dataset.previewMs=String(speed.meanMs);panel.dataset.previewMaxMs=String(speed.maxMs);panel.dataset.frameMs=String(speed.meanFrameMs);panel.dataset.updates=String(speed.updates);
+  }
+  // Frames while a drag runs.
+  let frameLoop:number|undefined,lastFrame=0;
+  const frameTick=(now:number)=>{if(lastFrame){const d=now-lastFrame;speed.frames++;speed.meanFrameMs+=(d-speed.meanFrameMs)/speed.frames;}lastFrame=now;frameLoop=requestAnimationFrame(frameTick);};
+  const framesOn=()=>{if(frameLoop===undefined){lastFrame=0;frameLoop=requestAnimationFrame(frameTick);}};
+  const framesOff=()=>{if(frameLoop!==undefined)cancelAnimationFrame(frameLoop);frameLoop=undefined;showSpeed();};
+
+  /** After a change of the cage: the quick display, and (when `settled`) the exact solid. */
+  function changed(settled:boolean,measure=false){
+   preview(measure);draw();for(const h of handles)h.update();
+   if(settled)exactSoon();else{working?.abort();working=undefined;say(t('Preview: the smooth surface. Let go for the exact solid.'),'preview');apply.disabled=true;}
+  }
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  function exactSoon(){clearTimeout(timer);timer=setTimeout(()=>void buildExact(),60);}
+  async function buildExact(){
+   working?.abort();const controller=new AbortController();working=controller;const asked=cage,at=performance.now();
+   say(t('Building the exact solid…'),'working');apply.disabled=true;problem.hidden=true;
+   try{
+    const found=await options.exact().run({operation:'freeform',document:session.state.document,bodies:[],freeform:{cage:asked,...(asked.closed?{}:{thickness}),name:t('Freeform')}},controller.signal);
+    if(ended||controller.signal.aborted||asked!==cage||found.operation!=='freeform')return;
+    result=found;resultFor=asked;
+    view.showPreview({positions:found.body.display.positions,indices:found.body.display.indices,lines:[],look:'exact'});
+    const seconds=((performance.now()-at)/1000).toFixed(1);
+    say(t`Exact result: ${asked.closed?t('a closed solid'):t('the sheet thickened')} of ${found.body.measures.volume.toFixed(1)} mm³, ${found.pieces} exact faces, all checks passed (${seconds} s).`,'exact');
+    panel.dataset.exactMs=String(performance.now()-at);panel.dataset.buildMs=String(found.buildMs);panel.dataset.checkMs=String(found.checkMs);panel.dataset.volume=String(found.body.measures.volume);
+    checkList.replaceChildren(...found.checks.map(line=>el('li','',line)));checks.hidden=false;apply.disabled=false;
+   }catch(error){
+    if(ended||controller.signal.aborted||asked!==cage)return;
+    result=undefined;resultFor=undefined;checks.hidden=true;
+    problem.replaceChildren(el('p','',error instanceof Error?error.message:String(error)),el('p','',t('The preview stays; change the cage, or Undo.')));problem.hidden=false;
+    say(t('No exact solid for this cage.'),'failed');
+   }finally{if(working===controller)working=undefined;}
+  }
+
+  // What the chosen part is, and what can be done with it.
+  function choose(next:Choice|undefined){
+   choice=next;draw();
+   actions.replaceChildren();
+   const rows=cage.points.length,columns=cage.points[0].length;
+   if(!choice){chosenText.textContent=t('Nothing chosen. Tap a point, an edge or a face of the cage.');for(const h of handles)h.hide();return;}
+   const c=choice;
+   const button=(label:string,hint:string,run:()=>void)=>{const b=el('button','',label);b.type='button';b.title=hint;b.onclick=run;actions.append(b);return b;};
+   if(c.kind==='point')chosenText.textContent=t`Point: row ${c.points[0][0]+1} of ${rows}, column ${c.points[0][1]+1} of ${columns}.`;
+   else if(c.kind==='edge'&&c.edge){
+    const line=c.edge.line,creased=isCreased(cage,line,c.edge.index);
+    chosenText.textContent=line==='row'?t`Edge on row line ${c.edge.index+1}${creased?t(' (creased)'):''}.`:t`Edge on column line ${c.edge.index+1}${creased?t(' (creased)'):''}.`;
+    if(canCrease(cage,line,c.edge.index))button(creased?t('Make smooth'):t('Crease'),creased?t('The surface runs smoothly across this line again'):t('A sharp edge along the whole line (it runs across the whole cage)'),()=>{remember();cage=setCrease(cage,line,c.edge!.index,!creased);choose(c);changed(true);});
+    else{const note=el('p','freeform-note',cage.closed&&line==='row'?t('The ends of a tube are always sharp: they meet the flat caps.'):t('The surface ends at this line; there is nothing to crease.'));actions.append(note);}
+   }else if(c.kind==='face'&&c.face){
+    chosenText.textContent=t`Face between rows ${c.face.row+1} and ${c.face.row+2}, columns ${c.face.column+1} and ${(c.face.column+1)%columns+1}.`;
+    const face=c.face;
+    button(cage.closed?t('Add a ring'):t('Add a row'),t('A new row of points through this face, halfway between its two rows; the surface draws a little closer to the cage there'),()=>{remember();cage=insertCageLoop(cage,'row',face.row);choose(undefined);changed(true);});
+    button(t('Add a column'),t('A new column of points through this face, halfway between its two columns'),()=>{remember();cage=insertCageLoop(cage,'column',face.column);choose(undefined);changed(true);});
+   }else if(c.kind==='ring')chosenText.textContent=c.row===0?t('The bottom face: the whole bottom ring of points.'):t('The top face: the whole top ring of points.');
+   for(const h of handles)h.show();
+  }
+
+  // Moving the chosen points, with their mirror partners.
+  function partners(base:FreeformCage):Map<string,CagePoint>{
+   const out=new Map<string,CagePoint>(),all=base.points.flatMap((row,r)=>row.map((p,c)=>({p,at:[r,c] as CagePoint}))),size=Math.max(1,...all.map(({p})=>Math.abs(p[0])));
+   for(const {p,at} of all){const m=all.find(({p:q})=>Math.abs(q[0]+p[0])<=1e-6*size&&Math.abs(q[1]-p[1])<=1e-6*size&&Math.abs(q[2]-p[2])<=1e-6*size);if(m)out.set(key(at),m.at);}
+   return out;
+  }
+  function moved(base:FreeformCage,points:readonly CagePoint[],by:Vec3):FreeformCage{
+   let next=moveCagePoints(base,points,by);
+   if(mirror){
+    const pairs=partners(base),chosen=new Set(points.map(key)),others:CagePoint[]=[],onPlane:CagePoint[]=[];
+    for(const p of points){const q=pairs.get(key(p));if(!q)continue;if(key(q)===key(p))onPlane.push(p);else if(!chosen.has(key(q)))others.push(q);}
+    if(others.length)next=moveCagePoints(next,others,[-by[0],by[1],by[2]]);
+    if(onPlane.length)next=moveCagePoints(next,onPlane,[-by[0],0,0]);
+   }
+   return next;
+  }
+
+  // The arrows of the tool base: X, Y and Z at the middle of the choice, and Size for a ring.
+  interface AxisHandle {show():void;hide():void;update():void;dispose():void}
+  const centre=()=>choice?cageCentre(cage,choice.points):[0,0,0] as Vec3;
+  let dragBase:FreeformCage|undefined,sizeBase:{cage:FreeformCage;value:number}|undefined;
+  const handles:AxisHandle[]=([0,1,2] as const).map(axis=>{
+   const direction=[0,0,0] as unknown as Vec3;(direction as number[])[axis]=1;
+   const label=['X','Y','Z'][axis];let mounted:ReturnType<typeof mountToolHandle>|undefined;
+   const moveTo=(value:number,base:FreeformCage)=>{const by=[0,0,0] as unknown as Vec3;(by as number[])[axis]=value-cageCentre(base,choice!.points)[axis];return moved(base,choice!.points,by);};
+   return {
+    show(){
+     if(mounted)return;
+     mounted=mountToolHandle(viewHost,{view,label,unit:'mm',min:-10000,max:10000,
+      value:()=>Number(centre()[axis].toFixed(3)),
+      spots:()=>choice?[{at:centre(),direction}]:[],
+      drag(value,done){if(!choice)return;if(!dragBase){dragBase=cage;remember();framesOn();}cage=moveTo(value,dragBase);if(done){dragBase=undefined;framesOff();}changed(done,!done);},
+      cancelled(){if(dragBase){cage=dragBase;dragBase=undefined;history.pop();framesOff();changed(true);}},
+      type(text){const v=Number(text.replace(',','.'));if(!Number.isFinite(v))throw new Error(t('Enter a number.'));remember();cage=moveTo(v,cage);changed(true);},
+     });
+     mounted.state='preview';
+     (viewHost.lastElementChild as HTMLElement).dataset.axis=label;
+    },
+    hide(){mounted?.dispose();mounted=undefined;},
+    update(){mounted?.update();},
+    dispose(){mounted?.dispose();mounted=undefined;},
+   };
+  });
+  // Size of a ring (a face at the end of a tube), in % of what it was when chosen.
+  {
+   let mounted:ReturnType<typeof mountToolHandle>|undefined,sizeValue=100;
+   handles.push({
+    show(){
+     if(mounted||choice?.kind!=='ring')return;sizeValue=100;
+     const outward=():Vec3=>{const m=centre(),p=cage.points[choice!.row!][0],d=sub(p,m),l=Math.hypot(...d)||1;return [d[0]/l,d[1]/l,d[2]/l];};
+     mounted=mountToolHandle(viewHost,{view,label:t('Size'),unit:'%',min:5,max:500,
+      value:()=>sizeValue,
+      spots:()=>choice?.kind==='ring'?[{at:cage.points[choice.row!][0],direction:outward(),perMm:100/Math.max(1,Math.hypot(...sub(cage.points[choice.row!][0],centre())))}]:[],
+      drag(value,done){if(choice?.kind!=='ring')return;if(!sizeBase){sizeBase={cage,value:sizeValue};remember();framesOn();}sizeValue=value;cage=scaleCagePoints(sizeBase.cage,choice.points,value/sizeBase.value);if(done){sizeBase=undefined;framesOff();}changed(done,!done);},
+      cancelled(){if(sizeBase){cage=sizeBase.cage;sizeValue=sizeBase.value;sizeBase=undefined;history.pop();framesOff();changed(true);}},
+      type(text){const v=Number(text.replace(',','.'));if(!(v>=5&&v<=500))throw new Error(t('Enter 5 to 500 %.'));if(choice?.kind!=='ring')return;remember();cage=scaleCagePoints(cage,choice.points,v/sizeValue);sizeValue=v;changed(true);},
+     });
+     (viewHost.lastElementChild as HTMLElement).dataset.axis='size';
+    },
+    hide(){mounted?.dispose();mounted=undefined;},
+    update(){mounted?.update();},
+    dispose(){mounted?.dispose();mounted=undefined;},
+   });
+  }
+
+  // Drawing the cage over the view, and its targets.
+  function projected(){
+   const rows=cage.points.length,columns=cage.points[0].length;
+   const screen=cage.points.map(row=>row.map(p=>view.project(p)));
+   const faces=cageFaces(cage).map(face=>{
+    const corners=face.corners.map(([r,c])=>screen[r][c]);
+    let area=0;if(corners.every(Boolean))for(let i=0;i<4;i++){const a=corners[i]!,b=corners[(i+1)%4]!;area+=a[0]*b[1]-b[0]*a[1];}
+    return {...face,front:!cage.closed||area<0,screen:corners};
+   });
+   const ringFront=(row:number)=>{const ring=cage.points[row].map(p=>view.project(p));if(!ring.every(Boolean))return false;let area=0;for(let i=0;i<ring.length;i++){const a=ring[i]!,b=ring[(i+1)%ring.length]!;area+=a[0]*b[1]-b[0]*a[1];}return row===0?area>0:area<0;};
+   const rings=cage.closed?[0,rows-1].map(row=>({row,front:ringFront(row)})):[];
+   const seenPoint=Array.from({length:rows},()=>Array.from({length:columns},()=>!cage.closed));
+   for(const f of faces)if(f.front)for(const [r,c] of f.corners)seenPoint[r][c]=true;
+   for(const ring of rings)if(ring.front)for(let c=0;c<columns;c++)seenPoint[ring.row][c]=true;
+   return {screen,faces,rings,seenPoint};
+  }
+  const drawFrame=view.onDraw(()=>draw());
+  function draw(){
+   if(ended)return;
+   const {screen,faces,rings,seenPoint}=projected(),chosen=new Set(choice?.points.map(key)??[]),parts:SVGElement[]=[];
+   const make=<K extends keyof SVGElementTagNameMap>(tag:K,attributes:Record<string,string|number>)=>{const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attributes))e.setAttribute(k,String(v));return e;};
+   // Mirror line: where the middle plane cuts the cage's box, drawn as a dashed outline.
+   if(mirror){
+    const all=cage.points.flat(),lo=[1,2].map(i=>Math.min(...all.map(p=>p[i]))),hi=[1,2].map(i=>Math.max(...all.map(p=>p[i])));
+    const corners=[[lo[0],lo[1]],[hi[0],lo[1]],[hi[0],hi[1]],[lo[0],hi[1]]].map(([y,z])=>view.project([0,y,z]));
+    if(corners.every(Boolean))parts.push(make('polygon',{class:'freeform-mirror',points:corners.map(p=>p!.join(',')).join(' ')}));
+   }
+   const front=new Set(faces.filter(f=>f.front).map(f=>`${f.row},${f.column}`));
+   for(const edge of cageEdges(cage)){
+    const a=screen[edge.from[0]][edge.from[1]],b=screen[edge.to[0]][edge.to[1]];if(!a||!b)continue;
+    // An edge is seen when a face beside it faces the eye (a sheet: always).
+    const rows=cage.points.length,columns=cage.points[0].length;
+    const beside=edge.line==='row'?[[edge.from[0]-1,edge.from[1]],[edge.from[0],edge.from[1]]]:[[edge.from[0],(edge.from[1]-1+columns)%columns],[edge.from[0],edge.from[1]]];
+    const seen=!cage.closed||beside.some(([r,c])=>r>=0&&r<rows-1&&front.has(`${r},${c}`))||edge.line==='row'&&rings.some(ring=>ring.row===edge.from[0]&&ring.front);
+    const creased=isCreased(cage,edge.line,edge.index),picked=choice?.kind==='edge'&&choice.edge&&key(choice.edge.from)===key(edge.from)&&key(choice.edge.to)===key(edge.to);
+    const line=make('line',{x1:a[0],y1:a[1],x2:b[0],y2:b[1],class:`freeform-edge${creased?' creased':''}${picked?' chosen':''}${seen?'':' behind'}`});parts.push(line);
+    if(seen){const hit=make('line',{x1:a[0],y1:a[1],x2:b[0],y2:b[1],class:'freeform-hit edge-hit','data-edge':`${edge.line}:${edge.index}:${key(edge.from)}:${key(edge.to)}`});target(hit,{kind:'edge',points:[edge.from,edge.to],edge});parts.push(hit);}
+   }
+   for(const f of faces){
+    if(!f.front||!f.screen.every(Boolean))continue;
+    const m=[0,1].map(i=>f.screen.reduce((s,p)=>s+p![i],0)/4),picked=choice?.kind==='face'&&choice.face?.row===f.row&&choice.face.column===f.column;
+    parts.push(make('rect',{x:m[0]-5,y:m[1]-5,width:10,height:10,class:`freeform-face${picked?' chosen':''}`}));
+    const hit=make('circle',{cx:m[0],cy:m[1],r:16,class:'freeform-hit face-hit','data-face':`${f.row},${f.column}`});target(hit,{kind:'face',points:f.corners,face:{row:f.row,column:f.column}});parts.push(hit);
+   }
+   for(const ring of rings){
+    if(!ring.front)continue;
+    const points=cage.points[ring.row].map((_,c)=>[ring.row,c] as CagePoint),m=view.project(cageCentre(cage,points));if(!m)continue;
+    const picked=choice?.kind==='ring'&&choice.row===ring.row;
+    parts.push(make('rect',{x:m[0]-6,y:m[1]-6,width:12,height:12,class:`freeform-face ring${picked?' chosen':''}`}));
+    const hit=make('circle',{cx:m[0],cy:m[1],r:22,class:'freeform-hit face-hit','data-ring':String(ring.row)});target(hit,{kind:'ring',points,row:ring.row});parts.push(hit);
+   }
+   cage.points.forEach((row,r)=>row.forEach((_,c)=>{
+    const at=screen[r][c];if(!at||!seenPoint[r][c])return;
+    parts.push(make('circle',{cx:at[0],cy:at[1],r:chosen.has(`${r},${c}`)?8:6,class:`freeform-point${chosen.has(`${r},${c}`)?' chosen':''}`}));
+    const hit=make('circle',{cx:at[0],cy:at[1],r:22,class:'freeform-hit point-hit','data-point':`${r},${c}`});target(hit,{kind:'point',points:[[r,c]]});parts.push(hit);
+   }));
+   svg.replaceChildren(...parts);
+  }
+  /** A tap chooses; a drag moves the choice in the plane of the screen through its middle. */
+  function target(element:SVGElement,what:Choice){
+   element.addEventListener('pointerdown',event=>{
+    if(event.button!==0)return;event.preventDefault();event.stopPropagation();
+    const box=viewHost.getBoundingClientRect(),startX=event.clientX,startY=event.clientY;
+    const same=choice&&choice.kind===what.kind&&choice.points.map(key).join()===what.points.map(key).join();
+    if(!same)choose(what);
+    const base=cage,middle=cageCentre(base,what.points),normal=viewDirection(startX-box.left,startY-box.top,middle);
+    const from=normal&&view.planePoint(startX-box.left,startY-box.top,middle,normal);
+    // The targets are drawn again on every change, so the drag listens on the window, not on the element it started on.
+    let dragging=false;const id=event.pointerId;
+    const move=(e:PointerEvent)=>{
+     if(e.pointerId!==id||!from||!normal)return;
+     if(!dragging&&Math.hypot(e.clientX-startX,e.clientY-startY)<5)return;
+     if(!dragging){dragging=true;remember();framesOn();layer.dataset.dragging='true';}
+     const to=view.planePoint(e.clientX-box.left,e.clientY-box.top,middle,normal);if(!to)return;
+     cage=moved(base,what.points,sub(to,from));changed(false,true);
+    };
+    const up=(e:PointerEvent)=>{
+     if(e.pointerId!==id)return;
+     window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up);
+     if(dragging){delete layer.dataset.dragging;framesOff();changed(true);}
+    };
+    window.addEventListener('pointermove',move);window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
+   });
+  }
+  /** The direction the eye looks along at a view position: two points of its ray, on planes 50 mm apart. */
+  function viewDirection(x:number,y:number,at:Vec3):Vec3|undefined{
+   let best:Vec3|undefined,bestLength=Infinity;
+   for(const axis of [0,1,2]){
+    const n=[0,0,0] as unknown as Vec3;(n as number[])[axis]=1;
+    const o1=[...at] as Vec3,o2=[...at] as Vec3;(o1 as number[])[axis]-=25;(o2 as number[])[axis]+=25;
+    const a=view.planePoint(x,y,o1,n),b=view.planePoint(x,y,o2,n);if(!a||!b)continue;
+    const d=sub(b,a),l=Math.hypot(...d);if(l>1e-9&&l<bestLength){bestLength=l;best=[d[0]/l,d[1]/l,d[2]/l];}
+   }
+   return best;
+  }
+
+  function end(added?:string){
+   if(ended)return;ended=true;close=undefined;clearTimeout(timer);working?.abort();framesOff();
+   for(const h of handles)h.dispose();drawFrame();unsubscribe();layer.remove();panel.remove();delete main.dataset.tool;view.showPreview(undefined);options.done(added);
+  }
+  function commit(){
+   if(!result||resultFor!==cage)return;
+   if(session.state.revision!==revision){problem.replaceChildren(el('p','',t('The model changed. Start the tool again.')));problem.hidden=false;return;}
+   const found=result;
+   const ids=session.withKernel(found.kernel,()=>session.addExactBodies([{name:t('Freeform'),body:found.body}],t('Freeform (prototype)')));
+   session.select(ids);end(ids[0]);
+  }
+  cancel.onclick=()=>end();apply.onclick=()=>commit();
+  panel.onkeydown=event=>{
+   if(event.key==='Escape'){event.preventDefault();event.stopPropagation();end();}
+   else if(event.key==='Enter'&&!(event.target instanceof HTMLButtonElement)&&!(event.target instanceof HTMLInputElement)){event.preventDefault();event.stopPropagation();commit();}
+   else if(!event.ctrlKey&&!event.metaKey)event.stopPropagation();
+  };
+  const unsubscribe=session.subscribe(s=>{if(s.revision!==revision)end();});
+  paintStarts();choose(undefined);changed(true);
+  close=()=>end();
+ }
+ return {open,close(){close?.();},get active(){return !!close;},dispose(){close?.();}};
+}

@@ -19,6 +19,7 @@ const labels:Record<NonNullable<ExactActivity['operation']>,string>={
  'step-evidence':'STEP evidence',
  'flat-pattern':'Flat pattern',
  faces:'Faces for mates',
+ freeform:'Freeform',
 };
 
 export function mountExactActivity(parent:HTMLElement,source:{readonly exactActivity:ExactActivity;onExactActivity(listener:(activity:ExactActivity)=>void):()=>void;cancelExact():void}){

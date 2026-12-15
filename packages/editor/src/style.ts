@@ -235,6 +235,32 @@ export const editorStyle = `
 .tool-panel{position:absolute;z-index:7;left:0;right:0;bottom:0;max-height:46%;flex-flow:row wrap;align-items:center;gap:6px 12px;padding:8px 12px;border-left:0;border-top:1px solid #304252;border-radius:14px 14px 0 0;box-shadow:0 -8px 28px #0006}
 .tool-panel-choice{flex:1 1 230px;align-items:center;justify-content:flex-end}.tool-panel-choice p{flex:1 1 90px}.tool-panel-value{flex:1 0 100%;grid-template-columns:auto 44px minmax(0,1fr) auto 44px}.tool-panel-value label{grid-column:auto}.tool-panel-state{flex:1}.tool-panel-offers,.tool-panel-problem,.tool-panel-more[open],.tool-panel>.tool-panel-footer{flex:1 0 100%}.tool-panel-footer{bottom:-8px;margin-top:0;padding-top:4px}.agent-review-pictures{flex:1 0 100%;grid-template-columns:1fr 1fr}.agent-review-lines,.agent-review-reason,.agent-review .tool-setting-check{flex:1 0 100%}}
 /* The arrow of a tool with its number, beside the model. */
+.freeform-layer{position:absolute;inset:0;z-index:4;pointer-events:none;overflow:hidden}
+.freeform-layer>svg{position:absolute;inset:0;width:100%;height:100%}
+.freeform-edge{stroke:#0b3d91;stroke-width:1.6;opacity:.9}
+.freeform-edge.behind{stroke-dasharray:3 4;opacity:.45}
+.freeform-edge.creased{stroke:#e8741a;stroke-width:3}
+.freeform-edge.chosen{stroke:#fac15a;stroke-width:4}
+.freeform-point{fill:#fff;stroke:#0b3d91;stroke-width:2}
+.freeform-point.chosen{fill:#fac15a;stroke:#5a3b00}
+.freeform-face{fill:#0b3d91;opacity:.55;transform-box:fill-box;transform-origin:center;transform:rotate(45deg)}
+.freeform-face.ring{fill:#2e5f8f;opacity:.75}
+.freeform-face.chosen{fill:#fac15a;opacity:1}
+.freeform-mirror{fill:#fac15a14;stroke:#fac15a;stroke-width:1.5;stroke-dasharray:6 5}
+.freeform-hit{fill:transparent;stroke:transparent;pointer-events:all;touch-action:none;cursor:pointer}
+.edge-hit{stroke-width:18;pointer-events:stroke}
+.freeform-layer[data-dragging] .freeform-hit{cursor:grabbing}
+.tool-handle-layer[data-axis=X] .tool-handle{background:#c8423c}
+.tool-handle-layer[data-axis=Y] .tool-handle{background:#3a9a4c}
+.tool-handle-layer[data-axis=Z] .tool-handle{background:#2f6fd8}
+.tool-handle-layer[data-axis=size] .tool-handle{background:#8a5ad1}
+.freeform-badge{margin-left:auto;padding:2px 8px;border-radius:10px;background:#fac15a;color:#1d1400;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.freeform-intro,.freeform-note,.freeform-speed{color:#bdcdd8;font-size:12px}
+.freeform-choice{color:#e7edf5}
+.freeform-switch,.freeform-thickness{display:flex;align-items:center;gap:6px;min-height:44px}
+.freeform-switch input{width:22px;height:22px}
+.freeform-thickness input{width:5em;min-height:40px;text-align:right}
+.freeform-panel:has(.tool-segments button:nth-child(1)[aria-pressed=true]) .freeform-thickness{display:none}
 .tool-handle-layer{position:absolute;inset:0;z-index:5;pointer-events:none;overflow:hidden}.tool-handle-layer[hidden]{display:none}
 .face-sketch-layer{position:absolute;inset:0;z-index:5;pointer-events:none;overflow:hidden}
 .face-sketch-handle{position:absolute;left:0;top:0;width:44px;height:44px;min-height:44px;padding:0;transform:translate(-50%,-50%);border:0;border-radius:50%;background:transparent;box-shadow:none;pointer-events:auto;touch-action:none;cursor:grab}

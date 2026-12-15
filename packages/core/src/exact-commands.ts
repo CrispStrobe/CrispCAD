@@ -8,6 +8,7 @@
  * and a body without an exact construction is an error naming the feature.
  */
 import type {CadDocument,SolidNode,Transform,Vec3} from './document.js';
+import type {FreeformCage} from './freeform-cage.js';
 import {stepImportGroups} from './assembly.js';
 import type {StepImportOccurrence} from './assembly.js';
 import {modelInputs,newId} from './document.js';
@@ -37,7 +38,7 @@ import {t} from './i18n.js';
 import type {MateBodyFaces} from './mates.js';
 import {formatMateFaces} from './mates.js';
 
-export type ExactOperation='export-step'|'measure'|'feature-display'|'edges'|'edge-names'|'import-step'|'import-step-features'|'import-freecad'|'drawing'|'section'|'step-evidence'|'faces'|'flat-pattern';
+export type ExactOperation='export-step'|'measure'|'feature-display'|'edges'|'edge-names'|'import-step'|'import-step-features'|'import-freecad'|'drawing'|'section'|'step-evidence'|'faces'|'flat-pattern'|'freeform';
 export interface ExactCommandRequest {
  readonly operation:ExactOperation;
  /** Snapshot taken when the command ran. */
@@ -54,6 +55,8 @@ export interface ExactCommandRequest {
  readonly faceMesh?:boolean;
  /** `flat-pattern` only: the drawing for cutting, and the K-factor of bends that have none. */
  readonly flat?:FlatPatternRequest;
+ /** `freeform` only (prototype, P12d): the cage to build as an exact solid, a sheet's thickness. Reads no document. */
+ readonly freeform?:{readonly cage:FreeformCage;readonly thickness?:number;readonly name?:string};
 }
 /** One PartDesign step of an imported FreeCAD body: replayed as a CrispCAD feature that matches the
  * shape FreeCAD stored, or that stored shape used instead (with the reason). */
@@ -133,7 +136,9 @@ export type ExactCommandResult=
  |{readonly operation:'import-freecad';readonly kernel:ExactKernelReport;readonly fragment:CadDocument;readonly report:readonly string[];readonly steps:readonly FreecadStepOutcome[];readonly timing?:ExactTiming}
  |{readonly operation:'step-evidence';readonly kernel:ExactKernelReport;readonly evidence:StepEvidence;readonly timing?:ExactTiming}
  /** The named faces of top-level bodies in world space, for mates (document version 51). */
- |{readonly operation:'faces';readonly kernel:ExactKernelReport;readonly bodies:readonly MateBodyFaces[];readonly timing?:ExactTiming};
+ |{readonly operation:'faces';readonly kernel:ExactKernelReport;readonly bodies:readonly MateBodyFaces[];readonly timing?:ExactTiming}
+ /** The freeform prototype's exact solid (P12d): stored as an exact body would be, with what was checked. */
+ |{readonly operation:'freeform';readonly kernel:ExactKernelReport;readonly body:Omit<ExactBodyData,'origin'>;readonly kind:'tube'|'sheet';readonly pieces:number;readonly checks:readonly string[];readonly buildMs:number;readonly checkMs:number;readonly timing?:ExactTiming};
 /**
  * One B-rep edge of a body, for picking: its number in `edges` listings (1-based, in kernel
  * order), curve kind, length, points from start to end in the body's parent frame (world for a
@@ -218,6 +223,7 @@ export function formatExactResult(result:ExactCommandResult,document:CadDocument
  if(result.operation==='step-evidence')return {output:formatStepEvidence(result.evidence)+'\n'+t`Exact kernel: ${kernelLabel(result.kernel)}`+timingLine(result.timing).join(''),kernel:result.kernel};
  if(result.operation==='flat-pattern')return {output:result.bodies.map(body=>formatFlatPattern(body)).join('\n'),kernel:result.kernel};
  if(result.operation==='edge-names')return {output:result.features.map(feature=>feature.problem??(feature.references??[]).map(formatEdgeReference).join(' ')).join('\n'),kernel:result.kernel};
+ if(result.operation==='freeform')return {output:[t`Freeform (prototype): ${result.kind==='tube'?t('closed solid'):t('thickened sheet')} of ${result.body.measures.volume.toFixed(1)} mm³ from ${result.pieces} exact faces (${kernelLabel(result.kernel)}).`,...result.checks].join('\n')+timingLine(result.timing).join(''),kernel:result.kernel};
  if(result.operation==='feature-display')return {output:[t`Exact display meshes (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),kernel:result.kernel};
  const title=document.title.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g,'-').trim().slice(0,230)||'design';
  const file={name:`${title}.step`,mime:STEP_MIME,text:creditStep(result.step,exportPolicy(document,'step',result.bodies.map(body=>body.id)))};

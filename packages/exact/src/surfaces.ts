@@ -114,7 +114,7 @@ export function lowerSheet(k:ExactKernel,doc:CadDocument,id:string,lowering:Surf
 }
 
 /** The free edges of a sheet (on one face only), in chains that close where they can. */
-function openLoops(topology:ExactTopology):number[][]{
+export function openLoops(topology:ExactTopology):number[][]{
  const free=topology.edges.filter(edge=>edge.faces.length===1),left=new Set(free.map(edge=>edge.index)),loops:number[][]=[];
  const ends=(i:number)=>{const points=topology.edges[i].points;return [points[0],points[points.length-1]];};
  const size=Math.max(1,...free.flatMap(edge=>edge.points.flatMap(p=>p.map(Math.abs)))),near=1e-6*size;
@@ -166,6 +166,7 @@ function join(k:ExactKernel,doc:CadDocument,node:FeatureNode,feature:EvaluatedSu
  return {kind:'solid',solid,open:0};
 }
 /** The kernel's volume against the one its fine mesh encloses (a face missing or turned makes them differ). */
+export function checkSolidVolume(k:ExactKernel,name:string,solid:ExactSolid,volume:number){checkVolume(k,name,solid,volume);}
 function checkVolume(k:ExactKernel,name:string,solid:ExactSolid,volume:number){
  const box=k.bbox(solid),size=Math.max(...[0,1,2].map(i=>box.max[i]-box.min[i])),sag=size*1e-4,mesh=k.tessellate(solid,{tolerance:sag,angleDeg:5}),inside=meshVolume(mesh),area=meshArea(mesh);
  if(!(Math.abs(volume-inside)<=1.5*sag*area+1e-6*volume))fail(t`${name}: the kernel gives it ${volume.toPrecision(7)} mm³, but its surface encloses ${inside.toPrecision(7)} mm³. It was not used.`,'kernel-failure');
