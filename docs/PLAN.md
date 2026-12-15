@@ -92,6 +92,20 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
   is load if `sysctl -n vm.loadavg` is above ~15. Wait, rerun it alone, and only then call it a
   failure. Keep more than 15 GB free (`df -h ~`); never delete the shared caches.
 
+## Heavy work on a crowded Mac (owner, 2026-12-15)
+
+Several sessions share this Mac; its load reached 200 to 280 and its disk ran full twice on 2026-12-15.
+- **Before anything heavy** (full vitest, the browser suite, SDK, GUI or kernel builds): check `sysctl -n vm.loadavg` and `df -h ~`. Above a load of
+  about 20, or below about 5 GB free, wait or go elsewhere. One heavy command at a time, `caffeinate -i`, few workers (`--maxWorkers=2`).
+- **Fast internal disk** for active worktrees, node_modules and builds. **`/Volumes/PortableSSD/agent-work/crispcad`** only for things that need
+  no fast access: test outputs and traces kept for later, finished builds that are only read, archives. The SSD is slower and shared.
+- **Elsewhere:** Colab CPU runtimes (`~/code/colab_usage.md`; `colab run` releases the VM itself; after any `colab new`, always `colab stop`,
+  then `colab sessions` must be empty and `colab usage` must show 0.00/hr). Kaggle only as CPU kernels, never GPU (`~/code/kaggle_usage.md`,
+  a link to `/Volumes/backups`; copy in `kaggle_usage.vps-copy.md`); its CPU workers have no internet, so they suit self-contained jobs only.
+  GitHub CI is free tier and already queued; CrispCAD's own Actions stay off. The VPS (`ssh vps`) for builds, with pushes at every checkpoint.
+- **Clean up after every job**: worktrees, servers, test-results, traces, downloaded artifacts, remote sessions. Keep scratch files in a
+  sub-folder of your own; never delete other agents' or sessions' files.
+
 ## Tasks (in order of priority)
 
 | Order | Task | State (2026-12-14) |
