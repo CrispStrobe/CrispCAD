@@ -72,4 +72,5 @@ export const messages:Record<string,string>={
  "Written as STEP ({0} KB) and read back with the same volume, area and box; its display mesh is closed.":"Als STEP geschrieben ({0} KB) und mit demselben Volumen, derselben Oberfläche und Box wieder gelesen; sein Anzeigenetz ist geschlossen.",
  "{0}: the two layers and their walls leave {1} edges open, so it is no solid. Thicken it less.":"{0}: Die beiden Lagen und ihre Wände lassen {1} Kanten offen, also ist es kein Körper. Dicke sie weniger auf.",
  "Give the cage to build.":"Gib den Käfig an, der gebaut werden soll.",
+ "{0}: read back from STEP, it does not pass the check a saved model passes when it is opened again ({1}). A model with it could not be opened again, so it was not used. Move a point a little.":"{0}: Aus STEP zurückgelesen, besteht es die Prüfung nicht, die ein gespeichertes Modell beim erneuten Öffnen besteht ({1}). Ein Modell damit ließe sich nicht wieder öffnen, deshalb wurde es nicht verwendet. Verschiebe einen Punkt ein wenig.",
 };

@@ -63,7 +63,7 @@ export function mountFreeformPrototype(options:FreeformOptions){
   /** The view frames the cage with room around it for the arrows, which stand a finger's width beside the points. */
   const frameCage=()=>{
    if(!options.frame)return;const all=cage.points.flat(),min=[0,1,2].map(i=>Math.min(...all.map(p=>p[i]))) as unknown as Vec3,max=[0,1,2].map(i=>Math.max(...all.map(p=>p[i]))) as unknown as Vec3;
-   options.frame(min,max,Math.hypot(...sub(max,min))*.8);
+   options.frame(min,max,Math.hypot(...sub(max,min))*.65);
   };
   const paintStarts=()=>startButtons.forEach((b,i)=>b.setAttribute('aria-pressed',String((i===0)===cage.closed)));
   const chosenText=el('p','freeform-choice');chosenText.setAttribute('aria-live','polite');
@@ -309,8 +309,11 @@ export function mountFreeformPrototype(options:FreeformOptions){
     if(!same)choose(what);
     const base=cage,middle=cageCentre(base,what.points),normal=viewDirection(startX-box.left,startY-box.top,middle);
     const from=normal&&view.planePoint(startX-box.left,startY-box.top,middle,normal);
-    // The targets are drawn again on every change, so the drag listens on the window, not on the element it started on.
+    // The targets are drawn again on every change, so the drag listens on the window, not on the element it started on. A finger's
+    // pointer is held by the element it touched (implicit capture), and a removed element sends nothing on: the layer, which
+    // stays, takes the pointer over.
     let dragging=false;const id=event.pointerId;
+    try{layer.setPointerCapture(id);}catch{/* the pointer is already gone */}
     const move=(e:PointerEvent)=>{
      if(e.pointerId!==id||!from||!normal)return;
      if(!dragging&&Math.hypot(e.clientX-startX,e.clientY-startY)<5)return;
@@ -321,6 +324,7 @@ export function mountFreeformPrototype(options:FreeformOptions){
     const up=(e:PointerEvent)=>{
      if(e.pointerId!==id)return;
      window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up);
+     if(layer.hasPointerCapture(id))layer.releasePointerCapture(id);
      if(dragging){delete layer.dataset.dragging;framesOff();changed(true);}
     };
     window.addEventListener('pointermove',move);window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);

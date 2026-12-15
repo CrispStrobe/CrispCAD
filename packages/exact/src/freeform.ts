@@ -109,7 +109,13 @@ export function buildFreeform(k:ExactKernel,cage:FreeformCage,finish:FreeformFin
   }
   const built=performance.now();
   const body=storedBody(k,solid,name);
-  readStoredBody(k,body,name).dispose();
+  // Read back as a saved model will be when it is opened again. Its check (STEP import, cross-check.ts) speaks of a file; here
+  // the file is our own, so say what it means for the cage. Seen 2026-12-15 on a domed sheet: 5799.76 against 5799.74 mm³.
+  try{readStoredBody(k,body,name).dispose();}
+  catch(error){
+   if(!(error instanceof ExactKernelError))throw error;
+   fail(t`${name}: read back from STEP, it does not pass the check a saved model passes when it is opened again (${error.message}). A model with it could not be opened again, so it was not used. Move a point a little.`);
+  }
   checks.push(t`Written as STEP (${Math.round(body.brep.text.length/1024)} KB) and read back with the same volume, area and box; its display mesh is closed.`);
   return {body,kind:cage.closed?'tube':'sheet',pieces:surfaces.length,checks,timing:{buildMs:built-started,checkMs:performance.now()-built}};
  });
