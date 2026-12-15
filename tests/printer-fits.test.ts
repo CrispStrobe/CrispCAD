@@ -107,3 +107,19 @@ describe('over MCP and the CLI',()=>{
   }finally{await mcp.dispose();await rm(folder,{recursive:true,force:true});}
  },120_000);
 });
+
+describe('a fit set by hand',()=>{
+ it('is an assumed value with a date: printer set … by-hand, listed as set by hand',()=>{
+  const s=createCadSession(),runner=createCommandRunner(s),today=new Date().toISOString().slice(0,10);
+  runner.run('printer add "A1" from bambu-a1-pla');s.editPrinters('Edit printer profile',settings=>{settings.profiles[0].date='2026-12-14';});
+  expect(runner.run('printer set "LEGO stud" 4.95 by-hand').output).toBe(`A1: LEGO stud is 4.95 mm (set by hand ${today}). Every script that names it follows.`);
+  expect(s.state.document.printers!.profiles[0].fits['lego-stud']).toEqual({value:4.95,source:'assumed',date:today});
+  // The profile's date stays that of its last measurement.
+  expect(s.state.document.printers!.profiles[0].date).toBe('2026-12-14');
+  expect(runner.run('printer list').output).toContain(`LEGO stud: 4.95 mm · set by hand ${today}`);
+  runner.run('printer set "LEGO stud" 4.9 assumed');
+  expect(runner.run('printer list').output).toContain('LEGO stud: 4.9 mm · assumed');
+  // Saved as version 69 data: a reader of version 69 sees an assumed value.
+  const doc=parseDocument(serializeDocument(s.state.document));expect(doc.version).toBe(69);
+ });
+});

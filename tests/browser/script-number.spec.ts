@@ -2,12 +2,15 @@
 // Numbers inside a script body, changed from the view (PLAN.md P13): tap the top of a script plate, the bar offers
 // "Height 20" (the parameter h); the arrow pulls it, the exact result shows, Apply changes only the digits of the script,
 // one Undo step takes it back. A bore of the three holes says "It changes all 3" and takes a typed radius. On the UNO case
-// base, the wall's pin hole offers "Hole Ø 5.1": pulled, the parameter pin_bore changes. By mouse on `chromium` and by
+// base, the wall's pin hole offers "Hole Ø 5.1": pulled, the parameter pin_bore changes. A stud whose diameter names the
+// printer fit "LEGO stud", with a printer profile active: the arrow changes the fit in the profile (set by hand, with the
+// date), the panel says that every part using it changes, and the script stays as it is. By mouse on `chromium` and by
 // finger on `ipad`.
 import {expect,test} from '@playwright/test';
 import type {Page,TestInfo} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import {modelling,openModel,ready} from './modelling-helpers.js';
+import {starterProfiles} from '@brickwright/cad-core';
 
 const PLATE=`param h: mm = 20;   // height
 // The plate.
@@ -112,4 +115,42 @@ test('the UNO case base: pull the wall’s pin hole, and pin_bore changes',async
  await m.press(panel.getByRole('button',{name:'Apply'}));await expect(panel).toBeHidden({timeout:120_000});await ready(page);
  const listed=await m.run('script-number list "Base"',/numbers/);
  expect(listed).toMatch(new RegExp(`change: @\\d+ "${String(pulled).replace('.','\\.')}" · parameter pin_bore`));
+});
+
+const STUDS=`param stud_diameter: mm = 4.9 fit "LEGO stud";
+let plate = move([0, 0, 1], box(40, 20, 2));
+let studs = move([-8, 0, 2.9], repeat(2, [16, 0, 0], cylinder(stud_diameter / 2, 1.8, 64)));
+return union(plate, studs);
+`;
+test('a stud bound to a printer fit: with a profile, the arrow changes the fit in the profile, for every part',async({page},info)=>{
+ test.setTimeout(400_000);
+ const today=new Date().toISOString().slice(0,10);
+ await openModel(page,session=>{
+  session.addCode({version:2,language:'brickwright-cad-script',parameters:{},source:STUDS},'Studs');
+  const a1=starterProfiles(today).find(p=>p.id==='bambu-a1-pla')!;session.addPrinterProfile({...a1,id:undefined});
+ });
+ const m=modelling(page,info);
+ await m.goInside();
+ const stud=await faceOffering(page,m,/^Ø 4\.9$/);
+ if(m.touch)expect((await stud.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+ await shot(page,info,'1-fit-bar.png');
+ await m.press(stud);
+ const panel=panelOf(page);await expect(panel).toBeVisible();
+ await expect(panel).toContainText('Changes the fit LEGO stud in the profile Bambu Lab A1 PLA: all parts using it change.');
+ await exact(panel);
+ const knob=page.getByRole('slider',{name:'Ø'});await expect(knob).toBeVisible();
+ if(m.touch)expect(Math.min(...Object.values((await knob.boundingBox())!).slice(2))).toBeGreaterThanOrEqual(44);
+ await shot(page,info,'2-fit-tool.png');
+ const input=panel.getByRole('textbox',{name:'Ø',exact:true});await input.fill('5');await input.press('Enter');await exact(panel);
+ await shot(page,info,'3-fit-exact.png');
+ await m.press(panel.getByRole('button',{name:'Apply'}));await expect(panel).toBeHidden({timeout:90_000});await ready(page);
+ // The profile holds the value, set by hand today; the script is the same (tests/code-numbers.test.ts: other bodies follow).
+ expect(await m.run('printer list',/LEGO stud/)).toContain(`LEGO stud: 5 mm · set by hand ${today}`);
+ const listed=await m.run('script-number list "Studs"',/numbers/);
+ expect(listed).toContain('fit “LEGO stud” in the profile Bambu Lab A1 PLA');
+ expect(listed).toContain('change: fit:lego-stud "5"');
+ await shot(page,info,'4-fit-applied.png');
+ // One Undo step takes it back.
+ await m.press(page.getByRole('button',{name:'Undo',exact:true}));await ready(page);
+ expect(await m.run('printer list',/LEGO stud/)).toMatch(/LEGO stud: 4\.9 mm · measured 2026-12-14/);
 });

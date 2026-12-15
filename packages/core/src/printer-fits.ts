@@ -62,7 +62,25 @@ export function findFit(name:string):FitDefinition|undefined{
  return PRINTER_FITS.find(f=>f.id===key||f.name.toLowerCase()===key||t(f.name).toLowerCase()===key);
 }
 
-export interface FitValue {readonly value:number;readonly source:'measured'|'assumed';/** yyyy-mm-dd when measured. */readonly date?:string}
+/** A fit's value in a profile. `measured`: picked from a printed test piece, with the date. `assumed`: not measured; with a
+ * date it was set by hand that day (the arrow of a fit-bound number in a script, `printer set … by-hand`), without one it is
+ * a start value. */
+export interface FitValue {readonly value:number;readonly source:'measured'|'assumed';/** yyyy-mm-dd when measured or set by hand. */readonly date?:string}
+/** "measured 2026-12-14", "set by hand 2026-12-15" or "assumed". */
+export const fitSourceText=(v:FitValue):string=>v.source==='measured'?t`measured ${v.date??''}`.trim():v.date?t`set by hand ${v.date}`:t('assumed');
+/** "Bambu Lab A1 PLA": a profile as the panel names it. */
+export const profileLabel=(profile:Pick<PrinterProfile,'name'|'material'>):string=>`${profile.name} ${profile.material}`;
+/** A fit of a profile set by hand: not measured, with the date. The profile's own date stays that of its last measurement. */
+export function setFitByHand(settings:PrinterSettings,profile:string,fit:string,value:number,date:string){
+ const found=settings.profiles.find(p=>p.id===profile);if(!found)throw new Error(t`There is no printer profile ${profile}; printer list shows them.`);
+ const definition=PRINTER_FITS.find(f=>f.id===fit);if(!definition)throw new Error(t`There is no fit “${fit}”; printer fits lists them.`);
+ if(!Number.isFinite(value)||Math.abs(value-definition.nominalMm)>Math.max(1,definition.nominalMm*.1))throw new Error(t`${t(definition.name)} takes a value near ${String(definition.nominalMm)} mm.`);
+ found.fits[fit]={value,source:'assumed',date};
+}
+/** The script objects and holes whose size follows fit `fit` (by id): what changes when its value changes. */
+export function fitUsers(doc:CadDocument,fit:string,fitsOf:(program:CodeProgram)=>Readonly<Record<string,string>>|undefined):string[]{
+ return Object.values(doc.nodes).filter(node=>node.kind==='code'?Object.values(fitsOf(node.program)??{}).some(name=>findFit(name)?.id===fit):node.kind==='hole'&&!!node.standard.printerFit&&findFit(node.standard.printerFit)?.id===fit).map(node=>node.id);
+}
 export interface PrinterProfile {
  id:string;
  /** "Bambu Lab A1", "Prusa MK4 0.6". */
@@ -191,7 +209,7 @@ export function couponSource(fit:FitDefinition,values:readonly number[]):string{
 }
 
 // The printer command: terminal, MCP cad_run_commands and the CLI run.
-export const PRINTER_USAGE='printer [list] | printer fits | printer add "name" [material <name>] [nozzle <mm>] [from generic-pla|bambu-a1-pla] | printer use "name"|none | printer remove "name" | printer set "fit" <mm> [measured|assumed] | printer coupon "fit" [around <mm>] | printer pick "fit" <mm>';
+export const PRINTER_USAGE='printer [list] | printer fits | printer add "name" [material <name>] [nozzle <mm>] [from generic-pla|bambu-a1-pla] | printer use "name"|none | printer remove "name" | printer set "fit" <mm> [measured|by-hand|assumed] | printer coupon "fit" [around <mm>] | printer pick "fit" <mm>';
 const usage=()=>new Error(t`Usage: ${PRINTER_USAGE}`);
 const today=()=>new Date().toISOString().slice(0,10);
 const quoted=(value:string)=>/^[A-Za-z0-9_.:-]+$/.test(value)?value:JSON.stringify(value);
@@ -206,7 +224,7 @@ function fitByName(name:string):FitDefinition{const fit=findFit(name);if(!fit)th
 /** One line per fit of a profile: value, measured or assumed, date. */
 export function formatProfile(profile:PrinterProfile,active:boolean):string{
  const head=t`${profile.name} · ${profile.material} · nozzle ${String(profile.nozzleMm)} mm · ${profile.date}${active?t` (active)`:''}`;
- return [head,...PRINTER_FITS.map(fit=>{const v=fitValue(profile,fit);return `  ${fitName(fit)}: ${fitExpression(v.value)} · ${v.source==='measured'?t`measured ${v.date??''}`.trim():t('assumed')}`;})].join('\n');
+ return [head,...PRINTER_FITS.map(fit=>{const v=fitValue(profile,fit);return `  ${fitName(fit)}: ${fitExpression(v.value)} · ${fitSourceText(v)}`;})].join('\n');
 }
 export function formatFits():string{
  return [t('Fits a script can name (param d: mm = 4.9 fit "LEGO stud";):'),...PRINTER_FITS.map(f=>`  ${fitName(f)} · ${f.kind==='hole'?t('hole'):t('peg')} · ${t`nominal ${String(f.nominalMm)} mm, assumed ${String(f.assumedMm)} mm`} · ${t(f.description)}`)].join('\n');
@@ -251,13 +269,14 @@ export function parsePrinterCommand(session:CadSession,tail:string):PrinterComma
  if(action==='set'||action==='pick'){
   const fit=fitByName(tokens[1]?.value??''),value=Number(tokens[2]?.value);
   if(!Number.isFinite(value)||Math.abs(value-fit.nominalMm)>Math.max(1,fit.nominalMm*.1))throw new Error(t`${fitName(fit)} takes a value near ${String(fit.nominalMm)} mm.`);
-  const source=action==='pick'?'measured':word(3)==='assumed'?'assumed':word(3)===undefined||word(3)==='measured'?'measured':(()=>{throw usage();})();
+  // Set by hand: not measured, with the date (an assumed value that has a date).
+  const how=action==='pick'?'measured':word(3)===undefined?'measured':word(3)==='measured'||word(3)==='assumed'||word(3)==='by-hand'?word(3)!:(()=>{throw usage();})();
   if(tokens.length>(action==='pick'?3:4))throw usage();
   const active=activeProfile(doc);if(!active)throw new Error(t('No printer profile is active: printer add "name" or printer use "name" first.'));
-  const date=today();
-  return {invocation:`printer ${action} ${quoted(fit.id)} ${String(value)}${action==='set'?` ${source}`:''}`,edits:true,run(target){
-   target.editPrinters(action==='pick'?'Set fit from test piece':'Edit printer profile',s=>{const p=s.profiles.find(x=>x.id===active.id)!;p.fits[fit.id]={value,source,...(source==='measured'?{date}:{})};if(source==='measured')p.date=date;});
-   return t`${active.name}: ${fitName(fit)} is ${fitExpression(value)} (${source==='measured'?t`measured ${date}`:t('assumed')}). Every script that names it follows.`;
+  const date=today(),stored:FitValue={value,source:how==='measured'?'measured':'assumed',...(how==='assumed'?{}:{date})};
+  return {invocation:`printer ${action} ${quoted(fit.id)} ${String(value)}${action==='set'?` ${how}`:''}`,edits:true,run(target){
+   target.editPrinters(action==='pick'?'Set fit from test piece':how==='by-hand'?'Set fit by hand':'Edit printer profile',s=>{const p=s.profiles.find(x=>x.id===active.id)!;p.fits[fit.id]=stored;if(how==='measured')p.date=date;});
+   return t`${active.name}: ${fitName(fit)} is ${fitExpression(value)} (${fitSourceText(stored)}). Every script that names it follows.`;
   }};
  }
  if(action==='coupon'){

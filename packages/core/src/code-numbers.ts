@@ -10,7 +10,10 @@
  * - otherwise the one parameter or constant it is worked out from (`cylinder(pin_bore / 2, …)`: pin_bore). A parameter
  *   changes where its value is set: the object's own parameters when it has one there, else the script's `param` line;
  * - what cannot be mapped is refused with the reason: values worked out from a loop's variable or from several names,
- *   values that are no plain number, parameters a design parameter drives.
+ *   values that are no plain number, parameters a design parameter drives;
+ * - a parameter that names a printer fit (`param d: mm = 4.9 fit "LEGO stud";`, P28) changes the fit's value in the active
+ *   printer profile, set by hand with the date, so every part that names the fit changes; without an active profile it
+ *   changes the script's default.
  *
  * A change replaces the digits of one number and nothing else, so comments and formatting stay, and it names the text it
  * expects there: when the script reads otherwise now, nothing is changed. Face names ignore numbers, so faces, picked
@@ -25,14 +28,18 @@ import type {CadDocument,Vec3} from './document.js';
 import {shortHash} from './hash.js';
 import {splitExactFaceName} from './exact-edge-references.js';
 import {t} from './i18n.js';
+import {activeProfile,findFit,fitValue,profileLabel} from './printer-fits.js';
+import type {PrinterProfile} from './printer-fits.js';
 
 export type ScriptNumberUnit='mm'|'deg'|'scalar';
 /** What a change of a number changes in the program. */
 export interface ScriptNumberTarget {
- readonly kind:'literal'|'parameter'|'constant';
+ /** `fit`: a parameter that names a printer fit, with a printer profile active: the profile's value for the fit changes. */
+ readonly kind:'literal'|'parameter'|'constant'|'fit';
  /** The parameter or constant; none for a number written in the call itself. */
  readonly name?:string;
- /** Where: `@<offset>` of the number in the source, or the parameter's name when its value is set in the object's parameters. */
+ /** Where: `@<offset>` of the number in the source, the parameter's name when its value is set in the object's parameters, or
+  * `fit:<id>` for a fit's value in the active printer profile. */
  readonly site:string;
  /** The number as it is written there now. A change names it and is refused when the program reads otherwise. */
  readonly text:string;
@@ -42,8 +49,10 @@ export interface ScriptNumberTarget {
  readonly value:number;
  /** The argument is `slope × value + offset`. */
  readonly slope:number;readonly offset:number;
- /** A parameter: set in the script's `param` line or in the object's own parameters. */
- readonly via?:'source'|'override';
+ /** A parameter: set in the script's `param` line or in the object's own parameters; a fit: in the printer profile. */
+ readonly via?:'source'|'override'|'profile';
+ /** A fit (`kind: 'fit'`): which one, and the profile whose value changes ("Bambu Lab A1 PLA"). */
+ readonly fit?:{readonly id:string;readonly name:string;readonly profile:string;readonly profileName:string};
 }
 export interface ScriptNumber {
  /** Unique in the program: where the argument starts. */
@@ -162,6 +171,8 @@ interface Context {
  readonly program:CodeProgram;readonly declarations:ReadonlyMap<string,CodeDeclaration>;
  /** Parameters a design parameter drives (`code:<name>` bindings), with the expression. */
  readonly driven:ReadonlyMap<string,string>;
+ /** Parameters that name a printer fit (parameter → fit name), and the active printer profile. */
+ readonly fits:Readonly<Record<string,string>>;readonly profile?:PrinterProfile;
 }
 const coerce=(q:Quantity,unit:ParameterUnit|undefined):Quantity=>{
  if(unit===undefined)return q;
@@ -226,7 +237,14 @@ function mapArgument(context:Context,scalar:Scalar,bindings:ReadonlyMap<string,Q
  if(declaration.kind==='param'){
   const driven=context.driven.get(name);
   if(driven!==undefined)return {refused:t`The parameter ${quoted([name])} is driven by the design parameter expression ${driven}; change it in the Parameters panel.`};
-  if(Object.hasOwn(context.program.parameters,name)){
+  const fit=fitOf(context,name);
+  if(fit&&context.profile){
+   // The value comes from the printer profile: the fit changes there, for every part that names it.
+   const value=fitValue(context.profile,fit).value;
+   return {target:outer({kind:'fit',name,via:'profile',site:`fit:${fit.id}`,text:formatScriptNumber(value),factor:1,value,slope:1,offset:0,fit:{id:fit.id,name:fit.name,profile:context.profile.id,profileName:profileLabel(context.profile)}})};
+  }
+  // Without a profile a fit-bound parameter is the script's default (an override would be the profile's, and is gone).
+  if(!fit&&Object.hasOwn(context.program.parameters,name)){
    const override=context.program.parameters[name],own=plainLiteral(override);
    if(!own)return {refused:t`The parameter ${quoted([name])} is set to the formula ${override} in this object’s parameters.`};
    return {target:outer({kind:'parameter',name,via:'override',site:name,text:own.text,factor:own.factor,value:Number(own.text)*own.factor,slope:1,offset:0})};
@@ -240,6 +258,8 @@ function mapArgument(context:Context,scalar:Scalar,bindings:ReadonlyMap<string,Q
  if('refused' in inner)return {refused:t`It is worked out from the constant ${quoted([name])}: ${inner.refused}`};
  return {target:outer(inner.target.kind==='literal'?{...inner.target,kind:'constant',name}:inner.target)};
 }
+/** The printer fit parameter `name` names, if any. */
+const fitOf=(context:Context,name:string)=>{const named=context.fits[name];return named===undefined?undefined:findFit(named);};
 /** Whether constant or parameter `name` is worked out from `other` (one level of names at a time, at most 32 deep). */
 function dependsOn(context:Context,name:string,other:string,depth=0):boolean{
  if(depth>32)return false;const text=context.declarations.get(name)?.value.text;if(!text)return false;
@@ -329,10 +349,11 @@ export function scriptFace(doc:CadDocument,name:string,program?:CodeProgram):Scr
 }
 
 // The numbers --------------------------------------------------------------------------------------------------------
-function contextOf(doc:CadDocument,node:string,program:CodeProgram,map:CodeSourceMap):Context{
+function contextOf(doc:CadDocument,node:string,program:CodeProgram,map:CodeSourceMap,compiled:CompiledCode):Context{
  const driven=new Map<string,string>();
  for(const binding of doc.parametric?.bindings??[]){const name=binding.nodeId===node?codeParameter(binding.property):undefined;if(name!==undefined)driven.set(name,binding.expression);}
- return {program,declarations:new Map(map.declarations.map(d=>[d.name,d])),driven};
+ const profile=activeProfile(doc);
+ return {program,declarations:new Map(map.declarations.map(d=>[d.name,d])),driven,fits:compiled.fits,...(profile?{profile}:{})};
 }
 function numbersOf(context:Context,map:CodeSourceMap,call:CodeCallAst,bindings:ReadonlyMap<string,Quantity>,own:boolean,hole:boolean):ScriptNumber[]{
  const source=context.program.source,line=sourcePosition(source,call.at).line,end=map.end(call);
@@ -350,7 +371,7 @@ function numbersOf(context:Context,map:CodeSourceMap,call:CodeCallAst,bindings:R
 const isHole=(path:readonly CodeShape[],taken:readonly number[])=>path.slice(0,-1).reduce((odd,shape,i)=>shape.kind==='subtract'&&taken[i]>0?!odd:odd,false);
 /** The numbers that made a face: those of its own call first, then those of each call around it, inside out. */
 export function scriptNumbersOfFace(doc:CadDocument,name:string,face:ScriptFace=scriptFace(doc,name)):ScriptNumber[]{
- const context=contextOf(doc,face.node,face.program,face.map),hole=isHole(face.path,face.operands),seen=new Set<CodeCallAst>(),out:ScriptNumber[]=[];
+ const context=contextOf(doc,face.node,face.program,face.map,face.compiled),hole=isHole(face.path,face.operands),seen=new Set<CodeCallAst>(),out:ScriptNumber[]=[];
  for(let i=face.path.length-1;i>=0;i--){
   const source=face.map.shape(face.path[i]);if(!source||seen.has(source.call))continue;seen.add(source.call);
   out.push(...numbersOf(context,face.map,source.call,source.bindings,i===face.path.length-1,hole));
@@ -360,7 +381,7 @@ export function scriptNumbersOfFace(doc:CadDocument,name:string,face:ScriptFace=
 /** Every number of a script object, call by call in the order of the source. */
 export function scriptNumbersOfBody(doc:CadDocument,node:string):ScriptNumber[]{
  const code=doc.nodes[node];if(code?.kind!=='code')throw new Error(t('Select a code object'));
- const compiled=compileCode(code.program),map=codeSourceMap(compiled)!,context=contextOf(doc,node,code.program,map);
+ const compiled=compileCode(code.program),map=codeSourceMap(compiled)!,context=contextOf(doc,node,code.program,map,compiled);
  // Loop values of the first pass that reached each call.
  const bindings=new Map<CodeCallAst,ReadonlyMap<string,Quantity>>(),visit=(s:CodeShape,depth=0)=>{if(depth>64)return;const source=map.shape(s);if(source&&!bindings.has(source.call))bindings.set(source.call,source.bindings);for(const child of 'shapes' in s?s.shapes:'shape' in s?[s.shape]:[])visit(child,depth+1);};
  visit(compiled.shape);
@@ -382,6 +403,9 @@ export interface ScriptNumberChange {
  readonly description:string;
  readonly parameter?:string;
  readonly line:number;
+ /** A fit's value in the active printer profile changes instead of the script: set it there (by hand, with the date).
+  * `program` is this object as it then builds (its fit parameters set to the new value), for previews. */
+ readonly fit?:{readonly id:string;readonly name:string;readonly profile:string;readonly profileName:string;readonly value:number;readonly before:number};
 }
 const DECIMAL=/^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 /** Change one number of the program of code node `node` (PLAN.md P13). Throws, changing nothing, when the program reads
@@ -391,7 +415,7 @@ export function editScriptNumber(doc:CadDocument,node:string,edit:ScriptNumberEd
  const program=code.program,{source}=program,value=edit.value.trim().replace(/^\+/,''),expected=edit.expected.trim();
  if(!DECIMAL.test(value)||!Number.isFinite(Number(value)))throw new Error(t`Give the new value as a plain number, not ${edit.value}.`);
  const written=formatScriptNumber(Number(value));
- const compiled=compileCode(program),map=codeSourceMap(compiled)!,context=contextOf(doc,node,program,map);
+ const compiled=compileCode(program),map=codeSourceMap(compiled)!,context=contextOf(doc,node,program,map,compiled);
  const param=(name:string)=>{const d=context.declarations.get(name);return d?.kind==='param'?d:undefined;};
  const stale=(found:string)=>new Error(t`The script reads ${found} there now, not ${expected}. Read its numbers again; nothing was changed.`);
  const setOverride=(name:string):ScriptNumberChange=>{
@@ -405,11 +429,25 @@ export function editScriptNumber(doc:CadDocument,node:string,edit:ScriptNumberEd
   try{compileCode(next);}catch(error){throw new Error(t`The script does not work with ${written}: ${error instanceof Error?error.message:String(error)} Nothing was changed.`);}
   return {program:next,description,line,...(parameter?{parameter}:{})};
  }
+ if(edit.site.startsWith('fit:')){
+  const fit=findFit(edit.site.slice(4)),names=fit?Object.keys(context.fits).filter(name=>findFit(context.fits[name])?.id===fit.id):[];
+  if(!fit||!names.length)throw new Error(t`The script names no fit ${edit.site.slice(4)}.`);
+  if(!context.profile)throw new Error(t('No printer profile is active: scripts keep their own defaults.'));
+  for(const name of names){const driven=context.driven.get(name);if(driven!==undefined)throw new Error(t`The parameter ${quoted([name])} is driven by the design parameter expression ${driven}; change it in the Parameters panel.`);}
+  const before=fitValue(context.profile,fit).value;
+  if(Number(expected)!==Number(formatScriptNumber(before)))throw stale(formatScriptNumber(before));
+  const amount=Number(written);
+  if(Math.abs(amount-fit.nominalMm)>Math.max(1,fit.nominalMm*.1))throw new Error(t`${t(fit.name)} takes a value near ${String(fit.nominalMm)} mm.`);
+  const label=profileLabel(context.profile),parameters={...program.parameters};for(const name of names)parameters[name]=`${written} mm`;
+  const change=finish({...program,parameters},t`fit “${t(fit.name)}” in the profile ${label}: ${formatScriptNumber(before)} → ${written} mm (set by hand)`,names[0],sourcePosition(source,param(names[0])!.at).line);
+  return {...change,fit:{id:fit.id,name:fit.name,profile:context.profile.id,profileName:label,value:amount,before}};
+ }
  if(!edit.site.startsWith('@')){
   const name=edit.site,declaration=param(name);
   if(!declaration)throw new Error(t`The script has no parameter ${quoted([name])}.`);
   const driven=context.driven.get(name);if(driven!==undefined)throw new Error(t`The parameter ${quoted([name])} is driven by the design parameter expression ${driven}; change it in the Parameters panel.`);
-  if(Object.hasOwn(program.parameters,name)){const own=plainLiteral(program.parameters[name]);if(!own||own.text!==expected)throw stale(program.parameters[name].trim());return setOverride(name);}
+  if(fitOf(context,name)&&context.profile)return editScriptNumber(doc,node,{...edit,site:`fit:${fitOf(context,name)!.id}`});
+  if(!fitOf(context,name)&&Object.hasOwn(program.parameters,name)){const own=plainLiteral(program.parameters[name]);if(!own||own.text!==expected)throw stale(program.parameters[name].trim());return setOverride(name);}
   const own=plainLiteral(declaration.value.text,declaration.value.at);
   if(!own)throw new Error(t`The value of the parameter ${quoted([name])} is the formula ${declaration.value.text}; change it in the script.`);
   return editScriptNumber(doc,node,{site:`@${own.at}`,expected,value:edit.value});
@@ -429,7 +467,8 @@ export function editScriptNumber(doc:CadDocument,node:string,edit:ScriptNumberEd
  const owner=map.declarations.find(d=>d.value===within||d.value.at===within.at);
  if(owner?.kind==='param'){
   const driven=context.driven.get(owner.name);if(driven!==undefined)throw new Error(t`The parameter ${quoted([owner.name])} is driven by the design parameter expression ${driven}; change it in the Parameters panel.`);
-  if(Object.hasOwn(program.parameters,owner.name))return setOverride(owner.name);
+  if(fitOf(context,owner.name)&&context.profile)throw new Error(t`The parameter ${quoted([owner.name])} comes from the printer profile ${profileLabel(context.profile)} (fit “${t(fitOf(context,owner.name)!.name)}”); change the fit: fit:${fitOf(context,owner.name)!.id}.`);
+  if(!fitOf(context,owner.name)&&Object.hasOwn(program.parameters,owner.name))return setOverride(owner.name);
  }
  const next={...program,source:replaceAt(source,literal.at,literal.end,written)};
  const {line,column}=sourcePosition(source,at);

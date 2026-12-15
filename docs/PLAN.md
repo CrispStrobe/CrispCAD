@@ -530,8 +530,8 @@ First measured values (owner, 2026-12-14, Bambu Lab A1, standard mode, coupons o
 `param d: mm = 4.9 fit "LEGO stud";` in scripts and `hole clearance M3 fit "M3 loose"`; fits LEGO stud and 3 mm dowel (pegs), LEGO socket,
 Technic pin, M3 loose, 608 bearing press fit; `printer` in terminal, MCP, CLI; Printer and fits in the side panel with *Test piece* and a tap
 on the best size. The UNO base and lid name their three fits; `build.mjs --printer generic-pla` builds other parts from the same scripts
-(base 42420 instead of 42188 mm³). **Open:** dragging a fit-bound number in the view (P13) edits the script's default, which the active
-profile then overrides; the coupons were not printed; a profile cannot yet be shared between projects other than by command.
+(base 42420 instead of 42188 mm³). Dragging a fit-bound number in the view (P13) changes, with a profile active, the fit in the profile (set by hand, with
+the date; an assumed value with a date, so no new document version), else the script's default (2026-12-15). **Open:** the coupons were not printed; a profile cannot yet be shared between projects other than by command.
 
 **P29. Ready to print (M).**
 Choose the face that lies on the bed; split a part that is too large, with pins for alignment. Sending to a slicer needs the Mac app.

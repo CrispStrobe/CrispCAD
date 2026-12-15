@@ -3,7 +3,9 @@
 // the numbers that made it ("Height 20", "Hole Ø 5.1"); the arrow of the tool base changes one. It runs the same command as
 // the terminal, MCP and the CLI (`script-number set`, packages/core/src/code-number-commands.ts), which changes the digits of
 // one number in the script and nothing else, or the parameter that number is the value of. In a loop or a repeated shape
-// the panel says how many copies change; what cannot be mapped is offered with the reason instead.
+// the panel says how many copies change; what cannot be mapped is offered with the reason instead. A parameter that names
+// a printer fit changes, while a printer profile is active, the fit in that profile (set by hand, with the date), and the
+// panel says that every part using the fit changes; without a profile it changes the script's default.
 import {changedInstances,compileCode,editScriptNumber,faceLeafPlacement,featureValue,runScriptNumberCommand,scriptFace,scriptNodeOfFace,scriptNumberEdit,scriptNumberMotion,scriptNumberReach,scriptNumbersOfFace,sourcePosition,t} from '@brickwright/cad-core';
 import type {CadDocument,CodeShape,Placement,ScriptFace,ScriptNumber,Vec3} from '@brickwright/cad-core';
 import {inWorld} from './body-parts.js';
@@ -43,6 +45,7 @@ export function numberLabel(number:ScriptNumber):string{
 /** What a change of the number changes, in words. */
 export function numberMeaning(number:ScriptNumber):string{
  const target=number.target;if(!target)return number.refused??'';
+ if(target.kind==='fit')return t`Changes the fit ${t(target.fit!.name)} in the profile ${target.fit!.profileName}: all parts using it change.`;
  return target.kind==='parameter'?target.via==='override'?t`Changes the parameter ${target.name!} of this body.`:t`Changes the parameter ${target.name!} of the script.`:target.kind==='constant'?t`Changes the constant ${target.name!} of the script.`:t('Changes the number in the script.');
 }
 

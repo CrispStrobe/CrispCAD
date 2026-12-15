@@ -7,7 +7,9 @@
  *                                                             a parameter's name; <old> is the number as listed there
  *
  * `set` names the number it expects at the place; when the script reads otherwise now, nothing changes. A number that is
- * a parameter's value changes the parameter, where its value is set. Exact features built on the body are computed again
+ * a parameter's value changes the parameter, where its value is set. A parameter that names a printer fit changes, while a
+ * printer profile is active, the fit's value in that profile (site `fit:<id>`, set by hand with the date, P28): every part
+ * that names the fit changes with it. Exact features built on the body are computed again
  * in the same Undo step where the host has the exact kernel; elsewhere they are left out of date for `recompute exact`.
  */
 import {t} from './i18n.js';
@@ -19,11 +21,13 @@ import {changedInstances,editScriptNumber,scriptFace,scriptNodeOfFace,scriptNumb
 import type {ScriptNumber,ScriptNumberChange} from './code-numbers.js';
 import type {CadDocument} from './document.js';
 import {staleExactFeatures} from './exact-feature.js';
+import type {ExactFeatureDisplay} from './exact-feature.js';
 import {kernelLabel} from './exact-commands.js';
 import type {CommitWrapper,ExactCommandHost,ExactKernelReport} from './exact-commands.js';
 import {createCadSession} from './session.js';
 import type {CadSession} from './session.js';
 import {describeFaceName} from './exact-edge-references.js';
+import {fitUsers,setFitByHand} from './printer-fits.js';
 
 export type ScriptNumberCommand=
  |{readonly kind:'list';readonly node:string;readonly face?:string;readonly invocation:string}
@@ -73,7 +77,7 @@ export function formatScriptNumberLine(doc:CadDocument,node:string,number:Script
  const source=(doc.nodes[node] as {program:{source:string}}).program.source,{line,column}=sourcePosition(source,number.argument.at);
  const head=`${number.label} ${shown(number.value)}${unitText(number)} · ${number.call.name}(…) ${t`line ${line}, column ${column}`}: ${number.argument.text}`;
  if(!number.target)return `  ${head}\n    ${t('refused')}: ${number.refused}`;
- const {target}=number,what=target.kind==='parameter'?target.via==='override'?t`parameter ${target.name!} of the object`:t`parameter ${target.name!}`:target.kind==='constant'?t`constant ${target.name!}`:t('the number itself');
+ const {target}=number,what=target.kind==='fit'?t`fit “${t(target.fit!.name)}” in the profile ${target.fit!.profileName}, for every part that names it`:target.kind==='parameter'?target.via==='override'?t`parameter ${target.name!} of the object`:t`parameter ${target.name!}`:target.kind==='constant'?t`constant ${target.name!}`:t('the number itself');
  return `  ${head}\n    ${t('change')}: ${target.site} ${JSON.stringify(target.text)} · ${what}${reach===undefined?'':` · ${reach===1?t('changes 1 shape'):t`changes all ${reach}`}`}${number.whole?` · ${t('whole numbers, typed')}`:''}`;
 }
 
@@ -87,18 +91,29 @@ export async function runScriptNumberCommand(session:CadSession,host:ExactComman
  const revision=session.state.revision,result=await host.run({operation:'feature-display',document:candidate,bodies:above},options.signal);
  if(result.operation!=='feature-display')throw new Error(t('The exact kernel returned an unexpected result.'));
  if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
- (options.record??plain)(command.invocation,()=>session.withKernel(result.kernel,()=>session.updateCode(command.node,change.program,result.features.map(({id,display})=>({id,display})))));
+ const displays=result.features.map(({id,display})=>({id,display}));
+ (options.record??plain)(command.invocation,()=>session.withKernel(result.kernel,()=>commitChange(session,command.node,change,displays)));
  const note=above.length===1?t`The feature built on it was computed again (${kernelLabel(result.kernel)}).`:t`The ${above.length} features built on it were computed again (${kernelLabel(result.kernel)}).`;
  return {output:changed(doc,command.node,change,note),edited:true,invocation:command.invocation,kernel:result.kernel};
+}
+const today=()=>new Date().toISOString().slice(0,10);
+/** One commit: the script, or the fit's value in the printer profile (set by hand, today), which every part naming it follows. */
+function commitChange(session:CadSession,node:string,change:ScriptNumberChange,above:readonly {id:string;display:ExactFeatureDisplay}[]=[]){
+ if(change.fit){const {profile,id,value}=change.fit,date=today();session.editPrinters('Set fit by hand',settings=>setFitByHand(settings,profile,id,value,date),above);}
+ else session.updateCode(node,change.program,above);
 }
 function prepare(doc:CadDocument,command:Extract<ScriptNumberCommand,{kind:'set'}>){
  const change=editScriptNumber(doc,command.node,{site:command.site,expected:command.expected,value:command.value});
  const trial=createCadSession(doc);let candidate:CadDocument;
- try{trial.updateCode(command.node,change.program);candidate=trial.state.document;}finally{trial.dispose();}
+ try{commitChange(trial,command.node,change);candidate=trial.state.document;}finally{trial.dispose();}
  const stale=new Set(staleExactFeatures(doc));
  return {change,candidate,above:staleExactFeatures(candidate).filter(id=>!stale.has(id))};
 }
 function changed(doc:CadDocument,node:string,change:ScriptNumberChange,note:string):string{
+ if(change.fit){
+  const users=fitUsers(doc,change.fit.id,program=>{try{return compileCode({...program,parameters:{}}).fits;}catch{return undefined;}}).length;
+  return [t`${doc.nodes[node].name}: ${change.description}.`,users===1?t('1 part uses it.'):t`${users} parts use it; all change.`,...(note?[note]:[])].join(' ');
+ }
  let reach:number|undefined;
  try{reach=changedInstances(compileCode((doc.nodes[node] as {program:CodeProgram}).program).shape,compileCode(change.program).shape).length;}catch{reach=undefined;}
  return [t`${doc.nodes[node].name}: ${change.description}.`,...(reach===undefined?[]:[reach===1?t('1 shape changed.'):t`${reach} shapes changed.`]),...(note?[note]:[])].join(' ');
@@ -117,6 +132,6 @@ export function runScriptNumberCommandSync(session:CadSession,command:ScriptNumb
   return {output:[t`${name}: ${numbers.length} numbers`,...numbers.map(number=>formatScriptNumberLine(doc,node,number))].join('\n'),edited:false,invocation:command.invocation,numbers};
  }
  const {change,above}=prepare(doc,command);
- (options.record??plain)(command.invocation,()=>session.updateCode(node,change.program));
+ (options.record??plain)(command.invocation,()=>commitChange(session,node,change));
  return {output:changed(doc,node,change,above.length?t`${above.length} features built on it are out of date: recompute exact.`:''),edited:true,invocation:command.invocation};
 }

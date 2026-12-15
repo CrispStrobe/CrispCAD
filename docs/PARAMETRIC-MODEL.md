@@ -361,7 +361,8 @@ interface ExactFeature {
   every change the active profile's values go into those parameters' overrides and those bores. No active profile: scripts keep their
   defaults, holes their last size. A test piece (`printer coupon`, the panel's *Test piece*) is made like the real part (the fit's
   circle sides, depth, print direction and, for Technic pins, the 6.4 × 0.8 mm recess at both mouths); `printer pick` keeps the size
-  that fits best as measured, with the date. Built-in starts: assumed values, and the Bambu Lab A1 in PLA measured 2026-12-14 (stud
+  that fits best as measured, with the date. An `assumed` value with a `date` was set by hand that day (the arrow of a fit-bound
+  number in a script, P13, or `printer set … by-hand`); without a date it is a start value. This reading needs no new version. Built-in starts: assumed values, and the Bambu Lab A1 in PLA measured 2026-12-14 (stud
   4.9, socket 5.1, Technic bore 5.1). The UNO case's base and lid name these three fits.
 - `display` is a cache: the exact result tessellated at 0.01 mm / 10°, bounded like a `mesh`
   node (750 000 coordinates, 1 500 000 indices). `sourceKey` is `exactFeatureKey(doc, id)`, a

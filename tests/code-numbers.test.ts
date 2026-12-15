@@ -194,3 +194,66 @@ describe('the UNO R3 case base',()=>{
   expect(()=>editScriptNumber(session.state.document,id,{site:diameter.target!.site,expected:'5.15',value:'5.4'})).toThrow(/Outside the checked range/);
  },180_000);
 });
+
+describe('a number bound to a printer fit (P13 with P28)',()=>{
+ // A plate with two studs whose diameter names the fit "LEGO stud"; a second body names the same fit.
+ const STUDS=`param stud_diameter: mm = 4.9 fit "LEGO stud";
+let plate = move([0, 0, 1], box(40, 20, 2));
+let studs = move([-8, 0, 2.9], repeat(2, [16, 0, 0], cylinder(stud_diameter / 2, 1.8, 64)));
+return union(plate, studs);
+`;
+ const today=new Date().toISOString().slice(0,10);
+ const studs=()=>{const all=plate(STUDS);const other=all.session.addCode(program('param d: mm = 4.9 fit "LEGO stud";\nreturn cylinder(d / 2, 2, 64);'),'Peg');return {...all,other};};
+ it('without a profile changes the script’s default',()=>{
+  const {session,id,runner}=studs();
+  const number=scriptNumbersOfBody(session.state.document,id).find(n=>n.label==='Ø')!;
+  expect(number.target).toMatchObject({kind:'parameter',name:'stud_diameter',via:'source',value:4.9});
+  runner.run(`script-number set "Plate" ${number.target!.site} 4.9 4.95`);
+  expect(code(session,id).source).toBe(STUDS.replace('= 4.9 fit','= 4.95 fit'));
+  expect(session.state.document.printers).toBeUndefined();
+ });
+ it('with a profile changes the fit in the profile, set by hand with the date, for every part that names it; one Undo step',async()=>{
+  const {session,id,other,runner}=studs();
+  runner.run('printer add "A1" from bambu-a1-pla');
+  const doc=session.state.document,number=scriptNumbersOfBody(doc,id).find(n=>n.label==='Ø')!;
+  expect(number.target).toMatchObject({kind:'fit',name:'stud_diameter',via:'profile',site:'fit:lego-stud',text:'4.9',value:4.9,fit:{id:'lego-stud',name:'LEGO stud',profileName:'A1 PLA'}});
+  // The face of a stud offers the same: its diameter is the fit.
+  const stud=(await faces(session,id)).find(face=>face.surface==='cylinder')!;
+  expect(scriptNumbersOfFace(doc,stud.name)[0].target).toMatchObject({kind:'fit',site:'fit:lego-stud'});
+  expect(scriptNumberReach(doc,id,number.target!)).toBe(2);
+  // The arrow still moves the face: the trial builds with the fit's new value.
+  const motion=scriptNumberMotion(doc,scriptFace(doc,stud.name),scriptNumbersOfFace(doc,stud.name)[0],stud.point,stud.normal)!;
+  expect(motion.perMm).toBeCloseTo(2,6);
+  const revision=session.state.revision,source=code(session,id).source;
+  const done=await runner.runAsync('script-number set "Plate" fit:lego-stud 4.9 5');
+  expect(done.output).toMatch(/fit “LEGO stud” in the profile A1 PLA: 4\.9 → 5 mm \(set by hand\)/);
+  expect(done.output).toMatch(/2 parts use it; all change/);
+  expect(session.state.revision).toBe(revision+1);
+  // The script is unchanged; the profile holds the value, not measured, with today's date; both bodies follow.
+  expect(code(session,id).source).toBe(source);
+  expect(session.state.document.printers!.profiles[0].fits['lego-stud']).toEqual({value:5,source:'assumed',date:today});
+  expect(code(session,id).parameters).toEqual({stud_diameter:'5 mm'});expect(code(session,other).parameters).toEqual({d:'5 mm'});
+  expect(runner.run('printer list').output).toContain(`LEGO stud: 5 mm · set by hand ${today}`);
+  // The measured values of the profile stay measured.
+  expect(runner.run('printer list').output).toMatch(/LEGO socket: 5\.1 mm · measured 2026-12-14/);
+  // A stale read is refused and nothing changes.
+  expect(()=>runner.run('script-number set "Plate" fit:lego-stud 4.9 5.2')).toThrow(/reads 5 there now, not 4\.9/);
+  session.undo();
+  expect(session.state.document.printers!.profiles[0].fits['lego-stud']).toMatchObject({value:4.9,source:'measured'});
+  expect(code(session,id).parameters).toEqual({stud_diameter:'4.9 mm'});
+  // The literal of the param line is not changed behind the profile's back.
+  expect(()=>runner.run(`script-number set "Plate" @${STUDS.indexOf('4.9')} 4.9 5`)).toThrow(/comes from the printer profile A1 PLA/);
+ },180_000);
+ it('keeps a rounding on the body computed again when the fit changes',async()=>{
+  const {session,runner}=plate(`param w: mm = 4.9 fit "LEGO stud";\nreturn box(w * 4, 10, 5);\n`);
+  runner.run('printer add "A1" from bambu-a1-pla');
+  const edges=await runner.runAsync('edges "Plate"'),edge=/^\s*(\d+):.*line/m.exec(edges.output!)![1];
+  await runner.runAsync(`fillet 1 "Plate" edges ${edge}`);
+  const feature=session.state.document.roots[0];
+  const done=await runner.runAsync('script-number set "Plate" fit:lego-stud 4.9 5');
+  expect(done.output).toMatch(/computed again/);
+  expect(staleExactFeatures(session.state.document)).toEqual([]);
+  const after=session.state.document.nodes[feature] as {display:{positions:number[]}};
+  expect(Math.max(...after.display.positions.filter((_,i)=>i%3===0))).toBeCloseTo(10,6);
+ },180_000);
+});

@@ -300,7 +300,7 @@ function followInstanceSources(d:CadDocument,before:CadDocument){
   }
 }
 /** A quick look before compiling: only sources that say `fit "` can name a fit. */
-export type PrinterEditLabel='Add printer profile'|'Edit printer profile'|'Remove printer profile'|'Use printer profile'|'Set fit from test piece';
+export type PrinterEditLabel='Add printer profile'|'Edit printer profile'|'Remove printer profile'|'Use printer profile'|'Set fit from test piece'|'Set fit by hand';
 const namesFit=(program:CodeProgram)=>/\bfit\s*"/.test(program.source);
 const fitsCache=new Map<string,Readonly<Record<string,string>>|undefined>();
 /** The parameters of a script that name a fit (compiled once per source). */
@@ -381,12 +381,14 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     if(record)publishCommand(record);
     emit();
   }
-  function editPrinters(label:PrinterEditLabel,edit:(settings:PrinterSettings)=>void){
+  function editPrinters(label:PrinterEditLabel,edit:(settings:PrinterSettings)=>void,above:readonly {id:string;display:ExactFeatureDisplay}[]=[]){
     commit(label,d=>{
       const next:PrinterSettings=structuredClone(d.printers??{profiles:[]});edit(next);
       if(next.profiles.length>MAX_PRINTER_PROFILES)throw new Error(t`At most ${MAX_PRINTER_PROFILES} printer profiles`);
       if(next.active!==undefined&&!next.profiles.some(p=>p.id===next.active))delete next.active;
       if(next.profiles.length)d.printers=next;else delete d.printers;
+      // Exact features built on bodies that follow a fit, computed for the new values: the values first, then their displays.
+      if(above.length){if(d.version<PRINTER_FITS_DOCUMENT_VERSION)upgradeModelFeatures(d,PRINTER_FITS_DOCUMENT_VERSION);applyPrinterFits(d,scriptFits);for(const {id,display} of above)attachExactDisplay(d,id,display);}
     });
   }
   function editParameters(design:ParametricDesign,profiles:ReadonlyMap<string,SketchProfile>=new Map()){
@@ -1311,7 +1313,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     moveJoint(id:string,anchor:Vec3,axis:Vec3){commit('Move connector',d=>{const joint=d.joints?.find(j=>j.id===id);if(!joint)throw new Error(t('Unknown connector'));const next=jointAtWorldFrame(d,joint.kind,joint.bodyA,joint.bodyB,anchor,axis);for(const key of ['anchorA','anchorB','axisA','axisB'] as const)joint[key]=next[key];});},
     updateJoint(id:string,patch:Partial<Pick<CadJoint,'limits'|'coneAngle'|'collideConnected'>>){commit('Edit connector',d=>{const joint=d.joints?.find(j=>j.id===id);if(!joint)throw new Error(t('Unknown connector'));Object.assign(joint,structuredClone(patch));});},
     /** Printer profiles (document version 69): one Undo step each. The active one sizes every script parameter that names a fit. */
-    editPrinters(label:PrinterEditLabel,edit:(settings:PrinterSettings)=>void){editPrinters(label,edit);},
+    editPrinters(label:PrinterEditLabel,edit:(settings:PrinterSettings)=>void,above:readonly {id:string;display:ExactFeatureDisplay}[]=[]){editPrinters(label,edit,above);},
     addPrinterProfile(profile:Omit<PrinterProfile,'id'>&{id?:string},use=true):string{
       const id=profile.id??newId();
       editPrinters('Add printer profile',settings=>{if(settings.profiles.some(p=>p.id===id))throw new Error(t('That printer profile exists already'));settings.profiles.push(structuredClone({...profile,id}));if(use)settings.active=id;});

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Printer and fits in the side panel (P28, document version 69). The model is built for one printer profile: choose it,
-// add one (from assumed values or the measured A1 values), and see each fit's value, measured or assumed. "Test piece"
+// add one (from assumed values or the measured A1 values), and see each fit's value, measured, set by hand or assumed. "Test piece"
 // adds the coupon for a fit, made like the real part; after printing it the user taps the size that fits best, and the
 // profile keeps it as measured. Every script parameter that names the fit follows, in one Undo step.
-import {PRINTER_FITS,activeProfile,couponSource,couponValues,fitExpression,fitValue,starterProfiles,t} from '@brickwright/cad-core';
+import {PRINTER_FITS,activeProfile,couponSource,couponValues,fitExpression,fitSourceText,fitValue,starterProfiles,t} from '@brickwright/cad-core';
 import type {CadSession,FitDefinition} from '@brickwright/cad-core';
 
 const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text?:string)=>{const n=document.createElement(tag);if(className)n.className=className;if(text!==undefined)n.textContent=text;return n;};
@@ -29,7 +29,7 @@ export function mountPrinterPanel(session:CadSession,after:{placed?:(id:string)=
   list.replaceChildren(...PRINTER_FITS.map(fit=>{
    const v=fitValue(active,fit),li=el('li','requirement printer-fit');li.dataset.fit=fit.id;li.dataset.state=v.source==='measured'?'holds':'open';
    const body=el('div','requirement-body');
-   body.append(el('span','requirement-text',`${t(fit.name)}: ${fitExpression(v.value)}`),el('span','requirement-detail',`${fit.kind==='hole'?t('hole'):t('peg')} · ${v.source==='measured'?t`measured ${v.date??''}`.trim():t('assumed')}`));
+   body.append(el('span','requirement-text',`${t(fit.name)}: ${fitExpression(v.value)}`),el('span','requirement-detail',`${fit.kind==='hole'?t('hole'):t('peg')} · ${fitSourceText(v)}`));
    const piece=button(t('Test piece'),'',t`Print a test piece for ${t(fit.name)}`);
    piece.onclick=()=>safely(()=>printPiece(fit));
    li.append(el('span','requirement-mark',v.source==='measured'?'✓':'·'),body,piece);return li;

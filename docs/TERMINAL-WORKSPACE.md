@@ -102,7 +102,7 @@ commands use the same placement default.
 | `fit-bed` | `fit-bed ["name"|id] [bed X,Y,Z] [pin <d>] [pin-length <mm>] [clearance <mm>] [wall <mm>] [no-pins]` (alias `split-to-fit`): pieces that fit the bed, with at least two pin holes per joint and the pins as bodies; one Undo step |
 | `repair` | `repair ["name"|id ...]` (alias `mend`; default: the selected bodies): repairs mesh bodies from files (P27) and lists every change: corners a hair apart joined, triangles without area and doubled ones removed, T-junctions split, touching edges separated, triangles and shells turned, openings closed (flat ones always, curved ones up to 5 % of the surface), loose open pieces removed, overlapping shells merged. A large curved opening, a one-sided shell and a surface that crosses itself are refused by name. One Undo step; a mesh that is closed afterwards stops being a reference and is printed |
 | `steps` | `steps` lists the building steps; `steps new [--per body|group|all]` makes them from the model's order; `steps put <bodies…> in <n>`, `steps add <bodies…> [at <n>]`, `steps move <n> to <m>`, `steps merge <n>`, `steps remove <n>`, `steps clear`. Building instructions (version 66, [BUILDING-INSTRUCTIONS.md](BUILDING-INSTRUCTIONS.md)); each change is one Undo step |
-| `printer` | `printer [list]`, `printer fits`, `printer add "name" [material <name>] [nozzle <mm>] [from generic-pla|bambu-a1-pla]`, `printer use "name"|none`, `printer remove "name"`, `printer set "fit" <mm> [measured|assumed]`, `printer coupon "fit" [around <mm>]` (adds a test piece made like the real part), `printer pick "fit" <mm>` (the size that fit best, kept as measured). Printer profiles (version 69): scripts that name a fit and holes with a printer fit follow the active one |
+| `printer` | `printer [list]`, `printer fits`, `printer add "name" [material <name>] [nozzle <mm>] [from generic-pla|bambu-a1-pla]`, `printer use "name"|none`, `printer remove "name"`, `printer set "fit" <mm> [measured|by-hand|assumed]` (by-hand: not measured, with the date), `printer coupon "fit" [around <mm>]` (adds a test piece made like the real part), `printer pick "fit" <mm>` (the size that fit best, kept as measured). Printer profiles (version 69): scripts that name a fit and holes with a printer fit follow the active one |
 | `dependents` | optional bodies: names what a delete would take along (roundings, holes, parts, mates, connectors, requirements, drawing sheets); read-only |
 | `upgrade-lofts` | optional bodies: `all`, IDs or quoted names (default: every code object with triangulated lofts); rebuilds CAD Script revision-1 lofts as ruled surfaces in one Undo step ([language revisions](CODE-MODE.md#language-revisions)); also in the command palette, MCP `cad_run_commands` and the CLI | |
 
@@ -329,7 +329,9 @@ parameters, else the script's `param` line) or a constant, and how many shapes i
 `--face` lists the numbers that made one face (its own call first, then the calls around it). `set` changes one number:
 `<site>` is `@<offset>` from the list or a parameter's name, `<old>` the number as listed there. When the script reads
 otherwise there now, nothing changes. Only the digits change, so comments, formatting, face names, picked edges and
-features built on the body stay; with the exact kernel those features are computed again in the same Undo step.
+features built on the body stay; with the exact kernel those features are computed again in the same Undo step. A parameter that names a printer fit
+(`fit "LEGO stud"`) is, while a printer profile is active, listed with site `fit:<id>`: `set` changes the fit's value in that
+profile, set by hand with the date, and every part that names the fit follows; without a profile it changes the script's default.
 
 ```text
 script-number list Plate                                    # every number, call by call
