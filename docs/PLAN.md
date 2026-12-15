@@ -115,8 +115,8 @@ Several sessions share this Mac; its load reached 200 to 280 and its disk ran fu
 | 2 | P12.0 shared tool base in the editor | done: vitest 2878 pass on 18c1786; browser 958 tests, 925 pass, 32 skipped, 1 fixed (0551414) |
 | 3 | P9 labelled faces and queries, splines | done (fc311ac, 67a1a5b): 435 of 717 scripts; assemblies (c) open |
 | 4 | P12a sheet metal, basics | done (8bd1e9b, 75299d6, 6b3e3fb): commands, MCP, editor tools, flat pattern, DXF; 16 kernelCAD scripts |
-| 5 | P12b surfaces, basics | done (2a59bb9 command, MCP, CLI; editor tools after it): document version 63 |
-| 6 | P12c sheet metal, complete | approved |
+| 5 | P12b surfaces, basics | done (2a59bb9, 52e27ba; version 63) |
+| 6 | P12c sheet metal, complete | next |
 | 7 | P12d freeform: prototype shown to the owner first | approved |
 | 8 to 15 | P13 to P38, from comparing other CAD apps, in the order below | approved 2026-12-14 |
 
