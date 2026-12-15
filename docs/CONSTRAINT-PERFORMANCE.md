@@ -1,5 +1,31 @@
 # Constraint performance and deployment decision
 
+## Limits of the shipped outline solver — measured 2026-12-15 (P18, step one)
+
+What the editor ships today (`tools/sketch-constraints/solver.dart`, compiled to
+`packages/editor/assets/sketch-constraints.dart.js`, dart_csp pin 894a11d) was run in Node on synthetic closed outlines:
+rectilinear staircases of 4 to 64 points (horizontal and vertical edges in turn, then lengths), regular polygons with all
+edges equal, a contradiction (two edges equal but given 10 and 30 mm) and a drag far away. Every returned outline was
+checked outside the solver. Harness: `experiments/constraints/limits/measure.mjs`; raw data:
+`experiments/constraints/limits/result-2026-12-15.json`. **Timings were taken at a machine load of about 39** (several
+sessions on the Mac) and are only relative; the statuses and limits do not depend on load.
+
+| Finding | Evidence |
+| --- | --- |
+| Accurate where it solves | Every "solved" outline holds its relations to 3.4e-8 mm or better; degrees of freedom are reported right (staircase n: n-2 with directions only, 0 when determined). |
+| **Hard size limits** | 3 to 32 points and at most 48 relations per outline, checked before solving. A fully determined 32-point staircase needs 62 relations and is refused; 34 points are refused whatever the relations. |
+| **One answer for every failure** | Refused size, a true contradiction, a 0.001 mm length (dimensions have a lower bound of 0.01 mm) and a numerical failure all return `unsolved`; the editor cannot say which, nor which relation is in the way. |
+| Contradictions are slow to refuse | 0.2 s at 4 points, about 2 s at 24 and 32 points (the solver searches before it gives up). |
+| Too slow to follow a finger beyond small outlines | Median per solve (JS, Node, loaded machine): 5–40 ms at 4 points, 60–90 ms at 8, 115–170 ms at 16, 130–210 ms at 32; 32 equal edges 740 ms. A drag preview at 30 Hz needs under about 33 ms. |
+| Kinds | horizontal, vertical, length, parallel, perpendicular, equal, all between edges of the one outline; point 0 fixed. No angle, concentric, symmetric, midpoint, no relation between loops or to free points, circles or arcs. |
+
+What follows for P18: (1) give the worker a status per cause (`too-large`, `conflict` with the relations involved,
+`below-minimum`, `not-converged`) before adding kinds, so a refusal can be explained at the place (UX rule 7); (2) lift the
+32/48 limits only together with component decomposition, since the time grows with the outline; (3) add the new kinds on
+free geometry (points and segments that need not form one closed loop), which needs the entity-based sketch schema of
+CONSTRAINTS.md, not the closed-outline request; (4) measure in the browser worker (Chromium and the iPad profile), JS and
+Wasm, on a quiet runtime before any drag budget is promised.
+
 ## Current numerical module: fresh measurements
 
 The current MIT dart_csp 2.4.0 pin is
