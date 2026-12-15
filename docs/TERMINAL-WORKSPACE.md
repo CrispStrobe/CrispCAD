@@ -145,6 +145,14 @@ the editor: the command refuses it and names the Parameters panel. Common aliase
 include `u`, `re`, `dup`, `erase`/`del`, `join`, and `zoom`. The command palette finds
 commands by these aliases too; labels and the default order are unchanged.
 
+**Names from other apps** (P22). The palette also finds our tools by what other CAD apps call them, in English and German:
+*push/pull*, *press pull*, *pad*, *extrude* and *Drücken/Ziehen* find Sketch & extrude; *group* and *Gruppieren* find Union;
+*pocket* and *Tasche* find Subtract; *hole tool* and *Bohrung* find Standard hole; *fillet*/*Verrundung*, *chamfer*/*Fase*,
+*shell*/*Wandstärke*, *draft*/*Formschräge* and *flange*/*Lasche* find Round edges, Bevel edges, Hollow, Tilt faces and Flange;
+*array*/*Muster* and *lathe* find Pattern and Revolve. Typed whole, such a name ranks the tool first, and the result shows the
+name it was found by ("Union · group"). The list is `otherAppNames` in `packages/core/src/command-registry.ts`: names only, nothing
+else of those apps.
+
 ### Exact-kernel commands
 
 `export step` and `measure exact` run on the optional exact B-rep kernel

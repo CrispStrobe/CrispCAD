@@ -233,4 +233,5 @@ export const editorStyle = `
 .delete-question p.delete-impact{font-size:14px;line-height:1.5}
 .delete-question footer button{min-width:96px;min-height:44px}
 .delete-question footer button.danger{background:#b42318;border-color:#d9483b;color:#fff}
+.command-palette .palette-other-name{color:#9fb0c0;font-size:.9em}
 `;

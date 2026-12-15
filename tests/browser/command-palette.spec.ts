@@ -87,3 +87,21 @@ test('find commands by their terminal aliases',async({page,hasTouch})=>{
  await expect(dialog).toBeHidden();
  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!).roots.length)).toBe(0);
 });
+
+test('find tools by the names other apps use, with the name shown (P22)',async({page,hasTouch},info)=>{
+ const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click();
+ await page.goto('/');
+ await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
+ await press(page.getByRole('button',{name:'Command palette',exact:true}));
+ const dialog=page.getByRole('dialog',{name:'Command palette'}),search=dialog.getByRole('combobox',{name:'Search CAD commands'}),options=dialog.getByRole('option');
+ await search.fill('push/pull');
+ await expect(options.first()).toHaveText('Sketch & extrude · push/pull');
+ await page.screenshot({path:info.outputPath(`palette-push-pull-${info.project.name}.png`)});
+ // Fusion's word in German too.
+ await search.fill('Drücken/Ziehen');
+ await expect(options.first()).toHaveText('Sketch & extrude · Drücken/Ziehen');
+ await search.fill('hole tool');
+ await expect(options.first()).toHaveText('Standard hole · hole tool');
+ await press(options.first());
+ await expect(dialog).toBeHidden();
+});

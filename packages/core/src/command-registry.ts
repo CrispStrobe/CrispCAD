@@ -63,7 +63,9 @@ export interface CommandArgumentSpec {
 }
 /** Availability flags known to the editor; used by the command palette. */
 export type CommandAvailability='canWrapBody'|'canDrop'|'canEditMirror'|'canEditPattern'|'canEditSplit'|'canUndo'|'canRedo'|'hasSelection'|'canDelete'|'canCombine'|'canExport'|'hasBodies'|'ready';
-export interface CommandPaletteSpec {readonly label:string;readonly keywords?:string;readonly requires?:CommandAvailability;readonly order:number}
+export interface CommandPaletteSpec {readonly label:string;readonly keywords?:string;
+ /** What other CAD apps call this tool (push/pull, pocket, fillet, Fase, …): found by the palette and ranked first when typed whole. */
+ readonly otherNames?:readonly string[];readonly requires?:CommandAvailability;readonly order:number}
 export interface CommandSpec {
  readonly name:string;
  readonly aliases:readonly string[];
@@ -162,6 +164,9 @@ const drafting:readonly Draft[]=[
  {name:'journal',aliases:[],description:'Summarize or export the command journal',usage:'journal [export [cadscript|replay]]',category:'terminal',editsModel:false,arguments:[arg('action','keyword',{optional:true,values:['export']}),arg('format','keyword',{optional:true,values:['cadscript','replay']})],headless:true},
 ];
 type PaletteDraft={command:string;label:string;alias?:string;requires?:CommandAvailability};
+/** Names other CAD apps use for our tools (Fusion, Shapr3D, SketchUp, Tinkercad, FreeCAD, SolidWorks, Onshape and their German
+ * versions). Names only, so that someone coming from another app finds the tool; nothing of those apps is used. */
+const otherAppNames:Readonly<Record<string,readonly string[]>>={'sketch': ['push/pull', 'press pull', 'extrude', 'pad', 'boss', 'Drücken/Ziehen', 'Extrusion', 'Extrudieren', 'Aufpolsterung', 'Austragung'], 'subtract': ['pocket', 'cut extrude', 'difference', 'Tasche', 'Differenz', 'Abziehen'], 'union': ['group', 'combine', 'merge', 'Gruppieren', 'Vereinigen', 'Kombinieren'], 'hole': ['hole tool', 'hole wizard', 'Bohrung', 'Bohrungswerkzeug'], 'round-edges': ['fillet', 'round', 'Verrundung', 'Abrunden', 'Rundung'], 'bevel-edges': ['chamfer', 'Fase', 'Anfasen', 'Abschrägen'], 'hollow-body': ['shell', 'Wandstärke', 'Schale', 'Aushöhlen'], 'tilt-faces': ['draft', 'taper', 'Formschräge', 'Entformungsschräge', 'Auszugsschräge'], 'flange': ['flange', 'edge flange', 'Lasche', 'Flansch'], 'revolve': ['revolve', 'lathe', 'Rotation', 'Drehen'], 'mirror': ['mirror', 'Spiegeln'], 'pattern': ['array', 'pattern', 'Muster', 'Anordnung', 'Reihe'], 'split-body': ['split', 'Trennen', 'Teilen'], 'scale': ['resize', 'Skalieren']};
 // Palette order is significant: it is the default palette listing.
 const palette:readonly PaletteDraft[]=[
  {command:'shapes',label:'Find a shape',alias:'shape browser primitives'},
@@ -269,7 +274,7 @@ const freeze=<T extends object>(value:T):T=>{Object.freeze(value);for(const item
 const paletteSpec=(command:string):CommandPaletteSpec|undefined=>{
  const index=palette.findIndex(entry=>entry.command===command);if(index<0)return undefined;
  const entry=palette[index];
- return {label:entry.label,order:index,...(entry.alias?{keywords:entry.alias}:{}),...(entry.requires?{requires:entry.requires}:{})};
+ return {label:entry.label,order:index,...(entry.alias?{keywords:entry.alias}:{}),...(otherAppNames[command]?{otherNames:otherAppNames[command]}:{}),...(entry.requires?{requires:entry.requires}:{})};
 };
 export const commandRegistry:readonly CommandSpec[]=freeze([
  ...drafting.map(({headless,...entry}):CommandSpec=>{const spec=paletteSpec(entry.name);return {...entry,headless:!!headless,terminal:true,editorBridge:false,...(spec?{palette:spec}:{})} as CommandSpec;}),
