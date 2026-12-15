@@ -119,7 +119,7 @@ describe('bodies of the catalog that taught something',()=>{
  });
 });
 
-describe('faults of exact kernel 0.1.14, kept to see a new kernel repair them',()=>{
+describe('faults of exact kernels 0.1.14 and 0.1.15 (USD BRep 1.0.2 has them too), kept to see a new kernel repair them',()=>{
  const r=66,along=(radius:number,length:number,axis:'x'|'y',at:[number,number,number])=>{const k=exact.kernel;return k.translate(k.rotate(k.cylinder(radius,length),axis==='x'?[0,1,0]:[1,0,0],90),at);};
  const parts=()=>({neck:along(r,205,'y',[0,102.5,0]),ball:exact.kernel.sphere(r),stub:along(r,65,'x',[32.5,0,0]),flange:along(84,14,'x',[58,0,0]),body:exact.kernel.translate(exact.kernel.cylinder(205,165),[-95,315,12.5])});
  const volume=(build:(p:ReturnType<typeof parts>)=>ExactSolid)=>exact.kernel.scope(()=>exact.kernel.volume(build(parts())));

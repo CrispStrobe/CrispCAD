@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// P23, step 1: the cases USD BRep 1.0.1 and 1.0.2 name in their changelogs, against the kernel we ship (0.1.14, on USD BRep 1.0.0).
+// P23: the cases USD BRep 1.0.1 and 1.0.2 name in their changelogs. Kernel 0.1.14 was built on USD BRep 1.0.0, 0.1.15 on 1.0.2.
 // What is right now has to stay right after an update; what is wrong now is `it.fails`, so a new kernel shows what it repairs.
 // The same cases were run on USD BRep's own 1.0.0 and 1.0.2 (its Python package) on 2026-12-15; the results are in the comments.
 import {beforeAll,describe,expect,it,vi} from 'vitest';
@@ -15,7 +15,7 @@ const pipe=(r:number,h:number)=>k.cylinder(r,h),turned=(s:ExactSolid,axis:readon
 /** Two equal cylinders crossing at an angle share 16/3 r³ / sin(angle); three along the axes 8 (2 − √2) r³. */
 const shared=(r:number,deg=90)=>16/3*r**3/Math.sin(deg*P/180),three=(r:number)=>8*(2-Math.SQRT2)*r**3;
 
-describe('right in 0.1.14',()=>{
+describe('right',()=>{
  it.each([20,45,60,89.9])('two equal cylinders crossing at %s degrees',deg=>near(()=>k.union(pipe(5,80),turned(pipe(5,80),X,deg)),2*P*25*80-shared(5,deg)));
  it('two crossing cylinders, their seams anywhere, the pair placed anywhere',()=>{
   for(let i=0;i<12;i++){const deg=25+i*17.3%130,place=(s:ExactSolid)=>k.translate(turned(s,[Math.sin(i),Math.cos(2*i),1],i*47.3%360),[i*3.7,-i*5.1,i]);
@@ -45,17 +45,21 @@ describe('right in 0.1.14',()=>{
  });
  it('fillets down to a radius of 0.001',()=>{for(const r of [.1,.01,.001]){const a=10-2*r;near(()=>k.fillet(k.box([10,10,10]),r),a**3+6*r*a*a+3*P*r*r*a+4/3*P*r**3);}});
  it('a ball cut flush by a box, and a ball on a plate (two solids touching in a point)',()=>{near(()=>k.subtract(k.sphere(5),k.translate(k.box([10,10,10]),[0,0,5])),2/3*P*125);near(()=>k.union(k.sphere(5),k.translate(k.box([20,20,1]),[0,0,-5.5])),4/3*P*125+400);});
+ // Wrong in 0.1.14 (0 of 30 seam positions right), repaired by USD BRep 1.0.1 ("three or more equal-radius cylinders whose axes
+ // cross at one point"), so right since 0.1.15.
+ it('three equal cylinders along the axes, joined, their seams anywhere',()=>{
+  for(let i=0;i<12;i++)near(()=>k.union(turned(pipe(5,60),Z,i*137.5%360),turned(turned(pipe(5,60),Z,i*73.1%360),X,90),turned(turned(pipe(5,60),Z,i*31.7%360),Y,90)),3*P*25*60-3*shared(5)+three(5),5);
+ });
+ // 58 s in 0.1.14; a time limit of USD BRep 1.0.1.
+ it('a fillet of radius 0.0001 on a 10 mm box, in seconds',()=>{const t=performance.now(),a=10-2e-4;near(()=>k.fillet(k.box([10,10,10]),1e-4),a**3+6e-4*a*a+3*P*1e-8*a+4/3*P*1e-12);expect(performance.now()-t).toBeLessThan(10_000);});
  it('a ball at the end of a pipe of its radius, its poles along the pipe',()=>{for(const r of [1,5,66])near(()=>k.union(k.translate(pipe(r,3*r),[0,0,-1.5*r]),k.sphere(r)),P*r*r*3*r+2/3*P*r**3);});
 });
 
-describe('wrong in 0.1.14',()=>{
- // Repaired in USD BRep 1.0.1 ("three or more equal-radius cylinders whose axes cross at one point"): 0 of 20 seam positions right
- // in 1.0.0, 20 of 20 in 1.0.2. Here every one fails.
- it.fails('three equal cylinders along the axes, joined',()=>near(()=>k.union(pipe(5,60),turned(pipe(5,60),X,90),turned(pipe(5,60),Y,90)),3*P*25*60-3*shared(5)+three(5),5));
- // Right in USD BRep 1.0.0 and 1.0.2 itself: refused here by smlibwasm's own check of the result.
+describe('still wrong in 0.1.15',()=>{
+ // Right in USD BRep 1.0.0 and 1.0.2 itself: refused here by smlibwasm's own check of the result (0.1.14 and 0.1.15).
  it.fails('a ball at the end of a pipe, its poles across the pipe',()=>near(()=>k.union(k.translate(pipe(5,30),[0,0,-15]),turned(k.sphere(5),X,90)),P*25*30+2/3*P*125));
  // Still wrong in USD BRep 1.0.2 (−5.1 % joined at once, −98.7 % one by one); here 10 % too small and "valid". The check against the
- // mesh kernel refuses it (tests/exact-cross-check.test.ts); turning the ball by 45° about its own centre gives the right body.
+ // mesh kernel refuses it (tests/exact-cross-check.test.ts).
  it.fails('a body, a pipe elbow with a ball in its corner, and a flange',()=>near(()=>k.union(k.translate(pipe(205,165),[-95,315,12.5]),k.translate(turned(pipe(66,205),X,90),[0,102.5,0]),k.sphere(66),k.translate(turned(pipe(66,65),Y,90),[32.5,0,0]),k.translate(turned(pipe(84,14),Y,90),[58,0,0])),24_572_474,2));
  it('the same elbow with the ball turned about its own centre is right',()=>near(()=>k.union(k.translate(pipe(205,165),[-95,315,12.5]),k.translate(turned(pipe(66,205),X,90),[0,102.5,0]),turned(k.sphere(66),[1,2,3],40),k.translate(turned(pipe(66,65),Y,90),[32.5,0,0]),k.translate(turned(pipe(84,14),Y,90),[58,0,0])),24_572_474,3));
  // A pipe lying on a plate touches it along a line: refused as not a solid. Right to refuse (it is not one), in every version.

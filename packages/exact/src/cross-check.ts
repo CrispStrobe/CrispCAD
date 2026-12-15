@@ -96,7 +96,7 @@ export function checkImported(name:string,volume:number,box:Box,mesh:{readonly p
  throw new ExactKernelError('kernel-failure',t`${name}: the kernel gives it ${volume.toPrecision(6)} mm³, but its surface encloses ${inside.toPrecision(6)} mm³, so the body in this file is damaged or was read wrongly. It was not imported. Import it as a mesh (STL, 3MF) instead.`);
 }
 
-/** A measured volume against the surface it belongs to. At rounded corners that are not square, kernels 0.1.14 (and USD
+/** A measured volume against the surface it belongs to. At rounded corners that are not square, kernels 0.1.14 and 0.1.15 (and USD
  * BRep 1.0.2) integrate up to 0.24 % too little or too much although the body itself is right. A fine mesh of the body shows it. */
 export function checkMeasured(k:ExactKernel,name:string,solid:ExactSolid,volume:number):void{
  const box=k.bbox(solid),size=Math.max(...[0,1,2].map(i=>box.max[i]-box.min[i])),mesh=k.tessellate(solid,{tolerance:size*2e-5,angleDeg:2}),inside=meshVolume(mesh),curved=curvedSurface(mesh.positions,mesh.indices);

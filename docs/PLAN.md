@@ -96,7 +96,7 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 
 | Order | Task | State (2026-12-14) |
 |---|---|---|
-| **0** | **P23a guard: no exact result that contradicts the model leaves the app**; then P23 | P23a done 2026-12-15 (115fe21); P23 step 1 done, step 2 waits for a decision |
+| **0** | **P23a guard: no exact result that contradicts the model leaves the app**; then P23 | both done 2026-12-15: guard 115fe21, kernel 0.1.15 on USD BRep 1.0.2 |
 | 1 | P1 BrickWright: #2789, then #2786 with a newer pin | #2789 in CI, #2786 on hold |
 | 2 | P12.0 shared tool base in the editor | done (043d249 to 18c1786): round, bevel, hollow, tilt; full test pass running |
 | 3 | P9 labelled faces and queries, splines | done (fc311ac, 67a1a5b): 435 of 717 scripts; assemblies (c) open |
@@ -384,6 +384,25 @@ fillets, shells and tolerances. It also carries its own kernel patches (time lim
    to revolve by a quarter turn or more (one that touches it is fine).
 3. Compare saved documents before and after: face names, volumes, STEP. Face order and seams may move.
 **Done when** the cases pass, no old document loses a reference without a report, and the package keeps its limits.
+**Done 2026-12-15: `@crispcad/exact-kernel` 0.1.15** (lab `develop` dc1b37d3, release `exact-kernel-v0.1.15`).
+- Patches: 29 smlibpy kernel files rebased onto 1.0.2 as diffs in the lab's `kernel-patches/`. Every time limit and guard is kept.
+  Dropped because 1.0.2 has them: the whole `SmVertex.cpp` copy (face tests), and in parts `SmFace::HasSeamProblem`, the cone's
+  end curves, `Imprint` for Brep 1, `CombineProtoEdge`, the ProtoTopology destructor, `GlueCoincidentBrepVertices`,
+  `ResolveOverlappingProtoEdges`, `RemoveExcessFaces`. Combined: `SmMerge::ManifoldBoolean` (1.0.2 lists what a successful
+  `CloseIntersectionLoop` deletes, smlibpy's test also catches a failed one). Every function changed on both sides was compared by
+  hand; two clean merges had to be corrected (lines placed into 1.0.2's new cone function, helpers defined twice).
+- Provenance: built from source on Linux x86_64, twice, same bytes; no longer the npm module (only the loader and JavaScript are).
+- Changelog cases (`tests/exact-kernel-base.test.ts`): three equal cylinders through one point now right, a fillet of 0.0001
+  in under a second; the elbow is still wrong in 1.0.2 and stays refused by P23a; a ball across a pipe's end is still refused
+  by smlibwasm's own check.
+- Before and after (`EXACT_KERNEL_VERSION` 0.1.15): 218 documents (107 converted scripts with exact features, 101 catalog models,
+  8 saved projects and fixtures, the UNO case), 3,109 bodies and 179 exact features. Volumes, areas, boxes and solids agree within
+  1e-7 for all; all features rebuild; STEP files read back with the same volume (469 list their entities in another order). Four
+  bodies have faces with other names, all faces where two operands coincide (which of them a face belongs to changed): the
+  honeycomb bracket (2) and the scout rover's electronics carrier (5, in three projects). Nothing in these documents refers to
+  them; a feature that did would report the face as gone. All 717 scripts: the same 435 convert, 3,709 bodies the same volume.
+- Commands recorded with 0.1.14 replay as stale, as at every kernel release.
+
 
 **P24. Agents cannot lose parts unnoticed (S).**
 Where a script body is replaced by MCP or CLI (`cad_update_code_object`), compare bodies, volume and calls before and after. A loss the

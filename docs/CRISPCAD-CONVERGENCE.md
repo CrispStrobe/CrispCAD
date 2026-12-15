@@ -342,10 +342,15 @@ Product entry additionally needs:
 
 ### Phase 2b: move the exact kernel into the lab as a package. **Done 2026-11-25**
 
-Release: [`exact-kernel-v0.1.14`](https://github.com/CrispStrobe/crispcad-kernel-lab/releases/tag/exact-kernel-v0.1.14)
-of the kernel lab, tarball `crispcad-exact-kernel-0.1.14.tgz`, SHA-256
-`e2e521e3e6301b3488cb623d4a6de1fb83919eda63e79e57c26da32563d1405f`, integrity
-`sha512-0S5kW+nBvX8ORHTis54A1dByuWvXZw+7YCwrKaxpWqeQ9pux7seRGSSyjTehMWqgNJVwB7KLcpS1TxhaUe+Yag==`.
+Release: [`exact-kernel-v0.1.15`](https://github.com/CrispStrobe/crispcad-kernel-lab/releases/tag/exact-kernel-v0.1.15)
+of the kernel lab, tarball `crispcad-exact-kernel-0.1.15.tgz`, SHA-256
+`c38d2366c20a8ac17079c8dab01bf76e8f9823cecacab113e9a3b4c470d6e118`, integrity
+`sha512-mf0q8yY3NWtplRAg8/xq+ElR/mJ5MH9B6Rhodgm20D4uYUmiBwW098TZpbIDVwWLIwklhsYsGEZztgnHLgQFWw==`.
+
+0.1.15 replaced 0.1.14 (SHA-256 `e2e521e3…1405f`) on 2026-12-15 (lab `develop` dc1b37d3). The interface is the same; the
+kernel is USD BRep 1.0.2 instead of 1.0.0, with smlibpy's kernel patches rebased onto it (lab `kernel-patches/`), and the
+module is no longer the npm package's (two identical builds, recorded in its `BUILD-PROVENANCE.json`). 218 saved and
+converted documents and the 717 scripts measure as before; details in PLAN.md, P23. 0.1.14 recordings replay as stale.
 
 0.1.14 replaced 0.1.13 (SHA-256 `697fcc5e…c7bf1e`) on 2026-12-14 (lab `develop` c8bface2). New: `draft`, chamfers with two
 legs, outward shells, sweeps along curved rails, sheet metal (`k.sheetMetal`) and surfaces (`k.sheet`, with a handle type
