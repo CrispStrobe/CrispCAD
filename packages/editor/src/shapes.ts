@@ -24,6 +24,7 @@ import {kestrelArmCatalog,isKestrelArm,createKestrelArmDocument,kestrelArmPrevie
 import {simulationExampleCatalog,isSimulationExample,createSimulationExample,simulationExampleGeometry} from './simulation-examples.js';
 import {motorCatalog,isMotorModel,motorGeometry,createMotorDocument} from './motor-models.js';
 import {allocateMotorPort} from '@brickwright/cad-core';
+import {testPieceCatalog,isTestPiece,createTestPieceDocument,testPiecePreview,testPieceCentre} from './test-pieces.js';
 import {defaultGenerator,screwVariant,checkGenerator,basicGeneratorPresets,curvedGeneratorPresets} from '@brickwright/cad-core';
 import { t } from '@brickwright/cad-core';
 // SPDX-License-Identifier: BSD-3-Clause
@@ -78,6 +79,7 @@ const entries=[...templates,...screwNames.map(([id,name])=>({id,name,category:''
 export const shapeCatalog:readonly ShapePreset[]=Object.freeze([
  ...roverCatalog,...steerableRoverCatalog,...kestrelArmCatalog,...atlasForkliftCatalog,...mantisWalkerCatalog,...cycloneSorterCatalog,...heliosCatapultCatalog,...labyrinthTilterCatalog,...apexScaraCatalog,...orionCarouselCatalog,...vortexPinballCatalog,...titanViseCatalog,...gearPairCatalog,...hermesCraneCatalog,...chronosDrawbridgeCatalog,...polarisTrackerCatalog,...borealLauncherCatalog,...zephyrConveyorCatalog,...quasarPressCatalog,...novaLoaderCatalog,...vectorPlotterCatalog,...aegisSentryCatalog,...stratosGimbalCatalog,...motorCatalog,...simulationExampleCatalog,
  ...Object.entries(essentials).flatMap(([category,ids])=>ids.map(id=>Object.freeze({...entries.find(p=>p.id===id)!,category,additional:false}))),
+ ...testPieceCatalog,
  ...entries.filter(p=>!Object.values(essentials).flat().includes(p.id)).map(p=>Object.freeze({...p,category:'Additional shapes',additional:true})),
 ]);
 
@@ -132,7 +134,8 @@ export function createPresetShape(id: string, recipe?:GeneratorRecipe): { shape:
   } finally { geometry.dispose(); }
 }
 const previews = new Map<string,string>();
-export function createPresetDocument(id: string, text = 'BRICKWRIGHT', options: {svg?:string;recipe?:GeneratorRecipe;font?:GeneratorRecipe['font']} = {}) {
+export function createPresetDocument(id: string, text = 'BRICKWRIGHT', options: {svg?:string;recipe?:GeneratorRecipe;font?:GeneratorRecipe['font'];/** Test pieces: the size in the middle (the active printer profile's). */fitValue?:number} = {}) {
+  if(isTestPiece(id))return createTestPieceDocument(id,options.fitValue??testPieceCentre(id,{}));
   if(isTTRover(id))return createTTRoverDocument(id);
  if(isAtlasForklift(id))return createAtlasForkliftDocument(id);
  if(isMantisWalker(id))return createMantisWalkerDocument(id);
@@ -168,6 +171,7 @@ export function createPresetDocument(id: string, text = 'BRICKWRIGHT', options: 
 /** Static SVG thumbnails derived from our actual geometry, with no GPU contexts. */
 export function presetPreview(preset: ShapePreset): string {
   const cached = previews.get(preset.id); if (cached) return cached;
+  if(isTestPiece(preset.id))return testPiecePreview(preset);
   if(['l-bracket','mounting-plate','spacer'].includes(preset.id))return 'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><path d="M15 14h14v38h37v14H15z" fill="'+preset.color+'"/></svg>');
   const geometry = presetGeometry(preset.id,true);
   try {

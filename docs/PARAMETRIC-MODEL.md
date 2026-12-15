@@ -359,7 +359,7 @@ interface ExactFeature {
   'measured'|'assumed', date?}` (a fit not listed has its assumed start value). A CAD Script parameter names a fit
   (`fit "Brick stud"`, CODE-MODE.md) and a clearance hole may carry `standard.printerFit` (`hole clearance M3 fit "M3 loose"`); after
   every change the active profile's values go into those parameters' overrides and those bores. No active profile: scripts keep their
-  defaults, holes their last size. A test piece (`printer coupon`, the panel's *Test piece*) is made like the real part (the fit's
+  defaults, holes their last size. A test piece (`printer coupon`, or a card of the shape library's *Test pieces*) is made like the real part (the fit's
   circle sides, depth, print direction and, for brick pin holes, the 6.4 × 0.8 mm recess at both mouths); `printer pick` keeps the size
   that fits best as measured, with the date. An `assumed` value with a `date` was set by hand that day (the arrow of a fit-bound
   number in a script, P13, or `printer set … by-hand`); without a date it is a start value. This reading needs no new version.
