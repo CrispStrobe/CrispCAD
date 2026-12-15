@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -404,4 +404,11 @@ try {
  const v65 = await roundTrip(detailed, 65);
  assert.deepEqual(v65.requirements, detailed.state.document.requirements);
  console.log('PASS: document version 65 (a clearance sideways and a hole by its face name) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+ // Document version 66: building steps (the UNO case by hand: base, board, lid), a sub-assembly built twice and LDraw part numbers.
+ const built = createCadSession(); const iBase = built.add({ kind: 'box', size: [87.8, 71.8, 19.2] }, { name: 'Base' }), iBoard = built.add({ kind: 'box', size: [68.6, 53.3, 1.6] }, { name: 'Board' }), iLid = built.add({ kind: 'box', size: [87.8, 71.8, 3] }, { name: 'Lid' }), iFoot = built.add({ kind: 'box', size: [8, 8, 3] }, { name: 'Foot' }), iFoot2 = built.add({ kind: 'box', size: [8, 8, 3] }, { name: 'Foot 2' });
+ built.setInstructions({ version: 1, steps: [{ id: 's1', bodies: [iFoot], sub: 'feet' }, { id: 's2', bodies: [iBase], add: ['feet'] }, { id: 's3', bodies: [iBoard] }, { id: 's4', bodies: [iLid] }], subassemblies: [{ id: 'feet', name: 'Foot', count: 2, copies: [iFoot2] }], parts: { [iBase]: { part: '3001', colour: '4', colourName: 'Red', title: 'Brick 2 x 4' } } });
+ assert.equal(INSTRUCTIONS_DOCUMENT_VERSION, 66);
+ const v66 = await roundTrip(built, 66);
+ assert.deepEqual(v66.instructions, built.state.document.instructions);
+ console.log('PASS: document version 66 (building steps by hand, a sub-assembly built twice, an LDraw part number and colour) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }

@@ -4,7 +4,7 @@
 // has the same writer lock, validation, size limits and atomic history append.
 import {resolve,basename,dirname,join} from 'node:path';
 import {readFile,writeFile,stat} from 'node:fs/promises';
-import {t,setLocale} from '@brickwright/cad-core';
+import {t,setLocale,getLocale} from '@brickwright/cad-core';
 import {packLdrawModel} from '@brickwright/cad-geometry';
 import {createCodeHost} from '../mcp/host.mjs';
 
@@ -14,6 +14,7 @@ const usage=()=>t('CrispCAD CLI\nnode apps/cli/crispcad.mjs commands\nnode apps/
  +t('node apps/cli/crispcad.mjs stl <project.bcad> <out.stl> [--notes "<modification notes>"]\n')
  +t('node apps/cli/crispcad.mjs 3mf <project.bcad> <out.3mf> [--notes "<modification notes>"]\n')
  +t('node apps/cli/crispcad.mjs bom <project.bcad> [--exact] [--csv <out.csv>]\n')
+ +t('node apps/cli/crispcad.mjs instructions <project.bcad> <out.pdf> [--locale de] [--paper a4|a5|letter] [--white] [--dpi <72..300>] [--title <text>] [--non-commercial]: the building instructions booklet; run <project.bcad> "steps new" makes steps to order by hand\n')
  +t('node apps/cli/crispcad.mjs obj <project.bcad> <out.obj> (writes out.obj and out.mtl)\n')
  +t('stl, 3mf and obj take [--objects <id>,<id>...] for some bodies only. import also reads <file.stl|file.obj|file.ply|file.3mf> as mesh bodies (an OBJ with the .mtl beside it), up to 16 MiB; drawing also writes .dwg.\n')
  +t('node apps/cli/crispcad.mjs dat <project.bcad> <out.dat> [--objects <id>,<id>...] [--title <text>] [--author <name>] [--license <text>] (LDraw part). import also reads LDraw models <file.ldr|file.mpd|file.dat> [--by-colour] [--non-commercial] [--credits <out.txt>], with sub-models beside them; run <project.bcad> "ldraw part 3001" inserts a library part. LDraw files come from LDRAW_LIB or [--ldraw-lib <complete.zip|folder>], or with [--online] from the online mirror.\n')
@@ -31,7 +32,7 @@ let nonCommercial=false;
 // The first-layer bevel of stl and 3mf exports (mm).
 let firstLayerBevelMm;
 const ldraw={},ldrawHeader={};let ldrawLibrary,creditsPath;
-const printability={},interference={},render={};
+const printability={},interference={},render={},booklet={};
 // Manufacturing check options (read-only; the CLI's "manufacturing" verb).
 const drawing={},check={},mechanism={},numberOptions={'--bend-ratio':'minBendRadiusRatio','--flange':'minFlangeThicknesses','--k-factor':'kFactor','--tool':'toolDiameterMm','--min-wall':'minWallMm','--min-radius':'minRadiusMm','--max-radius':'maxRadiusMm','--nozzle':'nozzleMm','--min-hole':'minHoleMm','--min-drill':'minDrillMm','--depth-ratio':'maxPocketDepthRatio','--draft':'minDraftDeg','--max-wall':'maxWallMm','--variation':'wallVariation'};
 for(let i=0;i<argv.length;i++){
@@ -81,6 +82,9 @@ for(let i=0;i<argv.length;i++){
  else if(argv[i]==='--credits'&&argv[i+1])creditsPath=resolve(argv[++i]);
  else if(['--title','--author','--license'].includes(argv[i])&&argv[i+1])ldrawHeader[argv[i].slice(2)]=argv[++i];
  else if(argv[i]==='--no-geometry')noGeometry=true;
+ else if(argv[i]==='--paper'&&['a4','a5','letter'].includes(argv[i+1]))booklet.paper=argv[++i];
+ else if(argv[i]==='--white')booklet.background='white';
+ else if(argv[i]==='--dpi'&&argv[i+1])booklet.dpi=Number(argv[++i]);
  else if(argv[i]==='--help'||argv[i]==='-h'){process.stdout.write(usage());process.exit(0);}
  else if(argv[i].startsWith('--')){process.stderr.write(t`Unknown argument: ${argv[i]}\n`);process.exit(1);}
  else positional.push(argv[i]);
@@ -91,8 +95,8 @@ if(positional[0]==='call'&&positional[1]&&/^cad_/.test(positional[1]))positional
 if(positional[0]==='source'&&(positional[1]==='get'||positional[1]==='apply'))[positional[1],positional[2]]=[positional[2],positional[1]];
 const [verb,project,...commands]=positional;
 const tools={inspect:'cad_inspect',interference:'cad_check_interference',printability:'cad_check_printability',measure:'cad_measure_exact',manufacturing:'cad_check_manufacturing',mechanism:'cad_check_mechanism',assembly:'cad_assembly',materials:'cad_inspect_materials',blends:'cad_surface_blends'};
-const counts={sweep:[0,8],diff:[0,1],'3mf':[1,1],dat:[1,1],obj:[1,1],bom:[0,0],step:[1,1],import:[1,1],drawing:[1,1],evidence:[0,1],render:[1,1],stl:[1,1],call:[1,2],source:[1,2],run:[1,Infinity]};
-const known=['commands','run','sweep','diff','3mf','dat','obj','bom','step','import','drawing','evidence','call','render','stl','source',...Object.keys(tools)];
+const counts={instructions:[1,1],sweep:[0,8],diff:[0,1],'3mf':[1,1],dat:[1,1],obj:[1,1],bom:[0,0],step:[1,1],import:[1,1],drawing:[1,1],evidence:[0,1],render:[1,1],stl:[1,1],call:[1,2],source:[1,2],run:[1,Infinity]};
+const known=['instructions','commands','run','sweep','diff','3mf','dat','obj','bom','step','import','drawing','evidence','call','render','stl','source',...Object.keys(tools)];
 const [least,most]=counts[verb]??[0,Infinity];
 if(!verb||!known.includes(verb)||verb!=='commands'&&verb!=='call'&&!project||commands.length<least||commands.length>most||verb==='diff'&&(commands.length===1)===(diffRevision!==undefined)||verb==='source'&&!(commands[0]==='get'&&commands.length<=2||commands[0]==='apply'&&commands.length===2)){process.stderr.write(usage());process.exit(1);}
 // diff a.bcad b.bcad: the host opens b (the later state) and compares it with a; neither file is changed,
@@ -169,6 +173,12 @@ try{
   const path=resolve(commands[0]),base=basename(path).replace(/\.obj$/i,''),exported=await host.call('cad_export_obj',{name:base,...(nonCommercial?{nonCommercial:true}:{}),...(objectIds?{objectIds}:{})}),written=[];
   for(const file of exported.files){const bytes=Buffer.from(file.base64,'base64'),target=resolve(dirname(path),file.name);await writeFile(target,bytes);written.push({name:file.name,mime:file.mime,path:target,bytes:bytes.length});}
   result={revision:exported.revision,bodies:exported.bodies,files:written};
+ }
+ else if(verb==='instructions'){
+  // instructions p.bcad out.pdf: the booklet of the model's building steps.
+  const out=resolve(commands[0]);
+  result=await host.call('cad_instructions',{pdf:true,locale:getLocale(),...booklet,...(ldrawHeader.title?{title:ldrawHeader.title}:{}),...(nonCommercial?{nonCommercial:true}:{})});
+  await writeFile(out,Buffer.from(result.file.base64,'base64'));result={...result,file:{name:result.file.name,mime:result.file.mime,path:out}};
  }
  else if(verb==='bom'){
   // JSON on stdout; --csv also writes the table for spreadsheets.

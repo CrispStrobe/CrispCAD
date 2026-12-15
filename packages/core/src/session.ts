@@ -1,3 +1,5 @@
+import {INSTRUCTIONS_DOCUMENT_VERSION,checkInstructions,mergeInstructions} from './instructions.js';
+import type {BuildInstructions} from './instructions.js';
 import {REQUIREMENTS_DOCUMENT_VERSION,REQUIREMENT_DETAILS_DOCUMENT_VERSION} from './requirements.js';
 import type {Requirement} from './requirements.js';
 import {DIMENSION_SET_DOCUMENT_VERSION,FEATURE_DIMENSION_DOCUMENT_VERSION,DIMENSION_IDENTITY_DOCUMENT_VERSION,dimensionIdentityUsed,isAssemblyCircleSource,EXACT_DRAWING_DOCUMENT_VERSION,GDT_DRAWING_DOCUMENT_VERSION,ZONE_GRID_DOCUMENT_VERSION,drawingAssemblyAvailable,initializeDrawingOutlineIds,isAssemblyDrawingSource,isDrawingArc,isDrawingVertex,resolveDrawingSource,retainDrawingVertexIds} from './drawing-sheet.js';
@@ -55,7 +57,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65){
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -242,6 +244,8 @@ function insertFragment(d:CadDocument,source:CadDocument,placeRoot:(root:SolidNo
           const a=d.assembly??{version:1 as const};
           d.assembly={...a,mates:[...(a.mates??[]),...copiedMates(source.assembly.mates,ids,newId)]};
         }
+        // Building steps and LDraw part numbers come along (an LDraw import, a project inserted into another).
+        if(source.instructions)d.instructions=mergeInstructions(d.instructions,source.instructions,ids,newId);
         // Suppressed bodies stay suppressed only when the caller asks (a file import); a paste brings them in.
         if(keepSuppressed&&source.assembly?.suppressed?.length){
           const a=d.assembly??{version:1 as const};
@@ -1284,6 +1288,11 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       const next={...list[index],...structuredClone(patch)} as Requirement;for(const key of Object.keys(next) as (keyof Requirement)[])if(next[key]===undefined)delete next[key];
       if(next.face!==undefined||next.direction!==undefined)upgradeModelFeatures(d,REQUIREMENT_DETAILS_DOCUMENT_VERSION);
       d.requirements=list.map((r,i)=>i===index?next:r);
+    });},
+    /** Building instructions (document version 66): the whole block replaced in one Undo step; undefined removes it. */
+    setInstructions(next:BuildInstructions|undefined,label:'Edit building steps'='Edit building steps'){commit(label,d=>{
+      if(!next){delete d.instructions;return;}
+      upgradeModelFeatures(d,INSTRUCTIONS_DOCUMENT_VERSION);d.instructions=structuredClone(next);checkInstructions(d);
     });},
     removeRequirement(id:string){commit('Remove requirement',d=>{
       const list=d.requirements??[];if(!list.some(r=>r.id===id))throw new Error(t('No such requirement'));

@@ -8,8 +8,8 @@
 // its author, CrispStrobe, the sole copyright holder, who contributes this adaptation to CrispCAD
 // under BSD-3-Clause (ldraw-stl itself is published under MPL-2.0). See THIRD-PARTY-NOTICES.md and
 // docs/LDRAW.md.
-import {DECLARED_LICENCE_DOCUMENT_VERSION,createDocument,declaredRecord,identityTransform,newId,t} from '@brickwright/cad-core';
-import type {CadDocument,ModelProvenanceRecord,SolidNode,Vec3} from '@brickwright/cad-core';
+import {DECLARED_LICENCE_DOCUMENT_VERSION,INSTRUCTIONS_DOCUMENT_VERSION,LDRAW_COLOUR_PATTERN,LDRAW_PART_PATTERN,createDocument,declaredRecord,identityTransform,newId,t} from '@brickwright/cad-core';
+import type {BuildInstructions,BuildPart,CadDocument,ModelProvenanceRecord,SolidNode,Vec3} from '@brickwright/cad-core';
 import {LDRAW_CHANGES,collectCredits,creditsText,isoDate,ldrawAsset} from './credits.js';
 import type {LdrawCredits} from './credits.js';
 import type {LdrawLibrary} from './library.js';
@@ -17,7 +17,8 @@ import {checkLdrawLicences} from './licences.js';
 import type {LdrawLicence} from './licences.js';
 import {SAME_LOOK,SHEET_THICKNESS_MM,bounds,buildShells,meshReport,toPrintSpace} from './mesh.js';
 import type {Shell} from './mesh.js';
-import {LdrawError,Resolver,colourInfo,flatten,normName,parseColours,refsOf,splitMpd} from './parse.js';
+import {LdrawError,Resolver,colourInfo,flatten,isStepLine,normName,parseColours,refsOf,splitMpd} from './parse.js';
+import type {LdrawStepPlace} from './parse.js';
 
 export interface LdrawLimits {
  readonly maxModelBytes:number;
@@ -91,6 +92,8 @@ export interface LdrawImportReport {
  readonly credits:{readonly files:number;readonly authors:readonly string[];readonly licences:readonly string[];readonly unlicensed:readonly string[];readonly own:readonly string[];
   /** Files with a licence of their own, as they state it. */
   readonly stated:readonly {readonly name:string;readonly licence:string}[]};
+ /** Building steps the file gives (`0 STEP`), and sub-assemblies (sub-models of two parts or more); 0: none. */
+ readonly steps:number;readonly subassemblies:number;
 }
 export interface LdrawImport {readonly fragment:CadDocument;readonly report:LdrawImportReport;
  /** The full credits, per file, as a text file to keep with the mesh. */
@@ -153,7 +156,7 @@ export async function ldrawImport(library:LdrawLibrary|undefined,input:LdrawInpu
  const rootLines=[`1 ${colour} 0 0 0 1 0 0 0 1 0 0 0 1 ${root}`];
  const resolver=new Resolver(library,{local:files,...(options.loadLocal?{loadLocal:options.loadLocal}:{}),limits});
  await resolver.prefetch(rootLines);
- const state={uncertified:0,missing:new Set<string>(),names:new Map([[0,base]]),instances:0,placements:new Map<number,{matrix:readonly number[];colour:string}>(),containers:new Map<number,readonly string[]>()};
+ const state={uncertified:0,missing:new Set<string>(),names:new Map([[0,base]]),instances:0,placements:new Map<number,{matrix:readonly number[];colour:string}>(),containers:new Map<number,readonly string[]>(),steps:new Map<number,readonly LdrawStepPlace[]>()};
  const ldu=flatten(resolver,rootLines,state,limits);
  if(state.missing.size)throw new LdrawMissingError([...state.missing],!!library);
  // Licences before geometry: a refusal or a question costs nothing yet.
@@ -205,6 +208,7 @@ export async function ldrawImport(library:LdrawLibrary|undefined,input:LdrawInpu
  };
 
  const names=new Set<string>(),surfaces:{name:string;openEdges:number;reason:'opening'|'unclosed'}[]=[];
+ const bodyOf=new Map<number,string>(),tags:Record<string,BuildPart>={};
  const approximate:LdrawApproximation[]=[];
  const add=(shells:readonly Shell[],title:string,code:string,surface:boolean)=>{
   let name=title.slice(0,150)||base;for(let n=2;names.has(name);n++)name=`${title.slice(0,140)} ${n}`;names.add(name);
@@ -216,6 +220,11 @@ export async function ldrawImport(library:LdrawLibrary|undefined,input:LdrawInpu
   fragment.nodes[id]={id,kind:'mesh',name,color:`#${colourInfo(colours,code).hex.toLowerCase()}`,transform:{...identityTransform(),position:centre},
    positions:verts.flatMap(v=>v.map((x,i)=>round(x-centre[i]))),indices,...(surface?{surface:true as const}:{}),...(surface||options.reference?{reference:true}:{}),...(refs.length?{provenance:refs}:{})} as SolidNode;
   fragment.roots.push(id);
+  if(shells.length===1&&options.split!=='colour'){
+   const s=shells[0];bodyOf.set(s.instance,id);
+   const part=s.instance?normName(s.name).replace(/\.dat$/,''):'',info=colourInfo(colours,code),title=titleOf(s);
+   if(part&&LDRAW_PART_PATTERN.test(part)&&LDRAW_COLOUR_PATTERN.test(code))tags[id]={part,colour:code,colourName:info.name.slice(0,64),...(title?{title:title.slice(0,160)}:{})};
+  }
   if(!surface){
    const sum=(of:(s:Shell)=>number)=>+shells.reduce((n,s)=>n+of(s),0).toFixed(2),volume=shells.reduce((n,s)=>n+s.report.volume,0),twice=shells.reduce((n,s)=>n+s.doubled*s.report.volume,0)/volume;
    const entry={name,closedSide:shells.some(s=>s.visible.count>0||(s.repair?.look.unfinished??0)>SAME_LOOK),closedMm2:sum(s=>s.visible.areaMm2),hiddenMm2:sum(s=>s.repair?.unseenMm2??0),sheetsMm2:sum(s=>s.repair?.sheets.areaMm2??0),countedTwice:twice>=DOUBLED?+(twice*100).toFixed(1):0};
@@ -231,6 +240,11 @@ export async function ldrawImport(library:LdrawLibrary|undefined,input:LdrawInpu
   for(const [code,group] of groups)add(group,`${base} ${colourInfo(colours,code).name.replace(/_/g,' ')}`,code,false);
   for(const s of shells)if(!closed(s))add([s],label(s),s.colour,true);
  }else for(const s of shells)add([s],label(s),s.colour,!closed(s));
+ const plan=options.split==='colour'?null:buildSteps(state.steps,bodyOf,fragment.roots,(file:string)=>resolver.get(file)??[],resolver,(file:string)=>tidy(resolver.origin.get(file)?.header.title??'')||file.replace(/\.(ldr|dat|mpd)$/i,''));
+ if(plan&&!('part' in input)&&(plan.steps.length||Object.keys(tags).length)){
+  fragment.instructions={version:1,steps:'part' in input?[]:plan.steps,...(plan.subassemblies.length&&!('part' in input)?{subassemblies:plan.subassemblies}:{}),...(Object.keys(tags).length?{parts:tags}:{})};
+  fragment.version=Math.max(fragment.version,INSTRUCTIONS_DOCUMENT_VERSION) as CadDocument['version'];
+ }
  if(provenance.records.length){
   fragment.provenance=provenance;
   const declared=provenance.records.some(r=>r.asset.licence.review==='declared');
@@ -242,8 +256,69 @@ export async function ldrawImport(library:LdrawLibrary|undefined,input:LdrawInpu
   holesCapped:shells.reduce((n,s)=>n+s.holes.capped,0),surfaces,approximate,multicoloured:shells.filter(s=>new Set(s.mesh.faces.map(f=>f[3])).size>1).length,uncertifiedFaces:state.uncertified,
   ...(library?{library:library.label}:{}),filesRead:resolver.fetched,
   credits:{files:credits.library.length,authors:credits.authors,licences:credits.licenses,unlicensed:[...licences].filter(([n,l])=>l.kind==='none'&&resolver.origin.get(n)!.source==='library').map(([n])=>resolver.origin.get(n)!.rel),own:credits.local.filter(f=>licences.get(f.name)?.kind==='none').map(f=>f.name),
-   stated:[...licences].flatMap(([n,l])=>l.kind==='stated'?[{name:fileTitle(n),licence:l.terms.id}]:[])}};
+   stated:[...licences].flatMap(([n,l])=>l.kind==='stated'?[{name:fileTitle(n),licence:l.terms.id}]:[])},
+  steps:plan&&!('part' in input)?plan.fileSteps:0,subassemblies:plan&&!('part' in input)?plan.subassemblies.length:0};
  return {fragment,report,creditsText:creditsText(credits,{title:base,...(libraryDate?{libraryDate}:{})})};
+}
+
+/** Non-empty building steps of a model file: groups of lines between `0 STEP`s that place something. */
+export function ldrawStepCount(lines:readonly string[]):number{
+ let steps=0,placed=false;
+ for(const line of lines){if(isStepLine(line)){if(placed)steps++;placed=false;}else if(/^\s*1\s/.test(line))placed=true;}
+ return steps+(placed?1:0);
+}
+/**
+ * Building steps from where each part was placed: the model's steps in order; a sub-model of two parts or
+ * more is a sub-assembly, built in its own steps just before the step that adds it, once for all its uses
+ * in that step (the further uses are its copies). Smaller sub-models count as parts of the step using them.
+ */
+function buildSteps(places:ReadonlyMap<number,readonly LdrawStepPlace[]>,bodyOf:ReadonlyMap<number,string>,roots:readonly string[],linesOf:(file:string)=>readonly string[],resolver:Resolver,nameOf:(file:string)=>string){
+ const partCount=new Map<string,number>(),parts=(file:string,depth=0):number=>{
+  const known=partCount.get(file);if(known!==undefined)return known;
+  if(depth>64)return 0;
+  let n=0;for(const ref of refsOf(linesOf(file)))n+=resolver.isPart(ref)?1:parts(normName(ref),depth+1);
+  partCount.set(file,n);return n;
+ };
+ interface Sub {key:string;file:string;parent:string;step:number;uses:number[];copies:string[];id:string}
+ const subs=new Map<string,Sub>(),buckets=new Map<string,Map<number,string[]>>(),put=(ctx:string,step:number,id:string)=>{let m=buckets.get(ctx);if(!m)buckets.set(ctx,m=new Map());const list=m.get(step);if(list)list.push(id);else m.set(step,[id]);};
+ const placedBodies=new Set<string>();
+ for(const [instance,body] of [...bodyOf].sort((a,b)=>a[0]-b[0])){
+  const path=(places.get(instance)??[]).filter(p=>p.file!=='');
+  if(!path.length){put('',0,body);placedBodies.add(body);continue;}
+  let ctx='',step=path[0].step,copy:Sub|undefined;
+  for(let i=1;i<path.length&&!copy;i++){
+   // Only the model's own sub-models of two parts or more; one that is all its parent holds is the parent itself.
+   const file=path[i].file;
+   if(resolver.origin.get(file)?.source==='local'&&refsOf(linesOf(path[i-1].file)).length<2){step=path[i].step;continue;}
+   if(resolver.origin.get(file)?.source!=='local'||parts(file)<2)continue;
+   const key=`${ctx}>${step}>${file}`;let sub=subs.get(key);
+   if(!sub)subs.set(key,sub={key,file,parent:ctx,step,uses:[],copies:[],id:newId()});
+   if(!sub.uses.includes(path[i].use))sub.uses.push(path[i].use);
+   if(path[i].use!==sub.uses[0]){copy=sub;break;}
+   ctx=key;step=path[i].step;
+  }
+  if(copy)copy.copies.push(body);else put(ctx,step,body);
+  placedBodies.add(body);
+ }
+ for(const id of roots)if(!placedBodies.has(id))put('',0,id);
+ const steps:BuildInstructions['steps']=[],subassemblies:NonNullable<BuildInstructions['subassemblies']>=[];
+ const emit=(ctx:string,sub?:Sub,depth=0)=>{
+  if(depth>64)return;
+  const own=buckets.get(ctx)??new Map<number,string[]>(),children=[...subs.values()].filter(s=>s.parent===ctx);
+  const order=[...new Set([...own.keys(),...children.map(c=>c.step)])].sort((a,b)=>a-b);
+  for(const step of order){
+   const adds=children.filter(c=>c.step===step);
+   for(const child of adds){
+    subassemblies.push({id:child.id,name:nameOf(child.file).slice(0,160),...(child.uses.length>1?{count:Math.min(child.uses.length,999)}:{}),...(child.copies.length?{copies:child.copies}:{})});
+    emit(child.key,child,depth+1);
+   }
+   const bodies=own.get(step)??[];
+   if(bodies.length||adds.length)steps.push({id:newId(),bodies,...(sub?{sub:sub.id}:{}),...(adds.length?{add:adds.map(a=>a.id)}:{})});
+  }
+ };
+ emit('');
+ const stepped=[...resolver.origin].some(([file,o])=>o.source==='local'&&ldrawStepCount(linesOf(file))>1);
+ return {steps,subassemblies,fileSteps:stepped?steps.length:0};
 }
 
 /** The report as the terminal, the status line and MCP show it. */
@@ -259,6 +334,7 @@ export function formatLdrawReport(r:LdrawImportReport):string{
   ...listed(r.approximate.filter(a=>a.sheetsMm2).map(a=>`${a.name} (${a.sheetsMm2} mm²)`),names=>t`Sheets without thickness made ${SHEET_THICKNESS_MM} mm thick: ${names}.`),
   ...listed(r.approximate.filter(a=>a.countedTwice).map(a=>`${a.name} (${a.countedTwice} %)`),names=>t`Volume too large by what overlapping shapes count twice: ${names}.`),
   ...(r.multicoloured?[t`${r.multicoloured} parts have several colours; each body has the one with the largest area.`]:[]),
+  ...(r.steps?[t`Building steps: ${r.steps} in the file${r.subassemblies?t`, ${r.subassemblies} sub-assemblies`:''}; steps lists them, the instructions panel makes a booklet.`]:r.subassemblies?[t`No building steps in the file; ${r.subassemblies} sub-models became sub-assemblies. Order the steps by hand (steps).`]:[]),
   ...(r.uncertifiedFaces?[t`${r.uncertifiedFaces} faces came from files without BFC certification (winding as authored).`]:[]),
   ...(r.library&&r.filesRead?[t`Library: ${r.library}, ${r.filesRead} files read.`]:[]),
   ...(r.credits.files?[t`Credits: ${r.credits.files} files of the LDraw.org Parts Library (${r.credits.licences.join(', ')}) by ${some(r.credits.authors,12)}. Keep the credits with the mesh when you share it; they are saved with the bodies.`]:[]),

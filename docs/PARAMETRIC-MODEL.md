@@ -323,6 +323,13 @@ interface ExactFeature {
   times, rounded down to 0.001 mm); resting on it is no collision (common volume below 0.001 mm³). A hole may name its round face
   (`face`, as `faces <body> --kind cylinder` lists it) instead of a point (`at`); exactly one of the two. The UNO case's board moves
   0.196 mm sideways (first in +X); its own build check finds 0.15 mm in 0.05 mm steps.
+- **Version 66 (2026-12-15) keeps building instructions** (`packages/core/src/instructions.ts`, [BUILDING-INSTRUCTIONS.md](BUILDING-INSTRUCTIONS.md)).
+  `instructions: {version: 1, steps, subassemblies?, parts?}`. A step is `{id, bodies, sub?, add?}`: the top-level bodies it adds, the
+  sub-assembly it builds (absent: the model) and the sub-assemblies it adds whole. A sub-assembly is `{id, name, count?, copies?}`: built
+  `count` times (2 to 999); its own steps hold one build, `copies` the bodies of the others. `parts` maps a body id to
+  `{part, colour, colourName?, title?}`, the LDraw part number and colour an LDraw model import found. A body is in at most one step;
+  sub-assemblies do not contain each other; bodies that leave the model leave their steps, and empty steps and sub-assemblies go
+  (every commit). LDraw model imports write it; inserting a single library part does not, and keeps version 5.
 - `display` is a cache: the exact result tessellated at 0.01 mm / 10°, bounded like a `mesh`
   node (750 000 coordinates, 1 500 000 indices). `sourceKey` is `exactFeatureKey(doc, id)`, a
   signature of the settings, the source subtree's geometry (ignoring IDs, names, colours,

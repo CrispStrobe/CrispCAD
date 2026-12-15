@@ -21,6 +21,8 @@ import {checkExactBodyShape} from './exact-body.js';
 import type {ExactBody} from './exact-body.js';
 import {checkSurfaceShape} from './surfaces.js';
 import {checkRequirements,pruneRequirements} from './requirements.js';
+import {checkInstructions,pruneInstructions} from './instructions.js';
+import type {BuildInstructions} from './instructions.js';
 import type {Requirement} from './requirements.js';
 import type {SurfaceShape} from './surfaces.js';
 import {checkHoleShape} from './fasteners.js';
@@ -52,9 +54,11 @@ export function constructionInputs(node:SolidNode|undefined):readonly string[]{
 /** Construction inputs plus a linked instance's source (document version 51): every node whose
  * geometry a node needs. Pruning and selection still follow `constructionInputs`. */
 export const modelInputs=(node:SolidNode|undefined):readonly string[]=>instanceModelInputs(node,constructionInputs);
-export interface CadDocument { format: 'brickwright-cad'; version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63 | 64 | 65; units: 'mm'; id: string; title: string; nodes: Record<string, SolidNode>; roots: string[]; joints?: CadJoint[]; parametric?: ParametricDesign; sketches?:Record<string,PlanarSketch>; provenance?:ModelProvenance; modelSource?:ModelSource; simulation?:SimulationSettings; tracers?:MotionTracer[]; drawings?:DrawingSheet[]; assembly?:AssemblyDesign;
+export interface CadDocument { format: 'brickwright-cad'; version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66; units: 'mm'; id: string; title: string; nodes: Record<string, SolidNode>; roots: string[]; joints?: CadJoint[]; parametric?: ParametricDesign; sketches?:Record<string,PlanarSketch>; provenance?:ModelProvenance; modelSource?:ModelSource; simulation?:SimulationSettings; tracers?:MotionTracer[]; drawings?:DrawingSheet[]; assembly?:AssemblyDesign;
  /** Document version 64: requirements kept in the model (requirements.ts). */
- requirements?:Requirement[] }
+ requirements?:Requirement[];
+ /** Document version 66: building instructions, steps and LDraw part numbers (instructions.ts). */
+ instructions?:BuildInstructions }
 export const isCube=(node:SolidNode)=>node.kind==='box'&&node.generator?.preset==='cube';
 function linkedCubeValue(previous:readonly number[],next:readonly number[]):number{const changed=next.filter((v,i)=>Math.abs(v-previous[i])>1e-10*Math.max(1,Math.abs(v)));if(changed.some(v=>Math.abs(v-changed[0])>1e-10*Math.max(1,Math.abs(v))))throw new Error(translate('Cube edges are linked; use a Box for independent dimensions'));return changed[0]??next[0];}
 export function constrainCubeTransform(node:SolidNode,next:Transform):Transform{if(!isCube(node))return next;if(!vec(next.scale,.001,1000))throw new Error(translate('Cube edges are linked; use a Box for independent dimensions'));const axis=next.scale.map((v,i)=>Math.abs(v/node.transform.scale[i]-1)).reduce((best,v,i,a)=>v>a[best]?i:best,0),scale=next.scale[axis];return {...next,scale:[scale,scale,scale]};}
@@ -187,6 +191,7 @@ export function checkDocument(value: unknown): CadDocument {
   if((value.version as number)<EXACT_DRAFT_DOCUMENT_VERSION&&documentUsesFeatureFaces(value as unknown as CadDocument))fail('a face made by an exact feature can be named since document version 60');
   checkAssembly(value as unknown as CadDocument);
   checkRequirements(value as unknown as CadDocument);
+  checkInstructions(value as unknown as CadDocument);
   checkModelSource(value as unknown as CadDocument);
   return value as unknown as CadDocument;
 }
@@ -246,4 +251,5 @@ export function pruneAssemblyReferences(doc:CadDocument){
   if(doc.assembly){const next=prunedAssembly(doc);if(next){if(!sameAssembly(next,doc.assembly))doc.assembly=next;}else delete doc.assembly;}
   if(doc.drawings?.some(sheet=>sheet.explode&&!doc.assembly?.views?.some(view=>view.id===sheet.explode!.view)))
     doc.drawings=doc.drawings.map(sheet=>sheet.explode&&!doc.assembly?.views?.some(view=>view.id===sheet.explode!.view)?(({explode:_e,...rest})=>rest)(sheet):sheet);
+  pruneInstructions(doc);
 }

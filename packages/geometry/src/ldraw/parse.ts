@@ -184,19 +184,27 @@ export interface FlattenState {uncertified:number;readonly missing:Set<string>;r
  /** Where each part instance stands (row-major 3 × 4, LDU) and the colour it was given. */
  readonly placements?:Map<number,{matrix:readonly number[];colour:string}>;
  /** The files each part instance was reached through (sub-models, shortcuts), outermost first. */
- readonly containers?:Map<number,readonly string[]>}
+ readonly containers?:Map<number,readonly string[]>;
+ /** Where each part instance is built: the step of each model file on its way, outermost first (building instructions). */
+ readonly steps?:Map<number,readonly LdrawStepPlace[]>}
+/** A part's place in a model file's steps: the file, its step (0-based, counted at `0 STEP` and `0 ROTSTEP`) and
+ * which use of the file it is (0: the model itself; each reference to a sub-model is a use of its own). */
+export interface LdrawStepPlace {readonly file:string;readonly step:number;readonly use:number}
+/** `0 STEP` or `0 ROTSTEP`: the end of a building step. */
+export const isStepLine=(line:string)=>/^\s*0\s+(?:STEP|ROTSTEP)\b/i.test(line);
 /** Flattens a model into triangles; everything it references must be loaded (Resolver.prefetch). */
 export function flatten(resolver:Resolver,lines:readonly string[],state:FlattenState,limits:{maxTriangles:number;maxParts:number}):LdrawTriangle[]{
- const tris:LdrawTriangle[]=[];let references=0;
- const walk=(lines:readonly string[],m:M34,colour:string,invert:boolean,depth:number,inst:number|null,via:readonly string[]=[])=>{
+ const tris:LdrawTriangle[]=[];let references=0,uses=0;
+ const walk=(lines:readonly string[],m:M34,colour:string,invert:boolean,depth:number,inst:number|null,via:readonly string[]=[],file='',place:readonly LdrawStepPlace[]=[])=>{
   if(depth>LDRAW_MAX_DEPTH)throw new LdrawError(t`LDraw references nest deeper than ${LDRAW_MAX_DEPTH} levels (a recursive model?).`);
-  let certified=false,localCW=false,invertNext=false;
-  const flipLeaf=det3(m)<0;
+  let certified=false,localCW=false,invertNext=false,step=0;
+  const flipLeaf=det3(m)<0,use=inst===null&&depth>0?++uses:0;
   for(const raw of lines){
    const tk=raw.trim().split(/\s+/);
    if(!tk[0])continue;
    const type=tk[0];
    if(type==='0'){
+    if(inst===null&&(tk[1]==='STEP'||tk[1]==='ROTSTEP'))step++;
     if(tk[1]!=='BFC')continue;
     const words=tk.slice(2);
     if(words.includes('CERTIFY'))certified=!words.includes('NOCERTIFY');
@@ -220,8 +228,10 @@ export function flatten(resolver:Resolver,lines:readonly string[],state:FlattenS
      childInst=++state.instances;
      if(childInst>limits.maxParts)throw new LdrawError(t`The model has more than ${limits.maxParts} parts.`);
      state.names.set(childInst,ref);state.containers?.set(childInst,via);state.placements?.set(childInst,{matrix:mul(m,child),colour:c});
+     state.steps?.set(childInst,[...place,{file,step,use}]);
     }
-    walk(sub,mul(m,child),c,invert!==invertNext,depth+1,childInst,childInst===null?[...via,normName(ref)]:via);
+    const here=inst===null&&childInst===null?[...place,{file,step,use}]:place;
+    walk(sub,mul(m,child),c,invert!==invertNext,depth+1,childInst,childInst===null?[...via,normName(ref)]:via,normName(ref),here);
     invertNext=false;
    }else if(type==='3'||type==='4'){
     const p=tk.slice(2).map(Number),corners=type==='3'?3:4;

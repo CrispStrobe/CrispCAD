@@ -22,10 +22,20 @@ Every import is one history step.
   surface*: shown and to scale, but without volume, and not printed, exported or checked for
   interference. The report names it.
 - Colours come from the library's `LDConfig.ldr`, or direct colours. A body has one colour: a printed
-  part takes the one with the largest area. Textures, edge and conditional lines are ignored.
+  part takes the one with the largest area. Textures, edge and conditional lines are ignored (the pictures of building
+  instructions draw their own outlines).
 - Refused as a whole: missing files (named), unreadable numbers, recursion, and more than 16 MiB,
   6,000 files, 3,000 parts or 1.5 million triangles (tablets: 4 MiB, 2,000, 600, 400,000). MCP models
   stay within its 1 MiB model limit.
+
+## Building steps
+
+A model import keeps the order the file gives (document version 66, [BUILDING-INSTRUCTIONS.md](BUILDING-INSTRUCTIONS.md)): each
+`0 STEP` or `0 ROTSTEP` ends a step. A sub-model of the model's own with two parts or more is a sub-assembly, built in steps of its own
+just before the step that adds it; several uses in one step are one sub-assembly built that many times. A sub-model that is all its
+parent holds is the parent itself; smaller sub-models and library shortcuts are parts of the step that uses them. Every body keeps
+its part number and colour, so the parts list and the bill of materials count equal parts in one row, open parts included. `ROTSTEP`
+turns are not followed; every picture is drawn from one direction. Measured on 32 models of the LDraw OMR (2026-12-15): 23 have steps.
 
 ## Closing parts
 

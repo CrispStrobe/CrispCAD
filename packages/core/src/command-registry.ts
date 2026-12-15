@@ -43,6 +43,7 @@ import type {RevisionSourceHost} from './revision-diff.js';
 import {DRAWING_GDT_COMMANDS,parseDrawingGdtCommand} from './drawing-gdt-commands.js';
 import {EDIT_COMMANDS,parseEditCommand} from './edit-commands.js';
 import {REQUIRE_USAGE,parseRequireCommand} from './requirements.js';
+import {parseStepsCommand} from './instructions.js';
 import {REPAIR_USAGE,parseRepairCommand,runRepairCommand} from './mesh-repair.js';
 import type {MeshRepairHost} from './mesh-repair.js';
 import {parseFitBedCommand,parseLayFlatCommand,runFitBedCommand,runLayFlatCommand} from './print-prep.js';
@@ -166,6 +167,7 @@ const drafting:readonly Draft[]=[
  {name:'tolerance',aliases:['tolerances','fcf'],description:'Place a geometric tolerance frame on a face or edge of a saved exact drawing sheet, remove one, or list them',usage:'tolerance ["sheet"] | tolerance "sheet" <characteristic> <mm> [diameter] [M|L] [datums A,B,C] <face|edge> [top|front|right] [at X,Y] | tolerance delete|confirm "sheet" <number|id>',category:'edit',editsModel:true,arguments:[arg('sheet','keyword',{optional:true})],headless:true},
  {name:'licence',aliases:['license'],description:'Record or list where bodies come from and their licence',usage:'licence [list] | licence [all|"name"|id ...] <licence|none> [--title <text>] [--author <name>] [--source <https address>]',category:'edit',editsModel:true,arguments:[arg('targets','bodies',{optional:true}),arg('licence','keyword',{optional:true})],headless:true},
  {name:'require',aliases:['requirement','requirements'],description:'Requirements kept in the model: at most or at least a size per axis, a volume, a mass, a clearance between two bodies, a hole diameter or a parameter; list, check, add, change and remove them',usage:REQUIRE_USAGE,category:'analysis',editsModel:true,arguments:[arg('action','keyword',{optional:true,values:['list','check','size','volume','mass','clearance','hole','param','set','remove']})],headless:true},
+ {name:'steps',aliases:['step','instructions'],description:'Building steps for instructions: list them, make them from the model order, put bodies into a step, move, join and remove steps',usage:'steps | steps new [--per body|group|all] | steps put <bodies…> in <n> | steps add <bodies…> [at <n>] | steps move <n> to <m> | steps merge <n> | steps remove <n> | steps clear',category:'edit',editsModel:true,arguments:[arg('action','keyword',{optional:true,values:['list','new','put','add','move','merge','remove','clear']})],headless:true},
  {name:'dependents',aliases:['depends'],description:'Name what goes with bodies or breaks when they are deleted (roundings, holes, parts, mates, connectors, drawing sheets); read-only',usage:'dependents [all|"name"|id ...]',category:'analysis',editsModel:false,arguments:[arg('targets','bodies',{optional:true,repeated:true})],headless:true},
  {name:'rename',aliases:[],description:'Rename a body',usage:'rename ["name"|id] "new name"',category:'edit',editsModel:true,arguments:[arg('target','bodies',{optional:true}),arg('name','keyword')],headless:true},
  {name:'color',aliases:['colour'],description:'Set the colour of bodies',usage:'color [all|"name"|id ...] <#rrggbb>',category:'edit',editsModel:true,arguments:[arg('targets','bodies',{optional:true,repeated:true}),arg('color','keyword')],headless:true},
@@ -722,6 +724,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
   if(name==='list'){if(args.length)throw new Error(t('Too many arguments. Use help for command syntax.'));return done(text,listModel(session));}
   if(name==='hole'||name==='fasten'||name==='part'){const command=name==='hole'?parseHoleCommand(session,tail):name==='fasten'?parseFastenCommand(session,tail,{generated:options.generated}):parsePartCommand(session,tail,{generated:options.generated}),output=options.journal?options.journal.withInvocation(command.invocation,()=>command.run()):command.run();return done(command.invocation,output);}
   if(name==='fasteners')return done(text,fastenerTable(tail));
+  if(name==='steps'){const command=parseStepsCommand(session,tail,newId),output=options.journal&&command.edits?options.journal.withInvocation(command.invocation,()=>command.run(session)):command.run(session);return done(command.invocation,output);}
   if(name==='split'){const command=parseSplitCommand(session,tail),output=options.journal?options.journal.withInvocation(command.invocation,()=>command.run()):command.run();return done(command.invocation,output);}
   if((ASSEMBLY_COMMANDS as readonly string[]).includes(name)){
    const command=parseAssemblyCommand(session,name,tail);

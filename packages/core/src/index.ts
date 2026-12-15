@@ -31,6 +31,7 @@ export * from './split.js';
 export * from './edit-commands.js';
 export * from './deletion-impact.js';
 export * from './requirements.js';
+export * from './instructions.js';
 export * from './mesh-repair.js';
 export * from './print-prep.js';
 export * from './print-estimate.js';
