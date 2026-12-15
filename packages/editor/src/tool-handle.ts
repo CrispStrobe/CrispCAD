@@ -40,9 +40,12 @@ export interface ToolHandleOptions {
  type(text:string):void;
  /** Space the handle keeps clear of at the view's edges, and boxes in the view it must not cover. */
  inset?():{left:number;top:number;right:number;bottom:number;boxes?:readonly {left:number;top:number;right:number;bottom:number}[]};
+ /** How far (px) the arrow stands from its point at rest, when several arrows share one point; else ARROW_PX. */
+ reach?():number;
 }
 /** Distance (px) of the arrow from its point and of the number from the arrow; the arrow's size. */
-const ARROW_PX=54,GAP_PX=8,TARGET_PX=44;
+export const ARROW_PX=54;
+const GAP_PX=8,TARGET_PX=44;
 const MAX_DEGREES_PER_PX=.4;
 
 export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
@@ -90,7 +93,7 @@ export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
    for(const box of inset.boxes??[])if(at[0]+halfW>box.left&&at[0]-halfW<box.right&&at[1]+halfH>box.top&&at[1]-halfH<box.bottom)at[0]=(box.left+box.right)/2<width/2?box.right+halfW:box.left-halfW;
    return at;
   };
-  const knobAt=clamp(place.at[0]+axis[0]*(moved-ARROW_PX),place.at[1]+axis[1]*(moved-ARROW_PX));
+  const reach=options.reach?.()??ARROW_PX,knobAt=clamp(place.at[0]+axis[0]*(moved-reach),place.at[1]+axis[1]*(moved-reach));
   // The number goes beyond the arrow, away from the model; where that has no room, to the side that covers least of
   // what the tool works on: never back along the arrow unless nothing else is left.
   const w=bubble.offsetWidth/2,h=bubble.offsetHeight/2,wide=w+TARGET_PX/2+GAP_PX,high=h+TARGET_PX/2+GAP_PX;

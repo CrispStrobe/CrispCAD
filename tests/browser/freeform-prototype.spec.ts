@@ -42,8 +42,9 @@ test('a box cage: ring, point and edge moved, a crease, a loop, mirror, then add
  await m.press(layer.locator('[data-ring="2"]'));
  await expect(panel).toContainText('The top face');
  const size=page.locator('.tool-handle-layer[data-axis=size] .tool-handle');await expect(size).toBeVisible();
- const from=await middle(size);
- await m.drag(from,{x:from.x-40,y:from.y},async()=>{await expect(panel).toHaveAttribute('data-phase','preview');await s.take('top-ring-smaller-preview');},10);
+ // Towards the ring's point (the dot the arrow's line starts at) makes the ring smaller.
+ const from=await middle(size),dot=await middle(page.locator('.tool-handle-layer[data-axis=size] svg circle')),gap=Math.hypot(dot.x-from.x,dot.y-from.y)||1;
+ await m.drag(from,{x:from.x+(dot.x-from.x)/gap*30,y:from.y+(dot.y-from.y)/gap*30},async()=>{await expect(panel).toHaveAttribute('data-phase','preview');await s.take('top-ring-smaller-preview');},10);
  await exact(panel);await s.take('top-ring-smaller-exact');
  // A point in the middle row, dragged sideways in the plane of the screen: the preview follows the finger.
  const point=layer.locator('[data-point="1,2"]');await m.press(point);await expect(panel).toContainText('Point: row 2 of 3, column 3 of 8.');

@@ -11,7 +11,7 @@
 // Nothing of the cage is saved; with no menu entry chosen, nothing here runs.
 import {boxCage,cageCentre,cageEdges,cageFaces,cageMesh,canCrease,insertCageLoop,isCreased,moveCagePoints,scaleCagePoints,setCrease,sheetCage,t} from '@brickwright/cad-core';
 import type {CadSession,CageEdge,CagePoint,ExactCommandHost,ExactCommandResult,FreeformCage,Vec3} from '@brickwright/cad-core';
-import {mountToolHandle} from './tool-handle.js';
+import {ARROW_PX,mountToolHandle} from './tool-handle.js';
 import type {HandleView} from './tool-handle.js';
 import type {ToolPreview} from './tool-preview.js';
 import {toolIcon} from './icons.js';
@@ -181,6 +181,23 @@ export function mountFreeformPrototype(options:FreeformOptions){
   interface AxisHandle {show():void;hide():void;update():void;dispose():void}
   const centre=()=>choice?cageCentre(cage,choice.points):[0,0,0] as Vec3;
   let dragBase:FreeformCage|undefined,sizeBase:{cage:FreeformCage;value:number}|undefined;
+  /** How far each of the X, Y and Z arrows stands from the middle. All three hang back from the middle along their axis on
+   * the screen; where two axes look alike from this side (less than a target and a gap apart), the later one stands
+   * further out, so no arrow covers another. Kept while an arrow is dragged, so it does not jump. */
+  let reaches:number[]=[ARROW_PX,ARROW_PX,ARROW_PX];
+  function spread(){
+   if(dragBase||sizeBase||!choice)return reaches;
+   const at=centre(),from=view.project(at);if(!from)return reaches;
+   const knobs:[number,number][]=[],out:number[]=[];
+   for(const axis of [0,1,2]){
+    const tip=[...at] as unknown as number[];tip[axis]+=60*view.scaleAt(at);const to=view.project(tip as unknown as Vec3);
+    let dx=to?to[0]-from[0]:0,dy=to?to[1]-from[1]:0;const length=Math.hypot(dx,dy);if(length<9){dx=0;dy=1;}else{dx/=length;dy/=length;}
+    let reach=ARROW_PX;
+    while(reach<ARROW_PX*4&&knobs.some(([x,y])=>Math.hypot(x+dx*reach,y+dy*reach)<52))reach+=50;
+    knobs.push([-dx*reach,-dy*reach]);out.push(reach);
+   }
+   reaches=out;return reaches;
+  }
   const handles:AxisHandle[]=([0,1,2] as const).map(axis=>{
    const direction=[0,0,0] as unknown as Vec3;(direction as number[])[axis]=1;
    const label=['X','Y','Z'][axis];let mounted:ReturnType<typeof mountToolHandle>|undefined,moving=0;
@@ -189,7 +206,7 @@ export function mountFreeformPrototype(options:FreeformOptions){
     show(){
      if(mounted)return;
      mounted=mountToolHandle(viewHost,{view,label,unit:'mm',min:-10000,max:10000,
-      value:()=>moving,
+      value:()=>moving,reach:()=>spread()[axis],
       spots:()=>choice?[{at:centre(),direction}]:[],
       drag(value,done){if(!choice)return;if(!dragBase){dragBase=cage;remember();framesOn();}moving=done?0:value;cage=moveBy(value,dragBase);if(done){dragBase=undefined;framesOff();}changed(done,!done);},
       cancelled(){moving=0;if(dragBase){cage=dragBase;dragBase=undefined;history.pop();framesOff();changed(true);}},
