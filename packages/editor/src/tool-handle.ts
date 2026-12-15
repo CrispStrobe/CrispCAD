@@ -59,7 +59,7 @@ export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
  let current:HandleSpot|undefined,axis:readonly [number,number]=[0,1];
  const editing=()=>(layer.getRootNode() as Document|ShadowRoot).activeElement===input;
  /** How much the value changes per pixel pulled: as the model moves, but for angles never too fast for a finger. */
- const gain=(spot:HandleSpot)=>{const own=view.scaleAt(spot.at)*(spot.perMm??1);return spot.perMm===undefined?own:Math.min(own,MAX_DEGREES_PER_PX);};
+ const gain=(spot:HandleSpot)=>{const own=view.scaleAt(spot.at)*(spot.perMm??1);return spot.perMm===undefined||options.unit!=='°'?own:Math.min(own,MAX_DEGREES_PER_PX);};
  const tidy=(value:number)=>Number(value.toFixed(4))+0;
  /** On the screen: where the point is and which way the arrow pulls. Seen end-on it pulls downwards. */
  function screen(spot:HandleSpot):{at:readonly [number,number];axis:readonly [number,number]}|undefined{

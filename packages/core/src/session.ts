@@ -778,7 +778,8 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       });
     },
     addCode(program:CodeProgram,name='Code object',options:{position?:Vec3}={}){const id=newId();commit('Add code object',d=>{d.version=Math.max(d.version,4) as CadDocument['version'];d.nodes[id]={id,kind:'code',program:structuredClone(program),name:uniqueObjectName(name,new Set(d.roots.map(key=>d.nodes[key].name))),color:'#76b7ce',transform:{...identityTransform(),position:options.position??[0,0,0]}};d.roots.push(id);return [id];});return id;},
-    updateCode(id:string,program:CodeProgram){commit('Edit code object',d=>{const node=d.nodes[id];if(node?.kind!=='code')throw new Error(t('Select a code object'));guardConstructionEdit(d,id);const next={...node,program:structuredClone(program)};assertDrivenEdit(d,next);if(next.physics&&!sameModelValue(node.program,program)){next.physics={...next.physics};delete next.physics.collisionAssembly;}d.nodes[id]=next;});},
+    /** `above`: exact features built on the object, computed again for the new program, in the same Undo step. */
+    updateCode(id:string,program:CodeProgram,above:readonly {id:string;display:ExactFeatureDisplay}[]=[]){commit('Edit code object',d=>{const node=d.nodes[id];if(node?.kind!=='code')throw new Error(t('Select a code object'));guardConstructionEdit(d,id);const next={...node,program:structuredClone(program)};assertDrivenEdit(d,next);if(next.physics&&!sameModelValue(node.program,program)){next.physics={...next.physics};delete next.physics.collisionAssembly;}d.nodes[id]=next;for(const {id:key,display} of above)attachExactDisplay(d,key,display);});},
     /** Rebuild the revision-1 (triangulated) lofts of these code objects, or of every code object,
      * as ruled surfaces (CAD Script revision 2): one Undo step that changes their geometry. */
     upgradeLofts(ids?:readonly string[]){

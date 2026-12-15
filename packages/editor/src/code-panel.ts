@@ -15,9 +15,10 @@ export function mountCodePanel(parent:HTMLElement,session:CadSession,evaluate:(d
  dialog.className='code-dialog';dialog.setAttribute('aria-label',t('Code object'));parent.append(style,dialog);
  const drafts=createCodeWorkspaceStore(options.workspaceStorage);
  let disposed=false,view=0,workspaceMode=false,activeTarget:string|undefined,activeProject:string|undefined;
+ let markSource:((at:number,end:number,expected:string)=>boolean)|undefined;
  let cleanup:(()=>void)|undefined,focusSource:(()=>void)|undefined,opener:HTMLElement|undefined;
  function hide(restoreFocus=true){
-  cleanup?.();cleanup=undefined;focusSource=undefined;view++;
+  cleanup?.();cleanup=undefined;focusSource=undefined;markSource=undefined;view++;
   if(dialog.open)dialog.close();
   if(restoreFocus&&opener?.isConnected)opener.focus();
  }
@@ -223,7 +224,24 @@ export function mountCodePanel(parent:HTMLElement,session:CadSession,evaluate:(d
    inputVersion++;persist();schedulePreview();
    status.textContent=t('Lofts upgraded to ruled surfaces. Undo restores the triangulated lofts.');
   };
-  left.append(name,exampleLabel,interchange,source,completions,shortcuts,note,importNotes,upgrade,help);right.append(image,measures,fields,reset);layout.append(left,right);
+  // A call of the script marked by a tap on a face it made (PLAN.md P13): a band behind its lines, which typing clears.
+  const sourceWrap=el('div'),marker=el('div');sourceWrap.className='code-source-wrap';marker.className='code-line-mark';marker.hidden=true;marker.setAttribute('aria-hidden','true');sourceWrap.append(source,marker);
+  let marked:{at:number;end:number}|undefined;
+  const lineHeight=()=>parseFloat(getComputedStyle(source).lineHeight)||20.8,lineOf=(at:number)=>source.value.slice(0,at).split('\n').length-1;
+  const placeMark=()=>{
+   if(!marked){marker.hidden=true;return;}
+   const height=lineHeight(),first=lineOf(marked.at),last=lineOf(marked.end),top=source.offsetTop+source.clientTop+parseFloat(getComputedStyle(source).paddingTop)+first*height-source.scrollTop;
+   marker.style.top=`${Math.max(source.offsetTop,top)}px`;marker.style.height=`${Math.max(0,Math.min(top+(last-first+1)*height,source.offsetTop+source.clientHeight)-Math.max(source.offsetTop,top))}px`;
+   marker.hidden=top+(last-first+1)*height<source.offsetTop||top>source.offsetTop+source.clientHeight;
+  };
+  source.addEventListener('scroll',placeMark);source.addEventListener('input',()=>{marked=undefined;placeMark();});
+  markSource=(at,end,expected)=>{
+   if(source.value!==expected){status.textContent=t('The draft differs from the script of the body, so its line is not marked.');marked=undefined;placeMark();return false;}
+   marked={at,end};const height=lineHeight(),first=lineOf(at);
+   if(first*height<source.scrollTop||(lineOf(end)+1)*height>source.scrollTop+source.clientHeight)source.scrollTop=Math.max(0,first*height-source.clientHeight/3);
+   placeMark();status.textContent=t`Line ${first+1}: ${source.value.slice(at,end).split('\n')[0]}`;return true;
+  };
+  left.append(name,exampleLabel,interchange,sourceWrap,completions,shortcuts,note,importNotes,upgrade,help);right.append(image,measures,fields,reset);layout.append(left,right);
   const footer=el('footer');footer.append(status,reload,preview,apply);dialog.append(header,layout,footer);
   try{parameterFields();}catch(error){reportError(error,false);}
   const unsubscribe=session.subscribe(state=>{if(!applying&&state.revision!==expected)markStale();});
@@ -235,6 +253,10 @@ export function mountCodePanel(parent:HTMLElement,session:CadSession,evaluate:(d
  dialog.addEventListener('keydown',event=>{event.stopPropagation();if(event.key==='Escape'&&!event.defaultPrevented&&!event.isComposing){event.preventDefault();hide();}});
  return {
   open:(id?:string)=>show(id),
+  /** Mark the call `at`…`end` in the code workspace when it shows object `id` with the program `source`; whether it did. */
+  mark(id:string,at:number,end:number,source:string):boolean{return workspaceMode&&dialog.open&&activeTarget===id&&!!markSource?.(at,end,source);},
+  /** Open the workspace on object `id` and mark the call there. */
+  reveal(id:string,at:number,end:number,source:string){show(id,true);markSource?.(at,end,source);},
   openWorkspace:(id?:string)=>show(id,true),
   close:()=>hide(),
   get isWorkspaceOpen(){return workspaceMode&&dialog.open;},

@@ -127,7 +127,7 @@ The owner approved all proposals and this order on 2026-12-14. A step starts whe
 | 8 | P23 newer kernel base: moved to the front, see above | fixes faults under everything else |
 | 9 | P24, P34 (version 64), P17, P22: done (359750b, bae2a9b, 006b8f6, 6a504a8) | |
 | 10 | P14 sketch on a face (done, bb91744, version 62); P40 sketch in the view, next; P39 the remaining windows | needed for almost every part |
-| 11 | P13 numbers in scripts from the view (in work); P25 snapping (done, fda12d8; arrows of tools and sloped faces still open) | |
+| 11 | P13 numbers in scripts from the view (done 2026-12-15); P25 snapping (done, fda12d8; arrows of tools and sloped faces still open) | |
 | 12 | P28 fits per printer (in work), then P37 joints; P27 mesh repair, P29 ready to print, P38 filament estimate (in work) | for 3D printing; P37 and P38 need test prints |
 | 13 | P35 building instructions | LEGO builders, kits |
 | 14 | P26 FreeCAD import, then P36 STEP to features | share the check against the original |
@@ -341,6 +341,16 @@ each shape's call and loop pass (`packages/core/src/code.ts`), and face names ca
 3. The handle of the tool base drives that command. In a loop it says "changes all 6"; what cannot be mapped is refused with the reason.
 Structural edits (new calls, moving code) are out of scope. **Done when** a hole's diameter, an extrusion's height and a position can
 be dragged in a script body, comments and formatting survive, undo is one step, and picked edges stay attached.
+**Done 2026-12-15** (no new saved data, no document version). Parser: `codeSourceMap` (call and argument ranges, `param`/`const`,
+which call and loop values made each shape). Core: `packages/core/src/code-numbers.ts` (face → call by its name, the numbers that
+made a face, mapping to a literal, a parameter where its value is set, or a constant; refusals with the reason; the guarded edit;
+how many shapes a change reaches; the arrow's motion), command `script-number list|set` (`code-number-commands.ts`), MCP
+`cad_script_number`, CLI `run … "script-number …"`. Editor: `script-number-tool.ts` (bar entries such as "Height 20", "Hole Ø 5.1",
+the tool on the arrow with preview of the changed copies, *Number* list, *Show in the script*), a tap on a face marks its call in
+the code workspace. Exact features on the body are computed again in the same Undo step. Tests: `tests/code-numbers.test.ts`,
+`tests/mcp-script-number.test.ts`, `tests/browser/script-number.spec.ts` (plate and UNO base, chromium and ipad). Open: point
+lists (polygons, polyhedra, lofts) and profile numbers are listed but get no arrow per point; a repeat's spacing has no arrow
+on copy 0; a parameter a design parameter drives is refused rather than changing the design parameter.
 
 **P14. Sketch on a face (M–L). Done 2026-12-15 (document version 62).** Rule for the face's frame, data, commands
 (`face-sketch`), MCP (`cad_sketch_on_face`), CLI, STEP, the bar's *Sketch here* and the *Extrude or cut* tool; SVG, DXF and linked

@@ -77,6 +77,7 @@ import {faceSketchFeatureOf,faceSketchTool,listedFaceFrame,sketchableFace,worldF
 import {mountFaceSketchView} from './face-sketch-view.js';
 import {faceLabel} from './part-labels.js';
 import {mountPartSelection} from './part-selection.js';
+import {faceNumbers,scriptNumberEntries,scriptNumberTool,scriptOfFace} from './script-number-tool.js';
 import {mountToolSession} from './tool-session.js';
 import {exactFeatureTool} from './exact-feature-tools.js';
 import type {ToolModel} from './tool-session.js';
@@ -163,7 +164,7 @@ export interface CadEditorOptions {
 export interface CadCommandState {canUndo:boolean;canRedo:boolean;hasSelection:boolean;canDelete:boolean;canCombine:boolean;canExport:boolean;hasBodies:boolean;ready:boolean}
 /** The sheet that datums and tolerance frames go on from the menu: the first exact assembly sheet. */
 function exactDrawingSheet(doc:CadDocument){return doc.drawings?.find(sheet=>sheet.exactEdges===true&&isAssemblyDrawingSource(sheet.source));}
-export type CadCommand='new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-lyl'|'import-ldraw'|'ldraw-part'|'import-kcad'|'kcad-workspace'|'licences'|'connect-agent'|'export'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'objects'|'properties'|'drop'|'parameters'|'shapes'|'sketch'|'sketch-path'|'revolve'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'round-edges'|'bevel-edges'|'tilt-faces'|'hollow-body'|'sheet-plate'|'flange'|'bend-sheet'|'sketch-on-face'|'flat-pattern'|'surface-edges'|'thicken-sheet'|'join-sheets'|'cut-with-sheet'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'repair-mesh'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance';
+export type CadCommand='new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-lyl'|'import-ldraw'|'ldraw-part'|'import-kcad'|'kcad-workspace'|'licences'|'connect-agent'|'export'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'objects'|'properties'|'drop'|'parameters'|'shapes'|'sketch'|'sketch-path'|'revolve'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'round-edges'|'bevel-edges'|'tilt-faces'|'hollow-body'|'sheet-plate'|'flange'|'bend-sheet'|'sketch-on-face'|'script-number'|'flat-pattern'|'surface-edges'|'thicken-sheet'|'join-sheets'|'cut-with-sheet'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'repair-mesh'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance';
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag); element.className = className; if (text !== undefined) element.textContent = text; return element;
 }
@@ -383,6 +384,27 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     message.textContent=readyMessage();lookAtFace(body,listedFaceFrame(doc,parts,index),true);
     beginTool(faceSketchTool({doc,parts,face:index,sketch:id}));
   }
+  /** A number of the script that made a face, on the arrow of the tool base (P13). */
+  function openScriptNumber({parts,faces}:PartChoice,number?:string){
+    beginTool(scriptNumberTool({doc:session.state.document,parts,face:faces[0],number,restart:beginTool,
+      showInScript:(node,at,end)=>{const code=session.state.document.nodes[node];if(code?.kind==='code')codePanel.reveal(node,at,end,code.program.source);}}));
+  }
+  /** From the menu: a chosen face of a script body, else go into the selected body to choose one. */
+  function openScriptNumberFromMenu(){
+    const chosen=partSelection.choice;
+    if(chosen?.faces.length===1&&scriptOfFace(session.state.document,chosen.parts,chosen.faces[0])){partSelection.leave();openScriptNumber(chosen);return;}
+    if(!partSelection.enter())throw new Error(t('Select a script body, then tap a face that the script made.'));
+    message.textContent=t('Tap a face that the script made, then a number in the bar.');
+  }
+  /** A tap on a face of a script body marks the call that made it in the code workspace, when that shows the body. */
+  function markScriptLine(choice:PartChoice|undefined){
+    if(choice?.faces.length!==1)return;
+    const doc=session.state.document,node=scriptOfFace(doc,choice.parts,choice.faces[0]),code=node?doc.nodes[node]:undefined;
+    if(!node||code?.kind!=='code')return;
+    const found=faceNumbers(doc,choice.parts.faces[choice.faces[0]].name);if('error' in found)return;
+    const call=found.face.map.shape(found.face.path[found.face.path.length-1])?.call;
+    if(call)codePanel.mark(node,call.at,found.face.map.end(call),code.program.source);
+  }
   /** From the menu: a chosen flat face, else go into the selected body to choose one. */
   function openFaceSketchFromMenu(){
     const chosen=partSelection.choice;
@@ -415,6 +437,9 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const partSelection:ReturnType<typeof mountPartSelection>=mountPartSelection(viewHost,{session,view:viewport,cache:partsCache,
     available:()=>!simulation.active&&!toolSession.active&&!faceView?.active&&!sheetPlate.active&&mode==='select'&&!multi&&providesKernel(session.kernels,exactKernelIdentity),
     tools:[
+      // The numbers of the script that made the face (P13): "Height 20", "Hole Ø 5.1".
+      {label:t('Number in the script'),hint:t('Change a number of the script that made this face (CAD Script)'),icon:'Code',fits:({parts,faces})=>faces.length===1&&!!scriptOfFace(session.state.document,parts,faces[0]),
+        start:choice=>run(()=>openScriptNumber(choice)),entries:choice=>scriptNumberEntries(session.state.document,choice.parts,choice.faces[0],key=>run(()=>openScriptNumber(choice,key)))},
       {label:t('Change tilt'),hint:t('Open the tool that tilted this face'),icon:'Tilt faces',fits:({parts,faces})=>faces.length===1&&!!tiltedBy(session.state.document,parts,faces[0]),start:({parts,faces})=>run(()=>changeFeature(tiltedBy(session.state.document,parts,faces[0])!))},
       {label:t('Sketch here'),hint:t('Draw a sketch on this flat face, then extrude or cut it'),icon:'Sketch',fits:({parts,faces})=>faces.length===1&&sketchableFace(parts,faces[0]),start:choice=>run(()=>openFaceSketch(choice))},
       {label:t('Change extrusion'),hint:t('Open the extrusion or cut that made this face'),icon:'Extrude',fits:({parts,faces})=>faces.length===1&&!!faceSketchFeatureOf(session.state.document,parts.faces[faces[0]]?.name),start:({parts,faces})=>run(()=>changeFeature(faceSketchFeatureOf(session.state.document,parts.faces[faces[0]].name)!))},
@@ -427,6 +452,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       {label:t('Bend'),hint:t('Fold the sheet at a line across it'),icon:'Bend',fits:choice=>choice.faces.length===1&&choice.parts.faces[choice.faces[0]].surface==='plane'&&sheetPart(choice),start:choice=>run(()=>openSheetTool('bend',choice))},
     ],
     change:(body,point,made)=>{const named=!!made&&session.state.document.nodes[made.feature]?.kind==='exact-feature',feature=named?made.feature:exactFeatureAt(session.state.document,body,point);if(!feature)return false;const refused=cannotChange(feature);if(refused)return refused;run(()=>changeFeature(feature,named?made.face:undefined));return true;},
+    picked:choice=>markScriptLine(choice),
     changed:()=>{showInFlat();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   viewport.setPartTap((id,tap)=>partSelection.tap(id,tap));
   // Selected sheets: what they are, and Thicken, Join, Close or Cut with it.
@@ -739,7 +765,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const menuButton=(command:CadCommand)=>menuButtons.get(command)!;
   toolGroup('Edit');
   renderToolbarMenu('edit');
-  const mirrorButton=menuButton('mirror'),patternButton=menuButton('pattern'),splitButton=menuButton('split-body'),toolButtons=(['round-edges','bevel-edges','tilt-faces','hollow-body','sketch-on-face','flange','bend-sheet'] as const).map(menuButton);
+  const mirrorButton=menuButton('mirror'),patternButton=menuButton('pattern'),splitButton=menuButton('split-body'),toolButtons=(['round-edges','bevel-edges','tilt-faces','hollow-body','sketch-on-face','script-number','flange','bend-sheet'] as const).map(menuButton);
   const cutButton=menuButton('cut'),copyButton=menuButton('copy'),duplicateButton=menuButton('duplicate'),deleteButton=menuButton('delete');
   const contextActions=el('div','context-actions');contextActions.setAttribute('role','group');contextActions.setAttribute('aria-label',t('Selection actions'));toolbar.append(contextActions);for(const [label,command] of [['Copy','copy'],['Duplicate','duplicate'],['Delete','delete']] as const)button(label,()=>executeCommand(command),contextActions,'compact-icon');
   const fitSelectionActions=()=>{const other=[...toolbar.children].filter(child=>child!==contextActions).reduce((sum,child)=>sum+(child as HTMLElement).getBoundingClientRect().width,0);const gap=parseFloat(getComputedStyle(toolbar).gap)||0;contextActions.dataset.room=String(toolbar.clientWidth>=other+112+gap*toolbar.children.length);};
@@ -1458,6 +1484,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       case 'flange':await openSheetTool('flange');break;
       case 'bend-sheet':await openSheetTool('bend');break;
       case 'sketch-on-face':openFaceSketchFromMenu();break;
+      case 'script-number':openScriptNumberFromMenu();break;
       case 'flat-pattern':flatPattern.toggle();break;
       case 'surface-edges':{const chosen=partSelection.choice;if(!chosen?.edges.length)throw new Error(t('Tap the selected body again, then the edges the surface starts from.'));partSelection.leave();beginTool(surfaceTool({doc:session.state.document,parts:chosen.parts,choice:chosen,restart:beginTool}));break;}
       case 'thicken-sheet':openSheetBodyTool('thicken');break;

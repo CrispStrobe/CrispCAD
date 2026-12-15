@@ -58,7 +58,11 @@ export interface PartTool {
  readonly label:string;readonly hint:string;readonly icon:string;
  fits(choice:PartChoice):boolean;
  start(choice:PartChoice):void;
+ /** Offers that depend on the choice, in the place of the tool's own button (the numbers of a script that made a face).
+  * One that is `refused` says why when it is tapped. */
+ entries?(choice:PartChoice):readonly PartToolEntry[];
 }
+export interface PartToolEntry {readonly label:string;readonly hint:string;readonly refused?:string;start():void}
 /** The faces of a body that exact features made. */
 export const madeFaces=(parts:BodyParts):ReadonlySet<number>=>new Set(parts.faces.flatMap((_,i)=>makerOf(parts,i)?[i]:[]));
 export const pickableEdges=(parts:BodyParts):PickableEdge[]=>parts.edges.map(edge=>({points:edge.points,pickable:!!edge.reference}));
@@ -80,6 +84,8 @@ export interface PartSelectionOptions {
  change(body:string,point:Vec3,made?:{readonly feature:string;readonly face:string}):boolean|string;
  /** Going into a body or back out of it. */
  changed?():void;
+ /** The choice changed (also to nothing). */
+ picked?(choice:PartChoice|undefined):void;
 }
 
 export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptions){
@@ -94,8 +100,22 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
   const button=document.createElement('button'),icon=toolIcon(tool.icon),label=document.createElement('span');button.type='button';button.title=tool.hint;
   label.textContent=tool.label;if(icon)button.append(icon);button.append(label);
   button.onclick=()=>{if(inside?.parts&&tool.fits(choice()!)){const chosen=choice()!;leave(false);tool.start(chosen);}};
-  tools.append(button);return {tool,button};
+  // A tool with entries offers them in its place.
+  const holder=tool.entries?document.createElement('span'):undefined;if(holder){holder.className='selection-bar-entries';tools.append(holder);}
+  tools.append(button);return {tool,button,holder};
  });
+ function entryButtons(tool:PartTool,chosen:PartChoice):HTMLButtonElement[]{
+  return tool.entries!(chosen).map(entry=>{
+   const button=document.createElement('button'),icon=toolIcon(tool.icon),label=document.createElement('span');button.type='button';button.title=entry.refused??entry.hint;
+   label.textContent=entry.label;if(icon)button.append(icon);button.append(label);if(entry.refused)button.dataset.refused='true';
+   button.onclick=()=>{
+    if(!inside?.parts)return;
+    if(entry.refused){inside.note=entry.refused;render();return;}
+    leave(false);entry.start();
+   };
+   return button;
+  });
+ }
  bar.addEventListener('keydown',event=>{
   if(event.key==='Escape'){event.preventDefault();event.stopPropagation();leave(true,true);return;}
   if(event.key==='Enter'||event.key===' '){event.stopPropagation();return;}
@@ -107,11 +127,15 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
  const choice=():PartChoice|undefined=>inside?.parts&&{parts:inside.parts,edges:[...inside.edges],faces:[...inside.faces]};
 
  function render(){
-  bar.hidden=!inside;options.changed?.();if(!inside){place();return;}
+  bar.hidden=!inside;options.changed?.();if(!inside){options.picked?.(undefined);place();return;}
   const chosen=choice(),some=!!chosen&&!!(chosen.edges.length+chosen.faces.length);
   bar.dataset.state=inside.parts?some?'chosen':'empty':inside.controller?'reading':'failed';
   text.textContent=inside.note||(some?describeChoice(chosen):t('Tap an edge or a face.'));
-  for(const {tool,button} of buttons)button.hidden=!some||!tool.fits(chosen);
+  for(const {tool,button,holder} of buttons){
+   const fits=some&&tool.fits(chosen);button.hidden=!fits||!!holder;
+   if(holder)holder.replaceChildren(...fits?entryButtons(tool,chosen):[]);
+  }
+  options.picked?.(some?chosen:undefined);
   inside.pick?.setPicked({edges:inside.edges,faces:inside.faces});
   place();
  }
@@ -190,7 +214,7 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
  function key(event:KeyboardEvent):boolean{
   const at=inside;if(!at?.parts||event.ctrlKey||event.metaKey||event.altKey)return false;
   if(event.key==='Tab')return cycleParts(event.shiftKey);
-  if(event.key==='Enter'){const first=buttons.find(({button})=>!button.hidden);if(first)first.button.focus();return true;}
+  if(event.key==='Enter'){const first=[...tools.querySelectorAll<HTMLButtonElement>('button')].find(button=>!button.hidden);if(first)first.focus();return true;}
   const step=event.key==='ArrowRight'||event.key==='ArrowDown'?1:event.key==='ArrowLeft'||event.key==='ArrowUp'?-1:0;
   if(!step)return false;
   const onEdges=event.key==='ArrowRight'||event.key==='ArrowLeft',all=onEdges?at.parts.edges.flatMap((edge,i)=>edge.reference?[i]:[]):at.parts.faces.map((_,i)=>i);

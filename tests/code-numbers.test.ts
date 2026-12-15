@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Numbers inside a script body (PLAN.md P13): the text range of each call and argument, the numbers that made a face, one
+// number changed with the text it expects, parameters, loops, comments, face names and features built on the body.
+import {beforeAll,describe,expect,it} from 'vitest';
+import {readFileSync} from 'node:fs';
+import {codeSourceMap,compileCode,createCadSession,createCommandRunner,editScriptNumber,scriptFace,scriptNumberMotion,scriptNumberReach,scriptNumbersOfBody,scriptNumbersOfFace,sourcePosition,staleExactFeatures} from '@brickwright/cad-core';
+import type {CadSession,CodeProgram,ExactCommandHost,MateFaceGeometry,ScriptNumber} from '@brickwright/cad-core';
+import {createExactBackend,exactKernelIdentity,runExactRequest,EXACT_LIMITS_DESKTOP} from '@brickwright/cad-exact';
+import type {ExactBackend} from '@brickwright/cad-exact';
+
+let exact:ExactBackend,host:ExactCommandHost;
+beforeAll(async()=>{exact=await createExactBackend();host={run:async request=>runExactRequest(exact,request,0,{limits:EXACT_LIMITS_DESKTOP})};},120_000);
+
+const PLATE=`param h: mm = 20;   // height
+// The plate.
+let plate = move([0, 0, h/2],
+                 box(40, 30, h));      // keep this comment
+let holes = move([-10,0,h/2], repeat(3,[10,0,0], cylinder( 2.5 , h*2)));
+return subtract(plate, holes);
+`;
+const program=(source:string,parameters:Record<string,string>={}):CodeProgram=>({version:2,language:'brickwright-cad-script',parameters,source});
+function plate(source=PLATE,parameters:Record<string,string>={}){
+ const session=createCadSession(undefined,{kernels:[exactKernelIdentity]}),id=session.addCode(program(source,parameters),'Plate');
+ return {session,id,runner:createCommandRunner(session,{exact:host})};
+}
+async function faces(session:CadSession,id:string):Promise<readonly MateFaceGeometry[]>{
+ const doc=session.state.document,root=doc.roots.find(root=>root===id||JSON.stringify(doc.nodes[root]).includes(id))!;
+ const result=await host.run({operation:'faces',document:doc,bodies:[root]});
+ if(result.operation!=='faces')throw new Error('faces');
+ return result.bodies[0].faces;
+}
+const byLabel=(numbers:readonly ScriptNumber[],label:string)=>{const found=numbers.find(number=>number.label===label);if(!found)throw new Error(`${label} not in ${numbers.map(n=>n.label)}`);return found;};
+const code=(session:CadSession,id:string)=>(session.state.document.nodes[id] as {program:CodeProgram}).program;
+
+describe('the text range of each call and argument',()=>{
+ it('gives every call its start and end and every argument where it is written',()=>{
+  const compiled=compileCode(program(PLATE)),map=codeSourceMap(compiled)!;
+  expect(map.calls.map(call=>call.name)).toEqual(['move','box','move','repeat','cylinder','subtract']);
+  for(const call of map.calls){
+   expect(PLATE.slice(call.at,call.at+call.name.length)).toBe(call.name);
+   expect(PLATE[map.end(call)-1]).toBe(')');
+   for(const scalar of [...call.scalars,...call.vector??[]])expect(PLATE.slice(scalar.at,scalar.at+scalar.text.length)).toBe(scalar.text);
+  }
+  const box=map.calls.find(call=>call.name==='box')!;
+  expect(PLATE.slice(box.at,map.end(box))).toBe('box(40, 30, h)');
+  expect(sourcePosition(PLATE,box.at)).toEqual({line:4,column:18});
+  expect(map.calls.find(call=>call.name==='cylinder')!.scalars.map(s=>s.text)).toEqual(['2.5','h*2']);
+  expect(map.declarations).toEqual([{kind:'param',name:'h',unit:'mm',at:0,value:{text:'20',at:14}}]);
+  // Each shape knows its call; the loop values are those around it.
+  expect(map.shape(compiled.shape)?.call.name).toBe('subtract');
+ });
+ it('does not change the names of faces, which ignore numbers',async()=>{
+  const {session,id,runner}=plate(),before=(await faces(session,id)).map(face=>face.name).sort();
+  await runner.runAsync(`script-number set "Plate" @${PLATE.indexOf('40')} 40 55`);
+  await runner.runAsync('script-number set "Plate" h 20 26');
+  expect((await faces(session,id)).map(face=>face.name).sort()).toEqual(before);
+ },120_000);
+});
+
+describe('the numbers that made a face',()=>{
+ it('lists the call that made it first, then the calls around it, with what each changes',async()=>{
+  const {session,id}=plate(),all=await faces(session,id),doc=session.state.document;
+  const side=all.find(face=>face.surface==='plane'&&face.normal[0]===1)!,numbers=scriptNumbersOfFace(doc,side.name);
+  expect(numbers.slice(0,3).map(n=>[n.label,n.value,n.target?.kind,n.target?.name])).toEqual([['Width',40,'literal',undefined],['Depth',30,'literal',undefined],['Height',20,'parameter','h']]);
+  expect(numbers.filter(n=>n.own).length).toBe(3);
+  // Position Z is h / 2: the parameter h, at half the rate.
+  const z=numbers.find(n=>n.label==='Position Z')!;
+  expect(z.target).toMatchObject({kind:'parameter',name:'h',slope:.5,value:20});
+  // The arrow for the width stands on this side and pulls outward; the face moves half as fast as the width grows.
+  const face=scriptFace(doc,side.name),motion=scriptNumberMotion(doc,face,byLabel(numbers,'Width'),side.point,side.normal)!;
+  expect(motion.direction.map(v=>Math.round(v))).toEqual([1,0,0]);expect(motion.perMm).toBeCloseTo(2,9);expect(motion.at[0]).toBeCloseTo(20,9);
+  // h moves the top: its box grows by h and moves up by h / 2, so the top moves 1 mm per mm.
+  const height=scriptNumberMotion(doc,face,byLabel(numbers,'Height'),side.point,side.normal)!;
+  expect(height.direction.map(v=>Math.round(v))).toEqual([0,0,1]);expect(height.perMm).toBeCloseTo(1,9);
+ },120_000);
+ it('calls the cutters holes and says how many copies a number changes',async()=>{
+  const {session,id}=plate(),doc=session.state.document,bore=(await faces(session,id)).find(face=>face.surface==='cylinder')!;
+  const numbers=scriptNumbersOfFace(doc,bore.name),radius=byLabel(numbers,'Hole Radius');
+  expect(radius.target).toMatchObject({kind:'literal',text:'2.5'});
+  expect(scriptNumberReach(doc,id,radius.target!)).toBe(3);
+  expect(scriptNumberReach(doc,id,byLabel(numbers,'Hole Height').target!)).toBe(4);
+  const motion=scriptNumberMotion(doc,scriptFace(doc,bore.name),radius,bore.point,bore.normal)!;
+  expect(motion.perMm).toBeCloseTo(1,9);
+  expect(Math.hypot(...motion.direction.slice(0,2))).toBeCloseTo(1,9);
+ },120_000);
+});
+
+describe('one number changed',()=>{
+ it('changes only the digits: comments, spaces and line breaks stay',()=>{
+  const {session,id,runner}=plate(),at=PLATE.indexOf('2.5');
+  const done=runner.run(`script-number set "Plate" @${at} 2.5 3.25`);
+  expect(code(session,id).source).toBe(PLATE.replace('cylinder( 2.5 ,','cylinder( 3.25 ,'));
+  expect(done.output).toContain('2.5 → 3.25');
+  expect(done.output).toContain('3 shapes changed');
+ });
+ it('refuses a change when the script reads otherwise at that place, and changes nothing',()=>{
+  const {session,runner}=plate(),revision=session.state.revision,at=PLATE.indexOf('2.5');
+  expect(()=>runner.run(`script-number set "Plate" @${at} 2.4 3`)).toThrow(/reads 2\.5 there now, not 2\.4/);
+  expect(()=>runner.run(`script-number set "Plate" @${PLATE.indexOf('The plate')} 2 3`)).toThrow(/no number/);
+  // A number in a comment is not one the script reads.
+  expect(()=>runner.run(`script-number set "Plate" @${PLATE.indexOf('// height')+3} 2 3`)).toThrow(/no number/);
+  expect(()=>runner.run(`script-number set "Plate" @${at} 2.5 -1`)).toThrow(/does not work with -1/);
+  expect(()=>runner.run(`script-number set "Plate" @${at} 2.5 2.5mm`)).toThrow(/plain number/);
+  expect(session.state.revision).toBe(revision);
+ });
+ it('changes a parameter where its value is set: the script, or the object’s own parameters',()=>{
+  const first=plate();
+  first.runner.run(`script-number set "Plate" h 20 24`);
+  expect(code(first.session,first.id).source).toBe(PLATE.replace('param h: mm = 20;','param h: mm = 24;'));
+  const own=plate(PLATE,{h:'18 mm'});
+  // Given at the script's own number, the object's value changes, since that is the one in use.
+  own.runner.run(`script-number set "Plate" @${PLATE.indexOf('20')} 20 22`);
+  expect(code(own.session,own.id)).toMatchObject({source:PLATE,parameters:{h:'22 mm'}});
+  expect(()=>own.runner.run('script-number set "Plate" h 20 23')).toThrow(/reads 22 mm there now/);
+  own.runner.run('script-number set "Plate" h 22 23');
+  expect(code(own.session,own.id).parameters).toEqual({h:'23 mm'});
+  const formula=plate(PLATE,{h:'10 mm * 2'}),doc=formula.session.state.document;
+  expect(scriptNumbersOfBody(doc,formula.id).find(n=>n.label==='Height')!.refused).toMatch(/formula 10 mm \* 2/);
+ });
+ it('refuses a parameter that a design parameter drives',()=>{
+  const {session,id,runner}=plate();
+  runner.run('param wall 21 mm');runner.run(`param drive "Plate" code:h wall`);
+  const numbers=scriptNumbersOfBody(session.state.document,id);
+  expect(numbers.find(n=>n.label==='Height')!.refused).toMatch(/driven by the design parameter/);
+  expect(()=>runner.run('script-number set "Plate" h 20 22')).toThrow(/driven/);
+ });
+ it('is one Undo step, and keeps a rounding on a picked edge attached',async()=>{
+  const {session,id,runner}=plate();
+  const edges=await runner.runAsync('edges "Plate"'),edge=/^\s*(\d+):.*line/m.exec(edges.output!)![1];
+  await runner.runAsync(`fillet 1 "Plate" edges ${edge}`);
+  const feature=session.state.document.roots[0],revision=session.state.revision,before=JSON.stringify(session.state.document.nodes[feature]);
+  expect(session.state.document.nodes[feature].kind).toBe('exact-feature');
+  const done=await runner.runAsync(`script-number set "Plate" @${PLATE.indexOf('40')} 40 50`);
+  expect(done.output).toMatch(/computed again/);
+  expect(session.state.revision).toBe(revision+1);
+  expect(staleExactFeatures(session.state.document)).toEqual([]);
+  const after=session.state.document.nodes[feature] as {edges:unknown;display:{positions:number[]}};
+  expect(JSON.stringify(after.edges)).toBe(JSON.stringify((JSON.parse(before) as {edges:unknown}).edges));
+  // The rounding moved out with the wider plate.
+  expect(Math.max(...after.display.positions.filter((_,i)=>i%3===0))).toBeCloseTo(25,6);
+  session.undo();
+  expect(code(session,id).source).toBe(PLATE);expect(JSON.stringify(session.state.document.nodes[feature])).toBe(before);
+ },180_000);
+});
+
+describe('loops and values worked out from others',()=>{
+ const LOOPS=`param pitch: mm = 8;
+const base = 3.2 mm;
+const top = base + pitch;
+let pegs = forRange(i, 0, 5, 1, move([4 + 8*i, 0, base], cylinder(1.5, 2)));
+let posts = forRange(j, 0, 2, 1, move([j*pitch, 20, 0], box(2, 2, top)));
+return union(pegs, posts);
+`;
+ it('maps a number added in a loop, refuses one worked out from the loop variable, and says how far a change reaches',()=>{
+  const {session,id}=plate(LOOPS),doc=session.state.document,numbers=scriptNumbersOfBody(doc,id);
+  const pegX=numbers.find(n=>n.argument.text==='4 + 8*i')!;
+  expect(pegX.target).toMatchObject({kind:'literal',text:'4',slope:1});
+  expect(scriptNumberReach(doc,id,pegX.target!)).toBe(6);
+  const postX=numbers.find(n=>n.argument.text==='j*pitch')!;
+  expect(postX.refused).toMatch(/loop’s “j”/);
+  // A constant that is one number: the constant changes, everywhere it is used.
+  const pegZ=numbers.find(n=>n.argument.text==='base')!;
+  expect(pegZ.target).toMatchObject({kind:'constant',name:'base',text:'3.2'});
+  expect(scriptNumberReach(doc,id,pegZ.target!)).toBe(9);
+  // A constant worked out from two names is refused with them.
+  expect(numbers.find(n=>n.argument.text==='top')!.refused).toMatch(/constant “top”: .*“pitch”, “base”/);
+ });
+ it('refuses several numbers that add up, and a value that is not in proportion',()=>{
+  const {session,id}=plate(`param d: mm = 4;
+return union(move([1 mm + 2 mm, 0, 0], box(d*d/(1 mm), 1, 1)), box(3, 3, 3));
+`),numbers=scriptNumbersOfBody(session.state.document,id);
+  expect(numbers.find(n=>n.argument.text==='1 mm + 2 mm')!.refused).toMatch(/Several numbers add up here \(1, 2\)/);
+  expect(numbers.find(n=>n.argument.text==='d*d/(1 mm)')!.refused).toMatch(/not in proportion/);
+ });
+});
+
+describe('the UNO R3 case base',()=>{
+ const source=readFileSync(new URL('../examples/uno-r3-lego-case/base.cadcode',import.meta.url),'utf8');
+ it('changes pin_bore when the wall’s pin hole is dragged: it is a parameter',async()=>{
+  const {session,id,runner}=plate(source),doc=session.state.document,all=await faces(session,id);
+  // The bore of a pin hole: a cylinder face whose own numbers start with the hole's diameter, pin_bore.
+  const bore=all.find(face=>face.surface==='cylinder'&&scriptNumbersOfFace(doc,face.name)[0]?.target?.name==='pin_bore')!;
+  expect(bore).toBeDefined();
+  const numbers=scriptNumbersOfFace(doc,bore.name),diameter=numbers[0];
+  expect(diameter).toMatchObject({label:'Hole Ø',value:2.55,target:{kind:'parameter',name:'pin_bore',via:'source',value:5.1,slope:.5}});
+  expect(scriptNumberReach(doc,id,diameter.target!)).toBe(51);
+  const motion=scriptNumberMotion(doc,scriptFace(doc,bore.name),diameter,bore.point,bore.normal)!;
+  expect(motion.perMm).toBeCloseTo(2,6);
+  const done=await runner.runAsync(`script-number set "Plate" ${diameter.target!.site} 5.1 5.15`);
+  expect(done.output).toContain('pin_bore');
+  expect(code(session,id).source).toBe(source.replace('param pin_bore: mm = 5.1;','param pin_bore: mm = 5.15;'));
+  // Outside the range the script asserts, it does not build, and nothing changes.
+  expect(()=>editScriptNumber(session.state.document,id,{site:diameter.target!.site,expected:'5.15',value:'5.4'})).toThrow(/Outside the checked range/);
+ },180_000);
+});

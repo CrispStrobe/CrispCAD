@@ -120,6 +120,18 @@ or evaluated OpenSCAD/JSCAD snapshots. `extrude(height, [[x,y], ...])` builds a
 simple planar polygon, with 3–256 points. See [converter coverage](CODE-CONVERTERS.md)
 for exact limits, parameter semantics, provenance and the VPS ingestion interface.
 
+## Numbers changed from the view
+
+A face of a code object offers the numbers that made it in the selection bar (second tap on the body): "Height 20",
+"Hole Ø 5.1". The arrow changes one; Apply is one Undo step. A number written in the call changes there; a value worked out
+from one parameter or constant (`pin_bore/2`, `wall_top/2`) changes that parameter or constant, a parameter where its value
+is set (the object's own parameters, else the `param` line); a number added to a computed value (`floor_z + 10 mm`) changes
+itself. What cannot be mapped is offered with the reason instead. Only the digits change, so comments and formatting
+stay. The parser keeps the text range of each call and argument (`codeSourceMap`), and the compiler which call and loop
+pass made each shape, so a face's name (which ignores numbers) leads back to its call. The same by command
+(`script-number`, see the [terminal guide](TERMINAL-WORKSPACE.md#numbers-inside-a-script-body)), over MCP
+(`cad_script_number`) and in the CLI. Structural edits (new calls, moving code) stay in the code workspace.
+
 ## Blocks and pseudocode
 
 [Block modelling](CAD-BLOCKS.md) compiles nesting block programs into

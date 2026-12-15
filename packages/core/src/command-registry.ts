@@ -19,6 +19,7 @@ import {parseRemoveFeature,removeExactFeatureWithKernel} from './exact-feature-r
 import {EXACT_FEATURE_COMMANDS,formatExactResult,parseExactCommand,parseExactFeatureCommand,parseImportCommand,parseRecomputeCommand,recomputeExactFeatures,runExactFeatureCommand,runStepImport,runIgesImport} from './exact-commands.js';
 import {parseSheetCommand,runSheetCommand} from './sheet-metal-commands.js';
 import {parseFaceSketchCommand,runFaceSketchCommand} from './face-sketch-commands.js';
+import {parseScriptNumberCommand,runScriptNumberCommand,runScriptNumberCommandSync} from './code-number-commands.js';
 import {parseSurfaceCommand,runSurfaceCommand} from './surface-commands.js';
 import type {ExactCommandFile,ExactCommandHost,ExactKernelReport} from './exact-commands.js';
 import {fastenerTable,parseFastenCommand,parseHoleCommand,parsePartCommand} from './fastening-commands.js';
@@ -131,6 +132,7 @@ const drafting:readonly Draft[]=[
  {name:'surface',aliases:[],description:'Surfaces: make a sheet through points, between or along curves or edges, or filling a loop; thicken it, join sheets into a closed body, close flat openings, or cut a solid with a sheet',usage:'surface grid "x,y,z …; …" | surface cloud "x,y,z …" [--controls <n>] [--smoothing <0…1>] [--tolerance <mm>] | surface between --line|--spline|--arc "x,y,z …" ×2 | surface between "body" edges <a> <b> | surface along <curve>|"body" edges <n> … --direction X,Y,Z --distance <mm> | surface fill <curve> …|"body" edges <n> … | surface thicken <mm> ["sheet"] [--both] | surface join "sheet" "sheet" … [--close] [--gap <mm>] | surface close ["sheet"] | surface cut ["body"] --with "sheet" [--keep above|below|both] | surface edit <name> --thickness|--both|--gap|--keep|--distance|--direction|--tolerance <value> | surface list',category:'feature',editsModel:true,arguments:[arg('action','keyword',{values:['grid','cloud','between','along','fill','thicken','join','close','cut','edit','list']}),arg('options','keyword',{optional:true,repeated:true})],headless:true,kernel:'exact'},
  {name:'recompute',aliases:[],description:'Recompute out-of-date exact fillets, chamfers, shells and drafts with the B-rep kernel',usage:'recompute exact [all|"name"|id ...]',category:'feature',editsModel:true,arguments:[arg('mode','keyword',{values:['exact']}),arg('targets','bodies',{optional:true,repeated:true})],headless:true,kernel:'exact'},
  {name:'remove-feature',aliases:[],description:'Remove an exact fillet, chamfer, shell or draft; the body under it takes its place',usage:'remove-feature ["name"|id]',category:'feature',editsModel:true,arguments:[arg('feature','keyword',{optional:true})],headless:true,kernel:'exact'},
+ {name:'script-number',aliases:['code-number'],description:'Read and change the numbers inside a script body: list those of the script or of one face (with what each changes, or why it cannot be changed), and set one, naming the number expected there; a parameter\'s value changes the parameter. Comments and formatting stay; one Undo step',usage:'script-number list ["body"|id] [--face <face>]; script-number set ["body"|id] <@offset|parameter> <old> <new> [--face <face>]',category:'edit',editsModel:true,arguments:[arg('action','keyword',{values:['list','set']}),arg('options','keyword',{optional:true,repeated:true})],headless:true},
  {name:'upgrade-lofts',aliases:[],description:'Rebuild triangulated lofts (CAD Script revision 1) as ruled surfaces in one Undo step',usage:'upgrade-lofts [all|"name"|id ...]',category:'edit',editsModel:true,arguments:[arg('targets','bodies',{optional:true,repeated:true})],headless:true},
  {name:'hole',aliases:[],description:'Add a standard hole: ISO 273 clearance, tapped, counterbore, countersink or heat-set insert pocket',usage:'hole <clearance|tapped|counterbore|countersink|heat-set> <M2…M20> [close|normal|loose] [<depth>|through <thickness>] [at X,Y,Z] [axis X,Y,Z] [in "body"|id]',category:'feature',editsModel:true,arguments:[arg('type','keyword',{values:['clearance','tapped','counterbore','countersink','heat-set']}),arg('thread','keyword',{values:['M2','M2.5','M3','M4','M5','M6','M8','M10','M12','M16','M20']}),arg('options','keyword',{optional:true,repeated:true})],headless:true},
  {name:'fasten',aliases:[],description:'Place ISO fasteners in standard holes: the screw, washers and nut each hole needs',usage:'fasten [hole|body|M3 ...] [socket-head|button-head|countersunk|hex-bolt|heat-set-insert] [screw|bolt] [length <mm>] [envelope|threaded]',category:'feature',editsModel:true,arguments:[arg('targets','bodies',{optional:true,repeated:true})],headless:true},
@@ -208,6 +210,7 @@ const palette:readonly PaletteDraft[]=[
  {command:'bevel-edges',label:'Bevel edges',alias:'chamfer exact B-rep',requires:'canWrapBody'},
  {command:'tilt-faces',label:'Tilt faces',alias:'draft mould taper exact B-rep',requires:'canWrapBody'},
  {command:'sketch-on-face',label:'Sketch on a face',alias:'sketch here pocket boss extrude cut workplane face',requires:'canWrapBody'},
+ {command:'script-number',label:'Change a number in the script',alias:'code script CAD Script number literal parameter drag face',requires:'canWrapBody'},
  {command:'hollow-body',label:'Hollow',alias:'shell wall exact B-rep',requires:'canWrapBody'},
  {command:'sheet-plate',label:'Sheet',alias:'sheet metal plate thickness'},
  {command:'flange',label:'Flange',alias:'sheet metal bend edge wall',requires:'canWrapBody'},
@@ -535,6 +538,11 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
    const done=await runFaceSketchCommand(session,options.exact,parseFaceSketchCommand(session,tail),{signal:options.signal,record});
    return {command:spec.name,invocation:done.invocation,output:done.output,edited:session.state.revision!==before,...(done.kernel?{kernel:done.kernel}:{})};
   }
+  if(spec.name==='script-number'){
+   const before=session.state.revision,record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;
+   const done=await runScriptNumberCommand(session,options.exact,parseScriptNumberCommand(session,tail),{signal:options.signal,record});
+   return {command:spec.name,invocation:done.invocation,output:done.output,edited:session.state.revision!==before,...(done.kernel?{kernel:done.kernel}:{})};
+  }
   if(spec.name==='surface'){
    const before=session.state.revision,record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;
    const done=await runSurfaceCommand(session,options.exact,parseSurfaceCommand(session,tail),{signal:options.signal,record});
@@ -711,6 +719,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
    const output=options.journal&&command.edits?options.journal.withInvocation(command.invocation,()=>command.run(session) as string):command.run(session) as string;
    return done(command.invocation,output);
   }
+  if(name==='script-number'){const command=parseScriptNumberCommand(session,tail),result=runScriptNumberCommandSync(session,command,options.journal?{record:<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit)}:{});return done(command.invocation,result.output);}
   if(name==='upgrade-lofts'){const command=parseUpgradeLofts(session,tail),output=options.journal?options.journal.withInvocation(command.invocation,()=>command.run()):command.run();return done(command.invocation,output);}
   if(name==='journal'){
    if(!options.journal)throw new Error(t('No command journal is attached.'));

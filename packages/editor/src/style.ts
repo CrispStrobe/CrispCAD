@@ -169,7 +169,7 @@ export const editorStyle = `
 .selection-bar[data-side=docked]{left:50%;bottom:6px;transform:translateX(-50%)}.viewport[data-selection-bar=docked]>.plane-bar{visibility:hidden}
 .selection-bar[hidden],.selection-bar button[hidden]{display:none}
 .selection-bar p{margin:0;font-size:13px;min-width:0;max-width:36ch}
-.selection-bar-tools{display:flex;gap:6px}.selection-bar-tools:not(:has(button:not([hidden]))){display:none}
+.selection-bar-tools{display:flex;gap:6px}.selection-bar-tools:not(:has(button:not([hidden]))){display:none}.selection-bar-entries{display:contents}.selection-bar-tools button[data-refused]{opacity:.6;border-style:dashed}
 .selection-bar button{display:flex;align-items:center;gap:7px;min-height:44px;padding:6px 12px;font-size:13px;white-space:nowrap;border-radius:8px}
 .selection-bar button .tool-icon{width:20px;height:20px;flex:none}
 .selection-bar .selection-bar-close{justify-content:center;width:44px;padding:0;font-size:20px;border-color:transparent;background:transparent}

@@ -86,6 +86,17 @@ X and Y are drawn over the model; the shape (rectangle, circle, outline, or a DX
 the face's corners, the middles of its edges, its middle, 0, 0 and its edges, in that order, and a label says what was met
 ("middle of the edge"); a switch in the panel turns snapping off. A cut that splits the body says so in the tool.
 
+**Number in the script** (P13, done 2026-12-15). A face of a script body offers in the bar the numbers that made it, at
+most two: those of the call that made the face first, and of those the one that moves the face along its normal ("Height 20"
+on a top, "Hole Ø 5.1" on a bore), else a position of a call around it. The arrow changes that number; the panel names the
+call and line, says what changes (the number, a parameter of the script or of the body, a constant) and, in a loop or a
+repeated shape, "It changes all 6". The list *Number* switches to another number of the face; one that cannot be changed is
+listed with the reason (worked out from a loop variable or from several names, a formula, a parameter a design parameter
+drives), and in the bar a tap on it says why. *Show in the script* opens the code workspace with the call marked; with the
+workspace open on the body, a tap on a face marks its call there. The preview shows the changed copies of boxes, cylinders,
+cones, spheres and extrusions; the exact result is the script built again. Only the digits change: comments and formatting
+stay, the face names ignore numbers, so picked edges and features built on the body stay attached. Command `script-number`.
+
 **Sheet metal.** *Sheet* on a closed sketch asks for material and thickness; the inner radius and K-factor follow.
 *Flange* on an edge: one arrow for the length, one arc for the angle; the outside size of the plate stays (under More: the bend
 starts at the edge and the plate grows). *Bend* on a line across the plate. The flat

@@ -306,6 +306,27 @@ face-sketch frame Block --face top                          # where 0, 0 lies an
 ```
 
 A face that is gone after a change is named, with "Choose another face"; `face-sketch edit … --face` chooses one.
+
+### Numbers inside a script body
+
+`script-number` (alias `code-number`, PLAN.md P13) reads and changes the numbers of a CAD Script body. `list` names each
+number with what a change of it changes: the number itself, a parameter (where its value is set: the object's own
+parameters, else the script's `param` line) or a constant, and how many shapes it reaches; or why it cannot be changed.
+`--face` lists the numbers that made one face (its own call first, then the calls around it). `set` changes one number:
+`<site>` is `@<offset>` from the list or a parameter's name, `<old>` the number as listed there. When the script reads
+otherwise there now, nothing changes. Only the digits change, so comments, formatting, face names, picked edges and
+features built on the body stay; with the exact kernel those features are computed again in the same Undo step.
+
+```text
+script-number list Plate                                    # every number, call by call
+script-number list --face <face name>                      # the numbers that made one face
+script-number set Plate @63 40 55                           # box(40, …) becomes box(55, …)
+script-number set Plate h 20 25                             # the parameter h, where its value is set
+```
+
+Refused, with the reason: a value worked out from a loop variable (`j*pitch`), from several names, or from several numbers
+that add up; a value that is not in proportion to its parameter; a formula as a parameter's value; a parameter that a
+design parameter drives. A number added to a computed value (`floor_z + 10 mm`) is the one changed.
 ### Surfaces
 
 ```text

@@ -31,6 +31,22 @@ export const CODE_LIMITS=Object.freeze({sourceBytes:32768,tokens:8192,statements
 interface Token {text:string;at:number}
 interface Scalar {text:string;at:number}
 type ShapeAst={kind:'reference';name:string;at:number}|{kind:'call';name:string;at:number;scalars:Scalar[];vector?:Scalar[];message?:CodeTextAst;points?:Scalar[][];faces?:Scalar[][];sections?:Scalar[][][];pairing?:LoftPairing;profile?:ProfileAst;variable?:string;shapes:ShapeAst[]};
+/** A call of the script as the parser read it: `at` is where its name starts; each argument has its text and where it starts. */
+export type CodeCallAst=Extract<ShapeAst,{kind:'call'}>;
+/** Where the source says what (PLAN.md P13): each call with its arguments, each `param` and `const`, and which call made a shape. */
+export interface CodeSourceMap {
+ /** Every call in the order the parser met it (shape calls; profiles are inside theirs). */
+ readonly calls:readonly CodeCallAst[];
+ readonly declarations:readonly CodeDeclaration[];
+ /** Where a call ends: just after its closing parenthesis. */
+ end(call:CodeCallAst):number;
+ /** The call that made a shape of the compiled tree, the loop values around it and the `let` it stands in. */
+ shape(shape:CodeShape):{readonly call:CodeCallAst;readonly bindings:ReadonlyMap<string,Quantity>;readonly within:string}|undefined;
+}
+export interface CodeDeclaration {readonly kind:'param'|'const';readonly name:string;readonly unit?:ParameterUnit;/** Where the statement starts. */readonly at:number;readonly value:{readonly text:string;readonly at:number}}
+const callEnds=new WeakMap<object,number>(),shapeSources=new WeakMap<CodeShape,{call:CodeCallAst;bindings:ReadonlyMap<string,Quantity>;within:string}>(),sourceMaps=new WeakMap<CompiledCode,CodeSourceMap>();
+/** The calls, declarations and shape sources of a result of compileCode, or undefined for one made otherwise. */
+export const codeSourceMap=(compiled:CompiledCode):CodeSourceMap|undefined=>sourceMaps.get(compiled);
 const safeName=(name:string)=>/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name)&&!['constructor','prototype','__proto__'].includes(name);
 const object=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value)&&[Object.prototype,null].includes(Object.getPrototypeOf(value));
 /** Which call of the script made a shape: the call's place in the source, and the loop iterations around
@@ -69,6 +85,7 @@ function compileCodeInner(program:CodeProgram):CompiledCode {
   const text=/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|^[A-Za-z][A-Za-z0-9_]*|^(?:==|!=|<=|>=|&&|\|\|)|^[=;:,()[\]{}+*/%!?<>|-]/.exec(source.slice(at))?.[0];
   if(!text)fail(t('Unsupported token; use CAD expressions and modeling functions'),at);tokens.push({text:text!,at});at+=text!.length;if(tokens.length>CODE_LIMITS.tokens)limited(t('Too many source tokens'),at);
  }
+ const calls:CodeCallAst[]=[],declarations:CodeDeclaration[]=[];
  let cursor=0,usesLoft=false,usesSmoothLoft=false,usesLoftPairing=false;const peek=()=>tokens[cursor]?.text,offset=()=>tokens[cursor]?.at??source.length;
  const take=()=>{const token=tokens[cursor++];if(!token)fail(t('Unexpected end of source'),source.length);return token;};
  const expect=(value:string)=>{if(peek()!==value)fail(t`Expected “${value}”`,offset());return take();};
@@ -76,7 +93,7 @@ function compileCodeInner(program:CodeProgram):CompiledCode {
  function scalar(stops:string[]):Scalar {const start=offset(),values:string[]=[];let depth=0;while(cursor<tokens.length){const next=peek()!;if(depth===0&&stops.includes(next))break;if(next==='(')depth++;if(next===')'){if(depth===0)break;depth--;}values.push(take().text);if(depth>32)limited(t('Expression nesting exceeds 32'),start);}if(!values.length||depth!==0)fail(t('Expected a complete dimensional expression'),start);return {text:source.slice(start,(tokens[cursor]?.at??source.length)).trim(),at:start};}
  function vector():Scalar[]{expect('[');const result=[scalar([',']),...(expect(','),[scalar([','])]),...(expect(','),[scalar([']'])])];expect(']');return result;}
  function shape(depth=0):ShapeAst {if(depth>CODE_LIMITS.depth)limited(t('Shape nesting exceeds 32'),offset());const token=take();if(!safeName(token.text))fail(t('Expected a shape function or named shape'),token.at);if(peek()!=='(')return {kind:'reference',name:token.text,at:token.at};expect('(');
-  const call:Extract<ShapeAst,{kind:'call'}>={kind:'call',name:token.text,at:token.at,scalars:[],shapes:[]};
+  const call:Extract<ShapeAst,{kind:'call'}>={kind:'call',name:token.text,at:token.at,scalars:[],shapes:[]};calls.push(call);
   if(call.name==='empty'){}
   else if(call.name==='assertShape'){call.scalars.push(scalar([',']));expect(',');call.shapes.push(shape(depth+1));}
   else if(call.name==='assertCode'){call.scalars.push(scalar([',']));expect(',');if(peek()?.startsWith('"')||peek()==='formatText'||peek()==='formatSCAD'){call.message=parseCodeText({peek,take,expect,scalar,fail,limited});expect(',');}call.shapes.push(shape(depth+1));}
@@ -104,12 +121,12 @@ function compileCodeInner(program:CodeProgram):CompiledCode {
   else if(call.name==='repeat'){call.scalars.push(scalar([',']));expect(',');call.vector=vector();expect(',');call.shapes.push(shape(depth+1));}
   else if(['union','subtract','intersect','hull','minkowski'].includes(call.name)){while(peek()!==')'){call.shapes.push(shape(depth+1));if(call.shapes.length>64)limited(t('At most 64 boolean operands'),call.at);if(peek()!==',')break;expect(',');}}
   else fail(t`Unknown modeling function “${call.name}”`,call.at);
-  expect(')');return call;
+  callEnds.set(call,expect(')').at+1);return call;
  }
  const parameters:Record<string,NamedParameter>=Object.create(null),constants:Record<string,{expression:string;unit?:ParameterUnit}>=Object.create(null),parameterOffsets=new Map<string,number>(),definitions=new Map<string,ShapeAst>();let output:ShapeAst|undefined,statements=0;
  while(cursor<tokens.length){if(++statements>CODE_LIMITS.statements)limited(t('Too many statements'),offset());const statement=take();
   if(output)fail(t('Return must be the final statement'),statement.at);
-  if(statement.text==='param'||statement.text==='const'){const id=name();if(Object.hasOwn(parameters,id)||Object.hasOwn(constants,id)||definitions.has(id))fail(t`Duplicate name “${id}”`,statement.at);let unit:ParameterUnit|undefined;if(statement.text==='param'||peek()===':'){expect(':');const token=take();if(!['mm','deg','scalar'].includes(token.text))fail(t('Parameter unit must be mm, deg or scalar'),token.at);unit=token.text as ParameterUnit;}expect('=');const value=scalar([';']);if(statement.text==='param')parameters[id]={unit:unit!,expression:value.text};else constants[id]={unit,expression:value.text};if(Object.keys(parameters).length>64)limited(t('at most 64 named parameters are supported'),statement.at);parameterOffsets.set(id,value.at);}
+  if(statement.text==='param'||statement.text==='const'){const id=name();if(Object.hasOwn(parameters,id)||Object.hasOwn(constants,id)||definitions.has(id))fail(t`Duplicate name “${id}”`,statement.at);let unit:ParameterUnit|undefined;if(statement.text==='param'||peek()===':'){expect(':');const token=take();if(!['mm','deg','scalar'].includes(token.text))fail(t('Parameter unit must be mm, deg or scalar'),token.at);unit=token.text as ParameterUnit;}expect('=');const value=scalar([';']);if(statement.text==='param')parameters[id]={unit:unit!,expression:value.text};else constants[id]={unit,expression:value.text};if(Object.keys(parameters).length>64)limited(t('at most 64 named parameters are supported'),statement.at);parameterOffsets.set(id,value.at);declarations.push({kind:statement.text as 'param'|'const',name:id,...(unit?{unit}:{}),at:statement.at,value:{text:value.text,at:value.at}});}
   else if(statement.text==='let'){const id=name();if(definitions.has(id)||Object.hasOwn(parameters,id)||Object.hasOwn(constants,id))fail(t`Duplicate name “${id}”`,statement.at);expect('=');definitions.set(id,shape());}
   else if(statement.text==='return')output=shape();else fail(t('Expected param, const, let or return'),statement.at);
   expect(';');
@@ -135,7 +152,7 @@ function compileCodeInner(program:CodeProgram):CompiledCode {
  const builtByScope=new WeakMap<Map<string,Quantity>,Map<string,CodeShape>>(),visiting=new Set<string>();
  function resolve(ast:ShapeAst,depth=0):CodeShape{
   const shape=resolveShape(ast,depth);
-  if(ast.kind==='call'&&ast.name!=='forRange'&&ast.name!=='forValues'&&!shapeOperations.has(shape)){shapeOperations.set(shape,ast.at+loopPath);const where=defined,passes=loopPasses;shapeCalls.set(shape,whole=>`${where}=${whole?callText(ast,ast.name==='hull'):ast.name}${passes}`);}
+  if(ast.kind==='call'&&ast.name!=='forRange'&&ast.name!=='forValues'&&!shapeOperations.has(shape)){shapeOperations.set(shape,ast.at+loopPath);shapeSources.set(shape,{call:ast,bindings:loopBindings,within:defined});const where=defined,passes=loopPasses;shapeCalls.set(shape,whole=>`${where}=${whole?callText(ast,ast.name==='hull'):ast.name}${passes}`);}
   return shape;
  }
  function resolveShape(ast:ShapeAst,depth=0):CodeShape {if(++evaluationSteps>16384)throw new CadCodeError(t('Code evaluation budget exceeded'),ast.at,source,'resource-limit');if(depth>32)limited(t('Dependency depth exceeds 32'),ast.at);if(ast.kind==='reference'){let built=builtByScope.get(loopBindings);if(!built){built=new Map();builtByScope.set(loopBindings,built);}if(built.has(ast.name))return built.get(ast.name)!;if(visiting.has(ast.name))fail(t`Shape dependency cycle at “${ast.name}”`,ast.at);const definition=definitions.get(ast.name);if(!definition)fail(t`Unknown shape “${ast.name}”`,ast.at);visiting.add(ast.name);const outside=defined;defined=ast.name;const result=resolve(definition!,depth+1);defined=outside;visiting.delete(ast.name);built.set(ast.name,result);return result;}
@@ -201,6 +218,7 @@ function compileCodeInner(program:CodeProgram):CompiledCode {
  function budget(s:CodeShape,multiplier=1,depth=0){if(depth>32)limited(t('Expanded dependency depth exceeds 32'));expandedNodes+=multiplier;if(expandedNodes>CODE_LIMITS.expandedNodes)limited(t`Expanded shape budget exceeds ${CODE_LIMITS.expandedNodes} nodes`);if(s.kind==='empty')return;if(s.kind==='box')estimatedFaces+=12*multiplier;else if((s.kind==='cylinder'||s.kind==='frustum'))estimatedFaces+=4*s.segments*multiplier;else if(s.kind==='sphere')estimatedFaces+=.5*(Math.ceil(s.segments/4)*4)**2*multiplier;else if(s.kind==='polyhedron')estimatedFaces+=s.faces.reduce((sum,face)=>sum+face.length-2,0)*multiplier;else if(s.kind==='extrude')estimatedFaces+=4*s.points.length*multiplier;else if(s.kind==='profile-extrude'||s.kind==='revolve'){const size=profileSize(s.profile);expandedNodes+=size.nodes*multiplier;if(expandedNodes>CODE_LIMITS.expandedNodes)limited(t`Expanded shape budget exceeds ${CODE_LIMITS.expandedNodes} nodes`);estimatedFaces+=2*size.vertices*(s.kind==='revolve'?s.segments+1:s.steps+1)*multiplier;}else if('shapes' in s)s.shapes.forEach(child=>budget(child,multiplier,depth+1));else budget(s.shape,multiplier*(s.kind==='repeat'?s.count:1),depth+1);if(estimatedFaces>CODE_LIMITS.estimatedFaces)limited(t('Estimated mesh budget exceeds 200000 faces'));}
  try{budget(result);}catch(error){if(!(error instanceof CadCodeError)||error.code!=='resource-limit'||!error.detail.includes(String(CODE_LIMITS.expandedNodes)))throw error;
   const normalize=(s:CodeShape):CodeShape=>{if('shapes'in s){let children=s.shapes.map(normalize);if(s.kind==='intersect'&&children.some(c=>c.kind==='empty')||s.kind==='subtract'&&children[0]?.kind==='empty'||s.kind==='minkowski'&&children.some(c=>c.kind==='empty'))return {kind:'empty'};children=children.filter(c=>c.kind!=='empty');if(s.kind==='union')children=children.flatMap(c=>c.kind==='union'?c.shapes:[c]);return !children.length?{kind:'empty'}:children.length===1&&s.kind!=='hull'?children[0]:{...s,shapes:children};}if('profile'in s)return {...s,profile:normalizeCodeProfile(s.profile)};if('shape'in s){const child=normalize(s.shape);if(child.kind==='empty')return child;if((s.kind==='move'||s.kind==='rotate'||s.kind==='scale')&&s.vector.every(v=>v===(s.kind==='scale'?1:0)))return child;return {...s,shape:child};}return s;};result=normalize(result);expandedNodes=estimatedFaces=0;budget(result);
- }return {shape:result,parameters,values:Object.fromEntries(Object.keys(parameters).map(key=>[key,values![key]])),expandedNodes,estimatedFaces,usesLoft,usesSmoothLoft,usesLoftPairing};
+ }const compiled:CompiledCode={shape:result,parameters,values:Object.fromEntries(Object.keys(parameters).map(key=>[key,values![key]])),expandedNodes,estimatedFaces,usesLoft,usesSmoothLoft,usesLoftPairing};
+ sourceMaps.set(compiled,{calls,declarations,end:call=>callEnds.get(call)??call.at,shape:shape=>shapeSources.get(shape)});return compiled;
 }
 export const defaultCodeProgram=():CodeProgram=>({version:1,language:'brickwright-cad-script',parameters:{},source:`// A dimensioned plate with three bores. Coordinates are millimetres.\nparam width: mm = 60;\nparam depth: mm = 30;\nparam thickness: mm = 5;\nparam bore: mm = 3;\nlet plate = move([0, 0, thickness / 2], box(width, depth, thickness));\nlet holes = move([-20, 0, thickness / 2], repeat(3, [20, 0, 0], cylinder(bore, thickness * 2)));\nreturn subtract(plate, holes);\n`});
