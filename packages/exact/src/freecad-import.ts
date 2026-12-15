@@ -160,6 +160,10 @@ interface Replay {
  current?:string;
  /** Unbound expressions met: FreeCAD expressions kept as values. */
  unbound:string[];
+ /** The end faces of replayed extrusions whose place depends on parameters: the feature (FreeCAD name), the
+  * face's normal, its coordinate along it now, and that coordinate as a parameter expression (mm). A sketch
+  * attached to such a face moves with it. */
+ ends?:{feature:string;normal:Vec3;value:number;expression:string}[];
 }
 
 export interface FreecadImportOptions {limits?:FreecadLimits;progress?:(progress:ExactProgress)=>void}
@@ -330,7 +334,7 @@ function replayBody(k:BrepKernel,body:FreecadBody,name:string,color:string,hooks
   if(typeof solid==='string')return false;
   const id=newId();
   // Earlier replayed nodes are no longer used; the body continues from FreeCAD's shape.
-  state.nodes={};state.sketches={};state.bindings=[];state.features=[];
+  state.nodes={};state.sketches={};state.bindings=[];state.features=[];state.ends=[];
   state.nodes[id]={id,name:`${step.object.label}`,color,transform:identityTransform(),kind:'exact-body',bodyVersion:1,...storedBody(k,solid,step.object.label)} as SolidNode;
   state.current=id;
   return true;
@@ -429,6 +433,10 @@ function tryExtrusion(k:ExactKernel,step:Extract<FreecadStep,{kind:'pad'|'pocket
  if(!candidates.length)return {ok:false,reason:t`CrispCAD does not replay a ${step.kind} of type ${step.type} (up to a face or shape)`};
  const normal=rotateVector(step.plane.rotation,[0,0,1]);
  const unbound=[step.length,step.length2].filter(s=>s.unbound).map(s=>s.unbound!);
+ // A sketch on the end face of an earlier pad or pocket whose length is a parameter follows that face, as in FreeCAD.
+ const dot=(a:readonly number[],b:readonly number[])=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+ const planeAt=dot(normal,step.plane.position);
+ const follows=step.attachedTo?(state.ends??[]).find(end=>end.feature===step.attachedTo&&Math.abs(Math.abs(dot(end.normal,normal))-1)<1e-9&&Math.abs(dot(end.normal,step.plane.position)-end.value)<1e-6*Math.max(1,Math.abs(end.value))):undefined;
  let last:Attempt|undefined;
  for(const candidate of candidates){
   const from=linValue(candidate.from),distance=linValue(candidate.to)-from;
@@ -443,7 +451,13 @@ function tryExtrusion(k:ExactKernel,step:Extract<FreecadStep,{kind:'pad'|'pocket
    const sketchId=newId(),extrusionId=newId();
    sketches[sketchId]={version:1,id:sketchId,name:(step.sketch?.label??t('Sketch'))+(islands.length>1?` ${i+1}`:''),plane:'XY',profile:sketchProfile(island)};
    nodes[extrusionId]={id:extrusionId,name:step.object.label+(islands.length>1?` ${i+1}`:''),color,transform:{...transform,position:[...position] as Vec3},kind:'extrusion',featureVersion:1,sketchId,distance:(distanceExpression??distance) as FeatureScalar,symmetric:false} as SolidNode;
-   if(fromExpression)(['positionX','positionY','positionZ'] as const).forEach((property,a)=>{if(Math.abs(normal[a])>1e-12)bindings.push({nodeId:extrusionId,property,expression:`${fmt(step.plane.position[a])} mm + ${fmt(normal[a])} * (${fromExpression})`});});
+   if(fromExpression||follows)(['positionX','positionY','positionZ'] as const).forEach((property,a)=>{
+    const terms=[`${fmt(step.plane.position[a])} mm`];
+    if(fromExpression&&Math.abs(normal[a])>1e-12)terms.push(`${fmt(normal[a])} * (${fromExpression})`);
+    else if(Math.abs(normal[a]*from)>1e-12)terms.push(`${fmt(normal[a]*from)} mm`);
+    if(follows&&Math.abs(follows.normal[a])>1e-12)terms.push(`${fmt(follows.normal[a])} * ((${follows.expression}) - ${fmt(follows.value)} mm)`);
+    if(terms.length>1)bindings.push({nodeId:extrusionId,property,expression:terms.join(' + ')});
+   });
    tools.push(extrusionId);
   });
   let current=tools[0];
@@ -452,7 +466,15 @@ function tryExtrusion(k:ExactKernel,step:Extract<FreecadStep,{kind:'pad'|'pocket
    nodes[booleanId]={id:booleanId,name:step.object.label,color,transform:identityTransform(),kind:'boolean',operation:step.kind==='pad'||!state.current?'union':'subtract',inputs:state.current?[state.current,...tools]:tools} as SolidNode;
    current=booleanId;
   }
-  const next:Replay={...state,nodes,sketches:{...state.sketches,...sketches},bindings:[...state.bindings,...bindings],current,unbound:[...state.unbound,...unbound]};
+  // This step's end faces, for sketches attached to them later: where the plane and the lengths are parameters.
+  const planeExpression=follows?`(${follows.expression})${dot(follows.normal,normal)<0?' * -1':''}`:undefined;
+  const ends=[...(state.ends??[])];
+  for(const at of [candidate.from,candidate.to]){
+   const e=linExpression(at);
+   if(!e&&!planeExpression)continue;
+   ends.push({feature:step.object.name,normal,value:planeAt+linValue(at),expression:`${planeExpression??`${fmt(planeAt)} mm`} + ${e??`${fmt(linValue(at))} mm`}`});
+  }
+  const next:Replay={...state,nodes,sketches:{...state.sketches,...sketches},bindings:[...state.bindings,...bindings],current,unbound:[...state.unbound,...unbound],ends};
   try{
    const before={nodes:state.nodes,sketches:state.sketches,bindings:state.bindings,current:state.current};
    Object.assign(state,{nodes:next.nodes,sketches:next.sketches,bindings:next.bindings,current:next.current});

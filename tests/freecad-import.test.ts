@@ -87,10 +87,18 @@ describe.each(VERSIONS)('FreeCAD %s',version=>{
   const body=json.objects.find(o=>o.type==='PartDesign::Body')!;
   const before=measured(doc).get('Bracket')!.volume;
   expect(rel(before,body.shape!.volume!)).toBeLessThan(1e-9);
-  // Height 12 instead of 10: the bracket grows by its outline's area × 2.
+  // The pocket's sketch lies on the pad's top face: it follows the height, as in FreeCAD.
+  const pocketTool=extrusions.find(n=>(n as Extract<SolidNode,{kind:'extrusion'}>).distance==='depth')!;
+  expect(doc.parametric!.bindings.filter(b=>b.nodeId===pocketTool.id).map(b=>b.expression).join(' ')).toContain('height');
+  // Height 12 instead of 10: the bracket grows by its outline's area × 2, and is 12 high.
+  const top=measured(doc).get('Bracket')!.bounds.max[2];expect(top).toBeCloseTo(10,9);
   session.setParametric({...doc.parametric!,parameters:{...doc.parametric!.parameters,height:{expression:'12 mm',unit:'mm'}}});
   const pad=json.objects.find(o=>o.label==='Pad')!.shape!.volume!;
-  expect(measured(session.state.document).get('Bracket')!.volume).toBeCloseTo(before+pad/10*2,6);
+  const after=measured(session.state.document).get('Bracket')!;
+  expect(after.volume).toBeCloseTo(before+pad/10*2,6);
+  expect(after.bounds.max[2]).toBeCloseTo(12,9);
+  // The pocket still opens at the top: its tools now start 5 below the new top (z 7 to 12).
+  for(const n of Object.values(session.state.document.nodes))if(n.kind==='extrusion'&&n.distance==='depth')expect(n.transform.position[2]).toBeCloseTo(7,9);
   session.dispose();
  },300_000);
 

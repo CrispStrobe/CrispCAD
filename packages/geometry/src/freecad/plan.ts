@@ -8,7 +8,7 @@
 //
 // Original CrispCAD code, written on 2026-12-15; see document.ts and docs/FREECAD-IMPORT.md.
 import {t} from '@brickwright/cad-core';
-import {boolValue,enumValue,expressions,linkListValue,linkSubValue,linkValue,numberValue,placementValue,shapeFile,stringValue,IDENTITY_PLACEMENT} from './document.js';
+import {boolValue,enumValue,expressions,linkListValue,linkSubListValue,linkSubValue,linkValue,numberValue,placementValue,shapeFile,IDENTITY_PLACEMENT} from './document.js';
 import type {FreecadDocument,FreecadObject,FreecadPlacement,Vec3} from './document.js';
 import {child,childrenNamed} from './xml.js';
 import {sketchLoops} from './sketch.js';
@@ -30,6 +30,8 @@ export type FreecadStep=
  |{readonly kind:'pad'|'pocket';readonly object:FreecadObject;readonly shape?:string;readonly sketch?:FreecadObject;readonly loops:SketchLoops;
    /** The sketch's placement in the body. */readonly plane:FreecadPlacement;
    readonly type:string;readonly length:FreecadScalar;readonly length2:FreecadScalar;readonly midplane:boolean;readonly reversed:boolean;
+   /** The object the sketch is attached to (AttachmentSupport, Support before 1.0), when it is one object. */
+   readonly attachedTo?:string;
    /** Why this step cannot be replayed (taper, a custom direction, up to a face …), or undefined. */
    readonly problem?:string;readonly tool?:FreecadTool}
  |{readonly kind:'fillet'|'chamfer';readonly object:FreecadObject;readonly shape?:string;
@@ -203,9 +205,10 @@ function featureStep(doc:FreecadDocument,object:FreecadObject,refs:ReadonlyMap<s
   const side=enumValue(object.properties.get('SideType'))??'0';
   const twoSides=/two/i.test(side)||side==='1',symmetric=/symm/i.test(side)||side==='2';
   const typeName=twoSides?'TwoLengths':enumValue(object.properties.get('Type'))??'0';
+  const supports=sketch?[...new Set([...linkSubListValue(sketch.properties.get('AttachmentSupport')),...linkSubListValue(sketch.properties.get('Support'))].map(l=>l.object))]:[];
   return {kind:type==='PartDesign::Pad'?'pad':'pocket',object,shape,sketch,loops,plane,type:typeName,
    length:scalar(object,'Length',refs,'mm'),length2:scalar(object,'Length2',refs,'mm'),
-   midplane:symmetric||!!boolValue(object.properties.get('Midplane')),reversed:!!boolValue(object.properties.get('Reversed')),...(problem?{problem}:{}),...tool};
+   midplane:symmetric||!!boolValue(object.properties.get('Midplane')),reversed:!!boolValue(object.properties.get('Reversed')),...(supports.length===1?{attachedTo:supports[0]}:{}),...(problem?{problem}:{}),...tool};
  }
  if(type==='PartDesign::Fillet'||type==='PartDesign::Chamfer'){
   const base=linkSubValue(object.properties.get('Base'));

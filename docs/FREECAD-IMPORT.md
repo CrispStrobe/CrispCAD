@@ -140,8 +140,9 @@ Objects without solids (Draft lines, annotations, sheets) are named in the repor
 
 ## Known gaps
 
-- A sketch's place is fixed as FreeCAD computed it: a sketch on the face of a pad does not move when the pad's length
-  changes in CrispCAD (in FreeCAD it would follow its face).
+- A sketch's place is taken as FreeCAD computed it. A sketch attached to the end face of an earlier replayed pad or pocket
+  whose length is a parameter follows that face (a binding on the extrusion's position); any other attachment (side faces,
+  datum planes, offsets that depend on other features) stays where FreeCAD put it.
 - Booleans of replayed steps are not refined (FreeCAD's `Refine`); a later fillet on an edge FreeCAD merged may then not be
   found, and the step falls back as above.
 - Links (`App::Link`), per-face colours (only the body's first colour), binary `.brep` files with shared sub-shapes, Part
