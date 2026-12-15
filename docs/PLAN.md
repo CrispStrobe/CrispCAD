@@ -63,9 +63,10 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 ### In work and waiting
 
-**P0. Full test pass on one commit.** Build, full vitest, `npx playwright test --project=ipad` and `--project=chromium` at low
-load; fix failures or list each with its cause. **Done when** both suites pass on one commit (or every failure is listed with
-cause) and that commit is named in HISTORY.md. How: [TEST-RUNS.md](TEST-RUNS.md).
+**P0. Full test pass on one commit.** Browser suite on f34bb34b: 4 of 6 shards complete, six specs fail alone on an unloaded
+runtime (two after P17's delete question), see [TEST-RUNS.md](TEST-RUNS.md#full-browser-suite-on-f34bb34b-2026-12-15). Next: fix those
+six (spec or app), run shards 3 and 4 detached on Colab, then full vitest. **Done when** both suites pass on one commit (or every
+failure is listed with its cause) and that commit is named in HISTORY.md.
 
 **P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Once BrickWright `main` is green again, branch `chore/cad-sdk-<sha>` for the current CrispCAD `main` (versions 60–71, kernel
 0.1.17), one PR, labels `ci:build` and `ci:browser`. **Done when** BrickWright `main` pins the new commit, the CAD jobs are green

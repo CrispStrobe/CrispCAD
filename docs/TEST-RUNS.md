@@ -52,3 +52,25 @@ Several sessions share this Mac; its load reached 200 to 280 and its disk ran fu
   The VPS (`ssh vps`) for builds, with pushes at every checkpoint.
 - **Clean up after every job**: worktrees, servers, test-results, traces, downloaded artifacts, remote sessions. Keep scratch
   files in a sub-folder of your own; never delete other agents' or sessions' files.
+
+## Full browser suite on f34bb34b (2026-12-15)
+
+Both projects (chromium, ipad), 6 shards, on Colab CPU runtimes (High-RAM, 8 vCPU, two shards per runtime, load below 8).
+Shards 1, 2, 5, 6 ran to the end: **653 passed, 18 skipped, 9 failed**. Shards 3 and 4 lost their client twice and were stopped at
+the checkpoint at 102/172 (chromium) and 71/182 (ipad); their failures so far are listed below, the rest of them did not run.
+Every failure was run again alone on an unloaded High-RAM runtime, on both projects:
+
+| Spec | Alone, both projects | Cause, as far as known |
+|---|---|---|
+| `commands.spec.ts:3` Delete right after a row click | **fails** (3 rows remain) | Since P17 a delete that takes more along asks first (`delete-question.ts`); the spec presses Delete and expects the row gone. Most likely the spec must answer the question; not yet confirmed which sentence the duplicated screw gets. |
+| `drawing-sheet.spec.ts:9` source removal | **fails** (1 row remains) | Same: the body is shown on a drawing sheet, so Backspace now asks (P17). Spec to answer *Delete*. |
+| `modelling-selection.spec.ts:50` keyboard walk | **fails** (Round edges not focused) | Not analysed. Shard 3 also failed `modelling-selection.spec.ts:64` (bar docking), not rerun. |
+| `print-joints.spec.ts:60` hinge, opened again from a knuckle | **fails** (no part pick after 120 s) | Not analysed; PLAN P37 already says this spec does not run to the end. |
+| `reduction-taper.spec.ts:14` JSCAD primitives import | **fails** (0 rows) | Not analysed. |
+| `usability.spec.ts:25` Shift drag a tenth | **fails** (no travel) | Not analysed. |
+| `shape-quality-workspace.spec.ts:9` | ipad times out at 46 s of 45 alone too; chromium passes | Slow on ipad, borderline. |
+| `editor.spec.ts:5`, `enclosure-generators.spec.ts:16` | **pass** | Load: timeouts in the shard (46 s of 45). |
+| `browser.spec.ts:4` (ipad, shard 4) | not rerun | |
+
+Not run: the rest of shards 3 and 4; `embedded-regressions` and `simlab-parity` skip on the built preview (see above). The full
+vitest suite was not run in this pass.
