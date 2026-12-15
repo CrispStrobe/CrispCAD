@@ -123,6 +123,8 @@ describe('Credits and the booklet',()=>{
   expect(credits.find(c=>c.kind==='model')).toMatchObject({authors:['Kit Maker [kit]'],licence:'CC-BY-4.0'});
   expect(credits.find(c=>c.kind==='library')).toMatchObject({title:'LDraw.org Parts Library',licence:'CC-BY-4.0',authors:expect.arrayContaining(['Part Maker [maker]'])});
  });
+ // The booklet draws every page in software (about 1 s on an idle Mac, past 5 s at load 60): a longer limit, not a smaller model,
+ // because the six steps with a sub-assembly are what is tested.
  it('writes a PDF: cover, parts, one page per step, credits; in German when asked',async()=>{
   const {session}=await imported(),doc=session.state.document,meshes=kernel.evaluate(doc).bodies;
   let calls=0;
@@ -140,7 +142,7 @@ describe('Credits and the booklet',()=>{
   const image=/\/Width (\d+) \/Height (\d+) [^>]*\/Length (\d+) >>\nstream\n/.exec(text)!,start=image.index+image[0].length;
   expect(unzlibSync(pdf.subarray(start,start+Number(image[3]))).length).toBe(Number(image[1])*Number(image[2])*3);
   setLocale('en');
- });
+ },60_000);
  it('draws new parts with a rim, earlier ones paler, and outlines',()=>{
   const cube=(x:number)=>{const p:number[]=[];for(let i=0;i<8;i++)p.push(x+(i&1?10:0),i&2?10:0,i&4?10:0);return p;};
   const faces=[0,2,1,1,2,3,4,5,6,5,7,6,0,1,4,1,5,4,2,6,3,3,6,7,0,4,2,2,4,6,1,3,5,3,7,5];
@@ -155,5 +157,5 @@ describe('Credits and the booklet',()=>{
   const run=createCommandRunner(session);run.run('steps new');run.run('licence all CC-BY-NC-4.0 --title "Mine" --author Ada');
   expect(()=>bookletPdf(session.state.document,kernel.evaluate(session.state.document).bodies,{dpi:72})).toThrow(/non-commercial/i);
   expect(bookletPdf(session.state.document,kernel.evaluate(session.state.document).bodies,{dpi:72,nonCommercial:true}).pages).toBe(4);
- });
+ },60_000);
 });
