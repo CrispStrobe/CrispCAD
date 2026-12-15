@@ -96,6 +96,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('assembly',0,'configurations','Configurations…',{requires:'hasBodies'}),
  entry('assembly',1,'mechanism-check','Check mechanism…',{requires:'hasBodies'}),
  entry('assembly',1,'planetary-gear','Insert planetary gear set'),
+ entry('assembly',2,'building-instructions','Building instructions…',{requires:'hasBodies',hint:'Steps to build the model by hand, and a booklet (PDF) with the parts, one page per step and the credits'}),
  entry('drawing',0,'drawing','Assembly drawing…',{requires:'canDraw'}),
  entry('drawing',0,'drawing-exact','Assembly drawing from exact edges…',{requires:'canDraw',exact:true}),
  entry('drawing',0,'drawing-export','Export drawing (PDF, SVG, DXF or DWG)…',{requires:'canDraw'}),

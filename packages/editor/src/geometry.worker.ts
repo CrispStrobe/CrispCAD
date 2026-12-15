@@ -69,6 +69,12 @@ self.onmessage = async (event: MessageEvent<GeometryRequest>) => {
       return;
     }
     const result=ready.evaluate(event.data.document);
+    if(event.data.instructions){
+      const {bookletPdf}=await import('@brickwright/cad-geometry/instructions');
+      const booklet=bookletPdf(event.data.document,result.bodies,{...event.data.instructions,progress:(done,total)=>self.postMessage({request,progress:{phase:'body',done,total}})});
+      self.postMessage({request,result:{pdf:booklet.pdf,pages:booklet.pages}},{transfer:[booklet.pdf.buffer]});
+      return;
+    }
     if(event.data.materials){
       const {materialMeasures}=await import('@brickwright/cad-geometry/materials');
       self.postMessage({request,result:materialMeasures(ready,result.bodies)});

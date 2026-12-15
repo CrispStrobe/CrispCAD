@@ -129,7 +129,7 @@ The owner approved all proposals and this order on 2026-12-14. A step starts whe
 | 10 | P14 sketch on a face (done, bb91744, version 62); P40 sketch in the view, next; P39 the remaining windows | needed for almost every part |
 | 11 | P13 numbers in scripts from the view (done, 4ee266f); P25 snapping (done, fda12d8) | follow-ups: arrow near the hole and finer steps for small values; arrows for profile numbers, repeat spacing, resize; snapping for tool arrows and sloped faces |
 | 12 | P28 fits per printer (in work), then P37 joints; P27 mesh repair, P29 ready to print, P38 filament estimate: done 2026-12-15 (d3bd391, 4292982, f52391d) | for 3D printing; P37 and P38 need test prints |
-| 13 | P35 building instructions (in work) | LEGO builders, kits |
+| 13 | P35 building instructions (first slice done 2026-12-15, version 66) | LEGO builders, kits |
 | 14 | P26 FreeCAD import, then P36 STEP to features | share the check against the original |
 | 15 | P16, P20, P21, then P15 part two, P18, P19, P30, P31, P32 | |
 
@@ -559,6 +559,13 @@ A PDF with a parts page and one page per step, new parts highlighted; for LEGO m
 2. Keep step, part number and colour per body on import; group the parts list (ten equal bricks are ten rows today, open parts are missing).
 3. Pages from the steps; reorder steps by hand; German and English; print the authors' credits from the files.
 **Done when** a model with steps gives a correct booklet. Models without steps need ordering by hand; no promise of automatic order.
+State 2026-12-15 ([BUILDING-INSTRUCTIONS.md](BUILDING-INSTRUCTIONS.md)): 23 of 32 OMR models have `0 STEP`; all 32 import with
+their steps, sub-models as sub-assemblies, part numbers and colours (version 66). Parts list and bill of materials grouped by part
+and colour, open parts counted. `steps` command, the Assembly › Building instructions… dialog, `cad_instructions`, CLI
+`instructions`; booklets looked at for a 25-part car, the 621-part fire truck 5590-1 (German) and the UNO case by hand.
+Open: `ROTSTEP` turns and per-step views; several small steps on one page; arrows or callouts where a part goes; a picture of
+each sub-assembly copy count beside the step; MCP and CLI stop at 1 MiB models (a few dozen LDraw parts); single library parts
+inserted by hand carry no part number (kept at version 5), so own kits of inserted parts group by body.
 
 **P36. Read a STEP part back into features (L, after or with P26).**
 First a read-only report of plates, holes, roundings and bevels from what `check` and `cad_surface_blends` find. Then simple prismatic

@@ -20,9 +20,12 @@ export type MaterialMeasures={volumes:MaterialVolume[];overlaps?:MaterialOverlap
 /** Static interference of the evaluated solids (Manifold), as cad_check_interference reports it. */
 export type InterferenceOptions={minVolumeMm3?:number;clearanceMm?:number;includeReferences?:boolean};
 export type InterferenceReport={interfering:{a:string;b:string;volumeMm3:number;boundsMm?:{min:number[];max:number[]}}[];closerThanClearance:{a:string;b:string;gapMm:number}[]};
-type GeometryPayload={document:CadDocument;firstLayerBevelMm?:number;printability?:Partial<PrintabilitySettings>;manufacturing?:ManufacturingRequest;materials?:true;mechanism?:MechanismSettings;interference?:InterferenceOptions;inspect?:true;sectionProbe?:SectionProbeRequest;measure?:DesignMeasureRequest}|OffsetRequest|SliceRequest|MeshRepairRequest|ExactRequest|SurfaceBlendWorkerRequest;
+type GeometryPayload={document:CadDocument;instructions?:BookletWorkerOptions;firstLayerBevelMm?:number;printability?:Partial<PrintabilitySettings>;manufacturing?:ManufacturingRequest;materials?:true;mechanism?:MechanismSettings;interference?:InterferenceOptions;inspect?:true;sectionProbe?:SectionProbeRequest;measure?:DesignMeasureRequest}|OffsetRequest|SliceRequest|MeshRepairRequest|ExactRequest|SurfaceBlendWorkerRequest;
+/** The booklet's settings as the worker gets them (BookletOptions without its callbacks). */
+export type BookletWorkerOptions={locale?:'en'|'de';paper?:'a4'|'a5'|'letter';background?:'blue'|'white';dpi?:number;title?:string;nonCommercial?:boolean};
+export interface BookletWorkerResult {pdf:Uint8Array;pages:number}
 export type GeometryRequest=GeometryPayload&{request:number;wasmURL:string;locale:string;exactLimits?:ExactLimits};
-type WorkerResult=MeshRepairResult|GeometryResult|SketchProfile|AssemblySection|PrintabilityReport|ManufacturingReport|MechanismReport|ExactCommandResult|SurfaceBlendReport|MaterialMeasures|InterferenceReport|BodyInspection[]|SectionProbeReport|DesignMeasurement;
+type WorkerResult=BookletWorkerResult|MeshRepairResult|GeometryResult|SketchProfile|AssemblySection|PrintabilityReport|ManufacturingReport|MechanismReport|ExactCommandResult|SurfaceBlendReport|MaterialMeasures|InterferenceReport|BodyInspection[]|SectionProbeReport|DesignMeasurement;
 /** An exact-kernel failure with the body and feature it names (see @brickwright/cad-exact). */
 export class ExactCommandError extends Error {
   constructor(message:string,readonly diagnostic?:{code:string;bodyId:string;nodeId:string;feature:string;message:string}){super(message);this.name='ExactCommandError';}
@@ -137,6 +140,9 @@ export function createGeometryClient(wasmURL: string, createWorker?: () => Worke
     return {send,fail};
   }
   const geometry=channel({timeoutMs:30000,timeoutMessage:()=>t('Geometry exceeded 30 seconds. Simplify the edit or Undo.')});
+  // Building instruction booklets draw every page in a worker of their own, so the model stays editable meanwhile.
+  let bookletProgress:((done:number,total:number)=>void)|undefined;
+  const booklets=channel({timeoutMs:600000,timeoutMessage:()=>t('The booklet took more than 10 minutes, so it was stopped.'),onProgress:(_payload,progress)=>bookletProgress?.(progress.done,progress.total)});
   const activityListeners=new Set<(activity:ExactActivity)=>void>();
   let activityState:ExactActivity={busy:false};
   const exact=channel({
@@ -193,6 +199,11 @@ export function createGeometryClient(wasmURL: string, createWorker?: () => Worke
     checkInterference(document:CadDocument,options:InterferenceOptions,signal?:AbortSignal){
       return geometry.send<InterferenceReport>({document,interference:options},signal);
     },
+    /** The building instructions booklet as a PDF (geometry package's bookletPdf), drawn in its own worker. */
+    async instructions(document:CadDocument,options:BookletWorkerOptions,progress?:(done:number,total:number)=>void,signal?:AbortSignal){
+      bookletProgress=progress;
+      try{return await booklets.send<BookletWorkerResult>({document,instructions:options},signal);}finally{bookletProgress=undefined;}
+    },
     /** Mesh measures of the evaluated bodies (volume, area, bounds, topology), without the exact kernel. */
     inspectMeshes(document:CadDocument,signal?:AbortSignal){
       return geometry.send<BodyInspection[]>({document,inspect:true},signal);
@@ -219,6 +230,6 @@ export function createGeometryClient(wasmURL: string, createWorker?: () => Worke
     get exactActivity(){return activityState;},
     /** Called whenever exact requests start or all finish; returns an unsubscribe function. */
     onExactActivity(listener:(activity:ExactActivity)=>void){activityListeners.add(listener);return()=>{activityListeners.delete(listener);};},
-    dispose() { disposed = true; geometry.fail(new Error(t('Editor was disposed'))); exact.fail(new Error(t('Editor was disposed'))); activityListeners.clear(); },
+    dispose() { disposed = true; geometry.fail(new Error(t('Editor was disposed')));booklets.fail(new Error(t('Editor was disposed'))); exact.fail(new Error(t('Editor was disposed'))); activityListeners.clear(); },
   };
 }

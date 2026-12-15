@@ -43,6 +43,10 @@
     "./mesh-repair": {
       "types": "./dist/analysis/mesh-repair.d.ts",
       "import": "./dist/analysis/mesh-repair.js"
+    },
+    "./instructions": {
+      "types": "./dist/instructions/booklet.d.ts",
+      "import": "./dist/instructions/booklet.js"
     }
   },
   "files": [

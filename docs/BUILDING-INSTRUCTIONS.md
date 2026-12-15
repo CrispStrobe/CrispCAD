@@ -6,8 +6,8 @@ your own (the UNO case: base, board, lid). Task P35 of [PLAN.md](PLAN.md).
 
 | | Editor | Command | MCP | CLI |
 |---|---|---|---|---|
-| List, make and order steps | Building instructions panel | `steps …` | `cad_run_commands` with `steps …` | `run p.bcad "steps new"` |
-| The booklet | Building instructions › Export PDF | | `cad_instructions` (`pdf: true`) | `instructions p.bcad out.pdf [--locale de] [--paper a5] [--white] [--dpi 150] [--title …]` |
+| List, make and order steps | Assembly › Building instructions… (also in the command palette) | `steps …` | `cad_run_commands` with `steps …` | `run p.bcad "steps new"` |
+| The booklet | the same dialog: Export PDF | | `cad_instructions` (`pdf: true`) | `instructions p.bcad out.pdf [--locale de] [--paper a5] [--white] [--dpi 150] [--title …]` |
 
 ## Steps
 
@@ -19,6 +19,10 @@ your own (the UNO case: base, board, lid). Task P35 of [PLAN.md](PLAN.md).
 - By hand: `steps move 3 to 1`, `steps put "Lid" in 2` (selected bodies when none are named), `steps add "Screw" at 4` (a new
   step), `steps merge 2` (with the next one), `steps remove 2` (its bodies are then in no step), `steps clear`. Each is one Undo step.
 - Bodies in no step are not in the booklet; `steps` names them.
+- In the editor the dialog lists the steps with what each adds: ↑ and ↓ move a step, *Join with next*, *Remove*, *Show in the
+  model* (selects the step's bodies and closes the dialog); bodies selected before opening it go into a step with *Put the
+  selected bodies into this step* or *New step from the selected bodies*. Tapping a step's number draws its picture. The PDF is
+  drawn in a worker of its own, page by page, and can be cancelled.
 
 Saved in the model, document version 66 ([PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md)): the steps, the sub-assemblies and the LDraw
 part number and colour of each body.

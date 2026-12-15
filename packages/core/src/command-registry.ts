@@ -207,6 +207,7 @@ const palette:readonly PaletteDraft[]=[
  {command:'surface-blends',label:'Inspect surface blends',alias:'fillet round chamfer radius tangency G1 exact B-rep',requires:'hasBodies'},
  {command:'step-evidence',label:'STEP evidence',alias:'step stp review topology measures round trip SHA-256'},
  {command:'assembly',label:'Assembly',alias:'groups exploded view configurations suppress mechanism',requires:'hasBodies'},
+ {command:'building-instructions',label:'Building instructions',alias:'LEGO steps booklet manual PDF parts list kit Bauanleitung',requires:'hasBodies'},
  {command:'explode-view',label:'Exploded view',alias:'explode assembly animation',requires:'hasBodies'},
  {command:'configurations',label:'Configurations',alias:'variants parameter sets suppress',requires:'hasBodies'},
  {command:'mechanism-check',label:'Check mechanism',alias:'joint sweep collision interference gear motion',requires:'hasBodies'},
