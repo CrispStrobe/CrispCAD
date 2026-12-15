@@ -129,9 +129,9 @@ The owner approved all proposals and this order on 2026-12-14. A step starts whe
 | 10 | P14 sketch on a face (done, bb91744, version 62); P40 sketch in the view, next; P39 the remaining windows | needed for almost every part |
 | 11 | P13 numbers in scripts from the view (done, 4ee266f); P25 snapping (done, fda12d8) | follow-ups: arrow near the hole and finer steps for small values; arrows for profile numbers, repeat spacing, resize; snapping for tool arrows and sloped faces |
 | 12 | P28 fits per printer (in work), then P37 joints; P27 mesh repair, P29 ready to print, P38 filament estimate: done 2026-12-15 (d3bd391, 4292982, f52391d) | for 3D printing; P37 and P38 need test prints |
-| 13 | P35 building instructions (first slice done 2026-12-15, version 66) | LEGO builders, kits |
+| 13 | P35 building instructions: done (b03db37, 11f5929, a1b534f; version 66) | open: ROTSTEP views, several steps per page, arrows, large models over MCP/CLI, part numbers for hand-inserted parts |
 | 14 | P26 FreeCAD import, then P36 STEP to features | share the check against the original |
-| 15 | P16, P20, P21, then P15 part two, P18, P19, P30, P31, P32 | |
+| 15 | P16, P20, P21 (in work), then P15 part two, P18, P19, P30, P31, P32 | |
 
 P33 holds small ideas that go along with the task they name. P15 part one is in P12.0.
 
