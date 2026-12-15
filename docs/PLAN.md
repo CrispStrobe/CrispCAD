@@ -112,7 +112,7 @@ The owner approved all proposals and this order on 2026-12-14. A step starts whe
 |---|---|---|
 | 8 | P23 newer kernel base: moved to the front, see above | fixes faults under everything else |
 | 9 | P24 agents cannot lose parts (done, 359750b), P34 requirements in the model, P17 dependents, P22 tool names | small, useful at once |
-| 10 | P14 sketch on a face (done 2026-12-15, version 62); P39 the remaining windows move onto the tool base | needed for almost every part |
+| 10 | P14 sketch on a face (done, bb91744, version 62); P40 sketch in the view, next; P39 the remaining windows | needed for almost every part |
 | 11 | P13 numbers in scripts from the view, P25 snapping | |
 | 12 | P28 fits per printer, then P37 joints, P27 mesh repair, P29 ready to print, P38 filament estimate | for 3D printing; P37 and P38 need test prints |
 | 13 | P35 building instructions | LEGO builders, kits |
@@ -491,6 +491,13 @@ and shows a range with the measured error. Time is far less certain than weight:
 Mirror, pattern, split and holes still open a window over the model (rule 2 of UX-MODELLING-TOOLS.md). Holes first: tap a face, pull the
 depth, choose the screw by name. Also: when an existing feature is changed and nothing fits, name the edge in the way, as for new ones.
 **Done when** no modelling tool opens a window, with browser tests by mouse, finger and keyboard, and the commands stay the same.
+
+**P40. Sketch in the view, on the face (M, right after P14).**
+P14 (bb91744) puts sketches on faces, but the sketch itself is still drawn in a window that covers the model, without the face's edges, its
+middle or any reference to where the shape lands. Draw directly on the face in the 3D view instead: the face's outline and frame (0, 0, X, Y)
+shown, rectangle, circle and outline with handles and typed sizes, snapping to the face's edges and middle (first part of P25), the window gone.
+Also from P14: a cut through the whole body that splits it into pieces says so; the lost-face way out tested in the browser.
+**Done when** a pocket can be placed 5 mm from two edges of a face by mouse, finger and keyboard without a window, on chromium and ipad.
 
 **P33. Small ideas from the same reviews (each S, take them along with the task named).**
 - With P21: the agent can read what the user has selected, as stable names. Cheapest first slice.
