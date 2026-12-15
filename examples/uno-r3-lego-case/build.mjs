@@ -76,10 +76,12 @@ for (const key of ['studs', 'pins', 'sockets']) {
 // The assembled scene, for looking at (not for printing).
 const COLORS = { base: '#e4a42c', lid: '#348faa', pcb: '#008d96', usb: '#abb7c3', dc_jack: '#303843', reset: '#b9bec5' };
 const scenes = { open: ['base'], closed: ['base', 'lid'] };
+const failed = [];
 for (const [name, printed] of Object.entries(scenes)) {
   const host = await createCodeHost({ project: join(out, `uno-r3-case-${name}.bcad`), outputLimitBytes: 2 ** 28 });
   try {
-    if (!(await host.call('cad_get_model')).objects.length) for (const key of [...printed, ...Object.keys(parts)]) {
+    const fresh = !(await host.call('cad_get_model')).objects.length;
+    if (fresh) for (const key of [...printed, ...Object.keys(parts)]) {
       const { revision } = await host.call('cad_get_model');
       const { objectId } = await host.call('cad_create_code_object', { source: key === 'base' ? source.base : key === 'lid' ? placedLid : `return ${parts[key]};`, name: printed.includes(key) ? key : `reference ${key}`, expectedRevision: revision });
       await host.call('cad_run_commands', { commands: `color ${objectId} ${COLORS[key] ?? (key.startsWith('screw') ? '#c4cad1' : '#252e38')}`, expectedRevision: (await host.call('cad_get_model')).revision });
@@ -90,12 +92,21 @@ for (const [name, printed] of Object.entries(scenes)) {
     drive.push(`param drive ${named.base} board_clearance board_clearance`);
     for (const [n, id] of Object.entries(named)) if (n.startsWith('reference ')) drive.push(`param drive ${id} positionX "board_fit - ${base.board_fit} mm"`, `param drive ${id} positionZ "board_clearance - ${base.board_clearance} mm"`);
     await host.call('cad_run_commands', { commands: drive.join('\n'), expectedRevision: (await host.call('cad_get_model')).revision });
+    // Requirements kept in the project (document version 65): the outline that fits 11 x 9 studs, and the board's play sideways, as
+    // the --check above demands it (at least 0.1 mm, at most board_fit + 0.05 mm). The board rests on the posts: a plain gap would be 0.
+    const kept = await host.call('cad_run_commands', { commands: (fresh ? [`require size x max 88 ${named.base} --note "11 studs"`, `require size y max 72 ${named.base} --note "9 studs"`,
+      `require clearance ${named['reference pcb']} ${named.base} sideways min 0.1 --note "the board moves a little"`,
+      `require clearance ${named['reference pcb']} ${named.base} sideways max ${Number((base.board_fit + 0.05).toFixed(3))} --note "and no more than the rib gap"`] : ['require check']).join('\n'),
+      expectedRevision: (await host.call('cad_get_model')).revision });
+    // A new project reports them in the answer of the change; an existing one lists them as text (require check).
+    checks.requirements ??= {}; checks.requirements[name] = kept.requirements?.results.map(r => ({ text: r.text, ok: r.ok, measured: r.measured, basis: r.basis })) ?? JSON.stringify(kept.results ?? kept.output ?? '');
+    if (kept.requirements?.broken) failed.push(...kept.requirements.results.filter(r => r.ok === false).map(r => `${name}: ${r.message}`));
     for (const image of (await host.call('cad_render', { views: ['iso', 'top', 'front', 'left'].filter(v => v !== 'left'), size: 1024 })).images) await write(`${name}-${image.view}.png`, Buffer.from(image.data, 'base64'));
   } finally { await host.dispose(); }
 }
 await write('checks.json', JSON.stringify(checks, null, 2) + '\n');
-const failed = [...loose, ...collisions.map(c => `${c.printed} touches ${c.other}: ${c.volumeMm3.toFixed(3)} mm³ at ${JSON.stringify(c.boundsMm)}`),
-  ...Object.entries(checks.parts).flatMap(([k, p]) => [...Object.entries(p.stl).filter(([, v]) => v !== 'pass').map(([c]) => `${k}: STL ${c}`), ...(p.unsupportedAreaMm2 ? [`${k}: ${p.unsupportedAreaMm2} mm² unsupported`] : [])])];
+failed.push(...loose, ...collisions.map(c => `${c.printed} touches ${c.other}: ${c.volumeMm3.toFixed(3)} mm³ at ${JSON.stringify(c.boundsMm)}`),
+  ...Object.entries(checks.parts).flatMap(([k, p]) => [...Object.entries(p.stl).filter(([, v]) => v !== 'pass').map(([c]) => `${k}: STL ${c}`), ...(p.unsupportedAreaMm2 ? [`${k}: ${p.unsupportedAreaMm2} mm² unsupported`] : [])]));
 console.log(JSON.stringify({ out, boardPlayMm: play, parts: checks.parts }, null, 1));
 console.log(failed.length ? `FAILED\n${failed.join('\n')}` : 'All fit and mesh checks passed.');
 process.exitCode = failed.length ? 1 : 0;

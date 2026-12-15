@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, REQUIREMENTS_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -396,4 +396,12 @@ try {
  const v64 = await roundTrip(required, 64);
  assert.deepEqual(v64.requirements, required.state.document.requirements);
  console.log('PASS: document version 64 (requirements: size, volume, mass, clearance, hole and parameter, with a note) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+ // Document version 65: a clearance sideways (the UNO board's play) and a hole by the name of its face.
+ const detailed = createCadSession(v64), [dBoard, dBase] = [rBoard, rBase];
+ detailed.addRequirement({ kind: 'clearance', body: dBoard, other: dBase, direction: 'xy', bound: 'min', value: 0.1, note: 'the board moves a little' });
+ detailed.addRequirement({ kind: 'hole', body: dBase, face: `${dBase}:f3`, bound: 'max', value: 3.3 });
+ assert.equal(REQUIREMENT_DETAILS_DOCUMENT_VERSION, 65);
+ const v65 = await roundTrip(detailed, 65);
+ assert.deepEqual(v65.requirements, detailed.state.document.requirements);
+ console.log('PASS: document version 65 (a clearance sideways and a hole by its face name) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }

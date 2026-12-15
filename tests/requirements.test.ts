@@ -6,7 +6,7 @@ import {afterEach,beforeAll,describe,expect,it} from 'vitest';
 import {readFile,mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {checkDocumentRequirements,compileCode,createCadSession,createCommandRunner,deletionImpact,evaluateRequirements,identityTransform,runParameterSweep,findSweepParameter,parseDocument,serializeDocument,setLocale,validateDocument,REQUIREMENTS_DOCUMENT_VERSION} from '@brickwright/cad-core';
+import {checkDocumentRequirements,compileCode,createCadSession,createCommandRunner,deletionImpact,evaluateRequirements,identityTransform,runParameterSweep,findSweepParameter,parseDocument,serializeDocument,setLocale,validateDocument,REQUIREMENTS_DOCUMENT_VERSION,REQUIREMENT_DETAILS_DOCUMENT_VERSION} from '@brickwright/cad-core';
 import type {CadDocument,DesignMeasureHost} from '@brickwright/cad-core';
 import {createGeometryKernel} from '@brickwright/cad-geometry';
 import type {GeometryKernel} from '@brickwright/cad-geometry';
@@ -41,7 +41,15 @@ describe('the UNO R3 case',()=>{
   // The command names the broken one first.
   const checked=await runner.runAsync('require check');
   expect(checked.output.split('\n').slice(0,2)).toEqual(['1 of 3 requirements broken.','✗ Clearance between Board and Base at least 0.2 mm: 0 mm, broken (they touch; mesh).']);
- },120_000);
+
+  // Sideways the board can move a little: as the example's own check finds (0.15 mm free in 0.05 mm steps, 0.2 collides).
+  runner.run('require clearance Board Base sideways min 0.1');runner.run('require clearance Board Base sideways min 0.3');
+  expect(s.state.document.version).toBe(REQUIREMENT_DETAILS_DOCUMENT_VERSION);
+  const sideways=(await checkDocumentRequirements(s.state.document,{measure:host})).slice(3);
+  expect(sideways.map(r=>r.ok)).toEqual([true,false]);
+  expect(sideways[0].measured).toBeGreaterThan(0.15);expect(sideways[0].measured).toBeLessThan(0.2);
+  expect(sideways[1].message).toMatch(/^Clearance of Board to Base sideways \(X, Y\) at least 0\.3 mm: 0\.19\d mm, broken \(first in [+-][XY]; mesh\)\.$/);
+ },240_000);
 });
 
 describe('requirements in the model',()=>{
@@ -53,6 +61,10 @@ describe('requirements in the model',()=>{
   expect(()=>validateDocument({...doc,version:63})).toThrow(/Requirements need document version 64/);
   expect(()=>validateDocument({...doc,requirements:[{...doc.requirements![0],extra:1}]})).toThrow(/Invalid requirement/);
   expect(()=>validateDocument({...doc,requirements:[{...doc.requirements![0],body:'gone'}]})).toThrow(/Invalid requirement/);
+  // A direction or a face name needs version 65.
+  expect(()=>validateDocument({...doc,requirements:[{...doc.requirements![0],kind:'clearance',other:box,direction:'xy'}]})).toThrow();
+  expect(()=>validateDocument({...doc,version:65,requirements:[{id:'h',kind:'hole',body:box,face:'x:f1',at:[0,0,0],bound:'min',value:3}]})).toThrow(/Invalid requirement/);
+  expect(()=>validateDocument({...doc,requirements:[{id:'h',kind:'hole',body:box,face:'x:f1',bound:'min',value:3}]})).toThrow(/need document version 65/);
  });
  it('checks volume, mass and parameters, edits and removes them in one Undo step each',async()=>{
   const s=createCadSession(),runner=createCommandRunner(s);
@@ -106,7 +118,12 @@ describe('over MCP and the CLI',()=>{
    const added=await mcp.call('cad_run_commands',{commands:'require size x max 50 Plate\nrequire hole Plate at 1.6,0,0 min 3.1',expectedRevision:a.revision});
    expect(added.requirements.results.map((r:{ok:boolean|null;basis:string})=>[r.ok,r.basis])).toEqual([[true,'mesh'],[true,'exact']]);
    expect(added.requirements.results[1].measured).toBeCloseTo(3.2,6);
-   const grown=await mcp.call('cad_update_code_object',{objectId:a.objectId,source:'return subtract(box(60, 30, 10), cylinder(1.6, 30, 48));',expectedRevision:added.revision});
+   // By the name of the face instead of a point.
+   const listing=await mcp.call('cad_run_commands',{commands:'faces Plate --kind cylinder',expectedRevision:added.revision});
+   const face=/^\s+\d+: (\S+) · cylinder/m.exec(JSON.stringify(listing).replace(/\\n/g,'\n'))?.[1];expect(face).toBeTruthy();
+   const byName=await mcp.call('cad_run_commands',{commands:`require hole Plate face ${face} max 3.3`,expectedRevision:added.revision});
+   expect(byName.requirements.results[2]).toMatchObject({ok:true,basis:'exact',measured:expect.closeTo(3.2,6)});
+   const grown=await mcp.call('cad_update_code_object',{objectId:a.objectId,source:'return subtract(box(60, 30, 10), cylinder(1.6, 30, 48));',expectedRevision:byName.revision});
    expect(grown.requirements.broken).toBe(1);
    expect(grown.warnings).toContainEqual('Requirement broken: Plate: width (X) at most 50 mm: 60 mm, broken (mesh).');
   }finally{await mcp.dispose();await rm(folder,{recursive:true,force:true});}

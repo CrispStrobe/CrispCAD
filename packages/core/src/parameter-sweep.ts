@@ -49,7 +49,9 @@ export interface DesignMeasureRequest {
  /** The printability check's issues (watertightness, thin walls, overhangs) at its default settings. */
  readonly printability?:boolean;
  /** The smallest gap between pairs of bodies, searched up to `searchMm` (requirements: clearance). */
- readonly gaps?:readonly {readonly a:string;readonly b:string;readonly searchMm:number}[];
+ readonly gaps?:readonly {readonly a:string;readonly b:string;readonly searchMm:number;
+  /** Free travel of `a` along ±this axis, or ±X and ±Y (`xy`), before it runs into `b`, instead of the smallest gap. */
+  readonly direction?:'x'|'y'|'z'|'xy'}[];
 }
 export interface DesignMeasureBody {
  readonly id:string;readonly name:string;
@@ -65,7 +67,10 @@ export interface DesignMeasurement {
  };
  readonly printability?:{readonly issues:readonly string[]};
  /** Per asked pair: the common volume when they overlap, else the gap, or null when none is closer than `searchMm`. */
- readonly gaps?:readonly {readonly a:string;readonly b:string;readonly searchMm:number;readonly overlapMm3:number;readonly gapMm:number|null}[];
+ readonly gaps?:readonly {readonly a:string;readonly b:string;readonly searchMm:number;readonly overlapMm3:number;readonly gapMm:number|null;
+  readonly direction?:'x'|'y'|'z'|'xy';
+  /** Directional: the way it runs into `b` first ("+X", "-Y", …). */
+  readonly towards?:string}[];
 }
 export interface DesignMeasureHost {
  measure(document:CadDocument,request:DesignMeasureRequest,signal?:AbortSignal):Promise<DesignMeasurement>;

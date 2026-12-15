@@ -123,3 +123,10 @@ export function deletionImpact(doc:CadDocument,ids:readonly string[]):DeletionIm
  const impact={bodies:chosen.map(id=>({id,name:doc.nodes[id].name})),goes,instances,drawings,requirements};
  return {...impact,sentence:describeDeletion(impact)};
 }
+
+/** When the impact cannot be worked out: the bodies, and a sentence that says so, so that the delete is still asked about. */
+export function unknownDeletionImpact(doc:CadDocument,ids:readonly string[],error:unknown):DeletionImpact{
+ const message=error instanceof Error?error.message:String(error);
+ return {bodies:ids.filter(id=>doc.roots.includes(id)).map(id=>({id,name:doc.nodes[id].name})),goes:[],instances:[],drawings:[],requirements:[],
+  sentence:t`What else goes with it could not be worked out (${message}).`};
+}

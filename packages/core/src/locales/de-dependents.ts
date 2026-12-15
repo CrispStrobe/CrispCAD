@@ -40,4 +40,5 @@ export const messages:Record<string,string>={
  'Delete {0}?':'{0} löschen?',
  'The model changed meanwhile; nothing was deleted.':'Das Modell hat sich inzwischen geändert; nichts wurde gelöscht.',
  'Undo brings it all back.':'Rückgängig holt alles zurück.',
+ 'What else goes with it could not be worked out ({0}).':'Was sonst mitgeht, ließ sich nicht ermitteln ({0}).',
 };

@@ -18,7 +18,7 @@ import {codeParameter,drivenProperties,evaluateParameters,propertyValue} from '.
 import type {ParameterUnit,ParametricDesign} from './parameters.js';
 import {physicsMaterials} from './simulation.js';
 import type {ExplodeBodyBounds} from './assembly.js';
-import {deletionImpact} from './deletion-impact.js';
+import {deletionImpact,unknownDeletionImpact} from './deletion-impact.js';
 
 export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
 export type EditCommandName=typeof EDIT_COMMANDS[number];
@@ -100,7 +100,7 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
    const ids=named??target.state.selection.filter(id=>target.state.document.roots.includes(id)),before=names(target.state.document,ids);
    if(name==='delete'){
     // What goes with the bodies is named in the answer (the same sentence the editor asks with); Undo brings it back.
-    let along='';try{along=deletionImpact(target.state.document,ids).sentence;}catch{/* the delete itself says what is wrong */}
+    let along='';try{along=deletionImpact(target.state.document,ids).sentence;}catch(error){along=unknownDeletionImpact(target.state.document,ids,error).sentence;}
     target.remove(named??target.state.selection);return [t`Deleted ${before}.`,along].filter(Boolean).join(' ');
    }
    target.duplicate(named??target.state.selection);

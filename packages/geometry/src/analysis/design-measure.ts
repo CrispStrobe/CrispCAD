@@ -6,7 +6,7 @@ import type {DesignMeasureRequest,DesignMeasurement} from '@brickwright/cad-core
 import type {BodyMesh} from '../kernel.js';
 import {checkPrintability} from './printability.js';
 
-type Interference=(bodies:readonly BodyMesh[],options:{clearanceMm?:number})=>NonNullable<DesignMeasurement['interference']>;
+type Interference=(bodies:readonly BodyMesh[],options:{clearanceMm?:number;minVolumeMm3?:number})=>NonNullable<DesignMeasurement['interference']>;
 function area(body:BodyMesh){
  const P=body.positions,I=body.indices;let sum=0;
  for(let t=0;t<I.length;t+=3){
@@ -15,6 +15,32 @@ function area(body:BodyMesh){
   sum+=Math.hypot(uy*wz-uz*wy,uz*wx-ux*wz,ux*wy-uy*wx)/2;
  }
  return sum;
+}
+/** Common volume below this is contact, not a collision (a board resting on its posts slides along them). */
+const CONTACT_MM3=1e-3;
+/**
+ * How far `a` can move along ±axis (or ±X and ±Y for `xy`) before it runs into `b`, up to `search`: per way, one test at the
+ * full distance, and only when that collides, halving the interval eight times (search / 256, about 0.003 mm for 0.8 mm).
+ */
+function travel(a:BodyMesh,b:BodyMesh,direction:'x'|'y'|'z'|'xy',search:number,interference:Interference):{overlapMm3:number;gapMm:number|null;towards?:string}{
+ const overlap=(by:readonly number[])=>{
+  const moved=by.every(v=>v===0)?a:{...a,positions:Float32Array.from(a.positions,(v,i)=>v+by[i%3]),bounds:{min:a.bounds.min.map((v,i)=>v+by[i]),max:a.bounds.max.map((v,i)=>v+by[i])}};
+  return interference([moved,b],{minVolumeMm3:CONTACT_MM3}).interfering.reduce((n,p)=>n+p.volumeMm3,0);
+ };
+ const atRest=overlap([0,0,0]);
+ if(atRest>0)return {overlapMm3:atRest,gapMm:0};
+ const axes=direction==='xy'?[0,1]:[['x','y','z'].indexOf(direction)];
+ let best:number|null=null,towards:string|undefined;
+ for(const axis of axes)for(const sign of [1,-1]){
+  const along=(d:number)=>{const v=[0,0,0];v[axis]=sign*d;return v;};
+  if(!(overlap(along(search))>0))continue;
+  let free=0,hit=search;
+  for(let i=0;i<8;i++){const mid=(free+hit)/2;if(overlap(along(mid))>0)hit=mid;else free=mid;}
+  // Free for certain up to here: rounded down to 0.001 mm, never up.
+  const sure=Math.floor(free*1000)/1000;
+  if(best===null||sure<best){best=sure;towards=`${sign>0?'+':'-'}${'XYZ'[axis]}`;}
+ }
+ return {overlapMm3:0,gapMm:best,...(towards?{towards}:{})};
 }
 export function measureDesign(bodies:readonly BodyMesh[],request:DesignMeasureRequest,interference:Interference):DesignMeasurement{
  const solids=bodies.filter(b=>!b.reference&&!b.hole);
@@ -25,10 +51,12 @@ export function measureDesign(bodies:readonly BodyMesh[],request:DesignMeasureRe
   clash={interfering:found.interfering.map(({a,b,volumeMm3})=>({a,b,volumeMm3})),closerThanClearance:found.closerThanClearance.map(({a,b,gapMm})=>({a,b,gapMm}))};
  }
  // Requirements: the gap between named pairs, on the same solids (a hole cutter or reference counts as itself).
- const gaps=request.gaps?.flatMap(({a,b,searchMm})=>{
+ const gaps=request.gaps?.flatMap(({a,b,searchMm,direction})=>{
   const A=bodies.find(x=>x.id===a),B=bodies.find(x=>x.id===b);
   if(!A||!B||!A.indices.length||!B.indices.length)return [];
-  const found=interference([{...A,reference:false,hole:false},{...B,reference:false,hole:false}],{clearanceMm:searchMm});
+  const solidA={...A,reference:false,hole:false},solidB={...B,reference:false,hole:false};
+  if(direction)return [{a,b,searchMm,direction,...travel(solidA,solidB,direction,searchMm,interference)}];
+  const found=interference([solidA,solidB],{clearanceMm:searchMm});
   const overlap=found.interfering.reduce((n,p)=>n+p.volumeMm3,0),near=found.closerThanClearance[0];
   return [{a,b,searchMm,overlapMm3:overlap,gapMm:overlap>0?0:near?(near.gapMm<1e-6?0:near.gapMm):null}];
  });

@@ -7,7 +7,8 @@
  *   size        a body's extent along X, Y or Z (or of all solid bodies together)      mm   mesh
  *   volume      a body's volume (or all solid bodies')                                mm³  mesh
  *   mass        volume × the body's material density                                    g   mesh
- *   clearance   the smallest gap between two bodies (0 when they overlap)               mm   mesh
+ *   clearance   the smallest gap between two bodies (0 when they overlap), or (version 65) how far the first can   mm   mesh
+ *               move along an axis, or sideways in X and Y, before it runs into the second
  *   hole        the diameter of the cylindrical face nearest a point on a body          mm   exact
  *   parameter   a document parameter, or a coded body's `body.param`               its unit  model
  *
@@ -28,6 +29,10 @@ import type {CommandToken} from './command-arguments.js';
 import {t} from './i18n.js';
 
 export const REQUIREMENTS_DOCUMENT_VERSION=64;
+/** A clearance along a direction and a hole chosen by its face name. */
+export const REQUIREMENT_DETAILS_DOCUMENT_VERSION=65;
+export const CLEARANCE_DIRECTIONS=['x','y','z','xy'] as const;
+export type ClearanceDirection=typeof CLEARANCE_DIRECTIONS[number];
 export const MAX_REQUIREMENTS=64;
 export const REQUIREMENT_KINDS=['size','volume','mass','clearance','hole','parameter'] as const;
 export type RequirementKind=typeof REQUIREMENT_KINDS[number];
@@ -45,6 +50,11 @@ export interface Requirement {
  axis?:'x'|'y'|'z';
  /** hole: a point (world mm) on or near the hole. */
  at?:Vec3;
+ /** hole (version 65): the stable name of its cylindrical face (`faces <body> --kind cylinder` lists them). */
+ face?:string;
+ /** clearance (version 65): measured as the free travel of `body` along ±this axis, or in ±X and ±Y (`xy`, sideways),
+  * before it runs into `other`; resting on it is no collision. Without it: the smallest gap. */
+ direction?:ClearanceDirection;
  /** parameter: a document parameter's name, or `<body id>.<param>` of a coded body. */
  parameter?:string;
  /** A few words of the user's own ("fits the drawer"). */
@@ -71,7 +81,7 @@ export interface RequirementResult {
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const finite=(v:unknown,min=-1e9,max=1e9):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
 const idOk=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9_.:-]{1,128}$/.test(v);
-const KEYS:Record<RequirementKind,readonly string[]>={size:['axis'],volume:[],mass:[],clearance:['other'],hole:['at'],parameter:['parameter']};
+const KEYS:Record<RequirementKind,readonly string[]>={size:['axis'],volume:[],mass:[],clearance:['other','direction'],hole:['at','face'],parameter:['parameter']};
 
 /** Validates `doc.requirements` (checkDocument). */
 export function checkRequirements(doc:CadDocument){
@@ -91,7 +101,11 @@ export function checkRequirements(doc:CadDocument){
   if((kind==='clearance'||kind==='hole')&&r.body===undefined)throw bad();
   if(kind==='size'&&!['x','y','z'].includes(String(r.axis)))throw bad();
   if(kind==='clearance'&&(!idOk(r.other)||!doc.roots.includes(r.other)||r.other===r.body))throw bad();
-  if(kind==='hole'&&(!Array.isArray(r.at)||r.at.length!==3||!r.at.every(v=>finite(v))))throw bad();
+  if(kind==='hole'&&(r.at===undefined)===(r.face===undefined))throw bad();
+  if(r.at!==undefined&&(!Array.isArray(r.at)||r.at.length!==3||!r.at.every(v=>finite(v))))throw bad();
+  if(r.face!==undefined&&(typeof r.face!=='string'||!/^\S{1,200}$/.test(r.face)))throw bad();
+  if(r.direction!==undefined&&!(CLEARANCE_DIRECTIONS as readonly string[]).includes(String(r.direction)))throw bad();
+  if((r.face!==undefined||r.direction!==undefined)&&(doc.version as number)<REQUIREMENT_DETAILS_DOCUMENT_VERSION)throw new Error(t('A clearance along a direction and a hole by its face name need document version 65'));
   if(kind==='parameter'&&(typeof r.parameter!=='string'||!r.parameter.trim()||r.parameter.length>160))throw bad();
   if(kind!=='parameter'&&(r.value<0))throw bad();
  }
@@ -114,6 +128,7 @@ const amount=(value:number,unit:string)=>unit?`${formatRequirementNumber(value)}
 function parameterOf(doc:CadDocument,key:string){
  try{return sweepParameters(doc).find(p=>p.key===key||p.kind==='code'&&p.nodeId!==undefined&&`${p.nodeId}.${p.name}`===key);}catch{return undefined;}
 }
+const directionWords=(d:ClearanceDirection)=>d==='xy'?t('sideways (X, Y)'):d==='x'?t('along X'):d==='y'?t('along Y'):t('along Z');
 /** The requirement in words: "Base: width (X) at most 88 mm". */
 export function describeRequirement(doc:CadDocument,r:Requirement):string{
  const bound=r.bound==='max'?t('at most'):t('at least'),limit=amount(r.value,unitOf(doc,r));
@@ -122,16 +137,18 @@ export function describeRequirement(doc:CadDocument,r:Requirement):string{
   case 'size':text=t`${nameOf(doc,r.body)}: ${r.axis==='x'?t('width (X)'):r.axis==='y'?t('depth (Y)'):t('height (Z)')} ${bound} ${limit}`;break;
   case 'volume':text=t`${nameOf(doc,r.body)}: volume ${bound} ${limit}`;break;
   case 'mass':text=t`${nameOf(doc,r.body)}: mass ${bound} ${limit}`;break;
-  case 'clearance':text=t`Clearance between ${nameOf(doc,r.body)} and ${nameOf(doc,r.other)} ${bound} ${limit}`;break;
-  case 'hole':text=t`${nameOf(doc,r.body)}: hole at ${r.at!.map(formatRequirementNumber).join(', ')} ${bound} ${limit} across`;break;
+  case 'clearance':text=r.direction===undefined?t`Clearance between ${nameOf(doc,r.body)} and ${nameOf(doc,r.other)} ${bound} ${limit}`
+   :t`Clearance of ${nameOf(doc,r.body)} to ${nameOf(doc,r.other)} ${directionWords(r.direction)} ${bound} ${limit}`;break;
+  // The face's name starts with the body's id, which the words already say by its name.
+  case 'hole':text=r.face!==undefined?t`${nameOf(doc,r.body)}: hole ${r.face.startsWith(`${r.body}:`)?r.face.slice(r.body!.length+1):r.face} ${bound} ${limit} across`:t`${nameOf(doc,r.body)}: hole at ${r.at!.map(formatRequirementNumber).join(', ')} ${bound} ${limit} across`;break;
   case 'parameter':{const p=parameterOf(doc,r.parameter!);text=t`Parameter ${p?.key??r.parameter!} ${bound} ${limit}`;break;}
  }
  return r.note?`${text} (${r.note})`:text;
 }
 
 /** What a measurement must include for these requirements: the pairs whose gap is wanted. */
-export function requirementGaps(requirements:readonly Requirement[]):{a:string;b:string;searchMm:number}[]{
- return requirements.filter(r=>r.kind==='clearance').map(r=>({a:r.body!,b:r.other!,searchMm:Math.max(r.value,0)+0.5}));
+export function requirementGaps(requirements:readonly Requirement[]):{a:string;b:string;searchMm:number;direction?:ClearanceDirection}[]{
+ return requirements.filter(r=>r.kind==='clearance').map(r=>({a:r.body!,b:r.other!,searchMm:Math.max(r.value,0)+0.5,...(r.direction?{direction:r.direction}:{})}));
 }
 const BASIS_WORD=(basis:RequirementBasis)=>basis==='mesh'?t('mesh'):basis==='exact'?t('exact body'):t('model');
 function result(doc:CadDocument,r:Requirement,basis:RequirementBasis,bodies:readonly string[],measured:number|undefined,error?:string,atLeast?:boolean):RequirementResult{
@@ -166,11 +183,13 @@ export function evaluateRequirements(doc:CadDocument,measurement:DesignMeasureme
    }
    case 'clearance':{
     const pair=[r.body!,r.other!];
-    const gap=measurement?.gaps?.find(g=>g.a===r.body&&g.b===r.other||g.a===r.other&&g.b===r.body);
+    // A directional clearance moves the first body; a plain gap is the same either way round.
+    const gap=measurement?.gaps?.find(g=>g.direction===r.direction&&(g.a===r.body&&g.b===r.other||r.direction===undefined&&g.a===r.other&&g.b===r.body));
     if(!gap)return result(doc,r,'mesh',pair,undefined,measurement?t('a body has no solid geometry'):t('the model is not built yet'));
     const said=(base:RequirementResult,why:string):RequirementResult=>({...base,message:base.message.replace(/ \(([^()]*)\)\.$/,` (${why}; $1).`)});
     if(gap.overlapMm3>0)return said(result(doc,r,'mesh',pair,0),t`they overlap by ${formatRequirementNumber(gap.overlapMm3)} mm³`);
-    if(gap.gapMm===0)return said(result(doc,r,'mesh',pair,0),t('they touch'));
+    if(gap.gapMm===0&&r.direction===undefined)return said(result(doc,r,'mesh',pair,0),t('they touch'));
+    if(r.direction!==undefined&&gap.gapMm!==null&&gap.towards)return said(result(doc,r,'mesh',pair,gap.gapMm),t`first in ${gap.towards}`);
     return gap.gapMm===null?result(doc,r,'mesh',pair,gap.searchMm,undefined,true):result(doc,r,'mesh',pair,gap.gapMm);
    }
    case 'hole':{
@@ -192,10 +211,18 @@ export async function measureRequirementHoles(doc:CadDocument,exact:ExactCommand
  const bodies=[...new Set(holes.map(r=>r.body!))];
  if(!bodies.length)return out;
  let listed:Awaited<ReturnType<ExactCommandHost['run']>>;
- try{listed=await exact.run({operation:'faces',document:doc,bodies,faceMesh:true},signal);}
+ try{listed=await exact.run({operation:'faces',document:doc,bodies,...(holes.some(r=>r.at)?{faceMesh:true}:{})},signal);}
  catch(error){for(const r of holes)out.set(r.id,{error:error instanceof Error?error.message:String(error)});return out;}
  if(listed.operation!=='faces'){for(const r of holes)out.set(r.id,{error:t('The exact kernel returned an unexpected result.')});return out;}
  for(const r of holes){
+  if(r.face!==undefined){
+   // By name: the face itself, whatever else changed around it.
+   const named=listFaces(listed.bodies.filter(b=>b.id===r.body),{})[0]?.faces.find(f=>f.name===r.face);
+   if(!named)out.set(r.id,{error:t`the body has no face ${r.face} any more; faces ${r.body} --kind cylinder lists its holes`});
+   else if(named.radiusMm===undefined)out.set(r.id,{error:t`face ${r.face} is not round (${named.surface})`});
+   else out.set(r.id,{diameterMm:2*named.radiusMm});
+   continue;
+  }
   const nearest=listFaces(listed.bodies.filter(b=>b.id===r.body),{kind:'cylinder',near:r.at!,limit:1})[0]?.faces[0];
   if(!nearest||nearest.radiusMm===undefined)out.set(r.id,{error:t('no cylindrical face on this body')});
   else if((nearest.distanceMm??0)>Math.max(2,nearest.radiusMm))out.set(r.id,{error:t`no hole within ${formatRequirementNumber(Math.max(2,nearest.radiusMm))} mm of the point`});
@@ -204,6 +231,12 @@ export async function measureRequirementHoles(doc:CadDocument,exact:ExactCommand
  return out;
 }
 
+/** The round faces of a body, for choosing a hole by name (the Requirements panel): name, diameter and a point on it. */
+export async function listHoleFaces(doc:CadDocument,exact:ExactCommandHost,body:string,signal?:AbortSignal):Promise<{name:string;diameterMm:number;point:Vec3;surface:string}[]>{
+ const listed=await exact.run({operation:'faces',document:doc,bodies:[body]},signal);
+ if(listed.operation!=='faces')throw new Error(t('The exact kernel returned an unexpected result.'));
+ return (listFaces(listed.bodies,{kind:'cylinder'})[0]?.faces??[]).filter(f=>f.radiusMm!==undefined).map(f=>({name:f.name,diameterMm:2*f.radiusMm!,point:f.point,surface:f.surface}));
+}
 export interface RequirementHosts {measure?:DesignMeasureHost;exact?:ExactCommandHost}
 /** Checks every requirement of a document: measured on the mesh, holes on the exact body when a kernel is there. */
 export async function checkDocumentRequirements(doc:CadDocument,hosts:RequirementHosts,signal?:AbortSignal):Promise<RequirementResult[]>{
@@ -225,10 +258,10 @@ export function formatRequirementResults(results:readonly RequirementResult[]):s
 // The require command: terminal, MCP cad_run_commands and the CLI run.
 //   require [list|check]
 //   require size x|y|z max|min <mm> [body]          require volume max|min <mm³> [body]      require mass max|min <g> [body]
-//   require clearance <body> <body> max|min <mm>     require hole <body> at X,Y,Z max|min <mm>  require param <name> max|min <value>
+//   require clearance <body> <body> [sideways|along x|y|z] max|min <mm>   require hole <body> face <name>|at X,Y,Z max|min <mm>  require param <name> max|min <value>
 //   require set <number|id> max|min <value>          require remove <number|id>
 //   [--note "text"] after an added requirement
-export const REQUIRE_USAGE='require [list|check] | require size x|y|z max|min <mm> ["body"] | require volume|mass max|min <value> ["body"] | require clearance "A" "B" max|min <mm> | require hole "body" at X,Y,Z max|min <mm> | require param <name> max|min <value> | require set <number> max|min <value> | require remove <number> [--note "text"]';
+export const REQUIRE_USAGE='require [list|check] | require size x|y|z max|min <mm> ["body"] | require volume|mass max|min <value> ["body"] | require clearance "A" "B" [sideways|along x|y|z] max|min <mm> | require hole "body" face <name>|at X,Y,Z max|min <mm> | require param <name> max|min <value> | require set <number> max|min <value> | require remove <number> [--note "text"]';
 export interface RequireCommand {
  readonly invocation:string;
  /** Adds, changes or removes a requirement (one Undo step); otherwise it lists or checks. */
@@ -301,12 +334,20 @@ export function parseRequireCommand(session:CadSession,tail:string):RequireComma
   }
   case 'clearance':case 'gap':{
    const body=bodyOf(doc,tokens[1]),other=bodyOf(doc,tokens[2]);if(body===other)throw new Error(t('Choose two different bodies for a clearance'));
-   const bound=boundOf(tokens[3]),value=numberOf(tokens[4]);if(tokens.length>5)throw usageError();
-   draft={kind:'clearance',body,other,bound,value};words=['clearance',body,other,bound,formatRequirementNumber(value)];break;
+   // Optional: along x|y|z, or sideways (x and y): the free travel of the first body instead of the smallest gap.
+   let next=3,direction:ClearanceDirection|undefined;
+   const word=tokens[3]&&!tokens[3].quoted?tokens[3].value.toLowerCase():'';
+   if(word==='sideways'){direction='xy';next=4;}
+   else if(word==='along'){const axis=tokens[4]?.value.toLowerCase();if(!['x','y','z','xy'].includes(axis??''))throw usageError();direction=axis as ClearanceDirection;next=5;}
+   const bound=boundOf(tokens[next]),value=numberOf(tokens[next+1]);if(tokens.length>next+2)throw usageError();
+   draft={kind:'clearance',body,other,bound,value,...(direction?{direction}:{})};
+   words=['clearance',body,other,...(direction?(direction==='xy'?['sideways']:['along',direction]):[]),bound,formatRequirementNumber(value)];break;
   }
   case 'hole':{
-   const body=bodyOf(doc,tokens[1]);if(!tokens[2]||tokens[2].value.toLowerCase()!=='at'||!tokens[3])throw usageError();
-   const at=parseCommandPoint(tokens[3].value),bound=boundOf(tokens[4]),value=numberOf(tokens[5]);if(tokens.length>6)throw usageError();
+   const body=bodyOf(doc,tokens[1]),how=tokens[2]?.value.toLowerCase();if((how!=='at'&&how!=='face')||!tokens[3])throw usageError();
+   const bound=boundOf(tokens[4]),value=numberOf(tokens[5]);if(tokens.length>6)throw usageError();
+   if(how==='face'){const face=tokens[3].value;if(!/^\S{1,200}$/.test(face))throw usageError();draft={kind:'hole',body,face,bound,value};words=['hole',body,'face',face,bound,formatRequirementNumber(value)];break;}
+   const at=parseCommandPoint(tokens[3].value);
    draft={kind:'hole',body,at,bound,value};words=['hole',body,'at',at.map(formatRequirementNumber).join(','),bound,formatRequirementNumber(value)];break;
   }
   case 'param':case 'parameter':{

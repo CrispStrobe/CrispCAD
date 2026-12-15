@@ -30,6 +30,12 @@ npm run build:packages
 node examples/uno-r3-lego-case/build.mjs --out /path/to/folder   # --check only tests the fit
 ```
 
+## Requirements
+
+`build.mjs` writes four requirements into the open and closed projects (document version 65), which CrispCAD checks after every
+change: the base at most 88 × 72 mm (11 × 9 studs), and the board's play sideways at least 0.1 mm and at most `board_fit` + 0.05 mm.
+The board rests on the base's posts, so a plain gap between the two is 0; sideways it can move 0.196 mm (first in +X).
+
 ## Drawing
 
 `drawing.txt` makes an A4 sheet of the base at 1:1 with the overall size, the board posts, the pin

@@ -318,6 +318,11 @@ interface ExactFeature {
   checks, adds, changes and removes them in the terminal, over MCP and in the CLI; every MCP or CLI answer that changes a model with
   requirements reports them (`requirements`, broken ones also under `warnings`); each sweep case shows pass or fail. Nothing is
   refused for a broken requirement: it is named.
+- **Version 65 (2026-12-15)**: a clearance may carry `direction: 'x'|'y'|'z'|'xy'`: then it is how far `body` can move along ±that axis
+  (`xy`: ±X and ±Y, "sideways") before it runs into `other`, found by moving its mesh (one test at the full distance, then halving eight
+  times, rounded down to 0.001 mm); resting on it is no collision (common volume below 0.001 mm³). A hole may name its round face
+  (`face`, as `faces <body> --kind cylinder` lists it) instead of a point (`at`); exactly one of the two. The UNO case's board moves
+  0.196 mm sideways (first in +X); its own build check finds 0.15 mm in 0.05 mm steps.
 - `display` is a cache: the exact result tessellated at 0.01 mm / 10°, bounded like a `mesh`
   node (750 000 coordinates, 1 500 000 indices). `sourceKey` is `exactFeatureKey(doc, id)`, a
   signature of the settings, the source subtree's geometry (ignoring IDs, names, colours,

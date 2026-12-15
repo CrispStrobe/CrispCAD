@@ -103,3 +103,13 @@ describe('over MCP and the CLI',()=>{
   }finally{await host.dispose();await rm(folder,{recursive:true,force:true});}
  },60_000);
 });
+
+describe('when what goes along cannot be worked out',()=>{
+ it('still asks, saying so (P34 follow-up)',async()=>{
+  const {unknownDeletionImpact}=await import('@brickwright/cad-core');
+  const s=createCadSession(),id=s.add({kind:'box',size:[5,5,5]},{name:'Lonely'});
+  const impact=unknownDeletionImpact(s.state.document,[id],new Error('the model did not build'));
+  expect(impact.bodies).toEqual([{id,name:'Lonely'}]);
+  expect(impact.sentence).toBe('What else goes with it could not be worked out (the model did not build).');
+ });
+});

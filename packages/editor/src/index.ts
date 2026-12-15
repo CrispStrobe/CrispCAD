@@ -1,4 +1,4 @@
-import {physicsMaterials,documentGeometryKey,deletionImpact,isSurfaceOperation} from '@brickwright/cad-core';
+import {physicsMaterials,documentGeometryKey,deletionImpact,unknownDeletionImpact,isSurfaceOperation} from '@brickwright/cad-core';
 import {canAddRobotElectronics,addRobotElectronics} from './robot-electronics.js';
 import {mountSimulationPanel} from './simulation-panel.js';
 import {mountScrewRedesign} from './screw-redesign.js';
@@ -1387,9 +1387,9 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   /** Deletes the selection; when more goes with it (a rounding, mates, a drawing sheet), asks first. False: cancelled. */
   async function confirmDelete(ids:readonly string[]):Promise<boolean>{
     const roots=ids.filter(id=>session.state.document.roots.includes(id));if(!roots.length)return true;
-    // When the question cannot be worked out, the delete goes on as before (Undo still brings it back).
+    // When what goes along cannot be worked out, the question says so instead of deleting unasked.
     const expected=session.state.revision;let impact:ReturnType<typeof deletionImpact>;
-    try{impact=deletionImpact(session.state.document,roots);}catch{return true;}
+    try{impact=deletionImpact(session.state.document,roots);}catch(error){impact=unknownDeletionImpact(session.state.document,roots,error);}
     if(!impact.sentence)return true;
     if(!await deleteQuestion.ask(impact))return false;
     if(session.state.revision!==expected)throw new Error(t('The model changed meanwhile; nothing was deleted.'));

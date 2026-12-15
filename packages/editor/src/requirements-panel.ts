@@ -4,7 +4,7 @@
 // Edit and Remove; Add opens a small form. The list is checked after every change: the mesh at once, holes on the exact
 // body after that; never during a drag (the check waits until the model is built and the pointer is let go). A body with
 // a broken requirement gets a red box in the view.
-import {checkDocumentRequirements,describeRequirement,formatRequirementNumber,sweepParameters,t} from '@brickwright/cad-core';
+import {checkDocumentRequirements,describeRequirement,formatRequirementNumber,listHoleFaces,sweepParameters,t} from '@brickwright/cad-core';
 import type {CadSession,DesignMeasureHost,ExactCommandHost,Requirement,RequirementKind,RequirementResult} from '@brickwright/cad-core';
 
 export interface RequirementsPanelHost {
@@ -84,11 +84,28 @@ export function mountRequirementsPanel(host:RequirementsPanelHost){
     const axis=k==='size'?select(t('Axis'),[['x',t('width (X)')],['y',t('depth (Y)')],['z',t('height (Z)')]]):undefined;if(axis)fields.append(axis.wrap);
     read=()=>({kind:k,...(body.input.value?{body:body.input.value}:{}),...(axis?{axis:axis.input.value as 'x'|'y'|'z'}:{})});
    }else if(k==='clearance'){
-    const all=bodies(),a=select(t('Between'),all),b=select(t('and'),all,all[1]?.[0]);fields.append(a.wrap,b.wrap);bound.input.value='min';
-    read=()=>({kind:k,body:a.input.value,other:b.input.value});
+    const all=bodies(),a=select(t('Body'),all),b=select(t('to'),all,all[1]?.[0]);bound.input.value='min';
+    // Sideways: how far the first body can move in X and Y before it runs into the second (a board resting on its posts).
+    const how=select(t('Measured'),[['',t('smallest gap')],['xy',t('sideways (X, Y)')],['x',t('along X')],['y',t('along Y')],['z',t('along Z')]]);
+    fields.append(a.wrap,b.wrap,how.wrap);
+    read=()=>({kind:k,body:a.input.value,other:b.input.value,...(how.input.value?{direction:how.input.value as 'x'|'y'|'z'|'xy'}:{})});
    }else if(k==='hole'){
-    const body=select(t('Body'),bodies()),point=input(t('Point on the hole (X, Y, Z mm)'),'0, 0, 0');fields.append(body.wrap,point.wrap);
-    read=()=>{const at=point.input.value.split(/[,;\s]+/).filter(Boolean).map(Number);if(at.length!==3||at.some(v=>!Number.isFinite(v)))throw new Error(t('Give the point as X, Y, Z in mm'));return {kind:k,body:body.input.value,at:at as [number,number,number]};};
+    // Holes by the name of their round face; the exact kernel lists them (loaded on Find holes).
+    const body=select(t('Body'),bodies()),hole=select(t('Hole'),[]),find=button(t('Find holes'));
+    hole.input.disabled=true;fields.append(body.wrap,find,hole.wrap);
+    const load=async()=>{
+     find.disabled=true;hole.input.replaceChildren();hole.input.disabled=true;error.textContent=t('Looking for holes on the exact body…');
+     try{
+      const found=await listHoleFaces(doc(),host.exact(),body.input.value);
+      for(const f of found){const o=el('option','',t`${f.name} · Ø ${formatRequirementNumber(f.diameterMm)} mm at ${f.point.map(v=>formatRequirementNumber(Math.round(v*100)/100)).join(', ')}`);o.value=f.name;o.dataset.diameter=String(f.diameterMm);hole.input.append(o);}
+      error.textContent=found.length?'':t('This body has no round faces.');hole.input.disabled=!found.length;
+      if(found.length&&value.input.value==='')value.input.value=formatRequirementNumber(found[0].diameterMm);
+     }catch(e){error.textContent=e instanceof Error?e.message:String(e);}
+     finally{find.disabled=false;}
+    };
+    find.onclick=()=>void load();body.input.onchange=()=>{hole.input.replaceChildren();hole.input.disabled=true;};
+    hole.input.onchange=()=>{const d=hole.input.selectedOptions[0]?.dataset.diameter;if(d)value.input.value=formatRequirementNumber(Number(d));};
+    read=()=>{if(!hole.input.value)throw new Error(t('Find the holes of the body first, then choose one'));return {kind:k,body:body.input.value,face:hole.input.value};};
    }else{
     const params=sweepParameters(doc());
     if(!params.length)fields.append(el('p','requirement-fixed',t('The model has no parameters yet.')));
