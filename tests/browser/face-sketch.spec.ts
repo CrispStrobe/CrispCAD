@@ -43,9 +43,10 @@ test('tap the top, sketch on it in the view, snap to an edge, cut a pocket; it s
  await m.drag(from,to,async()=>{await expect(page.locator('.face-sketch-snap')).toHaveText('middle of the edge');await shot(page,info,'3-snapped.png');});
  const y=Number(await sketch.getByRole('textbox',{name:'Middle Y (mm)'}).inputValue());expect(Math.abs(y)).toBe(15);
  expect(await sketch.getByRole('textbox',{name:'Middle X (mm)'}).inputValue()).toBe('0');
- // Type the sizes and move it back in from the edge.
- for(const [name,value] of [['Width (mm)','10'],['Height (mm)','6'],['Middle Y (mm)',String(Math.sign(y)*8)]] as const){const input=sketch.getByRole('textbox',{name});await input.fill(value);await input.press('Tab');}
- await expect(sketch).toContainText(`Rectangle 10 × 6 mm, middle at 0, ${Math.sign(y)*8}`);
+ // 5 mm from the face's left and lower edges, typed (as a finger or the keyboard does it).
+ for(const [name,value] of [['Width (mm)','10'],['Height (mm)','6'],['From the left edge (mm)','5'],['From the lower edge (mm)','5']] as const){const input=sketch.getByRole('textbox',{name});await input.fill(value);await input.press('Tab');}
+ await expect(sketch).toContainText('Rectangle 10 × 6 mm, middle at -10, -7');
+ await shot(page,info,'3b-five-from-the-edges.png');
  const next=sketch.getByRole('button',{name:'Next: extrude or cut'});if(m.touch)expect((await next.boundingBox())!.height).toBeGreaterThanOrEqual(44);
  await m.press(next);await expect(sketch).toBeHidden();
  const panel=panelOf(page,'Extrude or cut');

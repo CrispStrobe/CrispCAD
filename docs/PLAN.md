@@ -345,13 +345,6 @@ The existing ways into a sketch must reach a face too: BrickWright's "Send to CA
 `costume-profiles.ts`, `costume-refresh.ts`; a refresh keeps the face), SVG icons, DXF/DWG import and lettering. BrickWright's plane picker gets a face
 option through the SDK in the next pin.
 
-**P40. Sketch in the view, on the face (M). In progress 2026-12-15.** Draw directly on the face in the 3D view: its outline and
-frame (0, 0, X, Y) shown, rectangle, circle and outline with handles and typed sizes in the panel beside the view, snapping to the
-face's corners, the middles of its edges, its middle and its edges with a label of what was met (`packages/core/src/face-snap.ts`,
-the first part of P25), and no window for face sketches (`packages/editor/src/face-sketch-view.ts`). With it the two P14 leftovers:
-a cut that splits the body says so, and the way out for a lost face is tested in the browser. **Done when** a pocket is drawn,
-snapped and cut on the top of a box by mouse, finger and keyboard without a window, on `chromium` and `ipad`.
-
 **P15. Edge groups (S, first part goes into P12.0).**
 "Along the rounding line", "all edges of this face", "same size", with the number of edges. Part one stores the edges' names. Part two
 may store the rule, only if it matches exactly the edges picked, and asks when the count changes ("6 edges, now 8").
@@ -519,6 +512,9 @@ middle or any reference to where the shape lands. Draw directly on the face in t
 shown, rectangle, circle and outline with handles and typed sizes, snapping to the face's edges and middle (first part of P25), the window gone.
 Also from P14: a cut through the whole body that splits it into pieces says so; the lost-face way out tested in the browser.
 **Done when** a pocket can be placed 5 mm from two edges of a face by mouse, finger and keyboard without a window, on chromium and ipad.
+State 2026-12-15: drawn in the view (`packages/editor/src/face-sketch-view.ts`) with the face's outline, 0, 0, X and Y, handles, typed
+sizes and the distances from the face's edges; snapping in `packages/core/src/face-snap.ts` (corner, middle of an edge, middle of the
+face, 0, 0, on an edge; a label says which); a split by a cut is reported; the lost-face way out runs in the browser.
 
 **P33. Small ideas from the same reviews (each S, take them along with the task named).**
 - With P21: the agent can read what the user has selected, as stable names. Cheapest first slice.

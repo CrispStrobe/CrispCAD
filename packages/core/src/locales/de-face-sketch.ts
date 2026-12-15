@@ -116,4 +116,6 @@ export const messages:Record<string,string>={
  'middle of the edge':'Mitte der Kante',
  'middle of the face':'Mitte der Fläche',
  'on the edge':'auf der Kante',
+ 'From the left edge (mm)':'Abstand zur linken Kante (mm)',
+ 'From the lower edge (mm)':'Abstand zur unteren Kante (mm)',
 };

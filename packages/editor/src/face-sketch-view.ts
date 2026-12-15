@@ -89,12 +89,16 @@ export function mountFaceSketchView(options:FaceSketchViewOptions){
  const kindWrap=el('label','tool-setting');kindWrap.append(el('span','',t('Shape')),kind);
  const field=(label:string)=>{const wrap=el('label','tool-setting'),input=el('input');input.type='text';input.autocomplete='off';input.spellcheck=false;input.inputMode='decimal';wrap.append(el('span','',label),input);return {wrap,input};};
  const width=field(t('Width (mm)')),height=field(t('Height (mm)')),diameter=field(t('Diameter (mm)')),atX=field(t('Middle X (mm)')),atY=field(t('Middle Y (mm)'));
+ // How far the shape stands from the face's edges at −X and −Y (its left and lower side, seen as the sketch is).
+ const gapX=field(t('From the left edge (mm)')),gapY=field(t('From the lower edge (mm)'));
+ const faceMin=[xs.length?Math.min(...xs):0,ys.length?Math.min(...ys):0];
+ const halfOf=(axis:0|1)=>shape.kind==='rectangle'?(axis?shape.height:shape.width)/2:shape.kind==='circle'?shape.diameter/2:0;
  const pointsWrap=el('label','tool-setting'),points=el('textarea');points.rows=4;points.spellcheck=false;points.setAttribute('aria-label',t('Points X, Y (mm), one per line'));pointsWrap.append(el('span','',t('Points X, Y (mm), one per line')),points);
  const tapHint=el('p','hint',t('Tap the face to add a point; drag a point to move it.'));
  const back=button(t('Take back the last point'),()=>{if(shape.kind==='outline'&&shape.points.length){shape.points.pop();update();}});
  const snapWrap=el('label','tool-setting tool-setting-check'),snapBox=el('input');snapBox.type='checkbox';snapBox.checked=true;snapWrap.append(snapBox,el('span','',t('Snap to the face: corners, middles, edges')));
  snapBox.onchange=()=>{snapping=snapBox.checked;};
- const fields=el('div','tool-fields');fields.append(kindWrap,width.wrap,height.wrap,diameter.wrap,atX.wrap,atY.wrap,pointsWrap,tapHint,back,snapWrap);
+ const fields=el('div','tool-fields');fields.append(kindWrap,width.wrap,height.wrap,diameter.wrap,atX.wrap,atY.wrap,gapX.wrap,gapY.wrap,pointsWrap,tapHint,back,snapWrap);
  const status=el('p','tool-panel-state');status.setAttribute('role','status');
  const alert=el('p','tool-panel-problem');alert.setAttribute('role','alert');
  const more=el('details','tool-panel-more');more.append(el('summary','',t('More')));
@@ -116,6 +120,8 @@ export function mountFaceSketchView(options:FaceSketchViewOptions){
  const position=(input:HTMLInputElement)=>featureValue(readToolValue(input.value,doc,'mm',-1e5,1e5),doc);
  atX.input.onchange=typed(()=>{if(shape.kind==='rectangle'||shape.kind==='circle')shape.x=position(atX.input);});
  atY.input.onchange=typed(()=>{if(shape.kind==='rectangle'||shape.kind==='circle')shape.y=position(atY.input);});
+ gapX.input.onchange=typed(()=>{if(shape.kind==='rectangle'||shape.kind==='circle')shape.x=round(faceMin[0]+position(gapX.input)+halfOf(0),1e-6);});
+ gapY.input.onchange=typed(()=>{if(shape.kind==='rectangle'||shape.kind==='circle')shape.y=round(faceMin[1]+position(gapY.input)+halfOf(1),1e-6);});
  points.onchange=typed(()=>{
   if(shape.kind!=='outline')return;
   const list=points.value.split('\n').map(line=>line.trim()).filter(Boolean).map(line=>{const parts=line.split(/[,;\s]+/).map(Number);if(parts.length!==2||!parts.every(Number.isFinite))throw new Error(t('Give each point as X, Y on a line of its own.'));return [parts[0],parts[1]] as [number,number];});
@@ -215,11 +221,11 @@ export function mountFaceSketchView(options:FaceSketchViewOptions){
  function render(){
   const s=shape,rect=s.kind==='rectangle',circle=s.kind==='circle',points2=s.kind==='outline';
   kind.value=s.kind;
-  width.wrap.hidden=height.wrap.hidden=!rect;diameter.wrap.hidden=!circle;atX.wrap.hidden=atY.wrap.hidden=!(rect||circle);pointsWrap.hidden=tapHint.hidden=back.hidden=!points2;
+  width.wrap.hidden=height.wrap.hidden=!rect;diameter.wrap.hidden=!circle;atX.wrap.hidden=atY.wrap.hidden=gapX.wrap.hidden=gapY.wrap.hidden=!(rect||circle);pointsWrap.hidden=tapHint.hidden=back.hidden=!points2;
   const set=(input:HTMLInputElement,value:number)=>{if(document.activeElement!==input)input.value=shown(value);};
   if(rect){set(width.input,s.width);set(height.input,s.height);}
   if(circle)set(diameter.input,s.diameter);
-  if(rect||circle){set(atX.input,s.x);set(atY.input,s.y);}
+  if(rect||circle){set(atX.input,s.x);set(atY.input,s.y);set(gapX.input,s.x-halfOf(0)-faceMin[0]);set(gapY.input,s.y-halfOf(1)-faceMin[1]);}
   if(points2&&document.activeElement!==points)points.value=s.points.map(p=>`${shown(p[0])}, ${shown(p[1])}`).join('\n');
   back.disabled=!points2||!s.points.length;
   const drawn=outline();
