@@ -125,7 +125,7 @@ The owner approved all proposals and this order on 2026-12-14. A step starts whe
 | Order | Tasks | Why here |
 |---|---|---|
 | 8 | P23 newer kernel base: moved to the front, see above | fixes faults under everything else |
-| 9 | P24 agents cannot lose parts (done, 359750b), P34 requirements in the model, P17 dependents, P22 tool names | small, useful at once |
+| 9 | P24 agents cannot lose parts (done, 359750b), P34 requirements in the model (done, bae2a9b), P17 dependents (done, 006b8f6), P22 tool names (done, 6a504a8) | small, useful at once |
 | 10 | P14 sketch on a face (done, bb91744, version 62); P40 sketch in the view, next; P39 the remaining windows | needed for almost every part |
 | 11 | P13 numbers in scripts from the view, P25 snapping | |
 | 12 | P28 fits per printer, then P37 joints, P27 mesh repair, P29 ready to print, P38 filament estimate | for 3D printing; P37 and P38 need test prints |
@@ -366,6 +366,9 @@ agent gets "applied" or "discarded" with the reason the user typed, and nothing 
 
 **P17. Name what depends on a part before deleting it (S).**
 Use the dependency graph: "The rounding and 2 mates go too". Delete, or cancel; undo as today. Same text in command, MCP and CLI.
+**Done 2026-12-15 (006b8f6)**: the delete is tried on a copy and compared, so the sentence names what really goes (features, parts,
+mates, connectors, tracers, parameter links, exploded-view steps, requirements; linked instances become copies; drawing sheets that
+show it). Editor: Delete or Cancel before Delete and Cut, only when more goes; `dependents`, `delete`'s answer, the MCP/CLI refusal.
 
 **P18. More sketch constraints (L).**
 Angle, concentric, symmetric, midpoint and equal on free geometry, beyond closed outlines of up to 32 points; then DXF and SVG import as
@@ -383,6 +386,8 @@ An agent can ask "which edge?" and the user taps it, or offers up to three varia
 
 **P22. Find tools by the names other apps use (S).**
 "Push/pull", "press pull", "group", "pocket", "hole tool" and their German names in the command palette's aliases.
+**Done 2026-12-15 (6a504a8)**: `otherAppNames` in `command-registry.ts`, English and German; a whole name ranks the tool first and
+the result shows it ("Sketch & extrude · push/pull").
 
 **P23a. Guard against wrong exact results (S, before everything else).**
 Kernel 0.1.14 can join bodies into a result that counts as valid but lacks material: a pipe elbow with a ball of the same radius, a
@@ -491,6 +496,11 @@ Choose the face that lies on the bed; split a part that is too large, with pins 
 "At most 88 mm wide", "under 40 g", "0.2 mm clearance to the board", "M3 hole stays 3.2": a list in the document (new version), checked
 after every edit with the values `cad_inspect` and the sweep already compute. **Done when** GUI, MCP and CLI name the broken one, and
 the sweep shows pass or fail per case. Each result says whether it used the mesh or the exact body; slow checks do not block a drag.
+**Done 2026-12-15 (bae2a9b, document version 64)**: size per axis, volume, mass, clearance, hole diameter (exact body), parameter;
+`require` in terminal, MCP and CLI; answers of edits report them; sweep cases pass or fail; Requirements list in the side panel with a
+red box on the body. UNO case: 87.8 × 71.8 mm fits 88 × 72; the board rests on the base's posts, so "at least 0.2 mm between board and
+base" is broken (they touch). **Open:** a clearance along one direction only (the board's 0.35 mm lateral fit cannot be asked for
+today); holes are found by a point, not by a face name; the sweep does not check holes.
 
 **P35. Building instructions (M, first slice about a week).**
 A PDF with a parts page and one page per step, new parts highlighted; for LEGO models and own kits.
