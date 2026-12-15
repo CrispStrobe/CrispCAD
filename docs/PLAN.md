@@ -116,8 +116,8 @@ Several sessions share this Mac; its load reached 200 to 280 and its disk ran fu
 | 3 | P9 labelled faces and queries, splines | done (fc311ac, 67a1a5b): 435 of 717 scripts; assemblies (c) open |
 | 4 | P12a sheet metal, basics | done (8bd1e9b, 75299d6, 6b3e3fb): commands, MCP, editor tools, flat pattern, DXF; 16 kernelCAD scripts |
 | 5 | P12b surfaces, basics | done (2a59bb9, 52e27ba; version 63) |
-| 6 | P12c sheet metal, complete | done: cut-out tool, red overlaps, hems, 180° folds (67), partial flanges, reliefs, wide corners (68), corner reliefs, checked bend order, bend table on drawings (70) |
-| 7 | P12d freeform: prototype shown to the owner first | approved |
+| 6 | P12c sheet metal, complete | done (6b7c5bf, 38b1d02, f9cdb0c, 0cb72d8a; versions 67, 68, 70): cut-out tool, overlaps, hems, 180° folds, partial flanges, corner reliefs, checked bend order, bend table; round reliefs refused |
+| 7 | P12d freeform: prototype shown to the owner first | prototype in work |
 | 8 to 15 | P13 to P38, from comparing other CAD apps, in the order below | approved 2026-12-14 |
 
 The owner approved all proposals and this order on 2026-12-14. A step starts when an agent is free; independent ones may run side by side.
