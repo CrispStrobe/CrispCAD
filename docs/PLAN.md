@@ -128,7 +128,7 @@ The owner approved all proposals and this order on 2026-12-14. A step starts whe
 | 9 | P24, P34 (version 64), P17, P22: done (359750b, bae2a9b, 006b8f6, 6a504a8) | |
 | 10 | P14 sketch on a face (done, bb91744, version 62); P40 sketch in the view, next; P39 the remaining windows | needed for almost every part |
 | 11 | P13 numbers in scripts from the view (done, 4ee266f); P25 snapping (done, fda12d8) | follow-ups: arrow near the hole and finer steps for small values; arrows for profile numbers, repeat spacing, resize; snapping for tool arrows and sloped faces |
-| 12 | P28 fits per printer (done 2026-12-15, a059691), then P37 joints; P27 mesh repair, P29 ready to print, P38 filament estimate: done 2026-12-15 (d3bd391, 4292982, f52391d) | for 3D printing; P37 and P38 need test prints |
+| 12 | P28 fits per printer (done, a059691, version 69), P27, P29, P38 (done); P37 joints (in work: built, then waiting for test prints) | the owner prints the coupons |
 | 13 | P35 building instructions: done (b03db37, 11f5929, a1b534f; version 66) | open: ROTSTEP views, several steps per page, arrows, large models over MCP/CLI, part numbers for hand-inserted parts |
 | 14 | P26 FreeCAD import, then P36 STEP to features | share the check against the original |
 | 15 | P16, P20, P21 (in work), then P15 part two, P18, P19, P30, P31, P32 | |
