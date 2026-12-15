@@ -127,9 +127,9 @@ The owner approved all proposals and this order on 2026-12-14. A step starts whe
 | 8 | P23 newer kernel base: moved to the front, see above | fixes faults under everything else |
 | 9 | P24, P34 (version 64), P17, P22: done (359750b, bae2a9b, 006b8f6, 6a504a8) | |
 | 10 | P14 sketch on a face (done, bb91744, version 62); P40 sketch in the view, next; P39 the remaining windows | needed for almost every part |
-| 11 | P13 numbers in scripts from the view (done 2026-12-15); P25 snapping (done, fda12d8; arrows of tools and sloped faces still open) | |
+| 11 | P13 numbers in scripts from the view (done, 4ee266f); P25 snapping (done, fda12d8) | follow-ups: arrow near the hole and finer steps for small values; arrows for profile numbers, repeat spacing, resize; snapping for tool arrows and sloped faces |
 | 12 | P28 fits per printer (in work), then P37 joints; P27 mesh repair, P29 ready to print, P38 filament estimate (in work) | for 3D printing; P37 and P38 need test prints |
-| 13 | P35 building instructions | LEGO builders, kits |
+| 13 | P35 building instructions (in work) | LEGO builders, kits |
 | 14 | P26 FreeCAD import, then P36 STEP to features | share the check against the original |
 | 15 | P16, P20, P21, then P15 part two, P18, P19, P30, P31, P32 | |
 
