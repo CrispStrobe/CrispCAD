@@ -117,4 +117,8 @@ export const messages:Record<string,string>={
  'Stainless steel':'Edelstahl','Aluminium':'Aluminium','Brass':'Messing','A plate of sheet metal to bend':'Eine Blechplatine zum Biegen','Made from':'Gemacht aus','The body {0}':'Körper {0}','A new rectangle':'Neues Rechteck',
  'Inside radius of the bends (mm)':'Innenradius der Biegungen (mm)','needed':'erforderlich','from the thickness':'aus der Dicke','Give the inside radius its bends use.':'Gib den Innenradius an, den die Biegungen verwenden.',
  '{0} mm · inside radius {1} mm · K-factor {2}':'{0} mm · Innenradius {1} mm · K-Faktor {2}','Working out the exact result…':'Das exakte Ergebnis wird berechnet …',
+ 'The sheet is cut {0} mm shorter, so the outside stays where its edge was.':'Das Blech wird {0} mm kürzer geschnitten, damit außen das Maß bis zur alten Kante bleibt.',
+ 'The bend starts at the edge, so the part grows by the bend and the flange.':'Die Biegung beginnt an der Kante, das Teil wächst also um Biegung und Lasche.',
+ 'Inside radius {0} mm, K-factor {1}.':'Innenradius {0} mm, K-Faktor {1}.','Less {0}':'{0} kleiner','More {0}':'{0} größer','The arrow changes':'Der Pfeil ändert',
+ 'Bends':'Biegt','Up':'Nach oben','Down':'Nach unten','{0}, upper edge, {1} mm':'{0}, obere Kante, {1} mm','{0}, lower edge, {1} mm':'{0}, untere Kante, {1} mm',
 };

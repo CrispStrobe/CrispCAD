@@ -56,7 +56,13 @@ function bendSettings(doc:CadDocument,sheet:SheetInfo,node:ExactFeatureNode|unde
  const k=textField(t('K-factor (0 to 1, or DIN 6935)'),kFactor===undefined?'':kFactor==='din6935'?t('DIN 6935'):String(kFactor),text=>{kFactor=text.trim()?readKFactor(text,doc):undefined;changed();},`${sheet.kFactor==='din6935'?t('DIN 6935'):sheet.kFactor} · ${own}`);
  element.append(r.wrap,k.wrap,used);
  return {element,settings:()=>({radius,kFactor}),radius:()=>{try{return radius===undefined?sheet.radius:featureValue(radius,doc);}catch{return sheet.radius;}},
-  show(bends?:readonly BendReport[]){if(bends?.length)used.textContent=formatBendReport(bends[0]).trim();}};
+  show(bends?:readonly BendReport[]){
+   const bend=bends?.[0];if(!bend)return;
+   // One plain sentence; the values in the hint.
+   const k=bend.kSource==='din6935'?t('DIN 6935'):String(Number(bend.kFactor.toFixed(4)));
+   used.textContent=bend.bendPosition==='inward'?t`The sheet is cut ${Number((bend.cutBack??0).toFixed(3))} mm shorter, so the outside stays where its edge was.`:bend.bendPosition==='edge'?t('The bend starts at the edge, so the part grows by the bend and the flange.'):t`Inside radius ${bend.radius} mm, K-factor ${k}.`;
+   used.title=formatBendReport(bend).trim();
+  }};
 }
 /** Our own messages without the name of the feature in front, and whether a smaller value can help. */
 export function sheetFailure(error:unknown):{message:string;smaller:boolean}{
@@ -82,40 +88,87 @@ export function flangeEdges(parts:BodyParts,sheet:Pick<SheetInfo,'regions'>):num
  const sides=new Set(sheet.regions.flatMap(r=>[r.a,r.b])),flat=new Set(parts.faces.filter(f=>f.surface==='plane').map(f=>f.name));
  return parts.edges.flatMap((edge,i)=>{const faces=edge.reference?.faces;return edge.curve==='line'&&faces&&faces.filter(f=>sides.has(f)).length===1&&faces.every(f=>flat.has(f))?[i]:[];});
 }
-export function flangeTool(options:Options):ToolModel{
- const {doc,parts,sheet,choice,edit}=options,frames=createEdgeFrames(parts),sides=new Set(sheet.regions.flatMap(r=>[r.a,r.b])),usable=flangeEdges(parts,sheet),can=new Set(usable);
- let chosen=(choice?.edges??[]).filter(i=>can.has(i)),gone=0,changed=()=>{};
- if(edit&&isEdgeReferences(edit.edges)){
-  const index=new Map(usable.map(i=>[formatEdgeReference(parts.edges[i].reference!),i]));
-  for(const reference of edit.edges.references){const i=index.get(formatEdgeReference(reference));if(i===undefined)gone++;else chosen.push(i);}
+/** What a flange tool has been told, kept when it changes between pulling the length and the angle. */
+export interface FlangeState {chosen:number[];side:'up'|'down';length?:FeatureScalar;angle:FeatureScalar;position:'inward'|'edge';radius?:FeatureScalar;kFactor?:SheetKFactor}
+const worldSides:readonly [string,readonly number[]][]=[['Top',[0,0,1]],['Bottom',[0,0,-1]],['Front',[0,-1,0]],['Back',[0,1,0]],['Right',[1,0,0]],['Left',[-1,0,0]]];
+/** A number with − and + as the tool's main value has, for the value the arrow does not pull. */
+function numberRow(label:string,unit:string,value:FeatureScalar,step:number,read:(text:string)=>FeatureScalar,change:(value:FeatureScalar)=>void,shown:()=>number){
+ const row=document.createElement('div'),name=document.createElement('label'),input=document.createElement('input'),less=document.createElement('button'),more=document.createElement('button'),unitText=document.createElement('span');
+ row.className='tool-panel-value';input.type='text';input.autocomplete='off';input.spellcheck=false;input.value=String(value);input.id=`tool-value-${label}`;name.htmlFor=input.id;name.textContent=label;
+ unitText.className='tool-panel-unit';unitText.textContent=unit;less.type=more.type='button';less.textContent='−';more.textContent='+';less.setAttribute('aria-label',t`Less ${label}`);more.setAttribute('aria-label',t`More ${label}`);
+ const set=(next:FeatureScalar)=>{try{const checked=read(String(next));input.value=String(checked);input.removeAttribute('aria-invalid');change(checked);}catch(error){input.setAttribute('aria-invalid','true');input.title=error instanceof Error?error.message:String(error);}};
+ input.onchange=()=>set(input.value);less.onclick=()=>set(Number((shown()-step).toFixed(4)));more.onclick=()=>set(Number((shown()+step).toFixed(4)));
+ row.append(name,less,input,unitText,more);return row;
+}
+/** A flange on whole edges. The arrow pulls its length or, with `pull: 'angle'`, turns it about the bend; turned past 0 it
+ * goes to the other side of the sheet. `restart` opens the tool again with the other one. */
+export function flangeTool(options:Options&{readonly state?:FlangeState;readonly pull?:'length'|'angle';restart?(model:ToolModel):void}):ToolModel{
+ const {doc,parts,sheet,choice,edit,pull='length'}=options,frames=createEdgeFrames(parts),sides=new Set(sheet.regions.flatMap(r=>[r.a,r.b])),usable=flangeEdges(parts,sheet),can=new Set(usable);
+ const regionOf=(edge:number)=>sheet.regions.find(r=>parts.edges[edge].reference!.faces.some(f=>f===r.a||f===r.b))!;
+ const rimOf=(edge:number)=>parts.edges[edge].reference!.faces.find(f=>!sides.has(f))!,sideOf=(edge:number):'up'|'down'=>parts.edges[edge].reference!.faces.includes(regionOf(edge).a)?'up':'down';
+ /** The same edge of the rim on the other side of the sheet. */
+ const partner=(edge:number)=>{const region=regionOf(edge),rim=rimOf(edge),other=sideOf(edge)==='up'?region.b:region.a;return usable.find(i=>{const faces=parts.edges[i].reference!.faces;return faces.includes(rim)&&faces.includes(other);})??edge;};
+ const onSide=(edge:number,side:'up'|'down')=>sideOf(edge)===side?edge:partner(edge);
+ let gone=0,changed=()=>{};
+ const state:FlangeState=options.state??{chosen:[],side:'up',angle:edit?.angle??90,position:edit?.bendPosition??'inward',...(edit?.size!==undefined?{length:edit.size}:{}),...(edit?.radius!==undefined?{radius:edit.radius}:{}),...(edit?.kFactor!==undefined?{kFactor:edit.kFactor}:{})};
+ if(!options.state){
+  if(edit&&isEdgeReferences(edit.edges)){
+   const index=new Map(usable.map(i=>[formatEdgeReference(parts.edges[i].reference!),i]));
+   for(const reference of edit.edges.references){const i=index.get(formatEdgeReference(reference));if(i===undefined)gone++;else state.chosen.push(i);}
+   if(state.chosen.length)state.side=sideOf(state.chosen[0]);
+  }else state.chosen=[...new Set((choice?.edges??[]).filter(i=>can.has(i)).map(i=>onSide(i,'up')))];
  }
- let angle:FeatureScalar=edit?.angle??90,position=edit?.bendPosition??'inward';
- const degrees=()=>{try{return featureValue(angle,doc,'deg');}catch{return 90;}};
- const bend=bendSettings(doc,sheet,edit,()=>changed()),fields=document.createElement('div');fields.className='tool-fields';
- fields.append(textField(t('Angle (°)'),String(angle),text=>{angle=readToolValue(text,doc,'°',1,179);changed();}).wrap,
-  choiceField(t('Where it bends'),[['inward',t('Outside size stays')],['edge',t('At the edge: the part grows')]],position,value=>{position=value as typeof position;changed();}).wrap);
+ const degrees=(value:FeatureScalar=state.angle)=>{try{return featureValue(value,doc,'deg');}catch{return 90;}};
+ const bend=bendSettings(doc,sheet,{...(edit??{}),radius:state.radius,kFactor:state.kFactor} as ExactFeatureNode,()=>changed()),fields=document.createElement('div');fields.className='tool-fields';
+ const settingsNow=()=>{const own=bend.settings();state.radius=own.radius;state.kFactor=own.kFactor;return own;};
+ const shape=(angle=degrees())=>{const turn=Math.abs(angle)*RAD,r=bend.radius(),setback=(r+sheet.thickness)*Math.tan(turn/2);return {turn,r,setback,back:state.position==='inward'?setback:0};};
+ const initialLength=state.length??Math.max(Math.ceil(shape().setback*1.5),Math.round(sheet.thickness*10));
+ const length=()=>{try{return featureValue(state.length??initialLength,doc);}catch{return 10;}};
+ // The arrow pulls one value; the other is a number with − and +.
+ const toggle=document.createElement('div'),pulling=(kind:'length'|'angle',label:string)=>{const button=document.createElement('button');button.type='button';button.textContent=label;button.setAttribute('aria-pressed',String(pull===kind));
+  button.onclick=()=>{if(pull===kind||!options.restart)return;settingsNow();options.restart(flangeTool({...options,state:{...state},pull:kind}));};return button;};
+ toggle.className='tool-segments';toggle.setAttribute('role','group');toggle.setAttribute('aria-label',t('The arrow changes'));toggle.append(pulling('length',t('Length')),pulling('angle',t('Angle')));
+ const sideField=choiceField(t('Bends'),[['up',t('Up')],['down',t('Down')]],state.side,value=>{state.side=value as 'up'|'down';state.chosen=state.chosen.map(i=>onSide(i,state.side));changed();});
+ if(options.restart)fields.append(toggle);
+ fields.append(pull==='length'?numberRow(t('Angle'),'°',state.angle,15,text=>readToolValue(text,doc,'°',1,179),value=>{state.angle=value;changed();},()=>degrees())
+  :numberRow(t('Length'),'mm',state.length??initialLength,5,text=>readToolValue(text,doc,'mm',.1,10_000),value=>{state.length=value;changed();},length),
+  sideField.wrap,choiceField(t('Where it bends'),[['inward',t('Outside size stays')],['edge',t('At the edge: the part grows')]],state.position,value=>{state.position=value as typeof state.position;changed();}).wrap);
  /** The edge in the world: its ends, away from the sheet, and the side it is bent to. */
  const frame=(edge:number)=>{
   const found=frames(edge),given=parts.edges[edge];if(!found||!given?.reference)return undefined;
   const {a,b,point}=found.middle,first=sides.has(given.reference.faces[0]),out=(first?a:b).map(v=>-v) as Vec3,up=(first?b:a).map(v=>-v) as Vec3;
   return {from:given.points[0] as Vec3,to:given.points[given.points.length-1] as Vec3,middle:point,out,up};
  };
- const shape=()=>{const turn=degrees()*RAD,r=bend.radius(),setback=(r+sheet.thickness)*Math.tan(turn/2);return {turn,r,setback,back:position==='inward'?setback:0};};
- const smallest=shape().setback;
+ /** The angle the arrow gives: below 0 the flange goes to the other side of the sheet. */
+ const valueOf=(value:FeatureScalar):{angle:number;side:'up'|'down';size:FeatureScalar}=>pull==='angle'?{angle:Math.abs(degrees(value)),side:(degrees(value)<0?state.side==='up'?'down':'up':state.side) as 'up'|'down',size:state.length??initialLength}:{angle:degrees(),side:state.side,size:value};
+ const edgesOn=(side:'up'|'down')=>[...new Set(state.chosen.map(i=>onSide(i,side)))].sort((a,b)=>a-b);
+ const label=(index:number)=>{
+  const rim=parts.faces.find(f=>f.name===rimOf(index)),word=rim&&worldSides.find(([,n])=>n.every((v,i)=>Math.abs(v-rim.normal[i])<1e-6))?.[0],length=Number(parts.edges[index].length.toPrecision(4));
+  return word?sideOf(index)==='up'?t`${t(word)}, upper edge, ${length} mm`:t`${t(word)}, lower edge, ${length} mm`:edgeLabel(parts.edges[index]);
+ };
+ const settings=(value:FeatureScalar,only?:number):ExactFeatureSettings=>{const {angle,side,size}=valueOf(value);return {operation:'flange',size,angle:pull==='angle'?Number(angle.toFixed(4)):state.angle,bendPosition:state.position,edges:{references:(only===undefined?edgesOn(side):[onSide(only,side)]).map(i=>parts.edges[i].reference!)},...settingsNow()};};
  return {title:t('Flange'),hint:t('Bend a flange up from an edge of the sheet'),icon:'Flange',parts,accepts:'edges',
-  value:{label:t('Length'),unit:'mm',min:.1,max:10_000,initial:edit?.size??Math.max(Math.ceil(smallest*1.5),Math.round(sheet.thickness*10))},
-  fields,more:bend.element,connect(next){changed=next;},
-  chosen:()=>({edges:chosen,faces:[]}),state:()=>JSON.stringify([chosen,angle,position,bend.settings()]),
-  summary:()=>`${describeChoice({parts,edges:chosen,faces:[]})} · ${position==='inward'?t('outside size stays'):t('the part grows')}`,
-  missing:()=>chosen.length?undefined:gone?t('The edges of this feature no longer exist. Tap the edges again.'):t('Tap the edges of the sheet that get a flange.'),
+  value:pull==='angle'?{label:t('Angle'),unit:'°',min:-179,max:179,initial:state.angle}:{label:t('Length'),unit:'mm',min:.1,max:10_000,initial:state.length??initialLength},
+  fields,more:bend.element,connect(next){changed=()=>{settingsNow();next();};},
+  chosen:()=>({edges:edgesOn(state.side),faces:[]}),state:()=>JSON.stringify([edgesOn(state.side),pull==='angle'?state.length:state.angle,state.side,state.position,settingsNow()]),
+  summary:()=>`${describeChoice({parts,edges:edgesOn(state.side),faces:[]})} · ${state.position==='inward'?t('outside size stays'):t('the part grows')}`,
+  missing:()=>state.chosen.length?undefined:gone?t('The edges of this feature no longer exist. Tap the edges again.'):t('Tap the edges of the sheet that get a flange.'),
   tap({edge}){
    if(edge===undefined||!can.has(edge))return t('A flange stands on a straight edge between a flat side of the sheet and its rim. Choose such an edge.');
-   chosen=chosen.includes(edge)?chosen.filter(i=>i!==edge):[...chosen,edge];gone=0;return undefined;
+   const same=onSide(edge,state.side);state.chosen=state.chosen.some(i=>onSide(i,state.side)===same)?state.chosen.filter(i=>onSide(i,state.side)!==same):[...state.chosen,same];gone=0;return undefined;
   },
-  picks:()=>usable.map(index=>({index,label:edgeLabel(parts.edges[index])})),
-  spots:()=>[...chosen].reverse().flatMap(i=>{const edge=frame(i);if(!edge)return [];const {turn}=shape();return [{at:edge.middle,direction:unit(add(edge.out.map(v=>v*Math.cos(turn)),edge.up,Math.sin(turn)))}];}),
-  preview:length=>mergePreviews(chosen.flatMap(i=>{const edge=frame(i);return edge?[flangePreview(edge,sheet.thickness,length,shape())]:[];})),
-  ...running(options,bend.show)(size=>({operation:'flange',size,angle,bendPosition:position,edges:{references:[...chosen].sort((a,b)=>a-b).map(i=>parts.edges[i].reference!)},...bend.settings()})),
+  picks:()=>usable.filter(i=>sideOf(i)===state.side).map(index=>({index,label:label(index)})),
+  spots:()=>edgesOn(state.side).reverse().flatMap(i=>{
+   const edge=frame(i);if(!edge)return [];const {turn,back}=shape();
+   if(pull==='length')return [{at:edge.middle,direction:unit(add(edge.out.map(v=>v*Math.cos(turn)),edge.up,Math.sin(turn)))}];
+   // At the free end, turning about the bend: degrees per millimetre pulled there.
+   const reach=Math.max(length(),1),tip=add(add(edge.middle,edge.out,-back+Math.cos(turn)*reach),edge.up,Math.sin(turn)*reach);
+   return [{at:tip,direction:unit(add(edge.out.map(v=>-v*Math.sin(turn)),edge.up,Math.cos(turn))),perMm:180/Math.PI/reach}];
+  }),
+  preview:value=>{const {angle,side,size}=valueOf(value),sized=(()=>{try{return featureValue(size,doc);}catch{return 10;}})();return mergePreviews(edgesOn(side).flatMap(i=>{const edge=frame(i);return edge?[flangePreview(edge,sheet.thickness,sized,shape(angle))]:[];}));},
+  ...running(options,bend.show)(value=>settings(value)),
+  ...(edit?{}:{single:async(index,target,host,value,signal)=>{await runExactFeatureCommand(target,host,{operation:'flange',settings:settings(value,index),bodies:[parts.body],invocation:''},{signal});}}),
+  drop(indexes){const out=new Set(indexes.map(i=>onSide(i,state.side)));state.chosen=state.chosen.filter(i=>!out.has(onSide(i,state.side)));gone=0;},
  };
 }
 /** A flange as a band along its edge: the bend and the flat part behind it, inside and outside. */

@@ -293,7 +293,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       message.textContent=t('Reading edges and faces…');
       const [parts,sheet]=await Promise.all([partsCache.read(doc,node.source),readSheet(exactEdits,doc,node.source)]);
       if(disposed||session.state.document!==doc)return;
-      message.textContent=readyMessage();beginTool((node.operation==='flange'?flangeTool:bendTool)({doc,parts,sheet,edit:node}));return;
+      message.textContent=readyMessage();beginTool(node.operation==='flange'?flangeTool({doc,parts,sheet,edit:node,restart:beginTool}):bendTool({doc,parts,sheet,edit:node}));return;
     }
     if(node?.kind!=='exact-feature'||!isToolOperation(node.operation))throw new Error(refused??t('Select an exact feature'));
     message.textContent=t('Reading edges and faces…');
@@ -323,7 +323,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     partSelection.leave();message.textContent=t('Reading edges and faces…');
     const [parts,sheet]=await Promise.all([chosen?chosen.parts:partsCache.read(doc,body),readSheet(exactEdits,doc,body)]);
     if(disposed||session.state.document!==doc||toolSession.active)return;
-    message.textContent=readyMessage();beginTool((kind==='flange'?flangeTool:bendTool)({doc,parts,sheet,choice:chosen}));
+    message.textContent=readyMessage();beginTool(kind==='flange'?flangeTool({doc,parts,sheet,choice:chosen,restart:beginTool}):bendTool({doc,parts,sheet,choice:chosen}));
   }
   const sheetPart=(choice:PartChoice)=>isSheetBody(session.state.document,choice.parts.body);
   const sheetPlate=mountSheetPlatePanel({session,main,canvas:viewport.canvas,exact:()=>exactEdits,evaluate:doc=>client.evaluate(doc),preview:shape=>viewport.showPreview(shape),

@@ -28,6 +28,7 @@ export function mountFlatPatternPanel(parent:HTMLElement,options:FlatPatternPane
  const table=el('table'),body=el('tbody'),cutting=el('div','flat-pattern-cutting'),cut=el('button','primary',t('For cutting (DXF)')),lines=el('button','',t('DXF with bend lines'));cut.type=lines.type='button';
  cut.title=t('The contour only');lines.title=t('Bend lines on the layers BEND_UP and BEND_DOWN. Do not cut along those.');cutting.append(cut,lines);
  const header=el('tr');for(const name of [t('Bend'),t('Angle'),t('Radius'),t('K'),t('Allowance')])header.append(el('th','',name));const thead=el('thead');thead.append(header);table.append(thead,body);
+ // For cutting stays in view at the bottom of the panel, also when the table is long.
  panel.append(head,drawing,state,problem,table,cutting);parent.append(panel);
  let root:string|undefined,report:FlatPatternReport|undefined,chosen:number|undefined,ticket=0,reading:AbortController|undefined,key:unknown;
  const bendsAt=(index:number)=>[...panel.querySelectorAll<Element>(`[data-bend="${index}"]`)];

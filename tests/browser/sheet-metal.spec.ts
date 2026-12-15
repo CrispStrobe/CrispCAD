@@ -19,7 +19,7 @@ async function plate(page:Page,m:ReturnType<typeof modelling>){
 /** Choose edges from the list under More, by their length. */
 async function listEdge(page:Page,m:ReturnType<typeof modelling>,panel:ReturnType<typeof panelOf>,length:number,which=0){
  const more=panel.locator('details.tool-panel-more');if(await more.getAttribute('open')===null)await m.press(more.locator('summary'));
- const box=panel.getByRole('checkbox',{name:new RegExp(`straight, ${length} mm$`)}).nth(which);await box.scrollIntoViewIfNeeded();await m.press(box);
+ const box=panel.getByRole('checkbox',{name:new RegExp(`upper edge, ${length} mm$`)}).nth(which);await box.scrollIntoViewIfNeeded();await m.press(box);
 }
 
 test('a plate, a flange, the flat pattern beside it and the DXF for cutting',async({page},info)=>{
@@ -30,7 +30,7 @@ test('a plate, a flange, the flat pattern beside it and the DXF for cutting',asy
  const panel=panelOf(page,'Flange');await expect(panel).toContainText('Tap the edges of the sheet',{timeout:60_000});
  await expect(panel.getByRole('button',{name:'Apply'})).toBeDisabled();
  await listEdge(page,m,panel,100);await exact(panel);
- await expect(panel).toContainText('outside size stays');await expect(panel).toContainText('The outside size stays (inward)');
+ await expect(panel).toContainText('outside size stays');await expect(panel).toContainText('The sheet is cut 4 mm shorter');await expect(panel.getByRole('combobox',{name:'Bends',exact:true})).toHaveValue('up');
  await m.canvas.focus();await page.keyboard.type('30');await page.keyboard.press('Enter');await exact(panel);
  await page.screenshot({path:info.outputPath('2-flange.png')});
  const apply=panel.getByRole('button',{name:'Apply'});await apply.scrollIntoViewIfNeeded();await m.press(apply);await expect(panel).toBeHidden({timeout:90_000});await ready(page);
@@ -42,6 +42,7 @@ test('a plate, a flange, the flat pattern beside it and the DXF for cutting',asy
  await page.screenshot({path:info.outputPath('3-flat.png')});
  // The model stays in view beside it.
  const view=(await m.canvas.boundingBox())!;expect(Math.min(view.width,view.height)).toBeGreaterThan(300);
+ await expect(flat.getByRole('button',{name:'For cutting (DXF)'})).toBeInViewport({ratio:1});
  const [download]=await Promise.all([page.waitForEvent('download'),m.press(flat.getByRole('button',{name:'For cutting (DXF)'}))]);
  const dxf=await readFile((await download.path())!,'utf8');expect(dxf).toContain('OUTLINE');expect(dxf.slice(dxf.indexOf('ENTITIES'))).not.toContain('BEND_UP');
  // It follows the model: Undo takes the flange away.
@@ -75,10 +76,26 @@ test('pull the arrow to change the length of a flange',async({page},info)=>{
  const panel=panelOf(page,'Flange');await listEdge(page,m,panel,100,1);await exact(panel);
  const arrow=page.getByRole('slider',{name:'Length'}),before=Number(await arrow.getAttribute('aria-valuenow')),box=(await arrow.boundingBox())!,start={x:box.x+box.width/2,y:box.y+box.height/2};
  expect(Math.min(box.width,box.height)).toBeGreaterThanOrEqual(44);
- const way=await page.locator('.tool-handle-layer line').evaluate(line=>{const [x1,y1,x2,y2]=['x1','y1','x2','y2'].map(key=>Number(line.getAttribute(key))),length=Math.hypot(x2-x1,y2-y1)||1;return {x:(x2-x1)/length*50,y:(y2-y1)/length*50};});
+ const way=await page.locator('.tool-handle-layer line').evaluate(line=>{const [x1,y1,x2,y2]=['x1','y1','x2','y2'].map(key=>Number(line.getAttribute(key))),length=Math.hypot(x2-x1,y2-y1)||1;return {x:(x2-x1)/length*12,y:(y2-y1)/length*12};});
  await m.drag(start,{x:start.x+way.x,y:start.y+way.y},async()=>{await expect(m.canvas).toHaveAttribute('data-tool-preview','true');});
- await exact(panel);expect(Number(await arrow.getAttribute('aria-valuenow'))).not.toBe(before);
+ await expect(panel).toHaveAttribute('data-phase',/exact|failed/,{timeout:90_000});const now=Number(await arrow.getAttribute('aria-valuenow'));if(await panel.getAttribute('data-phase')==='failed')throw new Error(`${now}: ${await panel.getByRole('alert').innerText()}`);expect(now).not.toBe(before);
  await m.canvas.focus();await page.keyboard.press('Escape');await expect(panel).toBeHidden();
+});
+
+test('turn a flange with the arrow; past 0 it goes to the other side of the sheet',async({page},info)=>{
+ test.setTimeout(300_000);
+ await openModel(page,()=>{});const m=modelling(page,info);await plate(page,m);await m.goInside();await menu(page,m,'Flange');
+ let panel=panelOf(page,'Flange');await listEdge(page,m,panel,100);await exact(panel);
+ await m.press(panel.getByRole('group',{name:'The arrow changes'}).getByRole('button',{name:'Angle'}));
+ panel=panelOf(page,'Flange');await exact(panel);const arrow=page.getByRole('slider',{name:'Angle'});await expect(arrow).toHaveAttribute('aria-valuenow','90');
+ await expect(panel.getByRole('textbox',{name:'Length'})).toHaveValue('20');
+ const box=(await arrow.boundingBox())!,start={x:box.x+box.width/2,y:box.y+box.height/2};
+ const way=await page.locator('.tool-handle-layer line').evaluate(line=>{const [x1,y1,x2,y2]=['x1','y1','x2','y2'].map(key=>Number(line.getAttribute(key))),length=Math.hypot(x2-x1,y2-y1)||1;return {x:(x2-x1)/length*40,y:(y2-y1)/length*40};});
+ await m.drag(start,{x:start.x+way.x,y:start.y+way.y});await exact(panel);expect(Number(await arrow.getAttribute('aria-valuenow'))).not.toBe(90);
+ const typed=panel.getByRole('textbox',{name:'Angle',exact:true});await typed.fill('-90');await typed.press('Enter');await exact(panel);
+ await page.screenshot({path:info.outputPath('turned.png'),scale:'css'});
+ const apply=panel.getByRole('button',{name:'Apply'});await apply.scrollIntoViewIfNeeded();await m.press(apply);await expect(panel).toBeHidden({timeout:90_000});await ready(page);
+ const text=await m.run('measure exact "Flange"',/volume/);expect(text).toMatch(/bounds \[-?[\d.]+, -?[\d.]+, -18\]/);
 });
 
 test('says at the place what does not work, and Escape leaves the model as it was',async({page},info)=>{

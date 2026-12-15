@@ -81,7 +81,8 @@ face that keeps its size. That is the bottom unless another one is chosen (green
 starts at the edge and the plate grows). *Bend* on a line across the plate. The flat
 pattern sits beside the model, follows every change, and shares the selection. *For cutting* exports the DXF with the
 outline only, or with bend lines on their own layer. A flange that collides in the flat is red in both views.
-Built 2026-12-14, except the arc (the angle is a field until the tool base has one) and red on the bent part.
+Built 2026-12-14/15. The arrow pulls the length, or (Angle) turns the flange at its free end; turned past 0 it goes to the
+other side of the sheet. Up or Down is a choice of its own, Up first. Not yet: red on the bent part where the flat overlaps.
 
 **Surfaces.** *Surface* with curves or edges selected offers: between, along, fill. *Thicken* has one arrow and can go
 to both sides. *Join* marks open edges in red until the body is closed; only then is it a solid that can be printed.

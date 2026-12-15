@@ -100,7 +100,7 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 | 1 | P1 BrickWright: #2789, then #2786 with pin 0551414 | #2789 final run in CI; #2786 being moved. 0551414: full vitest 2884 pass at load ~200, the 35 timeouts all pass when rerun at low load |
 | 2 | P12.0 shared tool base in the editor | done: vitest 2878 pass on 18c1786; browser 958 tests, 925 pass, 32 skipped, 1 fixed (0551414) |
 | 3 | P9 labelled faces and queries, splines | done (fc311ac, 67a1a5b): 435 of 717 scripts; assemblies (c) open |
-| 4 | P12a sheet metal, basics | by command, MCP, CLI and converter done 2026-12-14 (document version 61); tools in the editor since 2026-12-14; open: an arc for the angle |
+| 4 | P12a sheet metal, basics | by command, MCP, CLI and converter done 2026-12-14 (document version 61); tools in the editor since 2026-12-14 |
 | 5 | P12b surfaces, basics | approved |
 | 6 | P12c sheet metal, complete | approved |
 | 7 | P12d freeform: prototype shown to the owner first | approved |
@@ -291,9 +291,8 @@ them as `k.sheetMetal` and `k.sheet`, with `draft`. Steps, each shipped on its o
   **Done 2026-12-14:** command [`sheetmetal`](TERMINAL-WORKSPACE.md#sheet-metal), MCP `cad_sheet_metal` and `cad_flat_pattern`, model in
   [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md); in the editor Sheet, Flange, Bend and the flat pattern beside the model with linked
   selection and *For cutting* (`packages/editor/src/sheet-metal-tools.ts`, `sheet-plate-panel.ts`, `flat-pattern-panel.ts`). Tests:
-  `tests/sheet-metal*.test.ts`, `mcp-sheet-metal`, `kcad-sheet-metal`, `tests/browser/sheet-metal.spec.ts`. Left: the flange's angle is a
-  field; its arc in the view comes with the angle value of the tool base (made for draft). Dragging it through 0 should move the
-  flange to the edge on the other side of the sheet; the model itself takes 1 to 179°. Cut-outs have a command, no tool.
+  `tests/sheet-metal*.test.ts`, `mcp-sheet-metal`, `kcad-sheet-metal`, `tests/browser/sheet-metal.spec.ts`. Since 2026-12-15 the arrow also turns the flange (Angle);
+  past 0 it moves to the other side of the sheet. Left: overlaps marked red on the bent part; cut-outs have a command, no tool.
 - **b. Surfaces, basics.** Surface through points, between curves, filled boundary; thicken, join, cut a solid with one.
   "Close this" caps flat openings and sews. Check volume as well as closedness. Open sheets are a kind of their own: never exported or
   printed as solids. **Done when** a thickened and a stitched
