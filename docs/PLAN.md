@@ -97,8 +97,8 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 | Order | Task | State (2026-12-14) |
 |---|---|---|
 | **0** | **P23a guard: no exact result that contradicts the model leaves the app**; then P23 | both done 2026-12-15: guard 115fe21, kernel 0.1.15 on USD BRep 1.0.2 |
-| 1 | P1 BrickWright: #2789, then #2786 with a newer pin | #2789 in CI, #2786 on hold |
-| 2 | P12.0 shared tool base in the editor | done (043d249 to 18c1786): round, bevel, hollow, tilt; full test pass running |
+| 1 | P1 BrickWright: #2789, then #2786 with pin 0551414 | #2789 final run in CI; #2786 being moved to 0551414 |
+| 2 | P12.0 shared tool base in the editor | done: vitest 2878 pass on 18c1786; browser 958 tests, 925 pass, 32 skipped, 1 fixed (0551414) |
 | 3 | P9 labelled faces and queries, splines | done (fc311ac, 67a1a5b): 435 of 717 scripts; assemblies (c) open |
 | 4 | P12a sheet metal, basics | by command, MCP, CLI and converter done 2026-12-14 (document version 61); tools in the editor since 2026-12-14; open: an arc for the angle |
 | 5 | P12b surfaces, basics | approved |
