@@ -133,6 +133,9 @@ The answer carries `requirements: {held, broken, notChecked, results}`, each res
 88 mm: 92 mm, broken (mesh)."). Nothing is refused for it. `cad_run_commands` with `require …` adds, changes, removes, lists and
 checks them (`require check`; holes on the exact body), and `cad_parameter_sweep` reports pass or fail per case.
 
+**Printer profiles** (document version 69): `cad_run_commands` with `printer …` adds, chooses and measures them; a script parameter
+that names a fit (`fit "LEGO stud"`) and a hole with a printer fit take the active profile's value after every change.
+
 Each tool call has a **time limit** (120 s, `--command-seconds` for the server, `--time-limit` for the CLI). A call that
 runs over is stopped and saves nothing: a change is written in one step at its end, so it is either all there or not at
 all.

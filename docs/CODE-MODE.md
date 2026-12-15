@@ -388,6 +388,14 @@ vertex counts, section holes, default callbacks and open/closed sweep modes rema
 gaps. The full archived nuts-and-bolts demonstration still exceeds existing work
 or generated-source budgets; its authored resolution is not reduced silently.
 
+### Fits by name (document version 69)
+
+A parameter in mm can name a printer fit: `param stud_diameter: mm = 4.9 fit "LEGO stud";`. Alone, the script uses its default
+(4.9). In a model with an active printer profile (`printer`, PARAMETRIC-MODEL.md) the body takes the profile's value for that
+fit as the parameter's override after every change, so another printer needs no change in the script; setting it by hand is
+refused with where to change it. Fits: LEGO stud, LEGO socket, Technic pin, M3 loose, 608 bearing press fit, 3 mm dowel pin
+(`printer fits`). A document with such a script is version 69.
+
 ### Language revisions
 
 A code object stores `program.version`, the CAD Script revision it is written in.

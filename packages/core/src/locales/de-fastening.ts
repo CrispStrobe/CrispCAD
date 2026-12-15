@@ -37,7 +37,7 @@ export const messages:Record<string,string>={
  'Loose (coarse series)':'Grob (loose)',
  'The hole axis must be a non-zero direction.':'Die Bohrungsachse muss eine Richtung ungleich null sein.',
  'Only clearance, counterbored and countersunk holes have a fit class.':'Nur Durchgangsbohrungen und Bohrungen mit Zylinder- oder Kegelsenkung haben eine Reihe nach ISO 273.',
- 'Usage: hole <clearance|tapped|counterbore|countersink|heat-set> <M2…M20> [close|normal|loose] [<depth>|through <thickness>] [at X,Y,Z] [axis X,Y,Z] [in body].':'Verwendung: hole <clearance|tapped|counterbore|countersink|heat-set> <M2…M20> [close|normal|loose] [<Tiefe>|through <Stärke>] [at X,Y,Z] [axis X,Y,Z] [in Körper].',
+ 'Usage: hole <clearance|tapped|counterbore|countersink|heat-set> <M2…M20> [close|normal|loose] [fit \"M3 loose\"] [<depth>|through <thickness>] [at X,Y,Z] [axis X,Y,Z] [in body].':'Verwendung: hole <clearance|tapped|counterbore|countersink|heat-set> <M2…M20> [close|normal|loose] [fit \"M3 loose\"] [<Tiefe>|through <Stärke>] [at X,Y,Z] [axis X,Y,Z] [in Körper].',
  // Parts
  'Unknown part family {0}; families: {1}.':'Unbekannte Teilefamilie {0}; Familien: {1}.',
  '{0} is stocked for {1}, not {2}.':'{0} ist für {1} vorrätig, nicht für {2}.',

@@ -6,12 +6,18 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compileCode, createCadSession } from '@brickwright/cad-core';
+import { compileCode, createCadSession, starterProfiles } from '@brickwright/cad-core';
 import { createGeometryKernel, checkModelLibrarySTL } from '@brickwright/cad-geometry';
 import { createCodeHost } from '../../apps/mcp/host.mjs';
 import { unoReference } from './reference.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url)), root = resolve(here, '../..');
+// The printer the parts are made for (fits by name, P28): its profile gives the stud, socket and pin bore diameters; the
+// scripts name the fits and need no change for another printer. --printer generic-pla builds with the assumed values.
+const printerFlag = process.argv.indexOf('--printer'), printer = printerFlag < 0 ? 'bambu-a1-pla' : process.argv[printerFlag + 1];
+/** Makes the printer profile active in a project (once). */
+const usePrinter = async host => { const model = await host.call('cad_run_commands', { commands: 'printer list', expectedRevision: (await host.call('cad_get_model')).revision });
+  if (!/\(active\)/.test(JSON.stringify(model))) await host.call('cad_run_commands', { commands: `printer add "${starterProfiles('').find(p => p.id === printer)?.name ?? printer}" from ${printer}`, expectedRevision: (await host.call('cad_get_model')).revision }); };
 const flag = process.argv.indexOf('--out'), out = resolve(flag < 0 ? join(root, 'output/uno-r3-lego-case') : process.argv[flag + 1]);
 const LID_Z = 19.2, LID_TOP = 22.4;
 const source = Object.fromEntries(await Promise.all(['base', 'lid'].map(async k => [k, await readFile(join(here, `${k}.cadcode`), 'utf8')])));
@@ -48,10 +54,11 @@ if (process.argv.includes('--check')) {
 }
 
 await mkdir(out, { recursive: true });
-const write = (name, data) => writeFile(join(out, name), data), checks = { parameters: { base, lid }, pose, collisions, boardPlayMm: play, parts: {} };
+const write = (name, data) => writeFile(join(out, name), data), checks = { printer, parameters: { base, lid }, pose, collisions, boardPlayMm: play, parts: {} };
 for (const key of ['base', 'lid']) {
   const host = await createCodeHost({ project: join(out, `uno-r3-case-${key}.bcad`), outputLimitBytes: 2 ** 28 });
   try {
+    await usePrinter(host);
     const existing = (await host.call('cad_get_model')).objects[0], { revision } = await host.call('cad_get_model');
     if (existing) await host.call('cad_update_code_object', { objectId: existing.id, source: source[key], parameters: {}, expectedRevision: revision });
     else await host.call('cad_create_code_object', { source: source[key], name: `UNO R3 case ${key}`, expectedRevision: revision });
@@ -81,6 +88,7 @@ for (const [name, printed] of Object.entries(scenes)) {
   const host = await createCodeHost({ project: join(out, `uno-r3-case-${name}.bcad`), outputLimitBytes: 2 ** 28 });
   try {
     const fresh = !(await host.call('cad_get_model')).objects.length;
+    await usePrinter(host);
     if (fresh) for (const key of [...printed, ...Object.keys(parts)]) {
       const { revision } = await host.call('cad_get_model');
       const { objectId } = await host.call('cad_create_code_object', { source: key === 'base' ? source.base : key === 'lid' ? placedLid : `return ${parts[key]};`, name: printed.includes(key) ? key : `reference ${key}`, expectedRevision: revision });

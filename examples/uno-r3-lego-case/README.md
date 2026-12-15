@@ -15,6 +15,11 @@ gripped best, and both parts use them:
 
 With another printer or material, print the coupons first: 0.1 mm decides between loose and stuck.
 
+**From a printer profile** (since 2026-12-15). The base and lid name their fits (`param stud_diameter: mm = 4.9 fit "LEGO stud";`,
+`"LEGO socket"`, `"Technic pin"`); in a project with an active printer profile they take its values, so another printer needs no
+change in the scripts. `build.mjs --printer bambu-a1-pla` (the default) builds with the measured A1 values; `--printer generic-pla`
+with the assumed start values. In the editor: Properties › Printer and fits › Test piece, print it, tap the size that fits best.
+
 | | |
 | --- | --- |
 | `base.cadcode` | Walls with 51 Technic pin holes on all four sides, studs on top, sockets underneath |
@@ -34,7 +39,7 @@ node examples/uno-r3-lego-case/build.mjs --out /path/to/folder   # --check only 
 
 `build.mjs` writes four requirements into the open and closed projects (document version 65), which CrispCAD checks after every
 change: the base at most 88 × 72 mm (11 × 9 studs), and the board's play sideways at least 0.1 mm and at most `board_fit` + 0.05 mm.
-The board rests on the base's posts, so a plain gap between the two is 0; sideways it can move 0.196 mm (first in +X).
+The board rests on the base's posts, so a plain gap between the two is 0; sideways it can move about 0.2 mm (first in +X).
 
 ## Drawing
 

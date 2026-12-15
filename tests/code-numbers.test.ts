@@ -188,7 +188,8 @@ describe('the UNO R3 case base',()=>{
   expect(motion.perMm).toBeCloseTo(2,6);
   const done=await runner.runAsync(`script-number set "Plate" ${diameter.target!.site} 5.1 5.15`);
   expect(done.output).toContain('pin_bore');
-  expect(code(session,id).source).toBe(source.replace('param pin_bore: mm = 5.1;','param pin_bore: mm = 5.15;'));
+  // The default before the fit clause changes (the base names its printer fit since P28).
+  expect(code(session,id).source).toBe(source.replace('param pin_bore: mm = 5.1 fit','param pin_bore: mm = 5.15 fit'));
   // Outside the range the script asserts, it does not build, and nothing changes.
   expect(()=>editScriptNumber(session.state.document,id,{site:diameter.target!.site,expected:'5.15',value:'5.4'})).toThrow(/Outside the checked range/);
  },180_000);

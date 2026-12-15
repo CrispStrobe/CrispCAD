@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Terminal/registry commands for hole-driven fastening (Phase 6.2): `hole`, `fasten`, `part` and
 // the read-only `fasteners`. Shared by the terminal, the command palette, MCP and the CLI.
+import {activeProfile,findFit,fitValue} from './printer-fits.js';
+import type {FitDefinition} from './printer-fits.js';
 import {t} from './i18n.js';
 import type {CadDocument,SolidNode,Vec3} from './document.js';
 import type {CadSession} from './session.js';
@@ -38,17 +40,18 @@ function holesIn(doc:CadDocument,id:string,out=new Set<string>()):Set<string>{
  return out;
 }
 
-/** `hole <type> <thread> [close|normal|loose] [<depth>|through <thickness>] [at x,y,z] [axis x,y,z] [in body]` */
+/** `hole <type> <thread> [close|normal|loose] [fit "M3 loose"] [<depth>|through <thickness>] [at x,y,z] [axis x,y,z] [in body]` */
 export function parseHoleCommand(session:CadSession,tail:string):PreparedFastening{
- const words=commandTokens(tail).map(token=>token.value),usage=t('Usage: hole <clearance|tapped|counterbore|countersink|heat-set> <M2…M20> [close|normal|loose] [<depth>|through <thickness>] [at X,Y,Z] [axis X,Y,Z] [in body].');
+ const words=commandTokens(tail).map(token=>token.value),usage=t('Usage: hole <clearance|tapped|counterbore|countersink|heat-set> <M2…M20> [close|normal|loose] [fit "M3 loose"] [<depth>|through <thickness>] [at X,Y,Z] [axis X,Y,Z] [in body].');
  if(words.length<2)throw new Error(usage);
  const type=words[0].toLowerCase() as HoleType;
  if(!(HOLE_TYPES as readonly string[]).includes(type))throw new Error(t`Unknown hole type ${words[0]}; choose clearance, tapped, counterbore, countersink or heat-set.`);
  const m=thread(words[1]);if(!m)throw new Error(t`Unknown thread ${words[1]}; stocked threads: ${METRIC_THREADS.join(', ')}.`);
- let fit:ClearanceFit|undefined,depth:number|undefined,through=false,at:Vec3=[0,0,0],axis:Vec3=[0,0,-1],target:string|undefined;
+ let printerFit:FitDefinition|undefined,fit:ClearanceFit|undefined,depth:number|undefined,through=false,at:Vec3=[0,0,0],axis:Vec3=[0,0,-1],target:string|undefined;
  for(let i=2;i<words.length;i++){
   const word=words[i].toLowerCase(),next=()=>{if(i+1>=words.length)throw new Error(usage);return words[++i];};
   if((CLEARANCE_FITS as readonly string[]).includes(word))fit=word as ClearanceFit;
+  else if(word==='fit'){const named=findFit(next());if(!named||named.kind!=='hole')throw new Error(t`There is no hole fit “${words[i]}”; printer fits lists them.`);printerFit=named;}
   else if(word==='through'){through=true;depth=commandNumber(next());}
   else if(word==='depth')depth=commandNumber(next());
   else if(word==='at')at=parseCommandPoint(next());
@@ -58,8 +61,11 @@ export function parseHoleCommand(session:CadSession,tail:string):PreparedFasteni
   else throw new Error(usage);
  }
  if(fit&&!['clearance','counterbore','countersink'].includes(type))throw new Error(t('Only clearance, counterbored and countersunk holes have a fit class.'));
- const hole=standardHole({type,thread:m,fit,depth,through});
- const invocation=['hole',type,m,...(hole.standard.fit?[hole.standard.fit]:[]),...(through?['through',fmt(hole.depth)]:[fmt(hole.depth)]),'at',vec(at),'axis',vec(axis),...(target?['in',quote(target)]:[])].join(' ');
+ if(printerFit&&type!=='clearance')throw new Error(t('Only a clearance hole takes a printer fit.'));
+ const table=standardHole({type,thread:m,fit,depth,through});
+ // A printer fit: the bore is the active profile's value (its assumed value without a profile), and follows the profile.
+ const hole=printerFit?{...table,standard:{...table.standard,printerFit:printerFit.id},diameter:fitValue(activeProfile(session.state.document),printerFit).value}:table;
+ const invocation=['hole',type,m,...(hole.standard.fit?[hole.standard.fit]:[]),...(printerFit?['fit',printerFit.id]:[]),...(through?['through',fmt(hole.depth)]:[fmt(hole.depth)]),'at',vec(at),'axis',vec(axis),...(target?['in',quote(target)]:[])].join(' ');
  return {invocation,run(){
   const [id]=session.addStandardHoles([{hole,transform:placeInFrame(frameFromAxis(at,axis),0)}],target);
   return `${session.state.document.nodes[id].name}: ${describeHole(hole)}.`;

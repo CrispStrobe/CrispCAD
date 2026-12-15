@@ -32,7 +32,7 @@ describe('the UNO R3 case',()=>{
   const runner=createCommandRunner(s,{measure:host});
   expect(runner.run('require size x max 88 Base --note "fits the drawer"').output).toBe('Added: Base: width (X) at most 88 mm (fits the drawer). require check measures it.');
   runner.run('require size y max 72 Base');runner.run('require clearance Board Base min 0.2');
-  expect(s.state.document.version).toBe(REQUIREMENTS_DOCUMENT_VERSION);
+  expect(s.state.document.version).toBeGreaterThanOrEqual(REQUIREMENTS_DOCUMENT_VERSION);
   const results=await checkDocumentRequirements(s.state.document,{measure:host});
   expect(results.map(r=>[r.ok,r.basis])).toEqual([[true,'mesh'],[true,'mesh'],[false,'mesh']]);
   expect(results[0].measured).toBeCloseTo(87.8,3);expect(results[1].measured).toBeCloseTo(71.8,3);
@@ -44,7 +44,7 @@ describe('the UNO R3 case',()=>{
 
   // Sideways the board can move a little: as the example's own check finds (0.15 mm free in 0.05 mm steps, 0.2 collides).
   runner.run('require clearance Board Base sideways min 0.1');runner.run('require clearance Board Base sideways min 0.3');
-  expect(s.state.document.version).toBe(REQUIREMENT_DETAILS_DOCUMENT_VERSION);
+  expect(s.state.document.version).toBeGreaterThanOrEqual(REQUIREMENT_DETAILS_DOCUMENT_VERSION);
   const sideways=(await checkDocumentRequirements(s.state.document,{measure:host})).slice(3);
   expect(sideways.map(r=>r.ok)).toEqual([true,false]);
   expect(sideways[0].measured).toBeGreaterThan(0.15);expect(sideways[0].measured).toBeLessThan(0.2);

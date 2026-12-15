@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/**
+ * Fits by name, measured per printer (document version 69). A printed hole comes out smaller and a printed peg larger than
+ * modelled, by an amount that depends on the printer, the material and the nozzle. So a script says what a size is for
+ * (`param stud_diameter: mm = 4.9 fit "LEGO stud";`) and the document's active printer profile says what to model for it.
+ * A test piece (coupon) of one fit has a row of sizes around the current value, made like the real part (the same number
+ * of circle sides, the same depth, the same print direction); the user prints it, finds the one that fits best and picks
+ * it: the profile keeps it as measured, with the date.
+ *
+ * Without a profile a script keeps its own default. Changing the active profile changes every body that names a fit, in
+ * one Undo step, and no script has to change. Built-in start values are marked as assumed.
+ */
+import {t} from './i18n.js';
+import type {CadDocument} from './document.js';
+import type {CodeProgram} from './code.js';
+import type {CadSession} from './session.js';
+import {commandTokens} from './command-arguments.js';
+
+export const PRINTER_FITS_DOCUMENT_VERSION=69;
+export const MAX_PRINTER_PROFILES=16;
+
+/** How a test piece is made: like the real part. */
+export interface FitCoupon {
+ /** Number of sizes in the row and the step between them (mm). */
+ readonly count:number;
+ readonly step:number;
+ /** Sides of each circle, as in the part. */
+ readonly sides:number;
+ /** Depth of a hole or height of a peg (mm), as in the part. */
+ readonly depth:number;
+ /** `z`: the axis stands upright on the bed, as studs and sockets; `y`: it lies flat, as Technic pin bores in a wall. */
+ readonly axis:'z'|'y';
+ /** A wider, shallow recess at each mouth of a hole, as the part has (a Technic pin's collar). */
+ readonly recess?:{readonly diameter:number;readonly depth:number};
+}
+export interface FitDefinition {
+ readonly id:string;
+ /** English name as a script writes it; German in the locale. */
+ readonly name:string;
+ /** A printed hole for a real part, or a printed peg for a real hole. */
+ readonly kind:'hole'|'peg';
+ /** The real part's nominal size (mm). */
+ readonly nominalMm:number;
+ /** Start value when nothing is measured: assumed, not measured. */
+ readonly assumedMm:number;
+ readonly coupon:FitCoupon;
+ /** What the fit is for, in a few words. */
+ readonly description:string;
+}
+/** The fits a script can name. The LEGO and Technic ones are built like the UNO case's base and lid. */
+export const PRINTER_FITS:readonly FitDefinition[]=Object.freeze([
+ {id:'lego-stud',name:'LEGO stud',kind:'peg',nominalMm:4.8,assumedMm:4.8,coupon:{count:5,step:.1,sides:64,depth:1.8,axis:'z'},description:'A printed stud that holds a LEGO brick'},
+ {id:'lego-socket',name:'LEGO socket',kind:'hole',nominalMm:4.8,assumedMm:4.9,coupon:{count:5,step:.1,sides:32,depth:2.2,axis:'z'},description:'A printed socket that grips a LEGO stud'},
+ {id:'technic-pin',name:'Technic pin',kind:'hole',nominalMm:4.8,assumedMm:5,coupon:{count:5,step:.1,sides:64,depth:7.8,axis:'y',recess:{diameter:6.4,depth:.8}},description:'A bore for a LEGO Technic pin, lying flat as in a wall'},
+ {id:'m3-loose',name:'M3 loose',kind:'hole',nominalMm:3,assumedMm:3.4,coupon:{count:5,step:.1,sides:48,depth:5,axis:'z'},description:'A hole an M3 screw passes through freely'},
+ {id:'bearing-608',name:'608 bearing press fit',kind:'hole',nominalMm:22,assumedMm:22.1,coupon:{count:5,step:.05,sides:96,depth:7,axis:'z'},description:'A seat that holds a 608 ball bearing (22 mm) by pressing'},
+ {id:'dowel-3',name:'3 mm dowel pin',kind:'peg',nominalMm:3,assumedMm:2.9,coupon:{count:5,step:.05,sides:48,depth:6,axis:'z'},description:'A printed pin that goes into a 3 mm drilled hole'},
+]);
+/** A fit by id or by name (any case, spaces as given). */
+export function findFit(name:string):FitDefinition|undefined{
+ const key=name.trim().toLowerCase();
+ return PRINTER_FITS.find(f=>f.id===key||f.name.toLowerCase()===key||t(f.name).toLowerCase()===key);
+}
+
+export interface FitValue {readonly value:number;readonly source:'measured'|'assumed';/** yyyy-mm-dd when measured. */readonly date?:string}
+export interface PrinterProfile {
+ id:string;
+ /** "Bambu Lab A1", "Prusa MK4 0.6". */
+ name:string;
+ /** PLA, PETG, ASA, …: part of the profile, since it changes the fit. */
+ material:string;
+ nozzleMm:number;
+ /** yyyy-mm-dd: when the profile was made or last measured. */
+ date:string;
+ /** By fit id; a fit not listed has its assumed value. */
+ fits:Record<string,FitValue>;
+ note?:string;
+}
+export interface PrinterSettings {
+ /** The profile the model is built for; absent: scripts keep their defaults. */
+ active?:string;
+ profiles:PrinterProfile[];
+}
+
+const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
+const dateOk=(v:unknown)=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v);
+const textOk=(v:unknown,max=80)=>typeof v==='string'&&!!v.trim()&&v.length<=max;
+/** Validates `doc.printers` (checkDocument). */
+export function checkPrinterSettings(doc:CadDocument){
+ const raw=(doc as {printers?:unknown}).printers;
+ if(raw===undefined)return;
+ const bad=(why:string)=>new Error(t`Invalid printer profiles: ${why}`);
+ if((doc.version as number)<PRINTER_FITS_DOCUMENT_VERSION)throw new Error(t('Printer profiles need document version 69'));
+ if(!record(raw)||Object.keys(raw).some(k=>k!=='active'&&k!=='profiles')||!Array.isArray(raw.profiles)||!raw.profiles.length||raw.profiles.length>MAX_PRINTER_PROFILES)throw bad('list');
+ const ids=new Set<string>();
+ for(const p of raw.profiles){
+  if(!record(p)||Object.keys(p).some(k=>!['id','name','material','nozzleMm','date','fits','note'].includes(k)))throw bad('fields');
+  if(typeof p.id!=='string'||!/^[A-Za-z0-9_.:-]{1,64}$/.test(p.id)||ids.has(p.id))throw bad('id');ids.add(p.id);
+  if(!textOk(p.name)||!textOk(p.material,40)||typeof p.nozzleMm!=='number'||!(p.nozzleMm>=.1&&p.nozzleMm<=2)||!dateOk(p.date)||p.note!==undefined&&!textOk(p.note,200))throw bad(String(p.id));
+  if(!record(p.fits))throw bad(`${p.id}.fits`);
+  for(const [id,f] of Object.entries(p.fits)){
+   const fit=PRINTER_FITS.find(x=>x.id===id);
+   if(!fit||!record(f)||Object.keys(f).some(k=>!['value','source','date'].includes(k))||typeof f.value!=='number'||!Number.isFinite(f.value)||Math.abs(f.value-fit.nominalMm)>Math.max(1,fit.nominalMm*.1)||(f.source!=='measured'&&f.source!=='assumed')||f.date!==undefined&&!dateOk(f.date))throw bad(`${p.id}.${id}`);
+  }
+ }
+ if(raw.active!==undefined&&!ids.has(String(raw.active)))throw bad('active');
+}
+/** The value a profile gives a fit: measured or set, else the assumed start value. */
+export function fitValue(profile:PrinterProfile|undefined,fit:FitDefinition):FitValue{
+ return profile?.fits[fit.id]??{value:fit.assumedMm,source:'assumed'};
+}
+export const activeProfile=(doc:Pick<CadDocument,'printers'>):PrinterProfile|undefined=>doc.printers?.profiles.find(p=>p.id===doc.printers!.active);
+/** A size as a script parameter's expression. */
+export const fitExpression=(value:number)=>`${Number(value.toFixed(4))} mm`;
+
+/**
+ * After every change (session commit): every coded body's parameter that names a fit takes the active profile's value as
+ * its override; with no active profile the override goes and the script's default holds. `fits` are the compiled
+ * programs' parameter→fit names. Returns the bodies changed.
+ */
+export function applyPrinterFits(doc:CadDocument,fitsOf:(program:CodeProgram)=>Readonly<Record<string,string>>|undefined):string[]{
+ const profile=activeProfile(doc),changed:string[]=[];
+ for(const [id,node] of Object.entries(doc.nodes)){
+  if(node.kind!=='code')continue;
+  const named=fitsOf(node.program);if(!named||!Object.keys(named).length)continue;
+  const next={...node.program.parameters};
+  for(const [parameter,name] of Object.entries(named)){
+   const fit=findFit(name);if(!fit)continue;
+   if(profile)next[parameter]=fitExpression(fitValue(profile,fit).value);else delete next[parameter];
+  }
+  if(JSON.stringify(next)!==JSON.stringify(node.program.parameters)){doc.nodes[id]={...node,program:{...node.program,parameters:next}};changed.push(id);}
+ }
+ // Standard holes with a printer fit: the bore follows the active profile (without one it keeps its last size).
+ if(profile)for(const [id,node] of Object.entries(doc.nodes)){
+  if(node.kind!=='hole'||!node.standard.printerFit)continue;
+  const fit=findFit(node.standard.printerFit),value=fit?fitValue(profile,fit).value:undefined;
+  if(value!==undefined&&value!==node.diameter){doc.nodes[id]={...node,diameter:value};changed.push(id);}
+ }
+ return changed;
+}
+
+/** Built-in profiles to start from: the first is assumed values only; the A1 one holds the owner's measured values (P28). */
+export function starterProfiles(today:string):PrinterProfile[]{
+ return [
+  {id:'generic-pla',name:'Generic FDM printer',material:'PLA',nozzleMm:.4,date:today,fits:{},note:'Assumed start values; print the test pieces and pick the best.'},
+  {id:'bambu-a1-pla',name:'Bambu Lab A1',material:'PLA',nozzleMm:.4,date:'2026-12-14',note:'Standard mode. Measured with the UNO case coupons.',fits:{
+   'lego-stud':{value:4.9,source:'measured',date:'2026-12-14'},'lego-socket':{value:5.1,source:'measured',date:'2026-12-14'},'technic-pin':{value:5.1,source:'measured',date:'2026-12-14'}}},
+ ];
+}
+
+/** The values of a test piece: `count` sizes around the current one (it in the middle), `step` apart, two decimals. */
+export function couponValues(fit:FitDefinition,around:number):number[]{
+ const {count,step}=fit.coupon,first=around-step*Math.floor(count/2);
+ return Array.from({length:count},(_,i)=>Number((first+i*step).toFixed(3)));
+}
+const n=(v:number)=>String(Number(v.toFixed(4)));
+/**
+ * A test piece for a fit as CAD Script: the sizes in a row along X, each with its value engraved beside it (raised 0.6 mm),
+ * made like the real part. Upright holes go through a bar as deep as the fit; flat ones (`y`) through a wall standing on
+ * the bed, as in a case wall; pegs stand on a base plate.
+ */
+export function couponSource(fit:FitDefinition,values:readonly number[]):string{
+ const {sides,depth,axis}=fit.coupon,max=Math.max(...values),pitch=Math.max(max+4,8),width=pitch*values.length,band=5;
+ const x=(i:number)=>n(pitch/2+i*pitch);
+ const labels=(y:number,z:number)=>`let labels = union(${values.map((v,i)=>`move([${x(i)}, ${n(y)}, ${n(z)}], extrudeProfile(0.6, text2d("${n(v)}", 3, "sans", "center")))`).join(', ')});\n`;
+ // The recess at both mouths, as wide and deep as in the part, centred on each hole.
+ const recesses=(at:readonly (readonly [number,number])[],along:'y'|'z')=>!fit.coupon.recess?'':at.flatMap(([a,b])=>[-1,1].map(side=>{const r=fit.coupon.recess!,c=side*(depth/2-r.depth/2+.1);
+  return along==='y'?`, move([${n(a)}, ${n(c)}, ${n(b)}], rotate([90, 0, 0], cylinder(${n(r.diameter/2)}, ${n(r.depth+.2)}, ${sides})))`:`, move([${n(a)}, ${n(b)}, ${n(depth/2+c)}], cylinder(${n(r.diameter/2)}, ${n(r.depth+.2)}, ${sides}))`;})).join('');
+ const head=`// Test piece for the fit "${fit.name}" (${fit.kind}, nominal ${n(fit.nominalMm)} mm): ${values.map(n).join(', ')} mm, left to right.\n`
+  +`// Made like the real part: ${sides} sides, ${n(depth)} mm ${fit.kind==='peg'?'high':'deep'}, ${axis==='z'?'upright':'lying flat'}. Print it as it lies.\n`;
+ if(fit.kind==='peg'){
+  // Base plate: the pegs on its back half, the values on its front band.
+  const base=2,deep=pitch+band;
+  return head+`let base = move([${n(width/2)}, ${n(-band/2)}, ${n(base/2)}], box(${n(width)}, ${n(deep)}, ${base}));\n`
+   +`let pegs = union(${values.map((v,i)=>`move([${x(i)}, 0, ${n(base+depth/2)}], cylinder(${n(v/2)}, ${n(depth)}, ${sides}))`).join(', ')});\n`
+   +labels(-(pitch/2+band/2),base)+`return union(base, pegs, labels);\n`;
+ }
+ if(axis==='y'){
+  // A wall standing on the bed, the bores through it along Y; a foot in front carries the values.
+  const height=max+6;
+  return head+`let wall = move([${n(width/2)}, 0, ${n(height/2)}], box(${n(width)}, ${n(depth)}, ${n(height)}));\n`
+   +`let bores = union(${values.map((v,i)=>`move([${x(i)}, 0, ${n(height/2)}], rotate([90, 0, 0], cylinder(${n(v/2)}, ${n(depth+1)}, ${sides})))`).join(', ')}${recesses(values.map((_,i)=>[Number(x(i)),height/2]),'y')});\n`
+   +`let foot = move([${n(width/2)}, ${n(-(depth/2+band/2))}, 0.5], box(${n(width)}, ${n(band)}, 1));\n`
+   +labels(-(depth/2+band/2),1)+`return union(subtract(wall, bores), foot, labels);\n`;
+ }
+ // Upright holes through a bar as deep as the fit; the values on the bar's front band.
+ const deep=pitch+band;
+ return head+`let bar = move([${n(width/2)}, ${n(-band/2)}, ${n(depth/2)}], box(${n(width)}, ${n(deep)}, ${n(depth)}));\n`
+  +`let holes = union(${values.map((v,i)=>`move([${x(i)}, 0, ${n(depth/2)}], cylinder(${n(v/2)}, ${n(depth+1)}, ${sides}))`).join(', ')}${recesses(values.map((_,i)=>[Number(x(i)),0]),'z')});\n`
+  +labels(-(pitch/2+band/2),depth)+`return union(subtract(bar, holes), labels);\n`;
+}
+
+// The printer command: terminal, MCP cad_run_commands and the CLI run.
+export const PRINTER_USAGE='printer [list] | printer fits | printer add "name" [material <name>] [nozzle <mm>] [from generic-pla|bambu-a1-pla] | printer use "name"|none | printer remove "name" | printer set "fit" <mm> [measured|assumed] | printer coupon "fit" [around <mm>] | printer pick "fit" <mm>';
+const usage=()=>new Error(t`Usage: ${PRINTER_USAGE}`);
+const today=()=>new Date().toISOString().slice(0,10);
+const quoted=(value:string)=>/^[A-Za-z0-9_.:-]+$/.test(value)?value:JSON.stringify(value);
+const fitName=(fit:FitDefinition)=>t(fit.name);
+function profileByName(doc:CadDocument,name:string):PrinterProfile{
+ const list=doc.printers?.profiles??[],key=name.trim().toLowerCase();
+ const found=list.find(p=>p.id===name)??list.find(p=>p.name.toLowerCase()===key);
+ if(!found)throw new Error(t`There is no printer profile ${name}; printer list shows them.`);
+ return found;
+}
+function fitByName(name:string):FitDefinition{const fit=findFit(name);if(!fit)throw new Error(t`There is no fit “${name}”; printer fits lists them.`);return fit;}
+/** One line per fit of a profile: value, measured or assumed, date. */
+export function formatProfile(profile:PrinterProfile,active:boolean):string{
+ const head=t`${profile.name} · ${profile.material} · nozzle ${String(profile.nozzleMm)} mm · ${profile.date}${active?t` (active)`:''}`;
+ return [head,...PRINTER_FITS.map(fit=>{const v=fitValue(profile,fit);return `  ${fitName(fit)}: ${fitExpression(v.value)} · ${v.source==='measured'?t`measured ${v.date??''}`.trim():t('assumed')}`;})].join('\n');
+}
+export function formatFits():string{
+ return [t('Fits a script can name (param d: mm = 4.9 fit "LEGO stud";):'),...PRINTER_FITS.map(f=>`  ${fitName(f)} · ${f.kind==='hole'?t('hole'):t('peg')} · ${t`nominal ${String(f.nominalMm)} mm, assumed ${String(f.assumedMm)} mm`} · ${t(f.description)}`)].join('\n');
+}
+export interface PrinterCommand {readonly invocation:string;readonly edits:boolean;run(session:CadSession):string}
+/** Parses `printer …`; nothing changes until run. */
+export function parsePrinterCommand(session:CadSession,tail:string):PrinterCommand{
+ const tokens=commandTokens(tail),word=(i:number)=>tokens[i]&&!tokens[i].quoted?tokens[i].value.toLowerCase():undefined,doc=session.state.document;
+ const action=word(0)??'list';
+ const read=(text:string):PrinterCommand=>({invocation:`printer ${action}`,edits:false,run:()=>text});
+ if(action==='list'&&tokens.length<=1){
+  const list=doc.printers?.profiles??[];
+  return {invocation:'printer list',edits:false,run(target){const d=target.state.document;return list.length?(d.printers?.profiles??[]).map(p=>formatProfile(p,p.id===d.printers?.active)).join('\n')+(d.printers?.active?'':'\n'+t('No profile is active: scripts keep their own defaults.')):t('No printer profiles. printer add "name" makes one; scripts keep their own defaults until then.');}};
+ }
+ if(action==='fits'&&tokens.length===1)return read(formatFits());
+ if(action==='add'){
+  const name=tokens[1]?.value;if(!name||!name.trim()||name.length>80)throw usage();
+  let material='PLA',nozzle=.4,from:PrinterProfile|undefined;
+  for(let i=2;i<tokens.length;i+=2){
+   const key=word(i),value=tokens[i+1]?.value;if(value===undefined)throw usage();
+   if(key==='material'){if(!value.trim()||value.length>40)throw usage();material=value;}
+   else if(key==='nozzle'){nozzle=Number(value);if(!(nozzle>=.1&&nozzle<=2))throw usage();}
+   else if(key==='from'){from=starterProfiles(today()).find(p=>p.id===value)??doc.printers?.profiles.find(p=>p.id===value||p.name.toLowerCase()===value.toLowerCase());if(!from)throw new Error(t`There is no profile ${value} to start from: generic-pla, bambu-a1-pla or one of the model's.`);}
+   else throw usage();
+  }
+  const invocation=['printer','add',quoted(name),'material',quoted(material),'nozzle',String(nozzle),...(from?['from',quoted(from.id)]:[])].join(' ');
+  return {invocation,edits:true,run(target){
+   target.addPrinterProfile({name:name.trim(),material,nozzleMm:nozzle,date:today(),fits:structuredClone(from?.fits??{}),...(from?.note?{note:from.note}:{})});
+   return t`Added the printer profile ${name.trim()} (${material}, nozzle ${String(nozzle)} mm); it is active. Scripts that name a fit now take its values.`;
+  }};
+ }
+ if(action==='use'){
+  const name=tokens[1]?.value;if(!name||tokens.length>2)throw usage();
+  if(word(1)==='none')return {invocation:'printer use none',edits:true,run(target){target.editPrinters('Use printer profile',s=>{delete s.active;});return t('No printer profile is active: scripts keep their own defaults.');}};
+  const profile=profileByName(doc,name);
+  return {invocation:`printer use ${quoted(profile.id)}`,edits:true,run(target){target.editPrinters('Use printer profile',s=>{s.active=profile.id;});return t`The model is now built for ${profile.name}.`;}};
+ }
+ if(action==='remove'){
+  const name=tokens[1]?.value;if(!name||tokens.length>2)throw usage();const profile=profileByName(doc,name);
+  return {invocation:`printer remove ${quoted(profile.id)}`,edits:true,run(target){target.editPrinters('Remove printer profile',s=>{s.profiles=s.profiles.filter(p=>p.id!==profile.id);});return t`Removed the printer profile ${profile.name}.`;}};
+ }
+ if(action==='set'||action==='pick'){
+  const fit=fitByName(tokens[1]?.value??''),value=Number(tokens[2]?.value);
+  if(!Number.isFinite(value)||Math.abs(value-fit.nominalMm)>Math.max(1,fit.nominalMm*.1))throw new Error(t`${fitName(fit)} takes a value near ${String(fit.nominalMm)} mm.`);
+  const source=action==='pick'?'measured':word(3)==='assumed'?'assumed':word(3)===undefined||word(3)==='measured'?'measured':(()=>{throw usage();})();
+  if(tokens.length>(action==='pick'?3:4))throw usage();
+  const active=activeProfile(doc);if(!active)throw new Error(t('No printer profile is active: printer add "name" or printer use "name" first.'));
+  const date=today();
+  return {invocation:`printer ${action} ${quoted(fit.id)} ${String(value)}${action==='set'?` ${source}`:''}`,edits:true,run(target){
+   target.editPrinters(action==='pick'?'Set fit from test piece':'Edit printer profile',s=>{const p=s.profiles.find(x=>x.id===active.id)!;p.fits[fit.id]={value,source,...(source==='measured'?{date}:{})};if(source==='measured')p.date=date;});
+   return t`${active.name}: ${fitName(fit)} is ${fitExpression(value)} (${source==='measured'?t`measured ${date}`:t('assumed')}). Every script that names it follows.`;
+  }};
+ }
+ if(action==='coupon'){
+  const fit=fitByName(tokens[1]?.value??'');let around=fitValue(activeProfile(doc),fit).value;
+  if(word(2)==='around'){around=Number(tokens[3]?.value);if(!Number.isFinite(around)||Math.abs(around-fit.nominalMm)>Math.max(1,fit.nominalMm*.1))throw usage();}
+  else if(tokens.length>2)throw usage();
+  const values=couponValues(fit,around);
+  return {invocation:`printer coupon ${quoted(fit.id)} around ${String(around)}`,edits:true,run(target){
+   target.addCode({version:1,language:'brickwright-cad-script',parameters:{},source:couponSource(fit,values)},t`Test piece · ${fitName(fit)}`,{position:[0,-80,0]});
+   return t`Added a test piece for ${fitName(fit)}: ${values.map(v=>fitExpression(v)).join(', ')}, left to right. Print it as it lies, try the real part in each, and give the one that fits best: printer pick ${quoted(fit.id)} <mm>.`;
+  }};
+ }
+ throw usage();
+}

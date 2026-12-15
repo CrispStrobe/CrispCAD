@@ -7,6 +7,7 @@
 // A hole node is a cutter in its own frame: the mouth is the origin, the hole runs along -Z into
 // the material. Manifold and the exact kernel both revolve the same profile (`holeProfile`), so the
 // exact solid has true cylinders and cones and the display mesh has the same outline.
+import {PRINTER_FITS_DOCUMENT_VERSION,findFit} from './printer-fits.js';
 import {t} from './i18n.js';
 import type {CadDocument,SolidNode,Transform,Vec3} from './document.js';
 import {identityTransform,newId} from './document.js';
@@ -24,7 +25,9 @@ export const HOLE_ENTRY_MM=.2;
 
 export const HOLE_TYPES=['clearance','tapped','counterbore','countersink','heat-set'] as const;
 export type HoleType=typeof HOLE_TYPES[number];
-export interface HoleStandard {type:HoleType;thread:MetricThread;fit?:ClearanceFit}
+export interface HoleStandard {type:HoleType;thread:MetricThread;fit?:ClearanceFit;
+ /** Document version 69: the bore follows this printer fit ("m3-loose") of the active printer profile. */
+ printerFit?:string}
 /** The geometry of a `hole` node. The resolved dimensions are stored, so a later table change
  * never moves saved geometry; `standard` says what they were made from. */
 export interface HoleFeature {
@@ -54,7 +57,8 @@ export function checkHoleShape(raw:Record<string,unknown>,version:number):boolea
  if(version<HOLE_DOCUMENT_VERSION||raw.holeVersion!==1||raw.role!=='hole')return false;
  const s=raw.standard as Record<string,unknown>|undefined;
  if(!s||typeof s!=='object'||!(HOLE_TYPES as readonly string[]).includes(String(s.type))||!isThread(s.thread)||s.fit!==undefined&&!(CLEARANCE_FITS as readonly string[]).includes(String(s.fit)))return false;
- if(Object.keys(s).some(key=>!['type','thread','fit'].includes(key)))return false;
+ if(Object.keys(s).some(key=>!['type','thread','fit','printerFit'].includes(key)))return false;
+ if(s.printerFit!==undefined&&(version<PRINTER_FITS_DOCUMENT_VERSION||findFit(String(s.printerFit))?.kind!=='hole'||findFit(String(s.printerFit))?.id!==s.printerFit))return false;
  if(!finite(raw.diameter,.1,200)||!finite(raw.depth,.1,2000)||raw.through!==undefined&&raw.through!==true||!Number.isInteger(raw.segments)||!finite(raw.segments,12,256))return false;
  const cb=raw.counterbore as {diameter?:unknown;depth?:unknown}|undefined,cs=raw.countersink as {diameter?:unknown;angle?:unknown}|undefined;
  if(cb!==undefined&&cs!==undefined)return false;

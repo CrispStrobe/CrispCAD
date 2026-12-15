@@ -322,7 +322,7 @@ interface ExactFeature {
   (`xy`: ±X and ±Y, "sideways") before it runs into `other`, found by moving its mesh (one test at the full distance, then halving eight
   times, rounded down to 0.001 mm); resting on it is no collision (common volume below 0.001 mm³). A hole may name its round face
   (`face`, as `faces <body> --kind cylinder` lists it) instead of a point (`at`); exactly one of the two. The UNO case's board moves
-  0.196 mm sideways (first in +X); its own build check finds 0.15 mm in 0.05 mm steps.
+  about 0.2 mm sideways (0.196 to 0.199 by machine; first in +X); its own build check finds 0.15 mm in 0.05 mm steps.
 - **Version 66 (2026-12-15) keeps building instructions** (`packages/core/src/instructions.ts`, [BUILDING-INSTRUCTIONS.md](BUILDING-INSTRUCTIONS.md)).
   `instructions: {version: 1, steps, subassemblies?, parts?}`. A step is `{id, bodies, sub?, add?}`: the top-level bodies it adds, the
   sub-assembly it builds (absent: the model) and the sub-assemblies it adds whole. A sub-assembly is `{id, name, count?, copies?}`: built
@@ -354,6 +354,15 @@ interface ExactFeature {
   round end; a tear is a slit 0.1 mm wide, no deeper than the bend (the kernel cannot lay narrower slits flat). An end with inset 0 gets no relief.
   The inset is also the gap that flanges on both sides of a corner wider than 90° need (0.05 mm at least; the kernel's own flange refuses them)
   and lets lips folded inward on a tray stop short of each other.
+- **Version 69 (2026-12-15) adds printer profiles and fits by name** (`packages/core/src/printer-fits.ts`, P28). `printers: {active?,
+  profiles}` holds up to 16 profiles `{id, name, material, nozzleMm, date, fits, note?}`; `fits` maps a fit id to `{value, source:
+  'measured'|'assumed', date?}` (a fit not listed has its assumed start value). A CAD Script parameter names a fit
+  (`fit "LEGO stud"`, CODE-MODE.md) and a clearance hole may carry `standard.printerFit` (`hole clearance M3 fit "M3 loose"`); after
+  every change the active profile's values go into those parameters' overrides and those bores. No active profile: scripts keep their
+  defaults, holes their last size. A test piece (`printer coupon`, the panel's *Test piece*) is made like the real part (the fit's
+  circle sides, depth, print direction and, for Technic pins, the 6.4 × 0.8 mm recess at both mouths); `printer pick` keeps the size
+  that fits best as measured, with the date. Built-in starts: assumed values, and the Bambu Lab A1 in PLA measured 2026-12-14 (stud
+  4.9, socket 5.1, Technic bore 5.1). The UNO case's base and lid name these three fits.
 - `display` is a cache: the exact result tessellated at 0.01 mm / 10°, bounded like a `mesh`
   node (750 000 coordinates, 1 500 000 indices). `sourceKey` is `exactFeatureKey(doc, id)`, a
   signature of the settings, the source subtree's geometry (ignoring IDs, names, colours,

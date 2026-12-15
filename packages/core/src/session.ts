@@ -1,6 +1,8 @@
 import {INSTRUCTIONS_DOCUMENT_VERSION,checkInstructions,mergeInstructions} from './instructions.js';
 import type {BuildInstructions} from './instructions.js';
 import {REQUIREMENTS_DOCUMENT_VERSION,REQUIREMENT_DETAILS_DOCUMENT_VERSION} from './requirements.js';
+import {PRINTER_FITS_DOCUMENT_VERSION,MAX_PRINTER_PROFILES,activeProfile,applyPrinterFits,findFit,fitExpression,fitValue} from './printer-fits.js';
+import type {PrinterProfile,PrinterSettings} from './printer-fits.js';
 import type {Requirement} from './requirements.js';
 import {DIMENSION_SET_DOCUMENT_VERSION,FEATURE_DIMENSION_DOCUMENT_VERSION,DIMENSION_IDENTITY_DOCUMENT_VERSION,dimensionIdentityUsed,isAssemblyCircleSource,EXACT_DRAWING_DOCUMENT_VERSION,GDT_DRAWING_DOCUMENT_VERSION,ZONE_GRID_DOCUMENT_VERSION,drawingAssemblyAvailable,initializeDrawingOutlineIds,isAssemblyDrawingSource,isDrawingArc,isDrawingVertex,resolveDrawingSource,retainDrawingVertexIds} from './drawing-sheet.js';
 import type {DrawingInputs} from './drawing-sheet.js';
@@ -28,6 +30,7 @@ import type {CadJoint, PartPhysics } from './physics.js';
 import { defaultPartPhysics, allocateMotorPort, pruneGearMeshes } from './physics.js';
 import {CODE_BINDING_DOCUMENT_VERSION,codeParameter, applyParametricBindings, assertDrivenEdit } from './parameters.js';
 import type {CodeProgram} from './code.js';
+import {compileCode} from './code.js';
 import {hasTriangulatedLofts,normalizeCodeRevisions} from './code-revision.js';
 import {checkSketchCollection,closePathProfile,evaluateSketch,featureValue,isSketchFeature} from './features.js';
 import type {PlanarSketch,SketchFacePlane,SketchProfile,FeatureScalar,RevolutionFeature,MirrorFeature,PatternFeature,PatternSettings} from './features.js';
@@ -57,7 +60,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68){
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -296,6 +299,26 @@ function followInstanceSources(d:CadDocument,before:CadDocument){
     if(d.assembly?.mates?.length)d.assembly={...d.assembly,mates:remapMateFaces(d.assembly.mates,id,old=>map.get(old))};
   }
 }
+/** A quick look before compiling: only sources that say `fit "` can name a fit. */
+export type PrinterEditLabel='Add printer profile'|'Edit printer profile'|'Remove printer profile'|'Use printer profile'|'Set fit from test piece';
+const namesFit=(program:CodeProgram)=>/\bfit\s*"/.test(program.source);
+const fitsCache=new Map<string,Readonly<Record<string,string>>|undefined>();
+/** The parameters of a script that name a fit (compiled once per source). */
+function scriptFits(program:CodeProgram):Readonly<Record<string,string>>|undefined{
+  if(!namesFit(program))return undefined;
+  if(fitsCache.has(program.source))return fitsCache.get(program.source);
+  let fits:Readonly<Record<string,string>>|undefined;try{fits=compileCode({...program,parameters:{}}).fits;}catch{fits=undefined;}
+  if(fitsCache.size>64)fitsCache.delete(fitsCache.keys().next().value!);fitsCache.set(program.source,fits);return fits;
+}
+/** A parameter whose value comes from the printer profile cannot be set by hand: it says where to change it. */
+function assertFitsFromProfile(doc:CadDocument,program:CodeProgram){
+  const profile=activeProfile(doc),fits=profile?scriptFits(program):undefined;if(!profile||!fits)return;
+  for(const [parameter,name] of Object.entries(fits)){
+    const fit=findFit(name);if(!fit)throw new Error(t`There is no fit “${name}”; printer fits lists them.`);
+    const given=program.parameters[parameter];
+    if(given!==undefined&&given.replace(/\s+/g,' ').trim()!==fitExpression(fitValue(profile,fit).value))throw new Error(t`${parameter} comes from the printer profile ${profile.name} (fit “${fit.name}”); change it there.`);
+  }
+}
 export function createCadSession(initial: CadDocument = createDocument(), options: CadSessionOptions = {}) {
   const kernels:readonly KernelIdentity[]=Object.freeze((options.kernels??[]).map(kernel=>{checkKernelIdentity(kernel);return Object.freeze({id:kernel.id,package:kernel.package,version:kernel.version});}));
   let activeKernel:KernelIdentity|undefined;
@@ -331,6 +354,8 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     followInstanceSources(draft,document);
     const positioned=positionSketchRegions(draft);
     applyParametricBindings(draft);
+    // Fits by name (version 69): every script parameter that names a fit takes the active printer profile's value.
+    if(draft.printers||Object.values(draft.nodes).some(n=>n.kind==='code'&&namesFit(n.program)||n.kind==='hole'&&!!n.standard.printerFit)){if(draft.version<PRINTER_FITS_DOCUMENT_VERSION)upgradeModelFeatures(draft,PRINTER_FITS_DOCUMENT_VERSION);applyPrinterFits(draft,scriptFits);}
     normalizeCodeRevisions(document,draft);
     pruneAssemblyReferences(draft);
     if(liveModelSource||draft.version>=6&&draft.modelSource){assertProvenanceUpgrade(draft);draft.version=Math.max(6,draft.version) as CadDocument['version'];draft.modelSource={version:1,language:'brickwright-design',source:updateModelSource(draft.modelSource?.source,draft)};}
@@ -355,6 +380,14 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     document = validated; selection = acceptedSelection; label = title; revision++;
     if(record)publishCommand(record);
     emit();
+  }
+  function editPrinters(label:PrinterEditLabel,edit:(settings:PrinterSettings)=>void){
+    commit(label,d=>{
+      const next:PrinterSettings=structuredClone(d.printers??{profiles:[]});edit(next);
+      if(next.profiles.length>MAX_PRINTER_PROFILES)throw new Error(t`At most ${MAX_PRINTER_PROFILES} printer profiles`);
+      if(next.active!==undefined&&!next.profiles.some(p=>p.id===next.active))delete next.active;
+      if(next.profiles.length)d.printers=next;else delete d.printers;
+    });
   }
   function editParameters(design:ParametricDesign,profiles:ReadonlyMap<string,SketchProfile>=new Map()){
     commit('Edit parameters',draft=>{
@@ -783,7 +816,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     },
     addCode(program:CodeProgram,name='Code object',options:{position?:Vec3}={}){const id=newId();commit('Add code object',d=>{d.version=Math.max(d.version,4) as CadDocument['version'];d.nodes[id]={id,kind:'code',program:structuredClone(program),name:uniqueObjectName(name,new Set(d.roots.map(key=>d.nodes[key].name))),color:'#76b7ce',transform:{...identityTransform(),position:options.position??[0,0,0]}};d.roots.push(id);return [id];});return id;},
     /** `above`: exact features built on the object, computed again for the new program, in the same Undo step. */
-    updateCode(id:string,program:CodeProgram,above:readonly {id:string;display:ExactFeatureDisplay}[]=[]){commit('Edit code object',d=>{const node=d.nodes[id];if(node?.kind!=='code')throw new Error(t('Select a code object'));guardConstructionEdit(d,id);const next={...node,program:structuredClone(program)};assertDrivenEdit(d,next);if(next.physics&&!sameModelValue(node.program,program)){next.physics={...next.physics};delete next.physics.collisionAssembly;}d.nodes[id]=next;for(const {id:key,display} of above)attachExactDisplay(d,key,display);});},
+    updateCode(id:string,program:CodeProgram,above:readonly {id:string;display:ExactFeatureDisplay}[]=[]){commit('Edit code object',d=>{assertFitsFromProfile(d,program);const node=d.nodes[id];if(node?.kind!=='code')throw new Error(t('Select a code object'));guardConstructionEdit(d,id);const next={...node,program:structuredClone(program)};assertDrivenEdit(d,next);if(next.physics&&!sameModelValue(node.program,program)){next.physics={...next.physics};delete next.physics.collisionAssembly;}d.nodes[id]=next;for(const {id:key,display} of above)attachExactDisplay(d,key,display);});},
     /** Rebuild the revision-1 (triangulated) lofts of these code objects, or of every code object,
      * as ruled surfaces (CAD Script revision 2): one Undo step that changes their geometry. */
     upgradeLofts(ids?:readonly string[]){
@@ -1277,6 +1310,13 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     addJoint(kind:CadJoint['kind'],bodyA:string,bodyB:string,anchor:Vec3,axis:Vec3,options:{limits?:[number,number];coneAngle?:number}={}){let id='';commit('Add connector',d=>{upgradeSimulation(d);const joint=jointAtWorldFrame(d,kind,bodyA,bodyB,anchor,axis,options);if(['hinge','slider'].includes(kind))joint.control={port:allocateMotorPort(d.joints??[])};id=joint.id;(d.joints??=[]).push(joint);});return id;},
     moveJoint(id:string,anchor:Vec3,axis:Vec3){commit('Move connector',d=>{const joint=d.joints?.find(j=>j.id===id);if(!joint)throw new Error(t('Unknown connector'));const next=jointAtWorldFrame(d,joint.kind,joint.bodyA,joint.bodyB,anchor,axis);for(const key of ['anchorA','anchorB','axisA','axisB'] as const)joint[key]=next[key];});},
     updateJoint(id:string,patch:Partial<Pick<CadJoint,'limits'|'coneAngle'|'collideConnected'>>){commit('Edit connector',d=>{const joint=d.joints?.find(j=>j.id===id);if(!joint)throw new Error(t('Unknown connector'));Object.assign(joint,structuredClone(patch));});},
+    /** Printer profiles (document version 69): one Undo step each. The active one sizes every script parameter that names a fit. */
+    editPrinters(label:PrinterEditLabel,edit:(settings:PrinterSettings)=>void){editPrinters(label,edit);},
+    addPrinterProfile(profile:Omit<PrinterProfile,'id'>&{id?:string},use=true):string{
+      const id=profile.id??newId();
+      editPrinters('Add printer profile',settings=>{if(settings.profiles.some(p=>p.id===id))throw new Error(t('That printer profile exists already'));settings.profiles.push(structuredClone({...profile,id}));if(use)settings.active=id;});
+      return id;
+    },
     /** Requirements kept in the model (document version 64): one Undo step each; returns the new one's id. */
     addRequirement(requirement:Omit<Requirement,'id'>&{id?:string}):string{
       const id=requirement.id??newId();

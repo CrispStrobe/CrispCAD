@@ -266,4 +266,11 @@ export const editorStyle = `
 .requirements-error:empty{display:none}
 @media(pointer:coarse){.requirements-panel button,.requirements-form select,.requirements-form input{min-height:44px}.requirement-remove{min-width:44px}}
 .sweep-requirements[data-pass=false]{color:#ff8a80}.sweep-requirements[data-pass=true]{color:#5fd38d}
+.printer-panel{margin-top:14px;padding-top:10px;border-top:1px solid #33424e}
+.printer-choose{display:flex;gap:6px;margin:6px 0}.printer-choose select{flex:1;min-width:0;min-height:36px}
+.printer-fit{grid-template-columns:18px 1fr auto}
+.printer-ask{margin-top:8px;padding:8px;border:1px solid #5d8fb3;border-radius:6px;display:grid;gap:6px}
+.printer-sizes{display:flex;flex-wrap:wrap;gap:6px}.printer-sizes button{min-width:64px;min-height:40px}
+.printer-panel button{min-height:36px}
+@media(pointer:coarse){.printer-panel button,.printer-choose select,.printer-panel input,.printer-panel select{min-height:44px}}
 `;

@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, HEM_DOCUMENT_VERSION, PARTIAL_FLANGE_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, PRINTER_FITS_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, HEM_DOCUMENT_VERSION, PARTIAL_FLANGE_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -431,4 +431,15 @@ try {
  const v68 = await roundTrip(partial, 68);
  assert.deepEqual(v68.nodes, partial.state.document.nodes);
  console.log('PASS: document version 68 (flanges over part of an edge: an inset by a formula with round reliefs, one bent at the edge) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+ // Document version 69: printer profiles, a script parameter that names a fit, and a hole with a printer fit.
+ const fitted = createCadSession();
+ fitted.addPrinterProfile({ name: 'Bambu Lab A1', material: 'PLA', nozzleMm: 0.4, date: '2026-12-14', fits: { 'lego-stud': { value: 4.9, source: 'measured', date: '2026-12-14' }, 'm3-loose': { value: 3.3, source: 'assumed' } } });
+ fitted.addCode({ version: 1, language: 'brickwright-cad-script', parameters: {}, source: 'param d: mm = 4.8 fit "LEGO stud";\nreturn cylinder(d / 2, 1.8, 64);' }, 'Stud');
+ const fPlate = fitted.add({ kind: 'box', size: [20, 20, 5] }, { name: 'Plate' });
+ createCommandRunner(fitted).run(`hole clearance M3 fit "M3 loose" through 5 at 0,0,2.5 in ${fPlate}`);
+ assert.equal(PRINTER_FITS_DOCUMENT_VERSION, 69);
+ const v69 = await roundTrip(fitted, 69);
+ assert.deepEqual(v69.printers, fitted.state.document.printers);
+ assert.deepEqual(v69.nodes, parseDocument(fitted.serialize()).nodes);
+ console.log('PASS: document version 69 (printer profiles, a script parameter that names a fit, a hole with a printer fit) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }
