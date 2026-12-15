@@ -8,6 +8,7 @@
 import {t} from './i18n.js';
 import {createCadSession} from './session.js';
 import type {CadDocument,SolidNode} from './document.js';
+import {describeRequirement} from './requirements.js';
 
 /** Things that go along with the deleted bodies (counted), in the order they are named. */
 export const DELETION_KINDS=['rounding','bevel','hollow','tilt','sheet','flange','bend','cutout','extrusion','face-cut','surface','thickening','join','hole','mirror','pattern','split','part','mate','connector','tracer','parameter-link','explode-step'] as const;
@@ -21,6 +22,8 @@ export interface DeletionImpact {
  instances:{id:string;name:string}[];
  /** Drawing sheets that refer to a deleted body and will need fixing. */
  drawings:{id:string;title:string}[];
+ /** Requirements that name a deleted body: they go too (document version 64). */
+ requirements:{id:string;text:string}[];
  /** The plain sentences, in the current language; empty when nothing else is touched. */
  sentence:string;
 }
@@ -83,6 +86,7 @@ export function describeDeletion(impact:Omit<DeletionImpact,'sentence'>):string{
   const list=capital(listInWords(impact.goes.map(g=>noun(g.kind,g.count))));
   out.push(impact.goes.length===1&&impact.goes[0].count===1?t`${list} goes too.`:t`${list} go too.`);
  }
+ if(impact.requirements.length)out.push(impact.requirements.length===1?t`The requirement “${impact.requirements[0].text}” goes too.`:t`${impact.requirements.length} requirements go too: ${impact.requirements.map(r=>`“${r.text}”`).join(', ')}.`);
  if(impact.instances.length)out.push(impact.instances.length===1?t`Its linked instance ${impact.instances[0].name} stays, as an independent copy.`:t`Its ${impact.instances.length} linked instances stay, as independent copies.`);
  for(const sheet of impact.drawings)out.push(t`The drawing sheet “${sheet.title}” shows it and has to be fixed.`);
  return out.join(' ');
@@ -114,6 +118,8 @@ export function deletionImpact(doc:CadDocument,ids:readonly string[]):DeletionIm
  const goes=DELETION_KINDS.filter(kind=>counts.has(kind)).map(kind=>({kind,count:counts.get(kind)!}));
  const instances=after.roots.filter(id=>doc.nodes[id]?.kind==='instance'&&removed.has((doc.nodes[id] as {source:string}).source)).map(id=>({id,name:after.nodes[id].name}));
  const drawings=(after.drawings??[]).filter(sheet=>mentions(sheet,removed)).map(sheet=>({id:sheet.id,title:sheet.title}));
- const impact={bodies:chosen.map(id=>({id,name:doc.nodes[id].name})),goes,instances,drawings};
+ const kept=new Set((after.requirements??[]).map(r=>r.id));
+ const requirements=(doc.requirements??[]).filter(r=>!kept.has(r.id)).map(r=>({id:r.id,text:describeRequirement(doc,r)}));
+ const impact={bodies:chosen.map(id=>({id,name:doc.nodes[id].name})),goes,instances,drawings,requirements};
  return {...impact,sentence:describeDeletion(impact)};
 }

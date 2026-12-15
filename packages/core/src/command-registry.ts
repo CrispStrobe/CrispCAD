@@ -41,6 +41,7 @@ import {runRevisionDiffCommand} from './revision-diff.js';
 import type {RevisionSourceHost} from './revision-diff.js';
 import {DRAWING_GDT_COMMANDS,parseDrawingGdtCommand} from './drawing-gdt-commands.js';
 import {EDIT_COMMANDS,parseEditCommand} from './edit-commands.js';
+import {REQUIRE_USAGE,parseRequireCommand} from './requirements.js';
 import {formatFaceListing,listFaces,parseFacesCommand} from './face-listing.js';
 import type {EditCommandName,EditHost} from './edit-commands.js';
 import type {DrawingGdtHost} from './drawing-gdt-commands.js';
@@ -153,6 +154,7 @@ const drafting:readonly Draft[]=[
  {name:'datum',aliases:['datums'],description:'Place a datum feature symbol on a face or edge of a saved exact drawing sheet, remove one, or list the datums and tolerances',usage:'datum ["sheet"] | datum "sheet" <letter> <face|edge> [top|front|right] [at X,Y] | datum delete|confirm "sheet" <letter>',category:'edit',editsModel:true,arguments:[arg('sheet','keyword',{optional:true})],headless:true},
  {name:'tolerance',aliases:['tolerances','fcf'],description:'Place a geometric tolerance frame on a face or edge of a saved exact drawing sheet, remove one, or list them',usage:'tolerance ["sheet"] | tolerance "sheet" <characteristic> <mm> [diameter] [M|L] [datums A,B,C] <face|edge> [top|front|right] [at X,Y] | tolerance delete|confirm "sheet" <number|id>',category:'edit',editsModel:true,arguments:[arg('sheet','keyword',{optional:true})],headless:true},
  {name:'licence',aliases:['license'],description:'Record or list where bodies come from and their licence',usage:'licence [list] | licence [all|"name"|id ...] <licence|none> [--title <text>] [--author <name>] [--source <https address>]',category:'edit',editsModel:true,arguments:[arg('targets','bodies',{optional:true}),arg('licence','keyword',{optional:true})],headless:true},
+ {name:'require',aliases:['requirement','requirements'],description:'Requirements kept in the model: at most or at least a size per axis, a volume, a mass, a clearance between two bodies, a hole diameter or a parameter; list, check, add, change and remove them',usage:REQUIRE_USAGE,category:'analysis',editsModel:true,arguments:[arg('action','keyword',{optional:true,values:['list','check','size','volume','mass','clearance','hole','param','set','remove']})],headless:true},
  {name:'dependents',aliases:['depends'],description:'Name what goes with bodies or breaks when they are deleted (roundings, holes, parts, mates, connectors, drawing sheets); read-only',usage:'dependents [all|"name"|id ...]',category:'analysis',editsModel:false,arguments:[arg('targets','bodies',{optional:true,repeated:true})],headless:true},
  {name:'rename',aliases:[],description:'Rename a body',usage:'rename ["name"|id] "new name"',category:'edit',editsModel:true,arguments:[arg('target','bodies',{optional:true}),arg('name','keyword')],headless:true},
  {name:'color',aliases:['colour'],description:'Set the colour of bodies',usage:'color [all|"name"|id ...] <#rrggbb>',category:'edit',editsModel:true,arguments:[arg('targets','bodies',{optional:true,repeated:true}),arg('color','keyword')],headless:true},
@@ -612,6 +614,12 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
    const report=await options.section.probe(session.state.document,parsed.request,options.signal);
    return {command:spec.name,invocation:parsed.invocation,output:formatSectionProbeReport(report),edited:false};
   }
+  if(spec.name==='require'){
+   const command=parseRequireCommand(session,tail),before=session.state.revision;
+   const hosts={...(options.measure?{measure:options.measure}:{}),...(options.exact?{exact:options.exact}:{})};
+   const output=command.edits&&options.journal?options.journal.withInvocation(command.invocation,()=>command.runNow(session)):await command.run(session,hosts,options.signal);
+   return {command:spec.name,invocation:command.invocation,output,edited:session.state.revision!==before};
+  }
   if(spec.name==='sweep'){
    const before=session.state.revision;
    const done=await runParameterSweepCommand(session,tail,options.measure,{signal:options.signal,...(options.journal?{record:<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit)}:{})});
@@ -655,6 +663,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
   if(spec.name==='materials')throw new Error(t('materials measures the evaluated bodies; run it in a host that provides it.'));
   if(spec.name==='section')throw new Error(t('section cuts the evaluated bodies; run it in a host that provides it.'));
   if(spec.name==='sweep'||spec.name==='diff')throw new Error(t`${spec.name} reads the model asynchronously; run it with runAsync.`);
+  if(spec.name==='require'){const command=parseRequireCommand(session,tail);return {command:spec.name,invocation:command.invocation,output:command.edits&&options.journal?options.journal.withInvocation(command.invocation,()=>command.runNow(session)):command.runNow(session),edited:command.edits};}
   if(spec.name==='blends'||spec.name==='evidence'||spec.name==='faces')throw new Error(t`${spec.name} uses the exact kernel; run it in a host that loads it.`);
   if(EXACT_FEATURE_COMMANDS.includes(spec.name)||spec.name==='recompute'||spec.name==='remove-feature'||spec.name==='sheetmetal'||spec.name==='face-sketch'||spec.name==='surface'||spec.name==='import'||exactRequest(spec,tail))throw new Error(t`${spec.name} uses the exact kernel; run it in a host that loads it.`);
   const name=spec.name,before=session.state.revision;

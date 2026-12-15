@@ -125,6 +125,8 @@ export function mountParameterSweepPanel(shell:HTMLElement,viewHost:HTMLElement,
   const head=[value.parameters.map(p=>sweepParameterLabel(p)).join(' · '),t('Result'),t('Volume (mm³)'),t('Area (mm²)'),t('Size (mm)'),t('Mass (g)')];
   if(value.checks.interference)head.push(t('Overlaps'));
   if(value.checks.printability)head.push(t('Printability issues'));
+  const requirements=value.cases.some(c=>c.requirements);
+  if(requirements)head.push(t('Requirements'));
   const rows=value.cases.map((entry,index)=>{
    const b=el('button','manufacturing-finding',describe(value,entry));b.type='button';b.dataset.case=String(index);b.title=t('Preview this case');
    b.onclick=()=>void showCase(index);
@@ -132,6 +134,8 @@ export function mountParameterSweepPanel(shell:HTMLElement,viewHost:HTMLElement,
    const row:(string|HTMLElement)[]=[b,entry.ok?t('Builds'):t`Fails: ${entry.error}`,entry.ok?fmt(entry.total.volumeMm3):'—',entry.ok?fmt(entry.total.areaMm2):'—',box?box.max.map((v,i)=>fmt(v-box.min[i])).join(' × '):'—',entry.total.massG!==null?fmt(entry.total.massG,2):'—'];
    if(value.checks.interference)row.push(entry.interference?String(entry.interference.pairs):'—');
    if(value.checks.printability)row.push(entry.printability?String(entry.printability.issues.length):'—');
+   // Pass or fail per case; the broken ones by name (holes need the exact body and are left to require check).
+   if(requirements){const q=entry.requirements,cell=el('span','sweep-requirements',!q?'—':q.broken.length?t`Fail: ${q.broken.join('; ')}`:t('Pass'));if(q)cell.dataset.pass=String(!q.broken.length);row.push(cell);}
    return row;
   });
   const tableElement=table(head,rows);

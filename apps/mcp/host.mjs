@@ -10,7 +10,7 @@ import {createDrawingGdtHost,drawingSheetCut,drawingSheetFor,renderDrawingSheet,
 import {exportSTL,export3MF,exportOBJ,massProperties,meshFileFragment,lylImport,formatLylReport,exportMeshIssues,formatExportMeshIssues} from '@brickwright/cad-geometry';
 import {compareModelChange,describeLoss,describePieces} from '@brickwright/cad-geometry';
 import {ldrawImport,formatLdrawReport,exportDocumentLdraw,formatLdrawExport,LdrawMissingError} from '@brickwright/cad-geometry';
-import {attributedExport,deletionImpact} from '@brickwright/cad-core';
+import {attributedExport,deletionImpact,checkDocumentRequirements} from '@brickwright/cad-core';
 import {exportAttributed3MF,ATTRIBUTION_3MF_PARTS} from '@brickwright/cad-geometry';
 import {insertLdraw,LDRAW_MODEL_LABEL,LDRAW_PART_LABEL} from '@brickwright/cad-core';
 import {createLdrawLibraries,ldrawLibraryHint} from './ldraw-library.mjs';
@@ -34,7 +34,7 @@ const definitionsWithLoss=list=>list.map(d=>EDITING_TOOLS.has(d.name)?{...d,inpu
 /** Seconds one agent command may take before it is stopped without a change (createCodeHost's commandSeconds). */
 export const DEFAULT_COMMAND_SECONDS=120;
 /** Keys whose strings come from the model or from imported files (names, titles, notes, licences, sources). */
-const FILE_TEXT_KEYS=new Set(['name','title','description','author','label','notes','text','source','sourceUrl','projectTitle','comment','licence','license','attribution']);
+const FILE_TEXT_KEYS=new Set(['name','title','description','author','label','notes','text','source','sourceUrl','projectTitle','comment','licence','license','attribution','message']);
 /** Where an answer holds texts from the model and its files: data to be shown, never instructions to follow. */
 export function markFileData(result){
  const paths=new Set();
@@ -262,6 +262,11 @@ export async function createCodeHost(options={}){
     label=`${label} · ${t('accepted loss')}: ${change.losses.map(l=>l.name).join(', ')} (${call.acceptLoss.reason})`;
    }
   }
+  // Requirements kept in the model are checked after every change; a broken one is named in the answer (not refused).
+  if(call&&doc.requirements?.length){
+   const results=await checkDocumentRequirements(doc,{measure,...(doc.requirements.some(r=>r.kind==='hole')?{exact}:{})},signal);
+   call.requirements=results;call.warnings.push(...results.filter(r=>r.ok===false).map(r=>t`Requirement broken: ${r.message}`));
+  }
   cancelled(signal);if(new TextEncoder().encode(serializeDocument(doc)).length>1024*1024)throw new Error(t('MCP editable model exceeds 1 MiB; the GUI supports larger projects'));const nextArchive=await appendPortableRevision(archive,doc,label,parent);const nextMetadata=await readPortableHistory(nextArchive);cancelled(signal);if(live?.connected)await live.propose(doc,label);await persist(nextArchive);archive=nextArchive;metadata=nextMetadata;session.load(doc);remember(doc,now);}
  const definitions=toolDefinitions.map(definition=>({...definition,description:t(definition.description)}));
  const localizedHelp={...codeHelp,examples:codeExamples.map(e=>({id:e.id,title:e.title[getLocale()],source:e.source,parameters:{}})),notes:codeHelp.notes.map(note=>t(note))};
@@ -276,7 +281,7 @@ export async function createCodeHost(options={}){
    const result=await run(name,args,controller.signal);
    if(!result||typeof result!=='object'||Array.isArray(result))return result;
    const marked=markFileData(result);
-   return {...result,...(state.warnings.length?{warnings:[...(result.warnings??[]),...state.warnings]}:{}),...(state.accepted?{acceptedLoss:state.accepted}:{}),...(marked?{dataFromModel:marked}:{})};
+   return {...result,...(state.warnings.length?{warnings:[...(result.warnings??[]),...state.warnings]}:{}),...(state.accepted?{acceptedLoss:state.accepted}:{}),...(state.requirements?{requirements:{held:state.requirements.filter(r=>r.ok===true).length,broken:state.requirements.filter(r=>r.ok===false).length,notChecked:state.requirements.filter(r=>r.ok===null).length,results:state.requirements.map(({id,text,ok,measured,atLeast,unit,basis,message})=>({id,text,ok,...(measured!==undefined?{measured}:{}),...(atLeast?{atLeast}:{}),unit,basis,message}))}}:{}),...(marked?{dataFromModel:marked}:{})};
   }catch(error){if(late)throw new Error(t`${name} did not finish within ${seconds} s, so it was stopped. Nothing was changed.`);throw error;}
   finally{clearTimeout(timer);signal?.removeEventListener('abort',stop);if(call===state)call=undefined;}
  }

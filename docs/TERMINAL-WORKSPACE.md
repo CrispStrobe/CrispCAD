@@ -96,6 +96,8 @@ commands use the same placement default.
 | `shell` | wall thickness; optional bodies; one or more `--open <normal>` | |
 | `remove-feature` | the exact feature by name or ID (default: the selection), also one that others are built on; the body under it takes its place in one Undo step | |
 | `recompute exact` | optional bodies (default: all) | |
+| `require` | `require [list|check]`; `require size x|y|z max|min <mm> [body]`, `require volume|mass max|min <value> [body]`, `require clearance <body> <body> max|min <mm>`, `require hole <body> at X,Y,Z max|min <mm>`, `require param <name> max|min <value>`, each with `--note "text"`; `require set <number> max|min <value>`, `require remove <number>`. Requirements kept in the model (version 64): each result names what it was measured on (mesh, exact body, model); edits are one Undo step |
+| `dependents` | optional bodies: names what a delete would take along (roundings, holes, parts, mates, connectors, requirements, drawing sheets); read-only |
 | `upgrade-lofts` | optional bodies: `all`, IDs or quoted names (default: every code object with triangulated lofts); rebuilds CAD Script revision-1 lofts as ruled surfaces in one Undo step ([language revisions](CODE-MODE.md#language-revisions)); also in the command palette, MCP `cad_run_commands` and the CLI | |
 
 Movement acts on the selected top-level bodies in one transaction. Rotation

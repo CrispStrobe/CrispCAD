@@ -54,6 +54,7 @@ import {mountCodePanel} from './code-panel.js';
 import {mountKcadPanel} from './kcad-panel.js';
 import {mountLicencePanel} from './licence-panel.js';
 import {mountDeleteQuestion} from './delete-question.js';
+import {mountRequirementsPanel} from './requirements-panel.js';
 import {mountLivePanel} from './live-panel.js';
 import type {CodeWorkspaceStorage} from './code-workspace-state.js';
 import {mountTerminalPanel,terminalStyle} from './terminal-panel.js';
@@ -577,6 +578,8 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     async export(document,bodies,request){const evaluated=(await client.evaluate(document)).bodies,file=await licencePanel.withConfirmation(confirmed=>exportDocumentLdraw(document,evaluated,bodies,{...request,...confirmed}));if(!file)throw new Error(t('Not exported: the licence allows non-commercial use only.'));return {file:{name:file.name,mime:file.mime,text:file.text},output:formatLdrawExport(file)};},
   };
   const measureHost:DesignMeasureHost={measure:(doc,request,signal)=>client.measureDesign(doc,request,signal)};
+  // Requirements kept in the model, in the side panel: checked after every change, never during a drag.
+  const requirementsPanel=mountRequirementsPanel({session,measure:measureHost,exact:()=>exactEdits,idle:()=>whenIdle(),busy:()=>viewport.interacting,mark:ids=>viewport.markRequirementsBroken(ids)});
   const assemblyHost:AssemblyHost={
     async bounds(doc){const geometry=doc===session.state.document?await whenIdle():await client.evaluate(doc);return geometry.bodies.map(body=>({id:body.id,bounds:body.bounds}));},
     mechanism:(doc,settings,signal)=>client.checkMechanism(doc,settings,signal),
@@ -1038,7 +1041,8 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     const wrap = el('label', 'field');wrap.append(el('span','field-name',t(label))); const input = el('input'); input.type = type; input.value = String(value); input.setAttribute('aria-label', t(label)); input.step = step;
     input.addEventListener('change', () => run(() => change(input.value)));input.addEventListener('keydown',event=>{if(fineNumberKeys(input,event))return;if(event.key==='Enter'){event.preventDefault();event.stopPropagation();const apply=input.closest('.shape-parameters')?.querySelector<HTMLButtonElement>(`[aria-label="${t('Apply shape parameters')}"]`);input.blur();apply?.click();viewport.canvas.focus({preventScroll:true});}}); wrap.append(input); parent.append(wrap); return input;
   }
-  function buildInspector() {
+  function buildInspector(){buildInspectorFields();inspector.append(requirementsPanel.element);}
+  function buildInspectorFields() {
     inspector.replaceChildren(); const header = el('div', 'panel-header'); header.append(el('h2', '', t('Properties'))); button('Close properties', () => { inspector.classList.remove('open'); inspector.classList.add('closed'); propertiesToggle.setAttribute('aria-pressed', 'false'); }, header); inspector.append(header);
     if(canAddRobotElectronics(session.state.document)){
       const complete=button('Add controller and power',()=>{
@@ -1559,7 +1563,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     setTransformReadoutVisible(visible:boolean){readout.setVisible(visible);},get transformReadoutVisible(){return readout.visible;},
     focus() { simulation.refresh(); viewport.canvas.focus(); },
     setStatus(text: string) { if (!disposed) message.textContent = text; },
-    dispose() { if (disposed) return;toolSession.dispose();deleteQuestion.dispose();sheetPlate.dispose();sheetBar?.dispose();flatPattern.dispose();partSelection.dispose();ldrawPanel.dispose();fasteningPanel.dispose();assemblyPanel.dispose();cancelShapePlacement(); simulation.dispose();manufacturingPanel.dispose();materialsPanel.dispose();blendsPanel.dispose();interferencePanel.dispose();meshMeasurePanel.dispose();sectionProbePanel.dispose();sweepPanel.dispose();revisionDiffPanel.dispose();stepEvidencePanel.dispose();splitPanel.dispose(); disposed = true; fileLifetime.abort(); toolbarResize.disconnect();unsubscribe();document.removeEventListener('pointerdown',dismissMenus,true);document.removeEventListener('focusin',dismissMenus,true); shell.removeEventListener('keydown', keyboard); picker.dispose(); modelLibraryPanel?.dispose(); parametersPanel.dispose(); sketchPanel.dispose(); pathPanel.dispose(); mirrorPanel.dispose(); patternPanel.dispose();  exactActivity.dispose(); unsubscribeRecompute(); palette.dispose(); drawingPanel.dispose(); assemblyProjection.dispose(); terminal.dispose(); codePanel.dispose();kcadPanel.dispose();licencePanel.dispose();livePanel.dispose(); modelSourcePanel.dispose(); printabilityPanel.dispose(); readout.dispose(); viewport.dispose(); client.dispose(); for (const w of waiters) w.reject(new Error(t('Editor was disposed'))); waiters.clear(); if (ownsSession) session.dispose(); shadow.replaceChildren(); options.toolbarContent?.remove(); host.removeAttribute('data-state'); host.removeAttribute('data-triangles'); },
+    dispose() { if (disposed) return;toolSession.dispose();deleteQuestion.dispose();requirementsPanel.dispose();sheetPlate.dispose();sheetBar?.dispose();flatPattern.dispose();partSelection.dispose();ldrawPanel.dispose();fasteningPanel.dispose();assemblyPanel.dispose();cancelShapePlacement(); simulation.dispose();manufacturingPanel.dispose();materialsPanel.dispose();blendsPanel.dispose();interferencePanel.dispose();meshMeasurePanel.dispose();sectionProbePanel.dispose();sweepPanel.dispose();revisionDiffPanel.dispose();stepEvidencePanel.dispose();splitPanel.dispose(); disposed = true; fileLifetime.abort(); toolbarResize.disconnect();unsubscribe();document.removeEventListener('pointerdown',dismissMenus,true);document.removeEventListener('focusin',dismissMenus,true); shell.removeEventListener('keydown', keyboard); picker.dispose(); modelLibraryPanel?.dispose(); parametersPanel.dispose(); sketchPanel.dispose(); pathPanel.dispose(); mirrorPanel.dispose(); patternPanel.dispose();  exactActivity.dispose(); unsubscribeRecompute(); palette.dispose(); drawingPanel.dispose(); assemblyProjection.dispose(); terminal.dispose(); codePanel.dispose();kcadPanel.dispose();licencePanel.dispose();livePanel.dispose(); modelSourcePanel.dispose(); printabilityPanel.dispose(); readout.dispose(); viewport.dispose(); client.dispose(); for (const w of waiters) w.reject(new Error(t('Editor was disposed'))); waiters.clear(); if (ownsSession) session.dispose(); shadow.replaceChildren(); options.toolbarContent?.remove(); host.removeAttribute('data-state'); host.removeAttribute('data-triangles'); },
   };
 }
 export type CadEditor = ReturnType<typeof mountCadEditor>;

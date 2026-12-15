@@ -155,7 +155,9 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
   const moveSurface=createSurfacePlacement(scene,()=>camera,canvas,meshes,()=>session.state.document,()=>gridStep,()=>fineEnabled,()=>surfaceSnapEnabled,'moveSnap');
   const surfacePlacement=createSurfacePlacement(scene,()=>camera,canvas,meshes,()=>session.state.document,()=>gridStep,()=>fineEnabled,()=>surfaceSnapEnabled);
   function endPlacement(notify=true){const wasActive=surfacePlacement.active;surfacePlacement.end();if(placementControls){orbit.enableRotate=placementControls.rotate;gizmo.enabled=placementControls.gizmo;placementControls=undefined;gizmo.getHelper().visible=true;}if(notify&&wasActive)placementCanceled?.();}
-  const selectionBoxes=new Map<string,THREE.BoxHelper>();let activeMode:'select'|'translate'|'rotate'|'scale'='select';
+  const selectionBoxes=new Map<string,THREE.BoxHelper>();
+  let broken:readonly string[]=[];const brokenBoxes=new Map<string,THREE.BoxHelper>();
+let activeMode:'select'|'translate'|'rotate'|'scale'='select';
   let directDrag:{pointerId:number;start:THREE.Vector3;plane:THREE.Plane;transforms:Map<string,Transform>;offset:Vec3;base:Vec3;updates?:{id:string;transform:Transform}[];moved:boolean;precision:ReturnType<typeof precisionTracker>;usedFine:boolean;virtual:{x:number;y:number;lastX:number;lastY:number}}|null=null;
   let disposed = false; let selected: string[] = []; let drag: { matrix: THREE.Matrix4; transforms: Map<string, Transform> } | null = null; let gridStep = 1; let multiSelect = false; let viewListener: ((view: ViewDirection) => void) | undefined;
   let gridDisplay:GridDisplay='snap',lastGridSpacing=-1;
@@ -229,7 +231,7 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
     const axis=gizmo.axis??'';
     if(canvas.dataset.transformAxis!==axis)canvas.dataset.transformAxis=axis;
     connectorHandles?.update();resizeControls?.update();publishPreview();
-    for(const helper of selectionBoxes.values())helper.update();
+    for(const helper of selectionBoxes.values())helper.update();for(const helper of brokenBoxes.values())helper.update();
     wiring.update();if(facePick){clearTimeout(faceTargetsTimer);faceTargetsTimer=setTimeout(()=>publishFaceTargets(),120);}if(partPick){clearTimeout(partTargetsTimer);partTargetsTimer=setTimeout(publishPartTargets,120);}renderer.render(scene, camera);for(const listener of drawListeners)listener();
     if(canvas.dataset.simulationRecording)canvas.dispatchEvent(new Event('brickwright-simulation-frame'));
   };
@@ -514,7 +516,13 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
     const selectedIds=new Set(selected);
     const containsSelected=(id:string,seen=new Set<string>()):boolean=>{if(selectedIds.has(id))return true;if(seen.has(id))return false;seen.add(id);const node=session.state.document.nodes[id];return constructionInputs(node).some(child=>containsSelected(child,seen));};
     for(const [id,mesh] of meshes)if(containsSelected(id)){const helper=new THREE.BoxHelper(mesh,0x5de2ff);(helper.material as THREE.LineBasicMaterial).depthTest=false;helper.renderOrder=100;helper.visible=!partPick;scene.add(helper);selectionBoxes.set(id,helper);}
-    canvas.dataset.selected=String(ids.length);placeGizmo(); draw();
+    canvas.dataset.selected=String(ids.length);refreshBroken();placeGizmo(); draw();
+  }
+  // Bodies with a broken requirement (requirements-panel.ts): a red box, kept over rebuilds.
+  function refreshBroken(){
+    for(const helper of brokenBoxes.values()){scene.remove(helper);helper.geometry.dispose();(helper.material as THREE.Material).dispose();}brokenBoxes.clear();
+    for(const id of broken){const mesh=meshes.get(id);if(!mesh)continue;const helper=new THREE.BoxHelper(mesh,0xff4d4d);(helper.material as THREE.LineBasicMaterial).depthTest=false;helper.renderOrder=101;scene.add(helper);brokenBoxes.set(id,helper);}
+    canvas.dataset.requirementBroken=broken.filter(id=>brokenBoxes.has(id)).join(' ');
   }
   const clear = () => { for (const mesh of meshes.values()) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); } for (const outline of outlines.values()) { outline.geometry.dispose(); (outline.material as THREE.Material).dispose(); } meshes.clear(); outlines.clear(); };
   // Assembly presentation (exploded views, joint poses): world motions of displayed meshes only.
@@ -642,6 +650,8 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
     },
     /** Draw a manufacturing finding's marks over the model (null clears them); `frameIt` turns the
      * view to it, keeping the direction and showing some of its surroundings. Read-only. */
+    /** Marks the bodies whose requirements are broken (red box); an empty list clears it. */
+    markRequirementsBroken(ids:readonly string[]){if(ids.length===broken.length&&ids.every((id,i)=>id===broken[i]))return;broken=[...ids];refreshBroken();scheduleDraw();},
     showFinding(mark:ManufacturingMark|null,frameIt=true){
       findingOverlay?.dispose();findingOverlay=undefined;delete canvas.dataset.finding;
       if(mark){

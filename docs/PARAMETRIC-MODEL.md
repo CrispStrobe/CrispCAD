@@ -298,6 +298,26 @@ interface ExactFeature {
   - Refused, with what to do: a cloud that is no height field (it names the distance); sheets that close around no volume (two faces on each
     other read as a solid of 0.0001 mm³); a closed join used as a sheet; an opening that is not flat for `close`; a sheet that does not cut through.
     What the exact results are checked against: [PRECISION-AND-WORKSPACE.md](PRECISION-AND-WORKSPACE.md#every-exact-result-is-checked).
+- **Version 64 (2026-12-15) keeps requirements in the model** (`packages/core/src/requirements.ts`). `requirements` is a list
+  (1 to 64) of bounds the model must keep, each `{id, kind, bound: 'max'|'min', value, note?}`:
+
+  | `kind` | Fields | Measured on | Unit |
+  | --- | --- | --- | --- |
+  | `size` | `axis: 'x'|'y'|'z'`, `body?` (absent: all solid bodies together) | mesh: the extent of its box | mm |
+  | `volume` | `body?` | mesh | mm³ |
+  | `mass` | `body?` | mesh volume × the body's material density (`bodyMaterial`) | g |
+  | `clearance` | `body`, `other` | mesh: Manifold's smallest gap, 0 when they touch, overlap named | mm |
+  | `hole` | `body`, `at: [x, y, z]` | exact body: the cylindrical face nearest the point, within its radius or 2 mm | mm (diameter) |
+  | `parameter` | `parameter`: a document parameter's name or `<body id>.<param>` | the model's own value | its unit |
+
+  Every result says what it used (`basis`: `mesh`, `exact` or `model`) and is `ok: true`, `false`, or `null` when it could not be
+  checked (no geometry yet, no hole near the point). Bodies named by a requirement must be top-level; deleting one takes its
+  requirements along, and the delete question names them (P17). They are checked with what the sweep and the interference check
+  already compute (`DesignMeasureRequest.gaps` asks for the gaps of named pairs). The editor checks after every change, the mesh at
+  once and holes on the exact body after, never during a drag, and marks a body with a broken one with a red box; `require` lists,
+  checks, adds, changes and removes them in the terminal, over MCP and in the CLI; every MCP or CLI answer that changes a model with
+  requirements reports them (`requirements`, broken ones also under `warnings`); each sweep case shows pass or fail. Nothing is
+  refused for a broken requirement: it is named.
 - `display` is a cache: the exact result tessellated at 0.01 mm / 10°, bounded like a `mesh`
   node (750 000 coordinates, 1 500 000 indices). `sourceKey` is `exactFeatureKey(doc, id)`, a
   signature of the settings, the source subtree's geometry (ignoring IDs, names, colours,

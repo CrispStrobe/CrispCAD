@@ -28,6 +28,8 @@ export const messages:Record<string,string>={
  '{0} and {1}':'{0} und {1}',
  '{0} goes too.':'{0} geht mit.',
  '{0} go too.':'{0} gehen mit.',
+ 'The requirement “{0}” goes too.':'Die Anforderung „{0}“ geht mit.',
+ '{0} requirements go too: {1}.':'{0} Anforderungen gehen mit: {1}.',
  'Its linked instance {0} stays, as an independent copy.':'Seine verknüpfte Instanz {0} bleibt, als unabhängige Kopie.',
  'Its {0} linked instances stay, as independent copies.':'Seine {0} verknüpften Instanzen bleiben, als unabhängige Kopien.',
  'The drawing sheet “{0}” shows it and has to be fixed.':'Das Zeichnungsblatt „{0}“ zeigt es und muss angepasst werden.',

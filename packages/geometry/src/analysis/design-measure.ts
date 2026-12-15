@@ -24,5 +24,13 @@ export function measureDesign(bodies:readonly BodyMesh[],request:DesignMeasureRe
   const found=interference(bodies,{...(request.interference.clearanceMm!==undefined?{clearanceMm:request.interference.clearanceMm}:{})});
   clash={interfering:found.interfering.map(({a,b,volumeMm3})=>({a,b,volumeMm3})),closerThanClearance:found.closerThanClearance.map(({a,b,gapMm})=>({a,b,gapMm}))};
  }
- return {bodies:measured,...(clash?{interference:clash}:{}),...(request.printability?{printability:{issues:[...checkPrintability(bodies).issues]}}:{})};
+ // Requirements: the gap between named pairs, on the same solids (a hole cutter or reference counts as itself).
+ const gaps=request.gaps?.flatMap(({a,b,searchMm})=>{
+  const A=bodies.find(x=>x.id===a),B=bodies.find(x=>x.id===b);
+  if(!A||!B||!A.indices.length||!B.indices.length)return [];
+  const found=interference([{...A,reference:false,hole:false},{...B,reference:false,hole:false}],{clearanceMm:searchMm});
+  const overlap=found.interfering.reduce((n,p)=>n+p.volumeMm3,0),near=found.closerThanClearance[0];
+  return [{a,b,searchMm,overlapMm3:overlap,gapMm:overlap>0?0:near?(near.gapMm<1e-6?0:near.gapMm):null}];
+ });
+ return {bodies:measured,...(clash?{interference:clash}:{}),...(gaps?{gaps}:{}),...(request.printability?{printability:{issues:[...checkPrintability(bodies).issues]}}:{})};
 }

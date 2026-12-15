@@ -120,6 +120,12 @@ Every change through MCP or the CLI is compared with the model before it, body b
 - A body that falls into more separate pieces is **not** refused (a kit of parts is normal): the answer lists it under
   `warnings`.
 
+**Requirements kept in the model** (document version 64; PARAMETRIC-MODEL.md) are checked after every change made through a tool.
+The answer carries `requirements: {held, broken, notChecked, results}`, each result with `text`, `ok`, `measured`, `unit`, `basis`
+(`mesh`, `exact` or `model`) and a `message`; a broken one is also under `warnings` ("Requirement broken: Base: width (X) at most
+88 mm: 92 mm, broken (mesh)."). Nothing is refused for it. `cad_run_commands` with `require …` adds, changes, removes, lists and
+checks them (`require check`; holes on the exact body), and `cad_parameter_sweep` reports pass or fail per case.
+
 Each tool call has a **time limit** (120 s, `--command-seconds` for the server, `--time-limit` for the CLI). A call that
 runs over is stopped and saves nothing: a change is written in one step at its end, so it is either all there or not at
 all.

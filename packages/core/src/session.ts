@@ -1,3 +1,5 @@
+import {REQUIREMENTS_DOCUMENT_VERSION} from './requirements.js';
+import type {Requirement} from './requirements.js';
 import {DIMENSION_SET_DOCUMENT_VERSION,FEATURE_DIMENSION_DOCUMENT_VERSION,DIMENSION_IDENTITY_DOCUMENT_VERSION,dimensionIdentityUsed,isAssemblyCircleSource,EXACT_DRAWING_DOCUMENT_VERSION,GDT_DRAWING_DOCUMENT_VERSION,ZONE_GRID_DOCUMENT_VERSION,drawingAssemblyAvailable,initializeDrawingOutlineIds,isAssemblyDrawingSource,isDrawingArc,isDrawingVertex,resolveDrawingSource,retainDrawingVertexIds} from './drawing-sheet.js';
 import type {DrawingInputs} from './drawing-sheet.js';
 import {upgradeSimulation,jointAtWorldFrame,localToWorldPoint,materialPhysics,simulationTracers} from './simulation.js';
@@ -53,7 +55,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63){
+function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -1270,6 +1272,21 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     addJoint(kind:CadJoint['kind'],bodyA:string,bodyB:string,anchor:Vec3,axis:Vec3,options:{limits?:[number,number];coneAngle?:number}={}){let id='';commit('Add connector',d=>{upgradeSimulation(d);const joint=jointAtWorldFrame(d,kind,bodyA,bodyB,anchor,axis,options);if(['hinge','slider'].includes(kind))joint.control={port:allocateMotorPort(d.joints??[])};id=joint.id;(d.joints??=[]).push(joint);});return id;},
     moveJoint(id:string,anchor:Vec3,axis:Vec3){commit('Move connector',d=>{const joint=d.joints?.find(j=>j.id===id);if(!joint)throw new Error(t('Unknown connector'));const next=jointAtWorldFrame(d,joint.kind,joint.bodyA,joint.bodyB,anchor,axis);for(const key of ['anchorA','anchorB','axisA','axisB'] as const)joint[key]=next[key];});},
     updateJoint(id:string,patch:Partial<Pick<CadJoint,'limits'|'coneAngle'|'collideConnected'>>){commit('Edit connector',d=>{const joint=d.joints?.find(j=>j.id===id);if(!joint)throw new Error(t('Unknown connector'));Object.assign(joint,structuredClone(patch));});},
+    /** Requirements kept in the model (document version 64): one Undo step each; returns the new one's id. */
+    addRequirement(requirement:Omit<Requirement,'id'>&{id?:string}):string{
+      const id=requirement.id??newId();
+      commit('Add requirement',d=>{upgradeModelFeatures(d,REQUIREMENTS_DOCUMENT_VERSION);d.requirements=[...(d.requirements??[]),structuredClone({...requirement,id})];});
+      return id;
+    },
+    updateRequirement(id:string,patch:Partial<Omit<Requirement,'id'|'kind'>>){commit('Edit requirement',d=>{
+      const list=d.requirements??[],index=list.findIndex(r=>r.id===id);if(index<0)throw new Error(t('No such requirement'));
+      const next={...list[index],...structuredClone(patch)} as Requirement;for(const key of Object.keys(next) as (keyof Requirement)[])if(next[key]===undefined)delete next[key];
+      d.requirements=list.map((r,i)=>i===index?next:r);
+    });},
+    removeRequirement(id:string){commit('Remove requirement',d=>{
+      const list=d.requirements??[];if(!list.some(r=>r.id===id))throw new Error(t('No such requirement'));
+      const rest=list.filter(r=>r.id!==id);if(rest.length)d.requirements=rest;else delete d.requirements;
+    });},
     removeJoint(id:string){commit('Remove connector',d=>{if(d.joints)d.joints=pruneGearMeshes(d.joints.filter(j=>j.id!==id));});},
     /** Couple two hinges as meshing gears: ω(second) = ratio · ω(first), relative to each hinge frame. */
     meshGears(first:string,second:string,ratio:number){commit('Mesh gears',d=>{const a=d.joints?.find(j=>j.id===first),b=d.joints?.find(j=>j.id===second);if(a?.kind!=='hinge'||b?.kind!=='hinge'||a===b)throw new Error(t('Choose two different hinge connectors'));if(!Number.isFinite(ratio)||Math.abs(ratio)<1e-3||Math.abs(ratio)>1e3)throw new Error(t('Gear ratio must be between 0.001 and 1000 in magnitude'));upgradeSimulation(d);delete b.gearMesh;a.gearMesh={joint:b.id,ratio};});},

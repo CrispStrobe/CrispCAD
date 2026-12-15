@@ -27,6 +27,7 @@ export * from './fasteners.js';
 export * from './split.js';
 export * from './edit-commands.js';
 export * from './deletion-impact.js';
+export * from './requirements.js';
 export * from './face-listing.js';
 export * from './bom.js';
 export * from './materials.js';

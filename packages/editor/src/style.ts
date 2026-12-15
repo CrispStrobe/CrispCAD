@@ -234,4 +234,30 @@ export const editorStyle = `
 .delete-question footer button{min-width:96px;min-height:44px}
 .delete-question footer button.danger{background:#b42318;border-color:#d9483b;color:#fff}
 .command-palette .palette-other-name{color:#9fb0c0;font-size:.9em}
+.requirements-panel{margin-top:14px;padding-top:10px;border-top:1px solid #33424e}
+.requirements-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.requirements-head h3{margin:0;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#aebccb}
+.requirements-summary{margin:6px 0;font-size:12px;color:#aebccb}
+.requirements-panel[data-broken]:not([data-broken="0"]) .requirements-summary{color:#ff8a80}
+.requirements-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.requirement{display:grid;grid-template-columns:18px 1fr auto auto;align-items:center;gap:6px;padding:6px;border:1px solid #33424e;border-radius:6px;background:#121d26}
+.requirement[data-state=broken]{border-color:#d9483b;background:#2a1517}
+.requirement-mark{font-weight:700;text-align:center;color:#9fb0c0}
+.requirement[data-state=holds] .requirement-mark{color:#5fd38d}
+.requirement[data-state=broken] .requirement-mark{color:#ff6b5e}
+.requirement-body{display:grid;gap:2px;min-width:0}
+.requirement-text{font-size:12px;overflow-wrap:anywhere}
+.requirement-detail{font-size:11px;color:#9fb0c0}
+.requirements-panel button{min-height:36px}
+.requirements-form{display:grid;gap:6px;margin-top:8px;padding:8px;border:1px solid #405565;border-radius:6px}
+.requirements-form h4{margin:0;font-size:13px}
+.requirements-form .field{display:grid;gap:2px}
+.requirements-form select,.requirements-form input{min-height:32px}
+.requirement-fields{display:grid;gap:6px}
+.requirement-fixed{margin:0;font-size:12px;color:#aebccb}
+.requirement-actions{display:flex;justify-content:flex-end;gap:6px}
+.requirements-error{margin:4px 0 0;font-size:12px;color:#ff8a80}
+.requirements-error:empty{display:none}
+@media(pointer:coarse){.requirements-panel button,.requirements-form select,.requirements-form input{min-height:44px}.requirement-remove{min-width:44px}}
+.sweep-requirements[data-pass=false]{color:#ff8a80}.sweep-requirements[data-pass=true]{color:#5fd38d}
 `;

@@ -31,6 +31,8 @@ import {evaluateParameters} from './parameters.js';
 import type {ParameterUnit} from './parameters.js';
 import {compileCode} from './code.js';
 import {t} from './i18n.js';
+import {evaluateRequirements,requirementGaps} from './requirements.js';
+import type {RequirementResult} from './requirements.js';
 
 export const PARAMETER_SWEEP_VERSION=1;
 /** Model evaluations one sweep may run (values of the first parameter × values of the second). */
@@ -46,6 +48,8 @@ export interface DesignMeasureRequest {
  readonly interference?:{readonly clearanceMm?:number};
  /** The printability check's issues (watertightness, thin walls, overhangs) at its default settings. */
  readonly printability?:boolean;
+ /** The smallest gap between pairs of bodies, searched up to `searchMm` (requirements: clearance). */
+ readonly gaps?:readonly {readonly a:string;readonly b:string;readonly searchMm:number}[];
 }
 export interface DesignMeasureBody {
  readonly id:string;readonly name:string;
@@ -60,6 +64,8 @@ export interface DesignMeasurement {
   readonly closerThanClearance:readonly {readonly a:string;readonly b:string;readonly gapMm:number}[];
  };
  readonly printability?:{readonly issues:readonly string[]};
+ /** Per asked pair: the common volume when they overlap, else the gap, or null when none is closer than `searchMm`. */
+ readonly gaps?:readonly {readonly a:string;readonly b:string;readonly searchMm:number;readonly overlapMm3:number;readonly gapMm:number|null}[];
 }
 export interface DesignMeasureHost {
  measure(document:CadDocument,request:DesignMeasureRequest,signal?:AbortSignal):Promise<DesignMeasurement>;
@@ -98,6 +104,8 @@ export interface SweepCase {
  readonly total:{readonly volumeMm3:number;readonly areaMm2:number;readonly boundsMm:{readonly min:readonly number[];readonly max:readonly number[]}|null;readonly massG:number|null};
  readonly interference?:{readonly pairs:number;readonly overlapMm3:number;readonly closer:number};
  readonly printability?:{readonly issues:readonly string[]};
+ /** The model's requirements in this case (holes, which need the exact body, are not checked in a sweep). */
+ readonly requirements?:{readonly held:number;readonly broken:readonly string[];readonly unchecked:number;readonly results:readonly RequirementResult[]};
 }
 export interface ParameterSweepReport {
  readonly version:typeof PARAMETER_SWEEP_VERSION;
@@ -312,7 +320,13 @@ function caseFrom(document:CadDocument,values:readonly number[],measured:DesignM
  const i=measured.interference;
  return {values:[...values],ok:true,bodies,total,
   ...(checks.interference&&i?{interference:{pairs:i.interfering.length,overlapMm3:i.interfering.reduce((n,p)=>n+p.volumeMm3,0),closer:i.closerThanClearance.length}}:{}),
-  ...(checks.printability&&measured.printability?{printability:{issues:[...measured.printability.issues]}}:{})};
+  ...(checks.printability&&measured.printability?{printability:{issues:[...measured.printability.issues]}}:{}),
+  ...(document.requirements?.length?{requirements:requirementsOf(document,measured)}:{})};
+}
+function requirementsOf(document:CadDocument,measured:DesignMeasurement):NonNullable<SweepCase['requirements']>{
+ const holes=new Map((document.requirements??[]).filter(r=>r.kind==='hole').map(r=>[r.id,{error:t('a sweep measures meshes; check holes on the exact body with require check')}]));
+ const results=evaluateRequirements(document,measured,holes);
+ return {held:results.filter(r=>r.ok===true).length,broken:results.filter(r=>r.ok===false).map(r=>r.text),unchecked:results.filter(r=>r.ok===null).length,results};
 }
 /** Runs the sweep: one variant and one measurement per case. A case that does not build is reported, not thrown. */
 export async function runParameterSweep(document:CadDocument,request:ParameterSweepRequest,host:DesignMeasureHost,options:{signal?:AbortSignal;kernels?:readonly KernelIdentity[];progress?:(done:number,total:number)=>void}={}):Promise<ParameterSweepReport>{
@@ -325,7 +339,8 @@ export async function runParameterSweep(document:CadDocument,request:ParameterSw
   let result:SweepCase;
   try{
    const variant=sweepVariant(document,values.map((value,n)=>({parameter:axes[n]!.parameter,value})),{kernels:options.kernels});
-   result=caseFrom(variant,values,await host.measure(variant,checks,options.signal),checks);
+   const gaps=variant.requirements?.length?requirementGaps(variant.requirements):[];
+   result=caseFrom(variant,values,await host.measure(variant,gaps.length?{...checks,gaps}:checks,options.signal),checks);
   }catch(error){
    if(options.signal?.aborted)throw error;
    result={values,ok:false,error:error instanceof Error?error.message:String(error),bodies:[],total:{volumeMm3:0,areaMm2:0,boundsMm:null,massG:null}};
@@ -352,6 +367,7 @@ export function formatSweepCase(report:ParameterSweepReport,entry:SweepCase):str
  if(entry.total.massG!==null)parts.push(t`mass ${fmt(entry.total.massG,2)} g`);
  if(entry.interference)parts.push(report.checks.clearanceMm!==undefined?t`${entry.interference.pairs} overlapping pairs, ${entry.interference.closer} closer than ${fmt(report.checks.clearanceMm)} mm`:t`${entry.interference.pairs} overlapping pairs`);
  if(entry.printability)parts.push(t`${entry.printability.issues.length} printability issues`);
+ if(entry.requirements)parts.push(entry.requirements.broken.length?t`requirements broken: ${entry.requirements.broken.join('; ')}`:t`requirements: ${entry.requirements.held} hold`);
  return `${head}: ${parts.join(' · ')}`;
 }
 export function formatParameterSweepReport(report:ParameterSweepReport):string{
@@ -366,12 +382,15 @@ export function parameterSweepCsv(report:ParameterSweepReport):string{
  const head=[...report.parameters.map(p=>p.key),'builds','error','volume_mm3','area_mm2','min_x','min_y','min_z','max_x','max_y','max_z','size_x','size_y','size_z','mass_g'];
  if(report.checks.interference)head.push('overlapping_pairs','overlap_mm3','closer_pairs');
  if(report.checks.printability)head.push('printability_issues');
+ const requirements=report.cases.some(c=>c.requirements);
+ if(requirements)head.push('requirements','requirements_broken');
  const rows=report.cases.map(entry=>{
   const b=entry.total.boundsMm,row=[...entry.values.map(v=>csvNumber(v)),entry.ok?'yes':'no',entry.error??'',
    entry.ok?csvNumber(entry.total.volumeMm3):'',entry.ok?csvNumber(entry.total.areaMm2):'',
    ...[0,1,2].map(i=>csvNumber(b?.min[i])),...[0,1,2].map(i=>csvNumber(b?.max[i])),...[0,1,2].map(i=>b?csvNumber(b.max[i]-b.min[i]):''),csvNumber(entry.total.massG)];
   if(report.checks.interference)row.push(csvNumber(entry.interference?.pairs),csvNumber(entry.interference?.overlapMm3),csvNumber(entry.interference?.closer));
   if(report.checks.printability)row.push(csvNumber(entry.printability?.issues.length));
+  if(requirements)row.push(entry.requirements?(entry.requirements.broken.length?'fail':'pass'):'',entry.requirements?.broken.join('; ')??'');
   return row;
  });
  return [head,...rows].map(row=>row.map(csvCell).join(',')).join('\n')+'\n';
