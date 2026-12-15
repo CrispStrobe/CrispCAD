@@ -15,7 +15,7 @@ import {mountInstructionsPanel} from './instructions-panel.js';
 import type {mountModelLibraryPanel, ModelLibraryOptions, ModelLibraryProject} from './model-library-panel.js';
 export type {ModelLibraryOptions} from './model-library-panel.js';
 import {fineNumberKeys} from './precision.js';
-import { runStepFeatureImport,EXACT_FEATURE_SETTING_KEYS,describeFaceName,editExactFeatureWithKernel,faceSketchBody,runParameterSweep,sweepVariant,applySweepValues,diffRevisions,isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDocument as validateExportDocument,FeatureEvaluationError,STALE_EXACT_CODE,staleExactFeatures,isEdgeReferences,isOldEdgeReference,recomputeExactFeatures,runEdgeGroupCommand,EDGE_GROUP_CHANGED_CODE,runStepImport,runIgesImport,runFreecadImport,MAX_STEP_IMPORT_BYTES,MAX_FREECAD_IMPORT_BYTES } from '@brickwright/cad-core';
+import { runStepFeatureImport,EXACT_FEATURE_SETTING_KEYS,describeFaceName,editExactFeatureWithKernel,faceSketchBody,runParameterSweep,sweepVariant,applySweepValues,diffRevisions,isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDocument as validateExportDocument,FeatureEvaluationError,STALE_EXACT_CODE,staleExactFeatures,isEdgeReferences,isOldEdgeReference,recomputeExactFeatures,runEdgeGroupCommand,describeEdgeGroup,EDGE_GROUP_CHANGED_CODE,runStepImport,runIgesImport,runFreecadImport,MAX_STEP_IMPORT_BYTES,MAX_FREECAD_IMPORT_BYTES } from '@brickwright/cad-core';
 import { describeHole,drawingAssemblyAvailable,isAssemblyDrawingSource,constructionInputs, createCadSession, createDocument, identityTransform, newId, parseDocument, defaultPartPhysics,defaultGenerator,generatorFields,validateDocument,serializeDocument,designGraph,evaluateParameters,compileCode,attributedExport,exportPolicy,isCube,screwTipStyles,screwTipParameters,redesignScrew } from '@brickwright/cad-core';
 import type { MeshRepairHost, PrintHost, CadDocument, CadSession, DrawingInputs, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
 import {configuredDocument,createPlanetaryDocument,explodeOffsets,explodedExactDrawing} from '@brickwright/cad-core';
@@ -553,7 +553,9 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if(diagnostic?.reason!==EDGE_GROUP_CHANGED_CODE||!diagnostic.nodeId||!diagnostic.counts)return false;
     const id=diagnostic.nodeId,{chosen,found}=diagnostic.counts,doc=session.state.document;
     const text=el('p','edge-group-question'),actions=el('div','edge-group-actions');
-    text.textContent=diagnostic.message??'';
+    // In plain words; the command form (edge-group … take) is for the terminal, MCP and CLI.
+    const node=doc.nodes[id],rule=node?.kind==='exact-feature'&&isEdgeReferences(node.edges)?node.edges.group:undefined;
+    text.textContent=node&&rule?t`${node.name}: ${chosen} edges ${describeEdgeGroup(doc,rule)} were chosen, now there are ${found}. Nothing was rebuilt.`:diagnostic.message??'';
     const act=(label:string,hint:string,action:'take'|'keep')=>{const b=el('button','',label) as HTMLButtonElement;b.type='button';b.title=hint;b.dataset.edgeGroup=action;
       b.addEventListener('click',()=>run(async()=>{if(session.state.document!==doc)return;for(const other of actions.querySelectorAll('button'))(other as HTMLButtonElement).disabled=true;message.textContent=t('Running on the exact kernel…');
         const done=await runEdgeGroupCommand(session,exactEdits,{id,action});operationError='';message.textContent=done.output.split('\n')[0];}));

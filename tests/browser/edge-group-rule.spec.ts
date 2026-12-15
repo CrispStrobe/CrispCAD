@@ -29,7 +29,7 @@ test('a group of edges is kept as a rule and asks when it holds more',async({pag
  expect(await m.run('param hx 0 mm',/hx/)).toContain('Parameter hx = 0');
  const ask=page.locator('[data-ask=edge-group]');
  await expect(ask).toBeVisible({timeout:120_000});
- await expect(ask).toContainText(/4 edges around .* were chosen, now there are 5/);
+ await expect(ask).toContainText(/^Fillet of Block: 4 edges around Block top .* were chosen, now there are 5\. Nothing was rebuilt\./);await expect(ask).not.toContainText('edge-group');
  const take=ask.getByRole('button',{name:'Take all 5'}),keep=ask.getByRole('button',{name:'Keep the 4 chosen'});
  for(const button of [take,keep])expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
  await page.screenshot({path:info.outputPath('asks.png')});

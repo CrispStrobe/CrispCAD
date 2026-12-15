@@ -25,6 +25,7 @@ export const messages:Record<string,string>={
  // The round and bevel tools and the question beside the model.
  '{0}: {1} were chosen, now {2}. Apply takes all {3}.':'{0}: {1} wurden gewählt, jetzt {2}. Übernehmen nimmt alle {3}.',
  '{0}, kept as a rule':'{0}, als Regel behalten',
+ '{0}: {1} edges {2} were chosen, now there are {3}. Nothing was rebuilt.':'{0}: {1} Kanten {2} wurden gewählt, jetzt sind es {3}. Nichts wurde neu aufgebaut.',
  'Take all {0}':'Alle {0} nehmen','Choose again':'Neu wählen',
  'Choose every edge the rule finds now and keep the rule':'Jede Kante nehmen, die die Regel jetzt findet, und die Regel behalten',
  'Keep the {0} chosen':'Die {0} gewählten behalten','Keep the edges chosen and drop the rule':'Die gewählten Kanten behalten und die Regel aufgeben',
