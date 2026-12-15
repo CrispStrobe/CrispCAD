@@ -71,6 +71,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('exact',0,'bevel-edges','Bevel edges',{requires:'oneBody',exact:true,hint:'Bevel the edges (chamfer)'}),
  entry('exact',0,'tilt-faces','Tilt faces',{requires:'oneBody',exact:true,hint:'Tilt faces so that the body comes out of a mould (draft)'}),
  entry('exact',0,'hollow-body','Hollow',{requires:'oneBody',exact:true,hint:'Hollow the body, open at this face (shell)'}),
+ entry('exact',0,'sketch-on-face','Sketch on a face',{requires:'oneBody',exact:true,hint:'Draw a sketch on a flat face, then extrude or cut it'}),
  entry('exact',1,'sheet-plate','Sheet',{exact:true,hint:'A plate of sheet metal to bend, from a closed sketch, a rectangle or a flat body'}),
  entry('exact',1,'flange','Flange',{requires:'oneBody',exact:true,hint:'Bend a flange up from an edge of the sheet'}),
  entry('exact',1,'bend-sheet','Bend',{requires:'oneBody',exact:true,hint:'Fold the sheet at a line across it'}),

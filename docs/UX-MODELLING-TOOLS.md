@@ -76,6 +76,14 @@ already selected goes one step deeper. The status line says so.
 **Draft** (*Tilt faces*, done 2026-12-14). Tap the faces, or *All red faces*: red ones still stick in a mould pulled away from the
 face that keeps its size. That is the bottom unless another one is chosen (green). Then drag the angle.
 
+**Sketch on a face** (*Sketch here*, done 2026-12-15, P14). Tap a flat face (second tap); the bar offers *Sketch here*. The view
+turns to look at the face and the sketch panel opens on it ("On the face: Top"), without the plane choice; DXF import works there
+too. *Next: extrude or cut* starts *Extrude or cut*: the arrow stands on the sketch and pulls along the face's normal, inward to
+cut, outward (*Add outward*) to extrude; *Through the whole body* for a hole. A tap on another flat face moves the sketch there.
+A face that a pocket or boss made offers *Change extrusion*; a pocket whose face is gone opens with "The face … is gone. Choose
+another face: tap a flat face." The sketch panel stays a window over the model (it is the existing sketch editor); drawing
+directly on the face in the view is not built yet.
+
 **Sheet metal.** *Sheet* on a closed sketch asks for material and thickness; the inner radius and K-factor follow.
 *Flange* on an edge: one arrow for the length, one arc for the angle; the outside size of the plate stays (under More: the bend
 starts at the edge and the plate grows). *Bend* on a line across the plate. The flat

@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/**
+ * `face-sketch …` (alias `onface`): sketches on flat faces by command (face-sketch.ts, document version 62).
+ *
+ *   face-sketch extrude <distance> ["body"|id] --face <face> <shape>   the shape, extruded outward from the face
+ *   face-sketch cut <depth>|through ["body"|id] --face <face> <shape>   the shape, cut into the body
+ *   face-sketch sketch ["body"|id] --face <face> <shape> [--name "…"]  only the sketch, to extrude or cut later
+ *   face-sketch edit <feature> [--distance <mm>|--depth <mm>|--through] [--face <face>]
+ *   face-sketch frame ["body"|id] --face <face>                       where 0, 0 lies and where X, Y and the normal point
+ *
+ * `<face>` is a stable face name (cad_faces, the faces command) or top, bottom, front, back, left, right, +x … -z, the
+ * outermost flat face that looks that way, which is stored by its name. `<shape>` is `--rect <width>x<height>`,
+ * `--circle <diameter>`, `--outline "X,Y X,Y …"` or `--sketch "name"|id` (a sketch of the model: one on the face is used
+ * as it is, one on XY, XZ or YZ gives its shape), with `--at X,Y` for the middle of a rectangle or circle. Like the other
+ * exact commands they run on the exact kernel of the host, and each is one Undo step.
+ */
+import {t} from './i18n.js';
+import {commandTokens} from './command-arguments.js';
+import type {CommandToken} from './command-arguments.js';
+import {modelInputs,newId} from './document.js';
+import type {CadDocument,Vec3} from './document.js';
+import {featureValue} from './features.js';
+import type {FeatureScalar,PlanarSketch,SketchProfile} from './features.js';
+import {evaluateExactFeature,EXACT_FEATURE_SETTING_KEYS} from './exact-feature.js';
+import type {ExactFeature,ExactFeatureSettings} from './exact-feature.js';
+import {describeFaceName,isExactFaceName} from './exact-edge-references.js';
+import {editExactFeatureWithKernel,kernelLabel,parseFaceNormal,resolveExactTargets,timingLine,featureLines} from './exact-commands.js';
+import type {CommitWrapper,ExactCommandHost,ExactKernelReport} from './exact-commands.js';
+import {createCadSession} from './session.js';
+import type {CadSession} from './session.js';
+import {faceSketchBody,faceSketchFrame,flatFaceOf} from './face-sketch.js';
+import type {FaceFrame,FaceSketchOperation} from './face-sketch.js';
+import type {MateFaceGeometry} from './mates.js';
+
+const usage=()=>t('Usage: face-sketch extrude <distance> | cut <depth>|through | sketch ["body"|id] --face <face> --rect <width>x<height>|--circle <diameter>|--outline "X,Y X,Y …"|--sketch "name"|id [--at X,Y] [--name "name"]; face-sketch edit <feature> [--distance <mm>|--depth <mm>|--through] [--face <face>]; face-sketch frame ["body"|id] --face <face>.');
+export type FaceSketchCommand=
+ |{readonly kind:'feature'|'sketch';readonly body:string;readonly face:string;readonly shape:{readonly sketch:string}|{readonly profile:SketchProfile};readonly name?:string;readonly settings?:ExactFeatureSettings;readonly invocation:string}
+ |{readonly kind:'edit';readonly id:string;readonly settings:ExactFeatureSettings;readonly face?:string;readonly invocation:string}
+ |{readonly kind:'frame';readonly body:string;readonly face:string;readonly invocation:string};
+
+const quote=(value:string)=>/^[A-Za-z0-9_.,:#~/+@()!=*|-]+$/.test(value)?value:'"'+value.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
+const number=(value:number)=>String(Number(value.toPrecision(12))+0);
+const written=(value:FeatureScalar)=>typeof value==='number'?number(value):value;
+const decimal=/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+const FACE_WORDS=new Set(['top','bottom','front','back','left','right','+x','-x','+y','-y','+z','-z']);
+
+function readOptions(tokens:readonly CommandToken[],valued:readonly string[],flags:readonly string[]):{words:CommandToken[];values:Map<string,string>;flags:Set<string>}{
+ const words:CommandToken[]=[],values=new Map<string,string>(),found=new Set<string>();
+ for(let i=0;i<tokens.length;i++){
+  const token=tokens[i],word=token.quoted?'':token.value.toLowerCase();
+  if(word.startsWith('--')){
+   if(flags.includes(word)){found.add(word);continue;}
+   const next=tokens[++i];
+   if(!valued.includes(word)||!next||values.has(word))throw new Error(usage());
+   values.set(word,next.value);
+  }else words.push(token);
+ }
+ return {words,values,flags:found};
+}
+/** A face as given: a name, or a word that the kernel turns into the name of the outermost flat face that looks that way. */
+function checkFaceWord(text:string):string{
+ if(isExactFaceName(text))return text;
+ const word=(text as string).toLowerCase();if(FACE_WORDS.has(word))return word;
+ parseFaceNormal(text);return text;
+}
+
+export function parseFaceSketchCommand(session:CadSession,tail:string):FaceSketchCommand{
+ const doc=session.state.document,[head,...rest]=commandTokens(tail),action=head&&!head.quoted?head.value.toLowerCase():'';
+ const scalar=(text:string):FeatureScalar=>{const value=text.trim();if(decimal.test(value))return Number(value);featureValue(value,doc);return value;};
+ const pair=(text:string)=>{const parts=text.split(',');if(parts.length!==2||parts.some(p=>!p.trim()))throw new Error(t('Give a place as X,Y on the face.'));return parts.map(p=>featureValue(scalar(p),doc)) as [number,number];};
+ const body=(words:readonly CommandToken[],face:string|undefined):string=>{
+  if(words.length>1)throw new Error(usage());
+  if(words.length){const found=resolveExactTargets(session,JSON.stringify(words[0].value));if(found.length!==1)throw new Error(t('Name or select one body.'));return found[0];}
+  const owner=face&&isExactFaceName(face)?faceSketchBody(doc,face):undefined;if(owner)return owner;
+  const selected=session.state.selection.filter(id=>doc.roots.includes(id));
+  if(selected.length!==1)throw new Error(t('Name or select one body.'));
+  return selected[0];
+ };
+ const sketchOf=(name:string):PlanarSketch=>{const sketches=Object.values(doc.sketches??{}),found=sketches.filter(s=>s.id===name),named=found.length?found:sketches.filter(s=>s.name===name);if(named.length!==1)throw new Error(t`Choose one sketch by its ID or unique name: ${name}`);return named[0];};
+ /** The shape and how it was written. */
+ const shape=(values:ReadonlyMap<string,string>):{shape:{sketch:string}|{profile:SketchProfile};text:string;onFace?:string}=>{
+  const given=['--rect','--circle','--outline','--sketch'].filter(key=>values.has(key));
+  if(given.length!==1)throw new Error(t('Give one shape: --rect, --circle, --outline or --sketch.'));
+  const at=values.has('--at')?pair(values.get('--at')!):[0,0] as [number,number],atText=values.has('--at')?` --at ${quote(values.get('--at')!)}`:'';
+  const [key]=given,text=values.get(key)!;
+  if(key==='--sketch'){
+   if(values.has('--at'))throw new Error(t('A sketch keeps its own place; --at is for --rect and --circle.'));
+   const sketch=sketchOf(text);if(sketch.profile.kind==='path')throw new Error(t('Close the sketch path before creating a solid.'));
+   return typeof sketch.plane==='object'?{shape:{sketch:sketch.id},text:` --sketch ${quote(sketch.id)}`,onFace:sketch.plane.face}:{shape:{profile:{...structuredClone(sketch.profile),id:newId()}},text:` --sketch ${quote(sketch.id)}`};
+  }
+  if(key==='--circle'){const diameter=scalar(text),d=featureValue(diameter,doc);if(!(d>=.02))throw new Error(t('A circle needs a diameter of at least 0.02 mm.'));return {shape:{profile:{kind:'circle',id:newId(),radius:typeof diameter==='number'?diameter/2:`(${diameter})/2`,segments:64,...(at[0]||at[1]?{center:at}:{})}},text:` --circle ${quote(written(diameter))}${atText}`};}
+  if(key==='--rect'){
+   const parts=text.trim().split(/\s+[x×]\s+|(?<=[\d)])[x×](?=[\d(.])/i);if(parts.length!==2)throw new Error(t('Give a rectangle as <width>x<height>.'));
+   const [w,h]=parts.map(p=>featureValue(scalar(p),doc));if(!(w>=.01&&h>=.01))throw new Error(t('A rectangle needs sides of at least 0.01 mm.'));
+   const profile:SketchProfile=at[0]||at[1]?{kind:'outline',id:newId(),points:[[at[0]-w/2,at[1]-h/2],[at[0]+w/2,at[1]-h/2],[at[0]+w/2,at[1]+h/2],[at[0]-w/2,at[1]+h/2]]}:{kind:'rectangle',id:newId(),width:w,depth:h};
+   return {shape:{profile},text:` --rect ${quote(`${number(w)}x${number(h)}`)}${atText}`};
+  }
+  const points=text.trim().split(/\s+|;/).filter(Boolean).map(pair);
+  if(points.length<3)throw new Error(t('An outline needs at least three points.'));
+  if(values.has('--at'))throw new Error(t('An outline gives its points on the face; --at is for --rect and --circle.'));
+  return {shape:{profile:{kind:'outline',id:newId(),points}},text:` --outline ${quote(points.map(p=>p.map(number).join(',')).join(' '))}`};
+ };
+ const checked=(settings:ExactFeatureSettings)=>{evaluateExactFeature({...settings,sketchId:settings.sketchId??'pending',kind:'exact-feature',featureVersion:1,source:'',id:'face-sketch'} as ExactFeature&{id:string},doc);return settings;};
+ switch(action){
+  case 'extrude':case 'cut':{
+   const [amount,...others]=rest;if(!amount)throw new Error(usage());
+   const {words,values}=readOptions(others,['--face','--rect','--circle','--outline','--sketch','--at'],[]);
+   const made=shape(values),face=values.has('--face')?checkFaceWord(values.get('--face')!):made.onFace;
+   if(!face)throw new Error(t('Choose the face with --face (a face name, or top, bottom, front, back, left, right).'));
+   if(made.onFace&&face!==made.onFace)throw new Error(t`That sketch lies on ${describeFaceName(doc,made.onFace)}; leave out --face or give that face.`);
+   const through=action==='cut'&&!amount.quoted&&amount.value.toLowerCase()==='through',size=through?10:scalar(amount.value);
+   const settings=checked({operation:action as FaceSketchOperation,size,...(through?{through:true as const}:{})});
+   const target=body(words,face);
+   return {kind:'feature',body:target,face,shape:made.shape,settings,invocation:`face-sketch ${action} ${through?'through':quote(written(size))} ${quote(target)} --face ${quote(face)}${made.text}`};
+  }
+  case 'sketch':{
+   const {words,values}=readOptions(rest,['--face','--rect','--circle','--outline','--sketch','--at','--name'],[]);
+   const made=shape(values);if(made.onFace)throw new Error(t('That sketch already lies on a face.'));
+   if(!values.has('--face'))throw new Error(t('Choose the face with --face (a face name, or top, bottom, front, back, left, right).'));
+   const face=checkFaceWord(values.get('--face')!),target=body(words,face),name=values.get('--name')?.trim().slice(0,160);
+   return {kind:'sketch',body:target,face,shape:made.shape,...(name?{name}:{}),invocation:`face-sketch sketch ${quote(target)} --face ${quote(face)}${made.text}${name?` --name ${quote(name)}`:''}`};
+  }
+  case 'frame':{
+   const {words,values}=readOptions(rest,['--face'],[]);
+   if(!values.has('--face'))throw new Error(usage());
+   const face=checkFaceWord(values.get('--face')!),target=body(words,face);
+   return {kind:'frame',body:target,face,invocation:`face-sketch frame ${quote(target)} --face ${quote(face)}`};
+  }
+  case 'edit':{
+   const [which,...others]=rest;if(!which)throw new Error(usage());
+   const {words,values,flags}=readOptions(others,['--distance','--depth','--face'],['--through']);
+   if(words.length)throw new Error(usage());
+   const ids=Object.keys(doc.nodes).filter(id=>id===which.value||doc.nodes[id].name===which.value),id=ids.length===1?ids[0]:undefined,node=id?doc.nodes[id]:undefined;
+   if(node?.kind!=='exact-feature'||!node.sketchId)throw new Error(t`No extrusion or cut on a face is called ${which.value}.`);
+   const kept=Object.fromEntries(EXACT_FEATURE_SETTING_KEYS.filter(key=>node[key]!==undefined).map(key=>[key,node[key]])) as unknown as ExactFeatureSettings;
+   const amount=values.get('--distance')??values.get('--depth');
+   if(values.has('--distance')&&values.has('--depth')||flags.has('--through')&&amount!==undefined)throw new Error(usage());
+   const settings:ExactFeatureSettings={...kept,...(amount!==undefined?{size:scalar(amount)}:{})};
+   if(flags.has('--through'))settings.through=true;else if(amount!==undefined)delete settings.through;
+   checked(settings);
+   const face=values.has('--face')?checkFaceWord(values.get('--face')!):undefined;
+   return {kind:'edit',id:id!,settings,...(face?{face}:{}),invocation:`face-sketch edit ${quote(id!)}${amount!==undefined?` --${values.has('--depth')?'depth':'distance'} ${quote(amount)}`:''}${flags.has('--through')?' --through':''}${face?` --face ${quote(face)}`:''}`};
+  }
+  default:throw new Error(usage());
+ }
+}
+
+export interface FaceSketchOutput {readonly output:string;readonly edited:boolean;readonly kernel?:ExactKernelReport;readonly invocation:string;readonly ids?:readonly string[];readonly frame?:FaceFrame}
+const plain:CommitWrapper=(_invocation,run)=>run();
+const formatVector=(v:readonly number[])=>`[${v.map(c=>number(c)).join(', ')}]`;
+export const formatFaceFrame=(frame:FaceFrame)=>t`0, 0 at ${formatVector(frame.origin)} · X along ${formatVector(frame.u)} · Y along ${formatVector(frame.v)} · normal ${formatVector(frame.n)}`;
+
+/** The model with `id` as its only body, so that the kernel can list the faces of a feature's source. */
+export function bodyAlone(doc:CadDocument,id:string):CadDocument{
+ const keep=new Set<string>(),visit=(key:string)=>{if(keep.has(key)||!doc.nodes[key])return;keep.add(key);modelInputs(doc.nodes[key]).forEach(visit);};
+ visit(id);
+ const {joints:_j,tracers:_t,drawings:_d,assembly:_a,modelSource:_m,...rest}=doc as CadDocument&Record<string,unknown>;
+ const parts=[...keep].flatMap(key=>{const node=doc.nodes[key];return node.kind==='instance'&&node.source!==id?[node.source]:[];});
+ return {...rest,roots:[id,...new Set(parts)],nodes:Object.fromEntries([...keep].map(key=>[key,doc.nodes[key]])),
+  ...(doc.parametric?{parametric:{...doc.parametric,bindings:doc.parametric.bindings.filter(binding=>keep.has(binding.nodeId))}}:{})} as CadDocument;
+}
+/** The flat faces of a body with their names, as the kernel lists them (in the frame the body is placed in). */
+async function bodyFaces(host:ExactCommandHost,doc:CadDocument,body:string,signal?:AbortSignal):Promise<readonly MateFaceGeometry[]>{
+ const result=await host.run({operation:'faces',document:doc,bodies:[body]},signal);
+ if(result.operation!=='faces')throw new Error(t('The exact kernel returned an unexpected result.'));
+ return result.bodies[0]?.faces??[];
+}
+/** A face word becomes the name of the outermost flat face that looks that way; a name must be a flat face of the body. */
+export function chooseFace(doc:CadDocument,body:string,faces:readonly MateFaceGeometry[],given:string):{name:string;frame:FaceFrame}{
+ let name=given;
+ if(!isExactFaceName(given)){
+  const normal=parseFaceNormal(given),length=Math.hypot(...normal),n=normal.map(v=>v/length) as Vec3,along=(p:readonly number[])=>p[0]*n[0]+p[1]*n[1]+p[2]*n[2];
+  const facing=faces.filter(face=>face.surface==='plane'&&along(face.normal)>1-1e-9);
+  if(!facing.length)throw new Error(t`${doc.nodes[body]?.name??body} has no flat face that looks ${given}. Choose a face by its name (faces command).`);
+  const far=Math.max(...facing.map(face=>along(face.point))),outer=facing.filter(face=>far-along(face.point)<1e-6*Math.max(1,Math.abs(far)));
+  const names=new Set(outer.map(face=>face.name));
+  if(names.size!==1)throw new Error(t`Several flat faces of ${doc.nodes[body]?.name??body} look ${given}; choose one by its name (faces command).`);
+  name=[...names][0];
+ }
+ const frame=faceSketchFrame(doc,body,name,flatFaceOf(faces.filter(face=>face.name===name),()=>describeFaceName(doc,name)));
+ return {name,frame};
+}
+
+/** Runs a parsed `face-sketch` command: the kernel finds the face and builds the result first, then one commit records it. */
+export async function runFaceSketchCommand(session:CadSession,host:ExactCommandHost|undefined,command:FaceSketchCommand,options:{signal?:AbortSignal;record?:CommitWrapper}={}):Promise<FaceSketchOutput>{
+ if(!host)throw new Error(t('The exact kernel is not available in this host.'));
+ const revision=session.state.revision,doc=session.state.document,record=options.record??plain;
+ const unchanged=()=>{if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));};
+ if(command.kind==='edit'){
+  const node=doc.nodes[command.id] as ExactFeature&{id:string;name:string};
+  let face:string|undefined;
+  if(command.face){
+   // Another face of the same body: the feature's source, as it is listed for a feature on it.
+   const listed=await bodyFaces(host,bodyAlone(doc,node.source),node.source,options.signal);
+   face=chooseFace(doc,node.source,listed,command.face).name;
+  }
+  const done=await editExactFeatureWithKernel(session,host,command.id,command.settings,{signal:options.signal,record:options.record,invocation:command.invocation,...(face?{sketch:{plane:{face}}}:{})});
+  return {...done,output:done.output+(face?'\n'+t`On ${describeFaceName(session.state.document,face)}.`:'')};
+ }
+ const faces=await bodyFaces(host,doc,command.body,options.signal);unchanged();
+ const {name,frame}=chooseFace(doc,command.body,faces,command.face),where=describeFaceName(doc,name);
+ if(command.kind==='frame')return {output:`${where} (${name}): ${formatFaceFrame(frame)}`,edited:false,invocation:command.invocation,frame};
+ const invocation=command.invocation.replace(` --face ${quote(command.face)}`,` --face ${quote(name)}`);
+ if(command.kind==='sketch'){
+  const profile=(command.shape as {profile:SketchProfile}).profile;
+  const id=record(invocation,()=>session.addSketch(profile,{name:command.name??t('Sketch on face'),plane:{face:name}}));
+  return {output:t`Sketch ${id} on ${where} (${name}): ${formatFaceFrame(frame)}`,edited:true,invocation,ids:[id],frame};
+ }
+ const done=await runFaceSketchFeature(session,host,{source:command.body,sketch:'sketch' in command.shape?command.shape.sketch:{profile:command.shape.profile,plane:{face:name},name:t('Sketch on face')},settings:command.settings!},{...options,invocation});
+ const label=command.settings!.operation==='cut'?t('Cut into a face'):t('Extrusion on a face');
+ return {...done,output:[t`${label} (${kernelLabel(done.kernel!)}), on ${where}:`,done.output,formatFaceFrame(frame)].join('\n'),frame};
+}
+/**
+ * A sketch on a face extruded from it or cut into it, as one Undo step: the kernel builds the result on a copy of the
+ * model first, then the session commits the sketch (when it is new), the feature and its display mesh together. The
+ * editor's tool, the command, MCP and the CLI all come here.
+ */
+export async function runFaceSketchFeature(session:CadSession,host:ExactCommandHost,given:{source:string;sketch:Parameters<CadSession['addFaceSketchFeature']>[0]['sketch'];settings:ExactFeatureSettings},options:{signal?:AbortSignal;record?:CommitWrapper;invocation?:string}={}):Promise<FaceSketchOutput>{
+ const revision=session.state.revision,entry={...given,id:newId(),sketchId:newId()},invocation=options.invocation??'';
+ const trial=createCadSession(session.state.document);let candidate:CadDocument;
+ try{trial.addFaceSketchFeature(entry);candidate=trial.state.document;}finally{trial.dispose();}
+ const result=await host.run({operation:'feature-display',document:candidate,bodies:[entry.id]},options.signal);
+ if(result.operation!=='feature-display')throw new Error(t('The exact kernel returned an unexpected result.'));
+ if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
+ (options.record??plain)(invocation,()=>session.withKernel(result.kernel,()=>session.addFaceSketchFeature({...entry,display:result.features[0].display})));
+ return {output:featureLines(result).join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation,ids:[entry.id]};
+}

@@ -14,6 +14,8 @@ export * from './exact-feature.js';
 export {removeExactFeatureWithKernel,parseRemoveFeature} from './exact-feature-remove.js';
 export * from './sheet-metal.js';
 export * from './sheet-metal-commands.js';
+export * from './face-sketch.js';
+export * from './face-sketch-commands.js';
 export * from './exact-edge-references.js';
 export {distanceToMesh} from './mesh-distance.js';
 export type * from './exact-drawing.js';

@@ -93,7 +93,7 @@ describe('document model',()=>{
   expect(bad(d=>{d.nodes[id].edges={faceNormal:[0,0,1],extra:1};})).toThrow(/non-zero outward normal/);
   expect(bad(d=>{d.nodes[id].openFaces=[top];})).toThrow(/Only a shell has open faces/);
   expect(bad(d=>{d.nodes[id].operation='shell';})).toThrow(/no edge selection/);
-  expect(bad(d=>{d.nodes[id].operation='offset';})).toThrow(/fillet, chamfer, shell, draft or a sheet-metal feature/);
+  expect(bad(d=>{d.nodes[id].operation='offset';})).toThrow(/fillet, chamfer, shell, draft, a sheet-metal feature, or extrude or cut on a face/);
   expect(bad(d=>{d.nodes[id].size=0;})).toThrow(/between 0.01 and 10000/);
   expect(bad(d=>{d.nodes[id].display.indices[0]=1e7;})).toThrow(/bad exact feature/);
   expect(bad(d=>{d.nodes[id].display.positions.push(1);})).toThrow(/bad exact feature/);

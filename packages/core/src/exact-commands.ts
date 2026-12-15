@@ -17,7 +17,7 @@ import {exactFeatureKey,staleExactFeatures} from './exact-feature.js';
 import type {ExactFaceChoice,ExactFaceSelector,ExactFeatureDisplay,ExactFeatureOperation,ExactFeatureSettings} from './exact-feature.js';
 import {checkEdgeReferences,formatEdgeReference,parseEdgeReference,isEdgeReferences,isExactFaceName,isOldEdgeReference,FACE_PROVENANCE_DOCUMENT_VERSION} from './exact-edge-references.js';
 import type {ExactEdgeReference,ExactEdgeReferences} from './exact-edge-references.js';
-import type {FeatureScalar} from './features.js';
+import type {FeatureScalar,PlanarSketch} from './features.js';
 import type {PartPhysics} from './physics.js';
 import type {KernelIdentity} from './session-commands.js';
 import type {ExactBodyData,ExactBodyEntry} from './exact-body.js';
@@ -213,7 +213,7 @@ const EXACT_OPTIONS:Readonly<Record<CommandOperation,Readonly<Record<string,Exac
 };
 const chamferLeg=({distance2,angle,on}:ExactOptions):Pick<ExactFeatureSettings,'distance2'|'angle'|'measuredOn'>=>on.length?{...(distance2!==undefined?{distance2}:{}),...(angle!==undefined?{angle}:{}),measuredOn:on}:{};
 const legText=({distance2,angle,on}:ExactOptions)=>on.length?`${distance2!==undefined?` --distance2 ${formatNumber(distance2)}`:` --angle ${formatNumber(angle!)}`}${on.map(face=>` --on ${formatFace(face)}`).join('')}`:'';
-type CommandOperation=Exclude<ExactFeatureOperation,SheetMetalOperation>;
+type CommandOperation=Exclude<ExactFeatureOperation,SheetMetalOperation|'extrude'|'cut'>;
 export const EXACT_FEATURE_COMMANDS:readonly string[]=Object.freeze(['fillet','chamfer','shell','draft']);
 export interface ParsedExactFeatureCommand {
  readonly operation:ExactFeatureOperation;readonly settings:ExactFeatureSettings;readonly bodies:readonly string[];readonly invocation:string;
@@ -405,18 +405,18 @@ export async function recomputeExactFeatures(session:CadSession,host:ExactComman
 
 /** Change an exact feature's settings and commit the recomputed display mesh with them, and those of every exact
  * feature built on it (one Undo step). Where one of those can no longer be built, nothing changes. */
-export async function editExactFeatureWithKernel(session:CadSession,host:ExactCommandHost,id:string,given:ExactFeatureSettings,options:{signal?:AbortSignal;record?:CommitWrapper;invocation?:string;/** A sheet's plate gets this thickness in the same step. */thickness?:FeatureScalar}={}):Promise<ExactEditOutput>{
+export async function editExactFeatureWithKernel(session:CadSession,host:ExactCommandHost,id:string,given:ExactFeatureSettings,options:{signal?:AbortSignal;record?:CommitWrapper;invocation?:string;/** A sheet's plate gets this thickness in the same step. */thickness?:FeatureScalar;/** An extrusion or cut on a face: its sketch changes in the same step (another face, another shape). */sketch?:Partial<Pick<PlanarSketch,'name'|'plane'|'profile'>>}={}):Promise<ExactEditOutput>{
  const node=session.state.document.nodes[id];let settings=given;
  // The same edges as before, chosen in an older version: by the names they have now.
  if(node?.kind==='exact-feature'&&isEdgeReferences(given.edges)&&JSON.stringify(given.edges)===JSON.stringify(node.edges)){const names=await currentEdgeNames(session,host,[id],options.signal);if(names.has(id))settings={...given,edges:names.get(id)!};}
  const revision=session.state.revision,trial=createCadSession(session.state.document);
  let candidate:CadDocument;
- try{trial.editExactFeature(id,settings,undefined,[],options.thickness);candidate=trial.state.document;}finally{trial.dispose();}
+ try{trial.editExactFeature(id,settings,undefined,[],options.thickness,options.sketch);candidate=trial.state.document;}finally{trial.dispose();}
  // Features made on this one change with it: computed and committed in the same step.
  const before=new Set(staleExactFeatures(session.state.document)),above=staleExactFeatures(candidate).filter(key=>key!==id&&!before.has(key));
  const result=displayResult(await host.run({operation:'feature-display',document:candidate,bodies:[id,...above]},options.signal));
  if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
- (options.record??plain)(options.invocation??'',()=>session.withKernel(result.kernel,()=>session.editExactFeature(id,settings,result.features[0].display,result.features.slice(1),options.thickness)));
+ (options.record??plain)(options.invocation??'',()=>session.withKernel(result.kernel,()=>session.editExactFeature(id,settings,result.features[0].display,result.features.slice(1),options.thickness,options.sketch)));
  return {output:[t`Edited exact feature (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation:options.invocation??'',...bendsOf(result)};
 }
 /** A plate of sheet metal from a sketch, with its display mesh, in one Undo step. */

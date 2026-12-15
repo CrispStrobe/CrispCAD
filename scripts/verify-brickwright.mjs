@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -355,4 +355,15 @@ try {
  const v61 = await roundTrip(sheetMetal, 61);
  assert.deepEqual(v61.nodes, sheetMetal.state.document.nodes);
  console.log('PASS: document version 61 (sheet metal: plate, flange, bend, cut-out) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+ // Document version 62: sketches on a face. A pocket cut into the top of a box from a rectangle on that face, a boss
+ // from a circle on the pocket's floor, and a sketch on a face that no feature uses yet (a costume sent to a face).
+ const faced = createCadSession(), facedBox = faced.add({ kind: 'box', size: [40, 30, 20] });
+ const pocket = faced.addFaceSketchFeature({ source: facedBox, sketch: { profile: { kind: 'rectangle', id: 'pocket', width: 10, depth: 6 }, plane: { face: `${facedBox}:f4` }, name: 'Pocket' }, settings: { operation: 'cut', size: 5 } });
+ faced.addFaceSketchFeature({ source: pocket, sketch: { profile: { kind: 'circle', id: 'boss', radius: 2, segments: 64 }, plane: { face: `${pocket}:gb` } }, settings: { operation: 'extrude', size: 3 } });
+ faced.addSketch({ kind: 'outline', id: 'costume', points: [[0, 0], [8, 0], [4, 6]] }, { name: 'Costume', plane: { face: `${facedBox}:f2` } });
+ assert.equal(FACE_SKETCH_DOCUMENT_VERSION, 62);
+ const v62 = await roundTrip(faced, 62);
+ assert.deepEqual(v62.nodes, faced.state.document.nodes);
+ assert.deepEqual(v62.sketches, faced.state.document.sketches);
+ console.log('PASS: document version 62 (sketches on a face: a pocket in the top of a box, a boss on its floor, a sketch on a side) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }

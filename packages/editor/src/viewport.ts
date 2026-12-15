@@ -673,6 +673,15 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
     },
     /** Shows bodies moved (exploded view, joint pose) without changing the model; null restores. */
     setPresentation(value:ReadonlyMap<string,readonly number[]>|null){cancelTransform();presentation=value&&value.size?value:null;applyPresentation();placeGizmo();scheduleDraw();},
+    /** Look straight at a point along `normal` (towards -normal), with `radius` mm around it in view: a face to sketch on. */
+    lookAt(point:Vec3,normal:Vec3,radius:number){
+      cancelTransform();const center=new THREE.Vector3(...point),dir=new THREE.Vector3(...normal).normalize();
+      // Straight down or up, the orbit would have no side to turn from: lean a hair towards -Y, as the top view does.
+      if(Math.abs(dir.z)>.999)dir.add(new THREE.Vector3(0,-1e-3,0)).normalize();
+      const aspect=Math.max(.1,container.clientWidth/Math.max(1,container.clientHeight)),size=Math.max(5,radius),distance=size/Math.sin(42*RAD/2)/Math.min(1,aspect)*1.2;
+      if(camera instanceof THREE.OrthographicCamera){const half=size*1.2/Math.min(1,aspect);camera.top=half;camera.bottom=-half;camera.left=-half*aspect;camera.right=half*aspect;camera.zoom=1;camera.updateProjectionMatrix();}
+      orbit.target.copy(center);camera.position.copy(center).addScaledVector(dir,distance);orbit.update();draw();
+    },
     canvas, update, setSelection, frame, setView, cancelTransform,get interacting(){return surfacePlacement.active||!!boxSelect||!!drag||!!directDrag?.moved;},
     beginPlacement(){cancelPointPick();if(surfacePlacement.active)endPlacement(false);cancelTransform();placementControls={rotate:orbit.enableRotate,gizmo:gizmo.enabled};surfacePlacement.begin();orbit.enableRotate=false;gizmo.enabled=false;gizmo.getHelper().visible=false;draw();},
     setPlacementRole(value:'solid'|'hole'){surfacePlacement.setRole(value);draw();},

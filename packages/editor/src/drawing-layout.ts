@@ -46,6 +46,9 @@ export function layoutDrawing(doc:CadDocument,sheet:DrawingInputs,geometry?:Geom
  const source=resolveDrawingSource(doc,sheet.source);
  if(!source)throw new Error(t('Drawing source unavailable. Choose another sketch extrusion.'));
  const {node,sketch}=source;
+ // A part sheet draws a sketch extrusion of its own; a sketch on a face is drawn with the body it is on (assembly sheet).
+ if(typeof sketch.plane==='object')throw new Error(t('Drawing source unavailable. Choose another sketch extrusion.'));
+ const plane=sketch.plane;
  const {contour,holes=[],loopIds=[],start,distance}=evaluateExtrusion(node,doc);
  const profile=sketch.profile;
  const circlesByLoop=new Map<string,DrawingCircle>();
@@ -83,9 +86,9 @@ export function layoutDrawing(doc:CadDocument,sheet:DrawingInputs,geometry?:Geom
  })():undefined;
  const outline=profile.kind==='region'?profile.loops.find(loop=>loop.id===loopIds[0]):profile;
  const corners=outline?.kind==='outline'?outlineCorners(outline.points,outline.bulges):[];
- const world=([x,y]:SketchPoint,n:number)=>sketchPoint(sketch.plane,x,y,n);
+ const world=([x,y]:SketchPoint,n:number)=>sketchPoint(plane,x,y,n);
  const boxSamples=pointsAt(0).flatMap(point=>[world(point,start),world(point,start+distance)]);
- const station=sketch.plane==='XY'?2:sketch.plane==='XZ'?1:0;
+ const station=plane==='XY'?2:plane==='XZ'?1:0;
  const [num,denom]=sheet.scale.split(':').map(Number);
  const factor=num/denom;
  const views=order.map(({view,horizontal,vertical,depth,near})=>{

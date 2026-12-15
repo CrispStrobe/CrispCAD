@@ -13,7 +13,7 @@ import {mountAssemblyPanel} from './assembly-panel.js';
 import type {mountModelLibraryPanel, ModelLibraryOptions, ModelLibraryProject} from './model-library-panel.js';
 export type {ModelLibraryOptions} from './model-library-panel.js';
 import {fineNumberKeys} from './precision.js';
-import { runParameterSweep,sweepVariant,applySweepValues,diffRevisions,isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDocument as validateExportDocument,FeatureEvaluationError,STALE_EXACT_CODE,staleExactFeatures,isEdgeReferences,isOldEdgeReference,recomputeExactFeatures,runStepImport,runIgesImport,MAX_STEP_IMPORT_BYTES } from '@brickwright/cad-core';
+import { EXACT_FEATURE_SETTING_KEYS,describeFaceName,editExactFeatureWithKernel,faceSketchBody,runParameterSweep,sweepVariant,applySweepValues,diffRevisions,isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDocument as validateExportDocument,FeatureEvaluationError,STALE_EXACT_CODE,staleExactFeatures,isEdgeReferences,isOldEdgeReference,recomputeExactFeatures,runStepImport,runIgesImport,MAX_STEP_IMPORT_BYTES } from '@brickwright/cad-core';
 import { describeHole,drawingAssemblyAvailable,isAssemblyDrawingSource,constructionInputs, createCadSession, createDocument, identityTransform, newId, parseDocument, defaultPartPhysics,defaultGenerator,generatorFields,validateDocument,serializeDocument,designGraph,evaluateParameters,compileCode,attributedExport,exportPolicy,isCube,screwTipStyles,screwTipParameters,redesignScrew } from '@brickwright/cad-core';
 import type { CadDocument, CadSession, DrawingInputs, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
 import {configuredDocument,createPlanetaryDocument,explodeOffsets,explodedExactDrawing} from '@brickwright/cad-core';
@@ -70,7 +70,9 @@ import {mountSketchPanel} from './sketch-panel.js';
 import {mountPathPanel} from './path-panel.js';
 import {mountMirrorPanel} from './mirror-panel.js';
 import {mountPatternPanel} from './pattern-panel.js';
-import {createPartsCache,edgesOfFace,exactFeatureAt,outermostFace,tiltedBy} from './body-parts.js';
+import {createPartsCache,edgesOfFace,enclosingNodes,exactFeatureAt,outermostFace,tiltedBy} from './body-parts.js';
+import {faceSketchFeatureOf,faceSketchTool,listedFaceFrame,sketchableFace,worldFrame} from './face-sketch-tool.js';
+import {faceLabel} from './part-labels.js';
 import {mountPartSelection} from './part-selection.js';
 import {mountToolSession} from './tool-session.js';
 import {exactFeatureTool} from './exact-feature-tools.js';
@@ -155,7 +157,7 @@ export interface CadEditorOptions {
 export interface CadCommandState {canUndo:boolean;canRedo:boolean;hasSelection:boolean;canDelete:boolean;canCombine:boolean;canExport:boolean;hasBodies:boolean;ready:boolean}
 /** The sheet that datums and tolerance frames go on from the menu: the first exact assembly sheet. */
 function exactDrawingSheet(doc:CadDocument){return doc.drawings?.find(sheet=>sheet.exactEdges===true&&isAssemblyDrawingSource(sheet.source));}
-export type CadCommand='new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-lyl'|'import-ldraw'|'ldraw-part'|'import-kcad'|'kcad-workspace'|'licences'|'connect-agent'|'export'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'objects'|'properties'|'drop'|'parameters'|'shapes'|'sketch'|'sketch-path'|'revolve'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'round-edges'|'bevel-edges'|'tilt-faces'|'hollow-body'|'sheet-plate'|'flange'|'bend-sheet'|'flat-pattern'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance';
+export type CadCommand='new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-lyl'|'import-ldraw'|'ldraw-part'|'import-kcad'|'kcad-workspace'|'licences'|'connect-agent'|'export'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'objects'|'properties'|'drop'|'parameters'|'shapes'|'sketch'|'sketch-path'|'revolve'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'round-edges'|'bevel-edges'|'tilt-faces'|'hollow-body'|'sheet-plate'|'flange'|'bend-sheet'|'sketch-on-face'|'flat-pattern'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance';
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag); element.className = className; if (text !== undefined) element.textContent = text; return element;
 }
@@ -285,7 +287,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const roundable=({edges,faces}:PartChoice)=>edges.length>0||faces.length>0;
   const startTool=(operation:ToolOperation,{parts,edges,faces}:PartChoice)=>beginTool(exactFeatureTool({doc:session.state.document,parts,operation,choice:{edges,faces}}));
   /** Why an exact feature cannot be opened in a tool, or undefined. */
-  function cannotChange(id:string):string|undefined{const node=session.state.document.nodes[id];return node?.kind==='exact-feature'&&!isToolOperation(node.operation)&&node.operation!=='flange'&&node.operation!=='bend'?t`${node.name} has settings that cannot be changed here yet.`:undefined;}
+  function cannotChange(id:string):string|undefined{const node=session.state.document.nodes[id];return node?.kind==='exact-feature'&&!isToolOperation(node.operation)&&node.operation!=='flange'&&node.operation!=='bend'&&node.operation!=='extrude'&&node.operation!=='cut'?t`${node.name} has settings that cannot be changed here yet.`:undefined;}
   /** A rounding, bevel or hollow body opens its own tool with its values. */
   async function changeFeature(id:string,touched?:string){
     const doc=session.state.document,node=doc.nodes[id],refused=cannotChange(id);
@@ -295,6 +297,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       if(disposed||session.state.document!==doc)return;
       message.textContent=readyMessage();beginTool(node.operation==='flange'?flangeTool({doc,parts,sheet,edit:node,restart:beginTool}):bendTool({doc,parts,sheet,edit:node}));return;
     }
+    if(node?.kind==='exact-feature'&&(node.operation==='extrude'||node.operation==='cut')){await changeFaceSketch(id);return;}
     if(node?.kind!=='exact-feature'||!isToolOperation(node.operation))throw new Error(refused??t('Select an exact feature'));
     message.textContent=t('Reading edges and faces…');
     const parts=await partsCache.read(doc,node.source);let references:readonly ExactEdgeReference[]|undefined;
@@ -305,6 +308,67 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     }
     if(disposed||session.state.document!==doc)return;
     message.textContent=readyMessage();beginTool(exactFeatureTool({doc,parts,operation:node.operation,edit:{node,references,touched}}));
+  }
+  /** Turn the view to look straight at a face of a body (its frame in world millimetres). */
+  function lookAtFace(body:string,frame:import('@brickwright/cad-core').FaceFrame,slanted=false){
+    const doc=session.state.document,world=worldFrame(doc,body,frame),root=enclosingNodes(doc,body).at(-1)?.id??body,mesh=built?.bodies.find(b=>b.id===root);
+    const size=mesh?Math.hypot(...mesh.bounds.max.map((v,i)=>v-mesh.bounds.min[i]))/2:NaN;
+    // Straight at the face to sketch; from aside, over the face, for the arrow that pulls along its normal.
+    const n=world.n,lean=Math.abs(n[2])>=.766?-.8:.6,direction=slanted?n.map((c,i)=>c+lean*world.v[i]+.5*world.u[i]) as Vec3:n; // tops from the front, sides from above
+    viewport.lookAt(world.origin,direction,Number.isFinite(size)&&size>=5?size:30);
+  }
+  /** Sketch here: the sketch panel on the chosen flat face, with the view turned to it; then Extrude or cut. */
+  function openFaceSketch({parts,faces}:PartChoice,operation?:'extrude'|'cut'){
+    const doc=session.state.document,face=faces[0];
+    if(faces.length!==1||!sketchableFace(parts,face))throw new Error(t('A sketch lies on a flat face. Choose another face.'));
+    const frame=listedFaceFrame(doc,parts,face);
+    partSelection.leave();lookAtFace(parts.body,frame);
+    message.textContent=t('Draw the sketch on the face. Next goes on to extrude or cut.');
+    sketchPanel.openOnFace({plane:{face:parts.faces[face].name},label:faceLabel(doc,parts,face),done:sketch=>{
+      if(session.state.document!==doc){message.textContent=t('The model changed meanwhile. Choose the face again.');return;}
+      lookAtFace(parts.body,frame,true);beginTool(faceSketchTool({doc,parts,face,sketch,operation}));
+    }});
+  }
+  /** An extrusion or cut on a face opens its tool; a face that is gone is named there, with another to choose. */
+  async function changeFaceSketch(id:string){
+    const doc=session.state.document,node=doc.nodes[id];
+    if(node?.kind!=='exact-feature'||!node.sketchId||!doc.sketches?.[node.sketchId])throw new Error(t('Select an exact feature'));
+    message.textContent=t('Reading edges and faces…');
+    const parts=await partsCache.read(doc,node.source),sketch=doc.sketches[node.sketchId],name=typeof sketch.plane==='object'?sketch.plane.face:undefined;
+    if(disposed||session.state.document!==doc)return;
+    const face=parts.faces.findIndex(f=>f.name===name&&f.surface==='plane');
+    message.textContent=readyMessage();
+    if(face>=0)lookAtFace(node.source,listedFaceFrame(doc,parts,face),true);
+    beginTool(faceSketchTool({doc,parts,face,sketch:sketch.id,edit:node,editSketch:face<0?undefined:()=>{
+      toolSession.cancel();
+      sketchPanel.openOnFace({plane:{face:name!},label:faceLabel(doc,parts,face),sketchId:sketch.id,done:next=>run(async()=>{
+        const now=session.state.document.nodes[id];if(now?.kind!=='exact-feature')return;
+        const keep=Object.fromEntries(EXACT_FEATURE_SETTING_KEYS.filter(key=>now[key]!==undefined).map(key=>[key,now[key]])) as unknown as import('@brickwright/cad-core').ExactFeatureSettings;
+        message.textContent=t('Recomputing exact features on the exact kernel…');
+        await editExactFeatureWithKernel(session,exactEdits,id,keep,{sketch:{profile:next.profile,name:next.name}});
+        message.textContent=readyMessage();
+      })});
+    }}));
+  }
+  /** Extrude or cut for a sketch of the model that lies on a face (made by a host, a command or Save sketch). */
+  async function openFaceSketchTool(id:string){
+    const doc=session.state.document,sketch=doc.sketches?.[id];
+    if(!sketch||typeof sketch.plane!=='object')throw new Error(t('Sketch does not exist'));
+    const face=sketch.plane.face,body=faceSketchBody(doc,face);
+    if(!body)throw new Error(t`The face ${describeFaceName(doc,face)} no longer exists. Choose another face.`);
+    message.textContent=t('Reading edges and faces…');
+    const parts=await partsCache.read(doc,body),index=parts.faces.findIndex(f=>f.name===face&&f.surface==='plane');
+    if(disposed||session.state.document!==doc)return;
+    if(index<0)throw new Error(t`The face ${describeFaceName(doc,face)} is no longer flat or no longer there. Choose another face.`);
+    message.textContent=readyMessage();lookAtFace(body,listedFaceFrame(doc,parts,index),true);
+    beginTool(faceSketchTool({doc,parts,face:index,sketch:id}));
+  }
+  /** From the menu: a chosen flat face, else go into the selected body to choose one. */
+  function openFaceSketchFromMenu(){
+    const chosen=partSelection.choice;
+    if(chosen?.faces.length===1&&sketchableFace(chosen.parts,chosen.faces[0])){openFaceSketch(chosen);return;}
+    if(!partSelection.enter())throw new Error(t('Select a body, then tap the flat face to sketch on.'));
+    message.textContent=t('Tap the flat face to sketch on, then Sketch here.');
   }
   /** From the menu: with what is chosen in the view, else the tool asks for it. */
   async function openTool(operation:ToolOperation){
@@ -332,6 +396,8 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     available:()=>!simulation.active&&!toolSession.active&&!sheetPlate.active&&mode==='select'&&!multi&&providesKernel(session.kernels,exactKernelIdentity),
     tools:[
       {label:t('Change tilt'),hint:t('Open the tool that tilted this face'),icon:'Tilt faces',fits:({parts,faces})=>faces.length===1&&!!tiltedBy(session.state.document,parts,faces[0]),start:({parts,faces})=>run(()=>changeFeature(tiltedBy(session.state.document,parts,faces[0])!))},
+      {label:t('Sketch here'),hint:t('Draw a sketch on this flat face, then extrude or cut it'),icon:'Sketch',fits:({parts,faces})=>faces.length===1&&sketchableFace(parts,faces[0]),start:choice=>run(()=>openFaceSketch(choice))},
+      {label:t('Change extrusion'),hint:t('Open the extrusion or cut that made this face'),icon:'Extrude',fits:({parts,faces})=>faces.length===1&&!!faceSketchFeatureOf(session.state.document,parts.faces[faces[0]]?.name),start:({parts,faces})=>run(()=>changeFeature(faceSketchFeatureOf(session.state.document,parts.faces[faces[0]].name)!))},
       {label:t('Round edges'),hint:t('Round the edges (fillet)'),icon:'Round edges',fits:roundable,start:choice=>startTool('fillet',choice)},
       {label:t('Bevel edges'),hint:t('Bevel the edges (chamfer)'),icon:'Bevel edges',fits:roundable,start:choice=>startTool('chamfer',choice)},
       {label:t('Tilt'),hint:t('Tilt faces so that the body comes out of a mould (draft)'),icon:'Tilt faces',fits:choice=>choice.faces.length>0&&!sheetPart(choice)&&!choice.faces.some(face=>tiltedBy(session.state.document,choice.parts,face)),start:choice=>startTool('draft',choice)},
@@ -628,7 +694,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const menuButton=(command:CadCommand)=>menuButtons.get(command)!;
   toolGroup('Edit');
   renderToolbarMenu('edit');
-  const mirrorButton=menuButton('mirror'),patternButton=menuButton('pattern'),splitButton=menuButton('split-body'),toolButtons=(['round-edges','bevel-edges','tilt-faces','hollow-body','flange','bend-sheet'] as const).map(menuButton);
+  const mirrorButton=menuButton('mirror'),patternButton=menuButton('pattern'),splitButton=menuButton('split-body'),toolButtons=(['round-edges','bevel-edges','tilt-faces','hollow-body','sketch-on-face','flange','bend-sheet'] as const).map(menuButton);
   const cutButton=menuButton('cut'),copyButton=menuButton('copy'),duplicateButton=menuButton('duplicate'),deleteButton=menuButton('delete');
   const contextActions=el('div','context-actions');contextActions.setAttribute('role','group');contextActions.setAttribute('aria-label',t('Selection actions'));toolbar.append(contextActions);for(const [label,command] of [['Copy','copy'],['Duplicate','duplicate'],['Delete','delete']] as const)button(label,()=>executeCommand(command),contextActions,'compact-icon');
   const fitSelectionActions=()=>{const other=[...toolbar.children].filter(child=>child!==contextActions).reduce((sum,child)=>sum+(child as HTMLElement).getBoundingClientRect().width,0);const gap=parseFloat(getComputedStyle(toolbar).gap)||0;contextActions.dataset.room=String(toolbar.clientWidth>=other+112+gap*toolbar.children.length);};
@@ -897,6 +963,13 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       for(const sketch of sketches){
         if(sketch.profile.kind==='path'){
           button(t`Sketch path: ${sketch.name}`,()=>pathPanel.open(sketch.id),group);
+          continue;
+        }
+        if(typeof sketch.plane==='object'){
+          // On a face: its extrusion or cut, or the tool to make one.
+          const made=Object.values(doc.nodes).find(n=>n.kind==='exact-feature'&&n.sketchId===sketch.id);
+          if(made)button(t`Sketch: ${sketch.name}`,()=>run(()=>changeFeature(made.id)),group);
+          else button(t`Extrude or cut: ${sketch.name}`,()=>run(()=>openFaceSketchTool(sketch.id)),group);
           continue;
         }
         const feature=Object.values(doc.nodes).find(n=>(n.kind==='extrusion'||n.kind==='revolution')&&n.sketchId===sketch.id);
@@ -1316,6 +1389,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       case 'sheet-plate':partSelection.leave();toolSession.cancel();sheetPlate.open();break;
       case 'flange':await openSheetTool('flange');break;
       case 'bend-sheet':await openSheetTool('bend');break;
+      case 'sketch-on-face':openFaceSketchFromMenu();break;
       case 'flat-pattern':flatPattern.toggle();break;
       case 'measure-exact':await exactMeasurePanel.open();break;
       case 'recompute-exact':if(!staleExactFeatures(session.state.document).length){message.textContent=t('No exact feature is out of date.');break;}await recomputeExact();message.textContent=t('Exact features recomputed.');break;
@@ -1399,10 +1473,29 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     setColorMode(mode:CadColorMode){if(!['light','dark'].includes(mode))throw new Error(t('Choose light or dark mode'));host.dataset.cadColorMode=mode;if(!customAppearance)viewport.setAppearance(mode==='light'?{background:'#e7eef7',baseplate:'#cdd9e8'}:{background:'#111e29',baseplate:'#233644'});},get colorMode(){return host.dataset.cadColorMode as CadColorMode;},simulation,session, whenIdle, openFile,setRightPane,get rightPane(){return {...rightPane};},importFile,executeCommand,setSurfaceSnap,get surfaceSnap(){return viewport.surfaceSnap;},setNavigation:viewport.setNavigation,setCameraGestures:viewport.setCameraGestures,setResizeControls:viewport.setResizeControls,setGridDisplay:viewport.setGridDisplay,get gridDisplay(){return viewport.gridDisplay;},get resizeControls(){return viewport.resizeControls;},setShapeBrowserLayout:(layout:ShapeBrowserLayout)=>picker.setLayout(layout),get shapeBrowserLayout(){return picker.layout;},setAppearance(value:{background:string;baseplate:string}){viewport.setAppearance(value);customAppearance=true;},get appearance(){return viewport.appearance;},get commandState(){return commandState();}, export: deliver, frame: viewport.frame,
     openSketchExtrusion(id:string){
       if(disposed)throw new Error(t('Editor was disposed'));
-      const sketch=session.state.document.sketches?.[id];
+      const doc=session.state.document,sketch=doc.sketches?.[id];
       if(!sketch)throw new Error(t('Sketch does not exist'));
       if(sketch.profile.kind==='path')throw new Error(t('Choose a closed sketch to extrude'));
+      // A sketch on a face (document version 62): the extrude or cut tool on that face.
+      if(typeof sketch.plane==='object'){run(()=>openFaceSketchTool(id));return;}
       sketchPanel.openExtrusion(id);
+    },
+    /**
+     * The flat face chosen in the 3D view (second tap on a body), as a sketch plane: hosts offer it next to XY, XZ and
+     * YZ and pass `plane` to `session.addSketch`, then `openSketchExtrusion`. Undefined when no flat face is chosen.
+     */
+    sketchFaceTarget():{plane:import('@brickwright/cad-core').SketchFacePlane;label:string;body:string;bodyName:string}|undefined{
+      const chosen=partSelection.choice,doc=session.state.document;
+      if(!chosen||chosen.faces.length!==1||!sketchableFace(chosen.parts,chosen.faces[0]))return undefined;
+      const body=doc.roots.includes(chosen.parts.body)?chosen.parts.body:faceSketchBody(doc,chosen.parts.faces[chosen.faces[0]].name)??chosen.parts.body;
+      return {plane:{face:chosen.parts.faces[chosen.faces[0]].name},label:faceLabel(doc,chosen.parts,chosen.faces[0]),body,bodyName:doc.nodes[body]?.name??body};
+    },
+    /** Every flat face of a body (default: the one selected) as a sketch plane, with words for it. Loads the exact kernel. */
+    async sketchFaces(body?:string){
+      const doc=session.state.document,id=body??session.state.selection.find(key=>doc.roots.includes(key));
+      if(!id||!doc.roots.includes(id))throw new Error(t('Select a body, then tap the flat face to sketch on.'));
+      const parts=await partsCache.read(doc,id);
+      return parts.faces.flatMap((face,index)=>sketchableFace(parts,index)?[{plane:{face:face.name},label:faceLabel(doc,parts,index),body:id,bodyName:doc.nodes[id].name,normal:face.normal}]:[]);
     },
     artworkSketchTargets(kind?:SketchProfile['kind']){return artworkSketchTargets(session.state.document,kind);},
     previewArtworkSketchRefresh(id:string,profile:SketchProfile,artwork?:Parameters<typeof prepareArtworkSketchRefresh>[5]){

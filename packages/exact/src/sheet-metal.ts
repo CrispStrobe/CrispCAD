@@ -114,7 +114,7 @@ const overlap=(k:ExactKernel,a:ExactSolid,b:ExactSolid):number=>{
  const common=k.intersect(a,b);return Math.abs(k.volume(common));
 };
 /** A solid drawn in the XY plane and up, put on a frame: X to u, Y to v, Z to u × v. */
-function putOn(k:ExactKernel,solid:ExactSolid,{u,v}:Frame,origin:V3):ExactSolid{
+export function putOn(k:ExactKernel,solid:ExactSolid,{u,v}:Pick<Frame,'u'|'v'>&Partial<Frame>,origin:V3):ExactSolid{
  const w=cross(u,v),m=[[u[0],v[0],w[0]],[u[1],v[1],w[1]],[u[2],v[2],w[2]]],trace=m[0][0]+m[1][1]+m[2][2],cos=Math.max(-1,Math.min(1,(trace-1)/2));
  const skew:Vec3=[m[2][1]-m[1][2],m[0][2]-m[2][0],m[1][0]-m[0][1]],sin=length(skew)/2;let out=solid;
  if(sin>1e-12)out=k.rotate(out,unit(skew) as [number,number,number],Math.atan2(sin,cos)/RAD);

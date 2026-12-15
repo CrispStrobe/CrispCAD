@@ -44,7 +44,7 @@ export function mountPathPanel(parent:HTMLElement,session:CadSession,showObjects
   const name=element('input'),plane=element('select'),points=element('textarea');
   name.value=existing?.name??t('Sketch path');
   for(const axis of ['XY','XZ','YZ'])plane.add(new Option(axis,axis));
-  plane.value=existing?.plane??'XY';
+  plane.value=typeof existing?.plane==='string'?existing.plane:'XY';
   points.rows=6;
   points.maxLength=65536;
   points.spellcheck=false;

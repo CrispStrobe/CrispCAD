@@ -123,6 +123,8 @@ on request. Projects with exact features are document version 41; others keep th
 `draft` (**Tilt faces**) tilts faces for moulding, and shells can grow outward (document version 60).
 `sheetmetal` makes sheet metal: plates, flanges, bends, cut-outs, and the flat pattern with bend table and DXF (document version 61;
 in the editor, by command, MCP and CLI, [how](docs/TERMINAL-WORKSPACE.md#sheet-metal)).
+**Sketch here** puts a sketch on a flat face and extrudes it outward or cuts it in, to a depth or through; the sketch follows
+the face when the body changes (document version 62; in the editor, by `face-sketch`, MCP and CLI, [how](docs/TERMINAL-WORKSPACE.md#sketches-on-a-face)).
 See [exact fillet, chamfer and shell](docs/TERMINAL-WORKSPACE.md#exact-fillet-chamfer-and-shell).
 
 **Ruled lofts.** CAD Script's `loft` builds ruled side surfaces between sections turned against

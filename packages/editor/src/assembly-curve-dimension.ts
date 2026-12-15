@@ -34,7 +34,7 @@ function bodyCurves(node:SolidNode,doc:CadDocument){
   const curves:Curve[]=[{source:'cylinder',center:[0,0],radius:node.radius,segments:node.segments}];
   return {plane:'XY' as const,start:-node.height/2,end:node.height/2,curves};
  }
- if(node.kind!=='extrusion')return;
+ if(node.kind!=='extrusion'||typeof doc.sketches![node.sketchId].plane==='object')return;
  const {id:sketchId,profile}=doc.sketches![node.sketchId],profileId=profile.id;
  const circles=profile.kind==='circle'?[profile]:profile.kind==='region'?profile.loops.filter(loop=>loop.kind==='circle'):[];
  const curves:Curve[]=circles.map(circle=>({

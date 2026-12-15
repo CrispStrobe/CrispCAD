@@ -11,7 +11,7 @@ are in [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 | Repo | State at this checkpoint |
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, default branch `develop`) | `develop` at 2214c81be. kernelCAD upstream merged up to 8155f8ff1 (c847a2212, which the model library bundles). The quality and cycle ratchets are green. Catalog: 2,402 CC0 models in 50 kits, all built natively; 74 upstream build123d `.py` files kept as **Python twins** next to our `.kcad.ts` and used as an oracle (`experiments/python-twin-oracle/`, `catalog/python-twins.json`). Exact kernel `@crispcad/exact-kernel` 0.1.13 is the released one. |
-| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **61** (sheet metal; 60: draft, 1373079; the newest version is one constant, `packages/core/src/document-version.ts`). Exact kernel package 0.1.14. See "What landed" below. |
+| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **62** (sketches on faces, P14; 61: sheet metal; 60: draft, 1373079; the newest version is one constant, `packages/core/src/document-version.ts`). Exact kernel package 0.1.14. See "What landed" below. |
 | BrickWright (`~/code/local/lite-work`, `main`) | `main` still pins CrispCAD **3d2cc5f**. PR #2786 moves it to 0f57f95 (document version 59), after PR #2789. #2759 (2026-12-14) repaired `main`'s own red checks. Task P1. |
 
 ## What landed 2026-12-10/11 (all on CrispCAD `main`, tested as noted)
@@ -112,7 +112,7 @@ The owner approved all proposals and this order on 2026-12-14. A step starts whe
 |---|---|---|
 | 8 | P23 newer kernel base: moved to the front, see above | fixes faults under everything else |
 | 9 | P24 agents cannot lose parts (done, 359750b), P34 requirements in the model, P17 dependents, P22 tool names | small, useful at once |
-| 10 | P14 sketch on a face; P39 the remaining windows move onto the tool base | needed for almost every part |
+| 10 | P14 sketch on a face (done 2026-12-15, version 62); P39 the remaining windows move onto the tool base | needed for almost every part |
 | 11 | P13 numbers in scripts from the view, P25 snapping | |
 | 12 | P28 fits per printer, then P37 joints, P27 mesh repair, P29 ready to print, P38 filament estimate | for 3D printing; P37 and P38 need test prints |
 | 13 | P35 building instructions | LEGO builders, kits |
@@ -318,7 +318,12 @@ each shape's call and loop pass (`packages/core/src/code.ts`), and face names ca
 Structural edits (new calls, moving code) are out of scope. **Done when** a hole's diameter, an extrusion's height and a position can
 be dragged in a script body, comments and formatting survive, undo is one step, and picked edges stay attached.
 
-**P14. Sketch on a face (M–L).**
+**P14. Sketch on a face (M–L). Done 2026-12-15 (document version 62).** Rule for the face's frame, data, commands
+(`face-sketch`), MCP (`cad_sketch_on_face`), CLI, STEP, the bar's *Sketch here* and the *Extrude or cut* tool; SVG, DXF and linked
+costumes land on a face (`editor.sketchFaceTarget()`, `editor.sketchFaces()`, `session.addSketch(profile, {plane: {face}})`,
+`editor.openSketchExtrusion(id)`). Tests: `tests/face-sketch*.test.ts`, `tests/mcp-face-sketch.test.ts`,
+`tests/browser/face-sketch.spec.ts`. Open: drawing on the face in the view (the sketch panel is still a window), snapping to the
+face's edges (P25), BrickWright's picker offering faces. The original task:
 `PlanarSketch.plane` knows XY, XZ and YZ only. Add a flat face by its version-59 name, with a fixed rule for origin and direction, in a new
 document version. The sketch follows the face; a lost face is reported with "choose another face". Extrude up, or cut to a depth or
 through. **Done when** a pocket on the top of a box stays there as the box grows, by GUI, command, MCP and script, and in STEP.

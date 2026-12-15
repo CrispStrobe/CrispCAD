@@ -36,7 +36,7 @@ interface PlanarSketch {
   version: 1;
   id: string;
   name: string;
-  plane: 'XY' | 'XZ' | 'YZ';
+  plane: 'XY' | 'XZ' | 'YZ' | { face: string };  // a flat face by its stable name: version 62, below
   profile:
     | { kind: 'rectangle'; id: string; width: FeatureScalar; depth: FeatureScalar }
     | { kind: 'circle'; id: string; radius: FeatureScalar; segments: number };
@@ -234,6 +234,37 @@ interface ExactFeature {
     against the volume the formula gives. Folds of 180° are refused because the kernel returns solids its own check rejects.
   - The flat pattern is computed, never stored. Other features may follow (holes by Boolean, rounded corners); a body that
     can no longer be laid flat names the feature that did it.
+- **Version 62 (2026-12-15) puts sketches on faces** (`packages/core/src/face-sketch.ts`, built by
+  `packages/exact/src/face-sketch.ts`). A sketch's `plane` may be `{face: <stable face name>}` (the names of versions 59 and 60),
+  and two more exact-feature operations make it solid on the body that has the face:
+
+  | Operation | `size` | Other fields |
+  | --- | --- | --- |
+  | `extrude` | how far the sketch is pulled outward from the face (0.01 to 100000 mm) | `sketchId` |
+  | `cut` | how deep it is cut into the body | `sketchId`, `through?: true` (through the whole body; `size` is kept, not used) |
+
+  - **The frame of a face** (`faceSketchFrame`) depends only on the face's plane and on the frame of the construction that made
+    the face (its leaf: box, cylinder, extrusion, script, or the feature that made the face), so it does not jump when the body
+    grows, turns or is rounded. `n` is the outward normal. The directions are chosen in the leaf's own frame: on a face within
+    40° of the leaf's up or down, `u` is the leaf's X laid onto the face and `v` = n × u; on any other face `v` is the leaf's Z
+    laid onto the face (up) and `u` = v × n. Then they are placed with the leaf, through every transform, mirror and pattern copy
+    above it. The origin is the leaf's own 0, 0, 0, placed, dropped straight onto the face. So on a centred box the sketch's
+    0, 0 is the middle of the face; on the top X and Y are the box's, on the front X runs along X and Y up, on the back X runs
+    along −X. `face-sketch frame` and `cad_sketch_on_face` `frame` report it.
+  - Every piece the name stands for must be flat and in one plane. A face that is gone, no longer flat or cut into two planes is an
+    error that names it and says "Choose another face"; no other face is taken. Choosing another face changes the sketch's `plane`
+    in the same Undo step as the feature (`face-sketch edit … --face`, or a tap in the tool).
+  - The cutting prism starts at the face, the extrusion ends at it; a cut through goes 1 mm beyond the far side of the body's box.
+    Results are held against the most the sketch can add or take (its area × the distance) and must touch the body.
+  - The faces the prism makes are named like an extrusion's, after the feature: `<feature>:gb` is the floor of a cut (the far end
+    of an extrusion), `<feature>:gt` the other end, `<feature>:gs<i>.<n>` the walls. A sketch can lie on those too.
+  - `exactFeatureKey` holds the sketch's face (by its place in the subtree) and shape, so a changed sketch or face makes the
+    feature stale. A sketch on a face is not extruded as a body of its own (`extrude` refuses it); copies and pastes take the
+    sketch with them and rename the ids in its face name. `checkDocument` accepts face planes and the two operations only in
+    version 62 documents; adding the first raises the document to 62, and Undo returns to the earlier version.
+  - CAD Script has no faces to name: a script body is one self-contained construction, so a pocket "on the top of" another body
+    cannot be written in it. A script body's faces can be sketched on like any other, and a script can of course cut its own
+    pocket from its own parameters.
 - `display` is a cache: the exact result tessellated at 0.01 mm / 10°, bounded like a `mesh`
   node (750 000 coordinates, 1 500 000 indices). `sourceKey` is `exactFeatureKey(doc, id)`, a
   signature of the settings, the source subtree's geometry (ignoring IDs, names, colours,

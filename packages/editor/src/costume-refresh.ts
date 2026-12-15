@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import {constructionInputs,createCadSession,evaluateSketch,sketchDxfLayerFields,t} from '@brickwright/cad-core';
+import {STALE_EXACT_CODE,constructionInputs,createCadSession,describeFaceName,evaluateSketch,sketchDxfLayerFields,t} from '@brickwright/cad-core';
 import type {ArtworkProfileLink,CadDocument,CadSession,PlanarSketch,SketchLoop,SketchPoint,SketchProfile} from '@brickwright/cad-core';
 
 function replacement(before:SketchLoop,incoming:SketchLoop):SketchLoop;
@@ -45,7 +45,10 @@ function sketchBounds(contours:SketchPoint[][]){
 
 export function artworkSketchTargets(document:CadDocument,kind?:SketchProfile['kind']){
  return Object.values(document.sketches??{}).filter(sketch=>!kind||sketch.profile.kind===kind).map(sketch=>({
-  id:sketch.id,name:sketch.name,plane:sketch.plane,kind:sketch.profile.kind,artworkSourceId:sketch.artworkSourceId,
+  id:sketch.id,name:sketch.name,plane:sketch.plane,
+  /** XY, XZ, YZ, or the face a sketch lies on in words (document version 62). */
+  planeLabel:typeof sketch.plane==='object'?describeFaceName(document,sketch.plane.face):sketch.plane,
+  kind:sketch.profile.kind,artworkSourceId:sketch.artworkSourceId,
   artworkProfile:sketch.artworkProfile,...sketchBounds(contours(document,sketch)),
  }));
 }
@@ -74,7 +77,9 @@ export async function prepareArtworkSketchRefresh(session:CadSession,evaluate:(d
  const trial=createCadSession(document);
  try{
   trial.updateSketch(id,patch);
-  await evaluate(trial.state.document);
+  // A sketch on a face keeps its face; the extrusion or cut on it is rebuilt on the exact kernel after the update.
+  try{await evaluate(trial.state.document);}
+  catch(error){if(typeof before.plane!=='object'||(error as {code?:string})?.code!==STALE_EXACT_CODE&&(error as {diagnostic?:{code?:string}})?.diagnostic?.code!==STALE_EXACT_CODE)throw error;}
   verifyCurrent();
   const after=trial.state.document.sketches![id];
   const prior=contours(document,before),next=contours(trial.state.document,after);

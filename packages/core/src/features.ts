@@ -15,11 +15,20 @@ import {constructionInputs} from './document.js';
 import type {CadDocument, Vec3} from './document.js';
 import {evaluateExpression, evaluateParameters} from './parameters.js';
 import {evaluateExactFeature,exactFeatureExpressions} from './exact-feature.js';
+import {FACE_SKETCH_DOCUMENT_VERSION,checkFaceSketchFeature} from './face-sketch.js';
+import {isExactFaceName} from './exact-edge-references.js';
+const onFace=()=>t('This sketch lies on a face. Extrude or cut it on that face (extrude or cut on a face), not as a body of its own.');
 import type {Quantity, ParameterUnit} from './parameters.js';
 
 /** A literal or bounded expression, never an executable script or a triangle index. */
 export type FeatureScalar = number | string;
 export type SketchPlane = 'XY' | 'XZ' | 'YZ';
+/** Since document version 62 (face-sketch.ts): a flat face of a body, by its stable face name. Origin and directions
+ * follow from the face by a fixed rule (faceSketchFrame); a sketch on a face is made solid by an exact `extrude` or `cut`. */
+export interface SketchFacePlane {face:string}
+/** Where a sketch lies: a principal plane, or a flat face (version 62). */
+export type SketchPlacement = SketchPlane | SketchFacePlane;
+export const isFacePlane=(plane:unknown):plane is SketchFacePlane=>!!plane&&typeof plane==='object'&&!Array.isArray(plane)&&typeof (plane as {face?:unknown}).face==='string';
 export type SketchPathAnchor = {vertexId:string; x:FeatureScalar; y:FeatureScalar};
 /** The endpoint of one segment is driven from the preceding point in sketch coordinates. */
 export type SketchPathSegmentConstraint={from:string; to:string; distance:FeatureScalar; direction:FeatureScalar};
@@ -39,7 +48,7 @@ export interface ArtworkProfileLink {
  mode:'fill'|'stroke'|'centerline'; signature:string; sourceKey?:string; toleranceMm?:number; maxGapMm?:number;
 }
 export const artworkProfileKeyPattern=/^(paper|svg):[A-Za-z0-9_-][A-Za-z0-9_.:-]{0,119}$/;
-export interface PlanarSketch {version:1; id:string; name:string; plane:SketchPlane; profile:SketchProfile; artworkSourceId?:string; artworkProfile?:ArtworkProfileLink}
+export interface PlanarSketch {version:1; id:string; name:string; plane:SketchPlacement; profile:SketchProfile; artworkSourceId?:string; artworkProfile?:ArtworkProfileLink}
 export interface ExtrusionFeature {kind:'extrusion'; featureVersion:1; sketchId:string; distance:FeatureScalar; symmetric:boolean}
 export interface RevolutionFeature {
   kind:'revolution';
@@ -173,7 +182,7 @@ export function closePathProfile(profile:SketchPathProfile,doc:Pick<CadDocument,
 function dimension(input:FeatureScalar,doc:Pick<CadDocument,'parametric'>):number {const v=featureValue(input,doc);if(v<.01||v>100000)throw new Error(t('Dimension must be between 0.01 and 100000 mm'));return v;}
 export function evaluateSketch(sketch:PlanarSketch,doc:Pick<CadDocument,'parametric'>):{contour:SketchPoint[];holes?:SketchPoint[][];loopIds?:string[];edgeIds:string[]} {
   try {
-    if(!record(sketch)||sketch.version!==1||!idOk(sketch.id)||typeof sketch.name!=='string'||!sketch.name.trim()||sketch.name.length>160||/[\u0000-\u001f]/.test(sketch.name)||!['XY','XZ','YZ'].includes(sketch.plane)||!record(sketch.profile)||!idOk(sketch.profile.id))throw new Error(t('Invalid sketch schema'));
+    if(!record(sketch)||sketch.version!==1||!idOk(sketch.id)||typeof sketch.name!=='string'||!sketch.name.trim()||sketch.name.length>160||/[\u0000-\u001f]/.test(sketch.name)||!(['XY','XZ','YZ'].includes(sketch.plane as string)||isFacePlane(sketch.plane)&&isExactFaceName(sketch.plane.face)&&Object.keys(sketch.plane).length===1)||!record(sketch.profile)||!idOk(sketch.profile.id))throw new Error(t('Invalid sketch schema'));
     const p=sketch.profile;
     if(p.kind==='outline'||p.kind==='circle'||p.kind==='path')checkSketchDxfLayer(p);
     if(p.kind==='region')return evaluateSketchRegion(p.loops, value => featureValue(value, doc));
@@ -191,8 +200,9 @@ export function evaluateExtrusion(node:ExtrusionFeature&{id:string},doc:CadDocum
     if(typeof node.sketchId!=='string'||!Object.hasOwn(doc.sketches??{},node.sketchId)||typeof node.symmetric!=='boolean')throw new Error(t('Extrusion requires an existing sketch and a symmetric flag'));
     const sketch=doc.sketches![node.sketchId];
     if(sketch.profile.kind==='path')throw new Error(t('Close the sketch path before creating a solid.'));
+    const {plane}=sketch;if(isFacePlane(plane))throw new Error(onFace());
     const profile=evaluateSketch(sketch,doc),distance=dimension(node.distance,doc);
-    return {...profile,plane:sketch.plane,distance,start:node.symmetric?-distance/2:0};
+    return {...profile,plane,distance,start:node.symmetric?-distance/2:0};
   } catch(error){if(error instanceof FeatureEvaluationError)throw error;throw new FeatureEvaluationError({source:'feature',id:node.id,message:error instanceof Error?error.message:String(error)});}
 }
 /** The axis is parallel to sketch Y and is positioned along sketch X. */
@@ -202,6 +212,7 @@ export function evaluateRevolution(node:RevolutionFeature&{id:string},doc:CadDoc
       throw new Error(t('Revolution requires an existing sketch'));
     const sketch=doc.sketches![node.sketchId];
     if(sketch.profile.kind==='path')throw new Error(t('Close the sketch path before creating a solid.'));
+    const {plane}=sketch;if(isFacePlane(plane))throw new Error(onFace());
     const profile=evaluateSketch(sketch,doc);
     const angle=featureValue(node.angle,doc,'deg');
     if(Math.abs(angle)<.1||Math.abs(angle)>360)throw new Error(t('Sweep magnitude must be between 0.1° and 360°'));
@@ -210,7 +221,7 @@ export function evaluateRevolution(node:RevolutionFeature&{id:string},doc:CadDoc
     const axisOffset=node.axisOffset===undefined?min:featureValue(node.axisOffset,doc);
     if(Math.abs(axisOffset)>100000)throw new Error(t('Axis must be within 100000 mm of the sketch origin'));
     if(min<axisOffset-1e-8&&max>axisOffset+1e-8)throw new Error(t('Revolved profiles must stay on one side of the radial axis'));
-    return {...profile,plane:sketch.plane,angle,axisOffset};
+    return {...profile,plane,angle,axisOffset};
   }catch(error){
     if(error instanceof FeatureEvaluationError)throw error;
     throw new FeatureEvaluationError({source:'feature',id:node.id,message:error instanceof Error?error.message:String(error)});
@@ -238,6 +249,7 @@ export function checkFeatures(doc:CadDocument) {
          !validTolerance(source.toleranceMm)||!validTolerance(source.maxGapMm)||
          source.mode!=='fill'&&source.maxGapMm!==undefined))
         throw new Error(t('Invalid sketch artwork link'));
+      if(isFacePlane(sketch.plane)&&doc.version<FACE_SKETCH_DOCUMENT_VERSION)throw new Error(t('Sketches on a face require document version 62'));
       if(sketch.profile?.kind==='path'){
       if(doc.version<15)throw new Error(t('Open sketch paths require document version 15'));
       if(doc.version<28&&sketch.profile.segmentConstraints!==undefined)throw new Error(t('Path segment constraints require document version 28'));
@@ -270,7 +282,7 @@ export function checkFeatures(doc:CadDocument) {
     if(node.kind==='extrusion'){if(doc.version<3)throw new Error(t('Extrusion features require document version 3'));evaluateExtrusion(node,doc);}
     else if(node.kind==='mirror')evaluateMirror(node,doc);
     else if(node.kind==='pattern')evaluatePattern(node,doc);
-    else if(node.kind==='exact-feature')evaluateExactFeature(node,doc);
+    else if(node.kind==='exact-feature'){const settings=evaluateExactFeature(node,doc);if(settings.sketchId)checkFaceSketchFeature(doc,settings.sketchId,node.name);}
     else if(node.kind==='revolution'){if(doc.version<12)throw new Error(t('Revolution features require document version 12'));evaluateRevolution(node,doc);}
   }
 }
@@ -342,7 +354,7 @@ export function designGraph(doc:CadDocument):DesignGraphEntry[] {
     if(isSketchFeature(n))deps.push(`sketch:${n.sketchId}`,...sketchFeatureExpressions(n).flatMap(references));
     if((n.kind==='mirror'||n.kind==='split')&&typeof n.offset==='string')deps.push(...references(n.offset));
     if(n.kind==='pattern')deps.push(...patternExpressions(n.pattern).flatMap(references));
-    if(n.kind==='exact-feature')deps.push(...exactFeatureExpressions(n).flatMap(references));
+    if(n.kind==='exact-feature'){deps.push(...exactFeatureExpressions(n).flatMap(references));if(n.sketchId)deps.push(`sketch:${n.sketchId}`);}
     for(const b of doc.parametric?.bindings??[])if(b.nodeId===n.id)deps.push(...references(b.expression));
     entries.push({key:`feature:${n.id}`,id:n.id,kind:'feature',label:n.name,dependencies:[...new Set(deps)]});}
   const byKey=new Map(entries.map(e=>[e.key,e])),ordered:DesignGraphEntry[]=[],seen=new Set<string>(),visiting=new Set<string>();
@@ -350,5 +362,6 @@ export function designGraph(doc:CadDocument):DesignGraphEntry[] {
   entries.forEach(e=>visit(e.key));return ordered;
 }
 export function affectedDesignEntries(doc:CadDocument,changedKeys:readonly string[]):DesignGraphEntry[]{const affected=new Set(changedKeys);return designGraph(doc).filter(entry=>{if(affected.has(entry.key)||entry.dependencies.some(key=>affected.has(key))){affected.add(entry.key);return true;}return false;});}
-/** Map local (u,v,normal) to a right-handed principal sketch frame. */
+/** Map local (u,v,normal) to a right-handed principal sketch frame. A sketch on a face has its frame from the exact
+ * kernel (face-sketch.ts, facePoint). */
 export function sketchPoint(plane:SketchPlane,u:number,v:number,n:number):Vec3{return plane==='XY'?[u,v,n]:plane==='XZ'?[u,-n,v]:[n,u,v];}

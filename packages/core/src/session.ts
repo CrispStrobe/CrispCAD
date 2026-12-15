@@ -26,7 +26,7 @@ import {CODE_BINDING_DOCUMENT_VERSION,codeParameter, applyParametricBindings, as
 import type {CodeProgram} from './code.js';
 import {hasTriangulatedLofts,normalizeCodeRevisions} from './code-revision.js';
 import {checkSketchCollection,closePathProfile,evaluateSketch,featureValue,isSketchFeature} from './features.js';
-import type {PlanarSketch,SketchProfile,FeatureScalar,RevolutionFeature,MirrorFeature,PatternFeature,PatternSettings} from './features.js';
+import type {PlanarSketch,SketchFacePlane,SketchProfile,FeatureScalar,RevolutionFeature,MirrorFeature,PatternFeature,PatternSettings} from './features.js';
 import {isOutlineCurveRule,outlineBulgesForCurves,outlineCurvesSatisfied,outlineRelationsForSolve,outlineSatisfiesRelations} from './outline-relations.js';
 import type {OutlineSolveRequest} from './outline-relations.js';
 import type {SketchPoint} from './sketch-outline.js';
@@ -35,8 +35,9 @@ import {solveRegionEdgeLengths} from './region-edge-lengths.js';
 import type { ParametricDesign } from './parameters.js';
 import {mergeFragmentParameters,selectionFragment,uniqueObjectName,offsetPositionExpression} from './fragments.js';
 import {SHEET_METAL_DOCUMENT_VERSION,needsSheetMetalVersion} from './sheet-metal.js';
+import {FACE_SKETCH_DOCUMENT_VERSION,checkFacePlane,documentUsesFaceSketches,isFaceSketchOperation,needsFaceSketchVersion} from './face-sketch.js';
 import {EXACT_DRAFT_DOCUMENT_VERSION,EXACT_FEATURE_SETTING_KEYS,carryExactFeatureKeys,exactFeatureKey,mapExactFeatureIds,needsExactDraftVersion} from './exact-feature.js';
-import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,checkEdgeReferences,documentUsesFaceProvenance,documentUsesFeatureFaces,isEdgeReferences,mapEdgeReferenceIds} from './exact-edge-references.js';
+import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,checkEdgeReferences,documentUsesFaceProvenance,documentUsesFeatureFaces,isEdgeReferences,mapEdgeReferenceIds,mapFaceNameIds} from './exact-edge-references.js';
 import type {ExactEdgeReferences} from './exact-edge-references.js';
 import {exactBodyNode} from './exact-body.js';
 import type {ExactBodyData,ExactBodyEntry} from './exact-body.js';
@@ -50,7 +51,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61){
+function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -96,9 +97,9 @@ const operationGuard=(kind:'mirror'|'pattern'|'exact-feature'|'split')=>kind==='
   joints:t('Detach this body’s joints before patterning'),
   tracers:t('Remove this body’s motion tracers before patterning')
 };
-const exactOperationName=(operation:ExactFeature['operation'],body:string)=>operation==='fillet'?t`Fillet of ${body}`:operation==='chamfer'?t`Chamfer of ${body}`:operation==='shell'?t`Shell of ${body}`:operation==='draft'?t`Draft of ${body}`:operation==='sheet'?t`Sheet of ${body}`:operation==='flange'?t('Flange'):operation==='bend'?t('Bend'):t('Cut-out');
+const exactOperationName=(operation:ExactFeature['operation'],body:string)=>operation==='fillet'?t`Fillet of ${body}`:operation==='chamfer'?t`Chamfer of ${body}`:operation==='shell'?t`Shell of ${body}`:operation==='draft'?t`Draft of ${body}`:operation==='sheet'?t`Sheet of ${body}`:operation==='flange'?t('Flange'):operation==='bend'?t('Bend'):operation==='extrude'?t`Extrusion on ${body}`:operation==='cut'?t`Cut in ${body}`:t('Cut-out');
 /** The lowest document version that can hold these settings of an exact feature. */
-const exactFeatureVersion=(settings:ExactFeatureSettings)=>needsSheetMetalVersion(settings)?SHEET_METAL_DOCUMENT_VERSION:needsExactDraftVersion(settings)?EXACT_DRAFT_DOCUMENT_VERSION:isEdgeReferences(settings.edges)?EXACT_EDGE_REFERENCE_DOCUMENT_VERSION:41;
+const exactFeatureVersion=(settings:ExactFeatureSettings)=>needsFaceSketchVersion(settings)?FACE_SKETCH_DOCUMENT_VERSION:needsSheetMetalVersion(settings)?SHEET_METAL_DOCUMENT_VERSION:needsExactDraftVersion(settings)?EXACT_DRAFT_DOCUMENT_VERSION:isEdgeReferences(settings.edges)?EXACT_EDGE_REFERENCE_DOCUMENT_VERSION:41;
 function appendBodyOperation(doc:CadDocument,id:string,operation:MirrorFeature|PatternFeature|ExactFeature){
   const {kind,source}=operation,body=doc.nodes[source],index=doc.roots.indexOf(source),guard=operationGuard(kind);
   if(index<0||!body||body.reference)throw new Error(guard.selection);
@@ -217,9 +218,9 @@ function insertFragment(d:CadDocument,source:CadDocument,placeRoot:(root:SolidNo
         const provenanceIds=new Map((source.version>=5?source.provenance?.records??[]:[]).map(r=>[r.id,newId()]));
         if(source.version>=5&&source.provenance)d.provenance={version:1,records:[...(d.provenance?.records??[]),...source.provenance.records.map(r=>({...structuredClone(r),id:provenanceIds.get(r.id)!}))]};
         const sketches=new Map(Object.keys(source.sketches??{}).map(id=>[id,newId()]));
-        for(const [id,sketch] of Object.entries(source.sketches??{})){d.sketches??={};const next=structuredClone(sketch);next.id=sketches.get(id)!;next.profile.id=newId();delete next.artworkSourceId;delete next.artworkProfile;d.sketches[next.id]=next;}
+        for(const [id,sketch] of Object.entries(source.sketches??{})){d.sketches??={};const next=structuredClone(sketch);next.id=sketches.get(id)!;next.profile.id=newId();delete next.artworkSourceId;delete next.artworkProfile;if(typeof next.plane==='object')next.plane={face:mapFaceNameIds(next.plane.face,key=>ids.get(key))};d.sketches[next.id]=next;}
         const names=new Set(d.roots.map(id=>d.nodes[id].name));
-        for (const [id, original] of Object.entries(source.nodes)) { const node = cloneNode(original); if(source.version>=5&&node.provenance)node.provenance=node.provenance.map(ref=>provenanceIds.get(ref)!); node.id = ids.get(id)!; if(isSketchFeature(node))node.sketchId=sketches.get(node.sketchId)!; if (node.kind === 'boolean') node.inputs = node.inputs.map(input => ids.get(input)!); if(node.kind==='mirror'||node.kind==='split'||node.kind==='pattern'||node.kind==='exact-feature'||node.kind==='instance')node.source=ids.get(node.source)!; if(node.kind==='exact-feature')Object.assign(node,mapExactFeatureIds(node,key=>ids.get(key))); if (source.roots.includes(id)) placeRoot(node); d.nodes[node.id] = node; }
+        for (const [id, original] of Object.entries(source.nodes)) { const node = cloneNode(original); if(source.version>=5&&node.provenance)node.provenance=node.provenance.map(ref=>provenanceIds.get(ref)!); node.id = ids.get(id)!; if(isSketchFeature(node))node.sketchId=sketches.get(node.sketchId)!; if(node.kind==='exact-feature'&&node.sketchId)node.sketchId=sketches.get(node.sketchId)!; if (node.kind === 'boolean') node.inputs = node.inputs.map(input => ids.get(input)!); if(node.kind==='mirror'||node.kind==='split'||node.kind==='pattern'||node.kind==='exact-feature'||node.kind==='instance')node.source=ids.get(node.source)!; if(node.kind==='exact-feature')Object.assign(node,mapExactFeatureIds(node,key=>ids.get(key))); if (source.roots.includes(id)) placeRoot(node); d.nodes[node.id] = node; }
         if(!source.parametric)carryExactFeatureKeys(source,d,ids);
         const roots = source.roots.map(id => ids.get(id)!); d.roots.push(...roots);
         for(const id of roots){d.nodes[id].name=uniqueObjectName(d.nodes[id].name,names);names.add(d.nodes[id].name);}
@@ -322,6 +323,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     if(liveModelSource||draft.version>=6&&draft.modelSource){assertProvenanceUpgrade(draft);draft.version=Math.max(6,draft.version) as CadDocument['version'];draft.modelSource={version:1,language:'brickwright-design',source:updateModelSource(draft.modelSource?.source,draft)};}
     if(draft.version<FACE_PROVENANCE_DOCUMENT_VERSION&&documentUsesFaceProvenance(draft))upgradeModelFeatures(draft,FACE_PROVENANCE_DOCUMENT_VERSION);
     if(draft.version<EXACT_DRAFT_DOCUMENT_VERSION&&documentUsesFeatureFaces(draft))upgradeModelFeatures(draft,EXACT_DRAFT_DOCUMENT_VERSION);
+    if(draft.version<FACE_SKETCH_DOCUMENT_VERSION&&documentUsesFaceSketches(draft))upgradeModelFeatures(draft,FACE_SKETCH_DOCUMENT_VERSION);
     checkDocument(draft);
     for(const id of positioned)assertSketchJointsEditable(draft,id);
     if(expected&&!sameModelValue(draft,expected))throw new Error('Recorded command no longer matches the current model rules');
@@ -928,7 +930,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       if(!entries.length)throw new Error(t('Select a top-level body for the exact feature'));
       const ids=entries.map(entry=>entry.id??newId()),operations=new Set(entries.map(entry=>entry.settings.operation));
       const op=operations.size===1?entries[0].settings.operation:undefined;
-      commit(op==='fillet'?'Fillet body':op==='chamfer'?'Chamfer body':op==='shell'?'Shell body':op==='draft'?'Draft body':op==='sheet'?'Make sheet metal':op==='flange'?'Add flange':op==='bend'?'Bend sheet':op==='cutout'?'Cut sheet':'Add exact features',d=>{
+      commit(op==='fillet'?'Fillet body':op==='chamfer'?'Chamfer body':op==='shell'?'Shell body':op==='draft'?'Draft body':op==='sheet'?'Make sheet metal':op==='flange'?'Add flange':op==='bend'?'Bend sheet':op==='cutout'?'Cut sheet':op==='extrude'?'Extrude on face':op==='cut'?'Cut into face':'Add exact features',d=>{
         entries.forEach((entry,i)=>{
           if(Object.hasOwn(d.nodes,ids[i]))throw new Error(t('Object identity already exists'));
           appendBodyOperation(d,ids[i],{kind:'exact-feature',featureVersion:1,source:entry.source,...exactSettings(entry.settings)});
@@ -955,12 +957,36 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       });
       return id;
     },
+    /** A sketch on a face of a top-level body, extruded from it or cut into it, in one Undo step (document version 62).
+     * `sketch` is a sketch of the model that lies on a face of `source`, or a new one. */
+    addFaceSketchFeature(entry:{source:string;sketch:string|{profile:SketchProfile;plane:SketchFacePlane;name?:string};settings:ExactFeatureSettings;id?:string;sketchId?:string;display?:ExactFeatureDisplay}):string{
+      const id=entry.id??newId(),sketchId=typeof entry.sketch==='string'?entry.sketch:entry.sketchId??newId();
+      if(!isFaceSketchOperation(entry.settings.operation))throw new Error(t('Extrude or cut a sketch on a face.'));
+      commit(entry.settings.operation==='cut'?'Cut into face':'Extrude on face',d=>{
+        if(Object.hasOwn(d.nodes,id))throw new Error(t('Object identity already exists'));
+        if(typeof entry.sketch!=='string'){
+          if(d.sketches?.[sketchId])throw new Error(t('Object identity already exists'));
+          upgradeSketchProfile(d,entry.sketch.profile);d.sketches??={};
+          d.sketches[sketchId]={version:1,id:sketchId,name:entry.sketch.name??t('Sketch on face'),plane:checkFacePlane(entry.sketch.plane),profile:structuredClone(entry.sketch.profile)};
+        }
+        appendBodyOperation(d,id,{kind:'exact-feature',featureVersion:1,source:entry.source,...exactSettings({...entry.settings,sketchId})});
+        if(entry.display)attachExactDisplay(d,id,entry.display);
+        return [id];
+      });
+      return id;
+    },
     /** Change an exact feature's settings. Without a new display the old mesh is dropped (stale). */
     /** `above`: features made on it, computed again for the new settings, in the same Undo step. `thickness`: of the plate a sheet is made of. */
-    editExactFeature(id:string,settings:ExactFeatureSettings,display?:ExactFeatureDisplay,above:readonly {id:string;display:ExactFeatureDisplay}[]=[],thickness?:FeatureScalar){
+    editExactFeature(id:string,settings:ExactFeatureSettings,display?:ExactFeatureDisplay,above:readonly {id:string;display:ExactFeatureDisplay}[]=[],thickness?:FeatureScalar,sketch?:SketchPatch){
       commit('Edit exact feature',d=>{
         const node=d.nodes[id];
         if(node?.kind!=='exact-feature')throw new Error(t('Select an exact feature'));
+        // The sketch on a face it extrudes or cuts, in the same step (another face, another shape).
+        if(sketch){
+          if(!node.sketchId)throw new Error(t('Only an extrusion or cut on a face has a sketch'));
+          if(sketch.plane!==undefined&&typeof sketch.plane!=='object')throw new Error(t('Choose another face; the sketch stays on a face.'));
+          editSketch(d,node.sketchId,sketch.plane?{...sketch,plane:checkFacePlane(sketch.plane)}:sketch);
+        }
         guardBodyOperationEdit(d,id,node.kind);
         upgradeModelFeatures(d,exactFeatureVersion(settings));
         const rest:Record<string,unknown>={...node};delete rest.display;for(const key of EXACT_FEATURE_SETTING_KEYS)delete rest[key];
@@ -1147,6 +1173,8 @@ export function createCadSession(initial: CadDocument = createDocument(), option
           if (n.kind === 'boolean') n.inputs = n.inputs.map(copy);
           if(n.kind==='mirror'||n.kind==='split'||n.kind==='pattern'||n.kind==='exact-feature')n.source=copy(n.source);
           if(n.kind==='exact-feature')Object.assign(n,mapExactFeatureIds(n,key=>map.get(key)));
+          // A sketch on a face goes with the feature that uses it, on the copy's face.
+          if(n.kind==='exact-feature'&&n.sketchId&&d.sketches?.[n.sketchId]){const sketch=structuredClone(d.sketches[n.sketchId]);sketch.id=newId();sketch.profile.id=newId();delete sketch.artworkSourceId;delete sketch.artworkProfile;if(typeof sketch.plane==='object')sketch.plane={face:mapFaceNameIds(sketch.plane.face,key=>map.get(key))};d.sketches[sketch.id]=sketch;n.sketchId=sketch.id;}
           if(isSketchFeature(n)){let sketchId=copiedSketches.get(n.sketchId);if(!sketchId){sketchId=newId();copiedSketches.set(n.sketchId,sketchId);const sketch=structuredClone(d.sketches![n.sketchId]);sketch.id=sketchId;sketch.profile.id=newId();delete sketch.artworkSourceId;delete sketch.artworkProfile;d.sketches![sketchId]=sketch;}n.sketchId=sketchId;}
           d.nodes[next] = n; return next;
         };

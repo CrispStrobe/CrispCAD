@@ -277,6 +277,25 @@ sheetmetal flat --dxf                              # for cutting: the contour on
 - `remove-feature "Flange"` takes a feature out again. In the editor: *Sheet*, *Flange*, *Bend* and *Flat pattern* in the
   Exact menu and on the selection bar; cut-outs by command.
 
+### Sketches on a face
+
+`face-sketch` (alias `onface`, document version 62) puts a sketch on a flat face and extrudes it outward or cuts it in, as
+one Undo step on the exact kernel. `--face` takes a stable face name (`faces` lists them) or top, bottom, front, back, left,
+right (the outermost flat face that looks that way); the recorded line holds the name. The sketch's 0, 0 is the origin of
+what made the face, dropped onto it (the middle of a box face); see PARAMETRIC-MODEL.md, version 62.
+
+```text
+face-sketch cut 5 Block --face top --rect 10x6 --at 4,3     # a pocket 5 mm deep
+face-sketch cut through --face top --circle 6               # a hole through the body
+face-sketch extrude 3 --face <cut id>:gb --circle 4          # a boss on the pocket's floor
+face-sketch sketch Block --face front --outline "0,0 8,0 4,6" --name Mark   # only the sketch
+face-sketch cut 2 --sketch Mark                             # a sketch of the model, on its face
+face-sketch edit "Cut in Block" --depth 8 | --through | --face back
+face-sketch frame Block --face top                          # where 0, 0 lies and where X, Y and the normal point
+```
+
+A face that is gone after a change is named, with "Choose another face"; `face-sketch edit … --face` chooses one.
+
 ### Custom aliases
 
 Define a shortcut with `alias <name> <command>`, inspect it with `alias <name>`,

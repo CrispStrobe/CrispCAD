@@ -13,7 +13,7 @@ import {toolIcon} from './icons.js';
 import { t } from '@brickwright/cad-core';
 // SPDX-License-Identifier: BSD-3-Clause
 import {createCadSession,evaluateExtrusion,evaluateRevolution,featureValue,maxSketchOutlinePoints,maxSketchRegionLoops,newId,positionRegionLoops,regionEdgeLengthsMatch,sketchBulgeMidpoint,sketchDxfLayerFields,solveRegionEdgeLengths,trimSketchProfile} from '@brickwright/cad-core';
-import type {DxfSegmentWidth,OutlineDragTarget,RegionEdgeMatch,RegionLoopPlacement,SketchLoop,SketchPoint,CadSession,FeatureScalar,SketchPlane,SketchProfile,CadDocument,PlanarSketch} from '@brickwright/cad-core';
+import type {DxfSegmentWidth,OutlineDragTarget,RegionEdgeMatch,RegionLoopPlacement,SketchLoop,SketchPoint,CadSession,FeatureScalar,SketchPlane,SketchFacePlane,SketchPlacement,SketchProfile,CadDocument,PlanarSketch} from '@brickwright/cad-core';
 const element=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
 const scalar=(source:string):FeatureScalar=>source.trim()!==''&&Number.isFinite(Number(source))?Number(source):source.trim();
 /** Definition editor: complete draft + kernel preflight before the real session changes. */
@@ -22,16 +22,19 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
  const dialog=element('dialog');dialog.className='sketch-dialog';dialog.setAttribute('aria-label',t('Sketch and extrusion'));parent.append(dialog);
  let disposed=false,epoch=0,disposeDragPreview:(()=>void)|undefined;
  dialog.addEventListener('close',()=>{epoch++;if(!dialog.open)disposeDragPreview?.();});
- function open(featureId?:string,request?:{sketchId?:string;revolve:boolean;editOnly?:boolean}){
+ /** `face`: a sketch on a flat face (document version 62). The plane is that face; instead of an extrusion the panel
+  * ends with Next, which hands the sketch to `done` (the extrude or cut tool); `sketchId` changes a sketch that is there. */
+ function open(featureId?:string,request?:{sketchId?:string;revolve:boolean;editOnly?:boolean;face?:{plane:SketchFacePlane;label:string;sketchId?:string;done:(sketch:{name:string;profile:SketchProfile})=>void}}){
   disposeDragPreview?.();
   epoch++;let busy=false;const expected=session.state.revision,doc=session.state.document,node=featureId?doc.nodes[featureId]:undefined;
   if(featureId&&node?.kind!=='extrusion'&&node?.kind!=='revolution')throw new Error(t('Select an extrusion feature to edit'));
   const revolving=request?.revolve??(node?.kind==='revolution');
   const editingSketch=request?.editOnly?request.sketchId:undefined;
   const linked=request?.editOnly?undefined:request?.sketchId;
-  const sketchId=node?.kind==='extrusion'||node?.kind==='revolution'?node.sketchId:linked??editingSketch;
+  const onFace=request?.face;
+  const sketchId=node?.kind==='extrusion'||node?.kind==='revolution'?node.sketchId:onFace?.sketchId??linked??editingSketch;
   const existing=sketchId?doc.sketches?.[sketchId]:undefined;
-  const title=revolving?(featureId?'Edit sketch & revolution':'Sketch & revolve'):(featureId?'Edit sketch & extrusion':linked?'Extrude sketch':'Sketch');
+  const title=onFace?'Sketch on a face':revolving?(featureId?'Edit sketch & revolution':'Sketch & revolve'):(featureId?'Edit sketch & extrusion':linked?'Extrude sketch':'Sketch');
   dialog.setAttribute('aria-label',t(revolving?'Sketch and revolution':'Sketch and extrusion'));
   dialog.replaceChildren();
   const close=element('button','×');close.setAttribute('aria-label',t('Close sketch'));close.title=t('Close sketch');close.onclick=()=>dialog.close();const header=element('header');header.append(element('h2',t(title)),close);
@@ -69,7 +72,12 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
   };
   header.insertBefore(info,close);
   const kind=choice('Profile',['rectangle','circle','outline','region'],existing?.profile.kind??'rectangle');kind.disabled=!!existing;
-  const plane=choice('Sketch plane',['XY','XZ','YZ'],existing?.plane??'XY');
+  const plane=choice('Sketch plane',['XY','XZ','YZ'],typeof existing?.plane==='string'?existing.plane:'XY');
+  if(onFace){
+   // The plane is the face: named instead of chosen.
+   plane.parentElement!.hidden=true;
+   const where=element('p',t`On the face: ${onFace.label}`);where.className='sketch-face-label';form.insertBefore(where,plane.parentElement);
+  }
   const profile=existing?.profile;
   const width=field('Sketch width (mm)',profile?.kind==='rectangle'?profile.width:40),depth=field('Sketch depth (mm)',profile?.kind==='rectangle'?profile.depth:30),radius=field('Sketch radius (mm)',profile?.kind==='circle'?profile.radius:10);
   const center=field('Circle center X, Y (mm)',profile?.kind==='circle'&&profile.center?profile.center.join(', '):'0, 0');
@@ -158,7 +166,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
   if(linked)for(const input of form.querySelectorAll<HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement>('input, select, textarea'))input.disabled=true;
   const length=field('Extrusion distance (mm)',node?.kind==='extrusion'?node.distance:10);
   const symmetric=element('input');symmetric.type='checkbox';symmetric.checked=node?.kind==='extrusion'?node.symmetric:false;symmetric.setAttribute('aria-label',t('Symmetric extrusion'));const check=element('label',t('Symmetric extrusion'));check.className='sketch-toggle';check.prepend(symmetric);form.append(check);
-  length.parentElement!.hidden=check.hidden=revolving;
+  length.parentElement!.hidden=check.hidden=revolving||!!onFace;
   const sweep=field('Sweep angle (deg)',node?.kind==='revolution'?node.angle:360);
   const automatic=element('input');automatic.type='checkbox';automatic.checked=node?.kind!=='revolution'||node.axisOffset===undefined;
   const axisToggle=element('label',t('Use left edge of profile'));axisToggle.className='sketch-toggle';axisToggle.prepend(automatic);form.append(axisToggle);
@@ -256,7 +264,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
     }
    }
    return {
-   sketch:{name:name.value.trim(),plane:plane.value as SketchPlane,profile:retained},
+   sketch:{name:name.value.trim(),plane:(onFace?onFace.plane:plane.value as SketchPlane) as SketchPlacement,profile:retained},
    extrusion:{distance:scalar(length.value),symmetric:symmetric.checked},
    revolution:{angle:scalar(sweep.value),axisOffset:automatic.checked?undefined:scalar(axis.value)}
    };
@@ -281,12 +289,15 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
   }
   function previewShape({sketch,extrusion,revolution}:ReturnType<typeof readForm>){
    const id='sketch-preview',common={featureVersion:1 as const,id,sketchId:id};
-   const previewDoc:CadDocument={...doc,sketches:{[id]:{version:1,id,...sketch}}};
+   // On a face the shape is checked in its own coordinates; the face places it.
+   const previewDoc:CadDocument={...doc,sketches:{[id]:{version:1,id,...sketch,plane:typeof sketch.plane==='object'?'XY':sketch.plane}}};
    if(revolving){
     const shape=evaluateRevolution({kind:'revolution',...common,...revolution},previewDoc);
     return {...shape,distance:0,start:0};
    }
-   return {...evaluateExtrusion({kind:'extrusion',...common,...extrusion},previewDoc),angle:undefined,axisOffset:undefined};
+   const extruded={...evaluateExtrusion({kind:'extrusion',...common,...extrusion},previewDoc),angle:undefined,axisOffset:undefined};
+   // On a face the depth is chosen next, with the arrow: the preview shows the sketch flat.
+   return onFace?{...extruded,distance:0,start:0}:extruded;
   }
   type ConstrainedDrag = {marker:SVGCircleElement; revision:number; loopId?:string; point?:SketchPoint; update:(point:SketchPoint)=>void};
   type OutlineEdit = {field:HTMLTextAreaElement; original:string; loop:number; index:number; points:SketchPoint[]; bulges?:number[]; dxfWidths?:DxfSegmentWidth[]; targets:SketchSnap[]};
@@ -486,7 +497,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
      node.setAttribute('visibility','hidden');node.setAttribute('pointer-events','none');svg.append(node);
     }
     preview.prepend(svg);
-    preview.append(element('output',shape.angle!==undefined?t`${w.toLocaleString()} × ${h.toLocaleString()} mm · ${shape.angle.toLocaleString()}° sweep`:t`${w.toLocaleString()} × ${h.toLocaleString()} mm · ${shape.distance.toLocaleString()} mm extrusion`));status.textContent='';valid=true;
+    preview.append(element('output',shape.angle!==undefined?t`${w.toLocaleString()} × ${h.toLocaleString()} mm · ${shape.angle.toLocaleString()}° sweep`:onFace?t`${w.toLocaleString()} × ${h.toLocaleString()} mm`:t`${w.toLocaleString()} × ${h.toLocaleString()} mm · ${shape.distance.toLocaleString()} mm extrusion`));status.textContent='';valid=true;
    }catch(error){status.textContent=error instanceof Error&&'diagnostic' in error?(error as import('@brickwright/cad-core').FeatureEvaluationError).diagnostic.message:error instanceof Error?error.message:String(error);}apply.disabled=busy||!valid||!!drag||constraintPending();
   }
   function startConstrainedPreview(svg:SVGSVGElement,index:number,loopId:string|undefined,revision:number){
@@ -832,7 +843,16 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
     }
    };
   }
-  const apply=element('button',t(featureId?'Apply sketch changes':revolving?'Create revolution':'Create extrusion'));apply.className='primary';
+  const apply=element('button',t(onFace?(onFace.sketchId?'Apply sketch changes':'Next: extrude or cut'):featureId?'Apply sketch changes':revolving?'Create revolution':'Create extrusion'));apply.className='primary';
+  if(onFace)apply.onclick=()=>{
+   if(busy||drag||constraintPending()){status.textContent=t('Wait until the current drag or solve finishes, then apply again.');return;}
+   try{
+    if(session.state.revision!==expected)throw new Error(t('The model changed. Close and reopen this dialog before applying.'));
+    const snapshot=readForm(true);previewShape(snapshot);
+    dialog.close();onFace.done({name:snapshot.sketch.name||t('Sketch on face'),profile:snapshot.sketch.profile});
+   }catch(error){status.textContent=error instanceof Error&&'diagnostic' in error?(error as import('@brickwright/cad-core').FeatureEvaluationError).diagnostic.message:error instanceof Error?error.message:String(error);}
+  };
+  else
   apply.onclick=async()=>{if(busy||drag||constraintPending()){status.textContent=t('Wait until the current drag or solve finishes, then apply again.');return;}const ticket=epoch;busy=true;apply.disabled=true;try{
    const snapshot=readForm(true);
    if(session.state.revision!==expected)throw new Error(t('The model changed. Close and reopen this dialog before applying.'));
@@ -891,7 +911,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
    form.append(importPanel);
   }
   const footer=element('footer');footer.append(status);
-  if(!linked&&!featureId&&!revolving){
+  if(!linked&&!featureId&&!revolving&&!onFace?.sketchId){
    const save=element('button',t('Save sketch'));save.type='button';
    save.onclick=()=>{
     if(busy||drag||constraintPending())return;
@@ -932,5 +952,5 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
   dialog.append(header,infoPanel,body,footer);draw();dialog.showModal();
  }
  dialog.addEventListener('keydown',e=>e.stopPropagation());
- return {open,openSavedSketch(sketchId:string){open(undefined,{sketchId,revolve:false,editOnly:true});},openRevolution(sketchId?:string){open(undefined,{sketchId,revolve:true});},openExtrusion(sketchId:string){open(undefined,{sketchId,revolve:false});},dispose(){disposed=true;disposeDragPreview?.();dialog.close();dialog.remove();}};
+ return {open,openOnFace(face:NonNullable<NonNullable<Parameters<typeof open>[1]>['face']>){open(undefined,{revolve:false,face});},openSavedSketch(sketchId:string){open(undefined,{sketchId,revolve:false,editOnly:true});},openRevolution(sketchId?:string){open(undefined,{sketchId,revolve:true});},openExtrusion(sketchId:string){open(undefined,{sketchId,revolve:false});},dispose(){disposed=true;disposeDragPreview?.();dialog.close();dialog.remove();}};
 }

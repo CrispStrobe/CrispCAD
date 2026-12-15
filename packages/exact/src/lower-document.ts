@@ -17,6 +17,7 @@ import {displayTessellation as displayTessellationOf,meshVolume} from './display
 import {checkExactFeatureCost} from './feature-cost.js';
 import {createBrepCache} from './step-import.js';
 import {applySheetMetal,keepSheetPart,moveSheetPart} from './sheet-metal.js';
+import {applyFaceSketch} from './face-sketch.js';
 import type {BrepCache} from './step-import.js';
 import type {ExactLimits} from './limits.js';
 import {checkedKernel,loweringChecks} from './cross-check.js';
@@ -313,10 +314,16 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     // Edge references need face names on the source (only then are faces named: documents
     // without them lower exactly as before).
     const feature=evaluateExactFeature(node,doc),references=isEdgeReferences(feature.edges)?feature.edges.references:undefined;
-    const source=lowerNode(k,doc,node.source,bodyId,cache,limits,named||!!references||!!feature.sheet||exactFeatureFaceNames(feature).length>0,breps,notes,checks);
+    const source=lowerNode(k,doc,node.source,bodyId,cache,limits,named||!!references||!!feature.sheet||!!feature.sketchId||exactFeatureFaceNames(feature).length>0,breps,notes,checks);
     checks?.body(doc,node.source,source);
     if(feature.sheet){
      solid=applySheetMetal(k,doc,source,id,feature.sheet,{edges:()=>resolveFeatureEdges(k,doc,source,references!),faces:choices=>featureFaces(k,doc,source,choices),profile:sketch=>sketchProfile(k,sketch,doc)});
+     checks?.feature(doc,node,feature,source,solid,()=>displayTessellationOf(k,solid,node.name));
+     break;
+    }
+    if(feature.sketchId){
+     // A sketch on a face of the source, extruded from it or cut into it (face-sketch.ts); its new faces are named.
+     solid=applyFaceSketch(k,doc,node,source,feature,sketch=>sketchProfile(k,sketch,doc));
      checks?.feature(doc,node,feature,source,solid,()=>displayTessellationOf(k,solid,node.name));
      break;
     }
