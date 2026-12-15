@@ -1,0 +1,217 @@
+{
+ "slicer": {
+  "name": "Bambu Studio",
+  "version": "02.09.01.70",
+  "command": "/Applications/BambuStudio.app/Contents/MacOS/BambuStudio --datadir <scratch>/bambu-data --slice 0 --arrange 1 --load-settings \"profiles/machine.json;profiles/process.json\" --load-filaments \"profiles/filament.json\" --outputdir <scratch>/out/<part> <scratch>/parts/<part>.stl",
+  "profiles": "Bambu Lab A1 0.4 nozzle; 0.20mm Standard @BBL A1 (enable_support 0); Bambu PLA Basic @BBL A1 — inherits chains flattened by gen.mjs into profiles/*.json",
+  "notes": [
+   "Header \"total filament length/weight\" = model extrusion + a constant 31.6 mm (~0.096 g) of the A1 start sequence; modelOnly* is the net E after MACHINE_START_GCODE_END converted at 1.75 mm, 1.26 g/cm3.",
+   "timeS = \"model printing time\"; totalTimeS adds ~19 s. Times are the slicer's own prediction, not a measured print.",
+   "Header \"volume [cm^3]\" is mislabelled (value is mm3); not used."
+  ]
+ },
+ "settings": {
+  "wall_loops": "2",
+  "top_shell_layers": "5",
+  "bottom_shell_layers": "3",
+  "top_shell_thickness": "1",
+  "bottom_shell_thickness": "0",
+  "sparse_infill_density": "15%",
+  "sparse_infill_pattern": "grid",
+  "layer_height": "0.2",
+  "initial_layer_print_height": "0.2",
+  "line_width": "0.42",
+  "outer_wall_line_width": "0.42",
+  "inner_wall_line_width": "0.45",
+  "sparse_infill_line_width": "0.45",
+  "internal_solid_infill_line_width": "0.42",
+  "top_surface_line_width": "0.42",
+  "initial_layer_line_width": "0.5",
+  "outer_wall_speed": "200",
+  "inner_wall_speed": "300",
+  "sparse_infill_speed": "270",
+  "internal_solid_infill_speed": "250",
+  "top_surface_speed": "200",
+  "travel_speed": "700",
+  "initial_layer_speed": "50",
+  "initial_layer_infill_speed": "105",
+  "bridge_speed": "50",
+  "gap_infill_speed": "250",
+  "filament_density": "1.26",
+  "filament_diameter": "1.75",
+  "filament_max_volumetric_speed": "21",
+  "enable_support": "0",
+  "default_acceleration": "6000",
+  "outer_wall_acceleration": "5000",
+  "travel_acceleration": "10000",
+  "top_surface_acceleration": "2000",
+  "initial_layer_acceleration": "500",
+  "filament_flow_ratio": "0.98",
+  "printer_model": "Bambu Lab A1",
+  "filament_settings_id": "\"Bambu PLA Basic @BBL A1\"",
+  "print_settings_id": "0.20mm Standard @BBL A1"
+ },
+ "note": "Bambu Studio command line, read-only (a scratch --datadir); model-only = net extrusion after the start G-code; timeS = the slicer's model printing time prediction, not a measured print.",
+ "parts": [
+  {
+   "name": "cube20",
+   "file": "cube20.stl",
+   "volumeMm3": 8000,
+   "areaMm2": 2400,
+   "heightMm": 20,
+   "slicer": {
+    "weightG": 3.75,
+    "modelOnlyWeightG": 3.653,
+    "lengthMm": 1236.82,
+    "modelOnlyLengthMm": 1205.22,
+    "timeS": 719,
+    "totalTimeS": 738,
+    "layers": 100
+   }
+  },
+  {
+   "name": "cube40",
+   "file": "cube40.stl",
+   "volumeMm3": 64000,
+   "areaMm2": 9600,
+   "heightMm": 40,
+   "slicer": {
+    "weightG": 20.42,
+    "modelOnlyWeightG": 20.322,
+    "lengthMm": 6737.12,
+    "modelOnlyLengthMm": 6705.52,
+    "timeS": 1701,
+    "totalTimeS": 1720,
+    "layers": 200
+   }
+  },
+  {
+   "name": "cylinder30x10",
+   "file": "cylinder30x10.stl",
+   "volumeMm3": 7057.23,
+   "areaMm2": 2353.55,
+   "heightMm": 10,
+   "slicer": {
+    "weightG": 3.45,
+    "modelOnlyWeightG": 3.352,
+    "lengthMm": 1137.56,
+    "modelOnlyLengthMm": 1105.96,
+    "timeS": 443,
+    "totalTimeS": 462,
+    "layers": 50
+   }
+  },
+  {
+   "name": "plate80x60x3",
+   "file": "plate80x60x3.stl",
+   "volumeMm3": 14400,
+   "areaMm2": 10440,
+   "heightMm": 3,
+   "slicer": {
+    "weightG": 11.67,
+    "modelOnlyWeightG": 11.57,
+    "lengthMm": 3849.1,
+    "modelOnlyLengthMm": 3817.5,
+    "timeS": 888,
+    "totalTimeS": 908,
+    "layers": 15
+   }
+  },
+  {
+   "name": "tower15x80",
+   "file": "tower15x80.stl",
+   "volumeMm3": 18000,
+   "areaMm2": 5250,
+   "heightMm": 80,
+   "slicer": {
+    "weightG": 8.35,
+    "modelOnlyWeightG": 8.254,
+    "lengthMm": 2754.97,
+    "modelOnlyLengthMm": 2723.37,
+    "timeS": 2591,
+    "totalTimeS": 2610,
+    "layers": 400
+   }
+  },
+  {
+   "name": "openbox60x40x30",
+   "file": "openbox60x40x30.stl",
+   "volumeMm3": 15552,
+   "areaMm2": 15952,
+   "heightMm": 30,
+   "slicer": {
+    "weightG": 18.31,
+    "modelOnlyWeightG": 18.215,
+    "lengthMm": 6041.7,
+    "modelOnlyLengthMm": 6010.1,
+    "timeS": 1486,
+    "totalTimeS": 1506,
+    "layers": 150
+   }
+  },
+  {
+   "name": "sphere40",
+   "file": "sphere40.stl",
+   "volumeMm3": 33271.77,
+   "areaMm2": 5008.63,
+   "heightMm": 40,
+   "slicer": {
+    "weightG": 11.39,
+    "modelOnlyWeightG": 11.298,
+    "lengthMm": 3759.46,
+    "modelOnlyLengthMm": 3727.86,
+    "timeS": 1480,
+    "totalTimeS": 1499,
+    "layers": 200
+   }
+  },
+  {
+   "name": "lbracket",
+   "file": "lbracket.stl",
+   "volumeMm3": 11250,
+   "areaMm2": 5550,
+   "heightMm": 30,
+   "slicer": {
+    "weightG": 6.96,
+    "modelOnlyWeightG": 6.861,
+    "lengthMm": 2295.58,
+    "modelOnlyLengthMm": 2263.98,
+    "timeS": 1234,
+    "totalTimeS": 1253,
+    "layers": 150
+   }
+  },
+  {
+   "name": "tube30x24x40",
+   "file": "tube30x24x40.stl",
+   "volumeMm3": 10162.42,
+   "areaMm2": 7291.24,
+   "heightMm": 40,
+   "slicer": {
+    "weightG": 8.62,
+    "modelOnlyWeightG": 8.526,
+    "lengthMm": 2844.78,
+    "modelOnlyLengthMm": 2813.18,
+    "timeS": 1461,
+    "totalTimeS": 1480,
+    "layers": 200
+   }
+  },
+  {
+   "name": "washer50x20x4",
+   "file": "washer50x20x4.stl",
+   "volumeMm3": 6586.75,
+   "areaMm2": 4172.67,
+   "heightMm": 4,
+   "slicer": {
+    "weightG": 4.78,
+    "modelOnlyWeightG": 4.688,
+    "lengthMm": 1578.53,
+    "modelOnlyLengthMm": 1546.93,
+    "timeS": 477,
+    "totalTimeS": 496,
+    "layers": 20
+   }
+  }
+ ]
+}

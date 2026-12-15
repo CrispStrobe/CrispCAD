@@ -47,6 +47,7 @@ import {REPAIR_USAGE,parseRepairCommand,runRepairCommand} from './mesh-repair.js
 import type {MeshRepairHost} from './mesh-repair.js';
 import {parseFitBedCommand,parseLayFlatCommand,runFitBedCommand,runLayFlatCommand} from './print-prep.js';
 import type {PrintHost} from './print-prep.js';
+import {ESTIMATE_USAGE,formatPrintEstimate,parseEstimateCommand,runEstimateCommand} from './print-estimate.js';
 import {formatFaceListing,listFaces,parseFacesCommand} from './face-listing.js';
 import type {EditCommandName,EditHost} from './edit-commands.js';
 import type {DrawingGdtHost} from './drawing-gdt-commands.js';
@@ -144,6 +145,7 @@ const drafting:readonly Draft[]=[
  {name:'repair',aliases:['mend'],description:'Repair mesh bodies (STL, OBJ, PLY, 3MF): join corners a hair apart, remove triangles without area and doubled ones, split T-junctions, turn triangles and shells to face the right way, close openings and merge overlapping shells; lists every change, refuses what it cannot fix safely, one Undo step',usage:REPAIR_USAGE,category:'feature',editsModel:true,arguments:[arg('targets','bodies',{optional:true,repeated:true})],headless:true},
  {name:'lay-flat',aliases:['face-down'],description:'Put a face of a body on the bed: turn the body about its middle so that the given direction (out of that face) points down, then drop it onto the bed; reports how much lies on the bed. One Undo step',usage:'lay-flat ["name"|id] <x|-x|y|-y|z|-z|X,Y,Z>',category:'transform',editsModel:true,arguments:[arg('targets','bodies',{optional:true}),arg('direction','keyword')],headless:true},
  {name:'fit-bed',aliases:['split-to-fit'],description:'Split a body that is too large for the bed into pieces that fit, with holes for alignment pins at every joint (at least two per pair of pieces) and the pins as bodies to print; one Undo step',usage:'fit-bed ["name"|id] [bed X,Y,Z] [pin <diameter>] [pin-length <mm>] [clearance <mm>] [wall <mm>] [no-pins]',category:'feature',editsModel:true,arguments:[arg('targets','bodies',{optional:true})],headless:true},
+ {name:'estimate',aliases:['filament','print-time'],description:'Filament weight, length and print time as a slicer would print the bodies: walls, top and bottom skins and infill instead of solid bodies, with the range of the error measured against a slicer; time is far less certain than weight; read-only',usage:ESTIMATE_USAGE,category:'analysis',editsModel:false,arguments:[arg('targets','bodies',{optional:true,repeated:true})],headless:true},
  {name:'materials',aliases:['mass'],description:'Report the material, colour, volume and mass of each body, per material and per colour, and fused or overlapping materials; read-only',usage:'materials [all|"name"|id ...] [--exact]',category:'analysis',editsModel:false,arguments:[arg('targets','bodies',{optional:true,repeated:true})],headless:true},
  {name:'blends',aliases:[],description:'Inspect the fillets, rounds, chamfers and freeform blends of bodies on their exact B-rep, with their radii and tangency; read-only',usage:'blends [all|"name"|id ...]',category:'analysis',editsModel:false,arguments:[arg('targets','bodies',{optional:true,repeated:true})],headless:true,kernel:'exact'},
  {name:'evidence',aliases:[],description:'STEP evidence: exact measures and a topology summary of a STEP file, or of the model\'s bodies written as STEP and read back; read-only',usage:'evidence step [all|"name"|id ...] | evidence step --file <file.step>',category:'analysis',editsModel:false,arguments:[arg('format','keyword',{values:['step']}),arg('targets','bodies',{optional:true,repeated:true})],headless:true,kernel:'exact'},
@@ -195,6 +197,7 @@ const palette:readonly PaletteDraft[]=[
  {command:'fasten',label:'Fasten holes',alias:'screw bolt nut washer insert fastener'},
  {command:'split-body',label:'Split body',alias:'cut plane halves section separate',requires:'canWrapBody'},
  {command:'edit-split',label:'Edit split',requires:'canEditSplit'},
+ {command:'print-estimate',label:'Filament and time',alias:'filament weight grams print time duration slicer estimate infill walls',requires:'hasBodies'},
  {command:'lay-flat',label:'Put a face on the bed',alias:'lay flat orient bottom print bed rotate',requires:'hasSelection'},
  {command:'fit-bed',label:'Split to fit the bed',alias:'too large print bed pieces pins dowels cut',requires:'hasSelection'},
  {command:'repair-mesh',label:'Repair mesh',alias:'STL fix close holes flipped normals non-manifold watertight heal mend',requires:'hasSelection'},
@@ -264,7 +267,7 @@ const palette:readonly PaletteDraft[]=[
  {command:'export',label:'Export geometry',alias:'STL 3MF',requires:'canExport'}
 ];
 const bridgeAliases:Record<string,readonly string[]>={undo:['u'],redo:['re'],delete:['erase','del'],duplicate:['dup'],fit:['zoom'],union:['join']};
-const bridgeCategory:Record<string,CommandCategory>={mirror:'feature',pattern:'feature',revolve:'feature',manufacturing:'analysis',interference:'analysis','measure-mesh':'analysis','section-probe':'analysis','parameter-sweep':'analysis','revision-diff':'analysis','surface-blends':'analysis','step-evidence':'analysis','split-body':'feature','edit-split':'feature','repair-mesh':'feature','lay-flat':'transform','fit-bed':'feature',undo:'history',redo:'history',copy:'edit',cut:'edit',paste:'edit',duplicate:'edit',delete:'edit',drop:'transform',union:'boolean',subtract:'boolean',intersect:'boolean','select-all':'selection',deselect:'selection',fit:'view',home:'view',top:'view',front:'view',right:'view',back:'view',left:'view',bottom:'view',projection:'view',workplane:'view'};
+const bridgeCategory:Record<string,CommandCategory>={mirror:'feature',pattern:'feature',revolve:'feature',manufacturing:'analysis',interference:'analysis','measure-mesh':'analysis','section-probe':'analysis','parameter-sweep':'analysis','revision-diff':'analysis','surface-blends':'analysis','step-evidence':'analysis','split-body':'feature','edit-split':'feature','repair-mesh':'feature','lay-flat':'transform','fit-bed':'feature','print-estimate':'analysis',undo:'history',redo:'history',copy:'edit',cut:'edit',paste:'edit',duplicate:'edit',delete:'edit',drop:'transform',union:'boolean',subtract:'boolean',intersect:'boolean','select-all':'selection',deselect:'selection',fit:'view',home:'view',top:'view',front:'view',right:'view',back:'view',left:'view',bottom:'view',projection:'view',workplane:'view'};
 /** Bridged commands that also run headlessly (below, or as edit commands with arguments). */
 const headlessBridge=new Set(['undo','redo','duplicate','delete','union','subtract','intersect','select-all','deselect','drop','mirror','pattern','revolve']);
 const bridgeEdits=new Set(['undo','redo','cut','paste','duplicate','delete','drop','union','subtract','intersect','mirror','pattern','revolve']);
@@ -624,6 +627,10 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
    const report=await options.manufacturing.check(session.state.document,{bodies:parsed.bodies,settings:parsed.settings},options.signal);
    return {command:spec.name,invocation:parsed.invocation,output:formatManufacturingReport(report),edited:false};
   }
+  if(spec.name==='estimate'){
+   const parsed=parseEstimateCommand(session,tail);
+   return {command:spec.name,invocation:parsed.invocation,output:formatPrintEstimate(await runEstimateCommand(session,options.print,parsed,options.signal)),edited:false};
+  }
   if(spec.name==='lay-flat'||spec.name==='fit-bed'){
    const before=session.state.revision,record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;
    const parsed=spec.name==='lay-flat'?parseLayFlatCommand(session,tail):parseFitBedCommand(session,tail);
@@ -695,7 +702,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
   if(spec.name==='check')throw new Error(t('check runs the manufacturing check; run it in a host that provides it.'));
   if(spec.name==='materials')throw new Error(t('materials measures the evaluated bodies; run it in a host that provides it.'));
   if(spec.name==='repair')throw new Error(t('repair works beside the mesh kernel; run it with runAsync.'));
-  if(spec.name==='lay-flat'||spec.name==='fit-bed')throw new Error(t`${spec.name} needs evaluated geometry; run it with runAsync.`);
+  if(spec.name==='lay-flat'||spec.name==='fit-bed'||spec.name==='estimate')throw new Error(t`${spec.name} needs evaluated geometry; run it with runAsync.`);
   if(spec.name==='section')throw new Error(t('section cuts the evaluated bodies; run it in a host that provides it.'));
   if(spec.name==='sweep'||spec.name==='diff')throw new Error(t`${spec.name} reads the model asynchronously; run it with runAsync.`);
   if(spec.name==='require'){const command=parseRequireCommand(session,tail);return {command:spec.name,invocation:command.invocation,output:command.edits&&options.journal?options.journal.withInvocation(command.invocation,()=>command.runNow(session)):command.runNow(session),edited:command.edits};}

@@ -559,6 +559,30 @@ and measured on the owner's printer; nothing ships on looks alone.
 **P38. Filament and time estimate (S, with P29).**
 Walls and infill instead of solid bodies in `filamentM` (`packages/core/src/materials.ts`). **Done when** it was compared with the slicer for ten parts
 and shows a range with the measured error. Time is far less certain than weight: say so.
+**Done 2026-12-15** (`packages/core/src/print-estimate.ts`): `estimate [bodies] [walls n] [infill %] [layer mm] [top n] [bottom n]
+[density g/cm³]` (MCP `cad_print_estimate`, CLI `run … estimate`), panel *Filament and time…* (Drawings and checks). Each body is cut
+into layers; walls along the outline, solid top and bottom skins where the layers above or below differ, infill at its density. Time:
+the paths at effective speeds, at least 6 s per layer (the filament's cooling slow-down), plus a start. Compared with Bambu Studio
+02.09.01.70 through its command line (read-only: a scratch `--datadir`, flattened copies of its A1 profiles; A1 0.4 nozzle, 0.20 mm
+Standard, PLA Basic, supports off), net extrusion without the start sequence, the slicer's predicted time (not a real print):
+
+| Part | Solid (g) | Estimate (g) | Slicer (g) | Weight error | Estimate (min) | Slicer (min) |
+|---|---|---|---|---|---|---|
+| cube 20 | 10.1 | 3.58 | 3.65 | −1.9 % | 12 | 12 |
+| cube 40 | 80.6 | 20.63 | 20.32 | +1.5 % | 29 | 28 |
+| cylinder Ø30 × 10 | 8.9 | 3.29 | 3.35 | −1.9 % | 8 | 7 |
+| plate 80 × 60 × 3 | 18.1 | 11.32 | 11.57 | −2.2 % | 15 | 15 |
+| tower 15 × 15 × 80 | 22.7 | 8.22 | 8.25 | −0.4 % | 42 | 43 |
+| open box 60 × 40 × 30 | 19.6 | 17.09 | 18.22 | −6.2 % | 25 | 25 |
+| sphere Ø40 | 41.9 | 12.09 | 11.30 | +7.0 % | 22 | 25 |
+| L-bracket | 14.2 | 6.94 | 6.86 | +1.2 % | 20 | 21 |
+| tube Ø30/24 × 40 | 12.8 | 8.49 | 8.53 | −0.4 % | 22 | 24 |
+| washer Ø50/20 × 4 | 8.3 | 4.56 | 4.69 | −2.6 % | 8 | 8 |
+
+Weight has no fitted constant: −6.2 % to +7.0 % is its measured error and the range shown. The four time constants were fitted to
+these parts; leaving each part out once gives −11 % to +38 %, which is the range shown (in-sample −10 % to +9 %). The solid volume
+(what `materials` reports) is 1.5 to 4 times the printed weight. Open: weighed and timed on the owner's A1; other printers, nozzles and
+settings are uncalibrated; supports, brims and purge are not counted; `materials` still reports solid filament.
 
 **P39. The remaining modelling windows move onto the tool base (M, one tool at a time).**
 Mirror, pattern, split and holes still open a window over the model (rule 2 of UX-MODELLING-TOOLS.md). Holes first: tap a face, pull the

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import {parseLdrawCommand,runLdrawCommand,parseRepairCommand,runRepairCommand,parseLayFlatCommand,runLayFlatCommand,parseFitBedCommand,runFitBedCommand} from '@brickwright/cad-core';
+import {parseLdrawCommand,runLdrawCommand,parseRepairCommand,runRepairCommand,parseLayFlatCommand,runLayFlatCommand,parseFitBedCommand,runFitBedCommand,parseEstimateCommand,runEstimateCommand,formatPrintEstimate} from '@brickwright/cad-core';
 import type {MeshRepairHost,PrintHost} from '@brickwright/cad-core';
 import type {LdrawHost} from '@brickwright/cad-core';
 import {parseScriptNumberCommand,runScriptNumberCommand,parseFaceSketchCommand,runFaceSketchCommand,parseRemoveFeature,removeExactFeatureWithKernel,runParameterSweepCommand,runRevisionDiffCommand,ASSEMBLY_COMMANDS,DRAWING_GDT_COMMANDS,parseAssemblyCommand,parseDrawingGdtCommand,commandHelp,commandRegistry,commandScriptLines,runCommandScript,createCommandJournal,EXACT_FEATURE_COMMANDS,findCommandSpec,formatExactResult,interactiveCommandNames,listModel,parseUpgradeLofts,parseExactCommand,parseExactFeatureCommand,parseImportCommand,parseRecomputeCommand,parseSheetCommand,runSheetCommand,parseSurfaceCommand,runSurfaceCommand,prepareCommand,fastenerTable,parseFastenCommand,parseHoleCommand,parsePartCommand,recomputeExactFeatures,runExactFeatureCommand,runStepImport,runIgesImport,t,formatManufacturingReport,parseManufacturingCommand,parseSplitCommand,parseMaterialsCommand,formatMaterialsReport,parseSurfaceBlendCommand,formatSurfaceBlendReport,parseStepEvidenceCommand,parseSectionProbeCommand,formatSectionProbeReport,EDIT_COMMANDS,parseEditCommand,parseFacesCommand,runFaceListing} from '@brickwright/cad-core';
@@ -245,6 +245,7 @@ export function createTerminalController(session:CadSession,options:TerminalOpti
    if(name==='fasteners'){append('output',fastenerTable(tail));return;}
    if(name==='split'&&!tail.trim()){await options.executeEditorCommand('split-body');return;}
    if(name==='split'){const command=parseSplitCommand(session,tail);append('output',journal.withInvocation(command.invocation,()=>command.run()));return;}
+   if(name==='estimate'){append('output',t('Slicing the bodies into layers…'));append('output',formatPrintEstimate(await runEstimateCommand(session,options.print,parseEstimateCommand(session,tail))));return;}
    if(name==='lay-flat'){append('output',(await runLayFlatCommand(session,options.print,parseLayFlatCommand(session,tail),{record:(line,commit)=>journal.withInvocation(line,commit)})).output);return;}
    if(name==='fit-bed'){append('output',t('Planning the pieces…'));append('output',(await runFitBedCommand(session,options.print,parseFitBedCommand(session,tail),{record:(line,commit)=>journal.withInvocation(line,commit)})).output);return;}
    if(name==='repair'){

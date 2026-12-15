@@ -2,7 +2,7 @@
 // Ready to print in the editor (P29): Put a face down (tap the face that should lie on the bed; the `lay-flat` command) and
 // Split to fit the bed (a panel beside the model: bed size, pins and clearance, the cuts and pin places as a preview; the
 // `fit-bed` command). Both are one Undo step and the same commands as the terminal, MCP and the CLI.
-import {DEFAULT_BED_MM,DEFAULT_PIN_CLEARANCE_MM,DEFAULT_PIN_LENGTH_MM,DEFAULT_PIN_MM,DEFAULT_PIN_WALL_MM,formatFitBedPlan,planFitBed,runFitBedCommand,runLayFlatCommand,t} from '@brickwright/cad-core';
+import {DEFAULT_PRINT_ESTIMATE,formatPrintEstimate,parseEstimateCommand,runEstimateCommand,DEFAULT_BED_MM,DEFAULT_PIN_CLEARANCE_MM,DEFAULT_PIN_LENGTH_MM,DEFAULT_PIN_MM,DEFAULT_PIN_WALL_MM,formatFitBedPlan,planFitBed,runFitBedCommand,runLayFlatCommand,t} from '@brickwright/cad-core';
 import type {CadSession,FitBedPlan,FitBedSettings,PrintHost,Vec3} from '@brickwright/cad-core';
 import type {SimulationPoint} from './simulation-authoring.js';
 import {toolIcon} from './icons.js';
@@ -108,3 +108,41 @@ export function mountFitBedPanel(options:FitBedPanelOptions){
  return {open,close(){close?.();},get active(){return !!close;},dispose(){close?.();}};
 }
 
+export interface EstimatePanelOptions {readonly session:CadSession;readonly main:HTMLElement;readonly canvas:HTMLElement;readonly host:PrintHost;done():void}
+/** Filament and time (P38), beside the model: the settings that matter, weight, length and time per body with their ranges. Read-only. */
+export function mountEstimatePanel(options:EstimatePanelOptions){
+ const {session,main}=options;let close:(()=>void)|undefined;
+ const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text='')=>{const e=document.createElement(tag);e.className=className;e.textContent=text;return e;};
+ const field=(label:string,value:number,min:number,max:number,step:number)=>{const wrap=el('label','',label),input=el('input');input.type='number';input.value=String(value);input.min=String(min);input.max=String(max);input.step=String(step);input.setAttribute('aria-label',label);wrap.append(input);return {wrap,input};};
+ function open(){
+  close?.();
+  const panel=el('aside','tool-panel estimate-panel');panel.setAttribute('role','region');panel.setAttribute('aria-label',t('Filament and time'));
+  const header=el('div','tool-panel-header'),icon=toolIcon('Filament');if(icon)header.append(icon);header.append(el('h2','',t('Filament and time')));
+  const fields=el('div','fit-bed-pins'),d=DEFAULT_PRINT_ESTIMATE;
+  const walls=field(t('Walls'),d.walls,1,10,1),infill=field(t('Infill (%)'),d.infill*100,0,100,5),layer=field(t('Layer height (mm)'),d.layerMm,.04,1,.04),density=field(t('Filament density (g/cm³)'),d.densityGcm3,.5,10,.01);
+  fields.append(walls.wrap,infill.wrap,layer.wrap,density.wrap);
+  const state=el('p','tool-panel-state');state.setAttribute('role','status');state.append(el('span'));
+  const list=el('ul','fit-bed-plan estimate-results'),note=el('p','repair-before'),problem=el('div','tool-panel-problem');problem.setAttribute('role','alert');problem.hidden=true;
+  const footer=el('div','tool-panel-footer'),done=el('button','primary',t('Close'));done.type='button';footer.append(done);
+  panel.append(header,fields,state,list,note,problem,footer);main.append(panel);main.dataset.tool='true';
+  let ended=false,ticket=0;
+  const say=(text:string)=>{state.firstElementChild!.textContent=text;state.hidden=!text;};
+  async function update(){
+   const mine=++ticket;problem.hidden=true;say(t('Slicing the bodies into layers…'));
+   try{
+    const words=['all','walls',walls.input.value,'infill',infill.input.value,'layer',layer.input.value,'density',density.input.value].join(' ');
+    const report=await runEstimateCommand(session,options.host,parseEstimateCommand(session,words));
+    if(ended||mine!==ticket)return;
+    const lines=formatPrintEstimate(report).split('\n');
+    say('');list.replaceChildren(...lines.slice(1,-1).map(line=>el('li','',line.trim())));note.textContent=report.calibration;
+   }catch(error){if(ended||mine!==ticket)return;say('');list.replaceChildren();problem.replaceChildren(el('p','',error instanceof Error?error.message:String(error)));problem.hidden=false;}
+  }
+  for(const f of [walls,infill,layer,density])f.input.addEventListener('change',()=>void update());
+  function end(){if(ended)return;ended=true;close=undefined;unsubscribe();panel.remove();delete main.dataset.tool;options.canvas.focus({preventScroll:true});options.done();}
+  done.onclick=()=>end();
+  panel.onkeydown=event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();end();}else if(event.key==='Enter'&&event.target instanceof HTMLInputElement){event.preventDefault();event.stopPropagation();void update();}else if(!event.ctrlKey&&!event.metaKey)event.stopPropagation();};
+  const unsubscribe=session.subscribe(()=>void update());
+  close=end;void update();done.focus({preventScroll:true});
+ }
+ return {open,close(){close?.();},get active(){return !!close;},dispose(){close?.();}};
+}
