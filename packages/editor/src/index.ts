@@ -14,7 +14,7 @@ import {mountInstructionsPanel} from './instructions-panel.js';
 import type {mountModelLibraryPanel, ModelLibraryOptions, ModelLibraryProject} from './model-library-panel.js';
 export type {ModelLibraryOptions} from './model-library-panel.js';
 import {fineNumberKeys} from './precision.js';
-import { EXACT_FEATURE_SETTING_KEYS,describeFaceName,editExactFeatureWithKernel,faceSketchBody,runParameterSweep,sweepVariant,applySweepValues,diffRevisions,isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDocument as validateExportDocument,FeatureEvaluationError,STALE_EXACT_CODE,staleExactFeatures,isEdgeReferences,isOldEdgeReference,recomputeExactFeatures,runStepImport,runIgesImport,runFreecadImport,MAX_STEP_IMPORT_BYTES,MAX_FREECAD_IMPORT_BYTES } from '@brickwright/cad-core';
+import { runStepFeatureImport,EXACT_FEATURE_SETTING_KEYS,describeFaceName,editExactFeatureWithKernel,faceSketchBody,runParameterSweep,sweepVariant,applySweepValues,diffRevisions,isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDocument as validateExportDocument,FeatureEvaluationError,STALE_EXACT_CODE,staleExactFeatures,isEdgeReferences,isOldEdgeReference,recomputeExactFeatures,runStepImport,runIgesImport,runFreecadImport,MAX_STEP_IMPORT_BYTES,MAX_FREECAD_IMPORT_BYTES } from '@brickwright/cad-core';
 import { describeHole,drawingAssemblyAvailable,isAssemblyDrawingSource,constructionInputs, createCadSession, createDocument, identityTransform, newId, parseDocument, defaultPartPhysics,defaultGenerator,generatorFields,validateDocument,serializeDocument,designGraph,evaluateParameters,compileCode,attributedExport,exportPolicy,isCube,screwTipStyles,screwTipParameters,redesignScrew } from '@brickwright/cad-core';
 import type { MeshRepairHost, PrintHost, CadDocument, CadSession, DrawingInputs, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
 import {configuredDocument,createPlanetaryDocument,explodeOffsets,explodedExactDrawing} from '@brickwright/cad-core';
@@ -1000,12 +1000,56 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     viewport.canvas.focus({preventScroll:true});
   }
   async function afterExactImport(ids:readonly string[]){await whenIdle();session.select([...ids]);viewport.frame(undefined,true);viewport.canvas.focus({preventScroll:true});}
+  // File › Import STEP: after the file is chosen, a dialog offers to recognise features (P36); with that, it
+  // lists what was recognised in each body and leads to the parameters that edit it.
+  const stepDialog=el('dialog','export-dialog printability-dialog step-import-dialog');stepDialog.setAttribute('aria-label',t('Import STEP file'));
+  const stepTitle=el('h2','',t('Import STEP file')),stepFile=el('p','step-import-file');
+  const stepOption=el('label','step-import-option'),stepCheck=el('input');stepCheck.type='checkbox';stepCheck.setAttribute('aria-label',t('Recognise features'));
+  stepOption.append(stepCheck,el('span','',t('Recognise features')));
+  const stepHint=el('p','',t('Holes, pockets, bosses, cut-outs, fillets and chamfers of prismatic parts become editable features with parameters, where the rebuilt part is the same solid as the imported one. Everything else stays the imported shape, named.'));
+  const stepResults=el('ul','step-import-results');stepResults.setAttribute('aria-label',t('Recognised features'));stepResults.hidden=true;
+  const stepActions=el('footer');
+  let stepChoice:((features:boolean|undefined)=>void)|undefined;
+  const stepCancel=button('Cancel',()=>{const done=stepChoice;stepChoice=undefined;stepDialog.close();done?.(undefined);},stepActions);
+  const stepParameters=button('Parameters…',()=>{stepDialog.close();void executeCommand('parameters');},stepActions);stepParameters.hidden=true;
+  const stepRun=button('Import',()=>{const done=stepChoice;stepChoice=undefined;done?.(stepCheck.checked);},stepActions,'primary');
+  stepDialog.append(stepTitle,stepFile,stepOption,stepHint,stepResults,stepActions);
+  stepDialog.addEventListener('cancel',()=>{const done=stepChoice;stepChoice=undefined;done?.(undefined);});
+  stepDialog.addEventListener('keydown',event=>event.stopPropagation());shell.append(stepDialog);
+  const relabel=(b:HTMLButtonElement,label:string)=>{const text=t(label);b.querySelector('span:last-child')!.textContent=text;b.title=text;b.setAttribute('aria-label',text);};
+  function chooseStepImport(name:string):Promise<boolean|undefined>{
+    stepFile.textContent=name;stepOption.hidden=stepHint.hidden=false;stepResults.hidden=true;stepResults.replaceChildren();
+    stepRun.hidden=false;stepRun.disabled=false;stepParameters.hidden=true;relabel(stepCancel,'Cancel');
+    stepDialog.showModal();stepRun.focus();
+    return new Promise(resolve=>{stepChoice=resolve;});
+  }
   async function importExactStep(){
     const file=await pickExactStep();if(!file)return;
+    const features=await chooseStepImport(file.name);
+    if(features===undefined)return;
     message.textContent=t('Reading the STEP file on the exact kernel…');
-    const done=await runStepImport(session,exactEdits,file);
-    message.textContent=done.output.split('\n')[0];
-    await afterExactImport(done.ids);
+    if(!features){
+      stepDialog.close();
+      const done=await runStepImport(session,exactEdits,file);
+      message.textContent=done.output.split('\n')[0];
+      await afterExactImport(done.ids);
+      return;
+    }
+    stepRun.disabled=true;stepFile.textContent=t`Recognising features in ${file.name}…`;
+    try{
+      const done=await runStepFeatureImport(session,exactEdits,file);
+      message.textContent=done.output.split('\n')[0];
+      // What was recognised, body by body: each line as the report has it.
+      stepFile.textContent=done.output.split('\n')[0];
+      stepOption.hidden=stepHint.hidden=true;stepRun.hidden=true;
+      for(const line of done.output.split('\n').slice(1)){
+        if(/^Exact kernel|^Exakter Kern/.test(line))continue;
+        const item=el('li',line.startsWith('  ')?'step-import-feature':'step-import-body',line.trim());stepResults.append(item);
+      }
+      stepResults.hidden=false;stepParameters.hidden=!done.features.some(f=>f.parameters.length);
+      relabel(stepCancel,'Close');
+      await afterExactImport(done.ids);
+    }catch(error){stepDialog.close();throw error;}
   }
   async function exportStep(){if(exportButton.disabled)throw new Error(t('Build a solid before exporting'));showExport();exportFormat.value='step';exportFormat.dispatchEvent(new Event('change'));}
   const exportDialog=el('dialog','export-dialog');exportDialog.setAttribute('aria-label',t('Export model'));exportDialog.append(el('h2','',t('Export model')));

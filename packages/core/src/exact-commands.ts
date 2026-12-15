@@ -37,7 +37,7 @@ import {t} from './i18n.js';
 import type {MateBodyFaces} from './mates.js';
 import {formatMateFaces} from './mates.js';
 
-export type ExactOperation='export-step'|'measure'|'feature-display'|'edges'|'edge-names'|'import-step'|'import-freecad'|'drawing'|'section'|'step-evidence'|'faces'|'flat-pattern';
+export type ExactOperation='export-step'|'measure'|'feature-display'|'edges'|'edge-names'|'import-step'|'import-step-features'|'import-freecad'|'drawing'|'section'|'step-evidence'|'faces'|'flat-pattern';
 export interface ExactCommandRequest {
  readonly operation:ExactOperation;
  /** Snapshot taken when the command ran. */
@@ -65,6 +65,28 @@ export interface FreecadStepOutcome {
   * later step took FreeCAD's whole shape. */
  readonly outcome:'replayed'|'tool'|'change'|'stored'|'superseded';readonly reason?:string;
  /** Relative volume, largest box difference (mm) and volume of the difference both ways (mm³). */
+ readonly difference?:{readonly volume:number;readonly box:number;readonly mismatch:number};
+}
+/** One feature recognised in a body of an imported STEP part (P36). */
+export interface StepFeatureOutcome {
+ readonly body:string;
+ /** The base outline, a hole (or a group of equal holes), a pocket, a cut-out through the part, a boss, a fillet or
+  * chamfer (one size), or a part kept as the imported shape. */
+ readonly kind:'base'|'hole'|'pocket'|'cut-out'|'boss'|'fillet'|'chamfer'|'imported';
+ /** Translated, with its sizes: "4 × Ø6.6 mm, through". */
+ readonly label:string;
+ /** The parameters that drive it, by name. */
+ readonly parameters:readonly string[];
+ /** rebuilt: an editable CrispCAD feature; imported: kept as the imported shape (with the reason). */
+ readonly outcome:'rebuilt'|'imported';
+ readonly reason?:string;
+}
+/** One body of a STEP part read into features: rebuilt from features as a whole, in part (the rest kept as the
+ * imported shape), or imported as it was; with the faces it has and the faces no feature explains. */
+export interface StepFeatureBody {
+ readonly name:string;readonly outcome:'rebuilt'|'partial'|'imported';readonly faces:number;readonly leftover:number;
+ readonly reason?:string;
+ /** Relative volume, largest box difference (mm) and volume of the difference both ways (mm³) of the result against the imported solid. */
  readonly difference?:{readonly volume:number;readonly box:number;readonly mismatch:number};
 }
 /** One body of an imported STEP file, as the exact kernel read and stored it. */
@@ -106,6 +128,8 @@ export type ExactCommandResult=
   /** IGES files: the IGES reader's report (translated lines: what it read, built and left out). */
   readonly report?:readonly string[];readonly timing?:ExactTiming}
  /** A FreeCAD file: its bodies, sketches, parameters and groups as a fragment to insert, and the report. */
+ /** A STEP part read into features (P36): bodies, sketches and parameters as a fragment to insert, the report. */
+ |{readonly operation:'import-step-features';readonly kernel:ExactKernelReport;readonly fragment:CadDocument;readonly report:readonly string[];readonly features:readonly StepFeatureOutcome[];readonly bodies:readonly StepFeatureBody[];readonly timing?:ExactTiming}
  |{readonly operation:'import-freecad';readonly kernel:ExactKernelReport;readonly fragment:CadDocument;readonly report:readonly string[];readonly steps:readonly FreecadStepOutcome[];readonly timing?:ExactTiming}
  |{readonly operation:'step-evidence';readonly kernel:ExactKernelReport;readonly evidence:StepEvidence;readonly timing?:ExactTiming}
  /** The named faces of top-level bodies in world space, for mates (document version 51). */
@@ -176,6 +200,7 @@ export const timingLine=(timing?:ExactTiming)=>timing?['\n'+t`Exact kernel: load
 export function formatExactResult(result:ExactCommandResult,document:CadDocument):ExactCommandOutput{
  if(result.operation==='import-step')throw new Error(t('Import STEP files with import step.'));
  if(result.operation==='import-freecad')throw new Error(t('Import FreeCAD files with import freecad.'));
+ if(result.operation==='import-step-features')throw new Error(t('Import STEP files with import step.'));
  if(result.operation==='drawing'||result.operation==='section')throw new Error(t('Exact drawings are made in the drawing workspace.'));
  if(result.operation==='measure'){
   const lines=result.bodies.map(body=>t`${body.name} (${body.id}): volume ${formatNumber(body.volume)} mm³ · area ${formatNumber(body.area)} mm² · bounds ${formatPoint(body.bounds.min)} – ${formatPoint(body.bounds.max)} · centroid ${formatPoint(body.centroid)}`);
@@ -450,12 +475,14 @@ export async function commitSheetPlate(session:CadSession,host:ExactCommandHost,
  return {output:[t`${t('Sheet metal')} (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation};
 }
 
-/** `import step|iges|lyl [file]`: the format and the file to import, or no file to choose one (the
- * editor's picker). */
-export function parseImportCommand(tail:string):{format:'step'|'iges'|'lyl'|'freecad';file?:string}{
+/** `import step|iges|lyl|freecad [file]`: the format and the file to import, or no file to choose one (the
+ * editor's picker). `import step [file] features` reads the STEP part into features (P36). */
+export function parseImportCommand(tail:string):{format:'step'|'iges'|'lyl'|'freecad';file?:string;features?:true}{
  const tokens=commandTokens(tail),format=tokens[0]?.value.toLowerCase();
- if(!tokens.length||tokens[0].quoted||format!=='step'&&format!=='iges'&&format!=='lyl'&&format!=='freecad'||tokens.length>2)throw new Error(t('Usage: import step|iges|lyl|ldraw|freecad [file].'));
- return {format,...(tokens[1]?{file:tokens[1].value}:{})};
+ const last=tokens[tokens.length-1],features=tokens.length>1&&format==='step'&&!last.quoted&&last.value.toLowerCase()==='features';
+ const rest=features?tokens.slice(0,-1):tokens;
+ if(!rest.length||rest[0].quoted||format!=='step'&&format!=='iges'&&format!=='lyl'&&format!=='freecad'||rest.length>2)throw new Error(t('Usage: import step|iges|lyl|ldraw|freecad [file].'));
+ return {format,...(rest[1]?{file:rest[1].value}:{}),...(features?{features:true as const}:{})};
 }
 
 /** A STEP file's name for the model: no path, printable, at most 255 characters. */
@@ -521,6 +548,33 @@ export async function runFreecadImport(session:CadSession,host:ExactCommandHost,
  }));
  const lines=ids.map(id=>{const node=session.state.document.nodes[id];return t`${node.name} (${id}): ${node.kind==='exact-body'?t('the shape FreeCAD stored, as an exact body'):node.kind==='mesh'?t('the shape FreeCAD stored, as a mesh'):t('rebuilt from its FreeCAD features')}`;});
  return {output:[...result.report.slice(0,1),...lines,...result.report.slice(1)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation,ids};
+}
+
+/**
+ * `import step <file> features` (P36): the exact host recognises features in each body of a STEP part (base
+ * outline, holes, pockets, bosses, cut-outs, fillets and chamfers of one size), rebuilds them as CrispCAD
+ * features with parameters and keeps a body's rebuild only where it is the same solid as the imported one;
+ * the rest stays the imported shape, named. One Undo step; the output lists every body and feature.
+ * With `preview`, nothing is changed: the output is the report alone.
+ */
+export async function runStepFeatureImport(session:CadSession,host:ExactCommandHost,file:{name:string;bytes:Uint8Array},options:{signal?:AbortSignal;record?:CommitWrapper;preview?:boolean}={}):Promise<ExactEditOutput&{ids:string[];features:readonly StepFeatureOutcome[];bodies:readonly StepFeatureBody[]}>{
+ const name=stepFileName(file.name);
+ if(!/\.(step|stp)$/i.test(name))throw new Error(t('Import STEP accepts .step and .stp files.'));
+ if(!file.bytes.byteLength)throw new Error(t('The STEP file is empty.'));
+ if(file.bytes.byteLength>MAX_STEP_IMPORT_BYTES)throw new Error(t`The STEP file is larger than ${MAX_STEP_IMPORT_BYTES/1048576} MiB.`);
+ const revision=session.state.revision;
+ const result=await host.run({operation:'import-step-features',document:session.state.document,bodies:[],step:{name,bytes:file.bytes}},options.signal);
+ if(result.operation!=='import-step-features')throw new Error(t('The exact kernel returned an unexpected result.'));
+ if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was reading the STEP file. Import it again.'));
+ const invocation=`import step ${/^[\w.-]+$/.test(name)?name:quote(name)} features`;
+ if(options.preview)return {output:result.report.join('\n')+timingLine(result.timing).join(''),edited:false,kernel:result.kernel,invocation,ids:[],features:result.features,bodies:result.bodies};
+ const fragment=result.fragment;
+ const ids=(options.record??plain)(invocation,()=>session.withKernel(result.kernel,()=>{
+  const before=new Set(session.state.document.roots);
+  session.insert(fragment,[0,0,0],{label:'Import STEP with features',mergeParameters:!!fragment.parametric});
+  return session.state.document.roots.filter(id=>!before.has(id));
+ }));
+ return {output:result.report.join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation,ids,features:result.features,bodies:result.bodies};
 }
 
 async function runExactImport(session:CadSession,host:ExactCommandHost,file:{name:string;bytes:Uint8Array},format:'step'|'iges',options:{signal?:AbortSignal;record?:CommitWrapper}):Promise<ExactEditOutput&{ids:string[]}>{

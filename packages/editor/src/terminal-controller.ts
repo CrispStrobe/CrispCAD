@@ -2,7 +2,7 @@
 import {parseLdrawCommand,runLdrawCommand,parseRepairCommand,runRepairCommand,parseLayFlatCommand,runLayFlatCommand,parseFitBedCommand,runFitBedCommand,parseEstimateCommand,runEstimateCommand,formatPrintEstimate,parseJointCommand} from '@brickwright/cad-core';
 import type {MeshRepairHost,PrintHost} from '@brickwright/cad-core';
 import type {LdrawHost} from '@brickwright/cad-core';
-import {parseRequireCommand,parsePrinterCommand,parseScriptNumberCommand,runScriptNumberCommand,parseFaceSketchCommand,runFaceSketchCommand,parseRemoveFeature,removeExactFeatureWithKernel,runParameterSweepCommand,runRevisionDiffCommand,ASSEMBLY_COMMANDS,DRAWING_GDT_COMMANDS,parseAssemblyCommand,parseDrawingGdtCommand,commandHelp,commandRegistry,commandScriptLines,runCommandScript,createCommandJournal,EXACT_FEATURE_COMMANDS,findCommandSpec,formatExactResult,interactiveCommandNames,listModel,parseUpgradeLofts,parseExactCommand,parseExactFeatureCommand,parseImportCommand,parseRecomputeCommand,parseSheetCommand,runSheetCommand,parseSurfaceCommand,runSurfaceCommand,prepareCommand,fastenerTable,parseFastenCommand,parseHoleCommand,parsePartCommand,recomputeExactFeatures,runExactFeatureCommand,runStepImport,runIgesImport,runFreecadImport,t,formatManufacturingReport,parseManufacturingCommand,parseSplitCommand,parseMaterialsCommand,formatMaterialsReport,parseSurfaceBlendCommand,formatSurfaceBlendReport,parseStepEvidenceCommand,parseSectionProbeCommand,formatSectionProbeReport,EDIT_COMMANDS,parseEditCommand,parseFacesCommand,runFaceListing} from '@brickwright/cad-core';
+import {runStepFeatureImport,parseRequireCommand,parsePrinterCommand,parseScriptNumberCommand,runScriptNumberCommand,parseFaceSketchCommand,runFaceSketchCommand,parseRemoveFeature,removeExactFeatureWithKernel,runParameterSweepCommand,runRevisionDiffCommand,ASSEMBLY_COMMANDS,DRAWING_GDT_COMMANDS,parseAssemblyCommand,parseDrawingGdtCommand,commandHelp,commandRegistry,commandScriptLines,runCommandScript,createCommandJournal,EXACT_FEATURE_COMMANDS,findCommandSpec,formatExactResult,interactiveCommandNames,listModel,parseUpgradeLofts,parseExactCommand,parseExactFeatureCommand,parseImportCommand,parseRecomputeCommand,parseSheetCommand,runSheetCommand,parseSurfaceCommand,runSurfaceCommand,prepareCommand,fastenerTable,parseFastenCommand,parseHoleCommand,parsePartCommand,recomputeExactFeatures,runExactFeatureCommand,runStepImport,runIgesImport,runFreecadImport,t,formatManufacturingReport,parseManufacturingCommand,parseSplitCommand,parseMaterialsCommand,formatMaterialsReport,parseSurfaceBlendCommand,formatSurfaceBlendReport,parseStepEvidenceCommand,parseSectionProbeCommand,formatSectionProbeReport,EDIT_COMMANDS,parseEditCommand,parseFacesCommand,runFaceListing} from '@brickwright/cad-core';
 import type {EditCommandName,GeneratorRecipe,CadSession,Vec3,SessionCommandRecord,CommandSpec,CommandStep,CommandValue,PreparedCommand,JournalExportFormat,ExactCommandHost,ExactCommandFile,ManufacturingHost,MaterialsHost,SurfaceBlendHost,AssemblyHost,DrawingGdtHost,SectionProbeHost,DesignMeasureHost} from '@brickwright/cad-core';
 import type {CadCommand} from './index.js';
 import {terminalArguments,terminalTokens} from './terminal-coordinates.js';
@@ -399,7 +399,7 @@ export function createTerminalController(session:CadSession,options:TerminalOpti
     return;
    }
    if(name==='import'){
-    const {format,file}=parseImportCommand(tail),iges=format==='iges';
+    const {format,file,features}=parseImportCommand(tail),iges=format==='iges';
     if(format==='lyl'){
      if(file)throw new Error(t('In the editor, type import lyl and choose the file.'));
      if(!options.importLyl)throw new Error(t('This host cannot open files.'));
@@ -426,7 +426,7 @@ export function createTerminalController(session:CadSession,options:TerminalOpti
     if(!chosen){append('output',t('Import cancelled.'));return;}
     append('output',iges?t('Reading the IGES file on the exact kernel…'):t('Reading the STEP file on the exact kernel…'));
     const record=<T,>(line:string,commit:()=>T)=>journal.withInvocation(line,commit);
-    const done=await (iges?runIgesImport:runStepImport)(session,options.exact,chosen,{record});
+    const done=features?await runStepFeatureImport(session,options.exact,chosen,{record}):await (iges?runIgesImport:runStepImport)(session,options.exact,chosen,{record});
     append('output',done.output);
     await options.afterStepImport?.(done.ids);
     return;

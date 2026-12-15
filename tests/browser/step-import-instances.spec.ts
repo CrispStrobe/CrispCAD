@@ -39,6 +39,7 @@ test('a STEP file with a repeated part opens as the part and linked instances of
  const chooser=page.waitForEvent('filechooser');
  await page.getByRole('button',{name:'Import STEP as exact bodies…',exact:true}).tap();
  await (await chooser).setFiles({name:'kit.step',mimeType:'model/step',buffer:Buffer.from(step)});
+ await page.getByRole('dialog',{name:'Import STEP file'}).getByRole('button',{name:'Import',exact:true}).tap();
  await expect(page.getByTestId('object-name').filter({hasText:/^bolt_\d$/})).toHaveCount(3,{timeout:180_000});
  await ready();
  // One Undo step for the whole import.

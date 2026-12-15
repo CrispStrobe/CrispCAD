@@ -37,6 +37,10 @@ test('import a STEP file as an exact body, work on it exactly, refuse a bad file
  const chooser=page.waitForEvent('filechooser');
  await page.getByRole('button',{name:'Import STEP as exact bodies…',exact:true}).click();
  await (await chooser).setFiles({name:'block.step',mimeType:'model/step',buffer:Buffer.from(step)});
+ // The import dialog offers to recognise features; this import keeps the exact body as it is.
+ const dialog=page.getByRole('dialog',{name:'Import STEP file'});
+ await expect(dialog.getByRole('checkbox',{name:'Recognise features'})).not.toBeChecked();
+ await dialog.getByRole('button',{name:'Import',exact:true}).click();
  const body=page.getByTestId('object-name').filter({hasText:'Block'});
  await expect(body).toHaveCount(1,{timeout:120_000});
  await ready();

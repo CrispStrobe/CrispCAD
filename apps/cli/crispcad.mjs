@@ -22,10 +22,11 @@ const usage=()=>t('CrispCAD CLI\nnode apps/cli/crispcad.mjs commands\nnode apps/
  +t('node apps/cli/crispcad.mjs diff <a.bcad> <b.bcad> [--no-geometry] | diff <project.bcad> --revision <serial> [--no-geometry]\n')
  +t('Drawing sheets by command: run <project.bcad> "drawing new <body>", then "drawing dimension \\"sheet\\" <kind> <from> [<to>] at X,Y" or "drawing dimension \\"sheet\\" ordinate|baseline x|y <origin> <anchor>… at X,Y" (drawing anchors \\"sheet\\" lists the anchors; on an assembly sheet, the edges and circles of every body).\n')
  +t('node apps/cli/crispcad.mjs source get <project.bcad> [<out.txt>] | source apply <project.bcad> <source.txt> [--dry-run]\n')
+ +t('import <project.bcad> <part.step> --features reads a STEP part into features (holes, pockets, bosses, fillets, chamfers, each with parameters) where they give the imported shape back; the rest stays the imported shape.\n')
  +t('run and source apply refuse a change that removes bodies or parts of a script; name them to allow it: --accept-loss <id or name>,<…> "<reason>" (kept in the history). Every command stops after 120 s without a change; --time-limit <s> sets another limit.\n')
  +t('Requirements kept in the model: run <project.bcad> "require size x max 88 Base" adds one, "require check" names broken ones (each says if it used the mesh, the exact body or the model); every run answer and sweep case reports them.\n')
  +t('printability takes [--nozzle <mm>] [--min-wall <mm>] [--max-overhang <deg>] [--max-bridge <mm>] [--bed X,Y,Z] [--all-overhangs]; interference takes [--min-volume <mm³>] [--clearance <mm>] [--references]. call runs any MCP tool by name with JSON arguments (expectedRevision is filled in when missing) and writes returned files with --out.\n');
-const argv=process.argv.slice(2),positional=[];let dryRun=false,outDir,materialsExact=false,notes,objectIds,csvPath,format,sweepChecks={},diffRevision,noGeometry=false;let acceptLoss,commandSeconds;
+const argv=process.argv.slice(2),positional=[];let dryRun=false,outDir,materialsExact=false,notes,objectIds,csvPath,format,sweepChecks={},diffRevision,noGeometry=false;let acceptLoss,commandSeconds,recogniseFeatures=false;
 // Options of the review verbs (printability, interference, render).
 // The user's word that the use is not commercial (imports and exports of -NC licensed parts).
 let nonCommercial=false;
@@ -38,6 +39,7 @@ const drawing={},check={},mechanism={},numberOptions={'--bend-ratio':'minBendRad
 for(let i=0;i<argv.length;i++){
  if(argv[i]==='--locale'&&['en','de'].includes(argv[i+1]))setLocale(argv[++i]);
  else if(argv[i]==='--dry-run')dryRun=true;
+ else if(argv[i]==='--features')recogniseFeatures=true;
  else if(argv[i]==='--accept-loss'&&argv[i+1]&&argv[i+2]){acceptLoss={bodies:argv[++i].split(',').map(v=>v.trim()).filter(Boolean),reason:argv[++i]};}
  else if(argv[i]==='--time-limit'&&Number(argv[i+1])>0)commandSeconds=Number(argv[++i]);
  else if(argv[i]==='--non-commercial')nonCommercial=true;
@@ -264,7 +266,7 @@ try{
    if(library&&!/[\\/]/.test(library))try{mtl=await readFile(resolve(dirname(path),library),'utf8');}catch{}
    result=await host.call('cad_import_mesh',{name:basename(path),base64:bytes.toString('base64'),...(mtl!==undefined?{mtl}:{}),...(nonCommercial?{nonCommercial:true}:{}),expectedRevision:revision,...(dryRun?{preview:true}:{})});
   }
-  else result=await host.call(iges?'cad_import_iges':'cad_import_step',{name:basename(path),base64:bytes.toString('base64'),expectedRevision:revision,...(dryRun?{preview:true}:{})});
+  else result=await host.call(iges?'cad_import_iges':'cad_import_step',{name:basename(path),base64:bytes.toString('base64'),expectedRevision:revision,...(dryRun?{preview:true}:{}),...(recogniseFeatures?{features:true}:{})});
   }
  }
  else if(verb==='drawing'){

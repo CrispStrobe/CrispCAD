@@ -23,6 +23,9 @@ test('STEP import shows its progress, can be cancelled by touch, and imports eve
   const item=page.getByRole('button',{name:'Import STEP as exact bodies…',exact:true});
   if(touch)await item.tap();else await item.click();
   await (await chooser).setFiles({name:file.split('/').pop()!,mimeType:'model/step',buffer:readFileSync(file)});
+  // The import dialog: as exact bodies (features not recognised).
+  const run=page.getByRole('dialog',{name:'Import STEP file'}).getByRole('button',{name:'Import',exact:true});
+  if(touch)await run.tap();else await run.click();
  };
  const chip=page.locator('.exact-activity');
 

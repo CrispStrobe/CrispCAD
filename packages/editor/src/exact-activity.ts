@@ -13,6 +13,7 @@ const labels:Record<NonNullable<ExactActivity['operation']>,string>={
  edges:'Exact edges',
  'import-step':'STEP import',
  'import-freecad':'FreeCAD import',
+ 'import-step-features':'Recognising features',
  drawing:'Exact drawing',
  section:'Exact section',
  'step-evidence':'STEP evidence',

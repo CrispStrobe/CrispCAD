@@ -16,6 +16,7 @@ import type {BrepEdge,FreecadBody,FreecadLimits,FreecadPlacement,FreecadPrimitiv
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactSolid,ExactTopology} from '@crispcad/exact-kernel';
 import {readStoredBody,storedBody} from './step-import.js';
+import {compareSolids,isFatal} from './solid-compare.js';
 
 /** Whether a stored body reads back from its STEP as it was measured (exact work on it needs that). Some shapes the
  * kernel reads only with its healer (faces of revolution with seams) do not. */
@@ -44,9 +45,6 @@ export interface FreecadImportHooks {
  lower(doc:CadDocument,id:string,named:boolean):ExactSolid;
 }
 
-/** Agreement a replayed step must have with the stored shape: relative volume, box (mm, plus a
- * relative part) and the volume of the difference both ways relative to the volume. */
-const SAME_VOLUME=1e-6,SAME_BOX=1e-4,SAME_BOX_RELATIVE=1e-7,SAME_DIFFERENCE=1e-6;
 const DEFAULT_COLOR='#ccccd0';
 
 const matrixOf=(q:readonly number[])=>{
@@ -62,21 +60,6 @@ function readShape(k:BrepKernel,data:Uint8Array):BrepRead{
  if(typeof k.importBrepBodies!=='function')throw new ExactKernelError('unsupported',t('This exact kernel cannot read FreeCAD shapes (.brep); it needs @crispcad/exact-kernel 0.1.16 or later.'));
  if(!data.byteLength)return {bodies:[],sheets:0,notes:[]};
  return k.importBrepBodies(data,{maxBodies:MAX_STEP_IMPORT_BODIES});
-}
-
-/** Volume, box and difference of two solids. */
-function compareSolids(k:ExactKernel,a:ExactSolid,b:ExactSolid):{volume:number;box:number;mismatch:number;same:boolean}{
- const va=k.volume(a),vb=k.volume(b),ba=k.bbox(a),bb=k.bbox(b);
- const volume=Math.abs(va-vb)/Math.max(Math.abs(vb),1e-12);
- let box=0;for(let i=0;i<3;i++)box=Math.max(box,Math.abs(ba.min[i]-bb.min[i]),Math.abs(ba.max[i]-bb.max[i]));
- const span=Math.max(...[0,1,2].map(i=>bb.max[i]-bb.min[i]));
- if(volume>SAME_VOLUME*100||box>SAME_BOX*100+span*1e-3)return {volume,box,mismatch:NaN,same:false};
- const away=(p:ExactSolid,q:ExactSolid)=>{
-  try{const rest=k.subtract(p,q);return k.solidCount(rest)?k.volume(rest):0;}
-  catch(error){if(error instanceof ExactKernelError&&/empty|nothing|no solid/i.test(error.message))return 0;throw error;}
- };
- const mismatch=away(a,b)+away(b,a);
- return {volume,box,mismatch,same:volume<=SAME_VOLUME&&box<=SAME_BOX+span*SAME_BOX_RELATIVE&&mismatch<=SAME_DIFFERENCE*Math.max(vb,1e-9)};
 }
 
 /** A length of a feature, linear in the feature's lengths: `c + Σ f·L`. */
@@ -553,13 +536,4 @@ function tryEdgeFeature(k:ExactKernel,step:Extract<FreecadStep,{kind:'fillet'|'c
   if(isFatal(error))throw error;
   return {ok:false,reason:t`the kernel could not build the replayed ${step.kind}: ${errorText(error)}`};
  }
-}
-
-/** Errors that end the import: out of memory, cancelled, a broken kernel. */
-function isFatal(error:unknown):boolean{
- const message=error instanceof Error?error.message:String(error);
- if(/\bAborted\(|out of memory|memory access out of bounds|bad_alloc|Cannot enlarge memory|memory may be damaged|kernel crashed|cancel/i.test(message))return true;
- if(typeof WebAssembly!=='undefined'&&error instanceof WebAssembly.RuntimeError)return true;
- if(error instanceof ExactKernelError)return error.code!=='unsupported'&&error.code!=='invalid-input'&&error.code!=='kernel-failure';
- return !(error instanceof Error);
 }
