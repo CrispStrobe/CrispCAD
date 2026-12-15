@@ -1,4 +1,4 @@
-import {drawingBendTables,runLayFlatCommand,physicsMaterials,documentGeometryKey,deletionImpact,unknownDeletionImpact,isSurfaceOperation} from '@brickwright/cad-core';
+import {describeSelection,formatEdgeReference,drawingBendTables,runLayFlatCommand,physicsMaterials,documentGeometryKey,deletionImpact,unknownDeletionImpact,isSurfaceOperation} from '@brickwright/cad-core';
 import {canAddRobotElectronics,addRobotElectronics} from './robot-electronics.js';
 import {mountSimulationPanel} from './simulation-panel.js';
 import {mountScrewRedesign} from './screw-redesign.js';
@@ -60,6 +60,7 @@ import {mountPrinterPanel} from './printer-panel.js';
 import {mountLivePanel} from './live-panel.js';
 import {mountAgentReviewPanel} from './agent-review-panel.js';
 import {mountFirstStepsPanel} from './first-steps-panel.js';
+import {mountAgentAskPanel} from './agent-ask-panel.js';
 import type {CodeWorkspaceStorage} from './code-workspace-state.js';
 import {mountTerminalPanel,terminalStyle} from './terminal-panel.js';
 import {exportSketchDxf} from './sketch-dxf.js';
@@ -734,7 +735,13 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   }});
   // An agent's change is shown beside the model before it applies (P16).
   const agentReview=mountAgentReviewPanel({main,canvas:viewport.canvas,current:()=>whenIdle(),evaluate:doc=>client.evaluate(doc),triangles:()=>built?.triangles??0});
-  const livePanel=mountLivePanel(shell,session,{evaluate:doc=>client.evaluate(doc),busy:()=>!!shell.querySelector('dialog[open]:not(.live-dialog):not(.code-workspace)')||main.dataset.tool!==undefined,say:text=>{message.textContent=text;},review:request=>agentReview.review(request)});
+  // P21: what the user has selected, as stable names, and questions from the agent beside the model.
+  const pickedNow=()=>{
+    const c=partSelection.choice,parts=c?{body:c.parts.body,edges:c.edges.map(i=>{const e=c.parts.edges[i];return {number:e.number,...(e.reference?{reference:formatEdgeReference(e.reference)}:{})};}),faces:c.faces.map(i=>c.parts.faces[i].name)}:undefined;
+    return describeSelection(session.state.document,session.state.selection,parts);
+  };
+  const agentAsk=mountAgentAskPanel({main,view:viewHost,canvas:viewport.canvas,session,picked:pickedNow,current:()=>whenIdle(),evaluate:doc=>client.evaluate(doc)});
+  const livePanel=mountLivePanel(shell,session,{selection:pickedNow,ask:(question,signal)=>agentAsk.ask(question,signal),evaluate:doc=>client.evaluate(doc),busy:()=>!!shell.querySelector('dialog[open]:not(.live-dialog):not(.code-workspace)')||main.dataset.tool!==undefined,say:text=>{message.textContent=text;},review:request=>agentReview.review(request)});
   const kcadPanel=mountKcadPanel(shell,session,{evaluate:doc=>client.evaluate(doc),exact:client.exact,withConfirmation:licencePanel.withConfirmation,after:async()=>{await whenIdle();viewport.frame();},...(options.onExport?{onExport:options.onExport}:{}),...(options.workspaceStorage?{storage:options.workspaceStorage}:{}),openCadScript:()=>openCodeWorkspace()});
   const openCodeWorkspace=()=>codePanel.openWorkspace(session.state.selection.length===1&&session.state.document.nodes[session.state.selection[0]]?.kind==='code'?session.state.selection[0]:undefined);
   const terminalToggle=button('Terminal',()=>terminal.toggle(),status,'panel-toggle');
@@ -1677,7 +1684,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     setTransformReadoutVisible(visible:boolean){readout.setVisible(visible);},get transformReadoutVisible(){return readout.visible;},
     focus() { simulation.refresh(); viewport.canvas.focus(); },
     setStatus(text: string) { if (!disposed) message.textContent = text; },
-    dispose() { if (disposed) return;toolSession.dispose();deleteQuestion.dispose();requirementsPanel.dispose();printerPanel.dispose();instructionsPanel.dispose();sheetPlate.dispose();sheetBar?.dispose();meshBar.dispose();repairPanel.dispose();fitBedPanel.dispose();estimatePanel.dispose();flatPattern.dispose();partSelection.dispose();ldrawPanel.dispose();fasteningPanel.dispose();assemblyPanel.dispose();cancelShapePlacement(); simulation.dispose();manufacturingPanel.dispose();materialsPanel.dispose();blendsPanel.dispose();interferencePanel.dispose();meshMeasurePanel.dispose();sectionProbePanel.dispose();sweepPanel.dispose();revisionDiffPanel.dispose();stepEvidencePanel.dispose();splitPanel.dispose(); disposed = true; fileLifetime.abort(); toolbarResize.disconnect();unsubscribe();document.removeEventListener('pointerdown',dismissMenus,true);document.removeEventListener('focusin',dismissMenus,true); shell.removeEventListener('keydown', keyboard); picker.dispose(); modelLibraryPanel?.dispose(); parametersPanel.dispose(); sketchPanel.dispose(); pathPanel.dispose(); mirrorPanel.dispose(); patternPanel.dispose();  exactActivity.dispose(); unsubscribeRecompute(); palette.dispose(); drawingPanel.dispose(); assemblyProjection.dispose(); terminal.dispose(); codePanel.dispose();kcadPanel.dispose();licencePanel.dispose();livePanel.dispose();agentReview.dispose();firstSteps.dispose(); modelSourcePanel.dispose(); printabilityPanel.dispose(); readout.dispose(); viewport.dispose(); client.dispose(); for (const w of waiters) w.reject(new Error(t('Editor was disposed'))); waiters.clear(); if (ownsSession) session.dispose(); shadow.replaceChildren(); options.toolbarContent?.remove(); host.removeAttribute('data-state'); host.removeAttribute('data-triangles'); },
+    dispose() { if (disposed) return;toolSession.dispose();deleteQuestion.dispose();requirementsPanel.dispose();printerPanel.dispose();instructionsPanel.dispose();sheetPlate.dispose();sheetBar?.dispose();meshBar.dispose();repairPanel.dispose();fitBedPanel.dispose();estimatePanel.dispose();flatPattern.dispose();partSelection.dispose();ldrawPanel.dispose();fasteningPanel.dispose();assemblyPanel.dispose();cancelShapePlacement(); simulation.dispose();manufacturingPanel.dispose();materialsPanel.dispose();blendsPanel.dispose();interferencePanel.dispose();meshMeasurePanel.dispose();sectionProbePanel.dispose();sweepPanel.dispose();revisionDiffPanel.dispose();stepEvidencePanel.dispose();splitPanel.dispose(); disposed = true; fileLifetime.abort(); toolbarResize.disconnect();unsubscribe();document.removeEventListener('pointerdown',dismissMenus,true);document.removeEventListener('focusin',dismissMenus,true); shell.removeEventListener('keydown', keyboard); picker.dispose(); modelLibraryPanel?.dispose(); parametersPanel.dispose(); sketchPanel.dispose(); pathPanel.dispose(); mirrorPanel.dispose(); patternPanel.dispose();  exactActivity.dispose(); unsubscribeRecompute(); palette.dispose(); drawingPanel.dispose(); assemblyProjection.dispose(); terminal.dispose(); codePanel.dispose();kcadPanel.dispose();licencePanel.dispose();livePanel.dispose();agentReview.dispose();agentAsk.dispose();firstSteps.dispose(); modelSourcePanel.dispose(); printabilityPanel.dispose(); readout.dispose(); viewport.dispose(); client.dispose(); for (const w of waiters) w.reject(new Error(t('Editor was disposed'))); waiters.clear(); if (ownsSession) session.dispose(); shadow.replaceChildren(); options.toolbarContent?.remove(); host.removeAttribute('data-state'); host.removeAttribute('data-triangles'); },
   };
 }
 export type CadEditor = ReturnType<typeof mountCadEditor>;

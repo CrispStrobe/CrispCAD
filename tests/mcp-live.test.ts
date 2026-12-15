@@ -115,3 +115,48 @@ it('stops waiting after the review time and tells the editor to withdraw the cha
   await outcome;
   expect(await send('/answer', { id: proposal.id, reviewing: true }, session)).toEqual({ withdrawn: true });
 }, 30_000);
+
+// P21: the agent reads the selection, asks the user to point, or offers variants.
+it('reads the selection and asks the user to point, as stable names', async () => {
+  const { host, send } = await start(), editor = createCadSession(); cleanup.push(() => editor.dispose());
+  const plate = editor.addCode(box(10), 'Plate');
+  const { value: { session } } = await send('/connect', { document: editor.state.document, version: 1 });
+  // Without an answer from the editor nothing is invented.
+  const reading = host.call('cad_get_selection');
+  const { value: { question } } = await send('/next', undefined, session);
+  expect(question).toMatchObject({ kind: 'selection' });
+  await send('/answer', { id: question.id, outcome: 'answered', picked: { bodies: [{ id: plate, name: 'Plate' }] } }, session);
+  expect(await reading).toMatchObject({ selection: { bodies: [{ id: plate, name: 'Plate' }] }, dataFromModel: expect.anything() });
+
+  const asking = host.call('cad_ask_user', { question: 'Which face gets the label?', pick: 'faces', body: 'Plate' });
+  const { value: { question: pick } } = await send('/next', undefined, session);
+  expect(pick).toMatchObject({ kind: 'pick', pick: 'faces', min: 1, max: 1, body: plate, text: 'Which face gets the label?' });
+  await send('/answer', { id: pick.id, reviewing: true }, session);
+  await send('/answer', { id: pick.id, outcome: 'answered', picked: { bodies: [{ id: plate, name: 'Plate' }], body: { id: plate, name: 'Plate' }, faces: [{ name: `${plate}:f5`, description: 'Plate top' }] }, reason: 'the top' }, session);
+  expect(await asking).toMatchObject({ answered: true, picked: { faces: [{ name: `${plate}:f5` }] }, note: 'the top' });
+
+  const declined = host.call('cad_ask_user', { question: 'Which edge?', pick: 'edges' }), outcome = expect(declined).rejects.toThrow('The user did not answer. Their reason: “Round none of them”.');
+  const { value: { question: second } } = await send('/next', undefined, session);
+  await send('/answer', { id: second.id, outcome: 'declined', reason: 'Round none of them' }, session); await outcome;
+  await expect(host.call('cad_ask_user', { question: 'x', pick: 'edges', variants: [{ label: 'A', commands: 'box 1,1,1' }, { label: 'B', commands: 'box 2,2,2' }] })).rejects.toThrow('Give either pick or variants.');
+}, 60_000);
+
+it('offers variants built on copies; the chosen one applies without being shown again', async () => {
+  const { host, send } = await start(), editor = createCadSession(); cleanup.push(() => editor.dispose());
+  editor.addCode(box(10), 'Plate');
+  const { value: { session } } = await send('/connect', { document: editor.state.document, version: 1, review: true });
+  const { revision } = await host.call('cad_get_model');
+  const asking = host.call('cad_ask_user', { question: 'How far apart?', expectedRevision: revision, variants: [{ label: 'Close', commands: 'box 5,5,5 20,0,0' }, { label: 'Far', commands: 'box 5,5,5 60,0,0' }] });
+  const { value: { question } } = await send('/next', undefined, session);
+  expect(question.kind).toBe('choose');expect(question.variants.map((v: any) => v.label)).toEqual(['Close', 'Far']);
+  expect(question.variants[1].document.roots).toHaveLength(2);
+  await send('/answer', { id: question.id, outcome: 'answered', chosen: 2 }, session);
+  // The chosen variant comes as a change marked chosen; the editor applies it.
+  const { value: { proposal } } = await send('/next', undefined, session);
+  expect(proposal).toMatchObject({ chosen: true, label: 'Far' });
+  editor.replaceDocument(proposal.document as CadDocument, proposal.label);
+  await send('/answer', { id: proposal.id, outcome: 'applied', by: 'user', applied: true, version: 2 }, session);
+  expect(await asking).toMatchObject({ committed: true, chosen: { index: 2, label: 'Far' } });
+  expect((await host.call('cad_get_model')).objects).toHaveLength(2);
+  await expect(host.call('cad_ask_user', { question: 'x', variants: [{ label: 'A', commands: '// nothing' }, { label: 'B', commands: '// nothing' }] })).rejects.toThrow('Variant 1 (A) changes nothing.');
+}, 60_000);

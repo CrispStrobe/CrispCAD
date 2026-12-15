@@ -60,6 +60,7 @@ import {messages as instructions} from './locales/de-instructions.js';
 import {messages as printerFits} from './locales/de-printer-fits.js';
 import {messages as agentReview} from './locales/de-agent-review.js';
 import {messages as firstSteps} from './locales/de-first-steps.js';
+import {messages as agentAsk} from './locales/de-agent-ask.js';
 export type Locale='en'|'de';
 export const supportedLocales=Object.freeze([{code:'en' as const,name:'English'},{code:'de' as const,name:'Deutsch'}]);
 let locale:Locale='en';
@@ -70,7 +71,7 @@ export function t(message:string):string;
 export function t(parts:TemplateStringsArray,...values:unknown[]):string;
 export function t(message:string|TemplateStringsArray,...values:unknown[]):string {
  const key=typeof message==='string'?message:message.reduce((s,part,i)=>s+(i?`{${i-1}}`:'')+part,'');
- const translated=locale==='de'?(dependents[key]??agentReview[key]??firstSteps[key]??requirements[key]??printerFits[key]??instructions[key]??blocks[key]??licence[key]??printability[key]??printing[key]??gears[key]??kcad[key]??kcadCatalog[key]??simlab[key]??adafruit[key]??simulation[key]??engineWorkflows[key]??modelSource[key]??converters[key]??modelLibrary[key]??additions[key]??editor[key]??diagnostics[key]??host[key]??readout[key]??lylImport[key]??ldraw[key]??terminal[key]??commands[key]??mcp[key]??workbench[key]??history[key]??exactKernel[key]??exactFeatures[key]??sheetMetal[key]??faceSketch[key]??scriptNumbers[key]??surfaces[key]??exactEdges[key]??modellingTools[key]??stepImport[key]??igesImport[key]??freecadImport[key]??exactDrawings[key]??editorMenu[key]??fastening[key]??manufacturing[key]??phase65[key]??assembly[key]??assembly51[key]??assembly53[key]??drawingGdt[key]??drawingDwg[key]??drawingGdtCommands[key]??drawingSheetCommands[key]??drawingDimensionSets[key]??drawingFeatures[key]??geometryChecks[key]??sweepDiff[key]??dxfImport[key]??machineControl[key]??key):key;
+ const translated=locale==='de'?(dependents[key]??agentReview[key]??firstSteps[key]??agentAsk[key]??requirements[key]??printerFits[key]??instructions[key]??blocks[key]??licence[key]??printability[key]??printing[key]??gears[key]??kcad[key]??kcadCatalog[key]??simlab[key]??adafruit[key]??simulation[key]??engineWorkflows[key]??modelSource[key]??converters[key]??modelLibrary[key]??additions[key]??editor[key]??diagnostics[key]??host[key]??readout[key]??lylImport[key]??ldraw[key]??terminal[key]??commands[key]??mcp[key]??workbench[key]??history[key]??exactKernel[key]??exactFeatures[key]??sheetMetal[key]??faceSketch[key]??scriptNumbers[key]??surfaces[key]??exactEdges[key]??modellingTools[key]??stepImport[key]??igesImport[key]??freecadImport[key]??exactDrawings[key]??editorMenu[key]??fastening[key]??manufacturing[key]??phase65[key]??assembly[key]??assembly51[key]??assembly53[key]??drawingGdt[key]??drawingDwg[key]??drawingGdtCommands[key]??drawingSheetCommands[key]??drawingDimensionSets[key]??drawingFeatures[key]??geometryChecks[key]??sweepDiff[key]??dxfImport[key]??machineControl[key]??key):key;
  return typeof message==='string'?translated:translated.replace(/\{(\d+)\}/g,(_,index)=>String(values[Number(index)]));
 }
 /** Locale-specific display only. Saved model values and source use canonical syntax. */

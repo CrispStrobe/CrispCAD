@@ -131,7 +131,7 @@ The owner approved all proposals and this order on 2026-12-14. A step starts whe
 | 12 | P28 fits per printer (done, a059691, version 69), P27, P29, P38 (done); P37 joints (in work: built, then waiting for test prints) | the owner prints the coupons |
 | 13 | P35 building instructions: done (b03db37, 11f5929, a1b534f; version 66) | open: ROTSTEP views, several steps per page, arrows, large models over MCP/CLI, part numbers for hand-inserted parts |
 | 14 | P26 FreeCAD import: done (kernel 0.1.17; 28 of 29 real files); P36 STEP to features (in work) | open in P26: five healed bodies only as mesh, sketches on side faces, App::Link, per-face colours |
-| 15 | P16, P20, P21 (in work), then P15 part two, P18, P19, P30, P31, P32 | |
+| 15 | P16, P20, P21: done 2026-12-15; then P15 part two, P18, P19, P30, P31, P32 | |
 
 P33 holds small ideas that go along with the task they name. P15 part one is in P12.0.
 
@@ -419,6 +419,11 @@ person); the LEGO holder's sockets are not printed and tried on a plate.
 
 **P21. Agents ask by pointing (M, after P16).**
 An agent can ask "which edge?" and the user taps it, or offers up to three variants to choose from.
+**Done 2026-12-15** ([MCP.md](MCP.md#asking-the-user-by-pointing)): `cad_get_selection` (the P33 slice: the selection as stable
+names), `cad_ask_user` with `pick` (bodies, edges or faces, a count, a body; a card over the view, Send when it fits) or `variants`
+(2 or 3 built from terminal commands on copies, pictures and what each changes beside the model; the chosen one applies as one Undo
+step). Declining carries the user's note. Tests: `tests/agent-ask.test.ts`, `tests/mcp-live.test.ts`, `tests/browser/agent-ask.spec.ts`
+(face, two edges, decline, variants; chromium and ipad). Open: a pick that asks for points or a sketch; variants given as scripts.
 
 **P22. Find tools by the names other apps use (S).**
 "Push/pull", "press pull", "group", "pocket", "hole tool" and their German names in the command palette's aliases.

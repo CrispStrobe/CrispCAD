@@ -5,7 +5,7 @@
 // off, an edit is first shown beside the model and waits for Apply or Discard (P16, agent-review-panel.ts);
 // the agent learns how it ended, with the reason the user typed.
 import {t} from '@brickwright/cad-core';
-import type {AgentAnswer,CadDocument,CadSession} from '@brickwright/cad-core';
+import type {AgentAnswer,AgentAskAnswer,AgentQuestion,CadDocument,CadSession} from '@brickwright/cad-core';
 import type {GeometryResult} from '@brickwright/cad-geometry';
 import {applyAtOnce} from './agent-review-panel.js';
 import type {AgentReviewDecision,AgentReviewRequest} from './agent-review-panel.js';
@@ -17,6 +17,9 @@ export interface LivePanelHost {
  say(text:string):void;
  /** Shows a change and waits for the user's decision; without it, edits apply at once. */
  review?(request:AgentReviewRequest):Promise<AgentReviewDecision>;
+ /** P21: the user's selection as stable names (answered at once), and questions shown beside the model. */
+ selection?():AgentAskAnswer['picked'];
+ ask?(question:Exclude<AgentQuestion,{kind:'selection'}>,signal:AbortSignal):Promise<AgentAskAnswer>;
 }
 /** How often the editor tells the agent that the user is still looking at its change. */
 const REVIEWING_MS=10_000;
@@ -66,14 +69,33 @@ export function mountLivePanel(shell:HTMLElement,session:CadSession,host:LivePan
  async function listen(current:Link){
   while(link===current){
    try{
-    const {proposal}=await call(current,'/next',undefined,current.abort.signal) as {proposal?:{id:number;label:string;base:number;document:CadDocument}};
-    if(link!==current)return;if(!proposal)continue;
+    const {proposal,question}=await call(current,'/next',undefined,current.abort.signal) as {proposal?:{id:number;label:string;base:number;document:CadDocument;chosen?:true};question?:AgentQuestion&{id:number;base:number}};
+    if(link!==current)return;
+    if(question){const answer=await answerQuestion(current,question);if(link===current)await call(current,'/answer',{id:question.id,...answer});continue;}
+    if(!proposal)continue;
     const answer=await apply(current,proposal);
     if(link===current)await call(current,'/answer',{id:proposal.id,...answer,applied:answer.outcome==='applied',version:current.version});
    }catch(error){if(link===current)stop(t`The connection ended: ${error instanceof Error?error.message:String(error)}`);return;}
   }
  }
- async function apply(current:Link,proposal:{id:number;label:string;base:number;document:CadDocument}):Promise<AgentAnswer>{
+ /** P21: the selection at once; a pick or a choice beside the model while the agent waits. */
+ async function answerQuestion(current:Link,question:AgentQuestion&{id:number;base:number}):Promise<AgentAskAnswer>{
+  if(question.kind==='selection')return {outcome:'answered',picked:host.selection?.()??{bodies:[]}};
+  if(!host.ask)return {outcome:'declined',reason:t('This editor cannot show questions.')};
+  if(question.base!==current.version||session.state.revision!==current.revision)return {outcome:'stale'};
+  if(host.busy())return {outcome:'busy'};
+  const stop=new AbortController();
+  const beat=setInterval(()=>{void call(current,'/answer',{id:question.id,reviewing:true}).then(reply=>{if(reply.withdrawn)stop.abort(new Error(t('The agent stopped waiting for an answer.')));}).catch(()=>{});},REVIEWING_MS);
+  void call(current,'/answer',{id:question.id,reviewing:true}).catch(()=>{});
+  // A pick may select things; choosing a variant must find the model as it was asked about.
+  const shown=session.state.document,unsubscribe=session.subscribe(state=>{if(question.kind==='choose'&&state.document!==shown)stop.abort(new Error(t('You changed the model, so the agent’s question was closed. The agent reads the model again.')));});
+  const ended=()=>{if(link!==current)stop.abort(new Error(t('Disconnected. The model stays as it is.')));};
+  current.abort.signal.addEventListener('abort',ended);
+  try{return await host.ask(question,stop.signal);}
+  catch(error){host.say(error instanceof Error?error.message:String(error));return {outcome:session.state.document===shown||question.kind==='pick'?'timeout':'stale'};}
+  finally{clearInterval(beat);unsubscribe();current.abort.signal.removeEventListener('abort',ended);}
+ }
+ async function apply(current:Link,proposal:{id:number;label:string;base:number;document:CadDocument;chosen?:true}):Promise<AgentAnswer>{
   const fresh=()=>link===current&&proposal.base===current.version&&session.state.revision===current.revision;
   if(!fresh())return {outcome:'stale'};
   if(host.busy())return {outcome:'busy'};
@@ -83,11 +105,12 @@ export function mountLivePanel(shell:HTMLElement,session:CadSession,host:LivePan
    current.revision=session.state.revision;current.version++;host.say(t`The agent made a change: ${t(proposal.label)}. Undo takes it back.`);
    return {outcome:'applied',by,...(reason?{reason}:{})};
   };
-  if(!host.review||applyAtOnce.get()){
+  // A variant the user has just chosen (P21) is not shown a second time.
+  if(!host.review||applyAtOnce.get()||proposal.chosen){
    try{
     // The editor checks the geometry itself before the edit enters its history.
     await host.evaluate(proposal.document);if(!fresh())return {outcome:'stale'};
-    return take('automatic');
+    return take(proposal.chosen?'user':'automatic');
    }catch(error){const reason=error instanceof Error?error.message:String(error);host.say(t`An edit by the agent was refused: ${reason}`);return {outcome:'failed',reason};}
   }
   // Shown first: the agent is told every few seconds that the user is looking; a change of the model here

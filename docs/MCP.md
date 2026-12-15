@@ -224,6 +224,25 @@ Apply. Discard, or Escape, refuses it; a reason typed in the panel goes to the a
   for the review time instead of 30 s; `{withdrawn: true}` back means the agent stopped waiting), and finally
   `{id, outcome, by?, reason?, version}`. `POST /review {review}` reports the switch.
 
+### Asking the user by pointing
+
+In a live session the agent need not guess which edge or face is meant (P21, `packages/core/src/agent-ask.ts`,
+`packages/editor/src/agent-ask-panel.ts`):
+- `cad_get_selection` returns what is selected in the editor now, as stable names: bodies (id, name) and, after the
+  user went into a body with a second tap, its chosen edges (number and reference `faceA+faceB`, as `fillet`,
+  `chamfer` and mates take them) and faces (stable name and description).
+- `cad_ask_user` with `pick` (`bodies`, `edges` or `faces`; `min`/`max` 1 to 64; `body` to keep it to one body) shows
+  the question in a card over the view; the user taps with the editor's own selection, the card says what is chosen
+  and *Send* is only possible when the count fits. The answer has `picked` in the same form as `cad_get_selection`.
+- `cad_ask_user` with `variants` (2 or 3, each a `label` and CAD terminal `commands` as `cad_run_commands` takes them)
+  builds each on a copy of the model (a variant that fails or changes nothing is refused before the user sees it) and
+  shows a picture of each beside the model with what it changes. The chosen one is applied as one Undo step without
+  being shown again (the choice was the approval); the answer has `chosen: {index, label}` and the new revision.
+- *I won't answer* / *None of these* fail the call with the note the user typed. The call waits up to 10 minutes
+  outside the time limit, like a change being reviewed. A change of the model while variants are shown closes the
+  question ("Read the model again and ask again").
+- Without a connected editor both tools refuse; the CLI has no live session, so they do not apply there.
+
 ## Shared design source
 
 `cad_get_model_source` returns the same stable-ID design language used by the GUI

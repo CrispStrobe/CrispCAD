@@ -99,6 +99,7 @@ export * from './parameter-sweep.js';
 export * from './revision-diff.js';
 export * from './agent-review.js';
 export * from './first-steps.js';
+export * from './agent-ask.js';
 export {trimSketchProfile} from './sketch-trim.js';
 
 export * from './outline-relations.js';

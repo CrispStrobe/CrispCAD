@@ -47,7 +47,7 @@ export const applyAtOnce={
 const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text?:string)=>{const n=document.createElement(tag);if(className)n.className=className;if(text!==undefined)n.textContent=text;return n;};
 const BACKGROUND='#e4eff8';
 
-function draw(canvas:HTMLCanvasElement,result:GeometryResult,marked:readonly string[],fit:{min:number[];max:number[]},highlight:string){
+export function draw(canvas:HTMLCanvasElement,result:GeometryResult,marked:readonly string[],fit:{min:number[];max:number[]},highlight:string){
  const mark=new Set(marked);
  const meshes=result.bodies.filter(b=>!b.hole&&b.indices.length).map(b=>({id:b.id,positions:b.positions,indices:b.indices,color:b.color,style:mark.has(b.id)?'new' as const:mark.size?'old' as const:'plain' as const}));
  const rgb=rasterize(meshes,DEFAULT_VIEW,{width:canvas.width,height:canvas.height,background:BACKGROUND,highlight,fit});
@@ -58,7 +58,7 @@ function draw(canvas:HTMLCanvasElement,result:GeometryResult,marked:readonly str
  // An empty model says so instead of showing a blank picture.
  if(!meshes.length){context.fillStyle='#51606b';context.font='28px system-ui, sans-serif';context.textAlign='center';context.textBaseline='middle';context.fillText(t('No parts'),canvas.width/2,canvas.height/2);}
 }
-function boxOf(results:readonly GeometryResult[]){
+export function boxOf(results:readonly GeometryResult[]){
  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
  for(const r of results)for(const b of r.bodies)if(!b.hole&&b.indices.length)for(let i=0;i<3;i++){min[i]=Math.min(min[i],b.bounds.min[i]);max[i]=Math.max(max[i],b.bounds.max[i]);}
  return Number.isFinite(min[0])?{min,max}:undefined;
