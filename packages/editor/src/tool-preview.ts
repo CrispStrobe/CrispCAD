@@ -9,7 +9,9 @@ import {nearestTriangle} from './body-parts.js';
 import type {BodyParts} from './body-parts.js';
 
 /** A see-through surface with the lines that outline it, in world millimetres. */
-export interface ToolPreview {readonly positions:readonly number[];readonly indices:readonly number[];readonly lines:readonly (readonly Vec3[])[]}
+export interface ToolPreview {readonly positions:readonly number[];readonly indices:readonly number[];readonly lines:readonly (readonly Vec3[])[];
+ /** Lines drawn in the warning colour: a part that lies where it may not be meant (a sketch past its face). */
+ readonly warn?:readonly (readonly Vec3[])[]}
 /** Where a handle can sit, and the direction in which pulling it makes the value larger. */
 export interface HandleSpot {readonly at:Vec3;readonly direction:Vec3;
  /** How much the value grows per millimetre pulled, where that is not 1 (an angle: degrees). */

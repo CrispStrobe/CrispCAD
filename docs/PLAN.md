@@ -453,7 +453,10 @@ compared with the model before it (bodies, volume, separate pieces, the parts a 
 (120 s) stops a call without a change; answers mark texts from the model and files as data. Open from P33: tasks for agents scored
 from the saved file, MCP tools in groups.
 
-**P25. Snapping that remembers (M).**
+**P25. Snapping that remembers (M). Done 2026-12-15:** `packages/core/src/point-snap.ts` (`snapPoint`, one pure function with
+memory), used while moving bodies on the workplane (`packages/editor/src/move-snap.ts`; the Snap switch turns it off, Alt moves
+freely) and in the in-view sketch on a face. Tests: `tests/point-snap.test.ts`, `tests/browser/move-snap.spec.ts`. Not yet: the
+arrow of a tool, and moving across a face that is not level. The original task:
 Rest on two points, then land where their lines cross; also parallel to, or on the extension of, an edge. A label says what was met ("middle
 of the edge"). One pure function from points, edges and pointer to position, reason and guide lines; first for moving, then for P14.
 Fixed priority and one switch, so that it does not get in the way.
@@ -530,7 +533,7 @@ Mirror, pattern, split and holes still open a window over the model (rule 2 of U
 depth, choose the screw by name. Also: when an existing feature is changed and nothing fits, name the edge in the way, as for new ones.
 **Done when** no modelling tool opens a window, with browser tests by mouse, finger and keyboard, and the commands stay the same.
 
-**P40. Sketch in the view, on the face (M, right after P14).**
+**P40. Sketch in the view, on the face (M, right after P14).** Since 2026-12-15 also: a sketch past the face's outline is hatched and named ("5 mm past the lower edge: this makes a notch"), distances from all four edges, small handle marks with 44 px targets, and a handle that moves the whole outline.
 P14 (bb91744) puts sketches on faces, but the sketch itself is still drawn in a window that covers the model, without the face's edges, its
 middle or any reference to where the shape lands. Draw directly on the face in the 3D view instead: the face's outline and frame (0, 0, X, Y)
 shown, rectangle, circle and outline with handles and typed sizes, snapping to the face's edges and middle (first part of P25), the window gone.

@@ -3,8 +3,8 @@
 // the shape lies on the face with handles to drag, and the panel beside the view takes the sizes as numbers. Handles snap
 // to the face's corners, the middles of its edges, its middle and its edges (face-snap.ts), and say what they met.
 // Rectangle, circle and outline; Next hands the sketch to Extrude or cut. No window covers the model.
-import {edgeMiddle,evaluateSketch,faceMiddle,facePoint,featureValue,snapOnFace,t} from '@brickwright/cad-core';
-import type {CadDocument,FaceFrame,FaceSnap,SketchProfile,SnapEdge,Vec3} from '@brickwright/cad-core';
+import {edgeMiddle,evaluateSketch,faceMiddle,hatch,outsideParts,pastFace,segmentsOf,snapPoint,facePoint,featureValue,t} from '@brickwright/cad-core';
+import type {CadDocument,FaceFrame,FaceSnap,SketchProfile,SnapEdge,SnapTarget,Vec3} from '@brickwright/cad-core';
 import * as THREE from 'three';
 import type {BodyParts} from './body-parts.js';
 import type {PartPickView,PartView} from './part-selection.js';
@@ -90,16 +90,19 @@ export function mountFaceSketchView(options:FaceSketchViewOptions){
  const field=(label:string)=>{const wrap=el('label','tool-setting'),input=el('input');input.type='text';input.autocomplete='off';input.spellcheck=false;input.inputMode='decimal';wrap.append(el('span','',label),input);return {wrap,input};};
  const width=field(t('Width (mm)')),height=field(t('Height (mm)')),diameter=field(t('Diameter (mm)')),atX=field(t('Middle X (mm)')),atY=field(t('Middle Y (mm)'));
  // How far the shape stands from the face's edges at −X and −Y (its left and lower side, seen as the sketch is).
- const gapX=field(t('From the left edge (mm)')),gapY=field(t('From the lower edge (mm)'));
- const faceMin=[xs.length?Math.min(...xs):0,ys.length?Math.min(...ys):0];
+ const gapX=field(t('From the left edge (mm)')),gapY=field(t('From the lower edge (mm)')),gapRight=field(t('From the right edge (mm)')),gapUp=field(t('From the upper edge (mm)'));
+ const faceMin=[xs.length?Math.min(...xs):0,ys.length?Math.min(...ys):0],faceMax=[xs.length?Math.max(...xs):0,ys.length?Math.max(...ys):0];
+ const faceBox={min:[faceMin[0],faceMin[1]] as const,max:[faceMax[0],faceMax[1]] as const};
  const halfOf=(axis:0|1)=>shape.kind==='rectangle'?(axis?shape.height:shape.width)/2:shape.kind==='circle'?shape.diameter/2:0;
  const pointsWrap=el('label','tool-setting'),points=el('textarea');points.rows=4;points.spellcheck=false;points.setAttribute('aria-label',t('Points X, Y (mm), one per line'));pointsWrap.append(el('span','',t('Points X, Y (mm), one per line')),points);
  const tapHint=el('p','hint',t('Tap the face to add a point; drag a point to move it.'));
  const back=button(t('Take back the last point'),()=>{if(shape.kind==='outline'&&shape.points.length){shape.points.pop();update();}});
  const snapWrap=el('label','tool-setting tool-setting-check'),snapBox=el('input');snapBox.type='checkbox';snapBox.checked=true;snapWrap.append(snapBox,el('span','',t('Snap to the face: corners, middles, edges')));
  snapBox.onchange=()=>{snapping=snapBox.checked;};
- const fields=el('div','tool-fields');fields.append(kindWrap,width.wrap,height.wrap,diameter.wrap,atX.wrap,atY.wrap,gapX.wrap,gapY.wrap,pointsWrap,tapHint,back,snapWrap);
+ const fields=el('div','tool-fields');fields.append(kindWrap,width.wrap,height.wrap,diameter.wrap,atX.wrap,atY.wrap,gapX.wrap,gapY.wrap,gapRight.wrap,gapUp.wrap,pointsWrap,tapHint,back,snapWrap);
  const status=el('p','tool-panel-state');status.setAttribute('role','status');
+ // Reaching past the face is allowed: said here, and the part outside is drawn in the warning colour.
+ const past=el('p','face-sketch-past');past.setAttribute('aria-live','polite');
  const alert=el('p','tool-panel-problem');alert.setAttribute('role','alert');
  const more=el('details','tool-panel-more');more.append(el('summary','',t('More')));
  const dxf=el('input');dxf.type='file';dxf.accept='.dxf';dxf.setAttribute('aria-label',t('Import DXF outline'));const dxfWrap=el('label','tool-setting');dxfWrap.append(el('span','',t('Import DXF outline')),dxf);
@@ -108,7 +111,7 @@ export function mountFaceSketchView(options:FaceSketchViewOptions){
  dxf.onchange=async()=>{const file=dxf.files?.[0];if(!file)return;try{shape={kind:'fixed',profile:readSketchDxf(new Uint8Array(await file.arrayBuffer()))};if(![...kind.options].some(o=>o.value==='fixed')){const o=el('option','',t('As drawn'));o.value='fixed';kind.append(o);}problem='';update();}catch(error){problem=error instanceof Error?error.message:String(error);render();}};
  const footer=el('div','tool-panel-footer'),cancel=button(t('Cancel'),()=>finish(false)),next=button(options.profile?t('Apply sketch changes'):t('Next: extrude or cut'),()=>finish(true),'primary');
  cancel.title=t('Leave without a change (Escape)');next.title=t('Go on (Enter)');footer.append(cancel,next);
- panel.append(header,where,fields,status,alert,more,footer);
+ panel.append(header,where,fields,status,past,alert,more,footer);
  options.main.append(panel);options.main.dataset.tool='true';
 
  // Typed sizes -----------------------------------------------------------------------------------
@@ -122,6 +125,8 @@ export function mountFaceSketchView(options:FaceSketchViewOptions){
  atY.input.onchange=typed(()=>{if(shape.kind==='rectangle'||shape.kind==='circle')shape.y=position(atY.input);});
  gapX.input.onchange=typed(()=>{if(shape.kind==='rectangle'||shape.kind==='circle')shape.x=round(faceMin[0]+position(gapX.input)+halfOf(0),1e-6);});
  gapY.input.onchange=typed(()=>{if(shape.kind==='rectangle'||shape.kind==='circle')shape.y=round(faceMin[1]+position(gapY.input)+halfOf(1),1e-6);});
+ gapRight.input.onchange=typed(()=>{if(shape.kind==='rectangle'||shape.kind==='circle')shape.x=round(faceMax[0]-position(gapRight.input)-halfOf(0),1e-6);});
+ gapUp.input.onchange=typed(()=>{if(shape.kind==='rectangle'||shape.kind==='circle')shape.y=round(faceMax[1]-position(gapUp.input)-halfOf(1),1e-6);});
  points.onchange=typed(()=>{
   if(shape.kind!=='outline')return;
   const list=points.value.split('\n').map(line=>line.trim()).filter(Boolean).map(line=>{const parts=line.split(/[,;\s]+/).map(Number);if(parts.length!==2||!parts.every(Number.isFinite))throw new Error(t('Give each point as X, Y on a line of its own.'));return [parts[0],parts[1]] as [number,number];});
@@ -137,26 +142,32 @@ export function mountFaceSketchView(options:FaceSketchViewOptions){
  const surface=parts.mesh?{body:parts.body,mesh:parts.mesh}:undefined;
  const pick:PartPickView=view.pickParts({body:parts.body,...(surface?{surface,faces:true}:{}),tap(hit){
   if(shape.kind!=='outline'||hit.face!==face||!hit.point){if(shape.kind==='outline'&&hit.face!==face){problem=t('Tap the face the sketch is on.');render();}return;}
-  const placed=snap(local(hit.point));shape.points.push(placed);problem='';update();
+  const placed=snap(local(hit.point),shape.points.at(-1));shape.points.push(placed);problem='';update();
  },end:()=>finish(false)});
  pick.setPicked({edges:[],faces:[face],seeThrough:true});
  const layer=el('div','face-sketch-layer');options.viewHost.append(layer);
  const axisX=el('span','face-sketch-axis','X'),axisY=el('span','face-sketch-axis','Y'),snapLabel=el('span','face-sketch-snap');snapLabel.hidden=true;layer.append(axisX,axisY,snapLabel);
  /** A point in the face's coordinates, snapped by the rules of face-snap.ts at the current zoom. */
- function snap(p:[number,number]):[number,number]{
-  const tolerance=12*view.scaleAt(world(p[0],p[1]));
-  lastSnap=snapOnFace(p,edges,{tolerance,step,off:!snapping});return lastSnap.point;
+ // What there is to meet on the face (point-snap.ts, P25): corners, middles of edges, the middle, 0, 0 and the edges, with
+ // what the handle rested on remembered, so that it can land where lines through two of them cross.
+ const targets:SnapTarget[]=[
+  ...edges.flatMap(edge=>edge.length>1?[{at:edge[0],kind:'corner' as const,label:t('corner of the face')},{at:edge[edge.length-1],kind:'corner' as const,label:t('corner of the face')},{at:edgeMiddle(edge),kind:'edge-middle' as const,label:t('middle of the edge')}]:[]),
+  {at:middle,kind:'middle',label:t('middle of the face')},{at:[0,0],kind:'origin',label:t('0, 0 of the sketch')}];
+ const segments=segmentsOf(edges);let memory:readonly SnapTarget[]=[];
+ function snap(p:[number,number],anchor?:[number,number]):[number,number]{
+  const tolerance=12*view.scaleAt(world(p[0],p[1])),found=snapPoint(p,{points:targets,edges:segments},memory,{tolerance,step,off:!snapping,...(anchor?{anchor}:{})});
+  memory=found.memory;lastSnap={point:found.point,reason:found.reason as FaceSnap['reason'],label:found.label,guides:found.guides};return found.point;
  }
  interface Handle {readonly element:HTMLButtonElement;at():[number,number];move(p:[number,number]):void}
  let handles:Handle[]=[];
- function makeHandle(label:string,at:()=>[number,number],move:(p:[number,number])=>void,square=false):Handle{
+ function makeHandle(label:string,at:()=>[number,number],move:(p:[number,number])=>void,square=false,anchor?:()=>[number,number]|undefined):Handle{
   const element=button('',()=>{},`face-sketch-handle${square?' face-sketch-handle-size':''}`);element.setAttribute('aria-label',label);element.title=t('Drag, or use the arrow keys. Shift: fine');
   let held:number|undefined;
   element.onpointerdown=event=>{held=event.pointerId;element.setPointerCapture(event.pointerId);event.preventDefault();event.stopPropagation();};
   element.onpointermove=event=>{
    if(held!==event.pointerId)return;
    const box=options.viewHost.getBoundingClientRect(),hit=view.planePoint(event.clientX-box.left,event.clientY-box.top,frame.origin,frame.n);if(!hit)return;
-   move(snap(local(hit)));problem='';update();showSnap(element);
+   move(snap(local(hit),anchor?.()));problem='';update();showSnap(element);
   };
   const release=(event:PointerEvent)=>{if(held!==event.pointerId)return;held=undefined;lastSnap=undefined;snapLabel.hidden=true;update();};
   element.onpointerup=release;element.onpointercancel=release;
@@ -183,7 +194,13 @@ export function mountFaceSketchView(options:FaceSketchViewOptions){
    handles.push(makeHandle(t('Size of the circle'),()=>[s.x+s.diameter/2,s.y],p=>{s.diameter=Math.max(.02,round(2*Math.hypot(p[0]-s.x,p[1]-s.y),1e-6));},true));
   }else if(shape.kind==='outline'){
    const s=shape;
-   s.points.forEach((_,i)=>handles.push(makeHandle(t`Point ${i+1}`,()=>s.points[i],p=>{s.points[i]=p;})));
+   s.points.forEach((_,i)=>handles.push(makeHandle(t`Point ${i+1}`,()=>s.points[i],p=>{s.points[i]=p;},false,()=>i?s.points[i-1]:undefined)));
+   // The whole outline moves by its middle (the middle of the box around it).
+   if(s.points.length>=3){
+    const centre=():[number,number]=>{const px=s.points.map(p=>p[0]),py=s.points.map(p=>p[1]);return [(Math.min(...px)+Math.max(...px))/2,(Math.min(...py)+Math.max(...py))/2];};
+    const mover=makeHandle(t('Move the outline'),centre,p=>{const [cx,cy]=centre(),dx=p[0]-cx,dy=p[1]-cy;s.points=s.points.map(q=>[round(q[0]+dx,1e-6),round(q[1]+dy,1e-6)]);});
+    mover.element.classList.add('face-sketch-handle-move');handles.push(mover);
+   }
   }
   place();
  }
@@ -205,7 +222,12 @@ export function mountFaceSketchView(options:FaceSketchViewOptions){
    for(const p of flat)positions.push(...world(p[0],p[1]));
    try{for(const tri of THREE.ShapeUtils.triangulateShape(contour.map(p=>new THREE.Vector2(...p)),holes.map(h=>h.map(p=>new THREE.Vector2(...p)))))indices.push(...tri);}catch{/* Lines only. */}
   }else if(shape.kind==='outline'&&shape.points.length>1)lines.push(shape.points.map(p=>world(p[0],p[1])));
-  view.showPreview({positions,indices,lines});
+  const warn:Vec3[][]=[];
+  if('loops' in drawn&&edges.length){
+   const spacing=Math.max(.5,Math.min(...size)/25);
+   for(const part of outsideParts(drawn.loops[0],faceBox)){warn.push([...part,part[0]].map(p=>world(p[0],p[1])));for(const [a,b] of hatch(part,spacing))warn.push([world(a[0],a[1]),world(b[0],b[1])]);}
+  }
+  view.showPreview({positions,indices,lines,warn});
   layer.dataset.axis=String(axis);
  }
  function place(){
@@ -221,16 +243,18 @@ export function mountFaceSketchView(options:FaceSketchViewOptions){
  function render(){
   const s=shape,rect=s.kind==='rectangle',circle=s.kind==='circle',points2=s.kind==='outline';
   kind.value=s.kind;
-  width.wrap.hidden=height.wrap.hidden=!rect;diameter.wrap.hidden=!circle;atX.wrap.hidden=atY.wrap.hidden=gapX.wrap.hidden=gapY.wrap.hidden=!(rect||circle);pointsWrap.hidden=tapHint.hidden=back.hidden=!points2;
+  width.wrap.hidden=height.wrap.hidden=!rect;diameter.wrap.hidden=!circle;atX.wrap.hidden=atY.wrap.hidden=gapX.wrap.hidden=gapY.wrap.hidden=gapRight.wrap.hidden=gapUp.wrap.hidden=!(rect||circle);pointsWrap.hidden=tapHint.hidden=back.hidden=!points2;
   const set=(input:HTMLInputElement,value:number)=>{if(document.activeElement!==input)input.value=shown(value);};
   if(rect){set(width.input,s.width);set(height.input,s.height);}
   if(circle)set(diameter.input,s.diameter);
-  if(rect||circle){set(atX.input,s.x);set(atY.input,s.y);set(gapX.input,s.x-halfOf(0)-faceMin[0]);set(gapY.input,s.y-halfOf(1)-faceMin[1]);}
+  if(rect||circle){set(atX.input,s.x);set(atY.input,s.y);set(gapX.input,s.x-halfOf(0)-faceMin[0]);set(gapY.input,s.y-halfOf(1)-faceMin[1]);set(gapRight.input,faceMax[0]-s.x-halfOf(0));set(gapUp.input,faceMax[1]-s.y-halfOf(1));}
   if(points2&&document.activeElement!==points)points.value=s.points.map(p=>`${shown(p[0])}, ${shown(p[1])}`).join('\n');
   back.disabled=!points2||!s.points.length;
   const drawn=outline();
   next.disabled='why' in drawn;
   status.textContent='why' in drawn?drawn.why:rect?t`Rectangle ${shown(s.width)} × ${shown(s.height)} mm, middle at ${shown(s.x)}, ${shown(s.y)}`:circle?t`Circle ⌀ ${shown(s.diameter)} mm, middle at ${shown(s.x)}, ${shown(s.y)}`:points2?t`Outline with ${s.points.length} points`:t('The shape as it was drawn');
+  const beyond='loops' in drawn&&edges.length?pastFace(drawn.loops,faceBox):[],word={left:t('left'),right:t('right'),lower:t('lower'),upper:t('upper')};
+  past.textContent=beyond.map(({side,by})=>t`${shown(by)} mm past the ${word[side]} edge: this makes a notch.`).join(' ');past.hidden=!beyond.length;panel.dataset.past=beyond.map(b=>b.side).join(' ');
   alert.textContent=problem;alert.hidden=!problem;
   panel.dataset.shape=s.kind;
  }

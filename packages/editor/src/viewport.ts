@@ -42,6 +42,8 @@ import type {FaceHit,FaceOverlay,PickableFaces} from './viewport-face-pick.js';
 import {createFindingOverlay,markBounds} from './viewport-findings.js';
 import type {FindingOverlay} from './viewport-findings.js';
 import type {ManufacturingMark} from '@brickwright/cad-core';
+import {createMoveSnap} from './move-snap.js';
+import type {MoveSnapBody,MoveSnapResult} from './move-snap.js';
 const RAD = Math.PI / 180;
 export type ViewDirection = 'top' | 'bottom' | 'front' | 'back' | 'right' | 'left' | 'iso';
 const directions: Record<ViewDirection, [number, number, number]> = { top: [0, -0.00001, 1], bottom: [0, -0.00001, -1], front: [0, -1, 0], back: [0, 1, 0], right: [1, 0, 0], left: [-1, 0, 0], iso: [1, -1.4, 1] };
@@ -152,6 +154,27 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
   function endBox(){if(!boxSelect)return;const id=boxSelect.pointerId;gizmo.enabled=boxSelect.gizmoEnabled;boxSelect=undefined;marquee.hidden=true;orbit.enabled=true;touches.reset();down=null;suppressTap=false;if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);}
   let placementCommit:((point:PlacementPointer)=>void)|undefined,placementCanceled:(()=>void)|undefined,placementControls:{rotate:boolean;gizmo:boolean}|undefined;
   let surfaceSnapEnabled=true;canvas.dataset.surfaceSnap='true';
+  // P25: while bodies move on the workplane, their box snaps to the other bodies' boxes, with memory (move-snap.ts).
+  const moveSnapper=createMoveSnap(),moveSnapBegun=new WeakSet<object>();let moveGuides:{dispose():void}|undefined,moveLabel:HTMLSpanElement|undefined;
+  function clearMoveSnap(){moveGuides?.dispose();moveGuides=undefined;moveLabel?.remove();moveLabel=undefined;delete canvas.dataset.moveSnap;}
+  function snapMove(drag:object,dx:number,dy:number,z:number,ids:readonly string[],at:{clientX:number;clientY:number},free:boolean):[number,number]{
+    if(!surfaceSnapEnabled||free){clearMoveSnap();return [dx,dy];}
+    if(!moveSnapBegun.has(drag)){
+      moveSnapBegun.add(drag);
+      const box=(id:string):MoveSnapBody|undefined=>{const mesh=meshes.get(id);if(!mesh)return undefined;const b=new THREE.Box3().setFromObject(mesh);return b.isEmpty()?undefined:{id,name:session.state.document.nodes[id]?.name??id,min:b.min.toArray() as Vec3,max:b.max.toArray() as Vec3};};
+      moveSnapper.begin(ids.flatMap(id=>box(id)??[]),[...meshes.keys()].filter(id=>!ids.includes(id)).flatMap(id=>box(id)??[]));
+    }
+    const result:MoveSnapResult=moveSnapper.adjust(dx,dy,10*worldPerPixel(camera.position.distanceTo(orbit.target)));
+    moveGuides?.dispose();moveGuides=undefined;
+    if(result.snap){
+      const lines=result.snap.guides.map(([a,b])=>[[a[0],a[1],z],[b[0],b[1],z]] as Vec3[]);
+      if(lines.length)moveGuides=createPreviewOverlay(scene,{positions:[],indices:[],lines});
+      canvas.dataset.moveSnap=result.snap.reason;
+      if(!moveLabel){moveLabel=document.createElement('span');moveLabel.className='move-snap-label';container.append(moveLabel);}
+      const rect=container.getBoundingClientRect();moveLabel.textContent=result.snap.label;moveLabel.style.left=`${at.clientX-rect.left+18}px`;moveLabel.style.top=`${at.clientY-rect.top-34}px`;
+    }else{moveLabel?.remove();moveLabel=undefined;delete canvas.dataset.moveSnap;}
+    return [result.dx,result.dy];
+  }
   const moveSurface=createSurfacePlacement(scene,()=>camera,canvas,meshes,()=>session.state.document,()=>gridStep,()=>fineEnabled,()=>surfaceSnapEnabled,'moveSnap');
   const surfacePlacement=createSurfacePlacement(scene,()=>camera,canvas,meshes,()=>session.state.document,()=>gridStep,()=>fineEnabled,()=>surfaceSnapEnabled);
   function endPlacement(notify=true){const wasActive=surfacePlacement.active;surfacePlacement.end();if(placementControls){orbit.enableRotate=placementControls.rotate;gizmo.enabled=placementControls.gizmo;placementControls=undefined;gizmo.getHelper().visible=true;}if(notify&&wasActive)placementCanceled?.();}
@@ -306,7 +329,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     draw();
   };
   const cancelTransform = () => {pendingMove=undefined;moveSurface.end();if(resizeControls?.active){resizeControls.cancel();return;}endBox();resizeDelta=undefined;
-    if(directDrag){if(canvas.hasPointerCapture(directDrag.pointerId))canvas.releasePointerCapture(directDrag.pointerId);for(const id of directDrag.transforms.keys()){const mesh=meshes.get(id);if(mesh){mesh.matrix.identity();mesh.matrixWorldNeedsUpdate=true;}}directDrag=null;orbit.enableRotate=true;draw();}
+    if(directDrag){if(canvas.hasPointerCapture(directDrag.pointerId))canvas.releasePointerCapture(directDrag.pointerId);for(const id of directDrag.transforms.keys()){const mesh=meshes.get(id);if(mesh){mesh.matrix.identity();mesh.matrixWorldNeedsUpdate=true;}}directDrag=null;moveSnapper.end();clearMoveSnap();orbit.enableRotate=true;draw();}
     if (!drag) return;
     for (const id of drag.transforms.keys()) { const mesh = meshes.get(id); if (mesh) { mesh.matrix.identity(); mesh.matrixWorldNeedsUpdate = true; } }
     drag = null; gizmo.reset(); orbit.enabled = true; placeGizmo();
@@ -377,10 +400,10 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     // Following surfaces places the body under the pointer, so fine precision moves a virtual
     // pointer a tenth as far as the real one (travel integrates, so switching does not jump).
     const v=directDrag.virtual,k=gizmo.isFine()?.1:1;v.x+=(e.clientX-v.lastX)*k;v.y+=(e.clientY-v.lastY)*k;v.lastX=e.clientX;v.lastY=e.clientY;
-    if(surfaceSnapEnabled&&!e.altKey){if(!moveSurface.active)moveSurface.begin([...directDrag.transforms.keys()],true);const pose=moveSurface.move({clientX:v.x,clientY:v.y,shiftKey:e.shiftKey,altKey:e.altKey});if(pose){const next=surfaceMove([...directDrag.transforms].map(([id,transform])=>({id,transform})),directDrag.base,pose.point,pose.normal);directDrag.updates=next.updates;directDrag.moved=true;for(const id of directDrag.transforms.keys()){const mesh=meshes.get(id);if(mesh){mesh.matrixAutoUpdate=false;mesh.matrix.copy(next.delta);mesh.matrixWorldNeedsUpdate=true;}}return;}}
+    if(surfaceSnapEnabled&&!e.altKey){if(!moveSurface.active)moveSurface.begin([...directDrag.transforms.keys()],true);const pose=moveSurface.move({clientX:v.x,clientY:v.y,shiftKey:e.shiftKey,altKey:e.altKey});if(pose){let point=pose.point;if(pose.normal[2]>.999){const base=directDrag.base,[dx,dy]=snapMove(directDrag,point[0]-base[0],point[1]-base[1],point[2]+.05,[...directDrag.transforms.keys()],e,false);point=[base[0]+dx,base[1]+dy,point[2]] as typeof point;}else clearMoveSnap();const next=surfaceMove([...directDrag.transforms].map(([id,transform])=>({id,transform})),directDrag.base,point,pose.normal);directDrag.updates=next.updates;directDrag.moved=true;for(const id of directDrag.transforms.keys()){const mesh=meshes.get(id);if(mesh){mesh.matrixAutoUpdate=false;mesh.matrix.copy(next.delta);mesh.matrixWorldNeedsUpdate=true;}}return;}}
     moveSurface.end();directDrag.updates=undefined;
     pointerRay(e);const point=ray.ray.intersectPlane(directDrag.plane,new THREE.Vector3());if(!point)return;
-    const d=point.sub(directDrag.start);directDrag.usedFine||=gizmo.isFine();const filtered=directDrag.precision.sample([d.x,d.y,d.z],gizmo.isFine());directDrag.offset=snapDelta(filtered,(gridStep||.01)/(directDrag.usedFine?10:1));directDrag.moved=true;
+    const d=point.sub(directDrag.start);directDrag.usedFine||=gizmo.isFine();const filtered=directDrag.precision.sample([d.x,d.y,d.z],gizmo.isFine());directDrag.offset=snapDelta(filtered,(gridStep||.01)/(directDrag.usedFine?10:1));{const [dx,dy]=snapMove(directDrag,directDrag.offset[0],directDrag.offset[1],directDrag.base[2]+directDrag.offset[2]+.05,[...directDrag.transforms.keys()],e,e.altKey);directDrag.offset=[dx,dy,directDrag.offset[2]];}directDrag.moved=true;
     for(const id of directDrag.transforms.keys()){const mesh=meshes.get(id);if(mesh){mesh.matrixAutoUpdate=false;mesh.matrix.makeTranslation(...directDrag.offset);mesh.matrixWorldNeedsUpdate=true;}}
   }
   const onUp = (e: PointerEvent) => {
@@ -401,7 +424,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       e.preventDefault();e.stopImmediatePropagation();return;
     }
     if(cameraDrag?.id===e.pointerId){gizmo.enabled=cameraDrag.gizmoEnabled;cameraDrag=undefined;orbit.enabled=true;if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);e.preventDefault();e.stopImmediatePropagation();return;}
-    if(directDrag?.pointerId===e.pointerId){flushDraw();const action=directDrag;directDrag=null;moveSurface.end();if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);orbit.enableRotate=true;if(action.moved){down=null;touches.reset();suppressTap=false;try{session.transform(action.updates??[...action.transforms].map(([id,transform])=>({id,transform:{...transform,position:transform.position.map((v,i)=>v+action.offset[i]) as Vec3}})));}catch(error){for(const id of action.transforms.keys()){const mesh=meshes.get(id);if(mesh){mesh.matrix.identity();mesh.matrixWorldNeedsUpdate=true;}}onError(error);draw();}return;}}
+    if(directDrag?.pointerId===e.pointerId){flushDraw();const action=directDrag;directDrag=null;moveSurface.end();moveSnapper.end();clearMoveSnap();if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);orbit.enableRotate=true;if(action.moved){down=null;touches.reset();suppressTap=false;try{session.transform(action.updates??[...action.transforms].map(([id,transform])=>({id,transform:{...transform,position:transform.position.map((v,i)=>v+action.offset[i]) as Vec3}})));}catch(error){for(const id of action.transforms.keys()){const mesh=meshes.get(id);if(mesh){mesh.matrix.identity();mesh.matrixWorldNeedsUpdate=true;}}onError(error);draw();}return;}}
     const gesture = e.pointerType === 'touch' ? touches.up({ id: e.pointerId, t: e.timeStamp, x: e.clientX, y: e.clientY }) : null;
     if(surfacePlacement.active){const allowed=!suppressTap&&e.button===0;down=null;if(!touches.count)suppressTap=false;if(allowed)placementCommit?.(e);return;}
     const start = down; if (!start || start.pointerId !== e.pointerId) { if (!touches.count) { down = null; suppressTap = false; } return; }
@@ -627,7 +650,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     scaleAt(point:Vec3){return worldPerPixel(Math.max(1e-6,new THREE.Vector3(...point).sub(camera.position).dot(camera.getWorldDirection(new THREE.Vector3()))));},
     visible(point:Vec3){camera.updateMatrixWorld();const p=new THREE.Vector3(...point),seen=p.clone().project(camera);return Math.abs(seen.x)<1&&Math.abs(seen.y)<1&&(partPick?partPointVisible(p):edgePointVisible(p));},
     get size(){return {width:container.clientWidth,height:container.clientHeight};},
-    showPreview(preview:ToolPreview|undefined){toolPreview?.dispose();toolPreview=preview&&(preview.positions.length||preview.lines.length)?createPreviewOverlay(scene,preview):undefined;if(preview)canvas.dataset.toolPreview='true';else delete canvas.dataset.toolPreview;scheduleDraw();},
+    showPreview(preview:ToolPreview|undefined){toolPreview?.dispose();toolPreview=preview&&(preview.positions.length||preview.lines.length||preview.warn?.length)?createPreviewOverlay(scene,preview):undefined;if(preview)canvas.dataset.toolPreview='true';else delete canvas.dataset.toolPreview;scheduleDraw();},
     /** Where the ray through a view position (CSS px from the view's top left) meets a plane, or undefined. */
     planePoint(x:number,y:number,origin:Vec3,normal:Vec3):Vec3|undefined{
       camera.updateMatrixWorld();const caster=new THREE.Raycaster();caster.setFromCamera(new THREE.Vector2(x/Math.max(1,container.clientWidth)*2-1,-y/Math.max(1,container.clientHeight)*2+1),camera);

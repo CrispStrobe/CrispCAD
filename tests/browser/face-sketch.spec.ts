@@ -42,6 +42,9 @@ test('tap the top, sketch on it in the view, snap to an edge, cut a pocket; it s
  const to={x:view.x+edge.x+3,y:view.y+edge.y-2};
  await m.drag(from,to,async()=>{await expect(page.locator('.face-sketch-snap')).toHaveText('middle of the edge');await shot(page,info,'3-snapped.png');});
  const y=Number(await sketch.getByRole('textbox',{name:'Middle Y (mm)'}).inputValue());expect(Math.abs(y)).toBe(15);
+ // Half of it now lies past the face: allowed, drawn hatched, and said in the panel.
+ await expect(sketch).toContainText(/5 mm past the (lower|upper) edge: this makes a notch\./);
+ await expect(sketch).toHaveAttribute('data-past',/lower|upper/);
  expect(await sketch.getByRole('textbox',{name:'Middle X (mm)'}).inputValue()).toBe('0');
  // 5 mm from the face's left and lower edges, typed (as a finger or the keyboard does it).
  for(const [name,value] of [['Width (mm)','10'],['Height (mm)','6'],['From the left edge (mm)','5'],['From the lower edge (mm)','5']] as const){const input=sketch.getByRole('textbox',{name});await input.fill(value);await input.press('Tab');}
@@ -81,6 +84,10 @@ test('from the menu with the keyboard alone: a face, a circle on it, moved by ar
  const x=Number(await sketch.getByRole('textbox',{name:'Middle X (mm)'}).inputValue());
  await page.getByRole('button',{name:'Middle of the sketch'}).focus();await page.keyboard.press('ArrowRight');await page.keyboard.press('ArrowRight');
  await expect(sketch.getByRole('textbox',{name:'Middle X (mm)'})).toHaveValue(String(x+1));
+ // 4 mm from the right edge, typed: the circle's middle is 4 + 4 mm in from it.
+ const right=sketch.getByRole('textbox',{name:'From the right edge (mm)'});await right.focus();await right.fill('4');await page.keyboard.press('Tab');
+ // Left, the diameter and right add up to the face's width (a side of the 40 × 30 × 20 box).
+ const left=Number(await sketch.getByRole('textbox',{name:'From the left edge (mm)'}).inputValue());expect([20,30,40]).toContain(left+8+4);
  await shot(page,info,'7-circle-in-view.png');
  await sketch.getByRole('button',{name:'Next: extrude or cut'}).focus();await page.keyboard.press('Enter');
  const panel=panelOf(page,'Extrude or cut');await exact(panel);

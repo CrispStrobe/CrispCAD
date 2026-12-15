@@ -13,5 +13,7 @@ export function createPreviewOverlay(scene:THREE.Scene,preview:ToolPreview){
  const surface=new THREE.MeshBasicMaterial({color:'#2f7fe8',transparent:true,opacity:.38,depthTest:false,depthWrite:false,side:THREE.DoubleSide}),mesh=new THREE.Mesh(geometry,surface);mesh.renderOrder=64;group.add(mesh);
  const segments=preview.lines.flatMap(line=>line.slice(1).flatMap((point,i)=>[...line[i],...point])),lines=new LineSegmentsGeometry(),stroke=new LineMaterial({color:new THREE.Color('#0a3f9e'),linewidth:1.75,transparent:true,depthTest:false,depthWrite:false});
  if(segments.length){lines.setPositions(segments);const outline=new LineSegments2(lines,stroke);outline.renderOrder=65;group.add(outline);}
- return {dispose(){scene.remove(group);geometry.dispose();lines.dispose();surface.dispose();stroke.dispose();}};
+ const warned=(preview.warn??[]).flatMap(line=>line.slice(1).flatMap((point,i)=>[...line[i],...point])),warnLines=new LineSegmentsGeometry(),warnStroke=new LineMaterial({color:new THREE.Color('#e8741a'),linewidth:1.75,transparent:true,depthTest:false,depthWrite:false});
+ if(warned.length){warnLines.setPositions(warned);const marks=new LineSegments2(warnLines,warnStroke);marks.renderOrder=66;group.add(marks);}
+ return {dispose(){scene.remove(group);geometry.dispose();lines.dispose();surface.dispose();stroke.dispose();warnLines.dispose();warnStroke.dispose();}};
 }
