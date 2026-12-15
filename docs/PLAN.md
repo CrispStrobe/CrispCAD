@@ -47,7 +47,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 |---|---|---|
 | 1 | P1 BrickWright: pin current CrispCAD | recurring sync |
 | 2 | P0 full test pass on one commit; then P15b, P18, P19 | in work (draft on `wip/browser-specs`) |
-| 3 | P12d freeform prototype | in work on `wip/p12d-freeform`; owner answers first |
+| 3 | P12d freeform | prototype on `main`; owner answers first ([FREEFORM.md](FREEFORM.md)) |
 | 4 | P37 printed joints | waiting for test prints |
 | 5 | P39 remaining windows onto the tool base | |
 | 6 | P13b script numbers, P25b snapping | follow-ups |
@@ -72,10 +72,9 @@ cause) and that commit is named in HISTORY.md. How: [TEST-RUNS.md](TEST-RUNS.md)
 and `docs/CAD-EDITOR-INTEGRATION.md` there has the dated note. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).
 
-**P12d. Freeform modelling (L).** Prototype on `wip/p12d-freeform` (cage → exact B-spline solid). Left: view framing, arrow
-crowding, iPad walkthrough; then show it to the owner, who answers four questions before the full build (control points in 3D
-by mouse, touch and pencil, symmetry, G1/G2, curvature display; interaction design written first, shipped in slices).
-**Done when** the owner has answered and the first slice is scoped here.
+**P12d. Freeform modelling (L).** The prototype is on `main` (Exact › *Freeform (Prototype)*); the owner tries it and answers
+the four questions in [FREEFORM.md](FREEFORM.md#questions-for-the-owner). Then: interaction design written first, the full build in
+slices. **Done when** the owner has answered and the first slice is scoped here.
 
 **P37. Joints for printed parts: waiting for test prints.** Snap fit, twist lock, print-in-place hinge, dovetail are built
 (version 71). The owner prints the coupons and stores the best play (`printer pick <fit> <mm>`). **Done when** each was printed and
@@ -188,7 +187,7 @@ the ratchet green.
 
 **P11. Owner decisions and device work (not for an agent alone).**
 - Print the P37 coupons and the UNO case ([PRINTING.md](PRINTING.md#the-uno-r3-case)); optionally a weighed print for P38.
-- Look at the P12d prototype and answer its questions.
+- Try the P12d freeform prototype and answer its four questions ([FREEFORM.md](FREEFORM.md#questions-for-the-owner)).
 - A real iPad and pencil test of the tool base and P12's tools; physical iPad measurement (CONVERGENCE task 1).
 - macOS app: `.igs`/`.iges` in `Main.swift` and new menu entries were never built; build and smoke-test when the owner allows.
 - BrickWright required status checks (so `--auto` would wait): BrickWright handoff T11.

@@ -151,14 +151,10 @@ Command `joint`, MCP `cad_joint`.
 **Freeform.** Starts from a box, ball, cylinder or an existing surface, never from an empty view. Tap a point, edge or
 face; one manipulator moves it. Mirror is one switch, shown as a line. Two displays: smooth and cage. Reach ("how far the
 neighbours follow") is one slider. Needs a tested prototype before the build.
-*Prototype, 2026-12-15* (Exact › *Freeform (Prototype)*, `packages/editor/src/freeform-prototype.ts`; shown to the owner before the build):
-a box (a tube of 8 × 3 points with flat ends) or a flat surface of 4 × 4 points beside the model. Points, edges and faces of the cage
-are 44 px targets drawn over the view; a tap chooses, a drag moves the choice in the plane of the screen, and X, Y, Z arrows of the tool
-base move it along one axis with the number to type; a ring (the top or bottom face of a box) also has *Size*. The smooth surface follows
-as a lit blue preview; on release the exact solid is built and shown as a body. An edge offers *Crease* / *Make smooth* for its whole
-line, a face *Add a ring* / *Add a row* and *Add a column*. *Mirror* moves the partner across X = 0. *Add to model* keeps the solid as an
-exact body (version 45, as a STEP import), one Undo step; the cage itself is not saved. Technique: the cage is the control net of a
-uniform bicubic B-spline surface (Catmull–Clark's limit on a regular cage), each piece one exact NURBS face of the kernel.
+*Prototype, 2026-12-15* (Exact › *Freeform (Prototype)*; [FREEFORM.md](FREEFORM.md)): a box or a flat surface as a cage of
+44 px points, edges and faces; drag the choice in the plane of the screen or by its X, Y, Z arrows (and *Size* for a box's end),
+whose numbers say how far this drag moves it; lit blue preview while dragging, the exact solid on release; *Crease*, *Add a
+ring/row/column*, *Mirror*; *Add to model* keeps an exact body. Shown to the owner before the build.
 
 ## While a tool runs
 

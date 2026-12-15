@@ -17,6 +17,9 @@ Newest first.
 
 ### Summary (all on CrispCAD `main` unless marked)
 
+- **P12d freeform prototype** (menu Exact › *Freeform (Prototype)*): a cage over a bicubic B-spline surface, exact solid on
+  release, crease, loops, mirror, Add to model; walkthrough on chromium and ipad; waits for the owner's answers
+  ([FREEFORM.md](FREEFORM.md)).
 - **P23a guard and kernel 0.1.15** (115fe21, 05fbb87): no exact result that contradicts the mesh kernel leaves the app.
 - **P12.0 tool base** (a154f9b and following): select first, arrow with a number, panel or sheet, preview, exact result.
 - **P12a sheet metal basics** (8bd1e9b, 75299d6, 6b3e3fb) and **P12c complete** (6b7c5bf, 38b1d02, f9cdb0c, 0cb72d8a): base,
