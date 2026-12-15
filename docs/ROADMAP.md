@@ -1,7 +1,10 @@
 # Roadmap
 
-**Start here (checkpoint 2026-12-14):** [PLAN.md](PLAN.md) — state of the chain and the open
-tasks with definitions of done.
+**Start here (checkpoint 2026-12-15):** [PLAN.md](PLAN.md) — state of the chain, what landed on 2026-12-15
+(sheet metal, surfaces, sketch on a face, snapping, script numbers from the view, requirements, printing
+aids and printer fits, joints waiting for test prints, building instructions, FreeCAD import, agent
+preview), what is in work on `wip/` branches, what waits for the owner, and the open tasks with
+definitions of done.
 
 **Earlier plan (2026-11-24):** [CrispCAD convergence](CRISPCAD-CONVERGENCE.md)
 covers the terminal and command layer, the optional exact SMLib backend and the

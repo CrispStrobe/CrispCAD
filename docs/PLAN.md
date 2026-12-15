@@ -1,4 +1,4 @@
-# Plan: where CrispCAD stands and what to do next (checkpoint 2026-12-14)
+# Plan: where CrispCAD stands and what to do next (checkpoint 2026-12-15)
 
 This is the entry point for whoever continues. Read this file, then the repo's `AGENTS.md`. The
 long history and the reasons behind earlier decisions are in
@@ -10,9 +10,56 @@ are in [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 
 | Repo | State at this checkpoint |
 |---|---|
-| crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, default branch `develop`) | `develop` at 2214c81be. kernelCAD upstream merged up to 8155f8ff1 (c847a2212, which the model library bundles). The quality and cycle ratchets are green. Catalog: 2,402 CC0 models in 50 kits, all built natively; 74 upstream build123d `.py` files kept as **Python twins** next to our `.kcad.ts` and used as an oracle (`experiments/python-twin-oracle/`, `catalog/python-twins.json`). Exact kernel `@crispcad/exact-kernel` 0.1.13 is the released one. |
-| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **63** (surfaces, P12b; 62: sketches on faces, P14; 61: sheet metal; 60: draft, 1373079; the newest version is one constant, `packages/core/src/document-version.ts`). Exact kernel package 0.1.14. See "What landed" below. |
-| BrickWright (`~/code/local/lite-work`, `main`) | `main` still pins CrispCAD **3d2cc5f**. PR #2786 moves it to 0f57f95 (document version 59), after PR #2789. #2759 (2026-12-14) repaired `main`'s own red checks. Task P1. |
+| crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, default branch `develop`) | `develop` at fbad21dea. Exact kernel `@crispcad/exact-kernel` **0.1.17** is the released one (0.1.15: USD BRep 1.0.2 with our patches rebased; 0.1.16/0.1.17: `importBrepBodies` for FreeCAD `.brep` shapes). kernelCAD upstream merged up to 8155f8ff1; catalog 2,402 CC0 models; ratchets green. |
+| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **71** (the one constant `packages/core/src/document-version.ts`; 64 requirements, 65 one-direction clearance and holes by face, 66 building-instruction steps, 67 hems, 68 partial flanges, 69 printer profiles and fits, 70 corner reliefs and bend table, 71 printed joints). Full vitest on aaadd5d: 3029 pass, 0 fail (Mac, load ~12). Later commits: full vitest on Colab per task, failures only timeouts that pass alone. Full browser suite not yet run on one commit (in work). |
+| BrickWright (`~/code/local/lite-work`, `main`) | `main` still pins CrispCAD **3d2cc5f**. #2789 merged (91a2907b31). PR #2786 (pin 0551414, head c637884a5): 54 jobs green, unit 6/8 and browser (heavy) red twice, unrelated to CAD; rerun of only those in progress, merge when green. BrickWright `main` is red since 6b54697e45 (workflow files reformatted; another session fixes the 25 tests): do not merge main into #2786 before that lands. **Next pin** (after #2786): CrispCAD at the current main, so BrickWright gets document versions 60–71 and kernel 0.1.17. Task P1. |
+
+## What landed 2026-12-15 (all on CrispCAD `main` unless marked)
+
+Each line: what a user can do now; commit; what is still open. Details in the task entries below.
+
+- **P23a guard and kernel 0.1.15** (115fe21, 05fbb87): no exact result that contradicts the mesh kernel leaves the app.
+- **P12.0 tool base** (a154f9b and following): select first, arrow with a number, panel or sheet, preview, exact result.
+- **P12a sheet metal basics** (8bd1e9b, 75299d6, 6b3e3fb) and **P12c complete** (6b7c5bf, 38b1d02, f9cdb0c, 0cb72d8a):
+  base, flange, cut-out tool, overlaps red, hems (single, double, rolled, teardrop), 180° folds, partial flanges with reliefs,
+  corner reliefs from the bend-line crossing, a bend order called one only when checked, bend table on the drawing.
+  Open: round reliefs (refused: the kernel cannot lay them flat), press-brake tooling not checked.
+- **P12b surfaces** (2a59bb9, 52e27ba): sheets from points, curves, edges; thicken, join, close, cut with a sheet; self-checks
+  of P23a for sheets. Open: picking points and curves in the view, sheet fillet, trimming, surfaces between two bodies' edges.
+- **P14 sketch on a face, P40 sketch in the view, P25 snapping** (bb91744, ba1790b, b61ac61, fda12d8): draw on a face with handles
+  or typed distances from all four edges; past the edge is hatched and named; snapping remembers points, crossings, extensions,
+  parallels, also for moving bodies. Open: snapping for tool arrows and on sloped faces.
+- **P13 numbers in scripts from the view** (4ee266f, f5654663): tap a face of a script body, drag the number that made it;
+  parameters and printer fits change at their source. Open: arrow placement for hidden bores, arrows for profiles, repeats, resize.
+- **P17 delete warning, P22 other apps' names, P24 agents cannot lose parts, P34 requirements** (006b8f6, 6a504a8, 359750b,
+  bae2a9b, 7ac36a6): requirements per axis, volume, mass, clearance (also one direction), hole by face, parameter.
+- **P16 agent preview, P20 first steps, P21 agents ask by pointing** (8cd41b9, a8a41ab, 9f96649). Open: P20 with a real first-time user.
+- **P27 mesh repair, P29 ready to print, P38 filament estimate** (d3bd391, 4292982, f52391d): weight within −6 %…+7 % of Bambu
+  Studio for ten parts, time −11 %…+38 %. Open: a real weighed print; pins of bed splits not printed.
+- **P28 fits per printer** (a059691): profiles with measured or assumed values; the A1 PLA values measured 2026-12-14
+  (stud 4.9, socket 5.1, Technic bore 5.1); the UNO case takes its fits from the profile.
+- **P37 printed joints** (32b633a8, version 71): snap fit, twist lock, print-in-place hinge, dovetail, each with checks. **Built,
+  waiting for test prints**: coupons in `/Volumes/PortableSSD/agent-work/crispcad/p37-coupons/`; nothing is called done until printed.
+  Open: the browser spec to the end; twist-lock detent.
+- **P35 building instructions** (b03db37, 11f5929, a1b534f): LDraw steps and sub-models, steps by hand, booklet PDF with parts
+  pages and credits. Samples in `/Volumes/PortableSSD/agent-work/crispcad/p35-booklets/`. Open: ROTSTEP views, several steps a page.
+- **P26 FreeCAD import** (kernel 0.1.17): bodies, names, colours, parameters; Pad/Pocket/Fillet/Chamfer replayed and kept only
+  where they match the stored shape; 28 of 29 real files. Open: five healed bodies only as mesh, App::Link, per-face colours.
+- **Browser spec fix** (6ba18a4c): two editor specs used a bare `canvas` locator.
+- **UNO R3 case** (e217fc7): stud 4.9, sockets and pins 5.1 as measured on the A1.
+
+**In work at this checkpoint (not on `main`):**
+- **P36 STEP to features**: branch `wip/p36-step-features` (58854bb0). Recognises base outline, holes, counterbores, pockets,
+  bosses, fillets and chamfers; kept only where it matches. Open: drill-point join, browser specs, docs, full run.
+- **P12d freeform prototype**: branch `wip/p12d-freeform` (58b07ea9). Cage → exact B-spline solid. Open: view framing, arrow
+  crowding, iPad walkthrough; then **shown to the owner**, who answers four questions before the full build.
+- **Full browser suite** on one commit, chromium and ipad, then P15 part two, P18, P19 (draft on `wip/browser-specs`).
+
+**Waiting for the owner:**
+- Print the P37 coupons and store the best play (`printer pick <fit> <mm>`).
+- Look at the P12d prototype and answer its questions.
+- A real iPad/pencil test of the tool base.
+- Optional: a real weighed print against the P38 estimate.
 
 ## What landed 2026-12-10/11 (all on CrispCAD `main`, tested as noted)
 
