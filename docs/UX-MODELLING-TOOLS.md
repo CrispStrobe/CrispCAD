@@ -96,6 +96,16 @@ other side of the sheet. Up or Down is a choice of its own, Up first. Not yet: r
 
 **Surfaces.** *Surface* with curves or edges selected offers: between, along, fill. *Thicken* has one arrow and can go
 to both sides. *Join* marks open edges in red until the body is closed; only then is it a solid that can be printed.
+Built 2026-12-15 (document version 63, `packages/editor/src/surface-tools.ts`, `sheet-bar.ts`). *Surface* is on the bar for chosen
+edges of a body: one edge or a chain is pulled *Along* a direction (the arrow pulls the distance), two loose edges give *Between*, a
+closed loop *Fill*; the three are one segmented choice, with the edges kept. The new sheet is selected. A selected sheet gets a bar
+of its own that says what it is ("Open sheet, 4 open edges: never printed or exported as a solid") and offers *Thicken* (one sheet;
+the arrow pulls the thickness, past 0 to the other side, or both sides half each), *Join* (several sheets; flat openings can be
+closed at once), *Close* (one sheet) and *Cut with it* (a sheet and one body selected; keep above, below or both). Join, Close and Cut
+have no value: the exact result shows at once, a join that stays open with its open edges red, and the panel says how many are
+open or that it is closed all round. Sheets are drawn from both sides, see-through, with their border. A tap on a thickened or cut
+body opens its tool again. Not yet: picking points and curves in the view for *Surface* (by command only), changing a surface's
+distance by its arrow afterwards, a surface between edges of two bodies.
 
 **Freeform.** Starts from a box, ball, cylinder or an existing surface, never from an empty view. Tap a point, edge or
 face; one manipulator moves it. Mirror is one switch, shown as a line. Two displays: smooth and cage. Reach ("how far the
@@ -149,7 +159,7 @@ millimetres). `exact-feature-tools.ts` holds round, bevel and hollow as examples
 
 1. Done 2026-12-14: the shared base (selection bar, handle with number, side panel or bottom sheet, preview, error with fix), with
    fillet, chamfer and shell on it. Their modal window is gone.
-2. Draft, then sheet metal, then surfaces, then freeform (PLAN.md P9, P12).
+2. Draft, then sheet metal, then surfaces, then freeform (PLAN.md P9, P12). Draft, sheet metal and surfaces basics are done.
 
 **Done for a tool means:** usable from selection to result without a menu; German and English; mouse, touch and keyboard
 specs on `chromium` and `ipad`; screenshots of each step looked at; the same result by command; undo in one step.

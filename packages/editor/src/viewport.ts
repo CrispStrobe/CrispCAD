@@ -529,12 +529,20 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
     canvas.dataset.presented=String(presentation?.size??0);
   }
   function update(result: GeometryResult) {
-    cancelTransform(); clear();
+    cancelTransform(); clear();canvas.dataset.sheets=String(result.bodies.filter(b=>b.sheet).length);
     for (const body of result.bodies) {
-      const appearance=body.hole?undefined:componentAppearance(session.state.document.nodes[body.id],session.state.document.nodes);
+      const node=session.state.document.nodes[body.id],appearance=body.hole||!node?undefined:componentAppearance(node,session.state.document.nodes);
       const geometry=appearance??surfaceGeometry(body.positions,body.indices);
-      const material = new THREE.MeshStandardMaterial({ color: body.hole?'#9eb8c8':appearance?'#ffffff':body.color,vertexColors:!!appearance,transparent:!!body.hole,opacity:body.hole?.3:1,depthWrite:!body.hole, metalness: 0.08, roughness: 0.65, flatShading: false });
+      // A sheet (version 62) is open: both sides are shown, and so are its open edges, red where a join has not closed yet.
+      const material = new THREE.MeshStandardMaterial({ color: body.hole?'#9eb8c8':appearance?'#ffffff':body.color,vertexColors:!!appearance,transparent:!!body.hole||!!body.sheet,opacity:body.hole?.3:body.sheet?.82:1,depthWrite:!body.hole, metalness: 0.08, roughness: 0.65, flatShading: false,...(body.sheet?{side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}:{}) });
       const mesh = new THREE.Mesh(geometry, material); mesh.userData.id = body.id;
+      if(body.sheet)mesh.userData.sheet=true;
+      if(body.openEdges?.length){
+        const joined=!!body.unfinished,points:number[]=[];
+        for(const line of body.openEdges)for(let i=0;i+5<line.length;i+=3)points.push(line[i],line[i+1],line[i+2],line[i+3],line[i+4],line[i+5]);
+        const open=new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(points,3)),new THREE.LineBasicMaterial({color:joined?'#e0483f':'#1f5f8b',depthTest:!joined}));
+        open.matrixAutoUpdate=false;open.userData.openEdges=body.openEdges.length;open.renderOrder=2;mesh.add(open);
+      }
       // Geometry already includes the authored transform. Drag and physics
       // previews write a delta directly to the local matrix.
       mesh.matrixAutoUpdate = false;

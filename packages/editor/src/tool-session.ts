@@ -8,7 +8,7 @@
 // copy of the model to show the exact result and once more on the model itself to apply it, with the
 // kernel's answer kept (`createResultCache`), so applying a result that is on the screen does not
 // compute it again and can never apply something else than what was shown.
-import {constructionInputs,createCadSession,exactFeatureKey,featureValue,t} from '@brickwright/cad-core';
+import {constructionInputs,createCadSession,exactFeatureKey,featureValue,surfaceKey,t} from '@brickwright/cad-core';
 import type {CadDocument,CadSession,ExactCommandHost,ExactFeatureDisplayReport,ExactKernelReport,FeatureScalar} from '@brickwright/cad-core';
 import type {GeometryResult} from '@brickwright/cad-geometry';
 import {toolIcon} from './icons.js';
@@ -25,7 +25,8 @@ export interface ToolModel {
  readonly title:string;readonly hint:string;readonly icon:string;
  /** The body whose edges or faces the tool works on, as it is before the tool. */
  readonly parts:BodyParts;
- readonly value:{readonly label:string;readonly unit:'mm'|'°';readonly min:number;readonly max:number;readonly initial:FeatureScalar};
+ /** `hidden`: the tool has no value to pull or type (a choice and Apply are enough). */
+ readonly value:{readonly label:string;readonly unit:'mm'|'°';readonly min:number;readonly max:number;readonly initial:FeatureScalar;readonly hidden?:boolean};
  /** What is chosen now, marked in the view; `state` identifies the choice and every other setting. */
  chosen():{readonly edges:readonly number[];readonly faces:readonly number[];
   /** Other faces to show: `kept` stays as it is, `wrong` are the ones that need attention. */
@@ -68,7 +69,7 @@ export function createResultCache(host:ExactCommandHost,size=12):ExactCommandHos
  const known=new Map<string,{report:ExactFeatureDisplayReport;kernel:ExactKernelReport}>();
  return {async run(request,signal){
   if(request.operation!=='feature-display'||!request.bodies.length)return host.run(request,signal);
-  const keys=request.bodies.map(id=>exactFeatureKey(request.document,id)),found=keys.map(key=>known.get(key));
+  const keys=request.bodies.map(id=>request.document.nodes[id]?.kind==='surface'?surfaceKey(request.document,id):exactFeatureKey(request.document,id)),found=keys.map(key=>known.get(key));
   if(found.every(entry=>entry))return {operation:'feature-display',kernel:found[0]!.kernel,features:found.map((entry,i)=>({...entry!.report,id:request.bodies[i],name:request.document.nodes[request.bodies[i]].name}))};
   const result=await host.run(request,signal);
   if(result.operation==='feature-display')for(const report of result.features){
@@ -159,7 +160,7 @@ export function mountToolSession(options:ToolSessionOptions){
   const body=doc.roots.find(root=>root===model.parts.body||isBuiltOn(doc,root,model.parts.body))??model.parts.body;
   const pick:PartPickView=view.pickParts({body,...(model.accepts==='edges'?{edges:pickableEdges(model.parts)}:{}),
    ...(model.parts.mesh?{surface:{body,mesh:model.parts.mesh},faces:model.accepts==='faces'}:{}),faceColours:[0x4fb3ff,0x3fae6a,0xe0483f],tap:tapped,end:()=>finish()});
-  const handle=mountToolHandle(options.viewHost,{view,label:spec.label,unit:spec.unit,value:number,rest:()=>phase==='failed'&&fitting?.choice===model.state()?fitting.value:undefined,min:spec.min,max:spec.max,spots:()=>model.missing()?[]:model.spots(),
+  const handle=mountToolHandle(options.viewHost,{view,label:spec.label,unit:spec.unit,value:number,rest:()=>phase==='failed'&&fitting?.choice===model.state()?fitting.value:undefined,min:spec.min,max:spec.max,spots:()=>model.missing()||spec.hidden?[]:model.spots(),
    drag(next,done){value=next;note='';if(done)settle();else{phase='preview';failed=undefined;quick();render();}},
    cancelled(before){value=before;settle();},
    type:text=>setValue(readToolValue(text,doc,spec.unit,spec.min,spec.max)),
@@ -273,7 +274,7 @@ export function mountToolSession(options:ToolSessionOptions){
     }));
    }
    const ready=!missing&&phase!=='failed'&&phase!=='applying'&&phase!=='stopped';
-   apply.disabled=!ready;remove.disabled=phase==='applying';row.hidden=!!missing;
+   apply.disabled=!ready;remove.disabled=phase==='applying';row.hidden=!!missing||!!spec.hidden;
    buttons.forEach(button=>button.disabled=phase==='applying');
    handle.state=phase==='exact'?'exact':phase==='failed'?'failed':'preview';handle.update();paint();
   }
@@ -317,9 +318,9 @@ export function mountToolSession(options:ToolSessionOptions){
    }
    if(command||event.altKey)return;
    if(editable||target instanceof HTMLInputElement||target instanceof HTMLSelectElement){event.stopImmediatePropagation();return;}
-   if(/^[0-9.,]$/.test(event.key)){stopHere();handle.edit(event.key);return;}
+   if(!spec.hidden&&/^[0-9.,]$/.test(event.key)){stopHere();handle.edit(event.key);return;}
    const step=event.key==='ArrowUp'||event.key==='ArrowRight'?1:event.key==='ArrowDown'||event.key==='ArrowLeft'?-1:0;
-   if(step&&!model.missing()){stopHere();handle.nudge(step,event.shiftKey);return;}
+   if(step&&!model.missing()&&!spec.hidden){stopHere();handle.nudge(step,event.shiftKey);return;}
    if(event.key==='Tab'||event.key===' '&&target!==view.canvas||['f','o','+','=','-','_','home'].includes(event.key.toLowerCase()))return;
    event.stopImmediatePropagation();
   }

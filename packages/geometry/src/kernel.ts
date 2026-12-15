@@ -17,7 +17,7 @@ import {probeSections} from './analysis/section-probe.js';
 import type {SectionProbeRequest} from '@brickwright/cad-core';
 import type {AssemblyCut} from './assembly-section.js';
 import {offsetSketchProfile} from './sketch-offset.js';
-export interface BodyMesh { id: string; name: string; color: string; reference?: boolean; hole?: boolean; /** An open sheet (version 63): shown, never a solid. */ sheet?: boolean; /** Its open edges, world polylines [x, y, z, …]. */ openEdges?: number[][]; positions: Float32Array; indices: Uint32Array; volume: number; bounds: { min: number[]; max: number[] } }
+export interface BodyMesh { id: string; name: string; color: string; reference?: boolean; hole?: boolean; /** An open sheet (version 63): shown, never a solid. */ sheet?: boolean; /** Its open edges, world polylines [x, y, z, …]. */ openEdges?: number[][]; /** A join that has not closed yet: its open edges are shown red. */ unfinished?: boolean; positions: Float32Array; indices: Uint32Array; volume: number; bounds: { min: number[]; max: number[] } }
 export interface GeometryResult { sourceKey?: string; bodies: BodyMesh[]; volume: number; triangles: number }
 export async function createGeometryKernel(options: { wasmURL?: string; wasmBinary?: Uint8Array } = {}) {
   // Upstream's declaration omits Emscripten's wasmBinary option and locateFile argument.
@@ -106,7 +106,7 @@ function sheetMesh(doc:CadDocument,node:SolidNode):BodyMesh{
   const placed=referenceMesh({...node,kind:'mesh',positions:node.display.positions,indices:node.display.indices} as Extract<SolidNode,{kind:'mesh'}>);
   const origin=node.transform.position,[u,v,w]=([[1,0,0],[0,1,0],[0,0,1]] as Vec3[]).map(axis=>localToWorldPoint(axis,node.transform).map((value,i)=>value-origin[i]));
   const openEdges=node.display.openEdges?.map(line=>line.map((_,i)=>{const j=i%3,k=i-j;return origin[j]+line[k]*u[j]+line[k+1]*v[j]+line[k+2]*w[j];}));
-  return {...placed,sheet:true,...(openEdges?.length?{openEdges}:{})};
+  return {...placed,sheet:true,...(openEdges?.length?{openEdges}:{}),...(node.kind==='exact-feature'?{unfinished:true}:{})};
 }
 function referenceMesh(node:Extract<SolidNode,{kind:'mesh'}>):BodyMesh{
   const origin=node.transform.position;

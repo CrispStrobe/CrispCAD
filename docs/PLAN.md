@@ -11,7 +11,7 @@ are in [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 | Repo | State at this checkpoint |
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, default branch `develop`) | `develop` at 2214c81be. kernelCAD upstream merged up to 8155f8ff1 (c847a2212, which the model library bundles). The quality and cycle ratchets are green. Catalog: 2,402 CC0 models in 50 kits, all built natively; 74 upstream build123d `.py` files kept as **Python twins** next to our `.kcad.ts` and used as an oracle (`experiments/python-twin-oracle/`, `catalog/python-twins.json`). Exact kernel `@crispcad/exact-kernel` 0.1.13 is the released one. |
-| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **62** (sketches on faces, P14; 61: sheet metal; 60: draft, 1373079; the newest version is one constant, `packages/core/src/document-version.ts`). Exact kernel package 0.1.14. See "What landed" below. |
+| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **63** (surfaces, P12b; 62: sketches on faces, P14; 61: sheet metal; 60: draft, 1373079; the newest version is one constant, `packages/core/src/document-version.ts`). Exact kernel package 0.1.14. See "What landed" below. |
 | BrickWright (`~/code/local/lite-work`, `main`) | `main` still pins CrispCAD **3d2cc5f**. PR #2786 moves it to 0f57f95 (document version 59), after PR #2789. #2759 (2026-12-14) repaired `main`'s own red checks. Task P1. |
 
 ## What landed 2026-12-10/11 (all on CrispCAD `main`, tested as noted)
@@ -115,7 +115,7 @@ Several sessions share this Mac; its load reached 200 to 280 and its disk ran fu
 | 2 | P12.0 shared tool base in the editor | done: vitest 2878 pass on 18c1786; browser 958 tests, 925 pass, 32 skipped, 1 fixed (0551414) |
 | 3 | P9 labelled faces and queries, splines | done (fc311ac, 67a1a5b): 435 of 717 scripts; assemblies (c) open |
 | 4 | P12a sheet metal, basics | done (8bd1e9b, 75299d6, 6b3e3fb): commands, MCP, editor tools, flat pattern, DXF; 16 kernelCAD scripts |
-| 5 | P12b surfaces, basics | next |
+| 5 | P12b surfaces, basics | done (2a59bb9 command, MCP, CLI; editor tools after it): document version 63 |
 | 6 | P12c sheet metal, complete | approved |
 | 7 | P12d freeform: prototype shown to the owner first | approved |
 | 8 to 15 | P13 to P38, from comparing other CAD apps, in the order below | approved 2026-12-14 |
@@ -311,6 +311,16 @@ them as `k.sheetMetal` and `k.sheet`, with `draft`. Steps, each shipped on its o
   "Close this" caps flat openings and sews. Check volume as well as closedness. Open sheets are a kind of their own: never exported or
   printed as solids. **Done when** a thickened and a stitched
   closed body pass the watertight check and STEP round trip.
+  **Done 2026-12-15:** command [`surface`](TERMINAL-WORKSPACE.md#surfaces), MCP `cad_surface`, model in [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md)
+  (version 63: `surface` nodes, exact-feature `thicken`, `join`, `split` with `others`); what is checked for sheets, which have no mesh-kernel
+  twin: [PRECISION-AND-WORKSPACE.md](PRECISION-AND-WORKSPACE.md#every-exact-result-is-checked). In the editor *Surface* on chosen edges (Between,
+  Along, Fill) and a bar on selected sheets: *Thicken*, *Join* (open edges red until closed), *Close*, *Cut with it*
+  (`packages/editor/src/surface-tools.ts`, `sheet-bar.ts`). Measured: a 7 × 7 point dome over 60 × 60 mm thickened by 2 mm is 7402.2612 mm³,
+  watertight and the same after STEP; six faces of 20 × 10 × 5 join into 1000 mm³, five closed by *Close* too; a 50 × 50 × 30 block split by a
+  dome is 29442.615 + 45557.385 mm³. Tests: `tests/surfaces.test.ts`, `mcp-surfaces`, `surface-tools`, `tests/browser/surfaces.spec.ts`.
+  Left: points and curves picked in the view for *Surface* (command only now), a surface's distance changed by its arrow afterwards,
+  surfaces between edges of two bodies, surfaces that follow the edges they came from (they keep the edges' shape), network of curves
+  and four-boundary surfaces (P33), filleting between sheets (kernel has `fillet`), trimming a sheet by a solid (`trim`), splitting at creases.
 - **c. Sheet metal, complete.** Left from a: a cut-out tool in the editor; flanges that overlap in the flat marked red on the bent part;
   flanges on both sides of a corner wider than 90° and 180° folds (kernel limits, need another way). Partial flanges, reliefs (tear, rectangular, round; measured from where the bend lines meet), hems, a bend order that is called one only if it is checked, bend table on the drawing sheet, bends of imported parts (K-factor asked for, STEP has none).
   Also: flanges with the outside size kept at corners that are not square (refused today), flanges on both sides
