@@ -128,7 +128,7 @@ The owner approved all proposals and this order on 2026-12-14. A step starts whe
 | 9 | P24, P34 (version 64), P17, P22: done (359750b, bae2a9b, 006b8f6, 6a504a8) | |
 | 10 | P14 sketch on a face (done, bb91744, version 62); P40 sketch in the view, next; P39 the remaining windows | needed for almost every part |
 | 11 | P13 numbers in scripts from the view (done, 4ee266f); P25 snapping (done, fda12d8) | follow-ups: arrow near the hole and finer steps for small values; arrows for profile numbers, repeat spacing, resize; snapping for tool arrows and sloped faces |
-| 12 | P28 fits per printer (in work), then P37 joints; P27 mesh repair, P29 ready to print, P38 filament estimate: done 2026-12-15 (d3bd391, 4292982, f52391d) | for 3D printing; P37 and P38 need test prints |
+| 12 | P28 fits per printer (done 2026-12-15, a059691), then P37 joints; P27 mesh repair, P29 ready to print, P38 filament estimate: done 2026-12-15 (d3bd391, 4292982, f52391d) | for 3D printing; P37 and P38 need test prints |
 | 13 | P35 building instructions: done (b03db37, 11f5929, a1b534f; version 66) | open: ROTSTEP views, several steps per page, arrows, large models over MCP/CLI, part numbers for hand-inserted parts |
 | 14 | P26 FreeCAD import, then P36 STEP to features | share the check against the original |
 | 15 | P16, P20, P21 (in work), then P15 part two, P18, P19, P30, P31, P32 | |
@@ -526,6 +526,12 @@ First measured values (owner, 2026-12-14, Bambu Lab A1, standard mode, coupons o
 4. A coupon must be made like the real part: same number of circle sides, same depth, same print direction. The case had 48 sides
    where its coupons had 64; corrected 2026-12-14.
 **Done when** the UNO case takes its three values from a profile, and a second printer needs no change in the scripts.
+**Done 2026-12-15 (a059691, document version 69)**: profiles with name, material, nozzle, date and per fit measured or assumed values;
+`param d: mm = 4.9 fit "LEGO stud";` in scripts and `hole clearance M3 fit "M3 loose"`; fits LEGO stud and 3 mm dowel (pegs), LEGO socket,
+Technic pin, M3 loose, 608 bearing press fit; `printer` in terminal, MCP, CLI; Printer and fits in the side panel with *Test piece* and a tap
+on the best size. The UNO base and lid name their three fits; `build.mjs --printer generic-pla` builds other parts from the same scripts
+(base 42420 instead of 42188 mm³). **Open:** dragging a fit-bound number in the view (P13) edits the script's default, which the active
+profile then overrides; the coupons were not printed; a profile cannot yet be shared between projects other than by command.
 
 **P29. Ready to print (M).**
 Choose the face that lies on the bed; split a part that is too large, with pins for alignment. Sending to a slicer needs the Mac app.
@@ -562,6 +568,10 @@ today); holes are found by a point, not by a face name; the sweep does not check
 **P34 follow-ups (S).** A clearance limited to one direction (the UNO board's 0.35 mm sideways fit; "board clearance at least 0.2 mm"
 is broken because the board rests on the posts, which is right); holes chosen by face name instead of a nearby point; when the delete
 question cannot be worked out, ask anyway instead of deleting.
+**Done 2026-12-15 (7ac36a6, document version 65; 0fd8102 faster)**: `require clearance A B sideways|along x|y|z min|max`, measured as free
+travel; `require hole <body> face <name>`, the panel lists the body's holes; the delete question also when it cannot be worked out. The UNO
+board moves about 0.2 mm sideways (first in +X), so "sideways at least 0.3 mm" is broken; the example keeps at least 0.1 and at most
+board_fit + 0.05 mm, as its own build check does.
 
 **P35. Building instructions (M, first slice about a week).**
 A PDF with a parts page and one page per step, new parts highlighted; for LEGO models and own kits.
