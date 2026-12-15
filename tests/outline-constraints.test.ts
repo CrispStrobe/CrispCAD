@@ -39,7 +39,7 @@ describe('dart_csp outline worker artifact',()=>{
  });
  it('rejects incompatible dimensions and false worker success',()=>{
   const impossible:OutlineSolveRequest={...draft,constraints:[...draft.constraints,{kind:'length',edge:0,length:45}]};
-  expect(()=>verifyOutlineSolve(impossible,run(impossible))).toThrow('Could not solve');
+  expect(()=>verifyOutlineSolve(impossible,run(impossible))).toThrow('These constraints do not hold together: Length, Segment 1–2; Length, Segment 1–2.');
   expect(()=>verifyOutlineSolve(draft,{status:'solved',degrees:0,points:draft.points})).toThrow('did not meet');
   expect(()=>verifyOutlineSolve(draft,{status:'solved',degrees:0,points:[[1,1],[40,1],[40,21],[1,21]]})).toThrow('invalid outline');
  });
@@ -97,7 +97,7 @@ it('rejects the whole parameter edit when a second dependent outline conflicts',
  await expect(session.setParametricWithOutlineSolve(dimensions('60'),async request=>{
   visited.push(request.constraints.length);
   return solve(request);
- },signal())).rejects.toThrow(/Locked plate.*Could not solve/);
+ },signal())).rejects.toThrow(/Locked plate.*These constraints do not hold together/);
  expect(visited).toEqual([3,4]);
  expect(session.state).toEqual(before);
 });
@@ -152,7 +152,7 @@ it('rejects conflicting or obsolete source candidates and keeps explicitly valid
  session.enableModelSource();
  const before=session.state,source=session.modelSource;
  const changed=source.replace('expression: "40"','expression: "60"');
- await expect(session.prepareModelSourceWithOutlineSolve(changed,{},solve,signal())).rejects.toThrow('Could not solve');
+ await expect(session.prepareModelSourceWithOutlineSolve(changed,{},solve,signal())).rejects.toThrow('These constraints do not hold together');
  expect(session.state).toEqual(before);
  const explicit=changed.replace('length: 40','length: 60').replace('[40, 0], [40, 20]','[60, 0], [60, 20]');
  const unexpected=async()=>{throw Error('unexpected solve');};
@@ -495,4 +495,23 @@ it('keeps incoming region dimensions while propagating changes from the dragged 
  expect(downstream.points[1]).toEqual([80,10]);
  await expect(solveRegionEdgeLengths(profile,Number,solve,signal(),{loopId:'middle',index:0,point:[40,14]}))
   .rejects.toThrow('drag target');
+});
+
+describe('why the outline solver refuses (P18)',()=>{
+ const rect=[[0,0],[10,0],[10,5],[0,5]] as OutlineSolveRequest['points'];
+ it('names the relations that do not hold together',()=>{
+  const request:OutlineSolveRequest={points:rect,constraints:[{kind:'horizontal',edge:0},{kind:'vertical',edge:1},{kind:'horizontal',edge:2},{kind:'equal',edge:0,other:2},{kind:'length',edge:0,length:10},{kind:'length',edge:2,length:30}]};
+  const answer=run(request);
+  expect(answer).toMatchObject({status:'unsolved'});expect([...answer.relations].sort()).toEqual([3,4,5]);
+  let message='';try{verifyOutlineSolve(request,answer);}catch(error){message=(error as Error).message;}
+  expect(message).toMatch(/^These constraints do not hold together: .*\. Change or remove one of them\.$/);
+  for(const part of ['Equal lengths, Segment 1–2, Segment 3–4','Length, Segment 1–2','Length, Segment 3–4'])expect(message).toContain(part);
+ });
+ it('says when an outline is too large or a length too small, before solving',()=>{
+  const large:OutlineSolveRequest={points:Array.from({length:40},(_,i)=>[10*Math.cos(i/6),10*Math.sin(i/6)]),constraints:[{kind:'horizontal',edge:0}]};
+  expect(run(large)).toEqual({status:'too-large',points:40,constraints:1});
+  expect(()=>verifyOutlineSolve(large,run(large))).toThrow('up to 32 points and 48 constraints; this one has 40 points and 1 constraints');
+  const tiny:OutlineSolveRequest={points:rect,constraints:[{kind:'length',edge:1,length:.001}]};
+  expect(()=>verifyOutlineSolve(tiny,run(tiny))).toThrow('Length, Segment 2–3: lengths start at 0.01 mm.');
+ });
 });

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:js_interop';
 import 'package:dart_csp/geometry.dart';
 
@@ -12,11 +13,22 @@ String solve(String data) {
     final seeds = request['points'] as List;
     final constraints = request['constraints'] as List;
     final target = request['target'] as Map<String, dynamic>?;
-    if (seeds.length < 3 ||
-        seeds.length > 32 ||
-        constraints.isEmpty ||
-        constraints.length > 48) {
+    if (seeds.length < 3 || constraints.isEmpty) {
       throw const FormatException();
+    }
+    // Each cause has its own status, so the editor can say why (P18).
+    if (seeds.length > 32 || constraints.length > 48) {
+      return jsonEncode({
+        'status': 'too-large',
+        'points': seeds.length,
+        'constraints': constraints.length,
+      });
+    }
+    for (var i = 0; i < constraints.length; i++) {
+      final c = constraints[i];
+      if (c['kind'] == 'length' && (c['length'] as num) < .01) {
+        return jsonEncode({'status': 'below-minimum', 'relation': i});
+      }
     }
     final builder = GeometryBuilder();
     final origin = builder.point3('origin', Vec3.zero, fixed: true);
@@ -80,7 +92,24 @@ String solve(String data) {
     final result = builder.compile().createSession().solve(
           preferences: preferences,
         );
-    if (!result.isSuccess) return jsonEncode({'status': 'unsolved'});
+    if (!result.isSuccess) {
+      // The relations left furthest from holding, largest first: those that do not hold together.
+      final failing = <MapEntry<int, double>>[];
+      result.constraintResiduals.forEach((id, residual) {
+        if (!id.startsWith('constraint')) return;
+        final index = int.tryParse(id.substring('constraint'.length));
+        if (index == null) return;
+        final worst =
+            residual.fold<double>(0, (m, value) => math.max(m, value.abs()));
+        if (worst > 1e-6) failing.add(MapEntry(index, worst));
+      });
+      failing.sort((a, b) => b.value.compareTo(a.value));
+      return jsonEncode({
+        'status': 'unsolved',
+        'cause': result.status.name,
+        'relations': [for (final entry in failing.take(4)) entry.key],
+      });
+    }
     return jsonEncode({
       'status': 'solved',
       'degrees': result.localDegreesOfFreedom,

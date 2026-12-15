@@ -48,7 +48,7 @@ test('source preview solves dependent outlines and Apply saves the geometry with
  await input.fill(draft);
  await input.blur();
  await press('Apply model source');
- await expect(status).toContainText('Could not solve');
+ await expect(status).toContainText(/do not hold together|cannot hold with the others/);
  expect(await model(page)).toEqual(before);
  await expect(input).toHaveValue(draft);
  const valid=draft.replace('expression: "40"','expression: "60"');

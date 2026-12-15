@@ -86,7 +86,7 @@ test('solves retained outline relations when parameters change and undoes each e
 
  await append('length',0,'45');
  await press(solve);
- await expect(status).toContainText('Could not solve');
+ await expect(status).toContainText(/do not hold together|cannot hold with the others/);
  await expect(coordinates).toHaveValue(shape);
  await press(sketch.getByRole('button',{name:'Remove constraint 8',exact:true}));
  await expect(page.getByTestId('object-name')).toHaveCount(0);

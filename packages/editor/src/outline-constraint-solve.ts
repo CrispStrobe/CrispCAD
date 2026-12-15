@@ -6,10 +6,29 @@ export type {OutlineDragTarget,OutlineSolveRequest} from '@brickwright/cad-core'
 export type OutlineConstraint=OutlineRule<number,number>;
 export type OutlineSolveResult={points:SketchPoint[];degrees:number|null};
 
+/** A relation in words, as the constraint list names it: "Length, segment 2–3". */
+function describeRelation(request:OutlineSolveRequest,index:number):string{
+ const rule=request.constraints[index] as {kind?:string;edge?:number;other?:number}|undefined,count=request.points.length;
+ const kinds:Record<string,string>={horizontal:t('Horizontal'),vertical:t('Vertical'),length:t('Length'),parallel:t('Parallel'),perpendicular:t('Perpendicular'),equal:t('Equal lengths')};
+ if(!rule||typeof rule.edge!=='number')return t`Constraint ${index+1}`;
+ const segment=(edge:number)=>t`Segment ${edge+1}–${(edge+1)%count+1}`;
+ return [kinds[rule.kind??'']??rule.kind,segment(rule.edge),...(typeof rule.other==='number'?[segment(rule.other)]:[])].join(', ');
+}
+/** Why the solver refused (P18): too large, a length below its minimum, or the relations that do not hold together. */
+export function solveRefusal(request:OutlineSolveRequest,result:{status?:string;relations?:unknown;relation?:unknown}):string{
+ if(result.status==='too-large')return t`An outline can have up to 32 points and 48 constraints; this one has ${request.points.length} points and ${request.constraints.length} constraints. Use fewer constraints or split the outline.`;
+ const index=(value:unknown)=>Number.isInteger(value)&&(value as number)>=0&&(value as number)<request.constraints.length;
+ if(result.status==='below-minimum'&&index(result.relation))return t`${describeRelation(request,result.relation as number)}: lengths start at 0.01 mm.`;
+ const relations=Array.isArray(result.relations)?result.relations.filter(index) as number[]:[];
+ if(relations.length>1)return t`These constraints do not hold together: ${relations.map(i=>describeRelation(request,i)).join('; ')}. Change or remove one of them.`;
+ if(relations.length===1)return t`This constraint cannot hold with the others: ${describeRelation(request,relations[0])}. Change or remove it.`;
+ return t('Could not solve these outline constraints. Check dimensions and segment choices.');
+}
+
 export function verifyOutlineSolve(request:OutlineSolveRequest,response:unknown):OutlineSolveResult{
- const result=response as {status?:string;points?:SketchPoint[];degrees?:number|null};
+ const result=response as {status?:string;points?:SketchPoint[];degrees?:number|null;relations?:unknown;relation?:unknown};
  if(result?.status==='unavailable')throw new Error(t('Could not load the outline constraint solver.'));
- if(result?.status!=='solved')throw new Error(t('Could not solve these outline constraints. Check dimensions and segment choices.'));
+ if(result?.status!=='solved')throw new Error(solveRefusal(request,result));
  const {points:raw,degrees}=result;
  const count=request.points.length;
  if(!Array.isArray(raw)||raw.length!==count||!raw.every(isSketchPoint)||
