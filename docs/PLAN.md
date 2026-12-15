@@ -100,8 +100,8 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 | 1 | P1 BrickWright: #2789, then #2786 with pin 0551414 | #2789 final run in CI; #2786 being moved. 0551414: full vitest 2884 pass at load ~200, the 35 timeouts all pass when rerun at low load |
 | 2 | P12.0 shared tool base in the editor | done: vitest 2878 pass on 18c1786; browser 958 tests, 925 pass, 32 skipped, 1 fixed (0551414) |
 | 3 | P9 labelled faces and queries, splines | done (fc311ac, 67a1a5b): 435 of 717 scripts; assemblies (c) open |
-| 4 | P12a sheet metal, basics | by command, MCP, CLI and converter done 2026-12-14 (document version 61); tools in the editor since 2026-12-14 |
-| 5 | P12b surfaces, basics | approved |
+| 4 | P12a sheet metal, basics | done (8bd1e9b, 75299d6, 6b3e3fb): commands, MCP, editor tools, flat pattern, DXF; 16 kernelCAD scripts |
+| 5 | P12b surfaces, basics | next |
 | 6 | P12c sheet metal, complete | approved |
 | 7 | P12d freeform: prototype shown to the owner first | approved |
 | 8 to 15 | P13 to P38, from comparing other CAD apps, in the order below | approved 2026-12-14 |
@@ -297,7 +297,8 @@ them as `k.sheetMetal` and `k.sheet`, with `draft`. Steps, each shipped on its o
   "Close this" caps flat openings and sews. Check volume as well as closedness. Open sheets are a kind of their own: never exported or
   printed as solids. **Done when** a thickened and a stitched
   closed body pass the watertight check and STEP round trip.
-- **c. Sheet metal, complete.** Partial flanges, reliefs (tear, rectangular, round; measured from where the bend lines meet), hems, a bend order that is called one only if it is checked, bend table on the drawing sheet, bends of imported parts (K-factor asked for, STEP has none).
+- **c. Sheet metal, complete.** Left from a: a cut-out tool in the editor; flanges that overlap in the flat marked red on the bent part;
+  flanges on both sides of a corner wider than 90° and 180° folds (kernel limits, need another way). Partial flanges, reliefs (tear, rectangular, round; measured from where the bend lines meet), hems, a bend order that is called one only if it is checked, bend table on the drawing sheet, bends of imported parts (K-factor asked for, STEP has none).
   Also: flanges with the outside size kept at corners that are not square (refused today), flanges on both sides
   of a corner wider than 90° (a hexagonal tray; the kernel's check of the bend zone looks along the whole line, past its ends), and folds of 180°
   (the kernel folds an extruded plate into a solid its own check rejects, while the same box passes).
