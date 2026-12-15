@@ -20,6 +20,8 @@ import type {ExactDrawingData} from './drawing.js';
 import type {ExactSectionData} from '@brickwright/cad-core';
 import type {ExactStepImport} from './step-import.js';
 import {importIgesBodies,isIgesFileName} from './iges-import.js';
+import {importFreecadFile} from './freecad-import.js';
+import type {FreecadStepReport} from './freecad-import.js';
 import {stepFileEvidence} from './step-evidence.js';
 import {CrossCheckError,checkMeasured,checkedKernel,guardKernel,measuredBox} from './cross-check.js';
 import type {MeshSource} from './cross-check.js';
@@ -35,6 +37,8 @@ export {displayMesh,displayTessellation,exactFeatureDisplay} from './display.js'
 export {triangulatePolygon,facewiseMesh,MANY_LOOPS} from './face-mesh.js';
 export {importStepBodies,storedBody,readStoredBody,createBrepCache} from './step-import.js';
 export {importIgesBodies,isIgesFileName} from './iges-import.js';
+export {importFreecadFile} from './freecad-import.js';
+export type {FreecadImport,FreecadStepReport} from './freecad-import.js';
 export type {ExactIgesImport} from './iges-import.js';
 export {igesToStep,IGES_ENTITY_NAMES,MAX_IGES_BODIES,MAX_IGES_FACES,MAX_IGES_INSTANCES,MAX_IGES_POLES} from './iges/translate.js';
 export {readIges,MAX_IGES_IMPORT_BYTES,MAX_IGES_ENTITIES} from './iges/read.js';
@@ -81,6 +85,8 @@ export const MAX_LISTED_EDGES=5000;
  * past the budget comes without its mesh (its faces are then chosen from the list). */
 export const MAX_PICK_TRIANGLES=400_000;
 export interface ExactStepResult {kernel:ExactKernelInfo;bodies:{id:string;name:string}[];step:string;bytes:number}
+/** A FreeCAD file read by the exact backend (see freecad-import.ts). */
+export interface FreecadImportResult {fragment:CadDocument;report:string[];steps:readonly FreecadStepReport[]}
 export interface ExactStepImportResult extends ExactStepImport {kernel:ExactKernelInfo;
  /** IGES files (.igs, .iges): the IGES reader's report, one translated line each. */
  report?:string[]}
@@ -140,6 +146,9 @@ export interface ExactBackend {
  faces(doc:CadDocument,ids:readonly string[],options?:ExactRunOptions,mesh?:boolean):ExactFacesResult;
  /** Read a STEP file as exact bodies (B-rep, measures and display of each), or refuse it whole. */
  importStep(bytes:Uint8Array,file:string,options?:ExactRunOptions):ExactStepImportResult;
+ /** Read a FreeCAD file (.FCStd): its bodies (stored shapes, and PartDesign steps replayed and checked
+  * against them), parameters and groups, as a fragment to insert in one step. */
+ importFreecad(bytes:Uint8Array,file:string,options?:ExactRunOptions):{kernel:ExactKernelInfo}&FreecadImportResult;
  /** Evidence of a STEP file (measures and topology of each body as read), or with a model and no
   * file, of its bodies written as one STEP file and read back (a round trip). Read-only. */
  stepEvidence(input:{bytes:Uint8Array;file:string}|{doc:CadDocument;ids?:readonly string[]},options?:ExactRunOptions):{kernel:ExactKernelInfo;evidence:StepEvidence};
@@ -347,6 +356,26 @@ export function createExactBackendFromKernel(kernel:ExactKernel,mesh:MeshSource,
    if(isIgesFileName(file))return {kernel:info,...kernel.scope(()=>importIgesBodies(kernel,bytes,file,options.progress))};
    return {kernel:info,...kernel.scope(()=>importStepBodies(kernel,bytes,file,options.progress))};
   },
+  importFreecad(bytes,file,options={}){
+   const limit=options.limits?.maxStepImportBytes;
+   if(limit!==undefined&&bytes.byteLength>limit)throw new ExactKernelError('unsupported',t`${file} is ${(bytes.byteLength/1048576).toFixed(1)} MiB; this device imports FreeCAD files of up to ${Math.round(limit/1048576)} MiB. Import it on a computer.`);
+   // The stored shapes read during the import live in its scope, in a cache of their own (the shared
+   // cache keeps solids made outside any scope).
+   const read=kernel.scope(()=>{
+    const local=createBrepCache(kernel,Number.MAX_SAFE_INTEGER);
+    return importFreecadFile(kernel,bytes,file,{lower:(doc,id,named)=>{const checked=validateDocument(doc);local.warm(reachable(checked,[id]));return lowerDocumentNode(kernel,checked,id,{named,limits:options.limits,breps:local});}},{progress:options.progress});
+   });
+   // Display meshes of the replayed roundings and bevels, computed on the finished fragment.
+   let fragment=read.fragment;
+   if(read.features.length){
+    try{
+     const displays=this.featureDisplays(fragment,read.features,options).features;
+     fragment={...fragment,nodes:{...fragment.nodes}};
+     for(const d of displays){const node=fragment.nodes[d.id];if(node?.kind==='exact-feature')fragment.nodes[d.id]={...node,display:d.display};}
+    }catch(error){if(isFatalExactError(error))throw error;}
+   }
+   return {kernel:info,fragment,report:read.report,steps:read.steps};
+  },
   stepEvidence(input,options={}){
    if('bytes' in input){
     const limit=options.limits?.maxStepImportBytes;
@@ -473,6 +502,7 @@ export function runExactRequest(backend:ExactBackend,request:ExactCommandRequest
   :request.operation==='drawing'?{operation:'drawing' as const,...backend.drawing(request.document,request.bodies,options)}
   :request.operation==='section'?{operation:'section' as const,...backend.section(request.document,request.bodies,sectionInput(request),options)}
   :request.operation==='import-step'?{operation:'import-step' as const,...backend.importStep(stepInput(request),request.step!.name,options)}
+  :request.operation==='import-freecad'?{operation:'import-freecad' as const,...backend.importFreecad(stepInput(request),request.step!.name,options)}
   :request.operation==='faces'?{operation:'faces' as const,...backend.faces(request.document,request.bodies,options,request.faceMesh===true)}
   :request.operation==='step-evidence'?{operation:'step-evidence' as const,...backend.stepEvidence(request.step?{bytes:stepInput(request),file:request.step.name}:{doc:request.document,ids:request.bodies},options)}
   :{operation:'export-step' as const,...backend.exportStep(request.document,request.bodies,options)};

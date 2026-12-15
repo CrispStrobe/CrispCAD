@@ -1,0 +1,2580 @@
+{
+ "freecad": [
+  "1",
+  "0",
+  "2",
+  "39319 (Git)"
+ ],
+ "gui": 1,
+ "objects": [
+  {
+   "name": "Part",
+   "label": "Assembly",
+   "type": "App::Part",
+   "placement": {
+    "base": [
+     100.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.258819045103,
+     0.965925826289
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 30.0
+   },
+   "global_placement": {
+    "base": [
+     100.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.258819045103,
+     0.965925826289
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 30.0
+   },
+   "shape": {
+    "null": false,
+    "type": "Compound",
+    "valid": true,
+    "solids": 2,
+    "shells": 2,
+    "faces": 9,
+    "edges": 15,
+    "vertices": 10,
+    "volume": 6565.486677646162,
+    "area": 4073.539786195391,
+    "bbox": {
+     "min": [
+      85.0,
+      -5.160254037844389,
+      0.0
+     ],
+     "max": [
+      143.30127018922195,
+      50.98076211353316,
+      6.989753479020014
+     ]
+    },
+    "shape_placement": {
+     "base": [
+      100.0,
+      0.0,
+      0.0
+     ],
+     "rotation_quaternion_xyzw": [
+      0.0,
+      0.0,
+      0.258819045103,
+      0.965925826289
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "angle_deg": 30.0
+    },
+    "world_bbox": {
+     "min": [
+      85.0,
+      -5.160254037844389,
+      0.0
+     ],
+     "max": [
+      143.30127018922195,
+      50.98076211353316,
+      7.000000000000004
+     ]
+    }
+   },
+   "props": {
+    "Type": "",
+    "Visibility": true
+   },
+   "group": [
+    "Body",
+    "Body001"
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Origin",
+   "label": "Origin",
+   "type": "App::Origin",
+   "parent": "Part",
+   "props": {
+    "Visibility": false
+   },
+   "group": [],
+   "visible": false,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "X_Axis",
+   "label": "X-axis",
+   "type": "App::Line",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     100.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.258819045103,
+     0.965925826289
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 30.0
+   },
+   "parent": "Part",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Y_Axis",
+   "label": "Y-axis",
+   "type": "App::Line",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ],
+    "axis": [
+     0.577350269,
+     0.577350269,
+     0.577350269
+    ],
+    "angle_deg": 120.0
+   },
+   "global_placement": {
+    "base": [
+     100.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.353553390593,
+     0.612372435696,
+     0.612372435696,
+     0.353553390593
+    ],
+    "axis": [
+     0.377964473,
+     0.654653671,
+     0.654653671
+    ],
+    "angle_deg": 138.590377891
+   },
+   "parent": "Part",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Z_Axis",
+   "label": "Z-axis",
+   "type": "App::Line",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.5,
+     -0.5,
+     0.5,
+     0.5
+    ],
+    "axis": [
+     0.577350269,
+     -0.577350269,
+     0.577350269
+    ],
+    "angle_deg": 120.0
+   },
+   "global_placement": {
+    "base": [
+     100.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.612372435696,
+     -0.353553390593,
+     0.612372435696,
+     0.353553390593
+    ],
+    "axis": [
+     0.654653671,
+     -0.377964473,
+     0.654653671
+    ],
+    "angle_deg": 138.590377891
+   },
+   "parent": "Part",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "XY_Plane",
+   "label": "XY-plane",
+   "type": "App::Plane",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     100.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.258819045103,
+     0.965925826289
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 30.0
+   },
+   "parent": "Part",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.196078,
+    0.588235,
+    0.980392
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "XZ_Plane",
+   "label": "XZ-plane",
+   "type": "App::Plane",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.707106781187,
+     0.0,
+     0.0,
+     0.707106781187
+    ],
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": 90.0
+   },
+   "global_placement": {
+    "base": [
+     100.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.683012701892,
+     0.183012701892,
+     0.183012701892,
+     0.683012701892
+    ],
+    "axis": [
+     0.935113127,
+     0.250562807,
+     0.250562807
+    ],
+    "angle_deg": 93.840965716
+   },
+   "parent": "Part",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.196078,
+    0.588235,
+    0.980392
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "YZ_Plane",
+   "label": "YZ-plane",
+   "type": "App::Plane",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ],
+    "axis": [
+     0.577350269,
+     0.577350269,
+     0.577350269
+    ],
+    "angle_deg": 120.0
+   },
+   "global_placement": {
+    "base": [
+     100.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.353553390593,
+     0.612372435696,
+     0.612372435696,
+     0.353553390593
+    ],
+    "axis": [
+     0.377964473,
+     0.654653671,
+     0.654653671
+    ],
+    "angle_deg": 138.590377891
+   },
+   "parent": "Part",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.196078,
+    0.588235,
+    0.980392
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Body",
+   "label": "Base plate",
+   "type": "PartDesign::Body",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     100.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.258819045103,
+     0.965925826289
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 30.0
+   },
+   "parent": "Part",
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "solids": 1,
+    "shells": 1,
+    "faces": 6,
+    "edges": 12,
+    "vertices": 8,
+    "volume": 6000.0,
+    "area": 3640.0,
+    "bbox": {
+     "min": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "max": [
+      50.0,
+      30.0,
+      4.0
+     ]
+    },
+    "shape_placement": {
+     "base": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_quaternion_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "angle_deg": 0.0
+    },
+    "world_bbox": {
+     "min": [
+      85.0,
+      0.0,
+      0.0
+     ],
+     "max": [
+      143.30127018922195,
+      50.98076211353316,
+      4.0
+     ]
+    }
+   },
+   "props": {
+    "Visibility": true
+   },
+   "links": {
+    "BaseFeature": null,
+    "Tip": "Pad"
+   },
+   "group": [
+    "Sketch",
+    "Pad"
+   ],
+   "shape_color": [
+    0.9,
+    0.9,
+    0.2
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Origin001",
+   "label": "Origin001",
+   "type": "App::Origin",
+   "parent": "Body",
+   "props": {
+    "Visibility": false
+   },
+   "group": [],
+   "visible": false,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "X_Axis001",
+   "label": "X-axis001",
+   "type": "App::Line",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     100.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.258819045103,
+     0.965925826289
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 30.0
+   },
+   "parent": "Body",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Y_Axis001",
+   "label": "Y-axis001",
+   "type": "App::Line",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ],
+    "axis": [
+     0.577350269,
+     0.577350269,
+     0.577350269
+    ],
+    "angle_deg": 120.0
+   },
+   "global_placement": {
+    "base": [
+     100.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.353553390593,
+     0.612372435696,
+     0.612372435696,
+     0.353553390593
+    ],
+    "axis": [
+     0.377964473,
+     0.654653671,
+     0.654653671
+    ],
+    "angle_deg": 138.590377891
+   },
+   "parent": "Body",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Z_Axis001",
+   "label": "Z-axis001",
+   "type": "App::Line",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.5,
+     -0.5,
+     0.5,
+     0.5
+    ],
+    "axis": [
+     0.577350269,
+     -0.577350269,
+     0.577350269
+    ],
+    "angle_deg": 120.0
+   },
+   "global_placement": {
+    "base": [
+     100.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.612372435696,
+     -0.353553390593,
+     0.612372435696,
+     0.353553390593
+    ],
+    "axis": [
+     0.654653671,
+     -0.377964473,
+     0.654653671
+    ],
+    "angle_deg": 138.590377891
+   },
+   "parent": "Body",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "XY_Plane001",
+   "label": "XY-plane001",
+   "type": "App::Plane",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     100.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.258819045103,
+     0.965925826289
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 30.0
+   },
+   "parent": "Body",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.196078,
+    0.588235,
+    0.980392
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "XZ_Plane001",
+   "label": "XZ-plane001",
+   "type": "App::Plane",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.707106781187,
+     0.0,
+     0.0,
+     0.707106781187
+    ],
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": 90.0
+   },
+   "global_placement": {
+    "base": [
+     100.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.683012701892,
+     0.183012701892,
+     0.183012701892,
+     0.683012701892
+    ],
+    "axis": [
+     0.935113127,
+     0.250562807,
+     0.250562807
+    ],
+    "angle_deg": 93.840965716
+   },
+   "parent": "Body",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.196078,
+    0.588235,
+    0.980392
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "YZ_Plane001",
+   "label": "YZ-plane001",
+   "type": "App::Plane",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ],
+    "axis": [
+     0.577350269,
+     0.577350269,
+     0.577350269
+    ],
+    "angle_deg": 120.0
+   },
+   "global_placement": {
+    "base": [
+     100.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.353553390593,
+     0.612372435696,
+     0.612372435696,
+     0.353553390593
+    ],
+    "axis": [
+     0.377964473,
+     0.654653671,
+     0.654653671
+    ],
+    "angle_deg": 138.590377891
+   },
+   "parent": "Body",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.196078,
+    0.588235,
+    0.980392
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Sketch",
+   "label": "Sketch",
+   "type": "Sketcher::SketchObject",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     100.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.258819045103,
+     0.965925826289
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 30.0
+   },
+   "parent": "Body",
+   "shape": {
+    "null": false,
+    "type": "Wire",
+    "valid": true,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 4,
+    "vertices": 4,
+    "volume": 0.0,
+    "area": 0.0,
+    "bbox": {
+     "min": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "max": [
+      50.0,
+      30.0,
+      0.0
+     ]
+    },
+    "shape_placement": {
+     "base": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_quaternion_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "angle_deg": 0.0
+    },
+    "world_bbox": {
+     "min": [
+      85.0,
+      0.0,
+      0.0
+     ],
+     "max": [
+      143.30127018922195,
+      50.98076211353316,
+      0.0
+     ]
+    }
+   },
+   "props": {
+    "Visibility": false
+   },
+   "shape_color": [
+    0.8,
+    0.8,
+    0.901961
+   ],
+   "visible": false,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Pad",
+   "label": "Pad",
+   "type": "PartDesign::Pad",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     100.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.258819045103,
+     0.965925826289
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 30.0
+   },
+   "parent": "Body",
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "solids": 1,
+    "shells": 1,
+    "faces": 6,
+    "edges": 12,
+    "vertices": 8,
+    "volume": 6000.0,
+    "area": 3640.0,
+    "bbox": {
+     "min": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "max": [
+      50.0,
+      30.0,
+      4.0
+     ]
+    },
+    "shape_placement": {
+     "base": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_quaternion_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "angle_deg": 0.0
+    },
+    "world_bbox": {
+     "min": [
+      85.0,
+      0.0,
+      0.0
+     ],
+     "max": [
+      143.30127018922195,
+      50.98076211353316,
+      4.0
+     ]
+    }
+   },
+   "props": {
+    "Length": 4.0,
+    "Length2": 10.0,
+    "Type": "Length",
+    "Reversed": false,
+    "Midplane": false,
+    "Visibility": true
+   },
+   "links": {
+    "BaseFeature": null,
+    "Profile": [
+     "Sketch",
+     []
+    ]
+   },
+   "shape_color": [
+    0.9,
+    0.9,
+    0.2
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Body001",
+   "label": "Post",
+   "type": "PartDesign::Body",
+   "placement": {
+    "base": [
+     10.0,
+     10.0,
+     4.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.707106781187,
+     0.0,
+     0.0,
+     0.707106781187
+    ],
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": 90.0
+   },
+   "global_placement": {
+    "base": [
+     103.660254038,
+     13.660254038,
+     4.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.683012701892,
+     0.183012701892,
+     0.183012701892,
+     0.683012701892
+    ],
+    "axis": [
+     0.935113127,
+     0.250562807,
+     0.250562807
+    ],
+    "angle_deg": 93.840965716
+   },
+   "parent": "Part",
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "solids": 1,
+    "shells": 1,
+    "faces": 3,
+    "edges": 3,
+    "vertices": 2,
+    "volume": 565.4866776461629,
+    "area": 433.53978619539146,
+    "bbox": {
+     "min": [
+      7.0,
+      -10.0,
+      1.0102465209799907
+     ],
+     "max": [
+      13.0,
+      10.0,
+      6.989753479020014
+     ]
+    },
+    "shape_placement": {
+     "base": [
+      10.0,
+      10.0,
+      4.0
+     ],
+     "rotation_quaternion_xyzw": [
+      0.707106781187,
+      0.0,
+      0.0,
+      0.707106781187
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "angle_deg": 90.0
+    },
+    "world_bbox": {
+     "min": [
+      101.06217782649107,
+      -5.160254037844389,
+      1.0
+     ],
+     "max": [
+      116.2583302491977,
+      15.160254037844386,
+      7.000000000000004
+     ]
+    }
+   },
+   "props": {
+    "Visibility": true
+   },
+   "links": {
+    "BaseFeature": null,
+    "Tip": "Pad001"
+   },
+   "group": [
+    "Sketch001",
+    "Pad001"
+   ],
+   "shape_color": [
+    0.6,
+    0.2,
+    0.8
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Origin002",
+   "label": "Origin002",
+   "type": "App::Origin",
+   "parent": "Body001",
+   "props": {
+    "Visibility": false
+   },
+   "group": [],
+   "visible": false,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "X_Axis002",
+   "label": "X-axis002",
+   "type": "App::Line",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     103.660254038,
+     13.660254038,
+     4.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.683012701892,
+     0.183012701892,
+     0.183012701892,
+     0.683012701892
+    ],
+    "axis": [
+     0.935113127,
+     0.250562807,
+     0.250562807
+    ],
+    "angle_deg": 93.840965716
+   },
+   "parent": "Body001",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Y_Axis002",
+   "label": "Y-axis002",
+   "type": "App::Line",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ],
+    "axis": [
+     0.577350269,
+     0.577350269,
+     0.577350269
+    ],
+    "angle_deg": 120.0
+   },
+   "global_placement": {
+    "base": [
+     103.660254038,
+     13.660254038,
+     4.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.683012701892,
+     0.183012701892,
+     0.683012701892,
+     -0.183012701892
+    ],
+    "axis": [
+     0.694746591,
+     0.186156788,
+     0.694746591
+    ],
+    "angle_deg": 201.090581179
+   },
+   "parent": "Body001",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Z_Axis002",
+   "label": "Z-axis002",
+   "type": "App::Line",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.5,
+     -0.5,
+     0.5,
+     0.5
+    ],
+    "axis": [
+     0.577350269,
+     -0.577350269,
+     0.577350269
+    ],
+    "angle_deg": 120.0
+   },
+   "global_placement": {
+    "base": [
+     103.660254038,
+     13.660254038,
+     4.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.866025403784,
+     -0.5,
+     0.0,
+     0.0
+    ],
+    "axis": [
+     0.866025404,
+     -0.5,
+     0.0
+    ],
+    "angle_deg": 180.0
+   },
+   "parent": "Body001",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "XY_Plane002",
+   "label": "XY-plane002",
+   "type": "App::Plane",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     103.660254038,
+     13.660254038,
+     4.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.683012701892,
+     0.183012701892,
+     0.183012701892,
+     0.683012701892
+    ],
+    "axis": [
+     0.935113127,
+     0.250562807,
+     0.250562807
+    ],
+    "angle_deg": 93.840965716
+   },
+   "parent": "Body001",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.196078,
+    0.588235,
+    0.980392
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "XZ_Plane002",
+   "label": "XZ-plane002",
+   "type": "App::Plane",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.707106781187,
+     0.0,
+     0.0,
+     0.707106781187
+    ],
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": 90.0
+   },
+   "global_placement": {
+    "base": [
+     103.660254038,
+     13.660254038,
+     4.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.965925826289,
+     0.258819045103,
+     0.0,
+     0.0
+    ],
+    "axis": [
+     0.965925826,
+     0.258819045,
+     0.0
+    ],
+    "angle_deg": 180.0
+   },
+   "parent": "Body001",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.196078,
+    0.588235,
+    0.980392
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "YZ_Plane002",
+   "label": "YZ-plane002",
+   "type": "App::Plane",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ],
+    "axis": [
+     0.577350269,
+     0.577350269,
+     0.577350269
+    ],
+    "angle_deg": 120.0
+   },
+   "global_placement": {
+    "base": [
+     103.660254038,
+     13.660254038,
+     4.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.683012701892,
+     0.183012701892,
+     0.683012701892,
+     -0.183012701892
+    ],
+    "axis": [
+     0.694746591,
+     0.186156788,
+     0.694746591
+    ],
+    "angle_deg": 201.090581179
+   },
+   "parent": "Body001",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.196078,
+    0.588235,
+    0.980392
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Sketch001",
+   "label": "Sketch001",
+   "type": "Sketcher::SketchObject",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     103.660254038,
+     13.660254038,
+     4.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.683012701892,
+     0.183012701892,
+     0.183012701892,
+     0.683012701892
+    ],
+    "axis": [
+     0.935113127,
+     0.250562807,
+     0.250562807
+    ],
+    "angle_deg": 93.840965716
+   },
+   "parent": "Body001",
+   "shape": {
+    "null": false,
+    "type": "Wire",
+    "valid": true,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertices": 1,
+    "volume": 0.0,
+    "area": 0.0,
+    "bbox": {
+     "min": [
+      -3.0,
+      -2.9897534790200098,
+      0.0
+     ],
+     "max": [
+      3.0,
+      2.9897534790200098,
+      0.0
+     ]
+    },
+    "shape_placement": {
+     "base": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_quaternion_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "angle_deg": 0.0
+    },
+    "world_bbox": {
+     "min": [
+      101.06217782649107,
+      12.160254037844386,
+      1.0
+     ],
+     "max": [
+      106.2583302491977,
+      15.160254037844386,
+      7.0
+     ]
+    }
+   },
+   "props": {
+    "Visibility": false
+   },
+   "shape_color": [
+    0.8,
+    0.8,
+    0.901961
+   ],
+   "visible": false,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Pad001",
+   "label": "Pad001",
+   "type": "PartDesign::Pad",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     103.660254038,
+     13.660254038,
+     4.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.683012701892,
+     0.183012701892,
+     0.183012701892,
+     0.683012701892
+    ],
+    "axis": [
+     0.935113127,
+     0.250562807,
+     0.250562807
+    ],
+    "angle_deg": 93.840965716
+   },
+   "parent": "Body001",
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "solids": 1,
+    "shells": 1,
+    "faces": 3,
+    "edges": 3,
+    "vertices": 2,
+    "volume": 565.4866776461628,
+    "area": 433.53978619539146,
+    "bbox": {
+     "min": [
+      -3.0,
+      -2.9897534790200098,
+      0.0
+     ],
+     "max": [
+      3.0,
+      2.9897534790200098,
+      20.0
+     ]
+    },
+    "shape_placement": {
+     "base": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_quaternion_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "angle_deg": 0.0
+    },
+    "world_bbox": {
+     "min": [
+      97.0,
+      -3.0,
+      0.0
+     ],
+     "max": [
+      103.0,
+      2.9999999999999996,
+      20.0
+     ]
+    }
+   },
+   "props": {
+    "Length": 20.0,
+    "Length2": 10.0,
+    "Type": "Length",
+    "Reversed": false,
+    "Midplane": false,
+    "Visibility": true
+   },
+   "links": {
+    "BaseFeature": null,
+    "Profile": [
+     "Sketch001",
+     []
+    ]
+   },
+   "shape_color": [
+    0.6,
+    0.2,
+    0.8
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Body002",
+   "label": "Loose washer",
+   "type": "PartDesign::Body",
+   "placement": {
+    "base": [
+     -40.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.382683432365,
+     0.0,
+     0.923879532511
+    ],
+    "axis": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "angle_deg": 45.0
+   },
+   "global_placement": {
+    "base": [
+     -40.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.382683432365,
+     0.0,
+     0.923879532511
+    ],
+    "axis": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "angle_deg": 45.0
+   },
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "solids": 1,
+    "shells": 1,
+    "faces": 4,
+    "edges": 6,
+    "vertices": 4,
+    "volume": 127.23450247038667,
+    "area": 254.46900494077335,
+    "bbox": {
+     "min": [
+      -44.24264068711929,
+      -5.989848949627611,
+      -4.242640687119286
+     ],
+     "max": [
+      -34.69669914110089,
+      5.989848949627609,
+      5.303300858899104
+     ]
+    },
+    "shape_placement": {
+     "base": [
+      -40.0,
+      0.0,
+      0.0
+     ],
+     "rotation_quaternion_xyzw": [
+      0.0,
+      0.382683432365,
+      0.0,
+      0.923879532511
+     ],
+     "axis": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "angle_deg": 45.0
+    },
+    "world_bbox": {
+     "min": [
+      -44.242640687119284,
+      -6.0,
+      -4.242640687119286
+     ],
+     "max": [
+      -34.69669914110089,
+      6.0,
+      5.303300858899107
+     ]
+    }
+   },
+   "props": {
+    "Visibility": true
+   },
+   "links": {
+    "BaseFeature": null,
+    "Tip": "Pad002"
+   },
+   "group": [
+    "Sketch002",
+    "Pad002"
+   ],
+   "shape_color": [
+    0.1,
+    0.1,
+    0.1
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Origin003",
+   "label": "Origin003",
+   "type": "App::Origin",
+   "parent": "Body002",
+   "props": {
+    "Visibility": false
+   },
+   "group": [],
+   "visible": false,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "X_Axis003",
+   "label": "X-axis003",
+   "type": "App::Line",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     -40.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.382683432365,
+     0.0,
+     0.923879532511
+    ],
+    "axis": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "angle_deg": 45.0
+   },
+   "parent": "Body002",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Y_Axis003",
+   "label": "Y-axis003",
+   "type": "App::Line",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ],
+    "axis": [
+     0.577350269,
+     0.577350269,
+     0.577350269
+    ],
+    "angle_deg": 120.0
+   },
+   "global_placement": {
+    "base": [
+     -40.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.653281482438,
+     0.653281482438,
+     0.270598050073,
+     0.270598050073
+    ],
+    "axis": [
+     0.678598345,
+     0.678598345,
+     0.281084638
+    ],
+    "angle_deg": 148.60028519
+   },
+   "parent": "Body002",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Z_Axis003",
+   "label": "Z-axis003",
+   "type": "App::Line",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.5,
+     -0.5,
+     0.5,
+     0.5
+    ],
+    "axis": [
+     0.577350269,
+     -0.577350269,
+     0.577350269
+    ],
+    "angle_deg": 120.0
+   },
+   "global_placement": {
+    "base": [
+     -40.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.653281482438,
+     -0.270598050073,
+     0.270598050073,
+     0.653281482438
+    ],
+    "axis": [
+     0.862856209,
+     -0.357406744,
+     0.357406744
+    ],
+    "angle_deg": 98.421058118
+   },
+   "parent": "Body002",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "XY_Plane003",
+   "label": "XY-plane003",
+   "type": "App::Plane",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     -40.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.382683432365,
+     0.0,
+     0.923879532511
+    ],
+    "axis": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "angle_deg": 45.0
+   },
+   "parent": "Body002",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.196078,
+    0.588235,
+    0.980392
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "XZ_Plane003",
+   "label": "XZ-plane003",
+   "type": "App::Plane",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.707106781187,
+     0.0,
+     0.0,
+     0.707106781187
+    ],
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": 90.0
+   },
+   "global_placement": {
+    "base": [
+     -40.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.653281482438,
+     0.270598050073,
+     -0.270598050073,
+     0.653281482438
+    ],
+    "axis": [
+     0.862856209,
+     0.357406744,
+     -0.357406744
+    ],
+    "angle_deg": 98.421058118
+   },
+   "parent": "Body002",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.196078,
+    0.588235,
+    0.980392
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "YZ_Plane003",
+   "label": "YZ-plane003",
+   "type": "App::Plane",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ],
+    "axis": [
+     0.577350269,
+     0.577350269,
+     0.577350269
+    ],
+    "angle_deg": 120.0
+   },
+   "global_placement": {
+    "base": [
+     -40.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.653281482438,
+     0.653281482438,
+     0.270598050073,
+     0.270598050073
+    ],
+    "axis": [
+     0.678598345,
+     0.678598345,
+     0.281084638
+    ],
+    "angle_deg": 148.60028519
+   },
+   "parent": "Body002",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.196078,
+    0.588235,
+    0.980392
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Sketch002",
+   "label": "Sketch002",
+   "type": "Sketcher::SketchObject",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     -40.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.382683432365,
+     0.0,
+     0.923879532511
+    ],
+    "axis": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "angle_deg": 45.0
+   },
+   "parent": "Body002",
+   "shape": {
+    "null": false,
+    "type": "Compound",
+    "valid": true,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 2,
+    "vertices": 2,
+    "volume": 0.0,
+    "area": 0.0,
+    "bbox": {
+     "min": [
+      -6.0,
+      -6.0,
+      0.0
+     ],
+     "max": [
+      6.0,
+      6.0,
+      0.0
+     ]
+    },
+    "shape_placement": {
+     "base": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_quaternion_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "angle_deg": 0.0
+    },
+    "world_bbox": {
+     "min": [
+      -44.242640687119284,
+      -6.0,
+      -4.242640687119286
+     ],
+     "max": [
+      -35.757359312880716,
+      6.0,
+      4.242640687119286
+     ]
+    }
+   },
+   "props": {
+    "Visibility": false
+   },
+   "shape_color": [
+    0.8,
+    0.8,
+    0.901961
+   ],
+   "visible": false,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Pad002",
+   "label": "Pad002",
+   "type": "PartDesign::Pad",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     -40.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.382683432365,
+     0.0,
+     0.923879532511
+    ],
+    "axis": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "angle_deg": 45.0
+   },
+   "parent": "Body002",
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "solids": 1,
+    "shells": 1,
+    "faces": 4,
+    "edges": 6,
+    "vertices": 4,
+    "volume": 127.23450247038662,
+    "area": 254.46900494077335,
+    "bbox": {
+     "min": [
+      -6.0,
+      -6.0,
+      0.0
+     ],
+     "max": [
+      6.0,
+      6.0,
+      1.5
+     ]
+    },
+    "shape_placement": {
+     "base": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_quaternion_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "angle_deg": 0.0
+    },
+    "world_bbox": {
+     "min": [
+      -6.0,
+      -6.0,
+      0.0
+     ],
+     "max": [
+      6.0,
+      6.0,
+      1.5
+     ]
+    }
+   },
+   "props": {
+    "Length": 1.5,
+    "Length2": 10.0,
+    "Type": "Length",
+    "Reversed": false,
+    "Midplane": false,
+    "Visibility": true
+   },
+   "links": {
+    "BaseFeature": null,
+    "Profile": [
+     "Sketch002",
+     []
+    ]
+   },
+   "shape_color": [
+    0.1,
+    0.1,
+    0.1
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  }
+ ],
+ "invalid_objects": []
+}

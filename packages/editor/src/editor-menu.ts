@@ -58,6 +58,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('file',2,'import','Import mesh or STEP…'),
  entry('file',2,'import-step','Import STEP as exact bodies…',{exact:true}),
  entry('file',2,'import-iges','Import IGES as exact bodies…',{exact:true}),
+ entry('file',2,'import-freecad','Import FreeCAD file…',{exact:true,hint:'A FreeCAD document (.FCStd): bodies with names and colours, simple PartDesign steps as features, spreadsheet values as parameters'}),
  entry('file',2,'import-lyl','Import layerling project…',{hint:'A layerling design (.lyl) with its shapes, groups, colours and imported meshes'}),
  entry('file',2,'import-ldraw','Import LDraw model…',{hint:'A model of LEGO-compatible parts (.ldr, .mpd, .dat) as mesh bodies with their colours and credits'}),
  entry('file',2,'ldraw-part','Insert LDraw part…',{hint:'A library part by number, such as 3001, as a reference to check fits against'}),

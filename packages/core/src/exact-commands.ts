@@ -28,6 +28,8 @@ import type {ExactDrawingBody,ExactDrawingFailure,ExactSectionBody} from './exac
 import type {StepEvidence} from './step-evidence.js';
 import {formatStepEvidence} from './step-evidence.js';
 import {MAX_STEP_IMPORT_BYTES} from './exact-body.js';
+/** The largest FreeCAD file `import freecad` takes (a .FCStd keeps every feature's shape). */
+export const MAX_FREECAD_IMPORT_BYTES=64*1048576;
 import {sha256Hex} from './hash.js';
 import {attributedExport,creditStep,exportPolicy} from './attributed-export.js';
 import {commandNumber,commandTokens} from './command-arguments.js';
@@ -35,7 +37,7 @@ import {t} from './i18n.js';
 import type {MateBodyFaces} from './mates.js';
 import {formatMateFaces} from './mates.js';
 
-export type ExactOperation='export-step'|'measure'|'feature-display'|'edges'|'edge-names'|'import-step'|'drawing'|'section'|'step-evidence'|'faces'|'flat-pattern';
+export type ExactOperation='export-step'|'measure'|'feature-display'|'edges'|'edge-names'|'import-step'|'import-freecad'|'drawing'|'section'|'step-evidence'|'faces'|'flat-pattern';
 export interface ExactCommandRequest {
  readonly operation:ExactOperation;
  /** Snapshot taken when the command ran. */
@@ -52,6 +54,18 @@ export interface ExactCommandRequest {
  readonly faceMesh?:boolean;
  /** `flat-pattern` only: the drawing for cutting, and the K-factor of bends that have none. */
  readonly flat?:FlatPatternRequest;
+}
+/** One PartDesign step of an imported FreeCAD body: replayed as a CrispCAD feature that matches the
+ * shape FreeCAD stored, or that stored shape used instead (with the reason). */
+export interface FreecadStepOutcome {
+ readonly body:string;readonly feature:string;readonly type:string;
+ /** replayed: a CrispCAD feature; tool: FreeCAD's tool shape for the step (AddSubShape) joined or cut by a
+  * CrispCAD Boolean; change: what the step added and removed, as FreeCAD computed it, joined and cut by CrispCAD
+  * Booleans; stored: FreeCAD's whole shape after the step; superseded: replayed, then dropped because a
+  * later step took FreeCAD's whole shape. */
+ readonly outcome:'replayed'|'tool'|'change'|'stored'|'superseded';readonly reason?:string;
+ /** Relative volume, largest box difference (mm) and volume of the difference both ways (mm³). */
+ readonly difference?:{readonly volume:number;readonly box:number;readonly mismatch:number};
 }
 /** One body of an imported STEP file, as the exact kernel read and stored it. */
 export type ImportedExactBodyReport={readonly name:string;readonly color:string|null;
@@ -91,6 +105,8 @@ export type ExactCommandResult=
  |{readonly operation:'import-step';readonly kernel:ExactKernelReport;readonly bodies:readonly ImportedExactBodyReport[];readonly notes:readonly string[];
   /** IGES files: the IGES reader's report (translated lines: what it read, built and left out). */
   readonly report?:readonly string[];readonly timing?:ExactTiming}
+ /** A FreeCAD file: its bodies, sketches, parameters and groups as a fragment to insert, and the report. */
+ |{readonly operation:'import-freecad';readonly kernel:ExactKernelReport;readonly fragment:CadDocument;readonly report:readonly string[];readonly steps:readonly FreecadStepOutcome[];readonly timing?:ExactTiming}
  |{readonly operation:'step-evidence';readonly kernel:ExactKernelReport;readonly evidence:StepEvidence;readonly timing?:ExactTiming}
  /** The named faces of top-level bodies in world space, for mates (document version 51). */
  |{readonly operation:'faces';readonly kernel:ExactKernelReport;readonly bodies:readonly MateBodyFaces[];readonly timing?:ExactTiming};
@@ -159,6 +175,7 @@ export const timingLine=(timing?:ExactTiming)=>timing?['\n'+t`Exact kernel: load
 /** Terminal/CLI text for a result, and the STEP file for an export. */
 export function formatExactResult(result:ExactCommandResult,document:CadDocument):ExactCommandOutput{
  if(result.operation==='import-step')throw new Error(t('Import STEP files with import step.'));
+ if(result.operation==='import-freecad')throw new Error(t('Import FreeCAD files with import freecad.'));
  if(result.operation==='drawing'||result.operation==='section')throw new Error(t('Exact drawings are made in the drawing workspace.'));
  if(result.operation==='measure'){
   const lines=result.bodies.map(body=>t`${body.name} (${body.id}): volume ${formatNumber(body.volume)} mm³ · area ${formatNumber(body.area)} mm² · bounds ${formatPoint(body.bounds.min)} – ${formatPoint(body.bounds.max)} · centroid ${formatPoint(body.centroid)}`);
@@ -435,9 +452,9 @@ export async function commitSheetPlate(session:CadSession,host:ExactCommandHost,
 
 /** `import step|iges|lyl [file]`: the format and the file to import, or no file to choose one (the
  * editor's picker). */
-export function parseImportCommand(tail:string):{format:'step'|'iges'|'lyl';file?:string}{
+export function parseImportCommand(tail:string):{format:'step'|'iges'|'lyl'|'freecad';file?:string}{
  const tokens=commandTokens(tail),format=tokens[0]?.value.toLowerCase();
- if(!tokens.length||tokens[0].quoted||format!=='step'&&format!=='iges'&&format!=='lyl'||tokens.length>2)throw new Error(t('Usage: import step|iges|lyl|ldraw [file].'));
+ if(!tokens.length||tokens[0].quoted||format!=='step'&&format!=='iges'&&format!=='lyl'&&format!=='freecad'||tokens.length>2)throw new Error(t('Usage: import step|iges|lyl|ldraw|freecad [file].'));
  return {format,...(tokens[1]?{file:tokens[1].value}:{})};
 }
 
@@ -476,6 +493,34 @@ export async function runIgesImport(session:CadSession,host:ExactCommandHost,fil
  if(!file.bytes.byteLength)throw new Error(t('The IGES file is empty.'));
  if(file.bytes.byteLength>MAX_STEP_IMPORT_BYTES)throw new Error(t`The IGES file is larger than ${MAX_STEP_IMPORT_BYTES/1048576} MiB.`);
  return runExactImport(session,host,{name,bytes:file.bytes},'iges',options);
+}
+
+/**
+ * `import freecad`: a FreeCAD document (.FCStd). The exact host reads it (the clean-room reader in
+ * packages/geometry/src/freecad/, the stored shapes through the kernel) and replays the PartDesign
+ * steps it can, keeping each only where it matches FreeCAD's stored shape; the bodies, their
+ * sketches, the spreadsheet parameters and the file's parts as groups come in as one Undo step. The
+ * output lists every step (replayed or taken from the stored shape, and why) and what was left out.
+ */
+export async function runFreecadImport(session:CadSession,host:ExactCommandHost,file:{name:string;bytes:Uint8Array},options:{signal?:AbortSignal;record?:CommitWrapper}={}):Promise<ExactEditOutput&{ids:string[]}>{
+ const name=file.name.split(/[\\/]/).pop()!.replace(/[\u0000-\u001f\u007f]/g,'').trim().slice(-255);
+ if(!name)throw new Error(t('Give the FreeCAD file a name.'));
+ if(!/\.fcstd$/i.test(name))throw new Error(t('Import FreeCAD file accepts .FCStd files.'));
+ if(!file.bytes.byteLength)throw new Error(t('The FreeCAD file is empty.'));
+ if(file.bytes.byteLength>MAX_FREECAD_IMPORT_BYTES)throw new Error(t`The FreeCAD file is larger than ${MAX_FREECAD_IMPORT_BYTES/1048576} MiB.`);
+ const revision=session.state.revision;
+ const result=await host.run({operation:'import-freecad',document:session.state.document,bodies:[],step:{name,bytes:file.bytes}},options.signal);
+ if(result.operation!=='import-freecad')throw new Error(t('The exact kernel returned an unexpected result.'));
+ if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was reading the FreeCAD file. Import it again.'));
+ const invocation=`import freecad ${/^[\w.-]+$/.test(name)?name:quote(name)}`;
+ const fragment=result.fragment;
+ const ids=(options.record??plain)(invocation,()=>session.withKernel(result.kernel,()=>{
+  const before=new Set(session.state.document.roots);
+  session.insert(fragment,[0,0,0],{label:'Import FreeCAD file',keepSuppressed:true,mergeParameters:!!fragment.parametric});
+  return session.state.document.roots.filter(id=>!before.has(id));
+ }));
+ const lines=ids.map(id=>{const node=session.state.document.nodes[id];return t`${node.name} (${id}): ${node.kind==='exact-body'?t('the shape FreeCAD stored, as an exact body'):t('rebuilt from its FreeCAD features')}`;});
+ return {output:[...result.report.slice(0,1),...lines,...result.report.slice(1)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation,ids};
 }
 
 async function runExactImport(session:CadSession,host:ExactCommandHost,file:{name:string;bytes:Uint8Array},format:'step'|'iges',options:{signal?:AbortSignal;record?:CommitWrapper}):Promise<ExactEditOutput&{ids:string[]}>{

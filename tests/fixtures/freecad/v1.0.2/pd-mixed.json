@@ -1,0 +1,1772 @@
+{
+ "freecad": [
+  "1",
+  "0",
+  "2",
+  "39319 (Git)"
+ ],
+ "gui": 1,
+ "objects": [
+  {
+   "name": "Body",
+   "label": "Mixed part",
+   "type": "PartDesign::Body",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "solids": 1,
+    "shells": 1,
+    "faces": 20,
+    "edges": 35,
+    "vertices": 23,
+    "volume": 15766.969323241256,
+    "area": 5310.115871958748,
+    "bbox": {
+     "min": [
+      -20.0,
+      -20.0,
+      -5.000000000000005
+     ],
+     "max": [
+      20.0,
+      20.0,
+      9.0
+     ]
+    },
+    "shape_placement": {
+     "base": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_quaternion_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "angle_deg": 0.0
+    },
+    "world_bbox": {
+     "min": [
+      -20.0,
+      -20.0,
+      -5.000000000000005
+     ],
+     "max": [
+      20.0,
+      20.0,
+      9.0
+     ]
+    }
+   },
+   "props": {
+    "Visibility": true
+   },
+   "links": {
+    "BaseFeature": null,
+    "Tip": "Hole"
+   },
+   "group": [
+    "Sketch",
+    "Pad",
+    "Sketch001",
+    "Pad001",
+    "Sketch002",
+    "Pocket",
+    "Sketch003",
+    "Revolution",
+    "PolarPattern",
+    "Sketch004",
+    "Hole"
+   ],
+   "shape_color": [
+    0.3,
+    0.7,
+    0.3
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Origin",
+   "label": "Origin",
+   "type": "App::Origin",
+   "parent": "Body",
+   "props": {
+    "Visibility": false
+   },
+   "group": [],
+   "visible": false,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "X_Axis",
+   "label": "X-axis",
+   "type": "App::Line",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "parent": "Body",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Y_Axis",
+   "label": "Y-axis",
+   "type": "App::Line",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ],
+    "axis": [
+     0.577350269,
+     0.577350269,
+     0.577350269
+    ],
+    "angle_deg": 120.0
+   },
+   "global_placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ],
+    "axis": [
+     0.577350269,
+     0.577350269,
+     0.577350269
+    ],
+    "angle_deg": 120.0
+   },
+   "parent": "Body",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.0,
+    1.0,
+    0.0
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Z_Axis",
+   "label": "Z-axis",
+   "type": "App::Line",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.5,
+     -0.5,
+     0.5,
+     0.5
+    ],
+    "axis": [
+     0.577350269,
+     -0.577350269,
+     0.577350269
+    ],
+    "angle_deg": 120.0
+   },
+   "global_placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.5,
+     -0.5,
+     0.5,
+     0.5
+    ],
+    "axis": [
+     0.577350269,
+     -0.577350269,
+     0.577350269
+    ],
+    "angle_deg": 120.0
+   },
+   "parent": "Body",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "XY_Plane",
+   "label": "XY-plane",
+   "type": "App::Plane",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "parent": "Body",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.196078,
+    0.588235,
+    0.980392
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "XZ_Plane",
+   "label": "XZ-plane",
+   "type": "App::Plane",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.707106781187,
+     0.0,
+     0.0,
+     0.707106781187
+    ],
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": 90.0
+   },
+   "global_placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.707106781187,
+     0.0,
+     0.0,
+     0.707106781187
+    ],
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": 90.0
+   },
+   "parent": "Body",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.196078,
+    0.588235,
+    0.980392
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "YZ_Plane",
+   "label": "YZ-plane",
+   "type": "App::Plane",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ],
+    "axis": [
+     0.577350269,
+     0.577350269,
+     0.577350269
+    ],
+    "angle_deg": 120.0
+   },
+   "global_placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.5,
+     0.5,
+     0.5,
+     0.5
+    ],
+    "axis": [
+     0.577350269,
+     0.577350269,
+     0.577350269
+    ],
+    "angle_deg": 120.0
+   },
+   "parent": "Body",
+   "props": {
+    "Visibility": true
+   },
+   "shape_color": [
+    0.196078,
+    0.588235,
+    0.980392
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Sketch",
+   "label": "Sketch",
+   "type": "Sketcher::SketchObject",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "parent": "Body",
+   "shape": {
+    "null": false,
+    "type": "Wire",
+    "valid": true,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 4,
+    "vertices": 4,
+    "volume": 0.0,
+    "area": 0.0,
+    "bbox": {
+     "min": [
+      -20.0,
+      -20.0,
+      0.0
+     ],
+     "max": [
+      20.0,
+      20.0,
+      0.0
+     ]
+    },
+    "shape_placement": {
+     "base": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_quaternion_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "angle_deg": 0.0
+    },
+    "world_bbox": {
+     "min": [
+      -20.0,
+      -20.0,
+      0.0
+     ],
+     "max": [
+      20.0,
+      20.0,
+      0.0
+     ]
+    }
+   },
+   "props": {
+    "Visibility": false
+   },
+   "shape_color": [
+    0.8,
+    0.8,
+    0.901961
+   ],
+   "visible": false,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Pad",
+   "label": "Midplane plate",
+   "type": "PartDesign::Pad",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "parent": "Body",
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "solids": 1,
+    "shells": 1,
+    "faces": 6,
+    "edges": 12,
+    "vertices": 8,
+    "volume": 15999.999999999996,
+    "area": 4799.999999999999,
+    "bbox": {
+     "min": [
+      -20.0,
+      -20.0,
+      -5.0
+     ],
+     "max": [
+      20.0,
+      20.0,
+      5.0
+     ]
+    },
+    "shape_placement": {
+     "base": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_quaternion_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "angle_deg": 0.0
+    },
+    "world_bbox": {
+     "min": [
+      -20.0,
+      -20.0,
+      -5.0
+     ],
+     "max": [
+      20.0,
+      20.0,
+      5.0
+     ]
+    }
+   },
+   "props": {
+    "Length": 10.0,
+    "Length2": 10.0,
+    "Type": "Length",
+    "Reversed": false,
+    "Midplane": true,
+    "Visibility": false
+   },
+   "links": {
+    "BaseFeature": null,
+    "Profile": [
+     "Sketch",
+     []
+    ]
+   },
+   "shape_color": [
+    0.3,
+    0.7,
+    0.3
+   ],
+   "visible": false,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Sketch001",
+   "label": "Sketch001",
+   "type": "Sketcher::SketchObject",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "parent": "Body",
+   "shape": {
+    "null": false,
+    "type": "Wire",
+    "valid": true,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertices": 1,
+    "volume": 0.0,
+    "area": 0.0,
+    "bbox": {
+     "min": [
+      6.0,
+      6.029164503607783,
+      0.0
+     ],
+     "max": [
+      14.0,
+      13.970835496392215,
+      0.0
+     ]
+    },
+    "shape_placement": {
+     "base": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_quaternion_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "angle_deg": 0.0
+    },
+    "world_bbox": {
+     "min": [
+      6.0,
+      6.0,
+      0.0
+     ],
+     "max": [
+      14.0,
+      14.0,
+      0.0
+     ]
+    }
+   },
+   "props": {
+    "Visibility": false
+   },
+   "shape_color": [
+    0.8,
+    0.8,
+    0.901961
+   ],
+   "visible": false,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Pad001",
+   "label": "Two-length boss",
+   "type": "PartDesign::Pad",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "parent": "Body",
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "solids": 1,
+    "shells": 1,
+    "faces": 8,
+    "edges": 15,
+    "vertices": 10,
+    "volume": 16150.796447372311,
+    "area": 4875.398223686154,
+    "bbox": {
+     "min": [
+      -20.0,
+      -20.0,
+      -5.0
+     ],
+     "max": [
+      20.0,
+      20.0,
+      8.0
+     ]
+    },
+    "shape_placement": {
+     "base": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_quaternion_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "angle_deg": 0.0
+    },
+    "world_bbox": {
+     "min": [
+      -20.0,
+      -20.0,
+      -5.0
+     ],
+     "max": [
+      20.0,
+      20.0,
+      8.0
+     ]
+    }
+   },
+   "props": {
+    "Length": 8.0,
+    "Length2": 3.0,
+    "Type": "TwoLengths",
+    "Reversed": false,
+    "Midplane": false,
+    "Visibility": false
+   },
+   "links": {
+    "BaseFeature": "Pad",
+    "Profile": [
+     "Sketch001",
+     []
+    ]
+   },
+   "shape_color": [
+    0.3,
+    0.7,
+    0.3
+   ],
+   "visible": false,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Sketch002",
+   "label": "Sketch002",
+   "type": "Sketcher::SketchObject",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     -5.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     0.0,
+     0.0,
+     -5.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "parent": "Body",
+   "shape": {
+    "null": false,
+    "type": "Wire",
+    "valid": true,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertices": 1,
+    "volume": 0.0,
+    "area": 0.0,
+    "bbox": {
+     "min": [
+      -13.0,
+      -13.0,
+      -5.0
+     ],
+     "max": [
+      -7.0,
+      -7.0,
+      -5.0
+     ]
+    },
+    "shape_placement": {
+     "base": [
+      0.0,
+      0.0,
+      -5.0
+     ],
+     "rotation_quaternion_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "angle_deg": 0.0
+    },
+    "world_bbox": {
+     "min": [
+      -13.0,
+      -13.0,
+      -5.0
+     ],
+     "max": [
+      -7.0,
+      -7.0,
+      -5.0
+     ]
+    }
+   },
+   "props": {
+    "Visibility": false
+   },
+   "shape_color": [
+    0.8,
+    0.8,
+    0.901961
+   ],
+   "visible": false,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Pocket",
+   "label": "Reversed pocket",
+   "type": "PartDesign::Pocket",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "parent": "Body",
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "solids": 1,
+    "shells": 1,
+    "faces": 10,
+    "edges": 18,
+    "vertices": 12,
+    "volume": 16037.699111843074,
+    "area": 4950.796447372309,
+    "bbox": {
+     "min": [
+      -20.0,
+      -20.0,
+      -5.0
+     ],
+     "max": [
+      20.0,
+      20.0,
+      8.0
+     ]
+    },
+    "shape_placement": {
+     "base": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_quaternion_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "angle_deg": 0.0
+    },
+    "world_bbox": {
+     "min": [
+      -20.0,
+      -20.0,
+      -5.0
+     ],
+     "max": [
+      20.0,
+      20.0,
+      8.0
+     ]
+    }
+   },
+   "props": {
+    "Length": 4.0,
+    "Length2": 5.0,
+    "Type": "Length",
+    "Reversed": true,
+    "Midplane": false,
+    "Visibility": false
+   },
+   "links": {
+    "BaseFeature": "Pad001",
+    "Profile": [
+     "Sketch002",
+     []
+    ]
+   },
+   "shape_color": [
+    0.3,
+    0.7,
+    0.3
+   ],
+   "visible": false,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Sketch003",
+   "label": "Sketch003",
+   "type": "Sketcher::SketchObject",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.707106781187,
+     0.0,
+     0.0,
+     0.707106781187
+    ],
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": 90.0
+   },
+   "global_placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.707106781187,
+     0.0,
+     0.0,
+     0.707106781187
+    ],
+    "axis": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "angle_deg": 90.0
+   },
+   "parent": "Body",
+   "shape": {
+    "null": false,
+    "type": "Wire",
+    "valid": true,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 4,
+    "vertices": 4,
+    "volume": 0.0,
+    "area": 0.0,
+    "bbox": {
+     "min": [
+      0.0,
+      1.1102230246251565e-15,
+      5.0
+     ],
+     "max": [
+      3.0,
+      1.9984014443252818e-15,
+      9.0
+     ]
+    },
+    "shape_placement": {
+     "base": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_quaternion_xyzw": [
+      0.707106781187,
+      0.0,
+      0.0,
+      0.707106781187
+     ],
+     "axis": [
+      1.0,
+      0.0,
+      0.0
+     ],
+     "angle_deg": 90.0
+    },
+    "world_bbox": {
+     "min": [
+      0.0,
+      1.1102230246251565e-15,
+      5.0
+     ],
+     "max": [
+      3.0,
+      1.9984014443252818e-15,
+      9.0
+     ]
+    }
+   },
+   "props": {
+    "Visibility": false
+   },
+   "shape_color": [
+    0.8,
+    0.8,
+    0.901961
+   ],
+   "visible": false,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Revolution",
+   "label": "Turned knob",
+   "type": "PartDesign::Revolution",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "parent": "Body",
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "solids": 1,
+    "shells": 1,
+    "faces": 12,
+    "edges": 21,
+    "vertices": 14,
+    "volume": 16150.796447372308,
+    "area": 5026.194671058465,
+    "bbox": {
+     "min": [
+      -20.0,
+      -20.0,
+      -5.0
+     ],
+     "max": [
+      20.0,
+      20.0,
+      9.0
+     ]
+    },
+    "shape_placement": {
+     "base": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_quaternion_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "angle_deg": 0.0
+    },
+    "world_bbox": {
+     "min": [
+      -20.0,
+      -20.0,
+      -5.0
+     ],
+     "max": [
+      20.0,
+      20.0,
+      9.0
+     ]
+    }
+   },
+   "props": {
+    "Type": "Angle",
+    "Reversed": false,
+    "Midplane": false,
+    "Angle": 360.0,
+    "Visibility": false
+   },
+   "links": {
+    "BaseFeature": "Pocket",
+    "Profile": [
+     "Sketch003",
+     []
+    ]
+   },
+   "shape_color": [
+    0.3,
+    0.7,
+    0.3
+   ],
+   "visible": false,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "PolarPattern",
+   "label": "Pocket pattern",
+   "type": "PartDesign::PolarPattern",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "parent": "Body",
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "solids": 1,
+    "shells": 1,
+    "faces": 18,
+    "edges": 30,
+    "vertices": 20,
+    "volume": 15811.504440784609,
+    "area": 5252.38934211693,
+    "bbox": {
+     "min": [
+      -20.0,
+      -20.0,
+      -5.000000000000005
+     ],
+     "max": [
+      20.0,
+      20.0,
+      9.0
+     ]
+    },
+    "shape_placement": {
+     "base": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_quaternion_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "angle_deg": 0.0
+    },
+    "world_bbox": {
+     "min": [
+      -20.0,
+      -20.0,
+      -5.000000000000005
+     ],
+     "max": [
+      20.0,
+      20.0,
+      9.0
+     ]
+    }
+   },
+   "props": {
+    "Reversed": false,
+    "Angle": 360.0,
+    "Occurrences": 4,
+    "Visibility": false
+   },
+   "links": {
+    "BaseFeature": "Revolution"
+   },
+   "shape_color": [
+    0.3,
+    0.7,
+    0.3
+   ],
+   "visible": false,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Sketch004",
+   "label": "Sketch004",
+   "type": "Sketcher::SketchObject",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     0.0,
+     0.0,
+     5.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "parent": "Body",
+   "shape": {
+    "null": false,
+    "type": "Wire",
+    "valid": true,
+    "solids": 0,
+    "shells": 0,
+    "faces": 0,
+    "edges": 1,
+    "vertices": 1,
+    "volume": 0.0,
+    "area": 0.0,
+    "bbox": {
+     "min": [
+      12.5,
+      -15.5,
+      5.0
+     ],
+     "max": [
+      15.5,
+      -12.5,
+      5.0
+     ]
+    },
+    "shape_placement": {
+     "base": [
+      0.0,
+      0.0,
+      5.0
+     ],
+     "rotation_quaternion_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "angle_deg": 0.0
+    },
+    "world_bbox": {
+     "min": [
+      12.5,
+      -15.5,
+      5.0
+     ],
+     "max": [
+      15.5,
+      -12.5,
+      5.0
+     ]
+    }
+   },
+   "props": {
+    "Visibility": false
+   },
+   "shape_color": [
+    0.8,
+    0.8,
+    0.901961
+   ],
+   "visible": false,
+   "state": [
+    "Up-to-date"
+   ]
+  },
+  {
+   "name": "Hole",
+   "label": "M3 hole",
+   "type": "PartDesign::Hole",
+   "placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "global_placement": {
+    "base": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "rotation_quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "angle_deg": 0.0
+   },
+   "parent": "Body",
+   "shape": {
+    "null": false,
+    "type": "Solid",
+    "valid": true,
+    "solids": 1,
+    "shells": 1,
+    "faces": 20,
+    "edges": 35,
+    "vertices": 23,
+    "volume": 15766.969323241256,
+    "area": 5310.115871958748,
+    "bbox": {
+     "min": [
+      -20.0,
+      -20.0,
+      -5.000000000000005
+     ],
+     "max": [
+      20.0,
+      20.0,
+      9.0
+     ]
+    },
+    "shape_placement": {
+     "base": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "rotation_quaternion_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "axis": [
+      0.0,
+      0.0,
+      1.0
+     ],
+     "angle_deg": 0.0
+    },
+    "world_bbox": {
+     "min": [
+      -20.0,
+      -20.0,
+      -5.000000000000005
+     ],
+     "max": [
+      20.0,
+      20.0,
+      9.0
+     ]
+    }
+   },
+   "props": {
+    "Reversed": false,
+    "Midplane": false,
+    "Visibility": true
+   },
+   "links": {
+    "BaseFeature": "PolarPattern",
+    "Profile": [
+     "Sketch004",
+     []
+    ]
+   },
+   "shape_color": [
+    0.3,
+    0.7,
+    0.3
+   ],
+   "visible": true,
+   "state": [
+    "Up-to-date"
+   ]
+  }
+ ],
+ "invalid_objects": []
+}

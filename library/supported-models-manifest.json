@@ -9,7 +9,7 @@
       "path": "../scripts/generate-supported-library.mjs",
       "sha256": "4c7cad93297b49487d5a36fb9e8e1a98098cf4808ad3e33dde27eb8581c3a751"
     },
-    "packageLockSha256": "504b7bb3dd05c95ca8850d39a1c1233ac79e8ff4d491f9d95b26a2d5a92e0338",
+    "packageLockSha256": "0771e3e5c9ecc71d9f0306aaa29d342bfb43118fc3c7648a2c2b379e94fdda2a",
     "manifoldWasmSha256": "73e3b419ad31294f6b1cc478173944e50efc4a34bfdeeff0107bdfc12975f11c"
   },
   "assets": [

@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// FreeCAD import (.FCStd) with the exact kernel, on files saved by FreeCAD 0.21.2, 1.0.2 and 26.3
+// (tests/fixtures/freecad/, made by make-fixtures.py; FreeCAD's own volumes and boxes in the .json
+// beside each): bodies with names, colours and placements; PartDesign steps replayed and checked
+// against the stored shapes; parameters bound to the replayed features; the report; one Undo step;
+// the registry command, MCP and the CLI.
+import {execFile} from 'node:child_process';
+import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {promisify} from 'node:util';
+import {afterAll,beforeAll,describe,expect,it} from 'vitest';
+import {createCadSession,createCommandRunner,parseDocument,runFreecadImport,serializeDocument,setLocale,validateDocument} from '@brickwright/cad-core';
+import type {CadDocument,ExactCommandHost,SolidNode} from '@brickwright/cad-core';
+import {createExactBackend,exactKernelIdentity,runExactRequest} from '@brickwright/cad-exact';
+import type {ExactBackend} from '@brickwright/cad-exact';
+import {createCodeHost} from '../apps/mcp/host.mjs';
+
+const VERSIONS=['v0.21.2','v1.0.2','v26.3'] as const;
+const FIXTURES='tests/fixtures/freecad';
+const fixture=(version:string,name:string)=>new Uint8Array(readFileSync(join(FIXTURES,version,`${name}.FCStd`)));
+type Expected={objects:{name:string;label:string;type:string;shape_color?:number[];shape?:{volume?:number;bbox:{min:number[];max:number[]};world_bbox?:{min:number[];max:number[]}}}[]};
+const expected=(version:string,name:string)=>JSON.parse(readFileSync(join(FIXTURES,version,`${name}.json`),'utf8')) as Expected;
+const hex=(rgb:number[])=>'#'+rgb.map(c=>Math.round(c*255).toString(16).padStart(2,'0')).join('');
+const rel=(a:number,b:number)=>Math.abs(a-b)/Math.max(Math.abs(b),1e-12);
+const kernels=[exactKernelIdentity];
+
+let exact:ExactBackend;
+beforeAll(async()=>{exact=await createExactBackend();},120_000);
+const host:ExactCommandHost={run:async request=>runExactRequest(exact,request)};
+
+async function imported(version:string,name:string){
+ const session=createCadSession(undefined,{kernels});
+ const done=await runFreecadImport(session,host,{name:`${name}.FCStd`,bytes:fixture(version,name)});
+ return {session,done,doc:session.state.document};
+}
+const measured=(doc:CadDocument)=>new Map(exact.measure(doc).bodies.map(b=>[b.name,b]));
+const steps=(output:string)=>output.split('\n').filter(line=>line.startsWith('  ')&&line.includes(' › ')).map(line=>line.trim());
+const roots=(doc:CadDocument)=>doc.roots.map(id=>doc.nodes[id]);
+
+describe.each(VERSIONS)('FreeCAD %s',version=>{
+ it('Part objects come in as exact bodies with their names, colours, places and FreeCAD\'s volumes',async()=>{
+  const {session,doc,done}=await imported(version,'part-primitives'),json=expected(version,'part-primitives');
+  expect(roots(doc).map(n=>[n.name,n.kind])).toEqual([['Red block','exact-body'],['Green pin','exact-body'],['Blue ball','exact-body'],['Turned block','exact-body'],['Plate with hole','exact-body']]);
+  const bodies=measured(doc);
+  for(const node of roots(doc)){
+   const object=json.objects.find(o=>o.label===node.name)!;
+   expect(node.color).toBe(hex(object.shape_color!));
+   expect(rel(bodies.get(node.name)!.volume,object.shape!.volume!)).toBeLessThan(1e-6);
+   if(node.name!=='Green pin'&&node.name!=='Blue ball')for(let i=0;i<3;i++){
+    expect(bodies.get(node.name)!.bounds.min[i]).toBeCloseTo(object.shape!.bbox.min[i],5);
+    expect(bodies.get(node.name)!.bounds.max[i]).toBeCloseTo(object.shape!.bbox.max[i],5);
+   }
+  }
+  expect(done.output).toMatch(/^Read part-primitives\.FCStd \(FreeCAD .+\): 5 bodies, 0 parameters\./);
+  // One Undo step takes the whole import back.
+  session.undo();expect(session.state.document.roots).toEqual([]);
+  session.dispose();
+ },300_000);
+
+ it('replays pad, fillet and chamfer, each matching the stored shape, on the edges FreeCAD named',async()=>{
+  const {session,doc,done}=await imported(version,'pd-fillet-chamfer'),json=expected(version,'pd-fillet-chamfer');
+  expect(steps(done.output)).toEqual([expect.stringMatching(/^Rounded block › Pad: replayed/),expect.stringMatching(/^Rounded block › Fillet: replayed/),expect.stringMatching(/^Rounded block › Chamfer: replayed/)]);
+  const [root]=roots(doc);
+  expect(root).toMatchObject({name:'Rounded block',kind:'exact-feature',operation:'chamfer',size:1,color:'#cc4d4d'});
+  const fillet=doc.nodes[(root as Extract<SolidNode,{kind:'exact-feature'}>).source];
+  expect(fillet).toMatchObject({kind:'exact-feature',operation:'fillet',size:2,edges:{references:[expect.anything(),expect.anything()]}});
+  expect(doc.nodes[(fillet as Extract<SolidNode,{kind:'exact-feature'}>).source]).toMatchObject({kind:'extrusion',distance:15});
+  const body=json.objects.find(o=>o.type==='PartDesign::Body')!;
+  expect(rel(measured(doc).get('Rounded block')!.volume,body.shape!.volume!)).toBeLessThan(1e-9);
+  // Saved and loaded unchanged.
+  expect(validateDocument(parseDocument(serializeDocument(doc))).nodes[root.id]).toEqual(doc.nodes[root.id]);
+  session.dispose();
+ },300_000);
+
+ it('keeps spreadsheet aliases as parameters, bound to the pad and pocket, and the edit follows them',async()=>{
+  const {session,doc,done}=await imported(version,'pd-pad-pocket'),json=expected(version,'pd-pad-pocket');
+  expect(doc.parametric?.parameters).toMatchObject({length:{expression:'40 mm',unit:'mm'},height:{expression:'10 mm',unit:'mm'},depth:{expression:'5 mm',unit:'mm'}});
+  const extrusions=Object.values(doc.nodes).filter(n=>n.kind==='extrusion');
+  expect(extrusions.map(n=>(n as Extract<SolidNode,{kind:'extrusion'}>).distance).sort()).toEqual(['depth','depth','height']);
+  expect(steps(done.output)).toEqual([expect.stringMatching(/Pad: replayed/),expect.stringMatching(/Pocket: replayed/)]);
+  const body=json.objects.find(o=>o.type==='PartDesign::Body')!;
+  const before=measured(doc).get('Bracket')!.volume;
+  expect(rel(before,body.shape!.volume!)).toBeLessThan(1e-9);
+  // Height 12 instead of 10: the bracket grows by its outline's area × 2.
+  session.setParametric({...doc.parametric!,parameters:{...doc.parametric!.parameters,height:{expression:'12 mm',unit:'mm'}}});
+  const pad=json.objects.find(o=>o.label==='Pad')!.shape!.volume!;
+  expect(measured(session.state.document).get('Bracket')!.volume).toBeCloseTo(before+pad/10*2,6);
+  session.dispose();
+ },300_000);
+
+ it('replays what it can and names every step it took from FreeCAD instead',async()=>{
+  const {session,doc,done}=await imported(version,'pd-mixed'),json=expected(version,'pd-mixed');
+  const lines=steps(done.output);
+  expect(lines).toHaveLength(6);
+  expect(lines.slice(0,3).every(line=>/: replayed/.test(line))).toBe(true);
+  expect(lines[3]).toMatch(/Turned knob: FreeCAD's tool shape .*does not replay Revolution/);
+  expect(lines[4]).toMatch(/Pocket pattern: the change FreeCAD made in this step.*does not replay PolarPattern/);
+  expect(lines[5]).toMatch(/M3 hole: FreeCAD's tool shape .*does not replay Hole/);
+  const body=json.objects.find(o=>o.type==='PartDesign::Body')!;
+  expect(rel(measured(doc).get('Mixed part')!.volume,body.shape!.volume!)).toBeLessThan(1e-9);
+  session.dispose();
+ },300_000);
+
+ it('places bodies in App::Part containers as groups, with the body placement',async()=>{
+  const {session,doc}=await imported(version,'multi-body'),json=expected(version,'multi-body');
+  expect(roots(doc).map(n=>n.name)).toEqual(['Base plate','Post','Loose washer']);
+  expect(doc.assembly?.groups).toEqual([expect.objectContaining({name:'Assembly',members:[doc.roots[0],doc.roots[1]]})]);
+  const bodies=measured(doc);
+  for(const name of ['Base plate','Post','Loose washer']){
+   const object=json.objects.find(o=>o.label===name)!;
+   expect(rel(bodies.get(name)!.volume,object.shape!.volume!)).toBeLessThan(1e-6);
+  }
+  // The base plate (a box) turned 30° about Z and moved to x = 100 by its App::Part.
+  const plate=json.objects.find(o=>o.label==='Base plate')!.shape!.world_bbox!;
+  for(let i=0;i<3;i++){expect(bodies.get('Base plate')!.bounds.min[i]).toBeCloseTo(plate.min[i],5);expect(bodies.get('Base plate')!.bounds.max[i]).toBeCloseTo(plate.max[i],5);}
+  // The post: a cylinder r 3 × 20 turned 90° about X at (10, 10, 4) in the body, then by the part.
+  const post=bodies.get('Post')!;
+  expect(post.bounds.min[2]).toBeCloseTo(1,6);expect(post.bounds.max[2]).toBeCloseTo(7,6);
+  session.dispose();
+ },300_000);
+});
+
+describe('report, refusals and German',()=>{
+ it('says what it read in German',async()=>{
+  setLocale('de');
+  try{
+   const {done,session}=await imported('v1.0.2','pd-mixed');
+   expect(done.output).toMatch(/^pd-mixed.FCStd gelesen \(FreeCAD 1.0/);
+   expect(done.output).toContain('Mixed part › Midplane plate: nachgebaut');
+   session.dispose();
+  }finally{setLocale('en');}
+ },300_000);
+ it('refuses what is not a FreeCAD file, importing nothing',async()=>{
+  const session=createCadSession(undefined,{kernels});
+  await expect(runFreecadImport(session,host,{name:'x.FCStd',bytes:new TextEncoder().encode('hello')})).rejects.toThrow('The .FCStd file is not a ZIP archive.');
+  await expect(runFreecadImport(session,host,{name:'x.step',bytes:fixture('v1.0.2','multi-body')})).rejects.toThrow('Import FreeCAD file accepts .FCStd files.');
+  expect(session.state.document.roots).toEqual([]);
+  session.dispose();
+ },120_000);
+});
+
+describe('commands: registry, MCP and CLI',()=>{
+ let dir:string;
+ beforeAll(()=>{dir=mkdtempSync(join(tmpdir(),'crispcad-freecad-import-'));});
+ afterAll(()=>rmSync(dir,{recursive:true,force:true}));
+ it('runs import freecad <file> where the host reads files',async()=>{
+  const session=createCadSession(undefined,{kernels});
+  const files=createCommandRunner(session,{exact:host,readFile:async path=>({name:path,bytes:fixture('v1.0.2',path.replace(/\.FCStd$/,''))})});
+  const result=await files.runAsync('import freecad pd-fillet-chamfer.FCStd');
+  expect(result).toMatchObject({command:'import',invocation:'import freecad pd-fillet-chamfer.FCStd',edited:true});
+  await expect(createCommandRunner(session,{exact:host}).runAsync('import freecad x.FCStd')).rejects.toThrow(/import freecad needs a host that can read files/);
+  await expect(files.runAsync('import freecad')).rejects.toThrow(/Usage: import freecad <file>/);
+  session.dispose();
+ },300_000);
+ it('imports over MCP (cad_import_freecad) as one saved step, and the CLI import verb',async()=>{
+  const project=join(dir,'mcp.bcad'),mcp=await createCodeHost({project});
+  try{
+   const {revision}=await mcp.call('cad_get_model');
+   const base64=Buffer.from(fixture('v1.0.2','pd-pad-pocket')).toString('base64');
+   const preview=await mcp.call('cad_import_freecad',{name:'pd-pad-pocket.FCStd',base64,expectedRevision:revision,preview:true});
+   expect(preview.committed).toBe(false);
+   expect(preview.output).toContain('Bracket › Pocket: replayed');
+   const done=await mcp.call('cad_import_freecad',{name:'pd-pad-pocket.FCStd',base64,expectedRevision:revision});
+   expect(done).toMatchObject({committed:true});
+   expect((await mcp.call('cad_get_model')).revision).toBe(done.revision);
+  }finally{await mcp.dispose();}
+  const cli=join(dir,'cli.bcad');
+  const {stdout}=await promisify(execFile)(process.execPath,['apps/cli/crispcad.mjs','import',cli,join(FIXTURES,'v26.3','part-primitives.FCStd')],{timeout:240_000});
+  expect(JSON.parse(stdout)).toMatchObject({committed:true});
+ },600_000);
+});

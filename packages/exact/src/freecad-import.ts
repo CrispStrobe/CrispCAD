@@ -1,0 +1,492 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// FreeCAD documents (.FCStd) as CrispCAD bodies. The clean-room reader (packages/geometry/src/freecad/)
+// decides what becomes what; here the exact kernel reads the stored shapes (OpenCASCADE .brep, through
+// the kernel's importBrepBodies) and every PartDesign step CrispCAD can replay (pads and pockets of
+// sketches of lines and arcs, fillets and chamfers) is rebuilt as a CrispCAD feature and kept only
+// when it matches the shape FreeCAD stored for that step (volume, box and the volume of the
+// difference both ways). Otherwise the stored shape is used from that step on, and the report says
+// so, step by step. Nothing is imported in part without being named.
+//
+// Original CrispCAD code under BSD-3-Clause (2026-12-15); FreeCAD (LGPL) source was not read. See
+// docs/FREECAD-IMPORT.md.
+import {LATEST_DOCUMENT_VERSION,MAX_STEP_IMPORT_BODIES,edgeReferenceAt,eulerFromMatrix,identityTransform,newId,sha256HexSync,t} from '@brickwright/cad-core';
+import type {CadDocument,ExactFeature,ExactProgress,FreecadStepOutcome,FeatureScalar,PlanarSketch,SolidNode,Transform,Vec3} from '@brickwright/cad-core';
+import {FREECAD_LIMITS_DESKTOP,FreecadError,BrepFormatError,composePlacements,planFreecadImport,readBrepTopology,readFreecadDocument,rotateVector,sketchIslands} from '@brickwright/cad-geometry';
+import type {BrepEdge,FreecadBody,FreecadLimits,FreecadPlacement,FreecadScalar,FreecadStep,FreecadTool,SketchLoop} from '@brickwright/cad-geometry';
+import {ExactKernelError} from '@crispcad/exact-kernel';
+import type {ExactKernel,ExactSolid,ExactTopology} from '@crispcad/exact-kernel';
+import {storedBody} from './step-import.js';
+
+/** What a .brep file holds, as the kernel (0.1.16 and later) reads it. */
+interface BrepRead {bodies:{solid:ExactSolid}[];sheets:number;notes:string[]}
+type BrepKernel=ExactKernel&{importBrepBodies?:(data:string|Uint8Array,options?:{maxBodies?:number})=>BrepRead};
+
+export type FreecadStepReport=FreecadStepOutcome;
+export interface FreecadImport {
+ /** The bodies, sketches, parameters and groups, to insert as one step. */
+ readonly fragment:CadDocument;
+ /** Translated lines: bodies, steps, parameters, what was left out. */
+ readonly report:string[];
+ readonly steps:readonly FreecadStepReport[];
+ readonly bodies:number;
+ /** Exact features whose display mesh is still to be computed (ids in the fragment). */
+ readonly features:readonly string[];
+}
+export interface FreecadImportHooks {
+ /** The exact solid of a node of `doc` (faces named for edge references when `named`). */
+ lower(doc:CadDocument,id:string,named:boolean):ExactSolid;
+}
+
+/** Agreement a replayed step must have with the stored shape: relative volume, box (mm, plus a
+ * relative part) and the volume of the difference both ways relative to the volume. */
+const SAME_VOLUME=1e-6,SAME_BOX=1e-4,SAME_BOX_RELATIVE=1e-7,SAME_DIFFERENCE=1e-6;
+const DEFAULT_COLOR='#ccccd0';
+
+const matrixOf=(q:readonly number[])=>{
+ const [x,y,z,w]=q;
+ return [1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w),2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w),2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)] as Parameters<typeof eulerFromMatrix>[0];
+};
+const transformOf=(p:FreecadPlacement):Transform=>({position:[...p.position] as Vec3,rotation:eulerFromMatrix(matrixOf(p.rotation)),scale:[1,1,1]});
+const fmt=(v:number)=>String(Number(v.toPrecision(6))+0);
+const cleanName=(name:string)=>name.replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim().slice(0,120)||'FreeCAD body';
+
+/** The solids of a stored shape. Throws ExactKernelError with a reason. */
+function readShape(k:BrepKernel,data:Uint8Array):BrepRead{
+ if(typeof k.importBrepBodies!=='function')throw new ExactKernelError('unsupported',t('This exact kernel cannot read FreeCAD shapes (.brep); it needs @crispcad/exact-kernel 0.1.16 or later.'));
+ if(!data.byteLength)return {bodies:[],sheets:0,notes:[]};
+ return k.importBrepBodies(data,{maxBodies:MAX_STEP_IMPORT_BODIES});
+}
+
+/** Volume, box and difference of two solids. */
+function compareSolids(k:ExactKernel,a:ExactSolid,b:ExactSolid):{volume:number;box:number;mismatch:number;same:boolean}{
+ const va=k.volume(a),vb=k.volume(b),ba=k.bbox(a),bb=k.bbox(b);
+ const volume=Math.abs(va-vb)/Math.max(Math.abs(vb),1e-12);
+ let box=0;for(let i=0;i<3;i++)box=Math.max(box,Math.abs(ba.min[i]-bb.min[i]),Math.abs(ba.max[i]-bb.max[i]));
+ const span=Math.max(...[0,1,2].map(i=>bb.max[i]-bb.min[i]));
+ if(volume>SAME_VOLUME*100||box>SAME_BOX*100+span*1e-3)return {volume,box,mismatch:NaN,same:false};
+ const away=(p:ExactSolid,q:ExactSolid)=>{
+  try{const rest=k.subtract(p,q);return k.solidCount(rest)?k.volume(rest):0;}
+  catch(error){if(error instanceof ExactKernelError&&/empty|nothing|no solid/i.test(error.message))return 0;throw error;}
+ };
+ const mismatch=away(a,b)+away(b,a);
+ return {volume,box,mismatch,same:volume<=SAME_VOLUME&&box<=SAME_BOX+span*SAME_BOX_RELATIVE&&mismatch<=SAME_DIFFERENCE*Math.max(vb,1e-9)};
+}
+
+/** A length of a feature, linear in the feature's lengths: `c + Σ f·L`. */
+interface Linear {constant:number;terms:{factor:number;scalar:FreecadScalar}[]}
+const lin=(constant:number,...terms:[number,FreecadScalar][]):Linear=>({constant,terms:terms.filter(([f])=>f!==0).map(([factor,scalar])=>({factor,scalar}))});
+const linValue=(l:Linear)=>l.constant+l.terms.reduce((s,{factor,scalar})=>s+factor*scalar.value,0);
+const linBound=(l:Linear)=>l.terms.some(term=>term.scalar.expression!==undefined);
+/** As a parameter expression (mm), or undefined when no term is bound to a parameter. */
+function linExpression(l:Linear):string|undefined{
+ if(!linBound(l))return undefined;
+ const parts=l.terms.map(({factor,scalar})=>{const e=scalar.expression??`${fmt(scalar.value)} mm`,grouped=/^[A-Za-z_][A-Za-z0-9_]*$/.test(e)?e:`(${e})`;return factor===1?grouped:`${fmt(factor)} * ${grouped}`;});
+ if(Math.abs(l.constant)>1e-12)parts.push(`${fmt(l.constant)} mm`);
+ return parts.join(' + ').replace(/\+ -/g,'- ');
+}
+const linSub=(a:Linear,b:Linear):Linear=>({constant:a.constant-b.constant,terms:[...a.terms,...b.terms.map(t=>({factor:-t.factor,scalar:t.scalar}))]});
+
+/** The extents a pad or pocket may have, along its sketch's normal, most likely first. FreeCAD's
+ * settings differ between versions (Midplane, Type, SideType), so the step keeps the first that
+ * matches the stored shape. */
+function extents(step:Extract<FreecadStep,{kind:'pad'|'pocket'}>,through:number):{from:Linear;to:Linear;label:string}[]{
+ const L=step.length,L2=step.length2,pocket=step.kind==='pocket';
+ const out:{from:Linear;to:Linear;label:string}[]=[];
+ const add=(from:Linear,to:Linear,label:string)=>{if(linValue(to)-linValue(from)>1e-9&&!out.some(o=>Math.abs(linValue(o.from)-linValue(from))<1e-9&&Math.abs(linValue(o.to)-linValue(to))<1e-9))out.push({from,to,label});};
+ const sign=(pocket?-1:1)*(step.reversed?-1:1);
+ const type=step.type.toLowerCase();
+ const throughAll=type==='1'&&pocket||/through/.test(type);
+ const twoLengths=type==='4'||/two/.test(type);
+ if(throughAll){
+  if(step.midplane)add(lin(-through),lin(through),t('through all, both ways'));
+  add(sign>0?lin(0):lin(-through),sign>0?lin(through):lin(0),t('through all'));
+  add(lin(-through),lin(through),t('through all, both ways'));
+  return out;
+ }
+ if(!(type==='0'||type==='length'||twoLengths))return out;
+ const one=(s:number)=>s>0?{from:lin(0),to:lin(0,[1,L])}:{from:lin(0,[-1,L]),to:lin(0)};
+ const symmetric={from:lin(0,[-0.5,L]),to:lin(0,[0.5,L])};
+ if(twoLengths){
+  add(sign>0?lin(0,[-1,L2]):lin(0,[-1,L]),sign>0?lin(0,[1,L]):lin(0,[1,L2]),t('two lengths'));
+ }
+ if(step.midplane)add(symmetric.from,symmetric.to,t('symmetric'));
+ const first=one(sign);add(first.from,first.to,t('one way'));
+ add(symmetric.from,symmetric.to,t('symmetric'));
+ const other=one(-sign);add(other.from,other.to,t('the other way'));
+ return out.slice(0,4);
+}
+
+/** The sketch loops as a CrispCAD profile: one outline or circle, or a region (one outside boundary
+ * and holes in it; a sketch of separate islands is refused by the region's own check). */
+function sketchProfile(loops:readonly SketchLoop[]):PlanarSketch['profile']{
+ const loop=(l:SketchLoop)=>l.kind==='circle'
+  ?{kind:'circle' as const,id:newId(),center:[l.center[0],l.center[1]] as [number,number],radius:l.radius,segments:64}
+  :{kind:'outline' as const,id:newId(),points:l.points.map(p=>[p[0],p[1]] as [number,number]),bulges:[...l.bulges]};
+ if(loops.length===1)return loop(loops[0]) as PlanarSketch['profile'];
+ return {kind:'region',id:newId(),loops:loops.map(loop)} as PlanarSketch['profile'];
+}
+
+/** FreeCAD's edge (from the stored shape it names it on) on the replayed solid, or why not. */
+function matchEdge(topology:ExactTopology,edge:BrepEdge,span:number):number|string{
+ const tolerance=1e-5*span+1e-6;
+ const near=(p:readonly number[],q:readonly number[])=>Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2])<=tolerance;
+ const toPolyline=(p:readonly number[],points:readonly (readonly number[])[])=>{
+  let best=Infinity;
+  for(let i=1;i<points.length;i++){
+   const a=points[i-1],b=points[i],d=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],l2=d[0]*d[0]+d[1]*d[1]+d[2]*d[2];
+   const u=l2?Math.max(0,Math.min(1,((p[0]-a[0])*d[0]+(p[1]-a[1])*d[1]+(p[2]-a[2])*d[2])/l2)):0;
+   best=Math.min(best,Math.hypot(a[0]+u*d[0]-p[0],a[1]+u*d[1]-p[1],a[2]+u*d[2]-p[2]));
+  }
+  return best;
+ };
+ const found:number[]=[];
+ topology.edges.forEach((candidate,i)=>{
+  const pts=candidate.points;if(!pts.length)return;
+  const a=pts[0],b=pts[pts.length-1];
+  if(!(near(a,edge.start)&&near(b,edge.end)||near(a,edge.end)&&near(b,edge.start)))return;
+  if(edge.middle&&toPolyline(edge.middle,pts)>Math.max(tolerance,0.02*candidate.length))return;
+  found.push(i);
+ });
+ if(found.length===1)return found[0];
+ return found.length?t`more than one edge of the replayed body lies where ${'Edge'+edge.index} is`:t`${'Edge'+edge.index} has no counterpart on the replayed body`;
+}
+
+interface Replay {
+ nodes:Record<string,SolidNode>;
+ sketches:Record<string,PlanarSketch>;
+ bindings:{nodeId:string;property:'positionX'|'positionY'|'positionZ';expression:string}[];
+ features:string[];
+ /** The node of the body's current state. */
+ current?:string;
+ /** Unbound expressions met: FreeCAD expressions kept as values. */
+ unbound:string[];
+}
+
+export interface FreecadImportOptions {limits?:FreecadLimits;progress?:(progress:ExactProgress)=>void}
+
+/**
+ * Read a FreeCAD file and build its bodies. Call inside `k.scope`. Refuses (ExactKernelError) a file the
+ * reader refuses and a file with nothing to import; a body whose shape the kernel cannot read is left
+ * out and named in the report.
+ */
+export function importFreecadFile(k:ExactKernel,bytes:Uint8Array,file:string,hooks:FreecadImportHooks,options:FreecadImportOptions={}):FreecadImport{
+ const kernel=k as BrepKernel;
+ let doc:ReturnType<typeof readFreecadDocument>;
+ options.progress?.({phase:'read',done:0,total:1});
+ try{doc=readFreecadDocument(bytes,options.limits??FREECAD_LIMITS_DESKTOP);}
+ catch(error){if(error instanceof FreecadError)throw new ExactKernelError('invalid-input',error.message,{cause:error});throw error;}
+ const plan=planFreecadImport(doc);
+ const sha256=sha256HexSync(bytes);
+ const fragment:CadDocument={format:'brickwright-cad',version:LATEST_DOCUMENT_VERSION as CadDocument['version'],units:'mm',id:newId(),title:file.replace(/\.fcstd$/i,''),nodes:{},roots:[]};
+ const report:string[]=[],stepReports:FreecadStepReport[]=[],features:string[]=[],leftOut=[...plan.leftOut];
+ const suppressed:string[]=[],groupMembers=new Map<string,string[]>();
+ const shapes=new Map<string,BrepRead>();
+ const shape=(name:string|undefined):BrepRead|string=>{
+  if(!name)return t('the file holds no shape for it');
+  const cached=shapes.get(name);if(cached)return cached;
+  const data=doc.file(name);
+  if(!data)return t`the file lacks its shape ${name}`;
+  try{const read=readShape(kernel,data);shapes.set(name,read);return read;}
+  // A shape the kernel cannot read leaves that object out (named); only a broken kernel ends the import.
+  catch(error){if(isFatal(error)||!(error instanceof ExactKernelError))throw error;return error.message.replace(/^The \.brep file/,t('its stored shape'));}
+ };
+ // Parameters first: replayed steps refer to them.
+ if(plan.parameters.length){
+  fragment.parametric={version:1,parameters:Object.fromEntries(plan.parameters.map(p=>[p.name,{expression:p.unit==='scalar'?fmt(p.value):`${fmt(p.value)} ${p.unit}`,unit:p.unit}])),bindings:[]};
+ }
+ const total=plan.bodies.length;
+ plan.bodies.forEach((body,bodyIndex)=>{
+  options.progress?.({phase:'body',done:bodyIndex,total});
+  const name=cleanName(body.name),color=body.color??DEFAULT_COLOR;
+  const rootTransform=transformOf(composePlacements(body.placement,body.bodyPlacement));
+  let roots:string[]=[];
+  const replay=body.steps?.length?replayBody(kernel,body,name,color,hooks,shape,name=>doc.file(name),stepReports,fragment):undefined;
+  if(replay?.current){
+   Object.assign(fragment.nodes,replay.nodes);
+   fragment.sketches={...(fragment.sketches??{}),...replay.sketches};
+   if(replay.bindings.length){fragment.parametric??={version:1,parameters:{},bindings:[]};fragment.parametric.bindings.push(...replay.bindings);}
+   features.push(...replay.features);
+   const root=fragment.nodes[replay.current];
+   fragment.nodes[replay.current]={...root,name,color,transform:rootTransform} as SolidNode;
+   roots=[replay.current];
+   if(replay.unbound.length)report.push(t`${name}: these FreeCAD expressions could not be written as CrispCAD parameters and were imported as their values: ${[...new Set(replay.unbound)].slice(0,6).join('; ')}.`);
+  }else{
+   // The stored shape of the body or object, one exact body per solid.
+   const read=shape(body.shape);
+   if(typeof read==='string'){leftOut.push({label:body.name,type:body.object.type,reason:read});return;}
+   if(!read.bodies.length){leftOut.push({label:body.name,type:body.object.type,reason:read.sheets?t('its shape is an open surface, not a closed solid'):t('its shape holds no solid')});return;}
+   const placed=body.steps?transformOf(composePlacements(body.placement,body.bodyPlacement)):transformOf(body.placement);
+   // A body's stored result (Body.Shape) already holds the body's own placement.
+   const transform=body.object.type==='PartDesign::Body'?transformOf(body.placement):placed;
+   try{
+    read.bodies.forEach(({solid},i)=>{
+     const label=read.bodies.length>1?`${name} ${i+1}`:name,id=newId();
+     fragment.nodes[id]={id,name:label,color,transform:{...transform},kind:'exact-body',bodyVersion:1,...storedBody(k,solid,label),origin:{file:file.split(/[\\/]/).pop()!.slice(-255),sha256,bytes:bytes.byteLength,body:bodyIndex+1,bodies:Math.max(total,bodyIndex+1)}} as SolidNode;
+     roots.push(id);
+    });
+   }catch(error){
+    if(error instanceof ExactKernelError&&(error.code==='unsupported'||error.code==='invalid-input')){leftOut.push({label:body.name,type:body.object.type,reason:error.message});for(const id of roots)delete fragment.nodes[id];return;}
+    throw error;
+   }
+   if(read.sheets)report.push(t`${name}: ${read.sheets} open surfaces of its shape are not imported (only closed solids are).`);
+  }
+  fragment.roots.push(...roots);
+  if(body.hidden)suppressed.push(...roots);
+  if(body.groups.length){const key=body.groups.join('\u0000');groupMembers.set(key,[...(groupMembers.get(key)??[]),...roots]);}
+ });
+ options.progress?.({phase:'body',done:total,total});
+ if(!fragment.roots.length)throw new ExactKernelError('unsupported',plan.leftOut.length||leftOut.length?t`The FreeCAD file holds nothing CrispCAD can import as a solid: ${leftOut.slice(0,4).map(l=>`${l.label} (${l.reason})`).join('; ')}.`:t('The FreeCAD file holds no solid.'));
+ // Groups: FreeCAD's parts and folders, nested as in the file.
+ if(groupMembers.size||suppressed.length){
+  const groups:NonNullable<NonNullable<CadDocument['assembly']>['groups']>=[],ids=new Map<string,string>();
+  for(const [key,members] of groupMembers){
+   const path=key.split('\u0000');let parent:string|undefined;
+   path.forEach((label,i)=>{
+    const sub=path.slice(0,i+1).join('\u0000');
+    let id=ids.get(sub);
+    if(!id){id=newId();ids.set(sub,id);groups.push({id,name:label.slice(0,160)||t('FreeCAD part'),members:[],...(parent?{parent}:{})});}
+    parent=id;
+   });
+   groups.find(g=>g.id===parent)!.members.push(...members);
+  }
+  fragment.assembly={version:1,...(groups.length?{groups}:{}),...(suppressed.length?{suppressed}:{})};
+ }
+ // The report: bodies, steps, parameters, left out.
+ const replayed=stepReports.filter(s=>s.outcome==='replayed').length,tools=stepReports.filter(s=>s.outcome==='tool'||s.outcome==='change').length,stored=stepReports.length-replayed-tools;
+ report.unshift(t`Read ${file} (FreeCAD ${doc.programVersion||'?'}): ${fragment.roots.length} bodies, ${plan.parameters.length} parameters.`);
+ if(stepReports.length)report.push(t`PartDesign steps: ${replayed} replayed as CrispCAD features and matching FreeCAD's stored shapes, ${tools} added as FreeCAD's shapes for the step, ${stored} taken from the stored shapes or not kept.`);
+ for(const s of stepReports){
+  const diff=s.difference?t` (volume ${s.difference.volume.toExponential(1)}, box ${fmt(s.difference.box)} mm, difference ${Number.isNaN(s.difference.mismatch)?'–':fmt(s.difference.mismatch)} mm³)`:'';
+  report.push(s.outcome==='replayed'?t`  ${s.body} › ${s.feature}: replayed${diff}.`
+   :s.outcome==='tool'?t`  ${s.body} › ${s.feature}: FreeCAD's tool shape for this step, as an exact body, joined or cut by a CrispCAD Boolean (${s.reason??''})${diff}.`
+   :s.outcome==='change'?t`  ${s.body} › ${s.feature}: the change FreeCAD made in this step, as exact bodies joined or cut by CrispCAD Booleans (${s.reason??''})${diff}.`
+   :s.outcome==='superseded'?t`  ${s.body} › ${s.feature}: replayed, but not kept: a later step uses FreeCAD's whole shape.`
+   :t`  ${s.body} › ${s.feature}: stored shape used: ${s.reason??''}${diff}.`);
+ }
+ for(const p of plan.parameters)report.push(t`Parameter ${p.name} = ${fmt(p.value)}${p.unit==='scalar'?'':' '+p.unit} (from ${p.source}).`);
+ for(const note of plan.notes)report.push(note);
+ // Left out, by reason: every name when there are few, the count and the first names otherwise.
+ const reasons=new Map<string,string[]>();
+ for(const l of leftOut)reasons.set(l.reason,[...(reasons.get(l.reason)??[]),l.label]);
+ for(const [reason,labels] of reasons)report.push(labels.length<=4?t`Not imported: ${labels.join(', ')} (${reason}).`:t`Not imported: ${labels.length} objects (${reason}): ${labels.slice(0,6).join(', ')} …`);
+ if(plan.construction)report.push(t`${plan.construction} construction objects, sketches and features inside bodies are part of the bodies above, not bodies of their own.`);
+ if(!doc.hasGui)report.push(t('The file was saved without its view settings (GuiDocument.xml), so it has no colours.'));
+ return {fragment,report,steps:stepReports,bodies:fragment.roots.length,features};
+}
+
+/** Replays a PartDesign body's steps. Returns undefined when no step could be kept and the body is
+ * better imported from its stored result as a whole. */
+function replayBody(k:BrepKernel,body:FreecadBody,name:string,color:string,hooks:FreecadImportHooks,shape:(name:string|undefined)=>BrepRead|string,file:(name:string)=>Uint8Array|undefined,allReports:FreecadStepReport[],fragment:CadDocument):Replay|undefined{
+ const steps=body.steps!,reports:FreecadStepReport[]=[];
+ const state:Replay={nodes:{},sketches:{},bindings:[],features:[],unbound:[]};
+ // The document the kernel lowers: the fragment so far (parameters) plus this body's nodes.
+ const scratch=():CadDocument=>({...fragment,nodes:{...state.nodes},sketches:{...state.sketches},roots:state.current?[state.current]:[],...(fragment.parametric?{parametric:{...fragment.parametric,bindings:[...fragment.parametric.bindings,...state.bindings]}}:{})});
+ const solidOf=(file:string|undefined):ExactSolid|string=>{
+  const read=shape(file);
+  if(typeof read==='string')return read;
+  if(read.bodies.length!==1)return read.bodies.length?t`its stored shape holds ${read.bodies.length} solids`:t('its stored shape holds no solid');
+  return read.bodies[0].solid;
+ };
+ const useStored=(step:FreecadStep,reason:string,difference?:FreecadStepReport['difference']):boolean=>{
+  const solid=solidOf(step.shape);
+  reports.push({body:name,feature:step.object.label,type:step.object.type,outcome:'stored',reason,...(difference?{difference}:{})});
+  if(typeof solid==='string')return false;
+  const id=newId();
+  // Earlier replayed nodes are no longer used; the body continues from FreeCAD's shape.
+  state.nodes={};state.sketches={};state.bindings=[];state.features=[];
+  state.nodes[id]={id,name:`${step.object.label}`,color,transform:identityTransform(),kind:'exact-body',bodyVersion:1,...storedBody(k,solid,step.object.label)} as SolidNode;
+  state.current=id;
+  return true;
+ };
+ /** FreeCAD's tool shape of the step (AddSubShape) as an exact body, joined to or cut from the body. */
+ const tryTool=(step:FreecadStep,tool:FreecadTool,stored:ExactSolid,why:string):Attempt=>{
+  if(!state.current&&tool.operation==='subtract')return {ok:false,reason:why};
+  const solid=solidOf(tool.shape);
+  if(typeof solid==='string')return {ok:false,reason:why};
+  const id=newId(),nodes:Record<string,SolidNode>={...state.nodes};
+  nodes[id]={id,name:t`${step.object.label} (FreeCAD shape)`,color,transform:identityTransform(),kind:'exact-body',bodyVersion:1,...storedBody(k,solid,step.object.label)} as SolidNode;
+  let current=id;
+  if(state.current){const booleanId=newId();nodes[booleanId]={id:booleanId,name:step.object.label,color,transform:identityTransform(),kind:'boolean',operation:tool.operation,inputs:[state.current,id]} as SolidNode;current=booleanId;}
+  const before={nodes:state.nodes,current:state.current};
+  try{
+   Object.assign(state,{nodes,current});
+   let result:ExactSolid;
+   try{result=hooks.lower(scratch(),current,false);}finally{Object.assign(state,before);}
+   const compared=compareSolids(k,result,stored),difference={volume:compared.volume,box:compared.box,mismatch:compared.mismatch};
+   if(compared.same)return {ok:true,state:{...state,nodes,current},difference,reason:why};
+   return {ok:false,reason:why,difference};
+  }catch(error){if(isFatal(error))throw error;return {ok:false,reason:why};}
+ };
+ /** The change the step made, as FreeCAD computed it: what its stored shape has that the body before it lacks
+  * (joined) and what it lost (cut), as exact bodies. Earlier steps stay editable. */
+ const tryDelta=(step:FreecadStep,stored:ExactSolid,why:string):Attempt=>{
+  if(!state.current)return {ok:false,reason:why};
+  let before:ExactSolid;
+  try{before=hooks.lower(scratch(),state.current,false);}catch(error){if(isFatal(error))throw error;return {ok:false,reason:why};}
+  const pieces=(solid:ExactSolid)=>{const volume=k.volume(stored);return k.solidCount(solid)?k.components(solid).filter(p=>k.volume(p)>1e-9*Math.max(volume,1)):[];};
+  let added:ExactSolid[],removed:ExactSolid[];
+  try{added=pieces(k.subtract(stored,before));removed=pieces(k.subtract(before,stored));}
+  catch(error){if(isFatal(error))throw error;return {ok:false,reason:why};}
+  if(!added.length&&!removed.length||added.length+removed.length>64)return {ok:false,reason:why};
+  const nodes:Record<string,SolidNode>={...state.nodes};
+  const body=(solid:ExactSolid,label:string)=>{const id=newId();nodes[id]={id,name:label,color,transform:identityTransform(),kind:'exact-body',bodyVersion:1,...storedBody(k,solid,label)} as SolidNode;return id;};
+  let current=state.current;
+  try{
+   if(removed.length){const ids=removed.map((p,i)=>body(p,t`${step.object.label}: removed ${i+1}`)),id=newId();nodes[id]={id,name:step.object.label,color,transform:identityTransform(),kind:'boolean',operation:'subtract',inputs:[current,...ids]} as SolidNode;current=id;}
+   if(added.length){const ids=added.map((p,i)=>body(p,t`${step.object.label}: added ${i+1}`)),id=newId();nodes[id]={id,name:step.object.label,color,transform:identityTransform(),kind:'boolean',operation:'union',inputs:[current,...ids]} as SolidNode;current=id;}
+  }catch(error){if(error instanceof ExactKernelError&&!isFatal(error))return {ok:false,reason:why};throw error;}
+  const saved={nodes:state.nodes,current:state.current};
+  try{
+   Object.assign(state,{nodes,current});
+   let result:ExactSolid;
+   try{result=hooks.lower(scratch(),current,false);}finally{Object.assign(state,saved);}
+   const compared=compareSolids(k,result,stored),difference={volume:compared.volume,box:compared.box,mismatch:compared.mismatch};
+   if(compared.same)return {ok:true,state:{...state,nodes,current},difference,reason:why};
+   return {ok:false,reason:why,difference};
+  }catch(error){if(isFatal(error))throw error;return {ok:false,reason:why};}
+ };
+ let complete=true;
+ for(const step of steps){
+  const stored=solidOf(step.shape);
+  if(typeof stored==='string'){
+   // Without a stored shape nothing can be checked; the body is imported from its result.
+   reports.push({body:name,feature:step.object.label,type:step.object.type,outcome:'stored',reason:stored});
+   complete=false;break;
+  }
+  let attempt:Attempt;
+  if(step.kind==='other')attempt={ok:false,reason:t`CrispCAD does not replay ${step.object.type.replace(/^PartDesign::/,'')} features yet`};
+  else if('problem' in step&&step.problem)attempt={ok:false,reason:step.problem};
+  else attempt=step.kind==='fillet'||step.kind==='chamfer'?tryEdgeFeature(k,step as EdgeStep,state,scratch,hooks,stored,color,file):tryExtrusion(k,step as ExtrusionStep,state,scratch,hooks,stored,color);
+  let outcome:FreecadStepReport['outcome']='replayed';
+  const tool='tool' in step?step.tool:undefined;
+  if(!attempt.ok&&tool){
+   const viaTool=tryTool(step,tool,stored,attempt.reason);
+   if(viaTool.ok){attempt=viaTool;outcome='tool';}
+  }
+  if(!attempt.ok&&state.current){
+   const viaDelta=tryDelta(step,stored,attempt.reason);
+   if(viaDelta.ok){attempt=viaDelta;outcome='change';}
+  }
+  if(attempt.ok){
+   Object.assign(state,attempt.state);
+   reports.push({body:name,feature:step.object.label,type:step.object.type,outcome,difference:attempt.difference,...(outcome!=='replayed'&&attempt.reason?{reason:attempt.reason}:{})});
+  }else if(!useStored(step,attempt.reason,attempt.difference)){complete=false;break;}
+ }
+ // Steps before one that took FreeCAD's whole shape are not part of the body any more.
+ const lastStored=complete?reports.map(r=>r.outcome).lastIndexOf('stored'):reports.length;
+ const final=reports.map((r,i)=>i<lastStored&&r.outcome!=='stored'?{...r,outcome:'superseded' as const}:r);
+ allReports.push(...final);
+ return complete&&final.some(r=>r.outcome==='replayed'||r.outcome==='tool'||r.outcome==='change')?state:undefined;
+}
+
+type EdgeStep=Extract<FreecadStep,{kind:'fillet'|'chamfer'}>;
+type ExtrusionStep=Extract<FreecadStep,{kind:'pad'|'pocket'}>;
+type Attempt={ok:true;state:Replay;difference:FreecadStepReport['difference'];reason?:string}|{ok:false;reason:string;difference?:FreecadStepReport['difference']};
+const errorText=(error:unknown)=>error instanceof Error?error.message:String(error);
+
+function tryExtrusion(k:ExactKernel,step:Extract<FreecadStep,{kind:'pad'|'pocket'}>,state:Replay,scratch:()=>CadDocument,hooks:FreecadImportHooks,stored:ExactSolid,color:string):Attempt{
+ if('problem' in step.loops)return {ok:false,reason:step.loops.problem};
+ if(step.kind==='pocket'&&!state.current)return {ok:false,reason:t('a pocket without a body before it')};
+ const box=k.bbox(stored),through=2*Math.hypot(box.max[0]-box.min[0],box.max[1]-box.min[1],box.max[2]-box.min[2])+10;
+ const candidates=extents(step,through);
+ if(!candidates.length)return {ok:false,reason:t`CrispCAD does not replay a ${step.kind} of type ${step.type} (up to a face or shape)`};
+ const normal=rotateVector(step.plane.rotation,[0,0,1]);
+ const unbound=[step.length,step.length2].filter(s=>s.unbound).map(s=>s.unbound!);
+ let last:Attempt|undefined;
+ for(const candidate of candidates){
+  const from=linValue(candidate.from),distance=linValue(candidate.to)-from;
+  const position=step.plane.position.map((v,i)=>v+normal[i]*from) as Vec3;
+  const transform:Transform={...transformOf(step.plane),position};
+  const distanceExpression=linExpression(linSub(candidate.to,candidate.from));
+  const fromExpression=linExpression(candidate.from);
+  // One extrusion per separate piece of the sketch (an outside boundary with its holes).
+  const islands=sketchIslands(step.loops.loops);
+  const sketches:Record<string,PlanarSketch>={},nodes:Record<string,SolidNode>={...state.nodes},bindings:Replay['bindings']=[],tools:string[]=[];
+  islands.forEach((island,i)=>{
+   const sketchId=newId(),extrusionId=newId();
+   sketches[sketchId]={version:1,id:sketchId,name:(step.sketch?.label??t('Sketch'))+(islands.length>1?` ${i+1}`:''),plane:'XY',profile:sketchProfile(island)};
+   nodes[extrusionId]={id:extrusionId,name:step.object.label+(islands.length>1?` ${i+1}`:''),color,transform:{...transform,position:[...position] as Vec3},kind:'extrusion',featureVersion:1,sketchId,distance:(distanceExpression??distance) as FeatureScalar,symmetric:false} as SolidNode;
+   if(fromExpression)(['positionX','positionY','positionZ'] as const).forEach((property,a)=>{if(Math.abs(normal[a])>1e-12)bindings.push({nodeId:extrusionId,property,expression:`${fmt(step.plane.position[a])} mm + ${fmt(normal[a])} * (${fromExpression})`});});
+   tools.push(extrusionId);
+  });
+  let current=tools[0];
+  if(state.current||tools.length>1){
+   const booleanId=newId();
+   nodes[booleanId]={id:booleanId,name:step.object.label,color,transform:identityTransform(),kind:'boolean',operation:step.kind==='pad'||!state.current?'union':'subtract',inputs:state.current?[state.current,...tools]:tools} as SolidNode;
+   current=booleanId;
+  }
+  const next:Replay={...state,nodes,sketches:{...state.sketches,...sketches},bindings:[...state.bindings,...bindings],current,unbound:[...state.unbound,...unbound]};
+  try{
+   const before={nodes:state.nodes,sketches:state.sketches,bindings:state.bindings,current:state.current};
+   Object.assign(state,{nodes:next.nodes,sketches:next.sketches,bindings:next.bindings,current:next.current});
+   let solid:ExactSolid;
+   try{solid=hooks.lower(scratch(),current,false);}finally{Object.assign(state,before);}
+   const compared=compareSolids(k,solid,stored),difference={volume:compared.volume,box:compared.box,mismatch:compared.mismatch};
+   if(compared.same)return {ok:true,state:next,difference};
+   last={ok:false,reason:t`the replayed ${step.kind} differs from the stored shape (tried: ${candidates.map(c=>c.label).join(', ')})`,difference:last&&!last.ok&&last.difference&&last.difference.volume<difference.volume?last.difference:difference};
+  }catch(error){
+   if(isFatal(error))throw error;
+   last={ok:false,reason:t`the kernel could not build the replayed ${step.kind}: ${errorText(error)}`};
+  }
+ }
+ return last!;
+}
+
+type ExactEdgeSelectorValue=NonNullable<ExactFeature['edges']>;
+function tryEdgeFeature(k:ExactKernel,step:Extract<FreecadStep,{kind:'fillet'|'chamfer'}>,state:Replay,scratch:()=>CadDocument,hooks:FreecadImportHooks,stored:ExactSolid,color:string,file:(name:string)=>Uint8Array|undefined):Attempt{
+ if(!state.current)return {ok:false,reason:t`a ${step.kind} without a body before it`};
+ if(step.kind==='chamfer'&&step.chamferType!==undefined&&!/^(0|Equal distance)$/i.test(step.chamferType))return {ok:false,reason:t`CrispCAD replays chamfers of equal distances only (this one: ${step.chamferType})`};
+ if(!(step.size.value>0))return {ok:false,reason:t`its size is ${fmt(step.size.value)} mm`};
+ const unbound=step.size.unbound?[step.size.unbound]:[];
+ let edges:ExactEdgeSelectorValue;
+ if(step.allEdges)edges='all';
+ else{
+  if(!step.edges.length)return {ok:false,reason:t('it names no edges')};
+  // FreeCAD names edges on its base feature's stored shape: their ends and middles find them on the replay.
+  const baseFile=step.baseShape?file(step.baseShape):undefined;
+  if(!baseFile)return {ok:false,reason:t('the shape of the feature it rounds is not stored')};
+  let topology;
+  try{topology=readBrepTopology(baseFile);}catch(error){if(error instanceof BrepFormatError)return {ok:false,reason:error.message};throw error;}
+  let solid:ExactSolid,named:ExactTopology;
+  try{solid=hooks.lower(scratch(),state.current,true);named=k.topology(solid);}
+  catch(error){if(isFatal(error))throw error;return {ok:false,reason:t`the kernel could not build the body before it: ${errorText(error)}`};}
+  const box=k.bbox(solid),span=Math.max(1,...[0,1,2].map(i=>Math.max(Math.abs(box.min[i]),Math.abs(box.max[i]))));
+  const references=[];
+  for(const edgeName of step.edges){
+   const m=/^Edge(\d+)$/.exec(edgeName);
+   if(!m)return {ok:false,reason:t`it names ${edgeName}, not an edge`};
+   const edge=topology.edges[Number(m[1])-1];
+   if(!edge)return {ok:false,reason:t`${edgeName} does not exist on the stored shape of the feature before it`};
+   const index=matchEdge(named,edge,span);
+   if(typeof index==='string')return {ok:false,reason:index};
+   const ref=edgeReferenceAt(named as Parameters<typeof edgeReferenceAt>[0],index);
+   if(!ref.reference)return {ok:false,reason:ref.reason==='seam'?t`${edgeName} is a seam`:t`${edgeName} lies on a face without a stable name (a rounding made before it)`};
+   references.push(ref.reference);
+  }
+  edges={references};
+ }
+ const id=newId();
+ const node={id,name:step.object.label,color,transform:identityTransform(),kind:'exact-feature',featureVersion:1,source:state.current,operation:step.kind,size:(step.size.expression??step.size.value) as FeatureScalar,edges} as SolidNode;
+ const next:Replay={...state,nodes:{...state.nodes,[id]:node},current:id,features:[...state.features,id],unbound:[...state.unbound,...unbound]};
+ const before={nodes:state.nodes,current:state.current};
+ try{
+  Object.assign(state,{nodes:next.nodes,current:id});
+  let solid:ExactSolid;
+  try{solid=hooks.lower(scratch(),id,false);}finally{Object.assign(state,before);}
+  const compared=compareSolids(k,solid,stored),difference={volume:compared.volume,box:compared.box,mismatch:compared.mismatch};
+  if(compared.same)return {ok:true,state:next,difference};
+  return {ok:false,reason:t`the replayed ${step.kind} differs from the stored shape`,difference};
+ }catch(error){
+  if(isFatal(error))throw error;
+  return {ok:false,reason:t`the kernel could not build the replayed ${step.kind}: ${errorText(error)}`};
+ }
+}
+
+/** Errors that end the import: out of memory, cancelled, a broken kernel. */
+function isFatal(error:unknown):boolean{
+ const message=error instanceof Error?error.message:String(error);
+ if(/\bAborted\(|out of memory|memory access out of bounds|bad_alloc|Cannot enlarge memory|memory may be damaged|kernel crashed|cancel/i.test(message))return true;
+ if(typeof WebAssembly!=='undefined'&&error instanceof WebAssembly.RuntimeError)return true;
+ if(error instanceof ExactKernelError)return error.code!=='unsupported'&&error.code!=='invalid-input'&&error.code!=='kernel-failure';
+ return !(error instanceof Error);
+}

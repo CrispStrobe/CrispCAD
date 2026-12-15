@@ -2,7 +2,7 @@
 import {parseLdrawCommand,runLdrawCommand,parseRepairCommand,runRepairCommand,parseLayFlatCommand,runLayFlatCommand,parseFitBedCommand,runFitBedCommand,parseEstimateCommand,runEstimateCommand,formatPrintEstimate} from '@brickwright/cad-core';
 import type {MeshRepairHost,PrintHost} from '@brickwright/cad-core';
 import type {LdrawHost} from '@brickwright/cad-core';
-import {parseScriptNumberCommand,runScriptNumberCommand,parseFaceSketchCommand,runFaceSketchCommand,parseRemoveFeature,removeExactFeatureWithKernel,runParameterSweepCommand,runRevisionDiffCommand,ASSEMBLY_COMMANDS,DRAWING_GDT_COMMANDS,parseAssemblyCommand,parseDrawingGdtCommand,commandHelp,commandRegistry,commandScriptLines,runCommandScript,createCommandJournal,EXACT_FEATURE_COMMANDS,findCommandSpec,formatExactResult,interactiveCommandNames,listModel,parseUpgradeLofts,parseExactCommand,parseExactFeatureCommand,parseImportCommand,parseRecomputeCommand,parseSheetCommand,runSheetCommand,parseSurfaceCommand,runSurfaceCommand,prepareCommand,fastenerTable,parseFastenCommand,parseHoleCommand,parsePartCommand,recomputeExactFeatures,runExactFeatureCommand,runStepImport,runIgesImport,t,formatManufacturingReport,parseManufacturingCommand,parseSplitCommand,parseMaterialsCommand,formatMaterialsReport,parseSurfaceBlendCommand,formatSurfaceBlendReport,parseStepEvidenceCommand,parseSectionProbeCommand,formatSectionProbeReport,EDIT_COMMANDS,parseEditCommand,parseFacesCommand,runFaceListing} from '@brickwright/cad-core';
+import {parseScriptNumberCommand,runScriptNumberCommand,parseFaceSketchCommand,runFaceSketchCommand,parseRemoveFeature,removeExactFeatureWithKernel,runParameterSweepCommand,runRevisionDiffCommand,ASSEMBLY_COMMANDS,DRAWING_GDT_COMMANDS,parseAssemblyCommand,parseDrawingGdtCommand,commandHelp,commandRegistry,commandScriptLines,runCommandScript,createCommandJournal,EXACT_FEATURE_COMMANDS,findCommandSpec,formatExactResult,interactiveCommandNames,listModel,parseUpgradeLofts,parseExactCommand,parseExactFeatureCommand,parseImportCommand,parseRecomputeCommand,parseSheetCommand,runSheetCommand,parseSurfaceCommand,runSurfaceCommand,prepareCommand,fastenerTable,parseFastenCommand,parseHoleCommand,parsePartCommand,recomputeExactFeatures,runExactFeatureCommand,runStepImport,runIgesImport,runFreecadImport,t,formatManufacturingReport,parseManufacturingCommand,parseSplitCommand,parseMaterialsCommand,formatMaterialsReport,parseSurfaceBlendCommand,formatSurfaceBlendReport,parseStepEvidenceCommand,parseSectionProbeCommand,formatSectionProbeReport,EDIT_COMMANDS,parseEditCommand,parseFacesCommand,runFaceListing} from '@brickwright/cad-core';
 import type {EditCommandName,GeneratorRecipe,CadSession,Vec3,SessionCommandRecord,CommandSpec,CommandStep,CommandValue,PreparedCommand,JournalExportFormat,ExactCommandHost,ExactCommandFile,ManufacturingHost,MaterialsHost,SurfaceBlendHost,AssemblyHost,DrawingGdtHost,SectionProbeHost,DesignMeasureHost} from '@brickwright/cad-core';
 import type {CadCommand} from './index.js';
 import {terminalArguments,terminalTokens} from './terminal-coordinates.js';
@@ -48,6 +48,7 @@ export type TerminalOptions={executeEditorCommand:(command:CadCommand)=>void|Pro
  pickStepFile?:()=>Promise<{name:string;bytes:Uint8Array}|undefined>;
  /** `import iges`: choose an IGES file (.igs, .iges). */
  pickIgesFile?:()=>Promise<{name:string;bytes:Uint8Array}|undefined>;
+ pickFreecadFile?:()=>Promise<{name:string;bytes:Uint8Array}|undefined>;
  /** `import lyl`: choose and import a layerling project; its report, or undefined when cancelled. */
  importLyl?:()=>Promise<string|undefined>;
  /** Serves `import ldraw`, `ldraw part` and `export ldraw`. */
@@ -390,6 +391,18 @@ export function createTerminalController(session:CadSession,options:TerminalOpti
      if(!options.importLyl)throw new Error(t('This host cannot open files.'));
      const output=await options.importLyl();
      append('output',output??t('Import cancelled.'));return;
+    }
+    if(format==='freecad'){
+     if(file)throw new Error(t('In the editor, type import freecad and choose the file.'));
+     if(!options.exact)throw new Error(t('The exact kernel is not available in this host.'));
+     if(!options.pickFreecadFile)throw new Error(t('This host cannot open files.'));
+     const chosen=await options.pickFreecadFile();
+     if(!chosen){append('output',t('Import cancelled.'));return;}
+     append('output',t('Reading the FreeCAD file on the exact kernel…'));
+     const done=await runFreecadImport(session,options.exact,chosen,{record:(line,commit)=>journal.withInvocation(line,commit)});
+     append('output',done.output);
+     await options.afterStepImport?.(done.ids);
+     return;
     }
     if(file)throw new Error(iges?t('In the editor, type import iges and choose the file.'):t('In the editor, type import step and choose the file.'));
     if(!options.exact)throw new Error(t('The exact kernel is not available in this host.'));

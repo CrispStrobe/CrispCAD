@@ -3,9 +3,7 @@
 // export and the refusals.
 export const messages:Record<string,string>={
  // Commands, editor, history
- 'Import a STEP or IGES file as exact bodies with the B-rep kernel, a layerling project or an LDraw model':'Eine STEP- oder IGES-Datei mit dem B-Rep-Kern als exakte Körper importieren, ein layerling-Projekt oder ein LDraw-Modell',
  'Insert an LDraw library part by number (for example 3001) as a reference body for fit checks':'Ein Teil der LDraw-Bibliothek nach Nummer (zum Beispiel 3001) als Referenzkörper für Passungsprüfungen einfügen',
- 'Usage: import step|iges|lyl|ldraw [file].':'Verwendung: import step|iges|lyl|ldraw [Datei].',
  'Usage: import ldraw [file] [--by-colour] [--online] [--non-commercial].':'Verwendung: import ldraw [Datei] [--by-colour] [--online] [--non-commercial].',
  'Usage: ldraw part <number> [--colour <code>] [--at X,Y,Z] [--solid] [--online] [--non-commercial].':'Verwendung: ldraw part <Nummer> [--colour <Code>] [--at X,Y,Z] [--solid] [--online] [--non-commercial].',
  'Usage: export ldraw [all|"name"|id ...] [--title <text>] [--author <name>] [--license <text>] [--edge-angle <deg>] [--conditional] [--keep-origin] [--non-commercial].':'Verwendung: export ldraw [all|"Name"|ID ...] [--title <Text>] [--author <Name>] [--license <Text>] [--edge-angle <Grad>] [--conditional] [--keep-origin] [--non-commercial].',

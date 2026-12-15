@@ -224,7 +224,7 @@ try{
  }
  else if(verb==='import'){
   // kernelCAD scripts (.kcad.ts/.kcad.js; --non-commercial for -NC licences) become editable code bodies through cad_import_kcad;
-  // layerling projects (.lyl, .skf) their objects through cad_import_lyl; LDraw models through cad_import_ldraw;
+  // layerling projects (.lyl, .skf) their objects through cad_import_lyl; FreeCAD documents (.FCStd) through cad_import_freecad; LDraw models through cad_import_ldraw;
   // STEP or IGES (by the extension) exact bodies through cad_import_step or cad_import_iges (strict: all
   // bodies or none); STL, OBJ, PLY and 3MF mesh bodies through cad_import_mesh, an OBJ with the .mtl
   // file its mtllib names when that file is beside it.
@@ -246,6 +246,11 @@ try{
    const {credits,...rest}=await host.call('cad_import_ldraw',{name:basename(path),base64:Buffer.from(text).toString('base64'),...ldraw,...(nonCommercial?{nonCommercial:true}:{}),expectedRevision:revision,...(dryRun?{preview:true}:{})});
    if(creditsPath)await writeFile(creditsPath,credits);
    result={...rest,...(creditsPath?{creditsPath}:{credits})};
+  }
+  else if(/\.fcstd$/i.test(path)){
+   // A FreeCAD document: bodies, replayed PartDesign steps and parameters in one step (cad_import_freecad).
+   if(bytes.length>16*1024*1024)throw new Error(t('The file exceeds the 16 MiB import limit.'));
+   result=await host.call('cad_import_freecad',{name:basename(path),base64:bytes.toString('base64'),expectedRevision:revision,...(dryRun?{preview:true}:{})});
   }
   else if(/\.(lyl|skf)$/i.test(path)){
    // A layerling project: its objects in one step (cad_import_lyl).

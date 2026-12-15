@@ -488,6 +488,16 @@ First bodies and parameters: own reader for the ZIP, `Document.xml` and the stor
 kernel package does not expose it yet). Then replay pads, pockets and fillets, and keep a step only if it matches the shape stored in the
 file; otherwise use that shape and say so. Test with real files first. Not planned: `.f3d`, `.ipt`, `.sldprt` (undocumented formats; the legal
 side would be the owner's decision).
+**Done 2026-12-15 (first slice, exact kernel 0.1.16):** `import freecad` (terminal), MCP `cad_import_freecad`, CLI `crispcad import
+<project> <file.FCStd>`, File › Import FreeCAD file… ([FREECAD-IMPORT.md](FREECAD-IMPORT.md); clean room from the file format, FreeCAD's
+and OpenCASCADE's public documentation and files read as data). PartDesign bodies and shown Part objects become bodies with names and
+colours (P33), App::Part as groups with their placements, spreadsheet aliases and variable sets as parameters. Pads, pockets (sketches
+of lines, arcs and circles), fillets and equal chamfers are replayed and kept only where they match FreeCAD's stored shape (volume,
+box, difference both ways); other steps use FreeCAD's tool shape, its change, or its whole shape, each named in the report. Kernel:
+`importBrepBodies` (lab 0.1.16) with a reader for shared sub-shapes; our own `.brep` topology reader numbers edges as FreeCAD does.
+Tests: our files from FreeCAD 0.21.2, 1.0.2 and 26.3 (`tests/fixtures/freecad/`), all replayed steps match to 1e-15. **Open:** real
+files: 18 of 29 (FreeCAD examples, FreeCAD-library) import; 11 are refused by the kernel's `.brep` reader (follow-up 0.1.17 in the
+lab); sketches attached to faces do not follow a changed length; links, per-face colours; then P36.
 
 **P27. Repair a downloaded mesh (M).**
 One command and tool that closes, turns and cleans an STL, lists every change, and is one undo step. We have parts of it for unions and LDraw.

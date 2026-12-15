@@ -16,7 +16,7 @@ import {parseLdrawCommand,runLdrawCommand} from './ldraw-commands.js';
 import type {LdrawHost} from './ldraw-commands.js';
 import {commandArguments,commandNumber,commandTokens,parseCommandPoint} from './command-arguments.js';
 import {parseRemoveFeature,removeExactFeatureWithKernel} from './exact-feature-remove.js';
-import {EXACT_FEATURE_COMMANDS,formatExactResult,parseExactCommand,parseExactFeatureCommand,parseImportCommand,parseRecomputeCommand,recomputeExactFeatures,runExactFeatureCommand,runStepImport,runIgesImport} from './exact-commands.js';
+import {EXACT_FEATURE_COMMANDS,formatExactResult,parseExactCommand,parseExactFeatureCommand,parseImportCommand,parseRecomputeCommand,recomputeExactFeatures,runExactFeatureCommand,runStepImport,runIgesImport,runFreecadImport} from './exact-commands.js';
 import {parseSheetCommand,runSheetCommand} from './sheet-metal-commands.js';
 import {parseFaceSketchCommand,runFaceSketchCommand} from './face-sketch-commands.js';
 import {parseScriptNumberCommand,runScriptNumberCommand,runScriptNumberCommandSync} from './code-number-commands.js';
@@ -121,7 +121,7 @@ const drafting:readonly Draft[]=[
  {name:'kcad',aliases:['kernelcad'],description:'Open the kernelCAD script workspace',usage:'kcad',category:'panel',editsModel:false,arguments:[]},
  {name:'apply',aliases:[],description:'Replay a recorded model edit',usage:'apply <recorded JSON>',category:'replay',editsModel:true,arguments:[arg('record','json')],headless:true},
  {name:'export',aliases:[],description:'Export geometry',usage:'export [step|ldraw [all|"name"|id ...]]',category:'exchange',editsModel:false,arguments:[arg('format','keyword',{optional:true,values:['step','ldraw']}),arg('targets','bodies',{optional:true,repeated:true})],headless:true,kernel:'exact'},
- {name:'import',aliases:[],description:'Import a STEP or IGES file as exact bodies with the B-rep kernel, a layerling project or an LDraw model',usage:'import step|iges|lyl|ldraw [file]',category:'exchange',editsModel:true,arguments:[arg('format','keyword',{values:['step','iges','lyl','ldraw']}),arg('file','file',{optional:true})],headless:true,kernel:'exact'},
+ {name:'import',aliases:[],description:'Import a STEP or IGES file as exact bodies with the B-rep kernel, a FreeCAD file, a layerling project or an LDraw model',usage:'import step|iges|freecad|lyl|ldraw [file]',category:'exchange',editsModel:true,arguments:[arg('format','keyword',{values:['step','iges','freecad','lyl','ldraw']}),arg('file','file',{optional:true})],headless:true,kernel:'exact'},
  {name:'ldraw',aliases:[],description:'Insert an LDraw library part by number (for example 3001) as a reference body for fit checks',usage:'ldraw part <number> [--colour <code>] [--at X,Y,Z] [--solid] [--online] [--non-commercial]',category:'exchange',editsModel:true,arguments:[arg('action','keyword',{values:['part']}),arg('part','keyword')],headless:true},
  {name:'measure',aliases:[],description:'Measure volume, area and bounds exactly with the B-rep kernel',usage:'measure exact [all|"name"|id ...]',category:'analysis',editsModel:false,arguments:[arg('mode','keyword',{values:['exact']}),arg('targets','bodies',{optional:true,repeated:true})],headless:true,kernel:'exact'},
  {name:'check',aliases:['dfm'],description:'Check bodies for manufacturing (FDM, CNC milling, laser-cut sheet, injection moulding, bent sheet metal) on the exact B-rep where they have one; read-only',usage:'check fdm|cnc|laser|molding|sheet-metal [all|"name"|id ...] [--tool <mm>] [--axes +z,+x] [--depth-ratio <n>] [--dogbones] [--pull +z] [--draft <deg>] [--min-wall <mm>] [--max-wall <mm>] [--variation <fraction>] [--nozzle <mm>] [--min-hole <mm>] [--min-radius <mm>] [--max-radius <mm>] [--edge-break none|external|internal|all] [--bend-ratio <n>] [--flange <n>] [--mesh]',category:'analysis',editsModel:false,arguments:[arg('process','keyword',{values:['fdm','cnc','laser','molding']}),arg('targets','bodies',{optional:true,repeated:true})],headless:true},
@@ -194,6 +194,7 @@ const palette:readonly PaletteDraft[]=[
  {command:'pattern',label:'Pattern body',alias:'linear circular repeat bolt circle',requires:'canWrapBody'},
  {command:'edit-pattern',label:'Edit pattern',requires:'canEditPattern'},
  {command:'import-step',label:'Import STEP as exact bodies',alias:'step stp B-rep exact import'},
+ {command:'import-freecad',label:'Import FreeCAD file',alias:'FreeCAD FCStd PartDesign import'},
  {command:'hole',label:'Standard hole',alias:'drill clearance tapped counterbore countersink heat-set insert ISO 273'},
  {command:'standard-part',label:'Standard parts',alias:'screw bolt nut washer fastener ISO 4762 insert'},
  {command:'fasten',label:'Fasten holes',alias:'screw bolt nut washer insert fastener'},
@@ -593,6 +594,13 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
     return {command:spec.name,invocation,output:read.output,edited:session.state.revision!==before};
    }
    if(!options.exact)throw new Error(t('The exact kernel is not available in this host.'));
+   if(format==='freecad'){
+    if(!file)throw new Error(t('Usage: import freecad <file>.'));
+    if(!options.readFile)throw new Error(t('import freecad needs a host that can read files: use File › Import FreeCAD file in the editor, cad_import_freecad over MCP, or the CLI.'));
+    const before=session.state.revision,record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;
+    const done=await runFreecadImport(session,options.exact,await options.readFile(file),{signal:options.signal,record});
+    return {command:spec.name,invocation:done.invocation,output:done.output,edited:session.state.revision!==before,...(done.kernel?{kernel:done.kernel}:{})};
+   }
    if(!file)throw new Error(iges?t('Usage: import iges <file>.'):t('Usage: import step <file>.'));
    if(!options.readFile)throw new Error(iges?t('import iges needs a host that can read files: use File › Import IGES in the editor, cad_import_iges over MCP, or the CLI.'):t('import step needs a host that can read files: use File › Import STEP in the editor, cad_import_step over MCP, or the CLI.'));
    const before=session.state.revision,record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;

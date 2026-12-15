@@ -342,10 +342,15 @@ Product entry additionally needs:
 
 ### Phase 2b: move the exact kernel into the lab as a package. **Done 2026-11-25**
 
-Release: [`exact-kernel-v0.1.15`](https://github.com/CrispStrobe/crispcad-kernel-lab/releases/tag/exact-kernel-v0.1.15)
-of the kernel lab, tarball `crispcad-exact-kernel-0.1.15.tgz`, SHA-256
-`c38d2366c20a8ac17079c8dab01bf76e8f9823cecacab113e9a3b4c470d6e118`, integrity
-`sha512-mf0q8yY3NWtplRAg8/xq+ElR/mJ5MH9B6Rhodgm20D4uYUmiBwW098TZpbIDVwWLIwklhsYsGEZztgnHLgQFWw==`.
+Release: [`exact-kernel-v0.1.16`](https://github.com/CrispStrobe/crispcad-kernel-lab/releases/tag/exact-kernel-v0.1.16)
+of the kernel lab, tarball `crispcad-exact-kernel-0.1.16.tgz`, SHA-256
+`9f4b423229f9da955f1ced2c6fb4426103abf5cbb8279e319f59944668fea863`, integrity
+`sha512-oPhbPIUzqa2o78MucXig36XSsqylZQ7OaF+mw6g/8GY1r5LMm+FyNwKXwvG4WruSScYSNHXF4vGCq1uz/8QUOw==`.
+
+0.1.16 replaced 0.1.15 (SHA-256 `c38d2366…6e118`) on 2026-12-15 (lab `develop` ed846d00). New: `importBrepBodies`, strict
+import of OpenCASCADE `.brep` files (ASCII V1 to V3 and binary) for the FreeCAD import (P26, docs/FREECAD-IMPORT.md); shared
+sub-shapes placed by locations are written out once per place before smlibwasm's reader reads them. The module is the 0.1.15
+build, byte for byte; nothing else changed. 0.1.15 recordings replay as stale.
 
 0.1.15 replaced 0.1.14 (SHA-256 `e2e521e3…1405f`) on 2026-12-15 (lab `develop` dc1b37d3). The interface is the same; the
 kernel is USD BRep 1.0.2 instead of 1.0.0, with smlibpy's kernel patches rebased onto it (lab `kernel-patches/`), and the

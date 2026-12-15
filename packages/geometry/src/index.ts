@@ -43,3 +43,4 @@ export {bookletPdf} from './instructions/booklet.js';
 export type {BookletMesh,BookletOptions,BookletPaper,BookletResult} from './instructions/booklet.js';
 export {rasterize,DEFAULT_VIEW} from './instructions/raster.js';
 export type {RasterMesh,RasterView,RasterOptions} from './instructions/raster.js';
+export * from './freecad/index.js';
