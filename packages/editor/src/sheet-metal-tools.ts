@@ -3,7 +3,8 @@
 // the sheet's own radius and K-factor come from the exact kernel (`readSheet`); the tools run the same
 // commands as the terminal, MCP and the CLI.
 import {editExactFeatureWithKernel,EXACT_FEATURE_SETTING_KEYS,featureValue,formatBendReport,formatEdgeReference,isEdgeReferences,isSheet,localToWorldPoint,removeExactFeatureWithKernel,runExactFeatureCommand,sheetFeatures,t} from '@brickwright/cad-core';
-import type {BendReport,CadDocument,ExactCommandHost,ExactFeatureSettings,FeatureScalar,SheetKFactor,SheetRegionReport,Vec3} from '@brickwright/cad-core';
+import type {BendReport,CadDocument,CadSession,ExactCommandHost,ExactFeatureSettings,FeatureScalar,ManufacturingMark,SheetKFactor,SheetRegionReport,Vec3} from '@brickwright/cad-core';
+import {overlapText} from './flat-pattern-panel.js';
 import {enclosingNodes,isolated} from './body-parts.js';
 import type {BodyParts} from './body-parts.js';
 import {edgeLabel,faceLabel} from './part-labels.js';
@@ -67,17 +68,38 @@ function bendSettings(doc:CadDocument,sheet:SheetInfo,node:ExactFeatureNode|unde
 /** Our own messages without the name of the feature in front, and whether a smaller value can help. */
 export function sheetFailure(error:unknown):{message:string;smaller:boolean}{
  const text=(error instanceof Error?error.message:String(error)).replace(/^[^:]*\(exact-feature\): /,'');
- return {message:text,smaller:[t('This flange would run into another part of the sheet. Make it shorter or bend it less.'),t('Folded like this the sheet would run into itself. Bend it less, or move the line.')].includes(text)};
+ return {message:text,smaller:[t('This flange would run into another part of the sheet. Make it shorter or bend it less.'),t('Folded like this the sheet would run into itself. Bend it less, or move the line.')].includes(text)||intoBend(text)};
 }
-const kept=(node:ExactFeatureNode)=>Object.fromEntries(EXACT_FEATURE_SETTING_KEYS.filter(key=>node[key]!==undefined).map(key=>[key,node[key]]));
+/** A cut-out that reaches into a bend: a smaller one may fit. The sentence names the bend, so it is matched by its start. */
+const intoBend=(text:string)=>{const marker='\u0001',sentence=t`This cut-out reaches into the bend of ${marker}. Move it, or cut it into the flat sheet before that bend (a cut-out may run across the line of a later bend).`;return text.startsWith(sentence.slice(0,sentence.indexOf(marker)));};
+/** The sheet's body in a model: the body itself, or the root built on it. */
+function rootOf(doc:CadDocument,body:string):string|undefined{
+ return doc.roots.find(root=>{for(let at:string|undefined=root,steps=0;at&&steps<10_000;steps++){if(at===body)return true;const node=doc.nodes[at] as {source?:string;inputs?:readonly string[]}|undefined;at=node?.source??node?.inputs?.[0];}return false;});
+}
+/** After a step: what lies on each other in the flat, in words and as triangles to mark red on the bent part. */
+export async function overlapWarning(target:CadSession,host:ExactCommandHost,body:string,signal:AbortSignal):Promise<{text:string;mark:ManufacturingMark}|undefined>{
+ const doc=target.state.document,root=rootOf(doc,body);if(!root)return undefined;
+ try{
+  const result=await host.run({operation:'flat-pattern',document:doc,bodies:[root],flat:{}},signal),overlaps=result.operation==='flat-pattern'?result.bodies[0]?.overlaps??[]:[];
+  return overlaps.length?{text:overlaps.map(({names})=>overlapText(names)).join(' '),mark:{lines:[],triangles:overlaps.flatMap(o=>o.marks??[]),points:[]}}:undefined;
+ }catch(error){if(signal.aborted)throw error;return undefined;}
+}
+const kept=(node:ExactFeatureNode):Partial<ExactFeatureSettings>=>Object.fromEntries(EXACT_FEATURE_SETTING_KEYS.filter(key=>node[key]!==undefined).map(key=>[key,node[key]]));
 interface Options {readonly doc:CadDocument;readonly parts:BodyParts;readonly sheet:SheetInfo;readonly choice?:Pick<PartChoice,'edges'|'faces'>;readonly at?:readonly number[];readonly edit?:ExactFeatureNode}
 function running({doc,parts,edit}:Options,show:(bends?:readonly BendReport[])=>void){
- void doc;
- return (settings:(size:FeatureScalar)=>ExactFeatureSettings):Pick<ToolModel,'run'|'remove'|'failure'>=>({
+ void doc;let warning:Awaited<ReturnType<typeof overlapWarning>>;
+ return (settings:(size:FeatureScalar)=>ExactFeatureSettings):Pick<ToolModel,'run'|'remove'|'failure'|'warning'>=>({
   async run(target,host,size,signal){
-   const done=edit?await editExactFeatureWithKernel(target,host,edit.id,{...kept(edit),...settings(size)},{signal}):await runExactFeatureCommand(target,host,{operation:settings(size).operation,settings:settings(size),bodies:[parts.body],invocation:''},{signal});
+   warning=undefined;
+   const given=settings(size),before=edit&&kept(edit);
+   // A cut-out that changed its shape leaves the settings of the old one behind.
+   if(before&&given.operation==='cutout')for(const key of ['height','loops','angle','on'] as const)if(given[key]===undefined)delete before[key];
+   const done=edit?await editExactFeatureWithKernel(target,host,edit.id,{...before,...given},{signal}):await runExactFeatureCommand(target,host,{operation:settings(size).operation,settings:settings(size),bodies:[parts.body],invocation:''},{signal});
    show(done.bends);
+   // The kernel builds parts that lie on each other in the flat; they are red on the bent part.
+   warning=await overlapWarning(target,host,parts.body,signal);
   },
+  warning:()=>warning,
   ...(edit?{remove:(target,host,signal)=>removeExactFeatureWithKernel(target,host,edit.id,{signal})}:{}),
   failure:sheetFailure,
  });
@@ -232,3 +254,80 @@ export function bendTool(options:Options):ToolModel{
 }
 /** The sheet-metal feature that made a face, by the face's name. */
 export const sheetFeatureOf=(doc:CadDocument,root:string,face:string):string|undefined=>{const id=face.split('/').pop()!.split(':')[0];return sheetFeatures(doc,root).find(feature=>feature===id);};
+
+/** The middle of a flat part's box, in its own coordinates. */
+function middleOf(region:SheetRegionReport,parts?:BodyParts):[number,number]{
+ if(!parts)return [0,0];
+ const points=parts.edges.filter(e=>e.reference?.faces.some(f=>f===region.a||f===region.b)).flatMap(e=>e.points).map(p=>onRegion(region,p));
+ if(!points.length)return [0,0];
+ const of=(i:0|1)=>points.map(p=>p[i]);return [(Math.min(...of(0))+Math.max(...of(0)))/2,(Math.min(...of(1))+Math.max(...of(1)))/2];
+}
+/** What a cut-out tool has been told: the flat part and side it is on, its shape and place. */
+type CutoutShape='circle'|'rectangle'|'drawn';
+/**
+ * Cut-out: a hole straight through the sheet, on a flat part. A tap places its middle there; the arrow pulls the
+ * diameter or the width; the place, the height and the turn are typed. The place is in the coordinates of that part of the
+ * sheet, so it stays when a bend changes. A drawn shape (by command) keeps its contours; its scale is the value.
+ */
+/** What a cut-out tool keeps when it opens again with another shape. */
+interface CutoutState {region:number;top:boolean;shape:CutoutShape;x:FeatureScalar;y:FeatureScalar;height:FeatureScalar;turn:FeatureScalar;size?:FeatureScalar}
+export function cutoutTool(options:Options&{restart?(model:ToolModel):void;readonly state?:CutoutState}):ToolModel{
+ const {doc,parts,sheet,choice,at:tapped,edit,state:kept0}=options,regionOf=(face:number)=>sheet.regions.findIndex(r=>r.a===parts.faces[face]?.name||r.b===parts.faces[face]?.name),faceOf=(region:number,top:boolean)=>parts.faces.findIndex(f=>f.name===(top?sheet.regions[region].a:sheet.regions[region].b));
+ let region=-1,top=true,shape:CutoutShape=edit?.loops?'drawn':edit&&edit.height===undefined?'circle':edit?'rectangle':'circle',changed=()=>{};
+ let x:FeatureScalar=edit?.at?.[0]??0,y:FeatureScalar=edit?.at?.[1]??0,height:FeatureScalar=edit?.height??10,turn:FeatureScalar=edit?.angle??0;
+ if(kept0)({region,top,shape,x,y,height,turn}=kept0);
+ const mm=(value:FeatureScalar,fallback=0)=>{try{return featureValue(value,doc);}catch{return fallback;}},deg=(value:FeatureScalar)=>{try{return featureValue(value,doc,'deg');}catch{return 0;}};
+ const xField=textField(t('X on the sheet (mm)'),String(x),text=>{x=readToolValue(text,doc,'mm',-1e5,1e5);changed();}),yField=textField(t('Y on the sheet (mm)'),String(y),text=>{y=readToolValue(text,doc,'mm',-1e5,1e5);changed();});
+ const heightRow=numberRow(t('Height'),'mm',height,1,text=>readToolValue(text,doc,'mm',.01,1e5),value=>{height=value;changed();},()=>mm(height,10));
+ const shapeField=choiceField(t('Shape'),[['circle',t('Circle')],['rectangle',t('Rectangle')],...(edit?.loops?[['drawn',t('As drawn')] as const]:[])],shape,value=>{
+  // The arrow's value changes its meaning (diameter, width, scale): the tool opens again with the new shape.
+  const next={region,top,shape:value as CutoutShape,x,y,height,turn};
+  if(options.restart){options.restart(cutoutTool({...options,state:next}));return;}
+  shape=value as CutoutShape;heightRow.hidden=shape!=='rectangle';changed();});
+ heightRow.hidden=shape!=='rectangle';
+ const turnField=textField(t('Turn (°)'),String(turn),text=>{turn=readToolValue(text,doc,'°',-360,360);changed();});
+ const fields=document.createElement('div'),more=document.createElement('div');fields.className='tool-fields';fields.append(shapeField.wrap,heightRow,xField.wrap,yField.wrap);more.append(turnField.wrap);
+ const showPlace=()=>{xField.input.value=String(x);yField.input.value=String(y);};
+ const place=(face:number,point?:readonly number[])=>{
+  const found=regionOf(face);if(found<0)return false;
+  const again=found===region;region=found;top=parts.faces[face].name===sheet.regions[region].a;
+  if(again&&!point)return true;
+  // Where it was tapped, else in the middle of that flat part.
+  const r=sheet.regions[region],[u,v]=point?onRegion(r,point):middleOf(r,parts);x=Number(u.toFixed(1));y=Number(v.toFixed(1));showPlace();
+  return true;
+ };
+ if(kept0){/* Opened again with another shape: the place stays. */}
+ else if(edit){const face=edit.on&&'face' in edit.on?parts.faces.findIndex(f=>f.name===(edit.on as {face:string}).face):edit.on?-1:faceOf(0,true),r=face>=0?regionOf(face):-1;if(r>=0){region=r;top=parts.faces[face].name===sheet.regions[r].a;}}
+ else if(choice?.faces.length)place(choice.faces[0],tapped);
+ const world=(u:number,v:number,lift=0)=>{const r=sheet.regions[region];return add(add(add(r.origin,r.u,u),r.v,v),r.n,(top?0:-sheet.thickness)+(top?lift:-lift));};
+ /** The outline on the face, about its middle, turned: for the preview. */
+ const outline=(size:number):[number,number][]=>{
+  const a=deg(turn)*RAD,c=Math.cos(a),s=Math.sin(a),cx=mm(x),cy=mm(y),turned=([u,v]:[number,number]):[number,number]=>[cx+u*c-v*s,cy+u*s+v*c];
+  if(shape==='circle')return Array.from({length:49},(_,i)=>turned([size/2*Math.cos(i/48*2*Math.PI),size/2*Math.sin(i/48*2*Math.PI)]));
+  if(shape==='rectangle'){const w=size/2,h=mm(height,10)/2;return [[-w,-h],[w,-h],[w,h],[-w,h],[-w,-h]].map(p=>turned(p as [number,number]));}
+  return [];
+ };
+ let current=0;
+ const valueLabel=shape==='drawn'?t('Scale'):shape==='rectangle'?t('Width'):t('Diameter');
+ return {title:t('Cut-out'),hint:t('Cut a hole straight through the sheet (cut-out)'),icon:'Cut-out',parts,accepts:'faces',
+  value:shape==='drawn'?{label:valueLabel,unit:'mm',min:.001,max:1000,initial:edit?.loops?edit.size:1}:{label:valueLabel,unit:'mm',min:.01,max:1e5,initial:edit&&!edit.loops?edit.size:Math.max(2,Math.round(sheet.thickness*5))},
+  fields,more,connect(next){changed=next;},
+  chosen:()=>({edges:[],faces:region<0?[]:[faceOf(region,top)].filter(i=>i>=0)}),
+  state:()=>JSON.stringify([region,top,shape,x,y,height,turn]),
+  summary:()=>`${shape==='circle'?t('Circle'):shape==='rectangle'?t('Rectangle'):t('As drawn')} · X ${mm(x)} · Y ${mm(y)}`,
+  missing:()=>region<0?t('Tap the flat side of the sheet where the hole goes.'):undefined,
+  tap({face,point}){if(face===undefined||face<0||regionOf(face)<0)return t('Choose a flat side of the sheet, not its rim or a bend.');place(face,point);return undefined;},
+  picks:()=>parts.faces.flatMap((_,index)=>regionOf(index)>=0?[{index,label:faceLabel(doc,parts,index)}]:[]),
+  spots:()=>{
+   if(region<0||shape==='drawn')return [];
+   // At its rim, along its width: the hole grows on both sides, so the rim follows the arrow.
+   const r=sheet.regions[region],a=deg(turn)*RAD,along=unit(add(r.u.map(v=>v*Math.cos(a)) as Vec3,r.v,Math.sin(a)));
+   return [{at:add(world(mm(x),mm(y),.2),along,current/2),direction:along,perMm:2}];
+  },
+  preview(value){current=value;if(region<0)return undefined;const lines=outline(value);return lines.length?{positions:[],indices:[],lines:[lines.map(([u,v])=>world(u,v,.2))]}:undefined;},
+  ...running(options,()=>{})(size=>({operation:'cutout',size,at:[x,y],...(deg(turn)?{angle:turn}:{}),
+   ...(shape==='rectangle'?{height}:{}),...(shape==='drawn'&&edit?.loops?{loops:edit.loops}:{}),
+   ...(region===0&&top&&!edit?.on?{}:{on:{face:top?sheet.regions[region].a:sheet.regions[region].b}})})),
+ };
+}
+

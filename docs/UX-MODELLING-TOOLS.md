@@ -103,7 +103,11 @@ starts at the edge and the plate grows). *Bend* on a line across the plate. The 
 pattern sits beside the model, follows every change, and shares the selection. *For cutting* exports the DXF with the
 outline only, or with bend lines on their own layer. A flange that collides in the flat is red in both views.
 Built 2026-12-14/15. The arrow pulls the length, or (Angle) turns the flange at its free end; turned past 0 it goes to the
-other side of the sheet. Up or Down is a choice of its own, Up first. Not yet: red on the bent part where the flat overlaps.
+other side of the sheet. Up or Down is a choice of its own, Up first. Since P12c (2026-12-15) what lies on each other in the flat is red
+on the bent part: in the tool with the exact result ("Flange and Flange 2 lie on each other in the flat"), and while the flat pattern is open.
+*Cut-out* on a flat side of the sheet: the tap places its middle, the arrow pulls the diameter (circle) or width (rectangle); X, Y on that
+part of the sheet, the height and (under More) the turn are typed; one that reaches into a bend offers the largest that fits. A tap on a
+cut-out's wall opens it again.
 
 **Surfaces.** *Surface* with curves or edges selected offers: between, along, fill. *Thicken* has one arrow and can go
 to both sides. *Join* marks open edges in red until the body is closed; only then is it a solid that can be printed.

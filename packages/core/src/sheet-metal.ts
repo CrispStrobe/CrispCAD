@@ -185,7 +185,9 @@ export interface FlatPatternBend {
  readonly marks?:readonly (readonly number[])[];
 }
 /** Two parts of the sheet that lie on each other in the flat: they cannot be cut from one sheet. */
-export interface FlatPatternOverlap {readonly features:readonly [string|undefined,string|undefined];readonly names:readonly [string,string];readonly area:number}
+export interface FlatPatternOverlap {readonly features:readonly [string|undefined,string|undefined];readonly names:readonly [string,string];readonly area:number;
+ /** The triangles of the bent part that lie on each other in the flat, flat x, y, z, three points each: shown in red there. */
+ readonly marks?:readonly number[]}
 /** A flat part of a bent sheet: the plate, a flange, or the far side of a fold, in the frame its body is placed in. */
 export interface SheetRegionReport {
  readonly feature:string;

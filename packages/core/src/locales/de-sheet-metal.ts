@@ -98,7 +98,7 @@ export const messages:Record<string,string>={
  'Give action {0} its {1}.':'Gib für action {0} auch {1} an.',
  'The drawing exceeds the MCP 3 MiB limit; use the CLI or the editor.':'Die Zeichnung überschreitet die 3-MiB-Grenze von MCP; verwende die CLI oder den Editor.',
  // Editor
- 'Change flange':'Lasche ändern','Change bend':'Biegung ändern',
+ 'Change flange':'Lasche ändern','Change bend':'Biegung ändern','Change cut-out':'Ausschnitt ändern',
  'Close flat pattern':'Abwicklung schließen','For cutting (DXF)':'Zum Schneiden (DXF)','DXF with bend lines':'DXF mit Biegelinien','The contour only':'Nur die Kontur',
  'Bend lines on the layers BEND_UP and BEND_DOWN. Do not cut along those.':'Biegelinien auf den Layern BEND_UP und BEND_DOWN. An diesen nicht schneiden.',
  'Angle':'Winkel','K':'K','Allowance':'Zugabe','Contour {0} × {1} mm with {2} bend lines':'Kontur {0} × {1} mm mit {2} Biegelinien','Bend {0}':'Biegung {0}','Bend up':'Nach oben biegen','Bend down':'Nach unten biegen',
@@ -121,4 +121,11 @@ export const messages:Record<string,string>={
  'The bend starts at the edge, so the part grows by the bend and the flange.':'Die Biegung beginnt an der Kante, das Teil wächst also um Biegung und Lasche.',
  'Inside radius {0} mm, K-factor {1}.':'Innenradius {0} mm, K-Faktor {1}.','Less {0}':'{0} kleiner','More {0}':'{0} größer','The arrow changes':'Der Pfeil ändert',
  'Bends':'Biegt','Up':'Nach oben','Down':'Nach unten','{0}, upper edge, {1} mm':'{0}, obere Kante, {1} mm','{0}, lower edge, {1} mm':'{0}, untere Kante, {1} mm',
+ // Editor, P12c: cut-out tool, overlaps on the bent part
+ 'K-factor of the imported bends (STEP does not carry it)':'K-Faktor der importierten Biegungen (STEP enthält ihn nicht)',
+ 'Parts of {0} lie on each other in the flat. They cannot be cut from one sheet.':'Teile von {0} liegen in der Abwicklung übereinander. Sie lassen sich nicht aus einem Blech schneiden.',
+ 'Cut a hole straight through the sheet (cut-out)':'Ein Loch gerade durch das Blech schneiden (Ausschnitt)',
+ 'X on the sheet (mm)':'X auf dem Blech (mm)','Y on the sheet (mm)':'Y auf dem Blech (mm)','Turn (°)':'Drehung (°)','Diameter':'Durchmesser',
+ 'Tap the flat side of the sheet where the hole goes.':'Tippe auf die flache Seite des Blechs, wo das Loch hinkommt.',
+ '{0} broke the sheet: after it the body is no longer one sheet of one thickness. Cut sheet metal with Cut-out (sheetmetal cut), straight through a flat part of the sheet, then {1} can follow.':'{0} hat das Blech zerstört: Danach ist der Körper kein Blech einer Dicke mehr. Schneide Blech mit Ausschnitt (sheetmetal cut), gerade durch einen flachen Teil des Blechs; dann kann {1} folgen.',
 };

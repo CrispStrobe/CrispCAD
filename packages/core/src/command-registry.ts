@@ -226,6 +226,7 @@ const palette:readonly PaletteDraft[]=[
  {command:'sheet-plate',label:'Sheet',alias:'sheet metal plate thickness'},
  {command:'flange',label:'Flange',alias:'sheet metal bend edge wall',requires:'canWrapBody'},
  {command:'bend-sheet',label:'Bend',alias:'sheet metal fold line',requires:'canWrapBody'},
+ {command:'cut-out-sheet',label:'Cut-out',alias:'sheet metal hole cutout',requires:'canWrapBody'},
  {command:'flat-pattern',label:'Flat pattern',alias:'sheet metal unfold DXF bend table cutting',requires:'hasBodies'},
  {command:'parameters',label:'Parameters',alias:'named dimensions formulas'},
  {command:'code',label:'Code an object',alias:'CAD Script'},

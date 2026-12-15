@@ -9,7 +9,7 @@
 // kernel's answer kept (`createResultCache`), so applying a result that is on the screen does not
 // compute it again and can never apply something else than what was shown.
 import {constructionInputs,createCadSession,exactFeatureKey,featureValue,surfaceKey,t} from '@brickwright/cad-core';
-import type {CadDocument,CadSession,ExactCommandHost,ExactFeatureDisplayReport,ExactKernelReport,FeatureScalar} from '@brickwright/cad-core';
+import type {CadDocument,CadSession,ExactCommandHost,ExactFeatureDisplayReport,ExactKernelReport,FeatureScalar,ManufacturingMark} from '@brickwright/cad-core';
 import type {GeometryResult} from '@brickwright/cad-geometry';
 import {toolIcon} from './icons.js';
 import {pickableEdges} from './part-selection.js';
@@ -62,6 +62,8 @@ export interface ToolModel {
  single?(index:number,target:CadSession,host:ExactCommandHost,value:FeatureScalar,signal:AbortSignal):Promise<unknown>;
  /** Take edges or faces out of the choice; all of them for "Choose others". */
  drop?(indexes:readonly number[]):void;
+ /** After the exact result: what is wrong with it though it was built (sheet metal that overlaps in the flat), marked in red. */
+ warning?():{readonly text:string;readonly mark?:ManufacturingMark}|undefined;
 }
 
 /** An exact host that remembers finished display meshes by the model they belong to. */
@@ -105,6 +107,8 @@ export interface ToolSessionOptions {
  evaluate(doc:CadDocument):Promise<GeometryResult>;
  /** Show a result in place of the model's own geometry, or the model again (undefined). */
  show(result:GeometryResult|undefined):void;
+ /** Marks in red over the result (a tool's warning); null takes them away. */
+ mark?(mark:ManufacturingMark|null):void;
  started?():void;
  ended?():void;
 }
@@ -171,8 +175,11 @@ export function mountToolSession(options:ToolSessionOptions){
   const isChosen=(index:number)=>(model.accepts==='edges'?model.chosen().edges:model.chosen().faces).includes(index);
   function paint(focus?:number,offered:readonly number[]=[]){const {edges:own,faces,kept=[],wrong=[]}=model.chosen(),edges=[...own,...offered];pick.setPicked({edges,faces,marked:[...kept.map(face=>({face,tone:1})),...wrong.map(face=>({face,tone:2}))],failed:phase==='failed',quiet:phase==='exact'&&!offered.length,seeThrough:phase==='preview'||phase==='working'||phase==='failed',...(focus===undefined?{}:{focus})});}
 
+  let warning:string|undefined;
+  /** A warning about the exact result on the screen, or none. */
+  function warn(given:ReturnType<NonNullable<ToolModel['warning']>>){warning=given?.text;options.mark?.(given?.mark??null);}
   /** The quick preview over the body as it was before the tool. */
-  function quick(){if(shown!==undefined){shown=undefined;options.show(undefined);}view.showPreview(model.missing()?model.context?.():model.preview(number()));}
+  function quick(){if(warning!==undefined)warn(undefined);if(shown!==undefined){shown=undefined;options.show(undefined);}view.showPreview(model.missing()?model.context?.():model.preview(number()));}
   function setValue(next:FeatureScalar){value=next;note='';settle();}
   function tapped(hit:PartHit){
    if(phase==='applying')return;
@@ -203,7 +210,7 @@ export function mountToolSession(options:ToolSessionOptions){
    const slow=setTimeout(render,SLOW_MS);
    try{
     const candidate=await trial(scalar,mine.controller.signal),geometry=await options.evaluate(candidate);
-    if(!ended&&mine.key===key()&&!handle.dragging&&phase!=='stopped'){const result=asModelBodies(geometry,candidate,doc);shown=mine.key;fitting={value:current,key:mine.key,choice,result};phase='exact';view.showPreview(undefined);options.show(result);}
+    if(!ended&&mine.key===key()&&!handle.dragging&&phase!=='stopped'){const result=asModelBodies(geometry,candidate,doc);shown=mine.key;fitting={value:current,key:mine.key,choice,result};phase='exact';view.showPreview(undefined);options.show(result);warn(model.warning?.());}
    }catch(error){
     if(!ended&&mine.key===key()&&!handle.dragging&&!mine.controller.signal.aborted){
      failed={key:mine.key,...(model.failure?.(error,current)??{message:error instanceof Error?error.message:String(error),smaller:false})};phase='failed';
@@ -252,13 +259,13 @@ export function mountToolSession(options:ToolSessionOptions){
   function render(){
    if(ended)return;
    const missing=model.missing(),seconds=job?Math.floor((Date.now()-job.since)/1000):0,late=!!job&&Date.now()-job.since>=SLOW_MS;
-   panel.dataset.phase=phase;panel.dataset.sheet=String(getComputedStyle(panel).position==='absolute');
+   panel.dataset.phase=phase;panel.toggleAttribute('data-warning',phase==='exact'&&!!warning);panel.dataset.sheet=String(getComputedStyle(panel).position==='absolute');
    summary.textContent=note||(missing??model.summary());
    for(const {index,box} of checks)box.checked=isChosen(index);
    if((panel.getRootNode() as Document|ShadowRoot).activeElement!==input)input.value=String(typeof value==='number'?Number(value.toFixed(4)):value);
    input.removeAttribute('aria-invalid');
    const searching=!!job?.search;
-   stateText.textContent=phase==='choose'?'':phase==='preview'?t('Quick preview'):phase==='working'?late?t`Quick preview · the exact result takes ${seconds} s so far`:t('Quick preview · working out the exact result…'):phase==='exact'?t('Exact result'):phase==='stopped'?t('Stopped. Change the value to try again.'):phase==='applying'?t('Applying…'):searching?t('Looking for the largest that fits…'):'';
+   stateText.textContent=phase==='choose'?'':phase==='preview'?t('Quick preview'):phase==='working'?late?t`Quick preview · the exact result takes ${seconds} s so far`:t('Quick preview · working out the exact result…'):phase==='exact'?warning?`${t('Exact result')} · ${warning}`:t('Exact result'):phase==='stopped'?t('Stopped. Change the value to try again.'):phase==='applying'?t('Applying…'):searching?t('Looking for the largest that fits…'):'';
    stop.hidden=!(late&&(phase==='working'||searching));state.hidden=!stateText.textContent;
    problem.hidden=phase!=='failed';problemText.textContent=failed?.message??'';if(failed?.why)problemText.textContent+=' '+failed.why;
    fix.hidden=failed?.fits===undefined&&!failed?.leave;others.hidden=!model.drop||searching||!!failed?.smaller&&!failed.searched||failed?.fits!==undefined;reason.hidden=!failed?.detail;reasonText.textContent=failed?.detail??'';
@@ -300,7 +307,7 @@ export function mountToolSession(options:ToolSessionOptions){
   /** `kept`: the model has the result now and shows it itself. */
   function close(kept:boolean){
    if(ended)return;ended=true;halt();running=undefined;
-   unsubscribe();handle.dispose();pick.end();view.showPreview(undefined);panel.remove();delete options.main.dataset.tool;
+   unsubscribe();handle.dispose();pick.end();view.showPreview(undefined);if(warning!==undefined)warn(undefined);panel.remove();delete options.main.dataset.tool;
    if(!kept&&shown!==undefined)options.show(undefined);
    view.canvas.focus({preventScroll:true});options.ended?.();
   }

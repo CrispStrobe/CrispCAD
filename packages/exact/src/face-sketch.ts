@@ -8,7 +8,7 @@ import type {CadDocument,EvaluatedExactFeature,FaceFrame,PlanarSketch,SolidNode}
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactProfile,ExactSolid} from '@crispcad/exact-kernel';
 import {nameExtruded,sketchSource} from './face-names.js';
-import {putOn} from './sheet-metal.js';
+import {keepSheetPart,putOn,sheetPartOf} from './sheet-metal.js';
 
 type FeatureNode=Extract<SolidNode,{kind:'exact-feature'}>;
 const shown=(value:number)=>String(Number(value.toPrecision(6)));
@@ -53,5 +53,9 @@ export function applyFaceSketch(k:ExactKernel,doc:CadDocument,node:FeatureNode,s
  if(!(removed>1e-9))invalid(t('This cut misses the body: draw the sketch where the face is.'));
  if(removed>most*(1+1e-6)+1e-6)throw new ExactKernelError('kernel-failure',t`The exact kernel cut ${shown(removed)} mm³ out of the body instead of at most ${shown(most)} mm³. The model was not changed.`);
  if(!(k.volume(solid)>1e-9))invalid(t('This cut takes away the whole body.'));
+ // Straight through the flat part of a sheet it is a cut-out: the body stays sheet metal. Anything else is no longer
+ // one sheet, and the next sheet-metal step names this cut (sheet-metal.ts).
+ const sheet=sheetPartOf(source);
+ if(sheet&&k.solidCount(solid)===count&&Math.abs(removed-area*sheet.thickness)<=1e-6*Math.max(1,removed))keepSheetPart(source,solid);
  return solid;
 }

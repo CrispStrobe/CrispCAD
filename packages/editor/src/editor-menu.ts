@@ -76,6 +76,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('exact',1,'sheet-plate','Sheet',{exact:true,hint:'A plate of sheet metal to bend, from a closed sketch, a rectangle or a flat body'}),
  entry('exact',1,'flange','Flange',{requires:'oneBody',exact:true,hint:'Bend a flange up from an edge of the sheet'}),
  entry('exact',1,'bend-sheet','Bend',{requires:'oneBody',exact:true,hint:'Fold the sheet at a line across it'}),
+ entry('exact',1,'cut-out-sheet','Cut-out',{requires:'oneBody',exact:true,hint:'Cut a hole straight through the sheet (cut-out)'}),
  entry('exact',1,'surface-edges','Surface',{requires:'oneBody',exact:true,hint:'A sheet from edges: between two, along a direction, or filling a loop'}),
  entry('exact',1,'thicken-sheet','Thicken',{requires:'hasBodies',exact:true,hint:'Give the sheet a thickness: a solid that can be printed'}),
  entry('exact',1,'join-sheets','Join',{requires:'hasBodies',exact:true,hint:'Sew sheets along their common edges; closed all round, they are a solid'}),

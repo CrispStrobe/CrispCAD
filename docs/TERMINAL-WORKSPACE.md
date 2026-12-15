@@ -283,14 +283,16 @@ sheetmetal flat --dxf                              # for cutting: the contour on
   and `--k` sets it.
 - **Changes.** `sheetmetal edit` rebuilds the feature and all that stand on it in one Undo step, or changes nothing and says which
   one no longer fits. `--thickness` on the sheet changes its drawn plate. After a change of parameters: `recompute exact`.
-- **Flanges take whole edges.** For a part of an edge cut slots first (`sheetmetal cut --rect`). Flanges over part of an edge, reliefs, hems
+- **Flanges take whole edges.** For a part of an edge cut slots first (`sheetmetal cut --rect`). Flanges over part of an edge, reliefs
   and corners that are not square with the outside size kept come with PLAN P12c. Flanges on both sides of a corner wider than 90°
   (a hexagon) are refused: the kernel does not bend them.
-- **Overlaps.** Parts that lie on each other in the flat are named and no DXF is written.
+- **Overlaps.** Parts that lie on each other in the flat are named and no DXF is written. In the editor they are red on the bent part.
+- **Ordinary cuts.** A cut on a face (`face-sketch cut … through`) straight through a flat part of the sheet keeps it a sheet. Any other
+  cut or extrusion makes it a solid that is no longer one sheet: the next sheet-metal step names that cut and suggests a cut-out.
 - CAD Script has no words for sheet metal. A script is one solid that the mesh kernel evaluates too; bends need the exact
   kernel and faces chosen on its result, as fillets do. A script may be the plate: `sheetmetal plate "Script" --radius 3`.
-- `remove-feature "Flange"` takes a feature out again. In the editor: *Sheet*, *Flange*, *Bend* and *Flat pattern* in the
-  Exact menu and on the selection bar; cut-outs by command.
+- `remove-feature "Flange"` takes a feature out again. In the editor: *Sheet*, *Flange*, *Bend*, *Cut-out* and *Flat pattern*
+  in the Exact menu and on the selection bar.
 
 ### Sketches on a face
 

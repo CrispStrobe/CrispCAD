@@ -465,7 +465,8 @@ export async function createCodeHost(options={}){
     const word=value=>'"'+String(value).replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
     const line=['flat',...(args.objectId?[word(args.objectId)]:[]),...(args.dxf||args.bendLines?['--dxf']:[]),...(args.bendLines?['--bend-lines']:[]),...(args.nonCommercial&&(args.dxf||args.bendLines)?['--non-commercial']:[]),...(args.kFactor!==undefined?['--k',word(args.kFactor)]:[])].join(' ');
     const done=await runSheetCommand(trial,exact,parseSheetCommand(trial,line),{signal});cancelled(signal);
-    const {dxf:_dxf,...flat}=done.flat,base64=done.file&&Buffer.from(done.file.text).toString('base64');
+    // The red marks of overlaps are for the editor's view, not for an agent.
+    const {dxf:_dxf,...flat}={...done.flat,overlaps:done.flat.overlaps.map(({marks:_marks,...overlap})=>overlap)},base64=done.file&&Buffer.from(done.file.text).toString('base64');
     if(base64&&base64.length>outputLimit)throw fileTooLarge(t('The drawing exceeds the MCP 3 MiB limit; use the CLI or the editor.'));
     return {revision,kernel:done.kernel,...flat,text:done.output,...(base64?{file:{name:done.file.name,mime:done.file.mime,base64}}:{})};
    }finally{trial.dispose();}

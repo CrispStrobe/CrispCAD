@@ -211,6 +211,16 @@ function cutBack(k:ExactKernel,doc:CadDocument,source:ExactSolid,feature:string,
  for(const face of facing(after,-by)){const next=beside(after,face.index);let best:string|null=null,most=0;for(const end of ends){const same=[...end.next].filter(name=>name&&next.has(name)).length;if(same>most){most=same;best=end.name;}}if(best)names[face.index]=best;}
  return keepSheetPart(source,finish(k,solid,after,feature,names));
 }
+/** A sheet-metal step on a body that is no longer one sheet: names the step after the last sheet-metal one that broke it.
+ * Roundings and holes drilled by a subtraction keep a sheet; of the other steps since, the last one is named. */
+function brokenBy(doc:CadDocument,feature:string):void{
+ const chain=sheetChain(doc,(doc.nodes[feature] as {source?:string}|undefined)?.source??''),nodes=chain.map(id=>doc.nodes[id]);
+ let last=-1;nodes.forEach((node,i)=>{if(node?.kind==='exact-feature'&&isSheetStep(node.operation))last=i;});
+ const keeps=(node:typeof nodes[number])=>node?.kind==='exact-feature'&&(node.operation==='fillet'||node.operation==='chamfer')||node?.kind==='boolean'&&node.operation==='subtract';
+ const after=last<0?[]:nodes.slice(last+1),culprit=[...after].reverse().find(node=>node&&!keeps(node))??after[0];
+ if(culprit)invalid(t`${culprit.name} broke the sheet: after it the body is no longer one sheet of one thickness. Cut sheet metal with Cut-out (sheetmetal cut), straight through a flat part of the sheet, then ${doc.nodes[feature]?.name??feature} can follow.`);
+}
+const isSheetStep=(operation:unknown)=>operation==='sheet'||operation==='flange'||operation==='bend'||operation==='cutout';
 const exactFeatureOf=(doc:CadDocument,name:string|null):string|undefined=>{const node=name?doc.nodes[name.split('/').pop()!.split(':')[0]]:undefined;return node?.kind==='exact-feature'?node.operation:undefined;};
 
 function addFlange(k:ExactKernel,doc:CadDocument,given:ExactSolid,feature:string,settings:EvaluatedSheetMetal,edge:BendEdge,number:number):ExactSolid{
@@ -361,6 +371,7 @@ function cutSheet(k:ExactKernel,doc:CadDocument,source:ExactSolid,feature:string
 /** Builds a sheet-metal feature on its source, whose faces carry names. */
 export function applySheetMetal(k:ExactKernel,doc:CadDocument,source:ExactSolid,feature:string,settings:EvaluatedSheetMetal,resolve:{edges:()=>number[];faces:(choices:readonly ExactFaceChoice[])=>number[];profile:Profiler}):ExactSolid{
  if(settings.operation==='sheet'){const made=makeSheet(k,source,settings),part=parts.get(made)!;parts.set(made,{...part,regions:part.regions.map(region=>({...region,feature}))});return made;}
+ if(!parts.has(source))brokenBy(doc,feature);
  const part=needPart(source);
  if(settings.operation==='flange'){
   const topology=k.topology(source),edges=resolve.edges().map(i=>bendEdge(part,topology,i));
@@ -375,30 +386,32 @@ export function applySheetMetal(k:ExactKernel,doc:CadDocument,source:ExactSolid,
  return settings.operation==='bend'?foldSheet(k,source,feature,settings,side()):cutSheet(k,doc,source,feature,settings,side(),resolve.profile);
 }
 
-/** One piece of the sheet laid flat, as triangles. */
-interface Piece {feature:string;triangles:V2[][];box:[number,number,number,number]}
+/** One piece of the sheet laid flat, as triangles, and the same triangles on the bent part. */
+interface Piece {feature:string;triangles:V2[][];bent:V3[][];box:[number,number,number,number]}
 function flatPieces(k:ExactKernel,solid:ExactSolid,part:SheetPart):Piece[]{
  const mesh=facewiseMesh(k,solid,{tolerance:.02,angleDeg:5,faces:true}),{faces}=k.topology(solid);
  if(!mesh?.faceOf)return [];
  const corners=new Map<number,V3[][]>();
  mesh.faceOf.forEach((face,i)=>{const triangle=[0,1,2].map(j=>{const v=3*mesh.indices[3*i+j];return [mesh.positions[v],mesh.positions[v+1],mesh.positions[v+2]];});const list=corners.get(face);if(list)list.push(triangle);else corners.set(face,[triangle]);});
  const piece=(feature:string,name:string,surface:string,map:(p:V3)=>V2):Piece=>{
-  const triangles=faces.filter(f=>f.name===name&&f.surface===surface).flatMap(f=>corners.get(f.index)??[]).map(triangle=>triangle.map(map)),all=triangles.flat();
-  return {feature,triangles,box:all.reduce((b,[x,y])=>[Math.min(b[0],x),Math.min(b[1],y),Math.max(b[2],x),Math.max(b[3],y)],[Infinity,Infinity,-Infinity,-Infinity] as Piece['box'])};
+  const bent=faces.filter(f=>f.name===name&&f.surface===surface).flatMap(f=>corners.get(f.index)??[]),triangles=bent.map(triangle=>triangle.map(map)),all=triangles.flat();
+  return {feature,triangles,bent,box:all.reduce((b,[x,y])=>[Math.min(b[0],x),Math.min(b[1],y),Math.max(b[2],x),Math.max(b[3],y)],[Infinity,Infinity,-Infinity,-Infinity] as Piece['box'])};
  };
  return [...part.regions.map(r=>piece(r.feature,r.a,'plane',p=>{const [x,y]=inFrame(r.frame,p);return laid(r.flat,x,y);})),
   ...part.bends.map(b=>piece(b.feature,b.inner,'cylinder',p=>{const q=sub(p,b.axis),across=Math.min(1,angleAbout(q,b.start,b.out)/(b.angle*RAD))*b.allowance,along=dot(q,b.along),{o,u,v}=b.strip;return [o[0]+along*u[0]+across*v[0],o[1]+along*u[1]+across*v[1]];}))];
 }
-/** Parts of the sheet that lie on each other in the flat, by feature. */
+/** Parts of the sheet that lie on each other in the flat, by feature, with the triangles of the bent part that do. */
 function findOverlaps(doc:CadDocument,pieces:readonly Piece[]):FlatPatternOverlap[]{
- const found=new Map<string,{a:string;b:string;area:number}>();
+ const found=new Map<string,{a:string;b:string;area:number;marks:Set<V3[]>}>();
  pieces.forEach((a,i)=>pieces.slice(i+1).forEach(b=>{
   if(a.box[0]>=b.box[2]||b.box[0]>=a.box[2]||a.box[1]>=b.box[3]||b.box[1]>=a.box[3])return;
-  let area=0;for(const p of a.triangles)for(const q of b.triangles)area+=sharedArea(p,q);
+  let area=0;const marks=new Set<V3[]>();
+  a.triangles.forEach((p,j)=>b.triangles.forEach((q,l)=>{const shared=sharedArea(p,q);if(shared>1e-6){area+=shared;marks.add(a.bent[j]);marks.add(b.bent[l]);}}));
   if(area<.01)return;
-  const key=[a.feature,b.feature].sort().join('|'),entry=found.get(key);if(entry)entry.area+=area;else found.set(key,{a:a.feature,b:b.feature,area});
+  const key=[a.feature,b.feature].sort().join('|'),entry=found.get(key);
+  if(entry){entry.area+=area;for(const mark of marks)entry.marks.add(mark);}else found.set(key,{a:a.feature,b:b.feature,area,marks});
  }));
- return [...found.values()].map(({a,b,area})=>({features:[a,b],names:[doc.nodes[a]?.name??a,doc.nodes[b]?.name??b],area}));
+ return [...found.values()].map(({a,b,area,marks})=>({features:[a,b],names:[doc.nodes[a]?.name??a,doc.nodes[b]?.name??b],area,marks:[...marks].flatMap(triangle=>triangle.flatMap(p=>[p[0],p[1],p[2]]))}));
 }
 
 /** Unfolds a body: one made here, or any sheet of constant thickness with bends the kernel finds. */
