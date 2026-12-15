@@ -215,10 +215,14 @@ export function importFreecadFile(k:ExactKernel,bytes:Uint8Array,file:string,hoo
    const read=shape(body.shape);
    if(typeof read==='string'){leftOut.push({label:body.name,type:body.object.type,reason:read});return;}
    if(!read.bodies.length){leftOut.push({label:body.name,type:body.object.type,reason:read.sheets?t('its shape is an open surface, not a closed solid'):t('its shape holds no solid')});return;}
-   const placed=body.steps?transformOf(composePlacements(body.placement,body.bodyPlacement)):transformOf(body.placement);
+   // A Part box, cylinder or sphere: an editable CrispCAD primitive where it matches the stored shape.
+   if(body.primitive&&read.bodies.length===1){
+    const node=primitiveNode(k,body,name,color,read.bodies[0].solid,hooks,fragment,stepReports);
+    if(node){fragment.nodes[node.id]=node;roots.push(node.id);}
+   }
    // A body's stored result (Body.Shape) already holds the body's own placement.
-   const transform=body.object.type==='PartDesign::Body'?transformOf(body.placement):placed;
-   try{
+   const transform=transformOf(body.placement);
+   if(!roots.length)try{
     read.bodies.forEach(({solid},i)=>{
      const label=read.bodies.length>1?`${name} ${i+1}`:name,id=newId();
      fragment.nodes[id]={id,name:label,color,transform:{...transform},kind:'exact-body',bodyVersion:1,...storedBody(k,solid,label),origin:{file:file.split(/[\\/]/).pop()!.slice(-255),sha256,bytes:bytes.byteLength,body:bodyIndex+1,bodies:Math.max(total,bodyIndex+1)}} as SolidNode;
@@ -257,7 +261,7 @@ export function importFreecadFile(k:ExactKernel,bytes:Uint8Array,file:string,hoo
  if(stepReports.length)report.push(t`PartDesign steps: ${replayed} replayed as CrispCAD features and matching FreeCAD's stored shapes, ${tools} added as FreeCAD's shapes for the step, ${stored} taken from the stored shapes or not kept.`);
  for(const s of stepReports){
   const diff=s.difference?t` (volume ${s.difference.volume.toExponential(1)}, box ${fmt(s.difference.box)} mm, difference ${Number.isNaN(s.difference.mismatch)?'–':fmt(s.difference.mismatch)} mm³)`:'';
-  report.push(s.outcome==='replayed'?t`  ${s.body} › ${s.feature}: replayed${diff}.`
+  report.push(s.outcome==='replayed'?(s.reason?t`  ${s.body} › ${s.feature}: replayed (${s.reason})${diff}.`:t`  ${s.body} › ${s.feature}: replayed${diff}.`)
    :s.outcome==='tool'?t`  ${s.body} › ${s.feature}: FreeCAD's tool shape for this step, as an exact body, joined or cut by a CrispCAD Boolean (${s.reason??''})${diff}.`
    :s.outcome==='change'?t`  ${s.body} › ${s.feature}: the change FreeCAD made in this step, as exact bodies joined or cut by CrispCAD Booleans (${s.reason??''})${diff}.`
    :s.outcome==='superseded'?t`  ${s.body} › ${s.feature}: replayed, but not kept: a later step uses FreeCAD's whole shape.`
@@ -272,6 +276,27 @@ export function importFreecadFile(k:ExactKernel,bytes:Uint8Array,file:string,hoo
  if(plan.construction)report.push(t`${plan.construction} construction objects, sketches and features inside bodies are part of the bodies above, not bodies of their own.`);
  if(!doc.hasGui)report.push(t('The file was saved without its view settings (GuiDocument.xml), so it has no colours.'));
  return {fragment,report,steps:stepReports,bodies:fragment.roots.length,features};
+}
+
+/** A Part box, cylinder or sphere as a CrispCAD primitive (centred on its transform), kept when it
+ * matches the stored shape; reported like a step. */
+function primitiveNode(k:ExactKernel,body:FreecadBody,name:string,color:string,stored:ExactSolid,hooks:FreecadImportHooks,fragment:CadDocument,reports:FreecadStepReport[]):SolidNode|undefined{
+ const p=body.primitive!;
+ const offset:Vec3=p.kind==='box'?[p.size[0]/2,p.size[1]/2,p.size[2]/2]:p.kind==='cylinder'?[0,0,p.height/2]:[0,0,0];
+ const local=composePlacements(p.placement,{position:offset,rotation:[0,0,0,1]});
+ const shape=p.kind==='box'?{kind:'box' as const,size:[...p.size] as Vec3}:p.kind==='cylinder'?{kind:'cylinder' as const,radius:p.radius,height:p.height,segments:64}:{kind:'sphere' as const,radius:p.radius,segments:64};
+ const id=newId(),node={id,name,color,transform:transformOf(local),...shape} as SolidNode;
+ const report=(outcome:FreecadStepReport['outcome'],reason?:string,difference?:FreecadStepReport['difference'])=>reports.push({body:name,feature:body.object.label,type:body.object.type,outcome,...(reason?{reason}:{}),...(difference?{difference}:{})});
+ try{
+  const solid=hooks.lower({...fragment,nodes:{[id]:node},roots:[id],sketches:{}},id,false);
+  const compared=compareSolids(k,solid,stored),difference={volume:compared.volume,box:compared.box,mismatch:compared.mismatch};
+  if(!compared.same){report('stored',t`the ${p.kind} differs from the stored shape`,difference);return undefined;}
+  report('replayed',p.unbound.length?t`expressions kept as values: ${p.unbound.join('; ')}`:undefined,difference);
+  return {...node,transform:transformOf(composePlacements(body.placement,local))};
+ }catch(error){
+  if(isFatal(error))throw error;
+  report('stored',t`the kernel could not build the ${p.kind}: ${errorText(error)}`);return undefined;
+ }
 }
 
 /** Replays a PartDesign body's steps. Returns undefined when no step could be kept and the body is

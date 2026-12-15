@@ -59,7 +59,11 @@ export interface FreecadBody {
  readonly steps?:readonly FreecadStep[];
  /** The groups (App::Part, folders) it sits in, outermost first. */
  readonly groups:readonly string[];
+ /** A Part box, cylinder or sphere: its sizes and its own placement (inside its containers), to be
+  * rebuilt as a CrispCAD primitive where that matches the stored shape. */
+ readonly primitive?:FreecadPrimitive;
 }
+export type FreecadPrimitive=({readonly kind:'box';readonly size:Vec3}|{readonly kind:'cylinder';readonly radius:number;readonly height:number}|{readonly kind:'sphere';readonly radius:number})&{readonly placement:FreecadPlacement;/** FreeCAD expressions on its sizes (kept as values). */readonly unbound:readonly string[]};
 export interface FreecadLeftOut {readonly label:string;readonly type:string;readonly reason:string}
 export interface FreecadPlan {
  readonly bodies:readonly FreecadBody[];
@@ -233,6 +237,18 @@ function bodySteps(doc:FreecadDocument,body:FreecadObject,refs:ReadonlyMap<strin
  return steps;
 }
 
+/** A whole Part box, cylinder or sphere (no partial angles), or undefined. */
+function primitiveOf(object:FreecadObject):FreecadPrimitive|undefined{
+ const n=(name:string)=>numberValue(object.properties.get(name));
+ const placement=placementValue(object.properties.get('Placement'))??IDENTITY_PLACEMENT;
+ const unbound=[...expressions(object).values()];
+ const full=(name:string,value:number)=>{const v=n(name);return v===undefined||Math.abs(v-value)<1e-9;};
+ if(object.type==='Part::Box'){const l=n('Length'),w=n('Width'),h=n('Height');if(l&&w&&h&&l>0&&w>0&&h>0)return {kind:'box',size:[l,w,h],placement,unbound};}
+ if(object.type==='Part::Cylinder'&&full('Angle',360)){const r=n('Radius'),h=n('Height');if(r&&h&&r>0&&h>0)return {kind:'cylinder',radius:r,height:h,placement,unbound};}
+ if(object.type==='Part::Sphere'&&full('Angle1',-90)&&full('Angle2',90)&&full('Angle3',360)){const r=n('Radius');if(r&&r>0)return {kind:'sphere',radius:r,placement,unbound};}
+ return undefined;
+}
+
 /** Objects other objects build on (their links), by name. */
 function consumed(doc:FreecadDocument):Set<string>{
  const out=new Set<string>();
@@ -283,9 +299,10 @@ export function planFreecadImport(doc:FreecadDocument):FreecadPlan{
   for(const c of chain)if(c.type==='App::Part')placement=composePlacements(placement,placementValue(c.properties.get('Placement'))??IDENTITY_PLACEMENT);
   const view=doc.views.get(object.name);
   const steps=isBody?bodySteps(doc,object,refs,notes):undefined;
+  const primitive=primitiveOf(object);
   bodies.push({object,name:object.label,...(view?.color?{color:view.color}:{}),shape,placement,
    bodyPlacement:isBody?placementValue(object.properties.get('Placement'))??IDENTITY_PLACEMENT:IDENTITY_PLACEMENT,
-   hidden:shown===false,...(steps?{steps}:{}),groups:chain.map(c=>c.label)});
+   hidden:shown===false,...(steps?{steps}:{}),groups:chain.map(c=>c.label),...(primitive?{primitive}:{})});
  }
  if(noShape)notes.push(t`${noShape} objects without a shape (${[...noShapeTypes].slice(0,8).join(', ')}) are not imported.`);
  return {bodies,parameters:params,leftOut,construction,notes};

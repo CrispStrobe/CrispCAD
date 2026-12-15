@@ -39,9 +39,12 @@ const steps=(output:string)=>output.split('\n').filter(line=>line.startsWith('  
 const roots=(doc:CadDocument)=>doc.roots.map(id=>doc.nodes[id]);
 
 describe.each(VERSIONS)('FreeCAD %s',version=>{
- it('Part objects come in as exact bodies with their names, colours, places and FreeCAD\'s volumes',async()=>{
+ it('Part objects come in with their names, colours, places and FreeCAD\'s volumes, primitives as primitives',async()=>{
   const {session,doc,done}=await imported(version,'part-primitives'),json=expected(version,'part-primitives');
-  expect(roots(doc).map(n=>[n.name,n.kind])).toEqual([['Red block','exact-body'],['Green pin','exact-body'],['Blue ball','exact-body'],['Turned block','exact-body'],['Plate with hole','exact-body']]);
+  // Boxes, cylinders and spheres become editable primitives (they match FreeCAD's shapes); the cut is FreeCAD's shape.
+  expect(roots(doc).map(n=>[n.name,n.kind])).toEqual([['Red block','box'],['Green pin','cylinder'],['Blue ball','sphere'],['Turned block','box'],['Plate with hole','exact-body']]);
+  expect(roots(doc)[0]).toMatchObject({size:[20,10,5],transform:{position:[10,5,2.5]}});
+  expect(roots(doc)[3].transform.rotation[2]).toBeCloseTo(30,9);
   const bodies=measured(doc);
   for(const node of roots(doc)){
    const object=json.objects.find(o=>o.label===node.name)!;

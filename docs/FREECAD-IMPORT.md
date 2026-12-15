@@ -32,7 +32,8 @@ MIT + Apache-2.0). There are no new dependencies (inflate is fflate's, MIT, alre
 | FreeCAD | CrispCAD |
 | --- | --- |
 | `PartDesign::Body` | one body, its PartDesign steps replayed (below), else its stored result as an exact body |
-| Part objects (`Part::Box`, `Part::Cut`, `Part::Feature`, imported STEP …) that are shown, or hidden but not used by another object | an exact body per solid of the stored shape |
+| `Part::Box`, `Part::Cylinder`, `Part::Sphere` (whole, not partial) | a CrispCAD box, cylinder or sphere, kept when it matches the stored shape (as a replayed step), else as below |
+| other Part objects (`Part::Cut`, `Part::Feature`, imported STEP …) that are shown, or hidden but not used by another object | an exact body per solid of the stored shape |
 | `App::Part` | a group (assembly group), its placement applied to its members; nested parts nest |
 | hidden body (not used by another object) | imported suppressed |
 | Label | name |
