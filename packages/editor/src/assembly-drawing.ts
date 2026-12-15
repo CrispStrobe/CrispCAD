@@ -182,7 +182,9 @@ export function projectAssembly(geometry:GeometryResult){
  return {views,origin:min,bodyIds:bodies.map(body=>body.id),sourceKey:geometry.sourceKey};
 }
 
-export type AssemblyProjection=ReturnType<typeof projectAssembly>&{sections?:DrawnAssemblySection[]};
+export type AssemblyProjection=ReturnType<typeof projectAssembly>&{sections?:DrawnAssemblySection[];
+ /** Sheets with a bend table (document version 70): the flat pattern of each sheet-metal body. */
+ bends?:readonly import('@brickwright/cad-core').DrawingBendTable[]};
 /** The mesh edges and faces the projection reads (also used for bodies an exact drawing draws from their mesh). */
 export {topology as meshDrawingTopology};
 

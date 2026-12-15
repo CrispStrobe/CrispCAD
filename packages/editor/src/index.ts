@@ -1,4 +1,4 @@
-import {runLayFlatCommand,physicsMaterials,documentGeometryKey,deletionImpact,unknownDeletionImpact,isSurfaceOperation} from '@brickwright/cad-core';
+import {drawingBendTables,runLayFlatCommand,physicsMaterials,documentGeometryKey,deletionImpact,unknownDeletionImpact,isSurfaceOperation} from '@brickwright/cad-core';
 import {canAddRobotElectronics,addRobotElectronics} from './robot-electronics.js';
 import {mountSimulationPanel} from './simulation-panel.js';
 import {mountScrewRedesign} from './screw-redesign.js';
@@ -682,7 +682,10 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
         throw new Error(sheet.title+' · '+(error instanceof Error?error.message:String(error)));
       }
     }
-    return {...projection,sections};
+    // A bend table (document version 70): each sheet-metal body laid flat on the exact kernel.
+    const bends=sheets.some(sheet=>isAssemblyDrawingSource(sheet.source)&&sheet.bendTable)?await drawingBendTables(current,exactEdits):undefined;
+    if(!active())return undefined;
+    return {...projection,sections,...(bends?{bends}:{})};
   }
   const explodedGeometries=new WeakMap<GeometryResult,Map<string,GeometryResult>>();
   function explodedGeometry(geometry:GeometryResult,doc:CadDocument,view:string,factor:number):GeometryResult{

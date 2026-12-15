@@ -70,7 +70,7 @@ interface SheetForm {
  titleBlock:DrawingTitleBlock;
  section?:{axis:'u'|'v';position:FeatureScalar;jogs:DrawingSectionJog[]};
  assembly:boolean; featureId?:string;
- partsList:boolean; exact:boolean; auto:boolean; explode?:{view:string;factor:number};
+ partsList:boolean; bendTable:boolean; exact:boolean; auto:boolean; explode?:{view:string;factor:number};
  annotations:DrawingAnnotation[]; dimensionSets:DrawingDimensionSet[];
  edges:AssemblyEdgeDimension[]; curves:AssemblyCurveDimension[]; distances:AssemblyDistanceDimension[];
  rest:Pick<DrawingInputs,'datums'|'tolerances'>;
@@ -81,7 +81,7 @@ function formOf(sheet:DrawingSheet):SheetForm{
  return {title:sheet.title,scale:sheet.scale,hiddenLines:sheet.hiddenLines,zones:!!sheet.zones,titleBlock:{...sheet.titleBlock},
   ...(section?{section:{axis:section.axis,position:section.position,jogs:section.jog?[section.jog,...section.additionalJogs??[]]:[]}}:{}),
   assembly:isAssemblyDrawingSource(sheet.source),...(isAssemblyDrawingSource(sheet.source)?{}:{featureId:sheet.source.featureId}),
-  partsList:!!sheet.partsList,exact:!!sheet.exactEdges,auto:!!sheet.autoDimensions,...(sheet.explode?{explode:{...sheet.explode}}:{}),
+  partsList:!!sheet.partsList,bendTable:!!sheet.bendTable,exact:!!sheet.exactEdges,auto:!!sheet.autoDimensions,...(sheet.explode?{explode:{...sheet.explode}}:{}),
   annotations:structuredClone(sheet.annotations??[]),dimensionSets:structuredClone(sheet.dimensionSets??[]),
   edges:structuredClone(sheet.edgeDimensions??[]),curves:structuredClone(sheet.curveDimensions??[]),distances:structuredClone(sheet.distanceDimensions??[]),
   rest:structuredClone({datums:sheet.datums,tolerances:sheet.tolerances})};
@@ -102,7 +102,7 @@ function inputsOf(doc:CadDocument,form:SheetForm):DrawingInputs{
   if(!drawingAssemblyAvailable(doc))throw new Error(t('Add a solid body to draw the assembly.'));
   const exactChoice=form.exact?{exactEdges:true as const,...(form.auto?{autoDimensions:true as const}:{})}:{};
   if((datums?.length||tolerances?.length)&&!form.exact)throw new Error(t('Datums and tolerances attach to exact faces and edges. Turn on Exact edges (B-rep), or remove them.'));
-  return {...settings,source:{kind:'assembly'},...cuttingPlane,...(form.partsList?{partsList:true}:{}),...exactChoice,
+  return {...settings,source:{kind:'assembly'},...cuttingPlane,...(form.partsList?{partsList:true}:{}),...(form.bendTable?{bendTable:true as const}:{}),...exactChoice,
    ...(form.explode?{explode:{view:form.explode.view,factor:form.explode.factor}}:{}),
    ...(edges.length?{edgeDimensions:edges}:{}),...(curves.length?{curveDimensions:curves}:{}),...(distances.length?{distanceDimensions:distances}:{}),
    ...(datums?.length?{datums}:{}),...(tolerances?.length?{tolerances}:{})};
@@ -159,7 +159,7 @@ function describeSheet(doc:CadDocument,sheet:DrawingSheet):string[]{
   lines.push(`  ${t('Section A-A')}: ${s.axis==='u'?'x':'y'} ${scalarText(s.position)}${jogs.map(jog=>` · ${t('jog at')} ${scalarText(jog.at)} → ${scalarText(jog.position)}`).join('')}`);
  }
  if(assembly){
-  lines.push(`  ${t('Exact edges (B-rep)')} ${onOff(!!sheet.exactEdges)} · ${t('Automatic dimensions')} ${onOff(!!sheet.autoDimensions)} · ${t('Include parts list')} ${onOff(!!sheet.partsList)}`+
+  lines.push(`  ${t('Exact edges (B-rep)')} ${onOff(!!sheet.exactEdges)} · ${t('Automatic dimensions')} ${onOff(!!sheet.autoDimensions)} · ${t('Include parts list')} ${onOff(!!sheet.partsList)} · ${t('Bend table')} ${onOff(!!sheet.bendTable)}`+
    (sheet.explode?` · ${t('Exploded view')} ${doc.assembly?.views?.find(view=>view.id===sheet.explode!.view)?.name??sheet.explode.view}`:''));
   for(const [i,item] of assemblyDimensions(sheet).entries())lines.push(`  ${t`Dimension ${i+1}`} · ${item.text} ${t('at')} ${num(item.at[0])},${num(item.at[1])}  ${item.id}`);
   if(sheet.datums?.length||sheet.tolerances?.length)lines.push('  '+t`${sheet.datums?.length??0} datums, ${sheet.tolerances?.length??0} tolerances`);
@@ -242,6 +242,8 @@ function applyOptions(doc:CadDocument,form:SheetForm,tokens:readonly CommandToke
    form.featureId=sourceFrom(doc,next.value);canonical.push('source',quote(form.featureId));take(2);
   }else if(word==='parts-list'){
    assemblyOnly(word);form.partsList=flag(next,word);canonical.push(word,form.partsList?'on':'off');take(2);
+  }else if(word==='bend-table'){
+   assemblyOnly(word);form.bendTable=flag(next,word);canonical.push(word,form.bendTable?'on':'off');take(2);
   }else if(word==='exact'){
    assemblyOnly(word);const on=flag(next,word);
    if(on&&!form.exact&&created&&!autoGiven)form.auto=true;
@@ -260,7 +262,7 @@ function applyOptions(doc:CadDocument,form:SheetForm,tokens:readonly CommandToke
    if(!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/.test(value)||['constructor','prototype','__proto__'].includes(value))throw new Error(t('A sheet id has letters, digits, - and _ only.'));
    if(doc.drawings?.some(sheet=>sheet.id===value))throw new Error(t`A drawing sheet with id ${value} exists.`);
    canonical.push('id',value);take(2);
-  }else throw new Error(t`Unknown drawing option ${token.value}. Options: title, scale, hidden, zones, number, revision, drawn-by, section, source, parts-list, exact, auto-dimensions, explode.`);
+  }else throw new Error(t`Unknown drawing option ${token.value}. Options: title, scale, hidden, zones, number, revision, drawn-by, section, source, parts-list, bend-table, exact, auto-dimensions, explode.`);
  }
  if(form.auto&&!form.exact&&autoGiven)throw new Error(t('Automatic dimensions come from exact edges: add exact on.'));
  return canonical;
@@ -511,7 +513,7 @@ export function parseDrawingSheetCommand(session:CadSession,tail:string):Drawing
    const sketch=featureId?doc.sketches?.[drawingSourceFor(doc,featureId)!.sketchId]:undefined;
    // The dialog's defaults for a new sheet.
    form={title:(assembly?doc.title:sketch?.name??t('Drawing sheet')).trim().slice(0,80),scale:assembly?'1:2':'1:1',hiddenLines:true,zones:false,titleBlock:{},
-    assembly,...(featureId?{featureId}:{}),partsList:false,exact:false,auto:true,annotations:[],dimensionSets:[],edges:[],curves:[],distances:[],rest:{}};
+    assembly,...(featureId?{featureId}:{}),partsList:false,bendTable:false,exact:false,auto:true,annotations:[],dimensionSets:[],edges:[],curves:[],distances:[],rest:{}};
    if(!form.title)form.title=t('Drawing sheet');
    canonicalHead=`drawing new ${assembly?'assembly':quote(featureId!)}`;
   }else{

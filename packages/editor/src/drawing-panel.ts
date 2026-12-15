@@ -127,6 +127,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
    form.append(titleBlockForm);
    const partsList=element('input'),previewPage=element('select');
    partsList.type='checkbox';partsList.checked=saved?.partsList??false;
+   const bendTable=element('input');bendTable.type='checkbox';bendTable.checked=!!saved?.bendTable;
    // A saved sheet keeps its own choice (document version 48); a new one starts from this editor's.
    const exactInput=element('input');exactInput.type='checkbox';exactInput.checked=saved?!!saved.exactEdges:exactEdges;
    const autoInput=element('input');autoInput.type='checkbox';autoInput.checked=saved?!!saved.autoDimensions:true;
@@ -137,6 +138,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
     label('Automatic dimensions',autoInput);
     autoInput.title=t('Overall size, hole positions, hole callouts, diameters and radii from the exact B-rep, placed where they do not overlap.');
     label('Include parts list',partsList);
+    label('Bend table',bendTable);bendTable.title=t('A page with the bends of each sheet-metal body, and their order where it was checked. Loads the exact kernel.');
     explodeSelect.add(new Option(t('Assembled'),''));
     for(const view of session.state.document.assembly?.views??[])explodeSelect.add(new Option(view.name,view.id));
     explodeSelect.value=saved?.explode?.view??'';
@@ -319,7 +321,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
      const exactChoice=exactInput.checked?{exactEdges:true as const,...(autoInput.checked?{autoDimensions:true as const}:{})}:{};
      if((datums.length||tolerances.length)&&!exactInput.checked)throw new Error(t('Datums and tolerances attach to exact faces and edges. Turn on Exact edges (B-rep), or remove them.'));
      const gdt={...(datums.length?{datums}:{}),...(tolerances.length?{tolerances}:{})};
-     return {...settings,source:{kind:'assembly'},...cuttingPlane,...(partsList.checked?{partsList:true}:{}),...exactChoice,...(explodeSelect.value?{explode:{view:explodeSelect.value,factor:1}}:{}),
+     return {...settings,source:{kind:'assembly'},...cuttingPlane,...(partsList.checked?{partsList:true}:{}),...(bendTable.checked?{bendTable:true as const}:{}),...exactChoice,...(explodeSelect.value?{explode:{view:explodeSelect.value,factor:1}}:{}),
       ...(edgeDimensions.length?{edgeDimensions}:{}),...(curveDimensions.length?{curveDimensions}:{}),...(distanceDimensions.length?{distanceDimensions}:{}),...gdt};
     }
     const ref=drawingSourceFor(current,source.value);
@@ -430,7 +432,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
      if(assembly){
       const selection=Number(previewPage.value);
       previewPage.replaceChildren(new Option(t('Drawing views'),'0'),
-       ...pages.slice(1).map((_,index)=>new Option(t`Parts list ${index+1} of ${pages.length-1}`,String(index+1))));
+       ...pages.slice(1).map((page,index)=>new Option(page.sheetLabel??t`Parts list ${index+1} of ${pages.length-1}`,String(index+1))));
       previewPage.value=String(selection<pages.length?selection:0);
       previewPage.parentElement!.hidden=pages.length<2;
       previewPage.disabled=false;
@@ -513,7 +515,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
    position.oninput=()=>{centerAutomatically=false;render();};
    section.onchange=offset.onchange=render;
    secondPosition.oninput=jogAt.oninput=render;
-   title.oninput=scale.onchange=hidden.onchange=zones.onchange=partsList.onchange=explodeSelect.onchange=render;
+   title.oninput=scale.onchange=hidden.onchange=zones.onchange=partsList.onchange=bendTable.onchange=explodeSelect.onchange=render;
    const updateAuto=()=>{autoInput.disabled=!exactInput.checked;};updateAuto();
    exactInput.onchange=()=>{exactEdges=exactInput.checked;updateAuto();render();};
    autoInput.onchange=render;

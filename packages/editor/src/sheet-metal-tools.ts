@@ -119,7 +119,9 @@ export function sheetEdgeLabel(parts:BodyParts,sheet:Pick<SheetInfo,'regions'>,i
 /** What a flange tool has been told, kept when it changes between pulling the length and the angle. */
 export interface FlangeState {chosen:number[];side:'up'|'down';length?:FeatureScalar;angle:FeatureScalar;position:'inward'|'edge';radius?:FeatureScalar;kFactor?:SheetKFactor;
  /** Version 66: the edge left free at its start and end, and the reliefs beside the bend. */
- inset?:[FeatureScalar,FeatureScalar];relief?:ExactFeatureSettings['relief']}
+ inset?:[FeatureScalar,FeatureScalar];relief?:ExactFeatureSettings['relief'];
+ /** Version 70: the relief where its bend meets one already there. */
+ cornerRelief?:ExactFeatureSettings['cornerRelief']}
 const worldSides:readonly [string,readonly number[]][]=[['Top',[0,0,1]],['Bottom',[0,0,-1]],['Front',[0,-1,0]],['Back',[0,1,0]],['Right',[1,0,0]],['Left',[-1,0,0]]];
 /** A number with − and + as the tool's main value has, for the value the arrow does not pull. */
 function numberRow(label:string,unit:string,value:FeatureScalar,step:number,read:(text:string)=>FeatureScalar,change:(value:FeatureScalar)=>void,shown:()=>number){
@@ -140,7 +142,7 @@ export function flangeTool(options:Options&{readonly state?:FlangeState;readonly
  const partner=(edge:number)=>{const region=regionOf(edge),rim=rimOf(edge),other=sideOf(edge)==='up'?region.b:region.a;return usable.find(i=>{const faces=parts.edges[i].reference!.faces;return faces.includes(rim)&&faces.includes(other);})??edge;};
  const onSide=(edge:number,side:'up'|'down')=>sideOf(edge)===side?edge:partner(edge);
  let gone=0,changed=()=>{};
- const state:FlangeState=options.state??{chosen:[],side:'up',angle:edit?.angle??90,position:edit?.bendPosition??'inward',...(edit?.size!==undefined?{length:edit.size}:{}),...(edit?.radius!==undefined?{radius:edit.radius}:{}),...(edit?.kFactor!==undefined?{kFactor:edit.kFactor}:{}),...(edit?.inset?{inset:edit.inset}:{}),...(edit?.relief?{relief:edit.relief}:{})};
+ const state:FlangeState=options.state??{chosen:[],side:'up',angle:edit?.angle??90,position:edit?.bendPosition??'inward',...(edit?.size!==undefined?{length:edit.size}:{}),...(edit?.radius!==undefined?{radius:edit.radius}:{}),...(edit?.kFactor!==undefined?{kFactor:edit.kFactor}:{}),...(edit?.inset?{inset:edit.inset}:{}),...(edit?.relief?{relief:edit.relief}:{}),...(edit?.cornerRelief?{cornerRelief:edit.cornerRelief}:{})};
  if(!options.state){
   if(edit&&isEdgeReferences(edit.edges)){
    const index=new Map(usable.map(i=>[formatEdgeReference(parts.edges[i].reference!),i]));
@@ -185,12 +187,14 @@ export function flangeTool(options:Options&{readonly state?:FlangeState;readonly
  const partEnds=document.createElement('div');partEnds.className='tool-fields';
  for(const i of [0,1] as const)partEnds.append(textField(i?t('Free at the end (mm)'):t('Free at the start (mm)'),String(state.inset?.[i]??0),text=>{const value=readToolValue(text,doc,'mm',0,1e5),next:[FeatureScalar,FeatureScalar]=[state.inset?.[0]??0,state.inset?.[1]??0];next[i]=value;state.inset=next.every(v=>v===0)?undefined:next;changed();}).wrap);
  partEnds.append(choiceField(t('Relief beside the bend'),[['rectangular',t('Rectangular')],['round',t('Round')],['tear',t('Tear')]],state.relief?.kind??'rectangular',value=>{state.relief={...state.relief,kind:value as 'rectangular'|'round'|'tear'};changed();}).wrap);
+ const cornerSize=textField(t('Corner relief size (mm)'),String(state.cornerRelief?.size??''),text=>{const value=Number(text.trim().replace(',','.'));if(text.trim()&&!(value>=.05&&value<=1000))throw new Error(t('A corner relief is rectangular or tear, with a size from 0.05 to 1000 mm, measured from where the two bend lines meet.'));if(state.cornerRelief)state.cornerRelief={kind:state.cornerRelief.kind,...(text.trim()?{size:value}:{})};changed();},`${sheet.thickness} · ${t('from the sheet')}`);
+ partEnds.append(choiceField(t('Corner relief'),[['none',t('None')],['rectangular',t('Rectangular')],['tear',t('Tear')]],state.cornerRelief?.kind??'none',value=>{state.cornerRelief=value==='none'?undefined:{kind:value as 'rectangular'|'tear',...(state.cornerRelief?.size!==undefined?{size:state.cornerRelief.size}:{})};changed();}).wrap,cornerSize.wrap);
  bend.element.append(partEnds);
- const settings=(value:FeatureScalar,only?:number):ExactFeatureSettings=>{const {angle,side,size}=valueOf(value);return {operation:'flange',size,angle:pull==='angle'?Number(angle.toFixed(4)):state.angle,bendPosition:state.position,edges:{references:(only===undefined?edgesOn(side):[onSide(only,side)]).map(i=>parts.edges[i].reference!)},...settingsNow(),...(state.inset?{inset:state.inset,...(state.relief?{relief:state.relief}:{})}:{})};};
+ const settings=(value:FeatureScalar,only?:number):ExactFeatureSettings=>{const {angle,side,size}=valueOf(value);return {operation:'flange',size,angle:pull==='angle'?Number(angle.toFixed(4)):state.angle,bendPosition:state.position,edges:{references:(only===undefined?edgesOn(side):[onSide(only,side)]).map(i=>parts.edges[i].reference!)},...settingsNow(),...(state.inset?{inset:state.inset,...(state.relief?{relief:state.relief}:{})}:{}),...(state.cornerRelief?{cornerRelief:state.cornerRelief}:{})};};
  return {title:t('Flange'),hint:t('Bend a flange up from an edge of the sheet'),icon:'Flange',parts,accepts:'edges',
   value:pull==='angle'?{label:t('Angle'),unit:'°',min:-179,max:179,initial:state.angle}:{label:t('Length'),unit:'mm',min:.1,max:10_000,initial:state.length??initialLength},
   fields,more:bend.element,connect(next){changed=()=>{settingsNow();next();};},
-  chosen:()=>({edges:edgesOn(state.side),faces:[]}),state:()=>JSON.stringify([edgesOn(state.side),pull==='angle'?state.length:state.angle,state.side,state.position,settingsNow(),state.inset,state.relief]),
+  chosen:()=>({edges:edgesOn(state.side),faces:[]}),state:()=>JSON.stringify([edgesOn(state.side),pull==='angle'?state.length:state.angle,state.side,state.position,settingsNow(),state.inset,state.relief,state.cornerRelief]),
   summary:()=>`${describeChoice({parts,edges:edgesOn(state.side),faces:[]})} · ${state.position==='inward'?t('outside size stays'):t('the part grows')}`,
   missing:()=>state.chosen.length?undefined:gone?t('The edges of this feature no longer exist. Tap the edges again.'):t('Tap the edges of the sheet that get a flange.'),
   tap({edge}){

@@ -37,6 +37,8 @@ export type DrawingLayout = {
  /** Elliptical arcs (circles seen at an angle, oblique cuts of cylinders), exact drawings only. */
  ellipses?:DrawingEllipse[];
  anchors:DrawingAnchorPoint[]; annotationIssues:string[]; factor:number;
+ /** A page after the views: what the dialog calls it ("Bend table 1 of 2"); the parts list goes without. */
+ sheetLabel?:string;
  /** Dimensions drawn on an edge that may be another one than was chosen (shapeChanged): shown, with a warning. */
  annotationWarnings?:string[];
  /** For items that name their faces as documents before version 59 did: what confirming them stores. */

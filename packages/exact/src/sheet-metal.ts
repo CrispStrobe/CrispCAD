@@ -17,6 +17,7 @@ import type {BendReport,CadDocument,EvaluatedSheetMetal,ExactFaceChoice,FlatPatt
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactFaceInfo,ExactKernel,ExactSolid,ExactTopology} from '@crispcad/exact-kernel';
 import {nameExtruded,sketchSource} from './face-names.js';
+import {checkBendOrder} from './bend-order.js';
 import {facewiseMesh} from './face-mesh.js';
 
 type V3=readonly number[];
@@ -337,6 +338,57 @@ function addHem(k:ExactKernel,doc:CadDocument,given:ExactSolid,feature:string,se
  const {steps,reach}=hemSteps(settings,needPart(given).thickness);
  return addSection(k,doc,given,feature,settings,edge,number,{steps,reach,kind:'hem'});
 }
+/**
+ * Reliefs at the corners where a bend of `feature` meets another bend on the same flat part, measured from the point where the
+ * lines the two bends start along meet: in the flat a square `size` along both lines on the flat part, and each bend over its
+ * whole width for `size` along its line (tear: 0.1 mm). On the bent part the bends are cut as exact ring sectors, square to the
+ * sheet. Only so does the kernel still lay the part flat: a cut that leaves a bend's round face L-shaped, or a circle wrapped
+ * onto the bend (a round relief), it cannot unfold. Round corner reliefs are refused for that reason.
+ */
+function cornerReliefs(k:ExactKernel,doc:CadDocument,given:ExactSolid,feature:string,relief:{kind:'rectangular'|'round'|'tear';size:number}):ExactSolid{
+ if(relief.kind==='round')invalid(t('A corner relief is rectangular or tear: a round one would have to be wrapped onto the bends, and the exact kernel cannot cut that so that the part still lays flat.'));
+ const part=needPart(given),{thickness:t0}=part,ours=part.bends.filter(b=>b.feature===feature),size=relief.kind==='tear'?TEAR_WIDTH/2:relief.size<0?t0:relief.size;
+ let solid=given,cuts=0;const seen=new Set<string>(),e=Math.min(.01,t0/50);
+ for(const a of ours)for(const b of part.bends){
+  if(a===b||a.from!==b.from)continue;
+  const key=[part.bends.indexOf(a),part.bends.indexOf(b)].sort().join();if(seen.has(key))continue;seen.add(key);
+  if(Math.abs(dot(a.along,b.along))>1-1e-6)continue;
+  const {frame}=part.regions[a.from],start=(bend:SheetBend)=>add(bend.axis,bend.start,bend.radius);
+  // Where the two start lines meet, in the flat part's plane (on the side the bends start from).
+  const pa=inFrame(frame,start(a)),pb=inFrame(frame,start(b)),da:V2=[dot(a.along,frame.u),dot(a.along,frame.v)],db:V2=[dot(b.along,frame.u),dot(b.along,frame.v)];
+  const det=da[0]*db[1]-da[1]*db[0];if(Math.abs(det)<1e-9)continue;
+  const s=((pb[0]-pa[0])*db[1]-(pb[1]-pa[1])*db[0])/det,c:V2=[pa[0]+da[0]*s,pa[1]+da[1]*s];
+  const along=(bend:SheetBend)=>dot(sub(placed(frame,c[0],c[1]),bend.axis),bend.along);
+  // A later flange may have cut an earlier one back at the corner by up to (radius + thickness)·tan(angle / 2).
+  const atEnd=(bend:SheetBend)=>Math.min(Math.abs(along(bend)-bend.strip.from),Math.abs(along(bend)-bend.strip.to))<=size+2*(Math.max(a.radius,b.radius)+t0)+1e-6;
+if(!atEnd(a)||!atEnd(b))continue;
+  const tools:ExactSolid[]=[];
+  // On the flat part: the square's quarter on the side away from both bends (towards −out of each).
+  const away=(bend:SheetBend):V2=>{const o:V2=[dot(bend.out,frame.u),dot(bend.out,frame.v)];return [-o[0],-o[1]];};
+  const ua=away(b),ub=away(a);// along a's line towards the plate side of b, and along b's line towards the plate side of a
+  const ca:V2=[da[0]*(dot(ua,da)>=0?1:-1),da[1]*(dot(ua,da)>=0?1:-1)],cb:V2=[db[0]*(dot(ub,db)>=0?1:-1),db[1]*(dot(ub,db)>=0?1:-1)];
+  // Exactly the square's quarter on the flat part: anything beyond its lines would cut into a bend across it.
+  const o0:V2=c,w=size;
+  const quad=[o0,[o0[0]+ca[0]*w,o0[1]+ca[1]*w],[o0[0]+(ca[0]+cb[0])*w,o0[1]+(ca[1]+cb[1])*w],[o0[0]+cb[0]*w,o0[1]+cb[1]*w]] as V2[];
+  const facing=dot(cross(frame.u,frame.v),frame.n)>0,height=t0+2*e;
+  tools.push(putOn(k,k.translate(k.extrude(k.profile.polygon([quad.map(p=>[p[0],p[1]] as [number,number])]),height),[0,0,facing?-t0-e:-e]),frame,frame.origin));
+  // In each bend: from where it starts over `size` of its width in the flat, along its line `size` either side of the corner.
+  for(const [bend,inward] of [[a,ca],[b,cb]] as const){
+   // Its material lies on the side of the corner the other bend's flat part is on; the ring takes `size` of it, the whole width.
+   const sweep=bend.angle,y=times(bend.start,-1),x=bend.out,z=cross(x,y),at=along(bend);
+   const sign=Math.sign(inward[0]*dot(bend.along,frame.u)+inward[1]*dot(bend.along,frame.v))||1,from=at,to=at+sign*size;
+   // It starts a little before the bend, inside the square's quarter on the flat part, so that it shares no face with the part.
+   const lead=Math.min(.5,sweep/10),ring=k.extrude(hemOutline(k,hemChain([{arc:sweep+lead,r:bend.radius-e}],t0+2*e),t0+2*e),size);
+   const corner=add(add(bend.axis,bend.start,bend.radius-e),bend.along,dot(z,bend.along)>0?Math.min(from,to):Math.max(from,to));
+   tools.push(k.rotate(putOn(k,ring,{u:x,v:y},corner),[bend.along[0],bend.along[1],bend.along[2]],-lead*(dot(cross(bend.start,bend.out),bend.along)>0?1:-1),[bend.axis[0],bend.axis[1],bend.axis[2]]));
+  }
+  const before=k.volume(solid),cut=k.subtract(solid,...tools);
+  if(k.solidCount(cut)!==1)invalid(t('This corner relief would cut the sheet apart. Make it smaller.'));
+  if(before-k.volume(cut)>1e-9){solid=keepSheetPart(given,cut);cuts++;}
+ }
+ if(!cuts)invalid(t('There is no corner here where this flange meets another: a corner relief needs two bends whose lines meet at their ends.'));
+ return solid;
+}
 /** A tear relief: a slit about as wide as a laser cut, no deeper than the bend. The kernel cannot lay narrower ones flat (0.05 mm fails). */
 const TEAR_WIDTH=.1;
 /** Where the section goes: a hem along the whole edge, or a flange over part of it (`inset` from its two ends), with reliefs. */
@@ -556,7 +608,8 @@ export function applySheetMetal(k:ExactKernel,doc:CadDocument,source:ExactSolid,
  const part=needPart(source);
  if(settings.operation==='flange'){
   const topology=k.topology(source),edges=resolve.edges().map(i=>bendEdge(part,topology,i));
-  return edges.reduce((solid,edge,i)=>addFlange(k,doc,solid,feature,settings,edge,i),source);
+  const built=edges.reduce((solid,edge,i)=>addFlange(k,doc,solid,feature,settings,edge,i),source);
+  return settings.cornerRelief?cornerReliefs(k,doc,built,feature,settings.cornerRelief):built;
  }
  if(settings.operation==='hem'){
   const topology=k.topology(source),edges=resolve.edges().map(i=>bendEdge(part,topology,i));
@@ -604,7 +657,7 @@ export function flatPatternOf(k:ExactKernel,doc:CadDocument,id:string,solid:Exac
  const part=parts.get(solid),topology=k.topology(solid),name=doc.nodes[id].name;
  const told=part?{regions:part.regions.map(({feature,a,b,frame})=>({feature,a,b,...frame})),defaults:{radius:part.radius,kFactor:part.kFactor}}:{};
  if(request.partsOnly)return {id,name,thickness:part?.thickness??0,size:[0,0],area:0,outline:[],bends:[],overlaps:[],...told};
- const overlaps=part?findOverlaps(doc,flatPieces(k,solid,part)):[];
+ const pieces=part?flatPieces(k,solid,part):[],overlaps=part?findOverlaps(doc,pieces):[];
  // Seen from the side the plate's first face looks to.
  const base=part&&topology.faces.filter(f=>f.name===part.regions[0].b&&f.surface==='plane').sort((a,b)=>b.area-a.area)[0];
  const flat=k.sheetMetal.flatPattern(solid,{...(base?{fixedFace:base.index}:{}),...(part?{}:{kFactor:request.kFactor??DEFAULT_K_FACTOR})}),folded=k.sheetMetal.bends(solid);
@@ -613,15 +666,24 @@ export function flatPatternOf(k:ExactKernel,doc:CadDocument,id:string,solid:Exac
   const areas=(list:readonly ExactFaceInfo[])=>{const sum=new Map<string,number>();for(const f of list)if(f.name&&f.surface==='plane')sum.set(f.name,(sum.get(f.name)??0)+f.area);return sum;},bent=areas(topology.faces),laidDown=areas(k.topology(flat.solid).faces);
   for(const region of part.regions)for(const side of [region.a,region.b]){const area=bent.get(side);if(area!==undefined&&!near(area,laidDown.get(side)??0,area))throw new ExactKernelError('kernel-failure',t`The flat pattern is not complete: ${doc.nodes[region.feature]?.name??region.feature} has ${shown(area)} mm² on the bent part and ${shown(laidDown.get(side)??0)} mm² in the flat.`);}
  }
+ const owners:(SheetBend|undefined)[]=[];
  const bends=flat.bends.map((bend,i):FlatPatternBend=>{
   const axis=folded.length===flat.bends.length?folded[i]?.axis:undefined,own=axis&&part?.bends.find(b=>near(b.radius,bend.radius,1)&&Math.abs(dot(unit(axis.direction),b.along))>1-1e-7&&length(cross(sub(axis.origin,b.axis),b.along))<1e-4);
+  owners.push(own||undefined);
   return {...(own?{feature:own.feature,name:doc.nodes[own.feature]?.name??own.feature}:{}),angle:bend.angle,radius:bend.radius,kFactor:bend.kFactor,kSource:own?own.din?'din6935':'feature':request.kFactor==='din6935'?'din6935':'assumed',
    allowance:bend.allowance,length:bend.length,direction:bend.direction,line:[[bend.line[0][0],bend.line[0][1]],[bend.line[1][0],bend.line[1][1]]],
    ...(own?{marks:topology.edges.filter(e=>e.faces.some(f=>topology.faces[f].name===own.inner||topology.faces[f].name===own.outer)).map(e=>e.points.flat())}:{})};
  });
  const laidFlat=k.topology(flat.solid),bottom=laidFlat.faces.map(f=>f.surface==='plane'&&f.normal[2]<-1+1e-9);
  const outline=laidFlat.edges.filter(e=>e.faces.filter(f=>bottom[f]).length===1).map(e=>e.points.flatMap(p=>[p[0],p[1]]));
- return {id,name,thickness:flat.thickness,size:[flat.size[0],flat.size[1]],area:k.profile.area(flat.outline),outline,bends,overlaps,...told,
+ // The bend order, checked from the flat on (bend-order.ts); every bend of ours must be in the table to be named.
+ let order:FlatPatternReport['order'];
+ if(request.order&&part&&part.bends.length&&part.bends.every(b=>owners.includes(b))){
+  const found=checkBendOrder(part.regions.map((region,i)=>({frame:region.frame,flat:region.flat,triangles:pieces[i]?.triangles??[]})),part.bends,part.thickness);
+  const index=(b:number)=>owners.indexOf(part.bends[b]),by=(region:number)=>doc.nodes[part.regions[region].feature]?.name??part.regions[region].feature;
+  order={...(found.steps?{steps:found.steps.map(index)}:{}),blocked:found.blocked.map(({bend,region})=>({bend:index(bend),by:by(region)}))};
+ }
+ return {id,name,thickness:flat.thickness,size:[flat.size[0],flat.size[1]],area:k.profile.area(flat.outline),outline,bends,overlaps,...told,...(order?{order}:{}),
   ...(request.dxf&&!overlaps.length?{dxf:k.sheetMetal.flatPatternDxf(flat,{bendLines:!!request.bendLines})}:{})};
 }
 /** The features of a body below and including `id`, first to last, along its sheet. */

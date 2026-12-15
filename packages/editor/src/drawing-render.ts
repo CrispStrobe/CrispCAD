@@ -4,7 +4,7 @@
 // The MCP tool `cad_drawing` and the CLI verb `drawing` use it; the editor's dialog runs the same
 // layout and writers. Plain functions: no DOM, so it runs in Node.
 import {dimensionWarningNote,drawingScales,explodeOffsets,explodedExactDrawing,isAssemblyDrawingSource,t} from '@brickwright/cad-core';
-import type {CadDocument,DrawingInputs,DrawingScale,ExactDrawingData,ExactSectionData} from '@brickwright/cad-core';
+import type {DrawingBendTable,CadDocument,DrawingInputs,DrawingScale,ExactDrawingData,ExactSectionData} from '@brickwright/cad-core';
 import type {AssemblyCut,AssemblySection,GeometryResult} from '@brickwright/cad-geometry';
 import {assemblyCutJogs} from '@brickwright/cad-geometry';
 import {projectAssembly,resolveAssemblyCut} from './assembly-drawing.js';
@@ -64,6 +64,8 @@ export interface DrawingRenderInput {
  exact?:ExactDrawingData;
  /** The mesh slice of the sheet's section, and the exact cut faces for exact sheets. */
  section?:AssemblySection&{exact?:ExactSectionData};
+ /** Sheets with a bend table: the flat pattern of each sheet-metal body (drawingBendTables). */
+ bends?:readonly DrawingBendTable[];
 }
 export interface DrawingRender {
  pages:DrawingLayout[];
@@ -108,6 +110,7 @@ export function renderDrawingSheet(doc:CadDocument,sheet:DrawingInputs,input:Dra
   projection=sheet.exactEdges&&exact?exactProjectionOf(geometry,exact):projectAssembly(geometry);
   if(sheet.exactEdges&&!input.exact)throw new Error(t('Exact edges are unavailable: the exact kernel did not run.'));
   if(input.section)projection={...projection,sections:[input.section]};
+  if(input.bends)projection={...projection,bends:input.bends};
  }
  const scales=options.fit&&assembly?[...drawingScales].reverse():[sheet.scale];
  let failure:unknown;

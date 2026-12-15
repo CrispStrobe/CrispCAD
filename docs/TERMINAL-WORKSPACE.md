@@ -290,6 +290,12 @@ sheetmetal flat --dxf                              # for cutting: the contour on
   one no longer fits. `--thickness` on the sheet changes its drawn plate. After a change of parameters: `recompute exact`.
 - **Hems** (document version 67) keep the outside size: single and double take the length and `--gap`, rolled and teardrop the inside
   radius and `--angle`; a teardrop's `--gap` is how far its end stays above the sheet. `sheetmetal edit "Hem" --kind rolled --radius 3`.
+- **Corner reliefs** (document version 70): `--corner-relief rectangular|tear [--corner-size <mm>]` on a flange cuts a relief where its
+  bend meets one already there, measured from the point where their bend lines meet (a square of that size on the plate and the bends'
+  whole width over that length). Round corner reliefs are refused: the kernel could not lay them flat.
+- **Bend order.** `sheetmetal flat` names an order only when it was checked: each bend swung from the flat without the part running into
+  itself or an earlier flange ("Bend order, checked: 1, 3, 2"). Otherwise it says which bend runs into which part. The press brake's tools
+  are not checked. On an assembly drawing sheet `drawing set "Sheet" bend-table on` adds the bend table with the steps.
 - **Over part of an edge** (document version 68): `--inset <start>,<end>` leaves the edge free at its ends. With the outside size kept the
   sheet is cut back in a notch under the flange, with reliefs beside the bend (`--relief rectangular|round|tear`, `--relief-width`,
   `--relief-depth`, both the thickness by default). The inset is also the gap that flanges on both sides of a corner wider than 90° (a

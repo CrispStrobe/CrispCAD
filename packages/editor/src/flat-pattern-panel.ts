@@ -2,7 +2,7 @@
 // The flat pattern beside the model: contour and bend lines, the bend table, what overlaps. It follows the
 // model; a bend chosen in the drawing or the table is marked on the bent part, and one chosen there is marked here.
 // For cutting it writes the DXF: the contour only, or with the bend lines on layers of their own.
-import {parseSheetCommand,runSheetCommand,sheetFeatures,t} from '@brickwright/cad-core';
+import {bendOrderLines,parseSheetCommand,runSheetCommand,sheetFeatures,t} from '@brickwright/cad-core';
 import type {CadSession,ExactCommandFile,ExactCommandHost,FlatPatternReport,ManufacturingMark} from '@brickwright/cad-core';
 
 export interface FlatPatternPanelOptions {
@@ -29,14 +29,15 @@ export function mountFlatPatternPanel(parent:HTMLElement,options:FlatPatternPane
  const state=el('p','hint'),problem=el('p','flat-pattern-problem');state.setAttribute('role','status');problem.setAttribute('role','alert');
  const table=el('table'),body=el('tbody'),cutting=el('div','flat-pattern-cutting'),cut=el('button','primary',t('For cutting (DXF)')),lines=el('button','',t('DXF with bend lines'));cut.type=lines.type='button';
  cut.title=t('The contour only');lines.title=t('Bend lines on the layers BEND_UP and BEND_DOWN. Do not cut along those.');cutting.append(cut,lines);
- const header=el('tr');for(const name of [t('Bend'),t('Angle'),t('Radius'),t('K'),t('Allowance')])header.append(el('th','',name));const thead=el('thead');thead.append(header);table.append(thead,body);
+ const header=el('tr'),stepHead=el('th','',t('Step'));stepHead.title=t('Checked: each bend from the flat without the part running into itself');for(const name of [t('Bend'),t('Angle'),t('Radius'),t('K'),t('Allowance')])header.append(el('th','',name));header.append(stepHead);
+ const orderNote=el('p','flat-pattern-order');const thead=el('thead');thead.append(header);table.append(thead,body);
  // For cutting stays in view at the bottom of the panel, also when the table is long.
  // An imported part carries no K-factor (STEP has none): it is asked for here, and used for the flat and the DXF.
  const kRow=el('label','flat-pattern-k'),kName=el('span','',t('K-factor of the imported bends (STEP does not carry it)')),kInput=el('input');kInput.type='text';kInput.inputMode='decimal';kInput.placeholder='0.44';kRow.append(kName,kInput);kRow.hidden=true;
  let kFactor:number|'din6935'|undefined;
  kInput.onchange=()=>{const text=kInput.value.trim().replace(',','.');const value=/^din\s*6935$/i.test(text)?'din6935' as const:text?Number(text):undefined;
   if(value!==undefined&&value!=='din6935'&&!(value>=0&&value<=1)){kInput.setAttribute('aria-invalid','true');return;}kInput.removeAttribute('aria-invalid');kFactor=value;key=undefined;void read();};
- panel.append(head,drawing,state,problem,kRow,table,cutting);parent.append(panel);
+ panel.append(head,drawing,state,problem,kRow,table,orderNote,cutting);parent.append(panel);
  let root:string|undefined,report:FlatPatternReport|undefined,chosen:number|undefined,ticket=0,reading:AbortController|undefined,key:unknown;
  const bendsAt=(index:number)=>[...panel.querySelectorAll<Element>(`[data-bend="${index}"]`)];
  function choose(index:number|undefined,inView=true){
@@ -63,12 +64,13 @@ export function mountFlatPatternPanel(parent:HTMLElement,options:FlatPatternPane
    const row=el('tr');row.dataset.bend=String(i);const name=el('td'),pick=el('button','',`${bend.name??t`Bend ${i+1}`} ${bend.direction==='up'?'↑':'↓'}`);pick.type='button';pick.title=bend.direction==='up'?t('Bend up'):t('Bend down');
    pick.onclick=()=>choose(chosen===i?undefined:i);pick.ondblclick=()=>{if(bend.feature)options.change(bend.feature);};name.append(pick);
    const k=el('td','',shown(bend.kFactor,3));k.title=bend.kSource==='din6935'?t('DIN 6935'):bend.kSource==='assumed'?t('assumed, the body carries none'):'';if(bend.kSource==='assumed')k.textContent+=' *';
-   row.append(name,el('td','',`${shown(bend.angle)}°`),el('td','',shown(bend.radius)),k,el('td','',shown(bend.allowance,3)));return row;
+   const step=flat.order?.steps?.indexOf(i)??-1,stepCell=el('td','',step>=0?String(step+1):'');stepCell.hidden=!flat.order?.steps;
+   row.append(name,el('td','',`${shown(bend.angle)}°`),el('td','',shown(bend.radius)),k,el('td','',shown(bend.allowance,3)),stepCell);return row;
   }));
   size.textContent=t`${shown(w,3)} × ${shown(h,3)} mm, ${shown(flat.thickness)} mm thick`;
   const clashes=new Set(flat.overlaps.flatMap(o=>o.features));flat.bends.forEach((bend,i)=>{for(const item of bendsAt(i))item.toggleAttribute('data-clash',clashes.has(bend.feature));});
   problem.textContent=flat.overlaps.map(({names})=>overlapText(names)).join(' ');problem.hidden=!problem.textContent;
-  table.hidden=!flat.bends.length;kRow.hidden=!flat.bends.some(bend=>bend.kSource==="assumed")&&kFactor===undefined;cut.disabled=lines.disabled=flat.overlaps.length>0;
+  table.hidden=!flat.bends.length;stepHead.hidden=!flat.order?.steps;orderNote.textContent=bendOrderLines(flat).map(line=>line.trim()).join(' ');orderNote.hidden=!orderNote.textContent;orderNote.toggleAttribute('data-blocked',!!flat.order&&!flat.order.steps);kRow.hidden=!flat.bends.some(bend=>bend.kSource==="assumed")&&kFactor===undefined;cut.disabled=lines.disabled=flat.overlaps.length>0;
  }
  const target=()=>{const {document:doc,selection}=session.state,picked=selection.filter(id=>doc.roots.includes(id)&&sheetFeatures(doc,id).length),sheets=doc.roots.filter(id=>sheetFeatures(doc,id).length);return picked[0]??(root&&sheets.includes(root)?root:sheets[0]);};
  async function read(){
@@ -78,7 +80,7 @@ export function mountFlatPatternPanel(parent:HTMLElement,options:FlatPatternPane
   if(!id){report=undefined;drawing.replaceChildren();body.replaceChildren();size.textContent='';problem.hidden=true;state.textContent=t('There is no sheet metal in this model.');cut.disabled=lines.disabled=true;choose(undefined);return;}
   state.textContent=t('Unfolding…');panel.dataset.state='reading';const controller=reading=new AbortController();
   try{
-   const result=await options.exact().run({operation:'flat-pattern',document:session.state.document,bodies:[id],flat:kFactor===undefined?{}:{kFactor}},controller.signal);
+   const result=await options.exact().run({operation:'flat-pattern',document:session.state.document,bodies:[id],flat:{order:true,...(kFactor===undefined?{}:{kFactor})}},controller.signal);
    if(mine!==ticket)return;if(result.operation!=='flat-pattern')throw new Error(t('The exact kernel returned an unexpected result.'));
    const before=chosen===undefined?undefined:report?.bends[chosen]?.feature;report=result.bodies[0];draw(report);state.textContent='';panel.dataset.state='ready';
    const again=before===undefined?-1:report.bends.findIndex(bend=>bend.feature===before);choose(again<0?undefined:again);

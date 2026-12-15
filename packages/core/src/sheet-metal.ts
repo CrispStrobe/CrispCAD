@@ -33,6 +33,12 @@ export const HEM_DOCUMENT_VERSION=67;
 /** Flanges over part of an edge, with reliefs (P12c). */
 export const PARTIAL_FLANGE_DOCUMENT_VERSION=68;
 export const RELIEF_KINDS=['rectangular','round','tear'] as const;
+/** Corner reliefs and the bend table on drawing sheets (P12c). */
+export const CORNER_RELIEF_DOCUMENT_VERSION=70;
+/** A relief where this flange's bend line meets another's on the same flat part, measured from where the two lines meet: in the
+ * flat a square `size` (default the thickness) along both lines, and each bend over its whole width for `size` along its line;
+ * tear: 0.1 mm. Round ones are refused: wrapped onto a bend, the kernel cannot lay them flat. */
+export interface CornerRelief {kind:ReliefKind;size?:number}
 export type ReliefKind=typeof RELIEF_KINDS[number];
 /** A relief at an end of a flange over part of an edge: a slot `width` wide beside the bend, `depth` past where the bend starts
  * (a tear: the narrowest cut, no deeper than the bend). */
@@ -84,8 +90,10 @@ export interface SheetMetalSettings {
  inset?:[FeatureScalar,FeatureScalar];
  /** Flange over part of an edge whose outside size stays: the slots beside the bend. Default rectangular, thickness wide and deep. */
  relief?:FlangeRelief;
+ /** Flange (version 70): reliefs at the corners where its bends meet bends already there. */
+ cornerRelief?:CornerRelief;
 }
-export const SHEET_METAL_SETTING_KEYS=['bendPosition','radius','kFactor','on','line','moves','at','height','loops','hem','gap','inset','relief'] as const;
+export const SHEET_METAL_SETTING_KEYS=['bendPosition','radius','kFactor','on','line','moves','at','height','loops','hem','gap','inset','relief','cornerRelief'] as const;
 
 export interface EvaluatedSheetMetal {
  readonly operation:SheetMetalOperation;readonly size:number;
@@ -97,12 +105,15 @@ export interface EvaluatedSheetMetal {
  readonly loops?:readonly ({kind:'circle';center:[number,number];radius:number}|{kind:'outline';points:[number,number][];bulges?:number[]})[];
  readonly hem?:HemKind;readonly gap?:number;
  readonly inset?:readonly [number,number];readonly relief?:{readonly kind:ReliefKind;readonly width:number;readonly depth:number};
+ readonly cornerRelief?:{readonly kind:ReliefKind;readonly size:number};
 }
 /** The settings each operation takes besides `operation` and `size`. */
-const TAKES:Readonly<Record<SheetMetalOperation,readonly string[]>>={sheet:['kFactor'],flange:['edges','angle','bendPosition','radius','kFactor','inset','relief'],bend:['on','line','moves','radius','kFactor'],cutout:['on','at','angle','height','loops'],hem:['edges','hem','gap','angle','kFactor']};
+const TAKES:Readonly<Record<SheetMetalOperation,readonly string[]>>={sheet:['kFactor'],flange:['edges','angle','bendPosition','radius','kFactor','inset','relief','cornerRelief'],bend:['on','line','moves','radius','kFactor'],cutout:['on','at','angle','height','loops'],hem:['edges','hem','gap','angle','kFactor']};
 const OTHERS=['edges','openFaces','direction','corners','distance2','angle','measuredOn','faces','neutral',...SHEET_METAL_SETTING_KEYS] as const;
 /** Whether settings hold what only document version 61 can. */
 export const needsSheetMetalVersion=(feature:object&{operation?:unknown}):boolean=>isSheetMetalOperation(feature.operation)||SHEET_METAL_SETTING_KEYS.some(key=>(feature as Record<string,unknown>)[key]!==undefined);
+/** Whether settings hold what only document version 70 can: a corner relief. */
+export const needsCornerReliefVersion=(feature:object):boolean=>(feature as Record<string,unknown>).cornerRelief!==undefined;
 /** Whether settings hold what only document version 68 can: a flange over part of an edge, or a relief. */
 export const needsPartialFlangeVersion=(feature:object):boolean=>(['inset','relief'] as const).some(key=>(feature as Record<string,unknown>)[key]!==undefined);
 /** Whether settings hold what only document version 67 can: a hem, or a fold of more than 179° given as a number. */
@@ -161,7 +172,7 @@ export function evaluateSheetMetal(node:ExactFeature,doc:Pick<CadDocument,'param
   const edges=checkEdgeReferences(node.edges);
   if(edges.references.length>MAX_FLANGE_EDGES)throw new Error(t`Choose at most ${MAX_FLANGE_EDGES} edges for one flange feature.`);
   if(node.bendPosition!=='inward'&&node.bendPosition!=='edge')throw new Error(t('Say where a flange bends: inward (the outside size stays) or edge (the bend starts at the edge and the part grows).'));
-  let partial:Pick<EvaluatedSheetMetal,'inset'|'relief'>={};
+  let partial:Pick<EvaluatedSheetMetal,'inset'|'relief'|'cornerRelief'>={};
   if(node.inset!==undefined){
    const inset=numbersOf(node.inset,2,doc,()=>t('Give the inset of a flange as two lengths: at the start and at the end of its edge.')) as [number,number];
    if(!inset.every(v=>v>=0&&v<=1e5))throw new Error(t('The inset of a flange is 0 mm or more at each end.'));
@@ -173,6 +184,13 @@ export function evaluateSheetMetal(node:ExactFeature,doc:Pick<CadDocument,'param
     throw new Error(t('A relief is rectangular, round or tear, with a width of at least 0.01 mm and a depth of 0 mm or more.'));
    if(!partial.inset)throw new Error(t('Reliefs go with a flange over part of an edge: give it an inset.'));
    partial={...partial,relief:{kind:r.kind as ReliefKind,width:(r.width as number|undefined)??-1,depth:(r.depth as number|undefined)??-1}};
+  }
+  if(node.cornerRelief!==undefined){
+   const c=node.cornerRelief as unknown;
+   if(record(c)&&c.kind==='round')throw new Error(t('A corner relief is rectangular or tear: a round one would have to be wrapped onto the bends, and the exact kernel cannot cut that so that the part still lays flat.'));
+   if(!record(c)||!RELIEF_KINDS.includes(c.kind as ReliefKind)||Object.keys(c).some(key=>key!=='kind'&&key!=='size')||c.size!==undefined&&!(finite(c.size)&&c.size>=.05&&c.size<=1000))
+    throw new Error(t('A corner relief is rectangular or tear, with a size from 0.05 to 1000 mm, measured from where the two bend lines meet.'));
+   partial={...partial,cornerRelief:{kind:c.kind as ReliefKind,size:(c.size as number|undefined)??-1}};
   }
   return {operation,size,edges,angle,bendPosition:node.bendPosition,...bending(),...partial};
  }
@@ -270,6 +288,11 @@ export interface FlatPatternReport {
  readonly defaults?:{readonly radius:number;readonly kFactor:number|'din6935'};
  /** The drawing for cutting, when asked for and nothing overlaps. */
  readonly dxf?:string;
+ /** The order of the bends, bent one by one from the flat (P12c): `steps` (indexes into `bends`) only when that order was
+  * checked, each bend swung from flat to bent without the part running into itself or an earlier flange. `blocked`: which
+  * bend runs into which part (feature name) in the order the features were made, or, without `steps`, why no order was found.
+  * Only the part is checked, not the tools of a press brake. Absent for bodies not made as sheet metal here. */
+ readonly order?:{readonly steps?:readonly number[];readonly blocked:readonly {readonly bend:number;readonly by:string}[]};
 }
 export interface FlatPatternRequest {
  /** Write the DXF, with the bend lines on layers of their own only when asked: a cutter may cut along them. */
@@ -278,4 +301,6 @@ export interface FlatPatternRequest {
  readonly partsOnly?:boolean;
  /** For bends without a K-factor of their own (imported bodies): STEP does not carry it. */
  readonly kFactor?:number|'din6935';
+ /** Check the bend order (`order` in the report): bending from the flat costs time, so only when asked. */
+ readonly order?:boolean;
 }

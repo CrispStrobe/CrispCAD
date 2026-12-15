@@ -4,11 +4,18 @@
 import {expect,test} from '@playwright/test';
 import type {Page} from '@playwright/test';
 import {modelling,openModel,ready} from './modelling-helpers.js';
+import {reveal} from './panels.js';
 
 const panelOf=(page:Page,name:string)=>page.getByRole('region',{name,exact:true});
 const exact=(panel:ReturnType<typeof panelOf>)=>expect(panel).toHaveAttribute('data-phase','exact',{timeout:90_000});
 const RED='#e0483f';
-async function menu(page:Page,m:ReturnType<typeof modelling>,label:string){await m.press(page.locator('summary[aria-label="Edit menu"]'));await m.press(page.getByRole('button',{name:label,exact:true}).last());}
+async function menu(page:Page,m:ReturnType<typeof modelling>,label:string){
+ // The menu may still be open from the last command: pressing its summary would close it.
+ const summary=page.locator('summary[aria-label="Edit menu"]');
+ if(!await summary.evaluate(node=>(node.parentElement as HTMLDetailsElement).open))await m.press(summary);
+ // A menu item, not a body of that name in the Objects tree.
+ await m.press(page.locator(`details[open] button[data-command][aria-label="${label}"]`).last());
+}
 async function apply(page:Page,m:ReturnType<typeof modelling>,panel:ReturnType<typeof panelOf>){const button=panel.getByRole('button',{name:'Apply'});await button.scrollIntoViewIfNeeded();await m.press(button);await expect(panel).toBeHidden({timeout:90_000});await ready(page);}
 
 test('cut a hole with the cut-out tool, then change it to a rectangle',async({page},info)=>{
@@ -106,4 +113,47 @@ test('a flange over part of an edge, from the Flange tool',async({page},info)=>{
  await apply(page,m,panel);
  // 40 of the 100 mm bent; a notch 44 × 4 mm with round reliefs 2 mm wide and deep.
  expect(await m.volume('Flange')).toBeCloseTo(2*(6000-44*4-2*(2+Math.PI/2))+40*2*(16+Math.PI/2*3),2);
+});
+
+test('a corner relief from the Flange tool, the checked bend order, and the bend table on a drawing sheet',async({page},info)=>{
+ test.setTimeout(600_000);
+ await openModel(page,()=>{});const m=modelling(page,info);
+ await m.run('sheetmetal plate 100x60x2 --radius 2',/Sheet/);await ready(page);
+ async function flange(edge:string,more?:(panel:ReturnType<typeof panelOf>)=>Promise<void>){
+  // The body is selected (first time: going in selects it); the menu opens the tool on it.
+  if(!await m.canvas.getAttribute('data-selected'))await m.goInside();
+  const panel=panelOf(page,'Flange');
+  for(let attempt=0;attempt<4&&!await panel.isVisible();attempt++){await menu(page,m,'Flange');await panel.waitFor({timeout:15_000}).catch(()=>{});}
+  await expect(panel.getByRole('button',{name:'Apply'})).toBeVisible({timeout:60_000});
+  const details=panel.locator('details.tool-panel-more');if(await details.getAttribute('open')===null)await m.press(details.locator('summary'));
+  for(const box of await panel.locator('.tool-panel-list input:checked').all()){await box.scrollIntoViewIfNeeded();await m.press(box);}
+  const box=panel.getByRole('checkbox',{name:edge});await box.scrollIntoViewIfNeeded();await m.press(box);await exact(panel);
+  await more?.(panel);return panel;
+ }
+ await apply(page,m,await flange('Right, upper edge, 60 mm'));
+ // The second flange meets the first at the corner: a rectangular relief 3 mm from where the bend lines meet.
+ const panel=await flange('Back, upper edge, 96 mm',async panel=>{
+  await panel.getByRole('combobox',{name:'Corner relief',exact:true}).selectOption('rectangular');
+  const size=panel.getByRole('textbox',{name:'Corner relief size (mm)'});await size.scrollIntoViewIfNeeded();await size.fill('3');await size.press('Tab');await exact(panel);
+ });
+ await page.screenshot({path:info.outputPath('1-corner-relief.png')});
+ await apply(page,m,panel);
+ const per=2*(20-4+Math.PI/2*3);
+ // Both flanges are called Flange: the selected body is measured.
+ const measured=Number(/volume ([\d.]+) mm³/.exec(await m.run('measure exact',/volume/))?.[1]);
+ expect(measured).toBeCloseTo(2*96*56+(56+96)*per-(18+2*3*Math.PI/2*3*2),1);
+ // The flat pattern: the order was checked, so it has steps.
+ await menu(page,m,'Flat pattern');const flat=panelOf(page,'Flat pattern');await expect(flat).toHaveAttribute('data-state','ready',{timeout:60_000});
+ await expect(flat.getByRole('columnheader',{name:'Step'})).toBeVisible();await expect(flat.locator('.flat-pattern-order')).toContainText('Bend order, checked: 1, 2');
+ await page.screenshot({path:info.outputPath('2-flat-steps.png')});
+ await m.press(flat.getByRole('button',{name:'Close flat pattern'}));
+ // The bend table on an assembly sheet, a page after the views.
+ await m.run('drawing new assembly title Bends bend-table on',/Bends|sheet/i);
+ const open=page.getByRole('button',{name:'Drawing: Bends',exact:true});await reveal(page,open,'Objects');await m.press(open);
+ const dialog=page.getByRole('dialog',{name:'Drawing sheet',exact:true});
+ await expect(dialog.getByRole('checkbox',{name:'Bend table'})).toBeChecked({timeout:60_000});
+ const pages=dialog.getByRole('combobox',{name:'Preview page'});await expect(pages.locator('option',{hasText:'Bend table 1 of 1'})).toHaveCount(1,{timeout:180_000});
+ await pages.selectOption({label:'Bend table 1 of 1'});
+ const preview=dialog.getByRole('img',{name:'Drawing preview'});await expect(preview).toContainText('Bend order, checked: 1, 2',{timeout:60_000});
+ await page.screenshot({path:info.outputPath('3-bend-table.png')});
 });

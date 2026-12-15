@@ -361,7 +361,7 @@ drawing dimension "sheet" delete set <number>
 Options: `title "T"`, `scale 1:5|1:2|1:1|2:1|5:1`, `hidden on|off`, `zones on|off`,
 `number|revision|drawn-by "text"|none` (title block), `section x|y <mm> [jog <at> <mm>]…` or
 `section off`, `source <body>` (part sheets, `set` only), and on assembly sheets
-`parts-list on|off`, `exact on|off`, `auto-dimensions on|off` and `explode "view"|off`; `new`
+`parts-list on|off`, `bend-table on|off` (version 70), `exact on|off`, `auto-dimensions on|off` and `explode "view"|off`; `new`
 also takes `id <id>`. A part sheet's `<body>` is the extrusion's id or name, or its sketch's name.
 Dimension kinds are those of the dialog: `linear-x`, `linear-y`, `aligned` (two anchors),
 `diameter`, `radius`, `arc-length` (one circle or arc anchor); `at` is in paper millimetres.
@@ -418,7 +418,7 @@ with it; `new`, `set`, `remove`, `anchors`, `add-dimension`, `remove-dimension`,
 `confirm-dimension`), `sheet`,
 `source` (`assembly` or a sketch extrusion), `id`, `title`, `scale`, `hiddenLines`, `zones`,
 `titleNumber`, `titleRevision`, `titleDrawnBy` (an empty string clears), `section` (`x`, `y`,
-`off`) with `sectionPosition` and `jogs` ([at, position, …]), `partsList`, `exact`,
+`off`) with `sectionPosition` and `jogs` ([at, position, …]), `partsList`, `bendTable`, `exact`,
 `autoDimensions`, `explode` (view id or name, or `off`), `dimensionKind` (also `ordinate` and
 `baseline`), `axis` (`x` or `y`, for sets), `anchors` (for a set: the origin first, then up to 16),
 `at`, `dimension`, for `anchors` on an assembly sheet `body`, `view`, `anchorKind` (`edge` or

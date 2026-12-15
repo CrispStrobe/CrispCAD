@@ -78,7 +78,11 @@ export type DrawingInputs = {title:string; titleBlock?:DrawingTitleBlock; source
  /** Document version 54: the ISO 5457 zone grid around the frame (columns 1–6, rows A–D). */
  zones?:true;
  /** Part sheets, document version 55: ordinate and baseline dimension sets. */
- dimensionSets?:DrawingDimensionSet[]};
+ dimensionSets?:DrawingDimensionSet[];
+ /** Assembly sheets, document version 70: a page with the bend table of each sheet-metal body (P12c), its order where checked. */
+ bendTable?:true};
+/** The document version that stores a sheet's bend table. */
+export const BEND_TABLE_DOCUMENT_VERSION=70;
 /** The document version that stores ordinate and baseline dimension sets on part sheets. */
 export const DIMENSION_SET_DOCUMENT_VERSION=55;
 export const drawingDimensionSetKinds=['ordinate','baseline'] as const;
@@ -209,6 +213,7 @@ export function checkDrawingSheets(doc:CadDocument) {
   if((sheet.exactEdges!==undefined||sheet.autoDimensions!==undefined)&&(doc.version<EXACT_DRAWING_DOCUMENT_VERSION||!isAssemblyDrawingSource(sheet.source)||
      sheet.exactEdges!==undefined&&sheet.exactEdges!==true||sheet.autoDimensions!==undefined&&(sheet.autoDimensions!==true||sheet.exactEdges!==true)))throw invalid();
   if(sheet.zones!==undefined&&(doc.version<ZONE_GRID_DOCUMENT_VERSION||sheet.zones!==true))throw invalid();
+  if(sheet.bendTable!==undefined&&(doc.version<BEND_TABLE_DOCUMENT_VERSION||sheet.bendTable!==true||!isAssemblyDrawingSource(sheet.source)))throw invalid();
   if(sheet.datums!==undefined||sheet.tolerances!==undefined)checkDrawingGdt(sheet as DrawingSheet,doc.version,invalid);
   if(sheet.section!==undefined){
    if(doc.version<10||!record(sheet.section)||!['u','v'].includes(String(sheet.section.axis)))throw invalid();

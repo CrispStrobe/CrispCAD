@@ -3,6 +3,7 @@ import {documentGeometryKey,drawingArcId,drawingOutlines,drawingVertexId,evaluat
 import type {CadDocument,DrawingInputs,SketchPoint,Vec3} from '@brickwright/cad-core';
 import type {GeometryResult} from '@brickwright/cad-geometry';
 import {layoutAssemblyPartsList} from './assembly-parts-list.js';
+import {layoutBendTables} from './drawing-bend-table.js';
 import type {AssemblyProjection} from './assembly-drawing.js';
 import {assemblyProjection,layoutAssemblyDrawing,resolveAssemblyCut} from './assembly-drawing.js';
 import {addDrawingFrame,drawingBorder as border,drawingViews as order} from './drawing-page.js';
@@ -292,6 +293,9 @@ export function layoutDrawing(doc:CadDocument,sheet:DrawingInputs,geometry?:Geom
 
 export function layoutDrawingPages(doc:CadDocument,sheet:DrawingInputs,geometry?:GeometryResult|AssemblyProjection){
  const primary=layoutDrawing(doc,sheet,geometry);
- if(!sheet.partsList||!isAssemblyDrawingSource(sheet.source)||!geometry)return [primary];
- return [primary,...layoutAssemblyPartsList(doc,sheet,assemblyProjection(geometry))];
+ if(!isAssemblyDrawingSource(sheet.source)||!geometry)return [primary];
+ const projection=assemblyProjection(geometry),parts=sheet.partsList?layoutAssemblyPartsList(doc,sheet,projection):[];
+ // The bend tables come with the projection (drawingBendTables); a sheet that asks for them without them says so.
+ if(sheet.bendTable&&!projection.bends)throw new Error(t('The bend table needs the exact kernel: it lays each sheet-metal body flat.'));
+ return [primary,...parts,...(sheet.bendTable?layoutBendTables(sheet,projection.bends!):[])];
 }

@@ -364,6 +364,19 @@ interface ExactFeature {
   that fits best as measured, with the date. An `assumed` value with a `date` was set by hand that day (the arrow of a fit-bound
   number in a script, P13, or `printer set … by-hand`); without a date it is a start value. This reading needs no new version. Built-in starts: assumed values, and the Bambu Lab A1 in PLA measured 2026-12-14 (stud
   4.9, socket 5.1, Technic bore 5.1). The UNO case's base and lid name these three fits.
+- **Version 70 (2026-12-15) adds corner reliefs and the bend table on drawing sheets** (P12c).
+  - A flange may carry `cornerRelief: {kind: 'rectangular'|'tear', size?}`: where one of its bends meets a bend already there on the same flat
+    part (their start lines meet at the bends' ends), a relief measured from the point where those lines meet: in the flat a square `size`
+    (default the thickness) along both lines, and each bend over its whole width for `size` along its line; tear is 0.1 mm. On the bent part the
+    bends are cut as exact ring sectors, square to the sheet. A round one is refused: wrapped onto a bend the kernel cannot lay it flat, and
+    neither a cut that leaves a bend's round face L-shaped (so the relief takes the bend's whole width).
+  - Assembly sheets may carry `bendTable: true`: pages after the views (and parts list) with each sheet-metal body's bends (angle, direction,
+    inside radius, K-factor, allowance, length) and the step of each where the order was checked. The flat patterns come with the projection
+    (`drawingBendTables` on the exact host); without the exact kernel the sheet says it needs it.
+  - Not saved, computed: the flat pattern's `order`. Bending from the flat, bend by bend, each step swings its far side (with everything
+    beyond) from flat to bent in steps of about a thickness; flat parts are slabs of the sheet's thickness. `steps` lists an order only when
+    every step passed (the order the features were made in first, else a search); `blocked` names which bend runs into which part. Only the
+    part is checked, not the press brake's tools.
 - `display` is a cache: the exact result tessellated at 0.01 mm / 10°, bounded like a `mesh`
   node (750 000 coordinates, 1 500 000 indices). `sourceKey` is `exactFeatureKey(doc, id)`, a
   signature of the settings, the source subtree's geometry (ignoring IDs, names, colours,
