@@ -16,11 +16,14 @@ test('an agent works in the open editor: edits arrive as Undo steps, the user ke
   const dialog=page.getByRole('dialog',{name:'Connect to an agent'}),field=dialog.getByRole('textbox',{name:'Connection address'}),connect=dialog.getByRole('button',{name:'Connect',exact:true});
   if(touch)for(const target of [field,connect])expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await field.fill('https://example.org/#abc');await press(connect);await expect(dialog).toContainText('not a CrispCAD connection address');
+  // Edits apply at once with this switch (P16 shows them first otherwise: agent-review.spec.ts).
+  const atOnce=dialog.getByRole('checkbox',{name:'Apply the agent’s changes at once, without showing them first'});await press(atOnce);await expect(atOnce).toBeChecked();
   await field.fill(address);await press(connect);await expect(dialog.getByRole('status')).toContainText('Connected.',{timeout:30_000});
+  expect(await host.call('cad_live_session')).toMatchObject({review:false});
   await press(dialog.getByRole('button',{name:'Close'}));await expect(page.getByRole('button',{name:'Agent connected'})).toBeVisible();
 
   const before=await names.count(),{revision}=await host.call('cad_get_model');
-  await host.call('cad_create_code_object',{source:'return box(20,10,5);',name:'From the agent',expectedRevision:revision});
+  expect(await host.call('cad_create_code_object',{source:'return box(20,10,5);',name:'From the agent',expectedRevision:revision})).toMatchObject({live:{outcome:'applied',by:'automatic'}});
   await expect(names).toHaveCount(before+1,{timeout:60_000});
   await press(page.getByRole('button',{name:'Undo',exact:true}));await expect(names).toHaveCount(before);
   await expect.poll(async()=>(await host.call('cad_get_model')).objects.length).toBe(before);

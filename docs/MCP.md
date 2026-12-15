@@ -2,8 +2,8 @@
 
 The original stdio MCP server uses the same bounded compiler, retained document
 and Manifold evaluator as the GUI. It operates a **headless project session**;
-it does not attach to a running Mac/iPad editor window. Live GUI attachment is a
-later host integration. Source or parameter edits made here can be opened in
+by default it does not attach to a running editor window; `cad_live_session` does
+(see [Working in the open editor](#working-in-the-open-editor)). Source or parameter edits made here can be opened in
 the GUI through the complete `.bcad` project.
 
 Build packages first, then configure your MCP client with absolute paths:
@@ -196,6 +196,33 @@ its SHA-256 and the licence, and the credits are recorded with the bodies. Fille
 shells and drafts become exact features between code bodies (`exactFeatures` counts them). Non-commercial licences
 need `nonCommercial: true`, which is the user's decision; all of them must build a solid before the import is saved as one
 step. The CLI's `crispcad import <project.bcad> <model.kcad.ts>` uses it.
+
+## Working in the open editor
+
+`cad_live_session` (server started without `--project`) opens a loopback link and returns a one-time address. The
+user pastes it under File › Connect to an agent…; from then on this session holds the editor's model, the user's own
+edits arrive here, and every change a tool makes is proposed to the editor as one Undo step
+(`apps/mcp/live.mjs`, `packages/editor/src/live-panel.ts`).
+
+**The user sees each change before it applies** (P16, `packages/core/src/agent-review.ts`,
+`packages/editor/src/agent-review-panel.ts`). A panel beside the model shows a picture of the model now and after the
+change (what goes or changes is marked red in the first, what is new or changed orange in the second), the parts,
+volume and size before and after, and what was added, removed or changed (the revision diff). Nothing changes before
+Apply. Discard, or Escape, refuses it; a reason typed in the panel goes to the agent either way.
+- The tool call waits for the decision: up to 10 minutes, and that wait does not count against the time limit per call.
+  Applied, the answer carries `live: {outcome: "applied", by: "user" | "automatic", reason?}`. Otherwise the call fails
+  and nothing is saved: "The user looked at this change and discarded it. Their reason: “…”", "The change did not build
+  in the editor: …", "The user is in the middle of an edit…", "The user did not decide within 10 minutes", or "The user
+  changed the model in the editor. Read the model again and retry." (also when the user edits the model while the
+  change is shown).
+- The switch *Apply the agent's changes at once, without showing them first* (in the panel and the Connect dialog)
+  applies changes after building them, as before P16. It is kept in this browser only, not in the model.
+  `cad_live_session` says which is on (`review: true | false`).
+- A model of more than 400,000 triangles builds the preview only on request (*Build the preview*); Apply builds the
+  change first, so nothing is applied unbuilt.
+- Protocol: the editor answers `POST /answer {id, reviewing: true}` every 10 s while the user looks (the host then waits
+  for the review time instead of 30 s; `{withdrawn: true}` back means the agent stopped waiting), and finally
+  `{id, outcome, by?, reason?, version}`. `POST /review {review}` reports the switch.
 
 ## Shared design source
 

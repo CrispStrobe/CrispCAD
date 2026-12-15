@@ -4,19 +4,25 @@
 // made by a tool is proposed to it as one Undo step. The editor refuses a proposal when the user has
 // changed the model since the tool read it, so neither side overwrites the other. Plain HTTP with
 // long polling keeps this free of dependencies. Nothing listens until a tool asks for it.
+// P16: unless the user switched it off, an edit waits until the user has looked at it and chosen Apply or
+// Discard. While the user looks, the editor says so every few seconds; the wait then lasts up to
+// AGENT_REVIEW_MS, and the tool learns how it ended (applied by the user or at once, or discarded with
+// the reason the user typed).
 import {createServer} from 'node:http';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
-import {t} from '@brickwright/cad-core';
+import {AGENT_REVIEW_MS,agentRefusal,readAgentAnswer,t} from '@brickwright/cad-core';
 
 const MAX_BODY=16*1024*1024,POLL_MS=20_000,SILENT_MS=60_000,ANSWER_MS=30_000;
-/** `adopt(document,label)` takes the editor's model into the host; called in order. */
-export async function createLiveLink({adopt}){
+/** `adopt(document,label)` takes the editor's model into the host; called in order. `reviewMs` is for tests. */
+export async function createLiveLink({adopt,reviewMs=AGENT_REVIEW_MS}){
  const token=randomBytes(24).toString('hex');let editor,pending,wake,proposals=0,closed=false;
  const alive=()=>!!editor&&Date.now()-editor.seen<SILENT_MS;
  const allowed=value=>{const given=Buffer.from(String(value??'')),wanted=Buffer.from(`Bearer ${token}`);return given.length===wanted.length&&timingSafeEqual(given,wanted);};
  const body=request=>new Promise((resolve,reject)=>{const chunks=[];let size=0;request.on('data',chunk=>{size+=chunk.length;if(size>MAX_BODY){reject(Object.assign(new Error('Too large'),{status:413}));request.destroy();}else chunks.push(chunk);});request.on('end',()=>{try{resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}'));}catch{reject(Object.assign(new Error('Invalid JSON'),{status:400}));}});request.on('error',reject);});
  const refuse=(status,message)=>Object.assign(new Error(message),{status});
- const settle=(error)=>{const current=pending;pending=undefined;if(!current)return;clearTimeout(current.timer);error?current.reject(error):current.resolve();};
+ const settle=(error,answer)=>{const current=pending;pending=undefined;if(!current)return;clearTimeout(current.timer);error?current.reject(error):current.resolve(answer);};
+ // A refusal carries the editor's answer, so that a tool can tell it from its own failures.
+ const refusal=answer=>Object.assign(new Error(agentRefusal(answer)),{answer,live:true});
  const drop=()=>{editor=undefined;wake?.();wake=undefined;settle(new Error(t('The editor disconnected before it applied the change. Nothing was changed.')));};
  async function route(request,url){
   if(request.method==='POST'&&url.pathname==='/connect'){
@@ -24,7 +30,7 @@ export async function createLiveLink({adopt}){
    if(alive())throw refuse(409,t('Another editor window is already connected.'));
    if(!input.document||!Number.isSafeInteger(input.version))throw refuse(400,'document and version required');
    if(editor)drop();
-   const next={id:randomBytes(12).toString('hex'),seen:Date.now(),version:input.version,title:String(input.document.title??'')};
+   const next={id:randomBytes(12).toString('hex'),seen:Date.now(),version:input.version,title:String(input.document.title??''),review:input.review!==false};
    await adopt(input.document,'Connected editor');editor=next;return {session:next.id};
   }
   if(!editor||request.headers['x-session']!==editor.id)throw refuse(410,t('This connection has ended. Connect again.'));
@@ -41,10 +47,16 @@ export async function createLiveLink({adopt}){
    if(!pending||pending.sent)return {};
    pending.sent=true;return {proposal:{id:pending.id,label:pending.label,base:pending.base,document:pending.document}};
   }
+  if(request.method==='POST'&&url.pathname==='/review'){
+   const input=await body(request);editor.review=input.review!==false;return {};
+  }
   if(request.method==='POST'&&url.pathname==='/answer'){
-   const input=await body(request);if(!pending||input.id!==pending.id)return {};
-   if(input.applied===true&&Number.isSafeInteger(input.version)){editor.version=input.version;settle();}
-   else settle(new Error(t('The user changed the model in the editor. Read the model again and retry.')));
+   const input=await body(request);if(!pending||input.id!==pending.id)return input.reviewing===true?{withdrawn:true}:{};
+   // The user is looking at the change: wait for the decision instead of the short answer time.
+   if(input.reviewing===true){if(!pending.reviewing){pending.reviewing=true;clearTimeout(pending.timer);pending.timer=setTimeout(()=>{const answer={outcome:'timeout'};settle(refusal(answer));},reviewMs);}return {};}
+   const answer=readAgentAnswer(input);
+   if(answer.outcome==='applied'&&Number.isSafeInteger(input.version)){editor.version=input.version;settle(undefined,answer);}
+   else settle(refusal(answer.outcome==='applied'?{outcome:'stale'}:answer));
    return {};
   }
   if(request.method==='POST'&&url.pathname==='/disconnect'){drop();return {};}
@@ -63,7 +75,9 @@ export async function createLiveLink({adopt}){
  return {
   address:`http://127.0.0.1:${server.address().port}/#${token}`,
   get connected(){return alive();},get title(){return alive()?editor.title:undefined;},
-  /** Hands an edit to the editor; resolves when it is in the editor's model. */
+  /** The user sees each change before it applies (the editor's switch). */
+  get review(){return alive()?editor.review:undefined;},
+  /** Hands an edit to the editor; resolves with the editor's answer when it is in the editor's model. */
   propose(document,label){
    if(!alive()){if(editor)drop();return Promise.reject(new Error(t('No editor is connected any more. Connect it again, or start without a live session.')));}
    return new Promise((resolve,reject)=>{pending={id:++proposals,document,label,base:editor.version,resolve,reject,sent:false,timer:setTimeout(()=>settle(new Error(t('The editor did not answer. Nothing was changed.'))),ANSWER_MS)};wake?.();});

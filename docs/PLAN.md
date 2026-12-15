@@ -385,6 +385,11 @@ may store the rule, only if it matches exactly the edges picked, and asks when t
 In a live session (`packages/editor/src/live-panel.ts`) an edit waits for Apply or Discard, with pictures, size, volume and part count before
 and after, using the existing diff. A switch applies automatically; large models build the preview on request. **Done when** the
 agent gets "applied" or "discarded" with the reason the user typed, and nothing changes before Apply.
+**Done 2026-12-15** ([MCP.md](MCP.md#working-in-the-open-editor)): a panel beside the model with pictures now and after (changes marked),
+parts, volume, size and the diff; Apply, Discard with a reason; the switch "apply at once" (browser preference); above 400,000 triangles
+the preview on request. The tool call waits up to 10 minutes outside the time limit and gets `live.outcome` or the reason. A change
+that does not build is refused as such (it used to be reported as "the user changed the model"). Tests: `tests/agent-review.test.ts`,
+`tests/mcp-live.test.ts`, `tests/browser/agent-review.spec.ts` (chromium, ipad, German). Not tested in the browser: the large-model path.
 
 **P17. Name what depends on a part before deleting it (S).**
 Use the dependency graph: "The rounding and 2 mates go too". Delete, or cancel; undo as today. Same text in command, MCP and CLI.

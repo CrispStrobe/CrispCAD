@@ -1,17 +1,25 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Connect to an agent: the editor's side of a live session (apps/mcp/live.mjs). The editor owns the
 // model. Its changes go to the agent; the agent's edits arrive as single Undo steps, and only when
-// the model is still the one the agent read and no edit is half done here.
+// the model is still the one the agent read and no edit is half done here. Unless the user switched it
+// off, an edit is first shown beside the model and waits for Apply or Discard (P16, agent-review-panel.ts);
+// the agent learns how it ended, with the reason the user typed.
 import {t} from '@brickwright/cad-core';
-import type {CadDocument,CadSession} from '@brickwright/cad-core';
+import type {AgentAnswer,CadDocument,CadSession} from '@brickwright/cad-core';
 import type {GeometryResult} from '@brickwright/cad-geometry';
+import {applyAtOnce} from './agent-review-panel.js';
+import type {AgentReviewDecision,AgentReviewRequest} from './agent-review-panel.js';
 const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text?:string)=>{const n=document.createElement(tag);if(className)n.className=className;if(text!==undefined)n.textContent=text;return n;};
 export interface LivePanelHost {
  evaluate(document:CadDocument):Promise<GeometryResult>;
  /** Something the user is in the middle of (a dialog, a drag): the agent has to wait. */
  busy():boolean;
  say(text:string):void;
+ /** Shows a change and waits for the user's decision; without it, edits apply at once. */
+ review?(request:AgentReviewRequest):Promise<AgentReviewDecision>;
 }
+/** How often the editor tells the agent that the user is still looking at its change. */
+const REVIEWING_MS=10_000;
 /** Only a loopback address with a code: an agent's link never points this editor at another machine. */
 export function parseLiveAddress(text:string):{base:string;token:string}{
  let url:URL;try{url=new URL(text.trim());}catch{throw new Error(t('Paste the whole address the agent gave you, such as http://127.0.0.1:49152/#…'));}
@@ -22,10 +30,14 @@ export function mountLivePanel(shell:HTMLElement,session:CadSession,host:LivePan
  const dialog=el('dialog','export-dialog manufacturing-dialog inspection-dialog live-dialog'),title=el('h2','',t('Connect to an agent'));dialog.setAttribute('aria-label',title.textContent!);
  const intro=el('p','',t('Lets an agent on this computer (over MCP) read this model and edit it while you watch. Each of its edits is one Undo step. Ask the agent for its connection address.'));
  const label=el('label','',t('Connection address')),input=el('input');input.type='text';input.placeholder='http://127.0.0.1:…/#…';input.autocomplete='off';input.spellcheck=false;label.append(input);
+ const autoLabel=el('label','manufacturing-toggle live-auto'),auto=el('input');auto.type='checkbox';autoLabel.append(auto,document.createTextNode(t('Apply the agent’s changes at once, without showing them first')));
+ auto.onchange=()=>applyAtOnce.set(auto.checked);
+ // The agent is told whether its edits wait for the user (cad_live_session's `review`).
+ const unlisten=applyAtOnce.listen(value=>{auto.checked=value;if(link)void call(link,'/review',{review:!value}).catch(()=>{});});
  const status=el('p');status.setAttribute('role','status');const footer=el('footer');
  const button=(text:string,action:()=>void,className='')=>{const b=el('button',className,text);b.type='button';b.onclick=action;return b;};
  const connectButton=button(t('Connect'),()=>void connect(),'primary'),stopButton=button(t('Disconnect'),()=>stop(t('Disconnected. The model stays as it is.')));
- footer.append(button(t('Close'),()=>dialog.close()),stopButton,connectButton);dialog.append(title,intro,label,status,footer);
+ footer.append(button(t('Close'),()=>dialog.close()),stopButton,connectButton);dialog.append(title,intro,label,autoLabel,status,footer);
  dialog.addEventListener('keydown',event=>{event.stopPropagation();if(event.key==='Enter'&&event.target===input)void connect();});
  const badge=button(t('Agent connected'),()=>open(),'panel-toggle live-badge');badge.hidden=true;shell.append(dialog);(shell.querySelector('.status')??shell).append(badge);
  type Link={base:string;token:string;session:string;version:number;revision:number;applying:boolean;sending:Promise<unknown>;abort:AbortController;unsubscribe:()=>void;projectId:string};
@@ -39,7 +51,7 @@ export function mountLivePanel(shell:HTMLElement,session:CadSession,host:LivePan
  async function connect(){
   if(link)return;connectButton.disabled=true;status.textContent=t('Connecting…');
   try{
-   const address=parseLiveAddress(input.value),document=session.state.document,reply=await call(address,'/connect',{document,version:1}).catch(error=>{throw error instanceof TypeError?new Error(t('Could not reach the agent. Check that it is still running, and that this browser may open local connections.')):error;});
+   const address=parseLiveAddress(input.value),document=session.state.document,reply=await call(address,'/connect',{document,version:1,review:!applyAtOnce.get()}).catch(error=>{throw error instanceof TypeError?new Error(t('Could not reach the agent. Check that it is still running, and that this browser may open local connections.')):error;});
    const next:Link={...address,session:String(reply.session),version:1,revision:session.state.revision,applying:false,sending:Promise.resolve(),abort:new AbortController(),unsubscribe:()=>{},projectId:document.id};
    next.unsubscribe=session.subscribe(state=>{
     if(link!==next||next.applying||state.revision===next.revision)return;
@@ -56,23 +68,48 @@ export function mountLivePanel(shell:HTMLElement,session:CadSession,host:LivePan
    try{
     const {proposal}=await call(current,'/next',undefined,current.abort.signal) as {proposal?:{id:number;label:string;base:number;document:CadDocument}};
     if(link!==current)return;if(!proposal)continue;
-    const applied=await apply(current,proposal);
-    if(link===current)await call(current,'/answer',{id:proposal.id,applied,version:current.version});
+    const answer=await apply(current,proposal);
+    if(link===current)await call(current,'/answer',{id:proposal.id,...answer,applied:answer.outcome==='applied',version:current.version});
    }catch(error){if(link===current)stop(t`The connection ended: ${error instanceof Error?error.message:String(error)}`);return;}
   }
  }
- async function apply(current:Link,proposal:{label:string;base:number;document:CadDocument}):Promise<boolean>{
-  const fresh=()=>link===current&&proposal.base===current.version&&session.state.revision===current.revision&&!host.busy();
-  if(!fresh())return false;
-  try{
-   // The editor checks the geometry itself before the edit enters its history.
-   await host.evaluate(proposal.document);if(!fresh())return false;
+ async function apply(current:Link,proposal:{id:number;label:string;base:number;document:CadDocument}):Promise<AgentAnswer>{
+  const fresh=()=>link===current&&proposal.base===current.version&&session.state.revision===current.revision;
+  if(!fresh())return {outcome:'stale'};
+  if(host.busy())return {outcome:'busy'};
+  const take=(by:'user'|'automatic',reason?:string):AgentAnswer=>{
    current.applying=true;
    try{session.replaceDocument(proposal.document,proposal.label);}finally{current.applying=false;}
-   current.revision=session.state.revision;current.version++;host.say(t`The agent made a change: ${t(proposal.label)}. Undo takes it back.`);return true;
-  }catch(error){host.say(t`An edit by the agent was refused: ${error instanceof Error?error.message:String(error)}`);return false;}
+   current.revision=session.state.revision;current.version++;host.say(t`The agent made a change: ${t(proposal.label)}. Undo takes it back.`);
+   return {outcome:'applied',by,...(reason?{reason}:{})};
+  };
+  if(!host.review||applyAtOnce.get()){
+   try{
+    // The editor checks the geometry itself before the edit enters its history.
+    await host.evaluate(proposal.document);if(!fresh())return {outcome:'stale'};
+    return take('automatic');
+   }catch(error){const reason=error instanceof Error?error.message:String(error);host.say(t`An edit by the agent was refused: ${reason}`);return {outcome:'failed',reason};}
+  }
+  // Shown first: the agent is told every few seconds that the user is looking; a change of the model here
+  // or the agent giving up ends the review without a change.
+  const stop=new AbortController();
+  const beat=setInterval(()=>{void call(current,'/answer',{id:proposal.id,reviewing:true}).then(reply=>{if(reply.withdrawn)stop.abort(new Error(t('The agent stopped waiting. Nothing was changed.')));}).catch(()=>{});},REVIEWING_MS);
+  void call(current,'/answer',{id:proposal.id,reviewing:true}).catch(()=>{});
+  const shown=session.state.revision,unsubscribe=session.subscribe(state=>{if(state.revision!==shown)stop.abort(new Error(t('You changed the model, so the agent’s change was not applied. The agent reads the model again.')));});
+  const ended=()=>{if(link!==current)stop.abort(new Error(t('Disconnected. The model stays as it is.')));};
+  current.abort.signal.addEventListener('abort',ended);
+  try{
+   const decision=await host.review({label:t(proposal.label),before:session.state.document,after:proposal.document,signal:stop.signal});
+   if(decision.outcome==='failed'){host.say(t`An edit by the agent was refused: ${decision.reason}`);return decision;}
+   if(decision.outcome==='discarded'){host.say(t('The agent’s change was discarded. The agent is told.'));return decision;}
+   if(!fresh())return {outcome:'stale'};
+   return take('user',decision.reason);
+  }catch(error){
+   host.say(error instanceof Error?error.message:String(error));
+   return {outcome:stop.signal.aborted&&link===current&&session.state.revision===shown?'timeout':'stale'};
+  }finally{clearInterval(beat);unsubscribe();current.abort.signal.removeEventListener('abort',ended);}
  }
- function open(){status.textContent=link?t('Connected. The agent can read and edit this model.'):'';refresh();if(!dialog.open)dialog.showModal();if(!link)input.focus();}
+ function open(){auto.checked=applyAtOnce.get();status.textContent=link?t('Connected. The agent can read and edit this model.'):'';refresh();if(!dialog.open)dialog.showModal();if(!link)input.focus();}
  refresh();
- return {open,get connected(){return !!link;},disconnect:()=>stop(t('Disconnected. The model stays as it is.')),dispose(){if(link)stop('');dialog.remove();badge.remove();}};
+ return {open,get connected(){return !!link;},disconnect:()=>stop(t('Disconnected. The model stays as it is.')),dispose(){unlisten();if(link)stop('');dialog.remove();badge.remove();}};
 }
