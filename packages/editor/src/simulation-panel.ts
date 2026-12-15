@@ -34,7 +34,7 @@ export function mountSimulationPanel(parent:HTMLElement,session:CadSession,wasmU
  const checkbox=(text:string,action:(value:boolean)=>void)=>{const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';label.append(input,document.createTextNode(t(text)));input.onchange=()=>{try{action(input.checked);}catch(e){fail(e);}};panel.append(label);return input;};
  const dragging=checkbox('Drag simulated bodies',()=>view.dragEnabled?.(dragging.checked&&controller.state.state==='running'));dragging.checked=true;
  const base=checkbox('Fix first body as base',value=>controller.setFixBase(value)),rigid=checkbox('Rigid geometry preview',value=>controller.setRigidPreview(value));
- 
+
  const joints=document.createElement('div');panel.append(joints);const status=document.createElement('p');status.setAttribute('role','status');panel.append(status);
  const rows=new Map<string,{kind:'hinge'|'slider';speed:HTMLInputElement;limit:HTMLInputElement;enabled:HTMLInputElement;position:HTMLOutputElement}>();
  let displayedFrame:SimulationFrame|null=null,hasTraceSamples=false;

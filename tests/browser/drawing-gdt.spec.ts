@@ -61,6 +61,8 @@ test('datums and tolerance frames attach to exact faces and are saved with the s
  await gdt.getByLabel('Characteristic').selectOption('flatness');
  await gdt.getByLabel('Tolerance (mm)').fill('0.05');
  await press(add);
+ // The datum row (44 px bin) makes the side column taller: bring the sheet back into view before tapping it.
+ await preview.scrollIntoViewIfNeeded();
  await tap(30,57.2);
  await expect(preview.locator('.drawing-gdt-marker')).toHaveCount(1);
  await tap(70,80);
