@@ -1,9 +1,9 @@
 # Project instructions
 
-- Where the work stands and what to do next: docs/PLAN.md (checkpoint 2026-12-11: state of the
-  chain kernel lab → CrispCAD → BrickWright, rules, and prioritized tasks with definitions of
-  done). Background and the BrickWright sync procedure: the "Handoff: state and next tasks"
-  section of docs/CRISPCAD-CONVERGENCE.md.
+- What to do next: docs/PLAN.md, kept small: open, scoped tasks only, each linking its topic doc in
+  docs/ for details; read PLAN.md plus the one topic doc of your lane. Finished work goes to
+  docs/HISTORY.md, never into PLAN.md (no "what landed" or "done" notes there). Background and the
+  BrickWright sync procedure: the "Handoff: state and next tasks" section of docs/CRISPCAD-CONVERGENCE.md.
 - Keep this CAD implementation independent and BSD-3-Clause. New runtime dependencies
   must meet the owner's MIT/Apache/BSD-like license requirement, including their
   transitive/native/WASM dependency closure.
