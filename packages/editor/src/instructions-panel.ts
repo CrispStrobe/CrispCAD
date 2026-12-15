@@ -3,6 +3,7 @@
 // removed by hand (the same edits as the steps command, one Undo step each), a picture of the chosen step,
 // and the booklet as a PDF, drawn in a worker of its own. Touch first: 44 px buttons and selects.
 import {buildPartRows,formatSteps,getLocale,mergeSteps,moveStep,newId,planBooklet,putBodies,removeStep,stepsFromModel,t} from '@brickwright/cad-core';
+import {iconButton} from './icons.js';
 import type {BuildInstructions,CadDocument,CadSession} from '@brickwright/cad-core';
 import {DEFAULT_VIEW,rasterize} from '@brickwright/cad-geometry';
 import type {BookletWorkerOptions,BookletWorkerResult} from './geometry-client.js';
@@ -45,8 +46,8 @@ export function mountInstructionsPanel(shell:HTMLElement,session:CadSession,host
  let running:AbortController|undefined;
  const exportPdf=button(t('Export PDF'),()=>void exportBooklet(),'primary'),cancel=button(t('Cancel'),()=>running?.abort());cancel.hidden=true;
  const exportRow=el('div','assembly-form');exportRow.append(language.wrap,paper.wrap,whiteLabel,exportPdf,cancel);
- const footer=el('footer');footer.append(button(t('Close'),()=>dialog.close()));
- dialog.append(heading,summary,list,picture,putRow,makeRow,el('h3','',t('Booklet')),exportRow,status,footer);
+ const head=el('header','dialog-head');head.append(heading,iconButton('Close',t('Close'),()=>dialog.close(),'dialog-close'));
+ dialog.append(head,summary,list,picture,putRow,makeRow,el('h3','',t('Booklet')),exportRow,status);
  dialog.addEventListener('keydown',event=>event.stopPropagation());
  shell.append(dialog);
  let shown:string|undefined;
@@ -70,7 +71,7 @@ export function mountInstructionsPanel(shell:HTMLElement,session:CadSession,host
    const up=button('↑',()=>edit(d=>moveStep(d.instructions!,i+1,i),()=>t`Step ${i+1} is step ${i} now.`)),down=button('↓',()=>edit(d=>moveStep(d.instructions!,i+1,i+2),()=>t`Step ${i+1} is step ${i+2} now.`));
    up.setAttribute('aria-label',t`Move step ${i+1} up`);down.setAttribute('aria-label',t`Move step ${i+1} down`);up.disabled=i===0;down.disabled=i===steps.length-1;
    const join=button(t('Join with next'),()=>edit(d=>mergeSteps(d,i+1),()=>t`Joined steps ${i+1} and ${i+2}.`));join.disabled=i===steps.length-1;
-   const remove=button(t('Remove'),()=>edit(d=>removeStep(d,i+1),()=>t`Removed step ${i+1}; its bodies are in no step now.`));remove.setAttribute('aria-label',t`Remove step ${i+1}`);
+   const remove=iconButton('Delete',t`Remove step ${i+1}`,()=>edit(d=>removeStep(d,i+1),()=>t`Removed step ${i+1}; its bodies are in no step now.`));
    const show=button(t('Show in the model'),()=>{host.show(step.bodies);dialog.close();});
    item.append(name,text,up,down,join,remove,show);return item;
   }));

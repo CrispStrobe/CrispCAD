@@ -76,9 +76,26 @@ const paths: Record<string, string> = {
   'Orthographic view': 'M4 4h16v16H4Z M8 8h8v8H8Z',
   'Show workplane': 'M12 3 23 12l-11 9L1 12Z M6 8l11 9 M6 16 17 7',
   'Multi-select': 'M3 3h7v7H3Z M14 3h7v7h-7Z M3 14h7v7H3Z M14 18l3 3 5-7',
+  // Standard actions (iconButton): close, add, remove.
+  Close: 'M6 6l12 12 M18 6 6 18',
+  Add: 'M12 5v14 M5 12h14',
+  Remove: 'M5 12h14',
+  Printer: 'M6 9V3h12v6 M6 17H3v-8h18v8h-3 M6 13h12v8H6Z M17 12h1',
 };
 export function toolIcon(name: string): SVGSVGElement | null {
   const d = paths[name]; if (!d) return null;
   const ns = 'http://www.w3.org/2000/svg'; const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('class', 'tool-icon');
   const path = document.createElementNS(ns, 'path'); path.setAttribute('d', d); path.setAttribute('fill', 'none'); path.setAttribute('stroke', 'currentColor'); path.setAttribute('stroke-width', '1.6'); path.setAttribute('stroke-linecap', 'round'); path.setAttribute('stroke-linejoin', 'round'); svg.append(path); return svg;
 }
+/**
+ * A standard action as an icon button (rules in docs/UX-MODELLING-TOOLS.md, "Panels and buttons"): `Close` ×, `Add` +,
+ * `Remove` −, `Delete` (bin), `Edit` (pencil). `label` (already translated) is the tooltip and the accessible name, so
+ * screen readers and specs find the button by its words; the target is 44 px (style: `.icon-button`).
+ */
+export function iconButton(icon:string,label:string,action?:()=>unknown,className=''):HTMLButtonElement{
+  const button=document.createElement('button');button.type='button';button.className=`icon-button${className?` ${className}`:''}`;
+  button.title=label;button.setAttribute('aria-label',label);const svg=toolIcon(icon);if(svg)button.append(svg);else button.textContent=label;
+  if(action)button.addEventListener('click',()=>{void action();});return button;
+}
+/** A form's add button: the + icon while it adds (its words are the tooltip and name), words while it applies an edit. */
+export const actionFace=(button:HTMLButtonElement,icon:string|undefined,label:string)=>{button.classList.toggle('icon-button',!!icon);if(icon){button.replaceChildren(toolIcon(icon)!);button.title=label;button.setAttribute('aria-label',label);}else{button.textContent=label;button.removeAttribute('title');button.removeAttribute('aria-label');}};

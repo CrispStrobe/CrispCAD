@@ -6,6 +6,7 @@
 // a keyboard. Settings are this editor's view preference: nothing is saved with the model, and the
 // check adds no history entry.
 import {APPROACH_AXES,DEFAULT_MANUFACTURING_SETTINGS,processLabel,t} from '@brickwright/cad-core';
+import {iconButton} from './icons.js';
 import type {ApproachAxis,CadDocument,EdgeBreakRule,ManufacturingCheck,ManufacturingFinding,ManufacturingMark,ManufacturingProcess,ManufacturingReport,ManufacturingSettings} from '@brickwright/cad-core';
 
 export interface ManufacturingPanelHost {
@@ -78,9 +79,10 @@ export function mountManufacturingPanel(shell:HTMLElement,viewHost:HTMLElement,h
  const showProcess=()=>{for(const set of [fdm,cnc,laser,molding,sheet])set.hidden=set.dataset.process!==process.value;};
  process.addEventListener('change',()=>{showProcess();results.replaceChildren();});showProcess();
  const results=el('div','manufacturing-results');results.setAttribute('aria-live','polite');
- const footer=el('footer'),close=el('button','',t('Close')),run=el('button','primary',t('Run check'));
- close.type=run.type='button';footer.append(close,run);
- dialog.append(heading,form,results,footer);
+ const footer=el('footer'),close=iconButton('Close',t('Close'),undefined,'dialog-close'),run=el('button','primary',t('Run check'));
+ run.type='button';footer.append(run);
+ const head=el('header','dialog-head');head.append(heading,close);
+ dialog.append(head,form,results,footer);
  dialog.addEventListener('keydown',event=>event.stopPropagation());
  shell.append(dialog);
 

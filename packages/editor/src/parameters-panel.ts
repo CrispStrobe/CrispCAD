@@ -3,6 +3,7 @@ import { t } from '@brickwright/cad-core';
 import {codeParameter, drivenProperties, evaluateParameters, designGraph} from '@brickwright/cad-core';
 import type {CadSession, DrivenProperty, NamedParameter, ParameterUnit, ParametricDesign} from '@brickwright/cad-core';
 import {solveOutlinePoints} from './outline-constraint-solve.js';
+import {iconButton} from './icons.js';
 
 export const propertyLabels: Partial<Record<DrivenProperty,string>> = {
   width:'Width (mm)',depth:'Depth (mm)',height:'Height (mm)',radius:'Radius (mm)',
@@ -30,20 +31,21 @@ export function mountParametersPanel(parent:HTMLElement, session:CadSession) {
     let expectedRevision=session.state.revision;
     dialog.replaceChildren();
     const doc=session.state.document, design=doc.parametric;
-    const closeButton=button('Close parameters',close);
+    const closeButton=iconButton('Close',t('Close parameters'),close,'dialog-close');
     const heading=element('header');heading.append(element('h2',t('Model parameters')),closeButton);
-    const help=element('p',t('Optional: name dimensions, derive values with + − × / and parentheses, then drive object properties. Use explicit units in sums, e.g. width + 5 mm. cm, m, in, deg and rad are supported.'));
+    // One line; the rest of the explanation is its tooltip.
+    const help=element('p',t('Name values, then drive sizes with them.'));help.className='panel-hint';help.title=t('Optional: name dimensions, derive values with + − × / and parentheses, then drive object properties. Use explicit units in sums, e.g. width + 5 mm. cm, m, in, deg and rad are supported.');
     const parameterList=element('div');parameterList.className='parameter-list';
     const bindingList=element('div');bindingList.className='binding-list';
     const status=element('p');status.className='parameter-status';status.setAttribute('role','status');status.setAttribute('aria-label',t('Parameter status'));
-    status.textContent=t('Edits take effect together when you choose Apply parameters. Existing numeric modeling stays available.');
+    status.textContent='';
     function addParameter(name='',p:NamedParameter={expression:'40',unit:'mm'}){
       const row=element('div');row.className='parameter-row';
       const nameInput=input('Parameter name',name),expression=input('Parameter expression',p.expression),unit=element('select');unit.setAttribute('aria-label',t('Parameter unit'));
       for(const value of ['mm','deg','scalar']){const option=element('option',value);option.value=value;unit.append(option);}unit.value=p.unit;
       const value=element('output');value.setAttribute('aria-label',t('Evaluated parameter'));
       if(name&&design){try{value.textContent=`${evaluateParameters(design)[name].value.toLocaleString(undefined,{maximumFractionDigits:5})} ${p.unit==='scalar'?'':p.unit}`;}catch{}}
-      row.append(nameInput,expression,unit,value,button('Remove parameter',()=>row.remove()));parameterList.append(row);
+      row.append(nameInput,expression,unit,value,iconButton('Remove',t('Remove parameter'),()=>row.remove()));parameterList.append(row);
     }
     function addBinding(nodeId=session.state.selection[0]??doc.roots[0],property:DrivenProperty='width',expression=''){
       const row=element('div');row.className='binding-row';
@@ -54,11 +56,11 @@ export function mountParametersPanel(parent:HTMLElement, session:CadSession) {
       const updateFields=()=>{field.replaceChildren();const node=doc.nodes[object.value];if(!node)return;for(const key of drivenProperties(node)){const option=element('option',codeParameter(key)!==undefined?t`Script parameter ${codeParameter(key)!}`:t(propertyLabels[key]!));option.value=key;field.append(option);}};
       object.onchange=updateFields;updateFields();if(Array.from(field.options).some(o=>o.value===property))field.value=property;
       const source=input('Driving expression',expression);source.placeholder=t('e.g. width / 2');
-      row.append(object,field,source,button('Remove binding',()=>row.remove()));bindingList.append(row);
+      row.append(object,field,source,iconButton('Remove',t('Remove binding'),()=>row.remove()));bindingList.append(row);
     }
     for(const [name,p] of Object.entries(design?.parameters??{}))addParameter(name,p);
     for(const b of design?.bindings??[])addBinding(b.nodeId,b.property,b.expression);
-    const addBindingButton=button('Drive a property',()=>addBinding());addBindingButton.disabled=!doc.roots.length;
+    const addBindingButton=iconButton('Add',t('Drive a property'),()=>addBinding());addBindingButton.disabled=!doc.roots.length;
     const cancel=button('Cancel',close);
     const actions=element('footer');const apply=button('Apply parameters',async()=>{
       const controls=Array.from(dialog.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled)'))
@@ -90,7 +92,7 @@ export function mountParametersPanel(parent:HTMLElement, session:CadSession) {
     const graph=element('details');graph.className='design-dependencies';
     function updateGraph(){graph.replaceChildren(element('summary',t('Feature dependencies')));const dependencies=designGraph(session.state.document);for(const entry of dependencies){const row=element('p',`${t(entry.kind)}: ${entry.label}${entry.dependencies.length?' ← '+entry.dependencies.map(key=>dependencies.find(e=>e.key===key)?.label??key).join(', '):''}`);row.title=entry.key;graph.append(row);}}
     updateGraph();
-    dialog.append(heading,help,graph,element('h3',t('Named dimensions and values')),parameterList,button('Add parameter',()=>addParameter()),element('h3',t('Driving expressions')),bindingList,addBindingButton,status,actions);
+    dialog.append(heading,help,graph,element('h3',t('Named dimensions and values')),parameterList,iconButton('Add',t('Add parameter'),()=>addParameter()),element('h3',t('Driving expressions')),bindingList,addBindingButton,status,actions);
     dialog.showModal();
   }
   // Keep editor shortcuts from acting on the model behind this modal.

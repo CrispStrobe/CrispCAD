@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {fetchModelLibraryFile,parseModelLibraryCatalogue,validateModelLibraryCatalogue,t} from '@brickwright/cad-core';
+import {iconButton} from './icons.js';
 import type {CadDocument,CadSession,ModelLibraryCatalogue,ModelLibraryAsset,ModelLibraryFile,ModelLibraryFileSelection,ModelLibraryFileCache} from '@brickwright/cad-core';
 import {insertModelLibrarySource,insertModelLibrarySTL,MODEL_LIBRARY_MESH_MAX_BYTES} from '@brickwright/cad-geometry';
 import type {GeometryResult} from '@brickwright/cad-geometry';
@@ -52,7 +53,7 @@ export function mountModelLibraryPanel(parent:HTMLElement,session:CadSession,eva
  const readLocalFile=(path:string)=>localFiles.get(path)??options?.bundledFiles?.get(path);
  let disposed=false,working=false,catalogSelection:KcadCatalogModel|undefined,kcad:KcadCatalogBrowser|undefined,kcadLoading=false,selected:ModelLibraryAsset|undefined,archiveSelection:ModelLibraryArchive['folders'][number]|undefined,controller:AbortController|undefined,selectedProject:ModelLibraryProject|undefined;
  const dialog=el('dialog');dialog.className='model-library-dialog';dialog.setAttribute('aria-label',t('Model library'));
- const heading=el('header'),title=el('h2',t('Model library')),close=el('button','×');close.type='button';close.className='library-close';close.setAttribute('aria-label',t('Close model library'));close.title=t('Close model library');close.onclick=()=>{controller?.abort();dialog.close();};heading.append(title,close);
+ const heading=el('header'),title=el('h2',t('Model library')),close=iconButton('Close',t('Close model library'),undefined,'library-close');close.setAttribute('aria-label',t('Close model library'));close.title=t('Close model library');close.onclick=()=>{controller?.abort();dialog.close();};heading.append(title,close);
  const tools=el('div');tools.className='model-library-tools';
  const search=el('input');search.type='search';search.setAttribute('aria-label',t('Search models'));search.placeholder=t('Search models');
  const filter=el('select');filter.setAttribute('aria-label',t('Model type'));for(const [value,label] of [['','All models'],...(projects?.items.length?[['models','CAD models only'],['projects','Robot projects']]:[]),['source','Editable source'],['mesh','Mesh']]){const option=el('option',t(label));option.value=value;filter.append(option);}

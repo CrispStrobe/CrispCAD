@@ -1,6 +1,6 @@
 import type {PlacementPointer} from './surface-placement.js';
 import type {GeneratorRecipe} from '@brickwright/cad-core';
-import {toolIcon} from './icons.js';
+import {toolIcon,iconButton} from './icons.js';
 import { t } from '@brickwright/cad-core';
 // SPDX-License-Identifier: BSD-3-Clause
 import { shapeCatalog, presetPreview } from './shapes.js';
@@ -11,7 +11,7 @@ export function mountShapePicker(parent: HTMLElement, trigger: HTMLButtonElement
   const panel=document.createElement('section'); panel.className='shape-picker'; panel.hidden=true; panel.setAttribute('role','dialog'); panel.setAttribute('aria-label',t('Shape library'));panel.tabIndex=-1;
   const header=document.createElement('header'); const heading=document.createElement('h2'); heading.textContent=t('Shapes');heading.className='sr-only'; const count=document.createElement('span'); count.className='shape-total sr-only'; count.textContent=t`${shapeCatalog.length} shapes`;
   const pin=document.createElement('button'); pin.type='button'; pin.append(toolIcon('Dock shapes')!); pin.setAttribute('aria-label',t('Pin shape library')); pin.setAttribute('aria-pressed','false');
-  const close=document.createElement('button'); close.type='button'; close.textContent='×'; close.setAttribute('aria-label',t('Close shape library')); header.append(heading,count);
+  const close=iconButton('Close',t('Close shape library')); header.append(heading,count);
   const search=document.createElement('input'); search.type='search'; search.placeholder=t('Search shapes…'); search.setAttribute('aria-label',t('Search shapes')); search.autocomplete='off';
   const settings=document.createElement('label'); settings.className='shape-text'; settings.textContent=t('Lettering / content'); const text=document.createElement('input'); text.type='text'; text.value='BRICKWRIGHT'; text.maxLength=48; text.setAttribute('aria-label',t('Shape text')); settings.append(text);
   const moreLabel=document.createElement('label');moreLabel.className='additional-shapes';const more=document.createElement('input');more.type='checkbox';more.setAttribute('aria-label',t('Show additional shapes'));moreLabel.title=t('Show additional shapes');moreLabel.append(more,toolIcon('Additional shapes')!);more.onchange=()=>render();

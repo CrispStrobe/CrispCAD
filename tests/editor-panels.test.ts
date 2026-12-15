@@ -14,7 +14,7 @@ const cleanups:(()=>void)[]=[];
 afterEach(()=>{for(const cleanup of cleanups.splice(0).reverse())cleanup();document.body.replaceChildren();vi.useRealTimers();});
 const host=()=>{const node=document.createElement('div');document.body.append(node);const root=node.attachShadow({mode:'open'}),parent=document.createElement('div');root.append(parent);return {root,parent};};
 const field=(parent:ParentNode,label:string)=>{const result=parent.querySelector<HTMLInputElement|HTMLTextAreaElement>(`[aria-label="${label}"]`);if(!result)throw Error(`Missing ${label}`);return result;};
-const button=(parent:ParentNode,label:string)=>{const result=[...parent.querySelectorAll('button')].find(item=>item.textContent===label);if(!result)throw Error(`Missing ${label}`);return result;};
+const button=(parent:ParentNode,label:string)=>{const result=[...parent.querySelectorAll('button')].find(item=>item.textContent===label||item.getAttribute('aria-label')===label);if(!result)throw Error(`Missing ${label}`);return result;};
 function change(input:HTMLInputElement|HTMLTextAreaElement,value:string){input.value=value;input.setSelectionRange(value.length,value.length);input.dispatchEvent(new Event('input',{bubbles:true,composed:true}));}
 function key(input:HTMLElement,key:string,options:KeyboardEventInit={}){const event=new KeyboardEvent('keydown',{key,bubbles:true,composed:true,cancelable:true,...options});input.dispatchEvent(event);return event;}
 async function submit(input:HTMLInputElement|HTMLTextAreaElement){input.closest('form')!.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));await Promise.resolve();await Promise.resolve();}

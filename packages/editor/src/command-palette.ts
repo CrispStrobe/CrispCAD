@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {newId,paletteCommandSpecs,t} from '@brickwright/cad-core';
+import {iconButton} from './icons.js';
 import type {CadCommand,CadCommandState} from './index.js';
 
 interface PaletteContext extends CadCommandState {
@@ -41,10 +42,7 @@ export function mountCommandPalette(parent:HTMLElement,context:()=>PaletteContex
  const header=document.createElement('header');
  const title=document.createElement('h2');
  title.textContent=t('Command palette');
- const close=document.createElement('button');
- close.type='button';
- close.textContent='×';
- close.setAttribute('aria-label',t('Close command palette'));
+ const close=iconButton('Close',t('Close command palette'),undefined,'dialog-close');
  close.onclick=()=>dialog.close();
  header.append(title,close);
 

@@ -3,6 +3,7 @@ import {isSketchPoint,isOutlineCurveRule,maxConstrainedOutlinePoints,maxOutlineR
 import type {FeatureScalar,OutlineArcSweep,OutlineRelation,SketchOutlineProfile} from '@brickwright/cad-core';
 import {solveOutline} from './outline-constraint-solve.js';
 import type {OutlineDragTarget} from './outline-constraint-solve.js';
+import {iconButton,actionFace} from './icons.js';
 
 const element=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{
  const node=document.createElement(tag);
@@ -84,7 +85,7 @@ export function mountOutlineConstraintControls(form:HTMLElement,dialog:HTMLDialo
   lengthLabel.hidden=constraint.value!=='length';
   radiusLabel.hidden=constraint.value!=='radius';
   const ready=count>=3&&count<=maxConstrainedOutlinePoints&&!wrongCount;
-  add.textContent=t(editIndex===undefined?'Add constraint':'Update constraint');
+  actionFace(add,editIndex===undefined?'Add':undefined,t(editIndex===undefined?'Add constraint':'Update constraint'));
   add.disabled=solving||!ready||editIndex===undefined&&constraints.length>=maxOutlineRelations;
   solve.disabled=solving||!ready||!constraints.length;
   cancel.hidden=editIndex===undefined;
@@ -95,7 +96,7 @@ export function mountOutlineConstraintControls(form:HTMLElement,dialog:HTMLDialo
  };
  function redrawList(){
   list.replaceChildren(...constraints.map((row,index)=>{
-   const entry=element('li'),edit=element('button',t('Edit')),remove=element('button',t('Remove'));
+   const entry=element('li'),edit=iconButton('Edit',t`Edit constraint ${index+1}`),remove=iconButton('Delete',t`Remove constraint ${index+1}`);
    const label=labels()[row.kind],segment=segmentLabel(row.edge);
    const detail=row.kind==='length'||row.kind==='radius'?row.expression:pairKinds.has(row.kind)?segmentLabel(row.other):'';
    entry.append(element('span',[label,segment,detail].filter(Boolean).join(' · ')),edit,remove);

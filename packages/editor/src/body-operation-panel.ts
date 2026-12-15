@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {createCadSession,FeatureEvaluationError,t} from '@brickwright/cad-core';
+import {iconButton} from './icons.js';
 import type {CadDocument,CadSession} from '@brickwright/cad-core';
 
 export function mountBodyOperationPanel(parent:HTMLElement,session:CadSession,evaluate:(doc:CadDocument)=>Promise<unknown>,afterApply:()=>Promise<unknown>){
@@ -26,9 +27,7 @@ export function mountBodyOperationPanel(parent:HTMLElement,session:CadSession,ev
   const header=document.createElement('header');
   const heading=document.createElement('h2');
   heading.textContent=options.title;
-  const close=document.createElement('button');
-  close.textContent='×';
-  close.setAttribute('aria-label',options.closeLabel);
+  const close=iconButton('Close',options.closeLabel,undefined,'dialog-close');
   close.onclick=()=>dialog.close();
   header.append(heading,close);
 

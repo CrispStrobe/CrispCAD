@@ -5,7 +5,7 @@
 import {DEFAULT_PRINT_ESTIMATE,formatPrintEstimate,parseEstimateCommand,runEstimateCommand,DEFAULT_BED_MM,DEFAULT_PIN_CLEARANCE_MM,DEFAULT_PIN_LENGTH_MM,DEFAULT_PIN_MM,DEFAULT_PIN_WALL_MM,formatFitBedPlan,planFitBed,runFitBedCommand,runLayFlatCommand,t} from '@brickwright/cad-core';
 import type {CadSession,FitBedPlan,FitBedSettings,PrintHost,Vec3} from '@brickwright/cad-core';
 import type {SimulationPoint} from './simulation-authoring.js';
-import {toolIcon} from './icons.js';
+import {toolIcon,iconButton} from './icons.js';
 import type {ToolPreview} from './tool-preview.js';
 
 const quote=(value:string)=>'"'+value.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
@@ -123,8 +123,8 @@ export function mountEstimatePanel(options:EstimatePanelOptions){
   fields.append(walls.wrap,infill.wrap,layer.wrap,density.wrap);
   const state=el('p','tool-panel-state');state.setAttribute('role','status');state.append(el('span'));
   const list=el('ul','fit-bed-plan estimate-results'),note=el('p','repair-before'),problem=el('div','tool-panel-problem');problem.setAttribute('role','alert');problem.hidden=true;
-  const footer=el('div','tool-panel-footer'),done=el('button','primary',t('Close'));done.type='button';footer.append(done);
-  panel.append(header,fields,state,list,note,problem,footer);main.append(panel);main.dataset.tool='true';
+  const done=iconButton('Close',t('Close'),undefined,'dialog-close');header.append(done);
+  panel.append(header,fields,state,list,note,problem);main.append(panel);main.dataset.tool='true';
   let ended=false,ticket=0;
   const say=(text:string)=>{state.firstElementChild!.textContent=text;state.hidden=!text;};
   async function update(){

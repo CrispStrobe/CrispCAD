@@ -4,6 +4,7 @@
 // by number. The choice is kept for this visit only; nothing is fetched before "Use the online
 // library" is pressed (or a command says --online).
 import {t} from '@brickwright/cad-core';
+import {iconButton} from './icons.js';
 import type {Vec3} from '@brickwright/cad-core';
 import {LDRAW_MIRROR_URL,blobSource,entriesLdrawLibrary,openLdrawMirror,openZipLdrawLibrary} from '@brickwright/cad-geometry';
 import type {LdrawLibrary} from '@brickwright/cad-geometry';
@@ -30,8 +31,8 @@ export function mountLdrawPanel(shell:HTMLElement,host:LdrawPanelHost){
  folderButton.hidden=!('webkitdirectory' in folderInput);
  const choices=el('div','manufacturing-settings');choices.append(zipButton,folderButton,onlineButton);
  source.append(el('h3','',t('LDraw library')),current,choices,online,zipInput,folderInput);
- const footer=el('footer'),close=button(t('Close'),()=>finish()),insert=button(t('Insert part'),()=>{void run();},'primary');footer.append(close,insert);
- dialog.append(title,partFields,source,status,footer);dialog.addEventListener('keydown',event=>event.stopPropagation());shell.append(dialog);
+ const footer=el('footer'),close=iconButton('Close',t('Close'),()=>finish(),'dialog-close'),insert=button(t('Insert part'),()=>{void run();},'primary');footer.append(insert);
+ const head=el('header','dialog-head');head.append(title,close);dialog.append(head,partFields,source,status,footer);dialog.addEventListener('keydown',event=>event.stopPropagation());shell.append(dialog);
  const show=(text:string,error=false)=>status.replaceChildren(...text.split('\n').map(line=>el('p',error?'manufacturing-error':'',line)));
  function refresh(){
   current.textContent=library?t`In use: ${library.label}`:t('No library chosen yet. The official library is complete.zip from library.ldraw.org.');

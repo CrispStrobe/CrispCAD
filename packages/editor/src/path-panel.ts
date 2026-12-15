@@ -6,6 +6,7 @@ import {operationField} from './body-operation-panel.js';
 import {mountDxfImportControls} from './dxf-import-controls.js';
 import {exportSketchPathDxf} from './sketch-dxf.js';
 import {exportSketchPathDwg} from './sketch-dwg-client.js';
+import {iconButton} from './icons.js';
 
 const element=<K extends keyof HTMLElementTagNameMap>(tag:K,value?:string)=>{
  const node=document.createElement(tag);
@@ -31,8 +32,7 @@ export function mountPathPanel(parent:HTMLElement,session:CadSession,showObjects
   let vertexIds=profile?.vertexIds,anchors=profile?.anchors,segmentConstraints=profile?.segmentConstraints;
   dialog.replaceChildren();
 
-  const header=element('header'),close=element('button','×');
-  close.setAttribute('aria-label',t('Close path editor'));
+  const header=element('header'),close=iconButton('Close',t('Close path editor'),undefined,'dialog-close');
   close.onclick=()=>dialog.close();
   header.append(element('h2',t('Sketch path')),close);
 
@@ -71,9 +71,8 @@ export function mountPathPanel(parent:HTMLElement,session:CadSession,showObjects
   const constraints=element('details');
   constraints.className='sketch-expressions';
   const segment=element('select'),distance=element('input'),direction=element('input');
-  const applyConstraint=element('button',t('Constrain segment')),removeConstraint=element('button',t('Remove segment constraint'));
-  constraints.append(element('summary',t('Segment constraints')),
-   element('p',t('The first point drives the next. Set endpoint distance and direction from sketch +X, counterclockwise. Both fields accept parameters. Remove the constraints before inserting, removing, or reordering point rows.')),
+  const applyConstraint=element('button',t('Constrain segment')),removeConstraint=iconButton('Delete',t('Remove segment constraint'));
+  constraints.append(Object.assign(element('summary',t('Segment constraints')),{title:t('The first point drives the next. Set endpoint distance and direction from sketch +X, counterclockwise. Both fields accept parameters. Remove the constraints before inserting, removing, or reordering point rows.')}),
    operationField(t('Path segment'),segment).label,operationField(t('Endpoint distance (mm)'),distance).label,
    operationField(t('Direction (deg)'),direction).label,applyConstraint,removeConstraint);
   fields.append(constraints,closureHint);
@@ -109,7 +108,7 @@ export function mountPathPanel(parent:HTMLElement,session:CadSession,showObjects
   const footer=element('footer');
   footer.append(status,closePath,save);
   if(id){
-   const remove=element('button',t('Delete path'));
+   const remove=iconButton('Delete',t('Delete path'));
    remove.onclick=()=>change(()=>session.removeSketchPath(id));
    footer.insertBefore(remove,closePath);
   }

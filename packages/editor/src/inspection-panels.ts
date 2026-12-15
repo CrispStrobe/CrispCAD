@@ -5,6 +5,7 @@
 // model's bodies). Dialogs in the manufacturing check's style: touch-sized controls, no keyboard
 // needed, nothing saved with the model and no history entry.
 import {FILAMENT_DIAMETER_MM,SECTION_SCAN_DEFAULT_PLANES,SECTION_SCAN_MAX_PLANES,sectionPlaneLabel,surfaceBlendLabel,t} from '@brickwright/cad-core';
+import {iconButton} from './icons.js';
 import type {BodyInspection} from '@brickwright/cad-geometry';
 import type {SectionMeasure,SectionProbeReport,SectionProbeRequest} from '@brickwright/cad-core';
 import type {CadDocument,ManufacturingMark,MaterialsReport,MaterialsRequest,StepEvidence,SurfaceBlend,SurfaceBlendReport,SurfaceBlendRequest} from '@brickwright/cad-core';
@@ -20,9 +21,10 @@ function toggle(parent:HTMLElement,label:string,checked=false,title?:string){
 function frame(shell:HTMLElement,title:string,kind:string){
  const dialog=el('dialog',`export-dialog manufacturing-dialog inspection-dialog`);dialog.dataset.inspection=kind;dialog.setAttribute('aria-label',title);
  const options=el('div','manufacturing-settings'),results=el('div','manufacturing-results');results.setAttribute('aria-live','polite');
- const footer=el('footer'),close=el('button','',t('Close')),run=el('button','primary',t('Run'));
- close.type=run.type='button';footer.append(close,run);
- dialog.append(el('h2','',title),options,results,footer);
+ const footer=el('footer'),close=iconButton('Close',t('Close'),undefined,'dialog-close'),run=el('button','primary',t('Run'));
+ run.type='button';footer.append(run);
+ const head=el('header','dialog-head');head.append(el('h2','',title),close);
+ dialog.append(head,options,results,footer);
  dialog.addEventListener('keydown',event=>event.stopPropagation());
  shell.append(dialog);
  let controller:AbortController|undefined,sequence=0;

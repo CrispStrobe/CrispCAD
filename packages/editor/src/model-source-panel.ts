@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {constructionInputs,t,mergeModelSource,modelSourceEntityAt,modelSourceEntityRange} from '@brickwright/cad-core';
+import {iconButton} from './icons.js';
 import type {CadSession,CadDocument,GeneratorRecipe} from '@brickwright/cad-core';
 import {solveOutlinePoints} from './outline-constraint-solve.js';
 const el=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
 /** Nonmodal companion to the canvas. Drafts never overwrite newer GUI work. */
 export function mountModelSourcePanel(parent:HTMLElement,before:HTMLElement,session:CadSession,evaluate:(doc:CadDocument)=>Promise<unknown>,regenerate:(recipe:GeneratorRecipe,name:string)=>CadDocument){
  const panel=el('section');panel.className='model-source-pane';panel.hidden=true;panel.setAttribute('aria-label',t('Model source'));
- const header=el('header'),heading=el('strong',t('Model source')),follow=el('input'),followLabel=el('label',t('Follow selection')),close=el('button',t('Close model source'));
+ const header=el('header'),heading=el('strong',t('Model source')),follow=el('input'),followLabel=el('label',t('Follow selection')),close=iconButton('Close',t('Close model source'),undefined,'dialog-close');
  follow.type='checkbox';follow.checked=true;follow.setAttribute('aria-label',t('Follow selection'));followLabel.prepend(follow);header.append(heading,followLabel,close);
  const help=el('p',t('GUI edits update this source. Apply creates one model-history step. Drafts do not change the model.'));
  const input=el('textarea');input.spellcheck=false;input.wrap='off';input.setAttribute('aria-label',t('Design source'));

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {newId,t} from '@brickwright/cad-core';
+import {iconButton} from './icons.js';
 import type {CadSession,Vec3} from '@brickwright/cad-core';
 import {createTerminalController} from './terminal-controller.js';
 import type {TerminalCompletion,TerminalOptions,TerminalState} from './terminal-controller.js';
@@ -11,7 +12,7 @@ export function mountTerminalPanel(parent:HTMLElement,session:CadSession,options
  const controller=createTerminalController(session,options);
  const panel=el('section');panel.className='cad-terminal';panel.hidden=true;panel.setAttribute('aria-label',t('CAD terminal'));
  const header=el('header'),title=el('h2',t('CAD terminal')),hint=el('span',t('Tab completes · ↑↓ history · Esc cancels · paste several lines to run a script'));
- const code=el('button',t('Code workspace')),clear=el('button',t('Clear transcript')),close=el('button','×');
+ const code=el('button',t('Code workspace')),clear=el('button',t('Clear transcript')),close=iconButton('Close',t('Close terminal'));
  code.type=clear.type=close.type='button';code.onclick=options.openCodeWorkspace;clear.onclick=()=>controller.clear();close.setAttribute('aria-label',t('Close terminal'));close.onclick=()=>setVisible(false);
  header.append(title,hint,code,clear,close);
  const log=el('ol');log.className='terminal-log';log.setAttribute('aria-label',t('Command transcript'));

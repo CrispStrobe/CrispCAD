@@ -3,6 +3,7 @@
 // model; a bend chosen in the drawing or the table is marked on the bent part, and one chosen there is marked here.
 // For cutting it writes the DXF: the contour only, or with the bend lines on layers of their own.
 import {bendOrderLines,parseSheetCommand,runSheetCommand,sheetFeatures,t} from '@brickwright/cad-core';
+import {iconButton} from './icons.js';
 import type {CadSession,ExactCommandFile,ExactCommandHost,FlatPatternReport,ManufacturingMark} from '@brickwright/cad-core';
 
 export interface FlatPatternPanelOptions {
@@ -24,7 +25,7 @@ export function mountFlatPatternPanel(parent:HTMLElement,options:FlatPatternPane
  const {session}=options,ns='http://www.w3.org/2000/svg';
  const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text='')=>{const e=document.createElement(tag);if(className)e.className=className;if(text)e.textContent=text;return e;};
  const panel=el('section','flat-pattern');panel.hidden=true;panel.setAttribute('role','region');panel.setAttribute('aria-label',t('Flat pattern'));
- const head=el('div','flat-pattern-head'),title=el('h2','',t('Flat pattern')),size=el('p','flat-pattern-size'),shut=el('button','','×');shut.type='button';shut.setAttribute('aria-label',t('Close flat pattern'));head.append(title,size,shut);
+ const head=el('div','flat-pattern-head'),title=el('h2','',t('Flat pattern')),size=el('p','flat-pattern-size'),shut=iconButton('Close',t('Close flat pattern'),undefined,'dialog-close');head.append(title,size,shut);
  const drawing=document.createElementNS(ns,'svg');drawing.setAttribute('class','flat-pattern-drawing');drawing.setAttribute('role','img');
  const state=el('p','hint'),problem=el('p','flat-pattern-problem');state.setAttribute('role','status');problem.setAttribute('role','alert');
  const table=el('table'),body=el('tbody'),cutting=el('div','flat-pattern-cutting'),cut=el('button','primary',t('For cutting (DXF)')),lines=el('button','',t('DXF with bend lines'));cut.type=lines.type='button';

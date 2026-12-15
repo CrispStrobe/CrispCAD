@@ -16,6 +16,7 @@ import {exportDrawingSvg} from './drawing-svg.js';
 import {exportDrawingDxf} from './drawing-dxf.js';
 import {exportDrawingDwg} from './drawing-dwg-client.js';
 import type {DxfVersion} from './drawing-dxf.js';
+import {iconButton,actionFace} from './icons.js';
 
 const element=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{
  const el=document.createElement(tag);
@@ -165,7 +166,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
    label('Jog at (mm)',jogAt);
    const jogHint=element('small');
    form.append(jogHint);
-   const extraJogs=element('div'),addJog=element('button',t('Add jog'));
+   const extraJogs=element('div'),addJog=iconButton('Add',t('Add jog'));
    extraJogs.className='drawing-jog-list';
    const jogRows:{at:HTMLInputElement;position:HTMLInputElement;remove:HTMLButtonElement}[]=[];
    const updateJogRows=()=>{
@@ -182,7 +183,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
     addJog.disabled=jogRows.length>=assemblySectionJogLimit-1;
    };
    const appendJog=(jog?:DrawingSectionJog)=>{
-    const row=element('div'),at=element('input'),position=element('input'),remove=element('button');
+    const row=element('div'),at=element('input'),position=element('input'),remove=iconButton('Delete','');
     at.maxLength=position.maxLength=160;
     at.value=String(jog?.at??'');
     position.value=String(jog?.position??'');
@@ -231,13 +232,13 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
    label('First dimension anchor',from,dimensions);label('Second dimension anchor',to,dimensions);
    label('Paper X (mm)',paperX,dimensions);label('Paper Y (mm)',paperY,dimensions);
    const pick=element('button',t('Pick dimension position'));
-   const add=element('button',t('Add dimension'));
+   const add=element('button');actionFace(add,'Add',t('Add dimension'));
    const list=element('ul');list.className='drawing-dimension-list';
    dimensions.append(pick,add,list);form.append(assembly?edgePanel:dimensions);
    if(!assembly)form.append(setPanel);
    if(assembly)form.append(gdtPanel);
    const heading=element('header');
-   const close=element('button','×');close.setAttribute('aria-label',t('Close drawing'));
+   const close=iconButton('Close',t('Close drawing'),undefined,'dialog-close');
    close.onclick=()=>dialog.close();heading.append(element('h2',t('Drawing sheet')),close);
    const preview=element('div');preview.className='drawing-preview';
    const status=element('p');status.setAttribute('role','status');status.setAttribute('aria-label',t('Drawing status'));
@@ -254,7 +255,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
    dxfVersion.add(new Option(t('DXF R12 (ellipses as polylines)'),'R12'));
    dxfVersion.value=lastDxfVersion;
    if(onExport)label('DXF version',dxfVersion);
-   const remove=element('button',t('Remove drawing sheet'));
+   const remove=iconButton('Delete',t('Remove drawing sheet'));
    footer.append(status);
    if(saved)footer.append(remove);
    if(onExport)footer.append(pdf,svgButton,dxfButton,dwgButton);
@@ -381,16 +382,14 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
     else if(to.options.length>1)to.selectedIndex=1;
     to.parentElement!.hidden=curved;
     add.disabled=!layout||!from.options.length||(!editing&&annotations.length>=drawingAnnotationLimit);
-    add.textContent=t(editing?'Apply dimension':'Add dimension');
+    actionFace(add,editing?undefined:'Add',t(editing?'Apply dimension':'Add dimension'));
     pick.disabled=!layout;
     list.replaceChildren();
     for(const [i,item] of annotations.entries()){
      const row=element('li');
      const invalid=layout?.annotationIssues.includes(item.id);
-     const edit=element('button',t`Edit dimension ${i+1}`);
-     edit.title=labels[item.kind];
-     const remove=element('button','×');
-     remove.setAttribute('aria-label',t`Remove dimension ${i+1}`);
+     const edit=iconButton('Edit',t`Edit dimension ${i+1}`);
+     const remove=iconButton('Delete',t`Remove dimension ${i+1}`);
      if(invalid)row.append(element('small',t('Anchor unavailable')));
      edit.onclick=()=>{
       editing=item.id;kind.value=item.kind;refreshDimensions();

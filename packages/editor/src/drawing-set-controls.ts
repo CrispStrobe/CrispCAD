@@ -6,6 +6,7 @@ import {dimensionSetRefusal,drawingDimensionSetAnchorLimit,drawingDimensionSetLi
 import type {DrawingDimensionSet,DrawingDimensionSetKind} from '@brickwright/cad-core';
 import type {DrawingLayout} from './drawing-page.js';
 import {placeDrawingDimensionSet} from './drawing-dimension-set.js';
+import {iconButton,actionFace} from './icons.js';
 
 export function mountDrawingSetControls(panel:HTMLDetailsElement,preview:HTMLElement,status:HTMLElement,sets:DrawingDimensionSet[],
  layout:()=>DrawingLayout|undefined,sketchId:()=>string|undefined,render:()=>void){
@@ -75,14 +76,12 @@ export function mountDrawingSetControls(panel:HTMLDetailsElement,preview:HTMLEle
  function refresh(){
   const page=layout();
   suggest();
-  add.textContent=t(editing?'Apply dimension set':'Add dimension set');
+  actionFace(add,editing?undefined:'Add',t(editing?'Apply dimension set':'Add dimension set'));
   pick.disabled=!page;
   listAnchors();
   list.replaceChildren();
   for(const [i,item] of sets.entries()){
-   const row=el('li'),edit=el('button',t`Edit dimension set ${i+1}`),remove=el('button','×');
-   edit.title=names[item.kind];
-   remove.setAttribute('aria-label',t`Remove dimension set ${i+1}`);
+   const row=el('li'),edit=iconButton('Edit',t`Edit dimension set ${i+1}`),remove=iconButton('Delete',t`Remove dimension set ${i+1}`);
    if(page?.annotationIssues.includes(item.id))row.append(el('small',t('Anchor unavailable')));
    edit.onclick=()=>{
     editing=item.id;placed=true;kind.value=item.kind;axis.value=item.axis;

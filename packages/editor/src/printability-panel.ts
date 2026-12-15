@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {t} from '@brickwright/cad-core';
+import {iconButton} from './icons.js';
 import type {CadDocument} from '@brickwright/cad-core';
 import {DEFAULT_PRINTABILITY_SETTINGS} from '@brickwright/cad-geometry';
 import type {PrintabilityReport, PrintabilitySettings} from '@brickwright/cad-geometry';
@@ -54,9 +55,9 @@ export function mountPrintabilityPanel(shell: HTMLElement, getDocument: () => Ca
   const results = document.createElement('div'); results.className = 'printability-results'; results.setAttribute('aria-live', 'polite');
   const note = document.createElement('p'); note.textContent = `${t('Each body is checked as a separate part resting on the bed.')} ${t('Sampled screening of the tessellated mesh, not a guarantee of a successful print.')}`;
   const footer = document.createElement('footer');
-  const close = document.createElement('button'); close.type = 'button'; close.textContent = t('Close'); close.onclick = () => dialog.close();
+  const close = iconButton('Close', t('Close'), () => dialog.close(), 'dialog-close');
   const run = document.createElement('button'); run.type = 'button'; run.className = 'primary'; run.textContent = t('Run check');
-  footer.append(close, run); dialog.append(heading, form, results, note, footer);
+  footer.append(run); const head = document.createElement('header'); head.className = 'dialog-head'; head.append(heading, close); dialog.append(head, form, results, note, footer);
   dialog.addEventListener('keydown', event => event.stopPropagation());
   shell.append(dialog);
   let sequence = 0;

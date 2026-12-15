@@ -315,10 +315,25 @@ export const editorStyle = `
 .sweep-requirements[data-pass=false]{color:#ff8a80}.sweep-requirements[data-pass=true]{color:#5fd38d}
 .printer-panel{margin-top:14px;padding-top:10px;border-top:1px solid #33424e}
 .joint-checks{list-style:none;margin:4px 0;padding:0;display:grid;gap:3px;font-size:12px;font-variant-numeric:tabular-nums}.joint-checks li{padding:3px 6px;border-radius:6px;background:#1c2a36;color:#cfe0d4}.joint-checks li[data-state=warn]{background:#3a3420;color:#f1d98a}.joint-checks li[data-state=fail]{background:#622e31;color:#ffe6e3}.joint-play{margin:2px 0}
-.printer-choose{display:flex;gap:6px;margin:6px 0}.printer-choose select{flex:1;min-width:0;min-height:36px}
-.printer-fit{grid-template-columns:18px 1fr auto}
-.printer-ask{margin-top:8px;padding:8px;border:1px solid #5d8fb3;border-radius:6px;display:grid;gap:6px}
-.printer-sizes{display:flex;flex-wrap:wrap;gap:6px}.printer-sizes button{min-width:64px;min-height:40px}
-.printer-panel button{min-height:36px}
-@media(pointer:coarse){.printer-panel button,.printer-choose select,.printer-panel input,.printer-panel select{min-height:44px}}
+/* Printer (its own panel beside Parameters, not under Properties): profile, then the fits as a compact table. */
+dialog.printer-panel{position:fixed;inset:64px 12px auto auto;margin:0;width:min(400px,calc(100vw - 24px));max-height:calc(100vh - 120px);overflow:auto;z-index:40;padding:8px 10px 10px;background:#15212b;color:#e8eef4;border:1px solid #405565;border-radius:10px;box-shadow:0 10px 30px #0008}
+.printer-head{display:flex;align-items:center;gap:8px}.printer-head h2{margin:0;font-size:14px}
+.printer-choose{display:flex;gap:4px;align-items:center;margin:4px 0 8px}.printer-choose select{flex:1;min-width:0;min-height:40px}
+table.printer-fits{width:100%;border-collapse:collapse;font-size:12px}
+.printer-fits th,.printer-fits td{padding:3px 4px;text-align:left;border-bottom:1px solid #2b3a46;font-weight:400}
+.printer-fits thead th{font-size:11px;color:#9fb0c0}
+.printer-fits tbody th{overflow-wrap:anywhere}
+.printer-value{white-space:nowrap}
+.fit-unmeasured{display:inline-block;width:7px;height:7px;margin-left:6px;border:1.5px solid #9fb0c0;border-radius:50%;vertical-align:middle}
+select.printer-best{min-height:36px;min-width:72px}
+.printer-panel .requirements-form{margin:0 0 8px}
+.panel-hint{margin:2px 0 6px;font-size:12px;color:#9bb0c0;cursor:help}
+@media(pointer:coarse){.printer-choose select,select.printer-best,.printer-panel input,.printer-panel .requirement-actions button{min-height:44px}}
+/* Standard actions as icons (iconButton): 44 px targets, the words in the tooltip and accessible name. */
+button.icon-button.icon-button{width:44px;min-width:44px;height:44px;min-height:44px;padding:0;display:inline-flex;flex:none;flex-direction:row;align-items:center;justify-content:center;gap:0;background:transparent;border:1px solid transparent;border-radius:8px;color:#bdd0de;font-size:0}
+button.icon-button.icon-button:hover:not(:disabled){border-color:#405565;color:#fac15a}
+button.icon-button.icon-button:disabled{opacity:.45}
+button.icon-button.icon-button>.tool-icon{width:20px;height:20px}
+.dialog-close{margin-left:auto}
+.dialog-head{display:flex;align-items:center;gap:8px}.dialog-head>h2{margin:0;flex:1}
 `;

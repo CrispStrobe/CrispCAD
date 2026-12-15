@@ -6,6 +6,7 @@
 // keyboard. Names are edited in place (no browser prompt). Document version 51 adds linked instances
 // (Groups tab) and mates between faces (Mates tab; the exact kernel names the faces).
 import {MATE_KINDS,MateError,createPlanetaryDocument,explodeOffsets,formatMateSolution,formatMechanismReport,mechanismNotes,groupBodies,listJoints,matedBodies,mateLabel,mateValue,mechanismPose,newId,planExplodedView,planMechanism,sessionMates,solveMates,t} from '@brickwright/cad-core';
+import {iconButton} from './icons.js';
 import type {AssemblyMate,CadDocument,CadSession,ExplodeBodyBounds,MateBodyFaces,MateFace,MateKind,MechanismReport,MechanismSettings,RigidMotion,Vec3} from '@brickwright/cad-core';
 import type {FaceHit,PickableFaces} from './viewport-face-pick.js';
 
@@ -31,8 +32,8 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
  const tabs=el('div','assembly-tabs');tabs.setAttribute('role','tablist');
  const body=el('div','assembly-body');
  const status=el('p','assembly-status');status.setAttribute('aria-live','polite');
- const footer=el('footer'),close=button(t('Close'),()=>dialog.close());footer.append(close);
- dialog.append(heading,tabs,body,status,footer);
+ const close=iconButton('Close',t('Close'),()=>dialog.close(),'dialog-close');const head=el('header','dialog-head');head.append(heading,close);
+ dialog.append(head,tabs,body,status);
  dialog.addEventListener('keydown',event=>event.stopPropagation());
  shell.append(dialog);
  let tab:Tab='groups',renaming:string|undefined;
@@ -142,7 +143,7 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
  function renderExplode(){
   const views=doc().assembly?.views??[];
   const list=el('ul','assembly-list');
-  for(const v of views){const li=el('li','assembly-row');li.dataset.view=v.id;li.append(el('span','',t`${v.name} · ${v.steps.length} steps`),button(t('Show'),()=>startBar({kind:'explode',view:v.id},1),'primary'),button(t('Delete'),()=>attempt(()=>{session.removeExplodedView(v.id);return t`Deleted the exploded view ${v.name}.`;})));list.append(li);}
+  for(const v of views){const li=el('li','assembly-row');li.dataset.view=v.id;li.append(el('span','',t`${v.name} · ${v.steps.length} steps`),button(t('Show'),()=>startBar({kind:'explode',view:v.id},1),'primary'),iconButton('Delete',t('Delete'),()=>attempt(()=>{session.removeExplodedView(v.id);return t`Deleted the exploded view ${v.name}.`;})));list.append(li);}
   if(!views.length)list.append(el('li','assembly-hint',t('No exploded views yet.')));
   const form=el('div','assembly-form');
   const mode=el('select');mode.setAttribute('aria-label',t('Explode mode'));for(const [value,label] of [['axis','Along an axis'],['radial','Away from the centre']] as const){const o=el('option','',t(label));o.value=value;mode.append(o);}
@@ -172,7 +173,7 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
   for(const c of configs){
    const li=el('li','assembly-row');li.dataset.configuration=c.name;
    const text=`${c.id===a?.active?'✓ ':''}${c.name}: ${Object.entries(c.parameters).map(([k,v])=>`${k} = ${v}`).join(', ')||t('no parameters')}${c.suppressed.length?t`; ${c.suppressed.length} suppressed`:''}`;
-   li.append(el('span','',text),button(t('Use'),()=>attempt(()=>{session.useConfiguration(c.id);return t`Switched to the configuration ${c.name}.`;}),'primary'),button(t('Delete'),()=>attempt(()=>{session.removeConfiguration(c.id);return t`Deleted the configuration ${c.name}.`;})));
+   li.append(el('span','',text),button(t('Use'),()=>attempt(()=>{session.useConfiguration(c.id);return t`Switched to the configuration ${c.name}.`;}),'primary'),iconButton('Delete',t('Delete'),()=>attempt(()=>{session.removeConfiguration(c.id);return t`Deleted the configuration ${c.name}.`;})));
    list.append(li);
   }
   if(!configs.length)list.append(el('li','assembly-hint',t('No configurations yet.')));
@@ -222,7 +223,7 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
   const d=doc(),mates=d.assembly?.mates??[];
   const list=el('ul','assembly-list');
   mates.forEach(m=>{const li=el('li','assembly-row');li.dataset.mate=m.id;
-   li.append(el('span','',`${mateLabel(mates,m)}${mateValue(m)?` ${mateValue(m)}`:''}${m.aligned?t(' (aligned)'):''}: ${name(m.a.body)} – ${name(m.b.body)}${m.plane?t` about ${name(m.plane.body)}`:''}`),button(t('Delete'),()=>attempt(()=>{session.setMates('Delete mate',mates.filter(x=>x!==m));return t`Deleted ${mateLabel(mates,m)}; the bodies stay where they are.`;})));
+   li.append(el('span','',`${mateLabel(mates,m)}${mateValue(m)?` ${mateValue(m)}`:''}${m.aligned?t(' (aligned)'):''}: ${name(m.a.body)} – ${name(m.b.body)}${m.plane?t` about ${name(m.plane.body)}`:''}`),iconButton('Delete',t('Delete'),()=>attempt(()=>{session.setMates('Delete mate',mates.filter(x=>x!==m));return t`Deleted ${mateLabel(mates,m)}; the bodies stay where they are.`;})));
    list.append(li);});
   if(!mates.length)list.append(el('li','assembly-hint',t('No mates yet.')));
   if(!host.faces){body.append(list,el('p','assembly-hint',t('Mates need the exact kernel, which this host does not provide.')));return;}

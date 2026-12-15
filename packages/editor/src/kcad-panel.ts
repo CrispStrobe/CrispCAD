@@ -4,6 +4,7 @@
 // CAD Script body in one Undo step. The script itself is a draft of this device (it can be saved as
 // a .kcad.ts file); the bounded converter reads it, nothing is executed.
 import {t,importKernelCADFile,CadCodeError} from '@brickwright/cad-core';
+import {iconButton} from './icons.js';
 import type {CadDocument,CadSession,ExactCommandHost,KernelCADFileImport} from '@brickwright/cad-core';
 import type {GeometryResult} from '@brickwright/cad-geometry';
 import type {CodeWorkspaceStorage} from './code-workspace-state.js';
@@ -41,7 +42,7 @@ export function mountKcadPanel(shell:HTMLElement,session:CadSession,host:KcadPan
  const header=el('header'),heading=el('h2','',t('kernelCAD script')),language=el('select');language.setAttribute('aria-label',t('Language'));
  for(const [value,label] of [['kcad','kernelCAD'],['cadcode','CAD Script']]){const option=el('option','',label);option.value=value;language.append(option);}
  const button=(text:string,action:()=>void,className='')=>{const b=el('button',className,text);b.type='button';b.onclick=action;return b;};
- header.append(heading,language,button(t('Close code'),()=>close()));
+ header.append(heading,language,iconButton('Close',t('Close code'),()=>close(),'dialog-close'));
  const layout=el('div','code-layout'),left=el('div','code-source-pane'),right=el('div','code-preview-pane');
  const source=el('textarea');source.setAttribute('aria-label',t('kernelCAD source'));source.spellcheck=false;source.wrap='off';
  const files=el('div','code-interchange'),picker=el('input');picker.type='file';picker.accept='.ts,.js';picker.hidden=true;picker.setAttribute('aria-label',t('Open kernelCAD file'));

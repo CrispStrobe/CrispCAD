@@ -43,7 +43,7 @@ import { editorStyle } from './style.js';
 import {themedEditorStyle} from './color-mode.js';
 import type {CadColorMode} from './color-mode.js';
 export type {CadColorMode} from './color-mode.js';
-import { toolIcon } from './icons.js';
+import { toolIcon, iconButton } from './icons.js';
 import {placeFragment} from './surface-placement.js';
 import type {PlacementPointer} from './surface-placement.js';
 import type {ShapeBrowserLayout} from './shape-picker.js';
@@ -245,6 +245,8 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   function button(label: string, action: () => unknown, parent: HTMLElement = toolParent, className = '', translate = true) {
     const b = el('button', className); const icon = toolIcon(label); if (icon) b.append(icon); const display = translate ? t(label) : label; b.append(el('span', '', display)); b.type = 'button'; b.title = display; b.setAttribute('aria-label', display); b.addEventListener('click', () => run(action)); parent.append(b); return b;
   }
+  /** An Edit action as a pencil icon; the words are its tooltip and accessible name. */
+  function editButton(label: string, action: () => unknown, parent: HTMLElement) { const b = iconButton('Edit', t(label), () => run(action)); parent.append(b); return b; }
   function togglePanel(panel: HTMLElement, toggle: HTMLButtonElement) { const visible = getComputedStyle(panel).display !== 'none'; panel.classList.toggle('closed', visible); panel.classList.toggle('open', !visible); toggle.setAttribute('aria-pressed', String(!visible)); }
   const simulation=mountSimulationPanel(viewHost,session,options.wasmURL,whenIdle,value=>viewport.setSimulationPoses(value),{connectorHandles:visible=>viewport.setConnectorHandlesVisible(visible),dragEnabled:enabled=>viewport.setSimulationDragEnabled(enabled),pickPoint:done=>viewport.pickPoint(done),traces:paths=>viewport.setSimulationTraces(paths),canvas:viewport.canvas,onExport:options.onExport,onInterrupt:options.onSimulationInterrupt});
   viewport.setSimulationDrag(value=>{void(value?simulation.dragBody(value.bodyId,value.point,value.target):simulation.releaseDrag()).catch(error=>{viewport.cancelSimulationDrag();options.onError?.(error);});});
@@ -1164,7 +1166,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   setMode('select');
   const browserExpanded=new Set<string>();let browserProject="";
   function buildTree() {
-    tree.replaceChildren();const content=el('div','browser-content'); const header = el('div', 'panel-header'); header.append(el('h2', '', t('Objects'))); button('Close objects', () => { tree.classList.remove('open'); tree.classList.add('closed'); partsToggle.setAttribute('aria-pressed', 'false'); }, header); tree.append(header,content);if(iterationControl){const footer=el('div','browser-history');footer.append(el('span','',t('History')),iterationControl);tree.append(footer);}
+    tree.replaceChildren();const content=el('div','browser-content'); const header = el('div', 'panel-header'); header.append(el('h2', '', t('Objects'))); header.append(iconButton('Close', t('Close objects'), () => { tree.classList.remove('open'); tree.classList.add('closed'); partsToggle.setAttribute('aria-pressed', 'false'); })); tree.append(header,content);if(iterationControl){const footer=el('div','browser-history');footer.append(el('span','',t('History')),iterationControl);tree.append(footer);}
     titleInput.value = session.state.document.title;
     const selected = session.state.selection; const doc = session.state.document;
     if(browserProject!==doc.id){browserExpanded.clear();browserProject=doc.id;}
@@ -1188,7 +1190,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       if(constructionInputs(n).length&&!n.generator&&!n.physics?.sourcePreset){
         const inputs=section(`inputs:${id}`,'Inputs',item);const children=el('div','children');inputs.append(children);constructionInputs(n).forEach(input=>append(input,children,true));
       }else if(n.kind==='code'){
-        const definition=section(`code:${id}`,'Code & parameters',item);button('Edit code definition',()=>codePanel.open(id),definition);
+        const definition=section(`code:${id}`,'Code & parameters',item);editButton('Edit code definition',()=>codePanel.open(id),definition);
         const compiled=compileCode(n.program);for(const [name,value] of Object.entries(compiled.values)){const entry=el('div','browser-value');entry.append(el('span','',name),el('span','',`${Number(value.value.toFixed(4))} ${compiled.parameters[name].unit==='scalar'?'':compiled.parameters[name].unit}`));definition.append(entry);}
       }else if(n.kind==='extrusion'||n.kind==='revolution'){
         const definition=section(`${n.kind}:${id}`,n.kind==='extrusion'?'Sketch & extrusion':'Sketch & revolution',item);const sketch=doc.sketches?.[n.sketchId];if(sketch)button(t`Edit sketch: ${sketch.name}`,()=>sketchPanel.open(id),definition);
@@ -1237,7 +1239,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       }
       for(const sheet of sheets)button(t`Drawing: ${sheet.title}`,()=>drawingPanel.open({sheetId:sheet.id}),group);
     }
-    const parameters=Object.entries(doc.parametric?.parameters??{});if(parameters.length){const group=section('parameters',t`Parameters · ${parameters.length}`,content);button('Edit model parameters',()=>parametersPanel.open(),group);for(const [name,p] of parameters){const entry=el('div','browser-value');entry.append(el('span','',name),el('span','',p.expression));group.append(entry);}}
+    const parameters=Object.entries(doc.parametric?.parameters??{});if(parameters.length){const group=section('parameters',t`Parameters · ${parameters.length}`,content);editButton('Edit model parameters',()=>parametersPanel.open(),group);for(const [name,p] of parameters){const entry=el('div','browser-value');entry.append(el('span','',name),el('span','',p.expression));group.append(entry);}}
 
     if (!doc.roots.length) content.append(el('p', 'hint', t('No objects yet. Start with a box.')));
   }
@@ -1247,7 +1249,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   }
   function buildInspector(){buildInspectorFields();inspector.append(requirementsPanel.element,printerPanel.element);}
   function buildInspectorFields() {
-    inspector.replaceChildren(); const header = el('div', 'panel-header'); header.append(el('h2', '', t('Properties'))); button('Close properties', () => { inspector.classList.remove('open'); inspector.classList.add('closed'); propertiesToggle.setAttribute('aria-pressed', 'false'); }, header); inspector.append(header);
+    inspector.replaceChildren(); const header = el('div', 'panel-header'); header.append(el('h2', '', t('Properties'))); header.append(iconButton('Close', t('Close properties'), () => { inspector.classList.remove('open'); inspector.classList.add('closed'); propertiesToggle.setAttribute('aria-pressed', 'false'); })); inspector.append(header);
     if(canAddRobotElectronics(session.state.document)){
       const complete=button('Add controller and power',()=>{
         if(simulation.state.state!=='idle')throw new Error(t('Stop simulation before adding electronics.'));
@@ -1316,11 +1318,11 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       if(surfaceDetail.children.length>1)form.append(surfaceDetail);
       const apply=button('Apply shape parameters',async()=>{const expected=session.state.revision;apply.disabled=true;try{const fragment=createPresetDocument(draft.preset,'BRICKWRIGHT',{recipe:draft});await client.evaluate(fragment);if(disposed)return;if(session.state.revision!==expected)throw new Error(t('The model changed while generating this shape. Apply again.'));session.replaceGenerated(id,fragment);await whenIdle();}finally{apply.disabled=false;}},form,'primary');if(n.generator){const advanced=el('details');advanced.append(el('summary','',t('Advanced')));button('Detach generator',()=>session.detachGenerator(id),advanced);form.append(advanced);}inspector.append(form);
     }
-    if(n.kind==='code')button('Edit code',()=>codePanel.open(id),inspector);
+    if(n.kind==='code')editButton('Edit code',()=>codePanel.open(id),inspector);
     if(n.kind==='surface')inspector.append(el('p','hint',t`Open sheet, ${n.display?.openEdges?.length??0} open edges: never printed or exported as a solid.`));
-    if(n.kind==='mirror')button('Edit mirror',()=>mirrorPanel.open(id,true),inspector);
-    if(n.kind==='split'){inspector.append(el('p','hint',t`Split at ${n.normal.map(v=>Number(v.toFixed(4))).join(', ')} · ${String(n.offset)} mm · ${n.side==='positive'?t('+ side'):t('− side')}`));button('Edit split',()=>splitPanel.open(id,true),inspector);}
-    if(n.kind==='pattern')button('Edit pattern',()=>patternPanel.open(id,true),inspector);
+    if(n.kind==='mirror')editButton('Edit mirror',()=>mirrorPanel.open(id,true),inspector);
+    if(n.kind==='split'){inspector.append(el('p','hint',t`Split at ${n.normal.map(v=>Number(v.toFixed(4))).join(', ')} · ${String(n.offset)} mm · ${n.side==='positive'?t('+ side'):t('− side')}`));editButton('Edit split',()=>splitPanel.open(id,true),inspector);}
+    if(n.kind==='pattern')editButton('Edit pattern',()=>patternPanel.open(id,true),inspector);
     if(n.kind==='exact-feature'){
       const size=typeof n.size==='number'?n.operation==='draft'||n.operation==='bend'?`${n.size}°`:`${n.size} mm`:n.size,stale=staleExactFeatures(session.state.document,[id]).includes(id);
       inspector.append(el('p','hint',t`Exact ${t(n.operation)} · ${size} · ${stale?t('out of date'):t('up to date')}`));
@@ -1332,7 +1334,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     }
     if(n.kind==='hole'){
       inspector.append(el('p','hint',describeHole(n)));
-      button('Edit standard hole',()=>fasteningPanel.openHole(id),inspector);
+      editButton('Edit standard hole',()=>fasteningPanel.openHole(id),inspector);
       button('Fasten this hole',()=>fasteningPanel.openFasten([id]),inspector);
     }else if(session.state.document.roots.includes(id)&&n.kind==='boolean'){
       const holes:string[]=[],walk=(key:string)=>{const node=session.state.document.nodes[key];if(node?.kind==='hole')holes.push(key);else if(node?.kind==='boolean')node.inputs.forEach(walk);};walk(id);
@@ -1419,7 +1421,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     }
     const bindings=session.state.document.parametric?.bindings.filter(binding=>binding.nodeId===id)??[];
     for(const binding of bindings){const label=isCube(n)&&binding.property==='width'?'Edge length (mm)':propertyLabels[binding.property];if(!label)continue;const input=Array.from(inspector.querySelectorAll('input')).find(input=>input.getAttribute('aria-label')===t(label));if(input){input.disabled=true;input.title=t`Driven by ${binding.expression}`;input.parentElement?.append(el('small','driven-expression',`= ${binding.expression}`));}}
-    if(bindings.length)button('Edit driving expressions',()=>parametersPanel.open(),inspector);
+    if(bindings.length)editButton('Edit driving expressions',()=>parametersPanel.open(),inspector);
   }
   const readyMessage=()=>toolSession.active?t('Drag the arrow or type a number. Enter applies, Escape leaves.'):!session.state.document.roots.length?t('Add a solid to begin'):session.state.selection.length===1&&!partSelection.active&&partSelection.enterable(session.state.selection[0])?t('Tap the body again to choose an edge or a face.'):t('Ready · mm · Z up');
   async function buildLatest() {

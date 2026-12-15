@@ -5,6 +5,7 @@
 // body after that; never during a drag (the check waits until the model is built and the pointer is let go). A body with
 // a broken requirement gets a red box in the view.
 import {checkDocumentRequirements,describeRequirement,formatRequirementNumber,listHoleFaces,sweepParameters,t} from '@brickwright/cad-core';
+import {iconButton} from './icons.js';
 import type {CadSession,DesignMeasureHost,ExactCommandHost,Requirement,RequirementKind,RequirementResult} from '@brickwright/cad-core';
 
 export interface RequirementsPanelHost {
@@ -26,7 +27,7 @@ export function mountRequirementsPanel(host:RequirementsPanelHost){
  const {session}=host;
  const section=el('section','requirements-panel');section.setAttribute('aria-label',t('Requirements'));
  const head=el('div','requirements-head'),title=el('h3','',t('Requirements')),summary=el('p','requirements-summary');summary.setAttribute('role','status');
- const add=el('button','requirements-add',t('Add requirement'));add.type='button';
+ const add=iconButton('Add',t('Add requirement'),undefined,'requirements-add');
  head.append(title,add);
  const list=el('ul','requirements-list'),form=el('form','requirements-form'),error=el('p','requirements-error');error.setAttribute('role','alert');
  form.hidden=true;section.append(head,summary,list,form,error);
@@ -44,7 +45,8 @@ export function mountRequirementsPanel(host:RequirementsPanelHost){
   const reqs=doc().requirements??[];
   const shown=reqs.map(r=>results.get(r.id));
   const broken=shown.filter(r=>r?.ok===false).length,open=shown.filter(r=>!r||r.ok===null).length;
-  summary.textContent=!reqs.length?t('None yet. A requirement is checked after every change.'):broken?t`${broken} of ${reqs.length} broken`:open?t`${reqs.length-open} of ${reqs.length} hold; ${open} not checked yet`:t`All ${reqs.length} hold`;
+  summary.title=reqs.length?'':t('None yet. A requirement is checked after every change.');
+  summary.textContent=!reqs.length?t('None yet.'):broken?t`${broken} of ${reqs.length} broken`:open?t`${reqs.length-open} of ${reqs.length} hold; ${open} not checked yet`:t`All ${reqs.length} hold`;
   section.dataset.broken=String(broken);
   list.replaceChildren(...reqs.map((r,i)=>{
    const result=results.get(r.id),li=el('li','requirement');li.dataset.state=result?.ok===false?'broken':result?.ok===true?'holds':'open';li.dataset.id=r.id;
@@ -52,7 +54,7 @@ export function mountRequirementsPanel(host:RequirementsPanelHost){
    const body=el('div','requirement-body'),text=el('span','requirement-text',describeRequirement(doc(),r));
    const detail=el('span','requirement-detail',result?resultLine(result):t('Checking…'));
    body.append(text,detail);
-   const edit=button(t('Edit'),'',t`Edit requirement ${i+1}`),remove=button('×','requirement-remove',t`Remove requirement ${i+1}`);
+   const edit=iconButton('Edit',t`Edit requirement ${i+1}`),remove=iconButton('Delete',t`Remove requirement ${i+1}`,undefined,'requirement-remove');
    edit.onclick=()=>openForm(r);remove.onclick=()=>safely(()=>{session.removeRequirement(r.id);if(editing===r.id)closeForm();});
    li.setAttribute('aria-label',`${result?.ok===false?t('Broken'):result?.ok===true?t('Holds'):t('Not checked')}: ${text.textContent}`);
    li.append(mark,body,edit,remove);return li;

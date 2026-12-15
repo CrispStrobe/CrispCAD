@@ -9,6 +9,7 @@ import {gdtDiameterCharacteristics,gdtFormCharacteristics} from '@brickwright/ca
 import {describeGdtTarget,gdtCandidates,gdtTargetLines} from './drawing-gdt.js';
 import type {GdtCandidate} from './drawing-gdt.js';
 import type {DrawingLayout} from './drawing-page.js';
+import {iconButton,actionFace} from './icons.js';
 
 export {gdtCharacteristicNames,toleranceFrameProblem};
 
@@ -17,7 +18,7 @@ export function mountDrawingGdtControls(panel:HTMLDetailsElement,preview:HTMLEle
  const el=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e;};
  const field=(text:string,control:HTMLSelectElement|HTMLInputElement)=>{const label=el('label',text);control.setAttribute('aria-label',text);label.append(control);return label;};
  const kind=el('select'),letter=el('select'),characteristic=el('select'),tolerance=el('input'),diameter=el('input'),modifier=el('select');
- const datumSelects=[el('select'),el('select'),el('select')],attach=el('select'),add=el('button',t('Add datum or tolerance')),list=el('ul');
+ const datumSelects=[el('select'),el('select'),el('select')],attach=el('select'),add=iconButton('Add',t('Add datum or tolerance')),list=el('ul');
  kind.add(new Option(t('Datum feature'),'datum'));kind.add(new Option(t('Tolerance frame'),'tolerance'));
  const names=gdtCharacteristicNames();
  for(const value of gdtCharacteristics)characteristic.add(new Option(names[value],value));
@@ -68,14 +69,14 @@ export function mountDrawingGdtControls(panel:HTMLDetailsElement,preview:HTMLEle
  }
  function reset(){
   picking=false;candidates=[];chosen=undefined;editing=undefined;
-  add.setAttribute('aria-pressed','false');add.textContent=t('Add datum or tolerance');
+  add.setAttribute('aria-pressed','false');actionFace(add,'Add',t('Add datum or tolerance'));
   preview.classList.remove('picking');clearMarker();attach.replaceChildren();updateFields();
  }
  const prompt=()=>t('Tap a face or edge in a drawing view.');
  function start(id?:string){
   if(!layout()?.gdt)return;
   const keep=id;reset();editing=keep;picking=true;
-  add.setAttribute('aria-pressed','true');add.textContent=t('Cancel placing');
+  add.setAttribute('aria-pressed','true');actionFace(add,undefined,t('Cancel placing'));
   showDrawing();preview.classList.add('picking');preview.scrollIntoView({block:'nearest'});
   status.textContent=prompt();updateFields();
  }
@@ -132,7 +133,7 @@ export function mountDrawingGdtControls(panel:HTMLDetailsElement,preview:HTMLEle
   updateFields();
   list.replaceChildren();
   const row=(text:string,id:string,edit:()=>void,remove:()=>void,target:string,view:number)=>{
-   const item=el('li'),editButton=el('button',text),removeButton=el('button','×');
+   const item=el('li'),editButton=el('button',text),removeButton=iconButton('Delete','');
    editButton.disabled=!available;editButton.onclick=edit;
    editButton.title=describeGdtTarget(current(),target);
    removeButton.setAttribute('aria-label',t`Remove ${text}`);removeButton.onclick=remove;

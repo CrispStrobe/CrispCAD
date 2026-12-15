@@ -42,6 +42,26 @@ picked in a list, the size was typed, and the result appeared only after Apply. 
 9. **Same for mouse, finger and pencil.** Handles have 44 px targets and sit beside the fingertip, not under it. Every
    tool works by keyboard, and everything has the same command for CLI, MCP and scripts.
 
+## Panels and buttons (owner, 2026-12-15)
+
+Binding for every side panel, tool panel, dialog and bar, not only modelling tools. Written after the owner tested the Mac app.
+
+10. **Standard actions are icons.** Close is ×, add is +, remove a row being edited is −, delete a saved item is a bin, edit is
+    a pencil: `iconButton(icon, label)` in `packages/editor/src/icons.ts` (our own line icons; no icons from other apps). The words
+    ("Close parameters", "Add requirement", "Remove step 2") are the tooltip and the accessible name, in English and German, so
+    screen readers and specs still find the button by role and name; the target is 44 px. A dialog's × sits top right in its header,
+    not as a "Close" button in the footer. Words stay only where they are the clearest way: a form's commit (*Save*, *Apply*,
+    *Cancel*, *Add* in a filled-in form), an action that names a specific thing (*Add controller and power*, *Insert part*, *Run check*,
+    freeform's *Add a ring*), an answer to a question (*Delete* in the delete question), a tool named *Close*.
+11. **No walls of text.** A panel says what it is in its title. At most one short line under it; the explanation goes into a
+    tooltip on the heading or the field, or into the docs. Status and result lines (what just happened) stay, short.
+12. **No noise labels.** Don't print what the user can't act on: no "hole"/"peg"/"assumed" per row. A value that is not measured yet
+    gets one hollow dot with the tooltip "Not measured yet"; a measured one gets nothing.
+13. **Settings live where they belong.** Properties shows the selection only. Model-wide settings have their own button: Parameters
+    and **Printer** (profile and fits as a compact table, picking the best size per fit) sit side by side in the bar and in the menu
+    (Drawings and checks › Printer and fits…). Things the user inserts are in the shape library: the fit **Test pieces** are a
+    category there, made around the active printer profile's values, not a separate button.
+
 ## Bodies, edges and faces
 
 Whole bodies stay the default: the first tap selects a body, a drag moves it, as always. A tap on the body that is

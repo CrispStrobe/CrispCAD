@@ -3,6 +3,7 @@
 // the exact B-rep kernel, which loads on first use. The same request and text as the terminal's
 // `measure exact`, shown in a dialog so a host's menu or a tablet needs no terminal.
 import {formatExactResult,t} from '@brickwright/cad-core';
+import {toolIcon} from './icons.js';
 import type {CadSession,ExactCommandHost} from '@brickwright/cad-core';
 
 export function mountExactMeasurePanel(parent:HTMLElement,session:CadSession,exact:ExactCommandHost){
@@ -20,7 +21,7 @@ export function mountExactMeasurePanel(parent:HTMLElement,session:CadSession,exa
   controller?.abort();controller=new AbortController();
   dialog.replaceChildren();
   const header=document.createElement('header'),heading=document.createElement('h2'),close=document.createElement('button');
-  heading.textContent=t('Exact measurements');close.type='button';close.textContent='×';close.setAttribute('aria-label',t('Close exact measurements'));close.onclick=()=>dialog.close();
+  heading.textContent=t('Exact measurements');close.type='button';close.className='icon-button dialog-close';close.replaceChildren(toolIcon('Close')!);close.title=t('Close exact measurements');close.setAttribute('aria-label',t('Close exact measurements'));close.onclick=()=>dialog.close();
   header.append(heading,close);
   const scope=document.createElement('p');
   scope.textContent=bodies.length?t`Selected bodies: ${bodies.length}`:t('All bodies (select bodies to measure only those).');

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {regionLoopAnchor,t} from '@brickwright/cad-core';
 import type {FeatureScalar,RegionLoopPlacement,RegionPlacementEdge,SketchLoop} from '@brickwright/cad-core';
+import {iconButton,actionFace} from './icons.js';
 
 const element=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{
  const node=document.createElement(tag);
@@ -69,11 +70,11 @@ export function mountRegionPositionControls(form:HTMLElement,options:{
   x.value=String(end[0]-start[0]);y.value=String(end[1]-start[1]);
  }
  function render(){
-  add.textContent=t(editing===undefined?'Add loop position':'Update loop position');
+  actionFace(add,editing===undefined?'Add':undefined,t(editing===undefined?'Add loop position':'Update loop position'));
   add.disabled=changedTopology()||target.options.length<2;
   cancel.hidden=editing===undefined;
   list.replaceChildren(...placements.map((placement,index)=>{
-   const row=element('li'),edit=element('button',t('Edit')),remove=element('button',t('Remove'));
+   const row=element('li'),edit=iconButton('Edit',t`Edit loop position ${index+1}`),remove=iconButton('Delete',t`Remove loop position ${index+1}`);
    edit.type=remove.type='button';edit.disabled=changedTopology();
    edit.setAttribute('aria-label',t`Edit loop position ${index+1}`);
    remove.setAttribute('aria-label',t`Remove loop position ${index+1}`);

@@ -8,6 +8,7 @@ import type {AssemblyCurveDimension,AssemblyDistanceDimension,AssemblyEdgeDimens
 import {drawingAssemblyAnchors} from './assembly-distance-dimension.js';
 import type {PickableAnchor} from './assembly-distance-dimension.js';
 import type {DrawingLayout} from './drawing-page.js';
+import {iconButton,toolIcon} from './icons.js';
 
 type DimensionKind='aligned'|'linear-x'|'linear-y'|AssemblyCurveDimension['kind'];
 const axisOf=(kind:DimensionKind)=>kind==='linear-x'?'x' as const:kind==='linear-y'?'y' as const:undefined;
@@ -32,7 +33,7 @@ export function mountAssemblyEdgeControls(
  const featureField=document.createElement('label'),feature=document.createElement('select');
  panel.classList.add('drawing-features');
  title.textContent=t('Model edge dimensions');
- add.textContent=t('Add edge dimension');
+ add.classList.add('icon-button');add.append(toolIcon('Add')!);add.title=t('Add edge dimension');add.setAttribute('aria-label',add.title);
  field.textContent=t('Model edge dimension type');
  type.setAttribute('aria-label',t('Model edge dimension type'));
  featureField.textContent=t('Selected feature');
@@ -143,8 +144,8 @@ export function mountAssemblyEdgeControls(
   add.disabled=!allowed.get(mode())||total>=drawingAnnotationLimit;
   list.replaceChildren();
   const show=(id:string,kind:DimensionKind,i:number,removeItem:()=>void)=>{
-   const row=document.createElement('li'),replace=document.createElement('button'),remove=document.createElement('button');
-   replace.textContent=kind==='aligned'?t`Edit edge dimension ${i+1}`:axisOf(kind)?t`Edit distance ${i+1} · ${names[kind]}`:t`Edit curve dimension ${i+1} · ${names[kind]}`;
+   const row=document.createElement('li'),remove=iconButton('Delete',t`Remove edge dimension ${i+1}`);
+   const replace=iconButton('Edit',kind==='aligned'?t`Edit edge dimension ${i+1}`:axisOf(kind)?t`Edit distance ${i+1} · ${names[kind]}`:t`Edit curve dimension ${i+1} · ${names[kind]}`);
    replace.disabled=!allowed.get(kind);
    replace.onclick=()=>start(kind,id);
    remove.textContent='×';

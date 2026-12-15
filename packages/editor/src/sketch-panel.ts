@@ -9,7 +9,7 @@ import {mountRegionPositionControls} from './region-position-controls.js';
 import {mountRegionEdgeControls} from './region-edge-controls.js';
 import {openOutlineSolver,solveOutlinePoints} from './outline-constraint-solve.js';
 import {scheduleSketchDragPreview} from './sketch-drag-preview.js';
-import {toolIcon} from './icons.js';
+import {toolIcon,iconButton} from './icons.js';
 import { t } from '@brickwright/cad-core';
 // SPDX-License-Identifier: BSD-3-Clause
 import {createCadSession,evaluateExtrusion,evaluateRevolution,featureValue,maxSketchOutlinePoints,maxSketchRegionLoops,newId,positionRegionLoops,regionEdgeLengthsMatch,sketchBulgeMidpoint,sketchDxfLayerFields,solveRegionEdgeLengths,trimSketchProfile} from '@brickwright/cad-core';
@@ -37,7 +37,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
   const title=onFace?'Sketch on a face':revolving?(featureId?'Edit sketch & revolution':'Sketch & revolve'):(featureId?'Edit sketch & extrusion':linked?'Extrude sketch':'Sketch');
   dialog.setAttribute('aria-label',t(revolving?'Sketch and revolution':'Sketch and extrusion'));
   dialog.replaceChildren();
-  const close=element('button','×');close.setAttribute('aria-label',t('Close sketch'));close.title=t('Close sketch');close.onclick=()=>dialog.close();const header=element('header');header.append(element('h2',t(title)),close);
+  const close=iconButton('Close',t('Close sketch'),undefined,'dialog-close');close.onclick=()=>dialog.close();const header=element('header');header.append(element('h2',t(title)),close);
   const form=element('div');form.className='sketch-fields';
   const field=(label:string,value:string|number)=>{const wrap=element('label',t(label)),input=element('input');input.type='text';input.value=String(value);input.setAttribute('aria-label',t(label));wrap.append(input);form.append(wrap);return input;};
   const choice=(label:string,values:string[],value:string)=>{const wrap=element('label',t(label)),select=element('select');select.setAttribute('aria-label',t(label));for(const v of values){const o=element('option',label==='Sketch plane'?v:t(v));o.value=v;select.append(o);}select.value=value;wrap.append(select);form.append(wrap);return select;};

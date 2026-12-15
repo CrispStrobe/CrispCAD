@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {t} from '@brickwright/cad-core';
 import type {RegionEdgeMatch,RegionPlacementEdge,SketchLoop} from '@brickwright/cad-core';
+import {iconButton} from './icons.js';
 
 const element=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{
  const node=document.createElement(tag);
@@ -28,7 +29,7 @@ export function mountRegionEdgeControls(form:HTMLElement,dialog:HTMLDialogElemen
   const wrapper=element('label',t(label));field.setAttribute('aria-label',t(label));
   wrapper.append(field);panel.append(wrapper);
  }
- const add=element('button',t('Add edge length match')),solve=element('button',t('Solve region edge matches'));
+ const add=iconButton('Add',t('Add edge length match')),solve=element('button',t('Solve region edge matches'));
  add.type=solve.type='button';
  const list=element('ul'),status=element('p');
  list.className='drawing-dimension-list';
@@ -65,7 +66,7 @@ export function mountRegionEdgeControls(form:HTMLElement,dialog:HTMLDialogElemen
  }
  function redraw(){
   list.replaceChildren(...matches.map((match,index)=>{
-   const row=element('li'),remove=element('button',t('Remove'));remove.type='button';
+   const row=element('li'),remove=iconButton('Delete',t`Remove edge match ${index+1}`);
    remove.setAttribute('aria-label',t`Remove edge match ${index+1}`);
    row.append(element('span',`${labelEdge(match.target,match.targetEdge)} ← ${labelEdge(match.reference,match.referenceEdge)}`),remove);
    remove.onclick=()=>{

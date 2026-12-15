@@ -5,6 +5,7 @@
 // off, an edit is first shown beside the model and waits for Apply or Discard (P16, agent-review-panel.ts);
 // the agent learns how it ended, with the reason the user typed.
 import {t} from '@brickwright/cad-core';
+import {iconButton} from './icons.js';
 import type {AgentAnswer,AgentAskAnswer,AgentQuestion,CadDocument,CadSession} from '@brickwright/cad-core';
 import type {GeometryResult} from '@brickwright/cad-geometry';
 import {applyAtOnce} from './agent-review-panel.js';
@@ -40,7 +41,7 @@ export function mountLivePanel(shell:HTMLElement,session:CadSession,host:LivePan
  const status=el('p');status.setAttribute('role','status');const footer=el('footer');
  const button=(text:string,action:()=>void,className='')=>{const b=el('button',className,text);b.type='button';b.onclick=action;return b;};
  const connectButton=button(t('Connect'),()=>void connect(),'primary'),stopButton=button(t('Disconnect'),()=>stop(t('Disconnected. The model stays as it is.')));
- footer.append(button(t('Close'),()=>dialog.close()),stopButton,connectButton);dialog.append(title,intro,label,autoLabel,status,footer);
+ footer.append(stopButton,connectButton);const head=el('header','dialog-head');head.append(title,iconButton('Close',t('Close'),()=>dialog.close(),'dialog-close'));dialog.append(head,intro,label,autoLabel,status,footer);
  dialog.addEventListener('keydown',event=>{event.stopPropagation();if(event.key==='Enter'&&event.target===input)void connect();});
  const badge=button(t('Agent connected'),()=>open(),'panel-toggle live-badge');badge.hidden=true;shell.append(dialog);(shell.querySelector('.status')??shell).append(badge);
  type Link={base:string;token:string;session:string;version:number;revision:number;applying:boolean;sending:Promise<unknown>;abort:AbortController;unsubscribe:()=>void;projectId:string};

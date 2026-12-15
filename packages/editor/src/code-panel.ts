@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {t,codeExamples,codeExampleProgram,importOpenSCAD,getOpenSCADImportWarnings,importJSCAD,exportOpenSCAD,exportJSCAD,exportCodeSource,getLocale,compileCode,createCadSession,defaultCodeProgram,CadCodeError,pruneDocument,CAD_SCRIPT_REVISION,hasTriangulatedLofts} from '@brickwright/cad-core';
+import {iconButton} from './icons.js';
 import type {CadSession,CodeProgram,CadDocument} from '@brickwright/cad-core';
 import type {GeometryResult} from '@brickwright/cad-geometry';
 import {evaluatedPreview} from './shapes.js';
@@ -43,7 +44,7 @@ export function mountCodePanel(parent:HTMLElement,session:CadSession,evaluate:(d
   activeTarget=id;activeProject=projectId;
   dialog.classList.toggle('code-workspace',workspace);dialog.setAttribute('aria-label',t(workspace?'CAD code workspace':'Code object'));
   dialog.replaceChildren();
-  const header=el('header'),heading=el('h2',t(workspace?'CAD code workspace':id?'Edit code object':'Code an object')),close=el('button',t('Close code'));
+  const header=el('header'),heading=el('h2',t(workspace?'CAD code workspace':id?'Edit code object':'Code an object')),close=iconButton('Close',t('Close code'),undefined,'dialog-close');
   close.onclick=()=>hide();header.append(heading);
   if(workspace&&options.openKernelCad){
    const language=el('select');language.setAttribute('aria-label',t('Language'));

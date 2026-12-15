@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {t,defaultSimulationSettings,simulationSettings,simulationTracers,worldToLocalPoint} from '@brickwright/cad-core';
 import type {CadSession,Vec3,CadJoint} from '@brickwright/cad-core';
+import {toolIcon} from './icons.js';
 export interface SimulationPoint {bodyId:string;point:Vec3;normal:Vec3}
 export function mountSimulationAuthoring(parent:HTMLElement,session:CadSession,fail:(e:unknown)=>void,pick?:(done:(point:SimulationPoint|null)=>void)=>()=>void){
  const sections:HTMLFieldSetElement[]=[];
  const section=(title:string)=>{const details=document.createElement('details'),summary=document.createElement('summary'),fields=document.createElement('fieldset');summary.textContent=t(title);details.append(summary,fields);parent.append(details);sections.push(fields);return fields;};
  const number=(host:HTMLElement,label:string,value:number,step='.1')=>{const wrap=document.createElement('label'),input=document.createElement('input');wrap.textContent=t(label);input.type='number';input.value=String(value);input.step=step;input.style.width='78px';input.setAttribute('aria-label',t(label));wrap.append(input);host.append(wrap);return input;};
  const button=(host:HTMLElement,label:string,action:()=>unknown)=>{const node=document.createElement('button');node.type='button';node.textContent=t(label);node.onclick=()=>{try{Promise.resolve(action()).catch(fail);}catch(e){fail(e);}};host.append(node);return node;};
+ // Standard actions as icons; the words (translated) are the tooltip and accessible name.
+ const iconAction=(host:HTMLElement,icon:string,label:string,action:()=>unknown)=>{const node=button(host,label,action);node.classList.add('icon-button');node.title=t(label);node.setAttribute('aria-label',t(label));node.replaceChildren(toolIcon(icon)!);return node;};
  const select=(host:HTMLElement,label:string,choices:[string,string][])=>{const wrap=document.createElement('label'),input=document.createElement('select');wrap.textContent=t(label);input.setAttribute('aria-label',t(label));for(const [value,text]of choices){const option=document.createElement('option');option.value=value;option.textContent=t(text);input.append(option);}wrap.append(input);host.append(wrap);return input;};
  const vector=(host:HTMLElement,label:string,values:Vec3)=>{const group=document.createElement('div');group.setAttribute('role','group');group.setAttribute('aria-label',t(label));host.append(group);return values.map((value,i)=>number(group,`${label} ${'XYZ'[i]}`,value)) as [HTMLInputElement,HTMLInputElement,HTMLInputElement];};
  const values=(inputs:HTMLInputElement[])=>inputs.map(input=>Number(input.value)) as Vec3;

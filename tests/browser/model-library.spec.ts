@@ -155,7 +155,7 @@ test('bundled gallery pages show previews and allow insertion without mandatory 
  const cards=dialog.locator('.model-library-card');await expect(cards).toHaveCount(36);await expect(cards.locator('img')).toHaveCount(36);expect((await cards.first().boundingBox())!.height).toBeGreaterThanOrEqual(170);expect(await cards.first().evaluate(card=>{const outer=card.getBoundingClientRect(),label=card.querySelector('strong')!.getBoundingClientRect();return label.top>=outer.top&&label.bottom<=outer.bottom;})).toBe(true);
  await expect(cards.locator('img').first()).toHaveJSProperty('complete',true);
  expect(await cards.locator('img').first().evaluate(image=>(image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
- expect(await saved(page)).toEqual(before);await expect(dialog.getByRole('button',{name:'Close model library'})).toHaveText('×');
+ expect(await saved(page)).toEqual(before);await expect(dialog.getByRole('button',{name:'Close model library'}).locator('svg')).toBeVisible();
  await dialog.getByLabel('Search models').fill('Named dependencies');await cards.filter({hasText:'Named dependencies'}).click();const insert=dialog.getByRole('button',{name:'Insert editable source',exact:true});await expect(insert).toBeEnabled();
  await expect(dialog.locator('.model-library-technical')).not.toHaveAttribute('open');await expect(dialog.getByRole('textbox',{name:'Licence & attribution',exact:true})).toHaveValue(/Copyright/);
  expect(await dialog.evaluate(node=>{const action=node.querySelector('.library-insert')!,licence=node.querySelector('.model-library-licence')!;return !!(action.compareDocumentPosition(licence)&Node.DOCUMENT_POSITION_FOLLOWING);})).toBe(true);

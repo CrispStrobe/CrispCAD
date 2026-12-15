@@ -5,6 +5,7 @@
 // which commits the chosen case as one history step; a previewed case is shown in the 3D view only.
 // The comparison is read-only.
 import {SWEEP_DEFAULT_COUNT,SWEEP_MAX_EVALUATIONS,sweepParameters,sweepParameterLabel,sweepRange,sweepValueLabel,translateHistoryLabel,t} from '@brickwright/cad-core';
+import {iconButton} from './icons.js';
 import type {CadDocument,DesignMeasureRequest,ParameterSweepReport,ParameterSweepRequest,RevisionDiff,SweepAssignment,SweepAxis,SweepCase,SweepParameter,TextDiff} from '@brickwright/cad-core';
 
 const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text?:string)=>{const e=document.createElement(tag);if(className)e.className=className;if(text!==undefined)e.textContent=text;return e;};
@@ -39,9 +40,10 @@ function table(head:readonly string[],rows:readonly (readonly (string|HTMLElemen
 function frame(shell:HTMLElement,title:string,kind:string){
  const dialog=el('dialog','export-dialog manufacturing-dialog inspection-dialog');dialog.dataset.inspection=kind;dialog.setAttribute('aria-label',title);
  const options=el('div','manufacturing-settings'),results=el('div','manufacturing-results');results.setAttribute('aria-live','polite');
- const footer=el('footer'),close=el('button','',t('Close')),run=el('button','primary',t('Run'));
- close.type=run.type='button';footer.append(close,run);
- dialog.append(el('h2','',title),options,results,footer);
+ const footer=el('footer'),close=iconButton('Close',t('Close'),undefined,'dialog-close'),run=el('button','primary',t('Run'));
+ run.type='button';footer.append(run);
+ const head=el('header','dialog-head');head.append(el('h2','',title),close);
+ dialog.append(head,options,results,footer);
  dialog.addEventListener('keydown',event=>event.stopPropagation());
  shell.append(dialog);
  let controller:AbortController|undefined,sequence=0;

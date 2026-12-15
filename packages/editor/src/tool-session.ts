@@ -11,7 +11,7 @@
 import {constructionInputs,createCadSession,exactFeatureKey,featureValue,surfaceKey,t} from '@brickwright/cad-core';
 import type {CadDocument,CadSession,ExactCommandHost,ExactFeatureDisplayReport,ExactKernelReport,FeatureScalar,ManufacturingMark} from '@brickwright/cad-core';
 import type {GeometryResult} from '@brickwright/cad-geometry';
-import {toolIcon} from './icons.js';
+import {toolIcon,iconButton} from './icons.js';
 import {pickableEdges} from './part-selection.js';
 import type {PartHit,PartPickView,PartView} from './part-selection.js';
 import type {BodyParts} from './body-parts.js';
@@ -153,7 +153,7 @@ export function mountToolSession(options:ToolSessionOptions){
    box.onfocus=()=>paint(index);box.onblur=()=>paint();wrap.append(box,document.createTextNode(' '+label));list.append(wrap);return {index,box};
   });
   if(picks.length>200)list.append(el('p','hint',t`${picks.length-200} more can be tapped in the view.`));
-  const footer=el('div','tool-panel-footer'),remove=action(t('Remove'),()=>void takeAway(),'tool-panel-remove'),cancelButton=action(t('Cancel'),()=>finish()),apply=action(t('Apply'),()=>void commit(),'primary');
+  const footer=el('div','tool-panel-footer'),remove=iconButton('Delete',t('Remove'),()=>void takeAway(),'tool-panel-remove'),cancelButton=action(t('Cancel'),()=>finish()),apply=action(t('Apply'),()=>void commit(),'primary');
   cancelButton.title=t('Leave without a change (Escape)');apply.title=t('Keep this result (Enter)');
   if(model.remove)footer.append(remove);footer.append(cancelButton,apply);
   panel.append(header,choice,offers,row);if(model.fields)panel.append(model.fields);panel.append(problem,state,details,footer);

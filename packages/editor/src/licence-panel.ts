@@ -2,6 +2,7 @@
 // Licences in the editor: the question before non-commercial parts are imported or exported, and
 // the Source and licence dialog, which records where bodies come from (the `licence` command).
 import {t,exportTerms,recordedSources,licenceTerms,assertLicenceForImport,DECLARED_CONTENT_LICENCES,NonCommercialUseError} from '@brickwright/cad-core';
+import {iconButton} from './icons.js';
 import type {CadSession} from '@brickwright/cad-core';
 const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text?:string)=>{const n=document.createElement(tag);if(className)n.className=className;if(text!==undefined)n.textContent=text;return n;};
 
@@ -62,9 +63,9 @@ export function mountLicencePanel(shell:HTMLElement,session:CadSession,after:()=
   const terms=assertLicenceForImport(licence.value,name.value||t('Untitled'),{nonCommercial:true});
   session.recordLicence(selected(),{title:name.value,author:author.value,sourceUrl:source.value.trim()||undefined,licence:terms});status.textContent=t('Recorded. Exports carry these credits.');
  }),'primary');
- const remove=button(t('Remove my record'),()=>attempt(()=>{status.textContent=session.clearRecordedLicence(selected())?t('Removed. Undo brings it back.'):t('These bodies have no licence you recorded.');}));
- footer.append(button(t('Close'),()=>dialog.close()),remove,record);
- dialog.append(title,body,fields,status,footer);dialog.addEventListener('keydown',event=>event.stopPropagation());
+ const remove=iconButton('Delete',t('Remove my record'),()=>attempt(()=>{status.textContent=session.clearRecordedLicence(selected())?t('Removed. Undo brings it back.'):t('These bodies have no licence you recorded.');}));
+ footer.append(remove,record);
+ const head=el('header','dialog-head');head.append(title,iconButton('Close',t('Close'),()=>dialog.close(),'dialog-close'));dialog.append(head,body,fields,status,footer);dialog.addEventListener('keydown',event=>event.stopPropagation());
  shell.append(dialog,ask);
  return {
   open(){name.value=author.value=source.value='';status.textContent='';refresh();if(!dialog.open)dialog.showModal();},

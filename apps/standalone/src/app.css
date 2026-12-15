@@ -22,3 +22,4 @@ html[data-cad-color-mode=light] dialog,html[data-cad-color-mode=light] .command-
 html[data-cad-color-mode=light] button,html[data-cad-color-mode=light] select,html[data-cad-color-mode=light] input{background:#edf3fb;color:#26374d;border-color:#758ba7}
 html[data-cad-color-mode=light] dialog h1,html[data-cad-color-mode=light] dialog a,html[data-cad-color-mode=light] .history-layout nav button.selected{color:#075eb7}
 html[data-cad-color-mode=light] small,html[data-cad-color-mode=light] .history-status,html[data-cad-color-mode=light] #save-state{color:#52657d}
+dialog>header>button.dialog-x{font-size:24px;line-height:1;width:44px;min-width:44px;height:44px;padding:0;border:1px solid transparent;background:transparent}
