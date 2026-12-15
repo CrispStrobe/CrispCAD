@@ -78,6 +78,12 @@ describe('the exact solid',()=>{
   for(const built of [smooth,creased])expect(watertight(built.body.display)).toBe(true);
   expect(buildFreeform(exact.kernel,sheetCage(),{thickness:2}).body.measures.volume).toBeCloseTo(4800,6);
  });
+ it('smooth domed sheets of many heights are stored (the import check for damaged files refused one by 0.02 mm³ in 5800)',()=>{
+  for(const height of [2,4,6,8,10,12])for(const points of [[[2,2]],[[1,1],[1,2],[2,1],[2,2]]] as [number,number][][]){
+   const built=buildFreeform(exact.kernel,moveCagePoints(sheetCage(),points,[0,0,height]),{thickness:2});
+   expect(built.body.measures.volume).toBeGreaterThan(4800);expect(watertight(built.body.display)).toBe(true);
+  }
+ },120_000);
  it('runs as a `freeform` exact request, and refuses one without a cage',()=>{
   const doc=createCadSession().state.document;
   const result=runExactRequest(exact,{operation:'freeform',document:doc,bodies:[],freeform:{cage:creasedBox()}});

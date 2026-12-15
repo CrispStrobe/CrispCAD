@@ -97,7 +97,8 @@ test('a flat surface: domed, creased and thickened into a printable solid',async
  await m.press(panel.getByRole('button',{name:'Flat surface',exact:true}));await exact(panel);
  await expect(panel).toContainText('4800.0 mm³');await s.take('flat-surface');
  // A middle point pulled up by its Z arrow shows the live preview; Undo takes it back. Then the four middle points go up by
- // 10 mm each, typed into the Z arrow's number: a dome.
+ // 6 mm each, typed into the Z arrow's number: a dome. (At 10 mm the creased sheet's two layers are 10 % off the thickness and
+ // the prototype refuses it, as it should; see docs/FREEFORM.md.)
  {
   await m.press(await freePoint(layer,'2,2'));
   const z=page.locator('.tool-handle-layer[data-axis=Z] .tool-handle');const zFrom=await middle(z);
@@ -107,7 +108,7 @@ test('a flat surface: domed, creased and thickened into a printable solid',async
  for(const at of ['1,1','1,2','2,1','2,2']){
   await m.press(await freePoint(layer,at));await expect(panel).toContainText(/Point: row \d of 4, column \d of 4\./);
   const before=await panel.getAttribute('data-volume'),number=page.locator('.tool-handle-layer[data-axis=Z] input');
-  await number.fill('10');await number.press('Enter');await expect(panel).not.toHaveAttribute('data-volume',before!,{timeout:90_000});await exact(panel);
+  await number.fill('6');await number.press('Enter');await expect(panel).not.toHaveAttribute('data-volume',before!,{timeout:90_000});await exact(panel);
  }
  await s.take('dome-exact');
  const edge=layer.locator('[data-edge^="column:1:"]').first();await m.press(edge);

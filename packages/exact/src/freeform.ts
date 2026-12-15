@@ -10,12 +10,13 @@
 //   encloses with flat caps over its ends, within what the caps' bulge can explain; a sheet's volume is its area times the
 //   thickness within 2 % (`applySurfaceFeature`'s rule);
 // - the stored STEP reads back with the same volume, area and box (`readStoredBody`).
-import {cageLineCurves,cageMeshVolume,cageNurbs,evaluateNurbs,offsetCage,t} from '@brickwright/cad-core';
+import {MAX_EXACT_BODY_BREP_CHARS,STEP_IMPORT_DISPLAY_TOLERANCE,cageLineCurves,cageMeshVolume,cageNurbs,evaluateNurbs,offsetCage,t} from '@brickwright/cad-core';
 import type {CageCurve,ExactBodyData,FreeformCage} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactSheet,ExactSolid} from '@crispcad/exact-kernel';
 import {checkSheet,checkSolidVolume,openLoops} from './surfaces.js';
-import {readStoredBody,storedBody} from './step-import.js';
+import {readStoredBody} from './step-import.js';
+import {displayTessellation} from './display.js';
 
 const fail=(message:string,code:ExactKernelError['code']='kernel-failure'):never=>{throw new ExactKernelError(code,message);};
 export interface FreeformFinish {
@@ -108,14 +109,9 @@ export function buildFreeform(k:ExactKernel,cage:FreeformCage,finish:FreeformFin
    checks.push(t`The preview with flat ends encloses ${twin.toFixed(1)} mm³: ${(difference*100).toFixed(2)} % from the exact volume.`);
   }
   const built=performance.now();
-  const body=storedBody(k,solid,name);
-  // Read back as a saved model will be when it is opened again. Its check (STEP import, cross-check.ts) speaks of a file; here
-  // the file is our own, so say what it means for the cage. Seen 2026-12-15 on a domed sheet: 5799.76 against 5799.74 mm³.
-  try{readStoredBody(k,body,name).dispose();}
-  catch(error){
-   if(!(error instanceof ExactKernelError))throw error;
-   fail(t`${name}: read back from STEP, it does not pass the check a saved model passes when it is opened again (${error.message}). A model with it could not be opened again, so it was not used. Move a point a little.`);
-  }
+  const body=freeformBody(k,solid,name);
+  // Read back as a saved model is when it is opened again.
+  readStoredBody(k,body,name).dispose();
   checks.push(t`Written as STEP (${Math.round(body.brep.text.length/1024)} KB) and read back with the same volume, area and box; its display mesh is closed.`);
   return {body,kind:cage.closed?'tube':'sheet',pieces:surfaces.length,checks,timing:{buildMs:built-started,checkMs:performance.now()-built}};
  });
@@ -134,4 +130,14 @@ function layer(k:ExactKernel,cage:FreeformCage,thickness:number,name:string,tole
  const sewn=k.sheet.stitch(faces,{tolerance});
  if(sewn.kind!=='solid')return fail(t`${name}: the two layers and their walls leave ${sewn.report.openEdges} edges open, so it is no solid. Thicken it less.`);
  return sewn.solid;
+}
+
+/** The solid stored as an exact body, as `storedBody` (step-import.ts) stores an imported one, without its check for a damaged
+ * file: that compares the kernel's volume with the coarse display mesh's and refused a sound 2 mm domed sheet by 0.02 mm³ in
+ * 5800 (2026-12-15). The solid was checked against its own finer mesh above (`checkSolidVolume`), and it is read back below. */
+function freeformBody(k:ExactKernel,solid:ExactSolid,name:string):Omit<ExactBodyData,'origin'>{
+ const volume=k.volume(solid),area=k.area(solid),box=k.bbox(solid),text=k.exportStep(solid);
+ if(text.length>MAX_EXACT_BODY_BREP_CHARS)fail(t`${name}: its exact B-rep is larger than ${MAX_EXACT_BODY_BREP_CHARS/1048576} MiB as STEP, so it cannot be stored in the model.`,'unsupported');
+ const display=displayTessellation(k,solid,name,STEP_IMPORT_DISPLAY_TOLERANCE),point=(v:readonly number[])=>[v[0],v[1],v[2]] as [number,number,number];
+ return {brep:{format:'step',text},measures:{volume,area,min:point(box.min),max:point(box.max)},display};
 }
