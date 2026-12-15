@@ -441,7 +441,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             }
             root.querySelector('button[aria-label="Parameters"]').click();
             const panel = root.querySelector('.parameters-dialog');
-            const click = label => Array.from(panel.querySelectorAll('button')).find(b => b.textContent === label).click();
+            const click = label => Array.from(panel.querySelectorAll('button')).find(b => b.textContent === label || b.getAttribute('aria-label') === label).click();
             click('Add parameter');
             panel.querySelector('[aria-label="Parameter name"]').value = 'width';
             panel.querySelector('[aria-label="Parameter expression"]').value = '40';
