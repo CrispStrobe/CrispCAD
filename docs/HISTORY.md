@@ -9,6 +9,10 @@ decisions are in [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md); document ve
 
 Newest first.
 
+## 2026-12-15 (evening)
+
+- **P1, BrickWright pin 0551414**: PR #2786 merged as dc956cffd6 after a full run (54 jobs green; unit 6/8 and browser (heavy), both unrelated to CAD, green on rerun). BrickWright now reads document versions up to 59 and the Model source fix.
+
 ## 2026-12-15
 
 ### Summary (all on CrispCAD `main` unless marked)

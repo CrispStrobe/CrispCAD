@@ -12,7 +12,7 @@ document versions: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at fbad21dea; released kernel `@crispcad/exact-kernel` **0.1.17**; catalog 2,402 CC0 models; ratchets green. |
 | CrispCAD (`~/code/CrispCAD`, `main`) | Document version **71** (one constant: `packages/core/src/document-version.ts`). Full browser suite not yet run on one commit (P0). |
-| BrickWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **3d2cc5f**. PR #2786 (pin 0551414) waits for green unit 6/8 and browser (heavy) reruns; `main` is red since 6b54697e45 (another session fixes it): do not merge main into #2786 before that lands. |
+| BrickWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **0551414** (#2786, merged as dc956cffd6). `main` is red since 6b54697e45 (workflow files reformatted; another session fixes the tests). |
 
 ## Rules for every task
 
@@ -45,7 +45,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 | Order | Task | Note |
 |---|---|---|
-| 1 | P1 BrickWright: merge #2786, then pin current CrispCAD | recurring sync |
+| 1 | P1 BrickWright: pin current CrispCAD | recurring sync |
 | 2 | P0 full test pass on one commit; then P15b, P18, P19 | in work (draft on `wip/browser-specs`) |
 | 3 | P12d freeform prototype | in work on `wip/p12d-freeform`; owner answers first |
 | 4 | P37 printed joints | waiting for test prints |
@@ -67,8 +67,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 load; fix failures or list each with its cause. **Done when** both suites pass on one commit (or every failure is listed with
 cause) and that commit is named in HISTORY.md. How: [TEST-RUNS.md](TEST-RUNS.md).
 
-**P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Merge #2786 when its reruns are green (not before
-BrickWright `main` is green again); then branch `chore/cad-sdk-<sha>` for the current CrispCAD `main` (versions 60–71, kernel
+**P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Once BrickWright `main` is green again, branch `chore/cad-sdk-<sha>` for the current CrispCAD `main` (versions 60–71, kernel
 0.1.17), one PR, labels `ci:build` and `ci:browser`. **Done when** BrickWright `main` pins the new commit, the CAD jobs are green
 and `docs/CAD-EDITOR-INTEGRATION.md` there has the dated note. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).
