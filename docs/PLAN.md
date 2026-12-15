@@ -117,7 +117,7 @@ Several sessions share this Mac; its load reached 200 to 280 and its disk ran fu
 | 4 | P12a sheet metal, basics | done (8bd1e9b, 75299d6, 6b3e3fb): commands, MCP, editor tools, flat pattern, DXF; 16 kernelCAD scripts |
 | 5 | P12b surfaces, basics | done (2a59bb9, 52e27ba; version 63) |
 | 6 | P12c sheet metal, complete | done (6b7c5bf, 38b1d02, f9cdb0c, 0cb72d8a; versions 67, 68, 70): cut-out tool, overlaps, hems, 180° folds, partial flanges, corner reliefs, checked bend order, bend table; round reliefs refused |
-| 7 | P12d freeform: prototype shown to the owner first | prototype in work |
+| 7 | P12d freeform: prototype shown to the owner first | prototype on branch wip/p12d-freeform (58b07ea9): cage → B-spline, exact solid, desktop screenshots; iPad walkthrough and owner questions open |
 | 8 to 15 | P13 to P38, from comparing other CAD apps, in the order below | approved 2026-12-14 |
 
 The owner approved all proposals and this order on 2026-12-14. A step starts when an agent is free; independent ones may run side by side.
@@ -128,10 +128,10 @@ The owner approved all proposals and this order on 2026-12-14. A step starts whe
 | 9 | P24, P34 (version 64), P17, P22: done (359750b, bae2a9b, 006b8f6, 6a504a8) | |
 | 10 | P14 sketch on a face (done, bb91744, version 62); P40 sketch in the view, next; P39 the remaining windows | needed for almost every part |
 | 11 | P13 numbers in scripts from the view (done, 4ee266f); P25 snapping (done, fda12d8) | follow-ups: arrow near the hole and finer steps for small values; arrows for profile numbers, repeat spacing, resize; snapping for tool arrows and sloped faces |
-| 12 | P28 fits per printer (done, a059691, version 69), P27, P29, P38 (done); P37 joints (all four built, version 71; waiting for test prints) | the owner prints the coupons in `p37-coupons/` |
+| 12 | P28, P27, P29, P38: done; P37 joints: built (32b633a8, version 71), waiting for test prints | coupons in /Volumes/PortableSSD/agent-work/crispcad/p37-coupons; print-joints browser spec not run to the end |
 | 13 | P35 building instructions: done (b03db37, 11f5929, a1b534f; version 66) | open: ROTSTEP views, several steps per page, arrows, large models over MCP/CLI, part numbers for hand-inserted parts |
-| 14 | P26 FreeCAD import: done (kernel 0.1.17; 28 of 29 real files); P36 STEP to features (in work) | open in P26: five healed bodies only as mesh, sketches on side faces, App::Link, per-face colours |
-| 15 | P16, P20, P21: done (8cd41b9, a8a41ab, 9f96649); P15 part two, P18, P19 (in work, after fixing 7 failing browser specs), then P30, P31, P32 | P20 still needs a real first-time user |
+| 14 | P26 FreeCAD import: done; P36 STEP to features: on branch wip/p36-step-features (58854bb0), not on main | open: drill-point join, browser specs, docs, full run |
+| 15 | P16, P20, P21: done; browser spec fix 6ba18a4c; P15 part two, P18, P19 not started (draft on wip/browser-specs, may be dropped) | full browser suite on 6ba18a4c+ still to run |
 
 P33 holds small ideas that go along with the task they name. P15 part one is in P12.0.
 
