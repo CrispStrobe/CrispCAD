@@ -52,7 +52,7 @@ test('narrow host panels remain usable and keyboard changes stay inside their ed
   await addShape(left,'Box'); await ready(page, '#left');
   await left.getByRole('button', { name: 'Properties', exact: true }).click(); await expect(left.getByLabel('Width (mm)', { exact: true })).toBeVisible();
   await left.getByRole('button', { name: 'Close properties', exact: true }).click();
-  const canvas = left.locator('canvas'); await canvas.focus(); await page.keyboard.press('ArrowRight'); await ready(page, '#left');
+  const canvas = left.getByTestId('cad-canvas'); await canvas.focus(); await page.keyboard.press('ArrowRight'); await ready(page, '#left');
   await left.getByRole('button', { name: 'Properties', exact: true }).click(); await expect(left.getByLabel('Position X', { exact: true })).toHaveValue('1');
   await expect(right.locator('[data-testid="object-name"]')).toHaveCount(0);
 });
@@ -61,7 +61,7 @@ test('touch taps select a solid after orbiting and selection stays usable in a n
   try {
     await page.goto(baseURL!); await ready(page); await addShape(page,'Box',true); await ready(page);
     await page.getByRole('button', { name: 'Fit', exact: true }).tap();
-    const canvas = page.locator('canvas'); const bounds = (await canvas.boundingBox())!;
+    const canvas = page.getByTestId('cad-canvas'); const bounds = (await canvas.boundingBox())!;
     await canvas.tap({ position: { x: bounds.width - 25, y: bounds.height - 65 } }); await expect(page.getByLabel('Select Box', { exact: true })).not.toBeChecked();
     await canvas.tap({ position: { x: bounds.width / 2, y: bounds.height / 2 } }); await expect(page.getByLabel('Select Box', { exact: true })).toBeChecked();
     await page.getByRole('button', { name: 'Properties', exact: true }).tap(); await expect(page.getByLabel('Width (mm)', { exact: true })).toHaveValue('30');
