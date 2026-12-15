@@ -519,7 +519,7 @@ export async function runFreecadImport(session:CadSession,host:ExactCommandHost,
   session.insert(fragment,[0,0,0],{label:'Import FreeCAD file',keepSuppressed:true,mergeParameters:!!fragment.parametric});
   return session.state.document.roots.filter(id=>!before.has(id));
  }));
- const lines=ids.map(id=>{const node=session.state.document.nodes[id];return t`${node.name} (${id}): ${node.kind==='exact-body'?t('the shape FreeCAD stored, as an exact body'):t('rebuilt from its FreeCAD features')}`;});
+ const lines=ids.map(id=>{const node=session.state.document.nodes[id];return t`${node.name} (${id}): ${node.kind==='exact-body'?t('the shape FreeCAD stored, as an exact body'):node.kind==='mesh'?t('the shape FreeCAD stored, as a mesh'):t('rebuilt from its FreeCAD features')}`;});
  return {output:[...result.report.slice(0,1),...lines,...result.report.slice(1)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation,ids};
 }
 

@@ -18,7 +18,7 @@
         "sha256": "0a53427ff7b14814539e6092fc56d438b60d6d14d4059fddfcdd39dfab489376"
       }
     },
-    "packageLockSha256": "0771e3e5c9ecc71d9f0306aaa29d342bfb43118fc3c7648a2c2b379e94fdda2a",
+    "packageLockSha256": "d5a9a8982af385a2501ce6448739bb9e52260cd642ba565829522eb20f9a3e68",
     "manifoldWasmSha256": "73e3b419ad31294f6b1cc478173944e50efc4a34bfdeeff0107bdfc12975f11c"
   },
   "selection": {

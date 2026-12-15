@@ -4,7 +4,7 @@ CrispCAD imports FreeCAD documents: `File › Import FreeCAD file…` in the edi
 the terminal command `import freecad [file]`, the MCP tool `cad_import_freecad` and the CLI verb
 `crispcad import <project.bcad> <file.FCStd>` (by extension). Everything comes in as **one history
 step** ("Import FreeCAD file"). It needs the optional exact kernel (`@crispcad/exact-kernel` 0.1.16 or
-later, which reads OpenCASCADE `.brep` shapes). No new persisted form and no new document version:
+later, 0.1.17 recommended, which reads OpenCASCADE `.brep` shapes). No new persisted form and no new document version:
 bodies become `exact-body` nodes (document version 45), replayed steps become sketches, extrusions,
 Booleans and exact features CrispCAD already has.
 
@@ -132,10 +132,12 @@ File menu (44 px on touch), the picker's accept list, the import and its measure
 
 Checked by hand, not committed (other people's files): FreeCAD's own examples (`data/examples`, LGPL-2.1+, commit
 5aedc6263047: PartDesignExample, EngineBlock, AssemblyExample, draft_test_objects) and 25 parts of the FreeCAD-library
-(CC-BY-3.0, commit abe9eaf524), saved by FreeCAD 0.14 to 1.1. With exact kernel 0.1.16, 18 of these 29 files import
-(1 to 183 bodies each; 05-MCP23017 breakout 183 bodies in 3 s); PartDesign bodies in 5 of them replay 8 steps, 1 as a tool
-shape, 4 from stored shapes. 11 are refused whole because the kernel's `.brep` reader refuses their shapes (gaps after
-writing out shared sub-shapes, seams of revolved faces, open shells): a kernel issue, followed up in the kernel lab.
+(CC-BY-3.0, commit abe9eaf524), saved by FreeCAD 0.14 to 1.1. With exact kernel 0.1.17, 28 of these 29 files import,
+288 bodies in all (05-MCP23017 breakout: 183 bodies in 9 s). PartDesign bodies in 8 of them: 13 steps replayed as CrispCAD
+features matching FreeCAD's shapes, 7 as FreeCAD's tool shapes or changes, 10 from FreeCAD's whole shapes or not kept. Five
+bodies come in as meshes, named in the report (FreeCAD's PartDesign example, a capacitor, two fillets): the kernel reads them
+only with its healer, and their exact form does not read back the same from the stored STEP, so exact work on them is
+refused rather than inexact. One file (a window frame) is refused: the kernel's `.brep` reader fails on its only solid.
 Objects without solids (Draft lines, annotations, sheets) are named in the report.
 
 ## Known gaps
@@ -145,5 +147,6 @@ Objects without solids (Draft lines, annotations, sheets) are named in the repor
   datum planes, offsets that depend on other features) stays where FreeCAD put it.
 - Booleans of replayed steps are not refined (FreeCAD's `Refine`); a later fillet on an edge FreeCAD merged may then not be
   found, and the step falls back as above.
+- Bodies the kernel reads only with its healer may not survive being stored as STEP; they come in as meshes (named).
 - Links (`App::Link`), per-face colours (only the body's first colour), binary `.brep` files with shared sub-shapes, Part
   primitives as editable CrispCAD primitives, and expressions beyond references, numbers with units and + − × ÷.

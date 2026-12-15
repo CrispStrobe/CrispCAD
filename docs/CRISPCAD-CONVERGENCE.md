@@ -342,10 +342,16 @@ Product entry additionally needs:
 
 ### Phase 2b: move the exact kernel into the lab as a package. **Done 2026-11-25**
 
-Release: [`exact-kernel-v0.1.16`](https://github.com/CrispStrobe/crispcad-kernel-lab/releases/tag/exact-kernel-v0.1.16)
-of the kernel lab, tarball `crispcad-exact-kernel-0.1.16.tgz`, SHA-256
-`9f4b423229f9da955f1ced2c6fb4426103abf5cbb8279e319f59944668fea863`, integrity
-`sha512-oPhbPIUzqa2o78MucXig36XSsqylZQ7OaF+mw6g/8GY1r5LMm+FyNwKXwvG4WruSScYSNHXF4vGCq1uz/8QUOw==`.
+Release: [`exact-kernel-v0.1.17`](https://github.com/CrispStrobe/crispcad-kernel-lab/releases/tag/exact-kernel-v0.1.17)
+of the kernel lab, tarball `crispcad-exact-kernel-0.1.17.tgz`, SHA-256
+`7139a08bb58a407aeceef68f8424fb8e0cf1009086ac39c757ea6186af7db8b4`, integrity
+`sha512-ZcdxPTNjrioV7kxARd5LyJyvzj4LSUVX+z0VPk/UGxXvsowAn12XK5xW57cm7sm2uhwMOjn1i2JtCZTOj/R7uQ==`.
+
+0.1.17 replaced 0.1.16 (SHA-256 `9f4b4232…ea863`) on 2026-12-15 (lab `develop` fbad21de). `importBrepBodies` writes every
+location into the geometry (0.1.16 composed composite locations the wrong way round and refused shapes smlibwasm's reader
+alone reads) and reads again with the kernel's healer where the reader alone gives shells, invalid solids or a broken shape.
+Of 252 FreeCAD-library and FreeCAD-example shapes FreeCAD reads as solids, 241 match FreeCAD's volume within 1e-5. Same
+module and interface; 0.1.16 recordings replay as stale.
 
 0.1.16 replaced 0.1.15 (SHA-256 `c38d2366…6e118`) on 2026-12-15 (lab `develop` ed846d00). New: `importBrepBodies`, strict
 import of OpenCASCADE `.brep` files (ASCII V1 to V3 and binary) for the FreeCAD import (P26, docs/FREECAD-IMPORT.md); shared

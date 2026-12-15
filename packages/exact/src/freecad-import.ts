@@ -15,7 +15,14 @@ import {FREECAD_LIMITS_DESKTOP,FreecadError,BrepFormatError,composePlacements,pl
 import type {BrepEdge,FreecadBody,FreecadLimits,FreecadPlacement,FreecadPrimitive,FreecadScalar,FreecadStep,FreecadTool,SketchLoop} from '@brickwright/cad-geometry';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactSolid,ExactTopology} from '@crispcad/exact-kernel';
-import {storedBody} from './step-import.js';
+import {readStoredBody,storedBody} from './step-import.js';
+
+/** Whether a stored body reads back from its STEP as it was measured (exact work on it needs that). Some shapes the
+ * kernel reads only with its healer (faces of revolution with seams) do not. */
+function readsBack(k:ExactKernel,data:ReturnType<typeof storedBody>,name:string):boolean{
+ try{k.scope(()=>readStoredBody(k,data,name));return true;}
+ catch(error){if(error instanceof ExactKernelError&&error.code==='kernel-failure'&&!isFatal(error))return false;throw error;}
+}
 
 /** What a .brep file holds, as the kernel (0.1.16 and later) reads it. */
 interface BrepRead {bodies:{solid:ExactSolid}[];sheets:number;notes:string[]}
@@ -183,7 +190,7 @@ export function importFreecadFile(k:ExactKernel,bytes:Uint8Array,file:string,hoo
  const sha256=sha256HexSync(bytes);
  const fragment:CadDocument={format:'brickwright-cad',version:LATEST_DOCUMENT_VERSION as CadDocument['version'],units:'mm',id:newId(),title:file.replace(/\.fcstd$/i,''),nodes:{},roots:[]};
  const report:string[]=[],stepReports:FreecadStepReport[]=[],features:string[]=[],leftOut=[...plan.leftOut];
- const suppressed:string[]=[],groupMembers=new Map<string,string[]>();
+ const suppressed:string[]=[],groupMembers=new Map<string,string[]>(),meshOnly:string[]=[];
  const shapes=new Map<string,BrepRead>();
  const shape=(name:string|undefined):BrepRead|string=>{
   if(!name)return t('the file holds no shape for it');
@@ -228,8 +235,13 @@ export function importFreecadFile(k:ExactKernel,bytes:Uint8Array,file:string,hoo
    const transform=transformOf(body.placement);
    if(!roots.length)try{
     read.bodies.forEach(({solid},i)=>{
-     const label=read.bodies.length>1?`${name} ${i+1}`:name,id=newId();
-     fragment.nodes[id]={id,name:label,color,transform:{...transform},kind:'exact-body',bodyVersion:1,...storedBody(k,solid,label),origin:{file:file.split(/[\\/]/).pop()!.slice(-255),sha256,bytes:bytes.byteLength,body:bodyIndex+1,bodies:Math.max(total,bodyIndex+1)}} as SolidNode;
+     const label=read.bodies.length>1?`${name} ${i+1}`:name,id=newId(),data=storedBody(k,solid,label);
+     if(!readsBack(k,data,label)){
+      // Its exact form does not survive being stored: the shape comes in as its mesh, and says so.
+      fragment.nodes[id]={id,name:label,color,transform:{...transform},kind:'mesh',positions:[...data.display.positions],indices:[...data.display.indices]} as SolidNode;
+      meshOnly.push(label);roots.push(id);return;
+     }
+     fragment.nodes[id]={id,name:label,color,transform:{...transform},kind:'exact-body',bodyVersion:1,...data,origin:{file:file.split(/[\\/]/).pop()!.slice(-255),sha256,bytes:bytes.byteLength,body:bodyIndex+1,bodies:Math.max(total,bodyIndex+1)}} as SolidNode;
      roots.push(id);
     });
    }catch(error){
@@ -278,6 +290,7 @@ export function importFreecadFile(k:ExactKernel,bytes:Uint8Array,file:string,hoo
  for(const l of leftOut)reasons.set(l.reason,[...(reasons.get(l.reason)??[]),l.label]);
  for(const [reason,labels] of reasons)report.push(labels.length<=4?t`Not imported: ${labels.join(', ')} (${reason}).`:t`Not imported: ${labels.length} objects (${reason}): ${labels.slice(0,6).join(', ')} …`);
  if(plan.construction)report.push(t`${plan.construction} construction objects, sketches and features inside bodies are part of the bodies above, not bodies of their own.`);
+ if(meshOnly.length)report.push(t`Imported as meshes, not exact bodies (their exact shape does not read back the same once stored, so exact work on them would not be exact): ${meshOnly.slice(0,8).join(', ')}${meshOnly.length>8?' …':''}.`);
  if(!doc.hasGui)report.push(t('The file was saved without its view settings (GuiDocument.xml), so it has no colours.'));
  return {fragment,report,steps:stepReports,bodies:fragment.roots.length,features};
 }
@@ -332,10 +345,11 @@ function replayBody(k:BrepKernel,body:FreecadBody,name:string,color:string,hooks
   const solid=solidOf(step.shape);
   reports.push({body:name,feature:step.object.label,type:step.object.type,outcome:'stored',reason,...(difference?{difference}:{})});
   if(typeof solid==='string')return false;
-  const id=newId();
+  const id=newId(),data=storedBody(k,solid,step.object.label);
+  if(!readsBack(k,data,step.object.label)){reports[reports.length-1]={...reports[reports.length-1],reason:t`${reason}; its stored shape does not read back exactly, so the body is FreeCAD's result`};return false;}
   // Earlier replayed nodes are no longer used; the body continues from FreeCAD's shape.
   state.nodes={};state.sketches={};state.bindings=[];state.features=[];state.ends=[];
-  state.nodes[id]={id,name:`${step.object.label}`,color,transform:identityTransform(),kind:'exact-body',bodyVersion:1,...storedBody(k,solid,step.object.label)} as SolidNode;
+  state.nodes[id]={id,name:`${step.object.label}`,color,transform:identityTransform(),kind:'exact-body',bodyVersion:1,...data} as SolidNode;
   state.current=id;
   return true;
  };
