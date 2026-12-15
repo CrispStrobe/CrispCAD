@@ -345,6 +345,13 @@ The existing ways into a sketch must reach a face too: BrickWright's "Send to CA
 `costume-profiles.ts`, `costume-refresh.ts`; a refresh keeps the face), SVG icons, DXF/DWG import and lettering. BrickWright's plane picker gets a face
 option through the SDK in the next pin.
 
+**P40. Sketch in the view, on the face (M). In progress 2026-12-15.** Draw directly on the face in the 3D view: its outline and
+frame (0, 0, X, Y) shown, rectangle, circle and outline with handles and typed sizes in the panel beside the view, snapping to the
+face's corners, the middles of its edges, its middle and its edges with a label of what was met (`packages/core/src/face-snap.ts`,
+the first part of P25), and no window for face sketches (`packages/editor/src/face-sketch-view.ts`). With it the two P14 leftovers:
+a cut that splits the body says so, and the way out for a lost face is tested in the browser. **Done when** a pocket is drawn,
+snapped and cut on the top of a box by mouse, finger and keyboard without a window, on `chromium` and `ipad`.
+
 **P15. Edge groups (S, first part goes into P12.0).**
 "Along the rounding line", "all edges of this face", "same size", with the number of edges. Part one stores the edges' names. Part two
 may store the rule, only if it matches exactly the edges picked, and asks when the count changes ("6 edges, now 8").

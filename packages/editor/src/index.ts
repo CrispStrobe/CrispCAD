@@ -73,6 +73,7 @@ import {mountMirrorPanel} from './mirror-panel.js';
 import {mountPatternPanel} from './pattern-panel.js';
 import {createPartsCache,edgesOfFace,enclosingNodes,exactFeatureAt,outermostFace,tiltedBy} from './body-parts.js';
 import {faceSketchFeatureOf,faceSketchTool,listedFaceFrame,sketchableFace,worldFrame} from './face-sketch-tool.js';
+import {mountFaceSketchView} from './face-sketch-view.js';
 import {faceLabel} from './part-labels.js';
 import {mountPartSelection} from './part-selection.js';
 import {mountToolSession} from './tool-session.js';
@@ -323,12 +324,20 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     const doc=session.state.document,face=faces[0];
     if(faces.length!==1||!sketchableFace(parts,face))throw new Error(t('A sketch lies on a flat face. Choose another face.'));
     const frame=listedFaceFrame(doc,parts,face);
-    partSelection.leave();lookAtFace(parts.body,frame);
+    partSelection.leave();lookAtFace(parts.body,frame,true);
     message.textContent=t('Draw the sketch on the face. Next goes on to extrude or cut.');
-    sketchPanel.openOnFace({plane:{face:parts.faces[face].name},label:faceLabel(doc,parts,face),done:sketch=>{
+    sketchInView(parts,face,frame,undefined,sketch=>{
       if(session.state.document!==doc){message.textContent=t('The model changed meanwhile. Choose the face again.');return;}
-      lookAtFace(parts.body,frame,true);beginTool(faceSketchTool({doc,parts,face,sketch,operation}));
-    }});
+      beginTool(faceSketchTool({doc,parts,face,sketch,operation}));
+    });
+  }
+  let faceView:ReturnType<typeof mountFaceSketchView>|undefined;
+  /** The sketch drawn in the view, on the face (face-sketch-view.ts): no window over the model. */
+  function sketchInView(parts:PartChoice['parts'],face:number,frame:import('@brickwright/cad-core').FaceFrame,existing:{profile:import('@brickwright/cad-core').SketchProfile;name:string}|undefined,done:(sketch:{name:string;profile:import('@brickwright/cad-core').SketchProfile})=>void){
+    const doc=session.state.document;faceView?.cancel();
+    faceView=mountFaceSketchView({doc,parts,face,frame:worldFrame(doc,parts.body,frame),label:faceLabel(doc,parts,face),view:viewport,main,viewHost,
+      ...(existing?{profile:existing.profile,name:existing.name}:{}),
+      done:sketch=>{faceView=undefined;message.textContent=readyMessage();done(sketch);},cancelled:()=>{faceView=undefined;message.textContent=readyMessage();}});
   }
   /** An extrusion or cut on a face opens its tool; a face that is gone is named there, with another to choose. */
   async function changeFaceSketch(id:string){
@@ -342,13 +351,14 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if(face>=0)lookAtFace(node.source,listedFaceFrame(doc,parts,face),true);
     beginTool(faceSketchTool({doc,parts,face,sketch:sketch.id,edit:node,editSketch:face<0?undefined:()=>{
       toolSession.cancel();
-      sketchPanel.openOnFace({plane:{face:name!},label:faceLabel(doc,parts,face),sketchId:sketch.id,done:next=>run(async()=>{
+      lookAtFace(node.source,listedFaceFrame(doc,parts,face),true);
+      sketchInView(parts,face,listedFaceFrame(doc,parts,face),{profile:sketch.profile,name:sketch.name},next=>run(async()=>{
         const now=session.state.document.nodes[id];if(now?.kind!=='exact-feature')return;
         const keep=Object.fromEntries(EXACT_FEATURE_SETTING_KEYS.filter(key=>now[key]!==undefined).map(key=>[key,now[key]])) as unknown as import('@brickwright/cad-core').ExactFeatureSettings;
         message.textContent=t('Recomputing exact features on the exact kernel…');
         await editExactFeatureWithKernel(session,exactEdits,id,keep,{sketch:{profile:next.profile,name:next.name}});
         message.textContent=readyMessage();
-      })});
+      }));
     }}));
   }
   /** Extrude or cut for a sketch of the model that lies on a face (made by a host, a command or Save sketch). */
@@ -394,7 +404,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const sheetPlate=mountSheetPlatePanel({session,main,canvas:viewport.canvas,exact:()=>exactEdits,evaluate:doc=>client.evaluate(doc),preview:shape=>viewport.showPreview(shape),
     body:()=>{const [id]=session.state.selection,node=id?session.state.document.nodes[id]:undefined;return session.state.selection.length===1&&node&&!node.reference&&session.state.document.roots.includes(id)&&!isSheetBody(session.state.document,id)?id:undefined;},done:()=>{if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   const partSelection:ReturnType<typeof mountPartSelection>=mountPartSelection(viewHost,{session,view:viewport,cache:partsCache,
-    available:()=>!simulation.active&&!toolSession.active&&!sheetPlate.active&&mode==='select'&&!multi&&providesKernel(session.kernels,exactKernelIdentity),
+    available:()=>!simulation.active&&!toolSession.active&&!faceView?.active&&!sheetPlate.active&&mode==='select'&&!multi&&providesKernel(session.kernels,exactKernelIdentity),
     tools:[
       {label:t('Change tilt'),hint:t('Open the tool that tilted this face'),icon:'Tilt faces',fits:({parts,faces})=>faces.length===1&&!!tiltedBy(session.state.document,parts,faces[0]),start:({parts,faces})=>run(()=>changeFeature(tiltedBy(session.state.document,parts,faces[0])!))},
       {label:t('Sketch here'),hint:t('Draw a sketch on this flat face, then extrude or cut it'),icon:'Sketch',fits:({parts,faces})=>faces.length===1&&sketchableFace(parts,faces[0]),start:choice=>run(()=>openFaceSketch(choice))},

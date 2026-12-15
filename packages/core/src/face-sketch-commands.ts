@@ -145,7 +145,7 @@ export function parseFaceSketchCommand(session:CadSession,tail:string):FaceSketc
  }
 }
 
-export interface FaceSketchOutput {readonly output:string;readonly edited:boolean;readonly kernel?:ExactKernelReport;readonly invocation:string;readonly ids?:readonly string[];readonly frame?:FaceFrame}
+export interface FaceSketchOutput {readonly output:string;readonly edited:boolean;readonly kernel?:ExactKernelReport;readonly invocation:string;readonly ids?:readonly string[];readonly frame?:FaceFrame;/** The result is this many separate solids (a cut through the body that splits it). */readonly pieces?:number}
 const plain:CommitWrapper=(_invocation,run)=>run();
 const formatVector=(v:readonly number[])=>`[${v.map(c=>number(c)).join(', ')}]`;
 export const formatFaceFrame=(frame:FaceFrame)=>t`0, 0 at ${formatVector(frame.origin)} · X along ${formatVector(frame.u)} · Y along ${formatVector(frame.v)} · normal ${formatVector(frame.n)}`;
@@ -223,5 +223,6 @@ export async function runFaceSketchFeature(session:CadSession,host:ExactCommandH
  if(result.operation!=='feature-display')throw new Error(t('The exact kernel returned an unexpected result.'));
  if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
  (options.record??plain)(invocation,()=>session.withKernel(result.kernel,()=>session.addFaceSketchFeature({...entry,display:result.features[0].display})));
- return {output:featureLines(result).join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation,ids:[entry.id]};
+ const pieces=result.features[0].pieces;
+ return {output:featureLines(result).join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation,ids:[entry.id],...(pieces?{pieces}:{})};
 }

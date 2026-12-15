@@ -107,7 +107,7 @@ export interface ExactBodyEdge {
 }
 export interface ExactBodyEdgesReport {readonly id:string;readonly name:string;readonly edges:readonly ExactBodyEdge[]}
 /** One exact feature's display mesh (tessellated at EXACT_DISPLAY_TOLERANCE) and exact volume. */
-export interface ExactFeatureDisplayReport {readonly id:string;readonly name:string;readonly display:ExactFeatureDisplay;readonly volume:number;/** Sheets (version 62): their area; their display says `sheet`. */readonly area?:number;/** Sheet-metal flanges and bends. */readonly bend?:BendReport}
+export interface ExactFeatureDisplayReport {readonly id:string;readonly name:string;readonly display:ExactFeatureDisplay;readonly volume:number;/** Sheets (version 62): their area; their display says `sheet`. */readonly area?:number;/** Sheet-metal flanges and bends. */readonly bend?:BendReport;/** An extrusion or cut on a face whose result is more than one solid. */readonly pieces?:number}
 /** Runs exact requests. Implemented by the editor's geometry client and the MCP host. */
 export interface ExactCommandHost {run(request:ExactCommandRequest,signal?:AbortSignal):Promise<ExactCommandResult>}
 export interface ExactCommandFile {readonly name:string;readonly mime:string;readonly text:string}
@@ -315,7 +315,7 @@ export function parseRecomputeCommand(session:CadSession,tail:string):{features:
  return {features:staleExactFeatures(doc,roots),invocation:`recompute exact${roots.length?' '+roots.map(quote).join(' '):' all'}`};
 }
 
-export interface ExactEditOutput {readonly output:string;readonly edited:boolean;readonly kernel?:ExactKernelReport;readonly invocation:string;/** What the flanges and bends came to. */readonly bends?:readonly BendReport[]}
+export interface ExactEditOutput {readonly output:string;readonly edited:boolean;readonly kernel?:ExactKernelReport;readonly invocation:string;/** What the flanges and bends came to. */readonly bends?:readonly BendReport[];/** The first feature's result is this many separate solids. */readonly pieces?:number}
 const bendsOf=(result:Extract<ExactCommandResult,{operation:'feature-display'}>)=>{const bends=result.features.flatMap(feature=>feature.bend?[feature.bend]:[]);return bends.length?{bends}:{};};
 export type CommitWrapper=<T>(invocation:string,run:()=>T)=>T;
 const plain:CommitWrapper=(_invocation,run)=>run();
@@ -323,7 +323,7 @@ function displayResult(result:ExactCommandResult){
  if(result.operation!=='feature-display')throw new Error(t('The exact kernel returned an unexpected result.'));
  return result;
 }
-export const featureLines=(result:Extract<ExactCommandResult,{operation:'feature-display'}>)=>result.features.map(feature=>(feature.display.sheet?sheetLine(feature):t`${feature.name} (${feature.id}): exact volume ${formatNumber(feature.volume)} mm³ · display ${feature.display.indices.length/3} triangles`)+(feature.bend?`\n${formatBendReport(feature.bend)}`:''));
+export const featureLines=(result:Extract<ExactCommandResult,{operation:'feature-display'}>)=>result.features.map(feature=>(feature.display.sheet?sheetLine(feature):t`${feature.name} (${feature.id}): exact volume ${formatNumber(feature.volume)} mm³ · display ${feature.display.indices.length/3} triangles`)+(feature.bend?`\n${formatBendReport(feature.bend)}`:'')+(feature.pieces?`\n${t`This cuts the body into ${feature.pieces} separate pieces.`}`:''));
 /** A sheet: its area, its open edges and, fitted to points, how far they lie from it. */
 const sheetLine=(feature:ExactFeatureDisplayReport)=>[t`${feature.name} (${feature.id}): open sheet · ${formatNumber(feature.area??0)} mm² · ${feature.display.openEdges?.length??0} open edges · display ${feature.display.indices.length/3} triangles`,...(feature.display.fit?[t`  The points lie up to ${formatNumber(Number(feature.display.fit.maxDistance.toPrecision(3)))} mm from it (on average ${formatNumber(Number(feature.display.fit.rmsDistance.toPrecision(3)))} mm).`]:[]),t('  A sheet is never exported, printed or measured as a solid.')].join('\n');
 
@@ -420,7 +420,7 @@ export async function editExactFeatureWithKernel(session:CadSession,host:ExactCo
  const result=displayResult(await host.run({operation:'feature-display',document:candidate,bodies:[id,...above]},options.signal));
  if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
  (options.record??plain)(options.invocation??'',()=>session.withKernel(result.kernel,()=>session.editExactFeature(id,settings,result.features[0].display,result.features.slice(1),options.thickness,options.sketch)));
- return {output:[t`Edited exact feature (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation:options.invocation??'',...bendsOf(result)};
+ return {output:[t`Edited exact feature (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation:options.invocation??'',...bendsOf(result),...(result.features[0].pieces?{pieces:result.features[0].pieces}:{})};
 }
 /** A plate of sheet metal from a sketch, with its display mesh, in one Undo step. */
 export async function commitSheetPlate(session:CadSession,host:ExactCommandHost,given:{sketch:Parameters<CadSession['addSheetPlate']>[0]['sketch'];thickness:FeatureScalar;settings:ExactFeatureSettings;invocation:string;physics?:PartPhysics},options:{signal?:AbortSignal;record?:CommitWrapper}={}):Promise<ExactEditOutput>{

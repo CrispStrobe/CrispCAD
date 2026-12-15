@@ -76,13 +76,15 @@ already selected goes one step deeper. The status line says so.
 **Draft** (*Tilt faces*, done 2026-12-14). Tap the faces, or *All red faces*: red ones still stick in a mould pulled away from the
 face that keeps its size. That is the bottom unless another one is chosen (green). Then drag the angle.
 
-**Sketch on a face** (*Sketch here*, done 2026-12-15, P14). Tap a flat face (second tap); the bar offers *Sketch here*. The view
-turns to look at the face and the sketch panel opens on it ("On the face: Top"), without the plane choice; DXF import works there
-too. *Next: extrude or cut* starts *Extrude or cut*: the arrow stands on the sketch and pulls along the face's normal, inward to
+**Sketch on a face** (*Sketch here*, done 2026-12-15, P14, P40). Tap a flat face (second tap); the bar offers *Sketch here*. The view
+turns to the face and the sketch lies on it ("On the face: Top"). *Next: extrude or cut* starts *Extrude or cut*: the arrow stands on the sketch and pulls along the face's normal, inward to
 cut, outward (*Add outward*) to extrude; *Through the whole body* for a hole. A tap on another flat face moves the sketch there.
 A face that a pocket or boss made offers *Change extrusion*; a pocket whose face is gone opens with "The face … is gone. Choose
-another face: tap a flat face." The sketch panel stays a window over the model (it is the existing sketch editor); drawing
-directly on the face in the view is not built yet.
+another face: tap a flat face." Since P40 (2026-12-15) the sketch is drawn in the view, on the face, with no window: the face's outline and its 0, 0 with
+X and Y are drawn over the model; the shape (rectangle, circle, outline, or a DXF under More) lies on the face with 44 px handles
+(middle, corner or size, each point; arrow keys move them, Shift fine); the panel beside the view takes the sizes. Handles snap to
+the face's corners, the middles of its edges, its middle, 0, 0 and its edges, in that order, and a label says what was met
+("middle of the edge"); a switch in the panel turns snapping off. A cut that splits the body says so in the tool.
 
 **Sheet metal.** *Sheet* on a closed sketch asks for material and thickness; the inner radius and K-factor follow.
 *Flange* on an edge: one arrow for the length, one arc for the angle; the outside size of the plate stays (under More: the bend

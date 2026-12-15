@@ -18,6 +18,7 @@ export * from './face-sketch.js';
 export * from './face-sketch-commands.js';
 export * from './surfaces.js';
 export * from './surface-commands.js';
+export * from './face-snap.js';
 export * from './exact-edge-references.js';
 export {distanceToMesh} from './mesh-distance.js';
 export type * from './exact-drawing.js';

@@ -14,7 +14,7 @@ import {displayTessellation} from './display-mesh.js';
 
 export {displayMesh,displayTessellation} from './display-mesh.js';
 
-export interface ExactFeatureResult {display:ExactFeatureDisplay;volume:number;bend?:BendReport}
+export interface ExactFeatureResult {display:ExactFeatureDisplay;volume:number;bend?:BendReport;/** Extrude and cut on a face: separate solids, when more than one. */pieces?:number}
 /** The exact feature `id` built on the exact kernel and tessellated for display. Call inside `k.scope`. */
 export function exactFeatureDisplay(k:ExactKernel,doc:CadDocument,id:string,options:{limits?:ExactFeatureLimits;breps?:BrepCache}={}):ExactFeatureResult{
  const node=doc.nodes[id];
@@ -23,5 +23,6 @@ export function exactFeatureDisplay(k:ExactKernel,doc:CadDocument,id:string,opti
  if(!k.isValid(solid))throw new ExactKernelError('kernel-failure',t`${node.name}: the exact result is not a valid closed solid.`);
  const mesh=displayTessellation(k,solid,node.name);
  const bend=bendReport(solid,id);
- return {display:{sourceKey:exactFeatureKey(doc,id),...mesh},volume:k.volume(solid),...(bend?{bend}:{})};
+ const pieces=node.sketchId?k.solidCount(solid):1;
+ return {display:{sourceKey:exactFeatureKey(doc,id),...mesh},volume:k.volume(solid),...(bend?{bend}:{}),...(pieces>1?{pieces}:{})};
 }

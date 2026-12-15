@@ -611,7 +611,13 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
     scaleAt(point:Vec3){return worldPerPixel(Math.max(1e-6,new THREE.Vector3(...point).sub(camera.position).dot(camera.getWorldDirection(new THREE.Vector3()))));},
     visible(point:Vec3){camera.updateMatrixWorld();const p=new THREE.Vector3(...point),seen=p.clone().project(camera);return Math.abs(seen.x)<1&&Math.abs(seen.y)<1&&(partPick?partPointVisible(p):edgePointVisible(p));},
     get size(){return {width:container.clientWidth,height:container.clientHeight};},
-    showPreview(preview:ToolPreview|undefined){toolPreview?.dispose();toolPreview=preview?.positions.length?createPreviewOverlay(scene,preview):undefined;if(preview)canvas.dataset.toolPreview='true';else delete canvas.dataset.toolPreview;scheduleDraw();},
+    showPreview(preview:ToolPreview|undefined){toolPreview?.dispose();toolPreview=preview&&(preview.positions.length||preview.lines.length)?createPreviewOverlay(scene,preview):undefined;if(preview)canvas.dataset.toolPreview='true';else delete canvas.dataset.toolPreview;scheduleDraw();},
+    /** Where the ray through a view position (CSS px from the view's top left) meets a plane, or undefined. */
+    planePoint(x:number,y:number,origin:Vec3,normal:Vec3):Vec3|undefined{
+      camera.updateMatrixWorld();const caster=new THREE.Raycaster();caster.setFromCamera(new THREE.Vector2(x/Math.max(1,container.clientWidth)*2-1,-y/Math.max(1,container.clientHeight)*2+1),camera);
+      const plane=new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(...normal).normalize(),new THREE.Vector3(...origin));
+      return caster.ray.intersectPlane(plane,new THREE.Vector3())?.toArray() as Vec3|undefined;
+    },
     /** The rectangle a body covers in the view (CSS px), undefined when part of it is behind the eye. */
     screenBox(id:string):ScreenBox|undefined{
       const mesh=meshes.get(id),positions=mesh&&meshBounds.positions(mesh);if(!mesh||!positions)return undefined;

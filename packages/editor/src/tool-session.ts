@@ -47,6 +47,8 @@ export interface ToolModel {
  /** Given once: called by the tool after one of its own settings changed. */
  connect?(changed:()=>void):void;
  spots():readonly HandleSpot[];
+ /** Shown while something is missing: what there is to choose from (a body that cannot be built yet). */
+ context?():ToolPreview|undefined;
  /** The quick preview; undefined when this tool or choice has none. */
  preview(value:number):ToolPreview|undefined;
  /** The command: one commit on `target`. */
@@ -169,7 +171,7 @@ export function mountToolSession(options:ToolSessionOptions){
   function paint(focus?:number,offered:readonly number[]=[]){const {edges:own,faces,kept=[],wrong=[]}=model.chosen(),edges=[...own,...offered];pick.setPicked({edges,faces,marked:[...kept.map(face=>({face,tone:1})),...wrong.map(face=>({face,tone:2}))],failed:phase==='failed',quiet:phase==='exact'&&!offered.length,seeThrough:phase==='preview'||phase==='working'||phase==='failed',...(focus===undefined?{}:{focus})});}
 
   /** The quick preview over the body as it was before the tool. */
-  function quick(){if(shown!==undefined){shown=undefined;options.show(undefined);}view.showPreview(model.missing()?undefined:model.preview(number()));}
+  function quick(){if(shown!==undefined){shown=undefined;options.show(undefined);}view.showPreview(model.missing()?model.context?.():model.preview(number()));}
   function setValue(next:FeatureScalar){value=next;note='';settle();}
   function tapped(hit:PartHit){
    if(phase==='applying')return;

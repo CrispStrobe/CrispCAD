@@ -117,6 +117,10 @@ describe('a pocket on the top of a box',()=>{
   await run('face-sketch cut through --face top --rect 6x6');
   expect(volume(session.state.document)).toBeCloseTo(24000+Math.PI*25*8-36*20,5);
   await expect(run('face-sketch cut 5 --face top --rect 6x6 --at 100,0')).rejects.toThrow(/misses the body/);
+  // A cut right across the body says that it splits it.
+  const split=blockSession();const done=await split.run('face-sketch cut through Block --face top --rect 2x40');
+  expect(done.output).toMatch(/This cuts the body into 2 separate pieces\./);
+
  },120_000);
 });
 

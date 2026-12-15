@@ -68,7 +68,7 @@ export function faceSketchTool(options:FaceSketchToolOptions):ToolModel{
  const {doc,parts,edit}=options,source=parts.body,flat=parts.faces.flatMap((_,i)=>sketchableFace(parts,i)?[i]:[]);
  const stored=typeof options.sketch==='string'?doc.sketches?.[options.sketch]:undefined,profile=typeof options.sketch==='string'?stored!.profile:options.sketch.profile;
  const gone=edit&&stored&&typeof stored.plane==='object'&&options.face<0?stored.plane.face:undefined;
- let face=options.face,operation:FaceSketchOperation=edit?.operation==='cut'||edit?.operation==='extrude'?edit.operation:options.operation??'cut',through=!!edit?.through,changed=()=>{};
+ let pieces:number|undefined,face=options.face,operation:FaceSketchOperation=edit?.operation==='cut'||edit?.operation==='extrude'?edit.operation:options.operation??'cut',through=!!edit?.through,changed=()=>{};
  const frame=()=>face<0?undefined:worldFrame(doc,source,listedFaceFrame(doc,parts,face));
  const middle=middleOf(doc,profile);
  const mode=choiceField(t('Into the face or out of it'),[['cut',t('Cut into the body')],['extrude',t('Add outward')]],operation,value=>{operation=value as FaceSketchOperation;if(operation==='extrude')through=false;show();changed();});
@@ -87,7 +87,7 @@ export function faceSketchTool(options:FaceSketchToolOptions):ToolModel{
   buttons:options.editSketch?[{label:t('Change the sketch'),hint:t('Open the sketch on its face'),run:options.editSketch}]:[],
   chosen:()=>({edges:[],faces:face<0?[]:[face]}),
   state:()=>JSON.stringify([faceName(),operation,through]),
-  summary:()=>face<0?'':`${faceLabel(doc,parts,face)} · ${operation==='cut'?through?t('cut through'):t('cut'):t('added outward')}`,
+  summary:()=>face<0?'':`${faceLabel(doc,parts,face)} · ${operation==='cut'?through?t('cut through'):t('cut'):t('added outward')}`+(pieces&&operation==='cut'?` · ${t`cuts the body into ${pieces} pieces`}`:''),
   missing:()=>face>=0?undefined:gone?t`The face ${describeFaceName(doc,gone)} is gone. Choose another face: tap a flat face.`:t('Tap a flat face for the sketch.'),
   tap({face:tapped}){
    if(tapped===undefined||tapped<0||!sketchableFace(parts,tapped))return t('A sketch lies on a flat face. Choose another face.');
@@ -95,17 +95,20 @@ export function faceSketchTool(options:FaceSketchToolOptions):ToolModel{
   },
   picks:()=>flat.map(index=>({index,label:faceLabel(doc,parts,index)})),
   spots:()=>{const f=frame();if(!f)return [];return [{at:facePoint(f,middle[0],middle[1]),direction:(operation==='cut'?f.n.map(v=>-v):f.n) as Vec3}];},
+  // The face is gone, so the body may not be built: its faces are shown to choose another.
+  context:()=>face>=0?undefined:{positions:parts.mesh?Array.from(parts.mesh.positions):[],indices:parts.mesh?Array.from(parts.mesh.indices):[],lines:parts.edges.map(edge=>edge.points as Vec3[])},
   preview:value=>{const f=frame();if(!f)return undefined;const depth=through?Math.max(value,1e3):value;return operation==='cut'?facePrismPreview(doc,f,profile,-depth,0):facePrismPreview(doc,f,profile,0,value);},
   async run(target,host,size,signal){
    const name=faceName();if(!name)throw new Error(t('Tap a flat face for the sketch.'));
    if(edit){
     const moved=!stored||typeof stored.plane!=='object'||stored.plane.face!==name;
-    return editExactFeatureWithKernel(target,host,edit.id,clean(settings(size)),{signal,...(moved?{sketch:{plane:{face:name}}}:{})});
+    const done=await editExactFeatureWithKernel(target,host,edit.id,clean(settings(size)),{signal,...(moved?{sketch:{plane:{face:name}}}:{})});
+    pieces=done.pieces;return done;
    }
    // A sketch of the model is used as it is while it stays on its face; on another face its shape goes there.
    const sameFace=!!stored&&typeof stored.plane==='object'&&stored.plane.face===name;
    const sketch=typeof options.sketch==='string'&&sameFace?options.sketch:{profile:{...profile,id:`${profile.id}`},name:stored?.name??(options.sketch as {name:string}).name,plane:{face:name}};
-   return runFaceSketchFeature(target,host,{source,sketch,settings:clean(settings(size))},{signal});
+   const done=await runFaceSketchFeature(target,host,{source,sketch,settings:clean(settings(size))},{signal});pieces=done.pieces;return done;
   },
   ...(edit?{remove:(target,host,signal)=>removeExactFeatureWithKernel(target,host,edit.id,{signal})}:{}),
   failure:error=>({message:(error instanceof Error?error.message:String(error)).replace(/^[^:]*\(exact-feature\): /,''),smaller:false}),

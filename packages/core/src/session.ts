@@ -1053,7 +1053,11 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         if(sketch){
           if(!node.sketchId)throw new Error(t('Only an extrusion or cut on a face has a sketch'));
           if(sketch.plane!==undefined&&typeof sketch.plane!=='object')throw new Error(t('Choose another face; the sketch stays on a face.'));
-          editSketch(d,node.sketchId,sketch.plane?{...sketch,plane:checkFacePlane(sketch.plane)}:sketch);
+          const was=d.sketches?.[node.sketchId];let patch:SketchPatch=sketch.plane?{...sketch,plane:checkFacePlane(sketch.plane)}:{...sketch};
+          // Drawn again in the view as another kind of shape (a rectangle as an outline): the shape is replaced whole.
+          if(patch.profile&&was&&patch.profile.kind!==was.profile.kind){upgradeSketchProfile(d,patch.profile);d.sketches![node.sketchId]={...was,profile:{...structuredClone(patch.profile),id:was.profile.id}};const {profile:_profile,...rest}=patch;patch=rest;}
+          else if(patch.profile&&was)patch={...patch,profile:{...patch.profile,id:was.profile.id}};
+          editSketch(d,node.sketchId,patch);
         }
         guardBodyOperationEdit(d,id,node.kind);
         upgradeModelFeatures(d,exactFeatureVersion(settings));

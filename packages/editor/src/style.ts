@@ -213,6 +213,13 @@ export const editorStyle = `
 .tool-panel-choice{flex:1 1 230px;align-items:center;justify-content:flex-end}.tool-panel-choice p{flex:1 1 90px}.tool-panel-value{flex:1 0 100%;grid-template-columns:auto 44px minmax(0,1fr) auto 44px}.tool-panel-value label{grid-column:auto}.tool-panel-state{flex:1}.tool-panel-offers,.tool-panel-problem,.tool-panel-more[open],.tool-panel>.tool-panel-footer{flex:1 0 100%}.tool-panel-footer{bottom:-8px;margin-top:0;padding-top:4px}}
 /* The arrow of a tool with its number, beside the model. */
 .tool-handle-layer{position:absolute;inset:0;z-index:5;pointer-events:none;overflow:hidden}.tool-handle-layer[hidden]{display:none}
+.face-sketch-layer{position:absolute;inset:0;z-index:5;pointer-events:none;overflow:hidden}
+.face-sketch-handle{position:absolute;left:0;top:0;width:44px;height:44px;min-height:44px;padding:0;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,#fff 0 5px,#0a5fe033 6px);border:2px solid #fff;box-shadow:0 0 0 1px #0a5fe0,0 2px 8px #0006;pointer-events:auto;touch-action:none;cursor:grab}
+.face-sketch-handle:hover,.face-sketch-handle:hover:not(:disabled),.face-sketch-handle:active{background:radial-gradient(circle,#fff 0 5px,#0a5fe055 6px);border-color:#fff}
+.face-sketch-handle-size{border-radius:8px}.face-sketch-handle:focus-visible{outline:3px solid #fac15a;outline-offset:2px}.face-sketch-handle[hidden]{display:none}
+.face-sketch-axis{position:absolute;font:700 12px system-ui,sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 2px #000}
+.face-sketch-snap{position:absolute;padding:3px 8px;border-radius:6px;background:#0c1b25e6;color:#9fe0ff;font-size:12px;white-space:nowrap;border:1px solid #2f7fe8}
+.face-sketch-where{color:#9fb6c6}.face-sketch-panel textarea{width:100%;box-sizing:border-box;font:13px ui-monospace,monospace}
 .tool-handle-layer>svg{position:absolute;inset:0;width:100%;height:100%}.tool-handle-layer>svg line{stroke:#fff;stroke-width:2;filter:drop-shadow(0 0 1px #000)}.tool-handle-layer>svg circle{fill:#0a5fe0;stroke:#fff;stroke-width:2}
 .tool-handle{position:absolute;left:0;top:0;width:44px;height:44px;min-height:44px;padding:0;border-radius:50%;background:#0a5fe0;border:2px solid #fff;color:#fff;box-shadow:0 2px 10px #0007;pointer-events:auto;touch-action:none;cursor:grab}.tool-handle:hover,.tool-handle:hover:not(:disabled){background:#0a4fbe;border-color:#fff}
 .tool-handle svg{width:26px;height:26px;display:block;margin:auto;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
