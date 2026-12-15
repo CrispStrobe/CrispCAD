@@ -63,7 +63,9 @@ export interface FreecadBody {
   * rebuilt as a CrispCAD primitive where that matches the stored shape. */
  readonly primitive?:FreecadPrimitive;
 }
-export type FreecadPrimitive=({readonly kind:'box';readonly size:Vec3}|{readonly kind:'cylinder';readonly radius:number;readonly height:number}|{readonly kind:'sphere';readonly radius:number})&{readonly placement:FreecadPlacement;/** FreeCAD expressions on its sizes (kept as values). */readonly unbound:readonly string[]};
+export type FreecadPrimitive=(({readonly kind:'box';readonly size:Vec3}|{readonly kind:'cylinder';readonly radius:number;readonly height:number}|{readonly kind:'sphere';readonly radius:number})&{readonly placement:FreecadPlacement;/** FreeCAD expressions on its sizes (kept as values). */readonly unbound:readonly string[]})
+ /** A Part Boolean (Cut, Fuse, Common) of primitives. */
+ |{readonly kind:'boolean';readonly operation:'union'|'subtract'|'intersect';readonly operands:readonly FreecadPrimitive[];readonly labels:readonly string[];readonly placement:FreecadPlacement;readonly unbound:readonly string[]};
 export interface FreecadLeftOut {readonly label:string;readonly type:string;readonly reason:string}
 export interface FreecadPlan {
  readonly bodies:readonly FreecadBody[];
@@ -238,7 +240,7 @@ function bodySteps(doc:FreecadDocument,body:FreecadObject,refs:ReadonlyMap<strin
 }
 
 /** A whole Part box, cylinder or sphere (no partial angles), or undefined. */
-function primitiveOf(object:FreecadObject):FreecadPrimitive|undefined{
+function primitiveOf(object:FreecadObject,doc?:FreecadDocument,depth=0):FreecadPrimitive|undefined{
  const n=(name:string)=>numberValue(object.properties.get(name));
  const placement=placementValue(object.properties.get('Placement'))??IDENTITY_PLACEMENT;
  const unbound=[...expressions(object).values()];
@@ -246,6 +248,16 @@ function primitiveOf(object:FreecadObject):FreecadPrimitive|undefined{
  if(object.type==='Part::Box'){const l=n('Length'),w=n('Width'),h=n('Height');if(l&&w&&h&&l>0&&w>0&&h>0)return {kind:'box',size:[l,w,h],placement,unbound};}
  if(object.type==='Part::Cylinder'&&full('Angle',360)){const r=n('Radius'),h=n('Height');if(r&&h&&r>0&&h>0)return {kind:'cylinder',radius:r,height:h,placement,unbound};}
  if(object.type==='Part::Sphere'&&full('Angle1',-90)&&full('Angle2',90)&&full('Angle3',360)){const r=n('Radius');if(r&&r>0)return {kind:'sphere',radius:r,placement,unbound};}
+ // Booleans of primitives (and of such Booleans), as far as 8 levels.
+ const operation=object.type==='Part::Cut'?'subtract':object.type==='Part::Fuse'||object.type==='Part::MultiFuse'?'union':object.type==='Part::Common'||object.type==='Part::MultiCommon'?'intersect':undefined;
+ if(operation&&doc&&depth<8){
+  const names=object.properties.has('Shapes')?linkListValue(object.properties.get('Shapes')):[linkValue(object.properties.get('Base')),linkValue(object.properties.get('Tool'))].filter((x):x is string=>!!x);
+  const inputs=names.map(name=>doc.byName.get(name));
+  if(inputs.length<2||inputs.some(o=>!o))return undefined;
+  const operands=inputs.map(o=>primitiveOf(o!,doc,depth+1));
+  if(operands.some(o=>!o))return undefined;
+  return {kind:'boolean',operation,operands:operands as FreecadPrimitive[],labels:inputs.map(o=>o!.label),placement,unbound};
+ }
  return undefined;
 }
 
@@ -299,7 +311,7 @@ export function planFreecadImport(doc:FreecadDocument):FreecadPlan{
   for(const c of chain)if(c.type==='App::Part')placement=composePlacements(placement,placementValue(c.properties.get('Placement'))??IDENTITY_PLACEMENT);
   const view=doc.views.get(object.name);
   const steps=isBody?bodySteps(doc,object,refs,notes):undefined;
-  const primitive=primitiveOf(object);
+  const primitive=primitiveOf(object,doc);
   bodies.push({object,name:object.label,...(view?.color?{color:view.color}:{}),shape,placement,
    bodyPlacement:isBody?placementValue(object.properties.get('Placement'))??IDENTITY_PLACEMENT:IDENTITY_PLACEMENT,
    hidden:shown===false,...(steps?{steps}:{}),groups:chain.map(c=>c.label),...(primitive?{primitive}:{})});

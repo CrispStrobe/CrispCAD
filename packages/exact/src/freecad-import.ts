@@ -12,7 +12,7 @@
 import {LATEST_DOCUMENT_VERSION,MAX_STEP_IMPORT_BODIES,edgeReferenceAt,eulerFromMatrix,identityTransform,newId,sha256HexSync,t} from '@brickwright/cad-core';
 import type {CadDocument,ExactFeature,ExactProgress,FreecadStepOutcome,FeatureScalar,PlanarSketch,SolidNode,Transform,Vec3} from '@brickwright/cad-core';
 import {FREECAD_LIMITS_DESKTOP,FreecadError,BrepFormatError,composePlacements,planFreecadImport,readBrepTopology,readFreecadDocument,rotateVector,sketchIslands} from '@brickwright/cad-geometry';
-import type {BrepEdge,FreecadBody,FreecadLimits,FreecadPlacement,FreecadScalar,FreecadStep,FreecadTool,SketchLoop} from '@brickwright/cad-geometry';
+import type {BrepEdge,FreecadBody,FreecadLimits,FreecadPlacement,FreecadPrimitive,FreecadScalar,FreecadStep,FreecadTool,SketchLoop} from '@brickwright/cad-geometry';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactSolid,ExactTopology} from '@crispcad/exact-kernel';
 import {storedBody} from './step-import.js';
@@ -217,8 +217,8 @@ export function importFreecadFile(k:ExactKernel,bytes:Uint8Array,file:string,hoo
    if(!read.bodies.length){leftOut.push({label:body.name,type:body.object.type,reason:read.sheets?t('its shape is an open surface, not a closed solid'):t('its shape holds no solid')});return;}
    // A Part box, cylinder or sphere: an editable CrispCAD primitive where it matches the stored shape.
    if(body.primitive&&read.bodies.length===1){
-    const node=primitiveNode(k,body,name,color,read.bodies[0].solid,hooks,fragment,stepReports);
-    if(node){fragment.nodes[node.id]=node;roots.push(node.id);}
+    const built=primitiveNode(k,body,name,color,read.bodies[0].solid,hooks,fragment,stepReports);
+    if(built){Object.assign(fragment.nodes,built.nodes);roots.push(built.root.id);}
    }
    // A body's stored result (Body.Shape) already holds the body's own placement.
    const transform=transformOf(body.placement);
@@ -280,22 +280,34 @@ export function importFreecadFile(k:ExactKernel,bytes:Uint8Array,file:string,hoo
 
 /** A Part box, cylinder or sphere as a CrispCAD primitive (centred on its transform), kept when it
  * matches the stored shape; reported like a step. */
-function primitiveNode(k:ExactKernel,body:FreecadBody,name:string,color:string,stored:ExactSolid,hooks:FreecadImportHooks,fragment:CadDocument,reports:FreecadStepReport[]):SolidNode|undefined{
- const p=body.primitive!;
- const offset:Vec3=p.kind==='box'?[p.size[0]/2,p.size[1]/2,p.size[2]/2]:p.kind==='cylinder'?[0,0,p.height/2]:[0,0,0];
- const local=composePlacements(p.placement,{position:offset,rotation:[0,0,0,1]});
- const shape=p.kind==='box'?{kind:'box' as const,size:[...p.size] as Vec3}:p.kind==='cylinder'?{kind:'cylinder' as const,radius:p.radius,height:p.height,segments:64}:{kind:'sphere' as const,radius:p.radius,segments:64};
- const id=newId(),node={id,name,color,transform:transformOf(local),...shape} as SolidNode;
+function primitiveNode(k:ExactKernel,body:FreecadBody,name:string,color:string,stored:ExactSolid,hooks:FreecadImportHooks,fragment:CadDocument,reports:FreecadStepReport[]):{root:SolidNode;nodes:Record<string,SolidNode>}|undefined{
+ const p=body.primitive!,nodes:Record<string,SolidNode>={};
+ // Nodes of a primitive (centred on its transform) or of a Boolean of them; transforms in the parent's frame.
+ const build=(q:FreecadPrimitive,label:string):SolidNode=>{
+  const id=newId();
+  if(q.kind==='boolean'){
+   const inputs=q.operands.map((o,i)=>build(o,q.labels[i]).id);
+   return nodes[id]={id,name:label,color,transform:transformOf(q.placement),kind:'boolean',operation:q.operation,inputs} as SolidNode;
+  }
+  const offset:Vec3=q.kind==='box'?[q.size[0]/2,q.size[1]/2,q.size[2]/2]:q.kind==='cylinder'?[0,0,q.height/2]:[0,0,0];
+  const shape=q.kind==='box'?{kind:'box' as const,size:[...q.size] as Vec3}:q.kind==='cylinder'?{kind:'cylinder' as const,radius:q.radius,height:q.height,segments:64}:{kind:'sphere' as const,radius:q.radius,segments:64};
+  return nodes[id]={id,name:label,color,transform:transformOf(composePlacements(q.placement,{position:offset,rotation:[0,0,0,1]})),...shape} as SolidNode;
+ };
+ const root=build(p,name);
+ const unbound=(q:FreecadPrimitive):string[]=>[...q.unbound,...(q.kind==='boolean'?q.operands.flatMap(unbound):[])];
  const report=(outcome:FreecadStepReport['outcome'],reason?:string,difference?:FreecadStepReport['difference'])=>reports.push({body:name,feature:body.object.label,type:body.object.type,outcome,...(reason?{reason}:{}),...(difference?{difference}:{})});
+ const kind=p.kind==='boolean'?t('Boolean'):p.kind;
  try{
-  const solid=hooks.lower({...fragment,nodes:{[id]:node},roots:[id],sketches:{}},id,false);
+  const solid=hooks.lower({...fragment,nodes,roots:[root.id],sketches:{}},root.id,false);
   const compared=compareSolids(k,solid,stored),difference={volume:compared.volume,box:compared.box,mismatch:compared.mismatch};
-  if(!compared.same){report('stored',t`the ${p.kind} differs from the stored shape`,difference);return undefined;}
-  report('replayed',p.unbound.length?t`expressions kept as values: ${p.unbound.join('; ')}`:undefined,difference);
-  return {...node,transform:transformOf(composePlacements(body.placement,local))};
+  if(!compared.same){report('stored',t`the ${kind} differs from the stored shape`,difference);return undefined;}
+  const kept=unbound(p);
+  report('replayed',kept.length?t`expressions kept as values: ${kept.join('; ')}`:undefined,difference);
+  const placed={...root,transform:transformOf(composePlacements(body.placement,p.kind==='boolean'?p.placement:composePlacements(p.placement,{position:p.kind==='box'?[p.size[0]/2,p.size[1]/2,p.size[2]/2]:p.kind==='cylinder'?[0,0,p.height/2]:[0,0,0],rotation:[0,0,0,1]})))} as SolidNode;
+  return {root:placed,nodes:{...nodes,[root.id]:placed}};
  }catch(error){
   if(isFatal(error))throw error;
-  report('stored',t`the kernel could not build the ${p.kind}: ${errorText(error)}`);return undefined;
+  report('stored',t`the kernel could not build the ${kind}: ${errorText(error)}`);return undefined;
  }
 }
 

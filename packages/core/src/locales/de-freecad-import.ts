@@ -32,6 +32,7 @@ export const messages:Record<string,string>={
  '{0} (FreeCAD shape)':'{0} (FreeCAD-Form)',
  '  {0} › {1}: replayed{2}.':'  {0} › {1}: nachgebaut{2}.',
  '  {0} › {1}: replayed ({2}){3}.':'  {0} › {1}: nachgebaut ({2}){3}.',
+ 'Boolean':'Boolesche Operation',
  'expressions kept as values: {0}':'Ausdrücke als Werte übernommen: {0}',
  'the {0} differs from the stored shape':'{0} weicht von der gespeicherten Form ab',
  'the kernel could not build the {0}: {1}':'der Kern konnte {0} nicht bauen: {1}',
