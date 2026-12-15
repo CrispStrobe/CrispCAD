@@ -346,6 +346,14 @@ interface ExactFeature {
   - Reference values, recomputed from the formulas (100 × 60 × 2 plate, radius 2, K 0.44, hem on the 100 mm edge): single gap 1, length 10:
     13942.478 mm³, flat 69.335 mm; double gap 1, length 10: 15884.956 mm³, 78.671 mm (another app's test has 15984.956 / 79.171: its third layer
     is 0.5 mm longer); rolled radius 3, 180°: 13513.274 mm³, 67.189 mm; teardrop radius 2, 250°, gap 0.5: 14282.835 mm³, 70.891 mm.
+- **Version 68 (2026-12-15) adds flanges over part of an edge** (P12c). A flange may carry `inset: [start, end]` (mm, may be formulas): the
+  edge stays free that far from its two ends, counted the way the coordinates of the part it stands on grow. Such a flange is built from its
+  section (arc and leg) like a hem, not by the kernel's flange. Bent at the edge nothing else changes; with the outside size kept the sheet is
+  cut back only in a notch under the flange, and `relief?: {kind: 'rectangular'|'round'|'tear', width?, depth?}` shapes the slots at the notch's
+  ends, beside the bend: `width` (default the thickness) wide, `depth` (default the thickness) past where the bend starts, a round one with a
+  round end; a tear is a slit 0.1 mm wide, no deeper than the bend (the kernel cannot lay narrower slits flat). An end with inset 0 gets no relief.
+  The inset is also the gap that flanges on both sides of a corner wider than 90° need (0.05 mm at least; the kernel's own flange refuses them)
+  and lets lips folded inward on a tray stop short of each other.
 - `display` is a cache: the exact result tessellated at 0.01 mm / 10°, bounded like a `mesh`
   node (750 000 coordinates, 1 500 000 indices). `sourceKey` is `exactFeatureKey(doc, id)`, a
   signature of the settings, the source subtree's geometry (ignoring IDs, names, colours,

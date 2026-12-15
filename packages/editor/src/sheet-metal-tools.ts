@@ -117,7 +117,9 @@ export function sheetEdgeLabel(parts:BodyParts,sheet:Pick<SheetInfo,'regions'>,i
  return word&&region?faces.includes(region.a)?t`${t(word)}, upper edge, ${size} mm`:t`${t(word)}, lower edge, ${size} mm`:edgeLabel(parts.edges[index]);
 }
 /** What a flange tool has been told, kept when it changes between pulling the length and the angle. */
-export interface FlangeState {chosen:number[];side:'up'|'down';length?:FeatureScalar;angle:FeatureScalar;position:'inward'|'edge';radius?:FeatureScalar;kFactor?:SheetKFactor}
+export interface FlangeState {chosen:number[];side:'up'|'down';length?:FeatureScalar;angle:FeatureScalar;position:'inward'|'edge';radius?:FeatureScalar;kFactor?:SheetKFactor;
+ /** Version 66: the edge left free at its start and end, and the reliefs beside the bend. */
+ inset?:[FeatureScalar,FeatureScalar];relief?:ExactFeatureSettings['relief']}
 const worldSides:readonly [string,readonly number[]][]=[['Top',[0,0,1]],['Bottom',[0,0,-1]],['Front',[0,-1,0]],['Back',[0,1,0]],['Right',[1,0,0]],['Left',[-1,0,0]]];
 /** A number with − and + as the tool's main value has, for the value the arrow does not pull. */
 function numberRow(label:string,unit:string,value:FeatureScalar,step:number,read:(text:string)=>FeatureScalar,change:(value:FeatureScalar)=>void,shown:()=>number){
@@ -138,7 +140,7 @@ export function flangeTool(options:Options&{readonly state?:FlangeState;readonly
  const partner=(edge:number)=>{const region=regionOf(edge),rim=rimOf(edge),other=sideOf(edge)==='up'?region.b:region.a;return usable.find(i=>{const faces=parts.edges[i].reference!.faces;return faces.includes(rim)&&faces.includes(other);})??edge;};
  const onSide=(edge:number,side:'up'|'down')=>sideOf(edge)===side?edge:partner(edge);
  let gone=0,changed=()=>{};
- const state:FlangeState=options.state??{chosen:[],side:'up',angle:edit?.angle??90,position:edit?.bendPosition??'inward',...(edit?.size!==undefined?{length:edit.size}:{}),...(edit?.radius!==undefined?{radius:edit.radius}:{}),...(edit?.kFactor!==undefined?{kFactor:edit.kFactor}:{})};
+ const state:FlangeState=options.state??{chosen:[],side:'up',angle:edit?.angle??90,position:edit?.bendPosition??'inward',...(edit?.size!==undefined?{length:edit.size}:{}),...(edit?.radius!==undefined?{radius:edit.radius}:{}),...(edit?.kFactor!==undefined?{kFactor:edit.kFactor}:{}),...(edit?.inset?{inset:edit.inset}:{}),...(edit?.relief?{relief:edit.relief}:{})};
  if(!options.state){
   if(edit&&isEdgeReferences(edit.edges)){
    const index=new Map(usable.map(i=>[formatEdgeReference(parts.edges[i].reference!),i]));
@@ -165,7 +167,11 @@ export function flangeTool(options:Options&{readonly state?:FlangeState;readonly
  const frame=(edge:number)=>{
   const found=frames(edge),given=parts.edges[edge];if(!found||!given?.reference)return undefined;
   const {a,b,point}=found.middle,first=sides.has(given.reference.faces[0]),out=(first?a:b).map(v=>-v) as Vec3,up=(first?b:a).map(v=>-v) as Vec3;
-  return {from:given.points[0] as Vec3,to:given.points[given.points.length-1] as Vec3,middle:point,out,up};
+  // The inset counts the way the coordinates of the sheet grow: from the end with the smaller ones.
+  let from=given.points[0] as Vec3,to=given.points[given.points.length-1] as Vec3;const region=regionOf(edge),way=sub(to,from);
+  if(Math.abs(dot(way,region.u))>1e-9?dot(way,region.u)<0:dot(way,region.v)<0)[from,to]=[to,from];
+  const along=unit(sub(to,from));if(state.inset){from=add(from,along,insetOf(0));to=add(to,along,-insetOf(1));}
+  return {from,to,middle:point,out,up};
  };
  /** The angle the arrow gives: below 0 the flange goes to the other side of the sheet. */
  const valueOf=(value:FeatureScalar):{angle:number;side:'up'|'down';size:FeatureScalar}=>pull==='angle'?{angle:Math.abs(degrees(value)),side:(degrees(value)<0?state.side==='up'?'down':'up':state.side) as 'up'|'down',size:state.length??initialLength}:{angle:degrees(),side:state.side,size:value};
@@ -174,11 +180,17 @@ export function flangeTool(options:Options&{readonly state?:FlangeState;readonly
   const rim=parts.faces.find(f=>f.name===rimOf(index)),word=rim&&worldSides.find(([,n])=>n.every((v,i)=>Math.abs(v-rim.normal[i])<1e-6))?.[0],length=Number(parts.edges[index].length.toPrecision(4));
   return word?sideOf(index)==='up'?t`${t(word)}, upper edge, ${length} mm`:t`${t(word)}, lower edge, ${length} mm`:edgeLabel(parts.edges[index]);
  };
- const settings=(value:FeatureScalar,only?:number):ExactFeatureSettings=>{const {angle,side,size}=valueOf(value);return {operation:'flange',size,angle:pull==='angle'?Number(angle.toFixed(4)):state.angle,bendPosition:state.position,edges:{references:(only===undefined?edgesOn(side):[onSide(only,side)]).map(i=>parts.edges[i].reference!)},...settingsNow()};};
+ // Under More: the edge left free at its ends (a flange over part of it) and the reliefs beside the bend.
+ const insetOf=(i:0|1)=>{try{return featureValue(state.inset?.[i]??0,doc);}catch{return 0;}};
+ const partEnds=document.createElement('div');partEnds.className='tool-fields';
+ for(const i of [0,1] as const)partEnds.append(textField(i?t('Free at the end (mm)'):t('Free at the start (mm)'),String(state.inset?.[i]??0),text=>{const value=readToolValue(text,doc,'mm',0,1e5),next:[FeatureScalar,FeatureScalar]=[state.inset?.[0]??0,state.inset?.[1]??0];next[i]=value;state.inset=next.every(v=>v===0)?undefined:next;changed();}).wrap);
+ partEnds.append(choiceField(t('Relief beside the bend'),[['rectangular',t('Rectangular')],['round',t('Round')],['tear',t('Tear')]],state.relief?.kind??'rectangular',value=>{state.relief={...state.relief,kind:value as 'rectangular'|'round'|'tear'};changed();}).wrap);
+ bend.element.append(partEnds);
+ const settings=(value:FeatureScalar,only?:number):ExactFeatureSettings=>{const {angle,side,size}=valueOf(value);return {operation:'flange',size,angle:pull==='angle'?Number(angle.toFixed(4)):state.angle,bendPosition:state.position,edges:{references:(only===undefined?edgesOn(side):[onSide(only,side)]).map(i=>parts.edges[i].reference!)},...settingsNow(),...(state.inset?{inset:state.inset,...(state.relief?{relief:state.relief}:{})}:{})};};
  return {title:t('Flange'),hint:t('Bend a flange up from an edge of the sheet'),icon:'Flange',parts,accepts:'edges',
   value:pull==='angle'?{label:t('Angle'),unit:'°',min:-179,max:179,initial:state.angle}:{label:t('Length'),unit:'mm',min:.1,max:10_000,initial:state.length??initialLength},
   fields,more:bend.element,connect(next){changed=()=>{settingsNow();next();};},
-  chosen:()=>({edges:edgesOn(state.side),faces:[]}),state:()=>JSON.stringify([edgesOn(state.side),pull==='angle'?state.length:state.angle,state.side,state.position,settingsNow()]),
+  chosen:()=>({edges:edgesOn(state.side),faces:[]}),state:()=>JSON.stringify([edgesOn(state.side),pull==='angle'?state.length:state.angle,state.side,state.position,settingsNow(),state.inset,state.relief]),
   summary:()=>`${describeChoice({parts,edges:edgesOn(state.side),faces:[]})} · ${state.position==='inward'?t('outside size stays'):t('the part grows')}`,
   missing:()=>state.chosen.length?undefined:gone?t('The edges of this feature no longer exist. Tap the edges again.'):t('Tap the edges of the sheet that get a flange.'),
   tap({edge}){

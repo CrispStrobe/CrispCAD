@@ -30,6 +30,13 @@ import type {ExactFaceChoice,ExactFeature} from './exact-feature.js';
 export const SHEET_METAL_DOCUMENT_VERSION=61;
 /** Hems and folds of 180° (P12c). */
 export const HEM_DOCUMENT_VERSION=67;
+/** Flanges over part of an edge, with reliefs (P12c). */
+export const PARTIAL_FLANGE_DOCUMENT_VERSION=68;
+export const RELIEF_KINDS=['rectangular','round','tear'] as const;
+export type ReliefKind=typeof RELIEF_KINDS[number];
+/** A relief at an end of a flange over part of an edge: a slot `width` wide beside the bend, `depth` past where the bend starts
+ * (a tear: the narrowest cut, no deeper than the bend). */
+export interface FlangeRelief {kind:ReliefKind;width?:number;depth?:number}
 export const SHEET_METAL_OPERATIONS=['sheet','flange','bend','cutout','hem'] as const;
 /** Single and double: folded flat onto the sheet with a gap; rolled: a round edge; teardrop: rolled past 180° with a leg back. */
 export const HEM_KINDS=['single','double','rolled','teardrop'] as const;
@@ -73,8 +80,12 @@ export interface SheetMetalSettings {
  hem?:HemKind;
  /** Hem: the gap between the layers (single, double), or between the end of a teardrop and the sheet. */
  gap?:FeatureScalar;
+ /** Flange (version 68): the edge left free at its start and its end (mm, the way the coordinates of the part it stands on grow). */
+ inset?:[FeatureScalar,FeatureScalar];
+ /** Flange over part of an edge whose outside size stays: the slots beside the bend. Default rectangular, thickness wide and deep. */
+ relief?:FlangeRelief;
 }
-export const SHEET_METAL_SETTING_KEYS=['bendPosition','radius','kFactor','on','line','moves','at','height','loops','hem','gap'] as const;
+export const SHEET_METAL_SETTING_KEYS=['bendPosition','radius','kFactor','on','line','moves','at','height','loops','hem','gap','inset','relief'] as const;
 
 export interface EvaluatedSheetMetal {
  readonly operation:SheetMetalOperation;readonly size:number;
@@ -85,12 +96,15 @@ export interface EvaluatedSheetMetal {
  readonly at?:readonly [number,number];readonly height?:number;
  readonly loops?:readonly ({kind:'circle';center:[number,number];radius:number}|{kind:'outline';points:[number,number][];bulges?:number[]})[];
  readonly hem?:HemKind;readonly gap?:number;
+ readonly inset?:readonly [number,number];readonly relief?:{readonly kind:ReliefKind;readonly width:number;readonly depth:number};
 }
 /** The settings each operation takes besides `operation` and `size`. */
-const TAKES:Readonly<Record<SheetMetalOperation,readonly string[]>>={sheet:['kFactor'],flange:['edges','angle','bendPosition','radius','kFactor'],bend:['on','line','moves','radius','kFactor'],cutout:['on','at','angle','height','loops'],hem:['edges','hem','gap','angle','kFactor']};
+const TAKES:Readonly<Record<SheetMetalOperation,readonly string[]>>={sheet:['kFactor'],flange:['edges','angle','bendPosition','radius','kFactor','inset','relief'],bend:['on','line','moves','radius','kFactor'],cutout:['on','at','angle','height','loops'],hem:['edges','hem','gap','angle','kFactor']};
 const OTHERS=['edges','openFaces','direction','corners','distance2','angle','measuredOn','faces','neutral',...SHEET_METAL_SETTING_KEYS] as const;
 /** Whether settings hold what only document version 61 can. */
 export const needsSheetMetalVersion=(feature:object&{operation?:unknown}):boolean=>isSheetMetalOperation(feature.operation)||SHEET_METAL_SETTING_KEYS.some(key=>(feature as Record<string,unknown>)[key]!==undefined);
+/** Whether settings hold what only document version 68 can: a flange over part of an edge, or a relief. */
+export const needsPartialFlangeVersion=(feature:object):boolean=>(['inset','relief'] as const).some(key=>(feature as Record<string,unknown>)[key]!==undefined);
 /** Whether settings hold what only document version 67 can: a hem, or a fold of more than 179° given as a number. */
 export const needsHemVersion=(feature:object&{operation?:unknown;size?:unknown}):boolean=>feature.operation==='hem'||(['hem','gap'] as const).some(key=>(feature as Record<string,unknown>)[key]!==undefined)
  ||feature.operation==='bend'&&typeof feature.size==='number'&&feature.size>179;
@@ -147,7 +161,20 @@ export function evaluateSheetMetal(node:ExactFeature,doc:Pick<CadDocument,'param
   const edges=checkEdgeReferences(node.edges);
   if(edges.references.length>MAX_FLANGE_EDGES)throw new Error(t`Choose at most ${MAX_FLANGE_EDGES} edges for one flange feature.`);
   if(node.bendPosition!=='inward'&&node.bendPosition!=='edge')throw new Error(t('Say where a flange bends: inward (the outside size stays) or edge (the bend starts at the edge and the part grows).'));
-  return {operation,size,edges,angle,bendPosition:node.bendPosition,...bending()};
+  let partial:Pick<EvaluatedSheetMetal,'inset'|'relief'>={};
+  if(node.inset!==undefined){
+   const inset=numbersOf(node.inset,2,doc,()=>t('Give the inset of a flange as two lengths: at the start and at the end of its edge.')) as [number,number];
+   if(!inset.every(v=>v>=0&&v<=1e5))throw new Error(t('The inset of a flange is 0 mm or more at each end.'));
+   partial={inset};
+  }
+  if(node.relief!==undefined){
+   const r=node.relief as unknown;
+   if(!record(r)||!RELIEF_KINDS.includes(r.kind as ReliefKind)||Object.keys(r).some(key=>!['kind','width','depth'].includes(key))||r.width!==undefined&&!(finite(r.width)&&r.width>=.01)||r.depth!==undefined&&!(finite(r.depth)&&r.depth>=0))
+    throw new Error(t('A relief is rectangular, round or tear, with a width of at least 0.01 mm and a depth of 0 mm or more.'));
+   if(!partial.inset)throw new Error(t('Reliefs go with a flange over part of an edge: give it an inset.'));
+   partial={...partial,relief:{kind:r.kind as ReliefKind,width:(r.width as number|undefined)??-1,depth:(r.depth as number|undefined)??-1}};
+  }
+  return {operation,size,edges,angle,bendPosition:node.bendPosition,...bending(),...partial};
  }
  if(operation==='bend'){
   // 180° folds it flat onto itself, the gap between the layers twice the inside radius (version 67).
@@ -192,6 +219,7 @@ export function mapSheetMetalScalars<T extends SheetMetalSettings>(node:T,map:(v
  for(const key of ['radius','height','gap'] as const)if(node[key]!==undefined)out[key]=map(node[key]!);
  if(node.kFactor!==undefined&&node.kFactor!=='din6935')out.kFactor=map(node.kFactor);
  if(node.line)out.line=node.line.map(map) as typeof node.line;
+ if(node.inset)out.inset=node.inset.map(map) as typeof node.inset;
  if(node.at)out.at=node.at.map(map) as typeof node.at;
  if(node.loops)out.loops=node.loops.map(loop=>loop.kind==='circle'?{...loop,center:loop.center.map(map) as [FeatureScalar,FeatureScalar],radius:map(loop.radius)}:loop);
  return out;

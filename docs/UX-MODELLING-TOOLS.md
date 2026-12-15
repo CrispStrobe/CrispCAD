@@ -109,6 +109,7 @@ on the bent part: in the tool with the exact result ("Flange and Flange 2 lie on
 part of the sheet, the height and (under More) the turn are typed; one that reaches into a bend offers the largest that fits. A tap on a
 cut-out's wall opens it again. *Hem* on edges, like Flange: Single, Double, Rolled, Teardrop as one segmented choice; the arrow pulls the
 length (single, double) or the inside radius (rolled, teardrop); Gap and Angle are numbers in the panel. The outside size stays.
+Flange has, under More, *Free at the start* and *Free at the end* (a flange over part of the edge, version 68) and the relief beside the bend.
 
 **Surfaces.** *Surface* with curves or edges selected offers: between, along, fill. *Thicken* has one arrow and can go
 to both sides. *Join* marks open edges in red until the body is closed; only then is it a solid that can be printed.

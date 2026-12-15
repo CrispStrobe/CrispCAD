@@ -89,3 +89,21 @@ test('a hem on an edge with the tool, then rolled instead',async({page},info)=>{
  await apply(page,m,panel);
  expect(await m.volume('Hem')).toBeCloseTo(13513.274,2);
 });
+
+test('a flange over part of an edge, from the Flange tool',async({page},info)=>{
+ test.setTimeout(400_000);
+ await openModel(page,()=>{});const m=modelling(page,info);
+ await m.run('sheetmetal plate 100x60x2 --radius 2',/Sheet/);await ready(page);
+ await m.goInside();await menu(page,m,'Flange');
+ const panel=panelOf(page,'Flange');await expect(panel.getByRole('button',{name:'Apply'})).toBeVisible({timeout:60_000});
+ const more=panel.locator('details.tool-panel-more');await m.press(more.locator('summary'));
+ for(const box of await panel.locator('.tool-panel-list input:checked').all()){await box.scrollIntoViewIfNeeded();await m.press(box);}
+ const box=panel.getByRole('checkbox',{name:'Back, upper edge, 100 mm'});await box.scrollIntoViewIfNeeded();await m.press(box);await exact(panel);
+ for(const name of ['Free at the start (mm)','Free at the end (mm)']){const field=panel.getByRole('textbox',{name});await field.scrollIntoViewIfNeeded();await field.fill('30');await field.press('Tab');}
+ await panel.getByRole('combobox',{name:'Relief beside the bend'}).selectOption('round');
+ await exact(panel);await expect(page.getByRole('slider',{name:'Length'})).toHaveAttribute('aria-valuenow','20');
+ await page.screenshot({path:info.outputPath('1-partial-flange.png')});
+ await apply(page,m,panel);
+ // 40 of the 100 mm bent; a notch 44 × 4 mm with round reliefs 2 mm wide and deep.
+ expect(await m.volume('Flange')).toBeCloseTo(2*(6000-44*4-2*(2+Math.PI/2))+40*2*(16+Math.PI/2*3),2);
+});

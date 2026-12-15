@@ -124,3 +124,48 @@ describe('folds of 180° (document version 67)',()=>{
   await holed.run('sheetmetal bend 179 --line 20,-30,20,30');
  },120000);
 });
+
+describe('flanges over part of an edge, with reliefs (document version 68)',()=>{
+ const t=2,arc=Math.PI/2*(2+t/2),strip=Math.PI/2*(2+.44*t);
+ async function plate(){const made=make();await made.run('sheetmetal plate 100x60x2 --radius 2');return {...made,edge:await edgeAt(made.session,[0,30,2])};}
+ it('bent at the edge: 40 of the 100 mm, nothing else of the sheet changes',async()=>{
+  const {session,run,edge}=await plate();await run(`sheetmetal flange 20 --position edge --inset 30,30 edges ${edge}`);
+  expect(volume(session)).toBeCloseTo(12000+40*t*(20-4+arc),6);
+  const report=await flat(session);expect(report.size[1]).toBeCloseTo(60+16+strip,9);expect(report.area).toBeCloseTo(6000+40*(16+strip),5);
+  expect(report.bends).toMatchObject([{name:'Flange',angle:90,radius:2,length:40}]);expect(session.state.document.version).toBe(68);
+  expect(await run('sheetmetal list')).toContain('--inset 30,30');
+ },120000);
+ it('with the outside size kept: a notch as deep as the bend and reliefs of three kinds',async()=>{
+  const flange=40*t*(20-4+arc),notch=(w:number)=>(40+2*w)*4;
+  for(const [relief,removed] of [['rectangular',notch(2)+2*2*2],['round',notch(2)+2*(2+Math.PI/2)],['tear',notch(.1)]] as const){
+   const {session,run,edge}=await plate();await run(`sheetmetal flange 20 --inset 30,30 --relief ${relief} edges ${edge}`);
+   expect(volume(session)).toBeCloseTo((6000-removed)*t+flange,4);
+   const report=await flat(session);expect(report.overlaps).toEqual([]);expect(report.area).toBeCloseTo(6000-removed+40*(16+strip),3);
+   // Every flat side of the bent part was laid flat: flatPatternOf compares each one's area (it throws otherwise).
+  }
+  const {run,edge}=await plate();
+  await expect(run(`sheetmetal flange 20 --inset 60,60 edges ${edge}`)).rejects.toThrow('nothing left of it');
+  await expect(run(`sheetmetal flange 20 --relief round edges ${edge}`)).rejects.toThrow('give it an inset');
+ },180000);
+ it('six flanges on a hexagon, a gap of 1 mm at each corner: the corners wider than 90° bend',async()=>{
+  const {session,run}=make(),R=40,c=Math.cos(Math.PI/6);
+  session.addSketch({kind:'outline',id:'h',points:Array.from({length:6},(_,i)=>[R*Math.cos(i*Math.PI/3),R*Math.sin(i*Math.PI/3)])} as never,{name:'Hexagon'});
+  await run('sheetmetal plate 2 --sketch Hexagon --radius 2');
+  const middles=Array.from({length:6},(_,i)=>{const a=(i+.5)*Math.PI/3;return [R*c*Math.cos(a),R*c*Math.sin(a),2];});
+  const edges=await Promise.all(middles.map(m=>edgeAt(session,m)));
+  // Without a gap the kernel refuses, and says what to do.
+  await expect(run(`sheetmetal flange 20 --position edge edges ${edges[0]} ${edges[1]}`)).rejects.toThrow(/inset/);
+  await run(`sheetmetal flange 20 --position edge --inset 0.5,0.5 edges ${edges.join(' ')}`);
+  expect(volume(session)).toBeCloseTo(3*Math.sqrt(3)/2*R*R*t+6*39*t*(20-4+arc),4);
+  const report=await flat(session);expect(report.bends).toHaveLength(6);expect(report.overlaps).toEqual([]);
+  expect(report.area).toBeCloseTo(3*Math.sqrt(3)/2*R*R+6*39*(16+strip),3);
+ },180000);
+ it('a tray with four lips folded inward: each stops short of its neighbours by its inset',async()=>{
+  const {session,run}=make();await run('sheetmetal plate 100x60x1 --radius 1');
+  await run(`sheetmetal flange 20 --position edge edges ${(await Promise.all([[50,0,1],[-50,0,1],[0,30,1],[0,-30,1]].map(m=>edgeAt(session,m)))).join(' ')}`);
+  const rims=async()=>(await Promise.all([[51,0,20],[-51,0,20],[0,31,20],[0,-31,20]].map(m=>edgeAt(session,m)))).join(' ');
+  await expect(run(`sheetmetal flange 6 --position edge edges ${await rims()}`)).rejects.toThrow('run into another part');
+  await run(`sheetmetal flange 6 --position edge --inset 8,8 edges ${await rims()}`);
+  const report=await flat(session);expect(report.bends).toHaveLength(8);expect(report.overlaps).toEqual([]);expect(backend.measure(session.state.document).bodies[0].solids).toBe(1);
+ },180000);
+});

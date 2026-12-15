@@ -116,7 +116,7 @@ Several sessions share this Mac; its load reached 200 to 280 and its disk ran fu
 | 3 | P9 labelled faces and queries, splines | done (fc311ac, 67a1a5b): 435 of 717 scripts; assemblies (c) open |
 | 4 | P12a sheet metal, basics | done (8bd1e9b, 75299d6, 6b3e3fb): commands, MCP, editor tools, flat pattern, DXF; 16 kernelCAD scripts |
 | 5 | P12b surfaces, basics | done (2a59bb9, 52e27ba; version 63) |
-| 6 | P12c sheet metal, complete | in progress: cut-out tool, red overlaps, hems, 180° folds done (version 67); partial flanges, reliefs, wide corners, bend order, drawing table left |
+| 6 | P12c sheet metal, complete | mostly done: cut-out tool, red overlaps, hems, 180° folds (version 67), partial flanges, reliefs, wide corners (68); bend order and drawing table left |
 | 7 | P12d freeform: prototype shown to the owner first | approved |
 | 8 to 15 | P13 to P38, from comparing other CAD apps, in the order below | approved 2026-12-14 |
 
@@ -331,9 +331,13 @@ them as `k.sheetMetal` and `k.sheet`, with `draft`. Steps, each shipped on its o
   pattern; hems (document version 67: single, double, rolled, teardrop, command, MCP and the *Hem* tool); folds of 180° (built by us where the
   kernel's fold is not valid). Reference values recomputed: single, rolled and teardrop match the other app's; double is 15884.956 / 78.671
   (third layer flush with the fold; theirs is 0.5 mm longer). Tests: `tests/sheet-metal-complete.test.ts`, `mcp-sheet-metal`,
-  `tests/browser/sheet-metal-complete.spec.ts` (chromium, ipad). Left: partial flanges and reliefs, corners wider than 90° (the way found:
-  a flat blank with partial folds works if the strips stop 0.05 mm short of the corner, so it needs a corner gap or inset setting), the
-  bend order, the bend table on the drawing sheet, the corner reference with gap 3.048.
+  `tests/browser/sheet-metal-complete.spec.ts` (chromium, ipad). Also done (version 68): flanges over part of an edge (`--inset`, built from
+  their section), reliefs rectangular, round and tear (0.1 mm: the kernel cannot lay narrower slits flat) beside the bend, flanges on both sides
+  of corners wider than 90° with an inset of 0.05 mm or more (a hexagonal tray unfolds), lips on a tray that stop short of each other.
+  Left: a bend order called one only when checked (each step folded from the flat and checked for parts running into each other; the press
+  brake's tool is another matter), the bend table on the drawing sheet (needs a sheet setting, so a document version), corner reliefs
+  measured from where two bend lines meet, and the other app's corner value (flat 126.524 matches two inward flanges; its volume 20069.492
+  needs a gap definition we could not reconstruct: ours with the flanges meeting gives 20088.566).
 - **d. Freeform modelling.** Control points dragged in 3D (mouse, touch, pencil) with live preview, symmetry, G1/G2
   transitions, curvature display. Several weeks; write the interaction design into docs first and ship in slices.
 New saved data: one gated document version per step. Solidcraft has sheet metal too: its UI and look stay excluded.

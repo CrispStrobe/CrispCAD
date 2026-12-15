@@ -780,7 +780,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const menuButton=(command:CadCommand)=>menuButtons.get(command)!;
   toolGroup('Edit');
   renderToolbarMenu('edit');
-  const mirrorButton=menuButton('mirror'),patternButton=menuButton('pattern'),splitButton=menuButton('split-body'),toolButtons=(['round-edges','bevel-edges','tilt-faces','hollow-body','sketch-on-face','script-number','flange','hem-sheet','bend-sheet'] as const).map(menuButton);
+  const mirrorButton=menuButton('mirror'),patternButton=menuButton('pattern'),splitButton=menuButton('split-body'),toolButtons=(['round-edges','bevel-edges','tilt-faces','hollow-body','sketch-on-face','script-number','flange','hem-sheet','bend-sheet','cut-out-sheet'] as const).map(menuButton);
   const cutButton=menuButton('cut'),copyButton=menuButton('copy'),duplicateButton=menuButton('duplicate'),deleteButton=menuButton('delete');
   const contextActions=el('div','context-actions');contextActions.setAttribute('role','group');contextActions.setAttribute('aria-label',t('Selection actions'));toolbar.append(contextActions);for(const [label,command] of [['Copy','copy'],['Duplicate','duplicate'],['Delete','delete']] as const)button(label,()=>executeCommand(command),contextActions,'compact-icon');
   const fitSelectionActions=()=>{const other=[...toolbar.children].filter(child=>child!==contextActions).reduce((sum,child)=>sum+(child as HTMLElement).getBoundingClientRect().width,0);const gap=parseFloat(getComputedStyle(toolbar).gap)||0;contextActions.dataset.room=String(toolbar.clientWidth>=other+112+gap*toolbar.children.length);};

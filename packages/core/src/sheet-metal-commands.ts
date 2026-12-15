@@ -19,14 +19,14 @@ import type {ExactEdgeReference} from './exact-edge-references.js';
 import {commitSheetPlate,editExactFeatureWithKernel,kernelLabel,parseFaceNormal,resolveExactTargets,runExactFeatureCommand,timingLine} from './exact-commands.js';
 import type {CommitWrapper,ExactCommandFile,ExactCommandHost,ExactKernelReport,ParsedExactFeatureCommand} from './exact-commands.js';
 import {attributedExport,attributionLines} from './attributed-export.js';
-import {DEFAULT_K_FACTOR,HEM_KINDS,isSheetMetalOperation} from './sheet-metal.js';
-import type {BendPosition,BendReport,CutoutLoop,FlatPatternReport,FlatPatternRequest,HemKind,SheetKFactor} from './sheet-metal.js';
+import {DEFAULT_K_FACTOR,HEM_KINDS,RELIEF_KINDS,isSheetMetalOperation} from './sheet-metal.js';
+import type {BendPosition,BendReport,CutoutLoop,FlatPatternReport,FlatPatternRequest,HemKind,ReliefKind,SheetKFactor} from './sheet-metal.js';
 import type {CadSession} from './session.js';
 
 export const DXF_MIME='image/vnd.dxf';
 const usage={
  plate:()=>t('Usage: sheetmetal plate <width>x<depth>x<thickness>, sheetmetal plate <thickness> --sketch "name"|id, or sheetmetal plate "body"|id for a flat plate that is there; then [--radius <mm>] [--k <0…1>|din6935].'),
- flange:()=>t('Usage: sheetmetal flange <length> ["body"|id] [--angle <degrees>] [--position inward|edge] [--radius <mm>] [--k <0…1>|din6935] edges <number|reference> … (numbers as the edges command lists them). The outside size stays (inward), or the bend starts at the edge and the part grows (edge). The length is measured outside, from where the outside planes meet.'),
+ flange:()=>t('Usage: sheetmetal flange <length> ["body"|id] [--angle <degrees>] [--position inward|edge] [--radius <mm>] [--k <0…1>|din6935] edges <number|reference> … (numbers as the edges command lists them). The outside size stays (inward), or the bend starts at the edge and the part grows (edge). The length is measured outside, from where the outside planes meet. --inset <start>,<end> leaves the edge free at its ends (a flange over part of it); then --relief rectangular|round|tear [--relief-width <mm>] [--relief-depth <mm>] shapes the slots beside the bend.'),
  bend:()=>t('Usage: sheetmetal bend <angle> ["body"|id] --line X1,Y1,X2,Y2 [--on <face>] [--moves left|right] [--radius <mm>] [--k <0…1>|din6935].'),
  hem:()=>t('Usage: sheetmetal hem single|double <length> --gap <mm>, or sheetmetal hem rolled|teardrop <inside radius> [--angle <degrees>] [--gap <mm>] (teardrop: the gap between its end and the sheet); then ["body"|id] [--k <0…1>|din6935] edges <number|reference> …. A hem keeps the outside size: the sheet is cut back by as far as its fold reaches out.'),
  cut:()=>t('Usage: sheetmetal cut ["body"|id] --circle <diameter>|--rect <width>x<height>|--sketch "name"|id [--at X,Y] [--turn <degrees>] [--on <face>].'),
@@ -79,6 +79,13 @@ export function parseSheetCommand(session:CadSession,tail:string):SheetCommand{
   if(only.length!==1)throw new Error(t('Name or select one sheet-metal body.'));
   return only[0];
  };
+ const partialOf=(values:ReadonlyMap<string,string>):Pick<ExactFeatureSettings,'inset'|'relief'>=>{
+  const inset=values.has('--inset')?list(values.get('--inset')!,2,usage.flange) as [FeatureScalar,FeatureScalar]:undefined,kind=values.get('--relief')?.toLowerCase();
+  if(kind!==undefined&&!RELIEF_KINDS.includes(kind as ReliefKind))throw new Error(t('A relief is rectangular, round or tear, with a width of at least 0.01 mm and a depth of 0 mm or more.'));
+  const size=(key:string)=>{if(!values.has(key))return undefined;const value=Number(values.get(key));if(!Number.isFinite(value))throw new Error(usage.flange());return value;},width=size('--relief-width'),depth=size('--relief-depth');
+  const relief=kind!==undefined||width!==undefined||depth!==undefined?{kind:(kind??'rectangular') as ReliefKind,...(width!==undefined?{width}:{}),...(depth!==undefined?{depth}:{})}:undefined;
+  return {...(inset?{inset}:{}),...(relief?{relief}:{})};
+ };
  const bending=(values:ReadonlyMap<string,string>):Pick<ExactFeatureSettings,'radius'|'kFactor'>=>({...(values.has('--radius')?{radius:scalar(values.get('--radius')!)}:{}),...(values.has('--k')?{kFactor:kFactor(values.get('--k')!)}:{})});
  const sketchOf=(name:string):PlanarSketch=>{const sketches=Object.values(doc.sketches??{}),found=sketches.filter(s=>s.id===name),named=found.length?found:sketches.filter(s=>s.name===name);if(named.length!==1)throw new Error(t`Choose one sketch by its ID or unique name: ${name}`);return named[0];};
  const checked=(settings:ExactFeatureSettings)=>{evaluateExactFeature({...settings,kind:'exact-feature',featureVersion:1,source:'',id:'sheet'} as ExactFeature&{id:string},doc);return settings;};
@@ -103,11 +110,11 @@ export function parseSheetCommand(session:CadSession,tail:string):SheetCommand{
   }
   case 'flange':{
    const [length,...others]=rest;if(!length)throw new Error(usage.flange());
-   const {words,values,edges}=readOptions(others,['edges','--angle','--position','--radius','--k'],[],usage.flange);
+   const {words,values,edges}=readOptions(others,['edges','--angle','--position','--radius','--k','--inset','--relief','--relief-width','--relief-depth'],[],usage.flange);
    if(!edges?.length)throw new Error(usage.flange());
    const target=body(words,usage.flange),chosen=edges.map(edge=>{if(!/^\d+$/.test(edge))return parseEdgeReference(edge);if(Number(edge)<1)throw new Error(t`Edge numbers start at 1: ${edge}`);return Number(edge);});
-   const angle=values.has('--angle')?scalar(values.get('--angle')!,'deg'):90,bend=bending(values),settings:ExactFeatureSettings={operation:'flange',size:scalar(length.value),angle,bendPosition:position(values.get('--position')??'inward'),...bend};
-   const main=`flange ${quote(written(settings.size))} ${quote(target)} --angle ${quote(written(angle))} --position ${settings.bendPosition}${bendText(bend)} edges`;
+   const angle=values.has('--angle')?scalar(values.get('--angle')!,'deg'):90,bend=bending(values),partial=partialOf(values),settings:ExactFeatureSettings={operation:'flange',size:scalar(length.value),angle,bendPosition:position(values.get('--position')??'inward'),...bend,...partial};
+   const main=`flange ${quote(written(settings.size))} ${quote(target)} --angle ${quote(written(angle))} --position ${settings.bendPosition}${bendText(bend)}${partialText(partial)} edges`;
    if(chosen.every(edge=>typeof edge!=='number')){const references=checkEdgeReferences({references:chosen}).references;return feature({...settings,edges:{references}},target,` ${references.map(formatEdgeReference).join(' ')}`,main);}
    return feature({...settings,edges:'all'},target,'',main,chosen);
   }
@@ -141,7 +148,8 @@ export function parseSheetCommand(session:CadSession,tail:string):SheetCommand{
    return feature({operation:'cutout',...shape,at,...(angle!==undefined?{angle}:{}),...(on?{on}:{})},target,` ${shapes[0]} ${quote(text)} --at ${quote(at.map(written).join(','))}${angle!==undefined?` --turn ${quote(written(angle))}`:''}${on?` --on ${quote(values.get('--on')!)}`:''}`,`cut ${quote(target)}`);
   }
   case 'edit':{
-   const {words,values}=readOptions(rest,['--thickness','--length','--angle','--position','--radius','--k','--line','--moves','--at','--size','--height','--turn','--on','--kind','--gap'],[],usage.edit);
+   const {words,values}=readOptions(rest,['--thickness','--length','--angle','--position','--radius','--k','--line','--moves','--at','--size','--height','--turn','--on','--kind','--gap','--inset','--relief','--relief-width','--relief-depth'],[],usage.edit);
+   const partial=partialOf(values);
    if(words.length!==1||!values.size)throw new Error(usage.edit());
    const id=sheetFeature(doc,words[0].value),node=doc.nodes[id] as ExactFeature&SolidNode,settings=Object.fromEntries(EXACT_FEATURE_SETTING_KEYS.filter(key=>node[key]!==undefined).map(key=>[key,node[key]])) as unknown as ExactFeatureSettings;
    const wrong=(option:string)=>new Error(t`${node.name} has no ${option}.`);let thickness:FeatureScalar|undefined;
@@ -152,6 +160,8 @@ export function parseSheetCommand(session:CadSession,tail:string):SheetCommand{
     else if(option==='--length'&&(node.operation==='flange'||node.operation==='hem'))settings.size=scalar(text);
     else if(option==='--angle'&&node.operation==='flange')settings.angle=scalar(text,'deg');
     else if(option==='--position'&&node.operation==='flange')settings.bendPosition=position(text);
+    else if(option==='--inset'&&node.operation==='flange')settings.inset=partial.inset;
+    else if((option==='--relief'||option==='--relief-width'||option==='--relief-depth')&&node.operation==='flange')settings.relief={...settings.relief,...partial.relief!};
     else if(option==='--angle'&&node.operation==='bend')settings.size=scalar(text,'deg');
     else if(option==='--line'&&node.operation==='bend')settings.line=list(text,4,usage.edit) as [FeatureScalar,FeatureScalar,FeatureScalar,FeatureScalar];
     else if(option==='--moves'&&node.operation==='bend')settings.moves=moves(text);
@@ -181,6 +191,7 @@ export function parseSheetCommand(session:CadSession,tail:string):SheetCommand{
   default:throw new Error(usage.all());
  }
 }
+const partialText=({inset,relief}:Pick<ExactFeatureSettings,'inset'|'relief'>)=>`${inset?` --inset ${quote(inset.map(written).join(','))}`:''}${relief?` --relief ${relief.kind}${relief.width!==undefined?` --relief-width ${number(relief.width)}`:''}${relief.depth!==undefined?` --relief-depth ${number(relief.depth)}`:''}`:''}`;
 const bendText=({radius,kFactor}:Pick<ExactFeatureSettings,'radius'|'kFactor'>)=>`${radius!==undefined?` --radius ${quote(written(radius))}`:''}${kFactor!==undefined?` --k ${quote(written(kFactor))}`:''}`;
 /** Whether a body is sheet metal: its first input, and the first input of that, lead to a sheet. */
 export const isSheet=(doc:CadDocument,id:string):boolean=>sheetFeatures(doc,id).length>0;
@@ -226,7 +237,7 @@ function listSheet(doc:CadDocument,id:string):string{
  if(!ids.length)throw new Error(t`${doc.nodes[id].name} is not sheet metal.`);
  return [t`${doc.nodes[id].name} (${id}): ${ids.length} sheet-metal features`,...ids.map(key=>{
   const node=doc.nodes[key] as ExactFeature&SolidNode,plate=node.operation==='sheet'?doc.nodes[node.source]:undefined,bend=bendText(node);
-  const text=node.operation==='sheet'?`${plate?.kind==='extrusion'?`--thickness ${written(plate.distance)} `:''}--radius ${written(node.size)}${bend}`:node.operation==='flange'?`--length ${written(node.size)} --angle ${written(node.angle??90)} --position ${node.bendPosition}${bend} · ${isEdgeReferences(node.edges)?node.edges.references.map(formatEdgeReference).join(' '):''}`
+  const text=node.operation==='sheet'?`${plate?.kind==='extrusion'?`--thickness ${written(plate.distance)} `:''}--radius ${written(node.size)}${bend}`:node.operation==='flange'?`--length ${written(node.size)} --angle ${written(node.angle??90)} --position ${node.bendPosition}${bend}${partialText(node)} · ${isEdgeReferences(node.edges)?node.edges.references.map(formatEdgeReference).join(' '):''}`
    :node.operation==='hem'?`--kind ${node.hem} --size ${written(node.size)}${node.gap!==undefined?` --gap ${written(node.gap)}`:''}${node.angle!==undefined?` --angle ${written(node.angle)}`:''}${bend} · ${isEdgeReferences(node.edges)?node.edges.references.map(formatEdgeReference).join(' '):''}`
    :node.operation==='bend'?`--angle ${written(node.size)} --line ${node.line!.map(written).join(',')} --moves ${node.moves??'right'}${bend}`:`--size ${written(node.size)}${node.height!==undefined?` --height ${written(node.height)}`:''} --at ${(node.at??[0,0]).map(written).join(',')}${node.angle!==undefined?` --turn ${written(node.angle)}`:''}`;
   return `  ${node.name} (${key}): ${node.operation} ${text}`;

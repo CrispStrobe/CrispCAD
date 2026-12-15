@@ -272,6 +272,7 @@ sheetmetal cut --circle 6 --at 10,15 --on <flange id>:gfo0
 sheetmetal hem single 10 --gap 1 edges 3            # folded back flat, 1 mm between the layers (version 67)
 sheetmetal hem rolled 3 --angle 180 edges 5         # double <length> --gap; teardrop <radius> --angle 250 --gap 0.5
 sheetmetal bend 180 --line 20,-30,20,30             # flat onto itself, the layers twice the inside radius apart
+sheetmetal flange 20 --inset 30,30 --relief round edges 3   # over part of the edge, round reliefs (version 68)
 sheetmetal edit "Flange" --angle 45 --radius 4
 sheetmetal list                                    # the features with their IDs and values
 sheetmetal flat                                    # size, bend table, overlaps
@@ -288,9 +289,10 @@ sheetmetal flat --dxf                              # for cutting: the contour on
   one no longer fits. `--thickness` on the sheet changes its drawn plate. After a change of parameters: `recompute exact`.
 - **Hems** (document version 67) keep the outside size: single and double take the length and `--gap`, rolled and teardrop the inside
   radius and `--angle`; a teardrop's `--gap` is how far its end stays above the sheet. `sheetmetal edit "Hem" --kind rolled --radius 3`.
-- **Flanges take whole edges.** For a part of an edge cut slots first (`sheetmetal cut --rect`). Flanges over part of an edge, reliefs
-  and corners that are not square with the outside size kept come with PLAN P12c. Flanges on both sides of a corner wider than 90°
-  (a hexagon) are refused: the kernel does not bend them.
+- **Over part of an edge** (document version 68): `--inset <start>,<end>` leaves the edge free at its ends. With the outside size kept the
+  sheet is cut back in a notch under the flange, with reliefs beside the bend (`--relief rectangular|round|tear`, `--relief-width`,
+  `--relief-depth`, both the thickness by default). The inset is also the gap that flanges on both sides of a corner wider than 90° (a
+  hexagonal tray) need: `--inset 0.5,0.5`. Full-length flanges with the outside size kept at corners that are not square are still refused.
 - **Overlaps.** Parts that lie on each other in the flat are named and no DXF is written. In the editor they are red on the bent part.
 - **Ordinary cuts.** A cut on a face (`face-sketch cut … through`) straight through a flat part of the sheet keeps it a sheet. Any other
   cut or extrusion makes it a solid that is no longer one sheet: the next sheet-metal step names that cut and suggests a cut-out.

@@ -227,6 +227,8 @@ function addFlange(k:ExactKernel,doc:CadDocument,given:ExactSolid,feature:string
  const part=needPart(given),{thickness:t0}=part,angle=settings.angle!,bend=bendValues(k,part,settings,angle),{radius,allowance}=bend,parent=part.regions[edge.region];
  const setback=(radius+t0)*Math.tan(angle*RAD/2),size=settings.size;
  if(size<=setback+1e-6)invalid(t`This flange must be longer than ${shown(setback)} mm: that much of its length is the bend itself (radius ${shown(radius)}, thickness ${shown(t0)}, ${shown(angle)}°).`);
+ // Over part of the edge (version 66): built from its section, with a notch and reliefs where the outside size stays.
+ if(settings.inset)return addSection(k,doc,given,feature,settings,edge,number,{steps:[{arc:angle,r:radius},{line:size-setback}],reach:settings.bendPosition==='inward'?setback:0,kind:'flange',inset:settings.inset,...(settings.relief?{relief:settings.relief}:{}),setback});
  const gone=():never=>invalid(t('An earlier flange of this feature took an edge away. Give the edges to separate flange features.'));
  const first=k.topology(given),[old,...others]=edgeOn(first,part,edge).filter(e=>[e.p,e.q].every(p=>dot(sub(p,edge.p),sub(p,edge.q))<1e-6));
  if(!old||others.length)return gone();
@@ -249,7 +251,7 @@ function addFlange(k:ExactKernel,doc:CadDocument,given:ExactSolid,feature:string
  let built:ExactSolid;
  try{built=k.sheetMetal.flange(source,[index],size,{radius,angle,kFactor:bend.kFactor});}catch(error){
   // The kernel looks along the whole line of the bend, also past its ends.
-  if(/holds more than the sheet/i.test(error instanceof Error?error.message:''))return invalid(t('Another bend or flange reaches beside this edge. Flanges on both sides of a corner wider than 90° are not possible yet (a limit of the exact kernel).'));
+  if(/holds more than the sheet/i.test(error instanceof Error?error.message:''))return invalid(t('Another bend or flange reaches beside this edge. At a corner wider than 90° leave a gap between the two flanges: an inset of at least 0.05 mm at that end (--inset).'));
   return bendError(error,allowance);
  }
  const grown=k.volume(built)-k.volume(source),expected=width*t0*(size-setback+angle*RAD*(radius+t0/2));
@@ -332,58 +334,100 @@ function hemSteps(settings:EvaluatedSheetMetal,t0:number):{steps:HemStep[];reach
  return {steps:[{arc:angle,r},{line:leg}],reach};
 }
 function addHem(k:ExactKernel,doc:CadDocument,given:ExactSolid,feature:string,settings:EvaluatedSheetMetal,edge:BendEdge,number:number):ExactSolid{
- const part=needPart(given),{thickness:t0}=part,parent=part.regions[edge.region],{steps,reach}=hemSteps(settings,t0);
- const gone=():never=>invalid(t('An earlier hem of this feature took an edge away. Give the edges to separate hem features.'));
+ const {steps,reach}=hemSteps(settings,needPart(given).thickness);
+ return addSection(k,doc,given,feature,settings,edge,number,{steps,reach,kind:'hem'});
+}
+/** A tear relief: a slit about as wide as a laser cut, no deeper than the bend. The kernel cannot lay narrower ones flat (0.05 mm fails). */
+const TEAR_WIDTH=.1;
+/** Where the section goes: a hem along the whole edge, or a flange over part of it (`inset` from its two ends), with reliefs. */
+interface SectionSpec {steps:HemStep[];reach:number;kind:'hem'|'flange';inset?:readonly [number,number];relief?:NonNullable<EvaluatedSheetMetal['relief']>;
+ /** Flanges: Y on the flange is measured from where the outside planes meet, this far before the leg starts. */
+ setback?:number}
+/**
+ * A section (hem or flange) built as its cross-section extruded along the edge and joined to the sheet. The sheet is cut back by
+ * `reach` first: along the whole edge, or, for a part of it, in a notch with reliefs at the ends, so that the bend is free beside it.
+ */
+function addSection(k:ExactKernel,doc:CadDocument,given:ExactSolid,feature:string,settings:EvaluatedSheetMetal,edge:BendEdge,number:number,spec:SectionSpec):ExactSolid{
+ const part=needPart(given),{thickness:t0}=part,parent=part.regions[edge.region],{steps,reach,kind}=spec,hem=kind==='hem';
+ const gone=():never=>invalid(hem?t('An earlier hem of this feature took an edge away. Give the edges to separate hem features.'):t('An earlier flange of this feature took an edge away. Give the edges to separate flange features.'));
  const first=k.topology(given),[old,...others]=edgeOn(first,part,edge).filter(e=>[e.p,e.q].every(p=>dot(sub(p,edge.p),sub(p,edge.q))<1e-6));
  if(!old||others.length)return gone();
- // The outside size stays: the sheet is cut back by as far as the fold reaches out.
  const out=unit(first.edges[old.index].faces.map(f=>first.faces[f]).find(f=>f.name!==parent.a&&f.name!==parent.b)!.normal);
- const source=cutBack(k,doc,given,feature,{...edge,p:old.p,q:old.q},out,reach),before=k.topology(source),found=edgeOn(before,part,{...edge,p:old.p,q:old.q},times(out,-reach))[0];
- if(!found)return gone();
- let [p,q]=[found.p,found.q];const way=unit(sub(q,p)),wx=dot(way,parent.frame.u),wy=dot(way,parent.frame.v);
- if(Math.abs(wx)>1e-9?wx<0:wy<0)[p,q]=[q,p];
- const along=unit(sub(q,p)),width=length(sub(q,p)),normal=edge.top?parent.frame.n:times(parent.frame.n,-1),start=dot(sub(p,parent.frame.origin),along);
+ let source:ExactSolid,p:V3,q:V3;
+ const order=(a:V3,b:V3):[V3,V3]=>{const way=unit(sub(b,a)),wx=dot(way,parent.frame.u),wy=dot(way,parent.frame.v);return (Math.abs(wx)>1e-9?wx<0:wy<0)?[b,a]:[a,b];};
+ const [s0,s1]=spec.inset??[0,0];
+ if(!spec.inset){
+  // The outside size stays: the sheet is cut back by as far as the fold reaches out.
+  source=reach>0?cutBack(k,doc,given,feature,{...edge,p:old.p,q:old.q},out,reach):given;
+  const found=reach>0?edgeOn(k.topology(source),part,{...edge,p:old.p,q:old.q},times(out,-reach))[0]:old;
+  if(!found)return gone();
+  [p,q]=order(found.p,found.q);
+ }else{
+  [p,q]=order(old.p,old.q);
+  const full=length(sub(q,p));
+  if(!(full-s0-s1>1e-3))invalid(t`This edge is ${shown(full)} mm long: there is nothing left of it between the two insets.`);
+  source=given;
+  if(reach>0){
+   // A notch as deep as the bend, and the reliefs beside it, so that the sheet beside the bend is free.
+   const relief=spec.relief??{kind:'rectangular' as const,width:-1,depth:-1},w=relief.kind==='tear'?TEAR_WIDTH:relief.width<0?t0:relief.width,d=relief.kind==='tear'?0:relief.depth<0?t0:relief.depth;
+   const lo=s0>1e-9?s0-w:-1,hi=full-s1+(s1>1e-9?w:1);
+   const shapes=[k.profile.polygon([[[-reach,lo],[1,lo],[1,hi],[-reach,hi]]])];
+   for(const [end,from,to] of [[s0,s0-w,s0],[s1,full-s1,full-s1+w]] as const){
+    if(end<=1e-9||d<=0)continue;
+    if(relief.kind==='round'&&d>w/2){shapes.push(k.profile.polygon([[[-(reach+d-w/2),from],[-reach,from],[-reach,to],[-(reach+d-w/2),to]]]),k.profile.translate(k.profile.circle(w/2),[-(reach+d-w/2),(from+to)/2]));}
+    else shapes.push(k.profile.polygon([[[-(reach+d),from],[-reach,from],[-reach,to],[-(reach+d),to]]]));
+   }
+   const size=4*sizeOf(first),notch=putOn(k,k.translate(k.extrude(k.profile.union(shapes[0],...shapes.slice(1)),2*size),[0,0,-size]),{u:out,v:unit(sub(q,p))},p);
+   const cut=k.subtract(given,notch);
+   if(k.solidCount(cut)!==1)invalid(t('The notch for this flange and its reliefs would cut the sheet apart. Make the reliefs smaller, or the insets larger.'));
+   source=keepSheetPart(given,cut);
+  }
+  p=add(p,out,-reach);q=add(q,out,-reach);
+ }
+ const before=k.topology(source),along=unit(sub(q,p)),full=length(sub(q,p)),width=full-s0-s1,normal=edge.top?parent.frame.n:times(parent.frame.n,-1),start=dot(sub(p,parent.frame.origin),along);
  const chain=hemChain(steps,t0),at=(x:number,y:number,z=0):Vec3=>add(add(add(p,out,x),normal,y),along,z),dir=(v:V2):Vec3=>add(times(out,v[0]),normal,v[1]);
- // The section extruded along the edge: X out, Y to the fold side, Z along the edge from p (or back from q).
+ // The section extruded along the edge: X out, Y to the fold side, Z along the edge.
  let body:ExactSolid;
- try{body=k.extrude(hemOutline(k,chain,t0),width);}catch{return invalid(t('This hem turns so far that it runs into itself. Turn it less, or make it larger.'));}
- const z=cross(out,normal);body=putOn(k,body,{u:out,v:normal},dot(z,along)>0?p:q);
- if(overlap(k,body,source)>1e-6)invalid(t('This hem would run into another part of the sheet. Make it smaller, or turn it less.'));
+ try{body=k.extrude(hemOutline(k,chain,t0),width);}catch{return invalid(hem?t('This hem turns so far that it runs into itself. Turn it less, or make it larger.'):t('This flange could not be built. Make it longer, or bend it less.'));}
+ const z=cross(out,normal);body=putOn(k,body,{u:out,v:normal},dot(z,along)>0?add(p,along,s0):add(q,along,-s1));
+ if(overlap(k,body,source)>1e-6)invalid(hem?t('This hem would run into another part of the sheet. Make it smaller, or turn it less.'):t('This flange would run into another part of the sheet. Make it shorter or bend it less.'));
  const built=k.union(source,body),mid=chain.pieces.reduce((sum,piece)=>sum+(piece.line??Math.abs(piece.arc!.sweep)*(piece.arc!.r+t0/2)),0),grown=k.volume(built)-k.volume(source),expected=width*t0*mid;
- if(k.solidCount(built)!==1||Math.abs(grown-expected)>1e-5*expected)throw new ExactKernelError('kernel-failure',t`The exact kernel built a hem of ${shown(grown)} mm³ instead of ${shown(expected)} mm³. The model was not changed.`);
- // Names, and the parts of the sheet the hem adds: a flat part per leg, a bend per fold.
- const topology=k.topology(built),span=sizeOf(topology),name=(token:string)=>exactMadeFaceName(feature,`${token}${number}.`.replace(/\.$/,''));
- const token=(kind:string,i:number)=>exactMadeFaceName(feature,`${kind}${number}.${i}`),across=laidAlong(parent.flat,dot(out,parent.frame.u),dot(out,parent.frame.v)),u=laidAlong(parent.flat,dot(along,parent.frame.u),dot(along,parent.frame.v));
+ if(k.solidCount(built)!==1||Math.abs(grown-expected)>1e-5*expected)throw new ExactKernelError('kernel-failure',hem?t`The exact kernel built a hem of ${shown(grown)} mm³ instead of ${shown(expected)} mm³. The model was not changed.`:t`The exact kernel built a flange of ${shown(grown)} mm³ instead of ${shown(expected)} mm³. The model was not changed.`);
+ // Names, and the parts of the sheet it adds: a flat part per leg, a bend per fold. A flange is named as the kernel's flanges are.
+ const topology=k.topology(built),span=sizeOf(topology),name=(token:string)=>exactMadeFaceName(feature,`${token}${number}`);
+ const token=(role:'r'|'o'|'bi'|'bo',i:number)=>hem?exactMadeFaceName(feature,`h${role}${number}.${i}`):exactMadeFaceName(feature,`${role==='r'?'fi':role==='o'?'fo':role==='bi'?'fbi':'fbo'}${number}`);
+ const across=laidAlong(parent.flat,dot(out,parent.frame.u),dot(out,parent.frame.v)),u=laidAlong(parent.flat,dot(along,parent.frame.u),dot(along,parent.frame.v));
  const at0=inFrame(parent.frame,p),o=laid(parent.flat,at0[0],at0[1]);
  const regions:SheetRegion[]=[],bends:SheetBend[]=[];let laidAt=0,previous=edge.region;
  const names=topology.faces.map((face):string|null=>{
   if(before.faces.some(old=>sameFace(old,face,span)))return null;
   for(const [i,piece] of chain.pieces.entries()){
    if(piece.arc&&face.surface==='cylinder'&&face.axis&&Math.abs(dot(unit(face.axis.direction),along))>1-1e-9&&length(cross(sub(face.axis.origin,at(...piece.arc.center)),along))<1e-5*span){
-    if(near(face.radius??0,piece.arc.r,span))return token('hbi',i);if(near(face.radius??0,piece.arc.r+t0,span))return token('hbo',i);
+    if(near(face.radius??0,piece.arc.r,span))return token('bi',i);if(near(face.radius??0,piece.arc.r+t0,span))return token('bo',i);
    }
    if(piece.line!==undefined&&face.surface==='plane'){
     const left=dir(piece.left),from=at(...piece.start),along2=dot(sub(face.point,from),dir(piece.d));
     if(along2<-1e-6*span||along2>piece.line+1e-6*span)continue;
-    if(dot(face.normal,left)>1-1e-7&&Math.abs(dot(sub(face.point,from),left))<1e-5*span)return token('hr',i);
-    if(dot(face.normal,left)<-1+1e-7&&Math.abs(dot(sub(face.point,add(from,left,-t0)),left))<1e-5*span)return token('ho',i);
+    if(dot(face.normal,left)>1-1e-7&&Math.abs(dot(sub(face.point,from),left))<1e-5*span)return token('r',i);
+    if(dot(face.normal,left)<-1+1e-7&&Math.abs(dot(sub(face.point,add(from,left,-t0)),left))<1e-5*span)return token('o',i);
    }
   }
   const end=chain.d,tip=at(...chain.end);
-  if(face.surface==='plane'&&dot(face.normal,dir(end))>1-1e-7&&Math.abs(dot(sub(face.point,tip),dir(end)))<1e-5*span)return name('he');
+  if(face.surface==='plane'&&dot(face.normal,dir(end))>1-1e-7&&Math.abs(dot(sub(face.point,tip),dir(end)))<1e-5*span)return name(hem?'he':'fe');
   return null;
  });
  const solid=finish(k,built,topology,feature,names);
  for(const [i,piece] of chain.pieces.entries()){
   if(piece.line!==undefined){
-   const left=dir(piece.left),ref=at(...piece.start),aSide=edge.top?ref:add(ref,left,-t0),v=dir(piece.d),n=edge.top?left:times(left,-1);
-   const oLaid:V2=[o[0]+across[0]*laidAt-u[0]*start,o[1]+across[1]*laidAt-u[1]*start];
-   regions.push({feature,a:edge.top?token('hr',i):token('ho',i),b:edge.top?token('ho',i):token('hr',i),frame:{origin:add(aSide,along,-start),u:along,v,n},flat:{o:oLaid,u,v:across}});
+   // A flange's Y starts where the outside planes meet, `setback` before the leg; a hem's where the leg starts.
+   const back=!hem&&!regions.length?spec.setback??0:0,left=dir(piece.left),ref=at(...piece.start),aSide=edge.top?ref:add(ref,left,-t0),v=dir(piece.d),n=edge.top?left:times(left,-1);
+   const oLaid:V2=[o[0]+across[0]*(laidAt-back)-u[0]*start,o[1]+across[1]*(laidAt-back)-u[1]*start];
+   regions.push({feature,a:edge.top?token('r',i):token('o',i),b:edge.top?token('o',i):token('r',i),frame:{origin:add(add(aSide,along,-start),v,-back),u:along,v,n},flat:{o:oLaid,u,v:across}});
    previous=part.regions.length+regions.length-1;laidAt+=piece.line;continue;
   }
   const {center,sweep,r}=piece.arc!,bend=bendValues(k,part,{...settings,radius:r},Math.abs(sweep)/RAD),c=at(...center),startPoint=at(...piece.start);
-  const towards=sweep>0,inner=token('hbi',i),outer=token('hbo',i),next=chain.pieces[i+1]?.line!==undefined?part.regions.length+regions.length:previous;
-  bends.push({feature,inner,outer,...bend,axis:c,along,start:unit(sub(startPoint,c)),out:dir(piece.d),from:previous,to:next,strip:{o:[o[0]+across[0]*laidAt,o[1]+across[1]*laidAt],u,v:across,from:0,to:width},up:towards===edge.top});
+  const towards=sweep>0,inner=token('bi',i),outer=token('bo',i),next=chain.pieces[i+1]?.line!==undefined?part.regions.length+regions.length:previous;
+  bends.push({feature,inner,outer,...bend,...(hem?{}:{position:settings.bendPosition!,cutBack:reach}),axis:c,along,start:unit(sub(startPoint,c)),out:dir(piece.d),from:previous,to:next,strip:{o:[o[0]+across[0]*laidAt,o[1]+across[1]*laidAt],u,v:across,from:s0,to:full-s1},up:towards===edge.top});
   laidAt+=bend.allowance;
  }
  parts.set(solid,{...part,regions:[...part.regions,...regions],bends:[...part.bends,...bends]});

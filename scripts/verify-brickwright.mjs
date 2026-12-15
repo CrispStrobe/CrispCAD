@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, HEM_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, HEM_DOCUMENT_VERSION, PARTIAL_FLANGE_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -422,4 +422,13 @@ try {
  const v67 = await roundTrip(hemmed, 67);
  assert.deepEqual(v67.nodes, hemmed.state.document.nodes);
  console.log('PASS: document version 67 (hems: single and teardrop with a formula, a fold of 180°) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+ // Document version 68: flanges over part of an edge. One with an inset given by a formula and round reliefs, one bent at the edge.
+ const partial = createCadSession(); partial.setParametric({ version: 1, parameters: { free: { expression: '30', unit: 'mm' } }, bindings: [] });
+ const partialPlate = partial.addSheetPlate({ sketch: { kind: 'rectangle', id: 'outline', width: 100, depth: 60 }, thickness: 2, plateId: 'plate', settings: { operation: 'sheet', size: 2, kFactor: 0.44 } });
+ const [inward] = partial.addExactFeatures([{ source: partialPlate, settings: { operation: 'flange', size: 20, angle: 90, bendPosition: 'inward', inset: ['free', 30], relief: { kind: 'round', width: 2, depth: 3 }, edges: { references: [{ faces: ['plate:gs1.4', 'plate:gt'] }] } } }]);
+ partial.addExactFeatures([{ source: inward, settings: { operation: 'flange', size: 15, angle: 60, bendPosition: 'edge', inset: [5, 0.5], edges: { references: [{ faces: ['plate:gs3.4', 'plate:gt'] }] } } }]);
+ assert.equal(PARTIAL_FLANGE_DOCUMENT_VERSION, 68);
+ const v68 = await roundTrip(partial, 68);
+ assert.deepEqual(v68.nodes, partial.state.document.nodes);
+ console.log('PASS: document version 68 (flanges over part of an edge: an inset by a formula with round reliefs, one bent at the edge) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }
