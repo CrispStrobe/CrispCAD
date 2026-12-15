@@ -50,6 +50,7 @@ import {parseFitBedCommand,parseLayFlatCommand,runFitBedCommand,runLayFlatComman
 import type {PrintHost} from './print-prep.js';
 import {ESTIMATE_USAGE,formatPrintEstimate,parseEstimateCommand,runEstimateCommand} from './print-estimate.js';
 import {PRINTER_USAGE,parsePrinterCommand} from './printer-fits.js';
+import {JOINT_USAGE,parseJointCommand} from './print-joints.js';
 import {formatFaceListing,listFaces,parseFacesCommand} from './face-listing.js';
 import type {EditCommandName,EditHost} from './edit-commands.js';
 import type {DrawingGdtHost} from './drawing-gdt-commands.js';
@@ -169,6 +170,7 @@ const drafting:readonly Draft[]=[
  {name:'licence',aliases:['license'],description:'Record or list where bodies come from and their licence',usage:'licence [list] | licence [all|"name"|id ...] <licence|none> [--title <text>] [--author <name>] [--source <https address>]',category:'edit',editsModel:true,arguments:[arg('targets','bodies',{optional:true}),arg('licence','keyword',{optional:true})],headless:true},
  {name:'require',aliases:['requirement','requirements'],description:'Requirements kept in the model: at most or at least a size per axis, a volume, a mass, a clearance between two bodies, a hole diameter or a parameter; list, check, add, change and remove them',usage:REQUIRE_USAGE,category:'analysis',editsModel:true,arguments:[arg('action','keyword',{optional:true,values:['list','check','size','volume','mass','clearance','hole','param','set','remove']})],headless:true},
  {name:'steps',aliases:['step','instructions'],description:'Building steps for instructions: list them, make them from the model order, put bodies into a step, move, join and remove steps',usage:'steps | steps new [--per body|group|all] | steps put <bodies…> in <n> | steps add <bodies…> [at <n>] | steps move <n> to <m> | steps merge <n> | steps remove <n> | steps clear',category:'edit',editsModel:true,arguments:[arg('action','keyword',{optional:true,values:['list','new','put','add','move','merge','remove','clear']})],headless:true},
+ {name:'joint',aliases:['joints','printed-joint'],description:'Joints for printed parts: snap fit, twist lock, print-in-place hinge and dovetail on a face of a body, with their few values, checks with numbers (strain, walls, overhangs, bridges, gaps) and a test piece; the play comes from the printer profile. One Undo step',usage:JOINT_USAGE,category:'feature',editsModel:true,arguments:[arg('action','keyword',{optional:true,values:['kinds','list','add','set','check','remove','coupon']})],headless:true},
  {name:'printer',aliases:['printers','fits'],description:'Printer profiles and fits by name: list, add and choose a profile, set or measure a fit, and make a test piece for it; scripts name a fit with param d: mm = 4.9 fit "LEGO stud";',usage:PRINTER_USAGE,category:'edit',editsModel:true,arguments:[arg('action','keyword',{optional:true,values:['list','fits','add','use','remove','set','coupon','pick']})],headless:true},
  {name:'dependents',aliases:['depends'],description:'Name what goes with bodies or breaks when they are deleted (roundings, holes, parts, mates, connectors, drawing sheets); read-only',usage:'dependents [all|"name"|id ...]',category:'analysis',editsModel:false,arguments:[arg('targets','bodies',{optional:true,repeated:true})],headless:true},
  {name:'rename',aliases:[],description:'Rename a body',usage:'rename ["name"|id] "new name"',category:'edit',editsModel:true,arguments:[arg('target','bodies',{optional:true}),arg('name','keyword')],headless:true},
@@ -244,6 +246,7 @@ const palette:readonly PaletteDraft[]=[
  {command:'model-source',label:'Model source'},
  {command:'upgrade-lofts',label:'Upgrade lofts to ruled surfaces',alias:'ruled loft triangulated revision'},
  {command:'union',label:'Union',alias:'combine join',requires:'canCombine'},
+ {command:'joint',label:'Snap fit, twist lock, hinge or dovetail',alias:'printed joint clip bayonet print in place dovetail rail coupon play',requires:'canWrapBody'},
  {command:'subtract',label:'Subtract',alias:'boolean cut difference',requires:'canCombine'},
  {command:'intersect',label:'Intersect',alias:'boolean overlap',requires:'canCombine'},
  {command:'drop',label:'Drop to workplane',alias:'ground',requires:'canDrop'},
@@ -647,6 +650,11 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
    const parsed=parseEstimateCommand(session,tail);
    return {command:spec.name,invocation:parsed.invocation,output:formatPrintEstimate(await runEstimateCommand(session,options.print,parsed,options.signal)),edited:false};
   }
+  if(spec.name==='joint'){
+   const parsed=parseJointCommand(session,tail),before=session.state.revision;
+   const output=await parsed.run(session,options.print,options.signal,options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined);
+   return {command:spec.name,invocation:parsed.invocation,output,edited:session.state.revision!==before};
+  }
   if(spec.name==='lay-flat'||spec.name==='fit-bed'){
    const before=session.state.revision,record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;
    const parsed=spec.name==='lay-flat'?parseLayFlatCommand(session,tail):parseFitBedCommand(session,tail);
@@ -718,7 +726,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
   if(spec.name==='check')throw new Error(t('check runs the manufacturing check; run it in a host that provides it.'));
   if(spec.name==='materials')throw new Error(t('materials measures the evaluated bodies; run it in a host that provides it.'));
   if(spec.name==='repair')throw new Error(t('repair works beside the mesh kernel; run it with runAsync.'));
-  if(spec.name==='lay-flat'||spec.name==='fit-bed'||spec.name==='estimate')throw new Error(t`${spec.name} needs evaluated geometry; run it with runAsync.`);
+  if(spec.name==='lay-flat'||spec.name==='fit-bed'||spec.name==='estimate'||spec.name==='joint')throw new Error(t`${spec.name} needs evaluated geometry; run it with runAsync.`);
   if(spec.name==='section')throw new Error(t('section cuts the evaluated bodies; run it in a host that provides it.'));
   if(spec.name==='sweep'||spec.name==='diff')throw new Error(t`${spec.name} reads the model asynchronously; run it with runAsync.`);
   if(spec.name==='printer'){const command=parsePrinterCommand(session,tail);return {command:spec.name,invocation:command.invocation,output:command.edits&&options.journal?options.journal.withInvocation(command.invocation,()=>command.run(session)):command.run(session),edited:command.edits};}

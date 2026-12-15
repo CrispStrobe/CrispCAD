@@ -1,4 +1,4 @@
-import {describeSelection,formatEdgeReference,drawingBendTables,runLayFlatCommand,physicsMaterials,documentGeometryKey,deletionImpact,unknownDeletionImpact,isSurfaceOperation} from '@brickwright/cad-core';
+import {describeSelection,formatEdgeReference,drawingBendTables,frameOfJoint,parseJointCommand,runLayFlatCommand,physicsMaterials,documentGeometryKey,deletionImpact,unknownDeletionImpact,isSurfaceOperation} from '@brickwright/cad-core';
 import {canAddRobotElectronics,addRobotElectronics} from './robot-electronics.js';
 import {mountSimulationPanel} from './simulation-panel.js';
 import {mountScrewRedesign} from './screw-redesign.js';
@@ -83,6 +83,7 @@ import {mountFaceSketchView} from './face-sketch-view.js';
 import {faceLabel} from './part-labels.js';
 import {mountPartSelection} from './part-selection.js';
 import {faceNumbers,scriptNumberEntries,scriptNumberTool,scriptOfFace} from './script-number-tool.js';
+import {jointFace,jointOfFace,jointTool} from './joint-tool.js';
 import {mountToolSession} from './tool-session.js';
 import {exactFeatureTool} from './exact-feature-tools.js';
 import type {ToolModel} from './tool-session.js';
@@ -171,7 +172,7 @@ export interface CadEditorOptions {
 export interface CadCommandState {canUndo:boolean;canRedo:boolean;hasSelection:boolean;canDelete:boolean;canCombine:boolean;canExport:boolean;hasBodies:boolean;ready:boolean}
 /** The sheet that datums and tolerance frames go on from the menu: the first exact assembly sheet. */
 function exactDrawingSheet(doc:CadDocument){return doc.drawings?.find(sheet=>sheet.exactEdges===true&&isAssemblyDrawingSource(sheet.source));}
-export type CadCommand='new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-freecad'|'import-lyl'|'import-ldraw'|'ldraw-part'|'import-kcad'|'kcad-workspace'|'licences'|'connect-agent'|'first-steps'|'export'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'objects'|'properties'|'drop'|'parameters'|'shapes'|'sketch'|'sketch-path'|'revolve'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'round-edges'|'bevel-edges'|'tilt-faces'|'hollow-body'|'sheet-plate'|'flange'|'hem-sheet'|'bend-sheet'|'cut-out-sheet'|'sketch-on-face'|'script-number'|'flat-pattern'|'surface-edges'|'thicken-sheet'|'join-sheets'|'cut-with-sheet'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'repair-mesh'|'lay-flat'|'fit-bed'|'print-estimate'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance'|'building-instructions';
+export type CadCommand='new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-freecad'|'import-lyl'|'import-ldraw'|'ldraw-part'|'import-kcad'|'kcad-workspace'|'licences'|'connect-agent'|'first-steps'|'export'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'objects'|'properties'|'drop'|'parameters'|'shapes'|'sketch'|'sketch-path'|'revolve'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'round-edges'|'bevel-edges'|'tilt-faces'|'hollow-body'|'sheet-plate'|'flange'|'hem-sheet'|'bend-sheet'|'cut-out-sheet'|'sketch-on-face'|'script-number'|'flat-pattern'|'surface-edges'|'thicken-sheet'|'join-sheets'|'cut-with-sheet'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'repair-mesh'|'lay-flat'|'fit-bed'|'print-estimate'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance'|'building-instructions'|'joint';
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag); element.className = className; if (text !== undefined) element.textContent = text; return element;
 }
@@ -406,6 +407,23 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if(!partSelection.enter())throw new Error(t('Select a script body, then tap a face that the script made.'));
     message.textContent=t('Tap a face that the script made, then a number in the bar.');
   }
+  /** Joints for printed parts (P37): on a flat face, or a face of a joint to change it. The bodies are measured first. */
+  async function openJoint({parts,faces}:PartChoice){
+    const doc=session.state.document,joint=jointOfFace(doc,parts,faces[0]);
+    if(!joint&&!jointFace(doc,parts,faces[0]))throw new Error(t('A joint goes on a flat face of a top-level body.'));
+    message.textContent=t('Measuring the bodies…');
+    const meshes=(await printHost.evaluate(doc)).bodies;
+    if(disposed||session.state.document!==doc||toolSession.active)return;
+    message.textContent=readyMessage();
+    beginTool(jointTool({doc,parts,face:faces[0],meshes,host:printHost,...(joint?{joint,frame:frameOfJoint(doc,joint)}:{}),restart:beginTool,
+      testPiece:(kind,existing)=>run(async()=>{toolSession.cancel();const done=await parseJointCommand(session,`coupon ${existing?JSON.stringify(existing.name):kind}`).run(session,printHost);const id=session.state.document.roots[session.state.document.roots.length-1];session.select([id]);message.textContent=done;})}));
+  }
+  function openJointFromMenu(){
+    const chosen=partSelection.choice;
+    if(chosen?.faces.length===1&&(jointFace(session.state.document,chosen.parts,chosen.faces[0])||jointOfFace(session.state.document,chosen.parts,chosen.faces[0]))){partSelection.leave();void run(()=>openJoint(chosen));return;}
+    if(!partSelection.enter())throw new Error(t('Select a body, then tap the flat face the joint goes on.'));
+    message.textContent=t('Tap the flat face the joint goes on, then Printed joint in the bar.');
+  }
   /** A tap on a face of a script body marks the call that made it in the code workspace, when that shows the body. */
   function markScriptLine(choice:PartChoice|undefined){
     if(choice?.faces.length!==1)return;
@@ -447,6 +465,8 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const partSelection:ReturnType<typeof mountPartSelection>=mountPartSelection(viewHost,{session,view:viewport,cache:partsCache,
     available:()=>!simulation.active&&!toolSession.active&&!faceView?.active&&!sheetPlate.active&&mode==='select'&&!multi&&providesKernel(session.kernels,exactKernelIdentity),
     tools:[
+      // A face of a joint (P37) opens it again.
+      {label:t('Change joint'),hint:t('Open the joint this face belongs to'),icon:'Joint',fits:({parts,faces})=>faces.length===1&&!!jointOfFace(session.state.document,parts,faces[0]),start:choice=>run(()=>openJoint(choice))},
       // The numbers of the script that made the face (P13): "Height 20", "Hole Ø 5.1".
       {label:t('Number in the script'),hint:t('Change a number of the script that made this face (CAD Script)'),icon:'Code',fits:({parts,faces})=>faces.length===1&&!!scriptOfFace(session.state.document,parts,faces[0]),
         start:choice=>run(()=>openScriptNumber(choice)),entries:choice=>scriptNumberEntries(session.state.document,choice.parts,choice.faces[0],key=>run(()=>openScriptNumber(choice,key)))},
@@ -454,6 +474,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       {label:t('Sketch here'),hint:t('Draw a sketch on this flat face, then extrude or cut it'),icon:'Sketch',fits:({parts,faces})=>faces.length===1&&sketchableFace(parts,faces[0]),start:choice=>run(()=>openFaceSketch(choice))},
       {label:t('Change extrusion'),hint:t('Open the extrusion or cut that made this face'),icon:'Extrude',fits:({parts,faces})=>faces.length===1&&!!faceSketchFeatureOf(session.state.document,parts.faces[faces[0]]?.name),start:({parts,faces})=>run(()=>changeFeature(faceSketchFeatureOf(session.state.document,parts.faces[faces[0]].name)!))},
       {label:t('Put this face down'),hint:t('Turn the body so that this face lies on the bed'),icon:'Lay flat',fits:({parts,faces})=>faces.length===1&&parts.faces[faces[0]]?.surface==='plane'&&session.state.document.roots.includes(parts.body),start:({parts,faces})=>run(async()=>{const body=parts.body,direction=parts.faces[faces[0]].normal;const done=await runLayFlatCommand(session,printHost,{body,direction:[...direction] as Vec3,invocation:`lay-flat ${JSON.stringify(session.state.document.nodes[body].name)} ${direction.map(v=>Number(v.toFixed(9))).join(',')}`});message.textContent=done.output;})},
+      {label:t('Printed joint'),hint:t('Snap fit, twist lock, print-in-place hinge or dovetail on this face'),icon:'Joint',fits:choice=>choice.faces.length===1&&jointFace(session.state.document,choice.parts,choice.faces[0])&&!jointOfFace(session.state.document,choice.parts,choice.faces[0])&&!sheetPart(choice),start:choice=>run(()=>openJoint(choice))},
       {label:t('Round edges'),hint:t('Round the edges (fillet)'),icon:'Round edges',fits:roundable,start:choice=>startTool('fillet',choice)},
       {label:t('Bevel edges'),hint:t('Bevel the edges (chamfer)'),icon:'Bevel edges',fits:roundable,start:choice=>startTool('chamfer',choice)},
       {label:t('Tilt'),hint:t('Tilt faces so that the body comes out of a mould (draft)'),icon:'Tilt faces',fits:choice=>choice.faces.length>0&&!sheetPart(choice)&&!choice.faces.some(face=>tiltedBy(session.state.document,choice.parts,face)),start:choice=>startTool('draft',choice)},
@@ -1565,6 +1586,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       case 'hem-sheet':await openSheetTool('hem');break;
       case 'sketch-on-face':openFaceSketchFromMenu();break;
       case 'script-number':openScriptNumberFromMenu();break;
+      case 'joint':openJointFromMenu();break;
       case 'flat-pattern':flatPattern.toggle();break;
       case 'surface-edges':{const chosen=partSelection.choice;if(!chosen?.edges.length)throw new Error(t('Tap the selected body again, then the edges the surface starts from.'));partSelection.leave();beginTool(surfaceTool({doc:session.state.document,parts:chosen.parts,choice:chosen,restart:beginTool}));break;}
       case 'thicken-sheet':openSheetBodyTool('thicken');break;
@@ -1603,7 +1625,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       case 'hole':fasteningPanel.openHole();break;case 'standard-part':fasteningPanel.openPart();break;case 'fasten':fasteningPanel.openFasten();break;
       default:throw new Error(t('Unknown editor command'));
     }
-    if(!['kcad-workspace','licences','connect-agent','first-steps','open','import','import-step','import-iges','import-freecad','import-lyl','import-ldraw','ldraw-part','import-kcad','save','export','parameters','shapes','code','code-workspace','terminal','model-source','sketch','sketch-path','revolve','mirror','pattern','edit-mirror','edit-pattern','exact-feature','round-edges','bevel-edges','tilt-faces','hollow-body','sheet-plate','flange','hem-sheet','bend-sheet','cut-out-sheet','flat-pattern','model-library','robot-projects','command-palette','hole','standard-part','fasten','exact-edges','measure-exact','export-step','drawing','drawing-exact','drawing-export','split-body','edit-split','materials','surface-blends','step-evidence','repair-mesh','fit-bed','print-estimate','assembly','configurations','mechanism-check','interference','measure-mesh','section-probe','parameter-sweep','revision-diff','mates','add-datum','add-tolerance','building-instructions'].includes(command))viewport.canvas.focus({preventScroll:true});
+    if(!['kcad-workspace','licences','connect-agent','first-steps','open','import','import-step','import-iges','import-freecad','import-lyl','import-ldraw','ldraw-part','import-kcad','save','export','parameters','shapes','code','code-workspace','terminal','model-source','sketch','sketch-path','revolve','mirror','pattern','edit-mirror','edit-pattern','exact-feature','round-edges','bevel-edges','tilt-faces','hollow-body','joint','sheet-plate','flange','hem-sheet','bend-sheet','cut-out-sheet','flat-pattern','model-library','robot-projects','command-palette','hole','standard-part','fasten','exact-edges','measure-exact','export-step','drawing','drawing-exact','drawing-export','split-body','edit-split','materials','surface-blends','step-evidence','repair-mesh','fit-bed','print-estimate','assembly','configurations','mechanism-check','interference','measure-mesh','section-probe','parameter-sweep','revision-diff','mates','add-datum','add-tolerance','building-instructions'].includes(command))viewport.canvas.focus({preventScroll:true});
   }
   async function deliver(format: 'bcad' | 'stl' | '3mf' | 'obj' | 'ldraw' | 'step', modificationNotes?: string, checkCanceled: () => void = () => {}, confirmed: {nonCommercial?: boolean} = {}): Promise<void> {
     if(format==='bcad'&&options.saveProject){await options.saveProject();return;}

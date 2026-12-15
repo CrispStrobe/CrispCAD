@@ -362,8 +362,7 @@ interface ExactFeature {
   defaults, holes their last size. A test piece (`printer coupon`, the panel's *Test piece*) is made like the real part (the fit's
   circle sides, depth, print direction and, for Technic pins, the 6.4 × 0.8 mm recess at both mouths); `printer pick` keeps the size
   that fits best as measured, with the date. An `assumed` value with a `date` was set by hand that day (the arrow of a fit-bound
-  number in a script, P13, or `printer set … by-hand`); without a date it is a start value. This reading needs no new version. Built-in starts: assumed values, and the Bambu Lab A1 in PLA measured 2026-12-14 (stud
-  4.9, socket 5.1, Technic bore 5.1). The UNO case's base and lid name these three fits.
+  number in a script, P13, or `printer set … by-hand`); without a date it is a start value. This reading needs no new version.
 - **Version 70 (2026-12-15) adds corner reliefs and the bend table on drawing sheets** (P12c).
   - A flange may carry `cornerRelief: {kind: 'rectangular'|'tear', size?}`: where one of its bends meets a bend already there on the same flat
     part (their start lines meet at the bends' ends), a relief measured from the point where those lines meet: in the flat a square `size`
@@ -377,6 +376,14 @@ interface ExactFeature {
     beyond) from flat to bent in steps of about a thickness; flat parts are slabs of the sheet's thickness. `steps` lists an order only when
     every step passed (the order the features were made in first, else a search); `blocked` names which bend runs into which part. Only the
     part is checked, not the press brake's tools.
+- **Version 71 (2026-12-15) adds the plays of printed joints as fits** (`packages/core/src/print-joints.ts`, P37). A profile's `fits` may hold
+  `snap-fit`, `twist-lock`, `print-in-place` and `dovetail` (kind `play`: per side, 0.05 to 1 mm; assumed 0.2, 0.25, 0.3 and 0.15 mm);
+  a profile that holds one needs version 71, and an edit that stores one raises the document to it. The joints themselves use existing
+  node kinds only: one CAD Script with the joint's few parameters, whose play parameter names the fit (`param play: mm = 0.2 fit "Snap fit
+  play";`), as two or three code objects that differ only in their `part` override (0 added to the first body, 1 cut from the second or,
+  for a hinge, from the same body, 2 cut from the first), each body wrapped in a Boolean that keeps its name. The script's first line
+  `// CrispCAD joint <kind> <id>` is how `joint …` and the editor find the parts again; a script whose first line was edited is a plain script. Built-in starts: assumed values, and the Bambu Lab A1 in PLA measured 2026-12-14 (stud
+  4.9, socket 5.1, Technic bore 5.1). The UNO case's base and lid name these three fits.
 - `display` is a cache: the exact result tessellated at 0.01 mm / 10°, bounded like a `mesh`
   node (750 000 coordinates, 1 500 000 indices). `sourceKey` is `exactFeatureKey(doc, id)`, a
   signature of the settings, the source subtree's geometry (ignoring IDs, names, colours,

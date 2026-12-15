@@ -58,6 +58,7 @@ const paths: Record<string, string> = {
   'Drop to workplane': 'M12 2v12 M7 9l5 5 5-5 M3 17v4h18v-4',
   'Repair mesh': 'M3 20L12 4l9 16z M9 13h6v5H9z M12 13v5 M9 15.5h6',
   'Lay flat': 'M6 3h12v9H6z M12 14v4 M9.5 16l2.5 2.5 2.5-2.5 M3 21h18',
+  'Joint': 'M3 14h18v7H3z M3 3h18v6H3z M9 14V7.5 M9 7.5h3.5 M12.5 7.5L11 9',
   'Split to fit': 'M3 6h18v12H3z M12 4v3 M12 9v2 M12 13v2 M12 17v3 M8 12h8',
   'Filament': 'M12 3a9 9 0 1 0 .01 0z M12 9a3 3 0 1 0 .01 0z M12 3v6 M21 12h2',
   New: 'M5 2h10l4 4v16H5Z M15 2v5h4 M8 14h8 M12 10v8',

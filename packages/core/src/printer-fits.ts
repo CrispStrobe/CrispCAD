@@ -15,8 +15,11 @@ import type {CadDocument} from './document.js';
 import type {CodeProgram} from './code.js';
 import type {CadSession} from './session.js';
 import {commandTokens} from './command-arguments.js';
+import {couponValuesOf,jointCouponSource,jointKindOfFit} from './print-joints.js';
 
 export const PRINTER_FITS_DOCUMENT_VERSION=69;
+/** The plays of printed joints (P37) are fits a profile can hold from this version on. */
+export const JOINT_FITS_DOCUMENT_VERSION=71;
 export const MAX_PRINTER_PROFILES=16;
 
 /** How a test piece is made: like the real part. */
@@ -37,8 +40,9 @@ export interface FitDefinition {
  readonly id:string;
  /** English name as a script writes it; German in the locale. */
  readonly name:string;
- /** A printed hole for a real part, or a printed peg for a real hole. */
- readonly kind:'hole'|'peg';
+ /** A printed hole for a real part, a printed peg for a real hole, or the play of a printed joint (P37: per side,
+  * between two printed parts; nominal 0). */
+ readonly kind:'hole'|'peg'|'play';
  /** The real part's nominal size (mm). */
  readonly nominalMm:number;
  /** Start value when nothing is measured: assumed, not measured. */
@@ -55,7 +59,15 @@ export const PRINTER_FITS:readonly FitDefinition[]=Object.freeze([
  {id:'m3-loose',name:'M3 loose',kind:'hole',nominalMm:3,assumedMm:3.4,coupon:{count:5,step:.1,sides:48,depth:5,axis:'z'},description:'A hole an M3 screw passes through freely'},
  {id:'bearing-608',name:'608 bearing press fit',kind:'hole',nominalMm:22,assumedMm:22.1,coupon:{count:5,step:.05,sides:96,depth:7,axis:'z'},description:'A seat that holds a 608 ball bearing (22 mm) by pressing'},
  {id:'dowel-3',name:'3 mm dowel pin',kind:'peg',nominalMm:3,assumedMm:2.9,coupon:{count:5,step:.05,sides:48,depth:6,axis:'z'},description:'A printed pin that goes into a 3 mm drilled hole'},
+ // Plays of printed joints (P37, document version 71): per side, between the printed parts. Assumed until measured.
+ {id:'snap-fit',name:'Snap fit play',kind:'play',nominalMm:0,assumedMm:.2,coupon:{count:5,step:.05,sides:0,depth:0,axis:'z'},description:'Around a snap arm in its slot'},
+ {id:'twist-lock',name:'Twist lock play',kind:'play',nominalMm:0,assumedMm:.25,coupon:{count:5,step:.05,sides:96,depth:0,axis:'z'},description:'Around the boss and lugs of a twist lock'},
+ {id:'print-in-place',name:'Print-in-place gap',kind:'play',nominalMm:0,assumedMm:.3,coupon:{count:5,step:.05,sides:64,depth:0,axis:'z'},description:'Between parts printed in place, such as hinge knuckles'},
+ {id:'dovetail',name:'Dovetail play',kind:'play',nominalMm:0,assumedMm:.15,coupon:{count:5,step:.05,sides:0,depth:0,axis:'z'},description:'Around a dovetail rail in its groove'},
 ]);
+/** Whether a value suits a fit: near the nominal size, or a play of 0.05 to 1 mm. */
+export const fitValueOk=(fit:FitDefinition,value:number)=>Number.isFinite(value)&&(fit.kind==='play'?value>=.05&&value<=1:Math.abs(value-fit.nominalMm)<=Math.max(1,fit.nominalMm*.1));
+const nearText=(fit:FitDefinition)=>fit.kind==='play'?t`${t(fit.name)} takes 0.05 to 1 mm.`:t`${t(fit.name)} takes a value near ${String(fit.nominalMm)} mm.`;
 /** A fit by id or by name (any case, spaces as given). */
 export function findFit(name:string):FitDefinition|undefined{
  const key=name.trim().toLowerCase();
@@ -74,7 +86,7 @@ export const profileLabel=(profile:Pick<PrinterProfile,'name'|'material'>):strin
 export function setFitByHand(settings:PrinterSettings,profile:string,fit:string,value:number,date:string){
  const found=settings.profiles.find(p=>p.id===profile);if(!found)throw new Error(t`There is no printer profile ${profile}; printer list shows them.`);
  const definition=PRINTER_FITS.find(f=>f.id===fit);if(!definition)throw new Error(t`There is no fit “${fit}”; printer fits lists them.`);
- if(!Number.isFinite(value)||Math.abs(value-definition.nominalMm)>Math.max(1,definition.nominalMm*.1))throw new Error(t`${t(definition.name)} takes a value near ${String(definition.nominalMm)} mm.`);
+ if(!fitValueOk(definition,value))throw new Error(nearText(definition));
  found.fits[fit]={value,source:'assumed',date};
 }
 /** The script objects and holes whose size follows fit `fit` (by id): what changes when its value changes. */
@@ -118,7 +130,8 @@ export function checkPrinterSettings(doc:CadDocument){
   if(!record(p.fits))throw bad(`${p.id}.fits`);
   for(const [id,f] of Object.entries(p.fits)){
    const fit=PRINTER_FITS.find(x=>x.id===id);
-   if(!fit||!record(f)||Object.keys(f).some(k=>!['value','source','date'].includes(k))||typeof f.value!=='number'||!Number.isFinite(f.value)||Math.abs(f.value-fit.nominalMm)>Math.max(1,fit.nominalMm*.1)||(f.source!=='measured'&&f.source!=='assumed')||f.date!==undefined&&!dateOk(f.date))throw bad(`${p.id}.${id}`);
+   if(!fit||!record(f)||Object.keys(f).some(k=>!['value','source','date'].includes(k))||typeof f.value!=='number'||!fitValueOk(fit,f.value)||(f.source!=='measured'&&f.source!=='assumed')||f.date!==undefined&&!dateOk(f.date))throw bad(`${p.id}.${id}`);
+   if(fit.kind==='play'&&(doc.version as number)<JOINT_FITS_DOCUMENT_VERSION)throw new Error(t('The plays of printed joints need document version 71'));
   }
  }
  if(raw.active!==undefined&&!ids.has(String(raw.active)))throw bad('active');
@@ -168,7 +181,7 @@ export function starterProfiles(today:string):PrinterProfile[]{
 
 /** The values of a test piece: `count` sizes around the current one (it in the middle), `step` apart, two decimals. */
 export function couponValues(fit:FitDefinition,around:number):number[]{
- const {count,step}=fit.coupon,first=around-step*Math.floor(count/2);
+ const {count,step}=fit.coupon,first=fit.kind==='play'?Math.max(.05,around-step*Math.floor(count/2)):around-step*Math.floor(count/2);
  return Array.from({length:count},(_,i)=>Number((first+i*step).toFixed(3)));
 }
 const n=(v:number)=>String(Number(v.toFixed(4)));
@@ -178,6 +191,9 @@ const n=(v:number)=>String(Number(v.toFixed(4)));
  * the bed, as in a case wall; pegs stand on a base plate.
  */
 export function couponSource(fit:FitDefinition,values:readonly number[]):string{
+ // A joint's play: the joint itself at each play, made like the real part (print-joints.ts).
+ const joint=jointKindOfFit(fit.id);
+ if(joint)return jointCouponSource(joint,couponValuesOf(joint,values[Math.floor(values.length/2)]),values);
  const {sides,depth,axis}=fit.coupon,max=Math.max(...values),pitch=Math.max(max+4,8),width=pitch*values.length,band=5;
  const x=(i:number)=>n(pitch/2+i*pitch);
  const labels=(y:number,z:number)=>`let labels = union(${values.map((v,i)=>`move([${x(i)}, ${n(y)}, ${n(z)}], extrudeProfile(0.6, text2d("${n(v)}", 3, "sans", "center")))`).join(', ')});\n`;
@@ -227,7 +243,7 @@ export function formatProfile(profile:PrinterProfile,active:boolean):string{
  return [head,...PRINTER_FITS.map(fit=>{const v=fitValue(profile,fit);return `  ${fitName(fit)}: ${fitExpression(v.value)} · ${fitSourceText(v)}`;})].join('\n');
 }
 export function formatFits():string{
- return [t('Fits a script can name (param d: mm = 4.9 fit "LEGO stud";):'),...PRINTER_FITS.map(f=>`  ${fitName(f)} · ${f.kind==='hole'?t('hole'):t('peg')} · ${t`nominal ${String(f.nominalMm)} mm, assumed ${String(f.assumedMm)} mm`} · ${t(f.description)}`)].join('\n');
+ return [t('Fits a script can name (param d: mm = 4.9 fit "LEGO stud";):'),...PRINTER_FITS.map(f=>`  ${fitName(f)} · ${f.kind==='hole'?t('hole'):f.kind==='peg'?t('peg'):t('play')} · ${f.kind==='play'?t`assumed ${String(f.assumedMm)} mm per side`:t`nominal ${String(f.nominalMm)} mm, assumed ${String(f.assumedMm)} mm`} · ${t(f.description)}`)].join('\n');
 }
 export interface PrinterCommand {readonly invocation:string;readonly edits:boolean;run(session:CadSession):string}
 /** Parses `printer …`; nothing changes until run. */
@@ -268,7 +284,7 @@ export function parsePrinterCommand(session:CadSession,tail:string):PrinterComma
  }
  if(action==='set'||action==='pick'){
   const fit=fitByName(tokens[1]?.value??''),value=Number(tokens[2]?.value);
-  if(!Number.isFinite(value)||Math.abs(value-fit.nominalMm)>Math.max(1,fit.nominalMm*.1))throw new Error(t`${fitName(fit)} takes a value near ${String(fit.nominalMm)} mm.`);
+  if(!fitValueOk(fit,value))throw new Error(nearText(fit));
   // Set by hand: not measured, with the date (an assumed value that has a date).
   const how=action==='pick'?'measured':word(3)===undefined?'measured':word(3)==='measured'||word(3)==='assumed'||word(3)==='by-hand'?word(3)!:(()=>{throw usage();})();
   if(tokens.length>(action==='pick'?3:4))throw usage();
@@ -281,7 +297,7 @@ export function parsePrinterCommand(session:CadSession,tail:string):PrinterComma
  }
  if(action==='coupon'){
   const fit=fitByName(tokens[1]?.value??'');let around=fitValue(activeProfile(doc),fit).value;
-  if(word(2)==='around'){around=Number(tokens[3]?.value);if(!Number.isFinite(around)||Math.abs(around-fit.nominalMm)>Math.max(1,fit.nominalMm*.1))throw usage();}
+  if(word(2)==='around'){around=Number(tokens[3]?.value);if(!fitValueOk(fit,around))throw usage();}
   else if(tokens.length>2)throw usage();
   const values=couponValues(fit,around);
   return {invocation:`printer coupon ${quoted(fit.id)} around ${String(around)}`,edits:true,run(target){

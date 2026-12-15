@@ -286,6 +286,7 @@ export const editorStyle = `
 @media(pointer:coarse){.requirements-panel button,.requirements-form select,.requirements-form input{min-height:44px}.requirement-remove{min-width:44px}}
 .sweep-requirements[data-pass=false]{color:#ff8a80}.sweep-requirements[data-pass=true]{color:#5fd38d}
 .printer-panel{margin-top:14px;padding-top:10px;border-top:1px solid #33424e}
+.joint-checks{list-style:none;margin:4px 0;padding:0;display:grid;gap:3px;font-size:12px;font-variant-numeric:tabular-nums}.joint-checks li{padding:3px 6px;border-radius:6px;background:#1c2a36;color:#cfe0d4}.joint-checks li[data-state=warn]{background:#3a3420;color:#f1d98a}.joint-checks li[data-state=fail]{background:#622e31;color:#ffe6e3}.joint-play{margin:2px 0}
 .printer-choose{display:flex;gap:6px;margin:6px 0}.printer-choose select{flex:1;min-width:0;min-height:36px}
 .printer-fit{grid-template-columns:18px 1fr auto}
 .printer-ask{margin-top:8px;padding:8px;border:1px solid #5d8fb3;border-radius:6px;display:grid;gap:6px}

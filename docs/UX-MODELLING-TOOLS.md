@@ -138,6 +138,16 @@ flat face of an exact body offers *Put this face down* on its bar. *Split to fit
 diameter and clearance at once, pin length and wall under More; the cut planes and pin circles are the preview, the list says each piece
 and joint. No value to drag, so not on the tool base.
 
+**Printed joints** (*Printed joint*, P37, built 2026-12-15, waiting for test prints). A flat face of a top-level body offers *Printed
+joint* on its bar (also Drawing › Joint for printed parts…). The tool finds the body that lies against the face (along its normal) and
+measures both; *Second body* is a choice when it should be another. The kind is one segmented choice: *Snap fit*, *Twist lock*,
+*Print-in-place hinge* (one body: it is cut in two), *Dovetail*. The arrow pulls the main size (arm width, boss diameter, hinge length,
+neck width); the other few values are under More, sized from what was measured. The panel says the play and where it comes from ("Snap
+fit play: play 0.2 mm from the profile Bambu Lab A1 PLA (assumed)") and lists the checks with their numbers, as the parts lie (printed
+with world Z up): green, yellow to check, red where it fails, with the limit and the formula in the hint. *Test piece* adds the joint's
+coupon with five plays. Apply is one Undo step. A tap on a face of a joint offers *Change joint*: the tool with its values and Remove.
+Command `joint`, MCP `cad_joint`.
+
 **Freeform.** Starts from a box, ball, cylinder or an existing surface, never from an empty view. Tap a point, edge or
 face; one manipulator moves it. Mirror is one switch, shown as a line. Two displays: smooth and cage. Reach ("how far the
 neighbours follow") is one slider. Needs a tested prototype before the build.

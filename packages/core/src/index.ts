@@ -36,6 +36,7 @@ export * from './mesh-repair.js';
 export * from './print-prep.js';
 export * from './print-estimate.js';
 export * from './printer-fits.js';
+export * from './print-joints.js';
 export * from './face-listing.js';
 export * from './bom.js';
 export * from './materials.js';

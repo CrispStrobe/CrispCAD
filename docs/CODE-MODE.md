@@ -394,7 +394,9 @@ A parameter in mm can name a printer fit: `param stud_diameter: mm = 4.9 fit "LE
 (4.9). In a model with an active printer profile (`printer`, PARAMETRIC-MODEL.md) the body takes the profile's value for that
 fit as the parameter's override after every change, so another printer needs no change in the script; setting it by hand is
 refused with where to change it. Fits: LEGO stud, LEGO socket, Technic pin, M3 loose, 608 bearing press fit, 3 mm dowel pin
-(`printer fits`). A document with such a script is version 69.
+(`printer fits`). A document with such a script is version 69. The plays of printed joints are fits too (Snap fit play, Twist lock
+play, Print-in-place gap, Dovetail play, P37): the scripts `joint add` writes name them, and a profile that holds one is version 71.
+With a profile active, the arrow on a fit-bound number in the view (P13) changes the fit in the profile, set by hand with the date.
 
 ### Language revisions
 

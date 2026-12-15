@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, PRINTER_FITS_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, HEM_DOCUMENT_VERSION, PARTIAL_FLANGE_DOCUMENT_VERSION, CORNER_RELIEF_DOCUMENT_VERSION, BEND_TABLE_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, PRINTER_FITS_DOCUMENT_VERSION, JOINT_FITS_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, HEM_DOCUMENT_VERSION, PARTIAL_FLANGE_DOCUMENT_VERSION, CORNER_RELIEF_DOCUMENT_VERSION, BEND_TABLE_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -452,4 +452,15 @@ try {
  const v70 = await roundTrip(cornered, 70);
  assert.deepEqual(v70.nodes, cornered.state.document.nodes); assert.deepEqual(v70.drawings, cornered.state.document.drawings);
  console.log('PASS: document version 70 (a corner relief where two flanges meet, an assembly sheet with the bend table) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+ // Document version 71: the play of a printed joint held in a printer profile, and a snap fit between two bodies (P37).
+ const jointed = createCadSession();
+ jointed.add({ kind: 'box', size: [40, 30, 20] }, { name: 'Base', transform: { position: [0, 0, 10], rotation: [0, 0, 0], scale: [1, 1, 1] } });
+ jointed.add({ kind: 'box', size: [40, 30, 3] }, { name: 'Lid', transform: { position: [0, 0, 21.5], rotation: [0, 0, 0], scale: [1, 1, 1] } });
+ jointed.addPrinterProfile({ name: 'Bambu Lab A1', material: 'PLA', nozzleMm: 0.4, date: '2026-12-15', fits: { 'snap-fit': { value: 0.25, source: 'measured', date: '2026-12-15' } } });
+ await createCommandRunner(jointed).runAsync('joint add snap-fit Base Lid at 0,0,20 normal 0,0,1 width 6 thickness 1.6 hook 0.6 lip 1.6 plate 3 sunk 9');
+ assert.equal(JOINT_FITS_DOCUMENT_VERSION, 71);
+ const v71 = await roundTrip(jointed, 71);
+ assert.deepEqual(v71.printers, jointed.state.document.printers);
+ assert.deepEqual(v71.nodes, parseDocument(jointed.serialize()).nodes);
+ console.log('PASS: document version 71 (a joint play in a printer profile, a snap fit between two bodies) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }

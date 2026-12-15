@@ -75,7 +75,8 @@ describe('a standard hole takes a printer fit',()=>{
 
 describe('test pieces',()=>{
  it('are made like the real part, build as closed solids, and the one picked goes into the profile as measured',async()=>{
-  for(const fit of PRINTER_FITS){
+  // The plays of joints have test pieces of their own (tests/print-joints.test.ts).
+  for(const fit of PRINTER_FITS.filter(f=>f.kind!=='play')){
    const values=couponValues(fit,fit.assumedMm),source=couponSource(fit,values);
    expect(values).toHaveLength(fit.coupon.count);expect(values[Math.floor(values.length/2)]).toBeCloseTo(fit.assumedMm,6);
    expect(source).toContain(`, ${fit.coupon.sides})`);

@@ -128,7 +128,7 @@ The owner approved all proposals and this order on 2026-12-14. A step starts whe
 | 9 | P24, P34 (version 64), P17, P22: done (359750b, bae2a9b, 006b8f6, 6a504a8) | |
 | 10 | P14 sketch on a face (done, bb91744, version 62); P40 sketch in the view, next; P39 the remaining windows | needed for almost every part |
 | 11 | P13 numbers in scripts from the view (done, 4ee266f); P25 snapping (done, fda12d8) | follow-ups: arrow near the hole and finer steps for small values; arrows for profile numbers, repeat spacing, resize; snapping for tool arrows and sloped faces |
-| 12 | P28 fits per printer (done, a059691, version 69), P27, P29, P38 (done); P37 joints (in work: built, then waiting for test prints) | the owner prints the coupons |
+| 12 | P28 fits per printer (done, a059691, version 69), P27, P29, P38 (done); P37 joints (all four built, version 71; waiting for test prints) | the owner prints the coupons in `p37-coupons/` |
 | 13 | P35 building instructions: done (b03db37, 11f5929, a1b534f; version 66) | open: ROTSTEP views, several steps per page, arrows, large models over MCP/CLI, part numbers for hand-inserted parts |
 | 14 | P26 FreeCAD import: done (kernel 0.1.17; 28 of 29 real files); P36 STEP to features (in work) | open in P26: five healed bodies only as mesh, sketches on side faces, App::Link, per-face colours |
 | 15 | P16, P20, P21: done (8cd41b9, a8a41ab, 9f96649); P15 part two, P18, P19 (in work, after fixing 7 failing browser specs), then P30, P31, P32 | P20 still needs a real first-time user |
@@ -614,6 +614,28 @@ parts become editable if they match the original in volume, box and difference; 
 **P37. Joints for printed parts (M, one at a time, after P28).**
 Snap fit, then twist lock, print-in-place hinge, dovetail; the play comes from the printer profile. **Done when** each one was printed
 and measured on the owner's printer; nothing ships on looks alone.
+**State 2026-12-15: all four built, waiting for a test print; none is done** (document version 71: the plays as fits in a profile).
+`packages/core/src/print-joints.ts` (geometry from textbook formulas and our own design: a constant-section cantilever, a bayonet with
+L slots, knuckles held by 45° cones, 15° dovetail flanks), command `joint`, MCP `cad_joint`, CLI `run … "joint …"`, the tool *Printed
+joint* on the tool base (`packages/editor/src/joint-tool.ts`), German and English. A joint is a CAD Script with its few values as two or
+three code objects (no node kind of its own); each body becomes a Boolean of itself and its parts. Fits added: Snap fit play 0.2, Twist
+lock play 0.25, Print-in-place gap 0.3, Dovetail play 0.15 mm per side, all assumed. Checks with numbers: strain of a snap arm
+ε = 1.5·t·y/L² against an assumed PLA limit of 2 % along the layers and 1 % across them (an upright arm), hook and lug engagement, walls
+(at least 1.2 mm, three lines), overhangs (45°, or 1 mm wide), bridges (10 mm), hinge gaps equal to the profile's play, fold range; the
+printability check (`crispcad printability`) agrees on the parts and coupons: closed solids, no unsupported region beyond the 0.6 mm hook
+underside, the 1 mm lug undersides and, as modelled, the twist lock's 12.5 mm socket roof and the dovetail's 8.4 mm groove bridge.
+Test pieces (five plays each) as STL and 3MF with a README of what to measure: `/Volumes/PortableSSD/agent-work/crispcad/p37-coupons/`.
+| Joint | State | Print and measure |
+|---|---|---|
+| Snap fit | built, waiting for a test print | snaps in by hand without breaking, holds when pulled, the play that is neither loose nor stuck: `printer pick snap-fit <mm>` |
+| Twist lock | built, waiting for a test print | goes on and turns 30° without force, does not pull off, little wobble: `printer pick twist-lock <mm>` |
+| Print-in-place hinge | built, waiting for a test print | the smallest gap that comes free by hand after printing and turns smoothly: `printer pick print-in-place <mm>` |
+| Dovetail | built, waiting for a test print | slides in by hand, no rattle, holds at 90° to the slide: `printer pick dovetail <mm>` |
+Tests: `tests/print-joints.test.ts` (each kind on real bodies through the command and MCP, no overlap, pieces, rays through the
+holds, exact bodies, test pieces), BrickWright case for version 71; full vitest on Colab 3113 of 3114 (the one, a 5 s timeout in
+`model-library-source-seed`, passes alone). Browser `tests/browser/print-joints.spec.ts`: the snap fit passes on `chromium`; the
+hinge case and the `ipad` project were not run to the end (owner's checkpoint). **Open:** run that spec on both projects; detent for the twist lock; strain and play measured, not assumed; a joint opened again measures nothing (checks without the
+walls); `joint remove` gives the bodies back under their old ids, so the loss guard asks to name it (MCP names it; CLI `--accept-loss`).
 
 **P38. Filament and time estimate (S, with P29).**
 Walls and infill instead of solid bodies in `filamentM` (`packages/core/src/materials.ts`). **Done when** it was compared with the slicer for ten parts
