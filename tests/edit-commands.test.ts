@@ -13,7 +13,8 @@ describe('edit commands in the registry',()=>{
    const spec=findCommandSpec(name)!;
    expect(spec,name).toBeDefined();
    expect(spec.headless,name).toBe(true);expect(spec.terminal,name).toBe(true);
-   expect(spec.editsModel,name).toBe(true);
+   // dependents only says what a delete would take along.
+   expect(spec.editsModel,name).toBe(name!=='dependents');
    expect(spec.usage.startsWith(name),name).toBe(true);
   }
   expect(findCommandSpec('mirror')).toMatchObject({editorBridge:true,category:'feature',palette:{label:'Mirror body'}});

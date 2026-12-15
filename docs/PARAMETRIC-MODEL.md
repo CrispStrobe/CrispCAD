@@ -674,6 +674,15 @@ extrusion** reopens that same definition, including a retained boolean operand.
 **Parameters → Feature dependencies** shows the graph without adding construction
 pieces to Objects. Native macOS also exposes **Object → Sketch and Extrude**.
 
+**Deleting names what goes along** (`deletion-impact.ts`). Before Delete or Cut, when more than the selected
+bodies goes with them, the editor asks in one sentence with Delete or Cancel: "The rounding, 2 mates and 1
+connector go too." It names roundings, bevels, hollows, tilts, sheet-metal steps, holes, mirrors, patterns,
+splits, the parts of a combination, mates, connectors, motion tracers, links to parameters, steps of exploded
+views, linked instances that stay as independent copies, and drawing sheets that show the body. The delete is tried
+on a copy of the session, so the sentence is what the delete really does. Nothing else is asked about; Undo
+brings it all back in one step. The `delete` command repeats the sentence in its answer, `dependents <bodies>`
+gives it without deleting, and MCP and the CLI put it in their refusal of a lost body (MCP.md).
+
 Headless hosts use these core session methods:
 
 - `addSketch(profile, options)` and `extrudeSketch(sketchId, options)` for reusable

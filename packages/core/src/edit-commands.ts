@@ -18,8 +18,9 @@ import {codeParameter,drivenProperties,evaluateParameters,propertyValue} from '.
 import type {ParameterUnit,ParametricDesign} from './parameters.js';
 import {physicsMaterials} from './simulation.js';
 import type {ExplodeBodyBounds} from './assembly.js';
+import {deletionImpact} from './deletion-impact.js';
 
-export const EDIT_COMMANDS=['union','subtract','intersect','delete','duplicate','drop','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
+export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
 export type EditCommandName=typeof EDIT_COMMANDS[number];
 /** Body bounds in world millimetres, for `drop` (the assembly host's `bounds`). */
 export interface EditHost {bounds(doc:CadDocument,signal?:AbortSignal):Promise<ExplodeBodyBounds[]>}
@@ -97,9 +98,23 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
   const named=tokens.length?bodiesFrom(session,tokens):undefined;
   return {invocation:named?invocationOf(name,named.map(quote)):name,edits:true,run(target){
    const ids=named??target.state.selection.filter(id=>target.state.document.roots.includes(id)),before=names(target.state.document,ids);
-   if(name==='delete'){target.remove(named??target.state.selection);return t`Deleted ${before}.`;}
+   if(name==='delete'){
+    // What goes with the bodies is named in the answer (the same sentence the editor asks with); Undo brings it back.
+    let along='';try{along=deletionImpact(target.state.document,ids).sentence;}catch{/* the delete itself says what is wrong */}
+    target.remove(named??target.state.selection);return [t`Deleted ${before}.`,along].filter(Boolean).join(' ');
+   }
    target.duplicate(named??target.state.selection);
    return t`Duplicated ${before}: ${names(target.state.document,target.state.selection)}.`;
+  }};
+ }
+ if(name==='dependents'){
+  // Read-only: what a delete of these bodies would take along, before deleting.
+  const named=tokens.length?bodiesFrom(session,tokens):undefined;
+  return {invocation:named?invocationOf(name,named.map(quote)):name,edits:false,run(target){
+   const ids=named??target.state.selection.filter(id=>target.state.document.roots.includes(id));
+   if(!ids.length)throw new Error(t('Select top-level bodies, or name them'));
+   const impact=deletionImpact(target.state.document,ids);
+   return impact.sentence?t`Deleting ${names(target.state.document,ids)}: ${impact.sentence}`:t`Deleting ${names(target.state.document,ids)} takes nothing else along.`;
   }};
  }
  if(name==='drop'){

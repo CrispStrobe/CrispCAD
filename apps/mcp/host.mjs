@@ -10,7 +10,7 @@ import {createDrawingGdtHost,drawingSheetCut,drawingSheetFor,renderDrawingSheet,
 import {exportSTL,export3MF,exportOBJ,massProperties,meshFileFragment,lylImport,formatLylReport,exportMeshIssues,formatExportMeshIssues} from '@brickwright/cad-geometry';
 import {compareModelChange,describeLoss,describePieces} from '@brickwright/cad-geometry';
 import {ldrawImport,formatLdrawReport,exportDocumentLdraw,formatLdrawExport,LdrawMissingError} from '@brickwright/cad-geometry';
-import {attributedExport} from '@brickwright/cad-core';
+import {attributedExport,deletionImpact} from '@brickwright/cad-core';
 import {exportAttributed3MF,ATTRIBUTION_3MF_PARTS} from '@brickwright/cad-geometry';
 import {insertLdraw,LDRAW_MODEL_LABEL,LDRAW_PART_LABEL} from '@brickwright/cad-core';
 import {createLdrawLibraries,ldrawLibraryHint} from './ldraw-library.mjs';
@@ -255,7 +255,9 @@ export async function createCodeHost(options={}){
    call.warnings.push(...change.pieces.map(describePieces));
    if(change.losses.length){
     const named=new Set((call.acceptLoss?.bodies??[]).map(v=>v.trim())),unnamed=change.losses.filter(loss=>!named.has(loss.id)&&!named.has(loss.name));
-    if(unnamed.length)throw new Error(t`This change would lose what you did not name: ${unnamed.map(describeLoss).join(' ')} Nothing was changed. If you mean it, repeat the call with acceptLoss: {"bodies": [${unnamed.map(l=>JSON.stringify(l.id)).join(', ')}], "reason": "…"}; otherwise keep those parts.`);
+    // What goes with the lost bodies (roundings, mates, connectors, drawing sheets): the sentence the editor asks with.
+    const along=(()=>{const gone=unnamed.filter(l=>l.kind==='body').map(l=>l.id);if(!gone.length)return '';try{const s=deletionImpact(session.state.document,gone).sentence;return s?s+' ':'';}catch{return '';}})();
+    if(unnamed.length)throw new Error(t`This change would lose what you did not name: ${unnamed.map(describeLoss).join(' ')} ${along}Nothing was changed. If you mean it, repeat the call with acceptLoss: {"bodies": [${unnamed.map(l=>JSON.stringify(l.id)).join(', ')}], "reason": "…"}; otherwise keep those parts.`);
     call.accepted={bodies:change.losses.map(l=>({id:l.id,name:l.name,kind:l.kind})),reason:call.acceptLoss.reason};
     label=`${label} · ${t('accepted loss')}: ${change.losses.map(l=>l.name).join(', ')} (${call.acceptLoss.reason})`;
    }

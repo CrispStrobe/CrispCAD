@@ -112,6 +112,11 @@ Every change through MCP or the CLI is compared with the model before it, body b
 - Such a change is refused with the bodies and parts it would lose, and nothing is saved. If it is meant, repeat the call
   with `acceptLoss: {"bodies": ["<id or name>", …], "reason": "…"}`: every lost body must be named. The history step then
   says `accepted loss: <names> (<reason>)`, and the answer has `acceptedLoss`. All tools that change the model take it.
+- The refusal of a lost body also says what would go with it or break, in the sentence the editor asks with before a
+  delete: "The rounding, 2 mates and 1 connector go too." (roundings, bevels, holes, parts of a combination, mates,
+  connectors, motion tracers, links to parameters, steps of exploded views, linked instances that become copies,
+  drawing sheets that show it). `dependents <bodies>` in `cad_run_commands` gives the same sentence without a change,
+  and the answer of `delete` repeats it.
 - A body that falls into more separate pieces is **not** refused (a kit of parts is normal): the answer lists it under
   `warnings`.
 

@@ -223,4 +223,7 @@ export const editorStyle = `
 @media(pointer:coarse){.tool-handle-number{min-height:44px}}
 /* Touch: 44 px menu items and export buttons; last, so it overrides the 36 px base rule. */
 @media(pointer:coarse){.command-popup button,.export-dialog footer button{min-height:44px}.command-popup{max-height:calc(100dvh - 60px);overflow-y:auto}}
+.delete-question p.delete-impact{font-size:14px;line-height:1.5}
+.delete-question footer button{min-width:96px;min-height:44px}
+.delete-question footer button.danger{background:#b42318;border-color:#d9483b;color:#fff}
 `;
