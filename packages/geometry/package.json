@@ -39,6 +39,10 @@
     "./design-measure": {
       "types": "./dist/analysis/design-measure.d.ts",
       "import": "./dist/analysis/design-measure.js"
+    },
+    "./mesh-repair": {
+      "types": "./dist/analysis/mesh-repair.d.ts",
+      "import": "./dist/analysis/mesh-repair.js"
     }
   },
   "files": [

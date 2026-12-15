@@ -46,6 +46,12 @@ self.onmessage = async (event: MessageEvent<GeometryRequest>) => {
     }
     kernel ??= createGeometryKernel({ wasmURL });
     const ready=await kernel;
+    if('meshRepair' in event.data){
+      const {repairMesh}=await import('@brickwright/cad-geometry/mesh-repair');
+      const {positions,indices,settings}=event.data.meshRepair;
+      self.postMessage({request,result:repairMesh(positions,indices,{...settings,union:shells=>ready.unionShells(shells)})});
+      return;
+    }
     if('offset' in event.data){
       const {sketch,context,distance}=event.data.offset;
       self.postMessage({request,result:ready.offsetSketch(sketch,context,distance)});

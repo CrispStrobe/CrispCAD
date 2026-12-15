@@ -15,7 +15,7 @@ const labels = new Set([
   'Fillet body', 'Chamfer body', 'Shell body', 'Add exact features', 'Edit exact feature', 'Recompute exact features', 'Import STEP', 'Import IGES', 'Record source and licence', 'Remove recorded licence', 'Create kernelCAD parts', 'Update kernelCAD parts', 'Import layerling project', 'Import LDraw model', 'Insert LDraw part',
   'Add requirement', 'Edit requirement', 'Remove requirement',
   'Add standard hole', 'Insert standard part', 'Insert standard parts', 'Fasten holes',
-  'Split body', 'Edit split',
+  'Split body', 'Edit split', 'Repair mesh', 'Split to fit the bed',
   'Group bodies', 'Rename group', 'Ungroup', 'Edit exploded view', 'Remove exploded view', 'Suppress bodies', 'Unsuppress bodies',
   'Save configuration', 'Use configuration', 'Remove configuration', 'Insert planetary gear set',
   'Add linked instances', 'Apply parameter sweep value', 'Unlink instances', 'Add mate', 'Delete mate', 'Solve mates',

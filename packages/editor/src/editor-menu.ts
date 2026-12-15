@@ -99,6 +99,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('drawing',0,'add-datum','Add datum…',{requires:'hasExactSheet',hint:'Place a datum on a face or edge of the exact assembly sheet'}),
  entry('drawing',0,'add-tolerance','Add tolerance frame…',{requires:'hasExactSheet',hint:'Place a geometric tolerance frame on a face or edge of the exact assembly sheet'}),
  entry('drawing',1,'printability','Check printability…',{requires:'canExport'}),
+ entry('drawing',2,'repair-mesh','Repair mesh…',{requires:'oneBody',hint:'Close openings, turn faces the right way and clean a mesh from a file (STL, OBJ, PLY, 3MF)'}),
  entry('drawing',1,'manufacturing','Check for manufacturing…',{requires:'canExport',exact:true}),
  entry('drawing',1,'materials','Materials and mass…',{requires:'canExport'}),
  entry('drawing',1,'interference','Check interference…',{requires:'canExport',hint:'Bodies that overlap, and pairs closer than a clearance, as the model stands'}),

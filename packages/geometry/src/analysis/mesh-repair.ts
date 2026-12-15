@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Repair of a downloaded mesh (P27): joins corners a hair apart, removes triangles without area and
+// doubled ones, splits T-junctions, separates edges where shapes touch, turns triangles and shells to
+// face the right way, closes openings and merges overlapping shells. Every change is counted; what
+// cannot be fixed safely (a large opening that is not flat, a one-sided shell, a surface that crosses
+// itself) is left as it is and named. Original code; the welding, T-junction, touching-edge and
+// opening routines are the LDraw reader's (ldraw/mesh.ts).
+import {MESH_REPAIR_VERSION,t} from '@brickwright/cad-core';
+import type {MeshRepairChange,MeshRepairOptions,MeshRepairRefusal,MeshRepairResult,MeshRepairStats,Vec3} from '@brickwright/cad-core';
+import {capLoops,normal,repairTJunctions,separateTouchingEdges} from '../ldraw/mesh.js';
+import type {Face,IndexedMesh} from '../ldraw/mesh.js';
+import {InsideQuery} from '../ldraw/inside.js';
+
+/** Closed shells handed to the mesh kernel to be merged: outward ones are joined, inward ones (voids) cut from them. */
+export type ShellUnion=(shells:readonly {positions:number[];indices:number[];inward:boolean}[])=>{positions:number[];indices:number[];volume:number}|undefined;
+export interface MeshRepairInternalOptions extends MeshRepairOptions {
+ /** Merges overlapping shells; without it they are named, not merged. */
+ readonly union?:ShellUnion;
+}
+const MAX_VERTICES=250000;
+const ORDER:readonly MeshRepairChange['kind'][]=['joined-corners','degenerate','duplicate','inner-pair','t-junction','touching-edge','turned-triangles','closed-opening','loose-piece','turned-shell','merged-shells'];
+/** Open pieces smaller than this share of the surface are loose debris. */
+const LOOSE_SHARE=0.005;
+/** Thinner than this (volume over area, mm), a closed surface is a sheet folded onto itself. */
+const SHEET_MM=0.005;
+
+const edgeKey=(p:number,q:number)=>p<q?`${p},${q}`:`${q},${p}`;
+const area=(verts:readonly number[][],[a,b,c]:readonly (number|string)[])=>normal([...verts[a as number],...verts[b as number],...verts[c as number]])?.[3]??0;
+function signedVolume(verts:readonly number[][],faces:readonly Face[]):number{
+ let v=0;for(const [a,b,c] of faces){const p=verts[a],q=verts[b],r=verts[c];v+=p[0]*(q[1]*r[2]-q[2]*r[1])-p[1]*(q[0]*r[2]-q[2]*r[0])+p[2]*(q[0]*r[1]-q[1]*r[0]);}
+ return v/6;
+}
+function stats(mesh:IndexedMesh):MeshRepairStats{
+ const sides=new Map<string,[number,number]>();let degenerate=0,surface=0;
+ for(const f of mesh.faces){
+  const [a,b,c]=f;if(a===b||b===c||c===a){degenerate++;continue;}
+  const s=area(mesh.verts,f);surface+=s;if(s<=0)degenerate++;
+  for(const [p,q] of [[a,b],[b,c],[c,a]]){const key=edgeKey(p,q),u=sides.get(key)??[0,0];u[p<q?0:1]++;sides.set(key,u);}
+ }
+ let open=0,many=0,flipped=0;
+ for(const [x,y] of sides.values()){if(x+y===1)open++;else if(x+y>2)many++;else if(x!==1)flipped++;}
+ const volume=signedVolume(mesh.verts,mesh.faces),used=new Set(mesh.faces.flatMap(f=>[f[0],f[1],f[2]]));
+ return {triangles:mesh.faces.length,vertices:used.size,shells:shellsOf(mesh.faces).length,openEdges:open,nonManifoldEdges:many,flippedEdges:flipped,degenerateTriangles:degenerate,
+  closed:!open&&!many&&!flipped&&!degenerate&&volume>0,volumeMm3:volume,areaMm2:surface};
+}
+/** Faces joined through edges, as lists of face indices. */
+function shellsOf(faces:readonly Face[]):number[][]{
+ const parent=faces.map((_,i)=>i),root=(i:number):number=>{while(parent[i]!==i)i=parent[i]=parent[parent[i]];return i;},first=new Map<string,number>();
+ faces.forEach(([a,b,c],i)=>{for(const [p,q] of [[a,b],[b,c],[c,a]]){const key=edgeKey(p,q),other=first.get(key);if(other===undefined)first.set(key,i);else parent[root(i)]=root(other);}});
+ const groups=new Map<number,number[]>();faces.forEach((_,i)=>{const r=root(i),list=groups.get(r);if(list)list.push(i);else groups.set(r,[i]);});
+ return [...groups.values()];
+}
+const centre=(verts:readonly number[][],f:Face):Vec3=>[0,1,2].map(k=>(verts[f[0]][k]+verts[f[1]][k]+verts[f[2]][k])/3) as Vec3;
+const round=(p:readonly number[]):Vec3=>p.map(v=>Math.round(v*1000)/1000) as Vec3;
+
+/** Turns triangles so that neighbours across an edge with two triangles run it in opposite directions. Per
+ * group, the smaller part is turned. Groups where that cannot work (one-sided) are counted and left. */
+function orientConsistently(faces:Face[]):{input:readonly Face[];faces:Face[];turned:number;oneSided:number;oneSidedAt?:number}{
+ const uses=new Map<string,number[]>();
+ faces.forEach(([a,b,c],i)=>{for(const [p,q] of [[a,b],[b,c],[c,a]]){const key=edgeKey(p,q),list=uses.get(key);if(list)list.push(i);else uses.set(key,[i]);}});
+ const runs=(f:Face,p:number,q:number)=>[0,1,2].some(k=>f[k]===p&&f[(k+1)%3]===q);
+ const flip=new Int8Array(faces.length).fill(-1),out=[...faces];let turned=0,oneSided=0,oneSidedAt:number|undefined;
+ for(let seed=0;seed<faces.length;seed++){
+  if(flip[seed]>=0)continue;
+  const group=[seed];flip[seed]=0;let conflict=false;
+  for(let g=0;g<group.length;g++){
+   const i=group[g],[a,b,c]=faces[i];
+   for(const [p,q] of [[a,b],[b,c],[c,a]]){
+    const list=uses.get(edgeKey(p,q))!;if(list.length!==2)continue;
+    const j=list[0]===i?list[1]:list[0];
+    // Same direction along the edge: one of the two has to turn.
+    const same=runs(faces[j],p,q),want=(flip[i]^(same?1:0)) as 0|1;
+    if(flip[j]<0){flip[j]=want;group.push(j);}else if(flip[j]!==want)conflict=true;
+   }
+  }
+  if(conflict){oneSided++;oneSidedAt??=group[0];for(const i of group)flip[i]=0;continue;}
+  const many=group.filter(i=>flip[i]===1).length,invert=many*2>group.length;
+  for(const i of group){const f=(flip[i]===1)!==invert;if(f){const [a,b,c,col]=faces[i];out[i]=[a,c,b,col];turned++;}}
+ }
+ return {input:faces,faces:out,turned,oneSided,...(oneSidedAt!==undefined?{oneSidedAt}:{})};
+}
+
+/** A hash of a grid cell; different cells may share one (callers compare the real positions). */
+const cellHash=(x:number,y:number,z:number)=>(Math.imul(x|0,73856093)^Math.imul(y|0,19349663)^Math.imul(z|0,83492791))>>>0;
+/** Corners closer than `eps` become one (matched in the 27 neighbouring cells of a grid of that size); triangles that collapse go. */
+function weldSoup(tris:readonly {v:number[]}[],eps:number):IndexedMesh{
+ const grid=new Map<number,number[]>(),verts:number[][]=[],faces:Face[]=[];
+ const id=(x:number,y:number,z:number)=>{
+  const gx=Math.round(x/eps),gy=Math.round(y/eps),gz=Math.round(z/eps);
+  for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(let dz=-1;dz<=1;dz++){
+   const cell=grid.get(cellHash(gx+dx,gy+dy,gz+dz));if(!cell)continue;
+   for(const i of cell){const v=verts[i];if(Math.abs(v[0]-x)<=eps&&Math.abs(v[1]-y)<=eps&&Math.abs(v[2]-z)<=eps)return i;}
+  }
+  const i=verts.length,key=cellHash(gx,gy,gz);verts.push([x,y,z]);
+  const cell=grid.get(key);if(cell)cell.push(i);else grid.set(key,[i]);
+  return i;
+ };
+ for(const {v} of tris){const a=id(v[0],v[1],v[2]),b=id(v[3],v[4],v[5]),c=id(v[6],v[7],v[8]);if(a!==b&&b!==c&&a!==c)faces.push([a,b,c,'0']);}
+ return {verts,faces};
+}
+/** Pairs of triangles (of any shells) that cross each other: neither shares a corner with the other. Found on a grid
+ * of boxes; a pair is tested in one cell only, the one holding the low corner of where their boxes overlap. */
+function crossings(verts:readonly number[][],faces:readonly Face[],limit=2000):[number,number][]{
+ const n=faces.length;if(n<2)return [];
+ const box=new Float64Array(n*6);let span=0;
+ faces.forEach((f,i)=>{for(let k=0;k<3;k++){const a=verts[f[0] as number][k],b=verts[f[1] as number][k],c=verts[f[2] as number][k];box[i*6+k]=Math.min(a,b,c);box[i*6+3+k]=Math.max(a,b,c);span+=box[i*6+3+k]-box[i*6+k];}});
+ const cell=Math.max(span/(3*n)*2,1e-6),grid=new Map<number,number[]>(),found:[number,number][]=[],at=(v:number)=>Math.floor(v/cell);
+ for(let i=0;i<n;i++){
+  const lo=[0,1,2].map(k=>at(box[i*6+k])),hi=[0,1,2].map(k=>at(box[i*6+3+k]));
+  if((hi[0]-lo[0]+1)*(hi[1]-lo[1]+1)*(hi[2]-lo[2]+1)>4096)continue;// a huge sliver: skipped rather than slow
+  for(let x=lo[0];x<=hi[0];x++)for(let y=lo[1];y<=hi[1];y++)for(let z=lo[2];z<=hi[2];z++){const key=cellHash(x,y,z),list=grid.get(key);if(list)list.push(i);else grid.set(key,[i]);}
+ }
+ for(const list of grid.values()){
+  for(let a=0;a<list.length;a++)for(let b=a+1;b<list.length;b++){
+   const i=list[a],j=list[b];
+   if(i===j||[0,1,2].some(k=>box[i*6+k]>box[j*6+3+k]||box[j*6+k]>box[i*6+3+k]))continue;
+   // Tested where the overlap of the two boxes starts, and only in a list of that cell (hash collisions share lists).
+   const ox=at(Math.max(box[i*6],box[j*6])),oy=at(Math.max(box[i*6+1],box[j*6+1])),oz=at(Math.max(box[i*6+2],box[j*6+2]));
+   if(grid.get(cellHash(ox,oy,oz))!==list)continue;
+   const F=faces[i],G=faces[j];if([0,1,2].some(k=>G[0]===F[k]||G[1]===F[k]||G[2]===F[k]))continue;
+   if(trianglesCross(verts[F[0] as number],verts[F[1] as number],verts[F[2] as number],verts[G[0] as number],verts[G[1] as number],verts[G[2] as number])){found.push(i<j?[i,j]:[j,i]);if(found.length>=limit)return found;}
+  }
+ }
+ // A collision of hashes can put one pair in a list twice.
+ return [...new Map(found.map(p=>[p[0]*n+p[1],p])).values()];
+}
+const sub=(a:readonly number[],b:readonly number[])=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],dot=(a:readonly number[],b:readonly number[])=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross=(a:readonly number[],b:readonly number[])=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+/** Whether a segment pierces a triangle strictly inside both (touching at an edge or a corner does not count). */
+function segmentPierces(p:readonly number[],q:readonly number[],a:readonly number[],b:readonly number[],c:readonly number[]):boolean{
+ const d=sub(q,p),e1=sub(b,a),e2=sub(c,a),h=cross(d,e2),det=dot(e1,h),scale=Math.sqrt(dot(e1,e1)*dot(e2,e2)*dot(d,d));
+ if(Math.abs(det)<=1e-9*scale)return false;
+ const s=sub(p,a),u=dot(s,h)/det;if(u<=1e-7||u>=1-1e-7)return false;
+ const r=cross(s,e1),v=dot(d,r)/det;if(v<=1e-7||u+v>=1-1e-7)return false;
+ const tt=dot(e2,r)/det;return tt>1e-7&&tt<1-1e-7;
+}
+/** Two triangles cross where an edge of one pierces the other. Coplanar overlaps are not counted. */
+function trianglesCross(a:readonly number[],b:readonly number[],c:readonly number[],d:readonly number[],e:readonly number[],f:readonly number[]):boolean{
+ return segmentPierces(a,b,d,e,f)||segmentPierces(b,c,d,e,f)||segmentPierces(c,a,d,e,f)||segmentPierces(d,e,a,b,c)||segmentPierces(e,f,a,b,c)||segmentPierces(f,d,a,b,c);
+}
+
+/** Repairs a mesh (positions in mm, indices into them; a triangle soup is fine). */
+export function repairMesh(positions:ArrayLike<number>,indices:ArrayLike<number>,options:MeshRepairInternalOptions={}):MeshRepairResult{
+ if(positions.length%3||indices.length%3||positions.length>MAX_VERTICES*3)throw new Error(t('The mesh has invalid or excessive triangle data.'));
+ const count=positions.length/3;
+ for(let i=0;i<indices.length;i++)if(!Number.isInteger(indices[i])||indices[i]<0||indices[i]>=count)throw new Error(t('The mesh has invalid or excessive triangle data.'));
+ const tris:{c:string;v:number[]}[]=[];
+ for(let i=0;i<indices.length;i+=3){const v:number[]=[];for(let k=0;k<3;k++)for(let j=0;j<3;j++)v.push(positions[indices[i+k]*3+j]);tris.push({c:'0',v});}
+ const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+ for(let i=0;i<positions.length;i++){min[i%3]=Math.min(min[i%3],positions[i]);max[i%3]=Math.max(max[i%3],positions[i]);}
+ const diagonal=Math.hypot(...max.map((v,i)=>v-min[i]))||1;
+ const weldMm=options.weldMm??Math.min(1e-3,Math.max(1e-5,diagonal*2e-6));
+ // As the file is: corners that are exactly equal are one corner.
+ const exact=new Map<string,number>(),plain:IndexedMesh={verts:[],faces:[]};
+ for(const tri of tris){const ids=[0,1,2].map(k=>{const p=tri.v.slice(k*3,k*3+3),key=p.join();let id=exact.get(key);if(id===undefined){id=plain.verts.length;plain.verts.push(p);exact.set(key,id);}return id;});plain.faces.push([ids[0],ids[1],ids[2],'0']);}
+ const before=stats(plain);
+ const changes:MeshRepairChange[]=[],refused:MeshRepairRefusal[]=[];
+ const change=(c:MeshRepairChange)=>{if(c.count>0)changes.push(c);};
+
+ // 1. Corners a hair apart; triangles that collapse.
+ let mesh=weldSoup(tris,weldMm);
+ change({kind:'joined-corners',count:plain.verts.length-mesh.verts.length});
+ let degenerate=tris.length-mesh.faces.length;
+ // 2. Triangles with three corners on one line (no area): what they leave open is a T-junction, split below.
+ mesh={verts:mesh.verts,faces:mesh.faces.filter(f=>{
+  const [a,b,c]=[f[0],f[1],f[2]].map(i=>mesh.verts[i]),longest=Math.max(Math.hypot(...sub(a,b)),Math.hypot(...sub(b,c)),Math.hypot(...sub(c,a)));
+  const keep=area(mesh.verts,f)>weldMm*longest*0.5;if(!keep)degenerate++;return keep;
+ })};
+ change({kind:'degenerate',count:degenerate});
+ // 3. The same triangle twice: kept once. Two on each other facing opposite ways: both go.
+ {
+  const groups=new Map<string,{i:number;even:boolean}[]>();
+  mesh.faces.forEach(([a,b,c],i)=>{const s=[a,b,c].sort((x,y)=>x-y),even=(a===s[0]&&b===s[1])||(b===s[0]&&c===s[1])||(c===s[0]&&a===s[1]),key=s.join(),list=groups.get(key);if(list)list.push({i,even});else groups.set(key,[{i,even}]);});
+  const drop=new Set<number>();let duplicates=0,pairs=0;
+  for(const list of groups.values()){
+   if(list.length<2)continue;
+   const even=list.filter(x=>x.even),odd=list.filter(x=>!x.even),k=Math.min(even.length,odd.length);
+   for(let i=0;i<k;i++){drop.add(even[i].i);drop.add(odd[i].i);}pairs+=k;
+   const rest=even.length>odd.length?even.slice(k):odd.slice(k);
+   for(const x of rest.slice(1)){drop.add(x.i);duplicates++;}
+  }
+  if(drop.size)mesh={verts:mesh.verts,faces:mesh.faces.filter((_,i)=>!drop.has(i))};
+  change({kind:'duplicate',count:duplicates});change({kind:'inner-pair',count:pairs});
+ }
+ // 4. T-junctions on open edges.
+ {
+  const original=new Set(mesh.faces),split=repairTJunctions(mesh,Math.max(weldMm*10,diagonal*1e-6));
+  change({kind:'t-junction',count:mesh.faces.length-split.faces.filter(f=>original.has(f)).length});
+  mesh=split;
+ }
+ // 5. Triangles that run against their neighbours.
+ const oriented=orientConsistently(mesh.faces);
+ mesh={verts:mesh.verts,faces:oriented.faces};
+ change({kind:'turned-triangles',count:oriented.turned,...(oriented.turned?{at:round(centre(mesh.verts,mesh.faces[oriented.faces.findIndex((f,i)=>f!==oriented.input[i])]))}:{})});
+ if(oriented.oneSided)refused.push({kind:'one-sided',count:oriented.oneSided,...(oriented.oneSidedAt!==undefined?{at:round(centre(mesh.verts,mesh.faces[oriented.oneSidedAt]))}:{})});
+ // 6. Edges with more than two triangles: where shapes touch.
+ {
+  const uses=new Map<string,number>();for(const [a,b,c] of mesh.faces)for(const [p,q] of [[a,b],[b,c],[c,a]])uses.set(edgeKey(p,q),(uses.get(edgeKey(p,q))??0)+1);
+  const many=[...uses.values()].filter(u=>u>2).length;
+  if(many){mesh=separateTouchingEdges(mesh);change({kind:'touching-edge',count:many});}
+ }
+ // 7. Openings: flat ones are closed whatever their size, others only while small.
+ const surfaceArea=mesh.faces.reduce((s,f)=>s+area(mesh.verts,f),0);
+ /** The faces of each cap kept, with the change that reports it (taken back if its shell stays an open sheet). */
+ const caps=new Map<Face,MeshRepairChange>();
+ {
+  const tol=Math.max(weldMm*20,diagonal*1e-5),capped=capLoops(mesh,tol),share=options.largestOpeningShare??0.05;
+  const removed=new Set<number>();
+  capped.caps.forEach(([from,to],k)=>{
+   const loop=capped.loops[k],faces=capped.faces.slice(from,to),capArea=faces.reduce((s,f)=>s+area(capped.verts,f),0);
+   // Flat: every rim corner within the tolerance of the rim's plane.
+   const P=loop.map(i=>capped.verts[i]),c=[0,1,2].map(j=>P.reduce((s,p)=>s+p[j],0)/P.length),nn=[0,0,0];
+   for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];nn[0]+=(a[1]-b[1])*(a[2]+b[2]);nn[1]+=(a[2]-b[2])*(a[0]+b[0]);nn[2]+=(a[0]-b[0])*(a[1]+b[1]);}
+   const l=Math.hypot(...nn)||1,flat=P.every(p=>Math.abs(dot(sub(p,c),nn))/l<tol*5),at=round(c);
+   if(!flat&&capArea>share*surfaceArea){for(let f=from;f<to;f++)removed.add(f);refused.push({kind:'large-opening',count:1,areaMm2:capArea,edges:loop.length,at});return;}
+   const entry:MeshRepairChange={kind:'closed-opening',count:1,areaMm2:capArea,edges:loop.length,flat,at};
+   changes.push(entry);for(const f of faces)caps.set(f,entry);
+  });
+  if(capped.skipped)refused.push({kind:'open-walk',count:capped.skipped});
+  mesh={verts:capped.verts,faces:capped.faces.filter((_,i)=>!removed.has(i))};
+  // Caps can meet along an edge (separating keeps the face objects of faces it does not touch).
+  const uses=new Map<string,number>();for(const [a,b,c] of mesh.faces)for(const [p,q] of [[a,b],[b,c],[c,a]])uses.set(edgeKey(p,q),(uses.get(edgeKey(p,q))??0)+1);
+  if([...uses.values()].some(u=>u>2)){const before=mesh.faces,after=separateTouchingEdges(mesh);after.faces.forEach((f,i)=>{const was=before[i],entry=was&&caps.get(was);if(entry&&f!==was)caps.set(f,entry);});mesh=after;}
+ }
+ // 8. Shells: loose open pieces go; a sheet stays open (its caps are taken back: a sheet folded onto itself has no volume);
+ // closed shells face outward, or inward inside an odd number of others (a sealed void).
+ {
+  const shells=shellsOf(mesh.faces),closed:number[][]=[],drop=new Set<number>();let loose=0,looseArea=0,stillOpen=0;let openAt:Vec3|undefined;
+  const isClosed=(list:readonly number[])=>{const sides=new Map<string,number>();for(const i of list){const [a,b,c]=mesh.faces[i];for(const [p,q] of [[a,b],[b,c],[c,a]]){const key=edgeKey(p,q),side=p<q?1:2,had=sides.get(key)??0;if(had&side)return false;sides.set(key,had|side);}}return [...sides.values()].every(v=>v===3);};
+  for(const list of shells){
+   const a=list.reduce((s,i)=>s+area(mesh.verts,mesh.faces[i]),0),volume=Math.abs(signedVolume(mesh.verts,list.map(i=>mesh.faces[i])));
+   if(isClosed(list)&&volume>SHEET_MM*a){closed.push(list);continue;}
+   const own=list.filter(i=>!caps.has(mesh.faces[i])),ownArea=own.reduce((s,i)=>s+area(mesh.verts,mesh.faces[i]),0);
+   for(const i of list){const entry=caps.get(mesh.faces[i]);if(entry){drop.add(i);const at=changes.indexOf(entry);if(at>=0)changes.splice(at,1);}}
+   if(ownArea<LOOSE_SHARE*surfaceArea){loose++;looseArea+=ownArea;own.forEach(i=>drop.add(i));continue;}
+   const sides=new Map<string,number>();for(const i of own){const [x,y,z]=mesh.faces[i];for(const [p,q] of [[x,y],[y,z],[z,x]])sides.set(edgeKey(p,q),(sides.get(edgeKey(p,q))??0)+1);}
+   stillOpen+=[...sides.values()].filter(v=>v===1).length;openAt??=round(centre(mesh.verts,mesh.faces[own[0]]));
+  }
+  if(loose)changes.push({kind:'loose-piece',count:loose,areaMm2:looseArea});
+  const faces=[...mesh.faces];let turnedShells=0;
+  if(closed.length){
+   // Inside another shell: all of up to 16 of its corners are (a shell that crosses another is not inside it).
+   const queries=closed.length>1&&closed.length<=200?closed.map(list=>new InsideQuery({verts:mesh.verts,faces:list.map(i=>faces[i])})):undefined;
+   closed.forEach((list,k)=>{
+    const corners=[...new Set(list.flatMap(i=>[faces[i][0],faces[i][1],faces[i][2]] as number[]))],step=Math.max(1,Math.floor(corners.length/16)),samples=corners.filter((_,i)=>i%step===0).slice(0,16).map(v=>mesh.verts[v]);
+    const depth=queries?queries.filter((q,j)=>j!==k&&samples.every(p=>Math.abs(q.winding(p))>0.5)).length:0;
+    const volume=signedVolume(mesh.verts,list.map(i=>faces[i]));
+    if((volume>0)===(depth%2===0))return;
+    for(const i of list){const [a,b,c,col]=faces[i];faces[i]=[a,c,b,col];}turnedShells++;
+   });
+  }
+  change({kind:'turned-shell',count:turnedShells});
+  mesh={verts:mesh.verts,faces:faces.filter((_,i)=>!drop.has(i))};
+  if(stillOpen)refused.push({kind:'still-open',count:stillOpen,...(openAt?{at:openAt}:{})});
+ }
+ // 9. Surfaces that cross: overlapping shells are merged by the mesh kernel; a shell crossing itself is named.
+ let merged:{positions:number[];indices:number[]}|undefined;
+ {
+  const shells=shellsOf(mesh.faces),shellOf=new Int32Array(mesh.faces.length);shells.forEach((list,k)=>list.forEach(i=>{shellOf[i]=k;}));
+  const pairs=crossings(mesh.verts,mesh.faces),own=pairs.filter(([i,j])=>shellOf[i]===shellOf[j]),between=pairs.filter(([i,j])=>shellOf[i]!==shellOf[j]);
+  const allClosed=!refused.some(r=>r.kind==='still-open'||r.kind==='one-sided'||r.kind==='large-opening'||r.kind==='open-walk');
+  if(between.length){
+   const overlapping=new Set(between.flatMap(([i,j])=>[shellOf[i],shellOf[j]])),at=round(centre(mesh.verts,mesh.faces[between[0][0]]));
+   const union=allClosed&&!own.length?options.union:undefined;
+   const parts=shells.map(list=>{const faces=list.map(i=>mesh.faces[i]);return {list,faces,volume:signedVolume(mesh.verts,faces)};});
+   const result=union?.(parts.map(({faces,volume})=>{const ids=new Map<number,number>(),positions:number[]=[],indices:number[]=[];for(const f of faces)for(let k=0;k<3;k++){const v=f[k] as number;let id=ids.get(v);if(id===undefined){id=ids.size;ids.set(v,id);positions.push(...mesh.verts[v]);}indices.push(id);}return {positions,indices,inward:volume<0};}));
+   if(result&&result.indices.length){merged=result;changes.push({kind:'merged-shells',count:overlapping.size,volumeBeforeMm3:parts.reduce((s,p)=>s+p.volume,0),volumeAfterMm3:result.volume});}
+   else refused.push({kind:'overlapping-shells',count:overlapping.size,at});
+  }
+  if(own.length)refused.push({kind:'crosses-itself',count:own.length,at:round(centre(mesh.verts,mesh.faces[own[0][0]]))});
+ }
+ // Only the corners that triangles use, in the order they are first used.
+ let out:{positions:number[];indices:number[]};
+ if(merged)out=merged;
+ else{const ids=new Map<number,number>(),positionsOut:number[]=[],indicesOut:number[]=[];for(const f of mesh.faces)for(let k=0;k<3;k++){const v=f[k] as number;let id=ids.get(v);if(id===undefined){id=ids.size;ids.set(v,id);positionsOut.push(...mesh.verts[v]);}indicesOut.push(id);}out={positions:positionsOut,indices:indicesOut};}
+ if(out.positions.length>MAX_VERTICES*3)return {version:MESH_REPAIR_VERSION,positions:Array.from(positions),indices:Array.from(indices),changes:[],refused:[{kind:'too-large',count:1}],before,after:before,solid:false};
+ changes.sort((a,b)=>ORDER.indexOf(a.kind)-ORDER.indexOf(b.kind));
+ const finalMesh:IndexedMesh={verts:Array.from({length:out.positions.length/3},(_,i)=>out.positions.slice(i*3,i*3+3)),faces:Array.from({length:out.indices.length/3},(_,i)=>[out.indices[i*3],out.indices[i*3+1],out.indices[i*3+2],'0'] as Face)};
+ const after=stats(finalMesh);
+ // Nothing changed: the file's own triangles stay, also their order.
+ if(!changes.length)return {version:MESH_REPAIR_VERSION,positions:Array.from(positions),indices:Array.from(indices),changes,refused,before,after:before,solid:before.closed};
+ return {version:MESH_REPAIR_VERSION,positions:out.positions,indices:out.indices,changes,refused,before,after,solid:after.closed};
+}

@@ -107,6 +107,11 @@ open or that it is closed all round. Sheets are drawn from both sides, see-throu
 body opens its tool again. Not yet: picking points and curves in the view for *Surface* (by command only), changing a surface's
 distance by its arrow afterwards, a surface between edges of two bodies.
 
+**Meshes from files** (*Repair mesh*, done 2026-12-15, P27). A selected mesh body gets a bar of its own that says what it is ("Mesh from a
+file, 4 open edges: not a closed solid, so it is shown and not printed") and offers *Repair mesh*. It has no value: the panel beside the
+model lists every change and every refusal at once, the repaired mesh is the preview and the old open edges are red. Apply or Enter keeps it
+as one Undo step, Escape leaves. It is not on the tool base: that needs the exact kernel's edges and faces, which a mesh does not have.
+
 **Freeform.** Starts from a box, ball, cylinder or an existing surface, never from an empty view. Tap a point, edge or
 face; one manipulator moves it. Mirror is one switch, shown as a line. Two displays: smooth and cage. Reach ("how far the
 neighbours follow") is one slider. Needs a tested prototype before the build.

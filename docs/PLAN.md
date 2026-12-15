@@ -469,6 +469,15 @@ side would be the owner's decision).
 
 **P27. Repair a downloaded mesh (M).**
 One command and tool that closes, turns and cleans an STL, lists every change, and is one undo step. We have parts of it for unions and LDraw.
+**Done 2026-12-15:** `repair` (terminal, MCP `cad_repair_mesh`, CLI `run … repair`), *Repair mesh* on the bar of a selected mesh body and
+in Drawings and checks, a panel beside the model with the list and the repaired mesh as preview (`packages/geometry/src/analysis/mesh-repair.ts`,
+`packages/core/src/mesh-repair.ts`, `packages/editor/src/mesh-tools.ts`). A mesh file that is not a closed solid now imports as a
+reference (it used to fail with "Not manifold"). Fixed: corners a hair apart, triangles without area, doubled triangles, inner walls
+(pairs facing each other), T-junctions, edges with more than two triangles, flipped triangles and shells, openings (flat: any size;
+curved: up to 5 % of the surface), loose debris, overlapping shells (merged by Manifold). Refused by name: large curved openings,
+one-sided shells, a surface that crosses itself (named and left; a slicer usually copes). 82 000 triangles with faults: about 2 s.
+Tests: `tests/mesh-repair*.test.ts` (made faults), `tests/browser/mesh-repair.spec.ts` (chromium, ipad). Open: the LDraw corpus
+was not run through it; self-crossing inside one shell is only found, not fixed; two shells touching in a face stay two shells.
 
 **P28. Fits by name, measured per printer (S–M).**
 First measured values (owner, 2026-12-14, Bambu Lab A1, standard mode, coupons of `examples/uno-r3-lego-case/`), as modelled diameters:

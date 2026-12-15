@@ -17,6 +17,8 @@ export {checkPrintability,DEFAULT_PRINTABILITY_SETTINGS,PRINTABILITY_CHECK_VERSI
 export type {PrintabilityReport,PrintabilitySettings,BodyPrintability,PrintOrientationSummary} from './analysis/printability.js';
 export {TriangleBvh} from './analysis/meshBvh.js';
 export {checkMinWall} from './analysis/minWall.js';
+export {repairMesh} from './analysis/mesh-repair.js';
+export type {ShellUnion} from './analysis/mesh-repair.js';
 export {inspectBodies,massProperties,symmetricEigen,exportMeshIssues,formatExportMeshIssues} from './analysis/inspect.js';
 export type {ExportMeshIssue} from './analysis/inspect.js';
 export type {MassProperties} from './analysis/inspect.js';

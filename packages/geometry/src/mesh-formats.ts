@@ -19,6 +19,7 @@ import {createDocument,identityTransform,newId,readAttributionManifest,sha256Hex
 import type {CadDocument,ImportedAttribution} from '@brickwright/cad-core';
 import {ATTRIBUTION_3MF_PARTS,importSTL,orientShells} from './files.js';
 import type {BodyMesh} from './kernel.js';
+import {checkMeshTopology,weldMesh} from './analysis/mesh-topology.js';
 
 /** One imported body: a triangle soup in millimetres (indices 0…n−1), its name and colour if known. */
 export interface ImportedMeshBody {name:string;color?:string;positions:number[];indices:number[];reoriented?:number;/** The 3MF object the body is. */objectId?:string}
@@ -50,22 +51,24 @@ export function importMeshFile(name:string,bytes:Uint8Array,options:{mtl?:string
  * A 3MF that CrispCAD wrote with recorded sources brings its provenance records back
  * (attribution-import.ts). Undefined for other file types.
  */
-export function meshFileFragment(name:string,bytes:Uint8Array,options:{mtl?:string;/** The user confirmed non-commercial use (a 3MF whose credits name -NC sources). */nonCommercial?:boolean}={}):{fragment:CadDocument;reoriented:number;/** Credits a CrispCAD 3MF brought along. */attribution?:{records:number;changed:boolean}}|undefined{
+export function meshFileFragment(name:string,bytes:Uint8Array,options:{mtl?:string;/** The user confirmed non-commercial use (a 3MF whose credits name -NC sources). */nonCommercial?:boolean}={}):{fragment:CadDocument;reoriented:number;/** Credits a CrispCAD 3MF brought along. */attribution?:{records:number;changed:boolean};/** Bodies that are not closed solids: imported as references, to be repaired. */open?:string[]}|undefined{
  const title=name.replace(/^.*[\\/]/,'').replace(/\.(stl|obj|ply|3mf)$/i,'');
  let meshes:ImportedMeshBody[]|undefined;
  if(/\.stl$/i.test(name)){if(bytes.byteLength>MAX_BYTES)throw new Error(t`The ${'STL'} file exceeds 16 MiB.`);const {positions,indices,reoriented}=importSTL(bytes);meshes=[{name:title,positions,indices,...(reoriented?{reoriented}:{})}];}
  else meshes=importMeshFile(name,bytes,options);
  if(!meshes)return undefined;
  const attribution=/\.3mf$/i.test(name)?packageAttribution(bytes,options):undefined,used=new Set<string>();
- const fragment=createDocument(title),names=new Set<string>();let reoriented=0;
+ const fragment=createDocument(title),names=new Set<string>(),open:string[]=[];let reoriented=0;
  for(const mesh of meshes){
   const id=newId(),base=(mesh.name.trim()||title).slice(0,150);let unique=base;for(let n=2;names.has(unique);n++)unique=`${base} ${n}`;names.add(unique);
   fragment.nodes[id]={positions:mesh.positions,indices:mesh.indices,id,kind:'mesh',name:unique,color:mesh.color??'#eea52b',transform:identityTransform()};
+  // A mesh that is not a closed solid comes in as a reference (shown, not printed) until `repair` closes it (P27).
+  if(!closedSolid(mesh)){Object.assign(fragment.nodes[id],{reference:true,surface:true});open.push(unique);fragment.version=Math.max(fragment.version,30) as CadDocument['version'];}
   const sources=attribution?.recordsOf(mesh.objectId??'')??[];if(sources.length){fragment.nodes[id].provenance=[...sources];sources.forEach(ref=>used.add(ref));}
   fragment.roots.push(id);reoriented+=mesh.reoriented??0;
  }
  if(used.size){fragment.version=DECLARED_LICENCE_DOCUMENT_VERSION;fragment.provenance={version:1,records:attribution!.records.filter(r=>used.has(r.id))};}
- return {fragment,reoriented,...(used.size?{attribution:{records:used.size,changed:attribution!.changed}}:{})};
+ return {fragment,reoriented,...(open.length?{open}:{}),...(used.size?{attribution:{records:used.size,changed:attribution!.changed}}:{})};
 }
 /** The attribution manifest of a 3MF package, if it is one of ours; only its two parts are unpacked. */
 function packageAttribution(bytes:Uint8Array,confirmed:{nonCommercial?:boolean}):ImportedAttribution|undefined{
@@ -77,6 +80,13 @@ function packageAttribution(bytes:Uint8Array,confirmed:{nonCommercial?:boolean})
 
 // --- OBJ --------------------------------------------------------------------------------------------
 
+/** Every edge has two triangles running it opposite ways, and the volume is positive: Manifold builds it. */
+function closedSolid(mesh:{positions:number[];indices:number[]}):boolean{
+ const welded=weldMesh({positions:new Float32Array(mesh.positions),indices:new Uint32Array(mesh.indices)});if(!checkMeshTopology(welded).watertight)return false;
+ const P=welded.vertices,T=welded.triangles;let volume=0;
+ for(let i=0;i<T.length;i+=3){const a=T[i]*3,b=T[i+1]*3,c=T[i+2]*3;volume+=P[a]*(P[b+1]*P[c+2]-P[b+2]*P[c+1])-P[a+1]*(P[b]*P[c+2]-P[b+2]*P[c])+P[a+2]*(P[b]*P[c+1]-P[b+1]*P[c]);}
+ return volume>0;
+}
 /** Diffuse colours (Kd) of an MTL file by material name. */
 export function parseMTL(text:string):Map<string,string>{
  const colors=new Map<string,string>();let current:string|undefined;

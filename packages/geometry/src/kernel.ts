@@ -71,6 +71,29 @@ export async function createGeometryKernel(options: { wasmURL?: string; wasmBina
       } finally { for (const m of built.values()) m.delete(); }
       return { interfering: pairs, closerThanClearance: touching, ...(open.size ? { skippedReferences: [...open] } : {}) };
     },
+    /** Mesh repair (P27): closed shells merged into one solid, outward ones joined and inward ones (voids) cut from
+     * them. Undefined when a shell is not a solid Manifold accepts. */
+    unionShells(shells: readonly { positions: number[]; indices: number[]; inward: boolean }[]) {
+      const built: Manifold[] = [];
+      try {
+        const make = (shell: { positions: number[]; indices: number[]; inward: boolean }) => {
+          const tri = new Uint32Array(shell.indices);
+          if (shell.inward) for (let i = 0; i < tri.length; i += 3) [tri[i + 1], tri[i + 2]] = [tri[i + 2], tri[i + 1]];
+          const mesh = new module.Mesh({ numProp: 3, vertProperties: new Float32Array(shell.positions), triVerts: tri });
+          mesh.merge(); const m = new module.Manifold(mesh); built.push(m);
+          if (m.status() !== 'NoError') throw new Error('not a solid');
+          return m;
+        };
+        const solids = shells.filter(s => !s.inward).map(make), voids = shells.filter(s => s.inward).map(make);
+        if (!solids.length) return undefined;
+        let result = module.Manifold.union(solids); built.push(result);
+        if (voids.length) { const cut = module.Manifold.union(voids); built.push(cut); result = module.Manifold.difference([result, cut]); built.push(result); }
+        if (result.status() !== 'NoError' || result.isEmpty()) return undefined;
+        const mesh = result.getMesh(), positions: number[] = [];
+        for (let i = 0; i < mesh.numVert; i++) for (let k = 0; k < 3; k++) positions.push(mesh.vertProperties[i * mesh.numProp + k]);
+        return { positions, indices: Array.from(mesh.triVerts), volume: result.volume() };
+      } catch { return undefined; } finally { for (const m of built) m.delete(); }
+    },
     hullPoints(points: readonly [number,number,number][]) { if(points.length<4||points.length>4096||points.some(p=>p.length!==3||p.some(v=>!Number.isFinite(v)||Math.abs(v)>1e6)))throw new Error(t('Collision hull points exceed the finite geometry budget'));const hull=module.Manifold.hull(points);try{if(hull.isEmpty())throw new Error(t('Collision segment is degenerate'));const mesh=hull.getMesh();return remember({positions:new Float64Array(Array.from({length:mesh.numVert*3},(_,i)=>mesh.vertProperties[Math.floor(i/3)*mesh.numProp+i%3])),indices:new Uint32Array(mesh.triVerts)});}finally{hull.delete();} },
   };
 }
