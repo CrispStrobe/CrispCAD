@@ -34,6 +34,6 @@ test('a group of edges is kept as a rule and asks when it holds more',async({pag
  for(const button of [take,keep])expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
  await page.screenshot({path:info.outputPath('asks.png')});
  await m.press(take);await expect(ask).toBeHidden({timeout:120_000});await ready(page);
- expect(await m.run('edge-group "Fillet of Block"',/edge-group|edges/)).toMatch(/5 edges around .*, as chosen/);
+ expect(await m.run('edge-group "Fillet of Block"',/as chosen|were chosen/)).toMatch(/5 edges around .*, as chosen/);
  await page.screenshot({path:info.outputPath('taken.png')});
 });

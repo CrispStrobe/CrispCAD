@@ -64,7 +64,8 @@ test('the groups around a chosen edge say how many edges they hold and choose th
  await expect(panel).toContainText(/Edge, \d+ mm/);
  await expect(offers.getByRole('button',{name:/^Around \w+ · 4$/})).toHaveCount(2);
  await m.press(offers.getByRole('button',{name:'Same size · 4'}));
- await expect(panel).toContainText('4 edges');await expect(offers.getByRole('button',{name:'Same size · 4'})).toHaveCount(0);
+ // Exactly the group's edges: kept as a rule (P15 part two).
+ await expect(panel).toContainText('Same size · 4, kept as a rule');await expect(offers.getByRole('button',{name:'Same size · 4'})).toHaveCount(0);
  await expect(panel).toHaveAttribute('data-phase','exact',{timeout:60_000});
  for(const button of await offers.getByRole('button').all())expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });

@@ -11,6 +11,17 @@ Newest first.
 
 ## 2026-12-15 (evening)
 
+- **P15 part two, edge groups kept as a rule** (document version 72; `packages/core/src/edge-group-rule.ts`): a fillet or chamfer
+  keeps "along the line", "same size" or "around a face" when its edges are exactly the group's; rebuilt by the rule; another
+  count asks beside the model (*Take all 5* / *Keep the 4 chosen*), command `edge-group … take|keep`, `fillet|chamfer … group …`.
+  Unit tests (tests/edge-group-rule.test.ts), verify-brickwright v72, browser spec edge-group-rule on chromium and ipad (passed
+  locally, own preview server, load ~170). Started from the draft on `wip/browser-specs` (branch deleted).
+- **P18 first steps**: the shipped outline solver measured (32 points / 48 relations refused before solving, contradictions take
+  ~2 s to refuse, 60–740 ms per solve from 8 points; experiments/constraints/limits); the worker now says why it refuses and which
+  relations do not hold together, shown in the editor (tests/outline-constraints.test.ts).
+- **P19 design** written: [CHANGE-EARLIER-STEP.md](CHANGE-EARLIER-STEP.md); waits for the owner.
+- **P0, browser suite on f34bb34b**: see [TEST-RUNS.md](TEST-RUNS.md#full-browser-suite-on-f34bb34b-2026-12-15).
+
 - **P1, BrickWright pin 0551414**: PR #2786 merged as dc956cffd6 after a full run (54 jobs green; unit 6/8 and browser (heavy), both unrelated to CAD, green on rerun). BrickWright now reads document versions up to 59 and the Model source fix.
 
 ## 2026-12-15
