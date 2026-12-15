@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Edge groups kept as a rule (edge-group-rule.ts, edge-group-command.ts, PLAN.md P15 part two).
+export const messages:Record<string,string>={
+ 'A fillet or chamfer that keeps the rule its edges were chosen by: say what the rule finds now; when that is another number of edges, take all of them or keep the edges chosen and drop the rule':'Eine Verrundung oder Fase, die die Regel behält, nach der ihre Kanten gewählt wurden: sagen, was die Regel jetzt findet; sind es nun andere Anzahlen Kanten, alle nehmen oder die gewählten behalten und die Regel aufgeben',
+ 'Name one exact fillet or chamfer, or select it.':'Eine exakte Verrundung oder Fase nennen oder auswählen.',
+ '{0} keeps no rule for its edges: they were chosen one by one.':'{0} behält keine Regel für seine Kanten: sie wurden einzeln gewählt.',
+ 'Usage: edge-group ["name"|id] [take|keep].':'Verwendung: edge-group ["Name"|ID] [take|keep].',
+ '{0}: {1} edges {2}, as chosen.':'{0}: {1} Kanten {2}, wie gewählt.',
+ '{0}: {1} edges {2} were chosen, now there are {3}. Take all {4} (edge-group {5} take) or keep the {6} chosen (edge-group {7} keep).':'{0}: {1} Kanten {2} wurden gewählt, jetzt sind es {3}. Alle {4} nehmen (edge-group {5} take) oder die {6} gewählten behalten (edge-group {7} keep).',
+ '{0} keeps its {1} edges; the rule ({2}) is dropped.':'{0} behält seine {1} Kanten; die Regel ({2}) entfällt.',
+ 'The rule ({0}) finds no edge now. Choose the edges again.':'Die Regel ({0}) findet jetzt keine Kante. Die Kanten neu wählen.',
+ '{0} now has all {1} edges {2}.':'{0} hat jetzt alle {1} Kanten {2}.',
+ '{0} now has the one edge {1}; the rule is dropped.':'{0} hat jetzt die eine Kante {1}; die Regel entfällt.',
+ 'around {0}':'rund um {0}','along the line from {0}':'entlang der Linie ab {0}','of the same size as {0}':'gleich groß wie {0}',
+ 'The face {0} that the edges were chosen around no longer exists after an upstream change. Choose the edges again; nothing was rebuilt.':'Die Fläche {0}, um die die Kanten gewählt wurden, gibt es nach einer Änderung davor nicht mehr. Die Kanten neu wählen; nichts wurde neu aufgebaut.',
+ '{0} edges {1} were chosen, now there are {2}. Take all {3} (edge-group {4} take) or keep the {5} chosen (edge-group {6} keep); nothing was rebuilt.':'{0} Kanten {1} wurden gewählt, jetzt sind es {2}. Alle {3} nehmen (edge-group {4} take) oder die {5} gewählten behalten (edge-group {6} keep); nichts wurde neu aufgebaut.',
+ 'No edge of this body bounds the face {0}. The faces command lists the faces with their names.':'Keine Kante dieses Körpers begrenzt die Fläche {0}. Der Befehl faces listet die Flächen mit ihren Namen.',
+ 'No edge of this body is {0}. The edges command lists them.':'Keine Kante dieses Körpers ist {0}. Der Befehl edges listet sie.',
+ 'This group holds only one edge. Choose the edge itself with edges.':'Diese Gruppe hat nur eine Kante. Die Kante selbst mit edges wählen.',
+ 'Usage: fillet <radius> [all|"name"|id ...] [--face <normal>], or fillet <radius> "name" edges <number|reference> ..., or fillet <radius> "name" group line|size <number|reference>, or fillet <radius> "name" group around <face>.':'Verwendung: fillet <Radius> [all|"Name"|ID ...] [--face <Normale>], oder fillet <Radius> "Name" edges <Nummer|Verweis> ..., oder fillet <Radius> "Name" group line|size <Nummer|Verweis>, oder fillet <Radius> "Name" group around <Fläche>.',
+ 'Usage: chamfer <distance> [all|"name"|id ...] [--face <normal>] [--distance2 <mm>|--angle <degrees> --on <normal>], or chamfer <distance> "name" edges <number|reference> ..., or chamfer <distance> "name" group line|size <number|reference>, or chamfer <distance> "name" group around <face>.':'Verwendung: chamfer <Abstand> [all|"Name"|ID ...] [--face <Normale>] [--distance2 <mm>|--angle <Grad> --on <Normale>], oder chamfer <Abstand> "Name" edges <Nummer|Verweis> ..., oder chamfer <Abstand> "Name" group line|size <Nummer|Verweis>, oder chamfer <Abstand> "Name" group around <Fläche>.',
+ 'Not a face name: {0}. The faces command lists the faces with their names.':'Kein Flächenname: {0}. Der Befehl faces listet die Flächen mit ihren Namen.',
+ 'A rule for the edges is kept only with exactly its {0} edges, not {1}.':'Eine Regel für die Kanten bleibt nur mit genau ihren {0} Kanten erhalten, nicht mit {1}.',
+ 'An edge group is along the line or of the same size from an edge, or around a face, with the number of its edges.':'Eine Kantengruppe geht entlang der Linie oder gleich groß von einer Kante aus, oder rund um eine Fläche, mit der Anzahl ihrer Kanten.',
+ // The round and bevel tools and the question beside the model.
+ '{0}: {1} were chosen, now {2}. Apply takes all {3}.':'{0}: {1} wurden gewählt, jetzt {2}. Übernehmen nimmt alle {3}.',
+ '{0}, kept as a rule':'{0}, als Regel behalten',
+ 'Take all {0}':'Alle {0} nehmen','Choose again':'Neu wählen',
+ 'Choose every edge the rule finds now and keep the rule':'Jede Kante nehmen, die die Regel jetzt findet, und die Regel behalten',
+ 'Keep the {0} chosen':'Die {0} gewählten behalten','Keep the edges chosen and drop the rule':'Die gewählten Kanten behalten und die Regel aufgeben',
+ '{0} edges instead of {1}: take all or keep those chosen.':'{0} Kanten statt {1}: alle nehmen oder die gewählten behalten.',
+};

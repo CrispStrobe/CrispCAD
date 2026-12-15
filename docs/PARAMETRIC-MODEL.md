@@ -384,6 +384,14 @@ interface ExactFeature {
   for a hinge, from the same body, 2 cut from the first), each body wrapped in a Boolean that keeps its name. The script's first line
   `// CrispCAD joint <kind> <id>` is how `joint …` and the editor find the parts again; a script whose first line was edited is a plain script. Built-in starts: assumed values, and the Bambu Lab A1 in PLA measured 2026-12-14 (stud
   4.9, socket 5.1, Technic bore 5.1). The UNO case's base and lid name these three fits.
+- **Version 72 (2026-12-15) lets a fillet or chamfer keep the rule its edges were chosen by** (`packages/core/src/edge-group-rule.ts`, P15
+  part two). Next to `references`, `edges` may hold `group`: `{kind:'line'|'size', edge:<edge reference>, count}` (along the line the edge
+  runs on into without a corner, or every edge of its kind and length) or `{kind:'face', face:<face name>, count}` (every edge around the
+  face). `count` must equal the number of `references`: the rule is kept only when the edges chosen are exactly its edges. Other features
+  refuse a `group`. At every rebuild the rule is applied again on the exact B-rep; while it finds `count` edges those are the edges. When
+  it finds another number the feature is not rebuilt and says both numbers (`edge-group-changed`, with `counts` in the diagnostic);
+  `edge-group … take` chooses every edge found and stores the new count, `edge-group … keep` keeps `references` and drops the rule.
+  A fillet or chamfer with a group needs version 72, and an edit that stores one raises the document to it.
 - `display` is a cache: the exact result tessellated at 0.01 mm / 10°, bounded like a `mesh`
   node (750 000 coordinates, 1 500 000 indices). `sourceKey` is `exactFeatureKey(doc, id)`, a
   signature of the settings, the source subtree's geometry (ignoring IDs, names, colours,

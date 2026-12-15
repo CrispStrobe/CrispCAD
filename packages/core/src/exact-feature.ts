@@ -23,6 +23,7 @@ import {featureValue,FeatureEvaluationError} from './features.js';
 import type {FeatureScalar} from './features.js';
 import {evaluateParameters} from './parameters.js';
 import type {CadDocument,SolidNode,Vec3} from './document.js';
+import {EDGE_GROUP_DOCUMENT_VERSION,needsEdgeGroupVersion} from './edge-group-rule.js';
 import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,checkEdgeReferences,isEdgeReferences,isExactFaceName,mapEdgeReferenceIds,mapFaceNameIds} from './exact-edge-references.js';
 import type {ExactEdgeReferences} from './exact-edge-references.js';
 import {FACE_SKETCH_DOCUMENT_VERSION} from './face-sketch.js';
@@ -156,6 +157,7 @@ export const exactFeatureFaceNames=(node:Partial<ExactFeatureSettings>):string[]
 export function checkExactFeatureShape(raw:Record<string,unknown>,version:number,hasNode:(id:unknown)=>boolean):boolean{
  if(version<EXACT_FEATURE_DOCUMENT_VERSION||raw.featureVersion!==1||!hasNode(raw.source)||raw.source===raw.id)return false;
  if(isEdgeReferences(raw.edges)&&version<EXACT_EDGE_REFERENCE_DOCUMENT_VERSION)return false;
+ if(needsEdgeGroupVersion(raw)&&(version<EDGE_GROUP_DOCUMENT_VERSION||raw.operation!=='fillet'&&raw.operation!=='chamfer'))return false;
  if(version<EXACT_DRAFT_DOCUMENT_VERSION&&needsExactDraftVersion(raw as Partial<ExactFeatureSettings>))return false;
  if(version<SHEET_METAL_DOCUMENT_VERSION&&needsSheetMetalVersion(raw))return false;
  if(version<HEM_DOCUMENT_VERSION&&needsHemVersion(raw))return false;
@@ -238,7 +240,7 @@ export function evaluateExactFeature(node:ExactFeature&{id:string},doc:Pick<CadD
   if(size<.01||size>10000)throw new Error(node.operation==='shell'?t('Wall thickness must be between 0.01 and 10000 mm'):t('Fillet and chamfer sizes must be between 0.01 and 10000 mm'));
   if(node.operation==='shell')return evaluateShell(node,size);
   if(node.edges===undefined)throw new Error(t('Choose all edges or the edges of one face'));
-  return {operation:node.operation,size,edges:node.edges==='all'?'all':isEdgeReferences(node.edges)?checkEdgeReferences(node.edges):checkFaceSelector(node.edges),...evaluateLeg(node,doc)};
+  return {operation:node.operation,size,edges:node.edges==='all'?'all':isEdgeReferences(node.edges)?checkEdgeReferences(node.edges,true):checkFaceSelector(node.edges),...evaluateLeg(node,doc)};
  }catch(error){
   throw new FeatureEvaluationError({source:'feature',id:node.id,message:error instanceof Error?error.message:String(error)});
  }

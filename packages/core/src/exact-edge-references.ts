@@ -43,7 +43,13 @@ export const STALE_EDGE_REFERENCE_CODE='stale-edge-reference';
 
 /** One edge: the names of the two faces it bounds (sorted), and which of several such edges. */
 export interface ExactEdgeReference {faces:[string,string];index?:number;of?:number;ends?:string}
-export interface ExactEdgeReferences {references:ExactEdgeReference[]}
+/**
+ * A rule the edges were chosen by (document version 72, fillets and chamfers only; edge-group-rule.ts): along the line from an
+ * edge, of the same size as an edge, or around a face, with the number of edges it held. Kept only when the edges chosen are
+ * exactly the rule's edges, so `count` is always the number of `references`.
+ */
+export type ExactEdgeGroup={readonly kind:'line'|'size';readonly edge:ExactEdgeReference;readonly count:number}|{readonly kind:'face';readonly face:string;readonly count:number};
+export interface ExactEdgeReferences {references:ExactEdgeReference[];group?:ExactEdgeGroup}
 
 const ID='[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}';
 /** The first document version with faces named after what made them (`<node>:g…`) and edges told apart by their ends. */
@@ -133,10 +139,11 @@ const isEnds=(value:unknown):value is string=>typeof value==='string'&&(/^[0-9a-
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 export const isEdgeReferences=(v:unknown):v is ExactEdgeReferences=>record(v)&&Object.hasOwn(v,'references');
 
-/** Validated, canonical (sorted faces, `index`/`of` only when there are several) references. */
-export function checkEdgeReferences(value:unknown):ExactEdgeReferences{
+/** Validated, canonical (sorted faces, `index`/`of` only when there are several) references. `group`: a fillet or chamfer may
+ * keep the rule its edges were chosen by (version 72); everything else refuses one. */
+export function checkEdgeReferences(value:unknown,group=false):ExactEdgeReferences{
  const bad=()=>{throw new Error(t('Choose edges by references to the two faces each one bounds.'));};
- if(!record(value)||Object.keys(value).some(key=>key!=='references')||!Array.isArray(value.references)||!value.references.length)bad();
+ if(!record(value)||Object.keys(value).some(key=>key!=='references'&&(key!=='group'||!group))||!Array.isArray(value.references)||!value.references.length)bad();
  const refs=(value as {references:unknown[]}).references;
  if(refs.length>MAX_EXACT_EDGE_REFERENCES)throw new Error(t`Select at most ${MAX_EXACT_EDGE_REFERENCES} edges for one exact feature.`);
  const references=refs.map(ref=>{
@@ -150,7 +157,20 @@ export function checkEdgeReferences(value:unknown):ExactEdgeReferences{
  });
  const keys=references.map(formatEdgeReference);
  if(new Set(keys).size!==keys.length)throw new Error(t('Each edge may be selected once.'));
- return {references};
+ const given=(value as {group?:unknown}).group;
+ if(given===undefined)return {references};
+ const rule=checkEdgeGroup(given);
+ if(rule.count!==references.length)throw new Error(t`A rule for the edges is kept only with exactly its ${rule.count} edges, not ${references.length}.`);
+ return {references,group:rule};
+}
+/** A validated rule; its edge is canonical like any reference. */
+export function checkEdgeGroup(value:unknown):ExactEdgeGroup{
+ const bad=():never=>{throw new Error(t('An edge group is along the line or of the same size from an edge, or around a face, with the number of its edges.'));};
+ if(!record(value)||!Number.isInteger(value.count)||(value.count as number)<2||(value.count as number)>MAX_EXACT_EDGE_REFERENCES)return bad();
+ const count=value.count as number;
+ if(value.kind==='face'){if(Object.keys(value).some(key=>!['kind','face','count'].includes(key))||!isExactFaceName(value.face))bad();return {kind:'face',face:value.face as string,count};}
+ if(value.kind!=='line'&&value.kind!=='size'||Object.keys(value).some(key=>!['kind','edge','count'].includes(key)))return bad();
+ return {kind:value.kind,edge:checkEdgeReferences({references:[value.edge]}).references[0],count};
 }
 
 /** Text form used by commands: `faceA+faceB`, when several edges match with `@~<ends>` or `@k/n` (1-based). */
@@ -236,7 +256,7 @@ export function edgeReferences(topology:EdgeNamingTopology,numbered=false):EdgeR
 export interface StaleEdgeReference {reference:ExactEdgeReference;reason:'missing'|'count';found:number}
 /** A reference that no longer resolves (see the module header). */
 export class ExactEdgeReferenceError extends Error {
- readonly code=STALE_EDGE_REFERENCE_CODE;
+ readonly code:string=STALE_EDGE_REFERENCE_CODE;
  constructor(readonly stale:readonly StaleEdgeReference[],message:string){super(message);this.name='ExactEdgeReferenceError';}
 }
 
@@ -271,7 +291,9 @@ export function mapFaceNameIds(name:string,map:(id:string)=>string|undefined):st
  return made?exactFeatureFaceName(way,made.kind,made.faces.map(face=>mapFaceNameIds(face,map))):way;
 }
 export function mapEdgeReferenceIds(references:ExactEdgeReferences,map:(id:string)=>string|undefined):ExactEdgeReferences{
- return checkEdgeReferences({references:references.references.map(ref=>{const ends=ref.ends&&endsFaces(ref.ends);return {...ref,faces:ref.faces.map(face=>mapFaceNameIds(face,map)),...(ends?{ends:endsText(ends.map(names=>names.map(face=>mapFaceNameIds(face,map))))}:{})};})});
+ const one=(ref:ExactEdgeReference)=>{const ends=ref.ends&&endsFaces(ref.ends);return {...ref,faces:ref.faces.map(face=>mapFaceNameIds(face,map)),...(ends?{ends:endsText(ends.map(names=>names.map(face=>mapFaceNameIds(face,map))))}:{})};};
+ const {group}=references;
+ return checkEdgeReferences({references:references.references.map(one),...(group?{group:group.kind==='face'?{...group,face:mapFaceNameIds(group.face,map)}:{...group,edge:one(group.edge)}}:{})},!!group);
 }
 /** The node ids on the way to a face (leaf last; not those of the faces a feature's face was made after). */
 export const exactFaceNameIds=(name:string):string[]=>[...name.replace(/\(.*$/,'').matchAll(idPart)].map(match=>match[2]);

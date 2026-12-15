@@ -15,7 +15,7 @@ import {mountInstructionsPanel} from './instructions-panel.js';
 import type {mountModelLibraryPanel, ModelLibraryOptions, ModelLibraryProject} from './model-library-panel.js';
 export type {ModelLibraryOptions} from './model-library-panel.js';
 import {fineNumberKeys} from './precision.js';
-import { runStepFeatureImport,EXACT_FEATURE_SETTING_KEYS,describeFaceName,editExactFeatureWithKernel,faceSketchBody,runParameterSweep,sweepVariant,applySweepValues,diffRevisions,isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDocument as validateExportDocument,FeatureEvaluationError,STALE_EXACT_CODE,staleExactFeatures,isEdgeReferences,isOldEdgeReference,recomputeExactFeatures,runStepImport,runIgesImport,runFreecadImport,MAX_STEP_IMPORT_BYTES,MAX_FREECAD_IMPORT_BYTES } from '@brickwright/cad-core';
+import { runStepFeatureImport,EXACT_FEATURE_SETTING_KEYS,describeFaceName,editExactFeatureWithKernel,faceSketchBody,runParameterSweep,sweepVariant,applySweepValues,diffRevisions,isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDocument as validateExportDocument,FeatureEvaluationError,STALE_EXACT_CODE,staleExactFeatures,isEdgeReferences,isOldEdgeReference,recomputeExactFeatures,runEdgeGroupCommand,EDGE_GROUP_CHANGED_CODE,runStepImport,runIgesImport,runFreecadImport,MAX_STEP_IMPORT_BYTES,MAX_FREECAD_IMPORT_BYTES } from '@brickwright/cad-core';
 import { describeHole,drawingAssemblyAvailable,isAssemblyDrawingSource,constructionInputs, createCadSession, createDocument, identityTransform, newId, parseDocument, defaultPartPhysics,defaultGenerator,generatorFields,validateDocument,serializeDocument,designGraph,evaluateParameters,compileCode,attributedExport,exportPolicy,isCube,screwTipStyles,screwTipParameters,redesignScrew } from '@brickwright/cad-core';
 import type { MeshRepairHost, PrintHost, CadDocument, CadSession, DrawingInputs, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
 import {configuredDocument,createPlanetaryDocument,explodeOffsets,explodedExactDrawing} from '@brickwright/cad-core';
@@ -326,7 +326,8 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if(node?.kind!=='exact-feature'||!isToolOperation(node.operation))throw new Error(refused??t('Select an exact feature'));
     message.textContent=t('Reading edges and faces…');
     const parts=await partsCache.read(doc,node.source);let references:readonly ExactEdgeReference[]|undefined;
-    if(isEdgeReferences(node.edges)&&node.edges.references.some(reference=>isOldEdgeReference(doc,reference))){
+    if(isEdgeReferences(node.edges)&&(node.edges.group||node.edges.references.some(reference=>isOldEdgeReference(doc,reference)))){
+      // A kept rule: the edges it finds now, however many. Or chosen in an older version by face numbers that can change.
       // Chosen in an older version by face numbers that can change: the same edges by their names of now.
       const named=await exactEdits.run({operation:'edge-names',document:doc,bodies:[id]});
       references=named.operation==='edge-names'?named.features[0]?.references:undefined;
@@ -540,8 +541,28 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if(!stale.length)return;
     recomputing=true;message.textContent=t('Recomputing exact features on the exact kernel…');
     try{await recomputeExactFeatures(session,exactEdits,stale);}
-    catch(error){if(!automatic||session.state.document===doc)throw error;}
+    catch(error){if(askEdgeGroup(error))return;if(!automatic||session.state.document===doc)throw error;}
     finally{recomputing=false;}
+  }
+  /**
+   * A fillet or chamfer that keeps the rule its edges were chosen by finds another number of edges now (P15 part two):
+   * nothing was rebuilt; ask beside the model whether to take all of them or keep the edges chosen and drop the rule.
+   */
+  function askEdgeGroup(error:unknown):boolean{
+    const diagnostic=(error as {diagnostic?:{reason?:string;nodeId?:string;counts?:{chosen:number;found:number};message?:string}})?.diagnostic;
+    if(diagnostic?.reason!==EDGE_GROUP_CHANGED_CODE||!diagnostic.nodeId||!diagnostic.counts)return false;
+    const id=diagnostic.nodeId,{chosen,found}=diagnostic.counts,doc=session.state.document;
+    const text=el('p','edge-group-question'),actions=el('div','edge-group-actions');
+    text.textContent=diagnostic.message??'';
+    const act=(label:string,hint:string,action:'take'|'keep')=>{const b=el('button','',label) as HTMLButtonElement;b.type='button';b.title=hint;b.dataset.edgeGroup=action;
+      b.addEventListener('click',()=>run(async()=>{if(session.state.document!==doc)return;for(const other of actions.querySelectorAll('button'))(other as HTMLButtonElement).disabled=true;message.textContent=t('Running on the exact kernel…');
+        const done=await runEdgeGroupCommand(session,exactEdits,{id,action});operationError='';message.textContent=done.output.split('\n')[0];}));
+      actions.append(b);};
+    act(found?t`Take all ${found}`:t('Choose again'),t('Choose every edge the rule finds now and keep the rule'),'take');
+    act(t`Keep the ${chosen} chosen`,t('Keep the edges chosen and drop the rule'),'keep');
+    errorPanel.replaceChildren(text,actions);errorPanel.hidden=false;errorPanel.dataset.ask='edge-group';
+    message.textContent=t`${found} edges instead of ${chosen}: take all or keep those chosen.`;
+    return true;
   }
   const palette=mountCommandPalette(shell,()=>{
     const selection=session.state.selection,node=selection.length===1?session.state.document.nodes[selection[0]]:undefined;
@@ -1408,14 +1429,14 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
         const result = await client.evaluate(doc);
         if (disposed) break;
         if (revision !== session.state.revision) continue;
-        built = result; builtRevision = revision; geometryError = ''; errorPanel.hidden = true; viewport.update(result); empty.hidden = !!doc.roots.length;
+        built = result; builtRevision = revision; geometryError = ''; errorPanel.hidden = true; delete errorPanel.dataset.ask; viewport.update(result); empty.hidden = !!doc.roots.length;
         stats.textContent = doc.roots.length === 1 ? t`${doc.roots.length} body · ${result.triangles.toLocaleString()} triangles · ${result.volume.toLocaleString(undefined, { maximumFractionDigits: 1 })} mm³` : t`${doc.roots.length} bodies · ${result.triangles.toLocaleString()} triangles · ${result.volume.toLocaleString(undefined, { maximumFractionDigits: 1 })} mm³`;
         message.textContent = operationError || readyMessage();
         host.dataset.state = 'ready'; host.dataset.triangles = String(result.triangles);
         for (const w of waiters) w.resolve(result); waiters.clear();
       } catch (e) {
         if (disposed) break; if (revision !== session.state.revision) continue;
-        builtRevision = revision; built = null; geometryError = e instanceof Error ? e.message : String(e); errorPanel.textContent = t`${geometryError} Showing the previous geometry. Fix the edit or Undo.`; errorPanel.hidden = false; host.dataset.state = 'error'; report(e);
+        builtRevision = revision; built = null; geometryError = e instanceof Error ? e.message : String(e); errorPanel.textContent = t`${geometryError} Showing the previous geometry. Fix the edit or Undo.`; delete errorPanel.dataset.ask; errorPanel.hidden = false; host.dataset.state = 'error'; report(e);
         if(e instanceof FeatureEvaluationError&&e.code===STALE_EXACT_CODE&&autoRecomputeRevision===revision){autoRecomputeRevision=undefined;run(()=>recomputeExact(true));}
         for (const w of waiters) w.reject(new Error(geometryError)); waiters.clear();
       }

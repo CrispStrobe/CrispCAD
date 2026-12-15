@@ -2,7 +2,7 @@
 // Optional exact B-rep backend. Importing this module loads no WebAssembly; `createExactBackend`
 // loads the kernel lab's SMLib build once per process or worker. Hosts import this module
 // lazily (dynamic import) so the default Manifold path never pays for it.
-import {evaluateExactFeature,identityTransform,isSheetNode,sheetMessage,formatEdgeReference,isEdgeReferences,isExactFaceName,activeRoots,modelInputs,edgeReferences,rotationMatrix,staleExactFeatures,validateDocument,t} from '@brickwright/cad-core';
+import {evaluateExactFeature,identityTransform,isSheetNode,sheetMessage,formatEdgeReference,isEdgeReferences,isExactFaceName,groupEdgesFound,activeRoots,modelInputs,edgeReferences,rotationMatrix,staleExactFeatures,validateDocument,t} from '@brickwright/cad-core';
 import type {ExactEdgeReference,MateBodyFaces,MateEdgeGeometry,MateFaceGeometry,Vec3,CadDocument,ExactBodyEdgesReport,ExactCommandHost,ExactCommandRequest,ExactCommandResult,ExactFeatureDisplay,ExactProgress,KernelIdentity} from '@brickwright/cad-core';
 import {createSmlibKernel,ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactSolid,ExactTopology,SmlibKernel,SmlibLoadOptions} from '@crispcad/exact-kernel';
@@ -286,7 +286,8 @@ export function createExactBackendFromKernel(kernel:ExactKernel,mesh:MeshSource,
     const edges=evaluateExactFeature(node,doc).edges;
     if(!isEdgeReferences(edges))return {id};
     try{
-     const notes=faceNotes(),source=lowerDocumentNode(kernel,doc,node.source,{named:true,limits:options.limits,breps,notes}),indices=featureEdges(kernel,doc,node,source,edges.references,notes),names=edgeReferences(kernel.topology(source));
+     // A rule for the edges: what it finds now, however many (the editor opens the tool with them; edge-group take).
+     const notes=faceNotes(),source=lowerDocumentNode(kernel,doc,node.source,{named:true,limits:options.limits,breps,notes}),indices=edges.group?groupEdgesFound(kernel.topology(source),edges.group,doc):featureEdges(kernel,doc,node,source,edges.references,notes),names=edgeReferences(kernel.topology(source));
      return {id,references:indices.map(i=>names[i].reference!)};
     }catch(error){if(isFatalExactError(error))throw error;return {id,problem:error instanceof Error?error.message:String(error)};}
    }))};

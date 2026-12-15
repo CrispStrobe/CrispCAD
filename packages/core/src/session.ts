@@ -46,6 +46,7 @@ import {FACE_SKETCH_DOCUMENT_VERSION,checkFacePlane,documentUsesFaceSketches,isF
 import {SURFACE_DEFINITION_KEYS,SURFACE_DOCUMENT_VERSION,checkSurfaceDefinition,isSheetNode,isSurfaceOperation,needsSurfaceVersion,sheetMessage,surfaceKey} from './surfaces.js';
 import type {SurfaceDefinition} from './surfaces.js';
 import {EXACT_DRAFT_DOCUMENT_VERSION,EXACT_FEATURE_SETTING_KEYS,carryExactFeatureKeys,exactFeatureKey,mapExactFeatureIds,needsExactDraftVersion} from './exact-feature.js';
+import {EDGE_GROUP_DOCUMENT_VERSION,needsEdgeGroupVersion} from './edge-group-rule.js';
 import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,checkEdgeReferences,documentUsesFaceProvenance,documentUsesFeatureFaces,isEdgeReferences,mapEdgeReferenceIds,mapFaceNameIds} from './exact-edge-references.js';
 import type {ExactEdgeReferences} from './exact-edge-references.js';
 import {exactBodyNode} from './exact-body.js';
@@ -60,7 +61,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71){
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -108,7 +109,7 @@ const operationGuard=(kind:'mirror'|'pattern'|'exact-feature'|'split')=>kind==='
 };
 const exactOperationName=(operation:ExactFeature['operation'],body:string)=>operation==='thicken'?t`Thickened ${body}`:operation==='join'?t`Join of ${body}`:operation==='split'?t`${body}, cut`:operation==='fillet'?t`Fillet of ${body}`:operation==='chamfer'?t`Chamfer of ${body}`:operation==='shell'?t`Shell of ${body}`:operation==='draft'?t`Draft of ${body}`:operation==='sheet'?t`Sheet of ${body}`:operation==='flange'?t('Flange'):operation==='bend'?t('Bend'):operation==='hem'?t('Hem'):operation==='extrude'?t`Extrusion on ${body}`:operation==='cut'?t`Cut in ${body}`:t('Cut-out');
 /** The lowest document version that can hold these settings of an exact feature. */
-const exactFeatureVersion=(settings:ExactFeatureSettings)=>needsCornerReliefVersion(settings)?CORNER_RELIEF_DOCUMENT_VERSION:needsPartialFlangeVersion(settings)?PARTIAL_FLANGE_DOCUMENT_VERSION:needsHemVersion(settings)?HEM_DOCUMENT_VERSION:needsSurfaceVersion(settings)?SURFACE_DOCUMENT_VERSION:needsFaceSketchVersion(settings)?FACE_SKETCH_DOCUMENT_VERSION:needsSheetMetalVersion(settings)?SHEET_METAL_DOCUMENT_VERSION:needsExactDraftVersion(settings)?EXACT_DRAFT_DOCUMENT_VERSION:isEdgeReferences(settings.edges)?EXACT_EDGE_REFERENCE_DOCUMENT_VERSION:41;
+const exactFeatureVersion=(settings:ExactFeatureSettings)=>needsEdgeGroupVersion(settings)?EDGE_GROUP_DOCUMENT_VERSION:needsCornerReliefVersion(settings)?CORNER_RELIEF_DOCUMENT_VERSION:needsPartialFlangeVersion(settings)?PARTIAL_FLANGE_DOCUMENT_VERSION:needsHemVersion(settings)?HEM_DOCUMENT_VERSION:needsSurfaceVersion(settings)?SURFACE_DOCUMENT_VERSION:needsFaceSketchVersion(settings)?FACE_SKETCH_DOCUMENT_VERSION:needsSheetMetalVersion(settings)?SHEET_METAL_DOCUMENT_VERSION:needsExactDraftVersion(settings)?EXACT_DRAFT_DOCUMENT_VERSION:isEdgeReferences(settings.edges)?EXACT_EDGE_REFERENCE_DOCUMENT_VERSION:41;
 function appendBodyOperation(doc:CadDocument,id:string,operation:MirrorFeature|PatternFeature|ExactFeature){
   const {kind,source}=operation,body=doc.nodes[source],index=doc.roots.indexOf(source),guard=operationGuard(kind);
   if(index<0||!body||body.reference)throw new Error(guard.selection);
@@ -1160,7 +1161,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     setExactFeatureDisplays(displays:readonly {id:string;display:ExactFeatureDisplay;edges?:ExactEdgeReferences}[]){
       if(!displays.length)return;
       commit('Recompute exact features',d=>{
-        for(const {id,edges} of displays)if(edges){const node=d.nodes[id];if(node?.kind!=='exact-feature')throw new Error(t('Select an exact feature'));d.nodes[id]={...node,edges:checkEdgeReferences(edges)} as SolidNode;}
+        for(const {id,edges} of displays)if(edges){const node=d.nodes[id];if(node?.kind!=='exact-feature')throw new Error(t('Select an exact feature'));d.nodes[id]={...node,edges:checkEdgeReferences(edges,true)} as SolidNode;}
         for(const {id,display} of displays)attachExactDisplay(d,id,display);
       });
     },

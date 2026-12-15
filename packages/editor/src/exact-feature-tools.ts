@@ -8,7 +8,7 @@ import type {CadDocument,CadSession,ExactCommandHost,ExactEdgeReference,ExactFac
 import {edgesOfFace,inWorld,outermostFace} from './body-parts.js';
 import {edgeLabel,faceLabel} from './part-labels.js';
 import type {BodyParts} from './body-parts.js';
-import {edgeGroups} from './edge-groups.js';
+import {edgeGroups,keptGroup,ruleOf,sameEdges} from './edge-groups.js';
 import type {EdgeGroup} from './edge-groups.js';
 import {describeChoice} from './part-selection.js';
 import type {PartChoice} from './part-selection.js';
@@ -90,12 +90,17 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
   else if(given&&isEdgeReferences(given)){
    const index=new Map(usable.map(i=>[formatEdgeReference(parts.edges[i].reference!),i]));
    for(const reference of edit?.references??given.references){const i=index.get(formatEdgeReference(reference));if(i===undefined)gone++;else chosen.edges.push(i);}
-  }else if(given){const face=selectedFaceIndex(parts,given);if(face>=0)chosen=byFace(face,given);else gone=1;}
+  }
+  else if(given){const face=selectedFaceIndex(parts,given);if(face>=0)chosen=byFace(face,given);else gone=1;}
   else if(choice?.edges.length)chosen={edges:[...choice.edges]};
   else if(choice?.faces.length){
    const selector=choice.faces.length===1?outermostFace(parts,choice.faces[0]):undefined;
    chosen=selector?byFace(choice.faces[0],selector):{edges:[...new Set(choice.faces.flatMap(face=>edgesOfFace(parts,face)))]};
   }
+  // The rule the edges were chosen by (P15 part two), kept while the edges are exactly its edges. `was`: how many it held.
+  let rule:EdgeGroup|undefined=given&&isEdgeReferences(given)&&given.group?keptGroup(parts,given.group):undefined;
+  const was=given&&isEdgeReferences(given)?given.group?.count:undefined;
+  const ruled=()=>rule&&sameEdges(chosen.edges,rule)?rule:undefined;
   // A bevel's second leg: the other width, or the angle it makes with the faces the first is measured on.
   let leg:'same'|'width'|'angle'=node?.distance2!==undefined?'width':node?.angle!==undefined?'angle':'same',second:FeatureScalar=node?.distance2??node?.angle??1,swapped=false;
   let measured:number[]|undefined=node?.measuredOn?.map(choice=>selectedFaceIndex(parts,choice)).filter(face=>face>=0);
@@ -133,7 +138,12 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
    chosen:()=>({edges:chosen.edges,faces:[]}),
    state:()=>JSON.stringify([chosen.rule??chosen.edges,leg,leg==='same'?0:[second,measuredFaces()]]),
    ...(settings?{more:settings}:{}),connect(next){changed=next;},
-   summary:()=>chosen.rule==='all'?t('All edges'):chosen.label??describeChoice({parts,edges:chosen.edges,faces:[]}),
+   summary:()=>{
+    if(chosen.rule==='all')return t('All edges');
+    const kept=ruled();if(!kept)return chosen.label??describeChoice({parts,edges:chosen.edges,faces:[]});
+    const what=kept.kind==='line'?t`Along the line · ${kept.edges.length}`:kept.kind==='size'?t`Same size · ${kept.edges.length}`:t`Around ${faceLabel(doc,parts,kept.face!)} · ${kept.edges.length}`;
+    return was!==undefined&&was!==kept.edges.length?t`${what}: ${was} were chosen, now ${kept.edges.length}. Apply takes all ${kept.edges.length}.`:t`${what}, kept as a rule`;
+   },
    missing:()=>chosen.edges.length?undefined:gone?t('The edges of this feature no longer exist. Tap the edges again.'):kind==='fillet'?t('Tap the edges to round.'):t('Tap the edges to bevel.'),
    tap({edge}){
     if(edge===undefined||!parts.edges[edge]?.reference)return t('This edge cannot be chosen: it belongs to a rounding.');
@@ -152,7 +162,7 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
     return groupsOf(start).filter(group=>group.edges.some(i=>!have.has(i))).map(group=>({edges:group.edges,
      label:group.kind==='line'?t`Along the line · ${group.edges.length}`:group.kind==='size'?t`Same size · ${group.edges.length}`:t`Around ${faceLabel(doc,parts,group.face!)} · ${group.edges.length}`,
      hint:group.kind==='line'?t('Every edge this one runs on into without a corner'):group.kind==='size'?t('Every edge of the same kind and length'):t('All edges of this face'),
-     run(){chosen={edges:[...new Set([...chosen.edges,...group.edges])]};last=start;}}));
+     run(){chosen={edges:[...new Set([...chosen.edges,...group.edges])]};last=start;rule=group;}}));
    },
    ...(node?{}:{single:(index,target,host,size,signal)=>alone(parts.body,{operation:kind,size,edges:{references:[parts.edges[index].reference!]}},target,host,signal)}),
    drop(indexes){chosen={edges:chosen.edges.filter(i=>!indexes.includes(i)&&parts.edges[i].reference)};gone=0;touched=undefined;last=chosen.edges[chosen.edges.length-1];},
@@ -164,7 +174,7 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
     if(!previews.has(key)){previews.clear();previews.set(key,mergePreviews(chosen.edges.flatMap(i=>{const edge=frames(i),strip=edge&&edgeTreatmentPreview(edge,kind==='fillet'?'round':'bevel',value,parts.edges[i].reference?legs(value,i):undefined);return strip?[strip]:[];})));}
     return previews.get(key);
    },
-   ...run(size=>({operation:kind,size,edges:chosen.rule??{references:[...chosen.edges].sort((a,b)=>a-b).map(i=>parts.edges[i].reference!)},
+   ...run(size=>({operation:kind,size,edges:chosen.rule??(()=>{const kept=ruled(),references=[...chosen.edges].sort((a,b)=>a-b).map(i=>parts.edges[i].reference!);return kept?{references,group:ruleOf(parts,kept)}:{references};})(),
     distance2:leg==='width'?second:undefined,angle:leg==='angle'?second:undefined,measuredOn:leg==='same'?undefined:measuredFaces().map(face=>faceChoiceOf(parts,face))})),
   };
  }

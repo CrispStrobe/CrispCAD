@@ -91,9 +91,10 @@ commands use the same placement default.
 | `measure exact` | optional bodies, as for `export step` | |
 | `edges` | bodies (default: the selection); lists their exact B-rep edges, numbered for `fillet … edges` | |
 | `faces` | bodies (default: every top-level body); `--kind plane\|cylinder\|…`; `--near X,Y,Z`; lists their exact faces with stable names (`node:f2`, as `mate`, `datum` and `tolerance` take them), numbered as `mate` numbers them; `--near` sorts nearest first with the distance measured on the kernel's face mesh. Read-only; MCP `cad_faces` | |
-| `fillet` | radius; optional bodies (default: the selection); `--face <normal>`, or one body and `edges <number\|reference> …` | |
-| `chamfer` | distance; optional bodies; `--face <normal>`, or one body and `edges <number\|reference> …` | |
+| `fillet` | radius; optional bodies (default: the selection); `--face <normal>`, or one body and `edges <number\|reference> …`, or one body and a group kept as a rule: `group line\|size <number\|reference>` (along the line, or of the same size, from that edge) or `group around <face>` | |
+| `chamfer` | distance; optional bodies; `--face <normal>`, or one body and `edges <number\|reference> …`, or one body and `group line\|size <number\|reference>` or `group around <face>` | |
 | `shell` | wall thickness; optional bodies; one or more `--open <normal>` | |
+| `edge-group` | a fillet or chamfer that keeps a rule for its edges (default: the selection); alone it says what the rule finds now; `take` chooses every edge the rule finds now and keeps the rule, `keep` keeps the edges chosen and drops the rule (one Undo step each) | |
 | `remove-feature` | the exact feature by name or ID (default: the selection), also one that others are built on; the body under it takes its place in one Undo step | |
 | `recompute exact` | optional bodies (default: all) | |
 | `require` | `require [list|check]`; `require size x|y|z max|min <mm> [body]`, `require volume|mass max|min <value> [body]`, `require clearance <body> <body> [sideways|along x|y|z] max|min <mm>` (sideways: how far the first body moves before it hits the second), `require hole <body> face <name>|at X,Y,Z max|min <mm>`, `require param <name> max|min <value>`, each with `--note "text"`; `require set <number> max|min <value>`, `require remove <number>`. Requirements kept in the model (version 64): each result names what it was measured on (mesh, exact body, model); edits are one Undo step |

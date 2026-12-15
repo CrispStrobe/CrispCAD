@@ -168,7 +168,11 @@ ring/row/column*, *Mirror*; *Add to model* keeps an exact body. Shown to the own
   gap until it is about 1 %, for at most nine tries or 20 s, and offers only a value the kernel has built.
 - **Changing the model** by any other way (undo, terminal, an agent) ends the tool without a change.
 - **Edges that belong together.** Beside the last tapped edge the panel offers *Along the line*, *Around* each of its two faces and *Same size*,
-  with the number of edges. Pointing at an offer shows them. They are chosen one by one; no rule is stored.
+  with the number of edges. Pointing at an offer shows them. Since P15 part two (2026-12-15, document version 72) the group is kept as a
+  rule when the edges chosen are exactly its edges ("Around Top · 4, kept as a rule"); a tap that adds or takes off an edge makes them
+  single edges again. A rule is applied again at every rebuild. When a later change gives it another number of edges, nothing is rebuilt
+  and a question stands beside the model ("4 edges around Block top were chosen, now there are 5"): *Take all 5* or *Keep the 4 chosen*
+  (command `edge-group … take|keep`). Opened again, the tool shows the edges the rule finds now and says how many were chosen.
 - **When no value fits,** the base tries each chosen edge or face alone (up to 16). It then names the one that stands in the way and
   offers to leave it out, or says that each works alone but not together, or that it is not a matter of size, with *Choose others*.
   The kernel's own words are under *Why*. While a smaller value would help, all chosen edges are red together.

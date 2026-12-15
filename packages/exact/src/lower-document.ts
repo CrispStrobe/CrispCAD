@@ -6,7 +6,7 @@
 //
 // Nothing falls back to a mesh: an imported mesh or any construction without an exact lowering is
 // an ExactKernelError naming the body and the feature.
-import {t,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
+import {t,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,resolveEdgeGroup,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,ExactEdgeGroupError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
 import type {CadDocument,CodeShape,EvaluatedExactFeature,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactNeutralPlane,PlanarSketch,SketchLoop,SketchPoint,SolidNode,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactProfile,ExactSolid,NeutralPlane,PathSegment} from '@crispcad/exact-kernel';
@@ -37,6 +37,8 @@ export interface ExactDiagnostic {
  feature:string;
  /** `stale-edge-reference` when chosen edges no longer resolve (exact-edge-references.ts). */
  reason?:string;
+ /** `edge-group-changed`: how many edges were chosen by the feature's rule and how many it finds now. */
+ counts?:{chosen:number;found:number};
  message:string;
 }
 export class ExactLoweringError extends ExactKernelError {
@@ -146,6 +148,9 @@ type ExactFeatureNode=Extract<SolidNode,{kind:'exact-feature'}>;
  * mesh are the ones meant, if they give that result. Otherwise the reference is reported.
  */
 export function featureEdges(k:ExactKernel,doc:CadDocument,node:ExactFeatureNode,source:ExactSolid,references:readonly ExactEdgeReference[],notes:FaceNotes):number[]{
+ // A rule for the edges (version 72): the edges it finds now, while they are as many as were chosen (edge-group-rule.ts).
+ const group=isEdgeReferences(node.edges)?node.edges.group:undefined;
+ if(group)return resolveEdgeGroup(k.topology(source),group,doc,node);
  if(!references.some(reference=>isOldEdgeReference(doc,reference)))return resolveFeatureEdges(k,doc,source,references);
  let sure=true;
  const now=references.map(reference=>({...reference,faces:reference.faces.map(face=>{
@@ -383,7 +388,7 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
   if(error instanceof ExactLoweringError)throw error;
   const code=error instanceof ExactKernelError?error.code:'invalid-input';
   if(error instanceof ExactEdgeReferenceError)
-   throw new ExactLoweringError({code:'invalid-input',bodyId,nodeId:id,feature:node.kind,reason:error.code,message:`${node.name}: ${error.message}`},{cause:error});
+   throw new ExactLoweringError({code:'invalid-input',bodyId,nodeId:id,feature:node.kind,reason:error.code,...(error instanceof ExactEdgeGroupError?{counts:{chosen:error.count,found:error.found}}:{}),message:`${node.name}: ${error.message}`},{cause:error});
   let message=error instanceof Error?error.message:String(error);
   // The kernel's own guard on shell/offset steps (`guardSeconds`: 20 s by default; the editor's
   // exact worker derives it from the request budget): its message ends in a developer hint

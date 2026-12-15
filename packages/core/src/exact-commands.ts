@@ -18,6 +18,8 @@ import {exactFeatureKey,staleExactFeatures} from './exact-feature.js';
 import type {ExactFaceChoice,ExactFaceSelector,ExactFeatureDisplay,ExactFeatureOperation,ExactFeatureSettings} from './exact-feature.js';
 import {checkEdgeReferences,formatEdgeReference,parseEdgeReference,isEdgeReferences,isExactFaceName,isOldEdgeReference,FACE_PROVENANCE_DOCUMENT_VERSION} from './exact-edge-references.js';
 import type {ExactEdgeReference,ExactEdgeReferences} from './exact-edge-references.js';
+import {chooseEdgeGroup} from './edge-group-rule.js';
+import type {GroupChoice} from './edge-group-rule.js';
 import type {FeatureScalar,PlanarSketch} from './features.js';
 import type {PartPhysics} from './physics.js';
 import type {KernelIdentity} from './session-commands.js';
@@ -269,6 +271,8 @@ export interface ParsedExactFeatureCommand {
  /** Edges given by number (from `edges`) or reference, still to be resolved on the body's current
   * B-rep: then `settings.edges` is a placeholder and `invocation` is completed by the run. */
  readonly pendingEdges?:readonly (number|ExactEdgeReference)[];
+ /** A group of edges (`group line|size <edge>`, `group around <face>`), found on the body's current B-rep and kept as a rule (version 72). */
+ readonly pendingGroup?:GroupChoice;
 }
 
 /** Top-level bodies by ID or exact name, `all` (every non-reference body), or the selection. */
@@ -302,7 +306,7 @@ function featureTargets(session:CadSession,tokens:readonly {value:string;quoted:
 export function parseExactFeatureCommand(session:CadSession,name:string,tail:string):ParsedExactFeatureCommand{
  const operation=name as CommandOperation;
  if(!EXACT_FEATURE_COMMANDS.includes(name))throw new Error(t('Unknown editor command'));
- const usage=operation==='shell'?t('Usage: shell <thickness> [all|"name"|id ...] --open <normal> [--open <normal> ...] [--outward], or shell <thickness> ... --closed.'):operation==='draft'?t('Usage: draft <angle> [all|"name"|id ...] --face <normal> [--face <normal> ...] [--keep <normal>].'):operation==='fillet'?t('Usage: fillet <radius> [all|"name"|id ...] [--face <normal>], or fillet <radius> "name" edges <number|reference> ....'):t('Usage: chamfer <distance> [all|"name"|id ...] [--face <normal>] [--distance2 <mm>|--angle <degrees> --on <normal>], or chamfer <distance> "name" edges <number|reference> ....');
+ const usage=operation==='shell'?t('Usage: shell <thickness> [all|"name"|id ...] --open <normal> [--open <normal> ...] [--outward], or shell <thickness> ... --closed.'):operation==='draft'?t('Usage: draft <angle> [all|"name"|id ...] --face <normal> [--face <normal> ...] [--keep <normal>].'):operation==='fillet'?t('Usage: fillet <radius> [all|"name"|id ...] [--face <normal>], or fillet <radius> "name" edges <number|reference> ..., or fillet <radius> "name" group line|size <number|reference>, or fillet <radius> "name" group around <face>.'):t('Usage: chamfer <distance> [all|"name"|id ...] [--face <normal>] [--distance2 <mm>|--angle <degrees> --on <normal>], or chamfer <distance> "name" edges <number|reference> ..., or chamfer <distance> "name" group line|size <number|reference>, or chamfer <distance> "name" group around <face>.');
  const tokens=commandTokens(tail);
  if(!tokens.length||tokens[0].quoted)throw new Error(usage);
  const size=commandNumber(tokens[0].value);
@@ -310,13 +314,24 @@ export function parseExactFeatureCommand(session:CadSession,name:string,tail:str
  else if(size<.01||size>10000)throw new Error(operation==='shell'?t('Wall thickness must be between 0.01 and 10000 mm'):t('Fillet and chamfer sizes must be between 0.01 and 10000 mm'));
  const targets:{value:string;quoted:boolean}[]=[],edges:(number|ExactEdgeReference)[]=[];
  const options:ExactOptions={faces:[],opens:[],on:[]};
- let edgeList=false;
+ let edgeList=false,group:GroupChoice|undefined;
  for(let i=1;i<tokens.length;i++){
   const token=tokens[i],flag=!token.quoted?token.value.toLowerCase():'';
   if(edgeList&&!flag.startsWith('--')){
    if(/^\d+$/.test(token.value)){const n=Number(token.value);if(n<1)throw new Error(t`Edge numbers start at 1: ${token.value}`);edges.push(n);}
    else edges.push(parseEdgeReference(token.value));
-  }else if(flag==='edges'&&(operation==='fillet'||operation==='chamfer')){edgeList=true;}
+  }else if(flag==='edges'&&(operation==='fillet'||operation==='chamfer')&&!group){edgeList=true;}
+  else if(flag==='group'&&(operation==='fillet'||operation==='chamfer')&&!edgeList&&!group){
+   // A group of edges kept as a rule: along the line or of the same size from an edge, or around a face.
+   const kind=tokens[i+1]?.quoted?'':tokens[i+1]?.value.toLowerCase(),target=tokens[i+2];
+   if(!target||!['line','size','around'].includes(kind??''))throw new Error(usage);
+   i+=2;
+   if(kind==='around'){if(!isExactFaceName(target.value))throw new Error(t`Not a face name: ${target.value}. The faces command lists the faces with their names.`);group={kind:'face',face:target.value};}
+   else{
+    if(/^\d+$/.test(target.value)&&Number(target.value)<1)throw new Error(t`Edge numbers start at 1: ${target.value}`);
+    group={kind:kind as 'line'|'size',edge:/^\d+$/.test(target.value)?Number(target.value):parseEdgeReference(target.value)};
+   }
+  }
   else if(flag.startsWith('--')){
    const option=EXACT_OPTIONS[operation][flag];
    if(!option)throw new Error(usage);
@@ -332,6 +347,12 @@ export function parseExactFeatureCommand(session:CadSession,name:string,tail:str
  const leg=options.distance2!==undefined||options.angle!==undefined;
  if(leg!==!!options.on.length||options.distance2!==undefined&&options.angle!==undefined)throw new Error(usage);
  const bodies=featureTargets(session,targets);
+ if(group){
+  if(faces.length)throw new Error(t('Choose edges or a face, not both.'));
+  if(bodies.length!==1)throw new Error(t('Choose the edges of one body at a time.'));
+  const what=group.kind==='face'?`around ${group.face}`:`${group.kind} ${typeof group.edge==='number'?group.edge:formatEdgeReference(group.edge)}`;
+  return {operation,settings:{operation,size,edges:'all',...chamferLeg(options)},bodies,invocation:`${name} ${formatNumber(size)} ${quote(bodies[0])}${legText(options)} group ${what}`,pendingGroup:group};
+ }
  if(edgeList){
   if(!edges.length)throw new Error(usage);
   if(faces.length)throw new Error(t('Choose edges or a face, not both.'));
@@ -381,7 +402,7 @@ const sheetLine=(feature:ExactFeatureDisplayReport)=>[t`${feature.name} (${featu
  * `withKernel`, so the recorded command carries the kernel identity.
  */
 export async function runExactFeatureCommand(session:CadSession,host:ExactCommandHost,given:ParsedExactFeatureCommand,options:{signal?:AbortSignal;record?:CommitWrapper}={}):Promise<ExactEditOutput>{
- const parsed=given.pendingEdges?await resolveEdgeNumbers(session,host,given,options.signal):given;
+ const parsed=given.pendingGroup?await resolveEdgeGroupChoice(session,host,given,options.signal):given.pendingEdges?await resolveEdgeNumbers(session,host,given,options.signal):given;
  const revision=session.state.revision,entries=parsed.bodies.map(source=>({source,settings:parsed.settings,id:newId()}));
  const trial=createCadSession(session.state.document);
  let candidate:CadDocument;
@@ -441,6 +462,17 @@ async function resolveEdgeNumbers(session:CadSession,host:ExactCommandHost,parse
  });
  const checked=checkEdgeReferences({references}).references;
  return {operation:parsed.operation,settings:{...parsed.settings,edges:{references:checked}},bodies:parsed.bodies,invocation:`${parsed.invocation} ${checked.map(formatEdgeReference).join(' ')}`};
+}
+
+/** A group named by a command: its edges on the body's current B-rep, with the rule. An edge number becomes its reference. */
+async function resolveEdgeGroupChoice(session:CadSession,host:ExactCommandHost,parsed:ParsedExactFeatureCommand,signal?:AbortSignal):Promise<ParsedExactFeatureCommand>{
+ const revision=session.state.revision,body=parsed.bodies[0];
+ const result=await host.run({operation:'edges',document:session.state.document,bodies:[body]},signal);
+ if(result.operation!=='edges')throw new Error(t('The exact kernel returned an unexpected result.'));
+ if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
+ const edges=chooseEdgeGroup(result.bodies[0]?.edges??[],parsed.pendingGroup!),rule=edges.group!;
+ const invocation=parsed.invocation.replace(/ group (?:line|size) \d+$/,` group ${rule.kind} ${rule.kind==='face'?rule.face:formatEdgeReference(rule.edge)}`);
+ return {operation:parsed.operation,settings:{...parsed.settings,edges},bodies:parsed.bodies,invocation};
 }
 
 /** Recompute stale exact display meshes and commit them as one Undo step inside `withKernel`. */
