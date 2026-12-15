@@ -11,7 +11,7 @@ import type {CadDocument,SolidNode} from './document.js';
 import {describeRequirement} from './requirements.js';
 
 /** Things that go along with the deleted bodies (counted), in the order they are named. */
-export const DELETION_KINDS=['rounding','bevel','hollow','tilt','sheet','flange','bend','cutout','extrusion','face-cut','surface','thickening','join','hole','mirror','pattern','split','part','mate','connector','tracer','parameter-link','explode-step'] as const;
+export const DELETION_KINDS=['rounding','bevel','hollow','tilt','sheet','flange','bend','cutout','hem','extrusion','face-cut','surface','thickening','join','hole','mirror','pattern','split','part','mate','connector','tracer','parameter-link','explode-step'] as const;
 export type DeletionKind=typeof DELETION_KINDS[number];
 export interface DeletionImpact {
  /** The top-level bodies that are deleted, by id and name. */
@@ -29,7 +29,7 @@ export interface DeletionImpact {
 }
 
 const featureKind=(node:SolidNode):DeletionKind|undefined=>{
- if(node.kind==='exact-feature')return ({fillet:'rounding',chamfer:'bevel',shell:'hollow',draft:'tilt',sheet:'sheet',flange:'flange',bend:'bend',cutout:'cutout',
+ if(node.kind==='exact-feature')return ({fillet:'rounding',chamfer:'bevel',shell:'hollow',draft:'tilt',sheet:'sheet',flange:'flange',bend:'bend',cutout:'cutout',hem:'hem',
   extrude:'extrusion',cut:'face-cut',thicken:'thickening',join:'join',split:'split'} as const satisfies Record<SolidNode&{kind:'exact-feature'} extends {operation:infer O}?O&string:never,DeletionKind>)[node.operation];
  if(node.kind==='surface')return 'surface';
  if(node.kind==='hole'||node.role==='hole')return 'hole';
@@ -55,6 +55,7 @@ function noun(kind:DeletionKind,count:number):string{
   case 'flange':return one?t('the flange'):t`${count} flanges`;
   case 'bend':return one?t('the bend'):t`${count} bends`;
   case 'cutout':return one?t('the cut-out'):t`${count} cut-outs`;
+  case 'hem':return one?t('the hem'):t`${count} hems`;
   case 'extrusion':return one?t('the extrusion'):t`${count} extrusions`;
   case 'face-cut':return one?t('the cut'):t`${count} cuts`;
   case 'surface':return one?t('the surface'):t`${count} surfaces`;

@@ -28,7 +28,12 @@ import type {ExactFaceChoice,ExactFeature} from './exact-feature.js';
 
 /** The first document version with sheet metal. */
 export const SHEET_METAL_DOCUMENT_VERSION=61;
-export const SHEET_METAL_OPERATIONS=['sheet','flange','bend','cutout'] as const;
+/** Hems and folds of 180° (P12c). */
+export const HEM_DOCUMENT_VERSION=67;
+export const SHEET_METAL_OPERATIONS=['sheet','flange','bend','cutout','hem'] as const;
+/** Single and double: folded flat onto the sheet with a gap; rolled: a round edge; teardrop: rolled past 180° with a leg back. */
+export const HEM_KINDS=['single','double','rolled','teardrop'] as const;
+export type HemKind=typeof HEM_KINDS[number];
 export type SheetMetalOperation=typeof SHEET_METAL_OPERATIONS[number];
 export const isSheetMetalOperation=(value:unknown):value is SheetMetalOperation=>(SHEET_METAL_OPERATIONS as readonly unknown[]).includes(value);
 /** The position of the neutral fibre, 0 (inside) to 1 (outside), or the value DIN 6935 gives for radius and thickness. */
@@ -63,8 +68,13 @@ export interface SheetMetalSettings {
  at?:[FeatureScalar,FeatureScalar];
  height?:FeatureScalar;
  loops?:CutoutLoop[];
+ /** Hem (version 67): its kind. Its `size` is the length (single, double: outside, from the folded edge) or the inside radius
+  * (rolled, teardrop); `angle` how far a rolled or teardrop hem turns. */
+ hem?:HemKind;
+ /** Hem: the gap between the layers (single, double), or between the end of a teardrop and the sheet. */
+ gap?:FeatureScalar;
 }
-export const SHEET_METAL_SETTING_KEYS=['bendPosition','radius','kFactor','on','line','moves','at','height','loops'] as const;
+export const SHEET_METAL_SETTING_KEYS=['bendPosition','radius','kFactor','on','line','moves','at','height','loops','hem','gap'] as const;
 
 export interface EvaluatedSheetMetal {
  readonly operation:SheetMetalOperation;readonly size:number;
@@ -74,12 +84,16 @@ export interface EvaluatedSheetMetal {
  readonly line?:readonly [number,number,number,number];readonly moves?:'left'|'right';
  readonly at?:readonly [number,number];readonly height?:number;
  readonly loops?:readonly ({kind:'circle';center:[number,number];radius:number}|{kind:'outline';points:[number,number][];bulges?:number[]})[];
+ readonly hem?:HemKind;readonly gap?:number;
 }
 /** The settings each operation takes besides `operation` and `size`. */
-const TAKES:Readonly<Record<SheetMetalOperation,readonly string[]>>={sheet:['kFactor'],flange:['edges','angle','bendPosition','radius','kFactor'],bend:['on','line','moves','radius','kFactor'],cutout:['on','at','angle','height','loops']};
+const TAKES:Readonly<Record<SheetMetalOperation,readonly string[]>>={sheet:['kFactor'],flange:['edges','angle','bendPosition','radius','kFactor'],bend:['on','line','moves','radius','kFactor'],cutout:['on','at','angle','height','loops'],hem:['edges','hem','gap','angle','kFactor']};
 const OTHERS=['edges','openFaces','direction','corners','distance2','angle','measuredOn','faces','neutral',...SHEET_METAL_SETTING_KEYS] as const;
 /** Whether settings hold what only document version 61 can. */
 export const needsSheetMetalVersion=(feature:object&{operation?:unknown}):boolean=>isSheetMetalOperation(feature.operation)||SHEET_METAL_SETTING_KEYS.some(key=>(feature as Record<string,unknown>)[key]!==undefined);
+/** Whether settings hold what only document version 67 can: a hem, or a fold of more than 179° given as a number. */
+export const needsHemVersion=(feature:object&{operation?:unknown;size?:unknown}):boolean=>feature.operation==='hem'||(['hem','gap'] as const).some(key=>(feature as Record<string,unknown>)[key]!==undefined)
+ ||feature.operation==='bend'&&typeof feature.size==='number'&&feature.size>179;
 
 const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=1e6;
 const scalar=(v:unknown):v is FeatureScalar=>finite(v)||typeof v==='string'&&!!v.trim()&&v.length<=1024;
@@ -136,12 +150,31 @@ export function evaluateSheetMetal(node:ExactFeature,doc:Pick<CadDocument,'param
   return {operation,size,edges,angle,bendPosition:node.bendPosition,...bending()};
  }
  if(operation==='bend'){
-  // The kernel folds some plates flat onto themselves (180°) into solids its own check refuses.
-  if(!(size>=1&&size<=179))throw new Error(t('A sheet is folded by 1 to 179 degrees. To fold it the other way, choose the other side of the sheet.'));
+  // 180° folds it flat onto itself, the gap between the layers twice the inside radius (version 67).
+  if(!(size>=1&&size<=180))throw new Error(t('A sheet is folded by 1 to 180 degrees. To fold it the other way, choose the other side of the sheet.'));
   const line=numbersOf(node.line,4,doc,()=>t('Give the bend line as two points on the sheet.')) as [number,number,number,number];
   if(Math.hypot(line[2]-line[0],line[3]-line[1])<.01)throw new Error(t('The two points of a bend line must be at least 0.01 mm apart.'));
   if(node.moves!==undefined&&node.moves!=='left'&&node.moves!=='right')throw new Error(t('Choose the side of the bend line that moves: left or right.'));
   return {operation,size,line,moves:node.moves??'right',...on,...bending()};
+ }
+ if(operation==='hem'){
+  if(!isEdgeReferences(node.edges))throw new Error(t('Choose the edges a hem goes on.'));
+  const edges=checkEdgeReferences(node.edges);
+  if(edges.references.length>MAX_FLANGE_EDGES)throw new Error(t`Choose at most ${MAX_FLANGE_EDGES} edges for one hem feature.`);
+  const hem=node.hem;if(!HEM_KINDS.includes(hem as HemKind))throw new Error(t('Choose the kind of hem: single, double, rolled or teardrop.'));
+  const kFactor=node.kFactor===undefined?undefined:node.kFactor==='din6935'?'din6935' as const:featureValue(node.kFactor,doc);
+  if(typeof kFactor==='number'&&!(kFactor>=0&&kFactor<=1))throw new Error(t('The K-factor must be between 0 (inside) and 1 (outside).'));
+  const folded=hem==='single'||hem==='double',gap=node.gap===undefined?undefined:featureValue(node.gap,doc);
+  if(folded&&gap===undefined)throw new Error(t('A single or double hem needs the gap between its layers.'));
+  if(gap!==undefined&&!(gap>=2*MIN_BEND_RADIUS&&gap<=1000)&&folded)throw new Error(t`The gap of a hem must be at least ${2*MIN_BEND_RADIUS} mm: the fold's inside radius is half of it.`);
+  if(gap!==undefined&&!(gap>=0&&gap<=1000))throw new Error(t('The gap of a hem must be between 0 and 1000 mm.'));
+  if(!(size>0&&size<=1e5))throw new Error(folded?t('A hem must be longer than 0 mm.'):t('A rolled or teardrop hem needs an inside radius above 0 mm.'));
+  if(!folded&&size<MIN_BEND_RADIUS)throw new Error(t`The inside radius of a bend must be at least ${MIN_BEND_RADIUS} mm.`);
+  if(folded&&node.angle!==undefined)throw new Error(t('A single or double hem is folded by 180°; only a rolled or teardrop hem takes an angle.'));
+  const angle=node.angle===undefined?hem==='teardrop'?250:180:featureValue(node.angle,doc,'deg');
+  if(hem==='rolled'&&!(angle>=90&&angle<360))throw new Error(t('A rolled hem turns by 90 to 359 degrees.'));
+  if(hem==='teardrop'&&!(angle>180&&angle<360))throw new Error(t('A teardrop hem turns by more than 180 and less than 360 degrees.'));
+  return {operation,size,edges,hem:hem as HemKind,angle,...(gap!==undefined?{gap}:{}),...(kFactor!==undefined?{kFactor}:{})};
  }
  const at=node.at===undefined?[0,0] as const:numbersOf(node.at,2,doc,()=>t('Give the place of a cut-out as X and Y on the sheet.')) as [number,number];
  const angle=node.angle===undefined?0:featureValue(node.angle,doc,'deg'),positive=(value:number)=>{if(!(value>=.01&&value<=1e5))throw new Error(t('The size of a cut-out must be between 0.01 and 100000 mm.'));return value;};
@@ -156,7 +189,7 @@ export function evaluateSheetMetal(node:ExactFeature,doc:Pick<CadDocument,'param
 /** Every formula of the sheet-metal settings, and the settings with each rewritten. */
 export function mapSheetMetalScalars<T extends SheetMetalSettings>(node:T,map:(value:FeatureScalar)=>FeatureScalar):T{
  const out={...node};
- for(const key of ['radius','height'] as const)if(node[key]!==undefined)out[key]=map(node[key]!);
+ for(const key of ['radius','height','gap'] as const)if(node[key]!==undefined)out[key]=map(node[key]!);
  if(node.kFactor!==undefined&&node.kFactor!=='din6935')out.kFactor=map(node.kFactor);
  if(node.line)out.line=node.line.map(map) as typeof node.line;
  if(node.at)out.at=node.at.map(map) as typeof node.at;

@@ -19,8 +19,8 @@ import type {ExactEdgeReference} from './exact-edge-references.js';
 import {commitSheetPlate,editExactFeatureWithKernel,kernelLabel,parseFaceNormal,resolveExactTargets,runExactFeatureCommand,timingLine} from './exact-commands.js';
 import type {CommitWrapper,ExactCommandFile,ExactCommandHost,ExactKernelReport,ParsedExactFeatureCommand} from './exact-commands.js';
 import {attributedExport,attributionLines} from './attributed-export.js';
-import {DEFAULT_K_FACTOR,isSheetMetalOperation} from './sheet-metal.js';
-import type {BendPosition,BendReport,CutoutLoop,FlatPatternReport,FlatPatternRequest,SheetKFactor} from './sheet-metal.js';
+import {DEFAULT_K_FACTOR,HEM_KINDS,isSheetMetalOperation} from './sheet-metal.js';
+import type {BendPosition,BendReport,CutoutLoop,FlatPatternReport,FlatPatternRequest,HemKind,SheetKFactor} from './sheet-metal.js';
 import type {CadSession} from './session.js';
 
 export const DXF_MIME='image/vnd.dxf';
@@ -28,10 +28,11 @@ const usage={
  plate:()=>t('Usage: sheetmetal plate <width>x<depth>x<thickness>, sheetmetal plate <thickness> --sketch "name"|id, or sheetmetal plate "body"|id for a flat plate that is there; then [--radius <mm>] [--k <0…1>|din6935].'),
  flange:()=>t('Usage: sheetmetal flange <length> ["body"|id] [--angle <degrees>] [--position inward|edge] [--radius <mm>] [--k <0…1>|din6935] edges <number|reference> … (numbers as the edges command lists them). The outside size stays (inward), or the bend starts at the edge and the part grows (edge). The length is measured outside, from where the outside planes meet.'),
  bend:()=>t('Usage: sheetmetal bend <angle> ["body"|id] --line X1,Y1,X2,Y2 [--on <face>] [--moves left|right] [--radius <mm>] [--k <0…1>|din6935].'),
+ hem:()=>t('Usage: sheetmetal hem single|double <length> --gap <mm>, or sheetmetal hem rolled|teardrop <inside radius> [--angle <degrees>] [--gap <mm>] (teardrop: the gap between its end and the sheet); then ["body"|id] [--k <0…1>|din6935] edges <number|reference> …. A hem keeps the outside size: the sheet is cut back by as far as its fold reaches out.'),
  cut:()=>t('Usage: sheetmetal cut ["body"|id] --circle <diameter>|--rect <width>x<height>|--sketch "name"|id [--at X,Y] [--turn <degrees>] [--on <face>].'),
- edit:()=>t('Usage: sheetmetal edit <feature name|id> [--thickness <mm>] [--length <mm>] [--angle <degrees>] [--position inward|edge] [--radius <mm>] [--k <0…1>|din6935] [--line X1,Y1,X2,Y2] [--moves left|right] [--at X,Y] [--size <mm>] [--height <mm>] [--turn <degrees>].'),
+ edit:()=>t('Usage: sheetmetal edit <feature name|id> [--thickness <mm>] [--length <mm>] [--angle <degrees>] [--position inward|edge] [--radius <mm>] [--k <0…1>|din6935] [--line X1,Y1,X2,Y2] [--moves left|right] [--at X,Y] [--size <mm>] [--height <mm>] [--turn <degrees>] [--kind single|double|rolled|teardrop] [--gap <mm>].'),
  flat:()=>t('Usage: sheetmetal flat ["body"|id] [--dxf [--bend-lines] [--non-commercial]] [--k <0…1>|din6935].'),
- all:()=>t('Usage: sheetmetal plate|flange|bend|cut|edit|list|flat …. Type help sheetmetal.'),
+ all:()=>t('Usage: sheetmetal plate|flange|hem|bend|cut|edit|list|flat …. Type help sheetmetal.'),
 };
 export type SheetCommand=
  |{readonly kind:'feature';readonly parsed:ParsedExactFeatureCommand}
@@ -110,6 +111,17 @@ export function parseSheetCommand(session:CadSession,tail:string):SheetCommand{
    if(chosen.every(edge=>typeof edge!=='number')){const references=checkEdgeReferences({references:chosen}).references;return feature({...settings,edges:{references}},target,` ${references.map(formatEdgeReference).join(' ')}`,main);}
    return feature({...settings,edges:'all'},target,'',main,chosen);
   }
+  case 'hem':{
+   const [kindWord,given,...others]=rest,kind=kindWord?.value.toLowerCase();if(!given||!HEM_KINDS.includes(kind as HemKind))throw new Error(usage.hem());
+   const {words,values,edges}=readOptions(others,['edges','--gap','--angle','--k'],[],usage.hem);
+   if(!edges?.length)throw new Error(usage.hem());
+   const target=body(words,usage.hem),chosen=edges.map(edge=>{if(!/^\d+$/.test(edge))return parseEdgeReference(edge);if(Number(edge)<1)throw new Error(t`Edge numbers start at 1: ${edge}`);return Number(edge);});
+   const gap=values.has('--gap')?scalar(values.get('--gap')!):undefined,angle=values.has('--angle')?scalar(values.get('--angle')!,'deg'):undefined,k=values.has('--k')?kFactor(values.get('--k')!):undefined;
+   const settings:ExactFeatureSettings={operation:'hem',hem:kind as HemKind,size:scalar(given.value),...(gap!==undefined?{gap}:{}),...(angle!==undefined?{angle}:{}),...(k!==undefined?{kFactor:k}:{})};
+   const main=`hem ${kind} ${quote(written(settings.size))} ${quote(target)}${gap!==undefined?` --gap ${quote(written(gap))}`:''}${angle!==undefined?` --angle ${quote(written(angle))}`:''}${k!==undefined?` --k ${quote(written(k))}`:''} edges`;
+   if(chosen.every(edge=>typeof edge!=='number')){const references=checkEdgeReferences({references:chosen}).references;return feature({...settings,edges:{references}},target,` ${references.map(formatEdgeReference).join(' ')}`,main);}
+   return feature({...settings,edges:'all'},target,'',main,chosen);
+  }
   case 'bend':{
    const [angle,...others]=rest;if(!angle)throw new Error(usage.bend());
    const {words,values}=readOptions(others,['--line','--on','--moves','--radius','--k'],[],usage.bend);
@@ -129,15 +141,15 @@ export function parseSheetCommand(session:CadSession,tail:string):SheetCommand{
    return feature({operation:'cutout',...shape,at,...(angle!==undefined?{angle}:{}),...(on?{on}:{})},target,` ${shapes[0]} ${quote(text)} --at ${quote(at.map(written).join(','))}${angle!==undefined?` --turn ${quote(written(angle))}`:''}${on?` --on ${quote(values.get('--on')!)}`:''}`,`cut ${quote(target)}`);
   }
   case 'edit':{
-   const {words,values}=readOptions(rest,['--thickness','--length','--angle','--position','--radius','--k','--line','--moves','--at','--size','--height','--turn','--on'],[],usage.edit);
+   const {words,values}=readOptions(rest,['--thickness','--length','--angle','--position','--radius','--k','--line','--moves','--at','--size','--height','--turn','--on','--kind','--gap'],[],usage.edit);
    if(words.length!==1||!values.size)throw new Error(usage.edit());
    const id=sheetFeature(doc,words[0].value),node=doc.nodes[id] as ExactFeature&SolidNode,settings=Object.fromEntries(EXACT_FEATURE_SETTING_KEYS.filter(key=>node[key]!==undefined).map(key=>[key,node[key]])) as unknown as ExactFeatureSettings;
    const wrong=(option:string)=>new Error(t`${node.name} has no ${option}.`);let thickness:FeatureScalar|undefined;
    for(const [option,text] of values){
     if(option==='--k')settings.kFactor=kFactor(text);
     else if(option==='--thickness'&&node.operation==='sheet')thickness=scalar(text);
-    else if(option==='--radius'){if(node.operation==='sheet')settings.size=scalar(text);else settings.radius=scalar(text);}
-    else if(option==='--length'&&node.operation==='flange')settings.size=scalar(text);
+    else if(option==='--radius'){if(node.operation==='sheet'||node.operation==='hem')settings.size=scalar(text);else settings.radius=scalar(text);}
+    else if(option==='--length'&&(node.operation==='flange'||node.operation==='hem'))settings.size=scalar(text);
     else if(option==='--angle'&&node.operation==='flange')settings.angle=scalar(text,'deg');
     else if(option==='--position'&&node.operation==='flange')settings.bendPosition=position(text);
     else if(option==='--angle'&&node.operation==='bend')settings.size=scalar(text,'deg');
@@ -148,6 +160,10 @@ export function parseSheetCommand(session:CadSession,tail:string):SheetCommand{
     else if(option==='--height'&&node.operation==='cutout')settings.height=scalar(text);
     else if(option==='--turn'&&node.operation==='cutout')settings.angle=scalar(text,'deg');
     else if(option==='--on'&&(node.operation==='cutout'||node.operation==='bend'))settings.on=face(text);
+    else if((option==='--length'||option==='--radius'||option==='--size')&&node.operation==='hem')settings.size=scalar(text);
+    else if(option==='--angle'&&node.operation==='hem')settings.angle=scalar(text,'deg');
+    else if(option==='--gap'&&node.operation==='hem')settings.gap=scalar(text);
+    else if(option==='--kind'&&node.operation==='hem'){const kind=text.toLowerCase();if(!HEM_KINDS.includes(kind as HemKind))throw new Error(t('Choose the kind of hem: single, double, rolled or teardrop.'));settings.hem=kind as HemKind;if(kind==='single'||kind==='double')delete settings.angle;}
     else throw wrong(option);
    }
    checked(settings);
@@ -211,6 +227,7 @@ function listSheet(doc:CadDocument,id:string):string{
  return [t`${doc.nodes[id].name} (${id}): ${ids.length} sheet-metal features`,...ids.map(key=>{
   const node=doc.nodes[key] as ExactFeature&SolidNode,plate=node.operation==='sheet'?doc.nodes[node.source]:undefined,bend=bendText(node);
   const text=node.operation==='sheet'?`${plate?.kind==='extrusion'?`--thickness ${written(plate.distance)} `:''}--radius ${written(node.size)}${bend}`:node.operation==='flange'?`--length ${written(node.size)} --angle ${written(node.angle??90)} --position ${node.bendPosition}${bend} · ${isEdgeReferences(node.edges)?node.edges.references.map(formatEdgeReference).join(' '):''}`
+   :node.operation==='hem'?`--kind ${node.hem} --size ${written(node.size)}${node.gap!==undefined?` --gap ${written(node.gap)}`:''}${node.angle!==undefined?` --angle ${written(node.angle)}`:''}${bend} · ${isEdgeReferences(node.edges)?node.edges.references.map(formatEdgeReference).join(' '):''}`
    :node.operation==='bend'?`--angle ${written(node.size)} --line ${node.line!.map(written).join(',')} --moves ${node.moves??'right'}${bend}`:`--size ${written(node.size)}${node.height!==undefined?` --height ${written(node.height)}`:''} --at ${(node.at??[0,0]).map(written).join(',')}${node.angle!==undefined?` --turn ${written(node.angle)}`:''}`;
   return `  ${node.name} (${key}): ${node.operation} ${text}`;
  })].join('\n');

@@ -62,3 +62,65 @@ describe('ordinary cuts on a sheet',()=>{
  },120000);
 });
 
+describe('hems (document version 67) on a 100 × 60 × 2 plate, radius 2, K 0.44: the outside size stays',()=>{
+ /** The reference plate, and the hem on its 100 mm edge at Y = 30. */
+ async function hemmed(command:string){const made=make();await made.run('sheetmetal plate 100x60x2 --radius 2');await made.run(`sheetmetal hem ${command} edges ${await edgeAt(made.session,[0,30,2])}`);return made;}
+ const K=.44,t=2;
+ it('single, gap 1, length 10: 13942.478 mm³, flat 69.335 mm',async()=>{
+  const {session}=await hemmed('single 10 --gap 1'),report=await flat(session);
+  // The fold: inside radius 0.5, outside 2.5; the sheet is cut back by 2.5 and the leg is 7.5 long.
+  const mid=57.5+Math.PI*(.5+t/2)+7.5;expect(volume(session)).toBeCloseTo(100*t*mid,6);expect(volume(session)).toBeCloseTo(13942.478,3);
+  expect(report.size[1]).toBeCloseTo(57.5+Math.PI*(.5+K*t)+7.5,9);expect(report.size[1]).toBeCloseTo(69.335,3);
+  expect(report.bends).toMatchObject([{name:'Hem',angle:180,radius:.5}]);expect(report.overlaps).toEqual([]);
+  expect(backend.measure(session.state.document).bodies[0].bounds.max[1]).toBeCloseTo(30,9);
+  expect(session.state.document.version).toBe(67);
+ },120000);
+ it('double, gap 1, length 10: three layers, the third ends where the first fold is outside',async()=>{
+  const {session}=await hemmed('double 10 --gap 1'),report=await flat(session);
+  // Legs 5 and 7.5 (the other app's test has 15984.956 / 79.171: its third layer is 0.5 mm longer).
+  expect(volume(session)).toBeCloseTo(100*t*(57.5+5+7.5+2*Math.PI*1.5),6);expect(volume(session)).toBeCloseTo(15884.956,3);
+  expect(report.size[1]).toBeCloseTo(70+2*Math.PI*(.5+K*t),9);expect(report.size[1]).toBeCloseTo(78.671,3);
+  expect(report.bends).toHaveLength(2);expect(report.bends.map(b=>b.direction).sort()).toEqual(['down','up']);
+ },120000);
+ it('rolled, radius 3, 180°: 13513.274 mm³, flat 67.189 mm',async()=>{
+  const {session}=await hemmed('rolled 3 --angle 180'),report=await flat(session);
+  expect(volume(session)).toBeCloseTo(100*t*(55+Math.PI*(3+t/2)),6);expect(volume(session)).toBeCloseTo(13513.274,3);
+  expect(report.size[1]).toBeCloseTo(55+Math.PI*(3+K*t),9);expect(report.size[1]).toBeCloseTo(67.189,3);
+ },120000);
+ it('teardrop, radius 2, 250°, its end 0.5 above the sheet: 14282.835 mm³, flat 70.891 mm',async()=>{
+  const {session}=await hemmed('teardrop 2 --angle 250 --gap 0.5'),report=await flat(session);
+  const a=250*Math.PI/180,leg=(2-2*Math.cos(a)-.5)/-Math.sin(a);
+  expect(volume(session)).toBeCloseTo(100*t*(56+a*(2+t/2)+leg),6);expect(volume(session)).toBeCloseTo(14282.835,3);
+  expect(report.size[1]).toBeCloseTo(56+a*(2+K*t)+leg,9);expect(report.size[1]).toBeCloseTo(70.891,3);
+  expect(report.bends).toMatchObject([{angle:250,radius:2}]);
+ },120000);
+ it('is refused where it does not fit, says why, and is changed by command',async()=>{
+  const made=make();await made.run('sheetmetal plate 100x60x2 --radius 2');const edge=await edgeAt(made.session,[0,30,2]);
+  await expect(made.run(`sheetmetal hem single 2 --gap 1 edges ${edge}`)).rejects.toThrow('longer than 2.5 mm');
+  await expect(made.run(`sheetmetal hem single 10 edges ${edge}`)).rejects.toThrow('gap');
+  await expect(made.run(`sheetmetal hem teardrop 2 --angle 350 --gap 0.5 edges ${edge}`)).rejects.toThrow(/closer than|run into/);
+  await made.run(`sheetmetal hem single 10 --gap 1 edges ${edge}`);
+  await made.run('sheetmetal edit Hem --kind rolled --size 3 --angle 180');expect(volume(made.session)).toBeCloseTo(13513.274,3);
+  expect(await made.run('sheetmetal list')).toContain('--kind rolled');
+ },120000);
+});
+
+describe('folds of 180° (document version 67)',()=>{
+ it('fold the sheet flat onto itself, the layers twice the radius apart',async()=>{
+  const {session,run}=make();await run('sheetmetal plate 100x60x2 --radius 1');
+  await run('sheetmetal bend 180 --line 20,-30,20,30');
+  const box=backend.measure(session.state.document).bodies[0].bounds;expect(box.max[2]-box.min[2]).toBeCloseTo(2+2+2,6);
+  // The strip of the bend is π(r + K·t) long in the flat and π(r + t/2) in the middle of the sheet.
+  expect(volume(session)).toBeCloseTo(12000+60*2*Math.PI*((1+1)-(1+.44*2)),6);expect((await flat(session)).size[0]).toBeCloseTo(100,6);
+  expect(session.state.document.version).toBe(67);
+  // At radii where the kernel's own fold of 180° is not a valid solid (1 mm on 2 mm here, 0.5 on 1): every one is.
+  for(const [t,r] of [[1,.5],[1,1],[3,.25],[3,3]]){
+   const other=make();await other.run(`sheetmetal plate 100x60x${t} --radius ${r}`);await other.run('sheetmetal bend 180 --line 20,-30,20,30');
+   expect(volume(other.session)).toBeCloseTo(6000*t+60*t*Math.PI*((r+t/2)-(r+.44*t)),6);
+  }
+  // A hole across the line: refused, as the strip would not be whole.
+  const holed=make();await holed.run('sheetmetal plate 100x60x2 --radius 1');await holed.run('sheetmetal cut --circle 6 --at 20,0');
+  await expect(holed.run('sheetmetal bend 180 --line 20,-30,20,30')).rejects.toThrow('whole across the bend');
+  await holed.run('sheetmetal bend 179 --line 20,-30,20,30');
+ },120000);
+});

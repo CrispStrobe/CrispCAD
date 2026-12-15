@@ -110,6 +110,12 @@ export function flangeEdges(parts:BodyParts,sheet:Pick<SheetInfo,'regions'>):num
  const sides=new Set(sheet.regions.flatMap(r=>[r.a,r.b])),flat=new Set(parts.faces.filter(f=>f.surface==='plane').map(f=>f.name));
  return parts.edges.flatMap((edge,i)=>{const faces=edge.reference?.faces;return edge.curve==='line'&&faces&&faces.filter(f=>sides.has(f)).length===1&&faces.every(f=>flat.has(f))?[i]:[];});
 }
+/** An edge of the sheet as people see it: the side of the part its rim faces, upper or lower, and its length. */
+export function sheetEdgeLabel(parts:BodyParts,sheet:Pick<SheetInfo,'regions'>,index:number):string{
+ const sides=new Set(sheet.regions.flatMap(r=>[r.a,r.b])),faces:readonly string[]=parts.edges[index].reference?.faces??[],region=sheet.regions.find(r=>faces.some(f=>f===r.a||f===r.b));
+ const rim=parts.faces.find(f=>f.name===faces.find(name=>!sides.has(name))),word=rim&&worldSides.find(([,n])=>n.every((v,i)=>Math.abs(v-rim.normal[i])<1e-6))?.[0],size=Number(parts.edges[index].length.toPrecision(4));
+ return word&&region?faces.includes(region.a)?t`${t(word)}, upper edge, ${size} mm`:t`${t(word)}, lower edge, ${size} mm`:edgeLabel(parts.edges[index]);
+}
 /** What a flange tool has been told, kept when it changes between pulling the length and the angle. */
 export interface FlangeState {chosen:number[];side:'up'|'down';length?:FeatureScalar;angle:FeatureScalar;position:'inward'|'edge';radius?:FeatureScalar;kFactor?:SheetKFactor}
 const worldSides:readonly [string,readonly number[]][]=[['Top',[0,0,1]],['Bottom',[0,0,-1]],['Front',[0,-1,0]],['Back',[0,1,0]],['Right',[1,0,0]],['Left',[-1,0,0]]];
@@ -331,3 +337,79 @@ export function cutoutTool(options:Options&{restart?(model:ToolModel):void;reado
  };
 }
 
+/** The kinds of hem, in the order the tool offers them. */
+const HEM_CHOICES=[['single','Single'],['double','Double'],['rolled','Rolled'],['teardrop','Teardrop']] as const;
+type HemChoice=typeof HEM_CHOICES[number][0];
+/** A hem's section as one closed outline across its edge (x away from the sheet, y to the fold side; the sheet ends at x = 0):
+ * the side the edge lies on forward, the other side back. As the exact kernel builds it (packages/exact/src/sheet-metal.ts). */
+export function hemSection(kind:HemChoice,size:number,gap:number,angle:number,thickness:number):{outline:[number,number][];reach:number}|undefined{
+ const t0=thickness,folded=kind==='single'||kind==='double',r=folded?gap/2:size,reach=r+t0;
+ let steps:({arc:number;r:number}|{line:number})[];
+ if(kind==='single'){if(size<=reach)return undefined;steps=[{arc:180,r},{line:size-reach}];}
+ else if(kind==='double'){if(size<=2*reach)return undefined;steps=[{arc:180,r},{line:size-2*reach},{arc:-180,r},{line:size-reach}];}
+ else if(kind==='rolled')steps=[{arc:angle,r}];
+ else{const a=angle*RAD,lowest=Math.min(r-r*Math.cos(a),r-(r+t0)*Math.cos(a)),leg=(lowest-gap)/-Math.sin(a);if(!(leg>0))return undefined;steps=[{arc:angle,r},{line:leg}];}
+ let p:[number,number]=[0,0],q:[number,number]=[0,-t0],d:[number,number]=[1,0];const ref=[p],other=[q];
+ for(const step of steps){
+  const left:[number,number]=[-d[1],d[0]];
+  if('line' in step){p=[p[0]+d[0]*step.line,p[1]+d[1]*step.line];q=[q[0]+d[0]*step.line,q[1]+d[1]*step.line];ref.push(p);other.push(q);continue;}
+  const towards=step.arc>0,radius=towards?step.r:step.r+t0,c:[number,number]=towards?[p[0]+left[0]*radius,p[1]+left[1]*radius]:[p[0]-left[0]*radius,p[1]-left[1]*radius],sweep=step.arc*RAD,count=Math.max(4,Math.ceil(Math.abs(step.arc)/12));
+  const spin=(v:[number,number],a:number):[number,number]=>[v[0]*Math.cos(a)-v[1]*Math.sin(a),v[0]*Math.sin(a)+v[1]*Math.cos(a)],vp:[number,number]=[p[0]-c[0],p[1]-c[1]],vq:[number,number]=[q[0]-c[0],q[1]-c[1]];
+  for(let i=1;i<=count;i++){const a=sweep*i/count,u=spin(vp,a),w=spin(vq,a);ref.push([c[0]+u[0],c[1]+u[1]]);other.push([c[0]+w[0],c[1]+w[1]]);}
+  p=ref.at(-1)!;q=other.at(-1)!;d=spin(d,sweep);
+ }
+ return {outline:[...ref,...other.reverse()],reach};
+}
+/** A closed section swept along an edge, for the quick preview. */
+function sectionPreview({from,to,out,up}:{from:Vec3;to:Vec3;out:Vec3;up:Vec3},ring:readonly [number,number][],shift:number):ToolPreview{
+ const at=(end:Vec3,[x,y]:readonly number[])=>add(add(end,out,x+shift),up,y),positions:number[]=[],indices:number[]=[];
+ ring.forEach(p=>positions.push(...at(from,p),...at(to,p)));
+ for(let i=0;i<ring.length;i++){const a=2*i,b=2*((i+1)%ring.length);indices.push(a,a+1,b,a+1,b+1,b);}
+ return {positions,indices,lines:[[...ring,ring[0]].map(p=>at(from,p)),[...ring,ring[0]].map(p=>at(to,p))]};
+}
+/**
+ * Hem: the edge of the sheet folded back onto it (single, double), rolled round, or rolled past 180° with a leg back
+ * (teardrop). The outside size stays. The arrow pulls the length (single, double) or the inside radius (rolled, teardrop).
+ */
+export function hemTool(options:Options&{restart?(model:ToolModel):void;readonly kind?:HemChoice}):ToolModel{
+ const {doc,parts,sheet,choice,edit}=options,frames=createEdgeFrames(parts),sides=new Set(sheet.regions.flatMap(r=>[r.a,r.b])),usable=flangeEdges(parts,sheet),can=new Set(usable);
+ const kind:HemChoice=options.kind??(edit?.hem as HemChoice|undefined)??'single',folded=kind==='single'||kind==='double';
+ let chosen:number[]=[],gone=0,changed=()=>{};
+ if(edit&&isEdgeReferences(edit.edges)){const index=new Map(usable.map(i=>[formatEdgeReference(parts.edges[i].reference!),i]));for(const reference of edit.edges.references){const i=index.get(formatEdgeReference(reference));if(i===undefined)gone++;else chosen.push(i);}}
+ else chosen=(choice?.edges??[]).filter(i=>can.has(i));
+ let gap:FeatureScalar=edit?.gap??(kind==='teardrop'?Number((sheet.thickness/4).toFixed(3)):sheet.thickness/2),angle:FeatureScalar=edit?.angle??(kind==='teardrop'?250:kind==='rolled'?270:180),kFactor=edit?.kFactor;
+ const mm=(value:FeatureScalar,fallback:number)=>{try{return featureValue(value,doc);}catch{return fallback;}},deg=(value:FeatureScalar)=>{try{return featureValue(value,doc,'deg');}catch{return 180;}};
+ const fields=document.createElement('div');fields.className='tool-fields';
+ const segments=document.createElement('div');segments.className='tool-segments';segments.setAttribute('role','group');segments.setAttribute('aria-label',t('Kind of hem'));segments.dataset.count=String(HEM_CHOICES.length);
+ for(const [key,label] of HEM_CHOICES){
+  const button=document.createElement('button');button.type='button';button.textContent=t(label);button.setAttribute('aria-pressed',String(key===kind));
+  button.onclick=()=>{if(key===kind||!options.restart)return;options.restart(hemTool({...options,choice:{edges:chosen,faces:[]},kind:key,...(edit?{edit:{...edit,hem:key,...(key==='single'||key==='double'?{angle:undefined}:{})} as ExactFeatureNode}:{})}));};
+  segments.append(button);
+ }
+ if(options.restart)fields.append(segments);
+ if(kind!=='rolled')fields.append(numberRow(t('Gap'),'mm',gap,.5,text=>readToolValue(text,doc,'mm',folded?.22:.001,1000),value=>{gap=value;changed();},()=>mm(gap,1)));
+ if(!folded)fields.append(numberRow(t('Angle'),'°',angle,15,text=>readToolValue(text,doc,'°',kind==='teardrop'?181:90,359),value=>{angle=value;changed();},()=>deg(angle)));
+ const more=document.createElement('div'),k=textField(t('K-factor (0 to 1, or DIN 6935)'),kFactor===undefined?'':kFactor==='din6935'?t('DIN 6935'):String(kFactor),text=>{kFactor=text.trim()?readKFactor(text,doc):undefined;changed();},`${sheet.kFactor==='din6935'?t('DIN 6935'):sheet.kFactor} · ${t('from the sheet')}`);more.append(k.wrap);
+ const frame=(edge:number)=>{
+  const found=frames(edge),given=parts.edges[edge];if(!found||!given?.reference)return undefined;
+  const {a,b}=found.middle,first=sides.has(given.reference.faces[0]),out=(first?a:b).map(v=>-v) as Vec3,up=(first?b:a).map(v=>-v) as Vec3;
+  return {from:given.points[0] as Vec3,to:given.points[given.points.length-1] as Vec3,middle:found.middle.point,out,up};
+ };
+ const initial=edit?.size??(folded?Math.max(Math.round(sheet.thickness*5),Math.ceil(3*sheet.thickness+1)):sheet.thickness*1.5);
+ const settings=(size:FeatureScalar,only?:number):ExactFeatureSettings=>({operation:'hem',hem:kind,size,...(kind!=='rolled'?{gap}:{}),...(!folded?{angle}:{}),...(kFactor!==undefined?{kFactor}:{}),
+  edges:{references:(only===undefined?chosen:[only]).map(i=>parts.edges[i].reference!)}});
+ return {title:t('Hem'),hint:t('Fold the edge of the sheet back onto it, or roll it (hem)'),icon:'Hem',parts,accepts:'edges',
+  value:folded?{label:t('Length'),unit:'mm',min:.1,max:10_000,initial}:{label:t('Inside radius'),unit:'mm',min:.11,max:1000,initial},
+  fields,more,connect(next){changed=next;},
+  chosen:()=>({edges:chosen,faces:[]}),state:()=>JSON.stringify([chosen,kind,gap,angle,kFactor]),
+  summary:()=>`${describeChoice({parts,edges:chosen,faces:[]})} · ${t(HEM_CHOICES.find(([key])=>key===kind)![1])}`,
+  missing:()=>chosen.length?undefined:gone?t('The edges of this feature no longer exist. Tap the edges again.'):t('Tap the edges of the sheet that get a hem.'),
+  tap({edge}){if(edge===undefined||!can.has(edge))return t('A hem goes on a straight edge between a flat side of the sheet and its rim. Choose such an edge.');chosen=chosen.includes(edge)?chosen.filter(i=>i!==edge):[...chosen,edge];gone=0;return undefined;},
+  picks:()=>usable.map(index=>({index,label:sheetEdgeLabel(parts,sheet,index)})),
+  spots:()=>chosen.flatMap(i=>{const edge=frame(i);return edge?[{at:edge.middle,direction:folded?unit(edge.out.map(v=>-v)):edge.up}]:[];}),
+  preview:value=>{const section=hemSection(kind,value,mm(gap,1),deg(angle),sheet.thickness);if(!section)return undefined;return mergePreviews(chosen.flatMap(i=>{const edge=frame(i);return edge?[sectionPreview(edge,section.outline,-section.reach)]:[];}));},
+  ...running(options,()=>{})(size=>settings(size)),
+  ...(edit?{}:{single:async(index,target,host,value,signal)=>{await runExactFeatureCommand(target,host,{operation:'hem',settings:settings(value,index),bodies:[parts.body],invocation:''},{signal});}}),
+  drop(indexes){const out=new Set(indexes);chosen=chosen.filter(i=>!out.has(i));gone=0;},
+ };
+}

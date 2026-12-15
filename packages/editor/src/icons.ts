@@ -36,6 +36,7 @@ const paths: Record<string, string> = {
   'Sheet': 'M3 8l9-4 9 4-9 4z M3 8v2l9 4 9-4V8',
   'Flange': 'M3 20h13a4 4 0 0 0 4-4V4 M14 8l6-4 2 5',
   'Bend': 'M3 18h7a4 4 0 0 0 3-1l7-7 M11 6v3 M11 13v2 M11 20v2',
+  'Hem': 'M3 18h12a4 4 0 0 0 0-8H8 M3 14h12',
   'Cut-out': 'M3 7l9-4 9 4v10l-9 4-9-4z M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
   'Surface': 'M3 17c3-6 6-6 9-3s6 3 9-3 M3 17l3 4 M21 11l0 6 M6 21c3-4 7-4 10-2s4 0 5-2',
   'Thicken': 'M3 9c4-4 8-4 12 0s4 2 6 0 M3 15c4-4 8-4 12 0s4 2 6 0 M3 9v6 M21 9v6',

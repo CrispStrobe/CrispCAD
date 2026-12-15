@@ -107,7 +107,8 @@ other side of the sheet. Up or Down is a choice of its own, Up first. Since P12c
 on the bent part: in the tool with the exact result ("Flange and Flange 2 lie on each other in the flat"), and while the flat pattern is open.
 *Cut-out* on a flat side of the sheet: the tap places its middle, the arrow pulls the diameter (circle) or width (rectangle); X, Y on that
 part of the sheet, the height and (under More) the turn are typed; one that reaches into a bend offers the largest that fits. A tap on a
-cut-out's wall opens it again.
+cut-out's wall opens it again. *Hem* on edges, like Flange: Single, Double, Rolled, Teardrop as one segmented choice; the arrow pulls the
+length (single, double) or the inside radius (rolled, teardrop); Gap and Angle are numbers in the panel. The outside size stays.
 
 **Surfaces.** *Surface* with curves or edges selected offers: between, along, fill. *Thicken* has one arrow and can go
 to both sides. *Join* marks open edges in red until the body is closed; only then is it a solid that can be printed.

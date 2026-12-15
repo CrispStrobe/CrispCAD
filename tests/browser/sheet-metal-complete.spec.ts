@@ -66,3 +66,26 @@ test('flanges that lie on each other in the flat are red on the bent part',async
  await expect(flat.getByRole('alert')).toBeHidden({timeout:60_000});await expect(m.canvas).not.toHaveAttribute('data-finding-colour',RED);
 });
 
+test('a hem on an edge with the tool, then rolled instead',async({page},info)=>{
+ test.setTimeout(400_000);
+ await openModel(page,()=>{});const m=modelling(page,info);
+ await m.run('sheetmetal plate 100x60x2 --radius 2',/Sheet/);await ready(page);
+ await m.goInside();await menu(page,m,'Hem');
+ let panel=panelOf(page,'Hem');await expect(panel).toContainText('Tap the edges of the sheet that get a hem',{timeout:60_000});
+ const more=panel.locator('details.tool-panel-more');await m.press(more.locator('summary'));
+ const box=panel.getByRole('checkbox',{name:'Back, upper edge, 100 mm'});await box.scrollIntoViewIfNeeded();await m.press(box);
+ await exact(panel);await expect(page.getByRole('slider',{name:'Length'})).toHaveAttribute('aria-valuenow','10');
+ await expect(panel.getByRole('textbox',{name:'Gap'})).toHaveValue('1');
+ await page.screenshot({path:info.outputPath('1-single-hem.png')});
+ await apply(page,m,panel);
+ // The reference value: 100 × 60 × 2, radius 2, K 0.44, single hem, gap 1, length 10.
+ expect(await m.volume('Hem')).toBeCloseTo(13942.478,2);
+ await m.press(page.getByRole('button',{name:'Change hem'}));panel=panelOf(page,'Hem');await exact(panel);
+ await m.press(panel.getByRole('group',{name:'Kind of hem'}).getByRole('button',{name:'Rolled'}));
+ panel=panelOf(page,'Hem');await expect(page.getByRole('slider',{name:'Inside radius'})).toBeVisible({timeout:60_000});
+ const angle=panel.getByRole('textbox',{name:'Angle'});await angle.fill('180');await angle.press('Tab');
+ await m.canvas.focus();await page.keyboard.type('3');await page.keyboard.press('Enter');await exact(panel);
+ await page.screenshot({path:info.outputPath('2-rolled-hem.png')});
+ await apply(page,m,panel);
+ expect(await m.volume('Hem')).toBeCloseTo(13513.274,2);
+});

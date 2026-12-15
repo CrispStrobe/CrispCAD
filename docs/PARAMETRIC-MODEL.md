@@ -129,7 +129,7 @@ interface ExactFeature {
   kind: 'exact-feature';
   featureVersion: 1;
   source: string;                       // the body it rounds, bevels or hollows
-  operation: 'fillet' | 'chamfer' | 'shell' | 'draft' /* 60 */ | 'sheet' | 'flange' | 'bend' | 'cutout' /* 61, below */ | 'thicken' | 'join' | 'cut' /* 62, 63, below */;
+  operation: 'fillet' | 'chamfer' | 'shell' | 'draft' /* 60 */ | 'sheet' | 'flange' | 'bend' | 'cutout' /* 61, below */ | 'hem' /* 65, below */ | 'thicken' | 'join' | 'cut' /* 62, 63, below */;
   size: FeatureScalar;                  // radius, distance or wall thickness (mm), draft angle (degrees)
   edges?: 'all' | ExactFaceSelector     // fillet and chamfer only
     | { references: ExactEdgeReference[] };  // version 44: chosen edges
@@ -330,6 +330,22 @@ interface ExactFeature {
   `{part, colour, colourName?, title?}`, the LDraw part number and colour an LDraw model import found. A body is in at most one step;
   sub-assemblies do not contain each other; bodies that leave the model leave their steps, and empty steps and sub-assemblies go
   (every commit). LDraw model imports write it; inserting a single library part does not, and keeps version 5.
+- **Version 67 (2026-12-15) adds hems and folds of 180°** (P12c, `packages/core/src/sheet-metal.ts`, built by `packages/exact/src/sheet-metal.ts`).
+  - `operation: 'hem'` stands on whole straight edges of a sheet, like a flange (`edges`, at most 32), with `hem`: `'single'`, `'double'`,
+    `'rolled'` or `'teardrop'`, and `kFactor?`. Single and double: `size` is the length, outside, from the folded edge; `gap` (required, at least
+    0.22 mm) lies between the layers, the fold's inside radius is half of it; a double hem folds back a second time, its third layer ends where
+    the first fold is outside. Rolled: `size` is the inside radius, `angle` 90 to 359 (default 180). Teardrop: `size` the inside radius, `angle`
+    181 to 359 (default 250), and a straight leg back towards the sheet that stops `gap` above it. A hem always keeps the outside size: the
+    sheet is cut back by inside radius + thickness, as far as its fold reaches out, and flanges beside it get shorter as for a flange.
+  - The hem is built as its cross-section (arcs and legs) extruded along the edge and joined to the sheet, not by the kernel's flange (which
+    stops below 180°). Each leg is a flat part of the sheet (faces `<feature>:ghr<edge>.<piece>`, `ghr` on the side of the edge, `gho` the
+    other), each fold a bend (`ghbi`, `ghbo`, inside and outside), the free end `ghe<edge>`; the flat pattern, overlaps and the bend table see them.
+  - A `bend` may now fold by 180° (a numeric size above 179 needs version 67). At exactly 180° the kernel's own fold is sometimes not a valid
+    solid (it depends on radius and thickness: 1 mm on 2 mm, 0.5 mm on 1 mm): such folds are built the same way as hems, the far part turned
+    over onto the near one with a half ring between, and need the sheet whole across the bend.
+  - Reference values, recomputed from the formulas (100 × 60 × 2 plate, radius 2, K 0.44, hem on the 100 mm edge): single gap 1, length 10:
+    13942.478 mm³, flat 69.335 mm; double gap 1, length 10: 15884.956 mm³, 78.671 mm (another app's test has 15984.956 / 79.171: its third layer
+    is 0.5 mm longer); rolled radius 3, 180°: 13513.274 mm³, 67.189 mm; teardrop radius 2, 250°, gap 0.5: 14282.835 mm³, 70.891 mm.
 - `display` is a cache: the exact result tessellated at 0.01 mm / 10°, bounded like a `mesh`
   node (750 000 coordinates, 1 500 000 indices). `sourceKey` is `exactFeatureKey(doc, id)`, a
   signature of the settings, the source subtree's geometry (ignoring IDs, names, colours,

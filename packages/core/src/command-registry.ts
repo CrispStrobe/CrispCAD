@@ -225,6 +225,7 @@ const palette:readonly PaletteDraft[]=[
  {command:'hollow-body',label:'Hollow',alias:'shell wall exact B-rep',requires:'canWrapBody'},
  {command:'sheet-plate',label:'Sheet',alias:'sheet metal plate thickness'},
  {command:'flange',label:'Flange',alias:'sheet metal bend edge wall',requires:'canWrapBody'},
+ {command:'hem-sheet',label:'Hem',alias:'sheet metal hem fold back rolled teardrop edge',requires:'canWrapBody'},
  {command:'bend-sheet',label:'Bend',alias:'sheet metal fold line',requires:'canWrapBody'},
  {command:'cut-out-sheet',label:'Cut-out',alias:'sheet metal hole cutout',requires:'canWrapBody'},
  {command:'flat-pattern',label:'Flat pattern',alias:'sheet metal unfold DXF bend table cutting',requires:'hasBodies'},

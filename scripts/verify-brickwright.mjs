@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, HEM_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -411,4 +411,15 @@ try {
  const v66 = await roundTrip(built, 66);
  assert.deepEqual(v66.instructions, built.state.document.instructions);
  console.log('PASS: document version 66 (building steps by hand, a sub-assembly built twice, an LDraw part number and colour) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+ // Document version 67: hems and folds of 180°. A single hem on one edge, a teardrop with its radius a formula on another,
+ // and a plate folded flat onto itself.
+ const hemmed = createCadSession(); hemmed.setParametric({ version: 1, parameters: { r: { expression: '2', unit: 'mm' } }, bindings: [] });
+ const hemPlate = hemmed.addSheetPlate({ sketch: { kind: 'rectangle', id: 'outline', width: 100, depth: 60 }, thickness: 2, plateId: 'plate', settings: { operation: 'sheet', size: 2, kFactor: 0.44 } });
+ const [single] = hemmed.addExactFeatures([{ source: hemPlate, settings: { operation: 'hem', hem: 'single', size: 10, gap: 1, edges: { references: [{ faces: ['plate:gs1.4', 'plate:gt'] }] } } }]);
+ const [teardrop] = hemmed.addExactFeatures([{ source: single, settings: { operation: 'hem', hem: 'teardrop', size: 'r', angle: 250, gap: 0.5, kFactor: 'din6935', edges: { references: [{ faces: ['plate:gs3.4', 'plate:gt'] }] } } }]);
+ hemmed.addExactFeatures([{ source: teardrop, settings: { operation: 'bend', size: 180, line: [-20, -30, -20, 30], moves: 'left', radius: 1 } }]);
+ assert.equal(HEM_DOCUMENT_VERSION, 67);
+ const v67 = await roundTrip(hemmed, 67);
+ assert.deepEqual(v67.nodes, hemmed.state.document.nodes);
+ console.log('PASS: document version 67 (hems: single and teardrop with a formula, a fold of 180°) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }

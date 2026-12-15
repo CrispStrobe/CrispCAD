@@ -41,3 +41,18 @@ it('makes, changes, checks and unfolds a sheet-metal part over MCP, and writes t
  expect(out.results[0].output).toContain('flange --length 25 --angle 60 --position edge');expect(out.results[1].output).toContain('Biegungen');
  expect(await readFile(out.results[1].file.path,'utf8')).toContain('BEND_UP');
 },180000);
+
+it('puts a hem on an edge over MCP and changes its kind (document version 67)',async()=>{
+ const host=await createCodeHost();cleanups.push(()=>host.dispose());
+ let {revision}=await host.call('cad_get_model');
+ const act=async(args:object)=>{const done=await host.call('cad_sheet_metal',{...args,expectedRevision:revision});revision=(await host.call('cad_get_model')).revision;return done;};
+ await act({action:'plate',size:[100,60,2],radius:2});
+ const edges=(await host.call('cad_run_commands',{commands:'edges Sheet',expectedRevision:revision})).results[0].output as string;
+ const top=Number(/^ +(\d+): line · 100 mm · \[-?50, 30, 2\]/m.exec(edges)![1]);
+ await expect(act({action:'hem',kind:'single',length:10,edges:[top]})).rejects.toThrow('its gap');
+ const hem=await act({action:'hem',kind:'single',length:10,gap:1,edges:[top]});
+ const id=/Hem \(([\w-]+)\)/.exec(hem.results[0].output)![1];
+ expect((await host.call('cad_flat_pattern',{})).size[1]).toBeCloseTo(69.335,3);
+ await act({action:'edit',feature:id,kind:'teardrop',radius:2,angle:250,gap:.5});
+ expect((await host.call('cad_flat_pattern',{})).size[1]).toBeCloseTo(70.891,3);
+},180000);

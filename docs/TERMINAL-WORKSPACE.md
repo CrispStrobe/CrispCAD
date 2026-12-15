@@ -269,6 +269,9 @@ sheetmetal flange 25 edges 2 4                     # 25 mm outside, 90°, the ou
 sheetmetal flange 25 --angle 60 --position edge edges 7
 sheetmetal bend 90 --line -20,-30,-20,30 --moves left
 sheetmetal cut --circle 6 --at 10,15 --on <flange id>:gfo0
+sheetmetal hem single 10 --gap 1 edges 3            # folded back flat, 1 mm between the layers (version 67)
+sheetmetal hem rolled 3 --angle 180 edges 5         # double <length> --gap; teardrop <radius> --angle 250 --gap 0.5
+sheetmetal bend 180 --line 20,-30,20,30             # flat onto itself, the layers twice the inside radius apart
 sheetmetal edit "Flange" --angle 45 --radius 4
 sheetmetal list                                    # the features with their IDs and values
 sheetmetal flat                                    # size, bend table, overlaps
@@ -283,6 +286,8 @@ sheetmetal flat --dxf                              # for cutting: the contour on
   and `--k` sets it.
 - **Changes.** `sheetmetal edit` rebuilds the feature and all that stand on it in one Undo step, or changes nothing and says which
   one no longer fits. `--thickness` on the sheet changes its drawn plate. After a change of parameters: `recompute exact`.
+- **Hems** (document version 67) keep the outside size: single and double take the length and `--gap`, rolled and teardrop the inside
+  radius and `--angle`; a teardrop's `--gap` is how far its end stays above the sheet. `sheetmetal edit "Hem" --kind rolled --radius 3`.
 - **Flanges take whole edges.** For a part of an edge cut slots first (`sheetmetal cut --rect`). Flanges over part of an edge, reliefs
   and corners that are not square with the outside size kept come with PLAN P12c. Flanges on both sides of a corner wider than 90°
   (a hexagon) are refused: the kernel does not bend them.
@@ -291,7 +296,7 @@ sheetmetal flat --dxf                              # for cutting: the contour on
   cut or extrusion makes it a solid that is no longer one sheet: the next sheet-metal step names that cut and suggests a cut-out.
 - CAD Script has no words for sheet metal. A script is one solid that the mesh kernel evaluates too; bends need the exact
   kernel and faces chosen on its result, as fillets do. A script may be the plate: `sheetmetal plate "Script" --radius 3`.
-- `remove-feature "Flange"` takes a feature out again. In the editor: *Sheet*, *Flange*, *Bend*, *Cut-out* and *Flat pattern*
+- `remove-feature "Flange"` takes a feature out again. In the editor: *Sheet*, *Flange*, *Hem*, *Bend*, *Cut-out* and *Flat pattern*
   in the Exact menu and on the selection bar.
 
 ### Sketches on a face

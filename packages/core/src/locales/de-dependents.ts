@@ -9,7 +9,7 @@ export const messages:Record<string,string>={
  'the sheet':'das Blech','{0} sheets':'{0} Bleche',
  'the flange':'die Lasche','{0} flanges':'{0} Laschen',
  'the bend':'die Biegung','{0} bends':'{0} Biegungen',
- 'the cut-out':'der Ausschnitt','{0} cut-outs':'{0} Ausschnitte',
+ 'the cut-out':'der Ausschnitt','{0} cut-outs':'{0} Ausschnitte','the hem':'der Umschlag','{0} hems':'{0} Umschläge',
  'the extrusion':'die Extrusion','{0} extrusions':'{0} Extrusionen',
  'the cut':'der Schnitt','{0} cuts':'{0} Schnitte',
  'the surface':'die Fläche','{0} surfaces':'{0} Flächen',

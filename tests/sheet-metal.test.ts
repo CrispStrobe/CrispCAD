@@ -163,7 +163,9 @@ describe('folds at a line',()=>{
   await run(`sheetmetal bend 90 --line 10,-20,10,20 --on ${Object.values(session.state.document.nodes).find(n=>n.kind==='extrusion')!.id}:gb --moves left`);
   const report=await flat(session);
   expect(report.size[0]).toBeCloseTo(100,6);expect(report.bends.map(b=>b.direction).sort()).toEqual(['down','up']);void first;
-  const hem=make();await hem.run('sheetmetal plate 60x20x1 --radius 0.5');await hem.run('sheetmetal bend 179 --line 20,-10,20,10');await expect(hem.run('sheetmetal bend 180 --line 0,-10,0,10')).rejects.toThrow('1 to 179');
+  const hem=make();await hem.run('sheetmetal plate 60x20x1 --radius 0.5');await hem.run('sheetmetal bend 179 --line 20,-10,20,10');await expect(hem.run('sheetmetal bend 181 --line 0,-10,0,10')).rejects.toThrow('1 to 180');
+  // 180° is allowed since version 64 (sheet-metal-complete.test.ts); here the second fold would land on the first.
+  await expect(hem.run('sheetmetal bend 180 --line 0,-10,0,10')).rejects.toThrow('run into itself');
   expect((await flat(hem.session)).size[0]).toBeCloseTo(60,6);
  },60000);
  it('run across a cut-out made before them; the hole comes back round in the flat',async()=>{

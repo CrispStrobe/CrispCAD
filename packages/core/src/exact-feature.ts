@@ -26,7 +26,7 @@ import type {CadDocument,SolidNode,Vec3} from './document.js';
 import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,checkEdgeReferences,isEdgeReferences,isExactFaceName,mapEdgeReferenceIds,mapFaceNameIds} from './exact-edge-references.js';
 import type {ExactEdgeReferences} from './exact-edge-references.js';
 import {FACE_SKETCH_DOCUMENT_VERSION} from './face-sketch.js';
-import {SHEET_METAL_DOCUMENT_VERSION,SHEET_METAL_OPERATIONS,SHEET_METAL_SETTING_KEYS,evaluateSheetMetal,isSheetMetalOperation,mapSheetMetalScalars,needsSheetMetalVersion,sheetMetalExpressions} from './sheet-metal.js';
+import {HEM_DOCUMENT_VERSION,needsHemVersion,SHEET_METAL_DOCUMENT_VERSION,SHEET_METAL_OPERATIONS,SHEET_METAL_SETTING_KEYS,evaluateSheetMetal,isSheetMetalOperation,mapSheetMetalScalars,needsSheetMetalVersion,sheetMetalExpressions} from './sheet-metal.js';
 import type {EvaluatedSheetMetal,SheetMetalSettings} from './sheet-metal.js';
 import {FACE_SKETCH_OPERATIONS,FACE_SKETCH_SETTING_KEYS,evaluateFaceSketchFeature,isFaceSketchOperation,needsFaceSketchVersion} from './face-sketch.js';
 import type {FaceSketchSettings} from './face-sketch.js';
@@ -158,6 +158,7 @@ export function checkExactFeatureShape(raw:Record<string,unknown>,version:number
  if(isEdgeReferences(raw.edges)&&version<EXACT_EDGE_REFERENCE_DOCUMENT_VERSION)return false;
  if(version<EXACT_DRAFT_DOCUMENT_VERSION&&needsExactDraftVersion(raw as Partial<ExactFeatureSettings>))return false;
  if(version<SHEET_METAL_DOCUMENT_VERSION&&needsSheetMetalVersion(raw))return false;
+ if(version<HEM_DOCUMENT_VERSION&&needsHemVersion(raw))return false;
  if(version<FACE_SKETCH_DOCUMENT_VERSION&&needsFaceSketchVersion(raw))return false;
  if(raw.others!==undefined&&(!Array.isArray(raw.others)||!raw.others.length||!raw.others.every(id=>hasNode(id)&&id!==raw.id&&id!==raw.source)||new Set(raw.others).size!==raw.others.length))return false;
  if(needsSurfaceVersion(raw)){
