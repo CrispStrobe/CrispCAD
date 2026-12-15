@@ -29,5 +29,5 @@ existing documents and every archived revision when evolving schemas. Add tests
 for substantive modeling and persistence behavior, including failed edits leaving
 the prior model intact. Geometry changes invalidate physics qualification.
 
-See [the roadmap](docs/ROADMAP.md), [host contracts](docs/INTEGRATION.md),
+See [the plan](docs/PLAN.md), [host contracts](docs/INTEGRATION.md),
 [physics qualification](docs/PHYSICS.md) and [UX/parametric requirements](docs/UX-AND-PARAMETRIC.md).

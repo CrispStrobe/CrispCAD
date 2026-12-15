@@ -67,3 +67,14 @@ compared part by part in volume and bounding box: the 283 without exact features
 - Remaining differences: text uses CrispCAD's font. Arcs in paths become short straight sides (48 or 32 per turn), so
   a long shallow arc loses up to a few tenths of a millimetre (1 % of the volume in the worst script, a computer mouse).
   kernelCAD's own box is sometimes too large for turned or smoothly lofted parts and slightly too small for spheres.
+
+## Not converted yet (PLAN.md P9)
+
+- **Assemblies** (about 95 scripts, not started, L): `connect`, joints and poses. First slice: place parts by `connect` in their
+  zero pose; then map joints to our mates and mechanisms. Done when placements match the lab within 1e-6 mm.
+- **Smaller:** long shallow arcs (finer sampling; two scripts are refused because their rounded corner turns into narrow flat
+  faces), smooth lofts with point ends or sections out of order, axial helix sweeps of profiles with holes, modelled threads. Only
+  when a user's model needs them.
+- **Not planned:** `lib.from…` and `lib.fetchPart` (81): scripts may not read files or the network. Signed distance fields.
+- **To check:** a kernelCAD part that was filleted or combined, or a reopened project, may get a second copy on **Update** in the
+  script workspace (`kcad-panel.ts`, read in the code, not tested). Reproduce first; then keep the link in the document.

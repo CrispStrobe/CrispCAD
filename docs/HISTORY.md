@@ -1,0 +1,563 @@
+# History: what was finished, and when
+
+This file records finished work: what landed, commits, measured numbers and test results. The open
+tasks are in [PLAN.md](PLAN.md), which holds only actionable, scoped tasks (owner's rule, 2026-12-15).
+A finished task keeps its P-number here, so references such as "PLAN.md P13" in code comments and
+other docs are found under that number in this file. Older history and the reasons behind earlier
+decisions are in [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md); document versions in
+[PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
+
+Newest first.
+
+## 2026-12-15
+
+### Summary (all on CrispCAD `main` unless marked)
+
+- **P23a guard and kernel 0.1.15** (115fe21, 05fbb87): no exact result that contradicts the mesh kernel leaves the app.
+- **P12.0 tool base** (a154f9b and following): select first, arrow with a number, panel or sheet, preview, exact result.
+- **P12a sheet metal basics** (8bd1e9b, 75299d6, 6b3e3fb) and **P12c complete** (6b7c5bf, 38b1d02, f9cdb0c, 0cb72d8a): base,
+  flange, cut-out tool, overlaps red, hems (single, double, rolled, teardrop), 180° folds, partial flanges with reliefs, corner
+  reliefs from the bend-line crossing, a bend order called one only when checked, bend table on the drawing.
+- **P12b surfaces** (2a59bb9, 52e27ba): sheets from points, curves, edges; thicken, join, close, cut with a sheet; P23a self-checks
+  for sheets.
+- **P14 sketch on a face, P40 sketch in the view, P25 snapping** (bb91744, ba1790b, b61ac61, fda12d8): draw on a face with handles
+  or typed distances from all four edges; past the edge is hatched and named; snapping remembers points, crossings, extensions,
+  parallels, also for moving bodies.
+- **P13 numbers in scripts from the view** (4ee266f, f5654663): tap a face of a script body, drag the number that made it;
+  parameters and printer fits change at their source.
+- **P17 delete warning, P22 other apps' names, P24 agents cannot lose parts, P34 requirements** (006b8f6, 6a504a8, 359750b,
+  bae2a9b, 7ac36a6): requirements per axis, volume, mass, clearance (also one direction), hole by face, parameter.
+- **P16 agent preview, P20 first steps, P21 agents ask by pointing** (8cd41b9, a8a41ab, 9f96649).
+- **P27 mesh repair, P29 ready to print, P38 filament estimate** (d3bd391, 4292982, f52391d): weight within −6 %…+7 % of Bambu
+  Studio for ten parts, time −11 %…+38 %.
+- **P28 fits per printer** (a059691): profiles with measured or assumed values; A1 PLA values measured 2026-12-14 (stud 4.9,
+  socket 5.1, Technic bore 5.1); the UNO case takes its fits from the profile.
+- **P37 printed joints** (32b633a8, version 71): snap fit, twist lock, print-in-place hinge, dovetail, each with checks. Built,
+  not done: waiting for test prints (open task P37 in PLAN.md).
+- **P35 building instructions** (b03db37, 11f5929, a1b534f): LDraw steps and sub-models, steps by hand, booklet PDF with parts
+  pages and credits. Samples in `/Volumes/PortableSSD/agent-work/crispcad/p35-booklets/`.
+- **P26 FreeCAD import** (kernel 0.1.17): bodies, names, colours, parameters; Pad/Pocket/Fillet/Chamfer replayed and kept only
+  where they match the stored shape; 28 of 29 real files.
+- **Browser spec fix** (6ba18a4c): two editor specs used a bare `canvas` locator.
+- **UNO R3 case** (e217fc7): stud 4.9, sockets and pins 5.1 as measured on the A1.
+- **Kernel lab**: `@crispcad/exact-kernel` 0.1.15 (USD BRep 1.0.2 with our patches rebased), 0.1.16 and 0.1.17 (`importBrepBodies`
+  for FreeCAD `.brep` shapes).
+- **BrickWright**: #2790 to #2795 repaired the red browser gates of `main` (four faults in the app, two in the gates; combined run
+  on #2789, 49414801888, confirmed them); #2796 fixed a board chosen in Code within about a second of loading an example with a
+  circuit being dropped silently. #2789 merged (91a2907b31).
+
+Test state: full vitest on aaadd5d: 3029 pass, 0 fail (Mac, load ~12). Later commits: full vitest on Colab per task, failures only
+timeouts that pass alone. Pin candidate 0551414: full vitest 2884 pass at load ~200, the 35 timeouts all pass when rerun at low
+load; browser 958 tests, 925 pass, 32 skipped, 1 fixed (on the P12.0 tool base; vitest 2878 pass on 18c1786).
+
+### P23a. Guard against wrong exact results (115fe21)
+
+Kernel 0.1.14 joined a pipe elbow with a ball of the same radius, a flange and a body into a "valid" result of 22,094,535 mm³ and 2
+solids; without the ball (which can only add material) it is 24,273,674 mm³ and 1 solid, so at least 9 % was missing. Every exact
+result that is exported, shown as a measure or built on is now compared with the mesh kernel's (volume, box, number of solids) within
+what faceting explains, and refused by name otherwise: [how it works and what it can miss](PRECISION-AND-WORKSPACE.md#every-exact-result-is-checked).
+Of 717 scripts and 2,402 catalog models only the dome is newly refused. Cost: 1.1 s on 3.8 s for building the UNO case's base exactly;
+repeated requests reuse the check.
+
+### P23. Kernel on USD BRep 1.0.2: `@crispcad/exact-kernel` 0.1.15
+
+Lab `develop` dc1b37d3, release `exact-kernel-v0.1.15`. smlibwasm 0.6.2 built on USD BRep c9c5979 (before 1.0.1/1.0.2).
+- Changelog cases as tests (`tests/exact-kernel-base.test.ts`), also run on USD BRep's own 1.0.0 and 1.0.2 (Python package). Right in
+  0.1.14 already: crossing cylinder pairs at any angle and seam, mitres, mirrored unions (also lofts and splines), tori and thin discs
+  moved and through STEP, inward shells, the closed rim of a rounded open shell, fillets down to 0.001. Wrong in 0.1.14 and repaired by
+  1.0.2: three equal cylinders through one point (0 of 20 seam positions right in 1.0.0, 20 of 20 in 1.0.2); a fillet of radius 0.0001
+  took 58 s (now under a second). **Not** repaired by 1.0.2: the elbow with a ball in its corner (5.1 % or 98.7 % too small; a ball
+  turned about its centre gives the right body; stays refused by P23a); rounded corners that are not square, volume integrated up to
+  0.24 % wrong (mostly refused as not closed already); a ball across a pipe's end is still refused by smlibwasm's own check; an
+  outline that misses its axis by 0.00001 mm fails to revolve by a quarter turn or more (one that touches it is fine).
+- Patches: 29 smlibpy kernel files rebased onto 1.0.2 as diffs in the lab's `kernel-patches/` (estimate beforehand: 24 merge
+  cleanly, 5 with 19 conflicts: SmProtoTopology 8, SmOffsetExecutive 5, SmVertex 3, SmFace 2, SmMerge 1). Every time limit and guard
+  kept. Dropped because 1.0.2 has them: the whole `SmVertex.cpp` copy, and in parts `SmFace::HasSeamProblem`, the cone's end curves,
+  `Imprint` for Brep 1, `CombineProtoEdge`, the ProtoTopology destructor, `GlueCoincidentBrepVertices`, `ResolveOverlappingProtoEdges`,
+  `RemoveExcessFaces`. Combined: `SmMerge::ManifoldBoolean`. Two clean merges had to be corrected by hand.
+- Provenance: built from source on Linux x86_64, twice, same bytes; no longer the npm module (only the loader and JavaScript are).
+- Before and after (`EXACT_KERNEL_VERSION` 0.1.15): 218 documents (107 converted scripts with exact features, 101 catalog models,
+  8 saved projects and fixtures, the UNO case), 3,109 bodies, 179 exact features. Volumes, areas, boxes and solids agree within 1e-7;
+  all features rebuild; STEP files read back with the same volume (469 list their entities in another order). Four bodies have faces
+  with other names where two operands coincide: the honeycomb bracket (2) and the scout rover's electronics carrier (5, in three
+  projects); nothing refers to them. All 717 scripts: the same 435 convert, 3,709 bodies the same volume. Commands recorded with
+  0.1.14 replay as stale.
+
+### P12.0 – P12c. Tool base, sheet metal, surfaces
+
+- **P12.0 shared tool base** (done 2026-12-14; [UX-MODELLING-TOOLS.md](UX-MODELLING-TOOLS.md)): a second tap chooses edges and faces,
+  a bar offers the tools, the tool runs in the view and the side panel. Round, bevel, hollow and tilt (draft) on it, for new and
+  existing features, with edge groups (P15 part one); the modal window gone. `remove-feature` in terminal, MCP and CLI.
+- **P12a sheet metal, basics** (done 2026-12-14): command [`sheetmetal`](TERMINAL-WORKSPACE.md#sheet-metal), MCP `cad_sheet_metal`
+  and `cad_flat_pattern`; Sheet, Flange, Bend and the flat pattern beside the model with linked selection and *For cutting*
+  (`sheet-metal-tools.ts`, `sheet-plate-panel.ts`, `flat-pattern-panel.ts`); 16 kernelCAD scripts convert. Owner decision 2026-12-14:
+  a flange keeps the outside size by default; "bend starts at the edge" is the other choice, stored per flange. Kernel trial
+  2026-12-14: a 100×60×2 plate with two 25 mm flanges (inner radius 3, K 0.44) unfolds to 152.18937949592842 mm, the formula gives
+  152.1893794959284; a surface through 7×7 points thickened by 2 mm is one part after 1.6 s. Tests: `tests/sheet-metal*.test.ts`,
+  `mcp-sheet-metal`, `kcad-sheet-metal`, `tests/browser/sheet-metal.spec.ts`. Since 2026-12-15 the arrow also turns the flange.
+- **P12b surfaces, basics** (2a59bb9, 52e27ba; version 63): command [`surface`](TERMINAL-WORKSPACE.md#surfaces), MCP `cad_surface`;
+  `surface` nodes, exact-feature `thicken`, `join`, `split` with `others`; checks for sheets in
+  [PRECISION-AND-WORKSPACE.md](PRECISION-AND-WORKSPACE.md#every-exact-result-is-checked). Editor: *Surface* on chosen edges (Between,
+  Along, Fill), a bar on sheets with *Thicken*, *Join* (open edges red), *Close*, *Cut with it* (`surface-tools.ts`, `sheet-bar.ts`).
+  Measured: a 7 × 7 point dome over 60 × 60 mm thickened by 2 mm is 7402.2612 mm³, watertight and the same after STEP; six faces of
+  20 × 10 × 5 join into 1000 mm³, five closed by *Close* too; a 50 × 50 × 30 block split by a dome is 29442.615 + 45557.385 mm³.
+  Tests: `tests/surfaces.test.ts`, `mcp-surfaces`, `surface-tools`, `tests/browser/surfaces.spec.ts`.
+- **P12c sheet metal, complete** (versions 67, 68, 70): Cut-out tool; overlaps red on the bent part; an ordinary cut through a flat
+  part keeps the sheet; a K-factor field for imported bends; hems (single, double, rolled, teardrop; reference values: single, rolled,
+  teardrop match the other app's, double is 15884.956 / 78.671, theirs 0.5 mm longer); 180° folds (built by us where the kernel's fold
+  is invalid); flanges over part of an edge (`--inset`); reliefs rectangular, round and tear (0.1 mm) beside the bend; flanges on both
+  sides of corners wider than 90° with an inset of 0.05 mm or more (a hexagonal tray unfolds); corner reliefs (rectangular, tear;
+  round refused, the kernel cannot lay it flat); a bend order named only when checked; the bend table on assembly drawing sheets. The
+  other app's corner value: flat 126.524 matches two inward flanges; its volume 20069.492 needs a gap definition we could not
+  reconstruct (ours 20088.566). Tests: `tests/sheet-metal-complete.test.ts`, `mcp-sheet-metal`,
+  `tests/browser/sheet-metal-complete.spec.ts` (chromium, ipad).
+
+### P13. Change numbers inside a script body from the view (4ee266f, f5654663)
+
+No new document version. Parser: `codeSourceMap`. Core: `packages/core/src/code-numbers.ts` (face → call, the numbers that made a
+face, mapping to a literal, a parameter or a constant; refusals with the reason; the guarded edit; reach; the arrow's motion), command
+`script-number list|set` (`code-number-commands.ts`), MCP `cad_script_number`, CLI `run … "script-number …"`. Editor:
+`script-number-tool.ts` (bar entries such as "Height 20", "Hole Ø 5.1", preview of changed copies, *Number* list, *Show in the
+script*); a tap on a face marks its call in the code workspace. Exact features on the body are recomputed in the same Undo step.
+Fit-bound numbers change the fit in the active printer profile, else the script's default. Tests: `tests/code-numbers.test.ts`,
+`tests/mcp-script-number.test.ts`, `tests/browser/script-number.spec.ts` (plate and UNO base, chromium and ipad).
+
+### P14. Sketch on a face (bb91744, version 62) and P40. Sketch in the view
+
+- P14: rule for the face's frame, data, `face-sketch`, MCP `cad_sketch_on_face`, CLI, STEP, *Sketch here* and *Extrude or cut*;
+  SVG, DXF and linked costumes land on a face (`editor.sketchFaceTarget()`, `editor.sketchFaces()`,
+  `session.addSketch(profile, {plane: {face}})`, `editor.openSketchExtrusion(id)`). Tests: `tests/face-sketch*.test.ts`,
+  `tests/mcp-face-sketch.test.ts`, `tests/browser/face-sketch.spec.ts`.
+- P40: drawn in the view (`packages/editor/src/face-sketch-view.ts`) with the face's outline, 0, 0, X and Y, handles (44 px
+  targets, one moves the whole outline), typed sizes and distances from all four edges; past the outline hatched and named ("5 mm past
+  the lower edge: this makes a notch"); snapping in `packages/core/src/face-snap.ts` (corner, middle of an edge, middle of the face,
+  on an edge; a label says which); a split by a cut is reported; the lost-face way out runs in the browser.
+
+### P25. Snapping that remembers (fda12d8)
+
+`packages/core/src/point-snap.ts` (`snapPoint`, one pure function with memory), used while moving bodies on the workplane
+(`packages/editor/src/move-snap.ts`; Snap switch, Alt moves freely) and in the in-view sketch on a face. Tests:
+`tests/point-snap.test.ts`, `tests/browser/move-snap.spec.ts`.
+
+### P16. See an agent's change before it applies (8cd41b9)
+
+[MCP.md](MCP.md#working-in-the-open-editor): panel with pictures now and after, parts, volume, size and the diff; Apply, Discard with
+a reason; "apply at once" switch (browser preference); above 400,000 triangles the preview on request. The tool call waits up to 10
+minutes and gets `live.outcome` or the reason. A change that does not build is refused as such. Tests: `tests/agent-review.test.ts`,
+`tests/mcp-live.test.ts`, `tests/browser/agent-review.spec.ts` (chromium, ipad, German).
+
+### P17. Name what depends on a part before deleting it (006b8f6)
+
+The delete is tried on a copy and compared, so the sentence names what really goes (features, parts, mates, connectors, tracers,
+parameter links, exploded-view steps, requirements; linked instances become copies; drawing sheets that show it). Delete or Cancel
+before Delete and Cut, only when more goes; `dependents`, `delete`'s answer, the MCP/CLI refusal.
+
+### P20. First steps inside the app (a8a41ab)
+
+`packages/core/src/first-steps.ts`, `packages/editor/src/first-steps-panel.ts`: File › First steps…, the palette ("tutorial",
+"anleitung") and a button on the empty model open three guides (6, 4 and 7 steps: box with a hole, name tag, LEGO-compatible holder).
+*Show me* rings the real control; a step is done when the document shows it; × leaves and the guide resumes (browser preference);
+offline. Tests: `tests/first-steps.test.ts` (8 sockets of 4.9 mm and the pen pocket measured), `tests/browser/first-steps.spec.ts`
+(chromium and ipad). Not yet shown with a real first-time user (open task P20b).
+
+### P21. Agents ask by pointing (9f96649)
+
+[MCP.md](MCP.md#asking-the-user-by-pointing): `cad_get_selection` (the P33 slice: selection as stable names), `cad_ask_user` with
+`pick` (bodies, edges or faces, a count, a body) or `variants` (2 or 3 built from terminal commands on copies; the chosen one applies
+as one Undo step). Declining carries the user's note. Tests: `tests/agent-ask.test.ts`, `tests/mcp-live.test.ts`,
+`tests/browser/agent-ask.spec.ts` (chromium and ipad).
+
+### P22. Tool names of other apps (6a504a8)
+
+`otherAppNames` in `command-registry.ts`, English and German; a whole name ranks the tool first ("Sketch & extrude · push/pull").
+
+### P24. Agents cannot lose parts unnoticed (359750b)
+
+[MCP.md](MCP.md#no-part-is-lost-unnoticed), `tests/mcp-loss-guard.test.ts`: every MCP/CLI change is compared with the model before
+it (bodies, volume, separate pieces, the parts a script is built from); a loss not named in `acceptLoss` is refused, a named one
+recorded; more loose pieces are a warning; a time limit per command (120 s) stops a call without a change (a P33 idea); answers mark
+texts from the model and files as data.
+
+### P26. Import FreeCAD files, first slice (exact kernel 0.1.17)
+
+`import freecad`, MCP `cad_import_freecad`, CLI `crispcad import <project> <file.FCStd>`, File › Import FreeCAD file…
+([FREECAD-IMPORT.md](FREECAD-IMPORT.md); clean room). PartDesign bodies and shown Part objects become bodies with names and colours
+(the P33 idea), Part primitives and their Booleans editable, App::Part as groups, spreadsheet aliases and variable sets as parameters.
+Pads, pockets, fillets and equal chamfers replayed and kept only where they match the stored shape; other steps use FreeCAD's shape,
+named in the report. Kernel `importBrepBodies` (0.1.16, 0.1.17); own `.brep` topology reader numbers edges as FreeCAD does. Tests:
+files from FreeCAD 0.21.2, 1.0.2 and 26.3 (`tests/fixtures/freecad/`), replayed steps match to 1e-15. Real files: 28 of 29 (FreeCAD
+examples, FreeCAD-library), 288 bodies.
+
+### P27. Repair a downloaded mesh (d3bd391)
+
+`repair` (terminal, MCP `cad_repair_mesh`, CLI), *Repair mesh* on the bar and in Drawings and checks, a panel with the list and a
+preview (`packages/geometry/src/analysis/mesh-repair.ts`, `packages/core/src/mesh-repair.ts`, `packages/editor/src/mesh-tools.ts`).
+A mesh file that is not a closed solid imports as a reference. Fixed: near corners, zero-area and doubled triangles, inner walls,
+T-junctions, edges with more than two triangles, flipped triangles and shells, openings (flat: any size; curved: up to 5 % of the
+surface), loose debris, overlapping shells. Refused by name: large curved openings, one-sided shells, self-crossing surfaces. 82 000
+triangles with faults: about 2 s. Tests: `tests/mesh-repair*.test.ts`, `tests/browser/mesh-repair.spec.ts` (chromium, ipad).
+
+### P28. Fits by name, measured per printer (a059691, version 69)
+
+Profiles with name, material, nozzle, date and per-fit measured or assumed values; `param d: mm = 4.9 fit "LEGO stud";` and
+`hole clearance M3 fit "M3 loose"`; fits LEGO stud and 3 mm dowel (pegs), LEGO socket, Technic pin, M3 loose, 608 bearing press fit;
+`printer` in terminal, MCP, CLI; Printer and fits panel with *Test piece*. The UNO base and lid name their three fits;
+`build.mjs --printer generic-pla` builds from the same scripts (base 42420 instead of 42188 mm³). Coupons were corrected on
+2026-12-14 to match the part (48 circle sides, not 64).
+
+### P29. Ready to print (4292982)
+
+`packages/core/src/print-prep.ts`, `packages/editor/src/print-tools.ts`, no new document version. `lay-flat` (MCP `cad_lay_flat`,
+*Put a face down*, *Put this face down*); `fit-bed` (MCP `cad_fit_bed`, panel *Split to fit the bed…*): evenly spaced cuts as split
+nodes, at least two pin holes per joint (one more per 80 mm, at most six), pins as bodies, thin joints named and left to glue;
+clearance 0.3 mm on the diameter (from P28's Technic-pin measurement); bed default 220 × 220 × 250 mm. First-layer bevel as an export
+option (STL/3MF dialog, MCP `firstLayerBevelMm`, CLI `--first-layer-bevel <mm>`), 45° in 0.1 mm steps.
+
+### P34. Requirements kept in the model (bae2a9b, version 64) and follow-ups (7ac36a6, version 65; 0fd8102)
+
+Size per axis, volume, mass, clearance, hole diameter (exact body), parameter; `require` in terminal, MCP and CLI; edits report them;
+sweep cases pass or fail; Requirements list with a red box on the body. Follow-ups: `require clearance A B sideways|along x|y|z
+min|max` measured as free travel; `require hole <body> face <name>`; the delete question asked also when it cannot be worked out. UNO
+case: 87.8 × 71.8 mm fits 88 × 72; the board rests on the posts (so "at least 0.2 mm between board and base" is broken, which is
+right); it moves about 0.2 mm sideways, so the example keeps at least 0.1 and at most board_fit + 0.05 mm.
+
+### P35. Building instructions (b03db37, 11f5929, a1b534f; version 66)
+
+[BUILDING-INSTRUCTIONS.md](BUILDING-INSTRUCTIONS.md): 23 of 32 OMR models have `0 STEP`; all 32 import with steps, sub-models as
+sub-assemblies, part numbers and colours. Parts list and BOM grouped by part and colour, open parts counted. `steps`, Assembly ›
+Building instructions…, `cad_instructions`, CLI `instructions`; booklets checked for a 25-part car, the 621-part fire truck 5590-1
+(German) and the UNO case by hand.
+
+### P37. Joints for printed parts: built (32b633a8, version 71), not done
+
+`packages/core/src/print-joints.ts` (constant-section cantilever, bayonet with L slots, knuckles held by 45° cones, 15° dovetail
+flanks), command `joint`, MCP `cad_joint`, CLI, tool *Printed joint* (`packages/editor/src/joint-tool.ts`). A joint is a CAD Script
+with two or three code objects. Fits added (assumed): Snap fit play 0.2, Twist lock play 0.25, Print-in-place gap 0.3, Dovetail play
+0.15 mm per side. Checks: snap-arm strain ε = 1.5·t·y/L² against an assumed PLA limit of 2 % along and 1 % across the layers, hook and
+lug engagement, walls ≥ 1.2 mm, overhangs, bridges (10 mm), hinge gaps, fold range; `crispcad printability` agrees. Coupons (five
+plays each, STL and 3MF, README): `/Volumes/PortableSSD/agent-work/crispcad/p37-coupons/`. Tests: `tests/print-joints.test.ts`,
+BrickWright case for version 71; full vitest on Colab 3113 of 3114 (a 5 s timeout in `model-library-source-seed` passes alone);
+`tests/browser/print-joints.spec.ts`: snap fit passes on chromium.
+
+### P38. Filament and time estimate (f52391d)
+
+`packages/core/src/print-estimate.ts`: `estimate` (MCP `cad_print_estimate`, CLI), panel *Filament and time…*. Layers, walls, skins,
+infill; time from paths at effective speeds, at least 6 s per layer, plus a start. Compared with Bambu Studio 02.09.01.70 (A1 0.4,
+0.20 mm Standard, PLA Basic, supports off; predicted time, not a real print):
+
+| Part | Solid (g) | Estimate (g) | Slicer (g) | Weight error | Estimate (min) | Slicer (min) |
+|---|---|---|---|---|---|---|
+| cube 20 | 10.1 | 3.58 | 3.65 | −1.9 % | 12 | 12 |
+| cube 40 | 80.6 | 20.63 | 20.32 | +1.5 % | 29 | 28 |
+| cylinder Ø30 × 10 | 8.9 | 3.29 | 3.35 | −1.9 % | 8 | 7 |
+| plate 80 × 60 × 3 | 18.1 | 11.32 | 11.57 | −2.2 % | 15 | 15 |
+| tower 15 × 15 × 80 | 22.7 | 8.22 | 8.25 | −0.4 % | 42 | 43 |
+| open box 60 × 40 × 30 | 19.6 | 17.09 | 18.22 | −6.2 % | 25 | 25 |
+| sphere Ø40 | 41.9 | 12.09 | 11.30 | +7.0 % | 22 | 25 |
+| L-bracket | 14.2 | 6.94 | 6.86 | +1.2 % | 20 | 21 |
+| tube Ø30/24 × 40 | 12.8 | 8.49 | 8.53 | −0.4 % | 22 | 24 |
+| washer Ø50/20 × 4 | 8.3 | 4.56 | 4.69 | −2.6 % | 8 | 8 |
+
+Weight has no fitted constant: −6.2 % to +7.0 % is its measured error and the range shown. The four time constants were fitted to
+these parts; leave-one-out gives −11 % to +38 % (in-sample −10 % to +9 %). The solid volume is 1.5 to 4 times the printed weight.
+
+## 2026-12-14
+
+### From the UNO R3 chassis session
+
+A design session built an Arduino chassis and logged eight obstacles (CAD-01 to 08); failing models in
+`tests/fixtures/uno-chassis/`. Full vitest at 972a862: 2606 pass.
+- **CAD-01 non-manifold unions, fixed**: bodies with collapsed vertices are evaluated again with touching union parts welded
+  (`weldTouching` in `packages/geometry/src/kernel.ts`), per body, only when it closes the mesh.
+- **CAD-02 inspect and export disagree, fixed**: inspection judges the welded mesh; STL/3MF/OBJ exports name bodies that are not
+  closed (`meshIssues`, `warning`; status line); the file is still written.
+- **CAD-05 hidden unsupported regions, fixed**: listed first, `unsupportedRegions`, `overhangsOmitted`; `allOverhangs` (MCP),
+  `--all-overhangs` (CLI).
+- **CAD-04 exact drawing over 60 s, fixed** by exact-kernel 0.1.13; `tests/exact-drawing-many-faces.test.ts` holds it under 30 s.
+- **CAD-03 dimensions on code bodies, done** (P7, version 57); `examples/uno-r3-lego-case/drawing.txt`.
+- **CAD-06 live session, done**: `cad_live_session`, File › Connect to an agent…; edits as single Undo steps, refused when the user
+  changed the model meanwhile (`apps/mcp/live.mjs`, `packages/editor/src/live-panel.ts`).
+- **CAD-08 shared configuration, done**: `param drive`, Parameters panel (version 56).
+- **CAD-07 templates**: `examples/uno-r3-lego-case/`, LDraw parts for LEGO; a board-template library waits for a second board.
+- **Licences** ([LICENCES.md](LICENCES.md)): any CC licence except -ND, non-commercial confirmation at import and every export,
+  `licence` command and dialog (version 56).
+- **kernelCAD script workspace** in the editor (command `kcad`); code workspaces no longer hide Apply.
+- Fits measured on the owner's Bambu Lab A1 (standard mode, coupons of `examples/uno-r3-lego-case/`), as modelled diameters: stud
+  **4.9 mm** (assumed 4.8), socket **5.1 mm** (4.9), Technic pin bore **5.1 mm** (5.0); entered in base and lid.
+
+### Finished tasks
+
+- **P0 state**: app code 0f57f95 (version 59): vitest 2725 pass, 1 skipped (290 files); every `chromium` spec file passed over several
+  runs on 674e051 to 0f57f95; of `ipad` only the drawing, planetary and printability specs ran.
+- **P4 item 1**: the `.lyl` iPad spec passes; the import report is written after the build. Landed earlier in 344fd00
+  (`packages/geometry/src/lyl/`, [LYL-IMPORT.md](LYL-IMPORT.md)), clean-room, no new document version.
+- **P4b LDraw** (`packages/geometry/src/ldraw/`, [LDRAW.md](LDRAW.md)): model import, library parts as fit references, `.dat` export;
+  no new document version. Parts such as 2780 import as closed solids; Check interference can include references; 3MF export carries
+  recorded sources ([MODEL-ATTRIBUTION.md](MODEL-ATTRIBUTION.md)); the official `complete.zip` works in editor and CLI. 311 of 319
+  shells of the first sample and 740 of 766 of a second one close. Licences of LDraw files and credits of re-imported 3MF
+  ([LICENCES.md](LICENCES.md)).
+- **P7 edge and curve dimensions on assembly sheets by command** (version 57): `drawing anchors`, `drawing dimension`, MCP
+  `cad_drawing_sheet`, also for coded bodies; saved data equals the dialog's byte for byte (`tests/drawing-assembly-dimensions.test.ts`).
+  Since version 58 a dimension follows a hole or edge whose call or primitive is certain; sheets without exact edges warn after a
+  change; linear dimension text runs along its line (ISO 129-1); hidden lines no longer show beside curved edges
+  (`tests/exact-drawing-hidden-gaps.test.ts`).
+- **P9 a. Labelled faces and queries** (fc311ac, 67a1a5b; 64 scripts; version 60): `'wall'`, `'rim'`, `'hole1.wall'`, `q`,
+  `selectEdges`; a query is answered once and stored as names. `tests/kcad-labels.test.ts`.
+- **P9 b. Splines and sections along a rail** (21 scripts): OpenCASCADE's control points; straight rails, mitred, rounded or bent;
+  springs, tubes, turned loft sections, lathe axes. Refused: smooth rails, rails away from the origin. `tests/kcad-curves.test.ts`.
+  435 of 717 lab scripts convert ([coverage](KERNELCAD-COVERAGE.md)).
+- **P9b. Face names that follow the construction** (version 59): [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md);
+  `tests/face-names.test.ts`, `tests/face-numbers-old-documents.test.ts`. Known weaker: faces that coincide in a union go to either
+  body (kernel); pieces and edges with equal surroundings are told apart by position; a structural edit of the call that made a face
+  loses its references (reported).
+- **P10**: the kernel lab's quality ratchet is green since 2214c81be.
+- **P12.0, P12a**: see 2026-12-15 above. `@crispcad/exact-kernel` 0.1.14 exposed `k.sheetMetal`, `k.sheet` and `draft`.
+
+### Decisions
+
+- The owner approved all proposals from comparing other CAD apps (P13 to P40) and their order. Sources in
+  [PARAMETRIC-CAD-STRATEGY.md](PARAMETRIC-CAD-STRATEGY.md#fluidcad).
+- "Connect to an agent…" stays in BrickWright's File menu.
+- **Considered and left out:** JavaScript as the model (opening a file would run its code); a hub for packages that run code;
+  FluidCAD's kernel and feature SDK (OpenCascade, LGPL); a node graph; a push/pull mesh model (would cost exact bodies and names);
+  steel frames, welding, plate nesting and milling (InventCraft); plugins that run code.
+
+## 2026-12-10/11
+
+All on CrispCAD `main`.
+- **Model library: the kernel lab catalog** (bd56298, 646c0ce, 3d2cc5f): 2,402 CC0 models as editable CAD Script, loaded only on
+  "Kernel lab catalog (CC0)"; volumes within 1 % of the lab's build (spheres at 48 segments). `library/kcad-catalog/` (4.5 MB).
+- **kernelCAD import on the fly** (bd56298): File › Import kernelCAD script…, `crispcad import`, MCP `cad_import_kcad` /
+  `cad_convert_code` with `kcad`; own type stripper, CC0/MIT gate. 5fd5686 fixed a minified-build bug; 3d2cc5f added a guard test.
+- **IGES import** (e499b10): clean-room reader, solids as exact bodies, refuses partial imports ([IGES-IMPORT.md](IGES-IMPORT.md)).
+- **Mesh formats** (2daac08): OBJ/PLY/3MF import, OBJ (+MTL, ZIP) and coloured 3MF export.
+- **Typed edit commands, faces, mass, BOM, MCP/CLI parity** (a285ecb, ecf6b5a, e2d1b65).
+- **Drawing sheets by command** (184200d), **Check interference / Measure (mesh)** (cf27112), **Section probe** (71a4a66).
+- **Parameter sweep and revision diff** (52b25b0): `sweep`/`diff`, MCP `cad_parameter_sweep`/`cad_diff`, CLI, two dialogs.
+- **Ordinate and baseline dimension sets** (7bf2424, version 55; ordinate label spreading ported from kernelCAD, MIT).
+- **Layerling `.lyl` import** (344fd00), clean-room.
+- **Touch**: 44 px File/Edit menu items and Export buttons (5fd5686).
+- **Test debt paid**: library manifests' lockfile hash, German MCP descriptions for every tool (enforced by
+  `tests/cli-verbs.test.ts`), model-library spec fixed.
+
+Test state: full vitest 2566 pass, the 10 failures fixed and passing alone (4ee17c7). iPad Playwright: model-library (all 39), kcad
+catalog, IGES, mesh formats, drawing sheet, geometry checks, editor menus, sweep-diff pass.
+
+## 2026-11 milestones (from the former ROADMAP.md)
+
+ROADMAP.md was retired on 2026-12-15 (open tasks: [PLAN.md](PLAN.md)); its milestone record follows as it stood. The earlier
+plan of 2026-11-24 is [CrispCAD convergence](CRISPCAD-CONVERGENCE.md) (terminal and command layer, the optional exact SMLib
+backend, the catalog cross-check). Its possible CrispMesh path is in [CRISPMESH-INTEGRATION.md](CRISPMESH-INTEGRATION.md).
+"Next" lines below are the plans of that time, not current tasks.
+
+### Now: a usable standalone CAD workbench
+
+Implemented in the current workbench update: labeled tool groups, a camera-synchronized front/right/top view cube, other principal views, a millimetre baseplate, framing and zoom, perspective/orthographic projection, snap controls, and placing bodies on the workplane. Keep navigation and view preferences outside the CAD document and undo history. Keep the editor embeddable with instance-local events and complete disposal.
+
+The Layerling screenshot supplied by the owner is a visual workflow reference. Implement our own UI and interaction code; do not copy its implementation, assets, or translations. That navigation milestone did not add advanced modeling operations. The sketch-template/extrusion foundation below is now implemented; general sketch constraints, fillets and STEP remain ahead.
+
+### Shared Brickwright editor and simulation
+
+The Brickwright integration now packages the same editor, geometry and simulation
+workers used by the standalone app. Host-owned sessions retain undo across mounts;
+SB3 sidecars retain the full versioned design. Shared simulation includes worlds,
+materials, motors, axle/slider/pivot connections, traces, live interaction and
+bounded replay. The native app and host SDK use the same qualified Jolt release.
+See [coverage and limits](SIMLAB-PARITY.md).
+
+Keep releases synchronized with `build:brickwright-sdk`, Brickwright's
+`sync-cad-sdk.mjs`, and `verify:brickwright-sync`. Host visibility, persistence and
+program controls remain in Brickwright. LEGO-specific geometry/connectors and
+custom-part mechanical qualification are still explicit host responsibilities.
+General spring deformation, gear/belt/thread mates, runtime assembly fitting and
+hosted collaboration remain separate work. See [integration](INTEGRATION.md).
+
+### Required product direction: UX, parametrics and iterations
+
+The finished editor must meet or exceed the reference's usability and versatility,
+with independent implementation and permissively licensed dependencies. See
+[UX-AND-PARAMETRIC.md](UX-AND-PARAMETRIC.md) for workflow acceptance, optional
+parametric architecture, persistent revision semantics and the remaining work.
+
+Current milestone adds the full category catalog and persistent model iterations.
+The next delivered milestone adds a native macOS host and optional named parameters,
+unit-aware formulas and primitive/transform bindings, including retained boolean
+operands; see [PARAMETERS.md](PARAMETERS.md).
+Full parametric sketches/B-rep and complete mechanical/elastic simulation are
+separate implementation milestones with explicit qualification requirements.
+
+### Workbench revision after owner inspection
+
+Implemented: a single application row, one Shapes entry, consolidated File/Export,
+About and Settings, project library, compact iteration selector, stronger selection
+indicators, default Select/drag with V/Escape, and visible numeric transform fields.
+Screw/thread/nut and heart recipes are editable and regenerate transactionally;
+other catalog generators still need their specific controls. Normal saved `.bcad`
+files include history. macOS mirrors the library to a configurable filesystem
+folder and refuses file updates that discard or rewrite saved iterations.
+
+### Parametric foundation: implemented 2026-11-13
+
+Document version 3 retains separately identified analytic sketches and versioned
+extrusion features, with unit-aware expressions and deterministic dependency
+analysis. A shared sketch can drive several extrusions and retained booleans.
+The Sketch dialog preflights the whole solid and commits one undoable edit;
+reopen, archive history, duplicate, paste and Jolt collision invalidation retain
+the definition. Existing version 1/2 projects remain supported.
+
+The concrete schema, headless APIs, reference boundaries and next implementation
+order are in [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md). Prioritize headless catalog
+features and sketch entity/constraint contracts next, then further solid features,
+semantic attachments/mates and incremental recomputation. The current profiles
+are rectangle/circle templates, not a freehand constrained sketch editor.
+
+### Parametric CAD strategy and practical modeling workflow
+
+The cross-application comparison, pinned FluidCAD/Solidcraft/Macad3D source reviews,
+licensing boundary and implementation order are in
+[PARAMETRIC-CAD-STRATEGY.md](PARAMETRIC-CAD-STRATEGY.md). Prioritize constrained
+sketches, scoped part inputs, stable outputs and datum-based references over
+copying another editor's preset list. Solidcore is an experimental permissive
+exact-backend candidate to benchmark; no new kernel has been adopted.
+
+The current library presents 30 essentials by task, including retained parametric
+L bracket, mounting plate and spacer templates. The other 22 constructions,
+including SBC and QR, are discoverable through Additional shapes or search.
+Existing models and factory IDs remain supported. XYZ values are optionally
+shown beside the selection and update during transform/direct drags, as do the
+inspector values. Preview frames are not history entries; accepted release is one
+edit. The preference belongs to the host/view, not the saved CAD definition.
+
+### Code-defined parts and model browser: implemented 2026-11-13
+
+Document v4 retains original CAD Script source and scoped overrides. GUI preview
+and accepted edits share the same core compiler/kernel as the headless stdio MCP
+server. Full archives retain all iterations. See [Code mode](CODE-MODE.md) and
+[MCP](MCP.md) for the supported subset and the headless/live-window boundary.
+Next: live host transport with revision guards, reusable parameterized functions,
+2D code profiles and constrained sketch integration. An implicit field backend is
+an optional research path, inspired only by ImplicitCAD documentation; no AGPL
+implementation or new kernel is adopted. Require explicit tolerance and mesh/
+collision qualification before such a backend can produce printable bodies.
+
+The model browser now uses compact body rows, collapsible authored boolean inputs,
+code parameters, sketch/extrusion inputs, and model parameter/sketch sections when
+present. Generated preset internals remain hidden. Preserve selection and keyboard
+editing when browsing inputs. Saved iterations remain in the existing selector;
+construction dependencies are not a second chronological history. Add constraints,
+datums, assemblies and feature suppression/rollback only with their real data
+models and editing tools. Do not add empty categories or imply a solver exists.
+
+Browser interaction and staged UX acceptance are in [Model browser](MODEL-BROWSER.md).
+
+[Constraint solving](CONSTRAINTS.md) pins the CAD-modeling-app/dart_csp review,
+records executable Dart/JS probes, and specifies the retained entity model and
+optional geometric solver extension. This is the next constrained-sketch path,
+not a claim that a general sketch solver is already integrated.
+
+The updated [constraint performance](CONSTRAINT-PERFORMANCE.md) probes qualify
+current dart_csp geometric sessions in JS/Wasm workers. Production integration
+still needs our retained sketch entities, worker adapter and coupled-sketch acceptance. [Localization](LOCALIZATION.md) and
+[workbench preferences](WORKBENCH-PREFERENCES.md) record the current English/German,
+editable lettering, projected numbers, transformed dimensions and appearance APIs.
+
+### Workspace and library follow-up (2026-11-13)
+
+Delivered compact dismissible menus, independent browser/canvas columns, browser
+history footer, Projects in File, adaptive selection actions, Shift/Fine controls,
+34 tested original code examples, new-code/sketch workplane placement and expanded
+About with offline notices. STL import/export remain mesh workflows.
+
+Next library milestone: per-asset provenance in documents, a validated catalogue
+manifest, attributed export sidecars and hash-checked local cache before remote
+catalogue insertion. Start with original code examples and CC0 calibration parts;
+review native FreeCAD assets and individual Thingi10K grants. Storage and content
+licence boundaries are in MODEL-LIBRARY.md. No mass dataset import or new remote
+library repository is implied by this plan.
+
+### Shared GUI and source milestone (2026-11-14)
+
+File → Model source now provides a nonmodal projection of the retained model. GUI
+actions patch source fields/calls; an accepted source Apply is one normal modeling
+transaction with undo and saved history. Source recipes reconstruct generated parts
+through the same factory as Properties. Draft conflict checks, semantic merging,
+project-contained assets and complete source/history round trips are implemented.
+See [the workflow and schema](UNIFIED-DESIGN-SOURCE.md).
+
+Next: integrate constrained sketch entities and the qualified geometric worker
+through these same transactions; add feature suppression/rollback and richer
+source mapping only with their retained dependency models. Existing source-backed
+primitives, sketches, booleans and generators provide the shared foundation.
+
+### Fast construction follow-up (2026-11-14)
+
+Delivered: optional lower-right shapes dock, drag/tap onto highlighted faces,
+editable oriented placement previews, fine snapping, safe cancellation, Solid/Hole
+cutters and rectangle selection. Existing popup insertion and transform workflows
+remain available. See [workflow acceptance](UX-AND-PARAMETRIC.md#fast-construction-workflows-2026-11-14).
+
+Next priorities: previewed alignment, persistent face workplanes, duplicate-repeat,
+lock/hide/isolate and direct dimension handles. Keep these contextual and usable
+without a keyboard; do not add another permanent ribbon or explanatory text wall.
+
+### Everyday generator retention — 2026-11-15
+
+Twelve additional shape families now retain numeric design recipes shared by
+Properties, Model source and MCP. Linked hollow-part dimensions and separate
+surface-detail controls are implemented. The catalogue parameter gap is now 27
+presets. See [RETAINED-SHAPES.md](RETAINED-SHAPES.md) for the exact scope,
+legacy handling and the remaining formula/constraint boundary. Cutting tools and
+enclosure parts are next; functional mechanical parts follow with fit and
+collision evidence.
+
+### Existing-object surface dragging — 2026-11-15
+
+Existing selections now have default-on surface contact dragging, a magnet/`C`
+opt-out, visible face targets and temporary Alt bypass. Relative geometry and
+scales are preserved; one release creates one transform/history step. Exact
+source-buffer bounds are cached, input is coalesced per frame, and the shape
+palette no longer blurs the canvas. See [SURFACE-DRAGGING.md](SURFACE-DRAGGING.md)
+for behavior and the limits of the performance evidence.
+
+### Cutting/enclosure generator retention — 2026-11-15
+
+Counterbores, countersinks, rounded ports, screw bosses and ribs now retain their
+design inputs across Properties, model source, MCP and revisions. Countersink
+seat depth is derived from the angle and displayed live; clearance is diametral.
+Edited bores, support ribs and recesses have actual-geometry collision tests.
+The remaining shape-parameter gap is 22. Curves/vessels and mechanical parts
+remain ahead; this does not add constrained sketches or certified fastener fits.
+
+### Curved/hollow generator retention — 2026-11-15
+
+Six more shapes retain profile and section inputs across GUI, model source, MCP
+and saved revisions. Vases use a smooth profile with a separate floor; finishing
+washers derive seat depth from their angle. Collision construction handles dense
+radial profiles, small tips and compound-sector seams without changing Jolt or
+loosening qualification limits. The parameter gap is now 16; bent tubes, lofts,
+mechanical constructions and decorative templates remain. See
+[CURVED-SHAPES.md](CURVED-SHAPES.md) for formulas and boundaries.
+
+### Retained transition/sliding templates — 2026-11-15
+
+Bent tubes, rectangular-to-round solid/duct transitions and dovetails now retain
+their dimensions through GUI, source, MCP and revisions. Section-grid collision
+metadata follows actual geometry; warped hollow cells have a bounded exact-kernel
+refinement path. Dovetail clearance offsets profile planes rather than scaling a
+key. The catalogue parameter gap is 13. Hinges, springs, gears, pulleys and other
+mechanical constructions remain next with explicit fit/clearance acceptance.
+See [RETAINED-TRANSITIONS.md](RETAINED-TRANSITIONS.md).
+
+### Optional screw thread redesign — 2026-11-15
+
+Owner steering prioritizes **Redesign thread** after local resizing. Pitch is
+kept by default; pitch or nominal turns per start can be chosen explicitly. The
+shared core/GUI/MCP transaction rebuilds physical dimensions, resets local scale
+and preserves undo/history and appearance. Fine/long thread support retains
+legacy defaults and actual-geometry collision gates. See
+[SCREW-REDESIGN.md](SCREW-REDESIGN.md). The catalogue parameter gap remains 13;
+springs and gears are still queued as the next retained mechanical templates.
+
+### Precision drafting and CAD exchange
+
+See [the drafting roadmap](DRAFTING-ROADMAP.md) for the TT motor plate acceptance workflow, linked drawing sheets, DXF and DWG, and the Sketch & Extrude changes.

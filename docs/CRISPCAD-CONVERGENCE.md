@@ -2266,6 +2266,28 @@ load, `prove:pins` has failed only in an unrelated i80386 font test whose python
 out: rerun it alone. Done when BrickWright `main` pins the new CrispCAD commit with those checks
 passing, and a dated note in `docs/CAD-EDITOR-INTEGRATION.md` says so.
 
+**Lessons from #2663 and #2786 (moved from PLAN.md P1 and P2, 2026-12-15).**
+- The pin must also update `scripts/gen-cad-browser-dwg-fixture.mjs` and
+  `test/fixtures/cad/browser/provenance.json` whenever the DWG worker's hashed file name changes
+  (regenerate with `TZ=UTC node scripts/gen-cad-browser-dwg-fixture.mjs`; the `.dwg` must stay
+  byte-identical; record the old worker as `previousWorker`). Grep `test/` and `scripts/` for any
+  other hashed `cad-sdk/` file names.
+- PRs run only source checks unless labelled: add `ci:build` and `ci:browser`.
+- BrickWright has **no required status checks**, so `gh pr merge --auto` merges at once. Wait for
+  green yourself, then `gh pr merge --merge`.
+- Coordinate with whoever is integrating BrickWright `main` (check open PRs and the handoff file
+  there); don't merge while their main Build is the deploy candidate.
+- A pin must contain the fixes after 0f57f95 (version 59): edits refused in version-59 projects while
+  Model source is on (8f80179), and copied fillets or chamfers whose edge is told apart by its ends
+  (fc311ac); also the tool base, the guard P23a and a full test pass.
+- "Connect to an agent…" stays in BrickWright's File menu (owner, 2026-12-14).
+- BrickWright `main`'s own browser gates (state 2026-12-15): light2, lightartwork, robotbench2 and
+  robotlab were red after #2759 (run 49360772353) and repaired in #2790 to #2795 and #2796. Run
+  49448611039 failed at `verify-code-board-example-profiles.mjs` after #2796 (examples of the newly
+  chosen board do not appear), probably a regression from it. Seen as chance, not a fault: two waits
+  in `sim-lab-measurement-experiments-gate.mjs`; `heavy` on #2786 (passes three of three against the
+  same build, and on `main`); robotaddon24 on #2789 (failed once, passed once on the same commit).
+
 **Task 1. Physical iPad measurement (Phase 7.3; needs the owner and a device).**
 Follow [heavy exact jobs on iPad](#heavy-exact-jobs-on-ipad-2026-11-26). Also time a STEP import of
 the 58-body Feather board and the 23-body MPM3610 on the device (desktop worker time 5–7 s and

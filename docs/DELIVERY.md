@@ -113,7 +113,7 @@ and direct-device installation are in IPAD.md.
   document preservation and undo/redo of rotated-body placement.
 - Visually reviewed desktop and iPad landscape screenshots. Physical touch,
   Pencil, Files and share-sheet acceptance remain separate from browser checks.
-- The possible CrispMesh integration is recorded in ROADMAP.md; no CrispMesh
+- The possible CrispMesh integration is recorded in CRISPMESH-INTEGRATION.md; no CrispMesh
   source files were changed and no integration is claimed.
 - Native version 0.1.0 build 3 archived and exported using the existing
   Brickwright keychain, then installed and launched successfully on the paired

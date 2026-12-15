@@ -132,6 +132,10 @@ pass made each shape, so a face's name (which ignores numbers) leads back to its
 (`script-number`, see the [terminal guide](TERMINAL-WORKSPACE.md#numbers-inside-a-script-body)), over MCP
 (`cad_script_number`) and in the CLI. Structural edits (new calls, moving code) stay in the code workspace.
 
+Open (PLAN.md P13b): point lists (polygons, polyhedra, lofts) and profile numbers are listed but get no arrow per point;
+a repeat's spacing has no arrow on copy 0; a parameter a design parameter drives is refused rather than changing the design
+parameter; the arrow for a hidden bore is placed poorly, and small values need finer steps.
+
 ## Blocks and pseudocode
 
 [Block modelling](CAD-BLOCKS.md) compiles nesting block programs into

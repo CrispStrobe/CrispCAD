@@ -51,7 +51,7 @@ CrispCAD is used in our **Brickwright** App. See the `@brickwright/cad-*` packag
   project search and an About dialog with build details and offline licence texts.
 
 See [parameters](docs/PARAMETERS.md), [code mode](docs/CODE-MODE.md) and the
-[roadmap](docs/ROADMAP.md) for examples and current boundaries.
+[plan](docs/PLAN.md) and [history](docs/HISTORY.md) for examples and current boundaries.
 See [surface dragging](docs/SURFACE-DRAGGING.md) for snapping and precision controls.
 The [shape-quality audit](docs/SHAPE-AND-UX-QUALITY.md) records geometry checks
 and the remaining shape-specific parameter gaps.

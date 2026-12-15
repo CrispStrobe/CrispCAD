@@ -53,3 +53,12 @@ under 3 MiB, so large LDraw models are for the editor.
 
 Original layout and code: a step number, a parts box and a large picture are what printed building instructions have in common;
 no layout, artwork or code of any publisher or program (LPub3D and other LDraw tools included) was used.
+
+## Open (PLAN.md P35b)
+
+- `ROTSTEP` turns and per-step views.
+- Several small steps on one page.
+- Arrows or callouts where a part goes; a picture of each sub-assembly with its copy count beside the step.
+- MCP and the CLI stop at 1 MiB models (a few dozen LDraw parts).
+- Single library parts inserted by hand carry no part number (kept at document version 5), so own kits of inserted parts group
+  by body.

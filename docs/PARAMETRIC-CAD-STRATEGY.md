@@ -279,3 +279,19 @@ old, about 174,000 lines, mostly written with an AI assistant but with 302 test 
 - **Better here:** scripts cannot run foreign code (its agent code runs Python), a lost face is reported instead of replaced by a similar
   one, at most three values at first in a tool, bend lines left out of the cutting file by default.
 - **Not taken:** its interface, frames and cut lists, plate nesting (rows by bounding box in its code), Python plugins.
+
+## Small ideas from the reviews (PLAN.md P33)
+
+Each small; take it along with the task named. Done ones are in [HISTORY.md](HISTORY.md) (selection as stable names with P21,
+pegs and material in the printer profile with P28, pins per pair and the first-layer bevel with P29, a time limit per agent
+command with P24, FreeCAD colours and names with P26).
+- With P19: "go back to here" is a view state, not saved; a move that breaks a working feature is undone, naming the feature.
+- With P24: tasks for agents judged from the saved file only, including "every parameter +10 % still builds". MCP tools in groups,
+  so that the default list is shorter; errors always carry a fix. Face and edge lists for agents filtered by kind, direction,
+  radius and box.
+- With P12.0: tap a finished rounding to remove just that edge; prompts that say the next step and can be tapped.
+- With P12b: surface through a network of curves and from four boundary curves; extend a surface (P12d); split at creases before
+  meshing.
+- With P12a and P31: *For cutting* knows the width of the laser cut.
+- With P16: an agent's edit counts as done only after it was built and looked at.
+- Parameters: check a part at both ends of each parameter's range, as one command on top of the sweep.

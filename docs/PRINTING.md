@@ -1,0 +1,50 @@
+# Printing: fits, joints, estimates, what waits for a printer
+
+Open work for printed parts (PLAN.md P37, P28b, P29b, P38b, the UNO case). What is built is in [HISTORY.md](HISTORY.md)
+(P28, P29, P37, P38); fits in scripts in [CODE-MODE.md](CODE-MODE.md#fits-by-name-document-version-69).
+
+## Joints (P37): built, waiting for test prints
+
+Nothing is called done until it was printed and measured on the owner's printer. Coupons (five plays each, STL and 3MF, with a
+README of what to measure): `/Volumes/PortableSSD/agent-work/crispcad/p37-coupons/`. The plays are fits in the printer profile,
+all assumed until measured.
+
+| Joint | Print and measure |
+|---|---|
+| Snap fit | snaps in by hand without breaking, holds when pulled, the play that is neither loose nor stuck: `printer pick snap-fit <mm>` |
+| Twist lock | goes on and turns 30° without force, does not pull off, little wobble: `printer pick twist-lock <mm>` |
+| Print-in-place hinge | the smallest gap that comes free by hand after printing and turns smoothly: `printer pick print-in-place <mm>` |
+| Dovetail | slides in by hand, no rattle, holds at 90° to the slide: `printer pick dovetail <mm>` |
+
+Open beside the prints:
+- `tests/browser/print-joints.spec.ts`: the hinge case and the `ipad` project were not run to the end (the snap fit passes on
+  `chromium`).
+- A detent for the twist lock.
+- Strain limit and plays measured, not assumed (PLA limit assumed at 2 % along the layers, 1 % across).
+- A joint opened again measures nothing (checks without the walls).
+- `joint remove` gives the bodies back under their old ids, so the loss guard asks to name it (MCP names it; CLI `--accept-loss`).
+
+## Fits and profiles (P28)
+
+- The coupons for the fits were not printed in the profile flow.
+- A profile cannot yet be shared between projects other than by command.
+
+## Ready to print (P29)
+
+- Pins of bed splits not printed and tried on a real joint in the owner's material.
+- A best-orientation button (`cad_check_printability` already ranks the six axes).
+- Fit by turning on the bed (a part that fits diagonally is still cut).
+- Sending to a slicer needs the Mac app (no native builds without the owner).
+
+## Filament and time estimate (P38)
+
+- A real weighed and timed print on the owner's A1 against the estimate (the comparison so far is with Bambu Studio's prediction).
+- Other printers, nozzles and settings are uncalibrated; supports, brims and purge are not counted.
+- `materials` still reports solid filament (1.5 to 4 times the printed weight).
+
+## The UNO R3 case
+
+`examples/uno-r3-lego-case/`: fits measured (stud 4.9, socket and Technic bore 5.1 mm on the A1) and entered in base and lid.
+Print both parts and report how the lid holds, how the case sits on a LEGO plate, whether pins go in from outside, and whether the
+real board, screws and plugs fit. Other printers and materials are not measured. The LEGO holder of the first-steps guide has
+sockets that were not printed and tried on a plate either.
