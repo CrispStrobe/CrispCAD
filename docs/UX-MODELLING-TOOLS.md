@@ -96,9 +96,9 @@ drives), and in the bar a tap on it says why. *Show in the script* opens the cod
 workspace open on the body, a tap on a face marks its call there. The preview shows the changed copies of boxes, cylinders,
 cones, spheres and extrusions; the exact result is the script built again. Only the digits change: comments and formatting
 stay, the face names ignore numbers, so picked edges and features built on the body stay attached. Command `script-number`.
-A number that is a parameter naming a printer fit (`param stud_diameter: mm = 4.9 fit "LEGO stud"`, P28) changes, while a printer
+A number that is a parameter naming a printer fit (`param stud_diameter: mm = 4.9 fit "Brick stud"`, P28) changes, while a printer
 profile is active, the fit's value in that profile, set by hand with the date (not measured), and the panel says so: "Changes the fit
-LEGO stud in the profile Bambu Lab A1 PLA: all parts using it change". The script stays as it is; site `fit:lego-stud` by command.
+Brick stud in the profile Bambu Lab A1 PLA: all parts using it change". The script stays as it is; site `fit:brick-stud` by command.
 Without a profile it changes the script's default (2026-12-15).
 
 **Sheet metal.** *Sheet* on a closed sketch asks for material and thickness; the inner radius and K-factor follow.

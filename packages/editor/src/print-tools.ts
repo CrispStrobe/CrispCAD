@@ -61,7 +61,7 @@ export function mountFitBedPanel(options:FitBedPanelOptions){
   const pd=field(t('Pin diameter (mm)'),DEFAULT_PIN_MM,1,20,.5),pc=field(t('Clearance on the diameter (mm)'),DEFAULT_PIN_CLEARANCE_MM,0,2,.05);pins.append(pd.wrap,pc.wrap);
   const more=el('details','tool-panel-more'),moreFields=el('div','fit-bed-pins');
   const pl=field(t('Pin length (mm)'),DEFAULT_PIN_LENGTH_MM,3,100,1),pw=field(t('Material around a pin (mm)'),DEFAULT_PIN_WALL_MM,.4,10,.1);moreFields.append(pl.wrap,pw.wrap);
-  const note=el('p','repair-before',t('The clearance 0.3 mm is what a Technic pin needed on the owner\'s printer (measured); printer profiles will replace it.'));
+  const note=el('p','repair-before',t('The clearance 0.3 mm is what a Brick pin hole needed on the owner\'s printer (measured); printer profiles will replace it.'));
   more.append(el('summary','',t('More')),moreFields,note);
   const state=el('p','tool-panel-state');state.setAttribute('role','status');state.append(el('span'));
   const list=el('ul','fit-bed-plan'),problem=el('div','tool-panel-problem');problem.setAttribute('role','alert');problem.hidden=true;

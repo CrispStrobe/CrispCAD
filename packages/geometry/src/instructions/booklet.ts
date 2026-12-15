@@ -163,7 +163,7 @@ function makeBooklet(doc:CadDocument,meshes:readonly BookletMesh[],options:Bookl
   if(booklet.credits.some(c=>c.kind==='library'))write(t('The parts were converted from LDraw files to meshes by CrispCAD (welded, closed where open); the pictures are drawn from those meshes.'),false,lead*0.8);
   for(const line of booklet.obligations)write(line);
   if(booklet.nonCommercial.length)write(t`For non-commercial use only: ${booklet.nonCommercial.join(', ')}.`,true);
-  // The trademark notice where LEGO-compatible library parts are in the booklet.
+  // The trademark notice where LEGO®-compatible library parts are in the booklet.
   if(booklet.credits.some(c=>c.kind==='library')){y+=lead;write(bookletTrademarkNote());}
   write(t('Made with CrispCAD.'));
   footer(p,n++);tick();

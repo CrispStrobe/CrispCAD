@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// examples/uno-r3-lego-case/drawing.txt: a part made only of CAD Script, dimensioned by commands alone
+// examples/uno-r3-brick-case/drawing.txt: a part made only of CAD Script, dimensioned by commands alone
 // (the MCP host that the CLI's `run` uses too). 670 faces, so this also guards that the sheet's exact
 // data is computed once for the whole script.
 import {readFileSync} from 'node:fs';
@@ -8,7 +8,7 @@ import {expect,it} from 'vitest';
 import {createCodeHost} from '../apps/mcp/host.mjs';
 
 it('draws the UNO R3 case base with the dimensions its source gives',async()=>{
- const host=await createCodeHost({outputLimitBytes:2**26}),read=(name:string)=>readFileSync(`examples/uno-r3-lego-case/${name}`,'utf8');
+ const host=await createCodeHost({outputLimitBytes:2**26}),read=(name:string)=>readFileSync(`examples/uno-r3-brick-case/${name}`,'utf8');
  try{
   const revision=async()=>(await host.call('cad_get_model')).revision;
   await host.call('cad_create_code_object',{source:read('base.cadcode'),name:'base',expectedRevision:await revision()});

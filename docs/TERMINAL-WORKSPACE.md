@@ -338,7 +338,7 @@ parameters, else the script's `param` line) or a constant, and how many shapes i
 `<site>` is `@<offset>` from the list or a parameter's name, `<old>` the number as listed there. When the script reads
 otherwise there now, nothing changes. Only the digits change, so comments, formatting, face names, picked edges and
 features built on the body stay; with the exact kernel those features are computed again in the same Undo step. A parameter that names a printer fit
-(`fit "LEGO stud"`) is, while a printer profile is active, listed with site `fit:<id>`: `set` changes the fit's value in that
+(`fit "Brick stud"`) is, while a printer profile is active, listed with site `fit:<id>`: `set` changes the fit's value in that
 profile, set by hand with the date, and every part that names the fit follows; without a profile it changes the script's default.
 
 ```text

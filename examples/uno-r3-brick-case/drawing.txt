@@ -18,7 +18,7 @@ drawing dimension base-sheet linear-y edge:base:top:0.1,0.1,19.2:87.9,0.1,19.2 c
 drawing dimension base-sheet linear-y circle:base:top:22.22,11.87,8.4:r0.85 circle:base:top:23.49,60.13,9.2:r1.4 at 15,116
 drawing dimension base-sheet linear-x edge:base:top:0.1,54.33,19.2:0.1,71.9,19.2 circle:base:top:23.49,60.13,9.2:r1.4 at 29,169
 
-// Technic pin holes: pitch along the wall and between the rows, bore and recess.
+// Brick pin holes: pitch along the wall and between the rows, bore and recess.
 drawing dimension base-sheet linear-x circle:base:front:16,0.9,5.8:r2.55 circle:base:front:24,0.9,5.8:r2.55 at 50,41
 drawing dimension base-sheet linear-y circle:base:front:16,0.9,5.8:r2.55 circle:base:front:16,0.9,15.4:r2.55 at 15,41
 drawing dimension base-sheet diameter circle:base:front:72,0.9,15.4:r2.55 at 114,61

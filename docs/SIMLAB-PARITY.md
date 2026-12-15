@@ -1,6 +1,6 @@
 # SimLab feature parity
 
-Reference checked 2026-11-15: Autodesk's [Sim Lab introduction](https://www.tinkercad.com/blog/tinkercad-sim-lab), [connector description](https://www.tinkercad.com/blog/connectors), and [Sim Lab page](https://www.tinkercad.com/simlab). Public documentation is a behavior reference; no implementation or assets are reused. This ledger tracks the shared CAD engine and its Brickwright host. Robot Lab keeps its LEGO-specific mechanics and coordinate adapter.
+Reference checked 2026-11-15: Autodesk's [Sim Lab introduction](https://www.tinkercad.com/blog/tinkercad-sim-lab), [connector description](https://www.tinkercad.com/blog/connectors), and [Sim Lab page](https://www.tinkercad.com/simlab). Public documentation is a behavior reference; no implementation or assets are reused. This ledger tracks the shared CAD engine and its Brickwright host. Robot Lab keeps its brick-specific mechanics and coordinate adapter.
 
 | Behavior | Shared CAD work | Validation |
 | --- | --- | --- |

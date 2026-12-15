@@ -221,7 +221,7 @@ export interface Booklet {
  readonly nonCommercial:readonly string[];
  readonly warnings:readonly string[];
 }
-const LDRAW_TRADEMARKS_NOTE='LEGO® is a trademark of the LEGO Group, which does not sponsor, authorize or endorse this booklet. LDraw™ is a trademark of the Estate of James Jessiman.';
+const LDRAW_TRADEMARKS_NOTE='LEGO® and Technic are trademarks of the LEGO Group, which does not sponsor, authorize or endorse this project. LDraw™ is a trademark of the Estate of James Jessiman.';
 export const bookletTrademarkNote=()=>t(LDRAW_TRADEMARKS_NOTE);
 
 /** Everything one sub-assembly adds where it is added: its own steps' bodies, its copies, and what it adds itself. */

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Original CrispCAD Arduino UNO / LEGO-compatible Technic pin fit coupon.
+// Original CrispCAD Arduino UNO brick case: brick pin hole fit coupon.
 // Original construction; no third-party CAD geometry copied. Units: mm.
 // Print the flat underside at Z=0; the bores run along Y, matching the chassis.
 // Five pairs run left to right along +X: bore diameters 4.8, 4.9, 5.0, 5.1, 5.2.

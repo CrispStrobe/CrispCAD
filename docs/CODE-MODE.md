@@ -394,12 +394,14 @@ or generated-source budgets; its authored resolution is not reduced silently.
 
 ### Fits by name (document version 69)
 
-A parameter in mm can name a printer fit: `param stud_diameter: mm = 4.9 fit "LEGO stud";`. Alone, the script uses its default
+A parameter in mm can name a printer fit: `param stud_diameter: mm = 4.9 fit "Brick stud";`. Alone, the script uses its default
 (4.9). In a model with an active printer profile (`printer`, PARAMETRIC-MODEL.md) the body takes the profile's value for that
 fit as the parameter's override after every change, so another printer needs no change in the script; setting it by hand is
-refused with where to change it. Fits: LEGO stud, LEGO socket, Technic pin, M3 loose, 608 bearing press fit, 3 mm dowel pin
+refused with where to change it. Fits: Brick stud, Brick socket, Brick pin hole, M3 loose, 608 bearing press fit, 3 mm dowel pin
 (`printer fits`). A document with such a script is version 69. The plays of printed joints are fits too (Snap fit play, Twist lock
 play, Print-in-place gap, Dovetail play, P37): the scripts `joint add` writes name them, and a profile that holds one is version 71.
+The brick fits' former names ("LEGO stud", "LEGO socket", "Technic pin", and the German ones) still name the same fits, so older
+scripts build unchanged; a script that names a brick fit by its new name makes the document version 73.
 With a profile active, the arrow on a fit-bound number in the view (P13) changes the fit in the profile, set by hand with the date.
 
 ### Language revisions
@@ -516,3 +518,5 @@ this correction adds no admitted model. See
 `docs/evidence/package-namespace-and-wall01-trace-2026-11-15.json` for the exact
 source hashes, safety tests and independent Wall01 source-to-output contact trace.
 
+
+LEGO® and Technic are trademarks of the LEGO Group, which does not sponsor, authorize or endorse this project.

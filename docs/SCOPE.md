@@ -15,7 +15,7 @@ embedding fixture with two independent editors; build and integration guides.
 Reuse BSD touch/transform arithmetic from Brickwright at the commit and hashes
 in brickwright-provenance.json. Do not import Layerling source, UI, assets or
 translations. Do not modify the active Brickwright checkout during extraction.
-The monolithic LEGO editor depends on simulation, connectors and fixed-part
+The monolithic brick editor depends on simulation, connectors and fixed-part
 contracts: preserve that behavior there, extract its independent arithmetic,
 and implement a general-solid model behind a separate stable API.
 
@@ -31,10 +31,10 @@ the adapter when it saves/loads; unmodified old hosts do not promise to preserve
 new sidecars when re-saving. A later integration patch owns that wiring.
 LDraw conversion uses 0.4 mm per LDU and a right-handed frame conversion. Mesh
 handoff provides geometry, bounds and pose; it does not invent connector or
-physics metadata or silently turn solids into qualified LEGO mechanisms.
+physics metadata or silently turn solids into qualified brick mechanisms.
 
 Deferred: exact B-rep/STEP, fillets/chamfers, constrained sketches, parametric
-extrusion, arbitrary LEGO/LDraw editing in the new UI, physics, multi-user sync,
+extrusion, arbitrary brick/LDraw editing in the new UI, physics, multi-user sync,
 full application integration into Brickwright, public publishing, App Store
 submission and claims of legal cleanroom certification. iPad browser behavior
 is exercised with touch emulation; physical acceptance is separately recorded.

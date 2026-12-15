@@ -49,7 +49,7 @@ export function unoReference({ x, y, bottom, lidTop }) {
   // Plug bodies slide in along +X up to the socket face: a 12 x 11 USB-B and an 11 mm round barrel plug.
   access.usb_plug = box([-30, y + 32.1, top], [x + USB.min[0], y + 44.1, top + 11]);
   access.dc_plug = `move(${vec([(x + DC.min[0] - 30) / 2, y + 7.798, top + 5.5])},rotate([0,90,0],cylinder(5.5,${n(x + DC.min[0] + 30)},48)))`;
-  // LEGO parts by their nominal outlines (as in LDraw): a studded plate under the base, bricks' studs
+  // LEGO®-compatible parts by their nominal outlines (as in LDraw): a studded plate under the base, bricks' studs
   // must find a socket each, and pins with their collar seated in the recess, from all four sides.
   const studs = []; for (let i = 0; i < 11; i++) for (let j = 0; j < 9; j++) studs.push([4 + 8 * i, 4 + 8 * j]);
   access.plate_studs = union(studs.map(p => cyl(p, 0, 1.7, 2.4)));

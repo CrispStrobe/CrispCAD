@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Build and check the UNO R3 case with CrispCAD itself:
-//   npm run build:packages && node examples/uno-r3-lego-case/build.mjs --out <folder>
+//   npm run build:packages && node examples/uno-r3-brick-case/build.mjs --out <folder>
 // Writes STL, 3MF, projects, views and checks.json; exits 1 if a check fails. --check only
 // tests the fit and writes nothing.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -18,7 +18,7 @@ const printerFlag = process.argv.indexOf('--printer'), printer = printerFlag < 0
 /** Makes the printer profile active in a project (once). */
 const usePrinter = async host => { const model = await host.call('cad_run_commands', { commands: 'printer list', expectedRevision: (await host.call('cad_get_model')).revision });
   if (!/\(active\)/.test(JSON.stringify(model))) await host.call('cad_run_commands', { commands: `printer add "${starterProfiles('').find(p => p.id === printer)?.name ?? printer}" from ${printer}`, expectedRevision: (await host.call('cad_get_model')).revision }); };
-const flag = process.argv.indexOf('--out'), out = resolve(flag < 0 ? join(root, 'output/uno-r3-lego-case') : process.argv[flag + 1]);
+const flag = process.argv.indexOf('--out'), out = resolve(flag < 0 ? join(root, 'output/uno-r3-brick-case') : process.argv[flag + 1]);
 const LID_Z = 19.2, LID_TOP = 22.4;
 const source = Object.fromEntries(await Promise.all(['base', 'lid'].map(async k => [k, await readFile(join(here, `${k}.cadcode`), 'utf8')])));
 const program = text => ({ version: 1, language: 'brickwright-cad-script', source: text, parameters: {} });

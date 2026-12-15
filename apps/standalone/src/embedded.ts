@@ -19,7 +19,7 @@ document.querySelector('#remount')!.addEventListener('click', () => {
 });
 document.querySelector('#bundle-test')!.addEventListener('click', () => {
   try {
-    const original = zipSync({ 'project.json': strToU8(JSON.stringify({ targets: [], meta: { semver: '3.0.0' } })), 'brickwright/state.json': strToU8(JSON.stringify({ format: 'brickwright-state', version: 2, state: { simLab: { ldraw: '0 Existing LEGO model\n' } } })), 'untouched.txt': strToU8('unrelated project asset') });
+    const original = zipSync({ 'project.json': strToU8(JSON.stringify({ targets: [], meta: { semver: '3.0.0' } })), 'brickwright/state.json': strToU8(JSON.stringify({ format: 'brickwright-state', version: 2, state: { simLab: { ldraw: '0 Existing brick model\n' } } })), 'untouched.txt': strToU8('unrelated project asset') });
     const saved = attachCadProject(original, left.session.state.document); const restored = extractCadProject(saved)!; const after = unzipSync(saved), before = unzipSync(original);
     if (strFromU8(after['brickwright/state.json']) !== strFromU8(before['brickwright/state.json']) || strFromU8(after['untouched.txt']) !== 'unrelated project asset' || serializeDocument(restored) !== left.session.serialize()) throw new Error(t('Round-trip changed existing state'));
     right.session.load(restored); status.textContent = t('SB3 round-trip passed · existing sections and assets preserved');

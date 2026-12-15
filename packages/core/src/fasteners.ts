@@ -7,7 +7,7 @@
 // A hole node is a cutter in its own frame: the mouth is the origin, the hole runs along -Z into
 // the material. Manifold and the exact kernel both revolve the same profile (`holeProfile`), so the
 // exact solid has true cylinders and cones and the display mesh has the same outline.
-import {PRINTER_FITS_DOCUMENT_VERSION,findFit} from './printer-fits.js';
+import {BRICK_FIT_DOCUMENT_VERSION,PRINTER_FITS_DOCUMENT_VERSION,fitById} from './printer-fits.js';
 import {t} from './i18n.js';
 import type {CadDocument,SolidNode,Transform,Vec3} from './document.js';
 import {identityTransform,newId} from './document.js';
@@ -58,7 +58,9 @@ export function checkHoleShape(raw:Record<string,unknown>,version:number):boolea
  const s=raw.standard as Record<string,unknown>|undefined;
  if(!s||typeof s!=='object'||!(HOLE_TYPES as readonly string[]).includes(String(s.type))||!isThread(s.thread)||s.fit!==undefined&&!(CLEARANCE_FITS as readonly string[]).includes(String(s.fit)))return false;
  if(Object.keys(s).some(key=>!['type','thread','fit','printerFit'].includes(key)))return false;
- if(s.printerFit!==undefined&&(version<PRINTER_FITS_DOCUMENT_VERSION||findFit(String(s.printerFit))?.kind!=='hole'||findFit(String(s.printerFit))?.id!==s.printerFit))return false;
+ // The printer fit by its id; a brick fit's former id (lego-socket, technic-pin) is still read, its new id needs version 73.
+ const printerFit=s.printerFit===undefined?undefined:fitById(String(s.printerFit));
+ if(s.printerFit!==undefined&&(version<PRINTER_FITS_DOCUMENT_VERSION||printerFit?.kind!=='hole'||printerFit.formerId&&s.printerFit===printerFit.id&&version<BRICK_FIT_DOCUMENT_VERSION))return false;
  if(!finite(raw.diameter,.1,200)||!finite(raw.depth,.1,2000)||raw.through!==undefined&&raw.through!==true||!Number.isInteger(raw.segments)||!finite(raw.segments,12,256))return false;
  const cb=raw.counterbore as {diameter?:unknown;depth?:unknown}|undefined,cs=raw.countersink as {diameter?:unknown;angle?:unknown}|undefined;
  if(cb!==undefined&&cs!==undefined)return false;

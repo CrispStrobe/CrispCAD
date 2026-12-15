@@ -274,6 +274,13 @@ optional exact kernel `@crispcad/exact-kernel` (MIT AND Apache-2.0: SMLib/USD BR
 [Third-party notices](THIRD-PARTY-NOTICES.md) identify the bundled components.
 Model content has its own per-asset grants and attribution requirements.
 
+## Trademarks
+
+LEGO® and Technic are trademarks of the LEGO Group, which does not sponsor, authorize or endorse this project.
+CrispCAD names them only to say what its LEGO®-compatible parts, printer fits and LDraw import work with; its own
+features are called brick studs, brick sockets and brick pin holes. LDraw™ is a trademark of the Estate of James
+Jessiman. Other names are trademarks of their owners.
+
 Models stay on your device unless you export or share them. Keep portable backups:
 local autosave is not an off-device backup.
 

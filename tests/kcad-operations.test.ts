@@ -131,7 +131,7 @@ it('names repeated solids when a script would not fit, with the same result', ()
 
 it('builds the UNO case from its kernelCAD scripts as from its CAD Scripts', () => {
   for (const name of ['base', 'lid']) {
-    const read = (ext: string) => readFileSync(`examples/uno-r3-lego-case/${name}.${ext}`, 'utf8');
+    const read = (ext: string) => readFileSync(`examples/uno-r3-brick-case/${name}.${ext}`, 'utf8');
     const session = createCadSession(); session.addCode({ version: 1, language: 'brickwright-cad-script', source: read('cadcode'), parameters: {} });
     const own = kernel.evaluate(session.state.document).bodies[0], other = build(stripKcadTypes(read('kcad.ts')));
     near(other.v, own.volume, 0.001); for (let i = 0; i < 3; i++) { expect(other.min[i]).toBeCloseTo(own.bounds.min[i], 3); expect(other.max[i]).toBeCloseTo(own.bounds.max[i], 3); }

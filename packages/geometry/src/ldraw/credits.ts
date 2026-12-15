@@ -15,7 +15,7 @@ import type {LdrawOrigin} from './parse.js';
 
 export const LDRAW_LIBRARY_URL='https://library.ldraw.org';
 export const LICENSE_URLS:Readonly<Record<string,string>>={'CC BY 4.0':'https://creativecommons.org/licenses/by/4.0/','CC BY 2.0':'https://creativecommons.org/licenses/by/2.0/'};
-export const LDRAW_TRADEMARKS='Not affiliated with or endorsed by LDraw.org or the LEGO Group. LEGO(R) is a trademark of the LEGO Group. LDraw(TM) is a trademark of the Estate of James Jessiman.';
+export const LDRAW_TRADEMARKS='Not affiliated with or endorsed by LDraw.org. LEGO® and Technic are trademarks of the LEGO Group, which does not sponsor, authorize or endorse this project. LDraw™ is a trademark of the Estate of James Jessiman.';
 export const LDRAW_CHANGES='The LDraw files were combined and converted to a triangle mesh in millimetres (1 LDU = 0.4 mm, Z up) by CrispCAD; vertices were welded, T-junctions split and open loops capped so that each part is a closed solid where possible.';
 
 export interface LdrawFileCredit {readonly rel:string;readonly title:string;readonly author:string;editors:string[];readonly license:string;readonly licenses:readonly string[];readonly url:string}

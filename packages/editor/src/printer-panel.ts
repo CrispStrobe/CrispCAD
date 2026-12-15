@@ -3,7 +3,7 @@
 // add one (from assumed values or the measured A1 values), and see each fit's value, measured, set by hand or assumed. "Test piece"
 // adds the coupon for a fit, made like the real part; after printing it the user taps the size that fits best, and the
 // profile keeps it as measured. Every script parameter that names the fit follows, in one Undo step.
-import {PRINTER_FITS,activeProfile,couponSource,couponValues,fitExpression,fitSourceText,fitValue,starterProfiles,t} from '@brickwright/cad-core';
+import {PRINTER_FITS,activeProfile,storeFitValue,couponSource,couponValues,fitExpression,fitSourceText,fitValue,starterProfiles,t} from '@brickwright/cad-core';
 import type {CadSession,FitDefinition} from '@brickwright/cad-core';
 
 const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text?:string)=>{const n=document.createElement(tag);if(className)n.className=className;if(text!==undefined)n.textContent=text;return n;};
@@ -48,7 +48,7 @@ export function mountPrinterPanel(session:CadSession,after:{placed?:(id:string)=
   ask.setAttribute('aria-label',t`Which one fits best: ${t(fit.name)}`);
   const sizes=el('div','printer-sizes');
   for(const v of values){const b=button(fitExpression(v),'primary',t`${fitExpression(v)} fits best`);b.disabled=!active;b.onclick=()=>safely(()=>{
-   session.editPrinters('Set fit from test piece',s=>{const p=s.profiles.find(x=>x.id===active!.id)!;p.fits[fit.id]={value:v,source:'measured',date:today()};p.date=today();});
+   session.editPrinters('Set fit from test piece',s=>{const p=s.profiles.find(x=>x.id===active!.id)!;storeFitValue(p,fit,{value:v,source:'measured',date:today()});p.date=today();});
    pending=undefined;render();status.textContent=t`${active!.name}: ${t(fit.name)} is ${fitExpression(v)} (measured ${today()}). Every script that names it follows.`;});sizes.append(b);}
   const cancel=button(t('Not now'));cancel.onclick=()=>{pending=undefined;renderAsk();};
   ask.replaceChildren(el('p','requirement-fixed',active?t`Print the test piece as it lies and try the real part in each. Which one fits best? (${t(fit.name)}, left to right)`:t('Add a printer first: the size that fits best is kept in its profile.')),sizes,cancel);

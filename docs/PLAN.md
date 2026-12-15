@@ -20,7 +20,7 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 - Work in your own worktree under `~/code/local` (`git worktree add ~/code/local/<name> origin/main`, `npm ci`); remove it
   when pushed. Commit straight to `main` (`git fetch && git rebase origin/main && git push origin HEAD:main`), staging files
   by explicit path. **No AI attribution lines.** No bare `git stash`.
-- New saved data → next document version (72, …), gated; a `scripts/verify-brickwright.mjs` case per version; never rename
+- New saved data → next document version (74, …), gated; a `scripts/verify-brickwright.mjs` case per version; never rename
   persisted identifiers or spread extra fields into persisted nodes.
 - English and German for every string (`node scripts/check-i18n.mjs`; MCP tool descriptions too); 44 px touch targets; an
   `ipad` Playwright spec for anything used by hand.
@@ -68,7 +68,7 @@ runtime (two after P17's delete question), see [TEST-RUNS.md](TEST-RUNS.md#full-
 six (spec or app), run shards 3 and 4 detached on Colab, then full vitest. **Done when** both suites pass on one commit (or every
 failure is listed with its cause) and that commit is named in HISTORY.md.
 
-**P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Once BrickWright `main` is green again, branch `chore/cad-sdk-<sha>` for the current CrispCAD `main` (versions 60–71, kernel
+**P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Once BrickWright `main` is green again, branch `chore/cad-sdk-<sha>` for the current CrispCAD `main` (versions 60–73, kernel
 0.1.17), one PR, labels `ci:build` and `ci:browser`. **Done when** BrickWright `main` pins the new commit, the CAD jobs are green
 and `docs/CAD-EDITOR-INTEGRATION.md` there has the dated note. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).

@@ -206,7 +206,7 @@ unmount/remount on every document-change callback. During early adoption, use
 npm workspace/file dependencies. For independent releases, publish/pack these
 four packages in dependency order and pin matching compatible versions.
 
-## LEGO part handoff
+## LDraw part handoff
 
 LDraw uses 0.4 mm per LDU, with Y down. The adapter maps a LDraw position
 `[x,y,z]` to CAD `[0.4*x,0.4*z,-0.4*y]`; rotation matrices use the matching

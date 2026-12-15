@@ -5,9 +5,9 @@
 // Jumper leads go straight down through the slots into the board's headers.
 
 param board_fit: mm = 0.35;         // keep equal to the base
-param stud_diameter: mm = 4.9 fit "LEGO stud";    // from the printer profile, as in the base
+param stud_diameter: mm = 4.9 fit "Brick stud";   // from the printer profile, as in the base
 param stud_height: mm = 1.8;
-param socket_clutch: mm = 5.1 fit "LEGO socket";  // from the printer profile; eight gripping sockets
+param socket_clutch: mm = 5.1 fit "Brick socket";  // from the printer profile; eight gripping sockets
 param socket_clear: mm = 5.3;       // the others only clear a stud
 param slot_width: mm = 3.6;         // header slots; a jumper housing is 2.54 wide
 param text_depth: mm = 0.5;

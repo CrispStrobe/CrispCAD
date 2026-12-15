@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Original CrispCAD Arduino UNO / LEGO-compatible stud fit coupon. Units: mm.
+// Original CrispCAD Arduino UNO brick case: brick stud fit coupon. Units: mm.
 // Original construction; no third-party CAD geometry copied.
 // Print the flat underside at Z=0. Physical clutch fit remains unqualified.
 // Five 2 x 2 groups run left to right along +X: 4.6, 4.7, 4.8, 4.9, 5.0 mm.

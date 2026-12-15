@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
 
-const folder = 'examples/uno-r3-lego-case/', VOLUMES = { base: 42188, lid: 17528 };
+const folder = 'examples/uno-r3-brick-case/', VOLUMES = { base: 42188, lid: 17528 };
 function server() {
   const child = spawn(process.execPath, ['apps/mcp/server.mjs'], { stdio: ['pipe', 'pipe', 'ignore'] }), waiting = new Map<number, (v: any) => void>(); let buffer = '', next = 0;
   child.stdout.setEncoding('utf8').on('data', (chunk: string) => { buffer += chunk; for (let n; (n = buffer.indexOf('\n')) >= 0; buffer = buffer.slice(n + 1)) { const m = JSON.parse(buffer.slice(0, n)); waiting.get(m.id)?.(m); } });

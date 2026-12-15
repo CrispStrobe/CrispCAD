@@ -66,7 +66,7 @@ describe('snap fit',()=>{
  },120_000);
  it('follows the printer profile’s play, and joint set, check and remove',async()=>{
   const {s,runner}=twoBlocks();
-  runner.run('printer add "A1" from bambu-a1-pla');
+  runner.run('printer add "A1" from generic-pla');
   await runner.runAsync('joint add snap-fit "Base" "Lid" at 0,0,20 normal 0,0,1 width 8');
   const lid=volume(s.state.document,'Lid');
   runner.run('printer set "Snap fit play" 0.3 measured');

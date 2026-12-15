@@ -357,10 +357,10 @@ interface ExactFeature {
 - **Version 69 (2026-12-15) adds printer profiles and fits by name** (`packages/core/src/printer-fits.ts`, P28). `printers: {active?,
   profiles}` holds up to 16 profiles `{id, name, material, nozzleMm, date, fits, note?}`; `fits` maps a fit id to `{value, source:
   'measured'|'assumed', date?}` (a fit not listed has its assumed start value). A CAD Script parameter names a fit
-  (`fit "LEGO stud"`, CODE-MODE.md) and a clearance hole may carry `standard.printerFit` (`hole clearance M3 fit "M3 loose"`); after
+  (`fit "Brick stud"`, CODE-MODE.md) and a clearance hole may carry `standard.printerFit` (`hole clearance M3 fit "M3 loose"`); after
   every change the active profile's values go into those parameters' overrides and those bores. No active profile: scripts keep their
   defaults, holes their last size. A test piece (`printer coupon`, the panel's *Test piece*) is made like the real part (the fit's
-  circle sides, depth, print direction and, for Technic pins, the 6.4 × 0.8 mm recess at both mouths); `printer pick` keeps the size
+  circle sides, depth, print direction and, for brick pin holes, the 6.4 × 0.8 mm recess at both mouths); `printer pick` keeps the size
   that fits best as measured, with the date. An `assumed` value with a `date` was set by hand that day (the arrow of a fit-bound
   number in a script, P13, or `printer set … by-hand`); without a date it is a start value. This reading needs no new version.
 - **Version 70 (2026-12-15) adds corner reliefs and the bend table on drawing sheets** (P12c).
@@ -383,7 +383,7 @@ interface ExactFeature {
   play";`), as two or three code objects that differ only in their `part` override (0 added to the first body, 1 cut from the second or,
   for a hinge, from the same body, 2 cut from the first), each body wrapped in a Boolean that keeps its name. The script's first line
   `// CrispCAD joint <kind> <id>` is how `joint …` and the editor find the parts again; a script whose first line was edited is a plain script. Built-in starts: assumed values, and the Bambu Lab A1 in PLA measured 2026-12-14 (stud
-  4.9, socket 5.1, Technic bore 5.1). The UNO case's base and lid name these three fits.
+  4.9, socket 5.1, brick pin bore 5.1). The UNO case's base and lid name these three fits.
 - **Version 72 (2026-12-15) lets a fillet or chamfer keep the rule its edges were chosen by** (`packages/core/src/edge-group-rule.ts`, P15
   part two). Next to `references`, `edges` may hold `group`: `{kind:'line'|'size', edge:<edge reference>, count}` (along the line the edge
   runs on into without a corner, or every edge of its kind and length) or `{kind:'face', face:<face name>, count}` (every edge around the
@@ -392,6 +392,13 @@ interface ExactFeature {
   it finds another number the feature is not rebuilt and says both numbers (`edge-group-changed`, with `counts` in the diagnostic);
   `edge-group … take` chooses every edge found and stores the new count, `edge-group … keep` keeps `references` and drops the rule.
   A fillet or chamfer with a group needs version 72, and an edit that stores one raises the document to it.
+- **Version 73 (2026-12-15) gives the brick fits their own ids** (`packages/core/src/printer-fits.ts`). `brick-stud` "Brick stud",
+  `brick-socket` "Brick socket" and `brick-pin` "Brick pin hole" were `lego-stud`, `lego-socket` and `technic-pin` ("LEGO stud",
+  "LEGO socket", "Technic pin"). The former ids and names are read forever: in a profile's `fits`, in a hole's
+  `standard.printerFit`, in a script's `fit "…"` and in commands (`printer pick technic-pin`, `script-number … fit:lego-stud`), and a
+  document that holds only them keeps its version. What is written is the new id: an edit that stores a brick fit's value moves it
+  from the former key to the new one, and a profile, a hole or a script that names a brick fit by its new id or name needs version
+  73, so a reader that knows only the former ids refuses the document as too new. A profile may not hold one fit under both ids.
 - `display` is a cache: the exact result tessellated at 0.01 mm / 10°, bounded like a `mesh`
   node (750 000 coordinates, 1 500 000 indices). `sourceKey` is `exactFeatureKey(doc, id)`, a
   signature of the settings, the source subtree's geometry (ignoring IDs, names, colours,
@@ -882,3 +889,5 @@ These are editable representative fastener geometries, with a simplified V-threa
 they do not claim ISO/DIN tolerance classes, crest/root truncations or mating-fit
 certification. Real Jolt tests verify the new drive recesses in rigid preview;
 thread engagement still requires a qualified mechanism model.
+
+LEGO® and Technic are trademarks of the LEGO Group, which does not sponsor, authorize or endorse this project.

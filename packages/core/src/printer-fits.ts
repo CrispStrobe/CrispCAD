@@ -2,13 +2,18 @@
 /**
  * Fits by name, measured per printer (document version 69). A printed hole comes out smaller and a printed peg larger than
  * modelled, by an amount that depends on the printer, the material and the nozzle. So a script says what a size is for
- * (`param stud_diameter: mm = 4.9 fit "LEGO stud";`) and the document's active printer profile says what to model for it.
+ * (`param stud_diameter: mm = 4.9 fit "Brick stud";`) and the document's active printer profile says what to model for it.
  * A test piece (coupon) of one fit has a row of sizes around the current value, made like the real part (the same number
  * of circle sides, the same depth, the same print direction); the user prints it, finds the one that fits best and picks
  * it: the profile keeps it as measured, with the date.
  *
  * Without a profile a script keeps its own default. Changing the active profile changes every body that names a fit, in
  * one Undo step, and no script has to change. Built-in start values are marked as assumed.
+ *
+ * The brick fits had other ids and names until document version 73 (`lego-stud`, `lego-socket`, `technic-pin`; "LEGO stud",
+ * "LEGO socket", "Technic pin"). Those are read forever: a script that names a fit by its former name, a profile or a hole
+ * that keeps a former id, and a command that gives one. What is written now is the new id, and a document that holds one
+ * is version 73, so a reader that knows only the former ids refuses it as too new rather than as broken.
  */
 import {t} from './i18n.js';
 import type {CadDocument} from './document.js';
@@ -20,6 +25,8 @@ import {couponValuesOf,jointCouponSource,jointKindOfFit} from './print-joints.js
 export const PRINTER_FITS_DOCUMENT_VERSION=69;
 /** The plays of printed joints (P37) are fits a profile can hold from this version on. */
 export const JOINT_FITS_DOCUMENT_VERSION=71;
+/** The brick fits under their own names (brick-stud, brick-socket, brick-pin); the former ids stay readable. */
+export const BRICK_FIT_DOCUMENT_VERSION=73;
 export const MAX_PRINTER_PROFILES=16;
 
 /** How a test piece is made: like the real part. */
@@ -31,9 +38,9 @@ export interface FitCoupon {
  readonly sides:number;
  /** Depth of a hole or height of a peg (mm), as in the part. */
  readonly depth:number;
- /** `z`: the axis stands upright on the bed, as studs and sockets; `y`: it lies flat, as Technic pin bores in a wall. */
+ /** `z`: the axis stands upright on the bed, as studs and sockets; `y`: it lies flat, as brick pin bores in a wall. */
  readonly axis:'z'|'y';
- /** A wider, shallow recess at each mouth of a hole, as the part has (a Technic pin's collar). */
+ /** A wider, shallow recess at each mouth of a hole, as the part has (a brick pin's collar). */
  readonly recess?:{readonly diameter:number;readonly depth:number};
 }
 export interface FitDefinition {
@@ -50,12 +57,17 @@ export interface FitDefinition {
  readonly coupon:FitCoupon;
  /** What the fit is for, in a few words. */
  readonly description:string;
+ /** The id this fit had before document version 73: still read in profiles, holes and commands. */
+ readonly formerId?:string;
+ /** Names a script or command gave this fit before (English and German): still read. */
+ readonly formerNames?:readonly string[];
 }
-/** The fits a script can name. The LEGO and Technic ones are built like the UNO case's base and lid. */
+/** The fits a script can name. The brick ones (for LEGO®-compatible bricks and Technic-compatible pins) are built like the
+ * UNO case's base and lid. */
 export const PRINTER_FITS:readonly FitDefinition[]=Object.freeze([
- {id:'lego-stud',name:'LEGO stud',kind:'peg',nominalMm:4.8,assumedMm:4.8,coupon:{count:5,step:.1,sides:64,depth:1.8,axis:'z'},description:'A printed stud that holds a LEGO brick'},
- {id:'lego-socket',name:'LEGO socket',kind:'hole',nominalMm:4.8,assumedMm:4.9,coupon:{count:5,step:.1,sides:32,depth:2.2,axis:'z'},description:'A printed socket that grips a LEGO stud'},
- {id:'technic-pin',name:'Technic pin',kind:'hole',nominalMm:4.8,assumedMm:5,coupon:{count:5,step:.1,sides:64,depth:7.8,axis:'y',recess:{diameter:6.4,depth:.8}},description:'A bore for a LEGO Technic pin, lying flat as in a wall'},
+ {id:'brick-stud',name:'Brick stud',formerId:'lego-stud',formerNames:['LEGO stud','LEGO-Noppe'],kind:'peg',nominalMm:4.8,assumedMm:4.8,coupon:{count:5,step:.1,sides:64,depth:1.8,axis:'z'},description:'A printed stud that holds a brick'},
+ {id:'brick-socket',name:'Brick socket',formerId:'lego-socket',formerNames:['LEGO socket','LEGO-Kupplung'],kind:'hole',nominalMm:4.8,assumedMm:4.9,coupon:{count:5,step:.1,sides:32,depth:2.2,axis:'z'},description:'A printed socket that grips a brick stud'},
+ {id:'brick-pin',name:'Brick pin hole',formerId:'technic-pin',formerNames:['Technic pin','Technic-Pin'],kind:'hole',nominalMm:4.8,assumedMm:5,coupon:{count:5,step:.1,sides:64,depth:7.8,axis:'y',recess:{diameter:6.4,depth:.8}},description:'A bore for a Technic-compatible brick pin, lying flat as in a wall'},
  {id:'m3-loose',name:'M3 loose',kind:'hole',nominalMm:3,assumedMm:3.4,coupon:{count:5,step:.1,sides:48,depth:5,axis:'z'},description:'A hole an M3 screw passes through freely'},
  {id:'bearing-608',name:'608 bearing press fit',kind:'hole',nominalMm:22,assumedMm:22.1,coupon:{count:5,step:.05,sides:96,depth:7,axis:'z'},description:'A seat that holds a 608 ball bearing (22 mm) by pressing'},
  {id:'dowel-3',name:'3 mm dowel pin',kind:'peg',nominalMm:3,assumedMm:2.9,coupon:{count:5,step:.05,sides:48,depth:6,axis:'z'},description:'A printed pin that goes into a 3 mm drilled hole'},
@@ -68,10 +80,23 @@ export const PRINTER_FITS:readonly FitDefinition[]=Object.freeze([
 /** Whether a value suits a fit: near the nominal size, or a play of 0.05 to 1 mm. */
 export const fitValueOk=(fit:FitDefinition,value:number)=>Number.isFinite(value)&&(fit.kind==='play'?value>=.05&&value<=1:Math.abs(value-fit.nominalMm)<=Math.max(1,fit.nominalMm*.1));
 const nearText=(fit:FitDefinition)=>fit.kind==='play'?t`${t(fit.name)} takes 0.05 to 1 mm.`:t`${t(fit.name)} takes a value near ${String(fit.nominalMm)} mm.`;
-/** A fit by id or by name (any case, spaces as given). */
+/** A fit by id or by name (any case, spaces as given), former ids and names included. */
 export function findFit(name:string):FitDefinition|undefined{
  const key=name.trim().toLowerCase();
- return PRINTER_FITS.find(f=>f.id===key||f.name.toLowerCase()===key||t(f.name).toLowerCase()===key);
+ return PRINTER_FITS.find(f=>f.id===key||f.name.toLowerCase()===key||t(f.name).toLowerCase()===key)
+  ??PRINTER_FITS.find(f=>f.formerId===key||!!f.formerNames?.some(n=>n.toLowerCase()===key));
+}
+/** A fit by the id a profile or a hole stores: the current one or the former one. */
+export const fitById=(id:string):FitDefinition|undefined=>PRINTER_FITS.find(f=>f.id===id||f.formerId===id);
+/** Whether a fit named so needs document version 73: one of the brick fits by its new id or name (not by a former one). */
+export function needsBrickFitVersion(name:string):boolean{
+ const fit=findFit(name),key=name.trim().toLowerCase();
+ return !!fit?.formerId&&key!==fit.formerId&&!fit.formerNames!.some(n=>n.toLowerCase()===key);
+}
+/** Stores a fit's value in a profile under its current id; a value kept under the former id goes. */
+export function storeFitValue(profile:Pick<PrinterProfile,'fits'>,fit:FitDefinition,value:FitValue){
+ profile.fits[fit.id]=value;
+ if(fit.formerId)delete profile.fits[fit.formerId];
 }
 
 /** A fit's value in a profile. `measured`: picked from a printed test piece, with the date. `assumed`: not measured; with a
@@ -85,9 +110,9 @@ export const profileLabel=(profile:Pick<PrinterProfile,'name'|'material'>):strin
 /** A fit of a profile set by hand: not measured, with the date. The profile's own date stays that of its last measurement. */
 export function setFitByHand(settings:PrinterSettings,profile:string,fit:string,value:number,date:string){
  const found=settings.profiles.find(p=>p.id===profile);if(!found)throw new Error(t`There is no printer profile ${profile}; printer list shows them.`);
- const definition=PRINTER_FITS.find(f=>f.id===fit);if(!definition)throw new Error(t`There is no fit “${fit}”; printer fits lists them.`);
+ const definition=fitById(fit);if(!definition)throw new Error(t`There is no fit “${fit}”; printer fits lists them.`);
  if(!fitValueOk(definition,value))throw new Error(nearText(definition));
- found.fits[fit]={value,source:'assumed',date};
+ storeFitValue(found,definition,{value,source:'assumed',date});
 }
 /** The script objects and holes whose size follows fit `fit` (by id): what changes when its value changes. */
 export function fitUsers(doc:CadDocument,fit:string,fitsOf:(program:CodeProgram)=>Readonly<Record<string,string>>|undefined):string[]{
@@ -129,7 +154,9 @@ export function checkPrinterSettings(doc:CadDocument){
   if(!textOk(p.name)||!textOk(p.material,40)||typeof p.nozzleMm!=='number'||!(p.nozzleMm>=.1&&p.nozzleMm<=2)||!dateOk(p.date)||p.note!==undefined&&!textOk(p.note,200))throw bad(String(p.id));
   if(!record(p.fits))throw bad(`${p.id}.fits`);
   for(const [id,f] of Object.entries(p.fits)){
-   const fit=PRINTER_FITS.find(x=>x.id===id);
+   const fit=fitById(id);
+   if(fit?.formerId&&Object.hasOwn(p.fits,fit.id)&&Object.hasOwn(p.fits,fit.formerId))throw bad(`${p.id}.${id}`);
+   if(fit?.formerId&&id===fit.id&&(doc.version as number)<BRICK_FIT_DOCUMENT_VERSION)throw new Error(t('The brick fits under their new names need document version 73'));
    if(!fit||!record(f)||Object.keys(f).some(k=>!['value','source','date'].includes(k))||typeof f.value!=='number'||!fitValueOk(fit,f.value)||(f.source!=='measured'&&f.source!=='assumed')||f.date!==undefined&&!dateOk(f.date))throw bad(`${p.id}.${id}`);
    if(fit.kind==='play'&&(doc.version as number)<JOINT_FITS_DOCUMENT_VERSION)throw new Error(t('The plays of printed joints need document version 71'));
   }
@@ -138,7 +165,7 @@ export function checkPrinterSettings(doc:CadDocument){
 }
 /** The value a profile gives a fit: measured or set, else the assumed start value. */
 export function fitValue(profile:PrinterProfile|undefined,fit:FitDefinition):FitValue{
- return profile?.fits[fit.id]??{value:fit.assumedMm,source:'assumed'};
+ return profile?.fits[fit.id]??(fit.formerId?profile?.fits[fit.formerId]:undefined)??{value:fit.assumedMm,source:'assumed'};
 }
 export const activeProfile=(doc:Pick<CadDocument,'printers'>):PrinterProfile|undefined=>doc.printers?.profiles.find(p=>p.id===doc.printers!.active);
 /** A size as a script parameter's expression. */
@@ -175,7 +202,7 @@ export function starterProfiles(today:string):PrinterProfile[]{
  return [
   {id:'generic-pla',name:'Generic FDM printer',material:'PLA',nozzleMm:.4,date:today,fits:{},note:'Assumed start values; print the test pieces and pick the best.'},
   {id:'bambu-a1-pla',name:'Bambu Lab A1',material:'PLA',nozzleMm:.4,date:'2026-12-14',note:'Standard mode. Measured with the UNO case coupons.',fits:{
-   'lego-stud':{value:4.9,source:'measured',date:'2026-12-14'},'lego-socket':{value:5.1,source:'measured',date:'2026-12-14'},'technic-pin':{value:5.1,source:'measured',date:'2026-12-14'}}},
+   'brick-stud':{value:4.9,source:'measured',date:'2026-12-14'},'brick-socket':{value:5.1,source:'measured',date:'2026-12-14'},'brick-pin':{value:5.1,source:'measured',date:'2026-12-14'}}},
  ];
 }
 
@@ -243,7 +270,7 @@ export function formatProfile(profile:PrinterProfile,active:boolean):string{
  return [head,...PRINTER_FITS.map(fit=>{const v=fitValue(profile,fit);return `  ${fitName(fit)}: ${fitExpression(v.value)} · ${fitSourceText(v)}`;})].join('\n');
 }
 export function formatFits():string{
- return [t('Fits a script can name (param d: mm = 4.9 fit "LEGO stud";):'),...PRINTER_FITS.map(f=>`  ${fitName(f)} · ${f.kind==='hole'?t('hole'):f.kind==='peg'?t('peg'):t('play')} · ${f.kind==='play'?t`assumed ${String(f.assumedMm)} mm per side`:t`nominal ${String(f.nominalMm)} mm, assumed ${String(f.assumedMm)} mm`} · ${t(f.description)}`)].join('\n');
+ return [t('Fits a script can name (param d: mm = 4.9 fit "Brick stud";):'),...PRINTER_FITS.map(f=>`  ${fitName(f)} · ${f.kind==='hole'?t('hole'):f.kind==='peg'?t('peg'):t('play')} · ${f.kind==='play'?t`assumed ${String(f.assumedMm)} mm per side`:t`nominal ${String(f.nominalMm)} mm, assumed ${String(f.assumedMm)} mm`} · ${t(f.description)}`)].join('\n');
 }
 export interface PrinterCommand {readonly invocation:string;readonly edits:boolean;run(session:CadSession):string}
 /** Parses `printer …`; nothing changes until run. */
@@ -291,7 +318,7 @@ export function parsePrinterCommand(session:CadSession,tail:string):PrinterComma
   const active=activeProfile(doc);if(!active)throw new Error(t('No printer profile is active: printer add "name" or printer use "name" first.'));
   const date=today(),stored:FitValue={value,source:how==='measured'?'measured':'assumed',...(how==='assumed'?{}:{date})};
   return {invocation:`printer ${action} ${quoted(fit.id)} ${String(value)}${action==='set'?` ${how}`:''}`,edits:true,run(target){
-   target.editPrinters(action==='pick'?'Set fit from test piece':how==='by-hand'?'Set fit by hand':'Edit printer profile',s=>{const p=s.profiles.find(x=>x.id===active.id)!;p.fits[fit.id]=stored;if(how==='measured')p.date=date;});
+   target.editPrinters(action==='pick'?'Set fit from test piece':how==='by-hand'?'Set fit by hand':'Edit printer profile',s=>{const p=s.profiles.find(x=>x.id===active.id)!;storeFitValue(p,fit,stored);if(how==='measured')p.date=date;});
    return t`${active.name}: ${fitName(fit)} is ${fitExpression(value)} (${fitSourceText(stored)}). Every script that names it follows.`;
   }};
  }

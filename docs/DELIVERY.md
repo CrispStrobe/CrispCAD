@@ -51,7 +51,7 @@ Brickwright checkout.
 - All four npm tarballs install offline into an independent temporary host. That
   host imports the public APIs and evaluates a real 10×20×30 mm solid, volume 6000.
 - A read-only fixture using the real Brickwright SB3 writer and loader preserves
-  the driving-base LEGO model and every original archive entry through CAD attach/
+  the driving-base brick model and every original archive entry through CAD attach/
   extract. This verifies the adapter, not the future application's UI wiring.
 - The iPad host archives and exports with the existing shared Brickwright
   Distribution certificate. No new Distribution certificate was created.
@@ -79,7 +79,7 @@ is an extra local integration check and is not needed to build this standalone r
 ## Product limits
 
 - Primitives, booleans and imported closed STL meshes; no B-rep/STEP, sketch
-  solver, fillet/chamfer or LEGO mechanism editing in this UI.
+  solver, fillet/chamfer or brick mechanism editing in this UI.
 - LDraw mesh handoff deliberately requires separately authored connector and
   physics metadata. It must not be represented as an already-qualified robot part.
 - The standalone app has one local autosaved workspace; portable .bcad files

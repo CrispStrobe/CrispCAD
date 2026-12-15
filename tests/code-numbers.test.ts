@@ -175,7 +175,7 @@ return union(move([1 mm + 2 mm, 0, 0], box(d*d/(1 mm), 1, 1)), box(3, 3, 3));
 });
 
 describe('the UNO R3 case base',()=>{
- const source=readFileSync(new URL('../examples/uno-r3-lego-case/base.cadcode',import.meta.url),'utf8');
+ const source=readFileSync(new URL('../examples/uno-r3-brick-case/base.cadcode',import.meta.url),'utf8');
  it('changes pin_bore when the wall’s pin hole is dragged: it is a parameter',async()=>{
   const {session,id,runner}=plate(source),doc=session.state.document,all=await faces(session,id);
   // The bore of a pin hole: a cylinder face whose own numbers start with the hole's diameter, pin_bore.
@@ -196,14 +196,14 @@ describe('the UNO R3 case base',()=>{
 });
 
 describe('a number bound to a printer fit (P13 with P28)',()=>{
- // A plate with two studs whose diameter names the fit "LEGO stud"; a second body names the same fit.
- const STUDS=`param stud_diameter: mm = 4.9 fit "LEGO stud";
+ // A plate with two studs whose diameter names the fit "Brick stud"; a second body names the same fit.
+ const STUDS=`param stud_diameter: mm = 4.9 fit "Brick stud";
 let plate = move([0, 0, 1], box(40, 20, 2));
 let studs = move([-8, 0, 2.9], repeat(2, [16, 0, 0], cylinder(stud_diameter / 2, 1.8, 64)));
 return union(plate, studs);
 `;
  const today=new Date().toISOString().slice(0,10);
- const studs=()=>{const all=plate(STUDS);const other=all.session.addCode(program('param d: mm = 4.9 fit "LEGO stud";\nreturn cylinder(d / 2, 2, 64);'),'Peg');return {...all,other};};
+ const studs=()=>{const all=plate(STUDS);const other=all.session.addCode(program('param d: mm = 4.9 fit "Brick stud";\nreturn cylinder(d / 2, 2, 64);'),'Peg');return {...all,other};};
  it('without a profile changes the script’s default',()=>{
   const {session,id,runner}=studs();
   const number=scriptNumbersOfBody(session.state.document,id).find(n=>n.label==='Ø')!;
@@ -216,41 +216,44 @@ return union(plate, studs);
   const {session,id,other,runner}=studs();
   runner.run('printer add "A1" from bambu-a1-pla');
   const doc=session.state.document,number=scriptNumbersOfBody(doc,id).find(n=>n.label==='Ø')!;
-  expect(number.target).toMatchObject({kind:'fit',name:'stud_diameter',via:'profile',site:'fit:lego-stud',text:'4.9',value:4.9,fit:{id:'lego-stud',name:'LEGO stud',profileName:'A1 PLA'}});
+  expect(number.target).toMatchObject({kind:'fit',name:'stud_diameter',via:'profile',site:'fit:brick-stud',text:'4.9',value:4.9,fit:{id:'brick-stud',name:'Brick stud',profileName:'A1 PLA'}});
   // The face of a stud offers the same: its diameter is the fit.
   const stud=(await faces(session,id)).find(face=>face.surface==='cylinder')!;
-  expect(scriptNumbersOfFace(doc,stud.name)[0].target).toMatchObject({kind:'fit',site:'fit:lego-stud'});
+  expect(scriptNumbersOfFace(doc,stud.name)[0].target).toMatchObject({kind:'fit',site:'fit:brick-stud'});
   expect(scriptNumberReach(doc,id,number.target!)).toBe(2);
   // The arrow still moves the face: the trial builds with the fit's new value.
   const motion=scriptNumberMotion(doc,scriptFace(doc,stud.name),scriptNumbersOfFace(doc,stud.name)[0],stud.point,stud.normal)!;
   expect(motion.perMm).toBeCloseTo(2,6);
   const revision=session.state.revision,source=code(session,id).source;
-  const done=await runner.runAsync('script-number set "Plate" fit:lego-stud 4.9 5');
-  expect(done.output).toMatch(/fit “LEGO stud” in the profile A1 PLA: 4\.9 → 5 mm \(set by hand\)/);
+  const done=await runner.runAsync('script-number set "Plate" fit:brick-stud 4.9 5');
+  expect(done.output).toMatch(/fit “Brick stud” in the profile A1 PLA: 4\.9 → 5 mm \(set by hand\)/);
   expect(done.output).toMatch(/2 parts use it; all change/);
   expect(session.state.revision).toBe(revision+1);
   // The script is unchanged; the profile holds the value, not measured, with today's date; both bodies follow.
   expect(code(session,id).source).toBe(source);
-  expect(session.state.document.printers!.profiles[0].fits['lego-stud']).toEqual({value:5,source:'assumed',date:today});
+  expect(session.state.document.printers!.profiles[0].fits['brick-stud']).toEqual({value:5,source:'assumed',date:today});
   expect(code(session,id).parameters).toEqual({stud_diameter:'5 mm'});expect(code(session,other).parameters).toEqual({d:'5 mm'});
-  expect(runner.run('printer list').output).toContain(`LEGO stud: 5 mm · set by hand ${today}`);
+  expect(runner.run('printer list').output).toContain(`Brick stud: 5 mm · set by hand ${today}`);
   // The measured values of the profile stay measured.
-  expect(runner.run('printer list').output).toMatch(/LEGO socket: 5\.1 mm · measured 2026-12-14/);
+  expect(runner.run('printer list').output).toMatch(/Brick socket: 5\.1 mm · measured 2026-12-14/);
   // A stale read is refused and nothing changes.
-  expect(()=>runner.run('script-number set "Plate" fit:lego-stud 4.9 5.2')).toThrow(/reads 5 there now, not 4\.9/);
+  expect(()=>runner.run('script-number set "Plate" fit:brick-stud 4.9 5.2')).toThrow(/reads 5 there now, not 4\.9/);
   session.undo();
-  expect(session.state.document.printers!.profiles[0].fits['lego-stud']).toMatchObject({value:4.9,source:'measured'});
+  expect(session.state.document.printers!.profiles[0].fits['brick-stud']).toMatchObject({value:4.9,source:'measured'});
   expect(code(session,id).parameters).toEqual({stud_diameter:'4.9 mm'});
   // The literal of the param line is not changed behind the profile's back.
   expect(()=>runner.run(`script-number set "Plate" @${STUDS.indexOf('4.9')} 4.9 5`)).toThrow(/comes from the printer profile A1 PLA/);
+  // A command recorded before the brick fits were renamed (fit:lego-stud) still applies, to the new id.
+  await runner.runAsync('script-number set "Plate" fit:lego-stud 4.9 5');
+  expect(session.state.document.printers!.profiles[0].fits['brick-stud']).toEqual({value:5,source:'assumed',date:today});
  },180_000);
  it('keeps a rounding on the body computed again when the fit changes',async()=>{
-  const {session,runner}=plate(`param w: mm = 4.9 fit "LEGO stud";\nreturn box(w * 4, 10, 5);\n`);
+  const {session,runner}=plate(`param w: mm = 4.9 fit "Brick stud";\nreturn box(w * 4, 10, 5);\n`);
   runner.run('printer add "A1" from bambu-a1-pla');
   const edges=await runner.runAsync('edges "Plate"'),edge=/^\s*(\d+):.*line/m.exec(edges.output!)![1];
   await runner.runAsync(`fillet 1 "Plate" edges ${edge}`);
   const feature=session.state.document.roots[0];
-  const done=await runner.runAsync('script-number set "Plate" fit:lego-stud 4.9 5');
+  const done=await runner.runAsync('script-number set "Plate" fit:brick-stud 4.9 5');
   expect(done.output).toMatch(/computed again/);
   expect(staleExactFeatures(session.state.document)).toEqual([]);
   const after=session.state.document.nodes[feature] as {display:{positions:number[]}};

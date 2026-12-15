@@ -154,5 +154,5 @@ The result is an unofficial part made of triangles, not a hand-authored one with
 
 ldraw-stl is published under MPL-2.0. Its sole author and copyright holder contributed this
 adaptation (`packages/geometry/src/ldraw/`, `apps/mcp/ldraw-library.mjs`) to CrispCAD under
-BSD-3-Clause; changes made here are BSD-3-Clause too. LDraw is a trademark of the Estate of James
-Jessiman, LEGO of the LEGO Group; neither endorses this project.
+BSD-3-Clause; changes made here are BSD-3-Clause too. LDraw™ is a trademark of the Estate of James
+Jessiman. LEGO® and Technic are trademarks of the LEGO Group, which does not sponsor, authorize or endorse this project.

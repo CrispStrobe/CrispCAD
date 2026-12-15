@@ -58,7 +58,7 @@ test('in German, the guide speaks German and points at German controls',async({p
  await page.goto('/');await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready',{timeout:60_000});
  await press(page.getByRole('button',{name:'Erste Schritte: drei kurze Anleitungen'}));
  const card=page.getByRole('region',{name:'Erste Schritte'});
- await press(card.getByRole('listitem').filter({hasText:'Ein Halter für LEGO-Platten'}));
+ await press(card.getByRole('listitem').filter({hasText:'Ein Halter für Bausteinplatten'}));
  await expect(card.locator('.first-steps-progress')).toHaveText('Schritt 1 von 7');
  await press(card.getByRole('button',{name:'Zeig es mir'}));await expect(page.getByRole('button',{name:'Formen',exact:true})).toHaveAttribute('data-guide-target','');
  await page.screenshot({path:info.outputPath('german.png')});

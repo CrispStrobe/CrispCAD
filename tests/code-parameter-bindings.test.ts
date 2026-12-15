@@ -29,7 +29,7 @@ it('drives two scripts and a placement from one design parameter, and keeps it t
 });
 
 it('moves case, lid and board together in the UNO example', () => {
-  const session = createCadSession(), read = (name: string) => readFileSync(`examples/uno-r3-lego-case/${name}.cadcode`, 'utf8');
+  const session = createCadSession(), read = (name: string) => readFileSync(`examples/uno-r3-brick-case/${name}.cadcode`, 'utf8');
   const base = session.addCode(script(read('base')), 'Base'), lid = session.addCode(script(read('lid')), 'Lid');
   run(session, 'board_fit 0.35 mm'); run(session, 'drive "Base" board_fit board_fit'); run(session, 'drive "Lid" board_fit board_fit');
   run(session, 'board_fit 0.5'); expect([value(session, base, 'board_fit'), value(session, lid, 'board_fit')]).toEqual([0.5, 0.5]);

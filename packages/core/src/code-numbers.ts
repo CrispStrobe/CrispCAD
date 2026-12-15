@@ -11,7 +11,7 @@
  *   changes where its value is set: the object's own parameters when it has one there, else the script's `param` line;
  * - what cannot be mapped is refused with the reason: values worked out from a loop's variable or from several names,
  *   values that are no plain number, parameters a design parameter drives;
- * - a parameter that names a printer fit (`param d: mm = 4.9 fit "LEGO stud";`, P28) changes the fit's value in the active
+ * - a parameter that names a printer fit (`param d: mm = 4.9 fit "Brick stud";`, P28) changes the fit's value in the active
  *   printer profile, set by hand with the date, so every part that names the fit changes; without an active profile it
  *   changes the script's default.
  *

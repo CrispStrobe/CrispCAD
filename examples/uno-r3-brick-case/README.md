@@ -1,8 +1,8 @@
-# Arduino UNO R3 case for LEGO and Technic
+# Arduino UNO R3 brick case
 
-Two printed parts: a base two bricks high and a lid one plate thick, 11 x 9 studs
-(87.8 x 71.8 mm). On the computer nothing overlaps: not a simplified board with its plugs, and not the
-nominal outlines of LEGO pins, bricks and plates (LDraw library).
+A case that takes LEGO®-compatible bricks, plates and Technic-compatible pins. Two printed parts: a base two
+bricks high and a lid one plate thick, 11 x 9 studs (87.8 x 71.8 mm). On the computer nothing overlaps: not a
+simplified board with its plugs, and not the nominal outlines of LEGO®-compatible pins, bricks and plates (LDraw library).
 
 **Measured fit.** With the three coupons on a Bambu Lab A1 in standard mode (2026-12-14) these diameters
 gripped best, and both parts use them:
@@ -11,18 +11,19 @@ gripped best, and both parts use them:
 | --- | --- | --- |
 | Studs | 4.9 mm | `stud_diameter` |
 | Gripping sockets | 5.1 mm | `socket_clutch` |
-| Technic pin bores | 5.1 mm | `pin_bore` |
+| Brick pin bores | 5.1 mm | `pin_bore` |
 
 With another printer or material, print the coupons first: 0.1 mm decides between loose and stuck.
 
-**From a printer profile** (since 2026-12-15). The base and lid name their fits (`param stud_diameter: mm = 4.9 fit "LEGO stud";`,
-`"LEGO socket"`, `"Technic pin"`); in a project with an active printer profile they take its values, so another printer needs no
+**From a printer profile** (since 2026-12-15). The base and lid name their fits (`param stud_diameter: mm = 4.9 fit "Brick stud";`,
+`"Brick socket"`, `"Brick pin hole"`; scripts written with the former names `"LEGO stud"`, `"LEGO socket"` and `"Technic pin"`
+still read the same fits); in a project with an active printer profile they take its values, so another printer needs no
 change in the scripts. `build.mjs --printer bambu-a1-pla` (the default) builds with the measured A1 values; `--printer generic-pla`
 with the assumed start values. In the editor: Properties › Printer and fits › Test piece, print it, tap the size that fits best.
 
 | | |
 | --- | --- |
-| `base.cadcode` | Walls with 51 Technic pin holes on all four sides, studs on top, sockets underneath |
+| `base.cadcode` | Walls with 51 brick pin holes on all four sides, studs on top, sockets underneath |
 | `lid.cadcode` | Openings for all GPIO, power and analog pins, both ICSP headers, reset, USB and power |
 | `coupon-studs`, `coupon-pins`, `coupon-sockets` | Find the diameters that suit your printer |
 | `drawing.txt` | Commands that draw the base with its main dimensions |
@@ -32,7 +33,7 @@ with the assumed start values. In the editor: Properties › Printer and fits �
 
 ```sh
 npm run build:packages
-node examples/uno-r3-lego-case/build.mjs --out /path/to/folder   # --check only tests the fit
+node examples/uno-r3-brick-case/build.mjs --out /path/to/folder   # --check only tests the fit
 ```
 
 ## Requirements
@@ -47,7 +48,7 @@ The board rests on the base's posts, so a plain gap between the two is 0; sidewa
 holes' pitch, bore and recess. It needs a project whose body is called `base`:
 
 ```sh
-node apps/cli/crispcad.mjs run case.bcad "$(cat examples/uno-r3-lego-case/drawing.txt)"
+node apps/cli/crispcad.mjs run case.bcad "$(cat examples/uno-r3-brick-case/drawing.txt)"
 node apps/cli/crispcad.mjs drawing case.bcad base.pdf --sheet base-sheet
 ```
 
@@ -58,7 +59,7 @@ Either language also builds without `build.mjs`, from the command line or, with 
 `cad_create_code_object` (CAD Script) and `cad_import_kcad` (kernelCAD), over MCP:
 
 ```sh
-node apps/cli/crispcad.mjs import base.bcad examples/uno-r3-lego-case/base.cadcode   # or base.kcad.ts
+node apps/cli/crispcad.mjs import base.bcad examples/uno-r3-brick-case/base.cadcode   # or base.kcad.ts
 node apps/cli/crispcad.mjs printability base.bcad
 node apps/cli/crispcad.mjs stl base.bcad base.stl
 ```
@@ -78,7 +79,7 @@ Jumper leads plug in through the lid. A shield needs the lid off.
 ## Printing
 
 Print both parts as modelled, without supports. The web above each pin hole is 0.6 mm, close to the 0.7 mm
-on a Technic brick, so the 0.8 mm wall check
+on a LEGO® Technic brick, so the 0.8 mm wall check
 reports it. On the lid the check reports only the corners of the engraved letters; its thinnest wall is
 1.1 mm. A few sockets grip (`socket_clutch`, eight in each part); the rest only clear the studs
 (`socket_clear`), so the parts do not jam.
@@ -95,4 +96,5 @@ the gap at the board edge and must be the same in both parts.
 - The 15 smaller holes in the floor let air through; a plate underneath closes them.
 - Use pins that end flush with the inner wall (2L). Longer ones reach the board.
 
-Not affiliated with Arduino or the LEGO Group.
+Not affiliated with Arduino. LEGO® and Technic are trademarks of the LEGO Group, which does not sponsor, authorize or
+endorse this project.

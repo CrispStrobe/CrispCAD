@@ -11,7 +11,7 @@ test('open the case, change the board fit, undo, save and reopen',async({page},i
  test.setTimeout(240_000);
  const touch=!!info.project.use.hasTouch,press=async(target:Locator)=>touch?target.tap():target.click();
  const session=createCadSession();
- for(const name of ['base','lid'])session.addCode({version:1,language:'brickwright-cad-script',source:await readFile(`examples/uno-r3-lego-case/${name}.cadcode`,'utf8'),parameters:{}},name,{position:[0,name==='lid'?90:0,0]});
+ for(const name of ['base','lid'])session.addCode({version:1,language:'brickwright-cad-script',source:await readFile(`examples/uno-r3-brick-case/${name}.cadcode`,'utf8'),parameters:{}},name,{position:[0,name==='lid'?90:0,0]});
  for(const line of ['board_fit 0.35 mm','drive "base" board_fit board_fit','drive "lid" board_fit board_fit'])parseEditCommand(session,'param',line).run(session);
  const file=Buffer.from(await appendPortableRevision(undefined,session.state.document,'UNO case'));
  await page.goto('/');const root=page.locator('#cad-root');await expect(root).toHaveAttribute('data-state','ready',{timeout:120_000});

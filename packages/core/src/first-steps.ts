@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /**
  * First steps inside the app (P20): three short guided builds (a box with a hole, a name tag, a holder that sits
- * on LEGO studs). They run on the real tools: each step says what to do with the editor's own buttons and fields,
+ * on brick studs). They run on the real tools: each step says what to do with the editor's own buttons and fields,
  * points at them, and is done when the model shows it, checked here from the document alone. So a step can be
  * done in any order of clicks, by mouse, finger, keyboard or command, and a guide can be left and picked up
  * again. Everything is in the app: no network. The texts are English keys translated at the time they are shown.
@@ -10,7 +10,7 @@
 import type {CadDocument,SolidNode} from './document.js';
 import {formatNumber,t} from './i18n.js';
 
-export type FirstStepsGuideId='box-with-hole'|'name-tag'|'lego-holder';
+export type FirstStepsGuideId='box-with-hole'|'name-tag'|'brick-holder';
 /** What the model looked like when the guide started and when this step started, and what is selected. */
 export interface FirstStepsContext {
  readonly doc:CadDocument;
@@ -110,7 +110,7 @@ const nameTag:FirstStepsGuide={
  ],
 };
 
-// A holder that sits on LEGO studs: exact sizes, sockets by Pattern, a pocket, Union.
+// A holder that sits on brick studs: exact sizes, sockets by Pattern, a pocket, Union.
 const holderBox=boxOf;
 const cylinders=(c:FirstStepsContext)=>made(c,isCylinder);
 function socketOf(c:FirstStepsContext){const b=holderBox(c),eb=b&&extent(b);return cylinders(c).find(n=>n.kind==='cylinder'&&near(n.radius,2.45)&&!!eb&&(()=>{const e=extent(n);return !!e&&e.min[2]<=eb.min[2]+1e-6&&near(e.max[2],eb.min[2]+2.2,.1);})());}
@@ -119,9 +119,9 @@ const linear=(n:SolidNode|undefined,axis:'X'|'Y',count:number,spacing:number)=>n
 const rowOf=(c:FirstStepsContext)=>patternsOf(c,socketOf(c)?.id).find(n=>linear(n,'X',4,8));
 const gridOf=(c:FirstStepsContext)=>{const row=rowOf(c);return patternsOf(c,row?.id).find(n=>linear(n,'Y',2,8));};
 function pocketOf(c:FirstStepsContext){const b=holderBox(c),eb=b&&extent(b);if(!eb)return undefined;return cylinders(c).find(n=>{const e=extent(n);return n.kind==='cylinder'&&n.role==='hole'&&near(n.radius,5)&&!!e&&near((e.min[0]+e.max[0])/2,(eb.min[0]+eb.max[0])/2,.5)&&near((e.min[1]+e.max[1])/2,(eb.min[1]+eb.max[1])/2,.5)&&e.max[2]>=eb.max[2]-1e-6&&e.min[2]>=eb.min[2]+3-1e-6;});}
-const legoHolder:FirstStepsGuide={
- id:'lego-holder',title:'A holder for LEGO plates',summary:'A pen holder that sits on 4 × 2 LEGO studs: exact sizes, Pattern and holes.',minutes:10,
- finished:'Your holder is ready. The sockets are 4.9 mm: on most printers they grip LEGO studs. If yours are loose or tight, measure your printer under Printer and fits in Properties (fit "LEGO socket") and change the radius.',
+const brickHolder:FirstStepsGuide={
+ id:'brick-holder',title:'A holder for brick plates',summary:'A pen holder that sits on 4 × 2 brick studs: exact sizes, Pattern and holes.',minutes:10,
+ finished:'Your holder is ready. The sockets are 4.9 mm: on most printers they grip brick studs. If yours are loose or tight, measure your printer under Printer and fits in Properties (fit "Brick socket") and change the radius.',
  steps:[
   {id:'box',text:()=>t('Add a box: open Shapes and choose Box.'),target:{label:'Shapes'},done:c=>!!holderBox(c)},
   {id:'size',text:()=>t('Give it the size of a 4 × 2 brick, but tall: Width 31.8, Depth 15.8, Height 30 in Properties.'),target:{label:'Width (mm)',within:'properties'},done:c=>sizeIs(holderBox(c),[31.8,15.8,30])},
@@ -134,8 +134,10 @@ const legoHolder:FirstStepsGuide={
  ],
 };
 
-export const FIRST_STEPS:readonly FirstStepsGuide[]=Object.freeze([boxWithHole,nameTag,legoHolder]);
-export const firstStepsGuide=(id:string)=>FIRST_STEPS.find(g=>g.id===id);
+export const FIRST_STEPS:readonly FirstStepsGuide[]=Object.freeze([boxWithHole,nameTag,brickHolder]);
+/** Guide ids kept by an earlier version (progress lives in the browser's storage): still read. */
+const FORMER_GUIDE_IDS:Readonly<Record<string,FirstStepsGuideId>>={'lego-holder':'brick-holder'};
+export const firstStepsGuide=(id:string)=>FIRST_STEPS.find(g=>g.id===(Object.hasOwn(FORMER_GUIDE_IDS,id)?FORMER_GUIDE_IDS[id]:id));
 /** The first step of a guide that is not done yet (steps.length when all are). */
 export function firstOpenStep(guide:FirstStepsGuide,context:Omit<FirstStepsContext,'start'>,starts:readonly CadDocument[]=[]):number{
  for(let i=0;i<guide.steps.length;i++)if(!guide.steps[i].done({...context,start:starts[i]??context.begin}))return i;

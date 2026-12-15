@@ -44,7 +44,9 @@ Open beside the prints:
 
 ## The UNO R3 case
 
-`examples/uno-r3-lego-case/`: fits measured (stud 4.9, socket and Technic bore 5.1 mm on the A1) and entered in base and lid.
-Print both parts and report how the lid holds, how the case sits on a LEGO plate, whether pins go in from outside, and whether the
-real board, screws and plugs fit. Other printers and materials are not measured. The LEGO holder of the first-steps guide has
+`examples/uno-r3-brick-case/`: fits measured (stud 4.9, socket and brick pin bore 5.1 mm on the A1) and entered in base and lid.
+Print both parts and report how the lid holds, how the case sits on a LEGO®-compatible plate, whether pins go in from outside, and whether the
+real board, screws and plugs fit. Other printers and materials are not measured. The brick holder of the first-steps guide has
 sockets that were not printed and tried on a plate either.
+
+LEGO® and Technic are trademarks of the LEGO Group, which does not sponsor, authorize or endorse this project.

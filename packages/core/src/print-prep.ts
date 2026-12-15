@@ -28,7 +28,7 @@ export interface PrintHost {evaluate(document:CadDocument,signal?:AbortSignal):P
 export const DEFAULT_BED_MM:Vec3=[220,220,250];
 /** Pins: diameter and length (mm); the hole is the pin plus the clearance on the diameter. */
 export const DEFAULT_PIN_MM=4,DEFAULT_PIN_LENGTH_MM=12;
-/** Diameter clearance of a pin in its hole. 0.3 mm is what a Technic pin needed on the owner's printer (PLAN.md P28:
+/** Diameter clearance of a pin in its hole. 0.3 mm is what a Brick pin hole needed on the owner's printer (PLAN.md P28:
  * 4.8 mm pin, best bore 5.1 mm as modelled); printer profiles (P28) are to replace it. */
 export const DEFAULT_PIN_CLEARANCE_MM=0.3;
 /** Material kept around a pin hole, and from the edge of a piece (mm). */
@@ -341,7 +341,7 @@ export function formatFitBedPlan(name:string,plan:FitBedPlan,settings:FitBedSett
   else lines.push('  '+t`Joint of pieces ${j.pieces[0]+1} and ${j.pieces[1]+1} at ${where}: ${j.pins.length} pins at ${j.pins.map(p=>'('+p.map(v=>fmt(v)).join(', ')+')').join(', ')}.`);
  }
  const pins=plan.joints.reduce((n,j)=>n+j.pins.length,0);
- if(pins)lines.push(t`${pins} pins of ${fmt(settings.pinMm)} × ${fmt(settings.pinLengthMm)} mm to print lying down; holes ${fmt(settings.pinMm+settings.clearanceMm,2)} mm (clearance ${fmt(settings.clearanceMm,2)} mm on the diameter, measured for a Technic pin on the owner's printer; change it with clearance), ${fmt(settings.pinLengthMm/2+.5)} mm deep.`);
+ if(pins)lines.push(t`${pins} pins of ${fmt(settings.pinMm)} × ${fmt(settings.pinLengthMm)} mm to print lying down; holes ${fmt(settings.pinMm+settings.clearanceMm,2)} mm (clearance ${fmt(settings.clearanceMm,2)} mm on the diameter, measured for a Brick pin hole on the owner's printer; change it with clearance), ${fmt(settings.pinLengthMm/2+.5)} mm deep.`);
  return lines.join('\n');
 }
 export async function runFitBedCommand(session:CadSession,host:PrintHost|undefined,command:FitBedCommand,options:{signal?:AbortSignal;record?:<T>(line:string,commit:()=>T)=>T}={}):Promise<{output:string;plan:FitBedPlan;pieces:string[];pins:string[]}>{

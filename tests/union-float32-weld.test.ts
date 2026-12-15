@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Regressions from the UNO R3 LEGO chassis design session (2026-12-14, CAD-01/02/05):
+// Regressions from the UNO R3 brick chassis design session (2026-12-14, CAD-01/02/05):
 // a cylinder ending on a bevel frustum's lower face left two shells an ulp apart, which Float32
 // export stacked into 125 non-manifold edges per stud, while inspection called it watertight
 // and the printability summary hid the unsupported nut-pocket roofs behind bridged regions.

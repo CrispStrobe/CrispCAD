@@ -6,7 +6,7 @@ Reused independent arithmetic: Brickwright contributors, BSD-3-Clause.
 `packages/editor/src/vendor/touch-gestures.js` and `transform-math.js` are copied
 unmodified from CrispStrobe/brickwright (formerly brickwright-lite); exact source revision, paths and
 hashes are in docs/brickwright-provenance.json. Their SPDX/copyright headers are
-retained. These files have no imports from Scratch or the LEGO simulation.
+retained. These files have no imports from Scratch or BrickWright's robot simulation (Robot Lab).
 The new solid model, worker, integration adapter and UI are independent code.
 No Layerling code/assets/translations are included.
 
@@ -145,6 +145,12 @@ attribution, source revision, full licence and conversion notes are retained in
 library/ldraw-editor-manifest.json, library/ldraw-reviewed-batch-manifest.json and
 library/evidence/ldraw-*.txt. Each batch dependency retains its own author/grant. No LDraw
 renderer implementation or full parts library is bundled.
+
+## Trademarks
+
+LEGO® and Technic are trademarks of the LEGO Group, which does not sponsor, authorize or endorse this project.
+LDraw™ is a trademark of the Estate of James Jessiman. CrispCAD names them only to say what its LEGO®-compatible
+parts, fits and imports work with.
 
 ## QR generator license
 

@@ -11,7 +11,7 @@ import type {CadDocument,DesignMeasureHost} from '@brickwright/cad-core';
 import {createGeometryKernel} from '@brickwright/cad-geometry';
 import type {GeometryKernel} from '@brickwright/cad-geometry';
 import {measureDesign} from '@brickwright/cad-geometry/design-measure';
-import {unoReference} from '../examples/uno-r3-lego-case/reference.mjs';
+import {unoReference} from '../examples/uno-r3-brick-case/reference.mjs';
 import {createCodeHost} from '../apps/mcp/host.mjs';
 
 let kernel:GeometryKernel,host:DesignMeasureHost;
@@ -25,7 +25,7 @@ const at=(x:number,y=0,z=0)=>({...identityTransform(),position:[x,y,z] as [numbe
 
 describe('the UNO R3 case',()=>{
  it('fits 88 × 72 mm; the board touches the posts it rests on, so a 0.2 mm gap is broken',async()=>{
-  const base=await readFile('examples/uno-r3-lego-case/base.cadcode','utf8');
+  const base=await readFile('examples/uno-r3-brick-case/base.cadcode','utf8');
   const v=Object.fromEntries(Object.entries(compileCode(program(base)).values).map(([k,x])=>[k,typeof x==='number'?x:(x as {value:number}).value]));
   const {parts}=unoReference({x:7.9+v.board_fit,y:9.33,bottom:3.2+v.board_clearance,lidTop:22.4});
   const s=createCadSession(),b=s.addCode(program(base),'Base'),board=s.addCode(program(`return ${parts.pcb};`),'Board');

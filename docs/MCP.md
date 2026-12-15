@@ -135,7 +135,7 @@ The answer carries `requirements: {held, broken, notChecked, results}`, each res
 checks them (`require check`; holes on the exact body), and `cad_parameter_sweep` reports pass or fail per case.
 
 **Printer profiles** (document version 69): `cad_run_commands` with `printer …` adds, chooses and measures them; a script parameter
-that names a fit (`fit "LEGO stud"`) and a hole with a printer fit take the active profile's value after every change.
+that names a fit (`fit "Brick stud"`) and a hole with a printer fit take the active profile's value after every change.
 
 Each tool call has a **time limit** (120 s, `--command-seconds` for the server, `--time-limit` for the CLI). A call that
 runs over is stopped and saves nothing: a change is written in one step at its end, so it is either all there or not at
@@ -458,7 +458,7 @@ primitive that made it is certain, and is marked unavailable otherwise; it never
 ([PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md), version 58). On sheets without exact edges it carries a
 warning once the body's shape changed, until `drawing dimension "sheet" confirm <number>`. Dimensions are numbered edge lengths first,
 then curves, then distances; ids do not shift. The exact model is computed once for a script that does
-not change it. Example: [`drawing.txt`](../examples/uno-r3-lego-case/drawing.txt).
+not change it. Example: [`drawing.txt`](../examples/uno-r3-brick-case/drawing.txt).
 
 `cad_drawing_sheet` arguments: `action` (`list`, the default without `sheet`; `show`, the default
 with it; `new`, `set`, `remove`, `anchors`, `add-dimension`, `remove-dimension`,

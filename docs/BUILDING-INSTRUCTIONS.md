@@ -1,7 +1,7 @@
 # Building instructions
 
 A booklet for building a model by hand: a cover, the parts, one page per step with the step's new parts highlighted and its
-parts in a box, and the credits of every file the model is made of. Made for LEGO models from LDraw files and for kits of
+parts in a box, and the credits of every file the model is made of. Made for models of LEGO®-compatible parts from LDraw files and for kits of
 your own (the UNO case: base, board, lid). Task P35 of [PLAN.md](PLAN.md).
 
 | | Editor | Command | MCP | CLI |
@@ -44,7 +44,8 @@ surfaces) are counted too; the bill of materials lists them without a volume (`o
 - Parts are drawn at one scale; small ones up to four times larger.
 - Words in English or German (`--locale`); A4, A5 or Letter, landscape; light blue pages or white ones for less ink.
 - The credits page names the model's files (title, authors, licence) and the LDraw.org Parts Library with every author of
-  the parts used, the licence obligations, and the LEGO and LDraw trademark notice. Sources that allow non-commercial use only
+  the parts used, the licence obligations, and the trademark notice ("LEGO® and Technic are trademarks of the LEGO Group, which does not sponsor,
+  authorize or endorse this project. LDraw™ is a trademark of the Estate of James Jessiman."). Sources that allow non-commercial use only
   need the same confirmation as every export.
 
 Measured 2026-12-15 on a busy Mac: a 25-part car (10 steps) takes 8 s, a 621-part fire truck (45 steps, 14 sub-assemblies)

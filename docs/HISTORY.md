@@ -9,6 +9,16 @@ decisions are in [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md); document ve
 
 Newest first.
 
+## 2026-12-15 (night)
+- **Brick names for our own things** (owner's rule, 2026-12-15; document version 73). The printer fits are `brick-stud` "Brick stud",
+  `brick-socket` "Brick socket" and `brick-pin` "Brick pin hole"; the former ids and names (`lego-stud`, `lego-socket`, `technic-pin`,
+  "LEGO stud", "LEGO socket", "Technic pin" and the German ones) are read forever in profiles, holes, scripts and commands
+  (tests/printer-fits.test.ts, tests/code-numbers.test.ts). New ids need version 73; a verify-brickwright case covers it. The first
+  steps guide is "A holder for brick plates" (`brick-holder`; the stored `lego-holder` still resumes). The example is
+  `examples/uno-r3-brick-case/` ("Arduino UNO R3 brick case"). One trademark notice in README, the NOTICE files, About, the LDraw
+  credits and the building-instructions booklet: "LEGO® and Technic are trademarks of the LEGO Group, which does not sponsor,
+  authorize or endorse this project."
+
 ## 2026-12-15 (evening)
 
 - **P15 part two, edge groups kept as a rule** (document version 72; `packages/core/src/edge-group-rule.ts`): a fillet or chamfer
@@ -49,7 +59,7 @@ Newest first.
 - **P27 mesh repair, P29 ready to print, P38 filament estimate** (d3bd391, 4292982, f52391d): weight within −6 %…+7 % of Bambu
   Studio for ten parts, time −11 %…+38 %.
 - **P28 fits per printer** (a059691): profiles with measured or assumed values; A1 PLA values measured 2026-12-14 (stud 4.9,
-  socket 5.1, Technic bore 5.1); the UNO case takes its fits from the profile.
+  socket 5.1, brick pin bore 5.1); the UNO case takes its fits from the profile.
 - **P37 printed joints** (32b633a8, version 71): snap fit, twist lock, print-in-place hinge, dovetail, each with checks. Built,
   not done: waiting for test prints (open task P37 in PLAN.md).
 - **P35 building instructions** (b03db37, 11f5929, a1b534f): LDraw steps and sub-models, steps by hand, booklet PDF with parts
@@ -175,7 +185,7 @@ before Delete and Cut, only when more goes; `dependents`, `delete`'s answer, the
 ### P20. First steps inside the app (a8a41ab)
 
 `packages/core/src/first-steps.ts`, `packages/editor/src/first-steps-panel.ts`: File › First steps…, the palette ("tutorial",
-"anleitung") and a button on the empty model open three guides (6, 4 and 7 steps: box with a hole, name tag, LEGO-compatible holder).
+"anleitung") and a button on the empty model open three guides (6, 4 and 7 steps: box with a hole, name tag, brick holder).
 *Show me* rings the real control; a step is done when the document shows it; × leaves and the guide resumes (browser preference);
 offline. Tests: `tests/first-steps.test.ts` (8 sockets of 4.9 mm and the pen pocket measured), `tests/browser/first-steps.spec.ts`
 (chromium and ipad). Not yet shown with a real first-time user (open task P20b).
@@ -233,8 +243,9 @@ triangles with faults: about 2 s. Tests: `tests/mesh-repair*.test.ts`, `tests/br
 
 ### P28. Fits by name, measured per printer (a059691, version 69)
 
-Profiles with name, material, nozzle, date and per-fit measured or assumed values; `param d: mm = 4.9 fit "LEGO stud";` and
-`hole clearance M3 fit "M3 loose"`; fits LEGO stud and 3 mm dowel (pegs), LEGO socket, Technic pin, M3 loose, 608 bearing press fit;
+Profiles with name, material, nozzle, date and per-fit measured or assumed values; `param d: mm = 4.9 fit "Brick stud";` and
+`hole clearance M3 fit "M3 loose"`; fits Brick stud and 3 mm dowel (pegs), Brick socket, Brick pin hole, M3 loose, 608 bearing press fit
+(the brick fits were called "LEGO stud", "LEGO socket" and "Technic pin" until version 73; those names are still read);
 `printer` in terminal, MCP, CLI; Printer and fits panel with *Test piece*. The UNO base and lid name their three fits;
 `build.mjs --printer generic-pla` builds from the same scripts (base 42420 instead of 42188 mm³). Coupons were corrected on
 2026-12-14 to match the part (48 circle sides, not 64).
@@ -244,7 +255,7 @@ Profiles with name, material, nozzle, date and per-fit measured or assumed value
 `packages/core/src/print-prep.ts`, `packages/editor/src/print-tools.ts`, no new document version. `lay-flat` (MCP `cad_lay_flat`,
 *Put a face down*, *Put this face down*); `fit-bed` (MCP `cad_fit_bed`, panel *Split to fit the bed…*): evenly spaced cuts as split
 nodes, at least two pin holes per joint (one more per 80 mm, at most six), pins as bodies, thin joints named and left to glue;
-clearance 0.3 mm on the diameter (from P28's Technic-pin measurement); bed default 220 × 220 × 250 mm. First-layer bevel as an export
+clearance 0.3 mm on the diameter (from P28's brick pin hole measurement); bed default 220 × 220 × 250 mm. First-layer bevel as an export
 option (STL/3MF dialog, MCP `firstLayerBevelMm`, CLI `--first-layer-bevel <mm>`), 45° in 0.1 mm steps.
 
 ### P34. Requirements kept in the model (bae2a9b, version 64) and follow-ups (7ac36a6, version 65; 0fd8102)
@@ -308,16 +319,16 @@ A design session built an Arduino chassis and logged eight obstacles (CAD-01 to 
 - **CAD-05 hidden unsupported regions, fixed**: listed first, `unsupportedRegions`, `overhangsOmitted`; `allOverhangs` (MCP),
   `--all-overhangs` (CLI).
 - **CAD-04 exact drawing over 60 s, fixed** by exact-kernel 0.1.13; `tests/exact-drawing-many-faces.test.ts` holds it under 30 s.
-- **CAD-03 dimensions on code bodies, done** (P7, version 57); `examples/uno-r3-lego-case/drawing.txt`.
+- **CAD-03 dimensions on code bodies, done** (P7, version 57); `examples/uno-r3-brick-case/drawing.txt`.
 - **CAD-06 live session, done**: `cad_live_session`, File › Connect to an agent…; edits as single Undo steps, refused when the user
   changed the model meanwhile (`apps/mcp/live.mjs`, `packages/editor/src/live-panel.ts`).
 - **CAD-08 shared configuration, done**: `param drive`, Parameters panel (version 56).
-- **CAD-07 templates**: `examples/uno-r3-lego-case/`, LDraw parts for LEGO; a board-template library waits for a second board.
+- **CAD-07 templates**: `examples/uno-r3-brick-case/`, LDraw parts for LEGO®-compatible bricks; a board-template library waits for a second board.
 - **Licences** ([LICENCES.md](LICENCES.md)): any CC licence except -ND, non-commercial confirmation at import and every export,
   `licence` command and dialog (version 56).
 - **kernelCAD script workspace** in the editor (command `kcad`); code workspaces no longer hide Apply.
-- Fits measured on the owner's Bambu Lab A1 (standard mode, coupons of `examples/uno-r3-lego-case/`), as modelled diameters: stud
-  **4.9 mm** (assumed 4.8), socket **5.1 mm** (4.9), Technic pin bore **5.1 mm** (5.0); entered in base and lid.
+- Fits measured on the owner's Bambu Lab A1 (standard mode, coupons of `examples/uno-r3-brick-case/`), as modelled diameters: stud
+  **4.9 mm** (assumed 4.8), socket **5.1 mm** (4.9), brick pin bore **5.1 mm** (5.0); entered in base and lid.
 
 ### Finished tasks
 
@@ -401,7 +412,7 @@ See [coverage and limits](SIMLAB-PARITY.md).
 
 Keep releases synchronized with `build:brickwright-sdk`, Brickwright's
 `sync-cad-sdk.mjs`, and `verify:brickwright-sync`. Host visibility, persistence and
-program controls remain in Brickwright. LEGO-specific geometry/connectors and
+program controls remain in Brickwright. Brick-specific geometry/connectors and
 custom-part mechanical qualification are still explicit host responsibilities.
 General spring deformation, gear/belt/thread mates, runtime assembly fitting and
 hosted collaboration remain separate work. See [integration](INTEGRATION.md).
@@ -595,3 +606,5 @@ springs and gears are still queued as the next retained mechanical templates.
 ### Precision drafting and CAD exchange
 
 See [the drafting roadmap](DRAFTING-ROADMAP.md) for the TT motor plate acceptance workflow, linked drawing sheets, DXF and DWG, and the Sketch & Extrude changes.
+
+LEGO® and Technic are trademarks of the LEGO Group, which does not sponsor, authorize or endorse this project.

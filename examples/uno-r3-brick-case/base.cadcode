@@ -6,19 +6,19 @@
 
 param board_fit: mm = 0.35;         // gap between PCB edge and the locating ribs
 param board_clearance: mm = 5.2;    // floor to PCB underside
-param stud_diameter: mm = 4.9 fit "LEGO stud";    // from the printer profile; 4.9 measured on an A1
+param stud_diameter: mm = 4.9 fit "Brick stud";   // from the printer profile; 4.9 measured on an A1
 param stud_height: mm = 1.8;
-param pin_bore: mm = 5.1 fit "Technic pin";       // from the printer profile; 5.1 measured on an A1
+param pin_bore: mm = 5.1 fit "Brick pin hole";    // from the printer profile; 5.1 measured on an A1
 param pin_recess_diameter: mm = 6.4;  // a pin's collar is nominally 6.4
 param pin_recess_depth: mm = 0.8;
-param socket_clutch: mm = 5.1 fit "LEGO socket";  // from the printer profile; underside sockets that grip (8 of them)
+param socket_clutch: mm = 5.1 fit "Brick socket";  // from the printer profile; underside sockets that grip (8 of them)
 param socket_clear: mm = 5.3;       // the others only clear a stud
 param screw_pilot: mm = 1.7;        // M2 x 6 thread-forming screw
 param locator_diameter: mm = 2.8;
 
 const floor_z = 3.2 mm;
 const wall_top = 19.2 mm;           // two bricks
-const row_low = 5.8 mm;             // Technic hole height in the first brick
+const row_low = 5.8 mm;             // pin hole height in the first brick
 const row_high = 15.4 mm;           // and in the second
 const board_z = floor_z + board_clearance;
 const pcb_x = 7.9 mm + board_fit;   // left PCB edge locates on the front wall
@@ -42,7 +42,7 @@ let studs = union(
   move([4,28,0],repeat(2,[0,8,0],stud)),
   move([4,60,0],stud));
 
-// Ribs close the gap between the 7.8 mm Technic walls and the PCB edge. They sit between
+// Ribs close the gap between the 7.8 mm brick walls and the PCB edge. They sit between
 // pin holes and have a sloped lead-in. The walls stay 7.8 so that pins latch.
 let rib_side = hull(
   move([0,(1.43 mm-board_fit)/2,(floor_z+rib_top)/2-eps],box(1.6,1.43 mm-board_fit,rib_top-floor_z)),
@@ -56,7 +56,7 @@ let ribs = union(
   move([28,64.1 mm+eps,0],mirror([0,1,0],rib_side)), move([60,64.1 mm+eps,0],mirror([0,1,0],rib_side)),
   move([80.1 mm+eps,20,0],rib_rear), move([80.1 mm+eps,44,0],rib_rear));
 
-// Technic pin holes: both faces recessed. Cutters run along X or Y, centred in the wall.
+// Brick pin holes: both faces recessed. Cutters run along X or Y, centred in the wall.
 let pin_cutter = union(
   cylinder(pin_bore/2,8.2,64),         // as round as the coupon's
   move([0,0,3.9 mm-pin_recess_depth/2+0.1 mm],cylinder(pin_recess_diameter/2,pin_recess_depth+0.2 mm,48)),

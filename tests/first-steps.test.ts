@@ -32,7 +32,7 @@ const at=(s:CadSession,id:string,position:[number,number,number])=>s.transform([
 const volume=(s:CadSession)=>kernel.evaluate(s.state.document).volume;
 
 it('has three guides, each with a few steps and texts in English and German',()=>{
- expect(FIRST_STEPS.map(g=>g.id)).toEqual(['box-with-hole','name-tag','lego-holder']);
+ expect(FIRST_STEPS.map(g=>g.id)).toEqual(['box-with-hole','name-tag','brick-holder']);
  for(const g of FIRST_STEPS){expect(g.steps.length).toBeGreaterThanOrEqual(4);expect(g.steps.length).toBeLessThanOrEqual(8);}
  const session=createCadSession(),c={doc:session.state.document,selection:[],begin:session.state.document,start:session.state.document};
  setLocale('de');
@@ -69,9 +69,9 @@ it('a name tag: the steps follow its text, its letters and its colour',()=>{
  ]);
 });
 
-it('a holder for LEGO plates: 8 sockets of 4.9 mm, 2.2 mm deep, and a pen pocket',()=>{
+it('a holder for brick plates: 8 sockets of 4.9 mm, 2.2 mm deep, and a pen pocket',()=>{
  const session=createCadSession();
- walk(firstStepsGuide('lego-holder')!,session,[
+ walk(firstStepsGuide('brick-holder')!,session,[
   s=>{s.add({kind:'box',size:[30,30,20]},{name:'Box',transform:{position:[0,0,10],rotation:[0,0,0],scale:[1,1,1]}});},
   s=>s.update(newest(s,'box').id,{size:[31.8,15.8,30]} as Partial<SolidNode>),
   s=>{const id=s.add({kind:'cylinder',radius:2.45,height:4.4,segments:64},{name:'Socket',transform:{position:[0,0,0],rotation:[0,0,0],scale:[1,1,1]}});s.setRole('hole',[id]);at(s,id,[-15.9+3.9,-7.9+3.9,-5]);},

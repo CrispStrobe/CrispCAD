@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, PRINTER_FITS_DOCUMENT_VERSION, JOINT_FITS_DOCUMENT_VERSION, EDGE_GROUP_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, HEM_DOCUMENT_VERSION, PARTIAL_FLANGE_DOCUMENT_VERSION, CORNER_RELIEF_DOCUMENT_VERSION, BEND_TABLE_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, PRINTER_FITS_DOCUMENT_VERSION, JOINT_FITS_DOCUMENT_VERSION, BRICK_FIT_DOCUMENT_VERSION, EDGE_GROUP_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, HEM_DOCUMENT_VERSION, PARTIAL_FLANGE_DOCUMENT_VERSION, CORNER_RELIEF_DOCUMENT_VERSION, BEND_TABLE_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -15,7 +15,7 @@ const { SIM_LAB_STORAGE_KEY } = await import(pathToFileURL(resolve(root, 'overla
 const { CAD_STORAGE_KEY } = await import(pathToFileURL(resolve(root, 'overlay/scratch-gui/src/lib/bw-cad-project.js')));
 const { readFile } = await import('node:fs/promises');
 const ldraw = await readFile(resolve(root, 'overlay/scratch-gui/static/sim-lab/models/driving-base.ldr'), 'utf8');
-const saved = new Map([[SIM_LAB_STORAGE_KEY, JSON.stringify({ name: 'Existing LEGO model', ldraw })]]);
+const saved = new Map([[SIM_LAB_STORAGE_KEY, JSON.stringify({ name: 'Existing brick model', ldraw })]]);
 globalThis.localStorage = { get length() { return saved.size; }, key: i => [...saved.keys()][i] ?? null, getItem: k => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, String(v)), removeItem: k => saved.delete(k) };
 globalThis.window = { dispatchEvent() {} }; globalThis.CustomEvent = class { constructor(type) { this.type = type; } };
 try {
@@ -29,7 +29,7 @@ try {
  assert.equal(serializeDocument(extractCadProject(attached)), session.serialize());
  saved.clear(); const result = await bundle.extractBrickwrightState(attached.buffer.slice(attached.byteOffset, attached.byteOffset + attached.byteLength));
  assert.notEqual(result?.outcome, 'refused'); assert.equal(JSON.parse(saved.get(SIM_LAB_STORAGE_KEY)).ldraw, ldraw);
- console.log('PASS: real Brickwright SB3 writer → CAD adapter → real Brickwright loader; LEGO model and all original entries preserved.');
+ console.log('PASS: real Brickwright SB3 writer → CAD adapter → real Brickwright loader; brick model and all original entries preserved.');
  // Document version 41 (exact fillet/chamfer/shell): this SDK writes and reads it, and the
  // Brickwright bundle keeps it byte for byte. Brickwright's own CAD editor opens it only after
  // it syncs an SDK with version 41 (docs/INTEGRATION.md).
@@ -431,7 +431,8 @@ try {
  const v68 = await roundTrip(partial, 68);
  assert.deepEqual(v68.nodes, partial.state.document.nodes);
  console.log('PASS: document version 68 (flanges over part of an edge: an inset by a formula with round reliefs, one bent at the edge) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
- // Document version 69: printer profiles, a script parameter that names a fit, and a hole with a printer fit.
+ // Document version 69: printer profiles, a script parameter that names a fit, and a hole with a printer fit. The brick fit by
+ // its former id and name (lego-stud, "LEGO stud"), as a version-69 project holds it: still read, and the version stays.
  const fitted = createCadSession();
  fitted.addPrinterProfile({ name: 'Bambu Lab A1', material: 'PLA', nozzleMm: 0.4, date: '2026-12-14', fits: { 'lego-stud': { value: 4.9, source: 'measured', date: '2026-12-14' }, 'm3-loose': { value: 3.3, source: 'assumed' } } });
  fitted.addCode({ version: 1, language: 'brickwright-cad-script', parameters: {}, source: 'param d: mm = 4.8 fit "LEGO stud";\nreturn cylinder(d / 2, 1.8, 64);' }, 'Stud');
@@ -472,4 +473,16 @@ try {
  assert.deepEqual(chamfer.edges.group, { kind: 'face', face: top, count: 4 });
  assert.deepEqual(v72.nodes, parseDocument(grouped.serialize()).nodes);
  console.log('PASS: document version 72 (a chamfer that keeps its edges as the rule "around a face") survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+ // Document version 73: the brick fits under their own ids and names (brick-stud, "Brick socket", a hole with brick-pin).
+ const bricked = createCadSession();
+ bricked.addPrinterProfile({ name: 'Bambu Lab A1', material: 'PLA', nozzleMm: 0.4, date: '2026-12-15', fits: { 'brick-stud': { value: 4.9, source: 'measured', date: '2026-12-14' }, 'brick-pin': { value: 5.1, source: 'measured', date: '2026-12-14' } } });
+ bricked.addCode({ version: 1, language: 'brickwright-cad-script', parameters: {}, source: 'param d: mm = 5.1 fit "Brick socket";\nreturn subtract(box(8, 8, 3), cylinder(d / 2, 4, 32));' }, 'Socket');
+ const bPlate = bricked.add({ kind: 'box', size: [20, 20, 8] }, { name: 'Wall' });
+ createCommandRunner(bricked).run(`hole clearance M3 fit "Brick pin hole" through 8 at 0,0,4 in ${bPlate}`);
+ assert.equal(BRICK_FIT_DOCUMENT_VERSION, 73);
+ const v73 = await roundTrip(bricked, 73);
+ assert.deepEqual(v73.printers, bricked.state.document.printers);
+ assert.deepEqual(v73.nodes, parseDocument(bricked.serialize()).nodes);
+ assert.ok(Object.values(v73.nodes).some(node => node.kind === 'hole' && node.standard.printerFit === 'brick-pin'));
+ console.log('PASS: document version 73 (the brick fits under their own ids: a profile, a script that names one, a hole with brick-pin) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }
