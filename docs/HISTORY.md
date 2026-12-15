@@ -38,6 +38,8 @@ Newest first.
   pages and credits. Samples in `/Volumes/PortableSSD/agent-work/crispcad/p35-booklets/`.
 - **P26 FreeCAD import** (kernel 0.1.17): bodies, names, colours, parameters; Pad/Pocket/Fillet/Chamfer replayed and kept only
   where they match the stored shape; 28 of 29 real files.
+- **P36 STEP to features** (1dd3e625): a STEP part read back into base outline, bosses, pockets, cut-outs, holes, fillets and
+  chamfers with parameters, kept only where the rebuilt part is the imported solid; 6 of 20 readable real files entirely, 9 in part.
 - **Browser spec fix** (6ba18a4c): two editor specs used a bare `canvas` locator.
 - **UNO R3 case** (e217fc7): stud 4.9, sockets and pins 5.1 as measured on the A1.
 - **Kernel lab**: `@crispcad/exact-kernel` 0.1.15 (USD BRep 1.0.2 with our patches rebased), 0.1.16 and 0.1.17 (`importBrepBodies`
@@ -177,6 +179,20 @@ as one Undo step). Declining carries the user's note. Tests: `tests/agent-ask.te
 it (bodies, volume, separate pieces, the parts a script is built from); a loss not named in `acceptLoss` is refused, a named one
 recorded; more loose pieces are a warning; a time limit per command (120 s) stops a call without a change (a P33 idea); answers mark
 texts from the model and files as data.
+
+### P36. Read a STEP part back into features (1dd3e625)
+
+`import step <file> features`, MCP `cad_import_step` with `features: true`, CLI `import … --features`, File › Import STEP with
+*Recognise features* and the list of what was recognised ([STEP-FEATURES.md](STEP-FEATURES.md); clean room, BSD-3). Base outline,
+bosses, pockets, cut-outs, plain, counterbored and rim-chamfered holes, fillets and equal chamfers on straight edges, each with
+parameters; one history step; no new document version. The check is the FreeCAD import's (`packages/exact/src/solid-compare.ts`);
+where it fails, the rest of the body stays the imported shape (holes filled) with editable holes, or the body comes in as imported,
+with the reason and the faces left over. Drill points are found as part of their hole but keep the imported cutter (P36b). Real
+files (not committed): FreeCAD-library Mountings and NIST CTC/FTC, 20 readable: 6 entirely as features, 9 in part, 5 as imported;
+720 of 2,258 faces rebuilt (table in STEP-FEATURES.md). Tests: full vitest on Colab CPU (09a8b45, the code of this commit): 335 files, 3148 pass, 6 expected fail, 1 skipped;
+`tests/browser/step-features.spec.ts`, the three STEP import specs, `editor-menu-exact` and `freecad-import` on chromium and ipad:
+11 pass, 1 skipped (a touch-only spec on chromium). Screenshots of the dialog and the list, desktop and iPad:
+`/Volumes/PortableSSD/agent-work/crispcad/p36-step-features/`.
 
 ### P26. Import FreeCAD files, first slice (exact kernel 0.1.17)
 

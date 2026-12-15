@@ -47,16 +47,15 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 |---|---|---|
 | 1 | P1 BrickWright: merge #2786, then pin current CrispCAD | recurring sync |
 | 2 | P0 full test pass on one commit; then P15b, P18, P19 | in work (draft on `wip/browser-specs`) |
-| 3 | P36 STEP to features | in work on `wip/p36-step-features` |
-| 4 | P12d freeform prototype | in work on `wip/p12d-freeform`; owner answers first |
-| 5 | P37 printed joints | waiting for test prints |
-| 6 | P39 remaining windows onto the tool base | |
-| 7 | P13b script numbers, P25b snapping | follow-ups |
-| 8 | P35b building instructions, P26b FreeCAD import | follow-ups |
-| 9 | P12b2 surfaces, P12c2 sheet metal | follow-ups |
-| 10 | P2 BrickWright `main` gates | other sessions own most of it |
-| 11 | P20b, P28b, P29b, P38b | need a person or a printer |
-| 12 | P41 small follow-ups | take along |
+| 3 | P12d freeform prototype | in work on `wip/p12d-freeform`; owner answers first |
+| 4 | P37 printed joints | waiting for test prints |
+| 5 | P39 remaining windows onto the tool base | |
+| 6 | P13b script numbers, P25b snapping | follow-ups |
+| 7 | P35b building instructions, P26b FreeCAD import, P36b STEP to features | follow-ups |
+| 8 | P12b2 surfaces, P12c2 sheet metal | follow-ups |
+| 9 | P2 BrickWright `main` gates | other sessions own most of it |
+| 10 | P20b, P28b, P29b, P38b | need a person or a printer |
+| 11 | P41 small follow-ups | take along |
 | later | P3, P4, P5, P6, P8, P9, P10, P30, P31, P32; P33 ideas | |
 | owner | P11 owner decisions and device work | |
 
@@ -73,10 +72,6 @@ BrickWright `main` is green again); then branch `chore/cad-sdk-<sha>` for the cu
 0.1.17), one PR, labels `ci:build` and `ci:browser`. **Done when** BrickWright `main` pins the new commit, the CAD jobs are green
 and `docs/CAD-EDITOR-INTEGRATION.md` there has the dated note. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).
-
-**P36. Read a STEP part back into features (L).** Branch `wip/p36-step-features` recognises base outline, holes, counterbores,
-pockets, bosses, fillets and chamfers, kept only where they match the original in volume, box and difference. Left: drill-point
-join, browser specs, docs, full run. **Done when** it is on `main` with those, and everything else is refused showing the faces left over.
 
 **P12d. Freeform modelling (L).** Prototype on `wip/p12d-freeform` (cage → exact B-spline solid). Left: view framing, arrow
 crowding, iPad walkthrough; then show it to the owner, who answers four questions before the full build (control points in 3D
@@ -120,6 +115,11 @@ models over MCP/CLI, part numbers for hand-inserted parts. **Done when** each it
 **P26b. FreeCAD import: what is left (M).** Five healed bodies come in only as meshes (kernel lab), one window frame is refused by
 the `.brep` reader; sketches on side faces or datums do not follow changes; `App::Link`; per-face colours. **Done when** each is
 fixed or refused by name with a fixture test. Gaps: [FREECAD-IMPORT.md](FREECAD-IMPORT.md#known-gaps).
+
+**P36b. STEP to features: what is left (M).** Drill points and countersinks as parametric cutters (kept as imported cutters now;
+the T8 housing bracket would then come back whole); blends on curved edges and corners where three meet (needs the kernel's
+`removeFillets` exposed, kernel lab); pockets and bosses along a second direction. **Done when** each is rebuilt and checked like
+the rest, with a test, and the corpus table is measured again. Gaps and table: [STEP-FEATURES.md](STEP-FEATURES.md#known-gaps).
 
 **P12b2. Surfaces, second slice (M).** Pick points and curves in the view for *Surface* (command only now); change a surface's
 distance by its arrow afterwards; surfaces between edges of two bodies; fillet between sheets (kernel `fillet`); trim a sheet by a
