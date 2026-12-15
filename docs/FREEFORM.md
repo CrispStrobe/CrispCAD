@@ -39,14 +39,16 @@ sheet by 0.02 mm³ in 5800.
 
 ## Measured (2026-12-15)
 
-Browser walkthrough `tests/browser/freeform-prototype.spec.ts`, headless Chromium with software rendering (SwiftShader), on a
-Mac shared with other sessions (load 15 to 50). The quick preview is the smooth mesh worked out and handed to the view.
+Browser walkthrough `tests/browser/freeform-prototype.spec.ts` (all four pass), headless Chromium with software rendering
+(SwiftShader), on a Mac shared with other sessions (load about 190 during the final run). The quick preview is the smooth mesh
+worked out and handed to the view; the exact time is from release to the shown result.
 
 | | Preview update, mean (max) | Frame while dragging | Exact solid on release (build + checks) |
 | --- | --- | --- | --- |
-| Box, desktop 1280 × 720 | 1.1–1.3 ms (3.6 ms), 2048–3072 triangles | 104–117 ms | 0.9 s (0.63 + 0.27 s) |
-| Box, iPad Pro 11 emulated, touch | 1.3 ms (4.2 ms) | 113 ms | 1.2 s (0.80 + 0.35 s) |
-| Sheet, desktop | 0.6 ms (0.9 ms), 1152 triangles | 108 ms | 1.9 s (1.1 + 0.8 s) |
+| Box, desktop 1280 × 720, mouse | 1.1 ms (3.0 ms), 2048–3072 triangles | 160 ms | 0.8 s (0.55 + 0.21 s) |
+| Box, iPad Pro 11 emulated, finger | 0.8 ms (2.0 ms) | 71 ms | 0.9 s (0.65 + 0.20 s) |
+| Sheet, desktop | 0.6 ms (1.2 ms), 1152 triangles | 79 ms | 2.1 s (1.1 + 0.8 s) |
+| Sheet, iPad | 0.7 ms (1.6 ms) | 119 ms | 0.9 s (0.65 + 0.21 s) |
 
 The frame time is the software renderer's, not the preview's: the preview takes about 1 % of a frame. On a real GPU it
 should draw at the display's rate; a real iPad has not been measured.
@@ -55,6 +57,9 @@ should draw at the display's rate; a real iPad has not been measured.
 
 - A creased sheet domed steeply (four middle points up 10 mm, thickness 2 mm) is refused: its two layers are 10 % off the
   thickness. At 6 mm it passes. A full build needs a real offset across creases (or a mitred one, as the cage is moved now).
+- With a box's end (a ring) chosen, *Size* stands at the ring's edge and can still lie near X or Y, with its number over one of
+  them (seen on the iPad view); X, Y and Z alone stand apart.
+- On the iPad the view frames the cage smaller than on the desktop (portrait view, room kept for the arrows).
 - After *Add a ring*, points of neighbouring rows can lie on each other from some sides; the one drawn last takes the tap.
 - The cage always starts at the origin, beside (not around) the model; no start from an existing body or surface.
 - No reach slider, no smooth/cage display switch, no curvature display, no pencil-specific input, no saving of the cage.
