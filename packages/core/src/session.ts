@@ -36,6 +36,8 @@ import type { ParametricDesign } from './parameters.js';
 import {mergeFragmentParameters,selectionFragment,uniqueObjectName,offsetPositionExpression} from './fragments.js';
 import {SHEET_METAL_DOCUMENT_VERSION,needsSheetMetalVersion} from './sheet-metal.js';
 import {FACE_SKETCH_DOCUMENT_VERSION,checkFacePlane,documentUsesFaceSketches,isFaceSketchOperation,needsFaceSketchVersion} from './face-sketch.js';
+import {SURFACE_DEFINITION_KEYS,SURFACE_DOCUMENT_VERSION,checkSurfaceDefinition,isSheetNode,isSurfaceOperation,needsSurfaceVersion,sheetMessage,surfaceKey} from './surfaces.js';
+import type {SurfaceDefinition} from './surfaces.js';
 import {EXACT_DRAFT_DOCUMENT_VERSION,EXACT_FEATURE_SETTING_KEYS,carryExactFeatureKeys,exactFeatureKey,mapExactFeatureIds,needsExactDraftVersion} from './exact-feature.js';
 import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,checkEdgeReferences,documentUsesFaceProvenance,documentUsesFeatureFaces,isEdgeReferences,mapEdgeReferenceIds,mapFaceNameIds} from './exact-edge-references.js';
 import type {ExactEdgeReferences} from './exact-edge-references.js';
@@ -51,7 +53,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62){
+function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -97,9 +99,9 @@ const operationGuard=(kind:'mirror'|'pattern'|'exact-feature'|'split')=>kind==='
   joints:t('Detach this body’s joints before patterning'),
   tracers:t('Remove this body’s motion tracers before patterning')
 };
-const exactOperationName=(operation:ExactFeature['operation'],body:string)=>operation==='fillet'?t`Fillet of ${body}`:operation==='chamfer'?t`Chamfer of ${body}`:operation==='shell'?t`Shell of ${body}`:operation==='draft'?t`Draft of ${body}`:operation==='sheet'?t`Sheet of ${body}`:operation==='flange'?t('Flange'):operation==='bend'?t('Bend'):operation==='extrude'?t`Extrusion on ${body}`:operation==='cut'?t`Cut in ${body}`:t('Cut-out');
+const exactOperationName=(operation:ExactFeature['operation'],body:string)=>operation==='thicken'?t`Thickened ${body}`:operation==='join'?t`Join of ${body}`:operation==='split'?t`${body}, cut`:operation==='fillet'?t`Fillet of ${body}`:operation==='chamfer'?t`Chamfer of ${body}`:operation==='shell'?t`Shell of ${body}`:operation==='draft'?t`Draft of ${body}`:operation==='sheet'?t`Sheet of ${body}`:operation==='flange'?t('Flange'):operation==='bend'?t('Bend'):operation==='extrude'?t`Extrusion on ${body}`:operation==='cut'?t`Cut in ${body}`:t('Cut-out');
 /** The lowest document version that can hold these settings of an exact feature. */
-const exactFeatureVersion=(settings:ExactFeatureSettings)=>needsFaceSketchVersion(settings)?FACE_SKETCH_DOCUMENT_VERSION:needsSheetMetalVersion(settings)?SHEET_METAL_DOCUMENT_VERSION:needsExactDraftVersion(settings)?EXACT_DRAFT_DOCUMENT_VERSION:isEdgeReferences(settings.edges)?EXACT_EDGE_REFERENCE_DOCUMENT_VERSION:41;
+const exactFeatureVersion=(settings:ExactFeatureSettings)=>needsSurfaceVersion(settings)?SURFACE_DOCUMENT_VERSION:needsFaceSketchVersion(settings)?FACE_SKETCH_DOCUMENT_VERSION:needsSheetMetalVersion(settings)?SHEET_METAL_DOCUMENT_VERSION:needsExactDraftVersion(settings)?EXACT_DRAFT_DOCUMENT_VERSION:isEdgeReferences(settings.edges)?EXACT_EDGE_REFERENCE_DOCUMENT_VERSION:41;
 function appendBodyOperation(doc:CadDocument,id:string,operation:MirrorFeature|PatternFeature|ExactFeature){
   const {kind,source}=operation,body=doc.nodes[source],index=doc.roots.indexOf(source),guard=operationGuard(kind);
   if(index<0||!body||body.reference)throw new Error(guard.selection);
@@ -293,10 +295,15 @@ export function createCadSession(initial: CadDocument = createDocument(), option
   let activeKernel:KernelIdentity|undefined;
   function attachExactDisplay(d:CadDocument,id:string,display:ExactFeatureDisplay){
     const node=d.nodes[id];
-    if(node?.kind!=='exact-feature')throw new Error(t('Select an exact feature'));
+    if(node?.kind!=='exact-feature'&&node?.kind!=='surface')throw new Error(t('Select an exact feature'));
     if(!activeKernel)throw new Error(t('Exact display meshes can only be committed by the exact kernel.'));
-    if(display.sourceKey!==exactFeatureKey(d,id))throw new Error(t('The model changed while the exact kernel was running. Recompute the exact features again.'));
-    d.nodes[id]={...node,display:{sourceKey:display.sourceKey,positions:Array.from(display.positions),indices:Array.from(display.indices)}};
+    if(display.sourceKey!==(node.kind==='surface'?surfaceKey(d,id):exactFeatureKey(d,id)))throw new Error(t('The model changed while the exact kernel was running. Recompute the exact features again.'));
+    // Sheets (version 62): open meshes, their open edges, and how far fitted points lie.
+    const sheet=display.sheet?{sheet:true as const,...(display.openEdges?.length?{openEdges:display.openEdges.map(line=>Array.from(line))}:{})}:{},fit=display.fit?{fit:{maxDistance:display.fit.maxDistance,rmsDistance:display.fit.rmsDistance}}:{};
+    const next={...node,display:{sourceKey:display.sourceKey,positions:Array.from(display.positions),indices:Array.from(display.indices),...sheet,...fit}} as SolidNode;
+    // A join that does not close stays a sheet, and a sheet is a reference body: never exported or printed.
+    if(node.kind==='exact-feature'&&node.operation==='join'){if(display.sheet)next.reference=true;else delete next.reference;}
+    d.nodes[id]=next;
   }
   let document = freezeDocument(validateDocument(initial)); let selection: string[] = []; let revision = 0; let label = 'Opened';let liveModelSource=false;
   let disposed=false;
@@ -975,6 +982,67 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       });
       return id;
     },
+    /** A sheet (document version 63) made from points or curves, as a reference body in one Undo step. */
+    addSurface(entry:{definition:SurfaceDefinition;id?:string;name?:string;color?:string;display?:ExactFeatureDisplay}):string{
+      const id=entry.id??newId();
+      commit('Add surface',d=>{
+        if(Object.hasOwn(d.nodes,id))throw new Error(t('Object identity already exists'));
+        upgradeModelFeatures(d,SURFACE_DOCUMENT_VERSION);
+        const definition=checkSurfaceDefinition(entry.definition as unknown as Record<string,unknown>,d);delete definition.distanceValue;
+        const name=uniqueObjectName(entry.name?.trim()||t('Surface'),new Set(d.roots.map(key=>d.nodes[key].name)));
+        d.nodes[id]={id,kind:'surface',surfaceVersion:1,...definition,name,color:entry.color??'#5fa8d3',reference:true,transform:identityTransform()} as SolidNode;
+        d.roots.push(id);
+        if(entry.display)attachExactDisplay(d,id,entry.display);
+        return [id];
+      });
+      return id;
+    },
+    /** Change what a surface is made from. `above`: what is made of it, computed again, in the same Undo step. */
+    editSurface(id:string,definition:SurfaceDefinition,display?:ExactFeatureDisplay,above:readonly {id:string;display:ExactFeatureDisplay}[]=[]){
+      commit('Edit surface',d=>{
+        const node=d.nodes[id];
+        if(node?.kind!=='surface')throw new Error(t('Select a surface'));
+        guardConstructionEdit(d,id);
+        const checked=checkSurfaceDefinition(definition as unknown as Record<string,unknown>,d);delete checked.distanceValue;
+        const {id:_id,name,color,transform,reference,provenance,physics}=node;
+        d.nodes[id]={id,kind:'surface',surfaceVersion:1,...checked,name,color,transform,reference,...(provenance?{provenance}:{}),...(physics?{physics}:{})} as SolidNode;
+        if(display)attachExactDisplay(d,id,display);
+        for(const other of above)attachExactDisplay(d,other.id,other.display);
+      });
+    },
+    /** Thicken, join or split with sheets (document version 63), in one Undo step. The bodies an entry uses (`source`, `others`)
+     * leave the top level; the new ones take the place of the first. Two cuts may share their source and sheet (both sides). */
+    addSurfaceFeatures(entries:readonly {source:string;others?:readonly string[];settings:ExactFeatureSettings;id?:string;display?:ExactFeatureDisplay}[]):string[]{
+      if(!entries.length)throw new Error(t('Select a sheet'));
+      const ids=entries.map(entry=>entry.id??newId()),op=entries[0].settings.operation;
+      commit(op==='thicken'?'Thicken sheet':op==='join'?'Join sheets':'Cut with a sheet',d=>{
+        const used=[...new Set(entries.flatMap(entry=>[entry.source,...(entry.others??[])]))],names=new Set(d.roots.map(key=>d.nodes[key].name));
+        for(const key of used){
+          if(!d.roots.includes(key))throw new Error(t('Select top-level bodies'));
+          if(d.joints?.some(j=>j.bodyA===key||j.bodyB===key))throw new Error(t('Detach this body’s joints before adding an exact feature'));
+          if(d.tracers?.some(trace=>trace.bodyId===key))throw new Error(t('Remove this body’s motion tracers before adding an exact feature'));
+          if(d.nodes[key].role==='hole')throw new Error(t('Hole cutters cannot be split; split the body they cut'));
+        }
+        upgradeModelFeatures(d,SURFACE_DOCUMENT_VERSION);
+        const at=d.roots.indexOf(entries[0].source),made:string[]=[];
+        entries.forEach((entry,i)=>{
+          const {operation}=entry.settings,source=d.nodes[entry.source],sheets=[...(operation==='split'?[]:[entry.source]),...(entry.others??[])];
+          if(!isSurfaceOperation(operation))throw new Error(t('Choose thicken, join or cut'));
+          if(Object.hasOwn(d.nodes,ids[i]))throw new Error(t('Object identity already exists'));
+          for(const key of sheets)if(isSheetNode(d,key)===false)throw new Error(t`${d.nodes[key].name} is a solid, not a sheet. Thicken, join and cut take sheets.`);
+          if(operation==='split'&&(isSheetNode(d,entry.source)!==false||source.reference))throw new Error(isSheetNode(d,entry.source)?sheetMessage(source):t('Reference helpers cannot be combined into printable solids'));
+          const material=source.physics,name=uniqueObjectName(operation==='join'&&!entry.others?.length?t`${source.name}, closed`:operation==='split'?entry.settings.keep==='below'?t`${source.name} below the sheet`:t`${source.name} above the sheet`:exactOperationName(operation,source.name),names);names.add(name);
+          d.nodes[ids[i]]={kind:'exact-feature',featureVersion:1,source:entry.source,...(entry.others?.length?{others:[...entry.others]}:{}),...exactSettings(entry.settings),id:ids[i],name,color:operation==='thicken'?'#8fa3b5':source.color,transform:identityTransform(),
+            ...(operation==='join'?{reference:true}:{}),...(material&&operation==='split'?{physics:structuredClone(material)}:{})} as SolidNode;
+          if(entry.display)attachExactDisplay(d,ids[i],entry.display);
+          made.push(ids[i]);
+        });
+        d.roots=d.roots.filter(key=>!used.includes(key));
+        d.roots.splice(Math.min(at,d.roots.length),0,...made);
+        return ids;
+      });
+      return ids;
+    },
     /** Change an exact feature's settings. Without a new display the old mesh is dropped (stale). */
     /** `above`: features made on it, computed again for the new settings, in the same Undo step. `thickness`: of the plate a sheet is made of. */
     editExactFeature(id:string,settings:ExactFeatureSettings,display?:ExactFeatureDisplay,above:readonly {id:string;display:ExactFeatureDisplay}[]=[],thickness?:FeatureScalar,sketch?:SketchPatch){
@@ -1130,7 +1198,8 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       if('program' in patch)throw new Error(t('Use updateCode to edit a code program'));
       if('generator' in patch)throw new Error(t('Use shape regeneration to change generator inputs'));
       if(d.nodes[id].kind==='exact-body'&&['brep','display','measures','origin','bodyVersion'].some(key=>key in patch))throw new Error(t('An imported exact body keeps its B-rep; import the STEP file again to replace it'));
-      if(d.nodes[id].kind==='exact-feature'&&['display','source','featureVersion',...EXACT_FEATURE_SETTING_KEYS].some(key=>key in patch))throw new Error(t('Edit an exact feature with Edit exact feature, or recompute it with the exact kernel'));
+      if(d.nodes[id].kind==='surface'&&['display','surfaceVersion','reference',...SURFACE_DEFINITION_KEYS].some(key=>key in patch))throw new Error(t('A surface is a sheet: it stays a reference body. Change what it is made from with surface edit.'));
+      if(d.nodes[id].kind==='exact-feature'&&['display','source','others','featureVersion',...EXACT_FEATURE_SETTING_KEYS].some(key=>key in patch))throw new Error(t('Edit an exact feature with Edit exact feature, or recompute it with the exact kernel'));
       // Kind and identity cannot be changed by inspector edits.
       if ((patch.id && patch.id !== id) || (patch.kind && patch.kind !== d.nodes[id].kind)) throw new Error(t('Cannot change object identity or kind'));
       const next = constrainCubeEdit(d.nodes[id],{ ...d.nodes[id], ...structuredClone(patch) } as SolidNode);

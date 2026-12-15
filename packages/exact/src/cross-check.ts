@@ -141,6 +141,7 @@ const DISPLAY_SAG=.01;
 /** What an exact feature can add or take away at most. */
 function checkFeature(k:ExactKernel,name:string,feature:EvaluatedExactFeature,source:ExactSolid,solid:ExactSolid):void{
  if(feature.sheet||feature.sketchId)return; // sheet-metal.ts and face-sketch.ts hold their results against their own volumes
+ if(feature.surface)return; // surfaces.ts holds every thickened, joined and split body against what it is made of
  const before=k.volume(source),after=k.volume(solid),from=k.bbox(source),to=k.bbox(solid),size=Math.max(reach(from),1),topology=k.topology(source),area=topology.faces.reduce((sum,face)=>sum+face.area,0),edges=topology.edges.reduce((sum,edge)=>sum+edge.length,0);
  const fail=(what:string):never=>{throw new CrossCheckError(name,what,t('Try another size, or choose fewer edges or faces.'));};
  const grown=Math.max(...[0,1,2].flatMap(i=>[from.min[i]-to.min[i],to.max[i]-from.max[i]])),r=feature.size,slack=1e-6*(before+area*size*.01)+1e-6;

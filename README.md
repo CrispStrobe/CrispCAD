@@ -125,6 +125,8 @@ on request. Projects with exact features are document version 41; others keep th
 in the editor, by command, MCP and CLI, [how](docs/TERMINAL-WORKSPACE.md#sheet-metal)).
 **Sketch here** puts a sketch on a flat face and extrudes it outward or cuts it in, to a depth or through; the sketch follows
 the face when the body changes (document version 62; in the editor, by `face-sketch`, MCP and CLI, [how](docs/TERMINAL-WORKSPACE.md#sketches-on-a-face)).
+`surface` makes sheets through points, between or along curves and edges, or filling a loop, and solids of them: thickened, joined
+until closed, or used to cut a body (document version 63; [how](docs/TERMINAL-WORKSPACE.md#surfaces)). A sheet is never printed as a solid.
 See [exact fillet, chamfer and shell](docs/TERMINAL-WORKSPACE.md#exact-fillet-chamfer-and-shell).
 
 **Ruled lofts.** CAD Script's `loft` builds ruled side surfaces between sections turned against

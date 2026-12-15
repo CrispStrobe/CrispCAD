@@ -129,7 +129,7 @@ interface ExactFeature {
   kind: 'exact-feature';
   featureVersion: 1;
   source: string;                       // the body it rounds, bevels or hollows
-  operation: 'fillet' | 'chamfer' | 'shell' | 'draft' /* 60 */ | 'sheet' | 'flange' | 'bend' | 'cutout' /* 61, below */;
+  operation: 'fillet' | 'chamfer' | 'shell' | 'draft' /* 60 */ | 'sheet' | 'flange' | 'bend' | 'cutout' /* 61, below */ | 'thicken' | 'join' | 'cut' /* 62, 63, below */;
   size: FeatureScalar;                  // radius, distance or wall thickness (mm), draft angle (degrees)
   edges?: 'all' | ExactFaceSelector     // fillet and chamfer only
     | { references: ExactEdgeReference[] };  // version 44: chosen edges
@@ -265,6 +265,39 @@ interface ExactFeature {
   - CAD Script has no faces to name: a script body is one self-contained construction, so a pocket "on the top of" another body
     cannot be written in it. A script body's faces can be sketched on like any other, and a script can of course cut its own
     pocket from its own parameters.
+- **Version 63 (2026-12-15) adds surfaces** (`packages/core/src/surfaces.ts`, built by `packages/exact/src/surfaces.ts`). A **sheet** is an
+  open surface with no inside: a body of its own kind, always a reference body (`reference: true`), so exports, printing, measures,
+  BOM and physics leave it out; `exportStep` and `measure` refuse it by name when asked for it.
+  - A `surface` node is a sheet made from what it stores (`surfaceVersion: 1`):
+
+    | `from` | Fields | Kernel |
+    | --- | --- | --- |
+    | `grid` | `rows`: points [x, y, z], rows of equal length, 4 × 4 to 100 × 100 | a bicubic surface through them |
+    | `cloud` | `points` (16 to 20 000, any order), `controls?` (4–64), `smoothing?` (0–1), `tolerance?` (mm) | fitted; refused when a point lies further from it than `tolerance` (default 1 % of the size, at least 0.05 mm) |
+    | `between` | `curves`: two | the ruled surface; the second curve is turned to run the way the first does |
+    | `along` | `curves`: one, `direction` [x, y, z] (stored as a unit vector), `distance` (mm, may be a formula) | the curve and its copy moved by distance × direction, ruled |
+    | `fill` | `curves`: a closed loop, each starting where the one before ends | a filled surface, not tangent to anything |
+
+    A curve is `{start, segments}`, segments `{kind:'line', to}`, `{kind:'arc', via, to}` or `{kind:'spline', through}` (at most 4 096
+    points per surface). Curves are in the node's own frame. A surface made from edges of a body stores their shape (lines and circular
+    arcs exactly, other edges as splines through their listed points): it does not follow the body afterwards.
+  - Three operations of `exact-feature` make solids of sheets; `others` (new, an input like `source`, remapped on copy and paste) lists further inputs:
+
+    | Operation | `size` | Other fields |
+    | --- | --- | --- |
+    | `thicken` | thickness, along the sheet's normals; negative against them | `both?: true` (half to each side) |
+    | `join` | the widest gap sewn shut (mm, up to 10) | `others`: further sheets; `close?: true` caps flat openings first; with no `others` it must close |
+    | `split` | 0 | `others`: [the sheet]; `keep`: `'above'` (where its normals point) or `'below'`. Both sides are two nodes on the same source and sheet |
+
+    The inputs leave the top level, like the operands of a combination. A join that does not close stays a sheet: its display says
+    `sheet: true`, lists the open edges (`openEdges`, polylines [x, y, z, …] in the feature's frame) and the node is a reference body.
+  - Displays of sheets are open meshes (`sheet: true`, at least one triangle); a fitted cloud keeps `fit: {maxDistance, rmsDistance}`.
+    `sourceKey` is `surfaceKey(doc, id)` for a surface (its definition and the value of a formula) and `exactFeatureKey` for the operations,
+    which now include `others`. The mesh kernel shows a sheet with its open edges and refuses to build anything from it.
+  - Model source writes `surface(id, {...}, asset(id))`; history archives keep `sheet`, `openEdges` and `fit` next to the shared mesh.
+  - Refused, with what to do: a cloud that is no height field (it names the distance); sheets that close around no volume (two faces on each
+    other read as a solid of 0.0001 mm³); a closed join used as a sheet; an opening that is not flat for `close`; a sheet that does not cut through.
+    What the exact results are checked against: [PRECISION-AND-WORKSPACE.md](PRECISION-AND-WORKSPACE.md#every-exact-result-is-checked).
 - `display` is a cache: the exact result tessellated at 0.01 mm / 10°, bounded like a `mesh`
   node (750 000 coordinates, 1 500 000 indices). `sourceKey` is `exactFeatureKey(doc, id)`, a
   signature of the settings, the source subtree's geometry (ignoring IDs, names, colours,

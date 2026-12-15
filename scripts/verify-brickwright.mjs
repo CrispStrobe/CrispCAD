@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -366,4 +366,20 @@ try {
  assert.deepEqual(v62.nodes, faced.state.document.nodes);
  assert.deepEqual(v62.sketches, faced.state.document.sketches);
  console.log('PASS: document version 62 (sketches on a face: a pocket in the top of a box, a boss on its floor, a sketch on a side) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+ // Document version 63: surfaces. A point grid thickened, a curve pulled along a direction by a formula, two sheets joined
+ // and a block cut by a sheet; sheets are reference bodies.
+ const surfaced = createCadSession(); surfaced.setParametric({ version: 1, parameters: { d: { expression: '15', unit: 'mm' } }, bindings: [] });
+ const rows = Array.from({ length: 4 }, (_, i) => Array.from({ length: 4 }, (_, j) => [i * 10, j * 10, (i % 3) * (j % 3)]));
+ const sCover = surfaced.addSurface({ definition: { from: 'grid', rows }, name: 'Cover' });
+ surfaced.addSurfaceFeatures([{ source: sCover, settings: { operation: 'thicken', size: 2, both: true } }]);
+ const sWall = surfaced.addSurface({ definition: { from: 'along', curves: [{ start: [0, 0, 0], segments: [{ kind: 'arc', via: [10, 5, 0], to: [20, 0, 0] }] }], direction: [0, 0, 1], distance: 'd' }, name: 'Wall' });
+ const sLid = surfaced.addSurface({ definition: { from: 'fill', curves: [{ start: [0, 0, 15], segments: [{ kind: 'arc', via: [10, 5, 15], to: [20, 0, 15] }, { kind: 'line', to: [0, 0, 15] }] }] }, name: 'Lid' });
+ surfaced.addSurfaceFeatures([{ source: sWall, others: [sLid], settings: { operation: 'join', size: 0.01, close: true } }]);
+ const sBlock = surfaced.add({ kind: 'box', size: [30, 30, 30] }, { name: 'Block', transform: identityTransform() });
+ const sKnife = surfaced.addSurface({ definition: { from: 'between', curves: [{ start: [-20, -20, 0], segments: [{ kind: 'spline', through: [[0, -20, 4], [20, -20, 0]] }] }, { start: [-20, 20, 0], segments: [{ kind: 'line', to: [20, 20, 0] }] }] }, name: 'Knife' });
+ surfaced.addSurfaceFeatures([{ source: sBlock, others: [sKnife], settings: { operation: 'split', size: 0, keep: 'above' } }, { source: sBlock, others: [sKnife], settings: { operation: 'split', size: 0, keep: 'below' } }]);
+ assert.equal(SURFACE_DOCUMENT_VERSION, 63);
+ const v63 = await roundTrip(surfaced, 63);
+ assert.deepEqual(v63.nodes, surfaced.state.document.nodes);
+ console.log('PASS: document version 63 (surfaces: a point grid thickened, a curve pulled along by a formula and joined with its lid, a block cut by a sheet) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }

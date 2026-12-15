@@ -6,7 +6,7 @@
 //
 // Nothing falls back to a mesh: an imported mesh or any construction without an exact lowering is
 // an ExactKernelError naming the body and the feature.
-import {t,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
+import {t,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
 import type {CadDocument,CodeShape,EvaluatedExactFeature,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactNeutralPlane,PlanarSketch,SketchLoop,SketchPoint,SolidNode,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactProfile,ExactSolid,NeutralPlane,PathSegment} from '@crispcad/exact-kernel';
@@ -18,6 +18,8 @@ import {checkExactFeatureCost} from './feature-cost.js';
 import {createBrepCache} from './step-import.js';
 import {applySheetMetal,keepSheetPart,moveSheetPart} from './sheet-metal.js';
 import {applyFaceSketch} from './face-sketch.js';
+import {applySurfaceFeature,nameSurfaceFaces} from './surfaces.js';
+import type {ExactSheet} from '@crispcad/exact-kernel';
 import type {BrepCache} from './step-import.js';
 import type {ExactLimits} from './limits.js';
 import {checkedKernel,loweringChecks} from './cross-check.js';
@@ -220,6 +222,9 @@ function applyExactFeature(k:ExactKernel,doc:CadDocument,source:ExactSolid,featu
  return k.draft(source,indices(feature.faces!),size,neutralPlane(k,doc,source,feature.neutral!));
 }
 
+/** Sheets lowered in one request, next to its solids. */
+const sheetCaches=new WeakMap<Map<string,ExactSolid>,Map<string,ExactSheet>>();
+const sheetCache=(cache:Map<string,ExactSolid>)=>{let sheets=sheetCaches.get(cache);if(!sheets){sheets=new Map();sheetCaches.set(cache,sheets);}return sheets;};
 function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:Map<string,ExactSolid>,limits?:ExactFeatureLimits,named=false,breps?:BrepCache,notes:FaceNotes=faceNotes(),checks?:LoweringChecks):ExactSolid{
  const key=named?'named:'+id:id;
  const cached=cache.get(key);if(cached)return cached;
@@ -313,7 +318,17 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     // Always rebuilt on the exact source; the stored display mesh is never used here.
     // Edge references need face names on the source (only then are faces named: documents
     // without them lower exactly as before).
-    const feature=evaluateExactFeature(node,doc),references=isEdgeReferences(feature.edges)?feature.edges.references:undefined;
+    const feature=evaluateExactFeature(node,doc);
+    if(feature.surface){
+     // Thicken, join and split (version 63): sheets have no twin in the mesh kernel; surfaces.ts checks these results.
+     const lowering={solid:(key:string)=>{const solid=lowerNode(k,doc,key,bodyId,cache,limits,named,breps,notes,checks);checks?.body(doc,key,solid);return solid;},cache:sheetCache(cache)};
+     solid=applySurfaceFeature(k,doc,node,feature.surface,lowering);
+     checks?.feature(doc,node,feature,solid,solid,()=>displayTessellationOf(k,solid,node.name));
+     if(named)solid=nameSurfaceFaces(k,solid,node.id);
+     notes.unsteady=true;
+     break;
+    }
+    const references=isEdgeReferences(feature.edges)?feature.edges.references:undefined;
     const source=lowerNode(k,doc,node.source,bodyId,cache,limits,named||!!references||!!feature.sheet||!!feature.sketchId||exactFeatureFaceNames(feature).length>0,breps,notes,checks);
     checks?.body(doc,node.source,source);
     if(feature.sheet){
@@ -351,6 +366,7 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     }
     solid=base;break;
    }
+   case 'surface':return unsupported(sheetMessage(node));
    case 'mesh':return unsupported(node.surface?'Reference surfaces have no exact solid.':'Imported meshes have no exact B-rep; only bodies built from primitives, sketches, features and CAD Script can be exported or measured exactly.');
    default:return unsupported(`'${(node as {kind:string}).kind}' has no exact lowering.`);
   }

@@ -295,6 +295,32 @@ face-sketch frame Block --face top                          # where 0, 0 lies an
 ```
 
 A face that is gone after a change is named, with "Choose another face"; `face-sketch edit … --face` chooses one.
+### Surfaces
+
+```text
+surface grid "0,0,0 10,0,1 20,0,1 30,0,0; 0,10,1 …"      # rows of points, at least 4 × 4: a smooth surface through them
+surface cloud "x,y,z x,y,z …" --tolerance 0.2           # fitted to points; says how far they lie from it
+surface between --line "0,0,0 20,0,0" --arc "0,10,0 10,12,3 20,10,0"
+surface between "Box" edges 3 7                          # between two edges of a body (numbers from the edges command)
+surface along "Box" edges 3 --direction 0,0,1 --distance 15
+surface fill "Box" edges 1 2 3 4                         # fill a closed loop
+surface thicken 2 "Surface"                              # --both: half to each side; negative: against its normals
+surface join "F1" "F2" "F3" --close                      # a solid once closed all round; --close caps flat openings
+surface close "Join of F1"                               # cap the flat openings of one sheet
+surface cut "Block" --with "Knife" --keep both           # above (where the sheet's normals point), below or both
+surface edit "Thickened Surface" --thickness 3 --both on
+surface list
+```
+
+- **A sheet is open.** It has no inside, so it is never exported, printed or measured as a solid; `export step` leaves it out and names it
+  when asked for it. Thicken it, or join sheets until they close: the answer says how many edges are still open.
+- **Clouds.** A cloud must be a height field over its best plane; one that wraps round (a tube) fits badly, and the kernel says nothing.
+  The command reads the distances and refuses more than `--tolerance` (default 1 % of the size), naming the largest.
+- **Curves running the other way** are turned for `between`, or the surface would twist.
+- **From edges.** The surface keeps the edges' shape as they are (lines and arcs exactly); it does not follow the body. The journal
+  records the curves (`surface between --json …`), since edge numbers change.
+- `remove-feature` takes a thickening, join or cut out again; the sheets come back. In the editor: *Surface* on chosen edges, and on
+  selected sheets *Thicken*, *Join*, *Close* and *Cut with it* (with a body selected too).
 
 ### Custom aliases
 

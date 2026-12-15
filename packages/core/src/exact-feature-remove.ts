@@ -38,6 +38,8 @@ export function replaceFeatureBySource(doc:CadDocument,id:string):string{
   doc.nodes[other.id]={...other,...('source' in other&&other.source===id?{source:source.id}:{}),...('inputs' in other?{inputs:(other.inputs as string[]).map(input=>input===id?source.id:input)}:{})} as SolidNode;
  if(at>=0)doc.roots[at]=source.id;
  delete doc.nodes[id];
+ // The sheets a join or cut used are bodies of their own again, unless something else still uses them.
+ for(const other of node.others??[])if(!doc.roots.includes(other)&&!Object.values(doc.nodes).some(n=>constructionInputs(n).includes(other)))doc.roots.splice(at>=0?doc.roots.indexOf(source.id)+1:doc.roots.length,0,other);
  if(doc.parametric)doc.parametric.bindings=doc.parametric.bindings.filter(binding=>binding.nodeId!==id);
  for(const key of ['assembly','joints','tracers','drawings'] as const)if(doc[key])(doc as unknown as Record<string,unknown>)[key]=swap(doc[key]);
  return source.id;

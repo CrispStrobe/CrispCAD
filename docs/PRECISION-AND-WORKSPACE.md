@@ -44,6 +44,15 @@ It is part of lowering, so the editor, MCP and CLI cannot skip it.
 - **Fillets, chamfers, shells and drafts** have no second kernel. Their source is checked as above, their result against the most such a step can add or
   remove, against the source's box and its number of solids. What is built on top is compared using their mesh. Sheet metal checks
   each flange, fold, cut-out and flat pattern against its own formula.
+- **Sheets (surfaces, document version 63)** have no twin in the mesh kernel: an open surface is no solid there. What is checked instead
+  (`packages/exact/src/surfaces.ts`): every sheet passes the kernel's own checks of faces, edges and joints, and its area is that of its fine
+  mesh (within 1 %); a fitted cloud of points lies within its tolerance of the surface. A **thickened** sheet must be one valid solid whose
+  volume is the thickness times the mean area of the sheet and its offset as its own surface gives them (within 2 %), lies between half
+  and one and a half times area × thickness, equals the volume its fine mesh encloses, and reaches no further than the thickness beyond the
+  sheet. A **joined** body must enclose a volume (sheets sewn into a closed shell can read as a solid of almost no volume), have the area
+  of its pieces (within 1e-6) and the volume its mesh encloses. The two sides of a **cut** must add up to the body that was cut (within
+  1e-6), each must have a volume, and the side kept lies in that body's box; that body itself is checked against the mesh kernel. What is
+  built on these results is compared with the mesh kernel using their display meshes, as for fillets.
 - **Exact measures of such bodies** are also held against a fine mesh of the body itself: the kernel integrates rounded corners that are not
   square slightly wrong (under 0.01 % where it builds them at all).
 - **Imported STEP and IGES bodies:** the kernel's volume against the volume their surface encloses, and the two boxes. A body that the
@@ -53,4 +62,5 @@ A body that fails is refused by name, with a way out. Nothing is written and not
 bodies it draws from their mesh, and why).
 
 **What can still slip through:** a fault smaller than the limit. In the 717 test scripts it is below 0.002 % of the volume for half the bodies, below 0.12 % for 99 of 100, and 5 % at worst (thin-walled twisted lofts, whose sampling is fixed). A shift of the same volume inside the same box is not noticed either, and a fillet that is wrong by less than
-2.5 · radius² · edge length.
+2.5 · radius² · edge length. For sheets: a surface that is wrong where its area does not show it (a fold the same size), a
+thickening off by less than 2 %, and a cut whose sides are wrong in the same amount the other way.

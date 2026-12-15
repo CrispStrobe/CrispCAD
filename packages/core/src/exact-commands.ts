@@ -23,6 +23,7 @@ import type {KernelIdentity} from './session-commands.js';
 import type {ExactBodyData,ExactBodyEntry} from './exact-body.js';
 import {formatBendReport,formatFlatPattern} from './sheet-metal-commands.js';
 import type {BendReport,SheetMetalOperation,FlatPatternReport,FlatPatternRequest} from './sheet-metal.js';
+import type {SurfaceOperation} from './surfaces.js';
 import type {ExactDrawingBody,ExactDrawingFailure,ExactSectionBody} from './exact-drawing.js';
 import type {StepEvidence} from './step-evidence.js';
 import {formatStepEvidence} from './step-evidence.js';
@@ -106,7 +107,7 @@ export interface ExactBodyEdge {
 }
 export interface ExactBodyEdgesReport {readonly id:string;readonly name:string;readonly edges:readonly ExactBodyEdge[]}
 /** One exact feature's display mesh (tessellated at EXACT_DISPLAY_TOLERANCE) and exact volume. */
-export interface ExactFeatureDisplayReport {readonly id:string;readonly name:string;readonly display:ExactFeatureDisplay;readonly volume:number;/** Sheet-metal flanges and bends. */readonly bend?:BendReport}
+export interface ExactFeatureDisplayReport {readonly id:string;readonly name:string;readonly display:ExactFeatureDisplay;readonly volume:number;/** Sheets (version 62): their area; their display says `sheet`. */readonly area?:number;/** Sheet-metal flanges and bends. */readonly bend?:BendReport}
 /** Runs exact requests. Implemented by the editor's geometry client and the MCP host. */
 export interface ExactCommandHost {run(request:ExactCommandRequest,signal?:AbortSignal):Promise<ExactCommandResult>}
 export interface ExactCommandFile {readonly name:string;readonly mime:string;readonly text:string}
@@ -213,7 +214,7 @@ const EXACT_OPTIONS:Readonly<Record<CommandOperation,Readonly<Record<string,Exac
 };
 const chamferLeg=({distance2,angle,on}:ExactOptions):Pick<ExactFeatureSettings,'distance2'|'angle'|'measuredOn'>=>on.length?{...(distance2!==undefined?{distance2}:{}),...(angle!==undefined?{angle}:{}),measuredOn:on}:{};
 const legText=({distance2,angle,on}:ExactOptions)=>on.length?`${distance2!==undefined?` --distance2 ${formatNumber(distance2)}`:` --angle ${formatNumber(angle!)}`}${on.map(face=>` --on ${formatFace(face)}`).join('')}`:'';
-type CommandOperation=Exclude<ExactFeatureOperation,SheetMetalOperation|'extrude'|'cut'>;
+type CommandOperation=Exclude<ExactFeatureOperation,SheetMetalOperation|'extrude'|'cut'|SurfaceOperation>;
 export const EXACT_FEATURE_COMMANDS:readonly string[]=Object.freeze(['fillet','chamfer','shell','draft']);
 export interface ParsedExactFeatureCommand {
  readonly operation:ExactFeatureOperation;readonly settings:ExactFeatureSettings;readonly bodies:readonly string[];readonly invocation:string;
@@ -322,7 +323,9 @@ function displayResult(result:ExactCommandResult){
  if(result.operation!=='feature-display')throw new Error(t('The exact kernel returned an unexpected result.'));
  return result;
 }
-export const featureLines=(result:Extract<ExactCommandResult,{operation:'feature-display'}>)=>result.features.map(feature=>t`${feature.name} (${feature.id}): exact volume ${formatNumber(feature.volume)} mm³ · display ${feature.display.indices.length/3} triangles`+(feature.bend?`\n${formatBendReport(feature.bend)}`:''));
+export const featureLines=(result:Extract<ExactCommandResult,{operation:'feature-display'}>)=>result.features.map(feature=>(feature.display.sheet?sheetLine(feature):t`${feature.name} (${feature.id}): exact volume ${formatNumber(feature.volume)} mm³ · display ${feature.display.indices.length/3} triangles`)+(feature.bend?`\n${formatBendReport(feature.bend)}`:''));
+/** A sheet: its area, its open edges and, fitted to points, how far they lie from it. */
+const sheetLine=(feature:ExactFeatureDisplayReport)=>[t`${feature.name} (${feature.id}): open sheet · ${formatNumber(feature.area??0)} mm² · ${feature.display.openEdges?.length??0} open edges · display ${feature.display.indices.length/3} triangles`,...(feature.display.fit?[t`  The points lie up to ${formatNumber(Number(feature.display.fit.maxDistance.toPrecision(3)))} mm from it (on average ${formatNumber(Number(feature.display.fit.rmsDistance.toPrecision(3)))} mm).`]:[]),t('  A sheet is never exported, printed or measured as a solid.')].join('\n');
 
 /**
  * Add an exact fillet, chamfer or shell: the exact kernel computes the display mesh for a

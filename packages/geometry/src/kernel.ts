@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import { checkMeshTopology, weldMesh } from './analysis/mesh-topology.js';
-import {activeRoots,holeProfile,localToWorldPoint,t} from '@brickwright/cad-core';
+import {activeRoots,holeProfile,localToWorldPoint,t,isSheetNode,sheetMessage,surfaceKey} from '@brickwright/cad-core';
 import {GeometryResourceLimitError} from './limits.js';
 import {triangulatePolyhedron} from './polyhedron.js';
 import {textProfileContours} from './font-profile.js';
@@ -17,7 +17,7 @@ import {probeSections} from './analysis/section-probe.js';
 import type {SectionProbeRequest} from '@brickwright/cad-core';
 import type {AssemblyCut} from './assembly-section.js';
 import {offsetSketchProfile} from './sketch-offset.js';
-export interface BodyMesh { id: string; name: string; color: string; reference?: boolean; hole?: boolean; positions: Float32Array; indices: Uint32Array; volume: number; bounds: { min: number[]; max: number[] } }
+export interface BodyMesh { id: string; name: string; color: string; reference?: boolean; hole?: boolean; /** An open sheet (version 63): shown, never a solid. */ sheet?: boolean; /** Its open edges, world polylines [x, y, z, …]. */ openEdges?: number[][]; positions: Float32Array; indices: Uint32Array; volume: number; bounds: { min: number[]; max: number[] } }
 export interface GeometryResult { sourceKey?: string; bodies: BodyMesh[]; volume: number; triangles: number }
 export async function createGeometryKernel(options: { wasmURL?: string; wasmBinary?: Uint8Array } = {}) {
   // Upstream's declaration omits Emscripten's wasmBinary option and locateFile argument.
@@ -97,6 +97,16 @@ function withoutCollapsedTriangles(body:BodyMesh):BodyMesh {
   const indices:number[]=[],T=mesh.triangles;
   for(let t=0;t<T.length;t+=3)if(T[t]!==T[t+1]&&T[t+1]!==T[t+2]&&T[t+2]!==T[t])indices.push(T[t],T[t+1],T[t+2]);
   return {...body,positions:new Float32Array(mesh.vertices),indices:new Uint32Array(indices)};
+}
+/** A sheet (version 63) as it is shown: its display mesh placed, with its open edges. Stale: the exact kernel must build it first. */
+function sheetMesh(doc:CadDocument,node:SolidNode):BodyMesh{
+  if(node.kind!=='surface'&&node.kind!=='exact-feature')throw new Error(sheetMessage(node));
+  const key=node.kind==='surface'?surfaceKey(doc,node.id):exactFeatureKey(doc,node.id);
+  if(!node.display||node.display.sourceKey!==key)throw staleExactFeatureError(node);
+  const placed=referenceMesh({...node,kind:'mesh',positions:node.display.positions,indices:node.display.indices} as Extract<SolidNode,{kind:'mesh'}>);
+  const origin=node.transform.position,[u,v,w]=([[1,0,0],[0,1,0],[0,0,1]] as Vec3[]).map(axis=>localToWorldPoint(axis,node.transform).map((value,i)=>value-origin[i]));
+  const openEdges=node.display.openEdges?.map(line=>line.map((_,i)=>{const j=i%3,k=i-j;return origin[j]+line[k]*u[j]+line[k+1]*v[j]+line[k+2]*w[j];}));
+  return {...placed,sheet:true,...(openEdges?.length?{openEdges}:{})};
 }
 function referenceMesh(node:Extract<SolidNode,{kind:'mesh'}>):BodyMesh{
   const origin=node.transform.position;
@@ -337,9 +347,11 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
         const mesh = new module.Mesh({ numProp: 3, vertProperties: new Float32Array(node.positions), triVerts: new Uint32Array(node.indices) });
         mesh.merge(); solid = keep(new module.Manifold(mesh)); break;
       }
+      case 'surface':throw new Error(sheetMessage(node));
       case 'exact-feature': {
         // Manifold never builds the exact operation; it shows the exact kernel's mesh, and only
         // while that mesh still belongs to the current source geometry and settings.
+        if(node.display?.sheet)throw new Error(sheetMessage(node));
         const built=probe?.displays?.get(id);
         if(!built&&(!node.display||node.display.sourceKey!==exactFeatureKey(doc,id)))throw staleExactFeatureError(node);
         const shown=built??node.display!;
@@ -393,6 +405,7 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
     const bodies = activeRoots(doc).map(id => {
       const node=doc.nodes[id];
       if(node.kind==='mesh'&&node.surface)return referenceMesh(node);
+      if(isSheetNode(doc,id))return sheetMesh(doc,node);
       const solid=build(id),mesh=solid.getMesh();
       const positions = new Float32Array(mesh.numVert * 3);
       for (let i = 0; i < mesh.numVert; i++) for (let j = 0; j < 3; j++) positions[i * 3 + j] = mesh.vertProperties[i * mesh.numProp + j];

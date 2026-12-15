@@ -2,7 +2,7 @@
 // Optional exact B-rep backend. Importing this module loads no WebAssembly; `createExactBackend`
 // loads the kernel lab's SMLib build once per process or worker. Hosts import this module
 // lazily (dynamic import) so the default Manifold path never pays for it.
-import {evaluateExactFeature,formatEdgeReference,isEdgeReferences,isExactFaceName,activeRoots,modelInputs,edgeReferences,rotationMatrix,staleExactFeatures,validateDocument,t} from '@brickwright/cad-core';
+import {evaluateExactFeature,identityTransform,isSheetNode,sheetMessage,formatEdgeReference,isEdgeReferences,isExactFaceName,activeRoots,modelInputs,edgeReferences,rotationMatrix,staleExactFeatures,validateDocument,t} from '@brickwright/cad-core';
 import type {ExactEdgeReference,MateBodyFaces,MateEdgeGeometry,MateFaceGeometry,Vec3,CadDocument,ExactBodyEdgesReport,ExactCommandHost,ExactCommandRequest,ExactCommandResult,ExactFeatureDisplay,ExactProgress,KernelIdentity} from '@brickwright/cad-core';
 import {createSmlibKernel,ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactSolid,ExactTopology,SmlibKernel,SmlibLoadOptions} from '@crispcad/exact-kernel';
@@ -26,6 +26,7 @@ import type {MeshSource} from './cross-check.js';
 import {STEP_ROUND_TRIP_TOLERANCE,sha256HexSync} from '@brickwright/cad-core';
 import type {BendReport,FlatPatternReport,FlatPatternRequest,StepEvidence} from '@brickwright/cad-core';
 import {flatPatternOf,sheetChain} from './sheet-metal.js';
+import {surfaceDisplay} from './surfaces.js';
 
 export * from './identity.js';
 export {lowerCodeShape,evaluateCadScript,cadScript,revolveProfile,MIN_EXACT_SEGMENTS,MAX_POLYHEDRON_FACES} from './lower-cad-script.js';
@@ -72,7 +73,7 @@ export interface ExactBodyMeasure {
  solids:number;
 }
 export interface ExactMeasureResult {kernel:ExactKernelInfo;bodies:ExactBodyMeasure[]}
-export interface ExactFeatureDisplayResult {kernel:ExactKernelInfo;features:{id:string;name:string;display:ExactFeatureDisplay;volume:number;bend?:BendReport}[]}
+export interface ExactFeatureDisplayResult {kernel:ExactKernelInfo;features:{id:string;name:string;display:ExactFeatureDisplay;volume:number;/** Sheets: their area (mm²). */area?:number;bend?:BendReport}[]}
 export interface ExactEdgesResult {kernel:ExactKernelInfo;bodies:ExactBodyEdgesReport[]}
 /** At most this many edges are listed per body (a listing is for picking, not for export). */
 export const MAX_LISTED_EDGES=5000;
@@ -95,6 +96,7 @@ export function exactTargets(doc:CadDocument,ids?:readonly string[]):string[]{
   for(const id of targets){
    if(!doc.roots.includes(id))throw new ExactKernelError('invalid-input',t`Unknown object id: ${id}`);
    const node=doc.nodes[id];
+   if(isSheetNode(doc,id))throw new ExactKernelError('invalid-input',sheetMessage(node));
    if(node.reference)throw new ExactKernelError('invalid-input',t`${node.name} is a reference body and is never exported or measured.`);
    if(node.role==='hole')throw new ExactKernelError('invalid-input',t`${node.name} is a hole body; combine it with a solid first.`);
   }
@@ -271,9 +273,15 @@ export function createExactBackendFromKernel(kernel:ExactKernel,mesh:MeshSource,
   featureDisplays(input,ids,options={}){
    const doc=validateDocument(input),targets=ids?.length?[...new Set(ids)]:staleExactFeatures(doc);
    if(targets.length>MAX_EXACT_BODIES)throw new ExactKernelError('invalid-input',t`Exact commands are limited to ${MAX_EXACT_BODIES} bodies.`);
-   for(const id of targets)if(doc.nodes[id]?.kind!=='exact-feature')throw new ExactKernelError('invalid-input',t`${id} is not an exact feature`);
+   for(const id of targets)if(doc.nodes[id]?.kind!=='exact-feature'&&doc.nodes[id]?.kind!=='surface')throw new ExactKernelError('invalid-input',t`${id} is not an exact feature`);
    breps.warm(reachable(doc,targets));
-   return {kernel:info,features:targets.map(id=>kernel.scope(()=>({id,name:doc.nodes[id].name,...exactFeatureDisplay(kernel,doc,id,{...options,breps})})))};
+   return {kernel:info,features:targets.map(id=>kernel.scope(()=>{
+    // A sheet (version 62): a surface, or a join that stays open. Its mesh is open, and it has an area, no volume.
+    const local={...doc,nodes:{...doc.nodes,[id]:{...doc.nodes[id],transform:identityTransform()}}};
+    const sheet=surfaceDisplay(kernel,local,id,{solid:key=>lowerDocumentNode(kernel,local,key,{limits:options.limits,breps}),cache:new Map()});
+    if(sheet)return {id,name:doc.nodes[id].name,display:{...sheet.display,sourceKey:sheet.display.sourceKey},volume:0,area:sheet.area};
+    return {id,name:doc.nodes[id].name,...exactFeatureDisplay(kernel,doc,id,{...options,breps})};
+   }))};
   },
   drawing(input,ids,options={}){
    const {doc,targets}=prepare(input,ids);

@@ -19,6 +19,7 @@ import {parseRemoveFeature,removeExactFeatureWithKernel} from './exact-feature-r
 import {EXACT_FEATURE_COMMANDS,formatExactResult,parseExactCommand,parseExactFeatureCommand,parseImportCommand,parseRecomputeCommand,recomputeExactFeatures,runExactFeatureCommand,runStepImport,runIgesImport} from './exact-commands.js';
 import {parseSheetCommand,runSheetCommand} from './sheet-metal-commands.js';
 import {parseFaceSketchCommand,runFaceSketchCommand} from './face-sketch-commands.js';
+import {parseSurfaceCommand,runSurfaceCommand} from './surface-commands.js';
 import type {ExactCommandFile,ExactCommandHost,ExactKernelReport} from './exact-commands.js';
 import {fastenerTable,parseFastenCommand,parseHoleCommand,parsePartCommand} from './fastening-commands.js';
 import type {GeneratedBuilder} from './fasteners.js';
@@ -122,6 +123,7 @@ const drafting:readonly Draft[]=[
  {name:'draft',aliases:[],description:'Tilt faces by a draft angle so that a moulded part comes out of its mould, exactly with the B-rep kernel',usage:'draft <angle> [all|"name"|id ...] --face <normal> [--face <normal> ...] [--keep <normal>]',category:'feature',editsModel:true,arguments:[arg('angle','number',{min:-89,max:89}),arg('targets','bodies',{optional:true,repeated:true}),arg('face','keyword',{values:['--face'],repeated:true}),arg('keep','keyword',{optional:true,values:['--keep']})],headless:true,kernel:'exact'},
  {name:'sheetmetal',aliases:[],description:'Sheet metal: make a plate, add flanges, bends and cut-outs, change them, and unfold the part with its bend table and DXF for cutting',usage:'sheetmetal plate <width>x<depth>x<thickness>|<thickness> --sketch "name"|"body" [--radius <mm>] [--k <0…1>|din6935] | sheetmetal flange <length> ["body"] [--angle <deg>] [--position inward|edge] [--radius <mm>] [--k <k>] edges <number|reference> ... | sheetmetal bend <angle> ["body"] --line X1,Y1,X2,Y2 [--on <face>] [--moves left|right] [--radius <mm>] [--k <k>] | sheetmetal cut ["body"] --circle <d>|--rect <w>x<h>|--sketch "name" [--at X,Y] [--turn <deg>] [--on <face>] | sheetmetal edit <feature> --length|--angle|--position|--radius|--k|--thickness|--line|--moves|--at|--size|--height|--turn <value> ... | sheetmetal list ["body"] | sheetmetal flat ["body"] [--dxf [--bend-lines]] [--k <k>]',category:'feature',editsModel:true,arguments:[arg('action','keyword',{values:['plate','flange','bend','cut','edit','list','flat']}),arg('options','keyword',{optional:true,repeated:true})],headless:true,kernel:'exact'},
  {name:'face-sketch',aliases:['onface'],description:'Sketch on a flat face of a body: extrude the sketch outward from the face, or cut it into the body to a depth or through; the sketch follows the face when the body changes',usage:'face-sketch extrude <distance> | cut <depth>|through | sketch ["body"|id] --face <name|top|bottom|front|back|left|right> --rect <width>x<height>|--circle <diameter>|--outline "X,Y X,Y …"|--sketch "name"|id [--at X,Y]; face-sketch edit <feature> [--distance|--depth <mm>|--through] [--face <face>]; face-sketch frame ["body"|id] --face <face>',category:'feature',editsModel:true,arguments:[arg('action','keyword',{values:['extrude','cut','sketch','edit','frame']}),arg('options','keyword',{optional:true,repeated:true})],headless:true,kernel:'exact'},
+ {name:'surface',aliases:[],description:'Surfaces: make a sheet through points, between or along curves or edges, or filling a loop; thicken it, join sheets into a closed body, close flat openings, or cut a solid with a sheet',usage:'surface grid "x,y,z …; …" | surface cloud "x,y,z …" [--controls <n>] [--smoothing <0…1>] [--tolerance <mm>] | surface between --line|--spline|--arc "x,y,z …" ×2 | surface between "body" edges <a> <b> | surface along <curve>|"body" edges <n> … --direction X,Y,Z --distance <mm> | surface fill <curve> …|"body" edges <n> … | surface thicken <mm> ["sheet"] [--both] | surface join "sheet" "sheet" … [--close] [--gap <mm>] | surface close ["sheet"] | surface cut ["body"] --with "sheet" [--keep above|below|both] | surface edit <name> --thickness|--both|--gap|--keep|--distance|--direction|--tolerance <value> | surface list',category:'feature',editsModel:true,arguments:[arg('action','keyword',{values:['grid','cloud','between','along','fill','thicken','join','close','cut','edit','list']}),arg('options','keyword',{optional:true,repeated:true})],headless:true,kernel:'exact'},
  {name:'recompute',aliases:[],description:'Recompute out-of-date exact fillets, chamfers, shells and drafts with the B-rep kernel',usage:'recompute exact [all|"name"|id ...]',category:'feature',editsModel:true,arguments:[arg('mode','keyword',{values:['exact']}),arg('targets','bodies',{optional:true,repeated:true})],headless:true,kernel:'exact'},
  {name:'remove-feature',aliases:[],description:'Remove an exact fillet, chamfer, shell or draft; the body under it takes its place',usage:'remove-feature ["name"|id]',category:'feature',editsModel:true,arguments:[arg('feature','keyword',{optional:true})],headless:true,kernel:'exact'},
  {name:'upgrade-lofts',aliases:[],description:'Rebuild triangulated lofts (CAD Script revision 1) as ruled surfaces in one Undo step',usage:'upgrade-lofts [all|"name"|id ...]',category:'edit',editsModel:true,arguments:[arg('targets','bodies',{optional:true,repeated:true})],headless:true},
@@ -494,7 +496,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
  }
  /** Exact commands read the model; the request holds the snapshot taken now. */
  function exactRequest(spec:CommandSpec,tail:string){
-  if(spec.kernel!=='exact'||EXACT_FEATURE_COMMANDS.includes(spec.name)||spec.name==='recompute'||spec.name==='remove-feature'||spec.name==='sheetmetal'||spec.name==='face-sketch'||spec.name==='faces'||spec.name==='import'||spec.name==='blends'||spec.name==='evidence')return undefined;
+  if(spec.kernel!=='exact'||EXACT_FEATURE_COMMANDS.includes(spec.name)||spec.name==='recompute'||spec.name==='remove-feature'||spec.name==='sheetmetal'||spec.name==='face-sketch'||spec.name==='surface'||spec.name==='faces'||spec.name==='import'||spec.name==='blends'||spec.name==='evidence')return undefined;
   const parsed=parseExactCommand(session,spec.name,tail);
   if(!parsed)throw new Error(t('Usage: export step [all|"name"|id ...].'));
   return parsed;
@@ -517,6 +519,11 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
   if(spec.name==='face-sketch'){
    const before=session.state.revision,record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;
    const done=await runFaceSketchCommand(session,options.exact,parseFaceSketchCommand(session,tail),{signal:options.signal,record});
+   return {command:spec.name,invocation:done.invocation,output:done.output,edited:session.state.revision!==before,...(done.kernel?{kernel:done.kernel}:{})};
+  }
+  if(spec.name==='surface'){
+   const before=session.state.revision,record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;
+   const done=await runSurfaceCommand(session,options.exact,parseSurfaceCommand(session,tail),{signal:options.signal,record});
    return {command:spec.name,invocation:done.invocation,output:done.output,edited:session.state.revision!==before,...(done.kernel?{kernel:done.kernel}:{})};
   }
   if(spec.name==='remove-feature'){
@@ -643,7 +650,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
   if(spec.name==='section')throw new Error(t('section cuts the evaluated bodies; run it in a host that provides it.'));
   if(spec.name==='sweep'||spec.name==='diff')throw new Error(t`${spec.name} reads the model asynchronously; run it with runAsync.`);
   if(spec.name==='blends'||spec.name==='evidence'||spec.name==='faces')throw new Error(t`${spec.name} uses the exact kernel; run it in a host that loads it.`);
-  if(EXACT_FEATURE_COMMANDS.includes(spec.name)||spec.name==='recompute'||spec.name==='remove-feature'||spec.name==='sheetmetal'||spec.name==='face-sketch'||spec.name==='import'||exactRequest(spec,tail))throw new Error(t`${spec.name} uses the exact kernel; run it in a host that loads it.`);
+  if(EXACT_FEATURE_COMMANDS.includes(spec.name)||spec.name==='recompute'||spec.name==='remove-feature'||spec.name==='sheetmetal'||spec.name==='face-sketch'||spec.name==='surface'||spec.name==='import'||exactRequest(spec,tail))throw new Error(t`${spec.name} uses the exact kernel; run it in a host that loads it.`);
   const name=spec.name,before=session.state.revision;
   const done=(invocation:string,output?:string):CommandRunResult=>({command:name,invocation,...(output!==undefined?{output}:{}),edited:session.state.revision!==before});
   if(name==='apply'||name==='select'&&tail.trim().startsWith('[')){session.executeCommand(name+' '+tail);return done(text.length>240?name:text);}

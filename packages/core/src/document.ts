@@ -19,6 +19,8 @@ import {EXACT_DRAFT_DOCUMENT_VERSION,checkExactFeatureShape} from './exact-featu
 import type {ExactFeature} from './exact-feature.js';
 import {checkExactBodyShape} from './exact-body.js';
 import type {ExactBody} from './exact-body.js';
+import {checkSurfaceShape} from './surfaces.js';
+import type {SurfaceShape} from './surfaces.js';
 import {checkHoleShape} from './fasteners.js';
 import type {HoleFeature} from './fasteners.js';
 import {checkSplitShape,evaluateSplit} from './split.js';
@@ -36,18 +38,19 @@ import type { PartPhysics, CadJoint } from './physics.js';
 export type Vec3 = [number, number, number];
 export interface Transform { position: Vec3; rotation: Vec3; scale: Vec3 }
 export type Primitive = { kind: 'box'; size: Vec3 } | { kind: 'cylinder'; radius: number; height: number; segments: number } | { kind: 'sphere'; radius: number; segments: number };
-export type Shape = Primitive | InstanceShape | HoleFeature | ExtrusionFeature | RevolutionFeature | MirrorFeature | PatternFeature | SplitFeature | ExactFeature | ExactBody | {kind:'code';program:CodeProgram} | { kind: 'boolean'; operation: 'union' | 'subtract' | 'intersect'; inputs: string[]; useHoleRoles?:true } | { kind: 'mesh'; positions: number[]; indices: number[]; surface?: true };
+export type Shape = Primitive | InstanceShape | HoleFeature | ExtrusionFeature | RevolutionFeature | MirrorFeature | PatternFeature | SplitFeature | ExactFeature | ExactBody | SurfaceShape | {kind:'code';program:CodeProgram} | { kind: 'boolean'; operation: 'union' | 'subtract' | 'intersect'; inputs: string[]; useHoleRoles?:true } | { kind: 'mesh'; positions: number[]; indices: number[]; surface?: true };
 export type SolidNode = { id: string; name: string; color: string; transform: Transform; reference?: boolean; role?: 'solid'|'hole'; provenance?: string[]; physics?: PartPhysics; generator?:GeneratorRecipe } & Shape;
 const noInputs:readonly string[]=[];
 export function constructionInputs(node:SolidNode|undefined):readonly string[]{
   if(node?.kind==='boolean')return node.inputs;
-  if(node?.kind==='mirror'||node?.kind==='pattern'||node?.kind==='split'||node?.kind==='exact-feature')return [node.source];
+  if(node?.kind==='exact-feature')return node.others?[node.source,...node.others]:[node.source];
+  if(node?.kind==='mirror'||node?.kind==='pattern'||node?.kind==='split')return [node.source];
   return noInputs;
 }
 /** Construction inputs plus a linked instance's source (document version 51): every node whose
  * geometry a node needs. Pruning and selection still follow `constructionInputs`. */
 export const modelInputs=(node:SolidNode|undefined):readonly string[]=>instanceModelInputs(node,constructionInputs);
-export interface CadDocument { format: 'brickwright-cad'; version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62; units: 'mm'; id: string; title: string; nodes: Record<string, SolidNode>; roots: string[]; joints?: CadJoint[]; parametric?: ParametricDesign; sketches?:Record<string,PlanarSketch>; provenance?:ModelProvenance; modelSource?:ModelSource; simulation?:SimulationSettings; tracers?:MotionTracer[]; drawings?:DrawingSheet[]; assembly?:AssemblyDesign }
+export interface CadDocument { format: 'brickwright-cad'; version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63; units: 'mm'; id: string; title: string; nodes: Record<string, SolidNode>; roots: string[]; joints?: CadJoint[]; parametric?: ParametricDesign; sketches?:Record<string,PlanarSketch>; provenance?:ModelProvenance; modelSource?:ModelSource; simulation?:SimulationSettings; tracers?:MotionTracer[]; drawings?:DrawingSheet[]; assembly?:AssemblyDesign }
 export const isCube=(node:SolidNode)=>node.kind==='box'&&node.generator?.preset==='cube';
 function linkedCubeValue(previous:readonly number[],next:readonly number[]):number{const changed=next.filter((v,i)=>Math.abs(v-previous[i])>1e-10*Math.max(1,Math.abs(v)));if(changed.some(v=>Math.abs(v-changed[0])>1e-10*Math.max(1,Math.abs(v))))throw new Error(translate('Cube edges are linked; use a Box for independent dimensions'));return changed[0]??next[0];}
 export function constrainCubeTransform(node:SolidNode,next:Transform):Transform{if(!isCube(node))return next;if(!vec(next.scale,.001,1000))throw new Error(translate('Cube edges are linked; use a Box for independent dimensions'));const axis=next.scale.map((v,i)=>Math.abs(v/node.transform.scale[i]-1)).reduce((best,v,i,a)=>v>a[best]?i:best,0),scale=next.scale[axis];return {...next,scale:[scale,scale,scale]};}
@@ -71,7 +74,7 @@ export function bodyShapeKey(doc:CadDocument,bodyId:string):string{
   if(seen.has(id)||!node)return;
   seen.add(id);
   const {name,color,physics,provenance,generator,transform,...shape}=node as SolidNode&Record<string,unknown>;
-  if(node.kind==='exact-feature'&&node.display)(shape as Record<string,unknown>).display=node.display.sourceKey;
+  if((node.kind==='exact-feature'||node.kind==='surface')&&node.display)(shape as Record<string,unknown>).display=node.display.sourceKey;
   nodes.push([shape,id===bodyId?transform.scale:transform]);
   if('sketchId' in node&&node.sketchId&&doc.sketches?.[node.sketchId])sketches.push(doc.sketches[node.sketchId].plane,doc.sketches[node.sketchId].profile);
   for(const input of modelInputs(node))visit(input);
@@ -129,6 +132,9 @@ export function checkDocument(value: unknown): CadDocument {
         break;
       case 'split':
         if(!checkSplitShape(raw,value.version as number,source=>idOk(source)&&Object.hasOwn(nodes,source)))fail(translate`bad split on ${id} (requires document version 49, an existing source body, a non-zero plane normal and a side)`);
+        break;
+      case 'surface':
+        if(!checkSurfaceShape(raw,value.version as number))fail(translate`bad surface on ${id} (requires document version 63, a reference body, a grid, a cloud or curves, and a bounded display mesh)`);
         break;
       case 'exact-body':
         if(!checkExactBodyShape(raw,value.version as number))fail(translate`bad exact body on ${id} (requires document version 45, the B-rep as STEP text of at most 8 MiB, its measures and a bounded display mesh)`);
@@ -192,9 +198,12 @@ export function parseDocument(source: string): CadDocument {
  * hash-verified projects, library outputs and attribution hashes stable. */
 function compactExactDisplays(document: CadDocument): Map<unknown, string> {
   const buffers = new Map<unknown, string>();
-  for (const node of Object.values(document.nodes) as {kind?: string; display?: {positions?: unknown; indices?: unknown}}[]) {
-    if ((node.kind !== 'exact-feature' && node.kind !== 'exact-body') || !node.display) continue;
-    for (const array of [node.display.positions, node.display.indices])
+  for (const node of Object.values(document.nodes) as {kind?: string; display?: {positions?: unknown; indices?: unknown; openEdges?: unknown}; rows?: unknown; points?: unknown}[]) {
+    // A surface's points, one line each (version 62).
+    if (node.kind === 'surface') for (const array of [node.points, ...(Array.isArray(node.rows) ? node.rows : [])])
+      if (Array.isArray(array)) buffers.set(array, `\u0000exact-display:${buffers.size}\u0000`);
+    if ((node.kind !== 'exact-feature' && node.kind !== 'exact-body' && node.kind !== 'surface') || !node.display) continue;
+    for (const array of [node.display.positions, node.display.indices, ...(Array.isArray(node.display.openEdges) ? node.display.openEdges : [])])
       if (Array.isArray(array)) buffers.set(array, `\u0000exact-display:${buffers.size}\u0000`);
   }
   return buffers;
