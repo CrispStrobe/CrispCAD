@@ -457,7 +457,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
           if (\(smokeStage) === 5) return 'copy-poll';
           if (\(smokeStage) === 6) return objects.length === 2 ? 'paste-ready' : 'waiting';
           if (\(smokeStage) === 7) return objects.length === 3 ? 'duplicate-ready' : 'waiting';
-          if (\(smokeStage) === 8) return objects.length === 2 ? 'delete-ready' : 'waiting';
+          if (\(smokeStage) === 8) {
+            const q = root.querySelector('.delete-question[open]');
+            if (q) { Array.from(q.querySelectorAll('button')).find(b=>b.textContent==='Delete')?.click(); return 'waiting'; }
+            return objects.length === 2 ? 'delete-ready' : 'waiting';
+          }
           if (\(smokeStage) === 9) return objects.length === 3 ? 'undo-ready' : 'waiting';
           if (\(smokeStage) === 10) return objects.length === 2 ? 'sketch-command' : 'waiting';
           if (\(smokeStage) === 11) {

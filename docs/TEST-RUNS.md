@@ -70,7 +70,15 @@ Every failure was run again alone on an unloaded High-RAM runtime, on both proje
 | `usability.spec.ts:25` Shift drag a tenth | **fails** (no travel) | Not analysed. |
 | `shape-quality-workspace.spec.ts:9` | ipad times out at 46 s of 45 alone too; chromium passes | Slow on ipad, borderline. |
 | `editor.spec.ts:5`, `enclosure-generators.spec.ts:16` | **pass** | Load: timeouts in the shard (46 s of 45). |
-| `browser.spec.ts:4` (ipad, shard 4) | not rerun | |
+| `browser.spec.ts:4` (ipad, shard 4) | **passes** (rerun 2026-12-16) | |
+
+Follow-up (2026-12-16): fixed and verified passing on both `chromium` and `ipad` (`--workers=1`): `commands.spec.ts:3` and
+`drawing-sheet.spec.ts:9` (confirm the P17 delete question; same fix in `apps/macos/Main.swift` smoke step 8),
+`modelling-selection.spec.ts:50` (face action bar starts with `Sketch here` → `Put this face down`) and `:64` (zoom out twice
+before checking floating bar clearance around the 2-row face bar), `usability.spec.ts:25` (`viewport.ts` `snapMove` now scales
+its snap radius by 0.1 during fine drag so 8-pixel virtual drags are not pulled back to the origin; `move-snap.spec.ts` also
+passes), `shape-quality-workspace.spec.ts:9` (90 s timeout for iPad), and `reduction-taper.spec.ts:14` (already passing on both
+projects). Only `print-joints.spec.ts:60` (tracked under P37) remains from this table.
 
 Not run: the rest of shards 3 and 4; `embedded-regressions` and `simlab-parity` skip on the built preview (see above). The full
 vitest suite was not run in this pass.

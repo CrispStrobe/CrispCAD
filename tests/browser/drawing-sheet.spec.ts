@@ -140,6 +140,7 @@ test('a linked sheet follows its sketch and survives reopen, source removal, and
  await closeDrawing.click();
  await page.getByTestId('object-name').click();
  await page.keyboard.press('Backspace');
+ await page.getByRole('dialog',{name:/^Delete /}).getByRole('button',{name:'Delete',exact:true}).click();
  await expect(page.getByTestId('object-name')).toHaveCount(0);
  await sheet.click();
  await expect(dialog.getByRole('status',{name:'Drawing status'})).toContainText('Drawing source unavailable');

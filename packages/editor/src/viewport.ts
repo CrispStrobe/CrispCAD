@@ -164,7 +164,7 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
       const box=(id:string):MoveSnapBody|undefined=>{const mesh=meshes.get(id);if(!mesh)return undefined;const b=new THREE.Box3().setFromObject(mesh);return b.isEmpty()?undefined:{id,name:session.state.document.nodes[id]?.name??id,min:b.min.toArray() as Vec3,max:b.max.toArray() as Vec3};};
       moveSnapper.begin(ids.flatMap(id=>box(id)??[]),[...meshes.keys()].filter(id=>!ids.includes(id)).flatMap(id=>box(id)??[]));
     }
-    const result:MoveSnapResult=moveSnapper.adjust(dx,dy,10*worldPerPixel(camera.position.distanceTo(orbit.target)));
+    const result:MoveSnapResult=moveSnapper.adjust(dx,dy,(gizmo.isFine()?1:10)*worldPerPixel(camera.position.distanceTo(orbit.target)));
     moveGuides?.dispose();moveGuides=undefined;
     if(result.snap){
       const lines=result.snap.guides.map(([a,b])=>[[a[0],a[1],z],[b[0],b[1],z]] as Vec3[]);

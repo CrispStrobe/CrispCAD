@@ -9,6 +9,7 @@ test('object rows are bodies, Delete works immediately after a row click, and du
  await clickTool(page,'Duplicate');await expect(root).toHaveAttribute('data-state','ready');
  const names=await page.locator('[data-testid=object-name]').allTextContents();expect(names).toEqual(['Screw','Screw copy','Screw copy 2']);
  await page.getByRole('button',{name:'Screw copy',exact:true}).click();await page.keyboard.press('Delete');
+ await page.getByRole('dialog',{name:'Delete Screw copy?',exact:true}).getByRole('button',{name:'Delete',exact:true}).click();
  await expect(page.locator('[data-testid=object-name]')).toHaveCount(2);await expect(page.getByRole('button',{name:'Screw copy',exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'Undo',exact:true}).click();await expect(page.locator('[data-testid=object-name]')).toHaveCount(3);
 });

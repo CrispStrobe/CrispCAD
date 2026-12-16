@@ -11,7 +11,7 @@ document versions: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 | Repo | Current state |
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at fbad21dea; released kernel `@crispcad/exact-kernel` **0.1.17**; catalog 2,402 CC0 models; ratchets green. |
-| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **71** (one constant: `packages/core/src/document-version.ts`). Full browser suite not yet run on one commit (P0). |
+| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **73** (one constant: `packages/core/src/document-version.ts`). Full browser suite not yet run on one commit (P0). |
 | BrickWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **0551414** (#2786, merged as dc956cffd6). `main` is red since 6b54697e45 (workflow files reformatted; another session fixes the tests). |
 
 ## Rules for every task
@@ -63,10 +63,10 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 ### In work and waiting
 
-**P0. Full test pass on one commit.** Browser suite on f34bb34b: 4 of 6 shards complete, six specs fail alone on an unloaded
-runtime (two after P17's delete question), see [TEST-RUNS.md](TEST-RUNS.md#full-browser-suite-on-f34bb34b-2026-12-15). Next: fix those
-six (spec or app), run shards 3 and 4 detached on Colab, then full vitest. **Done when** both suites pass on one commit (or every
-failure is listed with its cause) and that commit is named in HISTORY.md.
+**P0. Full test pass on one commit.** Browser suite on f34bb34b: 4 of 6 shards complete; the non-P37 failures from that pass
+and the Mac smoke test step 8 are now fixed and verified on `chromium` and `ipad` ([TEST-RUNS.md](TEST-RUNS.md#full-browser-suite-on-f34bb34b-2026-12-15)).
+Next: run a full browser pass (or shards 3 and 4 detached on Colab) and full vitest on one commit. **Done when** both suites pass
+on one commit (or every failure is listed with its cause) and that commit is named in HISTORY.md.
 
 **P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Once BrickWright `main` is green again, branch `chore/cad-sdk-<sha>` for the current CrispCAD `main` (versions 60–73, kernel
 0.1.17), one PR, labels `ci:build` and `ci:browser`. **Done when** BrickWright `main` pins the new commit, the CAD jobs are green
@@ -150,6 +150,7 @@ turning on the bed. **Done when** each measurement is in the profile or HISTORY.
 - P4b: a ring or fill for the gaps in wheels and gears (3739, 6573); the time for parts with a thousand rims (u9221) ([LDRAW.md](LDRAW.md#closing-parts)).
 - P23: kernel faults still in USD BRep 1.0.2 (elbow with a ball, refused by the P23a guard; non-square rounded corners up to
   0.24 % off; an outline missing its axis by 0.00001 mm fails to revolve): look again at the next USD BRep release.
+- iPad top bar crowding: the last icons overlap on iPad (already tight before, and Printer added one more icon).
 
 ### Later
 
