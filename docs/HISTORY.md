@@ -11,6 +11,10 @@ Newest first.
 
 ## 2026-12-16
 
+- **iPad top bar overlap**: `.toolbar` (`packages/editor/src/style.ts`) now uses `overflow-x: auto` at all widths; sticky
+  `.toolbar-undo`/`.toolbar-redo` use `var(--cad-header, #14212b)` (fixing the undefined `--cad-header` mask), keep `opacity: 1`
+  when `:disabled` while dimming only the `svg`, and align `right: 37px` (>1100 px) / `32px` (≤1100 px) so scrolled icons never
+  bleed through behind them. Verified visually and with `tests/browser/usability.spec.ts` on `chromium` and `ipad`.
 - **P15c, edge rules through kernel-aware edits**: `edgeGroupChangedOn` (`packages/core/src/edge-group-rule.ts`) lets
   `editExactFeatureWithKernel`, `runScriptNumberCommand`, `removeExactFeatureWithKernel` and `runSurfaceCommand` (edit) commit
   their own change and leave downstream edge-group features stale when an edge-group count changes, returning the rule question

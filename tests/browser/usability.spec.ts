@@ -33,3 +33,17 @@ test('Fine rotation uses the actual ring with degree resolution',async({page})=>
  for(let r=35;r<=150&&!hit;r+=5)for(const degrees of [35,45,55,125,135]){const a=degrees*Math.PI/180;await page.mouse.move(cx+Math.cos(a)*r,cy-Math.sin(a)*r);if(await canvas.getAttribute('data-transform-axis')==='Z'){hit={r,a};break;}}
  expect(hit).toBeDefined();await page.mouse.down();for(let i=1;i<=8;i++){const a=hit!.a+i*Math.PI/36;await page.mouse.move(cx+Math.cos(a)*hit!.r,cy-Math.sin(a)*hit!.r);}const angle=Math.abs(Number(await page.getByLabel('On-canvas Rotation Z',{exact:true}).inputValue()));expect(angle).toBeGreaterThan(0);expect(angle).toBeLessThan(15);expect(angle).toBeCloseTo(Math.round(angle),4);await page.mouse.up();await ready(page);
 });
+test('top toolbar scrolls cleanly without sticky Undo/Redo bleeding through or overlapping host actions',async({page},info)=>{
+ await page.goto('/');await ready(page);
+ const toolbar=page.locator('.toolbar'),hostActions=page.locator('.host-actions');
+ const undo=page.locator('.toolbar-undo'),redo=page.locator('.toolbar-redo');
+ const [tb,ha,ub,rb]=await Promise.all([toolbar.boundingBox(),hostActions.boundingBox(),undo.boundingBox(),redo.boundingBox()]);
+ expect(tb!.x+tb!.width).toBeLessThanOrEqual(ha!.x+1);
+ expect(ub!.x+ub!.width).toBeLessThanOrEqual(rb!.x+1);
+ for(const btn of [undo,redo]){
+  const style=await btn.evaluate(el=>{const s=getComputedStyle(el);return {opacity:s.opacity,bg:s.backgroundColor};});
+  expect(style.opacity).toBe('1');
+  expect(style.bg).not.toBe('rgba(0, 0, 0, 0)');
+ }
+ await page.screenshot({path:info.outputPath('toolbar-top.png')});
+});
