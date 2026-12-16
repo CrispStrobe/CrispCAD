@@ -11,6 +11,12 @@ Newest first.
 
 ## 2026-12-16
 
+- **P39 slice 3, Mirror and Pattern on the tool base** (`packages/editor/src/mirror-tool.ts`, `packages/editor/src/pattern-tool.ts`):
+  Mirror body / Edit mirror and Pattern body / Edit pattern moved off modal windows onto `tool-session.ts` — no modelling tool
+  opens a window anymore. Mirror has a plane-offset arrow and translucent mirror-plane preview; Pattern has a spacing (linear) or
+  sweep-angle (circular) arrow, live wireframe instance previews, and preserves values when switching Linear ↔ Circular; both
+  commit as one Undo step. Verified with `tests/browser/mirror.spec.ts`, `tests/browser/pattern.spec.ts` and
+  `tests/browser/command-palette.spec.ts` on `chromium` and `ipad`.
 - **P39 slice 2, Split body on the tool base** (`packages/editor/src/split-tool.ts`): Split body and Edit split moved off the
   modal window onto `tool-session.ts`. Pull the arrow along the normal or type an offset/formula, tap any flat face in the view
   to align the plane to it, see the translucent cutting plane live while dragging and the real split on release, choose Keep

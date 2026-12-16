@@ -77,8 +77,8 @@ import {layoutDrawingPages} from './drawing-layout.js';
 import {exportSketchPdf} from './sketch-pdf.js';
 import {mountSketchPanel} from './sketch-panel.js';
 import {mountPathPanel} from './path-panel.js';
-import {mountMirrorPanel} from './mirror-panel.js';
-import {mountPatternPanel} from './pattern-panel.js';
+import {mirrorTool} from './mirror-tool.js';
+import {patternTool} from './pattern-tool.js';
 import {createPartsCache,edgesOfFace,enclosingNodes,exactFeatureAt,outermostFace,tiltedBy} from './body-parts.js';
 import {faceSketchFeatureOf,faceSketchTool,listedFaceFrame,sketchableFace,worldFrame} from './face-sketch-tool.js';
 import {mountFaceSketchView} from './face-sketch-view.js';
@@ -281,13 +281,14 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   },options.onExport);
   button('Sketch path',()=>pathPanel.open()).title=t('Create an open line and arc path');
   button('Revolve',()=>sketchPanel.openRevolution()).title=t('Revolve a sketch around an axis');
-  const mirrorPanel=mountMirrorPanel(shell,session,doc=>client.evaluate(doc),async()=>{await whenIdle();viewport.frame();});
-  const openMirror=()=>{
-    const [id]=session.state.selection;
-    if(session.state.selection.length!==1)throw new Error(t('Select one top-level body to mirror'));
-    mirrorPanel.open(id);
+  const openMirrorTool=(id?:string,edit=false)=>{
+    const doc=session.state.document,targetId=id??(session.state.selection.length===1?session.state.selection[0]:undefined);
+    if(!targetId)throw new Error(t('Select one top-level body to mirror'));
+    partSelection.leave();
+    const mesh=built?.bodies.find(b=>b.id===targetId);
+    beginTool(mirrorTool({doc,parts:{body:targetId,faces:[],edges:[]},id:targetId,edit,mesh,restart:beginTool}));
   };
-  const patternPanel=mountPatternPanel(shell,session,doc=>client.evaluate(doc),async()=>{await whenIdle();viewport.frame();});
+  const openMirror=()=>openMirrorTool();
   const openSplitTool=async(id?:string,edit=false)=>{
     const doc=session.state.document,roots=session.state.selection.filter(key=>doc.roots.includes(key));
     const targetId=id??(session.state.selection.length===1&&roots.length===1?roots[0]:undefined);
@@ -305,11 +306,14 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     }
     beginTool(splitTool({doc,parts,id:targetId,edit,mesh,restart:beginTool}));
   };
-  const openPattern=()=>{
-    const [id]=session.state.selection;
-    if(session.state.selection.length!==1)throw new Error(t('Select one top-level body to pattern'));
-    patternPanel.open(id);
+  const openPatternTool=(id?:string,edit=false)=>{
+    const doc=session.state.document,targetId=id??(session.state.selection.length===1?session.state.selection[0]:undefined);
+    if(!targetId)throw new Error(t('Select one top-level body to pattern'));
+    partSelection.leave();
+    const mesh=built?.bodies.find(b=>b.id===targetId);
+    beginTool(patternTool({doc,parts:{body:targetId,faces:[],edges:[]},id:targetId,edit,mesh,restart:beginTool}));
   };
+  const openPattern=()=>openPatternTool();
   // Exact features commit kernel output, which only a session declaring the exact kernel accepts
   // (see createEditorSession). Refuse before loading and running the kernel, not after.
   const exactEdits=exactEditHost(session,client.exact);
@@ -1352,9 +1356,9 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     }
     if(n.kind==='code')editButton('Edit code',()=>codePanel.open(id),inspector);
     if(n.kind==='surface')inspector.append(el('p','hint',t`Open sheet, ${n.display?.openEdges?.length??0} open edges: never printed or exported as a solid.`));
-    if(n.kind==='mirror')editButton('Edit mirror',()=>mirrorPanel.open(id,true),inspector);
+    if(n.kind==='mirror')editButton('Edit mirror',()=>openMirrorTool(id,true),inspector);
     if(n.kind==='split'){inspector.append(el('p','hint',t`Split at ${n.normal.map(v=>Number(v.toFixed(4))).join(', ')} · ${String(n.offset)} mm · ${n.side==='positive'?t('+ side'):t('− side')}`));editButton('Edit split',()=>run(()=>openSplitTool(id,true)),inspector);}
-    if(n.kind==='pattern')editButton('Edit pattern',()=>patternPanel.open(id,true),inspector);
+    if(n.kind==='pattern')editButton('Edit pattern',()=>openPatternTool(id,true),inspector);
     if(n.kind==='exact-feature'){
       const size=typeof n.size==='number'?n.operation==='draft'||n.operation==='bend'?`${n.size}°`:`${n.size} mm`:n.size,stale=staleExactFeatures(session.state.document,[id]).includes(id);
       inspector.append(el('p','hint',t`Exact ${t(n.operation)} · ${size} · ${stale?t('out of date'):t('up to date')}`));
@@ -1664,7 +1668,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       case 'select':setMode('select');break;case 'move':setMode('translate');break;case 'rotate':setMode('rotate');break;case 'scale':setMode('scale');break;
       case 'home':viewport.frame('iso');break;case 'fit':viewport.frame(undefined,true);break;case 'top':case 'front':case 'right':case 'back':case 'left':case 'bottom':viewport.setView(command);break;
       case 'projection':projectionButton.click();break;case 'workplane':planeButton.click();break;case 'objects':partsToggle.click();break;case 'properties':propertiesToggle.click();break;case 'drop':viewport.dropSelection();break;case 'parameters':parametersPanel.open();break;case 'printer':printerPanel.open();break;case 'sketch':sketchPanel.open();break;case 'sketch-path':pathPanel.open();break;case 'revolve':sketchPanel.openRevolution();break;case 'mirror':openMirror();break;case 'pattern':openPattern();break;
-      case 'edit-mirror':mirrorPanel.open(session.state.selection[0],true);break;
+      case 'edit-mirror':openMirrorTool(session.state.selection[0],true);break;
       case 'split-body':await openSplitTool();break;
       case 'repair-mesh':openRepair();break;
       case 'freeform-prototype':if(simulation.active)throw new Error(t('Reset the simulation first.'));toolSession.cancel();freeformPanel.open();break;
@@ -1680,7 +1684,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       case 'revision-diff':revisionDiffPanel.open();break;
       case 'surface-blends':if(!printableBodies(session.state.document).length)throw new Error(t('The design has no solid bodies to export'));blendsPanel.open();break;
       case 'step-evidence':stepEvidencePanel.open();break;
-      case 'edit-pattern':patternPanel.open(session.state.selection[0],true);break;
+      case 'edit-pattern':openPatternTool(session.state.selection[0],true);break;
       case 'round-edges':case 'exact-feature':case 'exact-edges':await openTool('fillet');break;
       case 'bevel-edges':await openTool('chamfer');break;
       case 'tilt-faces':await openTool('draft');break;
@@ -1812,7 +1816,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     setTransformReadoutVisible(visible:boolean){readout.setVisible(visible);},get transformReadoutVisible(){return readout.visible;},
     focus() { simulation.refresh(); viewport.canvas.focus(); },
     setStatus(text: string) { if (!disposed) message.textContent = text; },
-    dispose() { if (disposed) return;toolSession.dispose();deleteQuestion.dispose();requirementsPanel.dispose();printerPanel.dispose();instructionsPanel.dispose();sheetPlate.dispose();sheetBar?.dispose();meshBar.dispose();repairPanel.dispose();freeformPanel.dispose();fitBedPanel.dispose();estimatePanel.dispose();flatPattern.dispose();partSelection.dispose();ldrawPanel.dispose();fasteningPanel.dispose();assemblyPanel.dispose();cancelShapePlacement(); simulation.dispose();manufacturingPanel.dispose();materialsPanel.dispose();blendsPanel.dispose();interferencePanel.dispose();meshMeasurePanel.dispose();sectionProbePanel.dispose();sweepPanel.dispose();revisionDiffPanel.dispose();stepEvidencePanel.dispose(); disposed = true; fileLifetime.abort(); toolbarResize.disconnect();unsubscribe();document.removeEventListener('pointerdown',dismissMenus,true);document.removeEventListener('focusin',dismissMenus,true); shell.removeEventListener('keydown', keyboard); picker.dispose(); modelLibraryPanel?.dispose(); parametersPanel.dispose(); sketchPanel.dispose(); pathPanel.dispose(); mirrorPanel.dispose(); patternPanel.dispose();  exactActivity.dispose(); unsubscribeRecompute(); palette.dispose(); drawingPanel.dispose(); assemblyProjection.dispose(); terminal.dispose(); codePanel.dispose();kcadPanel.dispose();licencePanel.dispose();livePanel.dispose();agentReview.dispose();agentAsk.dispose();firstSteps.dispose(); modelSourcePanel.dispose(); printabilityPanel.dispose(); readout.dispose(); viewport.dispose(); client.dispose(); for (const w of waiters) w.reject(new Error(t('Editor was disposed'))); waiters.clear(); if (ownsSession) session.dispose(); shadow.replaceChildren(); options.toolbarContent?.remove(); host.removeAttribute('data-state'); host.removeAttribute('data-triangles'); },
+    dispose() { if (disposed) return;toolSession.dispose();deleteQuestion.dispose();requirementsPanel.dispose();printerPanel.dispose();instructionsPanel.dispose();sheetPlate.dispose();sheetBar?.dispose();meshBar.dispose();repairPanel.dispose();freeformPanel.dispose();fitBedPanel.dispose();estimatePanel.dispose();flatPattern.dispose();partSelection.dispose();ldrawPanel.dispose();fasteningPanel.dispose();assemblyPanel.dispose();cancelShapePlacement(); simulation.dispose();manufacturingPanel.dispose();materialsPanel.dispose();blendsPanel.dispose();interferencePanel.dispose();meshMeasurePanel.dispose();sectionProbePanel.dispose();sweepPanel.dispose();revisionDiffPanel.dispose();stepEvidencePanel.dispose(); disposed = true; fileLifetime.abort(); toolbarResize.disconnect();unsubscribe();document.removeEventListener('pointerdown',dismissMenus,true);document.removeEventListener('focusin',dismissMenus,true); shell.removeEventListener('keydown', keyboard); picker.dispose(); modelLibraryPanel?.dispose(); parametersPanel.dispose(); sketchPanel.dispose(); pathPanel.dispose();  exactActivity.dispose(); unsubscribeRecompute(); palette.dispose(); drawingPanel.dispose(); assemblyProjection.dispose(); terminal.dispose(); codePanel.dispose();kcadPanel.dispose();licencePanel.dispose();livePanel.dispose();agentReview.dispose();agentAsk.dispose();firstSteps.dispose(); modelSourcePanel.dispose(); printabilityPanel.dispose(); readout.dispose(); viewport.dispose(); client.dispose(); for (const w of waiters) w.reject(new Error(t('Editor was disposed'))); waiters.clear(); if (ownsSession) session.dispose(); shadow.replaceChildren(); options.toolbarContent?.remove(); host.removeAttribute('data-state'); host.removeAttribute('data-triangles'); },
   };
 }
 export type CadEditor = ReturnType<typeof mountCadEditor>;

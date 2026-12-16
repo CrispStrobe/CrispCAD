@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Pattern body on the tool base (PLAN.md P39): repeat a selected body in a line or circle with no modal
+// window. Pull the arrow for spacing (linear) or sweep angle (circular), or type a number/formula, with
+// wireframe instance boxes live while dragging and the real pattern on release. Uses the same
+// `patternBody` / `editPattern` commands as the terminal, MCP and CLI, one Undo step.
+import {featureValue,t} from '@brickwright/cad-core';
+import type {CadDocument,CadSession,FeatureScalar,PatternSettings,Vec3} from '@brickwright/cad-core';
+import type {BodyMesh} from '@brickwright/cad-geometry';
+import {operationScalar} from './body-operation-panel.js';
+import type {BodyParts} from './body-parts.js';
+import type {HandleSpot,ToolPreview} from './tool-preview.js';
+import type {ToolModel} from './tool-session.js';
+
+export interface PatternToolOptions {
+ readonly doc:CadDocument;
+ readonly parts:BodyParts;
+ readonly id:string;
+ readonly edit?:boolean;
+ readonly mesh?:BodyMesh;
+ readonly mode?:'linear'|'circular';
+ readonly linearAxis?:'X'|'Y'|'Z';
+ readonly circularAxis?:'X'|'Y'|'Z';
+ readonly count?:FeatureScalar;
+ readonly spacing?:FeatureScalar;
+ readonly sweep?:FeatureScalar;
+ readonly center?:Record<'X'|'Y'|'Z',FeatureScalar>;
+ restart(model:ToolModel):void;
+}
+
+const AXES=['X','Y','Z'] as const;
+const AXIS_VEC:Record<'X'|'Y'|'Z',Vec3>={X:[1,0,0],Y:[0,1,0],Z:[0,0,1]};
+
+function meshBox(mesh?:BodyMesh):{min:Vec3;max:Vec3;center:Vec3}{
+ if(!mesh||!mesh.positions.length)return {min:[-5,-5,-5],max:[5,5,5],center:[0,0,0]};
+ let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
+ const P=mesh.positions;
+ for(let i=0;i<P.length;i+=3){
+  const x=P[i],y=P[i+1],z=P[i+2];
+  if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;if(z<z0)z0=z;if(z>z1)z1=z;
+ }
+ return {min:[x0,y0,z0],max:[x1,y1,z1],center:[(x0+x1)/2,(y0+y1)/2,(z0+z1)/2]};
+}
+
+function boxLines(corners:Vec3[]):Vec3[][]{
+ return [[0,1],[1,3],[3,2],[2,0],[4,5],[5,7],[7,6],[6,4],[0,4],[1,5],[2,6],[3,7]].map(([a,b])=>[corners[a],corners[b]]);
+}
+
+function rotatePoint(p:Vec3,axis:'X'|'Y'|'Z',center2:[number,number],deg:number):Vec3{
+ const rad=deg*Math.PI/180,c=Math.cos(rad),s=Math.sin(rad);
+ if(axis==='Z'){const dx=p[0]-center2[0],dy=p[1]-center2[1];return [center2[0]+dx*c-dy*s,center2[1]+dx*s+dy*c,p[2]];}
+ if(axis==='Y'){const dx=p[0]-center2[0],dz=p[2]-center2[1];return [center2[0]+dx*c+dz*s,p[1],center2[1]-dx*s+dz*c];}
+ const dy=p[1]-center2[0],dz=p[2]-center2[1];return [p[0],center2[0]+dy*c-dz*s,center2[1]+dy*s+dz*c];
+}
+
+function setting(label:string,control:HTMLElement){
+ const wrap=document.createElement('label');wrap.className='tool-setting';
+ const span=document.createElement('span');span.textContent=label;
+ wrap.append(span,control);return wrap;
+}
+
+export function patternTool(options:PatternToolOptions):ToolModel{
+ const {doc,parts,id,edit,mesh}=options;
+ const node=doc.nodes[id];
+ if(!node||(edit?node.kind!=='pattern':node.reference||!doc.roots.includes(id)))
+  throw new Error(t('Select one top-level body to pattern'));
+ const previous=edit&&node.kind==='pattern'?node.pattern:undefined;
+ const box=meshBox(mesh);
+ const corners:Vec3[]=[0,1,2,3,4,5,6,7].map(i=>[i&1?box.max[0]:box.min[0],i&2?box.max[1]:box.min[1],i&4?box.max[2]:box.min[2]]);
+
+ const mode:'linear'|'circular'=options.mode??previous?.mode??'linear';
+ const linearAxisValue:'X'|'Y'|'Z'=options.linearAxis??(previous?.mode==='linear'?previous.axis:'X');
+ const circularAxisValue:'X'|'Y'|'Z'=options.circularAxis??(previous?.mode==='circular'?previous.axis:'Z');
+ const savedSpacing:FeatureScalar=options.spacing??(previous?.mode==='linear'?previous.spacing:20);
+ const savedSweep:FeatureScalar=options.sweep??(previous?.mode==='circular'?previous.sweep:360);
+ const savedCount:FeatureScalar=options.count??previous?.count??4;
+
+ const prevCenterAxes=AXES.filter(name=>name!==circularAxisValue);
+ const savedCenter:Record<'X'|'Y'|'Z',FeatureScalar>=options.center??{
+  X:previous?.mode==='circular'&&prevCenterAxes.indexOf('X')>=0?previous.center[prevCenterAxes.indexOf('X')]:0,
+  Y:previous?.mode==='circular'&&prevCenterAxes.indexOf('Y')>=0?previous.center[prevCenterAxes.indexOf('Y')]:0,
+  Z:previous?.mode==='circular'&&prevCenterAxes.indexOf('Z')>=0?previous.center[prevCenterAxes.indexOf('Z')]:0,
+ };
+
+ const modeSelect=document.createElement('select');
+ for(const [v,label] of [['linear',t('Linear')],['circular',t('Circular')]] as const)modeSelect.add(new Option(label,v));
+ modeSelect.value=mode;
+
+ const axisSelect=document.createElement('select');
+ for(const a of AXES)axisSelect.add(new Option(a,a));
+ axisSelect.value=mode==='linear'?linearAxisValue:circularAxisValue;
+
+ const countInput=document.createElement('input');countInput.type='text';countInput.inputMode='decimal';countInput.value=String(savedCount);
+
+ const centerInputs=new Map<'X'|'Y'|'Z',{input:HTMLInputElement;row:HTMLLabelElement}>();
+ for(const a of AXES){
+  const input=document.createElement('input');input.type='text';input.inputMode='decimal';input.value=String(savedCenter[a]);
+  centerInputs.set(a,{input,row:setting(t`Center ${a} (mm)`,input)});
+ }
+
+ const syncCenterVisibility=()=>{
+  for(const [a,entry] of centerInputs)entry.row.hidden=mode!=='circular'||a===axisSelect.value;
+ };
+ syncCenterVisibility();
+
+ const fields=document.createElement('div');fields.className='tool-fields';
+ fields.append(
+  setting(t('Pattern type'),modeSelect),
+  setting(t('Pattern axis'),axisSelect),
+  setting(t('Total instances'),countInput),
+  ...(mode==='circular'?AXES.map(a=>centerInputs.get(a)!.row):[]),
+ );
+
+ let changed=()=>{};
+ let lastValue:FeatureScalar=mode==='linear'?savedSpacing:savedSweep;
+
+ const readCenter=():Record<'X'|'Y'|'Z',FeatureScalar>=>({
+  X:centerInputs.get('X')!.input.value.trim()||0,
+  Y:centerInputs.get('Y')!.input.value.trim()||0,
+  Z:centerInputs.get('Z')!.input.value.trim()||0,
+ });
+
+ modeSelect.addEventListener('change',()=>{
+  const nextMode=modeSelect.value as 'linear'|'circular';
+  options.restart(patternTool({
+   ...options,
+   mode:nextMode,
+   linearAxis:mode==='linear'?axisSelect.value as 'X'|'Y'|'Z':linearAxisValue,
+   circularAxis:mode==='circular'?axisSelect.value as 'X'|'Y'|'Z':circularAxisValue,
+   count:countInput.value.trim()||savedCount,
+   spacing:mode==='linear'?lastValue:savedSpacing,
+   sweep:mode==='circular'?lastValue:savedSweep,
+   center:readCenter(),
+  }));
+ });
+ axisSelect.addEventListener('change',()=>{syncCenterVisibility();changed();});
+ countInput.addEventListener('change',()=>changed());
+ for(const entry of centerInputs.values())entry.input.addEventListener('change',()=>changed());
+
+ const centerAxes=()=>AXES.filter(name=>name!==axisSelect.value);
+
+ return {
+  title:t(previous?'Edit pattern':'Pattern body'),
+  hint:t('Repeat a selected body in a line or circle'),
+  icon:'Pattern',
+  parts,
+  value:mode==='linear'
+   ?{label:t('Spacing (mm)'),unit:'mm',min:-10000,max:10000,initial:savedSpacing}
+   :{label:t('Sweep angle (deg)'),unit:'°',min:-360,max:360,initial:savedSweep},
+  accepts:'faces',
+  chosen:()=>({edges:[],faces:[]}),
+  state:()=>JSON.stringify({id,edit,mode,axis:axisSelect.value,count:countInput.value,center:readCenter()}),
+  summary:()=>node.name,
+  missing:()=>undefined,
+  tap:()=>undefined,
+  picks:()=>[],
+  fields,
+  connect(onChange){changed=onChange;},
+  spots():readonly HandleSpot[]{
+   if(mode==='linear'){
+    const dir=AXIS_VEC[axisSelect.value as 'X'|'Y'|'Z'];
+    return [{at:box.center,direction:dir,perMm:1}];
+   }
+   const dir=axisSelect.value==='Z'?[0,1,0] as Vec3:axisSelect.value==='Y'?[0,0,1] as Vec3:[0,1,0] as Vec3;
+   return [{at:box.center,direction:dir,perMm:3}];
+  },
+  preview(value:number):ToolPreview|undefined{
+   lastValue=value;
+   let n=0;
+   try{n=Math.round(featureValue(operationScalar(countInput),doc,'scalar'));}catch{return undefined;}
+   if(!Number.isFinite(n)||n<2||n>64)return undefined;
+   const lines:Vec3[][]=[];
+   if(mode==='linear'){
+    const dir=AXIS_VEC[axisSelect.value as 'X'|'Y'|'Z'];
+    for(let i=1;i<n;i++){
+     const shifted=corners.map(c=>[c[0]+dir[0]*value*i,c[1]+dir[1]*value*i,c[2]+dir[2]*value*i] as Vec3);
+     lines.push(...boxLines(shifted));
+    }
+   }else{
+    const [a,b]=centerAxes();
+    let c0=0,c1=0;
+    try{c0=featureValue(operationScalar(centerInputs.get(a)!.input),doc,'mm');c1=featureValue(operationScalar(centerInputs.get(b)!.input),doc,'mm');}catch{return undefined;}
+    const step=Math.abs(Math.abs(value)-360)<1e-6?value/n:value/(n-1);
+    for(let i=1;i<n;i++){
+     const rotated=corners.map(c=>rotatePoint(c,axisSelect.value as 'X'|'Y'|'Z',[c0,c1],step*i));
+     lines.push(...boxLines(rotated));
+    }
+   }
+   return {positions:[],indices:[],lines};
+  },
+  async run(target:CadSession,_host,value:FeatureScalar){
+   lastValue=value;
+   const countVal=operationScalar(countInput);
+   const [first,second]=centerAxes();
+   const settings:PatternSettings=mode==='linear'
+    ?{axis:axisSelect.value as PatternSettings['axis'],count:countVal,mode:'linear',spacing:value}
+    :{axis:axisSelect.value as PatternSettings['axis'],count:countVal,mode:'circular',sweep:value,
+      center:[operationScalar(centerInputs.get(first)!.input),operationScalar(centerInputs.get(second)!.input)]};
+   if(previous)target.editPattern(id,settings);
+   else target.patternBody(id,settings);
+  },
+ };
+}

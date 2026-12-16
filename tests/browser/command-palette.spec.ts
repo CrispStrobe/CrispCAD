@@ -29,8 +29,8 @@ test('search, navigate and execute CAD commands with selection-aware results',as
  const pattern=dialog.getByRole('option',{name:'Pattern body'});
  await expect(pattern).toBeVisible();
  await press(pattern);
- await expect(page.getByRole('dialog',{name:'Pattern body'})).toBeVisible();
- await press(page.getByRole('button',{name:'Close pattern'}));
+ await expect(page.getByRole('region',{name:'Pattern body',exact:true})).toBeVisible();
+ await press(page.getByRole('region',{name:'Pattern body',exact:true}).getByRole('button',{name:'Cancel',exact:true}));
 
  await press(button);
  await search.fill('view');
