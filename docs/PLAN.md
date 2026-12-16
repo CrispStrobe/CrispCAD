@@ -49,7 +49,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 | 2 | P0 full browser pass on one commit (results so far in TEST-RUNS.md); then P18, P19 | |
 | 3 | P12d freeform | prototype on `main`; owner answers first ([FREEFORM.md](FREEFORM.md)) |
 | 4 | P37 printed joints | waiting for test prints |
-| 5 | P13b script numbers, P25b snapping | follow-ups |
+| 5 | P13b script numbers | follow-up |
 | 7 | P35b building instructions, P26b FreeCAD import, P36b STEP to features | follow-ups |
 | 8 | P12b2 surfaces, P12c2 sheet metal | follow-ups |
 | 9 | P2 BrickWright `main` gates | other sessions own most of it |
@@ -94,10 +94,6 @@ state, "insert before" as a splice tried on a copy). **Done when** the owner agr
 **P13b. Script numbers from the view: what is left (S–M).** Arrows per point for point lists and profile numbers, the repeat
 spacing on copy 0, changing the design parameter that drives a parameter, arrow placement for hidden bores and finer steps for
 small values. **Done when** each has an arrow (or a named refusal) with unit and browser tests. List: [CODE-MODE.md](CODE-MODE.md#numbers-changed-from-the-view).
-
-**P25b. Snapping for tool arrows and sloped faces (S–M).** `snapPoint` (`packages/core/src/point-snap.ts`) also for the arrow of a
-tool and for moving across a face that is not level. **Done when** both snap with a label, with `tests/point-snap.test.ts` cases
-and a browser spec on chromium and ipad.
 
 **P35b. Building instructions: what is left (M).** ROTSTEP and per-step views, several steps a page, arrows or callouts, larger
 models over MCP/CLI, part numbers for hand-inserted parts. **Done when** each item has a test and a looked-at booklet. List:

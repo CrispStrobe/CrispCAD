@@ -11,6 +11,16 @@ Newest first.
 
 ## 2026-12-16
 
+- **P25b completed — snapping for tool arrows and sloped faces** (`packages/core/src/point-snap.ts`,
+  `packages/editor/src/move-snap.ts`, `packages/editor/src/tool-handle.ts`, `packages/editor/src/surface-placement.ts`,
+  `packages/editor/src/viewport.ts`, `packages/editor/src/style.ts`):
+  `snapAlongAxis` projects 3D body corners/middles and the origin onto a tool arrow's line and delegates to `snapPoint`,
+  showing a `.tool-handle-snap` label (`data-snap`) and 3D guide line while pulling length arrows (respecting Shift-fine and
+  Alt/Snap-off). Moving a body across any non-level face extracts the face's clean boundary polygon (`coplanarFaceBoundary`)
+  in the face's local frame (`placementFrame`) and snaps with `snapPoint` (corners, side middles, middle, edges, memory,
+  guides and `.move-snap-label`), fixing `bodyBox` to read untransformed `meshBounds.read(mesh)`. Verified with
+  `tests/point-snap.test.ts` (6/6), `node scripts/check-i18n.mjs`, and `tests/browser/move-snap.spec.ts` on `chromium` and
+  `ipad` (6/6).
 - **P39 completed — blocking edge named when changing an existing feature** (`packages/editor/src/exact-feature-tools.ts`):
   `single()` is now provided when editing an existing fillet, chamfer or draft (`edit: {node}`), reusing `run()` so `tool-session.ts`
   names the edge/face that stands in the way and offers *Leave out* when no size fits. Verified with `tests/tool-session.test.ts` (6/6).

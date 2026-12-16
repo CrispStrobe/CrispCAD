@@ -20,6 +20,7 @@
  * One switch (`off`) leaves only the step.
  */
 import {t} from './i18n.js';
+import type {Vec3} from './document.js';
 import type {Point2} from './face-snap.js';
 
 export type SnapPointKind='corner'|'edge-middle'|'middle'|'origin'|'point';
@@ -103,3 +104,45 @@ export function snapPoint(pointer:Point2,scene:PointSnapScene,memory:readonly Sn
 }
 /** The segments of polylines, for `PointSnapScene.edges`. */
 export const segmentsOf=(polylines:readonly (readonly Point2[])[]):[Point2,Point2][]=>polylines.flatMap(line=>line.slice(1).map((p,i)=>[line[i],p] as [Point2,Point2]));
+
+export interface AxisSnapTarget {readonly at:Vec3;readonly kind:SnapPointKind;/** In words: "corner of Block". */readonly label:string}
+export interface AxisSnapOptions {readonly tolerance:number;readonly step:number;readonly min:number;readonly max:number;readonly off?:boolean}
+export interface AxisSnap {
+ readonly value:number;
+ readonly reason:PointSnapReason;
+ readonly label:string;
+ /** Guide line in 3D from the met point to the snapped point on the arrow's line. */
+ readonly guide?:readonly [Vec3,Vec3];
+}
+const AXIS_KIND_ORDER:readonly SnapPointKind[]=['corner','edge-middle','middle','origin','point'];
+/**
+ * Snapping along a tool arrow (P25b): projects 3D targets onto the line `origin + s * direction` and delegates to
+ * `snapPoint`, keeping the nearest 3D target at each projected distance `s` within `[min, max]`.
+ */
+export function snapAlongAxis(raw:number,origin:Vec3,direction:Vec3,targets:readonly AxisSnapTarget[],options:AxisSnapOptions):AxisSnap{
+ const clamp=(v:number)=>Number(Math.max(options.min,Math.min(options.max,v)).toFixed(9))+0;
+ const len=Math.hypot(direction[0],direction[1],direction[2]);
+ if(len<1e-9)return {value:clamp(round(raw,options.step)),reason:'step',label:''};
+ const d:Vec3=[direction[0]/len,direction[1]/len,direction[2]/len];
+ const projected:{s:number;perp2:number;rank:number;target:AxisSnapTarget}[]=[];
+ for(const target of targets){
+  const vx=target.at[0]-origin[0],vy=target.at[1]-origin[1],vz=target.at[2]-origin[2];
+  const s=vx*d[0]+vy*d[1]+vz*d[2];
+  if(s<options.min-1e-9||s>options.max+1e-9)continue;
+  const px=vx-s*d[0],py=vy-s*d[1],pz=vz-s*d[2];
+  const perp2=px*px+py*py+pz*pz,rank=AXIS_KIND_ORDER.indexOf(target.kind);
+  const existing=projected.findIndex(e=>Math.abs(e.s-s)<1e-6);
+  if(existing<0)projected.push({s,perp2,rank,target});
+  else{
+   const cur=projected[existing];
+   if(rank<cur.rank||(rank===cur.rank&&perp2<cur.perp2))projected[existing]={s,perp2,rank,target};
+  }
+ }
+ const points:SnapTarget[]=projected.map(e=>({at:[e.s,0],kind:e.target.kind,label:e.target.label}));
+ const snap=snapPoint([raw,0],{points,edges:[]},[],{tolerance:options.tolerance,step:options.step,off:options.off});
+ const value=clamp(snap.point[0]);
+ if(snap.reason==='step')return {value,reason:'step',label:''};
+ const met=projected.find(e=>Math.abs(e.s-snap.point[0])<1e-6&&e.target.label===snap.label);
+ const onAxis:Vec3=[origin[0]+d[0]*value,origin[1]+d[1]*value,origin[2]+d[2]*value];
+ return {value,reason:snap.reason,label:snap.label,...(met?{guide:[met.target.at,onAxis] as const}:{})};
+}

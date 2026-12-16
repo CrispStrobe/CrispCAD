@@ -3,8 +3,10 @@
 // the arrow along its direction changes the number; tapping the number types it. The arrow is a
 // 44 px target a finger's width away from the point it belongs to, and the number sits beyond it,
 // so neither the point nor the number is under the fingertip.
-import {t} from '@brickwright/cad-core';
-import type {Vec3} from '@brickwright/cad-core';
+import {snapAlongAxis,t} from '@brickwright/cad-core';
+import type {AxisSnapTarget,Vec3} from '@brickwright/cad-core';
+import {bodiesAxisTargets} from './move-snap.js';
+import type {MoveSnapBody} from './move-snap.js';
 import {fineNumberKeys,precisionTracker} from './precision.js';
 import {roundStep} from './tool-preview.js';
 import type {HandleSpot} from './tool-preview.js';
@@ -22,6 +24,12 @@ export interface HandleView {
  readonly size:{readonly width:number;readonly height:number};
  readonly fine:boolean;
  onDraw(listener:()=>void):()=>void;
+ /** Bodies in the view that a length arrow can snap to (world boxes). */
+ snapBodies?():readonly MoveSnapBody[];
+ /** Whether snapping is enabled in the view (defaults to true). */
+ readonly snapping?:boolean;
+ /** Show or clear a 3D guide line while a tool arrow snaps. */
+ showSnapGuide?(line:readonly [Vec3,Vec3]|undefined):void;
 }
 export interface ToolHandleOptions {
  readonly view:HandleView;
@@ -57,9 +65,11 @@ export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
  const bubble=document.createElement('label');bubble.className='tool-handle-number';
  const input=document.createElement('input');input.type='text';input.inputMode='decimal';input.autocomplete='off';input.setAttribute('aria-label',`${options.label} (${options.unit})`);
  const unit=document.createElement('span');unit.textContent=options.unit;bubble.append(input,unit);
- layer.append(svg,knob,bubble);parent.append(layer);
- let held:{id:number;x:number;y:number;from:number;before:number;axis:readonly [number,number];scale:number;value:number;precision:ReturnType<typeof precisionTracker>}|undefined;
- let current:HandleSpot|undefined,axis:readonly [number,number]=[0,1];
+ const snapBadge=document.createElement('span');snapBadge.className='tool-handle-snap';snapBadge.hidden=true;
+ layer.append(svg,knob,bubble,snapBadge);parent.append(layer);
+ let held:{id:number;x:number;y:number;from:number;before:number;axis:readonly [number,number];scale:number;value:number;precision:ReturnType<typeof precisionTracker>;snapTargets?:readonly AxisSnapTarget[]}|undefined;
+ let current:HandleSpot|undefined,axis:readonly [number,number]=[0,1],snapLabelText='';
+ function clearSnap(){snapLabelText='';snapBadge.hidden=true;delete layer.dataset.snap;view.showSnapGuide?.(undefined);}
  const editing=()=>(layer.getRootNode() as Document|ShadowRoot).activeElement===input;
  /** How much the value changes per pixel pulled: as the model moves, but for angles never too fast for a finger. */
  const gain=(spot:HandleSpot)=>{const own=view.scaleAt(spot.at)*(spot.perMm??1);return spot.perMm===undefined||options.unit!=='°'?own:Math.min(own,MAX_DEGREES_PER_PX);};
@@ -106,6 +116,8 @@ export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
   knob.style.transform=`translate(${knobAt[0]-TARGET_PX/2}px,${knobAt[1]-TARGET_PX/2}px)`;
   (knob.firstElementChild as SVGElement).style.transform=`rotate(${Math.atan2(axis[1],axis[0])}rad)`;
   bubble.style.left=`${numberAt[0]}px`;bubble.style.top=`${numberAt[1]}px`;
+  if(snapLabelText){snapBadge.textContent=snapLabelText;snapBadge.hidden=false;snapBadge.style.left=`${numberAt[0]}px`;snapBadge.style.top=`${Math.max(inset.top+16,numberAt[1]-h-18)}px`;}
+  else snapBadge.hidden=true;
   for(const [name,number] of [['x1',place.at[0]],['y1',place.at[1]],['x2',knobAt[0]],['y2',knobAt[1]]] as const)lead.setAttribute(name,String(number));
   dot.setAttribute('cx',String(place.at[0]));dot.setAttribute('cy',String(place.at[1]));
   knob.setAttribute('aria-valuenow',String(tidy(value)));knob.setAttribute('aria-valuetext',withUnit(tidy(value),options.unit));
@@ -116,19 +128,27 @@ export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
  knob.onpointerdown=event=>{
   if(event.button!==0||held||!current)return;event.preventDefault();event.stopPropagation();
   knob.focus({preventScroll:true});knob.setPointerCapture(event.pointerId);
-  held={id:event.pointerId,x:event.clientX,y:event.clientY,from:options.rest?.()??options.value(),before:options.value(),axis,scale:gain(current),value:options.value(),precision:precisionTracker([0,0,0])};
+  const snapTargets=options.unit==='mm'&&(current.perMm??1)===1&&view.snapBodies?bodiesAxisTargets(view.snapBodies()):undefined;
+  held={id:event.pointerId,x:event.clientX,y:event.clientY,from:options.rest?.()??options.value(),before:options.value(),axis,scale:gain(current),value:options.value(),precision:precisionTracker([0,0,0]),snapTargets};
   layer.dataset.dragging='true';
  };
  knob.onpointermove=event=>{
   if(held?.id!==event.pointerId)return;event.preventDefault();
   const along=((event.clientX-held.x)*held.axis[0]+(event.clientY-held.y)*held.axis[1])*held.scale,[travel]=held.precision.sample([along,0,0],fine(event));
   // Steps of at least 5 px, so a finger can hold a round value.
-  const value=snap(held.from+travel,roundStep(5*held.scale*(fine(event)?.1:1),fine(event)?.01:.1));
+  const step=roundStep(5*held.scale*(fine(event)?.1:1),fine(event)?.01:.1),raw=held.from+travel;
+  let value:number;
+  if(held.snapTargets&&current){
+   const hit=snapAlongAxis(raw,current.at,current.direction,held.snapTargets,{tolerance:(fine(event)?1:10)*held.scale,step,min:options.min,max:options.max,off:event.altKey||view.snapping===false});
+   value=tidy(hit.value);
+   if(hit.reason!=='step'){snapLabelText=hit.label;layer.dataset.snap=hit.reason;view.showSnapGuide?.(hit.guide);}
+   else clearSnap();
+  }else value=snap(raw,step);
   if(value!==held.value){held.value=value;options.drag(value,false);}
   update();
  };
  function end(commit:boolean){
-  const was=held;if(!was)return;held=undefined;delete layer.dataset.dragging;
+  const was=held;if(!was)return;held=undefined;delete layer.dataset.dragging;clearSnap();
   if(knob.hasPointerCapture(was.id))knob.releasePointerCapture(was.id);
   if(!commit)options.cancelled(was.before);else if(was.value!==was.before)options.drag(was.value,true);
   update();
@@ -164,6 +184,6 @@ export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
   /** Start typing the number, with a first character when a digit was pressed in the view. */
   edit(first?:string){input.focus({preventScroll:true});if(first!==undefined){input.value=first;input.setSelectionRange(first.length,first.length);}},
   set state(value:'preview'|'exact'|'failed'){layer.dataset.state=value;},
-  dispose(){held=undefined;unsubscribe();layer.remove();},
+  dispose(){held=undefined;clearSnap();unsubscribe();layer.remove();},
  };
 }
