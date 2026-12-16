@@ -50,7 +50,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 | 3 | P12d freeform | prototype on `main`; owner answers first ([FREEFORM.md](FREEFORM.md)) |
 | 4 | P37 printed joints | waiting for test prints |
 | 7 | P26b FreeCAD import, P36b STEP to features | follow-ups |
-| 8 | P12b2 surfaces, P12c2 sheet metal | follow-ups |
+| 8 | P12b2 surfaces | follow-up |
 | 9 | P2 BrickWright `main` gates | other sessions own most of it |
 | 10 | P20b, P28b, P29b, P38b | need a person or a printer |
 | 11 | P41 small follow-ups | take along |
@@ -102,10 +102,6 @@ the rest, with a test, and the corpus table is measured again. Gaps and table: [
 **P12b2. Surfaces, second slice (M).** Pick points and curves in the view for *Surface* (command only now); change a surface's
 distance by its arrow afterwards; surfaces between edges of two bodies; fillet between sheets (kernel `fillet`); trim a sheet by a
 solid (`trim`). **Done when** each works from the GUI and the command with a unit test and an `ipad` spec.
-
-**P12c2. Sheet metal leftovers (S).** Round corner reliefs (refused: the kernel cannot lay them flat); bend order checked against
-press-brake tooling; the other app's corner volume (20069.492, ours 20088.566). **Done when** each is built or recorded as refused
-with its reason in [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md).
 
 **P2. BrickWright `main` passes its browser gates.** Check whether run 49448611039's failure in
 `verify-code-board-example-profiles.mjs` is a regression from #2796 and fix it there. **Done when** `main` passes its browser

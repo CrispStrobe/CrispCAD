@@ -373,6 +373,10 @@ interface ExactFeature {
     inside radius, K-factor, allowance, length) and the step of each where the order was checked. The flat patterns come with the projection
     (`drawingBendTables` on the exact host); without the exact kernel the sheet says it needs it.
   - Not saved, computed: the flat pattern's `order`. Bending from the flat, bend by bend, each step swings its far side (with everything
+    beyond it) about that bend's screw axis and checks both self-collision and straight press-brake punch clearance along the bend's
+    inside normal (P12c2; specialised gooseneck punches and operator holding are not modelled). Corner volume comparison (P12c2):
+    CrispCAD's exact ring-sector corner relief gives 20088.566 mm³ and matches the reference flat length 126.524 mm; the other app's
+    20069.492 mm³ depends on an unspecified corner-gap definition and is recorded as an intentional difference.
     beyond) from flat to bent in steps of about a thickness; flat parts are slabs of the sheet's thickness. `steps` lists an order only when
     every step passed (the order the features were made in first, else a search); `blocked` names which bend runs into which part. Only the
     part is checked, not the press brake's tools.

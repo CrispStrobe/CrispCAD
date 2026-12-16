@@ -101,3 +101,25 @@ it('puts the bend table on a drawing sheet, with the checked order (document ver
  const doc=(await mcp.call('cad_get_model')).document as CadDocument|undefined;if(doc)expect(doc.version).toBe(70);
  const listed=(await mcp.call('cad_drawing_sheet',{})).text as string|undefined;if(listed)expect(listed).toContain('Bend table on');
 },180000);
+
+it('P12c2: checks bend order against straight press-brake punch clearance',async()=>{
+ const {checkBendOrder}=await import('../packages/exact/src/bend-order.js');
+ const rect=(x0:number,y0:number,x1:number,y1:number):[[number,number],[number,number],[number,number]][]=>[[[x0,y0],[x1,y0],[x1,y1]],[[x0,y0],[x1,y1],[x0,y1]]];
+ // 1. An open U-channel (base + two upright walls): straight press-brake punch clears both bends.
+ const uChannel=[
+  {frame:{origin:[0,0,0],u:[1,0,0],v:[0,1,0],n:[0,0,1]},flat:{o:[0,0] as const,u:[1,0] as const,v:[0,1] as const},triangles:rect(0,0,40,30)},
+  {frame:{origin:[40,0,0],u:[0,0,1],v:[0,1,0],n:[-1,0,0]},flat:{o:[40,0] as const,u:[1,0] as const,v:[0,1] as const},triangles:rect(40,0,60,30)},
+  {frame:{origin:[0,0,0],u:[0,0,-1],v:[0,1,0],n:[1,0,0]},flat:{o:[0,0] as const,u:[-1,0] as const,v:[0,1] as const},triangles:rect(-20,0,0,30)},
+ ];
+ expect(checkBendOrder(uChannel,[{from:0,to:1},{from:0,to:2}],1)).toEqual({steps:[0,1],blocked:[]});
+ // 2. A deep C-channel (base + wall + overhanging return lip): self-collision-free, but straight punch hits the
+ // overhanging return lip / base (needs a gooseneck punch), reported in toolingBlocked.
+ const cChannel=[
+  {frame:{origin:[0,0,0],u:[1,0,0],v:[0,1,0],n:[0,0,1]},flat:{o:[0,0] as const,u:[1,0] as const,v:[0,1] as const},triangles:rect(0,0,40,30)},
+  {frame:{origin:[40,0,0],u:[0,0,1],v:[0,1,0],n:[-1,0,0]},flat:{o:[40,0] as const,u:[1,0] as const,v:[0,1] as const},triangles:rect(40,0,60,30)},
+  {frame:{origin:[40,0,20],u:[-1,0,0],v:[0,1,0],n:[0,0,-1]},flat:{o:[60,0] as const,u:[1,0] as const,v:[0,1] as const},triangles:rect(60,0,90,30)},
+ ];
+ const checked=checkBendOrder(cChannel,[{from:1,to:2},{from:0,to:1}],1);
+ expect(checked.steps).toEqual([0,1]);expect(checked.blocked).toEqual([]);
+ expect(checked.toolingBlocked).toEqual([{bend:1,region:2}]);
+});

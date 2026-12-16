@@ -11,6 +11,13 @@ Newest first.
 
 ## 2026-12-16
 
+- **P12c2 completed — sheet metal leftovers** (`packages/exact/src/bend-order.ts`, `docs/PARAMETRIC-MODEL.md`):
+  Added straight press-brake punch clearance checks along each bend's inside normal in `checkBendOrder` (detecting
+  overhanging return-lip punch collisions and automatically reordering to a punch-clear sequence, while noting gooseneck
+  punches and operator holding as unmodelled); recorded the kernel refusal reason for round corner reliefs and the
+  unspecified gap-definition difference for the other app's corner volume (20069.492 vs our exact 20088.566 mm³, matching
+  flat 126.524 mm) in `docs/PARAMETRIC-MODEL.md`. Verified with `tests/sheet-metal-finish.test.ts` (including new press-brake
+  punch reordering test).
 - **P35b completed — building instructions follow-ups (document version 74)** (`packages/core/src/document-version.ts`,
   `packages/core/src/document.ts`, `packages/core/src/instructions.ts`, `packages/core/src/session.ts`,
   `packages/geometry/src/ldraw/parse.ts`, `packages/geometry/src/ldraw/import.ts`, `packages/geometry/src/instructions/pdf.ts`,

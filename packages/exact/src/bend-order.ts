@@ -5,7 +5,8 @@
 // and the motion of a bend is that of its far side relative to its near side. Bending from the flat, bend by bend, each
 // step swings its far side (and everything beyond it) about that motion's screw axis; the swing is tried at several
 // angles. Flat parts are slabs of the sheet's thickness; a step is blocked when a moving one passes through one that
-// stands still. Only the part itself is checked: not the press brake's tools, nor how the part is held.
+// stands still, or when another flat part blocks a straight press-brake punch entering along the bend's inside normal
+// (P12c2; specialised gooseneck punches and operator holding are not modelled).
 
 type V3=[number,number,number];
 type V2=readonly [number,number];
@@ -26,6 +27,8 @@ export interface BendOrderResult {
  readonly steps?:readonly number[];
  /** Why the order the features were made in does not work, or why none does: a bend and the flat part it runs into. */
  readonly blocked:readonly {readonly bend:number;readonly region:number}[];
+ /** Bends in `steps` whose straight press-brake punch clearance (inside bisector) hits another flat part (needs a gooseneck/offset punch). */
+ readonly toolingBlocked?:readonly {readonly bend:number;readonly region:number}[];
 }
 
 const dot=(a:readonly number[],b:readonly number[])=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
@@ -46,11 +49,10 @@ function placement(region:OrderRegion):Motion{
  const r=[0,1,2].map(i=>[ex[i],ey[i],ez[i]]),shift=turn({r,t:[0,0,0]},[o[0],o[1],0]);
  return {r,t:sub(origin,shift)};
 }
-/** A rigid motion as a turn about an axis and a shift along it; `share` of it (0 to 1). */
-function partOf(m:Motion,share:number):Motion{
- if(share>=1)return m;
+/** Screw axis `(c, w)` and rotation angle of a rigid motion; undefined for a pure translation. */
+function screwAxis(m:Motion):{c:V3;w:V3;angle:number}|undefined{
  const trace=m.r[0][0]+m.r[1][1]+m.r[2][2],angle=Math.acos(Math.max(-1,Math.min(1,(trace-1)/2)));
- if(angle<1e-9)return {r:identity.r,t:m.t.map(v=>v*share) as V3};
+ if(angle<1e-9)return undefined;
  let axis:V3=[m.r[2][1]-m.r[1][2],m.r[0][2]-m.r[2][0],m.r[1][0]-m.r[0][1]];
  if(norm(axis)<1e-9){
   // A half turn: the axis is the column of R + I that is longest.
@@ -59,7 +61,18 @@ function partOf(m:Motion,share:number):Motion{
  const w=axis.map(v=>v/norm(axis)) as V3,along=dot(m.t,w),across=sub(m.t,w.map(v=>v*along));
  // A point c of the axis: (I − R) c = across, solved in the plane across w.
  const e1=Math.abs(w[0])<.9?cross(w,[1,0,0]):cross(w,[0,1,0]),a=e1.map(v=>v/norm(e1)) as V3,b=cross(w,a);
- const ra=sub(a,turn(m,a)),rb=sub(b,turn(m,b)),det=dot(cross(ra,rb),w),x=dot(cross(across,rb),w)/det,y=dot(cross(ra,across),w)/det,c=[0,1,2].map(i=>a[i]*x+b[i]*y);
+ const ra=sub(a,turn(m,a)),rb=sub(b,turn(m,b)),det=dot(cross(ra,rb),w);
+ if(Math.abs(det)<1e-12)return undefined;
+ const x=dot(cross(across,rb),w)/det,y=dot(cross(ra,across),w)/det,c=[0,1,2].map(i=>a[i]*x+b[i]*y) as V3;
+ return {c,w,angle};
+}
+/** A rigid motion as a turn about an axis and a shift along it; `share` of it (0 to 1). */
+function partOf(m:Motion,share:number):Motion{
+ if(share>=1)return m;
+ const screw=screwAxis(m);
+ if(!screw)return {r:identity.r,t:m.t.map(v=>v*share) as V3};
+ const {c,w,angle}=screw,along=dot(m.t,w);
+ const e1=Math.abs(w[0])<.9?cross(w,[1,0,0]):cross(w,[0,1,0]),a=e1.map(v=>v/norm(e1)) as V3;
  const phi=angle*share,cos=Math.cos(phi),sin=Math.sin(phi),k=[[0,-w[2],w[1]],[w[2],0,-w[0]],[-w[1],w[0],0]];
  const r=[0,1,2].map(i=>[0,1,2].map(j=>(i===j?cos:0)+sin*k[i][j]+(1-cos)*w[i]*w[j]));
  // Rodrigues turns about w; m's own sense is kept by checking against its rotation of a.
@@ -108,8 +121,36 @@ export function checkBendOrder(regions:readonly OrderRegion[],bends:readonly Ord
  const paths=regions.map((_,i)=>path(i));
  const pose=(region:number,done:ReadonlySet<number>,moving?:number,share=1)=>paths[region].reduce((m,b)=>compose(m,b===moving?partOf(motion[b],share):done.has(b)?motion[b]:identity),identity);
  const adjacent=(a:number,b:number)=>bends.some((bend,i)=>usable[i]&&(bend.from===a&&bend.to===b||bend.from===b&&bend.to===a));
+ // Straight press-brake punch clearance blade per bend (in `from`'s flat frame): a vertical blade along the bend
+ // axis entering from the inside of the bend, offset past the bend radius by 2 × thickness.
+ const allPts=regions.flatMap(r=>r.triangles.flat());
+ const flatSpan=allPts.length?Math.hypot(Math.max(...allPts.map(p=>p[0]))-Math.min(...allPts.map(p=>p[0])),Math.max(...allPts.map(p=>p[1]))-Math.min(...allPts.map(p=>p[1]))):100;
+ const punchReach=Math.max(flatSpan,20);
+ const punchLocal:(readonly Triangle[]|undefined)[]=bends.map((b,i)=>{
+  if(!usable[i])return undefined;
+  const screw=screwAxis(motion[i]);if(!screw)return undefined;
+  const pts=regions[b.to].triangles.flat(),fromPts=regions[b.from].triangles.flat();if(!pts.length||!fromPts.length)return undefined;
+  let minW=Infinity,maxW=-Infinity,cx=0,cy=0,fx=0,fy=0;
+  for(const p of pts){const q:V3=[p[0],p[1],0],s=dot(sub(q,screw.c),screw.w);if(s<minW)minW=s;if(s>maxW)maxW=s;cx+=p[0];cy+=p[1];}
+  for(const p of fromPts){fx+=p[0];fy+=p[1];}
+  cx/=pts.length;cy/=pts.length;fx/=fromPts.length;fy/=fromPts.length;
+  const inset=Math.min(1,(maxW-minW)*0.1);if(maxW-minW<=inset*2+1e-3)return undefined;
+  const midW=(minW+maxW)/2,axisMid:V3=[screw.c[0]+screw.w[0]*midW,screw.c[1]+screw.w[1]*midW,screw.c[2]+screw.w[2]*midW];
+  const perp=(pt:V3):V3=>{const d=sub(pt,axisMid),al=dot(d,screw.w),v=sub(d,screw.w.map(k=>k*al));const l=norm(v)||1;return v.map(k=>k/l) as V3;};
+  const dFrom=perp([fx,fy,0]),dTo=perp(apply(motion[i],[cx,cy,0]));
+  const sum:V3=[dFrom[0]+dTo[0],dFrom[1]+dTo[1],dFrom[2]+dTo[2]],sumL=norm(sum);
+  const upDir:V3=sumL>1e-6?sum.map(v=>v/sumL) as V3:dot(sub(apply(motion[i],[cx,cy,0]),[cx,cy,0]),down[b.from])>=0?down[b.from]:down[b.from].map(v=>-v) as V3;
+  const clearance=Math.max(thickness*2,0.5);
+  const at=(s:number,h:number):V3=>[screw.c[0]+screw.w[0]*s+upDir[0]*h,screw.c[1]+screw.w[1]*s+upDir[1]*h,screw.c[2]+screw.w[2]*s+upDir[2]*h];
+  const a=at(minW+inset,clearance),b1=at(maxW-inset,clearance),c1=at(maxW-inset,clearance+punchReach),d1=at(minW+inset,clearance+punchReach);
+  return [[a,b1,c1],[a,c1,d1]];
+ });
+ const slabOfFaces=(faces:Triangle[]):Slab=>{
+  const boxes=faces.map(f=>({min:[0,1,2].map(i=>Math.min(f[0][i],f[1][i],f[2][i])),max:[0,1,2].map(i=>Math.max(f[0][i],f[1][i],f[2][i]))}));
+  return {faces,boxes,min:[0,1,2].map(i=>Math.min(...boxes.map(b=>b.min[i]))),max:[0,1,2].map(i=>Math.max(...boxes.map(b=>b.max[i])))};
+ };
  let runs=0;
- /** The first flat part a bend runs into when it is bent after `done`, or -1. */
+ /** The first flat part a bend runs into when it is bent after `done` (self-collision), or -1. */
  function blocker(bend:number,done:ReadonlySet<number>):number{
   const moving=regions.map((_,i)=>paths[i].includes(bend));
   // Fine enough that nothing moves more than about a thickness between two looks.
@@ -123,11 +164,26 @@ export function checkBendOrder(regions:readonly OrderRegion[],bends:readonly Ord
   }
   return -1;
  }
+ /** Checks straight press-brake punch clearance (along each bend's inside bisector) for a bend sequence. */
+ function checkTooling(sequence:readonly number[]):{bend:number;region:number}[]{
+  const done=new Set<number>(),hits:{bend:number;region:number}[]=[];
+  for(const b of sequence){
+   const punch=punchLocal[b];
+   if(punch){
+    const slabs=regions.map((region,i)=>slab(region.triangles,thickness,down[i],pose(i,done,b,1)));
+    const mFrom=pose(bends[b].from,done,b,1);
+    const blade=slabOfFaces(punch.map(tri=>tri.map(p=>apply(mFrom,p))));
+    for(let s=0;s<regions.length;s++)if(s!==bends[b].from&&s!==bends[b].to&&meet(blade,slabs[s])){hits.push({bend:b,region:s});break;}
+   }
+   done.add(b);
+  }
+  return hits;
+ }
  const all=bends.map((_,i)=>i).filter(i=>usable[i]),blocked:{bend:number;region:number}[]=[];
  // The order the features were made in.
  const done=new Set<number>();let fine=true;
  for(const b of all){const by=blocker(b,done);if(by>=0){blocked.push({bend:b,region:by});fine=false;break;}done.add(b);}
- if(fine)return {steps:all,blocked};
+ if(fine){const toolingBlocked=checkTooling(all);return {steps:all,blocked,...(toolingBlocked.length?{toolingBlocked}:{})};}
  // Another one: depth first, the earliest bend that can go next first.
  const order:number[]=[],taken=new Set<number>();
  const search=():boolean=>{
@@ -139,7 +195,7 @@ export function checkBendOrder(regions:readonly OrderRegion[],bends:readonly Ord
   }
   return false;
  };
- if(search())return {steps:[...order],blocked};
+ if(search()){const toolingBlocked=checkTooling(order);return {steps:[...order],blocked,...(toolingBlocked.length?{toolingBlocked}:{})};}
  // None found: what blocks each bend that cannot go after all the others.
  const rest=new Set(all),also:{bend:number;region:number}[]=[];
  for(const b of all){rest.delete(b);const by=blocker(b,rest);if(by>=0)also.push({bend:b,region:by});rest.add(b);}
