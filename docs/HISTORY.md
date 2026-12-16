@@ -11,6 +11,10 @@ Newest first.
 
 ## 2026-12-16
 
+- **P39 slice 2, Split body on the tool base** (`packages/editor/src/split-tool.ts`): Split body and Edit split moved off the
+  modal window onto `tool-session.ts`. Pull the arrow along the normal or type an offset/formula, tap any flat face in the view
+  to align the plane to it, see the translucent cutting plane live while dragging and the real split on release, choose Keep
+  (both / + / −), one Undo step. Verified with `tests/browser/phase-6-5-tools.spec.ts` on `chromium` and `ipad` (2/2).
 - **P39 slice 1, Standard hole on the tool base** (`packages/editor/src/hole-tool.ts`): Standard hole moved off the modal window
   onto `tool-session.ts`. Offered in the face bar (*Hole*), from the menu/palette (*Standard hole*), and when editing an existing
   hole (*Edit standard hole*). Tap a flat face to place the hole and read wall thickness, pull the depth arrow or type depth, choose

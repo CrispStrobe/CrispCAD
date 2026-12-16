@@ -7,7 +7,7 @@ import {mountScrewRedesign} from './screw-redesign.js';
 import {prepareMeshExport} from './export-policy.js';
 import {mountPrintabilityPanel} from './printability-panel.js';
 import {mountManufacturingPanel} from './manufacturing-panel.js';
-import {mountSplitPanel} from './split-panel.js';
+import {splitTool} from './split-tool.js';
 import {mountInterferencePanel,mountMaterialsPanel,mountMeshMeasurePanel,mountSectionProbePanel,mountStepEvidencePanel,mountSurfaceBlendPanel} from './inspection-panels.js';
 import {mountParameterSweepPanel,mountRevisionDiffPanel} from './sweep-diff-panels.js';
 import {mountAssemblyPanel} from './assembly-panel.js';
@@ -288,11 +288,22 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     mirrorPanel.open(id);
   };
   const patternPanel=mountPatternPanel(shell,session,doc=>client.evaluate(doc),async()=>{await whenIdle();viewport.frame();});
-  const splitPanel=mountSplitPanel(shell,session,{evaluate:doc=>client.evaluate(doc),afterApply:async()=>{await whenIdle();viewport.frame();},pickPoint:done=>viewport.pickPoint(done)});
-  const openSplit=()=>{
-    const roots=session.state.selection.filter(id=>session.state.document.roots.includes(id));
-    if(session.state.selection.length!==1||roots.length!==1)throw new Error(t('Select one top-level body to split'));
-    splitPanel.open(roots[0]);
+  const openSplitTool=async(id?:string,edit=false)=>{
+    const doc=session.state.document,roots=session.state.selection.filter(key=>doc.roots.includes(key));
+    const targetId=id??(session.state.selection.length===1&&roots.length===1?roots[0]:undefined);
+    if(!targetId)throw new Error(edit?t('Select a split body'):t('Select one top-level body to split'));
+    const node=doc.nodes[targetId];
+    if(!node||(edit?node.kind!=='split':node.reference||node.role==='hole'||!doc.roots.includes(targetId)))throw new Error(edit?t('Select a split body'):t('Select one top-level body to split'));
+    partSelection.leave();
+    const mesh=built?.bodies.find(b=>b.id===targetId);
+    let parts:Awaited<ReturnType<typeof partsCache.read>>={body:targetId,faces:[],edges:[]};
+    if(partSelection.enterable(targetId)){
+      message.textContent=t('Reading edges and faces…');
+      try{parts=await partsCache.read(doc,targetId);}catch{parts={body:targetId,faces:[],edges:[]};}
+      if(disposed||session.state.document!==doc||toolSession.active)return;
+      message.textContent=readyMessage();
+    }
+    beginTool(splitTool({doc,parts,id:targetId,edit,mesh,restart:beginTool}));
   };
   const openPattern=()=>{
     const [id]=session.state.selection;
@@ -1342,7 +1353,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if(n.kind==='code')editButton('Edit code',()=>codePanel.open(id),inspector);
     if(n.kind==='surface')inspector.append(el('p','hint',t`Open sheet, ${n.display?.openEdges?.length??0} open edges: never printed or exported as a solid.`));
     if(n.kind==='mirror')editButton('Edit mirror',()=>mirrorPanel.open(id,true),inspector);
-    if(n.kind==='split'){inspector.append(el('p','hint',t`Split at ${n.normal.map(v=>Number(v.toFixed(4))).join(', ')} · ${String(n.offset)} mm · ${n.side==='positive'?t('+ side'):t('− side')}`));editButton('Edit split',()=>splitPanel.open(id,true),inspector);}
+    if(n.kind==='split'){inspector.append(el('p','hint',t`Split at ${n.normal.map(v=>Number(v.toFixed(4))).join(', ')} · ${String(n.offset)} mm · ${n.side==='positive'?t('+ side'):t('− side')}`));editButton('Edit split',()=>run(()=>openSplitTool(id,true)),inspector);}
     if(n.kind==='pattern')editButton('Edit pattern',()=>patternPanel.open(id,true),inspector);
     if(n.kind==='exact-feature'){
       const size=typeof n.size==='number'?n.operation==='draft'||n.operation==='bend'?`${n.size}°`:`${n.size} mm`:n.size,stale=staleExactFeatures(session.state.document,[id]).includes(id);
@@ -1654,13 +1665,13 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       case 'home':viewport.frame('iso');break;case 'fit':viewport.frame(undefined,true);break;case 'top':case 'front':case 'right':case 'back':case 'left':case 'bottom':viewport.setView(command);break;
       case 'projection':projectionButton.click();break;case 'workplane':planeButton.click();break;case 'objects':partsToggle.click();break;case 'properties':propertiesToggle.click();break;case 'drop':viewport.dropSelection();break;case 'parameters':parametersPanel.open();break;case 'printer':printerPanel.open();break;case 'sketch':sketchPanel.open();break;case 'sketch-path':pathPanel.open();break;case 'revolve':sketchPanel.openRevolution();break;case 'mirror':openMirror();break;case 'pattern':openPattern();break;
       case 'edit-mirror':mirrorPanel.open(session.state.selection[0],true);break;
-      case 'split-body':openSplit();break;
+      case 'split-body':await openSplitTool();break;
       case 'repair-mesh':openRepair();break;
       case 'freeform-prototype':if(simulation.active)throw new Error(t('Reset the simulation first.'));toolSession.cancel();freeformPanel.open();break;
       case 'lay-flat':{const roots=session.state.selection.filter(id=>session.state.document.roots.includes(id));if(roots.length!==1)throw new Error(t('Select one top-level body.'));layFlat(roots[0]);break;}
       case 'fit-bed':openFitBed();break;
       case 'print-estimate':if(!printableBodies(session.state.document).length)throw new Error(t('The design has no solid bodies to export'));estimatePanel.open();break;
-      case 'edit-split':splitPanel.open(session.state.selection[0],true);break;
+      case 'edit-split':await openSplitTool(session.state.selection[0],true);break;
       case 'materials':if(!printableBodies(session.state.document).length)throw new Error(t('The design has no solid bodies to export'));materialsPanel.open();break;
       case 'interference':if(!printableBodies(session.state.document).length)throw new Error(t('The design has no solid bodies to export'));interferencePanel.open();break;
       case 'measure-mesh':if(!printableBodies(session.state.document).length)throw new Error(t('The design has no solid bodies to export'));meshMeasurePanel.open();break;
@@ -1801,7 +1812,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     setTransformReadoutVisible(visible:boolean){readout.setVisible(visible);},get transformReadoutVisible(){return readout.visible;},
     focus() { simulation.refresh(); viewport.canvas.focus(); },
     setStatus(text: string) { if (!disposed) message.textContent = text; },
-    dispose() { if (disposed) return;toolSession.dispose();deleteQuestion.dispose();requirementsPanel.dispose();printerPanel.dispose();instructionsPanel.dispose();sheetPlate.dispose();sheetBar?.dispose();meshBar.dispose();repairPanel.dispose();freeformPanel.dispose();fitBedPanel.dispose();estimatePanel.dispose();flatPattern.dispose();partSelection.dispose();ldrawPanel.dispose();fasteningPanel.dispose();assemblyPanel.dispose();cancelShapePlacement(); simulation.dispose();manufacturingPanel.dispose();materialsPanel.dispose();blendsPanel.dispose();interferencePanel.dispose();meshMeasurePanel.dispose();sectionProbePanel.dispose();sweepPanel.dispose();revisionDiffPanel.dispose();stepEvidencePanel.dispose();splitPanel.dispose(); disposed = true; fileLifetime.abort(); toolbarResize.disconnect();unsubscribe();document.removeEventListener('pointerdown',dismissMenus,true);document.removeEventListener('focusin',dismissMenus,true); shell.removeEventListener('keydown', keyboard); picker.dispose(); modelLibraryPanel?.dispose(); parametersPanel.dispose(); sketchPanel.dispose(); pathPanel.dispose(); mirrorPanel.dispose(); patternPanel.dispose();  exactActivity.dispose(); unsubscribeRecompute(); palette.dispose(); drawingPanel.dispose(); assemblyProjection.dispose(); terminal.dispose(); codePanel.dispose();kcadPanel.dispose();licencePanel.dispose();livePanel.dispose();agentReview.dispose();agentAsk.dispose();firstSteps.dispose(); modelSourcePanel.dispose(); printabilityPanel.dispose(); readout.dispose(); viewport.dispose(); client.dispose(); for (const w of waiters) w.reject(new Error(t('Editor was disposed'))); waiters.clear(); if (ownsSession) session.dispose(); shadow.replaceChildren(); options.toolbarContent?.remove(); host.removeAttribute('data-state'); host.removeAttribute('data-triangles'); },
+    dispose() { if (disposed) return;toolSession.dispose();deleteQuestion.dispose();requirementsPanel.dispose();printerPanel.dispose();instructionsPanel.dispose();sheetPlate.dispose();sheetBar?.dispose();meshBar.dispose();repairPanel.dispose();freeformPanel.dispose();fitBedPanel.dispose();estimatePanel.dispose();flatPattern.dispose();partSelection.dispose();ldrawPanel.dispose();fasteningPanel.dispose();assemblyPanel.dispose();cancelShapePlacement(); simulation.dispose();manufacturingPanel.dispose();materialsPanel.dispose();blendsPanel.dispose();interferencePanel.dispose();meshMeasurePanel.dispose();sectionProbePanel.dispose();sweepPanel.dispose();revisionDiffPanel.dispose();stepEvidencePanel.dispose(); disposed = true; fileLifetime.abort(); toolbarResize.disconnect();unsubscribe();document.removeEventListener('pointerdown',dismissMenus,true);document.removeEventListener('focusin',dismissMenus,true); shell.removeEventListener('keydown', keyboard); picker.dispose(); modelLibraryPanel?.dispose(); parametersPanel.dispose(); sketchPanel.dispose(); pathPanel.dispose(); mirrorPanel.dispose(); patternPanel.dispose();  exactActivity.dispose(); unsubscribeRecompute(); palette.dispose(); drawingPanel.dispose(); assemblyProjection.dispose(); terminal.dispose(); codePanel.dispose();kcadPanel.dispose();licencePanel.dispose();livePanel.dispose();agentReview.dispose();agentAsk.dispose();firstSteps.dispose(); modelSourcePanel.dispose(); printabilityPanel.dispose(); readout.dispose(); viewport.dispose(); client.dispose(); for (const w of waiters) w.reject(new Error(t('Editor was disposed'))); waiters.clear(); if (ownsSession) session.dispose(); shadow.replaceChildren(); options.toolbarContent?.remove(); host.removeAttribute('data-state'); host.removeAttribute('data-triangles'); },
   };
 }
 export type CadEditor = ReturnType<typeof mountCadEditor>;

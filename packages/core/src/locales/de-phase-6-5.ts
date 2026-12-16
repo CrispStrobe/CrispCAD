@@ -38,6 +38,7 @@ export const messages:Record<string,string>={
  '−Y (plane across Y)':'−Y (Ebene quer zu Y)',
  'Other direction (X,Y,Z)':'Andere Richtung (X,Y,Z)',
  'Normal X,Y,Z':'Normale X,Y,Z',
+ 'Enter a non-zero normal vector X,Y,Z.':'Gib einen Normalenvektor X,Y,Z ungleich Null ein.',
  'Plane normal':'Ebenennormale',
  'Offset along the normal (mm)':'Abstand entlang der Normalen (mm)',
  'Keep':'Behalten',

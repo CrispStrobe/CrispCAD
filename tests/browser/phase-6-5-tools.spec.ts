@@ -41,23 +41,23 @@ test('split a body by tapping a face, then inspect materials, blends and STEP ev
   await press(palette.getByRole('option',{name:option}));
  };
 
- // Split body: pick the plane on the top face, move it down to z = 8, split.
+ // Split body (on the tool base, no modal dialog): tap the top face to align the plane (z = 20), move it down to z = 8, split.
  await run(page,'top',/./).catch(()=>undefined);
  await run(page,'fit',/./).catch(()=>undefined); // frames the selected block
  await openPalette('split','Split body');
- const split=page.getByRole('dialog',{name:'Split body'});
- await expect(split).toBeVisible();
- for(const control of [split.getByRole('button',{name:'Pick the plane on a face'}),split.getByRole('button',{name:'Split body'}),split.getByRole('combobox',{name:'Plane normal'})])
+ const split=page.getByRole('region',{name:'Split body',exact:true});
+ await expect(split).toBeVisible({timeout:120_000});
+ await expect(page.getByRole('dialog',{name:'Split body'})).toHaveCount(0);
+ for(const control of [split.getByRole('button',{name:'Apply',exact:true}),split.getByRole('combobox',{name:'Plane normal'})])
   expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
- await press(split.getByRole('button',{name:'Pick the plane on a face'}));
- await expect(split).toBeHidden();
  const canvas=page.getByTestId('cad-canvas'),box=(await canvas.boundingBox())!;
- if(touch)await page.touchscreen.tap(box.x+box.width/2,box.y+box.height/2);else await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
- await expect(split).toBeVisible();
+ if(touch)await page.touchscreen.tap(box.x+box.width/2-50,box.y+box.height/2);else await page.mouse.click(box.x+box.width/2-50,box.y+box.height/2);
  await expect(split.getByRole('combobox',{name:'Plane normal'})).toHaveValue('z');
- await expect(split.getByRole('textbox',{name:'Offset along the normal (mm)'})).toHaveValue('20');
- await split.getByRole('textbox',{name:'Offset along the normal (mm)'}).fill('8');
- await press(split.getByRole('button',{name:'Split body'}));
+ const offset=split.getByLabel('Offset along the normal (mm)',{exact:true});
+ await expect(offset).toHaveValue('20');
+ await offset.fill('8');await offset.blur();
+ await expect(split).toHaveAttribute('data-phase','exact',{timeout:120_000});
+ await press(split.getByRole('button',{name:'Apply',exact:true}));
  await expect(split).toBeHidden({timeout:120_000});
  await ready();
  const listed=await run(page,'list',/Block \(\+ side\)/);

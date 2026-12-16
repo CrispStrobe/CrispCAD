@@ -92,10 +92,10 @@ state, "insert before" as a splice tried on a copy). **Done when** the owner agr
 
 ### Follow-ups of finished tasks
 
-**P39. The remaining modelling windows move onto the tool base (M).** Holes are on the tool base (`packages/editor/src/hole-tool.ts`,
-2026-12-16); mirror, pattern and split still open a window (rule 2 of [UX-MODELLING-TOOLS.md](UX-MODELLING-TOOLS.md)). When a
-changed feature fits nowhere, name the edge in the way. **Done when** no modelling tool opens a window, with browser tests by
-mouse, finger and keyboard, and the commands stay the same.
+**P39. The remaining modelling windows move onto the tool base (M).** Holes (`hole-tool.ts`) and Split (`split-tool.ts`) are on
+the tool base (2026-12-16); mirror and pattern still open a window (rule 2 of [UX-MODELLING-TOOLS.md](UX-MODELLING-TOOLS.md)).
+When a changed feature fits nowhere, name the edge in the way. **Done when** no modelling tool opens a window, with browser tests
+by mouse, finger and keyboard, and the commands stay the same.
 
 **P13b. Script numbers from the view: what is left (S–M).** Arrows per point for point lists and profile numbers, the repeat
 spacing on copy 0, changing the design parameter that drives a parameter, arrow placement for hidden bores and finer steps for
