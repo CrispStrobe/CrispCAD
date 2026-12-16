@@ -14,6 +14,7 @@ import type {CadDocument,SolidNode,Vec3} from './document.js';
 import {featureValue} from './features.js';
 import type {FeatureScalar} from './features.js';
 import {staleExactFeatures} from './exact-feature.js';
+import {edgeGroupChangedOn} from './edge-group-rule.js';
 import type {ExactFeature,ExactFeatureSettings} from './exact-feature.js';
 import {formatEdgeReference,parseEdgeReference} from './exact-edge-references.js';
 import type {ExactEdgeReference} from './exact-edge-references.js';
@@ -289,9 +290,16 @@ export async function runSurfaceCommand(session:CadSession,host:ExactCommandHost
    const before=new Set(staleExactFeatures(session.state.document));
    trial.editSurface(command.id,command.definition!);
    const above=staleExactFeatures(trial.state.document).filter(key=>key!==command.id&&!before.has(key));
-   const result=displays(await host.run({operation:'feature-display',document:trial.state.document,bodies:[command.id,...above]},options.signal));changed();
-   record(command.invocation,()=>session.withKernel(result.kernel,()=>session.editSurface(command.id,command.definition!,result.features[0].display,result.features.slice(1))));
-   return {output:[t`Edited surface (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation:command.invocation};
+   let result:ReturnType<typeof displays>,groupNote:string|undefined;
+   try{result=displays(await host.run({operation:'feature-display',document:trial.state.document,bodies:[command.id,...above]},options.signal));}
+   catch(error){
+    groupNote=above.length?edgeGroupChangedOn(error,above):undefined;
+    if(!groupNote)throw error;
+    result=displays(await host.run({operation:'feature-display',document:trial.state.document,bodies:[command.id]},options.signal));
+   }
+   changed();
+   record(command.invocation,()=>session.withKernel(result.kernel,()=>session.editSurface(command.id,command.definition!,result.features[0].display,groupNote?[]:result.features.slice(1))));
+   return {output:[t`Edited surface (${kernelLabel(result.kernel)}):`,...featureLines(result),...(groupNote?[groupNote]:[])].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation:command.invocation};
   }
   const entries=command.entries.map(entry=>({...entry,id:newId()}));
   trial.addSurfaceFeatures(entries);

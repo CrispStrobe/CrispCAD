@@ -21,6 +21,7 @@ import {changedInstances,editScriptNumber,scriptFace,scriptNodeOfFace,scriptNumb
 import type {ScriptNumber,ScriptNumberChange} from './code-numbers.js';
 import type {CadDocument} from './document.js';
 import {staleExactFeatures} from './exact-feature.js';
+import {edgeGroupChangedOn} from './edge-group-rule.js';
 import type {ExactFeatureDisplay} from './exact-feature.js';
 import {kernelLabel} from './exact-commands.js';
 import type {CommitWrapper,ExactCommandHost,ExactKernelReport} from './exact-commands.js';
@@ -88,7 +89,17 @@ export async function runScriptNumberCommand(session:CadSession,host:ExactComman
  if(command.kind==='list'||!host)return runScriptNumberCommandSync(session,command,options);
  const doc=session.state.document,{change,candidate,above}=prepare(doc,command);
  if(!above.length)return runScriptNumberCommandSync(session,command,options);
- const revision=session.state.revision,result=await host.run({operation:'feature-display',document:candidate,bodies:above},options.signal);
+ const revision=session.state.revision;
+ let result:Awaited<ReturnType<ExactCommandHost['run']>>;
+ try{result=await host.run({operation:'feature-display',document:candidate,bodies:above},options.signal);}
+ catch(error){
+  // P15c: if a feature above keeps an edge-group rule whose count changed, commit the script edit and leave `above` stale so the question follows.
+  const groupNote=edgeGroupChangedOn(error,above);
+  if(!groupNote)throw error;
+  if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
+  (options.record??plain)(command.invocation,()=>commitChange(session,command.node,change));
+  return {output:changed(doc,command.node,change,groupNote),edited:true,invocation:command.invocation};
+ }
  if(result.operation!=='feature-display')throw new Error(t('The exact kernel returned an unexpected result.'));
  if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
  const displays=result.features.map(({id,display})=>({id,display}));

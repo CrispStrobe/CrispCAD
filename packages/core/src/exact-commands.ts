@@ -18,7 +18,7 @@ import {exactFeatureKey,staleExactFeatures} from './exact-feature.js';
 import type {ExactFaceChoice,ExactFaceSelector,ExactFeatureDisplay,ExactFeatureOperation,ExactFeatureSettings} from './exact-feature.js';
 import {checkEdgeReferences,formatEdgeReference,parseEdgeReference,isEdgeReferences,isExactFaceName,isOldEdgeReference,FACE_PROVENANCE_DOCUMENT_VERSION} from './exact-edge-references.js';
 import type {ExactEdgeReference,ExactEdgeReferences} from './exact-edge-references.js';
-import {chooseEdgeGroup} from './edge-group-rule.js';
+import {chooseEdgeGroup,edgeGroupChangedOn} from './edge-group-rule.js';
 import type {GroupChoice} from './edge-group-rule.js';
 import type {FeatureScalar,PlanarSketch} from './features.js';
 import type {PartPhysics} from './physics.js';
@@ -496,11 +496,18 @@ export async function editExactFeatureWithKernel(session:CadSession,host:ExactCo
  let candidate:CadDocument;
  try{trial.editExactFeature(id,settings,undefined,[],options.thickness,options.sketch);candidate=trial.state.document;}finally{trial.dispose();}
  // Features made on this one change with it: computed and committed in the same step.
+ // P15c: if a feature above keeps an edge-group rule whose count changed, commit this edit and leave `above` stale so the question follows.
  const before=new Set(staleExactFeatures(session.state.document)),above=staleExactFeatures(candidate).filter(key=>key!==id&&!before.has(key));
- const result=displayResult(await host.run({operation:'feature-display',document:candidate,bodies:[id,...above]},options.signal));
+ let result:ReturnType<typeof displayResult>,groupNote:string|undefined;
+ try{result=displayResult(await host.run({operation:'feature-display',document:candidate,bodies:[id,...above]},options.signal));}
+ catch(error){
+  groupNote=above.length?edgeGroupChangedOn(error,above):undefined;
+  if(!groupNote)throw error;
+  result=displayResult(await host.run({operation:'feature-display',document:candidate,bodies:[id]},options.signal));
+ }
  if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
- (options.record??plain)(options.invocation??'',()=>session.withKernel(result.kernel,()=>session.editExactFeature(id,settings,result.features[0].display,result.features.slice(1),options.thickness,options.sketch)));
- return {output:[t`Edited exact feature (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation:options.invocation??'',...bendsOf(result),...(result.features[0].pieces?{pieces:result.features[0].pieces}:{})};
+ (options.record??plain)(options.invocation??'',()=>session.withKernel(result.kernel,()=>session.editExactFeature(id,settings,result.features[0].display,groupNote?[]:result.features.slice(1),options.thickness,options.sketch)));
+ return {output:[t`Edited exact feature (${kernelLabel(result.kernel)}):`,...featureLines(result),...(groupNote?[groupNote]:[])].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation:options.invocation??'',...bendsOf(result),...(result.features[0].pieces?{pieces:result.features[0].pieces}:{})};
 }
 /** A plate of sheet metal from a sketch, with its display mesh, in one Undo step. */
 export async function commitSheetPlate(session:CadSession,host:ExactCommandHost,given:{sketch:Parameters<CadSession['addSheetPlate']>[0]['sketch'];thickness:FeatureScalar;settings:ExactFeatureSettings;invocation:string;physics?:PartPhysics},options:{signal?:AbortSignal;record?:CommitWrapper}={}):Promise<ExactEditOutput>{

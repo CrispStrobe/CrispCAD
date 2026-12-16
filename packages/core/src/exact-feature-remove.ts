@@ -10,6 +10,7 @@ import {localToWorldPoint} from './simulation.js';
 import {eulerFromMatrix,rotationMatrix} from './fasteners.js';
 import {uniqueObjectName} from './fragments.js';
 import {staleExactFeatures} from './exact-feature.js';
+import {edgeGroupChangedOn} from './edge-group-rule.js';
 import {createCadSession} from './session.js';
 import type {CadSession} from './session.js';
 import type {ExactCommandHost} from './exact-commands.js';
@@ -52,10 +53,13 @@ export async function removeExactFeatureWithKernel(session:CadSession,host:Exact
  try{trial.removeExactFeature(id);candidate=trial.state.document;}finally{trial.dispose();}
  const above=staleExactFeatures(candidate).filter(key=>!before.has(key)),invocation=`remove-feature ${JSON.stringify(id)}`,record=options.record??((_line,run)=>run());
  if(above.length){
-  const result=await host.run({operation:'feature-display',document:candidate,bodies:above},options.signal);
-  if(result.operation!=='feature-display')throw new Error(t('The exact kernel returned an unexpected result.'));
+  let result:Awaited<ReturnType<ExactCommandHost['run']>>|undefined,groupNote:string|undefined;
+  try{result=await host.run({operation:'feature-display',document:candidate,bodies:above},options.signal);}
+  catch(error){groupNote=edgeGroupChangedOn(error,above);if(!groupNote)throw error;}
   if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
-  record(invocation,()=>session.withKernel(result.kernel,()=>session.removeExactFeature(id,result.features)));
+  if(groupNote){record(invocation,()=>session.removeExactFeature(id));return {output:`${t`Removed ${node.name}; ${doc.nodes[node.source].name} is as it was before.`}\n${groupNote}`,invocation};}
+  if(result!.operation!=='feature-display')throw new Error(t('The exact kernel returned an unexpected result.'));
+  record(invocation,()=>session.withKernel(result!.kernel,()=>session.removeExactFeature(id,result!.features)));
  }else record(invocation,()=>session.removeExactFeature(id));
  return {output:t`Removed ${node.name}; ${doc.nodes[node.source].name} is as it was before.`,invocation};
 }

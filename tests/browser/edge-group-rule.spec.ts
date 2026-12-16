@@ -37,3 +37,22 @@ test('a group of edges is kept as a rule and asks when it holds more',async({pag
  expect(await m.run('edge-group "Fillet of Block"',/as chosen|were chosen/)).toMatch(/5 edges around .*, as chosen/);
  await page.screenshot({path:info.outputPath('taken.png')});
 });
+
+test('a kernel-aware edit (script-number) goes through and shows the edge-group question beside the model (P15c)',async({page},info)=>{
+ test.setTimeout(300_000);
+ await openModel(page,seed);
+ const m=modelling(page,info);
+ await page.getByRole('combobox',{name:'View direction'}).selectOption('top');await m.goInside();
+ await m.chooseEdges((await m.edges()).find(edge=>edge.visible)!);
+ await m.press(m.bar.getByRole('button',{name:'Round edges'}));
+ const panel=page.getByRole('region',{name:'Round edges',exact:true}),offers=panel.getByRole('group',{name:'Choose more edges'});
+ await m.press(offers.getByRole('button',{name:/^Around .*top.* · 4$/i}));
+ await expect(panel).toHaveAttribute('data-phase','exact',{timeout:60_000});
+ await m.press(panel.getByRole('button',{name:'Apply'}));await expect(panel).toBeHidden({timeout:60_000});await ready(page);
+ // script-number moves the hole into the block: the edit commits, the fillet stays stale, and the question stands beside the model.
+ expect(await m.run('script-number set Block holex 100 0',/were chosen/)).toMatch(/4 edges around Block top .* were chosen, now there are 5/);
+ const ask=page.locator('[data-ask=edge-group]');
+ await expect(ask).toBeVisible({timeout:120_000});
+ await m.press(ask.getByRole('button',{name:'Take all 5'}));await expect(ask).toBeHidden({timeout:120_000});await ready(page);
+ expect(await m.run('edge-group "Fillet of Block"',/as chosen|were chosen/)).toMatch(/5 edges around .*, as chosen/);
+});

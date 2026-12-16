@@ -91,6 +91,12 @@ export class ExactEdgeGroupError extends ExactEdgeReferenceError {
  override readonly code=EDGE_GROUP_CHANGED_CODE;
  constructor(readonly count:number,readonly found:number,message:string,stale:readonly StaleEdgeReference[]=[]){super(stale,message);this.name='ExactEdgeGroupError';}
 }
+/** Whether `error` is a kernel diagnostic that an edge group's count changed on one of `features` (P15c). */
+export function edgeGroupChangedOn(error:unknown,features:readonly string[]):string|undefined{
+ const d=(error as {diagnostic?:{reason?:string;nodeId?:string;message?:string}})?.diagnostic;
+ if(d?.reason!==EDGE_GROUP_CHANGED_CODE||!d.nodeId||!features.includes(d.nodeId))return undefined;
+ return d.message||(error instanceof Error?error.message:String(error));
+}
 /** The edge indices a group finds on `edges`; its start edge is resolved on `topology` (stale: ExactEdgeReferenceError). */
 export function edgesOfGroup(topology:EdgeNamingTopology,edges:readonly GroupEdge[],group:ExactEdgeGroup,describe:(face:string)=>string=face=>face):number[]{
  if(group.kind==='face'){

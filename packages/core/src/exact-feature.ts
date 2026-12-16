@@ -279,10 +279,10 @@ export function exactFeatureKey(doc:CadDocument,id:string):string{
   if(n.kind==='exact-feature'&&n.others)entry.others=n.others.map(visit);
   if(n.kind==='boolean')entry.inputs=n.inputs.map(visit);
   if(n.kind==='mirror'||n.kind==='split'||n.kind==='pattern'||n.kind==='exact-feature')entry.source=visit(n.source);
-  if(n.kind==='extrusion'||n.kind==='revolution'){
-   const sketch=doc.sketches?.[n.sketchId];
-   if(sketch&&!sketches.has(n.sketchId)){const {id:_profileId,...profile}=sketch.profile;sketches.set(n.sketchId,{plane:sketch.plane,profile});collect(profile);}
-   entry.sketchId=sketch?canonical(sketches.get(n.sketchId)):null;
+  if(n.kind==='extrusion'||n.kind==='revolution'||n.kind==='exact-feature'&&n.sketchId){
+   const sketchId=n.sketchId!,sketch=doc.sketches?.[sketchId];
+   if(sketch&&!sketches.has(sketchId)){const {id:_profileId,...profile}=sketch.profile;sketches.set(sketchId,{plane:sketch.plane,profile});collect(profile);}
+   entry.sketchId=sketch?canonical(sketches.get(sketchId)):null;
   }
   collect(entry);nodes[index]=entry;return index;
  };

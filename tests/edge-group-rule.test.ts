@@ -87,4 +87,42 @@ expect(failure?.diagnostic?.reason).toBe(EDGE_GROUP_CHANGED_CODE);
   expect(feature(session.state.document).edges).toMatchObject({group:{kind:'size',count:4}});
   await expect(runner.runAsync(`fillet 2 ${id} group around nonsense`)).rejects.toThrow(/Not a face name/);
  },240_000);
+ it('lets a kernel-aware edit (script-number, remove-feature) go through and follows with the edge-group question (P15c)',async()=>{
+  // 1) script-number moves the hole into the block: the edit commits, the chamfer stays stale with the rule question, then take rebuilds it.
+  const {session,id,runner}=block(),top=await faceNamed(runner,id,'t');
+  await runner.runAsync(`chamfer 1 ${id} group around ${top}`);
+  const chamfer=feature(session.state.document);
+  const edited=await runner.runAsync(`script-number set ${id} x 100 20`);
+  expect(edited.output).toMatch(new RegExp(`4 edges around Block top .* were chosen, now there are 5\\. Take all 5 \\(edge-group ${chamfer.id} take\\)`));
+  expect(staleExactFeatures(session.state.document)).toEqual([chamfer.id]);
+  await runner.runAsync(`edge-group ${chamfer.id} take`);
+  expect(feature(session.state.document).edges).toMatchObject({group:{count:5}});
+  expect(staleExactFeatures(session.state.document)).toEqual([]);
+  // 2) editExactFeatureWithKernel (face-sketch edit) and remove-feature below a chamfer with a rule:
+  //    each commits and leaves the chamfer stale with the rule question (5 -> 8, then 8 -> 4), and take rebuilds it.
+  const session2=createCadSession(undefined,{kernels:[exactKernelIdentity]}),box=session2.add({kind:'box',size:[40,20,10],name:'Plate'}),runner2=createCommandRunner(session2,{exact:host});
+  await runner2.runAsync(`face-sketch cut 5 ${box} --face top --circle 6`);
+  const cutId=session2.state.document.roots[0];
+  const facesRes=await host.run({operation:'faces',document:session2.state.document,bodies:[cutId]});
+  const plateTop=(facesRes.operation==='faces'?facesRes.bodies[0].faces:[]).find(f=>f.normal&&f.normal[2]>0.99&&f.point[2]>4)!.name;
+  await runner2.runAsync(`chamfer 1 ${cutId} group around ${plateTop}`);
+  const topChamfer=session2.state.document.roots[0];
+  expect((session2.state.document.nodes[topChamfer] as Extract<SolidNode,{kind:'exact-feature'}>).edges).toMatchObject({group:{count:5}});
+  const editedCut=await runner2.runAsync(`face-sketch edit ${cutId} --face front`);
+  expect(editedCut.output).toMatch(new RegExp(`5 edges around .* were chosen, now there are 4\\. Take all 4 \\(edge-group ${topChamfer} take\\)`));
+  expect(staleExactFeatures(session2.state.document)).toEqual([topChamfer]);
+  await runner2.runAsync(`edge-group ${topChamfer} take`);
+  expect((session2.state.document.nodes[topChamfer] as Extract<SolidNode,{kind:'exact-feature'}>).edges).toMatchObject({group:{count:4}});
+  expect(staleExactFeatures(session2.state.document)).toEqual([]);
+  // Move the cut back to the top face (4 -> 5), take all 5, then remove-feature (5 -> 4).
+  const back=await runner2.runAsync(`face-sketch edit ${cutId} --face top`);
+  expect(back.output).toMatch(new RegExp(`4 edges around .* were chosen, now there are 5\\. Take all 5 \\(edge-group ${topChamfer} take\\)`));
+  await runner2.runAsync(`edge-group ${topChamfer} take`);
+  const removed=await runner2.runAsync(`remove-feature ${cutId}`);
+  expect(removed.output).toMatch(new RegExp(`5 edges around .* were chosen, now there are 4\\. Take all 4 \\(edge-group ${topChamfer} take\\)`));
+  expect(staleExactFeatures(session2.state.document)).toEqual([topChamfer]);
+  await runner2.runAsync(`edge-group ${topChamfer} take`);
+  expect((session2.state.document.nodes[topChamfer] as Extract<SolidNode,{kind:'exact-feature'}>).edges).toMatchObject({group:{count:4}});
+  expect(staleExactFeatures(session2.state.document)).toEqual([]);
+ },240_000);
 });

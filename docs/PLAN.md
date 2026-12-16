@@ -46,7 +46,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 | Order | Task | Note |
 |---|---|---|
 | 1 | P1 BrickWright: pin current CrispCAD | recurring sync |
-| 2 | P0 full browser pass on one commit (results so far in TEST-RUNS.md); then P15c, P18, P19 | |
+| 2 | P0 full browser pass on one commit (results so far in TEST-RUNS.md); then P18, P19 | |
 | 3 | P12d freeform | prototype on `main`; owner answers first ([FREEFORM.md](FREEFORM.md)) |
 | 4 | P37 printed joints | waiting for test prints |
 | 5 | P39 remaining windows onto the tool base | |
@@ -81,10 +81,6 @@ slices. **Done when** the owner has answered and the first slice is scoped here.
 (version 71). The owner prints the coupons and stores the best play (`printer pick <fit> <mm>`). **Done when** each was printed and
 measured on the owner's printer, `tests/browser/print-joints.spec.ts` runs to the end on chromium and ipad, and the twist lock has
 a detent. Details and the other open points: [PRINTING.md](PRINTING.md#joints-p37-built-waiting-for-test-prints).
-
-**P15c. Edge rules through kernel-aware edits (S).** A rule for edges (P15 part two, version 72) asks when its count changes after
-an ordinary edit, but an edit that recomputes the features above it in the same step (another exact feature's tool, `script-number`)
-is refused as a whole with the rule's message. **Done when** such an edit goes through and the same question follows, with a test.
 
 **P18. More sketch constraints (L).** Limits measured and refusals named (worker status per cause, the relations that do not
 hold together; [CONSTRAINT-PERFORMANCE.md](CONSTRAINT-PERFORMANCE.md#limits-of-the-shipped-outline-solver--measured-2026-12-15-p18-step-one)).

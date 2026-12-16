@@ -536,7 +536,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   let autoRecomputeRevision:number|undefined,recomputing=false;
   const unsubscribeRecompute=session.subscribeCommands(record=>{
     if(record.command.kind==='select')return;
-    autoRecomputeRevision=record.command.kind==='apply'&&!record.command.context?.kernel?session.state.revision:undefined;
+    autoRecomputeRevision=record.command.kind==='apply'&&(!record.command.context?.kernel||!recomputing&&staleExactFeatures(session.state.document).length>0)?session.state.revision:undefined;
   });
   async function recomputeExact(automatic=false){
     if(recomputing)return;

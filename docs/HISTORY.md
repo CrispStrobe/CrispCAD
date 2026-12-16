@@ -9,6 +9,21 @@ decisions are in [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md); document ve
 
 Newest first.
 
+## 2026-12-16
+
+- **P15c, edge rules through kernel-aware edits**: `edgeGroupChangedOn` (`packages/core/src/edge-group-rule.ts`) lets
+  `editExactFeatureWithKernel`, `runScriptNumberCommand`, `removeExactFeatureWithKernel` and `runSurfaceCommand` (edit) commit
+  their own change and leave downstream edge-group features stale when an edge-group count changes, returning the rule question
+  in command output and triggering the editor's plain-words question (`autoRecomputeRevision` in `packages/editor/src/index.ts`).
+  Also fixed `exactFeatureKey` (`packages/core/src/exact-feature.ts`) to hash `sketchId` for upstream face-sketch exact features
+  so downstream features are marked stale when a face sketch changes. Verified with `tests/edge-group-rule.test.ts` (5/5),
+  `tests/face-sketch.test.ts` (10/10), and `tests/browser/edge-group-rule.spec.ts` on `chromium` and `ipad` (4/4).
+- **P0 non-P37 browser failures and Mac smoke test step 8** (`a0dc2f40`): fixed Shift fine-drag snap radius in
+  `packages/editor/src/viewport.ts` (`snapMove` scales its tolerance by 0.1 when `gizmo.isFine()`), confirmed the P17 delete
+  question in `commands.spec.ts:3`, `drawing-sheet.spec.ts:9` and `apps/macos/Main.swift` smoke step 8, updated
+  `modelling-selection.spec.ts:50` & `:64` for the expanded face action bar, and raised `shape-quality-workspace.spec.ts:9`
+  timeout to 90 s; verified all on `chromium` and `ipad` (plus `reduction-taper.spec.ts:14` and `browser.spec.ts:4`).
+
 ## 2026-12-15 (night): UI cleanup after the owner tested the Mac app
 
 Rules now in [UX-MODELLING-TOOLS.md](UX-MODELLING-TOOLS.md#panels-and-buttons-owner-2026-12-15) (10 to 13).
