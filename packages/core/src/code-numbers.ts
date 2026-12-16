@@ -22,8 +22,8 @@
 import {compileCode,codeShapeCall,codeSourceMap} from './code.js';
 import type {CodeCallAst,CodeDeclaration,CodeProgram,CodeShape,CodeSourceMap,CompiledCode} from './code.js';
 import type {CodeProfile,ProfileAst} from './code-profiles.js';
-import {evaluateExpression,codeParameter} from './parameters.js';
-import type {ParameterUnit,Quantity} from './parameters.js';
+import {applyParametricBindings,evaluateExpression,evaluateParameters,codeParameter} from './parameters.js';
+import type {NamedParameter,ParameterUnit,Quantity} from './parameters.js';
 import type {CadDocument,Vec3} from './document.js';
 import {shortHash} from './hash.js';
 import {splitExactFaceName} from './exact-edge-references.js';
@@ -34,12 +34,13 @@ import type {PrinterProfile} from './printer-fits.js';
 export type ScriptNumberUnit='mm'|'deg'|'scalar';
 /** What a change of a number changes in the program. */
 export interface ScriptNumberTarget {
- /** `fit`: a parameter that names a printer fit, with a printer profile active: the profile's value for the fit changes. */
- readonly kind:'literal'|'parameter'|'constant'|'fit';
+ /** `fit`: a parameter that names a printer fit, with a printer profile active: the profile's value for the fit changes.
+  * `design-parameter`: a script parameter driven by one design parameter in the Parameters panel. */
+ readonly kind:'literal'|'parameter'|'constant'|'fit'|'design-parameter';
  /** The parameter or constant; none for a number written in the call itself. */
  readonly name?:string;
- /** Where: `@<offset>` of the number in the source, the parameter's name when its value is set in the object's parameters, or
-  * `fit:<id>` for a fit's value in the active printer profile. */
+ /** Where: `@<offset>` of the number in the source, the parameter's name when its value is set in the object's parameters,
+  * `fit:<id>` for a fit's value in the active printer profile, or `param:<name>` for a design parameter. */
  readonly site:string;
  /** The number as it is written there now. A change names it and is refused when the program reads otherwise. */
  readonly text:string;
@@ -49,8 +50,8 @@ export interface ScriptNumberTarget {
  readonly value:number;
  /** The argument is `slope × value + offset`. */
  readonly slope:number;readonly offset:number;
- /** A parameter: set in the script's `param` line or in the object's own parameters; a fit: in the printer profile. */
- readonly via?:'source'|'override'|'profile';
+ /** A parameter: set in the script's `param` line or in the object's own parameters; a fit: in the printer profile; a design parameter: in `parametric`. */
+ readonly via?:'source'|'override'|'profile'|'parametric';
  /** A fit (`kind: 'fit'`): which one, and the profile whose value changes ("Bambu Lab A1 PLA"). */
  readonly fit?:{readonly id:string;readonly name:string;readonly profile:string;readonly profileName:string};
 }
@@ -94,24 +95,27 @@ const SHAPE_SLOTS:Record<string,readonly [string,ScriptNumberUnit,string,boolean
  repeat:[['Count','scalar','count',true]],
  axisRotate:[['Angle','deg','angle']],
 };
-const PROFILE_SLOTS:Record<string,readonly [string,ScriptNumberUnit,boolean?][]>={
- circle2d:[['Circle radius','mm'],['Segments','scalar',true]],
- rectangle2d:[['Rectangle width','mm'],['Rectangle height','mm']],
- move2d:[['Outline position X','mm'],['Outline position Y','mm']],
- rotate2d:[['Outline turn','deg']],
- scale2d:[['Outline scale X','scalar',true],['Outline scale Y','scalar',true]],
- offset2d:[['Offset','mm'],['Rounded','scalar',true],['Segments','scalar',true]],
- text2d:[['Text size','mm']],
- spurGear2d:[['Module','mm'],['Teeth','scalar',true],['Pressure angle','deg'],['Backlash','mm']],
- internalSpurGear2d:[['Module','mm'],['Teeth','scalar',true],['Pressure angle','deg'],['Backlash','mm']],
+const PROFILE_SLOTS:Record<string,readonly [string,ScriptNumberUnit,string,boolean?][]>={
+ circle2d:[['Circle radius','mm','profile-radius'],['Segments','scalar','segments',true]],
+ rectangle2d:[['Rectangle width','mm','profile-width'],['Rectangle height','mm','profile-height']],
+ move2d:[['Outline position X','mm','profile-move-x'],['Outline position Y','mm','profile-move-y']],
+ rotate2d:[['Outline turn','deg','profile-turn']],
+ scale2d:[['Outline scale X','scalar','profile-scale',true],['Outline scale Y','scalar','profile-scale',true]],
+ offset2d:[['Offset','mm','profile-offset'],['Rounded','scalar','profile',true],['Segments','scalar','segments',true]],
+ text2d:[['Text size','mm','profile-text-size']],
+ spurGear2d:[['Module','mm','profile-module'],['Teeth','scalar','profile',true],['Pressure angle','deg','profile'],['Backlash','mm','profile']],
+ internalSpurGear2d:[['Module','mm','profile-module'],['Teeth','scalar','profile',true],['Pressure angle','deg','profile'],['Backlash','mm','profile']],
 };
 function profileArguments(profile:ProfileAst,out:Argument[],depth=0){
  if(depth>32)return;
  const slots=PROFILE_SLOTS[profile.name];
- if(slots)profile.scalars.forEach((scalar,i)=>{const slot=slots[i];if(slot)out.push({scalar,label:slot[0],unit:slot[1],role:'profile',...(slot[2]?{whole:true}:{})});});
+ if(slots)profile.scalars.forEach((scalar,i)=>{const slot=slots[i];if(slot)out.push({scalar,label:slot[0],unit:slot[1],role:slot[2],...(slot[3]?{whole:true}:{})});});
+ if(profile.name==='polygon2d'&&profile.points){
+  profile.points.forEach((pt,i)=>{pt.slice(0,2).forEach((scalar,c)=>out.push({scalar,label:t`Point ${i+1} ${AXES[c]}`,unit:'mm',role:`profile-point-${'xy'[c]}:${i}`}));});
+ }
  for(const inner of profile.profiles)profileArguments(inner,out,depth+1);
 }
-/** The arguments of a call that are sizes, places, angles or counts (not conditions, point lists or texts). */
+/** The arguments of a call that are sizes, places, angles, counts or point coordinates (not conditions or texts). */
 function callArguments(call:CodeCallAst):Argument[]{
  const out:Argument[]=[],{name}=call;
  const slots=SHAPE_SLOTS[name];
@@ -121,6 +125,14 @@ function callArguments(call:CodeCallAst):Argument[]{
   if(kind)call.vector.forEach((scalar,i)=>out.push({scalar,label:`${kind[0]} ${AXES[i]}`,unit:kind[1] as ScriptNumberUnit,role:`${kind[2]}-${'xyz'[i]}`,...(kind[2]==='scale'?{whole:true}:{})}));
  }
  if(name==='affine')call.scalars.forEach((scalar,i)=>{if(i%4===3)out.push({scalar,label:`Offset ${AXES[(i-3)/4]}`,unit:'mm',role:`position-${'xyz'[(i-3)/4]}`});});
+ if(call.points){
+  if(name==='extrude')call.points.forEach((pt,i)=>{pt.slice(0,2).forEach((scalar,c)=>out.push({scalar,label:t`Point ${i+1} ${AXES[c]}`,unit:'mm',role:`point-${'xy'[c]}:${i}`}));});
+  else if(name==='revolve')call.points.forEach((pt,i)=>{pt.slice(0,2).forEach((scalar,c)=>out.push({scalar,label:t`Point ${i+1} ${c===0?'R':'Z'}`,unit:'mm',role:`point-${c===0?'r':'z'}:${i}`}));});
+  else if(name==='polyhedron')call.points.forEach((pt,i)=>{pt.slice(0,3).forEach((scalar,c)=>out.push({scalar,label:t`Point ${i+1} ${AXES[c]}`,unit:'mm',role:`point-${'xyz'[c]}:${i}`}));});
+ }
+ if(call.sections&&name==='loft'){
+  call.sections.forEach((sec,s)=>{sec.forEach((pt,i)=>{pt.slice(0,3).forEach((scalar,c)=>out.push({scalar,label:t`Section ${s+1} point ${i+1} ${AXES[c]}`,unit:'mm',role:`section-${'xyz'[c]}:${s}:${i}`}));});});
+ }
  if(call.profile)profileArguments(call.profile,out);
  return out;
 }
@@ -168,6 +180,7 @@ const replaceAt=(text:string,at:number,end:number,by:string)=>text.slice(0,at)+b
 
 // Values -------------------------------------------------------------------------------------------------------------
 interface Context {
+ readonly doc:CadDocument;
  readonly program:CodeProgram;readonly declarations:ReadonlyMap<string,CodeDeclaration>;
  /** Parameters a design parameter drives (`code:<name>` bindings), with the expression. */
  readonly driven:ReadonlyMap<string,string>;
@@ -236,7 +249,11 @@ function mapArgument(context:Context,scalar:Scalar,bindings:ReadonlyMap<string,Q
  const outer=(inner:ScriptNumberTarget):ScriptNumberTarget=>({...inner,slope:slope*inner.slope,offset:now-slope*inner.slope*inner.value});
  if(declaration.kind==='param'){
   const driven=context.driven.get(name);
-  if(driven!==undefined)return {refused:t`The parameter ${quoted([name])} is driven by the design parameter expression ${driven}; change it in the Parameters panel.`};
+  if(driven!==undefined){
+   const dpTarget=mapDesignParameter(context,driven,declaration.unit,current);
+   if(dpTarget)return {target:outer(dpTarget)};
+   return {refused:t`The parameter ${quoted([name])} is driven by the design parameter expression ${driven}; change it in the Parameters panel.`};
+  }
   const fit=fitOf(context,name);
   if(fit&&context.profile){
    // The value comes from the printer profile: the fit changes there, for every part that names it.
@@ -257,6 +274,21 @@ function mapArgument(context:Context,scalar:Scalar,bindings:ReadonlyMap<string,Q
  const inner=mapArgument(context,declaration.value,bindings,depth+1);
  if('refused' in inner)return {refused:t`It is worked out from the constant ${quoted([name])}: ${inner.refused}`};
  return {target:outer(inner.target.kind==='literal'?{...inner.target,kind:'constant',name}:inner.target)};
+}
+/** Map a binding expression driven by one plain-literal design parameter to a `design-parameter` target, or undefined. */
+function mapDesignParameter(context:Context,expression:string,unit:ParameterUnit|undefined,current:number):ScriptNumberTarget|undefined{
+ const parametric=context.doc.parametric;if(!parametric)return undefined;
+ const names=[...references(expression)];if(names.length!==1)return undefined;
+ const [dpName]=names,dp:NamedParameter|undefined=Object.hasOwn(parametric.parameters,dpName)?parametric.parameters[dpName]:undefined;
+ if(!dp)return undefined;
+ const own=plainLiteral(dp.expression);if(!own)return undefined;
+ let values:Record<string,Quantity>;try{values=evaluateParameters(parametric);}catch{return undefined;}
+ const base=values[dpName];if(!base)return undefined;
+ const dpValue=Number(own.text)*own.factor;
+ const g=(x:number)=>coerce(evaluateExpression(expression,k=>k===dpName?{...base,value:x}:values[k]),unit).value;
+ const bSlope=slopeOf(g,dpValue);
+ if(bSlope===undefined||Math.abs(bSlope)<1e-12)return undefined;
+ return {kind:'design-parameter',name:dpName,via:'parametric',site:`param:${dpName}`,text:own.text,factor:own.factor,value:dpValue,slope:bSlope,offset:current-bSlope*dpValue};
 }
 /** The printer fit parameter `name` names, if any. */
 const fitOf=(context:Context,name:string)=>{const named=context.fits[name];return named===undefined?undefined:findFit(named);};
@@ -353,7 +385,7 @@ function contextOf(doc:CadDocument,node:string,program:CodeProgram,map:CodeSourc
  const driven=new Map<string,string>();
  for(const binding of doc.parametric?.bindings??[]){const name=binding.nodeId===node?codeParameter(binding.property):undefined;if(name!==undefined)driven.set(name,binding.expression);}
  const profile=activeProfile(doc);
- return {program,declarations:new Map(map.declarations.map(d=>[d.name,d])),driven,fits:compiled.fits,...(profile?{profile}:{})};
+ return {doc,program,declarations:new Map(map.declarations.map(d=>[d.name,d])),driven,fits:compiled.fits,...(profile?{profile}:{})};
 }
 function numbersOf(context:Context,map:CodeSourceMap,call:CodeCallAst,bindings:ReadonlyMap<string,Quantity>,own:boolean,hole:boolean):ScriptNumber[]{
  const source=context.program.source,line=sourcePosition(source,call.at).line,end=map.end(call);
@@ -406,6 +438,8 @@ export interface ScriptNumberChange {
  /** A fit's value in the active printer profile changes instead of the script: set it there (by hand, with the date).
   * `program` is this object as it then builds (its fit parameters set to the new value), for previews. */
  readonly fit?:{readonly id:string;readonly name:string;readonly profile:string;readonly profileName:string;readonly value:number;readonly before:number};
+ /** A design parameter changes in `doc.parametric`: `program` is this object after bindings are applied, for previews. */
+ readonly designParameter?:{readonly name:string;readonly expression:string;readonly before:string};
 }
 const DECIMAL=/^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 /** Change one number of the program of code node `node` (PLAN.md P13). Throws, changing nothing, when the program reads
@@ -428,6 +462,22 @@ export function editScriptNumber(doc:CadDocument,node:string,edit:ScriptNumberEd
  function finish(next:CodeProgram,description:string,parameter:string|undefined,line:number):ScriptNumberChange{
   try{compileCode(next);}catch(error){throw new Error(t`The script does not work with ${written}: ${error instanceof Error?error.message:String(error)} Nothing was changed.`);}
   return {program:next,description,line,...(parameter?{parameter}:{})};
+ }
+ if(edit.site.startsWith('param:')){
+  const dpName=edit.site.slice(6),parametric=doc.parametric,dp=parametric&&Object.hasOwn(parametric.parameters,dpName)?parametric.parameters[dpName]:undefined;
+  if(!parametric||!dp)throw new Error(t`The design has no parameter ${quoted([dpName])}.`);
+  const own=plainLiteral(dp.expression);
+  if(!own)throw new Error(t`The value of the design parameter ${quoted([dpName])} is the formula ${dp.expression}; change it in the Parameters panel.`);
+  if(own.text!==expected)throw stale(own.text);
+  const nextExpr=replaceAt(dp.expression,own.at,own.end,written);
+  const trialDoc=structuredClone(doc);
+  trialDoc.parametric!.parameters[dpName]={...dp,expression:nextExpr};
+  applyParametricBindings(trialDoc);
+  const nextProgram=(trialDoc.nodes[node] as Extract<CadDocument['nodes'][string],{kind:'code'}>).program;
+  const bound=parametric.bindings.find(b=>b.nodeId===node&&codeParameter(b.property)!==undefined&&references(b.expression).has(dpName));
+  const paramName=bound?codeParameter(bound.property):undefined,decl=paramName?param(paramName):undefined;
+  const change=finish(nextProgram,t`design parameter ${quoted([dpName])}: ${dp.expression.trim()} → ${nextExpr.trim()}`,dpName,decl?sourcePosition(source,decl.at).line:1);
+  return {...change,designParameter:{name:dpName,expression:nextExpr,before:dp.expression.trim()}};
  }
  if(edit.site.startsWith('fit:')){
   const fit=findFit(edit.site.slice(4)),names=fit?Object.keys(context.fits).filter(name=>findFit(context.fits[name])?.id===fit.id):[];
@@ -515,14 +565,93 @@ export function scriptNumberReach(doc:CadDocument,node:string,target:ScriptNumbe
  catch{try{return changedInstances(before.shape,trialProgram(doc,node,target,target.value-step).compiled.shape).length;}catch{return 0;}}
 }
 
+/** 2D bounding box `[minX, minY, maxX, maxY]` of a compiled profile, or undefined when empty. */
+function profileBounds(profile:CodeProfile,depth=0):[number,number,number,number]|undefined{
+ if(depth>32)return undefined;
+ const boxOf=(pts:readonly (readonly [number,number])[]):[number,number,number,number]|undefined=>{
+  if(!pts.length)return undefined;
+  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+  for(const [x,y] of pts){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
+  return [x0,y0,x1,y1];
+ };
+ switch(profile.kind){
+  case 'empty':return undefined;
+  case 'circle':return [-profile.radius,-profile.radius,profile.radius,profile.radius];
+  case 'rectangle':return profile.center?[-profile.size[0]/2,-profile.size[1]/2,profile.size[0]/2,profile.size[1]/2]:[0,0,profile.size[0],profile.size[1]];
+  case 'polygon':return boxOf(profile.contours.flat());
+  case 'text':return [0,0,Math.max(profile.size,profile.text.length*profile.size*.6),profile.size];
+  case 'resize':return [0,0,profile.size[0],profile.size[1]];
+  case 'move':{const b=profileBounds(profile.profile,depth+1);return b?[b[0]+profile.vector[0],b[1]+profile.vector[1],b[2]+profile.vector[0],b[3]+profile.vector[1]]:undefined;}
+  case 'scale':{const b=profileBounds(profile.profile,depth+1);if(!b)return undefined;const xs=[b[0]*profile.vector[0],b[2]*profile.vector[0]],ys=[b[1]*profile.vector[1],b[3]*profile.vector[1]];return [Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];}
+  case 'rotate':{const b=profileBounds(profile.profile,depth+1);if(!b)return undefined;const a=profile.angle*Math.PI/180,c=Math.cos(a),s=Math.sin(a);return boxOf([[b[0],b[1]],[b[2],b[1]],[b[2],b[3]],[b[0],b[3]]].map(([x,y])=>[x*c-y*s,x*s+y*c] as const));}
+  case 'offset':{const b=profileBounds(profile.profile,depth+1);return b?[b[0]-profile.distance,b[1]-profile.distance,b[2]+profile.distance,b[3]+profile.distance]:undefined;}
+  case 'affine':{const b=profileBounds(profile.profile,depth+1);if(!b)return undefined;const m=profile.matrix;return boxOf([[b[0],b[1]],[b[2],b[1]],[b[2],b[3]],[b[0],b[3]]].map(([x,y])=>[m[0]*x+m[1]*y+m[2],m[3]*x+m[4]*y+m[5]] as const));}
+  case 'subtract':case 'intersect':return profile.profiles[0]?profileBounds(profile.profiles[0],depth+1):undefined;
+  case 'union':case 'hull':case 'minkowski':{const bs=profile.profiles.map(p=>profileBounds(p,depth+1)).filter((b):b is [number,number,number,number]=>!!b);return bs.length?[Math.min(...bs.map(b=>b[0])),Math.min(...bs.map(b=>b[1])),Math.max(...bs.map(b=>b[2])),Math.max(...bs.map(b=>b[3]))]:undefined;}
+ }
+}
+/** The `index`-th vertex of the first `polygon` inside `profile`, transformed through enclosing 2D transforms. */
+function profilePolygonPoint(profile:CodeProfile,index:number,depth=0):[number,number]|undefined{
+ if(depth>32)return undefined;
+ switch(profile.kind){
+  case 'polygon':{const pt=profile.contours[0]?.[index];return pt?[pt[0],pt[1]]:undefined;}
+  case 'move':{const p=profilePolygonPoint(profile.profile,index,depth+1);return p?[p[0]+profile.vector[0],p[1]+profile.vector[1]]:undefined;}
+  case 'scale':{const p=profilePolygonPoint(profile.profile,index,depth+1);return p?[p[0]*profile.vector[0],p[1]*profile.vector[1]]:undefined;}
+  case 'rotate':{const p=profilePolygonPoint(profile.profile,index,depth+1);if(!p)return undefined;const a=profile.angle*Math.PI/180,c=Math.cos(a),s=Math.sin(a);return [p[0]*c-p[1]*s,p[0]*s+p[1]*c];}
+  case 'affine':{const p=profilePolygonPoint(profile.profile,index,depth+1);if(!p)return undefined;const m=profile.matrix;return [m[0]*p[0]+m[1]*p[1]+m[2],m[3]*p[0]+m[4]*p[1]+m[5]];}
+  case 'offset':case 'resize':return profilePolygonPoint(profile.profile,index,depth+1);
+  case 'union':case 'subtract':case 'intersect':case 'hull':case 'minkowski':{for(const child of profile.profiles){const p=profilePolygonPoint(child,index,depth+1);if(p)return p;}return undefined;}
+  default:return undefined;
+ }
+}
 /** Points of the shape that made the face which may move with number `number`: on the sides that number sizes, the one
- * nearer the tap first; else the tapped point. */
-function referencePoints(leaf:CodeShape,number:ScriptNumber,point:Vec3,normal:Vec3):Vec3[]{
+ * nearer the tap first; else the tapped point. For a bore, offers visible rim points around both ends too. */
+function referencePoints(leaf:CodeShape,number:ScriptNumber,point:Vec3,normal:Vec3,hole=false):Vec3[]{
  const sign=(v:number,fallback:number)=>Math.abs(v)>.3?Math.sign(v):fallback>=0?1:-1;
  if(!number.own)return [point];
  const role=number.role,both=(p:Vec3,i:number,half:number):Vec3[]=>{const s=sign(normal[i],point[i]);return [s,-s].map(k=>{const q=[...p] as Vec3;q[i]=k*half;return q;});};
  if(leaf.kind==='box'&&role.startsWith('size-')){const i='xyz'.indexOf(role.slice(5));return both(point,i,leaf.size[i]/2);}
  if((leaf.kind==='cylinder'||leaf.kind==='frustum')&&role==='height')return both(point,2,leaf.height/2);
+ if((leaf.kind==='cylinder'||leaf.kind==='frustum')&&role.startsWith('radius')&&hole){
+  const angle=Math.hypot(point[0],point[1])>1e-9?Math.atan2(point[1],point[0]):0;
+  const clampedZ=Math.max(-leaf.height/2,Math.min(leaf.height/2,point[2]));
+  const nearEnd=point[2]>=0?leaf.height/2:-leaf.height/2,farEnd=-nearEnd;
+  const zs=leaf.kind==='frustum'?(role==='radius-bottom'?[-leaf.height/2]:role==='radius-top'?[leaf.height/2]:[nearEnd,farEnd,clampedZ]):[nearEnd,farEnd,clampedZ];
+  const rAt=(z:number)=>leaf.kind==='cylinder'?leaf.radius:leaf.bottom+(leaf.top-leaf.bottom)*(z/leaf.height+.5);
+  const out:Vec3[]=[];
+  for(const z of zs){const r=rAt(z);for(const da of [0,Math.PI,Math.PI/2,-Math.PI/2])out.push([r*Math.cos(angle+da),r*Math.sin(angle+da),z]);}
+  return out;
+ }
+ // Point lists: extrude, revolve, polyhedron, loft, polygon2d.
+ if(leaf.kind==='extrude'&&/^point-[xy]:\d+$/.test(role)){
+  const idx=Number(role.split(':')[1]),pt=leaf.points[idx];
+  if(pt)return [[pt[0],pt[1],leaf.height],[pt[0],pt[1],Math.max(0,Math.min(leaf.height,point[2]))]];
+ }
+ if(leaf.kind==='revolve'&&/^point-[rz]:\d+$/.test(role)){
+  const idx=Number(role.split(':')[1]),pt=profilePolygonPoint(leaf.profile,idx),angle=Math.hypot(point[0],point[1])>1e-9?Math.atan2(point[1],point[0]):0;
+  if(pt)return [[pt[0]*Math.cos(angle),pt[0]*Math.sin(angle),pt[1]]];
+ }
+ if(leaf.kind==='polyhedron'&&/^point-[xyz]:\d+$/.test(role)){
+  const idx=Number(role.split(':')[1]),pt=leaf.points[idx];
+  if(pt)return [[pt[0],pt[1],pt[2]]];
+ }
+ if(leaf.kind==='polyhedron'&&/^section-[xyz]:\d+:\d+$/.test(role)){
+  const [,s,i]=role.split(':'),secs=leaf.closest??leaf.smooth??leaf.ruled,pt=secs?.[Number(s)]?.[Number(i)];
+  if(pt)return [[pt[0],pt[1],pt[2]]];
+  if(leaf.points.length)return leaf.points.slice(0,16);
+ }
+ if(leaf.kind==='profile-extrude'&&/^profile-point-[xy]:\d+$/.test(role)){
+  const idx=Number(role.split(':')[1]),pt=profilePolygonPoint(leaf.profile,idx);
+  if(pt)return [[pt[0],pt[1],leaf.height],[pt[0],pt[1],Math.max(0,Math.min(leaf.height,point[2]))]];
+ }
+ // Profile numbers: offer cardinal sides of the 2D profile bounds as well as the tapped point.
+ if((leaf.kind==='profile-extrude'||leaf.kind==='revolve')&&role.startsWith('profile')){
+  const b=profileBounds(leaf.profile),z=leaf.kind==='profile-extrude'?Math.max(0,Math.min(leaf.height,point[2])):point[2];
+  if(b){
+   const cx=(b[0]+b[2])/2,cy=(b[1]+b[3])/2;
+   return [[point[0],point[1],z],[b[2],cy,z],[b[0],cy,z],[cx,b[3],z],[cx,b[1],z]];
+  }
+ }
  return [referencePoint(leaf,number,point)];
 }
 function referencePoint(leaf:CodeShape,number:ScriptNumber,point:Vec3):Vec3{
@@ -538,7 +667,7 @@ function referencePoint(leaf:CodeShape,number:ScriptNumber,point:Vec3):Vec3{
  return point;
 }
 /** Where a point of a shape goes when the shape takes another size: scaled with it. */
-function scaledPoint(before:CodeShape,after:CodeShape,p:Vec3):Vec3{
+function scaledPoint(before:CodeShape,after:CodeShape,p:Vec3,role='',delta=0):Vec3{
  const ratio=(a:number,b:number)=>Math.abs(a)>1e-12?b/a:1;
  if(before.kind==='box'&&after.kind==='box')return p.map((v,i)=>v*ratio(before.size[i],after.size[i])) as Vec3;
  if(before.kind==='sphere'&&after.kind==='sphere')return p.map(v=>v*ratio(before.radius,after.radius)) as Vec3;
@@ -547,32 +676,92 @@ function scaledPoint(before:CodeShape,after:CodeShape,p:Vec3):Vec3{
   const at=(s:{bottom:number;top:number;height:number},z:number)=>s.bottom+(s.top-s.bottom)*(z/s.height+.5),z=p[2]*ratio(before.height,after.height),r=ratio(at(before,p[2]),at(after,z));
   return [p[0]*r,p[1]*r,z];
  }
- if((before.kind==='extrude'||before.kind==='profile-extrude')&&after.kind===before.kind)return [p[0],p[1],p[2]*ratio(before.height,after.height)];
+ if(before.kind==='extrude'&&after.kind==='extrude'){
+  if(/^point-[xy]:\d+$/.test(role)){const idx=Number(role.split(':')[1]),pt=after.points[idx];if(pt)return [pt[0],pt[1],p[2]*ratio(before.height,after.height)];}
+  return [p[0],p[1],p[2]*ratio(before.height,after.height)];
+ }
+ if(before.kind==='revolve'&&after.kind==='revolve'&&/^point-[rz]:\d+$/.test(role)){
+  const idx=Number(role.split(':')[1]),pt=profilePolygonPoint(after.profile,idx),angle=Math.hypot(p[0],p[1])>1e-9?Math.atan2(p[1],p[0]):0;
+  if(pt)return [pt[0]*Math.cos(angle),pt[0]*Math.sin(angle),pt[1]];
+ }
+ if(before.kind==='polyhedron'&&after.kind==='polyhedron'&&/^point-[xyz]:\d+$/.test(role)){
+  const idx=Number(role.split(':')[1]),pt=after.points[idx];if(pt)return [pt[0],pt[1],pt[2]];
+ }
+ if(before.kind==='polyhedron'&&after.kind==='polyhedron'&&/^section-[xyz]:\d+:\d+$/.test(role)){
+  const [,s,i]=role.split(':'),secs=after.closest??after.smooth??after.ruled,pt=secs?.[Number(s)]?.[Number(i)];
+  if(pt)return [pt[0],pt[1],pt[2]];
+  const match=before.points.findIndex(q=>q[0]===p[0]&&q[1]===p[1]&&q[2]===p[2]);
+  if(match>=0&&after.points[match])return after.points[match];
+ }
+ if(before.kind==='profile-extrude'&&after.kind==='profile-extrude'){
+  const z=p[2]*ratio(before.height,after.height);
+  if(/^profile-point-[xy]:\d+$/.test(role)){const idx=Number(role.split(':')[1]),pt=profilePolygonPoint(after.profile,idx);if(pt)return [pt[0],pt[1],z];}
+  if(role.startsWith('profile')){
+   const b0=profileBounds(before.profile),b1=profileBounds(after.profile);
+   if(b0&&b1){
+    if(role==='profile-turn'){const cx=(b0[0]+b0[2])/2,cy=(b0[1]+b0[3])/2,a=delta*Math.PI/180,c=Math.cos(a),s=Math.sin(a),dx=p[0]-cx,dy=p[1]-cy;return [cx+dx*c-dy*s,cy+dx*s+dy*c,z];}
+    const map1=(v:number,a0:number,a1:number,c0:number,c1:number)=>Math.abs(a1-a0)>1e-9?c0+(v-a0)/(a1-a0)*(c1-c0):(c0+c1)/2+(v-(a0+a1)/2);
+    return [map1(p[0],b0[0],b0[2],b1[0],b1[2]),map1(p[1],b0[1],b0[3],b1[1],b1[3]),z];
+   }
+  }
+  return [p[0],p[1],z];
+ }
+ if(before.kind==='revolve'&&after.kind==='revolve'&&role.startsWith('profile')){
+  const b0=profileBounds(before.profile),b1=profileBounds(after.profile);
+  if(b0&&b1){
+   const map1=(v:number,a0:number,a1:number,c0:number,c1:number)=>Math.abs(a1-a0)>1e-9?c0+(v-a0)/(a1-a0)*(c1-c0):(c0+c1)/2+(v-(a0+a1)/2);
+   return [map1(p[0],b0[0],b0[2],b1[0],b1[2]),map1(p[1],b0[1],b0[3],b1[1],b1[3]),p[2]];
+  }
+ }
  return p;
+}
+export interface ScriptNumberMotion {readonly at:Vec3;readonly direction:Vec3;readonly perMm:number}
+/**
+ * Candidate arrows for changing `number` on `face`: where each arrow stands (`at`, in the object's frame), the direction
+ * the number grows to, and how much the number grows per millimetre. Returns multiple candidates for hidden bores so the
+ * view can pick a visible rim point, and falls back to copy 1 for repeat spacing on copy 0.
+ */
+export function scriptNumberMotions(doc:CadDocument,face:ScriptFace,number:ScriptNumber,point:Vec3,normal:Vec3):ScriptNumberMotion[]{
+ const target=number.target;if(!target||!face.placement)return [];
+ const inverse=invert(face.placement);if(!inverse)return [];
+ const leaf=face.path[face.path.length-1],local=applyPlacement(inverse,point),n=applyPlacement([inverse[0],inverse[1],inverse[2],0,inverse[4],inverse[5],inverse[6],0,inverse[8],inverse[9],inverse[10],0],normal);
+ const hole=isHole(face.path,face.operands),step=Math.max(Math.abs(target.value)*.02,.05*target.factor);
+ for(const delta of [step,-step]){
+  let moved:ScriptFace;
+  try{const {program}=trialProgram(doc,face.node,target,target.value+delta);moved=withProgram(face,program);}catch{continue;}
+  if(!moved.placement)return [];
+  const sign=delta>0?1:-1,out:ScriptNumberMotion[]=[];
+  for(const p of referencePoints(leaf,number,local,n,hole)){
+   const at=applyPlacement(face.placement,p),after=applyPlacement(moved.placement,scaledPoint(leaf,moved.path[moved.path.length-1],p,number.role,delta)),d=after.map((v,i)=>v-at[i]),length=Math.hypot(...d);
+   if(length<1e-9*(1+Math.abs(delta)))continue;
+   out.push({at,direction:d.map(v=>sign*v/length) as Vec3,perMm:Math.abs(delta)/length});
+  }
+  if(out.length)return out;
+  // Repeat spacing on copy 0: copy 0 stays put when spacing changes, so place the spacing arrow on copy 1 instead.
+  if(number.role.startsWith('spacing-')){
+   const repeats=face.path.slice(0,-1).filter(s=>s.kind==='repeat');
+   const rPos=repeats.findIndex(s=>face.map.shape(s)?.call.at===number.call.at);
+   const copyIndex=rPos>=0?repeats.length-1-rPos:-1;
+   if(copyIndex>=0&&(face.copies[copyIndex]??0)===0){
+    const nextCopies=Array.from({length:repeats.length},(_,i)=>i===copyIndex?1:face.copies[i]??0);
+    const p0=placementAlong(face.path,nextCopies),p1=placementAlong(moved.path,nextCopies);
+    if(p0&&p1){
+     const at=applyPlacement(p0,local),after=applyPlacement(p1,local),d=after.map((v,i)=>v-at[i]),length=Math.hypot(...d);
+     if(length>=1e-9*(1+Math.abs(delta)))return [{at,direction:d.map(v=>sign*v/length) as Vec3,perMm:Math.abs(delta)/length}];
+    }
+   }
+  }
+  return [];
+ }
+ return [];
 }
 /**
  * Which way and how fast the face moves when `number` changes: `point` and `normal` lie on the face in the object's own
  * frame. Returns where the arrow stands (`at`, in the object's frame), the direction the number grows to, and how much the
  * number grows per millimetre; undefined when the face does not move with it.
  */
-export function scriptNumberMotion(doc:CadDocument,face:ScriptFace,number:ScriptNumber,point:Vec3,normal:Vec3):{at:Vec3;direction:Vec3;perMm:number}|undefined{
- const target=number.target;if(!target||!face.placement)return undefined;
- const inverse=invert(face.placement);if(!inverse)return undefined;
- const leaf=face.path[face.path.length-1],local=applyPlacement(inverse,point),n=applyPlacement([inverse[0],inverse[1],inverse[2],0,inverse[4],inverse[5],inverse[6],0,inverse[8],inverse[9],inverse[10],0],normal);
- const step=Math.max(Math.abs(target.value)*.02,.05*target.factor);
- for(const delta of [step,-step]){
-  let moved:ScriptFace;
-  try{const {program}=trialProgram(doc,face.node,target,target.value+delta);moved=withProgram(face,program);}catch{continue;}
-  if(!moved.placement)return undefined;
-  for(const p of referencePoints(leaf,number,local,n)){
-   const at=applyPlacement(face.placement,p),after=applyPlacement(moved.placement,scaledPoint(leaf,moved.path[moved.path.length-1],p)),d=after.map((v,i)=>v-at[i]),length=Math.hypot(...d);
-   if(length<1e-9*(1+Math.abs(delta)))continue;
-   const sign=delta>0?1:-1;
-   return {at,direction:d.map(v=>sign*v/length) as Vec3,perMm:Math.abs(delta)/length};
-  }
-  return undefined;
- }
- return undefined;
+export function scriptNumberMotion(doc:CadDocument,face:ScriptFace,number:ScriptNumber,point:Vec3,normal:Vec3):ScriptNumberMotion|undefined{
+ return scriptNumberMotions(doc,face,number,point,normal)[0];
 }
 /** The same face in another version of the program (the same place in the tree, the same copies). */
 function withProgram(face:ScriptFace,program:CodeProgram):ScriptFace{

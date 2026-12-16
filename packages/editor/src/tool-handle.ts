@@ -56,6 +56,20 @@ export const ARROW_PX=54;
 const GAP_PX=8,TARGET_PX=44;
 const MAX_DEGREES_PER_PX=.4;
 
+/** Rounding step for pulling or nudging a tool handle: finer steps for small values (< 2 mm drag, < 1 mm nudge). */
+export function handleStep(scale:number,value:number,fine:boolean,nudge=false):number{
+ if(nudge){
+  const small=Math.abs(value)>0&&Math.abs(value)<1;
+  if(fine)return small?.001:.01;
+  return roundStep(Math.abs(value)*.1,small?.01:.1);
+ }
+ const small=Math.abs(value)>0&&Math.abs(value)<2;
+ const floor=fine?(small?.001:.01):(small?.01:.1);
+ const raw=5*scale*(fine?.1:1);
+ const capped=small?Math.min(raw,Math.max(floor,Math.abs(value)*(fine?.05:.2))):raw;
+ return roundStep(capped,floor);
+}
+
 export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
  const {view}=options,ns='http://www.w3.org/2000/svg';
  const layer=document.createElement('div');layer.className='tool-handle-layer';
@@ -135,8 +149,8 @@ export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
  knob.onpointermove=event=>{
   if(held?.id!==event.pointerId)return;event.preventDefault();
   const along=((event.clientX-held.x)*held.axis[0]+(event.clientY-held.y)*held.axis[1])*held.scale,[travel]=held.precision.sample([along,0,0],fine(event));
-  // Steps of at least 5 px, so a finger can hold a round value.
-  const step=roundStep(5*held.scale*(fine(event)?.1:1),fine(event)?.01:.1),raw=held.from+travel;
+  // Steps of at least 5 px, so a finger can hold a round value, and finer for small values (P13b).
+  const step=handleStep(held.scale,held.from,fine(event)),raw=held.from+travel;
   let value:number;
   if(held.snapTargets&&current){
    const hit=snapAlongAxis(raw,current.at,current.direction,held.snapTargets,{tolerance:(fine(event)?1:10)*held.scale,step,min:options.min,max:options.max,off:event.altKey||view.snapping===false});
@@ -157,7 +171,7 @@ export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
  knob.onpointercancel=()=>end(false);knob.onlostpointercapture=()=>end(false);
  /** One round step up or down, as the arrow keys do. */
  function nudge(direction:number,small=false){
-  const value=options.value(),step=small?.01:roundStep(Math.abs(value)*.1,.1);
+  const value=options.value(),step=handleStep(0,value,small,true);
   options.drag(snap(Math.abs(value/step-Math.round(value/step))<1e-6?value+direction*step:direction>0?Math.ceil(value/step)*step:Math.floor(value/step)*step,step),true);update();
  }
  knob.onkeydown=event=>{

@@ -3,8 +3,9 @@
 // number changed with the text it expects, parameters, loops, comments, face names and features built on the body.
 import {beforeAll,describe,expect,it} from 'vitest';
 import {readFileSync} from 'node:fs';
-import {codeSourceMap,compileCode,createCadSession,createCommandRunner,editScriptNumber,scriptFace,scriptNumberMotion,scriptNumberReach,scriptNumbersOfBody,scriptNumbersOfFace,sourcePosition,staleExactFeatures} from '@brickwright/cad-core';
+import {codeSourceMap,compileCode,createCadSession,createCommandRunner,editScriptNumber,scriptFace,scriptNumberMotion,scriptNumberMotions,scriptNumberReach,scriptNumbersOfBody,scriptNumbersOfFace,sourcePosition,staleExactFeatures} from '@brickwright/cad-core';
 import type {CadSession,CodeProgram,ExactCommandHost,MateFaceGeometry,ScriptNumber} from '@brickwright/cad-core';
+import {handleStep} from '../packages/editor/src/tool-handle.js';
 import {createExactBackend,exactKernelIdentity,runExactRequest,EXACT_LIMITS_DESKTOP} from '@brickwright/cad-exact';
 import type {ExactBackend} from '@brickwright/cad-exact';
 
@@ -117,12 +118,26 @@ describe('one number changed',()=>{
   const formula=plate(PLATE,{h:'10 mm * 2'}),doc=formula.session.state.document;
   expect(scriptNumbersOfBody(doc,formula.id).find(n=>n.label==='Height')!.refused).toMatch(/formula 10 mm \* 2/);
  });
- it('refuses a parameter that a design parameter drives',()=>{
+ it('changes a design parameter that drives a script parameter, and refuses multi-parameter expressions',async()=>{
   const {session,id,runner}=plate();
   runner.run('param wall 21 mm');runner.run(`param drive "Plate" code:h wall`);
   const numbers=scriptNumbersOfBody(session.state.document,id);
-  expect(numbers.find(n=>n.label==='Height')!.refused).toMatch(/driven by the design parameter/);
+  const height=numbers.find(n=>n.label==='Height')!;
+  expect(height.target).toMatchObject({kind:'design-parameter',name:'wall',site:'param:wall',text:'21',value:21,via:'parametric'});
+  // Directly targeting the script parameter behind the design parameter's back is still refused.
   expect(()=>runner.run('script-number set "Plate" h 20 22')).toThrow(/driven/);
+  // Changing via param:wall updates the design parameter in one Undo step.
+  const rev=session.state.revision;
+  const done=await runner.runAsync('script-number set "Plate" param:wall 21 24');
+  expect(done.output).toMatch(/design parameter “wall”: 21 → 24/);
+  expect(session.state.revision).toBe(rev+1);
+  expect(session.state.document.parametric!.parameters.wall.expression).toBe('24');
+  expect(code(session,id).parameters.h).toBe('24 mm');
+  session.undo();
+  expect(session.state.document.parametric!.parameters.wall.expression).toBe('21');
+  // A binding referencing several design parameters is still refused by name.
+  runner.run('param extra 2 mm');runner.run(`param drive "Plate" code:h "wall + extra"`);
+  expect(scriptNumbersOfBody(session.state.document,id).find(n=>n.label==='Height')!.refused).toMatch(/driven by the design parameter/);
  });
  it('is one Undo step, and keeps a rounding on a picked edge attached',async()=>{
   const {session,id,runner}=plate();
@@ -258,5 +273,52 @@ return union(plate, studs);
   expect(staleExactFeatures(session.state.document)).toEqual([]);
   const after=session.state.document.nodes[feature] as {display:{positions:number[]}};
   expect(Math.max(...after.display.positions.filter((_,i)=>i%3===0))).toBeCloseTo(10,6);
+ },180_000);
+ it('P13b: arrows for point lists, profile numbers, repeat spacing on copy 0, hidden bores and small steps',async()=>{
+  // 1. Point list (extrude polygon): each vertex coordinate gets an arrow at that vertex.
+  const poly=plate(`return extrude(10, [[0, 0], [20, 0], [20, 15], [0, 15]]);\n`);
+  const polyFaces=await faces(poly.session,poly.id);
+  const polyFace=scriptFace(poly.session.state.document,polyFaces[0].name!);
+  const polyNums=scriptNumbersOfFace(poly.session.state.document,polyFaces[0].name!,polyFace);
+  const p2x=polyNums.find(n=>n.role==='point-x:1')!;
+  expect(p2x.label).toBe('Point 2 X');
+  const p2m=scriptNumberMotion(poly.session.state.document,polyFace,p2x,polyFaces[0].point,polyFaces[0].normal)!;
+  expect(p2m.at[0]).toBeCloseTo(20,6);expect(p2m.direction[0]).toBeCloseTo(1,6);expect(p2m.perMm).toBeCloseTo(1,6);
+
+  // 2. Profile numbers (extrudeProfile with rectangle2d & polygon2d): width gets an arrow along X.
+  const prof=plate(`return extrudeProfile(10, rectangle2d(24, 14, true));\n`);
+  const profFaces=await faces(prof.session,prof.id);
+  const profFace=scriptFace(prof.session.state.document,profFaces[0].name!);
+  const profNums=scriptNumbersOfFace(prof.session.state.document,profFaces[0].name!,profFace);
+  const rw=profNums.find(n=>n.role==='profile-width')!;
+  const rwm=scriptNumberMotion(prof.session.state.document,profFace,rw,profFaces[0].point,profFaces[0].normal)!;
+  expect(Math.abs(rwm.direction[0])).toBeCloseTo(1,6);
+
+  // 3. Repeat spacing on copy 0: places the spacing arrow on copy 1 along +X.
+  const rep=plate(`return repeat(3, [15, 0, 0], box(6, 6, 6));\n`);
+  const repFaces=await faces(rep.session,rep.id);
+  const copy0=repFaces.find(f=>f.name!.includes('~0'))!;
+  const repFace=scriptFace(rep.session.state.document,copy0.name!);
+  const spx=scriptNumbersOfFace(rep.session.state.document,copy0.name!,repFace).find(n=>n.role==='spacing-x')!;
+  const spm=scriptNumberMotion(rep.session.state.document,repFace,spx,copy0.point,copy0.normal)!;
+  expect(spm.direction[0]).toBeCloseTo(1,6);expect(spm.perMm).toBeCloseTo(1,6);
+  expect(spm.at[0]).toBeCloseTo(copy0.point[0]+15,4);
+
+  // 4. Hidden bore: scriptNumberMotions offers multiple rim points around both ends of the bore.
+  const bore=plate();
+  const boreFaces=await faces(bore.session,bore.id);
+  const cylFace=boreFaces.find(f=>f.surface==='cylinder')!;
+  const bf=scriptFace(bore.session.state.document,cylFace.name!);
+  const br=scriptNumbersOfFace(bore.session.state.document,cylFace.name!,bf).find(n=>n.role==='radius')!;
+  const motions=scriptNumberMotions(bore.session.state.document,bf,br,cylFace.point,cylFace.normal);
+  expect(motions.length).toBeGreaterThanOrEqual(8);
+  expect(new Set(motions.map(m=>Math.round(m.at[2]))).size).toBeGreaterThanOrEqual(2);
+
+  // 5. Finer steps for small values: < 2 mm drag / < 1 mm nudge step in 0.01–0.05 mm instead of 0.1 mm.
+  expect(handleStep(.2,.2,false,false)).toBeLessThanOrEqual(.05);
+  expect(handleStep(.2,.2,true,false)).toBeLessThanOrEqual(.01);
+  expect(handleStep(0,.2,false,true)).toBe(.02);
+  expect(handleStep(0,.2,true,true)).toBe(.001);
+  expect(handleStep(0,20,false,true)).toBe(2);
  },180_000);
 });

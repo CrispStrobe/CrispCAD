@@ -395,12 +395,13 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       if(above.length){if(d.version<PRINTER_FITS_DOCUMENT_VERSION)upgradeModelFeatures(d,PRINTER_FITS_DOCUMENT_VERSION);applyPrinterFits(d,scriptFits);for(const {id,display} of above)attachExactDisplay(d,id,display);}
     });
   }
-  function editParameters(design:ParametricDesign,profiles:ReadonlyMap<string,SketchProfile>=new Map()){
+  function editParameters(design:ParametricDesign,profiles:ReadonlyMap<string,SketchProfile>=new Map(),above:readonly {id:string;display:ExactFeatureDisplay}[]=[]){
     commit('Edit parameters',draft=>{
       if(draft.version===1)draft.version=2;
       if(draft.version<CODE_BINDING_DOCUMENT_VERSION&&design.bindings.some(b=>codeParameter(b.property)!==undefined)){assertProvenanceUpgrade(draft);draft.version=CODE_BINDING_DOCUMENT_VERSION;}
       draft.parametric=structuredClone(design);
       for(const [id,profile] of profiles)editSketch(draft,id,{profile});
+      if(above.length){applyParametricBindings(draft);for(const {id,display} of above)attachExactDisplay(draft,id,display);}
     });
   }
   function checkOutlineSolve(expected:number,signal:AbortSignal){
@@ -791,9 +792,9 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         d.drawings=d.drawings.filter(sheet=>sheet.id!==id);
       });
     },
-    setParametric(design: ParametricDesign) {
+    setParametric(design: ParametricDesign, above?: readonly {id:string;display:ExactFeatureDisplay}[]) {
       if(affectedOutlines(document,{...document,parametric:design}).length)throw new Error(t('This parameter edit requires solving its outline constraints.'));
-      editParameters(design);
+      editParameters(design,new Map(),above);
     },
     async setParametricWithOutlineSolve(design:ParametricDesign,solve:OutlineSolver,signal:AbortSignal){
       const expected=revision,next=structuredClone(design);

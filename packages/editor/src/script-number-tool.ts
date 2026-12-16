@@ -6,7 +6,7 @@
 // the panel says how many copies change; what cannot be mapped is offered with the reason instead. A parameter that names
 // a printer fit changes, while a printer profile is active, the fit in that profile (set by hand, with the date), and the
 // panel says that every part using the fit changes; without a profile it changes the script's default.
-import {changedInstances,compileCode,editScriptNumber,faceLeafPlacement,featureValue,runScriptNumberCommand,scriptFace,scriptNodeOfFace,scriptNumberEdit,scriptNumberMotion,scriptNumberReach,scriptNumbersOfFace,sourcePosition,t} from '@brickwright/cad-core';
+import {changedInstances,compileCode,editScriptNumber,faceLeafPlacement,featureValue,runScriptNumberCommand,scriptFace,scriptNodeOfFace,scriptNumberEdit,scriptNumberMotion,scriptNumberMotions,scriptNumberReach,scriptNumbersOfFace,sourcePosition,t} from '@brickwright/cad-core';
 import type {CadDocument,CodeShape,Placement,ScriptFace,ScriptNumber,Vec3} from '@brickwright/cad-core';
 import {inWorld} from './body-parts.js';
 import type {BodyParts} from './body-parts.js';
@@ -46,6 +46,7 @@ export function numberLabel(number:ScriptNumber):string{
 export function numberMeaning(number:ScriptNumber):string{
  const target=number.target;if(!target)return number.refused??'';
  if(target.kind==='fit')return t`Changes the fit ${t(target.fit!.name)} in the profile ${target.fit!.profileName}: all parts using it change.`;
+ if(target.kind==='design-parameter')return t`Changes the design parameter ${target.name!}.`;
  return target.kind==='parameter'?target.via==='override'?t`Changes the parameter ${target.name!} of this body.`:t`Changes the parameter ${target.name!} of the script.`:target.kind==='constant'?t`Changes the constant ${target.name!} of the script.`:t('Changes the number in the script.');
 }
 
@@ -142,12 +143,12 @@ export function scriptNumberTool(options:ScriptNumberToolOptions):ToolModel{
  if(!number)throw new Error(numbers.find(n=>n.refused)?.refused??t('No number of the script that made this face can be changed here.'));
  const target=number.target!,script=found.face,node=script.node;
  // The script object's frame → the frame the listed body is placed in → world.
- const local=faceInScript(doc,parts,face),{world}=local,motion=scriptNumberMotion(doc,script,number,local.point,local.normal);
- let spot:HandleSpot|undefined;
- if(motion){
+ const local=faceInScript(doc,parts,face),{world}=local,motions=scriptNumberMotions(doc,script,number,local.point,local.normal);
+ const spots:HandleSpot[]=[];
+ for(const motion of motions){
   // The arrow's point is where the value would be 0 (tool-handle.ts draws the arrow that far from it).
   const at=world(motion.at),ahead=world(motion.at.map((v,i)=>v+motion.direction[i]) as Vec3),d=ahead.map((v,i)=>v-at[i]),length=Math.hypot(...d);
-  if(length>1e-12){const direction=d.map(v=>v/length) as Vec3,perMm=motion.perMm/length,zero=at.map((v,i)=>v-direction[i]*target.value/perMm) as Vec3;spot={at:zero,direction,perMm};}
+  if(length>1e-12){const direction=d.map(v=>v/length) as Vec3,perMm=motion.perMm/length,zero=at.map((v,i)=>v-direction[i]*target.value/perMm) as Vec3;spots.push({at:zero,direction,perMm});}
  }
  const reach=scriptNumberReach(doc,node,target,script.compiled);
  const sized=/^(size|radius|height)/.test(number.role)&&number.own;
@@ -178,7 +179,7 @@ export function scriptNumberTool(options:ScriptNumberToolOptions):ToolModel{
    try{options.restart(scriptNumberTool({...options,face:tapped,number:undefined}));return undefined;}catch(error){return error instanceof Error?error.message:String(error);}
   },
   picks:()=>[],
-  spots:()=>spot?[spot]:[],
+  spots:()=>spots,
   preview:value=>scriptNumberPreview(doc,script,number,value,world),
   async run(session,host,value,signal){
    const amount=typeof value==='number'?value:featureValue(value,session.state.document,number.unit==='deg'?'deg':'mm');

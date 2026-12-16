@@ -131,10 +131,10 @@ stay. The parser keeps the text range of each call and argument (`codeSourceMap`
 pass made each shape, so a face's name (which ignores numbers) leads back to its call. The same by command
 (`script-number`, see the [terminal guide](TERMINAL-WORKSPACE.md#numbers-inside-a-script-body)), over MCP
 (`cad_script_number`) and in the CLI. Structural edits (new calls, moving code) stay in the code workspace.
-
-Open (PLAN.md P13b): point lists (polygons, polyhedra, lofts) and profile numbers are listed but get no arrow per point;
-a repeat's spacing has no arrow on copy 0; a parameter a design parameter drives is refused rather than changing the design
-parameter; the arrow for a hidden bore is placed poorly, and small values need finer steps.
+Also supported (P13b): point lists (`extrude`, `revolve`, `polyhedron`, `loft`, `polygon2d`) and profile numbers
+(`circle2d`, `rectangle2d`, `move2d`, `rotate2d`, `offset2d`, `text2d`, `spurGear2d`), repeat spacing arrows on copy 0
+(placed on copy 1), changing a design parameter that drives a script parameter (`param:<name>`), multi-spot rim placement
+for hidden bores, and finer handle steps for small values.
 
 ## Blocks and pseudocode
 

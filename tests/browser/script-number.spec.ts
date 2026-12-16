@@ -154,3 +154,32 @@ test('a stud bound to a printer fit: with a profile, the arrow changes the fit i
  await m.press(page.getByRole('button',{name:'Undo',exact:true}));await ready(page);
  expect(await m.run('printer list',/Brick stud/)).toMatch(/Brick stud: 4\.9 mm · measured 2026-12-14/);
 });
+
+const PROFILE_PLATE=`param h: mm = 10;
+return extrudeProfile(h, rectangle2d(24, 14, true));
+`;
+test('P13b: design-parameter-driven script number and profile width arrow work from the view',async({page},info)=>{
+ test.setTimeout(300_000);
+ await openModel(page,session=>{
+  const id=session.addCode({version:2,language:'brickwright-cad-script',parameters:{},source:PROFILE_PLATE},'Profile');
+  session.setParametric({version:1,parameters:{plate_h:{expression:'18',unit:'mm'}},bindings:[{nodeId:id,property:'code:h',expression:'plate_h'}]});
+ });
+ const m=modelling(page,info);
+ await m.goInside();
+ const height=await faceOffering(page,m,/^Height 18$/);
+ await m.press(height);
+ const panel=panelOf(page);await expect(panel).toBeVisible();
+ await expect(panel).toContainText('Changes the design parameter plate_h.');
+ await exact(panel);
+ await expect(page.getByRole('slider',{name:'Height'})).toBeVisible();
+ // Switch to the profile's Rectangle width: it also gets a visible arrow in the 3D view.
+ await panel.getByRole('combobox',{name:'Number'}).selectOption({label:'Rectangle width 24'});
+ await expect(page.getByRole('slider',{name:'Rectangle width'})).toBeVisible();
+ // Switch back to Height (driven by plate_h), change it to 22, apply, and verify one Undo step reverts plate_h.
+ await panel.getByRole('combobox',{name:'Number'}).selectOption({label:'Height 18'});
+ const input=panel.getByRole('textbox',{name:'Height',exact:true});await input.fill('22');await input.press('Enter');await exact(panel);
+ await m.press(panel.getByRole('button',{name:'Apply'}));await expect(panel).toBeHidden({timeout:90_000});await ready(page);
+ expect(await source(m,'Profile')).toContain('Height 22 mm');
+ await m.press(page.getByRole('button',{name:'Undo',exact:true}));await ready(page);
+ expect(await source(m,'Profile')).toContain('Height 18 mm');
+});

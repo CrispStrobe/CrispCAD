@@ -11,6 +11,15 @@ Newest first.
 
 ## 2026-12-16
 
+- **P13b completed — script numbers from the view: point lists, profiles, repeat copy 0, design parameters, hidden bores, small steps** (`packages/core/src/code-numbers.ts`, `packages/core/src/code-number-commands.ts`, `packages/core/src/session.ts`, `packages/core/src/locales/de-script-numbers.ts`, `packages/editor/src/script-number-tool.ts`, `packages/editor/src/tool-handle.ts`):
+  Point lists (`extrude`, `revolve`, `polyhedron`, `loft`, `polygon2d`) and profile numbers (`circle2d`, `rectangle2d`,
+  `move2d`, `rotate2d`, `offset2d`, `text2d`, `spurGear2d`) now expose per-point/profile arguments and arrows via
+  `scriptNumberMotions`; `repeat` spacing on copy 0 places its arrow on copy 1; script parameters driven by a single
+  plain-literal design parameter map to `kind: 'design-parameter'` (`site: 'param:<name>'`) and update `doc.parametric` in
+  one Undo step (refusing multi-parameter/formula expressions by name); hidden bores offer multiple rim candidates around
+  both ends so `tool-handle.ts` picks a visible spot; `handleStep` uses finer steps for small values (< 2 mm drag / < 1 mm
+  nudge). Verified with `tests/code-numbers.test.ts` (16/16), `tests/mcp-script-number.test.ts`, `node scripts/check-i18n.mjs`,
+  and `tests/browser/script-number.spec.ts` (P13b) on `chromium` and `ipad` (2/2).
 - **P25b completed — snapping for tool arrows and sloped faces** (`packages/core/src/point-snap.ts`,
   `packages/editor/src/move-snap.ts`, `packages/editor/src/tool-handle.ts`, `packages/editor/src/surface-placement.ts`,
   `packages/editor/src/viewport.ts`, `packages/editor/src/style.ts`):

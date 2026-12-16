@@ -78,7 +78,7 @@ export function formatScriptNumberLine(doc:CadDocument,node:string,number:Script
  const source=(doc.nodes[node] as {program:{source:string}}).program.source,{line,column}=sourcePosition(source,number.argument.at);
  const head=`${number.label} ${shown(number.value)}${unitText(number)} · ${number.call.name}(…) ${t`line ${line}, column ${column}`}: ${number.argument.text}`;
  if(!number.target)return `  ${head}\n    ${t('refused')}: ${number.refused}`;
- const {target}=number,what=target.kind==='fit'?t`fit “${t(target.fit!.name)}” in the profile ${target.fit!.profileName}, for every part that names it`:target.kind==='parameter'?target.via==='override'?t`parameter ${target.name!} of the object`:t`parameter ${target.name!}`:target.kind==='constant'?t`constant ${target.name!}`:t('the number itself');
+ const {target}=number,what=target.kind==='fit'?t`fit “${t(target.fit!.name)}” in the profile ${target.fit!.profileName}, for every part that names it`:target.kind==='design-parameter'?t`design parameter ${target.name!}`:target.kind==='parameter'?target.via==='override'?t`parameter ${target.name!} of the object`:t`parameter ${target.name!}`:target.kind==='constant'?t`constant ${target.name!}`:t('the number itself');
  return `  ${head}\n    ${t('change')}: ${target.site} ${JSON.stringify(target.text)} · ${what}${reach===undefined?'':` · ${reach===1?t('changes 1 shape'):t`changes all ${reach}`}`}${number.whole?` · ${t('whole numbers, typed')}`:''}`;
 }
 
@@ -111,6 +111,11 @@ const today=()=>new Date().toISOString().slice(0,10);
 /** One commit: the script, or the fit's value in the printer profile (set by hand, today), which every part naming it follows. */
 function commitChange(session:CadSession,node:string,change:ScriptNumberChange,above:readonly {id:string;display:ExactFeatureDisplay}[]=[]){
  if(change.fit){const {profile,id,value}=change.fit,date=today();session.editPrinters('Set fit by hand',settings=>setFitByHand(settings,profile,id,value,date),above);}
+ else if(change.designParameter){
+  const parametric=structuredClone(session.state.document.parametric!);
+  parametric.parameters[change.designParameter.name]={...parametric.parameters[change.designParameter.name],expression:change.designParameter.expression};
+  session.setParametric(parametric,above);
+ }
  else session.updateCode(node,change.program,above);
 }
 function prepare(doc:CadDocument,command:Extract<ScriptNumberCommand,{kind:'set'}>){
