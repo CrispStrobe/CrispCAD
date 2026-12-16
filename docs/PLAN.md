@@ -49,8 +49,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 | 2 | P0 full browser pass on one commit (results so far in TEST-RUNS.md); then P18, P19 | |
 | 3 | P12d freeform | prototype on `main`; owner answers first ([FREEFORM.md](FREEFORM.md)) |
 | 4 | P37 printed joints | waiting for test prints |
-| 5 | P39 remaining windows onto the tool base | |
-| 6 | P13b script numbers, P25b snapping | follow-ups |
+| 5 | P13b script numbers, P25b snapping | follow-ups |
 | 7 | P35b building instructions, P26b FreeCAD import, P36b STEP to features | follow-ups |
 | 8 | P12b2 surfaces, P12c2 sheet metal | follow-ups |
 | 9 | P2 BrickWright `main` gates | other sessions own most of it |
@@ -91,11 +90,6 @@ DXF and SVG import as constrained geometry. **Done when** each kind works by too
 state, "insert before" as a splice tried on a copy). **Done when** the owner agrees; then its three build steps become tasks here.
 
 ### Follow-ups of finished tasks
-
-**P39. Remaining follow-up on the tool base (S).** All four modelling windows — Holes (`hole-tool.ts`), Split (`split-tool.ts`),
-Mirror (`mirror-tool.ts`) and Pattern (`pattern-tool.ts`) — are now on the tool base (2026-12-16; no modelling tool opens a
-window). Left from P39: when a changed feature fits nowhere, name the edge in the way. **Done when** that diagnostic names the
-blocking edge with a test.
 
 **P13b. Script numbers from the view: what is left (S–M).** Arrows per point for point lists and profile numbers, the repeat
 spacing on copy 0, changing the design parameter that drives a parameter, arrow placement for hidden bores and finer steps for

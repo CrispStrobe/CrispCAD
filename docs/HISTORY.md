@@ -11,6 +11,9 @@ Newest first.
 
 ## 2026-12-16
 
+- **P39 completed — blocking edge named when changing an existing feature** (`packages/editor/src/exact-feature-tools.ts`):
+  `single()` is now provided when editing an existing fillet, chamfer or draft (`edit: {node}`), reusing `run()` so `tool-session.ts`
+  names the edge/face that stands in the way and offers *Leave out* when no size fits. Verified with `tests/tool-session.test.ts` (6/6).
 - **P39 slice 3, Mirror and Pattern on the tool base** (`packages/editor/src/mirror-tool.ts`, `packages/editor/src/pattern-tool.ts`):
   Mirror body / Edit mirror and Pattern body / Edit pattern moved off modal windows onto `tool-session.ts` — no modelling tool
   opens a window anymore. Mirror has a plane-offset arrow and translucent mirror-plane preview; Pattern has a spacing (linear) or

@@ -164,7 +164,7 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
      hint:group.kind==='line'?t('Every edge this one runs on into without a corner'):group.kind==='size'?t('Every edge of the same kind and length'):t('All edges of this face'),
      run(){chosen={edges:[...new Set([...chosen.edges,...group.edges])]};last=start;rule=group;}}));
    },
-   ...(node?{}:{single:(index,target,host,size,signal)=>alone(parts.body,{operation:kind,size,edges:{references:[parts.edges[index].reference!]}},target,host,signal)}),
+   single:(index,target,host,size,signal)=>run(s=>({operation:kind,size:s,edges:{references:[parts.edges[index].reference!]}})).run(target,host,size,signal),
    drop(indexes){chosen={edges:chosen.edges.filter(i=>!indexes.includes(i)&&parts.edges[i].reference)};gone=0;touched=undefined;last=chosen.edges[chosen.edges.length-1];},
    spots:()=>[...(last!==undefined&&chosen.edges.includes(last)?[last]:[]),...chosen.edges.filter(i=>i!==last)].flatMap(i=>{const edge=frames(i);return edge?[edgeSpot(edge)]:[];}),
    preview(value){
@@ -251,7 +251,7 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
    },
    picks:()=>parts.faces.map((_,index)=>({index,label:faceLabel(doc,parts,index)})),
    buttons:[{label:t('Clear'),run(){tilted.clear();gone=0;notice='';}}],
-   ...(node?{}:{single:(index,target,host,size,signal)=>alone(parts.body,{operation:'draft',size,faces:[faceChoiceOf(parts,index)],neutral:free??faceChoiceOf(parts,kept)},target,host,signal)}),
+   single:(index,target,host,size,signal)=>run(s=>({operation:'draft',size:s,faces:[faceChoiceOf(parts,index)],neutral:free??faceChoiceOf(parts,kept)})).run(target,host,size,signal),
    drop(indexes){for(const face of indexes)tilted.delete(face);gone=0;notice='';},
    offers(){const red=choosing?[]:tiltable();return red.length?[{label:t`All red faces · ${red.length}`,hint:t('Tilt every face that still sticks in a mould'),edges:[],run(){for(const face of red)tilted.add(face);gone=0;notice='';}}]:[];},
    spots:()=>current()?.spots??[],
