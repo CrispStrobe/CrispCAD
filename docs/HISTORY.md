@@ -11,6 +11,12 @@ Newest first.
 
 ## 2026-12-16
 
+- **P39 slice 1, Standard hole on the tool base** (`packages/editor/src/hole-tool.ts`): Standard hole moved off the modal window
+  onto `tool-session.ts`. Offered in the face bar (*Hole*), from the menu/palette (*Standard hole*), and when editing an existing
+  hole (*Edit standard hole*). Tap a flat face to place the hole and read wall thickness, pull the depth arrow or type depth, choose
+  hole type and metric thread, live cylinder + counterbore/countersink preview while dragging and real Boolean result on release,
+  one Undo step. Verified with `tests/browser/hole-fastening.spec.ts` (palette + face tap + fasten + standard part, and face bar +
+  keyboard depth + Enter apply) and `tests/browser/modelling-selection.spec.ts` on `chromium` and `ipad`.
 - **iPad top bar overlap**: `.toolbar` (`packages/editor/src/style.ts`) now uses `overflow-x: auto` at all widths; sticky
   `.toolbar-undo`/`.toolbar-redo` use `var(--cad-header, #14212b)` (fixing the undefined `--cad-header` mask), keep `opacity: 1`
   when `:disabled` while dimming only the `svg`, and align `right: 37px` (>1100 px) / `32px` (≤1100 px) so scrolled icons never

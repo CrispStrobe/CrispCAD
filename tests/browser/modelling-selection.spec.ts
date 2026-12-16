@@ -66,7 +66,7 @@ test('the bar keeps clear of the body and docks when the body fills the view',as
  await openModel(page,session=>{addBlock(session);});
  const m=modelling(page,info);await m.goInside();
  const farther=page.getByRole('button',{name:'Zoom out',exact:true});
- for(let i=0;i<2;i++)await m.press(farther);
+ for(let i=0;i<3;i++)await m.press(farther);
  const inBar=async()=>{
   const bar=(await m.bar.boundingBox())!,view=(await m.canvas.boundingBox())!;
   return (await m.edges()).filter(({x,y})=>x+view.x>bar.x&&x+view.x<bar.x+bar.width&&y+view.y>bar.y&&y+view.y<bar.y+bar.height).length;
@@ -76,7 +76,7 @@ test('the bar keeps clear of the body and docks when the body fills the view',as
  const view=(await m.canvas.boundingBox())!,bar=(await m.bar.boundingBox())!;
  expect(bar.x).toBeGreaterThanOrEqual(view.x);expect(bar.x+bar.width).toBeLessThanOrEqual(view.x+view.width);
  const closer=page.getByRole('button',{name:'Zoom in',exact:true});
- for(let i=0;i<7;i++)await m.press(closer);
+ for(let i=0;i<8;i++)await m.press(closer);
  await expect(m.bar).toHaveAttribute('data-side','docked');
  await expect(page.getByRole('combobox',{name:'View direction'})).toBeHidden();
  await page.keyboard.press('Escape');

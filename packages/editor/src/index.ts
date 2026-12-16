@@ -86,6 +86,7 @@ import {faceLabel} from './part-labels.js';
 import {mountPartSelection} from './part-selection.js';
 import {faceNumbers,scriptNumberEntries,scriptNumberTool,scriptOfFace} from './script-number-tool.js';
 import {jointFace,jointOfFace,jointTool} from './joint-tool.js';
+import {holeFace,holeTool} from './hole-tool.js';
 import {mountToolSession} from './tool-session.js';
 import {exactFeatureTool} from './exact-feature-tools.js';
 import type {ToolModel} from './tool-session.js';
@@ -430,6 +431,21 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if(!partSelection.enter())throw new Error(t('Select a body, then tap the flat face the joint goes on.'));
     message.textContent=t('Tap the flat face the joint goes on, then Printed joint in the bar.');
   }
+  /** Standard hole on the tool base (P39): on a tapped face, from the menu/palette, or editing an existing hole. */
+  async function openHoleTool(given?:PartChoice,editId?:string){
+    const doc=session.state.document,meshes=built?.bodies??[];
+    if(editId){beginTool(holeTool({doc,parts:{body:editId,faces:[],edges:[]},meshes,editId,restart:beginTool}));return;}
+    const chosen=given??partSelection.choice;
+    if(chosen?.faces.length===1&&holeFace(doc,chosen.parts,chosen.faces[0])){partSelection.leave();beginTool(holeTool({doc,parts:chosen.parts,meshes,face:chosen.faces[0],restart:beginTool}));return;}
+    const roots=doc.roots.filter(id=>!doc.nodes[id].reference&&doc.nodes[id].role!=='hole');
+    const body=session.state.selection.find(id=>roots.includes(id))??(roots.length===1?roots[0]:undefined);
+    if(!body)throw new Error(t('Select a top-level body for the standard hole.'));
+    partSelection.leave();message.textContent=t('Reading edges and faces…');
+    const parts=await partsCache.read(doc,body);
+    if(disposed||session.state.document!==doc||toolSession.active)return;
+    message.textContent=readyMessage();
+    beginTool(holeTool({doc,parts,meshes,restart:beginTool}));
+  }
   /** A tap on a face of a script body marks the call that made it in the code workspace, when that shows the body. */
   function markScriptLine(choice:PartChoice|undefined){
     if(choice?.faces.length!==1)return;
@@ -485,6 +501,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       {label:t('Bevel edges'),hint:t('Bevel the edges (chamfer)'),icon:'Bevel edges',fits:roundable,start:choice=>startTool('chamfer',choice)},
       {label:t('Tilt'),hint:t('Tilt faces so that the body comes out of a mould (draft)'),icon:'Tilt faces',fits:choice=>choice.faces.length>0&&!sheetPart(choice)&&!choice.faces.some(face=>tiltedBy(session.state.document,choice.parts,face)),start:choice=>startTool('draft',choice)},
       {label:t('Hollow'),hint:t('Hollow the body, open at this face (shell)'),icon:'Hollow body',fits:choice=>choice.faces.length>0&&choice.faces.length<=6&&!sheetPart(choice),start:choice=>startTool('shell',choice)},
+      {label:t('Hole'),hint:t('Drill a standard screw hole into a flat face'),icon:'Hole',fits:choice=>choice.faces.length===1&&holeFace(session.state.document,choice.parts,choice.faces[0])&&!sheetPart(choice),start:choice=>run(()=>openHoleTool(choice))},
       {label:t('Surface'),hint:t('A sheet from edges: between two, along a direction, or filling a loop'),icon:'Surface',fits:choice=>choice.edges.length>0&&!sheetPart(choice),start:choice=>beginTool(surfaceTool({doc:session.state.document,parts:choice.parts,choice,restart:beginTool}))},
       {label:t('Flange'),hint:t('Bend a flange up from an edge of the sheet'),icon:'Flange',fits:choice=>choice.edges.length>0&&sheetPart(choice)&&choice.edges.every(i=>choice.parts.edges[i].curve==='line'),start:choice=>run(()=>openSheetTool('flange',choice))},
       {label:t('Hem'),hint:t('Fold the edge of the sheet back onto it, or roll it (hem)'),icon:'Hem',fits:choice=>choice.edges.length>0&&sheetPart(choice)&&choice.edges.every(i=>choice.parts.edges[i].curve==='line'),start:choice=>run(()=>openSheetTool('hem',choice))},
@@ -1338,7 +1355,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     }
     if(n.kind==='hole'){
       inspector.append(el('p','hint',describeHole(n)));
-      editButton('Edit standard hole',()=>fasteningPanel.openHole(id),inspector);
+      editButton('Edit standard hole',()=>run(()=>openHoleTool(undefined,id)),inspector);
       button('Fasten this hole',()=>fasteningPanel.openFasten([id]),inspector);
     }else if(session.state.document.roots.includes(id)&&n.kind==='boolean'){
       const holes:string[]=[],walk=(key:string)=>{const node=session.state.document.nodes[key];if(node?.kind==='hole')holes.push(key);else if(node?.kind==='boolean')node.inputs.forEach(walk);};walk(id);
@@ -1700,7 +1717,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
         break;
       }
       case 'planetary-gear':session.insert(createPlanetaryDocument(),[0,0,0],{label:'Insert planetary gear set'});await whenIdle();viewport.frame();break;
-      case 'hole':fasteningPanel.openHole();break;case 'standard-part':fasteningPanel.openPart();break;case 'fasten':fasteningPanel.openFasten();break;
+      case 'hole':await openHoleTool();break;case 'standard-part':fasteningPanel.openPart();break;case 'fasten':fasteningPanel.openFasten();break;
       default:throw new Error(t('Unknown editor command'));
     }
     if(!['kcad-workspace','licences','connect-agent','first-steps','open','import','import-step','import-iges','import-freecad','import-lyl','import-ldraw','ldraw-part','import-kcad','save','export','parameters','printer','shapes','code','code-workspace','terminal','model-source','sketch','sketch-path','revolve','mirror','pattern','edit-mirror','edit-pattern','exact-feature','round-edges','bevel-edges','tilt-faces','hollow-body','joint','sheet-plate','flange','hem-sheet','bend-sheet','cut-out-sheet','flat-pattern','model-library','robot-projects','command-palette','hole','standard-part','fasten','exact-edges','measure-exact','export-step','drawing','drawing-exact','drawing-export','split-body','edit-split','materials','surface-blends','step-evidence','repair-mesh','fit-bed','print-estimate','assembly','configurations','mechanism-check','interference','measure-mesh','section-probe','parameter-sweep','revision-diff','mates','add-datum','add-tolerance','building-instructions'].includes(command))viewport.canvas.focus({preventScroll:true});
