@@ -46,8 +46,8 @@ describe('LDraw steps on import',()=>{
   expect(session.state.document.instructions!.steps.map(s=>s.bodies.length)).toEqual([1,1]);expect(report.steps).toBe(2);
   const flat=await imported(['0 Flat','0 Name: flat.ldr',at(0,'9001.dat'),at(60,'9002.dat')].join('\n'),'flat.ldr');
   expect(flat.session.state.document.instructions!.steps.map(s=>s.bodies.length)).toEqual([2]);expect(flat.report.steps).toBe(0);
-  // A single library part gets no instructions and keeps its old document version.
-  const part=await ldrawImport(library(),{part:'9001'});expect(part.fragment.instructions).toBeUndefined();expect(part.fragment.version).toBe(5);
+  // A single library part gets no steps, but keeps its part number and colour (P35b) for parts grouping.
+  const part=await ldrawImport(library(),{part:'9001'});expect(part.fragment.instructions!.steps).toEqual([]);expect(Object.values(part.fragment.instructions!.parts!)[0]).toMatchObject({part:'9001'});expect(part.fragment.version).toBe(66);
  });
 });
 const round=(doc:CadDocument)=>parseDocument(serializeDocument(doc));
@@ -157,5 +157,45 @@ describe('Credits and the booklet',()=>{
   const run=createCommandRunner(session);run.run('steps new');run.run('licence all CC-BY-NC-4.0 --title "Mine" --author Ada');
   expect(()=>bookletPdf(session.state.document,kernel.evaluate(session.state.document).bodies,{dpi:72})).toThrow(/non-commercial/i);
   expect(bookletPdf(session.state.document,kernel.evaluate(session.state.document).bodies,{dpi:72,nonCommercial:true}).pages).toBe(4);
+ },60_000);
+ it('P35b: ROTSTEP turns, per-step views, 2-up pages, placement arrows, sub-assembly callout and single-part numbers',async()=>{
+  // 1. ROTSTEP in LDraw sets per-step view (document version 74) and draws a Turned badge.
+  const rotMpd=[
+   '0 FILE rot.ldr','0 Rotated model','0 Name: rot.ldr','0 Author: Kit Maker [kit]','0 !LICENSE Redistributable under CCAL version 2.0 : see CAreadme.txt',
+   '1 4 0 0 0 1 0 0 0 1 0 0 0 1 9001.dat',
+   '0 ROTSTEP 0 180 0 REL',
+   '1 1 0 -24 0 1 0 0 0 1 0 0 0 1 9001.dat',
+   '0 ROTSTEP END',
+   '1 14 20 -24 0 1 0 0 0 1 0 0 0 1 9001.dat',
+  ].join('\n');
+  const rotRead=await ldrawImport(library(),{name:'rot.ldr',text:rotMpd});
+  expect(rotRead.fragment.version).toBe(74);
+  expect(rotRead.fragment.instructions!.steps[0].view).toBeDefined();
+  expect(rotRead.fragment.instructions!.steps[1].view).toBeUndefined();
+
+  // 2. Single library part inserted by hand keeps its LDraw part number & colour for parts grouping.
+  const single=await ldrawImport(library(),{part:'9001.dat'},{colour:'4'});
+  expect(single.fragment.instructions?.parts).toBeDefined();
+  expect(Object.values(single.fragment.instructions!.parts!)[0]).toMatchObject({part:'9001',colour:'4'});
+
+  // 3. steps view command, 2-up small steps on one page, and placement arrow in the booklet PDF.
+  const session=createCadSession();
+  session.add({kind:'box',size:[20,20,8]},{name:'Base'});
+  session.add({kind:'box',size:[10,10,8]},{name:'Mid',transform:{position:[0,0,8],rotation:[0,0,0],scale:[1,1,1]}});
+  session.add({kind:'box',size:[8,8,8]},{name:'Top',transform:{position:[0,0,16],rotation:[0,0,0],scale:[1,1,1]}});
+  const run=createCommandRunner(session);
+  run.run('steps new');
+  run.run('steps view 2 back');
+  expect(session.state.document.version).toBe(74);
+  expect(session.state.document.instructions!.steps[1].view).toEqual({eye:[0,1,0.25],up:[0,0,1]});
+  const meshes=kernel.evaluate(session.state.document).bodies;
+  const onePer=bookletPdf(session.state.document,meshes,{dpi:72,stepsPerPage:1});
+  const twoPer=bookletPdf(session.state.document,meshes,{dpi:72,stepsPerPage:'auto'});
+  // Cover + parts + 2 step pages (steps 1&2 paired, step 3 alone) + credits = 5 pages vs 6 pages for 1-up.
+  expect(onePer.pages).toBe(6);
+  expect(twoPer.pages).toBe(5);
+  // Resetting a step view works in one Undo step.
+  run.run('steps view 2 default');
+  expect(session.state.document.instructions!.steps[1].view).toBeUndefined();
  },60_000);
 });

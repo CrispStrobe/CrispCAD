@@ -58,6 +58,16 @@ export class PdfPage {
   const name=this.images.get(id)??`Im${id}`;this.images.set(id,name);
   this.ops.push(`q ${num(w*PT)} 0 0 ${num(h*PT)} ${num(x*PT)} ${num(this.y(y+h))} cm /${name} Do Q`);
  }
+ line(x1:number,y1:number,x2:number,y2:number,color:string,lineWidth=0.35){
+  this.ops.push(`${rgb(color)} RG ${num(lineWidth*PT)} w 1 J ${num(x1*PT)} ${num(this.y(y1))} m ${num(x2*PT)} ${num(this.y(y2))} l S`);
+ }
+ /** Vector arrow from `(x1, y1)` to `(x2, y2)` in page millimetres (origin at top left). */
+ arrow(x1:number,y1:number,x2:number,y2:number,color:string,lineWidth=0.7,head=2.8){
+  const dx=x2-x1,dy=y2-y1,len=Math.hypot(dx,dy);if(len<1e-3)return;
+  const ux=dx/len,uy=dy/len,px=-uy,py=ux,bx=x2-ux*head,by=y2-uy*head,w=head*0.52;
+  this.ops.push(`${rgb(color)} RG ${num(lineWidth*PT)} w 1 J ${num(x1*PT)} ${num(this.y(y1))} m ${num(bx*PT)} ${num(this.y(by))} l S`);
+  this.ops.push(`${rgb(color)} rg ${num(x2*PT)} ${num(this.y(y2))} m ${num((bx+px*w)*PT)} ${num(this.y(by+py*w))} l ${num((bx-px*w)*PT)} ${num(this.y(by-py*w))} l h f`);
+ }
 }
 /** Pages and pictures, written as one PDF file. */
 export class PdfDocument {

@@ -22,7 +22,7 @@ export type InterferenceOptions={minVolumeMm3?:number;clearanceMm?:number;includ
 export type InterferenceReport={interfering:{a:string;b:string;volumeMm3:number;boundsMm?:{min:number[];max:number[]}}[];closerThanClearance:{a:string;b:string;gapMm:number}[]};
 type GeometryPayload={document:CadDocument;instructions?:BookletWorkerOptions;firstLayerBevelMm?:number;printability?:Partial<PrintabilitySettings>;manufacturing?:ManufacturingRequest;materials?:true;mechanism?:MechanismSettings;interference?:InterferenceOptions;inspect?:true;sectionProbe?:SectionProbeRequest;measure?:DesignMeasureRequest}|OffsetRequest|SliceRequest|MeshRepairRequest|ExactRequest|SurfaceBlendWorkerRequest;
 /** The booklet's settings as the worker gets them (BookletOptions without its callbacks). */
-export type BookletWorkerOptions={locale?:'en'|'de';paper?:'a4'|'a5'|'letter';background?:'blue'|'white';dpi?:number;title?:string;nonCommercial?:boolean};
+export type BookletWorkerOptions={locale?:'en'|'de';paper?:'a4'|'a5'|'letter';background?:'blue'|'white';dpi?:number;stepsPerPage?:1|2|'auto';title?:string;nonCommercial?:boolean};
 export interface BookletWorkerResult {pdf:Uint8Array;pages:number}
 export type GeometryRequest=GeometryPayload&{request:number;wasmURL:string;locale:string;exactLimits?:ExactLimits};
 type WorkerResult=BookletWorkerResult|MeshRepairResult|GeometryResult|SketchProfile|AssemblySection|PrintabilityReport|ManufacturingReport|MechanismReport|ExactCommandResult|SurfaceBlendReport|MaterialMeasures|InterferenceReport|BodyInspection[]|SectionProbeReport|DesignMeasurement;

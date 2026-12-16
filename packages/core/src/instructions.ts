@@ -8,7 +8,7 @@
 // Original code. The idea of steps and sub-assemblies follows LDraw's published file format (`0 STEP`) and
 // what printed building instructions show; no code, layout or artwork of other programs was used.
 import {t} from './i18n.js';
-import type {CadDocument} from './document.js';
+import type {CadDocument,Vec3} from './document.js';
 import {activeRoots} from './assembly.js';
 import {recordedSources,recordTerms} from './content-licence.js';
 import {commandTokens} from './command-arguments.js';
@@ -16,6 +16,8 @@ import type {CommandToken} from './command-arguments.js';
 import type {CadSession} from './session.js';
 
 export const INSTRUCTIONS_DOCUMENT_VERSION=66;
+/** Document version 74: per-step viewing direction (`BuildStep.view`, from LDraw `0 ROTSTEP` or `steps view`). */
+export const INSTRUCTIONS_VIEW_DOCUMENT_VERSION=74;
 export const INSTRUCTIONS_LIMITS={steps:2000,subassemblies:500,count:999} as const;
 
 /** What an LDraw import knows about a body: the library part and its colour. */
@@ -29,6 +31,11 @@ export interface BuildPart {
  /** The part's title in the library (Brick  2 x  4). */
  title?:string;
 }
+/** Viewing direction for one building step (world millimetres, Z up): `eye` towards the viewer. */
+export interface BuildStepView {
+ readonly eye:Vec3;
+ readonly up?:Vec3;
+}
 /** One building step: bodies added in it, and whole sub-assemblies added in it. */
 export interface BuildStep {
  id:string;
@@ -38,6 +45,8 @@ export interface BuildStep {
  sub?:string;
  /** Sub-assemblies finished before and added whole in this step. */
  add?:string[];
+ /** Optional per-step viewing direction (document version 74; from `0 ROTSTEP` or `steps view`). */
+ view?:BuildStepView;
 }
 /** Something built on its own and added whole (a sub-model of an LDraw file, a wheel built four times). */
 export interface BuildSubassembly {
@@ -81,8 +90,13 @@ export function checkInstructions(doc:CadDocument){
   }
  }
  const addedIn=new Map<string,BuildStep>(),builtIn=new Set<string>();
+ const vecOk=(v:unknown):v is Vec3=>Array.isArray(v)&&v.length===3&&v.every(n=>typeof n==='number'&&Number.isFinite(n))&&Math.hypot(v[0],v[1],v[2])>1e-6;
  for(const s of b.steps){
-  if(!record(s)||!idOk(s.id)||stepIds.has(s.id)||!Array.isArray(s.bodies)||Object.keys(s).some(k=>!['id','bodies','sub','add'].includes(k)))fail(t('bad step'));
+  if(!record(s)||!idOk(s.id)||stepIds.has(s.id)||!Array.isArray(s.bodies)||Object.keys(s).some(k=>!['id','bodies','sub','add','view'].includes(k)))fail(t('bad step'));
+  if(s.view!==undefined){
+   if((doc.version as number)<INSTRUCTIONS_VIEW_DOCUMENT_VERSION)fail(t('per-step views require document version 74'));
+   if(!record(s.view)||!vecOk(s.view.eye)||(s.view.up!==undefined&&!vecOk(s.view.up))||Object.keys(s.view).some(k=>!['eye','up'].includes(k)))fail(t('bad step view'));
+  }
   stepIds.add(s.id);s.bodies.forEach(body);
   if(s.sub!==undefined){if(!subs.has(s.sub))fail(t('a step builds a sub-assembly that does not exist'));builtIn.add(s.sub);}
   if(s.add!==undefined){
@@ -135,7 +149,7 @@ export function pruneInstructions(doc:CadDocument){
 /** The instructions of a fragment, with its new body ids, appended to a document's (insert, import). */
 export function mergeInstructions(into:BuildInstructions|undefined,from:BuildInstructions,ids:ReadonlyMap<string,string>,newId:()=>string):BuildInstructions{
  const body=(id:string)=>ids.get(id)??id,subIds=new Map((from.subassemblies??[]).map(s=>[s.id,newId()]));
- const steps=from.steps.map(s=>({id:newId(),bodies:s.bodies.map(body),...(s.sub!==undefined?{sub:subIds.get(s.sub)!}:{}),...(s.add?{add:s.add.map(a=>subIds.get(a)!)}:{})}));
+ const steps=from.steps.map(s=>({id:newId(),bodies:s.bodies.map(body),...(s.sub!==undefined?{sub:subIds.get(s.sub)!}:{}),...(s.add?{add:s.add.map(a=>subIds.get(a)!)}:{}),...(s.view?{view:structuredClone(s.view)}:{})}));
  const subs=(from.subassemblies??[]).map(s=>({...structuredClone(s),id:subIds.get(s.id)!,...(s.copies?{copies:s.copies.map(body)}:{})}));
  const parts=Object.fromEntries(Object.entries(from.parts??{}).map(([id,p])=>[body(id),structuredClone(p)]));
  const allSubs=[...(into?.subassemblies??[]),...subs],allParts={...(into?.parts??{}),...parts};
@@ -198,6 +212,8 @@ export interface BookletStep {
  readonly parts:readonly BuildPartRow[];
  /** Sub-assemblies added whole. */
  readonly adds:readonly {readonly id:string;readonly name:string;readonly count:number}[];
+ /** Optional per-step viewing direction (from `0 ROTSTEP` or `steps view`). */
+ readonly view?:BuildStepView;
 }
 export interface BookletCredit {
  /** `model`: files of the model itself and other recorded sources; `library`: the LDraw.org Parts Library. */
@@ -245,7 +261,7 @@ export function planBooklet(doc:CadDocument):Booklet{
   built.set(context,drawn);fresh.forEach(id=>placed.add(id));(s.sub?subs.get(s.sub)?.copies??[]:[]).forEach(id=>placed.add(id));
   if(!fresh.length)continue;
   const sub=s.sub?subs.get(s.sub):undefined;
-  steps.push({number:steps.length+1,id:s.id,...(sub?{sub:{id:sub.id,name:sub.name,count:sub.count??1}}:{}),drawn,fresh,parts:buildPartRows(doc,own),adds});
+  steps.push({number:steps.length+1,id:s.id,...(sub?{sub:{id:sub.id,name:sub.name,count:sub.count??1}}:{}),drawn,fresh,parts:buildPartRows(doc,own),adds,...(s.view?{view:s.view}:{})});
  }
  const all=doc.roots.filter(solid),unplaced=all.filter(id=>!placed.has(id));
  if(b&&b.steps.length&&unplaced.length)warnings.push(t`${unplaced.length} bodies are in no step and are not in the booklet.`);
@@ -314,9 +330,26 @@ export function mergeSteps(doc:CadDocument,at:number):BuildInstructions|undefine
  const [a,b]=[next.steps[at-1],next.steps[at]];
  if((a.sub??'')!==(b.sub??''))throw new Error(t('These two steps build different things (the model and a sub-assembly) and cannot be joined.'));
  const add=[...(a.add??[]),...(b.add??[])];
- next.steps.splice(at-1,2,{id:a.id,bodies:[...a.bodies,...b.bodies],...(a.sub?{sub:a.sub}:{}),...(add.length?{add}:{})});
+ next.steps.splice(at-1,2,{id:a.id,bodies:[...a.bodies,...b.bodies],...(a.sub?{sub:a.sub}:{}),...(add.length?{add}:{}),...(a.view?{view:a.view}:b.view?{view:b.view}:{})});
  return tidy(next,doc.roots);
 }
+/** Sets or clears a step's viewing direction (1-based). */
+export function setStepView(doc:CadDocument,at:number,view:BuildStepView|undefined):BuildInstructions|undefined{
+ const next=blank(doc.instructions),n=next.steps.length;
+ if(!Number.isInteger(at)||at<1||at>n)throw new Error(t`There are ${n} steps; give numbers from 1 to ${n}.`);
+ const {view:_old,...rest}=next.steps[at-1];
+ next.steps[at-1]=view?{...rest,view}:rest;
+ return tidy(next,doc.roots);
+}
+const NAMED_STEP_VIEWS:Record<string,BuildStepView>={
+ front:{eye:[0,-1,0.25],up:[0,0,1]},
+ back:{eye:[0,1,0.25],up:[0,0,1]},
+ left:{eye:[-1,0,0.25],up:[0,0,1]},
+ right:{eye:[1,0,0.25],up:[0,0,1]},
+ top:{eye:[0,-0.01,1],up:[0,1,0]},
+ bottom:{eye:[0,0.01,-1],up:[0,1,0]},
+ iso:{eye:[-1,-1.35,1.05],up:[0,0,1]},
+};
 /** Removes a step: its bodies are in no step afterwards. */
 export function removeStep(doc:CadDocument,at:number):BuildInstructions|undefined{
  const next=blank(doc.instructions),n=next.steps.length;
@@ -324,7 +357,7 @@ export function removeStep(doc:CadDocument,at:number):BuildInstructions|undefine
  next.steps.splice(at-1,1);return tidy(next,doc.roots);
 }
 
-const STEPS_USAGE='steps | steps new [--per body|group|all] | steps put <bodies…> in <n> | steps add <bodies…> [at <n>] | steps move <n> to <m> | steps merge <n> | steps remove <n> | steps clear';
+const STEPS_USAGE='steps | steps new [--per body|group|all] | steps put <bodies…> in <n> | steps add <bodies…> [at <n>] | steps move <n> to <m> | steps merge <n> | steps view <n> <front|back|left|right|top|bottom|iso|default|az el> | steps remove <n> | steps clear';
 export const stepsUsage=()=>t`Usage: ${STEPS_USAGE}.`;
 const usageError=()=>new Error(stepsUsage());
 const quote=(s:string)=>JSON.stringify(s);
@@ -381,6 +414,22 @@ export function parseStepsCommand(session:CadSession,tail:string,newId:()=>strin
    return edit(`steps move ${from} to ${to}`,doc=>moveStep(blank(doc.instructions),from,to),doc=>t`Step ${from} is step ${to} now.`+'\n'+formatSteps(doc));
   }
   case 'merge':{if(tokens.length!==2)throw usageError();const at=stepNumber(tokens[1]);return edit(`steps merge ${at}`,doc=>mergeSteps(doc,at),doc=>t`Joined steps ${at} and ${at+1}.`+'\n'+formatSteps(doc));}
+  case 'view':{
+   const at=stepNumber(tokens[1]);
+   if(tokens.length===3){
+    const name=word(2);
+    if(name==='default'||name==='reset'||name==='clear')return edit(`steps view ${at} default`,doc=>setStepView(doc,at,undefined),doc=>t`Step ${at} uses the default view.`+'\n'+formatSteps(doc));
+    const named=NAMED_STEP_VIEWS[name];if(!named)throw usageError();
+    return edit(`steps view ${at} ${name}`,doc=>setStepView(doc,at,named),doc=>t`Step ${at} looks from ${name}.`+'\n'+formatSteps(doc));
+   }
+   if(tokens.length===4){
+    const az=Number(tokens[2].value),el=Number(tokens[3].value);
+    if(!Number.isFinite(az)||!Number.isFinite(el)||el<-89||el>89)throw usageError();
+    const a=az*Math.PI/180,e=el*Math.PI/180,eye:Vec3=[Math.cos(e)*Math.sin(a),-Math.cos(e)*Math.cos(a),Math.sin(e)];
+    return edit(`steps view ${at} ${az} ${el}`,doc=>setStepView(doc,at,{eye,up:[0,0,1]}),doc=>t`Step ${at} view set.`+'\n'+formatSteps(doc));
+   }
+   throw usageError();
+  }
   case 'remove':case 'delete':{if(tokens.length!==2)throw usageError();const at=stepNumber(tokens[1]);return edit(`steps remove ${at}`,doc=>removeStep(doc,at),doc=>t`Removed step ${at}; its bodies are in no step now.`+'\n'+formatSteps(doc));}
   case 'clear':{if(tokens.length!==1)throw usageError();return edit('steps clear',doc=>{const parts=doc.instructions?.parts;return parts?{version:1,steps:[],parts}:undefined;},()=>t('Removed all building steps. Part numbers and colours stay.'));}
   default:throw usageError();

@@ -8,7 +8,7 @@
 // its author, CrispStrobe, the sole copyright holder, who contributes this adaptation to CrispCAD
 // under BSD-3-Clause (ldraw-stl itself is published under MPL-2.0). See THIRD-PARTY-NOTICES.md and
 // docs/LDRAW.md.
-import {DECLARED_LICENCE_DOCUMENT_VERSION,INSTRUCTIONS_DOCUMENT_VERSION,LDRAW_COLOUR_PATTERN,LDRAW_PART_PATTERN,createDocument,declaredRecord,identityTransform,newId,t} from '@brickwright/cad-core';
+import {DECLARED_LICENCE_DOCUMENT_VERSION,INSTRUCTIONS_DOCUMENT_VERSION,INSTRUCTIONS_VIEW_DOCUMENT_VERSION,LDRAW_COLOUR_PATTERN,LDRAW_PART_PATTERN,createDocument,declaredRecord,identityTransform,newId,t} from '@brickwright/cad-core';
 import type {BuildInstructions,BuildPart,CadDocument,ModelProvenanceRecord,SolidNode,Vec3} from '@brickwright/cad-core';
 import {LDRAW_CHANGES,collectCredits,creditsText,isoDate,ldrawAsset} from './credits.js';
 import type {LdrawCredits} from './credits.js';
@@ -17,7 +17,7 @@ import {checkLdrawLicences} from './licences.js';
 import type {LdrawLicence} from './licences.js';
 import {SAME_LOOK,SHEET_THICKNESS_MM,bounds,buildShells,meshReport,toPrintSpace} from './mesh.js';
 import type {Shell} from './mesh.js';
-import {LdrawError,Resolver,colourInfo,flatten,isStepLine,normName,parseColours,refsOf,splitMpd} from './parse.js';
+import {LdrawError,Resolver,colourInfo,flatten,isStepLine,ldrawRotsteps,normName,parseColours,refsOf,splitMpd} from './parse.js';
 import type {LdrawStepPlace} from './parse.js';
 
 export interface LdrawLimits {
@@ -240,10 +240,12 @@ export async function ldrawImport(library:LdrawLibrary|undefined,input:LdrawInpu
   for(const [code,group] of groups)add(group,`${base} ${colourInfo(colours,code).name.replace(/_/g,' ')}`,code,false);
   for(const s of shells)if(!closed(s))add([s],label(s),s.colour,true);
  }else for(const s of shells)add([s],label(s),s.colour,!closed(s));
- const plan=options.split==='colour'?null:buildSteps(state.steps,bodyOf,fragment.roots,(file:string)=>resolver.get(file)??[],resolver,(file:string)=>tidy(resolver.origin.get(file)?.header.title??'')||file.replace(/\.(ldr|dat|mpd)$/i,''));
- if(plan&&!('part' in input)&&(plan.steps.length||Object.keys(tags).length)){
-  fragment.instructions={version:1,steps:'part' in input?[]:plan.steps,...(plan.subassemblies.length&&!('part' in input)?{subassemblies:plan.subassemblies}:{}),...(Object.keys(tags).length?{parts:tags}:{})};
-  fragment.version=Math.max(fragment.version,INSTRUCTIONS_DOCUMENT_VERSION) as CadDocument['version'];
+ const plan=options.split==='colour'?null:buildSteps(state.steps,bodyOf,fragment.roots,(file:string)=>resolver.get(file)??[],resolver,(file:string)=>tidy(resolver.origin.get(file)?.header.title??'')||file.replace(/\.(ldr|dat|mpd)$/i,''),root);
+ if(plan&&((!('part' in input)&&plan.steps.length)||Object.keys(tags).length)){
+  const steps='part' in input?[]:plan.steps;
+  const hasView=steps.some(s=>s.view!==undefined);
+  fragment.instructions={version:1,steps,...(plan.subassemblies.length&&!('part' in input)?{subassemblies:plan.subassemblies}:{}),...(Object.keys(tags).length?{parts:tags}:{})};
+  fragment.version=Math.max(fragment.version,hasView?INSTRUCTIONS_VIEW_DOCUMENT_VERSION:INSTRUCTIONS_DOCUMENT_VERSION) as CadDocument['version'];
  }
  if(provenance.records.length){
   fragment.provenance=provenance;
@@ -272,7 +274,7 @@ export function ldrawStepCount(lines:readonly string[]):number{
  * more is a sub-assembly, built in its own steps just before the step that adds it, once for all its uses
  * in that step (the further uses are its copies). Smaller sub-models count as parts of the step using them.
  */
-function buildSteps(places:ReadonlyMap<number,readonly LdrawStepPlace[]>,bodyOf:ReadonlyMap<number,string>,roots:readonly string[],linesOf:(file:string)=>readonly string[],resolver:Resolver,nameOf:(file:string)=>string){
+function buildSteps(places:ReadonlyMap<number,readonly LdrawStepPlace[]>,bodyOf:ReadonlyMap<number,string>,roots:readonly string[],linesOf:(file:string)=>readonly string[],resolver:Resolver,nameOf:(file:string)=>string,mainFile:string){
  const partCount=new Map<string,number>(),parts=(file:string,depth=0):number=>{
   const known=partCount.get(file);if(known!==undefined)return known;
   if(depth>64)return 0;
@@ -301,19 +303,22 @@ function buildSteps(places:ReadonlyMap<number,readonly LdrawStepPlace[]>,bodyOf:
   placedBodies.add(body);
  }
  for(const id of roots)if(!placedBodies.has(id))put('',0,id);
+ const rotCache=new Map<string,ReturnType<typeof ldrawRotsteps>>();
+ const rotOf=(file:string,step:number)=>{let m=rotCache.get(file);if(!m)rotCache.set(file,m=ldrawRotsteps(linesOf(file)));return m.get(step);};
  const steps:BuildInstructions['steps']=[],subassemblies:NonNullable<BuildInstructions['subassemblies']>=[];
  const emit=(ctx:string,sub?:Sub,depth=0)=>{
   if(depth>64)return;
   const own=buckets.get(ctx)??new Map<number,string[]>(),children=[...subs.values()].filter(s=>s.parent===ctx);
   const order=[...new Set([...own.keys(),...children.map(c=>c.step)])].sort((a,b)=>a-b);
+  const file=sub?sub.file:mainFile;
   for(const step of order){
    const adds=children.filter(c=>c.step===step);
    for(const child of adds){
     subassemblies.push({id:child.id,name:nameOf(child.file).slice(0,160),...(child.uses.length>1?{count:Math.min(child.uses.length,999)}:{}),...(child.copies.length?{copies:child.copies}:{})});
     emit(child.key,child,depth+1);
    }
-   const bodies=own.get(step)??[];
-   if(bodies.length||adds.length)steps.push({id:newId(),bodies,...(sub?{sub:sub.id}:{}),...(adds.length?{add:adds.map(a=>a.id)}:{})});
+   const bodies=own.get(step)??[],view=rotOf(file,step);
+   if(bodies.length||adds.length)steps.push({id:newId(),bodies,...(sub?{sub:sub.id}:{}),...(adds.length?{add:adds.map(a=>a.id)}:{}),...(view?{view}:{})});
   }
  };
  emit('');

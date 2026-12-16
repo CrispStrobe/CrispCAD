@@ -8,7 +8,7 @@ import {NonCommercialUseError,bookletTrademarkNote,getLocale,planBooklet,setLoca
 import type {Booklet,BookletStep,BuildPartRow,CadDocument} from '@brickwright/cad-core';
 import {PdfDocument,textWidth,wrapText} from './pdf.js';
 import type {PdfPage} from './pdf.js';
-import {DEFAULT_VIEW,boxCorners,meshBox,rasterize,screenExtent} from './raster.js';
+import {DEFAULT_VIEW,boxCorners,meshBox,projectToImage,rasterize,screenExtent} from './raster.js';
 import type {RasterMesh,RasterView} from './raster.js';
 
 /** A body as the kernel built it: world millimetres. */
@@ -24,6 +24,8 @@ export interface BookletOptions {
  /** Picture resolution in dots per inch (default 150; 72 to 300). */
  readonly dpi?:number;
  readonly view?:RasterView;
+ /** Steps per page: `1` (default), `2`, or `'auto'` (packs two small non-sub-assembly steps side by side). */
+ readonly stepsPerPage?:1|2|'auto';
  /** Title on the cover and every page (default: the project's). */
  readonly title?:string;
  /** The user confirmed non-commercial use (needed when a source allows nothing else). */
@@ -52,11 +54,18 @@ function makeBooklet(doc:CadDocument,meshes:readonly BookletMesh[],options:Bookl
  const title=(options.title??doc.title).trim().slice(0,120)||t('Building instructions');
  const pdf=new PdfDocument({title,producer:'CrispCAD'});
  const meshOf=(ids:readonly string[],style:(id:string)=>RasterMesh['style']):RasterMesh[]=>ids.flatMap(id=>{const m=byId.get(id);return m&&m.indices.length?[{id,positions:m.positions,indices:m.indices,color:m.color,style:style(id)}]:[];});
- const picture=(ids:readonly string[],style:(id:string)=>RasterMesh['style'],w:number,h:number,background:string,fit?:{min:number[];max:number[]},mmPerPixel?:number)=>{
+ const picture=(ids:readonly string[],style:(id:string)=>RasterMesh['style'],w:number,h:number,background:string,fit?:{min:number[];max:number[]},mmPerPixel?:number,v:RasterView=view)=>{
   const width=px(w),height=px(h);
-  return pdf.addImage({width,height,rgb:rasterize(meshOf(ids,style),view,{width,height,background,highlight:HIGHLIGHT,...(fit?{fit}:{}),...(mmPerPixel?{mmPerPixel}:{}),line:dpi>=200?2:1.4})});
+  return pdf.addImage({width,height,rgb:rasterize(meshOf(ids,style),v,{width,height,background,highlight:HIGHLIGHT,...(fit?{fit}:{}),...(mmPerPixel?{mmPerPixel}:{}),line:dpi>=200?2:1.4})});
  };
- const steps=booklet.steps,total=1+Math.max(1,Math.ceil(booklet.parts.length/24))+steps.length+1;let done=0;
+ const steps=booklet.steps,perPageMode=options.stepsPerPage??1;
+ const canPair=(s:BookletStep)=>!s.sub&&(perPageMode===2||(perPageMode==='auto'&&s.parts.length<=3&&!s.adds.length));
+ const stepPages:BookletStep[][]=[];
+ for(let i=0;i<steps.length;){
+  if(perPageMode!==1&&i+1<steps.length&&canPair(steps[i])&&canPair(steps[i+1])){stepPages.push([steps[i],steps[i+1]]);i+=2;}
+  else{stepPages.push([steps[i]]);i++;}
+ }
+ const total=1+Math.max(1,Math.ceil(booklet.parts.length/24))+stepPages.length+1;let done=0;
  const tick=()=>options.progress?.(++done,total);
  const footer=(p:PdfPage,n:number)=>{p.text(10,H-6,title.slice(0,90),7,{color:MUTED});p.text(W-10,H-6,String(n),9,{bold:true,color:MUTED,align:'right'});};
 
@@ -108,42 +117,88 @@ function makeBooklet(doc:CadDocument,meshes:readonly BookletMesh[],options:Bookl
  const fits=new Map([...finalOf].map(([k,ids])=>[k,meshBox(meshOf(ids,()=>'plain'))]));
  // Each step is fitted to what is built so far, zoomed in at most 2.2 times the finished model's picture,
  // and never zoomed in again once it zoomed out (the model only grows).
- const mmPer=(box:{min:number[];max:number[]},w:number,h:number)=>{const e=screenExtent(boxCorners(box),view);return Math.max((e.maxU-e.minU)/(px(w)*0.88),(e.maxV-e.minV)/(px(h)*0.88),1e-6);};
+ const mmPer=(box:{min:number[];max:number[]},w:number,h:number,v:RasterView)=>{const e=screenExtent(boxCorners(box),v);return Math.max((e.maxU-e.minU)/(px(w)*0.88),(e.maxV-e.minV)/(px(h)*0.88),1e-6);};
  const zoomed=new Map<string,number>();
  const subPictures=new Map<string,number>();
- for(const step of steps){
-  const p=pdf.page(W,H);p.rect(0,0,W,H,page);
-  const fresh=new Set(step.fresh),context=step.sub?.id??'';
-  // Step number, then the parts box beside it.
-  const numberSize=small?24:34;p.text(10,small?20:26,String(step.number),numberSize,{bold:true});
-  let x0=10+textWidth(String(step.number),numberSize,true)+5,top=small?6:8;
+ const sameView=(a:RasterView,b:RasterView)=>a.eye.every((v,i)=>Math.abs(v-b.eye[i])<1e-3);
+ const prevView=new Map<string,RasterView>();
+ const drawStep=(p:PdfPage,step:BookletStep,panelX:number,panelW:number,compact:boolean)=>{
+  const fresh=new Set(step.fresh),context=step.sub?.id??'',stepView:RasterView=step.view??view;
+  const lastV=prevView.get(context)??view,turned=!sameView(stepView,lastV);
+  prevView.set(context,stepView);
+  const pad=compact?6:10,numberSize=compact?(small?18:24):(small?24:34);
+  p.text(panelX+pad,small?20:26,String(step.number),numberSize,{bold:true});
+  let x0=panelX+pad+textWidth(String(step.number),numberSize,true)+(compact?3:5),top=small?6:8;
+  if(turned){
+   const badge=t('Turned'),bw=textWidth(badge,small?6:7.5,true)+4;
+   p.rect(panelX+panelW-pad-bw,top,bw,small?5:6,SUB,SUB_FRAME,1.5,0.3);
+   p.text(panelX+panelW-pad-bw/2,top+(small?3.8:4.5),badge,small?6:7.5,{bold:true,color:'#8a6400',align:'centre'});
+  }
   if(step.sub){const label=step.sub.count>1?`${step.sub.name}  ${step.sub.count}×`:step.sub.name;p.text(x0,small?10:12,t`Sub-assembly: ${label}`.slice(0,90),small?7:9,{bold:true,color:'#8a6400'});top+=small?6:7;}
   const cells=[...step.parts.map(row=>({kind:'part' as const,row})),...step.adds.map(a=>({kind:'sub' as const,a}))];
-  const cellW=thumbW+4,cellH=thumbH+(small?6:8),cols=Math.max(1,Math.floor((W-x0-12)/cellW)),rows=Math.ceil(cells.length/cols);
+  const cThumbW=compact?thumbW*0.8:thumbW,cThumbH=compact?thumbH*0.8:thumbH;
+  const cellW=cThumbW+4,cellH=cThumbH+(small?5.5:7.5),availW=panelX+panelW-pad-x0-(turned?22:0),cols=Math.max(1,Math.floor(availW/cellW)),rows=Math.ceil(cells.length/cols);
   let pictureTop=small?26:34;
   if(cells.length){
    const boxW=Math.min(cells.length,cols)*cellW+3,boxH=rows*cellH+3;
    p.rect(x0,top,boxW,boxH,BOX,FRAME,2.4,0.35);
    cells.forEach((cell,i)=>{
     const x=x0+1.5+(i%cols)*cellW,y=top+1.5+Math.floor(i/cols)*cellH;
-    if(cell.kind==='part'){const id=thumbs.get(cell.row.key);if(id!==undefined)p.image(id,x+2,y,thumbW,thumbH);p.text(x+2,y+thumbH+(small?4:5),`${cell.row.quantity}×`,small?7:9,{bold:true});}
+    if(cell.kind==='part'){const id=thumbs.get(cell.row.key);if(id!==undefined)p.image(id,x+2,y,cThumbW,cThumbH);p.text(x+2,y+cThumbH+(small?3.8:4.8),`${cell.row.quantity}×`,small?6.5:8.5,{bold:true});}
     else{
      let id=subPictures.get(cell.a.id);
      if(id===undefined){const ids=steps.filter(s=>s.sub?.id===cell.a.id).at(-1)?.drawn??[];id=picture(ids,()=>'plain',thumbW,thumbH,BOX);subPictures.set(cell.a.id,id);}
-     p.image(id,x+2,y,thumbW,thumbH);p.text(x+2,y+thumbH+(small?4:5),`${cell.a.count}×`,small?7:9,{bold:true});
+     p.image(id,x+2,y,cThumbW,cThumbH);p.text(x+2,y+cThumbH+(small?3.8:4.8),`${cell.a.count}×`,small?6.5:8.5,{bold:true});
     }
    });
    pictureTop=Math.max(pictureTop,top+boxH+3);
   }
-  const pictureH=H-pictureTop-10,pictureW=W-20;
+  const hasCallout=!compact&&!step.sub&&step.adds.length>0;
+  const calloutW=hasCallout?(small?38:52):0;
+  const pictureH=H-pictureTop-10,pictureW=panelW-pad*2-(calloutW?calloutW+4:0);
   const fresh3=(id:string)=>fresh.has(id)?'new' as const:'old' as const;
   const [w,h]=step.sub?[pictureW-4,pictureH-4]:[pictureW,pictureH],box=meshBox(meshOf(step.drawn,()=>'plain')),whole=fits.get(context);
-  const scale=Number.isFinite(box.min[0])&&whole&&Number.isFinite(whole.min[0])?Math.max(mmPer(box,w,h),mmPer(whole,w,h)/2.2,zoomed.get(context)??0):undefined;
-  if(scale)zoomed.set(context,scale);
+  const scaleKey=`${context}:${stepView.eye.map(v=>v.toFixed(2)).join(',')}:${compact?2:1}`;
+  const scale=Number.isFinite(box.min[0])&&whole&&Number.isFinite(whole.min[0])?Math.max(mmPer(box,w,h,stepView),mmPer(whole,w,h,stepView)/2.2,zoomed.get(scaleKey)??0):undefined;
+  if(scale)zoomed.set(scaleKey,scale);
+  const imgX=panelX+pad+(step.sub?2:0),imgY=pictureTop+(step.sub?2:0);
   if(step.sub){
-   p.rect(10,pictureTop,pictureW,pictureH,SUB,SUB_FRAME,3,0.5);
-   p.image(picture(step.drawn,fresh3,w,h,SUB,box,scale),12,pictureTop+2,w,h);
-  }else p.image(picture(step.drawn,fresh3,w,h,page,box,scale),10,pictureTop,w,h);
+   p.rect(panelX+pad,pictureTop,pictureW,pictureH,SUB,SUB_FRAME,3,0.5);
+   p.image(picture(step.drawn,fresh3,w,h,SUB,box,scale,stepView),imgX,imgY,w,h);
+  }else p.image(picture(step.drawn,fresh3,w,h,page,box,scale,stepView),imgX,imgY,w,h);
+  // Placement arrow: points onto the new part(s) when added to an existing build.
+  if(step.fresh.length&&step.drawn.length>step.fresh.length){
+   const freshBox=meshBox(meshOf(step.fresh,()=>'plain'));
+   const topCenter=[(freshBox.min[0]+freshBox.max[0])/2,(freshBox.min[1]+freshBox.max[1])/2,freshBox.max[2]];
+   const projected=projectToImage(topCenter,stepView,box,{width:px(w),height:px(h),mmPerPixel:scale});
+   if(projected){
+    const tx=imgX+projected[0]*w,ty=imgY+projected[1]*h;
+    const ay1=Math.max(imgY+2,ty-(small?11:15)),ay2=Math.max(ay1+4,ty-2);
+    if(tx>=imgX+2&&tx<=imgX+w-2&&ay2<=imgY+h-2)p.arrow(tx,ay1,tx,ay2,HIGHLIGHT,0.75,2.6);
+   }
+  }
+  // Sub-assembly callout beside the step picture with picture and copy count.
+  if(hasCallout){
+   const cx=panelX+pad+pictureW+4,cardH=Math.min(small?32:42,(pictureH-2*(step.adds.length-1))/step.adds.length);
+   step.adds.forEach((a,idx)=>{
+    const cy=pictureTop+idx*(cardH+2);
+    p.rect(cx,cy,calloutW,cardH,SUB,SUB_FRAME,2.4,0.45);
+    const picId=subPictures.get(a.id);
+    const pw=Math.min(calloutW-6,cardH-10),ph=pw*0.75;
+    if(picId!==undefined)p.image(picId,cx+(calloutW-pw)/2,cy+2,pw,ph);
+    const countLabel=`${a.count}× ${a.name}`;
+    p.text(cx+calloutW/2,cy+cardH-3,fit(countLabel,small?6:7.5,calloutW-4),small?6:7.5,{bold:true,color:'#8a6400',align:'centre'});
+   });
+  }
+ };
+ for(const group of stepPages){
+  const p=pdf.page(W,H);p.rect(0,0,W,H,page);
+  if(group.length===2){
+   const half=W/2;
+   drawStep(p,group[0],0,half,true);
+   p.line(half,8,half,H-10,FRAME,0.3);
+   drawStep(p,group[1],half,half,true);
+  }else drawStep(p,group[0],0,W,false);
   footer(p,n++);tick();
  }
 

@@ -36,11 +36,18 @@ surfaces) are counted too; the bill of materials lists them without a volume (`o
 ## The booklet
 
 - A step's picture shows what is built so far of the model or the sub-assembly; the new parts have an orange rim, earlier
-  ones are a little paler. Outlines are drawn where faces meet at more than 32°, where parts meet and around the outline; they
-  come from the picture, not from the LDraw edge lines, so they work for every body.
-- Each picture fits what is built so far, zoomed in at most 2.2 times the finished model's picture, and never zooms in again once
-  it zoomed out. All pictures look from one direction (front left, above).
-- A sub-assembly's steps are framed; the step that adds it shows its picture in the parts box with how often it is needed.
+  ones are a little paler, and an orange placement arrow points onto where the new part(s) go. Outlines are drawn where faces
+  meet at more than 32°, where parts meet and around the outline; they come from the picture, not from the LDraw edge lines,
+  so they work for every body.
+- Per-step views (document version 74): LDraw `0 ROTSTEP` turns (`REL`, `ABS`, `ADD`, `END`) and `steps view <n> …` store a
+  step's viewing direction; when a step turns the model, a `Turned` badge appears beside the step number.
+- Several small steps on one page (`stepsPerPage: 2 | 'auto'`, CLI `--per-page`, editor selector *Steps per page*): packs two
+  consecutive small non-sub-assembly steps side by side with a vertical divider.
+- A sub-assembly's steps are framed; the step that adds it shows its picture and copy count both in the parts box and in a
+  framed callout card beside the step picture.
+- Single LDraw library parts inserted by hand keep their part number and colour (`instructions.parts`), so own kits of inserted
+  parts group by part and colour.
+- MCP and the CLI support models up to 16 MiB (`MAX_DOCUMENT_BYTES`); MCP PDF answers stay under 3 MiB (CLI up to 256 MiB).
 - Parts are drawn at one scale; small ones up to four times larger.
 - Words in English or German (`--locale`); A4, A5 or Letter, landscape; light blue pages or white ones for less ink.
 - The credits page names the model's files (title, authors, licence) and the LDraw.org Parts Library with every author of
@@ -54,12 +61,3 @@ under 3 MiB, so large LDraw models are for the editor.
 
 Original layout and code: a step number, a parts box and a large picture are what printed building instructions have in common;
 no layout, artwork or code of any publisher or program (LPub3D and other LDraw tools included) was used.
-
-## Open (PLAN.md P35b)
-
-- `ROTSTEP` turns and per-step views.
-- Several small steps on one page.
-- Arrows or callouts where a part goes; a picture of each sub-assembly with its copy count beside the step.
-- MCP and the CLI stop at 1 MiB models (a few dozen LDraw parts).
-- Single library parts inserted by hand carry no part number (kept at document version 5), so own kits of inserted parts group
-  by body.

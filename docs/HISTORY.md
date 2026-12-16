@@ -11,6 +11,20 @@ Newest first.
 
 ## 2026-12-16
 
+- **P35b completed — building instructions follow-ups (document version 74)** (`packages/core/src/document-version.ts`,
+  `packages/core/src/document.ts`, `packages/core/src/instructions.ts`, `packages/core/src/session.ts`,
+  `packages/geometry/src/ldraw/parse.ts`, `packages/geometry/src/ldraw/import.ts`, `packages/geometry/src/instructions/pdf.ts`,
+  `packages/geometry/src/instructions/raster.ts`, `packages/geometry/src/instructions/booklet.ts`,
+  `packages/editor/src/instructions-panel.ts`, `apps/mcp/host.mjs`, `apps/cli/crispcad.mjs`,
+  `scripts/verify-brickwright.mjs`):
+  Added per-step viewing directions (`BuildStep.view`, document version 74) from LDraw `0 ROTSTEP` (`REL`/`ABS`/`ADD`/`END`)
+  and `steps view <n> …`, with a `Turned` badge on rotated steps and live dialog preview; 2-up compact pages
+  (`stepsPerPage: 1 | 2 | 'auto'`, CLI `--per-page`, editor selector); orange placement arrows pointing onto new parts
+  (`projectToImage` + `PdfPage.arrow`) and framed sub-assembly callout cards with picture and copy count beside the step;
+  raised MCP/CLI editable model limit from 1 MiB to `MAX_DOCUMENT_BYTES` (16 MiB); preserved LDraw `instructions.parts`
+  for hand-inserted single library parts. Verified with `tests/instructions.test.ts` (12/12), `node scripts/check-i18n.mjs`,
+  `scripts/verify-brickwright.mjs` (versions 41–74), visually inspected a 5-page 2-up/rotated/arrowed booklet PDF, and
+  `tests/browser/instructions.spec.ts` on `chromium` and `ipad` (2/2).
 - **P13b completed — script numbers from the view: point lists, profiles, repeat copy 0, design parameters, hidden bores, small steps** (`packages/core/src/code-numbers.ts`, `packages/core/src/code-number-commands.ts`, `packages/core/src/session.ts`, `packages/core/src/locales/de-script-numbers.ts`, `packages/editor/src/script-number-tool.ts`, `packages/editor/src/tool-handle.ts`):
   Point lists (`extrude`, `revolve`, `polyhedron`, `loft`, `polygon2d`) and profile numbers (`circle2d`, `rectangle2d`,
   `move2d`, `rotate2d`, `offset2d`, `text2d`, `spurGear2d`) now expose per-point/profile arguments and arrows via

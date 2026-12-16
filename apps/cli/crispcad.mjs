@@ -14,7 +14,7 @@ const usage=()=>t('CrispCAD CLI\nnode apps/cli/crispcad.mjs commands\nnode apps/
  +t('node apps/cli/crispcad.mjs stl <project.bcad> <out.stl> [--notes "<modification notes>"]\n')
  +t('node apps/cli/crispcad.mjs 3mf <project.bcad> <out.3mf> [--notes "<modification notes>"]\n')
  +t('node apps/cli/crispcad.mjs bom <project.bcad> [--exact] [--csv <out.csv>]\n')
- +t('node apps/cli/crispcad.mjs instructions <project.bcad> <out.pdf> [--locale de] [--paper a4|a5|letter] [--white] [--dpi <72..300>] [--title <text>] [--non-commercial]: the building instructions booklet; run <project.bcad> "steps new" makes steps to order by hand\n')
+ +t('node apps/cli/crispcad.mjs instructions <project.bcad> <out.pdf> [--locale de] [--paper a4|a5|letter] [--white] [--dpi <72..300>] [--per-page 1|2|auto] [--title <text>] [--non-commercial]: the building instructions booklet; run <project.bcad> "steps new" makes steps to order by hand\n')
  +t('node apps/cli/crispcad.mjs obj <project.bcad> <out.obj> (writes out.obj and out.mtl)\n')
  +t('stl, 3mf and obj take [--objects <id>,<id>...] for some bodies only. import also reads <file.stl|file.obj|file.ply|file.3mf> as mesh bodies (an OBJ with the .mtl beside it), up to 16 MiB; drawing also writes .dwg.\n')
  +t('node apps/cli/crispcad.mjs dat <project.bcad> <out.dat> [--objects <id>,<id>...] [--title <text>] [--author <name>] [--license <text>] (LDraw part). import also reads LDraw models <file.ldr|file.mpd|file.dat> [--by-colour] [--non-commercial] [--credits <out.txt>], with sub-models beside them; run <project.bcad> "ldraw part 3001" inserts a library part. LDraw files come from LDRAW_LIB or [--ldraw-lib <complete.zip|folder>], or with [--online] from the online mirror.\n')
@@ -87,6 +87,7 @@ for(let i=0;i<argv.length;i++){
  else if(argv[i]==='--paper'&&['a4','a5','letter'].includes(argv[i+1]))booklet.paper=argv[++i];
  else if(argv[i]==='--white')booklet.background='white';
  else if(argv[i]==='--dpi'&&argv[i+1])booklet.dpi=Number(argv[++i]);
+ else if(argv[i]==='--per-page'&&['1','2','auto'].includes(argv[i+1])){const v=argv[++i];booklet.stepsPerPage=v==='auto'?'auto':Number(v);}
  else if(argv[i]==='--help'||argv[i]==='-h'){process.stdout.write(usage());process.exit(0);}
  else if(argv[i].startsWith('--')){process.stderr.write(t`Unknown argument: ${argv[i]}\n`);process.exit(1);}
  else positional.push(argv[i]);

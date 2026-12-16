@@ -51,7 +51,7 @@ export const messages: Record<string,string> = {
   "Project changed outside this session. Existing file and history were preserved.": "Das Projekt wurde außerhalb dieser Sitzung geändert. Die vorhandene Datei und der Verlauf wurden erhalten.",
   "Choose a regular history-inclusive .bcad file of at most 64 MiB": "Wähle eine reguläre .bcad-Datei mit Verlauf und höchstens 64 MiB",
   "Project already has an MCP writer lock: {0}. Stop that writer, or inspect a stale lock before removing it.": "Das Projekt hat bereits eine MCP-Schreibsperre: {0}. Beende den schreibenden Prozess oder überprüfe eine veraltete Sperre, bevor du sie entfernst.",
-  "MCP editable model exceeds 1 MiB; the GUI supports larger projects": "Das über MCP bearbeitbare Modell überschreitet 1 MiB; die grafische Oberfläche unterstützt größere Projekte",
+  "MCP editable model exceeds 16 MiB": "Das über MCP bearbeitbare Modell überschreitet 16 MiB",
   "MCP host is closed": "Der MCP-Host ist geschlossen",
   "Unknown tool": "Unbekanntes Werkzeug",
   "Code object not found": "Codeobjekt nicht gefunden",

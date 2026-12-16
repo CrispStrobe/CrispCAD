@@ -11,7 +11,7 @@ document versions: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 | Repo | Current state |
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at fbad21dea; released kernel `@crispcad/exact-kernel` **0.1.17**; catalog 2,402 CC0 models; ratchets green. |
-| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **73** (one constant: `packages/core/src/document-version.ts`). Full browser suite not yet run on one commit (P0). |
+| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **74** (one constant: `packages/core/src/document-version.ts`). Full browser suite not yet run on one commit (P0). |
 | BrickWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **0551414** (#2786, merged as dc956cffd6). `main` is red since 6b54697e45 (workflow files reformatted; another session fixes the tests). |
 
 ## Rules for every task
@@ -49,7 +49,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 | 2 | P0 full browser pass on one commit (results so far in TEST-RUNS.md); then P18, P19 | |
 | 3 | P12d freeform | prototype on `main`; owner answers first ([FREEFORM.md](FREEFORM.md)) |
 | 4 | P37 printed joints | waiting for test prints |
-| 7 | P35b building instructions, P26b FreeCAD import, P36b STEP to features | follow-ups |
+| 7 | P26b FreeCAD import, P36b STEP to features | follow-ups |
 | 8 | P12b2 surfaces, P12c2 sheet metal | follow-ups |
 | 9 | P2 BrickWright `main` gates | other sessions own most of it |
 | 10 | P20b, P28b, P29b, P38b | need a person or a printer |
@@ -89,10 +89,6 @@ DXF and SVG import as constrained geometry. **Done when** each kind works by too
 state, "insert before" as a splice tried on a copy). **Done when** the owner agrees; then its three build steps become tasks here.
 
 ### Follow-ups of finished tasks
-
-**P35b. Building instructions: what is left (M).** ROTSTEP and per-step views, several steps a page, arrows or callouts, larger
-models over MCP/CLI, part numbers for hand-inserted parts. **Done when** each item has a test and a looked-at booklet. List:
-[BUILDING-INSTRUCTIONS.md](BUILDING-INSTRUCTIONS.md#open-planmd-p35b).
 
 **P26b. FreeCAD import: what is left (M).** Five healed bodies come in only as meshes (kernel lab), one window frame is refused by
 the `.brep` reader; sketches on side faces or datums do not follow changes; `App::Link`; per-face colours. **Done when** each is

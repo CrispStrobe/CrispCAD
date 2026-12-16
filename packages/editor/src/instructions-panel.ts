@@ -42,10 +42,11 @@ export function mountInstructionsPanel(shell:HTMLElement,session:CadSession,host
  // The booklet.
  const language=select(t('Language'),[['en','English'],['de','Deutsch']],getLocale());
  const paper=select(t('Paper'),[['a4','A4'],['a5','A5'],['letter','Letter']],'a4');
+ const perPage=select(t('Steps per page'),[['1','1'],['auto',t('Auto (2 small)')],['2','2']],'1');
  const white=el('input');white.type='checkbox';const whiteLabel=el('label','manufacturing-toggle');whiteLabel.append(white,t('White pages (less ink)'));
  let running:AbortController|undefined;
  const exportPdf=button(t('Export PDF'),()=>void exportBooklet(),'primary'),cancel=button(t('Cancel'),()=>running?.abort());cancel.hidden=true;
- const exportRow=el('div','assembly-form');exportRow.append(language.wrap,paper.wrap,whiteLabel,exportPdf,cancel);
+ const exportRow=el('div','assembly-form');exportRow.append(language.wrap,paper.wrap,perPage.wrap,whiteLabel,exportPdf,cancel);
  const head=el('header','dialog-head');head.append(heading,iconButton('Close',t('Close'),()=>dialog.close(),'dialog-close'));
  dialog.append(head,summary,list,picture,putRow,makeRow,el('h3','',t('Booklet')),exportRow,status);
  dialog.addEventListener('keydown',event=>event.stopPropagation());
@@ -89,7 +90,7 @@ export function mountInstructionsPanel(shell:HTMLElement,session:CadSession,host
   try{
    const meshes=await host.meshes(),byId=new Map(meshes.map(m=>[m.id,m])),freshIds=new Set(step.fresh);
    const drawn=step.drawn.flatMap(id=>{const m=byId.get(id);return m?[{id,positions:m.positions,indices:m.indices,color:m.color,style:freshIds.has(id)?'new' as const:'old' as const}]:[];});
-   const rgb=rasterize(drawn,DEFAULT_VIEW,{width:picture.width,height:picture.height,background:'#e4eff8',highlight:'#ff7a00'});
+   const rgb=rasterize(drawn,step.view??DEFAULT_VIEW,{width:picture.width,height:picture.height,background:'#e4eff8',highlight:'#ff7a00'});
    const image=new ImageData(picture.width,picture.height);
    for(let i=0,j=0;i<rgb.length;i+=3,j+=4){image.data[j]=rgb[i];image.data[j+1]=rgb[i+1];image.data[j+2]=rgb[i+2];image.data[j+3]=255;}
    picture.getContext('2d')?.putImageData(image,0,0);picture.hidden=false;
@@ -99,7 +100,8 @@ export function mountInstructionsPanel(shell:HTMLElement,session:CadSession,host
  }
  async function exportBooklet(){
   const doc=session.state.document,controller=new AbortController();running=controller;cancel.hidden=false;render();
-  const options:BookletWorkerOptions={locale:language.select.value as 'en'|'de',paper:paper.select.value as 'a4'|'a5'|'letter',...(white.checked?{background:'white' as const}:{})};
+  const spp=perPage.select.value==='auto'?'auto' as const:Number(perPage.select.value) as 1|2;
+  const options:BookletWorkerOptions={locale:language.select.value as 'en'|'de',paper:paper.select.value as 'a4'|'a5'|'letter',stepsPerPage:spp,...(white.checked?{background:'white' as const}:{})};
   report(t('Drawing the booklet…'));
   try{
    const done=await host.withConfirmation(confirmed=>host.booklet(doc,{...options,...confirmed},(page,total)=>report(t`Drawing page ${page} of ${total}…`),controller.signal));

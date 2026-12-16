@@ -192,6 +192,34 @@ export interface FlattenState {uncertified:number;readonly missing:Set<string>;r
 export interface LdrawStepPlace {readonly file:string;readonly step:number;readonly use:number}
 /** `0 STEP` or `0 ROTSTEP`: the end of a building step. */
 export const isStepLine=(line:string)=>/^\s*0\s+(?:STEP|ROTSTEP)\b/i.test(line);
+const norm3=(v:[number,number,number]):[number,number,number]=>{const l=Math.hypot(v[0],v[1],v[2])||1;return [v[0]/l,v[1]/l,v[2]/l];};
+const rotX=(v:[number,number,number],d:number):[number,number,number]=>{const r=d*Math.PI/180,c=Math.cos(r),s=Math.sin(r);return [v[0],v[1]*c-v[2]*s,v[1]*s+v[2]*c];};
+const rotY=(v:[number,number,number],d:number):[number,number,number]=>{const r=d*Math.PI/180,c=Math.cos(r),s=Math.sin(r);return [v[0]*c+v[2]*s,v[1],-v[0]*s+v[2]*c];};
+const rotZ=(v:[number,number,number],d:number):[number,number,number]=>{const r=d*Math.PI/180,c=Math.cos(r),s=Math.sin(r);return [v[0]*c-v[1]*s,v[0]*s+v[1]*c,v[2]];};
+const rotLdraw=(v:[number,number,number],rx:number,ry:number,rz:number):[number,number,number]=>norm3(rotY(rotZ(rotX(v,-rx),ry),-rz));
+/** Per-step viewing directions from `0 ROTSTEP <x> <y> <z> [REL|ABS|ADD]` and `0 ROTSTEP END` in an LDraw file (0-based step index). */
+export function ldrawRotsteps(lines:readonly string[]):Map<number,{eye:[number,number,number];up:[number,number,number]}>{
+ const out=new Map<number,{eye:[number,number,number];up:[number,number,number]}>();
+ const defEye=norm3([-1,-1.35,1.05]),defUp:[number,number,number]=[0,0,1];
+ let step=0,current:{eye:[number,number,number];up:[number,number,number]}|undefined;
+ for(const raw of lines){
+  const tk=raw.trim().split(/\s+/);
+  if(tk[0]!=='0')continue;
+  const cmd=tk[1]?.toUpperCase();
+  if(cmd==='STEP'){if(current)out.set(step,current);step++;continue;}
+  if(cmd!=='ROTSTEP')continue;
+  if(tk[2]?.toUpperCase()==='END'){current=undefined;step++;continue;}
+  const rx=Number(tk[2]),ry=Number(tk[3]),rz=Number(tk[4]),mode=(tk[5]??'REL').toUpperCase();
+  if(Number.isFinite(rx)&&Number.isFinite(ry)&&Number.isFinite(rz)){
+   const base=mode==='ABS'?{eye:[0,-1,0] as [number,number,number],up:defUp}:mode==='ADD'&&current?current:{eye:defEye,up:defUp};
+   const next={eye:rotLdraw(base.eye,rx,ry,rz),up:rotLdraw(base.up,rx,ry,rz)};
+   current=next;out.set(step,next);
+  }
+  step++;
+ }
+ if(current)out.set(step,current);
+ return out;
+}
 /** Flattens a model into triangles; everything it references must be loaded (Resolver.prefetch). */
 export function flatten(resolver:Resolver,lines:readonly string[],state:FlattenState,limits:{maxTriangles:number;maxParts:number}):LdrawTriangle[]{
  const tris:LdrawTriangle[]=[];let references=0,uses=0;

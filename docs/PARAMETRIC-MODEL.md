@@ -399,6 +399,10 @@ interface ExactFeature {
   document that holds only them keeps its version. What is written is the new id: an edit that stores a brick fit's value moves it
   from the former key to the new one, and a profile, a hole or a script that names a brick fit by its new id or name needs version
   73, so a reader that knows only the former ids refuses the document as too new. A profile may not hold one fit under both ids.
+- **Version 74 (2026-12-16) adds per-step viewing directions in building instructions** (`packages/core/src/instructions.ts`,
+  `INSTRUCTIONS_VIEW_DOCUMENT_VERSION`). A `BuildStep` may carry `view: { eye, up? }` (world millimetres, Z up), populated
+  from LDraw `0 ROTSTEP <x> <y> <z> [REL|ABS|ADD]` / `0 ROTSTEP END` or `steps view <n> …`. Documents without per-step
+  views keep their earlier version.
 - `display` is a cache: the exact result tessellated at 0.01 mm / 10°, bounded like a `mesh`
   node (750 000 coordinates, 1 500 000 indices). `sourceKey` is `exactFeatureKey(doc, id)`, a
   signature of the settings, the source subtree's geometry (ignoring IDs, names, colours,

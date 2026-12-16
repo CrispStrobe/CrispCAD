@@ -95,6 +95,16 @@ export function meshBox(meshes:readonly RasterMesh[]){
  for(const m of meshes)for(let i=0;i<m.positions.length;i+=3)for(let k=0;k<3;k++){const v=m.positions[i+k];if(v<min[k])min[k]=v;if(v>max[k])max[k]=v;}
  return {min,max};
 }
+/** Normalised `[nx, ny]` (0..1 from top-left) of a world point inside `rasterize`'s image. */
+export function projectToImage(point:readonly number[],view:RasterView,box:{readonly min:readonly number[];readonly max:readonly number[]},options:{readonly width:number;readonly height:number;readonly mmPerPixel?:number;readonly margin?:number}):[number,number]|undefined{
+ if(!Number.isFinite(box.min[0]))return undefined;
+ const {right,up}=viewAxes(view),ext=screenExtent(boxCorners(box),view),margin=options.margin??0.06;
+ const W=Math.max(1,Math.round(options.width)),H=Math.max(1,Math.round(options.height));
+ const scale=options.mmPerPixel?1/options.mmPerPixel:Math.min(W*(1-2*margin)/Math.max(ext.maxU-ext.minU,1e-6),H*(1-2*margin)/Math.max(ext.maxV-ext.minV,1e-6));
+ const cu=(ext.minU+ext.maxU)/2,cv=(ext.minV+ext.maxV)/2;
+ const nx=0.5+(dot(point,right)-cu)*scale/W,ny=0.5-(dot(point,up)-cv)*scale/H;
+ return Number.isFinite(nx)&&Number.isFinite(ny)?[nx,ny]:undefined;
+}
 
 /** Draws meshes into an RGB picture (row-major, 3 bytes per pixel). */
 export function rasterize(meshes:readonly RasterMesh[],view:RasterView,options:RasterOptions):Uint8Array{
