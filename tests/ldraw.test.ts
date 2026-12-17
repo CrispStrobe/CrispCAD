@@ -229,4 +229,39 @@ describe('LDraw commands, MCP and CLI',()=>{
   await expect(createLdrawLibraries('/nonexistent/ldraw')(false)).rejects.toThrow(/No LDraw library at/);expect(ldrawLibraryHint()).toMatch(/LDRAW_LIB.*--online/);
   expect(new LdrawMissingError(['a.dat'],false)).toBeInstanceOf(LdrawError);
  });
+ it('closes concentric wheel/gear ring gaps (> 2.5 mm) and handles 800 rims quickly (P4b)',async()=>{
+  const {weld,capLoops,buildShells}=await import('../packages/geometry/src/ldraw/mesh.js');
+  // 1. 400 open square chimneys (800 flat rims): AABB-culled capLoops completes well under 2 s.
+  const tris:{c:string;v:number[]}[]=[];
+  for(let gx=0;gx<20;gx++)for(let gy=0;gy<20;gy++){
+   const x=gx*4,y=gy*4,s=2,h=2;
+   const walls:[number[],number[],number[],number[]][]=[
+    [[x,y,0],[x+s,y,0],[x+s,y,h],[x,y,h]],
+    [[x+s,y,0],[x+s,y+s,0],[x+s,y+s,h],[x+s,y,h]],
+    [[x+s,y+s,0],[x,y+s,0],[x,y+s,h],[x+s,y+s,h]],
+    [[x,y+s,0],[x,y,0],[x,y,h],[x,y+s,h]],
+   ];
+   for(const [a,b,c,d] of walls){tris.push({c:'4',v:[...a,...b,...c]},{c:'4',v:[...a,...c,...d]});}
+  }
+  const t0=performance.now();
+  const capped=capLoops(weld(tris,1e-3),0.02);
+  expect(capped.capped).toBe(800);expect(capped.skipped).toBe(0);
+  expect(performance.now()-t0).toBeLessThan(2000);
+  // 2. Concentric wheel/gear flange with a 6 mm radial gap (> TUBE_WALL_MM=2.5) and 0.15 mm axial step:
+  //    outer wall r=12, inner bore wall r=6, closed at bottom z=0, open at top (z=10 outer, z=9.85 inner).
+  const ringTris:{c:string;p:number;v:number[]}[]=[];
+  const N=16,R=12,r=6,H=10,hInner=9.85;
+  for(let i=0;i<N;i++){
+   const a0=i*2*Math.PI/N,a1=(i+1)%N*2*Math.PI/N;
+   const o0=[R*Math.cos(a0),R*Math.sin(a0)],o1=[R*Math.cos(a1),R*Math.sin(a1)];
+   const i0=[r*Math.cos(a0),r*Math.sin(a0)],i1=[r*Math.cos(a1),r*Math.sin(a1)];
+   ringTris.push({c:'4',p:0,v:[o0[0],o0[1],0,o1[0],o1[1],0,o1[0],o1[1],H]},{c:'4',p:0,v:[o0[0],o0[1],0,o1[0],o1[1],H,o0[0],o0[1],H]});
+   ringTris.push({c:'4',p:0,v:[i1[0],i1[1],0,i0[0],i0[1],0,i0[0],i0[1],hInner]},{c:'4',p:0,v:[i1[0],i1[1],0,i0[0],i0[1],hInner,i1[0],i1[1],hInner]});
+   ringTris.push({c:'4',p:0,v:[o1[0],o1[1],0,o0[0],o0[1],0,i0[0],i0[1],0]},{c:'4',p:0,v:[o1[0],o1[1],0,i0[0],i0[1],0,i1[0],i1[1],0]});
+  }
+  const shells=buildShells(ringTris);
+  expect(shells).toHaveLength(1);
+  expect(shells[0].report.watertight).toBe(true);
+  expect(shells[0].report.volume).toBeGreaterThan(Math.PI*(R*R-r*r)*H*0.85);
+ });
 });

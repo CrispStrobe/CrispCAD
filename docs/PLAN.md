@@ -88,7 +88,6 @@ turning on the bed. **Done when** each measurement is in the profile or HISTORY.
 **P41. Small follow-ups (each S, take along).**
 - P27: run the LDraw corpus through `repair`; self-crossing inside one shell is only found, not fixed; two shells touching in a face stay two.
 - P14: BrickWright's plane picker offers faces through the SDK (with the next pin, P1).
-- P4b: a ring or fill for the gaps in wheels and gears (3739, 6573); the time for parts with a thousand rims (u9221) ([LDRAW.md](LDRAW.md#closing-parts)).
 - P23: kernel faults still in USD BRep 1.0.2 (elbow with a ball, refused by the P23a guard; non-square rounded corners up to
   0.24 % off; an outline missing its axis by 0.00001 mm fails to revolve): look again at the next USD BRep release.
 

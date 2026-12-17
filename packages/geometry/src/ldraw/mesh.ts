@@ -259,9 +259,19 @@ export function capLoops(mesh:IndexedMesh,tol:number,reading:Reading=READINGS[0]
  const inner=new Set<number>();
  if(reading.rings){
   const planes=loops.map(plane),order=loops.map((_,i)=>i).filter(i=>planes[i].flat).sort((a,b)=>planes[a].len-planes[b].len);
+  const loopBoxes=loops.map(loop=>{const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];for(const v of loop)for(let k=0;k<3;k++){const x=verts[v][k];if(x<min[k])min[k]=x;if(x>max[k])max[k]=x;}return {min,max};});
   const slits=new Map<number,number[]>();
-  for(const hole of order){
-   const h=planes[hole],outer=order.find(i=>planes[i].len>h.len&&planes[i].u.reduce((s,x,k)=>s+x*h.u[k],0)<-0.999&&h.P.every(p=>planes[i].off(p)<tol*2)&&insidePolygon(h.P[0],planes[i].P,planes[i].u));
+  const margin=tol*2;
+  for(let pos=0;pos<order.length;pos++){
+   const hole=order[pos],h=planes[hole],hb=loopBoxes[hole];
+   let outer:number|undefined;
+   for(let k=pos+1;k<order.length;k++){
+    const i=order[k];
+    if(planes[i].len<=h.len)continue;
+    const ob=loopBoxes[i];
+    if(hb.min[0]<ob.min[0]-margin||hb.max[0]>ob.max[0]+margin||hb.min[1]<ob.min[1]-margin||hb.max[1]>ob.max[1]+margin||hb.min[2]<ob.min[2]-margin||hb.max[2]>ob.max[2]+margin)continue;
+    if(planes[i].u[0]*h.u[0]+planes[i].u[1]*h.u[1]+planes[i].u[2]*h.u[2]<-0.999&&h.P.every(p=>planes[i].off(p)<margin)&&insidePolygon(h.P[0],planes[i].P,planes[i].u)){outer=i;break;}
+   }
    if(outer!==undefined){const list=slits.get(outer);if(list)list.push(hole);else slits.set(outer,[hole]);inner.add(hole);}
   }
   for(const [outer,holes] of slits){
@@ -364,6 +374,8 @@ function band(a:readonly number[],b:readonly number[],verts:readonly number[][],
 }
 /** The wall of a tube whose end is closed as a ring is at most this thick (mm). */
 const TUBE_WALL_MM=2.5;
+/** Concentric wheel and gear rims (e.g. hub to rim flange) may bridge up to this radial gap (mm). */
+const WHEEL_RING_MM=12;
 /** Facets that belong to nothing and are narrower than this (mm) are left out. */
 const SLIVER_MM=0.1;
 /** Free flat sheets get this thickness (mm), so that they can be a solid; the report names them. */
@@ -458,16 +470,19 @@ function settleCaps(open:IndexedMesh,closed:ReturnType<typeof capLoops>,forbidde
  caps.forEach((_,i)=>{if(refusal[i])refused.push(i);else{kept.push(lids[i]);for(const f of lids[i])capOf.set(f,i);shown(verdicts[i]!);}});
  const closedBy=new Set<number>();
  // A wall on top of the file's own one would only fold a sleeve onto itself.
- const shapes=new Map<number,IndexedMesh>(),thin=(list:readonly Face[])=>{
+ const shapes=new Map<number,IndexedMesh>(),ownByRoot=new Map<number,Face[]>();
+ if(refused.length){for(let k=0;k<own.length;k++){const r=rootOf[k],list=ownByRoot.get(r);if(list)list.push(own[k]);else ownByRoot.set(r,[own[k]]);}}
+ const thin=(list:readonly Face[])=>{
   const o=verts[list[0][0]];let volume=0,area=0;
   for(const [a,b,c] of list){const [u,v,w]=[a,b,c].map(k=>verts[k].map((x,axis)=>x-o[axis]));volume+=(u[0]*(v[1]*w[2]-v[2]*w[1])-u[1]*(v[0]*w[2]-v[2]*w[0])+u[2]*(v[0]*w[1]-v[1]*w[0]))/6;area+=normal([...u,...v,...w])?.[3]??0;}
   return Math.abs(volume)<SHEET_MM*area;
  };
  const folds=(i:number,j:number,wall:readonly Face[],narrow=false)=>{
   if(roots[i]!==roots[j])return false;
+  const rootFaces=ownByRoot.get(roots[i])??[];
   // A narrow ring on the shape's own face closes a slit; it folds only a shape that is all sheet.
-  if(narrow&&!thin([...own.filter((_,k)=>rootOf[k]===roots[i]),...lids.flatMap((lid,k)=>k!==i&&k!==j&&roots[k]===roots[i]?lid:[]),...wall]))return false;
-  let shape=shapes.get(roots[i]);if(!shape)shapes.set(roots[i],shape={verts,faces:own.filter((_,k)=>rootOf[k]===roots[i])});
+  if(narrow&&!thin([...rootFaces,...lids.flatMap((lid,k)=>k!==i&&k!==j&&roots[k]===roots[i]?lid:[]),...wall]))return false;
+  let shape=shapes.get(roots[i]);if(!shape)shapes.set(roots[i],shape={verts,faces:rootFaces});
   return wall.every(([p,q,r])=>query(shape).near([0,1,2].map(k=>(verts[p][k]+verts[q][k]+verts[r][k])/3),HIDDEN_MM));
  };
  let capped=kept.length;const capsMm2=visible.areaMm2;
@@ -475,21 +490,60 @@ function settleCaps(open:IndexedMesh,closed:ReturnType<typeof capLoops>,forbidde
   const walls:{i:number;j:number;b:number[];far:number}[]=[];
   // Slivers are left out later on; a wall between two of them would be a bar through the part.
   const sliver=(i:number)=>{const l=loops[i],around=l.reduce((s,v,k)=>s+Math.hypot(...verts[v].map((x,axis)=>x-verts[l[(k+1)%l.length]][axis])),0),area=lids[i].reduce((s,[a,b,c])=>s+(normal([...verts[a],...verts[b],...verts[c]])?.[3]??0),0);return area<around/2*SLIVER_MM;};
-  for(const i of refused)for(const j of refused){
-   const best=j>i&&!sliver(i)&&!sliver(j)?facing(i,j):undefined;if(best)walls.push({i,j,...best});
+  // Precompute sliver status and group by vertex count so large rim counts (e.g. u9221) stay fast.
+  const byLen=new Map<number,number[]>();
+  for(const i of refused){if(sliver(i))continue;const n=loops[i].length,list=byLen.get(n);if(list)list.push(i);else byLen.set(n,[i]);}
+  for(const group of byLen.values()){
+   for(let a=0;a<group.length;a++)for(let b=a+1;b<group.length;b++){
+    const i=group[a],j=group[b],best=facing(i,j);if(best)walls.push({i,j,...best});
+   }
   }
   // A tube's end cut at a slant or by a curve: a ring between its two rims, not a lid over the bore.
+  // Sweep along min[0] to avoid O(R * N) scans when a part has hundreds of rims.
   const done=closedBy,rings:Face[]=[];
+  const byMinX=caps.map((_,j)=>j).filter(j=>!!verdicts[j]).sort((a,b)=>boxes[a].min[0]-boxes[b].min[0]);
+  const lowerBoundX=(target:number)=>{let lo=0,hi=byMinX.length;while(lo<hi){const mid=(lo+hi)>>1;if(boxes[byMinX[mid]].min[0]<target)lo=mid+1;else hi=mid;}return lo;};
   for(const i of refused){
    if(done.has(i)||!verdicts[i])continue;
-   for(let j=0;j<caps.length;j++){
-    if(j===i||done.has(j)||!verdicts[j])continue;
-    if([0,1,2].some(k=>Math.abs(boxes[i].min[k]-boxes[j].min[k])>TUBE_WALL_MM||Math.abs(boxes[i].max[k]-boxes[j].max[k])>TUBE_WALL_MM))continue;
+   const bi=boxes[i];
+   for(let pos=lowerBoundX(bi.min[0]-TUBE_WALL_MM);pos<byMinX.length;pos++){
+    const j=byMinX[pos],bj=boxes[j];
+    if(bj.min[0]>bi.min[0]+TUBE_WALL_MM)break;
+    if(j===i||done.has(j))continue;
+    if(Math.abs(bi.max[0]-bj.max[0])>TUBE_WALL_MM||Math.abs(bi.min[1]-bj.min[1])>TUBE_WALL_MM||Math.abs(bi.max[1]-bj.max[1])>TUBE_WALL_MM||Math.abs(bi.min[2]-bj.min[2])>TUBE_WALL_MM||Math.abs(bi.max[2]-bj.max[2])>TUBE_WALL_MM)continue;
     const ring=band(loops[i],loops[j],verts,TUBE_WALL_MM,all[caps[i][0]][3]);if(!ring||folds(i,j,ring,true))continue;
     const verdict=judge(ring,allLids,ring);
     if(!verdict.founded)continue;
     const at=kept.indexOf(lids[j]);if(at>=0){kept.splice(at,1);const v=verdicts[j]!;if(v.seen){visible.count--;visible.areaMm2-=v.area;}else if(v.shows)unseenMm2-=v.area;}
     done.add(i);done.add(j);rings.push(...ring);shown(verdict);break;
+   }
+  }
+  // Concentric wheel/gear gaps: a remaining refused rim paired with a coaxial rim (refused or kept)
+  // with opposite winding and a radial flange gap up to WHEEL_RING_MM (e.g. wheels 3739 and differential 6573).
+  const openRefused=refused.filter(i=>!done.has(i)&&!!verdicts[i]);
+  if(openRefused.length){
+   const rimInfo=new Map<number,{cen:[number,number,number];u:[number,number,number]}>();
+   for(let idx=0;idx<caps.length;idx++){
+    if(done.has(idx)||!verdicts[idx])continue;
+    const l=loops[idx],P=l.map(v=>verts[v]),cen:[number,number,number]=[0,0,0],n:[number,number,number]=[0,0,0];
+    for(let k=0;k<P.length;k++){const a=P[k],b=P[(k+1)%P.length];cen[0]+=a[0];cen[1]+=a[1];cen[2]+=a[2];n[0]+=(a[1]-b[1])*(a[2]+b[2]);n[1]+=(a[2]-b[2])*(a[0]+b[0]);n[2]+=(a[0]-b[0])*(a[1]+b[1]);}
+    cen[0]/=P.length;cen[1]/=P.length;cen[2]/=P.length;
+    const len=Math.hypot(n[0],n[1],n[2]);if(len>1e-9)rimInfo.set(idx,{cen,u:[n[0]/len,n[1]/len,n[2]/len]});
+   }
+   for(const i of openRefused){
+    const ri=rimInfo.get(i);if(done.has(i)||!ri)continue;
+    for(const [j,rj] of rimInfo){
+     if(j===i||done.has(j))continue;
+     if(ri.u[0]*rj.u[0]+ri.u[1]*rj.u[1]+ri.u[2]*rj.u[2]>-0.99)continue;
+     const dc=[ri.cen[0]-rj.cen[0],ri.cen[1]-rj.cen[1],ri.cen[2]-rj.cen[2]];
+     const axial=Math.abs(dc[0]*ri.u[0]+dc[1]*ri.u[1]+dc[2]*ri.u[2]);
+     if(axial>0.5||Math.hypot(dc[0],dc[1],dc[2])>0.5)continue;
+     const ring=band(loops[i],loops[j],verts,WHEEL_RING_MM,all[caps[i][0]][3]);if(!ring||folds(i,j,ring,true))continue;
+     const verdict=judge(ring,allLids,ring);
+     if(!verdict.founded)continue;
+     const at=kept.indexOf(lids[j]);if(at>=0){kept.splice(at,1);const v=verdicts[j]!;if(v.seen){visible.count--;visible.areaMm2-=v.area;}else if(v.shows)unseenMm2-=v.area;}
+     done.add(i);done.add(j);rings.push(...ring);shown(verdict);break;
+    }
    }
   }
   const result=[...own,...kept.flat(),...rings];
