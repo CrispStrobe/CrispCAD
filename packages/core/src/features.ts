@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {t} from './i18n.js';
-import {outlineRelationsForSolve} from './outline-relations.js';
+import {EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION,needsExtendedSketchConstraintsVersion,outlineRelationsForSolve} from './outline-relations.js';
 import {regionEdgeLengthsMatch} from './region-edge-lengths.js';
 import {checkDrawingVertexIds} from './drawing-sheet.js';
 import {isSketchPoint,sketchOutline,sketchPath} from './sketch-outline.js';
@@ -272,10 +272,11 @@ export function checkFeatures(doc:CadDocument) {
       if(outline.relations===undefined)continue;
       if(sketch.profile.kind==='region'&&doc.version<35)throw new Error(t('Region outline constraints require document version 35'));
       if(doc.version<31)throw new Error(t('Outline constraints require document version 31'));
-      const relations=outlineRelationsForSolve(outline,length=>featureValue(length,doc));
+      const relations=outlineRelationsForSolve(outline,length=>featureValue(length,doc),angle=>featureValue(angle,doc,'deg'));
       if(doc.version<32&&relations.some(relation=>relation.kind==='radius'))throw new Error(t('Driving arc radii require document version 32'));
       if(doc.version<33&&relations.some(relation=>relation.kind==='tangent'))throw new Error(t('Arc tangency requires document version 33'));
       if(doc.version<34&&relations.some(relation=>relation.kind==='arc-tangent'))throw new Error(t('Arc-to-arc tangency requires document version 34'));
+      if(doc.version<EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION&&needsExtendedSketchConstraintsVersion(relations))throw new Error(t('Extended sketch constraints require document version 76'));
     }
    }}
   for(const node of Object.values(doc.nodes)){
@@ -292,7 +293,7 @@ export function sketchFeatureExpressions(node:ExtrusionFeature|RevolutionFeature
 export function sketchExpressions(sketch:PlanarSketch):string[] {
   const profile=sketch.profile;
   const outlineValues=(outline:SketchOutlineProfile)=>(outline.relations??[]).flatMap(relation=>
-    relation.kind==='length'?[relation.length]:relation.kind==='radius'?[relation.radius]:[]);
+    relation.kind==='length'?[relation.length]:relation.kind==='radius'?[relation.radius]:relation.kind==='angle'?[relation.angle]:[]);
   const values=profile.kind==='rectangle'?[profile.width,profile.depth]:
     profile.kind==='circle'?[profile.radius]:
     profile.kind==='path'?[...(profile.anchors??[]).flatMap(anchor=>[anchor.x,anchor.y]),
@@ -324,6 +325,7 @@ export function rewriteSketchExpressions(sketch:PlanarSketch,rewrite:(s:string)=
     for(const relation of outline.relations??[]){
       if(relation.kind==='length')relation.length=transform(relation.length);
       if(relation.kind==='radius')relation.radius=transform(relation.radius);
+      if(relation.kind==='angle')relation.angle=transform(relation.angle);
     }
   }
   if(profile.kind==='region'){

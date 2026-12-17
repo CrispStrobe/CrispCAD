@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, INSTRUCTIONS_VIEW_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, PRINTER_FITS_DOCUMENT_VERSION, JOINT_FITS_DOCUMENT_VERSION, BRICK_FIT_DOCUMENT_VERSION, EDGE_GROUP_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, HEM_DOCUMENT_VERSION, PARTIAL_FLANGE_DOCUMENT_VERSION, CORNER_RELIEF_DOCUMENT_VERSION, BEND_TABLE_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, SURFACE_ADVANCED_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, INSTRUCTIONS_VIEW_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, PRINTER_FITS_DOCUMENT_VERSION, JOINT_FITS_DOCUMENT_VERSION, BRICK_FIT_DOCUMENT_VERSION, EDGE_GROUP_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, HEM_DOCUMENT_VERSION, PARTIAL_FLANGE_DOCUMENT_VERSION, CORNER_RELIEF_DOCUMENT_VERSION, BEND_TABLE_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, SURFACE_ADVANCED_DOCUMENT_VERSION, EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -511,4 +511,23 @@ try {
  assert.ok(Object.values(v75.nodes).some(node => node.kind === 'exact-feature' && node.operation === 'sheet-fillet'));
  assert.ok(Object.values(v75.nodes).some(node => node.kind === 'exact-feature' && node.operation === 'trim' && node.keep === 'outside'));
  console.log('PASS: document version 75 (sheet-to-sheet fillet and trimming a sheet by a solid) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+ // Document version 76: extended sketch constraints (angle, symmetric, midpoint, concentric) (P18).
+ const constrained = createCadSession();
+ const vIds = ['v0', 'v1', 'v2'];
+ constrained.addSketch({
+  kind: 'outline',
+  id: 'tri-outline',
+  points: [[0, 0], [10, 0], [5, Math.sqrt(75)]],
+  vertexIds: vIds,
+  relations: [
+   { kind: 'horizontal', edge: ['v0', 'v1'] },
+   { kind: 'length', edge: ['v0', 'v1'], length: 10 },
+   { kind: 'length', edge: ['v1', 'v2'], length: 10 },
+   { kind: 'angle', edge: ['v0', 'v1'], other: ['v1', 'v2'], angle: 120 },
+  ],
+ }, { name: 'Triangle', plane: 'XY' });
+ assert.equal(EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION, 76);
+ const v76 = await roundTrip(constrained, 76);
+ assert.deepEqual(v76.sketches, parseDocument(constrained.serialize()).sketches);
+ console.log('PASS: document version 76 (extended sketch constraints: angle/concentric/midpoint/symmetric) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }

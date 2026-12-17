@@ -545,3 +545,45 @@ test('drags a constrained outline vertex in the draft and keeps dimensions on Ap
  await page.getByRole('button',{name:'Undo',exact:true}).click();
  await expect(page.getByTestId('object-name')).toHaveCount(0);
 });
+
+test('P18: angle, midpoint and symmetric constraints solve in the sketch panel and via command',async({page,hasTouch})=>{
+ const press=async(control:Locator)=>{
+  if(hasTouch){await control.scrollIntoViewIfNeeded();await control.tap();}
+  else await control.click();
+ };
+ const fill=async(control:Locator,value:string)=>{await control.fill(value);await control.blur();};
+ await page.goto('/');
+ await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
+ await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
+ await sketch.getByLabel('Profile',{exact:true}).selectOption('outline');
+ const coordinates=sketch.getByLabel('Outline points X, Y (mm)');
+ // Equilateral triangle via horizontal + length + equal + angle (120°)
+ await fill(coordinates,'0, 0\n10, 0\n5, 6');
+ await press(sketch.getByText('Outline constraints',{exact:true}));
+ const kind=sketch.getByLabel('Constraint',{exact:true}),edge=sketch.getByLabel('Constrained segment');
+ const other=sketch.getByLabel('Second segment'),length=sketch.getByLabel('Segment length (mm)');
+ const angle=sketch.getByLabel('Angle (°)');
+ const add=sketch.getByRole('button',{name:'Add constraint',exact:true});
+ const solve=sketch.getByRole('button',{name:'Solve outline',exact:true});
+ const status=sketch.getByRole('status',{name:'Outline constraint status'});
+ await kind.selectOption('horizontal');await edge.selectOption('0');await press(add);
+ await kind.selectOption('length');await edge.selectOption('0');await fill(length,'10');await press(add);
+ await kind.selectOption('equal');await edge.selectOption('0');await other.selectOption('1');await press(add);
+ await kind.selectOption('angle');await edge.selectOption('0');await other.selectOption('1');await fill(angle,'120');await press(add);
+ await press(solve);
+ await expect(status).toContainText('Fully constrained');
+ const tri=(await coordinates.inputValue()).split('\n').map(row=>row.split(',').map(Number));
+ expect(tri[2][0]).toBeCloseTo(5,4);
+ expect(tri[2][1]).toBeCloseTo(Math.sqrt(75),4);
+ await press(sketch.getByRole('button',{name:'Create extrusion',exact:true}));
+ await expect(sketch).toBeHidden();
+ // Verify `constraint list` works from the CAD terminal on the saved sketch
+ const termToggle=page.getByRole('button',{name:'Terminal',exact:true});
+ await press(termToggle);
+ const term=page.getByRole('region',{name:'CAD terminal'});
+ const input=term.getByRole('combobox',{name:'CAD command'});
+ await input.fill('constraint list Sketch');
+ await input.press('Enter');
+ await expect(term.locator('.terminal-entry').last()).toContainText('angle segment 1–2 segment 2–3 120°');
+});

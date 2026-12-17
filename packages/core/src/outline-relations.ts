@@ -5,10 +5,21 @@ import type {SketchOutlineProfile} from './sketch-region.js';
 import {isSketchPoint,sketchBulgeArc} from './sketch-outline.js';
 import type {SketchPoint} from './sketch-outline.js';
 
-export type OutlineRule<Edge,Length> =
+/** Document version 76: extended sketch constraints (angle, concentric, midpoint, symmetric). */
+export const EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION = 76;
+
+export type OutlineRule<Edge,Length,Vertex=Edge extends [string,string]?string:number> =
  {kind:'horizontal'|'vertical';edge:Edge} |
  {kind:'length';edge:Edge;length:Length} |
- {kind:'parallel'|'perpendicular'|'equal';edge:Edge;other:Edge};
+ {kind:'parallel'|'perpendicular'|'equal';edge:Edge;other:Edge} |
+ {kind:'angle';edge:Edge;other:Edge;angle:Length} |
+ {kind:'concentric';edge:Edge;other:Edge;bulge?:number;otherBulge?:number} |
+ {kind:'midpoint';point:Vertex;edge:Edge} |
+ {kind:'symmetric';point:Vertex;otherPoint:Vertex;axis:Edge};
+
+export function needsExtendedSketchConstraintsVersion(relations:readonly {kind:string}[]|undefined):boolean{
+ return Boolean(relations?.some(r=>r.kind==='angle'||r.kind==='concentric'||r.kind==='midpoint'||r.kind==='symmetric'));
+}
 
 const arcSweeps=['ccw-minor','cw-minor','ccw-major','cw-major'] as const;
 export type OutlineArcSweep=(typeof arcSweeps)[number];
@@ -126,13 +137,41 @@ export function outlineSatisfiesRelations(request:OutlineSolveRequest,points:Ske
   return {dx,dy,length:Math.hypot(dx,dy)};
  });
  return request.constraints.every(constraint=>{
-  const a=edges[constraint.edge];
   switch(constraint.kind){
-   case 'horizontal':return Math.abs(a.dy)<=tolerance;
-   case 'vertical':return Math.abs(a.dx)<=tolerance;
-   case 'length':return Math.abs(a.length-constraint.length)<=tolerance;
+   case 'horizontal':return Math.abs(edges[constraint.edge].dy)<=tolerance;
+   case 'vertical':return Math.abs(edges[constraint.edge].dx)<=tolerance;
+   case 'length':return Math.abs(edges[constraint.edge].length-constraint.length)<=tolerance;
+   case 'midpoint':{
+    const a=points[constraint.edge],b=points[(constraint.edge+1)%points.length],p=points[constraint.point];
+    return Math.hypot(p[0]-(a[0]+b[0])/2,p[1]-(a[1]+b[1])/2)<=1e-5;
+   }
+   case 'symmetric':{
+    const q1=points[constraint.point],q2=points[constraint.otherPoint];
+    const a=points[constraint.axis],b=points[(constraint.axis+1)%points.length];
+    const dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);
+    if(len<=tolerance)return false;
+    const mx=(q1[0]+q2[0])/2,my=(q1[1]+q2[1])/2;
+    const onAxis=Math.abs((mx-a[0])*dy-(my-a[1])*dx)/len;
+    const perp=Math.abs((q2[0]-q1[0])*dx+(q2[1]-q1[1])*dy)/len;
+    return onAxis<=1e-5&&perp<=1e-5;
+   }
+   case 'concentric':{
+    const b1=constraint.bulge,b2=constraint.otherBulge;
+    if(!b1||!b2)return false;
+    const arc1=sketchBulgeArc(points[constraint.edge],points[(constraint.edge+1)%points.length],b1);
+    const arc2=sketchBulgeArc(points[constraint.other],points[(constraint.other+1)%points.length],b2);
+    if(!arc1||!arc2)return false;
+    return Math.hypot(arc1.center[0]-arc2.center[0],arc1.center[1]-arc2.center[1])<=1e-5;
+   }
+   case 'angle':{
+    const a=edges[constraint.edge],b=edges[constraint.other],norm=a.length*b.length;
+    if(norm<=tolerance*tolerance)return false;
+    const sin=Math.abs(a.dx*b.dy-a.dy*b.dx)/norm,cos=(a.dx*b.dx+a.dy*b.dy)/norm;
+    const measured=Math.atan2(sin,cos),target=constraint.angle*Math.PI/180;
+    return Math.abs(measured-target)<=1e-5;
+   }
    default:{
-    const b=edges[constraint.other];
+    const a=edges[constraint.edge],b=edges[constraint.other];
     if(constraint.kind==='equal')return Math.abs(a.length-b.length)<=tolerance;
     const norm=a.length*b.length;
     if(norm<=tolerance*tolerance)return false;
@@ -144,10 +183,11 @@ export function outlineSatisfiesRelations(request:OutlineSolveRequest,points:Ske
 }
 
 export function outlineRelationsForSolve(
- profile:Pick<SketchOutlineProfile,'points'|'vertexIds'|'relations'>,
- resolveLength:(length:FeatureScalar)=>number
+ profile:Pick<SketchOutlineProfile,'points'|'bulges'|'vertexIds'|'relations'>,
+ resolveLength:(length:FeatureScalar)=>number,
+ resolveAngle:(angle:FeatureScalar)=>number=resolveLength
 ):(OutlineRule<number,number>|ResolvedCurveRule)[]{
- const {points,vertexIds,relations}=profile;
+ const {points,bulges,vertexIds,relations}=profile;
  if(relations===undefined)return [];
  const invalid=()=>new Error(t('Invalid outline constraint definitions.'));
  if(!Array.isArray(points)||points.length<3||points.length>maxConstrainedOutlinePoints||!points.every(isSketchPoint)||
@@ -162,6 +202,18 @@ export function outlineRelationsForSolve(
   if(!Number.isFinite(length)||length<.01||length>100000)throw new Error(t('Dimension must be between 0.01 and 100000 mm'));
   return length;
  };
+ const angleDimension=(value:FeatureScalar)=>{
+  if(typeof value!=='number'&&(typeof value!=='string'||!value.trim()||value.length>160))throw invalid();
+  const deg=resolveAngle(value);
+  if(!Number.isFinite(deg)||deg<.01||deg>179.99)throw new Error(t('Angle must be between 0.01 and 179.99°'));
+  return deg;
+ };
+ const vertexIndex=(id:unknown)=>{
+  if(typeof id!=='string')throw invalid();
+  const index=indexById.get(id);
+  if(index===undefined)throw invalid();
+  return index;
+ };
  const indexOf=(edge:unknown)=>{
   if(!Array.isArray(edge)||edge.length!==2||edge.some(id=>typeof id!=='string'))throw invalid();
   const index=indexById.get(edge[0]);
@@ -170,12 +222,34 @@ export function outlineRelationsForSolve(
  };
  return Array.from(relations,relation=>{
   if(!relation||typeof relation!=='object'||Array.isArray(relation))throw invalid();
-  const edge=indexOf(relation.edge);
   switch(relation.kind){
    case 'horizontal':
-   case 'vertical':return {kind:relation.kind,edge};
-   case 'length':return {kind:relation.kind,edge,length:dimension(relation.length)};
+   case 'vertical':return {kind:relation.kind,edge:indexOf(relation.edge)};
+   case 'length':return {kind:relation.kind,edge:indexOf(relation.edge),length:dimension(relation.length)};
+   case 'angle':{
+    const edge=indexOf(relation.edge),other=indexOf(relation.other);
+    if(edge===other)throw invalid();
+    return {kind:'angle',edge,other,angle:angleDimension(relation.angle)};
+   }
+   case 'concentric':{
+    const edge=indexOf(relation.edge),other=indexOf(relation.other);
+    if(edge===other)throw invalid();
+    const bulge=bulges?.[edge],otherBulge=bulges?.[other];
+    if(!bulge||!otherBulge)throw new Error(t('Concentric requires two curved (arc) segments.'));
+    return {kind:'concentric',edge,other,bulge,otherBulge};
+   }
+   case 'midpoint':{
+    const point=vertexIndex(relation.point),edge=indexOf(relation.edge);
+    if(point===edge||point===(edge+1)%points.length)throw new Error(t('Choose a vertex that is not an endpoint of the segment.'));
+    return {kind:'midpoint',point,edge};
+   }
+   case 'symmetric':{
+    const point=vertexIndex(relation.point),otherPoint=vertexIndex(relation.otherPoint),axis=indexOf(relation.axis);
+    if(point===otherPoint)throw new Error(t('Choose two different vertices for symmetry.'));
+    return {kind:'symmetric',point,otherPoint,axis};
+   }
    case 'radius':{
+    const edge=indexOf(relation.edge);
     if(!arcSweeps.includes(relation.sweep))throw invalid();
     if(radiusEdges.has(edge))throw new Error(t('An arc can have only one driving radius.'));
     radiusEdges.add(edge);
@@ -183,7 +257,7 @@ export function outlineRelationsForSolve(
    }
    case 'tangent':
    case 'arc-tangent':{
-    const other=indexOf(relation.other),key=`${edge}:${other}`;
+    const edge=indexOf(relation.edge),other=indexOf(relation.other),key=`${edge}:${other}`;
     if(!outlineSegmentsAdjoin(edge,other,points.length))
      throw new Error(t(relation.kind==='tangent'?'Choose an adjoining straight segment for tangency.':'Choose an adjoining arc as the tangent reference.'));
     if(tangentPairs.has(key))throw new Error(t('This tangent is already defined.'));
@@ -193,7 +267,7 @@ export function outlineRelationsForSolve(
    case 'parallel':
    case 'perpendicular':
    case 'equal':{
-    const other=indexOf(relation.other);
+    const edge=indexOf(relation.edge),other=indexOf(relation.other);
     if(edge===other)throw invalid();
     return {kind:relation.kind,edge,other};
    }

@@ -8,17 +8,24 @@ export type OutlineSolveResult={points:SketchPoint[];degrees:number|null};
 
 /** A relation in words, as the constraint list names it: "Length, segment 2–3". */
 function describeRelation(request:OutlineSolveRequest,index:number):string{
- const rule=request.constraints[index] as {kind?:string;edge?:number;other?:number}|undefined,count=request.points.length;
- const kinds:Record<string,string>={horizontal:t('Horizontal'),vertical:t('Vertical'),length:t('Length'),parallel:t('Parallel'),perpendicular:t('Perpendicular'),equal:t('Equal lengths')};
- if(!rule||typeof rule.edge!=='number')return t`Constraint ${index+1}`;
+ const rule=request.constraints[index] as {kind?:string;edge?:number;other?:number;point?:number;otherPoint?:number;axis?:number}|undefined,count=request.points.length;
+ const kinds:Record<string,string>={horizontal:t('Horizontal'),vertical:t('Vertical'),length:t('Length'),parallel:t('Parallel'),perpendicular:t('Perpendicular'),equal:t('Equal lengths'),angle:t('Angle'),concentric:t('Concentric'),midpoint:t('Midpoint'),symmetric:t('Symmetric')};
+ if(!rule)return t`Constraint ${index+1}`;
  const segment=(edge:number)=>t`Segment ${edge+1}–${(edge+1)%count+1}`;
+ const point=(pt:number)=>t`Point ${pt+1}`;
+ if(rule.kind==='midpoint'&&typeof rule.point==='number'&&typeof rule.edge==='number')return [kinds.midpoint,point(rule.point),segment(rule.edge)].join(', ');
+ if(rule.kind==='symmetric'&&typeof rule.point==='number'&&typeof rule.otherPoint==='number'&&typeof rule.axis==='number')return [kinds.symmetric,point(rule.point),point(rule.otherPoint),segment(rule.axis)].join(', ');
+ if(typeof rule.edge!=='number')return t`Constraint ${index+1}`;
  return [kinds[rule.kind??'']??rule.kind,segment(rule.edge),...(typeof rule.other==='number'?[segment(rule.other)]:[])].join(', ');
 }
-/** Why the solver refused (P18): too large, a length below its minimum, or the relations that do not hold together. */
+/** Why the solver refused (P18): too large, a length/angle below its minimum, or the relations that do not hold together. */
 export function solveRefusal(request:OutlineSolveRequest,result:{status?:string;relations?:unknown;relation?:unknown}):string{
  if(result.status==='too-large')return t`An outline can have up to 32 points and 48 constraints; this one has ${request.points.length} points and ${request.constraints.length} constraints. Use fewer constraints or split the outline.`;
  const index=(value:unknown)=>Number.isInteger(value)&&(value as number)>=0&&(value as number)<request.constraints.length;
- if(result.status==='below-minimum'&&index(result.relation))return t`${describeRelation(request,result.relation as number)}: lengths start at 0.01 mm.`;
+ if(result.status==='below-minimum'&&index(result.relation)){
+  const rule=request.constraints[result.relation as number];
+  return rule.kind==='angle'?t`${describeRelation(request,result.relation as number)}: angles must lie between 0.01 and 179.99°.`:t`${describeRelation(request,result.relation as number)}: lengths start at 0.01 mm.`;
+ }
  const relations=Array.isArray(result.relations)?result.relations.filter(index) as number[]:[];
  if(relations.length>1)return t`These constraints do not hold together: ${relations.map(i=>describeRelation(request,i)).join('; ')}. Change or remove one of them.`;
  if(relations.length===1)return t`This constraint cannot hold with the others: ${describeRelation(request,relations[0])}. Change or remove it.`;

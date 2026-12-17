@@ -11,12 +11,13 @@ const element=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{
  return node;
 };
 type OutlineConstraintKind=OutlineRelation['kind'];
-type DraftConstraint={kind:OutlineConstraintKind; edge:number; other:number; expression:string; sweep?:OutlineArcSweep};
+type DraftConstraint={kind:OutlineConstraintKind; edge:number; other:number; point:number; otherPoint:number; expression:string; sweep?:OutlineArcSweep};
 type OutlineGeometry=Pick<SketchOutlineProfile,'points'|'bulges'|'vertexIds'>;
-const pairKinds=new Set(['parallel','perpendicular','equal','tangent','arc-tangent']);
+const pairKinds=new Set(['parallel','perpendicular','equal','angle','concentric','tangent','arc-tangent']);
 const labels=()=>{
- return {horizontal:t('Horizontal'),vertical:t('Vertical'),length:t('Length'),radius:t('Arc radius'),
-  parallel:t('Parallel'),perpendicular:t('Perpendicular'),equal:t('Equal lengths'),tangent:t('Arc tangent to line'),
+ return {horizontal:t('Horizontal'),vertical:t('Vertical'),length:t('Length'),angle:t('Angle'),radius:t('Arc radius'),
+  parallel:t('Parallel'),perpendicular:t('Perpendicular'),equal:t('Equal lengths'),concentric:t('Concentric'),
+  midpoint:t('Midpoint'),symmetric:t('Symmetric'),tangent:t('Arc tangent to line'),
   'arc-tangent':t('Arc tangent to arc')};
 };
 
@@ -34,7 +35,7 @@ export function mountOutlineConstraintControls(form:HTMLElement,dialog:HTMLDialo
 }){
  const panel=element('details');
  panel.className='sketch-expressions';
- const constraint=element('select'),edge=element('select'),other=element('select'),length=element('input'),radius=element('input');
+ const constraint=element('select'),edge=element('select'),other=element('select'),point=element('select'),otherPoint=element('select'),length=element('input'),angle=element('input'),radius=element('input');
  const field=(label:string,control:HTMLElement)=>{
   const wrapper=element('label',label);
   control.setAttribute('aria-label',label);
@@ -45,15 +46,18 @@ export function mountOutlineConstraintControls(form:HTMLElement,dialog:HTMLDialo
  panel.append(Object.assign(element('summary',t('Outline constraints')),{title:t('Point 1 stays fixed. Lengths measure from vertex to vertex. Save keeps the constraints and solved points.')}));
  for(const [value,label] of Object.entries(labels()))constraint.add(new Option(label,value));
  field(t('Constraint'),constraint);
- field(t('Constrained segment'),edge);
+ const pointLabel=field(t('Point'),point);
+ const otherPointLabel=field(t('Second point'),otherPoint);
+ const edgeLabel=field(t('Constrained segment'),edge);
  const otherLabel=field(t('Second segment'),other);
  const tangentHint=element('small',t('Choose the arc first, then an adjoining straight segment.'));
  const arcTangentHint=element('small',t('The first arc follows the adjoining reference arc.'));
  otherLabel.append(tangentHint,arcTangentHint);
  const lengthLabel=field(t('Segment length (mm)'),length);
+ const angleLabel=field(t('Angle (°)'),angle);
  const radiusLabel=field(t('Arc radius (mm)'),radius);
  radiusLabel.title=t('Choose an existing arc. Solving keeps the side and sweep branch of that arc.');
- length.maxLength=radius.maxLength=160;
+ length.maxLength=angle.maxLength=radius.maxLength=160;
  const add=element('button'),solve=element('button',t('Solve outline'));
  const cancel=element('button',t('Cancel constraint edit')),clear=element('button',t('Clear constraints'));
  add.type=solve.type=cancel.type=clear.type='button';
@@ -68,21 +72,28 @@ export function mountOutlineConstraintControls(form:HTMLElement,dialog:HTMLDialo
  let vertexIds=initial?.vertexIds?.slice(),count=0,solving=false,wrongCount=false,checkedInitial=false,editIndex:number|undefined;
  const topologyMessage=t('Restore the original point count or clear the outline constraints.');
  const constraints:DraftConstraint[]=initial?.relations?.length?
-  outlineRelationsForSolve(initial,()=>1).map((rule,index)=>{
+  outlineRelationsForSolve(initial,()=>1,()=>90).map((rule,index)=>{
    const saved=initial.relations![index];
-   return {kind:rule.kind,edge:rule.edge,other:'other' in rule?rule.other:0,
-    expression:saved.kind==='length'?String(saved.length):saved.kind==='radius'?String(saved.radius):'',
+   return {kind:rule.kind,edge:'edge' in rule?rule.edge:'axis' in rule?rule.axis:0,other:'other' in rule?rule.other:0,
+    point:'point' in rule?rule.point:0,otherPoint:'otherPoint' in rule?rule.otherPoint:1,
+    expression:saved.kind==='length'?String(saved.length):saved.kind==='radius'?String(saved.radius):saved.kind==='angle'?String(saved.angle):'',
     sweep:saved.kind==='radius'?saved.sweep:undefined};
   }):[];
  if(constraints.length)panel.open=true;
 
  const segmentLabel=(index:number)=>t`Segment ${index+1}–${(index+1)%count+1}`;
+ const pointName=(index:number)=>t`Point ${index+1}`;
  const refreshButtons=()=>{
-  otherLabel.hidden=!pairKinds.has(constraint.value);
-  tangentHint.hidden=constraint.value!=='tangent';
-  arcTangentHint.hidden=constraint.value!=='arc-tangent';
-  lengthLabel.hidden=constraint.value!=='length';
-  radiusLabel.hidden=constraint.value!=='radius';
+  const kind=constraint.value;
+  pointLabel.hidden=kind!=='midpoint'&&kind!=='symmetric';
+  otherPointLabel.hidden=kind!=='symmetric';
+  edgeLabel.firstChild!.textContent=kind==='symmetric'?t('Mirror axis'):t('Constrained segment');
+  otherLabel.hidden=!pairKinds.has(kind);
+  tangentHint.hidden=kind!=='tangent';
+  arcTangentHint.hidden=kind!=='arc-tangent';
+  lengthLabel.hidden=kind!=='length';
+  angleLabel.hidden=kind!=='angle';
+  radiusLabel.hidden=kind!=='radius';
   const ready=count>=3&&count<=maxConstrainedOutlinePoints&&!wrongCount;
   actionFace(add,editIndex===undefined?'Add':undefined,t(editIndex===undefined?'Add constraint':'Update constraint'));
   add.disabled=solving||!ready||editIndex===undefined&&constraints.length>=maxOutlineRelations;
@@ -90,15 +101,18 @@ export function mountOutlineConstraintControls(form:HTMLElement,dialog:HTMLDialo
   cancel.hidden=editIndex===undefined;
   cancel.disabled=clear.disabled=solving;
   clear.hidden=!constraints.length;
-  for(const input of [constraint,edge,other,length,radius])input.disabled=solving;
+  for(const input of [constraint,edge,other,point,otherPoint,length,angle,radius])input.disabled=solving;
   for(const button of list.querySelectorAll('button'))button.disabled=solving;
  };
  function redrawList(){
   list.replaceChildren(...constraints.map((row,index)=>{
    const entry=element('li'),edit=iconButton('Edit',t`Edit constraint ${index+1}`),remove=iconButton('Delete',t`Remove constraint ${index+1}`);
    const label=labels()[row.kind],segment=segmentLabel(row.edge);
-   const detail=row.kind==='length'||row.kind==='radius'?row.expression:pairKinds.has(row.kind)?segmentLabel(row.other):'';
-   entry.append(element('span',[label,segment,detail].filter(Boolean).join(' · ')),edit,remove);
+   const parts=row.kind==='midpoint'?[label,pointName(row.point),segment]
+    :row.kind==='symmetric'?[label,pointName(row.point),pointName(row.otherPoint),segment]
+    :row.kind==='angle'?[label,segment,segmentLabel(row.other),`${row.expression}°`]
+    :[label,segment,row.kind==='length'||row.kind==='radius'?row.expression:pairKinds.has(row.kind)?segmentLabel(row.other):''].filter(Boolean);
+   entry.append(element('span',parts.join(' · ')),edit,remove);
    edit.type=remove.type='button';
    edit.setAttribute('aria-label',t`Edit constraint ${index+1}`);
    remove.setAttribute('aria-label',t`Remove constraint ${index+1}`);
@@ -107,7 +121,9 @@ export function mountOutlineConstraintControls(form:HTMLElement,dialog:HTMLDialo
     constraint.value=row.kind;
     edge.value=String(row.edge);
     other.value=String(row.other);
-    length.value=radius.value=row.expression;
+    point.value=String(row.point);
+    otherPoint.value=String(row.otherPoint);
+    length.value=angle.value=radius.value=row.expression;
     refreshButtons();
     constraint.focus();
    };
@@ -133,14 +149,20 @@ export function mountOutlineConstraintControls(form:HTMLElement,dialog:HTMLDialo
   else if(status.textContent===topologyMessage)status.textContent='';
   const next=constraints.length?vertexIds!.length:size;
   if(next!==count){
-   const previousEdge=edge.value,previousOther=other.value;
+   const previousEdge=edge.value,previousOther=other.value,previousPoint=point.value,previousOtherPoint=otherPoint.value;
    count=next;
    for(const select of [edge,other]){
     select.replaceChildren(...Array.from({length:count},(_,index)=>new Option(segmentLabel(index),String(index))));
    }
+   for(const select of [point,otherPoint]){
+    select.replaceChildren(...Array.from({length:count},(_,index)=>new Option(pointName(index),String(index))));
+   }
    if(Number(previousEdge)<count&&previousEdge)edge.value=previousEdge;
    if(Number(previousOther)<count&&previousOther)other.value=previousOther;
    else if(count>1)other.value='1';
+   if(Number(previousPoint)<count&&previousPoint)point.value=previousPoint;
+   if(Number(previousOtherPoint)<count&&previousOtherPoint)otherPoint.value=previousOtherPoint;
+   else if(count>1)otherPoint.value='1';
    redrawList();
   }
   if(!checkedInitial&&initial?.relations){
@@ -162,17 +184,20 @@ export function mountOutlineConstraintControls(form:HTMLElement,dialog:HTMLDialo
  function retainedRelations():Pick<SketchOutlineProfile,'vertexIds'|'relations'>{
   const ids=vertexIds!;
   const segment=(index:number):[string,string]=>[ids[index],ids[(index+1)%ids.length]];
-  const relations=constraints.map(({kind,edge,other,expression,sweep}):OutlineRelation=>{
+  const relations=constraints.map(({kind,edge,other,point:pt,otherPoint:pt2,expression,sweep}):OutlineRelation=>{
    if(kind==='length')return {kind,edge:segment(edge),length:expression};
+   if(kind==='angle')return {kind,edge:segment(edge),other:segment(other),angle:expression};
    if(kind==='radius')return {kind,edge:segment(edge),radius:expression,sweep:sweep!};
+   if(kind==='midpoint')return {kind,point:ids[pt],edge:segment(edge)};
+   if(kind==='symmetric')return {kind,point:ids[pt],otherPoint:ids[pt2],axis:segment(edge)};
    if(kind==='horizontal'||kind==='vertical')return {kind,edge:segment(edge)};
    return {kind,edge:segment(edge),other:segment(other)};
   });
   return {vertexIds:ids,relations};
  }
- function plan({points}:OutlineGeometry){
+ function plan({points,bulges}:OutlineGeometry){
   if(points.length!==vertexIds?.length)throw new Error(topologyMessage);
-  const rules=outlineRelationsForSolve({points,...retainedRelations()},options.readLength);
+  const rules=outlineRelationsForSolve({points,bulges,...retainedRelations()},options.readLength,options.readLength);
   return {request:{points,constraints:rules.filter(rule=>!isOutlineCurveRule(rule))},curves:rules.filter(isOutlineCurveRule)};
  }
  function forSave(geometry:OutlineGeometry){
@@ -186,10 +211,30 @@ export function mountOutlineConstraintControls(form:HTMLElement,dialog:HTMLDialo
  constraint.onchange=refreshButtons;
  add.onclick=()=>{
   const kind=constraint.value as OutlineConstraintKind;
-  const row:DraftConstraint={kind,edge:Number(edge.value),other:Number(other.value),expression:(kind==='radius'?radius:length).value.trim()};
+  const row:DraftConstraint={kind,edge:Number(edge.value),other:Number(other.value),point:Number(point.value),otherPoint:Number(otherPoint.value),expression:(kind==='radius'?radius:kind==='angle'?angle:length).value.trim()};
   if(pairKinds.has(kind)&&row.edge===row.other){
    status.textContent=t('Choose two different segments.');
    return;
+  }
+  if(kind==='midpoint'&&(row.point===row.edge||row.point===(row.edge+1)%count)){
+   status.textContent=t('Choose a vertex that is not an endpoint of the segment.');
+   return;
+  }
+  if(kind==='symmetric'&&row.point===row.otherPoint){
+   status.textContent=t('Choose two different vertices for symmetry.');
+   return;
+  }
+  if(kind==='concentric'){
+   try{
+    const {bulges}=options.read();
+    if(!bulges?.[row.edge]||!bulges?.[row.other])throw new Error(t('Concentric requires two curved (arc) segments.'));
+   }catch(error){status.textContent=error instanceof Error?error.message:String(error);return;}
+  }
+  if(kind==='angle'){
+   try{
+    const deg=options.readLength(row.expression);
+    if(!Number.isFinite(deg)||deg<.01||deg>179.99)throw new Error(t('Angle must be between 0.01 and 179.99°'));
+   }catch(error){status.textContent=error instanceof Error?error.message:String(error);return;}
   }
   if(kind==='tangent'||kind==='arc-tangent'){
    try{

@@ -412,6 +412,11 @@ interface ExactFeature {
   `others: [sheetB]`, `size` radius in mm, `reference: true`, open sheet display) or `operation: 'trim'` (`source` sheet,
   `others: [solid]`, `size: 0`, `keep: 'outside' | 'inside'`, `reference: true`, open sheet display). Documents without
   these operations keep their earlier version.
+- **Version 76 (2026-12-17) adds extended sketch outline constraints** (`packages/core/src/outline-relations.ts`,
+  `EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION`). An outline's `relations` may include `angle` (two segments and an angle
+  expression in degrees, `0.01..179.99°`), `concentric` (two curved/arc segments sharing a center), `midpoint` (a vertex at
+  the midpoint of a segment), and `symmetric` (two vertices mirrored across an axis segment), solved by `dart_csp` in
+  `tools/sketch-constraints/solver.dart`. Documents without these constraint kinds keep their earlier version.
 - `display` is a cache: the exact result tessellated at 0.01 mm / 10°, bounded like a `mesh`
   node (750 000 coordinates, 1 500 000 indices). `sourceKey` is `exactFeatureKey(doc, id)`, a
   signature of the settings, the source subtree's geometry (ignoring IDs, names, colours,

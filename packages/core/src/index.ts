@@ -108,6 +108,7 @@ export * from './agent-ask.js';
 export {trimSketchProfile} from './sketch-trim.js';
 
 export * from './outline-relations.js';
+export * from './constraint-commands.js';
 export {spurGearPolygon,internalSpurGearPolygon,SPUR_GEAR_MAX_TEETH} from './gears/profile.js';
 export {spurGearOutline,internalSpurGearBoreOutline,spurGearRadii,assertPlanetaryToothCompatibility,SpurGearProfileError} from './gears/spurGear.js';
 export type {SpurGearProfileOptions,SpurGearOutline,SpurGearRadii} from './gears/spurGear.js';

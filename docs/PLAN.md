@@ -11,7 +11,7 @@ document versions: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 | Repo | Current state |
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at fbad21dea; released kernel `@crispcad/exact-kernel` **0.1.17**; catalog 2,402 CC0 models; ratchets green. |
-| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **75** (one constant: `packages/core/src/document-version.ts`). Full browser suite not yet run on one commit (P0). |
+| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **76** (one constant: `packages/core/src/document-version.ts`). Full vitest green on `aa2e7553`; full browser suite pending unloaded run (P0). |
 | BrickWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **0551414** (#2786, merged as dc956cffd6). `main` is red since 6b54697e45 (workflow files reformatted; another session fixes the tests). |
 
 ## Rules for every task
@@ -20,7 +20,7 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 - Work in your own worktree under `~/code/local` (`git worktree add ~/code/local/<name> origin/main`, `npm ci`); remove it
   when pushed. Commit straight to `main` (`git fetch && git rebase origin/main && git push origin HEAD:main`), staging files
   by explicit path. **No AI attribution lines.** No bare `git stash`.
-- New saved data → next document version (75, …), gated; a `scripts/verify-brickwright.mjs` case per version; never rename
+- New saved data → next document version (76, …), gated; a `scripts/verify-brickwright.mjs` case per version; never rename
   persisted identifiers or spread extra fields into persisted nodes.
 - English and German for every string (`node scripts/check-i18n.mjs`; MCP tool descriptions too); 44 px touch targets; an
   `ipad` Playwright spec for anything used by hand.
@@ -78,10 +78,7 @@ and `docs/CAD-EDITOR-INTEGRATION.md` there has the dated note. Method and lesson
 measured on the owner's printer, `tests/browser/print-joints.spec.ts` runs to the end on chromium and ipad, and the twist lock has
 a detent. Details and the other open points: [PRINTING.md](PRINTING.md#joints-p37-built-waiting-for-test-prints).
 
-**P18. More sketch constraints (L).** Limits measured and refusals named (worker status per cause, the relations that do not
-hold together; [CONSTRAINT-PERFORMANCE.md](CONSTRAINT-PERFORMANCE.md#limits-of-the-shipped-outline-solver--measured-2026-12-15-p18-step-one)).
-Next: angle, concentric, symmetric, midpoint and equal on free geometry (entity sketch schema, [CONSTRAINTS.md](CONSTRAINTS.md)), then
-DXF and SVG import as constrained geometry. **Done when** each kind works by tool and command on chromium and ipad.
+**P18. More sketch constraints (L).** Limits measured and refusals named ([CONSTRAINT-PERFORMANCE.md](CONSTRAINT-PERFORMANCE.md#limits-of-the-shipped-outline-solver--measured-2026-12-15-p18-step-one)), and angle, concentric, symmetric, midpoint and equal constraints now work by GUI and `constraint` command (document version 76). Next: DXF and SVG import as constrained geometry. **Done when** imported DXF/SVG outlines retain constraints on `chromium` and `ipad`.
 
 **P19. Change an earlier step (L).** Design approved by owner on 2026-12-17 ([CHANGE-EARLIER-STEP.md](CHANGE-EARLIER-STEP.md)): per-body steps in tree, view-only "go back to here" (never saved, default *Undo* + *Keep and fix* on downstream breakage), and "insert before" via trial on a copy (`--before` / `--anyway`). Build in its three steps: (1) steps of a body in the tree, (2) go back to here, (3) insert before. **Done when** all three steps pass on `chromium` and `ipad` and via `cad_run_commands`.
 

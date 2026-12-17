@@ -20,6 +20,8 @@ import {parseEdgeGroupCommand,runEdgeGroupCommand} from './edge-group-command.js
 import {EXACT_FEATURE_COMMANDS,formatExactResult,parseExactCommand,parseExactFeatureCommand,parseImportCommand,parseRecomputeCommand,recomputeExactFeatures,runExactFeatureCommand,runStepImport,runStepFeatureImport,runIgesImport,runFreecadImport} from './exact-commands.js';
 import {parseSheetCommand,runSheetCommand} from './sheet-metal-commands.js';
 import {parseFaceSketchCommand,runFaceSketchCommand} from './face-sketch-commands.js';
+import {runConstraintCommand} from './constraint-commands.js';
+import type {OutlineSolverFn} from './constraint-commands.js';
 import {parseScriptNumberCommand,runScriptNumberCommand,runScriptNumberCommandSync} from './code-number-commands.js';
 import {parseSurfaceCommand,runSurfaceCommand} from './surface-commands.js';
 import type {ExactCommandFile,ExactCommandHost,ExactKernelReport} from './exact-commands.js';
@@ -116,6 +118,7 @@ const drafting:readonly Draft[]=[
  {name:'rectangle',aliases:['rect'],description:'Draw an XY sketch rectangle',usage:'rectangle [corner] [opposite]',category:'sketch',editsModel:true,arguments:[{...xy('corner'),optional:false},{...xy('opposite'),optional:false}],headless:true},
  {name:'circle',aliases:['c'],description:'Draw an XY sketch circle',usage:'circle [center] [radius]',category:'sketch',editsModel:true,arguments:[{...xy('center'),optional:false},arg('radius','number',{min:.01,max:100000})],headless:true},
  {name:'extrude',aliases:['ex'],description:'Extrude a closed sketch',usage:'extrude [sketch ID or "name"] [height]',category:'feature',editsModel:true,arguments:[arg('sketch','sketch'),arg('height','number',{min:.01,max:100000})],headless:true},
+ {name:'constraint',aliases:['constraints'],description:'Add, list, remove or clear geometric constraints on a closed outline sketch (horizontal, vertical, length, parallel, perpendicular, equal, angle, concentric, midpoint, symmetric)',usage:'constraint list|clear <sketch> | constraint remove <sketch> <n> | constraint add <sketch> horizontal|vertical|length|parallel|perpendicular|equal|angle|concentric|midpoint|symmetric …',category:'sketch',editsModel:true,arguments:[arg('action','keyword',{values:['add','list','remove','clear']}),arg('options','keyword',{optional:true,repeated:true})],headless:true},
  {name:'move',aliases:['m'],description:'Move selected bodies between points',usage:'move [base] [destination]',category:'transform',editsModel:true,arguments:[arg('base','point',{optional:true}),arg('destination','point')],headless:true},
  {name:'rotate',aliases:['ro'],description:'Rotate selected bodies by XYZ degrees',usage:'rotate [x,y,z]',category:'transform',editsModel:true,arguments:[arg('degrees','vector')],headless:true},
  {name:'scale',aliases:['sc'],description:'Scale selected bodies by XYZ factors',usage:'scale [x,y,z]',category:'transform',editsModel:true,arguments:[arg('factors','vector',{min:0,max:100000})],headless:true},
@@ -503,6 +506,8 @@ export interface CommandRunnerOptions {
  edit?:EditHost;
  /** Serves `section` (the section probe on the evaluated meshes). */
  section?:SectionProbeHost;
+ /** Solves constrained outline sketches for `constraint add` (the dart_csp solver). */
+ solveOutline?:OutlineSolverFn;
  /** Serves `sweep` (each case's measures) and the geometry of `diff`, on the evaluated meshes. */
  measure?:DesignMeasureHost;
  /** Serves `diff revision <serial>` (the project's saved history). */
@@ -557,6 +562,11 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
    const before=session.state.revision,record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;
    const done=await runSheetCommand(session,options.exact,parseSheetCommand(session,tail),{signal:options.signal,record});
    return {command:spec.name,invocation:done.invocation,output:done.output,edited:session.state.revision!==before,...(done.kernel?{kernel:done.kernel}:{}),...(done.file?{file:done.file}:{})};
+  }
+  if(spec.name==='constraint'){
+   const before=session.state.revision;
+   const output=await runConstraintCommand(session,tail,options.solveOutline);
+   return {command:spec.name,invocation:`constraint ${tail}`.trim(),output,edited:session.state.revision!==before};
   }
   if(spec.name==='face-sketch'){
    const before=session.state.revision,record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;

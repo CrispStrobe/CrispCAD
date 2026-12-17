@@ -34,7 +34,7 @@ import {compileCode} from './code.js';
 import {hasTriangulatedLofts,normalizeCodeRevisions} from './code-revision.js';
 import {checkSketchCollection,closePathProfile,evaluateSketch,featureValue,isSketchFeature} from './features.js';
 import type {PlanarSketch,SketchFacePlane,SketchProfile,FeatureScalar,RevolutionFeature,MirrorFeature,PatternFeature,PatternSettings} from './features.js';
-import {isOutlineCurveRule,outlineBulgesForCurves,outlineCurvesSatisfied,outlineRelationsForSolve,outlineSatisfiesRelations} from './outline-relations.js';
+import {EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION,isOutlineCurveRule,needsExtendedSketchConstraintsVersion,outlineBulgesForCurves,outlineCurvesSatisfied,outlineRelationsForSolve,outlineSatisfiesRelations} from './outline-relations.js';
 import type {OutlineSolveRequest} from './outline-relations.js';
 import type {SketchPoint} from './sketch-outline.js';
 import {hasOutlineRelations,positionRegionLoops,sketchOutlineProfiles} from './sketch-region.js';
@@ -61,7 +61,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75){
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -69,6 +69,7 @@ export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|3
   doc.version=version;
 }
 function upgradeSketchProfile(doc:CadDocument,profile:SketchProfile){
+  if(sketchOutlineProfiles(profile).some(outline=>needsExtendedSketchConstraintsVersion(outline.relations)))upgradeModelFeatures(doc,EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION);
   if(profile.kind==='region'&&profile.edgeMatches!==undefined)upgradeModelFeatures(doc,38);
   else if(profile.kind==='region'&&profile.placements!==undefined)
     upgradeModelFeatures(doc,Array.isArray(profile.placements)&&profile.placements.some(
@@ -203,8 +204,8 @@ function affectedOutlines(document:CadDocument,next:CadDocument){
     const before=previous&&sketchOutlineProfiles(previous).find(loop=>loop.id===profile.id);
     const unchanged=profile===before||sameModelValue(profile,before);
     if(unchanged&&next.parametric===document.parametric)return [];
-    const rules=outlineRelationsForSolve(profile,value=>featureValue(value,next));
-    if(unchanged&&sameModelValue(rules,outlineRelationsForSolve(profile,value=>featureValue(value,document))))return [];
+    const rules=outlineRelationsForSolve(profile,value=>featureValue(value,next),value=>featureValue(value,next,'deg'));
+    if(unchanged&&sameModelValue(rules,outlineRelationsForSolve(profile,value=>featureValue(value,document),value=>featureValue(value,document,'deg'))))return [];
     const request={points:profile.points,constraints:rules.filter(rule=>!isOutlineCurveRule(rule))};
     const curves=rules.filter(isOutlineCurveRule);
     const chordsSatisfied=outlineSatisfiesRelations(request,profile.points);
