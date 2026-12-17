@@ -9,9 +9,9 @@
 //
 // Original CrispCAD code under BSD-3-Clause (2026-12-15); FreeCAD (LGPL) source was not read. See
 // docs/FREECAD-IMPORT.md.
-import {LATEST_DOCUMENT_VERSION,MAX_STEP_IMPORT_BODIES,edgeReferenceAt,eulerFromMatrix,identityTransform,newId,sha256HexSync,t} from '@brickwright/cad-core';
+import {LATEST_DOCUMENT_VERSION,MAX_INSTANCES,MAX_STEP_IMPORT_BODIES,edgeReferenceAt,eulerFromMatrix,identityTransform,newId,sha256HexSync,t} from '@brickwright/cad-core';
 import type {CadDocument,ExactFeature,ExactProgress,FreecadStepOutcome,FeatureScalar,PlanarSketch,SolidNode,Transform,Vec3} from '@brickwright/cad-core';
-import {FREECAD_LIMITS_DESKTOP,FreecadError,BrepFormatError,composePlacements,planFreecadImport,readBrepTopology,readFreecadDocument,rotateVector,sketchIslands} from '@brickwright/cad-geometry';
+import {FREECAD_LIMITS_DESKTOP,FreecadError,BrepFormatError,IDENTITY_PLACEMENT,composePlacements,invertPlacement,planFreecadImport,readBrepTopology,readFreecadDocument,rotateVector,sketchIslands} from '@brickwright/cad-geometry';
 import type {BrepEdge,FreecadBody,FreecadLimits,FreecadPlacement,FreecadPrimitive,FreecadScalar,FreecadStep,FreecadTool,SketchLoop} from '@brickwright/cad-geometry';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactSolid,ExactTopology} from '@crispcad/exact-kernel';
@@ -154,6 +154,9 @@ interface Replay {
   * face's normal, its coordinate along it now, and that coordinate as a parameter expression (mm). A sketch
   * attached to such a face moves with it. */
  ends?:{feature:string;normal:Vec3;value:number;expression:string}[];
+ /** Replayed steps whose sketch is attached to a non-origin support (side face or datum plane) that stays
+  * at FreeCAD's computed place. */
+ fixedAttachments?:{feature:string;attachedTo:string}[];
 }
 
 export interface FreecadImportOptions {limits?:FreecadLimits;progress?:(progress:ExactProgress)=>void}
@@ -174,6 +177,7 @@ export function importFreecadFile(k:ExactKernel,bytes:Uint8Array,file:string,hoo
  const fragment:CadDocument={format:'brickwright-cad',version:LATEST_DOCUMENT_VERSION as CadDocument['version'],units:'mm',id:newId(),title:file.replace(/\.fcstd$/i,''),nodes:{},roots:[]};
  const report:string[]=[],stepReports:FreecadStepReport[]=[],features:string[]=[],leftOut=[...plan.leftOut];
  const suppressed:string[]=[],groupMembers=new Map<string,string[]>(),meshOnly:string[]=[];
+ const bodyTargets=new Map<string,{rootId:string;color:string;ownPlacement:FreecadPlacement;localBase:FreecadPlacement}>();
  const shapes=new Map<string,BrepRead>();
  const shape=(name:string|undefined):BrepRead|string=>{
   if(!name)return t('the file holds no shape for it');
@@ -194,6 +198,7 @@ export function importFreecadFile(k:ExactKernel,bytes:Uint8Array,file:string,hoo
   const name=cleanName(body.name),color=body.color??DEFAULT_COLOR;
   const rootTransform=transformOf(composePlacements(body.placement,body.bodyPlacement));
   let roots:string[]=[];
+  let localBase:FreecadPlacement=IDENTITY_PLACEMENT;
   const replay=body.steps?.length?replayBody(kernel,body,name,color,hooks,shape,name=>doc.file(name),stepReports,fragment):undefined;
   if(replay?.current){
    Object.assign(fragment.nodes,replay.nodes);
@@ -204,6 +209,7 @@ export function importFreecadFile(k:ExactKernel,bytes:Uint8Array,file:string,hoo
    fragment.nodes[replay.current]={...root,name,color,transform:rootTransform} as SolidNode;
    roots=[replay.current];
    if(replay.unbound.length)report.push(t`${name}: these FreeCAD expressions could not be written as CrispCAD parameters and were imported as their values: ${[...new Set(replay.unbound)].slice(0,6).join('; ')}.`);
+   for(const a of replay.fixedAttachments??[])report.push(t`${name} › ${a.feature}: its sketch is attached to ${a.attachedTo} and stays where FreeCAD placed it.`);
   }else{
    // The stored shape of the body or object, one exact body per solid.
    const read=shape(body.shape);
@@ -212,11 +218,16 @@ export function importFreecadFile(k:ExactKernel,bytes:Uint8Array,file:string,hoo
    // A Part box, cylinder or sphere: an editable CrispCAD primitive where it matches the stored shape.
    if(body.primitive&&read.bodies.length===1){
     const built=primitiveNode(k,body,name,color,read.bodies[0].solid,hooks,fragment,stepReports);
-    if(built){Object.assign(fragment.nodes,built.nodes);roots.push(built.root.id);}
+    if(built){
+     Object.assign(fragment.nodes,built.nodes);roots.push(built.root.id);
+     const p=body.primitive;
+     localBase=p.kind==='box'?{position:[p.size[0]/2,p.size[1]/2,p.size[2]/2],rotation:[0,0,0,1]}:p.kind==='cylinder'?{position:[0,0,p.height/2],rotation:[0,0,0,1]}:IDENTITY_PLACEMENT;
+    }
    }
    // A body's stored result (Body.Shape) already holds the body's own placement.
    const transform=transformOf(body.placement);
    if(!roots.length)try{
+    localBase=invertPlacement(body.ownPlacement);
     read.bodies.forEach(({solid},i)=>{
      const label=read.bodies.length>1?`${name} ${i+1}`:name,id=newId(),data=storedBody(k,solid,label);
      if(!readsBack(k,data,label)){
@@ -233,10 +244,25 @@ export function importFreecadFile(k:ExactKernel,bytes:Uint8Array,file:string,hoo
    }
    if(read.sheets)report.push(t`${name}: ${read.sheets} open surfaces of its shape are not imported (only closed solids are).`);
   }
+  if(body.faceColorCount&&body.faceColorCount>1)report.push(t`${name}: has ${body.faceColorCount} face colours; CrispCAD keeps one colour per body (the first is used).`);
+  if(roots.length===1)bodyTargets.set(body.object.name,{rootId:roots[0],color,ownPlacement:body.ownPlacement,localBase});
   fragment.roots.push(...roots);
   if(body.hidden)suppressed.push(...roots);
   if(body.groups.length){const key=body.groups.join('\u0000');groupMembers.set(key,[...(groupMembers.get(key)??[]),...roots]);}
  });
+ // App::Link objects become CrispCAD linked instances of their target body.
+ let instanceCount=0;
+ for(const link of plan.links){
+  const target=bodyTargets.get(link.target);
+  if(!target){leftOut.push({label:link.name,type:link.object.type,reason:t('its linked object was not imported as a body')});continue;}
+  if(instanceCount>=MAX_INSTANCES){leftOut.push({label:link.name,type:link.object.type,reason:t`At most ${MAX_INSTANCES} linked instances`});continue;}
+  const id=newId(),world=link.linkTransform?composePlacements(link.placement,composePlacements(link.linkPlacement,target.ownPlacement)):composePlacements(link.placement,link.linkPlacement);
+  fragment.nodes[id]={id,name:cleanName(link.name),color:link.color??target.color,transform:transformOf(composePlacements(world,target.localBase)),kind:'instance',instanceVersion:1,source:target.rootId} as SolidNode;
+  fragment.roots.push(id);
+  instanceCount++;
+  if(link.hidden)suppressed.push(id);
+  if(link.groups.length){const key=link.groups.join('\u0000');groupMembers.set(key,[...(groupMembers.get(key)??[]),id]);}
+ }
  options.progress?.({phase:'body',done:total,total});
  if(!fragment.roots.length)throw new ExactKernelError('unsupported',plan.leftOut.length||leftOut.length?t`The FreeCAD file holds nothing CrispCAD can import as a solid: ${leftOut.slice(0,4).map(l=>`${l.label} (${l.reason})`).join('; ')}.`:t('The FreeCAD file holds no solid.'));
  // Groups: FreeCAD's parts and folders, nested as in the file.
@@ -331,7 +357,7 @@ function replayBody(k:BrepKernel,body:FreecadBody,name:string,color:string,hooks
   const id=newId(),data=storedBody(k,solid,step.object.label);
   if(!readsBack(k,data,step.object.label)){reports[reports.length-1]={...reports[reports.length-1],reason:t`${reason}; its stored shape does not read back exactly, so the body is FreeCAD's result`};return false;}
   // Earlier replayed nodes are no longer used; the body continues from FreeCAD's shape.
-  state.nodes={};state.sketches={};state.bindings=[];state.features=[];state.ends=[];
+  state.nodes={};state.sketches={};state.bindings=[];state.features=[];state.ends=[];state.fixedAttachments=[];
   state.nodes[id]={id,name:`${step.object.label}`,color,transform:identityTransform(),kind:'exact-body',bodyVersion:1,...data} as SolidNode;
   state.current=id;
   return true;
@@ -429,11 +455,15 @@ function tryExtrusion(k:ExactKernel,step:Extract<FreecadStep,{kind:'pad'|'pocket
  const candidates=extents(step,through);
  if(!candidates.length)return {ok:false,reason:t`CrispCAD does not replay a ${step.kind} of type ${step.type} (up to a face or shape)`};
  const normal=rotateVector(step.plane.rotation,[0,0,1]);
- const unbound=[step.length,step.length2].filter(s=>s.unbound).map(s=>s.unbound!);
+ const unbound=[step.length,step.length2,...(step.planeOffset?[step.planeOffset]:[])].filter(s=>s.unbound).map(s=>s.unbound!);
  // A sketch on the end face of an earlier pad or pocket whose length is a parameter follows that face, as in FreeCAD.
+ // A sketch on a datum plane (or with a parametric normal offset) follows its offset expression along its normal.
  const dot=(a:readonly number[],b:readonly number[])=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
  const planeAt=dot(normal,step.plane.position);
- const follows=step.attachedTo?(state.ends??[]).find(end=>end.feature===step.attachedTo&&Math.abs(Math.abs(dot(end.normal,normal))-1)<1e-9&&Math.abs(dot(end.normal,step.plane.position)-end.value)<1e-6*Math.max(1,Math.abs(end.value))):undefined;
+ const offsetVal=step.planeOffset?.value??0;
+ const follows=step.attachedTo?(state.ends??[]).find(end=>end.feature===step.attachedTo&&Math.abs(Math.abs(dot(end.normal,normal))-1)<1e-9&&Math.abs(dot(end.normal,step.plane.position)-(end.value+(dot(end.normal,normal)>0?offsetVal:-offsetVal)))<1e-6*Math.max(1,Math.abs(end.value),Math.abs(offsetVal))):undefined;
+ const offsetExpr=step.planeOffset?.expression;
+ const fixedAttachments=[...(state.fixedAttachments??[]),...(!follows&&!offsetExpr&&step.attachedLabel?[{feature:step.object.label,attachedTo:step.attachedLabel}]:[])];
  let last:Attempt|undefined;
  for(const candidate of candidates){
   const from=linValue(candidate.from),distance=linValue(candidate.to)-from;
@@ -448,11 +478,12 @@ function tryExtrusion(k:ExactKernel,step:Extract<FreecadStep,{kind:'pad'|'pocket
    const sketchId=newId(),extrusionId=newId();
    sketches[sketchId]={version:1,id:sketchId,name:(step.sketch?.label??t('Sketch'))+(islands.length>1?` ${i+1}`:''),plane:'XY',profile:sketchProfile(island)};
    nodes[extrusionId]={id:extrusionId,name:step.object.label+(islands.length>1?` ${i+1}`:''),color,transform:{...transform,position:[...position] as Vec3},kind:'extrusion',featureVersion:1,sketchId,distance:(distanceExpression??distance) as FeatureScalar,symmetric:false} as SolidNode;
-   if(fromExpression||follows)(['positionX','positionY','positionZ'] as const).forEach((property,a)=>{
+   if(fromExpression||follows||offsetExpr)(['positionX','positionY','positionZ'] as const).forEach((property,a)=>{
     const terms=[`${fmt(step.plane.position[a])} mm`];
     if(fromExpression&&Math.abs(normal[a])>1e-12)terms.push(`${fmt(normal[a])} * (${fromExpression})`);
     else if(Math.abs(normal[a]*from)>1e-12)terms.push(`${fmt(normal[a]*from)} mm`);
     if(follows&&Math.abs(follows.normal[a])>1e-12)terms.push(`${fmt(follows.normal[a])} * ((${follows.expression}) - ${fmt(follows.value)} mm)`);
+    if(offsetExpr&&Math.abs(normal[a])>1e-12)terms.push(`${fmt(normal[a])} * ((${offsetExpr}) - ${fmt(offsetVal)} mm)`);
     if(terms.length>1)bindings.push({nodeId:extrusionId,property,expression:terms.join(' + ')});
    });
    tools.push(extrusionId);
@@ -464,14 +495,15 @@ function tryExtrusion(k:ExactKernel,step:Extract<FreecadStep,{kind:'pad'|'pocket
    current=booleanId;
   }
   // This step's end faces, for sketches attached to them later: where the plane and the lengths are parameters.
-  const planeExpression=follows?`(${follows.expression})${dot(follows.normal,normal)<0?' * -1':''}`:undefined;
+  const basePlaneExpr=follows?`(${follows.expression})${dot(follows.normal,normal)<0?' * -1':''}`:undefined;
+  const planeExpression=basePlaneExpr&&offsetExpr?`(${basePlaneExpr}) + (${offsetExpr})`:basePlaneExpr??(offsetExpr?`${fmt(planeAt-offsetVal)} mm + (${offsetExpr})`:undefined);
   const ends=[...(state.ends??[])];
   for(const at of [candidate.from,candidate.to]){
    const e=linExpression(at);
    if(!e&&!planeExpression)continue;
    ends.push({feature:step.object.name,normal,value:planeAt+linValue(at),expression:`${planeExpression??`${fmt(planeAt)} mm`} + ${e??`${fmt(linValue(at))} mm`}`});
   }
-  const next:Replay={...state,nodes,sketches:{...state.sketches,...sketches},bindings:[...state.bindings,...bindings],current,unbound:[...state.unbound,...unbound],ends};
+  const next:Replay={...state,nodes,sketches:{...state.sketches,...sketches},bindings:[...state.bindings,...bindings],current,unbound:[...state.unbound,...unbound],ends,fixedAttachments};
   try{
    const before={nodes:state.nodes,sketches:state.sketches,bindings:state.bindings,current:state.current};
    Object.assign(state,{nodes:next.nodes,sketches:next.sketches,bindings:next.bindings,current:next.current});

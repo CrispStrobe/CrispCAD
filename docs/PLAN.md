@@ -80,9 +80,7 @@ a detent. Details and the other open points: [PRINTING.md](PRINTING.md#joints-p3
 
 ### Follow-ups of finished tasks
 
-**P26b. FreeCAD import: what is left (M).** Five healed bodies come in only as meshes (kernel lab), one window frame is refused by
-the `.brep` reader; sketches on side faces or datums do not follow changes; `App::Link`; per-face colours. **Done when** each is
-fixed or refused by name with a fixture test. Gaps: [FREECAD-IMPORT.md](FREECAD-IMPORT.md#known-gaps).
+**P26b. FreeCAD import: kernel-lab leftovers (S, kernel lab).** CrispCAD-side items (`App::Link`, datum plane offsets & fixed side-face/datum reporting, per-face colour reporting) are done (HISTORY.md). Remaining kernel-lab items: five healed bodies that come in only as meshes, and one window frame refused by the `.brep` reader. **Done when** those kernel-lab `.brep` / STEP round-trip gaps are fixed or closed in kernel lab. Gaps: [FREECAD-IMPORT.md](FREECAD-IMPORT.md#known-gaps).
 
 **P36b. STEP to features: what is left (M).** Drill points and countersinks as parametric cutters (kept as imported cutters now;
 the T8 housing bracket would then come back whole); blends on curved edges and corners where three meet (needs the kernel's

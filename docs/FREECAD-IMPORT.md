@@ -35,9 +35,10 @@ MIT + Apache-2.0). There are no new dependencies (inflate is fflate's, MIT, alre
 | `Part::Box`, `Part::Cylinder`, `Part::Sphere` (whole, not partial), and `Part::Cut`, `Fuse`, `Common`, `MultiFuse`, `MultiCommon` of them | a CrispCAD box, cylinder or sphere, or a Boolean of them, kept when it matches the stored shape (as a replayed step), else as below |
 | other Part objects (`Part::Cut`, `Part::Feature`, imported STEP …) that are shown, or hidden but not used by another object | an exact body per solid of the stored shape |
 | `App::Part` | a group (assembly group), its placement applied to its members; nested parts nest |
+| `App::Link` (local single-body link, unscaled, non-array) | a CrispCAD linked `instance` of the target body at the link's placement (`LinkTransform` respected); external, array, scaled and sub-element links are refused by name |
 | hidden body (not used by another object) | imported suppressed |
 | Label | name |
-| colour: `ShapeAppearance` (1.0 and later, the first material's diffuse colour) or `ShapeColor` (0.21 and earlier) | colour |
+| colour: `ShapeAppearance` (1.0 and later, the first material's diffuse colour) or `ShapeColor` (0.21 and earlier) | colour; bodies with >1 distinct face colour (`ShapeAppearance` / `DiffuseColor`) keep the first and are named in the report |
 | Spreadsheet aliases (`Spreadsheet::Sheet`, the computed value), `App::VarSet` properties | parameters (`mm`, `deg` or plain numbers) |
 | expressions binding a pad, pocket, fillet or chamfer length to those (`Params.height`, `<<Params>>.height`, arithmetic, units) | the same expression on the CrispCAD feature |
 
@@ -143,10 +144,14 @@ Objects without solids (Draft lines, annotations, sheets) are named in the repor
 ## Known gaps
 
 - A sketch's place is taken as FreeCAD computed it. A sketch attached to the end face of an earlier replayed pad or pocket
-  whose length is a parameter follows that face (a binding on the extrusion's position); any other attachment (side faces,
-  datum planes, offsets that depend on other features) stays where FreeCAD put it.
+  whose length is a parameter follows that face, and a sketch on a `PartDesign::Plane` datum (or with a parametric
+  `AttachmentOffset.Base.z` / `Placement.Base.z`) follows its offset expression along its normal. Any other non-origin
+  attachment (side faces, fixed datum planes, offsets that depend on other features) stays where FreeCAD put it and is
+  named in the report.
 - Booleans of replayed steps are not refined (FreeCAD's `Refine`); a later fillet on an edge FreeCAD merged may then not be
   found, and the step falls back as above.
-- Bodies the kernel reads only with its healer may not survive being stored as STEP; they come in as meshes (named).
-- Links (`App::Link`), per-face colours (only the body's first colour), binary `.brep` files with shared sub-shapes, Part
-  primitives as editable CrispCAD primitives, and expressions beyond references, numbers with units and + − × ÷.
+- Bodies the kernel reads only with its healer may not survive being stored as STEP; they come in as meshes (named). One
+  window-frame `.brep` fails in the kernel's `.brep` reader (kernel lab).
+- External, array, scaled and sub-element `App::Link` objects are refused by name; per-face colours keep the body's first
+  colour and report the count by body name; binary `.brep` files with shared sub-shapes and expressions beyond references,
+  numbers with units and + − × ÷ are not supported.

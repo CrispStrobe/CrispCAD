@@ -118,3 +118,54 @@ describe('sketch outlines',()=>{
   expect(result.loops[0]).toEqual({kind:'outline',points:[[0,0],[2,0],[2,1],[0,1]],bulges:[0,0,0,0]});
  });
 });
+
+describe('App::Link, per-face colours and datum/side-face attachments',()=>{
+ const materialList=(colors:number[])=>{
+  const buf=new Uint8Array(4+colors.length*24),view=new DataView(buf.buffer);
+  view.setUint32(0,colors.length,true);
+  colors.forEach((c,i)=>{view.setUint32(4+i*24+4,c,true);});
+  return buf;
+ };
+ const colorList=(colors:number[])=>{
+  const buf=new Uint8Array(4+colors.length*4),view=new DataView(buf.buffer);
+  view.setUint32(0,colors.length,true);
+  colors.forEach((c,i)=>view.setUint32(4+i*4,c,true));
+  return buf;
+ };
+ it('counts distinct per-face colours in ShapeAppearance (1.0+) and DiffuseColor (0.21)',()=>{
+  const docXml=`<Document SchemaVersion="4" ProgramVersion="1.0"><Objects><Object type="Part::Box" name="A"/><Object type="Part::Box" name="B"/></Objects><ObjectData><Object name="A"><Properties><Property name="Shape" type="Part::PropertyPartShape"><Part file="a.brp"/></Property></Properties></Object><Object name="B"><Properties><Property name="Shape" type="Part::PropertyPartShape"><Part file="b.brp"/></Property></Properties></Object></ObjectData></Document>`;
+  const guiXml=`<Document><ViewProviderData><ViewProvider name="A"><Properties><Property name="ShapeAppearance" type="App::PropertyMaterialList"><MaterialList file="ShapeAppearance"/></Property></Properties></ViewProvider><ViewProvider name="B"><Properties><Property name="DiffuseColor" type="App::PropertyColorList"><ColorList file="DiffuseColor"/></Property></Properties></ViewProvider></ViewProviderData></Document>`;
+  const bytes=zipSync({'Document.xml':strToU8(docXml),'GuiDocument.xml':strToU8(guiXml),'a.brp':strToU8('x'),'b.brp':strToU8('x'),'ShapeAppearance':materialList([0xff0000ff,0x00ff00ff,0xff0000ff]),'DiffuseColor':colorList([0x112233ff,0x445566ff,0x778899ff,0x112233ff])});
+  const doc=readFreecadDocument(bytes),plan=planFreecadImport(doc);
+  expect(doc.views.get('A')).toMatchObject({color:'#ff0000',faceColorCount:2});
+  expect(doc.views.get('B')).toMatchObject({color:'#112233',faceColorCount:3});
+  expect(plan.bodies.map(b=>[b.name,b.color,b.faceColorCount])).toEqual([['A','#ff0000',2],['B','#112233',3]]);
+ });
+ it('plans local App::Link objects and reports external, array, scaled and missing links',()=>{
+  const docXml=`<Document SchemaVersion="4" ProgramVersion="1.0"><Objects>
+   <Object type="Part::Box" name="Box"/>
+   <Object type="App::Link" name="GoodLink"/>
+   <Object type="App::Link" name="ExtLink"/>
+   <Object type="App::Link" name="ArrLink"/>
+   <Object type="App::Link" name="ScaledLink"/>
+   <Object type="App::Link" name="MissingLink"/>
+  </Objects><ObjectData>
+   <Object name="Box"><Properties><Property name="Label" type="App::PropertyString"><String value="Base"/></Property><Property name="Shape" type="Part::PropertyPartShape"><Part file="box.brp"/></Property></Properties></Object>
+   <Object name="GoodLink"><Properties><Property name="Label" type="App::PropertyString"><String value="Copy"/></Property><Property name="LinkedObject" type="App::PropertyXLink"><XLink file="" name="Box"/></Property><Property name="Placement" type="App::PropertyPlacement"><PropertyPlacement Px="30" Py="0" Pz="0" Q0="0" Q1="0" Q2="0" Q3="1"/></Property><Property name="LinkTransform" type="App::PropertyBool"><Bool value="true"/></Property></Properties></Object>
+   <Object name="ExtLink"><Properties><Property name="Label" type="App::PropertyString"><String value="External"/></Property><Property name="LinkedObject" type="App::PropertyXLink"><XLink file="other.FCStd" name="Box"/></Property></Properties></Object>
+   <Object name="ArrLink"><Properties><Property name="Label" type="App::PropertyString"><String value="Array"/></Property><Property name="LinkedObject" type="App::PropertyXLink"><XLink file="" name="Box"/></Property><Property name="ElementCount" type="App::PropertyInteger"><Integer value="3"/></Property></Properties></Object>
+   <Object name="ScaledLink"><Properties><Property name="Label" type="App::PropertyString"><String value="Scaled"/></Property><Property name="LinkedObject" type="App::PropertyXLink"><XLink file="" name="Box"/></Property><Property name="Scale" type="App::PropertyFloat"><Float value="2"/></Property></Properties></Object>
+   <Object name="MissingLink"><Properties><Property name="Label" type="App::PropertyString"><String value="Broken"/></Property><Property name="LinkedObject" type="App::PropertyXLink"><XLink file="" name="NoSuch"/></Property></Properties></Object>
+  </ObjectData></Document>`;
+  const plan=planFreecadImport(readFreecadDocument(zipSync({'Document.xml':strToU8(docXml),'box.brp':strToU8('x')})));
+  expect(plan.bodies.map(b=>b.name)).toEqual(['Base']);
+  expect(plan.links).toHaveLength(1);
+  expect(plan.links[0]).toMatchObject({name:'Copy',target:'Box',linkTransform:true,linkPlacement:{position:[30,0,0]}});
+  expect(plan.leftOut).toEqual([
+   {label:'External',type:'App::Link',reason:'links to objects in other files are not imported'},
+   {label:'Array',type:'App::Link',reason:'link arrays are not imported yet'},
+   {label:'Scaled',type:'App::Link',reason:'scaled links are not imported yet'},
+   {label:'Broken',type:'App::Link',reason:'its linked object is missing'},
+  ]);
+ });
+});

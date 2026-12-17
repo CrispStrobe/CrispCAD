@@ -9,6 +9,7 @@ import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
+import {strFromU8,strToU8,unzipSync,zipSync} from 'fflate';
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
 import {createCadSession,createCommandRunner,parseDocument,runFreecadImport,serializeDocument,setLocale,validateDocument} from '@brickwright/cad-core';
 import type {CadDocument,ExactCommandHost,SolidNode} from '@brickwright/cad-core';
@@ -182,4 +183,100 @@ describe('commands: registry, MCP and CLI',()=>{
   const {stdout}=await promisify(execFile)(process.execPath,['apps/cli/crispcad.mjs','import',cli,join(FIXTURES,'v26.3','part-primitives.FCStd')],{timeout:240_000});
   expect(JSON.parse(stdout)).toMatchObject({committed:true});
  },600_000);
+});
+
+describe('App::Link, per-face colours and datum/side-face attachments',()=>{
+ function patchFcstd(version:string,name:string,edit:(files:Record<string,Uint8Array>)=>void):Uint8Array{
+  const files=unzipSync(fixture(version,name));
+  edit(files);
+  return zipSync(files);
+ }
+ it('imports App::Link as linked instances with exact placements and reports external links',async()=>{
+  const bytes=patchFcstd('v1.0.2','part-primitives',files=>{
+   let xml=strFromU8(files['Document.xml']);
+   xml=xml.replace('</Objects>',`<Object type="App::Link" name="LinkA"/><Object type="App::Link" name="LinkB"/><Object type="App::Link" name="ExtLink"/></Objects>`);
+   xml=xml.replace('</ObjectData>',`
+    <Object name="LinkA"><Properties>
+     <Property name="Label" type="App::PropertyString"><String value="Block copy"/></Property>
+     <Property name="LinkedObject" type="App::PropertyXLink"><XLink file="" name="Box"/></Property>
+     <Property name="Placement" type="App::PropertyPlacement"><PropertyPlacement Px="50" Py="0" Pz="0" Q0="0" Q1="0" Q2="0" Q3="1"/></Property>
+     <Property name="LinkTransform" type="App::PropertyBool"><Bool value="false"/></Property>
+    </Properties></Object>
+    <Object name="LinkB"><Properties>
+     <Property name="Label" type="App::PropertyString"><String value="Turned copy"/></Property>
+     <Property name="LinkedObject" type="App::PropertyXLink"><XLink file="" name="Box001"/></Property>
+     <Property name="Placement" type="App::PropertyPlacement"><PropertyPlacement Px="0" Py="40" Pz="0" Q0="0" Q1="0" Q2="0" Q3="1"/></Property>
+     <Property name="LinkTransform" type="App::PropertyBool"><Bool value="true"/></Property>
+    </Properties></Object>
+    <Object name="ExtLink"><Properties>
+     <Property name="Label" type="App::PropertyString"><String value="External copy"/></Property>
+     <Property name="LinkedObject" type="App::PropertyXLink"><XLink file="other.FCStd" name="Box"/></Property>
+    </Properties></Object>
+   </ObjectData>`);
+   files['Document.xml']=strToU8(xml);
+  });
+  const session=createCadSession(undefined,{kernels});
+  const done=await runFreecadImport(session,host,{name:'links.FCStd',bytes});
+  const doc=session.state.document;
+  const linkA=roots(doc).find(n=>n.name==='Block copy')!,linkB=roots(doc).find(n=>n.name==='Turned copy')!;
+  const redBlock=roots(doc).find(n=>n.name==='Red block')!,turnedBlock=roots(doc).find(n=>n.name==='Turned block')!;
+  expect(linkA).toMatchObject({kind:'instance',source:redBlock.id,color:redBlock.color});
+  expect(linkB).toMatchObject({kind:'instance',source:turnedBlock.id,color:turnedBlock.color});
+  const bodies=measured(doc);
+  expect(bodies.get('Block copy')!.volume).toBeCloseTo(bodies.get('Red block')!.volume,6);
+  expect(bodies.get('Block copy')!.bounds.min).toEqual([expect.closeTo(50,5),expect.closeTo(0,5),expect.closeTo(0,5)]);
+  expect(bodies.get('Block copy')!.bounds.max).toEqual([expect.closeTo(70,5),expect.closeTo(10,5),expect.closeTo(5,5)]);
+  // LinkB has LinkTransform=true: preserves Turned block's 30° rotation and shifts it by +40 in Y.
+  expect(bodies.get('Turned copy')!.volume).toBeCloseTo(bodies.get('Turned block')!.volume,6);
+  expect(bodies.get('Turned copy')!.bounds.min[1]).toBeCloseTo(bodies.get('Turned block')!.bounds.min[1]+40,5);
+  expect(bodies.get('Turned copy')!.bounds.max[1]).toBeCloseTo(bodies.get('Turned block')!.bounds.max[1]+40,5);
+  expect(done.output).toContain('Not imported: External copy (links to objects in other files are not imported).');
+  expect(validateDocument(parseDocument(serializeDocument(doc))).roots).toHaveLength(7);
+  session.dispose();
+ },300_000);
+
+ it('reports per-face colours by body name while keeping the first colour',async()=>{
+  const bytes=patchFcstd('v1.0.2','part-primitives',files=>{
+   const gui=strFromU8(files['GuiDocument.xml']);
+   const m=/ViewProvider name="Box"[\s\S]*?MaterialList file="([^"]+)"/.exec(gui);
+   if(!m)throw new Error('no ShapeAppearance file for Box');
+   const buf=new Uint8Array(4+2*24),view=new DataView(buf.buffer);
+   view.setUint32(0,2,true);
+   view.setUint32(4+4,0xcc3322ff,true);
+   view.setUint32(4+24+4,0x22cc33ff,true);
+   files[m[1]]=buf;
+  });
+  const session=createCadSession(undefined,{kernels});
+  const done=await runFreecadImport(session,host,{name:'face-colors.FCStd',bytes});
+  expect(done.output).toContain('Red block: has 2 face colours; CrispCAD keeps one colour per body (the first is used).');
+  expect(roots(session.state.document).find(n=>n.name==='Red block')!.color).toBe('#cc3322');
+  session.dispose();
+ },300_000);
+
+ it('follows parametric PartDesign::Plane datum offsets and reports fixed datum attachments by name',async()=>{
+  const makeDatum=(parametric:boolean)=>patchFcstd('v1.0.2','pd-pad-pocket',files=>{
+   let xml=strFromU8(files['Document.xml']);
+   xml=xml.replace('</Objects>','<Object type="PartDesign::Plane" name="DatumPlane"/></Objects>');
+   const expr=parametric?`<Property name="ExpressionEngine" type="App::PropertyExpressionEngine"><ExpressionEngine count="1"><Expression path="AttachmentOffset.Base.z" expression="Spreadsheet.height"/></ExpressionEngine></Property>`:'';
+   xml=xml.replace('</ObjectData>',`<Object name="DatumPlane"><Properties><Property name="Label" type="App::PropertyString"><String value="Top datum"/></Property><Property name="AttachmentSupport" type="App::PropertyLinkSubList"><LinkSubList count="1"><Link obj="XY_Plane" sub=""/></LinkSubList></Property><Property name="AttachmentOffset" type="App::PropertyPlacement"><PropertyPlacement Px="0" Py="0" Pz="10" Q0="0" Q1="0" Q2="0" Q3="1"/></Property>${expr}</Properties></Object></ObjectData>`);
+   // Re-point Sketch001's AttachmentSupport from Pad to DatumPlane.
+   xml=xml.replace('<Link obj="Pad" sub="Face7"','<Link obj="DatumPlane" sub=""');
+   if(!xml.includes('obj="DatumPlane"'))throw new Error('failed to re-point Sketch001 to DatumPlane');
+   files['Document.xml']=strToU8(xml);
+  });
+  // Parametric datum plane: changing height from 10 to 12 moves the pocket from z=5..10 to z=7..12.
+  const s1=createCadSession(undefined,{kernels});
+  const d1=await runFreecadImport(s1,host,{name:'datum-param.FCStd',bytes:makeDatum(true)});
+  expect(d1.output).toContain('Bracket › Pocket: replayed');
+  expect(d1.output).not.toContain('stays where FreeCAD placed it');
+  s1.setParametric({...s1.state.document.parametric!,parameters:{...s1.state.document.parametric!.parameters,height:{expression:'12 mm',unit:'mm'}}});
+  for(const n of Object.values(s1.state.document.nodes))if(n.kind==='extrusion'&&n.distance==='depth')expect(n.transform.position[2]).toBeCloseTo(7,9);
+  s1.dispose();
+  // Fixed datum plane (no expression): replays and reports by name that it stays where FreeCAD placed it.
+  const s2=createCadSession(undefined,{kernels});
+  const d2=await runFreecadImport(s2,host,{name:'datum-fixed.FCStd',bytes:makeDatum(false)});
+  expect(d2.output).toContain('Bracket › Pocket: replayed');
+  expect(d2.output).toContain('Bracket › Pocket: its sketch is attached to Top datum and stays where FreeCAD placed it.');
+  s2.dispose();
+ },300_000);
 });

@@ -8,7 +8,7 @@
 //
 // Original CrispCAD code, written on 2026-12-15; see document.ts and docs/FREECAD-IMPORT.md.
 import {t} from '@brickwright/cad-core';
-import {boolValue,enumValue,expressions,linkListValue,linkSubListValue,linkSubValue,linkValue,numberValue,placementValue,shapeFile,IDENTITY_PLACEMENT} from './document.js';
+import {boolValue,enumValue,expressions,linkListValue,linkSubListValue,linkSubValue,linkValue,numberValue,placementValue,shapeFile,vectorValue,xlinkValue,IDENTITY_PLACEMENT} from './document.js';
 import type {FreecadDocument,FreecadObject,FreecadPlacement,Vec3} from './document.js';
 import {child,childrenNamed} from './xml.js';
 import {sketchLoops} from './sketch.js';
@@ -30,8 +30,14 @@ export type FreecadStep=
  |{readonly kind:'pad'|'pocket';readonly object:FreecadObject;readonly shape?:string;readonly sketch?:FreecadObject;readonly loops:SketchLoops;
    /** The sketch's placement in the body. */readonly plane:FreecadPlacement;
    readonly type:string;readonly length:FreecadScalar;readonly length2:FreecadScalar;readonly midplane:boolean;readonly reversed:boolean;
-   /** The object the sketch is attached to (AttachmentSupport, Support before 1.0), when it is one object. */
+   /** The object the sketch is attached to (AttachmentSupport, Support before 1.0), when it is one object
+    * (or the support of the datum plane it is attached to). */
    readonly attachedTo?:string;
+   /** Human-readable name of a non-origin support (a feature face or datum plane), for reporting when
+    * the sketch stays where FreeCAD placed it. */
+   readonly attachedLabel?:string;
+   /** Parametric normal offset of the sketch or its datum plane (AttachmentOffset.Base.z / Placement.Base.z). */
+   readonly planeOffset?:FreecadScalar;
    /** Why this step cannot be replayed (taper, a custom direction, up to a face …), or undefined. */
    readonly problem?:string;readonly tool?:FreecadTool}
  |{readonly kind:'fillet'|'chamfer';readonly object:FreecadObject;readonly shape?:string;
@@ -49,12 +55,16 @@ export interface FreecadBody {
  readonly object:FreecadObject;
  readonly name:string;
  readonly color?:string;
+ /** Number of distinct per-face colours when the body has more than one (DiffuseColor / ShapeAppearance). */
+ readonly faceColorCount?:number;
  /** The file of the stored shape (the result), or undefined when the file holds none. */
  readonly shape?:string;
  /** Placement of the containers around it (App::Part), applied on top of the stored shape. */
  readonly placement:FreecadPlacement;
  /** The body's own placement (PartDesign bodies; features are stored in the body's frame). */
  readonly bodyPlacement:FreecadPlacement;
+ /** The object's own Placement property (for resolving App::Link transforms against stored shapes). */
+ readonly ownPlacement:FreecadPlacement;
  /** Hidden in FreeCAD (imported suppressed). */
  readonly hidden:boolean;
  /** A PartDesign body's features from the first to the tip, in order. */
@@ -65,12 +75,29 @@ export interface FreecadBody {
   * rebuilt as a CrispCAD primitive where that matches the stored shape. */
  readonly primitive?:FreecadPrimitive;
 }
+/** An App::Link to a body in the same document, to be imported as a CrispCAD linked instance. */
+export interface FreecadLink {
+ readonly object:FreecadObject;
+ readonly name:string;
+ /** FreeCAD internal name of the linked target body. */
+ readonly target:string;
+ readonly color?:string;
+ /** Placement of the containers around the link (App::Part). */
+ readonly placement:FreecadPlacement;
+ /** The link's own Placement property (composed through chained links when applicable). */
+ readonly linkPlacement:FreecadPlacement;
+ /** When true, the link's placement is applied on top of the target's own placement. */
+ readonly linkTransform:boolean;
+ readonly hidden:boolean;
+ readonly groups:readonly string[];
+}
 export type FreecadPrimitive=(({readonly kind:'box';readonly size:Vec3}|{readonly kind:'cylinder';readonly radius:number;readonly height:number}|{readonly kind:'sphere';readonly radius:number})&{readonly placement:FreecadPlacement;/** FreeCAD expressions on its sizes (kept as values). */readonly unbound:readonly string[]})
  /** A Part Boolean (Cut, Fuse, Common) of primitives. */
  |{readonly kind:'boolean';readonly operation:'union'|'subtract'|'intersect';readonly operands:readonly FreecadPrimitive[];readonly labels:readonly string[];readonly placement:FreecadPlacement;readonly unbound:readonly string[]};
 export interface FreecadLeftOut {readonly label:string;readonly type:string;readonly reason:string}
 export interface FreecadPlan {
  readonly bodies:readonly FreecadBody[];
+ readonly links:readonly FreecadLink[];
  readonly parameters:readonly FreecadParameter[];
  readonly leftOut:readonly FreecadLeftOut[];
  /** Construction objects (origins, datums) and sketches inside bodies: not imported, counted. */
@@ -93,6 +120,12 @@ export const rotateVector=(q:readonly number[],v:Vec3):Vec3=>{const r=qmul(qmul(
 export function composePlacements(outer:FreecadPlacement,inner:FreecadPlacement):FreecadPlacement{
  const p=rotateVector(outer.rotation,inner.position);
  return {position:[p[0]+outer.position[0],p[1]+outer.position[1],p[2]+outer.position[2]],rotation:qmul(outer.rotation,inner.rotation)};
+}
+/** Inverse of a rigid placement: composePlacements(p, invertPlacement(p)) is the identity. */
+export function invertPlacement(p:FreecadPlacement):FreecadPlacement{
+ const q:FreecadPlacement['rotation']=[-p.rotation[0],-p.rotation[1],-p.rotation[2],p.rotation[3]];
+ const t=rotateVector(q,[-p.position[0],-p.position[1],-p.position[2]]);
+ return {position:t,rotation:q};
 }
 export const isIdentityPlacement=(p:FreecadPlacement)=>p.position.every(v=>Math.abs(v)<1e-12)&&Math.abs(Math.abs(p.rotation[3])-1)<1e-12;
 
@@ -205,10 +238,39 @@ function featureStep(doc:FreecadDocument,object:FreecadObject,refs:ReadonlyMap<s
   const side=enumValue(object.properties.get('SideType'))??'0';
   const twoSides=/two/i.test(side)||side==='1',symmetric=/symm/i.test(side)||side==='2';
   const typeName=twoSides?'TwoLengths':enumValue(object.properties.get('Type'))??'0';
-  const supports=sketch?[...new Set([...linkSubListValue(sketch.properties.get('AttachmentSupport')),...linkSubListValue(sketch.properties.get('Support'))].map(l=>l.object))]:[];
+  const supportLinks=sketch?[...linkSubListValue(sketch.properties.get('AttachmentSupport')),...linkSubListValue(sketch.properties.get('Support'))]:[];
+  const supports=[...new Set(supportLinks.map(l=>l.object))];
+  let attachedTo:string|undefined=supports.length===1?supports[0]:undefined;
+  let attachedLabel:string|undefined;
+  let planeOffset:FreecadScalar|undefined;
+  const normalOffsetOf=(obj:FreecadObject):FreecadScalar|undefined=>{
+   const ex=expressions(obj);
+   for(const [path,prop] of [['AttachmentOffset.Base.z','AttachmentOffset'],['Placement.Base.z','Placement']] as const){
+    const bound=ex.get(path);
+    if(bound===undefined)continue;
+    const value=placementValue(obj.properties.get(prop))?.position[2]??0;
+    const expression=translateExpression(bound,refs,'mm');
+    return expression?{value,expression}:{value,unbound:bound};
+   }
+   return undefined;
+  };
+  if(sketch)planeOffset=normalOffsetOf(sketch);
+  if(attachedTo){
+   const supportObj=doc.byName.get(attachedTo);
+   if(supportObj?.type==='PartDesign::Plane'){
+    attachedLabel=supportObj.label;
+    if(!planeOffset)planeOffset=normalOffsetOf(supportObj);
+    const datumSupports=[...new Set([...linkSubListValue(supportObj.properties.get('AttachmentSupport')),...linkSubListValue(supportObj.properties.get('Support'))].map(l=>l.object))];
+    attachedTo=datumSupports.length===1?datumSupports[0]:undefined;
+   }else if(supportObj&&!/^App::(Origin|Plane|Line|Point)$/.test(supportObj.type)){
+    const sub=supportLinks.find(l=>l.object===attachedTo&&l.sub)?.sub;
+    attachedLabel=sub?`${supportObj.label} (${sub})`:supportObj.label;
+   }
+  }
   return {kind:type==='PartDesign::Pad'?'pad':'pocket',object,shape,sketch,loops,plane,type:typeName,
    length:scalar(object,'Length',refs,'mm'),length2:scalar(object,'Length2',refs,'mm'),
-   midplane:symmetric||!!boolValue(object.properties.get('Midplane')),reversed:!!boolValue(object.properties.get('Reversed')),...(supports.length===1?{attachedTo:supports[0]}:{}),...(problem?{problem}:{}),...tool};
+   midplane:symmetric||!!boolValue(object.properties.get('Midplane')),reversed:!!boolValue(object.properties.get('Reversed')),
+   ...(attachedTo?{attachedTo}:{}),...(attachedLabel?{attachedLabel}:{}),...(planeOffset?{planeOffset}:{}),...(problem?{problem}:{}),...tool};
  }
  if(type==='PartDesign::Fillet'||type==='PartDesign::Chamfer'){
   const base=linkSubValue(object.properties.get('Base'));
@@ -268,7 +330,7 @@ function primitiveOf(object:FreecadObject,doc?:FreecadDocument,depth=0):FreecadP
 function consumed(doc:FreecadDocument):Set<string>{
  const out=new Set<string>();
  for(const object of doc.objects){
-  if(CONTAINERS.has(object.type)||object.type==='PartDesign::Body')continue;
+  if(CONTAINERS.has(object.type)||object.type==='PartDesign::Body'||object.type.startsWith('App::Link'))continue;
   for(const p of object.properties.values()){
    if(!/^App::PropertyLink/.test(p.type)||/Hidden|Child/.test(p.type)||['ExpressionEngine','AttachmentSupport','Support','MapPathParameter'].includes(p.name))continue;
    const v=p.element.children[0];if(!v)continue;
@@ -281,7 +343,7 @@ function consumed(doc:FreecadDocument):Set<string>{
 
 /** What to import from a FreeCAD document. */
 export function planFreecadImport(doc:FreecadDocument):FreecadPlan{
- const notes:string[]=[],leftOut:FreecadLeftOut[]=[],bodies:FreecadBody[]=[];
+ const notes:string[]=[],leftOut:FreecadLeftOut[]=[],bodies:FreecadBody[]=[],links:FreecadLink[]=[];
  const {params,refs,notes:parameterNotes}=readParameters(doc);
  notes.push(...parameterNotes);
  // Containers: the parent of each object, and the placement each container adds.
@@ -299,6 +361,41 @@ export function planFreecadImport(doc:FreecadDocument):FreecadPlan{
   if(CONSTRUCTION.test(type)||inBody||CONTAINERS.has(type)){if(!CONTAINERS.has(type))construction++;continue;}
   if(type==='Spreadsheet::Sheet'||type==='App::VarSet'||type==='App::TextDocument'||type==='App::MaterialObjectPython'||type.startsWith('TechDraw::'))continue;
   if(type==='Sketcher::SketchObject'){if(!usedBy.has(object.name))leftOut.push({label:object.label,type,reason:t('a sketch on its own (no solid)')});continue;}
+  if(type==='App::Link'){
+   let placement=IDENTITY_PLACEMENT;
+   for(const c of chain)if(c.type==='App::Part')placement=composePlacements(placement,placementValue(c.properties.get('Placement'))??IDENTITY_PLACEMENT);
+   const planLink=(linkObj:FreecadObject):FreecadLink|string=>{
+    let cur=linkObj,acc=IDENTITY_PLACEMENT,applyTarget=false;
+    const seen=new Set<string>();
+    for(let hop=0;hop<8;hop++){
+     if(seen.has(cur.name))return t('the link refers to itself');
+     seen.add(cur.name);
+     if((numberValue(cur.properties.get('ElementCount'))??0)>0)return t('link arrays are not imported yet');
+     const s=numberValue(cur.properties.get('Scale')),sv=vectorValue(cur.properties.get('ScaleVector'));
+     if(s!==undefined&&Math.abs(s-1)>1e-9||sv&&sv.some(v=>Math.abs(v-1)>1e-9))return t('scaled links are not imported yet');
+     const xlink=xlinkValue(cur.properties.get('LinkedObject'));
+     if(xlink?.file)return t('links to objects in other files are not imported');
+     if(!xlink?.object)return t('its linked object is missing');
+     if(xlink.sub)return t('links to sub-elements are not imported yet');
+     const next=doc.byName.get(xlink.object);
+     if(!next)return t('its linked object is missing');
+     const lp=placementValue(cur.properties.get('Placement'))??IDENTITY_PLACEMENT;
+     const lt=!!boolValue(cur.properties.get('LinkTransform'));
+     acc=hop===0?lp:applyTarget?composePlacements(acc,lp):acc;
+     applyTarget=hop===0?lt:applyTarget&&lt;
+     if(next.type!=='App::Link'){
+      const view=doc.views.get(linkObj.name);
+      return {object:linkObj,name:linkObj.label,target:next.name,...(view?.color?{color:view.color}:{}),placement,linkPlacement:acc,linkTransform:applyTarget,hidden:visible(linkObj)===false,groups:chain.map(c=>c.label)};
+     }
+     cur=next;
+    }
+    return t('the link chain is too deep');
+   };
+   const resolved=planLink(object);
+   if(typeof resolved==='string')leftOut.push({label:object.label,type,reason:resolved});
+   else links.push(resolved);
+   continue;
+  }
   const shape=shapeFile(object.properties.get('Shape'));
   const isBody=type==='PartDesign::Body';
   if(!object.properties.has('Shape')){
@@ -315,12 +412,13 @@ export function planFreecadImport(doc:FreecadDocument):FreecadPlan{
   const view=doc.views.get(object.name);
   const steps=isBody?bodySteps(doc,object,refs,notes):undefined;
   const primitive=primitiveOf(object,doc);
-  bodies.push({object,name:object.label,...(view?.color?{color:view.color}:{}),shape,placement,
-   bodyPlacement:isBody?placementValue(object.properties.get('Placement'))??IDENTITY_PLACEMENT:IDENTITY_PLACEMENT,
+  const ownPlacement=placementValue(object.properties.get('Placement'))??IDENTITY_PLACEMENT;
+  bodies.push({object,name:object.label,...(view?.color?{color:view.color}:{}),...(view?.faceColorCount?{faceColorCount:view.faceColorCount}:{}),shape,placement,
+   bodyPlacement:isBody?ownPlacement:IDENTITY_PLACEMENT,ownPlacement,
    hidden:shown===false,...(steps?{steps}:{}),groups:chain.map(c=>c.label),...(primitive?{primitive}:{})});
  }
  if(noShape)notes.push(t`${noShape} objects without a shape (${[...noShapeTypes].slice(0,8).join(', ')}) are not imported.`);
- return {bodies,parameters:params,leftOut,construction,notes};
+ return {bodies,links,parameters:params,leftOut,construction,notes};
 }
 
 
