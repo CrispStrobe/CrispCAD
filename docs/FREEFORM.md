@@ -64,13 +64,9 @@ should draw at the display's rate; a real iPad has not been measured.
 - The cage always starts at the origin, beside (not around) the model; no start from an existing body or surface.
 - No reach slider, no smooth/cage display switch, no curvature display, no pencil-specific input, no saving of the cage.
 
-## Questions for the owner
+## Questions for the owner (answered 2026-12-17)
 
-1. **Crease along a whole line:** a crease runs across the whole cage line, not just between two points. Acceptable for a
-   first build, or must a crease stop at a point?
-2. **Box tops:** the top and bottom of a box round over smoothly into its sides (only the very edge where they meet the flat
-   end is sharp). Is that the expected look, or should a box keep crisper top edges unless rounded on purpose?
-3. **Two layers:** a creased sheet is thickened as two layers of the cage joined by walls, so its thickness is close to, not
-   exactly, the value (within 8 %, else refused). Acceptable, or must the thickness be exact everywhere?
-4. **Arrow layout:** X, Y and Z hang back from the chosen point along their axes with the number beside each; *Size* sits at
-   the ring's edge. Is this readable, or would one combined manipulator (as in other sculpting tools) be better?
+1. **Crease along a whole line:** **Approved** for slice 1 (whole cage line creases; partial creases that stop at a point may be a later kernel slice).
+2. **Box tops:** **Crisper top/bottom edges by default** (end rings creased on a new *Box*, smoothable with *Make smooth* in one tap).
+3. **Two layers:** **Approved** for slice 1 (creased sheet thickened as two layers within 8 %, else refused; true mitred exact offset across creases logged as a kernel-lab follow-up).
+4. **Arrow layout:** **Separate X/Y/Z arrows + non-overlapping *Size* handle as default**, plus an **optional user setting for one combined manipulator**.

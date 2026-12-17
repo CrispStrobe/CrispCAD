@@ -71,9 +71,7 @@ on one commit (or every failure is listed with its cause) and that commit is nam
 and `docs/CAD-EDITOR-INTEGRATION.md` there has the dated note. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).
 
-**P12d. Freeform modelling (L).** The prototype is on `main` (Exact › *Freeform (Prototype)*); the owner tries it and answers
-the four questions in [FREEFORM.md](FREEFORM.md#questions-for-the-owner). Then: interaction design written first, the full build in
-slices. **Done when** the owner has answered and the first slice is scoped here.
+**P12d. Freeform modelling (L).** Owner answered the four questions on 2026-12-17 ([FREEFORM.md](FREEFORM.md#questions-for-the-owner-answered-2026-12-17)): whole-line creases and two-layer creased-sheet offset for slice 1, crisper box top/bottom edges by default (smoothable), separate X/Y/Z arrows + non-overlapping *Size* handle as default plus an optional user setting for one combined manipulator. Next: write interaction design and build slice 1 (saved cage + crisp box default + manipulator setting + polish). **Done when** slice 1 ships with unit tests and `chromium`/`ipad` specs.
 
 **P37. Joints for printed parts: waiting for test prints.** Snap fit, twist lock, print-in-place hinge, dovetail are built
 (version 71). The owner prints the coupons and stores the best play (`printer pick <fit> <mm>`). **Done when** each was printed and
@@ -85,8 +83,7 @@ hold together; [CONSTRAINT-PERFORMANCE.md](CONSTRAINT-PERFORMANCE.md#limits-of-t
 Next: angle, concentric, symmetric, midpoint and equal on free geometry (entity sketch schema, [CONSTRAINTS.md](CONSTRAINTS.md)), then
 DXF and SVG import as constrained geometry. **Done when** each kind works by tool and command on chromium and ipad.
 
-**P19. Change an earlier step (L).** Design written: [CHANGE-EARLIER-STEP.md](CHANGE-EARLIER-STEP.md) ("go back to here" as a view
-state, "insert before" as a splice tried on a copy). **Done when** the owner agrees; then its three build steps become tasks here.
+**P19. Change an earlier step (L).** Design approved by owner on 2026-12-17 ([CHANGE-EARLIER-STEP.md](CHANGE-EARLIER-STEP.md)): per-body steps in tree, view-only "go back to here" (never saved, default *Undo* + *Keep and fix* on downstream breakage), and "insert before" via trial on a copy (`--before` / `--anyway`). Build in its three steps: (1) steps of a body in the tree, (2) go back to here, (3) insert before. **Done when** all three steps pass on `chromium` and `ipad` and via `cad_run_commands`.
 
 ### Follow-ups of finished tasks
 
