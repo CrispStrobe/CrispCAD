@@ -7,6 +7,7 @@ import {
  EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION,
  createCadSession,
  createCommandRunner,
+ inferOutlineConstraints,
  outlineSatisfiesRelations,
  validateDocument,
 } from '@brickwright/cad-core';
@@ -127,5 +128,29 @@ describe('extended sketch constraints (P18, document version 76)',()=>{
    points:[[0,0],[10,0],[8,1],[2,1]],
    constraints:[{kind:'concentric',edge:0,other:2,bulge:1,otherBulge:-1}],
   },[[0,0],[10,0],[8,1],[2,1]])).toBe(false);
+ });
+
+ it('infers horizontal, vertical, equal, parallel, perpendicular and concentric constraints on imported outlines',()=>{
+  // Axis-aligned rectangle -> 2 horizontal, 2 vertical, 2 equal
+  const rect=inferOutlineConstraints({points:[[0,0],[20,0],[20,10],[0,10]]});
+  expect(rect).toBeDefined();
+  const kinds=rect!.relations.map(r=>r.kind);
+  expect(kinds.filter(k=>k==='horizontal')).toHaveLength(2);
+  expect(kinds.filter(k=>k==='vertical')).toHaveLength(2);
+  expect(kinds.filter(k=>k==='equal')).toHaveLength(2);
+
+  // 45° rotated rectangle -> parallel + perpendicular + equal
+  const c=Math.SQRT1_2;
+  const rot=inferOutlineConstraints({points:[[0,0],[20*c,20*c],[20*c-10*c,20*c+10*c],[-10*c,10*c]]});
+  expect(rot).toBeDefined();
+  const rKinds=rot!.relations.map(r=>r.kind);
+  expect(rKinds).toContain('parallel');
+  expect(rKinds).toContain('perpendicular');
+  expect(rKinds).toContain('equal');
+
+  // Concentric semicircular arcs -> concentric
+  const ring=inferOutlineConstraints({points:[[0,0],[10,0],[8,0],[2,0]],bulges:[1,0,-1,0]});
+  expect(ring).toBeDefined();
+  expect(ring!.relations.some(r=>r.kind==='concentric')).toBe(true);
  });
 });

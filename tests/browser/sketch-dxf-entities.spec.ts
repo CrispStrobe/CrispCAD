@@ -19,7 +19,7 @@ test('imports a binary DXF with an ellipse and a block of holes as an editable r
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
  await press(page.getByRole('button',{name:'Sketch',exact:true}));
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
- await press(sketch.getByText('Import DXF or DWG outline',{exact:true}));
+ await press(sketch.getByText('Import DXF, DWG or SVG outline',{exact:true}));
  const file=sketch.getByLabel('Choose DXF file',{exact:true});
  await file.setInputFiles({name:'Oval plate.dxf',mimeType:'application/dxf',buffer:Buffer.from(binaryDxf(source))});
  const layers=sketch.getByRole('group',{name:'DXF layers',exact:true});

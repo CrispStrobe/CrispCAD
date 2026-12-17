@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {t} from './i18n.js';
+import {newId} from './document.js';
 import type {FeatureScalar} from './features.js';
 import type {SketchOutlineProfile} from './sketch-region.js';
 import {isSketchPoint,sketchBulgeArc} from './sketch-outline.js';
@@ -274,4 +275,70 @@ export function outlineRelationsForSolve(
    default:throw invalid();
   }
  });
+}
+
+/** Infer exact, non-conflicting geometric constraints from an imported closed outline (DXF / SVG, P18). */
+export function inferOutlineConstraints(
+ profile:Pick<SketchOutlineProfile,'points'|'bulges'|'vertexIds'>
+):{vertexIds:string[];relations:OutlineRelation[]}|undefined{
+ const {points,bulges}=profile,count=points.length;
+ if(count<3||count>maxConstrainedOutlinePoints)return undefined;
+ const vertexIds=profile.vertexIds?.length===count?profile.vertexIds.slice():Array.from({length:count},newId);
+ const seg=(i:number):[string,string]=>[vertexIds[i],vertexIds[(i+1)%count]];
+ const edges=points.map(([x,y],i)=>{
+  const next=points[(i+1)%count],dx=next[0]-x,dy=next[1]-y,length=Math.hypot(dx,dy);
+  return {dx,dy,length,bulge:bulges?.[i]??0};
+ });
+ const relations:OutlineRelation[]=[];
+ const push=(r:OutlineRelation)=>{if(relations.length<maxOutlineRelations)relations.push(r);};
+ const tol=1e-6;
+ const axisAligned=new Set<number>();
+ // 1. Horizontal and vertical straight segments
+ for(let i=0;i<count;i++){
+  const e=edges[i];
+  if(e.bulge||e.length<=tol)continue;
+  if(Math.abs(e.dy)<=tol){push({kind:'horizontal',edge:seg(i)});axisAligned.add(i);}
+  else if(Math.abs(e.dx)<=tol){push({kind:'vertical',edge:seg(i)});axisAligned.add(i);}
+ }
+ // 2. Parallel and perpendicular pairs on non-axis-aligned straight segments
+ const parallelSeen=new Set<number>();
+ for(let i=0;i<count;i++){
+  const a=edges[i];
+  if(a.bulge||a.length<=tol||axisAligned.has(i))continue;
+  for(let j=i+1;j<count;j++){
+   const b=edges[j];
+   if(b.bulge||b.length<=tol||axisAligned.has(j))continue;
+   const norm=a.length*b.length;
+   if(!parallelSeen.has(j)&&Math.abs(a.dx*b.dy-a.dy*b.dx)/norm<=tol){
+    push({kind:'parallel',edge:seg(i),other:seg(j)});
+    parallelSeen.add(j);
+   }else if(outlineSegmentsAdjoin(i,j,count)&&Math.abs(a.dx*b.dx+a.dy*b.dy)/norm<=tol){
+    push({kind:'perpendicular',edge:seg(i),other:seg(j)});
+   }
+  }
+ }
+ // 3. Equal lengths on straight segments (chained to first representative of each length)
+ const lengthLeader:number[]=[];
+ for(let i=0;i<count;i++){
+  const a=edges[i];
+  if(a.bulge||a.length<=tol)continue;
+  const leader=lengthLeader.find(k=>Math.abs(edges[k].length-a.length)<=tol);
+  if(leader!==undefined)push({kind:'equal',edge:seg(leader),other:seg(i)});
+  else lengthLeader.push(i);
+ }
+ // 4. Concentric arcs (curved segments sharing the same center)
+ const arcCenters:{index:number;center:SketchPoint}[]=[];
+ for(let i=0;i<count;i++){
+  if(!edges[i].bulge)continue;
+  const arc=sketchBulgeArc(points[i],points[(i+1)%count],edges[i].bulge);
+  if(!arc)continue;
+  const leader=arcCenters.find(c=>Math.hypot(c.center[0]-arc.center[0],c.center[1]-arc.center[1])<=1e-5);
+  if(leader)push({kind:'concentric',edge:seg(leader.index),other:seg(i)});
+  else arcCenters.push({index:i,center:arc.center});
+ }
+ if(!relations.length)return undefined;
+ const rules=outlineRelationsForSolve({points,bulges,vertexIds,relations},v=>Number(v),v=>Number(v));
+ const request:OutlineSolveRequest={points,constraints:rules.filter(r=>!isOutlineCurveRule(r))};
+ if(!outlineSatisfiesRelations(request,points))return undefined;
+ return {vertexIds,relations};
 }

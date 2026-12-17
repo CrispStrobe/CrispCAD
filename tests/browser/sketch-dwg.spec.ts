@@ -12,7 +12,7 @@ test('round-trips an editable DWG outline through the worker',async({page,hasTou
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
  await press(page.getByRole('button',{name:'Sketch',exact:true}));
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
- await press(sketch.getByText('Import DXF or DWG outline',{exact:true}));
+ await press(sketch.getByText('Import DXF, DWG or SVG outline',{exact:true}));
  expect(workers.some(url=>url.includes('sketch-dwg.worker'))).toBe(false);
  const file=sketch.getByLabel('Choose DWG file',{exact:true});
  const status=sketch.getByRole('status',{name:'Sketch status'});
@@ -45,7 +45,7 @@ test('round-trips an editable DWG outline through the worker',async({page,hasTou
  await binary.saveAs(testInfo.outputPath('plate.dwg'));
  await expect(page.getByTestId('object-name')).toHaveCount(1);
  await press(page.getByRole('button',{name:'Sketch',exact:true}));
- await press(sketch.getByText('Import DXF or DWG outline',{exact:true}));
+ await press(sketch.getByText('Import DXF, DWG or SVG outline',{exact:true}));
  await file.setInputFiles({name:'Round trip.dwg',mimeType:'image/vnd.dwg',buffer:bytes});
  await expect(sketch.getByLabel('Outline points X, Y (mm)')).toHaveValue(/50\.8, 25\.4/);
  await expect(sketch.getByLabel('Outline points X, Y (mm)')).toHaveValue(/0, 0, 0\.25, 2\.54, 5\.08/);

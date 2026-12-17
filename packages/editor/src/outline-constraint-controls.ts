@@ -308,5 +308,22 @@ export function mountOutlineConstraintControls(form:HTMLElement,dialog:HTMLDialo
   }
  }
  solve.onclick=()=>void solveDraft();
- return {refresh,forSave,solveGeometry,moveVertex:solveDraft,get pending(){return solving;},get hasConstraints(){return constraints.length>0;}};
+ function load(profile:Pick<SketchOutlineProfile,'points'|'bulges'|'vertexIds'|'relations'>){
+  vertexIds=profile.vertexIds?.slice();
+  constraints.length=0;
+  if(profile.relations?.length){
+   const parsed=outlineRelationsForSolve(profile,()=>1,()=>90);
+   parsed.forEach((rule,index)=>{
+    const saved=profile.relations![index];
+    constraints.push({kind:rule.kind,edge:'edge' in rule?rule.edge:'axis' in rule?rule.axis:0,other:'other' in rule?rule.other:0,
+     point:'point' in rule?rule.point:0,otherPoint:'otherPoint' in rule?rule.otherPoint:1,
+     expression:saved.kind==='length'?String(saved.length):saved.kind==='radius'?String(saved.radius):saved.kind==='angle'?String(saved.angle):'',
+     sweep:saved.kind==='radius'?saved.sweep:undefined});
+   });
+   panel.open=true;
+  }
+  editIndex=undefined;status.textContent='';
+  count=0;refresh();redrawList();
+ }
+ return {refresh,load,forSave,solveGeometry,moveVertex:solveDraft,get pending(){return solving;},get hasConstraints(){return constraints.length>0;}};
 }

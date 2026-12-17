@@ -587,3 +587,44 @@ test('P18: angle, midpoint and symmetric constraints solve in the sketch panel a
  await input.press('Enter');
  await expect(term.locator('.terminal-entry').last()).toContainText('angle segment 1–2 segment 2–3 120°');
 });
+
+test('P18: DXF and SVG import as constrained geometry',async({page,hasTouch})=>{
+ const press=async(control:Locator)=>{
+  if(hasTouch){await control.scrollIntoViewIfNeeded();await control.tap();}
+  else await control.click();
+ };
+ await page.goto('/');
+ await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
+ // 1. Import SVG rectangle with constraint inference enabled
+ await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
+ await press(sketch.getByText('Import DXF, DWG or SVG outline',{exact:true}));
+ await press(sketch.getByLabel('Infer geometric constraints',{exact:true}));
+ const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><rect x="0" y="0" width="40" height="20"/></svg>`;
+ await sketch.getByLabel('Choose SVG file',{exact:true}).setInputFiles({name:'plate.svg',mimeType:'image/svg+xml',buffer:Buffer.from(svg)});
+ await expect(sketch.getByRole('button',{name:'Remove constraint 1',exact:true})).toBeVisible();
+ await expect(sketch.getByRole('button',{name:'Remove constraint 6',exact:true})).toBeVisible();
+ await press(sketch.getByRole('button',{name:'Solve outline',exact:true}));
+ await expect(sketch.getByRole('status',{name:'Outline constraint status'})).toContainText('Outline solved');
+ await press(sketch.getByRole('button',{name:'Create extrusion',exact:true}));
+ await expect(sketch).toBeHidden();
+ await expect(page.getByTestId('object-name')).toHaveCount(1);
+
+ // 2. Import DXF rectangle with constraint inference enabled
+ await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await press(sketch.getByText('Import DXF, DWG or SVG outline',{exact:true}));
+ await press(sketch.getByLabel('Infer geometric constraints',{exact:true}));
+ await press(sketch.getByLabel('Assume millimetres if the file has no units',{exact:true}));
+ const dxf=[
+  '0','SECTION','2','ENTITIES',
+  '0','LWPOLYLINE','8','0','90','4','70','1',
+  '10','0','20','0','10','30','20','0','10','30','20','15','10','0','20','15',
+  '0','ENDSEC','0','EOF',
+ ].join('\n');
+ await sketch.getByLabel('Choose DXF file',{exact:true}).setInputFiles({name:'bracket.dxf',mimeType:'application/dxf',buffer:Buffer.from(dxf)});
+ await expect(sketch.getByRole('button',{name:'Remove constraint 1',exact:true})).toBeVisible();
+ await expect(sketch.getByRole('button',{name:'Remove constraint 6',exact:true})).toBeVisible();
+ await press(sketch.getByRole('button',{name:'Create extrusion',exact:true}));
+ await expect(sketch).toBeHidden();
+ await expect(page.getByTestId('object-name')).toHaveCount(2);
+});

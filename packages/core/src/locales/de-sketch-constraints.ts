@@ -36,4 +36,12 @@ export const messages:Record<string,string>={
  'No outline constraint solver is available in this host.':'In dieser Umgebung ist kein Kontur-Bedingungslöser verfügbar.',
  'Added {0} on {1} ({2} constraints).':'{0} zu {1} hinzugefügt ({2} Bedingungen).',
  'Add, list, remove or clear geometric constraints on a closed outline sketch (horizontal, vertical, length, parallel, perpendicular, equal, angle, concentric, midpoint, symmetric)':'Geometrische Bedingungen einer geschlossenen Konturskizze hinzufügen, auflisten, entfernen oder löschen (horizontal, vertical, length, parallel, perpendicular, equal, angle, concentric, midpoint, symmetric)',
+ 'Import DXF, DWG or SVG outline':'DXF-, DWG- oder SVG-Kontur importieren',
+ 'Infer geometric constraints':'Geometrische Bedingungen ableiten',
+ 'Choose SVG file':'SVG-Datei wählen',
+ 'Choose an SVG file up to 1 MB.':'Wähle eine SVG-Datei bis 1 MB.',
+ 'The sketch changed while reading SVG. Choose the file again.':'Die Skizze hat sich beim Lesen der SVG-Datei geändert. Datei erneut wählen.',
+ 'The SVG file is empty.':'Die SVG-Datei ist leer.',
+ 'The SVG file contains no closed outline shapes.':'Die SVG-Datei enthält keine geschlossenen Konturformen.',
+ 'The SVG file contains no valid closed outline.':'Die SVG-Datei enthält keine gültige geschlossene Kontur.',
 };

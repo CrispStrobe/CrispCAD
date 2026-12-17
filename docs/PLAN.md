@@ -78,8 +78,6 @@ and `docs/CAD-EDITOR-INTEGRATION.md` there has the dated note. Method and lesson
 measured on the owner's printer, `tests/browser/print-joints.spec.ts` runs to the end on chromium and ipad, and the twist lock has
 a detent. Details and the other open points: [PRINTING.md](PRINTING.md#joints-p37-built-waiting-for-test-prints).
 
-**P18. More sketch constraints (L).** Limits measured and refusals named ([CONSTRAINT-PERFORMANCE.md](CONSTRAINT-PERFORMANCE.md#limits-of-the-shipped-outline-solver--measured-2026-12-15-p18-step-one)), and angle, concentric, symmetric, midpoint and equal constraints now work by GUI and `constraint` command (document version 76). Next: DXF and SVG import as constrained geometry. **Done when** imported DXF/SVG outlines retain constraints on `chromium` and `ipad`.
-
 **P19. Change an earlier step (L).** Design approved by owner on 2026-12-17 ([CHANGE-EARLIER-STEP.md](CHANGE-EARLIER-STEP.md)): per-body steps in tree, view-only "go back to here" (never saved, default *Undo* + *Keep and fix* on downstream breakage), and "insert before" via trial on a copy (`--before` / `--anyway`). Build in its three steps: (1) steps of a body in the tree, (2) go back to here, (3) insert before. **Done when** all three steps pass on `chromium` and `ipad` and via `cad_run_commands`.
 
 ### Follow-ups of finished tasks

@@ -2,6 +2,7 @@ import {collectSketchSnaps,collectTangentSnaps,nearestSketchSnap,sketchSnapRefer
 import type {SketchSnap} from './sketch-snaps.js';
 import {formatSketchPoints as formatPoints, parseSketchOutline as parseOutline, parseSketchPoint as parsePoint, sketchDraggedBulge} from './sketch-point-entry.js';
 import {mountDxfImportControls} from './dxf-import-controls.js';
+import {importSketchSvg} from './import-sketch-svg.js';
 import {mountSketchOutlineDrawing} from './sketch-outline-drawing.js';
 import {mountOutlineConstraintControls} from './outline-constraint-controls.js';
 import {mountRegionConstraintControls} from './region-constraint-controls.js';
@@ -12,7 +13,7 @@ import {scheduleSketchDragPreview} from './sketch-drag-preview.js';
 import {toolIcon,iconButton} from './icons.js';
 import { t } from '@brickwright/cad-core';
 // SPDX-License-Identifier: BSD-3-Clause
-import {createCadSession,evaluateExtrusion,evaluateRevolution,featureValue,maxSketchOutlinePoints,maxSketchRegionLoops,newId,positionRegionLoops,regionEdgeLengthsMatch,sketchBulgeMidpoint,sketchDxfLayerFields,solveRegionEdgeLengths,trimSketchProfile} from '@brickwright/cad-core';
+import {createCadSession,evaluateExtrusion,evaluateRevolution,featureValue,inferOutlineConstraints,maxSketchOutlinePoints,maxSketchRegionLoops,newId,positionRegionLoops,regionEdgeLengthsMatch,sketchBulgeMidpoint,sketchDxfLayerFields,solveRegionEdgeLengths,trimSketchProfile} from '@brickwright/cad-core';
 import type {DxfSegmentWidth,OutlineDragTarget,RegionEdgeMatch,RegionLoopPlacement,SketchLoop,SketchPoint,CadSession,FeatureScalar,SketchPlane,SketchFacePlane,SketchPlacement,SketchProfile,CadDocument,PlanarSketch} from '@brickwright/cad-core';
 const element=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
 const scalar=(source:string):FeatureScalar=>source.trim()!==''&&Number.isFinite(Number(source))?Number(source):source.trim();
@@ -866,7 +867,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
   if(!existing){
    const importPanel=element('details');
    importPanel.className='sketch-expressions';
-   importPanel.append(element('summary',t('Import DXF or DWG outline')));
+   importPanel.append(element('summary',t('Import DXF, DWG or SVG outline')));
    const active=()=>!disposed&&dialog.open&&dialog.firstChild===header;
    let blockedBeforeRead=false;
    mountDxfImportControls(importPanel,{
@@ -880,7 +881,8 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
      if(active())apply.disabled=reading||blockedBeforeRead||!valid;
     },
     read:(drawing,assumeMm,layers)=>drawing.outline(assumeMm,layers),
-    imported:(imported,fileName)=>{
+    readSvg:(text,constrain)=>importSketchSvg(text,{constrain}),
+    imported:(imported,fileName,constrain)=>{
      if(outlineConstraints.hasConstraints||regionConstraints.hasConstraints||regionPositions.hasConstraints||regionEdges.edgeMatches)
       throw new Error(t('Clear outline constraints before importing another profile.'));
      const id='dxf-preview';
@@ -894,7 +896,11 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
       regionLoops=imported.loops;
       region.value=formatLoops(regionLoops);
      }
-     if(imported.kind==='outline')points.value=formatPoints(imported.points,imported.bulges,imported.dxfWidths).join('\n');
+     if(imported.kind==='outline'){
+      points.value=formatPoints(imported.points,imported.bulges,imported.dxfWidths).join('\n');
+      const withRelations=imported.relations?.length?imported:constrain?{...imported,...(inferOutlineConstraints(imported)??{})}:imported;
+      if(withRelations.relations?.length)outlineConstraints.load(withRelations);
+     }
      if(imported.kind==='circle'){
       radius.value=String(imported.radius);
       center.value=imported.center?.join(', ')??'0, 0';
