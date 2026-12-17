@@ -70,12 +70,19 @@ describe('the exact solid',()=>{
    expect(built.checks.join('\n')).toMatch(/read back with the same volume/);
   }
  });
- it('a sheet thickens into a solid: an exact offset when smooth, two layers of the cage with walls when creased',()=>{
+ it('a sheet thickens into a solid: exact offset when smooth and exact mitred offset when creased (including steep 10 mm domes)',()=>{
   const smooth=buildFreeform(exact.kernel,dome(),{thickness:2});
   expect(smooth.kind).toBe('sheet');expect(smooth.checks.join('\n')).toMatch(/exact offset/);
   const creased=buildFreeform(exact.kernel,setCrease(dome(),'column',1,true),{thickness:2});
-  expect(creased.checks.join('\n')).toMatch(/two layers closed by walls/);
-  for(const built of [smooth,creased])expect(watertight(built.body.display)).toBe(true);
+  expect(creased.checks.join('\n')).toMatch(/exact offset/);
+  // The steep 10 mm all-inner-creased domed sheet that previously failed the two-layer approximation now thickens exactly.
+  const steepCreased=[['row',1],['row',2],['column',1],['column',2]].reduce(
+   (c:FreeformCage,[line,idx])=>setCrease(c,line as 'row'|'column',idx as number,true),
+   moveCagePoints(sheetCage(),[[1,1],[1,2],[2,1],[2,2]],[0,0,10]),
+  );
+  const steepBuilt=buildFreeform(exact.kernel,steepCreased,{thickness:2});
+  expect(steepBuilt.checks.join('\n')).toMatch(/exact offset/);
+  for(const built of [smooth,creased,steepBuilt])expect(watertight(built.body.display)).toBe(true);
   expect(buildFreeform(exact.kernel,sheetCage(),{thickness:2}).body.measures.volume).toBeCloseTo(4800,6);
  });
  it('smooth domed sheets of many heights are stored (the import check for damaged files refused one by 0.02 mm³ in 5800)',()=>{

@@ -10,7 +10,7 @@ document versions: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 
 | Repo | Current state |
 |---|---|
-| crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at d716375c5; released kernel `@crispcad/exact-kernel` **0.1.18** (`removeFillets`, `removeFaces`); catalog 2,402 CC0 models; ratchets green. |
+| crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at 8250cad0f; released kernel `@crispcad/exact-kernel` **0.1.19** (`removeFillets`, `removeFaces`, exact mitred creased-sheet `thicken`); catalog 2,402 CC0 models; ratchets green. |
 | CrispCAD (`~/code/CrispCAD`, `main`) | Document version **77** (one constant: `packages/core/src/document-version.ts`). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
 | BrickWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **75c519f9** (#2847, merged 2026-12-17; includes doc versions 75–77, kernel 0.1.18, P12d slice 2, P36b, P21, and P14 face plane picker). |
 
@@ -46,24 +46,21 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 | Order | Task | Note |
 |---|---|---|
 | 1 | P1 BrickWright: pin current CrispCAD | recurring sync |
-| 2 | P12d freeform | slice 1 on `main`; slice 2 next ([FREEFORM.md](FREEFORM.md)) |
-| 3 | P37 printed joints | waiting for test prints |
-| 4 | P26b FreeCAD import | kernel-lab `.brep` healer leftovers |
-| 5 | P2 BrickWright `main` gates | other sessions own most of it |
-| 6 | P20b, P28b, P29b, P38b | need a person or a printer |
-| 7 | P41 small follow-ups | take along |
-| later | P4, P5, P6, P8, P9, P10, P30, P31, P32; P33 ideas | |
+| 2 | P37 printed joints | waiting for test prints |
+| 3 | P26b FreeCAD import | kernel-lab `.brep` healer leftovers |
+| 4 | P2 BrickWright `main` gates | other sessions own most of it |
+| 5 | P20b, P28b, P29b, P38b | need a person or a printer |
+| 6 | P41 small follow-ups | take along |
+| later | P6, P8, P9, P10, P30, P31, P32; P33 ideas | |
 | owner | P11 owner decisions and device work | |
 
 **Not scheduled** (not approved): CrispMesh integration, see [CRISPMESH-INTEGRATION.md](CRISPMESH-INTEGRATION.md).
 
 ### In work and waiting
 
-**P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Branch `chore/cad-sdk-<sha>` for current CrispCAD `main` (versions 75–77, kernel 0.1.18), one PR, labels `ci:build` and `ci:browser`. **Done when** BrickWright `main` pins the new commit, the CAD jobs are green
+**P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Branch `chore/cad-sdk-<sha>` for current CrispCAD `main` (versions 75–77, kernel 0.1.19), one PR, labels `ci:build` and `ci:browser`. **Done when** BrickWright `main` pins the new commit, the CAD jobs are green
 and `docs/CAD-EDITOR-INTEGRATION.md` there has the dated note. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).
-
-**P12d. Freeform modelling: kernel-lab leftover (S, kernel lab).** Slice 1 (v77: crisp box default, non-overlapping *Size* handle, optional *Combined manipulator*, saved cage on `exact-body`) and slice 2 (*From selection*, *Reach* soft-selection slider, *Curvature* per-vertex colour map, *Show cage* toggle) are done (HISTORY.md). Remaining kernel-lab item: exact mitred offset across creased sheets. **Done when** creased sheets offset exactly in kernel lab and are wired here with a test.
 
 **P37. Joints for printed parts: waiting for test prints.** Snap fit, twist lock, print-in-place hinge, dovetail are built
 (version 71). The owner prints the coupons and stores the best play (`printer pick <fit> <mm>`). **Done when** each was printed and

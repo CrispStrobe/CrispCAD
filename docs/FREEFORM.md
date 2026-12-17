@@ -55,8 +55,9 @@ should draw at the display's rate; a real iPad has not been measured.
 
 ## Limits seen
 
-- A creased sheet domed steeply (four middle points up 10 mm, thickness 2 mm) is refused: its two layers are 10 % off the
-  thickness. At 6 mm it passes. A full build needs a real offset across creases (or a mitred one, as the cage is moved now).
+- A creased sheet domed steeply (four middle points up 10 mm, thickness 2 mm) previously failed the two-layer approximation
+  (10 % off). With `@crispcad/exact-kernel@0.1.19` (`mitreThicken`), creased sheets now thicken with an exact mitred offset
+  (within 0.01 % of area × thickness); the two-layer cage offset remains only as a last-resort fallback.
 - With a box's end (a ring) chosen, *Size* stands at the ring's edge and can still lie near X or Y, with its number over one of
   them (seen on the iPad view); X, Y and Z alone stand apart.
 - On the iPad the view frames the cage smaller than on the desktop (portrait view, room kept for the arrows).
