@@ -417,6 +417,10 @@ interface ExactFeature {
   expression in degrees, `0.01..179.99°`), `concentric` (two curved/arc segments sharing a center), `midpoint` (a vertex at
   the midpoint of a segment), and `symmetric` (two vertices mirrored across an axis segment), solved by `dart_csp` in
   `tools/sketch-constraints/solver.dart`. Documents without these constraint kinds keep their earlier version.
+- **Version 77 (2026-12-17) adds saved freeform control cages on `exact-body` nodes** (`packages/core/src/exact-body.ts`,
+  `FREEFORM_DOCUMENT_VERSION`). An `exact-body` node may carry `freeform: { cage: FreeformCage, thickness?: number }` so
+  freeform solids can be reopened and edited later in the Freeform panel (`session.updateExactBody`). Plain imported exact
+  bodies without `freeform` keep document version 45.
 - `display` is a cache: the exact result tessellated at 0.01 mm / 10°, bounded like a `mesh`
   node (750 000 coordinates, 1 500 000 indices). `sourceKey` is `exactFeatureKey(doc, id)`, a
   signature of the settings, the source subtree's geometry (ignoring IDs, names, colours,

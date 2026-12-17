@@ -1463,8 +1463,9 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       button('Unlink',()=>session.unlinkInstances([id]),inspector);
     }
     if(n.kind==='exact-body'){
-      const from=n.origin?t`from ${n.origin.file}, body ${n.origin.body} of ${n.origin.bodies}`:t('imported');
+      const from=n.origin?t`from ${n.origin.file}, body ${n.origin.body} of ${n.origin.bodies}`:n.freeform?t('freeform'):t('imported');
       inspector.append(el('p','hint',t`Exact body (STEP B-rep) ${from} · volume ${Number(n.measures.volume.toPrecision(9))} mm³`));
+      if(n.freeform)editButton('Edit freeform cage',()=>freeformPanel.open(n.freeform!.cage.closed?'box':'sheet',id),inspector);
     }
     if(n.kind==='extrusion'||n.kind==='revolution'){
       const sketch=session.state.document.sketches![n.sketchId];inspector.append(el('p','hint',t`${sketch.name} · ${t(sketch.profile.kind)} · ${sketch.plane} plane`));

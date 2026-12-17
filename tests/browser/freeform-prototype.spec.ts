@@ -48,7 +48,7 @@ test('a box cage: ring, point and edge moved, a crease, a loop, mirror, then add
  const m=modelling(page,info),s=shots(page,info),layer=page.locator('.freeform-layer');
  await menu(page,m,'Freeform (Prototype)');
  const panel=panelOf(page);await exact(panel);
- await expect(panel).toContainText('Prototype');await expect(panel).toContainText('44000.0 mm³');
+ await expect(panel).toContainText('Prototype');await expect(panel).toContainText('48000.0 mm³');
  await s.take('box-cage-exact');
  // The top face: the whole top ring; Size makes it smaller.
  await m.press(layer.locator('[data-ring="2"]'));
@@ -66,10 +66,18 @@ test('a box cage: ring, point and edge moved, a crease, a loop, mirror, then add
  // The arrows: Z lifts the point.
  const z=page.locator('.tool-handle-layer[data-axis=Z] .tool-handle');await expect(z).toBeVisible();
  const zFrom=await middle(z);await m.drag(zFrom,{x:zFrom.x,y:zFrom.y-30});await exact(panel);await s.take('point-z-arrow');
- // An upright edge: Crease makes a sharp edge along its whole line.
+ // An upright corner edge starts creased (crisp box default): Make smooth uncreases it, Crease restores it.
  const edge=layer.locator('[data-edge^="column:4:"]').first();await m.press(edge);
+ await expect(panel).toContainText('(creased)');
+ await panel.getByRole('button',{name:'Make smooth',exact:true}).click();await exact(panel);
  await panel.getByRole('button',{name:'Crease',exact:true}).click();await exact(panel);
  await expect(panel).toContainText('(creased)');await s.take('crease');
+ // Optional user setting: Combined manipulator switches between separate arrows and one compact gizmo.
+ await m.press(panel.getByRole('checkbox',{name:'Combined manipulator',exact:true}));
+ await expect(panel).toHaveAttribute('data-manipulator','combined');
+ await expect(layer.locator('[data-gizmo="combined"]')).toBeVisible();
+ await m.press(panel.getByRole('checkbox',{name:'Combined manipulator',exact:true}));
+ await expect(panel).toHaveAttribute('data-manipulator','separate');
  // A face: a new ring of points through it.
  const face=layer.locator('[data-face^="0,"]').first();await m.press(face);
  await m.press(panel.getByRole('button',{name:'Add a ring',exact:true}));await exact(panel);

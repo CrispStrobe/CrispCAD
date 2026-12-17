@@ -50,7 +50,7 @@ import {EXACT_DRAFT_DOCUMENT_VERSION,EXACT_FEATURE_SETTING_KEYS,carryExactFeatur
 import {EDGE_GROUP_DOCUMENT_VERSION,needsEdgeGroupVersion} from './edge-group-rule.js';
 import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,checkEdgeReferences,documentUsesFaceProvenance,documentUsesFeatureFaces,isEdgeReferences,mapEdgeReferenceIds,mapFaceNameIds} from './exact-edge-references.js';
 import type {ExactEdgeReferences} from './exact-edge-references.js';
-import {exactBodyNode} from './exact-body.js';
+import {FREEFORM_DOCUMENT_VERSION,exactBodyNode} from './exact-body.js';
 import type {ExactBodyData,ExactBodyEntry} from './exact-body.js';
 import type {ExactFeature,ExactFeatureDisplay,ExactFeatureSettings} from './exact-feature.js';
 import {replaceFeatureBySource} from './exact-feature-remove.js';
@@ -62,7 +62,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76){
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -1176,7 +1176,8 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       entries.forEach((entry,i)=>{if(entry.copyOf&&!(Number.isInteger(entry.copyOf.source)&&entry.copyOf.source>=0&&entry.copyOf.source<i&&!entries[entry.copyOf.source].copyOf))throw new Error(t('A repeated part must follow the body it repeats.'));});
       const ids=entries.map(entry=>entry.id??newId());
       commit(label,d=>{
-        upgradeModelFeatures(d,entries.some(entry=>entry.copyOf)?INSTANCE_DOCUMENT_VERSION:45);
+        const required=entries.some(entry=>!entry.copyOf&&entry.body.freeform)?FREEFORM_DOCUMENT_VERSION:entries.some(entry=>entry.copyOf)?INSTANCE_DOCUMENT_VERSION:45;
+        upgradeModelFeatures(d,required);
         const names=new Set(d.roots.map(key=>d.nodes[key].name));
         entries.forEach((entry,i)=>{
           if(Object.hasOwn(d.nodes,ids[i]))throw new Error(t('Object identity already exists'));
@@ -1193,6 +1194,17 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         return ids;
       });
       return ids;
+    },
+    /** Replace an existing exact-body's B-rep, display and saved freeform cage in one Undo step (P12d slice 1). */
+    updateExactBody(id:string,body:import('./exact-body.js').ExactBodyData,label='Edit freeform'){
+      if(!activeKernel)throw new Error(t('Imported exact bodies can only be committed by the exact kernel.'));
+      commit(label,d=>{
+        const prev=d.nodes[id];
+        if(prev?.kind!=='exact-body')throw new Error(t('Select an exact body'));
+        if(body.freeform)upgradeModelFeatures(d,FREEFORM_DOCUMENT_VERSION);
+        const {name,color,transform,reference,role,provenance,physics}=prev;
+        d.nodes[id]={...exactBodyNode(body),id,name,color,transform,...(reference?{reference}:{}),...(role?{role}:{}),...(provenance?{provenance}:{}),...(physics?{physics}:{})} as SolidNode;
+      });
     },
     /** Commit display meshes the exact kernel computed for the current model, in one Undo step. */
     /** With `edges`, the feature's edges as they are named now (it was chosen before document version 59). */

@@ -39,11 +39,12 @@ export const MAX_CAGE_SIDE=24;
 const add=(a:readonly number[],b:readonly number[],s=1)=>a.map((v,i)=>v+s*b[i]);
 const lerp=(a:readonly number[],b:readonly number[],t:number)=>a.map((v,i)=>v+(b[i]-v)*t);
 
-/** A box of `size` as a tube cage: a ring of eight points (corners and middles of the sides) at the bottom, the middle and the top. */
-export function boxCage(size:Vec3=[40,40,30],at:Vec3=[0,0,0]):FreeformCage{
+/** A box of `size` as a tube cage: a ring of eight points (corners and middles of the sides) at the bottom, the middle and the top.
+ * With `crisp: true`, the four vertical corner columns are creased so the box starts crisp and can be smoothed per edge. */
+export function boxCage(size:Vec3=[40,40,30],at:Vec3=[0,0,0],options:{crisp?:boolean}={}):FreeformCage{
  const [w,d,h]=size.map(v=>v/2),ring:[number,number][]=[[-w,-d],[0,-d],[w,-d],[w,0],[w,d],[0,d],[-w,d],[-w,0]];
  const points=[0,1,2].map(level=>ring.map(([x,y]):Vec3=>[at[0]+x,at[1]+y,at[2]+level*h]));
- return {points,closed:true,creaseRows:[],creaseColumns:[]};
+ return {points,closed:true,creaseRows:[],creaseColumns:options.crisp?[0,2,4,6]:[]};
 }
 /** A flat sheet of `width` × `depth` as a grid of `columns` × `rows` points, lying at height `at[2]`. */
 export function sheetCage(width=60,depth=40,columns=4,rows=4,at:Vec3=[0,0,0]):FreeformCage{

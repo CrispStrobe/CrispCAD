@@ -14,10 +14,18 @@
 import {t} from './i18n.js';
 import {geometrySignature} from './hash.js';
 import {MAX_EXACT_DISPLAY_INDICES,MAX_EXACT_DISPLAY_POSITIONS} from './exact-feature.js';
+import {MAX_CAGE_SIDE} from './freeform-cage.js';
+import type {FreeformCage} from './freeform-cage.js';
 import type {Transform,Vec3} from './document.js';
 
 /** The first document version that may contain `exact-body` nodes. */
 export const EXACT_BODY_DOCUMENT_VERSION=45;
+/** Document version 77: saved freeform control cage on an `exact-body` (P12d slice 1). */
+export const FREEFORM_DOCUMENT_VERSION=77;
+export interface ExactBodyFreeform {
+ readonly cage:FreeformCage;
+ readonly thickness?:number;
+}
 /** STEP text of one body's B-rep, at most this many characters (the document holds 16 MiB in all). */
 export const MAX_EXACT_BODY_BREP_CHARS=8*1024*1024;
 /** Bodies one STEP import may add (the document holds 2,000 objects). */
@@ -66,6 +74,8 @@ export interface ExactBody {
   * 2026-11-27, EXACT_DISPLAY_TOLERANCE before; either is valid). */
  display:{positions:number[];indices:number[]};
  origin?:ExactBodyOrigin;
+ /** Saved freeform control cage (document version 77, P12d slice 1). */
+ freeform?:ExactBodyFreeform;
 }
 export type ExactBodyData=Omit<ExactBody,'kind'|'bodyVersion'>;
 
@@ -76,9 +86,19 @@ const keysIn=(value:Record<string,unknown>,allowed:readonly string[])=>Object.ke
 const STEP_MAGIC='ISO-10303-21;';
 
 /** Structural checks run during document validation. */
+export function checkFreeformCageShape(raw:unknown):boolean{
+ if(!record(raw)||!keysIn(raw,['points','closed','creaseRows','creaseColumns']))return false;
+ if(typeof raw.closed!=='boolean'||!Array.isArray(raw.points)||raw.points.length<3||raw.points.length>MAX_CAGE_SIDE)return false;
+ const cols=(raw.points[0] as unknown[])?.length;
+ if(!Number.isInteger(cols)||cols<3||cols>MAX_CAGE_SIDE)return false;
+ if(!raw.points.every(row=>Array.isArray(row)&&row.length===cols&&row.every(p=>point(p))))return false;
+ const checkCreases=(v:unknown,max:number)=>Array.isArray(v)&&v.length<=max&&v.every(i=>Number.isInteger(i)&&(i as number)>=0&&(i as number)<max);
+ return checkCreases(raw.creaseRows,raw.points.length)&&checkCreases(raw.creaseColumns,cols);
+}
+
 export function checkExactBodyShape(raw:Record<string,unknown>,version:number):boolean{
  if(version<EXACT_BODY_DOCUMENT_VERSION||raw.bodyVersion!==1)return false;
- const {brep,measures,display,origin}=raw;
+ const {brep,measures,display,origin,freeform}=raw;
  if(!record(brep)||!keysIn(brep,['format','text'])||brep.format!=='step'||typeof brep.text!=='string'||brep.text.length>MAX_EXACT_BODY_BREP_CHARS||!brep.text.startsWith(STEP_MAGIC))return false;
  if(!record(measures)||!keysIn(measures,['volume','area','min','max'])||!finite(measures.volume)||!(measures.volume>0)||!finite(measures.area,1e12)||!(measures.area>0)||!point(measures.min)||!point(measures.max)
   ||measures.min.some((v,i)=>v>(measures.max as Vec3)[i]))return false;
@@ -92,6 +112,10 @@ export function checkExactBodyShape(raw:Record<string,unknown>,version:number):b
    ||typeof origin.sha256!=='string'||!/^[0-9a-f]{64}$/.test(origin.sha256)||!Number.isSafeInteger(origin.bytes)||(origin.bytes as number)<1
    ||!Number.isInteger(origin.bodies)||(origin.bodies as number)<1||!Number.isInteger(origin.body)||(origin.body as number)<1||(origin.body as number)>(origin.bodies as number))return false;
  }
+ if(freeform!==undefined){
+  if(version<FREEFORM_DOCUMENT_VERSION||!record(freeform)||!keysIn(freeform,['cage','thickness'])||!checkFreeformCageShape(freeform.cage))return false;
+  if(freeform.thickness!==undefined&&(!finite(freeform.thickness,100)||Math.abs(freeform.thickness)<.2))return false;
+ }
  return true;
 }
 
@@ -103,7 +127,9 @@ export function exactBodyNode(data:ExactBodyData):ExactBody{
  const node:ExactBody={kind:'exact-body',bodyVersion:1,brep:{format:'step',text:data.brep.text},
   measures:{volume:data.measures.volume,area:data.measures.area,min:[...data.measures.min] as Vec3,max:[...data.measures.max] as Vec3},
   display:{positions:[...data.display.positions],indices:[...data.display.indices]},
-  ...(data.origin?{origin:{...data.origin}}:{})};
- if(!checkExactBodyShape(node as unknown as Record<string,unknown>,EXACT_BODY_DOCUMENT_VERSION))throw new Error(t('The exact kernel returned an imported body that cannot be stored.'));
+  ...(data.origin?{origin:{...data.origin}}:{}),
+  ...(data.freeform?{freeform:{cage:structuredClone(data.freeform.cage),...(data.freeform.thickness!==undefined?{thickness:data.freeform.thickness}:{})}}:{})};
+ const requiredVersion=data.freeform?FREEFORM_DOCUMENT_VERSION:EXACT_BODY_DOCUMENT_VERSION;
+ if(!checkExactBodyShape(node as unknown as Record<string,unknown>,requiredVersion))throw new Error(t('The exact kernel returned an imported body that cannot be stored.'));
  return node;
 }

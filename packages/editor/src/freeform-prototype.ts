@@ -46,11 +46,16 @@ export interface FreeformSpeed {updates:number;lastMs:number;meanMs:number;maxMs
 export function mountFreeformPrototype(options:FreeformOptions){
  const {session,view,main,viewHost}=options;let close:(()=>void)|undefined;
  const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text='')=>{const e=document.createElement(tag);e.className=className;e.textContent=text;return e;};
- function open(start:'box'|'sheet'='box'){
+ const MANIPULATOR_KEY='crispcad.freeform.manipulator';
+ const readManipulatorPref=():boolean=>{try{return localStorage.getItem(MANIPULATOR_KEY)==='combined';}catch{return false;}};
+ const writeManipulatorPref=(combined:boolean)=>{try{localStorage.setItem(MANIPULATOR_KEY,combined?'combined':'separate');}catch{/* ignore storage failures */}};
+ function open(start:'box'|'sheet'='box',editId?:string){
   close?.();
   const revision=session.state.revision;
-  let cage:FreeformCage=start==='box'?boxCage([40,40,30],[0,0,0]):sheetCage(60,40,4,4,[0,0,0]);
-  let choice:Choice|undefined,mirror=false,thickness=2,ended=false,result:FreeformResult|undefined,resultFor:FreeformCage|undefined,working:AbortController|undefined;
+  const existingNode=editId?session.state.document.nodes[editId]:undefined;
+  const savedFreeform=existingNode?.kind==='exact-body'?existingNode.freeform:undefined;
+  let cage:FreeformCage=savedFreeform?structuredClone(savedFreeform.cage):start==='box'?boxCage([40,40,30],[0,0,0],{crisp:true}):sheetCage(60,40,4,4,[0,0,0]);
+  let choice:Choice|undefined,mirror=false,combinedManipulator=readManipulatorPref(),thickness=savedFreeform?.thickness??2,ended=false,result:FreeformResult|undefined,resultFor:FreeformCage|undefined,working:AbortController|undefined;
   const history:FreeformCage[]=[];
   const speed:FreeformSpeed={updates:0,lastMs:0,meanMs:0,maxMs:0,frames:0,meanFrameMs:0,triangles:0};
   // The panel.
@@ -59,7 +64,7 @@ export function mountFreeformPrototype(options:FreeformOptions){
   const title=el('h2','',t('Freeform'));title.title=t('Control cage over a smooth surface (B-spline, as subdivision)');const badge=el('span','freeform-badge',t('Prototype'));header.append(title,badge);
   const intro=el('p','freeform-intro',t('Drag a point, an edge or a face of the cage.'));intro.title=t('Tap a point, an edge or a face of the cage, then drag it or one of its arrows. The smooth surface follows; the exact solid is built when you let go.');
   const starts=el('div','tool-segments');starts.setAttribute('role','group');starts.setAttribute('aria-label',t('Start from'));
-  const startButtons=(['box','sheet'] as const).map(kind=>{const b=el('button','',kind==='box'?t('Box'):t('Flat surface'));b.type='button';b.title=kind==='box'?t('A tube of 8 × 3 points with flat ends: a closed solid'):t('A flat sheet of 4 × 4 points, thickened into a solid');b.onclick=()=>{if(kind===(cage.closed?'box':'sheet'))return;remember();cage=kind==='box'?boxCage([40,40,30]):sheetCage(60,40,4,4);choose(undefined);changed(true);paintStarts();frameCage();};starts.append(b);return b;});
+  const startButtons=(['box','sheet'] as const).map(kind=>{const b=el('button','',kind==='box'?t('Box'):t('Flat surface'));b.type='button';b.title=kind==='box'?t('A tube of 8 × 3 points with flat ends: a closed solid'):t('A flat sheet of 4 × 4 points, thickened into a solid');b.onclick=()=>{if(kind===(cage.closed?'box':'sheet'))return;remember();cage=kind==='box'?boxCage([40,40,30],[0,0,0],{crisp:true}):sheetCage(60,40,4,4);choose(undefined);changed(true);paintStarts();frameCage();};starts.append(b);return b;});
   /** The view frames the cage with room around it for the arrows, which stand a finger's width beside the points. */
   const frameCage=()=>{
    if(!options.frame)return;const all=cage.points.flat(),min=[0,1,2].map(i=>Math.min(...all.map(p=>p[i]))) as unknown as Vec3,max=[0,1,2].map(i=>Math.max(...all.map(p=>p[i]))) as unknown as Vec3;
@@ -70,17 +75,20 @@ export function mountFreeformPrototype(options:FreeformOptions){
   const actions=el('div','tool-panel-offers freeform-actions');
   const mirrorLabel=el('label','freeform-switch'),mirrorBox=document.createElement('input');mirrorBox.type='checkbox';mirrorLabel.append(mirrorBox,document.createTextNode(' '+t('Mirror (across the middle, X)')));
   mirrorBox.onchange=()=>{mirror=mirrorBox.checked;draw();};
-  const thickLabel=el('label','freeform-thickness'),thickInput=document.createElement('input');thickInput.type='text';thickInput.inputMode='decimal';thickInput.value='2';thickInput.setAttribute('aria-label',t('Thickness (mm)'));
+  const manipLabel=el('label','freeform-switch'),manipBox=document.createElement('input');manipBox.type='checkbox';manipBox.checked=combinedManipulator;manipBox.setAttribute('aria-label',t('Combined manipulator'));manipLabel.append(manipBox,document.createTextNode(' '+t('Combined manipulator')));
+  manipBox.onchange=()=>{combinedManipulator=manipBox.checked;writeManipulatorPref(combinedManipulator);panel.dataset.manipulator=combinedManipulator?'combined':'separate';if(choice){for(const h of handles)combinedManipulator?h.hide():h.show();}draw();};
+  panel.dataset.manipulator=combinedManipulator?'combined':'separate';
+  const thickLabel=el('label','freeform-thickness'),thickInput=document.createElement('input');thickInput.type='text';thickInput.inputMode='decimal';thickInput.value=String(thickness);thickInput.setAttribute('aria-label',t('Thickness (mm)'));
   thickLabel.append(document.createTextNode(t('Thickness')+' '),thickInput,document.createTextNode(' mm'));
   thickInput.onchange=()=>{const v=Number(thickInput.value.replace(',','.'));if(!(Math.abs(v)>=.2&&Math.abs(v)<=100)){thickInput.setAttribute('aria-invalid','true');return;}thickInput.removeAttribute('aria-invalid');thickness=v;exactSoon();};
   const state=el('p','tool-panel-state');state.setAttribute('role','status');state.append(el('span'));
   const checks=el('details','tool-panel-more freeform-checks'),checksSummary=el('summary','',t('What was checked')),checkList=el('ul','repair-changes');checks.append(checksSummary,checkList);checks.hidden=true;
   const problem=el('div','tool-panel-problem');problem.setAttribute('role','alert');problem.hidden=true;
   const speedText=el('p','freeform-speed');
-  const footer=el('div','tool-panel-footer'),undo=el('button','',t('Undo')),cancel=el('button','',t('Cancel')),apply=el('button','primary',t('Add to model'));
+  const footer=el('div','tool-panel-footer'),undo=el('button','',t('Undo')),cancel=el('button','',t('Cancel')),apply=el('button','primary',editId?t('Update body'):t('Add to model'));
   undo.type=cancel.type=apply.type='button';undo.title=t('Take back the last change of the cage');apply.title=t('Keep the exact solid as a body of the model; export it as STL or STEP from File');
   footer.append(undo,cancel,apply);
-  panel.append(header,intro,starts,chosenText,actions,mirrorLabel,thickLabel,state,problem,checks,speedText,footer);
+  panel.append(header,intro,starts,chosenText,actions,mirrorLabel,manipLabel,thickLabel,state,problem,checks,speedText,footer);
   main.append(panel);main.dataset.tool='true';
 
   // The cage in the view: lines, and targets for points, edges and faces (44 px).
@@ -155,7 +163,7 @@ export function mountFreeformPrototype(options:FreeformOptions){
     button(cage.closed?t('Add a ring'):t('Add a row'),t('A new row of points through this face, halfway between its two rows; the surface draws a little closer to the cage there'),()=>{remember();cage=insertCageLoop(cage,'row',face.row);choose(undefined);changed(true);});
     button(t('Add a column'),t('A new column of points through this face, halfway between its two columns'),()=>{remember();cage=insertCageLoop(cage,'column',face.column);choose(undefined);changed(true);});
    }else if(c.kind==='ring')chosenText.textContent=c.row===0?t('The bottom face: the whole bottom ring of points.'):t('The top face: the whole top ring of points.');
-   for(const h of handles)h.show();
+   for(const h of handles)combinedManipulator?h.hide():h.show();
   }
 
   // Moving the chosen points, with their mirror partners.
@@ -221,15 +229,34 @@ export function mountFreeformPrototype(options:FreeformOptions){
    };
   });
   // Size of a ring (a face at the end of a tube), in % of what it was when chosen.
+  // Pick the ring corner whose screen projection stands furthest from the X, Y and Z arrow knobs so Size never overlaps them.
+  const bestSizeCorner=(row:number):Vec3=>{
+   const pts=cage.points[row],at=centre(),from=view.project(at);
+   if(!from)return pts[0];
+   const r=spread(),knobs:[number,number][]=[];
+   for(const axis of [0,1,2]){
+    const tip=[...at] as number[];tip[axis]+=60*view.scaleAt(at);const to=view.project(tip as Vec3);
+    let dx=to?to[0]-from[0]:0,dy=to?to[1]-from[1]:0;const len=Math.hypot(dx,dy);if(len<9){dx=0;dy=1;}else{dx/=len;dy/=len;}
+    knobs.push([from[0]-dx*r[axis],from[1]-dy*r[axis]]);
+   }
+   let best=pts[0],bestMin=-1;
+   for(const p of pts){
+    const s=view.project(p);if(!s)continue;
+    const minDist=Math.min(...knobs.map(([kx,ky])=>Math.hypot(s[0]-kx,s[1]-ky)));
+    if(minDist>bestMin){bestMin=minDist;best=p;}
+   }
+   return best;
+  };
   {
    let mounted:ReturnType<typeof mountToolHandle>|undefined,sizeValue=100;
    handles.push({
     show(){
      if(mounted||choice?.kind!=='ring')return;sizeValue=100;
-     const outward=():Vec3=>{const m=centre(),p=cage.points[choice!.row!][0],d=sub(p,m),l=Math.hypot(...d)||1;return [d[0]/l,d[1]/l,d[2]/l];};
+     const anchor=()=>bestSizeCorner(choice!.row!);
+     const outward=():Vec3=>{const m=centre(),p=anchor(),d=sub(p,m),l=Math.hypot(...d)||1;return [d[0]/l,d[1]/l,d[2]/l];};
      mounted=mountToolHandle(viewHost,{view,label:t('Size'),unit:'%',min:5,max:500,
       value:()=>sizeValue,
-      spots:()=>choice?.kind==='ring'?[{at:cage.points[choice.row!][0],direction:outward(),perMm:100/Math.max(1,Math.hypot(...sub(cage.points[choice.row!][0],centre())))}]:[],
+      spots:()=>choice?.kind==='ring'?[{at:anchor(),direction:outward(),perMm:100/Math.max(1,Math.hypot(...sub(anchor(),centre())))}]:[],
       drag(value,done){if(choice?.kind!=='ring')return;if(!sizeBase){sizeBase={cage,value:100};remember();framesOn();}sizeValue=done?100:value;cage=scaleCagePoints(sizeBase.cage,choice.points,value/100);if(done){sizeBase=undefined;framesOff();}changed(done,!done);},
       cancelled(){sizeValue=100;if(sizeBase){cage=sizeBase.cage;sizeBase=undefined;history.pop();framesOff();changed(true);}},
       type(text){const v=Number(text.replace(',','.'));if(!(v>=5&&v<=500))throw new Error(t('Enter 5 to 500 %.'));if(choice?.kind!=='ring'||v===100)return;remember();cage=scaleCagePoints(cage,choice.points,v/100);changed(true);},
@@ -298,6 +325,72 @@ export function mountFreeformPrototype(options:FreeformOptions){
     parts.push(make('circle',{cx:at[0],cy:at[1],r:chosen.has(`${r},${c}`)?8:6,class:`freeform-point${chosen.has(`${r},${c}`)?' chosen':''}`}));
     const hit=make('circle',{cx:at[0],cy:at[1],r:22,class:'freeform-hit point-hit','data-point':`${r},${c}`});target(hit,{kind:'point',points:[[r,c]]});parts.push(hit);
    }));
+   // Optional combined 3D manipulator (user setting): compact X/Y/Z axis stems + center move + ring scale circle.
+   if(combinedManipulator&&choice){
+    const origin3=centre(),o=view.project(origin3);
+    if(o){
+     const g=make('g',{class:'freeform-gizmo','data-gizmo':'combined'});
+     const colors=['#e05858','#46b868','#4b8fe8'],axisNames=['X','Y','Z'],axisHints=[t('Drag along X'),t('Drag along Y'),t('Drag along Z')];
+     for(const axis of [0,1,2] as const){
+      const tip3=[...origin3] as number[];tip3[axis]+=56*view.scaleAt(origin3);
+      const t2=view.project(tip3 as Vec3);if(!t2)continue;
+      const dx=t2[0]-o[0],dy=t2[1]-o[1],len=Math.hypot(dx,dy);if(len<8)continue;
+      const ux=dx/len,uy=dy/len,ex=o[0]+ux*52,ey=o[1]+uy*52;
+      g.append(make('line',{x1:o[0],y1:o[1],x2:ex,y2:ey,stroke:colors[axis],'stroke-width':3,'stroke-linecap':'round'}));
+      const knob=make('circle',{cx:ex,cy:ey,r:7,fill:colors[axis],stroke:'#16212c','stroke-width':1.5});
+      const hit=make('circle',{cx:ex,cy:ey,r:22,class:'freeform-hit','data-gizmo-axis':axisNames[axis]});
+      hit.append(Object.assign(document.createElementNS(ns,'title'),{textContent:axisHints[axis]}));
+      hit.addEventListener('pointerdown',event=>{
+       if(event.button!==0||!choice)return;event.preventDefault();event.stopPropagation();
+       const startX=event.clientX,startY=event.clientY,base=cage,pxPerMm=1/Math.max(1e-4,view.scaleAt(origin3));
+       const id=event.pointerId;try{layer.setPointerCapture(id);}catch{}
+       let movedFlag=false;
+       const onMove=(e:PointerEvent)=>{
+        if(e.pointerId!==id||!choice)return;
+        const proj=(e.clientX-startX)*ux+(e.clientY-startY)*uy;
+        if(!movedFlag&&Math.abs(proj)<3)return;
+        if(!movedFlag){movedFlag=true;remember();framesOn();layer.dataset.dragging='true';}
+        const by=[0,0,0] as unknown as Vec3;(by as number[])[axis]=proj/pxPerMm;
+        cage=moved(base,choice.points,by);changed(false,true);
+       };
+       const onUp=(e:PointerEvent)=>{
+        if(e.pointerId!==id)return;
+        window.removeEventListener('pointermove',onMove);window.removeEventListener('pointerup',onUp);window.removeEventListener('pointercancel',onUp);
+        if(layer.hasPointerCapture(id))layer.releasePointerCapture(id);
+        if(movedFlag){delete layer.dataset.dragging;framesOff();changed(true);}
+       };
+       window.addEventListener('pointermove',onMove);window.addEventListener('pointerup',onUp);window.addEventListener('pointercancel',onUp);
+      });
+      g.append(knob,hit);
+     }
+     if(choice.kind==='ring'){
+      const ringHit=make('circle',{cx:o[0],cy:o[1],r:34,fill:'none',stroke:'#b07ef0','stroke-width':3,'stroke-dasharray':'6 4',class:'freeform-hit','data-gizmo-axis':'size'});
+      ringHit.append(Object.assign(document.createElementNS(ns,'title'),{textContent:t('Scale ring')}));
+      ringHit.addEventListener('pointerdown',event=>{
+       if(event.button!==0||choice?.kind!=='ring')return;event.preventDefault();event.stopPropagation();
+       const box=viewHost.getBoundingClientRect(),cx=o[0]+box.left,cy=o[1]+box.top,r0=Math.max(10,Math.hypot(event.clientX-cx,event.clientY-cy)),base=cage;
+       const id=event.pointerId;try{layer.setPointerCapture(id);}catch{}
+       let movedFlag=false;
+       const onMove=(e:PointerEvent)=>{
+        if(e.pointerId!==id||choice?.kind!=='ring')return;
+        const factor=Math.min(5,Math.max(.05,Math.hypot(e.clientX-cx,e.clientY-cy)/r0));
+        if(!movedFlag&&Math.abs(factor-1)<.02)return;
+        if(!movedFlag){movedFlag=true;remember();framesOn();layer.dataset.dragging='true';}
+        cage=scaleCagePoints(base,choice.points,factor);changed(false,true);
+       };
+       const onUp=(e:PointerEvent)=>{
+        if(e.pointerId!==id)return;
+        window.removeEventListener('pointermove',onMove);window.removeEventListener('pointerup',onUp);window.removeEventListener('pointercancel',onUp);
+        if(layer.hasPointerCapture(id))layer.releasePointerCapture(id);
+        if(movedFlag){delete layer.dataset.dragging;framesOff();changed(true);}
+       };
+       window.addEventListener('pointermove',onMove);window.addEventListener('pointerup',onUp);window.addEventListener('pointercancel',onUp);
+      });
+      g.append(ringHit);
+     }
+     parts.push(g);
+    }
+   }
    svg.replaceChildren(...parts);
   }
   /** A tap chooses; a drag moves the choice in the plane of the screen through its middle. */
@@ -350,7 +443,13 @@ export function mountFreeformPrototype(options:FreeformOptions){
    if(!result||resultFor!==cage)return;
    if(session.state.revision!==revision){problem.replaceChildren(el('p','',t('The model changed. Start the tool again.')));problem.hidden=false;return;}
    const found=result;
-   const ids=session.withKernel(found.kernel,()=>session.addExactBodies([{name:t('Freeform'),body:found.body}],t('Freeform (prototype)')));
+   const bodyWithCage={...found.body,freeform:{cage, ...(cage.closed?{}:{thickness})}};
+   if(editId){
+    session.withKernel(found.kernel,()=>session.updateExactBody(editId,bodyWithCage,t('Edit freeform')));
+    session.select([editId]);end(editId);
+    return;
+   }
+   const ids=session.withKernel(found.kernel,()=>session.addExactBodies([{name:t('Freeform'),body:bodyWithCage}],t('Freeform (prototype)')));
    session.select(ids);end(ids[0]);
   }
   cancel.onclick=()=>end();apply.onclick=()=>commit();

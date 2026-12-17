@@ -11,7 +11,7 @@ document versions: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 | Repo | Current state |
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at fbad21dea; released kernel `@crispcad/exact-kernel` **0.1.17**; catalog 2,402 CC0 models; ratchets green. |
-| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **76** (one constant: `packages/core/src/document-version.ts`). Full vitest green on `aa2e7553`; full browser suite pending unloaded run (P0). |
+| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **77** (one constant: `packages/core/src/document-version.ts`). Full vitest green on `aa2e7553`; full browser suite pending unloaded run (P0). |
 | BrickWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **0551414** (#2786, merged as dc956cffd6). `main` is red since 6b54697e45 (workflow files reformatted; another session fixes the tests). |
 
 ## Rules for every task
@@ -20,7 +20,7 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 - Work in your own worktree under `~/code/local` (`git worktree add ~/code/local/<name> origin/main`, `npm ci`); remove it
   when pushed. Commit straight to `main` (`git fetch && git rebase origin/main && git push origin HEAD:main`), staging files
   by explicit path. **No AI attribution lines.** No bare `git stash`.
-- New saved data → next document version (76, …), gated; a `scripts/verify-brickwright.mjs` case per version; never rename
+- New saved data → next document version (77, …), gated; a `scripts/verify-brickwright.mjs` case per version; never rename
   persisted identifiers or spread extra fields into persisted nodes.
 - English and German for every string (`node scripts/check-i18n.mjs`; MCP tool descriptions too); 44 px touch targets; an
   `ipad` Playwright spec for anything used by hand.
@@ -71,7 +71,7 @@ on one commit (or every failure is listed with its cause) and that commit is nam
 and `docs/CAD-EDITOR-INTEGRATION.md` there has the dated note. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).
 
-**P12d. Freeform modelling (L).** Owner answered the four questions on 2026-12-17 ([FREEFORM.md](FREEFORM.md#questions-for-the-owner-answered-2026-12-17)): whole-line creases and two-layer creased-sheet offset for slice 1, crisper box top/bottom edges by default (smoothable), separate X/Y/Z arrows + non-overlapping *Size* handle as default plus an optional user setting for one combined manipulator. Next: write interaction design and build slice 1 (saved cage + crisp box default + manipulator setting + polish). **Done when** slice 1 ships with unit tests and `chromium`/`ipad` specs.
+**P12d. Freeform modelling (L).** Slice 1 shipped (document version 77: crisp box default, non-overlapping *Size* handle, optional *Combined manipulator* user setting, saved cage on `exact-body` with *Edit freeform cage*). Remaining future slices: start from existing body/surface, reach slider, curvature display, exact mitred creased-sheet offset (kernel lab). **Done when** remaining slices ship with unit tests and `chromium`/`ipad` specs.
 
 **P37. Joints for printed parts: waiting for test prints.** Snap fit, twist lock, print-in-place hinge, dovetail are built
 (version 71). The owner prints the coupons and stores the best play (`printer pick <fit> <mm>`). **Done when** each was printed and

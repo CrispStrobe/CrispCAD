@@ -3,7 +3,7 @@
 // nothing else changes (no new document version: the result is an exact body of version 45).
 import {beforeAll,describe,expect,it,vi} from 'vitest';
 vi.setConfig({testTimeout:180_000});
-import {boxCage,cageMesh,cageMeshVolume,cageNurbs,cageRuns,checkExactBodyShape,createCadSession,evaluateNurbs,insertCageLoop,moveCagePoints,offsetCage,parseDocument,scaleCagePoints,serializeDocument,setCrease,sheetCage,validateDocument,LATEST_DOCUMENT_VERSION} from '@brickwright/cad-core';
+import {FREEFORM_DOCUMENT_VERSION,boxCage,cageMesh,cageMeshVolume,cageNurbs,cageRuns,checkExactBodyShape,createCadSession,evaluateNurbs,insertCageLoop,moveCagePoints,offsetCage,parseDocument,scaleCagePoints,serializeDocument,setCrease,sheetCage,validateDocument,LATEST_DOCUMENT_VERSION} from '@brickwright/cad-core';
 import type {ExactCommandRequest,FreeformCage} from '@brickwright/cad-core';
 import {buildFreeform,createExactBackend,exactKernelIdentity,runExactRequest} from '@brickwright/cad-exact';
 import type {ExactBackend} from '@brickwright/cad-exact';
@@ -109,5 +109,28 @@ describe('nothing else changes',()=>{
   const session=createCadSession(validateDocument(v50),{kernels:[exactKernelIdentity]});
   session.withKernel(exactKernelIdentity,()=>session.addExactBodies([{name:'Freeform',body:buildFreeform(exact.kernel,creasedBox()).body}],'Freeform (prototype)'));
   expect(session.state.document.version).toBe(50);
+ });
+ it('saves and updates a freeform cage on exact-body (document version 77) with crisp box option',()=>{
+  const crisp=boxCage([40,40,30],[0,0,0],{crisp:true});
+  expect(crisp.creaseColumns).toEqual([0,2,4,6]);
+  const built=buildFreeform(exact.kernel,crisp);
+  expect(built.body.measures.volume).toBeCloseTo(48000,1);
+  const session=createCadSession(undefined,{kernels:[exactKernelIdentity]});
+  const [id]=session.withKernel(exactKernelIdentity,()=>session.addExactBodies([{name:'Freeform',body:{...built.body,freeform:{cage:crisp}}}],'Freeform'));
+  expect(session.state.document.version).toBe(FREEFORM_DOCUMENT_VERSION);
+  const roundTripped=parseDocument(serializeDocument(session.state.document));
+  const node=roundTripped.nodes[id];
+  expect(node.kind==='exact-body'&&node.freeform?.cage.creaseColumns).toEqual([0,2,4,6]);
+  // Version 76 must reject exact-body with saved freeform cage
+  expect(()=>validateDocument({...structuredClone(session.state.document),version:76})).toThrow(/bad exact body/);
+  // updateExactBody replaces the B-rep and saved cage in one Undo step
+  const smoothed=setCrease(crisp,'column',0,false);
+  const built2=buildFreeform(exact.kernel,smoothed);
+  session.withKernel(exactKernelIdentity,()=>session.updateExactBody(id,{...built2.body,freeform:{cage:smoothed}}));
+  const updated=session.state.document.nodes[id];
+  expect(updated.kind==='exact-body'&&updated.freeform?.cage.creaseColumns).toEqual([2,4,6]);
+  session.undo();
+  const undone=session.state.document.nodes[id];
+  expect(undone.kind==='exact-body'&&undone.freeform?.cage.creaseColumns).toEqual([0,2,4,6]);
  });
 });
