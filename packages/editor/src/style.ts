@@ -336,4 +336,14 @@ button.icon-button.icon-button:disabled{opacity:.45}
 button.icon-button.icon-button>.tool-icon{width:20px;height:20px}
 .dialog-close{margin-left:auto}
 .dialog-head{display:flex;align-items:center;gap:8px}.dialog-head>h2{margin:0;flex:1}
+.rollback-bar{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:12;display:flex;align-items:center;gap:10px;padding:6px 12px;border-radius:10px;background:#1f2d3a;border:1px solid #fac15a;color:#eef4f8;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.35)}
+.rollback-bar button{min-height:36px;padding:4px 10px}
+.body-steps,.body-step-branch{list-style:none;margin:4px 0;padding-left:8px;display:flex;flex-direction:column;gap:4px}
+.body-step-branch{border-left:2px solid #2f4354;margin-left:10px;padding-left:8px}
+.body-step-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.body-step-row>button:first-child{flex:1;min-width:0;text-align:left}
+.body-step-row .step-action{font-size:11px;padding:3px 8px}
+.after-rollback{margin-top:6px;padding:6px;border-radius:8px;background:rgba(255,255,255,.04);border:1px dashed #3d5264;opacity:.7}
+.after-rollback>small{display:block;margin-bottom:4px;color:#9fb0c0}
+@media(pointer:coarse){.rollback-bar button,.body-step-row button,.after-rollback button{min-height:44px}}
 `;

@@ -252,18 +252,20 @@ const faceSelector=(normal:Vec3):ExactFaceSelector=>({faceNormal:normal,outermos
 /** A face given in a command: an outward normal (the outermost face facing that way) or a stable name. */
 const faceChoice=(text:string):ExactFaceChoice=>isExactFaceName(text)?{face:text}:faceSelector(parseFaceNormal(text));
 const formatFace=(face:ExactFaceChoice)=>'face' in face?face.face:formatNormal(face.faceNormal);
-interface ExactOptions {faces:ExactFaceChoice[];opens:ExactFaceChoice[];on:ExactFaceChoice[];keep?:ExactFaceChoice;closed?:boolean;outward?:boolean;distance2?:number;angle?:number}
+interface ExactOptions {faces:ExactFaceChoice[];opens:ExactFaceChoice[];on:ExactFaceChoice[];keep?:ExactFaceChoice;closed?:boolean;outward?:boolean;distance2?:number;angle?:number;before?:string;anyway?:boolean}
 type ExactOption=((options:ExactOptions,value:string)=>void)|((options:ExactOptions)=>void);
 const faceOption:ExactOption=(options,value)=>{options.faces.push(faceChoice(value));};
+const beforeOptions:Readonly<Record<string,ExactOption>>={'--before':(options,value)=>{options.before=value;},'--anyway':(options:ExactOptions)=>{options.anyway=true;}};
 /** The options each exact feature takes; those with a value declare it as a second parameter. */
 const EXACT_OPTIONS:Readonly<Record<CommandOperation,Readonly<Record<string,ExactOption>>>>={
- fillet:{'--face':faceOption},
- chamfer:{'--face':faceOption,'--distance2':(options,value)=>{options.distance2=commandNumber(value);},'--angle':(options,value)=>{options.angle=commandNumber(value);},'--on':(options,value)=>{options.on.push(faceChoice(value));}},
- shell:{'--open':(options,value)=>{options.opens.push(faceChoice(value));},'--closed':(options:ExactOptions)=>{options.closed=true;},'--outward':(options:ExactOptions)=>{options.outward=true;}},
- draft:{'--face':faceOption,'--keep':(options,value)=>{options.keep=faceChoice(value);}},
+ fillet:{'--face':faceOption,...beforeOptions},
+ chamfer:{'--face':faceOption,'--distance2':(options,value)=>{options.distance2=commandNumber(value);},'--angle':(options,value)=>{options.angle=commandNumber(value);},'--on':(options,value)=>{options.on.push(faceChoice(value));},...beforeOptions},
+ shell:{'--open':(options,value)=>{options.opens.push(faceChoice(value));},'--closed':(options:ExactOptions)=>{options.closed=true;},'--outward':(options:ExactOptions)=>{options.outward=true;},...beforeOptions},
+ draft:{'--face':faceOption,'--keep':(options,value)=>{options.keep=faceChoice(value);},...beforeOptions},
 };
 const chamferLeg=({distance2,angle,on}:ExactOptions):Pick<ExactFeatureSettings,'distance2'|'angle'|'measuredOn'>=>on.length?{...(distance2!==undefined?{distance2}:{}),...(angle!==undefined?{angle}:{}),measuredOn:on}:{};
 const legText=({distance2,angle,on}:ExactOptions)=>on.length?`${distance2!==undefined?` --distance2 ${formatNumber(distance2)}`:` --angle ${formatNumber(angle!)}`}${on.map(face=>` --on ${formatFace(face)}`).join('')}`:'';
+const beforeText=({before,anyway}:ExactOptions)=>before?` --before ${quote(before)}${anyway?' --anyway':''}`:'';
 type CommandOperation=Exclude<ExactFeatureOperation,SheetMetalOperation|'extrude'|'cut'|SurfaceOperation>;
 export const EXACT_FEATURE_COMMANDS:readonly string[]=Object.freeze(['fillet','chamfer','shell','draft']);
 export interface ParsedExactFeatureCommand {
@@ -273,6 +275,10 @@ export interface ParsedExactFeatureCommand {
  readonly pendingEdges?:readonly (number|ExactEdgeReference)[];
  /** A group of edges (`group line|size <edge>`, `group around <face>`), found on the body's current B-rep and kept as a rule (version 72). */
  readonly pendingGroup?:GroupChoice;
+ /** P19: insert before this step ID instead of wrapping a root body. */
+ readonly before?:string;
+ /** P19: override downstream breakage refusal when inserting before a step. */
+ readonly anyway?:boolean;
 }
 
 /** Top-level bodies by ID or exact name, `all` (every non-reference body), or the selection. */
@@ -346,12 +352,22 @@ export function parseExactFeatureCommand(session:CadSession,name:string,tail:str
  if(operation==='shell'&&!options.opens.length===!options.closed||operation==='draft'&&!faces.length)throw new Error(usage);
  const leg=options.distance2!==undefined||options.angle!==undefined;
  if(leg!==!!options.on.length||options.distance2!==undefined&&options.angle!==undefined)throw new Error(usage);
- const bodies=featureTargets(session,targets);
+ const resolveBefore=(ref:string|undefined):string|undefined=>{
+  if(!ref)return undefined;
+  const doc=session.state.document;
+  if(doc.nodes[ref])return ref;
+  const matches=Object.values(doc.nodes).filter(n=>n.name===ref);
+  if(matches.length!==1)throw new Error(t`Step not found: ${ref}`);
+  return matches[0].id;
+ };
+ const before=resolveBefore(options.before);
+ const beforeMeta=before?{before,...(options.anyway?{anyway:true}:{})}:{};
+ const bodies=before?[before]:featureTargets(session,targets);
  if(group){
   if(faces.length)throw new Error(t('Choose edges or a face, not both.'));
   if(bodies.length!==1)throw new Error(t('Choose the edges of one body at a time.'));
   const what=group.kind==='face'?`around ${group.face}`:`${group.kind} ${typeof group.edge==='number'?group.edge:formatEdgeReference(group.edge)}`;
-  return {operation,settings:{operation,size,edges:'all',...chamferLeg(options)},bodies,invocation:`${name} ${formatNumber(size)} ${quote(bodies[0])}${legText(options)} group ${what}`,pendingGroup:group};
+  return {operation,settings:{operation,size,edges:'all',...chamferLeg(options)},bodies,invocation:`${name} ${formatNumber(size)} ${quote(bodies[0])}${legText(options)} group ${what}${beforeText(options)}`,pendingGroup:group,...beforeMeta};
  }
  if(edgeList){
   if(!edges.length)throw new Error(usage);
@@ -360,9 +376,9 @@ export function parseExactFeatureCommand(session:CadSession,name:string,tail:str
   const extra=chamferLeg(options),tailText=legText(options),head=`${name} ${formatNumber(size)} ${quote(bodies[0])}${tailText} edges`;
   if(edges.every(edge=>typeof edge!=='number')){
    const references=checkEdgeReferences({references:edges}).references;
-   return {operation,settings:{operation,size,edges:{references},...extra},bodies,invocation:`${head} ${references.map(formatEdgeReference).join(' ')}`};
+   return {operation,settings:{operation,size,edges:{references},...extra},bodies,invocation:`${head} ${references.map(formatEdgeReference).join(' ')}${beforeText(options)}`,...beforeMeta};
   }
-  return {operation,settings:{operation,size,edges:'all',...extra},bodies,invocation:head,pendingEdges:edges};
+  return {operation,settings:{operation,size,edges:'all',...extra},bodies,invocation:`${head}${beforeText(options)}`,pendingEdges:edges,...beforeMeta};
  }
  const at=(flag:string,chosen:readonly ExactFaceChoice[])=>chosen.map(face=>` --${flag} ${formatFace(face)}`).join('');
  let settings:ExactFeatureSettings,text:string;
@@ -372,7 +388,7 @@ export function parseExactFeatureCommand(session:CadSession,name:string,tail:str
   if(faces.length&&!('faceNormal' in faces[0]))throw new Error(t('Choose the edges of a face by its normal, or name edges with edges <reference>.'));
   settings={operation,size,edges:faces.length?faces[0] as ExactFaceSelector:'all',...chamferLeg(options)};text=at('face',faces)+legText(options);
  }
- return {operation,settings,bodies,invocation:`${name} ${formatNumber(size)} ${bodies.map(quote).join(' ')}${text}`};
+ return {operation,settings,bodies,invocation:`${name} ${formatNumber(size)} ${bodies.map(quote).join(' ')}${text}${beforeText(options)}`,...beforeMeta};
 }
 
 /** `recompute exact [targets]`: the stale exact features in the targets' construction (all: the model). */
@@ -403,7 +419,33 @@ const sheetLine=(feature:ExactFeatureDisplayReport)=>[t`${feature.name} (${featu
  */
 export async function runExactFeatureCommand(session:CadSession,host:ExactCommandHost,given:ParsedExactFeatureCommand,options:{signal?:AbortSignal;record?:CommitWrapper}={}):Promise<ExactEditOutput>{
  const parsed=given.pendingGroup?await resolveEdgeGroupChoice(session,host,given,options.signal):given.pendingEdges?await resolveEdgeNumbers(session,host,given,options.signal):given;
- const revision=session.state.revision,entries=parsed.bodies.map(source=>({source,settings:parsed.settings,id:newId()}));
+ const revision=session.state.revision;
+ if(parsed.before){
+  // P19: Insert before an earlier step, tried on a copy first so downstream breakage is named before committing.
+  const id=newId(),trial=createCadSession(session.state.document);
+  let candidate:CadDocument,downstream:string[];
+  try{({downstream}=trial.insertExactFeatureBefore(parsed.before,{id,settings:parsed.settings}));candidate=trial.state.document;}finally{trial.dispose();}
+  const downstreamExact=downstream.filter(key=>candidate.nodes[key]?.kind==='exact-feature');
+  const insertedResult=displayResult(await host.run({operation:'feature-display',document:candidate,bodies:[id]},options.signal));
+  let aboveDisplays:{id:string;display:ExactFeatureDisplay}[]=[],staleNote:string|undefined;
+  if(downstreamExact.length){
+   try{
+    const aboveResult=displayResult(await host.run({operation:'feature-display',document:candidate,bodies:downstreamExact},options.signal));
+    aboveDisplays=aboveResult.features.map(f=>({id:f.id,display:f.display}));
+   }catch(error){
+    const targetName=session.state.document.nodes[parsed.before]?.name??parsed.before;
+    const names=downstreamExact.map(key=>candidate.nodes[key]?.name??key).join(', ');
+    const reason=error instanceof Error?error.message:String(error);
+    if(!parsed.anyway)throw new Error(t`Inserting before ${targetName} would break ${names}: ${reason}. Add --anyway to insert and fix them afterwards.`);
+    staleNote=t`Inserted anyway; ${names} is now out of date and needs fixing.`;
+   }
+  }
+  if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
+  (options.record??plain)(parsed.invocation,()=>session.withKernel(insertedResult.kernel,()=>session.insertExactFeatureBefore(parsed.before!,{id,settings:parsed.settings,display:insertedResult.features[0].display},aboveDisplays)));
+  const label=parsed.operation==='fillet'?t('Exact fillet'):parsed.operation==='chamfer'?t('Exact chamfer'):parsed.operation==='shell'?t('Exact shell'):t('Exact draft');
+  return {output:[t`${label} (${kernelLabel(insertedResult.kernel)}):`,...featureLines(insertedResult),...(staleNote?[staleNote]:[])].join('\n')+timingLine(insertedResult.timing).join(''),edited:true,kernel:insertedResult.kernel,invocation:parsed.invocation};
+ }
+ const entries=parsed.bodies.map(source=>({source,settings:parsed.settings,id:newId()}));
  const trial=createCadSession(session.state.document);
  let candidate:CadDocument;
  try{trial.addExactFeatures(entries);candidate=trial.state.document;}finally{trial.dispose();}

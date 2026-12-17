@@ -34,6 +34,7 @@ import {compileCode} from './code.js';
 import {hasTriangulatedLofts,normalizeCodeRevisions} from './code-revision.js';
 import {checkSketchCollection,closePathProfile,evaluateSketch,featureValue,isSketchFeature} from './features.js';
 import type {PlanarSketch,SketchFacePlane,SketchProfile,FeatureScalar,RevolutionFeature,MirrorFeature,PatternFeature,PatternSettings} from './features.js';
+import {spliceStepBefore} from './body-steps.js';
 import {EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION,isOutlineCurveRule,needsExtendedSketchConstraintsVersion,outlineBulgesForCurves,outlineCurvesSatisfied,outlineRelationsForSolve,outlineSatisfiesRelations} from './outline-relations.js';
 import type {OutlineSolveRequest} from './outline-relations.js';
 import type {SketchPoint} from './sketch-outline.js';
@@ -995,6 +996,38 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         return ids;
       });
       return ids;
+    },
+    /** Insert a new exact feature before `targetId` in one Undo step (P19, no new document version). */
+    insertExactFeatureBefore(targetId:string,entry:{settings:ExactFeatureSettings;id?:string;display?:ExactFeatureDisplay},above:readonly {id:string;display:ExactFeatureDisplay}[]=[]):{id:string;downstream:string[]}{
+      const id=entry.id??newId();
+      let downstream:string[]=[];
+      commit('Insert exact feature before step',d=>{
+        if(Object.hasOwn(d.nodes,id))throw new Error(t('Object identity already exists'));
+        const target=d.nodes[targetId];
+        if(!target)throw new Error(t`Step not found: ${targetId}`);
+        upgradeModelFeatures(d,exactFeatureVersion(entry.settings));
+        const spliced=spliceStepBefore(d,targetId,inputId=>{
+          const src=d.nodes[inputId];
+          const names=new Set(Object.values(d.nodes).map(n=>n.name));
+          return {
+            kind:'exact-feature',featureVersion:1,id,source:inputId,...exactSettings(entry.settings),
+            name:uniqueObjectName(exactOperationName(entry.settings.operation,src?.name??target.name),names),
+            color:src?.color??target.color,transform:identityTransform(),
+          } as SolidNode;
+        });
+        d.nodes=spliced.document.nodes;
+        d.roots=spliced.document.roots;
+        downstream=spliced.downstream;
+        if(entry.display)attachExactDisplay(d,id,entry.display);
+        for(const other of above)attachExactDisplay(d,other.id,other.display);
+        // Drop stale displays on downstream exact features that were not recomputed (e.g. --anyway).
+        const refreshed=new Set(above.map(o=>o.id));
+        for(const downId of downstream){
+          const node=d.nodes[downId];
+          if(node?.kind==='exact-feature'&&!refreshed.has(downId))delete node.display;
+        }
+      });
+      return {id,downstream};
     },
     /** A plate of sheet metal in one Undo step (document version 61): a closed sketch extruded by the thickness,
      * as a sheet with its bend radius and K-factor. `sketch` is one of the model, or a new outline. */

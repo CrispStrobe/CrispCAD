@@ -33,6 +33,8 @@ export type TerminalOptions={executeEditorCommand:(command:CadCommand)=>void|Pro
  meshRepair?:MeshRepairHost;
  /** Serves `lay-flat`, `fit-bed` and `estimate` (the evaluated meshes). */
  print?:PrintHost;
+ /** View-only rollback in the editor (`rollback <step>` / `rollback end`, P19). */
+ rollback?:{enter(stepRef:string):string;leave():string};
  /** Serves `blends` (the exact worker's data, analysed in the geometry worker). */
  blends?:SurfaceBlendHost;
  /** Serves `explode auto` (body bounds) and `mechanism` (the geometry worker). */
@@ -346,6 +348,13 @@ export function createTerminalController(session:CadSession,options:TerminalOpti
    if(name==='script-number'){
     // With the exact kernel, features built on the body are computed again in the same Undo step.
     append('output',(await runScriptNumberCommand(session,options.exact,parseScriptNumberCommand(session,tail),{record:(line,commit)=>journal.withInvocation(line,commit)})).output);
+    return;
+   }
+   if(name==='rollback'){
+    if(!options.rollback)throw new Error(t('rollback needs the interactive editor.'));
+    const arg=tail.trim().replace(/^"(.*)"$/,'$1');
+    if(!arg)throw new Error(t('Usage: rollback <step name|id> | rollback end'));
+    append('output',arg.toLowerCase()==='end'?options.rollback.leave():options.rollback.enter(arg));
     return;
    }
    if(name==='constraint'){

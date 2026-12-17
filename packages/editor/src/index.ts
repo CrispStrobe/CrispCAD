@@ -16,7 +16,8 @@ import type {mountModelLibraryPanel, ModelLibraryOptions, ModelLibraryProject} f
 export type {ModelLibraryOptions} from './model-library-panel.js';
 import {fineNumberKeys} from './precision.js';
 import { runStepFeatureImport,EXACT_FEATURE_SETTING_KEYS,describeFaceName,editExactFeatureWithKernel,faceSketchBody,runParameterSweep,sweepVariant,applySweepValues,diffRevisions,isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDocument as validateExportDocument,FeatureEvaluationError,STALE_EXACT_CODE,staleExactFeatures,isEdgeReferences,isOldEdgeReference,recomputeExactFeatures,runEdgeGroupCommand,describeEdgeGroup,EDGE_GROUP_CHANGED_CODE,runStepImport,runIgesImport,runFreecadImport,MAX_STEP_IMPORT_BYTES,MAX_FREECAD_IMPORT_BYTES } from '@brickwright/cad-core';
-import { describeHole,drawingAssemblyAvailable,isAssemblyDrawingSource,constructionInputs, createCadSession, createDocument, identityTransform, newId, parseDocument, defaultPartPhysics,defaultGenerator,generatorFields,validateDocument,serializeDocument,designGraph,evaluateParameters,compileCode,attributedExport,exportPolicy,isCube,screwTipStyles,screwTipParameters,redesignScrew } from '@brickwright/cad-core';
+import { bodySteps, documentAtStep, rootOfStep, describeHole,drawingAssemblyAvailable,isAssemblyDrawingSource,constructionInputs, createCadSession, createDocument, identityTransform, newId, parseDocument, defaultPartPhysics,defaultGenerator,generatorFields,validateDocument,serializeDocument,designGraph,evaluateParameters,compileCode,attributedExport,exportPolicy,isCube,screwTipStyles,screwTipParameters,redesignScrew } from '@brickwright/cad-core';
+import type { BodyStep } from '@brickwright/cad-core';
 import type { MeshRepairHost, PrintHost, CadDocument, CadSession, DrawingInputs, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
 import {configuredDocument,createPlanetaryDocument,explodeOffsets,explodedExactDrawing} from '@brickwright/cad-core';
 import { assemblyCutJogs,meshFileFragment,lylImport,formatLylReport,LYL_LIMITS_DESKTOP,LYL_LIMITS_TABLET,formatExportMeshIssues } from '@brickwright/cad-geometry';
@@ -212,7 +213,37 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   // New to CAD: three short guided builds (P20).
   const firstStepsButton=el('button','empty-first-steps',t('First steps: three short guided builds'));firstStepsButton.type='button';firstStepsButton.onclick=()=>void run(()=>executeCommand('first-steps'));empty.append(firstStepsButton);
   const busy = el('div', 'busy', t('Building solid…')); busy.hidden = true; viewHost.append(busy);
+  const rollbackBar = el('div', 'rollback-bar'); rollbackBar.hidden = true; rollbackBar.setAttribute('role', 'status'); rollbackBar.setAttribute('aria-live', 'polite'); viewHost.append(rollbackBar);
   const errorPanel = el('div', 'error'); errorPanel.hidden = true; errorPanel.setAttribute('role', 'alert'); viewHost.append(errorPanel);
+  let rollback:{rootId:string;stepId:string}|undefined,rollbackGen=0,builtKey='';
+  function syncRollbackBar(){
+    const doc=session.state.document;
+    if(rollback&&(!doc.roots.includes(rollback.rootId)||!bodySteps(doc,rollback.rootId).some(s=>s.id===rollback!.stepId)))rollback=undefined;
+    if(!rollback){rollbackBar.hidden=true;rollbackBar.replaceChildren();return;}
+    const step=doc.nodes[rollback.stepId];
+    const label=el('span','',t`Rolled back to ${step?.name??rollback.stepId}`);
+    const end=button('Back to the end',()=>leaveRollback(),rollbackBar,'primary');
+    rollbackBar.replaceChildren(label,end);
+    rollbackBar.hidden=false;
+  }
+  function enterRollback(rootId:string,stepId:string){
+    const doc=session.state.document;
+    documentAtStep(doc,rootId,stepId); // validates rootId & stepId
+    rollback={rootId,stepId};rollbackGen++;
+    syncRollbackBar();
+    session.select([stepId]);
+    buildTree();
+    void buildLatest();
+  }
+  function leaveRollback(){
+    if(!rollback)return;
+    const rootId=rollback.rootId;
+    rollback=undefined;rollbackGen++;
+    syncRollbackBar();
+    if(session.state.document.roots.includes(rootId))session.select([rootId]);
+    buildTree();
+    void buildLatest();
+  }
   let toolParent: HTMLElement = toolbar;
   const menus:HTMLDetailsElement[]=[];
   function toolGroup(label: string, className = '') {
@@ -833,7 +864,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const openCodeWorkspace=()=>codePanel.openWorkspace(session.state.selection.length===1&&session.state.document.nodes[session.state.selection[0]]?.kind==='code'?session.state.selection[0]:undefined);
   const terminalToggle=button('Terminal',()=>terminal.toggle(),status,'panel-toggle');
   terminalToggle.title=t('CAD terminal (Ctrl/⌘+`)');terminalToggle.setAttribute('aria-keyshortcuts','Control+Backquote Meta+Backquote');
-  const terminal=mountTerminalPanel(shell,session,{executeEditorCommand:executeCommand,importLyl:()=>chooseLylImport(),ldraw:ldrawHost,pickLdrawFile:()=>pickLdraw(),openCodeWorkspace,storage:options.workspaceStorage,exact:exactEdits,manufacturing:manufacturingHost,materials:materialsHost,meshRepair:meshRepairHost,print:printHost,blends:blendsHost,assembly:assemblyHost,drawing:drawingHost,section:sectionHost,measure:measureHost,saveFile:async file=>{if(!options.onExport)throw new Error(t('This host has not provided file export'));await options.onExport({name:file.name,bytes:new TextEncoder().encode(file.text),mime:file.mime});},pickStepFile:()=>pickExactStep(),pickIgesFile:()=>pickExactIges(),pickFreecadFile:()=>pickFreecad(),afterStepImport:ids=>afterExactImport(ids),pickPoint:(done,plane)=>viewport.pickDraftPoint(done,plane),focusCanvas:()=>viewport.canvas.focus({preventScroll:true}),onVisibilityChange:visible=>terminalToggle.setAttribute('aria-pressed',String(visible))});
+  const terminal=mountTerminalPanel(shell,session,{executeEditorCommand:executeCommand,importLyl:()=>chooseLylImport(),ldraw:ldrawHost,pickLdrawFile:()=>pickLdraw(),openCodeWorkspace,storage:options.workspaceStorage,exact:exactEdits,manufacturing:manufacturingHost,materials:materialsHost,meshRepair:meshRepairHost,print:printHost,blends:blendsHost,assembly:assemblyHost,drawing:drawingHost,section:sectionHost,measure:measureHost,rollback:{enter:(stepRef)=>{const doc=session.state.document,node=doc.nodes[stepRef]??Object.values(doc.nodes).find(n=>n.name===stepRef);if(!node)throw new Error(t`Step not found: ${stepRef}`);const root=rootOfStep(doc,node.id);if(!root)throw new Error(t`Step not found on this body: ${stepRef}`);enterRollback(root,node.id);return t`Rolled back to ${node.name}.`;},leave:()=>{leaveRollback();return t('Back to the end.');}},saveFile:async file=>{if(!options.onExport)throw new Error(t('This host has not provided file export'));await options.onExport({name:file.name,bytes:new TextEncoder().encode(file.text),mime:file.mime});},pickStepFile:()=>pickExactStep(),pickIgesFile:()=>pickExactIges(),pickFreecadFile:()=>pickFreecad(),afterStepImport:ids=>afterExactImport(ids),pickPoint:(done,plane)=>viewport.pickDraftPoint(done,plane),focusCanvas:()=>viewport.canvas.focus({preventScroll:true}),onVisibilityChange:visible=>terminalToggle.setAttribute('aria-pressed',String(visible))});
   button('Code',()=>codePanel.open(session.state.selection.length===1&&session.state.document.nodes[session.state.selection[0]]?.kind==='code'?session.state.selection[0]:undefined),toolbar,'compact-icon').title=t('Code an object');
   const parametersButton=button('Parameters',()=>parametersPanel.open(),toolbar,'compact-icon');parametersButton.title=t('Model parameters and formulas');
   // The printer the model is built for, with its fits: model-wide like Parameters, so it sits beside it, not under Properties.
@@ -1228,6 +1259,47 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       // A generated preset is one editable part. Its implementation operands are
       // deliberately hidden; user-authored booleans retain browsable inputs.
       if(constructionInputs(n).length&&!n.generator&&!n.physics?.sourcePreset){
+        if(!child){
+          const steps=bodySteps(doc,id);
+          if(steps.length>1){
+            const stepsSection=section(`steps:${id}`,t`Steps · ${steps.length}`,item);
+            const activeRollback=rollback?.rootId===id?steps.findIndex(s=>s.id===rollback!.stepId):-1;
+            const renderStepList=(list:readonly BodyStep[],parentEl:HTMLElement,isBranch:boolean)=>{
+              const ol=el('ol',isBranch?'body-step-branch':'body-steps');
+              let afterBox:HTMLElement|undefined;
+              for(let i=0;i<list.length;i++){
+                const st=list[i];
+                const isAfter=!isBranch&&activeRollback>=0&&i>activeRollback;
+                if(isAfter&&!afterBox){
+                  afterBox=el('div','after-rollback');
+                  afterBox.dataset.afterRollback='true';
+                  afterBox.append(el('small','',t('After this point')));
+                  const backBtn=button('Back to the end',()=>leaveRollback(),afterBox);
+                  backBtn.classList.add('step-action');
+                  parentEl.append(afterBox);
+                }
+                const li=el('li','body-step-row');
+                li.dataset.stepId=st.id;
+                const stepBtn=button(`${st.step}. ${st.name}`,()=>{
+                  const node=session.state.document.nodes[st.id];
+                  if(node?.kind==='exact-feature'&&!cannotChange(st.id))run(()=>changeFeature(st.id));
+                  else{session.select([st.id]);viewport.canvas.focus({preventScroll:true});}
+                },li,'',false);
+                stepBtn.dataset.testid='body-step';
+                stepBtn.classList.toggle('selected',selected.includes(st.id));
+                if(isAfter)stepBtn.disabled=true;
+                if(!isBranch&&!isAfter&&i<list.length-1&&rollback?.stepId!==st.id){
+                  const goBack=button('Go back to here',()=>enterRollback(id,st.id),li,'step-action');
+                  goBack.title=t`Show ${n.name} right after ${st.name}`;
+                }
+                (isAfter?afterBox!:ol).append(li);
+                for(const branch of st.branches)renderStepList(branch,li,true);
+              }
+              parentEl.append(ol);
+            };
+            renderStepList(steps,stepsSection,false);
+          }
+        }
         const inputs=section(`inputs:${id}`,'Inputs',item);const children=el('div','children');inputs.append(children);constructionInputs(n).forEach(input=>append(input,children,true));
       }else if(n.kind==='code'){
         const definition=section(`code:${id}`,'Code & parameters',item);editButton('Edit code definition',()=>codePanel.open(id),definition);
@@ -1468,22 +1540,26 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   }
   const readyMessage=()=>toolSession.active?t('Drag the arrow or type a number. Enter applies, Escape leaves.'):!session.state.document.roots.length?t('Add a solid to begin'):session.state.selection.length===1&&!partSelection.active&&partSelection.enterable(session.state.selection[0])?t('Tap the body again to choose an edge or a face.'):t('Ready · mm · Z up');
   async function buildLatest() {
-    if (running || disposed || builtRevision === session.state.revision) return;
+    const targetKey=()=>`${session.state.revision}:${rollbackGen}`;
+    if (running || disposed || builtKey === targetKey()) return;
     running = true; busy.hidden = false; host.dataset.state = 'building';
-    while (!disposed && builtRevision !== session.state.revision) {
+    while (!disposed && builtKey !== targetKey()) {
       const { document: doc, revision } = session.state;
+      const gen = rollbackGen;
+      syncRollbackBar();
+      const viewDoc = rollback ? documentAtStep(doc, rollback.rootId, rollback.stepId).document : doc;
       try {
-        const result = await client.evaluate(doc);
+        const result = await client.evaluate(viewDoc);
         if (disposed) break;
-        if (revision !== session.state.revision) continue;
-        built = result; builtRevision = revision; geometryError = ''; errorPanel.hidden = true; delete errorPanel.dataset.ask; viewport.update(result); empty.hidden = !!doc.roots.length;
-        stats.textContent = doc.roots.length === 1 ? t`${doc.roots.length} body · ${result.triangles.toLocaleString()} triangles · ${result.volume.toLocaleString(undefined, { maximumFractionDigits: 1 })} mm³` : t`${doc.roots.length} bodies · ${result.triangles.toLocaleString()} triangles · ${result.volume.toLocaleString(undefined, { maximumFractionDigits: 1 })} mm³`;
+        if (revision !== session.state.revision || gen !== rollbackGen) continue;
+        built = result; builtRevision = revision; builtKey = `${revision}:${gen}`; geometryError = ''; errorPanel.hidden = true; delete errorPanel.dataset.ask; viewport.update(result); empty.hidden = !!viewDoc.roots.length;
+        stats.textContent = viewDoc.roots.length === 1 ? t`${viewDoc.roots.length} body · ${result.triangles.toLocaleString()} triangles · ${result.volume.toLocaleString(undefined, { maximumFractionDigits: 1 })} mm³` : t`${viewDoc.roots.length} bodies · ${result.triangles.toLocaleString()} triangles · ${result.volume.toLocaleString(undefined, { maximumFractionDigits: 1 })} mm³`;
         message.textContent = operationError || readyMessage();
         host.dataset.state = 'ready'; host.dataset.triangles = String(result.triangles);
         for (const w of waiters) w.resolve(result); waiters.clear();
       } catch (e) {
-        if (disposed) break; if (revision !== session.state.revision) continue;
-        builtRevision = revision; built = null; geometryError = e instanceof Error ? e.message : String(e); errorPanel.textContent = t`${geometryError} Showing the previous geometry. Fix the edit or Undo.`; delete errorPanel.dataset.ask; errorPanel.hidden = false; host.dataset.state = 'error'; report(e);
+        if (disposed) break; if (revision !== session.state.revision || gen !== rollbackGen) continue;
+        builtRevision = revision; builtKey = `${revision}:${gen}`; built = null; geometryError = e instanceof Error ? e.message : String(e); errorPanel.textContent = t`${geometryError} Showing the previous geometry. Fix the edit or Undo.`; delete errorPanel.dataset.ask; errorPanel.hidden = false; host.dataset.state = 'error'; report(e);
         if(e instanceof FeatureEvaluationError&&e.code===STALE_EXACT_CODE&&autoRecomputeRevision===revision){autoRecomputeRevision=undefined;run(()=>recomputeExact(true));}
         for (const w of waiters) w.reject(new Error(geometryError)); waiters.clear();
       }
