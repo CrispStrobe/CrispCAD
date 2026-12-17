@@ -22,7 +22,7 @@ Booleans and exact features (fillets, chamfers) that CrispCAD already has, and t
 | A hole in the section, open on one side | **Pocket**: extrusion from that side, cut | `pocketN_depth` |
 | A hole in the section, open on both sides | **Cut-out**: extrusion through, cut | |
 | Coaxial concave cylinders and cones, closed all the way round, open on one or both ends | **Hole**: circle extrusions from the mouth (plus parametric revolution cones for drill points and countersinks); equal holes share their parameters | `holeN_d`, `holeN_depth` (blind), counterbores `holeN_cb_d`, `holeN_cb_depth`, countersinks `holeN_cs_d`, `holeN_cs_angle`, drill points `holeN_tip_angle` |
-| A cylinder face tangent to two flat faces along a straight edge | **Fillet**: exact fillet on that edge of the rebuilt part; one feature per radius | `filletN_r` |
+| A cylinder, torus or rolling-ball blend face along a straight or curved edge (including 3-corner fillet patches, via kernel `removeFillets` in `@crispcad/exact-kernel` 0.1.18+) | **Fillet**: exact fillet on that edge of the rebuilt part; one feature per radius | `filletN_r` |
 | A flat face between two flat faces along a straight edge, equal distances | **Chamfer**: exact chamfer; one feature per size | `chamferN_d` |
 
 Holes that widen inward (undercuts) are recognised and named but keep their imported shape as the cutter. Bosses and
@@ -145,14 +145,11 @@ adjacency and concave edges (Joshi and Chang, "Graph-based heuristics for recogn
 solid model", Computer-Aided Design 20(2), 1988); decomposing 2.5D parts along an extrusion direction (Shah and Mäntylä,
 "Parametric and Feature-Based CAD/CAM", Wiley 1995); removing blends before recognising the features they hide
 (Venkataraman, Sohoni and Kulkarni, "A graph-based framework for feature recognition", ACM Symposium on Solid Modeling
-2001). The exact kernel (`@crispcad/exact-kernel` 0.1.17, MIT + Apache-2.0) is unchanged; no new dependencies.
+2001). The exact kernel is `@crispcad/exact-kernel` 0.1.18 (MIT + Apache-2.0, exposing `removeFillets` and `removeFaces`); no new dependencies.
 
 ## Known gaps
 
-- Corners where three roundings meet (a ball-shaped patch), roundings of curved edges (tori), fillets that run into
-  other fillets, and blends on edges that are not straight are not filled; such bodies come in part. The kernel's own
-  defeaturing (`removeFillets`, `removeFaces` in smlibwasm) would remove them; the kernel package does not expose it yet
-  (a kernel lab release).
+- Fillets that run into other fillets in ways `removeFillets` cannot unwind, or blends on non-circular curved edges that cannot be re-matched by stable edge reference, keep the body in part.
 - Holes that widen inward (undercuts) or countersinks whose virtual apex would extend past a shallow flat floor keep
   their imported shape as the cutter.
 - The base outline's sizes are the sketch's numbers, not parameters; pockets and bosses do not follow a changed base

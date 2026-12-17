@@ -187,6 +187,25 @@ describe('STEP to features',()=>{
   session.dispose();
  },300_000);
 
+ it('rebuilds 3-corner box fillets and curved-edge cylinder rim fillets via kernel removeFillets (0.1.18)',async()=>{
+  const k=exact.kernel;
+  const boxBytes=k.scope(()=>new TextEncoder().encode(k.exportStep(k.fillet(k.translate(k.box([40,30,20]),[20,15,10]),3,'all'))));
+  const b=await read('filleted-box.step',boxBytes);
+  expect(b.done.bodies[0]).toMatchObject({outcome:'rebuilt',leftover:0});
+  expect(b.done.bodies[0].difference!.mismatch).toBeLessThan(1e-6);
+  expect(summary(b.done.features)).toContain('fillet: R3 mm on 12 edges [fillet1_r]');
+  const before=volume(b.doc),p=b.doc.parametric!;
+  b.session.setParametric({...p,parameters:{...p.parameters,fillet1_r:{expression:'4 mm',unit:'mm'}}});
+  expect(volume(b.session.state.document)).toBeLessThan(before-50);
+  b.session.dispose();
+  const cylBytes=k.scope(()=>new TextEncoder().encode(k.exportStep(k.fillet(k.translate(k.cylinder(15,20),[0,0,10]),2,'all'))));
+  const c=await read('filleted-cyl.step',cylBytes);
+  expect(c.done.bodies[0]).toMatchObject({outcome:'rebuilt',leftover:0});
+  expect(c.done.bodies[0].difference!.mismatch).toBeLessThan(1e-6);
+  expect(summary(c.done.features)).toContain('fillet: R2 mm on 2 edges [fillet1_r]');
+  c.session.dispose();
+ },300_000);
+
  it('round trip: a part built in CrispCAD, exported as STEP and read back, gives the same features and values',async()=>{
   const source=createCadSession();
   const at=(x:number,y:number,z:number)=>({transform:{position:[x,y,z] as [number,number,number],rotation:[0,0,0] as [number,number,number],scale:[1,1,1] as [number,number,number]}});

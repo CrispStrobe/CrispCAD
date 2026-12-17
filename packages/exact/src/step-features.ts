@@ -834,6 +834,106 @@ function cornerRadii(l:Loop):number[]{
  return radii;
 }
 
+interface RemovedFilletEdge {
+ radius:number;
+ a:V;b:V;mid:V;
+ curve:Edge['curve'];
+ center?:V;edgeRadius?:number;
+}
+/** Uses the exact kernel's `removeFillets` (0.1.18+) to remove curved-edge fillets and 3-corner blend patches
+ * that straight-edge blend filling cannot handle, returning the defeatured solid and its newly exposed sharp edges. */
+function defeatureFillets(k:ExactKernel,solid:ExactSolid,tp:Topo):{sharp:ExactSolid;edges:RemovedFilletEdge[]}|undefined{
+ if(typeof k.removeFillets!=='function')return undefined;
+ const candidates:{point:V;radius:number;surface:string}[]=[];
+ for(const f of tp.topology.faces){
+  if(f.surface==='cylinder'&&f.radius)candidates.push({point:f.point as V,radius:f.radius,surface:f.surface});
+  else if(f.surface!=='plane'&&f.surface!=='cylinder'){
+   let minor=Infinity;const closedRadii:number[]=[];
+   for(const ei of tp.faceEdges[f.index]){
+    const e=tp.topology.edges[ei];
+    if(e.curve==='circle'&&e.radius!==undefined){
+     if(!e.closed&&e.radius<minor)minor=e.radius;
+     else if(e.closed)closedRadii.push(e.radius);
+    }
+   }
+   if(!Number.isFinite(minor)&&closedRadii.length>=2){
+    const diff=Math.max(...closedRadii)-Math.min(...closedRadii);
+    if(diff>tp.tol*10)minor=diff;
+   }
+   if(Number.isFinite(minor)&&minor>tp.tol*10)candidates.push({point:f.point as V,radius:minor,surface:f.surface});
+  }
+ }
+ if(!candidates.length)return undefined;
+ let sharp:ExactSolid;
+ try{sharp=k.removeFillets(solid,undefined,{partial:true});}
+ catch(error){if(isFatal(error))throw error;return undefined;}
+ if(!k.isValid(sharp)||compareSolids(k,sharp,solid).same)return undefined;
+ const stp=topo(k,sharp),tol=Math.max(tp.tol*20,1e-4);
+ // Keep only candidate fillet faces that were actually removed (not unchanged cylinder walls of the sharp solid).
+ const removedCandidates=candidates.filter(c=>!stp.topology.faces.some(sf=>sf.surface===c.surface&&sf.radius!==undefined&&Math.abs(sf.radius-c.radius)<=tol));
+ const pool=removedCandidates.length?removedCandidates:candidates;
+ const edgeMid=(e:Edge):V=>{
+  const a=e.points[0],b=e.points[e.points.length-1];
+  return e.points.length<=2||straight(e)?[(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2]:e.points[Math.floor(e.points.length/2)] as V;
+ };
+ const origEdges=tp.topology.edges.map(e=>({a:e.points[0] as V,b:e.points[e.points.length-1] as V,mid:edgeMid(e),curve:e.curve,center:e.center as V|undefined,radius:e.radius}));
+ const near3=(p:V,q:V)=>len(sub(p,q))<=tol;
+ const sameEdge=(e:Edge)=>{
+  const a=e.points[0] as V,b=e.points[e.points.length-1] as V,mid=edgeMid(e);
+  return origEdges.some(o=>{
+   if(e.curve==='circle'&&o.curve==='circle'&&e.center&&o.center&&e.radius!==undefined&&o.radius!==undefined&&e.closed){
+    return near3(e.center as V,o.center)&&Math.abs(e.radius-o.radius)<=tol;
+   }
+   return near3(mid,o.mid)&&((near3(a,o.a)&&near3(b,o.b))||(near3(a,o.b)&&near3(b,o.a)));
+  });
+ };
+ const edges:RemovedFilletEdge[]=[];
+ for(const e of stp.topology.edges){
+  if(!e.points.length||sameEdge(e))continue;
+  const a=e.points[0] as V,b=e.points[e.points.length-1] as V,mid=edgeMid(e);
+  let best=pool[0],bestDist=Infinity;
+  for(const c of pool){
+   const d=Math.min(len(sub(mid,c.point)),len(sub(a,c.point)),len(sub(b,c.point)));
+   if(d<bestDist){bestDist=d;best=c;}
+  }
+  edges.push({radius:best.radius,a,b,mid,curve:e.curve,...(e.center?{center:e.center as V}:{}),...(e.radius!==undefined?{edgeRadius:e.radius}:{})});
+ }
+ return edges.length?{sharp,edges}:undefined;
+}
+/** Re-applies fillets removed by `defeatureFillets` as parametric `exact-feature` nodes (supporting straight and circular edges). */
+function defeaturedFilletNodes(k:ExactKernel,build:Build,source:string,edges:readonly RemovedFilletEdge[],name:string,color:string,hooks:StepFeatureHooks,p:(s:string)=>string,tol:number,startIndex:number):{root:string;ids:string[];features:StepFeatureOutcome[]}{
+ const groups=new Map<string,RemovedFilletEdge[]>();
+ for(const e of edges){const key=e.radius.toFixed(4);groups.set(key,[...(groups.get(key)??[]),e]);}
+ let current=source,filletIndex=startIndex;
+ const ids:string[]=[],features:StepFeatureOutcome[]=[];
+ const near3=(a:readonly number[],b:readonly number[])=>len(sub(a,b))<=tol*20;
+ for(const group of groups.values()){
+  const r=group[0].radius,solid=hooks.lower(scratchDoc(build,current),current,true),named=k.topology(solid);
+  const references:ExactEdgeReference[]=[];
+  for(const target of group){
+   const found=named.edges.filter(e=>{
+    if(!e.points.length)return false;
+    if(target.curve==='circle'&&target.center&&target.edgeRadius!==undefined){
+     return e.curve==='circle'&&!!e.center&&e.radius!==undefined&&near3(e.center,target.center)&&Math.abs(e.radius-target.edgeRadius)<=tol*20;
+    }
+    const a=e.points[0],b=e.points[e.points.length-1],mid=e.points.length<=2||straight(e)?[(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2]:e.points[Math.floor(e.points.length/2)];
+    return near3(mid,target.mid)&&((near3(a,target.a)&&near3(b,target.b))||(near3(a,target.b)&&near3(b,target.a)));
+   });
+   if(!found.length)throw new Error(t`the edge of a ${'fillet'} was not found on the rebuilt part`);
+   for(const e of found){
+    const ref=edgeReferenceAt(named as Parameters<typeof edgeReferenceAt>[0],e.index);
+    if(!ref.reference)throw new Error(t`an edge of a ${'fillet'} has no stable name on the rebuilt part`);
+    if(!references.some(r0=>JSON.stringify(r0)===JSON.stringify(ref.reference)))references.push(ref.reference);
+   }
+  }
+  const param=addParameter(build,p(`fillet${++filletIndex}_r`),r),id=newId();
+  build.nodes[id]={id,name:t`Fillet R${fmt(r)}`,color,transform:identityTransform(),kind:'exact-feature',featureVersion:1,source:current,operation:'fillet',size:param,edges:{references}} as SolidNode;
+  current=id;ids.push(id);
+  features.push({body:name,kind:'fillet',label:t`R${fmt(r)} mm on ${references.length} edges`,parameters:[param],outcome:'rebuilt'});
+ }
+ return {root:current,ids,features};
+}
+
 function recogniseBody(k:ExactKernel,solid:ExactSolid,name:string,color:string,hooks:StepFeatureHooks,used:Set<string>,prefix:string):BodyResult{
  const tp=topo(k,solid),faceCount=tp.topology.faces.length;
  const features:StepFeatureOutcome[]=[];
@@ -871,7 +971,7 @@ function recogniseBody(k:ExactKernel,solid:ExactSolid,name:string,color:string,h
 
  // 2. Direction, secondary-direction bosses/pockets, blends and slabs on the filled solid.
  const ftp=holes.length?topo(k,filled):tp;
- let prism:Prism|undefined,prismReason=t('no flat faces to extrude from'),blends:Blend[]=[],sharp=filled,sideFeatures:SideFeature[]=[];
+ let prism:Prism|undefined,prismReason=t('no flat faces to extrude from'),blends:Blend[]=[],sharp=filled,sideFeatures:SideFeature[]=[],defeaturedEdges:RemovedFilletEdge[]=[];
  const ranked=directions(ftp).map(d=>{
   const roles=faceRoles(ftp,d,new Set());
   return {d,roles,others:roles.filter(r=>r==='other').length,blends:roles.filter(r=>r==='blend').length,levels:levelsOf(ftp,d,roles).length};
@@ -909,6 +1009,27 @@ function recogniseBody(k:ExactKernel,solid:ExactSolid,name:string,color:string,h
    prism={d:candidate.d,u,v,levels,slabs};blends=found;sharp=candidateSharp;sideFeatures=side.features;break;
   }catch(error){if(isFatal(error))throw error;prismReason=error instanceof Error?error.message:String(error);}
  }
+ // 2b. When straight-edge blend filling left 3-corner patches or curved-edge fillets (tori), try kernel removeFillets (0.1.18+).
+ if(!prism){
+  const df=defeatureFillets(k,filled,ftp);
+  if(df){
+   const dtp=topo(k,df.sharp);
+   const dRanked=directions(dtp).map(d=>{
+    const roles=faceRoles(dtp,d,new Set());
+    return {d,roles,others:roles.filter(r=>r==='other').length,blends:roles.filter(r=>r==='blend').length,levels:levelsOf(dtp,d,roles).length};
+   }).sort((a,b)=>a.others-b.others||a.blends-b.blends||a.levels-b.levels);
+   for(const candidate of dRanked.slice(0,4)){
+    if(candidate.others||candidate.blends)continue;
+    const levels=levelsOf(dtp,candidate.d,candidate.roles);
+    if(levels.length<2||levels.length-1>MAX_SLABS)continue;
+    const {u,v}=frameFor(dtp,candidate.d);
+    try{
+     const slabs=levels.slice(0,-1).map((h,i)=>section(k,df.sharp,candidate.d,u,v,(h+levels[i+1])/2,dtp.tol));
+     prism={d:candidate.d,u,v,levels,slabs};blends=[];sharp=df.sharp;sideFeatures=[];defeaturedEdges=df.edges;break;
+    }catch(error){if(isFatal(error))throw error;}
+   }
+  }
+ }
 
  // 3. The features of the prism.
  const build:Build={nodes:{},sketches:{},parameters:{},bindings:[],used};
@@ -925,14 +1046,21 @@ function recogniseBody(k:ExactKernel,solid:ExactSolid,name:string,color:string,h
  }
  // Without a prism the rest of the body (holes filled) is the imported shape; blends stay part of it.
  let blendIds:string[]=[],blendFeatures:StepFeatureOutcome[]=[];
- if(base&&blends.length){
+ if(base&&(blends.length||defeaturedEdges.length)){
   try{
-   const done=blendNodes(k,build,base,blends,name,color,hooks,p,tol);
-   base=done.root;blendIds=done.ids;blendFeatures=done.features;
+   if(blends.length){
+    const done=blendNodes(k,build,base,blends,name,color,hooks,p,tol);
+    base=done.root;blendIds=done.ids;blendFeatures=done.features;
+   }
+   if(defeaturedEdges.length){
+    const startIdx=blendFeatures.filter(f=>f.kind==='fillet').length;
+    const done=defeaturedFilletNodes(k,build,base,defeaturedEdges,name,color,hooks,p,tol,startIdx);
+    base=done.root;blendIds=[...blendIds,...done.ids];blendFeatures=[...blendFeatures,...done.features];
+   }
   }catch(error){
    if(isFatal(error))throw error;
    prismReason=t`its fillets and chamfers could not be placed on the rebuilt edges: ${error instanceof Error?error.message:String(error)}`;
-   base=undefined;baseFeatures=[];blendIds=[];
+   base=undefined;baseFeatures=[];blendIds=[];blendFeatures=[];
   }
  }
  // Apply secondary-direction bosses and pockets (in reverse of removal order) on top of the main prism.

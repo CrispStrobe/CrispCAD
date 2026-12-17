@@ -10,7 +10,7 @@ document versions: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 
 | Repo | Current state |
 |---|---|
-| crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at fbad21dea; released kernel `@crispcad/exact-kernel` **0.1.17**; catalog 2,402 CC0 models; ratchets green. |
+| crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at d716375c5; released kernel `@crispcad/exact-kernel` **0.1.18** (`removeFillets`, `removeFaces`); catalog 2,402 CC0 models; ratchets green. |
 | CrispCAD (`~/code/CrispCAD`, `main`) | Document version **77** (one constant: `packages/core/src/document-version.ts`). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
 | BrickWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **01f3c7cf** (#2837, merged 2026-12-17; includes doc versions 75–77, kernel 0.1.17, infinite-scroll Model Library). |
 
@@ -48,7 +48,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 | 1 | P1 BrickWright: pin current CrispCAD | recurring sync |
 | 2 | P12d freeform | slice 1 on `main`; slice 2 next ([FREEFORM.md](FREEFORM.md)) |
 | 3 | P37 printed joints | waiting for test prints |
-| 4 | P26b FreeCAD import, P36b STEP to features | kernel-lab leftovers |
+| 4 | P26b FreeCAD import | kernel-lab `.brep` healer leftovers |
 | 5 | P2 BrickWright `main` gates | other sessions own most of it |
 | 6 | P20b, P28b, P29b, P38b | need a person or a printer |
 | 7 | P41 small follow-ups | take along |
@@ -59,7 +59,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 ### In work and waiting
 
-**P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Branch `chore/cad-sdk-<sha>` for current CrispCAD `main` (versions 75–77, kernel 0.1.17), one PR, labels `ci:build` and `ci:browser`. **Done when** BrickWright `main` pins the new commit, the CAD jobs are green
+**P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Branch `chore/cad-sdk-<sha>` for current CrispCAD `main` (versions 75–77, kernel 0.1.18), one PR, labels `ci:build` and `ci:browser`. **Done when** BrickWright `main` pins the new commit, the CAD jobs are green
 and `docs/CAD-EDITOR-INTEGRATION.md` there has the dated note. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).
 
@@ -73,8 +73,6 @@ a detent. Details and the other open points: [PRINTING.md](PRINTING.md#joints-p3
 ### Follow-ups of finished tasks
 
 **P26b. FreeCAD import: kernel-lab leftovers (S, kernel lab).** CrispCAD-side items (`App::Link`, datum plane offsets & fixed side-face/datum reporting, per-face colour reporting) are done (HISTORY.md). Remaining kernel-lab items: five healed bodies that come in only as meshes, and one window frame refused by the `.brep` reader. **Done when** those kernel-lab `.brep` / STEP round-trip gaps are fixed or closed in kernel lab. Gaps: [FREECAD-IMPORT.md](FREECAD-IMPORT.md#known-gaps).
-
-**P36b. STEP to features: kernel-lab leftovers (S, kernel lab).** CrispCAD-side items (parametric drill points & countersinks as revolution cutters, bosses and pockets along a second direction) are done (HISTORY.md). Remaining kernel-lab item: blends on curved edges and corners where three meet (needs the kernel's `removeFillets` exposed in kernel lab) and corpus re-measurement after that release. **Done when** `removeFillets` is exposed in kernel lab, wired here with a test, and the corpus table is measured again. Gaps and table: [STEP-FEATURES.md](STEP-FEATURES.md#known-gaps).
 
 **P2. BrickWright `main` passes its browser gates.** Check whether run 49448611039's failure in
 `verify-code-board-example-profiles.mjs` is a regression from #2796 and fix it there. **Done when** `main` passes its browser
