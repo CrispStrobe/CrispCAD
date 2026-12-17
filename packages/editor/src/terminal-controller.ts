@@ -288,7 +288,7 @@ export function createTerminalController(session:CadSession,options:TerminalOpti
    }
    if(name==='sweep'){
     if(tail.trim()&&!/^\s*apply\b/i.test(tail))append('output',t('Building the cases…'));
-    append('output',(await runParameterSweepCommand(session,tail,options.measure,{record:(line,commit)=>journal.withInvocation(line,commit)})).output);
+    append('output',(await runParameterSweepCommand(session,tail,options.measure,{exact:options.exact,record:(line,commit)=>journal.withInvocation(line,commit)})).output);
     return;
    }
    if(name==='diff'){

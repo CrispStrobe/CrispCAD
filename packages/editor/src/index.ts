@@ -1203,7 +1203,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   // Parameter sweep: a tapped case is built in the worker and shown in the view without committing it.
   let sweepPreview=0;
   const sweepPanel=mountParameterSweepPanel(shell,viewHost,{document:()=>session.state.document,revision:()=>session.state.revision,
-    sweep:(doc,request,signal,progress)=>runParameterSweep(doc,request,measureHost,{signal,kernels:session.kernels,progress}),
+    sweep:(doc,request,signal,progress)=>runParameterSweep(doc,request,measureHost,{signal,kernels:session.kernels,exact:exactEdits,progress}),
     async preview(assignments){
       const id=++sweepPreview;
       if(!assignments.length){if(built&&builtRevision===session.state.revision)viewport.update(built);else{builtRevision=-1;void buildLatest();}return;}

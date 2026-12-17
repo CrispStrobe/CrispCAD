@@ -126,6 +126,14 @@ describe('over MCP and the CLI',()=>{
    const grown=await mcp.call('cad_update_code_object',{objectId:a.objectId,source:'return subtract(box(60, 30, 10), cylinder(1.6, 30, 48));',expectedRevision:byName.revision});
    expect(grown.requirements.broken).toBe(1);
    expect(grown.warnings).toContainEqual('Requirement broken: Plate: width (X) at most 50 mm: 60 mm, broken (mesh).');
+   // P34 follow-up: parameter sweep also checks hole requirements on the exact body.
+   const paramObj=await mcp.call('cad_update_code_object',{objectId:a.objectId,source:'param r: mm = 1.6;\nreturn subtract(box(40, 30, 10), cylinder(r, 30, 48));',expectedRevision:grown.revision});
+   const list2=await mcp.call('cad_run_commands',{commands:'faces Plate --kind cylinder',expectedRevision:paramObj.revision});
+   const face2=/^\s+\d+: (\S+) · cylinder/m.exec(JSON.stringify(list2).replace(/\\n/g,'\n'))?.[1];expect(face2).toBeTruthy();
+   const req2=await mcp.call('cad_run_commands',{commands:`require remove 3\nrequire hole Plate face ${face2} max 3.3`,expectedRevision:paramObj.revision});
+   const swept=await mcp.call('cad_parameter_sweep',{parameter:'Plate.r',values:[1.4,1.6,1.8]});
+   expect(swept.cases.map((c:{requirements:{broken:string[];unchecked:number}})=>[c.requirements.broken.length,c.requirements.unchecked])).toEqual([[1,0],[0,0],[1,0]]);
+   void req2;
   }finally{await mcp.dispose();await rm(folder,{recursive:true,force:true});}
  },120_000);
 });

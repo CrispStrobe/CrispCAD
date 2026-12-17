@@ -31,8 +31,9 @@ import {evaluateParameters} from './parameters.js';
 import type {ParameterUnit} from './parameters.js';
 import {compileCode} from './code.js';
 import {t} from './i18n.js';
-import {evaluateRequirements,requirementGaps} from './requirements.js';
-import type {RequirementResult} from './requirements.js';
+import {evaluateRequirements,measureRequirementHoles,requirementGaps} from './requirements.js';
+import type {HoleMeasures,RequirementResult} from './requirements.js';
+import type {ExactCommandHost} from './exact-commands.js';
 
 export const PARAMETER_SWEEP_VERSION=1;
 /** Model evaluations one sweep may run (values of the first parameter × values of the second). */
@@ -310,7 +311,7 @@ export function applySweepValues(session:CadSession,assignments:readonly SweepAs
  return options.record&&options.invocation?options.record(options.invocation,commit):commit();
 }
 
-function caseFrom(document:CadDocument,values:readonly number[],measured:DesignMeasurement,checks:DesignMeasureRequest):SweepCase{
+function caseFrom(document:CadDocument,values:readonly number[],measured:DesignMeasurement,checks:DesignMeasureRequest,holes?:HoleMeasures):SweepCase{
  const bodies:SweepBody[]=measured.bodies.map(body=>{
   const node=document.nodes[body.id],density=node?.physics?.densityKgM3;
   return {...body,...(density!==undefined&&Number.isFinite(density)?{massG:body.volumeMm3*density*1e-6}:{})};
@@ -326,15 +327,15 @@ function caseFrom(document:CadDocument,values:readonly number[],measured:DesignM
  return {values:[...values],ok:true,bodies,total,
   ...(checks.interference&&i?{interference:{pairs:i.interfering.length,overlapMm3:i.interfering.reduce((n,p)=>n+p.volumeMm3,0),closer:i.closerThanClearance.length}}:{}),
   ...(checks.printability&&measured.printability?{printability:{issues:[...measured.printability.issues]}}:{}),
-  ...(document.requirements?.length?{requirements:requirementsOf(document,measured)}:{})};
+  ...(document.requirements?.length?{requirements:requirementsOf(document,measured,holes)}:{})};
 }
-function requirementsOf(document:CadDocument,measured:DesignMeasurement):NonNullable<SweepCase['requirements']>{
- const holes=new Map((document.requirements??[]).filter(r=>r.kind==='hole').map(r=>[r.id,{error:t('a sweep measures meshes; check holes on the exact body with require check')}]));
+function requirementsOf(document:CadDocument,measured:DesignMeasurement,measuredHoles?:HoleMeasures):NonNullable<SweepCase['requirements']>{
+ const holes=measuredHoles??new Map((document.requirements??[]).filter(r=>r.kind==='hole').map(r=>[r.id,{error:t('a sweep measures meshes; check holes on the exact body with require check')}]));
  const results=evaluateRequirements(document,measured,holes);
  return {held:results.filter(r=>r.ok===true).length,broken:results.filter(r=>r.ok===false).map(r=>r.text),unchecked:results.filter(r=>r.ok===null).length,results};
 }
 /** Runs the sweep: one variant and one measurement per case. A case that does not build is reported, not thrown. */
-export async function runParameterSweep(document:CadDocument,request:ParameterSweepRequest,host:DesignMeasureHost,options:{signal?:AbortSignal;kernels?:readonly KernelIdentity[];progress?:(done:number,total:number)=>void}={}):Promise<ParameterSweepReport>{
+export async function runParameterSweep(document:CadDocument,request:ParameterSweepRequest,host:DesignMeasureHost,options:{signal?:AbortSignal;kernels?:readonly KernelIdentity[];exact?:ExactCommandHost;progress?:(done:number,total:number)=>void}={}):Promise<ParameterSweepReport>{
  const axes=request.axes,total=checkSweepSize(axes),checks=request.checks??{};
  const combos:number[][]=[];
  for(const a of axes[0].values){if(axes.length===2)for(const b of axes[1]!.values)combos.push([a,b]);else combos.push([a]);}
@@ -345,7 +346,9 @@ export async function runParameterSweep(document:CadDocument,request:ParameterSw
   try{
    const variant=sweepVariant(document,values.map((value,n)=>({parameter:axes[n]!.parameter,value})),{kernels:options.kernels});
    const gaps=variant.requirements?.length?requirementGaps(variant.requirements):[];
-   result=caseFrom(variant,values,await host.measure(variant,gaps.length?{...checks,gaps}:checks,options.signal),checks);
+   const measured=await host.measure(variant,gaps.length?{...checks,gaps}:checks,options.signal);
+   const holes=options.exact&&variant.requirements?.some(r=>r.kind==='hole')?await measureRequirementHoles(variant,options.exact,variant.requirements,options.signal):undefined;
+   result=caseFrom(variant,values,measured,checks,holes);
   }catch(error){
    if(options.signal?.aborted)throw error;
    result={values,ok:false,error:error instanceof Error?error.message:String(error),bodies:[],total:{volumeMm3:0,areaMm2:0,boundsMm:null,massG:null}};
@@ -402,7 +405,7 @@ export function parameterSweepCsv(report:ParameterSweepReport):string{
 }
 
 /** Runs a `sweep` command line: lists, sweeps (read-only) or applies. */
-export async function runParameterSweepCommand(session:CadSession,tail:string,host:DesignMeasureHost|undefined,options:{signal?:AbortSignal;record?:<T>(invocation:string,commit:()=>T)=>T}={}):Promise<{invocation:string;output:string;report?:ParameterSweepReport}>{
+export async function runParameterSweepCommand(session:CadSession,tail:string,host:DesignMeasureHost|undefined,options:{signal?:AbortSignal;exact?:ExactCommandHost;record?:<T>(invocation:string,commit:()=>T)=>T}={}):Promise<{invocation:string;output:string;report?:ParameterSweepReport}>{
  const parsed=parseParameterSweepCommand(session,tail);
  if(parsed.kind==='list')return {invocation:parsed.invocation,output:formatSweepParameters(sweepParameters(session.state.document))};
  if(parsed.kind==='apply'){
@@ -411,6 +414,6 @@ export async function runParameterSweepCommand(session:CadSession,tail:string,ho
   return {invocation:parsed.invocation,output:changed?t`Applied ${text} as one Undo step.`:t`${text}: already the current value; nothing changed.`};
  }
  if(!host)throw new Error(t('The parameter sweep is not available in this host.'));
- const report=await runParameterSweep(session.state.document,parsed.request,host,{signal:options.signal,kernels:session.kernels});
+ const report=await runParameterSweep(session.state.document,parsed.request,host,{signal:options.signal,kernels:session.kernels,exact:options.exact});
  return {invocation:parsed.invocation,output:formatParameterSweepReport(report),report};
 }

@@ -12,7 +12,7 @@ document versions: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at fbad21dea; released kernel `@crispcad/exact-kernel` **0.1.17**; catalog 2,402 CC0 models; ratchets green. |
 | CrispCAD (`~/code/CrispCAD`, `main`) | Document version **77** (one constant: `packages/core/src/document-version.ts`). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
-| BrickWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **0551414** (#2786, merged as dc956cffd6). `main` is red since 6b54697e45 (workflow files reformatted; another session fixes the tests). |
+| BrickWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **01f3c7cf** (#2837, merged 2026-12-17; includes doc versions 75–77, kernel 0.1.17, infinite-scroll Model Library). |
 
 ## Rules for every task
 
@@ -88,10 +88,8 @@ joint; a real weighed and timed print against the estimate; profile sharing betw
 turning on the bed. **Done when** each measurement is in the profile or HISTORY.md. List: [PRINTING.md](PRINTING.md).
 
 **P41. Small follow-ups (each S, take along).**
-- P16: test the large-model preview path (above 400,000 triangles) in the browser.
 - P21: a pick that asks for points or a sketch; variants given as scripts.
 - P27: run the LDraw corpus through `repair`; self-crossing inside one shell is only found, not fixed; two shells touching in a face stay two.
-- P34: the sweep does not check holes.
 - P14: BrickWright's plane picker offers faces through the SDK (with the next pin, P1).
 - P4b: a ring or fill for the gaps in wheels and gears (3739, 6573); the time for parts with a thousand rims (u9221) ([LDRAW.md](LDRAW.md#closing-parts)).
 - P23: kernel faults still in USD BRep 1.0.2 (elbow with a ball, refused by the P23a guard; non-square rounded corners up to

@@ -3,6 +3,7 @@
 // and after; nothing changes before Apply; the agent gets the outcome and the reason the user typed.
 import {test,expect} from '@playwright/test';
 import type {Locator,Page} from '@playwright/test';
+import {createCadSession,serializeDocument} from '@brickwright/cad-core';
 // @ts-expect-error plain JavaScript host
 import {createCodeHost} from '../../apps/mcp/host.mjs';
 
@@ -95,5 +96,33 @@ test('in German: the change, its numbers and the buttons',async({page},info)=>{
   await page.screenshot({path:info.outputPath('review-de.png')});
   await press(panel.getByRole('button',{name:'Verwerfen',exact:true}));
   expect(await edit).toMatch(/discarded it without a reason/);
+ }finally{await host.dispose();}
+});
+
+test('large model (above 400,000 triangles) builds the agent preview only on request',async({page},info)=>{
+ test.setTimeout(180_000);
+ const touch=!!info.project.use.hasTouch,press=async(target:Locator)=>touch?target.tap():target.click();
+ // 1 sphere (segments 160 => ~12,800 triangles) + 35 linked instances => >450,000 triangles, built quickly via instance reuse.
+ const seed=createCadSession();
+ const ball=seed.add({kind:'sphere',radius:10,segments:160},{name:'Ball',transform:{position:[0,0,10],rotation:[0,0,0],scale:[1,1,1]}});
+ seed.addInstances(ball,Array.from({length:35},(_,i)=>({position:[((i+1)%6)*25,Math.floor((i+1)/6)*25,10] as [number,number,number],rotation:[0,0,0] as [number,number,number]})));
+ const seeded=serializeDocument(seed.state.document);
+ const host=await createCodeHost();
+ try{
+  const {address}=await host.call('cad_live_session');
+  await page.addInitScript(doc=>{if(!sessionStorage.getItem('seeded-p16-large')){localStorage.setItem('brickwright-cad:standalone:v1',doc);sessionStorage.setItem('seeded-p16-large','1');}},seeded);
+  await page.goto('/');await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready',{timeout:90_000});
+  await connect(page,press,address);
+  const {revision}=await host.call('cad_get_model');
+  const change=host.call('cad_create_code_object',{source:'return box(10,10,10);',name:'Small peg',expectedRevision:revision});
+  const panel=page.getByRole('region',{name:'Change by the agent'});
+  await expect(panel).toBeVisible({timeout:60_000});
+  await expect(panel.getByRole('status')).toContainText('A large model: the preview is built only when you ask.');
+  const buildBtn=panel.getByRole('button',{name:'Build the preview',exact:true});
+  await expect(buildBtn).toBeVisible();
+  await press(buildBtn);
+  await expect(panel.getByRole('status')).toContainText('Built. Look at it',{timeout:90_000});
+  await press(panel.getByRole('button',{name:'Apply',exact:true}));
+  expect(await change).toMatchObject({live:{outcome:'applied',by:'user'}});
  }finally{await host.dispose();}
 });

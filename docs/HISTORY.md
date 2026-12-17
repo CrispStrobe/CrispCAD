@@ -11,6 +11,8 @@ Newest first.
 
 ## 2026-12-17
 
+- **P41 (P34 & P16 follow-ups) completed — parameter sweep checks hole requirements on the exact body; large-model (>400,000 triangles) agent preview browser test** (`packages/core/src/parameter-sweep.ts`, `packages/core/src/command-registry.ts`, `packages/editor/src/terminal-controller.ts`, `packages/editor/src/index.ts`, `apps/mcp/host.mjs`, `tests/requirements.test.ts`, `tests/browser/agent-review.spec.ts`):
+  Wired optional `exact` host into `runParameterSweep` and `runParameterSweepCommand` (passed from command registry, terminal controller, sweep panel, and MCP `cad_parameter_sweep`) so hole requirements are measured on the exact body during sweeps instead of staying unchecked (`tests/requirements.test.ts` 7/7, `tests/sweep-diff.test.ts` 9/9). Added the >400,000-triangle large-model on-demand preview browser test (`Build the preview` → `Built. Look at it` → `Apply`) in `tests/browser/agent-review.spec.ts` and verified on both `chromium` and `ipad` (2/2 in 24.3 s).
 - **P0 & P3 completed — full vitest + full browser pass on `6c889f35` and stale browser spec fixes** (`tests/browser/exact-kernel.spec.ts`, `tests/browser/model-library-adafruit.spec.ts`, `tests/browser/model-library-flag.spec.ts`, `tests/browser/model-library-ldraw.spec.ts`, `tests/browser/model-library-sign03.spec.ts`):
   Ran both full suites on commit `6c889f35`:
   - Full `vitest --maxWorkers=2`: **338/338 files passed** (3,184 passed, 6 expected fail, 1 skipped, 0 failed, 9m19s), including `tests/assembly-drawing.test.ts` (closing P3).

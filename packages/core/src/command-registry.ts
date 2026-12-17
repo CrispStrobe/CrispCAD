@@ -705,7 +705,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
   }
   if(spec.name==='sweep'){
    const before=session.state.revision;
-   const done=await runParameterSweepCommand(session,tail,options.measure,{signal:options.signal,...(options.journal?{record:<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit)}:{})});
+   const done=await runParameterSweepCommand(session,tail,options.measure,{signal:options.signal,exact:options.exact,...(options.journal?{record:<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit)}:{})});
    return {command:spec.name,invocation:done.invocation,output:done.output,edited:session.state.revision!==before};
   }
   if(spec.name==='diff'){
