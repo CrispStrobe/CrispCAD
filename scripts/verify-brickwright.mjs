@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, INSTRUCTIONS_VIEW_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, PRINTER_FITS_DOCUMENT_VERSION, JOINT_FITS_DOCUMENT_VERSION, BRICK_FIT_DOCUMENT_VERSION, EDGE_GROUP_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, HEM_DOCUMENT_VERSION, PARTIAL_FLANGE_DOCUMENT_VERSION, CORNER_RELIEF_DOCUMENT_VERSION, BEND_TABLE_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, INSTRUCTIONS_VIEW_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, PRINTER_FITS_DOCUMENT_VERSION, JOINT_FITS_DOCUMENT_VERSION, BRICK_FIT_DOCUMENT_VERSION, EDGE_GROUP_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, HEM_DOCUMENT_VERSION, PARTIAL_FLANGE_DOCUMENT_VERSION, CORNER_RELIEF_DOCUMENT_VERSION, BEND_TABLE_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, SURFACE_ADVANCED_DOCUMENT_VERSION, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -497,4 +497,18 @@ try {
  assert.deepEqual(v74.instructions, viewed.state.document.instructions);
  assert.deepEqual(v74.instructions.steps[1].view, { eye: [0, 1, 0.25], up: [0, 0, 1] });
  console.log('PASS: document version 74 (building instructions with a per-step viewing direction) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+ // Document version 75: sheet-to-sheet fillet (`sheet-fillet`) and trimming a sheet by a solid (`trim`) (P12b2).
+ const advSurf = createCadSession(undefined, { kernels }), advRunner = createCommandRunner(advSurf, { exact: host });
+ await advRunner.runAsync('surface between --line "0,0,0 20,0,0" --line "0,20,0 20,20,0" --name Floor');
+ await advRunner.runAsync('surface between --line "0,0,0 20,0,0" --line "0,0,20 20,0,20" --name Wall');
+ await advRunner.runAsync('surface fillet 3 Floor Wall');
+ await advRunner.runAsync('surface between --line "-10,-10,5 30,-10,5" --line "-10,30,5 30,30,5" --name Plate');
+ advSurf.add({ kind: 'box', size: [12, 12, 20] }, { name: 'Cutter', transform: { position: [10, 10, 5], rotation: [0, 0, 0], scale: [1, 1, 1] } });
+ await advRunner.runAsync('surface trim Plate --with Cutter --keep outside');
+ assert.equal(SURFACE_ADVANCED_DOCUMENT_VERSION, 75);
+ const v75 = await roundTrip(advSurf, 75);
+ assert.deepEqual(v75.nodes, parseDocument(advSurf.serialize()).nodes);
+ assert.ok(Object.values(v75.nodes).some(node => node.kind === 'exact-feature' && node.operation === 'sheet-fillet'));
+ assert.ok(Object.values(v75.nodes).some(node => node.kind === 'exact-feature' && node.operation === 'trim' && node.keep === 'outside'));
+ console.log('PASS: document version 75 (sheet-to-sheet fillet and trimming a sheet by a solid) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }

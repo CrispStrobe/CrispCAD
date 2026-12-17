@@ -30,7 +30,7 @@ export interface DeletionImpact {
 
 const featureKind=(node:SolidNode):DeletionKind|undefined=>{
  if(node.kind==='exact-feature')return ({fillet:'rounding',chamfer:'bevel',shell:'hollow',draft:'tilt',sheet:'sheet',flange:'flange',bend:'bend',cutout:'cutout',hem:'hem',
-  extrude:'extrusion',cut:'face-cut',thicken:'thickening',join:'join',split:'split'} as const satisfies Record<SolidNode&{kind:'exact-feature'} extends {operation:infer O}?O&string:never,DeletionKind>)[node.operation];
+  extrude:'extrusion',cut:'face-cut',thicken:'thickening',join:'join',split:'split','sheet-fillet':'rounding',trim:'split'} as const satisfies Record<SolidNode&{kind:'exact-feature'} extends {operation:infer O}?O&string:never,DeletionKind>)[node.operation];
  if(node.kind==='surface')return 'surface';
  if(node.kind==='hole'||node.role==='hole')return 'hole';
  if(node.kind==='mirror'||node.kind==='pattern'||node.kind==='split')return node.kind;

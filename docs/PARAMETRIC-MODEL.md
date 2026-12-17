@@ -407,6 +407,11 @@ interface ExactFeature {
   `INSTRUCTIONS_VIEW_DOCUMENT_VERSION`). A `BuildStep` may carry `view: { eye, up? }` (world millimetres, Z up), populated
   from LDraw `0 ROTSTEP <x> <y> <z> [REL|ABS|ADD]` / `0 ROTSTEP END` or `steps view <n> …`. Documents without per-step
   views keep their earlier version.
+- **Version 75 (2026-12-17) adds sheet-to-sheet fillet and trimming a sheet by a solid** (`packages/core/src/surfaces.ts`,
+  `SURFACE_ADVANCED_DOCUMENT_VERSION`). An `exact-feature` node may carry `operation: 'sheet-fillet'` (`source` and
+  `others: [sheetB]`, `size` radius in mm, `reference: true`, open sheet display) or `operation: 'trim'` (`source` sheet,
+  `others: [solid]`, `size: 0`, `keep: 'outside' | 'inside'`, `reference: true`, open sheet display). Documents without
+  these operations keep their earlier version.
 - `display` is a cache: the exact result tessellated at 0.01 mm / 10°, bounded like a `mesh`
   node (750 000 coordinates, 1 500 000 indices). `sourceKey` is `exactFeatureKey(doc, id)`, a
   signature of the settings, the source subtree's geometry (ignoring IDs, names, colours,

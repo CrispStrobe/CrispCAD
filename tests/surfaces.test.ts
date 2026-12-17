@@ -219,3 +219,63 @@ describe('what the guard checks where the mesh kernel has no twin (P23a)',()=>{
   expect(volumeOf(session.state.document,union)).toBeGreaterThan(7402);
  });
 });
+
+describe('surfaces second slice (P12b2, document version 75)',()=>{
+ it('fillets two meeting sheets and trims a sheet by a solid, gating on version 75',async()=>{
+  const {session,run}=make();
+  await run('surface between --line "0,0,0 20,0,0" --line "0,20,0 20,20,0" --name Floor');
+  await run('surface between --line "0,0,0 20,0,0" --line "0,0,20 20,0,20" --name Wall');
+  expect(await run('surface fillet 3 Floor Wall')).toMatch(/open sheet/);
+  const filleted=named(session,'Fillet of Floor');
+  expect(filleted.kind).toBe('exact-feature');
+  if(filleted.kind==='exact-feature'){
+   expect(filleted.operation).toBe('sheet-fillet');
+   expect(filleted.size).toBe(3);
+   expect(filleted.display?.sheet).toBe(true);
+  }
+  expect(session.state.document.version).toBe(75);
+  expect(()=>validateDocument({...structuredClone(session.state.document),version:74})).toThrow(/bad exact feature/);
+  // Edit radius afterwards
+  expect(await run(`surface edit ${filleted.id} --radius 5`)).toMatch(/Edited exact feature/);
+  const edited=session.state.document.nodes[filleted.id];
+  expect(edited.kind==='exact-feature'&&edited.size).toBe(5);
+  // Trim a sheet by a solid (outside and inside)
+  await run('surface between --line "-10,-10,5 30,-10,5" --line "-10,30,5 30,30,5" --name Plate');
+  session.add({kind:'box',size:[12,12,20]},{name:'Cutter',transform:{...identityTransform(),position:[10,10,5]}});
+  expect(await run('surface trim Plate --with Cutter --keep outside')).toMatch(/open sheet/);
+  const trimmed=named(session,'Plate trimmed');
+  expect(trimmed.kind).toBe('exact-feature');
+  if(trimmed.kind==='exact-feature'){
+   expect(trimmed.operation).toBe('trim');
+   expect(trimmed.keep).toBe('outside');
+   expect(trimmed.display?.sheet).toBe(true);
+  }
+  expect(await run(`surface edit ${trimmed.id} --keep inside`)).toMatch(/Edited exact feature/);
+  const trimmedIn=session.state.document.nodes[trimmed.id];
+  expect(trimmedIn.kind==='exact-feature'&&trimmedIn.keep).toBe('inside');
+ });
+
+ it('creates a surface between edges of two separate bodies',async()=>{
+  const {session,run}=make();
+  session.add({kind:'box',size:[10,10,10]},{name:'Left',transform:{...identityTransform(),position:[0,0,5]}});
+  session.add({kind:'box',size:[10,10,10]},{name:'Right',transform:{...identityTransform(),position:[30,0,5]}});
+  expect(await run('surface between Left edge 1 Right edge 1 --name Bridge')).toMatch(/open sheet/);
+  const bridge=named(session,'Bridge');
+  expect(bridge.kind).toBe('surface');
+  if(bridge.kind==='surface'){
+   expect(bridge.from).toBe('between');
+   expect(bridge.curves?.length).toBe(2);
+   expect(bridge.display?.sheet).toBe(true);
+  }
+ });
+
+ it('edits an along surface distance afterwards',async()=>{
+  const {session,run}=make();
+  await run('surface along --line "0,0,0 20,0,0" --direction 0,0,1 --distance 10 --name Strip');
+  const strip=named(session,'Strip');
+  expect(strip.kind==='surface'&&strip.distance).toBe(10);
+  expect(await run('surface edit Strip --distance 25')).toMatch(/Edited surface/);
+  const updated=named(session,'Strip');
+  expect(updated.kind==='surface'&&updated.distance).toBe(25);
+ });
+});

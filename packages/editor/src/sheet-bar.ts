@@ -17,23 +17,27 @@ export interface SheetBarOptions {
  /** Whether the bar may show now (no tool runs, the Select tool is on). */
  available():boolean;
  start(kind:SheetToolKind,choice:{sheets:string[];body?:string}):void;
+ editDistance?(id:string):void;
 }
 export function mountSheetBar(parent:HTMLElement,options:SheetBarOptions){
  const {session,view}=options;
  const bar=document.createElement('div');bar.className='selection-bar sheet-bar';bar.hidden=true;bar.setAttribute('role','toolbar');bar.setAttribute('aria-label',t('Sheets'));
  const text=document.createElement('p');text.setAttribute('aria-live','polite');
  const tools=document.createElement('div');tools.className='selection-bar-tools';bar.append(text,tools);parent.append(bar);
- const entries:readonly {kind:SheetToolKind;label:string;hint:string;icon:string}[]=[
+ const entries:readonly {kind:SheetToolKind|'distance';label:string;hint:string;icon:string}[]=[
+  {kind:'distance',label:t('Change distance'),hint:t('Pull the arrow or enter a new distance for this surface'),icon:'Surface'},
   {kind:'thicken',label:t('Thicken'),hint:t('Give the sheet a thickness: a solid that can be printed'),icon:'Thicken'},
   {kind:'join',label:t('Join'),hint:t('Sew sheets along their common edges; closed all round, they are a solid'),icon:'Join'},
+  {kind:'fillet',label:t('Fillet sheets'),hint:t('Round the corner between two sheets (sheet fillet)'),icon:'Round edges'},
   {kind:'close',label:t('Close'),hint:t('Cap the flat openings of the sheet and sew them on'),icon:'Join'},
   {kind:'cut',label:t('Cut with it'),hint:t('Cut a body with the sheet (split)'),icon:'Cut with sheet'},
+  {kind:'trim',label:t('Trim sheet'),hint:t('Trim the sheet where it meets a solid'),icon:'Cut with sheet'},
  ];
  let shown:ReturnType<typeof sheetChoice>;
  const buttons=entries.map(entry=>{
   const button=document.createElement('button'),icon=toolIcon(entry.icon),label=document.createElement('span');button.type='button';button.title=entry.hint;button.dataset.kind=entry.kind;
   label.textContent=entry.label;if(icon)button.append(icon);button.append(label);
-  button.onclick=()=>{if(!shown)return;const chosen=shown;bar.hidden=true;options.start(entry.kind,{sheets:chosen.sheets,...(chosen.bodies[0]?{body:chosen.bodies[0]}:{})});};
+  button.onclick=()=>{if(!shown)return;const chosen=shown;bar.hidden=true;if(entry.kind==='distance'){options.editDistance?.(chosen.sheets[0]);return;}options.start(entry.kind,{sheets:chosen.sheets,...(chosen.bodies[0]?{body:chosen.bodies[0]}:{})});};
   tools.append(button);return {entry,button};
  });
  bar.addEventListener('keydown',event=>{
@@ -54,11 +58,13 @@ export function mountSheetBar(parent:HTMLElement,options:SheetBarOptions){
   // A tool that runs has the view to itself (its panel marks the main grid before the session counts it as running).
   const doc=session.state.document;shown=options.available()&&!parent.closest('.main,[data-tool]')?.matches('[data-tool]')?sheetChoice(doc,session.state.selection):undefined;
   bar.hidden=!shown;if(!shown){place();return;}
-  const {sheets,bodies,open}=shown,one=sheets.length===1&&!bodies.length;
-  text.textContent=bodies.length?t('Cut the body with the sheet, or select the sheet alone.')
-   :sheets.length>1?t`${sheets.length} sheets: join them into one body.`
+  const {sheets,bodies,open}=shown,one=sheets.length===1&&!bodies.length,first=doc.nodes[sheets[0]];
+  const along=one&&first?.kind==='surface'&&first.from==='along';
+  text.textContent=bodies.length?t('Cut the body with the sheet, or trim the sheet by it.')
+   :sheets.length===2?t`2 sheets: join or fillet them.`
+   :sheets.length>2?t`${sheets.length} sheets: join them into one body.`
    :t`Open sheet, ${open} open edges: never printed or exported as a solid.`;
-  for(const {entry,button} of buttons)button.hidden=entry.kind==='thicken'?!one:entry.kind==='join'?!(sheets.length>1&&!bodies.length):entry.kind==='close'?!one:!(sheets.length===1&&bodies.length===1);
+  for(const {entry,button} of buttons)button.hidden=entry.kind==='distance'?!along:entry.kind==='thicken'?!one:entry.kind==='join'?!(sheets.length>1&&!bodies.length):entry.kind==='fillet'?!(sheets.length===2&&!bodies.length):entry.kind==='close'?!one:!(sheets.length===1&&bodies.length===1);
   place();
  }
  const unsubscribe=session.subscribe(()=>update()),stopFollowing=view.onDraw(()=>{if(bar.hidden)return;clearTimeout(settling);settling=setTimeout(place,140);});

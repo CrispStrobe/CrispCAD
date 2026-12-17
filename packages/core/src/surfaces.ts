@@ -29,11 +29,14 @@ import type {CadDocument,SolidNode,Vec3} from './document.js';
 
 /** The first document version with surfaces. */
 export const SURFACE_DOCUMENT_VERSION=63;
+/** Document version 75: sheet-to-sheet fillet (`sheet-fillet`) and trimming a sheet by a solid (`trim`). */
+export const SURFACE_ADVANCED_DOCUMENT_VERSION=75;
 export const SURFACE_KINDS=['grid','cloud','between','along','fill'] as const;
 export type SurfaceFrom=typeof SURFACE_KINDS[number];
-export const SURFACE_OPERATIONS=['thicken','join','split'] as const;
+export const SURFACE_OPERATIONS=['thicken','join','split','sheet-fillet','trim'] as const;
 export type SurfaceOperation=typeof SURFACE_OPERATIONS[number];
 export const isSurfaceOperation=(value:unknown):value is SurfaceOperation=>(SURFACE_OPERATIONS as readonly unknown[]).includes(value);
+export const needsAdvancedSurfaceVersion=(feature:object&{operation?:unknown}):boolean=>feature.operation==='sheet-fillet'||feature.operation==='trim';
 /** Bounds of what one surface holds. */
 export const MAX_GRID_SIDE=100,MAX_CLOUD_POINTS=20000,MAX_SURFACE_CURVES=64,MAX_CURVE_POINTS=4096,MAX_JOIN_PIECES=64;
 /** A cloud may lie this far from its fitted surface unless the surface says otherwise: 1 % of its size, at least 0.05 mm. */
@@ -75,11 +78,11 @@ export interface SurfaceFeatureSettings {
  both?:true;
  /** join: cap flat openings, then sew. */
  close?:true;
- /** split: the side of the sheet that stays: where its normals point (`above`) or the other. */
- keep?:'above'|'below';
+ /** split: `above` or `below`; trim: `outside` or `inside` the solid. */
+ keep?:'above'|'below'|'outside'|'inside';
 }
 export const SURFACE_SETTING_KEYS=['both','close','keep'] as const;
-export interface EvaluatedSurfaceFeature {readonly operation:SurfaceOperation;readonly size:number;readonly both?:true;readonly close?:true;readonly keep?:'above'|'below'}
+export interface EvaluatedSurfaceFeature {readonly operation:SurfaceOperation;readonly size:number;readonly both?:true;readonly close?:true;readonly keep?:'above'|'below'|'outside'|'inside'}
 
 const finite=(v:unknown,limit=1e6):v is number=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=limit;
 const point=(v:unknown):v is Vec3=>Array.isArray(v)&&v.length===3&&v.every(c=>finite(c));
@@ -196,7 +199,7 @@ export const needsSurfaceVersion=(feature:object&{operation?:unknown}):boolean=>
 /** The surface operation of an exact feature, checked, with its size resolved. */
 export function evaluateSurfaceFeature(node:{operation:string;size:FeatureScalar;others?:readonly string[]}&SurfaceFeatureSettings&Record<string,unknown>,doc:Pick<CadDocument,'parametric'>):EvaluatedSurfaceFeature{
  const operation=node.operation as SurfaceOperation;
- const takes:Record<SurfaceOperation,readonly string[]>={thicken:['both'],join:['close','others'],split:['keep','others']};
+ const takes:Record<SurfaceOperation,readonly string[]>={thicken:['both'],join:['close','others'],split:['keep','others'],'sheet-fillet':['others'],trim:['keep','others']};
  const foreign=['edges','openFaces','direction','corners','distance2','angle','measuredOn','faces','neutral','bendPosition','radius','kFactor','on','line','moves','at','height','loops','both','close','keep','others'].filter(key=>node[key]!==undefined&&!takes[operation].includes(key));
  if(foreign.length)throw new Error(t('This surface feature has settings that belong to another one.'));
  const size=featureValue(node.size,doc);
@@ -214,17 +217,30 @@ export function evaluateSurfaceFeature(node:{operation:string;size:FeatureScalar
   if(node.close!==undefined&&node.close!==true)throw new Error(t('Close the openings, or leave it out.'));
   return {operation,size,...(node.close?{close:true}:{})};
  }
+ if(operation==='sheet-fillet'){
+  if(others?.length!==1)throw new Error(t('Fillet between two sheets.'));
+  if(!(size>0&&size<=1000))throw new Error(t('The fillet radius between sheets lies between 0 and 1000 mm.'));
+  return {operation,size};
+ }
+ if(operation==='trim'){
+  if(others?.length!==1)throw new Error(t('Trim a sheet with one solid.'));
+  if(size!==0)throw new Error(t('Trimming a sheet has no size; give 0.'));
+  if(node.keep!==undefined&&node.keep!=='outside'&&node.keep!=='inside')throw new Error(t('Keep the part of the sheet outside the solid or inside it.'));
+  return {operation,size,keep:node.keep??'outside'};
+ }
  if(others?.length!==1)throw new Error(t('Cut a solid with one sheet.'));
  if(size!==0)throw new Error(t('A cut with a sheet has no size; give 0.'));
  if(node.keep!==undefined&&node.keep!=='above'&&node.keep!=='below')throw new Error(t('Keep the side above the sheet (where its normals point) or below it.'));
  return {operation,size,keep:node.keep??'above'};
 }
 
-/** Whether a node is a sheet: a surface, or a join that did not close. Undefined while a join has not been built. */
+/** Whether a node is a sheet: a surface, a sheet-fillet/trim, or a join that did not close. Undefined while a join has not been built. */
 export function isSheetNode(doc:CadDocument,id:string):boolean|undefined{
  const node=doc.nodes[id];
  if(node?.kind==='surface')return true;
- if(node?.kind!=='exact-feature'||node.operation!=='join')return false;
+ if(node?.kind!=='exact-feature')return false;
+ if(node.operation==='sheet-fillet'||node.operation==='trim')return true;
+ if(node.operation!=='join')return false;
  return node.display?node.display.sheet===true:undefined;
 }
 /** Top-level sheets: shown, never exported, printed or measured as solids. */

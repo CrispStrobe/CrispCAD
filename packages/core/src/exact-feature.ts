@@ -31,7 +31,7 @@ import {CORNER_RELIEF_DOCUMENT_VERSION,HEM_DOCUMENT_VERSION,PARTIAL_FLANGE_DOCUM
 import type {EvaluatedSheetMetal,SheetMetalSettings} from './sheet-metal.js';
 import {FACE_SKETCH_OPERATIONS,FACE_SKETCH_SETTING_KEYS,evaluateFaceSketchFeature,isFaceSketchOperation,needsFaceSketchVersion} from './face-sketch.js';
 import type {FaceSketchSettings} from './face-sketch.js';
-import {SURFACE_DOCUMENT_VERSION,SURFACE_OPERATIONS,SURFACE_SETTING_KEYS,checkSheetDisplay,surfaceKey,evaluateSurfaceFeature,isSurfaceOperation,needsSurfaceVersion} from './surfaces.js';
+import {SURFACE_ADVANCED_DOCUMENT_VERSION,SURFACE_DOCUMENT_VERSION,SURFACE_OPERATIONS,SURFACE_SETTING_KEYS,checkSheetDisplay,surfaceKey,evaluateSurfaceFeature,isSurfaceOperation,needsAdvancedSurfaceVersion,needsSurfaceVersion} from './surfaces.js';
 import type {EvaluatedSurfaceFeature,SheetDisplayFields,SurfaceFeatureSettings} from './surfaces.js';
 
 /** The first document version that may contain `exact-feature` nodes. */
@@ -167,9 +167,10 @@ export function checkExactFeatureShape(raw:Record<string,unknown>,version:number
  if(raw.others!==undefined&&(!Array.isArray(raw.others)||!raw.others.length||!raw.others.every(id=>hasNode(id)&&id!==raw.id&&id!==raw.source)||new Set(raw.others).size!==raw.others.length))return false;
  if(needsSurfaceVersion(raw)){
   if(version<SURFACE_DOCUMENT_VERSION||!isSurfaceOperation(raw.operation))return false;
-  // A join that stays open is a sheet: a reference body with an open display.
+  if(version<SURFACE_ADVANCED_DOCUMENT_VERSION&&needsAdvancedSurfaceVersion(raw))return false;
+  // A sheet-fillet, trim, or join that stays open is a sheet: a reference body with an open display.
   if(raw.display===undefined)return true;
-  const sheet=raw.operation==='join'&&record(raw.display)&&raw.display.sheet===true;
+  const sheet=(raw.operation==='join'&&record(raw.display)&&raw.display.sheet===true)||raw.operation==='sheet-fillet'||raw.operation==='trim';
   return checkSheetDisplay(raw.display,sheet)&&(!sheet||raw.reference===true);
  }
  if(raw.display===undefined)return true;

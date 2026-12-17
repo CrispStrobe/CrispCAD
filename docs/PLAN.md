@@ -11,7 +11,7 @@ document versions: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 | Repo | Current state |
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at fbad21dea; released kernel `@crispcad/exact-kernel` **0.1.17**; catalog 2,402 CC0 models; ratchets green. |
-| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **74** (one constant: `packages/core/src/document-version.ts`). Full browser suite not yet run on one commit (P0). |
+| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **75** (one constant: `packages/core/src/document-version.ts`). Full browser suite not yet run on one commit (P0). |
 | BrickWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **0551414** (#2786, merged as dc956cffd6). `main` is red since 6b54697e45 (workflow files reformatted; another session fixes the tests). |
 
 ## Rules for every task
@@ -20,7 +20,7 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 - Work in your own worktree under `~/code/local` (`git worktree add ~/code/local/<name> origin/main`, `npm ci`); remove it
   when pushed. Commit straight to `main` (`git fetch && git rebase origin/main && git push origin HEAD:main`), staging files
   by explicit path. **No AI attribution lines.** No bare `git stash`.
-- New saved data → next document version (74, …), gated; a `scripts/verify-brickwright.mjs` case per version; never rename
+- New saved data → next document version (75, …), gated; a `scripts/verify-brickwright.mjs` case per version; never rename
   persisted identifiers or spread extra fields into persisted nodes.
 - English and German for every string (`node scripts/check-i18n.mjs`; MCP tool descriptions too); 44 px touch targets; an
   `ipad` Playwright spec for anything used by hand.
@@ -98,10 +98,6 @@ fixed or refused by name with a fixture test. Gaps: [FREECAD-IMPORT.md](FREECAD-
 the T8 housing bracket would then come back whole); blends on curved edges and corners where three meet (needs the kernel's
 `removeFillets` exposed, kernel lab); pockets and bosses along a second direction. **Done when** each is rebuilt and checked like
 the rest, with a test, and the corpus table is measured again. Gaps and table: [STEP-FEATURES.md](STEP-FEATURES.md#known-gaps).
-
-**P12b2. Surfaces, second slice (M).** Pick points and curves in the view for *Surface* (command only now); change a surface's
-distance by its arrow afterwards; surfaces between edges of two bodies; fillet between sheets (kernel `fillet`); trim a sheet by a
-solid (`trim`). **Done when** each works from the GUI and the command with a unit test and an `ipad` spec.
 
 **P2. BrickWright `main` passes its browser gates.** Check whether run 49448611039's failure in
 `verify-code-board-example-profiles.mjs` is a regression from #2796 and fix it there. **Done when** `main` passes its browser

@@ -109,6 +109,20 @@ export function lowerSheet(k:ExactKernel,doc:CadDocument,id:string,lowering:Surf
   const joined=join(k,doc,node,evaluateExactFeature(node,doc).surface!,lowering);
   if(joined.kind==='solid')return fail(t`${node.name} is closed: it is a solid now, not a sheet. Use it as a body.`);
   sheet=placeSheet(k,joined.sheet,node);
+ }else if(node?.kind==='exact-feature'&&node.operation==='sheet-fillet'){
+  const feature=evaluateExactFeature(node,doc).surface!;
+  const a=lowerSheet(k,doc,node.source,lowering),b=lowerSheet(k,doc,node.others![0],lowering);
+  let blended:ExactSheet|undefined,firstError:unknown;
+  for(const sides of [[1,1],[1,-1],[-1,1],[-1,-1]] as const){
+   try{blended=k.sheet.fillet(a,b,feature.size,{trim:true,sides});break;}catch(error){firstError??=error;}
+  }
+  if(!blended)throw firstError;
+  checkSheet(k,node.name,blended);sheet=placeSheet(k,blended,node);
+ }else if(node?.kind==='exact-feature'&&node.operation==='trim'){
+  const feature=evaluateExactFeature(node,doc).surface!;
+  const s=lowerSheet(k,doc,node.source,lowering),solid=lowering.solid(node.others![0]);
+  const trimmed=k.sheet.trim(s,solid,feature.keep==='inside'?'inside':'outside');
+  checkSheet(k,node.name,trimmed);sheet=placeSheet(k,trimmed,node);
  }else return fail(t`${node?.name??id} is a solid, not a sheet. Thicken, join and cut take sheets; use Split for a flat cut of a solid.`);
  lowering.cache.set(id,sheet);return sheet;
 }
@@ -193,6 +207,7 @@ export function applySurfaceFeature(k:ExactKernel,doc:CadDocument,node:FeatureNo
   if(joined.kind==='sheet')fail(t`${node.name}: ${joined.open} edges are still open, so it is a sheet, not a solid. Join the missing pieces, or close flat openings (surface close). ${sheetMessage(node)}`);
   return (joined as {solid:ExactSolid}).solid;
  }
+ if(feature.operation==='sheet-fillet'||feature.operation==='trim')fail(sheetMessage(node));
  const solid=lowering.solid(node.source),sheet=lowerSheet(k,doc,node.others![0],lowering);
  let parts:[ExactSolid,ExactSolid];
  try{parts=k.sheet.split(solid,sheet);}
@@ -231,7 +246,12 @@ export function surfaceDisplay(k:ExactKernel,doc:CadDocument,id:string,lowering:
   const built=buildSurface(k,doc,node);
   return {display:{sourceKey:surfaceKey(doc,id),...sheetDisplay(k,built.sheet,node.name),...(built.fit?{fit:built.fit}:{})},area:k.sheet.area(built.sheet)};
  }
- if(node?.kind!=='exact-feature'||node.operation!=='join')return undefined;
+ if(node?.kind!=='exact-feature')return undefined;
+ if(node.operation==='sheet-fillet'||node.operation==='trim'){
+  const sheet=lowerSheet(k,doc,id,lowering);
+  return {display:{sourceKey:exactFeatureKey(doc,id),...sheetDisplay(k,sheet,node.name)},area:k.sheet.area(sheet)};
+ }
+ if(node.operation!=='join')return undefined;
  const joined=join(k,doc,node,evaluateExactFeature(node,doc).surface!,lowering);
  if(joined.kind==='solid')return undefined;
  return {display:{sourceKey:exactFeatureKey(doc,id),...sheetDisplay(k,joined.sheet,node.name)},area:k.sheet.area(joined.sheet)};

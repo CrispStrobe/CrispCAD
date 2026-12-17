@@ -120,6 +120,160 @@ export function surfaceTool(options:{doc:CadDocument;parts:BodyParts;choice?:Pic
 }
 function safeChain(parts:BodyParts,chosen:readonly number[]){try{return chainEdges(chosen.map(i=>parts.edges[i]));}catch{return chosen.map(i=>parts.edges[i]);}}
 
+/** Combine the world-space edges of two or more bodies so `surfaceTool` can span between edges of different bodies. */
+export function combineBodyParts(list:readonly BodyParts[]):BodyParts{
+ return {body:list[0]?.body??'',edges:list.flatMap(parts=>parts.edges),faces:[]};
+}
+
+/** Points sampled along a stored `SurfaceCurve`, in the node's own frame. */
+function curvePoints(curve:SurfaceCurve):Vec3[]{
+ const out:Vec3[]=[curve.start];
+ for(const seg of curve.segments){
+  if(seg.kind==='line')out.push(seg.to);
+  else if(seg.kind==='arc')out.push(seg.via,seg.to);
+  else out.push(...seg.through);
+ }
+ return out;
+}
+
+/** Change the distance of an existing `along` surface by its arrow (or typed value) afterwards. */
+export function editSurfaceTool(options:{doc:CadDocument;node:Extract<SolidNode,{kind:'surface'}>}):ToolModel{
+ const {doc,node}=options;
+ const parents=[node,...enclosingNodes(doc,node.id)],place=(p:readonly number[])=>parents.reduce((q,n)=>localToWorldPoint(q,n.transform),[p[0],p[1],p[2]] as Vec3);
+ const origin=place([0,0,0]),dirLocal=unit(node.direction??[0,0,1]),dir=unit(sub(place(dirLocal),origin));
+ const startCurve=(node.curves?.[0]?curvePoints(node.curves[0]):[[0,0,0],[10,0,0]] as Vec3[]).map(place);
+ const distance=(value:FeatureScalar)=>{try{return featureValue(value,doc);}catch{return 10;}};
+ return {title:t('Change distance'),hint:t('Pull the arrow or enter a new distance for this surface'),icon:'Surface',parts:wholeParts(node.id),accepts:'faces',
+  value:{label:t('Distance'),unit:'mm',min:.1,max:10_000,initial:node.distance??10},
+  chosen:()=>({edges:[],faces:[]}),state:()=>JSON.stringify(['edit-surface',node.id]),
+  summary:()=>node.name,
+  missing:()=>node.from!=='along'?t('Only an Along surface has a distance to change.'):undefined,
+  tap:()=>t('Pull the arrow or enter a new distance, then Apply.'),
+  picks:()=>[],
+  spots:()=>[{at:startCurve[Math.floor(startCurve.length/2)],direction:dir}],
+  preview:value=>{
+   const line=resample(startCurve,Math.min(96,Math.max(2,startCurve.length)));
+   return band(line,line.map(p=>add(p,dir,distance(value))));
+  },
+  async run(target,host,value,signal){
+   const definition:SurfaceDefinition={from:node.from,curves:node.curves,direction:node.direction,distance:value};
+   await runSurfaceCommand(target,host,{kind:'edit',id:node.id,definition,invocation:`surface edit ${quote(node.id)} --distance ${quote(String(value))}`},{signal});
+  },
+  failure:error=>({message:(error instanceof Error?error.message:String(error)).replace(/^[^:]*: /,''),smaller:false}),
+ };
+}
+
+export interface SurfacePointsState {mode:SurfaceMode;curves:[Vec3[],Vec3[]];active:0|1;distance:FeatureScalar;direction:string}
+/** Build a `SurfaceCurve` from picked 3D points (polyline for 2 points, spline through 3+ points). */
+function pointsCurve(points:readonly Vec3[],close=false):SurfaceCurve{
+ const pts=close&&gap(points[0],points[points.length-1])>1e-6?[...points,points[0]]:[...points];
+ if(pts.length<=2)return {start:pts[0],segments:[{kind:'line',to:pts[pts.length-1]}]};
+ return {start:pts[0],segments:pts.slice(1).map(to=>({kind:'line' as const,to}))};
+}
+/** Surface from points picked directly in the 3D view (workplane or body surfaces): between two curves, along a direction, or filling a closed loop. */
+export function surfacePointsTool(options:{doc:CadDocument;pickPoint:(done:(point:Vec3|null)=>void,plane?:'XY')=>()=>void;state?:SurfacePointsState;restart?(model:ToolModel):void}):ToolModel{
+ const {doc,pickPoint}=options;
+ const state:SurfacePointsState=options.state??{mode:'along',curves:[[],[]],active:0,distance:10,direction:'+Z'};
+ let changed=()=>{},cancelPick:(()=>void)|undefined,picking=false,disposed=false;
+ const fields=document.createElement('div');fields.className='tool-fields';
+ const segments=document.createElement('div');segments.className='tool-segments';segments.setAttribute('role','group');segments.setAttribute('aria-label',t('Surface'));
+ for(const [mode,label,hint] of [['between',t('Between'),t('The surface between two curves (ruled)')],['along',t('Along'),t('A curve pulled along a direction')],['fill',t('Fill'),t('A surface filling a closed loop of points')]] as const){
+  const button=document.createElement('button');button.type='button';button.textContent=label;button.title=hint;button.setAttribute('aria-pressed',String(state.mode===mode));
+  button.onclick=()=>{if(state.mode===mode||!options.restart)return;stopPicking();options.restart(surfacePointsTool({...options,state:{...state,mode,active:0}}));};
+  segments.append(button);
+ }
+ fields.append(segments);
+ if(state.mode==='between'){
+  const curveTabs=document.createElement('div');curveTabs.className='tool-segments';curveTabs.setAttribute('role','group');curveTabs.setAttribute('aria-label',t('Curve'));
+  for(const index of [0,1] as const){
+   const button=document.createElement('button');button.type='button';button.textContent=index===0?t('First curve'):t('Second curve');button.setAttribute('aria-pressed',String(state.active===index));
+   button.onclick=()=>{if(state.active===index||!options.restart)return;stopPicking();options.restart(surfacePointsTool({...options,state:{...state,active:index}}));};
+   curveTabs.append(button);
+  }
+  fields.append(curveTabs);
+ }
+ if(state.mode==='along')fields.append(choiceField(t('Direction'),DIRECTIONS.map(([key])=>[key,key] as const),state.direction,value=>{state.direction=value;changed();}).wrap);
+ const status=document.createElement('p');status.className='hint';status.setAttribute('aria-live','polite');fields.append(status);
+ function stopPicking(){picking=false;const c=cancelPick;cancelPick=undefined;c?.();}
+ function armPick(){
+  if(disposed)return;
+  stopPicking();picking=true;
+  cancelPick=pickPoint(point=>{
+   cancelPick=undefined;
+   if(!point||disposed){picking=false;updateStatus();return;}
+   const list=state.curves[state.active];
+   list.push([Number(point[0].toFixed(3)),Number(point[1].toFixed(3)),Number(point[2].toFixed(3))]);
+   updateStatus();changed();
+   if(picking&&!disposed)armPick();
+  });
+  updateStatus();
+ }
+ function updateStatus(){
+  const a=state.curves[0].length,b=state.curves[1].length;
+  status.textContent=state.mode==='between'
+   ?t`Curve 1: ${a} points · Curve 2: ${b} points${picking?` · ${t('Tap in the view to add a point')}`:''}`
+   :t`${a} points${picking?` · ${t('Tap in the view to add a point')}`:''}`;
+ }
+ const direction=()=>DIRECTIONS.find(([key])=>key===state.direction)![1];
+ const distance=(value:FeatureScalar)=>{try{return featureValue(value,doc);}catch{return 10;}};
+ const missing=()=>{
+  if(state.mode==='between'){
+   if(state.curves[0].length<2)return t('Pick at least two points for the first curve in the view.');
+   if(state.curves[1].length<2)return t('Switch to the second curve and pick at least two points.');
+   return undefined;
+  }
+  if(state.mode==='fill')return state.curves[0].length<3?t('Pick at least three points in the view for a closed loop.'):undefined;
+  return state.curves[0].length<2?t('Pick at least two points in the view to pull along.'):undefined;
+ };
+ function curves():SurfaceCurve[]{
+  if(state.mode==='between')return [pointsCurve(state.curves[0]),pointsCurve(state.curves[1])];
+  if(state.mode==='fill'){
+   const pts=state.curves[0],closed=gap(pts[0],pts[pts.length-1])>1e-6?[...pts,pts[0]]:pts;
+   return closed.slice(0,-1).map((p,i)=>({start:p,segments:[{kind:'line',to:closed[i+1]}]}));
+  }
+  return [pointsCurve(state.curves[0])];
+ }
+ const definition=(value:FeatureScalar):SurfaceDefinition=>({from:state.mode,curves:curves(),...(state.mode==='along'?{direction:direction(),distance:value}:{})});
+ return {title:t('Surface from points'),hint:t('Tap points in the 3D view to build a surface'),icon:'Surface',parts:wholeParts(''),accepts:'faces',
+  value:{label:t('Distance'),unit:'mm',min:.1,max:10_000,initial:state.distance,...(state.mode==='along'?{}:{hidden:true})},
+  fields,
+  buttons:[
+   {label:t('Pick points'),hint:t('Tap points in the 3D view'),run(){armPick();}},
+   {label:t('Undo point'),hint:t('Remove the last picked point'),run(){state.curves[state.active].pop();updateStatus();changed();}},
+   {label:t('Clear'),hint:t('Clear picked points on this curve'),run(){state.curves[state.active]=[];updateStatus();changed();}},
+  ],
+  connect(next){changed=next;armPick();},
+  dispose(){disposed=true;stopPicking();},
+  chosen:()=>({edges:[],faces:[]}),state:()=>JSON.stringify([state.mode,state.active,state.curves,state.direction]),
+  summary:()=>state.mode==='between'?t`Curve 1 (${state.curves[0].length}) & Curve 2 (${state.curves[1].length})`:t`${state.curves[0].length} points · ${state.mode==='fill'?t('filled'):t`along ${state.direction}`}`,
+  missing,
+  tap:()=>undefined,
+  picks:()=>[],
+  spots:()=>{if(state.mode!=='along'||missing())return [];const pts=state.curves[0];return [{at:pts[Math.floor(pts.length/2)],direction:direction()}];},
+  context:()=>{
+   const lines=state.curves.filter(c=>c.length>=2);
+   return lines.length?{positions:[],indices:[],lines}:undefined;
+  },
+  preview:value=>{
+   if(missing())return undefined;
+   if(state.mode==='between'){const a=resample(state.curves[0],24),b=resample(state.curves[1],24);return band(a,gap(a[0],b[0])+gap(a[23],b[23])>gap(a[0],b[23])+gap(a[23],b[0])?[...b].reverse():b);}
+   const pts=state.curves[0];
+   if(state.mode==='along'){const line=resample(pts,Math.min(96,Math.max(2,pts.length)));return band(line,line.map(p=>add(p,direction(),distance(value))));}
+   const closed=gap(pts[0],pts[pts.length-1])>1e-6?[...pts,pts[0]]:pts;
+   const middle=pts.reduce((m,p)=>add(m,p,1/pts.length),[0,0,0] as Vec3),positions=[...middle,...closed.flat()],indices:number[]=[];
+   for(let i=1;i<closed.length;i++)indices.push(0,i,i+1);
+   return {positions,indices,lines:[closed]};
+  },
+  async run(target,host,value,signal){
+   stopPicking();
+   const made=definition(value),{curves:given,...rest}=made;
+   const command:SurfaceCommand={kind:'make',from:state.mode,definition:rest,input:{curves:given!},invocation:`surface ${state.mode} --json ${quote(JSON.stringify(made))}`};
+   const done=await runSurfaceCommand(target,host,command,{signal});if(done.ids?.length)target.select([...done.ids]);
+  },
+  failure:error=>({message:(error instanceof Error?error.message:String(error)).replace(/^[^:]*: /,''),smaller:false}),
+ };
+}
+
 /** A sheet's display mesh in world millimetres, with a normal per vertex (from the triangles' winding). */
 export interface SheetMesh {readonly positions:readonly number[];readonly indices:readonly number[];readonly normals:readonly number[]}
 export function sheetMeshOf(doc:CadDocument,id:string):SheetMesh|undefined{
@@ -148,44 +302,49 @@ function middleOf(mesh:SheetMesh):{at:Vec3;normal:Vec3}{
  }
  return {at:best,normal};
 }
-export type SheetToolKind='thicken'|'join'|'close'|'cut';
+export type SheetToolKind='thicken'|'join'|'close'|'cut'|'fillet'|'trim';
 /** Tools on whole sheets: nothing inside them is chosen, the whole sheet is. */
 const wholeParts=(body:string):BodyParts=>({body,edges:[],faces:[]});
 /** Thicken (the arrow pulls the thickness; past 0 it goes to the other side), Join and Close (no value: the result shows
- * which edges stay open), and Cut with it (keep above, below or both). */
+ * which edges stay open), Cut with it (keep above, below or both), Fillet between two sheets, and Trim a sheet by a solid. */
 export function sheetTool(options:{doc:CadDocument;kind:SheetToolKind;sheets:readonly string[];body?:string;edit?:Extract<SolidNode,{kind:'exact-feature'}>;say?(text:string):void}):ToolModel{
  const {doc,kind,sheets,body,edit}=options,mesh=sheetMeshOf(doc,sheets[0]),names=sheets.map(id=>doc.nodes[id].name);
- let both=edit?.both??false,close=edit?.close??kind==='close',keep:'above'|'below'|'both'=edit?.keep??'above',changed=()=>{};
+ let both=edit?.both??false,close=edit?.close??kind==='close',keep:'above'|'below'|'both'|'outside'|'inside'=kind==='trim'?(edit?.keep==='inside'?'inside':'outside'):(edit?.keep==='below'?'below':'above'),changed=()=>{};
  const fields=document.createElement('div');fields.className='tool-fields';const told=document.createElement('p');told.className='hint';told.setAttribute('aria-live','polite');
  if(kind==='thicken')fields.append(choiceField(t('Sides'),[['one',t('One side: the arrow shows which')],['both',t('Both sides, half each')]],both?'both':'one',value=>{both=value==='both';changed();}).wrap);
  if(kind==='join')fields.append(choiceField(t('Flat openings'),[['open',t('Leave open')],['close',t('Close them')]],close?'close':'open',value=>{close=value==='close';changed();}).wrap);
  if(kind==='cut')fields.append(choiceField(t('Keep'),[['above',t('Above the sheet (its front)')],['below',t('Below the sheet')],...(edit?[]:[['both',t('Both sides, as two bodies')] as const])],keep,value=>{keep=value as typeof keep;changed();}).wrap);
+ if(kind==='trim')fields.append(choiceField(t('Keep'),[['outside',t('Outside the solid')],['inside',t('Inside the solid')]],keep,value=>{keep=value as typeof keep;changed();}).wrap);
  fields.append(told);
  const thickness=(value:FeatureScalar)=>{try{return featureValue(value,doc);}catch{return 1;}};
- const title=kind==='thicken'?t('Thicken'):kind==='join'?t('Join'):kind==='close'?t('Close'):t('Cut with it');
- const hint=kind==='thicken'?t('Give the sheet a thickness: a solid that can be printed'):kind==='join'?t('Sew sheets along their common edges; closed all round, they are a solid'):kind==='close'?t('Cap the flat openings of the sheet and sew them on'):t('Cut a body with the sheet (split)');
- const settings=(value:FeatureScalar):ExactFeatureSettings=>kind==='thicken'?{operation:'thicken',size:value,...(both?{both:true}:{})}:kind==='cut'?{operation:'split',size:0,keep:'above'}:{operation:'join',size:edit?.size??.01,...(close?{close:true}:{})};
+ const title=kind==='thicken'?t('Thicken'):kind==='join'?t('Join'):kind==='close'?t('Close'):kind==='fillet'?t('Fillet sheets'):kind==='trim'?t('Trim sheet'):t('Cut with it');
+ const hint=kind==='thicken'?t('Give the sheet a thickness: a solid that can be printed'):kind==='join'?t('Sew sheets along their common edges; closed all round, they are a solid'):kind==='close'?t('Cap the flat openings of the sheet and sew them on'):kind==='fillet'?t('Round the corner between two sheets (sheet fillet)'):kind==='trim'?t('Trim the sheet where it meets a solid'):t('Cut a body with the sheet (split)');
+ const settings=(value:FeatureScalar):ExactFeatureSettings=>kind==='thicken'?{operation:'thicken',size:value,...(both?{both:true}:{})}:kind==='cut'?{operation:'split',size:0,keep:'above'}:kind==='fillet'?{operation:'sheet-fillet',size:value}:kind==='trim'?{operation:'trim',size:0,keep:keep==='inside'?'inside':'outside'}:{operation:'join',size:edit?.size??.01,...(close?{close:true}:{})};
  const entries=(value:FeatureScalar)=>{
-  if(kind==='cut')return (keep==='both'?['above','below'] as const:[keep]).map(side=>({source:body!,others:[sheets[0]],settings:{...settings(value),keep:side}}));
+  if(kind==='cut')return (keep==='both'?(['above','below'] as const):([keep==='below'?'below':'above'] as const)).map(side=>({source:body!,others:[sheets[0]],settings:{...settings(value),keep:side}}));
+  if(kind==='trim')return [{source:sheets[0],others:[body!],settings:settings(value)}];
+  if(kind==='fillet')return [{source:sheets[0],others:[sheets[1]],settings:settings(value)}];
   return [{source:sheets[0],...(sheets.length>1?{others:sheets.slice(1)}:{}),settings:settings(value)}];
  };
  const invocation=(value:FeatureScalar)=>kind==='thicken'?`surface thicken ${quote(String(value))} ${quote(sheets[0])}${both?' --both':''}`:kind==='cut'?`surface cut ${quote(body!)} --with ${quote(sheets[0])} --keep ${keep}`
+  :kind==='fillet'?`surface fillet ${quote(String(value))} ${quote(sheets[0])} ${quote(sheets[1])}`
+  :kind==='trim'?`surface trim ${quote(sheets[0])} --with ${quote(body!)} --keep ${keep==='inside'?'inside':'outside'}`
   :kind==='close'?`surface close ${quote(sheets[0])}`:`surface join ${sheets.map(quote).join(' ')}${close?' --close':''}`;
  /** After a join: say what stays open. */
  const report=(target:CadSession,ids:readonly string[])=>{
   const now=target.state.document,open=ids.map(id=>now.nodes[id]).flatMap(node=>node?.kind==='exact-feature'&&node.display?.sheet?[node.display.openEdges?.length??0]:[]);
   told.textContent=kind==='join'||kind==='close'?open.length?t`${open[0]} edges are still open (red): it stays a sheet. Join the missing pieces, or close flat openings.`:t('Closed all round: a solid, ready to print.'):'';
  };
- return {title,hint,icon:kind==='thicken'?'Thicken':kind==='cut'?'Cut with sheet':'Join',parts:wholeParts(kind==='cut'?body!:sheets[0]),accepts:'faces',
-  value:kind==='thicken'?{label:t('Thickness'),unit:'mm',min:-1000,max:1000,initial:edit?.size??2}:{label:t('Thickness'),unit:'mm',min:0,max:1,initial:0,hidden:true},
+ return {title,hint,icon:kind==='thicken'?'Thicken':kind==='cut'||kind==='trim'?'Cut with sheet':kind==='fillet'?'Round edges':'Join',parts:wholeParts(kind==='cut'?body!:sheets[0]),accepts:'faces',
+  value:kind==='thicken'?{label:t('Thickness'),unit:'mm',min:-1000,max:1000,initial:edit?.size??2}:kind==='fillet'?{label:t('Radius'),unit:'mm',min:.1,max:1000,initial:edit?.size??2}:{label:t('Thickness'),unit:'mm',min:0,max:1,initial:0,hidden:true},
   fields,connect(next){changed=next;},
   chosen:()=>({edges:[],faces:[]}),state:()=>JSON.stringify([kind,sheets,body,both,close,keep]),
-  summary:()=>kind==='cut'?t`${doc.nodes[body!].name} with ${names[0]}`:names.length>1?t`${names.length} sheets: ${names.join(', ')}`:names[0],
-  missing:()=>kind==='join'&&sheets.length<2?t('Select two or more sheets to join.'):kind==='cut'&&!body?t('Select the body to cut as well.'):undefined,
+  summary:()=>kind==='cut'?t`${doc.nodes[body!].name} with ${names[0]}`:kind==='trim'?t`${names[0]} by ${doc.nodes[body!].name}`:names.length>1?t`${names.length} sheets: ${names.join(', ')}`:names[0],
+  missing:()=>kind==='join'&&sheets.length<2?t('Select two or more sheets to join.'):kind==='fillet'&&sheets.length!==2?t('Select two sheets to fillet.'):kind==='cut'&&!body?t('Select the body to cut as well.'):kind==='trim'&&!body?t('Select the solid to trim with as well.'):undefined,
   tap:()=>t('This tool works on whole sheets. Leave it (Escape) to choose others.'),
   picks:()=>[],
   spots:()=>{
-   if(kind!=='thicken'||!mesh)return [];
+   if((kind!=='thicken'&&kind!=='fillet')||!mesh)return [];
    const {at,normal}=middleOf(mesh);return [{at,direction:normal}];
   },
   preview:value=>{
@@ -196,7 +355,7 @@ export function sheetTool(options:{doc:CadDocument;kind:SheetToolKind;sheets:rea
   },
   async run(target,host,value,signal){
    if(edit){
-    const side=keep==='both'?'above':keep,given=settings(value);
+    const side=keep==='below'?'below':'above',given=settings(value);
     await editExactFeatureWithKernel(target,host,edit.id,kind==='cut'?{...given,keep:side}:given,{signal,invocation:`surface edit ${quote(edit.id)}`});report(target,[edit.id]);return;
    }
    const done=await runSurfaceCommand(target,host,{kind:'feature',entries:entries(value),invocation:invocation(value)},{signal});

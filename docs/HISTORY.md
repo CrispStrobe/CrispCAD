@@ -9,6 +9,24 @@ decisions are in [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md); document ve
 
 Newest first.
 
+## 2026-12-17
+
+- **P12b2 completed — surfaces second slice (document version 75)** (`packages/core/src/document-version.ts`,
+  `packages/core/src/document.ts`, `packages/core/src/surfaces.ts`, `packages/core/src/exact-feature.ts`,
+  `packages/core/src/session.ts`, `packages/core/src/deletion-impact.ts`, `packages/core/src/surface-commands.ts`,
+  `packages/core/src/locales/de-surfaces.ts`, `packages/exact/src/surfaces.ts`, `packages/editor/src/tool-session.ts`,
+  `packages/editor/src/surface-tools.ts`, `packages/editor/src/sheet-bar.ts`, `packages/editor/src/editor-menu.ts`,
+  `packages/editor/src/index.ts`, `scripts/verify-brickwright.mjs`, `docs/PARAMETRIC-MODEL.md`):
+  Added sheet-to-sheet fillet (`operation: 'sheet-fillet'`, `surface fillet <radius> ["sheetA" "sheetB"]`, automatic
+  normal-side selection, *Fillet sheets* on the sheet bar and Exact menu) and trimming a sheet by a solid (`operation: 'trim'`,
+  `surface trim ["sheet"] --with "solid" [--keep outside|inside]`, *Trim sheet* on the sheet bar and Exact menu), gated at
+  document version 75; added two-body `surface between "bodyA" edge <a> "bodyB" edge <b>` (command and GUI via
+  `combineBodyParts`); added `editSurfaceTool` (*Change distance* on the sheet bar and inspector) to change an `along`
+  surface's distance by its 3D arrow afterwards; added `surfacePointsTool` (*Surface from points* in the Exact menu) to pick
+  points and curves directly in the 3D view (`between`, `along`, `fill`). Verified with `tests/surfaces.test.ts` (16/16),
+  `node scripts/check-i18n.mjs` (6978 German messages), `scripts/verify-brickwright.mjs` (versions 41–75), `npm run build`,
+  and `tests/browser/surfaces.spec.ts` (P12b2) on `chromium` and `ipad` (2/2).
+
 ## 2026-12-16
 
 - **P12c2 completed — sheet metal leftovers** (`packages/exact/src/bend-order.ts`, `docs/PARAMETRIC-MODEL.md`):

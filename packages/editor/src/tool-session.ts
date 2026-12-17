@@ -64,6 +64,8 @@ export interface ToolModel {
  drop?(indexes:readonly number[]):void;
  /** After the exact result: what is wrong with it though it was built (sheet metal that overlaps in the flat), marked in red. */
  warning?():{readonly text:string;readonly mark?:ManufacturingMark}|undefined;
+ /** Called when the tool closes (cancelled, applied, or replaced). */
+ dispose?():void;
 }
 
 /** An exact host that remembers finished display meshes by the model they belong to. */
@@ -307,7 +309,7 @@ export function mountToolSession(options:ToolSessionOptions){
   /** `kept`: the model has the result now and shows it itself. */
   function close(kept:boolean){
    if(ended)return;ended=true;halt();running=undefined;
-   unsubscribe();handle.dispose();pick.end();view.showPreview(undefined);if(warning!==undefined)warn(undefined);panel.remove();delete options.main.dataset.tool;
+   model.dispose?.();unsubscribe();handle.dispose();pick.end();view.showPreview(undefined);if(warning!==undefined)warn(undefined);panel.remove();delete options.main.dataset.tool;
    if(!kept&&shown!==undefined)options.show(undefined);
    view.canvas.focus({preventScroll:true});options.ended?.();
   }

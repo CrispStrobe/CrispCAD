@@ -81,3 +81,62 @@ test('a block cut with a sheet, both sides kept',async({page},info)=>{
  const above=await m.volume('Block above the sheet'),below=await m.volume('Block below the sheet');
  expect(above+below).toBeCloseTo(32000,3);expect(above).toBeLessThan(16000);
 });
+
+async function menu(page:Page,m:ReturnType<typeof modelling>,label:string){
+ const summary=page.locator('summary[aria-label="Edit menu"]');
+ if(!await summary.evaluate(node=>(node.parentElement as HTMLDetailsElement).open))await m.press(summary);
+ await m.press(page.locator(`details[open] button[data-command][aria-label="${label}"]`).last());
+}
+
+test('P12b2: change distance afterwards, fillet two sheets, trim by solid, two-body between, and pick points in view',async({page},info)=>{
+ test.setTimeout(400_000);
+ await openModel(page,session=>{
+  session.add({kind:'box',size:[10,10,10]},{name:'Left',transform:{position:[-20,0,5],rotation:[0,0,0],scale:[1,1,1]}});
+  session.add({kind:'box',size:[10,10,10]},{name:'Right',transform:{position:[20,0,5],rotation:[0,0,0],scale:[1,1,1]}});
+  session.add({kind:'box',size:[12,12,20]},{name:'Cutter',transform:{position:[10,10,5],rotation:[0,0,0],scale:[1,1,1]}});
+ });
+ const m=modelling(page,info);
+ const tapView=async(x:number,y:number)=>{if(info.project.use.hasTouch)await page.touchscreen.tap(x,y);else await page.mouse.click(x,y);};
+ // 1. Pick points in the view for Surface (Surface from points)
+ await menu(page,m,'Surface from points');
+ const ptsPanel=panelOf(page,'Surface from points');await expect(ptsPanel).toBeVisible();
+ const box=(await m.canvas.boundingBox())!;
+ await tapView(box.x+box.width*0.38,box.y+box.height*0.58);
+ await tapView(box.x+box.width*0.62,box.y+box.height*0.58);
+ await exact(ptsPanel);
+ await apply(page,m,ptsPanel);
+ await expect(m.canvas).toHaveAttribute('data-sheets','1');
+ // 2. Change an along surface's distance afterwards from the sheet bar
+ const bar=sheetBar(page);await expect(bar).toBeVisible();
+ await m.press(bar.getByRole('button',{name:'Change distance',exact:true}));
+ const distPanel=panelOf(page,'Change distance');await exact(distPanel);
+ await m.canvas.focus();await page.keyboard.type('22');await page.keyboard.press('Enter');await exact(distPanel);
+ await apply(page,m,distPanel);
+ // 3. Surface between edges of two bodies (select Left and Right, run Exact › Surface)
+ await m.run('select Left Right',/2/);
+ await menu(page,m,'Surface');
+ const betweenPanel=panelOf(page,'Surface');await expect(betweenPanel).toBeVisible();
+ await expect(betweenPanel.getByRole('button',{name:'Between',exact:true})).toHaveAttribute('aria-pressed','true');
+ await m.press(betweenPanel.getByText('More'));
+ const checks=betweenPanel.locator('input[type="checkbox"]');
+ await checks.nth(0).check();
+ await checks.nth(12).check();
+ await exact(betweenPanel);
+ await apply(page,m,betweenPanel);
+ // 4. Fillet between two sheets
+ await m.run('surface between --line "0,0,0 20,0,0" --line "0,20,0 20,20,0" --name Floor',/open sheet/);
+ await m.run('surface between --line "0,0,0 20,0,0" --line "0,0,20 20,0,20" --name Wall',/open sheet/);
+ await m.run('select Floor Wall',/2/);
+ await expect(bar).toContainText('2 sheets: join or fillet them.');
+ await m.press(bar.getByRole('button',{name:'Fillet sheets',exact:true}));
+ const filletPanel=panelOf(page,'Fillet sheets');await exact(filletPanel);
+ await m.canvas.focus();await page.keyboard.type('3');await page.keyboard.press('Enter');await exact(filletPanel);
+ await apply(page,m,filletPanel);
+ // 5. Trim a sheet by a solid
+ await m.run('surface between --line "-10,-10,5 30,-10,5" --line "-10,30,5 30,30,5" --name Plate',/open sheet/);
+ await m.run('select Plate Cutter',/2/);
+ await m.press(bar.getByRole('button',{name:'Trim sheet',exact:true}));
+ const trimPanel=panelOf(page,'Trim sheet');await exact(trimPanel);
+ await trimPanel.getByRole('combobox',{name:'Keep'}).selectOption('outside');await exact(trimPanel);
+ await apply(page,m,trimPanel);
+});
