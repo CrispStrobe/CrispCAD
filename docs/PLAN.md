@@ -11,7 +11,7 @@ document versions: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 | Repo | Current state |
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at fbad21dea; released kernel `@crispcad/exact-kernel` **0.1.17**; catalog 2,402 CC0 models; ratchets green. |
-| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **77** (one constant: `packages/core/src/document-version.ts`). Full vitest green on `aa2e7553`; full browser suite pending unloaded run (P0). |
+| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **77** (one constant: `packages/core/src/document-version.ts`). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
 | BrickWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **0551414** (#2786, merged as dc956cffd6). `main` is red since 6b54697e45 (workflow files reformatted; another session fixes the tests). |
 
 ## Rules for every task
@@ -46,28 +46,20 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 | Order | Task | Note |
 |---|---|---|
 | 1 | P1 BrickWright: pin current CrispCAD | recurring sync |
-| 2 | P0 full browser pass on one commit (results so far in TEST-RUNS.md); then P18, P19 | |
-| 3 | P12d freeform | prototype on `main`; owner answers first ([FREEFORM.md](FREEFORM.md)) |
-| 4 | P37 printed joints | waiting for test prints |
-| 7 | P26b FreeCAD import, P36b STEP to features | follow-ups |
-| 8 | P12b2 surfaces | follow-up |
-| 9 | P2 BrickWright `main` gates | other sessions own most of it |
-| 10 | P20b, P28b, P29b, P38b | need a person or a printer |
-| 11 | P41 small follow-ups | take along |
-| later | P3, P4, P5, P6, P8, P9, P10, P30, P31, P32; P33 ideas | |
+| 2 | P12d freeform | slice 1 on `main`; slice 2 next ([FREEFORM.md](FREEFORM.md)) |
+| 3 | P37 printed joints | waiting for test prints |
+| 4 | P26b FreeCAD import, P36b STEP to features | kernel-lab leftovers |
+| 5 | P2 BrickWright `main` gates | other sessions own most of it |
+| 6 | P20b, P28b, P29b, P38b | need a person or a printer |
+| 7 | P41 small follow-ups | take along |
+| later | P4, P5, P6, P8, P9, P10, P30, P31, P32; P33 ideas | |
 | owner | P11 owner decisions and device work | |
 
 **Not scheduled** (not approved): CrispMesh integration, see [CRISPMESH-INTEGRATION.md](CRISPMESH-INTEGRATION.md).
 
 ### In work and waiting
 
-**P0. Full test pass on one commit.** Browser suite on f34bb34b: 4 of 6 shards complete; the non-P37 failures from that pass
-and the Mac smoke test step 8 are now fixed and verified on `chromium` and `ipad` ([TEST-RUNS.md](TEST-RUNS.md#full-browser-suite-on-f34bb34b-2026-12-15)).
-Next: run a full browser pass (or shards 3 and 4 detached on Colab) and full vitest on one commit. **Done when** both suites pass
-on one commit (or every failure is listed with its cause) and that commit is named in HISTORY.md.
-
-**P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Once BrickWright `main` is green again, branch `chore/cad-sdk-<sha>` for the current CrispCAD `main` (versions 60–73, kernel
-0.1.17), one PR, labels `ci:build` and `ci:browser`. **Done when** BrickWright `main` pins the new commit, the CAD jobs are green
+**P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Branch `chore/cad-sdk-<sha>` for current CrispCAD `main` (versions 75–77, kernel 0.1.17), one PR, labels `ci:build` and `ci:browser`. **Done when** BrickWright `main` pins the new commit, the CAD jobs are green
 and `docs/CAD-EDITOR-INTEGRATION.md` there has the dated note. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).
 
@@ -106,10 +98,6 @@ turning on the bed. **Done when** each measurement is in the profile or HISTORY.
   0.24 % off; an outline missing its axis by 0.00001 mm fails to revolve): look again at the next USD BRep release.
 
 ### Later
-
-**P3. Dimension sets: open items.** Rerun `tests/browser/drawing-dimension-sets.spec.ts --project=ipad` alone (last step changed,
-not rerun; if the new hole keeps the `hole` loop id, delete a corner point and use a vertex anchor) and `tests/assembly-drawing.test.ts`
-alone. **Done when** both pass. Optional: sets on assembly sheets, an edit-in-place command.
 
 **P4. `.lyl` import: optional.** Round roofs, other pyramids, text, each within 0.01 mm (box) and 2 % (volume) of layerling's 3MF
 export, with fixture tests; export only if layerling publishes the format. Clean-room rule: [LYL-IMPORT.md](LYL-IMPORT.md).

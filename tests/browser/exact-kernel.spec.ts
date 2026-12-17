@@ -54,7 +54,7 @@ test('loads the exact kernel only on first use; measure exact and STEP export ne
  await page.getByLabel('File menu',{exact:true}).click();await page.getByRole('button',{name:'Export…',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Export model',exact:true});
  await dialog.getByLabel('Export format',{exact:true}).selectOption('step');
- await expect(dialog).toContainText('exact B-rep kernel');
+ await expect(dialog).toContainText('loads the exact kernel');
  const pending=page.waitForEvent('download',{timeout:120_000});await dialog.getByRole('button',{name:'Export',exact:true}).click();
  const download=await pending;await expect(dialog).toBeHidden();
  expect(download.suggestedFilename()).toMatch(/\.step$/);

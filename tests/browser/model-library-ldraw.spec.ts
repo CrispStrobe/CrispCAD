@@ -9,7 +9,7 @@ async function open(page:any){await page.getByLabel('File menu',{exact:true}).cl
 test('authored LDraw tile preview and verified mesh insert offline with provenance and history',async({page,context})=>{
  await page.goto('/');await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');const before=await saved(page),dialog=await open(page);
  await dialog.getByLabel('Search models',{exact:true}).fill(asset.title);await dialog.getByRole('button',{name:`${asset.title} · CC-BY-4.0`,exact:true}).click();
- const image=dialog.locator('.model-library-preview img');await expect(image).toBeVisible();expect(await image.evaluate((img:HTMLImageElement)=>img.complete&&img.naturalWidth===220&&img.naturalHeight===180)).toBe(true);
+ const image=dialog.locator('.model-library-preview img');await expect(image).toBeVisible();await expect.poll(()=>image.evaluate((img:HTMLImageElement)=>img.complete&&img.naturalWidth===220&&img.naturalHeight===180)).toBe(true);
  expect(await image.evaluate((img:HTMLImageElement)=>{const c=document.createElement('canvas');c.width=220;c.height=180;const ctx=c.getContext('2d')!;ctx.drawImage(img,0,0);return Array.from(ctx.getImageData(0,0,220,180).data).filter((v,i)=>i%4===3&&v>0).length;})).toBeGreaterThan(100);
  const attribution=await dialog.getByRole('textbox',{name:'Licence & attribution',exact:true}).inputValue();expect(attribution).toContain('Tore Eriksson');expect(attribution).toContain('James Jessiman');
  await context.setOffline(true);let requests=0;page.on('request',()=>requests++);

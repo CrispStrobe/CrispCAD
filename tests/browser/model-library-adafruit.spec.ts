@@ -11,7 +11,7 @@ test('browse originals without a request, download verified bytes and reuse offl
  const dialog=page.getByRole('dialog',{name:'Model library',exact:true});
  await dialog.getByLabel('Search models').fill('Adafruit archive files');
  await dialog.locator('.model-library-card').filter({hasText:'Adafruit archive files'}).click();
- await expect(dialog).toContainText('units and orientation have not been verified');expect(requests).toBe(0);
+ await expect(dialog).toContainText('Original files, not verified or screened.');expect(requests).toBe(0);
  const root=adafruitArchive.folders.find(f=>f.name==='Adafruit archive files')!;
  await dialog.getByLabel('Original file').selectOption(String(root.files.findIndex(f=>f.path==='LICENSE')));
  await dialog.getByText('Original source files',{exact:true}).click();
