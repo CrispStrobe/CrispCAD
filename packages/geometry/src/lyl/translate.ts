@@ -110,7 +110,23 @@ const KINDS:Record<string,KindMap>={
   const sx=Math.max(...xs)-Math.min(...xs),sy=Math.max(...ys)-Math.min(...ys);
   return {...built,scale:[w/sx,dp/sy,1]};
  }},
- pyramid:{keys:['sides','topWidth','topDepth'],build:(d,w,h,dp,preset)=>Math.round(num(d,'sides',4))===4&&!num(d,'topWidth')&&!num(d,'topDepth')?preset(generator('pyramid',{width:w,depth:dp,height:h})):undefined},
+ pyramid:{keys:['sides','topWidth','topDepth'],build:(d,w,h,dp,preset)=>{
+  const sides=Math.round(num(d,'sides',4)),tw=Math.max(0,num(d,'topWidth',0)),td=Math.max(0,num(d,'topDepth',0));
+  if(sides<3||sides>32)return undefined;
+  if(sides===4&&tw===0&&td===0)return preset(generator('pyramid',{width:w,depth:dp,height:h}));
+  return {node:pyramidMesh(w,dp,h,sides,tw,td),mesh:true};
+ }},
+ roundRoof:{keys:[],build:(d,w,h,dp)=>({node:roundRoofMesh(w,dp,h,Math.max(12,Math.min(64,Math.round(num(d,'segments',SEGMENTS))))),mesh:true})},
+ text:{keys:['text','font','bevel'],build:(d,_w,h,dp,preset)=>{
+  const raw=typeof d.text==='string'?d.text.replace(/[\u0000-\u001f]/g,' ').trim():'';
+  if(!raw||[...raw].length>48)return undefined;
+  const f=String(d.font??'').toLowerCase();
+  const font:GeneratorRecipe['font']=/serif/.test(f)?'serif':/mono/.test(f)?'mono':/block/.test(f)&&/^[A-Z0-9 .-]{1,24}$/i.test(raw)?'block':'sans';
+  const textHeight=Math.min(40,Math.max(3,dp)),textDepth=Math.min(8,Math.max(0.5,h));
+  const base=defaultGenerator('text')!;
+  const built=preset(checkGenerator({...base,text:raw,font,values:{...base.values,textHeight,textDepth}}));
+  return built&&{...built,scale:[1,dp/textHeight,h/textDepth]};
+ }},
  wedge:{keys:[],build:(_d,w,h,dp,preset)=>preset(generator('wedge',{width:w,depth:dp,height:h}))},
  // Layerling rounds the upright edges only (topBottomFillet rounds top and bottom, listed if set);
  // CrispCAD's rounded-box rounds every edge, so the body is built as a prism mesh of that outline.
@@ -127,6 +143,55 @@ function roundedPrism(w:number,d:number,h:number,r:number,steps:number):Record<s
   const [ax,ay]=outline[i],[bx,by]=outline[(i+1)%n];
   positions.push(0,0,z1,ax,ay,z1,bx,by,z1, 0,0,z0,bx,by,z0,ax,ay,z0, ax,ay,z0,bx,by,z0,bx,by,z1, ax,ay,z0,bx,by,z1,ax,ay,z1);
  }
+ return {kind:'mesh',positions:positions.map(clean),indices:indicesFor(positions)};
+}
+/** A closed N-sided pyramid or frustum mesh (z up, centred) fitted to w × d × h. */
+function pyramidMesh(w:number,d:number,h:number,sides:number,topW:number,topD:number):Record<string,unknown>{
+ const ring=(rx:number,ry:number):[number,number][]=>{
+  if(sides===4)return [[-rx,-ry],[rx,-ry],[rx,ry],[-rx,ry]];
+  const raw=Array.from({length:sides},(_,i):[number,number]=>[Math.sin(2*Math.PI*i/sides),-Math.cos(2*Math.PI*i/sides)]);
+  const xs=raw.map(p=>p[0]),ys=raw.map(p=>p[1]),mx=(Math.min(...xs)+Math.max(...xs))/2,my=(Math.min(...ys)+Math.max(...ys))/2;
+  const sx=(Math.max(...xs)-Math.min(...xs))/2||1,sy=(Math.max(...ys)-Math.min(...ys))/2||1;
+  return raw.map(([x,y])=>[(x-mx)/sx*rx,(y-my)/sy*ry]);
+ };
+ const bot=ring(w/2,d/2),z0=-h/2,z1=h/2,positions:number[]=[];
+ const hasTop=topW>1e-9&&topD>1e-9;
+ // Bottom cap (outward normal -z: CW from +z).
+ for(let i=0;i<sides;i++){const [ax,ay]=bot[i],[bx,by]=bot[(i+1)%sides];positions.push(0,0,z0,bx,by,z0,ax,ay,z0);}
+ if(hasTop){
+  const top=ring(topW/2,topD/2);
+  for(let i=0;i<sides;i++){
+   const [ax,ay]=bot[i],[bx,by]=bot[(i+1)%sides],[cx,cy]=top[i],[dx,dy]=top[(i+1)%sides];
+   positions.push(ax,ay,z0,bx,by,z0,dx,dy,z1, ax,ay,z0,dx,dy,z1,cx,cy,z1);
+   positions.push(0,0,z1,cx,cy,z1,dx,dy,z1);
+  }
+ }else{
+  for(let i=0;i<sides;i++){const [ax,ay]=bot[i],[bx,by]=bot[(i+1)%sides];positions.push(ax,ay,z0,bx,by,z0,0,0,z1);}
+ }
+ return {kind:'mesh',positions:positions.map(clean),indices:indicesFor(positions)};
+}
+/** A closed half-cylinder round roof mesh (z up, centred, arch across X, extruded along Y). */
+function roundRoofMesh(w:number,d:number,h:number,steps:number):Record<string,unknown>{
+ const arc:[number,number][]=Array.from({length:steps+1},(_,i)=>{const a=Math.PI*i/steps;return [(w/2)*Math.cos(a),-h/2+h*Math.sin(a)];});
+ const y0=-d/2,y1=d/2,cz=0,positions:number[]=[];
+ // Closed cap polygon: arc[0..steps] plus the bottom chord arc[steps] -> arc[0], fanned from interior (0, cz).
+ const capLoop=(y:number,flip:boolean)=>{
+  for(let i=0;i<steps;i++){
+   const [ax,az]=arc[i],[bx,bz]=arc[i+1];
+   if(flip)positions.push(0,y,cz, bx,y,bz, ax,y,az);else positions.push(0,y,cz, ax,y,az, bx,y,bz);
+  }
+  const [lx,lz]=arc[steps],[fx,fz]=arc[0];
+  if(flip)positions.push(0,y,cz, fx,y,fz, lx,y,lz);else positions.push(0,y,cz, lx,y,lz, fx,y,fz);
+ };
+ capLoop(y0,false); // -y cap (outward normal -y)
+ capLoop(y1,true);  // +y cap (outward normal +y)
+ for(let i=0;i<steps;i++){
+  const [ax,az]=arc[i],[bx,bz]=arc[i+1];
+  positions.push(ax,y0,az, ax,y1,az, bx,y1,bz, ax,y0,az, bx,y1,bz, bx,y0,bz);
+ }
+ // Bottom face sharing exact arc[0]=(+w/2,-h/2) and arc[steps]=(-w/2,-h/2) edges (outward normal -z).
+ const [fx,fz]=arc[0],[lx,lz]=arc[steps];
+ positions.push(lx,y0,lz, fx,y1,fz, fx,y0,fz, lx,y0,lz, lx,y1,lz, fx,y1,fz);
  return {kind:'mesh',positions:positions.map(clean),indices:indicesFor(positions)};
 }
 /** Settings of a kind that are fine at the value given and otherwise listed as simplified. */

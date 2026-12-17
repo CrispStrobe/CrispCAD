@@ -88,13 +88,46 @@ describe('layerling import',()=>{
   expect(bracket.kind).toBe('mesh');
   const p=(bracket as any).positions as number[],ext=[0,1,2].map(k=>Math.max(...p.filter((_,i)=>i%3===k))-Math.min(...p.filter((_,i)=>i%3===k)));
   expect(close(ext,[12,6,4],1e-4)).toBe(true);expect(close(bracket.transform.position,[70,10,2])).toBe(true);
-  // The hidden cone is suppressed; the report counts and lists what did not carry over.
+  // The hidden cone is suppressed; Label text now imports as an editable text generator (P4).
   expect(fragment.assembly?.suppressed).toEqual([byName(fragment,'Hidden cone').id]);
-  expect(report).toMatchObject({project:'Workshop',formatVersion:3,editable:9,meshes:1,groups:1,bundles:1,suppressed:1});
-  expect(report.skipped).toEqual(expect.arrayContaining([{kind:'shape text',count:1,names:['Label']},{kind:'undo states',count:2,names:[]},{kind:'attachments',count:1,names:[]}]));
+  expect(byName(fragment,'Label').generator?.preset).toBe('text');
+  expect(report).toMatchObject({project:'Workshop',formatVersion:3,editable:10,meshes:1,groups:1,bundles:1,suppressed:1});
+  expect(report.skipped).toEqual(expect.arrayContaining([{kind:'undo states',count:2,names:[]},{kind:'attachments',count:1,names:[]}]));
   expect(report.simplified).toEqual([{kind:'lock',count:1,names:['Locked wedge']}]);
   const text=formatLylReport(report);
-  expect(text).toMatch(/^Imported Workshop \(layerling format 3\): 9 bodies/);expect(text).toContain('Not carried over:');expect(text).toContain('shape text (1): Label');
+  expect(text).toMatch(/^Imported Workshop \(layerling format 3\): 10 bodies/);expect(text).toContain('Not carried over:');
+ });
+
+ it('imports round roofs, N-sided and truncated pyramids, and text with exact box and volume (P4)',async()=>{
+  const {createGeometryKernel}=await import('@brickwright/cad-geometry');
+  const bytes=writeLyl({roots:[
+   {def:shape('roundRoof',{name:'Arch',width:20,height:10,depth:30,segments:32})},
+   {def:shape('pyramid',{name:'Frustum',sides:4,width:20,depth:16,height:12,topWidth:10,topDepth:8})},
+   {def:shape('pyramid',{name:'HexPyr',sides:6,width:20,depth:20,height:15})},
+   {def:shape('text',{name:'Sign',text:'HI',width:24,depth:10,height:4})},
+  ]});
+  const {fragment,report}=read(bytes);
+  expect(report.skipped).toEqual([]);
+  const engine=await createGeometryKernel();
+  const geom=await engine.evaluate(fragment);
+  const body=(name:string)=>geom.bodies.find(b=>fragment.nodes[b.id].name===name)!;
+  // Round roof: box 20 × 30 × 10, volume (π/4) * 20 * 10 * 30 ≈ 4712.4 mm³ (within 1% at 32 segments).
+  const arch=body('Arch');
+  expect(close(arch.bounds.max.map((v,i)=>v-arch.bounds.min[i]),[20,30,10],0.01)).toBe(true);
+  expect(Math.abs(arch.volume-Math.PI/4*20*10*30)/(Math.PI/4*20*10*30)).toBeLessThan(0.01);
+  // 4-sided truncated pyramid: box 20 × 16 × 12, exact volume h/6*(w*d + tw*td + (w+tw)*(d+td)) = 2240 mm³.
+  const frustum=body('Frustum');
+  expect(close(frustum.bounds.max.map((v,i)=>v-frustum.bounds.min[i]),[20,16,12],0.01)).toBe(true);
+  expect(Math.abs(frustum.volume-2240)/2240).toBeLessThan(0.001);
+  // 6-sided pyramid: box 20 × 20 × 15, positive solid volume.
+  const hex=body('HexPyr');
+  expect(close(hex.bounds.max.map((v,i)=>v-hex.bounds.min[i]),[20,20,15],0.01)).toBe(true);
+  expect(hex.volume).toBeGreaterThan(1000);
+  // Text: editable text generator with positive solid volume and z height 4 mm.
+  const sign=body('Sign');
+  expect(byName(fragment,'Sign').generator?.preset).toBe('text');
+  expect(sign.bounds.max[2]-sign.bounds.min[2]).toBeCloseTo(4,2);
+  expect(sign.volume).toBeGreaterThan(10);
  });
 
  it('keeps a group as its baked mesh when a part cannot be rebuilt, and reports unknown settings',()=>{
@@ -158,13 +191,13 @@ describe('layerling import',()=>{
   const session=createCadSession(),{fragment}=read(richFixture());
   const before=session.state.revision;
   session.insert(fragment,[0,0,0],{label:'Import layerling project',keepSuppressed:true});
-  expect(session.state.document.roots).toHaveLength(9);
+  expect(session.state.document.roots).toHaveLength(10);
   expect(session.state.document.assembly?.suppressed).toHaveLength(1);
   session.undo();
   expect(session.state.document.roots).toHaveLength(0);expect(session.state.revision).not.toBe(before);
   const bytes=richFixture(),runner=createCommandRunner(session,{readFile:async name=>({name,bytes}),lyl:file=>{const r=read(file.bytes);return {fragment:r.fragment,output:formatLylReport(r.report)};}});
   const done=await runner.runAsync('import lyl workshop.lyl');
-  expect(done.output).toMatch(/^Imported Workshop/);expect(session.state.document.roots).toHaveLength(9);
+  expect(done.output).toMatch(/^Imported Workshop/);expect(session.state.document.roots).toHaveLength(10);
   await expect(createCommandRunner(session).runAsync('import lyl a.lyl')).rejects.toThrow(/needs a host that can read files/);
  });
 });
@@ -179,16 +212,16 @@ describe('layerling import over MCP and the CLI',()=>{
     const base64=Buffer.from(richFixture()).toString('base64'),{revision}=await host.call('cad_get_model');
     await expect(host.call('cad_import_lyl',{name:'w.stl',base64,expectedRevision:revision})).rejects.toThrow(/accepts \.lyl and \.skf/);
     const preview=await host.call('cad_import_lyl',{name:'w.lyl',base64,expectedRevision:revision,preview:true});
-    expect(preview).toMatchObject({committed:false});expect(preview.objectIds).toHaveLength(9);
+    expect(preview).toMatchObject({committed:false});expect(preview.objectIds).toHaveLength(10);
     const done=await host.call('cad_import_lyl',{name:'w.lyl',base64,expectedRevision:revision});
-    expect(done.committed).toBe(true);expect(done.output).toContain('shape text (1): Label');
-    expect(done.report.editable).toBe(9);
+    expect(done.committed).toBe(true);
+    expect(done.report.editable).toBe(10);
     await expect(host.call('cad_import_lyl',{name:'w.lyl',base64:Buffer.from('nope').toString('base64'),expectedRevision:done.revision})).rejects.toThrow(/not a ZIP archive/);
    }finally{await host.close?.();}
    const file=join(folder,'workshop.lyl');await writeFile(file,richFixture());
    const cli=(...args:string[])=>promisify(execFile)(process.execPath,[resolve('apps/cli/crispcad.mjs'),...args],{maxBuffer:64*1024*1024});
    const result=JSON.parse((await cli('import',join(folder,'cli.bcad'),file)).stdout);
-   expect(result.committed).toBe(true);expect(result.objectIds).toHaveLength(9);
+   expect(result.committed).toBe(true);expect(result.objectIds).toHaveLength(10);
   }finally{await rm(folder,{recursive:true,force:true});}
  },600000);
 });

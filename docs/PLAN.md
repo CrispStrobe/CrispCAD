@@ -92,9 +92,6 @@ turning on the bed. **Done when** each measurement is in the profile or HISTORY.
 
 ### Later
 
-**P4. `.lyl` import: optional.** Round roofs, other pyramids, text, each within 0.01 mm (box) and 2 % (volume) of layerling's 3MF
-export, with fixture tests; export only if layerling publishes the format. Clean-room rule: [LYL-IMPORT.md](LYL-IMPORT.md).
-
 **P6. IGES: remaining coverage.** Real permissively licensed IGES corpus files; open sheets only if the owner wants them. (Conic arcs 104, parametric splines 112/114, repeated 408 linked instances, and the IGES activity chip are done — HISTORY.md.) [IGES-IMPORT.md](IGES-IMPORT.md).
 
 **P8. Remaining audit gaps (GUI vs MCP/CLI).** A review tool, joint ranges: scope each in CONVERGENCE's audit section, then close

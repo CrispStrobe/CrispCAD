@@ -43,6 +43,9 @@ state (`sceneStateId`, else the history's current entry) is translated:
 | `tube` | `tube` generator (wall = `bevel`) | yes |
 | `polygon` (3–32 sides; roof) | `polygon` generator, scaled to the box | yes |
 | `pyramid` (4 sides, pointed) | `pyramid` generator | yes |
+| `pyramid` (3–32 sides or flat top `topWidth`/`topDepth`) | closed pyramid/frustum mesh | mesh |
+| `roundRoof` | closed half-cylinder round roof mesh | mesh |
+| `text` | `text` generator (`textHeight`, `textDepth`, scaled to box) | yes |
 | `wedge`, `slot` (capsule) | `wedge`, `capsule` generators | yes |
 | `roundedBox` | prism mesh of the rounded outline (layerling rounds the upright edges only; CrispCAD's rounded-box generator rounds all) | mesh |
 | group (`groupOperation: group`) | boolean union of its rebuilt parts, holes as hole roles (`useHoleRoles`) | yes |
@@ -68,12 +71,10 @@ bottom at 0); the display-edge asset (`SKFEDG1`) is not needed.
 Nothing is dropped silently. The import's output (`output` over MCP and the CLI, the terminal,
 the editor's status line) lists by kind, with counts and the first object names:
 
-- **Not carried over**: shape kinds without a counterpart (text, threads, gears, Gridfinity, round
-  roofs (layerling's ends differ from CrispCAD's straight round roof),
+- **Not carried over**: shape kinds without a counterpart (threads, gears, Gridfinity,
   sketch extrusions and the other generated parts), STEP/SVG/DXF sources without a baked mesh,
-  pyramids with other than 4 sides or a flat top, undo states, sketch records, exact B-rep
-  records, attachments, offset workplanes, and editor state (tape measurements, saved views,
-  framing square, notes).
+  undo states, sketch records, exact B-rep records, attachments, offset workplanes, and editor state
+  (tape measurements, saved views, framing square, notes).
 - **Carried over, but without**: object locks, the hidden state of group members, rounded or
   bevelled edges of boxes, cylinders and capsules, and every other setting the reader does not
   read whose value is not neutral (`setting <name>`, e.g. taper or twist), with the objects.
