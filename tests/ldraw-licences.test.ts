@@ -25,9 +25,9 @@ const recordsOf=(doc:CadDocument,root:number)=>(doc.nodes[doc.roots[root]].prove
 
 describe('LDraw licence lines',()=>{
  it('keeps official CC BY files reviewed and records what other files state',async()=>{
-  const official=(await part('9201')).fragment;expect(official.version).toBe(5);expect(recordsOf(official,0)[0].licence).toMatchObject({spdx:'CC-BY-4.0',review:'accepted'});
+  const official=(await part('9201')).fragment;expect(official.version).toBe(66);expect(recordsOf(official,0)[0].licence).toMatchObject({spdx:'CC-BY-4.0',review:'accepted'});
   for(const [name,spdx] of [['9206','CC-BY-2.0'],['9207','CC-BY-SA-4.0'],['9208','CC0-1.0']]){
-   const {fragment,report}=await part(name);validateDocument(fragment);expect(fragment.version).toBe(56);
+   const {fragment,report}=await part(name);validateDocument(fragment);expect(fragment.version).toBe(66);
    expect(recordsOf(fragment,0)).toMatchObject([{title:`Test ${name} (${name}.dat)`,author:'Maker Two [two]',licence:{spdx,review:'declared'},original:{sha256:createHash('sha256').update(files()[`parts/${name}.dat` as never] as string).digest('hex')}}]);
    expect(formatLdrawReport(report)).toContain(`not verified: Test ${name} (${name}.dat): ${spdx}`);
   }

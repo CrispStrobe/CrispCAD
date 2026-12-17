@@ -25,7 +25,7 @@ const BLOCK=(40*20*24+12*12*4)*0.4**3;
 describe('LDraw import',()=>{
  it('builds a library part as a closed solid in millimetres, Z up, with its credits',async()=>{
   const {fragment,report,creditsText}=await part('9001');
-  validateDocument(fragment);expect(fragment.version).toBe(5);
+  validateDocument(fragment);expect(fragment.version).toBe(66);
   const [body]=kernel.evaluate(fragment).bodies;
   expect(body.name).toBe('Test Block 1 x 2 (9001)');expect(body.color).toBe('#969696');
   expect(body.volume).toBeCloseTo(BLOCK,3);
@@ -96,7 +96,7 @@ describe('LDraw import',()=>{
  });
  it('keeps a part that does not close as a reference surface and says so',async()=>{
   const {fragment,report}=await ldrawImport(library({...libraryFiles(),...gapParts()}),{part:'9109'});validateDocument(fragment);
-  expect(fragment.nodes[fragment.roots[0]]).toMatchObject({surface:true,reference:true});expect(fragment.version).toBe(30);
+  expect(fragment.nodes[fragment.roots[0]]).toMatchObject({surface:true,reference:true});expect(fragment.version).toBe(66);
   expect(kernel.evaluate(fragment).bodies[0].indices.length).toBeGreaterThan(0);
   expect(formatLdrawReport(report)).toMatch(/1 parts came in as reference surfaces[^]*Test Sleeve \(9109\)/);
   // A fin of no thickness on one edge becomes a thin wall, and the report says so.
