@@ -23,7 +23,7 @@
 // framework for feature recognition", Proc. ACM Solid Modeling 2001). No code of FreeCAD, OpenCASCADE or any
 // GPL/LGPL feature-recognition project was read. See docs/STEP-FEATURES.md.
 import {LATEST_DOCUMENT_VERSION,MAX_STEP_IMPORT_BODIES,edgeReferenceAt,eulerFromMatrix,identityTransform,newId,t} from '@brickwright/cad-core';
-import type {CadDocument,ExactEdgeReference,ExactProgress,FeatureScalar,PlanarSketch,SolidNode,StepFeatureBody,StepFeatureOutcome,Transform,Vec3} from '@brickwright/cad-core';
+import type {CadDocument,ExactEdgeReference,ExactProgress,FeatureScalar,ParameterBinding,PlanarSketch,SolidNode,StepFeatureBody,StepFeatureOutcome,Transform,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactSolid,ExactTopology,ExactFaceInfo} from '@crispcad/exact-kernel';
 import {storedBody,translatedStepError} from './step-import.js';
@@ -180,12 +180,16 @@ interface Hole {
  /** Drill point at the bottom. */
  tip:boolean;
  /** Cylinders whose radius shrinks from the mouth inward (a 45° cone at an open end counted as a chamfer of
-  * the rim): rebuildable as CrispCAD cutters. */
+  * the rim, a mouth countersink cone, or a bottom drill point cone): rebuildable as parametric CrispCAD cutters. */
  plain:boolean;
- /** The cylinders a plain hole is cut with (without its rim chamfers). */
+ /** The cylinders a plain hole is cut with (without its rim chamfers, countersink or drill point). */
  core:Hole['segments'];
  /** 45° cones at open ends: chamfers of the rim, the size and where (the mouth, or the far end of a through hole). */
  rims:{at:'mouth'|'end';size:number}[];
+ /** A mouth countersink cone (non-45° or not handled as a rim chamfer): outer radius, cone depth, included angle (deg). */
+ countersink?:{radius:number;depth:number;angle:number};
+ /** A conical drill point at the bottom of a blind bore: bore radius, cone height, included angle (deg), depth from mouth. */
+ drillTip?:{radius:number;depth:number;angle:number;at:number};
 }
 
 /** The radius of the circle edge of a face at `s` along a line, if it has one there. */
@@ -228,10 +232,13 @@ function findHoles(tp:Topo):Hole[]{
     const sc=s0,R=radiusAtEdge(tp,fi,line,sc),nr=len(radial(f.normal,[0,0,0],line.dir)),na=Math.abs(dot(f.normal,line.dir));
     if(R!==undefined&&na>1e-9){const sp=dot(sub(f.point,line.origin),line.dir),apex=sc+Math.sign(sp-sc||1)*R*nr/na;s0=Math.min(sc,apex);s1=Math.max(sc,apex);}
    }
-   // Radii at both ends, from the circles bounding the face there (cones: none at the apex).
+   // Radii at both ends, from the circles bounding the face there (or edge points when a Boolean wrote a B-spline).
    const radiusAt=(s:number)=>{
     for(const e of tp.faceEdges[fi]){const edge=topology.edges[e];if(edge.curve==='circle'&&edge.center&&edge.radius!==undefined&&Math.abs(dot(sub(edge.center,line.origin),line.dir)-s)<=tol*10)return edge.radius;}
-    return f.surface==='cylinder'?f.radius!:0;
+    if(f.surface==='cylinder')return f.radius!;
+    let sum=0,count=0;
+    for(const p of facePoints(tp,fi))if(Math.abs(dot(sub(p,line.origin),line.dir)-s)<=tol*10){sum+=len(radial(p,line.origin,line.dir));count++;}
+    return count?sum/count:0;
    };
    const r0=f.surface==='cylinder'?f.radius!:radiusAt(s0),r1=f.surface==='cylinder'?f.radius!:radiusAt(s1);
    const same=segs.find(s=>s.kind===f.surface&&Math.abs(s.s0-s0)<=tol*10&&Math.abs(s.s1-s1)<=tol*10&&Math.abs(s.r0-r0)<=tol*10&&Math.abs(s.r1-r1)<=tol*10);
@@ -280,8 +287,28 @@ function findHoles(tp:Topo):Hole[]{
    if(rim45(core[0],core[1],'in')){rims.push({at:'mouth',size:core[0].to-core[0].from});core=core.slice(1);}
    const lastSeg=core[core.length-1];
    if(through&&core.length>1&&rim45(lastSeg,core[core.length-2],'out')){rims.push({at:'end',size:lastSeg.to-lastSeg.from});core=core.slice(0,-1);}
-   const plain=!tip&&core.length>0&&core.every(s=>s.kind==='cylinder')&&core.every((s,i)=>i===0||s.r0<core[i-1].r0-tol*10);
-   holes.push({faces:stack.flatMap(s=>s.faces),mouth,dir,segments,through,length,tip,plain,core,rims});
+   // A narrowing cone at the mouth (not stripped as a 45° rim chamfer) is a parametric countersink when its
+   // virtual apex stays inside the hole (or the hole is through).
+   let countersink:Hole['countersink'];
+   if(core.length>=2&&core[0].kind==='cone'&&core[1].kind==='cylinder'&&core[0].r0>core[0].r1+tol*10&&core[0].r1>tol*10&&Math.abs(core[0].r1-core[1].r0)<=tol*100&&core[0].to-core[0].from>tol*10){
+    const c=core[0],depth=c.to-c.from,zApex=c.r0*depth/(c.r0-c.r1);
+    if(through||zApex<=length+tol*10){
+     countersink={radius:c.r0,depth,angle:2*Math.atan2(c.r0-c.r1,depth)*180/Math.PI};
+     core=core.slice(1);
+    }
+   }
+   // A cone ending in a point at the bottom of a cylindrical bore is a parametric drill point.
+   let drillTip:Hole['drillTip'];
+   if(tip&&core.length>=2){
+    const lastC=core[core.length-1],prev=core[core.length-2];
+    if(lastC.kind==='cone'&&prev.kind==='cylinder'&&lastC.r1<=tol*10&&lastC.r0>tol*10&&Math.abs(lastC.r0-prev.r0)<=tol*100&&lastC.to-lastC.from>tol*10){
+     const depth=lastC.to-lastC.from;
+     drillTip={radius:lastC.r0,depth,angle:2*Math.atan2(lastC.r0,depth)*180/Math.PI,at:lastC.from};
+     core=core.slice(0,-1);
+    }
+   }
+   const plain=(!tip||!!drillTip)&&core.length>0&&core.every(s=>s.kind==='cylinder')&&core.every((s,i)=>i===0||s.r0<core[i-1].r0-tol*10);
+   holes.push({faces:stack.flatMap(s=>s.faces),mouth,dir,segments,through,length,tip,plain,core,rims,...(countersink?{countersink}:{}),...(drillTip?{drillTip}:{})});
   }
  }
  return holes;
@@ -307,6 +334,14 @@ function holeCutterSpans(h:Hole):{radius:number;length:number}[]{
 function holeCutters(k:ExactKernel,h:Hole):ExactSolid{
  const u=perpendicular(h.dir),v=cross(h.dir,u);
  const parts=holeCutterSpans(h).map(c=>placeSolid(k,k.cylinder(c.radius,c.length),add(h.mouth,mul(h.dir,c.length/2-ENTRY)),u,v,h.dir));
+ if(h.countersink){
+  const zApex=h.countersink.radius/Math.tan(h.countersink.angle*Math.PI/360);
+  parts.push(placeSolid(k,k.cone(h.countersink.radius,0,zApex),add(h.mouth,mul(h.dir,zApex/2)),u,v,h.dir));
+  parts.push(placeSolid(k,k.cylinder(h.countersink.radius,ENTRY),add(h.mouth,mul(h.dir,-ENTRY/2)),u,v,h.dir));
+ }
+ if(h.drillTip){
+  parts.push(placeSolid(k,k.cone(h.drillTip.radius,0,h.drillTip.depth),add(h.mouth,mul(h.dir,h.drillTip.at+h.drillTip.depth/2)),u,v,h.dir));
+ }
  return parts.length>1?k.union(parts[0],...parts.slice(1)):parts[0];
 }
 /** The imported cutter of a hole CrispCAD cannot rebuild (cones, undercuts): its exact volume, reaching ENTRY
@@ -491,45 +526,148 @@ const inLoop=(p:P2,l:Loop)=>l.kind==='circle'?Math.hypot(p[0]-l.center[0],p[1]-l
 /** Whether a point of the section is material. */
 const material=(p:P2,islands:readonly Island[])=>islands.some(i=>inLoop(p,i.outer)&&!i.inner.some(h=>inLoop(p,h)));
 
+/** Chained 2D closed loops of a single flat face in `(u, v)` coordinates. */
+function faceLoops(tp:Topo,faceIndex:number,u:V,v:V,tol:number):Loop[]{
+ const {topology}=tp;
+ const to2=(p:readonly number[]):P2=>[dot(p,u),dot(p,v)];
+ type Seg={a:P2;b:P2;bulge:number};
+ const segs:Seg[]=[],loops:Loop[]=[];
+ for(const ei of tp.faceEdges[faceIndex]){
+  const e=topology.edges[ei],pts=e.points;
+  if(e.curve==='circle'&&e.center&&e.radius!==undefined){
+   if(e.closed){loops.push({kind:'circle',center:to2(e.center),radius:e.radius});continue;}
+   const c=to2(e.center),a=to2(pts[0]),b=to2(pts[pts.length-1]),m=to2(pts[Math.floor(pts.length/2)]);
+   const ang=(p:P2)=>Math.atan2(p[1]-c[1],p[0]-c[0]),norm=(x:number)=>((x%(2*Math.PI))+2*Math.PI)%(2*Math.PI);
+   const ccw=norm(ang(b)-ang(a)),mid=norm(ang(m)-ang(a));
+   const sweep=mid<ccw?ccw:-(2*Math.PI-ccw);
+   segs.push({a,b,bulge:Math.tan(sweep/4)});
+  }else if(straight(e)){segs.push({a:to2(pts[0]),b:to2(pts[pts.length-1]),bulge:0});}
+  else throw new Error(t`its section holds a ${e.curve} curve, which an outline cannot hold`);
+ }
+ const used=new Set<number>();
+ for(let s=0;s<segs.length;s++){
+  if(used.has(s))continue;
+  used.add(s);
+  const points:P2[]=[segs[s].a],bulges:number[]=[segs[s].bulge];let end=segs[s].b;
+  for(let guard=0;guard<segs.length&&!near2(end,points[0],tol*100);guard++){
+   let next=-1,reversed=false;
+   for(let j=0;j<segs.length&&next<0;j++){if(used.has(j))continue;if(near2(segs[j].a,end,tol*100)){next=j;}else if(near2(segs[j].b,end,tol*100)){next=j;reversed=true;}}
+   if(next<0)throw new Error(t('its section does not close'));
+   used.add(next);
+   const seg=segs[next];points.push(reversed?seg.b:seg.a);bulges.push(reversed?-seg.bulge:seg.bulge);end=reversed?seg.a:seg.b;
+  }
+  if(!near2(end,points[0],tol*100))throw new Error(t('its section does not close'));
+  loops.push(normalLoop({kind:'outline',points,bulges}));
+ }
+ return loops;
+}
+/** Extrudes a 2D loop in `(u, v, d)` from height `from` by `distance` along `+d`, as a kernel solid. */
+function extrudeLoop(k:ExactKernel,loop:Loop,frame:{d:V;u:V;v:V},from:number,distance:number):ExactSolid{
+ let profile;
+ if(loop.kind==='circle'){
+  profile=k.profile.translate(k.profile.circle(loop.radius),loop.center);
+ }else{
+  const norm=normalLoop(loop) as Extract<Loop,{kind:'outline'}>,pts=norm.points,n=pts.length;
+  const segs:({kind:'line';to:P2}|{kind:'arc';via:P2;to:P2})[]=[];
+  for(let i=0;i<n;i++){
+   const a=pts[i],b=pts[(i+1)%n],bulge=norm.bulges[i]??0;
+   if(!bulge){segs.push({kind:'line',to:b});continue;}
+   const sweep=4*Math.atan(bulge),chord=Math.hypot(b[0]-a[0],b[1]-a[1]),r=chord/(2*Math.sin(Math.abs(sweep)/2));
+   const mid:P2=[(a[0]+b[0])/2,(a[1]+b[1])/2],nx=-(b[1]-a[1])/chord,ny=(b[0]-a[0])/chord;
+   const off=r*Math.cos(Math.abs(sweep)/2)*Math.sign(sweep),c:P2=[mid[0]+nx*off,mid[1]+ny*off];
+   const ang=Math.atan2(a[1]-c[1],a[0]-c[0])+sweep/2;
+   segs.push({kind:'arc',via:[c[0]+r*Math.cos(ang),c[1]+r*Math.sin(ang)],to:b});
+  }
+  profile=k.profile.path(pts[0],segs);
+ }
+ return placeSolid(k,k.extrude(profile,distance),mul(frame.d,from),frame.u,frame.v,frame.d);
+}
+interface SideFeature {
+ kind:'boss'|'pocket';
+ frame:{d:V;u:V;v:V};
+ loop:Loop;
+ /** Height along frame.d where the boss starts (base face) or where the pocket opens (mouth face). */
+ from:number;
+ /** Height of the boss along +d, or depth of the pocket along -d. */
+ distance:number;
+}
+/** Finds and removes bosses and pockets along directions perpendicular to `primaryDir`, keeping each only when
+ * the exact kernel confirms that adding/cutting it back reproduces the solid identically. */
+function findSideFeatures(k:ExactKernel,solid:ExactSolid,primaryDir:V):{base:ExactSolid;features:SideFeature[]}{
+ let current=solid;
+ const found:SideFeature[]=[];
+ for(let pass=0;pass<12;pass++){
+  const tp=topo(k,current),{topology,tol}=tp;
+  const vol=k.volume(current);
+  let matched=false;
+  for(const f of topology.faces){
+   if(f.surface!=='plane'||Math.abs(dot(f.normal,primaryDir))>1e-6)continue;
+   const n=unit(f.normal as V),hFace=dot(f.point,n);
+   const adj=new Set<number>();
+   for(const ei of tp.faceEdges[f.index])for(const g of topology.edges[ei].faces)if(g!==f.index)adj.add(g);
+   if(!adj.size)continue;
+   const walls=[...adj];
+   const allWalls=walls.every(gi=>{
+    const g=topology.faces[gi];
+    if(g.surface==='plane')return Math.abs(dot(g.normal,n))<1e-6;
+    if(g.surface==='cylinder'&&g.axis)return parallel(g.axis.direction,n,1e-6);
+    return false;
+   });
+   if(!allWalls)continue;
+   const extents=walls.map(gi=>extentAlong(tp,gi,[0,0,0],n));
+   const isPocket=extents.every(([lo,hi])=>lo>=hFace-tol*10&&hi>hFace+tol*10);
+   const isBoss=!isPocket&&extents.every(([lo,hi])=>hi<=hFace+tol*10&&lo<hFace-tol*10);
+   if(!isPocket&&!isBoss)continue;
+   const {u,v}=frameFor(tp,n);
+   let loops:Loop[];
+   try{loops=faceLoops(tp,f.index,u,v,tol);}catch{continue;}
+   if(loops.length!==1)continue;
+   const loop=loops[0];
+   if(isPocket){
+    const hMouth=Math.min(...extents.map(([,hi])=>hi)),depth=hMouth-hFace;
+    if(!(depth>tol*10))continue;
+    try{
+     const fill=extrudeLoop(k,loop,{d:n,u,v},hFace,depth);
+     const cutter=extrudeLoop(k,loop,{d:n,u,v},hFace,depth+ENTRY);
+     const next=k.union(current,fill);
+     if(!compareSolids(k,k.subtract(next,cutter),current).same)continue;
+     current=next;
+     found.push({kind:'pocket',frame:{d:n,u,v},loop,from:hMouth,distance:depth});
+     matched=true;break;
+    }catch(error){if(isFatal(error))throw error;continue;}
+   }else{
+    const hBase=Math.max(...extents.map(([lo])=>lo)),height=hFace-hBase;
+    if(!(height>tol*10))continue;
+    // Must protrude from a face, not span the entire body along n.
+    let minSolid=Infinity;
+    for(const e of topology.edges)for(const p of e.points)minSolid=Math.min(minSolid,dot(p,n));
+    if(hBase<=minSolid+tol*10)continue;
+    try{
+     const boss=extrudeLoop(k,loop,{d:n,u,v},hBase,height);
+     if(k.volume(boss)>=0.5*vol)continue;
+     const peel=extrudeLoop(k,loop,{d:n,u,v},hBase,height+ENTRY);
+     const next=k.subtract(current,peel);
+     if(!compareSolids(k,k.union(next,boss),current).same)continue;
+     current=next;
+     found.push({kind:'boss',frame:{d:n,u,v},loop,from:hBase,distance:height});
+     matched=true;break;
+    }catch(error){if(isFatal(error))throw error;continue;}
+   }
+  }
+  if(!matched)break;
+ }
+ return {base:current,features:found};
+}
+
 /** The section of a solid at height `h` along d, as islands in (u, v) coordinates. Throws a reason when the
  * section has curves CrispCAD outlines cannot hold. */
 function section(k:ExactKernel,solid:ExactSolid,d:V,u:V,v:V,h:number,tol:number):Island[]{
  const [,below]=k.splitByPlane(solid,d,h);
  const tp=topo(k,below),{topology}=tp;
- const to2=(p:readonly number[]):P2=>[dot(p,u),dot(p,v)];
  const islands:Island[]=[];
  for(const f of topology.faces){
   if(f.surface!=='plane'||dot(f.normal,d)<1-1e-9||Math.abs(dot(f.point,d)-h)>tol*10)continue;
-  type Seg={a:P2;b:P2;bulge:number};
-  const segs:Seg[]=[],loops:Loop[]=[];
-  for(const ei of tp.faceEdges[f.index]){
-   const e=topology.edges[ei],pts=e.points;
-   if(e.curve==='circle'&&e.center&&e.radius!==undefined){
-    if(e.closed){loops.push({kind:'circle',center:to2(e.center),radius:e.radius});continue;}
-    const c=to2(e.center),a=to2(pts[0]),b=to2(pts[pts.length-1]),m=to2(pts[Math.floor(pts.length/2)]);
-    const ang=(p:P2)=>Math.atan2(p[1]-c[1],p[0]-c[0]),norm=(x:number)=>((x%(2*Math.PI))+2*Math.PI)%(2*Math.PI);
-    const ccw=norm(ang(b)-ang(a)),mid=norm(ang(m)-ang(a));
-    const sweep=mid<ccw?ccw:-(2*Math.PI-ccw);
-    segs.push({a,b,bulge:Math.tan(sweep/4)});
-   }else if(straight(e)){segs.push({a:to2(pts[0]),b:to2(pts[pts.length-1]),bulge:0});}
-   else throw new Error(t`its section holds a ${e.curve} curve, which an outline cannot hold`);
-  }
-  // Chain the pieces into closed loops.
-  const used=new Set<number>();
-  for(let s=0;s<segs.length;s++){
-   if(used.has(s))continue;
-   used.add(s);
-   const points:P2[]=[segs[s].a],bulges:number[]=[segs[s].bulge];let end=segs[s].b;
-   for(let guard=0;guard<segs.length&&!near2(end,points[0],tol*100);guard++){
-    let next=-1,reversed=false;
-    for(let j=0;j<segs.length&&next<0;j++){if(used.has(j))continue;if(near2(segs[j].a,end,tol*100)){next=j;}else if(near2(segs[j].b,end,tol*100)){next=j;reversed=true;}}
-    if(next<0)throw new Error(t('its section does not close'));
-    used.add(next);
-    const seg=segs[next];points.push(reversed?seg.b:seg.a);bulges.push(reversed?-seg.bulge:seg.bulge);end=reversed?seg.a:seg.b;
-   }
-   if(!near2(end,points[0],tol*100))throw new Error(t('its section does not close'));
-   loops.push(normalLoop({kind:'outline',points,bulges}));
-  }
+  const loops=faceLoops(tp,f.index,u,v,tol);
   if(!loops.length)continue;
   // The outside boundary is the loop of the largest area; the others are holes in it.
   loops.sort((a,b)=>Math.abs(loopArea(b))-Math.abs(loopArea(a)));
@@ -591,8 +729,12 @@ function frameFor(tp:Topo,d:V):{u:V;v:V}{
 interface Build {
  nodes:Record<string,SolidNode>;
  sketches:Record<string,PlanarSketch>;
- parameters:Record<string,{expression:string;unit:'mm'}>;
+ parameters:Record<string,{expression:string;unit:'mm'|'deg'}>;
+ bindings:ParameterBinding[];
  used:Set<string>;
+ /** Shared unit cone sketches for drill points and countersinks (created on demand). */
+ drillTipSketch?:string;
+ countersinkSketch?:string;
 }
 function parameterName(build:Build,wanted:string):string{
  let name=wanted.slice(0,36);for(let i=2;build.used.has(name);i++)name=`${wanted.slice(0,32)}_${i}`;
@@ -600,6 +742,10 @@ function parameterName(build:Build,wanted:string):string{
 }
 function addParameter(build:Build,wanted:string,value:number):string{
  const name=parameterName(build,wanted);build.parameters[name]={expression:mm(value),unit:'mm'};return name;
+}
+function addAngleParameter(build:Build,wanted:string,degrees:number):string{
+ const rounded=Math.abs(degrees-Math.round(degrees*10)/10)<1e-3?Math.round(degrees*10)/10:degrees;
+ const name=parameterName(build,wanted);build.parameters[name]={expression:`${fmt(rounded)} deg`,unit:'deg'};return name;
 }
 function sketchOf(loops:readonly Loop[],flip:boolean):PlanarSketch['profile']{
  const one=(l:Loop)=>{
@@ -633,6 +779,29 @@ function holeCutterNode(build:Build,name:string,color:string,h:Hole,radius:strin
  build.nodes[id]={id,name,color,transform:frameTransform(sub(h.mouth,mul(h.dir,ENTRY)),u,v,h.dir),kind:'extrusion',featureVersion:1,sketchId,distance,symmetric:false} as SolidNode;
  return id;
 }
+/** A parametric conical revolution cutter (drill point or countersink) along a hole's line: unit cone in XZ
+ * scaled by radius and cone height via parameter bindings, optionally positioned along the bore depth. */
+function coneCutterNode(build:Build,name:string,color:string,h:Hole,kind:'tip'|'countersink',origin:V,radius:number,coneHeight:number,diameterParam:string,angleParam:string,depthParam?:string):string{
+ const overlap=kind==='tip'?-0.02:-0.1;
+ let sketchId=kind==='tip'?build.drillTipSketch:build.countersinkSketch;
+ if(!sketchId){
+  sketchId=newId();
+  build.sketches[sketchId]={version:1,id:sketchId,name:kind==='tip'?t('Drill point cone'):t('Countersink cone'),plane:'XZ',profile:{kind:'outline',id:newId(),points:[[0,overlap],[1,overlap],[1,0],[0,1]],bulges:[0,0,0,0]}};
+  if(kind==='tip')build.drillTipSketch=sketchId;else build.countersinkSketch=sketchId;
+ }
+ const id=newId(),u=perpendicular(h.dir),v=cross(h.dir,u);
+ const transform:Transform={...frameTransform(origin,u,v,h.dir),scale:[radius,radius,coneHeight]};
+ build.nodes[id]={id,name,color,transform,kind:'revolution',featureVersion:1,sketchId,angle:360,axisOffset:0} as SolidNode;
+ const rExpr=`(${diameterParam} / 2) / (1 mm)`;
+ const hExpr=`(${diameterParam} / (2 * tan(${angleParam} / 2))) / (1 mm)`;
+ build.bindings.push({nodeId:id,property:'scaleX',expression:rExpr},{nodeId:id,property:'scaleY',expression:rExpr},{nodeId:id,property:'scaleZ',expression:hExpr});
+ if(depthParam){
+  (['positionX','positionY','positionZ'] as const).forEach((property,a)=>{
+   if(Math.abs(h.dir[a])>1e-12)build.bindings.push({nodeId:id,property,expression:`${mm(h.mouth[a])} + ${fmt(h.dir[a])} * ${depthParam}`});
+  });
+ }
+ return id;
+}
 
 // ---------------------------------------------------------------- one body
 
@@ -640,7 +809,8 @@ interface BodyResult {
  root:string;
  nodes:Record<string,SolidNode>;
  sketches:Record<string,PlanarSketch>;
- parameters:Record<string,{expression:string;unit:'mm'}>;
+ parameters:Record<string,{expression:string;unit:'mm'|'deg'}>;
+ bindings:ParameterBinding[];
  features:StepFeatureOutcome[];
  body:StepFeatureBody;
  exactFeatures:string[];
@@ -669,7 +839,7 @@ function recogniseBody(k:ExactKernel,solid:ExactSolid,name:string,color:string,h
  const features:StepFeatureOutcome[]=[];
  const imported=(reason:string,difference?:StepFeatureBody['difference']):BodyResult=>{
   const id=newId();
-  return {root:id,nodes:{[id]:{id,name,color,transform:identityTransform(),kind:'exact-body',bodyVersion:1,...storedBody(k,solid,name)} as SolidNode},sketches:{},parameters:{},features:[{body:name,kind:'imported',label:t('the whole body, as imported'),parameters:[],outcome:'imported',reason}],body:{name,outcome:'imported',faces:faceCount,leftover:faceCount,reason,...(difference?{difference}:{})},exactFeatures:[]};
+  return {root:id,nodes:{[id]:{id,name,color,transform:identityTransform(),kind:'exact-body',bodyVersion:1,...storedBody(k,solid,name)} as SolidNode},sketches:{},parameters:{},bindings:[],features:[{body:name,kind:'imported',label:t('the whole body, as imported'),parameters:[],outcome:'imported',reason}],body:{name,outcome:'imported',faces:faceCount,leftover:faceCount,reason,...(difference?{difference}:{})},exactFeatures:[]};
  };
  if(faceCount>MAX_RECOGNISED_FACES)return imported(t`it has ${faceCount} faces; features are recognised in parts of up to ${MAX_RECOGNISED_FACES}`);
  const p=(s:string)=>prefix+s;
@@ -699,20 +869,26 @@ function recogniseBody(k:ExactKernel,solid:ExactSolid,name:string,color:string,h
   catch(error){if(isFatal(error))throw error;holes.length=0;filled=solid;}
  }
 
- // 2. Direction, blends and slabs on the filled solid.
+ // 2. Direction, secondary-direction bosses/pockets, blends and slabs on the filled solid.
  const ftp=holes.length?topo(k,filled):tp;
- let prism:Prism|undefined,prismReason=t('no flat faces to extrude from'),blends:Blend[]=[],sharp=filled;
+ let prism:Prism|undefined,prismReason=t('no flat faces to extrude from'),blends:Blend[]=[],sharp=filled,sideFeatures:SideFeature[]=[];
  const ranked=directions(ftp).map(d=>{
   const roles=faceRoles(ftp,d,new Set());
   return {d,roles,others:roles.filter(r=>r==='other').length,blends:roles.filter(r=>r==='blend').length,levels:levelsOf(ftp,d,roles).length};
  }).sort((a,b)=>a.others-b.others||a.blends-b.blends||a.levels-b.levels);
  for(const candidate of ranked.slice(0,4)){
-  if(candidate.others){prismReason=t`${candidate.others} of its faces are neither flat nor cylinders along one direction`;break;}
+  // Check for bosses and pockets along directions perpendicular to candidate.d (a second extrusion direction).
+  const side=findSideFeatures(k,filled,candidate.d);
+  const workSolid=side.features.length?side.base:filled;
+  const wtp=side.features.length?topo(k,workSolid):ftp;
+  const wRoles=side.features.length?faceRoles(wtp,candidate.d,new Set()):candidate.roles;
+  const wOthers=wRoles.filter(r=>r==='other').length;
+  if(wOthers){prismReason=t`${wOthers} of its faces are neither flat nor cylinders along one direction`;continue;}
   // Blends: each a fillet or chamfer on a straight edge between two flat faces.
   const found:Blend[]=[];let bad=0;
-  candidate.roles.forEach((r,i)=>{if(r!=='blend')return;const b=findBlend(ftp,i);if(b)found.push(b);else bad++;});
+  wRoles.forEach((r,i)=>{if(r!=='blend')return;const b=findBlend(wtp,i);if(b)found.push(b);else bad++;});
   if(bad){prismReason=t`${bad} of its faces are curved or sloped in a way not recognised (not a fillet or chamfer of a straight edge between two flat faces)`;continue;}
-  let candidateSharp=filled;
+  let candidateSharp=workSolid;
   if(found.length){
    try{
     const convex=found.filter(b=>b.convex).map(b=>blendFill(k,b)),concaveFills=found.filter(b=>!b.convex).map(b=>blendFill(k,b));
@@ -720,7 +896,7 @@ function recogniseBody(k:ExactKernel,solid:ExactSolid,name:string,color:string,h
     if(concaveFills.length)candidateSharp=k.subtract(candidateSharp,...concaveFills);
    }catch(error){if(isFatal(error))throw error;prismReason=t`its fillets and chamfers could not be filled to sharp edges: ${error instanceof Error?error.message:String(error)}`;continue;}
   }
-  const stp=found.length?topo(k,candidateSharp):ftp;
+  const stp=found.length?topo(k,candidateSharp):wtp;
   const roles=faceRoles(stp,candidate.d,new Set());
   const left=roles.filter(r=>r!=='cap'&&r!=='wall').length;
   if(left){prismReason=t`${left} of its faces remain after filling its fillets and chamfers (corners where roundings meet)`;continue;}
@@ -730,12 +906,12 @@ function recogniseBody(k:ExactKernel,solid:ExactSolid,name:string,color:string,h
   const {u,v}=frameFor(stp,candidate.d);
   try{
    const slabs=levels.slice(0,-1).map((h,i)=>section(k,candidateSharp,candidate.d,u,v,(h+levels[i+1])/2,stp.tol));
-   prism={d:candidate.d,u,v,levels,slabs};blends=found;sharp=candidateSharp;break;
+   prism={d:candidate.d,u,v,levels,slabs};blends=found;sharp=candidateSharp;sideFeatures=side.features;break;
   }catch(error){if(isFatal(error))throw error;prismReason=error instanceof Error?error.message:String(error);}
  }
 
  // 3. The features of the prism.
- const build:Build={nodes:{},sketches:{},parameters:{},used};
+ const build:Build={nodes:{},sketches:{},parameters:{},bindings:[],used};
  const tol=Math.max(tp.tol*100,1e-5);
  let base:string|undefined,baseFeatures:StepFeatureOutcome[]=[];
  if(prism){
@@ -759,17 +935,39 @@ function recogniseBody(k:ExactKernel,solid:ExactSolid,name:string,color:string,h
    base=undefined;baseFeatures=[];blendIds=[];
   }
  }
+ // Apply secondary-direction bosses and pockets (in reverse of removal order) on top of the main prism.
+ if(base&&sideFeatures.length){
+  let bossCount=baseFeatures.filter(f=>f.kind==='boss').length;
+  let pocketCount=baseFeatures.filter(f=>f.kind==='pocket').length;
+  for(let i=sideFeatures.length-1;i>=0;i--){
+   const sf=sideFeatures[i];
+   if(sf.kind==='boss'){
+    bossCount++;
+    const param=addParameter(build,p(`boss${bossCount}_height`),sf.distance);
+    const id=extrusion(build,`${t('Boss')} ${bossCount}`,color,[sf.loop],sf.frame,sf.from,param);
+    base=boolean(build,t('Base and bosses'),color,'union',[base,id]);
+    baseFeatures.push({body:name,kind:'boss',label:t`${describeLoop(sf.loop)}, ${fmt(sf.distance)} mm high, from ${fmt(sf.from)} mm`,parameters:[param],outcome:'rebuilt'});
+   }else{
+    pocketCount++;
+    const param=addParameter(build,p(`pocket${pocketCount}_depth`),sf.distance);
+    const id=extrusion(build,`${t('Pocket')} ${pocketCount}`,color,[sf.loop],sf.frame,sf.from+ENTRY,`${param} + ${mm(ENTRY)}`,true);
+    base=boolean(build,t('Pockets and cut-outs'),color,'subtract',[base,id]);
+    baseFeatures.push({body:name,kind:'pocket',label:t`${describeLoop(sf.loop)}, ${fmt(sf.distance)} mm deep, from the side`,parameters:[param],outcome:'rebuilt'});
+   }
+  }
+ }
  const restId=newId();
  if(!base){
   for(const id of Object.keys(build.nodes))delete build.nodes[id];
   for(const id of Object.keys(build.sketches))delete build.sketches[id];
   for(const key of Object.keys(build.parameters)){delete build.parameters[key];used.delete(key);}
+  build.bindings.length=0;build.drillTipSketch=undefined;build.countersinkSketch=undefined;
   build.nodes[restId]={id:restId,name:holes.length?t`${name} (imported shape, holes filled)`:t`${name} (imported shape)`,color,transform:identityTransform(),kind:'exact-body',bodyVersion:1,...storedBody(k,filled,name)} as SolidNode;
   base=restId;
  }
 
  // 4. Holes, grouped by size: their cutters subtract from the part.
- const before={nodes:new Set(Object.keys(build.nodes)),sketches:new Set(Object.keys(build.sketches)),parameters:new Set(Object.keys(build.parameters))};
+ const before={nodes:new Set(Object.keys(build.nodes)),sketches:new Set(Object.keys(build.sketches)),parameters:new Set(Object.keys(build.parameters)),bindings:build.bindings.length};
  let made=holeNodes(k,build,holes.map(h=>h.hole),refusedHoles,name,color,p),rimsImported=false;
  let root=made.cutters.length?boolean(build,name,color,'subtract',[base,...made.cutters]):base;
  if(made.rims.length){
@@ -780,6 +978,7 @@ function recogniseBody(k:ExactKernel,solid:ExactSolid,name:string,color:string,h
    for(const id of Object.keys(build.nodes))if(!before.nodes.has(id))delete build.nodes[id];
    for(const id of Object.keys(build.sketches))if(!before.sketches.has(id))delete build.sketches[id];
    for(const key of Object.keys(build.parameters))if(!before.parameters.has(key)){delete build.parameters[key];used.delete(key);}
+   build.bindings.length=before.bindings;build.drillTipSketch=undefined;build.countersinkSketch=undefined;
    made=holeNodes(k,build,holes.map(h=>h.hole),refusedHoles,name,color,p,true);rimsImported=true;
    root=made.cutters.length?boolean(build,name,color,'subtract',[base,...made.cutters]):base;
   }
@@ -814,12 +1013,12 @@ function recogniseBody(k:ExactKernel,solid:ExactSolid,name:string,color:string,h
  const outcome:StepFeatureBody['outcome']=rebuilt&&!refusedHoles.length&&holeFeatures.every(f=>f.outcome==='rebuilt')?'rebuilt':holes.length||rebuilt?'partial':'imported';
  if(outcome==='imported')return imported(prismReason,difference(compared));
  const reason=!rebuilt?prismReason:outcome==='partial'?t`holes kept as the imported shape: ${keptHoles.length}`:undefined;
- return {root,nodes:build.nodes,sketches:build.sketches,parameters:build.parameters,features,body:{name,outcome,faces:faceCount,leftover,...(reason?{reason}:{}),difference:difference(compared)},exactFeatures:blendIds};
+ return {root,nodes:build.nodes,sketches:build.sketches,parameters:build.parameters,bindings:build.bindings,features,body:{name,outcome,faces:faceCount,leftover,...(reason?{reason}:{}),difference:difference(compared)},exactFeatures:blendIds};
 }
 
 /** The body as its imported shape with the holes filled, and the holes rebuilt. */
 function recogniseFallback(k:ExactKernel,solid:ExactSolid,filled:ExactSolid,name:string,color:string,hooks:StepFeatureHooks,used:Set<string>,prefix:string,holes:{hole:Hole}[],refused:{hole:Hole;reason:string}[],tp:Topo,reason:string):BodyResult{
- const build:Build={nodes:{},sketches:{},parameters:{},used};
+ const build:Build={nodes:{},sketches:{},parameters:{},bindings:[],used};
  const rest=newId();
  build.nodes[rest]={id:rest,name:t`${name} (imported shape, holes filled)`,color,transform:identityTransform(),kind:'exact-body',bodyVersion:1,...storedBody(k,filled,name)} as SolidNode;
  const made=holeNodes(k,build,holes.map(h=>h.hole),refused,name,color,s=>prefix+s);
@@ -835,10 +1034,10 @@ function recogniseFallback(k:ExactKernel,solid:ExactSolid,filled:ExactSolid,name
  if(!compared?.same){
   for(const key of Object.keys(build.parameters))used.delete(key);
   const id=newId();
-  return {root:id,nodes:{[id]:{id,name,color,transform:identityTransform(),kind:'exact-body',bodyVersion:1,...storedBody(k,solid,name)} as SolidNode},sketches:{},parameters:{},features:[{body:name,kind:'imported',label:t('the whole body, as imported'),parameters:[],outcome:'imported',reason}],body:{name,outcome:'imported',faces:faceCount,leftover:faceCount,reason},exactFeatures:[]};
+  return {root:id,nodes:{[id]:{id,name,color,transform:identityTransform(),kind:'exact-body',bodyVersion:1,...storedBody(k,solid,name)} as SolidNode},sketches:{},parameters:{},bindings:[],features:[{body:name,kind:'imported',label:t('the whole body, as imported'),parameters:[],outcome:'imported',reason}],body:{name,outcome:'imported',faces:faceCount,leftover:faceCount,reason},exactFeatures:[]};
  }
  build.nodes[root]={...build.nodes[root],name} as SolidNode;
- return {root,nodes:build.nodes,sketches:build.sketches,parameters:build.parameters,features,body:{name,outcome:'partial',faces:faceCount,leftover:Math.max(0,faceCount-holes.reduce((n,h)=>n+h.hole.faces.length,0)),reason,difference:{volume:compared.volume,box:compared.box,mismatch:compared.mismatch}},exactFeatures};
+ return {root,nodes:build.nodes,sketches:build.sketches,parameters:build.parameters,bindings:build.bindings,features,body:{name,outcome:'partial',faces:faceCount,leftover:Math.max(0,faceCount-holes.reduce((n,h)=>n+h.hole.faces.length,0)),reason,difference:{volume:compared.volume,box:compared.box,mismatch:compared.mismatch}},exactFeatures};
 }
 
 interface RimChamfer {hole:Hole;rims:{at:'mouth'|'end';size:number;parameter:string}[]}
@@ -884,6 +1083,12 @@ function holeNodes(k:ExactKernel,build:Build,holes:readonly Hole[],refused:reado
    continue;
   }
   const params:string[]=[],n=h.core.length;
+  let csD:string|undefined,csAngle:string|undefined;
+  if(h.countersink){
+   csD=addParameter(build,p(`hole${index}_cs_d`),h.countersink.radius*2);
+   csAngle=addAngleParameter(build,p(`hole${index}_cs_angle`),h.countersink.angle);
+   params.push(csD,csAngle);
+  }
   const names=h.core.map((s,i)=>{
    const role=n===1?'':i===0&&n===2?'_cb':n>2?`_${i+1}`:'';
    const d=addParameter(build,p(`hole${index}${role}_d`),s.r0*2);params.push(d);
@@ -891,10 +1096,26 @@ function holeNodes(k:ExactKernel,build:Build,holes:readonly Hole[],refused:reado
    if(depth)params.push(depth);
    return {d,depth};
   });
-  group.forEach((hole,i)=>holeCutterSpans(hole).forEach((span,j)=>{
-   const {d,depth}=names[j],title=group.length>1?`${t('Hole')} ${index}.${i+1}`:`${t('Hole')} ${index}`;
-   cutters.push(holeCutterNode(build,j===0&&n>1?`${title} ${t('counterbore')}`:title,color,hole,`${d} / 2`,depth?`${depth} + ${mm(ENTRY)}`:span.length));
-  }));
+  let tipAngle:string|undefined;
+  if(h.drillTip){
+   tipAngle=addAngleParameter(build,p(`hole${index}_tip_angle`),h.drillTip.angle);
+   params.push(tipAngle);
+  }
+  group.forEach((hole,i)=>{
+   const title=group.length>1?`${t('Hole')} ${index}.${i+1}`:`${t('Hole')} ${index}`;
+   holeCutterSpans(hole).forEach((span,j)=>{
+    const {d,depth}=names[j];
+    cutters.push(holeCutterNode(build,j===0&&n>1?`${title} ${t('counterbore')}`:title,color,hole,`${d} / 2`,depth?`${depth} + ${mm(ENTRY)}`:span.length));
+   });
+   if(hole.countersink&&csD&&csAngle){
+    const zApex=hole.countersink.radius/Math.tan(hole.countersink.angle*Math.PI/360);
+    cutters.push(coneCutterNode(build,`${title} ${t('countersink')}`,color,hole,'countersink',hole.mouth,hole.countersink.radius,zApex,csD,csAngle));
+   }
+   if(hole.drillTip&&tipAngle){
+    const last=names[names.length-1];
+    cutters.push(coneCutterNode(build,`${title} ${t('drill point')}`,color,hole,'tip',add(hole.mouth,mul(hole.dir,hole.drillTip.at)),hole.drillTip.radius,hole.drillTip.depth,last.d,tipAngle,last.depth));
+   }
+  });
   // Rim chamfers: one parameter per size in the group.
   const sizes=new Map<string,string>();
   for(const r of h.rims){const key=r.size.toFixed(5);if(!sizes.has(key)){const c=addParameter(build,p(`hole${index}_chamfer${sizes.size?`_${sizes.size+1}`:''}`),r.size);sizes.set(key,c);params.push(c);}}
@@ -907,13 +1128,15 @@ function holeNodes(k:ExactKernel,build:Build,holes:readonly Hole[],refused:reado
 
 function holeLabel(h:Hole,count:number):string{
  const many=count>1?`${count} × `:'';
- const depth=h.through?t('through'):t`${fmt(h.length)} mm deep`;
+ const depth=h.through?t('through'):t`${fmt(h.drillTip?h.drillTip.at:h.length)} mm deep`;
  const chamfer=h.rims.length?t`, rim chamfered ${[...new Set(h.rims.map(r=>fmt(r.size)))].join('/')} mm`:'';
  if(h.plain){
   const bore=h.core[h.core.length-1],first=h.core[0];
-  if(h.core.length===2)return t`${many}Ø${fmt(bore.r0*2)} mm, ${depth}, counterbore Ø${fmt(first.r0*2)} mm × ${fmt(first.to)} mm`+chamfer;
-  if(h.core.length===1)return t`${many}Ø${fmt(bore.r0*2)} mm, ${depth}`+chamfer;
-  return t`${many}stepped hole Ø${h.core.map(s=>fmt(s.r0*2)).join('/')} mm, ${depth}`+chamfer;
+  const cs=h.countersink?t`, countersunk Ø${fmt(h.countersink.radius*2)} mm`:'';
+  const tipSuffix=h.drillTip?t`, with a drill point`:'';
+  if(h.core.length===2)return t`${many}Ø${fmt(bore.r0*2)} mm, ${depth}, counterbore Ø${fmt(first.r0*2)} mm × ${fmt(first.to)} mm`+cs+chamfer+tipSuffix;
+  if(h.core.length===1)return t`${many}Ø${fmt(bore.r0*2)} mm, ${depth}`+cs+chamfer+tipSuffix;
+  return t`${many}stepped hole Ø${h.core.map(s=>fmt(s.r0*2)).join('/')} mm, ${depth}`+cs+chamfer+tipSuffix;
  }
  const first=h.segments[0],bore=h.segments.find(s=>s.kind==='cylinder')??first;
  const cylinders=h.segments.filter(s=>s.kind==='cylinder');
@@ -928,7 +1151,7 @@ function holeLabel(h:Hole,count:number):string{
 /** A document to lower a node of the build with. */
 function scratchDoc(build:Build,root:string):CadDocument{
  return {format:'brickwright-cad',version:LATEST_DOCUMENT_VERSION as CadDocument['version'],units:'mm',id:'step-features',title:'step-features',nodes:{...build.nodes},sketches:{...build.sketches},roots:[root],
-  ...(Object.keys(build.parameters).length?{parametric:{version:1,parameters:{...build.parameters},bindings:[]}}:{})};
+  ...(Object.keys(build.parameters).length?{parametric:{version:1,parameters:{...build.parameters},bindings:[...build.bindings]}}:{})};
 }
 
 /** Base, bosses, pockets and cut-outs of a prism, as extrusions and Booleans. */
@@ -1054,7 +1277,7 @@ export function importStepFeatures(k:ExactKernel,bytes:Uint8Array,file:string,ho
  const base=file.replace(/\.(step|stp)$/i,'')||'STEP body',total=read.bodies.length;
  const used=new Set(options.usedParameters??[]);
  const fragment:CadDocument={format:'brickwright-cad',version:LATEST_DOCUMENT_VERSION as CadDocument['version'],units:'mm',id:newId(),title:base,nodes:{},roots:[],sketches:{}};
- const parameters:Record<string,{expression:string;unit:'mm'}>={};
+ const parameters:Record<string,{expression:string;unit:'mm'|'deg'}>={},bindings:ParameterBinding[]=[];
  const features:StepFeatureOutcome[]=[],bodies:StepFeatureBody[]=[],exactFeatures:string[]=[],names=new Set<string>();
  read.bodies.forEach(({solid,name,color},i)=>{
   options.progress?.({phase:'body',done:i,total});
@@ -1071,13 +1294,13 @@ export function importStepFeatures(k:ExactKernel,bytes:Uint8Array,file:string,ho
    // works; else the file fails as `import step` would.
    if(isFatal(error))throw error;
    const reason=t`recognising its features failed in the kernel: ${error instanceof Error?error.message:String(error)}`,id=newId(),faces=k.topology(solid).faces.length;
-   result={root:id,nodes:{[id]:{id,name:label,color:colour,transform:identityTransform(),kind:'exact-body',bodyVersion:1,...storedBody(k,solid,label)} as SolidNode},sketches:{},parameters:{},features:[{body:label,kind:'imported',label:t('the whole body, as imported'),parameters:[],outcome:'imported',reason}],body:{name:label,outcome:'imported',faces,leftover:faces,reason},exactFeatures:[]};
+   result={root:id,nodes:{[id]:{id,name:label,color:colour,transform:identityTransform(),kind:'exact-body',bodyVersion:1,...storedBody(k,solid,label)} as SolidNode},sketches:{},parameters:{},bindings:[],features:[{body:label,kind:'imported',label:t('the whole body, as imported'),parameters:[],outcome:'imported',reason}],body:{name:label,outcome:'imported',faces,leftover:faces,reason},exactFeatures:[]};
   }
-  Object.assign(fragment.nodes,result.nodes);Object.assign(fragment.sketches!,result.sketches);Object.assign(parameters,result.parameters);
+  Object.assign(fragment.nodes,result.nodes);Object.assign(fragment.sketches!,result.sketches);Object.assign(parameters,result.parameters);bindings.push(...result.bindings);
   fragment.roots.push(result.root);features.push(...result.features);bodies.push(result.body);exactFeatures.push(...result.exactFeatures);
  });
  options.progress?.({phase:'body',done:total,total});
- if(Object.keys(parameters).length)fragment.parametric={version:1,parameters,bindings:[]};
+ if(Object.keys(parameters).length)fragment.parametric={version:1,parameters,bindings};
  return {fragment,report:stepFeatureReport(file,features,bodies),features,bodies,exactFeatures};
 }
 

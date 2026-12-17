@@ -82,10 +82,7 @@ a detent. Details and the other open points: [PRINTING.md](PRINTING.md#joints-p3
 
 **P26b. FreeCAD import: kernel-lab leftovers (S, kernel lab).** CrispCAD-side items (`App::Link`, datum plane offsets & fixed side-face/datum reporting, per-face colour reporting) are done (HISTORY.md). Remaining kernel-lab items: five healed bodies that come in only as meshes, and one window frame refused by the `.brep` reader. **Done when** those kernel-lab `.brep` / STEP round-trip gaps are fixed or closed in kernel lab. Gaps: [FREECAD-IMPORT.md](FREECAD-IMPORT.md#known-gaps).
 
-**P36b. STEP to features: what is left (M).** Drill points and countersinks as parametric cutters (kept as imported cutters now;
-the T8 housing bracket would then come back whole); blends on curved edges and corners where three meet (needs the kernel's
-`removeFillets` exposed, kernel lab); pockets and bosses along a second direction. **Done when** each is rebuilt and checked like
-the rest, with a test, and the corpus table is measured again. Gaps and table: [STEP-FEATURES.md](STEP-FEATURES.md#known-gaps).
+**P36b. STEP to features: kernel-lab leftovers (S, kernel lab).** CrispCAD-side items (parametric drill points & countersinks as revolution cutters, bosses and pockets along a second direction) are done (HISTORY.md). Remaining kernel-lab item: blends on curved edges and corners where three meet (needs the kernel's `removeFillets` exposed in kernel lab) and corpus re-measurement after that release. **Done when** `removeFillets` is exposed in kernel lab, wired here with a test, and the corpus table is measured again. Gaps and table: [STEP-FEATURES.md](STEP-FEATURES.md#known-gaps).
 
 **P2. BrickWright `main` passes its browser gates.** Check whether run 49448611039's failure in
 `verify-code-board-example-profiles.mjs` is a regression from #2796 and fix it there. **Done when** `main` passes its browser

@@ -21,13 +21,14 @@ Booleans and exact features (fillets, chamfers) that CrispCAD already has, and t
 | An outline that stands on the base, or on another boss | **Boss**: extrusion, joined | `bossN_height` |
 | A hole in the section, open on one side | **Pocket**: extrusion from that side, cut | `pocketN_depth` |
 | A hole in the section, open on both sides | **Cut-out**: extrusion through, cut | |
-| Coaxial concave cylinders, closed all the way round, open on one or both ends | **Hole**: circle extrusions from the mouth, cut; equal holes share their parameters | `holeN_d`, `holeN_depth` (blind), counterbores `holeN_cb_d`, `holeN_cb_depth` |
+| Coaxial concave cylinders and cones, closed all the way round, open on one or both ends | **Hole**: circle extrusions from the mouth (plus parametric revolution cones for drill points and countersinks); equal holes share their parameters | `holeN_d`, `holeN_depth` (blind), counterbores `holeN_cb_d`, `holeN_cb_depth`, countersinks `holeN_cs_d`, `holeN_cs_angle`, drill points `holeN_tip_angle` |
 | A cylinder face tangent to two flat faces along a straight edge | **Fillet**: exact fillet on that edge of the rebuilt part; one feature per radius | `filletN_r` |
 | A flat face between two flat faces along a straight edge, equal distances | **Chamfer**: exact chamfer; one feature per size | `chamferN_d` |
 
-Holes with a cone (countersinks, drill points) and holes that widen inward are recognised and named but keep their
-imported shape as the cutter. In a file of several bodies the parameter names carry the body's number (`b2_hole1_d`);
-names the model already has are avoided.
+Holes that widen inward (undercuts) are recognised and named but keep their imported shape as the cutter. Bosses and
+pockets protruding from or cut into faces perpendicular to the main direction are also recognised and rebuilt with
+parameters (`bossN_height`, `pocketN_depth`). In a file of several bodies the parameter names carry the body's number
+(`b2_hole1_d`); names the model already has are avoided.
 
 ## How it works, and the check
 
@@ -152,14 +153,13 @@ solid model", Computer-Aided Design 20(2), 1988); decomposing 2.5D parts along a
   other fillets, and blends on edges that are not straight are not filled; such bodies come in part. The kernel's own
   defeaturing (`removeFillets`, `removeFaces` in smlibwasm) would remove them; the kernel package does not expose it yet
   (a kernel lab release).
-- Countersinks and drill points keep their imported shape as the hole's cutter (no cone or revolution is rebuilt yet).
-- One direction per body: a hole along another axis is rebuilt, but pockets and bosses along a second direction are not.
+- Holes that widen inward (undercuts) or countersinks whose virtual apex would extend past a shallow flat floor keep
+  their imported shape as the cutter.
 - The base outline's sizes are the sketch's numbers, not parameters; pockets and bosses do not follow a changed base
   length.
-- Drafts, sloped walls, sweeps and freeform faces are not recognised (only prismatic parts).
+- Drafts, sloped walls, sweeps and freeform faces are not recognised (only prismatic parts and secondary-direction
+  prismatic bosses/pockets).
 - Large parts take time: NIST FTC-06 (two bodies of 188 faces) 228 s and CTC-05 153 s at a machine load of about 30.
-- A drill point is found as part of its hole (bore and cone are one hole, named "with a drill point"), but its cutter is the
-  imported shape; the T8 housing bracket would be fully rebuilt with a parametric drill point.
 - A body whose rebuilt part fails the check against the mesh kernel (P23a; SK08: one solid against three) comes in as
   imported, with that reason.
 - Fillets the kernel cannot rebuild on the rebuilt corners (NIST CTC-01's R10) leave the outline as the imported shape.

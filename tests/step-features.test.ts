@@ -106,7 +106,7 @@ describe('STEP to features',()=>{
   session.dispose();
  },600_000);
 
- it('rebuilds chamfered hole rims as chamfers with a parameter; a drill point keeps its imported cutter, named',async()=>{
+ it('rebuilds chamfered hole rims and drilled blind holes (with 118° point) as parametric cutters',async()=>{
   const k=exact.kernel;
   const bytes=k.scope(()=>{
    let part=k.translate(k.box([40,20,6]),[20,10,3]);
@@ -119,19 +119,71 @@ describe('STEP to features',()=>{
    return new TextEncoder().encode(k.exportStep(part));
   });
   const {done,session}=await read('chamfered.step',bytes);
-  expect(done.bodies[0].outcome).toBe('partial');
+  expect(done.bodies[0]).toMatchObject({outcome:'rebuilt',leftover:0});
   expect(summary(done.features)).toEqual([
    'base: rectangle 40 × 20 mm, 6 mm',
    'hole: 2 × Ø5.5 mm, through, rim chamfered 0.5 mm [hole1_d, hole1_chamfer]',
-   `hole: Ø3 mm, 4 mm deep, with a drill point (imported)`,
+   'hole: Ø3 mm, 4 mm deep, with a drill point [hole2_d, hole2_depth, hole2_tip_angle]',
   ]);
   expect(done.bodies[0].difference!.mismatch).toBeLessThan(1e-6);
-  // The drill hole's bore and point are one hole; only its faces stay the imported shape.
-  expect(done.bodies[0]).toMatchObject({leftover:2,reason:'holes kept as the imported shape: 1'});
-  // A larger rim chamfer removes more.
   const doc=session.state.document,before=volume(doc),p=doc.parametric!;
+  expect(p.parameters.hole2_tip_angle).toEqual({expression:'118 deg',unit:'deg'});
+  // A deeper drilled hole moves both bore and drill point together: removes π·1.5²·0.5 mm³ more.
+  session.setParametric({...p,parameters:{...p.parameters,hole2_depth:{expression:'4.5 mm',unit:'mm'}}});
+  expect(volume(session.state.document)-before).toBeCloseTo(-Math.PI*1.5*1.5*0.5,4);
+  // A larger rim chamfer removes more.
   session.setParametric({...p,parameters:{...p.parameters,hole1_chamfer:{expression:'1 mm',unit:'mm'}}});
   expect(volume(session.state.document)).toBeLessThan(before-1);
+  session.dispose();
+ },300_000);
+
+ it('rebuilds countersunk holes (82°) as parametric cutters',async()=>{
+  const k=exact.kernel;
+  const bytes=k.scope(()=>{
+   let part=k.translate(k.box([40,20,10]),[20,10,5]);
+   // Ø4 through hole with 82° countersink to Ø8 at the top face (z=10).
+   const rBore=2,rCs=4,csDepth=(rCs-rBore)/Math.tan(41*Math.PI/180);
+   part=k.subtract(part,k.translate(k.cylinder(rBore,20),[20,10,5]),k.translate(k.cone(rBore,rCs,csDepth),[20,10,10-csDepth/2]));
+   return new TextEncoder().encode(k.exportStep(part));
+  });
+  const {done,session}=await read('countersunk.step',bytes);
+  expect(done.bodies[0]).toMatchObject({outcome:'rebuilt',leftover:0});
+  expect(done.bodies[0].difference!.mismatch).toBeLessThan(1e-6);
+  expect(summary(done.features)).toEqual([
+   'base: rectangle 40 × 20 mm, 10 mm',
+   'hole: Ø4 mm, through, countersunk Ø8 mm [hole1_cs_d, hole1_cs_angle, hole1_d]',
+  ]);
+  const doc=session.state.document,before=volume(doc),p=doc.parametric!;
+  expect(p.parameters.hole1_cs_angle).toEqual({expression:'82 deg',unit:'deg'});
+  // Widening the countersink diameter from 8 mm to 10 mm removes more material.
+  session.setParametric({...p,parameters:{...p.parameters,hole1_cs_d:{expression:'10 mm',unit:'mm'}}});
+  expect(volume(session.state.document)).toBeLessThan(before-10);
+  session.dispose();
+ },300_000);
+
+ it('rebuilds bosses and pockets along a second direction with parameters',async()=>{
+  const k=exact.kernel;
+  const bytes=k.scope(()=>{
+   let part=k.translate(k.box([60,40,12]),[30,20,6]);
+   // Circular boss (Ø8, 6 mm high) protruding from the +X side face (x=60..66).
+   const boss=k.translate(k.rotate(k.cylinder(4,6),[0,1,0],90,[0,0,0]),[63,20,6]);
+   part=k.union(part,boss);
+   // Rectangular pocket (12 × 6, 4 mm deep) cut into the +Y side face (y=36..40).
+   const pocket=k.translate(k.box([12,4.2,6]),[30,38.1,6]);
+   part=k.subtract(part,pocket);
+   return new TextEncoder().encode(k.exportStep(part));
+  });
+  const {done,session}=await read('two-dir.step',bytes);
+  expect(done.bodies[0]).toMatchObject({outcome:'rebuilt',leftover:0});
+  expect(done.bodies[0].difference!.mismatch).toBeLessThan(1e-6);
+  const doc=session.state.document,before=volume(doc),p=doc.parametric!;
+  expect(p.parameters).toMatchObject({boss1_height:{expression:'6 mm',unit:'mm'},pocket1_depth:{expression:'4 mm',unit:'mm'}});
+  // Taller side boss: +π·4²·2 mm³.
+  session.setParametric({...p,parameters:{...p.parameters,boss1_height:{expression:'8 mm',unit:'mm'}}});
+  expect(volume(session.state.document)-before).toBeCloseTo(Math.PI*16*2,4);
+  // Deeper side pocket: -12·6·2 mm³.
+  session.setParametric({...p,parameters:{...p.parameters,pocket1_depth:{expression:'6 mm',unit:'mm'}}});
+  expect(volume(session.state.document)-before).toBeCloseTo(-12*6*2,4);
   session.dispose();
  },300_000);
 
