@@ -12,7 +12,12 @@ export async function loadBundledModelLibrary(){
  const {bundledFiles,...options}=await loadBundledOptions();
  return {...options,localFiles:legacyFiles??=bundledFiles.materialize()};
 }
-export function mountCadEditor(host:HTMLElement,options:CadEditorOptions){return mountSharedCadEditor(host,{...options,modelLibrary:options.modelLibrary??{load:loadBundledOptions}});}
+async function readBcadHistoryHead(bytes:Uint8Array){
+ const {readPortableHistory}=await import('@brickwright/cad-history');
+ const history=await readPortableHistory(bytes);
+ return history.readDocument(history.project.headId);
+}
+export function mountCadEditor(host:HTMLElement,options:CadEditorOptions){return mountSharedCadEditor(host,{...options,modelLibrary:options.modelLibrary??{load:loadBundledOptions},readHistoryFile:options.readHistoryFile??readBcadHistoryHead});}
 export {createDocument,parseDocument,serializeDocument,setLocale} from '@brickwright/cad-core';
 // Kernels: this SDK ships the pinned exact kernel as lazy worker assets (assets/exact/), so every
 // host that serves the SDK can run it. Sessions created here declare it unless the host passes
