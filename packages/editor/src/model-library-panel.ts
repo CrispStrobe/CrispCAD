@@ -36,7 +36,7 @@ export interface ModelLibraryOptions {
 const el=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
 const noCache:ModelLibraryFileCache={async read(){return undefined;},async write(){throw new Error('Storage unavailable');},async remove(){}};
 const fold=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase();
-const MODELS_PER_PAGE=36;
+const MODEL_BATCH_SIZE=36;
 /** Browse thumbnails without fetching model bytes or changing the active design. */
 export function mountModelLibraryPanel(parent:HTMLElement,session:CadSession,evaluate:(document:CadDocument)=>Promise<GeometryResult>,options:ModelLibraryOptions|undefined,inserted:()=>Promise<void>,deliver?:(file:{name:string;bytes:Uint8Array;mime:string})=>void|Promise<void>,projects?:{items:readonly ModelLibraryProject[];open:(id:string)=>Promise<boolean|void>}){
  let catalogue:ModelLibraryCatalogue={format:'brickwright-model-library',version:1,assets:[]},initialError='';
@@ -60,17 +60,14 @@ export function mountModelLibraryPanel(parent:HTMLElement,session:CadSession,eva
  const load=el('button','…');load.type='button';load.setAttribute('aria-label',t('Open catalogue JSON'));load.title=t('Open catalogue JSON');
  const file=el('input');file.type='file';file.accept='.json,application/json';file.hidden=true;file.setAttribute('aria-label',t('Catalogue file'));load.onclick=()=>file.click();
  tools.append(search,filter,load,file);
- const layout=el('div');layout.className='model-library-layout';const list=el('div');list.className='model-library-list';list.setAttribute('aria-label',t('Catalogue models'));const details=el('section');details.className='model-library-details';layout.append(list,details);
- const pages=el('div'),previous=el('button','‹'),nextPage=el('button','›'),modelRange=el('span');
- let page=0,pageCount=1;
- pages.className='model-library-pages';pages.setAttribute('role','group');pages.setAttribute('aria-label',t('Model pages'));
- previous.type=nextPage.type='button';
- previous.setAttribute('aria-label',t('Previous page'));previous.title=t('Previous page');
- nextPage.setAttribute('aria-label',t('Next page'));nextPage.title=t('Next page');
- modelRange.setAttribute('aria-live','polite');
- previous.onclick=()=>goToPage(page-1);nextPage.onclick=()=>goToPage(page+1);
- pages.append(previous,modelRange,nextPage);
- const status=el('p');status.className='model-library-status';status.setAttribute('role','status');status.setAttribute('aria-label',t('Model library status'));status.textContent=initialError;dialog.append(heading,tools,layout,pages,status);parent.append(dialog);
+ const layout=el('div');layout.className='model-library-layout';const list=el('div');list.className='model-library-list';list.setAttribute('aria-label',t('Catalogue models'));list.tabIndex=0;const details=el('section');details.className='model-library-details';layout.append(list,details);
+ const modelRange=el('div');modelRange.className='model-library-count';modelRange.setAttribute('aria-live','polite');
+ let limit=MODEL_BATCH_SIZE,totalModels=0;
+ list.addEventListener('scroll',()=>{
+  if(disposed||!dialog.open||limit>=totalModels||list.scrollHeight-list.scrollTop-list.clientHeight>160)return;
+  limit+=MODEL_BATCH_SIZE;renderList();
+ },{passive:true});
+ const status=el('p');status.className='model-library-status';status.setAttribute('role','status');status.setAttribute('aria-label',t('Model library status'));status.textContent=initialError;dialog.append(heading,tools,layout,modelRange,status);parent.append(dialog);
  dialog.addEventListener('keydown',event=>event.stopPropagation());dialog.addEventListener('cancel',()=>controller?.abort());
  const report=(error:unknown)=>{status.textContent=error instanceof Error?error.message:String(error);};
  const link=(label:string,url:string)=>{const a=el('a',label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a;};
@@ -150,14 +147,8 @@ export function mountModelLibraryPanel(parent:HTMLElement,session:CadSession,eva
    for(const card of cards.values())card.disabled=working;
    cardsDisabled=working;
   }
-  previous.disabled=working||page===0;
-  nextPage.disabled=working||page+1>=pageCount;
  }
- function goToPage(index:number){
-  if(working||index<0||index>=pageCount)return;
-  page=index;list.scrollTop=0;renderList();
- }
- function resetPage(){page=0;list.scrollTop=0;}
+ function resetList(){limit=MODEL_BATCH_SIZE;list.scrollTop=0;}
  function createCard(onSelect:()=>void){
   const card=el('button');card.type='button';card.className='model-library-card';card.disabled=working;
   card.setAttribute('aria-pressed','false');
@@ -183,7 +174,7 @@ export function mountModelLibraryPanel(parent:HTMLElement,session:CadSession,eva
  function rememberCard(item:LibraryItem,card:HTMLButtonElement){
   if(!canReusePreview(card))return;
   recentCards.set(item,card);
-  if(recentCards.size>MODELS_PER_PAGE){
+  if(recentCards.size>MODEL_BATCH_SIZE){
    const oldest=recentCards.keys().next();
    if(!oldest.done)recentCards.delete(oldest.value);
   }
@@ -193,17 +184,14 @@ export function mountModelLibraryPanel(parent:HTMLElement,session:CadSession,eva
   if(!reuseRecent)recentCards.clear();
   const scroll=list.scrollTop;
   const {assets:matches,folders:archiveMatches,projects:projectMatches,catalog:catalogMatches}=matchingModels();
-  const total=projectMatches.length+matches.length+archiveMatches.length+catalogMatches.length;
-  pageCount=Math.max(1,Math.ceil(total/MODELS_PER_PAGE));
-  page=Math.min(page,pageCount-1);
-  const start=page*MODELS_PER_PAGE,end=start+MODELS_PER_PAGE;
-  const pageSlice=<Item,>(items:readonly Item[],offset:number)=>items.slice(Math.max(0,start-offset),Math.max(0,end-offset));
-  list.dataset.modelCount=String(total);
-  pages.hidden=total===0;
-  previous.hidden=nextPage.hidden=pageCount===1;
-  if(total)modelRange.textContent=t`${start+1}–${Math.min(total,end)} of ${total} models`;
+  totalModels=projectMatches.length+matches.length+archiveMatches.length+catalogMatches.length;
+  const end=Math.min(limit,totalModels);
+  const visibleItems=<Item,>(items:readonly Item[],offset:number)=>items.slice(0,Math.max(0,end-offset));
+  list.dataset.modelCount=String(totalModels);
+  modelRange.hidden=totalModels===0;
+  if(totalModels)modelRange.textContent=t`${1}–${end} of ${totalModels} models`;
   const next=new Map<LibraryItem,HTMLButtonElement>();
-  for(const project of pageSlice(projectMatches,0)){
+  for(const project of visibleItems(projectMatches,0)){
    let card=takeCard(project);
    if(!card){
     card=createCard(()=>{selectedProject=project;selected=undefined;archiveSelection=undefined;catalogSelection=undefined;});
@@ -211,7 +199,7 @@ export function mountModelLibraryPanel(parent:HTMLElement,session:CadSession,eva
    }
    next.set(project,card);
   }
-  for(const asset of pageSlice(matches,projectMatches.length)){
+  for(const asset of visibleItems(matches,projectMatches.length)){
    let card=cardPreviews===options?.previews?takeCard(asset):undefined;
    if(!card){
     card=createCard(()=>{selectedProject=undefined;selected=asset;archiveSelection=undefined;catalogSelection=undefined;});
@@ -222,7 +210,7 @@ export function mountModelLibraryPanel(parent:HTMLElement,session:CadSession,eva
    }
    next.set(asset,card);
   }
-  for(const folder of pageSlice(archiveMatches,projectMatches.length+matches.length)){
+  for(const folder of visibleItems(archiveMatches,projectMatches.length+matches.length)){
    let card=takeCard(folder);
    if(!card){
     card=createCard(()=>{selectedProject=undefined;selected=undefined;archiveSelection=folder;catalogSelection=undefined;});
@@ -231,7 +219,7 @@ export function mountModelLibraryPanel(parent:HTMLElement,session:CadSession,eva
    }
    next.set(folder,card);
   }
-  for(const model of pageSlice(catalogMatches,projectMatches.length+matches.length+archiveMatches.length)){
+  for(const model of visibleItems(catalogMatches,projectMatches.length+matches.length+archiveMatches.length)){
    let card=takeCard(model);
    if(!card&&kcad){
     card=createCard(()=>{selectedProject=undefined;selected=undefined;archiveSelection=undefined;catalogSelection=model;});
@@ -442,21 +430,21 @@ export function mountModelLibraryPanel(parent:HTMLElement,session:CadSession,eva
    if(!disposed&&!loaded&&filter.value!=='projects')renderList();
   });
  }
- search.oninput=()=>{resetPage();renderList();};
+ search.oninput=()=>{resetList();renderList();};
  filter.onchange=()=>{
-  resetPage();selectedProject=undefined;selected=undefined;archiveSelection=undefined;catalogSelection=undefined;
+  resetList();selectedProject=undefined;selected=undefined;archiveSelection=undefined;catalogSelection=undefined;
   if(filter.value==='projects'&&!loaded&&!working)status.textContent='';
   loadCatalogue();if(filter.value==='kcad'||filter.value.startsWith('kcad:'))loadKcad();renderList();renderDetails();
  };
  file.onchange=async()=>{const chosen=file.files?.[0];file.value='';if(!chosen||working)return;try{if(chosen.size>4*1024*1024)throw new Error(t('Catalogue exceeds 4 MiB'));const parsed=parseModelLibraryCatalogue(await chosen.text());if(disposed||working)return;if(!parsed.valid)throw new Error(parsed.errors.join(' '));
   // An opened catalogue refers to the bundled model files, so those have to arrive first.
   if(!loaded){if(filter.value==='projects')filter.value='';loadCatalogue();await loading;if(disposed||working)return;}
-  catalogue=parsed.catalogue;loaded=true;resetPage();selectedProject=undefined;selected=undefined;archiveSelection=undefined;catalogSelection=undefined;search.value=filter.value='';status.textContent='';renderList();renderDetails();}catch(error){if(!disposed)report(error);}};
+  catalogue=parsed.catalogue;loaded=true;resetList();selectedProject=undefined;selected=undefined;archiveSelection=undefined;catalogSelection=undefined;search.value=filter.value='';status.textContent='';renderList();renderDetails();}catch(error){if(!disposed)report(error);}};
  return {
   open(filterMode?:'projects'){
    if(disposed||dialog.open)return;
    if(filterMode){
-    resetPage();filter.value=filterMode;search.value='';selectedProject=undefined;selected=undefined;archiveSelection=undefined;catalogSelection=undefined;
+    resetList();filter.value=filterMode;search.value='';selectedProject=undefined;selected=undefined;archiveSelection=undefined;catalogSelection=undefined;
     if(!loaded&&!working)status.textContent='';
    }
    loadCatalogue();offerKcad();renderList();if(!working)renderDetails();

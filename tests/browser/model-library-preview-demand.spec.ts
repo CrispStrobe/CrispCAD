@@ -23,9 +23,11 @@ test('model and Adafruit previews load near the viewport and work offline after 
  const cards=dialog.locator('.model-library-card'),first=await cards.first().textContent();
  await expect(cards).toHaveCount(36);
  expect(previewRequests.length).toBeLessThan(40);
- await dialog.getByRole('button',{name:'Next page',exact:true}).click();
- await expect(cards.first()).not.toHaveText(first!);
- await expect(cards).toHaveCount(36);
+ const list=dialog.getByLabel('Catalogue models',{exact:true});
+ await list.evaluate(element=>{element.scrollTop=element.scrollHeight;});
+ await expect(cards).toHaveCount(72);
+ await expect(cards.first()).toHaveText(first!);
+ expect(await list.evaluate(element=>element.scrollTop)).toBeGreaterThan(0);
  const folder=adafruitArchive.folders.filter(f=>f.name!=='Adafruit archive files').at(-1)!;
  const chooseFolder=async()=>{
   await dialog.getByLabel('Search models').fill(folder.name);
