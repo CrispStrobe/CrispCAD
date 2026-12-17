@@ -21,10 +21,13 @@ it('checks a pick question: what, how many, which body',()=>{
  expect(checkPickQuestion({question:' Which edge? ',pick:'edges',body:'Plate'},doc)).toEqual({kind:'pick',text:'Which edge?',pick:'edges',min:1,max:1,body:plate});
  expect(checkPickQuestion({question:'Which?',pick:'faces',min:2,max:4},doc)).toMatchObject({min:2,max:4});
  expect(()=>checkPickQuestion({question:'',pick:'edges'},doc)).toThrow('The question is required.');
- expect(()=>checkPickQuestion({question:'x',pick:'vertices'},doc)).toThrow('pick is bodies, edges or faces.');
+ expect(()=>checkPickQuestion({question:'x',pick:'vertices'},doc)).toThrow('pick is bodies, edges, faces, points or sketch.');
  expect(()=>checkPickQuestion({question:'x',pick:'edges',min:3,max:2},doc)).toThrow(/min not above max/);
  expect(()=>checkPickQuestion({question:'x',pick:'edges',body:'Nope'},doc)).toThrow('There is no top-level body Nope.');
  expect(()=>checkPickQuestion({question:'x',pick:'bodies',body:'Plate'},doc)).toThrow(/only goes with/);
+ expect(()=>checkPickQuestion({question:'x',pick:'sketch',body:'Plate'},doc)).toThrow(/only goes with/);
+ expect(checkPickQuestion({question:'Where?',pick:'points',min:1,max:3,body:'Plate'},doc)).toEqual({kind:'pick',text:'Where?',pick:'points',min:1,max:3,body:plate});
+ expect(checkPickQuestion({question:'Which sketch?',pick:'sketch'},doc)).toEqual({kind:'pick',text:'Which sketch?',pick:'sketch',min:1,max:1});
  expect(()=>checkPickQuestion({question:'x'.repeat(301),pick:'edges'},doc)).toThrow(/more than 300/);
 });
 
@@ -41,6 +44,18 @@ it('says when a pick fits, and reads only answers that fit the question',()=>{
  expect(readAskAnswer({outcome:'answered',chosen:2},choose)).toEqual({outcome:'answered',chosen:{index:2,label:'B'}});
  expect(readAskAnswer({outcome:'answered',chosen:3},choose).outcome).toBe('stale');
  expect(readAskAnswer({outcome:'answered',chosen:{index:1,label:'A'}},choose)).toEqual({outcome:'answered',chosen:{index:1,label:'A'}});
+ // Points and sketch picks (P21 follow-up).
+ const pq=checkPickQuestion({question:'Where?',pick:'points',min:1,max:2,body:plate},doc);
+ const onePt={bodies:[],points:[{point:[10,5,10] as readonly [number,number,number],body:{id:plate,name:'Plate'}}]};
+ expect(pickFits(pq,onePt)).toBeUndefined();
+ expect(pickFits(pq,{bodies:[],points:[{point:[10,5,10],body:{id:post,name:'Post'}}]})).toBe('Choose them on the body the agent named.');
+ expect(readAskAnswer({outcome:'answered',picked:onePt},pq)).toEqual({outcome:'answered',picked:onePt});
+ expect(readAskAnswer({outcome:'answered',picked:{bodies:[],points:[{point:[NaN,0,0]}]}},pq).outcome).toBe('stale');
+ const sq=checkPickQuestion({question:'Which sketch?',pick:'sketch'},doc);
+ const oneSk={bodies:[],sketches:[{id:'sk1',name:'Profile',plane:'XY'}]};
+ expect(pickFits(sq,oneSk)).toBeUndefined();
+ expect(pickFits(sq,{bodies:[],sketches:[]})).toBe('Choose 1 sketches.');
+ expect(readAskAnswer({outcome:'answered',picked:oneSk},sq)).toEqual({outcome:'answered',picked:oneSk});
 });
 
 it('checks variant labels and words the refusals',()=>{

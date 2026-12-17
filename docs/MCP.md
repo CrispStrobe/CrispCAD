@@ -232,13 +232,16 @@ In a live session the agent need not guess which edge or face is meant (P21, `pa
 - `cad_get_selection` returns what is selected in the editor now, as stable names: bodies (id, name) and, after the
   user went into a body with a second tap, its chosen edges (number and reference `faceA+faceB`, as `fillet`,
   `chamfer` and mates take them) and faces (stable name and description).
-- `cad_ask_user` with `pick` (`bodies`, `edges` or `faces`; `min`/`max` 1 to 64; `body` to keep it to one body) shows
-  the question in a card over the view; the user taps with the editor's own selection, the card says what is chosen
-  and *Send* is only possible when the count fits. The answer has `picked` in the same form as `cad_get_selection`.
-- `cad_ask_user` with `variants` (2 or 3, each a `label` and CAD terminal `commands` as `cad_run_commands` takes them)
-  builds each on a copy of the model (a variant that fails or changes nothing is refused before the user sees it) and
-  shows a picture of each beside the model with what it changes. The chosen one is applied as one Undo step without
-  being shown again (the choice was the approval); the answer has `chosen: {index, label}` and the new revision.
+- `cad_ask_user` with `pick` (`bodies`, `edges`, `faces`, `points` or `sketch`; `min`/`max` 1 to 64; `body` to keep
+  edges, faces or points to one body) shows the question in a card over the view; the user taps with the editor's own
+  selection (or picks 3D points on the model/workplane, or chooses sketches in the card), the card says what is chosen
+  and *Send* is only possible when the count fits. The answer has `picked` in the same form as `cad_get_selection`
+  (plus `points` or `sketches` when requested).
+- `cad_ask_user` with `variants` (2 or 3, each a `label` and either CAD terminal `commands` as `cad_run_commands` takes
+  them or a CAD Script `script`, optionally with `objectId` to update an existing coded body) builds each on a copy of
+  the model (a variant that fails or changes nothing is refused before the user sees it) and shows a picture of each
+  beside the model with what it changes. The chosen one is applied as one Undo step without being shown again (the
+  choice was the approval); the answer has `chosen: {index, label}` and the new revision.
 - *I won't answer* / *None of these* fail the call with the note the user typed. The call waits up to 10 minutes
   outside the time limit, like a change being reviewed. A change of the model while variants are shown closes the
   question ("Read the model again and ask again").

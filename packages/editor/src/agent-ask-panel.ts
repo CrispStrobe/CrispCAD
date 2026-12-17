@@ -5,7 +5,7 @@
 // agent's change (agent-review-panel.ts): a picture of each, what it changes, Choose. Both can be declined with
 // a reason. The agent's question and labels are shown as text only.
 import {AGENT_REASON_MAX,pickFits,reviewAgentChange,t} from '@brickwright/cad-core';
-import type {AgentAskAnswer,AgentPicked,AgentQuestion,CadSession} from '@brickwright/cad-core';
+import type {AgentAskAnswer,AgentPickKind,AgentPicked,AgentPickedPoint,AgentPickedSketch,AgentQuestion,CadSession} from '@brickwright/cad-core';
 import type {GeometryResult} from '@brickwright/cad-geometry';
 import {boxOf,draw} from './agent-review-panel.js';
 
@@ -17,6 +17,8 @@ export interface AgentAskHost {
  readonly session:CadSession;
  /** The selection now, as stable names. */
  picked():AgentPicked;
+ /** Picks 3D points on a body surface or the workplane; returns a cancel callback. */
+ pickPoint?(onPoint:(hit:{point:readonly [number,number,number];objectId?:string})=>void,requireBody?:boolean):()=>void;
  current():Promise<GeometryResult>;
  evaluate(document:import('@brickwright/cad-core').CadDocument):Promise<GeometryResult>;
 }
@@ -26,7 +28,9 @@ function reasonField(){
  const label=el('label','tool-setting agent-review-reason',t('Note for the agent (optional)')),input=el('input');
  input.type='text';input.maxLength=AGENT_REASON_MAX;input.autocomplete='off';label.append(input);return {label,input};
 }
-const what=(pick:'bodies'|'edges'|'faces',n:number)=>pick==='bodies'?(n===1?t('body'):t('bodies')):pick==='edges'?(n===1?t('edge'):t('edges')):(n===1?t('face'):t('faces'));
+const what=(pick:AgentPickKind,n:number)=>pick==='bodies'?(n===1?t('body'):t('bodies')):pick==='edges'?(n===1?t('edge'):t('edges')):pick==='faces'?(n===1?t('face'):t('faces')):pick==='points'?(n===1?t('point'):t('points')):(n===1?t('sketch'):t('sketches'));
+const round3=(n:number)=>Math.round(n*1000)/1000;
+const planeLabel=(plane:import('@brickwright/cad-core').SketchPlacement)=>typeof plane==='string'?plane:plane.face;
 
 export function mountAgentAskPanel(host:AgentAskHost){
  let close:(()=>void)|undefined;
@@ -34,14 +38,14 @@ export function mountAgentAskPanel(host:AgentAskHost){
   close?.();
   return new Promise<AgentAskAnswer>((resolve,reject)=>{
    const reason=reasonField();
-   let ended=false,timer:ReturnType<typeof setInterval>|undefined;
+   let ended=false,timer:ReturnType<typeof setInterval>|undefined,stopPick:(()=>void)|undefined;
    const frame=question.kind==='pick'?el('section','agent-ask'):el('aside','tool-panel agent-ask-choose');
    frame.setAttribute('role','region');frame.setAttribute('aria-label',t('Question from the agent'));
    const head=el('div',question.kind==='pick'?'agent-ask-head':'tool-panel-header');head.append(el('h2','',t('The agent asks')));
    const text=el('p','agent-ask-question',question.text);
    const status=el('p','agent-ask-status');status.setAttribute('role','status');
    function end(answer?:AgentAskAnswer,error?:Error){
-    if(ended)return;ended=true;close=undefined;if(timer)clearInterval(timer);signal.removeEventListener('abort',aborted);frame.remove();
+    if(ended)return;ended=true;close=undefined;if(timer)clearInterval(timer);stopPick?.();stopPick=undefined;signal.removeEventListener('abort',aborted);frame.remove();
     if(question.kind==='choose'&&!host.main.querySelector(':scope>.tool-panel'))delete host.main.dataset.tool;
     host.canvas.focus({preventScroll:true});
     if(answer)resolve(answer);else reject(error??new Error(t('The agent’s question was withdrawn.')));
@@ -55,16 +59,61 @@ export function mountAgentAskPanel(host:AgentAskHost){
    if(question.kind==='pick'){
     const bodyName=question.body?host.session.state.document.nodes[question.body]?.name:undefined;
     const count=question.min===question.max?t`Choose ${question.min} ${what(question.pick,question.min)}`:t`Choose ${question.min} to ${question.max} ${what(question.pick,question.max)}`;
-    const how=question.pick==='bodies'?t('Tap them in the view.'):bodyName?t`Tap ${bodyName}, then tap it again to reach its ${what(question.pick,2)}.`:t`Tap the body, then tap it again to reach its ${what(question.pick,2)}.`;
+    const how=question.pick==='bodies'?t('Tap them in the view.'):question.pick==='points'?(bodyName?t`Tap points on ${bodyName}.`:t('Tap points on the model or workplane.')):question.pick==='sketch'?t('Choose from the sketches below.'):bodyName?t`Tap ${bodyName}, then tap it again to reach its ${what(question.pick,2)}.`:t`Tap the body, then tap it again to reach its ${what(question.pick,2)}.`;
     const hint=el('p','agent-ask-hint',`${count}. ${how}`),chosen=el('p','agent-ask-chosen');chosen.setAttribute('aria-live','polite');
-    const send=button(t('Send'),()=>{const picked=host.picked();if(pickFits(question,picked))return;end({outcome:'answered',picked,...(note()?{reason:note()}:{})});},'primary'),no=button(t('I won’t answer'),decline);
-    const row=el('div','agent-ask-actions');row.append(no,send);
-    frame.append(head,text,hint,chosen,reason.label,row,status);host.view.append(frame);
-    if(question.body&&question.pick!=='bodies')host.session.select([question.body]);
+    const pickedPoints:AgentPickedPoint[]=[];
+    const chosenSketches:AgentPickedSketch[]=[];
+    const currentPick=():AgentPicked=>question.pick==='points'?{bodies:[],points:[...pickedPoints]}:question.pick==='sketch'?{bodies:[],sketches:[...chosenSketches]}:host.picked();
+    const send=button(t('Send'),()=>{const picked=currentPick();if(pickFits(question,picked))return;end({outcome:'answered',picked,...(note()?{reason:note()}:{})});},'primary'),no=button(t('I won’t answer'),decline);
+    const row=el('div','agent-ask-actions');row.append(no);
+    const extra:HTMLElement[]=[];
+    let clearBtn:HTMLButtonElement|undefined;
+    if(question.pick==='points'){
+     clearBtn=button(t('Clear'),()=>{pickedPoints.length=0;refresh();});
+     row.append(clearBtn);
+     stopPick=host.pickPoint?.(hit=>{
+      if(ended)return;
+      const pt:[number,number,number]=[round3(hit.point[0]),round3(hit.point[1]),round3(hit.point[2])];
+      const node=hit.objectId?host.session.state.document.nodes[hit.objectId]:undefined;
+      const entry:AgentPickedPoint={point:pt,...(node?{body:{id:node.id,name:node.name}}:{})};
+      if(pickedPoints.length>=question.max)pickedPoints.shift();
+      pickedPoints.push(entry);refresh();
+     },Boolean(question.body));
+    }else if(question.pick==='sketch'){
+     const list=el('div','agent-ask-sketches');
+     const sketches=Object.values(host.session.state.document.sketches??{});
+     if(!sketches.length){list.append(el('p','agent-ask-hint',t('No sketches in the model yet.')));}
+     else{
+      for(const sk of sketches){
+       const item:AgentPickedSketch={id:sk.id,name:sk.name,plane:planeLabel(sk.plane)};
+       const btn=button(`${sk.name} (${item.plane})`,()=>{
+        const idx=chosenSketches.findIndex(s=>s.id===sk.id);
+        if(idx>=0)chosenSketches.splice(idx,1);
+        else{if(chosenSketches.length>=question.max)chosenSketches.shift();chosenSketches.push(item);}
+        for(const b of list.querySelectorAll<HTMLButtonElement>('button'))b.setAttribute('aria-pressed',String(chosenSketches.some(s=>s.id===b.dataset.sketchId)));
+        refresh();
+       });
+       btn.dataset.sketchId=sk.id;btn.setAttribute('aria-pressed','false');
+       list.append(btn);
+      }
+     }
+     extra.push(list);
+    }
+    row.append(send);
+    frame.append(head,text,hint,...extra,chosen,reason.label,row,status);host.view.append(frame);
+    if(question.body&&question.pick!=='bodies'&&question.pick!=='sketch'&&question.pick!=='points')host.session.select([question.body]);
     const refresh=()=>{
-     const picked=host.picked(),n=question.pick==='bodies'?picked.bodies.length:question.pick==='edges'?picked.edges?.length??0:picked.faces?.length??0;
-     const names=question.pick==='bodies'?picked.bodies.map(b=>b.name).join(', '):picked.body?.name??'';
-     chosen.textContent=n?(question.pick==='bodies'?t`Chosen: ${names}`:t`Chosen: ${n} ${what(question.pick,n)} of ${names}`):t('Nothing chosen yet.');
+     const picked=currentPick();
+     const n=question.pick==='bodies'?picked.bodies.length:question.pick==='edges'?picked.edges?.length??0:question.pick==='faces'?picked.faces?.length??0:question.pick==='points'?picked.points?.length??0:picked.sketches?.length??0;
+     if(question.pick==='points'){
+      chosen.textContent=n?t`Chosen: ${picked.points!.map(p=>`(${p.point.join(', ')})`).join('; ')}`:t('Nothing chosen yet.');
+      if(clearBtn)clearBtn.disabled=!n;
+     }else if(question.pick==='sketch'){
+      chosen.textContent=n?t`Chosen: ${picked.sketches!.map(s=>s.name).join(', ')}`:t('Nothing chosen yet.');
+     }else{
+      const names=question.pick==='bodies'?picked.bodies.map(b=>b.name).join(', '):picked.body?.name??'';
+      chosen.textContent=n?(question.pick==='bodies'?t`Chosen: ${names}`:t`Chosen: ${n} ${what(question.pick,n)} of ${names}`):t('Nothing chosen yet.');
+     }
      const problem=pickFits(question,picked);send.disabled=!!problem;send.title=problem??'';
     };
     refresh();timer=setInterval(()=>{if(!ended)refresh();},300);

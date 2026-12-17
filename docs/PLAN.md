@@ -86,7 +86,6 @@ joint; a real weighed and timed print against the estimate; profile sharing betw
 turning on the bed. **Done when** each measurement is in the profile or HISTORY.md. List: [PRINTING.md](PRINTING.md).
 
 **P41. Small follow-ups (each S, take along).**
-- P21: a pick that asks for points or a sketch; variants given as scripts.
 - P27: run the LDraw corpus through `repair`; self-crossing inside one shell is only found, not fixed; two shells touching in a face stay two.
 - P14: BrickWright's plane picker offers faces through the SDK (with the next pin, P1).
 - P4b: a ring or fill for the gaps in wheels and gears (3739, 6573); the time for parts with a thousand rims (u9221) ([LDRAW.md](LDRAW.md#closing-parts)).
