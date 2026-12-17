@@ -40,7 +40,7 @@ import {t} from './i18n.js';
 import type {MateBodyFaces} from './mates.js';
 import {formatMateFaces} from './mates.js';
 
-export type ExactOperation='export-step'|'measure'|'feature-display'|'edges'|'edge-names'|'import-step'|'import-step-features'|'import-freecad'|'drawing'|'section'|'step-evidence'|'faces'|'flat-pattern'|'freeform';
+export type ExactOperation='export-step'|'measure'|'feature-display'|'edges'|'edge-names'|'import-step'|'import-iges'|'import-step-features'|'import-freecad'|'drawing'|'section'|'step-evidence'|'faces'|'flat-pattern'|'freeform';
 export interface ExactCommandRequest {
  readonly operation:ExactOperation;
  /** Snapshot taken when the command ran. */
@@ -132,6 +132,8 @@ export type ExactCommandResult=
  |{readonly operation:'import-step';readonly kernel:ExactKernelReport;readonly bodies:readonly ImportedExactBodyReport[];readonly notes:readonly string[];
   /** IGES files: the IGES reader's report (translated lines: what it read, built and left out). */
   readonly report?:readonly string[];readonly timing?:ExactTiming}
+ |{readonly operation:'import-iges';readonly kernel:ExactKernelReport;readonly bodies:readonly ImportedExactBodyReport[];readonly notes:readonly string[];
+  readonly report?:readonly string[];readonly timing?:ExactTiming}
  /** A FreeCAD file: its bodies, sketches, parameters and groups as a fragment to insert, and the report. */
  /** A STEP part read into features (P36): bodies, sketches and parameters as a fragment to insert, the report. */
  |{readonly operation:'import-step-features';readonly kernel:ExactKernelReport;readonly fragment:CadDocument;readonly report:readonly string[];readonly features:readonly StepFeatureOutcome[];readonly bodies:readonly StepFeatureBody[];readonly timing?:ExactTiming}
@@ -205,7 +207,7 @@ export const kernelLabel=(kernel:ExactKernelReport)=>`${kernel.id} · ${kernel.p
 export const timingLine=(timing?:ExactTiming)=>timing?['\n'+t`Exact kernel: load ${Math.round(timing.loadMs)} ms · run ${Math.round(timing.runMs)} ms · WASM memory ${Math.round(timing.memoryBytes/1048576)} MiB`]:[];
 /** Terminal/CLI text for a result, and the STEP file for an export. */
 export function formatExactResult(result:ExactCommandResult,document:CadDocument):ExactCommandOutput{
- if(result.operation==='import-step')throw new Error(t('Import STEP files with import step.'));
+ if(result.operation==='import-step'||result.operation==='import-iges')throw new Error(t('Import STEP files with import step.'));
  if(result.operation==='import-freecad')throw new Error(t('Import FreeCAD files with import freecad.'));
  if(result.operation==='import-step-features')throw new Error(t('Import STEP files with import step.'));
  if(result.operation==='drawing'||result.operation==='section')throw new Error(t('Exact drawings are made in the drawing workspace.'));
@@ -667,8 +669,9 @@ export async function runStepFeatureImport(session:CadSession,host:ExactCommandH
 async function runExactImport(session:CadSession,host:ExactCommandHost,file:{name:string;bytes:Uint8Array},format:'step'|'iges',options:{signal?:AbortSignal;record?:CommitWrapper}):Promise<ExactEditOutput&{ids:string[]}>{
  const name=file.name;
  const revision=session.state.revision,sha256=await sha256Hex(file.bytes);
- const result=await host.run({operation:'import-step',document:session.state.document,bodies:[],step:{name,bytes:file.bytes}},options.signal);
- if(result.operation!=='import-step')throw new Error(t('The exact kernel returned an unexpected result.'));
+ const op=format==='iges'?'import-iges' as const:'import-step' as const;
+ const result=await host.run({operation:op,document:session.state.document,bodies:[],step:{name,bytes:file.bytes}},options.signal);
+ if(result.operation!=='import-step'&&result.operation!=='import-iges')throw new Error(t('The exact kernel returned an unexpected result.'));
  if(session.state.revision!==revision)throw new Error(format==='iges'?t('The model changed while the exact kernel was reading the IGES file. Import it again.'):t('The model changed while the exact kernel was reading the STEP file. Import it again.'));
  const invocation=`import ${format} ${/^[\w.-]+$/.test(name)?name:quote(name)}`,count=result.bodies.length;
  // The file's assembly becomes named groups; a body alone in its occurrence takes that occurrence's name.

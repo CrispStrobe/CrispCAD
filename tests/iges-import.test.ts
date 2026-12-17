@@ -140,7 +140,14 @@ describe('the report and the refusals',()=>{
   const box=readFileSync(join(FIXTURES,'box-brep.igs'),'utf8'),encode=(s:string)=>new TextEncoder().encode(s);
   await refused('sheet.igs',fixture('sheet.igs'),/1 of the file's 1 surfaces do not close into a solid \(4 open edges; entity 144 \(trimmed surface\)/);
   await refused('wireframe.igs',fixture('wireframe.igs'),/holds no solid and no surfaces that close into one \(it holds 2 × 110\)/);
-  await refused('conic-boundary.igs',fixture('conic-boundary.igs'),/entity 104 \(conic arc\) at directory entry 1: this curve type is not supported/);
+  // conic-boundary.igs now parses entity 104 (ellipse), failing only because 1 plane does not close a solid.
+  await refused('conic-boundary.igs',fixture('conic-boundary.igs'),/1 of the file's 1 surfaces do not close into a solid/);
+  const offsetCurve=writeIgesFixture({name:'offset-curve.igs',entities:[
+   {type:110,params:[0,0,0,10,0,0]},
+   {type:130,params:[1,1,0,0,1,0,0,0,0,0,0,0,0,0,0,1]},
+   {type:108,form:1,params:[0,0,1,0,3,0,0,0,1]},
+  ]});
+  await refused('offset-curve.igs',encode(offsetCurve),/entity 130 \(offset curve\) at directory entry 3: this curve type is not supported/);
   await refused('cut.igs',encode(box.slice(0,box.length>>1)),/incomplete: it has no Terminate section/);
   await refused('short.igs',encode(box.split('\n').filter(l=>l[72]!=='P'||Number(l.slice(73))<20).join('\n')),/incomplete: its Terminate section counts \d+ P records but the file has 19/);
   await refused('notes.igs',encode('solid cube\nendsolid cube\n'),/not an IGES file/);
@@ -168,6 +175,89 @@ describe('the report and the refusals',()=>{
   expect(a.step).toMatch(/RATIONAL_B_SPLINE_SURFACE/);
   expect(a.bodies).toEqual([{name:'half',color:null,faces:4}]);
  });
+ it('imports conic arcs (104), parametric spline curves (112), parametric spline surfaces (114) and repeated 408 linked instances (P6)',async()=>{
+  const enc=(s:string)=>new TextEncoder().encode(s);
+  // 1. Conic arc (104, ellipse rx=10, ry=6) extruded by 122 to h=15 and capped by two 108 bounded planes.
+  const ellipseIgs=writeIgesFixture({name:'ellipse-cyl.igs',entities:[
+   {type:104,form:1,params:[1/100,0,1/36,0,0,-1,0,10,0,10,0]}, // DE 1: bottom ellipse z=0
+   {type:104,form:1,params:[1/100,0,1/36,0,0,-1,15,10,0,10,0]}, // DE 3: top ellipse z=15
+   {type:122,params:[1,10,0,15]}, // DE 5: tabulated cylinder along +z
+   {type:108,form:1,params:[0,0,1,0,1,0,0,0,1]}, // DE 7: bottom cap z=0
+   {type:108,form:1,params:[0,0,1,15,3,0,0,0,1]}, // DE 9: top cap z=15
+  ]});
+  const s1=createCadSession(undefined,{kernels});
+  await runIgesImport(s1,host,{name:'ellipse-cyl.igs',bytes:enc(ellipseIgs)});
+  const n1=s1.state.document.nodes[s1.state.document.roots[0]];
+  expect(n1.kind).toBe('exact-body');
+  expect(n1.kind==='exact-body'?n1.measures.volume:0).toBeCloseTo(Math.PI*10*6*15,1);
+  s1.dispose();
+
+  // 2. Parametric spline curve (112, cubic arch x=10s, y=4s-4s^2, z=0) + closing line, extruded h=8.
+  const splineCurveIgs=writeIgesFixture({name:'spline112.igs',entities:[
+   {type:112,params:[3,2,3,1,0,1, 0,10,0,0, 0,4,-4,0, 0,0,0,0]}, // DE 1: bottom arch z=0
+   {type:110,params:[10,0,0,0,0,0]}, // DE 3: bottom line z=0
+   {type:102,params:[2,1,3]}, // DE 5: bottom loop
+   {type:112,params:[3,2,3,1,0,1, 0,10,0,0, 0,4,-4,0, 8,0,0,0]}, // DE 7: top arch z=8
+   {type:110,params:[10,0,8,0,0,8]}, // DE 9: top line z=8
+   {type:102,params:[2,7,9]}, // DE 11: top loop
+   {type:122,params:[1,0,0,8]}, // DE 13: curved side
+   {type:122,params:[3,10,0,8]}, // DE 15: flat side
+   {type:108,form:1,params:[0,0,1,0,5,0,0,0,1]}, // DE 17: bottom cap
+   {type:108,form:1,params:[0,0,1,8,11,0,0,0,1]}, // DE 19: top cap
+  ]});
+  const s2=createCadSession(undefined,{kernels});
+  await runIgesImport(s2,host,{name:'spline112.igs',bytes:enc(splineCurveIgs)});
+  const n2=s2.state.document.nodes[s2.state.document.roots[0]];
+  expect(n2.kind).toBe('exact-body');
+  expect(n2.kind==='exact-body'?n2.measures.volume:0).toBeCloseTo(160/3,1);
+  s2.dispose();
+
+  // 3. Parametric spline surface (114, 1x1 bicubic patch z=6 over [0,10]x[0,10]) stitched with 5 planar faces.
+  const pad48=new Array(48).fill(0);
+  const patch0=[
+   0,10,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0, // X(u,v) = 10*u
+   0,0,0,0, 10,0,0,0, 0,0,0,0, 0,0,0,0, // Y(u,v) = 10*v
+   6,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0,  // Z(u,v) = 6
+  ];
+  const rectLoop=(pts:[number,number,number][])=>({type:106,form:63,params:[2,pts.length,...pts.flat()]});
+  const splineSurfIgs=writeIgesFixture({name:'spline114.igs',entities:[
+   {type:114,params:[3,0,1,1, 0,1, 0,1, ...patch0,...pad48,...pad48,...pad48]}, // DE 1: top face z=6
+   rectLoop([[0,0,0],[10,0,0],[10,10,0],[0,10,0]]), // DE 3
+   {type:108,form:1,params:[0,0,1,0,3,0,0,0,1]}, // DE 5: bottom z=0
+   rectLoop([[0,0,0],[10,0,0],[10,0,6],[0,0,6]]), // DE 7
+   {type:108,form:1,params:[0,1,0,0,7,0,0,0,1]}, // DE 9: y=0
+   rectLoop([[10,0,0],[10,10,0],[10,10,6],[10,0,6]]), // DE 11
+   {type:108,form:1,params:[1,0,0,10,11,0,0,0,1]}, // DE 13: x=10
+   rectLoop([[10,10,0],[0,10,0],[0,10,6],[10,10,6]]), // DE 15
+   {type:108,form:1,params:[0,1,0,10,15,0,0,0,1]}, // DE 17: y=10
+   rectLoop([[0,10,0],[0,0,0],[0,0,6],[0,10,6]]), // DE 19
+   {type:108,form:1,params:[1,0,0,0,19,0,0,0,1]}, // DE 21: x=0
+  ]});
+  const s3=createCadSession(undefined,{kernels});
+  await runIgesImport(s3,host,{name:'spline114.igs',bytes:enc(splineSurfIgs)});
+  const n3=s3.state.document.nodes[s3.state.document.roots[0]];
+  expect(n3.kind).toBe('exact-body');
+  expect(n3.kind==='exact-body'?n3.measures.volume:0).toBeCloseTo(600,1);
+  s3.dispose();
+
+  // 4. Repeated rigid 408 subfigure instances of a 308 box become linked `instance` nodes.
+  const boxDef=igesFixtures()['box-brep.igs'];
+  const solidDe=boxDef.entities.length*2-1;
+  const repeated408=writeIgesFixture({name:'repeated-408.igs',entities:[
+   ...boxDef.entities,
+   {type:308,params:[0,'BOX',1,solidDe]}, // subfigure definition
+   {type:408,params:[solidDe+2,0,0,0,1]}, // instance 1 at origin
+   {type:408,params:[solidDe+2,50,0,0,1]}, // instance 2 shifted +50 X
+  ]});
+  const s4=createCadSession(undefined,{kernels});
+  await runIgesImport(s4,host,{name:'repeated-408.igs',bytes:enc(repeated408)});
+  const roots=s4.state.document.roots.map(id=>s4.state.document.nodes[id]);
+  expect(roots).toHaveLength(2);
+  expect(roots[0].kind).toBe('exact-body');
+  expect(roots[1].kind).toBe('instance');
+  expect(roots[1].kind==='instance'?roots[1].transform.position:[0,0,0]).toEqual([50,0,0]);
+  s4.dispose();
+ },120_000);
 });
 
 describe('stored like STEP bodies: exact work, persistence and Undo',()=>{
