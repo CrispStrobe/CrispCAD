@@ -82,4 +82,9 @@ export const messages:Record<string,string>={
  "Drag along Y":"Entlang Y ziehen",
  "Drag along Z":"Entlang Z ziehen",
  "Scale ring":"Ring skalieren",
+ "From selection":"Aus Auswahl",
+ "Fit a freeform cage around the selected body or surface":"Einen Freiform-Käfig um den gewählten Körper oder die gewählte Fläche legen",
+ "Reach":"Reichweite",
+ "Curvature":"Krümmung",
+ "Show cage":"Käfig zeigen",
 };

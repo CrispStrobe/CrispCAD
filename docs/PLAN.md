@@ -63,7 +63,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 and `docs/CAD-EDITOR-INTEGRATION.md` there has the dated note. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).
 
-**P12d. Freeform modelling (L).** Slice 1 shipped (document version 77: crisp box default, non-overlapping *Size* handle, optional *Combined manipulator* user setting, saved cage on `exact-body` with *Edit freeform cage*). Remaining future slices: start from existing body/surface, reach slider, curvature display, exact mitred creased-sheet offset (kernel lab). **Done when** remaining slices ship with unit tests and `chromium`/`ipad` specs.
+**P12d. Freeform modelling: kernel-lab leftover (S, kernel lab).** Slice 1 (v77: crisp box default, non-overlapping *Size* handle, optional *Combined manipulator*, saved cage on `exact-body`) and slice 2 (*From selection*, *Reach* soft-selection slider, *Curvature* per-vertex colour map, *Show cage* toggle) are done (HISTORY.md). Remaining kernel-lab item: exact mitred offset across creased sheets. **Done when** creased sheets offset exactly in kernel lab and are wired here with a test.
 
 **P37. Joints for printed parts: waiting for test prints.** Snap fit, twist lock, print-in-place hinge, dovetail are built
 (version 71). The owner prints the coupons and stores the best play (`printer pick <fit> <mm>`). **Done when** each was printed and

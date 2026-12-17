@@ -11,8 +11,11 @@ import type {ToolPreview} from './tool-preview.js';
 export function createPreviewOverlay(scene:THREE.Scene,preview:ToolPreview){
  const group=new THREE.Group();group.name='tool-preview';group.matrixAutoUpdate=false;scene.add(group);
  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(preview.positions,3));geometry.setIndex([...preview.indices]);
+ const hasColors=!!preview.colors&&preview.colors.length===preview.positions.length;
+ if(hasColors)geometry.setAttribute('color',new THREE.Float32BufferAttribute(preview.colors!,3));
  if(preview.look)geometry.computeVertexNormals();
- const surface=preview.look==='exact'?new THREE.MeshStandardMaterial({color:'#9aa7b4',metalness:.08,roughness:.65,side:THREE.DoubleSide})
+ const surface=hasColors?new THREE.MeshStandardMaterial({color:'#ffffff',vertexColors:true,metalness:.04,roughness:.55,transparent:preview.look==='shaded',opacity:preview.look==='shaded'?.88:1,side:THREE.DoubleSide})
+  :preview.look==='exact'?new THREE.MeshStandardMaterial({color:'#9aa7b4',metalness:.08,roughness:.65,side:THREE.DoubleSide})
   :preview.look==='shaded'?new THREE.MeshStandardMaterial({color:'#4f93ee',metalness:0,roughness:.5,transparent:true,opacity:.8,side:THREE.DoubleSide})
   :new THREE.MeshBasicMaterial({color:'#2f7fe8',transparent:true,opacity:.38,depthTest:false,depthWrite:false,side:THREE.DoubleSide});
  const mesh=new THREE.Mesh(geometry,surface);mesh.renderOrder=64;group.add(mesh);

@@ -127,3 +127,27 @@ test('a flat surface: domed, creased and thickened into a printable solid',async
  const measured=await m.run('measure exact Freeform',/volume/);expect(measured).toMatch(/volume [\d.]+ mm³/);
  await keep(info,s.taken,speed);
 });
+
+test('P12d slice 2: start from selection, reach slider, curvature display and cage visibility toggle',async({page},info)=>{
+ test.setTimeout(300_000);
+ await openModel(page,s=>{s.add({kind:'box',size:[30,20,10]},{name:'Target',transform:{position:[15,10,5],rotation:[0,0,0],scale:[1,1,1]}});});
+ const m=modelling(page,info),layer=page.locator('.freeform-layer');
+ await m.run('select Target',/Select/);
+ await menu(page,m,'Freeform (Prototype)');
+ const panel=panelOf(page);await exact(panel);
+ // From selection fits the 30 × 20 × 10 box (volume 6000 mm³).
+ const fromSel=panel.getByRole('button',{name:'From selection',exact:true});
+ await expect(fromSel).toBeEnabled();
+ await m.press(fromSel);await exact(panel);
+ await expect(panel).toContainText('6000.0 mm³');
+ // Reach slider, Curvature display and Show cage toggle.
+ const reach=panel.getByLabel('Reach',{exact:true});
+ await reach.fill('2');await expect(panel).toHaveAttribute('data-reach','2');
+ const curv=panel.getByLabel('Curvature',{exact:true});
+ await m.press(curv);await expect(panel).toHaveAttribute('data-curvature','true');
+ const showCage=panel.getByLabel('Show cage',{exact:true});
+ await m.press(showCage);await expect(layer).toBeHidden();
+ await m.press(showCage);await expect(layer).toBeVisible();
+ await m.press(panel.getByRole('button',{name:'Cancel',exact:true}));
+ await expect(panel).toBeHidden();
+});

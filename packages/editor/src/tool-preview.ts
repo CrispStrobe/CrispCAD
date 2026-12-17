@@ -14,7 +14,9 @@ export interface ToolPreview {readonly positions:readonly number[];readonly indi
  readonly warn?:readonly (readonly Vec3[])[];
  /** Freeform (prototype): `shaded` lights the blue preview so that its shape can be judged (it stays blue and see-through);
   * `exact` draws the exact result as a body is drawn. Left out: flat, as every other tool's preview. */
- readonly look?:'shaded'|'exact'}
+ readonly look?:'shaded'|'exact';
+ /** Optional per-vertex RGB colours in [0, 1] (length === positions.length), e.g. curvature display. */
+ readonly colors?:readonly number[]}
 /** Where a handle can sit, and the direction in which pulling it makes the value larger. */
 export interface HandleSpot {readonly at:Vec3;readonly direction:Vec3;
  /** How much the value grows per millimetre pulled, where that is not 1 (an angle: degrees). */

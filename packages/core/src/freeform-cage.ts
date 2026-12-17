@@ -51,6 +51,14 @@ export function sheetCage(width=60,depth=40,columns=4,rows=4,at:Vec3=[0,0,0]):Fr
  const points=Array.from({length:rows},(_,i)=>Array.from({length:columns},(_,j):Vec3=>[at[0]-width/2+width*j/(columns-1),at[1]-depth/2+depth*i/(rows-1),at[2]]));
  return {points,closed:false,creaseRows:[],creaseColumns:[]};
 }
+/** Fit a freeform cage to an existing body or surface bounding box (`min`..`max`). Thin boxes (< 0.5 mm in Z)
+ * become a flat sheet cage; solids become a box cage (crisp by default). */
+export function cageFromBounds(min:Vec3,max:Vec3,options:{crisp?:boolean}={}):FreeformCage{
+ const dx=Math.max(2,max[0]-min[0]),dy=Math.max(2,max[1]-min[1]),dz=max[2]-min[2];
+ const cx=(min[0]+max[0])/2,cy=(min[1]+max[1])/2;
+ if(dz<0.5)return sheetCage(dx,dy,4,4,[cx,cy,(min[2]+max[2])/2]);
+ return boxCage([dx,dy,Math.max(2,dz)],[cx,cy,min[2]],{crisp:options.crisp??true});
+}
 
 /** The runs of a direction between creases: indices into it, and whether the run goes round (no crease on a closed direction). */
 export interface CageRun {readonly indices:readonly number[];readonly periodic:boolean}
@@ -192,6 +200,54 @@ export function moveCagePoints(cage:FreeformCage,points:readonly CagePoint[],by:
  const out=copy(cage),seen=new Set<string>();
  for(const [r,c] of points){const key=`${r},${c}`;if(seen.has(key)||!out.points[r]?.[c])continue;seen.add(key);out.points[r][c]=add(out.points[r][c],by) as unknown as Vec3;}
  return out;
+}
+/** Move points by `by` with soft-selection falloff over `reach` cage rings (0 = chosen points only; 1..3 = smooth
+ * cosine falloff across neighbouring rows/columns, wrapping columns on closed tubes). */
+export function moveCagePointsWithReach(cage:FreeformCage,points:readonly CagePoint[],by:Vec3,reach:number):FreeformCage{
+ const rings=Math.max(0,Math.min(3,Math.round(reach)));
+ if(rings===0)return moveCagePoints(cage,points,by);
+ const out=copy(cage),rows=out.points.length,cols=out.points[0]?.length??0;
+ for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+  let dist=Infinity;
+  for(const [pr,pc] of points){
+   const dr=Math.abs(r-pr),dcRaw=Math.abs(c-pc),dc=cage.closed?Math.min(dcRaw,cols-dcRaw):dcRaw;
+   const d=Math.max(dr,dc);
+   if(d<dist)dist=d;
+  }
+  if(dist>rings)continue;
+  const weight=dist===0?1:0.5*(1+Math.cos(Math.PI*dist/(rings+1)));
+  out.points[r][c]=add(out.points[r][c],by,weight) as unknown as Vec3;
+ }
+ return out;
+}
+/** Per-vertex RGB curvature map (values in [0, 1]) for a cage preview mesh: flat = cyan-green, convex = warm amber/red,
+ * concave = deep blue/violet, using discrete umbrella-Laplacian mean curvature along vertex normals. */
+export function cageCurvatureColors(mesh:Pick<CageMesh,'positions'|'indices'>):number[]{
+ const n=mesh.positions.length/3,p=mesh.positions,idx=mesh.indices;
+ const nx=new Float64Array(n),ny=new Float64Array(n),nz=new Float64Array(n);
+ const sx=new Float64Array(n),sy=new Float64Array(n),sz=new Float64Array(n),deg=new Int32Array(n);
+ for(let t=0;t<idx.length;t+=3){
+  const a=idx[t],b=idx[t+1],c=idx[t+2];
+  const ax=p[3*a],ay=p[3*a+1],az=p[3*a+2],bx=p[3*b],by=p[3*b+1],bz=p[3*b+2],cx=p[3*c],cy=p[3*c+1],cz=p[3*c+2];
+  const ux=bx-ax,uy=by-ay,uz=bz-az,vx=cx-ax,vy=cy-ay,vz=cz-az;
+  const fx=uy*vz-uz*vy,fy=uz*vx-ux*vz,fz=ux*vy-uy*vx;
+  for(const k of [a,b,c]){nx[k]+=fx;ny[k]+=fy;nz[k]+=fz;}
+  const addEdge=(i:number,j:number)=>{sx[i]+=p[3*j];sy[i]+=p[3*j+1];sz[i]+=p[3*j+2];deg[i]++;};
+  addEdge(a,b);addEdge(b,a);addEdge(b,c);addEdge(c,b);addEdge(c,a);addEdge(a,c);
+ }
+ const colors:number[]=new Array(n*3);
+ for(let i=0;i<n;i++){
+  const nl=Math.hypot(nx[i],ny[i],nz[i])||1,d=deg[i]||1;
+  const lx=sx[i]/d-p[3*i],ly=sy[i]/d-p[3*i+1],lz=sz[i]/d-p[3*i+2];
+  // Signed mean curvature proxy: positive when surface curves toward normal (concave), negative when convex.
+  const h=(lx*nx[i]+ly*ny[i]+lz*nz[i])/nl;
+  const s=Math.max(-1,Math.min(1,Math.tanh(h*1.2)));
+  let r:number,g:number,b:number;
+  if(s>=0){r=0.22+0.25*s;g=0.78-0.44*s;b=0.65+0.28*s;}
+  else{const t=-s;r=0.22+0.73*t;g=0.78-0.38*t;b=0.65-0.48*t;}
+  colors[3*i]=r;colors[3*i+1]=g;colors[3*i+2]=b;
+ }
+ return colors;
 }
 /** Scale points about their middle (within their plane and out of it alike). */
 export function scaleCagePoints(cage:FreeformCage,points:readonly CagePoint[],factor:number,about?:Vec3):FreeformCage{

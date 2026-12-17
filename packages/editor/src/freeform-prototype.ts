@@ -9,7 +9,7 @@
 // across the middle with it. A tapped edge can crease its whole line or make it smooth; a tapped face can get a new row or
 // column of points (a loop). Add to model keeps the exact solid as an exact body (document version 45), one Undo step.
 // Nothing of the cage is saved; with no menu entry chosen, nothing here runs.
-import {boxCage,cageCentre,cageEdges,cageFaces,cageMesh,canCrease,insertCageLoop,isCreased,moveCagePoints,scaleCagePoints,setCrease,sheetCage,t} from '@brickwright/cad-core';
+import {boxCage,cageCentre,cageCurvatureColors,cageEdges,cageFaces,cageFromBounds,cageMesh,canCrease,insertCageLoop,isCreased,moveCagePoints,moveCagePointsWithReach,scaleCagePoints,setCrease,sheetCage,t} from '@brickwright/cad-core';
 import type {CadSession,CageEdge,CagePoint,ExactCommandHost,ExactCommandResult,FreeformCage,Vec3} from '@brickwright/cad-core';
 import {ARROW_PX,mountToolHandle} from './tool-handle.js';
 import type {HandleView} from './tool-handle.js';
@@ -28,6 +28,8 @@ export interface FreeformOptions {
  exact():ExactCommandHost;
  /** Turns the view to a box of world millimetres, with `radius` mm around its middle at least. */
  frame?(min:Vec3,max:Vec3,radius:number):void;
+ /** World bounding box of the currently selected body, for starting a freeform cage from selection. */
+ selectionBounds?():{min:Vec3;max:Vec3;name:string}|undefined;
  /** After the panel closed; `added` names the new body. */
  done(added?:string):void;
 }
@@ -55,7 +57,7 @@ export function mountFreeformPrototype(options:FreeformOptions){
   const existingNode=editId?session.state.document.nodes[editId]:undefined;
   const savedFreeform=existingNode?.kind==='exact-body'?existingNode.freeform:undefined;
   let cage:FreeformCage=savedFreeform?structuredClone(savedFreeform.cage):start==='box'?boxCage([40,40,30],[0,0,0],{crisp:true}):sheetCage(60,40,4,4,[0,0,0]);
-  let choice:Choice|undefined,mirror=false,combinedManipulator=readManipulatorPref(),thickness=savedFreeform?.thickness??2,ended=false,result:FreeformResult|undefined,resultFor:FreeformCage|undefined,working:AbortController|undefined;
+  let choice:Choice|undefined,mirror=false,combinedManipulator=readManipulatorPref(),reach=0,showCurvature=false,showCage=true,thickness=savedFreeform?.thickness??2,ended=false,result:FreeformResult|undefined,resultFor:FreeformCage|undefined,working:AbortController|undefined;
   const history:FreeformCage[]=[];
   const speed:FreeformSpeed={updates:0,lastMs:0,meanMs:0,maxMs:0,frames:0,meanFrameMs:0,triangles:0};
   // The panel.
@@ -65,6 +67,11 @@ export function mountFreeformPrototype(options:FreeformOptions){
   const intro=el('p','freeform-intro',t('Drag a point, an edge or a face of the cage.'));intro.title=t('Tap a point, an edge or a face of the cage, then drag it or one of its arrows. The smooth surface follows; the exact solid is built when you let go.');
   const starts=el('div','tool-segments');starts.setAttribute('role','group');starts.setAttribute('aria-label',t('Start from'));
   const startButtons=(['box','sheet'] as const).map(kind=>{const b=el('button','',kind==='box'?t('Box'):t('Flat surface'));b.type='button';b.title=kind==='box'?t('A tube of 8 × 3 points with flat ends: a closed solid'):t('A flat sheet of 4 × 4 points, thickened into a solid');b.onclick=()=>{if(kind===(cage.closed?'box':'sheet'))return;remember();cage=kind==='box'?boxCage([40,40,30],[0,0,0],{crisp:true}):sheetCage(60,40,4,4);choose(undefined);changed(true);paintStarts();frameCage();};starts.append(b);return b;});
+  const fromSelectionBtn=el('button','',t('From selection'));fromSelectionBtn.type='button';fromSelectionBtn.title=t('Fit a freeform cage around the selected body or surface');
+  const selBounds=options.selectionBounds?.();
+  fromSelectionBtn.disabled=!selBounds;
+  fromSelectionBtn.onclick=()=>{const bounds=options.selectionBounds?.();if(!bounds)return;remember();cage=cageFromBounds(bounds.min,bounds.max,{crisp:true});choose(undefined);changed(true);paintStarts();frameCage();};
+  starts.append(fromSelectionBtn);
   /** The view frames the cage with room around it for the arrows, which stand a finger's width beside the points. */
   const frameCage=()=>{
    if(!options.frame)return;const all=cage.points.flat(),min=[0,1,2].map(i=>Math.min(...all.map(p=>p[i]))) as unknown as Vec3,max=[0,1,2].map(i=>Math.max(...all.map(p=>p[i]))) as unknown as Vec3;
@@ -78,6 +85,14 @@ export function mountFreeformPrototype(options:FreeformOptions){
   const manipLabel=el('label','freeform-switch'),manipBox=document.createElement('input');manipBox.type='checkbox';manipBox.checked=combinedManipulator;manipBox.setAttribute('aria-label',t('Combined manipulator'));manipLabel.append(manipBox,document.createTextNode(' '+t('Combined manipulator')));
   manipBox.onchange=()=>{combinedManipulator=manipBox.checked;writeManipulatorPref(combinedManipulator);panel.dataset.manipulator=combinedManipulator?'combined':'separate';if(choice){for(const h of handles)combinedManipulator?h.hide():h.show();}draw();};
   panel.dataset.manipulator=combinedManipulator?'combined':'separate';
+  const reachLabel=el('label','freeform-switch'),reachInput=document.createElement('input'),reachOut=el('span','',String(reach));
+  reachInput.type='range';reachInput.min='0';reachInput.max='3';reachInput.step='1';reachInput.value=String(reach);reachInput.setAttribute('aria-label',t('Reach'));
+  reachLabel.append(document.createTextNode(t('Reach')+' '),reachInput,document.createTextNode(' '),reachOut);
+  reachInput.oninput=()=>{reach=Number(reachInput.value);reachOut.textContent=String(reach);panel.dataset.reach=String(reach);};
+  panel.dataset.reach=String(reach);
+  const curvLabel=el('label','freeform-switch'),curvBox=document.createElement('input');curvBox.type='checkbox';curvBox.checked=showCurvature;curvBox.setAttribute('aria-label',t('Curvature'));curvLabel.append(curvBox,document.createTextNode(' '+t('Curvature')));
+  const cageLabel=el('label','freeform-switch'),cageBox=document.createElement('input');cageBox.type='checkbox';cageBox.checked=showCage;cageBox.setAttribute('aria-label',t('Show cage'));cageLabel.append(cageBox,document.createTextNode(' '+t('Show cage')));
+  panel.dataset.curvature=String(showCurvature);
   const thickLabel=el('label','freeform-thickness'),thickInput=document.createElement('input');thickInput.type='text';thickInput.inputMode='decimal';thickInput.value=String(thickness);thickInput.setAttribute('aria-label',t('Thickness (mm)'));
   thickLabel.append(document.createTextNode(t('Thickness')+' '),thickInput,document.createTextNode(' mm'));
   thickInput.onchange=()=>{const v=Number(thickInput.value.replace(',','.'));if(!(Math.abs(v)>=.2&&Math.abs(v)<=100)){thickInput.setAttribute('aria-invalid','true');return;}thickInput.removeAttribute('aria-invalid');thickness=v;exactSoon();};
@@ -88,11 +103,13 @@ export function mountFreeformPrototype(options:FreeformOptions){
   const footer=el('div','tool-panel-footer'),undo=el('button','',t('Undo')),cancel=el('button','',t('Cancel')),apply=el('button','primary',editId?t('Update body'):t('Add to model'));
   undo.type=cancel.type=apply.type='button';undo.title=t('Take back the last change of the cage');apply.title=t('Keep the exact solid as a body of the model; export it as STL or STEP from File');
   footer.append(undo,cancel,apply);
-  panel.append(header,intro,starts,chosenText,actions,mirrorLabel,manipLabel,thickLabel,state,problem,checks,speedText,footer);
+  panel.append(header,intro,starts,chosenText,actions,mirrorLabel,manipLabel,reachLabel,curvLabel,cageLabel,thickLabel,state,problem,checks,speedText,footer);
   main.append(panel);main.dataset.tool='true';
 
   // The cage in the view: lines, and targets for points, edges and faces (44 px).
   const layer=el('div','freeform-layer'),svg=document.createElementNS(ns,'svg');layer.append(svg);viewHost.append(layer);
+  curvBox.onchange=()=>{showCurvature=curvBox.checked;panel.dataset.curvature=String(showCurvature);if(showCurvature||!result||resultFor!==cage)preview(false);else view.showPreview({positions:result.body.display.positions,indices:result.body.display.indices,lines:[],look:'exact'});};
+  cageBox.onchange=()=>{showCage=cageBox.checked;layer.hidden=!showCage;};
   const say=(text:string,phase:string)=>{panel.dataset.phase=phase;state.firstElementChild!.textContent=text;state.hidden=!text;};
   const remember=()=>{history.push(cage);if(history.length>50)history.shift();undo.disabled=false;};
   undo.disabled=true;
@@ -101,7 +118,8 @@ export function mountFreeformPrototype(options:FreeformOptions){
   /** The quick display; `measure` counts it into the speed shown. */
   function preview(measure=false){
    const started=performance.now(),mesh=cageMesh(cage,SAMPLES);
-   view.showPreview({positions:mesh.positions,indices:mesh.indices,lines:[],look:'shaded'});
+   const colors=showCurvature?cageCurvatureColors(mesh):undefined;
+   view.showPreview({positions:mesh.positions,indices:mesh.indices,lines:[],look:'shaded',...(colors?{colors}:{})});
    const took=performance.now()-started;speed.triangles=mesh.indices.length/3;
    if(measure){speed.updates++;speed.lastMs=took;speed.meanMs+=(took-speed.meanMs)/speed.updates;speed.maxMs=Math.max(speed.maxMs,took);showSpeed();}
   }
@@ -130,7 +148,8 @@ export function mountFreeformPrototype(options:FreeformOptions){
     const found=await options.exact().run({operation:'freeform',document:session.state.document,bodies:[],freeform:{cage:asked,...(asked.closed?{}:{thickness}),name:t('Freeform')}},controller.signal);
     if(ended||controller.signal.aborted||asked!==cage||found.operation!=='freeform')return;
     result=found;resultFor=asked;
-    view.showPreview({positions:found.body.display.positions,indices:found.body.display.indices,lines:[],look:'exact'});
+    if(showCurvature)preview(false);
+    else view.showPreview({positions:found.body.display.positions,indices:found.body.display.indices,lines:[],look:'exact'});
     const seconds=((performance.now()-at)/1000).toFixed(1);
     say(t`Exact result: ${asked.closed?t('a closed solid'):t('the sheet thickened')} of ${found.body.measures.volume.toFixed(1)} mm³, ${found.pieces} exact faces, all checks passed (${seconds} s).`,'exact');
     panel.dataset.exactMs=String(performance.now()-at);panel.dataset.buildMs=String(found.buildMs);panel.dataset.checkMs=String(found.checkMs);panel.dataset.volume=String(found.body.measures.volume);
@@ -173,11 +192,11 @@ export function mountFreeformPrototype(options:FreeformOptions){
    return out;
   }
   function moved(base:FreeformCage,points:readonly CagePoint[],by:Vec3):FreeformCage{
-   let next=moveCagePoints(base,points,by);
+   let next=moveCagePointsWithReach(base,points,by,reach);
    if(mirror){
     const pairs=partners(base),chosen=new Set(points.map(key)),others:CagePoint[]=[],onPlane:CagePoint[]=[];
     for(const p of points){const q=pairs.get(key(p));if(!q)continue;if(key(q)===key(p))onPlane.push(p);else if(!chosen.has(key(q)))others.push(q);}
-    if(others.length)next=moveCagePoints(next,others,[-by[0],by[1],by[2]]);
+    if(others.length)next=moveCagePointsWithReach(next,others,[-by[0],by[1],by[2]],reach);
     if(onPlane.length)next=moveCagePoints(next,onPlane,[-by[0],0,0]);
    }
    return next;

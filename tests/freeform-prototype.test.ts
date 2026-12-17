@@ -3,7 +3,7 @@
 // nothing else changes (no new document version: the result is an exact body of version 45).
 import {beforeAll,describe,expect,it,vi} from 'vitest';
 vi.setConfig({testTimeout:180_000});
-import {FREEFORM_DOCUMENT_VERSION,boxCage,cageMesh,cageMeshVolume,cageNurbs,cageRuns,checkExactBodyShape,createCadSession,evaluateNurbs,insertCageLoop,moveCagePoints,offsetCage,parseDocument,scaleCagePoints,serializeDocument,setCrease,sheetCage,validateDocument,LATEST_DOCUMENT_VERSION} from '@brickwright/cad-core';
+import {FREEFORM_DOCUMENT_VERSION,boxCage,cageCurvatureColors,cageFromBounds,cageMesh,cageMeshVolume,cageNurbs,cageRuns,checkExactBodyShape,createCadSession,evaluateNurbs,insertCageLoop,moveCagePoints,moveCagePointsWithReach,offsetCage,parseDocument,scaleCagePoints,serializeDocument,setCrease,sheetCage,validateDocument,LATEST_DOCUMENT_VERSION} from '@brickwright/cad-core';
 import type {ExactCommandRequest,FreeformCage} from '@brickwright/cad-core';
 import {buildFreeform,createExactBackend,exactKernelIdentity,runExactRequest} from '@brickwright/cad-exact';
 import type {ExactBackend} from '@brickwright/cad-exact';
@@ -132,5 +132,28 @@ describe('nothing else changes',()=>{
   session.undo();
   const undone=session.state.document.nodes[id];
   expect(undone.kind==='exact-body'&&undone.freeform?.cage.creaseColumns).toEqual([0,2,4,6]);
+ });
+ it('fits a cage to selection bounds, applies soft-selection reach falloff and computes curvature colours (P12d slice 2)',()=>{
+  const fitted=cageFromBounds([10,20,5],[50,40,25]);
+  expect(fitted.closed).toBe(true);expect(fitted.creaseColumns).toEqual([0,2,4,6]);
+  expect(fitted.points[0][0]).toEqual([10,20,5]);expect(fitted.points[2][4]).toEqual([50,40,25]);
+  const thin=cageFromBounds([0,0,10],[30,20,10.1]);
+  expect(thin.closed).toBe(false);expect(thin.points[0][0][2]).toBeCloseTo(10.05,6);
+  // Reach = 1 moves chosen point by full delta and immediate cage neighbours by 0.5x delta (wrapping on closed tubes).
+  const sheet=sheetCage(60,40,4,4);
+  const soft=moveCagePointsWithReach(sheet,[[1,1]],[0,0,10],1);
+  expect(soft.points[1][1][2]).toBeCloseTo(10,6);
+  expect(soft.points[1][2][2]).toBeCloseTo(5,6);
+  expect(soft.points[2][2][2]).toBeCloseTo(5,6);
+  expect(soft.points[3][3][2]).toBeCloseTo(0,6);
+  const tubeSoft=moveCagePointsWithReach(boxCage([40,40,30]),[[1,0]],[0,0,10],1);
+  expect(tubeSoft.points[1][7][2]).toBeCloseTo(20,6);
+  // Curvature colours: valid [0,1] RGB triples matching vertex count, and a domed sheet differs from a flat sheet.
+  const flatMesh=cageMesh(sheet,4),flatColors=cageCurvatureColors(flatMesh);
+  const domedMesh=cageMesh(moveCagePoints(sheet,[[1,1],[1,2],[2,1],[2,2]],[0,0,10]),4),domedColors=cageCurvatureColors(domedMesh);
+  expect(flatColors).toHaveLength(flatMesh.positions.length);
+  expect(domedColors.every(c=>c>=0&&c<=1)).toBe(true);
+  const maxDiff=Math.max(...domedColors.map((c,i)=>Math.abs(c-flatColors[i])));
+  expect(maxDiff).toBeGreaterThan(0.1);
  });
 });
