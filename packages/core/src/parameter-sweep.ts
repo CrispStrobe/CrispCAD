@@ -30,6 +30,9 @@ import type {CommandToken} from './command-arguments.js';
 import {evaluateParameters} from './parameters.js';
 import type {ParameterUnit} from './parameters.js';
 import {compileCode} from './code.js';
+import {generatorFields} from './generators.js';
+import type {GeneratorRecipe} from './generators.js';
+import type {OutlineSolveRequest} from './outline-relations.js';
 import {t} from './i18n.js';
 import {evaluateRequirements,measureRequirementHoles,requirementGaps} from './requirements.js';
 import type {HoleMeasures,RequirementResult} from './requirements.js';
@@ -81,15 +84,23 @@ export interface DesignMeasureHost {
 export interface SweepParameter {
  /** How a command names it: the document parameter's name, or `<body>.<param>`. */
  readonly key:string;
- readonly kind:'document'|'code';
+ readonly kind:'document'|'code'|'generator';
  readonly name:string;
- /** The coded body (kind `code`). */
+ /** The coded or generated body. */
  readonly nodeId?:string;
  readonly body?:string;
  readonly unit:ParameterUnit;
  /** Current value in `unit`, and the expression that gives it. */
  readonly value:number;
  readonly expression:string;
+}
+/** Async outline-constraint solver matching `CadSession.setParametricWithOutlineSolve`. */
+export type SweepOutlineSolver=(request:OutlineSolveRequest,signal:AbortSignal)=>Promise<[number,number][]>;
+export interface SweepBuildOptions {
+ readonly kernels?:readonly KernelIdentity[];
+ readonly generated?:(recipe:GeneratorRecipe,name:string)=>CadDocument;
+ readonly solveOutline?:SweepOutlineSolver;
+ readonly signal?:AbortSignal;
 }
 export interface SweepAxis {readonly parameter:SweepParameter;readonly values:readonly number[]}
 export interface ParameterSweepRequest {
@@ -131,7 +142,7 @@ const quote=(value:string)=>/^[A-Za-z0-9_.-]+$/.test(value)?value:'"'+value.repl
 const unitSuffix=(unit:ParameterUnit)=>unit==='scalar'?'':unit==='deg'?'°':' mm';
 const usage=()=>t('Usage: sweep [<parameter> <values> [by <parameter> <values>] [interference [<clearance mm>]] [printability] | apply <parameter> <value> [by <parameter> <value>]]');
 
-/** The parameters of `doc` a sweep can vary: document parameters first, then coded bodies' params. */
+/** The parameters of `doc` a sweep can vary: document parameters, coded bodies' params, and shape-generator preset parameters. */
 export function sweepParameters(doc:CadDocument):SweepParameter[]{
  const result:SweepParameter[]=[];
  const design=doc.parametric;
@@ -141,7 +152,8 @@ export function sweepParameters(doc:CadDocument):SweepParameter[]{
   for(const [name,p] of Object.entries(design.parameters))result.push({key:name,kind:'document',name,unit:p.unit,value:values?.[name]?.value??Number.NaN,expression:p.expression});
  }
  const coded=Object.values(doc.nodes).filter((node):node is Extract<SolidNode,{kind:'code'}>=>node.kind==='code');
- const names=new Map<string,number>();for(const node of coded)names.set(node.name,(names.get(node.name)??0)+1);
+ const generated=doc.roots.map(id=>doc.nodes[id]).filter((node):node is SolidNode&{generator:GeneratorRecipe}=>Boolean(node?.generator));
+ const names=new Map<string,number>();for(const node of [...coded,...generated])names.set(node.name,(names.get(node.name)??0)+1);
  for(const node of coded){
   let compiled:ReturnType<typeof compileCode>;
   try{compiled=compileCode(node.program);}catch{continue;}
@@ -150,11 +162,21 @@ export function sweepParameters(doc:CadDocument):SweepParameter[]{
    result.push({key:`${body}.${name}`,kind:'code',name,nodeId:node.id,body:node.name,unit:p.unit,value:compiled.values[name]?.value??Number.NaN,expression:node.program.parameters[name]??p.expression});
   }
  }
+ for(const node of generated){
+  const body=names.get(node.name)===1&&!/^\s|\s$/.test(node.name)?node.name:node.id;
+  const fieldMeta=new Map(generatorFields(node.generator.preset).map(f=>[f.key,f.label]));
+  for(const [name,val] of Object.entries(node.generator.values)){
+   if(typeof val!=='number'||!Number.isFinite(val))continue;
+   const label=fieldMeta.get(name)??'';
+   const unit:ParameterUnit=/\(mm\)/i.test(label)?'mm':/\(°|deg\)/i.test(label)?'deg':'scalar';
+   result.push({key:`${body}.${name}`,kind:'generator',name,nodeId:node.id,body:node.name,unit,value:val,expression:sweepValueExpression(val)});
+  }
+ }
  return result;
 }
 /** "width" or "Lid · wall". */
 export function sweepParameterLabel(parameter:SweepParameter):string{
- return parameter.kind==='code'?`${parameter.body} · ${parameter.name}`:parameter.name;
+ return parameter.kind==='document'?parameter.name:`${parameter.body} · ${parameter.name}`;
 }
 /** "width = 15 mm". */
 export function sweepValueLabel(parameter:SweepParameter,value:number):string{
@@ -168,7 +190,7 @@ export function findSweepParameter(doc:CadDocument,text:string,parameters=sweepP
  const dot=text.lastIndexOf('.');
  if(dot>0){
   const body=text.slice(0,dot),name=text.slice(dot+1);
-  const matches=parameters.filter(p=>p.kind==='code'&&p.name===name&&(p.nodeId===body||p.body===body));
+  const matches=parameters.filter(p=>(p.kind==='code'||p.kind==='generator')&&p.name===name&&(p.nodeId===body||p.body===body));
   if(matches.length===1)return matches[0];
   if(matches.length>1)throw new Error(t`Several coded bodies are named ${body}; name the body by its id: <id>.${name}`);
  }
@@ -281,7 +303,7 @@ export function parseParameterSweepCommand(session:CadSession,tail:string):Parse
 }
 
 /** Sets each parameter of `assignments` on `session` (a trial or the real one), as plain edits. */
-function assign(session:CadSession,assignments:readonly SweepAssignment[]){
+function assign(session:CadSession,assignments:readonly SweepAssignment[],generated?:(recipe:GeneratorRecipe,name:string)=>CadDocument){
  for(const {parameter,value} of assignments){
   const doc=session.state.document,expression=sweepValueExpression(value);
   if(parameter.kind==='document'){
@@ -289,6 +311,13 @@ function assign(session:CadSession,assignments:readonly SweepAssignment[]){
    if(!design||!Object.hasOwn(design.parameters,parameter.name))throw new Error(t`Unknown parameter “${parameter.key}”. Type sweep to list the parameters.`);
    const next=structuredClone(design);next.parameters[parameter.name]={...next.parameters[parameter.name],expression};
    session.setParametric(next);
+  }else if(parameter.kind==='generator'){
+   const node=doc.nodes[parameter.nodeId!];
+   if(!node?.generator||!Object.hasOwn(node.generator.values,parameter.name))throw new Error(t`Unknown parameter “${parameter.key}”. Type sweep to list the parameters.`);
+   if(!generated)throw new Error(t('Sweeping shape-generator presets requires a host that builds shape presets.'));
+   const recipe:GeneratorRecipe={...structuredClone(node.generator),values:{...node.generator.values,[parameter.name]:value}};
+   const fragment=generated(recipe,node.name);
+   session.replaceGenerated(node.id,fragment);
   }else{
    const node=doc.nodes[parameter.nodeId!];
    if(node?.kind!=='code')throw new Error(t`Unknown parameter “${parameter.key}”. Type sweep to list the parameters.`);
@@ -296,15 +325,51 @@ function assign(session:CadSession,assignments:readonly SweepAssignment[]){
   }
  }
 }
+/** Whether any sketch in `doc` has outline constraints that need re-solving when a document parameter changes. */
+function hasConstrainedSketches(doc:CadDocument):boolean{
+ return Object.values(doc.sketches??{}).some(sk=>sk.profile.kind==='outline'&&(sk.profile.relations?.length??0)>0||sk.profile.kind==='region'&&sk.profile.loops.some(l=>l.kind==='outline'&&(l.relations?.length??0)>0));
+}
 /** The model with these parameter values, built on a private trial session (the document is unchanged). */
-export function sweepVariant(document:CadDocument,assignments:readonly SweepAssignment[],options:{kernels?:readonly KernelIdentity[]}={}):CadDocument{
+export function sweepVariant(document:CadDocument,assignments:readonly SweepAssignment[],options:{kernels?:readonly KernelIdentity[];generated?:(recipe:GeneratorRecipe,name:string)=>CadDocument}={}):CadDocument{
  const trial=createCadSession(document,{kernels:options.kernels});
- try{assign(trial,assignments);return trial.state.document;}
+ try{assign(trial,assignments,options.generated);return trial.state.document;}
  finally{trial.dispose();}
 }
+/** Async variant builder that also re-solves sketch constraints when a document parameter drives constrained outlines. */
+export async function sweepVariantAsync(document:CadDocument,assignments:readonly SweepAssignment[],options:SweepBuildOptions={}):Promise<CadDocument>{
+ const trial=createCadSession(document,{kernels:options.kernels});
+ try{
+  const docAssignments=assignments.filter(a=>a.parameter.kind==='document');
+  const otherAssignments=assignments.filter(a=>a.parameter.kind!=='document');
+  if(docAssignments.length){
+   const design=trial.state.document.parametric;
+   if(!design)throw new Error(t`Unknown parameter “${docAssignments[0].parameter.key}”. Type sweep to list the parameters.`);
+   const next=structuredClone(design);
+   for(const {parameter,value} of docAssignments){
+    if(!Object.hasOwn(next.parameters,parameter.name))throw new Error(t`Unknown parameter “${parameter.key}”. Type sweep to list the parameters.`);
+    next.parameters[parameter.name]={...next.parameters[parameter.name],expression:sweepValueExpression(value)};
+   }
+   if(options.solveOutline&&hasConstrainedSketches(trial.state.document)){
+    await trial.setParametricWithOutlineSolve(next,options.solveOutline,options.signal??new AbortController().signal);
+   }else{
+    trial.setParametric(next);
+   }
+  }
+  if(otherAssignments.length)assign(trial,otherAssignments,options.generated);
+  return trial.state.document;
+ }finally{trial.dispose();}
+}
 /** `sweep apply` and the dialog's Apply: the values committed as one Undo step. */
-export function applySweepValues(session:CadSession,assignments:readonly SweepAssignment[],options:{record?:<T>(invocation:string,commit:()=>T)=>T;invocation?:string}={}):boolean{
- const before=session.state.document,after=sweepVariant(before,assignments,{kernels:session.kernels});
+export function applySweepValues(session:CadSession,assignments:readonly SweepAssignment[],options:{record?:<T>(invocation:string,commit:()=>T)=>T;invocation?:string;generated?:(recipe:GeneratorRecipe,name:string)=>CadDocument}={}):boolean{
+ const before=session.state.document,after=sweepVariant(before,assignments,{kernels:session.kernels,generated:options.generated});
+ const command=createDocumentCommand(before,after,SWEEP_APPLY_LABEL,session.state.selection);
+ if(!command.changes.length)return false;
+ const commit=()=>session.executeCommand(command);
+ return options.record&&options.invocation?options.record(options.invocation,commit):commit();
+}
+/** Async `sweep apply` supporting solver-driven parameters and shape-generator presets as one Undo step. */
+export async function applySweepValuesAsync(session:CadSession,assignments:readonly SweepAssignment[],options:SweepBuildOptions&{record?:<T>(invocation:string,commit:()=>T)=>T;invocation?:string}={}):Promise<boolean>{
+ const before=session.state.document,after=await sweepVariantAsync(before,assignments,{kernels:session.kernels,generated:options.generated,solveOutline:options.solveOutline,signal:options.signal});
  const command=createDocumentCommand(before,after,SWEEP_APPLY_LABEL,session.state.selection);
  if(!command.changes.length)return false;
  const commit=()=>session.executeCommand(command);
@@ -335,7 +400,7 @@ function requirementsOf(document:CadDocument,measured:DesignMeasurement,measured
  return {held:results.filter(r=>r.ok===true).length,broken:results.filter(r=>r.ok===false).map(r=>r.text),unchecked:results.filter(r=>r.ok===null).length,results};
 }
 /** Runs the sweep: one variant and one measurement per case. A case that does not build is reported, not thrown. */
-export async function runParameterSweep(document:CadDocument,request:ParameterSweepRequest,host:DesignMeasureHost,options:{signal?:AbortSignal;kernels?:readonly KernelIdentity[];exact?:ExactCommandHost;progress?:(done:number,total:number)=>void}={}):Promise<ParameterSweepReport>{
+export async function runParameterSweep(document:CadDocument,request:ParameterSweepRequest,host:DesignMeasureHost,options:{signal?:AbortSignal;kernels?:readonly KernelIdentity[];exact?:ExactCommandHost;generated?:(recipe:GeneratorRecipe,name:string)=>CadDocument;solveOutline?:SweepOutlineSolver;progress?:(done:number,total:number)=>void}={}):Promise<ParameterSweepReport>{
  const axes=request.axes,total=checkSweepSize(axes),checks=request.checks??{};
  const combos:number[][]=[];
  for(const a of axes[0].values){if(axes.length===2)for(const b of axes[1]!.values)combos.push([a,b]);else combos.push([a]);}
@@ -344,7 +409,7 @@ export async function runParameterSweep(document:CadDocument,request:ParameterSw
   options.signal?.throwIfAborted();
   let result:SweepCase;
   try{
-   const variant=sweepVariant(document,values.map((value,n)=>({parameter:axes[n]!.parameter,value})),{kernels:options.kernels});
+   const variant=await sweepVariantAsync(document,values.map((value,n)=>({parameter:axes[n]!.parameter,value})),{kernels:options.kernels,generated:options.generated,solveOutline:options.solveOutline,signal:options.signal});
    const gaps=variant.requirements?.length?requirementGaps(variant.requirements):[];
    const measured=await host.measure(variant,gaps.length?{...checks,gaps}:checks,options.signal);
    const holes=options.exact&&variant.requirements?.some(r=>r.kind==='hole')?await measureRequirementHoles(variant,options.exact,variant.requirements,options.signal):undefined;
@@ -363,7 +428,7 @@ export async function runParameterSweep(document:CadDocument,request:ParameterSw
 /** The parameters a sweep can vary, as text. */
 export function formatSweepParameters(parameters:readonly SweepParameter[]):string{
  if(!parameters.length)return t('The model has no parameters to sweep: add a named parameter (Parameters) or a param to a coded body.');
- return [t('Parameters to sweep:'),...parameters.map(p=>`  ${p.key} = ${p.expression}  (${Number.isFinite(p.value)?fmt(p.value,6):'?'}${unitSuffix(p.unit)}) · ${p.kind==='document'?t('document parameter'):t`coded body ${p.body}`}`)].join('\n');
+ return [t('Parameters to sweep:'),...parameters.map(p=>`  ${p.key} = ${p.expression}  (${Number.isFinite(p.value)?fmt(p.value,6):'?'}${unitSuffix(p.unit)}) · ${p.kind==='document'?t('document parameter'):p.kind==='generator'?t`shape preset ${p.body}`:t`coded body ${p.body}`}`)].join('\n');
 }
 const size=(bounds:{min:readonly number[];max:readonly number[]})=>bounds.max.map((v,i)=>fmt(v-bounds.min[i])).join(' × ');
 /** One case as text: its values, then the measures or the failure. */
@@ -405,15 +470,15 @@ export function parameterSweepCsv(report:ParameterSweepReport):string{
 }
 
 /** Runs a `sweep` command line: lists, sweeps (read-only) or applies. */
-export async function runParameterSweepCommand(session:CadSession,tail:string,host:DesignMeasureHost|undefined,options:{signal?:AbortSignal;exact?:ExactCommandHost;record?:<T>(invocation:string,commit:()=>T)=>T}={}):Promise<{invocation:string;output:string;report?:ParameterSweepReport}>{
+export async function runParameterSweepCommand(session:CadSession,tail:string,host:DesignMeasureHost|undefined,options:{signal?:AbortSignal;exact?:ExactCommandHost;generated?:(recipe:GeneratorRecipe,name:string)=>CadDocument;solveOutline?:SweepOutlineSolver;record?:<T>(invocation:string,commit:()=>T)=>T}={}):Promise<{invocation:string;output:string;report?:ParameterSweepReport}>{
  const parsed=parseParameterSweepCommand(session,tail);
  if(parsed.kind==='list')return {invocation:parsed.invocation,output:formatSweepParameters(sweepParameters(session.state.document))};
  if(parsed.kind==='apply'){
-  const changed=applySweepValues(session,parsed.assignments,{record:options.record,invocation:parsed.invocation});
+  const changed=await applySweepValuesAsync(session,parsed.assignments,{record:options.record,invocation:parsed.invocation,generated:options.generated,solveOutline:options.solveOutline,signal:options.signal});
   const text=parsed.assignments.map(a=>sweepValueLabel(a.parameter,a.value)).join(', ');
   return {invocation:parsed.invocation,output:changed?t`Applied ${text} as one Undo step.`:t`${text}: already the current value; nothing changed.`};
  }
  if(!host)throw new Error(t('The parameter sweep is not available in this host.'));
- const report=await runParameterSweep(session.state.document,parsed.request,host,{signal:options.signal,kernels:session.kernels,exact:options.exact});
+ const report=await runParameterSweep(session.state.document,parsed.request,host,{signal:options.signal,kernels:session.kernels,exact:options.exact,generated:options.generated,solveOutline:options.solveOutline});
  return {invocation:parsed.invocation,output:formatParameterSweepReport(report),report};
 }

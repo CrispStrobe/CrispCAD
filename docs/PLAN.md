@@ -12,7 +12,7 @@ document versions: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at d716375c5; released kernel `@crispcad/exact-kernel` **0.1.18** (`removeFillets`, `removeFaces`); catalog 2,402 CC0 models; ratchets green. |
 | CrispCAD (`~/code/CrispCAD`, `main`) | Document version **77** (one constant: `packages/core/src/document-version.ts`). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
-| BrickWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **01f3c7cf** (#2837, merged 2026-12-17; includes doc versions 75–77, kernel 0.1.17, infinite-scroll Model Library). |
+| BrickWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **75c519f9** (#2847, merged 2026-12-17; includes doc versions 75–77, kernel 0.1.18, P12d slice 2, P36b, P21, and P14 face plane picker). |
 
 ## Rules for every task
 
@@ -87,7 +87,6 @@ turning on the bed. **Done when** each measurement is in the profile or HISTORY.
 
 **P41. Small follow-ups (each S, take along).**
 - P27: run the LDraw corpus through `repair`; self-crossing inside one shell is only found, not fixed; two shells touching in a face stay two.
-- P14: BrickWright's plane picker offers faces through the SDK (with the next pin, P1).
 - P23: kernel faults still in USD BRep 1.0.2 (elbow with a ball, refused by the P23a guard; non-square rounded corners up to
   0.24 % off; an outline missing its axis by 0.00001 mm fails to revolve): look again at the next USD BRep release.
 
@@ -96,9 +95,7 @@ turning on the bed. **Done when** each measurement is in the profile or HISTORY.
 **P4. `.lyl` import: optional.** Round roofs, other pyramids, text, each within 0.01 mm (box) and 2 % (volume) of layerling's 3MF
 export, with fixture tests; export only if layerling publishes the format. Clean-room rule: [LYL-IMPORT.md](LYL-IMPORT.md).
 
-**P5. Revision diff and sweep: gaps.** Saved iterations of the standalone app in Compare revisions; BrickWright's
-`readHistoryFile` for `.bcad`; sweep over shape-generator presets and solver-driven parameters. **Done when** each works from the
-GUI with a unit test and an `ipad` spec.
+**P5. Revision diff and sweep: BrickWright leftover.** BrickWright's `readHistoryFile` for `.bcad` (with the next pin, P1). Standalone saved iterations in Compare revisions, shape-generator preset sweeps, and solver-driven parameter sweeps are done (HISTORY.md).
 
 **P6. IGES: remaining coverage.** Real permissively licensed IGES corpus files; open sheets only if the owner wants them. (Conic arcs 104, parametric splines 112/114, repeated 408 linked instances, and the IGES activity chip are done — HISTORY.md.) [IGES-IMPORT.md](IGES-IMPORT.md).
 

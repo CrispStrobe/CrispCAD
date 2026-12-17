@@ -476,7 +476,7 @@ export async function createCodeHost(options={}){
    if(args.parameter2!==undefined)axes.push(axis(args.parameter2,args.values2,args.from2,args.to2,args.step2,args.count2,'2'));
    if(args.clearanceMm!==undefined&&!args.interference)throw new Error(t('clearanceMm needs interference: true.'));
    const checks={...(args.interference?{interference:args.clearanceMm?{clearanceMm:args.clearanceMm}:{}}:{}),...(args.printability?{printability:true}:{})};
-   const report=await runParameterSweep(document,{axes,checks},measure,{signal,kernels,exact});cancelled(signal);
+   const report=await runParameterSweep(document,{axes,checks},measure,{signal,kernels,exact,generated:(recipe,title)=>createPresetDocument(recipe.preset,title,{recipe})});cancelled(signal);
    return {revision,...report,text:formatParameterSweepReport(report),...(args.format==='csv'?{csv:parameterSweepCsv(report)}:{})};
   }
   if(name==='cad_diff'){

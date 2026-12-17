@@ -15,7 +15,7 @@ import {mountInstructionsPanel} from './instructions-panel.js';
 import type {mountModelLibraryPanel, ModelLibraryOptions, ModelLibraryProject} from './model-library-panel.js';
 export type {ModelLibraryOptions} from './model-library-panel.js';
 import {fineNumberKeys} from './precision.js';
-import { runStepFeatureImport,EXACT_FEATURE_SETTING_KEYS,describeFaceName,editExactFeatureWithKernel,faceSketchBody,runParameterSweep,sweepVariant,applySweepValues,diffRevisions,isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDocument as validateExportDocument,FeatureEvaluationError,STALE_EXACT_CODE,staleExactFeatures,isEdgeReferences,isOldEdgeReference,recomputeExactFeatures,runEdgeGroupCommand,describeEdgeGroup,EDGE_GROUP_CHANGED_CODE,runStepImport,runIgesImport,runFreecadImport,MAX_STEP_IMPORT_BYTES,MAX_FREECAD_IMPORT_BYTES } from '@brickwright/cad-core';
+import { runStepFeatureImport,EXACT_FEATURE_SETTING_KEYS,describeFaceName,editExactFeatureWithKernel,faceSketchBody,runParameterSweep,sweepVariantAsync,applySweepValuesAsync,diffRevisions,isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDocument as validateExportDocument,FeatureEvaluationError,STALE_EXACT_CODE,staleExactFeatures,isEdgeReferences,isOldEdgeReference,recomputeExactFeatures,runEdgeGroupCommand,describeEdgeGroup,EDGE_GROUP_CHANGED_CODE,runStepImport,runIgesImport,runFreecadImport,MAX_STEP_IMPORT_BYTES,MAX_FREECAD_IMPORT_BYTES } from '@brickwright/cad-core';
 import { bodySteps, documentAtStep, rootOfStep, describeHole,drawingAssemblyAvailable,isAssemblyDrawingSource,constructionInputs, createCadSession, createDocument, identityTransform, newId, parseDocument, defaultPartPhysics,defaultGenerator,generatorFields,validateDocument,serializeDocument,designGraph,evaluateParameters,compileCode,attributedExport,exportPolicy,isCube,screwTipStyles,screwTipParameters,redesignScrew } from '@brickwright/cad-core';
 import type { BodyStep } from '@brickwright/cad-core';
 import type { MeshRepairHost, PrintHost, CadDocument, CadSession, DrawingInputs, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
@@ -145,6 +145,8 @@ export interface CadEditorOptions {
   decodeProject?: (bytes:Uint8Array) => Promise<CadDocument>;
   /** Reads a .bcad history file's head revision without importing it anywhere (Compare revisions). */
   readHistoryFile?: (bytes:Uint8Array) => Promise<CadDocument>;
+  /** Saved project iterations from the host (standalone history store), listed in Compare revisions. */
+  savedRevisions?: {list():Promise<readonly {id:string;serial:number;label:string}[]>;read(id:string):Promise<CadDocument>};
   readClipboard?:()=>Promise<string|null>;
   writeClipboard?:(text:string)=>Promise<void>;
   /**
@@ -1202,16 +1204,18 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const meshMeasurePanel=mountMeshMeasurePanel(shell,{document:()=>session.state.document,selection:selectedRoots,inspect:(doc,signal)=>client.inspectMeshes(doc,signal)});
   // Parameter sweep: a tapped case is built in the worker and shown in the view without committing it.
   let sweepPreview=0;
+  const sweepPreset=(recipe:import('@brickwright/cad-core').GeneratorRecipe,name:string)=>createPresetDocument(recipe.preset,name,{recipe});
   const sweepPanel=mountParameterSweepPanel(shell,viewHost,{document:()=>session.state.document,revision:()=>session.state.revision,
-    sweep:(doc,request,signal,progress)=>runParameterSweep(doc,request,measureHost,{signal,kernels:session.kernels,exact:exactEdits,progress}),
+    sweep:(doc,request,signal,progress)=>runParameterSweep(doc,request,measureHost,{signal,kernels:session.kernels,exact:exactEdits,generated:sweepPreset,solveOutline:solveOutlinePoints,progress}),
     async preview(assignments){
       const id=++sweepPreview;
       if(!assignments.length){if(built&&builtRevision===session.state.revision)viewport.update(built);else{builtRevision=-1;void buildLatest();}return;}
-      const result=await client.evaluate(sweepVariant(session.state.document,assignments,{kernels:session.kernels}));
+      const variant=await sweepVariantAsync(session.state.document,assignments,{kernels:session.kernels,generated:sweepPreset,solveOutline:solveOutlinePoints});
+      const result=await client.evaluate(variant);
       if(id===sweepPreview&&!disposed)viewport.update(result);
     },
-    apply(assignments){sweepPreview++;if(!applySweepValues(session,assignments)&&built)viewport.update(built);}});
-  const revisionDiffPanel=mountRevisionDiffPanel(shell,{document:()=>session.state.document,history:()=>session.history.past,pastDocument:steps=>session.pastDocument(steps),
+    async apply(assignments){sweepPreview++;if(!(await applySweepValuesAsync(session,assignments,{generated:sweepPreset,solveOutline:solveOutlinePoints}))&&built)viewport.update(built);}});
+  const revisionDiffPanel=mountRevisionDiffPanel(shell,{document:()=>session.state.document,history:()=>session.history.past,pastDocument:steps=>session.pastDocument(steps),savedRevisions:options.savedRevisions,
     decode:async(_name,bytes)=>{
       // Read only: a .bcad history goes through the host's reader, never into its project library.
       const text=new TextDecoder().decode(bytes);let value:unknown;

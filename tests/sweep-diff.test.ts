@@ -250,3 +250,42 @@ it('runs sweep and diff from the CLI, with CSV and JSON',async()=>{
   await expect(cli('diff',a,join(folder,'missing.bcad'))).rejects.toMatchObject({stderr:expect.stringMatching(/Not a project file/)});
  }finally{await rm(folder,{recursive:true,force:true});}
 },300_000);
+
+it('sweeps shape-generator presets and solver-driven sketch parameters (P5)',async()=>{
+ const {createPresetDocument}=await import('@brickwright/cad-editor');
+ const {applySweepValuesAsync,findSweepParameter}=await import('@brickwright/cad-core');
+ const generated=(recipe:Parameters<typeof createPresetDocument>[2]['recipe'],name:string)=>createPresetDocument(recipe!.preset,name,{recipe});
+ // 1. Shape-generator preset (rounded-box): sweep width 20, 40 and apply 40 as one Undo step.
+ const s1=createCadSession();
+ s1.insert(createPresetDocument('rounded-box','Rounded'),[0,0,0],{label:'Insert rounded box'});
+ const params1=sweepParameters(s1.state.document);
+ const widthParam=params1.find(p=>p.kind==='generator'&&p.name==='width');
+ expect(widthParam).toBeDefined();
+ const report1=await runParameterSweep(s1.state.document,{axes:[{parameter:widthParam!,values:[20,40]}]},host,{generated});
+ expect(report1.built).toBe(2);
+ expect(report1.cases[1].total.volumeMm3).toBeGreaterThan(report1.cases[0].total.volumeMm3*1.8);
+ const beforeRev=s1.state.revision;
+ expect(await applySweepValuesAsync(s1,[{parameter:widthParam!,value:40}],{generated})).toBe(true);
+ expect(s1.state.revision).toBe(beforeRev+1);
+ expect(s1.state.document.nodes[s1.state.document.roots[0]].generator?.values.width).toBe(40);
+ s1.dispose();
+
+ // 2. Solver-driven parameter: document parameter drives a constrained outline's edge length; solver updates vertices.
+ const s2=createCadSession();
+ s2.setParametric({version:1,parameters:{len:{expression:'20',unit:'mm'}},bindings:[]});
+ const skId=s2.addSketch({kind:'outline',id:'o1',points:[[0,0],[20,0],[20,10],[0,10]],vertexIds:['p0','p1','p2','p3'],bulges:[0,0,0,0],relations:[{kind:'length',edge:['p0','p1'],length:'len'}]},{name:'Rect'});
+ s2.extrudeSketch(skId,10,{name:'Bar'});
+ const solveOutline=async(req:import('@brickwright/cad-core').OutlineSolveRequest)=>{
+  const c=req.constraints.find(r=>r.kind==='length');
+  const target=c&&c.kind==='length'?c.length:20;
+  return [[0,0],[target,0],[target,10],[0,10]] as [number,number][];
+ };
+ const lenParam=findSweepParameter(s2.state.document,'len');
+ const report2=await runParameterSweep(s2.state.document,{axes:[{parameter:lenParam,values:[10,30]}]},host,{solveOutline});
+ expect(report2.built).toBe(2);
+ expect(report2.cases.map(c=>Math.round(c.total.volumeMm3))).toEqual([1000,3000]);
+ expect(await applySweepValuesAsync(s2,[{parameter:lenParam,value:30}],{solveOutline})).toBe(true);
+ const sk=s2.state.document.sketches![skId];
+ expect(sk.profile.kind==='outline'?sk.profile.points[1][0]:0).toBe(30);
+ s2.dispose();
+});

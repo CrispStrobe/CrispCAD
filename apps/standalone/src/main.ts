@@ -93,6 +93,10 @@ function start(doc?: CadDocument) {
       saveProject:async()=>{if(editor)await saveProject(editor.session.state.document);},
       decodeProject,
       readHistoryFile:async bytes=>{const history=await readPortableHistory(bytes);return history.readDocument(history.project.headId);},
+      savedRevisions:{
+        list:async()=>{if(!editor)return [];const store=await historyStore;const list=await store.listRevisions(editor.session.state.document.id,{limit:50});return list.map(r=>({id:r.id,serial:r.serial,label:r.label}));},
+        read:async id=>(await historyStore).readDocument(id),
+      },
       requestOpen:desktop.available?()=>desktop.open('project'):undefined,
       requestImport:desktop.available?()=>desktop.open('geometry'):undefined,
       readClipboard:desktop.available?desktop.readClipboard:undefined,

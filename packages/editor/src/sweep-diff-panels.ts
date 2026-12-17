@@ -68,7 +68,7 @@ export interface ParameterSweepPanelHost {
  /** Show these values in the 3D view without committing them (an empty list restores the model). */
  preview(assignments:readonly SweepAssignment[]):Promise<void>;
  /** Commit the values as one history step. */
- apply(assignments:readonly SweepAssignment[]):void;
+ apply(assignments:readonly SweepAssignment[]):void|Promise<void>;
 }
 /** Parameter sweep: a table of cases; tap one to preview it, Apply commits it as one step. */
 export function mountParameterSweepPanel(shell:HTMLElement,viewHost:HTMLElement,host:ParameterSweepPanelHost){
@@ -196,6 +196,8 @@ export interface RevisionDiffPanelHost {
  /** Labels of the Undo history, oldest first (the session's `history.past`). */
  history():readonly string[];
  pastDocument(steps:number):CadDocument|undefined;
+ /** Saved project iterations from the host (standalone history store), newest first. */
+ savedRevisions?:{list():Promise<readonly {id:string;serial:number;label:string}[]>;read(id:string):Promise<CadDocument>};
  /** A chosen project file (.bcad or model JSON) as a model. */
  decode(name:string,bytes:Uint8Array):Promise<CadDocument>;
  diff(from:CadDocument,to:CadDocument,labels:{from:string;to:string},geometry:boolean,signal:AbortSignal):Promise<RevisionDiff>;
@@ -213,9 +215,15 @@ export function mountRevisionDiffPanel(shell:HTMLElement,host:RevisionDiffPanelH
  const geometry=toggle(f.options,t('Compare geometry (volume and box per body)'),true);
  f.run.textContent=t('Compare');
  let diff:RevisionDiff|undefined,file:{name:string;document:CadDocument}|undefined;
+ let savedList:readonly {id:string;serial:number;label:string}[]=[];
  function refresh(){
   const past=host.history(),keep=against.value;against.replaceChildren();
   for(let steps=1;steps<=Math.min(past.length,100);steps++)against.add(new Option(t`${steps} Undo steps ago (before ${translateHistoryLabel(past[past.length-steps])})`,'undo:'+steps));
+  if(savedList.length){
+   const group=document.createElement('optgroup');group.label=t('Saved iterations');
+   for(const r of savedList)group.append(new Option(t`Iteration ${r.serial}: ${translateHistoryLabel(r.label)}`,'saved:'+r.id));
+   against.append(group);
+  }
   if(file)against.add(new Option(t`File: ${file.name}`,'file'));
   if([...against.options].some(o=>o.value===keep))against.value=keep;
   against.disabled=!against.options.length;
@@ -276,7 +284,11 @@ export function mountRevisionDiffPanel(shell:HTMLElement,host:RevisionDiffPanelH
   const id=f.current(),choice=against.value,current=host.document();
   let base:CadDocument|undefined,label:string;
   if(choice==='file'&&file){base=file.document;label=file.name;}
-  else if(choice.startsWith('undo:')){
+  else if(choice.startsWith('saved:')&&host.savedRevisions){
+   const revId=choice.slice(6),found=savedList.find(r=>r.id===revId);
+   base=await host.savedRevisions.read(revId);
+   label=found?t`Iteration ${found.serial}: ${translateHistoryLabel(found.label)}`:revId;
+  }else if(choice.startsWith('undo:')){
    const steps=Number(choice.slice(5)),past=host.history();base=host.pastDocument(steps);
    label=t`${steps} Undo steps ago (before ${translateHistoryLabel(past[past.length-steps]??'')})`;
   }else label='';
@@ -294,7 +306,14 @@ export function mountRevisionDiffPanel(shell:HTMLElement,host:RevisionDiffPanelH
  input.onchange=()=>{const chosen=input.files?.[0];input.value='';if(chosen)void chosen.arrayBuffer().then(buffer=>use({name:chosen.name,bytes:new Uint8Array(buffer)}));};
  choose.onclick=()=>input.click();
  return {
-  open(){refresh();f.dialog.showModal();diff=undefined;if(against.options.length)void f.run.click();else f.results.replaceChildren(Object.assign(el('p','',t('No Undo history yet.')),{title:t('There is no Undo history to compare with yet. Choose a project file, or compare after an edit.')}));},
+  open(){
+   savedList=[];refresh();f.dialog.showModal();diff=undefined;
+   const runIfReady=()=>{if(against.options.length)void f.run.click();else f.results.replaceChildren(Object.assign(el('p','',t('No Undo history yet.')),{title:t('There is no Undo history to compare with yet. Choose a project file, or compare after an edit.')}));};
+   if(host.savedRevisions){
+    void host.savedRevisions.list().then(list=>{savedList=list;refresh();if(!diff&&against.options.length)void f.run.click();},()=>{});
+   }
+   runIfReady();
+  },
   get diff(){return diff;},dispose:f.dispose,
  };
 }

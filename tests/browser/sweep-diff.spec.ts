@@ -97,6 +97,14 @@ test('sweep a parameter, preview and apply a case, and compare revisions',async(
  await expect(geometry).toContainText('−500');
  const plateButton=geometry.getByRole('button',{name:'Plate'});
  await touchSized([against,compare.getByRole('button',{name:'Choose a project file…'}),compare.locator('.manufacturing-toggle').first(),plateButton,compare.getByRole('button',{name:'Compare',exact:true})]);
+ // P5: Saved iterations of the standalone app appear in Compare revisions and diff against current model.
+ const savedGroup=against.locator('optgroup[label="Saved iterations"] option');
+ await expect(savedGroup.first()).toBeAttached({timeout:15_000});
+ const oldestSavedValue=await savedGroup.last().getAttribute('value');
+ expect(oldestSavedValue).toMatch(/^saved:/);
+ await against.selectOption(oldestSavedValue!);
+ await press(compare.getByRole('button',{name:'Compare',exact:true}));
+ await expect(compare).toContainText('0 added · 0 removed · 1 changed',{timeout:120_000});
  await press(plateButton);
  await press(compare.getByRole('button',{name:'Close',exact:true}));
  await expect(page.locator('#cad-root')).not.toHaveAttribute('data-state','error');
