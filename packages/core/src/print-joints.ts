@@ -34,8 +34,8 @@ import {matrixEuler} from './print-prep.js';
 import type {PrintHost,PrintMesh} from './print-prep.js';
 import {activeProfile,findFit,fitSourceText,fitValue,profileLabel} from './printer-fits.js';
 
-export type JointKind='snap-fit'|'twist-lock'|'hinge'|'dovetail';
-export const JOINT_KINDS:readonly JointKind[]=['snap-fit','twist-lock','hinge','dovetail'];
+export type JointKind='snap-fit'|'twist-lock'|'hinge'|'dovetail'|'finger'|'half-lap';
+export const JOINT_KINDS:readonly JointKind[]=['snap-fit','twist-lock','hinge','dovetail','finger','half-lap'];
 /** Assumed limits until measured on the owner's printer. Strain: PLA yields at about 4 % elongation along the filament; a
  * snap that is used more than once should stay near half of that. Across the layers a printed part breaks at about half
  * the strain again, so an arm that stands upright on the bed gets half. Walls: three lines of a 0.4 mm nozzle. Bridges:
@@ -72,8 +72,16 @@ export const JOINTS:Readonly<Record<JointKind,JointDefinition>>=Object.freeze({
   parameters:[P('width','Neck width','mm',2,60,'The narrow side, on the first body'),P('depth','Depth','mm',1,40,'How far the rail reaches into the second body'),P('angle','Flank angle','deg',5,30,'Wider than this, flanks overhang more'),
    P('minus','Length back','mm',1,1000,'Along the slide, behind the point'),P('plus','Length ahead','mm',1,1000,'Along the slide, ahead of the point'),P('plate','Second body thickness','mm',.8,60,'Measured where the joint is')],
   parts:[{part:0,body:'first',operation:'union'},{part:1,body:'second',operation:'subtract'}]},
+ 'finger':{kind:'finger',name:'Finger joint',hint:'Alternating box-joint tabs on the first body interlock with matching slots in the second (for laser-cut boxes and panels)',fit:'dovetail',bodies:2,main:'length',
+  parameters:[P('fingers','Fingers','scalar',2,40,'Number of tabs on the first body',true),P('length','Seam length','mm',6,2000,'Total length along the joint seam'),
+   P('depth','Tab depth','mm',.5,60,'How far the fingers reach into the second body (panel thickness)'),P('thickness','Tab thickness','mm',.5,60,'Thickness of the first body across the seam')],
+  parts:[{part:0,body:'first',operation:'union'},{part:1,body:'second',operation:'subtract'}]},
+ 'half-lap':{kind:'half-lap',name:'Half-lap joint',hint:'Cuts matching half-depth notches from two crossing bodies so they interlock flush',fit:'dovetail',bodies:2,main:'width',
+  parameters:[P('width','Notch width','mm',1,400,'Width of the second body crossing the first (along X)'),P('depth','Lap depth','mm',.5,100,'Half of the joint thickness cut from each body (along Z)'),
+   P('span','Notch span','mm',1,400,'Width of the first body across the crossing (along Y)')],
+  parts:[{part:0,body:'first',operation:'subtract'},{part:1,body:'second',operation:'subtract'}]},
 });
-export const jointKind=(word:string):JointKind|undefined=>{const key=word.trim().toLowerCase().replace(/[\s_]+/g,'-');return JOINT_KINDS.find(k=>k===key||JOINTS[k].name.toLowerCase().replace(/\s+/g,'-')===key||t(JOINTS[k].name).toLowerCase().replace(/\s+/g,'-')===key)??(key==='snap'?'snap-fit':key==='bayonet'||key==='twist'?'twist-lock':key==='print-in-place-hinge'?'hinge':undefined);};
+export const jointKind=(word:string):JointKind|undefined=>{const key=word.trim().toLowerCase().replace(/[\s_]+/g,'-');return JOINT_KINDS.find(k=>k===key||JOINTS[k].name.toLowerCase().replace(/\s+/g,'-')===key||t(JOINTS[k].name).toLowerCase().replace(/\s+/g,'-')===key)??(key==='snap'?'snap-fit':key==='bayonet'||key==='twist'?'twist-lock':key==='print-in-place-hinge'?'hinge':key==='box-joint'||key==='finger-joint'?'finger':key==='lap'||key==='half-lap-joint'||key==='halflap'?'half-lap':undefined);};
 
 export type JointValues=Record<string,number>;
 const num=(v:number)=>String(Number(v.toFixed(4))+0);
@@ -140,8 +148,24 @@ function dovetailParts(v:Terms){
  const along=(length:string,start:string,profile2d:string)=>`move([${start}, 0, 0], rotate([90, 0, 90], extrudeProfile(${length}, ${profile2d})))`;
  return {add:along(`${minus} + ${plus}`,`-${minus}`,profile('-0.2 mm')),cut:along(`${minus} + ${plus} + 2 mm`,`-${minus} - 1 mm`,`offset2d(${play}, 0, 8, ${profile('-1 mm')})`)};
 }
+function fingerParts(v:Terms){
+ const {play,fingers,length,depth,thickness}=Object.fromEntries(Object.entries(v).map(([k,x])=>[k,w(x)]));
+ const seg=`(${length} / (2 * ${fingers} - 1))`;
+ const at=(k:string)=>`(-${length} / 2 + (2 * ${k} + 0.5) * ${seg})`;
+ const add=`forRange(k, 0, ${fingers} - 1, 1, move([${at('k')}, 0, (${depth} - 0.2 mm) / 2], box(${seg}, ${thickness}, ${depth} + 0.2 mm)))`;
+ const cut=`forRange(k, 0, ${fingers} - 1, 1, move([${at('k')}, 0, (${depth} - 0.2 mm) / 2], box(${seg} + 2 * ${play}, ${thickness} + 2 * ${play}, ${depth} + 0.8 mm)))`;
+ return {add,cut};
+}
+function halfLapParts(v:Terms){
+ const {play,width,depth,span}=Object.fromEntries(Object.entries(v).map(([k,x])=>[k,w(x)]));
+ // Part 0 is subtracted from the first body (+Z half of the lap); part 1 is subtracted from the second (-Z half).
+ const h=`(${depth} + 0.5 mm + ${play} / 2)`;
+ const cutFirst=`move([0, 0, (${depth} + 0.5 mm - ${play} / 2) / 2], box(${width} + 2 * ${play}, ${span} + 1 mm, ${h}))`;
+ const cutSecond=`move([0, 0, (-${depth} - 0.5 mm + ${play} / 2) / 2], box(${width} + 1 mm, ${span} + 2 * ${play}, ${h}))`;
+ return {add:cutFirst,cut:cutSecond};
+}
 function partsOf(kind:JointKind,v:Terms):{add:string;cut:string;pocket?:string}{
- return kind==='snap-fit'?snapParts(v):kind==='twist-lock'?twistParts(v):kind==='hinge'?hingeParts(v):dovetailParts(v);
+ return kind==='snap-fit'?snapParts(v):kind==='twist-lock'?twistParts(v):kind==='hinge'?hingeParts(v):kind==='finger'?fingerParts(v):kind==='half-lap'?halfLapParts(v):dovetailParts(v);
 }
 /** The play parameter's name in the script: `gap` for a hinge, `play` otherwise. */
 export const playKey=(kind:JointKind)=>kind==='hinge'?'gap':'play';
@@ -161,7 +185,7 @@ export function jointSource(kind:JointKind,id:string,values:JointValues,play:num
   `return choose(part == 0, ${parts.add}, ${parts.pocket?`choose(part == 1, ${parts.cut}, ${parts.pocket})`:parts.cut});`];
  return lines.join('\n')+'\n';
 }
-const HEADER=/^\/\/ CrispCAD joint (snap-fit|twist-lock|hinge|dovetail) ([A-Za-z0-9_-]{4,64})\b/;
+const HEADER=/^\/\/ CrispCAD joint (snap-fit|twist-lock|hinge|dovetail|finger|half-lap) ([A-Za-z0-9_-]{4,64})\b/;
 /** The kind and id a script names in its first line, if it is a joint's. */
 export function jointOfProgram(program:CodeProgram):{kind:JointKind;id:string}|undefined{const m=HEADER.exec(program.source);return m?{kind:m[1] as JointKind,id:m[2]}:undefined;}
 /** The values written in a joint script's `param` lines. */
@@ -273,6 +297,14 @@ export function jointDefaults(kind:JointKind,m:JointMeasures,play:number,upright
   const thick=m.plate??m.under??4;pick('thick',thick);
   const along=(m.left??15)+(m.right??15);pick('length',Math.max(8,Math.min(60,along-4)));pick('knuckles',5);
   pick('reach',Math.ceil(2*Math.max(along,(m.minus??50)+(m.plus??50),thick)+20));
+ }else if(kind==='finger'){
+  const length=Math.max(6,(m.minus??20)+(m.plus??20));pick('length',length);
+  pick('depth',Math.max(.5,m.plate??3));pick('thickness',Math.max(.5,(m.left??1.5)+(m.right??1.5)));
+  pick('fingers',Math.max(2,Math.min(15,Math.round(length/10))));
+ }else if(kind==='half-lap'){
+  pick('width',Math.max(1,(m.minus??6)+(m.plus??6)));
+  pick('depth',Math.max(.5,(m.plate??m.under??10)/2));
+  pick('span',Math.max(1,(m.left??6)+(m.right??6)));
  }else{
   const plate=m.plate??6;pick('plate',plate);pick('width',6);pick('angle',15);pick('depth',Math.max(1,Math.min(4,plate-1.2)));
   pick('minus',Math.max(1,m.minus??10));pick('plus',Math.max(1,m.plus??10));
@@ -341,6 +373,16 @@ export function jointChecks(kind:JointKind,v:JointValues,play:number,m:JointMeas
   if(m.left!==undefined&&m.right!==undefined&&v.length>m.left+m.right+.05)c('length',t('Hinge length'),v.length,'mm',t`at most ${f2(m.left+m.right)} mm`,'fail',t('longer than the body along the axis'));
   const axis=Math.abs(dot(printUp,[0,1,0]));
   c('axis',t('Axis lies on the bed'),deg(Math.asin(Math.min(1,axis))),'°','0°',axis<.1&&dot(printUp,[0,0,1])>.9?'ok':'warn',t('print the body with this face up, so the cones and the 45° roofs need no support'));
+ }else if(kind==='finger'){
+  const seg=v.length/(2*v.fingers-1);
+  c('finger-width',t('Finger width'),seg,'mm',t`at least ${f2(minWall)} mm`,seg>=minWall?'ok':seg>=.8?'warn':'fail',t`${String(v.fingers)} fingers across ${f2(v.length)} mm`);
+  c('finger-play',t('Slot play per side'),play,'mm',t`at least 0 mm`,play>=0?'ok':'fail',t`slots widened by ${f2(2*play)} mm total`);
+  if(m.plate!==undefined&&Math.abs(m.plate-v.depth)>.05)c('plate',t('Second body thickness'),m.plate,'mm',t`${f2(v.depth)} mm as set`,'warn',t('fingers are sized to the depth as set, not as measured'));
+  if(m.gapToSecond!==undefined)c('contact',t('Second body against the face'),m.gapToSecond,'mm','0 mm',m.gapToSecond<=.05?'ok':'warn',t('fingers reach across the seam from the face'));
+ }else if(kind==='half-lap'){
+  c('lap-depth',t('Lap depth'),v.depth,'mm',t`at least ${f2(minWall)} mm`,v.depth>=minWall?'ok':v.depth>=.5?'warn':'fail',t('each body keeps half the joint thickness'));
+  c('lap-play',t('Lap play per side'),play,'mm',t`at least 0 mm`,play>=0?'ok':'fail',t`notches widened by ${f2(2*play)} mm total`);
+  if(m.under!==undefined)c('remaining',t('Remaining thickness'),m.under-v.depth,'mm',t`at least ${f2(minWall)} mm`,m.under-v.depth>=minWall?'ok':m.under-v.depth>.4?'warn':'fail',t`measured ${f2(m.under)} mm, notch ${f2(v.depth)} mm deep`);
  }else{
   const spread=v.depth*Math.tan(v.angle*Math.PI/180),top=v.width+2*spread;
   c('engagement',t('Flank over the neck'),spread-play/Math.cos(v.angle*Math.PI/180),'mm',t`at least ${f2(L.engagementMm)} mm`,spread-play/Math.cos(v.angle*Math.PI/180)>=L.engagementMm?'ok':'fail',t`depth × tan ${f2(v.angle)}° − play`);
@@ -418,12 +460,18 @@ export function applyJoint(doc:CadDocument,kind:JointKind,firstBody:string,secon
   if(index>=0)doc.roots.splice(index,1,nid);else{const parent=parentOf(doc,body);if(parent&&parent.kind==='boolean')doc.nodes[parent.id]={...parent,inputs:parent.inputs.map(x=>x===body?nid:x)};}
   return nid;
  };
- let a=firstBody;
- const cutFirst=def.bodies===1?parts[1]:parts[2];
- if(cutFirst)a=wrap(a,'subtract',[cutFirst]);
- a=wrap(a,'union',[parts[0]]);
- // The outer node takes the body's place and name; the inner ones are named after the joint.
- if(def.bodies===2)wrap(secondBody!,'subtract',[parts[1]]);
+ // Apply each part according to its declared body and Boolean operation (union or subtract).
+ let a=firstBody,b=secondBody;
+ const firstSubs=def.parts.filter(p=>p.body==='first'&&p.operation==='subtract').map(p=>parts[p.part]);
+ const firstAdds=def.parts.filter(p=>p.body==='first'&&p.operation==='union').map(p=>parts[p.part]);
+ if(firstSubs.length)a=wrap(a,'subtract',firstSubs);
+ if(firstAdds.length)a=wrap(a,'union',firstAdds);
+ if(def.bodies===2&&b){
+  const secondSubs=def.parts.filter(p=>p.body==='second'&&p.operation==='subtract').map(p=>parts[p.part]);
+  const secondAdds=def.parts.filter(p=>p.body==='second'&&p.operation==='union').map(p=>parts[p.part]);
+  if(secondSubs.length)b=wrap(b,'subtract',secondSubs);
+  if(secondAdds.length)b=wrap(b,'union',secondAdds);
+ }
  // Names: the outermost keeps the body's name; inner Booleans say what they hold.
  for(const nid of Object.keys(doc.nodes)){const n=doc.nodes[nid];if(n.kind==='boolean'&&!doc.roots.includes(nid)&&n.inputs.some(x=>Object.values(parts).includes(x)))doc.nodes[nid]={...n,name:uniqueObjectName(t`${n.name} with ${jointName}`,names)};}
  return {id,name:jointName,parts};
@@ -444,13 +492,14 @@ export function removeJoint(doc:CadDocument,joint:JointInModel){
  // An outer Boolean whose inner one gave way keeps the body's name; the restored body takes it back.
  for(const root of doc.roots){const n=doc.nodes[root];if(n.kind!=='boolean'&&/ before /.test(n.name))doc.nodes[root]={...n,name:n.name.replace(/ before .*$/,'')};}
 }
-/** A joint's code objects with new values (one edit); the play stays with the printer profile. */
-export function setJointValues(doc:CadDocument,joint:JointInModel,values:JointValues){
+/** A joint's code objects with new values (one edit); optional `playOverride` updates the play value in mm. */
+export function setJointValues(doc:CadDocument,joint:JointInModel,values:JointValues,playOverride?:number){
  checkJointValues(joint.kind,values);
  for(const part of Object.values(joint.parts)){
   const node=doc.nodes[part];if(node.kind!=='code')continue;
-  const play=/^param (?:play|gap): mm = (-?[\d.]+)/m.exec(node.program.source)?.[1]??'0.2';
-  doc.nodes[part]={...node,program:{...node.program,source:jointSource(joint.kind,joint.id,values,Number(play))}};
+  const current=/^param (?:play|gap): mm = (-?[\d.]+)/m.exec(node.program.source)?.[1]??'0.2';
+  const nextPlay=playOverride!==undefined?playOverride:Number(current);
+  doc.nodes[part]={...node,program:{...node.program,source:jointSource(joint.kind,joint.id,values,nextPlay)}};
  }
 }
 
@@ -467,6 +516,8 @@ export function jointCouponSource(kind:JointKind,values:JointValues,plays:readon
  if(kind==='dovetail'){v.minus=6;v.plus=6;v.plate=Math.max(v.depth+1.6,Math.min(v.plate,v.depth+2.4));}
  if(kind==='hinge'){v.length=Math.min(v.length,24);v.reach=200;}
  if(kind==='twist-lock'){v.plate=Math.max(v.height+.3,Math.min(v.plate,v.height+3));}
+ if(kind==='finger'){v.length=Math.min(v.length,24);v.fingers=Math.min(v.fingers,3);}
+ if(kind==='half-lap'){v.width=Math.min(v.width,10);v.span=Math.min(v.span,10);v.depth=Math.min(v.depth,4);}
  const lines=[`// Test piece for the joint "${def.name}" (fit "${findFit(def.fit)!.name}"): plays ${plays.map(num).join(', ')} mm, left to right.`,
   `// Each pair is made like the real part; print it as it lies, try each pair and pick the play that works best.`];
  // A hinge is long as text: one piece in a loop over the plays (forValues), the plays engraved beside it, within the token limit.
@@ -501,6 +552,18 @@ export function jointCouponSource(kind:JointKind,values:JointValues,plays:readon
    const second=`move([0, ${num(size+6)}, -${num(base)}], union(subtract(move([0, 0, ${num(v.plate)} / 2], box(${num(size)}, ${num(size)}, ${num(v.plate)})), ${p.cut}), ${label(`[0, -${num(size/2-2)}]`,v.plate)}))`;
    pieces.push(`move([${num(x+size/2)}, 0, ${num(base)}], union(${first}, ${second}))`);x+=pitch;return;
   }
+  if(kind==='finger'){
+   const len=v.length,th=v.thickness,dep=v.depth,base=8,pitch=len+6;
+   const first=`union(move([0, 0, -${num(base/2)}], box(${num(len)}, ${num(th)}, ${num(base)})), ${p.add}, ${label(`[0, 0]`,0)})`;
+   const second=`move([0, ${num(th+10)}, -${num(base)}], subtract(move([0, 0, ${num(dep/2)}], box(${num(len+4)}, ${num(th+6)}, ${num(dep)})), ${p.cut}))`;
+   pieces.push(`move([${num(x+len/2)}, 0, ${num(base)}], union(${first}, ${second}))`);x+=pitch;return;
+  }
+  if(kind==='half-lap'){
+   const w_=v.width,s_=v.span,d_=v.depth,len=w_+12,pitch=len+6;
+   const first=`subtract(move([0, 0, 0], box(${num(len)}, ${num(s_)}, ${num(2*d_)})), ${p.add})`;
+   const second=`move([0, ${num(s_+10)}, 0], subtract(move([0, 0, 0], box(${num(w_)}, ${num(s_+12)}, ${num(2*d_)})), ${p.cut}))`;
+   pieces.push(`move([${num(x+len/2)}, 0, ${num(d_)}], union(${first}, ${second}, ${label(`[0, -${num(s_/2+3)}]`,d_)}))`);x+=pitch;return;
+  }
   const len=v.minus+v.plus,size=v.width+2*v.depth*Math.tan(v.angle*Math.PI/180)+10,pitch=len+6,base=2;
   const first=`union(move([0, 0, -${num(base)} / 2], box(${num(len)}, ${num(size)}, ${num(base)})), ${p.add}, ${label(`[0, -${num(size/2-2)}]`,0)})`;
   const second=`move([0, ${num(size+6)}, -${num(base)}], union(subtract(move([0, 0, ${num(v.plate)} / 2], box(${num(len)}, ${num(size)}, ${num(v.plate)})), ${p.cut}), ${label(`[0, -${num(size/2-2)}]`,v.plate)}))`;
@@ -513,12 +576,14 @@ export function couponValuesOf(kind:JointKind,play:number):JointValues{
  if(kind==='snap-fit')return jointDefaults(kind,{plate:3,under:20},play,true);
  if(kind==='twist-lock')return jointDefaults(kind,{plate:6},play,true);
  if(kind==='hinge')return jointDefaults(kind,{plate:4,under:4,left:15,right:15,minus:12,plus:12},play,true);
+ if(kind==='finger')return jointDefaults(kind,{plate:3,left:1.5,right:1.5,minus:12,plus:12},play,true);
+ if(kind==='half-lap')return jointDefaults(kind,{plate:8,under:8,left:5,right:5,minus:5,plus:5},play,true);
  return jointDefaults(kind,{plate:6,minus:6,plus:6},play,true);
 }
 export const jointKindOfFit=(fit:string):JointKind|undefined=>JOINT_KINDS.find(k=>JOINTS[k].fit===fit);
 
 // The joint command ---------------------------------------------------------------------------------------------------------
-export const JOINT_USAGE='joint kinds | joint list | joint add <snap-fit|twist-lock|hinge|dovetail> "first" ["second"] at X,Y,Z normal X,Y,Z [along X,Y,Z] [name "name"] [<parameter> <value>]… | joint set "joint" <parameter> <value>… | joint check "joint" | joint remove "joint" | joint coupon "joint"|<kind> [around <mm>]';
+export const JOINT_USAGE='joint kinds | joint list | joint add <snap-fit|twist-lock|hinge|dovetail|finger|half-lap> "first" ["second"] at X,Y,Z normal X,Y,Z [along X,Y,Z] [name "name"] [play <mm>] [<parameter> <value>]… | joint set "joint" [play <mm>] <parameter> <value>… | joint check "joint" | joint remove "joint" | joint coupon "joint"|<kind> [around <mm>]';
 const usage=()=>new Error(t`Usage: ${JOINT_USAGE}`);
 const quoted=(value:string)=>/^[A-Za-z0-9_.:-]+$/.test(value)?value:JSON.stringify(value);
 const vec=(text:string|undefined):Vec3=>{const parts=(text??'').split(',').map(Number);if(parts.length!==3||parts.some(x=>!Number.isFinite(x)))throw usage();return parts as Vec3;};
@@ -556,28 +621,29 @@ export function parseJointCommand(session:CadSession,tail:string):JointCommand{
  if(action==='list'&&tokens.length===1)return read('joint list',()=>{const d=session.state.document,all=jointsInModel(d);if(!all.length)return t('No joints. joint add … makes one.');
   return all.map(j=>`${j.name} · ${t(JOINTS[j.kind].name)} · ${[j.first,j.second].filter(Boolean).map(id=>d.nodes[id!].name).join(' + ')} · ${JOINTS[j.kind].parameters.map(p=>`${p.key} ${f2(j.values[p.key]??NaN)}`).join(', ')} · ${playText(d,j.kind)}`).join('\n');});
  if(action==='add'){
-  const kind=jointKind(tokens[1]?.value??'');if(!kind)throw new Error(t`There is no joint kind ${tokens[1]?.value??''}: snap-fit, twist-lock, hinge or dovetail.`);
+  const kind=jointKind(tokens[1]?.value??'');if(!kind)throw new Error(t`There is no joint kind ${tokens[1]?.value??''}: snap-fit, twist-lock, hinge, dovetail, finger or half-lap.`);
   const def=JOINTS[kind];let i=2;
   const firstName=tokens[i++]?.value;if(!firstName)throw usage();const firstBody=bodyByName(doc,firstName);
   let secondBody:string|undefined;
-  if(def.bodies===2&&tokens[i]&&(tokens[i].quoted||!['at','normal','along','name'].includes(tokens[i].value.toLowerCase())&&!def.parameters.some(p=>p.key===tokens[i].value)))secondBody=bodyByName(doc,tokens[i++].value);
-  let at:Vec3|undefined,normal:Vec3|undefined,along:Vec3|undefined,name:string|undefined;const given:Partial<JointValues>={};
+  if(def.bodies===2&&tokens[i]&&(tokens[i].quoted||!['at','normal','along','name','play'].includes(tokens[i].value.toLowerCase())&&!def.parameters.some(p=>p.key===tokens[i].value)))secondBody=bodyByName(doc,tokens[i++].value);
+  let at:Vec3|undefined,normal:Vec3|undefined,along:Vec3|undefined,name:string|undefined,playOverride:number|undefined;const given:Partial<JointValues>={};
   for(;i<tokens.length;i+=2){
    const key=tokens[i].value,value=tokens[i+1]?.value;if(value===undefined)throw usage();
    if(key==='at')at=vec(value);else if(key==='normal')normal=vec(value);else if(key==='along')along=vec(value);else if(key==='name')name=value;
+   else if(key==='play'){const n=Number(value);if(!Number.isFinite(n)||n<0||n>2)throw new Error(t('Play takes 0 to 2 mm.'));playOverride=n;}
    else{const p=def.parameters.find(x=>x.key===key);if(!p)throw new Error(t`${def.name} has no parameter ${key}; joint kinds lists them.`);const n=Number(value);if(!Number.isFinite(n))throw usage();given[key]=n;}
   }
   if(!at||!normal)throw new Error(t('Give the point on the face and its normal: at X,Y,Z normal X,Y,Z.'));
   let frame=jointFrame(at,normal,along);
-  const invocation=['joint','add',kind,quoted(doc.nodes[firstBody].name),...(secondBody?[quoted(doc.nodes[secondBody].name)]:[]),'at',at.join(','),'normal',normal.join(','),...(along?['along',along.join(',')]:[]),...(name?['name',quoted(name)]:[]),...Object.entries(given).flatMap(([k,v])=>[k,String(v)])].join(' ');
+  const invocation=['joint','add',kind,quoted(doc.nodes[firstBody].name),...(secondBody?[quoted(doc.nodes[secondBody].name)]:[]),'at',at.join(','),'normal',normal.join(','),...(along?['along',along.join(',')]:[]),...(name?['name',quoted(name)]:[]),...(playOverride!==undefined?['play',String(playOverride)]:[]),...Object.entries(given).flatMap(([k,v])=>[k,String(v)])].join(' ');
   return {invocation,edits:true,async run(target,host,signal,record){
    const d=target.state.document,revision=target.state.revision,meshes=await meshesOf(host,d,signal);
    let second=secondBody;
    if(def.bodies===2&&!second){if(!meshes)throw new Error(t('Name the second body: this host cannot find the body against the face.'));second=bodyAgainst(meshes,firstBody,frame);if(!second)throw new Error(t('No body lies against this face. Name the second body, or place it against the face.'));}
    const firstMesh=meshes?.find(b=>b.id===firstBody),secondMesh=second?meshes?.find(b=>b.id===second):undefined;
    const placed=centredJoint(kind,frame,firstMesh?measureJoint(kind,frame,firstMesh,secondMesh,given):{});frame=placed.frame;const measures=placed.measures;
-   if(def.bodies===2&&secondMesh&&measures.plate===undefined)throw new Error(t`${d.nodes[second!].name} does not lie against this face along its normal.`);
-   const play=playOf(d,kind).value,up=printUpIn(frame),upright=Math.abs(up[2])>.7;
+   if(def.bodies===2&&kind!=='half-lap'&&secondMesh&&measures.plate===undefined)throw new Error(t`${d.nodes[second!].name} does not lie against this face along its normal.`);
+   const play=playOverride!==undefined?playOverride:playOf(d,kind).value,up=printUpIn(frame),upright=Math.abs(up[2])>.7;
    const values=jointDefaults(kind,measures,play,upright,given);
    for(const p of def.parameters)if(values[p.key]===undefined||!Number.isFinite(values[p.key]))throw new Error(t`Give ${p.key}: this host cannot measure the bodies.`);
    if(target.state.revision!==revision)throw new Error(t('The model changed meanwhile. Try again.'));
@@ -589,14 +655,19 @@ export function parseJointCommand(session:CadSession,tail:string):JointCommand{
   }};
  }
  if(action==='set'){
-  const joint=findJoint(doc,tokens[1]?.value??''),def=JOINTS[joint.kind],values={...joint.values};
+  const joint=findJoint(doc,tokens[1]?.value??''),def=JOINTS[joint.kind],values={...joint.values};let playOverride:number|undefined;
   if(tokens.length<4||tokens.length%2)throw usage();
-  for(let i=2;i<tokens.length;i+=2){const p=def.parameters.find(x=>x.key===tokens[i].value);if(!p)throw new Error(t`${def.name} has no parameter ${tokens[i].value}; joint kinds lists them.`);const n=Number(tokens[i+1].value);if(!Number.isFinite(n))throw usage();values[p.key]=n;}
+  for(let i=2;i<tokens.length;i+=2){
+   const key=tokens[i].value,n=Number(tokens[i+1].value);
+   if(key==='play'){if(!Number.isFinite(n)||n<0||n>2)throw new Error(t('Play takes 0 to 2 mm.'));playOverride=n;continue;}
+   const p=def.parameters.find(x=>x.key===key);if(!p)throw new Error(t`${def.name} has no parameter ${key}; joint kinds lists them.`);if(!Number.isFinite(n))throw usage();values[p.key]=n;
+  }
   checkJointValues(joint.kind,values);
   return {invocation:['joint','set',quoted(joint.name),...tokens.slice(2).map(x=>quoted(x.value))].join(' '),edits:true,async run(target,_host,_signal,record){
-   recorded(record,this.invocation,()=>target.editAssembly('Change joint',draft=>setJointValues(draft,findJoint(draft,joint.id),values)));
+   recorded(record,this.invocation,()=>target.editAssembly('Change joint',draft=>setJointValues(draft,findJoint(draft,joint.id),values,playOverride)));
    const frame=frameOfJoint(target.state.document,joint);
-   return [t`${joint.name}: ${def.parameters.map(p=>`${p.key} ${f2(values[p.key])}`).join(', ')}; ${playText(target.state.document,joint.kind)}.`,formatChecks(jointChecks(joint.kind,values,playOf(target.state.document,joint.kind).value,{},printUpIn(frame),activeProfile(target.state.document)?.nozzleMm))].join('\n');
+   const effectivePlay=playOverride!==undefined?playOverride:playOf(target.state.document,joint.kind).value;
+   return [t`${joint.name}: ${def.parameters.map(p=>`${p.key} ${f2(values[p.key])}`).join(', ')}; ${playText(target.state.document,joint.kind)}.`,formatChecks(jointChecks(joint.kind,values,effectivePlay,{},printUpIn(frame),activeProfile(target.state.document)?.nozzleMm))].join('\n');
   }};
  }
  if(action==='check'){

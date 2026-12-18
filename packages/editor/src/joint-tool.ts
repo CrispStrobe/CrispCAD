@@ -48,7 +48,7 @@ export interface JointToolOptions {
  testPiece?(kind:JointKind,joint?:JointInModel):void;
 }
 const quoted=(value:string)=>JSON.stringify(value);
-const mainSpot:Record<JointKind,{axis:'x'|'y';perMm:number}>={'snap-fit':{axis:'y',perMm:2},'twist-lock':{axis:'x',perMm:2},'hinge':{axis:'y',perMm:2},'dovetail':{axis:'y',perMm:2}};
+const mainSpot:Record<JointKind,{axis:'x'|'y';perMm:number}>={'snap-fit':{axis:'y',perMm:2},'twist-lock':{axis:'x',perMm:2},'hinge':{axis:'y',perMm:2},'dovetail':{axis:'y',perMm:2},'finger':{axis:'x',perMm:2},'half-lap':{axis:'x',perMm:2}};
 const STATE_TEXT={ok:()=>t('ok'),warn:()=>t('check'),fail:()=>t('fails')};
 
 /** Boxes of the parts, as the quick preview: where the joint's material goes and what it cuts. */

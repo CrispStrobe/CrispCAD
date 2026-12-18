@@ -51,7 +51,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 | 4 | P2 BrickWright `main` gates | other sessions own most of it |
 | 5 | P20b, P28b, P29b, P38b | need a person or a printer |
 | 6 | P41 small follow-ups | take along |
-| later | P6, P8, P9, P10, P30, P31; P33 ideas | |
+| later | P6, P8, P9, P10, P30; P33 ideas | |
 | owner | P11 owner decisions and device work | |
 
 **Not scheduled** (not approved): CrispMesh integration, see [CRISPMESH-INTEGRATION.md](CRISPMESH-INTEGRATION.md).
@@ -102,8 +102,6 @@ duplicate a part (reproduce first). **Done when** placements match the lab withi
 the ratchet green.
 
 **P30. KiCad board as a reference body (M–L).** Own reader: outline, holes, component heights.
-
-**P31. Finger and half-lap joints between two bodies (M).** With the play as a value; for laser-cut boxes.
 
 **P33. Small ideas.** Take each along with the task it names: [PARAMETRIC-CAD-STRATEGY.md](PARAMETRIC-CAD-STRATEGY.md#small-ideas-from-the-reviews-planmd-p33).
 

@@ -178,8 +178,43 @@ describe('test pieces',()=>{
   const s=createCadSession(),runner=createCommandRunner(s,{print:host});
   expect((await runner.runAsync('joint coupon snap-fit')).output).toMatch(/plays 0\.1, 0\.15, 0\.2, 0\.25, 0\.3 mm, left to right/);
   expect(runner.run('printer coupon "Print-in-place gap"').output).toMatch(/0\.2 mm, 0\.25 mm, 0\.3 mm, 0\.35 mm, 0\.4 mm/);
-  expect(Object.keys(JOINTS)).toEqual(['snap-fit','twist-lock','hinge','dovetail']);
+  expect(Object.keys(JOINTS)).toEqual(['snap-fit','twist-lock','hinge','dovetail','finger','half-lap']);
   expect(jointFrame([0,0,0],[0,0,1]).x).toEqual([1,0,0]);
+ },180_000);
+ it('finger and half-lap joints interlock two bodies with exact play and zero overlap (P31)',async()=>{
+  // 1. Finger joint between two perpendicular 3 mm laser-cut panels meeting along X = [-30, 30] at Z = 0.
+  const s1=createCadSession(),r1=createCommandRunner(s1,{print:host});
+  block(s1,'WallA',[60,3,20],-20);
+  block(s1,'WallB',[60,20,3],0);
+  const addedFinger=await r1.runAsync('joint add finger WallA WallB at 0,0,0 normal 0,0,1 along 1,0,0 fingers 5 length 60 depth 3 thickness 3 play 0.15');
+  expect(addedFinger.output).toMatch(/Added Finger joint 1 \(Finger joint\): WallA \+ WallB/);
+  expect(addedFinger.output).toMatch(/Finger width/);
+  // WallA gained 5 fingers of width (60/9) * 3 * 3 = 300 mm^3 on top of its 60*3*20 = 3600 mm^3 body.
+  expect(volume(s1.state.document,'WallA')).toBeCloseTo(3600+5*(60/9)*3*3,1);
+  // WallB lost 5 slots widened by play 0.15 mm on each interior side (8 interior faces = 1.2 mm; outer 2 sit at ±30 mm edge) and 0.3 mm across Y.
+  expect(volume(s1.state.document,'WallB')).toBeCloseTo(3600-(5*(60/9)+8*0.15)*3.3*3,1);
+  expect(overlap(s1.state.document,'WallA','WallB')).toBe(0);
+  expect(pieces(s1.state.document,'WallA')).toBe(1);
+  expect(pieces(s1.state.document,'WallB')).toBe(1);
+
+  // 2. Half-lap joint between two crossing 60 x 10 x 10 mm beams overlapping at the origin.
+  const s2=createCadSession(),r2=createCommandRunner(s2,{print:host});
+  block(s2,'BarX',[60,10,10],-5);
+  block(s2,'BarY',[10,60,10],-5);
+  const addedLap=await r2.runAsync('joint add half-lap BarX BarY at 0,0,0 normal 0,0,1 along 1,0,0 width 10 depth 5 span 10 play 0.2');
+  expect(addedLap.output).toMatch(/Added Half-lap joint 1 \(Half-lap joint\): BarX \+ BarY/);
+  // Each 6000 mm^3 bar loses its half-depth notch (10 + 0.4) * 10 * (5 + 0.1) = 530.4 mm^3.
+  expect(volume(s2.state.document,'BarX')).toBeCloseTo(6000-10.4*10*5.1,1);
+  expect(volume(s2.state.document,'BarY')).toBeCloseTo(6000-10*10.4*5.1,1);
+  expect(overlap(s2.state.document,'BarX','BarY')).toBe(0);
+  expect(pieces(s2.state.document,'BarX')).toBe(1);
+  expect(pieces(s2.state.document,'BarY')).toBe(1);
+
+  // Changing play via `joint set` updates both parts and `joint remove` restores original volumes.
+  await r2.runAsync('joint set "Half-lap joint 1" play 0.1 width 10');
+  expect(volume(s2.state.document,'BarX')).toBeCloseTo(6000-10.2*10*5.05,1);
+  await r2.runAsync('joint remove "Half-lap joint 1"');
+  expect(volume(s2.state.document,'BarX')).toBeCloseTo(6000,1);
  },180_000);
 });
 
