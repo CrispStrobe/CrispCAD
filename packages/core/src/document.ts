@@ -268,7 +268,7 @@ function compactExactDisplays(document: CadDocument): Map<unknown, string> {
   return buffers;
 }
 export function serializeDocument(document: CadDocument): string {
-  const valid = validateDocument(document), buffers = compactExactDisplays(valid);
+  const valid = checkDocument(document), buffers = compactExactDisplays(valid);
   let result = JSON.stringify(valid, buffers.size ? (_key, value) => buffers.get(value) ?? value : undefined, 2);
   // One pass over the text for every buffer (a replace per buffer rescanned the whole text each
   // time: 116 scans of a 5 MB document for a 58-body STEP import). Same output.
@@ -280,7 +280,15 @@ export function serializeDocument(document: CadDocument): string {
   return result;
 }
 export function freezeDocument(document: CadDocument): CadDocument {
-  const freeze = (v: unknown) => { if (v && typeof v === 'object' && !Object.isFrozen(v)) { Object.freeze(v); Object.values(v).forEach(freeze); } };
+  const freeze = (v: unknown) => {
+    if (!v || typeof v !== 'object' || Object.isFrozen(v)) return;
+    Object.freeze(v);
+    if (Array.isArray(v)) {
+      for (let i = 0; i < v.length; i++) { const el = v[i]; if (el && typeof el === 'object') freeze(el); }
+    } else {
+      for (const value of Object.values(v)) if (value && typeof value === 'object') freeze(value);
+    }
+  };
   freeze(document); return document;
 }
 export function pruneDocument(doc: CadDocument) {

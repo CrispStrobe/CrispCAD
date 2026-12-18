@@ -96,6 +96,8 @@ export function checkFreeformCageShape(raw:unknown):boolean{
  return checkCreases(raw.creaseRows,raw.points.length)&&checkCreases(raw.creaseColumns,cols);
 }
 
+const validatedExactBodyPositions=new WeakSet<readonly number[]>();
+const validatedExactBodyIndices=new WeakMap<readonly number[],number>();
 export function checkExactBodyShape(raw:Record<string,unknown>,version:number):boolean{
  if(version<EXACT_BODY_DOCUMENT_VERSION||raw.bodyVersion!==1)return false;
  const {brep,measures,display,origin,freeform}=raw;
@@ -104,9 +106,18 @@ export function checkExactBodyShape(raw:Record<string,unknown>,version:number):b
   ||measures.min.some((v,i)=>v>(measures.max as Vec3)[i]))return false;
  if(!record(display)||!keysIn(display,['positions','indices']))return false;
  const {positions,indices}=display;
- if(!Array.isArray(positions)||positions.length<9||positions.length>MAX_EXACT_DISPLAY_POSITIONS||positions.length%3||!positions.every(v=>finite(v,1e6)))return false;
+ if(!Array.isArray(positions)||positions.length<9||positions.length>MAX_EXACT_DISPLAY_POSITIONS||positions.length%3)return false;
+ if(!validatedExactBodyPositions.has(positions)){
+  if(!positions.every(v=>finite(v,1e6)))return false;
+  if(Object.isFrozen(positions))validatedExactBodyPositions.add(positions);
+ }
  const vertices=positions.length/3;
- if(!Array.isArray(indices)||indices.length<12||indices.length>MAX_EXACT_DISPLAY_INDICES||indices.length%3||!indices.every(i=>Number.isInteger(i)&&i>=0&&i<vertices))return false;
+ if(!Array.isArray(indices)||indices.length<12||indices.length>MAX_EXACT_DISPLAY_INDICES||indices.length%3)return false;
+ const maxIdx=validatedExactBodyIndices.get(indices);
+ if(maxIdx===undefined||maxIdx>=vertices){
+  if(!indices.every(i=>Number.isInteger(i)&&i>=0&&i<vertices))return false;
+  if(Object.isFrozen(indices)){let mx=0;for(let i=0;i<indices.length;i++)if(indices[i]>mx)mx=indices[i];validatedExactBodyIndices.set(indices,mx);}
+ }
  if(origin!==undefined){
   if(!record(origin)||!keysIn(origin,['file','sha256','bytes','body','bodies'])||typeof origin.file!=='string'||!origin.file.length||origin.file.length>255||/[\\/\u0000-\u001f]/.test(origin.file)
    ||typeof origin.sha256!=='string'||!/^[0-9a-f]{64}$/.test(origin.sha256)||!Number.isSafeInteger(origin.bytes)||(origin.bytes as number)<1

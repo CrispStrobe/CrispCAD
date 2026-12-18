@@ -154,6 +154,8 @@ export function mapExactFeatureIds<T extends Partial<ExactFeatureSettings>>(node
 export const exactFeatureFaceNames=(node:Partial<ExactFeatureSettings>):string[]=>[...(node.openFaces??[]),...(node.measuredOn??[]),...(node.faces??[]),...(node.neutral?[node.neutral]:[]),...(node.on?[node.on]:[])].flatMap(choice=>isFaceReference(choice)?[choice.face]:[]);
 
 /** Structural checks run during document validation (version, source, display buffers). */
+const validatedExactFeaturePositions=new WeakSet<readonly number[]>();
+const validatedExactFeatureIndices=new WeakMap<readonly number[],number>();
 export function checkExactFeatureShape(raw:Record<string,unknown>,version:number,hasNode:(id:unknown)=>boolean):boolean{
  if(version<EXACT_FEATURE_DOCUMENT_VERSION||raw.featureVersion!==1||!hasNode(raw.source)||raw.source===raw.id)return false;
  if(isEdgeReferences(raw.edges)&&version<EXACT_EDGE_REFERENCE_DOCUMENT_VERSION)return false;
@@ -177,9 +179,19 @@ export function checkExactFeatureShape(raw:Record<string,unknown>,version:number
  const d=raw.display;
  if(!record(d)||Object.keys(d).some(key=>!['sourceKey','positions','indices'].includes(key))||typeof d.sourceKey!=='string'||!sourceKeyPattern.test(d.sourceKey))return false;
  const {positions,indices}=d;
- if(!Array.isArray(positions)||positions.length<9||positions.length>MAX_EXACT_DISPLAY_POSITIONS||positions.length%3||!positions.every(v=>finite(v)))return false;
+ if(!Array.isArray(positions)||positions.length<9||positions.length>MAX_EXACT_DISPLAY_POSITIONS||positions.length%3)return false;
+ if(!validatedExactFeaturePositions.has(positions)){
+  if(!positions.every(v=>finite(v)))return false;
+  if(Object.isFrozen(positions))validatedExactFeaturePositions.add(positions);
+ }
  const vertices=positions.length/3;
- return Array.isArray(indices)&&indices.length>=12&&indices.length<=MAX_EXACT_DISPLAY_INDICES&&!(indices.length%3)&&indices.every(i=>Number.isInteger(i)&&i>=0&&i<vertices);
+ if(!Array.isArray(indices)||indices.length<12||indices.length>MAX_EXACT_DISPLAY_INDICES||indices.length%3)return false;
+ const maxIdx=validatedExactFeatureIndices.get(indices);
+ if(maxIdx===undefined||maxIdx>=vertices){
+  if(!indices.every(i=>Number.isInteger(i)&&i>=0&&i<vertices))return false;
+  if(Object.isFrozen(indices)){let mx=0;for(let i=0;i<indices.length;i++)if(indices[i]>mx)mx=indices[i];validatedExactFeatureIndices.set(indices,mx);}
+ }
+ return true;
 }
 
 export interface EvaluatedExactFeature {
