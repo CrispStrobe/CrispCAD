@@ -24,10 +24,14 @@ import {KCAD_QUERY_KINDS,KcadQuery,kindQuery,queryText} from './kcad-query.js';
 import type {KcadQueryTree} from './kcad-query.js';
 import type {KcadAlias,KcadEdgeQuery,KcadFaceQuery,KcadFeature,KcadFeaturePart,KcadLabels} from './kcad-features.js';
 import {compatibleSections,computeOrigin,sectionCentre} from './kcad-compatible-sections.js';
+import {rotationAxisAngle,solveKernelCADAssembly} from './kcad-assembly.js';
+import type {KcadAssemblyMateData,KcadAssemblyPartData,KcadConnectorFrame,KcadMateKind,KernelCADJoint} from './kcad-assembly.js';
+import type {Vec3} from './document.js';
+export type {KernelCADJoint};
 
 type Ast={type:string;start:number;[key:string]:any};
 type RecordValue={[key:string]:Value};
-type Value=undefined|null|number|boolean|string|Value[]|RecordValue|Shape|Sketch|PathBuilder|Assembly|Procedure|Api|Pattern|MapValue|UncertainBound|KcadQuery|Selection;
+type Value=undefined|null|number|boolean|string|Value[]|RecordValue|Shape|Sketch|PathBuilder|Assembly|PartRef|ConnectorRef|Procedure|Api|Pattern|MapValue|UncertainBound|KcadQuery|Selection;
 class Pattern {constructor(readonly regex:RegExp){}}
 class MapValue {readonly map=new Map<string|number,Value>();}
 /** `op` keeps the operands of a top-level union or subtraction so chained calls stay one flat call
@@ -49,7 +53,15 @@ class Selection {constructor(readonly shape:Shape,readonly edges:KcadEdgeQuery){
 /** Mutable, as the source format's builder is: each call appends and returns the builder. A
  * further moveTo starts another contour (an inner loop of the same profile). */
 class PathBuilder {readonly contours:number[][][]=[];/** Per contour, the points at which a drawn line or curve starts. */readonly starts:number[][]=[];/** Direction at the pen, for tangentArc. */tangent?:number[];/** Named segments. */readonly labels:{name:string;from:number[];to:number[]}[]=[];}
-class Assembly {readonly parts:{name:string;shape:Shape}[]=[];constructor(readonly name:string){}}
+interface AssemblyPartEntry extends KcadAssemblyPartData {rawShape:Shape;shape:Shape;connectors:Map<string,KcadConnectorFrame>}
+class ConnectorRef {constructor(readonly assembly:Assembly,readonly partName:string,readonly connector:string,readonly worldOrigin:Vec3,readonly axis:Vec3){}}
+class PartRef {constructor(readonly assembly:Assembly,readonly entry:AssemblyPartEntry){}}
+class Assembly {
+ readonly parts:AssemblyPartEntry[]=[];
+ readonly mates:KcadAssemblyMateData[]=[];
+ readonly connections:{name:string;partA:string;partB:string;anchor:Vec3;axis:Vec3}[]=[];
+ constructor(readonly name:string){}
+}
 class Procedure {constructor(readonly node:Ast,readonly scope:Scope){}}
 class Api {constructor(readonly path:string,readonly receiver?:Value){}}
 /** A bounding-box side that cannot be guaranteed, known only to lie in [lower, upper]. Math.min/max
@@ -70,6 +82,8 @@ export interface KernelCADUse {
 export interface KernelCADPart {name:string;color?:string;program:CodeProgram}
 /** `license` is empty for the user's own script without one. */
 export interface KernelCADImport {name?:string;title?:string;license:string;terms?:LicenceTerms;author?:string;sourceUrl?:string;description?:string;parts:KernelCADPart[];skippedParts:{name:string;reason:string}[];warnings:string[];parameters:Record<string,number|string|boolean>;
+ /** Solved assembly joints mapped from kernelCAD `connect` and `mate` declarations (P9). */
+ joints?:readonly KernelCADJoint[];
  /** With `use.features`, when the script uses a fillet, chamfer or shell: every part in order, the ones with
   * a feature only here (an expression that names entries of `features`), the others also in `parts`. */
  features?:readonly KcadFeature[];featureParts?:readonly KcadFeaturePart[];labels?:KcadLabels}
@@ -139,6 +153,8 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
    if(['and','or','minus','asLenient','nth','toString','toJSON'].includes(key))return new Api(`Query.${key}`,value);return unsupported(`query ${key}`,node);}
   // A shape's id names what made it, for q.createdBy and q.derivedFrom.
   if(value instanceof Shape&&key==='id'){let i=ids.indexOf(value.source);if(i<0)i=ids.push(value.source)-1;return `shape-${i+1}`;}
+  if(value instanceof PartRef){if(key==='name')return value.entry.name;return new Api(`PartRef.${key}`,value);}
+  if(value instanceof ConnectorRef){if(key==='partName')return value.partName;if(key==='connector')return value.connector;if(key==='origin')return [...value.worldOrigin];if(key==='axis')return [...value.axis];return unsupported(`connector property ${key}`,node);}
   // Explicit names: a minified build renames the classes, so constructor.name cannot be the dispatch key.
   const kind=value instanceof Shape?'Shape':value instanceof Sketch?'Sketch':value instanceof PathBuilder?'PathBuilder':value instanceof Assembly?'Assembly':undefined;if(kind)return new Api(`${kind}.${key}`,value);
   if(plain(value))return value[key];
@@ -873,18 +889,87 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
     }
     return unsupported(path.replace('Shape.','shape.'));
    }
+   const parseConnectorDef=(raw:Value):KcadConnectorFrame=>{
+    if(!plain(raw))return unsupported('connector definition');
+    const orig=raw.origin;
+    let origin:Vec3;
+    if(Array.isArray(orig))origin=vector(orig) as Vec3;
+    else if(plain(orig)&&orig.kind==='vec3')origin=vector(orig.value) as Vec3;
+    else if(typeof orig==='string'||(plain(orig)&&orig.kind==='topology'))return unsupported('topology connector origin');
+    else origin=[0,0,0];
+    const axRaw=raw.axis??raw.normal;
+    const axis=(axRaw!==undefined?vector(axRaw):[0,0,1]) as Vec3;
+    return {origin,axis};
+   };
+   if(self instanceof PartRef){
+    if(path==='PartRef.connector'){
+     const cname=args[0];if(typeof cname!=='string')return unsupported('connector name');
+     if(args.length>=2&&args[1]!==undefined){self.entry.connectors.set(cname,parseConnectorDef(args[1]));return self;}
+     const c=self.entry.connectors.get(cname);if(!c)return fail(t`Unknown connector “${cname}” on part “${self.entry.name}”`);
+     const wo:Vec3=[self.entry.at[0]+c.origin[0],self.entry.at[1]+c.origin[1],self.entry.at[2]+c.origin[2]];
+     return new ConnectorRef(self.assembly,self.entry.name,cname,wo,c.axis);
+    }
+    if(['PartRef.part','PartRef.model','PartRef.mate','PartRef.connect','PartRef.place','PartRef.coupleMates'].includes(path)){
+     return call(new Api(`Assembly.${path.slice(8)}`,self.assembly),args);
+    }
+    return unsupported(path.replace('PartRef.','part.'));
+   }
    if(self instanceof Assembly){
     switch(path){
      case 'Assembly.part':{const name=args[0];if(typeof name!=='string')return unsupported('part name');const value=args[1] instanceof Procedure?call(args[1],[]):args[1];if(value instanceof Assembly)return unsupported('nested assembly');
-      // { at } places the part; the other options (material, density, labels) do not change its shape.
-      if(plain(args[2])&&args[2].connect!==undefined)return unsupported('assembly part option connect');
-      const placed=plain(args[2])&&args[2].at!==undefined?call(new Api('Shape.translate',asShape(value)),[vector(args[2].at)]) as Shape:asShape(value);self.parts.push({name,shape:placed});return self;}
+      const rawShape=asShape(value),opts=plain(args[2])?args[2]:undefined;
+      const connectors=new Map<string,KcadConnectorFrame>();
+      if(opts&&plain(opts.connectors)){for(const [cname,cdef] of Object.entries(opts.connectors))connectors.set(cname,parseConnectorDef(cdef));}
+      let at:Vec3=[0,0,0],connectParent:string|undefined;
+      if(opts&&opts.connect!==undefined){
+       if(opts.at!==undefined)return fail(t('assembly.part cannot combine at and connect'));
+       if(!plain(opts.connect)||typeof opts.connect.connector!=='string'||!(opts.connect.to instanceof ConnectorRef))return unsupported('assembly part option connect');
+       const to=opts.connect.to;
+       if(to.assembly!==self)return fail(t('Connected parts must belong to the same assembly'));
+       const local=connectors.get(opts.connect.connector);
+       if(!local)return fail(t`Unknown connector “${opts.connect.connector}” on part “${name}”`);
+       at=[to.worldOrigin[0]-local.origin[0],to.worldOrigin[1]-local.origin[1],to.worldOrigin[2]-local.origin[2]];
+       connectParent=to.partName;
+       const connName=typeof opts.connect.name==='string'?opts.connect.name:`${to.partName}.${to.connector}-${name}.${opts.connect.connector}`;
+       self.connections.push({name:connName,partA:to.partName,partB:name,anchor:to.worldOrigin,axis:to.axis});
+      }else if(opts&&opts.at!==undefined){
+       at=vector(opts.at) as Vec3;
+      }
+      const entry:AssemblyPartEntry={name,rawShape,shape:rawShape,at,connectors,...(connectParent?{connectParent}:{})};
+      self.parts.push(entry);
+      return new PartRef(self,entry);}
      case 'Assembly.model':return self;
-     // Connectors only name frames for mates; a mate at pose 0 is the as-built placement, so both
-     // leave the converted geometry unchanged. Another pose would move parts and is refused.
+     case 'Assembly.connect':{
+      const connName=typeof args[0]==='string'?args[0]:'connect',from=args[1],to=args[2];
+      if(!(from instanceof ConnectorRef)||!(to instanceof ConnectorRef))return unsupported('assembly.connect');
+      if(from.assembly!==self||to.assembly!==self)return fail(t('Connected parts must belong to the same assembly'));
+      const dup=self.connections.some(c=>(c.partA===from.partName&&c.partB===to.partName)||(c.partA===to.partName&&c.partB===from.partName));
+      if(!dup)self.connections.push({name:connName,partA:from.partName,partB:to.partName,anchor:from.worldOrigin,axis:from.axis});
+      return self;}
      case 'Assembly.connector':warnings.add(t`Ignored kernelCAD assembly ${path.slice(9)}(); parts keep their authored placement`);return self;
-     case 'Assembly.mate':{const o=args.find(plain) as RecordValue|undefined;if(o&&o.pose!==undefined&&number(o.pose)!==0)return unsupported('assembly.mate with a nonzero pose');}
-     // falls through
+     case 'Assembly.mate':{
+      const parseRef=(v:Value):{part:string;conn:string}|undefined=>{
+       if(v instanceof ConnectorRef)return {part:v.partName,conn:v.connector};
+       if(typeof v==='string'){const dot=v.indexOf('.');if(dot>0&&dot<v.length-1)return {part:v.slice(0,dot),conn:v.slice(dot+1)};}
+       return undefined;
+      };
+      const mName=typeof args[0]==='string'?args[0]:'mate',refA=parseRef(args[1]),refB=parseRef(args[2]);
+      const kindRaw=typeof args[3]==='string'?args[3]:'fastened';
+      const o=args.find(plain) as RecordValue|undefined;
+      const partA=refA?self.parts.find(p=>p.name===refA.part):undefined;
+      const partB=refB?self.parts.find(p=>p.name===refB.part):undefined;
+      if(partA&&partB&&refA&&refB&&partA.connectors.has(refA.conn)&&partB.connectors.has(refB.conn)){
+       const validKinds:readonly KcadMateKind[]=['fastened','planar','revolute','prismatic','cylindrical','pin_slot','ball'];
+       if(!validKinds.includes(kindRaw as KcadMateKind))return unsupported(`assembly.mate kind ${kindRaw}`);
+       const pose=o?.pose===undefined?undefined:Array.isArray(o.pose)?vector(o.pose) as Vec3:number(o.pose);
+       const limitsDeg=o?.limitsDeg!==undefined&&Array.isArray(o.limitsDeg)&&o.limitsDeg.length===2?[number(o.limitsDeg[0]),number(o.limitsDeg[1])] as const:undefined;
+       const limitsMm=o?.limitsMm!==undefined&&Array.isArray(o.limitsMm)&&o.limitsMm.length===2?[number(o.limitsMm[0]),number(o.limitsMm[1])] as const:undefined;
+       self.mates.push({name:mName,partA:partA.name,connA:refA.conn,partB:partB.name,connB:refB.conn,kind:kindRaw as KcadMateKind,...(pose!==undefined?{pose}:{}),...(limitsDeg?{limitsDeg}:{}),...(limitsMm?{limitsMm}:{})});
+       return self;
+      }
+      if(o&&o.pose!==undefined&&number(o.pose)!==0)return unsupported('assembly.mate with a nonzero pose');
+      warnings.add(t`Ignored kernelCAD assembly mate(); parts keep their authored placement`);return self;}
+     case 'Assembly.coupleMates':warnings.add(t`Ignored kernelCAD assembly ${path.slice(9)}(); parts keep their authored placement`);return self;
      case 'Assembly.place':warnings.add(t`Ignored kernelCAD assembly ${path.slice(9)}(); parts keep their authored placement`);return self;
     }
     return unsupported(path.replace('Assembly.','assembly.'));
@@ -925,7 +1010,20 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
  // Without a return the source format takes the last shape; that is certain when the script ends with one.
  const last=tree.body.at(-1),returned=result instanceof Returned?result.value:!result&&last?.type==='ExpressionStatement'&&ended instanceof Shape?ended:undefined;
  const listed=Array.isArray(returned)&&returned.length&&returned.every(v=>v instanceof Shape)?(returned as Shape[]).map((shape,i)=>({name:`part ${i+1}`,shape})):plain(returned)&&Object.keys(returned).length&&Object.values(returned).every(v=>v instanceof Shape)?Object.entries(returned).map(([name,shape])=>({name,shape:shape as Shape})):undefined;
- const parts=listed??(returned instanceof Assembly?returned.parts:returned instanceof Shape?[{name:typeof meta?.name==='string'?meta.name:'model',shape:returned}]:fail(t('kernelCAD source must return a shape or an assembly model')));
+ let assemblyJoints:KernelCADJoint[]|undefined;
+ const resolveAssembly=(asm:Assembly):{name:string;shape:Shape}[]=>{
+  const solved=solveKernelCADAssembly(asm.parts,asm.mates,asm.connections,mateName=>unsupported(`closed mate loop ${mateName}`));
+  if(solved.joints.length)assemblyJoints=solved.joints;
+  return asm.parts.map(p=>{
+   const T=solved.transforms.get(p.name);
+   if(!T)return {name:p.name,shape:p.rawShape};
+   const rot=rotationAxisAngle(T.R);
+   let placed=rot?rotation(p.rawShape,rot.axis,rot.deg):p.rawShape;
+   if(Math.hypot(T.t[0],T.t[1],T.t[2])>1e-12)placed=call(new Api('Shape.translate',placed),[T.t]) as Shape;
+   return {name:p.name,shape:placed};
+  });
+ };
+ const parts=listed??(returned instanceof Assembly?resolveAssembly(returned):returned instanceof PartRef?resolveAssembly(returned.assembly):returned instanceof Shape?[{name:typeof meta?.name==='string'?meta.name:'model',shape:returned}]:fail(t('kernelCAD source must return a shape or an assembly model')));
  const out:KernelCADPart[]=[],skippedParts:{name:string;reason:string}[]=[];
  // kernelCAD's ruled lofts are ruled surfaces: programs with a loft are revision 2, the others revision 1 (identical).
  const featureParts:KcadFeaturePart[]=[],withFeatures=parts.some(part=>KCAD_FEATURE.test(part.shape.source));
@@ -935,5 +1033,5 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
   const program:CodeProgram={version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:programSource(part.shape.source)};try{if(!compileCode(program).usesLoft)program.version=1;out.push({name:part.name,...(part.shape.color?{color:part.shape.color}:{}),program});}catch(error){skippedParts.push({name:part.name,reason:error instanceof Error?error.message:String(error)});}}
  if(!out.length&&!withFeatures)fail(t`No kernelCAD part fits the CAD Script limits: ${skippedParts[0]?.reason??''}`,undefined,'resource-limit');
  const text=(v:Value)=>typeof v==='string'?v:undefined;
- return {...(text(meta?.name)?{name:text(meta?.name)}:{}),...(text(meta?.title)?{title:text(meta?.title)}:{}),...(text(meta?.description)?{description:text(meta?.description)}:{}),license:terms?.id??'',...(terms?{terms}:{}),...(said(meta?.author)?{author:said(meta?.author)}:{}),...(/^https:\/\/\S+$/.test(said(meta?.source)??'')?{sourceUrl:said(meta?.source)}:{}),parts:out,skippedParts,warnings:[...warnings],parameters:{...parameters},...(withFeatures?{features,featureParts,labels:{births,aliases,ids}}:{})};
+ return {...(text(meta?.name)?{name:text(meta?.name)}:{}),...(text(meta?.title)?{title:text(meta?.title)}:{}),...(text(meta?.description)?{description:text(meta?.description)}:{}),license:terms?.id??'',...(terms?{terms}:{}),...(said(meta?.author)?{author:said(meta?.author)}:{}),...(/^https:\/\/\S+$/.test(said(meta?.source)??'')?{sourceUrl:said(meta?.source)}:{}),parts:out,skippedParts,warnings:[...warnings],parameters:{...parameters},...(assemblyJoints?{joints:assemblyJoints}:{}),...(withFeatures?{features,featureParts,labels:{births,aliases,ids}}:{})};
 }

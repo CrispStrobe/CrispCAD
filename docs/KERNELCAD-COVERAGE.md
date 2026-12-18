@@ -20,7 +20,7 @@ The script API changes often; run the survey again before relying on the numbers
 | Features on faces | hole, holes, threadedHole (bore only), counterbore, countersink, drill point, cutout, pad; on box and cylinder sides directly, on any other solid where the exact kernel finds one face for the choice: u, v from its middle, a point, or an angle and height on a round face; through, to a depth or up to a face |
 | Chamfers and shells | two distances or a distance and an angle; shells inward, outward and closed |
 | Sheet metal | `sheetMetal` with `.bend({ atX \| atY }, angle, radius)`, chained, up and down: editable sheet metal; all 16 scripts that use it |
-| Scripts | parameters and their arithmetic, functions (async too), loops, arrays, maps, array/map/default-export returns; assembly parts placed with `at` |
+| Scripts | parameters and their arithmetic, functions (async too), loops, arrays, maps, array/map/default-export returns; assembly parts placed with `at`, `connect`, and tree-topology `mate` (zero and nonzero poses for `fastened`, `planar`, `revolute`, `prismatic`, `cylindrical`, `pin_slot`, `ball`), mapped to CrispCAD `CadJoint`s (`fixed`, `hinge`, `slider`, `pivot`) with limits |
 
 Display and checking settings (finish, dfmSpec, camera, environment, animation) are ignored and named in the notes.
 
@@ -31,7 +31,7 @@ Display and checking settings (finish, dfmSpec, camera, environment, animation) 
 | a face choice that fits several faces, or might mean a round one; a label that is gone | few | kernelCAD takes the first in an order of its own. Refused by name |
 | fillets whose radius changes along the edge, some fillets our kernel cannot build | 2 | the message names the place. After import: `fillet` with another size |
 | `lib.from…`, `lib.fetchPart` | 81 | scripts may not read files or the network. Import the file itself |
-| joints, mates with a pose, kinematics | about 95 | parts keep their modelled placement; a part placed by `connect` is refused. CrispCAD has its own mates and mechanisms |
+| closed kinematic mate loops, topology connector origins | some | non-fastened closed mate loops and `@kc[…]` topology connector origins are refused by name; tree-topology `connect` and `mate` convert with exact SE(3) placement and CrispCAD `CadJoint`s |
 | tubes, surfaces, signed distance fields | about 20 | no counterpart in CAD Script (NURBS surfaces: none in CrispCAD) |
 | sheet metal: bends at a face, bends that cross, `flattenPattern()` in a script | none seen | `sheetmetal flat` unfolds the converted part |
 | smooth rails, rails that do not start at the origin, outlines with holes led sideways, springs whose coils touch | few | kernelCAD moves or even reverses the body where a rail starts elsewhere; its rule for smooth rails is not reproduced |
@@ -70,8 +70,7 @@ compared part by part in volume and bounding box: the 283 without exact features
 
 ## Not converted yet (PLAN.md P9)
 
-- **Assemblies** (about 95 scripts, not started, L): `connect`, joints and poses. First slice: place parts by `connect` in their
-  zero pose; then map joints to our mates and mechanisms. Done when placements match the lab within 1e-6 mm.
+- **Assemblies** (closed loops / topology origins): tree-topology `connect`, `part.connector` (numeric `vec3` origins), and `mate` (zero and nonzero poses + CrispCAD `CadJoint` mapping) are done (HISTORY.md). Remaining: closed kinematic mate loops and `@kc[…]` topology connector origins.
 - **Smaller:** long shallow arcs (finer sampling; two scripts are refused because their rounded corner turns into narrow flat
   faces), smooth lofts with point ends or sections out of order, axial helix sweeps of profiles with holes, modelled threads. Only
   when a user's model needs them.

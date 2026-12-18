@@ -5,6 +5,7 @@
 import {programUsesLoftPairing,programUsesSmoothLoft} from './code-revision.js';
 import {identityTransform,newId} from './document.js';
 import type {CadDocument,SolidNode} from './document.js';
+import type {CadJoint} from './physics.js';
 import {sha256Hex} from './hash.js';
 import {t} from './i18n.js';
 import {importKernelCAD,kcadProgram,KCAD_IMPORT_LIMITS} from './kcad-import.js';
@@ -41,6 +42,7 @@ export function kernelCADFragment(converted:KernelCADImport,title:string,options
   if(programUsesLoftPairing(program))version=Math.max(version,46);
  };
  const name=(part:string,count:number)=>count===1?title:`${title} · ${part}`;
+ const partRoots=new Map<string,string>();
  for(const part of options.built??[]){
   // Exact features with edge references: document version 44.
   version=Math.max(version,EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,...(Object.values(part.nodes).some(node=>node.kind==='exact-feature'&&usesFaceProvenance(node.edges))?[FACE_PROVENANCE_DOCUMENT_VERSION]:[]),...(Object.values(part.nodes).some(node=>node.kind==='exact-feature'&&needsExactDraftVersion(node))||documentUsesFeatureFaces({nodes:part.nodes})?[EXACT_DRAFT_DOCUMENT_VERSION]:[]),...(Object.values(part.nodes).some(node=>node.kind==='exact-feature'&&needsSheetMetalVersion(node))?[SHEET_METAL_DOCUMENT_VERSION]:[]));
@@ -51,14 +53,24 @@ export function kernelCADFragment(converted:KernelCADImport,title:string,options
    nodes[id]=next;
   }
   roots.push(part.root);
+  partRoots.set(part.name,part.root);
  }
  for(const part of options.built?[]:converted.parts){
   const id=newId(),program=options.header?{...part.program,source:`${options.header}${part.program.source}`}:part.program;
   raise(program);
   nodes[id]={id,kind:'code',program,name:name(part.name,converted.parts.length),color:hex(part.color),transform:identityTransform(),...(options.provenance?{provenance:[recordId]}:{})} as SolidNode;
   roots.push(id);
+  partRoots.set(part.name,id);
  }
+ const joints:CadJoint[]=[];
+ for(const j of converted.joints??[]){
+  const bodyA=partRoots.get(j.partA),bodyB=partRoots.get(j.partB);
+  if(!bodyA||!bodyB||bodyA===bodyB)continue;
+  joints.push({id:newId(),kind:j.kind,bodyA,bodyB,anchorA:[...j.anchor],anchorB:[...j.anchor],axisA:[...j.axis],axisB:[...j.axis],...(j.limits?{limits:[...j.limits]}:{})});
+ }
+ if(joints.length)version=Math.max(version,joints.some(j=>j.kind==='slider'||j.kind==='pivot')?8:6);
  return {format:'brickwright-cad',id:newId(),version:version as CadDocument['version'],title,units:'mm',roots,nodes,
+  ...(joints.length?{joints}:{}),
   ...(options.provenance?{provenance:{version:1 as const,records:[{id:recordId,...options.provenance}]}}:{})};
 }
 

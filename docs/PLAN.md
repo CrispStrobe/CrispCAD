@@ -93,7 +93,7 @@ turning on the bed. **Done when** each measurement is in the profile or HISTORY.
 **P8. Remaining audit gaps (GUI vs MCP/CLI).** A review tool, joint ranges: scope each in CONVERGENCE's audit section, then close
 the ones the owner picks (registry command, thin MCP tool, CLI, GUI tool).
 
-**P9. kernelCAD converter: what is not converted.** Assemblies (about 95 scripts, L) and smaller items. **Done when** placements match the lab within 1e-6 mm. [KERNELCAD-COVERAGE.md](KERNELCAD-COVERAGE.md#not-converted-yet-planmd-p9).
+**P9. kernelCAD converter: what is not converted.** Closed kinematic mate loops, topology connector origins, and smaller items (tree-topology `connect`, `part.connector`, `mate` poses, and CrispCAD `CadJoint` mapping are done — HISTORY.md). [KERNELCAD-COVERAGE.md](KERNELCAD-COVERAGE.md#not-converted-yet-planmd-p9).
 
 **P10. Kernel lab: future upstream merges.** Hand-port each new Python-only model to `.kcad.ts`, accept it with the oracle
 (`experiments/python-twin-oracle/`), add the `.py` as a twin. **Done when** a merge leaves every catalog model built natively and
