@@ -76,5 +76,3 @@ compared part by part in volume and bounding box: the 283 without exact features
   faces), smooth lofts with point ends or sections out of order, axial helix sweeps of profiles with holes, modelled threads. Only
   when a user's model needs them.
 - **Not planned:** `lib.from…` and `lib.fetchPart` (81): scripts may not read files or the network. Signed distance fields.
-- **To check:** a kernelCAD part that was filleted or combined, or a reopened project, may get a second copy on **Update** in the
-  script workspace (`kcad-panel.ts`, read in the code, not tested). Reproduce first; then keep the link in the document.

@@ -3,7 +3,7 @@
 // the script's parameters, and Create/Update, which puts every part into the model as an editable
 // CAD Script body in one Undo step. The script itself is a draft of this device (it can be saved as
 // a .kcad.ts file); the bounded converter reads it, nothing is executed.
-import {t,importKernelCADFile,CadCodeError} from '@brickwright/cad-core';
+import {t,importKernelCADFile,CadCodeError,constructionInputs} from '@brickwright/cad-core';
 import {iconButton} from './icons.js';
 import type {CadDocument,CadSession,ExactCommandHost,KernelCADFileImport} from '@brickwright/cad-core';
 import type {GeometryResult} from '@brickwright/cad-geometry';
@@ -37,6 +37,19 @@ export interface KcadPanelHost {
  /** Switches to the CAD Script workspace. */
  openCadScript():void;
 }
+/** Top-level roots of `doc` that are in `ids` or wrap any node in `ids` (e.g. after fillet, Boolean, mirror, split). */
+export function enclosingRoots(doc:CadDocument,ids:readonly string[]):string[]{
+ const wanted=new Set(ids);
+ if(!wanted.size)return [];
+ const hasAny=(id:string,seen:Set<string>):boolean=>{
+  if(wanted.has(id))return true;
+  if(seen.has(id))return false;
+  seen.add(id);
+  for(const child of constructionInputs(doc.nodes[id]))if(hasAny(child,seen))return true;
+  return false;
+ };
+ return doc.roots.filter(root=>hasAny(root,new Set()));
+}
 export function mountKcadPanel(shell:HTMLElement,session:CadSession,host:KcadPanelHost){
  const dialog=el('dialog','code-dialog code-workspace kcad-workspace');dialog.setAttribute('aria-label',t('kernelCAD script workspace'));
  const header=el('header'),heading=el('h2','',t('kernelCAD script')),language=el('select');language.setAttribute('aria-label',t('Language'));
@@ -58,11 +71,11 @@ export function mountKcadPanel(shell:HTMLElement,session:CadSession,host:KcadPan
  dialog.append(header,layout,footer);shell.append(dialog);
 
  let overrides:Record<string,number|string|boolean>={},inserted:string[]=[],project='',version=0,timer:ReturnType<typeof setTimeout>|undefined,busy=false,disposed=false;
- type Draft={projectId:string;source:string};
- const drafts=():Draft[]=>{try{const raw:unknown=JSON.parse(host.storage?.getItem(STORAGE_KEY)??'[]');return Array.isArray(raw)?raw.filter((d):d is Draft=>!!d&&typeof d.projectId==='string'&&typeof d.source==='string'&&d.source.length<=MAX_SOURCE):[];}catch{return [];}};
- const persist=()=>{if(project)try{host.storage?.setItem(STORAGE_KEY,JSON.stringify([...drafts().filter(d=>d.projectId!==project),{projectId:project,source:source.value}].slice(-MAX_DRAFTS)));}catch{/* The draft stays in this window. */}};
- /** The parts made from this script that are still in the model: Update replaces exactly these. */
- const current=()=>inserted.filter(id=>session.state.document.roots.includes(id));
+ type Draft={projectId:string;source:string;inserted?:string[]};
+ const drafts=():Draft[]=>{try{const raw:unknown=JSON.parse(host.storage?.getItem(STORAGE_KEY)??'[]');return Array.isArray(raw)?raw.filter((d):d is Draft=>!!d&&typeof d.projectId==='string'&&typeof d.source==='string'&&d.source.length<=MAX_SOURCE&&(d.inserted===undefined||(Array.isArray(d.inserted)&&d.inserted.every((id:unknown)=>typeof id==='string')))):[];}catch{return [];}};
+ const persist=()=>{if(project)try{host.storage?.setItem(STORAGE_KEY,JSON.stringify([...drafts().filter(d=>d.projectId!==project),{projectId:project,source:source.value,...(inserted.length?{inserted}:{}) }].slice(-MAX_DRAFTS)));}catch{/* The draft stays in this window. */}};
+ /** The parts made from this script that are still in the model (including any wrapped in a fillet or Boolean): Update replaces exactly these. */
+ const current=()=>enclosingRoots(session.state.document,inserted);
  const label=()=>{apply.textContent=current().length?t('Update parts'):t('Create parts');};
  function changed(){version++;source.removeAttribute('aria-invalid');persist();status.textContent=t('Source changed. Preview or apply to rebuild.');clearTimeout(timer);timer=setTimeout(()=>void build(false,true),500);}
  function parameters(read:KernelCADFileImport){
@@ -96,7 +109,7 @@ export function mountKcadPanel(shell:HTMLElement,session:CadSession,host:KcadPan
     if(session.state.revision!==expected)throw new Error(t('The model changed while importing. Try importing again.'));
     const before=new Set(session.state.document.roots),replaced=current();
     session.insert(read.fragment,[0,0,0],{label:replaced.length?'Update kernelCAD parts':'Create kernelCAD parts',replace:replaced});
-    inserted=session.state.document.roots.filter(id=>!before.has(id));label();
+    inserted=session.state.document.roots.filter(id=>!before.has(id));persist();label();
     status.textContent=[t('In the model as editable CAD Script parts. Undo takes them back.'),...notes].join(' ');
     await host.after();
    }else status.textContent=[t('Preview ready. The model and its history are unchanged.'),...notes].join(' ');
@@ -125,7 +138,7 @@ export function mountKcadPanel(shell:HTMLElement,session:CadSession,host:KcadPan
  function close(){clearTimeout(timer);if(dialog.open){persist();dialog.close();}}
  return {
   open(){
-   if(project!==session.state.document.id){project=session.state.document.id;inserted=[];overrides={};source.value=drafts().find(d=>d.projectId===project)?.source??KCAD_STARTER;}
+   if(project!==session.state.document.id){project=session.state.document.id;const saved=drafts().find(d=>d.projectId===project);inserted=saved?.inserted?[...saved.inserted]:[];overrides={};source.value=saved?.source??KCAD_STARTER;}
    label();if(!dialog.open)dialog.show();source.focus();void build(false,true);
   },
   close,get isOpen(){return dialog.open;},
