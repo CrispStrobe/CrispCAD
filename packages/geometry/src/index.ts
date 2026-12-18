@@ -46,3 +46,4 @@ export type {BookletMesh,BookletOptions,BookletPaper,BookletResult} from './inst
 export {rasterize,DEFAULT_VIEW} from './instructions/raster.js';
 export type {RasterMesh,RasterView,RasterOptions} from './instructions/raster.js';
 export * from './freecad/index.js';
+export * from './kicad/index.js';

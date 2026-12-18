@@ -266,6 +266,11 @@ try{
    if(bytes.length>16*1024*1024)throw new Error(t('The file exceeds the 16 MiB import limit.'));
    result=await host.call('cad_import_lyl',{name:basename(path),base64:bytes.toString('base64'),expectedRevision:revision,...(dryRun?{preview:true}:{})});
   }
+  else if(/\.kicad_pcb$/i.test(path)){
+   // A KiCad PCB board as reference bodies: outline, holes and component heights (cad_import_kicad).
+   if(bytes.length>16*1024*1024)throw new Error(t('The file exceeds the 16 MiB import limit.'));
+   result=await host.call('cad_import_kicad',{name:basename(path),base64:bytes.toString('base64'),expectedRevision:revision,...(dryRun?{preview:true}:{})});
+  }
   else{
   if(bytes.length>16*1024*1024)throw new Error(t('The file exceeds the 16 MiB import limit.'));
   if(/\.(stl|obj|ply|3mf)$/i.test(path)){

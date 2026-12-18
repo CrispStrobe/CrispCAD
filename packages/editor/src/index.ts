@@ -20,7 +20,7 @@ import { bodySteps, documentAtStep, rootOfStep, describeHole,drawingAssemblyAvai
 import type { BodyStep } from '@brickwright/cad-core';
 import type { MeshRepairHost, PrintHost, CadDocument, CadSession, DrawingInputs, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
 import {configuredDocument,createPlanetaryDocument,explodeOffsets,explodedExactDrawing} from '@brickwright/cad-core';
-import { assemblyCutJogs,meshFileFragment,lylImport,formatLylReport,LYL_LIMITS_DESKTOP,LYL_LIMITS_TABLET,formatExportMeshIssues } from '@brickwright/cad-geometry';
+import { assemblyCutJogs,meshFileFragment,lylImport,formatLylReport,kicadImport,formatKicadReport,LYL_LIMITS_DESKTOP,LYL_LIMITS_TABLET,formatExportMeshIssues } from '@brickwright/cad-geometry';
 import {inspectMaterials,printableBodies} from '@brickwright/cad-core';
 import {insertLdraw,LDRAW_MODEL_LABEL,LDRAW_PART_LABEL} from '@brickwright/cad-core';
 import type {LdrawHost} from '@brickwright/cad-core';
@@ -154,7 +154,7 @@ export interface CadEditorOptions {
    * (`accept` '.step,.stp'), or purpose 'kcad-script' for Import kernelCAD script (`accept` '.ts,.js': a
    * .kcad.ts or .kcad.js file); without it the chooser offers STL and STEP.
    */
-  requestImport?:(request?:{accept:string;purpose:'exact-step'|'exact-iges'|'freecad'|'kcad-script'|'lyl-project'|'ldraw-model'})=>Promise<{name:string;bytes:Uint8Array}|null>;
+  requestImport?:(request?:{accept:string;purpose:'exact-step'|'exact-iges'|'freecad'|'kcad-script'|'lyl-project'|'kicad-pcb'|'ldraw-model'})=>Promise<{name:string;bytes:Uint8Array}|null>;
   onCommandStateChange?:(state:CadCommandState)=>void;
   wasmURL: string;
   session?: CadSession;
@@ -179,7 +179,7 @@ export interface CadEditorOptions {
 export interface CadCommandState {canUndo:boolean;canRedo:boolean;hasSelection:boolean;canDelete:boolean;canCombine:boolean;canExport:boolean;hasBodies:boolean;ready:boolean}
 /** The sheet that datums and tolerance frames go on from the menu: the first exact assembly sheet. */
 function exactDrawingSheet(doc:CadDocument){return doc.drawings?.find(sheet=>sheet.exactEdges===true&&isAssemblyDrawingSource(sheet.source));}
-export type CadCommand='freeform-prototype'|'new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-freecad'|'import-lyl'|'import-ldraw'|'ldraw-part'|'import-kcad'|'kcad-workspace'|'licences'|'connect-agent'|'first-steps'|'export'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'objects'|'properties'|'drop'|'parameters'|'printer'|'shapes'|'sketch'|'sketch-path'|'revolve'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'round-edges'|'bevel-edges'|'tilt-faces'|'hollow-body'|'sheet-plate'|'flange'|'hem-sheet'|'bend-sheet'|'cut-out-sheet'|'sketch-on-face'|'script-number'|'flat-pattern'|'surface-edges'|'surface-points'|'thicken-sheet'|'join-sheets'|'fillet-sheets'|'cut-with-sheet'|'trim-sheet'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'repair-mesh'|'lay-flat'|'fit-bed'|'print-estimate'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance'|'building-instructions'|'joint';
+export type CadCommand='freeform-prototype'|'new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-freecad'|'import-lyl'|'import-kicad'|'import-ldraw'|'ldraw-part'|'import-kcad'|'kcad-workspace'|'licences'|'connect-agent'|'first-steps'|'export'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'objects'|'properties'|'drop'|'parameters'|'printer'|'shapes'|'sketch'|'sketch-path'|'revolve'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'round-edges'|'bevel-edges'|'tilt-faces'|'hollow-body'|'sheet-plate'|'flange'|'hem-sheet'|'bend-sheet'|'cut-out-sheet'|'sketch-on-face'|'script-number'|'flat-pattern'|'surface-edges'|'surface-points'|'thicken-sheet'|'join-sheets'|'fillet-sheets'|'cut-with-sheet'|'trim-sheet'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'repair-mesh'|'lay-flat'|'fit-bed'|'print-estimate'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance'|'building-instructions'|'joint';
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag); element.className = className; if (text !== undefined) element.textContent = text; return element;
 }
@@ -1057,6 +1057,29 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     await afterExactImport(session.state.document.roots.filter(id=>!before.has(id)));message.textContent=output.split('\n').join(' ');
     return output;
   }
+  const kicadInput=el('input');kicadInput.type='file';kicadInput.accept='.kicad_pcb';kicadInput.hidden=true;kicadInput.setAttribute('aria-label',t('Import KiCad board'));shell.append(kicadInput);
+  let kicadChoice:((file:{name:string;bytes:Uint8Array}|undefined)=>void)|undefined;
+  kicadInput.onchange=()=>{const file=kicadInput.files?.[0];kicadInput.value='';const done=kicadChoice;kicadChoice=undefined;if(!done)return;if(!file){done(undefined);return;}
+    if(file.size>16*1024*1024){done(undefined);run(()=>{throw new Error(t('The KiCad PCB file exceeds the 16 MiB limit.'));});return;}
+    void file.arrayBuffer().then(buffer=>done({name:file.name,bytes:new Uint8Array(buffer)}),()=>done(undefined));};
+  kicadInput.addEventListener('cancel',()=>{const done=kicadChoice;kicadChoice=undefined;done?.(undefined);});
+  async function pickKicad():Promise<{name:string;bytes:Uint8Array}|undefined>{
+    if(options.requestImport){const file=await options.requestImport({accept:'.kicad_pcb',purpose:'kicad-pcb'});if(file&&!/\.kicad_pcb$/i.test(file.name))throw new Error(t('Import KiCad board accepts .kicad_pcb files.'));return file??undefined;}
+    kicadChoice?.(undefined);
+    return new Promise(resolve=>{kicadChoice=resolve;kicadInput.click();});
+  }
+  async function chooseKicadImport():Promise<string|undefined>{
+    const file=await pickKicad();if(!file)return undefined;
+    const expected=session.state.revision,{fragment,report}=kicadImport(file.name,file.bytes);
+    await client.evaluate(fragment);
+    if(disposed)return undefined;
+    if(session.state.revision!==expected)throw new Error(t('The model changed while importing. Try importing again.'));
+    const before=new Set(session.state.document.roots);
+    session.insert(fragment,[0,0,0],{label:'Import KiCad board',keepSuppressed:true});
+    const output=formatKicadReport(report);
+    await afterExactImport(session.state.document.roots.filter(id=>!before.has(id)));message.textContent=output.split('\n').join(' ');
+    return output;
+  }
   // LDraw models and library parts (ldraw-panel.ts holds the library): meshes in one step, refused
   // whole when a file is missing. A model that needs no library files never asks for one.
   const ldrawLimits=lylLimits===LYL_LIMITS_DESKTOP?LDRAW_LIMITS_DESKTOP:LDRAW_LIMITS_TABLET;
@@ -1750,7 +1773,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   async function executeCommand(command:CadCommand){
     switch(command){
       case 'terminal':terminal.toggle();break;case 'code-workspace':kcadPanel.close();openCodeWorkspace();break;
-      case 'new':await newProject();break;case 'open':await chooseOpen();break;case 'save':await deliver('bcad');break;case 'import':await chooseImport();break;case 'import-step':await importExactStep();break;case 'import-iges':await importExactIges();break;case 'import-freecad':await importFreecad();break;case 'import-lyl':await chooseLylImport();break;case 'import-ldraw':await importLdraw();break;case 'ldraw-part':ldrawPanel.open();break;case 'import-kcad':await chooseKcadImport();break;case 'kcad-workspace':codePanel.close();kcadPanel.open();break;case 'licences':licencePanel.open();break;case 'connect-agent':livePanel.open();break;case 'first-steps':firstSteps.open();break;case 'export':if(exportButton.disabled)throw new Error(t('Build a solid before exporting'));showExport();break;case 'printability':if(printabilityButton.disabled)throw new Error(t('Build a solid before checking printability'));printabilityPanel.open();break;case 'manufacturing':if(manufacturingButton.disabled)throw new Error(t('Build a solid before checking for manufacturing'));manufacturingPanel.open();break;
+      case 'new':await newProject();break;case 'open':await chooseOpen();break;case 'save':await deliver('bcad');break;case 'import':await chooseImport();break;case 'import-step':await importExactStep();break;case 'import-iges':await importExactIges();break;case 'import-freecad':await importFreecad();break;case 'import-lyl':await chooseLylImport();break;case 'import-kicad':await chooseKicadImport();break;case 'import-ldraw':await importLdraw();break;case 'ldraw-part':ldrawPanel.open();break;case 'import-kcad':await chooseKcadImport();break;case 'kcad-workspace':codePanel.close();kcadPanel.open();break;case 'licences':licencePanel.open();break;case 'connect-agent':livePanel.open();break;case 'first-steps':firstSteps.open();break;case 'export':if(exportButton.disabled)throw new Error(t('Build a solid before exporting'));showExport();break;case 'printability':if(printabilityButton.disabled)throw new Error(t('Build a solid before checking printability'));printabilityPanel.open();break;case 'manufacturing':if(manufacturingButton.disabled)throw new Error(t('Build a solid before checking for manufacturing'));manufacturingPanel.open();break;
       case 'undo':session.undo();break;case 'redo':session.redo();break;case 'cut':await copySelection(true);break;case 'copy':await copySelection();break;case 'paste':await pasteSelection();break;case 'duplicate':session.duplicate();break;case 'delete':await deleteSelection();break;
       case 'select-all':session.select(session.state.document.roots);break;case 'deselect':session.select([]);break;
       case 'select':setMode('select');break;case 'move':setMode('translate');break;case 'rotate':setMode('rotate');break;case 'scale':setMode('scale');break;
@@ -1841,7 +1864,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       case 'hole':await openHoleTool();break;case 'standard-part':fasteningPanel.openPart();break;case 'fasten':fasteningPanel.openFasten();break;
       default:throw new Error(t('Unknown editor command'));
     }
-    if(!['kcad-workspace','licences','connect-agent','first-steps','open','import','import-step','import-iges','import-freecad','import-lyl','import-ldraw','ldraw-part','import-kcad','save','export','parameters','printer','shapes','code','code-workspace','terminal','model-source','sketch','sketch-path','revolve','mirror','pattern','edit-mirror','edit-pattern','exact-feature','round-edges','bevel-edges','tilt-faces','hollow-body','joint','sheet-plate','flange','hem-sheet','bend-sheet','cut-out-sheet','flat-pattern','model-library','robot-projects','command-palette','hole','standard-part','fasten','exact-edges','measure-exact','export-step','drawing','drawing-exact','drawing-export','split-body','edit-split','materials','surface-blends','step-evidence','repair-mesh','fit-bed','print-estimate','assembly','configurations','mechanism-check','interference','measure-mesh','section-probe','parameter-sweep','revision-diff','mates','add-datum','add-tolerance','building-instructions'].includes(command))viewport.canvas.focus({preventScroll:true});
+    if(!['kcad-workspace','licences','connect-agent','first-steps','open','import','import-step','import-iges','import-freecad','import-lyl','import-kicad','import-ldraw','ldraw-part','import-kcad','save','export','parameters','printer','shapes','code','code-workspace','terminal','model-source','sketch','sketch-path','revolve','mirror','pattern','edit-mirror','edit-pattern','exact-feature','round-edges','bevel-edges','tilt-faces','hollow-body','joint','sheet-plate','flange','hem-sheet','bend-sheet','cut-out-sheet','flat-pattern','model-library','robot-projects','command-palette','hole','standard-part','fasten','exact-edges','measure-exact','export-step','drawing','drawing-exact','drawing-export','split-body','edit-split','materials','surface-blends','step-evidence','repair-mesh','fit-bed','print-estimate','assembly','configurations','mechanism-check','interference','measure-mesh','section-probe','parameter-sweep','revision-diff','mates','add-datum','add-tolerance','building-instructions'].includes(command))viewport.canvas.focus({preventScroll:true});
   }
   async function deliver(format: 'bcad' | 'stl' | '3mf' | 'obj' | 'urdf' | 'ldraw' | 'step', modificationNotes?: string, checkCanceled: () => void = () => {}, confirmed: {nonCommercial?: boolean} = {}): Promise<void> {
     if(format==='bcad'&&options.saveProject){await options.saveProject();return;}

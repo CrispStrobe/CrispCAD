@@ -90,6 +90,7 @@ history. Use a dedicated file: this process is its writer until closed.
 | `cad_import_step` | Import a STEP file (base64) as exact bodies with the exact kernel, as one saved step (`preview` saves nothing); refused as a whole if any body is not a closed solid; `features: true` reads a part back into features with parameters where they give the same solid ([STEP-FEATURES.md](STEP-FEATURES.md)) |
 | `cad_import_ldraw`, `cad_insert_ldraw_part`, `cad_export_ldraw` | LDraw: a model (`.ldr`, `.mpd`, `.dat`) as mesh bodies, a library part by number as a reference for fit checks (`solid` for an ordinary body), bodies as a `.dat` part. Library from `LDRAW_LIB` or `--ldraw-lib`; the online mirror only with `online: true`; CC BY credits in `credits` and saved with the bodies ([LDRAW.md](LDRAW.md)) |
 | `cad_import_lyl` | Import a layerling project (base64, `.lyl`/`.skf`) in one step: the current state's objects at their place as primitives, shape generators, solid/hole unions, assembly groups (bundles) and meshes; what does not carry over is listed in `output` ([LYL-IMPORT.md](LYL-IMPORT.md)) |
+| `cad_import_kicad` | Import a KiCad PCB (base64, `.kicad_pcb`) as `reference: true` bodies in one step: board outline on `Edge.Cuts` with thickness & inner cutouts, mounting/through-holes (`>= minHoleMm`, default 1.2 mm), and top/bottom component height envelopes |
 | `cad_import_iges` | Import an IGES file (base64, `.igs`/`.iges`) as exact bodies: the clean-room IGES reader turns its solids into STEP for the kernel; stored like STEP bodies; what it leaves out is listed in `output` ([IGES-IMPORT.md](IGES-IMPORT.md)) |
 | `cad_import_freecad` | Import a FreeCAD document (base64, `.FCStd`) in one step: bodies with names and colours, App::Part groups, spreadsheet parameters; simple PartDesign steps (pads, pockets, fillets, equal chamfers) replayed as CrispCAD features and kept only where they match FreeCAD's stored shape, every other step from FreeCAD's shapes; `output` names each step and what was left out ([FREECAD-IMPORT.md](FREECAD-IMPORT.md)) |
 | `cad_list_commands` | Read-only list of the shared command vocabulary with typed arguments |
@@ -355,6 +356,7 @@ The three inspections change nothing (no revision, no history entry):
   Nothing is imported. Registry command: `evidence step [targets]` (or `--file <path>` where the
   host reads files); CLI verb `evidence <project.bcad> [<file.step>]`.
 - `cad_import_lyl` (`name`, `base64`, `expectedRevision`, `preview`): a layerling project file
+- `cad_import_kicad` (`name`, `base64`, `minHoleMm`, `thicknessMm`, `expectedRevision`, `preview`): a KiCad PCB file as reference bodies
   (`.lyl`, format versions 1–4, or `.skf`), saved as one history step labelled "Import layerling
   project". The clean-room reader (written from layerling's published format description; see
   [LYL-IMPORT.md](LYL-IMPORT.md)) checks the whole package first (ZIP safety and limits, schema,
