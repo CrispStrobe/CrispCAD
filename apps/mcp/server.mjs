@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {t,setLocale} from '@brickwright/cad-core';
 import {createCodeHost} from './host.mjs';
-const args=process.argv.slice(2);let project,ldrawLibrary,commandSeconds;
+const args=process.argv.slice(2);let project,ldrawLibrary,commandSeconds,toolGroups=process.env.CAD_MCP_TOOL_GROUPS;
 const localeIndex=args.indexOf('--locale');if(localeIndex>=0&&['en','de'].includes(args[localeIndex+1]))setLocale(args[localeIndex+1]);
-for(let i=0;i<args.length;i++){if(args[i]==='--locale'&&['en','de'].includes(args[i+1]))i++;else if(args[i]==='--project'&&args[i+1])project=args[++i];else if(args[i]==='--ldraw-lib'&&args[i+1])ldrawLibrary=args[++i];else if(args[i]==='--command-seconds'&&Number(args[i+1])>0)commandSeconds=Number(args[++i]);else if(args[i]==='--help'){process.stderr.write(t('CrispCAD MCP (stdio)\nnode apps/mcp/server.mjs [--project /absolute/path/project.bcad] [--locale en|de] [--ldraw-lib <complete.zip|folder>] [--command-seconds <s>]\nBuild the workspace first. GUI and MCP use the same bounded CAD Script compiler.\n'));process.exit(0);}else{process.stderr.write(t`Unknown argument: ${args[i]}\n`);process.exit(1);}}
-let host;try{host=await createCodeHost({project,ldrawLibrary,...(commandSeconds?{commandSeconds}:{})});}catch(error){process.stderr.write(t`Cannot open CAD MCP host: ${error.message}\n`);process.exit(1);}
+for(let i=0;i<args.length;i++){if(args[i]==='--locale'&&['en','de'].includes(args[i+1]))i++;else if(args[i]==='--project'&&args[i+1])project=args[++i];else if(args[i]==='--ldraw-lib'&&args[i+1])ldrawLibrary=args[++i];else if(args[i]==='--command-seconds'&&Number(args[i+1])>0)commandSeconds=Number(args[++i]);else if(args[i]==='--tool-groups'&&args[i+1])toolGroups=args[++i];else if(args[i]==='--help'){process.stderr.write(t('CrispCAD MCP (stdio)\nnode apps/mcp/server.mjs [--project /absolute/path/project.bcad] [--locale en|de] [--ldraw-lib <complete.zip|folder>] [--command-seconds <s>] [--tool-groups core,code,exact,analysis,drawings,import-export|all]\nBuild the workspace first. GUI and MCP use the same bounded CAD Script compiler.\n'));process.exit(0);}else{process.stderr.write(t`Unknown argument: ${args[i]}\n`);process.exit(1);}}
+let host;try{host=await createCodeHost({project,ldrawLibrary,...(commandSeconds?{commandSeconds}:{}),...(toolGroups?{toolGroups}:{})});}catch(error){process.stderr.write(t`Cannot open CAD MCP host: ${error.message}\n`);process.exit(1);}
 const versions=['2024-11-05','2025-03-26','2025-06-18','2025-11-25'];let negotiated,initialized=false,buffer='',discarding=false,queue=Promise.resolve(),closing=false;
 const active=new Map();
 const send=message=>new Promise(resolve=>process.stdout.write(JSON.stringify(message)+'\n',()=>resolve()));

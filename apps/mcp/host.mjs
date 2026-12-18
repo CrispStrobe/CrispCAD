@@ -115,6 +115,26 @@ export const toolDefinitions=definitionsWithLoss([
  spec('cad_export_urdf','Return a URDF 1.0 robot mechanism package (<name>.urdf and per-link binary STL meshes in metres inside one base64 ZIP) with exact link masses (kg), centres of mass (m), inertia tensors (kg*m^2), materials and kinematic joints (fixed, revolute/continuous hinge, prismatic slider, 3-DOF pivot, gearMesh mimic). Closed kinematic loops are reported in omittedLoopJoints. name sets the robot and archive name (default coded-project). objectIds limits the bodies (default: every solid body). Bodies made from recorded sources carry their credits in XML comments; non-commercial ones need nonCommercial: true.',{name:{type:'string',minLength:1,maxLength:120},objectIds:{type:'array',maxItems:64,items:{type:'string'}},nonCommercial:{type:'boolean'}}),
  spec('cad_export_3mf','Return a 3MF package (core specification, millimetres) as base64: one object per solid body with its name and its colour as a base material. objectIds limits the bodies (default: every solid body). Recorded library sources are credited inside the package (Metadata/credits.txt, Metadata/attribution.json and the metadata Copyright and LicenseTerms); they require accurate modificationNotes describing changes since insertion, including when unchanged. firstLayerBevelMm (0 to 5) bevels the lowest millimetres of each body inward at 45°, against the bulging first layer (elephant\'s foot).',{firstLayerBevelMm:{type:'number',minimum:0,maximum:5},modificationNotes:{type:'string',minLength:1,maxLength:4096},objectIds:{type:'array',maxItems:64,items:{type:'string'}},nonCommercial:{type:'boolean'}})
 ]);
+export const MCP_TOOL_GROUPS=Object.freeze({
+ core:Object.freeze(['cad_get_model','cad_get_model_source','cad_apply_model_source','cad_inspect','cad_render','cad_list_commands','cad_run_commands','cad_list_revisions','cad_restore_revision','cad_faces','cad_edges','cad_live_session','cad_get_selection','cad_ask_user']),
+ code:Object.freeze(['cad_code_help','cad_get_code_object','cad_preview_code','cad_create_code_object','cad_update_code_object','cad_convert_code','cad_compile_blocks','cad_script_number','cad_parameter_sweep','cad_diff']),
+ exact:Object.freeze(['cad_surface','cad_sheet_metal','cad_flat_pattern','cad_sketch_on_face','cad_split_body','cad_add_hole','cad_fasten','cad_insert_part','cad_fastener_table','cad_redesign_screw','cad_measure_exact','cad_surface_blends','cad_step_evidence']),
+ analysis:Object.freeze(['cad_check_printability','cad_check_manufacturing','cad_check_interference','cad_check_mechanism','cad_assembly','cad_section_probe','cad_inspect_materials','cad_print_estimate','cad_lay_flat','cad_fit_bed','cad_joint','cad_repair_mesh']),
+ drawings:Object.freeze(['cad_drawing','cad_drawing_gdt','cad_drawing_sheet','cad_bom','cad_instructions']),
+ 'import-export':Object.freeze(['cad_import_step','cad_import_iges','cad_import_freecad','cad_import_kcad','cad_import_mesh','cad_import_lyl','cad_import_kicad','cad_import_ldraw','cad_insert_ldraw_part','cad_export_project','cad_export_step','cad_export_stl','cad_export_3mf','cad_export_obj','cad_export_urdf','cad_export_ldraw']),
+});
+/** Filters `toolDefinitions` to the requested MCP tool groups (omitted or `all` keeps every tool). */
+export function selectToolDefinitions(toolGroups){
+ if(toolGroups===undefined||toolGroups===null||toolGroups==='')return toolDefinitions;
+ const list=(Array.isArray(toolGroups)?toolGroups:String(toolGroups).split(',')).map(g=>String(g).trim().toLowerCase()).filter(Boolean);
+ if(!list.length||list.includes('all'))return toolDefinitions;
+ const allowed=new Set();
+ for(const group of list){
+  if(!Object.hasOwn(MCP_TOOL_GROUPS,group))throw new Error(t`Unknown MCP tool group "${group}". Choose from: ${Object.keys(MCP_TOOL_GROUPS).join(', ')}, all.`);
+  for(const name of MCP_TOOL_GROUPS[group])allowed.add(name);
+ }
+ return toolDefinitions.filter(d=>allowed.has(d.name));
+}
 // Every mesh export names bodies that are not closed solids after Float32 welding (the file is
 // still written): the same criterion as cad_inspect and cad_check_printability.
 function meshScreen(bodies){const meshIssues=exportMeshIssues(bodies);return meshIssues.length?{meshIssues,warning:formatExportMeshIssues(meshIssues)}:{};}
@@ -294,7 +314,8 @@ export async function createCodeHost(options={}){
    call.requirements=results;call.warnings.push(...results.filter(r=>r.ok===false).map(r=>t`Requirement broken: ${r.message}`));
   }
   cancelled(signal);if(new TextEncoder().encode(serializeDocument(doc)).length>MAX_DOCUMENT_BYTES)throw new Error(t('MCP editable model exceeds 16 MiB'));const nextArchive=await appendPortableRevision(archive,doc,label,parent);const nextMetadata=await readPortableHistory(nextArchive);cancelled(signal);if(live?.connected){const proposal=live.propose(doc,label,call?.chosen?{chosen:true}:{}),answer=await (call?.waiting?call.waiting(proposal):proposal);if(call)call.live=answer;}await persist(nextArchive);archive=nextArchive;metadata=nextMetadata;session.load(doc);remember(doc,now);}
- const definitions=toolDefinitions.map(definition=>({...definition,description:t(definition.description)}));
+ const selectedDefinitions=selectToolDefinitions(options.toolGroups);
+ const definitions=selectedDefinitions.map(definition=>({...definition,description:t(definition.description)}));
  const localizedHelp={...codeHelp,examples:codeExamples.map(e=>({id:e.id,title:e.title[getLocale()],source:e.source,parameters:{}})),notes:codeHelp.notes.map(note=>t(note))};
  const seconds=options.commandSeconds??DEFAULT_COMMAND_SECONDS;
  /** One tool call: within the time limit, all or nothing. A model change is committed in one step at the end
