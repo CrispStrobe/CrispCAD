@@ -10,7 +10,7 @@ declare global {
     brickwrightPrepareToClose?: () => Promise<void>;
     brickwrightExecuteCommand?: (command:string)=>Promise<void>;
     brickwrightReceiveFile?:(name:string,data:string)=>Promise<void>;
-    webkit?: { messageHandlers: { cadSave?: { postMessage(body: {name:string;data:string}): Promise<{saved:boolean}> };cadHost?:{postMessage(body:{action:string;mode?:string;data?:string}):Promise<unknown>} } };
+    webkit?: { messageHandlers: { cadSave?: { postMessage(body: {name:string;data:string}): Promise<{saved:boolean}> };cadHost?:{postMessage(body:{action:string;mode?:string;name?:string;data?:string}):Promise<unknown>} } };
   }
 }
 /** The standalone host owns native files; reusable editor packages have no Capacitor dependency. */
@@ -36,4 +36,16 @@ export async function download(file: CadFile) {
   }
   const url = URL.createObjectURL(new Blob([file.bytes as BlobPart], { type: file.mime }));
   const link = document.createElement('a'); link.download = file.name; link.href = url; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+export async function openInSlicer(file: CadFile): Promise<{app?:string}> {
+  if (!window.brickwrightDesktop || !window.webkit?.messageHandlers.cadHost) {
+    await download(file);
+    return {};
+  }
+  if (file.bytes.length > 64 * 1024 * 1024) throw new Error(t('Native export exceeds 64 MiB'));
+  let binary = '';
+  for (let offset = 0; offset < file.bytes.length; offset += 16384) binary += String.fromCharCode(...file.bytes.subarray(offset, offset + 16384));
+  const result = await window.webkit.messageHandlers.cadHost.postMessage({ action: 'open-in-slicer', name: file.name, data: btoa(binary) }) as { opened?: boolean; app?: string } | null;
+  if (!result?.opened) throw new Error(t('No installed 3D slicer (Bambu Studio, OrcaSlicer, PrusaSlicer or Cura) was found.'));
+  return { app: result.app };
 }

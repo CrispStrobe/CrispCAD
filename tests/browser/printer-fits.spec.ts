@@ -19,8 +19,9 @@ test('printer: add a printer, insert a test piece from the shape library, pick t
  await page.addInitScript(([key,value])=>{if(!sessionStorage.getItem('seeded')){localStorage.setItem(key,value);sessionStorage.setItem('seeded','1');}},[STORAGE,seed()] as const);
  await page.goto('/');
  const root=page.locator('#cad-root'),ready=()=>expect(root).toHaveAttribute('data-state','ready',{timeout:120_000});await ready();
- // Printer is its own panel beside Parameters, not a part of Properties.
+ // Printer sits under the More tools (…) overflow menu, not a part of Properties.
  await expect(page.getByRole('combobox',{name:'Printer profile'})).toHaveCount(0);
+ await press(page.getByLabel('More tools',{exact:true}));
  const printer=page.getByRole('button',{name:'Printer',exact:true});
  await press(printer);
  const panel=page.getByRole('dialog',{name:'Printer'});
@@ -49,7 +50,7 @@ test('printer: add a printer, insert a test piece from the shape library, pick t
  await ready();
  await expect(page.getByText(/2 bodies · .* · \d[\d,]*\.\d mm³/)).toBeVisible();
 
- await press(printer);await expect(panel).toBeVisible();
+ await press(page.getByLabel('More tools',{exact:true}));await press(printer);await expect(panel).toBeVisible();
  const best=panel.getByLabel('Best size: Brick stud');
  await expect(best.locator('option')).toHaveText(['–','4.7','4.8','4.9','5','5.1']);
  const box=(await best.boundingBox())!;expect(box.height).toBeGreaterThanOrEqual(touch?44:36);
@@ -60,6 +61,7 @@ test('printer: add a printer, insert a test piece from the shape library, pick t
  // Undo goes back to the profile's 4.9 mm.
  await press(panel.getByRole('button',{name:'Close printer'}));
  await press(page.getByRole('button',{name:'Undo',exact:true}).first());
+ await press(page.getByLabel('More tools',{exact:true}));
  await press(printer);
  await expect(stud).toContainText('4.9 mm');
 });

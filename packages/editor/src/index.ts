@@ -172,6 +172,8 @@ export interface CadEditorOptions {
   onSimulationInterrupt?:()=>void;
   onSelectionChange?: (selection: readonly string[]) => void;
   onExport?: (file: CadFile) => void | Promise<void>;
+  /** Opens an exported 3MF file directly in a desktop slicer app (e.g. Bambu Studio, OrcaSlicer, PrusaSlicer, Cura). */
+  onOpenInSlicer?: (file: CadFile) => Promise<{app?:string}|void>;
   requestOpen?: () => Promise<{ name: string; bytes: Uint8Array } | null>;
   requestNew?: () => boolean | Promise<boolean>;
   onError?: (error: Error) => void;
@@ -179,7 +181,7 @@ export interface CadEditorOptions {
 export interface CadCommandState {canUndo:boolean;canRedo:boolean;hasSelection:boolean;canDelete:boolean;canCombine:boolean;canExport:boolean;hasBodies:boolean;ready:boolean}
 /** The sheet that datums and tolerance frames go on from the menu: the first exact assembly sheet. */
 function exactDrawingSheet(doc:CadDocument){return doc.drawings?.find(sheet=>sheet.exactEdges===true&&isAssemblyDrawingSource(sheet.source));}
-export type CadCommand='freeform-prototype'|'new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-freecad'|'import-lyl'|'import-kicad'|'import-ldraw'|'ldraw-part'|'import-kcad'|'kcad-workspace'|'licences'|'connect-agent'|'first-steps'|'export'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'objects'|'properties'|'drop'|'parameters'|'printer'|'shapes'|'sketch'|'sketch-path'|'revolve'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'round-edges'|'bevel-edges'|'tilt-faces'|'hollow-body'|'sheet-plate'|'flange'|'hem-sheet'|'bend-sheet'|'cut-out-sheet'|'sketch-on-face'|'script-number'|'flat-pattern'|'surface-edges'|'surface-points'|'thicken-sheet'|'join-sheets'|'fillet-sheets'|'cut-with-sheet'|'trim-sheet'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'repair-mesh'|'lay-flat'|'fit-bed'|'print-estimate'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance'|'building-instructions'|'joint';
+export type CadCommand='freeform-prototype'|'new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-freecad'|'import-lyl'|'import-kicad'|'import-ldraw'|'ldraw-part'|'import-kcad'|'kcad-workspace'|'licences'|'connect-agent'|'first-steps'|'export'|'open-in-slicer'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'objects'|'properties'|'drop'|'parameters'|'printer'|'shapes'|'sketch'|'sketch-path'|'revolve'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'round-edges'|'bevel-edges'|'tilt-faces'|'hollow-body'|'sheet-plate'|'flange'|'hem-sheet'|'bend-sheet'|'cut-out-sheet'|'sketch-on-face'|'script-number'|'flat-pattern'|'surface-edges'|'surface-points'|'thicken-sheet'|'join-sheets'|'fillet-sheets'|'cut-with-sheet'|'trim-sheet'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'repair-mesh'|'lay-flat'|'fit-bed'|'print-estimate'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance'|'building-instructions'|'joint';
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag); element.className = className; if (text !== undefined) element.textContent = text; return element;
 }
@@ -249,8 +251,8 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   let toolParent: HTMLElement = toolbar;
   const menus:HTMLDetailsElement[]=[];
   function toolGroup(label: string, className = '') {
-    if(['File','Edit','Combine','More sketch tools'].includes(label)){
-      const group=el('details',`command-menu ${className}`);const trigger=el('summary','',`${t(label)} ▾`);trigger.setAttribute('aria-label',label==='More sketch tools'?t(label):t`${t(label)} menu`);if(label!=='File'){trigger.textContent='';if(label==='More sketch tools')trigger.append(el('span','','▾'));else{const icon=toolIcon(label==='Combine'?'Union':'Edit');if(icon)trigger.append(icon);}trigger.title=t(label);}
+    if(['File','Edit','Combine','More sketch tools','More'].includes(label)){
+      const group=el('details',`command-menu ${className}`);const trigger=el('summary','',`${t(label)} ▾`);trigger.setAttribute('aria-label',label==='More sketch tools'?t(label):label==='More'?t('More tools'):t`${t(label)} menu`);if(label!=='File'){trigger.textContent='';if(label==='More sketch tools')trigger.append(el('span','','▾'));else{const icon=toolIcon(label==='Combine'?'Union':label==='More'?'More':'Edit');if(icon)trigger.append(icon);}trigger.title=label==='More'?t('More tools'):t(label);}
       const tools=el('div','command-popup');group.append(trigger,tools);toolbar.append(group);group.hidden=label==='File'&&(options.nativeMenus===true||options.embedded===true);toolParent=tools;menus.push(group);
       group.addEventListener('toggle',()=>{
         if(!group.open)return;
@@ -869,8 +871,10 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const terminal=mountTerminalPanel(shell,session,{executeEditorCommand:executeCommand,importLyl:()=>chooseLylImport(),ldraw:ldrawHost,pickLdrawFile:()=>pickLdraw(),openCodeWorkspace,storage:options.workspaceStorage,exact:exactEdits,manufacturing:manufacturingHost,materials:materialsHost,meshRepair:meshRepairHost,print:printHost,blends:blendsHost,assembly:assemblyHost,drawing:drawingHost,section:sectionHost,measure:measureHost,rollback:{enter:(stepRef)=>{const doc=session.state.document,node=doc.nodes[stepRef]??Object.values(doc.nodes).find(n=>n.name===stepRef);if(!node)throw new Error(t`Step not found: ${stepRef}`);const root=rootOfStep(doc,node.id);if(!root)throw new Error(t`Step not found on this body: ${stepRef}`);enterRollback(root,node.id);return t`Rolled back to ${node.name}.`;},leave:()=>{leaveRollback();return t('Back to the end.');}},saveFile:async file=>{if(!options.onExport)throw new Error(t('This host has not provided file export'));await options.onExport({name:file.name,bytes:new TextEncoder().encode(file.text),mime:file.mime});},pickStepFile:()=>pickExactStep(),pickIgesFile:()=>pickExactIges(),pickFreecadFile:()=>pickFreecad(),afterStepImport:ids=>afterExactImport(ids),pickPoint:(done,plane)=>viewport.pickDraftPoint(done,plane),focusCanvas:()=>viewport.canvas.focus({preventScroll:true}),onVisibilityChange:visible=>terminalToggle.setAttribute('aria-pressed',String(visible))});
   button('Code',()=>codePanel.open(session.state.selection.length===1&&session.state.document.nodes[session.state.selection[0]]?.kind==='code'?session.state.selection[0]:undefined),toolbar,'compact-icon').title=t('Code an object');
   const parametersButton=button('Parameters',()=>parametersPanel.open(),toolbar,'compact-icon');parametersButton.title=t('Model parameters and formulas');
-  // The printer the model is built for, with its fits: model-wide like Parameters, so it sits beside it, not under Properties.
-  const printerButton=button('Printer',()=>printerPanel.toggle(),toolbar,'compact-icon');printerButton.title=t('Printer and fits');
+  // Overflow menu (…) for lesser-used model-wide tools so the top bar stays uncluttered.
+  toolGroup('More', 'more-tools');
+  const printerButton=button('Printer',()=>printerPanel.toggle(),toolParent);printerButton.title=t('Printer and fits');
+  const slicerMenuButton=button('Open in slicer',()=>executeCommand('open-in-slicer'),toolParent);slicerMenuButton.title=t('Export 3MF and open it in Bambu Studio, OrcaSlicer, PrusaSlicer or Cura');
   if(options.headerContent){options.headerContent.classList.add('host-actions');designBar.append(options.headerContent);}
   toolGroup('Shapes', 'shapes-tools');
   const shapesButton = button('Shapes', () => picker.toggle(), toolParent, 'shape-library-toggle');
@@ -1201,6 +1205,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const firstLayerBevel=()=>{const value=Number(bevelSize.value);return bevelCheck.checked&&(exportFormat.value==='stl'||exportFormat.value==='3mf')&&value>0&&value<=5?value:0;};
   exportFormat.addEventListener('change',()=>{stepHelp.hidden=exportFormat.value!=='step';bevelLabel.hidden=exportFormat.value!=='stl'&&exportFormat.value!=='3mf';refreshExportAttribution();});
   const exportActions=el('footer');button('Cancel export',()=>{exportCanceled=true;if(exporting&&exportFormat.value==='step')client.cancelExact();exportDialog.close();},exportActions);
+  const openSlicerButton=options.onOpenInSlicer?button('Open in slicer',async()=>{exportDialog.close();await openInSlicer();},exportActions):undefined;
   exportDialog.addEventListener('cancel',()=>{exportCanceled=true;});
   const exportRun=button('Export',async()=>{
     if(exporting)return;
@@ -1606,7 +1611,8 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     opButtons.forEach(b => { b.disabled = roots.length < 2; });
     fitSelectionActions();contextActions.hidden=!state.selection.some(id=>state.document.roots.includes(id));for(const control of contextActions.querySelectorAll<HTMLButtonElement>('button'))control.disabled=running;
     refreshExportAttribution();
-    exportButton.disabled = exportRun.disabled = exporting || !options.onExport || running || !built || !built.triangles || builtRevision !== state.revision;
+    exportButton.disabled = exportRun.disabled = slicerMenuButton.disabled = exporting || !options.onExport || running || !built || !built.triangles || builtRevision !== state.revision;
+    if (openSlicerButton) openSlicerButton.disabled = exportButton.disabled;
     palette.refresh();
     printabilityButton.disabled = running || !built || !built.triangles || builtRevision !== state.revision;
     manufacturingButton.disabled = printabilityButton.disabled;
@@ -1773,7 +1779,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   async function executeCommand(command:CadCommand){
     switch(command){
       case 'terminal':terminal.toggle();break;case 'code-workspace':kcadPanel.close();openCodeWorkspace();break;
-      case 'new':await newProject();break;case 'open':await chooseOpen();break;case 'save':await deliver('bcad');break;case 'import':await chooseImport();break;case 'import-step':await importExactStep();break;case 'import-iges':await importExactIges();break;case 'import-freecad':await importFreecad();break;case 'import-lyl':await chooseLylImport();break;case 'import-kicad':await chooseKicadImport();break;case 'import-ldraw':await importLdraw();break;case 'ldraw-part':ldrawPanel.open();break;case 'import-kcad':await chooseKcadImport();break;case 'kcad-workspace':codePanel.close();kcadPanel.open();break;case 'licences':licencePanel.open();break;case 'connect-agent':livePanel.open();break;case 'first-steps':firstSteps.open();break;case 'export':if(exportButton.disabled)throw new Error(t('Build a solid before exporting'));showExport();break;case 'printability':if(printabilityButton.disabled)throw new Error(t('Build a solid before checking printability'));printabilityPanel.open();break;case 'manufacturing':if(manufacturingButton.disabled)throw new Error(t('Build a solid before checking for manufacturing'));manufacturingPanel.open();break;
+      case 'new':await newProject();break;case 'open':await chooseOpen();break;case 'save':await deliver('bcad');break;case 'import':await chooseImport();break;case 'import-step':await importExactStep();break;case 'import-iges':await importExactIges();break;case 'import-freecad':await importFreecad();break;case 'import-lyl':await chooseLylImport();break;case 'import-kicad':await chooseKicadImport();break;case 'import-ldraw':await importLdraw();break;case 'ldraw-part':ldrawPanel.open();break;case 'import-kcad':await chooseKcadImport();break;case 'kcad-workspace':codePanel.close();kcadPanel.open();break;case 'licences':licencePanel.open();break;case 'connect-agent':livePanel.open();break;case 'first-steps':firstSteps.open();break;case 'export':if(exportButton.disabled)throw new Error(t('Build a solid before exporting'));showExport();break;case 'open-in-slicer':await openInSlicer();break;case 'printability':if(printabilityButton.disabled)throw new Error(t('Build a solid before checking printability'));printabilityPanel.open();break;case 'manufacturing':if(manufacturingButton.disabled)throw new Error(t('Build a solid before checking for manufacturing'));manufacturingPanel.open();break;
       case 'undo':session.undo();break;case 'redo':session.redo();break;case 'cut':await copySelection(true);break;case 'copy':await copySelection();break;case 'paste':await pasteSelection();break;case 'duplicate':session.duplicate();break;case 'delete':await deleteSelection();break;
       case 'select-all':session.select(session.state.document.roots);break;case 'deselect':session.select([]);break;
       case 'select':setMode('select');break;case 'move':setMode('translate');break;case 'rotate':setMode('rotate');break;case 'scale':setMode('scale');break;
@@ -1864,7 +1870,35 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       case 'hole':await openHoleTool();break;case 'standard-part':fasteningPanel.openPart();break;case 'fasten':fasteningPanel.openFasten();break;
       default:throw new Error(t('Unknown editor command'));
     }
-    if(!['kcad-workspace','licences','connect-agent','first-steps','open','import','import-step','import-iges','import-freecad','import-lyl','import-kicad','import-ldraw','ldraw-part','import-kcad','save','export','parameters','printer','shapes','code','code-workspace','terminal','model-source','sketch','sketch-path','revolve','mirror','pattern','edit-mirror','edit-pattern','exact-feature','round-edges','bevel-edges','tilt-faces','hollow-body','joint','sheet-plate','flange','hem-sheet','bend-sheet','cut-out-sheet','flat-pattern','model-library','robot-projects','command-palette','hole','standard-part','fasten','exact-edges','measure-exact','export-step','drawing','drawing-exact','drawing-export','split-body','edit-split','materials','surface-blends','step-evidence','repair-mesh','fit-bed','print-estimate','assembly','configurations','mechanism-check','interference','measure-mesh','section-probe','parameter-sweep','revision-diff','mates','add-datum','add-tolerance','building-instructions'].includes(command))viewport.canvas.focus({preventScroll:true});
+    if(!['kcad-workspace','licences','connect-agent','first-steps','open','import','import-step','import-iges','import-freecad','import-lyl','import-kicad','import-ldraw','ldraw-part','import-kcad','save','export','open-in-slicer','parameters','printer','shapes','code','code-workspace','terminal','model-source','sketch','sketch-path','revolve','mirror','pattern','edit-mirror','edit-pattern','exact-feature','round-edges','bevel-edges','tilt-faces','hollow-body','joint','sheet-plate','flange','hem-sheet','bend-sheet','cut-out-sheet','flat-pattern','model-library','robot-projects','command-palette','hole','standard-part','fasten','exact-edges','measure-exact','export-step','drawing','drawing-exact','drawing-export','split-body','edit-split','materials','surface-blends','step-evidence','repair-mesh','fit-bed','print-estimate','assembly','configurations','mechanism-check','interference','measure-mesh','section-probe','parameter-sweep','revision-diff','mates','add-datum','add-tolerance','building-instructions'].includes(command))viewport.canvas.focus({preventScroll:true});
+  }
+  async function openInSlicer(): Promise<void> {
+    if (exportButton.disabled) throw new Error(t('Build a solid before exporting'));
+    if (exporting) return;
+    exporting = true; refreshButtons();
+    try {
+      await licencePanel.withConfirmation(async confirmed => {
+        const exportRevision = session.state.revision;
+        const checkCurrent = () => {
+          if (disposed) throw new Error(t('Editor was disposed'));
+          if (session.state.revision !== exportRevision) throw new Error(t('The model changed while exporting. Export again from the current model.'));
+        };
+        const { meshIssues, ...file } = await prepareMeshExport(session.state.document, '3mf', firstLayerBevel() ? doc => client.evaluateBevelled(doc, firstLayerBevel()) : () => whenIdle(), checkCurrent, undefined, confirmed);
+        checkCurrent();
+        if (options.onOpenInSlicer) {
+          const opened = await options.onOpenInSlicer(file);
+          if (!disposed) {
+            const note = opened && typeof opened === 'object' && opened.app ? t`Opened in ${opened.app}.` : t('Sent 3MF to slicer.');
+            message.textContent = meshIssues.length ? `${note} ${formatExportMeshIssues(meshIssues)}` : note;
+          }
+        } else {
+          if (!options.onExport) throw new Error(t('This host has not provided file export'));
+          await options.onExport(file);
+          if (!disposed) message.textContent = meshIssues.length ? formatExportMeshIssues(meshIssues) : t('Downloaded 3MF. Open it in your slicer.');
+        }
+        return true;
+      });
+    } finally { exporting = false; refreshButtons(); }
   }
   async function deliver(format: 'bcad' | 'stl' | '3mf' | 'obj' | 'urdf' | 'ldraw' | 'step', modificationNotes?: string, checkCanceled: () => void = () => {}, confirmed: {nonCommercial?: boolean} = {}): Promise<void> {
     if(format==='bcad'&&options.saveProject){await options.saveProject();return;}

@@ -359,6 +359,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             let geometry=body["mode"] == "geometry";panel.title=geometry ? L("Import Mesh or STEP Geometry") : L("Open CAD Project")
             panel.allowedContentTypes=geometry ? ["stl","obj","ply","3mf","step","stp","igs","iges","lyl","skf","ldr","mpd","dat"].compactMap { UTType(filenameExtension:$0) } : [.json,UTType(filenameExtension:"bcad") ?? .data,UTType(filenameExtension:"bcadhistory") ?? .data]
             panel.beginSheetModal(for:window){result in guard result == .OK,let url=panel.url else{reply(NSNull(),nil);return};do{let size=try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0;guard size<=(geometry ? 16:64)*1024*1024 else{reply(nil,self.L("File exceeds the import limit"));return};reply(["name":url.lastPathComponent,"data":try Data(contentsOf:url).base64EncodedString()],nil)}catch{reply(nil,error.localizedDescription)}}
+        case "open-in-slicer":
+            guard let rawName=body["name"], let base64=body["data"], base64.utf8.count<=90*1024*1024, let bytes=Data(base64Encoded:base64), bytes.count<=64*1024*1024 else { reply(nil, L("Invalid export request")); return }
+            let cleanName = URL(fileURLWithPath: rawName).lastPathComponent
+            let fileName = cleanName.lowercased().hasSuffix(".3mf") ? cleanName : cleanName + ".3mf"
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("crispcad-slicer", isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let fileURL = dir.appendingPathComponent(fileName)
+                try bytes.write(to: fileURL, options: .atomic)
+                let candidates: [(String, String, String)] = [
+                    ("Bambu Studio", "com.bambulab.bambu-studio", "/Applications/BambuStudio.app"),
+                    ("OrcaSlicer", "com.softfever3d.orca-slicer", "/Applications/OrcaSlicer.app"),
+                    ("PrusaSlicer", "com.prusa3d.slic3r", "/Applications/PrusaSlicer.app"),
+                    ("PrusaSlicer", "com.prusa3d.slic3r", "/Applications/Original Prusa Drivers/PrusaSlicer.app"),
+                    ("UltiMaker Cura", "nl.ultimaker.cura", "/Applications/UltiMaker Cura.app")
+                ]
+                var chosenURL: URL? = nil
+                var chosenName = ""
+                for (label, bundleId, fallbackPath) in candidates {
+                    if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) {
+                        chosenURL = url; chosenName = label; break
+                    }
+                    if FileManager.default.fileExists(atPath: fallbackPath) {
+                        chosenURL = URL(fileURLWithPath: fallbackPath); chosenName = label; break
+                    }
+                }
+                if chosenURL == nil, let fallback = NSWorkspace.shared.urlForApplication(toOpen: fileURL) {
+                    chosenURL = fallback
+                    chosenName = fallback.deletingPathExtension().lastPathComponent
+                }
+                guard let appURL = chosenURL else { reply(["opened": false], nil); return }
+                NSWorkspace.shared.open([fileURL], withApplicationAt: appURL, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+                    if let error { reply(nil, error.localizedDescription) }
+                    else { reply(["opened": true, "app": chosenName], nil) }
+                }
+            } catch { reply(nil, error.localizedDescription) }
         default:reply(nil,L("Unknown host request"))
         }
     }
