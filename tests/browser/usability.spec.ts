@@ -47,3 +47,25 @@ test('top toolbar scrolls cleanly without sticky Undo/Redo bleeding through or o
  }
  await page.screenshot({path:info.outputPath('toolbar-top.png')});
 });
+test('click-hold-drag-release in select mode commits movement reliably without snapping back',async({page})=>{
+ await page.goto('/');await ready(page);await addShape(page,'Box');await ready(page);
+ await page.getByLabel('View direction',{exact:true}).selectOption('top');
+ await page.getByRole('button',{name:'Fit',exact:true}).click();
+ const canvas=page.getByTestId('cad-canvas'),b=(await canvas.boundingBox())!,cx=b.x+b.width/2,cy=b.y+b.height/2;
+ const pos=()=>page.evaluate(()=>{const d=JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!);return d.nodes[d.roots[0]].transform.position as [number,number,number];});
+ // First click-hold-drag-release (after a hold pause) moves the box and keeps it there.
+ await page.mouse.move(cx,cy);await page.mouse.down();
+ await page.waitForTimeout(250);
+ await page.mouse.move(cx+60,cy-30,{steps:6});
+ await page.mouse.up();await ready(page);
+ const after1=await pos();
+ expect(after1[0]).toBeGreaterThan(5);
+ expect(after1[1]).toBeGreaterThan(2);
+ // Second drag immediately afterwards, releasing on the toolbar outside the canvas, still commits via window listener.
+ await page.mouse.move(cx+60,cy-30);await page.mouse.down();
+ await page.mouse.move(cx+90,cy-50,{steps:4});
+ await page.mouse.move(b.x+20,Math.max(4,b.y-10));
+ await page.mouse.up();await ready(page);
+ const after2=await pos();
+ expect(Math.hypot(after2[0]-after1[0],after2[1]-after1[1])).toBeGreaterThan(2);
+});
