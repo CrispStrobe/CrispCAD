@@ -15,7 +15,7 @@ import {mountInstructionsPanel} from './instructions-panel.js';
 import type {mountModelLibraryPanel, ModelLibraryOptions, ModelLibraryProject} from './model-library-panel.js';
 export type {ModelLibraryOptions} from './model-library-panel.js';
 import {fineNumberKeys} from './precision.js';
-import { runStepFeatureImport,EXACT_FEATURE_SETTING_KEYS,describeFaceName,editExactFeatureWithKernel,faceSketchBody,runParameterSweep,sweepVariantAsync,applySweepValuesAsync,diffRevisions,isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDocument as validateExportDocument,FeatureEvaluationError,STALE_EXACT_CODE,staleExactFeatures,isEdgeReferences,isOldEdgeReference,recomputeExactFeatures,runEdgeGroupCommand,describeEdgeGroup,EDGE_GROUP_CHANGED_CODE,runStepImport,runIgesImport,runFreecadImport,MAX_STEP_IMPORT_BYTES,MAX_FREECAD_IMPORT_BYTES } from '@brickwright/cad-core';
+import { runStepFeatureImport,EXACT_FEATURE_SETTING_KEYS,describeFaceName,editExactFeatureWithKernel,faceSketchBody,runParameterSweep,sweepVariantAsync,applySweepValuesAsync,diffRevisions,isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDocument as validateExportDocument,FeatureEvaluationError,STALE_EXACT_CODE,staleExactFeatures,isEdgeReferences,isOldEdgeReference,recomputeExactFeatures,undoBrokenMove,runEdgeGroupCommand,describeEdgeGroup,EDGE_GROUP_CHANGED_CODE,runStepImport,runIgesImport,runFreecadImport,MAX_STEP_IMPORT_BYTES,MAX_FREECAD_IMPORT_BYTES } from '@brickwright/cad-core';
 import { bodySteps, documentAtStep, rootOfStep, describeHole,drawingAssemblyAvailable,isAssemblyDrawingSource,constructionInputs, createCadSession, createDocument, identityTransform, newId, parseDocument, defaultPartPhysics,defaultGenerator,generatorFields,validateDocument,serializeDocument,designGraph,evaluateParameters,compileCode,attributedExport,exportPolicy,isCube,screwTipStyles,screwTipParameters,redesignScrew } from '@brickwright/cad-core';
 import type { BodyStep } from '@brickwright/cad-core';
 import type { MeshRepairHost, PrintHost, CadDocument, CadSession, DrawingInputs, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
@@ -613,7 +613,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if(!stale.length)return;
     recomputing=true;message.textContent=t('Recomputing exact features on the exact kernel…');
     try{await recomputeExactFeatures(session,exactEdits,stale);}
-    catch(error){if(askEdgeGroup(error))return;if(!automatic||session.state.document===doc)throw error;}
+    catch(error){if(askEdgeGroup(error))return;if(automatic){const undone=undoBrokenMove(session,doc,stale,error);if(undone){report(undone);return;}}if(!automatic||session.state.document===doc)throw error;}
     finally{recomputing=false;}
   }
   /**

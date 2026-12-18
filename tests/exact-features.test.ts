@@ -4,7 +4,7 @@
 // stale detection and recompute, kernel-aware replay, collision preparation and old projects.
 import {readFileSync,readdirSync} from 'node:fs';
 import {beforeAll,describe,expect,it} from 'vitest';
-import {createCadSession,createCommandJournal,createCommandRunner,exactFeatureKey,FeatureEvaluationError,generateModelSource,identityTransform,parseDocument,recomputeExactFeatures,serializeDocument,staleExactFeatures,STALE_EXACT_CODE,validateDocument} from '@brickwright/cad-core';
+import {createCadSession,createCommandJournal,createCommandRunner,exactFeatureKey,FeatureEvaluationError,generateModelSource,identityTransform,parseDocument,recomputeExactFeatures,serializeDocument,staleExactFeatures,STALE_EXACT_CODE,undoBrokenMove,validateDocument} from '@brickwright/cad-core';
 import type {ExactCommandHost,ExactFeatureSettings,SessionCommandRecord} from '@brickwright/cad-core';
 import {createGeometryKernel} from '@brickwright/cad-geometry';
 import {prepareCollision} from '@brickwright/cad-physics';
@@ -202,6 +202,16 @@ describe('stale detection and recompute',()=>{
   expect(staleExactFeatures(session.state.document)).toEqual([]);
   session.setParametric({version:1,parameters:{r:{expression:'1.5 mm',unit:'mm'},other:{expression:'8 mm',unit:'mm'}},bindings:[]});
   expect(staleExactFeatures(session.state.document)).toEqual([id]);
+  // P33 (with P19): a move (`Transform selection`) that breaks a working exact feature is undone, naming it.
+  await recomputeExactFeatures(session,host,staleExactFeatures(session.state.document));
+  const beforeMove=session.state.document.nodes[box].transform.position;
+  session.transform([{id:box,transform:{...session.state.document.nodes[box].transform,position:[5,0,0]}}]);
+  const staleAfterMove=staleExactFeatures(session.state.document);
+  expect(staleAfterMove).toEqual([id]);
+  const undone=undoBrokenMove(session,session.state.document,staleAfterMove,new Error('fillet radius too large'));
+  expect(undone).toBe('Undid the move because it broke Rounded: fillet radius too large');
+  expect(session.state.document.nodes[box].transform.position).toEqual(beforeMove);
+  expect(staleExactFeatures(session.state.document)).toEqual([]);
  },180_000);
  it('replays the recorded command only on the same kernel version',async()=>{
   const {session,box}=boxSession(),empty=createCadSession(session.state.document).state.document;

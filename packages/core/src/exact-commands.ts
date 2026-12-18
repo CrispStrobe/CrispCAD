@@ -530,6 +530,20 @@ export async function recomputeExactFeatures(session:CadSession,host:ExactComman
  return {output:[t`Recomputed exact features (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation};
 }
 
+/** P33 (with P19): if a move (`Transform selection`) broke a working exact feature (one that had a
+ * display before the move), undo the move and return a message naming the feature; else undefined. */
+export function undoBrokenMove(session:CadSession,doc:CadDocument,stale:readonly string[],error:unknown):string|undefined{
+ if(session.state.document!==doc||!session.state.canUndo||session.state.label!=='Transform selection'||!stale.length)return undefined;
+ const hadWorking=stale.every(id=>{const n=doc.nodes[id];return (n?.kind==='exact-feature'||n?.kind==='surface')&&!!n.display;});
+ if(!hadWorking)return undefined;
+ const diag=(error as {diagnostic?:{nodeId?:string;feature?:string}} | null)?.diagnostic;
+ const brokenId=diag?.nodeId&&doc.nodes[diag.nodeId]?diag.nodeId:stale[0];
+ const featureName=(brokenId&&doc.nodes[brokenId]?.name)||diag?.feature||t('exact feature');
+ const reason=error instanceof Error?error.message:String(error);
+ session.undo();
+ return t`Undid the move because it broke ${featureName}: ${reason}`;
+}
+
 /** Change an exact feature's settings and commit the recomputed display mesh with them, and those of every exact
  * feature built on it (one Undo step). Where one of those can no longer be built, nothing changes. */
 export async function editExactFeatureWithKernel(session:CadSession,host:ExactCommandHost,id:string,given:ExactFeatureSettings,options:{signal?:AbortSignal;record?:CommitWrapper;invocation?:string;/** A sheet's plate gets this thickness in the same step. */thickness?:FeatureScalar;/** An extrusion or cut on a face: its sketch changes in the same step (another face, another shape). */sketch?:Partial<Pick<PlanarSketch,'name'|'plane'|'profile'>>}={}):Promise<ExactEditOutput>{

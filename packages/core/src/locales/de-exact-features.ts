@@ -91,6 +91,8 @@ export const messages:Record<string,string>={
  // Editor
  'Recompute exact':'Exakt neu berechnen',
  'Recomputing exact features on the exact kernel…':'Exakte Features werden mit dem exakten Kern neu berechnet …',
+ 'exact feature':'exaktes Feature',
+ 'Undid the move because it broke {0}: {1}':'Verschiebung rückgängig gemacht, da sie {0} gebrochen hat: {1}',
  'Exact {0} · {1} · {2}':'Exakte {0} · {1} · {2}',
  'out of date':'veraltet',
  'up to date':'aktuell',
