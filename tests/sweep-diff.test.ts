@@ -289,3 +289,20 @@ it('sweeps shape-generator presets and solver-driven sketch parameters (P5)',asy
  expect(sk.profile.kind==='outline'?sk.profile.points[1][0]:0).toBe(30);
  s2.dispose();
 });
+
+it('checks both ends of every parameter range via sweep bounds without mutating the model (P33)',async()=>{
+ const {session}=model(),beforeRev=session.state.revision;
+ const runner=createCommandRunner(session,{measure:host});
+ const out=await runner.runAsync('sweep bounds');
+ expect(out.edited).toBe(false);
+ expect(session.state.revision).toBe(beforeRev);
+ expect(out.output).toContain('Parameter bounds check: 2 parameters (4 ends), 4 pass, 0 fail');
+ expect(out.output).toContain('PASS w — low 18 mm:');
+ expect(out.output).toContain('high 22 mm:');
+ expect(out.output).toContain('PASS Post · h — low 9 mm:');
+ expect(out.output).toContain('high 11 mm:');
+ // Explicit custom percentage margin works too.
+ const wide=await runner.runAsync('sweep bounds 25%');
+ expect(wide.output).toContain('low 15 mm:');
+ expect(wide.output).toContain('high 25 mm:');
+});

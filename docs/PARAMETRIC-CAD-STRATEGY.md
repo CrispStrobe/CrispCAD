@@ -294,4 +294,3 @@ command with P24, FreeCAD colours and names with P26).
   meshing.
 - With P12a and P31: *For cutting* knows the width of the laser cut.
 - With P16: an agent's edit counts as done only after it was built and looked at.
-- Parameters: check a part at both ends of each parameter's range, as one command on top of the sweep.

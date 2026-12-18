@@ -93,6 +93,9 @@ export interface SweepParameter {
  /** Current value in `unit`, and the expression that gives it. */
  readonly value:number;
  readonly expression:string;
+ /** Declared range ends when the parameter carries explicit bounds (e.g. shape-generator fields). */
+ readonly min?:number;
+ readonly max?:number;
 }
 /** Async outline-constraint solver matching `CadSession.setParametricWithOutlineSolve`. */
 export type SweepOutlineSolver=(request:OutlineSolveRequest,signal:AbortSignal)=>Promise<[number,number][]>;
@@ -164,12 +167,13 @@ export function sweepParameters(doc:CadDocument):SweepParameter[]{
  }
  for(const node of generated){
   const body=names.get(node.name)===1&&!/^\s|\s$/.test(node.name)?node.name:node.id;
-  const fieldMeta=new Map(generatorFields(node.generator.preset).map(f=>[f.key,f.label]));
+  const fieldMeta=new Map(generatorFields(node.generator.preset).map(f=>[f.key,f]));
   for(const [name,val] of Object.entries(node.generator.values)){
    if(typeof val!=='number'||!Number.isFinite(val))continue;
-   const label=fieldMeta.get(name)??'';
+   const meta=fieldMeta.get(name);
+   const label=meta?.label??'';
    const unit:ParameterUnit=/\(mm\)/i.test(label)?'mm':/\(°|deg\)/i.test(label)?'deg':'scalar';
-   result.push({key:`${body}.${name}`,kind:'generator',name,nodeId:node.id,body:node.name,unit,value:val,expression:sweepValueExpression(val)});
+   result.push({key:`${body}.${name}`,kind:'generator',name,nodeId:node.id,body:node.name,unit,value:val,expression:sweepValueExpression(val),...(meta?{min:meta.min,max:meta.max}:{})});
   }
  }
  return result;
@@ -252,9 +256,27 @@ export function checkSweepSize(axes:readonly SweepAxis[]){
  return total;
 }
 
+export interface ParameterBoundsEntry {
+ readonly parameter:SweepParameter;
+ readonly low:number;
+ readonly high:number;
+ readonly lowCase:SweepCase;
+ readonly highCase:SweepCase;
+ readonly ok:boolean;
+}
+export interface ParameterBoundsReport {
+ readonly version:typeof PARAMETER_SWEEP_VERSION;
+ readonly marginPercent:number;
+ readonly checks:DesignMeasureRequest;
+ readonly parameters:readonly ParameterBoundsEntry[];
+ readonly checked:number;
+ readonly passed:number;
+ readonly failed:number;
+}
 export type ParsedSweepCommand=
  |{readonly kind:'list';readonly invocation:string}
  |{readonly kind:'run';readonly request:ParameterSweepRequest;readonly invocation:string}
+ |{readonly kind:'bounds';readonly checks:DesignMeasureRequest;readonly marginPercent:number;readonly explicitMargin:boolean;readonly invocation:string}
  |{readonly kind:'apply';readonly assignments:readonly SweepAssignment[];readonly invocation:string};
 
 const valuesWord=(values:readonly number[])=>values.map(sweepValueExpression).join(',');
@@ -263,6 +285,31 @@ export function parseParameterSweepCommand(session:CadSession,tail:string):Parse
  if(!tokens.length)return {kind:'list',invocation:'sweep'};
  const parameters=sweepParameters(doc);
  const word=(i:number)=>tokens[i]&&!tokens[i].quoted?tokens[i].value.toLowerCase():'';
+ if(word(0)==='bounds'){
+  if(!parameters.length)throw new Error(t('The model has no parameters to sweep: add a named parameter (Parameters) or a param to a coded body.'));
+  let i=1,marginPercent=10,explicitMargin=false,interference:{clearanceMm?:number}|undefined,printability=false;
+  if(tokens[i]&&!tokens[i].quoted&&/^\d+(?:\.\d+)?%$/.test(tokens[i].value)){
+   marginPercent=commandNumber(tokens[i].value.slice(0,-1));
+   if(marginPercent<=0||marginPercent>=100)throw new Error(t('Enter a bounds percentage between 0 and 100.'));
+   explicitMargin=true;i++;
+  }
+  for(;i<tokens.length;i++){
+   if(word(i)==='interference'){
+    interference={};
+    if(tokens[i+1]&&!tokens[i+1].quoted&&/^[\d.]+$/.test(tokens[i+1].value)){
+     const gap=commandNumber(tokens[++i].value);
+     if(gap<0||gap>100)throw new Error(t('Enter a clearance between 0 and 100 mm.'));
+     if(gap>0)interference={clearanceMm:gap};
+    }
+   }else if(word(i)==='printability')printability=true;
+   else throw new Error(usage());
+  }
+  const total=parameters.length*2;
+  if(total>SWEEP_MAX_EVALUATIONS)throw new Error(t`The sweep would run ${total} evaluations; the limit is ${SWEEP_MAX_EVALUATIONS}. Use fewer values or a larger step.`);
+  const checks:DesignMeasureRequest={...(interference?{interference}:{}),...(printability?{printability:true}:{})};
+  const invocation=['sweep','bounds',...(explicitMargin?[`${sweepValueExpression(marginPercent)}%`]:[]),...(interference?['interference'+(interference.clearanceMm!==undefined?' '+sweepValueExpression(interference.clearanceMm):'')]:[]),...(printability?['printability']:[])].join(' ');
+  return {kind:'bounds',checks,marginPercent,explicitMargin,invocation};
+ }
  if(word(0)==='apply'){
   const assignments:SweepAssignment[]=[];let i=1;
   for(;;){
@@ -469,8 +516,56 @@ export function parameterSweepCsv(report:ParameterSweepReport):string{
  return [head,...rows].map(row=>row.map(csvCell).join(',')).join('\n')+'\n';
 }
 
-/** Runs a `sweep` command line: lists, sweeps (read-only) or applies. */
-export async function runParameterSweepCommand(session:CadSession,tail:string,host:DesignMeasureHost|undefined,options:{signal?:AbortSignal;exact?:ExactCommandHost;generated?:(recipe:GeneratorRecipe,name:string)=>CadDocument;solveOutline?:SweepOutlineSolver;record?:<T>(invocation:string,commit:()=>T)=>T}={}):Promise<{invocation:string;output:string;report?:ParameterSweepReport}>{
+/** Evaluates the model at the low and high ends of every sweepable parameter (P33). */
+export async function runParameterBoundsCheck(
+ document:CadDocument,
+ host:DesignMeasureHost,
+ options:SweepBuildOptions&{readonly signal?:AbortSignal;readonly exact?:ExactCommandHost;readonly checks?:DesignMeasureRequest;readonly marginPercent?:number;readonly explicitMargin?:boolean}={},
+):Promise<ParameterBoundsReport>{
+ const parameters=sweepParameters(document),marginPercent=options.marginPercent??10,checks=options.checks??{};
+ if(!parameters.length)throw new Error(t('The model has no parameters to sweep: add a named parameter (Parameters) or a param to a coded body.'));
+ if(parameters.length*2>SWEEP_MAX_EVALUATIONS)throw new Error(t`The sweep would run ${parameters.length*2} evaluations; the limit is ${SWEEP_MAX_EVALUATIONS}. Use fewer values or a larger step.`);
+ const entries:ParameterBoundsEntry[]=[];
+ let passed=0,failed=0;
+ const caseOk=(c:SweepCase)=>c.ok&&!(c.requirements?.broken.length)&&!(c.interference?.pairs)&&!(c.interference?.closer)&&!(c.printability?.issues.length);
+ for(const parameter of parameters){
+  const f=marginPercent/100;
+  const fallbackLow=parameter.value===0?-1:parameter.value*(1-f);
+  const fallbackHigh=parameter.value===0?1:parameter.value*(1+f);
+  const useDeclared=!options.explicitMargin&&parameter.min!==undefined&&parameter.max!==undefined;
+  let low=useDeclared?parameter.min!:fallbackLow;
+  let high=useDeclared?parameter.max!:fallbackHigh;
+  if(parameter.min!==undefined)low=Math.max(parameter.min,low);
+  if(parameter.max!==undefined)high=Math.min(parameter.max,high);
+  if(low>high)[low,high]=[high,low];
+  const sweep=await runParameterSweep(document,{axes:[{parameter,values:[low,high]}],checks},host,options);
+  const lowCase=sweep.cases[0],highCase=sweep.cases[1];
+  const ok=caseOk(lowCase)&&caseOk(highCase);
+  if(caseOk(lowCase))passed++;else failed++;
+  if(caseOk(highCase))passed++;else failed++;
+  entries.push({parameter,low,high,lowCase,highCase,ok});
+ }
+ return {version:PARAMETER_SWEEP_VERSION,marginPercent,checks,parameters:entries,checked:passed+failed,passed,failed};
+}
+export function formatParameterBoundsReport(report:ParameterBoundsReport):string{
+ const head=t`Parameter bounds check: ${report.parameters.length} parameters (${report.checked} ends), ${report.passed} pass, ${report.failed} fail (the model is unchanged)`;
+ const lines=report.parameters.map(entry=>{
+  const endText=(label:string,val:number,c:SweepCase)=>{
+   const tag=`${label} ${fmt(val,6)}${unitSuffix(entry.parameter.unit)}`;
+   if(!c.ok)return `${tag}: ${t`fails: ${c.error??''}`}`;
+   const issues:string[]=[];
+   if(c.requirements?.broken.length)issues.push(c.requirements.broken.join('; '));
+   if(c.interference?.pairs)issues.push(t`${c.interference.pairs} overlapping pairs`);
+   if(c.printability?.issues.length)issues.push(t`${c.printability.issues.length} printability issues`);
+   return issues.length?`${tag}: ${issues.join(', ')}`:`${tag}: ${t`volume ${fmt(c.total.volumeMm3,2)} mm³`}`;
+  };
+  return `${entry.ok?'PASS':'FAIL'} ${sweepParameterLabel(entry.parameter)} — ${endText('low',entry.low,entry.lowCase)}; ${endText('high',entry.high,entry.highCase)}`;
+ });
+ return [head,...lines].join('\n');
+}
+
+/** Runs a `sweep` command line: lists, sweeps (read-only), checks bounds or applies. */
+export async function runParameterSweepCommand(session:CadSession,tail:string,host:DesignMeasureHost|undefined,options:{signal?:AbortSignal;exact?:ExactCommandHost;generated?:(recipe:GeneratorRecipe,name:string)=>CadDocument;solveOutline?:SweepOutlineSolver;record?:<T>(invocation:string,commit:()=>T)=>T}={}):Promise<{invocation:string;output:string;report?:ParameterSweepReport;bounds?:ParameterBoundsReport}>{
  const parsed=parseParameterSweepCommand(session,tail);
  if(parsed.kind==='list')return {invocation:parsed.invocation,output:formatSweepParameters(sweepParameters(session.state.document))};
  if(parsed.kind==='apply'){
@@ -479,6 +574,10 @@ export async function runParameterSweepCommand(session:CadSession,tail:string,ho
   return {invocation:parsed.invocation,output:changed?t`Applied ${text} as one Undo step.`:t`${text}: already the current value; nothing changed.`};
  }
  if(!host)throw new Error(t('The parameter sweep is not available in this host.'));
+ if(parsed.kind==='bounds'){
+  const bounds=await runParameterBoundsCheck(session.state.document,host,{signal:options.signal,kernels:session.kernels,exact:options.exact,generated:options.generated,solveOutline:options.solveOutline,checks:parsed.checks,marginPercent:parsed.marginPercent,explicitMargin:parsed.explicitMargin});
+  return {invocation:parsed.invocation,output:formatParameterBoundsReport(bounds),bounds};
+ }
  const report=await runParameterSweep(session.state.document,parsed.request,host,{signal:options.signal,kernels:session.kernels,exact:options.exact,generated:options.generated,solveOutline:options.solveOutline});
  return {invocation:parsed.invocation,output:formatParameterSweepReport(report),report};
 }
