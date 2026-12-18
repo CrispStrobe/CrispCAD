@@ -1211,7 +1211,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     },confirmed);return true;});if(done)exportDialog.close();}finally{exporting=false;refreshButtons();}
   },exportActions,'primary');exportDialog.append(exportActions);exportDialog.addEventListener('keydown',event=>event.stopPropagation());shell.append(exportDialog);
   const exportButton=menuButton('export');exportButton.disabled=true;
-  const printabilityPanel=mountPrintabilityPanel(shell,()=>session.state.document,(doc,settings)=>client.checkPrintability(doc,settings));
+  const printabilityPanel=mountPrintabilityPanel(shell,()=>session.state.document,(doc,settings)=>client.checkPrintability(doc,settings),async(body,direction)=>{const node=session.state.document.nodes[body];if(!node)return;const done=await runLayFlatCommand(session,printHost,{body,direction,invocation:`lay-flat ${JSON.stringify(node.name)} ${direction.join(',')}`});message.textContent=done.output;});
   const printabilityButton=menuButton('printability');printabilityButton.disabled=true;
   const assemblyPanel=mountAssemblyPanel(shell,viewHost,session,{bounds:doc=>assemblyHost.bounds(doc),mechanism:(doc,settings,signal)=>assemblyHost.mechanism(doc,settings,signal),present:motions=>viewport.setPresentation(motions),
     faces:async(doc,ids,signal,options)=>{const result=await client.exact.run({operation:'faces',document:doc,bodies:ids,...(options?.mesh?{faceMesh:true}:{})},signal);if(result.operation!=='faces')throw new Error(t('The exact kernel returned an unexpected result.'));return [...result.bodies];},

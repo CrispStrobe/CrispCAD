@@ -47,6 +47,8 @@ export const messages:Record<string,string>={
  "lay-flat needs evaluated geometry; run it in a host that provides it.":"lay-flat braucht berechnete Geometrie; führen Sie es in einer Umgebung aus, die sie liefert.",
  "repair works beside the mesh kernel; run it with runAsync.":"repair arbeitet neben dem Netz-Kernel; führen Sie es mit runAsync aus.",
  "{0} ({1} mm) fits the {2} mm bed as it lies; nothing to split.":"{0} ({1} mm) passt so, wie er liegt, auf das Druckbett von {2} mm; nichts zu teilen.",
+ "{0} ({1} mm) fits the {2} mm bed when turned {3}° about Z; nothing to split.":"{0} ({1} mm) passt um {3}° um Z gedreht auf das Druckbett von {2} mm; nichts zu teilen.",
+ "Use best orientation":"Beste Ausrichtung verwenden",
  "{0} ({1} mm) in {2} pieces for a {3} mm bed:":"{0} ({1} mm) in {2} Teilen für ein Druckbett von {3} mm:",
  "{0} already had that side down; dropped onto the bed.":"{0} lag schon mit dieser Seite nach unten; auf das Druckbett abgesenkt.",
  "{0} cut":"{0} geschnitten",

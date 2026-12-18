@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {t} from '@brickwright/cad-core';
 import {iconButton} from './icons.js';
-import type {CadDocument} from '@brickwright/cad-core';
+import type {CadDocument,Vec3} from '@brickwright/cad-core';
 import {DEFAULT_PRINTABILITY_SETTINGS} from '@brickwright/cad-geometry';
 import type {PrintabilityReport, PrintabilitySettings} from '@brickwright/cad-geometry';
 
 export interface PrintabilityRow { status: 'pass' | 'warn' | 'fail'; label: string; detail: string }
+const DOWN_FROM_UP:Record<string,Vec3>={'+X':[-1,0,0],'-X':[1,0,0],'+Y':[0,-1,0],'-Y':[0,1,0],'+Z':[0,0,-1],'-Z':[0,0,1]};
 
 const mm = (v: number) => v.toLocaleString(undefined, {maximumFractionDigits: 2});
 const rotation = (deg: number, axis: number[]) => {
@@ -15,7 +16,7 @@ const rotation = (deg: number, axis: number[]) => {
 };
 
 /** Plain rows per body for display; the report itself stays the source of truth. */
-export function summarizePrintability(report: PrintabilityReport): {body: string; rows: PrintabilityRow[]}[] {
+export function summarizePrintability(report: PrintabilityReport): {bodyId: string; body: string; bestDown?: Vec3; rows: PrintabilityRow[]}[] {
   return report.bodies.map(body => {
     const rows: PrintabilityRow[] = [];
     const topo = body.topology;
@@ -25,13 +26,15 @@ export function summarizePrintability(report: PrintabilityReport): {body: string
     const wall = body.minWall;
     rows.push({status: wall.violations.length ? 'fail' : 'pass', label: t('Minimum wall thickness'), detail: wall.thinnestMm === null ? t('Not measured') : t`${mm(wall.thinnestMm)} mm (limit ${mm(wall.thresholdMm)} mm)`});
     const current = body.current, best = body.orientations?.[0];
+    let bestDown: Vec3 | undefined;
     if (current && best) {
       rows.push({status: current.unsupportedAreaMm2 > 0 ? 'warn' : 'pass', label: t('Unsupported overhang as modelled'), detail: t`${mm(current.unsupportedAreaMm2)} mm²`});
       rows.push({status: best.fitsBed ? (best.unsupportedAreaMm2 > 0 ? 'warn' : 'pass') : 'fail', label: t('Suggested print orientation'),
         detail: best.fitsBed ? t`${best.label ?? ''} up: ${rotation(best.rotation.deg, best.rotation.axis)}; ${mm(best.unsupportedAreaMm2)} mm² unsupported` : t('Does not fit the bed in any axis orientation')});
+      if (best.fitsBed && Math.abs(best.rotation.deg) > 1e-6 && best.label) bestDown = DOWN_FROM_UP[best.label.toUpperCase()];
       if (best.bedContactLow || best.tipRisk) rows.push({status: 'warn', label: t('Bed adhesion'), detail: best.tipRisk ? t('Tall part on a small base may tip') : t('Small bed contact area')});
     }
-    return {body: body.name, rows};
+    return {bodyId: body.id, body: body.name, ...(bestDown ? {bestDown} : {}), rows};
   });
 }
 
@@ -42,7 +45,12 @@ function numberField(form: HTMLElement, label: string, value: number, step: numb
 }
 
 /** Modal "Check printability" dialog. Settings are a transient view preference, not model history. */
-export function mountPrintabilityPanel(shell: HTMLElement, getDocument: () => CadDocument, check: (document: CadDocument, settings: Partial<PrintabilitySettings>) => Promise<PrintabilityReport>) {
+export function mountPrintabilityPanel(
+  shell: HTMLElement,
+  getDocument: () => CadDocument,
+  check: (document: CadDocument, settings: Partial<PrintabilitySettings>) => Promise<PrintabilityReport>,
+  applyOrientation?: (bodyId: string, downDirection: Vec3) => Promise<void>,
+) {
   const dialog = document.createElement('dialog'); dialog.className = 'export-dialog printability-dialog'; dialog.setAttribute('aria-label', t('Check printability'));
   const heading = document.createElement('h2'); heading.textContent = t('Check printability');
   const form = document.createElement('div'); form.className = 'printability-settings';
@@ -78,6 +86,17 @@ export function mountPrintabilityPanel(shell: HTMLElement, getDocument: () => Ca
           list.append(term, detail);
         }
         results.append(title, list);
+        if (applyOrientation && body.bestDown) {
+          const orient = document.createElement('button'); orient.type = 'button'; orient.textContent = t('Use best orientation');
+          orient.style.minHeight = '44px';
+          const down = body.bestDown;
+          orient.onclick = async () => {
+            orient.disabled = true;
+            try { await applyOrientation(body.bodyId, down); await execute(); }
+            catch (error) { results.textContent = error instanceof Error ? error.message : String(error); }
+          };
+          results.append(orient);
+        }
       }
     } catch (error) { if (id === sequence) results.textContent = error instanceof Error ? error.message : String(error); }
     finally { if (id === sequence) run.disabled = false; }

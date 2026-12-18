@@ -112,3 +112,20 @@ describe('first-layer bevel (export option)',()=>{
   expect(kernel.bevelFirstLayer([body],0).bodies[0]).toBe(body);
  });
 });
+
+describe('fit-bed diagonal turn and printability best-orientation (P29b)',()=>{
+ it('turns a long bar diagonally about Z to fit the bed in one piece instead of splitting it',async()=>{
+  const s=createCadSession();
+  const bar=s.add({kind:'box',size:[260,20,10]},{name:'Bar',transform:{position:[0,0,5],rotation:[0,0,0],scale:[1,1,1]}});
+  const runner=createCommandRunner(s,{print:{evaluate:async doc=>kernel.evaluate(doc)}});
+  const rev=s.state.revision;
+  const res=await runner.runAsync('fit-bed "Bar" bed 220,220,250');
+  expect(res.edited).toBe(true);
+  expect(s.state.revision).toBe(rev+1);
+  expect(res.output).toMatch(/fits the 220 × 220 × 250 mm bed when turned [\d.]+° about Z; nothing to split\./);
+  expect(s.state.document.roots).toEqual([bar]);
+  const [after]=kernel.evaluate(s.state.document).bodies;
+  expect(after.bounds.max[0]-after.bounds.min[0]).toBeLessThanOrEqual(216+1e-3);
+  expect(after.bounds.max[1]-after.bounds.min[1]).toBeLessThanOrEqual(216+1e-3);
+ });
+});

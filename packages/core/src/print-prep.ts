@@ -180,6 +180,49 @@ export interface FitBedJoint {
 export interface FitBedPlan {
  readonly size:Vec3;readonly counts:readonly [number,number,number];readonly cuts:readonly (readonly number[])[];
  readonly cells:readonly Cell[];readonly joints:readonly FitBedJoint[];
+ /** Set when turning the body about Z makes it fit the bed without cutting (P29b). */
+ readonly turnedZDeg?:number;
+}
+/** 2D convex hull (Andrew's monotone chain) of mesh XY vertices, for fast bed-rotation checks. */
+function xyHull(positions:ArrayLike<number>):[number,number][]{
+ const pts:[number,number][]=[];
+ for(let i=0;i<positions.length;i+=3)pts.push([positions[i],positions[i+1]]);
+ if(pts.length<=3)return pts;
+ pts.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+ const cross2=(o:[number,number],a:[number,number],b:[number,number])=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
+ const lower:[number,number][]=[],upper:[number,number][]=[];
+ for(const p of pts){while(lower.length>=2&&cross2(lower[lower.length-2],lower[lower.length-1],p)<=0)lower.pop();lower.push(p);}
+ for(let i=pts.length-1;i>=0;i--){const p=pts[i];while(upper.length>=2&&cross2(upper[upper.length-2],upper[upper.length-1],p)<=0)upper.pop();upper.push(p);}
+ lower.pop();upper.pop();
+ return lower.concat(upper);
+}
+/** Returns a Z rotation angle (degrees, 0..180) that fits `world` inside `bed` without cutting, or undefined. */
+export function findBedRotationZ(world:PrintMesh,bed:Vec3):number|undefined{
+ const {min,max}=boundsOf(world.positions);
+ const limX=bed[0]-2*BED_MARGIN_MM,limY=bed[1]-2*BED_MARGIN_MM,limZ=bed[2]-2*BED_MARGIN_MM;
+ if(max[2]-min[2]>limZ+1e-6)return undefined;
+ const hull=xyHull(world.positions);
+ if(!hull.length)return undefined;
+ const marginAt=(deg:number)=>{
+  const r=deg*Math.PI/180,c=Math.cos(r),s=Math.sin(r);
+  let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity;
+  for(const [x,y] of hull){const rx=x*c-y*s,ry=x*s+y*c;if(rx<x0)x0=rx;if(rx>x1)x1=rx;if(ry<y0)y0=ry;if(ry>y1)y1=ry;}
+  return Math.min(limX-(x1-x0),limY-(y1-y0));
+ };
+ let bestDeg:number|undefined,bestMargin=-1e-6;
+ for(let d=1;d<180;d++){const m=marginAt(d);if(m>bestMargin){bestMargin=m;bestDeg=d;}}
+ if(bestDeg===undefined)return undefined;
+ // Refine to 0.1° around the best integer degree.
+ const base=bestDeg;
+ for(let k=-9;k<=9;k++){const d=base+k*0.1;if(d<=0||d>=180)continue;const m=marginAt(d);if(m>bestMargin){bestMargin=m;bestDeg=d;}}
+ return Math.round(bestDeg*10)/10;
+}
+/** Transform that turns `node` by `deg` degrees about Z around its bounding-box centre. */
+export function turnToFitBedTransform(node:SolidNode,world:PrintMesh,deg:number):Transform{
+ const r=deg*Math.PI/180,c=Math.cos(r),s=Math.sin(r),q:Mat=[c,-s,0,s,c,0,0,0,1];
+ const {min,max}=boundsOf(world.positions),pivot:Vec3=[(min[0]+max[0])/2,(min[1]+max[1])/2,(min[2]+max[2])/2];
+ const pos=apply(q,sub(node.transform.position,pivot)),rotation=matrixEuler(multiply(q,eulerMatrix(node.transform.rotation)));
+ return {...node.transform,position:[pos[0]+pivot[0],pos[1]+pivot[1],pos[2]+pivot[2]].map(v=>Math.abs(v)<1e-9?0:Number(v.toFixed(9))) as Vec3,rotation};
 }
 /** Section of a closed mesh at an axis plane: its segments in the other two coordinates. */
 function section(mesh:PrintMesh,axis:0|1|2,at:number):[number,number,number,number][]{
@@ -344,12 +387,21 @@ export function formatFitBedPlan(name:string,plan:FitBedPlan,settings:FitBedSett
  if(pins)lines.push(t`${pins} pins of ${fmt(settings.pinMm)} × ${fmt(settings.pinLengthMm)} mm to print lying down; holes ${fmt(settings.pinMm+settings.clearanceMm,2)} mm (clearance ${fmt(settings.clearanceMm,2)} mm on the diameter, measured for a Brick pin hole on the owner's printer; change it with clearance), ${fmt(settings.pinLengthMm/2+.5)} mm deep.`);
  return lines.join('\n');
 }
-export async function runFitBedCommand(session:CadSession,host:PrintHost|undefined,command:FitBedCommand,options:{signal?:AbortSignal;record?:<T>(line:string,commit:()=>T)=>T}={}):Promise<{output:string;plan:FitBedPlan;pieces:string[];pins:string[]}>{
+export async function runFitBedCommand(session:CadSession,host:PrintHost|undefined,command:FitBedCommand,options:{signal?:AbortSignal;record?:<T>(line:string,commit:()=>T)=>T}={}):Promise<{output:string;plan:FitBedPlan;pieces:string[];pins:string[];turnedZDeg?:number}>{
  if(!host)throw new Error(t('fit-bed needs evaluated geometry; run it in a host that provides it.'));
  const doc=session.state.document,revision=session.state.revision,node=doc.nodes[command.body];
  const world=meshOf(await host.evaluate(doc,options.signal),command.body,node.name);
  const plan=planFitBed(world,command.settings);
  if(plan.cells.length<=1)return {output:t`${node.name} (${plan.size.map(v=>fmt(v)).join(' × ')} mm) fits the ${command.settings.bed.map(v=>fmt(v)).join(' × ')} mm bed as it lies; nothing to split.`,plan,pieces:[],pins:[]};
+ // Check if turning the body about Z fits the bed in one piece before cutting (P29b).
+ const turnedZDeg=findBedRotationZ(world,command.settings.bed);
+ if(turnedZDeg!==undefined){
+  if(session.state.revision!==revision)throw new Error(t('The model changed meanwhile. Try again.'));
+  const transform=turnToFitBedTransform(node,world,turnedZDeg);
+  const commit=()=>session.transform([{id:command.body,transform}]);
+  if(options.record)options.record(command.invocation,commit);else commit();
+  return {output:t`${node.name} (${plan.size.map(v=>fmt(v)).join(' × ')} mm) fits the ${command.settings.bed.map(v=>fmt(v)).join(' × ')} mm bed when turned ${fmt(turnedZDeg)}° about Z; nothing to split.`,plan:{...plan,counts:[1,1,1],cuts:[[],[],[]],cells:[],joints:[],turnedZDeg},pieces:[],pins:[],turnedZDeg};
+ }
  // Built first on a copy: every piece must have material.
  const trial=structuredClone(doc) as CadDocument;const made=applyFitBedPlan(trial,command.body,plan,command.settings);
  const built=await host.evaluate(trial,options.signal);

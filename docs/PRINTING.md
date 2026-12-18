@@ -29,8 +29,6 @@ Open beside the prints:
 ## Ready to print (P29)
 
 - Pins of bed splits not printed and tried on a real joint in the owner's material.
-- A best-orientation button (`cad_check_printability` already ranks the six axes).
-- Fit by turning on the bed (a part that fits diagonally is still cut).
 - Sending to a slicer needs the Mac app (no native builds without the owner).
 
 ## Filament and time estimate (P38)
