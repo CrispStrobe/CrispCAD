@@ -1621,7 +1621,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const unsubscribe = session.subscribe(state => {if(placing&&(state.document.id!==placing.projectId||state.revision!==placing.revision))cancelShapePlacement();
     if (disposed) return;
     if (state.revision !== lastRevision) {
-      lastRevision = state.revision; operationError = ''; buildTree(); buildInspector(); refreshButtons();sweepPanel.modelChanged();
+      lastRevision = state.revision; operationError = ''; buildTree(); buildInspector(); sweepPanel.modelChanged();
       run(() => options.onDocumentChange?.(state.document, state.revision)); void buildLatest();
     } else { buildTree(); buildInspector(); }
     const selection = JSON.stringify(state.selection);

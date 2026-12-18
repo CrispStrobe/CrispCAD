@@ -290,8 +290,9 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
   const connectorHandles=mountConnectorHandles(scene,()=>camera,canvas,session,()=>!simulating&&!spaceHeld&&!cameraDrag&&!pointPick&&!surfacePlacement.active,enabled=>{orbit.enabled=enabled;},()=>gridStep,()=>draw(),onError);
   const cameraChanged=()=>{surfacePlacement.refresh();scheduleDraw();};
   function flushDraw(){if(pendingDraw!==undefined){cancelAnimationFrame(pendingDraw);pendingDraw=undefined;const event=pendingMove;pendingMove=undefined;if(event)processDirectMove(event);draw();}}
+  const cloneTransform=(tr:Transform):Transform=>({position:[...tr.position] as Vec3,rotation:[...tr.rotation] as Vec3,scale:[...tr.scale] as Vec3});
   function publishPreview(){
-    if(!previewListener)return;let poses=selected.filter(id=>session.state.document.roots.includes(id)).map(id=>({id,transform:structuredClone(session.state.document.nodes[id].transform)})),valid=true,warning:string|undefined;
+    if(!previewListener)return;let poses=selected.filter(id=>session.state.document.roots.includes(id)).map(id=>({id,transform:cloneTransform(session.state.document.nodes[id].transform)})),valid=true,warning:string|undefined;
     if(drag){try{const d=delta();poses=[...drag.transforms].map(([id,original])=>({id,transform:constrainCubeTransform(session.state.document.nodes[id],applyGizmoDelta(original,d,transformMode(),scaleFactors()))}));}catch(error){valid=false;warning=error instanceof Error?error.message:String(error);}}
     else if(directDrag?.updates)poses=directDrag.updates;
     else if(directDrag)poses=[...directDrag.transforms].map(([id,t])=>({id,transform:{...t,position:t.position.map((v,i)=>v+directDrag!.offset[i]) as Vec3}}));
@@ -340,7 +341,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     const roots = selected.filter(id => session.state.document.roots.includes(id) && meshes.has(id));
     resizeFrame=roots.some(id=>session.state.document.nodes[id].reference)?undefined:measureResizeFrame(roots);
     if (!roots.length || activeMode==='select'||activeMode==='scale'&&resizeStyle==='dimensions') { gizmo.detach(); draw(); return; }
-    const box = new THREE.Box3(); for (const id of roots) box.union(new THREE.Box3().setFromObject(meshes.get(id)!));
+    const box = new THREE.Box3(); for (const id of roots) box.union(meshBounds.read(meshes.get(id)!));
     pivot.position.copy(box.getCenter(new THREE.Vector3())); pivot.quaternion.copy(activeMode==='scale'?scalePivotRotation(roots.map(id=>session.state.document.nodes[id].transform)):new THREE.Quaternion()); pivot.scale.set(1, 1, 1); pivot.updateMatrixWorld(); gizmo.attach(pivot); draw();
   };
   const onDrag = (event: { value: unknown }) => { orbit.enabled = !event.value; };
@@ -654,7 +655,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     camera.position.copy(orbit.target).addScaledVector(new THREE.Vector3(...directions[direction]).normalize(), distance); orbit.update(); draw();
   }
   function frame(direction?: ViewDirection,onlySelection=false,given?:THREE.Box3,minRadius=15) {
-    const box = new THREE.Box3(); if(given)box.copy(given);else for (const [id,mesh] of meshes)if(!onlySelection||!selected.length||selected.includes(id))box.union(new THREE.Box3().setFromObject(mesh));
+    const box = new THREE.Box3(); if(given)box.copy(given);else for (const [id,mesh] of meshes)if(!onlySelection||!selected.length||selected.includes(id))box.union(meshBounds.read(mesh));
     if (box.isEmpty()) box.set(new THREE.Vector3(-20, -20, 0), new THREE.Vector3(20, 20, 30));
     const center = box.getCenter(new THREE.Vector3()); const radius = Math.max(minRadius, box.getSize(new THREE.Vector3()).length() / 2);
     const aspect = Math.max(0.1, container.clientWidth / Math.max(1, container.clientHeight));

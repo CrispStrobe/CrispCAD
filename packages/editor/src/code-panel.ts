@@ -157,10 +157,11 @@ export function mountCodePanel(parent:HTMLElement,session:CadSession,evaluate:(d
    try{
     const compiled=compileCode(submitted);
     const draft=trial(submitted);
-    // When adding a new coded body, evaluate only the new body in isolation (the geometry kernel
-    // caches its mesh by shape key, so the full-scene rebuild after session.addCode is instant).
+    // When adding a new coded body or editing a standalone root coded body, evaluate only that
+    // body in isolation (the geometry kernel caches its mesh by shape key, so the full-scene
+    // rebuild after session.addCode/updateCode is a cache hit).
     let evalDoc=draft.document;
-    if(!id){
+    if(!id||draft.document.roots.includes(draft.target)){
      evalDoc=structuredClone(draft.document);evalDoc.roots=[draft.target];delete evalDoc.joints;pruneDocument(evalDoc);
     }
     const result=await evaluate(evalDoc);
