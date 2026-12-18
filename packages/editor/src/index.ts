@@ -574,7 +574,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const fitBedPanel=mountFitBedPanel({session,main,canvas:viewport.canvas,host:printHost,preview:shape=>viewport.showPreview(shape),done:()=>{meshBar.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   const estimatePanel=mountEstimatePanel({session,main,canvas:viewport.canvas,host:printHost,done:()=>{if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   const layFlat=(id?:string)=>startLayFlat({session,host:printHost,pickPoint:done=>viewport.pickPoint(done),say:text=>{message.textContent=text;},done:text=>{void whenIdle().then(()=>{message.textContent=text;},()=>{});}},id);
-  const meshBar=mountMeshBar(viewHost,{session,view:viewport,available:()=>!simulation.active&&!toolSession.active&&!sheetPlate.active&&!partSelection.active&&!repairPanel.active&&!fitBedPanel.active&&!estimatePanel.active&&mode==='select',
+  const meshBar=mountMeshBar(inspector,{session,view:viewport,available:()=>!simulation.active&&!toolSession.active&&!sheetPlate.active&&!partSelection.active&&!repairPanel.active&&!fitBedPanel.active&&!estimatePanel.active&&mode==='select',
     repair:id=>run(()=>repairPanel.open(id)),layFlat:id=>run(()=>layFlat(id))});
   function openFitBed(){
     const roots=session.state.selection.filter(id=>session.state.document.roots.includes(id));
@@ -1386,7 +1386,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     const wrap = el('label', 'field');wrap.append(el('span','field-name',t(label))); const input = el('input'); input.type = type; input.value = String(value); input.setAttribute('aria-label', t(label)); input.step = step;
     input.addEventListener('change', () => run(() => change(input.value)));input.addEventListener('keydown',event=>{if(fineNumberKeys(input,event))return;if(event.key==='Enter'){event.preventDefault();event.stopPropagation();const apply=input.closest('.shape-parameters')?.querySelector<HTMLButtonElement>(`[aria-label="${t('Apply shape parameters')}"]`);input.blur();apply?.click();viewport.canvas.focus({preventScroll:true});}}); wrap.append(input); parent.append(wrap); return input;
   }
-  function buildInspector(){buildInspectorFields();inspector.append(requirementsPanel.element);}
+  function buildInspector(){buildInspectorFields();inspector.append(meshBar.element,requirementsPanel.element);}
   function buildInspectorFields() {
     inspector.replaceChildren(); const header = el('div', 'panel-header'); header.append(el('h2', '', t('Properties'))); header.append(iconButton('Close', t('Close properties'), () => { inspector.classList.remove('open'); inspector.classList.add('closed'); propertiesToggle.setAttribute('aria-pressed', 'false'); })); inspector.append(header);
     if(canAddRobotElectronics(session.state.document)){

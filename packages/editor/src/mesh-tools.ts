@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Meshes from files in the editor (P27): a bar over a selected mesh body says what it is (a closed solid, or a
-// reference that is not printed because it is open) and offers Repair mesh and Put a face down. Repair mesh shows
-// what the repair would change, in a side panel beside the model with the repaired mesh as a preview and the old
-// open edges in red; Apply runs the `repair` command (the same as the terminal, MCP and the CLI), one Undo step.
+// Meshes from files in the editor (P27): an inline section in the Properties panel for a selected mesh body
+// says what it is (a closed solid, or a reference that is not printed because it is open) and offers Repair
+// mesh and Put a face down without floating over the 3D viewport. Repair mesh shows what the repair would
+// change, in a side panel beside the model with the repaired mesh as a preview and the old open edges in red;
+// Apply runs the `repair` command (the same as the terminal, MCP and the CLI), one Undo step.
 import {describeRepairChange,describeRepairRefusal,localToWorldPoint,runRepairCommand,t} from '@brickwright/cad-core';
 import type {CadSession,MeshRepairHost,MeshRepairResult,SolidNode,Vec3} from '@brickwright/cad-core';
 import {toolIcon} from './icons.js';
-import {placeBar} from './bar-placement.js';
-import type {BarPlace} from './bar-placement.js';
 import type {PartView} from './part-selection.js';
 import type {ToolPreview} from './tool-preview.js';
 
@@ -39,10 +38,10 @@ export interface MeshBarOptions {
  layFlat?(id:string):void;
 }
 export function mountMeshBar(parent:HTMLElement,options:MeshBarOptions){
- const {session,view}=options;
- const bar=document.createElement('div');bar.className='selection-bar mesh-bar';bar.hidden=true;bar.setAttribute('role','toolbar');bar.setAttribute('aria-label',t('Mesh'));
+ const {session}=options;
+ const bar=document.createElement('div');bar.className='mesh-bar';bar.hidden=true;bar.setAttribute('role','toolbar');bar.setAttribute('aria-label',t('Mesh'));
  const text=document.createElement('p');text.setAttribute('aria-live','polite');
- const tools=document.createElement('div');tools.className='selection-bar-tools';bar.append(text,tools);parent.append(bar);
+ const tools=document.createElement('div');tools.className='mesh-bar-tools';bar.append(text,tools);parent.append(bar);
  const button=(label:string,hint:string,icon:string,run:(id:string)=>void)=>{
   const b=document.createElement('button'),i=toolIcon(icon),span=document.createElement('span');b.type='button';b.title=hint;span.textContent=label;if(i)b.append(i);b.append(span);
   b.onclick=()=>{const node=selectedMesh(session);if(!node)return;bar.hidden=true;run(node.id);};tools.append(b);return b;
@@ -54,27 +53,18 @@ export function mountMeshBar(parent:HTMLElement,options:MeshBarOptions){
   const all=[...bar.querySelectorAll<HTMLButtonElement>('button')],at=all.indexOf(event.target as HTMLButtonElement);
   if(at>=0){event.preventDefault();event.stopPropagation();all[(at+(event.key==='ArrowRight'?1:all.length-1))%all.length].focus();}
  });
- let side:BarPlace['side']|undefined,settling:ReturnType<typeof setTimeout>|undefined,shown:MeshNode|undefined,openCount=new WeakMap<MeshNode,number>();
- function place(){
-  if(bar.hidden||!shown){side=undefined;return;}
-  const box=parent.getBoundingClientRect(),obstacles=[...parent.querySelectorAll<HTMLElement>(':scope>.view-actions,:scope>.view-cube,:scope>.plane-bar')].map(element=>element.getBoundingClientRect()).filter(b=>b.width&&b.height).map(b=>({left:b.left-box.left,top:b.top-box.top,right:b.right-box.left,bottom:b.bottom-box.top}));
-  bar.dataset.rows='1';if(bar.offsetWidth>box.width-16)bar.dataset.rows='2';
-  const at=placeBar({width:box.width,height:box.height},{width:bar.offsetWidth,height:bar.offsetHeight},view.screenBox(shown.id),obstacles,side);
-  side=at.side;bar.dataset.side=side;
-  bar.style.left=at.side==='docked'?'':`${Math.round(at.left)}px`;bar.style.top=at.side==='docked'?'':`${Math.round(at.top)}px`;
- }
+ let shown:MeshNode|undefined,openCount=new WeakMap<MeshNode,number>();
  function update(){
   shown=options.available()&&!parent.closest('.main,[data-tool]')?.matches('[data-tool]')?selectedMesh(session):undefined;
-  bar.hidden=!shown;if(!shown){place();return;}
+  bar.hidden=!shown;if(!shown)return;
   const triangles=shown.indices.length/3;
   if(shown.reference){let open=openCount.get(shown);if(open===undefined){open=countOpen(shown);openCount.set(shown,open);}
    text.textContent=open?t`Mesh from a file, ${open} open edges: not a closed solid, so it is shown and not printed.`:t`Mesh from a file, ${triangles} triangles: shown as a reference, not printed.`;}
   else text.textContent=t`Mesh from a file, ${triangles} triangles.`;
-  place();
  }
- const unsubscribe=session.subscribe(()=>update()),stopFollowing=view.onDraw(()=>{if(bar.hidden)return;clearTimeout(settling);settling=setTimeout(place,140);});
+ const unsubscribe=session.subscribe(()=>update());
  update();
- return {update,dispose(){unsubscribe();stopFollowing();clearTimeout(settling);bar.remove();}};
+ return {element:bar,update,dispose(){unsubscribe();bar.remove();}};
 }
 
 export interface RepairPanelOptions {
