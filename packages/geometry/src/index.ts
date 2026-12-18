@@ -35,6 +35,8 @@ export {materialMeasures,MAX_OVERLAP_BODIES} from './analysis/materials.js';
 export {checkMechanism} from './analysis/mechanism.js';
 export {meshFileFragment,importMeshFile,importOBJ,importPLY,import3MF,exportOBJ,exportOBJArchive,parseMTL,MESH_IMPORT_FORMATS} from './mesh-formats.js';
 export type {ImportedMeshBody,MeshImportFormat} from './mesh-formats.js';
+export {exportURDF,exportURDFArchive} from './urdf.js';
+export type {UrdfExportOptions,UrdfLinkSummary,UrdfJointSummary,UrdfExportReport,UrdfExportResult} from './urdf.js';
 export {probeSections,sectionFrame} from './analysis/section-probe.js';
 export {measureDesign} from './analysis/design-measure.js';
 export * from './lyl/index.js';

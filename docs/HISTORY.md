@@ -9,6 +9,11 @@ decisions are in [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md); document ve
 
 Newest first.
 
+## 2026-12-18
+
+- **P32 completed — URDF 1.0 mechanism export for robot simulators** (`packages/core/src/attributed-export.ts`, `packages/core/src/locales/de-machine-control.ts`, `packages/geometry/src/urdf.ts`, `packages/geometry/src/index.ts`, `packages/editor/src/export-policy.ts`, `packages/editor/src/index.ts`, `apps/mcp/host.mjs`, `apps/cli/crispcad.mjs`, `docs/MCP.md`, `tests/urdf-export.test.ts`):
+  Added clean-room URDF 1.0 export (`exportURDF`, `exportURDFArchive`) writing `<robot>.urdf` and per-link binary STL meshes in metres (`meshes/<link>.stl`) into one ZIP archive. Each solid root body becomes a `<link>` with exact mass (kg), centre of mass (m) and 3×3 inertia tensor (kg·m²) computed from its evaluated mesh and physics density, plus visual/collision meshes and sRGB `<material>` colour, expressed in a world-aligned link frame anchored at its parent joint so `q = 0` matches CrispCAD's world pose. Maps `fixed` → `fixed`, `hinge` → `revolute` (with limits) / `continuous`, `slider` → `prismatic` (mm → m), `pivot` → 3 orthogonal revolute/continuous joints with `±coneAngle`, and `gearMesh` → `<mimic>`; attaches disconnected components via `<link name="world"/>` and reports closed kinematic loops in `omittedLoopJoints` and XML comments. Wired into the editor's Export dialog (with German i18n and attribution comments), MCP `cad_export_urdf`, and CLI `urdf <project.bcad> <out.urdf.zip>`. Verified with `tests/urdf-export.test.ts` (3/3, analytical mass/inertia, link-local STL bounds, loop reporting, MCP and CLI) and `node scripts/check-i18n.mjs`.
+
 ## 2026-12-17
 
 - **P12d completed & `@crispcad/exact-kernel` 0.1.19 adopted — exact mitred offset across creased sheets** (`packages/exact/package.json`, `package-lock.json`, `tests/freeform-prototype.test.ts`, `docs/FREEFORM.md`, `docs/PLAN.md`):

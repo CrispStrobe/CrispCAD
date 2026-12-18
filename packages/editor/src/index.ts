@@ -1155,7 +1155,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   }
   async function exportStep(){if(exportButton.disabled)throw new Error(t('Build a solid before exporting'));showExport();exportFormat.value='step';exportFormat.dispatchEvent(new Event('change'));}
   const exportDialog=el('dialog','export-dialog');exportDialog.setAttribute('aria-label',t('Export model'));exportDialog.append(el('h2','',t('Export model')));
-  const exportFormat=el('select');exportFormat.setAttribute('aria-label',t('Export format'));for(const [value,label] of [['stl','STL · triangle mesh'],['3mf','3MF · packaged mesh with colours'],['obj','OBJ · mesh with colours (OBJ and MTL in a ZIP)'],['ldraw','LDraw part · .dat with edge lines'],['step','STEP · exact B-rep (loads the exact kernel)']]){const option=el('option','',t(label));option.value=value;exportFormat.append(option);}exportDialog.append(exportFormat);
+  const exportFormat=el('select');exportFormat.setAttribute('aria-label',t('Export format'));for(const [value,label] of [['stl','STL · triangle mesh'],['3mf','3MF · packaged mesh with colours'],['obj','OBJ · mesh with colours (OBJ and MTL in a ZIP)'],['urdf','URDF · robot mechanism (URDF and STL meshes in a ZIP)'],['ldraw','LDraw part · .dat with edge lines'],['step','STEP · exact B-rep (loads the exact kernel)']]){const option=el('option','',t(label));option.value=value;exportFormat.append(option);}exportDialog.append(exportFormat);
   const attributionHelp=el('p','',t('Recorded sources export as one ZIP containing STL and attribution JSON. Distribute both files together and retain any separately required licence texts and notices.'));
   const notesLabel=el('label','',t('Changes since insertion'));
   const exportNotes=el('textarea');exportNotes.maxLength=4096;exportNotes.rows=3;exportNotes.setAttribute('aria-label',t('Changes since insertion'));notesLabel.append(exportNotes);
@@ -1164,7 +1164,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   let exporting=false,exportCanceled=false,exportDialogRevision=-1;
   function showExport(){exportNotes.value='';exportCanceled=false;exportDialogRevision=session.state.revision;refreshExportAttribution();exportDialog.showModal();}
   function refreshExportAttribution(){
-    const policy=exportPolicy(session.state.document,exportFormat.value as 'stl'|'3mf'|'obj'|'ldraw'|'step');
+    const policy=exportPolicy(session.state.document,exportFormat.value as 'stl'|'3mf'|'obj'|'urdf'|'ldraw'|'step');
     attributionHelp.textContent=(policy.carrier==='embedded'?t('Recorded sources export inside the 3MF package, with credits and licences. Retain any separately required licence texts and notices.'):policy.carrier==='comments'?t('Recorded sources are credited in comment lines of the file.'):t('Recorded sources export as one ZIP containing STL and attribution JSON. Distribute both files together and retain any separately required licence texts and notices.'));
     if(policy.attributed)attributionHelp.textContent=[attributionHelp.textContent,...policy.terms.obligations,...policy.terms.conflicts].join(' ');
     attributionHelp.hidden=!policy.attributed;notesLabel.hidden=notesHelp.hidden=!policy.notesRequired;exportNotes.required=policy.notesRequired;
@@ -1182,7 +1182,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const exportRun=button('Export',async()=>{
     if(exporting)return;
     exporting=true;refreshButtons();
-    try{const done=await licencePanel.withConfirmation(async confirmed=>{await deliver(exportFormat.value as 'stl'|'3mf'|'obj'|'ldraw'|'step',exportNotes.value,()=>{
+    try{const done=await licencePanel.withConfirmation(async confirmed=>{await deliver(exportFormat.value as 'stl'|'3mf'|'obj'|'urdf'|'ldraw'|'step',exportNotes.value,()=>{
       if(exportCanceled||!exportDialog.open)throw new Error(t('Export canceled'));
       if(session.state.revision!==exportDialogRevision)throw new Error(t('The model changed while exporting. Export again from the current model.'));
     },confirmed);return true;});if(done)exportDialog.close();}finally{exporting=false;refreshButtons();}
@@ -1843,7 +1843,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     }
     if(!['kcad-workspace','licences','connect-agent','first-steps','open','import','import-step','import-iges','import-freecad','import-lyl','import-ldraw','ldraw-part','import-kcad','save','export','parameters','printer','shapes','code','code-workspace','terminal','model-source','sketch','sketch-path','revolve','mirror','pattern','edit-mirror','edit-pattern','exact-feature','round-edges','bevel-edges','tilt-faces','hollow-body','joint','sheet-plate','flange','hem-sheet','bend-sheet','cut-out-sheet','flat-pattern','model-library','robot-projects','command-palette','hole','standard-part','fasten','exact-edges','measure-exact','export-step','drawing','drawing-exact','drawing-export','split-body','edit-split','materials','surface-blends','step-evidence','repair-mesh','fit-bed','print-estimate','assembly','configurations','mechanism-check','interference','measure-mesh','section-probe','parameter-sweep','revision-diff','mates','add-datum','add-tolerance','building-instructions'].includes(command))viewport.canvas.focus({preventScroll:true});
   }
-  async function deliver(format: 'bcad' | 'stl' | '3mf' | 'obj' | 'ldraw' | 'step', modificationNotes?: string, checkCanceled: () => void = () => {}, confirmed: {nonCommercial?: boolean} = {}): Promise<void> {
+  async function deliver(format: 'bcad' | 'stl' | '3mf' | 'obj' | 'urdf' | 'ldraw' | 'step', modificationNotes?: string, checkCanceled: () => void = () => {}, confirmed: {nonCommercial?: boolean} = {}): Promise<void> {
     if(format==='bcad'&&options.saveProject){await options.saveProject();return;}
     if (!options.onExport) throw new Error(t('This host has not provided file export'));
     if(format==='bcad'){
