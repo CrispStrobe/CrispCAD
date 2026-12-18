@@ -303,4 +303,6 @@ export interface FlatPatternRequest {
  readonly kFactor?:number|'din6935';
  /** Check the bend order (`order` in the report): bending from the flat costs time, so only when asked. */
  readonly order?:boolean;
+ /** Laser-cut kerf width (mm, 0–5): offsets the DXF contour outward by kerf/2 (outer edges grow, holes shrink). */
+ readonly kerfMm?:number;
 }

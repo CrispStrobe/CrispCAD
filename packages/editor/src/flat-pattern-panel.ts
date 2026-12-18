@@ -29,7 +29,10 @@ export function mountFlatPatternPanel(parent:HTMLElement,options:FlatPatternPane
  const drawing=document.createElementNS(ns,'svg');drawing.setAttribute('class','flat-pattern-drawing');drawing.setAttribute('role','img');
  const state=el('p','hint'),problem=el('p','flat-pattern-problem');state.setAttribute('role','status');problem.setAttribute('role','alert');
  const table=el('table'),body=el('tbody'),cutting=el('div','flat-pattern-cutting'),cut=el('button','primary',t('For cutting (DXF)')),lines=el('button','',t('DXF with bend lines'));cut.type=lines.type='button';
- cut.title=t('The contour only');lines.title=t('Bend lines on the layers BEND_UP and BEND_DOWN. Do not cut along those.');cutting.append(cut,lines);
+ const kerfWrap=el('label','flat-pattern-kerf'),kerfLabel=el('span','',t('Kerf (mm)')),kerfInput=el('input');kerfInput.type='text';kerfInput.inputMode='decimal';kerfInput.placeholder='0';kerfInput.setAttribute('aria-label',t('Laser kerf width (mm)'));kerfWrap.title=t('Width of the laser cut: expands outer contours and shrinks holes by half the kerf in the DXF');kerfWrap.append(kerfLabel,kerfInput);
+ let kerfMm=0;
+ kerfInput.onchange=()=>{const text=kerfInput.value.trim().replace(',','.');const v=text?Number(text):0;if(!Number.isFinite(v)||v<0||v>5){kerfInput.setAttribute('aria-invalid','true');return;}kerfInput.removeAttribute('aria-invalid');kerfMm=v;};
+ cut.title=t('The contour only');lines.title=t('Bend lines on the layers BEND_UP and BEND_DOWN. Do not cut along those.');cutting.append(kerfWrap,cut,lines);
  const header=el('tr'),stepHead=el('th','',t('Step'));stepHead.title=t('Checked: each bend from the flat without the part running into itself');for(const name of [t('Bend'),t('Angle'),t('Radius'),t('K'),t('Allowance')])header.append(el('th','',name));header.append(stepHead);
  const orderNote=el('p','flat-pattern-order');const thead=el('thead');thead.append(header);table.append(thead,body);
  // For cutting stays in view at the bottom of the panel, also when the table is long.
@@ -93,7 +96,7 @@ export function mountFlatPatternPanel(parent:HTMLElement,options:FlatPatternPane
  async function save(bendLines:boolean){
   if(!root)return;
   try{await options.withConfirmation(async({nonCommercial})=>{
-   const done=await runSheetCommand(session,options.exact(),parseSheetCommand(session,`flat ${JSON.stringify(root)} --dxf${bendLines?' --bend-lines':''}${nonCommercial?' --non-commercial':''}${kFactor!==undefined?` --k ${kFactor}`:''}`));
+   const done=await runSheetCommand(session,options.exact(),parseSheetCommand(session,`flat ${JSON.stringify(root)} --dxf${bendLines?' --bend-lines':''}${kerfMm>0?` --kerf ${kerfMm}`:''}${nonCommercial?' --non-commercial':''}${kFactor!==undefined?` --k ${kFactor}`:''}`));
    if(done.file){await options.saveFile(done.file);options.say(t`Saved ${done.file.name}.`);}
   });}catch(error){problem.textContent=error instanceof Error?error.message:String(error);problem.hidden=false;}
  }

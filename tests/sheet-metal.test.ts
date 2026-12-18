@@ -433,5 +433,29 @@ it('keeps the keys of exact features from before sheet metal',()=>{
  expect(exactFeatureKey(session.state.document,id)).toMatch(/^\d+:\d+:\d+$/);
  expect(()=>session.addExactFeatures([{source:id,settings:{operation:'fillet',size:2,edges:'all',radius:1}}])).toThrow('Only a sheet-metal feature');
 });
+it('offsets the flat-pattern DXF contour outward by kerf/2 for laser cutting (P33)',async()=>{
+ const {session,run}=make();
+ await run('sheetmetal plate 60x40x2');
+ await run('sheetmetal cut --circle 10 --at 0,0');
+ const plain=await flat(session,{dxf:true});
+ const kerfed=await flat(session,{dxf:true,kerfMm:0.2});
+ const dxfBounds=(text:string)=>{
+  const body=text.slice(text.indexOf('ENTITIES')),lines=body.split(/\r?\n/),xs:number[]=[],ys:number[]=[];let radius:number|undefined;
+  for(let i=0;i<lines.length-1;i++){
+   const code=lines[i].trim(),val=lines[i+1].trim();
+   if(code==='10'||code==='11')xs.push(Number(val));
+   if(code==='20'||code==='21')ys.push(Number(val));
+   if(code==='40'&&Number(val)>1)radius=Number(val);
+  }
+  return {w:Math.max(...xs)-Math.min(...xs),h:Math.max(...ys)-Math.min(...ys),radius};
+ };
+ const b0=dxfBounds(plain.dxf!),b1=dxfBounds(kerfed.dxf!);
+ expect(b1.w-b0.w).toBeCloseTo(0.2,3);
+ expect(b1.h-b0.h).toBeCloseTo(0.2,3);
+ if(b0.radius!==undefined&&b1.radius!==undefined)expect(b0.radius-b1.radius).toBeCloseTo(0.1,3);
+ // Also verify CLI command parsing for --kerf.
+ await run('sheetmetal flat --dxf --kerf 0.2');
+},60000);
+
 afterAll(()=>{});
 void lowerDocumentBody;

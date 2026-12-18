@@ -31,7 +31,7 @@ const usage={
  hem:()=>t('Usage: sheetmetal hem single|double <length> --gap <mm>, or sheetmetal hem rolled|teardrop <inside radius> [--angle <degrees>] [--gap <mm>] (teardrop: the gap between its end and the sheet); then ["body"|id] [--k <0…1>|din6935] edges <number|reference> …. A hem keeps the outside size: the sheet is cut back by as far as its fold reaches out.'),
  cut:()=>t('Usage: sheetmetal cut ["body"|id] --circle <diameter>|--rect <width>x<height>|--sketch "name"|id [--at X,Y] [--turn <degrees>] [--on <face>].'),
  edit:()=>t('Usage: sheetmetal edit <feature name|id> [--thickness <mm>] [--length <mm>] [--angle <degrees>] [--position inward|edge] [--radius <mm>] [--k <0…1>|din6935] [--line X1,Y1,X2,Y2] [--moves left|right] [--at X,Y] [--size <mm>] [--height <mm>] [--turn <degrees>] [--kind single|double|rolled|teardrop] [--gap <mm>].'),
- flat:()=>t('Usage: sheetmetal flat ["body"|id] [--dxf [--bend-lines] [--non-commercial]] [--k <0…1>|din6935].'),
+ flat:()=>t('Usage: sheetmetal flat ["body"|id] [--dxf [--bend-lines] [--kerf <mm>] [--non-commercial]] [--k <0…1>|din6935].'),
  all:()=>t('Usage: sheetmetal plate|flange|hem|bend|cut|edit|list|flat …. Type help sheetmetal.'),
 };
 export type SheetCommand=
@@ -185,12 +185,14 @@ export function parseSheetCommand(session:CadSession,tail:string):SheetCommand{
   }
   case 'list':{const {words}=readOptions(rest,[],[],usage.all),target=body(words,usage.all);return {kind:'list',body:target,invocation:`sheetmetal list ${quote(target)}`};}
   case 'flat':{
-   const {words,values,flags}=readOptions(rest,['--k'],['--dxf','--bend-lines','--non-commercial'],usage.flat),dxf=flags.has('--dxf'),bendLines=flags.has('--bend-lines'),nonCommercial=flags.has('--non-commercial');
-   if(!dxf&&(bendLines||nonCommercial))throw new Error(usage.flat());
+   const {words,values,flags}=readOptions(rest,['--k','--kerf'],['--dxf','--bend-lines','--non-commercial'],usage.flat),dxf=flags.has('--dxf'),bendLines=flags.has('--bend-lines'),nonCommercial=flags.has('--non-commercial');
+   if(!dxf&&(bendLines||nonCommercial||values.has('--kerf')))throw new Error(usage.flat());
    const target=body(words,usage.flat),given=values.has('--k')?kFactor(values.get('--k')!):undefined,k=given===undefined||given==='din6935'?given:featureValue(given,doc);
    if(typeof k==='number'&&!(k>=0&&k<=1))throw new Error(t('The K-factor must be between 0 (inside) and 1 (outside).'));
+   const kerf=values.has('--kerf')?Number(values.get('--kerf')!.replace(',','.')):undefined;
+   if(kerf!==undefined&&(!Number.isFinite(kerf)||kerf<0||kerf>5))throw new Error(t('The laser kerf must be between 0 and 5 mm.'));
    if(dxf)attributedExport(doc,'dxf',{rootIds:[target],nonCommercial});
-   return {kind:'flat',body:target,request:{dxf,bendLines,order:true,...(k!==undefined?{kFactor:k}:{})},nonCommercial,invocation:`sheetmetal flat ${quote(target)}${dxf?' --dxf':''}${bendLines?' --bend-lines':''}${nonCommercial?' --non-commercial':''}${k!==undefined?` --k ${written(k)}`:''}`};
+   return {kind:'flat',body:target,request:{dxf,bendLines,order:true,...(k!==undefined?{kFactor:k}:{}),...(kerf!==undefined&&kerf>0?{kerfMm:kerf}:{})},nonCommercial,invocation:`sheetmetal flat ${quote(target)}${dxf?' --dxf':''}${bendLines?' --bend-lines':''}${kerf!==undefined&&kerf>0?` --kerf ${number(kerf)}`:''}${nonCommercial?' --non-commercial':''}${k!==undefined?` --k ${written(k)}`:''}`};
   }
   default:throw new Error(usage.all());
  }

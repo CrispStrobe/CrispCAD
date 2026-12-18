@@ -683,8 +683,16 @@ export function flatPatternOf(k:ExactKernel,doc:CadDocument,id:string,solid:Exac
   const index=(b:number)=>owners.indexOf(part.bends[b]),by=(region:number)=>doc.nodes[part.regions[region].feature]?.name??part.regions[region].feature;
   order={...(found.steps?{steps:found.steps.map(index)}:{}),blocked:found.blocked.map(({bend,region})=>({bend:index(bend),by:by(region)}))};
  }
- return {id,name,thickness:flat.thickness,size:[flat.size[0],flat.size[1]],area:k.profile.area(flat.outline),outline,bends,overlaps,...told,...(order?{order}:{}),
-  ...(request.dxf&&!overlaps.length?{dxf:k.sheetMetal.flatPatternDxf(flat,{bendLines:!!request.bendLines})}:{})};
+ let dxf:string|undefined;
+ if(request.dxf&&!overlaps.length){
+  const kerf=request.kerfMm&&request.kerfMm>0?request.kerfMm:0;
+  if(kerf>0){
+   const cutOutline=k.profile.offset(flat.outline,kerf/2,false);
+   try{dxf=k.sheetMetal.flatPatternDxf({...flat,outline:cutOutline},{bendLines:!!request.bendLines});}
+   finally{cutOutline.dispose();}
+  }else dxf=k.sheetMetal.flatPatternDxf(flat,{bendLines:!!request.bendLines});
+ }
+ return {id,name,thickness:flat.thickness,size:[flat.size[0],flat.size[1]],area:k.profile.area(flat.outline),outline,bends,overlaps,...told,...(order?{order}:{}),...(dxf!==undefined?{dxf}:{})};
 }
 /** The features of a body below and including `id`, first to last, along its sheet. */
 export function sheetChain(doc:CadDocument,id:string):string[]{
