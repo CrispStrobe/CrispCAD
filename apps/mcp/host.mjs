@@ -135,6 +135,24 @@ export function selectToolDefinitions(toolGroups){
  }
  return toolDefinitions.filter(d=>allowed.has(d.name));
 }
+/**
+ * Returns a concise, localized recovery hint for any MCP tool error (PLAN.md P33 with P24:
+ * errors always carry a fix). Callers may attach a custom `error.fix` to override this.
+ */
+export function suggestMcpFix(toolName,error){
+ if(error&&typeof error==='object'&&typeof error.fix==='string'&&error.fix.trim())return error.fix.trim();
+ const message=error instanceof Error?error.message:String(error??'');
+ if(error&&typeof error==='object'&&Number.isInteger(error.line))return t`Fix the CAD Script syntax or expression at line ${error.line}, column ${error.column??1} (call cad_code_help for language syntax) and retry.`;
+ if(/expectedRevision|expected revision|revision mismatch|stale revision|Revision .* expected|erwartete Version/i.test(message))return t('Call cad_get_model to read the current revision, then retry with the latest expectedRevision.');
+ if(/acceptLoss|would lose|würde verlieren/i.test(message))return t('Keep the existing bodies, or repeat the call with acceptLoss naming the bodies and reason.');
+ if(/timed out|did not finish within|exceeded \d+ seconds|Request cancelled|AbortError|nicht innerhalb von|abgebrochen/i.test(message))return t('Simplify the operation or raise the time limit (--command-seconds), then retry.');
+ if(error&&typeof error==='object'&&error.diagnostic||/stale|exact feature|veraltet/i.test(message))return t('Inspect the named feature with cad_get_model, adjust its parameters or edges, or call cad_restore_revision to revert.');
+ if(/exact kernel|@crispcad\/exact-kernel|Exakt-Kernel/i.test(message))return t('Ensure @crispcad/exact-kernel is installed and the target body is a valid exact solid (check with cad_inspect or cad_faces).');
+ if(/Unknown argument|Missing argument|Invalid |Tool arguments must be|Unbekanntes Argument|Fehlendes Argument|Ungültig/i.test(message))return t`Check the input schema for ${toolName} and retry with valid arguments.`;
+ if(/Unknown object|not found|No body|No matching|Unbekannte Objekt-ID|nicht gefunden/i.test(message))return t('Call cad_get_model (or cad_faces / cad_edges) to list valid IDs and names, then retry with an existing reference.');
+ if(/ENOENT|no such file|ZIP|malformed|unsupported|exceeds|zu groß|beschädigt/i.test(message))return t('Verify the file path, format, and size limits, then retry with a valid input.');
+ return t`Call cad_get_model to inspect the current model state, adjust the arguments for ${toolName}, and retry.`;
+}
 // Every mesh export names bodies that are not closed solids after Float32 welding (the file is
 // still written): the same criterion as cad_inspect and cad_check_printability.
 function meshScreen(bodies){const meshIssues=exportMeshIssues(bodies);return meshIssues.length?{meshIssues,warning:formatExportMeshIssues(meshIssues)}:{};}
