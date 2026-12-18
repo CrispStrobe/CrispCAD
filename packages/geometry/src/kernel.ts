@@ -34,11 +34,28 @@ export async function createGeometryKernel(options: { wasmURL?: string; wasmBina
   // cached meshes in <1 ms instead of re-compiling scripts and re-running Manifold CSG.
   const bodyCache=createBodyMeshCache();
   return { evaluate: (doc: CadDocument) => {
-      const retry={value:false},first=evaluateDocument(module,doc,false,retry,undefined,bodyCache);
+      const retry={value:false,ids:new Set<string>(),entries:new Map<string,CachedBodyMesh>()};
+      const first=evaluateDocument(module,doc,false,retry,undefined,bodyCache);
       if(!retry.value)return first;
-      // Per body, keep the stable first mesh unless the repair pass closes it completely.
-      const repaired=evaluateDocument(module,doc,true);
-      const bodies=first.bodies.map((body,i)=>weldedDefects(body)>0&&weldedDefects(repaired.bodies[i])===0?repaired.bodies[i]:withoutCollapsedTriangles(body)),solids=bodies.filter(b=>!b.reference&&!b.hole);
+      // Per body, repair only the bodies that had collapsed vertices (reusing bodyCache for the rest),
+      // keep the stable first mesh unless the repair pass closes it completely, and cache the result.
+      const repaired=evaluateDocument(module,doc,true,retry,undefined,bodyCache);
+      const bodies=first.bodies.map((body,i)=>{
+        if(!retry.ids.has(body.id))return body;
+        const useRepaired=weldedDefects(body)>0&&weldedDefects(repaired.bodies[i])===0;
+        const chosen=useRepaired?repaired.bodies[i]:withoutCollapsedTriangles(body);
+        const shapeKey=bodyShapeKey(doc,body.id);
+        const rawEntry=retry.entries.get(useRepaired?`repaired:${body.id}`:body.id);
+        if(rawEntry){
+          if(useRepaired){
+            bodyCache.set(shapeKey,rawEntry);
+          }else{
+            const cleaned=withoutCollapsedTriangles({...body,positions:rawEntry.positions,indices:rawEntry.indices});
+            bodyCache.set(shapeKey,{positions:cleaned.positions,indices:cleaned.indices,volume:rawEntry.volume,bounds:rawEntry.bounds,bytes:cleaned.positions.byteLength+cleaned.indices.byteLength});
+          }
+        }
+        return chosen;
+      }),solids=bodies.filter(b=>!b.reference&&!b.hole);
       return {...first,bodies,volume:solids.reduce((sum,b)=>sum+b.volume,0),triangles:solids.reduce((sum,b)=>sum+b.indices.length/3,0)};
     }, partitionConvex: (mesh: Pick<BodyMesh,'positions'|'indices'>, maxPieces=2048) => partitionConvex(module,mesh.positions,mesh.indices,maxPieces).map(remember),
     isConvexPiece(piece:{positions:Float64Array;indices:Uint32Array}){const snapshot=convexRegistry.get(piece);return !!snapshot&&snapshot.positions.length===piece.positions.length&&snapshot.indices.length===piece.indices.length&&snapshot.positions.every((v,i)=>v===piece.positions[i])&&snapshot.indices.every((v,i)=>v===piece.indices[i]);},
@@ -292,7 +309,7 @@ function transformCachedBody(entry:CachedBodyMesh,node:SolidNode):BodyMesh{
   return {id:node.id,name:node.name,color:node.color,reference:node.reference,...(node.role==='hole'?{hole:true}:{}),positions,indices,volume:entry.volume,bounds};
 }
 /** With `probe`, only that node is built and reported, from a document that is already validated. */
-function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCylinderOrigins=false, retry?:{value:boolean}, probe?:Probe, bodyCache?:BodyMeshCache): GeometryResult {
+function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCylinderOrigins=false, retry?:{value:boolean;ids?:Set<string>;entries?:Map<string,CachedBodyMesh>}, probe?:Probe, bodyCache?:BodyMeshCache): GeometryResult {
   const doc = probe?input:validateDocument(input); const cache = new Map<string, Manifold>(); const owned = new Set<Manifold>();
   const keep = (m: Manifold) => { owned.add(m); return m; };
   const profiles=new Set<CrossSection>(),profileCache=new WeakMap<CodeProfile,CrossSection>();
@@ -562,14 +579,11 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
       const node=doc.nodes[id];
       if(node.kind==='mesh'&&node.surface)return referenceMesh(node);
       if(isSheetNode(doc,id))return sheetMesh(doc,node);
-      const shapeKey=bodyCache&&!exactCylinderOrigins?bodyShapeKey(doc,id):undefined;
-      if(shapeKey){
+      const shapeKey=bodyCache?bodyShapeKey(doc,id):undefined;
+      // On the repair pass, bodies that were not flagged as collapsed reuse their cached mesh immediately.
+      if(shapeKey&&(!exactCylinderOrigins||!retry?.ids?.has(id))){
         const hit=bodyCache!.get(shapeKey);
-        if(hit){
-          const out=transformCachedBody(hit,node);
-          if(retry&&!anyCollapsed&&!node.reference&&hasCollapsedVertices(out))anyCollapsed=true;
-          return out;
-        }
+        if(hit)return transformCachedBody(hit,node);
       }
       if(shapeKey){
         const scaled=buildScaled(id),mesh=scaled.getMesh();
@@ -577,9 +591,13 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
         for(let i=0;i<mesh.numVert;i++)for(let j=0;j<3;j++)positions[i*3+j]=mesh.vertProperties[i*mesh.numProp+j];
         const b=scaled.boundingBox(),entry:CachedBodyMesh={positions,indices:new Uint32Array(mesh.triVerts),volume:scaled.volume(),bounds:{min:[...b.min],max:[...b.max]},bytes:positions.byteLength+mesh.triVerts.byteLength};
         const out=transformCachedBody(entry,node);
-        // Only cache meshes with no collapsed vertices so a repair pass is never skipped.
+        if(exactCylinderOrigins){
+          retry?.entries?.set(`repaired:${id}`,entry);
+          return out;
+        }
+        // Only cache clean meshes directly; collapsed ones are repaired and cached in evaluate().
         const collapsed=!node.reference&&hasCollapsedVertices(out);
-        if(collapsed)anyCollapsed=true;
+        if(collapsed){anyCollapsed=true;retry?.ids?.add(id);retry?.entries?.set(id,entry);}
         else bodyCache!.set(shapeKey,entry);
         return out;
       }
@@ -588,10 +606,10 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
       for (let i = 0; i < mesh.numVert; i++) for (let j = 0; j < 3; j++) positions[i * 3 + j] = mesh.vertProperties[i * mesh.numProp + j];
       const bounds = solid.boundingBox();
       const out={ id, name: node.name, color: node.color, reference: node.reference,...(node.role==='hole'?{hole:true}:{}), positions, indices: new Uint32Array(mesh.triVerts), volume: solid.volume(), bounds };
-      if(retry&&!anyCollapsed&&!node.reference&&hasCollapsedVertices(out))anyCollapsed=true;
+      if(retry&&!anyCollapsed&&!node.reference&&hasCollapsedVertices(out)){anyCollapsed=true;retry.ids?.add(id);}
       return out;
     });
-    if(retry)retry.value=anyCollapsed;
+    if(retry&&!exactCylinderOrigins)retry.value=anyCollapsed;
     return { sourceKey:documentGeometryKey(doc), bodies, volume: bodies.filter(b=>!b.reference&&!b.hole).reduce((s, b) => s + b.volume, 0), triangles: bodies.filter(b=>!b.reference&&!b.hole).reduce((s, b) => s + b.indices.length / 3, 0) };
   } finally { for (const solid of [...owned].reverse()) solid.delete();for(const profile of [...profiles].reverse())profile.delete(); }
 }
