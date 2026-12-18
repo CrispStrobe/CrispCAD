@@ -78,7 +78,7 @@ gates. Known flaky gates: [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#hand
 help, and what they stumbled on is fixed or listed.
 
 **P28b, P29b, P38b. Printing, measured (needs the owner's printer).** Coupons of the fits printed; bed-split pins printed on a real
-joint; a real weighed and timed print against the estimate; profile sharing between projects. (Best-orientation button and diagonal bed fit by turning are done — HISTORY.md.) **Done when** each measurement is in the profile or HISTORY.md. List: [PRINTING.md](PRINTING.md).
+joint; a real weighed and timed print against the estimate. (Profile export/import, best-orientation button and diagonal bed fit by turning are done — HISTORY.md.) **Done when** each measurement is in the profile or HISTORY.md. List: [PRINTING.md](PRINTING.md).
 
 **P41. Small follow-ups (each S, take along).**
 - P27: self-crossing inside one shell is only found, not fixed. (The 185-part LDraw STL corpus repair check and merging two shells touching flush in a face are done — HISTORY.md.)

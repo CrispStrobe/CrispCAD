@@ -24,7 +24,6 @@ Open beside the prints:
 ## Fits and profiles (P28)
 
 - The coupons for the fits were not printed in the profile flow.
-- A profile cannot yet be shared between projects other than by command.
 
 ## Ready to print (P29)
 

@@ -6,7 +6,7 @@ import {readFile} from 'node:fs/promises';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {BRICK_FIT_DOCUMENT_VERSION,PRINTER_FITS,PRINTER_FITS_DOCUMENT_VERSION,fitValue,firstStepsGuide,compileCode,couponSource,couponValues,createCadSession,createCommandRunner,findFit,parseDocument,serializeDocument,validateDocument} from '@brickwright/cad-core';
+import {BRICK_FIT_DOCUMENT_VERSION,PRINTER_FITS,PRINTER_FITS_DOCUMENT_VERSION,activeProfile,fitValue,firstStepsGuide,compileCode,couponSource,couponValues,createCadSession,createCommandRunner,findFit,parseDocument,parsePrinterProfileJson,serializeDocument,serializePrinterProfile,starterProfiles,validateDocument} from '@brickwright/cad-core';
 import {createGeometryKernel} from '@brickwright/cad-geometry';
 import type {GeometryKernel} from '@brickwright/cad-geometry';
 import {createCodeHost} from '../apps/mcp/host.mjs';
@@ -183,5 +183,17 @@ describe('the brick fits keep their former ids and names (before document versio
  });
  it('the first-steps guide kept as lego-holder in browser storage is the brick holder',()=>{
   expect(firstStepsGuide('lego-holder')?.id).toBe('brick-holder');expect(firstStepsGuide('lego-holder')?.title).toBe('A holder for brick plates');
+ });
+ it('serializes and imports a shared printer profile across projects (P28b)',()=>{
+  const a1=starterProfiles('2026-12-18').find(p=>p.id==='bambu-a1-pla')!;
+  const json=serializePrinterProfile(a1);
+  const parsed=parsePrinterProfileJson(json);
+  expect(parsed).toMatchObject({name:a1.name,material:'PLA',nozzleMm:0.4,date:a1.date});
+  expect(parsed.fits['brick-stud']).toEqual(a1.fits['brick-stud']);
+  const target=createCadSession();
+  target.addPrinterProfile(parsed);
+  expect(activeProfile(target.state.document)?.name).toBe(a1.name);
+  expect(()=>parsePrinterProfileJson('not json')).toThrow(/Invalid printer profile file/);
+  expect(()=>parsePrinterProfileJson(JSON.stringify({format:'other',version:1,profile:{}}))).toThrow(/Invalid printer profile file/);
  });
 });

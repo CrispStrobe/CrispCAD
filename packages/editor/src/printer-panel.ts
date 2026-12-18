@@ -5,7 +5,7 @@
 // table; a hollow dot marks a value not measured yet. Test pieces are in the shape library (test-pieces.ts); after printing
 // one, the user picks the size that fits best in the fit's row, and the profile keeps it as measured. Every script
 // parameter that names the fit follows, in one Undo step.
-import {PRINTER_FITS,activeProfile,storeFitValue,couponValues,fitExpression,fitSourceText,fitValue,starterProfiles,t} from '@brickwright/cad-core';
+import {PRINTER_FITS,activeProfile,storeFitValue,couponValues,fitExpression,fitSourceText,fitValue,starterProfiles,serializePrinterProfile,parsePrinterProfileJson,t} from '@brickwright/cad-core';
 import type {CadSession,FitDefinition} from '@brickwright/cad-core';
 import {iconButton} from './icons.js';
 import {testPiecesInModel} from './test-pieces.js';
@@ -24,8 +24,12 @@ export function mountPrinterPanel(parent:HTMLElement,session:CadSession){
  const table=el('table','printer-fits'),body=el('tbody'),form=el('div','requirements-form'),status=el('p','requirements-error');
  const columns=el('tr');for(const name of [t('Fits'),t('Value'),t('Best size')])columns.append(el('th','',name));
  const thead=el('thead');thead.append(columns);table.append(thead,body);
+ const share=el('div','requirement-actions'),exportBtn=el('button','',t('Export profile…')),importBtn=el('button','',t('Import profile…')),picker=el('input');
+ exportBtn.type=importBtn.type='button';exportBtn.style.minHeight=importBtn.style.minHeight='44px';
+ picker.type='file';picker.accept='.json,application/json';picker.hidden=true;picker.setAttribute('aria-label',t('Import printer profile'));
+ share.append(exportBtn,importBtn,picker);
  status.setAttribute('role','status');form.hidden=true;
- dialog.append(head,row,form,table,status);parent.append(dialog);
+ dialog.append(head,row,form,table,share,status);parent.append(dialog);
  const safely=(action:()=>void)=>{status.textContent='';try{action();}catch(e){status.textContent=e instanceof Error?e.message:String(e);}};
  const button=(text:string,className='')=>{const b=el('button',className,text);b.type='button';return b;};
 
@@ -33,7 +37,7 @@ export function mountPrinterPanel(parent:HTMLElement,session:CadSession){
   if(!dialog.open)return;
   const doc=session.state.document,profiles=doc.printers?.profiles??[],active=activeProfile(doc),pieces=testPiecesInModel(doc);
   choose.replaceChildren(...[['',t('None: scripts keep their defaults')] as const,...profiles.map(p=>[p.id,`${p.name} · ${p.material} · ${p.nozzleMm} mm`] as const)].map(([v,text])=>{const o=el('option','',text);o.value=v;return o;}));
-  choose.value=active?.id??'';choose.disabled=!profiles.length;remove.disabled=!active;
+  choose.value=active?.id??'';choose.disabled=!profiles.length;remove.disabled=!active;exportBtn.disabled=!active;
   body.replaceChildren(...PRINTER_FITS.map(fit=>{
    const v=fitValue(active,fit),tr=el('tr','printer-fit');tr.dataset.fit=fit.id;tr.dataset.state=v.source==='measured'?'measured':'open';
    const name=el('th','',t(fit.name));name.scope='row';name.title=t(fit.description);
@@ -58,6 +62,22 @@ export function mountPrinterPanel(parent:HTMLElement,session:CadSession){
  }
  choose.onchange=()=>safely(()=>session.editPrinters('Use printer profile',s=>{if(choose.value)s.active=choose.value;else delete s.active;}));
  remove.onclick=()=>safely(()=>{const active=activeProfile(session.state.document);if(active)session.editPrinters('Remove printer profile',s=>{s.profiles=s.profiles.filter(p=>p.id!==active.id);delete s.active;});});
+ exportBtn.onclick=()=>safely(()=>{
+  const active=activeProfile(session.state.document);if(!active)return;
+  const slug=active.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'printer';
+  const blob=new Blob([serializePrinterProfile(active)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download=`${slug}.crispcad-printer.json`;a.click();URL.revokeObjectURL(url);
+  status.textContent=t`Exported printer profile ${active.name}.`;
+ });
+ importBtn.onclick=()=>picker.click();
+ picker.onchange=async()=>{
+  const file=picker.files?.[0];picker.value='';if(!file)return;
+  try{
+   const profile=parsePrinterProfileJson(await file.text());
+   session.addPrinterProfile(profile);
+   status.textContent=t`Imported printer profile ${profile.name}.`;
+  }catch(e){status.textContent=e instanceof Error?e.message:String(e);}
+ };
  add.onclick=()=>{
   form.hidden=false;add.disabled=true;form.replaceChildren(el('h4','',t('New printer')));
   const field=(label:string,value:string)=>{const wrap=el('label','field'),i=el('input');i.value=value;i.setAttribute('aria-label',label);wrap.append(el('span','field-name',label),i);form.append(wrap);return i;};

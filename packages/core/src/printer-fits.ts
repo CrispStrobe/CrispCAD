@@ -334,3 +334,30 @@ export function parsePrinterCommand(session:CadSession,tail:string):PrinterComma
  }
  throw usage();
 }
+
+export const PRINTER_PROFILE_FILE_FORMAT='crispcad-printer-profile';
+/** Serializes one printer profile as a portable JSON file for sharing between projects (P28b). */
+export function serializePrinterProfile(profile:PrinterProfile):string{
+ const {id:_,...rest}=profile;
+ return JSON.stringify({format:PRINTER_PROFILE_FILE_FORMAT,version:1,profile:rest},null,2)+'\n';
+}
+/** Parses and validates a shared printer profile JSON file, canonicalizing any former fit IDs. */
+export function parsePrinterProfileJson(text:string):Omit<PrinterProfile,'id'>{
+ if(typeof text!=='string'||text.length>65536)throw new Error(t('Invalid printer profile file.'));
+ let raw:unknown;
+ try{raw=JSON.parse(text);}catch{throw new Error(t('Invalid printer profile file.'));}
+ if(!record(raw)||raw.format!==PRINTER_PROFILE_FILE_FORMAT||raw.version!==1||!record(raw.profile))throw new Error(t('Invalid printer profile file.'));
+ const p=raw.profile;
+ if(!textOk(p.name)||!textOk(p.material,40)||typeof p.nozzleMm!=='number'||!(p.nozzleMm>=.1&&p.nozzleMm<=2)||!dateOk(p.date)||(p.note!==undefined&&!textOk(p.note,200))||!record(p.fits)){
+  throw new Error(t('Invalid printer profile file.'));
+ }
+ const fits:Record<string,FitValue>={};
+ for(const [id,f] of Object.entries(p.fits)){
+  const fit=fitById(id);
+  if(!fit||!record(f)||Object.keys(f).some(k=>!['value','source','date'].includes(k))||typeof f.value!=='number'||!fitValueOk(fit,f.value)||(f.source!=='measured'&&f.source!=='assumed')||(f.date!==undefined&&!dateOk(f.date))){
+   throw new Error(t`Invalid fit value in printer profile: ${id}`);
+  }
+  fits[fit.id]={value:f.value,source:f.source,...(f.date!==undefined?{date:f.date as string}:{})};
+ }
+ return {name:(p.name as string).trim(),material:(p.material as string).trim(),nozzleMm:p.nozzleMm,date:p.date as string,fits,...(p.note!==undefined?{note:(p.note as string).trim()}:{})};
+}
