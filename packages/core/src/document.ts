@@ -77,6 +77,33 @@ export function newId(): string {
 }
 export const createDocument = (title = translate('Untitled design')): CadDocument => ({ format: 'brickwright-cad', version: 1, units: 'mm', id: newId(), title, nodes: {}, roots: [] });
 /** Fast stale-result guard, not an authenticity/signing mechanism. */
+/** Fast exact numeric hash for large mesh/display coordinate arrays (cached on frozen arrays). */
+const hashF64=new Float64Array(1),hashU32=new Uint32Array(hashF64.buffer);
+const frozenArrayHash=new WeakMap<readonly number[],string>();
+function hashNumberArray(arr:readonly number[]):string{
+ const frozen=Object.isFrozen(arr);
+ if(frozen){const hit=frozenArrayHash.get(arr);if(hit!==undefined)return hit;}
+ let h1=0x811c9dc5^arr.length,h2=0x01000193^(arr.length>>>0);
+ for(let i=0;i<arr.length;i++){
+  const v=arr[i];
+  hashF64[0]=v===0?0:v;
+  h1=Math.imul(h1^hashU32[0],0x01000193);
+  h2=Math.imul(h2^hashU32[1],0x85ebca6b);
+  h1=Math.imul(h1^hashU32[1],0x01000193);
+  h2=Math.imul(h2^hashU32[0],0xc2b2ae35);
+ }
+ const out=`#${arr.length}:${(h1>>>0).toString(16)}:${(h2>>>0).toString(16)}`;
+ if(frozen)frozenArrayHash.set(arr,out);
+ return out;
+}
+function compactNodeBuffers(shape:Record<string,unknown>,node:SolidNode){
+ if(node.kind==='mesh'){
+  shape.positions=hashNumberArray(node.positions);
+  shape.indices=hashNumberArray(node.indices);
+ }else if(node.kind==='exact-body'&&node.display){
+  shape.display={...node.display,positions:hashNumberArray(node.display.positions),indices:hashNumberArray(node.display.indices)};
+ }
+}
 /** A key of one top-level body's shape in its own coordinates: every construction it is made of, with
  * their sketches and scripts, but not where the body stands, its name, colour or material. */
 export function bodyShapeKey(doc:CadDocument,bodyId:string):string{
@@ -87,6 +114,7 @@ export function bodyShapeKey(doc:CadDocument,bodyId:string):string{
   seen.add(id);
   const {name,color,physics,provenance,generator,transform,...shape}=node as SolidNode&Record<string,unknown>;
   if((node.kind==='exact-feature'||node.kind==='surface')&&node.display)(shape as Record<string,unknown>).display=node.display.sourceKey;
+  else compactNodeBuffers(shape,node);
   nodes.push([shape,id===bodyId?transform.scale:transform]);
   if('sketchId' in node&&node.sketchId&&doc.sketches?.[node.sketchId])sketches.push(doc.sketches[node.sketchId].plane,doc.sketches[node.sketchId].profile);
   for(const input of modelInputs(node))visit(input);
@@ -96,12 +124,14 @@ export function bodyShapeKey(doc:CadDocument,bodyId:string):string{
  return shortHash(JSON.stringify([nodes,sketches,sketches.length?doc.parametric:null]));
 }
 export function documentGeometryKey(doc: CadDocument): string {
-  const parts:unknown[]=[doc.id,doc.roots,doc.sketches,doc.parametric,Object.entries(doc.nodes).map(([id,n])=>{const {physics,...geometry}=n;if(doc.version>=5)delete geometry.provenance;return [id,geometry];})];
+  const parts:unknown[]=[doc.id,doc.roots,doc.sketches,doc.parametric,Object.entries(doc.nodes).map(([id,n])=>{const {physics,...geometry}=n as SolidNode&Record<string,unknown>;if(doc.version>=5)delete geometry.provenance;compactNodeBuffers(geometry,n);return [id,geometry];})];
   // Suppressed bodies are not built; documents without suppression keep their key unchanged.
   if(doc.assembly?.suppressed?.length)parts.push({suppressed:doc.assembly.suppressed});
   const source=JSON.stringify(parts);
   return geometrySignature(source);
 }
+const validatedMeshPositions=new WeakSet<readonly number[]>();
+const validatedMeshIndices=new WeakMap<readonly number[],number>();
 function fail(message: string): never { throw new Error(translate`Invalid CAD project: ${message}`); }
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const num = (v: unknown, min = -1e6, max = 1e6): v is number => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
@@ -159,8 +189,22 @@ export function checkDocument(value: unknown): CadDocument {
         break;
       case 'boolean':
         if (!['union', 'subtract', 'intersect'].includes(String(raw.operation)) || !Array.isArray(raw.inputs) || raw.inputs.length < 2 || raw.inputs.length > 100 || new Set(raw.inputs).size !== raw.inputs.length || !raw.inputs.every(x => idOk(x) && Object.hasOwn(nodes, x))) fail(translate`bad boolean inputs on ${id}`); break;
-      case 'mesh':
-        if (!Array.isArray(raw.positions) || raw.positions.length < 9 || raw.positions.length > 750000 || raw.positions.length % 3 || !raw.positions.every(x => num(x)) || !Array.isArray(raw.indices) || raw.indices.length < (raw.surface===true?3:12) || raw.indices.length > 1500000 || raw.indices.length % 3 || !raw.indices.every(x => Number.isInteger(x) && num(x, 0, (raw.positions as unknown[]).length / 3 - 1))) fail(translate`bad mesh on ${id}`); break;
+      case 'mesh': {
+        const pos=raw.positions,idx=raw.indices;
+        if(!Array.isArray(pos)||pos.length<9||pos.length>750000||pos.length%3)fail(translate`bad mesh on ${id}`);
+        if(!validatedMeshPositions.has(pos)){
+          if(!pos.every(x=>num(x)))fail(translate`bad mesh on ${id}`);
+          if(Object.isFrozen(pos))validatedMeshPositions.add(pos);
+        }
+        const vertCount=pos.length/3,minIdx=raw.surface===true?3:12;
+        if(!Array.isArray(idx)||idx.length<minIdx||idx.length>1500000||idx.length%3)fail(translate`bad mesh on ${id}`);
+        const maxValidated=validatedMeshIndices.get(idx);
+        if(maxValidated===undefined||maxValidated>=vertCount){
+          if(!idx.every(x=>Number.isInteger(x)&&num(x,0,vertCount-1)))fail(translate`bad mesh on ${id}`);
+          if(Object.isFrozen(idx)){let mx=0;for(let i=0;i<idx.length;i++)if(idx[i]>mx)mx=idx[i];validatedMeshIndices.set(idx,mx);}
+        }
+        break;
+      }
       default: fail(translate`unsupported shape on ${id}`);
     }
   }

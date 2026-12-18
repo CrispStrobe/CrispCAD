@@ -6,7 +6,7 @@ import {triangulatePolyhedron} from './polyhedron.js';
 import {textProfileContours} from './font-profile.js';
 import Module from 'manifold-3d';
 import type { Manifold, ManifoldToplevel, CrossSection } from 'manifold-3d';
-import { validateDocument, documentGeometryKey, bodyShapeKey, evaluateExtrusion, evaluateRevolution, evaluateMirror, evaluatePattern, evaluateSplit, FeatureEvaluationError, compileCode, exactFeatureKey, staleExactFeatureError, EXACT_DISPLAY_TOLERANCE, STEP_IMPORT_DISPLAY_TOLERANCE } from '@brickwright/cad-core';
+import { checkDocument, documentGeometryKey, bodyShapeKey, evaluateExtrusion, evaluateRevolution, evaluateMirror, evaluatePattern, evaluateSplit, FeatureEvaluationError, compileCode, exactFeatureKey, staleExactFeatureError, EXACT_DISPLAY_TOLERANCE, STEP_IMPORT_DISPLAY_TOLERANCE } from '@brickwright/cad-core';
 import type { CadDocument, SolidNode, CodeShape,CodeProfile,PlanarSketch,Vec3 } from '@brickwright/cad-core';
 import { collisionCSG } from './collision-csg.js';
 import { partitionConvex } from './convex.js';
@@ -310,7 +310,7 @@ function transformCachedBody(entry:CachedBodyMesh,node:SolidNode):BodyMesh{
 }
 /** With `probe`, only that node is built and reported, from a document that is already validated. */
 function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCylinderOrigins=false, retry?:{value:boolean;ids?:Set<string>;entries?:Map<string,CachedBodyMesh>}, probe?:Probe, bodyCache?:BodyMeshCache): GeometryResult {
-  const doc = probe?input:validateDocument(input); const cache = new Map<string, Manifold>(); const owned = new Set<Manifold>();
+  const doc = probe?input:checkDocument(input); const cache = new Map<string, Manifold>(); const owned = new Set<Manifold>();
   const keep = (m: Manifold) => { owned.add(m); return m; };
   const profiles=new Set<CrossSection>(),profileCache=new WeakMap<CodeProfile,CrossSection>();
   const keepProfile=(p:CrossSection)=>{profiles.add(p);return p;};
