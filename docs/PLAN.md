@@ -89,8 +89,8 @@ joint; a real weighed and timed print against the estimate. (Profile export/impo
 
 **P6. IGES: remaining coverage.** Real permissively licensed IGES corpus files; open sheets only if the owner wants them. (Conic arcs 104, parametric splines 112/114, repeated 408 linked instances, and the IGES activity chip are done — HISTORY.md.) [IGES-IMPORT.md](IGES-IMPORT.md).
 
-**P8. Remaining audit gaps (GUI vs MCP/CLI).** A review tool, joint ranges: scope each in CONVERGENCE's audit section, then close
-the ones the owner picks (registry command, thin MCP tool, CLI, GUI tool).
+**P8. Remaining audit gaps (GUI vs MCP/CLI).** A review tool (joint ranges are done — HISTORY.md): scope in CONVERGENCE's audit section, then close
+what the owner picks (registry command, thin MCP tool, CLI, GUI tool).
 
 **P9. kernelCAD converter: what is not converted.** Closed kinematic mate loops, topology connector origins, and smaller items (tree-topology `connect`, `part.connector`, `mate` poses, and CrispCAD `CadJoint` mapping are done — HISTORY.md). [KERNELCAD-COVERAGE.md](KERNELCAD-COVERAGE.md#not-converted-yet-planmd-p9).
 

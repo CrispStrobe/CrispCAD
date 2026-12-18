@@ -7,7 +7,7 @@
 // changes, and warning when a gear turns too far between samples, follow kernelCAD's swept-overlap
 // refinement (src/kinematic/sweptOverlapRefine.ts, MIT, Copyright (c) 2026 Andrii Shylenko and
 // kernelCAD contributors), reimplemented for this sweep.
-import {MECHANISM_LIMITS,activeRoots,applyMotion,jointedPairs,pairKey,planMechanism,mechanismPose,sweepValues,t} from '@brickwright/cad-core';
+import {MECHANISM_LIMITS,activeRoots,applyMotion,jointedPairs,pairKey,planMechanism,mechanismPose,suggestJointRangeFromReport,sweepValues,t} from '@brickwright/cad-core';
 import type {CadDocument,MechanismCollision,MechanismReport,MechanismSettings} from '@brickwright/cad-core';
 import type {BodyMesh,GeometryResult} from '../kernel.js';
 
@@ -108,11 +108,13 @@ export function checkMechanism(interference:Interference,doc:CadDocument,geometr
  const coarse=plan.unit==='deg'?plan.coupled.map(g=>({joint:g.joint.id,name:names.get(g.joint.bodyB)??g.joint.bodyB,degreesPerStep:Math.abs(g.ratio*step)})).filter(g=>g.degreesPerStep>MECHANISM_LIMITS.coarseDegrees):[];
  const list=[...collisions.values()];
  for(const key of collisions.keys())near.delete(key);
- return {
+ const report:MechanismReport={
   joint:plan.joint.id,jointName:`${plan.joint.kind} ${names.get(plan.joint.bodyA)??plan.joint.bodyA} – ${names.get(plan.joint.bodyB)??plan.joint.bodyB}`,
   unit:plan.unit,range:plan.range,samples:values.length,moving:plan.moving,
   coupled:plan.coupled.map(c=>({joint:c.joint.id,ratio:c.ratio})),
   collisions:list,near:[...near.values()],skippedPairs:skipped,clear:!list.length,
   refineRounds:rounds,resolution,refinementSamples,coarse,
  };
+ report.suggestedRange=suggestJointRangeFromReport(report,settings.margin);
+ return report;
 }

@@ -5,7 +5,7 @@
 // Touch first: selects, number fields, sliders and 44 px buttons, so it works on an iPad without a
 // keyboard. Names are edited in place (no browser prompt). Document version 51 adds linked instances
 // (Groups tab) and mates between faces (Mates tab; the exact kernel names the faces).
-import {MATE_KINDS,MateError,createPlanetaryDocument,explodeOffsets,formatMateSolution,formatMechanismReport,mechanismNotes,groupBodies,listJoints,matedBodies,mateLabel,mateValue,mechanismPose,newId,planExplodedView,planMechanism,sessionMates,solveMates,t} from '@brickwright/cad-core';
+import {MATE_KINDS,MateError,createPlanetaryDocument,explodeOffsets,formatJointRangeSuggestion,formatMateSolution,formatMechanismReport,mechanismNotes,groupBodies,listJoints,matedBodies,mateLabel,mateValue,mechanismPose,newId,planExplodedView,planMechanism,sessionMates,solveMates,t} from '@brickwright/cad-core';
 import {iconButton} from './icons.js';
 import type {AssemblyMate,CadDocument,CadSession,ExplodeBodyBounds,MateBodyFaces,MateFace,MateKind,MechanismReport,MechanismSettings,RigidMotion,Vec3} from '@brickwright/cad-core';
 import type {FaceHit,PickableFaces} from './viewport-face-pick.js';
@@ -344,6 +344,18 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
    for(const c of r.collisions){const item=el('li'),open=button(t`${c.aName} and ${c.bName}: ${r.unit==='deg'?`${+c.firstAt.toFixed(2)}° – ${+c.lastAt.toFixed(2)}°`:`${+c.firstAt.toFixed(3)} – ${+c.lastAt.toFixed(3)} mm`}, ${+c.maxVolumeMm3.toFixed(3)} mm³`,()=>{const span=r.range[1]-r.range[0];startBar({kind:'pose',joint:r.joint,range:r.range,unit:r.unit},span?(c.firstAt-r.range[0])/span:0);},'manufacturing-finding');open.title=t('Show this pose in the 3D view');item.append(open);items.append(item);}
    for(const n of r.near)items.append(el('li','',t`Closer than the clearance: ${n.aName} and ${n.bName}, ${+n.gapMm.toFixed(3)} mm`));
    results.append(items);
+   if(r.suggestedRange&&!r.clear){
+    results.append(el('p','manufacturing-note mechanism-range',formatJointRangeSuggestion(r.suggestedRange)));
+    const safe=r.suggestedRange.safeRange;
+    if(!r.suggestedRange.collidesAtRest&&safe&&safe[0]<safe[1]){
+     const applySafe=button(t('Apply safe limits'),()=>attempt(()=>{
+      const limits:[number,number]=r.unit==='deg'?[safe[0]*Math.PI/180,safe[1]*Math.PI/180]:[safe[0],safe[1]];
+      session.updateJoint(r.joint,{limits});
+      return t('Applied as joint limits.');
+     }),'assembly-apply-range');
+     results.append(applySafe);
+    }
+   }
    for(const note of mechanismNotes(r))results.append(el('p','manufacturing-note mechanism-note',note));
    results.append(el('p','manufacturing-note',text.at(-1)!));
   };

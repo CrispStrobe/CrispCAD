@@ -7,9 +7,8 @@ import {t} from './i18n.js';
 import {commandNumber,commandTokens} from './command-arguments.js';
 import type {CadSession} from './session.js';
 import type {CadDocument,Vec3} from './document.js';
-import {groupBodies,planExplodedView} from './assembly.js';
+import {defaultSuggestRange,formatJointRangeSuggestion,formatMechanismReport,groupBodies,planExplodedView,suggestJointRangeFromReport} from './assembly.js';
 import type {ExplodeBodyBounds,MechanismReport,MechanismSettings} from './assembly.js';
-import {formatMechanismReport} from './assembly.js';
 import {PLANETARY_FIXED,createPlanetaryDocument,planetaryLayout} from './planetary.js';
 import type {PlanetaryFixed,PlanetaryOptions} from './planetary.js';
 import {newId} from './document.js';
@@ -145,16 +144,35 @@ export function parseAssemblyCommand(session:CadSession,name:string,tail:string)
  }
  if(name==='mechanism'){
   if(!tokens.length)return {invocation:'mechanism',edits:false,run:s=>listJoints(s.state.document)};
-  const joint=jointFrom(doc,words[0]);let range:[number,number]|undefined,steps:number|undefined,clearance:number|undefined;
-  for(let i=1;i<tokens.length;i++){
+  const suggestMode=lower[0]==='range'&&tokens.length>=2;
+  const joint=jointFrom(doc,suggestMode?words[1]:words[0]);
+  let range:[number,number]|undefined,steps:number|undefined,clearance:number|undefined,margin:number|undefined,applyLimits=false;
+  for(let i=suggestMode?2:1;i<tokens.length;i++){
    const w=lower[i];
    if(w==='range'){range=[commandNumber(words[i+1]??''),commandNumber(words[i+2]??'')];i+=2;if(!(range[0]<=range[1]))throw new Error(t('Bad sweep range'));}
    else if(w==='steps'){steps=commandNumber(words[++i]??'');if(!Number.isInteger(steps)||steps<1||steps>720)throw new Error(t('Steps must be a whole number from 1 to 720'));}
    else if(w==='clearance'){clearance=commandNumber(words[++i]??'');if(!(clearance>0&&clearance<=100))throw new Error(t('Clearance must be between 0 and 100 mm'));}
-   else throw new Error(t('Usage: mechanism [joint] [range <from> <to>] [steps <n>] [clearance <mm>]'));
+   else if(w==='margin'){margin=commandNumber(words[++i]??'');if(!(margin>=0&&margin<=180))throw new Error(t('Margin must be between 0 and 180'));}
+   else if(suggestMode&&w==='apply'){applyLimits=true;}
+   else throw new Error(suggestMode?t('Usage: mechanism range <joint> [range <from> <to>] [steps <n>] [clearance <mm>] [margin <v>] [apply]'):t('Usage: mechanism [joint] [range <from> <to>] [steps <n>] [clearance <mm>]'));
   }
-  const settings:MechanismSettings={joint:joint.id,...(range?{range}:{}),...(steps?{steps}:{}),...(clearance?{clearanceMm:clearance}:{})};
-  const invocation=`mechanism ${joint.control?.port??joint.id}${range?` range ${num(range[0])} ${num(range[1])}`:''}${steps?` steps ${steps}`:''}${clearance?` clearance ${num(clearance)}`:''}`;
+  const effectiveRange=range??(suggestMode?defaultSuggestRange(joint):undefined);
+  const settings:MechanismSettings={joint:joint.id,...(effectiveRange?{range:effectiveRange}:{}),...(steps?{steps}:{}),...(clearance?{clearanceMm:clearance}:{}),...(margin!==undefined?{margin}:{})};
+  const invocation=`mechanism${suggestMode?' range':''} ${joint.control?.port??joint.id}${range?` range ${num(range[0])} ${num(range[1])}`:''}${steps?` steps ${steps}`:''}${clearance?` clearance ${num(clearance)}`:''}${margin!==undefined?` margin ${num(margin)}`:''}${applyLimits?' apply':''}`;
+  if(suggestMode){
+   return {invocation,edits:applyLimits,async:true,run:async(s,host,signal,record)=>{
+    if(!host)throw new Error(t('The mechanism check is not available in this host.'));
+    const before=s.state.revision;
+    const report=await host.mechanism(s.state.document,settings,signal);
+    const suggestion=report.suggestedRange??suggestJointRangeFromReport(report,margin);
+    if(!applyLimits)return formatJointRangeSuggestion(suggestion);
+    if(s.state.revision!==before)throw new Error(t('The model changed while checking the joint range. Run the command again.'));
+    if(suggestion.collidesAtRest||!suggestion.safeRange||!(suggestion.safeRange[0]<suggestion.safeRange[1]))throw new Error(formatJointRangeSuggestion(suggestion));
+    const limits:[number,number]=joint.kind==='hinge'?[suggestion.safeRange[0]*Math.PI/180,suggestion.safeRange[1]*Math.PI/180]:[suggestion.safeRange[0],suggestion.safeRange[1]];
+    (record??((_line,commit)=>commit()))(invocation,()=>s.updateJoint(joint.id,{limits}));
+    return `${formatJointRangeSuggestion(suggestion)} ${t('Applied as joint limits.')}`;
+   }};
+  }
   return {invocation,edits:false,async:true,run:async(s,host,signal)=>{
    if(!host)throw new Error(t('The mechanism check is not available in this host.'));
    return formatMechanismReport(await host.mechanism(s.state.document,settings,signal));

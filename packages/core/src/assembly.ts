@@ -394,6 +394,23 @@ export const pairKey=(a:string,b:string)=>a<b?`${a}|${b}`:`${b}|${a}`;
 export interface MechanismCollision {a:string;b:string;aName:string;bName:string;firstAt:number;lastAt:number;poses:number;maxVolumeMm3:number;atRest:boolean;
  /** The separate stretches of the sweep where the pair overlaps, their ends refined between samples. */
  stretches?:{from:number;to:number}[]}
+/** A colliding body pair that limits one end of a joint's collision-free travel. */
+export interface MechanismRangeBlocker {a:string;b:string;aName:string;bName:string;at:number}
+/** Largest collision-free travel around the rest pose (or start of the sweep) from a mechanism check. */
+export interface MechanismRangeSuggestion {
+ joint:string;jointName:string;unit:'deg'|'mm';
+ /** True when a moving pair already collides at the anchor pose (0 when inside the sweep). */
+ collidesAtRest:boolean;
+ /** Collision-free interval inset by `margin` on each blocked end, or null when `collidesAtRest`. */
+ safeRange:[number,number]|null;
+ /** Collision-free interval before applying `margin`, or null when `collidesAtRest`. */
+ rawRange:[number,number]|null;
+ /** Safety margin subtracted from each blocked end (degrees or mm). */
+ margin:number;
+ /** Whether the lower / upper end was stopped by a collision (true) or reached the swept range end (false). */
+ lowerBlocked:boolean;upperBlocked:boolean;
+ lowerBlockers:MechanismRangeBlocker[];upperBlockers:MechanismRangeBlocker[];
+}
 export interface MechanismReport {
  joint:string;jointName:string;unit:'deg'|'mm';range:[number,number];samples:number;
  moving:string[];coupled:{joint:string;ratio:number}[];
@@ -409,9 +426,45 @@ export interface MechanismReport {
  refineRounds?:number;resolution?:number;refinementSamples?:number;
  /** Gears turned through meshes so far between two samples that a collision can fall between them. */
  coarse?:{joint:string;name:string;degreesPerStep:number}[];
+ /** Largest collision-free travel around rest pose 0 found inside the swept range. */
+ suggestedRange?:MechanismRangeSuggestion;
 }
-export interface MechanismSettings {joint:string;range?:[number,number];steps?:number;clearanceMm?:number;minVolumeMm3?:number}
+export interface MechanismSettings {joint:string;range?:[number,number];steps?:number;clearanceMm?:number;minVolumeMm3?:number;margin?:number}
 export const MECHANISM_LIMITS={maxSteps:720,defaultSteps:36,maxBodies:64,refineRounds:6,maxRefinementSamples:2000,coarseDegrees:45} as const;
+/** Default symmetric sweep range when finding safe travel for a joint without explicit limits. */
+export function defaultSuggestRange(joint:CadJoint):[number,number]{
+ if(joint.limits)return joint.kind==='hinge'?[joint.limits[0]*180/Math.PI,joint.limits[1]*180/Math.PI]:[joint.limits[0],joint.limits[1]];
+ return joint.kind==='hinge'?[-180,180]:[-200,200];
+}
+/** Computes the largest collision-free travel containing the rest pose (0 when inside `report.range`)
+ * from a completed mechanism sweep's refined collision stretches. Pure and deterministic. */
+export function suggestJointRangeFromReport(report:MechanismReport,margin?:number):MechanismRangeSuggestion{
+ const [lo,hi]=report.range;
+ const origin=lo<=0&&0<=hi?0:lo;
+ const m=margin!==undefined&&Number.isFinite(margin)&&margin>=0?margin:Math.max(report.resolution??0,report.unit==='deg'?1:0.2);
+ const tol=Math.max(report.resolution??0,1e-6);
+ const stretches:{c:MechanismCollision;from:number;to:number}[]=[];
+ for(const c of report.collisions){
+  if(c.stretches?.length)for(const s of c.stretches)stretches.push({c,from:s.from,to:s.to});
+  else if(!c.atRest)stretches.push({c,from:c.firstAt,to:c.lastAt});
+ }
+ const atRestHits=stretches.filter(s=>s.from<=origin+1e-9&&s.to>=origin-1e-9);
+ if(atRestHits.length){
+  const blockers=atRestHits.map(({c})=>({a:c.a,b:c.b,aName:c.aName,bName:c.bName,at:origin}));
+  return {joint:report.joint,jointName:report.jointName,unit:report.unit,collidesAtRest:true,safeRange:null,rawRange:null,margin:m,lowerBlocked:true,upperBlocked:true,lowerBlockers:blockers,upperBlockers:blockers};
+ }
+ let rawLow=lo,rawHigh=hi,lowerBlocked=false,upperBlocked=false;
+ for(const s of stretches){
+  if(s.to<origin&&s.to>rawLow){rawLow=s.to;lowerBlocked=true;}
+  if(s.from>origin&&s.from<rawHigh){rawHigh=s.from;upperBlocked=true;}
+ }
+ const dedupe=(list:MechanismRangeBlocker[])=>{const seen=new Set<string>();return list.filter(b=>{const k=pairKey(b.a,b.b);if(seen.has(k))return false;seen.add(k);return true;});};
+ const lowerBlockers=lowerBlocked?dedupe(stretches.filter(s=>s.to<origin&&Math.abs(s.to-rawLow)<=tol).map(({c,to})=>({a:c.a,b:c.b,aName:c.aName,bName:c.bName,at:to}))):[];
+ const upperBlockers=upperBlocked?dedupe(stretches.filter(s=>s.from>origin&&Math.abs(s.from-rawHigh)<=tol).map(({c,from})=>({a:c.a,b:c.b,aName:c.aName,bName:c.bName,at:from}))):[];
+ const safeLow=lowerBlocked?Math.min(origin,rawLow+m):rawLow;
+ const safeHigh=upperBlocked?Math.max(origin,rawHigh-m):rawHigh;
+ return {joint:report.joint,jointName:report.jointName,unit:report.unit,collidesAtRest:false,safeRange:[safeLow,safeHigh],rawRange:[rawLow,rawHigh],margin:m,lowerBlocked,upperBlocked,lowerBlockers,upperBlockers};
+}
 export function sweepValues(range:[number,number],steps:number):number[]{
  const n=Math.max(1,Math.min(MECHANISM_LIMITS.maxSteps,Math.round(steps)));
  if(range[0]===range[1])return [range[0]];
@@ -429,12 +482,28 @@ export function mechanismNotes(r:MechanismReport):string[]{
  for(const g of r.coarse??[])lines.push(t`${g.name} turns ${+g.degreesPerStep.toFixed(1)}° between samples, so a collision can fall between them; use more steps.`);
  return lines;
 }
+/** Human-readable summary of a joint's suggested collision-free travel range. */
+export function formatJointRangeSuggestion(s:MechanismRangeSuggestion):string{
+ if(s.collidesAtRest||!s.safeRange){
+  const pairs=s.lowerBlockers.map(b=>`${b.aName} – ${b.bName}`).join(', ');
+  return pairs?t`Already colliding at rest (${pairs}); no collision-free travel around 0.`:t('Already colliding at rest; no collision-free travel around 0.');
+ }
+ const span=`${unitText(s.unit,s.safeRange[0])} – ${unitText(s.unit,s.safeRange[1])}`;
+ if(!s.lowerBlocked&&!s.upperBlocked)return t`Collision-free across the full swept range: ${span}.`;
+ const parts:string[]=[];
+ if(s.lowerBlocked&&s.lowerBlockers.length)parts.push(t`low end blocked by ${s.lowerBlockers.map(b=>`${b.aName} & ${b.bName}`).join(', ')}`);
+ if(s.upperBlocked&&s.upperBlockers.length)parts.push(t`high end blocked by ${s.upperBlockers.map(b=>`${b.aName} & ${b.bName}`).join(', ')}`);
+ return parts.length
+  ?t`Suggested safe range: ${span} (margin ${unitText(s.unit,s.margin)}; ${parts.join('; ')}).`
+  :t`Suggested safe range: ${span} (margin ${unitText(s.unit,s.margin)}).`;
+}
 /** Terminal text for a mechanism report. */
 export function formatMechanismReport(r:MechanismReport):string{
  const lines=[t`Mechanism check of ${r.jointName}: ${r.samples} poses from ${unitText(r.unit,r.range[0])} to ${unitText(r.unit,r.range[1])}; ${r.moving.length} moving bodies${r.coupled.length?t`, ${r.coupled.length} gears turned through meshes`:''}.`];
  if(r.clear)lines.push(t('No collisions at any sampled pose.'));
  for(const c of r.collisions)lines.push(t`Collision: ${c.aName} and ${c.bName}, ${c.atRest?t('already at rest, '):''}from ${unitText(r.unit,c.firstAt)} to ${unitText(r.unit,c.lastAt)} (${c.poses} poses), up to ${+c.maxVolumeMm3.toFixed(3)} mm³ overlap.`);
  for(const n of r.near)lines.push(t`Closer than the clearance: ${n.aName} and ${n.bName}, ${+n.gapMm.toFixed(3)} mm at ${unitText(r.unit,n.at)}.`);
+ if(r.suggestedRange&&!r.clear)lines.push(formatJointRangeSuggestion(r.suggestedRange));
  lines.push(...mechanismNotes(r));
  if(r.skippedPairs)lines.push(t`${r.skippedPairs} jointed pairs were not checked against each other.`);
  lines.push(t('Sampled poses only: clearance between samples is not proven.'));

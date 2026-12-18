@@ -366,8 +366,45 @@ describe('MCP and CLI',()=>{
    const check=await host.call('cad_check_mechanism',{joint:'A',range:[0,30],steps:3});
    expect(check).toMatchObject({clear:true,unit:'deg',samples:4});
    expect(check.coupled).toHaveLength(4);
+   expect(check.suggestedRange).toMatchObject({collidesAtRest:false,safeRange:[0,30],lowerBlocked:false,upperBlocked:false});
    expect(check.text).toMatch(/Mechanism check of hinge Carrier plate – Sun gear/);
    expect((await host.call('cad_get_model')).revision).toBe(before);
   }finally{await host.dispose();}
+ });
+
+ it('suggests collision-free joint ranges and applies them via mechanism range ... apply',async()=>{
+  const s=createCadSession();
+  const base=s.add({kind:'box',size:[10,10,10]},{name:'Base',transform:{...identityTransform(),position:[0,0,0]}});
+  const arm=s.add({kind:'box',size:[40,6,6]},{name:'Arm',transform:{...identityTransform(),position:[20,0,0]}});
+  const stopPos=s.add({kind:'box',size:[10,10,10]},{name:'StopPos',transform:{...identityTransform(),position:[0,25,0]}});
+  const stopNeg=s.add({kind:'box',size:[10,10,10]},{name:'StopNeg',transform:{...identityTransform(),position:[0,-25,0]}});
+  const jointId=s.addJoint('hinge',base,arm,[0,0,0],[0,0,1]);
+  const host=assemblyHost();
+  const runner=createCommandRunner(s,{assembly:host});
+
+  // Read-only suggestion sweeps [-180, 180] for an unlimited hinge and finds both stops symmetrically.
+  const revBefore=s.state.revision;
+  const res=await runner.runAsync('mechanism range 1 steps 36 margin 2');
+  expect(s.state.revision).toBe(revBefore);
+  expect(res.output).toMatch(/Suggested safe range:/);
+  expect(res.output).toMatch(/StopNeg/);
+  expect(res.output).toMatch(/StopPos/);
+
+  // Applying safe limits writes radians to joint.limits in one undoable step.
+  const applied=await runner.runAsync('mechanism range 1 steps 36 margin 2 apply');
+  expect(applied.output).toMatch(/Applied as joint limits\./);
+  const limits=s.state.document.joints?.find(j=>j.id===jointId)?.limits;
+  expect(limits).toBeDefined();
+  const deg=[limits![0]*180/Math.PI,limits![1]*180/Math.PI];
+  expect(deg[0]).toBeLessThan(-20);
+  expect(deg[0]).toBeGreaterThan(-90);
+  expect(deg[1]).toBeGreaterThan(20);
+  expect(deg[1]).toBeLessThan(90);
+  // Sweeping the applied limits is now completely collision-free.
+  const verify=await host.mechanism(s.state.document,{joint:jointId,steps:18});
+  expect(verify.clear).toBe(true);
+  // Undo restores unlimited joint.
+  s.undo();
+  expect(s.state.document.joints?.find(j=>j.id===jointId)?.limits).toBeUndefined();
  });
 });

@@ -276,9 +276,11 @@ active one), exploded views and joints (number, motor port, kind, limits, gear m
 limits, a full turn for a hinge without limits, or `range` (degrees or mm), in `steps` (36), with
 the gears it drives through gear meshes, and reports each colliding pair with the first and last
 sampled value and the largest overlap volume (Manifold), and with `clearanceMm` the pairs closer
-than that. Pairs a joint connects are exempt; the rest pose is checked for every pair. Both are
-read-only. Assembly edits go through `cad_run_commands`: `group`, `ungroup`, `suppress`,
-`unsuppress`, `config save|use|delete`, `explode auto|delete`, `planetary [... fixed ring|sun]`,
+than that. `suggestedRange` gives the largest collision-free travel around rest pose 0 (inset by
+`margin` on blocked ends); with `suggestRange: true`, an unlimited hinge sweeps `-180..180°` and an
+unlimited slider `-200..200 mm`. Pairs a joint connects are exempt; the rest pose is checked for
+every pair. Both are read-only. Assembly edits go through `cad_run_commands`: `group`, `ungroup`, `suppress`,
+`unsuppress`, `config save|use|delete`, `explode auto|delete`, `mechanism range <joint> ... apply`, `planetary [... fixed ring|sun]`,
 and since document version 51 `instance "body" [count n] [step X,Y,Z] [rotate X,Y,Z]` (linked
 instances), `unlink`, and `mate faces "body"`, `mate coincident|concentric "A" <face> "B" <face>
 [aligned]`, `mate distance <mm> ...`, `mate solve`, `mate delete <n>`, and since version 53
