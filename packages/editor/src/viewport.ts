@@ -762,6 +762,9 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       pointPick={done:point=>done(point?.point??null),gizmo:gizmo.enabled,cursor:canvas.style.cursor,draftPlane:plane??'surface'};
       gizmo.enabled=false;canvas.style.cursor='crosshair';scheduleDraw();return cancelPointPick;
     },setConnectorHandlesVisible:connectorHandles.setVisible,setSimulationDrag(handler:typeof simulationDrag){simulationDrag=handler;},setSimulationDragEnabled(enabled:boolean){grabEnabled=enabled;if(!enabled)endGrab();},cancelSimulationDrag:endGrab,pickPoint(done:(point:SimulationPoint|null)=>void){if(simulating)throw new Error(t('Reset simulation before placing connectors'));cancelPointPick();cancelTransform();pointPick={done,gizmo:gizmo.enabled,cursor:canvas.style.cursor};gizmo.enabled=false;canvas.style.cursor='crosshair';canvas.focus();return cancelPointPick;},setSimulationTraces:showTraces,setSimulationPoses(value:SimulationPose[]|null){
+      // When simulation is already idle, a document-revision reset (e.g. after committing a drag or
+      // resize) must not clear mesh.matrix back to the old pre-commit pose before viewport.update arrives.
+      if(value===null&&!simulating&&!presentedPoses.size&&!previewBalls.size)return;
       presentedPoses.clear();
       for(const pose of value??[])presentedPoses.set(pose.id,pose);
       for(const [id,mesh] of previewBalls)if(!presentedPoses.get(id)?.previewRadiusMm){
@@ -791,7 +794,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       canvas.dataset.previewBalls=String(previewBalls.size);placeGizmo();scheduleDraw();
     },
     /** Shows bodies moved (exploded view, joint pose) without changing the model; null restores. */
-    setPresentation(value:ReadonlyMap<string,readonly number[]>|null){cancelTransform();presentation=value&&value.size?value:null;applyPresentation();placeGizmo();scheduleDraw();},
+    setPresentation(value:ReadonlyMap<string,readonly number[]>|null){if((!value||!value.size)&&!presentation)return;cancelTransform();presentation=value&&value.size?value:null;applyPresentation();placeGizmo();scheduleDraw();},
     /** Look straight at a point along `normal` (towards -normal), with `radius` mm around it in view: a face to sketch on. */
     lookAt(point:Vec3,normal:Vec3,radius:number){
       cancelTransform();const center=new THREE.Vector3(...point),dir=new THREE.Vector3(...normal).normalize();
