@@ -6,7 +6,7 @@
 // body each tap adds or removes an edge or a face and a drag turns the view; Escape or a tap beside
 // the body leads back to the whole body. The rules, also for the keyboard, are in
 // docs/UX-MODELLING-TOOLS.md ("Bodies, edges and faces").
-import {t} from '@brickwright/cad-core';
+import {constructionInputs,t} from '@brickwright/cad-core';
 import type {CadSession,Vec3} from '@brickwright/cad-core';
 import {toolIcon} from './icons.js';
 import {placeBar} from './bar-placement.js';
@@ -242,7 +242,8 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
   render();
  }
  const unsubscribe=session.subscribe(state=>{if(inside&&(state.revision!==inside.revision||state.selection.length!==1||state.selection[0]!==inside.body))leave(false);});
- const enterable=(id:string|undefined)=>{const node=id?session.state.document.nodes[id]:undefined;return !!node&&!node.reference&&node.role!=='hole'&&session.state.document.roots.includes(id!)&&options.available();};
+ const hasImportedMesh=(id:string,seen=new Set<string>()):boolean=>{if(seen.has(id))return false;seen.add(id);const node=session.state.document.nodes[id];if(!node)return false;if(node.kind==='mesh')return true;return constructionInputs(node).some(child=>hasImportedMesh(child,seen));};
+ const enterable=(id:string|undefined)=>{const node=id?session.state.document.nodes[id]:undefined;return !!node&&!node.reference&&node.role!=='hole'&&!hasImportedMesh(id!)&&session.state.document.roots.includes(id!)&&options.available();};
  return {
   /** A tap on the body that was already selected alone. */
   tap(body:string,tap:PartTap):boolean{if(!enterable(body))return false;if(inside?.body===body)return true;void enter(body,tap);return true;},
