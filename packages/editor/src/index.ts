@@ -287,7 +287,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   function togglePanel(panel: HTMLElement, toggle: HTMLButtonElement) { const visible = getComputedStyle(panel).display !== 'none'; panel.classList.toggle('closed', visible); panel.classList.toggle('open', !visible); toggle.setAttribute('aria-pressed', String(!visible)); }
   const simulation=mountSimulationPanel(viewHost,session,options.wasmURL,whenIdle,value=>viewport.setSimulationPoses(value),{connectorHandles:visible=>viewport.setConnectorHandlesVisible(visible),dragEnabled:enabled=>viewport.setSimulationDragEnabled(enabled),pickPoint:done=>viewport.pickPoint(done),traces:paths=>viewport.setSimulationTraces(paths),canvas:viewport.canvas,onExport:options.onExport,onInterrupt:options.onSimulationInterrupt});
   viewport.setSimulationDrag(value=>{void(value?simulation.dragBody(value.bodyId,value.point,value.target):simulation.releaseDrag()).catch(error=>{viewport.cancelSimulationDrag();options.onError?.(error);});});
-  if(!options.embedded)button('Simulate',()=>simulation.open(),toolbar,'compact-icon');
+  const simulateButton=!options.embedded?button('Simulate',()=>simulation.open(),toolbar,'compact-icon'):undefined;
   const partsToggle = button('Objects', () => togglePanel(tree, partsToggle), status, 'panel-toggle objects-toggle');
   partsToggle.title = t('Show objects');
   const propertiesToggle = button('Properties', () => togglePanel(inspector, propertiesToggle), status, 'panel-toggle properties-toggle');
@@ -309,7 +309,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   }
   const parametersPanel=mountParametersPanel(shell,session);
   const sketchPanel=mountSketchPanel(shell,session,doc=>client.evaluate(doc),client.offsetSketch,async()=>{await whenIdle();viewport.frame();},()=>grid);
-  button('Sketch',()=>sketchPanel.open(),toolbar,'compact-icon').title=t('Create a dimensioned sketch and extrusion');
+  const sketchButton=button('Sketch',()=>sketchPanel.open(),toolbar,'compact-icon');sketchButton.title=t('Create a dimensioned sketch and extrusion');
   toolGroup('More sketch tools','sketch-tools');
   const pathPanel=mountPathPanel(shell,session,()=>{
     if(getComputedStyle(tree).display==='none')togglePanel(tree,partsToggle);
@@ -869,10 +869,13 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const terminalToggle=button('Terminal',()=>terminal.toggle(),status,'panel-toggle');
   terminalToggle.title=t('CAD terminal (Ctrl/⌘+`)');terminalToggle.setAttribute('aria-keyshortcuts','Control+Backquote Meta+Backquote');
   const terminal=mountTerminalPanel(shell,session,{executeEditorCommand:executeCommand,importLyl:()=>chooseLylImport(),ldraw:ldrawHost,pickLdrawFile:()=>pickLdraw(),openCodeWorkspace,storage:options.workspaceStorage,exact:exactEdits,manufacturing:manufacturingHost,materials:materialsHost,meshRepair:meshRepairHost,print:printHost,blends:blendsHost,assembly:assemblyHost,drawing:drawingHost,section:sectionHost,measure:measureHost,rollback:{enter:(stepRef)=>{const doc=session.state.document,node=doc.nodes[stepRef]??Object.values(doc.nodes).find(n=>n.name===stepRef);if(!node)throw new Error(t`Step not found: ${stepRef}`);const root=rootOfStep(doc,node.id);if(!root)throw new Error(t`Step not found on this body: ${stepRef}`);enterRollback(root,node.id);return t`Rolled back to ${node.name}.`;},leave:()=>{leaveRollback();return t('Back to the end.');}},saveFile:async file=>{if(!options.onExport)throw new Error(t('This host has not provided file export'));await options.onExport({name:file.name,bytes:new TextEncoder().encode(file.text),mime:file.mime});},pickStepFile:()=>pickExactStep(),pickIgesFile:()=>pickExactIges(),pickFreecadFile:()=>pickFreecad(),afterStepImport:ids=>afterExactImport(ids),pickPoint:(done,plane)=>viewport.pickDraftPoint(done,plane),focusCanvas:()=>viewport.canvas.focus({preventScroll:true}),onVisibilityChange:visible=>terminalToggle.setAttribute('aria-pressed',String(visible))});
-  button('Code',()=>codePanel.open(session.state.selection.length===1&&session.state.document.nodes[session.state.selection[0]]?.kind==='code'?session.state.selection[0]:undefined),toolbar,'compact-icon').title=t('Code an object');
+  const codeButton=button('Code',()=>codePanel.open(session.state.selection.length===1&&session.state.document.nodes[session.state.selection[0]]?.kind==='code'?session.state.selection[0]:undefined),toolbar,'compact-icon');codeButton.title=t('Code an object');
   const parametersButton=button('Parameters',()=>parametersPanel.open(),toolbar,'compact-icon');parametersButton.title=t('Model parameters and formulas');
-  // Overflow menu (…) for lesser-used model-wide tools so the top bar stays uncluttered.
+  // Overflow menu (…) for lesser-used model-wide tools and narrow-width toolbar overflow.
   toolGroup('More', 'more-tools');
+  const moreMenu=menus.at(-1)!,moreOverflow=el('div','more-overflow'),moreOverflowSep=el('div','menu-separator');
+  moreOverflowSep.setAttribute('role','separator');moreOverflowSep.hidden=true;
+  toolParent.append(moreOverflow,moreOverflowSep);
   const printerButton=button('Printer',()=>printerPanel.toggle(),toolParent);printerButton.title=t('Printer and fits');
   const slicerMenuButton=button('Open in slicer',()=>executeCommand('open-in-slicer'),toolParent);slicerMenuButton.title=t('Export 3MF and open it in Bambu Studio, OrcaSlicer, PrusaSlicer or Cura');
   if(options.headerContent){options.headerContent.classList.add('host-actions');designBar.append(options.headerContent);}
@@ -945,12 +948,32 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const cutButton=menuButton('cut'),copyButton=menuButton('copy'),duplicateButton=menuButton('duplicate'),deleteButton=menuButton('delete');
   const contextActions=el('div','context-actions');contextActions.setAttribute('role','group');contextActions.setAttribute('aria-label',t('Selection actions'));toolbar.append(contextActions);for(const [label,command] of [['Copy','copy'],['Duplicate','duplicate'],['Delete','delete']] as const)button(label,()=>executeCommand(command),contextActions,'compact-icon');
   const fitSelectionActions=()=>{const other=[...toolbar.children].filter(child=>child!==contextActions).reduce((sum,child)=>sum+(child as HTMLElement).getBoundingClientRect().width,0);const gap=parseFloat(getComputedStyle(toolbar).gap)||0;contextActions.dataset.room=String(toolbar.clientWidth>=other+112+gap*toolbar.children.length);};
+  // Buttons that gracefully overflow into the More (…) dropdown when the toolbar is narrow
+  // (least frequently needed first, restored in original order when space returns).
+  const overflowEntries=([parametersButton,paletteButton,simulateButton,codeButton,surfaceSnapButton,sketchButton].filter((b):b is HTMLButtonElement=>!!b)).map(item=>{
+    const anchor=document.createComment('toolbar-anchor');
+    item.before(anchor);
+    return {item,anchor};
+  });
   const updateToolbarLayout=()=>{
     const ribbon=options.toolbarContent;
     if(ribbon){
       ribbon.removeAttribute('data-cad-ribbon-compact');
       ribbon.toggleAttribute('data-cad-ribbon-compact',toolbar.scrollWidth>toolbar.clientWidth+1);
     }
+    for(const {item,anchor} of overflowEntries){
+      if(item.parentElement!==toolbar)anchor.after(item);
+    }
+    moreOverflowSep.hidden=true;
+    if(toolbar.clientWidth>0){
+      for(const {item} of overflowEntries){
+        if(toolbar.scrollWidth<=toolbar.clientWidth+1)break;
+        moreOverflow.append(item);
+      }
+    }
+    const overflowCount=moreOverflow.childElementCount;
+    moreOverflowSep.hidden=overflowCount===0;
+    moreMenu.dataset.overflowCount=String(overflowCount);
     fitSelectionActions();
     menus.forEach(menu=>{if(menu.open)positionMenu(menu);});
   };

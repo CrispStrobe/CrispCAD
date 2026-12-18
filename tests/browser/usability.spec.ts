@@ -69,3 +69,16 @@ test('click-hold-drag-release in select mode commits movement reliably without s
  const after2=await pos();
  expect(Math.hypot(after2[0]-after1[0],after2[1]-after1[1])).toBeGreaterThan(2);
 });
+test('narrow toolbar moves overflowing buttons into More (…) and restores them when widened',async({page})=>{
+ await page.setViewportSize({width:1280,height:800});
+ await page.goto('/');await ready(page);
+ const more=page.locator('.more-tools');
+ await expect(more).toHaveAttribute('data-overflow-count','0');
+ await page.setViewportSize({width:640,height:800});
+ await expect.poll(async()=>Number(await more.getAttribute('data-overflow-count')||'0')).toBeGreaterThan(0);
+ await page.getByLabel('More tools',{exact:true}).click();
+ await expect(page.locator('.more-overflow').getByRole('button',{name:'Parameters',exact:true})).toBeVisible();
+ await page.getByLabel('More tools',{exact:true}).click();
+ await page.setViewportSize({width:1280,height:800});
+ await expect(more).toHaveAttribute('data-overflow-count','0');
+});
