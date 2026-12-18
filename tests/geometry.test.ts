@@ -39,6 +39,29 @@ describe('real Manifold kernel', () => {
     const { s, a, b } = overlapping(); s.update(b, { transform: { ...identityTransform(), position: [100, 0, 0] } }); s.combine('intersect', [a, b]);
     for (let i = 0; i < 30; i++) expect(kernel.evaluate(s.state.document).triangles).toBe(0);
   });
+  it('reuses cached body meshes across moves and rotations without mutating cached buffers', () => {
+    const s = createCadSession();
+    const id = s.add({ kind: 'box', size: [10, 20, 30] }, { transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] } });
+    const first = kernel.evaluate(s.state.document).bodies[0];
+    expect(first.volume).toBeCloseTo(6000);
+    // Simulate a worker transfer/mutation of the returned buffers.
+    first.positions.fill(999); first.indices.fill(0);
+    s.update(id, { transform: { position: [50, -10, 15], rotation: [0, 0, 90], scale: [1, 1, 1] } });
+    const moved = kernel.evaluate(s.state.document).bodies[0];
+    expect(moved.volume).toBeCloseTo(6000);
+    expect(moved.bounds.min[0]).toBeCloseTo(40);
+    expect(moved.bounds.max[0]).toBeCloseTo(60);
+    expect(moved.bounds.min[1]).toBeCloseTo(-15);
+    expect(moved.bounds.max[1]).toBeCloseTo(-5);
+    expect(moved.bounds.min[2]).toBeCloseTo(0);
+    expect(moved.bounds.max[2]).toBeCloseTo(30);
+    // Changing scale invalidates the shape key and recomputes volume/bounds.
+    s.update(id, { transform: { position: [50, -10, 15], rotation: [0, 0, 90], scale: [2, 1, 1] } });
+    const scaled = kernel.evaluate(s.state.document).bodies[0];
+    expect(scaled.volume).toBeCloseTo(12000);
+    expect(scaled.bounds.min[1]).toBeCloseTo(-20);
+    expect(scaled.bounds.max[1]).toBeCloseTo(0);
+  });
 });
 it('omits empty boolean results from printable 3MF objects', () => {
   const { s } = overlapping(); const bodies = kernel.evaluate(s.state.document).bodies;

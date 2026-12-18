@@ -138,8 +138,8 @@ export function mountCodePanel(parent:HTMLElement,session:CadSession,evaluate:(d
    stale=true;reload.hidden=!workspace;image.hidden=true;clearTimeout(previewTimer);
    status.textContent=t(workspace?'The model changed. Use current model to keep your draft and review it again.':'The model changed. Close and reopen this editor before applying.');
   }
-  function parameterFields(){
-   const compiled=compileCode(program()),root=fields.getRootNode(),focused=(root instanceof ShadowRoot?root.activeElement:document.activeElement) as HTMLInputElement|null;
+  function parameterFields(precompiled?:ReturnType<typeof compileCode>){
+   const compiled=precompiled??compileCode(program()),root=fields.getRootNode(),focused=(root instanceof ShadowRoot?root.activeElement:document.activeElement) as HTMLInputElement|null;
    const key=focused&&fields.contains(focused)?focused.dataset.parameter:undefined,start=key?focused?.selectionStart:undefined,end=key?focused?.selectionEnd:undefined;
    fields.replaceChildren(el('h3',t('Parameters')));
    for(const [key,p] of Object.entries(compiled.parameters)){
@@ -155,8 +155,15 @@ export function mountCodePanel(parent:HTMLElement,session:CadSession,evaluate:(d
    busy=true;clearTimeout(previewTimer);preview.disabled=apply.disabled=true;if(linked)linked.disabled=true;status.textContent=t('Building coded solid…');
    const submittedVersion=inputVersion,submitted=program(),submittedName=name.value;
    try{
-    compileCode(submitted);
-    const draft=trial(submitted),result=await evaluate(draft.document);
+    const compiled=compileCode(submitted);
+    const draft=trial(submitted);
+    // When adding a new coded body, evaluate only the new body in isolation (the geometry kernel
+    // caches its mesh by shape key, so the full-scene rebuild after session.addCode is instant).
+    let evalDoc=draft.document;
+    if(!id){
+     evalDoc=structuredClone(draft.document);evalDoc.roots=[draft.target];delete evalDoc.joints;pruneDocument(evalDoc);
+    }
+    const result=await evaluate(evalDoc);
     if(!active())return false;
     if(session.state.revision!==expected){markStale();return false;}
     if(inputVersion!==submittedVersion){if(!automatic)status.textContent=t('Code changed during the build. Preview again.');return false;}
@@ -168,8 +175,11 @@ export function mountCodePanel(parent:HTMLElement,session:CadSession,evaluate:(d
      if(inputVersion!==submittedVersion)return false;
     }
     if(!body)throw new Error(t('The coded output is unavailable'));
-    if(body.indices.length<=90000){image.src=evaluatedPreview([body]);image.hidden=false;}else image.hidden=true;
-    measures.textContent=t`${body.volume.toLocaleString(undefined,{maximumFractionDigits:2})} mm³ · ${body.indices.length/3} triangles`;parameterFields();source.removeAttribute('aria-invalid');
+    if(!commit||workspace){
+     if(body.indices.length<=90000){image.src=evaluatedPreview([body]);image.hidden=false;}else image.hidden=true;
+     measures.textContent=t`${body.volume.toLocaleString(undefined,{maximumFractionDigits:2})} mm³ · ${body.indices.length/3} triangles`;parameterFields(compiled);
+    }
+    source.removeAttribute('aria-invalid');
     status.textContent=t(commit?'Code accepted.':'Preview ready. The model and its history are unchanged.');
     if(commit){
      applying=true;

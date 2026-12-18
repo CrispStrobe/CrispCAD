@@ -575,7 +575,10 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     for(const id of broken){const mesh=meshes.get(id);if(!mesh)continue;const helper=new THREE.BoxHelper(mesh,0xff4d4d);(helper.material as THREE.LineBasicMaterial).depthTest=false;helper.renderOrder=101;scene.add(helper);brokenBoxes.set(id,helper);}
     canvas.dataset.requirementBroken=broken.filter(id=>brokenBoxes.has(id)).join(' ');
   }
-  const clear = () => { for (const mesh of meshes.values()) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); } for (const outline of outlines.values()) { outline.geometry.dispose(); (outline.material as THREE.Material).dispose(); } meshes.clear(); outlines.clear(); };
+  interface MeshCacheEntry {color:string;hole:boolean;sheet:boolean;unfinished:boolean;openEdgesKey:string;positions:Float32Array;indices:Uint32Array;hasAppearance:boolean}
+  const meshCache=new Map<string,MeshCacheEntry>();
+  const sameArray=(a:Float32Array|Uint32Array,b:Float32Array|Uint32Array)=>{if(a.length!==b.length)return false;for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;return true;};
+  const clear = () => { for (const mesh of meshes.values()) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); } for (const outline of outlines.values()) { outline.geometry.dispose(); (outline.material as THREE.Material).dispose(); } meshes.clear(); outlines.clear(); meshCache.clear(); };
   // Assembly presentation (exploded views, joint poses): world motions of displayed meshes only.
   let presentation:ReadonlyMap<string,readonly number[]>|null=null;
   function applyPresentation(){
@@ -591,9 +594,20 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     // Keep an active direct drag alive if a background geometry build finishes mid-drag for the same unchanged bodies.
     const keptDrag=directDrag&&[...directDrag.transforms].every(([id,orig])=>{const n=session.state.document.nodes[id];return n&&result.bodies.some(b=>b.id===id)&&JSON.stringify(n.transform)===JSON.stringify(orig);})?directDrag:null;
     if(!keptDrag)cancelTransform();
-    clear();canvas.dataset.sheets=String(result.bodies.filter(b=>b.sheet).length);
+    canvas.dataset.sheets=String(result.bodies.filter(b=>b.sheet).length);
+    const prevMeshes=new Map(meshes),prevOutlines=new Map(outlines),prevCache=new Map(meshCache);
+    meshes.clear(); outlines.clear(); meshCache.clear();
     for (const body of result.bodies) {
       const node=session.state.document.nodes[body.id],appearance=body.hole||!node?undefined:componentAppearance(node,session.state.document.nodes);
+      const openEdgesKey=body.openEdges?.length?`${body.openEdges.length}:${body.openEdges[0]?.length??0}:${body.unfinished?1:0}`:'';
+      const old=prevCache.get(body.id),oldMesh=prevMeshes.get(body.id),oldOutline=prevOutlines.get(body.id);
+      // Reuse unchanged bodies' Three.js meshes and EdgesGeometry so moving one body never rebuilds untouched ones.
+      if(!appearance&&old&&!old.hasAppearance&&oldMesh&&oldOutline&&old.color===body.color&&old.hole===!!body.hole&&old.sheet===!!body.sheet&&old.unfinished===!!body.unfinished&&old.openEdgesKey===openEdgesKey&&!openEdgesKey&&sameArray(old.positions,body.positions)&&sameArray(old.indices,body.indices)){
+        prevMeshes.delete(body.id); prevOutlines.delete(body.id);
+        oldMesh.matrix.identity(); oldMesh.matrixWorldNeedsUpdate=true;
+        meshes.set(body.id, oldMesh); outlines.set(body.id, oldOutline); meshCache.set(body.id, old);
+        continue;
+      }
       const geometry=appearance??surfaceGeometry(body.positions,body.indices);
       // A sheet (version 62) is open: both sides are shown, and so are its open edges, red where a join has not closed yet.
       const material = new THREE.MeshStandardMaterial({ color: body.hole?'#9eb8c8':appearance?'#ffffff':body.color,vertexColors:!!appearance,transparent:!!body.hole||!!body.sheet,opacity:body.hole?.3:body.sheet?.82:1,depthWrite:!body.hole, metalness: 0.08, roughness: 0.65, flatShading: false,...(body.sheet?{side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}:{}) });
@@ -611,8 +625,13 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       if(appearance){geometry.computeBoundingBox();meshBounds.register(mesh,geometry.getAttribute('position').array as Float32Array,{min:geometry.boundingBox!.min.toArray(),max:geometry.boundingBox!.max.toArray()});}else meshBounds.register(mesh,body.positions,body.bounds);
       const outline = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 28), new THREE.LineBasicMaterial({ color: '#172a36', transparent: true, opacity: 0.8 })); mesh.add(outline);
       outline.matrixAutoUpdate = false;
-      meshes.set(body.id, mesh); outlines.set(body.id, outline); scene.add(mesh);
-    } if(presentation)applyPresentation(); if(keptDrag?.previewDelta){for(const id of keptDrag.transforms.keys()){const mesh=meshes.get(id);if(mesh){mesh.matrixAutoUpdate=false;mesh.matrix.copy(keptDrag.previewDelta);mesh.matrixWorldNeedsUpdate=true;}}} wiring.reset(robotWires(session.state.document,result));canvas.dataset.wireCount=String(wiring.count);setSelection(selected); draw();
+      meshes.set(body.id, mesh); outlines.set(body.id, outline);
+      meshCache.set(body.id,{color:body.color,hole:!!body.hole,sheet:!!body.sheet,unfinished:!!body.unfinished,openEdgesKey,positions:body.positions,indices:body.indices,hasAppearance:!!appearance});
+      scene.add(mesh);
+    }
+    for (const mesh of prevMeshes.values()) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); }
+    for (const outline of prevOutlines.values()) { outline.geometry.dispose(); (outline.material as THREE.Material).dispose(); }
+    if(presentation)applyPresentation(); if(keptDrag?.previewDelta){for(const id of keptDrag.transforms.keys()){const mesh=meshes.get(id);if(mesh){mesh.matrixAutoUpdate=false;mesh.matrix.copy(keptDrag.previewDelta);mesh.matrixWorldNeedsUpdate=true;}}} wiring.reset(robotWires(session.state.document,result));canvas.dataset.wireCount=String(wiring.count);setSelection(selected); draw();
   }
   function setView(direction: ViewDirection) {
     cancelTransform(); const distance = camera.position.distanceTo(orbit.target);

@@ -6,7 +6,7 @@ import {triangulatePolyhedron} from './polyhedron.js';
 import {textProfileContours} from './font-profile.js';
 import Module from 'manifold-3d';
 import type { Manifold, ManifoldToplevel, CrossSection } from 'manifold-3d';
-import { validateDocument, documentGeometryKey, evaluateExtrusion, evaluateRevolution, evaluateMirror, evaluatePattern, evaluateSplit, FeatureEvaluationError, compileCode, exactFeatureKey, staleExactFeatureError, EXACT_DISPLAY_TOLERANCE, STEP_IMPORT_DISPLAY_TOLERANCE } from '@brickwright/cad-core';
+import { validateDocument, documentGeometryKey, bodyShapeKey, evaluateExtrusion, evaluateRevolution, evaluateMirror, evaluatePattern, evaluateSplit, FeatureEvaluationError, compileCode, exactFeatureKey, staleExactFeatureError, EXACT_DISPLAY_TOLERANCE, STEP_IMPORT_DISPLAY_TOLERANCE } from '@brickwright/cad-core';
 import type { CadDocument, SolidNode, CodeShape,CodeProfile,PlanarSketch,Vec3 } from '@brickwright/cad-core';
 import { collisionCSG } from './collision-csg.js';
 import { partitionConvex } from './convex.js';
@@ -29,8 +29,12 @@ export async function createGeometryKernel(options: { wasmURL?: string; wasmBina
   // External or mutated pieces still require canonical convex reconstruction.
   const convexRegistry=new WeakMap<object,{positions:Float64Array;indices:Uint32Array}>();
   const remember=<T extends {positions:Float64Array;indices:Uint32Array}>(piece:T):T=>{convexRegistry.set(piece,{positions:new Float64Array(piece.positions),indices:new Uint32Array(piece.indices)});return piece;};
+  // Bounded LRU cache of scaled-only (unrotated, untranslated) root body meshes keyed by
+  // `bodyShapeKey(doc, id)`. Moving/rotating a body or editing another body in the scene reuses
+  // cached meshes in <1 ms instead of re-compiling scripts and re-running Manifold CSG.
+  const bodyCache=createBodyMeshCache();
   return { evaluate: (doc: CadDocument) => {
-      const retry={value:false},first=evaluateDocument(module,doc,false,retry);
+      const retry={value:false},first=evaluateDocument(module,doc,false,retry,undefined,bodyCache);
       if(!retry.value)return first;
       // Per body, keep the stable first mesh unless the repair pass closes it completely.
       const repaired=evaluateDocument(module,doc,true);
@@ -216,8 +220,60 @@ function witnessOf(module:ManifoldToplevel,doc:CadDocument,id:string,displays?:R
   throw new Error('unreachable');
 }
 interface Probe {id:string;/** Curves drawn with so many times the sides. */finer:number;/** Report nothing (and build nothing) if the straight sides could hide more than this volume. */size:number;displays?:ReadonlyMap<string,ExactDisplayMesh>;done(witness:MeshWitness):void}
+interface CachedBodyMesh {positions:Float32Array;indices:Uint32Array;volume:number;bounds:{min:number[];max:number[]};bytes:number}
+interface BodyMeshCache {get(key:string):CachedBodyMesh|undefined;set(key:string,entry:CachedBodyMesh):void}
+const BODY_CACHE_MAX_ENTRIES=64,BODY_CACHE_MAX_BYTES=32*1024*1024;
+function createBodyMeshCache():BodyMeshCache{
+  const map=new Map<string,CachedBodyMesh>();let totalBytes=0;
+  return {
+    get(key){const hit=map.get(key);if(!hit)return undefined;map.delete(key);map.set(key,hit);return hit;},
+    set(key,entry){
+      if(entry.bytes>BODY_CACHE_MAX_BYTES/2)return;
+      const old=map.get(key);if(old){totalBytes-=old.bytes;map.delete(key);}
+      map.set(key,entry);totalBytes+=entry.bytes;
+      while(map.size>BODY_CACHE_MAX_ENTRIES||totalBytes>BODY_CACHE_MAX_BYTES){
+        const oldestKey=map.keys().next().value!;const oldest=map.get(oldestKey)!;
+        totalBytes-=oldest.bytes;map.delete(oldestKey);
+      }
+    },
+  };
+}
+/** Applies a body's rigid rotation + translation to its cached scaled-only mesh, returning fresh
+ * typed arrays so worker postMessage buffer transfers never detach the cached buffers. */
+function transformCachedBody(entry:CachedBodyMesh,node:SolidNode):BodyMesh{
+  const {position:origin,rotation}=node.transform,src=entry.positions,indices=entry.indices.slice();
+  const hasRot=rotation[0]!==0||rotation[1]!==0||rotation[2]!==0;
+  const hasPos=origin[0]!==0||origin[1]!==0||origin[2]!==0;
+  let positions:Float32Array,bounds:{min:number[];max:number[]};
+  if(!hasRot&&!hasPos){
+    positions=src.slice();
+    bounds={min:[...entry.bounds.min],max:[...entry.bounds.max]};
+  }else if(!hasRot){
+    positions=new Float32Array(src.length);
+    const ox=origin[0],oy=origin[1],oz=origin[2];
+    for(let i=0;i<src.length;i+=3){positions[i]=src[i]+ox;positions[i+1]=src[i+1]+oy;positions[i+2]=src[i+2]+oz;}
+    bounds={min:[entry.bounds.min[0]+ox,entry.bounds.min[1]+oy,entry.bounds.min[2]+oz],max:[entry.bounds.max[0]+ox,entry.bounds.max[1]+oy,entry.bounds.max[2]+oz]};
+  }else{
+    const rigid={position:origin,rotation,scale:[1,1,1] as Vec3};
+    const [u,v,w]=([[1,0,0],[0,1,0],[0,0,1]] as Vec3[]).map(axis=>localToWorldPoint(axis,rigid).map((val,i)=>val-origin[i]));
+    positions=new Float32Array(src.length);
+    let minX=Infinity,minY=Infinity,minZ=Infinity,maxX=-Infinity,maxY=-Infinity,maxZ=-Infinity;
+    const ox=origin[0],oy=origin[1],oz=origin[2],ux=u[0],uy=u[1],uz=u[2],vx=v[0],vy=v[1],vz=v[2],wx=w[0],wy=w[1],wz=w[2];
+    for(let i=0;i<src.length;i+=3){
+      const x=src[i],y=src[i+1],z=src[i+2];
+      const px=positions[i]=ox+x*ux+y*vx+z*wx;
+      const py=positions[i+1]=oy+x*uy+y*vy+z*wy;
+      const pz=positions[i+2]=oz+x*uz+y*vz+z*wz;
+      if(px<minX)minX=px;if(px>maxX)maxX=px;
+      if(py<minY)minY=py;if(py>maxY)maxY=py;
+      if(pz<minZ)minZ=pz;if(pz>maxZ)maxZ=pz;
+    }
+    bounds=src.length?{min:[minX,minY,minZ],max:[maxX,maxY,maxZ]}:{min:[0,0,0],max:[0,0,0]};
+  }
+  return {id:node.id,name:node.name,color:node.color,reference:node.reference,...(node.role==='hole'?{hole:true}:{}),positions,indices,volume:entry.volume,bounds};
+}
 /** With `probe`, only that node is built and reported, from a document that is already validated. */
-function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCylinderOrigins=false, retry?:{value:boolean}, probe?:Probe): GeometryResult {
+function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCylinderOrigins=false, retry?:{value:boolean}, probe?:Probe, bodyCache?:BodyMeshCache): GeometryResult {
   const doc = probe?input:validateDocument(input); const cache = new Map<string, Manifold>(); const owned = new Set<Manifold>();
   const keep = (m: Manifold) => { owned.add(m); return m; };
   const profiles=new Set<CrossSection>(),profileCache=new WeakMap<CodeProfile,CrossSection>();
@@ -442,13 +498,23 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
     }
     return solid;
   };
+  const buildScaled = (id: string): Manifold => {
+    const node = doc.nodes[id];
+    try {
+      const solid = node.kind === 'instance' ? construct(id, node) : buildLocal(id);
+      const scaled = keep(solid.scale(node.transform.scale));
+      const status = scaled.status();
+      if (status !== 'NoError') throw new Error(t`${node.name}: ${status}. Import a closed, consistently oriented solid mesh.`);
+      if(scaled.volume()< -1e-8)throw new Error(t`${node.name}: reversed solid winding produces negative volume. Reorient the mesh faces before importing.`);
+      return scaled;
+    } catch(error){if(error instanceof FeatureEvaluationError)throw error;throw new FeatureEvaluationError({source:'feature',id,...(error&&typeof error==='object'&&'code'in error&&typeof error.code==='string'?{code:error.code}:{}),message:`${node.name}: ${error instanceof Error?error.message:String(error)}`});}
+  };
   const build = (id: string): Manifold => {
     const cached = cache.get(id); if (cached) return cached;
     const node = doc.nodes[id];
     try {
-    const solid = node.kind === 'instance' ? construct(id, node) : buildLocal(id);
+    const scaled = buildScaled(id);
     // Both Manifold and the viewport use fixed-axis X, then Y, then Z rotations.
-    const scaled = keep(solid.scale(node.transform.scale));
     const rotated = keep(scaled.rotate(node.transform.rotation));
     const result = keep(rotated.translate(node.transform.position));
     const status = result.status();
@@ -476,6 +542,21 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
       const node=doc.nodes[id];
       if(node.kind==='mesh'&&node.surface)return referenceMesh(node);
       if(isSheetNode(doc,id))return sheetMesh(doc,node);
+      const shapeKey=bodyCache&&!exactCylinderOrigins?bodyShapeKey(doc,id):undefined;
+      if(shapeKey){
+        const hit=bodyCache!.get(shapeKey);
+        if(hit)return transformCachedBody(hit,node);
+      }
+      if(shapeKey){
+        const scaled=buildScaled(id),mesh=scaled.getMesh();
+        const positions=new Float32Array(mesh.numVert*3);
+        for(let i=0;i<mesh.numVert;i++)for(let j=0;j<3;j++)positions[i*3+j]=mesh.vertProperties[i*mesh.numProp+j];
+        const b=scaled.boundingBox(),entry:CachedBodyMesh={positions,indices:new Uint32Array(mesh.triVerts),volume:scaled.volume(),bounds:{min:[...b.min],max:[...b.max]},bytes:positions.byteLength+mesh.triVerts.byteLength};
+        const out=transformCachedBody(entry,node);
+        // Only cache meshes with no collapsed vertices so a repair pass is never skipped.
+        if(node.reference||!hasCollapsedVertices(out))bodyCache!.set(shapeKey,entry);
+        return out;
+      }
       const solid=build(id),mesh=solid.getMesh();
       const positions = new Float32Array(mesh.numVert * 3);
       for (let i = 0; i < mesh.numVert; i++) for (let j = 0; j < 3; j++) positions[i * 3 + j] = mesh.vertProperties[i * mesh.numProp + j];
