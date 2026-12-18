@@ -72,7 +72,33 @@ function callText(ast:ShapeAst,nested=false):string{
  if(!nested)callTexts.set(ast,text);return text;
 }
 export const codeShapeOperation=(shape:CodeShape):string|undefined=>shapeOperations.get(shape);
-export function compileCode(program:CodeProgram):CompiledCode{try{return compileCodeInner(program);}catch(error){if(error instanceof ParameterResourceLimitError)throw new CadCodeError(error.message,0,program?.source??'','resource-limit');throw error;}}
+const CODE_CACHE_MAX=64;
+const codeCompileCache=new Map<string,CompiledCode>();
+const TOKEN_RE=/(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|[A-Za-z][A-Za-z0-9_]*|(?:==|!=|<=|>=|&&|\|\|)|[=;:,()[\]{}+*/%!?<>|-]/y;
+function codeCacheKey(program:CodeProgram):string|undefined{
+ if(!object(program)||(program.version!==1&&program.version!==2)||program.language!=='brickwright-cad-script'||typeof program.source!=='string'||!object(program.parameters)||Object.keys(program).some(key=>!['version','language','source','parameters'].includes(key)))return undefined;
+ const params=program.parameters,keys=Object.keys(params);
+ if(!keys.length)return `${program.version}\0${program.source}`;
+ keys.sort();
+ const parts:string[]=[];
+ for(const k of keys){const v=params[k];if(typeof v!=='string')return undefined;parts.push(`${k}=${v}`);}
+ return `${program.version}\0${program.source}\0${parts.join('\0')}`;
+}
+export function compileCode(program:CodeProgram):CompiledCode{
+ const key=codeCacheKey(program);
+ if(key!==undefined){
+  const hit=codeCompileCache.get(key);
+  if(hit){codeCompileCache.delete(key);codeCompileCache.set(key,hit);return hit;}
+ }
+ try{
+  const compiled=compileCodeInner(program);
+  if(key!==undefined){
+   codeCompileCache.set(key,compiled);
+   if(codeCompileCache.size>CODE_CACHE_MAX)codeCompileCache.delete(codeCompileCache.keys().next().value!);
+  }
+  return compiled;
+ }catch(error){if(error instanceof ParameterResourceLimitError)throw new CadCodeError(error.message,0,program?.source??'','resource-limit');throw error;}
+}
 function compileCodeInner(program:CodeProgram):CompiledCode {
  const source=program?.source;
  const fail=(message:string,at=0):never=>{throw new CadCodeError(message,at,typeof source==='string'?source:'');};
@@ -80,9 +106,9 @@ function compileCodeInner(program:CodeProgram):CompiledCode {
  if(!object(program)||(program.version!==1&&program.version!==2)||program.language!=='brickwright-cad-script'||typeof source!=='string'||!object(program.parameters)||Object.keys(program).some(key=>!['version','language','source','parameters'].includes(key)))fail(t('Unsupported code program schema'));
  if(new TextEncoder().encode(source).length>CODE_LIMITS.sourceBytes)limited(t('Source exceeds 32 KiB'));
  const tokens:Token[]=[];let at=0;
- while(at<source.length){if(/\s/.test(source[at])){at++;continue;}if(source.slice(at,at+2)==='//'){const end=source.indexOf('\n',at);at=end<0?source.length:end+1;continue;}
+ while(at<source.length){if(/\s/.test(source[at])){at++;continue;}if(source.charCodeAt(at)===47&&source.charCodeAt(at+1)===47){const end=source.indexOf('\n',at);at=end<0?source.length:end+1;continue;}
   if(source[at]===String.fromCharCode(34)){const begin=at++;let escaped=false;while(at<source.length){const ch=source[at++];if(ch===String.fromCharCode(34)&&!escaped)break;if(ch===String.fromCharCode(92)&&!escaped)escaped=true;else escaped=false;}const literal=source.slice(begin,at);try{JSON.parse(literal);}catch{fail(t('Invalid text literal'),begin);}tokens.push({text:literal,at:begin});if(tokens.length>CODE_LIMITS.tokens)limited(t('Too many source tokens'),at);continue;}
-  const text=/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|^[A-Za-z][A-Za-z0-9_]*|^(?:==|!=|<=|>=|&&|\|\|)|^[=;:,()[\]{}+*/%!?<>|-]/.exec(source.slice(at))?.[0];
+  TOKEN_RE.lastIndex=at;const text=TOKEN_RE.exec(source)?.[0];
   if(!text)fail(t('Unsupported token; use CAD expressions and modeling functions'),at);tokens.push({text:text!,at});at+=text!.length;if(tokens.length>CODE_LIMITS.tokens)limited(t('Too many source tokens'),at);
  }
  const calls:CodeCallAst[]=[],declarations:CodeDeclaration[]=[];

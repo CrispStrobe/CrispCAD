@@ -155,8 +155,27 @@ export type GeometryKernel = Awaited<ReturnType<typeof createGeometryKernel>>;
 // touching union parts) only when distinct manifold vertices collapse to the same Float32 export
 // coordinate. Normal evaluation uses no snapping or gap tolerance.
 function hasCollapsedVertices(mesh:BodyMesh):boolean {
-  const seen=new Set<string>();
-  for(let i=0;i<mesh.positions.length;i+=3){const key=`${mesh.positions[i]},${mesh.positions[i+1]},${mesh.positions[i+2]}`;if(seen.has(key))return true;seen.add(key);}
+  const n=(mesh.positions.length/3)|0;
+  if(n<2)return false;
+  // Zero-allocation open-addressed hash table over exact Float32 bit patterns (normalizing -0 to +0).
+  const u32=new Uint32Array(mesh.positions.buffer,mesh.positions.byteOffset,n*3);
+  let size=16;while(size<n*2)size<<=1;
+  const mask=size-1,table=new Int32Array(size).fill(-1);
+  for(let v=0;v<n;v++){
+    const o=v*3;
+    let bx=u32[o],by=u32[o+1],bz=u32[o+2];
+    if(bx===0x80000000)bx=0;if(by===0x80000000)by=0;if(bz===0x80000000)bz=0;
+    let slot=(Math.imul(bx,0x9e3779b1)^Math.imul(by,0x85ebca6b)^Math.imul(bz,0xc2b2ae35))&mask;
+    while(true){
+      const existing=table[slot];
+      if(existing===-1){table[slot]=v;break;}
+      const eo=existing*3;
+      let ex=u32[eo],ey=u32[eo+1],ez=u32[eo+2];
+      if(ex===0x80000000)ex=0;if(ey===0x80000000)ey=0;if(ez===0x80000000)ez=0;
+      if(ex===bx&&ey===by&&ez===bz)return true;
+      slot=(slot+1)&mask;
+    }
+  }
   return false;
 }
 function weldedDefects(body:BodyMesh):number {
@@ -538,6 +557,7 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
       return {bodies:[],volume:0,triangles:0};
     }
     // Suppressed bodies (the active configuration leaves them out) are not built.
+    let anyCollapsed=false;
     const bodies = activeRoots(doc).map(id => {
       const node=doc.nodes[id];
       if(node.kind==='mesh'&&node.surface)return referenceMesh(node);
@@ -545,7 +565,11 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
       const shapeKey=bodyCache&&!exactCylinderOrigins?bodyShapeKey(doc,id):undefined;
       if(shapeKey){
         const hit=bodyCache!.get(shapeKey);
-        if(hit)return transformCachedBody(hit,node);
+        if(hit){
+          const out=transformCachedBody(hit,node);
+          if(retry&&!anyCollapsed&&!node.reference&&hasCollapsedVertices(out))anyCollapsed=true;
+          return out;
+        }
       }
       if(shapeKey){
         const scaled=buildScaled(id),mesh=scaled.getMesh();
@@ -554,16 +578,20 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
         const b=scaled.boundingBox(),entry:CachedBodyMesh={positions,indices:new Uint32Array(mesh.triVerts),volume:scaled.volume(),bounds:{min:[...b.min],max:[...b.max]},bytes:positions.byteLength+mesh.triVerts.byteLength};
         const out=transformCachedBody(entry,node);
         // Only cache meshes with no collapsed vertices so a repair pass is never skipped.
-        if(node.reference||!hasCollapsedVertices(out))bodyCache!.set(shapeKey,entry);
+        const collapsed=!node.reference&&hasCollapsedVertices(out);
+        if(collapsed)anyCollapsed=true;
+        else bodyCache!.set(shapeKey,entry);
         return out;
       }
       const solid=build(id),mesh=solid.getMesh();
       const positions = new Float32Array(mesh.numVert * 3);
       for (let i = 0; i < mesh.numVert; i++) for (let j = 0; j < 3; j++) positions[i * 3 + j] = mesh.vertProperties[i * mesh.numProp + j];
       const bounds = solid.boundingBox();
-      return { id, name: node.name, color: node.color, reference: node.reference,...(node.role==='hole'?{hole:true}:{}), positions, indices: new Uint32Array(mesh.triVerts), volume: solid.volume(), bounds };
+      const out={ id, name: node.name, color: node.color, reference: node.reference,...(node.role==='hole'?{hole:true}:{}), positions, indices: new Uint32Array(mesh.triVerts), volume: solid.volume(), bounds };
+      if(retry&&!anyCollapsed&&!node.reference&&hasCollapsedVertices(out))anyCollapsed=true;
+      return out;
     });
-    if(retry)retry.value=bodies.some(body=>!body.reference&&hasCollapsedVertices(body));
+    if(retry)retry.value=anyCollapsed;
     return { sourceKey:documentGeometryKey(doc), bodies, volume: bodies.filter(b=>!b.reference&&!b.hole).reduce((s, b) => s + b.volume, 0), triangles: bodies.filter(b=>!b.reference&&!b.hole).reduce((s, b) => s + b.indices.length / 3, 0) };
   } finally { for (const solid of [...owned].reverse()) solid.delete();for(const profile of [...profiles].reverse())profile.delete(); }
 }
