@@ -138,6 +138,63 @@ function segmentPierces(p:readonly number[],q:readonly number[],a:readonly numbe
 function trianglesCross(a:readonly number[],b:readonly number[],c:readonly number[],d:readonly number[],e:readonly number[],f:readonly number[]):boolean{
  return segmentPierces(a,b,d,e,f)||segmentPierces(b,c,d,e,f)||segmentPierces(c,a,d,e,f)||segmentPierces(d,e,a,b,c)||segmentPierces(e,f,a,b,c)||segmentPierces(f,d,a,b,c);
 }
+/** Whether two triangles on opposite sides of the same plane overlap with positive 2D area. */
+function trianglesTouchCoplanar(a:readonly number[],b:readonly number[],c:readonly number[],n1:readonly number[],d1:number,d:readonly number[],e:readonly number[],f:readonly number[],n2:readonly number[],tol:number):boolean{
+ if(dot(n1,n2)>-0.999)return false;
+ if(Math.abs(dot(n1,d)-d1)>tol||Math.abs(dot(n1,e)-d1)>tol||Math.abs(dot(n1,f)-d1)>tol)return false;
+ const ax=Math.abs(n1[0])>=Math.abs(n1[1])&&Math.abs(n1[0])>=Math.abs(n1[2])?0:Math.abs(n1[1])>=Math.abs(n1[2])?1:2;
+ const u=(ax+1)%3,v=(ax+2)%3,proj=(p:readonly number[]):[number,number]=>[p[u],p[v]];
+ const clip:[number,number][]=[proj(a),proj(b),proj(c)];
+ if((clip[1][0]-clip[0][0])*(clip[2][1]-clip[0][1])-(clip[1][1]-clip[0][1])*(clip[2][0]-clip[0][0])<0)[clip[1],clip[2]]=[clip[2],clip[1]];
+ let poly:[number,number][]=[proj(d),proj(e),proj(f)];
+ for(let edge=0;edge<3;edge++){
+  const P=clip[edge],Q=clip[(edge+1)%3],dx=Q[0]-P[0],dy=Q[1]-P[1];
+  const side=(X:[number,number])=>dx*(X[1]-P[1])-dy*(X[0]-P[0]);
+  const next:[number,number][]=[];
+  for(let k=0;k<poly.length;k++){
+   const A=poly[k],B=poly[(k+1)%poly.length],sA=side(A),sB=side(B);
+   if(sA>=0){next.push(A);if(sB<0){const t=sA/(sA-sB);next.push([A[0]+t*(B[0]-A[0]),A[1]+t*(B[1]-A[1])]);}}
+   else if(sB>=0){const t=sA/(sA-sB);next.push([A[0]+t*(B[0]-A[0]),A[1]+t*(B[1]-A[1])]);}
+  }
+  poly=next;if(poly.length<3)return false;
+ }
+ let area2=0;for(let k=0;k<poly.length;k++){const A=poly[k],B=poly[(k+1)%poly.length];area2+=A[0]*B[1]-B[0]*A[1];}
+ return Math.abs(area2)*0.5>tol*tol*10;
+}
+/** Shell indices of distinct shells that touch flush along opposite-facing coplanar triangles. */
+function touchingShells(verts:readonly number[][],faces:readonly Face[],shellOf:Int32Array,tol:number):Set<number>{
+ const n=faces.length,touched=new Set<number>();if(n<2)return touched;
+ const box=new Float64Array(n*6),norms=new Float64Array(n*4);let span=0;
+ faces.forEach((f,i)=>{
+  const a=verts[f[0] as number],b=verts[f[1] as number],c=verts[f[2] as number];
+  const cr=cross(sub(b,a),sub(c,a)),len=Math.hypot(cr[0],cr[1],cr[2]);
+  if(len>0){norms[i*4]=cr[0]/len;norms[i*4+1]=cr[1]/len;norms[i*4+2]=cr[2]/len;norms[i*4+3]=dot([norms[i*4],norms[i*4+1],norms[i*4+2]],a);}
+  for(let k=0;k<3;k++){box[i*6+k]=Math.min(a[k],b[k],c[k])-tol;box[i*6+3+k]=Math.max(a[k],b[k],c[k])+tol;span+=box[i*6+3+k]-box[i*6+k];}
+ });
+ const cell=Math.max(span/(3*n)*2,tol*4,1e-6),grid=new Map<number,number[]>(),at=(v:number)=>Math.floor(v/cell);
+ for(let i=0;i<n;i++){
+  if(!norms[i*4]&&!norms[i*4+1]&&!norms[i*4+2])continue;
+  const lo=[0,1,2].map(k=>at(box[i*6+k])),hi=[0,1,2].map(k=>at(box[i*6+3+k]));
+  if((hi[0]-lo[0]+1)*(hi[1]-lo[1]+1)*(hi[2]-lo[2]+1)>4096)continue;
+  for(let x=lo[0];x<=hi[0];x++)for(let y=lo[1];y<=hi[1];y++)for(let z=lo[2];z<=hi[2];z++){const key=cellHash(x,y,z),list=grid.get(key);if(list)list.push(i);else grid.set(key,[i]);}
+ }
+ const seenPair=new Set<string>();
+ for(const list of grid.values()){
+  for(let a=0;a<list.length;a++)for(let b=a+1;b<list.length;b++){
+   const i=list[a],j=list[b],si=shellOf[i],sj=shellOf[j];
+   if(si===sj)continue;
+   const pairKey=si<sj?`${si},${sj}`:`${sj},${si}`;if(seenPair.has(pairKey))continue;
+   if([0,1,2].some(k=>box[i*6+k]>box[j*6+3+k]||box[j*6+k]>box[i*6+3+k]))continue;
+   const ox=at(Math.max(box[i*6],box[j*6])),oy=at(Math.max(box[i*6+1],box[j*6+1])),oz=at(Math.max(box[i*6+2],box[j*6+2]));
+   if(grid.get(cellHash(ox,oy,oz))!==list)continue;
+   const F=faces[i],G=faces[j];
+   if(trianglesTouchCoplanar(verts[F[0] as number],verts[F[1] as number],verts[F[2] as number],[norms[i*4],norms[i*4+1],norms[i*4+2]],norms[i*4+3],verts[G[0] as number],verts[G[1] as number],verts[G[2] as number],[norms[j*4],norms[j*4+1],norms[j*4+2]],tol)){
+    seenPair.add(pairKey);touched.add(si);touched.add(sj);
+   }
+  }
+ }
+ return touched;
+}
 
 /** Repairs a mesh (positions in mm, indices into them; a triangle soup is fine). */
 export function repairMesh(positions:ArrayLike<number>,indices:ArrayLike<number>,options:MeshRepairInternalOptions={}):MeshRepairResult{
@@ -259,13 +316,14 @@ export function repairMesh(positions:ArrayLike<number>,indices:ArrayLike<number>
   const shells=shellsOf(mesh.faces),shellOf=new Int32Array(mesh.faces.length);shells.forEach((list,k)=>list.forEach(i=>{shellOf[i]=k;}));
   const pairs=crossings(mesh.verts,mesh.faces),own=pairs.filter(([i,j])=>shellOf[i]===shellOf[j]),between=pairs.filter(([i,j])=>shellOf[i]!==shellOf[j]);
   const allClosed=!refused.some(r=>r.kind==='still-open'||r.kind==='one-sided'||r.kind==='large-opening'||r.kind==='open-walk');
-  if(between.length){
-   const overlapping=new Set(between.flatMap(([i,j])=>[shellOf[i],shellOf[j]])),at=round(centre(mesh.verts,mesh.faces[between[0][0]]));
+  const touched=shells.length>1&&allClosed&&!own.length&&options.union?touchingShells(mesh.verts,mesh.faces,shellOf,Math.max(weldMm*10,diagonal*1e-5)):new Set<number>();
+  if(between.length||touched.size){
+   const overlapping=new Set([...between.flatMap(([i,j])=>[shellOf[i],shellOf[j]]),...touched]);
    const union=allClosed&&!own.length?options.union:undefined;
    const parts=shells.map(list=>{const faces=list.map(i=>mesh.faces[i]);return {list,faces,volume:signedVolume(mesh.verts,faces)};});
    const result=union?.(parts.map(({faces,volume})=>{const ids=new Map<number,number>(),positions:number[]=[],indices:number[]=[];for(const f of faces)for(let k=0;k<3;k++){const v=f[k] as number;let id=ids.get(v);if(id===undefined){id=ids.size;ids.set(v,id);positions.push(...mesh.verts[v]);}indices.push(id);}return {positions,indices,inward:volume<0};}));
    if(result&&result.indices.length){merged=result;changes.push({kind:'merged-shells',count:overlapping.size,volumeBeforeMm3:parts.reduce((s,p)=>s+p.volume,0),volumeAfterMm3:result.volume});}
-   else refused.push({kind:'overlapping-shells',count:overlapping.size,at});
+   else if(between.length)refused.push({kind:'overlapping-shells',count:new Set(between.flatMap(([i,j])=>[shellOf[i],shellOf[j]])).size,at:round(centre(mesh.verts,mesh.faces[between[0][0]]))});
   }
   if(own.length)refused.push({kind:'crosses-itself',count:own.length,at:round(centre(mesh.verts,mesh.faces[own[0][0]]))});
  }

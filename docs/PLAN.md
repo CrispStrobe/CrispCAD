@@ -82,7 +82,7 @@ joint; a real weighed and timed print against the estimate; profile sharing betw
 turning on the bed. **Done when** each measurement is in the profile or HISTORY.md. List: [PRINTING.md](PRINTING.md).
 
 **P41. Small follow-ups (each S, take along).**
-- P27: run the LDraw corpus through `repair`; self-crossing inside one shell is only found, not fixed; two shells touching in a face stay two.
+- P27: self-crossing inside one shell is only found, not fixed. (The 185-part LDraw STL corpus repair check and merging two shells touching flush in a face are done — HISTORY.md.)
 - P23: kernel faults still in USD BRep 1.0.2 (elbow with a ball, refused by the P23a guard; non-square rounded corners up to
   0.24 % off; an outline missing its axis by 0.00001 mm fails to revolve): look again at the next USD BRep release.
 

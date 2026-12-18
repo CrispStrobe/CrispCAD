@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Mesh repair (P27): broken STLs made here, so that each fault is known exactly. The repair must close, turn and
 // clean what it safely can, list each change, refuse the rest by name, and the result must be what Manifold builds.
-import {readFileSync} from 'node:fs';
+import {readdirSync,readFileSync} from 'node:fs';
 import {beforeAll,describe,expect,it} from 'vitest';
 import {createCadSession,createCommandRunner,formatMeshRepair,setLocale} from '@brickwright/cad-core';
 import type {MeshRepairHost,MeshRepairResult} from '@brickwright/cad-core';
@@ -44,9 +44,9 @@ describe('repairMesh',()=>{
   // A cube and its mirror image at x = 10: their faces there lie on each other facing opposite ways.
   const glued=repair([...cube(),...mirrorX(cube(),10)]);
   expect(kinds(glued)).toEqual({'inner-pair':2});expect(glued.solid).toBe(true);expect(built(glued)).toBeCloseTo(2000,3);
-  // Side by side with their own triangles on x = 10: two shells that touch in a face; still a solid of both.
+  // Side by side with their own triangles on x = 10: two shells that touch in a face are merged into one solid shell.
   const touching=repair([...cube(),...cube(10,[10,0,0])]);
-  expect(touching.solid).toBe(true);expect(built(touching)).toBeCloseTo(2000,3);
+  expect(touching.solid).toBe(true);expect(touching.after.shells).toBe(1);expect(kinds(touching)['merged-shells']).toBe(2);expect(built(touching)).toBeCloseTo(2000,3);
  });
  it('merges overlapping shells (a double shell a little off) with the mesh kernel',()=>{
   const r=repair([...cube(),...cube(10,[3,3,3])]);
@@ -92,6 +92,32 @@ describe('repairMesh',()=>{
   expect(r.solid).toBe(true);expect(kinds(r)['turned-triangles']).toBe(4);expect(r.changes.filter(c=>c.kind==='closed-opening')).toHaveLength(3);
   // About 2 s on a quiet machine; the bound only catches a runaway (the Mac is shared, its load reaches 60).
   expect(ms).toBeLessThan(120000);
+ },180000);
+ it('runs the bundled LDraw STL corpus through repair without breaking any solid (P41 / P27)',()=>{
+  const dir='library/meshes/ldraw',files=readdirSync(dir).filter(f=>f.endsWith('.stl')).sort();
+  expect(files.length).toBeGreaterThanOrEqual(185);
+  let mergedCount=0,turnedCount=0;
+  for(const file of files){
+   const parsed=meshFileFragment(file,readFileSync(`${dir}/${file}`));
+   expect(parsed,file).toBeDefined();
+   for(const id of parsed!.fragment.roots){
+    const node=parsed!.fragment.nodes[id] as {kind:string;positions:number[];indices:number[]};
+    if(node.kind!=='mesh')continue;
+    const before=kernel.evaluate(parsed!.fragment).volume;
+    const r=repairMesh(node.positions,node.indices,{union:shells=>kernel.unionShells(shells)});
+    expect(r.solid,`${file}: refused=${JSON.stringify(r.refused)}`).toBe(true);
+    expect(r.refused,file).toEqual([]);
+    const after=built(r);
+    expect(after,file).toBeGreaterThan(0);
+    const flippedShell=r.changes.some(c=>c.kind==='turned-shell');
+    if(before>0&&!flippedShell)expect(Math.abs(after-before)/before,`${file}: vol ${before} -> ${after}`).toBeLessThan(0.01);
+    if(r.changes.some(c=>c.kind==='merged-shells'))mergedCount++;
+    if(flippedShell)turnedCount++;
+   }
+  }
+  // 7930.stl merges two flush-touching shells into one; 98369.stl flips an inside-out handle shell and merges it.
+  expect(mergedCount).toBeGreaterThanOrEqual(2);
+  expect(turnedCount).toBeGreaterThanOrEqual(1);
  },180000);
 });
 
