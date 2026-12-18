@@ -889,22 +889,45 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
     }
     return unsupported(path.replace('Shape.','shape.'));
    }
-   const parseConnectorDef=(raw:Value):KcadConnectorFrame=>{
+   const resolveCanonicalTopologyOrigin=(ref:string,partShape:Shape):{origin:Vec3;axis:Vec3}|undefined=>{
+    const m=/^(?:@kc\[[^/\]]+\/face\/)?(top|bottom|front|back|left|right|center)\]?$/i.exec(ref.trim());
+    if(!m||KCAD_FEATURE.test(partShape.source))return undefined;
+    let tree;try{tree=compileCode({version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:programSource(partShape.source)}).shape;}catch{return undefined;}
+    const b=shapeBoundsBySide(tree);
+    if(b.min.some(v=>v===undefined)||b.max.some(v=>v===undefined))return undefined;
+    const min=b.min as Vec3,max=b.max as Vec3,cx=(min[0]+max[0])/2,cy=(min[1]+max[1])/2,cz=(min[2]+max[2])/2;
+    switch(m[1].toLowerCase()){
+     case 'top':return {origin:[cx,cy,max[2]],axis:[0,0,1]};
+     case 'bottom':return {origin:[cx,cy,min[2]],axis:[0,0,-1]};
+     case 'front':return {origin:[cx,min[1],cz],axis:[0,-1,0]};
+     case 'back':return {origin:[cx,max[1],cz],axis:[0,1,0]};
+     case 'left':return {origin:[min[0],cy,cz],axis:[-1,0,0]};
+     case 'right':return {origin:[max[0],cy,cz],axis:[1,0,0]};
+     case 'center':return {origin:[cx,cy,cz],axis:[0,0,1]};
+    }
+    return undefined;
+   };
+   const parseConnectorDef=(raw:Value,partShape:Shape):KcadConnectorFrame=>{
     if(!plain(raw))return unsupported('connector definition');
     const orig=raw.origin;
-    let origin:Vec3;
+    let origin:Vec3,defaultAxis:Vec3=[0,0,1];
     if(Array.isArray(orig))origin=vector(orig) as Vec3;
     else if(plain(orig)&&orig.kind==='vec3')origin=vector(orig.value) as Vec3;
-    else if(typeof orig==='string'||(plain(orig)&&orig.kind==='topology'))return unsupported('topology connector origin');
+    else if(typeof orig==='string'||(plain(orig)&&orig.kind==='topology')){
+     const ref=typeof orig==='string'?orig:typeof orig.ref==='string'?orig.ref:typeof orig.id==='string'?orig.id:'';
+     const resolved=ref?resolveCanonicalTopologyOrigin(ref,partShape):undefined;
+     if(!resolved)return unsupported('topology connector origin');
+     origin=resolved.origin;defaultAxis=resolved.axis;
+    }
     else origin=[0,0,0];
     const axRaw=raw.axis??raw.normal;
-    const axis=(axRaw!==undefined?vector(axRaw):[0,0,1]) as Vec3;
+    const axis=(axRaw!==undefined?vector(axRaw):defaultAxis) as Vec3;
     return {origin,axis};
    };
    if(self instanceof PartRef){
     if(path==='PartRef.connector'){
      const cname=args[0];if(typeof cname!=='string')return unsupported('connector name');
-     if(args.length>=2&&args[1]!==undefined){self.entry.connectors.set(cname,parseConnectorDef(args[1]));return self;}
+     if(args.length>=2&&args[1]!==undefined){self.entry.connectors.set(cname,parseConnectorDef(args[1],self.entry.rawShape));return self;}
      const c=self.entry.connectors.get(cname);if(!c)return fail(t`Unknown connector “${cname}” on part “${self.entry.name}”`);
      const wo:Vec3=[self.entry.at[0]+c.origin[0],self.entry.at[1]+c.origin[1],self.entry.at[2]+c.origin[2]];
      return new ConnectorRef(self.assembly,self.entry.name,cname,wo,c.axis);
@@ -919,7 +942,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
      case 'Assembly.part':{const name=args[0];if(typeof name!=='string')return unsupported('part name');const value=args[1] instanceof Procedure?call(args[1],[]):args[1];if(value instanceof Assembly)return unsupported('nested assembly');
       const rawShape=asShape(value),opts=plain(args[2])?args[2]:undefined;
       const connectors=new Map<string,KcadConnectorFrame>();
-      if(opts&&plain(opts.connectors)){for(const [cname,cdef] of Object.entries(opts.connectors))connectors.set(cname,parseConnectorDef(cdef));}
+      if(opts&&plain(opts.connectors)){for(const [cname,cdef] of Object.entries(opts.connectors))connectors.set(cname,parseConnectorDef(cdef,rawShape));}
       let at:Vec3=[0,0,0],connectParent:string|undefined;
       if(opts&&opts.connect!==undefined){
        if(opts.at!==undefined)return fail(t('assembly.part cannot combine at and connect'));

@@ -144,4 +144,32 @@ describe('kernelCAD assemblies: connect and mates (P9)',()=>{
    return a.model();
   `,{},{ownWork:true})).rejects.toThrow(/closed mate loop/i);
  });
+
+ it('resolves canonical face topology connector origins and refuses arbitrary feature refs',async()=>{
+  const source=`
+   const stack = assembly('stack');
+   const base = stack.part('base', box(40, 20, 10), {
+     connectors: { top: { origin: '@kc[base/face/top]' } }
+   });
+   stack.part('cap', box(20, 10, 6), {
+     connectors: { bottom: { origin: { kind: 'topology', ref: 'bottom' } } },
+     connect: { connector: 'bottom', to: base.connector('top') }
+   });
+   return stack.model();
+  `;
+  const res=await importKernelCADFile('stack.kcad.ts',source,{},{ownWork:true});
+  validateDocument(res.fragment);
+  const cap=kernel.evaluate(res.fragment).bodies.find(b=>b.name.endsWith('cap'))!;
+  // Base [0..40, 0..20, 0..10] top centre is (20, 10, 10); cap [0..20, 0..10, 0..6] bottom centre is (10, 5, 0)
+  // -> cap shifts by (10, 5, 10) to [10..30, 5..15, 10..16].
+  for(let i=0;i<3;i++){
+   expect(Math.abs(cap.bounds.min[i]-[10,5,10][i])).toBeLessThan(1e-6);
+   expect(Math.abs(cap.bounds.max[i]-[30,15,16][i])).toBeLessThan(1e-6);
+  }
+  await expect(importKernelCADFile('bad-topo.kcad.ts',`
+   const a = assembly('a');
+   a.part('p1', box(10, 10, 10), { connectors: { hole: { origin: '@kc[hole1/face/wall]' } } });
+   return a.model();
+  `,{},{ownWork:true})).rejects.toThrow(/topology connector origin/i);
+ });
 });
