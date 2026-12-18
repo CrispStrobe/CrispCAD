@@ -42,7 +42,8 @@ export const messages:Record<string,string>={
  'The file exceeds the {0} MiB limit of this host.':'Die Datei überschreitet die Grenze dieser Umgebung von {0} MiB.',
  // faces (face-listing.ts) and cad_faces.
  'List the exact faces of bodies with their stable names, optionally of one surface kind or nearest a point; read-only':'Exakte Flächen von Körpern mit ihren stabilen Namen auflisten, wahlweise einer Flächenart oder nächstgelegen zu einem Punkt; nur lesend',
- 'Usage: faces [all|"name"|id ...] [--kind plane|cylinder|cone|sphere|torus|…] [--near X,Y,Z].':'Verwendung: faces [all|"Name"|ID ...] [--kind plane|cylinder|cone|sphere|torus|…] [--near X,Y,Z].',
+ 'Usage: faces [all|"name"|id ...] [--kind plane|cylinder|cone|sphere|torus|…] [--direction +z|-z|X,Y,Z] [--min-radius mm] [--max-radius mm] [--box x1,y1,z1,x2,y2,z2] [--near X,Y,Z].':'Verwendung: faces [all|"Name"|ID ...] [--kind plane|cylinder|cone|sphere|torus|…] [--direction +z|-z|X,Y,Z] [--min-radius mm] [--max-radius mm] [--box x1,y1,z1,x2,y2,z2] [--near X,Y,Z].',
+ '{0} ({1}): {2} of {3} edges':'{0} ({1}): {2} von {3} Kanten',
  '{0} ({1}): {2} of {3} faces{4}':'{0} ({1}): {2} von {3} Flächen{4}',
  '{0} mm away':'{0} mm entfernt',
  // MCP tool descriptions (apps/mcp/host.mjs).

@@ -63,5 +63,16 @@ it('cad_faces lists the same faces over MCP',async()=>{
   expect(listed.bodies[0].faces[0].distanceMm).toBeCloseTo(6,3);
   expect(listed.kernel.id).toBe('smlib');
   await expect(mcp.call('cad_faces',{near:[0,0]})).rejects.toThrow(/Invalid near/);
+  // Direction, radius, and box filters on cad_faces and cad_edges (P33).
+  const {revision:r2}=await mcp.call('cad_get_model');
+  await mcp.call('cad_run_commands',{commands:'cylinder 3 10 30,0,5',expectedRevision:r2});
+  const topFaces=await mcp.call('cad_faces',{direction:'+z',box:[-15,-10,3,15,10,5]});
+  expect(topFaces.bodies.flatMap((b:{faces:unknown[]})=>b.faces)).toHaveLength(1);
+  const cylFaces=await mcp.call('cad_faces',{kind:'cylinder',minRadiusMm:2.5,maxRadiusMm:3.5});
+  expect(cylFaces.bodies.flatMap((b:{faces:unknown[]})=>b.faces)).toHaveLength(1);
+  const vertEdges=await mcp.call('cad_edges',{kind:'line',direction:'z'});
+  expect(vertEdges.bodies.flatMap((b:{edges:unknown[]})=>b.edges)).toHaveLength(4);
+  const circEdges=await mcp.call('cad_edges',{kind:'circle',minRadiusMm:2.5,maxRadiusMm:3.5});
+  expect(circEdges.bodies.flatMap((b:{edges:unknown[]})=>b.edges)).toHaveLength(2);
  }finally{await mcp.dispose();}
 },240000);

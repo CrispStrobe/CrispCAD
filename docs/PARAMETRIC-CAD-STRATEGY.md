@@ -287,8 +287,7 @@ pegs and material in the printer profile with P28, pins per pair and the first-l
 command with P24, FreeCAD colours and names with P26).
 - With P19: "go back to here" is a view state, not saved; a move that breaks a working feature is undone, naming the feature.
 - With P24: tasks for agents judged from the saved file only, including "every parameter +10 % still builds". MCP tools in groups,
-  so that the default list is shorter; errors always carry a fix. Face and edge lists for agents filtered by kind, direction,
-  radius and box.
+  so that the default list is shorter; errors always carry a fix.
 - With P12.0: tap a finished rounding to remove just that edge; prompts that say the next step and can be tapped.
 - With P12b: surface through a network of curves and from four boundary curves; extend a surface (P12d); split at creases before
   meshing.
