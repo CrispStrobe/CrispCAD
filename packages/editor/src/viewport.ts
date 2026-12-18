@@ -21,7 +21,7 @@ import type { CadSession, Transform, Vec3 } from '@brickwright/cad-core';
 import type { GeometryResult } from '@brickwright/cad-geometry';
 import { TOUCH_SLOP_PX, createTouchTracker } from './vendor/touch-gestures.js';
 import {displayGridSpacing,workplaneGridGeometry,type GridDisplay} from './workplane-grid.js';
-import {surfaceGeometry} from './surface-geometry.js';
+import {surfaceAndEdges} from './surface-geometry.js';
 import {componentAppearance} from './component-appearance.js';
 import {robotWires,createRobotWiring} from './robot-wiring.js';
 import {mountResizeControls} from './resize-controls.js';
@@ -625,7 +625,8 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
           continue;
         }
       }
-      const geometry=appearance??surfaceGeometry(body.positions,body.indices);
+      const built = appearance ? undefined : surfaceAndEdges(body.positions, body.indices, Math.PI / 6, 28);
+      const geometry = appearance ?? built!.surface;
       // A sheet (version 62) is open: both sides are shown, and so are its open edges, red where a join has not closed yet.
       const material = new THREE.MeshStandardMaterial({ color: body.hole?'#9eb8c8':appearance?'#ffffff':body.color,vertexColors:!!appearance,transparent:!!body.hole||!!body.sheet,opacity:body.hole?.3:body.sheet?.82:1,depthWrite:!body.hole, metalness: 0.08, roughness: 0.65, flatShading: false,...(body.sheet?{side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}:{}) });
       const mesh = new THREE.Mesh(geometry, material); mesh.userData.id = body.id;
@@ -640,7 +641,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       // previews write a delta directly to the local matrix.
       mesh.matrixAutoUpdate = false;
       if(appearance){geometry.computeBoundingBox();meshBounds.register(mesh,geometry.getAttribute('position').array as Float32Array,{min:geometry.boundingBox!.min.toArray(),max:geometry.boundingBox!.max.toArray()});}else meshBounds.register(mesh,body.positions,body.bounds);
-      const outline = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 28), new THREE.LineBasicMaterial({ color: '#172a36', transparent: true, opacity: 0.8 })); mesh.add(outline);
+      const outline = new THREE.LineSegments(built ? built.edges : new THREE.EdgesGeometry(geometry, 28), new THREE.LineBasicMaterial({ color: '#172a36', transparent: true, opacity: 0.8 })); mesh.add(outline);
       outline.matrixAutoUpdate = false;
       meshes.set(body.id, mesh); outlines.set(body.id, outline);
       meshCache.set(body.id,{color:body.color,hole:!!body.hole,sheet:!!body.sheet,unfinished:!!body.unfinished,openEdgesKey,positions:body.positions,indices:body.indices,hasAppearance:!!appearance,shapeKey,...(node?{transform:structuredClone(node.transform)}:{})});
