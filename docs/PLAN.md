@@ -106,5 +106,4 @@ the ratchet green.
 - Print the P37 coupons and the UNO case ([PRINTING.md](PRINTING.md#the-uno-r3-case)); optionally a weighed print for P38.
 - Try the P12d freeform prototype and answer its four questions ([FREEFORM.md](FREEFORM.md#questions-for-the-owner)).
 - A real iPad and pencil test of the tool base and P12's tools; physical iPad measurement (CONVERGENCE task 1).
-- macOS app: `.igs`/`.iges` in `Main.swift` and new menu entries were never built; build and smoke-test when the owner allows.
 - BrickWright required status checks (so `--auto` would wait): BrickWright handoff T11.
