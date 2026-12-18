@@ -101,9 +101,12 @@ describe('twist lock',()=>{
   expect(done.output).toMatch(/check · Roof of the socket: 12\.5 mm \(at most 10 mm\)/);
   const doc=s.state.document;
   expect(overlap(doc,'Base','Lid')).toBeLessThan(1e-3);expect(pieces(doc,'Base')).toBe(1);expect(pieces(doc,'Lid')).toBe(1);
-  // Turned by 30° a lug lies over the groove's floor: 3.15 mm of cap under it (lug bottom at 6 − 0.6 − 2, less the play).
-  const lid=kernel.evaluate(doc).bodies.find(b=>b.id===named(doc,'Lid'))!,r=6+.6,a=30*Math.PI/180,floor=insideAlong(lid,[r*Math.cos(a),r*Math.sin(a),9],[0,0,1])[0];
-  expect(floor[0]).toBeCloseTo(1,6);expect(floor[1]-floor[0]).toBeCloseTo(3.15,6);
+  // Past the entry (20°) the groove's floor is 3.15 mm (lug bottom at 6 − 0.6 − 2, less the play); at the locked end (30°) the 0.3 mm detent pocket steps down to 2.85 mm.
+  const lid=kernel.evaluate(doc).bodies.find(b=>b.id===named(doc,'Lid'))!,r=6+.6;
+  const aMid=20*Math.PI/180,floorMid=insideAlong(lid,[r*Math.cos(aMid),r*Math.sin(aMid),9],[0,0,1])[0];
+  expect(floorMid[0]).toBeCloseTo(1,6);expect(floorMid[1]-floorMid[0]).toBeCloseTo(3.15,6);
+  const aLock=30*Math.PI/180,floorLock=insideAlong(lid,[r*Math.cos(aLock),r*Math.sin(aLock),9],[0,0,1])[0];
+  expect(floorLock[0]).toBeCloseTo(1,6);expect(floorLock[1]-floorLock[0]).toBeCloseTo(2.85,5);
   // At the entry (0°) there is no floor: the lug passes.
   expect(insideAlong(lid,[r,0,9],[0,0,1])[0][0]).toBeGreaterThan(5);
  },120_000);

@@ -63,7 +63,7 @@ export const JOINTS:Readonly<Record<JointKind,JointDefinition>>=Object.freeze({
   parts:[{part:0,body:'first',operation:'union'},{part:1,body:'second',operation:'subtract'},{part:2,body:'first',operation:'subtract'}]},
  'twist-lock':{kind:'twist-lock',name:'Twist lock',hint:'Push the second body onto a round boss with lugs and turn it (bayonet)',fit:'twist-lock',bodies:2,main:'diameter',
   parameters:[P('diameter','Boss diameter','mm',4,80,'The round boss on the first body'),P('height','Boss height','mm',2,60,'How far the boss reaches into the second body'),P('lugs','Lugs','scalar',2,4,'Lugs around the boss',true),
-   P('lug','Lug reach','mm',.5,5,'How far each lug stands out of the boss'),P('lug_height','Lug height','mm',1,10,'Along the axis'),P('lug_width','Lug width','mm',1,20,'Around the boss'),P('turn','Turn','deg',10,80,'How far it turns to lock'),P('plate','Second body thickness','mm',.8,60,'Measured where the joint is')],
+   P('lug','Lug reach','mm',.5,5,'How far each lug stands out of the boss'),P('lug_height','Lug height','mm',1,10,'Along the axis'),P('lug_width','Lug width','mm',1,20,'Around the boss'),P('turn','Turn','deg',10,80,'How far it turns to lock'),P('detent','Detent','mm',0,1,'Retaining bump depth at the locked end (0 for none)'),P('plate','Second body thickness','mm',.8,60,'Measured where the joint is')],
   parts:[{part:0,body:'first',operation:'union'},{part:1,body:'second',operation:'subtract'}]},
  'hinge':{kind:'hinge',name:'Print-in-place hinge',hint:'Cuts the body in two along a line and joins the halves with knuckles held by cones, printed in one piece',fit:'print-in-place',bodies:1,main:'length',
   parameters:[P('thick','Body thickness','mm',3,40,'Measured under the face; the knuckles are as thick'),P('length','Hinge length','mm',8,400,'Along the axis'),P('knuckles','Knuckles','scalar',3,15,'An odd number',true),P('reach','Cut size','mm',10,4000,'The cut goes through the whole body')],
@@ -99,11 +99,15 @@ function snapParts(v:Terms){
  return {add:`union(${arm}, ${tooth})`,cut:footprint('-1 mm',`${plate} + 0.5 mm`),pocket:`choose(${sunk} > 0.01 mm, ${footprint(`-${sunk}`,'0.5 mm')}, ${footprint('0.05 mm','0.5 mm')})`};
 }
 function twistParts(v:Terms){
- const {play,diameter,height,lugs,lug,lug_height,lug_width,turn,plate}=Object.fromEntries(Object.entries(v).map(([k,x])=>[k,w(x)]));
+ const {play,diameter,height,lugs,lug,lug_height,lug_width,turn,detent,plate}=Object.fromEntries(Object.entries(v).map(([k,x])=>[k,w(x)]));
  const r=`(${diameter} / 2)`,z0=`(${height} - 0.6 mm - ${lug_height})`,through=`(${height} + ${play} + 1.2 mm > ${plate})`;
  const boss=`move([0, 0, (${height} - 0.2 mm) / 2], cylinder(${r}, ${height} + 0.2 mm, 96))`;
  // A lug with a flat underside: it bears on the groove's flat floor when pulled (a 45° wedge there would spread the socket).
- const one=`move([0, ${lug_width} / 2, 0], rotate([90, 0, 0], extrudeProfile(${lug_width}, polygon2d([[${r} - 0.3 mm, ${z0}], [${r} + ${lug}, ${z0}], [${r} + ${lug}, ${z0} + ${lug_height}], [${r} - 0.3 mm, ${z0} + ${lug_height}]]))))`;
+ const lugBody=`move([0, ${lug_width} / 2, 0], rotate([90, 0, 0], extrudeProfile(${lug_width}, polygon2d([[${r} - 0.3 mm, ${z0}], [${r} + ${lug}, ${z0}], [${r} + ${lug}, ${z0} + ${lug_height}], [${r} - 0.3 mm, ${z0} + ${lug_height}]]))))`;
+ // Retaining detent nib on the lug's underside (45° ramp in radial section, fits inside the entry channel at 0° and clicks into the locked pocket at `turn`).
+ const nibW=`min(${lug_width} * 0.4, 1.2 mm)`;
+ const nib=`choose(${detent} > 0.01 mm, move([0, ${nibW} / 2, 0], rotate([90, 0, 0], extrudeProfile(${nibW}, polygon2d([[${r} + 0.1 mm, ${z0} + 0.05 mm], [${r} + ${lug} - 0.05 mm, ${z0} + 0.05 mm], [${r} + ${lug} - 0.05 mm, ${z0} - ${detent}], [${r} + 0.1 mm, ${z0} - ${detent}]])))), empty())`;
+ const one=`union(${lugBody}, ${nib})`;
  const ring=(shape:string)=>`forRange(i, 0, ${lugs} - 1, 1, rotate([0, 0, i * 360 / ${lugs}], ${shape}))`;
  const socketTop=`(${through} ? ${plate} + 1 mm : ${height} + ${play})`;
  const bore=`move([0, 0, (${socketTop} - 1 mm) / 2], cylinder(${r} + ${play}, ${socketTop} + 1 mm, 96))`;
@@ -115,7 +119,10 @@ function twistParts(v:Terms){
  // The groove the lug turns in: as wide as the lug and its play, turned by `turn` from the entry.
  const spread=`((${lug_width} + 2 * ${play}) / (${r} + ${lug}) * 57.29577951 deg)`;
  const groove=`rotate([0, 0, -${spread} / 2], revolve(${section(`${z0} - ${play}`)}, ${turn} + ${spread}, 96))`;
- return {add:`union(${boss}, ${ring(one)})`,cut:`union(${bore}, ${ring(`union(${entry}, ${groove})`)})`};
+ // Matching detent pocket at the locked angle (`turn`) so the lug nib seats with `play` clearance.
+ const pocketW=`(${nibW} + 2 * ${play})`;
+ const detentPocket=`choose(${detent} > 0.01 mm, rotate([0, 0, ${turn}], move([0, ${pocketW} / 2, 0], rotate([90, 0, 0], extrudeProfile(${pocketW}, polygon2d([[${r} - 0.3 mm, ${z0} - ${play} - ${detent}], [${outer}, ${z0} - ${play} - ${detent}], [${outer}, ${z0} + 0.2 mm], [${r} - 0.3 mm, ${z0} + 0.2 mm]]))))), empty())`;
+ return {add:`union(${boss}, ${ring(one)})`,cut:`union(${bore}, ${ring(`union(${entry}, ${groove}, ${detentPocket})`)})`};
 }
 function hingeParts(v:Terms){
  const {gap,thick,length,knuckles,reach}=Object.fromEntries(Object.entries(v).map(([k,x])=>[k,w(x)]));
@@ -291,7 +298,7 @@ export function jointDefaults(kind:JointKind,m:JointMeasures,play:number,upright
   const limit=upright?JOINT_LIMITS.strainAcross:JOINT_LIMITS.strainAlong,needed=Math.sqrt(1.5*v.thickness*v.hook/limit);
   pick('sunk',Math.max(0,Math.ceil((needed-(v.plate+play))*2)/2));
  }else if(kind==='twist-lock'){
-  const plate=m.plate??8;pick('plate',plate);pick('diameter',12);pick('lugs',2);pick('lug',1);pick('lug_height',2);pick('lug_width',3);pick('turn',30);
+  const plate=m.plate??8;pick('plate',plate);pick('diameter',12);pick('lugs',2);pick('lug',1);pick('lug_height',2);pick('lug_width',3);pick('turn',30);pick('detent',.3);
   pick('height',plate<8?Math.max(2,plate-.3):6);
  }else if(kind==='hinge'){
   const thick=m.plate??m.under??4;pick('thick',thick);
@@ -436,7 +443,7 @@ export function findJoint(doc:CadDocument,name:string):JointInModel{
 export const jointOfNode=(doc:CadDocument,id:string)=>{const node=doc.nodes[id];return node?.kind==='code'&&jointOfProgram(node.program)?jointsInModel(doc).find(j=>Object.values(j.parts).includes(id)):undefined;};
 
 /** Puts a joint into `doc` (one edit): its code objects placed at the frame, each body a Boolean of itself and its parts. */
-export function applyJoint(doc:CadDocument,kind:JointKind,firstBody:string,secondBody:string|undefined,frame:JointFrame,values:JointValues,play:number,name?:string):{id:string;name:string;parts:Record<number,string>}{
+export function applyJoint(doc:CadDocument,kind:JointKind,firstBody:string,secondBody:string|undefined,frame:JointFrame,values:JointValues,play:number,name?:string):{id:string;name:string;parts:Record<number,string>;firstRoot:string;secondRoot?:string}{
  const def=JOINTS[kind];checkJointValues(kind,values);
  const top=(id:string|undefined,which:string)=>{if(!id||!doc.roots.includes(id))throw new Error(t`Choose a top-level body as the ${which}.`);const node=doc.nodes[id];if(node.reference||node.role==='hole')throw new Error(t`${node.name} is a reference or a hole; a joint needs a solid body.`);
   if(doc.joints?.some(j=>j.bodyA===id||j.bodyB===id))throw new Error(t('Detach this body’s joints before adding a printed joint'));return id;};
@@ -474,7 +481,7 @@ export function applyJoint(doc:CadDocument,kind:JointKind,firstBody:string,secon
  }
  // Names: the outermost keeps the body's name; inner Booleans say what they hold.
  for(const nid of Object.keys(doc.nodes)){const n=doc.nodes[nid];if(n.kind==='boolean'&&!doc.roots.includes(nid)&&n.inputs.some(x=>Object.values(parts).includes(x)))doc.nodes[nid]={...n,name:uniqueObjectName(t`${n.name} with ${jointName}`,names)};}
- return {id,name:jointName,parts};
+ return {id,name:jointName,parts,firstRoot:a,...(b?{secondRoot:b}:{})};
 }
 /** Takes a joint out again (one edit): its code objects go, each Boolean left with one input gives way to it. */
 export function removeJoint(doc:CadDocument,joint:JointInModel){
@@ -647,8 +654,10 @@ export function parseJointCommand(session:CadSession,tail:string):JointCommand{
    const values=jointDefaults(kind,measures,play,upright,given);
    for(const p of def.parameters)if(values[p.key]===undefined||!Number.isFinite(values[p.key]))throw new Error(t`Give ${p.key}: this host cannot measure the bodies.`);
    if(target.state.revision!==revision)throw new Error(t('The model changed meanwhile. Try again.'));
-   let made={id:'',name:'',parts:{} as Record<number,string>};
+   let made:ReturnType<typeof applyJoint>={id:'',name:'',parts:{},firstRoot:firstBody};
    recorded(record,invocation,()=>target.editAssembly('Add joint',draft=>{made=applyJoint(draft,kind,firstBody,second,frame,values,play,name);}));
+   const nextSelection=target.state.selection.map(id=>id===firstBody?made.firstRoot:second&&id===second&&made.secondRoot?made.secondRoot:id);
+   if(nextSelection.some((id,i)=>id!==target.state.selection[i]))target.select(nextSelection);
    const checks=jointChecks(kind,values,play,measures,up,activeProfile(target.state.document)?.nozzleMm);
    return [t`Added ${made.name} (${t(def.name)}): ${[firstBody,second].filter(Boolean).map(id=>d.nodes[id!].name).join(' + ')}; ${playText(target.state.document,kind)}.`,
     t`Values: ${def.parameters.map(p=>`${p.key} ${f2(values[p.key])}`).join(', ')}.`,t('Checks (as the parts lie, printed with world Z up):'),formatChecks(checks)].join('\n');

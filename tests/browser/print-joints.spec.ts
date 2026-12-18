@@ -36,7 +36,7 @@ test('a snap fit between a base and its lid: checks with numbers, the arrow pull
  expect(found).toBe(true);
  await expect(panel).toContainText('Snap fit play: play 0.2 mm from the profile Bambu Lab A1 PLA (assumed)');
  await expect(panel).toContainText(/Bending strain of the arm: 0\.\d+ %/);
- await expect(page.getByRole('group',{name:'Kind of joint'}).getByRole('button')).toHaveCount(4);
+ await expect(page.getByRole('group',{name:'Kind of joint'}).getByRole('button')).toHaveCount(6);
  if(m.touch)for(const b of await page.getByRole('group',{name:'Kind of joint'}).getByRole('button').all())expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
  await expect(panel).toHaveAttribute('data-phase','exact',{timeout:90_000});
  await shot(page,info,'1-snap-tool.png');

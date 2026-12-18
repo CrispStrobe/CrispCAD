@@ -106,6 +106,7 @@ export const messages:Record<string,string>={
  'each body keeps half the joint thickness':'Jeder Körper behält die halbe Verbindungsdicke',
  'Remaining thickness':'Restdicke','measured {0} mm, notch {1} mm deep':'gemessen {0} mm, Ausklinkung {1} mm tief',
  'Play takes 0 to 2 mm.':'Das Spiel nimmt 0 bis 2 mm.',
+ 'Detent':'Rastnase','Retaining bump depth at the locked end (0 for none)':'Tiefe der Rastnase am verriegelten Ende (0 für keine)',
  '{0} has no parameter {1}; joint kinds lists them.':'{0} hat keinen Parameter {1}; joint kinds listet sie.',
  'Give the point on the face and its normal: at X,Y,Z normal X,Y,Z.':'Gib den Punkt auf der Fläche und ihre Normale an: at X,Y,Z normal X,Y,Z.',
  'Name the second body: this host cannot find the body against the face.':'Nenne den zweiten Körper: diese Umgebung kann den Körper an der Fläche nicht finden.',

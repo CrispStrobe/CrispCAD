@@ -17,9 +17,6 @@ all assumed until measured.
 | Dovetail | slides in by hand, no rattle, holds at 90° to the slide: `printer pick dovetail <mm>` |
 
 Open beside the prints:
-- `tests/browser/print-joints.spec.ts`: the hinge case and the `ipad` project were not run to the end (the snap fit passes on
-  `chromium`).
-- A detent for the twist lock.
 - Strain limit and plays measured, not assumed (PLA limit assumed at 2 % along the layers, 1 % across).
 - A joint opened again measures nothing (checks without the walls).
 - `joint remove` gives the bodies back under their old ids, so the loss guard asks to name it (MCP names it; CLI `--accept-loss`).
