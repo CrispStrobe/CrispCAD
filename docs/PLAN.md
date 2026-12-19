@@ -11,7 +11,7 @@ document versions: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 | Repo | Current state |
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at 8250cad0f; released kernel `@crispcad/exact-kernel` **0.1.19** (`removeFillets`, `removeFaces`, exact mitred creased-sheet `thicken`); catalog 2,402 CC0 models; ratchets green. |
-| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **78** (one constant: `packages/core/src/document-version.ts`). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
+| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **79** (one constant: `packages/core/src/document-version.ts`). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
 | BrickWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **75c519f9** (#2847, merged 2026-12-17; includes doc versions 75–77, kernel 0.1.18, P12d slice 2, P36b, P21, and P14 face plane picker). |
 
 ## Rules for every task
@@ -20,7 +20,7 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 - Work in your own worktree under `~/code/local` (`git worktree add ~/code/local/<name> origin/main`, `npm ci`); remove it
   when pushed. Commit straight to `main` (`git fetch && git rebase origin/main && git push origin HEAD:main`), staging files
   by explicit path. **No AI attribution lines.** No bare `git stash`.
-- New saved data → next document version (78, …), gated; a `scripts/verify-brickwright.mjs` case per version; never rename
+- New saved data → next document version (79, …), gated; a `scripts/verify-brickwright.mjs` case per version; never rename
   persisted identifiers or spread extra fields into persisted nodes.
 - English and German for every string (`node scripts/check-i18n.mjs`; MCP tool descriptions too); 44 px touch targets; an
   `ipad` Playwright spec for anything used by hand.
@@ -51,7 +51,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 | 4 | P2 BrickWright `main` gates | other sessions own most of it |
 | 5 | P20b, P28b, P29b, P38b | need a person or a printer |
 | 6 | P41 small follow-ups | take along |
-| 7 | P43 MBD preprocessor workflow | P43c–P43e: actuators, proxies, MJCF/SDF (P43a–P43b done) |
+| 7 | P43 MBD preprocessor workflow | P43d–P43e: collision proxies, trace plotter & MJCF/SDF (P43a–P43c done) |
 | later | P6, P8, P9, P10; P33 ideas | |
 | owner | P11 owner decisions and device work | |
 
@@ -86,8 +86,7 @@ joint; a real weighed and timed print against the estimate. (Profile export/impo
 - P23: kernel faults still in USD BRep 1.0.2 (elbow with a ball, refused by the P23a guard; non-square rounded corners up to
   0.24 % off; an outline missing its axis by 0.00001 mm fails to revolve): look again at the next USD BRep release.
 
-**P43. Multibody Dynamics (MBD) preprocessor workflow (M–L, clean-room BSD-3-Clause).** Scoped slices in [MBD-WORKFLOW.md](MBD-WORKFLOW.md) (P43a diagnostics and P43b mass/inertia overrides are done — HISTORY.md):
-- **P43c (M):** Joint actuators (position/velocity/torque + limits), spring-dampers ($k, c$), and motion profiles (constant/sine/ramp) mapped to Jolt Physics.
+**P43. Multibody Dynamics (MBD) preprocessor workflow (M–L, clean-room BSD-3-Clause).** Scoped slices in [MBD-WORKFLOW.md](MBD-WORKFLOW.md) (P43a diagnostics, P43b mass/inertia overrides, and P43c joint spring-dampers/actuators are done — HISTORY.md):
 - **P43d (S):** Collision proxy modes, contact friction/restitution, and automatic jointed-pair collision filtering.
 - **P43e (M):** Simulation trace recording, timeline scrubbing, lightweight plotter + CSV export, and closed-loop-capable **MJCF (MuJoCo XML)** / **SDFormat (`.sdf`)** export + Jolt mechanical couplers (`gear`, `rack-and-pinion`).
 

@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, INSTRUCTIONS_VIEW_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, PRINTER_FITS_DOCUMENT_VERSION, JOINT_FITS_DOCUMENT_VERSION, BRICK_FIT_DOCUMENT_VERSION, EDGE_GROUP_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, HEM_DOCUMENT_VERSION, PARTIAL_FLANGE_DOCUMENT_VERSION, CORNER_RELIEF_DOCUMENT_VERSION, BEND_TABLE_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, SURFACE_ADVANCED_DOCUMENT_VERSION, EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION, FREEFORM_DOCUMENT_VERSION, MASS_OVERRIDE_DOCUMENT_VERSION, boxCage, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, INSTRUCTIONS_VIEW_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, PRINTER_FITS_DOCUMENT_VERSION, JOINT_FITS_DOCUMENT_VERSION, BRICK_FIT_DOCUMENT_VERSION, EDGE_GROUP_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, HEM_DOCUMENT_VERSION, PARTIAL_FLANGE_DOCUMENT_VERSION, CORNER_RELIEF_DOCUMENT_VERSION, BEND_TABLE_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, SURFACE_ADVANCED_DOCUMENT_VERSION, EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION, FREEFORM_DOCUMENT_VERSION, MASS_OVERRIDE_DOCUMENT_VERSION, JOINT_DRIVE_DOCUMENT_VERSION, boxCage, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -548,4 +548,18 @@ try {
  const v78 = await roundTrip(inertial, 78);
  assert.deepEqual(v78.nodes[payload].physics.massOverride, { massKg: 1.25, centerOfMassMm: [5, -2, 1], inertiaKgMm2: [120, 200, 280] });
  console.log('PASS: document version 78 (per-body mass/CoM/inertia overrides) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+ // Document version 79: joint spring-dampers and authored actuators / motion profiles (P43c).
+ const driven = createCadSession();
+ const base79 = driven.add({ kind: 'box', size: [30, 30, 10] }, { name: 'Base' });
+ const arm79 = driven.add({ kind: 'box', size: [40, 10, 10] }, { name: 'Arm', transform: { position: [20, 0, 15], rotation: [0, 0, 0], scale: [1, 1, 1] } });
+ const joint79 = driven.addJoint('hinge', base79, arm79, [0, 0, 10], [0, 0, 1]);
+ driven.updateJoint(joint79, {
+  spring: { stiffness: 0.08, damping: 0.005, rest: 0.5 },
+  drive: { mode: 'velocity', profile: { kind: 'sine', amplitude: 3, frequencyHz: 1 }, maxEffort: 0.5 },
+ });
+ assert.equal(JOINT_DRIVE_DOCUMENT_VERSION, 79);
+ const v79 = await roundTrip(driven, 79);
+ assert.deepEqual(v79.joints[0].spring, { stiffness: 0.08, damping: 0.005, rest: 0.5 });
+ assert.deepEqual(v79.joints[0].drive, { mode: 'velocity', profile: { kind: 'sine', amplitude: 3, frequencyHz: 1 }, maxEffort: 0.5 });
+ console.log('PASS: document version 79 (joint spring-dampers and authored actuators) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }

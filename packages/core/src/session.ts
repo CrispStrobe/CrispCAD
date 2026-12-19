@@ -27,7 +27,7 @@ import {applyDocumentCommand,checkKernelIdentity,copySessionCommand,createDocume
 import type {KernelIdentity} from './session-commands.js';
 import type {SessionCommand,SessionCommandRecord} from './session-commands.js';
 import type {CadJoint, PartMassOverride, PartPhysics } from './physics.js';
-import { MASS_OVERRIDE_DOCUMENT_VERSION, defaultPartPhysics, allocateMotorPort, pruneGearMeshes } from './physics.js';
+import { JOINT_DRIVE_DOCUMENT_VERSION, MASS_OVERRIDE_DOCUMENT_VERSION, defaultPartPhysics, allocateMotorPort, pruneGearMeshes } from './physics.js';
 import {CODE_BINDING_DOCUMENT_VERSION,codeParameter, applyParametricBindings, assertDrivenEdit } from './parameters.js';
 import type {CodeProgram} from './code.js';
 import {compileCode} from './code.js';
@@ -62,7 +62,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78){
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -1381,7 +1381,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     });},
     addJoint(kind:CadJoint['kind'],bodyA:string,bodyB:string,anchor:Vec3,axis:Vec3,options:{limits?:[number,number];coneAngle?:number}={}){let id='';commit('Add connector',d=>{upgradeSimulation(d);const joint=jointAtWorldFrame(d,kind,bodyA,bodyB,anchor,axis,options);if(['hinge','slider'].includes(kind))joint.control={port:allocateMotorPort(d.joints??[])};id=joint.id;(d.joints??=[]).push(joint);});return id;},
     moveJoint(id:string,anchor:Vec3,axis:Vec3){commit('Move connector',d=>{const joint=d.joints?.find(j=>j.id===id);if(!joint)throw new Error(t('Unknown connector'));const next=jointAtWorldFrame(d,joint.kind,joint.bodyA,joint.bodyB,anchor,axis);for(const key of ['anchorA','anchorB','axisA','axisB'] as const)joint[key]=next[key];});},
-    updateJoint(id:string,patch:Partial<Pick<CadJoint,'limits'|'coneAngle'|'collideConnected'>>){commit('Edit connector',d=>{const joint=d.joints?.find(j=>j.id===id);if(!joint)throw new Error(t('Unknown connector'));Object.assign(joint,structuredClone(patch));});},
+    updateJoint(id:string,patch:Partial<Pick<CadJoint,'limits'|'coneAngle'|'collideConnected'|'spring'|'drive'>>){commit('Edit connector',d=>{const joint=d.joints?.find(j=>j.id===id);if(!joint)throw new Error(t('Unknown connector'));if(patch.spring!==undefined||patch.drive!==undefined)upgradeModelFeatures(d,JOINT_DRIVE_DOCUMENT_VERSION);Object.assign(joint,structuredClone(patch));if('spring' in patch&&patch.spring===undefined)delete joint.spring;if('drive' in patch&&patch.drive===undefined)delete joint.drive;});},
     /** Printer profiles (document version 69): one Undo step each. The active one sizes every script parameter that names a fit. */
     editPrinters(label:PrinterEditLabel,edit:(settings:PrinterSettings)=>void,above:readonly {id:string;display:ExactFeatureDisplay}[]=[]){editPrinters(label,edit,above);},
     addPrinterProfile(profile:Omit<PrinterProfile,'id'>&{id?:string},use=true):string{

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {t,defaultSimulationSettings,simulationSettings,simulationTracers,worldToLocalPoint} from '@brickwright/cad-core';
-import type {CadSession,Vec3,CadJoint} from '@brickwright/cad-core';
+import type {CadSession,Vec3,CadJoint,JointDrive,JointMotionProfile} from '@brickwright/cad-core';
 import {toolIcon} from './icons.js';
 export interface SimulationPoint {bodyId:string;point:Vec3;normal:Vec3}
 export function mountSimulationAuthoring(parent:HTMLElement,session:CadSession,fail:(e:unknown)=>void,pick?:(done:(point:SimulationPoint|null)=>void)=>()=>void){
@@ -48,7 +48,29 @@ export function mountSimulationAuthoring(parent:HTMLElement,session:CadSession,f
   for(const joint of session.state.document.joints??[]){const row=document.createElement('fieldset'),label=document.createElement('legend');label.textContent=`${joint.control?.port??joint.id.slice(0,8)} · ${t(joint.kind)} · ${session.state.document.nodes[joint.bodyA].name} → ${session.state.document.nodes[joint.bodyB].name}`;row.append(label);button(row,'Select connected bodies',()=>session.select([joint.bodyA,joint.bodyB]));
    if(joint.kind!=='fixed'){const collision=document.createElement('input'),wrap=document.createElement('label');collision.type='checkbox';collision.checked=joint.collideConnected!==false;collision.disabled=settings.selfCollisions===false;collision.onchange=()=>session.updateJoint(joint.id,{collideConnected:collision.checked});wrap.append(collision,document.createTextNode(t('Collisions between connected links')));row.append(wrap);}
    if(joint.kind==='pivot'){const angle=number(row,'Cone half-angle (degrees)',(joint.coneAngle??Math.PI)*180/Math.PI);button(row,'Apply connector limits',()=>session.updateJoint(joint.id,{coneAngle:Number(angle.value)*Math.PI/180}));}
-   if(joint.kind==='hinge'||joint.kind==='slider'){const factor=joint.kind==='hinge'?180/Math.PI:1,enabled=document.createElement('input'),wrap=document.createElement('label');enabled.type='checkbox';enabled.checked=!!joint.limits;wrap.append(enabled,document.createTextNode(t('Limit travel')));row.append(wrap);const lo=number(row,joint.kind==='hinge'?'Lower limit (degrees)':'Lower limit (mm)',(joint.limits?.[0]??-50/factor)*factor),hi=number(row,joint.kind==='hinge'?'Upper limit (degrees)':'Upper limit (mm)',(joint.limits?.[1]??50/factor)*factor);button(row,'Apply connector limits',()=>session.updateJoint(joint.id,{limits:enabled.checked?[Number(lo.value)/factor,Number(hi.value)/factor]:undefined}));}
+   if(joint.kind==='hinge'||joint.kind==='slider'){const factor=joint.kind==='hinge'?180/Math.PI:1,enabled=document.createElement('input'),wrap=document.createElement('label');enabled.type='checkbox';enabled.checked=!!joint.limits;wrap.append(enabled,document.createTextNode(t('Limit travel')));row.append(wrap);const lo=number(row,joint.kind==='hinge'?'Lower limit (degrees)':'Lower limit (mm)',(joint.limits?.[0]??-50/factor)*factor),hi=number(row,joint.kind==='hinge'?'Upper limit (degrees)':'Upper limit (mm)',(joint.limits?.[1]??50/factor)*factor);button(row,'Apply connector limits',()=>session.updateJoint(joint.id,{limits:enabled.checked?[Number(lo.value)/factor,Number(hi.value)/factor]:undefined}));
+    const dynamics=document.createElement('details'),dynSummary=document.createElement('summary');dynSummary.textContent=t('Spring & actuator');dynamics.open=!!(joint.spring||joint.drive);dynamics.append(dynSummary);row.append(dynamics);
+    const kInput=number(dynamics,joint.kind==='hinge'?'Stiffness (N·m/rad)':'Stiffness (N/m)',joint.spring?.stiffness??0,'0.05');
+    const cInput=number(dynamics,joint.kind==='hinge'?'Damping (N·m·s/rad)':'Damping (N·s/m)',joint.spring?.damping??0,'0.01');
+    const restInput=number(dynamics,joint.kind==='hinge'?'Rest angle (degrees)':'Rest position (mm)',(joint.spring?.rest??0)*factor,'1');
+    const springBtn=button(dynamics,'Apply spring',()=>{const stiffness=Number(kInput.value),damping=Number(cInput.value);session.updateJoint(joint.id,{spring:stiffness===0&&damping===0?undefined:{stiffness,damping,rest:Number(restInput.value)/factor}});});springBtn.style.minHeight='44px';
+    const clearSpringBtn=button(dynamics,'Clear spring',()=>session.updateJoint(joint.id,{spring:undefined}));clearSpringBtn.style.minHeight='44px';clearSpringBtn.disabled=!joint.spring;
+    const modeSel=select(dynamics,'Actuator mode',[['none','None'],['position','Position'],['velocity','Velocity'],['torque',joint.kind==='hinge'?'Torque':'Force']]);modeSel.value=joint.drive?.mode??'none';
+    const profSel=select(dynamics,'Motion profile',[['constant','Constant'],['sine','Sine'],['ramp','Ramp']]);profSel.value=joint.drive?.profile.kind??'constant';
+    const p=joint.drive?.profile;
+    const targetInput=number(dynamics,'Target value',p?.kind==='constant'?p.value:p?.kind==='sine'?p.amplitude:p?.kind==='ramp'?p.end:0,'0.1');
+    const freqInput=number(dynamics,'Frequency (Hz)',p?.kind==='sine'?p.frequencyHz:1,'0.1');
+    const durInput=number(dynamics,'Duration (s)',p?.kind==='ramp'?p.durationS:1,'0.1');
+    const effortInput=number(dynamics,joint.kind==='hinge'?'Max torque (N·m)':'Max force (N)',joint.drive?.maxEffort??(joint.kind==='hinge'?0.2:10),'0.05');
+    const syncDriveInputs=()=>{const off=modeSel.value==='none';profSel.disabled=targetInput.disabled=effortInput.disabled=off;freqInput.disabled=off||profSel.value!=='sine';durInput.disabled=off||profSel.value!=='ramp';};
+    modeSel.onchange=profSel.onchange=syncDriveInputs;syncDriveInputs();
+    const driveBtn=button(dynamics,'Apply actuator',()=>{
+     if(modeSel.value==='none'){session.updateJoint(joint.id,{drive:undefined});return;}
+     const val=Number(targetInput.value);
+     const profile:JointMotionProfile=profSel.value==='sine'?{kind:'sine',amplitude:val,frequencyHz:Number(freqInput.value)}:profSel.value==='ramp'?{kind:'ramp',start:0,end:val,durationS:Number(durInput.value)}:{kind:'constant',value:val};
+     session.updateJoint(joint.id,{drive:{mode:modeSel.value as JointDrive['mode'],profile,maxEffort:Number(effortInput.value)}});
+    });driveBtn.style.minHeight='44px';
+   }
    if(pick)button(row,'Pick a new connector frame',()=>{cancelPick();cancelPick=pick(point=>{if(point)session.moveJoint(joint.id,point.point,point.normal);});});
    iconAction(row,'Delete','Remove connector',()=>session.removeJoint(joint.id));connectorList.append(row);}
   tracerList.replaceChildren();for(const trace of simulationTracers(session.state.document)){const row=document.createElement('div');row.textContent=`${session.state.document.nodes[trace.bodyId].name} · ${trace.point.map(v=>v.toFixed(1)).join(', ')} mm`;row.style.borderLeft=`4px solid ${trace.color}`;iconAction(row,'Delete','Remove motion tracer',()=>session.removeTracer(trace.id));tracerList.append(row);}

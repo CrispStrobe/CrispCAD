@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {t,simulationSettings} from '@brickwright/cad-core';
 import type initJolt from 'jolt-physics/wasm-compat';
-import { validateDocument, defaultPartPhysics, documentGeometryKey } from '@brickwright/cad-core';
+import { validateDocument, defaultPartPhysics, documentGeometryKey, evaluateJointProfile } from '@brickwright/cad-core';
 import type { CadDocument, CadJoint, Vec3 } from '@brickwright/cad-core';
 import type { GeometryResult } from '@brickwright/cad-geometry';
 import { solidMassProperties, combineMassProperties, applyMassOverride } from './mass.js';
@@ -102,6 +102,7 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
  const quaternionPoint=(p:number[],q:number[])=>{const [x,y,z,w]=q,[a,b,c]=p,u=2*(y*c-z*b),v=2*(z*a-x*c),t=2*(x*b-y*a);return [a+w*u+y*t-z*v,b+w*v+z*u-x*t,c+w*t+x*v-y*u];};
  const ownedBodies:any[]=[],byId=new Map<string,any>(),constraints=new Map<string,any>();let disposed=false,elapsed=0,contactListener:any,partFilter:any;
  const motorBindings=new Map<string,MotorBinding>();
+ const manualDriveOverride=new Set<string>();
  let rayQuery:ReturnType<typeof createRayQuery>|undefined;
  type BodyPoseSample={
   positionRevision:number;rotationRevision:number;positionM:Vec3;rotation:[number,number,number,number];
@@ -162,7 +163,7 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
   const a=bodyForPose(joint.bodyA),b=bodyForPose(joint.bodyB);
   if(a===b)throw new Error(t('Actuator bodies belong to the same rigid assembly'));
   const authored=doc.nodes[joint.bodyA].transform,axis=rotate(joint.axisA,authored.rotation);
-  const anchorM=joint.kind==='slider'?rotate(joint.anchorA.map((v,i)=>v*authored.scale[i]),authored.rotation).map((v,i)=>(v+authored.position[i])*.001):undefined;
+  const anchorM=rotate(joint.anchorA.map((v,i)=>v*authored.scale[i]),authored.rotation).map((v,i)=>(v+authored.position[i])*.001);
   const reactions=([[a,-1],[b,1]] as const).filter(([body])=>!body.IsStatic());
   const result={binding,source:a,reactions,axis,anchorM,impulseConfigured:false};
   actuatorFrames.set(id,result);
@@ -574,6 +575,120 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
   };
  }
 
+ const activeSpringJoints=(doc.joints??[]).filter(j=>(j.kind==='hinge'||j.kind==='slider')&&j.spring);
+ const activeDriveJoints=(doc.joints??[]).filter(j=>(j.kind==='hinge'||j.kind==='slider')&&j.drive);
+ function applyEffortImpulse(id:string,impulse:number){
+  if(!impulse)return;
+  const actuator=actuatorFrame(id);
+  const {binding,source,reactions,axis:authoredAxis,anchorM}=actuator;
+  const {joint}=binding;
+  const sample=bodyPoseSample(source),q=currentRotation(source,sample);
+  const [x,y,z]=quaternionPoint(authoredAxis,q).map(v=>v*impulse);
+  impulseVector??=new J.Vec3(0,0,0);
+  if(joint.kind==='slider'){
+   const origin=currentPositionM(source,sample),offset=quaternionPoint(anchorM!,q);
+   impulsePoint??=new J.RVec3(0,0,0);
+   impulsePoint.Set(offset[0]+origin[0],offset[1]+origin[1],offset[2]+origin[2]);
+  }
+  for(const [body,sign]of reactions){
+   impulseVector.Set(x*sign,y*sign,z*sign);
+   if(joint.kind==='hinge')body.AddAngularImpulse(impulseVector);else body.AddImpulse(impulseVector,impulsePoint);
+   bodies.ActivateBody(body.GetID());
+  }
+ }
+ function effectiveJointInertia(joint:CadJoint,axis:number[],anchorM:number[]|undefined){
+  let invEff=0;
+  for(const id of [joint.bodyA,joint.bodyB]){
+   const body=bodyForPose(id);
+   if(body.IsStatic())continue;
+   const mp=body.GetMotionProperties();
+   const invM=mp.GetInverseMass();
+   if(!(invM>0))continue;
+   if(joint.kind==='slider'){
+    invEff+=invM;
+   }else{
+    // Query Jolt's actual world-space inverse inertia (which includes Jolt's internal minimum-inertia clamp).
+    const invI=body.GetInverseInertia();
+    let invAxis=0;
+    for(let col=0;col<3;col++){
+     const c=invI.GetColumn3(col);
+     invAxis+=axis[col]*(c.GetX()*axis[0]+c.GetY()*axis[1]+c.GetZ()*axis[2]);
+    }
+    let iAxis=invAxis>1e-12?1/invAxis:1;
+    if(anchorM){
+     const com=body.GetCenterOfMassPosition();
+     const rx=com.GetX()-anchorM[0],ry=com.GetY()-anchorM[1],rz=com.GetZ()-anchorM[2];
+     const cx=ry*axis[2]-rz*axis[1],cy=rz*axis[0]-rx*axis[2],cz=rx*axis[1]-ry*axis[0];
+     iAxis+=(1/invM)*(cx*cx+cy*cy+cz*cz);
+    }
+    invEff+=1/Math.max(1e-9,iAxis);
+   }
+  }
+  return invEff>0?1/invEff:1;
+ }
+ function applyJointSpringsAndDrives(dt:number){
+  for(const joint of activeSpringJoints){
+   const binding=motorBindings.get(joint.id),spring=joint.spring;if(!binding||!spring)continue;
+   const actuator=actuatorFrame(joint.id),sample=bodyPoseSample(actuator.source),qRot=currentRotation(actuator.source,sample);
+   const axis=quaternionPoint(actuator.axis,qRot);
+   const a=bodyForPose(joint.bodyA),b=bodyForPose(joint.bodyB);
+   const srcOrigin=currentPositionM(actuator.source,sample);
+   const worldAnchor=actuator.anchorM?quaternionPoint(actuator.anchorM,qRot).map((v,i)=>v+srcOrigin[i]):undefined;
+   const mEff=effectiveJointInertia(joint,axis,worldAnchor);
+   const denom=1+(spring.damping*dt+spring.stiffness*dt*dt)/mEff;
+   if(binding.kind==='hinge'){
+    const pos=readHingeAngle(binding),rest=spring.rest??0;
+    // Copy components before the second Jolt getter, which reuses a shared WASM Vec3 buffer.
+    const wa=a.GetAngularVelocity(),wax=wa.GetX(),way=wa.GetY(),waz=wa.GetZ();
+    const wb=b.GetAngularVelocity(),wbx=wb.GetX(),wby=wb.GetY(),wbz=wb.GetZ();
+    const vel=(wbx-wax)*axis[0]+(wby-way)*axis[1]+(wbz-waz)*axis[2];
+    const torque=-spring.stiffness*(pos-rest)-spring.damping*vel;
+    applyEffortImpulse(joint.id,Math.max(-10,Math.min(10,(torque*dt)/denom)));
+   }else{
+    const posM=binding.motor.GetCurrentPosition(),restM=(spring.rest??0)*.001;
+    const va=a.GetLinearVelocity(),vax=va.GetX(),vay=va.GetY(),vaz=va.GetZ();
+    const vb=b.GetLinearVelocity(),vbx=vb.GetX(),vby=vb.GetY(),vbz=vb.GetZ();
+    const vel=(vbx-vax)*axis[0]+(vby-vay)*axis[1]+(vbz-vaz)*axis[2];
+    const force=-spring.stiffness*(posM-restM)-spring.damping*vel;
+    applyEffortImpulse(joint.id,Math.max(-50,Math.min(50,(force*dt)/denom)));
+   }
+  }
+  for(const joint of activeDriveJoints){
+   if(manualDriveOverride.has(joint.id))continue;
+   const binding=motorBindings.get(joint.id),drive=joint.drive;if(!binding||!drive)continue;
+   const target=evaluateJointProfile(drive.profile,elapsed);
+   if(binding.kind==='hinge'){
+    if(drive.mode==='velocity'){
+     setHingeTorque(binding,drive.maxEffort);
+     binding.motor.SetTargetAngularVelocity(Math.max(-20,Math.min(20,target)));
+     enableVelocityMotor(binding);
+    }else if(drive.mode==='position'){
+     const error=target-readHingeAngle(binding);
+     setHingeTorque(binding,drive.maxEffort);
+     binding.motor.SetTargetAngularVelocity(Math.max(-Math.PI*5/3,Math.min(Math.PI*5/3,error*12)));
+     enableVelocityMotor(binding);
+    }else{
+     disableMotor(binding);
+     applyEffortImpulse(joint.id,Math.max(-drive.maxEffort,Math.min(drive.maxEffort,target))*dt);
+    }
+   }else{
+    if(drive.mode==='velocity'){
+     const ms=binding.motor.GetMotorSettings();ms.mMinForceLimit=-drive.maxEffort;ms.mMaxForceLimit=drive.maxEffort;
+     binding.motor.SetTargetVelocity(Math.max(-1,Math.min(1,target*.001)));
+     enableVelocityMotor(binding);
+    }else if(drive.mode==='position'){
+     const errorM=target*.001-binding.motor.GetCurrentPosition();
+     const ms=binding.motor.GetMotorSettings();ms.mMinForceLimit=-drive.maxEffort;ms.mMaxForceLimit=drive.maxEffort;
+     binding.motor.SetTargetVelocity(Math.max(-1,Math.min(1,errorM*12)));
+     enableVelocityMotor(binding);
+    }else{
+     disableMotor(binding);
+     applyEffortImpulse(joint.id,Math.max(-drive.maxEffort,Math.min(drive.maxEffort,target))*dt);
+    }
+   }
+  }
+ }
+
  return {
   grabBody(id:string,pointMm:Vec3,targetMm:Vec3){const body=byId.get(id);if(disposed||!body||body.IsStatic())throw new Error(t('Choose a dynamic body to drag'));if([...pointMm,...targetMm].length!==6||[...pointMm,...targetMm].some(v=>!Number.isFinite(v)||Math.abs(v)>10000))throw new Error(t('Invalid drag point'));invalidateSeparatedPairs(id);if(grab?.id===id){grab.target=[...targetMm];return;}const p=body.GetPosition(),q=body.GetRotation();grab={id,local:quaternionPoint(pointMm.map((v,i)=>v*.001-[p.GetX(),p.GetY(),p.GetZ()][i]),[-q.GetX(),-q.GetY(),-q.GetZ(),q.GetW()]),target:[...targetMm]};},
   releaseGrab(){grab=undefined;},
@@ -588,6 +703,7 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
    if(substeps>0&&elapsed===0)checkSeparatedFrames();
    for(let i=0;i<substeps;i++){
     if(grab){const body=byId.get(grab.id),p=body.GetPosition(),q=body.GetRotation(),point=quaternionPoint(grab.local,[q.GetX(),q.GetY(),q.GetZ(),q.GetW()]).map((v,i)=>v+[p.GetX(),p.GetY(),p.GetZ()][i]),at=new J.RVec3(...point),velocity=bodies.GetPointVelocity(body.GetID(),at),speed=[velocity.GetX(),velocity.GetY(),velocity.GetZ()],acceleration=point.map((v,i)=>400*(grab!.target[i]*.001-v)-40*speed[i]),length=Math.hypot(...acceleration),force=new J.Vec3(...acceleration.map(v=>v*Math.min(1,100/Math.max(1e-9,length))*bodyMass.get(grab!.id)!));body.AddForce(force,at);bodies.ActivateBody(body.GetID());J.destroy(force);J.destroy(at);}
+    if(activeSpringJoints.length||activeDriveJoints.length)applyJointSpringsAndDrives(1/200);
     // Clearance must sample the new pose after every substep, even in a batch.
     poseRevision++;
     world.Step(1/200,1);elapsed+=1/200;checkSeparatedFrames();
@@ -621,11 +737,12 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
   setLinearVelocity(id:string,velocityMmS:Vec3){if(disposed||velocityMmS.length!==3||velocityMmS.some(v=>!Number.isFinite(v)||Math.abs(v)>10000))throw new Error(t('Invalid initial body velocity'));const body=byId.get(id);if(!body)throw new Error(t('Unknown physics body'));if(body.IsStatic())throw new Error(t('A fixed body cannot be thrown'));invalidateSeparatedPairs(id);const center=body.GetCenterOfMassPosition(),r=sourceCenterM(id).map((v,i)=>v-[center.GetX(),center.GetY(),center.GetZ()][i]),angular=body.GetAngularVelocity(),w=[angular.GetX(),angular.GetY(),angular.GetZ()],v=new J.Vec3(...velocityMmS.map((v,i)=>v*.001-w[(i+1)%3]*r[(i+2)%3]+w[(i+2)%3]*r[(i+1)%3]));bodies.SetLinearVelocity(body.GetID(),v);bodies.ActivateBody(body.GetID());J.destroy(v);},
   applyImpulse(id:string,impulseNs:Vec3,pointMm?:Vec3){if(disposed||impulseNs.length!==3||impulseNs.some(v=>!Number.isFinite(v)||Math.abs(v)>100)||pointMm&&(pointMm.length!==3||pointMm.some(v=>!Number.isFinite(v)||Math.abs(v)>1e6)))throw new Error(t('Invalid impulse'));const body=byId.get(id);if(!body)throw new Error(t('Unknown physics body'));if(body.IsStatic())throw new Error(t('A fixed body cannot be thrown'));invalidateSeparatedPairs(id);const impulse=new J.Vec3(...impulseNs),point=new J.RVec3(...(pointMm?pointMm.map(v=>v*.001):sourceCenterM(id)));body.AddImpulse(impulse,point);J.destroy(point);bodies.ActivateBody(body.GetID());J.destroy(impulse);},
   sliderPosition(id:string){if(disposed)throw new Error(t('Physics world was disposed'));const binding=motorBindings.get(id);if(binding?.kind!=='slider')throw new Error(t('Unknown slider connector'));return binding.motor.GetCurrentPosition()*1000;},
-  setSliderMotor(id:string,speedMmS:number,maxForceN:number){if(disposed||!Number.isFinite(speedMmS)||Math.abs(speedMmS)>1000||!Number.isFinite(maxForceN)||maxForceN<=0||maxForceN>10000)throw new Error(t('Invalid slider motor command'));const binding=motorBindings.get(id);if(binding?.kind!=='slider')throw new Error(t('Unknown slider connector'));const {joint,motor}=binding,settings=motor.GetMotorSettings();settings.mMinForceLimit=-maxForceN;settings.mMaxForceLimit=maxForceN;motor.SetTargetVelocity(speedMmS*.001);enableVelocityMotor(binding);for(const id of [joint.bodyA,joint.bodyB])bodies.ActivateBody(byId.get(id).GetID());},
-  stopSliderMotor(id:string,action:'brake'|'coast'='brake'){if(disposed)throw new Error(t('Physics world was disposed'));const binding=motorBindings.get(id);if(binding?.kind!=='slider'||!['brake','coast'].includes(action))throw new Error(t('Unknown slider connector'));const {motor}=binding;if(action==='coast')disableMotor(binding);else{const settings=motor.GetMotorSettings();if(settings.mMaxForceLimit>10000){settings.mMaxForceLimit=10;settings.mMinForceLimit=-10;}motor.SetTargetVelocity(0);enableVelocityMotor(binding);}},
+  setSliderMotor(id:string,speedMmS:number,maxForceN:number){if(disposed||!Number.isFinite(speedMmS)||Math.abs(speedMmS)>1000||!Number.isFinite(maxForceN)||maxForceN<=0||maxForceN>10000)throw new Error(t('Invalid slider motor command'));const binding=motorBindings.get(id);if(binding?.kind!=='slider')throw new Error(t('Unknown slider connector'));manualDriveOverride.add(id);const {joint,motor}=binding,settings=motor.GetMotorSettings();settings.mMinForceLimit=-maxForceN;settings.mMaxForceLimit=maxForceN;motor.SetTargetVelocity(speedMmS*.001);enableVelocityMotor(binding);for(const id of [joint.bodyA,joint.bodyB])bodies.ActivateBody(byId.get(id).GetID());},
+  stopSliderMotor(id:string,action:'brake'|'coast'='brake'){if(disposed)throw new Error(t('Physics world was disposed'));const binding=motorBindings.get(id);if(binding?.kind!=='slider'||!['brake','coast'].includes(action))throw new Error(t('Unknown slider connector'));manualDriveOverride.add(id);const {motor}=binding;if(action==='coast')disableMotor(binding);else{const settings=motor.GetMotorSettings();if(settings.mMaxForceLimit>10000){settings.mMaxForceLimit=10;settings.mMinForceLimit=-10;}motor.SetTargetVelocity(0);enableVelocityMotor(binding);}},
   /** Internal actuator impulse: equal and opposite reactions, with the axis carried by body A. */
   applyJointImpulse(id:string,impulse:number){
    if(disposed||!Number.isFinite(impulse)||Math.abs(impulse)>1)throw new Error(t('Invalid actuator impulse'));
+   manualDriveOverride.add(id);
    const actuator=actuatorFrame(id);
    const {binding,source,reactions,axis:authoredAxis,anchorM}=actuator;
    const {joint,motor}=binding;
@@ -658,6 +775,7 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
   setHingeServo(id:string,angleRad:number,maxTorqueNm:number){
    const binding=motorBindings.get(id);
    if(disposed||!Number.isFinite(angleRad)||Math.abs(angleRad)>Math.PI*2||!Number.isFinite(maxTorqueNm)||maxTorqueNm<=0||maxTorqueNm>100||binding?.kind!=='hinge')throw new Error(t('Invalid position servo target'));
+   manualDriveOverride.add(id);
    const {joint,motor:hinge}=binding;
    tuneSerialServo(joint.bodyA);
    setHingeTorque(binding,maxTorqueNm);
@@ -669,6 +787,7 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
   setHingeMotor(id:string,speedRadS:number,maxTorqueNm:number){
    if(disposed||!Number.isFinite(speedRadS)||Math.abs(speedRadS)>20||!Number.isFinite(maxTorqueNm)||maxTorqueNm<=0||maxTorqueNm>100)throw new Error(t('Invalid hinge motor command'));
    const binding=motorBindings.get(id);if(binding?.kind!=='hinge')throw new Error(t('Unknown hinge joint'));
+   manualDriveOverride.add(id);
    const {joint,motor:hinge}=binding;
    setHingeTorque(binding,maxTorqueNm);
    hinge.SetTargetAngularVelocity(speedRadS);enableVelocityMotor(binding);
@@ -677,11 +796,13 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
   coastHingeMotor(id:string){
    if(disposed)throw new Error(t('Physics world was disposed'));
    const binding=motorBindings.get(id);if(binding?.kind!=='hinge')throw new Error(t('Unknown hinge joint'));
+   manualDriveOverride.add(id);
    disableMotor(binding);
   },
   stopHingeMotor(id:string){
    if(disposed)throw new Error(t('Physics world was disposed'));
    const binding=motorBindings.get(id);if(binding?.kind!=='hinge')throw new Error(t('Unknown hinge joint'));
+   manualDriveOverride.add(id);
    // Brake through the finite motor torque; never overwrite the body's pose/velocity.
    const {joint,motor:hinge}=binding;
    if(binding.torqueNm===undefined&&hinge.GetMotorSettings().mMaxTorqueLimit>100)setHingeTorque(binding,.02);

@@ -5,6 +5,39 @@ import {constructionInputs} from './document.js';
 import type { CadDocument, Vec3 } from './document.js';
 /** Document version that introduces per-body mass, centre-of-mass and inertia overrides. */
 export const MASS_OVERRIDE_DOCUMENT_VERSION = 78 as const;
+/** Document version that introduces joint spring-dampers and authored actuators / motion profiles. */
+export const JOINT_DRIVE_DOCUMENT_VERSION = 79 as const;
+/** Optional rotary or linear spring-damper attached to a hinge or slider joint (document version 79). */
+export interface JointSpringDamper {
+  /** Stiffness: N·m/rad for hinge, N/m for slider (>= 0). */
+  stiffness: number;
+  /** Viscous damping: N·m·s/rad for hinge, N·s/m for slider (>= 0). */
+  damping: number;
+  /** Equilibrium position: radians for hinge, millimetres for slider (default 0). */
+  rest?: number;
+}
+/** Optional time-varying motion profile for a joint actuator (document version 79). */
+export type JointMotionProfile =
+  | { kind: 'constant'; value: number }
+  | { kind: 'sine'; amplitude: number; frequencyHz: number; phaseRad?: number; offset?: number }
+  | { kind: 'ramp'; start: number; end: number; durationS: number };
+/** Optional authored actuator on a hinge or slider joint (document version 79). */
+export interface JointDrive {
+  /** Control mode: 'position' (rad or mm), 'velocity' (rad/s or mm/s), or 'torque' (N·m or N). */
+  mode: 'position' | 'velocity' | 'torque';
+  /** Target value or time-varying profile in the mode's units. */
+  profile: JointMotionProfile;
+  /** Maximum effort: N·m for hinge, N for slider (> 0). */
+  maxEffort: number;
+}
+/** Evaluate a joint motion profile at simulation time `timeS` (seconds). */
+export function evaluateJointProfile(profile: JointMotionProfile, timeS: number): number {
+  const tSec = Math.max(0, timeS);
+  if (profile.kind === 'constant') return profile.value;
+  if (profile.kind === 'sine') return (profile.offset ?? 0) + profile.amplitude * Math.sin(2 * Math.PI * profile.frequencyHz * tSec + (profile.phaseRad ?? 0));
+  const u = Math.max(0, Math.min(1, tSec / profile.durationS));
+  return profile.start + (profile.end - profile.start) * u;
+}
 export interface PartMassOverride {
   /** Explicit body mass in kilograms (> 0). Overrides volume × density. */
   massKg?: number;
@@ -53,6 +86,10 @@ export interface CadJoint {
    * hinge `joint`. Angular rates relative to each hinge frame satisfy
    * ω(joint) = ratio · ω(this); an external spur pair uses −z1/z2. */
   gearMesh?: {joint:string; ratio:number};
+  /** Rotary or linear spring-damper (hinge/slider, document version 79). */
+  spring?: JointSpringDamper;
+  /** Authored actuator and motion profile (hinge/slider, document version 79). */
+  drive?: JointDrive;
 }
 export function allocateMotorPort(joints:readonly CadJoint[]):string{const used=new Set(joints.flatMap(j=>j.control?[j.control.port]:[]));for(let i=0;i<2001;i++){const port=i<26?String.fromCharCode(65+i):`M${i+1}`;if(!used.has(port))return port;}throw new Error(t('No free CAD motor port'));}
 export const defaultPartPhysics = (): PartPhysics => ({version:1,motion:'dynamic',densityKgM3:1050,friction:.4,restitution:.05,intent:'rigid'});
@@ -97,6 +134,29 @@ export function checkPhysics(doc: CadDocument) {
  for(const j of doc.joints){if(!j||typeof j.id!=='string'||!/^[a-zA-Z0-9_-]{1,96}$/.test(j.id)||ids.has(j.id)||!['hinge','fixed','slider','pivot'].includes(j.kind)||(['slider','pivot'].includes(j.kind)&&doc.version<8)||j.bodyA===j.bodyB||![j.bodyA,j.bodyB].every(id=>doc.roots.includes(id)&&!doc.nodes[id].reference&&doc.nodes[id].role!=='hole')||![j.anchorA,j.anchorB,j.axisA,j.axisB].every(vector)||Math.abs(Math.hypot(...j.axisA)-1)>1e-5||Math.abs(Math.hypot(...j.axisB)-1)>1e-5||j.limits!==undefined&&(!Array.isArray(j.limits)||j.limits.length!==2||!['hinge','slider'].includes(j.kind)||!j.limits.every(v=>number(v,j.kind==='slider'?-100000:-Math.PI*2,j.kind==='slider'?100000:Math.PI*2))||j.limits[0]>j.limits[1]))fail(t('bad joint'));if(j.collideConnected!==undefined&&typeof j.collideConnected!=='boolean')fail(t('Invalid connected-link collision setting'));if(j.coneAngle!==undefined&&(j.kind!=='pivot'||!number(j.coneAngle,0,Math.PI)))fail(t('Invalid pivot cone angle'));ids.add(j.id);if(j.control!==undefined){if(!['hinge','slider'].includes(j.kind)||!j.control||typeof j.control.port!=='string'||!/^[A-Z][A-Z0-9_-]{0,15}$/.test(j.control.port)||ports.has(j.control.port))fail(t('Invalid or duplicate CAD motor port'));ports.add(j.control.port);}}
  for(const j of doc.joints){if(j.gearMesh===undefined)continue;const g=j.gearMesh,other=doc.joints.find(o=>o.id===g?.joint);
   if(doc.version<8||j.kind!=='hinge'||!g||typeof g!=='object'||Object.keys(g).some(k=>k!=='joint'&&k!=='ratio')||other?.kind!=='hinge'||other.id===j.id||!number(Math.abs(g.ratio),1e-3,1e3))fail(t('Invalid gear mesh'));}
+ for(const j of doc.joints){
+  if(j.spring!==undefined){
+   if(doc.version<JOINT_DRIVE_DOCUMENT_VERSION)fail(t('Joint spring-damper requires project version 79'));
+   const s=j.spring,keys=s&&typeof s==='object'&&!Array.isArray(s)?Object.keys(s):[];
+   const restBound=j.kind==='slider'?100000:Math.PI*2;
+   if(!['hinge','slider'].includes(j.kind)||!s||typeof s!=='object'||Array.isArray(s)||keys.some(k=>k!=='stiffness'&&k!=='damping'&&k!=='rest')||!number(s.stiffness,0,1e6)||!number(s.damping,0,1e5)||(s.stiffness===0&&s.damping===0)||(s.rest!==undefined&&!number(s.rest,-restBound,restBound)))fail(t('Invalid joint spring-damper'));
+  }
+  if(j.drive!==undefined){
+   if(doc.version<JOINT_DRIVE_DOCUMENT_VERSION)fail(t('Joint actuator requires project version 79'));
+   const d=j.drive,keys=d&&typeof d==='object'&&!Array.isArray(d)?Object.keys(d):[];
+   const effortMax=j.kind==='slider'?10000:100;
+   if(!['hinge','slider'].includes(j.kind)||!d||typeof d!=='object'||Array.isArray(d)||keys.some(k=>k!=='mode'&&k!=='profile'&&k!=='maxEffort')||!['position','velocity','torque'].includes(d.mode)||!number(d.maxEffort,1e-6,effortMax))fail(t('Invalid joint actuator'));
+   const p=d.profile,pKeys=p&&typeof p==='object'&&!Array.isArray(p)?Object.keys(p):[];
+   if(!p||typeof p!=='object'||Array.isArray(p))fail(t('Invalid joint motion profile'));
+   if(p.kind==='constant'){
+    if(pKeys.some(k=>k!=='kind'&&k!=='value')||!number(p.value,-1e5,1e5))fail(t('Invalid joint motion profile'));
+   }else if(p.kind==='sine'){
+    if(pKeys.some(k=>k!=='kind'&&k!=='amplitude'&&k!=='frequencyHz'&&k!=='phaseRad'&&k!=='offset')||!number(p.amplitude,-1e5,1e5)||!number(p.frequencyHz,1e-4,100)||(p.phaseRad!==undefined&&!number(p.phaseRad,-Math.PI*2,Math.PI*2))||(p.offset!==undefined&&!number(p.offset,-1e5,1e5)))fail(t('Invalid joint motion profile'));
+   }else if(p.kind==='ramp'){
+    if(pKeys.some(k=>k!=='kind'&&k!=='start'&&k!=='end'&&k!=='durationS')||!number(p.start,-1e5,1e5)||!number(p.end,-1e5,1e5)||!number(p.durationS,1e-3,3600))fail(t('Invalid joint motion profile'));
+   }else fail(t('Invalid joint motion profile'));
+  }
+ }
 }
 /** Remove gear-mesh links whose partner hinge no longer exists. */
 export function pruneGearMeshes(joints:CadJoint[]):CadJoint[]{const ids=new Set(joints.map(j=>j.id));for(const j of joints)if(j.gearMesh&&!ids.has(j.gearMesh.joint))delete j.gearMesh;return joints;}
