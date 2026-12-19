@@ -17,7 +17,9 @@ export function arcSegmentCount(radius:number,sweep:number,perHalfTurn=PER_HALF_
  const absSweep=Math.abs(sweep);
  const byAngle=Math.ceil(perHalfTurn*absSweep/Math.PI);
  const bySagitta=radius>maxErrorMm&&absSweep>1e-9?Math.ceil(absSweep/(2*Math.acos(Math.max(-1,1-maxErrorMm/radius)))):2;
- return Math.max(2,Math.min(maxSegments,Math.max(byAngle,bySagitta)));
+ const raw=Math.max(2,Math.min(maxSegments,Math.max(byAngle,bySagitta)));
+ // Keep an even segment count so symmetric arcs always place a vertex at their exact midpoint.
+ return raw%2===1&&raw<maxSegments?raw+1:raw;
 }
 
 /** The arc from `from` to `to` around `centre`; `sweep` is signed, in radians. */

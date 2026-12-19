@@ -194,7 +194,8 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
  const fixedParent=new Map(meshes.map(m=>[m.id,m.id]));const fixedRoot=(id:string):string=>{const parent=fixedParent.get(id)!;if(parent===id)return id;const root=fixedRoot(parent);fixedParent.set(id,root);return root;};
  for(const joint of doc.joints??[])if(joint.kind==='fixed')fixedParent.set(fixedRoot(joint.bodyB),fixedRoot(joint.bodyA));
  const assemblies=new Map<string,typeof meshes>();for(const mesh of meshes){const root=fixedRoot(mesh.id);if(!assemblies.has(root))assemblies.set(root,[]);assemblies.get(root)!.push(mesh);}
- const group=new J.GroupFilterTable(Math.max(2,assemblies.size+1)),bodyIndex=new Map<string,number>(),meshIndex=new Map(meshes.map((m,i)=>[m.id,i]));[...assemblies.values()].forEach((members,index)=>members.forEach(m=>bodyIndex.set(m.id,index)));const groundIndex=assemblies.size;bodyIndex.set('ground',groundIndex);
+ const hasNoneCollision=[...assemblies.values()].some(members=>members.every(m=>doc.nodes[m.id].physics?.collisionMode==='none'));
+ const group=new J.GroupFilterTable(Math.max(1,assemblies.size+(hasNoneCollision?1:0))),bodyIndex=new Map<string,number>(),meshIndex=new Map(meshes.map((m,i)=>[m.id,i]));[...assemblies.values()].forEach((members,index)=>members.forEach(m=>bodyIndex.set(m.id,index)));const groundIndex=assemblies.size;if(hasNoneCollision)bodyIndex.set('ground',groundIndex);
  // The document owns the densities and fixed mates. The current source bytes
  // were checked above. Bounds also affect the numerical integration origin.
  const massInputs=snapshot?meshes.map((mesh,i)=>({

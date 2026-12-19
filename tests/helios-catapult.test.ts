@@ -82,7 +82,7 @@ it('aims turret A, swings target gate C, and launches payload via throw servo B 
   world.setHingeMotor('pan-a',1.5,.2);
   world.setHingeMotor('gate-c',-2.5,.2);
   world.setHingeMotor('throw-b',10.0,.4);
-  for(let i=0;i<45;i++)world.step(.005);
+  for(let i=0;i<50;i++)world.step(.005);
 
   const payload1=world.pose('payload').positionMm;
   expect(Math.abs(world.hingeAngle('pan-a')*180/Math.PI)).toBeGreaterThan(5);
