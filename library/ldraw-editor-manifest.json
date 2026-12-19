@@ -19,7 +19,7 @@
       "path": "../scripts/lib/ldraw-model.mjs",
       "sha256": "50bb19ee767578428d0818a72cff2295a463a2e3c67fbae66907e8e2a422535e"
     },
-    "packageLockSha256": "d5a9a8982af385a2501ce6448739bb9e52260cd642ba565829522eb20f9a3e68",
+    "packageLockSha256": "bc153111ce0d5cb82f186e9d1f9a05ea8476d467c21488b9ac3d1120ace0b348",
     "manifoldWasmSha256": "73e3b419ad31294f6b1cc478173944e50efc4a34bfdeeff0107bdfc12975f11c"
   },
   "assets": [

@@ -10,7 +10,7 @@
       "path": "../scripts/generate-scon-editor-library.mjs",
       "sha256": "778f89ca05ad4816c3458f941a0352ad13e66f92d1ca1176518e88099ed29424"
     },
-    "packageLockSha256": "d5a9a8982af385a2501ce6448739bb9e52260cd642ba565829522eb20f9a3e68",
+    "packageLockSha256": "bc153111ce0d5cb82f186e9d1f9a05ea8476d467c21488b9ac3d1120ace0b348",
     "manifoldWasmSha256": "73e3b419ad31294f6b1cc478173944e50efc4a34bfdeeff0107bdfc12975f11c"
   },
   "selection": {

@@ -147,8 +147,8 @@ describe('registry commands',()=>{
   expect(exactKernelIdentity).toEqual({id:'smlib',package:pkg.name,version:pkg.version});
   const manifest=JSON.parse(readFileSync('packages/exact/package.json','utf8')),lock=JSON.parse(readFileSync('package-lock.json','utf8'));
   const spec=manifest.dependencies['@crispcad/exact-kernel'],entry=lock.packages['node_modules/@crispcad/exact-kernel'];
-  expect(spec).toBe('https://github.com/CrispStrobe/crispcad-kernel-lab/releases/download/exact-kernel-v0.1.17/crispcad-exact-kernel-0.1.17.tgz');
-  expect(entry).toMatchObject({resolved:spec,version:'0.1.17',license:'MIT AND Apache-2.0',integrity:'sha512-ZcdxPTNjrioV7kxARd5LyJyvzj4LSUVX+z0VPk/UGxXvsowAn12XK5xW57cm7sm2uhwMOjn1i2JtCZTOj/R7uQ=='});
+  expect(spec).toBe('https://github.com/CrispStrobe/crispcad-kernel-lab/releases/download/exact-kernel-v0.1.19/crispcad-exact-kernel-0.1.19.tgz');
+  expect(entry).toMatchObject({resolved:spec,version:'0.1.19',license:'MIT AND Apache-2.0',integrity:'sha512-dYflHzXNFpJxURiKVB7LyI2CrnT/WoN+8I2rA7WjjsCPcjx9SsaIWsoDF1AF2bvUA0OCgEx1xfxcjXAIjSLY0w=='});
   expect(entry.dependencies).toBeUndefined();
  });
 });
