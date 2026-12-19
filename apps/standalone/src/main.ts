@@ -56,10 +56,26 @@ const defaultAppearance=colorMode==='light'?{background:'#e7eef7',baseplate:'#cd
 function saveAppearance(value:typeof appearance){localStorage.setItem('brickwright-cad:view:appearance',JSON.stringify(value));appearance={...value};editor?.setAppearance(value);}
 mountAppDialogs({getColorMode:()=>colorMode,setColorMode:saveColorMode,getRightPane:()=>editor?.rightPane??rightPane,setRightPane:saveRightPane,getGridDisplay:()=>editor?.gridDisplay??gridDisplay,setGridDisplay:saveGridDisplay,getResizeControls:()=>editor?.resizeControls??resizeControls,setResizeControls:saveResizeControls,getShapeBrowser:()=>editor?.shapeBrowserLayout??shapeBrowserLayout,setShapeBrowser:value=>{saveShapeBrowser(value);editor?.setShapeBrowserLayout(value);},getNavigation:()=>navigationPreset,setNavigation:saveNavigation,getAppearance:()=>({...appearance}),setAppearance:saveAppearance,getReadout:()=>editor?.transformReadoutVisible??showReadout,setReadout:visible=>{saveReadout(visible);editor?.setTransformReadoutVisible(visible);},setLanguage:async language=>{await prepareToClose();try{localStorage.setItem('brickwright-cad:locale',language);}catch{throw new Error(t('Language preference could not be saved'));}await window.webkit?.messageHandlers.cadHost?.postMessage({action:'locale',data:language});location.reload();}});
 const desktop=mountDesktopHost(()=>editor,{projects:()=>historyUI.open(),about:()=>hostActions.querySelector<HTMLButtonElement>('#about')!.click(),settings:()=>hostActions.querySelector<HTMLButtonElement>('#settings')!.click(),help:()=>hostActions.querySelector<HTMLButtonElement>('#help')!.click()});
+let pendingLocalDoc:CadDocument|undefined,localSaveTimer:ReturnType<typeof setTimeout>|undefined,localCacheFailed=false;
+function flushLocalSnapshot(){
+ clearTimeout(localSaveTimer);localSaveTimer=undefined;
+ if(!pendingLocalDoc)return;
+ const doc=pendingLocalDoc;pendingLocalDoc=undefined;
+ try{localStorage.setItem(STORAGE_KEY,serializeDocument(doc));localCacheFailed=false;}catch{localCacheFailed=true;}
+}
+function scheduleLocalSnapshot(document:CadDocument){
+ pendingLocalDoc=document;
+ clearTimeout(localSaveTimer);
+ // Defer off the synchronous edit/drop tick so the viewport paints immediately, while still
+ // completing on the next macrotask before reload or host assertions read localStorage.
+ localSaveTimer=setTimeout(flushLocalSnapshot,0);
+}
+window.addEventListener('pagehide',flushLocalSnapshot);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushLocalSnapshot();});
 async function record(document:CadDocument,label:string,parentId?:string){
- const token=++saveToken;let cacheFailed=false;badge.textContent=t('Saving iteration…');badge.className='';
- try{localStorage.setItem(STORAGE_KEY,serializeDocument(document));}catch{cacheFailed=true;}
- try{const store=await historyStore;const revision=await store.append(document,label,parentId);if(token===saveToken){badge.textContent=cacheFailed?t`Iteration ${revision.serial} saved · workspace cache unavailable`:t`Saved · iteration ${revision.serial}`;badge.title=badge.textContent;badge.className='';await historyUI.refresh(document.id,revision.id);}scheduleLibrarySave(document.id,error=>{badge.textContent=t`Library file save failed: ${String(error)}`;badge.title=badge.textContent;badge.className='error';});}
+ const token=++saveToken;badge.textContent=t('Saving iteration…');badge.className='';
+ scheduleLocalSnapshot(document);
+ try{const store=await historyStore;const revision=await store.append(document,label,parentId);if(token===saveToken){badge.textContent=localCacheFailed?t`Iteration ${revision.serial} saved · workspace cache unavailable`:t`Saved · iteration ${revision.serial}`;badge.title=badge.textContent;badge.className='';await historyUI.refresh(document.id,revision.id);}scheduleLibrarySave(document.id,error=>{badge.textContent=t`Library file save failed: ${String(error)}`;badge.title=badge.textContent;badge.className='error';});}
  catch(error){if(token===saveToken){badge.textContent=t('History save failed · keep this window open');badge.title=badge.textContent;badge.className='error';}throw error;}
 }
 let initial: CadDocument | undefined; let failedRaw: string | null = null;
@@ -72,6 +88,7 @@ async function prepareToClose(){
   let active:Element|null=document.activeElement;
   while(active?.shadowRoot?.activeElement)active=active.shadowRoot.activeElement;
   if(active instanceof HTMLElement)active.blur();
+  flushLocalSnapshot();
   await lastSave;
   await (await historyStore).flush();
   await flushLibrary();

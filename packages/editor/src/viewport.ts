@@ -109,7 +109,7 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
   let partPick:{options:PartPickOptions;edges?:EdgeOverlay;faces?:FaceOverlay;bodies:ReturnType<typeof prepareFaces>;picked:{edges:readonly number[];faces:readonly number[]};gizmo:boolean;cursor:string}|undefined;
   let partTargetsTimer:ReturnType<typeof setTimeout>|undefined,partTap:((id:string,tap:PartTap)=>boolean)|undefined;
   const drawListeners=new Set<()=>void>();let toolPreview:ReturnType<typeof createPreviewOverlay>|undefined;
-  function endPartPick(notify=true){if(!partPick)return;const previous=partPick;partPick=undefined;clearTimeout(partTargetsTimer);previous.edges?.dispose();previous.faces?.dispose();gizmo.enabled=previous.gizmo;canvas.style.cursor=previous.cursor;for(const key of ['partPick','edgePickTargets','facePickTargets'])delete canvas.dataset[key];for(const helper of selectionBoxes.values())helper.visible=true;if(notify)previous.options.end();scheduleDraw();}
+  function endPartPick(notify=true){if(!partPick)return;const previous=partPick;partPick=undefined;clearTimeout(partTargetsTimer);previous.edges?.dispose();previous.faces?.dispose();gizmo.enabled=previous.gizmo;canvas.style.cursor=previous.cursor;for(const key of ['partPick','edgePickTargets','facePickTargets'])delete canvas.dataset[key];for(const helper of selectionBoxes.values())helper.line.visible=true;if(notify)previous.options.end();scheduleDraw();}
   function endFacePick(notify=true){if(!facePick)return;const previous=facePick;facePick=undefined;clearTimeout(faceTargetsTimer);previous.overlay.dispose();gizmo.enabled=previous.gizmo;canvas.style.cursor=previous.cursor;delete canvas.dataset.facePick;delete canvas.dataset.facePickTargets;if(notify)previous.end();scheduleDraw();}
   function cancelPointPick(){if(!pointPick)return;const previous=pointPick;pointPick=undefined;if(cameraDrag)cameraDrag.gizmoEnabled=previous.gizmo;else gizmo.enabled=previous.gizmo;canvas.style.cursor=previous.cursor;previous.done(null);scheduleDraw();}
   // Poses and traces arrive together. Coalesce their invalidations into one
@@ -157,16 +157,28 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
   // P25 / P25b: while bodies move on the workplane or across a sloped face, their box snaps with memory (move-snap.ts).
   const moveSnapper=createMoveSnap(),moveSnapState=new WeakMap<object,string>();let moveGuides:{dispose():void}|undefined,moveLabel:HTMLSpanElement|undefined,arrowSnapGuide:{dispose():void}|undefined;
   const bodyBox=(id:string):MoveSnapBody|undefined=>{const mesh=meshes.get(id);if(!mesh)return undefined;const b=meshBounds.read(mesh);return b.isEmpty()?undefined:{id,name:session.state.document.nodes[id]?.name??id,min:b.min.toArray() as Vec3,max:b.max.toArray() as Vec3};};
-  function clearMoveSnap(){moveGuides?.dispose();moveGuides=undefined;moveLabel?.remove();moveLabel=undefined;delete canvas.dataset.moveSnap;}
+  let moveSnapKey='';
+  let cachedContainerRect:DOMRect|null=null;
+  const getContainerRect=()=>cachedContainerRect??(cachedContainerRect=container.getBoundingClientRect());
+  function clearMoveSnap(){moveGuides?.dispose();moveGuides=undefined;moveSnapKey='';moveLabel?.remove();moveLabel=undefined;delete canvas.dataset.moveSnap;}
   function showMoveSnap(result:MoveSnapResult,plane:MoveSnapPlane,at:{clientX:number;clientY:number}){
-    moveGuides?.dispose();moveGuides=undefined;
     if(result.snap){
       const lines=result.snap.guides.map(([a,b])=>[unprojectFromPlane(a[0],a[1],plane,.05),unprojectFromPlane(b[0],b[1],plane,.05)] as Vec3[]);
-      if(lines.length)moveGuides=createPreviewOverlay(scene,{positions:[],indices:[],lines});
-      canvas.dataset.moveSnap=result.snap.reason;
+      const key=lines.length?lines.map(([a,b])=>`${a[0].toFixed(3)},${a[1].toFixed(3)},${a[2].toFixed(3)}:${b[0].toFixed(3)},${b[1].toFixed(3)},${b[2].toFixed(3)}`).join('|'):'';
+      if(key!==moveSnapKey){
+        moveGuides?.dispose();moveGuides=undefined;moveSnapKey=key;
+        if(lines.length)moveGuides=createPreviewOverlay(scene,{positions:[],indices:[],lines});
+      }
+      if(canvas.dataset.moveSnap!==result.snap.reason)canvas.dataset.moveSnap=result.snap.reason;
       if(!moveLabel){moveLabel=document.createElement('span');moveLabel.className='move-snap-label';container.append(moveLabel);}
-      const rect=container.getBoundingClientRect();moveLabel.textContent=result.snap.label;moveLabel.style.left=`${at.clientX-rect.left+18}px`;moveLabel.style.top=`${at.clientY-rect.top-34}px`;
-    }else{moveLabel?.remove();moveLabel=undefined;delete canvas.dataset.moveSnap;}
+      const rect=getContainerRect();
+      if(moveLabel.textContent!==result.snap.label)moveLabel.textContent=result.snap.label;
+      moveLabel.style.left=`${at.clientX-rect.left+18}px`;moveLabel.style.top=`${at.clientY-rect.top-34}px`;
+    }else{
+      if(moveGuides){moveGuides.dispose();moveGuides=undefined;moveSnapKey='';}
+      if(moveLabel){moveLabel.remove();moveLabel=undefined;}
+      if('moveSnap' in canvas.dataset)delete canvas.dataset.moveSnap;
+    }
   }
   function snapMove(drag:object,dx:number,dy:number,z:number,ids:readonly string[],at:{clientX:number;clientY:number},free:boolean):[number,number]{
     if(!surfaceSnapEnabled||free){clearMoveSnap();return [dx,dy];}
@@ -200,8 +212,42 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
   const moveSurface=createSurfacePlacement(scene,()=>camera,canvas,meshes,()=>session.state.document,()=>gridStep,()=>fineEnabled,()=>surfaceSnapEnabled,'moveSnap');
   const surfacePlacement=createSurfacePlacement(scene,()=>camera,canvas,meshes,()=>session.state.document,()=>gridStep,()=>fineEnabled,()=>surfaceSnapEnabled);
   function endPlacement(notify=true){const wasActive=surfacePlacement.active;surfacePlacement.end();if(placementControls){orbit.enableRotate=placementControls.rotate;gizmo.enabled=placementControls.gizmo;placementControls=undefined;gizmo.getHelper().visible=true;}if(notify&&wasActive)placementCanceled?.();}
-  const selectionBoxes=new Map<string,THREE.BoxHelper>();
-  let broken:readonly string[]=[];const brokenBoxes=new Map<string,THREE.BoxHelper>();
+  const scratchBox=new THREE.Box3();
+  const raycastMeshes=(list:Iterable<THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>>)=>{
+    const hits:THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>[]=[];
+    for(const mesh of list)if(ray.ray.intersectsBox(meshBounds.read(mesh,scratchBox)))hits.push(mesh);
+    return hits.length?ray.intersectObjects(hits,false):[];
+  };
+  const BOX_EDGES=new Uint16Array([0,1,1,2,2,3,3,0,4,5,5,6,6,7,7,4,0,4,1,5,2,6,3,7]);
+  interface BoundsBox{line:THREE.LineSegments;sync(box:THREE.Box3):void;dispose():void}
+  function createBoundsBox(color:number,renderOrder:number):BoundsBox{
+    const array=new Float32Array(8*3);
+    const attr=new THREE.BufferAttribute(array,3);
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute('position',attr);
+    geometry.setIndex(new THREE.BufferAttribute(BOX_EDGES,1));
+    const material=new THREE.LineBasicMaterial({color,depthTest:false});
+    const line=new THREE.LineSegments(geometry,material);
+    line.frustumCulled=false;line.matrixAutoUpdate=false;line.renderOrder=renderOrder;
+    let lastMinX=NaN,lastMinY=NaN,lastMinZ=NaN,lastMaxX=NaN,lastMaxY=NaN,lastMaxZ=NaN;
+    return {
+      line,
+      sync(box:THREE.Box3){
+        if(box.isEmpty())return;
+        const {x:x0,y:y0,z:z0}=box.min,{x:x1,y:y1,z:z1}=box.max;
+        if(x0===lastMinX&&y0===lastMinY&&z0===lastMinZ&&x1===lastMaxX&&y1===lastMaxY&&z1===lastMaxZ)return;
+        lastMinX=x0;lastMinY=y0;lastMinZ=z0;lastMaxX=x1;lastMaxY=y1;lastMaxZ=z1;
+        array[0]=x1;array[1]=y1;array[2]=z1; array[3]=x0;array[4]=y1;array[5]=z1;
+        array[6]=x0;array[7]=y0;array[8]=z1; array[9]=x1;array[10]=y0;array[11]=z1;
+        array[12]=x1;array[13]=y1;array[14]=z0; array[15]=x0;array[16]=y1;array[17]=z0;
+        array[18]=x0;array[19]=y0;array[20]=z0; array[21]=x1;array[22]=y0;array[23]=z0;
+        attr.needsUpdate=true;
+      },
+      dispose(){scene.remove(line);geometry.dispose();material.dispose();},
+    };
+  }
+  const selectionBoxes=new Map<string,BoundsBox>();
+  let broken:readonly string[]=[];const brokenBoxes=new Map<string,BoundsBox>();
 let activeMode:'select'|'translate'|'rotate'|'scale'='select';
   let directDrag:{pointerId:number;startX:number;startY:number;orbitEnabled:boolean;start:THREE.Vector3;plane:THREE.Plane;transforms:Map<string,Transform>;offset:Vec3;base:Vec3;updates?:{id:string;transform:Transform}[];previewDelta?:THREE.Matrix4;moved:boolean;precision:ReturnType<typeof precisionTracker>;usedFine:boolean;virtual:{x:number;y:number;lastX:number;lastY:number}}|null=null;
   const onWindowDirectMove=(e:PointerEvent)=>{if(directDrag?.pointerId===e.pointerId&&e.target!==canvas)onMove(e);};
@@ -281,7 +327,8 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     const axis=gizmo.axis??'';
     if(canvas.dataset.transformAxis!==axis)canvas.dataset.transformAxis=axis;
     connectorHandles?.update();resizeControls?.update();publishPreview();
-    for(const helper of selectionBoxes.values())helper.update();for(const helper of brokenBoxes.values())helper.update();
+    for(const [id,helper] of selectionBoxes){const mesh=meshes.get(id);if(mesh)helper.sync(meshBounds.read(mesh,scratchBox));}
+    for(const [id,helper] of brokenBoxes){const mesh=meshes.get(id);if(mesh)helper.sync(meshBounds.read(mesh,scratchBox));}
     wiring.update();if(facePick){clearTimeout(faceTargetsTimer);faceTargetsTimer=setTimeout(()=>publishFaceTargets(),120);}if(partPick){clearTimeout(partTargetsTimer);partTargetsTimer=setTimeout(publishPartTargets,120);}renderer.render(scene, camera);for(const listener of drawListeners)listener();
     if(canvas.dataset.simulationRecording)canvas.dispatchEvent(new Event('brickwright-simulation-frame'));
   };
@@ -329,8 +376,14 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     previewListener({screenBounds,mode:activeMode,resizing:!!resizeDelta,dimensionHandles:resizeStyle==='dimensions',poses,dragging:!!drag||!!directDrag?.moved,valid,warning,axes:anchors,...(!box.isEmpty()?{bounds:{min:box.min.toArray() as Vec3,max:box.max.toArray() as Vec3}}:{})});
   }
   function measureResizeFrame(roots:string[]):ResizeFrame|undefined{
-    if(!roots.length)return;const poses=roots.map(id=>session.state.document.nodes[id].transform),q=scalePivotRotation(poses),inverse=new THREE.Matrix4().makeRotationFromQuaternion(q.clone().invert()),box=new THREE.Box3(),point=new THREE.Vector3();
-    for(const id of roots){const mesh=meshes.get(id)!;mesh.updateMatrixWorld();const matrix=inverse.clone().multiply(mesh.matrixWorld),positions=meshBounds.positions(mesh);if(positions)for(let i=0;i<positions.length;i+=3)box.expandByPoint(point.set(positions[i],positions[i+1],positions[i+2]).applyMatrix4(matrix));}
+    if(!roots.length)return;const poses=roots.map(id=>session.state.document.nodes[id].transform),q=scalePivotRotation(poses),box=new THREE.Box3();
+    const isIdentityRot=Math.abs(q.x)<1e-12&&Math.abs(q.y)<1e-12&&Math.abs(q.z)<1e-12;
+    if(isIdentityRot){
+      for(const id of roots){const mesh=meshes.get(id)!;box.union(meshBounds.read(mesh,scratchBox));}
+    }else{
+      const inverse=new THREE.Matrix4().makeRotationFromQuaternion(q.clone().invert()),point=new THREE.Vector3();
+      for(const id of roots){const mesh=meshes.get(id)!;mesh.updateMatrixWorld();const matrix=inverse.clone().multiply(mesh.matrixWorld),positions=meshBounds.positions(mesh);if(positions)for(let i=0;i<positions.length;i+=3)box.expandByPoint(point.set(positions[i],positions[i+1],positions[i+2]).applyMatrix4(matrix));}
+    }
     const size=box.getSize(new THREE.Vector3()).toArray() as Vec3;if(size.some(v=>v<=1e-8))return;const center=box.getCenter(new THREE.Vector3()).applyQuaternion(q).toArray() as Vec3;
     const first=new THREE.Quaternion().setFromEuler(new THREE.Euler(...poses[0].rotation.map(v=>v*RAD) as Vec3,'ZYX')),mixed=poses.some(p=>Math.abs(first.dot(new THREE.Quaternion().setFromEuler(new THREE.Euler(...p.rotation.map(v=>v*RAD) as Vec3,'ZYX'))))<1-1e-12);
     return {center,size,rotation:q,ids:[...roots],uniformOnly:mixed||roots.some(id=>isCube(session.state.document.nodes[id]))};
@@ -372,7 +425,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     try { session.transform(updates); draw(); } catch (e) { for (const mesh of meshes.values()) { mesh.matrix.identity(); mesh.matrixWorldNeedsUpdate = true; } onError(e); placeGizmo(); }
   };
   gizmo.addEventListener('dragging-changed', onDrag); gizmo.addEventListener('mouseDown', startTransform); gizmo.addEventListener('objectChange', previewTransform); gizmo.addEventListener('mouseUp', endTransform);
-  const resize = new ResizeObserver(() => { const w = container.clientWidth, h = container.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); if (camera instanceof THREE.PerspectiveCamera) camera.aspect = w / h; else { const half = (camera.top - camera.bottom) / 2; camera.left = -half * w / h; camera.right = half * w / h; } camera.updateProjectionMatrix();surfacePlacement.refresh(); draw(); }); resize.observe(container);
+  const resize = new ResizeObserver(() => { cachedContainerRect=null; const w = container.clientWidth, h = container.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); if (camera instanceof THREE.PerspectiveCamera) camera.aspect = w / h; else { const half = (camera.top - camera.bottom) / 2; camera.left = -half * w / h; camera.right = half * w / h; } camera.updateProjectionMatrix();surfacePlacement.refresh(); draw(); }); resize.observe(container);
   orbit.addEventListener('change', cameraChanged); gizmo.addEventListener('change', scheduleDraw);
   let down: { x: number; y: number; t: number; pointerId: number; alone?: string } | null = null; const touches = createTouchTracker(); let suppressTap = false;
   function pointerRay(e:PointerEvent){const rect=canvas.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);}
@@ -411,8 +464,17 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     if(surfacePlacement.active){surfacePlacement.move(e);draw();return;}
     if (gizmo.axis) suppressTap = true;
     if(touches.count>1){endBox();if(directDrag)cancelTransform();return;}
-    if(activeMode==='select'&&e.button===0&&!gizmo.axis&&(e.pointerType!=='touch'||multiSelect)){pointerRay(e);if(!ray.intersectObjects([...meshes.values()],false).length){boxSelect={pointerId:e.pointerId,x:e.clientX,y:e.clientY,additive:multiSelect||e.shiftKey,base:[...selected],moved:false,gizmoEnabled:gizmo.enabled};orbit.enabled=false;gizmo.enabled=false;canvas.setPointerCapture(e.pointerId);e.preventDefault();e.stopImmediatePropagation();return;}}
-    if(activeMode==='select'&&e.button===0&&!multiSelect&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey){pointerRay(e);const hit=ray.intersectObjects([...meshes.values()],false)[0];const id=hit?.object.userData.id as string|undefined;if(id){if(!selected.includes(id))session.select([id]);const view=camera.getWorldDirection(new THREE.Vector3()),normal=Math.abs(view.z)<.25?(Math.abs(view.x)>Math.abs(view.y)?new THREE.Vector3(1,0,0):new THREE.Vector3(0,1,0)):new THREE.Vector3(0,0,1);const plane=new THREE.Plane().setFromNormalAndCoplanarPoint(normal,hit.point);const start=ray.ray.intersectPlane(plane,new THREE.Vector3());if(start){directDrag={pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,orbitEnabled:orbit.enabled,start:start.clone(),plane,transforms:new Map(selected.filter(id=>session.state.document.roots.includes(id)).map(id=>[id,structuredClone(session.state.document.nodes[id].transform)])),offset:[0,0,0],base:(()=>{const box=new THREE.Box3();for(const key of selected){const m=meshes.get(key);if(m)box.union(meshBounds.read(m));}const bottom=new THREE.Plane(new THREE.Vector3(0,0,1),-box.min.z),p=ray.ray.intersectPlane(bottom,new THREE.Vector3())??box.getCenter(new THREE.Vector3());return [p.x,p.y,box.min.z] as Vec3;})(),moved:false,precision:precisionTracker([0,0,0]),usedFine:gizmo.isFine(),virtual:{x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY}};orbit.enabled=false;orbit.enableRotate=false;attachDirectDragListeners();try{canvas.setPointerCapture(e.pointerId);}catch{}if(surfaceSnapEnabled)moveSurface.begin([...directDrag.transforms.keys()],true);e.preventDefault();e.stopImmediatePropagation();return;}}}
+    if(activeMode==='select'&&e.button===0){
+      const canMarquee=!gizmo.axis&&(e.pointerType!=='touch'||multiSelect);
+      const canDirect=!multiSelect&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey;
+      if(canMarquee||canDirect){
+        pointerRay(e);
+        const hits=raycastMeshes(meshes.values());
+        if(canMarquee&&!hits.length){boxSelect={pointerId:e.pointerId,x:e.clientX,y:e.clientY,additive:multiSelect||e.shiftKey,base:[...selected],moved:false,gizmoEnabled:gizmo.enabled};orbit.enabled=false;gizmo.enabled=false;canvas.setPointerCapture(e.pointerId);e.preventDefault();e.stopImmediatePropagation();return;}
+        const hit=canDirect?hits[0]:undefined;const id=hit?.object.userData.id as string|undefined;
+        if(id){cachedContainerRect=container.getBoundingClientRect();if(!selected.includes(id))session.select([id]);const view=camera.getWorldDirection(new THREE.Vector3()),normal=Math.abs(view.z)<.25?(Math.abs(view.x)>Math.abs(view.y)?new THREE.Vector3(1,0,0):new THREE.Vector3(0,1,0)):new THREE.Vector3(0,0,1);const plane=new THREE.Plane().setFromNormalAndCoplanarPoint(normal,hit!.point);const start=ray.ray.intersectPlane(plane,new THREE.Vector3());if(start){directDrag={pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,orbitEnabled:orbit.enabled,start:start.clone(),plane,transforms:new Map(selected.filter(id=>session.state.document.roots.includes(id)).map(id=>[id,structuredClone(session.state.document.nodes[id].transform)])),offset:[0,0,0],base:(()=>{const box=new THREE.Box3();for(const key of selected){const m=meshes.get(key);if(m)box.union(meshBounds.read(m));}const bottom=new THREE.Plane(new THREE.Vector3(0,0,1),-box.min.z),p=ray.ray.intersectPlane(bottom,new THREE.Vector3())??box.getCenter(new THREE.Vector3());return [p.x,p.y,box.min.z] as Vec3;})(),moved:false,precision:precisionTracker([0,0,0]),usedFine:gizmo.isFine(),virtual:{x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY}};orbit.enabled=false;orbit.enableRotate=false;attachDirectDragListeners();try{canvas.setPointerCapture(e.pointerId);}catch{}if(surfaceSnapEnabled)moveSurface.begin([...directDrag.transforms.keys()],true);e.preventDefault();e.stopPropagation();return;}}
+      }
+    }
   };
   const onMove = (e: PointerEvent) => {
     // Shift pressed during a drag (the documented way: start dragging, then hold Shift) switches
@@ -565,21 +627,21 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
   canvas.addEventListener('pointerdown', onDown,true); canvas.addEventListener('pointermove', onMove,true); canvas.addEventListener('pointerup', onUp,true); canvas.addEventListener('pointercancel', onCancel);
   function setSelection(ids: readonly string[]) {
     selected = [...ids]; for (const [id, mesh] of meshes) { mesh.material.emissive.set(selected.includes(id) ? '#433317' : '#000000'); mesh.material.emissiveIntensity = selected.includes(id) ? 0.8 : 0; outlines.get(id)?.material && ((outlines.get(id)!.material as THREE.LineBasicMaterial).color.set(selected.includes(id) ? '#ffda82' : '#172a36')); }
-    for(const helper of selectionBoxes.values()){scene.remove(helper);helper.geometry.dispose();(helper.material as THREE.Material).dispose();}selectionBoxes.clear();
+    for(const helper of selectionBoxes.values())helper.dispose();selectionBoxes.clear();
     const selectedIds=new Set(selected);
     const containsSelected=(id:string,seen=new Set<string>()):boolean=>{if(selectedIds.has(id))return true;if(seen.has(id))return false;seen.add(id);const node=session.state.document.nodes[id];return constructionInputs(node).some(child=>containsSelected(child,seen));};
-    for(const [id,mesh] of meshes)if(containsSelected(id)){const helper=new THREE.BoxHelper(mesh,0x5de2ff);(helper.material as THREE.LineBasicMaterial).depthTest=false;helper.renderOrder=100;helper.visible=!partPick;scene.add(helper);selectionBoxes.set(id,helper);}
+    for(const [id,mesh] of meshes)if(containsSelected(id)){const helper=createBoundsBox(0x5de2ff,100);helper.sync(meshBounds.read(mesh,scratchBox));helper.line.visible=!partPick;scene.add(helper.line);selectionBoxes.set(id,helper);}
     canvas.dataset.selected=String(ids.length);refreshBroken();placeGizmo(); draw();
   }
   // Bodies with a broken requirement (requirements-panel.ts): a red box, kept over rebuilds.
   function refreshBroken(){
-    for(const helper of brokenBoxes.values()){scene.remove(helper);helper.geometry.dispose();(helper.material as THREE.Material).dispose();}brokenBoxes.clear();
-    for(const id of broken){const mesh=meshes.get(id);if(!mesh)continue;const helper=new THREE.BoxHelper(mesh,0xff4d4d);(helper.material as THREE.LineBasicMaterial).depthTest=false;helper.renderOrder=101;scene.add(helper);brokenBoxes.set(id,helper);}
+    for(const helper of brokenBoxes.values())helper.dispose();brokenBoxes.clear();
+    for(const id of broken){const mesh=meshes.get(id);if(!mesh)continue;const helper=createBoundsBox(0xff4d4d,101);helper.sync(meshBounds.read(mesh,scratchBox));scene.add(helper.line);brokenBoxes.set(id,helper);}
     canvas.dataset.requirementBroken=broken.filter(id=>brokenBoxes.has(id)).join(' ');
   }
   interface MeshCacheEntry {color:string;hole:boolean;sheet:boolean;unfinished:boolean;openEdgesKey:string;positions:Float32Array;indices:Uint32Array;hasAppearance:boolean;shapeKey:string;transform?:Transform}
   const meshCache=new Map<string,MeshCacheEntry>();
-  const sameArray=(a:Float32Array|Uint32Array,b:Float32Array|Uint32Array)=>{if(a.length!==b.length)return false;for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;return true;};
+  const sameArray=(a:Float32Array|Uint32Array,b:Float32Array|Uint32Array)=>{if(a===b)return true;if(a.length!==b.length)return false;for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;return true;};
   const rigidMatrix=(tr:Transform)=>transformMatrix({position:tr.position,rotation:tr.rotation,scale:[1,1,1]});
   const sameRigid=(a?:Transform,b?:Transform)=>!!a&&!!b&&a.position[0]===b.position[0]&&a.position[1]===b.position[1]&&a.position[2]===b.position[2]&&a.rotation[0]===b.rotation[0]&&a.rotation[1]===b.rotation[1]&&a.rotation[2]===b.rotation[2];
   const clear = () => { for (const mesh of meshes.values()) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); } for (const outline of outlines.values()) { outline.geometry.dispose(); (outline.material as THREE.Material).dispose(); } meshes.clear(); outlines.clear(); meshCache.clear(); };
@@ -702,7 +764,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       const edges=options.edges&&createEdgeOverlay(scene,options.edges),faces=options.faces&&options.surface?createFaceOverlay(scene,[options.surface],options.faceColours):undefined;
       const mine=partPick={options,...(edges?{edges}:{}),...(faces?{faces}:{}),bodies:options.surface?prepareFaces([options.surface]):[],picked:{edges:[] as readonly number[],faces:[] as readonly number[]},gizmo:gizmo.enabled,cursor:canvas.style.cursor};
       gizmo.enabled=false;canvas.style.cursor='pointer';canvas.dataset.partPick=options.body;
-      for(const helper of selectionBoxes.values())helper.visible=false;
+      for(const helper of selectionBoxes.values())helper.line.visible=false;
       scheduleDraw();
       return {
         setPicked(picked){if(partPick!==mine)return;mine.picked=picked;edges?.paint(new Set(picked.edges),picked);faces?.paint(picked.quiet?[]:[...picked.faces.map(face=>({body:options.body,face,tone:0})),...(picked.marked??[]).map(({face,tone})=>({body:options.body,face,tone}))],picked.seeThrough?.22:.85);scheduleDraw();},
@@ -874,6 +936,6 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       const offset = snapDelta([dx, dy, dz], (gridStep || .1)/(fine?10:1));
       session.transform(selected.filter(id => session.state.document.roots.includes(id)).map(id => { const transform = structuredClone(session.state.document.nodes[id].transform); transform.position = transform.position.map((v, i) => v + offset[i]) as Vec3; return { id, transform }; }));
     },
-    dispose() {detachDirectDragListeners();endFacePick(false);endPartPick(false);drawListeners.clear();toolPreview?.dispose();arrowSnapGuide?.dispose();clearMoveSnap();canvas.removeEventListener('brickwright-simulation-capture',draw);connectorHandles.dispose();endGrab();clearPreviewBalls();cancelPointPick();for(const objects of traceLines.values()){objects.line.geometry.dispose();(objects.line.material as THREE.Material).dispose();objects.marker.geometry.dispose();(objects.marker.material as THREE.Material).dispose();}traceLines.clear();resizeControls?.dispose();resizeControls=undefined;endPlacement(false);surfacePlacement.dispose();moveSurface.dispose(); endBox();marquee.remove();disposed = true;if(pendingDraw!==undefined)cancelAnimationFrame(pendingDraw);canvas.removeEventListener('wheel',wheel,true);canvas.removeEventListener('contextmenu',contextMenu,true);canvas.removeEventListener('keydown',cameraKey);for(const name of ['gesturestart','gesturechange','gestureend'])canvas.removeEventListener(name,gesture);window.removeEventListener('brickwright-camera-input',nativeGesture);window.removeEventListener('blur',resetCameraKeys);window.removeEventListener('keyup',releaseShift); resize.disconnect(); touches.reset(); canvas.removeEventListener('pointerdown', onDown,true); canvas.removeEventListener('pointermove', onMove,true); canvas.removeEventListener('pointerup', onUp,true); canvas.removeEventListener('pointercancel', onCancel); gizmo.removeEventListener('dragging-changed', onDrag); gizmo.removeEventListener('mouseDown', startTransform); gizmo.removeEventListener('objectChange', previewTransform); gizmo.removeEventListener('mouseUp', endTransform); gizmo.removeEventListener('change', scheduleDraw); orbit.removeEventListener('change', cameraChanged); gizmo.dispose(); orbit.dispose();for(const helper of selectionBoxes.values()){scene.remove(helper);helper.geometry.dispose();(helper.material as THREE.Material).dispose();}selectionBoxes.clear(); wiring.dispose();clear(); for (const object of [grid, majorGrid, border, plate, axes]) { object.geometry.dispose(); const materials = Array.isArray(object.material) ? object.material : [object.material]; materials.forEach(material => material.dispose()); } for (const sprite of textSprites) { sprite.material.map?.dispose(); sprite.material.dispose(); } renderer.dispose(); renderer.forceContextLoss(); canvas.remove(); cube.remove(); },
+    dispose() {detachDirectDragListeners();endFacePick(false);endPartPick(false);drawListeners.clear();toolPreview?.dispose();arrowSnapGuide?.dispose();clearMoveSnap();canvas.removeEventListener('brickwright-simulation-capture',draw);connectorHandles.dispose();endGrab();clearPreviewBalls();cancelPointPick();for(const objects of traceLines.values()){objects.line.geometry.dispose();(objects.line.material as THREE.Material).dispose();objects.marker.geometry.dispose();(objects.marker.material as THREE.Material).dispose();}traceLines.clear();resizeControls?.dispose();resizeControls=undefined;endPlacement(false);surfacePlacement.dispose();moveSurface.dispose(); endBox();marquee.remove();disposed = true;if(pendingDraw!==undefined)cancelAnimationFrame(pendingDraw);canvas.removeEventListener('wheel',wheel,true);canvas.removeEventListener('contextmenu',contextMenu,true);canvas.removeEventListener('keydown',cameraKey);for(const name of ['gesturestart','gesturechange','gestureend'])canvas.removeEventListener(name,gesture);window.removeEventListener('brickwright-camera-input',nativeGesture);window.removeEventListener('blur',resetCameraKeys);window.removeEventListener('keyup',releaseShift); resize.disconnect(); touches.reset(); canvas.removeEventListener('pointerdown', onDown,true); canvas.removeEventListener('pointermove', onMove,true); canvas.removeEventListener('pointerup', onUp,true); canvas.removeEventListener('pointercancel', onCancel); gizmo.removeEventListener('dragging-changed', onDrag); gizmo.removeEventListener('mouseDown', startTransform); gizmo.removeEventListener('objectChange', previewTransform); gizmo.removeEventListener('mouseUp', endTransform); gizmo.removeEventListener('change', scheduleDraw); orbit.removeEventListener('change', cameraChanged); gizmo.dispose(); orbit.dispose();for(const helper of selectionBoxes.values())helper.dispose();selectionBoxes.clear();for(const helper of brokenBoxes.values())helper.dispose();brokenBoxes.clear(); wiring.dispose();clear(); for (const object of [grid, majorGrid, border, plate, axes]) { object.geometry.dispose(); const materials = Array.isArray(object.material) ? object.material : [object.material]; materials.forEach(material => material.dispose()); } for (const sprite of textSprites) { sprite.material.map?.dispose(); sprite.material.dispose(); } renderer.dispose(); renderer.forceContextLoss(); canvas.remove(); cube.remove(); },
   };
 }
