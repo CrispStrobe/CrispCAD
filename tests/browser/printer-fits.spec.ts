@@ -65,3 +65,26 @@ test('printer: add a printer, insert a test piece from the shape library, pick t
  await press(printer);
  await expect(stud).toContainText('4.9 mm');
 });
+
+test('slicer: open Slice and print from More tools, slice a body, and preview layers',async({page},info)=>{
+ test.setTimeout(180_000);
+ const touch=!!info.project.use.hasTouch,press=async(target:Locator)=>touch?target.tap():target.click();
+ await page.addInitScript(([key,value])=>{if(!sessionStorage.getItem('seeded')){localStorage.setItem(key,value);sessionStorage.setItem('seeded','1');}},[STORAGE,seed()] as const);
+ await page.goto('/');
+ const root=page.locator('#cad-root'),ready=()=>expect(root).toHaveAttribute('data-state','ready',{timeout:120_000});await ready();
+ await press(page.getByLabel('More tools',{exact:true}));
+ await press(page.getByRole('button',{name:'Slice and print',exact:true}));
+ const dialog=page.getByRole('region',{name:'Slice and print'});
+ await expect(dialog).toBeVisible();
+ const sliceBtn=dialog.getByRole('button',{name:'Slice',exact:true});
+ const box=(await sliceBtn.boundingBox())!;expect(box.height).toBeGreaterThanOrEqual(44);
+ await press(sliceBtn);
+ await expect(dialog).toContainText(/50 layers/,{timeout:60_000});
+ await expect(dialog.getByRole('button',{name:'Download G-code',exact:true})).toBeEnabled();
+ const slider=dialog.getByLabel('Preview layer',{exact:true});
+ await expect(slider).toBeVisible();
+ await slider.fill('25');
+ await expect(dialog).toContainText('25 / 50');
+ await press(dialog.getByRole('button',{name:'Close',exact:true}));
+ await expect(dialog).toBeHidden();
+});

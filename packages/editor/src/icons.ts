@@ -82,6 +82,7 @@ const paths: Record<string, string> = {
   Remove: 'M5 12h14',
   Printer: 'M6 9V3h12v6 M6 17H3v-8h18v8h-3 M6 13h12v8H6Z M17 12h1',
   'Open in slicer': 'M6 9V3h12v6 M6 17H3v-8h18v8h-3 M6 13h12v8H6Z M17 12h1',
+  'Slice and print': 'M4 7h16 M4 12h16 M4 17h16 M8 4v3 M16 12v5',
   More: 'M4 11h2v2H4Z M11 11h2v2h-2Z M18 11h2v2h-2Z',
 };
 export function toolIcon(name: string): SVGSVGElement | null {

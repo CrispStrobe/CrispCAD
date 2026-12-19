@@ -51,7 +51,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 | 4 | P2 BrickWright `main` gates | other sessions own most of it |
 | 5 | P20b, P28b, P29b, P38b | need a person or a printer |
 | 6 | P41 small follow-ups | take along |
-| 7 | P42 built-in slicer & LAN print | Kiri:Moto (MIT) + Moonraker/OctoPrint/PrusaLink/Bambu LAN |
+| 7 | P42 slicer & LAN print follow-up | supports/tree supports, Bambu LAN FTPS+MQTT helper, optional Kiri:Moto |
 | later | P6, P8, P9, P10; P33 ideas | |
 | owner | P11 owner decisions and device work | |
 
@@ -86,7 +86,7 @@ joint; a real weighed and timed print against the estimate. (Profile export/impo
 - P23: kernel faults still in USD BRep 1.0.2 (elbow with a ball, refused by the P23a guard; non-square rounded corners up to
   0.24 % off; an outline missing its axis by 0.00001 mm fails to revolve): look again at the next USD BRep release.
 
-**P42. Built-in permissive slicer & direct LAN send to printer (M).** Embed **Kiri:Moto** (`GridSpace/grid-apps`, MIT, after auditing its transitive dependency closure) in a lazy Worker for in-app FDM G-code slicing and layer preview on desktop and iPad, plus direct LAN print upload for **Moonraker/Klipper** (`POST /server/files/upload`), **OctoPrint** (`POST /api/files/local`), **PrusaLink** (`PUT /api/v1/files/usb/...`), and **Bambu Lab LAN mode** (FTPS + local MQTT via native helper). (Option A — one-click *Open in slicer…* `.3mf` handoff to Bambu Studio / OrcaSlicer / PrusaSlicer / Cura — is already done.) **Done when** a model can be sliced to G-code inside CrispCAD and sent to a LAN printer without AGPL dependencies.
+**P42. Built-in slicer & LAN print — follow-ups (M).** Clean-room Manifold-based FDM G-code slicer (walls, top/bottom skins, grid/rectilinear/lines infill, skirt/brim, retraction/Z-hop, Marlin/Klipper/Bambu relative-E G-code, 3D layer preview slider) and direct LAN upload for **Moonraker/Klipper**, **OctoPrint**, and **PrusaLink** are done (HISTORY.md). Remaining optional follow-ups: overhang supports, **Bambu Lab LAN mode** (FTPS + local MQTT via native macOS helper), and optionally embedding **Kiri:Moto** (`GridSpace/grid-apps`, MIT) if advanced FDM/CNC/laser profiles are wanted. **Done when** the owner decides which follow-ups to keep and those land.
 
 ### Later
 

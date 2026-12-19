@@ -13,6 +13,8 @@ import { partitionConvex } from './convex.js';
 import {finerDocument,finerShape,nodeFaceting} from './faceting.js';
 import type {Faceting} from './faceting.js';
 import {sliceAssemblyGeometry} from './assembly-section.js';
+import {sliceBodiesForFdm} from './slicer/fdm-slicer.js';
+import type {FdmSliceSettings} from './slicer/fdm-slicer.js';
 import {probeSections} from './analysis/section-probe.js';
 import type {SectionProbeRequest} from '@brickwright/cad-core';
 import type {AssemblyCut} from './assembly-section.js';
@@ -65,6 +67,8 @@ export async function createGeometryKernel(options: { wasmURL?: string; wasmBina
     witness(doc:CadDocument,id:string,displays?:ReadonlyMap<string,ExactDisplayMesh>,about?:number):MeshWitness{return witnessOf(module,doc,id,displays,about);},
     collisionCSG: collisionCSG(module,remember),
     sliceAssembly(geometry:GeometryResult,cut:AssemblyCut){return sliceAssemblyGeometry(module,geometry,cut);},
+    /** Clean-room FDM G-code slicer using Manifold CrossSection (PLAN.md P42). */
+    sliceForPrint(bodies:readonly BodyMesh[],settings?:Partial<FdmSliceSettings>){return sliceBodiesForFdm(module,bodies,settings);},
     /** Section probe: area, perimeter and loops of the bodies cut at a plane, and an optional stack scan. */
     probeSections(bodies:readonly BodyMesh[],request:SectionProbeRequest){return probeSections(module,bodies,request);},
     offsetSketch(sketch:PlanarSketch,context:Pick<CadDocument,'parametric'>,distance:number){return offsetSketchProfile(module,sketch,context,distance);},

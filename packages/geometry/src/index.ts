@@ -43,6 +43,24 @@ export * from './lyl/index.js';
 export * from './ldraw/index.js';
 export {bookletPdf} from './instructions/booklet.js';
 export type {BookletMesh,BookletOptions,BookletPaper,BookletResult} from './instructions/booklet.js';
+export {
+  sliceBodiesForFdm,
+  normalizeFdmSettings,
+  DEFAULT_FDM_SLICE_SETTINGS,
+  SLICER_ROLE_OUTER_WALL,
+  SLICER_ROLE_INNER_WALL,
+  SLICER_ROLE_SKIN,
+  SLICER_ROLE_INFILL,
+  SLICER_ROLE_SKIRT,
+} from './slicer/fdm-slicer.js';
+export type {
+  FdmInfillPattern,
+  FdmGcodeFlavor,
+  FdmSliceSettings,
+  SlicerLayerPreview,
+  FdmSliceStats,
+  FdmSliceResult,
+} from './slicer/fdm-slicer.js';
 export {rasterize,DEFAULT_VIEW} from './instructions/raster.js';
 export type {RasterMesh,RasterView,RasterOptions} from './instructions/raster.js';
 export * from './freecad/index.js';

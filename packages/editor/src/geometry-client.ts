@@ -2,7 +2,7 @@
 import {FeatureEvaluationError,getLocale,t} from '@brickwright/cad-core';
 import type {MeshRepairOptions,MeshRepairResult,MechanismReport,MechanismSettings,FeatureDiagnostic,ExactCommandRequest,ExactCommandResult,ExactCommandHost,ExactProgress,ExactDrawingData,ManufacturingReport,ManufacturingSettings,MaterialOverlap,MaterialVolume,SurfaceBlendReport,SectionProbeReport,SectionProbeRequest,DesignMeasureRequest,DesignMeasurement} from '@brickwright/cad-core';
 import type { CadDocument,PlanarSketch,SketchProfile } from '@brickwright/cad-core';
-import type { AssemblyCut,AssemblySection,BodyInspection,GeometryResult,PrintabilityReport,PrintabilitySettings } from '@brickwright/cad-geometry';
+import type { AssemblyCut,AssemblySection,BodyInspection,FdmSliceResult,FdmSliceSettings,GeometryResult,PrintabilityReport,PrintabilitySettings } from '@brickwright/cad-geometry';
 import {EXACT_LIMITS_TABLET,resolveExactLimits} from '@brickwright/cad-exact/limits';
 import type {ExactLimits} from '@brickwright/cad-exact/limits';
 /** A timed-out/crashed kernel is discarded; the next edit starts a fresh worker. */
@@ -20,12 +20,12 @@ export type MaterialMeasures={volumes:MaterialVolume[];overlaps?:MaterialOverlap
 /** Static interference of the evaluated solids (Manifold), as cad_check_interference reports it. */
 export type InterferenceOptions={minVolumeMm3?:number;clearanceMm?:number;includeReferences?:boolean};
 export type InterferenceReport={interfering:{a:string;b:string;volumeMm3:number;boundsMm?:{min:number[];max:number[]}}[];closerThanClearance:{a:string;b:string;gapMm:number}[]};
-type GeometryPayload={document:CadDocument;instructions?:BookletWorkerOptions;firstLayerBevelMm?:number;printability?:Partial<PrintabilitySettings>;manufacturing?:ManufacturingRequest;materials?:true;mechanism?:MechanismSettings;interference?:InterferenceOptions;inspect?:true;sectionProbe?:SectionProbeRequest;measure?:DesignMeasureRequest}|OffsetRequest|SliceRequest|MeshRepairRequest|ExactRequest|SurfaceBlendWorkerRequest;
+type GeometryPayload={document:CadDocument;instructions?:BookletWorkerOptions;firstLayerBevelMm?:number;printability?:Partial<PrintabilitySettings>;slicePrint?:Partial<FdmSliceSettings>;manufacturing?:ManufacturingRequest;materials?:true;mechanism?:MechanismSettings;interference?:InterferenceOptions;inspect?:true;sectionProbe?:SectionProbeRequest;measure?:DesignMeasureRequest}|OffsetRequest|SliceRequest|MeshRepairRequest|ExactRequest|SurfaceBlendWorkerRequest;
 /** The booklet's settings as the worker gets them (BookletOptions without its callbacks). */
 export type BookletWorkerOptions={locale?:'en'|'de';paper?:'a4'|'a5'|'letter';background?:'blue'|'white';dpi?:number;stepsPerPage?:1|2|'auto';title?:string;nonCommercial?:boolean};
 export interface BookletWorkerResult {pdf:Uint8Array;pages:number}
 export type GeometryRequest=GeometryPayload&{request:number;wasmURL:string;locale:string;exactLimits?:ExactLimits};
-type WorkerResult=BookletWorkerResult|MeshRepairResult|GeometryResult|SketchProfile|AssemblySection|PrintabilityReport|ManufacturingReport|MechanismReport|ExactCommandResult|SurfaceBlendReport|MaterialMeasures|InterferenceReport|BodyInspection[]|SectionProbeReport|DesignMeasurement;
+type WorkerResult=BookletWorkerResult|MeshRepairResult|GeometryResult|SketchProfile|AssemblySection|PrintabilityReport|FdmSliceResult|ManufacturingReport|MechanismReport|ExactCommandResult|SurfaceBlendReport|MaterialMeasures|InterferenceReport|BodyInspection[]|SectionProbeReport|DesignMeasurement;
 /** An exact-kernel failure with the body and feature it names (see @brickwright/cad-exact). */
 export class ExactCommandError extends Error {
   constructor(message:string,readonly diagnostic?:{code:string;bodyId:string;nodeId:string;feature:string;message:string}){super(message);this.name='ExactCommandError';}
@@ -182,6 +182,10 @@ export function createGeometryClient(wasmURL: string, createWorker?: () => Worke
     /** Evaluate and screen in the worker without transferring meshes to the UI. */
     checkPrintability(document:CadDocument,settings:Partial<PrintabilitySettings>={}){
       return geometry.send<PrintabilityReport>({document,printability:settings});
+    },
+    /** Clean-room FDM G-code slicer (PLAN.md P42), in the worker with Manifold CrossSection. */
+    sliceForPrint(document:CadDocument,settings:Partial<FdmSliceSettings>={},signal?:AbortSignal){
+      return geometry.send<FdmSliceResult>({document,slicePrint:settings},signal);
     },
     /** The manufacturing check, in the worker (meshes stay there); exact data, if any, is passed in. */
     checkManufacturing(document:CadDocument,request:ManufacturingRequest,signal?:AbortSignal){

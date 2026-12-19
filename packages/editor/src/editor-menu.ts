@@ -67,6 +67,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('file',2,'import-kcad','Import kernelCAD script…',{hint:'A .kcad.ts or .kcad.js model as editable CAD Script parts, with its credits'}),
  entry('file',2,'licences','Source and licence…',{requires:'hasBodies',hint:'Who made the parts you imported and under which licence; exports carry it'}),
  entry('file',3,'export','Export…',{requires:'canExport'}),
+ entry('file',3,'slice-print','Slice and print…',{requires:'canExport',hint:'Slice to G-code with layer preview and send to a LAN printer'}),
  entry('file',3,'open-in-slicer','Open in slicer…',{requires:'canExport',hint:'Export 3MF and open it in Bambu Studio, OrcaSlicer, PrusaSlicer or Cura'}),
  entry('file',4,'connect-agent','Connect to an agent…',{hint:'Let an agent on this computer work in this window over MCP; each edit is one Undo step'}),
  entry('file',3,'export-step','Export STEP (exact B-rep)…',{requires:'canExport',exact:true}),
