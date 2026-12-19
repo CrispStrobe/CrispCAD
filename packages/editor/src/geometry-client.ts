@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import {FeatureEvaluationError,getLocale,t} from '@brickwright/cad-core';
+import {bodyShapeKey,FeatureEvaluationError,getLocale,t} from '@brickwright/cad-core';
 import type {MeshRepairOptions,MeshRepairResult,MechanismReport,MechanismSettings,FeatureDiagnostic,ExactCommandRequest,ExactCommandResult,ExactCommandHost,ExactProgress,ExactDrawingData,ManufacturingReport,ManufacturingSettings,MaterialOverlap,MaterialVolume,SurfaceBlendReport,SectionProbeReport,SectionProbeRequest,DesignMeasureRequest,DesignMeasurement} from '@brickwright/cad-core';
 import type { CadDocument,PlanarSketch,SketchProfile } from '@brickwright/cad-core';
-import type { AssemblyCut,AssemblySection,BodyInspection,FdmSliceResult,FdmSliceSettings,GeometryResult,PrintabilityReport,PrintabilitySettings } from '@brickwright/cad-geometry';
+import type { AssemblyCut,AssemblySection,BodyInspection,BodyMesh,FdmSliceResult,FdmSliceSettings,GeometryResult,PrintabilityReport,PrintabilitySettings } from '@brickwright/cad-geometry';
 import {EXACT_LIMITS_TABLET,resolveExactLimits} from '@brickwright/cad-exact/limits';
 import type {ExactLimits} from '@brickwright/cad-exact/limits';
 /** A timed-out/crashed kernel is discarded; the next edit starts a fresh worker. */
@@ -20,7 +20,7 @@ export type MaterialMeasures={volumes:MaterialVolume[];overlaps?:MaterialOverlap
 /** Static interference of the evaluated solids (Manifold), as cad_check_interference reports it. */
 export type InterferenceOptions={minVolumeMm3?:number;clearanceMm?:number;includeReferences?:boolean};
 export type InterferenceReport={interfering:{a:string;b:string;volumeMm3:number;boundsMm?:{min:number[];max:number[]}}[];closerThanClearance:{a:string;b:string;gapMm:number}[]};
-type GeometryPayload={document:CadDocument;instructions?:BookletWorkerOptions;firstLayerBevelMm?:number;printability?:Partial<PrintabilitySettings>;slicePrint?:Partial<FdmSliceSettings>;manufacturing?:ManufacturingRequest;materials?:true;mechanism?:MechanismSettings;interference?:InterferenceOptions;inspect?:true;sectionProbe?:SectionProbeRequest;measure?:DesignMeasureRequest}|OffsetRequest|SliceRequest|MeshRepairRequest|ExactRequest|SurfaceBlendWorkerRequest;
+type GeometryPayload={document:CadDocument;skipBodies?:readonly string[];instructions?:BookletWorkerOptions;firstLayerBevelMm?:number;printability?:Partial<PrintabilitySettings>;slicePrint?:Partial<FdmSliceSettings>;manufacturing?:ManufacturingRequest;materials?:true;mechanism?:MechanismSettings;interference?:InterferenceOptions;inspect?:true;sectionProbe?:SectionProbeRequest;measure?:DesignMeasureRequest}|OffsetRequest|SliceRequest|MeshRepairRequest|ExactRequest|SurfaceBlendWorkerRequest;
 /** The booklet's settings as the worker gets them (BookletOptions without its callbacks). */
 export type BookletWorkerOptions={locale?:'en'|'de';paper?:'a4'|'a5'|'letter';background?:'blue'|'white';dpi?:number;stepsPerPage?:1|2|'auto';title?:string;nonCommercial?:boolean};
 export interface BookletWorkerResult {pdf:Uint8Array;pages:number}
@@ -167,8 +167,49 @@ export function createGeometryClient(wasmURL: string, createWorker?: () => Worke
       return exact.send<ExactCommandResult>({exact:{operation:request.operation,document:request.document,bodies:[...request.bodies],...(request.step?{step:{name:request.step.name,bytes:request.step.bytes}}:{}),...(request.faceMesh?{faceMesh:true}:{}),...(request.flat?{flat:{...request.flat}}:{}),...(request.freeform?{freeform:request.freeform}:{})}},signal);
     },
   };
+  const LAST_BODIES_MAX=128;
+  const lastBodies=new Map<string,{key:string;body:BodyMesh}>();
+  const bodyEvalKey=(doc:CadDocument,id:string):string|undefined=>{
+    const node=doc.nodes[id];
+    if(!node||(node.kind==='mesh'&&node.surface))return undefined;
+    const tr=node.transform;
+    return `${bodyShapeKey(doc,id)}\0${node.name}\0${node.color}\0${node.role??''}\0${node.reference?1:0}\0${tr.position[0]},${tr.position[1]},${tr.position[2]}\0${tr.rotation[0]},${tr.rotation[1]},${tr.rotation[2]}`;
+  };
+  const rememberBodies=(doc:CadDocument,bodies:readonly BodyMesh[],keys?:ReadonlyMap<string,string>)=>{
+    for(const body of bodies){
+      if(body.reused||body.sheet||body.openEdges?.length)continue;
+      const key=keys?.get(body.id)??bodyEvalKey(doc,body.id);
+      if(!key)continue;
+      lastBodies.delete(body.id);
+      lastBodies.set(body.id,{key,body});
+      if(lastBodies.size>LAST_BODIES_MAX)lastBodies.delete(lastBodies.keys().next().value!);
+    }
+  };
   return {
-    evaluate(document:CadDocument){return geometry.send<GeometryResult>({document});},
+    primeBodies(document:CadDocument,result:GeometryResult){rememberBodies(document,result.bodies);},
+    async evaluate(document:CadDocument){
+      const keys=new Map<string,string>();
+      const skipBodies:string[]=[];
+      const reusable=new Map<string,BodyMesh>();
+      for(const id of document.roots){
+        const key=bodyEvalKey(document,id);
+        if(!key)continue;
+        keys.set(id,key);
+        const cached=lastBodies.get(id);
+        if(cached&&cached.key===key){skipBodies.push(id);reusable.set(id,cached.body);}
+      }
+      const raw=await geometry.send<GeometryResult>(skipBodies.length?{document,skipBodies}:{document});
+      let bodies=raw.bodies;
+      if(skipBodies.length&&raw.bodies.some(b=>b.reused)){
+        bodies=raw.bodies.map(b=>b.reused?reusable.get(b.id)!:b);
+        const solids=bodies.filter(b=>!b.reference&&!b.hole);
+        const merged:GeometryResult={...raw,bodies,volume:solids.reduce((s,b)=>s+b.volume,0),triangles:solids.reduce((s,b)=>s+b.indices.length/3,0)};
+        rememberBodies(document,bodies,keys);
+        return merged;
+      }
+      rememberBodies(document,bodies,keys);
+      return raw;
+    },
     /** The model for a print export: each solid's lowest `mm` bevelled inward at 45° (P29). */
     evaluateBevelled(document:CadDocument,mm:number){return geometry.send<GeometryResult>({document,firstLayerBevelMm:mm});},
     sliceAssembly(geometry_:GeometryResult,cut:AssemblyCut){return geometry.send<AssemblySection>({slice:{geometry:geometry_,cut}});},
@@ -234,6 +275,6 @@ export function createGeometryClient(wasmURL: string, createWorker?: () => Worke
     get exactActivity(){return activityState;},
     /** Called whenever exact requests start or all finish; returns an unsubscribe function. */
     onExactActivity(listener:(activity:ExactActivity)=>void){activityListeners.add(listener);return()=>{activityListeners.delete(listener);};},
-    dispose() { disposed = true; geometry.fail(new Error(t('Editor was disposed')));booklets.fail(new Error(t('Editor was disposed'))); exact.fail(new Error(t('Editor was disposed'))); activityListeners.clear(); },
+    dispose() { disposed = true; lastBodies.clear(); geometry.fail(new Error(t('Editor was disposed')));booklets.fail(new Error(t('Editor was disposed'))); exact.fail(new Error(t('Editor was disposed'))); activityListeners.clear(); },
   };
 }

@@ -68,7 +68,9 @@ self.onmessage = async (event: MessageEvent<GeometryRequest>) => {
       self.postMessage({request,result:inspectSurfaceBlends({document,exact,bodies,...(label?{kernel:label}:{}),marks:!!marks})});
       return;
     }
-    const result=ready.evaluate(event.data.document);
+    const plainEvaluate=!event.data.instructions&&!event.data.materials&&!event.data.interference&&!event.data.inspect&&!event.data.measure&&!event.data.sectionProbe&&!event.data.mechanism&&!event.data.manufacturing&&!event.data.printability&&!event.data.slicePrint&&!event.data.firstLayerBevelMm;
+    const skipBodies=plainEvaluate&&event.data.skipBodies?.length?new Set(event.data.skipBodies):undefined;
+    const result=ready.evaluate(event.data.document,skipBodies?{skipBodies}:undefined);
     if(event.data.instructions){
       const {bookletPdf}=await import('@brickwright/cad-geometry/instructions');
       const booklet=bookletPdf(event.data.document,result.bodies,{...event.data.instructions,progress:(done,total)=>self.postMessage({request,progress:{phase:'body',done,total}})});
@@ -124,7 +126,7 @@ self.onmessage = async (event: MessageEvent<GeometryRequest>) => {
     }
     // An export with a first-layer bevel (P29): the solids' lowest millimetres bevelled inward.
     if(event.data.firstLayerBevelMm){const {bodies}=ready.bevelFirstLayer(result.bodies,event.data.firstLayerBevelMm);const bevelled={...result,bodies};self.postMessage({request,result:bevelled});return;}
-    self.postMessage({ request, result }, { transfer: result.bodies.flatMap(b => [b.positions.buffer, b.indices.buffer]) });
+    self.postMessage({ request, result }, { transfer: result.bodies.flatMap(b => b.reused ? [] : [b.positions.buffer, b.indices.buffer]) });
   } catch (error) {
     const diagnostic=error instanceof FeatureEvaluationError?error.diagnostic:error&&typeof error==='object'&&'diagnostic' in error?(error as {diagnostic:unknown}).diagnostic:undefined;
     self.postMessage({ request, error: error instanceof Error ? error.message : String(error), ...(error instanceof FeatureEvaluationError?{diagnostic}:diagnostic?{exactDiagnostic:diagnostic}:{}) });

@@ -19,8 +19,9 @@ import {probeSections} from './analysis/section-probe.js';
 import type {SectionProbeRequest} from '@brickwright/cad-core';
 import type {AssemblyCut} from './assembly-section.js';
 import {offsetSketchProfile} from './sketch-offset.js';
-export interface BodyMesh { id: string; name: string; color: string; reference?: boolean; hole?: boolean; /** An open sheet (version 63): shown, never a solid. */ sheet?: boolean; /** Its open edges, world polylines [x, y, z, …]. */ openEdges?: number[][]; /** A join that has not closed yet: its open edges are shown red. */ unfinished?: boolean; positions: Float32Array; indices: Uint32Array; volume: number; bounds: { min: number[]; max: number[] } }
+export interface BodyMesh { id: string; name: string; color: string; reference?: boolean; hole?: boolean; /** An open sheet (version 63): shown, never a solid. */ sheet?: boolean; /** Its open edges, world polylines [x, y, z, …]. */ openEdges?: number[][]; /** A join that has not closed yet: its open edges are shown red. */ unfinished?: boolean; /** Internal worker-client flag: body unchanged and skipped from transfer. */ reused?: boolean; positions: Float32Array; indices: Uint32Array; volume: number; bounds: { min: number[]; max: number[] } }
 export interface GeometryResult { sourceKey?: string; bodies: BodyMesh[]; volume: number; triangles: number }
+const EMPTY_POSITIONS=new Float32Array(0),EMPTY_INDICES=new Uint32Array(0);
 export async function createGeometryKernel(options: { wasmURL?: string; wasmBinary?: Uint8Array } = {}) {
   // Upstream's declaration omits Emscripten's wasmBinary option and locateFile argument.
   const factory = Module as unknown as (options: { locateFile?: (name: string) => string; wasmBinary?: Uint8Array }) => Promise<ManifoldToplevel>;
@@ -35,13 +36,14 @@ export async function createGeometryKernel(options: { wasmURL?: string; wasmBina
   // `bodyShapeKey(doc, id)`. Moving/rotating a body or editing another body in the scene reuses
   // cached meshes in <1 ms instead of re-compiling scripts and re-running Manifold CSG.
   const bodyCache=createBodyMeshCache();
-  return { evaluate: (doc: CadDocument) => {
+  return { evaluate: (doc: CadDocument, evaluateOptions?: { skipBodies?: ReadonlySet<string> }) => {
+      const skipBodies=evaluateOptions?.skipBodies;
       const retry={value:false,ids:new Set<string>(),entries:new Map<string,CachedBodyMesh>()};
-      const first=evaluateDocument(module,doc,false,retry,undefined,bodyCache);
+      const first=evaluateDocument(module,doc,false,retry,undefined,bodyCache,skipBodies);
       if(!retry.value)return first;
       // Per body, repair only the bodies that had collapsed vertices (reusing bodyCache for the rest),
       // keep the stable first mesh unless the repair pass closes it completely, and cache the result.
-      const repaired=evaluateDocument(module,doc,true,retry,undefined,bodyCache);
+      const repaired=evaluateDocument(module,doc,true,retry,undefined,bodyCache,skipBodies);
       const bodies=first.bodies.map((body,i)=>{
         if(!retry.ids.has(body.id))return body;
         const useRepaired=weldedDefects(body)>0&&weldedDefects(repaired.bodies[i])===0;
@@ -313,7 +315,7 @@ function transformCachedBody(entry:CachedBodyMesh,node:SolidNode):BodyMesh{
   return {id:node.id,name:node.name,color:node.color,reference:node.reference,...(node.role==='hole'?{hole:true}:{}),positions,indices,volume:entry.volume,bounds};
 }
 /** With `probe`, only that node is built and reported, from a document that is already validated. */
-function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCylinderOrigins=false, retry?:{value:boolean;ids?:Set<string>;entries?:Map<string,CachedBodyMesh>}, probe?:Probe, bodyCache?:BodyMeshCache): GeometryResult {
+function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCylinderOrigins=false, retry?:{value:boolean;ids?:Set<string>;entries?:Map<string,CachedBodyMesh>}, probe?:Probe, bodyCache?:BodyMeshCache, skipBodies?:ReadonlySet<string>): GeometryResult {
   const doc = probe?input:checkDocument(input); const cache = new Map<string, Manifold>(); const owned = new Set<Manifold>();
   const keep = (m: Manifold) => { owned.add(m); return m; };
   const profiles=new Set<CrossSection>(),profileCache=new WeakMap<CodeProfile,CrossSection>();
@@ -581,6 +583,7 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
     let anyCollapsed=false;
     const bodies = activeRoots(doc).map(id => {
       const node=doc.nodes[id];
+      if(skipBodies?.has(id))return {id,name:node.name,color:node.color,reference:node.reference,...(node.role==='hole'?{hole:true}:{}),reused:true,positions:EMPTY_POSITIONS,indices:EMPTY_INDICES,volume:0,bounds:{min:[0,0,0],max:[0,0,0]}};
       if(node.kind==='mesh'&&node.surface)return referenceMesh(node);
       if(isSheetNode(doc,id))return sheetMesh(doc,node);
       const shapeKey=bodyCache?bodyShapeKey(doc,id):undefined;

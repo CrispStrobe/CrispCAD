@@ -1686,6 +1686,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       const viewDoc = rollback ? documentAtStep(doc, rollback.rootId, rollback.stepId).document : doc;
       const fast = tryRigidTransformResult(builtDoc, built, viewDoc);
       if (fast) {
+        client.primeBodies(viewDoc, fast.result);
         applyBuiltResult(viewDoc, revision, gen, fast.result);
         refreshButtons();
         return;
