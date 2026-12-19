@@ -8,6 +8,7 @@ import {commandNumber,commandTokens} from './command-arguments.js';
 import type {CadSession} from './session.js';
 import type {CadDocument,Vec3} from './document.js';
 import {defaultSuggestRange,formatJointRangeSuggestion,formatMechanismReport,groupBodies,planExplodedView,suggestJointRangeFromReport} from './assembly.js';
+import {diagnoseMechanism,formatMechanismDiagnostics} from './mechanism-diagnostics.js';
 import type {ExplodeBodyBounds,MechanismReport,MechanismSettings} from './assembly.js';
 import {PLANETARY_FIXED,createPlanetaryDocument,planetaryLayout} from './planetary.js';
 import type {PlanetaryFixed,PlanetaryOptions} from './planetary.js';
@@ -144,6 +145,7 @@ export function parseAssemblyCommand(session:CadSession,name:string,tail:string)
  }
  if(name==='mechanism'){
   if(!tokens.length)return {invocation:'mechanism',edits:false,run:s=>listJoints(s.state.document)};
+  if(lower[0]==='diagnostics'||lower[0]==='dof')return {invocation:'mechanism diagnostics',edits:false,run:s=>formatMechanismDiagnostics(diagnoseMechanism(s.state.document))};
   const suggestMode=lower[0]==='range'&&tokens.length>=2;
   const joint=jointFrom(doc,suggestMode?words[1]:words[0]);
   let range:[number,number]|undefined,steps:number|undefined,clearance:number|undefined,margin:number|undefined,applyLimits=false;

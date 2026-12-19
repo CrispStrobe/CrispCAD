@@ -5,7 +5,7 @@
 // Touch first: selects, number fields, sliders and 44 px buttons, so it works on an iPad without a
 // keyboard. Names are edited in place (no browser prompt). Document version 51 adds linked instances
 // (Groups tab) and mates between faces (Mates tab; the exact kernel names the faces).
-import {MATE_KINDS,MateError,createPlanetaryDocument,explodeOffsets,formatJointRangeSuggestion,formatMateSolution,formatMechanismReport,mechanismNotes,groupBodies,listJoints,matedBodies,mateLabel,mateValue,mechanismPose,newId,planExplodedView,planMechanism,sessionMates,solveMates,t} from '@brickwright/cad-core';
+import {MATE_KINDS,MateError,createPlanetaryDocument,diagnoseMechanism,explodeOffsets,formatJointRangeSuggestion,formatMateSolution,formatMechanismDiagnostics,formatMechanismReport,mechanismNotes,groupBodies,listJoints,matedBodies,mateLabel,mateValue,mechanismPose,newId,planExplodedView,planMechanism,sessionMates,solveMates,t} from '@brickwright/cad-core';
 import {iconButton} from './icons.js';
 import type {AssemblyMate,CadDocument,CadSession,ExplodeBodyBounds,MateBodyFaces,MateFace,MateKind,MechanismReport,MechanismSettings,RigidMotion,Vec3} from '@brickwright/cad-core';
 import type {FaceHit,PickableFaces} from './viewport-face-pick.js';
@@ -366,8 +366,13 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
    finally{run.disabled=false;}
   })(),'primary');
   const pose=button(t('Move on a slider'),()=>{try{const s=settings(),plan=planMechanism(doc(),s.joint,s.range);startBar({kind:'pose',joint:s.joint,range:plan.range,unit:plan.unit},0);}catch(error){report(error instanceof Error?error.message:String(error),true);}});
+  const diagnose=button(t('Diagnose DOF'),()=>{
+   const diag=diagnoseMechanism(doc());
+   results.replaceChildren(...formatMechanismDiagnostics(diag).split('\n').map(line=>el('p','manufacturing-note',line)));
+   report('');
+  });
   const form=el('div','assembly-form');
-  form.append(labelled(t('Joint'),pick),labelled(t('From'),from),labelled(t('To'),to),labelled(t('Steps'),steps),labelled(t('Clearance (mm)'),clearance),run,pose);
+  form.append(labelled(t('Joint'),pick),labelled(t('From'),from),labelled(t('To'),to),labelled(t('Steps'),steps),labelled(t('Clearance (mm)'),clearance),run,pose,diagnose);
   tabTip(t('Sweeps the joint (and the gears it drives through gear meshes) through its limits, or a full turn, and measures every pair of bodies at each pose. Pairs a joint connects are not checked against each other. Reads the model; changes nothing.'));body.append(form,results);
   if(mechanismReport&&joints.some(j=>j.id===mechanismReport!.joint)){pick.value=mechanismReport.joint;showResults(mechanismReport);}
  }
