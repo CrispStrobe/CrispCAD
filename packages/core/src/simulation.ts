@@ -2,6 +2,7 @@
 import {t} from './i18n.js';
 import {newId} from './document.js';
 import type {CadDocument,Transform,Vec3} from './document.js';
+import {COLLISION_PROXY_DOCUMENT_VERSION} from './document-version.js';
 import type {CadJoint,PartPhysics} from './physics.js';
 export interface SimulationSettings {
  gravity:Vec3;ground:boolean;groundFriction:number;groundRestitution:number;
@@ -9,6 +10,10 @@ export interface SimulationSettings {
  fixBase?:boolean;
  /** false disables contacts within a joint-connected robot, not with ground or loose objects. */
  selfCollisions?:boolean;
+ /** Document version 80: disable contacts between directly-jointed bodies across all assemblies. */
+ ignoreJointedCollisions?:boolean;
+ /** Document version 80: explicit [bodyA, bodyB] root-body pairs whose contacts are disabled. */
+ collisionExclusions?:[string,string][];
 }
 export interface MotionTracer {id:string;bodyId:string;point:Vec3;color:string}
 export const defaultSimulationSettings=():SimulationSettings=>({gravity:[0,0,-9.81],ground:true,groundFriction:.4,groundRestitution:.05});
@@ -29,7 +34,10 @@ const vec=(v:unknown,max=1e6):v is Vec3=>Array.isArray(v)&&v.length===3&&v.every
 export function checkSimulation(doc:CadDocument){
  if(doc.version<8)return;
  const fail=():never=>{throw new Error(t('Invalid simulation settings or tracers'));};
- if(doc.simulation!==undefined){const s=doc.simulation;if(!s||!vec(s.gravity,1000)||typeof s.ground!=='boolean'||!bounded(s.groundFriction,0,2)||!bounded(s.groundRestitution,0,1)||s.fixBase!==undefined&&typeof s.fixBase!=='boolean'||s.selfCollisions!==undefined&&typeof s.selfCollisions!=='boolean')fail();}
+ if(doc.simulation!==undefined){const s=doc.simulation;if(!s||!vec(s.gravity,1000)||typeof s.ground!=='boolean'||!bounded(s.groundFriction,0,2)||!bounded(s.groundRestitution,0,1)||s.fixBase!==undefined&&typeof s.fixBase!=='boolean'||s.selfCollisions!==undefined&&typeof s.selfCollisions!=='boolean')fail();
+  if(s.ignoreJointedCollisions!==undefined){if(doc.version<COLLISION_PROXY_DOCUMENT_VERSION)throw new Error(t('Collision filtering requires project version 80'));if(typeof s.ignoreJointedCollisions!=='boolean')fail();}
+  if(s.collisionExclusions!==undefined){if(doc.version<COLLISION_PROXY_DOCUMENT_VERSION)throw new Error(t('Collision filtering requires project version 80'));if(!Array.isArray(s.collisionExclusions)||s.collisionExclusions.length>256)fail();const seen=new Set<string>();for(const pair of s.collisionExclusions){if(!Array.isArray(pair)||pair.length!==2||typeof pair[0]!=='string'||typeof pair[1]!=='string'||pair[0]===pair[1]||!pair.every(id=>doc.roots.includes(id)&&!doc.nodes[id].reference&&doc.nodes[id].role!=='hole'))fail();const key=pair[0]<pair[1]?`${pair[0]}\0${pair[1]}`:`${pair[1]}\0${pair[0]}`;if(seen.has(key))fail();seen.add(key);}}
+ }
  if(doc.tracers!==undefined){if(!Array.isArray(doc.tracers)||doc.tracers.length>32)fail();const ids=new Set<string>();for(const trace of doc.tracers){if(!trace||typeof trace.id!=='string'||!/^[a-zA-Z0-9_-]{1,96}$/.test(trace.id)||ids.has(trace.id)||!doc.roots.includes(trace.bodyId)||doc.nodes[trace.bodyId].reference||doc.nodes[trace.bodyId].role==='hole'||!vec(trace.point)||!/^#[a-f0-9]{6}$/i.test(trace.color))fail();ids.add(trace.id);}}
 }
 export function rotatePoint(point:Vec3,rotation:Vec3,inverse=false):Vec3{

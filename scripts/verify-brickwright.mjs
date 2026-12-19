@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, INSTRUCTIONS_VIEW_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, PRINTER_FITS_DOCUMENT_VERSION, JOINT_FITS_DOCUMENT_VERSION, BRICK_FIT_DOCUMENT_VERSION, EDGE_GROUP_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, HEM_DOCUMENT_VERSION, PARTIAL_FLANGE_DOCUMENT_VERSION, CORNER_RELIEF_DOCUMENT_VERSION, BEND_TABLE_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, SURFACE_ADVANCED_DOCUMENT_VERSION, EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION, FREEFORM_DOCUMENT_VERSION, MASS_OVERRIDE_DOCUMENT_VERSION, JOINT_DRIVE_DOCUMENT_VERSION, boxCage, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, INSTRUCTIONS_VIEW_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, PRINTER_FITS_DOCUMENT_VERSION, JOINT_FITS_DOCUMENT_VERSION, BRICK_FIT_DOCUMENT_VERSION, EDGE_GROUP_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, HEM_DOCUMENT_VERSION, PARTIAL_FLANGE_DOCUMENT_VERSION, CORNER_RELIEF_DOCUMENT_VERSION, BEND_TABLE_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, SURFACE_ADVANCED_DOCUMENT_VERSION, EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION, FREEFORM_DOCUMENT_VERSION, MASS_OVERRIDE_DOCUMENT_VERSION, JOINT_DRIVE_DOCUMENT_VERSION, COLLISION_PROXY_DOCUMENT_VERSION, boxCage, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -562,4 +562,16 @@ try {
  assert.deepEqual(v79.joints[0].spring, { stiffness: 0.08, damping: 0.005, rest: 0.5 });
  assert.deepEqual(v79.joints[0].drive, { mode: 'velocity', profile: { kind: 'sine', amplitude: 3, frequencyHz: 1 }, maxEffort: 0.5 });
  console.log('PASS: document version 79 (joint spring-dampers and authored actuators) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+ // Document version 80: per-body collision proxy modes and explicit collision pair exclusions (P43d).
+ const filtered = createCadSession();
+ const partA = filtered.add({ kind: 'box', size: [20, 20, 20] }, { name: 'PartA' });
+ const partB = filtered.add({ kind: 'box', size: [20, 20, 20] }, { name: 'PartB', transform: { position: [0, 0, 30], rotation: [0, 0, 0], scale: [1, 1, 1] } });
+ filtered.update(partA, { physics: { ...filtered.state.document.nodes[partA].physics, version: 1, motion: 'static', densityKgM3: 1050, friction: 0.4, restitution: 0.05, intent: 'rigid', collisionMode: 'box' } });
+ filtered.setSimulation({ gravity: [0, 0, -9.81], ground: true, groundFriction: 0.4, groundRestitution: 0.05, ignoreJointedCollisions: true, collisionExclusions: [[partA, partB]] });
+ assert.equal(COLLISION_PROXY_DOCUMENT_VERSION, 80);
+ const v80 = await roundTrip(filtered, 80);
+ assert.equal(v80.nodes[partA].physics.collisionMode, 'box');
+ assert.equal(v80.simulation.ignoreJointedCollisions, true);
+ assert.deepEqual(v80.simulation.collisionExclusions, [[partA, partB]]);
+ console.log('PASS: document version 80 (collision proxy modes and pair exclusions) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }

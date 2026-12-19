@@ -27,7 +27,7 @@ import {applyDocumentCommand,checkKernelIdentity,copySessionCommand,createDocume
 import type {KernelIdentity} from './session-commands.js';
 import type {SessionCommand,SessionCommandRecord} from './session-commands.js';
 import type {CadJoint, PartMassOverride, PartPhysics } from './physics.js';
-import { JOINT_DRIVE_DOCUMENT_VERSION, MASS_OVERRIDE_DOCUMENT_VERSION, defaultPartPhysics, allocateMotorPort, pruneGearMeshes } from './physics.js';
+import { COLLISION_PROXY_DOCUMENT_VERSION, JOINT_DRIVE_DOCUMENT_VERSION, MASS_OVERRIDE_DOCUMENT_VERSION, defaultPartPhysics, allocateMotorPort, pruneGearMeshes } from './physics.js';
 import {CODE_BINDING_DOCUMENT_VERSION,codeParameter, applyParametricBindings, assertDrivenEdit } from './parameters.js';
 import type {CodeProgram} from './code.js';
 import {compileCode} from './code.js';
@@ -62,7 +62,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79){
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -1302,6 +1302,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       // Kind and identity cannot be changed by inspector edits.
       if ((patch.id && patch.id !== id) || (patch.kind && patch.kind !== d.nodes[id].kind)) throw new Error(t('Cannot change object identity or kind'));
       if(patch.physics?.massOverride!==undefined)upgradeModelFeatures(d,MASS_OVERRIDE_DOCUMENT_VERSION);
+      if(patch.physics?.collisionMode!==undefined)upgradeModelFeatures(d,COLLISION_PROXY_DOCUMENT_VERSION);
       const next = constrainCubeEdit(d.nodes[id],{ ...d.nodes[id], ...structuredClone(patch) } as SolidNode);
       assertDrivenEdit(d,next); d.nodes[id] = next;
     }); },
@@ -1361,7 +1362,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       d.roots = d.roots.filter(id => !ids.includes(id)); if(d.joints)d.joints=pruneGearMeshes(d.joints.filter(j=>d.roots.includes(j.bodyA)&&d.roots.includes(j.bodyB))); pruneDocument(d); return [];
     }); },
     setInitialVelocity(bodyId:string,linear:Vec3,angular:Vec3){commit('Set initial velocity',d=>{upgradeSimulation(d);if(!d.roots.includes(bodyId))throw new Error(t('Select a top-level body'));d.nodes[bodyId].physics={...(d.nodes[bodyId].physics??defaultPartPhysics()),initialVelocityMmS:[...linear],initialAngularVelocityDps:[...angular]};});},
-    setSimulation(settings:SimulationSettings){commit('Configure simulation',d=>{upgradeSimulation(d);d.simulation=structuredClone(settings);});},
+    setSimulation(settings:SimulationSettings){commit('Configure simulation',d=>{upgradeSimulation(d);if(settings.ignoreJointedCollisions!==undefined||settings.collisionExclusions!==undefined)upgradeModelFeatures(d,COLLISION_PROXY_DOCUMENT_VERSION);d.simulation=structuredClone(settings);});},
     applyPhysicsMaterial(materialId:string,ids:readonly string[]=selection){commit('Change physics material',d=>{if(!ids.length)throw new Error(t('Select a top-level body'));for(const id of ids){if(!d.roots.includes(id)||d.nodes[id].reference||d.nodes[id].role==='hole')throw new Error(t('Select a top-level body'));d.nodes[id].physics=materialPhysics(d.nodes[id].physics??defaultPartPhysics(),materialId);}});},
     /** Set or clear explicit mass, centre-of-mass or inertia overrides (document version 78). */
     setMassOverride(bodyId:string,override:PartMassOverride|undefined){commit(override?'Set mass override':'Clear mass override',d=>{

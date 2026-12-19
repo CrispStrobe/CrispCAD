@@ -314,10 +314,28 @@ export function exportURDF(document: CadDocument, bodies: readonly BodyMesh[], o
     xmlLines.push(`      <geometry><mesh filename="${xmlEscape(meshFile)}"/></geometry>`);
     xmlLines.push(`      <material name="${xmlEscape(linkName)}_mat"><color rgba="${rgbaOf(body.color)}"/></material>`);
     xmlLines.push('    </visual>');
-    xmlLines.push('    <collision>');
-    xmlLines.push('      <origin xyz="0 0 0" rpy="0 0 0"/>');
-    xmlLines.push(`      <geometry><mesh filename="${xmlEscape(meshFile)}"/></geometry>`);
-    xmlLines.push('    </collision>');
+    const collisionMode = node?.physics?.collisionMode ?? 'compound';
+    if (collisionMode === 'box') {
+      const boxCenterM: [number, number, number] = [
+        (body.bounds.min[0] + body.bounds.max[0]) * 0.5 * MM_TO_M - originM[0],
+        (body.bounds.min[1] + body.bounds.max[1]) * 0.5 * MM_TO_M - originM[1],
+        (body.bounds.min[2] + body.bounds.max[2]) * 0.5 * MM_TO_M - originM[2],
+      ];
+      const boxSizeM: [number, number, number] = [
+        Math.max(1e-6, (body.bounds.max[0] - body.bounds.min[0]) * MM_TO_M),
+        Math.max(1e-6, (body.bounds.max[1] - body.bounds.min[1]) * MM_TO_M),
+        Math.max(1e-6, (body.bounds.max[2] - body.bounds.min[2]) * MM_TO_M),
+      ];
+      xmlLines.push('    <collision>');
+      xmlLines.push(`      <origin xyz="${fmtVec(boxCenterM)}" rpy="0 0 0"/>`);
+      xmlLines.push(`      <geometry><box size="${fmtVec(boxSizeM)}"/></geometry>`);
+      xmlLines.push('    </collision>');
+    } else if (collisionMode !== 'none') {
+      xmlLines.push('    <collision>');
+      xmlLines.push('      <origin xyz="0 0 0" rpy="0 0 0"/>');
+      xmlLines.push(`      <geometry><mesh filename="${xmlEscape(meshFile)}"/></geometry>`);
+      xmlLines.push('    </collision>');
+    }
     xmlLines.push('  </link>');
 
     linkSummaries.push({ id: body.id, linkName, meshFile, massKg, originM });

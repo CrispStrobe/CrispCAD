@@ -7,6 +7,9 @@ import type { CadDocument, Vec3 } from './document.js';
 export const MASS_OVERRIDE_DOCUMENT_VERSION = 78 as const;
 /** Document version that introduces joint spring-dampers and authored actuators / motion profiles. */
 export const JOINT_DRIVE_DOCUMENT_VERSION = 79 as const;
+import {COLLISION_PROXY_DOCUMENT_VERSION} from './document-version.js';
+export {COLLISION_PROXY_DOCUMENT_VERSION};
+export type CollisionProxyMode = 'compound' | 'convex-hull' | 'box' | 'none';
 /** Optional rotary or linear spring-damper attached to a hinge or slider joint (document version 79). */
 export interface JointSpringDamper {
   /** Stiffness: N·m/rad for hinge, N/m for slider (>= 0). */
@@ -63,6 +66,8 @@ export interface PartPhysics {
   collisionAssembly?: {positions:number[];indices:number[]}[];
   /** Explicit mass / CoM / inertia overrides (document version 78). */
   massOverride?: PartMassOverride;
+  /** Per-body collision proxy mode (document version 80; omitted defaults to 'compound'). */
+  collisionMode?: CollisionProxyMode;
   /** annular-grid stores outer/inner rows per section; closed=false is an
    * open sweep with capped ends, not an open solid mesh. Hints still require
    * actual-geometry qualification and never confer simulation authority. */
@@ -127,6 +132,10 @@ export function checkPhysics(doc: CadDocument) {
     const tol=1e-6*Math.max(I[0],I[1],I[2]);
     if(I[0]+I[1]+tol<I[2]||I[1]+I[2]+tol<I[0]||I[2]+I[0]+tol<I[1])fail(t('Inertia override violates rigid-body triangle inequality'));
    }
+  }
+  if(p.collisionMode!==undefined){
+   if(doc.version<COLLISION_PROXY_DOCUMENT_VERSION)fail(t('Collision proxy mode requires project version 80'));
+   if(!['compound','convex-hull','box','none'].includes(p.collisionMode))fail(t('Invalid collision proxy mode'));
   }
  }
  if(doc.joints===undefined)return;

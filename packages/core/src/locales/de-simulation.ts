@@ -110,5 +110,16 @@ export const messages: Record<string,string> = {
   "Duration (s)": "Dauer (s)",
   "Max torque (N·m)": "Max. Drehmoment (N·m)",
   "Max force (N)": "Max. Kraft (N)",
-  "Apply actuator": "Antrieb anwenden"
+  "Apply actuator": "Antrieb anwenden",
+  "Collision proxy mode requires project version 80": "Kollisions-Proxy-Modus erfordert Projektversion 80",
+  "Invalid collision proxy mode": "Ungültiger Kollisions-Proxy-Modus",
+  "Collision filtering requires project version 80": "Kollisionsfilterung erfordert Projektversion 80",
+  "Collision proxy": "Kollisions-Proxy",
+  "Auto (compound)": "Automatisch (Verbund)",
+  "Convex hull": "Konvexe Hülle",
+  "Bounding box": "Hüllquader",
+  "None (no collision)": "Keine (keine Kollision)",
+  "Ignore collisions between jointed bodies": "Kollisionen zwischen verbundenen Körpern ignorieren",
+  "Exclude selected pair from collision": "Ausgewähltes Paar von Kollision ausschließen",
+  "Remove collision exclusion": "Kollisionsausschluss entfernen"
 };

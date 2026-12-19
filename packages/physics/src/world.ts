@@ -194,7 +194,7 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
  const fixedParent=new Map(meshes.map(m=>[m.id,m.id]));const fixedRoot=(id:string):string=>{const parent=fixedParent.get(id)!;if(parent===id)return id;const root=fixedRoot(parent);fixedParent.set(id,root);return root;};
  for(const joint of doc.joints??[])if(joint.kind==='fixed')fixedParent.set(fixedRoot(joint.bodyB),fixedRoot(joint.bodyA));
  const assemblies=new Map<string,typeof meshes>();for(const mesh of meshes){const root=fixedRoot(mesh.id);if(!assemblies.has(root))assemblies.set(root,[]);assemblies.get(root)!.push(mesh);}
- const group=new J.GroupFilterTable(Math.max(1,assemblies.size)),bodyIndex=new Map<string,number>(),meshIndex=new Map(meshes.map((m,i)=>[m.id,i]));[...assemblies.values()].forEach((members,index)=>members.forEach(m=>bodyIndex.set(m.id,index)));
+ const group=new J.GroupFilterTable(Math.max(2,assemblies.size+1)),bodyIndex=new Map<string,number>(),meshIndex=new Map(meshes.map((m,i)=>[m.id,i]));[...assemblies.values()].forEach((members,index)=>members.forEach(m=>bodyIndex.set(m.id,index)));const groundIndex=assemblies.size;bodyIndex.set('ground',groundIndex);
  // The document owns the densities and fixed mates. The current source bytes
  // were checked above. Bounds also affect the numerical integration origin.
  const massInputs=snapshot?meshes.map((mesh,i)=>({
@@ -221,7 +221,27 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
  const pairKey=(a:string,b:string)=>a<b?a+'\0'+b:b+'\0'+a;
  // A gear mesh constraint replaces tooth contact between the two gears.
  for(const joint of doc.joints??[]){const other=joint.gearMesh&&doc.joints!.find(j=>j.id===joint.gearMesh!.joint);if(other&&!carrierPair(joint,other))group.DisableCollision(bodyIndex.get(gearBody(joint,other))!,bodyIndex.get(gearBody(other,joint))!);}
- for(const joint of doc.joints??[])if(joint.collideConnected===false||assemblies.get(fixedRoot(joint.bodyA))!.length===1&&assemblies.get(fixedRoot(joint.bodyB))!.length===1)group.DisableCollision(bodyIndex.get(joint.bodyA)!,bodyIndex.get(joint.bodyB)!);
+ for(const joint of doc.joints??[]){
+  const disableJointed=sceneSettings.ignoreJointedCollisions===true
+   ?joint.collideConnected!==true
+   :sceneSettings.ignoreJointedCollisions===false
+    ?joint.collideConnected===false
+    :(joint.collideConnected===false||(assemblies.get(fixedRoot(joint.bodyA))!.length===1&&assemblies.get(fixedRoot(joint.bodyB))!.length===1));
+  if(disableJointed)group.DisableCollision(bodyIndex.get(joint.bodyA)!,bodyIndex.get(joint.bodyB)!);
+ }
+ // Explicit user-authored collision pair exclusions (document version 80).
+ for(const [a,b]of sceneSettings.collisionExclusions??[]){
+  const ia=bodyIndex.get(a),ib=bodyIndex.get(b);
+  if(ia!==undefined&&ib!==undefined&&ia!==ib)group.DisableCollision(ia,ib);
+ }
+ // Assemblies whose members all have collisionMode === 'none' never collide with anything, including ground.
+ for(const members of assemblies.values()){
+  if(members.every(m=>doc.nodes[m.id].physics?.collisionMode==='none')){
+   const idx=bodyIndex.get(members[0].id)!;
+   // Jolt GroupFilterTable uses a strict upper-triangular bit table (inSubGroup1 !== inSubGroup2).
+   for(let other=0;other<=groundIndex;other++)if(other!==idx)group.DisableCollision(idx,other);
+  }
+ }
  // Authored robot mode: connector limits control internal travel. Loose objects
  // and ground remain independent collision participants.
  if(sceneSettings.selfCollisions===false){const parent=new Map(meshes.map(mesh=>[mesh.id,mesh.id]));const root=(id:string):string=>{const p=parent.get(id)!;if(p===id)return id;const r=root(p);parent.set(id,r);return r;};for(const joint of doc.joints??[])parent.set(root(joint.bodyB),root(joint.bodyA));const links=[...assemblies.keys()];for(let i=0;i<links.length;i++)for(let j=i+1;j<links.length;j++)if(root(links[i])===root(links[j]))group.DisableCollision(bodyIndex.get(links[i])!,bodyIndex.get(links[j])!);}
@@ -331,38 +351,90 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
  function createCompound(members:typeof meshes):NativeShape{
   const compound=new J.StaticCompoundShapeSettings();
   try{
-   for(const mesh of members)for(const hull of prepared.get(mesh.id)!.hulls){
-    const positions=hull.positions;
-    if(positions.length<12||positions.length>192)throw new Error(t('Collision hull violates the solver budget'));
-    const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
-    for(let k=0;k<positions.length;k++){
-     const value=positions[k],axis=k%3;
-     if(!Number.isFinite(value))throw new Error(t('Collision hull violates the solver budget'));
-     min[axis]=Math.min(min[axis],value);
-     max[axis]=Math.max(max[axis],value);
-    }
-    const center=min.map((v,k)=>(v+max[k])/2),spans=max.map((v,k)=>v-min[k]),extent=Math.max(...spans);
-    if(spans.some(v=>v<=0))throw new Error(t('Collision hull has no finite extent'));
-    // Jolt copies these coordinates into its arrays and compound settings.
-    // Reuse one set of native temporaries for all the hulls in this world.
+   let addedAny=false;
+   for(const mesh of members){
+    const mode=doc.nodes[mesh.id].physics?.collisionMode??'compound';
+    if(mode==='none')continue;
+    const token=meshIndex.get(mesh.id)!+1;
     scratchVertex??=new J.Vec3(0,0,0);
     scratchPosition??=new J.Vec3(0,0,0);
     scratchRotation??=new J.Quat(0,0,0,1);
-    // Condition each axis to [-.5,.5] to preserve shared axis-aligned bounds.
-    const leaf=new J.ConvexHullShapeSettings();
-    const token=meshIndex.get(mesh.id)!+1;
-    leaf.mUserData=token;
-    leaf.mMaxConvexRadius=Math.min(.02,.1*Math.min(...spans))/extent;
-    leaf.mHullTolerance=Math.min(.005,prepared.get(mesh.id)!.certificate.tolerance.boundsMm/extent/4);
-    const points=leaf.mPoints;
-    for(let k=0;k<positions.length;k+=3){
-     scratchVertex.Set((positions[k]-center[0])/spans[0],(positions[k+1]-center[1])/spans[1],(positions[k+2]-center[2])/spans[2]);
-     points.push_back(scratchVertex);
+    if(mode==='box'){
+     const min=mesh.bounds.min,max=mesh.bounds.max;
+     const center=min.map((v,k)=>(v+max[k])/2),half=max.map((v,k)=>Math.max(1e-4,(v-min[k])*.0005));
+     scratchVertex.Set(half[0],half[1],half[2]);
+     const box=new J.BoxShapeSettings(scratchVertex,Math.min(.0005,Math.min(...half)*.1));
+     box.mUserData=token;
+     scratchPosition.Set(center[0]*.001,center[1]*.001,center[2]*.001);
+     compound.AddShape(scratchPosition,scratchRotation,box,token);
+     addedAny=true;
+     continue;
     }
-    scratchVertex.Set(spans[0]*.001,spans[1]*.001,spans[2]*.001);
-    const scaled=new J.ScaledShapeSettings(leaf,scratchVertex);
-    scratchPosition.Set(center[0]*.001,center[1]*.001,center[2]*.001);
-    compound.AddShape(scratchPosition,scratchRotation,scaled,token);
+    if(mode==='convex-hull'){
+     const hulls=prepared.get(mesh.id)!.hulls;
+     const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+     const rawPoints:number[]=[];
+     for(const hull of hulls)for(let k=0;k<hull.positions.length;k++){
+      const value=hull.positions[k],axis=k%3;
+      min[axis]=Math.min(min[axis],value);max[axis]=Math.max(max[axis],value);
+      rawPoints.push(value);
+     }
+     const center=min.map((v,k)=>(v+max[k])/2),spans=max.map((v,k)=>v-min[k]),extent=Math.max(...spans);
+     if(spans.some(v=>v<=0))throw new Error(t('Collision hull has no finite extent'));
+     const leaf=new J.ConvexHullShapeSettings();
+     leaf.mUserData=token;
+     leaf.mMaxConvexRadius=Math.min(.02,.1*Math.min(...spans))/extent;
+     leaf.mHullTolerance=Math.min(.005,prepared.get(mesh.id)!.certificate.tolerance.boundsMm/extent/4);
+     const points=leaf.mPoints;
+     const totalVerts=rawPoints.length/3,stride=Math.max(1,Math.ceil(totalVerts/64));
+     for(let v=0;v<totalVerts;v+=stride){
+      const k=v*3;
+      scratchVertex.Set((rawPoints[k]-center[0])/spans[0],(rawPoints[k+1]-center[1])/spans[1],(rawPoints[k+2]-center[2])/spans[2]);
+      points.push_back(scratchVertex);
+     }
+     scratchVertex.Set(spans[0]*.001,spans[1]*.001,spans[2]*.001);
+     const scaled=new J.ScaledShapeSettings(leaf,scratchVertex);
+     scratchPosition.Set(center[0]*.001,center[1]*.001,center[2]*.001);
+     compound.AddShape(scratchPosition,scratchRotation,scaled,token);
+     addedAny=true;
+     continue;
+    }
+    for(const hull of prepared.get(mesh.id)!.hulls){
+     const positions=hull.positions;
+     if(positions.length<12||positions.length>192)throw new Error(t('Collision hull violates the solver budget'));
+     const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
+     for(let k=0;k<positions.length;k++){
+      const value=positions[k],axis=k%3;
+      if(!Number.isFinite(value))throw new Error(t('Collision hull violates the solver budget'));
+      min[axis]=Math.min(min[axis],value);
+      max[axis]=Math.max(max[axis],value);
+     }
+     const center=min.map((v,k)=>(v+max[k])/2),spans=max.map((v,k)=>v-min[k]),extent=Math.max(...spans);
+     if(spans.some(v=>v<=0))throw new Error(t('Collision hull has no finite extent'));
+     // Condition each axis to [-.5,.5] to preserve shared axis-aligned bounds.
+     const leaf=new J.ConvexHullShapeSettings();
+     leaf.mUserData=token;
+     leaf.mMaxConvexRadius=Math.min(.02,.1*Math.min(...spans))/extent;
+     leaf.mHullTolerance=Math.min(.005,prepared.get(mesh.id)!.certificate.tolerance.boundsMm/extent/4);
+     const points=leaf.mPoints;
+     for(let k=0;k<positions.length;k+=3){
+      scratchVertex.Set((positions[k]-center[0])/spans[0],(positions[k+1]-center[1])/spans[1],(positions[k+2]-center[2])/spans[2]);
+      points.push_back(scratchVertex);
+     }
+     scratchVertex.Set(spans[0]*.001,spans[1]*.001,spans[2]*.001);
+     const scaled=new J.ScaledShapeSettings(leaf,scratchVertex);
+     scratchPosition.Set(center[0]*.001,center[1]*.001,center[2]*.001);
+     compound.AddShape(scratchPosition,scratchRotation,scaled,token);
+     addedAny=true;
+    }
+   }
+   if(!addedAny){
+    // All members are collisionMode === 'none'; attach a minimal non-colliding placeholder (filtered out via GroupFilterTable).
+    scratchVertex??=new J.Vec3(0,0,0);scratchPosition??=new J.Vec3(0,0,0);scratchRotation??=new J.Quat(0,0,0,1);
+    scratchVertex.Set(.001,.001,.001);
+    const placeholder=new J.BoxShapeSettings(scratchVertex,.0001);
+    scratchPosition.Set(0,0,0);
+    compound.AddShape(scratchPosition,scratchRotation,placeholder,0);
    }
    const created=compound.Create();
    try{
@@ -378,7 +450,7 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
   if(options.ground??sceneSettings.ground){const ext=new J.Vec3(2,2,.005),shape=new J.BoxShape(ext,.0001);J.destroy(ext);add(shape,'ground','static',{friction:sceneSettings.groundFriction,restitution:sceneSettings.groundRestitution});const p=new J.RVec3(0,0,-.005);bodies.SetPosition(byId.get('ground').GetID(),p,J.EActivation_DontActivate);J.destroy(p);}
   for(const [id,members]of assemblies){
    const properties=doc.nodes[members[0].id].physics??defaultPartPhysics(),motion=members.some(m=>m.id===fixedBase||doc.nodes[m.id].physics?.motion==='static')?'static':'dynamic',mass=assemblyMass.get(id)!;
-   const tokens=members.map(mesh=>meshIndex.get(mesh.id)!+1).join(',');
+   const tokens=members.map(mesh=>`${meshIndex.get(mesh.id)!+1}:${doc.nodes[mesh.id].physics?.collisionMode??'compound'}`).join(',');
    const inputs=members.map(mesh=>prepared.get(mesh.id)!);
    const prior=cache?.get(id);
    const matches=prior&&prior.engine===J&&prior.tokens===tokens&&prior.inputs.length===inputs.length
