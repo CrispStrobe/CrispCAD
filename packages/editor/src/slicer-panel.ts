@@ -3,9 +3,18 @@
 import { t, uploadGcodeToLanPrinter } from '@brickwright/cad-core';
 import type { CadDocument, CadSession, LanPrinterKind, Vec3 } from '@brickwright/cad-core';
 import { DEFAULT_FDM_SLICE_SETTINGS } from '@brickwright/cad-geometry';
-import type { FdmGcodeFlavor, FdmInfillPattern, FdmSliceResult, FdmSliceSettings } from '@brickwright/cad-geometry';
+import type { FdmGcodeFlavor, FdmInfillPattern, FdmSliceResult, FdmSliceSettings, FdmSlicerEngine, KiriPrinterProfileId } from '@brickwright/cad-geometry';
 import { iconButton, toolIcon } from './icons.js';
 import type { ToolPreview } from './tool-preview.js';
+
+export interface BambuLanPrintRequest {
+  readonly host: string;
+  readonly accessCode: string;
+  readonly serial?: string;
+  readonly filename: string;
+  readonly gcode: string;
+  readonly startPrint: boolean;
+}
 
 export interface SlicerPanelOptions {
   readonly session: CadSession;
@@ -15,6 +24,7 @@ export interface SlicerPanelOptions {
   preview(shape: ToolPreview | undefined): void;
   downloadGcode(name: string, gcode: string): Promise<void>;
   openInSlicer?(): Promise<void>;
+  sendBambuLan?(request: BambuLanPrintRequest): Promise<{ filename: string; started: boolean }>;
   done(): void;
 }
 
@@ -82,6 +92,21 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
   };
 
   const d = DEFAULT_FDM_SLICE_SETTINGS;
+  const engineSelect = selectField<FdmSlicerEngine>(t('Slicer engine'), [
+    ['builtin', t('Built-in (fast)')],
+    ['kiri', t('Kiri:Moto (supports & gyroid)')],
+  ], 'builtin');
+  const profileSelect = selectField<KiriPrinterProfileId>(t('Printer preset'), [
+    ['generic-marlin', 'Generic Marlin'],
+    ['generic-klipper', 'Generic Klipper'],
+    ['bambu-a1', 'Bambu Lab A1'],
+    ['bambu-p1s', 'Bambu Lab P1S / X1'],
+    ['prusa-mk3s', 'Prusa i3 MK3S+'],
+    ['prusa-mini', 'Prusa MINI'],
+    ['creality-ender3', 'Creality Ender 3'],
+  ], 'generic-marlin');
+  const profileWrap = profileSelect.parentElement as HTMLElement;
+  profileWrap.hidden = true;
   const layerInput = numField(t('Layer height (mm)'), d.layerHeightMm, 0.06, 0.6, 0.02);
   const wallsInput = numField(t('Walls'), d.walls, 1, 8, 1);
   const infillInput = numField(t('Infill (%)'), d.infillPercent, 0, 100, 5);
@@ -89,6 +114,9 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
     ['grid', t('Grid')],
     ['rectilinear', t('Rectilinear')],
     ['lines', t('Lines')],
+    ['gyroid', t('Gyroid')],
+    ['hex', t('Hex')],
+    ['cubic', t('Cubic')],
   ], d.infillPattern);
   const nozzleInput = numField(t('Nozzle (°C)'), d.nozzleTempC, 150, 320, 5);
   const bedInput = numField(t('Bed (°C)'), d.bedTempC, 0, 120, 5);
@@ -97,6 +125,20 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
     ['klipper', 'Klipper'],
     ['bambu', 'Bambu'],
   ], d.flavor);
+  const flavorWrap = flavorSelect.parentElement as HTMLElement;
+  const supportsLabel = el('label', 'slicer-lan-start');
+  const supportsCheck = el('input');
+  supportsCheck.type = 'checkbox';
+  supportsLabel.append(supportsCheck, document.createTextNode(t('Generate overhang supports')));
+  supportsLabel.hidden = true;
+  form.append(supportsLabel);
+  const syncEngineFields = () => {
+    const isKiri = engineSelect.value === 'kiri';
+    profileWrap.hidden = !isKiri;
+    flavorWrap.hidden = isKiri;
+    supportsLabel.hidden = !isKiri;
+  };
+  engineSelect.addEventListener('change', syncEngineFields);
   panel.append(form);
 
   const actions = el('div', 'tool-panel-actions');
@@ -133,16 +175,18 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
   previewWrap.append(layerLabel, layerSlider);
   panel.append(previewWrap);
 
-  // Direct LAN printer upload (Moonraker/Klipper, OctoPrint, PrusaLink)
+  // Direct LAN printer upload (Moonraker/Klipper, OctoPrint, PrusaLink, and Bambu Lab LAN on macOS)
   const lanDetails = el('details', 'slicer-lan');
   lanDetails.append(el('summary', '', t('Send to LAN printer')));
   const lanKind = el('select');
   lanKind.setAttribute('aria-label', t('Printer server'));
-  for (const [val, label] of [
+  const lanChoices: [string, string][] = [
     ['moonraker', 'Moonraker / Klipper'],
     ['octoprint', 'OctoPrint'],
     ['prusalink', 'PrusaLink'],
-  ] as const) {
+  ];
+  if (options.sendBambuLan) lanChoices.push(['bambu-lan', 'Bambu Lab (LAN)']);
+  for (const [val, label] of lanChoices) {
     const opt = el('option', '', label);
     opt.value = val;
     lanKind.append(opt);
@@ -155,6 +199,19 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
   lanKey.type = 'password';
   lanKey.placeholder = t('API key (optional for Moonraker)');
   lanKey.setAttribute('aria-label', t('Printer API key'));
+  const lanSerial = el('input');
+  lanSerial.type = 'text';
+  lanSerial.placeholder = t('Printer serial (optional, to start print)');
+  lanSerial.setAttribute('aria-label', t('Printer serial number'));
+  lanSerial.hidden = true;
+  const syncLanFields = () => {
+    const isBambu = lanKind.value === 'bambu-lan';
+    lanUrl.type = isBambu ? 'text' : 'url';
+    lanUrl.placeholder = isBambu ? '192.168.1.50' : 'http://printer.local';
+    lanKey.placeholder = isBambu ? t('LAN access code (8 digits)') : t('API key (optional for Moonraker)');
+    lanSerial.hidden = !isBambu;
+  };
+  lanKind.addEventListener('change', syncLanFields);
   const startLabel = el('label', 'slicer-lan-start');
   const startCheck = el('input');
   startCheck.type = 'checkbox';
@@ -163,7 +220,7 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
   sendBtn.type = 'button';
   sendBtn.disabled = true;
   sendBtn.style.minHeight = '44px';
-  lanDetails.append(lanKind, lanUrl, lanKey, startLabel, sendBtn);
+  lanDetails.append(lanKind, lanUrl, lanKey, lanSerial, startLabel, sendBtn);
   panel.append(lanDetails);
 
   function showError(error: unknown) {
@@ -201,6 +258,9 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
     status.textContent = t('Slicing model into G-code…');
     try {
       const settings: Partial<FdmSliceSettings> = {
+        engine: engineSelect.value as FdmSlicerEngine,
+        printerProfile: profileSelect.value as KiriPrinterProfileId,
+        supports: supportsCheck.checked,
         layerHeightMm: Number(layerInput.value),
         firstLayerHeightMm: Number(layerInput.value),
         walls: Number(wallsInput.value),
@@ -241,14 +301,25 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
   sendBtn.onclick = () => {
     if (!lastResult) return;
     const base = session.state.document.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').trim() || 'design';
+    const filename = `${base}.gcode`;
     sendBtn.disabled = true;
     status.textContent = t('Uploading G-code to printer…');
-    void uploadGcodeToLanPrinter({
-      kind: lanKind.value as LanPrinterKind,
-      baseUrl: lanUrl.value,
-      apiKey: lanKey.value || undefined,
-      startPrint: startCheck.checked,
-    }, `${base}.gcode`, lastResult.gcode)
+    const req = lanKind.value === 'bambu-lan' && options.sendBambuLan
+      ? options.sendBambuLan({
+          host: lanUrl.value.trim(),
+          accessCode: lanKey.value.trim(),
+          serial: lanSerial.value.trim() || undefined,
+          filename,
+          gcode: lastResult.gcode,
+          startPrint: startCheck.checked,
+        })
+      : uploadGcodeToLanPrinter({
+          kind: lanKind.value as LanPrinterKind,
+          baseUrl: lanUrl.value,
+          apiKey: lanKey.value || undefined,
+          startPrint: startCheck.checked,
+        }, filename, lastResult.gcode);
+    void req
       .then(res => {
         status.textContent = res.started
           ? t`Uploaded ${res.filename} and started print.`

@@ -85,6 +85,13 @@ test('slicer: open Slice and print from More tools, slice a body, and preview la
  await expect(slider).toBeVisible();
  await slider.fill('25');
  await expect(dialog).toContainText('25 / 50');
+ // Switch to the lazy MIT Kiri:Moto engine with gyroid infill and Bambu A1 preset.
+ await dialog.getByLabel('Slicer engine',{exact:true}).selectOption('kiri');
+ await dialog.getByLabel('Printer preset',{exact:true}).selectOption('bambu-a1');
+ await dialog.getByLabel('Infill pattern',{exact:true}).selectOption('gyroid');
+ await press(sliceBtn);
+ await expect(dialog).toContainText(/\d+ layers · \d+\.\d g/,{timeout:60_000});
+ await expect(dialog.getByRole('button',{name:'Download G-code',exact:true})).toBeEnabled();
  await press(dialog.getByRole('button',{name:'Close',exact:true}));
  await expect(dialog).toBeHidden();
 });

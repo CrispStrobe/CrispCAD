@@ -54,6 +54,8 @@ export {
   SLICER_ROLE_SKIRT,
 } from './slicer/fdm-slicer.js';
 export type {
+  FdmSlicerEngine,
+  KiriPrinterProfileId,
   FdmInfillPattern,
   FdmGcodeFlavor,
   FdmSliceSettings,

@@ -99,6 +99,8 @@ import {mountMeshBar,mountRepairPanel,selectedMesh} from './mesh-tools.js';
 import {mountFreeformPrototype} from './freeform-prototype.js';
 import {mountEstimatePanel,mountFitBedPanel,startLayFlat} from './print-tools.js';
 import {mountSlicerPanel} from './slicer-panel.js';
+import type {BambuLanPrintRequest} from './slicer-panel.js';
+export type {BambuLanPrintRequest};
 import {mountFlatPatternPanel} from './flat-pattern-panel.js';
 import {PROBLEM_COLOUR} from './viewport-findings.js';
 import {isToolOperation} from './exact-feature-tools.js';
@@ -175,6 +177,8 @@ export interface CadEditorOptions {
   onExport?: (file: CadFile) => void | Promise<void>;
   /** Opens an exported 3MF file directly in a desktop slicer app (e.g. Bambu Studio, OrcaSlicer, PrusaSlicer, Cura). */
   onOpenInSlicer?: (file: CadFile) => Promise<{app?:string}|void>;
+  /** Uploads G-code directly to a Bambu Lab printer in LAN-only mode via FTPS + optional local MQTT start. */
+  onSendBambuLan?: (request: BambuLanPrintRequest) => Promise<{ filename: string; started: boolean }>;
   requestOpen?: () => Promise<{ name: string; bytes: Uint8Array } | null>;
   requestNew?: () => boolean | Promise<boolean>;
   onError?: (error: Error) => void;
@@ -576,7 +580,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   // Ready to print (P29): Put a face down, and Split to fit the bed.
   const fitBedPanel=mountFitBedPanel({session,main,canvas:viewport.canvas,host:printHost,preview:shape=>viewport.showPreview(shape),done:()=>{meshBar.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   const estimatePanel=mountEstimatePanel({session,main,canvas:viewport.canvas,host:printHost,done:()=>{if(!operationError&&!running&&built)message.textContent=readyMessage();}});
-  const slicerPanel=mountSlicerPanel({session,main,canvas:viewport.canvas,slice:(doc,settings,signal)=>client.sliceForPrint(doc,settings,signal),preview:shape=>viewport.showPreview(shape),downloadGcode:async(name,gcode)=>{if(!options.onExport)throw new Error(t('This host has not provided file export'));await options.onExport({name,bytes:new TextEncoder().encode(gcode),mime:'text/plain;charset=utf-8'});},openInSlicer:options.onOpenInSlicer?()=>openInSlicer():undefined,done:()=>{if(!operationError&&!running&&built)message.textContent=readyMessage();}});
+  const slicerPanel=mountSlicerPanel({session,main,canvas:viewport.canvas,slice:(doc,settings,signal)=>client.sliceForPrint(doc,settings,signal),preview:shape=>viewport.showPreview(shape),downloadGcode:async(name,gcode)=>{if(!options.onExport)throw new Error(t('This host has not provided file export'));await options.onExport({name,bytes:new TextEncoder().encode(gcode),mime:'text/plain;charset=utf-8'});},openInSlicer:options.onOpenInSlicer?()=>openInSlicer():undefined,sendBambuLan:options.onSendBambuLan,done:()=>{if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   const layFlat=(id?:string)=>startLayFlat({session,host:printHost,pickPoint:done=>viewport.pickPoint(done),say:text=>{message.textContent=text;},done:text=>{void whenIdle().then(()=>{message.textContent=text;},()=>{});}},id);
   const meshBar=mountMeshBar(inspector,{session,view:viewport,available:()=>!simulation.active&&!toolSession.active&&!sheetPlate.active&&!partSelection.active&&!repairPanel.active&&!fitBedPanel.active&&!estimatePanel.active&&mode==='select',
     repair:id=>run(()=>repairPanel.open(id)),layFlat:id=>run(()=>layFlat(id))});

@@ -115,7 +115,9 @@ self.onmessage = async (event: MessageEvent<GeometryRequest>) => {
       return;
     }
     if(event.data.slicePrint){
-      const sliced=ready.sliceForPrint(result.bodies,event.data.slicePrint);
+      const sliced=event.data.slicePrint.engine==='kiri'
+        ? await (await import('./kiri-slicer.js')).sliceBodiesWithKiri(result.bodies,event.data.slicePrint)
+        : ready.sliceForPrint(result.bodies,event.data.slicePrint);
       const transfer=sliced.layers.flatMap(l=>[l.segments.buffer,l.roles.buffer]);
       self.postMessage({request,result:sliced},{transfer});
       return;

@@ -10,7 +10,7 @@ declare global {
     brickwrightPrepareToClose?: () => Promise<void>;
     brickwrightExecuteCommand?: (command:string)=>Promise<void>;
     brickwrightReceiveFile?:(name:string,data:string)=>Promise<void>;
-    webkit?: { messageHandlers: { cadSave?: { postMessage(body: {name:string;data:string}): Promise<{saved:boolean}> };cadHost?:{postMessage(body:{action:string;mode?:string;name?:string;data?:string}):Promise<unknown>} } };
+    webkit?: { messageHandlers: { cadSave?: { postMessage(body: {name:string;data:string}): Promise<{saved:boolean}> };cadHost?:{postMessage(body:{action:string;mode?:string;name?:string;data?:string;host?:string;accessCode?:string;serial?:string;startPrint?:string}):Promise<unknown>} } };
   }
 }
 /** The standalone host owns native files; reusable editor packages have no Capacitor dependency. */
@@ -48,4 +48,23 @@ export async function openInSlicer(file: CadFile): Promise<{app?:string}> {
   const result = await window.webkit.messageHandlers.cadHost.postMessage({ action: 'open-in-slicer', name: file.name, data: btoa(binary) }) as { opened?: boolean; app?: string } | null;
   if (!result?.opened) throw new Error(t('No installed 3D slicer (Bambu Studio, OrcaSlicer, PrusaSlicer or Cura) was found.'));
   return { app: result.app };
+}
+export async function sendToBambuLan(request: { host: string; accessCode: string; serial?: string; filename: string; gcode: string; startPrint: boolean }): Promise<{ filename: string; started: boolean }> {
+  if (!window.brickwrightDesktop || !window.webkit?.messageHandlers.cadHost) {
+    throw new Error(t('Bambu Lab LAN upload requires the CrispCAD macOS app.'));
+  }
+  const bytes = new TextEncoder().encode(request.gcode);
+  if (bytes.length > 64 * 1024 * 1024) throw new Error(t('Native export exceeds 64 MiB'));
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 16384) binary += String.fromCharCode(...bytes.subarray(offset, offset + 16384));
+  const result = await window.webkit.messageHandlers.cadHost.postMessage({
+    action: 'bambu-lan-print',
+    host: request.host,
+    accessCode: request.accessCode,
+    serial: request.serial ?? '',
+    name: request.filename,
+    startPrint: request.startPrint ? '1' : '0',
+    data: btoa(binary),
+  }) as { filename?: string; started?: boolean } | null;
+  return { filename: result?.filename || request.filename, started: Boolean(result?.started) };
 }

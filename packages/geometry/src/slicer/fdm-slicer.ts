@@ -4,10 +4,23 @@
 import type { CrossSection, Manifold, ManifoldToplevel } from 'manifold-3d';
 import type { BodyMesh } from '../kernel.js';
 
-export type FdmInfillPattern = 'grid' | 'rectilinear' | 'lines';
+export type FdmSlicerEngine = 'builtin' | 'kiri';
+export type FdmInfillPattern = 'grid' | 'rectilinear' | 'lines' | 'gyroid' | 'hex' | 'cubic';
 export type FdmGcodeFlavor = 'marlin' | 'klipper' | 'bambu';
+export type KiriPrinterProfileId =
+  | 'generic-marlin'
+  | 'generic-klipper'
+  | 'bambu-a1'
+  | 'bambu-p1s'
+  | 'prusa-mk3s'
+  | 'prusa-mini'
+  | 'creality-ender3';
 
 export interface FdmSliceSettings {
+  readonly engine?: FdmSlicerEngine;
+  readonly printerProfile?: KiriPrinterProfileId;
+  readonly supports?: boolean;
+  readonly supportDensityPercent?: number;
   readonly layerHeightMm: number;
   readonly firstLayerHeightMm: number;
   readonly lineWidthMm: number;
