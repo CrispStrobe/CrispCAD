@@ -208,6 +208,14 @@ export function createSimulationController(session:CadSession,wasmURL:string,rea
   setRigidPreview(value:boolean){if(rigidPreview!==value){rigidPreview=value;reset();}},get rigidPreview(){return rigidPreview;},
   setFixBase(value:boolean){if(fixBase()!==value){fixBaseOverride=value;reset();}},get fixBase(){return fixBase();},refresh(){if(client)frameChanged(replayTime===undefined?frame:replay.at(replayTime)??frame);},
   replayRange:()=>replay.range(),get replayTime(){return replayTime;},
+  replayFrames:()=>replay.frames(),
+  jointHistoryCSV(){
+   const all=replay.frames();
+   const hinges=motors(),sliderList=sliders();
+   const header=['time_s',...hinges.flatMap(m=>[`${m.port}_deg`,`${m.port}_dps`]),...sliderList.flatMap(s=>[`${s.port}_mm`,`${s.port}_mm_s`])];
+   const rows=all.map(f=>[f.time.toFixed(4),...hinges.flatMap(m=>[(f.angles[m.id]??0).toFixed(4),(f.speeds[m.id]??0).toFixed(4)]),...sliderList.flatMap(s=>[(f.linearPositions[s.id]??0).toFixed(4),(f.linearSpeeds[s.id]??0).toFixed(4)])].join(','));
+   return [header.join(','),...rows].join('\n')+'\n';
+  },
   seekReplay,
   previousFrame(){const saved=replay.previous(replayTime??frame.time);if(saved)seekReplay(saved.time);},
   playReplay(){if(program)interruptProgram?.();pause();const range=replay.range();if(range.count<2)return;let cursor=replayTime===undefined||replayTime>=range.last?range.first:replayTime,last=performance.now();replayPlaying=true;showReplay(cursor);notify();const tick=()=>{if(!replayPlaying||disposed)return;const now=performance.now();cursor=Math.min(range.last,cursor+Math.min(.1,Math.max(0,(now-last)/1000))*timeScale);last=now;showReplay(cursor);if(cursor>=range.last){stopReplay();notify();}else replayTimer=setTimeout(tick,16);};replayTimer=setTimeout(tick,16);},

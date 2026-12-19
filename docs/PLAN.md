@@ -51,7 +51,6 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 | 4 | P2 BrickWright `main` gates | other sessions own most of it |
 | 5 | P20b, P28b, P29b, P38b | need a person or a printer |
 | 6 | P41 small follow-ups | take along |
-| 7 | P43 MBD preprocessor workflow | P43e: simulation trace plotter & MJCF/SDF export (P43a–P43d done) |
 | later | P6, P8, P9, P10; P33 ideas | |
 | owner | P11 owner decisions and device work | |
 
@@ -85,9 +84,6 @@ joint; a real weighed and timed print against the estimate. (Profile export/impo
 - P27: self-crossing inside one shell is only found, not fixed. (The 185-part LDraw STL corpus repair check and merging two shells touching flush in a face are done — HISTORY.md.)
 - P23: kernel faults still in USD BRep 1.0.2 (elbow with a ball, refused by the P23a guard; non-square rounded corners up to
   0.24 % off; an outline missing its axis by 0.00001 mm fails to revolve): look again at the next USD BRep release.
-
-**P43. Multibody Dynamics (MBD) preprocessor workflow (M–L, clean-room BSD-3-Clause).** Scoped slices in [MBD-WORKFLOW.md](MBD-WORKFLOW.md) (P43a–P43d are done — HISTORY.md):
-- **P43e (M):** Simulation trace recording, timeline scrubbing, lightweight plotter + CSV export, and closed-loop-capable **MJCF (MuJoCo XML)** / **SDFormat (`.sdf`)** export + Jolt mechanical couplers (`gear`, `rack-and-pinion`).
 
 ### Later
 

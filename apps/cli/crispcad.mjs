@@ -17,6 +17,7 @@ const usage=()=>t('CrispCAD CLI\nnode apps/cli/crispcad.mjs commands\nnode apps/
  +t('node apps/cli/crispcad.mjs instructions <project.bcad> <out.pdf> [--locale de] [--paper a4|a5|letter] [--white] [--dpi <72..300>] [--per-page 1|2|auto] [--title <text>] [--non-commercial]: the building instructions booklet; run <project.bcad> "steps new" makes steps to order by hand\n')
  +t('node apps/cli/crispcad.mjs obj <project.bcad> <out.obj> (writes out.obj and out.mtl)\n')
  +t('node apps/cli/crispcad.mjs urdf <project.bcad> <out.urdf.zip> [--objects <id>,<id>...] (URDF mechanism and link STL meshes in metres)\n')
+ +t('node apps/cli/crispcad.mjs mjcf <project.bcad> <out.mjcf.zip> [--objects <id>,<id>...] (MuJoCo MJCF mechanism with closed-loop equalities and STL meshes in metres)\n')
  +t('stl, 3mf and obj take [--objects <id>,<id>...] for some bodies only. import also reads <file.stl|file.obj|file.ply|file.3mf> as mesh bodies (an OBJ with the .mtl beside it), up to 16 MiB; drawing also writes .dwg.\n')
  +t('node apps/cli/crispcad.mjs dat <project.bcad> <out.dat> [--objects <id>,<id>...] [--title <text>] [--author <name>] [--license <text>] (LDraw part). import also reads LDraw models <file.ldr|file.mpd|file.dat> [--by-colour] [--non-commercial] [--credits <out.txt>], with sub-models beside them; run <project.bcad> "ldraw part 3001" inserts a library part. LDraw files come from LDRAW_LIB or [--ldraw-lib <complete.zip|folder>], or with [--online] from the online mirror.\n')
  +t('node apps/cli/crispcad.mjs sweep <project.bcad> [<parameter> <values> [by <parameter> <values>]] [--interference] [--clearance <mm>] [--printability] [--format json|csv] [--csv <out.csv>] (values: 10,15,20 or 10..30 [step 5|count 5]; no parameter lists them)\n')
@@ -99,8 +100,8 @@ if(positional[0]==='call'&&positional[1]&&/^cad_/.test(positional[1]))positional
 if(positional[0]==='source'&&(positional[1]==='get'||positional[1]==='apply'))[positional[1],positional[2]]=[positional[2],positional[1]];
 const [verb,project,...commands]=positional;
 const tools={inspect:'cad_inspect',interference:'cad_check_interference',printability:'cad_check_printability',measure:'cad_measure_exact',manufacturing:'cad_check_manufacturing',mechanism:'cad_check_mechanism',assembly:'cad_assembly',materials:'cad_inspect_materials',blends:'cad_surface_blends'};
-const counts={instructions:[1,1],sweep:[0,8],diff:[0,1],'3mf':[1,1],dat:[1,1],obj:[1,1],urdf:[1,1],bom:[0,0],step:[1,1],import:[1,1],drawing:[1,1],evidence:[0,1],render:[1,1],stl:[1,1],call:[1,2],source:[1,2],run:[1,Infinity]};
-const known=['instructions','commands','run','sweep','diff','3mf','dat','obj','urdf','bom','step','import','drawing','evidence','call','render','stl','source',...Object.keys(tools)];
+const counts={instructions:[1,1],sweep:[0,8],diff:[0,1],'3mf':[1,1],dat:[1,1],obj:[1,1],urdf:[1,1],mjcf:[1,1],bom:[0,0],step:[1,1],import:[1,1],drawing:[1,1],evidence:[0,1],render:[1,1],stl:[1,1],call:[1,2],source:[1,2],run:[1,Infinity]};
+const known=['instructions','commands','run','sweep','diff','3mf','dat','obj','urdf','mjcf','bom','step','import','drawing','evidence','call','render','stl','source',...Object.keys(tools)];
 const [least,most]=counts[verb]??[0,Infinity];
 if(!verb||!known.includes(verb)||verb!=='commands'&&verb!=='call'&&!project||commands.length<least||commands.length>most||verb==='diff'&&(commands.length===1)===(diffRevision!==undefined)||verb==='source'&&!(commands[0]==='get'&&commands.length<=2||commands[0]==='apply'&&commands.length===2)){process.stderr.write(usage());process.exit(1);}
 // diff a.bcad b.bcad: the host opens b (the later state) and compares it with a; neither file is changed,
@@ -181,6 +182,11 @@ try{
  else if(verb==='urdf'){
   // One ZIP holding <name>.urdf and meshes/<link>.stl in metres.
   const path=resolve(commands[0]),base=basename(path).replace(/(\.urdf)?\.zip$/i,'').replace(/\.urdf$/i,''),{base64,...rest}=await host.call('cad_export_urdf',{name:base,...(nonCommercial?{nonCommercial:true}:{}),...(objectIds?{objectIds}:{})}),bytes=Buffer.from(base64,'base64');
+  await writeFile(path,bytes);result={...rest,path,bytes:bytes.length};
+ }
+ else if(verb==='mjcf'){
+  // One ZIP holding <name>.xml (MuJoCo MJCF) and meshes/<body>.stl in metres.
+  const path=resolve(commands[0]),base=basename(path).replace(/(\.mjcf)?\.zip$/i,'').replace(/\.xml$/i,''),{base64,...rest}=await host.call('cad_export_mjcf',{name:base,...(nonCommercial?{nonCommercial:true}:{}),...(objectIds?{objectIds}:{})}),bytes=Buffer.from(base64,'base64');
   await writeFile(path,bytes);result={...rest,path,bytes:bytes.length};
  }
  else if(verb==='instructions'){

@@ -121,5 +121,8 @@ export const messages: Record<string,string> = {
   "None (no collision)": "Keine (keine Kollision)",
   "Ignore collisions between jointed bodies": "Kollisionen zwischen verbundenen Körpern ignorieren",
   "Exclude selected pair from collision": "Ausgewähltes Paar von Kollision ausschließen",
-  "Remove collision exclusion": "Kollisionsausschluss entfernen"
+  "Remove collision exclusion": "Kollisionsausschluss entfernen",
+  "Export joint CSV": "Gelenkdaten als CSV exportieren",
+  "Joint telemetry": "Gelenk-Telemetrie",
+  "There are no solid bodies to export": "Es gibt keine Volumenkörper zum Exportieren"
 };

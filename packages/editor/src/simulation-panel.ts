@@ -55,11 +55,48 @@ export function mountSimulationPanel(parent:HTMLElement,session:CadSession,wasmU
    ?`${(frame?.angles[id]??0).toFixed(1)}°`
    :`${(frame?.linearPositions[id]??0).toFixed(2)} mm`;
   csv.disabled=!hasTraceSamples;
+  const recorded=controller.replayFrames();
+  jointCsv.disabled=recorded.length<2||!rows.size;
+  renderJointPlot(recorded,frame?.time);
+ }
+ function renderJointPlot(recorded:readonly SimulationFrame[],currentTime?:number){
+  while(plotSvg.firstChild)plotSvg.removeChild(plotSvg.firstChild);
+  const keys=[...rows.keys()];
+  if(recorded.length<2||!keys.length){plotLegend.textContent='';return;}
+  const colors=['#2563eb','#dc2626','#059669','#d97706','#7c3aed','#0891b2'];
+  const t0=recorded[0].time,t1=recorded[recorded.length-1].time,dt=Math.max(1e-6,t1-t0);
+  let lo=Infinity,hi=-Infinity;
+  const series=keys.slice(0,6).map((id,idx)=>{
+   const row=rows.get(id)!,vals=recorded.map(f=>row.kind==='hinge'?(f.angles[id]??0):(f.linearPositions[id]??0));
+   for(const v of vals){if(v<lo)lo=v;if(v>hi)hi=v;}
+   return {id,kind:row.kind,vals,color:colors[idx%colors.length]};
+  });
+  if(!Number.isFinite(lo)||!Number.isFinite(hi))return;
+  if(Math.abs(hi-lo)<1e-3){lo-=1;hi+=1;}
+  const pad=6,w=320-pad*2,h=96-pad*2;
+  for(const s of series){
+   const poly=document.createElementNS('http://www.w3.org/2000/svg','polyline');
+   poly.setAttribute('fill','none');poly.setAttribute('stroke',s.color);poly.setAttribute('stroke-width','1.75');
+   poly.setAttribute('points',recorded.map((f,i)=>`${(pad+((f.time-t0)/dt)*w).toFixed(1)},${(pad+h-((s.vals[i]-lo)/(hi-lo))*h).toFixed(1)}`).join(' '));
+   plotSvg.append(poly);
+  }
+  if(currentTime!==undefined){
+   const cx=pad+Math.max(0,Math.min(1,(currentTime-t0)/dt))*w;
+   const line=document.createElementNS('http://www.w3.org/2000/svg','line');
+   line.setAttribute('x1',cx.toFixed(1));line.setAttribute('x2',cx.toFixed(1));line.setAttribute('y1',String(pad));line.setAttribute('y2',String(96-pad));
+   line.setAttribute('stroke','currentColor');line.setAttribute('stroke-dasharray','2 2');line.setAttribute('opacity','0.6');
+   plotSvg.append(line);
+  }
+  plotLegend.textContent=`${lo.toFixed(1)} .. ${hi.toFixed(1)} (${t0.toFixed(2)}s – ${t1.toFixed(2)}s)`;
  }
  const authoring=mountSimulationAuthoring(panel,session,fail,view.pickPoint?done=>{const previous=compact;setCompact(true);const cancel=view.pickPoint!(point=>{setCompact(previous);done(point);});return()=>{cancel();setCompact(previous);};}:undefined);
  const recording=document.createElement('div');panel.append(recording);
  const deliver=(file:{name:string;bytes:Uint8Array;mime:string})=>{if(view.onExport)return view.onExport(file);const url=URL.createObjectURL(new Blob([file.bytes.slice().buffer],{type:file.mime})),a=document.createElement('a');a.href=url;a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);};
  const csv=add('Export motion CSV',()=>deliver({name:'motion-traces.csv',bytes:new TextEncoder().encode(controller.traceCSV()),mime:'text/csv'}),recording);csv.disabled=true;
+ const jointCsv=add('Export joint CSV',()=>deliver({name:'joint-telemetry.csv',bytes:new TextEncoder().encode(controller.jointHistoryCSV()),mime:'text/csv'}),recording);jointCsv.disabled=true;jointCsv.style.minHeight='44px';
+ const plotDetails=document.createElement('details'),plotSummary=document.createElement('summary');plotSummary.textContent=t('Joint telemetry');plotDetails.append(plotSummary);
+ const plotSvg=document.createElementNS('http://www.w3.org/2000/svg','svg');plotSvg.setAttribute('viewBox','0 0 320 96');plotSvg.setAttribute('role','img');plotSvg.setAttribute('aria-label',t('Joint telemetry'));Object.assign(plotSvg.style,{width:'100%',height:'96px',display:'block',background:'var(--cad-surface,#f6f8fa)',border:'1px solid var(--cad-border)',borderRadius:'4px'});
+ const plotLegend=document.createElement('small');plotDetails.append(plotSvg,plotLegend);panel.append(plotDetails);
  add('Clear motion trails',()=>{controller.clearTraces();view.traces?.(controller.tracePaths());},recording);
  const video=view.canvas?createSimulationVideo(view.canvas,deliver,()=>{if(recordButton){const label=t(video?.recording?'Save video':'Record simulation');recordButton.textContent=label;recordButton.setAttribute('aria-label',label);}},fail):undefined;
  const recordButton=video?.available?add('Record simulation',async()=>{if(video.recording)video.stop();else{if(!controller.replayPlaying)await controller.start();video.start();}},recording):undefined;

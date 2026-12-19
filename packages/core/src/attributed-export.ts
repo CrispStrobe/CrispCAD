@@ -10,11 +10,11 @@ import type {ModelProvenanceRecord} from './model-provenance.js';
 import {NonCommercialUseError,recordTerms} from './content-licence.js';
 import type {ExportTerms} from './content-licence.js';
 
-export type ExportFormat='stl'|'3mf'|'obj'|'urdf'|'step'|'ldraw'|'dxf';
+export type ExportFormat='stl'|'3mf'|'obj'|'urdf'|'mjcf'|'step'|'ldraw'|'dxf';
 /** How a format carries recorded sources: `sidecar` beside the file, `embedded` in the package,
  * `comments` in the file. Every format has one, so no source is refused for its format. */
 export type AttributionCarrier='sidecar'|'embedded'|'comments';
-const CARRIERS:Readonly<Record<ExportFormat,AttributionCarrier>>={stl:'sidecar','3mf':'embedded',obj:'comments',urdf:'comments',step:'comments',ldraw:'comments',dxf:'comments'};
+const CARRIERS:Readonly<Record<ExportFormat,AttributionCarrier>>={stl:'sidecar','3mf':'embedded',obj:'comments',urdf:'comments',mjcf:'comments',step:'comments',ldraw:'comments',dxf:'comments'};
 
 export interface ExportPolicy {
  readonly format:ExportFormat;

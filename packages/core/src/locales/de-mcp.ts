@@ -96,4 +96,6 @@ export const messages: Record<string,string> = {
   "Call cad_get_model (or cad_faces / cad_edges) to list valid IDs and names, then retry with an existing reference.": "Rufe cad_get_model (oder cad_faces / cad_edges) auf, um gültige IDs und Namen aufzulisten, und wiederhole den Aufruf mit einer vorhandenen Referenz.",
   "Verify the file path, format, and size limits, then retry with a valid input.": "Prüfe Dateipfad, Format und Größenbegrenzungen und wiederhole den Aufruf mit einer gültigen Eingabe.",
   "Call cad_get_model to inspect the current model state, adjust the arguments for {0}, and retry.": "Rufe cad_get_model auf, um den aktuellen Modellzustand zu prüfen, passe die Argumente für {0} an und versuche es erneut.",
+  "The MJCF archive exceeds the MCP 3 MiB limit; export fewer bodies or use the editor.": "Das MJCF-Archiv überschreitet das MCP-Limit von 3 MiB; exportiere weniger Körper oder verwende den Editor.",
+  "node apps/cli/crispcad.mjs mjcf <project.bcad> <out.mjcf.zip> [--objects <id>,<id>...] (MuJoCo MJCF mechanism with closed-loop equalities and STL meshes in metres)\n": "node apps/cli/crispcad.mjs mjcf <project.bcad> <out.mjcf.zip> [--objects <id>,<id>...] (MuJoCo-MJCF-Mechanismus mit geschlossenen Schleifen und STL-Netzen in Metern)\n",
 };

@@ -37,6 +37,8 @@ export {meshFileFragment,importMeshFile,importOBJ,importPLY,import3MF,exportOBJ,
 export type {ImportedMeshBody,MeshImportFormat} from './mesh-formats.js';
 export {exportURDF,exportURDFArchive} from './urdf.js';
 export type {UrdfExportOptions,UrdfLinkSummary,UrdfJointSummary,UrdfExportReport,UrdfExportResult} from './urdf.js';
+export {exportMJCF,exportMJCFArchive} from './mjcf.js';
+export type {MjcfExportOptions,MjcfExportReport,MjcfExportResult} from './mjcf.js';
 export {probeSections,sectionFrame} from './analysis/section-probe.js';
 export {measureDesign} from './analysis/design-measure.js';
 export * from './lyl/index.js';

@@ -7,7 +7,7 @@ import {findJoint,removeJoint,checkPickQuestion,checkVariantLabels,parseEstimate
 import {appendPortableRevision,readPortableHistory} from '@brickwright/cad-history';
 import {createPresetDocument} from '@brickwright/cad-editor';
 import {createDrawingGdtHost,drawingSheetCut,drawingSheetFor,renderDrawingSheet,sectionPlanes,writeDrawing} from '@brickwright/cad-editor/drawing';
-import {exportSTL,export3MF,exportOBJ,exportURDFArchive,massProperties,meshFileFragment,lylImport,formatLylReport,kicadImport,formatKicadReport,exportMeshIssues,formatExportMeshIssues} from '@brickwright/cad-geometry';
+import {exportSTL,export3MF,exportOBJ,exportURDFArchive,exportMJCFArchive,massProperties,meshFileFragment,lylImport,formatLylReport,kicadImport,formatKicadReport,exportMeshIssues,formatExportMeshIssues} from '@brickwright/cad-geometry';
 import {compareModelChange,describeLoss,describePieces} from '@brickwright/cad-geometry';
 import {ldrawImport,formatLdrawReport,exportDocumentLdraw,formatLdrawExport,LdrawMissingError} from '@brickwright/cad-geometry';
 import {attributedExport,attributionLines,deletionImpact,unknownDeletionImpact,checkDocumentRequirements,planBooklet,formatSteps,NonCommercialUseError} from '@brickwright/cad-core';
@@ -114,6 +114,7 @@ export const toolDefinitions=definitionsWithLoss([
  spec('cad_import_mesh','Import a mesh file (STL, OBJ, PLY or 3MF; the extension of name chooses) as mesh bodies, as the editor\'s Import does: one body per object of the file (OBJ objects and groups, 3MF build items with their components; STL and PLY are one body) with its name and colour where the file gives them (OBJ materials from mtl, OBJ and PLY vertex colours, 3MF base materials and colour groups), in millimetres, placed beside the model and dropped onto the workplane. Shells written facing the wrong way are turned outward and counted in reoriented. A 3MF that CrispCAD exported with credits brings its source records back (attribution); -NC ones need nonCommercial: true, which only the user may decide. Limits: base64 of at most 4 MiB (a 3 MiB file; the CLI reads up to 16 MiB), 250000 vertices. Saved as one history step; preview saves nothing. base64 holds the file\'s bytes; mtl is the text of an OBJ\'s material library.',{name:{type:'string',minLength:5,maxLength:255},base64:{type:'string',minLength:4,maxLength:4194304},mtl:{type:'string',maxLength:1048576},nonCommercial:{type:'boolean'},expectedRevision:revision,preview:{type:'boolean'}},['name','base64','expectedRevision'],false),
  spec('cad_export_obj','Return Wavefront OBJ (millimetres) and its MTL material library as two base64 files: one OBJ object per solid body with its name, one material per body colour (diffuse Kd). name sets the file names (default coded-project). objectIds limits the bodies (default: every solid body). Bodies made from recorded sources (library parts, declared licences) carry their credits in comments at the top of the file; non-commercial ones need nonCommercial: true, which is the user\'s decision.',{name:{type:'string',minLength:1,maxLength:120},objectIds:{type:'array',maxItems:64,items:{type:'string'}},nonCommercial:{type:'boolean'}}),
  spec('cad_export_urdf','Return a URDF 1.0 robot mechanism package (<name>.urdf and per-link binary STL meshes in metres inside one base64 ZIP) with exact link masses (kg), centres of mass (m), inertia tensors (kg*m^2), materials and kinematic joints (fixed, revolute/continuous hinge, prismatic slider, 3-DOF pivot, gearMesh mimic). Closed kinematic loops are reported in omittedLoopJoints. name sets the robot and archive name (default coded-project). objectIds limits the bodies (default: every solid body). Bodies made from recorded sources carry their credits in XML comments; non-commercial ones need nonCommercial: true.',{name:{type:'string',minLength:1,maxLength:120},objectIds:{type:'array',maxItems:64,items:{type:'string'}},nonCommercial:{type:'boolean'}}),
+ spec('cad_export_mjcf','Return a MuJoCo MJCF XML mechanism package (<name>.xml and per-body binary STL meshes in metres inside one base64 ZIP) with exact masses/inertias (honoring massOverride), collision proxies and contact exclusions, joint springs/actuators, and closed-loop <equality> constraints (connect/weld/gear). name sets the model and archive name (default coded-project). objectIds limits the bodies (default: every solid body). Bodies made from recorded sources carry their credits in XML comments; non-commercial ones need nonCommercial: true.',{name:{type:'string',minLength:1,maxLength:120},objectIds:{type:'array',maxItems:64,items:{type:'string'}},nonCommercial:{type:'boolean'}}),
  spec('cad_export_3mf','Return a 3MF package (core specification, millimetres) as base64: one object per solid body with its name and its colour as a base material. objectIds limits the bodies (default: every solid body). Recorded library sources are credited inside the package (Metadata/credits.txt, Metadata/attribution.json and the metadata Copyright and LicenseTerms); they require accurate modificationNotes describing changes since insertion, including when unchanged. firstLayerBevelMm (0 to 5) bevels the lowest millimetres of each body inward at 45°, against the bulging first layer (elephant\'s foot).',{firstLayerBevelMm:{type:'number',minimum:0,maximum:5},modificationNotes:{type:'string',minLength:1,maxLength:4096},objectIds:{type:'array',maxItems:64,items:{type:'string'}},nonCommercial:{type:'boolean'}})
 ]);
 export const MCP_TOOL_GROUPS=Object.freeze({
@@ -122,7 +123,7 @@ export const MCP_TOOL_GROUPS=Object.freeze({
  exact:Object.freeze(['cad_surface','cad_sheet_metal','cad_flat_pattern','cad_sketch_on_face','cad_split_body','cad_add_hole','cad_fasten','cad_insert_part','cad_fastener_table','cad_redesign_screw','cad_measure_exact','cad_surface_blends','cad_step_evidence']),
  analysis:Object.freeze(['cad_check_printability','cad_check_manufacturing','cad_check_interference','cad_check_mechanism','cad_mechanism_diagnostics','cad_assembly','cad_section_probe','cad_inspect_materials','cad_print_estimate','cad_lay_flat','cad_fit_bed','cad_joint','cad_repair_mesh']),
  drawings:Object.freeze(['cad_drawing','cad_drawing_gdt','cad_drawing_sheet','cad_bom','cad_instructions']),
- 'import-export':Object.freeze(['cad_import_step','cad_import_iges','cad_import_freecad','cad_import_kcad','cad_import_mesh','cad_import_lyl','cad_import_kicad','cad_import_ldraw','cad_insert_ldraw_part','cad_export_project','cad_export_step','cad_export_stl','cad_export_3mf','cad_export_obj','cad_export_urdf','cad_export_ldraw']),
+ 'import-export':Object.freeze(['cad_import_step','cad_import_iges','cad_import_freecad','cad_import_kcad','cad_import_mesh','cad_import_lyl','cad_import_kicad','cad_import_ldraw','cad_insert_ldraw_part','cad_export_project','cad_export_step','cad_export_stl','cad_export_3mf','cad_export_obj','cad_export_urdf','cad_export_mjcf','cad_export_ldraw']),
 });
 /** Filters `toolDefinitions` to the requested MCP tool groups (omitted or `all` keeps every tool). */
 export function selectToolDefinitions(toolGroups){
@@ -666,6 +667,17 @@ export async function createCodeHost(options={}){
    const {bytes,report}=exportURDFArchive(document,bodies,{name:base,credits:attributionLines(policy)});
    if(bytes.length>outputLimit)throw fileTooLarge(t('The URDF archive exceeds the MCP 3 MiB limit; export fewer bodies or use the editor.'));
    return {revision,name:`${report.robotName}.urdf.zip`,mime:'application/zip',report,...meshScreen(bodies),base64:Buffer.from(bytes).toString('base64')};
+  }
+  if(name==='cad_export_mjcf'){
+   const document=validateDocument(session.state.document),ids=args.objectIds??[],revision=metadata.project.serial,base=args.name??'coded-project';
+   if(/[\\/:*?"<>|\u0000-\u001f]/.test(base))throw new Error(t`Invalid ${'name'}`);
+   if(ids.some(id=>!document.roots.includes(id)))throw new Error(t('Unknown object id'));
+   const policy=attributedExport(document,'mjcf',{rootIds:ids,nonCommercial:args.nonCommercial===true});
+   const result=await geometry.evaluate(document,signal);cancelled(signal);
+   const bodies=ids.length?result.bodies.filter(b=>ids.includes(b.id)):result.bodies;
+   const {bytes,report}=exportMJCFArchive(document,bodies,{name:base,credits:attributionLines(policy)});
+   if(bytes.length>outputLimit)throw fileTooLarge(t('The MJCF archive exceeds the MCP 3 MiB limit; export fewer bodies or use the editor.'));
+   return {revision,name:`${report.modelName}.mjcf.zip`,mime:'application/zip',report,...meshScreen(bodies),base64:Buffer.from(bytes).toString('base64')};
   }
   if(name==='cad_export_ldraw'){
    const {objectIds=[],...request}=args,document=validateDocument(session.state.document),revision=metadata.project.serial;
