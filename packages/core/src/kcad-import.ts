@@ -15,7 +15,7 @@ import type {CodeProgram} from './code.js';
 import {t} from './i18n.js';
 import {shapeBoundsBySide} from './kcad-bounds.js';
 import {closestLoftOrders,twistedLoftQuad} from './code-loft.js';
-import {KCAD_FEATURE,KCAD_SIDES,kcadFeatureName,inKcadLineage} from './kcad-features.js';
+import {KCAD_FEATURE,KCAD_SIDES,kcadFeatureName,inKcadLineage,labelsIn} from './kcad-features.js';
 import {boxLabels,cutoutLabels,faceDirections,holeLabels,holeTools} from './kcad-placed.js';
 import type {HoleSpec,KcadBirth} from './kcad-placed.js';
 import {cubicCurve,curvePoints,nurbsCurve,splineCurve} from './kcad-curves.js';
@@ -930,22 +930,68 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
     }
     return unsupported(path.replace('Shape.','shape.'));
    }
-   const resolveCanonicalTopologyOrigin=(ref:string,partShape:Shape):{origin:Vec3;axis:Vec3}|undefined=>{
-    const m=/^(?:@kc\[[^/\]]+\/face\/)?(top|bottom|front|back|left|right|center)\]?$/i.exec(ref.trim());
-    if(!m||KCAD_FEATURE.test(partShape.source))return undefined;
-    let tree;try{tree=compileCode({version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:programSource(partShape.source)}).shape;}catch{return undefined;}
-    const b=shapeBoundsBySide(tree);
-    if(b.min.some(v=>v===undefined)||b.max.some(v=>v===undefined))return undefined;
-    const min=b.min as Vec3,max=b.max as Vec3,cx=(min[0]+max[0])/2,cy=(min[1]+max[1])/2,cz=(min[2]+max[2])/2;
-    switch(m[1].toLowerCase()){
-     case 'top':return {origin:[cx,cy,max[2]],axis:[0,0,1]};
-     case 'bottom':return {origin:[cx,cy,min[2]],axis:[0,0,-1]};
-     case 'front':return {origin:[cx,min[1],cz],axis:[0,-1,0]};
-     case 'back':return {origin:[cx,max[1],cz],axis:[0,1,0]};
-     case 'left':return {origin:[min[0],cy,cz],axis:[-1,0,0]};
-     case 'right':return {origin:[max[0],cy,cz],axis:[1,0,0]};
-     case 'center':return {origin:[cx,cy,cz],axis:[0,0,1]};
+   const patchFrame=(patch:KcadBirth['labels'][number]['patch']):{origin:Vec3;axis:Vec3}|undefined=>{
+    switch(patch.kind){
+     case 'cylinder':case 'cone':{
+      const mid=(patch.from+patch.to)/2;
+      return {origin:[patch.origin[0]+patch.axis[0]*mid,patch.origin[1]+patch.axis[1]*mid,patch.origin[2]+patch.axis[2]*mid],axis:[patch.axis[0],patch.axis[1],patch.axis[2]]};
+     }
+     case 'disc':case 'plane':return {origin:[patch.origin[0],patch.origin[1],patch.origin[2]],axis:[patch.normal[0],patch.normal[1],patch.normal[2]]};
+     case 'circle':return {origin:[patch.center[0],patch.center[1],patch.center[2]],axis:[patch.axis[0],patch.axis[1],patch.axis[2]]};
+     case 'segment':{
+      const dx=patch.b[0]-patch.a[0],dy=patch.b[1]-patch.a[1],dz=patch.b[2]-patch.a[2],len=Math.hypot(dx,dy,dz);
+      if(len<1e-12)return undefined;
+      return {origin:[(patch.a[0]+patch.b[0])/2,(patch.a[1]+patch.b[1])/2,(patch.a[2]+patch.b[2])/2],axis:[dx/len,dy/len,dz/len]};
+     }
+     case 'prism':{
+      const mid=(patch.from+patch.to)/2;
+      return {origin:[patch.origin[0]+patch.axis[0]*mid,patch.origin[1]+patch.axis[1]*mid,patch.origin[2]+patch.axis[2]*mid],axis:[patch.axis[0],patch.axis[1],patch.axis[2]]};
+     }
     }
+   };
+   const resolveTopologyOrigin=(ref:string,partShape:Shape):{origin:Vec3;axis:Vec3}|undefined=>{
+    const trimmed=ref.trim();
+    const canonical=/^(?:@kc\[[^/\]]+\/face\/)?(top|bottom|front|back|left|right|center)\]?$/i.exec(trimmed);
+    if(canonical&&!KCAD_FEATURE.test(partShape.source)){
+     let tree;try{tree=compileCode({version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:programSource(partShape.source)}).shape;}catch{tree=undefined;}
+     if(tree){
+      const b=shapeBoundsBySide(tree);
+      if(!b.min.some(v=>v===undefined)&&!b.max.some(v=>v===undefined)){
+       const min=b.min as Vec3,max=b.max as Vec3,cx=(min[0]+max[0])/2,cy=(min[1]+max[1])/2,cz=(min[2]+max[2])/2;
+       switch(canonical[1].toLowerCase()){
+        case 'top':return {origin:[cx,cy,max[2]],axis:[0,0,1]};
+        case 'bottom':return {origin:[cx,cy,min[2]],axis:[0,0,-1]};
+        case 'front':return {origin:[cx,min[1],cz],axis:[0,-1,0]};
+        case 'back':return {origin:[cx,max[1],cz],axis:[0,1,0]};
+        case 'left':return {origin:[min[0],cy,cz],axis:[-1,0,0]};
+        case 'right':return {origin:[max[0],cy,cz],axis:[1,0,0]};
+        case 'center':return {origin:[cx,cy,cz],axis:[0,0,1]};
+       }
+      }
+     }
+    }
+    // Named-feature topology origins: `@kc[pilot/face/wall]`, `@kc[hole1/edge/entry-rim]`,
+    // `pilot.wall`, `hole1.floor`, or a `faceLabels` alias on the part's lineage.
+    const printed=/^@kc\[([^/\]]+)\/(face|edge)\/([^/\]]+)\]$/.exec(trimmed);
+    const dotted=!printed?/^([A-Za-z][\w-]*)\.(.+)$/.exec(trimmed):null;
+    let owner=printed?(printed[1]==='base'?undefined:printed[1]):dotted?dotted[1]:undefined;
+    let slot=printed?printed[3]:dotted?dotted[2]:/^[\w-]+$/.test(trimmed)?trimmed:undefined;
+    if(!slot)return undefined;
+    // Resolve `faceLabels` aliases pointing at a canonical side or another named feature.
+    if(!owner){
+     const matchingAliases=aliases.filter(a=>a.name===slot&&a.face&&inKcadLineage(partShape.source,a.origin,features));
+     if(matchingAliases.length===1&&matchingAliases[0].face){
+      const target=matchingAliases[0].face;
+      if('side' in target&&target.side)return resolveTopologyOrigin(target.side,partShape);
+      if('label' in target&&target.label){owner=target.owner;slot=target.label;}
+     }
+    }
+    const placed=labelsIn(partShape.source,births,features,[]);
+    const matches=placed.filter(item=>{
+     if(owner&&!item.owners.includes(owner))return false;
+     return item.slot===slot||item.slot===`side:${slot}`;
+    });
+    if(matches.length===1)return patchFrame(matches[0].patch);
     return undefined;
    };
    const parseConnectorDef=(raw:Value,partShape:Shape):KcadConnectorFrame=>{
@@ -956,7 +1002,7 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
     else if(plain(orig)&&orig.kind==='vec3')origin=vector(orig.value) as Vec3;
     else if(typeof orig==='string'||(plain(orig)&&orig.kind==='topology')){
      const ref=typeof orig==='string'?orig:typeof orig.ref==='string'?orig.ref:typeof orig.id==='string'?orig.id:'';
-     const resolved=ref?resolveCanonicalTopologyOrigin(ref,partShape):undefined;
+     const resolved=ref?resolveTopologyOrigin(ref,partShape):undefined;
      if(!resolved)return unsupported('topology connector origin');
      origin=resolved.origin;defaultAxis=resolved.axis;
     }

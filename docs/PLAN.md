@@ -45,7 +45,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 | Order | Task | Note |
 |---|---|---|
-| 1 | P1 BrickWright: pin current CrispCAD | recurring sync (PR #2850 merged 2026-12-19 for `dbdcf899`) |
+| 1 | P1 BrickWright: pin current CrispCAD | PR #2900 open for `fc0a29ea` (`#2850` merged for `dbdcf899`) |
 | 2 | P37 printed joints | waiting for test prints |
 | 3 | P26b FreeCAD import | kernel-lab `.brep` healer leftovers |
 | 4 | P2 BrickWright `main` gates | other sessions own most of it |
@@ -58,8 +58,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 ### In work and waiting
 
-**P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Recurring sync (PR `#2850` merged 2026-12-19 pinning `dbdcf899`, doc v80, kernel 0.1.19). Next sync when newer CrispCAD changes (e.g. `0.1.19` identity, SDFormat, CoM gizmo, P27 self-crossing repair) need to ship in BrickWright: branch `chore/cad-sdk-<sha>`, one PR, labels `ci:build` and `ci:browser`. **Done when** BrickWright `main` pins the new commit, the CAD jobs are green
-and `docs/CAD-EDITOR-INTEGRATION.md` there has the dated note. Method and lessons:
+**P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Recurring sync (PR `#2850` merged 2026-12-19 pinning `dbdcf899`; PR `#2900` open 2026-12-19 pinning `fc0a29ea` with move-drag perf, incremental worker transfer, silent non-exact viewport clicks, SDFormat, CoM gizmo, P27 self-crossing repair, and `0.1.19` identity). **Done when** PR `#2900` merges to BrickWright `main` with green CAD jobs. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).
 
 **P37. Joints for printed parts: waiting for test prints.** Snap fit, twist lock (with detent), print-in-place hinge, dovetail, finger and half-lap are built
@@ -91,7 +90,7 @@ joint; a real weighed and timed print against the estimate. (Profile export/impo
 **P8. Remaining audit gaps (GUI vs MCP/CLI).** A review tool (joint ranges are done — HISTORY.md): scope in CONVERGENCE's audit section, then close
 what the owner picks (registry command, thin MCP tool, CLI, GUI tool).
 
-**P9. kernelCAD converter: what is not converted.** Non-canonical named-feature topology connector refs and smaller items (tree-topology `connect`, `part.connector`, canonical face topology connector origins, `mate` poses, closed kinematic mate loops, long shallow arcs, axial helix sweeps with holes, and CrispCAD `CadJoint` mapping are done — HISTORY.md). [KERNELCAD-COVERAGE.md](KERNELCAD-COVERAGE.md#not-converted-yet-planmd-p9).
+**P9. kernelCAD converter: what is not converted.** Deferred exact-feature-born topology connector origins and smaller items (tree-topology `connect`, `part.connector` with numeric `vec3`, canonical face, and named-feature `@kc[owner/face|edge/slot]` / `owner.slot` / `faceLabels` alias topology origins, `mate` poses, closed kinematic mate loops, long shallow arcs, axial helix sweeps with holes, and CrispCAD `CadJoint` mapping are done — HISTORY.md). [KERNELCAD-COVERAGE.md](KERNELCAD-COVERAGE.md#not-converted-yet-planmd-p9).
 
 **P10. Kernel lab: future upstream merges.** Hand-port each new Python-only model to `.kcad.ts`, accept it with the oracle
 (`experiments/python-twin-oracle/`), add the `.py` as a twin. **Done when** a merge leaves every catalog model built natively and

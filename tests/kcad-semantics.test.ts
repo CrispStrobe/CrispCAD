@@ -213,3 +213,31 @@ return ngon(rs[0]).loft(rs.slice(1).map(ngon), { spacing: 10, ruled: true });`);
   expect(rel(m.manifold.volume,V)).toBeLessThan(1e-6);
  });
 });
+
+describe('kcad named-feature topology connector origins (P9)',()=>{
+ it('resolves @kc[owner/face/slot], owner.slot, edge rims, and faceLabels aliases through part transforms',()=>{
+  const script=`
+const base = box(40, 20, 10, false, { faceLabels: { mountTop: 'top' } })
+  .hole('top', { name: 'pilot', diameter: 6, depth: 6, u: 8, v: 0 })
+  .translate(10, 0, 0);
+const pin = cylinder(12, 3);
+const a = assembly('named-conn');
+const pBase = a.part('base', base);
+pBase.connector('pilotWall', { origin: '@kc[pilot/face/wall]' });
+pBase.connector('pilotRim', { origin: '@kc[pilot/edge/entry-rim]' });
+pBase.connector('pilotFloor', { origin: 'pilot.floor' });
+pBase.connector('mount', { origin: 'mountTop' });
+const pPin = a.part('pin', pin, {
+  connectors: { base: { origin: 'bottom' } },
+  connect: { connector: 'base', to: pBase.connector('pilotRim') }
+});
+return a.model();
+`;
+  const result=convert(script);
+  expect(result.parts.map(p=>p.name)).toEqual(['base','pin']);
+  // Box [0..40, 0..20, 0..10] -> top center [20, 10, 10] + at [8, 0] = [28, 10, 10], translated +10 X => [38, 10, 10].
+  // Pin bottom is at [0, 0, 0], so connecting pin.base -> base.pilotRim places pin at [38, 10, 10].
+  expect(result.parts[1].program.source).toContain('move([38, 10, 10]');
+  expect(result.joints?.length).toBeGreaterThanOrEqual(1);
+ });
+});

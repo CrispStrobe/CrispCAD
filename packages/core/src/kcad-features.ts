@@ -132,7 +132,7 @@ function callMatrix(name:string,args:readonly string[]):Matrix|undefined{
 /** A label found in a solid's history, and the expressions it belongs to. */
 interface FoundLabel extends KcadLabel {origin:string}
 /** Every label in an expression's history, where the moves above it have taken it. */
-function labelsIn(expression:string,births:readonly KcadBirth[],features:readonly KcadFeature[],made:readonly (readonly KcadLabel[])[]):FoundLabel[]{
+export function labelsIn(expression:string,births:readonly KcadBirth[],features:readonly KcadFeature[],made:readonly (readonly KcadLabel[])[]):FoundLabel[]{
  const out:FoundLabel[]=[],byOrigin=new Map<string,KcadLabel[]>();
  for(const birth of births){const all=byOrigin.get(birth.origin);if(all)all.push(...birth.labels);else byOrigin.set(birth.origin,[...birth.labels]);}
  const take=(labels:readonly KcadLabel[],origin:string,m:Matrix)=>{for(const label of labels){const placed=placedLabel(label,m);if(placed)out.push({...placed,origin});}};
