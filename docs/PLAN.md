@@ -45,20 +45,21 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 | Order | Task | Note |
 |---|---|---|
-| 1 | P1 BrickWright: pin current CrispCAD | recurring sync |
+| 1 | P1 BrickWright: pin current CrispCAD | **in progress** (PR #2850, session `7b55a429`) |
 | 2 | P37 printed joints | waiting for test prints |
 | 3 | P26b FreeCAD import | kernel-lab `.brep` healer leftovers |
 | 4 | P2 BrickWright `main` gates | other sessions own most of it |
 | 5 | P20b, P28b, P29b, P38b | need a person or a printer |
-| 6 | P41 small follow-ups | take along |
-| later | P6, P8, P9, P10; P33 ideas | |
+| 6 | P41 small follow-ups | **in progress** (P27 self-crossing repair + library manifest refresh, session `7b55a429`) |
+| 7 | P43 follow-up polish | **in progress** (Playwright `chromium`+`ipad` spec, CoM/inertia gizmo, SDFormat `.sdf` export, session `7b55a429`) |
+| later | P6, P8 (**in progress**, session `7b55a429`), P9, P10; P33 ideas | |
 | owner | P11 owner decisions and device work | |
 
 **Not scheduled** (not approved): CrispMesh integration, see [CRISPMESH-INTEGRATION.md](CRISPMESH-INTEGRATION.md).
 
 ### In work and waiting
 
-**P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Branch `chore/cad-sdk-<sha>` for current CrispCAD `main` (versions 75–77, kernel 0.1.19), one PR, labels `ci:build` and `ci:browser`. **Done when** BrickWright `main` pins the new commit, the CAD jobs are green
+**P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE) — CLAIMED (2026-12-19, session `7b55a429`).** PR `#2850` (`chore/cad-sdk-fd528fde`, commit `3b454b5723`) pins CrispCAD `dbdcf899` (document version 80, kernel 0.1.19, P42, P9, P43a–P43e); waiting for final CI checks before merge. **Done when** BrickWright `main` pins the new commit, the CAD jobs are green
 and `docs/CAD-EDITOR-INTEGRATION.md` there has the dated note. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).
 
@@ -80,16 +81,21 @@ help, and what they stumbled on is fixed or listed.
 **P28b, P29b, P38b. Printing, measured (needs the owner's printer).** Coupons of the fits printed; bed-split pins printed on a real
 joint; a real weighed and timed print against the estimate. (Profile export/import, best-orientation button and diagonal bed fit by turning are done — HISTORY.md.) **Done when** each measurement is in the profile or HISTORY.md. List: [PRINTING.md](PRINTING.md).
 
-**P41. Small follow-ups (each S, take along).**
-- P27: self-crossing inside one shell is only found, not fixed. (The 185-part LDraw STL corpus repair check and merging two shells touching flush in a face are done — HISTORY.md.)
+**P41. Small follow-ups (each S, take along) — CLAIMED (2026-12-19, session `7b55a429`).**
+- Refresh `library/*-manifest.json` `packageLockSha256` after `@crispcad/exact-kernel` 0.1.19 lockfile bump + local `npm ci`.
+- P27: self-crossing inside one shell is only found, not fixed (repairing now). (The 185-part LDraw STL corpus repair check and merging two shells touching flush in a face are done — HISTORY.md.)
 - P23: kernel faults still in USD BRep 1.0.2 (elbow with a ball, refused by the P23a guard; non-square rounded corners up to
   0.24 % off; an outline missing its axis by 0.00001 mm fails to revolve): look again at the next USD BRep release.
+
+**P43 follow-up polish — CLAIMED (2026-12-19, session `7b55a429`).**
+- Playwright `chromium` + `ipad` UI spec covering P43a–P43e (Diagnose DOF, mass/inertia overrides, spring & actuator, collision proxy/pair exclusions, joint telemetry sparkline).
+- Optional 3D viewport CoM + principal-inertia-axes gizmo overlay and SDFormat (`.sdf`) mechanism exporter alongside MJCF.
 
 ### Later
 
 **P6. IGES: remaining coverage.** Real permissively licensed IGES corpus files; open sheets only if the owner wants them. (Conic arcs 104, parametric splines 112/114, repeated 408 linked instances, and the IGES activity chip are done — HISTORY.md.) [IGES-IMPORT.md](IGES-IMPORT.md).
 
-**P8. Remaining audit gaps (GUI vs MCP/CLI).** A review tool (joint ranges are done — HISTORY.md): scope in CONVERGENCE's audit section, then close
+**P8. Remaining audit gaps (GUI vs MCP/CLI) — CLAIMED (2026-12-19, session `7b55a429`).** A review tool (joint ranges are done — HISTORY.md): scope in CONVERGENCE's audit section, then close
 what the owner picks (registry command, thin MCP tool, CLI, GUI tool).
 
 **P9. kernelCAD converter: what is not converted.** Non-canonical named-feature topology connector refs and smaller items (tree-topology `connect`, `part.connector`, canonical face topology connector origins, `mate` poses, closed kinematic mate loops, long shallow arcs, axial helix sweeps with holes, and CrispCAD `CadJoint` mapping are done — HISTORY.md). [KERNELCAD-COVERAGE.md](KERNELCAD-COVERAGE.md#not-converted-yet-planmd-p9).
