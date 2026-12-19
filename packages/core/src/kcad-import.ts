@@ -246,20 +246,60 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
  const edgeStarts=new WeakMap<object,number[]>();
  const helices=new WeakMap<object,{radius:number;pitch:number;turns:number;start:number}>();
  const area2=(loop:number[][])=>loop.reduce((sum,p,i)=>{const q=loop[(i+1)%loop.length];return sum+p[0]*q[1]-q[0]*p[1];},0);
- function screwPolyhedra(contour:number[][],helix:{radius:number;pitch:number;turns:number;start:number},digits=6):string{
+ function screwPolyhedra(contour:number[][],helix:{radius:number;pitch:number;turns:number;start:number},digits=6,perTurn=24):string{
   const loop=area2(contour)<0?contour.slice().reverse():contour,n=loop.length;
   if(loop.some(p=>helix.radius+p[0]<=0))fail(t('kernelCAD helix sweep profile crosses the helix axis'));
-  const total=Math.max(2,Math.ceil(helix.turns*24)),perPiece=Math.max(1,Math.min(Math.floor((512-2*n)/(2*n)),Math.floor((512-n)/n)-1));
+  const total=Math.max(2,Math.ceil(helix.turns*perTurn)),perPiece=Math.max(1,Math.min(Math.floor((512-2*n)/(2*n)),Math.floor((512-n)/n)-1));
   const ring=(k:number)=>{const th=2*Math.PI*helix.turns*k/total,a=helix.start+th,c=Math.cos(a),si=Math.sin(a),dz=helix.pitch*th/(2*Math.PI);return loop.map(([x,y])=>[(helix.radius+x)*c,(helix.radius+x)*si,y+dz]);};
   const pieces:string[]=[];
+  // Triangulate the 2D profile once so both end caps are always planar triangles (even for concave or rounded profiles).
+  const capTris:number[][]=[];
+  {const idx=loop.map((_,i)=>i),cross=(a:number[],b:number[],c:number[])=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+   const inTri=(p:number[],a:number[],b:number[],c:number[])=>cross(a,b,p)>=-1e-12&&cross(b,c,p)>=-1e-12&&cross(c,a,p)>=-1e-12;
+   let guard=idx.length*idx.length+4;
+   while(idx.length>3&&guard-->0){
+    let cut=false;
+    for(let i=0;i<idx.length;i++){
+     const p=idx[(i+idx.length-1)%idx.length],c=idx[i],q=idx[(i+1)%idx.length];
+     if(cross(loop[p],loop[c],loop[q])<=1e-12)continue;
+     if(idx.some(k=>k!==p&&k!==c&&k!==q&&inTri(loop[k],loop[p],loop[c],loop[q])))continue;
+     capTris.push([p,c,q]);idx.splice(i,1);cut=true;break;
+    }
+    if(!cut)break;
+   }
+   if(idx.length===3)capTris.push([idx[0],idx[1],idx[2]]);
+  }
   for(let k0=0;k0<total;k0+=perPiece){const k1=Math.min(total,k0+perPiece),points:number[][]=[],faces:number[][]=[];
    for(let k=k0;k<=k1;k++)points.push(...ring(k));
    for(let r=0;r<k1-k0;r++)for(let i=0;i<n;i++){const j=(i+1)%n,a=r*n+i,b=r*n+j,c=(r+1)*n+j,d=(r+1)*n+i;faces.push([a,b,c],[a,c,d]);}
-   const last=(k1-k0)*n;faces.push(Array.from({length:n},(_,i)=>n-1-i),Array.from({length:n},(_,i)=>last+i));
+   const last=(k1-k0)*n;for(const [a,b,c] of capTris)faces.push([c,b,a],[last+a,last+b,last+c]);
    let volume=0;for(const f of faces)for(let i=1;i+1<f.length;i++){const [p,q,r]=[points[f[0]],points[f[i]],points[f[i+1]]];volume+=p[0]*(q[1]*r[2]-q[2]*r[1])-p[1]*(q[0]*r[2]-q[2]*r[0])+p[2]*(q[0]*r[1]-q[1]*r[0]);}
    if(volume<0)for(const f of faces)f.reverse();
    pieces.push(`polyhedron(${JSON.stringify(points.map(p=>p.map(v=>digits===6?Number(fmt(v)):Number(v.toFixed(digits))+0)))}, ${JSON.stringify(faces)})`);}
   return pieces.length===1?pieces[0]:`union(${pieces.join(', ')})`;
+ }
+ /** Axial helix sweep of one or more 2D contours (even-odd nesting: outer contours minus hole contours). */
+ function screwProfile(contours:readonly number[][][],helix:{radius:number;pitch:number;turns:number;start:number}):string{
+  const totalPts=contours.reduce((sum,c)=>sum+c.length,0);
+  const perTurn=Math.max(6,Math.min(24,Math.floor(190/(Math.max(1,totalPts)*Math.max(0.5,helix.turns)))));
+  if(contours.length===1)return screwPolyhedra(contours[0],helix,6,perTurn);
+  const inside=(pt:number[],poly:number[][])=>{let hit=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const [xi,yi]=poly[i],[xj,yj]=poly[j];if((yi>pt[1])!==(yj>pt[1])&&pt[0]<(xj-xi)*(pt[1]-yi)/(yj-yi)+xi)hit=!hit;}return hit;};
+  const outers:number[][][]=[],holes:number[][][]=[];
+  for(let i=0;i<contours.length;i++){
+   let depth=0;for(let j=0;j<contours.length;j++)if(i!==j&&inside(contours[i][0],contours[j]))depth++;
+   if(depth%2===0)outers.push(contours[i]);else holes.push(contours[i]);
+  }
+  if(!outers.length)return screwPolyhedra(contours[0],helix,6,perTurn);
+  // Keep combined polyhedron token count comfortably under CAD Script's token limit.
+  const outerExprs=outers.map(c=>screwPolyhedra(c,helix,6,perTurn));
+  const outerBody=outerExprs.length===1?outerExprs[0]:`union(${outerExprs.join(', ')})`;
+  if(!holes.length)return outerBody;
+  // Extend hole sweeps slightly past both ends along the helix so end-cap subtraction is never coplanar.
+  const pad=Math.min(0.005,Math.max(0.001,helix.turns*0.002));
+  const holeHelix={radius:helix.radius,pitch:helix.pitch,turns:helix.turns+2*pad,start:helix.start-2*Math.PI*pad};
+  const holeExprs=holes.map(c=>screwPolyhedra(c.map(([x,y])=>[x,y-helix.pitch*pad]),holeHelix,6,perTurn));
+  const holeBody=holeExprs.length===1?holeExprs[0]:`union(${holeExprs.join(', ')})`;
+  return `subtract(${outerBody}, ${holeBody})`;
  }
  /** Sections with different numbers of edges: every one cut where another has a corner, seen from the sections'
   * centres (OpenCASCADE's polar rule), so that edges can be paired. Undefined for an outline its centre does not see whole. */
@@ -709,8 +749,9 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
       const section=o.section===undefined?'axial':String(o.section),height=helix.pitch*helix.turns,deg=helix.start*180/Math.PI;
       if(section==='transverse')return shape(`axisRotate([0, 0, 1], ${fmt(deg)}, extrudeProfile(${fmt(height)}, ${profile(self)}, ${fmt(360*helix.turns)}, ${Math.min(4096,Math.max(1,Math.ceil(helix.turns*360)))}))`);
       if(section!=='axial')fail(t('Expected a kernelCAD sweep section of axial or transverse'));
-      if(self.expression||self.circle||self.contours.length!==1||self.contours[0].length>64)return unsupported('axial helix sweep of a profile with holes or over 64 points');
-      return shape(screwPolyhedra(self.contours[0],helix));}
+      const sweepContours=self.ring?[circleContour(0,0,self.ring.outer,10),circleContour(0,0,self.ring.inner,10)]:self.circle?[circleContour(self.circle.cx,self.circle.cy,self.circle.r,12)]:self.expression?[]:self.contours;
+      if(!sweepContours.length||sweepContours.some(c=>c.length<3||c.length>64))return unsupported('axial helix sweep of a profile with over 64 points or boolean expression');
+      return shape(screwProfile(sweepContours,helix));}
      case 'Sketch.extrude':return extruded(self,number(args[0]),args[1],'extrude');
      case 'Sketch.translate':{const x=number(args[0]),y=number(args[1]);return reflectSketch(self,p=>[p[0]+x,p[1]+y],e=>`move2d(${fmt(x)}, ${fmt(y)}, ${e})`,c=>({...c,cx:c.cx+x,cy:c.cy+y}));}
      case 'Sketch.rotate':{const a=number(args[0]),[ox,oy]=args[1]===undefined?[0,0]:vector(args[1],2),c=Math.cos(a*Math.PI/180),s=Math.sin(a*Math.PI/180),turn=(x:number,y:number)=>[ox+(x-ox)*c-(y-oy)*s,oy+(x-ox)*s+(y-oy)*c];

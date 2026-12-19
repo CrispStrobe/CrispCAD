@@ -149,4 +149,17 @@ describe('kernelCAD .kcad converter',()=>{
   expect(Math.abs(evaluate(viaThreePt.parts[0].program).volume-exactVol)/exactVol).toBeLessThan(0.001);
   expect(Math.abs(evaluate(viaSagitta.parts[0].program).volume-exactVol)/exactVol).toBeLessThan(0.001);
  });
+ it('sweeps axial helix profiles with holes, circles, and hollow rings (PLAN.md P9)',()=>{
+  const vol=(src:string)=>evaluate(importKernelCAD(mit+src).parts[0].program).volume;
+  // Multi-contour hollow square (4x4 outer minus 2x2 hole) swept 2 turns at radius 10, pitch 8 -> Pappus: 12 * 2π*10 * 2.
+  const hollowSquare="path().moveTo(-2,-2).lineTo(2,-2).lineTo(2,2).lineTo(-2,2).moveTo(-1,-1).lineTo(1,-1).lineTo(1,1).lineTo(-1,1).close()";
+  expect(vol(`return ${hollowSquare}.sweep(helix({ radius: 10, pitch: 8, turns: 2 }), { spine: 'helix', section: 'axial' });`)/(12*2*Math.PI*10*2)).toBeCloseTo(1,1);
+  // Hollow circular ring (rOut=2, rIn=1) swept 1 turn at radius 10, pitch 8 -> Pappus: π*(4-1) * 2π*10.
+  expect(vol("return path().circle(0, 0, 2).subtract(path().circle(0, 0, 1)).sweep(helix({ radius: 10, pitch: 8, turns: 1 }), { spine: 'helix', section: 'axial' });")/(3*Math.PI*2*Math.PI*10)).toBeGreaterThan(0.85);
+  expect(vol("return path().circle(0, 0, 2).subtract(path().circle(0, 0, 1)).sweep(helix({ radius: 10, pitch: 8, turns: 1 }), { spine: 'helix', section: 'axial' });")/(3*Math.PI*2*Math.PI*10)).toBeLessThan(1.02);
+  // Solid circular wire spring (r=1.5) swept 1 turn at radius 10, pitch 8 -> Pappus: π*2.25 * 2π*10 (faceted 12-gon).
+  const springRatio=vol("return path().circle(0, 0, 1.5).sweep(helix({ radius: 10, pitch: 8, turns: 1 }), { spine: 'helix', section: 'axial' });")/(2.25*Math.PI*2*Math.PI*10);
+  expect(springRatio).toBeGreaterThan(0.9);
+  expect(springRatio).toBeLessThan(1.02);
+ });
 });
