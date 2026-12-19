@@ -20,7 +20,7 @@ import { bodySteps, documentAtStep, rootOfStep, describeHole,drawingAssemblyAvai
 import type { BodyStep } from '@brickwright/cad-core';
 import type { CollisionProxyMode, MeshRepairHost, PrintHost, CadDocument, CadSession, DrawingInputs, PartMassOverride, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
 import {configuredDocument,createPlanetaryDocument,explodeOffsets,explodedExactDrawing} from '@brickwright/cad-core';
-import { assemblyCutJogs,meshFileFragment,lylImport,formatLylReport,kicadImport,formatKicadReport,LYL_LIMITS_DESKTOP,LYL_LIMITS_TABLET,formatExportMeshIssues } from '@brickwright/cad-geometry';
+import { assemblyCutJogs,meshFileFragment,lylImport,formatLylReport,kicadImport,formatKicadReport,LYL_LIMITS_DESKTOP,LYL_LIMITS_TABLET,formatExportMeshIssues,inspectBodies,massProperties } from '@brickwright/cad-geometry';
 import {inspectMaterials,printableBodies} from '@brickwright/cad-core';
 import {insertLdraw,LDRAW_MODEL_LABEL,LDRAW_PART_LABEL} from '@brickwright/cad-core';
 import type {LdrawHost} from '@brickwright/cad-core';
@@ -1618,6 +1618,18 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       const resetMassBtn=button('Reset to geometry',()=>session.setMassOverride(id,undefined),massActions);
       resetMassBtn.style.minHeight='44px';resetMassBtn.disabled=!ov;
       massSection.append(massActions);
+      const gizmoWrap=el('label','field'),gizmoCheck=el('input');gizmoCheck.type='checkbox';gizmoCheck.setAttribute('aria-label',t('Show CoM & inertia axes'));
+      gizmoCheck.onchange=()=>{
+        if(!gizmoCheck.checked||!bodyMesh){viewport.setInertiaOverlay(null);return;}
+        const [insp]=inspectBodies([bodyMesh]);
+        if(!insp){viewport.setInertiaOverlay(null);return;}
+        const mp=massProperties(insp,p.densityKgM3);
+        const radiusMm=Math.max(5,Math.hypot(insp.sizeMm[0],insp.sizeMm[1],insp.sizeMm[2])/2);
+        const centerMm=(ov?.centerOfMassMm?new Vector3(...ov.centerOfMassMm).toArray():mp.centroidMm) as Vec3;
+        viewport.setInertiaOverlay([{centerMm,axes:mp.principalAxes as Vec3[],radiusMm}]);
+      };
+      gizmoWrap.append(gizmoCheck,document.createTextNode(t('Show CoM & inertia axes')));
+      massSection.append(gizmoWrap);
       if(p.intent!=='rigid')physics.append(Object.assign(el('p','hint',t`Mechanical role: ${t(p.intent)}`),{title:t`Mechanical role: ${t(p.intent)}. Rigid collision preview does not qualify elastic behavior, mating fit or a complete mechanism.`}));
       if(session.state.document.joints?.some(j=>j.bodyA===id||j.bodyB===id))button('Detach joints',()=>session.detachJoints([id]),inspector);
     }

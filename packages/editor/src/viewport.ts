@@ -795,6 +795,35 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     },
     /** Shows bodies moved (exploded view, joint pose) without changing the model; null restores. */
     setPresentation(value:ReadonlyMap<string,readonly number[]>|null){if((!value||!value.size)&&!presentation)return;cancelTransform();presentation=value&&value.size?value:null;applyPresentation();placeGizmo();scheduleDraw();},
+    /** Optional CoM sphere + RGB principal inertia axes overlay (transient view helper; never persisted). */
+    setInertiaOverlay(items:readonly {centerMm:Vec3;axes:readonly Vec3[];radiusMm:number}[]|null){
+      let group=scene.getObjectByName('__inertiaOverlay') as THREE.Group|undefined;
+      if(group){
+        group.traverse(obj=>{const m=obj as THREE.Mesh|THREE.Line;if(m.geometry)m.geometry.dispose();if(m.material)(Array.isArray(m.material)?m.material:[m.material]).forEach(mat=>mat.dispose());});
+        scene.remove(group);
+      }
+      if(items&&items.length){
+        group=new THREE.Group();group.name='__inertiaOverlay';group.renderOrder=10;
+        const axisColors=[0xef4444,0x22c55e,0x3b82f6];
+        for(const item of items){
+          const r=Math.max(1.2,Math.min(6,item.radiusMm*.08));
+          const sphere=new THREE.Mesh(new THREE.SphereGeometry(r,14,10),new THREE.MeshBasicMaterial({color:0xf59e0b,depthTest:false}));
+          sphere.position.set(item.centerMm[0],item.centerMm[1],item.centerMm[2]);sphere.renderOrder=11;
+          group.add(sphere);
+          const len=Math.max(8,item.radiusMm*.65);
+          item.axes.slice(0,3).forEach((axis,i)=>{
+            const g=new THREE.BufferGeometry().setFromPoints([
+              new THREE.Vector3(item.centerMm[0],item.centerMm[1],item.centerMm[2]),
+              new THREE.Vector3(item.centerMm[0]+axis[0]*len,item.centerMm[1]+axis[1]*len,item.centerMm[2]+axis[2]*len),
+            ]);
+            const line=new THREE.Line(g,new THREE.LineBasicMaterial({color:axisColors[i],depthTest:false}));
+            line.renderOrder=11;group!.add(line);
+          });
+        }
+        scene.add(group);
+      }
+      scheduleDraw();
+    },
     /** Look straight at a point along `normal` (towards -normal), with `radius` mm around it in view: a face to sketch on. */
     lookAt(point:Vec3,normal:Vec3,radius:number){
       cancelTransform();const center=new THREE.Vector3(...point),dir=new THREE.Vector3(...normal).normalize();

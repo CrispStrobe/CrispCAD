@@ -124,5 +124,6 @@ export const messages: Record<string,string> = {
   "Remove collision exclusion": "Kollisionsausschluss entfernen",
   "Export joint CSV": "Gelenkdaten als CSV exportieren",
   "Joint telemetry": "Gelenk-Telemetrie",
-  "There are no solid bodies to export": "Es gibt keine Volumenkörper zum Exportieren"
+  "There are no solid bodies to export": "Es gibt keine Volumenkörper zum Exportieren",
+  "Show CoM & inertia axes": "Schwerpunkt & Trägheitsachsen anzeigen"
 };
