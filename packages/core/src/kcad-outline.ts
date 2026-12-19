@@ -5,12 +5,24 @@
 // radius bulges to the left of the way from start to end, a positive DXF bulge turns counterclockwise.
 export type Point=number[];
 const PER_HALF_TURN=24;
+/** Maximum chord-to-arc sagitta error (mm) for sampled arcs, preventing long shallow arcs from collapsing to 2 flat chords. */
+const MAX_ARC_SAGITTA_MM=0.01;
+const MAX_ARC_SEGMENTS=64;
 const sub=(a:Point,b:Point)=>[a[0]-b[0],a[1]-b[1]],length=(v:Point)=>Math.hypot(v[0],v[1]),unit=(v:Point)=>{const l=length(v);return [v[0]/l,v[1]/l];};
 export interface Segment {points:Point[];/** Direction at the end of the segment. */tangent:Point}
 
+/** Segment count for a circular or elliptical arc of radius `radius` and signed sweep `sweep` (radians),
+ * bounded by both angular density (`perHalfTurn`) and chord sagitta tolerance (`maxErrorMm`). */
+export function arcSegmentCount(radius:number,sweep:number,perHalfTurn=PER_HALF_TURN,maxErrorMm=MAX_ARC_SAGITTA_MM,maxSegments=MAX_ARC_SEGMENTS):number{
+ const absSweep=Math.abs(sweep);
+ const byAngle=Math.ceil(perHalfTurn*absSweep/Math.PI);
+ const bySagitta=radius>maxErrorMm&&absSweep>1e-9?Math.ceil(absSweep/(2*Math.acos(Math.max(-1,1-maxErrorMm/radius)))):2;
+ return Math.max(2,Math.min(maxSegments,Math.max(byAngle,bySagitta)));
+}
+
 /** The arc from `from` to `to` around `centre`; `sweep` is signed, in radians. */
 function around(from:Point,to:Point,centre:Point,sweep:number):Segment{
- const r=length(sub(from,centre)),start=Math.atan2(from[1]-centre[1],from[0]-centre[0]),n=Math.max(2,Math.ceil(PER_HALF_TURN*Math.abs(sweep)/Math.PI)),end=sub(to,centre),s=Math.sign(sweep);
+ const r=length(sub(from,centre)),start=Math.atan2(from[1]-centre[1],from[0]-centre[0]),n=arcSegmentCount(r,sweep),end=sub(to,centre),s=Math.sign(sweep);
  return {points:Array.from({length:n},(_,i)=>i===n-1?to:[centre[0]+r*Math.cos(start+sweep*(i+1)/n),centre[1]+r*Math.sin(start+sweep*(i+1)/n)]),tangent:unit([-end[1]*s,end[0]*s])};
 }
 /** Arc by the signed height of its middle over the chord. */
@@ -52,7 +64,7 @@ export function ellipseArc(from:Point,to:Point,rx:number,ry:number,degrees:numbe
  const q=Math.sqrt(Math.max(0,(rx*rx*ry*ry-rx*rx*y*y-ry*ry*x*x)/(rx*rx*y*y+ry*ry*x*x)))*(large===!clockwise?-1:1),ux=q*rx*y/ry,uy=-q*ry*x/rx;
  const centre=[c*ux-s*uy+(from[0]+to[0])/2,s*ux+c*uy+(from[1]+to[1])/2],t0=Math.atan2((y-uy)/ry,(x-ux)/rx),t1=Math.atan2((-y-uy)/ry,(-x-ux)/rx);
  let sweep=t1-t0;if(clockwise&&sweep>0)sweep-=2*Math.PI;if(!clockwise&&sweep<0)sweep+=2*Math.PI;
- const at=(t:number)=>[centre[0]+rx*Math.cos(t)*c-ry*Math.sin(t)*s,centre[1]+rx*Math.cos(t)*s+ry*Math.sin(t)*c],n=Math.max(2,Math.ceil(PER_HALF_TURN*Math.abs(sweep)/Math.PI)),d=Math.sign(sweep);
+ const at=(t:number)=>[centre[0]+rx*Math.cos(t)*c-ry*Math.sin(t)*s,centre[1]+rx*Math.cos(t)*s+ry*Math.sin(t)*c],n=arcSegmentCount(Math.max(rx,ry),sweep),d=Math.sign(sweep);
  const tx=-rx*Math.sin(t1)*d,ty=ry*Math.cos(t1)*d;
  return {points:Array.from({length:n},(_,i)=>i===n-1?to:at(t0+sweep*(i+1)/n)),tangent:unit([tx*c-ty*s,tx*s+ty*c])};
 }

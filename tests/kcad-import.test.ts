@@ -139,4 +139,14 @@ describe('kernelCAD .kcad converter',()=>{
   expect(many.parts[0].program.source).toContain('polygonGenerated2d(pointConcat(');
   expect(evaluate(many.parts[0].program).volume).toBeCloseTo(Math.PI*100,0);
  },120000);
+ it('samples long shallow arcs within 0.01 mm chord sagitta error (PLAN.md P9)',()=>{
+  // A 100 mm chord with a 1.5 mm sagitta (radius ~834 mm, sweep ~0.12 rad): previously sampled as 2 flat chords
+  // losing ~0.37 mm at the quarter points; sagitta-bounded sampling keeps the volume within 0.1%.
+  const r=(50*50+1.5*1.5)/(2*1.5),theta=2*Math.asin(50/r),exactSegmentArea=0.5*r*r*(theta-Math.sin(theta));
+  const exactVol=(100*10+exactSegmentArea)*10;
+  const viaThreePt=importKernelCAD(mit+'return path().moveTo(-50, 0).lineTo(50, 0).lineTo(50, 10).threePointsArc(-50, 10, 0, 11.5).close().extrude(10);');
+  const viaSagitta=importKernelCAD(mit+'return path().moveTo(-50, 0).lineTo(50, 0).lineTo(50, 10).sagittaArc(-50, 10, -1.5).close().extrude(10);');
+  expect(Math.abs(evaluate(viaThreePt.parts[0].program).volume-exactVol)/exactVol).toBeLessThan(0.001);
+  expect(Math.abs(evaluate(viaSagitta.parts[0].program).volume-exactVol)/exactVol).toBeLessThan(0.001);
+ });
 });

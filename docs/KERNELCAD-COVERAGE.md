@@ -71,7 +71,5 @@ compared part by part in volume and bounding box: the 283 without exact features
 ## Not converted yet (PLAN.md P9)
 
 - **Assemblies** (closed loops / arbitrary topology origins): tree-topology `connect`, `part.connector` (numeric `vec3` and canonical face origins `top`/`bottom`/`front`/`back`/`left`/`right`/`center` / `@kc[…/face/top]`), and `mate` (zero and nonzero poses + CrispCAD `CadJoint` mapping) are done (HISTORY.md). Remaining: closed kinematic mate loops and arbitrary named-feature `@kc[…]` topology connector origins.
-- **Smaller:** long shallow arcs (finer sampling; two scripts are refused because their rounded corner turns into narrow flat
-  faces), smooth lofts with point ends or sections out of order, axial helix sweeps of profiles with holes, modelled threads. Only
-  when a user's model needs them.
+- **Smaller:** smooth lofts with point ends or sections out of order, axial helix sweeps of profiles with holes, modelled threads. (Sagitta-bounded sampling for long shallow arcs — 0.01 mm chord sagitta cap across `threePointsArc`, `sagittaArc`, `bulgeArc`, `radiusArc`, `tangentArc`, and `ellipseArc` — is done, HISTORY.md.) Only when a user's model needs them.
 - **Not planned:** `lib.from…` and `lib.fetchPart` (81): scripts may not read files or the network. Signed distance fields.
