@@ -62,4 +62,6 @@ export const messages: Record<string,string> = {
   'Paste objects': 'Objekte einfügen',
   'Restore coded project': 'Codeprojekt wiederherstellen',
   'Restored iteration {0}': 'Version {0} wiederhergestellt',
+  'Set mass override': 'Massenüberschreibung festlegen',
+  'Clear mass override': 'Massenüberschreibung zurücksetzen',
 };

@@ -18,7 +18,7 @@ import {fineNumberKeys} from './precision.js';
 import { runStepFeatureImport,EXACT_FEATURE_SETTING_KEYS,describeFaceName,editExactFeatureWithKernel,faceSketchBody,runParameterSweep,sweepVariantAsync,applySweepValuesAsync,diffRevisions,isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDocument as validateExportDocument,FeatureEvaluationError,STALE_EXACT_CODE,staleExactFeatures,isEdgeReferences,isOldEdgeReference,recomputeExactFeatures,undoBrokenMove,runEdgeGroupCommand,describeEdgeGroup,EDGE_GROUP_CHANGED_CODE,runStepImport,runIgesImport,runFreecadImport,MAX_STEP_IMPORT_BYTES,MAX_FREECAD_IMPORT_BYTES } from '@brickwright/cad-core';
 import { bodySteps, documentAtStep, rootOfStep, describeHole,drawingAssemblyAvailable,isAssemblyDrawingSource,constructionInputs, createCadSession, createDocument, identityTransform, newId, parseDocument, defaultPartPhysics,defaultGenerator,generatorFields,validateDocument,serializeDocument,designGraph,evaluateParameters,compileCode,attributedExport,exportPolicy,isCube,screwTipStyles,screwTipParameters,redesignScrew } from '@brickwright/cad-core';
 import type { BodyStep } from '@brickwright/cad-core';
-import type { MeshRepairHost, PrintHost, CadDocument, CadSession, DrawingInputs, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
+import type { MeshRepairHost, PrintHost, CadDocument, CadSession, DrawingInputs, PartMassOverride, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
 import {configuredDocument,createPlanetaryDocument,explodeOffsets,explodedExactDrawing} from '@brickwright/cad-core';
 import { assemblyCutJogs,meshFileFragment,lylImport,formatLylReport,kicadImport,formatKicadReport,LYL_LIMITS_DESKTOP,LYL_LIMITS_TABLET,formatExportMeshIssues } from '@brickwright/cad-geometry';
 import {inspectMaterials,printableBodies} from '@brickwright/cad-core';
@@ -1594,6 +1594,29 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       const materialLabel=el('label','field',t('Material preset')),material=el('select');material.setAttribute('aria-label',t('Material preset'));for(const preset of [{id:'custom',name:'Custom'},...physicsMaterials]){const option=el('option','',t(preset.name));option.value=preset.id;material.append(option);}material.value=p.material??'custom';material.onchange=()=>{if(material.value!=='custom')run(()=>session.applyPhysicsMaterial(material.value,[id]));};materialLabel.append(material);physics.append(materialLabel);
       for(const [key,label,step] of [['densityKgM3','Density (kg/m³)','10'],['friction','Friction','0.05'],['restitution','Restitution','0.05']] as const)field(physics,label,p[key],value=>session.update(id,{physics:{...p,material:'custom',[key]:Number(value)}}),'number',step);
       const label=el('label','field',t('Body motion'));const select=el('select');select.setAttribute('aria-label',t('Body motion'));for(const motion of ['dynamic','static'] as const){const option=el('option','',t(motion==='dynamic'?'Dynamic':'Fixed in world'));option.value=motion;select.append(option);}select.value=p.motion;select.addEventListener('change',()=>run(()=>session.update(id,{physics:{...p,motion:select.value as 'dynamic'|'static'}})));label.append(select);physics.append(label);
+      const massSection=el('details','mass-override-settings');massSection.open=!!p.massOverride;massSection.append(el('summary','',t('Mass & inertia override')));physics.append(massSection);
+      const bodyMesh=built?.bodies.find(b=>b.id===id);
+      const computedMassKg=bodyMesh?bodyMesh.volume*p.densityKgM3*1e-9:undefined;
+      if(computedMassKg!==undefined&&computedMassKg>0)massSection.append(el('small','hint',t`Geometry mass: ${computedMassKg.toFixed(4)} kg`));
+      const ov=p.massOverride;
+      const optInput=(text:string,value:number|undefined,step:string,placeholder:string)=>{const wrap=el('label','field',t(text)),input=el('input');input.type='number';input.step=step;input.placeholder=placeholder;input.setAttribute('aria-label',t(text));if(value!==undefined)input.value=String(value);wrap.append(input);massSection.append(wrap);return input;};
+      const massInput=optInput('Mass override (kg)',ov?.massKg,'0.001',computedMassKg!==undefined?computedMassKg.toFixed(4):'');
+      const comInputs=(['X','Y','Z'] as const).map((axis,i)=>optInput(`Center of mass ${axis} (mm)`,ov?.centerOfMassMm?.[i],'0.1',''));
+      const inertiaInputs=(['Ixx','Iyy','Izz'] as const).map((axis,i)=>optInput(`Inertia ${axis} (kg·mm²)`,ov?.inertiaKgMm2?.[i],'0.1',''));
+      const massActions=el('div','mass-override-actions');Object.assign(massActions.style,{display:'flex',gap:'6px',flexWrap:'wrap',marginTop:'6px'});
+      const applyMassBtn=button('Apply mass override',()=>{
+        const next:PartMassOverride={};
+        const rawMass=massInput.value.trim();if(rawMass!=='')next.massKg=Number(rawMass);
+        const rawCom=comInputs.map(i=>i.value.trim());
+        if(rawCom.some(v=>v!=='')){if(rawCom.some(v=>v===''))throw new Error(t('Enter all three center of mass coordinates'));next.centerOfMassMm=rawCom.map(Number) as Vec3;}
+        const rawI=inertiaInputs.map(i=>i.value.trim());
+        if(rawI.some(v=>v!=='')){if(rawI.some(v=>v===''))throw new Error(t('Enter all three diagonal inertia values'));next.inertiaKgMm2=rawI.map(Number) as Vec3;}
+        session.setMassOverride(id,Object.keys(next).length?next:undefined);
+      },massActions);
+      applyMassBtn.style.minHeight='44px';
+      const resetMassBtn=button('Reset to geometry',()=>session.setMassOverride(id,undefined),massActions);
+      resetMassBtn.style.minHeight='44px';resetMassBtn.disabled=!ov;
+      massSection.append(massActions);
       if(p.intent!=='rigid')physics.append(Object.assign(el('p','hint',t`Mechanical role: ${t(p.intent)}`),{title:t`Mechanical role: ${t(p.intent)}. Rigid collision preview does not qualify elastic behavior, mating fit or a complete mechanism.`}));
       if(session.state.document.joints?.some(j=>j.bodyA===id||j.bodyB===id))button('Detach joints',()=>session.detachJoints([id]),inspector);
     }

@@ -267,20 +267,35 @@ export function exportURDF(document: CadDocument, bodies: readonly BodyMesh[], o
 
     const node = document.nodes[body.id];
     const density = node?.physics?.densityKgM3 ?? defaultDensity;
+    const override = node?.physics?.massOverride;
     const insp = inspectionById.get(body.id);
     const props = insp ? massProperties(insp, density) : null;
-    const massKg = props ? Math.max(MIN_MASS_KG, Math.abs(props.massG) * G_TO_KG) : MIN_MASS_KG;
+    const baseMassKg = props ? Math.max(MIN_MASS_KG, Math.abs(props.massG) * G_TO_KG) : MIN_MASS_KG;
+    const massKg = override?.massKg !== undefined ? Math.max(MIN_MASS_KG, override.massKg) : baseMassKg;
     totalMassKg += massKg;
 
-    const comLocalM: [number, number, number] = props
+    const comWorldMm: readonly number[] | null = override?.centerOfMassMm && node
+      ? localToWorldPoint(override.centerOfMassMm, node.transform)
+      : (props ? props.centroidMm : null);
+    const comLocalM: [number, number, number] = comWorldMm
       ? [
-          props.centroidMm[0] * MM_TO_M - originM[0],
-          props.centroidMm[1] * MM_TO_M - originM[1],
-          props.centroidMm[2] * MM_TO_M - originM[2],
+          comWorldMm[0] * MM_TO_M - originM[0],
+          comWorldMm[1] * MM_TO_M - originM[1],
+          comWorldMm[2] * MM_TO_M - originM[2],
         ]
       : [0, 0, 0];
 
-    const I = props?.inertiaKgMm2;
+    let I: number[][] | undefined = props?.inertiaKgMm2;
+    if (override?.inertiaKgMm2 && node) {
+      const [ix, iy, iz] = override.inertiaKgMm2;
+      const e0 = rotatePoint([1, 0, 0], node.transform.rotation);
+      const e1 = rotatePoint([0, 1, 0], node.transform.rotation);
+      const e2 = rotatePoint([0, 0, 1], node.transform.rotation);
+      I = [0, 1, 2].map(r => [0, 1, 2].map(c => e0[r] * ix * e0[c] + e1[r] * iy * e1[c] + e2[r] * iz * e2[c]));
+    } else if (override?.massKg !== undefined && I && baseMassKg > 0) {
+      const scale = massKg / baseMassKg;
+      I = I.map(row => row.map(v => v * scale));
+    }
     const ixx = Math.max(MIN_INERTIA_KG_M2, (I?.[0]?.[0] ?? 0) * KG_MM2_TO_KG_M2);
     const iyy = Math.max(MIN_INERTIA_KG_M2, (I?.[1]?.[1] ?? 0) * KG_MM2_TO_KG_M2);
     const izz = Math.max(MIN_INERTIA_KG_M2, (I?.[2]?.[2] ?? 0) * KG_MM2_TO_KG_M2);

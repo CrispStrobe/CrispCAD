@@ -26,8 +26,8 @@ import type {AssemblyDesign,AssemblyGroup,ExplodedView} from './assembly.js';
 import {applyDocumentCommand,checkKernelIdentity,copySessionCommand,createDocumentCommand,parseSessionCommand,sameSessionValue,sessionCommandRecord} from './session-commands.js';
 import type {KernelIdentity} from './session-commands.js';
 import type {SessionCommand,SessionCommandRecord} from './session-commands.js';
-import type {CadJoint, PartPhysics } from './physics.js';
-import { defaultPartPhysics, allocateMotorPort, pruneGearMeshes } from './physics.js';
+import type {CadJoint, PartMassOverride, PartPhysics } from './physics.js';
+import { MASS_OVERRIDE_DOCUMENT_VERSION, defaultPartPhysics, allocateMotorPort, pruneGearMeshes } from './physics.js';
 import {CODE_BINDING_DOCUMENT_VERSION,codeParameter, applyParametricBindings, assertDrivenEdit } from './parameters.js';
 import type {CodeProgram} from './code.js';
 import {compileCode} from './code.js';
@@ -62,7 +62,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77){
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -1301,6 +1301,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       if(d.nodes[id].kind==='exact-feature'&&['display','source','others','featureVersion',...EXACT_FEATURE_SETTING_KEYS].some(key=>key in patch))throw new Error(t('Edit an exact feature with Edit exact feature, or recompute it with the exact kernel'));
       // Kind and identity cannot be changed by inspector edits.
       if ((patch.id && patch.id !== id) || (patch.kind && patch.kind !== d.nodes[id].kind)) throw new Error(t('Cannot change object identity or kind'));
+      if(patch.physics?.massOverride!==undefined)upgradeModelFeatures(d,MASS_OVERRIDE_DOCUMENT_VERSION);
       const next = constrainCubeEdit(d.nodes[id],{ ...d.nodes[id], ...structuredClone(patch) } as SolidNode);
       assertDrivenEdit(d,next); d.nodes[id] = next;
     }); },
@@ -1316,7 +1317,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         const materialIds=solids.length?solids:chosen,first=materialIds[0];
         const material = d.nodes[first].physics ?? defaultPartPhysics();
         if(materialIds.some(x=>{const p=d.nodes[x].physics??defaultPartPhysics();return p.densityKgM3!==material.densityKgM3||p.friction!==material.friction||p.restitution!==material.restitution||p.motion!==material.motion;}))throw new Error(t('Combined solids must share density, contact material and motion type. Keep different materials as separate bodies.'));
-        d.nodes[id] = { id, kind: 'boolean', operation, inputs: chosen,...(useHoleRoles?{useHoleRoles:true,...(!solids.length?{role:'hole' as const}:{})}:{}), name: operation[0].toUpperCase() + operation.slice(1), color: d.nodes[first].color, transform: identityTransform(), physics:{...material,intent:'rigid',parameters:undefined,sourcePreset:undefined,collisionHint:undefined} };
+        d.nodes[id] = { id, kind: 'boolean', operation, inputs: chosen,...(useHoleRoles?{useHoleRoles:true,...(!solids.length?{role:'hole' as const}:{})}:{}), name: operation[0].toUpperCase() + operation.slice(1), color: d.nodes[first].color, transform: identityTransform(), physics:{...material,intent:'rigid',parameters:undefined,sourcePreset:undefined,collisionHint:undefined,massOverride:undefined} };
         if(useHoleRoles)d.version=Math.max(d.version,7) as CadDocument['version'];
         const at = Math.min(...chosen.map(x => d.roots.indexOf(x)));
         d.roots = d.roots.filter(x => !chosen.includes(x)); d.roots.splice(at, 0, id); return [id];
@@ -1362,6 +1363,22 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     setInitialVelocity(bodyId:string,linear:Vec3,angular:Vec3){commit('Set initial velocity',d=>{upgradeSimulation(d);if(!d.roots.includes(bodyId))throw new Error(t('Select a top-level body'));d.nodes[bodyId].physics={...(d.nodes[bodyId].physics??defaultPartPhysics()),initialVelocityMmS:[...linear],initialAngularVelocityDps:[...angular]};});},
     setSimulation(settings:SimulationSettings){commit('Configure simulation',d=>{upgradeSimulation(d);d.simulation=structuredClone(settings);});},
     applyPhysicsMaterial(materialId:string,ids:readonly string[]=selection){commit('Change physics material',d=>{if(!ids.length)throw new Error(t('Select a top-level body'));for(const id of ids){if(!d.roots.includes(id)||d.nodes[id].reference||d.nodes[id].role==='hole')throw new Error(t('Select a top-level body'));d.nodes[id].physics=materialPhysics(d.nodes[id].physics??defaultPartPhysics(),materialId);}});},
+    /** Set or clear explicit mass, centre-of-mass or inertia overrides (document version 78). */
+    setMassOverride(bodyId:string,override:PartMassOverride|undefined){commit(override?'Set mass override':'Clear mass override',d=>{
+      if(!d.roots.includes(bodyId)||d.nodes[bodyId].reference||d.nodes[bodyId].role==='hole')throw new Error(t('Select a top-level body'));
+      const current=d.nodes[bodyId].physics??defaultPartPhysics();
+      if(override===undefined){
+        const next={...current};delete next.massOverride;
+        d.nodes[bodyId].physics=next;
+        return;
+      }
+      upgradeModelFeatures(d,MASS_OVERRIDE_DOCUMENT_VERSION);
+      const clean:PartMassOverride={};
+      if(override.massKg!==undefined)clean.massKg=override.massKg;
+      if(override.centerOfMassMm!==undefined)clean.centerOfMassMm=[...override.centerOfMassMm];
+      if(override.inertiaKgMm2!==undefined)clean.inertiaKgMm2=[...override.inertiaKgMm2];
+      d.nodes[bodyId].physics={...current,massOverride:clean};
+    });},
     addJoint(kind:CadJoint['kind'],bodyA:string,bodyB:string,anchor:Vec3,axis:Vec3,options:{limits?:[number,number];coneAngle?:number}={}){let id='';commit('Add connector',d=>{upgradeSimulation(d);const joint=jointAtWorldFrame(d,kind,bodyA,bodyB,anchor,axis,options);if(['hinge','slider'].includes(kind))joint.control={port:allocateMotorPort(d.joints??[])};id=joint.id;(d.joints??=[]).push(joint);});return id;},
     moveJoint(id:string,anchor:Vec3,axis:Vec3){commit('Move connector',d=>{const joint=d.joints?.find(j=>j.id===id);if(!joint)throw new Error(t('Unknown connector'));const next=jointAtWorldFrame(d,joint.kind,joint.bodyA,joint.bodyB,anchor,axis);for(const key of ['anchorA','anchorB','axisA','axisB'] as const)joint[key]=next[key];});},
     updateJoint(id:string,patch:Partial<Pick<CadJoint,'limits'|'coneAngle'|'collideConnected'>>){commit('Edit connector',d=>{const joint=d.joints?.find(j=>j.id===id);if(!joint)throw new Error(t('Unknown connector'));Object.assign(joint,structuredClone(patch));});},

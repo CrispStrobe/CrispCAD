@@ -3,6 +3,16 @@ import {isSheetNode,isSurfaceOperation} from './surfaces.js';
 import {t} from './i18n.js';
 import {constructionInputs} from './document.js';
 import type { CadDocument, Vec3 } from './document.js';
+/** Document version that introduces per-body mass, centre-of-mass and inertia overrides. */
+export const MASS_OVERRIDE_DOCUMENT_VERSION = 78 as const;
+export interface PartMassOverride {
+  /** Explicit body mass in kilograms (> 0). Overrides volume × density. */
+  massKg?: number;
+  /** Explicit centre of mass in the body's untransformed local millimetres. */
+  centerOfMassMm?: Vec3;
+  /** Explicit local-frame diagonal inertia [Ixx, Iyy, Izz] in kg·mm² (> 0). */
+  inertiaKgMm2?: Vec3;
+}
 export interface PartPhysics {
   version: 1;
   motion: 'dynamic' | 'static';
@@ -18,6 +28,8 @@ export interface PartPhysics {
   initialAngularVelocityDps?:Vec3;
   /** Candidate convex pieces only. Runtime qualification against the current mesh is mandatory. */
   collisionAssembly?: {positions:number[];indices:number[]}[];
+  /** Explicit mass / CoM / inertia overrides (document version 78). */
+  massOverride?: PartMassOverride;
   /** annular-grid stores outer/inner rows per section; closed=false is an
    * open sweep with capped ends, not an open solid mesh. Hints still require
    * actual-geometry qualification and never confer simulation authority. */
@@ -63,6 +75,21 @@ export function checkPhysics(doc: CadDocument) {
   if(p.collisionHint!==undefined){
    const h=p.collisionHint,annular=h?.kind==='annular-grid';
    if(node.kind!=='mesh'||!h||!['tube-grid','radial-profile','annular-grid'].includes(h.kind)||!Number.isInteger(h.segments)||!number(h.segments,annular?1:3,annular?64:h.kind==='tube-grid'?4096:1024)||!Number.isInteger(h.sides)||!number(h.sides,3,h.kind==='tube-grid'?64:256)||!['rows','columns'].includes(h.layout)||typeof h.closed!=='boolean'||h.seam!==undefined&&typeof h.seam!=='boolean'||h.stride!==undefined&&(!Number.isInteger(h.stride)||!number(h.stride,1,8))||annular&&(h.layout!=='rows'||h.closed||h.seam===false||h.stride!==undefined)||node.positions.length<(annular?2:1)*((h.segments+1)*(h.sides+(h.seam===false?0:1)))*3)fail(t('bad collision hint'));
+  }
+  if(p.massOverride!==undefined){
+   if(doc.version<MASS_OVERRIDE_DOCUMENT_VERSION)fail(t('Mass override requires project version 78'));
+   const m=p.massOverride;
+   const keys=m&&typeof m==='object'&&!Array.isArray(m)?Object.keys(m):[];
+   if(!m||typeof m!=='object'||Array.isArray(m)||!keys.length||keys.some(k=>k!=='massKg'&&k!=='centerOfMassMm'&&k!=='inertiaKgMm2'))fail(t('Invalid mass override'));
+   if(m.massKg===undefined&&m.centerOfMassMm===undefined&&m.inertiaKgMm2===undefined)fail(t('Invalid mass override'));
+   if(m.massKg!==undefined&&!number(m.massKg,1e-6,1e6))fail(t('Invalid mass override'));
+   if(m.centerOfMassMm!==undefined&&!vector(m.centerOfMassMm))fail(t('Invalid mass override'));
+   if(m.inertiaKgMm2!==undefined){
+    const I=m.inertiaKgMm2;
+    if(!Array.isArray(I)||I.length!==3||!I.every(v=>number(v,1e-6,1e12)))fail(t('Invalid inertia override'));
+    const tol=1e-6*Math.max(I[0],I[1],I[2]);
+    if(I[0]+I[1]+tol<I[2]||I[1]+I[2]+tol<I[0]||I[2]+I[0]+tol<I[1])fail(t('Inertia override violates rigid-body triangle inequality'));
+   }
   }
  }
  if(doc.joints===undefined)return;

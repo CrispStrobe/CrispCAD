@@ -64,5 +64,22 @@ export const messages: Record<string,string> = {
   "Simulation exceeded its time budget": "Die Simulation hat ihr Zeitlimit überschritten",
   "Start simulation first": "Starte zuerst die Simulation",
   "Motor speed must be between -720 and 720 degrees per second": "Die Drehzahl muss zwischen -720 und 720 Grad pro Sekunde liegen",
-  "Invalid hinge motor command": "Ungültiger Motorbefehl für das Drehgelenk"
+  "Invalid hinge motor command": "Ungültiger Motorbefehl für das Drehgelenk",
+  "Mass override requires project version 78": "Massenüberschreibung erfordert Projektversion 78",
+  "Invalid mass override": "Ungültige Massenüberschreibung",
+  "Invalid inertia override": "Ungültige Trägheitsüberschreibung",
+  "Inertia override violates rigid-body triangle inequality": "Trägheitsüberschreibung verletzt die Dreiecksungleichung starrer Körper",
+  "Mass & inertia override": "Masse- & Trägheitsüberschreibung",
+  "Geometry mass: {0} kg": "Geometriemasse: {0} kg",
+  "Mass override (kg)": "Masse überschreiben (kg)",
+  "Center of mass X (mm)": "Schwerpunkt X (mm)",
+  "Center of mass Y (mm)": "Schwerpunkt Y (mm)",
+  "Center of mass Z (mm)": "Schwerpunkt Z (mm)",
+  "Inertia Ixx (kg·mm²)": "Trägheit Ixx (kg·mm²)",
+  "Inertia Iyy (kg·mm²)": "Trägheit Iyy (kg·mm²)",
+  "Inertia Izz (kg·mm²)": "Trägheit Izz (kg·mm²)",
+  "Apply mass override": "Massenüberschreibung anwenden",
+  "Reset to geometry": "Auf Geometrie zurücksetzen",
+  "Enter all three center of mass coordinates": "Alle drei Schwerpunktkoordinaten eingeben",
+  "Enter all three diagonal inertia values": "Alle drei Hauptträgheitswerte eingeben"
 };

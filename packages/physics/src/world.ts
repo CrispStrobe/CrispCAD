@@ -4,7 +4,7 @@ import type initJolt from 'jolt-physics/wasm-compat';
 import { validateDocument, defaultPartPhysics, documentGeometryKey } from '@brickwright/cad-core';
 import type { CadDocument, CadJoint, Vec3 } from '@brickwright/cad-core';
 import type { GeometryResult } from '@brickwright/cad-geometry';
-import { solidMassProperties, combineMassProperties } from './mass.js';
+import { solidMassProperties, combineMassProperties, applyMassOverride } from './mass.js';
 import type { MassProperties } from './mass.js';
 import { geometryHash, isQualifiedCollision } from './collision.js';
 import type { PreparedCollision } from './collision.js';
@@ -209,9 +209,10 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
     &&prior.positionsLength===positionsLength&&prior.indicesLength===indicesLength
     &&prior.bounds.length===bounds.length&&bounds.every((value,axis)=>Object.is(value,prior.bounds[axis]));
   });
- const massById=sameMassInputs?priorMass.massById:new Map(meshes.map(mesh=>[
-  mesh.id,solidMassProperties(mesh,(doc.nodes[mesh.id].physics??defaultPartPhysics()).densityKgM3),
- ]));
+ const massById=sameMassInputs?priorMass.massById:new Map(meshes.map(mesh=>{
+  const node=doc.nodes[mesh.id],physics=node.physics??defaultPartPhysics();
+  return [mesh.id,applyMassOverride(solidMassProperties(mesh,physics.densityKgM3),physics.massOverride,node.transform)];
+ }));
  const assemblyMass=sameMassInputs?priorMass.assemblyMass:new Map([...assemblies].map(([id,members])=>[
   id,combineMassProperties(members.map(mesh=>massById.get(mesh.id)!)),
  ]));

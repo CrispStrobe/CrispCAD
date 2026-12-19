@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import {t} from '@brickwright/cad-core';
+import {localToWorldPoint,rotatePoint,t} from '@brickwright/cad-core';
+import type {PartMassOverride,Transform} from '@brickwright/cad-core';
 import type { BodyMesh } from '@brickwright/cad-geometry';
 export interface MassProperties {massKg:number;volumeM3:number;centerM:[number,number,number];inertiaKgM2:number[][]}
 /** Rigidly attached solids retain their separate densities. Sum their tensors
@@ -41,4 +42,29 @@ export function solidMassProperties(mesh:BodyMesh,densityKgM3:number):MassProper
  const local=moment.map(v=>v/volume),massKg=volume*densityKgM3,trace=second[0][0]+second[1][1]+second[2][2];const inertia=second.map((row,x)=>row.map((value,y)=>densityKgM3*((x===y?trace:0)-value)-massKg*((x===y?local.reduce((s,v)=>s+v*v,0):0)-local[x]*local[y])));
  if(!inertia.every((row,x)=>Number.isFinite(row[x])&&row[x]>0))throw new Error(t('Invalid solid inertia'));
  return {massKg,volumeM3:volume,centerM:local.map((v,i)=>v+origin[i]) as [number,number,number],inertiaKgM2:inertia};
+}
+/** Apply optional per-body mass, centre-of-mass and diagonal inertia overrides
+ * (document version 78) on top of the geometry-derived mass properties. */
+export function applyMassOverride(computed:MassProperties,override:PartMassOverride|undefined,transform:Transform):MassProperties{
+ if(!override)return computed;
+ const massKg=override.massKg??computed.massKg;
+ if(!Number.isFinite(massKg)||massKg<=0)throw new Error(t('Invalid mass override'));
+ const centerM:MassProperties['centerM']=override.centerOfMassMm
+  ?localToWorldPoint(override.centerOfMassMm,transform).map(v=>v*.001) as [number,number,number]
+  :[...computed.centerM] as [number,number,number];
+ let inertiaKgM2:number[][];
+ if(override.inertiaKgMm2){
+  const [ix,iy,iz]=override.inertiaKgMm2.map(v=>v*1e-6);
+  const e0=rotatePoint([1,0,0],transform.rotation);
+  const e1=rotatePoint([0,1,0],transform.rotation);
+  const e2=rotatePoint([0,0,1],transform.rotation);
+  inertiaKgM2=[0,1,2].map(r=>[0,1,2].map(c=>e0[r]*ix*e0[c]+e1[r]*iy*e1[c]+e2[r]*iz*e2[c]));
+  if(!inertiaKgM2.every((row,x)=>Number.isFinite(row[x])&&row[x]>0))throw new Error(t('Invalid solid inertia'));
+ }else if(override.massKg!==undefined){
+  const scale=massKg/computed.massKg;
+  inertiaKgM2=computed.inertiaKgM2.map(row=>row.map(v=>v*scale));
+ }else{
+  inertiaKgM2=computed.inertiaKgM2.map(row=>[...row]);
+ }
+ return {massKg,volumeM3:computed.volumeM3,centerM,inertiaKgM2};
 }
