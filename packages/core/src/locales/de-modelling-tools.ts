@@ -5,6 +5,7 @@ export const messages:Record<string,string>={
  'Edges and faces':'Kanten und Flächen',
  'Reading edges and faces…':'Kanten und Flächen werden gelesen …',
  'Edges and faces cannot be read: {0}':'Kanten und Flächen lassen sich nicht lesen: {0}',
+ '(!) Exact edges unavailable':'(!) Exakte Kanten nicht verfügbar',
  'Tap an edge or a face.':'Tippe eine Kante oder Fläche an.',
  'This face cannot be chosen. Tap another face or an edge.':'Diese Fläche lässt sich nicht wählen. Tippe eine andere Fläche oder eine Kante an.',
  '{0} has settings that cannot be changed here yet.':'{0} hat Einstellungen, die sich hier noch nicht ändern lassen.',

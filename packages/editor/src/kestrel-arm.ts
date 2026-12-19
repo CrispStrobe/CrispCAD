@@ -57,7 +57,7 @@ let holes=union(
   move([-22,0,2],cylinder(2.4,10,16)),
   move([-8,0,2],cylinder(2.55,10,16)),
   move([6,0,2],cylinder(2.7,10,16)),
-  move([22,0,2],cylinder(1.15,10,12))
+  move([22,0,2],cylinder(1.15,10,16))
 );
 return subtract(bar,holes);`),
 } as const;

@@ -123,14 +123,19 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
   const all=[...bar.querySelectorAll<HTMLButtonElement>('button')].filter(button=>!button.hidden),at=all.indexOf(event.target as HTMLButtonElement);
   if(at>=0){event.preventDefault();event.stopPropagation();all[(at+(event.key==='ArrowRight'?1:all.length-1))%all.length].focus();}
  });
- let inside:{body:string;parts?:BodyParts;pick?:PartPickView;edges:number[];faces:number[];note:string;revision:number;controller?:AbortController}|undefined;
+ let inside:{body:string;parts?:BodyParts;pick?:PartPickView;edges:number[];faces:number[];note:string;noteTitle?:string;silentReading?:boolean;revision:number;controller?:AbortController}|undefined;
+ /** Bodies whose exact B-rep could not be read at the given revision; skip re-running on repeated clicks. */
+ const nonExact=new Map<string,number>();
  const choice=():PartChoice|undefined=>inside?.parts&&{parts:inside.parts,edges:[...inside.edges],faces:[...inside.faces]};
 
  function render(){
-  bar.hidden=!inside;options.changed?.();if(!inside){options.picked?.(undefined);place();return;}
+  const hidden=!inside||!!inside.silentReading;
+  bar.hidden=hidden;options.changed?.();if(!inside){options.picked?.(undefined);place();return;}
+  if(hidden){options.picked?.(undefined);return;}
   const chosen=choice(),some=!!chosen&&!!(chosen.edges.length+chosen.faces.length);
   bar.dataset.state=inside.parts?some?'chosen':'empty':inside.controller?'reading':'failed';
   text.textContent=inside.note||(some?describeChoice(chosen):t('Tap an edge or a face.'));
+  text.title=inside.noteTitle??'';
   for(const {tool,button,holder} of buttons){
    const fits=some&&tool.fits(chosen);button.hidden=!fits||!!holder;
    if(holder)holder.replaceChildren(...fits?entryButtons(tool,chosen):[]);
@@ -226,24 +231,28 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
  }
  async function enter(body:string,tap?:PartTap){
   leave(false);
-  const controller=new AbortController(),mine=inside={body,edges:[] as number[],faces:[] as number[],note:t('Reading edges and faces…'),revision:session.state.revision,controller} as NonNullable<typeof inside>;
+  // Viewport taps never flash a "Reading..." or error bar on bodies without exact B-rep.
+  const controller=new AbortController(),mine=inside={body,edges:[] as number[],faces:[] as number[],note:t('Reading edges and faces…'),silentReading:!!tap,revision:session.state.revision,controller} as NonNullable<typeof inside>;
   render();
   try{
    const parts=await options.cache.read(session.state.document,body,controller.signal);
    if(inside!==mine)return;
-   mine.controller=undefined;mine.parts=parts;mine.note='';
+   mine.controller=undefined;mine.silentReading=false;mine.parts=parts;mine.note='';mine.noteTitle=undefined;
    mine.pick=view.pickParts({body,edges:pickableEdges(parts),...(parts.mesh?{surface:{body,mesh:parts.mesh},faces:true}:{}),made:madeFaces(parts),faceColours:[0x4fb3ff],tap:tapped,hold,key,end:()=>leave(true)});
    if(tap){const hit=mine.pick.hit(tap);if(hit.edge!==undefined||hit.face!==undefined){tapped(hit);return;}}
    else{const first=parts.edges.findIndex(edge=>edge.reference);if(first>=0)mine.edges=[first];else if(parts.faces.length)mine.faces=[0];}
   }catch(error){
    if(inside!==mine)return;
-   mine.controller=undefined;mine.note=t`Edges and faces cannot be read: ${error instanceof Error?error.message:String(error)}`;
+   nonExact.set(body,mine.revision);
+   if(tap){leave(false);return;}
+   const detail=error instanceof Error?error.message:String(error);
+   mine.controller=undefined;mine.silentReading=false;mine.note=t('(!) Exact edges unavailable');mine.noteTitle=t`Edges and faces cannot be read: ${detail}`;
   }
   render();
  }
  const unsubscribe=session.subscribe(state=>{if(inside&&(state.revision!==inside.revision||state.selection.length!==1||state.selection[0]!==inside.body))leave(false);});
  const hasImportedMesh=(id:string,seen=new Set<string>()):boolean=>{if(seen.has(id))return false;seen.add(id);const node=session.state.document.nodes[id];if(!node)return false;if(node.kind==='mesh')return true;return constructionInputs(node).some(child=>hasImportedMesh(child,seen));};
- const enterable=(id:string|undefined)=>{const node=id?session.state.document.nodes[id]:undefined;return !!node&&!node.reference&&node.role!=='hole'&&!hasImportedMesh(id!)&&session.state.document.roots.includes(id!)&&options.available();};
+ const enterable=(id:string|undefined)=>{const node=id?session.state.document.nodes[id]:undefined;return !!node&&!node.reference&&node.role!=='hole'&&!hasImportedMesh(id!)&&nonExact.get(id!)!==session.state.revision&&session.state.document.roots.includes(id!)&&options.available();};
  return {
   /** A tap on the body that was already selected alone. */
   tap(body:string,tap:PartTap):boolean{if(!enterable(body))return false;if(inside?.body===body)return true;void enter(body,tap);return true;},
