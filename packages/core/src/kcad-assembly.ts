@@ -97,7 +97,27 @@ function jointTransform(kind:KcadMateKind,pose:number|Vec3|undefined,axis:Vec3,r
  }
 }
 
-/** Solves tree-topology mates and connector placements into per-part world Se3 transforms and CrispCAD joints. */
+/** Solves an n×n linear system A·x = b via Gaussian elimination with partial pivoting. */
+function solveLinear(A:number[][],b:number[]):number[]|undefined{
+ const n=b.length,M=A.map((row,i)=>[...row,b[i]]);
+ for(let col=0;col<n;col++){
+  let pivot=col;
+  for(let r=col+1;r<n;r++)if(Math.abs(M[r][col])>Math.abs(M[pivot][col]))pivot=r;
+  if(Math.abs(M[pivot][col])<1e-14)return undefined;
+  if(pivot!==col)[M[col],M[pivot]]=[M[pivot],M[col]];
+  const div=M[col][col];
+  for(let j=col;j<=n;j++)M[col][j]/=div;
+  for(let r=0;r<n;r++){
+   if(r===col)continue;
+   const f=M[r][col];
+   if(Math.abs(f)<1e-16)continue;
+   for(let j=col;j<=n;j++)M[r][j]-=f*M[col][j];
+  }
+ }
+ return M.map(row=>row[n]);
+}
+
+/** Solves tree-topology and closed-loop mates and connector placements into per-part world Se3 transforms and CrispCAD joints. */
 export function solveKernelCADAssembly(
  parts:readonly KcadAssemblyPartData[],
  mates:readonly KcadAssemblyMateData[],
@@ -105,41 +125,129 @@ export function solveKernelCADAssembly(
  failLoop:(mateName:string)=>never,
 ):{transforms:Map<string,Se3>;joints:KernelCADJoint[]}{
  const byName=new Map(parts.map(p=>[p.name,p]));
- const transforms=new Map<string,Se3>();
  const adj=new Map<string,{mate:KcadAssemblyMateData;neighbor:string;partIsA:boolean}[]>();
  for(const p of parts)adj.set(p.name,[]);
  for(const m of mates){
   adj.get(m.partA)?.push({mate:m,neighbor:m.partB,partIsA:true});
   adj.get(m.partB)?.push({mate:m,neighbor:m.partA,partIsA:false});
  }
- const seenMate=new Set<KcadAssemblyMateData>();
+ interface SolvedEdge {
+  readonly parent:string;readonly child:string;readonly mate:KcadAssemblyMateData;readonly partIsA:boolean;
+  readonly parentConn:KcadConnectorFrame;readonly childConn:KcadConnectorFrame;
+ }
+ const seeds:KcadAssemblyPartData[]=[],treeEdges:SolvedEdge[]=[],loopEdges:SolvedEdge[]=[];
+ const visited=new Set<string>(),seenMate=new Set<KcadAssemblyMateData>();
  for(const seed of parts){
-  if(transforms.has(seed.name))continue;
-  transforms.set(seed.name,se3Trans(seed.at));
+  if(visited.has(seed.name))continue;
+  seeds.push(seed);
+  visited.add(seed.name);
   const queue=[seed.name];
   for(let q=0;q<queue.length;q++){
-   const cur=queue[q],parentT=transforms.get(cur)!,parentPart=byName.get(cur)!;
+   const cur=queue[q],parentPart=byName.get(cur)!;
    for(const edge of adj.get(cur)??[]){
     if(seenMate.has(edge.mate))continue;
     seenMate.add(edge.mate);
     const parentConnName=edge.partIsA?edge.mate.connA:edge.mate.connB;
     const childConnName=edge.partIsA?edge.mate.connB:edge.mate.connA;
     const childPart=byName.get(edge.neighbor)!;
-    const parentConn=parentPart.connectors.get(parentConnName)!;
-    const childConn=childPart.connectors.get(childConnName)!;
-    if(transforms.has(edge.neighbor)){
-     // Loop-closing mate: accept only if fastened and already closed within 1e-4 mm.
-     const pA=se3ApplyPoint(parentT,parentConn.origin);
-     const pB=se3ApplyPoint(transforms.get(edge.neighbor)!,childConn.origin);
-     const gap=Math.hypot(pA[0]-pB[0],pA[1]-pB[1],pA[2]-pB[2]);
-     if(edge.mate.kind!=='fastened'||gap>1e-4)failLoop(edge.mate.name);
-     continue;
-    }
-    const jt=jointTransform(edge.mate.kind,edge.mate.pose,parentConn.axis,!edge.partIsA);
-    const childT=se3Mul(se3Mul(se3Mul(parentT,se3Trans(parentConn.origin)),jt),se3Trans([-childConn.origin[0],-childConn.origin[1],-childConn.origin[2]]));
-    transforms.set(edge.neighbor,childT);
+    const rec:SolvedEdge={
+     parent:cur,child:edge.neighbor,mate:edge.mate,partIsA:edge.partIsA,
+     parentConn:parentPart.connectors.get(parentConnName)!,
+     childConn:childPart.connectors.get(childConnName)!,
+    };
+    if(visited.has(edge.neighbor)){loopEdges.push(rec);continue;}
+    visited.add(edge.neighbor);
+    treeEdges.push(rec);
     queue.push(edge.neighbor);
    }
+  }
+ }
+ const evalTree=(poseOverrides:ReadonlyMap<KcadAssemblyMateData,number>):Map<string,Se3>=>{
+  const tf=new Map<string,Se3>();
+  for(const s of seeds)tf.set(s.name,se3Trans(s.at));
+  for(const e of treeEdges){
+   const parentT=tf.get(e.parent)!;
+   const pose=poseOverrides.has(e.mate)?poseOverrides.get(e.mate):e.mate.pose;
+   const jt=jointTransform(e.mate.kind,pose,e.parentConn.axis,!e.partIsA);
+   const childT=se3Mul(se3Mul(se3Mul(parentT,se3Trans(e.parentConn.origin)),jt),se3Trans([-e.childConn.origin[0],-e.childConn.origin[1],-e.childConn.origin[2]]));
+   tf.set(e.child,childT);
+  }
+  return tf;
+ };
+ const loopResidual=(tf:Map<string,Se3>):{vec:number[];maxGap:number;worst?:SolvedEdge}=>{
+  const vec:number[]=[];let maxGap=0;let worst:SolvedEdge|undefined;
+  for(const e of loopEdges){
+   const pA=se3ApplyPoint(tf.get(e.parent)!,e.parentConn.origin);
+   const pB=se3ApplyPoint(tf.get(e.child)!,e.childConn.origin);
+   let dx=pB[0]-pA[0],dy=pB[1]-pA[1],dz=pB[2]-pA[2];
+   if(e.mate.kind==='prismatic'||e.mate.kind==='pin_slot'){
+    const ax=se3ApplyDir(tf.get(e.parent)!,e.parentConn.axis);
+    const along=dx*ax[0]+dy*ax[1]+dz*ax[2];
+    let excess=0;
+    if(e.mate.limitsMm){
+     if(along<e.mate.limitsMm[0])excess=along-e.mate.limitsMm[0];
+     else if(along>e.mate.limitsMm[1])excess=along-e.mate.limitsMm[1];
+    }
+    const free=along-excess;
+    dx-=free*ax[0];dy-=free*ax[1];dz-=free*ax[2];
+   }
+   const gap=Math.hypot(dx,dy,dz);
+   if(gap>maxGap){maxGap=gap;worst=e;}
+   vec.push(dx,dy,dz);
+  }
+  return {vec,maxGap,worst};
+ };
+ const overrides=new Map<KcadAssemblyMateData,number>();
+ let transforms=evalTree(overrides);
+ if(loopEdges.length){
+  let state=loopResidual(transforms);
+  if(state.maxGap>1e-4){
+   const passive=treeEdges.filter(e=>e.mate.pose===undefined&&(e.mate.kind==='revolute'||e.mate.kind==='cylindrical'||e.mate.kind==='pin_slot'||e.mate.kind==='prismatic'));
+   const clamp=(e:SolvedEdge,v:number)=>{
+    if(e.mate.kind==='prismatic'&&e.mate.limitsMm)return Math.max(e.mate.limitsMm[0],Math.min(e.mate.limitsMm[1],v));
+    if(e.mate.kind!=='prismatic'&&e.mate.limitsDeg)return Math.max(e.mate.limitsDeg[0],Math.min(e.mate.limitsDeg[1],v));
+    return v;
+   };
+   const trySolve=(initVal:number):{vals:number[];maxGap:number}|undefined=>{
+    if(!passive.length)return undefined;
+    const k=passive.length,vals=passive.map(e=>clamp(e,initVal));
+    const apply=(v:number[])=>{const m=new Map<KcadAssemblyMateData,number>();for(let i=0;i<k;i++)m.set(passive[i].mate,v[i]);return loopResidual(evalTree(m));};
+    let cur=apply(vals),cost=cur.vec.reduce((s,x)=>s+x*x,0),lambda=1e-2;
+    for(let iter=0;iter<80&&cur.maxGap>1e-6;iter++){
+     const m=cur.vec.length,eps=1e-4;
+     const J:number[][]=Array.from({length:m},()=>new Array(k).fill(0));
+     for(let j=0;j<k;j++){
+      const next=vals.slice();next[j]+=eps;
+      const r2=apply(next).vec;
+      for(let i=0;i<m;i++)J[i][j]=(r2[i]-cur.vec[i])/eps;
+     }
+     const JTJ:number[][]=Array.from({length:k},(_,r)=>Array.from({length:k},(__,c)=>{let s=0;for(let i=0;i<m;i++)s+=J[i][r]*J[i][c];return r===c?s+lambda:s;}));
+     const JTr=Array.from({length:k},(_,r)=>{let s=0;for(let i=0;i<m;i++)s-=J[i][r]*cur.vec[i];return s;});
+     const step=solveLinear(JTJ,JTr);
+     if(!step){lambda*=10;continue;}
+     const cand=vals.map((v,j)=>clamp(passive[j],v+Math.max(-30,Math.min(30,step[j]))));
+     const next=apply(cand),nextCost=next.vec.reduce((s,x)=>s+x*x,0);
+     if(nextCost<cost){
+      for(let j=0;j<k;j++)vals[j]=cand[j];
+      cur=next;cost=nextCost;lambda=Math.max(1e-6,lambda*0.3);
+     }else{
+      lambda=Math.min(1e6,lambda*5);
+     }
+    }
+    return {vals,maxGap:cur.maxGap};
+   };
+   let best:{vals:number[];maxGap:number}|undefined;
+   for(const seedVal of [0,15,-15]){
+    const res=trySolve(seedVal);
+    if(res&&(!best||res.maxGap<best.maxGap))best=res;
+    if(best&&best.maxGap<=1e-5)break;
+   }
+   if(best&&best.maxGap<=1e-3){
+    passive.forEach((e,i)=>overrides.set(e.mate,best!.vals[i]));
+    transforms=evalTree(overrides);
+    state=loopResidual(transforms);
+   }
+   if(state.maxGap>1e-3)failLoop(state.worst!.mate.name);
   }
  }
  // Propagate any `opts.connect` child whose parent was moved by a mate.

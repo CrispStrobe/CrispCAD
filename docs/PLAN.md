@@ -51,6 +51,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 | 4 | P2 BrickWright `main` gates | other sessions own most of it |
 | 5 | P20b, P28b, P29b, P38b | need a person or a printer |
 | 6 | P41 small follow-ups | take along |
+| 7 | P43 MBD preprocessor workflow | P43a–P43e: DOF/redundancy, inertia, actuators, proxies, MJCF/SDF |
 | later | P6, P8, P9, P10; P33 ideas | |
 | owner | P11 owner decisions and device work | |
 
@@ -85,6 +86,13 @@ joint; a real weighed and timed print against the estimate. (Profile export/impo
 - P23: kernel faults still in USD BRep 1.0.2 (elbow with a ball, refused by the P23a guard; non-square rounded corners up to
   0.24 % off; an outline missing its axis by 0.00001 mm fails to revolve): look again at the next USD BRep release.
 
+**P43. Multibody Dynamics (MBD) preprocessor workflow (M–L, clean-room BSD-3-Clause).** Five scoped slices in [MBD-WORKFLOW.md](MBD-WORKFLOW.md):
+- **P43a (S):** Pre-solve mechanism diagnostics (Grübler–Kutzbach DOF, $t=0$ assembly gap check, dense QR/SVD Jacobian rank check for redundant/over-constrained loops).
+- **P43b (S):** Body mass/inertia inspector, CoM & principal-axes gizmos, and manual mass/inertia overrides.
+- **P43c (M):** Joint actuators (position/velocity/torque + limits), spring-dampers ($k, c$), and motion profiles (constant/sine/ramp) mapped to Jolt Physics.
+- **P43d (S):** Collision proxy modes, contact friction/restitution, and automatic jointed-pair collision filtering.
+- **P43e (M):** Simulation trace recording, timeline scrubbing, lightweight plotter + CSV export, and closed-loop-capable **MJCF (MuJoCo XML)** / **SDFormat (`.sdf`)** export + Jolt mechanical couplers (`gear`, `rack-and-pinion`).
+
 ### Later
 
 **P6. IGES: remaining coverage.** Real permissively licensed IGES corpus files; open sheets only if the owner wants them. (Conic arcs 104, parametric splines 112/114, repeated 408 linked instances, and the IGES activity chip are done — HISTORY.md.) [IGES-IMPORT.md](IGES-IMPORT.md).
@@ -92,7 +100,7 @@ joint; a real weighed and timed print against the estimate. (Profile export/impo
 **P8. Remaining audit gaps (GUI vs MCP/CLI).** A review tool (joint ranges are done — HISTORY.md): scope in CONVERGENCE's audit section, then close
 what the owner picks (registry command, thin MCP tool, CLI, GUI tool).
 
-**P9. kernelCAD converter: what is not converted.** Closed kinematic mate loops, non-canonical named-feature topology connector refs, and smaller items (tree-topology `connect`, `part.connector`, canonical face topology connector origins, `mate` poses, and CrispCAD `CadJoint` mapping are done — HISTORY.md). [KERNELCAD-COVERAGE.md](KERNELCAD-COVERAGE.md#not-converted-yet-planmd-p9).
+**P9. kernelCAD converter: what is not converted.** Non-canonical named-feature topology connector refs and smaller items (tree-topology `connect`, `part.connector`, canonical face topology connector origins, `mate` poses, closed kinematic mate loops, long shallow arcs, axial helix sweeps with holes, and CrispCAD `CadJoint` mapping are done — HISTORY.md). [KERNELCAD-COVERAGE.md](KERNELCAD-COVERAGE.md#not-converted-yet-planmd-p9).
 
 **P10. Kernel lab: future upstream merges.** Hand-port each new Python-only model to `.kcad.ts`, accept it with the oracle
 (`experiments/python-twin-oracle/`), add the `.py` as a twin. **Done when** a merge leaves every catalog model built natively and

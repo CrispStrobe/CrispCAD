@@ -123,7 +123,7 @@ describe('kernelCAD assemblies: connect and mates (P9)',()=>{
   }
  });
 
- it('refuses conflicting at+connect and non-fastened closed mate loops',async()=>{
+ it('refuses conflicting at+connect and unclosable closed mate loops',async()=>{
   await expect(importKernelCADFile('bad.kcad.ts',`
    const a = assembly('a');
    const p1 = a.part('p1', box(10,10,10), { connectors: { c: { origin: [10,0,0] } } });
@@ -131,18 +131,83 @@ describe('kernelCAD assemblies: connect and mates (P9)',()=>{
    return a.model();
   `,{},{ownWork:true})).rejects.toThrow(/at and connect/i);
 
+  // p1.c2 is 10 mm from c1 while p2.c2 is 15 mm from c1: geometrically impossible to close.
   await expect(importKernelCADFile('loop.kcad.ts',`
    const a = assembly('loop');
    const p1 = a.part('p1', box(10,10,10));
-   const p2 = a.part('p2', box(10,10,10));
+   const p2 = a.part('p2', box(15,10,10));
    p1.connector('c1', { type: 'axis', origin: { kind: 'vec3', value: [0,0,0] }, axis: [0,0,1] })
      .connector('c2', { type: 'axis', origin: { kind: 'vec3', value: [10,0,0] }, axis: [0,0,1] });
    p2.connector('c1', { type: 'axis', origin: { kind: 'vec3', value: [0,0,0] }, axis: [0,0,1] })
-     .connector('c2', { type: 'axis', origin: { kind: 'vec3', value: [10,0,0] }, axis: [0,0,1] });
-   a.mate('m1', 'p1.c1', 'p2.c1', 'revolute');
+     .connector('c2', { type: 'axis', origin: { kind: 'vec3', value: [15,0,0] }, axis: [0,0,1] });
+   a.mate('m1', 'p1.c1', 'p2.c1', 'revolute', { pose: 0 });
    a.mate('m2', 'p1.c2', 'p2.c2', 'revolute');
    return a.model();
   `,{},{ownWork:true})).rejects.toThrow(/closed mate loop/i);
+ });
+
+ it('solves closed kinematic mate loops (4-bar linkage and slider-crank, PLAN.md P9)',async()=>{
+  // 4-bar parallelogram: ground 100 mm, crank 40 mm at 60 deg, passive coupler 100 mm, passive rocker 40 mm.
+  const fourBar=`
+   const m = assembly('four-bar');
+   const base = m.part('base', box(100, 10, 4));
+   const crank = m.part('crank', box(40, 6, 4));
+   const coupler = m.part('coupler', box(100, 6, 4));
+   const rocker = m.part('rocker', box(40, 6, 4));
+   base.connector('A', { type: 'axis', origin: { kind: 'vec3', value: [0, 5, 4] }, axis: [0, 0, 1] })
+       .connector('D', { type: 'axis', origin: { kind: 'vec3', value: [100, 5, 4] }, axis: [0, 0, 1] });
+   crank.connector('A', { type: 'axis', origin: { kind: 'vec3', value: [0, 3, 0] }, axis: [0, 0, 1] })
+        .connector('B', { type: 'axis', origin: { kind: 'vec3', value: [40, 3, 4] }, axis: [0, 0, 1] });
+   coupler.connector('B', { type: 'axis', origin: { kind: 'vec3', value: [0, 3, 0] }, axis: [0, 0, 1] })
+          .connector('C', { type: 'axis', origin: { kind: 'vec3', value: [100, 3, 0] }, axis: [0, 0, 1] });
+   rocker.connector('C', { type: 'axis', origin: { kind: 'vec3', value: [40, 3, 4] }, axis: [0, 0, 1] })
+         .connector('D', { type: 'axis', origin: { kind: 'vec3', value: [0, 3, 0] }, axis: [0, 0, 1] });
+   m.mate('jA', 'base.A', 'crank.A', 'revolute', { pose: 60 });
+   m.mate('jB', 'crank.B', 'coupler.B', 'revolute');
+   m.mate('jC', 'coupler.C', 'rocker.C', 'revolute');
+   m.mate('jD', 'base.D', 'rocker.D', 'revolute');
+   return m.model();
+  `;
+  const res=await importKernelCADFile('four-bar.kcad.ts',fourBar,{},{ownWork:true});
+  validateDocument(res.fragment);
+  expect(res.fragment.joints).toHaveLength(4);
+  const [,jB,jC]=res.fragment.joints!;
+  // Crank tip B at (20, 5 + 40*sin(60°)) = (20, 39.6410), coupler end C at (120, 39.6410) for parallelogram.
+  expect(jB.anchorA[0]).toBeCloseTo(20,3);
+  expect(jB.anchorA[1]).toBeCloseTo(5+40*Math.sin(Math.PI/3),3);
+  // Distance from C to D (100, 5) must equal rocker length 40 mm.
+  expect(Math.hypot(jC.anchorA[0]-100,jC.anchorA[1]-5)).toBeCloseTo(40,3);
+  // Distance from B to C must equal coupler length 100 mm.
+  expect(Math.hypot(jC.anchorA[0]-jB.anchorA[0],jC.anchorA[1]-jB.anchorA[1])).toBeCloseTo(100,3);
+
+  // Slider-crank: crank 30 mm at 90 deg, conrod 50 mm, piston sliding on +X rail -> wrist pin at x = 40 mm.
+  const sliderCrank=`
+   const m = assembly('slider-crank');
+   const base = m.part('base', box(100, 10, 4));
+   const crank = m.part('crank', box(30, 6, 4));
+   const rod = m.part('rod', box(50, 6, 4));
+   const piston = m.part('piston', box(10, 10, 4));
+   base.connector('O', { type: 'axis', origin: { kind: 'vec3', value: [0, 5, 4] }, axis: [0, 0, 1] })
+       .connector('rail', { type: 'axis', origin: { kind: 'vec3', value: [0, 5, 4] }, axis: [1, 0, 0] });
+   crank.connector('O', { type: 'axis', origin: { kind: 'vec3', value: [0, 3, 0] }, axis: [0, 0, 1] })
+        .connector('P', { type: 'axis', origin: { kind: 'vec3', value: [30, 3, 0] }, axis: [0, 0, 1] });
+   rod.connector('P', { type: 'axis', origin: { kind: 'vec3', value: [0, 3, 0] }, axis: [0, 0, 1] })
+      .connector('S', { type: 'axis', origin: { kind: 'vec3', value: [50, 3, 0] }, axis: [0, 0, 1] });
+   piston.connector('rail', { type: 'axis', origin: { kind: 'vec3', value: [5, 5, 0] }, axis: [1, 0, 0] })
+         .connector('wrist', { type: 'axis', origin: { kind: 'vec3', value: [5, 5, 0] }, axis: [0, 0, 1] });
+   m.mate('crank-pin', 'base.O', 'crank.O', 'revolute', { pose: 90 });
+   m.mate('rod-pin', 'crank.P', 'rod.P', 'revolute');
+   m.mate('wrist-pin', 'rod.S', 'piston.wrist', 'revolute');
+   m.mate('piston-slide', 'base.rail', 'piston.rail', 'prismatic', { limitsMm: [0, 90] });
+   return m.model();
+  `;
+  const sc=await importKernelCADFile('slider-crank.kcad.ts',sliderCrank,{},{ownWork:true});
+  validateDocument(sc.fragment);
+  expect(sc.fragment.joints).toHaveLength(4);
+  const wristJoint=sc.fragment.joints![2];
+  // Wrist pin must lie on the rail at y = 5, x = sqrt(50^2 - 30^2) = 40 mm.
+  expect(wristJoint.anchorA[0]).toBeCloseTo(40,3);
+  expect(wristJoint.anchorA[1]).toBeCloseTo(5,3);
  });
 
  it('resolves canonical face topology connector origins and refuses arbitrary feature refs',async()=>{
