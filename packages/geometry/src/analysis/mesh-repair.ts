@@ -18,7 +18,7 @@ export interface MeshRepairInternalOptions extends MeshRepairOptions {
  readonly union?:ShellUnion;
 }
 const MAX_VERTICES=250000;
-const ORDER:readonly MeshRepairChange['kind'][]=['joined-corners','degenerate','duplicate','inner-pair','t-junction','touching-edge','turned-triangles','closed-opening','loose-piece','turned-shell','merged-shells'];
+const ORDER:readonly MeshRepairChange['kind'][]=['joined-corners','degenerate','duplicate','inner-pair','t-junction','touching-edge','turned-triangles','closed-opening','loose-piece','turned-shell','merged-shells','resolved-self-crossing'];
 /** Open pieces smaller than this share of the surface are loose debris. */
 const LOOSE_SHARE=0.005;
 /** Thinner than this (volume over area, mm), a closed surface is a sheet folded onto itself. */
@@ -325,7 +325,30 @@ export function repairMesh(positions:ArrayLike<number>,indices:ArrayLike<number>
    if(result&&result.indices.length){merged=result;changes.push({kind:'merged-shells',count:overlapping.size,volumeBeforeMm3:parts.reduce((s,p)=>s+p.volume,0),volumeAfterMm3:result.volume});}
    else if(between.length)refused.push({kind:'overlapping-shells',count:new Set(between.flatMap(([i,j])=>[shellOf[i],shellOf[j]])).size,at:round(centre(mesh.verts,mesh.faces[between[0][0]]))});
   }
-  if(own.length)refused.push({kind:'crosses-itself',count:own.length,at:round(centre(mesh.verts,mesh.faces[own[0][0]]))});
+  if(own.length){
+   // Localized self-crossing inside a closed shell (P27): excise the crossing faces, cap the resulting
+   // openings, re-orient, and accept only if the result is a valid closed solid with zero crossings.
+   const crossingFaces=new Set(own.flatMap(([i,j])=>[i,j]));
+   let resolvedSelf=false;
+   if(allClosed&&!merged&&crossingFaces.size<mesh.faces.length*0.25){
+    const pruned:IndexedMesh={verts:mesh.verts,faces:mesh.faces.filter((_,i)=>!crossingFaces.has(i))};
+    const tol=Math.max(weldMm*20,diagonal*1e-5);
+    const recapped=capLoops(pruned,tol);
+    if(!recapped.skipped){
+     const reoriented=orientConsistently(recapped.faces);
+     if(!reoriented.oneSided){
+      const candidate:IndexedMesh={verts:recapped.verts,faces:reoriented.faces};
+      const candStats=stats(candidate);
+      if(candStats.closed&&candStats.volumeMm3>0&&crossings(candidate.verts,candidate.faces,1).length===0){
+       mesh=candidate;
+       changes.push({kind:'resolved-self-crossing',count:own.length,at:round(centre(recapped.verts,pruned.faces[0]??recapped.faces[0]))});
+       resolvedSelf=true;
+      }
+     }
+    }
+   }
+   if(!resolvedSelf)refused.push({kind:'crosses-itself',count:own.length,at:round(centre(mesh.verts,mesh.faces[own[0][0]]))});
+  }
  }
  // Only the corners that triangles use, in the order they are first used.
  let out:{positions:number[];indices:number[]};

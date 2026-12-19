@@ -81,6 +81,15 @@ describe('repairMesh',()=>{
   const r=repair(crossedCube());
   expect(r.changes).toEqual([]);expect(r.refused).toMatchObject([{kind:'crosses-itself',count:3}]);
  });
+ it('repairs a localized self-crossing pinch on a closed mesh into a crossing-free solid (P27)',()=>{
+  // Push one pole of a subdivided sphere across the opposite wall to create a localized self-crossing.
+  const pinched=[...sphere(20,16,24)];
+  for(let k=2;k<pinched.length;k+=3)if(pinched[k]>19.5)pinched[k]=-28;
+  const r=repair(pinched);
+  expect(r.solid).toBe(true);
+  expect(r.refused).toEqual([]);
+  expect(r.changes.some(c=>c.kind==='resolved-self-crossing')).toBe(true);
+ });
  it('changes nothing in a good mesh, also not the order of its triangles',()=>{
   const {positions,indices}=indexed(cube()),r=repairMesh(positions,indices);
   expect(r.changes).toEqual([]);expect(r.refused).toEqual([]);expect(r.positions).toEqual(positions);expect(r.indices).toEqual(indices);

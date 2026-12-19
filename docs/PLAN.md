@@ -50,8 +50,8 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 | 3 | P26b FreeCAD import | kernel-lab `.brep` healer leftovers |
 | 4 | P2 BrickWright `main` gates | other sessions own most of it |
 | 5 | P20b, P28b, P29b, P38b | need a person or a printer |
-| 6 | P41 small follow-ups | **in progress** (P27 self-crossing repair, session `7b55a429`) |
-| later | P6, P8 (**in progress**, session `7b55a429`), P9, P10; P33 ideas | |
+| 6 | P41 small follow-ups | P23 USD BRep upstream items only (P27 self-crossing repair done) |
+| later | P6, P8, P9, P10; P33 ideas | |
 | owner | P11 owner decisions and device work | |
 
 **Not scheduled** (not approved): CrispMesh integration, see [CRISPMESH-INTEGRATION.md](CRISPMESH-INTEGRATION.md).
@@ -80,16 +80,15 @@ help, and what they stumbled on is fixed or listed.
 **P28b, P29b, P38b. Printing, measured (needs the owner's printer).** Coupons of the fits printed; bed-split pins printed on a real
 joint; a real weighed and timed print against the estimate. (Profile export/import, best-orientation button and diagonal bed fit by turning are done — HISTORY.md.) **Done when** each measurement is in the profile or HISTORY.md. List: [PRINTING.md](PRINTING.md).
 
-**P41. Small follow-ups (each S, take along) — CLAIMED (2026-12-19, session `7b55a429`).**
-- P27: self-crossing inside one shell is only found, not fixed (repairing now). (The 185-part LDraw STL corpus repair check and merging two shells touching flush in a face are done — HISTORY.md.)
+**P41. Small follow-ups (each S, take along).**
 - P23: kernel faults still in USD BRep 1.0.2 (elbow with a ball, refused by the P23a guard; non-square rounded corners up to
-  0.24 % off; an outline missing its axis by 0.00001 mm fails to revolve): look again at the next USD BRep release.
+  0.24 % off; an outline missing its axis by 0.00001 mm fails to revolve): look again at the next USD BRep release. (P27 localized self-crossing repair, 185-part LDraw STL corpus check, and flush-shell merge are done — HISTORY.md.)
 
 ### Later
 
 **P6. IGES: remaining coverage.** Real permissively licensed IGES corpus files; open sheets only if the owner wants them. (Conic arcs 104, parametric splines 112/114, repeated 408 linked instances, and the IGES activity chip are done — HISTORY.md.) [IGES-IMPORT.md](IGES-IMPORT.md).
 
-**P8. Remaining audit gaps (GUI vs MCP/CLI) — CLAIMED (2026-12-19, session `7b55a429`).** A review tool (joint ranges are done — HISTORY.md): scope in CONVERGENCE's audit section, then close
+**P8. Remaining audit gaps (GUI vs MCP/CLI).** A review tool (joint ranges are done — HISTORY.md): scope in CONVERGENCE's audit section, then close
 what the owner picks (registry command, thin MCP tool, CLI, GUI tool).
 
 **P9. kernelCAD converter: what is not converted.** Non-canonical named-feature topology connector refs and smaller items (tree-topology `connect`, `part.connector`, canonical face topology connector origins, `mate` poses, closed kinematic mate loops, long shallow arcs, axial helix sweeps with holes, and CrispCAD `CadJoint` mapping are done — HISTORY.md). [KERNELCAD-COVERAGE.md](KERNELCAD-COVERAGE.md#not-converted-yet-planmd-p9).

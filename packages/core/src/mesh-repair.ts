@@ -15,7 +15,7 @@ import type {CadSession} from './session.js';
 import {commandTokens} from './command-arguments.js';
 
 export const MESH_REPAIR_VERSION=1;
-export type MeshRepairChangeKind='joined-corners'|'degenerate'|'duplicate'|'inner-pair'|'t-junction'|'touching-edge'|'turned-triangles'|'turned-shell'|'closed-opening'|'loose-piece'|'merged-shells';
+export type MeshRepairChangeKind='joined-corners'|'degenerate'|'duplicate'|'inner-pair'|'t-junction'|'touching-edge'|'turned-triangles'|'turned-shell'|'closed-opening'|'loose-piece'|'merged-shells'|'resolved-self-crossing';
 export type MeshRepairRefusalKind='large-opening'|'open-walk'|'one-sided'|'crosses-itself'|'overlapping-shells'|'still-open'|'too-large';
 /** One kind of change, with how often it was made. `at` is a point of the first place, in the mesh's own frame. */
 export interface MeshRepairChange {readonly kind:MeshRepairChangeKind;readonly count:number;readonly areaMm2?:number;readonly at?:Vec3;/** Edges of an opening (closed-opening). */readonly edges?:number;readonly flat?:boolean;readonly volumeBeforeMm3?:number;readonly volumeAfterMm3?:number}
@@ -80,6 +80,7 @@ export function describeRepairChange(change:MeshRepairChange,node?:SolidNode):st
   case 'closed-opening':return change.flat?t`Closed a flat opening of ${n(change.areaMm2??0,1)} mm² (${n(change.edges??0)} edges)${at}.`:t`Closed an opening of ${n(change.areaMm2??0,1)} mm² with the smallest surface over its rim (${n(change.edges??0)} edges)${at}.`;
   case 'loose-piece':return one?t`Removed 1 loose open piece of ${n(change.areaMm2??0,2)} mm² (no volume).`:t`Removed ${n(c)} loose open pieces of ${n(change.areaMm2??0,2)} mm² in all (no volume).`;
   case 'merged-shells':return t`Merged ${n(c)} overlapping shells into one solid: ${n(change.volumeBeforeMm3??0,1)} mm³ before (the overlap counted twice), ${n(change.volumeAfterMm3??0,1)} mm³ now.`;
+  case 'resolved-self-crossing':return one?t`Repaired 1 localized self-crossing triangle pair by excising and recapping${at}.`:t`Repaired ${n(c)} localized self-crossing triangle pairs by excising and recapping${at}.`;
  }
 }
 /** Why a part of the mesh was left as it is. */
