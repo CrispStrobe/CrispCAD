@@ -125,5 +125,7 @@ export const messages: Record<string,string> = {
   "Export joint CSV": "Gelenkdaten als CSV exportieren",
   "Joint telemetry": "Gelenk-Telemetrie",
   "There are no solid bodies to export": "Es gibt keine Volumenkörper zum Exportieren",
-  "Show CoM & inertia axes": "Schwerpunkt & Trägheitsachsen anzeigen"
+  "Show CoM & inertia axes": "Schwerpunkt & Trägheitsachsen anzeigen",
+  "MJCF · MuJoCo mechanism with closed loops (XML and STL meshes in a ZIP)": "MJCF · MuJoCo-Mechanismus mit geschlossenen Schleifen (XML und STL-Netze als ZIP)",
+  "SDFormat · Gazebo/Drake mechanism with closed loops (SDF and STL meshes in a ZIP)": "SDFormat · Gazebo/Drake-Mechanismus mit geschlossenen Schleifen (SDF und STL-Netze als ZIP)"
 };
