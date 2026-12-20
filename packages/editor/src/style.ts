@@ -171,6 +171,8 @@ export const editorStyle = `
 /* The bar for a chosen edge or face: placed beside the body (bar-placement.ts), or docked over the workplane controls. */
 .selection-bar{position:absolute;z-index:6;display:flex;align-items:center;gap:8px;width:max-content;padding:6px 6px 6px 14px;background:#17232ef2;border:1px solid #67757b;border-radius:12px;box-shadow:0 6px 24px #0006;color:#e7edf5}
 .selection-bar[data-side=docked]{left:50%;bottom:6px;transform:translateX(-50%)}.viewport[data-selection-bar=docked]>.plane-bar{visibility:hidden}
+.selection-bar.body-bar{bottom:44px;padding:4px 6px;max-width:calc(100% - 16px)}.selection-bar.body-bar .selection-bar-tools{flex-wrap:wrap;justify-content:center}.selection-bar.body-bar button{min-height:36px;padding:4px 10px;font-size:12.5px}
+@media(pointer:coarse){.selection-bar.body-bar button{min-height:44px;padding:6px 12px}}
 .selection-bar[hidden],.selection-bar button[hidden]{display:none}
 .selection-bar p{margin:0;font-size:13px;min-width:0;max-width:36ch}
 .selection-bar-tools{display:flex;gap:6px}.selection-bar-tools:not(:has(button:not([hidden]))){display:none}.selection-bar-entries{display:contents}.selection-bar-tools button[data-refused]{opacity:.6;border-style:dashed}

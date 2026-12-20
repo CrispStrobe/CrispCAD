@@ -1082,5 +1082,18 @@ export const messages: Record<string,string> = {
   "Dock shape library in right pane": "Formenbibliothek rechts andocken",
   "Open shape library as dialog": "Formenbibliothek als Dialog öffnen",
   "Dimension expressions": "Maßausdrücke",
-  "Drag to change dimensions": "Ziehen zum Ändern der Maße"
+  "Drag to change dimensions": "Ziehen zum Ändern der Maße",
+  "Body actions": "Körper-Aktionen",
+  "Bevel": "Fasen",
+  "Hollow the body, open at a face (shell)": "Körper aushöhlen, an einer Fläche offen (Schale)",
+  "Mirror the selected body across a plane": "Ausgewählten Körper an einer Ebene spiegeln",
+  "Repeat the selected body in a line or circle": "Ausgewählten Körper linear oder kreisförmig wiederholen",
+  "Split the selected body with a plane": "Ausgewählten Körper mit einer Ebene teilen",
+  "Check and repair an imported triangle mesh": "Importiertes Dreiecksnetz prüfen und reparieren",
+  "Lay flat": "Flach legen",
+  "Put a flat face down on the build plate": "Eine flache Fläche auf die Bauplatte legen",
+  "Combine the selected bodies into one solid": "Ausgewählte Körper zu einem Festkörper vereinigen",
+  "Cut the later selected bodies out of the first": "Nachfolgend ausgewählte Körper vom ersten abziehen",
+  "Keep only the volume shared by the selected bodies": "Nur das gemeinsame Volumen der ausgewählten Körper behalten",
+  "Triangle mesh — exact Round, Bevel and Hollow require a solid body (primitive, sketch, code or STEP).": "Dreiecksnetz – exaktes Abrunden, Fasen und Aushöhlen erfordert einen Festkörper (Grundform, Skizze, Code oder STEP)."
 };
