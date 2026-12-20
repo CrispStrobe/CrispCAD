@@ -620,7 +620,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             if (window.smokeParametersApplied) {
               const panel = root.querySelector('.parameters-dialog'), status = panel.querySelector('.parameter-status').textContent;
               if (status.includes('Applying parameters')) return 'waiting';
-              if (!status.includes('Parameters applied')) return 'parameter failure';
+              if (!status.includes('Parameters applied')) return 'parameter failure: status=' + status;
               panel.close(); return 'parameterized';
             }
             root.querySelector('button[aria-label="Parameters"]').click();
@@ -634,7 +634,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             click('Apply parameters'); window.smokeParametersApplied = true; return 'waiting';
           }
           const doc = JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1'));
-          if ((doc.version !== 2 && doc.version !== 3 && doc.version !== 4) || doc.nodes[doc.roots[0]].size[0] !== 40) return 'parameter failure';
+          if ((doc.version !== 2 && doc.version !== 3 && doc.version !== 4) || doc.nodes[doc.roots[0]].size[0] !== 40) return 'parameter failure: v=' + doc.version + ' size0=' + doc.nodes[doc.roots[0]]?.size?.[0];
           if (\(smokeStage) === 2) return 'reload';
           if (\(smokeStage) === 3) { root.querySelector('#library').click(); return 'history'; }
           if (\(smokeStage) === 4) {document.querySelector('.library-dialog')?.close();root.querySelector('[data-testid="object-name"]').click();return 'commands';}
@@ -729,7 +729,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             if result as? String == "code-created" {self.smokeStage=14}
             if result as? String == "model-source-command" {self.smokeStage=15;perform("model-source")}
             if result as? String == "model-library-command" {self.smokeStage=16;perform("model-library")}
-            if ["parameter failure", "feature failure", "bridge missing"].contains(result as? String ?? "") { self.fail(result as? String ?? "Verification failed"); return }
+            if let s = result as? String, s.hasPrefix("parameter failure") || ["feature failure", "bridge missing"].contains(s) { self.fail(s); return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.pollSmoke() }
         }
     }

@@ -75,7 +75,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 async function record(document:CadDocument,label:string,parentId?:string){
  const token=++saveToken;badge.textContent=t('Saving iteration…');badge.className='';
  scheduleLocalSnapshot(document);
- try{const store=await historyStore;const revision=await store.append(document,label,parentId);if(token===saveToken){badge.textContent=localCacheFailed?t`Iteration ${revision.serial} saved · workspace cache unavailable`:t`Saved · iteration ${revision.serial}`;badge.title=badge.textContent;badge.className='';await historyUI.refresh(document.id,revision.id);}scheduleLibrarySave(document.id,error=>{badge.textContent=t`Library file save failed: ${String(error)}`;badge.title=badge.textContent;badge.className='error';});}
+ try{const store=await historyStore;const revision=await store.append(document,label,parentId);flushLocalSnapshot();if(token===saveToken){badge.textContent=localCacheFailed?t`Iteration ${revision.serial} saved · workspace cache unavailable`:t`Saved · iteration ${revision.serial}`;badge.title=badge.textContent;badge.className='';await historyUI.refresh(document.id,revision.id);}scheduleLibrarySave(document.id,error=>{badge.textContent=t`Library file save failed: ${String(error)}`;badge.title=badge.textContent;badge.className='error';});}
  catch(error){if(token===saveToken){badge.textContent=t('History save failed · keep this window open');badge.title=badge.textContent;badge.className='error';}throw error;}
 }
 let initial: CadDocument | undefined; let failedRaw: string | null = null;
