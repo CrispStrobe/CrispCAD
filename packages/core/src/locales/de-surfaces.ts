@@ -247,4 +247,8 @@ export const messages:Record<string,string>={
  "{0}: U curves must cross the V curves in strictly increasing order.":"{0}: Die U-Kurven müssen die V-Kurven in streng aufsteigender Reihenfolge kreuzen.",
  "{0}: only a single-face sheet can be extended.":"{0}: Nur eine Fläche mit einer einzigen Teilfläche kann erweitert werden.",
  "Select one sheet to extend.":"Wähle eine Fläche zum Erweitern aus.",
+ "Coons":"Coons",
+ "A smooth patch bounded by four closed edges (Coons)":"Eine glatte Fläche aus vier geschlossenen Randkanten (Coons)",
+ "Choose four edges forming a closed loop for a Coons patch.":"Wähle vier Kanten als geschlossene Schleife für eine Coons-Fläche.",
+ "Coons patch":"Coons-Fläche",
 };

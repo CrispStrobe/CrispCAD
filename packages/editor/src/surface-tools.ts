@@ -33,7 +33,7 @@ function band(a:readonly Vec3[],b:readonly Vec3[]):ToolPreview{
 /** The points of a chain of edges, start to end. */
 const chainPoints=(edges:readonly {points:readonly (readonly number[])[]}[])=>edges.flatMap((edge,i)=>i?edge.points.slice(1):edge.points) as Vec3[];
 
-export type SurfaceMode='between'|'along'|'fill';
+export type SurfaceMode='between'|'along'|'fill'|'coons';
 export interface SurfaceToolState {chosen:number[];mode:SurfaceMode;distance:FeatureScalar;direction:string}
 const DIRECTIONS:readonly (readonly [string,Vec3])[]=[['+Z',[0,0,1]],['-Z',[0,0,-1]],['+X',[1,0,0]],['-X',[-1,0,0]],['+Y',[0,1,0]],['-Y',[0,-1,0]]];
 /** Whether chosen edges join into one closed loop. */
@@ -64,7 +64,7 @@ export function surfaceTool(options:{doc:CadDocument;parts:BodyParts;choice?:Pic
  state.chosen=chosen;let changed=()=>{};
  const fields=document.createElement('div');fields.className='tool-fields';
  const segments=document.createElement('div');segments.className='tool-segments';segments.setAttribute('role','group');segments.setAttribute('aria-label',t('Surface'));
- for(const [mode,label,hint] of [['between',t('Between'),t('The surface between two edges (ruled)')],['along',t('Along'),t('The edges pulled along a direction')],['fill',t('Fill'),t('A surface filling a closed loop of edges')]] as const){
+ for(const [mode,label,hint] of [['between',t('Between'),t('The surface between two edges (ruled)')],['along',t('Along'),t('The edges pulled along a direction')],['fill',t('Fill'),t('A surface filling a closed loop of edges')],['coons',t('Coons'),t('A smooth patch bounded by four closed edges (Coons)')]] as const){
   const button=document.createElement('button');button.type='button';button.textContent=label;button.title=hint;button.setAttribute('aria-pressed',String(state.mode===mode));
   button.onclick=()=>{if(state.mode===mode||!options.restart)return;options.restart(surfaceTool({...options,state:{...state,mode}}));};segments.append(button);
  }
@@ -77,7 +77,7 @@ export function surfaceTool(options:{doc:CadDocument;parts:BodyParts;choice?:Pic
  function curves():SurfaceCurve[]{
   if(state.mode==='between')return edges().map(edgeCurve);
   const chain=chainEdges(edges());
-  if(state.mode==='fill')return chain.map(edgeCurve);
+  if(state.mode==='fill'||state.mode==='coons')return chain.map(edgeCurve);
   const parts=chain.map(edgeCurve);return [{start:parts[0].start,segments:parts.flatMap(c=>c.segments)}];
  }
  const missing=()=>{
@@ -85,6 +85,7 @@ export function surfaceTool(options:{doc:CadDocument;parts:BodyParts;choice?:Pic
   if(state.mode==='between'&&state.chosen.length!==2)return t('Choose two edges: the surface spans between them.');
   try{chainEdges(edges());}catch{if(state.mode!=='between')return t('The edges chosen do not join end to end into one chain.');}
   if(state.mode==='fill'&&!closedLoop(parts,state.chosen))return t('Choose edges that go all the way round: a fill needs a closed loop.');
+  if(state.mode==='coons'&&(state.chosen.length!==4||!closedLoop(parts,state.chosen)))return t('Choose four edges forming a closed loop for a Coons patch.');
   return undefined;
  };
  const definition=(value:FeatureScalar):SurfaceDefinition=>({from:state.mode,curves:curves(),...(state.mode==='along'?{direction:direction(),distance:value}:{})});
@@ -92,7 +93,7 @@ export function surfaceTool(options:{doc:CadDocument;parts:BodyParts;choice?:Pic
   value:{label:t('Distance'),unit:'mm',min:.1,max:10_000,initial:state.distance,...(state.mode==='along'?{}:{hidden:true})},
   fields,connect(next){changed=next;},
   chosen:()=>({edges:state.chosen,faces:[]}),state:()=>JSON.stringify([state.chosen,state.mode,state.direction]),
-  summary:()=>`${describeChoice({parts,edges:state.chosen,faces:[]})} · ${state.mode==='between'?t('between them'):state.mode==='fill'?t('filled'):t`along ${state.direction}`}`,
+  summary:()=>`${describeChoice({parts,edges:state.chosen,faces:[]})} · ${state.mode==='between'?t('between them'):state.mode==='fill'?t('filled'):state.mode==='coons'?t('Coons patch'):t`along ${state.direction}`}`,
   missing,
   tap({edge}){
    if(edge===undefined||!usable.has(edge))return t('Choose an edge of the body.');
