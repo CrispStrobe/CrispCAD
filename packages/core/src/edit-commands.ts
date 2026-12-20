@@ -22,7 +22,7 @@ import {deletionImpact,unknownDeletionImpact} from './deletion-impact.js';
 import {axisIndex,computeAlignOffsets,computeDistributeOffsets,measureBoxDistance,measurePointDistance} from './align.js';
 import type {AlignAxis,AlignMode,DistributeMode} from './align.js';
 
-export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','align','distribute','distance','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
+export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','align','distribute','distance','text','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
 export type EditCommandName=typeof EDIT_COMMANDS[number];
 /** Body bounds in world millimetres, for `drop` (the assembly host's `bounds`). */
 export interface EditHost {bounds(doc:CadDocument,signal?:AbortSignal):Promise<ExplodeBodyBounds[]>}
@@ -206,6 +206,39 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
    if(!bA||!bB)throw new Error(t('Both bodies must have evaluated geometry to measure their distance.'));
    const m=measureBoxDistance({id:idA,min:bA.min,max:bA.max},{id:idB,min:bB.min,max:bB.max});
    return t`${document.nodes[idA].name} to ${document.nodes[idB].name}: center distance ${fmt(m.distance)} mm (ΔX ${fmt(m.dx)}, ΔY ${fmt(m.dy)}, ΔZ ${fmt(m.dz)} mm) · box clearance ${fmt(m.clearance)} mm.`;
+  }};
+ }
+ if(name==='text'){
+  const usage=t('Usage: text "<label>" [size] [height] [--font sans|serif|mono] [--name "name"].');
+  if(!tokens.length)throw new Error(usage);
+  const label=tokens[0].value.trim();
+  if(!label||[...label].length>48||/[\u0000-\u001f]/.test(label))throw new Error(t('Enter 1–48 printable characters for 3D text.'));
+  let size=12,height=3,font:'sans'|'serif'|'mono'='sans',customName:string|undefined;
+  const nums:number[]=[];
+  for(let i=1;i<tokens.length;i++){
+   const tok=tokens[i];
+   if(!tok.quoted&&tok.value.toLowerCase()==='--font'){
+    const f=tokens[++i]?.value.toLowerCase();
+    if(f!=='sans'&&f!=='serif'&&f!=='mono')throw new Error(usage);
+    font=f;
+   }else if(!tok.quoted&&tok.value.toLowerCase()==='--name'){
+    const n=tokens[++i]?.value.trim();
+    if(!n)throw new Error(usage);
+    customName=n;
+   }else if(!tok.quoted&&numberPattern.test(tok.value)){
+    const v=Number(tok.value);
+    if(!(v>=0.5&&v<=5000))throw new Error(usage);
+    nums.push(v);
+   }else throw new Error(usage);
+  }
+  if(nums.length>2)throw new Error(usage);
+  if(nums[0]!==undefined)size=nums[0];
+  if(nums[1]!==undefined)height=nums[1];
+  const source=`return extrudeProfile(${height}, text2d(${JSON.stringify(label)}, ${size}, ${JSON.stringify(font)}, "center", "center", 1, 8));`;
+  const invocation=invocationOf('text',[quote(label),String(size),String(height),'--font',font,...(customName?['--name',quote(customName)]:[])]);
+  return {invocation,edits:true,run(target){
+   const id=target.addCode({version:1,language:'brickwright-cad-script',parameters:{},source},customName??label);
+   return t`Added 3D text ${target.state.document.nodes[id].name} (${size} mm, height ${height} mm, ${font}).`;
   }};
  }
  if(name==='mirror'){

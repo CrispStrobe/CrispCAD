@@ -151,6 +151,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('view',2,'properties','Properties'),
  entry('view',2,'model-source','Model source'),
  entry('object',0,'shapes','Find a shape'),
+ entry('object',0,'add-text','Add 3D Text',{hint:'Insert editable extruded 3D text on the workplane'}),
  entry('object',0,'sketch','Sketch & extrude'),
  entry('object',0,'sketch-path','Sketch path'),
  entry('object',0,'revolve','Revolve'),

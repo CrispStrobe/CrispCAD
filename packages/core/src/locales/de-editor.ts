@@ -1127,5 +1127,8 @@ export const messages: Record<string,string> = {
   "Measure again": "Erneut messen",
   "Click the first point on any body or the workplane…": "Klicke den ersten Punkt auf einem Körper oder der Arbeitsebene…",
   "First point ({0}, {1}, {2} mm). Click the second point…": "Erster Punkt ({0}, {1}, {2} mm). Klicke den zweiten Punkt…",
-  "Distance: {0} mm · ΔX {1} · ΔY {2} · ΔZ {3} mm": "Abstand: {0} mm · ΔX {1} · ΔY {2} · ΔZ {3} mm"
+  "Distance: {0} mm · ΔX {1} · ΔY {2} · ΔZ {3} mm": "Abstand: {0} mm · ΔX {1} · ΔY {2} · ΔZ {3} mm",
+  "Usage: text \"<label>\" [size] [height] [--font sans|serif|mono] [--name \"name\"].": "Verwendung: text \"<Text>\" [Größe] [Höhe] [--font sans|serif|mono] [--name \"Name\"].",
+  "Enter 1–48 printable characters for 3D text.": "Gib 1–48 druckbare Zeichen für 3D-Text ein.",
+  "Added 3D text {0} ({1} mm, height {2} mm, {3}).": "3D-Text {0} hinzugefügt ({1} mm, Höhe {2} mm, {3})."
 };

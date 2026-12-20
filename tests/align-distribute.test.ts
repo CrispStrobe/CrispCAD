@@ -82,4 +82,16 @@ describe('Align & Distribute (P44a)',()=>{
   expect(bodies.output).toContain('center distance 25 mm');
   expect(bodies.output).toContain('box clearance 15 mm');
  });
+
+ it('creates extruded 3D text via the text CLI command (P44c)',async()=>{
+  const kernel=await createGeometryKernel();
+  const session=createCadSession();
+  const runner=createCommandRunner(session);
+  const res=await runner.runAsync('text "CAD" 14 4 --font sans --name Logo');
+  expect(res.output).toMatch(/Added 3D text Logo \(14 mm, height 4 mm, sans\)/);
+  const evaluated=kernel.evaluate(session.state.document);
+  expect(evaluated.bodies).toHaveLength(1);
+  expect(evaluated.bodies[0].volume).toBeGreaterThan(50);
+  expect(evaluated.bodies[0].bounds.max[2]-evaluated.bodies[0].bounds.min[2]).toBeCloseTo(4,3);
+ });
 });
