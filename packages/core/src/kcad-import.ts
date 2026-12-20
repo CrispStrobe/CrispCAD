@@ -949,23 +949,64 @@ export function importKernelCAD(source:string,overrides:Record<string,number|str
      }
     }
    };
+   const unwrapFeatures=(source:string):{baseSource:string;applied:KcadFeature[]}=>{
+    const applied:KcadFeature[]=[],seen=new Set<number>();
+    let cur=source,guard=0;
+    while(KCAD_FEATURE.test(cur)&&guard++<32){
+     cur=cur.replace(/\bkcadFeature_(\d+)\b/g,(full,idxStr)=>{
+      const i=Number(idxStr),feat=features[i];
+      if(!feat||seen.has(i))return full;
+      seen.add(i);applied.push(feat);
+      return feat.source;
+     });
+    }
+    return {baseSource:cur,applied};
+   };
    const resolveTopologyOrigin=(ref:string,partShape:Shape):{origin:Vec3;axis:Vec3}|undefined=>{
     const trimmed=ref.trim();
     const canonical=/^(?:@kc\[[^/\]]+\/face\/)?(top|bottom|front|back|left|right|center)\]?$/i.exec(trimmed);
-    if(canonical&&!KCAD_FEATURE.test(partShape.source)){
-     let tree;try{tree=compileCode({version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:programSource(partShape.source)}).shape;}catch{tree=undefined;}
-     if(tree){
-      const b=shapeBoundsBySide(tree);
-      if(!b.min.some(v=>v===undefined)&&!b.max.some(v=>v===undefined)){
-       const min=b.min as Vec3,max=b.max as Vec3,cx=(min[0]+max[0])/2,cy=(min[1]+max[1])/2,cz=(min[2]+max[2])/2;
-       switch(canonical[1].toLowerCase()){
-        case 'top':return {origin:[cx,cy,max[2]],axis:[0,0,1]};
-        case 'bottom':return {origin:[cx,cy,min[2]],axis:[0,0,-1]};
-        case 'front':return {origin:[cx,min[1],cz],axis:[0,-1,0]};
-        case 'back':return {origin:[cx,max[1],cz],axis:[0,1,0]};
-        case 'left':return {origin:[min[0],cy,cz],axis:[-1,0,0]};
-        case 'right':return {origin:[max[0],cy,cz],axis:[1,0,0]};
-        case 'center':return {origin:[cx,cy,cz],axis:[0,0,1]};
+    const innerMatch=/^(?:@kc\[[^/\]]+\/face\/|(?:[A-Za-z][\w-]*)\.)?(inner-(?:top|bottom|front|back|left|right)|cavity|inner-floor)\]?$/i.exec(trimmed);
+    if(canonical||innerMatch){
+     const {baseSource,applied}=unwrapFeatures(partShape.source);
+     if(!KCAD_FEATURE.test(baseSource)){
+      let tree;try{tree=compileCode({version:CAD_SCRIPT_REVISION,language:'brickwright-cad-script',parameters:{},source:programSource(baseSource)}).shape;}catch{tree=undefined;}
+      if(tree){
+       const b=shapeBoundsBySide(tree);
+       if(!b.min.some(v=>v===undefined)&&!b.max.some(v=>v===undefined)){
+        const min=[...(b.min as Vec3)] as Vec3,max=[...(b.max as Vec3)] as Vec3;
+        const shells=applied.filter(f=>f.operation==='shell'&&typeof f.wall==='number'&&f.wall>0);
+        for(const sh of shells){
+         if(sh.outward){
+          const openSides=new Set((sh.open??[]).map(q=>'side' in q?q.side:undefined));
+          if(!openSides.has('left'))min[0]-=sh.wall!;
+          if(!openSides.has('right'))max[0]+=sh.wall!;
+          if(!openSides.has('front'))min[1]-=sh.wall!;
+          if(!openSides.has('back'))max[1]+=sh.wall!;
+          if(!openSides.has('bottom'))min[2]-=sh.wall!;
+          if(!openSides.has('top'))max[2]+=sh.wall!;
+         }
+        }
+        const cx=(min[0]+max[0])/2,cy=(min[1]+max[1])/2,cz=(min[2]+max[2])/2;
+        if(canonical){
+         switch(canonical[1].toLowerCase()){
+          case 'top':return {origin:[cx,cy,max[2]],axis:[0,0,1]};
+          case 'bottom':return {origin:[cx,cy,min[2]],axis:[0,0,-1]};
+          case 'front':return {origin:[cx,min[1],cz],axis:[0,-1,0]};
+          case 'back':return {origin:[cx,max[1],cz],axis:[0,1,0]};
+          case 'left':return {origin:[min[0],cy,cz],axis:[-1,0,0]};
+          case 'right':return {origin:[max[0],cy,cz],axis:[1,0,0]};
+          case 'center':return {origin:[cx,cy,cz],axis:[0,0,1]};
+         }
+        }else if(innerMatch&&shells.length){
+         const wall=shells[0].wall!,inward=shells[0].outward?0:wall;
+         const key=innerMatch[1].toLowerCase();
+         if(key==='inner-bottom'||key==='inner-floor')return {origin:[cx,cy,min[2]+inward],axis:[0,0,1]};
+         if(key==='inner-top'||key==='cavity')return {origin:[cx,cy,max[2]-inward],axis:[0,0,-1]};
+         if(key==='inner-front')return {origin:[cx,min[1]+inward,cz],axis:[0,1,0]};
+         if(key==='inner-back')return {origin:[cx,max[1]-inward,cz],axis:[0,-1,0]};
+         if(key==='inner-left')return {origin:[min[0]+inward,cy,cz],axis:[1,0,0]};
+         if(key==='inner-right')return {origin:[max[0]-inward,cy,cz],axis:[-1,0,0]};
+        }
        }
       }
      }

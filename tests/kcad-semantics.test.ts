@@ -240,4 +240,26 @@ return a.model();
   expect(result.parts[1].program.source).toContain('move([38, 10, 10]');
   expect(result.joints?.length).toBeGreaterThanOrEqual(1);
  });
+
+ it('resolves exact-feature-born topology connector origins on filleted and shelled parts (PLAN.md P9)',()=>{
+  const script=`
+const housing = box(40, 30, 20, false).fillet(2).shell(3, { face: 'top' });
+const board = box(20, 15, 2, false);
+const a = assembly('shelled-mount');
+const pHousing = a.part('housing', housing);
+pHousing.connector('topRim', { origin: 'top' });
+pHousing.connector('innerFloor', { origin: '@kc[shell1/face/inner-bottom]' });
+const pBoard = a.part('board', board, {
+  connectors: { seat: { origin: 'bottom' } },
+  connect: { connector: 'seat', to: pHousing.connector('innerFloor') }
+});
+return a.model();
+`;
+  const result=importKernelCAD(mit+script,{},{features:true});
+  expect(result.featureParts?.map(p=>p.name)).toEqual(['housing','board']);
+  // Housing [0..40, 0..30, 0..20] shelled inward by 3 mm -> inner-bottom is at [20, 15, 3].
+  // Board [0..20, 0..15, 0..2] bottom center is [10, 7.5, 0], so connecting moves it by [10, 7.5, 3].
+  expect(result.parts.find(p=>p.name==='board')!.program.source).toContain('move([10, 7.5, 3]');
+  expect(result.joints?.length).toBeGreaterThanOrEqual(1);
+ });
 });

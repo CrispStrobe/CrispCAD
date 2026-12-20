@@ -91,7 +91,7 @@ joint; a real weighed and timed print against the estimate. (Profile export/impo
 
 **P6. IGES: remaining coverage.** Real permissively licensed IGES corpus files; open sheets only if the owner wants them. (Conic arcs 104, parametric splines 112/114, repeated 408 linked instances, and the IGES activity chip are done — HISTORY.md.) [IGES-IMPORT.md](IGES-IMPORT.md).
 
-**P9. kernelCAD converter: what is not converted.** Deferred exact-feature-born topology connector origins and smaller items (tree-topology `connect`, `part.connector` with numeric `vec3`, canonical face, and named-feature `@kc[owner/face|edge/slot]` / `owner.slot` / `faceLabels` alias topology origins, `mate` poses, closed kinematic mate loops, long shallow arcs, axial helix sweeps with holes, and CrispCAD `CadJoint` mapping are done — HISTORY.md). [KERNELCAD-COVERAGE.md](KERNELCAD-COVERAGE.md#not-converted-yet-planmd-p9).
+**P9. kernelCAD converter: what is not converted.** Smaller edge cases only (smooth lofts with point ends or sections out of order, modelled threads — only when a user's model needs them; assembly connectors including exact-feature-born canonical & shell cavity origins, `mate` poses, closed kinematic mate loops, long shallow arcs, axial helix sweeps with holes, and CrispCAD `CadJoint` mapping are done — HISTORY.md). [KERNELCAD-COVERAGE.md](KERNELCAD-COVERAGE.md#not-converted-yet-planmd-p9).
 
 **P10. Kernel lab: future upstream merges.** Hand-port each new Python-only model to `.kcad.ts`, accept it with the oracle
 (`experiments/python-twin-oracle/`), add the `.py` as a twin. **Done when** a merge leaves every catalog model built natively and

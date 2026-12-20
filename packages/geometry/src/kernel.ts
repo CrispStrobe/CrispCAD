@@ -462,7 +462,7 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
           const mesh=new module.Mesh({numProp:3,vertProperties:new Float32Array(node.display.positions),triVerts:new Uint32Array(node.display.indices)});
           mesh.merge();solid=keep(new module.Manifold(mesh));
         }else{
-          solid=buildCode(compiled.shape);
+          solid=buildCode(scriptShape(node));
           if(solid.isEmpty()||solid.volume()<=1e-8)throw new Error(t('Code produces no printable solid'));
           if(solid.numTri()>200000)throw new GeometryResourceLimitError(t('Evaluated solid exceeds 200000 faces'));
         }
