@@ -173,6 +173,15 @@ export const editorStyle = `
 .selection-bar[data-side=docked]{left:50%;bottom:6px;transform:translateX(-50%)}.viewport[data-selection-bar=docked]>.plane-bar{visibility:hidden}
 .selection-bar.body-bar{bottom:44px;padding:4px 6px;max-width:calc(100% - 16px)}.selection-bar.body-bar .selection-bar-tools{flex-wrap:wrap;justify-content:center}.selection-bar.body-bar button{min-height:36px;padding:4px 10px;font-size:12.5px}
 @media(pointer:coarse){.selection-bar.body-bar button{min-height:44px;padding:6px 12px}}
+.align-panel{position:absolute;left:50%;bottom:96px;transform:translateX(-50%);z-index:8;width:min(420px,calc(100% - 20px));padding:10px 12px;background:#17232ef7;border:1px solid #67757b;border-radius:12px;box-shadow:0 8px 28px #0007;color:#e7edf5;display:grid;gap:8px}
+.align-panel[hidden]{display:none}
+.align-panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.align-panel-close{min-width:36px;min-height:36px;padding:0;font-size:18px;background:transparent;border-color:transparent}
+.align-panel-grid{display:grid;gap:6px}
+.align-row{display:grid;grid-template-columns:20px repeat(4,1fr);align-items:center;gap:6px}
+.align-axis{font-weight:600;font-size:12.5px;color:#9eb3c5;text-align:center}
+.align-row button{min-height:36px;padding:4px 6px;font-size:12.5px}
+@media(pointer:coarse){.align-row button,.align-panel-close{min-height:44px}}
 .selection-bar[hidden],.selection-bar button[hidden]{display:none}
 .selection-bar p{margin:0;font-size:13px;min-width:0;max-width:36ch}
 .selection-bar-tools{display:flex;gap:6px}.selection-bar-tools:not(:has(button:not([hidden]))){display:none}.selection-bar-entries{display:contents}.selection-bar-tools button[data-refused]{opacity:.6;border-style:dashed}

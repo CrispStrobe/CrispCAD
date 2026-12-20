@@ -19,8 +19,10 @@ import type {ParameterUnit,ParametricDesign} from './parameters.js';
 import {physicsMaterials} from './simulation.js';
 import type {ExplodeBodyBounds} from './assembly.js';
 import {deletionImpact,unknownDeletionImpact} from './deletion-impact.js';
+import {axisIndex,computeAlignOffsets,computeDistributeOffsets} from './align.js';
+import type {AlignAxis,AlignMode,DistributeMode} from './align.js';
 
-export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
+export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','align','distribute','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
 export type EditCommandName=typeof EDIT_COMMANDS[number];
 /** Body bounds in world millimetres, for `drop` (the assembly host's `bounds`). */
 export interface EditHost {bounds(doc:CadDocument,signal?:AbortSignal):Promise<ExplodeBodyBounds[]>}
@@ -132,6 +134,53 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
    const commit=()=>target.transform(updates);
    if(record)record(invocationOf('drop',ids.map(quote)),commit);else commit();
    return t`Dropped ${names(document,updates.map(u=>u.id))} to the workplane.`;
+  }};
+ }
+ if(name==='align'){
+  const usage=t('Usage: align <x|y|z> <min|center|max> [all|"name"|id ...].');
+  const axisWord=tokens[0]&&!tokens[0].quoted?tokens[0].value.toLowerCase():'';
+  const modeWord=tokens[1]&&!tokens[1].quoted?tokens[1].value.toLowerCase():'';
+  if(!['x','y','z'].includes(axisWord)||!['min','center','max'].includes(modeWord))throw new Error(usage);
+  const axis=axisWord as AlignAxis,mode=modeWord as AlignMode;
+  const ids=bodiesFrom(session,tokens.slice(2));
+  if(ids.length<2)throw new Error(t('Select or name at least two top-level bodies to align.'));
+  const invocation=invocationOf('align',[axis,mode,...ids.map(quote)]);
+  return {invocation,edits:true,async:true,async run(target,host,signal,record){
+   if(!host)throw new Error(t('align needs evaluated geometry; run it in a host that provides it.'));
+   const document=target.state.document,bounds=new Map((await host.bounds(document,signal)).map(entry=>[entry.id,entry.bounds]));
+   signal?.throwIfAborted();
+   if(target.state.document!==document)throw new Error(t('The model changed while measuring. Run the command again.'));
+   const boxes=ids.filter(id=>document.roots.includes(id)&&bounds.has(id)).map(id=>({id,min:bounds.get(id)!.min,max:bounds.get(id)!.max}));
+   if(boxes.length<2)throw new Error(t('At least two bodies with evaluated geometry are needed to align.'));
+   const k=axisIndex(axis),offsets=computeAlignOffsets(boxes,axis,mode);
+   const updates=boxes.map(b=>{const transform=structuredClone(document.nodes[b.id].transform);transform.position[k]+=offsets.get(b.id)??0;return {id:b.id,transform};});
+   const commit=()=>target.transform(updates);
+   if(record)record(invocation,commit);else commit();
+   return t`Aligned ${names(document,boxes.map(b=>b.id))} on ${axis.toUpperCase()} (${mode}).`;
+  }};
+ }
+ if(name==='distribute'){
+  const usage=t('Usage: distribute <x|y|z> [gaps|centers] [all|"name"|id ...].');
+  const axisWord=tokens[0]&&!tokens[0].quoted?tokens[0].value.toLowerCase():'';
+  if(!['x','y','z'].includes(axisWord))throw new Error(usage);
+  const axis=axisWord as AlignAxis;
+  let rest=tokens.slice(1),mode:DistributeMode='gaps';
+  if(rest[0]&&!rest[0].quoted&&['gaps','centers'].includes(rest[0].value.toLowerCase())){mode=rest[0].value.toLowerCase() as DistributeMode;rest=rest.slice(1);}
+  const ids=bodiesFrom(session,rest);
+  if(ids.length<3)throw new Error(t('Select or name at least three top-level bodies to distribute.'));
+  const invocation=invocationOf('distribute',[axis,mode,...ids.map(quote)]);
+  return {invocation,edits:true,async:true,async run(target,host,signal,record){
+   if(!host)throw new Error(t('distribute needs evaluated geometry; run it in a host that provides it.'));
+   const document=target.state.document,bounds=new Map((await host.bounds(document,signal)).map(entry=>[entry.id,entry.bounds]));
+   signal?.throwIfAborted();
+   if(target.state.document!==document)throw new Error(t('The model changed while measuring. Run the command again.'));
+   const boxes=ids.filter(id=>document.roots.includes(id)&&bounds.has(id)).map(id=>({id,min:bounds.get(id)!.min,max:bounds.get(id)!.max}));
+   if(boxes.length<3)throw new Error(t('At least three bodies with evaluated geometry are needed to distribute.'));
+   const k=axisIndex(axis),offsets=computeDistributeOffsets(boxes,axis,mode);
+   const updates=boxes.map(b=>{const transform=structuredClone(document.nodes[b.id].transform);transform.position[k]+=offsets.get(b.id)??0;return {id:b.id,transform};});
+   const commit=()=>target.transform(updates);
+   if(record)record(invocation,commit);else commit();
+   return t`Distributed ${names(document,boxes.map(b=>b.id))} along ${axis.toUpperCase()} (${mode}).`;
   }};
  }
  if(name==='mirror'){

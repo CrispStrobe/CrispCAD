@@ -146,3 +146,5 @@ export type {AttributionCarrier,ExportFormat,ExportPolicy} from './attributed-ex
 export {readAttributionManifest,ATTRIBUTION_MANIFEST_MAX_BYTES} from './attribution-import.js';
 export type {ImportedAttribution} from './attribution-import.js';
 export {LATEST_DOCUMENT_VERSION,COONS_SURFACE_DOCUMENT_VERSION,SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION} from './document-version.js';
+export {axisIndex,computeAlignOffsets,computeDistributeOffsets} from './align.js';
+export type {AlignAxis,AlignMode,DistributeMode,AlignBodyBox} from './align.js';

@@ -9,7 +9,7 @@ import {toolIcon} from './icons.js';
 export type BodyBarAction=
  |'round-edges'|'bevel-edges'|'hollow-body'|'sketch-on-face'|'hole'
  |'mirror'|'pattern'|'split-body'|'repair-mesh'|'lay-flat'
- |'union'|'subtract'|'intersect';
+ |'union'|'subtract'|'intersect'|'align-bodies';
 
 export interface BodyBarOptions {
  readonly session:CadSession;
@@ -55,6 +55,7 @@ export function mountBodyBar(parent:HTMLElement,options:BodyBarOptions){
   {action:'union',label:t('Union'),hint:t('Combine the selected bodies into one solid'),icon:'Union',mode:'multi'},
   {action:'subtract',label:t('Subtract'),hint:t('Cut the later selected bodies out of the first'),icon:'Subtract',mode:'multi'},
   {action:'intersect',label:t('Intersect'),hint:t('Keep only the volume shared by the selected bodies'),icon:'Intersect',mode:'multi'},
+  {action:'align-bodies',label:t('Align'),hint:t('Align or distribute the selected bodies along X, Y or Z'),icon:'Align',mode:'multi'},
  ];
 
  const buttons=entries.map(entry=>{
