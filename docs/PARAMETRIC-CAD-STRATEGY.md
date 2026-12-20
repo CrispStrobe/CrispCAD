@@ -288,6 +288,6 @@ command with P24, FreeCAD colours and names with P26).
 - With P19: done (`go back to here` view-only rollback and auto-undo of a move that breaks a working feature, naming it — HISTORY.md).
 - With P24: done (`sweep bounds`, MCP tool groups `--tool-groups`, and `suggestMcpFix` actionable recovery hints on every MCP error — HISTORY.md).
 - With P12.0: done (`Take off this edge` in `exact-feature-tools.ts` and tappable next-step status prompts in `packages/editor/src/index.ts` — HISTORY.md).
-- With P12b: surface through a network of curves and from four boundary curves; extend a surface (P12d); split at creases before
-  meshing.
+- With P12b: surface through a network of curves; extend a surface (P12d); split at creases before
+  meshing. (Four-boundary-curve Coons surface patch `surface coons` / version 81 is done — HISTORY.md.)
 - With P16: an agent's edit counts as done only after it was built and looked at.

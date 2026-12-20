@@ -27,11 +27,13 @@ import {geometrySignature} from './hash.js';
 import {evaluateParameters} from './parameters.js';
 import type {CadDocument,SolidNode,Vec3} from './document.js';
 
+import {COONS_SURFACE_DOCUMENT_VERSION} from './document-version.js';
+export {COONS_SURFACE_DOCUMENT_VERSION};
 /** The first document version with surfaces. */
 export const SURFACE_DOCUMENT_VERSION=63;
 /** Document version 75: sheet-to-sheet fillet (`sheet-fillet`) and trimming a sheet by a solid (`trim`). */
 export const SURFACE_ADVANCED_DOCUMENT_VERSION=75;
-export const SURFACE_KINDS=['grid','cloud','between','along','fill'] as const;
+export const SURFACE_KINDS=['grid','cloud','between','along','fill','coons'] as const;
 export type SurfaceFrom=typeof SURFACE_KINDS[number];
 export const SURFACE_OPERATIONS=['thicken','join','split','sheet-fillet','trim'] as const;
 export type SurfaceOperation=typeof SURFACE_OPERATIONS[number];
@@ -111,8 +113,8 @@ const distance=(a:readonly number[],b:readonly number[])=>Math.hypot(a[0]-b[0],a
 /** A surface's definition checked, with its distance resolved. `doc` gives the parameters of a formula. */
 export function checkSurfaceDefinition(value:Record<string,unknown>,doc?:Pick<CadDocument,'parametric'>):SurfaceDefinition&{distanceValue?:number}{
  const from=value.from as SurfaceFrom;
- if(!(SURFACE_KINDS as readonly unknown[]).includes(from))return bad(t('A surface is made from a grid of points, a cloud of points, two curves (between), one curve pulled along a direction, or a closed loop of curves (fill).'));
- const takes:Record<SurfaceFrom,readonly string[]>={grid:['rows'],cloud:['points','controls','smoothing','tolerance'],between:['curves'],along:['curves','direction','distance'],fill:['curves']};
+ if(!(SURFACE_KINDS as readonly unknown[]).includes(from))return bad(t('A surface is made from a grid of points, a cloud of points, two curves (between), one curve pulled along a direction, a closed loop of curves (fill), or four boundary curves (coons).'));
+ const takes:Record<SurfaceFrom,readonly string[]>={grid:['rows'],cloud:['points','controls','smoothing','tolerance'],between:['curves'],along:['curves','direction','distance'],fill:['curves'],coons:['curves']};
  const extra=SURFACE_DEFINITION_KEYS.filter(key=>key!=='from'&&value[key]!==undefined&&!takes[from].includes(key));
  if(extra.length)return bad(t`A surface ${from} has no ${extra.join(', ')}.`);
  const out:SurfaceDefinition&{distanceValue?:number}={from};
@@ -129,16 +131,16 @@ export function checkSurfaceDefinition(value:Record<string,unknown>,doc?:Pick<Ca
   if(value.smoothing!==undefined){if(!finite(value.smoothing)||value.smoothing<0||value.smoothing>1)return bad(t('The smoothing must lie between 0 and 1.'));out.smoothing=value.smoothing;}
   if(value.tolerance!==undefined){if(!finite(value.tolerance)||value.tolerance<=0||value.tolerance>1000)return bad(t('The tolerance of a fitted surface lies between 0 and 1000 mm.'));out.tolerance=value.tolerance;}
  }else{
-  const curves=value.curves,count=from==='between'?2:from==='along'?1:undefined;
+  const curves=value.curves,count=from==='between'?2:from==='along'?1:from==='coons'?4:undefined;
   if(!Array.isArray(curves)||!curves.length||curves.length>MAX_SURFACE_CURVES||count!==undefined&&curves.length!==count)
-   return bad(from==='between'?t('A surface between curves takes two curves.'):from==='along'?t('A surface along a direction takes one curve.'):t`A filled surface takes a closed loop of 1 to ${MAX_SURFACE_CURVES} curves.`);
+   return bad(from==='between'?t('A surface between curves takes two curves.'):from==='along'?t('A surface along a direction takes one curve.'):from==='coons'?t('A Coons surface takes four boundary curves forming a closed loop.'):t`A filled surface takes a closed loop of 1 to ${MAX_SURFACE_CURVES} curves.`);
   let total=0;for(const curve of curves)total+=checkCurve(curve);
   if(total>MAX_CURVE_POINTS)return bad(t`The curves of one surface may hold at most ${MAX_CURVE_POINTS} points.`);
   out.curves=structuredClone(curves as SurfaceCurve[]);
-  if(from==='fill'){
+  if(from==='fill'||from==='coons'){
    const size=Math.max(1,...out.curves.flatMap(c=>c.start.map(Math.abs)));
    // The pieces of the loop follow on each other, and the last ends where the first starts.
-   for(let i=0;i<out.curves.length;i++)if(distance(curveEnd(out.curves[i]),out.curves[(i+1)%out.curves.length].start)>1e-6*size)return bad(t('The curves around a filled surface must form a closed loop, each starting where the one before ends.'));
+   for(let i=0;i<out.curves.length;i++)if(distance(curveEnd(out.curves[i]),out.curves[(i+1)%out.curves.length].start)>1e-6*size)return bad(from==='coons'?t('The four boundary curves of a Coons surface must form a closed loop, each starting where the one before ends.'):t('The curves around a filled surface must form a closed loop, each starting where the one before ends.'));
   }
   if(from==='along'){
    const direction=value.direction;
@@ -158,6 +160,7 @@ const keyPattern=/^\d{1,8}:\d{1,10}:\d{1,10}$/;
 /** Structural checks during document validation. */
 export function checkSurfaceShape(raw:Record<string,unknown>,version:number):boolean{
  if(version<SURFACE_DOCUMENT_VERSION||raw.surfaceVersion!==1||raw.reference!==true||raw.role!==undefined)return false;
+ if(raw.from==='coons'&&version<COONS_SURFACE_DOCUMENT_VERSION)return false;
  if(Object.keys(raw).some(key=>!['id','name','color','transform','reference','provenance','physics','kind','surfaceVersion','display',...SURFACE_DEFINITION_KEYS].includes(key)))return false;
  try{checkSurfaceDefinition(raw);}catch{return false;}
  return raw.display===undefined||checkSheetDisplay(raw.display,true);

@@ -145,4 +145,4 @@ export {attributedExport,attributionLines,creditObj,creditStep,exportPolicy,isPr
 export type {AttributionCarrier,ExportFormat,ExportPolicy} from './attributed-export.js';
 export {readAttributionManifest,ATTRIBUTION_MANIFEST_MAX_BYTES} from './attribution-import.js';
 export type {ImportedAttribution} from './attribution-import.js';
-export {LATEST_DOCUMENT_VERSION} from './document-version.js';
+export {LATEST_DOCUMENT_VERSION,COONS_SURFACE_DOCUMENT_VERSION} from './document-version.js';

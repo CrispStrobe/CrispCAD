@@ -31,6 +31,7 @@ const usage={
  between:()=>t('Usage: surface between <curve> <curve>, surface between "body" edges <a> <b>, or surface between "bodyA" edge <a> "bodyB" edge <b>. A curve is --line "x,y,z x,y,z …", --spline "x,y,z …" or --arc "start via end".'),
  along:()=>t('Usage: surface along <curve>|"body" edges <n> … --direction X,Y,Z --distance <mm> [--name "name"].'),
  fill:()=>t('Usage: surface fill <curve> … (a closed loop), or surface fill "body" edges <n> … [--name "name"].'),
+ coons:()=>t('Usage: surface coons <curve> ×4 (four boundary curves forming a closed loop), or surface coons "body" edges <e1> <e2> <e3> <e4> [--name "name"].'),
  thicken:()=>t('Usage: surface thicken <mm> ["sheet"|id] [--both]. Negative: against the sheet’s normals.'),
  join:()=>t('Usage: surface join "sheet" "sheet" … [--close] [--gap <mm>]. With --close, flat openings are capped.'),
  close:()=>t('Usage: surface close ["sheet"|id] [--gap <mm>]: cap its flat openings and sew them on.'),
@@ -38,7 +39,7 @@ const usage={
  fillet:()=>t('Usage: surface fillet <radius> ["sheetA" "sheetB"]: round blend between two sheets.'),
  trim:()=>t('Usage: surface trim ["sheet"|id] --with "body" [--keep outside|inside]: keep the part of the sheet outside or inside the solid.'),
  edit:()=>t('Usage: surface edit <name|id> [--thickness <mm>] [--radius <mm>] [--both on|off] [--gap <mm>] [--keep above|below|outside|inside] [--distance <mm>] [--direction X,Y,Z] [--tolerance <mm>].'),
- all:()=>t('Usage: surface grid|cloud|between|along|fill|thicken|join|close|cut|fillet|trim|edit|list …. Type help surface.'),
+ all:()=>t('Usage: surface grid|cloud|between|along|fill|coons|thicken|join|close|cut|fillet|trim|edit|list …. Type help surface.'),
 };
 /** Curves typed on the line, or edges of one or two bodies still to be read off the kernel. */
 type CurveInput={readonly curves:SurfaceCurve[]}|{readonly body:string;readonly edges:(number|ExactEdgeReference)[]}|{readonly pairs:readonly {readonly body:string;readonly edge:number|ExactEdgeReference}[]};
@@ -135,8 +136,8 @@ export function parseSurfaceCommand(session:CadSession,tail:string):SurfaceComma
    const definition:SurfaceDefinition={from:'cloud',points:pointsOf(words[0].value),...(values.has('--controls')?{controls:number('--controls')}:{}),...(values.has('--smoothing')?{smoothing:number('--smoothing')}:{}),...(values.has('--tolerance')?{tolerance:number('--tolerance')}:{})};
    return make('cloud',definition,undefined,values,`surface cloud ${quote(words[0].value)}${['--controls','--smoothing','--tolerance'].filter(key=>values.has(key)).map(key=>` ${key} ${values.get(key)}`).join('')}`);
   }
-  case 'between':case 'fill':{
-   const message=action==='between'?usage.between:usage.fill;
+  case 'between':case 'fill':case 'coons':{
+   const message=action==='between'?usage.between:action==='coons'?usage.coons:usage.fill;
    // Two-body form: `surface between "bodyA" edge[s] <a> "bodyB" edge[s] <b>`.
    if(action==='between'&&rest.length>=6&&!rest[1].quoted&&/^edges?$/i.test(rest[1].value)&&!rest[4].quoted&&/^edges?$/i.test(rest[4].value)){
     const {values,words}=readOptions(rest.slice(6),['--name'],[],message);
@@ -149,7 +150,9 @@ export function parseSurfaceCommand(session:CadSession,tail:string):SurfaceComma
    }
    const {words,values,curves,edges}=readOptions(rest,[...CURVE_FLAGS,'edges','--name'],[],message);
    const {input,text}=curveInput(words,curves,edges,message);
-   if(action==='between'&&('curves' in input?input.curves.length:'body' in input?input.edges.length:input.pairs.length)!==2)throw new Error(message());
+   const count='curves' in input?input.curves.length:'body' in input?input.edges.length:input.pairs.length;
+   if(action==='between'&&count!==2)throw new Error(message());
+   if(action==='coons'&&count!==4)throw new Error(message());
    return make(action,{from:action},input,values,`surface ${action}${text}`);
   }
   case 'along':{

@@ -44,7 +44,7 @@ import type { ParametricDesign } from './parameters.js';
 import {mergeFragmentParameters,selectionFragment,uniqueObjectName,offsetPositionExpression} from './fragments.js';
 import {CORNER_RELIEF_DOCUMENT_VERSION,HEM_DOCUMENT_VERSION,PARTIAL_FLANGE_DOCUMENT_VERSION,SHEET_METAL_DOCUMENT_VERSION,needsCornerReliefVersion,needsHemVersion,needsPartialFlangeVersion,needsSheetMetalVersion} from './sheet-metal.js';
 import {FACE_SKETCH_DOCUMENT_VERSION,checkFacePlane,documentUsesFaceSketches,isFaceSketchOperation,needsFaceSketchVersion} from './face-sketch.js';
-import {SURFACE_ADVANCED_DOCUMENT_VERSION,SURFACE_DEFINITION_KEYS,SURFACE_DOCUMENT_VERSION,checkSurfaceDefinition,isSheetNode,isSurfaceOperation,needsAdvancedSurfaceVersion,needsSurfaceVersion,sheetMessage,surfaceKey} from './surfaces.js';
+import {COONS_SURFACE_DOCUMENT_VERSION,SURFACE_ADVANCED_DOCUMENT_VERSION,SURFACE_DEFINITION_KEYS,SURFACE_DOCUMENT_VERSION,checkSurfaceDefinition,isSheetNode,isSurfaceOperation,needsAdvancedSurfaceVersion,needsSurfaceVersion,sheetMessage,surfaceKey} from './surfaces.js';
 import type {SurfaceDefinition} from './surfaces.js';
 import {EXACT_DRAFT_DOCUMENT_VERSION,EXACT_FEATURE_SETTING_KEYS,carryExactFeatureKeys,exactFeatureKey,mapExactFeatureIds,needsExactDraftVersion} from './exact-feature.js';
 import {EDGE_GROUP_DOCUMENT_VERSION,needsEdgeGroupVersion} from './edge-group-rule.js';
@@ -62,7 +62,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80){
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -1069,7 +1069,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       const id=entry.id??newId();
       commit('Add surface',d=>{
         if(Object.hasOwn(d.nodes,id))throw new Error(t('Object identity already exists'));
-        upgradeModelFeatures(d,SURFACE_DOCUMENT_VERSION);
+        upgradeModelFeatures(d,entry.definition.from==='coons'?COONS_SURFACE_DOCUMENT_VERSION:SURFACE_DOCUMENT_VERSION);
         const definition=checkSurfaceDefinition(entry.definition as unknown as Record<string,unknown>,d);delete definition.distanceValue;
         const name=uniqueObjectName(entry.name?.trim()||t('Surface'),new Set(d.roots.map(key=>d.nodes[key].name)));
         d.nodes[id]={id,kind:'surface',surfaceVersion:1,...definition,name,color:entry.color??'#5fa8d3',reference:true,transform:identityTransform()} as SolidNode;
@@ -1086,6 +1086,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         if(node?.kind!=='surface')throw new Error(t('Select a surface'));
         guardConstructionEdit(d,id);
         const checked=checkSurfaceDefinition(definition as unknown as Record<string,unknown>,d);delete checked.distanceValue;
+        if(checked.from==='coons')upgradeModelFeatures(d,COONS_SURFACE_DOCUMENT_VERSION);
         const {id:_id,name,color,transform,reference,provenance,physics}=node;
         d.nodes[id]={id,kind:'surface',surfaceVersion:1,...checked,name,color,transform,reference,...(provenance?{provenance}:{}),...(physics?{physics}:{})} as SolidNode;
         if(display)attachExactDisplay(d,id,display);

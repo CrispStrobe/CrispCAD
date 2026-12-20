@@ -43,6 +43,93 @@ const moved=(curve:SurfaceCurve,by:readonly number[]):SurfaceCurve=>{
 };
 const path=(curve:SurfaceCurve):CurvePath=>({start:curve.start,segments:curve.segments.map(s=>s.kind==='spline'?{kind:'spline',through:s.through}:s)});
 const gap=(a:readonly number[],b:readonly number[])=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+const sub3=(a:readonly number[],b:readonly number[]):Vec3=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const cross3=(a:readonly number[],b:readonly number[]):Vec3=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const dot3=(a:readonly number[],b:readonly number[])=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const lerp3=(a:readonly number[],b:readonly number[],t:number):Vec3=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
+
+/** Dense polyline samples along a 3-point circular arc (excluding start, including end). */
+function sampleArc3(a:Vec3,b:Vec3,c:Vec3,steps=32):Vec3[]{
+ const u=sub3(b,a),v=sub3(c,a),n=cross3(u,v),n2=dot3(n,n);
+ if(n2<1e-18)return [b,c];
+ const u2=dot3(u,u),v2=dot3(v,v),vn=cross3(v,n),nu=cross3(n,u);
+ const center:Vec3=[a[0]+(u2*vn[0]+v2*nu[0])/(2*n2),a[1]+(u2*vn[1]+v2*nu[1])/(2*n2),a[2]+(u2*vn[2]+v2*nu[2])/(2*n2)];
+ const r=gap(a,center);
+ if(!(r>1e-12))return [b,c];
+ const e1:Vec3=[(a[0]-center[0])/r,(a[1]-center[1])/r,(a[2]-center[2])/r];
+ const nLen=Math.sqrt(n2),nUnit:Vec3=[n[0]/nLen,n[1]/nLen,n[2]/nLen];
+ let e2=cross3(nUnit,e1);
+ const angle=(p:Vec3)=>{const d=sub3(p,center),t=Math.atan2(dot3(d,e2),dot3(d,e1));return t<0?t+2*Math.PI:t;};
+ const tb=angle(b);let tc=angle(c);
+ if(tb>tc){e2=[-e2[0],-e2[1],-e2[2]];tc=2*Math.PI-tc;}
+ const out:Vec3[]=[];
+ for(let i=1;i<=steps;i++){
+  const th=tc*(i/steps),cs=Math.cos(th),sn=Math.sin(th);
+  out.push(i===steps?c:[center[0]+r*(cs*e1[0]+sn*e2[0]),center[1]+r*(cs*e1[1]+sn*e2[1]),center[2]+r*(cs*e1[2]+sn*e2[2])]);
+ }
+ return out;
+}
+/** Centripetal Catmull-Rom cubic spline samples through `pts` (excluding pts[0], including last). */
+function sampleSpline(pts:readonly Vec3[],stepsPerSpan=16):Vec3[]{
+ if(pts.length<=2)return pts.slice(1);
+ const m=pts.length,ext:Vec3[]=[[2*pts[0][0]-pts[1][0],2*pts[0][1]-pts[1][1],2*pts[0][2]-pts[1][2]],...pts,[2*pts[m-1][0]-pts[m-2][0],2*pts[m-1][1]-pts[m-2][1],2*pts[m-1][2]-pts[m-2][2]]];
+ const out:Vec3[]=[];
+ for(let i=0;i<m-1;i++){
+  const p0=ext[i],p1=ext[i+1],p2=ext[i+2],p3=ext[i+3];
+  const t0=0,t1=t0+Math.max(1e-6,Math.sqrt(gap(p0,p1))),t2=t1+Math.max(1e-6,Math.sqrt(gap(p1,p2))),t3=t2+Math.max(1e-6,Math.sqrt(gap(p2,p3)));
+  for(let k=1;k<=stepsPerSpan;k++){
+   if(k===stepsPerSpan){out.push(p2);continue;}
+   const t=t1+(t2-t1)*(k/stepsPerSpan);
+   const a1=lerp3(p0,p1,(t-t0)/(t1-t0)),a2=lerp3(p1,p2,(t-t1)/(t2-t1)),a3=lerp3(p2,p3,(t-t2)/(t3-t2));
+   const b1=lerp3(a1,a2,(t-t0)/(t2-t0)),b2=lerp3(a2,a3,(t-t1)/(t3-t1));
+   out.push(lerp3(b1,b2,(t-t1)/(t2-t1)));
+  }
+ }
+ return out;
+}
+/** Uniform arc-length resampling of a SurfaceCurve into `count` points (exact endpoints preserved). */
+function sampleCurve(curve:SurfaceCurve,count:number):Vec3[]{
+ const poly:Vec3[]=[curve.start];let cursor=curve.start;
+ for(const seg of curve.segments){
+  if(seg.kind==='line'){for(let k=1;k<=16;k++)poly.push(k===16?seg.to:lerp3(cursor,seg.to,k/16));cursor=seg.to;}
+  else if(seg.kind==='arc'){poly.push(...sampleArc3(cursor,seg.via,seg.to));cursor=seg.to;}
+  else{poly.push(...sampleSpline([cursor,...seg.through]));cursor=seg.through[seg.through.length-1];}
+ }
+ const cum=[0];
+ for(let i=1;i<poly.length;i++)cum.push(cum[i-1]+gap(poly[i-1],poly[i]));
+ const total=cum[cum.length-1];
+ if(!(total>1e-12))return Array.from({length:count},()=>[...curve.start] as Vec3);
+ const out:Vec3[]=[poly[0]];let seg=0;
+ for(let i=1;i<count-1;i++){
+  const target=total*(i/(count-1));
+  while(seg+1<cum.length-1&&cum[seg+1]<target)seg++;
+  const span=cum[seg+1]-cum[seg],u=span>1e-12?(target-cum[seg])/span:0;
+  out.push(lerp3(poly[seg],poly[seg+1],u));
+ }
+ out.push(poly[poly.length-1]);
+ return out;
+}
+/** Bilinearly blended Coons patch grid from 4 boundary curves [bottom, right, top, left] around a closed loop. */
+export function buildCoonsGrid(curves:readonly SurfaceCurve[],samples=13):Vec3[][]{
+ const bottom=sampleCurve(curves[0],samples),right=sampleCurve(curves[1],samples);
+ const top=sampleCurve(reversed(curves[2]),samples),left=sampleCurve(reversed(curves[3]),samples);
+ const p00=bottom[0],p10=bottom[samples-1],p11=top[samples-1],p01=top[0];
+ const rows:Vec3[][]=[];
+ for(let j=0;j<samples;j++){
+  const v=j/(samples-1),row:Vec3[]=[];
+  for(let i=0;i<samples;i++){
+   const u=i/(samples-1);
+   row.push([0,1,2].map(k=>
+    (1-v)*bottom[i][k]+v*top[i][k]
+    +(1-u)*left[j][k]+u*right[j][k]
+    -(1-u)*(1-v)*p00[k]-u*(1-v)*p10[k]
+    -u*v*p11[k]-(1-u)*v*p01[k]
+   ) as Vec3);
+  }
+  rows.push(row);
+ }
+ return rows;
+}
 /** The second curve of a ruled surface, running the way the first does: ruled from end to start, the surface would twist. */
 export function alignedCurves(a:SurfaceCurve,b:SurfaceCurve):{b:SurfaceCurve;turned:boolean}{
  const along=gap(a.start,b.start)+gap(curveEnd(a),curveEnd(b)),across=gap(a.start,curveEnd(b))+gap(curveEnd(a),b.start);
@@ -77,6 +164,7 @@ export function buildSurface(k:ExactKernel,doc:CadDocument,node:SurfaceNode):{sh
    sheet=k.sheet.ruled(path(node.curves![0]),path(moved(node.curves![0],by)));break;
   }
   case 'fill':sheet=k.sheet.fill(node.curves!.map(path),{tangent:false});break;
+  case 'coons':sheet=k.sheet.grid(buildCoonsGrid(node.curves!));break;
  }
  checkSheet(k,node.name,sheet);
  return {sheet,...(fit?{fit}:{}),...(turned?{turned}:{})};

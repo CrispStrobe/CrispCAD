@@ -278,4 +278,33 @@ describe('surfaces second slice (P12b2, document version 75)',()=>{
   const updated=named(session,'Strip');
   expect(updated.kind==='surface'&&updated.distance).toBe(25);
  });
+
+ it('builds a four-boundary-curve Coons patch (version 81), thickens it cleanly, and rejects invalid boundary loops',async()=>{
+  const {session,run}=make();
+  // Doubly-curved arched saddle/roof patch from two circular arcs and two spline edges.
+  const said=await run('surface coons --arc "0,0,0 15,0,4 30,0,0" --spline "30,0,0 30,10,-2 30,20,0" --arc "30,20,0 15,20,4 0,20,0" --spline "0,20,0 0,10,-2 0,0,0" --name Roof');
+  expect(said).toMatch(/Roof \(.*\): open sheet · \d+\.\d+ mm² · 4 open edges/);
+  const roof=named(session,'Roof');
+  expect(roof).toMatchObject({kind:'surface',from:'coons',reference:true});
+  expect(session.state.document.version).toBe(81);
+  // Gated on version 81: older document versions refuse `from: 'coons'`.
+  expect(()=>validateDocument({...structuredClone(session.state.document),version:80})).toThrow();
+  // Save & load round-trip preserves the Coons definition and display.
+  const reopened=parseDocument(serializeDocument(session.state.document));
+  expect(reopened.nodes).toEqual(session.state.document.nodes);
+  expect(staleExactFeatures(reopened)).toEqual([]);
+  // Thickening into a closed watertight solid passes STEP round-trip.
+  await run('surface thicken 2 Roof');
+  const solid=named(session,'Thickened Roof');
+  const vol=volumeOf(session.state.document,solid.id);
+  expect(vol).toBeGreaterThan(1200);
+  const {report}=printed(session.state.document,solid.id);
+  expect(report.topology.watertight).toBe(true);
+  const {evidence}=exact.stepEvidence({doc:session.state.document});
+  expect(evidence.roundTrip!.pass).toBe(true);
+  expect(evidence.roundTrip!.bodies[0].volumeDeviation).toBeLessThan(1e-5);
+  // Reject wrong curve count and open loop.
+  await expect(run('surface coons --line "0,0,0 10,0,0" --line "10,0,0 10,10,0" --line "10,10,0 0,0,0"')).rejects.toThrow();
+  await expect(run('surface coons --line "0,0,0 10,0,0" --line "10,0,0 10,10,0" --line "10,10,0 0,10,0" --line "0,10,0 0,2,0"')).rejects.toThrow(/closed loop/);
+ });
 });
