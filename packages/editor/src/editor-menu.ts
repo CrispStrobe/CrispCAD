@@ -158,6 +158,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('object',0,'loft-sketches','Loft sketches…',{hint:'Blend a solid smoothly between two or more closed sketches'}),
  entry('object',0,'sweep-sketch','Sweep along path…',{hint:'Sweep a closed profile sketch along a path sketch'}),
  entry('object',0,'datum-planes','Datum plane…',{hint:'Create offset or angled construction planes for sketches'}),
+ entry('object',0,'project-sketch','Project master sketch…',{hint:'Project a closed sketch onto another plane or datum plane with optional offset'}),
  entry('object',0,'code','Code an object'),
  entry('object',0,'parameters','Parameters'),
  entry('object',1,'select','Select'),

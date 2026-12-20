@@ -498,6 +498,7 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
         break;
       }
       case 'mirror': {
+        if(node.suppressed){solid=build(node.source);break;}
         const {axis,offset}=evaluateMirror(node,doc);
         const normal:[number,number,number]=[0,0,0];
         normal[axis]=1;
@@ -510,6 +511,7 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
         break;
       }
       case 'split': {
+        if(node.suppressed){solid=build(node.source);break;}
         // One side of a plane cut (split.ts); an empty side is an error, never an empty body.
         const {normal,offset}=evaluateSplit(node,doc),sign=node.side==='positive'?1:-1;
         solid=keep(build(node.source).trimByPlane(normal.map(v=>sign*v) as Vec3,sign*offset));
@@ -517,6 +519,7 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
         break;
       }
       case 'pattern': {
+        if(node.suppressed){solid=build(node.source);break;}
         const pattern=evaluatePattern(node,doc),source=build(node.source);
         if(source.numTri()*pattern.count>500000)throw new GeometryResourceLimitError(t('Pattern exceeds the 500000 input face limit'));
         const copies=[source];
@@ -546,6 +549,7 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
       }
       case 'surface':throw new Error(sheetMessage(node));
       case 'exact-feature': {
+        if(node.suppressed){solid=build(node.source);break;}
         // Manifold never builds the exact operation; it shows the exact kernel's mesh, and only
         // while that mesh still belongs to the current source geometry and settings.
         if(node.display?.sheet)throw new Error(sheetMessage(node));

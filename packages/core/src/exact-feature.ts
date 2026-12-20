@@ -367,7 +367,7 @@ export function staleExactFeatures(doc:CadDocument,within?:readonly string[]):st
   if(seen.has(id))return;seen.add(id);
   const n=doc.nodes[id];if(!n)return;
   inputs(n).forEach(visit);
-  if(n.kind==='exact-feature'&&n.display?.sourceKey!==exactFeatureKey(doc,id)||n.kind==='surface'&&n.display?.sourceKey!==surfaceKey(doc,id))result.push(id);
+  if(n.kind==='exact-feature'&&!n.suppressed&&n.display?.sourceKey!==exactFeatureKey(doc,id)||n.kind==='surface'&&n.display?.sourceKey!==surfaceKey(doc,id))result.push(id);
   else if(n.kind==='code'){try{if(compileCode(n.program).usesExactPostOp&&n.display?.sourceKey!==exactCodeKey(n.program))result.push(id);}catch{}}
  };
  (within?.length?within:doc.roots).forEach(visit);

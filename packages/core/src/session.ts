@@ -35,8 +35,8 @@ import {compileCode} from './code.js';
 import {hasTriangulatedLofts,normalizeCodeRevisions} from './code-revision.js';
 import {checkSketchCollection,closePathProfile,evaluateSketch,featureValue,isDatumPlane,isSketchFeature} from './features.js';
 import type {DatumPlane,PlanarSketch,SketchFacePlane,SketchPlane,SketchProfile,FeatureScalar,RevolutionFeature,MirrorFeature,PatternFeature,PatternSettings} from './features.js';
-import {DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION} from './document-version.js';
-import {spliceStepBefore} from './body-steps.js';
+import {DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION,FEATURE_TIMELINE_DOCUMENT_VERSION} from './document-version.js';
+import {isSingleInputWrapper,reorderStep,spliceStepBefore,stepsAbove} from './body-steps.js';
 import {EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION,isOutlineCurveRule,needsExtendedSketchConstraintsVersion,outlineBulgesForCurves,outlineCurvesSatisfied,outlineRelationsForSolve,outlineSatisfiesRelations} from './outline-relations.js';
 import type {OutlineSolveRequest} from './outline-relations.js';
 import type {SketchPoint} from './sketch-outline.js';
@@ -927,6 +927,32 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         if(inUse)throw new Error(t`Datum plane is used by sketch ${inUse.name}.`);
         delete d.datumPlanes[id];
         if(!Object.keys(d.datumPlanes).length)delete d.datumPlanes;
+      });
+    },
+    setFeatureSuppressed(stepId:string,suppressed:boolean) {
+      commit(suppressed?'Suppress feature step':'Unsuppress feature step',d=>{
+        const node=d.nodes[stepId];
+        if(!isSingleInputWrapper(node))throw new Error(t('Only single-input feature steps (mirror, pattern, split, exact feature) can be suppressed.'));
+        if(suppressed){
+          d.version=Math.max(d.version,FEATURE_TIMELINE_DOCUMENT_VERSION) as CadDocument['version'];
+          d.nodes[stepId]={...node,suppressed:true as const} as SolidNode;
+        }else{
+          const next={...node} as SolidNode&{suppressed?:true};
+          delete next.suppressed;
+          d.nodes[stepId]=next;
+        }
+        // Clear cached exact displays on downstream exact features so they recompute cleanly.
+        for(const aboveId of stepsAbove(d,stepId)){
+          const n=d.nodes[aboveId];
+          if(n?.kind==='exact-feature'&&'display' in n){const c={...n};delete c.display;d.nodes[aboveId]=c;}
+        }
+      });
+    },
+    reorderFeatureStep(stepId:string,direction:'earlier'|'later') {
+      commit(direction==='earlier'?'Move feature step earlier':'Move feature step later',d=>{
+        const reordered=reorderStep(d,stepId,direction);
+        d.nodes=reordered.nodes;
+        d.roots=reordered.roots;
       });
     },
     addSketch(profile:SketchProfile,options:Pick<SketchPatch,'name'|'plane'|'artworkSourceId'|'artworkProfile'>={}) {

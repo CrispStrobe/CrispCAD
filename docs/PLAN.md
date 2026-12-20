@@ -11,7 +11,7 @@ document versions: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 | Repo | Current state |
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at 8250cad0f; released kernel `@crispcad/exact-kernel` **0.1.19** (`removeFillets`, `removeFaces`, exact mitred creased-sheet `thicken`); catalog 2,402 CC0 models; ratchets green. |
-| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **83** (one constant: `packages/core/src/document-version.ts`). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
+| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **84** (one constant: `packages/core/src/document-version.ts`). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
 | BrickWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **dbdcf899** (#2850, merged 2026-12-19; includes doc versions 75–80, kernel 0.1.19, P42 built-in & lazy Kiri:Moto slicer, P9 closed kinematic mate loops, and P43a–P43e MBD preprocessor workflow). |
 
 ## Rules for every task
@@ -46,7 +46,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 | Order | Task | Note |
 |---|---|---|
 | 1 | P1 BrickWright: pin current CrispCAD | PR #2900 open for `89b674b3` (`#2850` merged for `dbdcf899`) |
-| 2 | P44 everyday modeling & UX gaps | P44h timeline/variable-fillet/master-sketch (P44a–g done) |
+| 2 | P44 everyday modeling & UX gaps | P44h variable-radius fillets (upstream kernel; P44a–g + timeline + master-sketch done) |
 | 3 | P37 printed joints | waiting for test prints |
 | 4 | P26b FreeCAD import | kernel-lab `.brep` healer leftovers |
 | 5 | P2 BrickWright `main` gates | other sessions own most of it |
@@ -62,8 +62,8 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 **P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Recurring sync (PR `#2850` merged 2026-12-19 pinning `dbdcf899`; PR `#2900` open 2026-12-19 pinning `fc0a29ea` with move-drag perf, incremental worker transfer, silent non-exact viewport clicks, SDFormat, CoM gizmo, P27 self-crossing repair, and `0.1.19` identity). **Done when** PR `#2900` merges to BrickWright `main` with green CAD jobs. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).
 
-**P44. Everyday modeling & UX gaps (GUI + CLI + Code).** Scoped in priority order; update `docs/guide/` + `npm run docs:screenshots` as each lands. (P44a Align & Distribute, P44b Interactive 3D Measure/Ruler, P44c 1-click 3D Text, P44d Prismatic Mesh→Solid converter, P44e GUI 4-edge Coons picker, P44f Sketch Loft & Path Sweep, and P44g Reusable Datum Planes & Declarative Code Exact Post-Ops are done — HISTORY.md.)
-- **P44h (L, next):** Live feature-timeline suppression/reordering, variable-radius fillets (upstream kernel), and cross-body master-sketch projection.
+**P44. Everyday modeling & UX gaps (GUI + CLI + Code).** Scoped in priority order; update `docs/guide/` + `npm run docs:screenshots` as each lands. (P44a Align & Distribute, P44b Interactive 3D Measure/Ruler, P44c 1-click 3D Text, P44d Prismatic Mesh→Solid converter, P44e GUI 4-edge Coons picker, P44f Sketch Loft & Path Sweep, P44g Reusable Datum Planes & Declarative Code Exact Post-Ops, and P44h-1/2 Feature-Timeline Suppression/Reordering & Cross-Body Master-Sketch Projection are done — HISTORY.md.)
+- **P44h (upstream kernel):** Variable-radius fillets along edges (requires upstream `@crispcad/exact-kernel` support beyond constant-radius `k.fillet`).
 
 **P37. Joints for printed parts: waiting for test prints.** Snap fit, twist lock (with detent), print-in-place hinge, dovetail, finger and half-lap are built
 (version 71; `tests/browser/print-joints.spec.ts` passes on `chromium` and `ipad`). The owner prints the coupons and stores the best play (`printer pick <fit> <mm>`). **Done when** each was printed and

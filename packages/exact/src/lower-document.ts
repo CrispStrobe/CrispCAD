@@ -278,6 +278,7 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     break;
    }
    case 'mirror':{
+    if(node.suppressed){solid=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes,checks);break;}
     const {axis,offset}=evaluateMirror(node,doc),normal:[number,number,number]=[0,0,0];
     normal[axis]=1;
     const source=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes,checks);
@@ -288,6 +289,7 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     break;
    }
    case 'split':{
+    if(node.suppressed){solid=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes,checks);break;}
     // The exact kernel cuts the B-rep: the cut face is an exact plane, the others keep their surfaces.
     const {normal,offset}=evaluateSplit(node,doc),source=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes,checks);
     const empty=()=>new ExactKernelError('invalid-input',node.side==='positive'?t('Nothing of the body lies on the + side of the split plane'):t('Nothing of the body lies on the − side of the split plane'));
@@ -300,6 +302,7 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     break;
    }
    case 'pattern':{
+    if(node.suppressed){solid=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes,checks);break;}
     const pattern=evaluatePattern(node,doc),source=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes,checks),copies=[source];
     if(pattern.mode==='linear'){
      for(let i=1;i<pattern.count;i++){const delta:[number,number,number]=[0,0,0];delta[pattern.axis]=i*pattern.spacing;copies.push(k.translate(source,delta));}
@@ -328,6 +331,7 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     break;
    }
    case 'exact-feature':{
+    if(node.suppressed){solid=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes,checks);break;}
     // Always rebuilt on the exact source; the stored display mesh is never used here.
     // Edge references need face names on the source (only then are faces named: documents
     // without them lower exactly as before).

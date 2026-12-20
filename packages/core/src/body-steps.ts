@@ -16,6 +16,7 @@ export interface BodyStep {
  readonly id:string;
  readonly name:string;
  readonly kind:string;
+ readonly suppressed?:true;
  /** Secondary inputs of a Boolean (inputs[1..]) or multi-input feature (others), each as its own step sequence. */
  readonly branches:readonly (readonly BodyStep[])[];
 }
@@ -52,6 +53,7 @@ export function bodySteps(doc:CadDocument,topId:string,seen=new Set<string>()):B
   id:node.id,
   name:node.name,
   kind:node.kind==='exact-feature'?node.operation:node.kind,
+  ...(node.suppressed?{suppressed:true as const}:{}),
   branches:branchStepInputs(node)
    .filter(id=>Boolean(doc.nodes[id])&&!seen.has(id))
    .map(id=>bodySteps(doc,id,new Set(seen))),
@@ -140,4 +142,56 @@ export function spliceStepBefore(
  }
  clone.roots=clone.roots.map(id=>id===targetId?inserted.id:id);
  return {document:clone,insertedId:inserted.id,downstream:[]};
+}
+
+/** True when a node is a single-input wrapper step that can be suppressed or reordered on a timeline. */
+export function isSingleInputWrapper(node:SolidNode|undefined):node is Extract<SolidNode,{kind:'mirror'|'pattern'|'split'|'exact-feature'}> {
+ if(!node)return false;
+ if(node.kind==='mirror'||node.kind==='pattern'||node.kind==='split')return true;
+ if(node.kind==='exact-feature'&&!node.others?.length)return true;
+ return false;
+}
+
+/**
+ * Swap a single-input wrapper step (`stepId`) with its immediate adjacent single-input wrapper step
+ * (`earlier` = swap with its upstream `source`; `later` = swap with its downstream parent).
+ * Returns a mutated clone of `doc` with stale exact display caches cleared on the swapped steps.
+ */
+export function reorderStep(doc:CadDocument,stepId:string,direction:'earlier'|'later'):CadDocument{
+ const clone=structuredClone(doc);
+ const node=clone.nodes[stepId];
+ if(!isSingleInputWrapper(node))throw new Error(t('Only single-input feature steps (mirror, pattern, split, exact feature) can be reordered.'));
+ // Identify the adjacent pair (lower -> upper) where upper.source === lower.id
+ let lowerId:string,upperId:string;
+ if(direction==='earlier'){
+  lowerId=node.source;upperId=stepId;
+ }else{
+  const parent=Object.values(clone.nodes).find(n=>isSingleInputWrapper(n)&&n.source===stepId);
+  if(!parent)throw new Error(t('This step is already at the end of its feature chain.'));
+  lowerId=stepId;upperId=parent.id;
+ }
+ const lower=clone.nodes[lowerId],upper=clone.nodes[upperId];
+ if(!isSingleInputWrapper(lower)||!isSingleInputWrapper(upper))throw new Error(t('Cannot reorder past a base solid or multi-input feature.'));
+ const grandSource=lower.source;
+ // Rewire: grandSource -> upper -> lower -> (old parent of upper, or roots)
+ const aboveUpper=Object.values(clone.nodes).find(n=>n.id!==lowerId&&n.id!==upperId&&constructionInputs(n).includes(upperId));
+ upper.source=grandSource;
+ lower.source=upperId;
+ if(aboveUpper){
+  if(aboveUpper.kind==='boolean')aboveUpper.inputs=aboveUpper.inputs.map(id=>id===upperId?lowerId:id);
+  else if(aboveUpper.kind==='exact-feature'){
+   if(aboveUpper.source===upperId)aboveUpper.source=lowerId;
+   if(aboveUpper.others)aboveUpper.others=aboveUpper.others.map(id=>id===upperId?lowerId:id);
+  }else if(aboveUpper.kind==='mirror'||aboveUpper.kind==='pattern'||aboveUpper.kind==='split'){
+   if(aboveUpper.source===upperId)aboveUpper.source=lowerId;
+  }
+ }else{
+  clone.roots=clone.roots.map(id=>id===upperId?lowerId:id);
+ }
+ // Clear cached exact displays on swapped steps and any downstream exact features so they recompute in the new order.
+ for(const id of [upperId,lowerId,...stepsAbove(clone,lowerId)]){
+  const n=clone.nodes[id];
+  if(n?.kind==='exact-feature'&&'display' in n)delete n.display;
+ }
+ return clone;
 }

@@ -5,6 +5,8 @@
 - **GUI:**
   - **New sketch:** Open **Sketch** from the toolbar or `⌘K` → `sketch`, draw rectangles, circles, arcs, or polylines with geometric & dimensional constraints, then extrude or revolve.
   - **Reusable Datum Planes (offset & angled):** Open **Objects › Datum plane…** (or `⌘K` → `Datum plane`) to create named construction planes offset from `XY`/`XZ`/`YZ` and tilted in X/Y/Z, then pick any datum plane directly in the **Sketch** dialog.
+  - **Cross-Body Master-Sketch Projection:** Open **Objects › Project master sketch…** (`project-sketch <sketch> <plane|datum> [--offset <mm>] [--extrude <mm>]`) to project any closed sketch onto another plane or datum plane with optional mating clearance offset, or share one sketch across multiple bodies (`extrude-sketch <sketch> <distance>`).
+  - **Live Feature-Timeline Suppression & Reordering:** In the **Objects** tree, expand **Steps** on any multi-step body to **Suppress / Unsuppress** or reorder (**↑ / ↓**) wrapper steps non-destructively (CLI: `step list`, `step suppress`, `step unsuppress`, `step move <id> earlier|later`).
   - **Sketch on a flat face:** Select any solid body → click **Sketch on face** in the bottom bar (or press `Enter`, tap a flat face, and click **Sketch here**). Draw a profile and choose **Extrude** (add material) or **Cut** (pocket / through-hole). The sketch stays attached to that face when upstream dimensions change.
 - **Terminal / CLI:**
   ```text

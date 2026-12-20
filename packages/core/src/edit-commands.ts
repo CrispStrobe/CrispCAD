@@ -20,10 +20,12 @@ import {physicsMaterials} from './simulation.js';
 import type {ExplodeBodyBounds} from './assembly.js';
 import {deletionImpact,unknownDeletionImpact} from './deletion-impact.js';
 import {buildSketchLoftSource,buildSketchSweepSource} from './loft-sweep.js';
+import {buildProjectedSketchProfile,resolvePlaneChoice} from './sketch-project.js';
+import {bodySteps} from './body-steps.js';
 import {axisIndex,computeAlignOffsets,computeDistributeOffsets,measureBoxDistance,measurePointDistance} from './align.js';
 import type {AlignAxis,AlignMode,DistributeMode} from './align.js';
 
-export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','align','distribute','distance','text','convert-solid','loft','sweep-path','datum-plane','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
+export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','align','distribute','distance','text','convert-solid','loft','sweep-path','datum-plane','step','project-sketch','extrude-sketch','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
 export type EditCommandName=typeof EDIT_COMMANDS[number];
 /** Body bounds in world millimetres, for `drop` (the assembly host's `bounds`). */
 export interface EditHost {bounds(doc:CadDocument,signal?:AbortSignal):Promise<ExplodeBodyBounds[]>}
@@ -353,6 +355,82 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
    }};
   }
   throw new Error(usage);
+ }
+ if(name==='step'){
+  const usage=t('Usage: step list ["body"] | step suppress <stepId> | step unsuppress <stepId> | step move <stepId> <earlier|later>.');
+  const sub=tokens[0]?.value.toLowerCase();
+  if(sub==='list'){
+   const rootId=oneBody(session,tokens[1],usage);
+   const steps=bodySteps(doc,rootId);
+   return {invocation:invocationOf('step',['list',quote(rootId)]),edits:false,run(){
+    return steps.map(s=>`${s.step}. ${s.name} (${s.kind}, ${s.id})${s.suppressed?' [suppressed]':''}`).join('\n');
+   }};
+  }
+  if(sub==='suppress'||sub==='unsuppress'){
+   if(tokens.length!==2)throw new Error(usage);
+   const stepId=tokens[1].value,suppressed=sub==='suppress';
+   if(!doc.nodes[stepId])throw new Error(t`Step not found: ${stepId}`);
+   return {invocation:invocationOf('step',[sub,quote(stepId)]),edits:true,run(target){
+    target.setFeatureSuppressed(stepId,suppressed);
+    const label=target.state.document.nodes[stepId]?.name??stepId;
+    return suppressed?t`Suppressed feature step ${label}.`:t`Unsuppressed feature step ${label}.`;
+   }};
+  }
+  if(sub==='move'){
+   const stepId=tokens[1]?.value,dir=tokens[2]?.value.toLowerCase();
+   if(tokens.length!==3||!stepId||(dir!=='earlier'&&dir!=='later'))throw new Error(usage);
+   if(!doc.nodes[stepId])throw new Error(t`Step not found: ${stepId}`);
+   return {invocation:invocationOf('step',['move',quote(stepId),dir]),edits:true,run(target){
+    target.reorderFeatureStep(stepId,dir as 'earlier'|'later');
+    const label=target.state.document.nodes[stepId]?.name??stepId;
+    return dir==='earlier'?t`Moved feature step ${label} earlier.`:t`Moved feature step ${label} later.`;
+   }};
+  }
+  throw new Error(usage);
+ }
+ if(name==='project-sketch'){
+  const usage=t('Usage: project-sketch <sketch> <XY|XZ|YZ|datum> [--offset <mm>] [--extrude <mm>] [--name "name"].');
+  if(tokens.length<2)throw new Error(usage);
+  const srcKey=tokens[0].value,allSk=Object.values(doc.sketches??{});
+  const src=doc.sketches?.[srcKey]??allSk.find(s=>s.name===srcKey);
+  if(!src)throw new Error(t`Sketch not found: ${srcKey}`);
+  const targetPlane=resolvePlaneChoice(doc,tokens[1].value);
+  let offsetMm=0,extrudeMm=0,customName:string|undefined;
+  for(let i=2;i<tokens.length;i++){
+   const tok=tokens[i];
+   if(tok.value==='--offset'&&tokens[i+1]){const n=Number(tokens[++i].value);if(!Number.isFinite(n))throw new Error(usage);offsetMm=n;}
+   else if(tok.value==='--extrude'&&tokens[i+1]){const n=Number(tokens[++i].value);if(!Number.isFinite(n)||n<=0)throw new Error(usage);extrudeMm=n;}
+   else if(tok.value==='--name'&&tokens[i+1]){customName=tokens[++i].value;}
+   else throw new Error(usage);
+  }
+  const profile=buildProjectedSketchProfile(doc,src.id,offsetMm);
+  const args=[quote(src.id),quote(tokens[1].value),...(offsetMm?['--offset',String(offsetMm)]:[]),...(extrudeMm?['--extrude',String(extrudeMm)]:[]),...(customName?['--name',quote(customName)]:[])];
+  return {invocation:invocationOf('project-sketch',args),edits:true,run(target){
+   const label=customName??`${src.name} projected`;
+   if(extrudeMm>0){
+    const made=target.addSketchExtrusion(profile,{name:label,plane:targetPlane,distance:extrudeMm});
+    return t`Projected ${src.name} and extruded ${target.state.document.nodes[made].name}.`;
+   }
+   const madeSk=target.addSketch(profile,{name:label,plane:targetPlane});
+   return t`Projected ${src.name} into sketch ${target.state.document.sketches![madeSk].name}.`;
+  }};
+ }
+ if(name==='extrude-sketch'){
+  const usage=t('Usage: extrude-sketch <sketch> <distance> [--symmetric].');
+  if(tokens.length<2)throw new Error(usage);
+  const srcKey=tokens[0].value,allSk=Object.values(doc.sketches??{});
+  const src=doc.sketches?.[srcKey]??allSk.find(s=>s.name===srcKey);
+  if(!src)throw new Error(t`Sketch not found: ${srcKey}`);
+  const distance=scalar(tokens[1],usage);
+  let symmetric=false;
+  for(let i=2;i<tokens.length;i++){
+   if(tokens[i].value==='--symmetric')symmetric=true;
+   else throw new Error(usage);
+  }
+  return {invocation:invocationOf('extrude-sketch',[quote(src.id),formatScalar(distance),...(symmetric?['--symmetric']:[])]),edits:true,run(target){
+   const made=target.extrudeSketch(src.id,{distance,symmetric});
+   return t`Extruded shared sketch ${src.name} into ${target.state.document.nodes[made].name}.`;
+  }};
  }
  if(name==='mirror'){
   const usage=t('Usage: mirror ["name"|id] <yz|xz|xy> [offset].');
