@@ -45,7 +45,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 | Order | Task | Note |
 |---|---|---|
-| 1 | P1 BrickWright: pin current CrispCAD | PR #2900 open for `7319a57c` (v84 + P8/P9; `#2850` merged for `dbdcf899`) |
+| 1 | P1 BrickWright: pin current CrispCAD | PR #2900 open at `06352d24e8` for `ae198e20` (v85 + variable-radius fillets; `#2850` merged for `dbdcf899`) |
 | 2 | P37 printed joints | waiting for test prints |
 | 3 | P26b FreeCAD import | kernel-lab `.brep` healer leftovers |
 | 4 | P2 BrickWright `main` gates | other sessions own most of it |
@@ -58,7 +58,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 ### In work and waiting
 
-**P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Recurring sync (PR `#2850` merged 2026-12-19 pinning `dbdcf899`; PR `#2900` updated 2026-12-20 at `5a8c488835` pinning `7319a57c` / v84 with move-drag perf, Gordon/Coons/extend surfaces v81–82, P44a–h everyday modeling tools, Datum Planes & CAD Script post-ops v83, Feature-Timeline Suppression/Reordering v84, P8 Model Review, P9 exact-feature-born connectors + `scriptShape` fix, `verify-brickwright.mjs` 45/45 PASS, 80/80 vitest sweep PASS, and `cad-sdk-fetch-pins` 9/9 PASS). **Done when** PR `#2900` merges to BrickWright `main` with green CAD jobs. Method and lessons:
+**P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Recurring sync (PR `#2850` merged 2026-12-19 pinning `dbdcf899`; PR `#2900` updated 2026-12-20 at `06352d24e8` pinning `ae198e20` / v85 with move-drag perf, Gordon/Coons/extend surfaces v81–82, P44a–h everyday modeling tools, Datum Planes & CAD Script post-ops v83, Feature-Timeline Suppression/Reordering v84, Variable-Radius Exact Fillets v85 on `@crispcad/exact-kernel@0.1.20`, P8 Model Review, P9 exact-feature-born connectors + `scriptShape` fix, `verify-brickwright.mjs` 46/46 PASS, and `cad-sdk-fetch-pins` 9/9 PASS). **Done when** PR `#2900` merges to BrickWright `main` with green CAD jobs. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).
 
 **P37. Joints for printed parts: waiting for test prints.** Snap fit, twist lock (with detent), print-in-place hinge, dovetail, finger and half-lap are built
