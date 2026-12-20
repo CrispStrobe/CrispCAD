@@ -578,21 +578,21 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   sheetBar=mountSheetBar(viewHost,{session,view:viewport,available:()=>!simulation.active&&!toolSession.active&&!sheetPlate.active&&!partSelection.active&&mode==='select'&&providesKernel(session.kernels,exactKernelIdentity),
     start:(kind,chosen)=>beginTool(sheetTool({doc:session.state.document,kind,sheets:chosen.sheets,...(chosen.body?{body:chosen.body}:{})})),
     editDistance:id=>{const node=session.state.document.nodes[id];if(node?.kind==='surface'&&node.from==='along')beginTool(editSurfaceTool({doc:session.state.document,node}));}});
+  // Meshes from files (P27): a bar with Repair mesh, and the repair panel beside the model.
+  // Freeform, prototype (P12d): only the menu entry Exact › Freeform (Prototype) opens it.
+  const freeformPanel=mountFreeformPrototype({session,view:viewport,main,viewHost,exact:()=>client.exact,frame:(min,max,radius)=>viewport.frame(undefined,false,new Box3(new Vector3(...min),new Vector3(...max)),radius),selectionBounds:()=>{const id=selectedRoots()[0],body=id?built?.bodies.find(b=>b.id===id):undefined;return body?{min:[...body.bounds.min] as Vec3,max:[...body.bounds.max] as Vec3,name:body.name}:undefined;},done:()=>{if(!operationError&&!running&&built)message.textContent=readyMessage();}});
+  const repairPanel=mountRepairPanel({session,main,canvas:viewport.canvas,host:()=>meshRepairHost,preview:shape=>viewport.showPreview(shape),done:()=>{meshBar.update();bodyBar?.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
+  // Ready to print (P29): Put a face down, and Split to fit the bed.
+  const fitBedPanel=mountFitBedPanel({session,main,canvas:viewport.canvas,host:printHost,preview:shape=>viewport.showPreview(shape),done:()=>{meshBar.update();bodyBar?.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
+  const estimatePanel=mountEstimatePanel({session,main,canvas:viewport.canvas,host:printHost,done:()=>{bodyBar?.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
+  const slicerPanel=mountSlicerPanel({session,main,canvas:viewport.canvas,slice:(doc,settings,signal)=>client.sliceForPrint(doc,settings,signal),preview:shape=>viewport.showPreview(shape),downloadGcode:async(name,gcode)=>{if(!options.onExport)throw new Error(t('This host has not provided file export'));await options.onExport({name,bytes:new TextEncoder().encode(gcode),mime:'text/plain;charset=utf-8'});},openInSlicer:options.onOpenInSlicer?()=>openInSlicer():undefined,sendBambuLan:options.onSendBambuLan,done:()=>{bodyBar?.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
+  const layFlat=(id?:string)=>startLayFlat({session,host:printHost,pickPoint:done=>viewport.pickPoint(done),say:text=>{message.textContent=text;},done:text=>{void whenIdle().then(()=>{message.textContent=text;},()=>{});}},id);
+  const meshBar=mountMeshBar(inspector,{session,view:viewport,available:()=>!simulation.active&&!toolSession.active&&!sheetPlate.active&&!partSelection.active&&!repairPanel.active&&!fitBedPanel.active&&!estimatePanel.active&&mode==='select',
+    repair:id=>run(()=>repairPanel.open(id)),layFlat:id=>run(()=>layFlat(id))});
   // Docked quick-action bar at the bottom of the viewport for selected solid/mesh bodies.
   bodyBar=mountBodyBar(viewHost,{session,available:()=>!simulation.active&&!toolSession.active&&!sheetPlate.active&&!partSelection.active&&!repairPanel.active&&!fitBedPanel.active&&!estimatePanel.active&&!slicerPanel.active&&mode==='select',
     exact:()=>providesKernel(session.kernels,exactKernelIdentity),
     run:action=>executeCommand(action)});
-  // Meshes from files (P27): a bar with Repair mesh, and the repair panel beside the model.
-  // Freeform, prototype (P12d): only the menu entry Exact › Freeform (Prototype) opens it.
-  const freeformPanel=mountFreeformPrototype({session,view:viewport,main,viewHost,exact:()=>client.exact,frame:(min,max,radius)=>viewport.frame(undefined,false,new Box3(new Vector3(...min),new Vector3(...max)),radius),selectionBounds:()=>{const id=selectedRoots()[0],body=id?built?.bodies.find(b=>b.id===id):undefined;return body?{min:[...body.bounds.min] as Vec3,max:[...body.bounds.max] as Vec3,name:body.name}:undefined;},done:()=>{if(!operationError&&!running&&built)message.textContent=readyMessage();}});
-  const repairPanel=mountRepairPanel({session,main,canvas:viewport.canvas,host:()=>meshRepairHost,preview:shape=>viewport.showPreview(shape),done:()=>{meshBar.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
-  // Ready to print (P29): Put a face down, and Split to fit the bed.
-  const fitBedPanel=mountFitBedPanel({session,main,canvas:viewport.canvas,host:printHost,preview:shape=>viewport.showPreview(shape),done:()=>{meshBar.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
-  const estimatePanel=mountEstimatePanel({session,main,canvas:viewport.canvas,host:printHost,done:()=>{if(!operationError&&!running&&built)message.textContent=readyMessage();}});
-  const slicerPanel=mountSlicerPanel({session,main,canvas:viewport.canvas,slice:(doc,settings,signal)=>client.sliceForPrint(doc,settings,signal),preview:shape=>viewport.showPreview(shape),downloadGcode:async(name,gcode)=>{if(!options.onExport)throw new Error(t('This host has not provided file export'));await options.onExport({name,bytes:new TextEncoder().encode(gcode),mime:'text/plain;charset=utf-8'});},openInSlicer:options.onOpenInSlicer?()=>openInSlicer():undefined,sendBambuLan:options.onSendBambuLan,done:()=>{if(!operationError&&!running&&built)message.textContent=readyMessage();}});
-  const layFlat=(id?:string)=>startLayFlat({session,host:printHost,pickPoint:done=>viewport.pickPoint(done),say:text=>{message.textContent=text;},done:text=>{void whenIdle().then(()=>{message.textContent=text;},()=>{});}},id);
-  const meshBar=mountMeshBar(inspector,{session,view:viewport,available:()=>!simulation.active&&!toolSession.active&&!sheetPlate.active&&!partSelection.active&&!repairPanel.active&&!fitBedPanel.active&&!estimatePanel.active&&mode==='select',
-    repair:id=>run(()=>repairPanel.open(id)),layFlat:id=>run(()=>layFlat(id))});
   function openFitBed(){
     const roots=session.state.selection.filter(id=>session.state.document.roots.includes(id));
     if(roots.length!==1)throw new Error(t('Select one top-level body.'));
