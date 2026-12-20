@@ -52,10 +52,12 @@ function sameNodeExceptTransform(a: SolidNode, b: SolidNode): boolean {
   return true;
 }
 
-function transformBodyRigid(body: BodyMesh, from: Transform, to: Transform): BodyMesh {
+function transformBodyAffine(body: BodyMesh, from: Transform, to: Transform): BodyMesh {
   const src = body.positions;
   const positions = new Float32Array(src.length);
-  if (sameVec3(from.rotation, to.rotation)) {
+  const sameScale = sameVec3(from.scale, to.scale);
+  const volFactor = sameScale ? 1 : Math.abs((to.scale[0] / from.scale[0]) * (to.scale[1] / from.scale[1]) * (to.scale[2] / from.scale[2]));
+  if (sameScale && sameVec3(from.rotation, to.rotation)) {
     const dx = to.position[0] - from.position[0];
     const dy = to.position[1] - from.position[1];
     const dz = to.position[2] - from.position[2];
@@ -70,7 +72,9 @@ function transformBodyRigid(body: BodyMesh, from: Transform, to: Transform): Bod
     };
     return { ...body, positions, bounds };
   }
-  const delta = rigidMatrix(to).multiply(rigidMatrix(from).invert());
+  const delta = sameScale
+    ? rigidMatrix(to).multiply(rigidMatrix(from).invert())
+    : transformMatrix(to).multiply(transformMatrix(from).invert());
   const e = delta.elements;
   const m00 = e[0], m10 = e[1], m20 = e[2];
   const m01 = e[4], m11 = e[5], m21 = e[6];
@@ -90,7 +94,7 @@ function transformBodyRigid(body: BodyMesh, from: Transform, to: Transform): Bod
   const bounds = src.length
     ? { min: [minX, minY, minZ], max: [maxX, maxY, maxZ] }
     : { min: [0, 0, 0], max: [0, 0, 0] };
-  return { ...body, positions, bounds };
+  return { ...body, positions, bounds, volume: body.volume * volFactor };
 }
 
 /**
@@ -125,7 +129,7 @@ export function tryRigidTransformResult(
     if (!sameNodeExceptTransform(prevNode, nextNode)) return null;
     if (!sameTransform(prevNode.transform, nextNode.transform)) {
       if (!rootSet.has(id)) return null;
-      if (!sameVec3(prevNode.transform.scale, nextNode.transform.scale)) return null;
+      if (prevNode.transform.scale.some(v => !(v > 0)) || nextNode.transform.scale.some(v => !(v > 0))) return null;
       moved.set(id, { from: prevNode.transform, to: nextNode.transform });
     }
   }
@@ -152,9 +156,13 @@ export function tryRigidTransformResult(
     if (!body || body.sheet || body.openEdges?.length) return null;
   }
 
+  let volumeDelta = 0;
   const bodies = prevResult.bodies.map(body => {
     const m = moved.get(body.id);
-    return m ? transformBodyRigid(body, m.from, m.to) : body;
+    if (!m) return body;
+    const next = transformBodyAffine(body, m.from, m.to);
+    if (!body.reference && !body.hole) volumeDelta += next.volume - body.volume;
+    return next;
   });
 
   return {
@@ -162,7 +170,7 @@ export function tryRigidTransformResult(
     result: {
       sourceKey: documentGeometryKey(nextDoc),
       bodies,
-      volume: prevResult.volume,
+      volume: prevResult.volume + volumeDelta,
       triangles: prevResult.triangles,
     },
   };

@@ -47,16 +47,25 @@ describe('tryRigidTransformResult', () => {
     session.dispose();
   });
 
-  it('returns null for scale changes, property edits, and non-independent roots', async () => {
+  it('supports positive scale changes identically to kernel evaluation and returns null for property edits or non-independent roots', async () => {
     const kernel = await createGeometryKernel();
-    const session = createCadSession(createDocument('Rigid fallback'));
+    const session = createCadSession(createDocument('Affine fastpath'));
     const a = session.add({ kind: 'box', size: [20, 10, 8] }, { transform: { ...identityTransform(), position: [0, 0, 4] } });
     const doc0 = session.state.document;
     const res0 = kernel.evaluate(doc0);
 
-    // Scale change must fall back to full evaluation
-    session.transform([{ id: a, transform: { position: [0, 0, 4], rotation: [0, 0, 0], scale: [2, 1, 1] } }]);
-    expect(tryRigidTransformResult(doc0, res0, session.state.document)).toBeNull();
+    // Positive scale change uses the affine fast path and matches kernel.evaluate
+    session.transform([{ id: a, transform: { position: [5, -3, 8], rotation: [0, 0, 30], scale: [2, 1.5, 0.5] } }]);
+    const docScaled = session.state.document;
+    const fastScaled = tryRigidTransformResult(doc0, res0, docScaled);
+    expect(fastScaled).not.toBeNull();
+    const exactScaled = kernel.evaluate(docScaled);
+    expect(fastScaled!.result.sourceKey).toBe(exactScaled.sourceKey);
+    expect(fastScaled!.result.volume).toBeCloseTo(exactScaled.volume, 3);
+    for (let i = 0; i < 3; i++) {
+      expect(fastScaled!.result.bodies[0].bounds.min[i]).toBeCloseTo(exactScaled.bodies[0].bounds.min[i], 4);
+      expect(fastScaled!.result.bodies[0].bounds.max[i]).toBeCloseTo(exactScaled.bodies[0].bounds.max[i], 4);
+    }
 
     // Color change must fall back
     session.undo();

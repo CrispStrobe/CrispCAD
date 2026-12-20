@@ -16,7 +16,7 @@ import {PrecisionControls} from './precision-controls.js';
 import {cameraWheelAction,cameraPointerAction} from './camera-input.js';
 import type {CameraGestures,NavigationPreset} from './camera-input.js';
 import {precisionTracker} from './precision.js';
-import {assertDrivenEdit,bodyShapeKey,constructionInputs,isCube,constrainCubeTransform,t} from '@brickwright/cad-core';
+import {assertDrivenEdit,bodyLocalShapeKey,constructionInputs,isCube,constrainCubeTransform,t} from '@brickwright/cad-core';
 import type { CadSession, Transform, Vec3 } from '@brickwright/cad-core';
 import type { GeometryResult } from '@brickwright/cad-geometry';
 import { TOUCH_SLOP_PX, createTouchTracker } from './vendor/touch-gestures.js';
@@ -642,8 +642,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
   interface MeshCacheEntry {color:string;hole:boolean;sheet:boolean;unfinished:boolean;openEdgesKey:string;positions:Float32Array;indices:Uint32Array;hasAppearance:boolean;shapeKey:string;transform?:Transform}
   const meshCache=new Map<string,MeshCacheEntry>();
   const sameArray=(a:Float32Array|Uint32Array,b:Float32Array|Uint32Array)=>{if(a===b)return true;if(a.length!==b.length)return false;for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;return true;};
-  const rigidMatrix=(tr:Transform)=>transformMatrix({position:tr.position,rotation:tr.rotation,scale:[1,1,1]});
-  const sameRigid=(a?:Transform,b?:Transform)=>!!a&&!!b&&a.position[0]===b.position[0]&&a.position[1]===b.position[1]&&a.position[2]===b.position[2]&&a.rotation[0]===b.rotation[0]&&a.rotation[1]===b.rotation[1]&&a.rotation[2]===b.rotation[2];
+  const sameTransformVec=(a?:Transform,b?:Transform)=>!!a&&!!b&&a.position[0]===b.position[0]&&a.position[1]===b.position[1]&&a.position[2]===b.position[2]&&a.rotation[0]===b.rotation[0]&&a.rotation[1]===b.rotation[1]&&a.rotation[2]===b.rotation[2]&&a.scale[0]===b.scale[0]&&a.scale[1]===b.scale[1]&&a.scale[2]===b.scale[2];
   const clear = () => { for (const mesh of meshes.values()) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); } for (const outline of outlines.values()) { outline.geometry.dispose(); (outline.material as THREE.Material).dispose(); } meshes.clear(); outlines.clear(); meshCache.clear(); };
   // Assembly presentation (exploded views, joint poses): world motions of displayed meshes only.
   let presentation:ReadonlyMap<string,readonly number[]>|null=null;
@@ -666,18 +665,19 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     for (const body of result.bodies) {
       const node=session.state.document.nodes[body.id],appearance=body.hole||!node?undefined:componentAppearance(node,session.state.document.nodes);
       const openEdgesKey=body.openEdges?.length?`${body.openEdges.length}:${body.openEdges[0]?.length??0}:${body.unfinished?1:0}`:'';
-      const shapeKey=node&&!body.sheet&&!openEdgesKey?bodyShapeKey(session.state.document,body.id):'';
+      const shapeKey=node&&!body.sheet&&!openEdgesKey?bodyLocalShapeKey(session.state.document,body.id):'';
       const old=prevCache.get(body.id),oldMesh=prevMeshes.get(body.id),oldOutline=prevOutlines.get(body.id);
-      // Reuse unchanged bodies' Three.js meshes and EdgesGeometry; if a body was only moved or rotated
-      // (identical shapeKey, same vertex/index counts), transform its geometry and outline in-place instead
-      // of re-running toCreasedNormals and EdgesGeometry on the main thread.
+      // Reuse unchanged bodies' Three.js meshes and EdgesGeometry; if a body was only moved, rotated,
+      // or positively scaled (identical local shapeKey, same vertex/index counts), transform its geometry
+      // and outline in-place instead of re-running toCreasedNormals and EdgesGeometry on the main thread.
       if(!appearance&&old&&!old.hasAppearance&&oldMesh&&oldOutline&&old.color===body.color&&old.hole===!!body.hole&&old.sheet===!!body.sheet&&old.unfinished===!!body.unfinished&&old.openEdgesKey===openEdgesKey&&!openEdgesKey){
         const exactSame=sameArray(old.positions,body.positions)&&sameArray(old.indices,body.indices);
-        const rigidMoved=!exactSame&&shapeKey&&old.shapeKey===shapeKey&&old.transform&&node&&old.positions.length===body.positions.length&&old.indices.length===body.indices.length&&!sameRigid(old.transform,node.transform);
-        if(exactSame||rigidMoved){
+        const positiveScale=!!node&&!!old.transform&&old.transform.scale.every(v=>v>0)&&node.transform.scale.every(v=>v>0);
+        const affineMoved=!exactSame&&positiveScale&&shapeKey&&old.shapeKey===shapeKey&&old.positions.length===body.positions.length&&old.indices.length===body.indices.length&&!sameTransformVec(old.transform,node!.transform);
+        if(exactSame||affineMoved){
           prevMeshes.delete(body.id); prevOutlines.delete(body.id);
-          if(rigidMoved){
-            const delta=rigidMatrix(node!.transform).multiply(rigidMatrix(old.transform!).invert());
+          if(affineMoved){
+            const delta=transformMatrix(node!.transform).multiply(transformMatrix(old.transform!).invert());
             oldMesh.geometry.applyMatrix4(delta);
             oldOutline.geometry.applyMatrix4(delta);
             meshBounds.register(oldMesh,body.positions,body.bounds);

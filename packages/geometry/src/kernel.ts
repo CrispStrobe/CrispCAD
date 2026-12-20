@@ -6,7 +6,7 @@ import {triangulatePolyhedron} from './polyhedron.js';
 import {textProfileContours} from './font-profile.js';
 import Module from 'manifold-3d';
 import type { Manifold, ManifoldToplevel, CrossSection } from 'manifold-3d';
-import { checkDocument, documentGeometryKey, bodyShapeKey, evaluateExtrusion, evaluateRevolution, evaluateMirror, evaluatePattern, evaluateSplit, FeatureEvaluationError, compileCode, exactFeatureKey, staleExactFeatureError, EXACT_DISPLAY_TOLERANCE, STEP_IMPORT_DISPLAY_TOLERANCE } from '@brickwright/cad-core';
+import { checkDocument, documentGeometryKey, bodyLocalShapeKey, evaluateExtrusion, evaluateRevolution, evaluateMirror, evaluatePattern, evaluateSplit, FeatureEvaluationError, compileCode, exactFeatureKey, staleExactFeatureError, EXACT_DISPLAY_TOLERANCE, STEP_IMPORT_DISPLAY_TOLERANCE } from '@brickwright/cad-core';
 import type { CadDocument, SolidNode, CodeShape,CodeProfile,PlanarSketch,Vec3 } from '@brickwright/cad-core';
 import { collisionCSG } from './collision-csg.js';
 import { partitionConvex } from './convex.js';
@@ -48,7 +48,7 @@ export async function createGeometryKernel(options: { wasmURL?: string; wasmBina
         if(!retry.ids.has(body.id))return body;
         const useRepaired=weldedDefects(body)>0&&weldedDefects(repaired.bodies[i])===0;
         const chosen=useRepaired?repaired.bodies[i]:withoutCollapsedTriangles(body);
-        const shapeKey=bodyShapeKey(doc,body.id);
+        const shapeKey=bodyLocalShapeKey(doc,body.id);
         const rawEntry=retry.entries.get(useRepaired?`repaired:${body.id}`:body.id);
         if(rawEntry){
           if(useRepaired){
@@ -280,27 +280,35 @@ function createBodyMeshCache():BodyMeshCache{
     },
   };
 }
-/** Applies a body's rigid rotation + translation to its cached scaled-only mesh, returning fresh
- * typed arrays so worker postMessage buffer transfers never detach the cached buffers. */
+/** Applies a body's scale + rigid rotation + translation to its cached unscaled local mesh, returning
+ * fresh typed arrays so worker postMessage buffer transfers never detach the cached buffers. */
 function transformCachedBody(entry:CachedBodyMesh,node:SolidNode):BodyMesh{
-  const {position:origin,rotation}=node.transform,src=entry.positions,indices=entry.indices.slice();
+  const {position:origin,rotation,scale}=node.transform,src=entry.positions,indices=entry.indices.slice();
+  const sx=scale[0],sy=scale[1],sz=scale[2];
+  const hasScale=sx!==1||sy!==1||sz!==1;
   const hasRot=rotation[0]!==0||rotation[1]!==0||rotation[2]!==0;
   const hasPos=origin[0]!==0||origin[1]!==0||origin[2]!==0;
+  const volScale=Math.abs(sx*sy*sz);
   let positions:Float32Array,bounds:{min:number[];max:number[]};
-  if(!hasRot&&!hasPos){
+  if(!hasScale&&!hasRot&&!hasPos){
     positions=src.slice();
     bounds={min:[...entry.bounds.min],max:[...entry.bounds.max]};
   }else if(!hasRot){
     positions=new Float32Array(src.length);
     const ox=origin[0],oy=origin[1],oz=origin[2];
-    for(let i=0;i<src.length;i+=3){positions[i]=src[i]+ox;positions[i+1]=src[i+1]+oy;positions[i+2]=src[i+2]+oz;}
-    bounds={min:[entry.bounds.min[0]+ox,entry.bounds.min[1]+oy,entry.bounds.min[2]+oz],max:[entry.bounds.max[0]+ox,entry.bounds.max[1]+oy,entry.bounds.max[2]+oz]};
+    if(!hasScale){
+      for(let i=0;i<src.length;i+=3){positions[i]=src[i]+ox;positions[i+1]=src[i+1]+oy;positions[i+2]=src[i+2]+oz;}
+      bounds={min:[entry.bounds.min[0]+ox,entry.bounds.min[1]+oy,entry.bounds.min[2]+oz],max:[entry.bounds.max[0]+ox,entry.bounds.max[1]+oy,entry.bounds.max[2]+oz]};
+    }else{
+      for(let i=0;i<src.length;i+=3){positions[i]=src[i]*sx+ox;positions[i+1]=src[i+1]*sy+oy;positions[i+2]=src[i+2]*sz+oz;}
+      bounds={min:[entry.bounds.min[0]*sx+ox,entry.bounds.min[1]*sy+oy,entry.bounds.min[2]*sz+oz],max:[entry.bounds.max[0]*sx+ox,entry.bounds.max[1]*sy+oy,entry.bounds.max[2]*sz+oz]};
+    }
   }else{
     const rigid={position:origin,rotation,scale:[1,1,1] as Vec3};
     const [u,v,w]=([[1,0,0],[0,1,0],[0,0,1]] as Vec3[]).map(axis=>localToWorldPoint(axis,rigid).map((val,i)=>val-origin[i]));
     positions=new Float32Array(src.length);
     let minX=Infinity,minY=Infinity,minZ=Infinity,maxX=-Infinity,maxY=-Infinity,maxZ=-Infinity;
-    const ox=origin[0],oy=origin[1],oz=origin[2],ux=u[0],uy=u[1],uz=u[2],vx=v[0],vy=v[1],vz=v[2],wx=w[0],wy=w[1],wz=w[2];
+    const ox=origin[0],oy=origin[1],oz=origin[2],ux=u[0]*sx,uy=u[1]*sx,uz=u[2]*sx,vx=v[0]*sy,vy=v[1]*sy,vz=v[2]*sy,wx=w[0]*sz,wy=w[1]*sz,wz=w[2]*sz;
     for(let i=0;i<src.length;i+=3){
       const x=src[i],y=src[i+1],z=src[i+2];
       const px=positions[i]=ox+x*ux+y*vx+z*wx;
@@ -312,7 +320,7 @@ function transformCachedBody(entry:CachedBodyMesh,node:SolidNode):BodyMesh{
     }
     bounds=src.length?{min:[minX,minY,minZ],max:[maxX,maxY,maxZ]}:{min:[0,0,0],max:[0,0,0]};
   }
-  return {id:node.id,name:node.name,color:node.color,reference:node.reference,...(node.role==='hole'?{hole:true}:{}),positions,indices,volume:entry.volume,bounds};
+  return {id:node.id,name:node.name,color:node.color,reference:node.reference,...(node.role==='hole'?{hole:true}:{}),positions,indices,volume:entry.volume*volScale,bounds};
 }
 /** With `probe`, only that node is built and reported, from a document that is already validated. */
 function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCylinderOrigins=false, retry?:{value:boolean;ids?:Set<string>;entries?:Map<string,CachedBodyMesh>}, probe?:Probe, bodyCache?:BodyMeshCache, skipBodies?:ReadonlySet<string>): GeometryResult {
@@ -586,17 +594,18 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
       if(skipBodies?.has(id))return {id,name:node.name,color:node.color,reference:node.reference,...(node.role==='hole'?{hole:true}:{}),reused:true,positions:EMPTY_POSITIONS,indices:EMPTY_INDICES,volume:0,bounds:{min:[0,0,0],max:[0,0,0]}};
       if(node.kind==='mesh'&&node.surface)return referenceMesh(node);
       if(isSheetNode(doc,id))return sheetMesh(doc,node);
-      const shapeKey=bodyCache?bodyShapeKey(doc,id):undefined;
-      // On the repair pass, bodies that were not flagged as collapsed reuse their cached mesh immediately.
+      const positiveScale=node.transform.scale[0]>0&&node.transform.scale[1]>0&&node.transform.scale[2]>0;
+      const shapeKey=bodyCache&&positiveScale?bodyLocalShapeKey(doc,id):undefined;
+      // On the repair pass, bodies that were not flagged as collapsed reuse their cached unscaled mesh immediately.
       if(shapeKey&&(!exactCylinderOrigins||!retry?.ids?.has(id))){
         const hit=bodyCache!.get(shapeKey);
         if(hit)return transformCachedBody(hit,node);
       }
       if(shapeKey){
-        const scaled=buildScaled(id),mesh=scaled.getMesh();
+        const local=node.kind==='instance'?construct(id,node):buildLocal(id),mesh=local.getMesh();
         const positions=new Float32Array(mesh.numVert*3);
         for(let i=0;i<mesh.numVert;i++)for(let j=0;j<3;j++)positions[i*3+j]=mesh.vertProperties[i*mesh.numProp+j];
-        const b=scaled.boundingBox(),entry:CachedBodyMesh={positions,indices:new Uint32Array(mesh.triVerts),volume:scaled.volume(),bounds:{min:[...b.min],max:[...b.max]},bytes:positions.byteLength+mesh.triVerts.byteLength};
+        const b=local.boundingBox(),entry:CachedBodyMesh={positions,indices:new Uint32Array(mesh.triVerts),volume:local.volume(),bounds:{min:[...b.min],max:[...b.max]},bytes:positions.byteLength+mesh.triVerts.byteLength};
         const out=transformCachedBody(entry,node);
         if(exactCylinderOrigins){
           retry?.entries?.set(`repaired:${id}`,entry);

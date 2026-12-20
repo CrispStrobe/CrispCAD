@@ -106,7 +106,7 @@ function compactNodeBuffers(shape:Record<string,unknown>,node:SolidNode){
 }
 /** A key of one top-level body's shape in its own coordinates: every construction it is made of, with
  * their sketches and scripts, but not where the body stands, its name, colour or material. */
-export function bodyShapeKey(doc:CadDocument,bodyId:string):string{
+function bodyShapeKeyInner(doc:CadDocument,bodyId:string,includeScale:boolean):string{
  const seen=new Set<string>(),nodes:unknown[]=[],sketches:unknown[]=[];
  const visit=(id:string)=>{
   const node=doc.nodes[id];
@@ -115,7 +115,7 @@ export function bodyShapeKey(doc:CadDocument,bodyId:string):string{
   const {name,color,physics,provenance,generator,transform,...shape}=node as SolidNode&Record<string,unknown>;
   if((node.kind==='exact-feature'||node.kind==='surface')&&node.display)(shape as Record<string,unknown>).display=node.display.sourceKey;
   else compactNodeBuffers(shape,node);
-  nodes.push([shape,id===bodyId?transform.scale:transform]);
+  nodes.push([shape,id===bodyId?(includeScale?transform.scale:null):transform]);
   if('sketchId' in node&&node.sketchId&&doc.sketches?.[node.sketchId])sketches.push(doc.sketches[node.sketchId].plane,doc.sketches[node.sketchId].profile);
   for(const input of modelInputs(node))visit(input);
  };
@@ -123,12 +123,20 @@ export function bodyShapeKey(doc:CadDocument,bodyId:string):string{
  // Sketch values may be formulas of parameters.
  return shortHash(JSON.stringify([nodes,sketches,sketches.length?doc.parametric:null]));
 }
+export function bodyShapeKey(doc:CadDocument,bodyId:string):string{return bodyShapeKeyInner(doc,bodyId,true);}
+/** Like `bodyShapeKey`, but independent of the root body's own `transform.scale` (for unscaled mesh caching). */
+export function bodyLocalShapeKey(doc:CadDocument,bodyId:string):string{return bodyShapeKeyInner(doc,bodyId,false);}
+const frozenDocGeometryKey=new WeakMap<CadDocument,string>();
 export function documentGeometryKey(doc: CadDocument): string {
+  const frozen=Object.isFrozen(doc);
+  if(frozen){const hit=frozenDocGeometryKey.get(doc);if(hit!==undefined)return hit;}
   const parts:unknown[]=[doc.id,doc.roots,doc.sketches,doc.parametric,Object.entries(doc.nodes).map(([id,n])=>{const {physics,...geometry}=n as SolidNode&Record<string,unknown>;if(doc.version>=5)delete geometry.provenance;compactNodeBuffers(geometry,n);return [id,geometry];})];
   // Suppressed bodies are not built; documents without suppression keep their key unchanged.
   if(doc.assembly?.suppressed?.length)parts.push({suppressed:doc.assembly.suppressed});
   const source=JSON.stringify(parts);
-  return geometrySignature(source);
+  const sig=geometrySignature(source);
+  if(frozen)frozenDocGeometryKey.set(doc,sig);
+  return sig;
 }
 const validatedMeshPositions=new WeakSet<readonly number[]>();
 const validatedMeshIndices=new WeakMap<readonly number[],number>();
@@ -193,7 +201,7 @@ export function checkDocument(value: unknown): CadDocument {
         const pos=raw.positions,idx=raw.indices;
         if(!Array.isArray(pos)||pos.length<9||pos.length>750000||pos.length%3)fail(translate`bad mesh on ${id}`);
         if(!validatedMeshPositions.has(pos)){
-          if(!pos.every(x=>num(x)))fail(translate`bad mesh on ${id}`);
+          for(let i=0;i<pos.length;i++){const x=pos[i];if(typeof x!=='number'||!Number.isFinite(x)||x<-1e6||x>1e6)fail(translate`bad mesh on ${id}`);}
           if(Object.isFrozen(pos))validatedMeshPositions.add(pos);
         }
         const vertCount=pos.length/3,minIdx=raw.surface===true?3:12;
