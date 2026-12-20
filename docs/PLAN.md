@@ -67,7 +67,7 @@ measured on the owner's printer. Details and the other open points: [PRINTING.md
 
 ### Follow-ups of finished tasks
 
-**P26b. FreeCAD import: kernel-lab leftovers (S, kernel lab).** CrispCAD-side items (`App::Link`, datum plane offsets & fixed side-face/datum reporting, per-face colour reporting) are done (HISTORY.md). Remaining kernel-lab items: five healed bodies that come in only as meshes, and one window frame refused by the `.brep` reader. **Done when** those kernel-lab `.brep` / STEP round-trip gaps are fixed or closed in kernel lab. Gaps: [FREECAD-IMPORT.md](FREECAD-IMPORT.md#known-gaps).
+**P26b. FreeCAD import: kernel-lab leftovers (S, kernel lab).** CrispCAD-side items (`App::Link`, datum plane offsets & fixed side-face/datum reporting, per-face colour reporting, and STEP-stabilized round-trip for healed `.brep` solids such as `PartDesignExample`'s `Pozidriv-Bit`) are done (HISTORY.md). Remaining kernel-lab item: one window frame refused by the C++ `.brep` reader. **Done when** that window-frame `.brep` gap is fixed or closed in kernel lab. Gaps: [FREECAD-IMPORT.md](FREECAD-IMPORT.md#known-gaps).
 
 **P2. BrickWright `main` passes its browser gates.** Check whether run 49448611039's failure in
 `verify-code-board-example-profiles.mjs` is a regression from #2796 and fix it there. **Done when** `main` passes its browser

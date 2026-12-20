@@ -18,11 +18,38 @@ import type {ExactKernel,ExactSolid,ExactTopology} from '@crispcad/exact-kernel'
 import {readStoredBody,storedBody} from './step-import.js';
 import {compareSolids,isFatal} from './solid-compare.js';
 
-/** Whether a stored body reads back from its STEP as it was measured (exact work on it needs that). Some shapes the
- * kernel reads only with its healer (faces of revolution with seams) do not. */
-function readsBack(k:ExactKernel,data:ReturnType<typeof storedBody>,name:string):boolean{
- try{k.scope(()=>readStoredBody(k,data,name));return true;}
- catch(error){if(error instanceof ExactKernelError&&error.code==='kernel-failure'&&!isFatal(error))return false;throw error;}
+const HEALED_STEP_REL=1e-5,HEALED_STEP_BOX_MM=1e-4;
+const relDiff=(a:number,b:number)=>Math.abs(a-b)/Math.max(Math.abs(b),1e-12);
+/**
+ * Whether a stored body reads back from its STEP as it was measured (exact work on it needs that).
+ * Some healed FreeCAD `.brep` shapes (e.g. faces of revolution with seams, like `PartDesignExample`'s
+ * `Pozidriv-Bit`) shift by ~1e-7..1e-6 on the first `.brep -> STEP` normalization while reading back
+ * identically (0 drift) from the resulting STEP thereafter. When the STEP round-trip is a single valid
+ * solid agreeing with the `.brep` within 1e-5 volume/area and 1e-4 mm box, adopt the stabilized STEP
+ * measures so the body stays an editable exact B-rep; otherwise return null (mesh-only fallback).
+ */
+function stabilizeStoredBody(k:ExactKernel,data:ReturnType<typeof storedBody>,name:string):ReturnType<typeof storedBody>|null{
+ try{k.scope(()=>readStoredBody(k,data,name));return data;}
+ catch(error){
+  if(!(error instanceof ExactKernelError&&error.code==='kernel-failure'&&!isFatal(error)))throw error;
+ }
+ try{
+  return k.scope(()=>{
+   const read=k.importStepBodies(data.brep.text,{maxBodies:1});
+   if(read.bodies.length!==1)return null;
+   const solid=read.bodies[0].solid;
+   if(!k.isValid(solid))return null;
+   const volume=k.volume(solid),area=k.area(solid),box=k.bbox(solid),m=data.measures;
+   if(!(volume>0)||relDiff(volume,m.volume)>HEALED_STEP_REL||relDiff(area,m.area)>HEALED_STEP_REL
+     ||[0,1,2].some(i=>Math.abs(box.min[i]-m.min[i])>HEALED_STEP_BOX_MM||Math.abs(box.max[i]-m.max[i])>HEALED_STEP_BOX_MM))return null;
+   const stabilized:ReturnType<typeof storedBody>={...data,measures:{volume,area,min:[box.min[0],box.min[1],box.min[2]],max:[box.max[0],box.max[1],box.max[2]]}};
+   readStoredBody(k,stabilized,name);
+   return stabilized;
+  });
+ }catch(error){
+  if(error instanceof ExactKernelError&&!isFatal(error))return null;
+  throw error;
+ }
 }
 
 /** What a .brep file holds, as the kernel (0.1.16 and later) reads it. */
@@ -229,10 +256,10 @@ export function importFreecadFile(k:ExactKernel,bytes:Uint8Array,file:string,hoo
    if(!roots.length)try{
     localBase=invertPlacement(body.ownPlacement);
     read.bodies.forEach(({solid},i)=>{
-     const label=read.bodies.length>1?`${name} ${i+1}`:name,id=newId(),data=storedBody(k,solid,label);
-     if(!readsBack(k,data,label)){
+     const label=read.bodies.length>1?`${name} ${i+1}`:name,id=newId(),raw=storedBody(k,solid,label),data=stabilizeStoredBody(k,raw,label);
+     if(!data){
       // Its exact form does not survive being stored: the shape comes in as its mesh, and says so.
-      fragment.nodes[id]={id,name:label,color,transform:{...transform},kind:'mesh',positions:[...data.display.positions],indices:[...data.display.indices]} as SolidNode;
+      fragment.nodes[id]={id,name:label,color,transform:{...transform},kind:'mesh',positions:[...raw.display.positions],indices:[...raw.display.indices]} as SolidNode;
       meshOnly.push(label);roots.push(id);return;
      }
      fragment.nodes[id]={id,name:label,color,transform:{...transform},kind:'exact-body',bodyVersion:1,...data,origin:{file:file.split(/[\\/]/).pop()!.slice(-255),sha256,bytes:bytes.byteLength,body:bodyIndex+1,bodies:Math.max(total,bodyIndex+1)}} as SolidNode;
@@ -354,8 +381,8 @@ function replayBody(k:BrepKernel,body:FreecadBody,name:string,color:string,hooks
   const solid=solidOf(step.shape);
   reports.push({body:name,feature:step.object.label,type:step.object.type,outcome:'stored',reason,...(difference?{difference}:{})});
   if(typeof solid==='string')return false;
-  const id=newId(),data=storedBody(k,solid,step.object.label);
-  if(!readsBack(k,data,step.object.label)){reports[reports.length-1]={...reports[reports.length-1],reason:t`${reason}; its stored shape does not read back exactly, so the body is FreeCAD's result`};return false;}
+  const id=newId(),raw=storedBody(k,solid,step.object.label),data=stabilizeStoredBody(k,raw,step.object.label);
+  if(!data){reports[reports.length-1]={...reports[reports.length-1],reason:t`${reason}; its stored shape does not read back exactly, so the body is FreeCAD's result`};return false;}
   // Earlier replayed nodes are no longer used; the body continues from FreeCAD's shape.
   state.nodes={};state.sketches={};state.bindings=[];state.features=[];state.ends=[];state.fixedAttachments=[];
   state.nodes[id]={id,name:`${step.object.label}`,color,transform:identityTransform(),kind:'exact-body',bodyVersion:1,...data} as SolidNode;

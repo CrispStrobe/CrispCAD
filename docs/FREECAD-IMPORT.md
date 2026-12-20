@@ -150,8 +150,7 @@ Objects without solids (Draft lines, annotations, sheets) are named in the repor
   named in the report.
 - Booleans of replayed steps are not refined (FreeCAD's `Refine`); a later fillet on an edge FreeCAD merged may then not be
   found, and the step falls back as above.
-- Bodies the kernel reads only with its healer may not survive being stored as STEP; they come in as meshes (named). One
-  window-frame `.brep` fails in the kernel's `.brep` reader (kernel lab).
+- Bodies the kernel reads only with its healer whose first `.brep → STEP` normalization stays within `1e-5` volume/area and `1e-4 mm` box and reads back deterministically from STEP now import as exact bodies (e.g. `PartDesignExample`'s `Pozidriv-Bit` imports as an exact Boolean with 30 exact faces); any body whose STEP round-trip still diverges comes in as a mesh (named). One window-frame `.brep` fails in the C++ `.brep` reader (kernel lab).
 - External, array, scaled and sub-element `App::Link` objects are refused by name; per-face colours keep the body's first
   colour and report the count by body name; binary `.brep` files with shared sub-shapes and expressions beyond references,
   numbers with units and + − × ÷ are not supported.

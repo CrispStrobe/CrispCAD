@@ -9,6 +9,11 @@ decisions are in [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md); document ve
 
 Newest first.
 
+## 2026-12-20
+
+- **P26b — exact B-rep preservation for healed FreeCAD `.brep` solids (`stabilizeStoredBody`)** (`packages/exact/src/freecad-import.ts`, `docs/FREECAD-IMPORT.md`, `docs/PLAN.md`):
+  Replaced strict pre-STEP `readsBack` refusal with `stabilizeStoredBody`: when a healed FreeCAD `.brep` normalizes slightly (`<= 1e-5` relative volume/area, `<= 1e-4 mm` box) on its first `.brep → STEP` export and reads back deterministically (`0` drift) from the resulting STEP as a single valid solid, CrispCAD adopts the stabilized STEP measures so the body stays an editable exact B-rep instead of falling back to a mesh. Verified on FreeCAD's `PartDesignExample.FCStd` (`Pozidriv-Bit` now imports as an exact Boolean with 2 exact tool steps and 30 exact faces, `difference 0 mm³`) and `tests/freecad-import.test.ts` (22/22 PASS).
+
 ## 2026-12-19
 
 - **P33 / P12.0 — tappable next-step status prompt** (`packages/editor/src/index.ts`, `packages/editor/src/style.ts`, `packages/core/src/locales/de-editor.ts`, `docs/PARAMETRIC-CAD-STRATEGY.md`):
