@@ -17,7 +17,7 @@
 import {EXACT_DISPLAY_TOLERANCE,MAX_EXACT_DISPLAY_INDICES,MAX_EXACT_DISPLAY_POSITIONS,cloudTolerance,curveEnd,evaluateExactFeature,exactFeatureKey,exactMadeFaceName,featureValue,sheetMessage,surfaceKey,t} from '@brickwright/cad-core';
 import type {CadDocument,EvaluatedSurfaceFeature,ExactFeatureDisplay,SolidNode,SurfaceCurve,SurfaceSegment,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
-import type {CurvePath,ExactKernel,ExactSheet,ExactSolid,ExactTopology} from '@crispcad/exact-kernel';
+import type {CurvePath,ExactKernel,ExactSheet,ExactSolid,ExactTopology,NurbsSurfaceData} from '@crispcad/exact-kernel';
 import {CellMap} from './face-mesh.js';
 import {meshVolume} from './display-mesh.js';
 import {settledNames} from './face-names.js';
@@ -130,6 +130,134 @@ export function buildCoonsGrid(curves:readonly SurfaceCurve[],samples=13):Vec3[]
  }
  return rows;
 }
+/** Natural cubic spline evaluation (strictly linear in `values`, exact at every `params[k]`, linear for n=2). */
+function naturalSpline1D(params:readonly number[],values:readonly Vec3[],t:number):Vec3{
+ const n=params.length;
+ if(n===2){const span=params[1]-params[0],u=span>1e-12?(t-params[0])/span:0;return lerp3(values[0],values[1],u);}
+ // Clamp t to [params[0], params[n-1]] and locate span i.
+ let i=0;
+ if(t>=params[n-1])i=n-2;
+ else while(i<n-2&&params[i+1]<t)i++;
+ const h:number[]=[];for(let k=0;k<n-1;k++)h.push(Math.max(1e-9,params[k+1]-params[k]));
+ const out:[number,number,number]=[0,0,0];
+ for(let c=0;c<3;c++){
+  // Solve tridiagonal system for natural second derivatives M[0..n-1] with M[0]=M[n-1]=0.
+  const m=new Array<number>(n).fill(0);
+  const alpha=new Array<number>(n).fill(0),l=new Array<number>(n).fill(1),mu=new Array<number>(n).fill(0),z=new Array<number>(n).fill(0);
+  for(let k=1;k<n-1;k++)alpha[k]=(3/h[k])*(values[k+1][c]-values[k][c])-(3/h[k-1])*(values[k][c]-values[k-1][c]);
+  for(let k=1;k<n-1;k++){l[k]=2*(params[k+1]-params[k-1])-h[k-1]*mu[k-1];mu[k]=h[k]/l[k];z[k]=(alpha[k]-h[k-1]*z[k-1])/l[k];}
+  for(let k=n-2;k>=1;k--)m[k]=z[k]-mu[k]*m[k+1];
+  const hi=h[i],dx=t-params[i];
+  const b=(values[i+1][c]-values[i][c])/hi-hi*(m[i+1]+2*m[i])/3;
+  const d=(m[i+1]-m[i])/(3*hi);
+  out[c]=values[i][c]+b*dx+m[i]*dx*dx+d*dx*dx*dx;
+ }
+ return out;
+}
+/** Closest pair between two densely sampled polylines, returning normalized arc-length fractions and midpoint. */
+function curveCrossing(a:readonly Vec3[],b:readonly Vec3[]):{ua:number;ub:number;point:Vec3;dist:number}{
+ let bestI=0,bestJ=0,bestD2=Infinity;
+ for(let i=0;i<a.length;i++)for(let j=0;j<b.length;j++){
+  const dx=a[i][0]-b[j][0],dy=a[i][1]-b[j][1],dz=a[i][2]-b[j][2],d2=dx*dx+dy*dy+dz*dz;
+  if(d2<bestD2){bestD2=d2;bestI=i;bestJ=j;}
+ }
+ return {ua:bestI/(a.length-1),ub:bestJ/(b.length-1),point:lerp3(a[bestI],b[bestJ],0.5),dist:Math.sqrt(bestD2)};
+}
+/** Gordon surface grid interpolating intersecting families of U and V curves (`S = L_v + L_u - T`). */
+export function buildGordonGrid(uCurves:readonly SurfaceCurve[],vCurves:readonly SurfaceCurve[],name:string,samples=9):Vec3[][]{
+ const M=uCurves.length,N=vCurves.length,dense=65;
+ const uDense=uCurves.map(c=>sampleCurve(c,dense)),vDense=vCurves.map(c=>sampleCurve(c,dense));
+ const size=Math.max(1,...[...uDense,...vDense].flat().flatMap(p=>p.map(Math.abs)));
+ const tol=Math.max(0.25,1e-2*size);
+ const Q:Vec3[][]=Array.from({length:M},()=>new Array<Vec3>(N));
+ const uSums=new Array<number>(N).fill(0),vSums=new Array<number>(M).fill(0);
+ for(let i=0;i<M;i++)for(let j=0;j<N;j++){
+  const hit=curveCrossing(uDense[i],vDense[j]);
+  if(hit.dist>tol)fail(t`${name}: U curve ${i+1} and V curve ${j+1} miss by ${hit.dist.toPrecision(3)} mm. All U and V curves of a network must intersect.`);
+  Q[i][j]=hit.point;uSums[j]+=hit.ua;vSums[i]+=hit.ub;
+ }
+ const uParams=uSums.map((s,j)=>j===0?0:j===N-1?1:s/M);
+ const vParams=vSums.map((s,i)=>i===0?0:i===M-1?1:s/N);
+ for(let j=1;j<N;j++)if(!(uParams[j]>uParams[j-1]+1e-6))fail(t`${name}: V curves must cross the U curves in strictly increasing order.`);
+ for(let i=1;i<M;i++)if(!(vParams[i]>vParams[i-1]+1e-6))fail(t`${name}: U curves must cross the V curves in strictly increasing order.`);
+ const U=uCurves.map(c=>sampleCurve(c,samples)),V=vCurves.map(c=>sampleCurve(c,samples));
+ const rows:Vec3[][]=[];
+ for(let tIdx=0;tIdx<samples;tIdx++){
+  const v=tIdx/(samples-1),row:Vec3[]=[];
+  for(let sIdx=0;sIdx<samples;sIdx++){
+   const u=sIdx/(samples-1);
+   const lv=naturalSpline1D(vParams,U.map(curve=>curve[sIdx]),v);
+   const lu=naturalSpline1D(uParams,V.map(curve=>curve[tIdx]),u);
+   const tv=naturalSpline1D(vParams,Q.map(qRow=>naturalSpline1D(uParams,qRow,u)),v);
+   row.push([lv[0]+lu[0]-tv[0],lv[1]+lu[1]-tv[1],lv[2]+lu[2]-tv[2]]);
+  }
+  rows.push(row);
+ }
+ return rows;
+}
+/** General arbitrary-degree rational NURBS surface evaluation (Cox–de Boor). */
+function evalNurbsSurface(surface:NurbsSurfaceData,u:number,v:number):Vec3{
+ const basis=(knots:readonly number[],p:number,t:number,count:number)=>{
+  const top=knots[count];let k=p;
+  if(t>=top)k=count-1;else while(k<count-1&&knots[k+1]<=t)k++;
+  const N=new Array<number>(p+1).fill(0);N[0]=1;
+  const left=new Array<number>(p+1).fill(0),right=new Array<number>(p+1).fill(0);
+  for(let j=1;j<=p;j++){
+   left[j]=t-knots[k+1-j];right[j]=knots[k+j]-t;let saved=0;
+   for(let r=0;r<j;r++){const d=right[r+1]+left[j-r],temp=d?N[r]/d:0;N[r]=saved+right[r+1]*temp;saved=left[j-r]*temp;}
+   N[j]=saved;
+  }
+  return {k,N};
+ };
+ const [pu,pv]=surface.degrees,nu=surface.points.length,nv=surface.points[0].length;
+ const bu=basis(surface.knots[0],pu,u,nu),bv=basis(surface.knots[1],pv,v,nv);
+ let x=0,y=0,z=0,wSum=0;
+ for(let i=0;i<=pu;i++)for(let j=0;j<=pv;j++){
+  const ui=bu.k-pu+i,vj=bv.k-pv+j,p=surface.points[ui][vj];
+  const weight=(surface.weights?surface.weights[ui][vj]:1)*bu.N[i]*bv.N[j];
+  x+=weight*p[0];y+=weight*p[1];z+=weight*p[2];wSum+=weight;
+ }
+ return wSum>1e-15?[x/wSum,y/wSum,z/wSum]:[x,y,z];
+}
+/** Outward unit tangent at a boundary point `p0` with interior neighbors `p1`, `p2`. */
+function outwardTangent(p0:Vec3,p1:Vec3,p2:Vec3):Vec3{
+ let dx=3*p0[0]-4*p1[0]+p2[0],dy=3*p0[1]-4*p1[1]+p2[1],dz=3*p0[2]-4*p1[2]+p2[2];
+ let len=Math.hypot(dx,dy,dz);
+ if(len<1e-12){dx=p0[0]-p1[0];dy=p0[1]-p1[1];dz=p0[2]-p1[2];len=Math.hypot(dx,dy,dz);}
+ return len>1e-12?[dx/len,dy/len,dz/len]:[0,0,0];
+}
+/** Extend a single-face sheet along its boundary tangents by `distance` mm on `side`. */
+function extendSheet(k:ExactKernel,name:string,sheet:ExactSheet,distance:number,side:'all'|'u0'|'u1'|'v0'|'v1'):ExactSheet{
+ const topo=k.sheet.topology(sheet);
+ if(topo.faces.length!==1)fail(t`${name}: only a single-face sheet can be extended.`);
+ const nurbs=k.sheet.nurbsOf(sheet,0),[pu,pv]=nurbs.degrees,nu=nurbs.points.length,nv=nurbs.points[0].length;
+ const uMin=nurbs.knots[0][pu],uMax=nurbs.knots[0][nu],vMin=nurbs.knots[1][pv],vMax=nurbs.knots[1][nv];
+ const N=7;
+ let grid:Vec3[][]=Array.from({length:N},(_,j)=>{
+  const v=vMin+(vMax-vMin)*(j/(N-1));
+  return Array.from({length:N},(_,i)=>evalNurbsSurface(nurbs,uMin+(uMax-uMin)*(i/(N-1)),v));
+ });
+ const step=(p:Vec3,dir:Vec3,d:number):Vec3=>[p[0]+dir[0]*d,p[1]+dir[1]*d,p[2]+dir[2]*d];
+ if(side==='all'||side==='u0'){
+  grid=grid.map(row=>[step(row[0],outwardTangent(row[0],row[1],row[2]),distance),...row]);
+ }
+ if(side==='all'||side==='u1'){
+  grid=grid.map(row=>{const m=row.length-1;return [...row,step(row[m],outwardTangent(row[m],row[m-1],row[m-2]),distance)];});
+ }
+ if(side==='all'||side==='v0'){
+  const cols=grid[0].length;
+  const rFull=Array.from({length:cols},(_,i)=>step(grid[0][i],outwardTangent(grid[0][i],grid[1][i],grid[2][i]),distance));
+  grid=[rFull,...grid];
+ }
+ if(side==='all'||side==='v1'){
+  const m=grid.length-1,cols=grid[0].length;
+  const rFull=Array.from({length:cols},(_,i)=>step(grid[m][i],outwardTangent(grid[m][i],grid[m-1][i],grid[m-2][i]),distance));
+  grid=[...grid,rFull];
+ }
+ const extended=k.sheet.grid(grid);
+ checkSheet(k,name,extended);
+ return extended;
+}
 /** The second curve of a ruled surface, running the way the first does: ruled from end to start, the surface would twist. */
 export function alignedCurves(a:SurfaceCurve,b:SurfaceCurve):{b:SurfaceCurve;turned:boolean}{
  const along=gap(a.start,b.start)+gap(curveEnd(a),curveEnd(b)),across=gap(a.start,curveEnd(b))+gap(curveEnd(a),b.start);
@@ -165,6 +293,7 @@ export function buildSurface(k:ExactKernel,doc:CadDocument,node:SurfaceNode):{sh
   }
   case 'fill':sheet=k.sheet.fill(node.curves!.map(path),{tangent:false});break;
   case 'coons':sheet=k.sheet.grid(buildCoonsGrid(node.curves!));break;
+  case 'network':sheet=k.sheet.grid(buildGordonGrid(node.uCurves!,node.vCurves!,node.name));break;
  }
  checkSheet(k,node.name,sheet);
  return {sheet,...(fit?{fit}:{}),...(turned?{turned}:{})};
@@ -211,6 +340,11 @@ export function lowerSheet(k:ExactKernel,doc:CadDocument,id:string,lowering:Surf
   const s=lowerSheet(k,doc,node.source,lowering),solid=lowering.solid(node.others![0]);
   const trimmed=k.sheet.trim(s,solid,feature.keep==='inside'?'inside':'outside');
   checkSheet(k,node.name,trimmed);sheet=placeSheet(k,trimmed,node);
+ }else if(node?.kind==='exact-feature'&&node.operation==='extend'){
+  const feature=evaluateExactFeature(node,doc).surface!;
+  const s=lowerSheet(k,doc,node.source,lowering);
+  const side=(feature.keep??'all') as 'all'|'u0'|'u1'|'v0'|'v1';
+  sheet=placeSheet(k,extendSheet(k,node.name,s,feature.size,side),node);
  }else return fail(t`${node?.name??id} is a solid, not a sheet. Thicken, join and cut take sheets; use Split for a flat cut of a solid.`);
  lowering.cache.set(id,sheet);return sheet;
 }
@@ -295,7 +429,7 @@ export function applySurfaceFeature(k:ExactKernel,doc:CadDocument,node:FeatureNo
   if(joined.kind==='sheet')fail(t`${node.name}: ${joined.open} edges are still open, so it is a sheet, not a solid. Join the missing pieces, or close flat openings (surface close). ${sheetMessage(node)}`);
   return (joined as {solid:ExactSolid}).solid;
  }
- if(feature.operation==='sheet-fillet'||feature.operation==='trim')fail(sheetMessage(node));
+ if(feature.operation==='sheet-fillet'||feature.operation==='trim'||feature.operation==='extend')fail(sheetMessage(node));
  const solid=lowering.solid(node.source),sheet=lowerSheet(k,doc,node.others![0],lowering);
  let parts:[ExactSolid,ExactSolid];
  try{parts=k.sheet.split(solid,sheet);}
@@ -335,7 +469,7 @@ export function surfaceDisplay(k:ExactKernel,doc:CadDocument,id:string,lowering:
   return {display:{sourceKey:surfaceKey(doc,id),...sheetDisplay(k,built.sheet,node.name),...(built.fit?{fit:built.fit}:{})},area:k.sheet.area(built.sheet)};
  }
  if(node?.kind!=='exact-feature')return undefined;
- if(node.operation==='sheet-fillet'||node.operation==='trim'){
+ if(node.operation==='sheet-fillet'||node.operation==='trim'||node.operation==='extend'){
   const sheet=lowerSheet(k,doc,id,lowering);
   return {display:{sourceKey:exactFeatureKey(doc,id),...sheetDisplay(k,sheet,node.name)},area:k.sheet.area(sheet)};
  }

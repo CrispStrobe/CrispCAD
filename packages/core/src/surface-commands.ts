@@ -32,14 +32,16 @@ const usage={
  along:()=>t('Usage: surface along <curve>|"body" edges <n> … --direction X,Y,Z --distance <mm> [--name "name"].'),
  fill:()=>t('Usage: surface fill <curve> … (a closed loop), or surface fill "body" edges <n> … [--name "name"].'),
  coons:()=>t('Usage: surface coons <curve> ×4 (four boundary curves forming a closed loop), or surface coons "body" edges <e1> <e2> <e3> <e4> [--name "name"].'),
+ network:()=>t('Usage: surface network --u-line|--u-spline|--u-arc "…" ×2+ --v-line|--v-spline|--v-arc "…" ×2+ [--name "name"].'),
  thicken:()=>t('Usage: surface thicken <mm> ["sheet"|id] [--both]. Negative: against the sheet’s normals.'),
  join:()=>t('Usage: surface join "sheet" "sheet" … [--close] [--gap <mm>]. With --close, flat openings are capped.'),
  close:()=>t('Usage: surface close ["sheet"|id] [--gap <mm>]: cap its flat openings and sew them on.'),
  cut:()=>t('Usage: surface cut ["body"|id] --with "sheet" [--keep above|below|both]. Above is where the sheet’s normals point.'),
  fillet:()=>t('Usage: surface fillet <radius> ["sheetA" "sheetB"]: round blend between two sheets.'),
  trim:()=>t('Usage: surface trim ["sheet"|id] --with "body" [--keep outside|inside]: keep the part of the sheet outside or inside the solid.'),
- edit:()=>t('Usage: surface edit <name|id> [--thickness <mm>] [--radius <mm>] [--both on|off] [--gap <mm>] [--keep above|below|outside|inside] [--distance <mm>] [--direction X,Y,Z] [--tolerance <mm>].'),
- all:()=>t('Usage: surface grid|cloud|between|along|fill|coons|thicken|join|close|cut|fillet|trim|edit|list …. Type help surface.'),
+ extend:()=>t('Usage: surface extend <mm> ["sheet"|id] [--side all|u0|u1|v0|v1]: extend an open sheet along its boundary tangents.'),
+ edit:()=>t('Usage: surface edit <name|id> [--thickness <mm>] [--radius <mm>] [--both on|off] [--gap <mm>] [--keep above|below|outside|inside] [--side all|u0|u1|v0|v1] [--distance <mm>] [--direction X,Y,Z] [--tolerance <mm>].'),
+ all:()=>t('Usage: surface grid|cloud|between|along|fill|coons|network|thicken|join|close|cut|fillet|trim|extend|edit|list …. Type help surface.'),
 };
 /** Curves typed on the line, or edges of one or two bodies still to be read off the kernel. */
 type CurveInput={readonly curves:SurfaceCurve[]}|{readonly body:string;readonly edges:(number|ExactEdgeReference)[]}|{readonly pairs:readonly {readonly body:string;readonly edge:number|ExactEdgeReference}[]};
@@ -57,7 +59,7 @@ const pointOf=(text:string):Vec3=>{
  return parts.map(Number) as Vec3;
 };
 const pointsOf=(text:string):Vec3[]=>text.trim().split(/\s+/).filter(Boolean).map(pointOf);
-const CURVE_FLAGS=['--line','--spline','--arc'];
+const CURVE_FLAGS=['--line','--spline','--arc','--u-line','--u-spline','--u-arc','--v-line','--v-spline','--v-arc'];
 
 /** Options with values (repeatable curve flags in order), flags, and the words that belong to none. */
 function readOptions(tokens:readonly CommandToken[],valued:readonly string[],flags:readonly string[],message:()=>string){
@@ -163,6 +165,14 @@ export function parseSurfaceCommand(session:CadSession,tail:string):SurfaceComma
    const direction=pointOf(values.get('--direction')!),distance=scalar(values.get('--distance')!);
    return make('along',{from:'along',direction,distance},input,values,`surface along${text} --direction ${direction.join(',')} --distance ${quote(String(distance))}`);
   }
+  case 'network':{
+   const {words,values,curves}=readOptions(rest,['--u-line','--u-spline','--u-arc','--v-line','--v-spline','--v-arc','--name'],[],usage.network);
+   if(words.length)throw new Error(usage.network());
+   const uCurves=curves.filter(c=>c.flag.startsWith('--u-')).map(c=>curveOf('--'+c.flag.slice(4),c.text));
+   const vCurves=curves.filter(c=>c.flag.startsWith('--v-')).map(c=>curveOf('--'+c.flag.slice(4),c.text));
+   if(uCurves.length<2||vCurves.length<2)throw new Error(usage.network());
+   return make('network',{from:'network',uCurves,vCurves},undefined,values,`surface network${curves.map(written).join('')}`);
+  }
   case 'thicken':{
    const [amount,...others]=rest;if(!amount)throw new Error(usage.thicken());
    const {words,flags}=readOptions(others,[],['--both'],usage.thicken),sheets=sheetsOf(session,words),size=scalar(amount.value);
@@ -203,8 +213,16 @@ export function parseSurfaceCommand(session:CadSession,tail:string):SurfaceComma
    if(keep!=='outside'&&keep!=='inside')throw new Error(t('Keep the part of the sheet outside the solid or inside it.'));
    return {kind:'feature',entries:[{source:sheets[0],others:[solid],settings:{operation:'trim',size:0,keep}}],invocation:`surface trim ${quote(sheets[0])} --with ${quote(solid)} --keep ${keep}`};
   }
+  case 'extend':{
+   const [amount,...others]=rest;if(!amount)throw new Error(usage.extend());
+   const {words,values}=readOptions(others,['--side'],[],usage.extend),sheets=sheetsOf(session,words),size=scalar(amount.value);
+   if(sheets.length!==1)throw new Error(t('Name or select one sheet to extend.'));
+   const side=(values.get('--side')??'all').toLowerCase() as 'all'|'u0'|'u1'|'v0'|'v1';
+   if(!['all','u0','u1','v0','v1'].includes(side))throw new Error(t('Extend all sides of a sheet, or one side: u0, u1, v0 or v1.'));
+   return {kind:'feature',entries:[{source:sheets[0],settings:{operation:'extend',size,keep:side}}],invocation:`surface extend ${quote(String(size))} ${quote(sheets[0])}${side!=='all'?` --side ${side}`:''}`};
+  }
   case 'edit':{
-   const {words,values}=readOptions(rest,['--thickness','--radius','--both','--gap','--keep','--distance','--direction','--tolerance'],[],usage.edit);
+   const {words,values}=readOptions(rest,['--thickness','--radius','--both','--gap','--keep','--side','--distance','--direction','--tolerance'],[],usage.edit);
    if(words.length!==1||!values.size)throw new Error(usage.edit());
    const id=surfaceNode(doc,words[0].value),node=doc.nodes[id],invocation=`surface edit ${quote(id)}${[...values].map(([option,text])=>` ${option} ${quote(text)}`).join('')}`;
    const wrong=(option:string)=>new Error(t`${node.name} has no ${option}.`);
@@ -227,6 +245,8 @@ export function parseSurfaceCommand(session:CadSession,tail:string):SurfaceComma
     else if(option==='--gap'&&feature.operation==='join')settings.size=scalar(text);
     else if(option==='--keep'&&feature.operation==='split'){const side=text.toLowerCase();if(side!=='above'&&side!=='below')throw new Error(usage.edit());settings.keep=side;}
     else if(option==='--keep'&&feature.operation==='trim'){const side=text.toLowerCase();if(side!=='outside'&&side!=='inside')throw new Error(usage.edit());settings.keep=side;}
+    else if(option==='--distance'&&feature.operation==='extend')settings.size=scalar(text);
+    else if(option==='--side'&&feature.operation==='extend'){const side=text.toLowerCase();if(!['all','u0','u1','v0','v1'].includes(side))throw new Error(usage.edit());settings.keep=side as 'all'|'u0'|'u1'|'v0'|'v1';}
     else throw wrong(option);
    }
    return {kind:'edit',id,settings,invocation};
@@ -351,7 +371,7 @@ export async function runSurfaceCommand(session:CadSession,host:ExactCommandHost
   const result=displays(await host.run({operation:'feature-display',document:trial.state.document,bodies:entries.map(entry=>entry.id)},options.signal));changed();
   const shown=new Map(result.features.map(feature=>[feature.id,feature.display]));
   record(command.invocation,()=>session.withKernel(result.kernel,()=>session.addSurfaceFeatures(entries.map(entry=>({...entry,display:shown.get(entry.id)})))));
-  const operation=entries[0].settings.operation,label=operation==='thicken'?t('Thickened sheet'):operation==='join'?t('Joined sheets'):operation==='sheet-fillet'?t('Filleted sheets'):operation==='trim'?t('Trimmed sheet'):t('Cut with a sheet');
+  const operation=entries[0].settings.operation,label=operation==='thicken'?t('Thickened sheet'):operation==='join'?t('Joined sheets'):operation==='sheet-fillet'?t('Filleted sheets'):operation==='trim'?t('Trimmed sheet'):operation==='extend'?t('Extended sheet'):t('Cut with a sheet');
   return {output:[t`${label} (${kernelLabel(result.kernel)}):`,...featureLines(result),...sheetSummary(session.state.document,result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation:command.invocation,ids:entries.map(entry=>entry.id)};
  }finally{trial.dispose();}
 }
@@ -364,7 +384,7 @@ export function listSurfaces(doc:CadDocument):string{
    return [t`  ${node.name} (${node.id}): sheet ${node.from}${open!==undefined?` · ${t`${open} open edges`}`:''}${fit?` · ${t`points up to ${shown(fit.maxDistance)} mm from it`}`:''}${doc.roots.includes(node.id)?'':` · ${t('used')}`}`];
   }
   if(node.kind!=='exact-feature'||!isSurfaceOperation(node.operation))return [];
-  const what=node.operation==='thicken'?`thicken ${node.size}${node.both?' --both':''}`:node.operation==='join'?`join ${[node.source,...(node.others??[])].map(id=>doc.nodes[id]?.name??id).map(quote).join(' ')}${node.close?' --close':''}`:node.operation==='sheet-fillet'?`fillet ${node.size} ${[node.source,...(node.others??[])].map(id=>doc.nodes[id]?.name??id).map(quote).join(' ')}`:node.operation==='trim'?`trim --with ${quote(doc.nodes[node.others![0]]?.name??'')} --keep ${node.keep??'outside'}`:`cut --with ${quote(doc.nodes[node.others![0]]?.name??'')} --keep ${node.keep??'above'}`;
+  const what=node.operation==='thicken'?`thicken ${node.size}${node.both?' --both':''}`:node.operation==='join'?`join ${[node.source,...(node.others??[])].map(id=>doc.nodes[id]?.name??id).map(quote).join(' ')}${node.close?' --close':''}`:node.operation==='sheet-fillet'?`fillet ${node.size} ${[node.source,...(node.others??[])].map(id=>doc.nodes[id]?.name??id).map(quote).join(' ')}`:node.operation==='trim'?`trim --with ${quote(doc.nodes[node.others![0]]?.name??'')} --keep ${node.keep??'outside'}`:node.operation==='extend'?`extend ${node.size}${node.keep&&node.keep!=='all'?` --side ${node.keep}`:''}`:`cut --with ${quote(doc.nodes[node.others![0]]?.name??'')} --keep ${node.keep??'above'}`;
   const state=isSheetNode(doc,node.id)?t`open sheet, ${node.display?.openEdges?.length??0} open edges`:t('solid');
   return [`  ${node.name} (${node.id}): ${what} · ${state}`];
  });

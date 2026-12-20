@@ -27,18 +27,19 @@ import {geometrySignature} from './hash.js';
 import {evaluateParameters} from './parameters.js';
 import type {CadDocument,SolidNode,Vec3} from './document.js';
 
-import {COONS_SURFACE_DOCUMENT_VERSION} from './document-version.js';
-export {COONS_SURFACE_DOCUMENT_VERSION};
+import {COONS_SURFACE_DOCUMENT_VERSION,SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION} from './document-version.js';
+export {COONS_SURFACE_DOCUMENT_VERSION,SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION};
 /** The first document version with surfaces. */
 export const SURFACE_DOCUMENT_VERSION=63;
 /** Document version 75: sheet-to-sheet fillet (`sheet-fillet`) and trimming a sheet by a solid (`trim`). */
 export const SURFACE_ADVANCED_DOCUMENT_VERSION=75;
-export const SURFACE_KINDS=['grid','cloud','between','along','fill','coons'] as const;
+export const SURFACE_KINDS=['grid','cloud','between','along','fill','coons','network'] as const;
 export type SurfaceFrom=typeof SURFACE_KINDS[number];
-export const SURFACE_OPERATIONS=['thicken','join','split','sheet-fillet','trim'] as const;
+export const SURFACE_OPERATIONS=['thicken','join','split','sheet-fillet','trim','extend'] as const;
 export type SurfaceOperation=typeof SURFACE_OPERATIONS[number];
 export const isSurfaceOperation=(value:unknown):value is SurfaceOperation=>(SURFACE_OPERATIONS as readonly unknown[]).includes(value);
 export const needsAdvancedSurfaceVersion=(feature:object&{operation?:unknown}):boolean=>feature.operation==='sheet-fillet'||feature.operation==='trim';
+export const needsSurfaceNetworkExtendVersion=(feature:object&{operation?:unknown}):boolean=>feature.operation==='extend';
 /** Bounds of what one surface holds. */
 export const MAX_GRID_SIDE=100,MAX_CLOUD_POINTS=20000,MAX_SURFACE_CURVES=64,MAX_CURVE_POINTS=4096,MAX_JOIN_PIECES=64;
 /** A cloud may lie this far from its fitted surface unless the surface says otherwise: 1 % of its size, at least 0.05 mm. */
@@ -57,13 +58,16 @@ export interface SurfaceDefinition {
  controls?:number;smoothing?:number;
  /** cloud: how far a point may lie from the fitted surface (mm). */
  tolerance?:number;
- /** between: two; along: one; fill: a closed loop of one or more, end to end. */
+ /** between: two; along: one; fill: a closed loop of one or more, end to end; coons: four forming a closed loop. */
  curves?:SurfaceCurve[];
+ /** network (version 82): intersecting families of U and V curves (at least 2 each). */
+ uCurves?:SurfaceCurve[];
+ vCurves?:SurfaceCurve[];
  /** along: the direction (normalised when stored) and how far. */
  direction?:Vec3;
  distance?:FeatureScalar;
 }
-export const SURFACE_DEFINITION_KEYS=['from','rows','points','controls','smoothing','tolerance','curves','direction','distance'] as const;
+export const SURFACE_DEFINITION_KEYS=['from','rows','points','controls','smoothing','tolerance','curves','uCurves','vCurves','direction','distance'] as const;
 /** The display mesh of a sheet: open; the open edges as polylines [x, y, z, …]; a fitted cloud's distances. */
 export interface SheetDisplayFields {
  sheet?:true;
@@ -80,11 +84,11 @@ export interface SurfaceFeatureSettings {
  both?:true;
  /** join: cap flat openings, then sew. */
  close?:true;
- /** split: `above` or `below`; trim: `outside` or `inside` the solid. */
- keep?:'above'|'below'|'outside'|'inside';
+ /** split: `above` or `below`; trim: `outside` or `inside` the solid; extend: `all`, `u0`, `u1`, `v0`, or `v1`. */
+ keep?:'above'|'below'|'outside'|'inside'|'all'|'u0'|'u1'|'v0'|'v1';
 }
 export const SURFACE_SETTING_KEYS=['both','close','keep'] as const;
-export interface EvaluatedSurfaceFeature {readonly operation:SurfaceOperation;readonly size:number;readonly both?:true;readonly close?:true;readonly keep?:'above'|'below'|'outside'|'inside'}
+export interface EvaluatedSurfaceFeature {readonly operation:SurfaceOperation;readonly size:number;readonly both?:true;readonly close?:true;readonly keep?:'above'|'below'|'outside'|'inside'|'all'|'u0'|'u1'|'v0'|'v1'}
 
 const finite=(v:unknown,limit=1e6):v is number=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=limit;
 const point=(v:unknown):v is Vec3=>Array.isArray(v)&&v.length===3&&v.every(c=>finite(c));
@@ -113,8 +117,8 @@ const distance=(a:readonly number[],b:readonly number[])=>Math.hypot(a[0]-b[0],a
 /** A surface's definition checked, with its distance resolved. `doc` gives the parameters of a formula. */
 export function checkSurfaceDefinition(value:Record<string,unknown>,doc?:Pick<CadDocument,'parametric'>):SurfaceDefinition&{distanceValue?:number}{
  const from=value.from as SurfaceFrom;
- if(!(SURFACE_KINDS as readonly unknown[]).includes(from))return bad(t('A surface is made from a grid of points, a cloud of points, two curves (between), one curve pulled along a direction, a closed loop of curves (fill), or four boundary curves (coons).'));
- const takes:Record<SurfaceFrom,readonly string[]>={grid:['rows'],cloud:['points','controls','smoothing','tolerance'],between:['curves'],along:['curves','direction','distance'],fill:['curves'],coons:['curves']};
+ if(!(SURFACE_KINDS as readonly unknown[]).includes(from))return bad(t('A surface is made from a grid of points, a cloud of points, two curves (between), one curve pulled along a direction, a closed loop of curves (fill), four boundary curves (coons), or a network of U and V curves (network).'));
+ const takes:Record<SurfaceFrom,readonly string[]>={grid:['rows'],cloud:['points','controls','smoothing','tolerance'],between:['curves'],along:['curves','direction','distance'],fill:['curves'],coons:['curves'],network:['uCurves','vCurves']};
  const extra=SURFACE_DEFINITION_KEYS.filter(key=>key!=='from'&&value[key]!==undefined&&!takes[from].includes(key));
  if(extra.length)return bad(t`A surface ${from} has no ${extra.join(', ')}.`);
  const out:SurfaceDefinition&{distanceValue?:number}={from};
@@ -130,6 +134,18 @@ export function checkSurfaceDefinition(value:Record<string,unknown>,doc?:Pick<Ca
   if(value.controls!==undefined){if(!Number.isInteger(value.controls)||(value.controls as number)<4||(value.controls as number)>64)return bad(t('A fitted surface takes from 4 to 64 control points each way.'));out.controls=value.controls as number;}
   if(value.smoothing!==undefined){if(!finite(value.smoothing)||value.smoothing<0||value.smoothing>1)return bad(t('The smoothing must lie between 0 and 1.'));out.smoothing=value.smoothing;}
   if(value.tolerance!==undefined){if(!finite(value.tolerance)||value.tolerance<=0||value.tolerance>1000)return bad(t('The tolerance of a fitted surface lies between 0 and 1000 mm.'));out.tolerance=value.tolerance;}
+ }else if(from==='network'){
+  const uCurves=value.uCurves,vCurves=value.vCurves;
+  if(!Array.isArray(uCurves)||uCurves.length<2||uCurves.length>32||!Array.isArray(vCurves)||vCurves.length<2||vCurves.length>32)
+   return bad(t('A curve-network surface takes at least two U curves and two V curves (up to 32 each).'));
+  let total=0;for(const curve of [...uCurves,...vCurves])total+=checkCurve(curve);
+  if(total>MAX_CURVE_POINTS)return bad(t`The curves of one surface may hold at most ${MAX_CURVE_POINTS} points.`);
+  out.uCurves=structuredClone(uCurves as SurfaceCurve[]);
+  out.vCurves=structuredClone(vCurves as SurfaceCurve[]);
+  const size=Math.max(1,...[...out.uCurves,...out.vCurves].flatMap(c=>c.start.map(Math.abs)));
+  const tol=1e-4*size+1e-6,uLast=out.uCurves.length-1,vLast=out.vCurves.length-1;
+  if(distance(out.uCurves[0].start,out.vCurves[0].start)>tol||distance(curveEnd(out.uCurves[0]),out.vCurves[vLast].start)>tol||distance(out.uCurves[uLast].start,curveEnd(out.vCurves[0]))>tol||distance(curveEnd(out.uCurves[uLast]),curveEnd(out.vCurves[vLast]))>tol)
+   return bad(t('The outer U and V curves of a curve-network surface must meet at all four corners.'));
  }else{
   const curves=value.curves,count=from==='between'?2:from==='along'?1:from==='coons'?4:undefined;
   if(!Array.isArray(curves)||!curves.length||curves.length>MAX_SURFACE_CURVES||count!==undefined&&curves.length!==count)
@@ -161,6 +177,7 @@ const keyPattern=/^\d{1,8}:\d{1,10}:\d{1,10}$/;
 export function checkSurfaceShape(raw:Record<string,unknown>,version:number):boolean{
  if(version<SURFACE_DOCUMENT_VERSION||raw.surfaceVersion!==1||raw.reference!==true||raw.role!==undefined)return false;
  if(raw.from==='coons'&&version<COONS_SURFACE_DOCUMENT_VERSION)return false;
+ if(raw.from==='network'&&version<SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION)return false;
  if(Object.keys(raw).some(key=>!['id','name','color','transform','reference','provenance','physics','kind','surfaceVersion','display',...SURFACE_DEFINITION_KEYS].includes(key)))return false;
  try{checkSurfaceDefinition(raw);}catch{return false;}
  return raw.display===undefined||checkSheetDisplay(raw.display,true);
@@ -202,7 +219,7 @@ export const needsSurfaceVersion=(feature:object&{operation?:unknown}):boolean=>
 /** The surface operation of an exact feature, checked, with its size resolved. */
 export function evaluateSurfaceFeature(node:{operation:string;size:FeatureScalar;others?:readonly string[]}&SurfaceFeatureSettings&Record<string,unknown>,doc:Pick<CadDocument,'parametric'>):EvaluatedSurfaceFeature{
  const operation=node.operation as SurfaceOperation;
- const takes:Record<SurfaceOperation,readonly string[]>={thicken:['both'],join:['close','others'],split:['keep','others'],'sheet-fillet':['others'],trim:['keep','others']};
+ const takes:Record<SurfaceOperation,readonly string[]>={thicken:['both'],join:['close','others'],split:['keep','others'],'sheet-fillet':['others'],trim:['keep','others'],extend:['keep']};
  const foreign=['edges','openFaces','direction','corners','distance2','angle','measuredOn','faces','neutral','bendPosition','radius','kFactor','on','line','moves','at','height','loops','both','close','keep','others'].filter(key=>node[key]!==undefined&&!takes[operation].includes(key));
  if(foreign.length)throw new Error(t('This surface feature has settings that belong to another one.'));
  const size=featureValue(node.size,doc);
@@ -231,6 +248,12 @@ export function evaluateSurfaceFeature(node:{operation:string;size:FeatureScalar
   if(node.keep!==undefined&&node.keep!=='outside'&&node.keep!=='inside')throw new Error(t('Keep the part of the sheet outside the solid or inside it.'));
   return {operation,size,keep:node.keep??'outside'};
  }
+ if(operation==='extend'){
+  if(!(size>=.01&&size<=1000))throw new Error(t('A sheet is extended by 0.01 to 1000 mm.'));
+  const sides=['all','u0','u1','v0','v1'] as const;
+  if(node.keep!==undefined&&!(sides as readonly unknown[]).includes(node.keep))throw new Error(t('Extend all sides of a sheet, or one side: u0, u1, v0 or v1.'));
+  return {operation,size,keep:(node.keep as 'all'|'u0'|'u1'|'v0'|'v1'|undefined)??'all'};
+ }
  if(others?.length!==1)throw new Error(t('Cut a solid with one sheet.'));
  if(size!==0)throw new Error(t('A cut with a sheet has no size; give 0.'));
  if(node.keep!==undefined&&node.keep!=='above'&&node.keep!=='below')throw new Error(t('Keep the side above the sheet (where its normals point) or below it.'));
@@ -242,7 +265,7 @@ export function isSheetNode(doc:CadDocument,id:string):boolean|undefined{
  const node=doc.nodes[id];
  if(node?.kind==='surface')return true;
  if(node?.kind!=='exact-feature')return false;
- if(node.operation==='sheet-fillet'||node.operation==='trim')return true;
+ if(node.operation==='sheet-fillet'||node.operation==='trim'||node.operation==='extend')return true;
  if(node.operation!=='join')return false;
  return node.display?node.display.sheet===true:undefined;
 }

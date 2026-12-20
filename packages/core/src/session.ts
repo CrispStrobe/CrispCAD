@@ -44,7 +44,7 @@ import type { ParametricDesign } from './parameters.js';
 import {mergeFragmentParameters,selectionFragment,uniqueObjectName,offsetPositionExpression} from './fragments.js';
 import {CORNER_RELIEF_DOCUMENT_VERSION,HEM_DOCUMENT_VERSION,PARTIAL_FLANGE_DOCUMENT_VERSION,SHEET_METAL_DOCUMENT_VERSION,needsCornerReliefVersion,needsHemVersion,needsPartialFlangeVersion,needsSheetMetalVersion} from './sheet-metal.js';
 import {FACE_SKETCH_DOCUMENT_VERSION,checkFacePlane,documentUsesFaceSketches,isFaceSketchOperation,needsFaceSketchVersion} from './face-sketch.js';
-import {COONS_SURFACE_DOCUMENT_VERSION,SURFACE_ADVANCED_DOCUMENT_VERSION,SURFACE_DEFINITION_KEYS,SURFACE_DOCUMENT_VERSION,checkSurfaceDefinition,isSheetNode,isSurfaceOperation,needsAdvancedSurfaceVersion,needsSurfaceVersion,sheetMessage,surfaceKey} from './surfaces.js';
+import {COONS_SURFACE_DOCUMENT_VERSION,SURFACE_ADVANCED_DOCUMENT_VERSION,SURFACE_DEFINITION_KEYS,SURFACE_DOCUMENT_VERSION,SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION,checkSurfaceDefinition,isSheetNode,isSurfaceOperation,needsAdvancedSurfaceVersion,needsSurfaceNetworkExtendVersion,needsSurfaceVersion,sheetMessage,surfaceKey} from './surfaces.js';
 import type {SurfaceDefinition} from './surfaces.js';
 import {EXACT_DRAFT_DOCUMENT_VERSION,EXACT_FEATURE_SETTING_KEYS,carryExactFeatureKeys,exactFeatureKey,mapExactFeatureIds,needsExactDraftVersion} from './exact-feature.js';
 import {EDGE_GROUP_DOCUMENT_VERSION,needsEdgeGroupVersion} from './edge-group-rule.js';
@@ -62,7 +62,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81){
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -109,9 +109,9 @@ const operationGuard=(kind:'mirror'|'pattern'|'exact-feature'|'split')=>kind==='
   joints:t('Detach this body’s joints before patterning'),
   tracers:t('Remove this body’s motion tracers before patterning')
 };
-const exactOperationName=(operation:ExactFeature['operation'],body:string)=>operation==='thicken'?t`Thickened ${body}`:operation==='join'?t`Join of ${body}`:operation==='split'?t`${body}, cut`:operation==='sheet-fillet'?t`Fillet of ${body}`:operation==='trim'?t`${body} trimmed`:operation==='fillet'?t`Fillet of ${body}`:operation==='chamfer'?t`Chamfer of ${body}`:operation==='shell'?t`Shell of ${body}`:operation==='draft'?t`Draft of ${body}`:operation==='sheet'?t`Sheet of ${body}`:operation==='flange'?t('Flange'):operation==='bend'?t('Bend'):operation==='hem'?t('Hem'):operation==='extrude'?t`Extrusion on ${body}`:operation==='cut'?t`Cut in ${body}`:t('Cut-out');
+const exactOperationName=(operation:ExactFeature['operation'],body:string)=>operation==='thicken'?t`Thickened ${body}`:operation==='join'?t`Join of ${body}`:operation==='split'?t`${body}, cut`:operation==='sheet-fillet'?t`Fillet of ${body}`:operation==='trim'?t`${body} trimmed`:operation==='extend'?t`${body} extended`:operation==='fillet'?t`Fillet of ${body}`:operation==='chamfer'?t`Chamfer of ${body}`:operation==='shell'?t`Shell of ${body}`:operation==='draft'?t`Draft of ${body}`:operation==='sheet'?t`Sheet of ${body}`:operation==='flange'?t('Flange'):operation==='bend'?t('Bend'):operation==='hem'?t('Hem'):operation==='extrude'?t`Extrusion on ${body}`:operation==='cut'?t`Cut in ${body}`:t('Cut-out');
 /** The lowest document version that can hold these settings of an exact feature. */
-const exactFeatureVersion=(settings:ExactFeatureSettings)=>needsAdvancedSurfaceVersion(settings)?SURFACE_ADVANCED_DOCUMENT_VERSION:needsEdgeGroupVersion(settings)?EDGE_GROUP_DOCUMENT_VERSION:needsCornerReliefVersion(settings)?CORNER_RELIEF_DOCUMENT_VERSION:needsPartialFlangeVersion(settings)?PARTIAL_FLANGE_DOCUMENT_VERSION:needsHemVersion(settings)?HEM_DOCUMENT_VERSION:needsSurfaceVersion(settings)?SURFACE_DOCUMENT_VERSION:needsFaceSketchVersion(settings)?FACE_SKETCH_DOCUMENT_VERSION:needsSheetMetalVersion(settings)?SHEET_METAL_DOCUMENT_VERSION:needsExactDraftVersion(settings)?EXACT_DRAFT_DOCUMENT_VERSION:isEdgeReferences(settings.edges)?EXACT_EDGE_REFERENCE_DOCUMENT_VERSION:41;
+const exactFeatureVersion=(settings:ExactFeatureSettings)=>needsSurfaceNetworkExtendVersion(settings)?SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION:needsAdvancedSurfaceVersion(settings)?SURFACE_ADVANCED_DOCUMENT_VERSION:needsEdgeGroupVersion(settings)?EDGE_GROUP_DOCUMENT_VERSION:needsCornerReliefVersion(settings)?CORNER_RELIEF_DOCUMENT_VERSION:needsPartialFlangeVersion(settings)?PARTIAL_FLANGE_DOCUMENT_VERSION:needsHemVersion(settings)?HEM_DOCUMENT_VERSION:needsSurfaceVersion(settings)?SURFACE_DOCUMENT_VERSION:needsFaceSketchVersion(settings)?FACE_SKETCH_DOCUMENT_VERSION:needsSheetMetalVersion(settings)?SHEET_METAL_DOCUMENT_VERSION:needsExactDraftVersion(settings)?EXACT_DRAFT_DOCUMENT_VERSION:isEdgeReferences(settings.edges)?EXACT_EDGE_REFERENCE_DOCUMENT_VERSION:41;
 function appendBodyOperation(doc:CadDocument,id:string,operation:MirrorFeature|PatternFeature|ExactFeature){
   const {kind,source}=operation,body=doc.nodes[source],index=doc.roots.indexOf(source),guard=operationGuard(kind);
   if(index<0||!body||body.reference)throw new Error(guard.selection);
@@ -1069,7 +1069,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       const id=entry.id??newId();
       commit('Add surface',d=>{
         if(Object.hasOwn(d.nodes,id))throw new Error(t('Object identity already exists'));
-        upgradeModelFeatures(d,entry.definition.from==='coons'?COONS_SURFACE_DOCUMENT_VERSION:SURFACE_DOCUMENT_VERSION);
+        upgradeModelFeatures(d,entry.definition.from==='network'?SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION:entry.definition.from==='coons'?COONS_SURFACE_DOCUMENT_VERSION:SURFACE_DOCUMENT_VERSION);
         const definition=checkSurfaceDefinition(entry.definition as unknown as Record<string,unknown>,d);delete definition.distanceValue;
         const name=uniqueObjectName(entry.name?.trim()||t('Surface'),new Set(d.roots.map(key=>d.nodes[key].name)));
         d.nodes[id]={id,kind:'surface',surfaceVersion:1,...definition,name,color:entry.color??'#5fa8d3',reference:true,transform:identityTransform()} as SolidNode;
@@ -1086,7 +1086,8 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         if(node?.kind!=='surface')throw new Error(t('Select a surface'));
         guardConstructionEdit(d,id);
         const checked=checkSurfaceDefinition(definition as unknown as Record<string,unknown>,d);delete checked.distanceValue;
-        if(checked.from==='coons')upgradeModelFeatures(d,COONS_SURFACE_DOCUMENT_VERSION);
+        if(checked.from==='network')upgradeModelFeatures(d,SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION);
+        else if(checked.from==='coons')upgradeModelFeatures(d,COONS_SURFACE_DOCUMENT_VERSION);
         const {id:_id,name,color,transform,reference,provenance,physics}=node;
         d.nodes[id]={id,kind:'surface',surfaceVersion:1,...checked,name,color,transform,reference,...(provenance?{provenance}:{}),...(physics?{physics}:{})} as SolidNode;
         if(display)attachExactDisplay(d,id,display);
@@ -1098,7 +1099,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     addSurfaceFeatures(entries:readonly {source:string;others?:readonly string[];settings:ExactFeatureSettings;id?:string;display?:ExactFeatureDisplay}[]):string[]{
       if(!entries.length)throw new Error(t('Select a sheet'));
       const ids=entries.map(entry=>entry.id??newId()),op=entries[0].settings.operation;
-      commit(op==='thicken'?'Thicken sheet':op==='join'?'Join sheets':op==='sheet-fillet'?'Fillet sheets':op==='trim'?'Trim sheet':'Cut with a sheet',d=>{
+      commit(op==='thicken'?'Thicken sheet':op==='join'?'Join sheets':op==='sheet-fillet'?'Fillet sheets':op==='trim'?'Trim sheet':op==='extend'?'Extend sheet':'Cut with a sheet',d=>{
         const used=[...new Set(entries.flatMap(entry=>[entry.source,...(entry.others??[])]))],names=new Set(d.roots.map(key=>d.nodes[key].name));
         for(const key of used){
           if(!d.roots.includes(key))throw new Error(t('Select top-level bodies'));
@@ -1106,7 +1107,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
           if(d.tracers?.some(trace=>trace.bodyId===key))throw new Error(t('Remove this body’s motion tracers before adding an exact feature'));
           if(d.nodes[key].role==='hole')throw new Error(t('Hole cutters cannot be split; split the body they cut'));
         }
-        upgradeModelFeatures(d,entries.some(entry=>needsAdvancedSurfaceVersion(entry.settings))?SURFACE_ADVANCED_DOCUMENT_VERSION:SURFACE_DOCUMENT_VERSION);
+        upgradeModelFeatures(d,entries.some(entry=>needsSurfaceNetworkExtendVersion(entry.settings))?SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION:entries.some(entry=>needsAdvancedSurfaceVersion(entry.settings))?SURFACE_ADVANCED_DOCUMENT_VERSION:SURFACE_DOCUMENT_VERSION);
         const at=d.roots.indexOf(entries[0].source),made:string[]=[];
         entries.forEach((entry,i)=>{
           const {operation}=entry.settings,source=d.nodes[entry.source],sheets=operation==='split'?(entry.others??[]):operation==='trim'?[entry.source]:[entry.source,...(entry.others??[])];
@@ -1117,7 +1118,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
           if(operation==='trim'){const cutter=entry.others?.[0]?d.nodes[entry.others[0]]:undefined;if(!cutter||isSheetNode(d,cutter.id)!==false||cutter.reference)throw new Error(cutter&&isSheetNode(d,cutter.id)?sheetMessage(cutter):t('Reference helpers cannot be combined into printable solids'));}
           const material=source.physics,name=uniqueObjectName(operation==='join'&&!entry.others?.length?t`${source.name}, closed`:operation==='split'?entry.settings.keep==='below'?t`${source.name} below the sheet`:t`${source.name} above the sheet`:exactOperationName(operation,source.name),names);names.add(name);
           d.nodes[ids[i]]={kind:'exact-feature',featureVersion:1,source:entry.source,...(entry.others?.length?{others:[...entry.others]}:{}),...exactSettings(entry.settings),id:ids[i],name,color:operation==='thicken'?'#8fa3b5':source.color,transform:identityTransform(),
-            ...(operation==='join'||operation==='sheet-fillet'||operation==='trim'?{reference:true}:{}),...(material&&operation==='split'?{physics:structuredClone(material)}:{})} as SolidNode;
+            ...(operation==='join'||operation==='sheet-fillet'||operation==='trim'||operation==='extend'?{reference:true}:{}),...(material&&operation==='split'?{physics:structuredClone(material)}:{})} as SolidNode;
           if(entry.display)attachExactDisplay(d,ids[i],entry.display);
           made.push(ids[i]);
         });

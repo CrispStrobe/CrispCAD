@@ -302,24 +302,25 @@ function middleOf(mesh:SheetMesh):{at:Vec3;normal:Vec3}{
  }
  return {at:best,normal};
 }
-export type SheetToolKind='thicken'|'join'|'close'|'cut'|'fillet'|'trim';
+export type SheetToolKind='thicken'|'join'|'close'|'cut'|'fillet'|'trim'|'extend';
 /** Tools on whole sheets: nothing inside them is chosen, the whole sheet is. */
 const wholeParts=(body:string):BodyParts=>({body,edges:[],faces:[]});
 /** Thicken (the arrow pulls the thickness; past 0 it goes to the other side), Join and Close (no value: the result shows
  * which edges stay open), Cut with it (keep above, below or both), Fillet between two sheets, and Trim a sheet by a solid. */
 export function sheetTool(options:{doc:CadDocument;kind:SheetToolKind;sheets:readonly string[];body?:string;edit?:Extract<SolidNode,{kind:'exact-feature'}>;say?(text:string):void}):ToolModel{
  const {doc,kind,sheets,body,edit}=options,mesh=sheetMeshOf(doc,sheets[0]),names=sheets.map(id=>doc.nodes[id].name);
- let both=edit?.both??false,close=edit?.close??kind==='close',keep:'above'|'below'|'both'|'outside'|'inside'=kind==='trim'?(edit?.keep==='inside'?'inside':'outside'):(edit?.keep==='below'?'below':'above'),changed=()=>{};
+ let both=edit?.both??false,close=edit?.close??kind==='close',keep:'above'|'below'|'both'|'outside'|'inside'|'all'|'u0'|'u1'|'v0'|'v1'=kind==='trim'?(edit?.keep==='inside'?'inside':'outside'):kind==='extend'?((edit?.keep&&['all','u0','u1','v0','v1'].includes(edit.keep)?edit.keep:'all') as 'all'|'u0'|'u1'|'v0'|'v1'):(edit?.keep==='below'?'below':'above'),changed=()=>{};
  const fields=document.createElement('div');fields.className='tool-fields';const told=document.createElement('p');told.className='hint';told.setAttribute('aria-live','polite');
  if(kind==='thicken')fields.append(choiceField(t('Sides'),[['one',t('One side: the arrow shows which')],['both',t('Both sides, half each')]],both?'both':'one',value=>{both=value==='both';changed();}).wrap);
  if(kind==='join')fields.append(choiceField(t('Flat openings'),[['open',t('Leave open')],['close',t('Close them')]],close?'close':'open',value=>{close=value==='close';changed();}).wrap);
  if(kind==='cut')fields.append(choiceField(t('Keep'),[['above',t('Above the sheet (its front)')],['below',t('Below the sheet')],...(edit?[]:[['both',t('Both sides, as two bodies')] as const])],keep,value=>{keep=value as typeof keep;changed();}).wrap);
  if(kind==='trim')fields.append(choiceField(t('Keep'),[['outside',t('Outside the solid')],['inside',t('Inside the solid')]],keep,value=>{keep=value as typeof keep;changed();}).wrap);
+ if(kind==='extend')fields.append(choiceField(t('Sides'),[['all',t('All sides')],['u0',t('Start U (u0)')],['u1',t('End U (u1)')],['v0',t('Start V (v0)')],['v1',t('End V (v1)')]],keep,value=>{keep=value as typeof keep;changed();}).wrap);
  fields.append(told);
  const thickness=(value:FeatureScalar)=>{try{return featureValue(value,doc);}catch{return 1;}};
- const title=kind==='thicken'?t('Thicken'):kind==='join'?t('Join'):kind==='close'?t('Close'):kind==='fillet'?t('Fillet sheets'):kind==='trim'?t('Trim sheet'):t('Cut with it');
- const hint=kind==='thicken'?t('Give the sheet a thickness: a solid that can be printed'):kind==='join'?t('Sew sheets along their common edges; closed all round, they are a solid'):kind==='close'?t('Cap the flat openings of the sheet and sew them on'):kind==='fillet'?t('Round the corner between two sheets (sheet fillet)'):kind==='trim'?t('Trim the sheet where it meets a solid'):t('Cut a body with the sheet (split)');
- const settings=(value:FeatureScalar):ExactFeatureSettings=>kind==='thicken'?{operation:'thicken',size:value,...(both?{both:true}:{})}:kind==='cut'?{operation:'split',size:0,keep:'above'}:kind==='fillet'?{operation:'sheet-fillet',size:value}:kind==='trim'?{operation:'trim',size:0,keep:keep==='inside'?'inside':'outside'}:{operation:'join',size:edit?.size??.01,...(close?{close:true}:{})};
+ const title=kind==='thicken'?t('Thicken'):kind==='join'?t('Join'):kind==='close'?t('Close'):kind==='fillet'?t('Fillet sheets'):kind==='trim'?t('Trim sheet'):kind==='extend'?t('Extend sheet'):t('Cut with it');
+ const hint=kind==='thicken'?t('Give the sheet a thickness: a solid that can be printed'):kind==='join'?t('Sew sheets along their common edges; closed all round, they are a solid'):kind==='close'?t('Cap the flat openings of the sheet and sew them on'):kind==='fillet'?t('Round the corner between two sheets (sheet fillet)'):kind==='trim'?t('Trim the sheet where it meets a solid'):kind==='extend'?t('Extend the sheet along its boundary tangents'):t('Cut a body with the sheet (split)');
+ const settings=(value:FeatureScalar):ExactFeatureSettings=>kind==='thicken'?{operation:'thicken',size:value,...(both?{both:true}:{})}:kind==='cut'?{operation:'split',size:0,keep:'above'}:kind==='fillet'?{operation:'sheet-fillet',size:value}:kind==='trim'?{operation:'trim',size:0,keep:keep==='inside'?'inside':'outside'}:kind==='extend'?{operation:'extend',size:value,keep:(['all','u0','u1','v0','v1'].includes(keep)?keep:'all') as 'all'|'u0'|'u1'|'v0'|'v1'}:{operation:'join',size:edit?.size??.01,...(close?{close:true}:{})};
  const entries=(value:FeatureScalar)=>{
   if(kind==='cut')return (keep==='both'?(['above','below'] as const):([keep==='below'?'below':'above'] as const)).map(side=>({source:body!,others:[sheets[0]],settings:{...settings(value),keep:side}}));
   if(kind==='trim')return [{source:sheets[0],others:[body!],settings:settings(value)}];
@@ -329,6 +330,7 @@ export function sheetTool(options:{doc:CadDocument;kind:SheetToolKind;sheets:rea
  const invocation=(value:FeatureScalar)=>kind==='thicken'?`surface thicken ${quote(String(value))} ${quote(sheets[0])}${both?' --both':''}`:kind==='cut'?`surface cut ${quote(body!)} --with ${quote(sheets[0])} --keep ${keep}`
   :kind==='fillet'?`surface fillet ${quote(String(value))} ${quote(sheets[0])} ${quote(sheets[1])}`
   :kind==='trim'?`surface trim ${quote(sheets[0])} --with ${quote(body!)} --keep ${keep==='inside'?'inside':'outside'}`
+  :kind==='extend'?`surface extend ${quote(String(value))} ${quote(sheets[0])}${keep!=='all'?` --side ${keep}`:''}`
   :kind==='close'?`surface close ${quote(sheets[0])}`:`surface join ${sheets.map(quote).join(' ')}${close?' --close':''}`;
  /** After a join: say what stays open. */
  const report=(target:CadSession,ids:readonly string[])=>{
@@ -336,7 +338,7 @@ export function sheetTool(options:{doc:CadDocument;kind:SheetToolKind;sheets:rea
   told.textContent=kind==='join'||kind==='close'?open.length?t`${open[0]} edges are still open (red): it stays a sheet. Join the missing pieces, or close flat openings.`:t('Closed all round: a solid, ready to print.'):'';
  };
  return {title,hint,icon:kind==='thicken'?'Thicken':kind==='cut'||kind==='trim'?'Cut with sheet':kind==='fillet'?'Round edges':'Join',parts:wholeParts(kind==='cut'?body!:sheets[0]),accepts:'faces',
-  value:kind==='thicken'?{label:t('Thickness'),unit:'mm',min:-1000,max:1000,initial:edit?.size??2}:kind==='fillet'?{label:t('Radius'),unit:'mm',min:.1,max:1000,initial:edit?.size??2}:{label:t('Thickness'),unit:'mm',min:0,max:1,initial:0,hidden:true},
+  value:kind==='thicken'?{label:t('Thickness'),unit:'mm',min:-1000,max:1000,initial:edit?.size??2}:kind==='fillet'?{label:t('Radius'),unit:'mm',min:.1,max:1000,initial:edit?.size??2}:kind==='extend'?{label:t('Distance'),unit:'mm',min:.01,max:1000,initial:edit?.size??10}:{label:t('Thickness'),unit:'mm',min:0,max:1,initial:0,hidden:true},
   fields,connect(next){changed=next;},
   chosen:()=>({edges:[],faces:[]}),state:()=>JSON.stringify([kind,sheets,body,both,close,keep]),
   summary:()=>kind==='cut'?t`${doc.nodes[body!].name} with ${names[0]}`:kind==='trim'?t`${names[0]} by ${doc.nodes[body!].name}`:names.length>1?t`${names.length} sheets: ${names.join(', ')}`:names[0],

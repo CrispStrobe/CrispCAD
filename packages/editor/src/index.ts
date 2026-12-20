@@ -382,7 +382,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     }
     if(node?.kind==='exact-feature'&&(node.operation==='extrude'||node.operation==='cut')){await changeFaceSketch(id);return;}
     if(node?.kind==='exact-feature'&&isSurfaceOperation(node.operation)){
-      const kind=node.operation==='join'?node.others?.length?'join':'close':node.operation==='split'?'cut':node.operation==='sheet-fillet'?'fillet':node.operation==='trim'?'trim':'thicken';
+      const kind=node.operation==='join'?node.others?.length?'join':'close':node.operation==='split'?'cut':node.operation==='sheet-fillet'?'fillet':node.operation==='trim'?'trim':node.operation==='extend'?'extend':'thicken';
       const sheets=node.operation==='split'?node.others!:node.operation==='trim'?[node.source]:[node.source,...(node.others??[])];
       const body=node.operation==='split'?node.source:node.operation==='trim'?node.others?.[0]:undefined;
       beginTool(sheetTool({doc,kind,sheets,...(body?{body}:{}),edit:node}));return;
@@ -1509,7 +1509,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       const size=typeof n.size==='number'?n.operation==='draft'||n.operation==='bend'?`${n.size}°`:`${n.size} mm`:n.size,stale=staleExactFeatures(session.state.document,[id]).includes(id);
       inspector.append(el('p','hint',t`Exact ${t(n.operation)} · ${size} · ${stale?t('out of date'):t('up to date')}`));
       if(n.operation==='flange'||n.operation==='bend'||n.operation==='cutout'||n.operation==='hem')button(n.operation==='flange'?'Change flange':n.operation==='bend'?'Change bend':n.operation==='hem'?'Change hem':'Change cut-out',()=>changeFeature(id),inspector);
-      if(isSurfaceOperation(n.operation))button(n.operation==='thicken'?'Change thickness':n.operation==='split'?'Change cut':n.operation==='sheet-fillet'?'Change fillet':n.operation==='trim'?'Change trim':'Change join',()=>changeFeature(id),inspector);
+      if(isSurfaceOperation(n.operation))button(n.operation==='thicken'?'Change thickness':n.operation==='split'?'Change cut':n.operation==='sheet-fillet'?'Change fillet':n.operation==='trim'?'Change trim':n.operation==='extend'?'Change extension':'Change join',()=>changeFeature(id),inspector);
       if(n.display?.sheet)inspector.append(el('p','hint',t`Open sheet, ${n.display.openEdges?.length??0} open edges: never printed or exported as a solid.`));
       if(isToolOperation(n.operation))button(n.operation==='fillet'?'Change rounding':n.operation==='chamfer'?'Change bevel':n.operation==='draft'?'Change tilt':'Change hollow',()=>changeFeature(id),inspector);
       const recompute=button('Recompute exact',()=>recomputeExact(),inspector);recompute.disabled=!stale;

@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, INSTRUCTIONS_VIEW_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, PRINTER_FITS_DOCUMENT_VERSION, JOINT_FITS_DOCUMENT_VERSION, BRICK_FIT_DOCUMENT_VERSION, EDGE_GROUP_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, HEM_DOCUMENT_VERSION, PARTIAL_FLANGE_DOCUMENT_VERSION, CORNER_RELIEF_DOCUMENT_VERSION, BEND_TABLE_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, SURFACE_ADVANCED_DOCUMENT_VERSION, EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION, FREEFORM_DOCUMENT_VERSION, MASS_OVERRIDE_DOCUMENT_VERSION, JOINT_DRIVE_DOCUMENT_VERSION, COLLISION_PROXY_DOCUMENT_VERSION, COONS_SURFACE_DOCUMENT_VERSION, boxCage, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, INSTRUCTIONS_VIEW_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, PRINTER_FITS_DOCUMENT_VERSION, JOINT_FITS_DOCUMENT_VERSION, BRICK_FIT_DOCUMENT_VERSION, EDGE_GROUP_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, HEM_DOCUMENT_VERSION, PARTIAL_FLANGE_DOCUMENT_VERSION, CORNER_RELIEF_DOCUMENT_VERSION, BEND_TABLE_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, SURFACE_ADVANCED_DOCUMENT_VERSION, EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION, FREEFORM_DOCUMENT_VERSION, MASS_OVERRIDE_DOCUMENT_VERSION, JOINT_DRIVE_DOCUMENT_VERSION, COLLISION_PROXY_DOCUMENT_VERSION, COONS_SURFACE_DOCUMENT_VERSION, SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION, boxCage, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -595,4 +595,31 @@ try {
  assert.equal(v81.nodes[patchId].from, 'coons');
  assert.equal(v81.nodes[patchId].curves.length, 4);
  console.log('PASS: document version 81 (Coons surface patch) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+
+ // Document version 82: curve-network (Gordon) surface and surface extend (P33 / P12b-P12d).
+ const netSession = createCadSession();
+ const netId = netSession.addSurface({
+  name: 'NetPatch',
+  definition: {
+   from: 'network',
+   uCurves: [
+    { start: [0, 0, 0], segments: [{ kind: 'line', to: [20, 0, 0] }] },
+    { start: [0, 10, 0], segments: [{ kind: 'arc', via: [10, 10, 4], to: [20, 10, 0] }] },
+    { start: [0, 20, 0], segments: [{ kind: 'line', to: [20, 20, 0] }] },
+   ],
+   vCurves: [
+    { start: [0, 0, 0], segments: [{ kind: 'line', to: [0, 20, 0] }] },
+    { start: [10, 0, 0], segments: [{ kind: 'arc', via: [10, 10, 4], to: [10, 20, 0] }] },
+    { start: [20, 0, 0], segments: [{ kind: 'line', to: [20, 20, 0] }] },
+   ],
+  },
+ });
+ const [extId] = netSession.addSurfaceFeatures([{ source: netId, settings: { operation: 'extend', size: 5, keep: 'all' } }]);
+ assert.equal(SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION, 82);
+ const v82 = await roundTrip(netSession, 82);
+ assert.equal(v82.nodes[netId].from, 'network');
+ assert.equal(v82.nodes[netId].uCurves.length, 3);
+ assert.equal(v82.nodes[extId].operation, 'extend');
+ assert.equal(v82.nodes[extId].size, 5);
+ console.log('PASS: document version 82 (curve-network surface and surface extend) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }

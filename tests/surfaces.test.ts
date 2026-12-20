@@ -307,4 +307,45 @@ describe('surfaces second slice (P12b2, document version 75)',()=>{
   await expect(run('surface coons --line "0,0,0 10,0,0" --line "10,0,0 10,10,0" --line "10,10,0 0,0,0"')).rejects.toThrow();
   await expect(run('surface coons --line "0,0,0 10,0,0" --line "10,0,0 10,10,0" --line "10,10,0 0,10,0" --line "0,10,0 0,2,0"')).rejects.toThrow(/closed loop/);
  });
+
+ it('builds a 3×3 curve-network (Gordon) surface and extends a sheet (version 82)',async()=>{
+  const {session,run}=make();
+  // 3×3 intersecting curve network with a raised central peak at (15, 10, 5).
+  const said=await run(
+   'surface network '
+   +'--u-line "0,0,0 30,0,0" --u-arc "0,10,0 15,10,5 30,10,0" --u-line "0,20,0 30,20,0" '
+   +'--v-line "0,0,0 0,20,0" --v-arc "15,0,0 15,10,5 15,20,0" --v-line "30,0,0 30,20,0" --name Canopy'
+  );
+  expect(said).toMatch(/Canopy \(.*\): open sheet · \d+\.\d+ mm² · 4 open edges/);
+  const canopy=named(session,'Canopy');
+  expect(canopy).toMatchObject({kind:'surface',from:'network',reference:true});
+  expect(session.state.document.version).toBe(82);
+  expect(()=>validateDocument({...structuredClone(session.state.document),version:81})).toThrow();
+  // Extend the sheet by 5 mm on all sides: area must grow substantially (original ~630 mm² → extended ~1200+ mm²).
+  const extSaid=await run('surface extend 5 Canopy');
+  expect(extSaid).toMatch(/Canopy extended \(.*\): open sheet · \d+\.\d+ mm² · 4 open edges/);
+  const ext=named(session,'Canopy extended');
+  expect(ext).toMatchObject({kind:'exact-feature',operation:'extend',size:5,keep:'all',reference:true});
+  // Edit extension to one side only (`--side u1 --distance 8`).
+  expect(await run(`surface edit ${ext.id} --distance 8 --side u1`)).toMatch(/Edited exact feature/);
+  const edited=session.state.document.nodes[ext.id];
+  expect(edited.kind==='exact-feature'&&edited.size===8&&edited.keep==='u1').toBe(true);
+  // Save & load round-trip and thicken into a watertight solid with STEP round-trip.
+  const reopened=parseDocument(serializeDocument(session.state.document));
+  expect(reopened.nodes).toEqual(session.state.document.nodes);
+  expect(staleExactFeatures(reopened)).toEqual([]);
+  await run(`surface thicken 2 "${ext.name}"`);
+  const solid=named(session,`Thickened ${ext.name}`);
+  expect(volumeOf(session.state.document,solid.id)).toBeGreaterThan(1500);
+  const {report}=printed(session.state.document,solid.id);
+  expect(report.topology.watertight).toBe(true);
+  const {evidence}=exact.stepEvidence({doc:session.state.document});
+  expect(evidence.roundTrip!.pass).toBe(true);
+  expect(evidence.roundTrip!.bodies[0].volumeDeviation).toBeLessThan(1e-5);
+  // Reject non-intersecting curve network.
+  await expect(run(
+   'surface network --u-line "0,0,0 20,0,0" --u-line "0,10,5 20,10,5" --u-line "0,20,0 20,20,0" '
+   +'--v-line "0,0,0 0,20,0" --v-line "10,0,0 10,20,0" --v-line "20,0,0 20,20,0"'
+  )).rejects.toThrow(/intersect/);
+ });
 });
