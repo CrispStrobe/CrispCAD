@@ -203,7 +203,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const iterationControl=options.headerContent?.querySelector<HTMLSelectElement>('#iterations');const projectsControl=options.headerContent?.querySelector<HTMLButtonElement>('#library');
   const main = el('div', 'main'); const tree = el('aside', 'panel tree'); const viewHost = el('div', 'viewport'); const inspector = el('aside', 'panel inspector');
   let rightPane={shapesFirst:true,split:50};const setRightPane=(value:typeof rightPane)=>{if(typeof value.shapesFirst!=='boolean'||!Number.isFinite(value.split)||value.split<20||value.split>80)throw new Error(t('Choose a pane split between 20 and 80 percent'));rightPane={...value};main.dataset.shapesFirst=String(value.shapesFirst);main.style.setProperty('--right-pane-split',`${value.split}%`);};setRightPane(options.rightPane??rightPane);
-  const status = el('div', 'status'); const message = el('span'); message.setAttribute('role', 'status');message.setAttribute('aria-label',t('Editor status')); message.setAttribute('aria-live', 'polite'); const stats = el('span', 'stats'); status.append(message, stats);
+  const status = el('div', 'status'); const message = el('span'); message.setAttribute('role', 'status');message.setAttribute('aria-label',t('Editor status')); message.setAttribute('aria-live', 'polite'); const nextStepButton = el('button', 'status-next-step'); nextStepButton.type = 'button'; nextStepButton.hidden = true; let nextStepAction: (() => void) | undefined; nextStepButton.addEventListener('click', () => run(() => nextStepAction?.())); const stats = el('span', 'stats'); status.append(message, nextStepButton, stats);
   const designBar = el('div', 'design-bar');
   const titleInput = el('input'); titleInput.setAttribute('aria-label', 'Design title'); titleInput.addEventListener('keydown',event=>{if(event.key==='Enter')titleInput.blur();else if(event.key==='Escape'){titleInput.value=session.state.document.title;titleInput.blur();}}); titleInput.addEventListener('change', () => run(() => session.rename(titleInput.value))); designBar.append(titleInput, el('span', 'units-label', t('mm · Z up')));
   if(options.showDocumentTitle===false){titleInput.hidden=true;designBar.style.gridTemplateColumns='minmax(0,1fr) auto';}
@@ -364,7 +364,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const partsCache=createPartsCache(()=>exactEdits);
   // The modelling tools on the tool session: arrow with number, side panel, preview, exact result.
   const toolSession=mountToolSession({session,view:viewport,main,viewHost,shell,exact:()=>exactEdits,evaluate:doc=>client.evaluate(doc),
-    show:result=>{if(result??built)viewport.update((result??built)!);},mark:mark=>viewport.showFinding(mark,false,PROBLEM_COLOUR),started:()=>{sheetBar?.update();message.textContent=t('Drag the arrow or type a number. Enter applies, Escape leaves.');},ended:()=>{sheetBar?.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
+    show:result=>{if(result??built)viewport.update((result??built)!);},mark:mark=>viewport.showFinding(mark,false,PROBLEM_COLOUR),started:()=>{sheetBar?.update();refreshNextStep();message.textContent=t('Drag the arrow or type a number. Enter applies, Escape leaves.');},ended:()=>{sheetBar?.update();refreshNextStep();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   let sheetBar:ReturnType<typeof mountSheetBar>|undefined;
   const beginTool=(model:ToolModel)=>{partSelection.leave();toolSession.start(model);};
   const roundable=({edges,faces}:PartChoice)=>edges.length>0||faces.length>0;
@@ -570,7 +570,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     ],
     change:(body,point,made)=>{const named=!!made&&session.state.document.nodes[made.feature]?.kind==='exact-feature',feature=named?made.feature:exactFeatureAt(session.state.document,body,point);if(!feature)return false;const refused=cannotChange(feature);if(refused)return refused;run(()=>changeFeature(feature,named?made.face:undefined));return true;},
     picked:choice=>markScriptLine(choice),
-    changed:()=>{showInFlat();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
+    changed:()=>{showInFlat();refreshNextStep();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   viewport.setPartTap((id,tap)=>partSelection.tap(id,tap));
   // Selected sheets: what they are, and Thicken, Join, Close, Fillet, Cut with it or Trim.
   sheetBar=mountSheetBar(viewHost,{session,view:viewport,available:()=>!simulation.active&&!toolSession.active&&!sheetPlate.active&&!partSelection.active&&mode==='select'&&providesKernel(session.kernels,exactKernelIdentity),
@@ -1720,7 +1720,30 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     clearTimeout(busyTimer); busyTimer = undefined;
     running = false; busy.hidden = true; refreshButtons();
   }
+  function refreshNextStep() {
+    if (disposed || running || operationError || toolSession.active || partSelection.active) {
+      nextStepButton.hidden = true; nextStepAction = undefined; return;
+    }
+    const state = session.state;
+    const roots = state.selection.filter(id => state.document.roots.includes(id));
+    if (!state.document.roots.length) {
+      nextStepButton.textContent = t('Add a shape');
+      nextStepAction = () => picker.open(true);
+      nextStepButton.hidden = false;
+    } else if (state.selection.length === 1 && partSelection.enterable(state.selection[0])) {
+      nextStepButton.textContent = t('Choose edge or face');
+      nextStepAction = () => { partSelection.enter(); };
+      nextStepButton.hidden = false;
+    } else if (roots.length >= 2) {
+      nextStepButton.textContent = t('Combine');
+      nextStepAction = () => session.combine('union');
+      nextStepButton.hidden = false;
+    } else {
+      nextStepButton.hidden = true; nextStepAction = undefined;
+    }
+  }
   function refreshButtons() {
+    refreshNextStep();
     const state = session.state; const roots = state.selection.filter(id => state.document.roots.includes(id));
     // The menu's availability first; the toolbar's own rules below are as strict or stricter.
     for(const item of menuItems()){const b=menuButtons.get(item.command);if(b)b.disabled=!item.enabled;}

@@ -403,6 +403,8 @@ export const messages: Record<string,string> = {
   "Sketch": "Skizze",
   "Code": "Code",
   "Parameters": "Parameter",
+  "Add a shape": "Form hinzufügen",
+  "Choose edge or face": "Kante oder Fläche wählen",
   "Combine": "Kombinieren",
   "Transform": "Transformieren",
   "File": "Datei",
