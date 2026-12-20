@@ -33,8 +33,9 @@ import {CODE_BINDING_DOCUMENT_VERSION,codeParameter, applyParametricBindings, as
 import type {CodeProgram} from './code.js';
 import {compileCode} from './code.js';
 import {hasTriangulatedLofts,normalizeCodeRevisions} from './code-revision.js';
-import {checkSketchCollection,closePathProfile,evaluateSketch,featureValue,isSketchFeature} from './features.js';
-import type {PlanarSketch,SketchFacePlane,SketchProfile,FeatureScalar,RevolutionFeature,MirrorFeature,PatternFeature,PatternSettings} from './features.js';
+import {checkSketchCollection,closePathProfile,evaluateSketch,featureValue,isDatumPlane,isSketchFeature} from './features.js';
+import type {DatumPlane,PlanarSketch,SketchFacePlane,SketchPlane,SketchProfile,FeatureScalar,RevolutionFeature,MirrorFeature,PatternFeature,PatternSettings} from './features.js';
+import {DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION} from './document-version.js';
 import {spliceStepBefore} from './body-steps.js';
 import {EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION,isOutlineCurveRule,needsExtendedSketchConstraintsVersion,outlineBulgesForCurves,outlineCurvesSatisfied,outlineRelationsForSolve,outlineSatisfiesRelations} from './outline-relations.js';
 import type {OutlineSolveRequest} from './outline-relations.js';
@@ -47,7 +48,7 @@ import {CORNER_RELIEF_DOCUMENT_VERSION,HEM_DOCUMENT_VERSION,PARTIAL_FLANGE_DOCUM
 import {FACE_SKETCH_DOCUMENT_VERSION,checkFacePlane,documentUsesFaceSketches,isFaceSketchOperation,needsFaceSketchVersion} from './face-sketch.js';
 import {COONS_SURFACE_DOCUMENT_VERSION,SURFACE_ADVANCED_DOCUMENT_VERSION,SURFACE_DEFINITION_KEYS,SURFACE_DOCUMENT_VERSION,SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION,checkSurfaceDefinition,isSheetNode,isSurfaceOperation,needsAdvancedSurfaceVersion,needsSurfaceNetworkExtendVersion,needsSurfaceVersion,sheetMessage,surfaceKey} from './surfaces.js';
 import type {SurfaceDefinition} from './surfaces.js';
-import {EXACT_DRAFT_DOCUMENT_VERSION,EXACT_FEATURE_SETTING_KEYS,carryExactFeatureKeys,exactFeatureKey,mapExactFeatureIds,needsExactDraftVersion} from './exact-feature.js';
+import {EXACT_DRAFT_DOCUMENT_VERSION,EXACT_FEATURE_SETTING_KEYS,carryExactFeatureKeys,exactCodeKey,exactFeatureKey,mapExactFeatureIds,needsExactDraftVersion} from './exact-feature.js';
 import {EDGE_GROUP_DOCUMENT_VERSION,needsEdgeGroupVersion} from './edge-group-rule.js';
 import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,checkEdgeReferences,documentUsesFaceProvenance,documentUsesFeatureFaces,isEdgeReferences,mapEdgeReferenceIds,mapFaceNameIds} from './exact-edge-references.js';
 import type {ExactEdgeReferences} from './exact-edge-references.js';
@@ -231,7 +232,7 @@ function insertFragment(d:CadDocument,source:CadDocument,placeRoot:(root:SolidNo
         const provenanceIds=new Map((source.version>=5?source.provenance?.records??[]:[]).map(r=>[r.id,newId()]));
         if(source.version>=5&&source.provenance)d.provenance={version:1,records:[...(d.provenance?.records??[]),...source.provenance.records.map(r=>({...structuredClone(r),id:provenanceIds.get(r.id)!}))]};
         const sketches=new Map(Object.keys(source.sketches??{}).map(id=>[id,newId()]));
-        for(const [id,sketch] of Object.entries(source.sketches??{})){d.sketches??={};const next=structuredClone(sketch);next.id=sketches.get(id)!;next.profile.id=newId();delete next.artworkSourceId;delete next.artworkProfile;if(typeof next.plane==='object')next.plane={face:mapFaceNameIds(next.plane.face,key=>ids.get(key))};d.sketches[next.id]=next;}
+        for(const [id,sketch] of Object.entries(source.sketches??{})){d.sketches??={};const next=structuredClone(sketch);next.id=sketches.get(id)!;next.profile.id=newId();delete next.artworkSourceId;delete next.artworkProfile;if(typeof next.plane==='object'&&'face' in next.plane)next.plane={face:mapFaceNameIds(next.plane.face,key=>ids.get(key))};d.sketches[next.id]=next;}
         const names=new Set(d.roots.map(id=>d.nodes[id].name));
         for (const [id, original] of Object.entries(source.nodes)) { const node = cloneNode(original); if(source.version>=5&&node.provenance)node.provenance=node.provenance.map(ref=>provenanceIds.get(ref)!); node.id = ids.get(id)!; if(isSketchFeature(node))node.sketchId=sketches.get(node.sketchId)!; if(node.kind==='exact-feature'&&node.sketchId)node.sketchId=sketches.get(node.sketchId)!; if (node.kind === 'boolean') node.inputs = node.inputs.map(input => ids.get(input)!); if(node.kind==='mirror'||node.kind==='split'||node.kind==='pattern'||node.kind==='exact-feature'||node.kind==='instance')node.source=ids.get(node.source)!; if(node.kind==='exact-feature')Object.assign(node,mapExactFeatureIds(node,key=>ids.get(key))); if (source.roots.includes(id)) placeRoot(node); d.nodes[node.id] = node; }
         if(!source.parametric)carryExactFeatureKeys(source,d,ids);
@@ -328,9 +329,15 @@ export function createCadSession(initial: CadDocument = createDocument(), option
   let activeKernel:KernelIdentity|undefined;
   function attachExactDisplay(d:CadDocument,id:string,display:ExactFeatureDisplay){
     const node=d.nodes[id];
-    if(node?.kind!=='exact-feature'&&node?.kind!=='surface')throw new Error(t('Select an exact feature'));
+    if(node?.kind!=='exact-feature'&&node?.kind!=='surface'&&node?.kind!=='code')throw new Error(t('Select an exact feature'));
     if(!activeKernel)throw new Error(t('Exact display meshes can only be committed by the exact kernel.'));
-    if(display.sourceKey!==(node.kind==='surface'?surfaceKey(d,id):exactFeatureKey(d,id)))throw new Error(t('The model changed while the exact kernel was running. Recompute the exact features again.'));
+    const expectedKey=node.kind==='surface'?surfaceKey(d,id):node.kind==='code'?exactCodeKey(node.program):exactFeatureKey(d,id);
+    if(display.sourceKey!==expectedKey)throw new Error(t('The model changed while the exact kernel was running. Recompute the exact features again.'));
+    if(node.kind==='code'){
+      d.version=Math.max(d.version,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION) as CadDocument['version'];
+      d.nodes[id]={...node,display:{sourceKey:display.sourceKey,positions:Array.from(display.positions),indices:Array.from(display.indices)}} as SolidNode;
+      return;
+    }
     // Sheets (version 62): open meshes, their open edges, and how far fitted points lie.
     const sheet=display.sheet?{sheet:true as const,...(display.openEdges?.length?{openEdges:display.openEdges.map(line=>Array.from(line))}:{})}:{},fit=display.fit?{fit:{maxDistance:display.fit.maxDistance,rmsDistance:display.fit.rmsDistance}}:{};
     const next={...node,display:{sourceKey:display.sourceKey,positions:Array.from(display.positions),indices:Array.from(display.indices),...sheet,...fit}} as SolidNode;
@@ -866,9 +873,9 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       });
       return newBodyId;
     },
-    addCode(program:CodeProgram,name='Code object',options:{position?:Vec3}={}){const id=newId();commit('Add code object',d=>{const minV=/\bsmoothLoft\s*\(/.test(program.source)?43:4;d.version=Math.max(d.version,minV) as CadDocument['version'];d.nodes[id]={id,kind:'code',program:structuredClone(program),name:uniqueObjectName(name,new Set(d.roots.map(key=>d.nodes[key].name))),color:'#76b7ce',transform:{...identityTransform(),position:options.position??[0,0,0]}};d.roots.push(id);return [id];});return id;},
+    addCode(program:CodeProgram,name='Code object',options:{position?:Vec3}={}){const id=newId();commit('Add code object',d=>{const compiled=compileCode(program);const minV=compiled.usesExactPostOp?DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION:compiled.usesSmoothLoft?43:program.version===2?42:4;d.version=Math.max(d.version,minV) as CadDocument['version'];d.nodes[id]={id,kind:'code',program:structuredClone(program),name:uniqueObjectName(name,new Set(d.roots.map(key=>d.nodes[key].name))),color:'#76b7ce',transform:{...identityTransform(),position:options.position??[0,0,0]}};d.roots.push(id);return [id];});return id;},
     /** `above`: exact features built on the object, computed again for the new program, in the same Undo step. */
-    updateCode(id:string,program:CodeProgram,above:readonly {id:string;display:ExactFeatureDisplay}[]=[]){commit('Edit code object',d=>{assertFitsFromProfile(d,program);const node=d.nodes[id];if(node?.kind!=='code')throw new Error(t('Select a code object'));guardConstructionEdit(d,id);const next={...node,program:structuredClone(program)};assertDrivenEdit(d,next);if(next.physics&&!sameModelValue(node.program,program)){next.physics={...next.physics};delete next.physics.collisionAssembly;}d.nodes[id]=next;for(const {id:key,display} of above)attachExactDisplay(d,key,display);});},
+    updateCode(id:string,program:CodeProgram,above:readonly {id:string;display:ExactFeatureDisplay}[]=[]){commit('Edit code object',d=>{assertFitsFromProfile(d,program);const node=d.nodes[id];if(node?.kind!=='code')throw new Error(t('Select a code object'));guardConstructionEdit(d,id);const compiled=compileCode(program);if(compiled.usesExactPostOp)d.version=Math.max(d.version,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION) as CadDocument['version'];const next={...node,program:structuredClone(program)};if('display' in next&&!sameModelValue(node.program,program))delete next.display;assertDrivenEdit(d,next);if(next.physics&&!sameModelValue(node.program,program)){next.physics={...next.physics};delete next.physics.collisionAssembly;}d.nodes[id]=next;for(const {id:key,display} of above)attachExactDisplay(d,key,display);});},
     /** Rebuild the revision-1 (triangulated) lofts of these code objects, or of every code object,
      * as ruled surfaces (CAD Script revision 2): one Undo step that changes their geometry. */
     upgradeLofts(ids?:readonly string[]){
@@ -887,10 +894,46 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       });
       return upgraded;
     },
+    addDatumPlane(input:{base:SketchPlane;offset?:FeatureScalar;angleX?:FeatureScalar;angleY?:FeatureScalar;angleZ?:FeatureScalar;name?:string}) {
+      const id=newId();
+      commit('Add datum plane',d=>{
+        d.version=Math.max(d.version,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION) as CadDocument['version'];
+        d.datumPlanes??={};
+        const existingNames=new Set(Object.values(d.datumPlanes).map(p=>p.name));
+        const plane:DatumPlane={
+          version:1,id,
+          name:uniqueObjectName(input.name?.trim()||`${input.base} datum`,existingNames),
+          base:input.base,
+          offset:input.offset??0,
+          ...(input.angleX!==undefined&&input.angleX!==0?{angleX:input.angleX}:{}),
+          ...(input.angleY!==undefined&&input.angleY!==0?{angleY:input.angleY}:{}),
+          ...(input.angleZ!==undefined&&input.angleZ!==0?{angleZ:input.angleZ}:{}),
+        };
+        d.datumPlanes[id]=plane;
+      });
+      return id;
+    },
+    updateDatumPlane(id:string,patch:Partial<Pick<DatumPlane,'name'|'base'|'offset'|'angleX'|'angleY'|'angleZ'>>) {
+      commit('Edit datum plane',d=>{
+        const cur=d.datumPlanes?.[id];
+        if(!cur)throw new Error(t`Datum plane not found: ${id}`);
+        d.datumPlanes![id]={...cur,...patch};
+      });
+    },
+    deleteDatumPlane(id:string) {
+      commit('Delete datum plane',d=>{
+        if(!d.datumPlanes?.[id])throw new Error(t`Datum plane not found: ${id}`);
+        const inUse=Object.values(d.sketches??{}).find(sk=>isDatumPlane(sk.plane)&&sk.plane.datum===id);
+        if(inUse)throw new Error(t`Datum plane is used by sketch ${inUse.name}.`);
+        delete d.datumPlanes[id];
+        if(!Object.keys(d.datumPlanes).length)delete d.datumPlanes;
+      });
+    },
     addSketch(profile:SketchProfile,options:Pick<SketchPatch,'name'|'plane'|'artworkSourceId'|'artworkProfile'>={}) {
       const id=newId();
       commit('Add sketch',d=>{
         upgradeSketchProfile(d,profile);d.sketches??={};
+        if(isDatumPlane(options.plane))d.version=Math.max(d.version,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION) as CadDocument['version'];
         const artwork=options.artworkSourceId===undefined?{}:{artworkSourceId:options.artworkSourceId};
         if(options.artworkProfile!==undefined&&d.version<40)d.version=40;
         else if(options.artworkSourceId!==undefined&&d.version<39)d.version=39;
@@ -903,7 +946,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       d.version=Math.max(d.version,3) as CadDocument['version'];d.nodes[id]={id,kind:'extrusion',featureVersion:1,sketchId,distance:options.distance??10,symmetric:options.symmetric??false,name:uniqueObjectName(t('Extrusion'),new Set(d.roots.map(key=>d.nodes[key].name))),color:'#eea52b',transform:identityTransform()};d.roots.push(id);return [id];});return id;},
     addSketchExtrusion(profile:SketchProfile,options:{name?:string;plane?:PlanarSketch['plane'];distance?:FeatureScalar;symmetric?:boolean;position?:Vec3}={}) {
       const sketchId=newId(),id=newId();
-      commit('Add sketch extrusion',d=>{upgradeSketchProfile(d,profile);d.sketches??={};d.sketches[sketchId]={version:1,id:sketchId,name:options.name??'Sketch',plane:options.plane??'XY',profile:structuredClone(profile)};
+      commit('Add sketch extrusion',d=>{upgradeSketchProfile(d,profile);if(isDatumPlane(options.plane))d.version=Math.max(d.version,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION) as CadDocument['version'];d.sketches??={};d.sketches[sketchId]={version:1,id:sketchId,name:options.name??'Sketch',plane:options.plane??'XY',profile:structuredClone(profile)};
         d.nodes[id]={id,kind:'extrusion',featureVersion:1,sketchId,distance:options.distance??10,symmetric:options.symmetric??false,name:uniqueObjectName(t('Extrusion'),new Set(d.roots.map(id=>d.nodes[id].name))),color:'#eea52b',transform:{...identityTransform(),position:options.position??[0,0,0]}};d.roots.push(id);return [id];});return id;
     },
     revolveSketch(sketchId:string,options:RevolutionInputs&{position?:Vec3}) {
@@ -1388,7 +1431,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
           if(n.kind==='mirror'||n.kind==='split'||n.kind==='pattern'||n.kind==='exact-feature')n.source=copy(n.source);
           if(n.kind==='exact-feature')Object.assign(n,mapExactFeatureIds(n,key=>map.get(key)));
           // A sketch on a face goes with the feature that uses it, on the copy's face.
-          if(n.kind==='exact-feature'&&n.sketchId&&d.sketches?.[n.sketchId]){const sketch=structuredClone(d.sketches[n.sketchId]);sketch.id=newId();sketch.profile.id=newId();delete sketch.artworkSourceId;delete sketch.artworkProfile;if(typeof sketch.plane==='object')sketch.plane={face:mapFaceNameIds(sketch.plane.face,key=>map.get(key))};d.sketches[sketch.id]=sketch;n.sketchId=sketch.id;}
+          if(n.kind==='exact-feature'&&n.sketchId&&d.sketches?.[n.sketchId]){const sketch=structuredClone(d.sketches[n.sketchId]);sketch.id=newId();sketch.profile.id=newId();delete sketch.artworkSourceId;delete sketch.artworkProfile;if(typeof sketch.plane==='object'&&'face' in sketch.plane)sketch.plane={face:mapFaceNameIds(sketch.plane.face,key=>map.get(key))};d.sketches[sketch.id]=sketch;n.sketchId=sketch.id;}
           if(isSketchFeature(n)){let sketchId=copiedSketches.get(n.sketchId);if(!sketchId){sketchId=newId();copiedSketches.set(n.sketchId,sketchId);const sketch=structuredClone(d.sketches![n.sketchId]);sketch.id=sketchId;sketch.profile.id=newId();delete sketch.artworkSourceId;delete sketch.artworkProfile;d.sketches![sketchId]=sketch;}n.sketchId=sketchId;}
           d.nodes[next] = n; return next;
         };

@@ -67,7 +67,7 @@ const kept=(node:ExactFeatureNode)=>Object.fromEntries(EXACT_FEATURE_SETTING_KEY
 export function faceSketchTool(options:FaceSketchToolOptions):ToolModel{
  const {doc,parts,edit}=options,source=parts.body,flat=parts.faces.flatMap((_,i)=>sketchableFace(parts,i)?[i]:[]);
  const stored=typeof options.sketch==='string'?doc.sketches?.[options.sketch]:undefined,profile=typeof options.sketch==='string'?stored!.profile:options.sketch.profile;
- const gone=edit&&stored&&typeof stored.plane==='object'&&options.face<0?stored.plane.face:undefined;
+ const gone=edit&&stored&&typeof stored.plane==='object'&&'face' in stored.plane&&options.face<0?stored.plane.face:undefined;
  let pieces:number|undefined,face=options.face,operation:FaceSketchOperation=edit?.operation==='cut'||edit?.operation==='extrude'?edit.operation:options.operation??'cut',through=!!edit?.through,changed=()=>{};
  const frame=()=>face<0?undefined:worldFrame(doc,source,listedFaceFrame(doc,parts,face));
  const middle=middleOf(doc,profile);
@@ -101,12 +101,12 @@ export function faceSketchTool(options:FaceSketchToolOptions):ToolModel{
   async run(target,host,size,signal){
    const name=faceName();if(!name)throw new Error(t('Tap a flat face for the sketch.'));
    if(edit){
-    const moved=!stored||typeof stored.plane!=='object'||stored.plane.face!==name;
+    const moved=!stored||typeof stored.plane!=='object'||!('face' in stored.plane)||stored.plane.face!==name;
     const done=await editExactFeatureWithKernel(target,host,edit.id,clean(settings(size)),{signal,...(moved?{sketch:{plane:{face:name}}}:{})});
     pieces=done.pieces;return done;
    }
    // A sketch of the model is used as it is while it stays on its face; on another face its shape goes there.
-   const sameFace=!!stored&&typeof stored.plane==='object'&&stored.plane.face===name;
+   const sameFace=!!stored&&typeof stored.plane==='object'&&'face' in stored.plane&&stored.plane.face===name;
    const sketch=typeof options.sketch==='string'&&sameFace?options.sketch:{profile:{...profile,id:`${profile.id}`},name:stored?.name??(options.sketch as {name:string}).name,plane:{face:name}};
    const done=await runFaceSketchFeature(target,host,{source,sketch,settings:clean(settings(size))},{signal});pieces=done.pieces;return done;
   },

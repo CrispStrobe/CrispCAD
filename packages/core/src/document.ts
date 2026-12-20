@@ -9,14 +9,14 @@ import type {ModelProvenance} from './model-provenance.js';
 import {FACE_PROVENANCE_DOCUMENT_VERSION,documentUsesFaceProvenance,documentUsesFeatureFaces} from './exact-edge-references.js';
 import {t as translate} from './i18n.js';
 import {checkModelSource} from './model-source.js';
-import {isDocumentVersion} from './document-version.js';
+import {isDocumentVersion,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION} from './document-version.js';
 import type {ModelSource} from './model-source.js';
 import {compileCode} from './code.js';
 import type {CodeProgram} from './code.js';
-import {checkFeatures} from './features.js';
-import type {PlanarSketch,ExtrusionFeature,RevolutionFeature,MirrorFeature,PatternFeature} from './features.js';
-import {EXACT_DRAFT_DOCUMENT_VERSION,checkExactFeatureShape} from './exact-feature.js';
-import type {ExactFeature} from './exact-feature.js';
+import {checkFeatures,isDatumPlane} from './features.js';
+import type {DatumPlane,PlanarSketch,ExtrusionFeature,RevolutionFeature,MirrorFeature,PatternFeature} from './features.js';
+import {EXACT_DRAFT_DOCUMENT_VERSION,checkCodeDisplay,checkExactFeatureShape} from './exact-feature.js';
+import type {ExactFeature,ExactFeatureDisplay} from './exact-feature.js';
 import {checkExactBodyShape} from './exact-body.js';
 import type {ExactBody} from './exact-body.js';
 import {checkSurfaceShape} from './surfaces.js';
@@ -44,7 +44,7 @@ import type { PartPhysics, CadJoint } from './physics.js';
 export type Vec3 = [number, number, number];
 export interface Transform { position: Vec3; rotation: Vec3; scale: Vec3 }
 export type Primitive = { kind: 'box'; size: Vec3 } | { kind: 'cylinder'; radius: number; height: number; segments: number } | { kind: 'sphere'; radius: number; segments: number };
-export type Shape = Primitive | InstanceShape | HoleFeature | ExtrusionFeature | RevolutionFeature | MirrorFeature | PatternFeature | SplitFeature | ExactFeature | ExactBody | SurfaceShape | {kind:'code';program:CodeProgram} | { kind: 'boolean'; operation: 'union' | 'subtract' | 'intersect'; inputs: string[]; useHoleRoles?:true } | { kind: 'mesh'; positions: number[]; indices: number[]; surface?: true };
+export type Shape = Primitive | InstanceShape | HoleFeature | ExtrusionFeature | RevolutionFeature | MirrorFeature | PatternFeature | SplitFeature | ExactFeature | ExactBody | SurfaceShape | {kind:'code';program:CodeProgram;display?:ExactFeatureDisplay} | { kind: 'boolean'; operation: 'union' | 'subtract' | 'intersect'; inputs: string[]; useHoleRoles?:true } | { kind: 'mesh'; positions: number[]; indices: number[]; surface?: true };
 export type SolidNode = { id: string; name: string; color: string; transform: Transform; reference?: boolean; role?: 'solid'|'hole'; provenance?: string[]; physics?: PartPhysics; generator?:GeneratorRecipe } & Shape;
 const noInputs:readonly string[]=[];
 export function constructionInputs(node:SolidNode|undefined):readonly string[]{
@@ -56,7 +56,7 @@ export function constructionInputs(node:SolidNode|undefined):readonly string[]{
 /** Construction inputs plus a linked instance's source (document version 51): every node whose
  * geometry a node needs. Pruning and selection still follow `constructionInputs`. */
 export const modelInputs=(node:SolidNode|undefined):readonly string[]=>instanceModelInputs(node,constructionInputs);
-export interface CadDocument { format: 'brickwright-cad'; version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75 | 76 | 77 | 78 | 79 | 80 | 81 | 82; units: 'mm'; id: string; title: string; nodes: Record<string, SolidNode>; roots: string[]; joints?: CadJoint[]; parametric?: ParametricDesign; sketches?:Record<string,PlanarSketch>; provenance?:ModelProvenance; modelSource?:ModelSource; simulation?:SimulationSettings; tracers?:MotionTracer[]; drawings?:DrawingSheet[]; assembly?:AssemblyDesign;
+export interface CadDocument { format: 'brickwright-cad'; version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75 | 76 | 77 | 78 | 79 | 80 | 81 | 82 | 83; units: 'mm'; id: string; title: string; nodes: Record<string, SolidNode>; roots: string[]; joints?: CadJoint[]; parametric?: ParametricDesign; sketches?:Record<string,PlanarSketch>; datumPlanes?:Record<string,DatumPlane>; provenance?:ModelProvenance; modelSource?:ModelSource; simulation?:SimulationSettings; tracers?:MotionTracer[]; drawings?:DrawingSheet[]; assembly?:AssemblyDesign;
  /** Document version 64: requirements kept in the model (requirements.ts). */
  requirements?:Requirement[];
  /** Document version 66: building instructions, steps and LDraw part numbers (instructions.ts). */
@@ -113,10 +113,13 @@ function bodyShapeKeyInner(doc:CadDocument,bodyId:string,includeScale:boolean):s
   if(seen.has(id)||!node)return;
   seen.add(id);
   const {name,color,physics,provenance,generator,transform,...shape}=node as SolidNode&Record<string,unknown>;
-  if((node.kind==='exact-feature'||node.kind==='surface')&&node.display)(shape as Record<string,unknown>).display=node.display.sourceKey;
+  if((node.kind==='exact-feature'||node.kind==='surface'||node.kind==='code')&&node.display)(shape as Record<string,unknown>).display=node.display.sourceKey;
   else compactNodeBuffers(shape,node);
   nodes.push([shape,id===bodyId?(includeScale?transform.scale:null):transform]);
-  if('sketchId' in node&&node.sketchId&&doc.sketches?.[node.sketchId])sketches.push(doc.sketches[node.sketchId].plane,doc.sketches[node.sketchId].profile);
+  if('sketchId' in node&&node.sketchId&&doc.sketches?.[node.sketchId]){
+   const sk=doc.sketches[node.sketchId];
+   sketches.push(sk.plane,sk.profile,isDatumPlane(sk.plane)?doc.datumPlanes?.[sk.plane.datum]:null);
+  }
   for(const input of modelInputs(node))visit(input);
  };
  visit(bodyId);
@@ -131,6 +134,7 @@ export function documentGeometryKey(doc: CadDocument): string {
   const frozen=Object.isFrozen(doc);
   if(frozen){const hit=frozenDocGeometryKey.get(doc);if(hit!==undefined)return hit;}
   const parts:unknown[]=[doc.id,doc.roots,doc.sketches,doc.parametric,Object.entries(doc.nodes).map(([id,n])=>{const {physics,...geometry}=n as SolidNode&Record<string,unknown>;if(doc.version>=5)delete geometry.provenance;compactNodeBuffers(geometry,n);return [id,geometry];})];
+  if(doc.datumPlanes&&Object.keys(doc.datumPlanes).length)parts.push({datumPlanes:doc.datumPlanes});
   // Suppressed bodies are not built; documents without suppression keep their key unchanged.
   if(doc.assembly?.suppressed?.length)parts.push({suppressed:doc.assembly.suppressed});
   const source=JSON.stringify(parts);
@@ -169,7 +173,7 @@ export function checkDocument(value: unknown): CadDocument {
         if (!num(raw.radius, 0.01, 50000) || !num(raw.height, 0.01, 100000) || !Number.isInteger(raw.segments) || !num(raw.segments, 12, 256)) fail(translate`bad cylinder on ${id}`); break;
       case 'sphere':
         if (!num(raw.radius, 0.01, 50000) || !Number.isInteger(raw.segments) || !num(raw.segments, 12, 256)) fail(translate`bad sphere on ${id}`); break;
-      case 'code': if((value.version as number)<4)fail(translate('code objects require version 4'));if((raw.program as CodeProgram|undefined)?.version===2&&(value.version as number)<42)fail(translate('CAD Script revision 2 (ruled lofts) requires document version 42'));{const compiled=compileCode(raw.program as CodeProgram);if(compiled.usesSmoothLoft&&(value.version as number)<43)fail(translate('CAD Script smoothLoft requires document version 43'));if(compiled.usesLoftPairing&&(value.version as number)<46)fail(translate('CAD Script loft pairing requires document version 46'));if(Object.keys(compiled.fits).length&&(value.version as number)<PRINTER_FITS_DOCUMENT_VERSION)fail(translate('A CAD Script parameter that names a printer fit requires document version 69'));}break;
+      case 'code': if((value.version as number)<4)fail(translate('code objects require version 4'));if((raw.program as CodeProgram|undefined)?.version===2&&(value.version as number)<42)fail(translate('CAD Script revision 2 (ruled lofts) requires document version 42'));{const compiled=compileCode(raw.program as CodeProgram);if(compiled.usesSmoothLoft&&(value.version as number)<43)fail(translate('CAD Script smoothLoft requires document version 43'));if(compiled.usesLoftPairing&&(value.version as number)<46)fail(translate('CAD Script loft pairing requires document version 46'));if(Object.keys(compiled.fits).length&&(value.version as number)<PRINTER_FITS_DOCUMENT_VERSION)fail(translate('A CAD Script parameter that names a printer fit requires document version 69'));if((compiled.usesExactPostOp||raw.display!==undefined)&&(value.version as number)<DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION)fail(translate('CAD Script exact post-operations (fillet, chamfer, shell) require document version 83'));if(raw.display!==undefined&&!checkCodeDisplay(raw.display))fail(translate`bad exact display mesh on ${id}`);}break;
       case 'extrusion': case 'revolution': break; // Full versioned feature validation follows graph validation.
       case 'pattern':
         if((value.version as number)<14||!idOk(raw.source)||!Object.hasOwn(nodes,raw.source))fail(translate`bad pattern source on ${id}`);

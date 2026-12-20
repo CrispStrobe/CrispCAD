@@ -18,6 +18,8 @@
  */
 import {t} from './i18n.js';
 import {geometrySignature} from './hash.js';
+import {compileCode} from './code.js';
+import type {CodeProgram} from './code.js';
 import {exactBodyKey} from './exact-body.js';
 import {featureValue,FeatureEvaluationError} from './features.js';
 import type {FeatureScalar} from './features.js';
@@ -309,7 +311,7 @@ export function exactFeatureKey(doc:CadDocument,id:string):string{
  if(settings.sketchId){
   const sketch=doc.sketches?.[settings.sketchId],{id:_profileId,...profile}=sketch?.profile??{id:''};
   delete named.sketchId;
-  named.sketch=sketch?{plane:typeof sketch.plane==='object'?{face:mapFaceNameIds(sketch.plane.face,position)}:sketch.plane,profile}:null;
+  named.sketch=sketch?{plane:typeof sketch.plane==='object'&&'face' in sketch.plane?{face:mapFaceNameIds(sketch.plane.face,position)}:sketch.plane,profile}:null;
   if(sketch)collect(profile);
  }
  texts.push(...exactFeatureExpressions(node));
@@ -334,6 +336,29 @@ export function carryExactFeatureKeys(from:CadDocument,to:CadDocument,ids:Readon
  }
 }
 
+/** Signature of a coded body's program for caching its exact B-rep display mesh (version 83). */
+export function exactCodeKey(program:CodeProgram):string{
+ const params=Object.keys(program.parameters).sort().map(k=>[k,program.parameters[k]]);
+ return geometrySignature(JSON.stringify([program.version,program.source,params]));
+}
+export function checkCodeDisplay(display:unknown):boolean{
+ if(!record(display)||Object.keys(display).some(k=>k!=='sourceKey'&&k!=='positions'&&k!=='indices')||typeof display.sourceKey!=='string'||!sourceKeyPattern.test(display.sourceKey))return false;
+ const {positions,indices}=display;
+ if(!Array.isArray(positions)||positions.length<9||positions.length>MAX_EXACT_DISPLAY_POSITIONS||positions.length%3)return false;
+ if(!validatedExactFeaturePositions.has(positions)){
+  for(let i=0;i<positions.length;i++){const x=positions[i];if(typeof x!=='number'||!Number.isFinite(x)||Math.abs(x)>1e6)return false;}
+  if(Object.isFrozen(positions))validatedExactFeaturePositions.add(positions);
+ }
+ const vertCount=positions.length/3;
+ if(!Array.isArray(indices)||indices.length<12||indices.length>MAX_EXACT_DISPLAY_INDICES||indices.length%3)return false;
+ const maxIdx=validatedExactFeatureIndices.get(indices);
+ if(maxIdx===undefined||maxIdx>=vertCount){
+  if(!indices.every(v=>Number.isInteger(v)&&v>=0&&v<vertCount))return false;
+  if(Object.isFrozen(indices)){let mx=0;for(let i=0;i<indices.length;i++)if(indices[i]>mx)mx=indices[i];validatedExactFeatureIndices.set(indices,mx);}
+ }
+ return true;
+}
+
 /** Exact features whose display is missing or out of date, in dependency order (sources first). */
 export function staleExactFeatures(doc:CadDocument,within?:readonly string[]):string[]{
  const result:string[]=[],seen=new Set<string>();
@@ -343,14 +368,15 @@ export function staleExactFeatures(doc:CadDocument,within?:readonly string[]):st
   const n=doc.nodes[id];if(!n)return;
   inputs(n).forEach(visit);
   if(n.kind==='exact-feature'&&n.display?.sourceKey!==exactFeatureKey(doc,id)||n.kind==='surface'&&n.display?.sourceKey!==surfaceKey(doc,id))result.push(id);
+  else if(n.kind==='code'){try{if(compileCode(n.program).usesExactPostOp&&n.display?.sourceKey!==exactCodeKey(n.program))result.push(id);}catch{}}
  };
  (within?.length?within:doc.roots).forEach(visit);
  return result;
 }
 
 /** The error Manifold-only evaluation raises for a missing or out-of-date exact display mesh. */
-export function staleExactFeatureError(node:(ExactFeature|{kind:'surface';operation?:undefined;display?:unknown})&{id:string;name:string}):FeatureEvaluationError{
- const operation=node.kind==='surface'?t('surface'):node.operation==='thicken'?t('thickening'):node.operation==='join'?t('join'):node.operation==='split'?t('cut with a sheet'):node.operation==='fillet'?t('fillet'):node.operation==='chamfer'?t('chamfer'):node.operation==='shell'?t('shell'):node.operation==='draft'?t('draft'):node.operation==='sheet'?t('sheet'):node.operation==='flange'?t('flange'):node.operation==='bend'?t('bend'):node.operation==='extrude'?t('extrusion on a face'):node.operation==='cut'?t('cut on a face'):t('cut-out');
+export function staleExactFeatureError(node:(ExactFeature|{kind:'surface'|'code';operation?:undefined;display?:unknown})&{id:string;name:string}):FeatureEvaluationError{
+ const operation=node.kind==='surface'?t('surface'):node.kind==='code'?t('coded exact post-operation'):node.operation==='thicken'?t('thickening'):node.operation==='join'?t('join'):node.operation==='split'?t('cut with a sheet'):node.operation==='fillet'?t('fillet'):node.operation==='chamfer'?t('chamfer'):node.operation==='shell'?t('shell'):node.operation==='draft'?t('draft'):node.operation==='sheet'?t('sheet'):node.operation==='flange'?t('flange'):node.operation==='bend'?t('bend'):node.operation==='extrude'?t('extrusion on a face'):node.operation==='cut'?t('cut on a face'):t('cut-out');
  return new FeatureEvaluationError({source:'feature',id:node.id,code:STALE_EXACT_CODE,
   message:node.display?t`${node.name}: the exact ${operation} is out of date after an upstream change. Recompute it with the exact kernel (Recompute exact, or the terminal command recompute exact).`
    :t`${node.name}: the exact ${operation} has not been computed yet. Recompute it with the exact kernel (Recompute exact, or the terminal command recompute exact).`});

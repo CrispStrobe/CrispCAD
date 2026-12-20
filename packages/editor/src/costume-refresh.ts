@@ -47,7 +47,7 @@ export function artworkSketchTargets(document:CadDocument,kind?:SketchProfile['k
  return Object.values(document.sketches??{}).filter(sketch=>!kind||sketch.profile.kind===kind).map(sketch=>({
   id:sketch.id,name:sketch.name,plane:sketch.plane,
   /** XY, XZ, YZ, or the face a sketch lies on in words (document version 62). */
-  planeLabel:typeof sketch.plane==='object'?describeFaceName(document,sketch.plane.face):sketch.plane,
+  planeLabel:typeof sketch.plane==='object'&&'face' in sketch.plane?describeFaceName(document,sketch.plane.face):typeof sketch.plane==='object'?document.datumPlanes?.[sketch.plane.datum]?.name??sketch.plane.datum:sketch.plane,
   kind:sketch.profile.kind,artworkSourceId:sketch.artworkSourceId,
   artworkProfile:sketch.artworkProfile,...sketchBounds(contours(document,sketch)),
  }));

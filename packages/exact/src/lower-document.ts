@@ -249,17 +249,21 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     solid=lowered;break;
    }
    case 'extrusion':{
-    const {distance,start,plane}=evaluateExtrusion(node,doc);
+    const {distance,start,plane,datumTransform}=evaluateExtrusion(node,doc);
     const sketch=doc.sketches![node.sketchId];
     solid=k.extrude(sketchProfile(k,sketch,doc),distance);
     if(named)solid=nameExtruded(k,solid,sketchSource(sketch,v=>featureValue(v,doc)));
     if(start)solid=k.translate(solid,[0,0,start]);
     if(plane==='XZ')solid=rotateXYZ(k,solid,[90,0,0]);
     else if(plane==='YZ')solid=rotateXYZ(k,solid,[90,0,90]);
+    if(datumTransform){
+     if(datumTransform.rotation.some(v=>v!==0))solid=rotateXYZ(k,solid,datumTransform.rotation);
+     if(datumTransform.position.some(v=>v!==0))solid=k.translate(solid,datumTransform.position);
+    }
     break;
    }
    case 'revolution':{
-    const {plane,angle,axisOffset}=evaluateRevolution(node,doc);
+    const {plane,datumTransform,angle,axisOffset}=evaluateRevolution(node,doc);
     let profile=sketchProfile(k,doc.sketches![node.sketchId],doc);
     if(axisOffset)profile=k.profile.translate(profile,[-axisOffset,0]);
     solid=revolveProfile(k,profile,angle);
@@ -267,6 +271,10 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     if(plane==='XY')solid=rotateXYZ(k,solid,[-90,0,0]);
     else if(plane==='YZ')solid=rotateXYZ(k,solid,[0,0,90]);
     if(axisOffset)solid=k.translate(solid,plane==='YZ'?[0,axisOffset,0]:[axisOffset,0,0]);
+    if(datumTransform){
+     if(datumTransform.rotation.some(v=>v!==0))solid=rotateXYZ(k,solid,datumTransform.rotation);
+     if(datumTransform.position.some(v=>v!==0))solid=k.translate(solid,datumTransform.position);
+    }
     break;
    }
    case 'mirror':{

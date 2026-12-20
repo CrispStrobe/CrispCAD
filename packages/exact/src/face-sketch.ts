@@ -18,6 +18,7 @@ const THROUGH_MARGIN=1;
 /** The face a feature's sketch lies on, on its source as it is now: its frame, or an error that names the face. */
 export function faceFrameOn(k:ExactKernel,doc:CadDocument,node:FeatureNode,source:ExactSolid,sketch:PlanarSketch):FaceFrame{
  if(typeof sketch.plane!=='object')throw new ExactKernelError('invalid-input',t`${node.name}: its sketch does not lie on a face.`);
+ if(typeof sketch.plane!=='object'||!('face' in sketch.plane))throw new ExactKernelError('invalid-input',t('Sketch does not lie on a face.'));
  const name=sketch.plane.face,pieces=k.topology(source).faces.filter(face=>face.name===name);
  try{return faceSketchFrame(doc,node.source,name,flatFaceOf(pieces,()=>describeFaceName(doc,name)));}
  catch(error){throw new ExactKernelError('invalid-input',error instanceof Error?error.message:String(error));}

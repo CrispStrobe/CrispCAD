@@ -4,9 +4,11 @@
 
 - **GUI:**
   - **New sketch:** Open **Sketch** from the toolbar or `⌘K` → `sketch`, draw rectangles, circles, arcs, or polylines with geometric & dimensional constraints, then extrude or revolve.
+  - **Reusable Datum Planes (offset & angled):** Open **Objects › Datum plane…** (or `⌘K` → `Datum plane`) to create named construction planes offset from `XY`/`XZ`/`YZ` and tilted in X/Y/Z, then pick any datum plane directly in the **Sketch** dialog.
   - **Sketch on a flat face:** Select any solid body → click **Sketch on face** in the bottom bar (or press `Enter`, tap a flat face, and click **Sketch here**). Draw a profile and choose **Extrude** (add material) or **Cut** (pocket / through-hole). The sketch stays attached to that face when upstream dimensions change.
 - **Terminal / CLI:**
   ```text
+  datum-plane add XY --offset 25 --tilt-x 15 --name AngledDeck
   face-sketch extrude "Housing" top --width 12 --height 8 --distance 6
   face-sketch cut "Housing" top --diameter 6 --through
   ```

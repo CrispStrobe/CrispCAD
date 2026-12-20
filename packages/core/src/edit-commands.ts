@@ -23,7 +23,7 @@ import {buildSketchLoftSource,buildSketchSweepSource} from './loft-sweep.js';
 import {axisIndex,computeAlignOffsets,computeDistributeOffsets,measureBoxDistance,measurePointDistance} from './align.js';
 import type {AlignAxis,AlignMode,DistributeMode} from './align.js';
 
-export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','align','distribute','distance','text','convert-solid','loft','sweep-path','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
+export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','align','distribute','distance','text','convert-solid','loft','sweep-path','datum-plane','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
 export type EditCommandName=typeof EDIT_COMMANDS[number];
 /** Body bounds in world millimetres, for `drop` (the assembly host's `bounds`). */
 export interface EditHost {bounds(doc:CadDocument,signal?:AbortSignal):Promise<ExplodeBodyBounds[]>}
@@ -309,6 +309,50 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
    const madeId=target.addCode({version:built.version,language:'brickwright-cad-script',parameters:{},source:built.source},customName??t('Sweep'));
    return t`Swept ${doc.sketches![profileId].name} along ${doc.sketches![pathId].name} into ${target.state.document.nodes[madeId].name}.`;
   }};
+ }
+ if(name==='datum-plane'){
+  const usage=t('Usage: datum-plane add <XY|XZ|YZ> [--offset <mm>] [--tilt-x <deg>] [--tilt-y <deg>] [--tilt-z <deg>] [--name "name"] | datum-plane list | datum-plane delete <name|id>.');
+  const sub=tokens[0]?.value.toLowerCase();
+  if(sub==='list'){
+   if(tokens.length>1)throw new Error(usage);
+   const list=Object.values(doc.datumPlanes??{});
+   return {invocation:'datum-plane list',edits:false,run(){
+    if(!list.length)return t('No datum planes in this model.');
+    return list.map(p=>`${p.name} (${p.id}): ${p.base} offset ${p.offset} mm`+(p.angleX||p.angleY||p.angleZ?` tilt [${p.angleX??0}, ${p.angleY??0}, ${p.angleZ??0}]°`:'')).join('\n');
+   }};
+  }
+  if(sub==='delete'){
+   if(tokens.length!==2)throw new Error(usage);
+   const key=tokens[1].value,all=Object.values(doc.datumPlanes??{});
+   const found=doc.datumPlanes?.[key]??all.find(p=>p.name===key);
+   if(!found)throw new Error(t`Datum plane not found: ${key}`);
+   return {invocation:invocationOf('datum-plane',['delete',quote(found.id)]),edits:true,run(target){
+    target.deleteDatumPlane(found.id);
+    return t`Deleted datum plane ${found.name}.`;
+   }};
+  }
+  if(sub==='add'){
+   const baseWord=tokens[1]?.value.toUpperCase();
+   if(baseWord!=='XY'&&baseWord!=='XZ'&&baseWord!=='YZ')throw new Error(usage);
+   const base=baseWord as SketchPlane;
+   let offset:FeatureScalar=0,angleX:FeatureScalar|undefined,angleY:FeatureScalar|undefined,angleZ:FeatureScalar|undefined,planeName:string|undefined;
+   for(let i=2;i<tokens.length;i++){
+    const tok=tokens[i];
+    if(tok.value==='--offset'&&tokens[i+1]){offset=scalar(tokens[++i],usage);}
+    else if(tok.value==='--tilt-x'&&tokens[i+1]){angleX=scalar(tokens[++i],usage);}
+    else if(tok.value==='--tilt-y'&&tokens[i+1]){angleY=scalar(tokens[++i],usage);}
+    else if(tok.value==='--tilt-z'&&tokens[i+1]){angleZ=scalar(tokens[++i],usage);}
+    else if(tok.value==='--name'&&tokens[i+1]){planeName=tokens[++i].value;}
+    else throw new Error(usage);
+   }
+   const args=['add',base,'--offset',formatScalar(offset),...(angleX!==undefined?['--tilt-x',formatScalar(angleX)]:[]),...(angleY!==undefined?['--tilt-y',formatScalar(angleY)]:[]),...(angleZ!==undefined?['--tilt-z',formatScalar(angleZ)]:[]),...(planeName?['--name',quote(planeName)]:[])];
+   return {invocation:invocationOf('datum-plane',args),edits:true,run(target){
+    const id=target.addDatumPlane({base,offset,angleX,angleY,angleZ,name:planeName});
+    const created=target.state.document.datumPlanes![id];
+    return t`Added datum plane ${created.name} (${created.base} offset ${String(created.offset)} mm).`;
+   }};
+  }
+  throw new Error(usage);
  }
  if(name==='mirror'){
   const usage=t('Usage: mirror ["name"|id] <yz|xz|xy> [offset].');

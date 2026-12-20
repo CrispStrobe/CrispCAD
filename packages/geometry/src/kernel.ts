@@ -6,7 +6,7 @@ import {triangulatePolyhedron} from './polyhedron.js';
 import {textProfileContours} from './font-profile.js';
 import Module from 'manifold-3d';
 import type { Manifold, ManifoldToplevel, CrossSection } from 'manifold-3d';
-import { checkDocument, documentGeometryKey, bodyLocalShapeKey, evaluateExtrusion, evaluateRevolution, evaluateMirror, evaluatePattern, evaluateSplit, FeatureEvaluationError, compileCode, exactFeatureKey, staleExactFeatureError, EXACT_DISPLAY_TOLERANCE, STEP_IMPORT_DISPLAY_TOLERANCE } from '@brickwright/cad-core';
+import { checkDocument, documentGeometryKey, bodyLocalShapeKey, evaluateExtrusion, evaluateRevolution, evaluateMirror, evaluatePattern, evaluateSplit, FeatureEvaluationError, compileCode, exactCodeKey, exactFeatureKey, staleExactFeatureError, EXACT_DISPLAY_TOLERANCE, STEP_IMPORT_DISPLAY_TOLERANCE } from '@brickwright/cad-core';
 import type { CadDocument, SolidNode, CodeShape,CodeProfile,PlanarSketch,Vec3 } from '@brickwright/cad-core';
 import { collisionCSG } from './collision-csg.js';
 import { partitionConvex } from './convex.js';
@@ -430,6 +430,7 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
       else {
         const originCylinder=shape.kind==='move'&&(childShape.kind==='cylinder'||(childShape.kind==='frustum'&&childShape.bottom===childShape.top))&&shape.vector[0]===0&&shape.vector[1]===0&&shape.vector[2]===childShape.height/2;
         if(exactCylinderOrigins&&originCylinder&&(childShape.kind==='cylinder'||childShape.kind==='frustum')){const radius=childShape.kind==='cylinder'?childShape.radius:childShape.bottom;solid=keep(module.Manifold.cylinder(childShape.height,radius,radius,childShape.segments,false));}
+        else if(!('vector' in shape)){throw new Error(t('CAD Script exact post-operations require the exact kernel'));}
         else {const child=buildCode(childShape);solid=keep(shape.kind==='move'?child.translate(shape.vector):shape.kind==='rotate'?child.rotate(shape.vector):child.scale(shape.vector));}
       }
     }
@@ -454,17 +455,33 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
       case 'sphere': solid = keep(module.Manifold.sphere(node.radius, node.segments)); break;
       // A standard hole: the profile both kernels revolve (fasteners.ts), mouth at z = 0, axis -Z.
       case 'hole': solid = keep(keepProfile(new module.CrossSection([holeProfile(node)])).revolve(node.segments, 360)); break;
-      case 'code': solid=buildCode(scriptShape(node));if(solid.isEmpty()||solid.volume()<=1e-8)throw new Error(t('Code produces no printable solid'));if(solid.numTri()>200000)throw new GeometryResourceLimitError(t('Evaluated solid exceeds 200000 faces'));break;
+      case 'code': {
+        const compiled=compileCode(node.program);
+        if(compiled.usesExactPostOp){
+          if(!node.display||node.display.sourceKey!==exactCodeKey(node.program))throw staleExactFeatureError(node);
+          const mesh=new module.Mesh({numProp:3,vertProperties:new Float32Array(node.display.positions),triVerts:new Uint32Array(node.display.indices)});
+          mesh.merge();solid=keep(new module.Manifold(mesh));
+        }else{
+          solid=buildCode(compiled.shape);
+          if(solid.isEmpty()||solid.volume()<=1e-8)throw new Error(t('Code produces no printable solid'));
+          if(solid.numTri()>200000)throw new GeometryResourceLimitError(t('Evaluated solid exceeds 200000 faces'));
+        }
+        break;
+      }
       case 'extrusion': {
         const profile=evaluateExtrusion(node,doc);
         solid=keep(module.Manifold.extrude([profile.contour,...(profile.holes??[])],profile.distance));
         if(profile.start)solid=keep(solid.translate([0,0,profile.start]));
         if(profile.plane==='XZ')solid=keep(solid.rotate([90,0,0]));
         else if(profile.plane==='YZ')solid=keep(solid.rotate([90,0,90]));
+        if(profile.datumTransform){
+          if(profile.datumTransform.rotation.some(v=>v!==0))solid=keep(solid.rotate(profile.datumTransform.rotation));
+          if(profile.datumTransform.position.some(v=>v!==0))solid=keep(solid.translate(profile.datumTransform.position));
+        }
         break;
       }
       case 'revolution': {
-        const {contour,holes,plane,angle,axisOffset}=evaluateRevolution(node,doc);
+        const {contour,holes,plane,datumTransform,angle,axisOffset}=evaluateRevolution(node,doc);
         const polygons=[contour,...(holes??[])].map(loop=>loop.map(([x,y]):[number,number]=>{
           const radial=x-axisOffset;
           return [Math.abs(radial)<1e-8?0:radial,y];
@@ -474,6 +491,10 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
         if(plane==='XY')solid=keep(solid.rotate([-90,0,0]));
         else if(plane==='YZ')solid=keep(solid.rotate([0,0,90]));
         if(axisOffset)solid=keep(solid.translate(plane==='YZ'?[0,axisOffset,0]:[axisOffset,0,0]));
+        if(datumTransform){
+          if(datumTransform.rotation.some(v=>v!==0))solid=keep(solid.rotate(datumTransform.rotation));
+          if(datumTransform.position.some(v=>v!==0))solid=keep(solid.translate(datumTransform.position));
+        }
         break;
       }
       case 'mirror': {

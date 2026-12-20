@@ -16,6 +16,7 @@ import type {CadDocument, Vec3} from './document.js';
 import {evaluateExpression, evaluateParameters} from './parameters.js';
 import {evaluateExactFeature,exactFeatureExpressions} from './exact-feature.js';
 import {FACE_SKETCH_DOCUMENT_VERSION,checkFaceSketchFeature} from './face-sketch.js';
+import {DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION} from './document-version.js';
 import {isExactFaceName} from './exact-edge-references.js';
 const onFace=()=>t('This sketch lies on a face. Extrude or cut it on that face (extrude or cut on a face), not as a body of its own.');
 import type {Quantity, ParameterUnit} from './parameters.js';
@@ -26,9 +27,35 @@ export type SketchPlane = 'XY' | 'XZ' | 'YZ';
 /** Since document version 62 (face-sketch.ts): a flat face of a body, by its stable face name. Origin and directions
  * follow from the face by a fixed rule (faceSketchFrame); a sketch on a face is made solid by an exact `extrude` or `cut`. */
 export interface SketchFacePlane {face:string}
-/** Where a sketch lies: a principal plane, or a flat face (version 62). */
-export type SketchPlacement = SketchPlane | SketchFacePlane;
+/** Since document version 83 (PLAN.md P44g): a reusable offset/angled construction plane. */
+export interface DatumPlane {
+  version:1;
+  id:string;
+  name:string;
+  base:SketchPlane;
+  offset:FeatureScalar;
+  angleX?:FeatureScalar;
+  angleY?:FeatureScalar;
+  angleZ?:FeatureScalar;
+}
+/** A sketch lying on a reusable DatumPlane (document version 83). */
+export interface SketchDatumPlane {datum:string}
+/** Where a sketch lies: a principal plane, a flat face (version 62), or a datum plane (version 83). */
+export type SketchPlacement = SketchPlane | SketchFacePlane | SketchDatumPlane;
 export const isFacePlane=(plane:unknown):plane is SketchFacePlane=>!!plane&&typeof plane==='object'&&!Array.isArray(plane)&&typeof (plane as {face?:unknown}).face==='string';
+export const isDatumPlane=(plane:unknown):plane is SketchDatumPlane=>!!plane&&typeof plane==='object'&&!Array.isArray(plane)&&typeof (plane as {datum?:unknown}).datum==='string';
+export interface EvaluatedDatumTransform {base:SketchPlane;offset:number;rotation:Vec3;position:Vec3}
+export function evaluateDatumPlane(datum:DatumPlane,doc:Pick<CadDocument,'parametric'>):EvaluatedDatumTransform {
+  if(!record(datum)||datum.version!==1||!idOk(datum.id)||typeof datum.name!=='string'||!datum.name.trim()||datum.name.length>160||/[\u0000-\u001f]/.test(datum.name)||!['XY','XZ','YZ'].includes(datum.base))
+    throw new Error(t('Invalid datum plane schema'));
+  const offset=featureValue(datum.offset,doc);
+  if(Math.abs(offset)>100000)throw new Error(t('Datum plane offset must be within 100000 mm'));
+  const ax=datum.angleX===undefined?0:featureValue(datum.angleX,doc,'deg');
+  const ay=datum.angleY===undefined?0:featureValue(datum.angleY,doc,'deg');
+  const az=datum.angleZ===undefined?0:featureValue(datum.angleZ,doc,'deg');
+  if([ax,ay,az].some(a=>Math.abs(a)>360))throw new Error(t('Datum plane tilt angle must be between -360° and 360°'));
+  return {base:datum.base,offset,rotation:[ax,ay,az],position:sketchPoint(datum.base,0,0,offset)};
+}
 export type SketchPathAnchor = {vertexId:string; x:FeatureScalar; y:FeatureScalar};
 /** The endpoint of one segment is driven from the preceding point in sketch coordinates. */
 export type SketchPathSegmentConstraint={from:string; to:string; distance:FeatureScalar; direction:FeatureScalar};
@@ -182,7 +209,7 @@ export function closePathProfile(profile:SketchPathProfile,doc:Pick<CadDocument,
 function dimension(input:FeatureScalar,doc:Pick<CadDocument,'parametric'>):number {const v=featureValue(input,doc);if(v<.01||v>100000)throw new Error(t('Dimension must be between 0.01 and 100000 mm'));return v;}
 export function evaluateSketch(sketch:PlanarSketch,doc:Pick<CadDocument,'parametric'>):{contour:SketchPoint[];holes?:SketchPoint[][];loopIds?:string[];edgeIds:string[]} {
   try {
-    if(!record(sketch)||sketch.version!==1||!idOk(sketch.id)||typeof sketch.name!=='string'||!sketch.name.trim()||sketch.name.length>160||/[\u0000-\u001f]/.test(sketch.name)||!(['XY','XZ','YZ'].includes(sketch.plane as string)||isFacePlane(sketch.plane)&&isExactFaceName(sketch.plane.face)&&Object.keys(sketch.plane).length===1)||!record(sketch.profile)||!idOk(sketch.profile.id))throw new Error(t('Invalid sketch schema'));
+    if(!record(sketch)||sketch.version!==1||!idOk(sketch.id)||typeof sketch.name!=='string'||!sketch.name.trim()||sketch.name.length>160||/[\u0000-\u001f]/.test(sketch.name)||!(['XY','XZ','YZ'].includes(sketch.plane as string)||isFacePlane(sketch.plane)&&isExactFaceName(sketch.plane.face)&&Object.keys(sketch.plane).length===1||isDatumPlane(sketch.plane)&&idOk(sketch.plane.datum)&&Object.keys(sketch.plane).length===1)||!record(sketch.profile)||!idOk(sketch.profile.id))throw new Error(t('Invalid sketch schema'));
     const p=sketch.profile;
     if(p.kind==='outline'||p.kind==='circle'||p.kind==='path')checkSketchDxfLayer(p);
     if(p.kind==='region')return evaluateSketchRegion(p.loops, value => featureValue(value, doc));
@@ -200,9 +227,16 @@ export function evaluateExtrusion(node:ExtrusionFeature&{id:string},doc:CadDocum
     if(typeof node.sketchId!=='string'||!Object.hasOwn(doc.sketches??{},node.sketchId)||typeof node.symmetric!=='boolean')throw new Error(t('Extrusion requires an existing sketch and a symmetric flag'));
     const sketch=doc.sketches![node.sketchId];
     if(sketch.profile.kind==='path')throw new Error(t('Close the sketch path before creating a solid.'));
-    const {plane}=sketch;if(isFacePlane(plane))throw new Error(onFace());
+    const rawPlane=sketch.plane;if(isFacePlane(rawPlane))throw new Error(onFace());
+    let plane:SketchPlane,datumTransform:EvaluatedDatumTransform|undefined;
+    if(isDatumPlane(rawPlane)){
+      const datum=doc.datumPlanes?.[rawPlane.datum];
+      if(!datum)throw new Error(t`Datum plane not found: ${rawPlane.datum}`);
+      datumTransform=evaluateDatumPlane(datum,doc);
+      plane=datumTransform.base;
+    }else plane=rawPlane;
     const profile=evaluateSketch(sketch,doc),distance=dimension(node.distance,doc);
-    return {...profile,plane,distance,start:node.symmetric?-distance/2:0};
+    return {...profile,plane,datumTransform,distance,start:node.symmetric?-distance/2:0};
   } catch(error){if(error instanceof FeatureEvaluationError)throw error;throw new FeatureEvaluationError({source:'feature',id:node.id,message:error instanceof Error?error.message:String(error)});}
 }
 /** The axis is parallel to sketch Y and is positioned along sketch X. */
@@ -212,7 +246,14 @@ export function evaluateRevolution(node:RevolutionFeature&{id:string},doc:CadDoc
       throw new Error(t('Revolution requires an existing sketch'));
     const sketch=doc.sketches![node.sketchId];
     if(sketch.profile.kind==='path')throw new Error(t('Close the sketch path before creating a solid.'));
-    const {plane}=sketch;if(isFacePlane(plane))throw new Error(onFace());
+    const rawPlane=sketch.plane;if(isFacePlane(rawPlane))throw new Error(onFace());
+    let plane:SketchPlane,datumTransform:EvaluatedDatumTransform|undefined;
+    if(isDatumPlane(rawPlane)){
+      const datum=doc.datumPlanes?.[rawPlane.datum];
+      if(!datum)throw new Error(t`Datum plane not found: ${rawPlane.datum}`);
+      datumTransform=evaluateDatumPlane(datum,doc);
+      plane=datumTransform.base;
+    }else plane=rawPlane;
     const profile=evaluateSketch(sketch,doc);
     const angle=featureValue(node.angle,doc,'deg');
     if(Math.abs(angle)<.1||Math.abs(angle)>360)throw new Error(t('Sweep magnitude must be between 0.1° and 360°'));
@@ -221,7 +262,7 @@ export function evaluateRevolution(node:RevolutionFeature&{id:string},doc:CadDoc
     const axisOffset=node.axisOffset===undefined?min:featureValue(node.axisOffset,doc);
     if(Math.abs(axisOffset)>100000)throw new Error(t('Axis must be within 100000 mm of the sketch origin'));
     if(min<axisOffset-1e-8&&max>axisOffset+1e-8)throw new Error(t('Revolved profiles must stay on one side of the radial axis'));
-    return {...profile,plane,angle,axisOffset};
+    return {...profile,plane,datumTransform,angle,axisOffset};
   }catch(error){
     if(error instanceof FeatureEvaluationError)throw error;
     throw new FeatureEvaluationError({source:'feature',id:node.id,message:error instanceof Error?error.message:String(error)});
@@ -231,7 +272,18 @@ export function checkSketchCollection(doc:CadDocument){
   if(doc.sketches!==undefined&&(doc.version<3||!record(doc.sketches)||Object.keys(doc.sketches).length>256))
     throw new Error(t('Sketches require document version 3 and at most 256 sketches'));
 }
+export function checkDatumPlanes(doc:CadDocument){
+  if(doc.datumPlanes!==undefined){
+    if(doc.version<DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION||!record(doc.datumPlanes)||Object.keys(doc.datumPlanes).length>128)
+      throw new Error(t('Datum planes require document version 83 and at most 128 planes'));
+    for(const [id,datum] of Object.entries(doc.datumPlanes)){
+      if(!idOk(id)||datum.id!==id)throw new Error(t('Invalid datum plane identity'));
+      evaluateDatumPlane(datum,doc);
+    }
+  }
+}
 export function checkFeatures(doc:CadDocument) {
+  checkDatumPlanes(doc);
   checkSketchCollection(doc);
   if(doc.sketches!==undefined){
     for(const [id,sketch] of Object.entries(doc.sketches)){
@@ -250,6 +302,10 @@ export function checkFeatures(doc:CadDocument) {
          source.mode!=='fill'&&source.maxGapMm!==undefined))
         throw new Error(t('Invalid sketch artwork link'));
       if(isFacePlane(sketch.plane)&&doc.version<FACE_SKETCH_DOCUMENT_VERSION)throw new Error(t('Sketches on a face require document version 62'));
+      if(isDatumPlane(sketch.plane)){
+        if(doc.version<DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION)throw new Error(t('Sketches on a datum plane require document version 83'));
+        if(!doc.datumPlanes||!Object.hasOwn(doc.datumPlanes,sketch.plane.datum))throw new Error(t`Datum plane not found: ${sketch.plane.datum}`);
+      }
       if(sketch.profile?.kind==='path'){
       if(doc.version<15)throw new Error(t('Open sketch paths require document version 15'));
       if(doc.version<28&&sketch.profile.segmentConstraints!==undefined)throw new Error(t('Path segment constraints require document version 28'));

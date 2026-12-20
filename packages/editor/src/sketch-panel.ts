@@ -74,6 +74,14 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
   header.insertBefore(info,close);
   const kind=choice('Profile',['rectangle','circle','outline','region'],existing?.profile.kind??'rectangle');kind.disabled=!!existing;
   const plane=choice('Sketch plane',['XY','XZ','YZ'],typeof existing?.plane==='string'?existing.plane:'XY');
+  const datumPlanes=Object.values(doc.datumPlanes??{});
+  for(const dp of datumPlanes){
+   const opt=document.createElement('option');
+   opt.value=`datum:${dp.id}`;
+   opt.textContent=`${dp.name} (${dp.base} ${typeof dp.offset==='number'&&dp.offset>=0?'+':''}${dp.offset} mm)`;
+   plane.append(opt);
+  }
+  if(existing?.plane&&typeof existing.plane==='object'&&'datum' in existing.plane)plane.value=`datum:${existing.plane.datum}`;
   if(onFace){
    // The plane is the face: named instead of chosen.
    plane.parentElement!.hidden=true;
@@ -266,7 +274,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
     }
    }
    return {
-   sketch:{name:name.value.trim(),plane:(onFace?onFace.plane:plane.value as SketchPlane) as SketchPlacement,profile:retained},
+   sketch:{name:name.value.trim(),plane:(onFace?onFace.plane:plane.value.startsWith('datum:')?{datum:plane.value.slice(6)}:plane.value as SketchPlane) as SketchPlacement,profile:retained},
    extrusion:{distance:scalar(length.value),symmetric:symmetric.checked},
    revolution:{angle:scalar(sweep.value),axisOffset:automatic.checked?undefined:scalar(axis.value)}
    };

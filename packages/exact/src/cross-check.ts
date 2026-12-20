@@ -7,7 +7,7 @@
 // - a fillet, chamfer, shell or draft has no second kernel: its source is checked as above, and its result against
 //   the most such an operation can add or take away. What is built on top of it uses its mesh in the comparison.
 // A result that fails is refused by name. Nothing falls back to the mesh.
-import {documentGeometryKey,exactFeatureKey,modelInputs,t} from '@brickwright/cad-core';
+import {compileCode,documentGeometryKey,exactFeatureKey,modelInputs,t} from '@brickwright/cad-core';
 import {meshVolume} from './display-mesh.js';
 import type {CadDocument,EvaluatedExactFeature,ExactFeatureDisplay,SolidNode} from '@brickwright/cad-core';
 import {curvedSurface} from '@brickwright/cad-geometry/faceting';
@@ -116,7 +116,7 @@ export function loweringChecks(k:ExactKernel):LoweringChecks|undefined{
  const displays=new Map<string,()=>ExactDisplayMesh>();
  return {
   body(doc,id,solid){
-   const node=doc.nodes[id];if(node.kind==='exact-feature')return; // checked by its own rule
+   const node=doc.nodes[id];if(node.kind==='exact-feature'||node.kind==='code'&&compileCode(node.program).usesExactPostOp)return; // exact post-ops have no independent Manifold witness
    const key=bodyKey(doc,id);let witness=guard.seen.get(key);
    if(!witness){
     witness=guard.mesh.witness(doc,id,new Map([...displays].map(([feature,make])=>[feature,make()])),k.volume(solid));

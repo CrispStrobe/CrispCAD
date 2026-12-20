@@ -6,7 +6,7 @@
 
 - **GUI:** Open **Code** (`⌘K` → `code`) to write deterministic, sandboxed **CAD Script** with live 3D preview and sliders for `param` declarations.
 - **Direct face-to-code editing:** Press `Enter` on any script body, click a face, and pick **Number in the script** to edit the exact numeric literal or parameter that created that face — comments, formatting, and downstream exact fillets stay intact.
-- **Example CAD Script:**
+- **Example CAD Script (with declarative exact `fillet`, `chamfer`, and `shell`):**
   ```js
   param outerR: mm = 20;
   param boreR: mm = 7;
@@ -14,6 +14,8 @@
   let hub = cylinder(outerR, height, 48);
   let flange = move([0, 0, -height / 2 + 2 mm], cylinder(outerR + 5 mm, 4 mm, 48));
   return subtract(union(hub, flange), cylinder(boreR, height + 6 mm, 32));
+  // Declarative exact post-ops (evaluated on the exact B-rep kernel):
+  // return shell(2, fillet(2, box(40, 30, 20), "bottom"), "top");
   ```
 
 ## Built-in Terminal & Automation (CLI / MCP)

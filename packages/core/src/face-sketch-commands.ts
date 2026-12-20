@@ -86,7 +86,7 @@ export function parseFaceSketchCommand(session:CadSession,tail:string):FaceSketc
   if(key==='--sketch'){
    if(values.has('--at'))throw new Error(t('A sketch keeps its own place; --at is for --rect and --circle.'));
    const sketch=sketchOf(text);if(sketch.profile.kind==='path')throw new Error(t('Close the sketch path before creating a solid.'));
-   return typeof sketch.plane==='object'?{shape:{sketch:sketch.id},text:` --sketch ${quote(sketch.id)}`,onFace:sketch.plane.face}:{shape:{profile:{...structuredClone(sketch.profile),id:newId()}},text:` --sketch ${quote(sketch.id)}`};
+   return typeof sketch.plane==='object'&&'face' in sketch.plane?{shape:{sketch:sketch.id},text:` --sketch ${quote(sketch.id)}`,onFace:sketch.plane.face}:{shape:{profile:{...structuredClone(sketch.profile),id:newId()}},text:` --sketch ${quote(sketch.id)}`};
   }
   if(key==='--circle'){const diameter=scalar(text),d=featureValue(diameter,doc);if(!(d>=.02))throw new Error(t('A circle needs a diameter of at least 0.02 mm.'));return {shape:{profile:{kind:'circle',id:newId(),radius:typeof diameter==='number'?diameter/2:`(${diameter})/2`,segments:64,...(at[0]||at[1]?{center:at}:{})}},text:` --circle ${quote(written(diameter))}${atText}`};}
   if(key==='--rect'){

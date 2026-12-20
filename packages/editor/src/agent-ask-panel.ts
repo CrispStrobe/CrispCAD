@@ -30,7 +30,7 @@ function reasonField(){
 }
 const what=(pick:AgentPickKind,n:number)=>pick==='bodies'?(n===1?t('body'):t('bodies')):pick==='edges'?(n===1?t('edge'):t('edges')):pick==='faces'?(n===1?t('face'):t('faces')):pick==='points'?(n===1?t('point'):t('points')):(n===1?t('sketch'):t('sketches'));
 const round3=(n:number)=>Math.round(n*1000)/1000;
-const planeLabel=(plane:import('@brickwright/cad-core').SketchPlacement)=>typeof plane==='string'?plane:plane.face;
+const planeLabel=(plane:import('@brickwright/cad-core').SketchPlacement)=>typeof plane==='string'?plane:'face' in plane?plane.face:plane.datum;
 
 export function mountAgentAskPanel(host:AgentAskHost){
  let close:(()=>void)|undefined;

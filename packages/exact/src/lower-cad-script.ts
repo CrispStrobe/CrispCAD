@@ -323,6 +323,19 @@ export function lowerCodeShape(k: ExactKernel, shape: CodeShape, naming?: Script
       const copies = Array.from({ length: shape.count }, (_, i) => (i === 0 ? numbered(i) : k.translate(numbered(i), shape.step.map(v => v * i) as unknown as Vec3)));
       return copies.length > 1 ? k.union(copies[0], ...copies.slice(1)) : copies[0];
     }
+    case 'fillet':
+    case 'chamfer':
+    case 'shell': {
+      const s = child(shape.shape);
+      if (!s) return null;
+      const normals: Record<'top' | 'bottom' | 'front' | 'back' | 'left' | 'right', Vec3> = {
+        top: [0, 0, 1], bottom: [0, 0, -1], front: [0, -1, 0], back: [0, 1, 0], right: [1, 0, 0], left: [-1, 0, 0],
+      };
+      const faceSel = shape.face ? { faceNormal: normals[shape.face], outermost: true as const } : undefined;
+      if (shape.kind === 'fillet') return k.fillet(s, shape.size, faceSel ?? 'all');
+      if (shape.kind === 'chamfer') return k.chamfer(s, shape.size, faceSel ?? 'all');
+      return k.shell(s, shape.size, faceSel ? [faceSel] : []);
+    }
     default: return unsupported(`CAD Script '${(shape as { kind: string }).kind}' has no exact lowering.`);
   }
 }
