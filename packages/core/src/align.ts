@@ -60,3 +60,26 @@ export function computeDistributeOffsets(boxes:readonly AlignBodyBox[],axis:Alig
  }
  return offsets;
 }
+
+export interface DistanceMeasurement {
+ readonly distance:number;
+ readonly dx:number;
+ readonly dy:number;
+ readonly dz:number;
+}
+
+/** Exact Euclidean distance and axis deltas between two 3D points (mm). */
+export function measurePointDistance(a:readonly number[],b:readonly number[]):DistanceMeasurement{
+ const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2];
+ return {distance:Math.hypot(dx,dy,dz),dx,dy,dz};
+}
+
+/** Center-to-center distance and axis-aligned bounding-box clearance (0 if overlapping) between two bodies. */
+export function measureBoxDistance(a:AlignBodyBox,b:AlignBodyBox):DistanceMeasurement&{readonly clearance:number}{
+ const ca=[0.5*(a.min[0]+a.max[0]),0.5*(a.min[1]+a.max[1]),0.5*(a.min[2]+a.max[2])];
+ const cb=[0.5*(b.min[0]+b.max[0]),0.5*(b.min[1]+b.max[1]),0.5*(b.min[2]+b.max[2])];
+ const gx=Math.max(0,a.min[0]-b.max[0],b.min[0]-a.max[0]);
+ const gy=Math.max(0,a.min[1]-b.max[1],b.min[1]-a.max[1]);
+ const gz=Math.max(0,a.min[2]-b.max[2],b.min[2]-a.max[2]);
+ return {...measurePointDistance(ca,cb),clearance:Math.hypot(gx,gy,gz)};
+}

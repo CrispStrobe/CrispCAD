@@ -19,10 +19,10 @@ import type {ParameterUnit,ParametricDesign} from './parameters.js';
 import {physicsMaterials} from './simulation.js';
 import type {ExplodeBodyBounds} from './assembly.js';
 import {deletionImpact,unknownDeletionImpact} from './deletion-impact.js';
-import {axisIndex,computeAlignOffsets,computeDistributeOffsets} from './align.js';
+import {axisIndex,computeAlignOffsets,computeDistributeOffsets,measureBoxDistance,measurePointDistance} from './align.js';
 import type {AlignAxis,AlignMode,DistributeMode} from './align.js';
 
-export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','align','distribute','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
+export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','align','distribute','distance','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
 export type EditCommandName=typeof EDIT_COMMANDS[number];
 /** Body bounds in world millimetres, for `drop` (the assembly host's `bounds`). */
 export interface EditHost {bounds(doc:CadDocument,signal?:AbortSignal):Promise<ExplodeBodyBounds[]>}
@@ -181,6 +181,31 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
    const commit=()=>target.transform(updates);
    if(record)record(invocation,commit);else commit();
    return t`Distributed ${names(document,boxes.map(b=>b.id))} along ${axis.toUpperCase()} (${mode}).`;
+  }};
+ }
+ if(name==='distance'){
+  const usage=t('Usage: distance <x1,y1,z1> <x2,y2,z2> | distance "bodyA" "bodyB".');
+  if(tokens.length!==2)throw new Error(usage);
+  const parseVec=(tok:CommandToken):[number,number,number]|undefined=>{
+   const parts=tok.value.split(',');
+   if(parts.length!==3||!parts.every(p=>numberPattern.test(p.trim())))return undefined;
+   return parts.map(p=>Number(p.trim())) as [number,number,number];
+  };
+  const p1=parseVec(tokens[0]),p2=parseVec(tokens[1]);
+  const fmt=(v:number)=>String(Number(v.toFixed(4))+0);
+  if(p1&&p2){
+   const m=measurePointDistance(p1,p2);
+   return {invocation:invocationOf('distance',[p1.join(','),p2.join(',')]),edits:false,run:()=>t`Distance: ${fmt(m.distance)} mm (ΔX ${fmt(m.dx)}, ΔY ${fmt(m.dy)}, ΔZ ${fmt(m.dz)} mm).`};
+  }
+  const idA=bodyId(doc,tokens[0].value),idB=bodyId(doc,tokens[1].value);
+  return {invocation:invocationOf('distance',[quote(idA),quote(idB)]),edits:false,async:true,async run(target,host,signal){
+   if(!host)throw new Error(t('distance between bodies needs evaluated geometry; run it in a host that provides it.'));
+   const document=target.state.document,bounds=new Map((await host.bounds(document,signal)).map(e=>[e.id,e.bounds]));
+   signal?.throwIfAborted();
+   const bA=bounds.get(idA),bB=bounds.get(idB);
+   if(!bA||!bB)throw new Error(t('Both bodies must have evaluated geometry to measure their distance.'));
+   const m=measureBoxDistance({id:idA,min:bA.min,max:bA.max},{id:idB,min:bB.min,max:bB.max});
+   return t`${document.nodes[idA].name} to ${document.nodes[idB].name}: center distance ${fmt(m.distance)} mm (ΔX ${fmt(m.dx)}, ΔY ${fmt(m.dy)}, ΔZ ${fmt(m.dz)} mm) · box clearance ${fmt(m.clearance)} mm.`;
   }};
  }
  if(name==='mirror'){

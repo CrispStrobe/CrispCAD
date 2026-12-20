@@ -46,7 +46,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 | Order | Task | Note |
 |---|---|---|
 | 1 | P1 BrickWright: pin current CrispCAD | PR #2900 open for `89b674b3` (`#2850` merged for `dbdcf899`) |
-| 2 | P44 everyday modeling & UX gaps | P44b 3D ruler → P44c 3D text → P44d prismatic mesh→solid → P44e–h (P44a align/distribute done) |
+| 2 | P44 everyday modeling & UX gaps | P44c 3D text → P44d prismatic mesh→solid → P44e–h (P44a align/distribute, P44b 3D ruler done) |
 | 3 | P37 printed joints | waiting for test prints |
 | 4 | P26b FreeCAD import | kernel-lab `.brep` healer leftovers |
 | 5 | P2 BrickWright `main` gates | other sessions own most of it |
@@ -62,9 +62,8 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 **P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Recurring sync (PR `#2850` merged 2026-12-19 pinning `dbdcf899`; PR `#2900` open 2026-12-19 pinning `fc0a29ea` with move-drag perf, incremental worker transfer, silent non-exact viewport clicks, SDFormat, CoM gizmo, P27 self-crossing repair, and `0.1.19` identity). **Done when** PR `#2900` merges to BrickWright `main` with green CAD jobs. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).
 
-**P44. Everyday modeling & UX gaps (GUI + CLI + Code).** Scoped in priority order; update `docs/guide/` + `npm run docs:screenshots` as each lands. (P44a Align & Distribute is done — HISTORY.md.)
-- **P44b (S, next):** Interactive 3D Measure / Ruler — pick any two points on geometry or the workplane to display a transient 3D dimension line with Euclidean distance and ΔX/ΔY/ΔZ (no history entry), plus `distance` CLI command.
-- **P44c (S):** 1-click 3D Text — add extruded 3D text directly from the Shapes library and `add text "<label>"` CLI command reusing the built-in font engine.
+**P44. Everyday modeling & UX gaps (GUI + CLI + Code).** Scoped in priority order; update `docs/guide/` + `npm run docs:screenshots` as each lands. (P44a Align & Distribute and P44b Interactive 3D Measure/Ruler are done — HISTORY.md.)
+- **P44c (S, next):** 1-click 3D Text — add extruded 3D text directly from the Shapes library and `add text "<label>"` CLI command reusing the built-in font engine.
 - **P44d (M):** Prismatic triangle-mesh → exact solid converter — detect Z-prismatic imported triangle meshes, extract exact 2D outer/hole contours, and convert into an editable sketch + extrusion solid in one Undo step so exact Round, Bevel, and Hollow work on them.
 - **P44e (S):** GUI Coons & curve-network surface picker — expose 4-edge Coons patches inside the interactive `surface-edges` tool when 4 closed edges are selected.
 - **P44f (M):** Sketch Loft & Sweep in GUI and CLI — loft across 2+ sketches and sweep a sketch profile along a rail curve directly from GUI, CLI, and MCP.

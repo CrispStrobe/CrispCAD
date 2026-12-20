@@ -886,6 +886,30 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       }
       scheduleDraw();
     },
+    /** Transient 3D ruler line + endpoint markers (PLAN.md P44b; never persisted). */
+    setRulerOverlay(a?:Vec3,b?:Vec3){
+      let group=scene.getObjectByName('__rulerOverlay') as THREE.Group|undefined;
+      if(group){
+        group.traverse(obj=>{const m=obj as THREE.Mesh|THREE.Line;if(m.geometry)m.geometry.dispose();if(m.material)(Array.isArray(m.material)?m.material:[m.material]).forEach(mat=>mat.dispose());});
+        scene.remove(group);
+      }
+      if(a){
+        group=new THREE.Group();group.name='__rulerOverlay';group.renderOrder=12;
+        const dist=b?Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]):10;
+        const r=Math.max(0.6,Math.min(3,dist*0.025));
+        for(const pt of (b?[a,b]:[a])){
+          const dot=new THREE.Mesh(new THREE.SphereGeometry(r,14,10),new THREE.MeshBasicMaterial({color:0x38bdf8,depthTest:false}));
+          dot.position.set(pt[0],pt[1],pt[2]);dot.renderOrder=13;group.add(dot);
+        }
+        if(b){
+          const g=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...a),new THREE.Vector3(...b)]);
+          const line=new THREE.Line(g,new THREE.LineBasicMaterial({color:0xfacc15,depthTest:false}));
+          line.renderOrder=13;group.add(line);
+        }
+        scene.add(group);
+      }
+      scheduleDraw();
+    },
     /** Look straight at a point along `normal` (towards -normal), with `radius` mm around it in view: a face to sketch on. */
     lookAt(point:Vec3,normal:Vec3,radius:number){
       cancelTransform();const center=new THREE.Vector3(...point),dir=new THREE.Vector3(...normal).normalize();

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {describe,expect,it} from 'vitest';
-import {computeAlignOffsets,computeDistributeOffsets,createCadSession,createCommandRunner,identityTransform} from '@brickwright/cad-core';
+import {computeAlignOffsets,computeDistributeOffsets,createCadSession,createCommandRunner,identityTransform,measureBoxDistance,measurePointDistance} from '@brickwright/cad-core';
 import {createGeometryKernel} from '@brickwright/cad-geometry';
 
 describe('Align & Distribute (P44a)',()=>{
@@ -60,5 +60,26 @@ describe('Align & Distribute (P44a)',()=>{
   // Single Undo reverts distribute
   session.undo();
   expect(session.state.document.nodes[b].transform.position[0]).toBeCloseTo(15,5);
+ });
+
+ it('measures point-to-point and body-to-body distances (P44b)',async()=>{
+  const m=measurePointDistance([0,0,0],[3,4,12]);
+  expect(m.distance).toBeCloseTo(13,9);
+  expect([m.dx,m.dy,m.dz]).toEqual([3,4,12]);
+  const gap=measureBoxDistance({id:'a',min:[0,0,0],max:[10,10,10]},{id:'b',min:[20,0,0],max:[30,10,10]});
+  expect(gap.distance).toBeCloseTo(20,9);
+  expect(gap.clearance).toBeCloseTo(10,9);
+  const kernel=await createGeometryKernel();
+  const session=createCadSession();
+  session.add({kind:'box',size:[10,10,10]},{name:'A',transform:{...identityTransform(),position:[0,0,5]}});
+  session.add({kind:'box',size:[10,10,10]},{name:'B',transform:{...identityTransform(),position:[25,0,5]}});
+  const runner=createCommandRunner(session,{
+   edit:{bounds:async doc=>kernel.evaluate(doc).bodies.map(body=>({id:body.id,bounds:body.bounds}))},
+  });
+  const pts=await runner.runAsync('distance 0,0,0 3,4,0');
+  expect(pts.output).toContain('Distance: 5 mm');
+  const bodies=await runner.runAsync('distance A B');
+  expect(bodies.output).toContain('center distance 25 mm');
+  expect(bodies.output).toContain('box clearance 15 mm');
  });
 });

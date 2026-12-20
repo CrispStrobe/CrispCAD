@@ -1117,5 +1117,15 @@ export const messages: Record<string,string> = {
   "2 bodies selected: align on X, Y or Z.": "2 Körper ausgewählt: entlang X, Y oder Z ausrichten.",
   "{0} bodies selected: align or distribute evenly.": "{0} Körper ausgewählt: ausrichten oder gleichmäßig verteilen.",
   "Align": "Ausrichten",
-  "Align or distribute the selected bodies along X, Y or Z": "Ausgewählte Körper entlang X, Y oder Z ausrichten oder verteilen"
+  "Align or distribute the selected bodies along X, Y or Z": "Ausgewählte Körper entlang X, Y oder Z ausrichten oder verteilen",
+  "Usage: distance <x1,y1,z1> <x2,y2,z2> | distance \"bodyA\" \"bodyB\".": "Verwendung: distance <x1,y1,z1> <x2,y2,z2> | distance \"KörperA\" \"KörperB\".",
+  "Distance: {0} mm (ΔX {1}, ΔY {2}, ΔZ {3} mm).": "Abstand: {0} mm (ΔX {1}, ΔY {2}, ΔZ {3} mm).",
+  "distance between bodies needs evaluated geometry; run it in a host that provides it.": "distance zwischen Körpern benötigt berechnete Geometrie; führe es in einem Host aus, der diese bereitstellt.",
+  "Both bodies must have evaluated geometry to measure their distance.": "Beide Körper benötigen berechnete Geometrie, um ihren Abstand zu messen.",
+  "{0} to {1}: center distance {2} mm (ΔX {3}, ΔY {4}, ΔZ {5} mm) · box clearance {6} mm.": "{0} zu {1}: Mittenabstand {2} mm (ΔX {3}, ΔY {4}, ΔZ {5} mm) · Hüllbox-Abstand {6} mm.",
+  "Measure distance (Ruler)": "Abstand messen (Lineal)",
+  "Measure again": "Erneut messen",
+  "Click the first point on any body or the workplane…": "Klicke den ersten Punkt auf einem Körper oder der Arbeitsebene…",
+  "First point ({0}, {1}, {2} mm). Click the second point…": "Erster Punkt ({0}, {1}, {2} mm). Klicke den zweiten Punkt…",
+  "Distance: {0} mm · ΔX {1} · ΔY {2} · ΔZ {3} mm": "Abstand: {0} mm · ΔX {1} · ΔY {2} · ΔZ {3} mm"
 };
