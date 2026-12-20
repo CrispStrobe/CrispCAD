@@ -1,0 +1,52 @@
+# 2. Rounding, Beveling, Hollowing & Holes
+
+## Rounding Edges (Fillet)
+
+![Rounded box with exact B-rep fillets and Properties readout](images/02-rounded-body.png)
+
+- **GUI (1-click):**
+  1. Click any solid body (primitive, sketch extrusion, CAD Script body, or STEP/IGES/FreeCAD B-rep).
+  2. Click **Round** in the bottom **Body Quick-Action Bar** (or press `⌘K` → type `fillet` or `round`).
+  3. Click individual edges or a whole face to pick what to round (or leave all edges selected), drag the 3D radius arrow or type the radius in mm, and press **Enter** / **Apply**.
+  4. To edit later, select the filleted body and click **Change rounding** in **Properties**.
+- **Terminal / CLI:**
+  ```text
+  edges "Housing"                          # list numbered B-rep edges
+  fillet 3 "Housing"                       # round all edges by 3 mm
+  fillet 2 "Housing" edges 1 2 3 4         # round specific edges
+  fillet 2 "Housing" --face top            # round edges around the top face
+  fillet 2 "Housing" group around top      # parametric rule: follows top face after edits
+  ```
+- **MCP:** `cad_exact_feature` with `operation: "fillet"`, `size: 3`, and optional `edges` or `face`.
+
+## Beveling (Chamfer) & Hollowing (Shell)
+
+![Hollowed and beveled enclosure built with Shell and Chamfer](images/03-bevel-and-hollow.png)
+
+- **GUI:** Select a solid body → click **Bevel** (chamfer) or **Hollow** (shell) in the bottom **Body Quick-Action Bar**. For **Hollow**, click one or more faces to leave open (e.g., the top face of an enclosure), drag or type wall thickness in mm, and apply.
+- **Terminal / CLI:**
+  ```text
+  chamfer 1.5 "Housing" --face top
+  shell 2 "Housing" --open top
+  draft 3 "Housing" --pull 0,0,1
+  ```
+
+## Standard Screw Holes & ISO Fasteners
+
+- **GUI:** Select a solid body → click **Hole** in the bottom bar (or tap a flat face → **Hole**). Choose thread (`M2`–`M20`), style (`clearance`, `counterbore`, `countersink`, `tapped`, `heat-set`), and depth. Click **Fasten this hole** in **Properties** to insert matching ISO screws, washers, nuts, or heat-set inserts.
+- **Terminal / CLI:**
+  ```text
+  hole M3 counterbore "Housing" --at 0,0,20 --depth 12
+  fasten "Housing"
+  ```
+
+## Why can't I round an imported STL / OBJ mesh (e.g. "Star component 1")?
+
+Triangle meshes imported from `.stl`, `.obj`, `.ply`, `.3mf`, or mesh libraries consist of flat triangles rather than analytical B-rep faces and edges. Just like in Fusion 360 and FreeCAD, exact **Round**, **Bevel**, and **Hollow** require a solid B-rep body:
+
+- Primitives (**Box**, **Cylinder**, **Sphere**, …)
+- **Sketches** extruded or revolved into solids
+- **CAD Script** bodies
+- Imported **STEP**, **IGES**, or **FreeCAD (`.FCStd`)** exact solids
+
+When you select a triangle mesh in CrispCAD, the bottom bar automatically shows mesh-compatible actions (**Mirror**, **Pattern**, **Split**, **Repair mesh**, **Lay flat**), and **Properties** displays a non-blocking note reminding you of this distinction.

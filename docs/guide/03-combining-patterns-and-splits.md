@@ -1,0 +1,40 @@
+# 3. Combining, Patterns, Mirrors & Splits
+
+## Boolean Operations (Union, Subtract, Intersect)
+
+![Two overlapping solids selected showing the multi-body Union, Subtract, and Intersect bar](images/04-multi-body-combine.png)
+
+- **GUI:**
+  1. Select two or more solid bodies (`Shift+Click` in the viewport or Objects tree).
+  2. Click **Union**, **Subtract**, or **Intersect** directly in the bottom **Body Quick-Action Bar**.
+  - For **Subtract**, the first selected body is kept and all subsequently selected bodies are cut out of it.
+- **Terminal / CLI:**
+  ```text
+  union "Base" "Boss"
+  subtract "Base" "Cutout"
+  intersect "BlockA" "BlockB"
+  ```
+- **CAD Script:**
+  ```js
+  return subtract(
+    union(box(40, 30, 10), move([0, 0, 8], cylinder(8, 12, 32))),
+    cylinder(4, 24, 24)
+  );
+  ```
+
+## Mirror, Linear & Circular Patterns, and Plane Split
+
+![Circular pattern and mirrored bodies in the viewport](images/05-pattern-and-mirror.png)
+
+- **GUI:** Select a body → click **Mirror**, **Pattern**, or **Split** in the bottom **Body Quick-Action Bar**.
+  - **Mirror:** Pick the reflection plane (`XY`, `XZ`, `YZ`, or custom offset) and whether to keep the original.
+  - **Pattern:** Choose **Linear** (count + spacing vector) or **Circular** (count + axis + total angle).
+  - **Split:** Position the cutting plane (`+ side`, `− side`, or keep both halves).
+  - All three are parametric — select the result and click **Edit mirror / Edit pattern / Edit split** in **Properties** at any time.
+- **Terminal / CLI:**
+  ```text
+  mirror "Bracket" x --keep
+  pattern "Pin" linear x 4 15
+  pattern "Lug" circular z 6 sweep 360
+  split "Housing" z 10 --both
+  ```

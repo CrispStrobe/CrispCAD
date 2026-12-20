@@ -1,0 +1,45 @@
+# 4. Sketches, Extrusions, Surfaces & Sheet Metal
+
+## 2D Sketches & Sketch-on-Face
+
+- **GUI:**
+  - **New sketch:** Open **Sketch** from the toolbar or `⌘K` → `sketch`, draw rectangles, circles, arcs, or polylines with geometric & dimensional constraints, then extrude or revolve.
+  - **Sketch on a flat face:** Select any solid body → click **Sketch on face** in the bottom bar (or press `Enter`, tap a flat face, and click **Sketch here**). Draw a profile and choose **Extrude** (add material) or **Cut** (pocket / through-hole). The sketch stays attached to that face when upstream dimensions change.
+- **Terminal / CLI:**
+  ```text
+  face-sketch extrude "Housing" top --width 12 --height 8 --distance 6
+  face-sketch cut "Housing" top --diameter 6 --through
+  ```
+
+## Open Surfaces (Grid, Ruled, Coons, Gordon Curve Network & Extend)
+
+![Curved Coons and curve-network surface thickened into a printable solid](images/06-coons-and-network-surfaces.png)
+
+Surfaces are open B-rep sheets (never exported or printed as solids until thickened or joined into a closed volume). When you select a sheet, the **Sheet Toolbar** appears automatically with **Thicken**, **Extend sheet**, **Join**, **Fillet sheets**, **Close**, **Cut with it**, and **Trim sheet**.
+
+- **Four-boundary-curve Coons patch (`surface coons`, document version 81):**
+  ```text
+  surface coons \
+    --arc "0,0,0 15,0,4 30,0,0" \
+    --spline "30,0,0 30,10,-2 30,20,0" \
+    --arc "30,20,0 15,20,4 0,20,0" \
+    --spline "0,20,0 0,10,-2 0,0,0" --name Roof
+  ```
+- **Curve-network (Gordon) surface (`surface network`, document version 82):**
+  ```text
+  surface network \
+    --u-line "0,0,0 30,0,0" --u-arc "0,10,0 15,10,5 30,10,0" --u-line "0,20,0 30,20,0" \
+    --v-line "0,0,0 0,20,0" --v-arc "15,0,0 15,10,5 15,20,0" --v-line "30,0,0 30,20,0" \
+    --name Canopy
+  ```
+- **Extend & Thicken:**
+  - **GUI:** Select the sheet → click **Extend sheet** (choose distance in mm and side `All`, `u0`, `u1`, `v0`, or `v1`) → click **Thicken** to turn it into a watertight printable solid.
+  - **Terminal / CLI:**
+    ```text
+    surface extend 5 Canopy --side all
+    surface thicken 2 "Canopy extended"
+    ```
+
+## Sheet Metal
+
+- Start from a flat plate (`sheet plate 80 50 1.5`) or **Exact › Sheet plate**, then select straight edges to add **Flanges** (with reliefs & partial insets), **Hems**, **Bends**, and **Cut-outs**, and export the unfolded **Flat Pattern (DXF)** with automatic bend-order collision checking.
