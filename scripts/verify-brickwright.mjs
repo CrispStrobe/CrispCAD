@@ -615,7 +615,7 @@ try {
   },
  });
  const [extId] = netSession.addSurfaceFeatures([{ source: netId, settings: { operation: 'extend', size: 5, keep: 'all' } }]);
- assert.equal(SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION, DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION, FEATURE_TIMELINE_DOCUMENT_VERSION, 82);
+ assert.equal(SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION, 82);
  const v82 = await roundTrip(netSession, 82);
  assert.equal(v82.nodes[netId].from, 'network');
  assert.equal(v82.nodes[netId].uCurves.length, 3);
@@ -628,7 +628,7 @@ try {
  const datumId = datumSession.addDatumPlane({ base: 'XY', offset: 20, angleX: 15, name: 'TiltedDeck' });
  datumSession.addSketchExtrusion({ kind: 'rectangle', id: 'drect', width: 20, depth: 10 }, { name: 'DeckPad', plane: { datum: datumId }, distance: 4 });
  datumSession.addCode({ version: 2, language: 'brickwright-cad-script', parameters: {}, source: 'return fillet(2, box(30, 20, 12), "top");' }, 'FilletedCode');
- assert.equal(DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION, FEATURE_TIMELINE_DOCUMENT_VERSION, 83);
+ assert.equal(DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION, 83);
  const v83 = await roundTrip(datumSession, 83);
  assert.equal(v83.datumPlanes[datumId].offset, 20);
  assert.equal(v83.datumPlanes[datumId].angleX, 15);
@@ -636,8 +636,8 @@ try {
 
  // Document version 84: non-destructive feature-timeline step suppression (P44h).
  const tlSession = createCadSession();
- const baseBox = tlSession.add({ kind: 'box', size: [20, 10, 5] });
- const patId = tlSession.patternBody(baseBox, { axis: 'X', count: 3, mode: 'linear', spacing: 25 });
+ const tlBox = tlSession.add({ kind: 'box', size: [20, 10, 5] });
+ const patId = tlSession.patternBody(tlBox, { axis: 'X', count: 3, mode: 'linear', spacing: 25 });
  tlSession.setFeatureSuppressed(patId, true);
  assert.equal(FEATURE_TIMELINE_DOCUMENT_VERSION, 84);
  const v84 = await roundTrip(tlSession, 84);
