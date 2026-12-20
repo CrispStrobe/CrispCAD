@@ -45,7 +45,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 | Order | Task | Note |
 |---|---|---|
-| 1 | P1 BrickWright: pin current CrispCAD | PR #2900 open for `165f292a` (v84; `#2850` merged for `dbdcf899`) |
+| 1 | P1 BrickWright: pin current CrispCAD | PR #2900 open for `7319a57c` (v84 + P8/P9; `#2850` merged for `dbdcf899`) |
 | 2 | P44 everyday modeling & UX gaps | P44h variable-radius fillets (upstream kernel; P44a–g + timeline + master-sketch done) |
 | 3 | P37 printed joints | waiting for test prints |
 | 4 | P26b FreeCAD import | kernel-lab `.brep` healer leftovers |
@@ -59,7 +59,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 ### In work and waiting
 
-**P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Recurring sync (PR `#2850` merged 2026-12-19 pinning `dbdcf899`; PR `#2900` updated 2026-12-20 at `6350bf618e` pinning `165f292a` / v84 with move-drag perf, Gordon/Coons/extend surfaces v81–82, P44a–h everyday modeling tools, Datum Planes & CAD Script post-ops v83, Feature-Timeline Suppression/Reordering v84, `verify-brickwright.mjs` 45/45 PASS, and `cad-sdk-fetch-pins` 9/9 PASS). **Done when** PR `#2900` merges to BrickWright `main` with green CAD jobs. Method and lessons:
+**P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Recurring sync (PR `#2850` merged 2026-12-19 pinning `dbdcf899`; PR `#2900` updated 2026-12-20 at `5a8c488835` pinning `7319a57c` / v84 with move-drag perf, Gordon/Coons/extend surfaces v81–82, P44a–h everyday modeling tools, Datum Planes & CAD Script post-ops v83, Feature-Timeline Suppression/Reordering v84, P8 Model Review, P9 exact-feature-born connectors + `scriptShape` fix, `verify-brickwright.mjs` 45/45 PASS, 80/80 vitest sweep PASS, and `cad-sdk-fetch-pins` 9/9 PASS). **Done when** PR `#2900` merges to BrickWright `main` with green CAD jobs. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).
 
 **P44. Everyday modeling & UX gaps (GUI + CLI + Code).** Scoped in priority order; update `docs/guide/` + `npm run docs:screenshots` as each lands. (P44a Align & Distribute, P44b Interactive 3D Measure/Ruler, P44c 1-click 3D Text, P44d Prismatic Mesh→Solid converter, P44e GUI 4-edge Coons picker, P44f Sketch Loft & Path Sweep, P44g Reusable Datum Planes & Declarative Code Exact Post-Ops, and P44h-1/2 Feature-Timeline Suppression/Reordering & Cross-Body Master-Sketch Projection are done — HISTORY.md.)
