@@ -8,7 +8,7 @@ import {toolIcon} from './icons.js';
 
 export type BodyBarAction=
  |'round-edges'|'bevel-edges'|'hollow-body'|'sketch-on-face'|'hole'
- |'mirror'|'pattern'|'split-body'|'repair-mesh'|'lay-flat'
+ |'mirror'|'pattern'|'split-body'|'convert-solid'|'repair-mesh'|'lay-flat'
  |'union'|'subtract'|'intersect'|'align-bodies';
 
 export interface BodyBarOptions {
@@ -50,6 +50,7 @@ export function mountBodyBar(parent:HTMLElement,options:BodyBarOptions){
   {action:'mirror',label:t('Mirror'),hint:t('Mirror the selected body across a plane'),icon:'Mirror',mode:'solid-one'},
   {action:'pattern',label:t('Pattern'),hint:t('Repeat the selected body in a line or circle'),icon:'Pattern',mode:'solid-one'},
   {action:'split-body',label:t('Split'),hint:t('Split the selected body with a plane'),icon:'Cut with sheet',mode:'solid-one'},
+  {action:'convert-solid',label:t('Convert to solid'),hint:t('Convert a flat Z-extruded triangle mesh into an editable solid for Round/Bevel/Hollow'),icon:'Extrude',mode:'mesh-one'},
   {action:'repair-mesh',label:t('Repair mesh'),hint:t('Check and repair an imported triangle mesh'),icon:'Repair',mode:'mesh-one'},
   {action:'lay-flat',label:t('Lay flat'),hint:t('Put a flat face down on the build plate'),icon:'Lay flat',mode:'mesh-one'},
   {action:'union',label:t('Union'),hint:t('Combine the selected bodies into one solid'),icon:'Union',mode:'multi'},

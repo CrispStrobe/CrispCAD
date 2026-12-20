@@ -15,6 +15,7 @@ import type {SimulationSettings} from './simulation.js';
 // SPDX-License-Identifier: BSD-3-Clause
 import {generateModelSource,compileModelSource,updateModelSource,sameModelValue} from './model-source.js';
 import {t} from './i18n.js';
+import {extractPrismaticProfile} from './prismatic-mesh.js';
 import type {ModelProvenanceRecord} from './model-provenance.js';
 import {declaredRecord,DECLARED_LICENCE_DOCUMENT_VERSION} from './content-licence.js';
 import type {LicencedSource} from './content-licence.js';
@@ -823,6 +824,47 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         if(previous.physics&&next.physics)next.physics={...next.physics,densityKgM3:previous.physics.densityKgM3,friction:previous.physics.friction,restitution:previous.physics.restitution,motion:previous.physics.motion};
         if(d.version===1)d.version=2;pruneDocument(d);return [id];
       });
+    },
+    /** Convert a Z-prismatic imported triangle mesh into an editable sketch + extrusion solid in one Undo step (PLAN.md P44d). */
+    convertMeshToSolid(id:string):string{
+      const newBodyId=newId();
+      commit('Convert mesh to solid',d=>{
+        const node=d.nodes[id];
+        if(!node||node.kind!=='mesh'||node.surface||!d.roots.includes(id))
+          throw new Error(t('Select one imported triangle mesh body to convert.'));
+        if(d.joints?.some(j=>j.bodyA===id||j.bodyB===id))
+          throw new Error(t('Detach this body’s joints before converting it.'));
+        const profile=extractPrismaticProfile(node.positions,node.indices);
+        const sketchId=newId(),profileId=newId();
+        upgradeModelFeatures(d,profile.holes.length?32:12);
+        d.sketches??={};
+        d.sketches[sketchId]={
+          version:1,id:sketchId,name:t`${node.name} profile`,plane:'XY',
+          profile:profile.holes.length
+            ?{kind:'region',id:profileId,loops:[{kind:'outline',id:newId(),points:profile.outer.map(p=>[p[0],p[1]] as [number,number])},...profile.holes.map(h=>({kind:'outline' as const,id:newId(),points:h.map(p=>[p[0],p[1]] as [number,number])}))]}
+            :{kind:'outline',id:profileId,points:profile.outer.map(p=>[p[0],p[1]] as [number,number])},
+        };
+        const transform=structuredClone(node.transform);
+        // Shift local Z origin by zMin (rotated and scaled into world space).
+        if(Math.abs(profile.zMin)>1e-9){
+          const [rx,ry,rz]=transform.rotation.map(deg=>deg*Math.PI/180);
+          const lz=profile.zMin*transform.scale[2];
+          // Fixed-axis X -> Y -> Z rotation of [0, 0, lz]
+          const y1=-lz*Math.sin(rx),z1=lz*Math.cos(rx);
+          const x2=z1*Math.sin(ry),z2=z1*Math.cos(ry);
+          const x3=x2*Math.cos(rz)-y1*Math.sin(rz),y3=x2*Math.sin(rz)+y1*Math.cos(rz);
+          transform.position=[transform.position[0]+x3,transform.position[1]+y3,transform.position[2]+z2];
+        }
+        d.nodes[newBodyId]={
+          id:newBodyId,kind:'extrusion',featureVersion:1,sketchId,distance:profile.height,symmetric:false,
+          name:node.name,color:node.color,transform,...(node.physics?{physics:structuredClone(node.physics)}:{}),
+        };
+        const at=d.roots.indexOf(id);
+        d.roots.splice(at,1,newBodyId);
+        delete d.nodes[id];
+        return [newBodyId];
+      });
+      return newBodyId;
     },
     addCode(program:CodeProgram,name='Code object',options:{position?:Vec3}={}){const id=newId();commit('Add code object',d=>{d.version=Math.max(d.version,4) as CadDocument['version'];d.nodes[id]={id,kind:'code',program:structuredClone(program),name:uniqueObjectName(name,new Set(d.roots.map(key=>d.nodes[key].name))),color:'#76b7ce',transform:{...identityTransform(),position:options.position??[0,0,0]}};d.roots.push(id);return [id];});return id;},
     /** `above`: exact features built on the object, computed again for the new program, in the same Undo step. */

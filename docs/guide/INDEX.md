@@ -26,6 +26,10 @@ Every screenshot in this guide is generated automatically from the live applicat
 | **Tilt faces (Draft)** | `Enter` on body → pick faces → **Tilt** | `draft 3 "Box" --pull 0,0,1` | `cad_exact_feature` (`draft`) |
 | **Drill a standard screw hole** | Select body → bottom bar **Hole** | `hole M3 counterbore "Box" --at 0,0,20` | `cad_hole` |
 | **Union / Subtract / Intersect** | Select 2+ bodies → bottom bar **Union / Subtract / Intersect** | `union "A" "B"` / `subtract "A" "B"` | `union(a, b)` / `subtract(a, b)` |
+| **Align & Distribute** | Select 2+ bodies → bottom bar **Align** (or `⌘K` → `align`) | `align x center` / `distribute x gaps` | `cad_run_commands` (`align` / `distribute`) |
+| **Measure distance (Ruler)** | Drawings & Checks → **Measure distance (Ruler)** (or `⌘K` → `ruler`) | `distance 0,0,0 3,4,0` / `distance "A" "B"` | `cad_run_commands` (`distance`) |
+| **Add 3D Text** | Objects → **Add 3D Text** (or `⌘K` → `text`) | `text "CrispCAD" 14 4 --font sans` | `extrudeProfile(4, text2d("CrispCAD", 14))` |
+| **Convert flat mesh → solid** | Select prismatic mesh → bottom bar **Convert to solid** | `convert-solid "Star component 1"` | `cad_run_commands` (`convert-solid`) |
 | **Mirror / Pattern / Split** | Select body → bottom bar **Mirror / Pattern / Split** | `mirror "Box" x` / `pattern "Box" linear x 4 20` | `cad_mirror` / `cad_pattern` / `cad_split` |
 | **Sketch on a flat face** | Select body → bottom bar **Sketch on face** | `face-sketch extrude "Box" top --width 10 --height 10 --distance 5` | `cad_sketch_on_face` |
 | **4-curve Coons surface** | Terminal or MCP | `surface coons --arc "…" ×4` | `cad_surface` (`action: 'coons'`) |

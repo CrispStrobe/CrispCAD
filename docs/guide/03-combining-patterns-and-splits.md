@@ -8,11 +8,14 @@
   1. Select two or more solid bodies (`Shift+Click` in the viewport or Objects tree).
   2. Click **Union**, **Subtract**, or **Intersect** directly in the bottom **Body Quick-Action Bar**.
   - For **Subtract**, the first selected body is kept and all subsequently selected bodies are cut out of it.
+  - **Align & Distribute:** With 2+ bodies selected, click **Align** in the bottom bar to line up **Left / Center / Right** (X), **Front / Center / Back** (Y), or **Bottom / Center / Top** (Z), or **Distribute** 3+ bodies with equal gaps.
 - **Terminal / CLI:**
   ```text
   union "Base" "Boss"
   subtract "Base" "Cutout"
   intersect "BlockA" "BlockB"
+  align z min "Base" "Boss"
+  distribute x gaps "A" "B" "C"
   ```
 - **CAD Script:**
   ```js

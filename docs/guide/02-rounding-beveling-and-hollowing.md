@@ -49,4 +49,14 @@ Triangle meshes imported from `.stl`, `.obj`, `.ply`, `.3mf`, or mesh libraries 
 - **CAD Script** bodies
 - Imported **STEP**, **IGES**, or **FreeCAD (`.FCStd`)** exact solids
 
-When you select a triangle mesh in CrispCAD, the bottom bar automatically shows mesh-compatible actions (**Mirror**, **Pattern**, **Split**, **Repair mesh**, **Lay flat**), and **Properties** displays a non-blocking note reminding you of this distinction.
+When you select a triangle mesh in CrispCAD, the bottom bar automatically shows mesh-compatible actions (**Convert to solid**, **Mirror**, **Pattern**, **Split**, **Repair mesh**, **Lay flat**), and **Properties** displays a non-blocking note reminding you of this distinction.
+
+### Converting a flat-extruded mesh (like "Star component 1") to an exact solid
+
+If your imported mesh is a flat Z-extrusion (such as an extruded star, logo, or 2D bracket):
+- **GUI:** Click the mesh → click **Convert to solid** in the bottom bar (one Undo step). It becomes an editable sketch + extrusion solid, and **Round**, **Bevel**, **Hollow**, **Hole**, and **STEP** export immediately work on it.
+- **Terminal / CLI:**
+  ```text
+  convert-solid "Star component 1"
+  fillet 1 "Star component 1" --face top
+  ```

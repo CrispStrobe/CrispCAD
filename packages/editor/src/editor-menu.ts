@@ -166,6 +166,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('object',2,'split-body','Split body…',{requires:'oneBody',toolbar:'edit',short:'Split',hint:'Cut a selected body into two at a plane'}),
  entry('object',2,'drop','Drop to workplane',{requires:'canDelete'}),
  entry('object',2,'align-bodies','Align & Distribute',{requires:'hasBodies',hint:'Align or distribute selected bodies along X, Y or Z'}),
+ entry('object',2,'convert-solid','Convert mesh to solid',{requires:'hasBodies',hint:'Convert a flat Z-extruded triangle mesh into an editable solid'}),
  entry('object',4,'union','Union',{requires:'canCombine'}),
  entry('object',4,'subtract','Subtract',{requires:'canCombine'}),
  entry('object',4,'intersect','Intersect',{requires:'canCombine'}),

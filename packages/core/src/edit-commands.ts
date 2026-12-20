@@ -22,7 +22,7 @@ import {deletionImpact,unknownDeletionImpact} from './deletion-impact.js';
 import {axisIndex,computeAlignOffsets,computeDistributeOffsets,measureBoxDistance,measurePointDistance} from './align.js';
 import type {AlignAxis,AlignMode,DistributeMode} from './align.js';
 
-export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','align','distribute','distance','text','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
+export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','align','distribute','distance','text','convert-solid','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
 export type EditCommandName=typeof EDIT_COMMANDS[number];
 /** Body bounds in world millimetres, for `drop` (the assembly host's `bounds`). */
 export interface EditHost {bounds(doc:CadDocument,signal?:AbortSignal):Promise<ExplodeBodyBounds[]>}
@@ -239,6 +239,17 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
   return {invocation,edits:true,run(target){
    const id=target.addCode({version:1,language:'brickwright-cad-script',parameters:{},source},customName??label);
    return t`Added 3D text ${target.state.document.nodes[id].name} (${size} mm, height ${height} mm, ${font}).`;
+  }};
+ }
+ if(name==='convert-solid'){
+  const usage=t('Usage: convert-solid ["name"|id].');
+  if(tokens.length>1)throw new Error(usage);
+  const source=oneBody(session,tokens[0],t('Select one imported triangle mesh body to convert.'));
+  const invocation=invocationOf('convert-solid',[quote(source)]);
+  return {invocation,edits:true,run(target){
+   const oldName=target.state.document.nodes[source]?.name??source;
+   const madeId=target.convertMeshToSolid(source);
+   return t`Converted prismatic mesh ${oldName} into an editable solid (${target.state.document.nodes[madeId].name}): Round, Bevel, Hollow and STEP export are now available.`;
   }};
  }
  if(name==='mirror'){

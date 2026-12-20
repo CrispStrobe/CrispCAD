@@ -148,3 +148,5 @@ export type {ImportedAttribution} from './attribution-import.js';
 export {LATEST_DOCUMENT_VERSION,COONS_SURFACE_DOCUMENT_VERSION,SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION} from './document-version.js';
 export {axisIndex,computeAlignOffsets,computeDistributeOffsets,measurePointDistance,measureBoxDistance} from './align.js';
 export type {AlignAxis,AlignMode,DistributeMode,AlignBodyBox,DistanceMeasurement} from './align.js';
+export {extractPrismaticProfile} from './prismatic-mesh.js';
+export type {PrismaticProfile} from './prismatic-mesh.js';

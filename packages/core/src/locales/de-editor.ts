@@ -1130,5 +1130,21 @@ export const messages: Record<string,string> = {
   "Distance: {0} mm · ΔX {1} · ΔY {2} · ΔZ {3} mm": "Abstand: {0} mm · ΔX {1} · ΔY {2} · ΔZ {3} mm",
   "Usage: text \"<label>\" [size] [height] [--font sans|serif|mono] [--name \"name\"].": "Verwendung: text \"<Text>\" [Größe] [Höhe] [--font sans|serif|mono] [--name \"Name\"].",
   "Enter 1–48 printable characters for 3D text.": "Gib 1–48 druckbare Zeichen für 3D-Text ein.",
-  "Added 3D text {0} ({1} mm, height {2} mm, {3}).": "3D-Text {0} hinzugefügt ({1} mm, Höhe {2} mm, {3})."
+  "Added 3D text {0} ({1} mm, height {2} mm, {3}).": "3D-Text {0} hinzugefügt ({1} mm, Höhe {2} mm, {3}).",
+  "Usage: convert-solid [\"name\"|id].": "Verwendung: convert-solid [\"Name\"|ID].",
+  "Select one imported triangle mesh body to convert.": "Wähle einen importierten Dreiecksnetz-Körper zum Umwandeln aus.",
+  "Converted prismatic mesh {0} into an editable solid ({1}): Round, Bevel, Hollow and STEP export are now available.": "Prismatisches Netz {0} in einen bearbeitbaren Festkörper ({1}) umgewandelt: Abrunden, Fasen, Aushöhlen und STEP-Export sind jetzt verfügbar.",
+  "This mesh has too few triangles to convert to a solid.": "Dieses Netz hat zu wenige Dreiecke, um es in einen Festkörper umzuwandeln.",
+  "This mesh is too flat or out of range to convert to an extrusion solid.": "Dieses Netz ist zu flach oder außerhalb des zulässigen Bereichs für eine Extrusion.",
+  "This mesh is not a flat Z-extrusion (prismatic shape) and cannot be converted automatically.": "Dieses Netz ist keine flache Z-Extrusion (prismatische Form) und kann nicht automatisch umgewandelt werden.",
+  "This mesh is missing top, bottom, or side walls needed for prismatic conversion.": "Diesem Netz fehlen Deck-, Boden- oder Seitenflächen für die prismatische Umwandlung.",
+  "The mesh top boundary is not closed and cannot be converted to an extrusion solid.": "Die obere Randkontur des Netzes ist nicht geschlossen und kann nicht in eine Extrusion umgewandelt werden.",
+  "Prismatic conversion currently supports meshes with a single outer contour.": "Die prismatische Umwandlung unterstützt derzeit Netze mit einer einzelnen Außenkontur.",
+  "Prismatic conversion supports at most 15 interior holes.": "Die prismatische Umwandlung unterstützt höchstens 15 innere Bohrungen.",
+  "The extracted 2D contour exceeds 256 corners.": "Die extrahierte 2D-Kontur überschreitet 256 Ecken.",
+  "Detach this body’s joints before converting it.": "Löse die Gelenke dieses Körpers vor dem Umwandeln.",
+  "{0} profile": "{0}-Profil",
+  "Convert to solid": "In Festkörper umwandeln",
+  "Convert a flat Z-extruded triangle mesh into an editable solid for Round/Bevel/Hollow": "Wandelt ein flach Z-extrudiertes Dreiecksnetz in einen bearbeitbaren Festkörper für Abrunden/Fasen/Aushöhlen um",
+  "Converted {0} to an editable solid — Round, Bevel and Hollow are now available.": "{0} in einen bearbeitbaren Festkörper umgewandelt – Abrunden, Fasen und Aushöhlen sind jetzt verfügbar."
 };
