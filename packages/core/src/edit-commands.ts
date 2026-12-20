@@ -22,10 +22,11 @@ import {deletionImpact,unknownDeletionImpact} from './deletion-impact.js';
 import {buildSketchLoftSource,buildSketchSweepSource} from './loft-sweep.js';
 import {buildProjectedSketchProfile,resolvePlaneChoice} from './sketch-project.js';
 import {bodySteps} from './body-steps.js';
+import {formatModelReview,reviewDocument} from './model-review.js';
 import {axisIndex,computeAlignOffsets,computeDistributeOffsets,measureBoxDistance,measurePointDistance} from './align.js';
 import type {AlignAxis,AlignMode,DistributeMode} from './align.js';
 
-export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','align','distribute','distance','text','convert-solid','loft','sweep-path','datum-plane','step','project-sketch','extrude-sketch','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
+export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','align','distribute','distance','text','convert-solid','loft','sweep-path','datum-plane','step','project-sketch','extrude-sketch','review','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
 export type EditCommandName=typeof EDIT_COMMANDS[number];
 /** Body bounds in world millimetres, for `drop` (the assembly host's `bounds`). */
 export interface EditHost {bounds(doc:CadDocument,signal?:AbortSignal):Promise<ExplodeBodyBounds[]>}
@@ -430,6 +431,12 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
   return {invocation:invocationOf('extrude-sketch',[quote(src.id),formatScalar(distance),...(symmetric?['--symmetric']:[])]),edits:true,run(target){
    const made=target.extrudeSketch(src.id,{distance,symmetric});
    return t`Extruded shared sketch ${src.name} into ${target.state.document.nodes[made].name}.`;
+  }};
+ }
+ if(name==='review'){
+  if(tokens.length)throw new Error(t('Usage: review.'));
+  return {invocation:'review',edits:false,run(target){
+   return formatModelReview(reviewDocument(target.state.document));
   }};
  }
  if(name==='mirror'){

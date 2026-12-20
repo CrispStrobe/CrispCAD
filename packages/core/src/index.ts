@@ -152,3 +152,5 @@ export {extractPrismaticProfile} from './prismatic-mesh.js';
 export type {PrismaticProfile} from './prismatic-mesh.js';
 export {buildSketchLoftSource,buildSketchSweepSource,resampleClosed2D} from './loft-sweep.js';
 export {buildProjectedSketchProfile,offsetClosedPolygon2D,resolvePlaneChoice} from './sketch-project.js';
+export {reviewDocument,formatModelReview} from './model-review.js';
+export type {ReviewSeverity,ModelReviewFinding,ModelReviewSummary,ModelReviewReport} from './model-review.js';

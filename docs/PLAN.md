@@ -52,7 +52,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 | 5 | P2 BrickWright `main` gates | other sessions own most of it |
 | 6 | P20b, P28b, P29b, P38b | need a person or a printer |
 | 7 | P41 small follow-ups | P23 USD BRep upstream items only (P27 self-crossing repair done) |
-| later | P6, P8, P9, P10; P33 ideas | |
+| later | P6, P9, P10; P33 ideas | |
 | owner | P11 owner decisions and device work | |
 
 **Not scheduled** (not approved): CrispMesh integration, see [CRISPMESH-INTEGRATION.md](CRISPMESH-INTEGRATION.md).
@@ -90,9 +90,6 @@ joint; a real weighed and timed print against the estimate. (Profile export/impo
 ### Later
 
 **P6. IGES: remaining coverage.** Real permissively licensed IGES corpus files; open sheets only if the owner wants them. (Conic arcs 104, parametric splines 112/114, repeated 408 linked instances, and the IGES activity chip are done — HISTORY.md.) [IGES-IMPORT.md](IGES-IMPORT.md).
-
-**P8. Remaining audit gaps (GUI vs MCP/CLI).** A review tool (joint ranges are done — HISTORY.md): scope in CONVERGENCE's audit section, then close
-what the owner picks (registry command, thin MCP tool, CLI, GUI tool).
 
 **P9. kernelCAD converter: what is not converted.** Deferred exact-feature-born topology connector origins and smaller items (tree-topology `connect`, `part.connector` with numeric `vec3`, canonical face, and named-feature `@kc[owner/face|edge/slot]` / `owner.slot` / `faceLabels` alias topology origins, `mate` poses, closed kinematic mate loops, long shallow arcs, axial helix sweeps with holes, and CrispCAD `CadJoint` mapping are done — HISTORY.md). [KERNELCAD-COVERAGE.md](KERNELCAD-COVERAGE.md#not-converted-yet-planmd-p9).
 
