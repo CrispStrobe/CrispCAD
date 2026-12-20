@@ -103,6 +103,8 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
   const ruled=()=>rule&&sameEdges(chosen.edges,rule)?rule:undefined;
   // A bevel's second leg: the other width, or the angle it makes with the faces the first is measured on.
   let leg:'same'|'width'|'angle'=node?.distance2!==undefined?'width':node?.angle!==undefined?'angle':'same',second:FeatureScalar=node?.distance2??node?.angle??1,swapped=false;
+  // A fillet's optional end radius (version 85): constant or variable radius tapering from start to end.
+  let radiusMode:'constant'|'variable'=node?.endSize!==undefined?'variable':'constant',endRadius:FeatureScalar=node?.endSize??node?.size??common.value.initial;
   let measured:number[]|undefined=node?.measuredOn?.map(choice=>selectedFaceIndex(parts,choice)).filter(face=>face>=0);
   /** Of every edge one face: those that most chosen edges share, or with `swapped` each edge's other face. */
   function measuredFaces():number[]{
@@ -122,6 +124,13 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
    input.onchange=()=>{try{second=readToolValue(input.value,doc,leg==='angle'?'°':'mm',leg==='angle'?1:.01,leg==='angle'?89:10_000);input.removeAttribute('aria-invalid');changed();}catch(error){input.setAttribute('aria-invalid','true');input.title=error instanceof Error?error.message:String(error);}};
    swap.onclick=()=>{measured=undefined;swapped=!swapped;changed();};
    settings.append(field(t('Shape'),choose([['same',t('Same width on both sides')],['width',t('Two widths')],['angle',t('Width and angle')]],leg,next=>{leg=next as typeof leg;second=leg==='angle'?45:node?.size??common.value.initial;input.value=String(second);show();changed();})),value,swap);show();
+  }else if(kind==='fillet'){
+   settings=document.createElement('div');
+   const input=document.createElement('input');input.type='text';input.autocomplete='off';input.value=String(endRadius);
+   const value=field(t('End radius (mm)'),input);
+   const show=()=>{value.hidden=radiusMode==='constant';};
+   input.onchange=()=>{try{endRadius=readToolValue(input.value,doc,'mm',.01,10_000);input.removeAttribute('aria-invalid');changed();}catch(error){input.setAttribute('aria-invalid','true');input.title=error instanceof Error?error.message:String(error);}};
+   settings.append(field(t('Radius'),choose([['constant',t('Constant radius')],['variable',t('Variable radius')]],radiusMode,next=>{radiusMode=next as typeof radiusMode;input.value=String(endRadius);show();changed();})),value);show();
   }
   const legs=(value:number,edge:number)=>{
    if(leg==='same')return undefined;
@@ -136,7 +145,7 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
   const groupsOf=(edge:number)=>{let found=groups.get(edge);if(!found)groups.set(edge,found=edgeGroups(parts,edge));return found;};
   return {...common,accepts:'edges',
    chosen:()=>({edges:chosen.edges,faces:[]}),
-   state:()=>JSON.stringify([chosen.rule??chosen.edges,leg,leg==='same'?0:[second,measuredFaces()]]),
+   state:()=>JSON.stringify([chosen.rule??chosen.edges,leg,leg==='same'?0:[second,measuredFaces()],radiusMode,radiusMode==='variable'?endRadius:0]),
    ...(settings?{more:settings}:{}),connect(next){changed=next;},
    summary:()=>{
     if(chosen.rule==='all')return t('All edges');
@@ -174,7 +183,7 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
     if(!previews.has(key)){previews.clear();previews.set(key,mergePreviews(chosen.edges.flatMap(i=>{const edge=frames(i),strip=edge&&edgeTreatmentPreview(edge,kind==='fillet'?'round':'bevel',value,parts.edges[i].reference?legs(value,i):undefined);return strip?[strip]:[];})));}
     return previews.get(key);
    },
-   ...run(size=>({operation:kind,size,edges:chosen.rule??(()=>{const kept=ruled(),references=[...chosen.edges].sort((a,b)=>a-b).map(i=>parts.edges[i].reference!);return kept?{references,group:ruleOf(parts,kept)}:{references};})(),
+   ...run(size=>({operation:kind,size,...(kind==='fillet'&&radiusMode==='variable'?{endSize:endRadius}:{}),edges:chosen.rule??(()=>{const kept=ruled(),references=[...chosen.edges].sort((a,b)=>a-b).map(i=>parts.edges[i].reference!);return kept?{references,group:ruleOf(parts,kept)}:{references};})(),
     distance2:leg==='width'?second:undefined,angle:leg==='angle'?second:undefined,measuredOn:leg==='same'?undefined:measuredFaces().map(face=>faceChoiceOf(parts,face))})),
   };
  }

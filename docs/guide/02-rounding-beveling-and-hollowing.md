@@ -8,15 +8,18 @@
   1. Click any solid body (primitive, sketch extrusion, CAD Script body, or STEP/IGES/FreeCAD B-rep).
   2. Click **Round** in the bottom **Body Quick-Action Bar** (or press `⌘K` → type `fillet` or `round`).
   3. Click individual edges or a whole face to pick what to round (or leave all edges selected), drag the 3D radius arrow or type the radius in mm, and press **Enter** / **Apply**.
-  4. To edit later, select the filleted body and click **Change rounding** in **Properties**.
+  4. For a **variable-radius fillet**, expand the **More** options in the Round panel, switch **Radius** to **Variable radius**, and enter the **End radius (mm)** (supports numbers or parameter formulas).
+  5. To edit later, select the filleted body and click **Change rounding** in **Properties**.
 - **Terminal / CLI:**
   ```text
   edges "Housing"                          # list numbered B-rep edges
   fillet 3 "Housing"                       # round all edges by 3 mm
   fillet 2 "Housing" edges 1 2 3 4         # round specific edges
   fillet 2 "Housing" --face top            # round edges around the top face
+  fillet 1 "Housing" --face top --end 4    # variable-radius fillet tapering 1 mm → 4 mm
   fillet 2 "Housing" group around top      # parametric rule: follows top face after edits
   ```
+- **CAD Script:** `fillet(2, box(30, 20, 15), "top")` for constant radius, or `fillet([1, 4], box(30, 20, 15), 0)` (or `[0, 2]`) for a variable-radius fillet on specific edge indices.
 - **MCP:** `cad_exact_feature` with `operation: "fillet"`, `size: 3`, and optional `edges` or `face`.
 
 ## Beveling (Chamfer) & Hollowing (Shell)

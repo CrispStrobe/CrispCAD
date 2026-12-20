@@ -48,7 +48,8 @@ import {CORNER_RELIEF_DOCUMENT_VERSION,HEM_DOCUMENT_VERSION,PARTIAL_FLANGE_DOCUM
 import {FACE_SKETCH_DOCUMENT_VERSION,checkFacePlane,documentUsesFaceSketches,isFaceSketchOperation,needsFaceSketchVersion} from './face-sketch.js';
 import {COONS_SURFACE_DOCUMENT_VERSION,SURFACE_ADVANCED_DOCUMENT_VERSION,SURFACE_DEFINITION_KEYS,SURFACE_DOCUMENT_VERSION,SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION,checkSurfaceDefinition,isSheetNode,isSurfaceOperation,needsAdvancedSurfaceVersion,needsSurfaceNetworkExtendVersion,needsSurfaceVersion,sheetMessage,surfaceKey} from './surfaces.js';
 import type {SurfaceDefinition} from './surfaces.js';
-import {EXACT_DRAFT_DOCUMENT_VERSION,EXACT_FEATURE_SETTING_KEYS,carryExactFeatureKeys,exactCodeKey,exactFeatureKey,mapExactFeatureIds,needsExactDraftVersion} from './exact-feature.js';
+import {EXACT_DRAFT_DOCUMENT_VERSION,EXACT_FEATURE_SETTING_KEYS,carryExactFeatureKeys,exactCodeKey,exactFeatureKey,mapExactFeatureIds,needsExactDraftVersion,needsVariableFilletVersion} from './exact-feature.js';
+import {VARIABLE_FILLET_DOCUMENT_VERSION} from './document-version.js';
 import {EDGE_GROUP_DOCUMENT_VERSION,needsEdgeGroupVersion} from './edge-group-rule.js';
 import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,checkEdgeReferences,documentUsesFaceProvenance,documentUsesFeatureFaces,isEdgeReferences,mapEdgeReferenceIds,mapFaceNameIds} from './exact-edge-references.js';
 import type {ExactEdgeReferences} from './exact-edge-references.js';
@@ -64,7 +65,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82){
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -113,7 +114,7 @@ const operationGuard=(kind:'mirror'|'pattern'|'exact-feature'|'split')=>kind==='
 };
 const exactOperationName=(operation:ExactFeature['operation'],body:string)=>operation==='thicken'?t`Thickened ${body}`:operation==='join'?t`Join of ${body}`:operation==='split'?t`${body}, cut`:operation==='sheet-fillet'?t`Fillet of ${body}`:operation==='trim'?t`${body} trimmed`:operation==='extend'?t`${body} extended`:operation==='fillet'?t`Fillet of ${body}`:operation==='chamfer'?t`Chamfer of ${body}`:operation==='shell'?t`Shell of ${body}`:operation==='draft'?t`Draft of ${body}`:operation==='sheet'?t`Sheet of ${body}`:operation==='flange'?t('Flange'):operation==='bend'?t('Bend'):operation==='hem'?t('Hem'):operation==='extrude'?t`Extrusion on ${body}`:operation==='cut'?t`Cut in ${body}`:t('Cut-out');
 /** The lowest document version that can hold these settings of an exact feature. */
-const exactFeatureVersion=(settings:ExactFeatureSettings)=>needsSurfaceNetworkExtendVersion(settings)?SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION:needsAdvancedSurfaceVersion(settings)?SURFACE_ADVANCED_DOCUMENT_VERSION:needsEdgeGroupVersion(settings)?EDGE_GROUP_DOCUMENT_VERSION:needsCornerReliefVersion(settings)?CORNER_RELIEF_DOCUMENT_VERSION:needsPartialFlangeVersion(settings)?PARTIAL_FLANGE_DOCUMENT_VERSION:needsHemVersion(settings)?HEM_DOCUMENT_VERSION:needsSurfaceVersion(settings)?SURFACE_DOCUMENT_VERSION:needsFaceSketchVersion(settings)?FACE_SKETCH_DOCUMENT_VERSION:needsSheetMetalVersion(settings)?SHEET_METAL_DOCUMENT_VERSION:needsExactDraftVersion(settings)?EXACT_DRAFT_DOCUMENT_VERSION:isEdgeReferences(settings.edges)?EXACT_EDGE_REFERENCE_DOCUMENT_VERSION:41;
+const exactFeatureVersion=(settings:ExactFeatureSettings)=>needsVariableFilletVersion(settings)?VARIABLE_FILLET_DOCUMENT_VERSION:needsSurfaceNetworkExtendVersion(settings)?SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION:needsAdvancedSurfaceVersion(settings)?SURFACE_ADVANCED_DOCUMENT_VERSION:needsEdgeGroupVersion(settings)?EDGE_GROUP_DOCUMENT_VERSION:needsCornerReliefVersion(settings)?CORNER_RELIEF_DOCUMENT_VERSION:needsPartialFlangeVersion(settings)?PARTIAL_FLANGE_DOCUMENT_VERSION:needsHemVersion(settings)?HEM_DOCUMENT_VERSION:needsSurfaceVersion(settings)?SURFACE_DOCUMENT_VERSION:needsFaceSketchVersion(settings)?FACE_SKETCH_DOCUMENT_VERSION:needsSheetMetalVersion(settings)?SHEET_METAL_DOCUMENT_VERSION:needsExactDraftVersion(settings)?EXACT_DRAFT_DOCUMENT_VERSION:isEdgeReferences(settings.edges)?EXACT_EDGE_REFERENCE_DOCUMENT_VERSION:41;
 function appendBodyOperation(doc:CadDocument,id:string,operation:MirrorFeature|PatternFeature|ExactFeature){
   const {kind,source}=operation,body=doc.nodes[source],index=doc.roots.indexOf(source),guard=operationGuard(kind);
   if(index<0||!body||body.reference)throw new Error(guard.selection);

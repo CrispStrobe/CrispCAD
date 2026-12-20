@@ -161,7 +161,7 @@ export function featureEdges(k:ExactKernel,doc:CadDocument,node:ExactFeatureNode
  const fail=():never=>{throw new ExactEdgeReferenceError([],t('Its edges were chosen in an older version by face numbers that can change, and nothing shows any more which edges were meant. Choose the edges again; nothing was rebuilt.'));};
  const {display}=node;
  if(!display||display.sourceKey!==exactFeatureKey(doc,node.id))return fail();
- const topology=k.topology(source),size=topology.edges.reduce((m,e)=>e.points.reduce((n,p)=>Math.max(n,...p.map(Math.abs)),m),1),{size:amount,operation}=evaluateExactFeature(node,doc),sag=2*EXACT_DISPLAY_TOLERANCE.tolerance;
+ const topology=k.topology(source),size=topology.edges.reduce((m,e)=>e.points.reduce((n,p)=>Math.max(n,...p.map(Math.abs)),m),1),{size:amount,endSize,operation}=evaluateExactFeature(node,doc),sag=2*EXACT_DISPLAY_TOLERANCE.tolerance;
  const gone=topology.edges.flatMap((edge,i)=>{
   const n=edge.points.length,straight=edge.curve==='line',probes=straight?[edge.points[0].map((v,a)=>(v+edge.points[n-1][a])/2)]:Array.from({length:Math.min(5,n)},(_,j)=>edge.points[Math.round((n-1)*(.3+.1*j))]);
   return Math.max(...probes.map(p=>distanceToMesh(p,display)))>(straight?1e-5*size:sag)?[i]:[];
@@ -169,7 +169,7 @@ export function featureEdges(k:ExactKernel,doc:CadDocument,node:ExactFeatureNode
  const volume=meshVolume(display),same=(indices:readonly number[])=>{
   if(!indices.every(i=>gone.includes(i)))return false;
   try{
-   const built=operation==='fillet'?k.fillet(source,amount,{edgeIndices:indices}):k.chamfer(source,amount,{edgeIndices:indices});
+   const built=operation==='fillet'?k.fillet(source,endSize!==undefined?{start:amount,end:endSize}:amount,{edgeIndices:indices}):k.chamfer(source,amount,{edgeIndices:indices});
    return Math.abs(meshVolume(displayTessellationOf(k,built,node.name))-volume)<=1e-6*Math.abs(volume);
   }catch{return false;}
  };
@@ -212,7 +212,7 @@ const isRounding=(operation:string)=>operation==='fillet'||operation==='chamfer'
 type KernelEdges=Parameters<ExactKernel['fillet']>[2];
 function applyExactFeature(k:ExactKernel,doc:CadDocument,source:ExactSolid,feature:EvaluatedExactFeature,edges:KernelEdges):ExactSolid{
  const {operation,size}=feature,indices=(choices:readonly ExactFaceChoice[])=>({faceIndices:featureFaces(k,doc,source,choices)});
- if(operation==='fillet')return k.fillet(source,size,edges);
+ if(operation==='fillet')return k.fillet(source,feature.endSize!==undefined?{start:size,end:feature.endSize}:size,edges);
  if(operation==='chamfer'){
   if(!feature.measuredOn)return k.chamfer(source,size,edges);
   const reference=indices(feature.measuredOn);

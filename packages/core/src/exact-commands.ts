@@ -254,19 +254,19 @@ const faceSelector=(normal:Vec3):ExactFaceSelector=>({faceNormal:normal,outermos
 /** A face given in a command: an outward normal (the outermost face facing that way) or a stable name. */
 const faceChoice=(text:string):ExactFaceChoice=>isExactFaceName(text)?{face:text}:faceSelector(parseFaceNormal(text));
 const formatFace=(face:ExactFaceChoice)=>'face' in face?face.face:formatNormal(face.faceNormal);
-interface ExactOptions {faces:ExactFaceChoice[];opens:ExactFaceChoice[];on:ExactFaceChoice[];keep?:ExactFaceChoice;closed?:boolean;outward?:boolean;distance2?:number;angle?:number;before?:string;anyway?:boolean}
+interface ExactOptions {faces:ExactFaceChoice[];opens:ExactFaceChoice[];on:ExactFaceChoice[];keep?:ExactFaceChoice;closed?:boolean;outward?:boolean;endSize?:number;distance2?:number;angle?:number;before?:string;anyway?:boolean}
 type ExactOption=((options:ExactOptions,value:string)=>void)|((options:ExactOptions)=>void);
 const faceOption:ExactOption=(options,value)=>{options.faces.push(faceChoice(value));};
 const beforeOptions:Readonly<Record<string,ExactOption>>={'--before':(options,value)=>{options.before=value;},'--anyway':(options:ExactOptions)=>{options.anyway=true;}};
 /** The options each exact feature takes; those with a value declare it as a second parameter. */
 const EXACT_OPTIONS:Readonly<Record<CommandOperation,Readonly<Record<string,ExactOption>>>>={
- fillet:{'--face':faceOption,...beforeOptions},
+ fillet:{'--face':faceOption,'--end':(options,value)=>{options.endSize=commandNumber(value);},...beforeOptions},
  chamfer:{'--face':faceOption,'--distance2':(options,value)=>{options.distance2=commandNumber(value);},'--angle':(options,value)=>{options.angle=commandNumber(value);},'--on':(options,value)=>{options.on.push(faceChoice(value));},...beforeOptions},
  shell:{'--open':(options,value)=>{options.opens.push(faceChoice(value));},'--closed':(options:ExactOptions)=>{options.closed=true;},'--outward':(options:ExactOptions)=>{options.outward=true;},...beforeOptions},
  draft:{'--face':faceOption,'--keep':(options,value)=>{options.keep=faceChoice(value);},...beforeOptions},
 };
-const chamferLeg=({distance2,angle,on}:ExactOptions):Pick<ExactFeatureSettings,'distance2'|'angle'|'measuredOn'>=>on.length?{...(distance2!==undefined?{distance2}:{}),...(angle!==undefined?{angle}:{}),measuredOn:on}:{};
-const legText=({distance2,angle,on}:ExactOptions)=>on.length?`${distance2!==undefined?` --distance2 ${formatNumber(distance2)}`:` --angle ${formatNumber(angle!)}`}${on.map(face=>` --on ${formatFace(face)}`).join('')}`:'';
+const chamferLeg=({endSize,distance2,angle,on}:ExactOptions):Pick<ExactFeatureSettings,'endSize'|'distance2'|'angle'|'measuredOn'>=>({...(endSize!==undefined?{endSize}:{}),...(on.length?{...(distance2!==undefined?{distance2}:{}),...(angle!==undefined?{angle}:{}),measuredOn:on}:{})});
+const legText=({endSize,distance2,angle,on}:ExactOptions)=>(endSize!==undefined?` --end ${formatNumber(endSize)}`:'')+(on.length?`${distance2!==undefined?` --distance2 ${formatNumber(distance2)}`:` --angle ${formatNumber(angle!)}`}${on.map(face=>` --on ${formatFace(face)}`).join('')}`:'');
 const beforeText=({before,anyway}:ExactOptions)=>before?` --before ${quote(before)}${anyway?' --anyway':''}`:'';
 type CommandOperation=Exclude<ExactFeatureOperation,SheetMetalOperation|'extrude'|'cut'|SurfaceOperation>;
 export const EXACT_FEATURE_COMMANDS:readonly string[]=Object.freeze(['fillet','chamfer','shell','draft']);
@@ -352,6 +352,7 @@ export function parseExactFeatureCommand(session:CadSession,name:string,tail:str
  const {faces}=options;
  if(operation!=='draft'&&faces.length>1)throw new Error(t('Choose one face with --face; every edge is used without it.'));
  if(operation==='shell'&&!options.opens.length===!options.closed||operation==='draft'&&!faces.length)throw new Error(usage);
+ if(options.endSize!==undefined&&(options.endSize<.01||options.endSize>10000))throw new Error(t('Fillet and chamfer sizes must be between 0.01 and 10000 mm'));
  const leg=options.distance2!==undefined||options.angle!==undefined;
  if(leg!==!!options.on.length||options.distance2!==undefined&&options.angle!==undefined)throw new Error(usage);
  const resolveBefore=(ref:string|undefined):string|undefined=>{

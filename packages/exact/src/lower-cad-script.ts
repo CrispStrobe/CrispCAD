@@ -332,8 +332,9 @@ export function lowerCodeShape(k: ExactKernel, shape: CodeShape, naming?: Script
         top: [0, 0, 1], bottom: [0, 0, -1], front: [0, -1, 0], back: [0, 1, 0], right: [1, 0, 0], left: [-1, 0, 0],
       };
       const faceSel = shape.face ? { faceNormal: normals[shape.face], outermost: true as const } : undefined;
-      if (shape.kind === 'fillet') return k.fillet(s, shape.size, faceSel ?? 'all');
-      if (shape.kind === 'chamfer') return k.chamfer(s, shape.size, faceSel ?? 'all');
+      const edgeSel = shape.edgeIndices?.length ? { edgeIndices: shape.edgeIndices } : faceSel ?? 'all';
+      if (shape.kind === 'fillet') return k.fillet(s, shape.endSize !== undefined ? { start: shape.size, end: shape.endSize } : shape.size, edgeSel);
+      if (shape.kind === 'chamfer') return k.chamfer(s, shape.size, edgeSel);
       return k.shell(s, shape.size, faceSel ? [faceSel] : []);
     }
     default: return unsupported(`CAD Script '${(shape as { kind: string }).kind}' has no exact lowering.`);

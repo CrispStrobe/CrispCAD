@@ -152,7 +152,7 @@ function checkFeature(k:ExactKernel,name:string,feature:EvaluatedExactFeature,so
  };
  if(feature.operation==='fillet'||feature.operation==='chamfer'){
   // Along an edge of a right angle a fillet takes 0.215 r² and a chamfer 0.5 r²; 2.5 r² covers angles down to 30°.
-  const second=feature.operation==='chamfer'?feature.distance2??(feature.angle!==undefined?r*Math.tan(feature.angle*Math.PI/180):r):r,most=2.5*r*Math.max(r,second)*edges;
+  const second=feature.operation==='chamfer'?feature.distance2??(feature.angle!==undefined?r*Math.tan(feature.angle*Math.PI/180):r):feature.endSize??r,most=2.5*r*Math.max(r,second)*edges;
   return within(before-most,before+most,0);
  }
  if(feature.operation==='shell'){

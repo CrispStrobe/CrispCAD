@@ -60,7 +60,7 @@ function modelRecords(document:CadDocument):RecordSpec[]{
   if(raw.kind==='extrusion'&&typeof raw.distance==='string')metadata.distance=new Formula(raw.distance);
   if(raw.kind==='pattern')metadata.pattern=mapPatternScalars(raw.pattern,value=>typeof value==='string'?new Formula(value):value);
   if((raw.kind==='mirror'||raw.kind==='split')&&typeof raw.offset==='string')metadata.offset=new Formula(raw.offset);
-  if(raw.kind==='exact-feature')for(const key of ['size','distance2','angle'] as const)if(typeof raw[key]==='string')metadata[key]=new Formula(raw[key] as string);
+  if(raw.kind==='exact-feature')for(const key of ['size','endSize','distance2','angle'] as const)if(typeof raw[key]==='string')metadata[key]=new Formula(raw[key] as string);
   if(raw.kind==='revolution')for(const key of ['angle','axisOffset'] as const){
    const value=raw[key];if(typeof value==='string')metadata[key]=new Formula(value);
   }

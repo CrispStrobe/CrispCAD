@@ -46,12 +46,11 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 | Order | Task | Note |
 |---|---|---|
 | 1 | P1 BrickWright: pin current CrispCAD | PR #2900 open for `7319a57c` (v84 + P8/P9; `#2850` merged for `dbdcf899`) |
-| 2 | P44 everyday modeling & UX gaps | P44h variable-radius fillets (upstream kernel; P44a–g + timeline + master-sketch done) |
-| 3 | P37 printed joints | waiting for test prints |
-| 4 | P26b FreeCAD import | kernel-lab `.brep` healer leftovers |
-| 5 | P2 BrickWright `main` gates | other sessions own most of it |
-| 6 | P20b, P28b, P29b, P38b | need a person or a printer |
-| 7 | P41 small follow-ups | P23 USD BRep upstream items only (P27 self-crossing repair done) |
+| 2 | P37 printed joints | waiting for test prints |
+| 3 | P26b FreeCAD import | kernel-lab `.brep` healer leftovers |
+| 4 | P2 BrickWright `main` gates | other sessions own most of it |
+| 5 | P20b, P28b, P29b, P38b | need a person or a printer |
+| 6 | P41 small follow-ups | P23 USD BRep upstream items only (P27 self-crossing repair done) |
 | later | P6, P9, P10; P33 ideas | |
 | owner | P11 owner decisions and device work | |
 
@@ -61,9 +60,6 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 **P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Recurring sync (PR `#2850` merged 2026-12-19 pinning `dbdcf899`; PR `#2900` updated 2026-12-20 at `5a8c488835` pinning `7319a57c` / v84 with move-drag perf, Gordon/Coons/extend surfaces v81–82, P44a–h everyday modeling tools, Datum Planes & CAD Script post-ops v83, Feature-Timeline Suppression/Reordering v84, P8 Model Review, P9 exact-feature-born connectors + `scriptShape` fix, `verify-brickwright.mjs` 45/45 PASS, 80/80 vitest sweep PASS, and `cad-sdk-fetch-pins` 9/9 PASS). **Done when** PR `#2900` merges to BrickWright `main` with green CAD jobs. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).
-
-**P44. Everyday modeling & UX gaps (GUI + CLI + Code).** Scoped in priority order; update `docs/guide/` + `npm run docs:screenshots` as each lands. (P44a Align & Distribute, P44b Interactive 3D Measure/Ruler, P44c 1-click 3D Text, P44d Prismatic Mesh→Solid converter, P44e GUI 4-edge Coons picker, P44f Sketch Loft & Path Sweep, P44g Reusable Datum Planes & Declarative Code Exact Post-Ops, and P44h-1/2 Feature-Timeline Suppression/Reordering & Cross-Body Master-Sketch Projection are done — HISTORY.md.)
-- **P44h (upstream kernel):** Variable-radius fillets along edges (requires upstream `@crispcad/exact-kernel` support beyond constant-radius `k.fillet`).
 
 **P37. Joints for printed parts: waiting for test prints.** Snap fit, twist lock (with detent), print-in-place hinge, dovetail, finger and half-lap are built
 (version 71; `tests/browser/print-joints.spec.ts` passes on `chromium` and `ipad`). The owner prints the coupons and stores the best play (`printer pick <fit> <mm>`). **Done when** each was printed and
