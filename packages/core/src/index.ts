@@ -150,3 +150,4 @@ export {axisIndex,computeAlignOffsets,computeDistributeOffsets,measurePointDista
 export type {AlignAxis,AlignMode,DistributeMode,AlignBodyBox,DistanceMeasurement} from './align.js';
 export {extractPrismaticProfile} from './prismatic-mesh.js';
 export type {PrismaticProfile} from './prismatic-mesh.js';
+export {buildSketchLoftSource,buildSketchSweepSource,resampleClosed2D} from './loft-sweep.js';

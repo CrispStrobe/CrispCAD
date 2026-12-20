@@ -11,6 +11,17 @@
   face-sketch cut "Housing" top --diameter 6 --through
   ```
 
+## Sketch Loft & Path Sweep
+
+- **GUI:**
+  - **Loft sketches:** Open **Objects › Loft sketches…** (or `⌘K` → `Loft sketches`), select 2 or more closed sketches in bottom-to-top order, set the section spacing or explicit Z heights (with optional **Smooth** Catmull-Rom interpolation for 3+ sketches), and click **Create loft**.
+  - **Sweep along path:** Open **Objects › Sweep along path…** (or `⌘K` → `Sweep along path`), pick a closed profile sketch and a path sketch (on `XY`, `XZ`, or `YZ`), set the sweep steps, and click **Create sweep**.
+- **Terminal / CLI:**
+  ```text
+  loft BaseRect MidCircle TopCircle --heights 0,15,30 --smooth --name Vase
+  sweep-path PipeProfile PipeRail --steps 16 --name Elbow
+  ```
+
 ## Open Surfaces (Grid, Ruled, Coons, Gordon Curve Network & Extend)
 
 ![Curved Coons and curve-network surface thickened into a printable solid](images/06-coons-and-network-surfaces.png)

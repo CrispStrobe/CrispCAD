@@ -19,10 +19,11 @@ import type {ParameterUnit,ParametricDesign} from './parameters.js';
 import {physicsMaterials} from './simulation.js';
 import type {ExplodeBodyBounds} from './assembly.js';
 import {deletionImpact,unknownDeletionImpact} from './deletion-impact.js';
+import {buildSketchLoftSource,buildSketchSweepSource} from './loft-sweep.js';
 import {axisIndex,computeAlignOffsets,computeDistributeOffsets,measureBoxDistance,measurePointDistance} from './align.js';
 import type {AlignAxis,AlignMode,DistributeMode} from './align.js';
 
-export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','align','distribute','distance','text','convert-solid','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
+export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','align','distribute','distance','text','convert-solid','loft','sweep-path','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
 export type EditCommandName=typeof EDIT_COMMANDS[number];
 /** Body bounds in world millimetres, for `drop` (the assembly host's `bounds`). */
 export interface EditHost {bounds(doc:CadDocument,signal?:AbortSignal):Promise<ExplodeBodyBounds[]>}
@@ -250,6 +251,63 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
    const oldName=target.state.document.nodes[source]?.name??source;
    const madeId=target.convertMeshToSolid(source);
    return t`Converted prismatic mesh ${oldName} into an editable solid (${target.state.document.nodes[madeId].name}): Round, Bevel, Hollow and STEP export are now available.`;
+  }};
+ }
+ if(name==='loft'){
+  const usage=t('Usage: loft "Sketch1" "Sketch2" ["Sketch3" …] [--step <mm> | --heights z0,z1,…] [--smooth] [--name "name"].');
+  const sketchNames:string[]=[];let step=20,heights:number[]|undefined,smooth=false,customName:string|undefined;
+  for(let i=0;i<tokens.length;i++){
+   const tok=tokens[i];
+   if(!tok.quoted&&tok.value.toLowerCase()==='--step'){
+    const v=Number(tokens[++i]?.value);if(!(v>0&&v<=10000))throw new Error(usage);step=v;
+   }else if(!tok.quoted&&tok.value.toLowerCase()==='--heights'){
+    const raw=(tokens[++i]?.value??'').split(',').map(s=>Number(s.trim()));
+    if(raw.length<2||raw.some(v=>!Number.isFinite(v)))throw new Error(usage);
+    heights=raw;
+   }else if(!tok.quoted&&tok.value.toLowerCase()==='--smooth'){smooth=true;}
+   else if(!tok.quoted&&tok.value.toLowerCase()==='--name'){customName=tokens[++i]?.value.trim();if(!customName)throw new Error(usage);}
+   else sketchNames.push(tok.value);
+  }
+  if(sketchNames.length<2)throw new Error(usage);
+  const resolveSketch=(label:string)=>{
+   const all=Object.values(doc.sketches??{});
+   if(doc.sketches?.[label])return label;
+   const matches=all.filter(s=>s.name===label);
+   if(matches.length!==1)throw new Error(t`Choose one existing sketch ID or unique name: ${label}`);
+   return matches[0].id;
+  };
+  const ids=sketchNames.map(resolveSketch);
+  const zList=heights??ids.map((_,i)=>i*step);
+  const built=buildSketchLoftSource(doc,ids,zList,smooth);
+  const invocation=invocationOf('loft',[...ids.map(quote),'--heights',zList.join(','),...(smooth?['--smooth']:[]),...(customName?['--name',quote(customName)]:[])]);
+  return {invocation,edits:true,run(target){
+   const madeId=target.addCode({version:built.version,language:'brickwright-cad-script',parameters:{},source:built.source},customName??t('Loft'));
+   return t`Lofted ${ids.length} sketches into ${target.state.document.nodes[madeId].name}.`;
+  }};
+ }
+ if(name==='sweep-path'){
+  const usage=t('Usage: sweep-path "ProfileSketch" "PathSketch" [--steps <n>] [--name "name"].');
+  const names2:string[]=[];let steps=16,customName:string|undefined;
+  for(let i=0;i<tokens.length;i++){
+   const tok=tokens[i];
+   if(!tok.quoted&&tok.value.toLowerCase()==='--steps'){const v=Number(tokens[++i]?.value);if(!Number.isInteger(v)||v<2||v>64)throw new Error(usage);steps=v;}
+   else if(!tok.quoted&&tok.value.toLowerCase()==='--name'){customName=tokens[++i]?.value.trim();if(!customName)throw new Error(usage);}
+   else names2.push(tok.value);
+  }
+  if(names2.length!==2)throw new Error(usage);
+  const resolveSketch=(label:string)=>{
+   const all=Object.values(doc.sketches??{});
+   if(doc.sketches?.[label])return label;
+   const matches=all.filter(s=>s.name===label);
+   if(matches.length!==1)throw new Error(t`Choose one existing sketch ID or unique name: ${label}`);
+   return matches[0].id;
+  };
+  const [profileId,pathId]=names2.map(resolveSketch);
+  const built=buildSketchSweepSource(doc,profileId,pathId,steps);
+  const invocation=invocationOf('sweep-path',[quote(profileId),quote(pathId),'--steps',String(steps),...(customName?['--name',quote(customName)]:[])]);
+  return {invocation,edits:true,run(target){
+   const madeId=target.addCode({version:built.version,language:'brickwright-cad-script',parameters:{},source:built.source},customName??t('Sweep'));
+   return t`Swept ${doc.sketches![profileId].name} along ${doc.sketches![pathId].name} into ${target.state.document.nodes[madeId].name}.`;
   }};
  }
  if(name==='mirror'){

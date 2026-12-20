@@ -155,6 +155,8 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('object',0,'sketch','Sketch & extrude'),
  entry('object',0,'sketch-path','Sketch path'),
  entry('object',0,'revolve','Revolve'),
+ entry('object',0,'loft-sketches','Loft sketches…',{hint:'Blend a solid smoothly between two or more closed sketches'}),
+ entry('object',0,'sweep-sketch','Sweep along path…',{hint:'Sweep a closed profile sketch along a path sketch'}),
  entry('object',0,'code','Code an object'),
  entry('object',0,'parameters','Parameters'),
  entry('object',1,'select','Select'),
