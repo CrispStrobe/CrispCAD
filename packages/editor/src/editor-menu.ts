@@ -90,6 +90,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('exact',1,'fillet-sheets','Fillet sheets',{requires:'hasBodies',exact:true,hint:'Round the corner between two sheets (sheet fillet)'}),
  entry('exact',1,'cut-with-sheet','Cut with it',{requires:'hasBodies',exact:true,hint:'Cut a body with the sheet (split)'}),
  entry('exact',1,'trim-sheet','Trim sheet',{requires:'hasBodies',exact:true,hint:'Trim the sheet where it meets a solid'}),
+ entry('exact',1,'extend-sheet','Extend sheet',{requires:'hasBodies',exact:true,hint:'Extend the sheet along its boundary tangents'}),
  entry('exact',1,'freeform-prototype','Freeform (Prototype)',{exact:true,hint:'Try freeform modelling: drag a cage of points over a smooth surface (not finished; nothing of it is saved but the solid you add)'}),
  entry('exact',1,'flat-pattern','Flat pattern',{requires:'hasBodies',exact:true,hint:'The sheet laid flat beside the model: bend table and DXF for cutting'}),
  entry('exact',2,'measure-exact','Measure exactly',{requires:'hasBodies',exact:true,hint:'Volume, area, bounds and centroid from the exact B-rep kernel (selected bodies, or all)'}),

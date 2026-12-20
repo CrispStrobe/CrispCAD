@@ -27,6 +27,7 @@ export function mountSheetBar(parent:HTMLElement,options:SheetBarOptions){
  const entries:readonly {kind:SheetToolKind|'distance';label:string;hint:string;icon:string}[]=[
   {kind:'distance',label:t('Change distance'),hint:t('Pull the arrow or enter a new distance for this surface'),icon:'Surface'},
   {kind:'thicken',label:t('Thicken'),hint:t('Give the sheet a thickness: a solid that can be printed'),icon:'Thicken'},
+  {kind:'extend',label:t('Extend sheet'),hint:t('Extend the sheet along its boundary tangents'),icon:'Surface'},
   {kind:'join',label:t('Join'),hint:t('Sew sheets along their common edges; closed all round, they are a solid'),icon:'Join'},
   {kind:'fillet',label:t('Fillet sheets'),hint:t('Round the corner between two sheets (sheet fillet)'),icon:'Round edges'},
   {kind:'close',label:t('Close'),hint:t('Cap the flat openings of the sheet and sew them on'),icon:'Join'},
@@ -64,7 +65,7 @@ export function mountSheetBar(parent:HTMLElement,options:SheetBarOptions){
    :sheets.length===2?t`2 sheets: join or fillet them.`
    :sheets.length>2?t`${sheets.length} sheets: join them into one body.`
    :t`Open sheet, ${open} open edges: never printed or exported as a solid.`;
-  for(const {entry,button} of buttons)button.hidden=entry.kind==='distance'?!along:entry.kind==='thicken'?!one:entry.kind==='join'?!(sheets.length>1&&!bodies.length):entry.kind==='fillet'?!(sheets.length===2&&!bodies.length):entry.kind==='close'?!one:!(sheets.length===1&&bodies.length===1);
+  for(const {entry,button} of buttons)button.hidden=entry.kind==='distance'?!along:entry.kind==='thicken'||entry.kind==='extend'?!one:entry.kind==='join'?!(sheets.length>1&&!bodies.length):entry.kind==='fillet'?!(sheets.length===2&&!bodies.length):entry.kind==='close'?!one:!(sheets.length===1&&bodies.length===1);
   place();
  }
  const unsubscribe=session.subscribe(()=>update()),stopFollowing=view.onDraw(()=>{if(bar.hidden)return;clearTimeout(settling);settling=setTimeout(place,140);});

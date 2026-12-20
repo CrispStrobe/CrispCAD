@@ -187,7 +187,7 @@ export interface CadEditorOptions {
 export interface CadCommandState {canUndo:boolean;canRedo:boolean;hasSelection:boolean;canDelete:boolean;canCombine:boolean;canExport:boolean;hasBodies:boolean;ready:boolean}
 /** The sheet that datums and tolerance frames go on from the menu: the first exact assembly sheet. */
 function exactDrawingSheet(doc:CadDocument){return doc.drawings?.find(sheet=>sheet.exactEdges===true&&isAssemblyDrawingSource(sheet.source));}
-export type CadCommand='freeform-prototype'|'new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-freecad'|'import-lyl'|'import-kicad'|'import-ldraw'|'ldraw-part'|'import-kcad'|'kcad-workspace'|'licences'|'connect-agent'|'first-steps'|'export'|'slice-print'|'open-in-slicer'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'objects'|'properties'|'drop'|'parameters'|'printer'|'shapes'|'sketch'|'sketch-path'|'revolve'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'round-edges'|'bevel-edges'|'tilt-faces'|'hollow-body'|'sheet-plate'|'flange'|'hem-sheet'|'bend-sheet'|'cut-out-sheet'|'sketch-on-face'|'script-number'|'flat-pattern'|'surface-edges'|'surface-points'|'thicken-sheet'|'join-sheets'|'fillet-sheets'|'cut-with-sheet'|'trim-sheet'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'repair-mesh'|'lay-flat'|'fit-bed'|'print-estimate'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance'|'building-instructions'|'joint';
+export type CadCommand='freeform-prototype'|'new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-freecad'|'import-lyl'|'import-kicad'|'import-ldraw'|'ldraw-part'|'import-kcad'|'kcad-workspace'|'licences'|'connect-agent'|'first-steps'|'export'|'slice-print'|'open-in-slicer'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'objects'|'properties'|'drop'|'parameters'|'printer'|'shapes'|'sketch'|'sketch-path'|'revolve'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'round-edges'|'bevel-edges'|'tilt-faces'|'hollow-body'|'sheet-plate'|'flange'|'hem-sheet'|'bend-sheet'|'cut-out-sheet'|'sketch-on-face'|'script-number'|'flat-pattern'|'surface-edges'|'surface-points'|'thicken-sheet'|'join-sheets'|'fillet-sheets'|'cut-with-sheet'|'trim-sheet'|'extend-sheet'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'repair-mesh'|'lay-flat'|'fit-bed'|'print-estimate'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance'|'building-instructions'|'joint';
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag); element.className = className; if (text !== undefined) element.textContent = text; return element;
 }
@@ -597,11 +597,12 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if(!node)throw new Error(t('Select a mesh body (an imported STL, OBJ, PLY or 3MF) to repair.'));
     repairPanel.open(node.id);
   }
-  /** Thicken, Join, Fillet, Cut or Trim from the menu: on the sheets selected. */
-  function openSheetBodyTool(kind:'thicken'|'join'|'fillet'|'cut'|'trim'){
+  /** Thicken, Extend, Join, Fillet, Cut or Trim from the menu: on the sheets selected. */
+  function openSheetBodyTool(kind:'thicken'|'extend'|'join'|'fillet'|'cut'|'trim'){
     const chosen=sheetChoice(session.state.document,session.state.selection);
     if(!chosen)throw new Error(t('Select a sheet (a surface) first.'));
     const close=kind==='join'&&chosen.sheets.length===1;
+    if(kind==='extend'&&chosen.sheets.length!==1)throw new Error(t('Select one sheet to extend.'));
     if(kind==='fillet'&&chosen.sheets.length!==2)throw new Error(t('Select two sheets to fillet.'));
     if((kind==='cut'||kind==='trim')&&chosen.bodies.length!==1)throw new Error(kind==='trim'?t('Select the sheet and the one solid that trims it.'):t('Select the sheet and the one body it cuts.'));
     beginTool(sheetTool({doc:session.state.document,kind:close?'close':kind,sheets:chosen.sheets,...(chosen.bodies[0]?{body:chosen.bodies[0]}:{})}));
@@ -1991,6 +1992,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       case 'fillet-sheets':openSheetBodyTool('fillet');break;
       case 'cut-with-sheet':openSheetBodyTool('cut');break;
       case 'trim-sheet':openSheetBodyTool('trim');break;
+      case 'extend-sheet':openSheetBodyTool('extend');break;
       case 'measure-exact':await exactMeasurePanel.open();break;
       case 'recompute-exact':if(!staleExactFeatures(session.state.document).length){message.textContent=t('No exact feature is out of date.');break;}await recomputeExact();message.textContent=t('Exact features recomputed.');break;
       case 'export-step':await exportStep();break;

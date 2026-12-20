@@ -246,4 +246,5 @@ export const messages:Record<string,string>={
  "{0}: V curves must cross the U curves in strictly increasing order.":"{0}: Die V-Kurven müssen die U-Kurven in streng aufsteigender Reihenfolge kreuzen.",
  "{0}: U curves must cross the V curves in strictly increasing order.":"{0}: Die U-Kurven müssen die V-Kurven in streng aufsteigender Reihenfolge kreuzen.",
  "{0}: only a single-face sheet can be extended.":"{0}: Nur eine Fläche mit einer einzigen Teilfläche kann erweitert werden.",
+ "Select one sheet to extend.":"Wähle eine Fläche zum Erweitern aus.",
 };
