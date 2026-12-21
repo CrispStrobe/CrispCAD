@@ -26,6 +26,6 @@
   "dependencies": {
     "@brickwright/cad-core": "0.1.0",
     "@brickwright/cad-geometry": "0.1.0",
-    "@crispcad/exact-kernel": "https://github.com/CrispStrobe/crispcad-kernel-lab/releases/download/exact-kernel-v0.1.20/crispcad-exact-kernel-0.1.20.tgz"
+    "@crispcad/exact-kernel": "https://github.com/CrispStrobe/crispcad-kernel-lab/releases/download/exact-kernel-v0.1.21/crispcad-exact-kernel-0.1.21.tgz"
   }
 }

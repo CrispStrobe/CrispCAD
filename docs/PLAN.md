@@ -45,12 +45,11 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 | Order | Task | Note |
 |---|---|---|
-| 1 | P1 BrickWright: pin current CrispCAD | PR #2900 open at `06352d24e8` for `ae198e20` (v85 + variable-radius fillets; `#2850` merged for `dbdcf899`) |
+| 1 | P1 BrickWright: pin current CrispCAD | PR #2900 open at `73612088f5` for `ae198e20` (v85 + `lightcad2` locator fix; `#2850` merged for `dbdcf899`) |
 | 2 | P37 printed joints | waiting for test prints |
-| 3 | P26b FreeCAD import | kernel-lab `.brep` healer leftovers |
-| 4 | P2 BrickWright `main` gates | other sessions own most of it |
-| 5 | P20b, P28b, P29b, P38b | need a person or a printer |
-| 6 | P41 small follow-ups | P23 USD BRep upstream items only (P27 self-crossing repair done) |
+| 3 | P2 BrickWright `main` gates | other sessions own most of it |
+| 4 | P20b, P28b, P29b, P38b | need a person or a printer |
+| 5 | P41 small follow-ups | P23 USD BRep upstream items only (P27 self-crossing repair done) |
 | later | P6, P9, P10; P33 ideas | |
 | owner | P11 owner decisions and device work | |
 
@@ -66,8 +65,6 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 measured on the owner's printer. Details and the other open points: [PRINTING.md](PRINTING.md#joints-p37-built-waiting-for-test-prints).
 
 ### Follow-ups of finished tasks
-
-**P26b. FreeCAD import: kernel-lab leftovers (S, kernel lab).** CrispCAD-side items (`App::Link`, datum plane offsets & fixed side-face/datum reporting, per-face colour reporting, and STEP-stabilized round-trip for healed `.brep` solids such as `PartDesignExample`'s `Pozidriv-Bit`) are done (HISTORY.md). Remaining kernel-lab item: one window frame refused by the C++ `.brep` reader. **Done when** that window-frame `.brep` gap is fixed or closed in kernel lab. Gaps: [FREECAD-IMPORT.md](FREECAD-IMPORT.md#known-gaps).
 
 **P2. BrickWright `main` passes its browser gates.** Check whether run 49448611039's failure in
 `verify-code-board-example-profiles.mjs` is a regression from #2796 and fix it there. **Done when** `main` passes its browser

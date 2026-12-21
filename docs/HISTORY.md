@@ -9,6 +9,11 @@ decisions are in [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md); document ve
 
 Newest first.
 
+## 2026-12-21
+
+- **P26b — C++ `.brep` shared-face cross-component fix (`CrispStrobe/smlibpy@f50fda97`, `@crispcad/exact-kernel@0.1.21`)** (`CrispStrobe/crispcad-kernel-lab` `15eaf822` / release `exact-kernel-v0.1.21`, `packages/exact/package.json`, `docs/PLAN.md`):
+  Isolated per-solid OCCT vertex/edge deduplication maps in `OcctStagingDriver::DriveSolid` (`ClearSourceDedupMaps()` + clearing `m_mEdgeIndexByKey` / `m_mVertexIndexByKey` per component) and replaced raw `vidx.at(...)` / `eidx.at(...)` calls in `src/cpp/ext.cpp` (`make_brep_dump`) with safe on-demand registration. OpenCASCADE `.brep` compounds/compsolids whose solids share faces or edges (such as multi-cell merged parts and shared-face FreeCAD window frames) now import cleanly with zero radial-pair errors and zero `unordered_map::at: key not found` crashes. Verified with `shared-face-cells.brep` regression test (223/223 `exact-kernel` tests PASS) and consumed via `@crispcad/exact-kernel@0.1.21` in CrispCAD.
+
 ## 2026-12-20
 
 - **P44h — Owned `CrispStrobe/smlibpy` fork, `@crispcad/exact-kernel@0.1.20`, and Variable-Radius Exact Fillets (document version 85)** (`CrispStrobe/smlibpy` `crispcad-main`, `CrispStrobe/crispcad-kernel-lab` `be592fed` / release `exact-kernel-v0.1.20`; `packages/exact/package.json`, `packages/core/src/document-version.ts`, `packages/core/src/document.ts`, `packages/core/src/exact-feature.ts`, `packages/core/src/session.ts`, `packages/core/src/code.ts`, `packages/core/src/exact-commands.ts`, `packages/core/src/command-registry.ts`, `packages/core/src/model-source.ts`, `packages/core/src/sheet-metal.ts`, `packages/core/src/surfaces.ts`, `packages/core/src/locales/de-exact-features.ts`, `packages/exact/src/lower-document.ts`, `packages/exact/src/lower-cad-script.ts`, `packages/exact/src/cross-check.ts`, `packages/editor/src/exact-feature-tools.ts`, `scripts/verify-brickwright.mjs`, `tests/variable-fillet.test.ts`, `docs/guide/02-rounding-beveling-and-hollowing.md`, `docs/PLAN.md`):
