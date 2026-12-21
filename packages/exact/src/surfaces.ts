@@ -273,11 +273,54 @@ function placeSheet(k:ExactKernel,sheet:ExactSheet,node:SolidNode):ExactSheet{
  return out;
 }
 
+/** Detect interior rows or columns of a point grid where every cross-section turns sharply (>= minAngleDeg). */
+export function detectGridCreases(rows:readonly (readonly Vec3[])[],minAngleDeg=45):{rows:number[];cols:number[]}{
+ const m=rows.length,n=rows[0]?.length??0,cosLimit=Math.cos(minAngleDeg*Math.PI/180);
+ const sharp=(a:Vec3,b:Vec3,c:Vec3):boolean|null=>{
+  const u=sub3(b,a),v=sub3(c,b),lu=Math.hypot(u[0],u[1],u[2]),lv=Math.hypot(v[0],v[1],v[2]);
+  if(!(lu>1e-6&&lv>1e-6))return null;
+  return dot3(u,v)/(lu*lv)<cosLimit;
+ };
+ const creaseRows:number[]=[],creaseCols:number[]=[];
+ for(let r=1;r<m-1;r++){
+  let any=false,all=true;
+  for(let c=0;c<n;c++){const s=sharp(rows[r-1][c],rows[r][c],rows[r+1][c]);if(s===null)continue;any=true;if(!s){all=false;break;}}
+  if(any&&all)creaseRows.push(r);
+ }
+ for(let c=1;c<n-1;c++){
+  let any=false,all=true;
+  for(let r=0;r<m;r++){const s=sharp(rows[r][c-1],rows[r][c],rows[r][c+1]);if(s===null)continue;any=true;if(!s){all=false;break;}}
+  if(any&&all)creaseCols.push(c);
+ }
+ return {rows:creaseRows,cols:creaseCols};
+}
+/** Upsample a 2- or 3-point grid span to >= 4 points while preserving exact endpoints and interior points. */
+function upsampleSpan(pts:readonly Vec3[]):Vec3[]{
+ if(pts.length>=4)return [...pts];
+ if(pts.length===2)return [pts[0],lerp3(pts[0],pts[1],1/3),lerp3(pts[0],pts[1],2/3),pts[1]];
+ return [pts[0],lerp3(pts[0],pts[1],.5),pts[1],lerp3(pts[1],pts[2],.5),pts[2]];
+}
+/** Build a point-grid sheet, splitting along sharp interior creases (P33) so creases stay exact B-rep edges before meshing. */
+function buildGridSheet(k:ExactKernel,rows:readonly (readonly Vec3[])[]):ExactSheet{
+ const m=rows.length,n=rows[0]?.length??0,{rows:cr,cols:cc}=detectGridCreases(rows);
+ if(!cr.length&&!cc.length)return k.sheet.grid(rows);
+ const rowBounds=[0,...cr,m-1],colBounds=[0,...cc,n-1];
+ if((rowBounds.length-1)*(colBounds.length-1)>64)return k.sheet.grid(rows);
+ const pieces:ExactSheet[]=[];
+ for(let i=0;i<rowBounds.length-1;i++)for(let j=0;j<colBounds.length-1;j++){
+  const rawCols=rows.slice(rowBounds[i],rowBounds[i+1]+1).map(row=>upsampleSpan(row.slice(colBounds[j],colBounds[j+1]+1)));
+  const colCount=rawCols[0].length,colsUp=Array.from({length:colCount},(_,c)=>upsampleSpan(rawCols.map(r=>r[c])));
+  const sub=Array.from({length:colsUp[0].length},(_,r)=>Array.from({length:colCount},(__,c)=>colsUp[c][r]));
+  pieces.push(k.sheet.grid(sub));
+ }
+ const stitched=k.sheet.stitch(pieces);
+ return stitched.kind==='sheet'?stitched.sheet:k.sheet.grid(rows);
+}
 /** The sheet of a surface node in its own frame, and how far fitted points lie from it. */
 export function buildSurface(k:ExactKernel,doc:CadDocument,node:SurfaceNode):{sheet:ExactSheet;fit?:{maxDistance:number;rmsDistance:number};turned?:boolean}{
  let sheet:ExactSheet,fit:{maxDistance:number;rmsDistance:number}|undefined,turned=false;
  switch(node.from){
-  case 'grid':sheet=k.sheet.grid(node.rows!);break;
+  case 'grid':sheet=buildGridSheet(k,node.rows!);break;
   case 'cloud':{
    const points=node.points!,min=[0,1,2].map(i=>Math.min(...points.map(p=>p[i]))),max=[0,1,2].map(i=>Math.max(...points.map(p=>p[i]))),size=Math.hypot(...max.map((v,i)=>v-min[i]));
    const made=k.sheet.fitPoints(points,{...(node.controls!==undefined?{controls:node.controls}:{}),...(node.smoothing!==undefined?{smoothing:node.smoothing}:{})});

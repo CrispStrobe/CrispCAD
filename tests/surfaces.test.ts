@@ -8,7 +8,7 @@ import {appendPortableRevision,readPortableHistory} from '@brickwright/cad-histo
 import type {CadDocument,CadSession,ExactCommandHost,ExactCommandRequest} from '@brickwright/cad-core';
 import {checkMeshTopology,checkPrintability,createGeometryKernel} from '@brickwright/cad-geometry';
 import type {GeometryKernel} from '@brickwright/cad-geometry';
-import {createExactBackend,createExactBackendFromKernel,exactKernelIdentity,runExactRequest} from '@brickwright/cad-exact';
+import {createExactBackend,createExactBackendFromKernel,detectGridCreases,exactKernelIdentity,runExactRequest} from '@brickwright/cad-exact';
 import type {ExactBackend,ExactKernel} from '@brickwright/cad-exact';
 
 let exact:ExactBackend,mesh:GeometryKernel;
@@ -347,5 +347,26 @@ describe('surfaces second slice (P12b2, document version 75)',()=>{
    'surface network --u-line "0,0,0 20,0,0" --u-line "0,10,5 20,10,5" --u-line "0,20,0 20,20,0" '
    +'--v-line "0,0,0 0,20,0" --v-line "10,0,0 10,20,0" --v-line "20,0,0 20,20,0"'
   )).rejects.toThrow(/intersect/);
+ });
+
+ it('splits a creased point-grid surface along sharp interior creases before meshing (P33)',async()=>{
+  const ys=[0,6,13,20],xs=[0,5,10,15,20];
+  const tent=ys.map(y=>xs.map(x=>[x,y,10-Math.abs(x-10)] as [number,number,number]));
+  expect(detectGridCreases(tent)).toEqual({rows:[],cols:[2]});
+  const gridText=tent.map(row=>row.map(p=>p.join(',')).join(' ')).join('; ');
+  const {session,run}=make();
+  const said=await run(`surface grid "${gridText}" --name Roof`);
+  // Two flat sloped panels (each 20 × 10√2 mm): exact combined area = 400√2 ≈ 565.6854 mm², 6 open boundary edges (two 4-edge faces sharing 1 interior ridge edge), 4 triangles.
+  expect(said).toMatch(/Roof \(.*\): open sheet · 565\.685\d* mm² · 6 open edges · display 4 triangles/);
+  const roof=named(session,'Roof');
+  expect(roof.kind==='surface'&&roof.display?.sheet).toBe(true);
+  // Display mesh vertices stay strictly <= z=10 (no smooth-spline overshoot above the sharp 90° ridge).
+  const maxZ=roof.kind==='surface'&&roof.display?Math.max(...roof.display.positions.filter((_,i)=>i%3===2)):0;
+  expect(maxZ).toBeCloseTo(10,4);
+  // Thickens cleanly with exact mitred creased-sheet offset.
+  await run('surface thicken 2 Roof');
+  const solid=named(session,'Thickened Roof');
+  const {report}=printed(session.state.document,solid.id);
+  expect(report.topology.watertight).toBe(true);
  });
 });

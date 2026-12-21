@@ -31,6 +31,7 @@ import {STEP_ROUND_TRIP_TOLERANCE,sha256HexSync} from '@brickwright/cad-core';
 import type {BendReport,FlatPatternReport,FlatPatternRequest,StepEvidence} from '@brickwright/cad-core';
 import {flatPatternOf,sheetChain} from './sheet-metal.js';
 import {surfaceDisplay} from './surfaces.js';
+export {detectGridCreases} from './surfaces.js';
 import {buildFreeform} from './freeform.js';
 
 export * from './identity.js';
