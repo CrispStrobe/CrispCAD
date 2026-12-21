@@ -35,13 +35,13 @@ import {FACE_SKETCH_OPERATIONS,FACE_SKETCH_SETTING_KEYS,evaluateFaceSketchFeatur
 import type {FaceSketchSettings} from './face-sketch.js';
 import {SURFACE_ADVANCED_DOCUMENT_VERSION,SURFACE_DOCUMENT_VERSION,SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION,SURFACE_OPERATIONS,SURFACE_SETTING_KEYS,checkSheetDisplay,surfaceKey,evaluateSurfaceFeature,isSurfaceOperation,needsAdvancedSurfaceVersion,needsSurfaceNetworkExtendVersion,needsSurfaceVersion} from './surfaces.js';
 import type {EvaluatedSurfaceFeature,SheetDisplayFields,SurfaceFeatureSettings} from './surfaces.js';
-import {DIRECT_FACE_DOCUMENT_VERSION,VARIABLE_FILLET_DOCUMENT_VERSION} from './document-version.js';
+import {DIRECT_FACE_DOCUMENT_VERSION,OFFSET_FACE_DOCUMENT_VERSION,VARIABLE_FILLET_DOCUMENT_VERSION} from './document-version.js';
 
 /** The first document version that may contain `exact-feature` nodes. */
 export const EXACT_FEATURE_DOCUMENT_VERSION=41;
 /** The first document version with drafts, faces chosen by name, chamfers with two legs and outward or closed shells. */
 export const EXACT_DRAFT_DOCUMENT_VERSION=60;
-export const EXACT_FEATURE_OPERATIONS=['fillet','chamfer','shell','draft','remove-faces','remove-fillets',...SHEET_METAL_OPERATIONS,...FACE_SKETCH_OPERATIONS,...SURFACE_OPERATIONS] as const;
+export const EXACT_FEATURE_OPERATIONS=['fillet','chamfer','shell','draft','remove-faces','remove-fillets','offset-faces',...SHEET_METAL_OPERATIONS,...FACE_SKETCH_OPERATIONS,...SURFACE_OPERATIONS] as const;
 export type ExactFeatureOperation=typeof EXACT_FEATURE_OPERATIONS[number];
 /** The planar face whose outward normal is `faceNormal`; with `outermost`, the matching face
  * furthest along the normal (otherwise exactly one face must match). Normals are in the
@@ -144,6 +144,8 @@ export const needsExactDraftVersion=(feature:Partial<ExactFeatureSettings>):bool
 export const needsVariableFilletVersion=(feature:Partial<ExactFeatureSettings>):boolean=>feature.endSize!==undefined;
 /** Whether a feature uses direct face defeature operations (document version 86). */
 export const needsDirectFaceVersion=(feature:Partial<ExactFeatureSettings>):boolean=>feature.operation==='remove-faces'||feature.operation==='remove-fillets';
+/** Whether a feature uses direct face push-pull / offset (document version 87). */
+export const needsOffsetFaceVersion=(feature:Partial<ExactFeatureSettings>):boolean=>feature.operation==='offset-faces';
 /** The formulas of a feature's numbers. */
 export const exactFeatureExpressions=(node:ExactFeatureSettings):string[]=>[...[node.size,node.endSize,node.distance2,node.angle].filter((v):v is string=>typeof v==='string'),...sheetMetalExpressions(node)];
 /** A feature's settings with its formulas rewritten (paste under other parameter names). */
@@ -170,6 +172,7 @@ export function checkExactFeatureShape(raw:Record<string,unknown>,version:number
  if(isEdgeReferences(raw.edges)&&version<EXACT_EDGE_REFERENCE_DOCUMENT_VERSION)return false;
  if(needsVariableFilletVersion(raw as Partial<ExactFeatureSettings>)&&(version<VARIABLE_FILLET_DOCUMENT_VERSION||raw.operation!=='fillet'))return false;
  if(needsDirectFaceVersion(raw as Partial<ExactFeatureSettings>)&&version<DIRECT_FACE_DOCUMENT_VERSION)return false;
+ if(needsOffsetFaceVersion(raw as Partial<ExactFeatureSettings>)&&version<OFFSET_FACE_DOCUMENT_VERSION)return false;
  if(needsEdgeGroupVersion(raw)&&(version<EDGE_GROUP_DOCUMENT_VERSION||raw.operation!=='fillet'&&raw.operation!=='chamfer'))return false;
  if(version<EXACT_DRAFT_DOCUMENT_VERSION&&needsExactDraftVersion(raw as Partial<ExactFeatureSettings>))return false;
  if(version<SHEET_METAL_DOCUMENT_VERSION&&needsSheetMetalVersion(raw))return false;
@@ -260,6 +263,11 @@ export function evaluateExactFeature(node:ExactFeature&{id:string},doc:Pick<CadD
    if(node.edges!==undefined||node.neutral!==undefined||other(LEG_KEYS)||other(SHELL_KEYS))throw new Error(t('Defeature takes only the faces to remove.'));
    const faces=node.operation==='remove-faces'?checkFaceChoices(node.faces,MAX_EXACT_FEATURE_FACES,()=>t`Choose between 1 and ${MAX_EXACT_FEATURE_FACES} faces to remove`):node.faces?.length?checkFaceChoices(node.faces,MAX_EXACT_FEATURE_FACES,()=>t`Choose between 1 and ${MAX_EXACT_FEATURE_FACES} faces to remove`):undefined;
    return {operation:node.operation,size:0,...(faces?{faces}:{})};
+  }
+  if(node.operation==='offset-faces'){
+   if(node.edges!==undefined||node.neutral!==undefined||other(LEG_KEYS)||other(SHELL_KEYS))throw new Error(t('Push-pull takes only faces and a signed offset distance.'));
+   if(!(Math.abs(size)>=.01&&Math.abs(size)<=10000))throw new Error(t('The push-pull distance must be between 0.01 and 10000 mm, positive outward or negative inward'));
+   return {operation:node.operation,size,faces:checkFaceChoices(node.faces,MAX_EXACT_FEATURE_FACES,()=>t`Choose between 1 and ${MAX_EXACT_FEATURE_FACES} faces to push or pull`)};
   }
   if(node.operation!=='draft'&&other(DRAFT_KEYS))throw new Error(t('Only a draft has faces to tilt and a plane that keeps its size'));
   if(node.operation!=='chamfer'&&other(LEG_KEYS))throw new Error(t('Only a chamfer has a second distance or an angle'));
@@ -397,7 +405,7 @@ export function staleExactFeatures(doc:CadDocument,within?:readonly string[]):st
 
 /** The error Manifold-only evaluation raises for a missing or out-of-date exact display mesh. */
 export function staleExactFeatureError(node:(ExactFeature|{kind:'surface'|'code';operation?:undefined;display?:unknown})&{id:string;name:string}):FeatureEvaluationError{
- const operation=node.kind==='surface'?t('surface'):node.kind==='code'?t('coded exact post-operation'):node.operation==='thicken'?t('thickening'):node.operation==='join'?t('join'):node.operation==='split'?t('cut with a sheet'):node.operation==='fillet'?t('fillet'):node.operation==='chamfer'?t('chamfer'):node.operation==='shell'?t('shell'):node.operation==='draft'?t('draft'):node.operation==='remove-faces'?t('defeature faces'):node.operation==='remove-fillets'?t('remove fillets'):node.operation==='sheet'?t('sheet'):node.operation==='flange'?t('flange'):node.operation==='bend'?t('bend'):node.operation==='extrude'?t('extrusion on a face'):node.operation==='cut'?t('cut on a face'):t('cut-out');
+ const operation=node.kind==='surface'?t('surface'):node.kind==='code'?t('coded exact post-operation'):node.operation==='thicken'?t('thickening'):node.operation==='join'?t('join'):node.operation==='split'?t('cut with a sheet'):node.operation==='fillet'?t('fillet'):node.operation==='chamfer'?t('chamfer'):node.operation==='shell'?t('shell'):node.operation==='draft'?t('draft'):node.operation==='remove-faces'?t('defeature faces'):node.operation==='remove-fillets'?t('remove fillets'):node.operation==='offset-faces'?t('push-pull face'):node.operation==='sheet'?t('sheet'):node.operation==='flange'?t('flange'):node.operation==='bend'?t('bend'):node.operation==='extrude'?t('extrusion on a face'):node.operation==='cut'?t('cut on a face'):t('cut-out');
  return new FeatureEvaluationError({source:'feature',id:node.id,code:STALE_EXACT_CODE,
   message:node.display?t`${node.name}: the exact ${operation} is out of date after an upstream change. Recompute it with the exact kernel (Recompute exact, or the terminal command recompute exact).`
    :t`${node.name}: the exact ${operation} has not been computed yet. Recompute it with the exact kernel (Recompute exact, or the terminal command recompute exact).`});

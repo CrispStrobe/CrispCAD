@@ -77,6 +77,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('exact',0,'tilt-faces','Tilt faces',{requires:'oneBody',exact:true,hint:'Tilt faces so that the body comes out of a mould (draft)'}),
  entry('exact',0,'hollow-body','Hollow',{requires:'oneBody',exact:true,hint:'Hollow the body, open at this face (shell)'}),
  entry('exact',0,'defeature-faces','Defeature faces',{requires:'oneBody',exact:true,hint:'Remove selected faces (holes, pockets, bosses) or fillets and heal the solid'}),
+ entry('exact',0,'offset-faces','Push-Pull face',{requires:'oneBody',exact:true,hint:'Push or pull selected faces along their normals (positive outward, negative inward)'}),
  entry('exact',0,'sketch-on-face','Sketch on a face',{requires:'oneBody',exact:true,hint:'Draw a sketch on a flat face, then extrude or cut it'}),
  entry('exact',0,'script-number','Change a number in the script',{requires:'oneBody',exact:true,hint:'Tap a face of a script body and change a number that made it'}),
  entry('exact',1,'sheet-plate','Sheet',{exact:true,hint:'A plate of sheet metal to bend, from a closed sketch, a rectangle or a flat body'}),

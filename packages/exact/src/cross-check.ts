@@ -160,7 +160,7 @@ function checkFeature(k:ExactKernel,name:string,feature:EvaluatedExactFeature,so
   const layer=area*r,corner=r*r*edges*2+8*r**3;
   return feature.direction==='outward'?within(0,layer+corner,r):within(0,Math.min(before,layer+corner),0);
  }
- if(feature.operation==='remove-faces'||feature.operation==='remove-fillets'){
+ if(feature.operation==='remove-faces'||feature.operation==='remove-fillets'||feature.operation==='offset-faces'){
   if(!(after>0))fail(t`The exact result of “${name}” has no volume left.`);
   if(k.solidCount(solid)!==k.solidCount(source))fail(t`The exact result of “${name}” has ${k.solidCount(solid)} separate solids, before it there were ${k.solidCount(source)}.`);
   return;

@@ -226,6 +226,7 @@ function applyExactFeature(k:ExactKernel,doc:CadDocument,source:ExactSolid,featu
  }
  if(operation==='remove-faces')return k.removeFaces(source,indices(feature.faces!));
  if(operation==='remove-fillets')return k.removeFillets(source,feature.faces?.length?indices(feature.faces):undefined);
+ if(operation==='offset-faces')return k.offsetFaces(source,indices(feature.faces!),size);
  return k.draft(source,indices(feature.faces!),size,neutralPlane(k,doc,source,feature.neutral!));
 }
 

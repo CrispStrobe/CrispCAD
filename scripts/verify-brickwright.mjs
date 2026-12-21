@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { strFromU8, unzipSync } from 'fflate';
 import { attachCadProject, extractCadProject } from '@brickwright/cad-brickwright';
-import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, INSTRUCTIONS_VIEW_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, PRINTER_FITS_DOCUMENT_VERSION, JOINT_FITS_DOCUMENT_VERSION, BRICK_FIT_DOCUMENT_VERSION, EDGE_GROUP_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, HEM_DOCUMENT_VERSION, PARTIAL_FLANGE_DOCUMENT_VERSION, CORNER_RELIEF_DOCUMENT_VERSION, BEND_TABLE_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, SURFACE_ADVANCED_DOCUMENT_VERSION, EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION, FREEFORM_DOCUMENT_VERSION, MASS_OVERRIDE_DOCUMENT_VERSION, JOINT_DRIVE_DOCUMENT_VERSION, COLLISION_PROXY_DOCUMENT_VERSION, COONS_SURFACE_DOCUMENT_VERSION, SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION, DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION, FEATURE_TIMELINE_DOCUMENT_VERSION, VARIABLE_FILLET_DOCUMENT_VERSION, DIRECT_FACE_DOCUMENT_VERSION, boxCage, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
+import { CAD_SCRIPT_REVISION, INSTRUCTIONS_DOCUMENT_VERSION, INSTRUCTIONS_VIEW_DOCUMENT_VERSION, REQUIREMENTS_DOCUMENT_VERSION, REQUIREMENT_DETAILS_DOCUMENT_VERSION, PRINTER_FITS_DOCUMENT_VERSION, JOINT_FITS_DOCUMENT_VERSION, BRICK_FIT_DOCUMENT_VERSION, EDGE_GROUP_DOCUMENT_VERSION, bodyShapeKey, EXACT_DRAWING_DOCUMENT_VERSION, GDT_DRAWING_DOCUMENT_VERSION, SPLIT_DOCUMENT_VERSION, ZONE_GRID_DOCUMENT_VERSION, DIMENSION_SET_DOCUMENT_VERSION, FEATURE_DIMENSION_DOCUMENT_VERSION, DIMENSION_IDENTITY_DOCUMENT_VERSION, FACE_PROVENANCE_DOCUMENT_VERSION, EXACT_DRAFT_DOCUMENT_VERSION, SHEET_METAL_DOCUMENT_VERSION, HEM_DOCUMENT_VERSION, PARTIAL_FLANGE_DOCUMENT_VERSION, CORNER_RELIEF_DOCUMENT_VERSION, BEND_TABLE_DOCUMENT_VERSION, FACE_SKETCH_DOCUMENT_VERSION, SURFACE_DOCUMENT_VERSION, SURFACE_ADVANCED_DOCUMENT_VERSION, EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION, FREEFORM_DOCUMENT_VERSION, MASS_OVERRIDE_DOCUMENT_VERSION, JOINT_DRIVE_DOCUMENT_VERSION, COLLISION_PROXY_DOCUMENT_VERSION, COONS_SURFACE_DOCUMENT_VERSION, SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION, DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION, FEATURE_TIMELINE_DOCUMENT_VERSION, VARIABLE_FILLET_DOCUMENT_VERSION, DIRECT_FACE_DOCUMENT_VERSION, OFFSET_FACE_DOCUMENT_VERSION, boxCage, licenceTerms, exportTerms, DECLARED_LICENCE_DOCUMENT_VERSION, activeRoots, configuredDocument, createCadSession, createCommandRunner, createDocument, drawingSourceFor, explodeOffsets, identityTransform, parseDocument, runStepImport, serializeDocument, staleExactFeatures } from '@brickwright/cad-core';
 import { createExactBackend, exactKernelIdentity, runExactRequest } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
@@ -663,4 +663,14 @@ try {
  const v86 = await roundTrip(dfSession, 86);
  assert.equal(v86.nodes[dfId].operation, 'remove-fillets');
  console.log('PASS: document version 86 (direct face defeature) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+
+ // Document version 87: direct face push-pull / offset (P45b-2).
+ const ofSession = createCadSession(undefined, { kernels: [exactKernelIdentity] });
+ const ofBox = ofSession.add({ kind: 'box', size: [30, 20, 15] });
+ const [ofId] = ofSession.withKernel(exactKernelIdentity, () => ofSession.addExactFeatures([{ source: ofBox, settings: { operation: 'offset-faces', size: 5, faces: [{ faceNormal: [0, 0, 1], outermost: true }] } }]));
+ assert.equal(OFFSET_FACE_DOCUMENT_VERSION, 87);
+ const v87 = await roundTrip(ofSession, 87);
+ assert.equal(v87.nodes[ofId].operation, 'offset-faces');
+ assert.equal(v87.nodes[ofId].size, 5);
+ console.log('PASS: document version 87 (direct face push-pull / offset) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }

@@ -2,6 +2,7 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   DIRECT_FACE_DOCUMENT_VERSION,
+  OFFSET_FACE_DOCUMENT_VERSION,
   createCadSession,
   createCommandRunner,
   parseDocument,
@@ -91,5 +92,31 @@ describe('Direct face defeature (P45b, document version 86)', () => {
     const healedId = session.state.document.roots[0];
     const healedVol = backend.measure(session.state.document, [healedId]).bodies[0].volume;
     expect(healedVol).toBeCloseTo(9000, 3);
+  });
+
+  it('gates offset-faces at document version 87 and pushes/pulls planar and cylindrical faces via CLI offset-face', async () => {
+    const host: ExactCommandHost = {
+      run: async (request: ExactCommandRequest) => runExactRequest(backend, request),
+    };
+    const session = createCadSession(undefined, { kernels: [exactKernelIdentity] });
+    const runner = createCommandRunner(session, { exact: host });
+    const boxId = session.add({ kind: 'box', size: [30, 20, 15] });
+
+    const outPush = await runner.runAsync(`offset-face 5 ${boxId} --face +Z`);
+    expect(outPush.edited).toBe(true);
+    expect(OFFSET_FACE_DOCUMENT_VERSION).toBe(87);
+    expect(session.state.document.version).toBe(87);
+    const pushedId = session.state.document.roots[0];
+    expect(backend.measure(session.state.document, [pushedId]).bodies[0].volume).toBeCloseTo(30 * 20 * 20, 3);
+
+    const json = serializeDocument(session.state.document);
+    const downgraded = JSON.parse(json) as { version: number };
+    downgraded.version = 86;
+    expect(() => parseDocument(JSON.stringify(downgraded))).toThrow();
+
+    const outPull = await runner.runAsync(`offset-face -3 ${pushedId} --face +Z`);
+    expect(outPull.edited).toBe(true);
+    const pulledId = session.state.document.roots[0];
+    expect(backend.measure(session.state.document, [pulledId]).bodies[0].volume).toBeCloseTo(30 * 20 * 17, 3);
   });
 });
