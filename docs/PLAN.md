@@ -45,19 +45,33 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 | Order | Task | Note |
 |---|---|---|
-| 1 | P1 BrickWright: pin current CrispCAD | PR #2900 open at `cb74b25431` for `5b8bd75a` (v85 + `0.1.21` P26b + P33 crease-split; `#2850` merged for `dbdcf899`) |
-| 2 | P37 printed joints | waiting for test prints |
-| 3 | P2 BrickWright `main` gates | other sessions own most of it |
-| 4 | P20b, P28b, P29b, P38b | need a person or a printer |
-| 5 | P41 small follow-ups | P23 USD BRep upstream items only (P27 self-crossing repair done) |
-| later | P6, P9, P10; P33 ideas | |
+| 1 | P45 feature-parity wave | P45a live 3D section analysis (in progress); P45b–k direct modeling, 2D sketch tools, exact sweep/loft, threads/helix, rib, emboss, 3D sketch, PBR/materials, bottom timeline, assembly BOM/interference |
+| 2 | P1 BrickWright: pin current CrispCAD | PR #2900 open at `cb74b25431` for `5b8bd75a` (v85 + `0.1.21` P26b + P33 crease-split) |
+| 3 | P37 printed joints | waiting for test prints |
+| 4 | P2 BrickWright `main` gates | other sessions own most of it |
+| 5 | P20b, P28b, P29b, P38b | need a person or a printer |
+| 6 | P41 small follow-ups | P23 USD BRep upstream items only |
+| later | P6, P9, P10 | |
 | owner | P11 owner decisions and device work | |
 
 **Not scheduled** (not approved): CrispMesh integration, see [CRISPMESH-INTEGRATION.md](CRISPMESH-INTEGRATION.md).
 
 ### In work and waiting
 
-**P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Recurring sync (PR `#2850` merged 2026-12-19 pinning `dbdcf899`; PR `#2900` updated 2026-12-21 at `cb74b25431` pinning `5b8bd75a` / v85 with move-drag perf, Gordon/Coons/extend surfaces v81–82, P33 creased point-grid splitting, P44a–h everyday modeling tools, Datum Planes & CAD Script post-ops v83, Feature-Timeline Suppression/Reordering v84, Variable-Radius Exact Fillets v85 + P26b `.brep` shared-face fix on `@crispcad/exact-kernel@0.1.21`, P8 Model Review, P9 exact-feature-born connectors + `scriptShape` fix, `verify-brickwright.mjs` 46/46 PASS, `cad-sdk-fetch-pins` 9/9 PASS, and green `lightcad1`/`lightcad2`/`lightcad3`/`wasm` gates). **Done when** PR `#2900` merges to BrickWright `main` with green CAD jobs. Method and lessons:
+**P45. Feature-parity wave (direct modeling, 2D sketching, exact B-rep features, surfaces & UX).** Scoped in priority / ROI order (GUI + CLI + Code where applicable; update `docs/guide/` as each lands):
+- **P45a (S, in progress):** Live 3D viewport section analysis (interactive clipping plane along X/Y/Z or picked face normal, offset slider, flip, translucent plane helper, zero history entry).
+- **P45b (S):** Direct face modeling — GUI & CLI **Defeature / Delete Face** (`removeFillets` / `removeFaces`) and **Push-Pull / Offset Face** via `CrispStrobe/smlibpy` + `@crispcad/exact-kernel`.
+- **P45c (S):** Direct manipulation speedups — **Smart Duplicate (`⌘D`)** repeating the last transform delta, **1-click temporary workplane on any face**, and live on-canvas dimension pill while dragging/resizing.
+- **P45d (M):** Interactive 2D sketch modification tools — in-sketch **2D Offset**, **2D Corner Fillet & Chamfer**, **Trim / Extend**, **Mirror**, **Linear & Circular Sketch Patterns**, and **Slot / Regular Polygon** primitives.
+- **P45e (M):** Exact B-rep **Path Sweep / Pipe** and **Guide-Rail / Tangent Loft** via `CrispStrobe/smlibpy` + `@crispcad/exact-kernel`.
+- **P45f (M):** Physical modelled **Screw Threads** (ISO/metric/custom with printable clearance) and **3D Helix / Coil** generator.
+- **P45g (S):** **Rib / Web / Gusset** feature (auto-extruding open sketch lines to enclosing body walls with thickness and draft).
+- **P45h (M):** **Emboss / Deboss** on curved faces (wrapping 2D sketches or 3D text onto cylinders, cones, and curved surfaces).
+- **P45i (M):** **3D Sketching** (3D polylines, splines, and curves projected onto faces/surfaces).
+- **P45j (M):** **Per-Face Appearance & PBR Material Presets** (roughness/metalness presets + studio lighting/ambient occlusion) and **Boolean `Keep Tool` / `Split Body by Body`**.
+- **P45k (M):** **Visual Bottom Feature Timeline Bar** (horizontal icon bar with drag-to-reorder and drag rollback scrubber) and **Assembly Interference Heat-Map / CSV-MD BOM Export / Animated Exploded & Mate Playback**.
+
+**P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Recurring sync (PR `#2900` open at `cb74b25431` pinning `5b8bd75a` / v85 with green CAD gates). **Done when** PR `#2900` merges to BrickWright `main` with green CAD jobs. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).
 
 **P37. Joints for printed parts: waiting for test prints.** Snap fit, twist lock (with detent), print-in-place hinge, dovetail, finger and half-lap are built
@@ -74,23 +88,21 @@ gates. Known flaky gates: [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#hand
 help, and what they stumbled on is fixed or listed.
 
 **P28b, P29b, P38b. Printing, measured (needs the owner's printer).** Coupons of the fits printed; bed-split pins printed on a real
-joint; a real weighed and timed print against the estimate. (Profile export/import, best-orientation button and diagonal bed fit by turning are done — HISTORY.md.) **Done when** each measurement is in the profile or HISTORY.md. List: [PRINTING.md](PRINTING.md).
+joint; a real weighed and timed print against the estimate. **Done when** each measurement is in the profile or HISTORY.md. List: [PRINTING.md](PRINTING.md).
 
 **P41. Small follow-ups (each S, take along).**
 - P23: kernel faults still in USD BRep 1.0.2 (elbow with a ball, refused by the P23a guard; non-square rounded corners up to
-  0.24 % off; an outline missing its axis by 0.00001 mm fails to revolve): look again at the next USD BRep release. (P27 localized self-crossing repair, 185-part LDraw STL corpus check, and flush-shell merge are done — HISTORY.md.)
+  0.24 % off): look again at the next USD BRep release.
 
 ### Later
 
-**P6. IGES: remaining coverage.** Real permissively licensed IGES corpus files; open sheets only if the owner wants them. (Conic arcs 104, parametric splines 112/114, repeated 408 linked instances, and the IGES activity chip are done — HISTORY.md.) [IGES-IMPORT.md](IGES-IMPORT.md).
+**P6. IGES: remaining coverage.** Real permissively licensed IGES corpus files; open sheets only if the owner wants them. [IGES-IMPORT.md](IGES-IMPORT.md).
 
-**P9. kernelCAD converter: what is not converted.** Smaller edge cases only (smooth lofts with point ends or sections out of order, modelled threads — only when a user's model needs them; assembly connectors including exact-feature-born canonical & shell cavity origins, `mate` poses, closed kinematic mate loops, long shallow arcs, axial helix sweeps with holes, and CrispCAD `CadJoint` mapping are done — HISTORY.md). [KERNELCAD-COVERAGE.md](KERNELCAD-COVERAGE.md#not-converted-yet-planmd-p9).
+**P9. kernelCAD converter: what is not converted.** Smaller edge cases only (smooth lofts with point ends or sections out of order, modelled threads — only when a user's model needs them). [KERNELCAD-COVERAGE.md](KERNELCAD-COVERAGE.md#not-converted-yet-planmd-p9).
 
 **P10. Kernel lab: future upstream merges.** Hand-port each new Python-only model to `.kcad.ts`, accept it with the oracle
 (`experiments/python-twin-oracle/`), add the `.py` as a twin. **Done when** a merge leaves every catalog model built natively and
 the ratchet green.
-
-**P33. Small ideas.** Take each along with the task it names: [PARAMETRIC-CAD-STRATEGY.md](PARAMETRIC-CAD-STRATEGY.md#small-ideas-from-the-reviews-planmd-p33).
 
 ### Owner
 
