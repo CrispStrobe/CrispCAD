@@ -1256,5 +1256,15 @@ export const messages: Record<string,string> = {
   "Model review": "Modellprüfung",
   "Model review…": "Modellprüfung…",
   "Check the model for stale exact features, open sheets, suppressed steps, and unused sketches or datum planes": "Prüft das Modell auf veraltete exakte Features, offene Flächen, unterdrückte Schritte sowie ungenutzte Skizzen oder Bezugsebenen",
-  "Refresh": "Aktualisieren"
+  "Refresh": "Aktualisieren",
+  "Section analysis": "Schnittanalyse",
+  "Section analysis…": "Schnittanalyse…",
+  "Slice the 3D view with a live section plane to inspect inside parts": "Schneidet die 3D-Ansicht live mit einer Schnittebene auf, um ins Innere zu sehen",
+  "Pick face": "Fläche wählen",
+  "Flip side": "Seite umkehren",
+  "Show plane": "Ebene anzeigen",
+  "Turn off": "Ausschalten",
+  "Section plane normal ({0}, {1}, {2}) at {3} mm.": "Schnittebene Normale ({0}, {1}, {2}) bei {3} mm.",
+  "Click any face on a body to align the section plane…": "Klicke auf eine Fläche eines Körpers, um die Schnittebene auszurichten…",
+  "Section analysis turned off.": "Schnittanalyse ausgeschaltet."
 };

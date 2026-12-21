@@ -181,7 +181,13 @@ export const editorStyle = `
 .align-row{display:grid;grid-template-columns:20px repeat(4,1fr);align-items:center;gap:6px}
 .align-axis{font-weight:600;font-size:12.5px;color:#9eb3c5;text-align:center}
 .align-row button{min-height:36px;padding:4px 6px;font-size:12.5px}
-@media(pointer:coarse){.align-row button,.align-panel-close{min-height:44px}}
+.section-analysis-panel .align-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.section-analysis-panel .align-row button{flex:1 1 auto;min-width:52px}
+.section-analysis-panel .align-row button[aria-pressed=true]{background:#2563eb;border-color:#60a5fa;color:#fff}
+.section-offset-row{display:grid;grid-template-columns:auto 1fr 74px;align-items:center;gap:8px;font-size:12.5px}
+.section-offset-row input[type=number]{width:100%;min-height:32px;padding:2px 6px;border-radius:6px;border:1px solid #52677a;background:#0e1720;color:#e7edf5}
+.section-check{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;min-height:36px;padding:0 4px;cursor:pointer}
+@media(pointer:coarse){.align-row button,.align-panel-close,.section-check,.section-offset-row input[type=number]{min-height:44px}}
 .selection-bar[hidden],.selection-bar button[hidden]{display:none}
 .selection-bar p{margin:0;font-size:13px;min-width:0;max-width:36ch}
 .selection-bar-tools{display:flex;gap:6px}.selection-bar-tools:not(:has(button:not([hidden]))){display:none}.selection-bar-entries{display:contents}.selection-bar-tools button[data-refused]{opacity:.6;border-style:dashed}
