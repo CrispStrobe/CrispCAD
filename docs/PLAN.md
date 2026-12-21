@@ -11,7 +11,7 @@ document versions: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 | Repo | Current state |
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at `15eaf822`; released kernel `@crispcad/exact-kernel` **0.1.21** (built from `CrispStrobe/smlibpy@f50fda97`, variable-radius fillets, P26b `.brep` shared-face fix, exact mitred creased-sheet `thicken`); catalog 2,402 CC0 models; ratchets green. |
-| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **85** (one constant: `packages/core/src/document-version.ts`). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
+| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **86** (one constant: `packages/core/src/document-version.ts`). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
 | BrickWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **dbdcf899** (#2850, merged 2026-12-19; includes doc versions 75–80, kernel 0.1.19, P42 built-in & lazy Kiri:Moto slicer, P9 closed kinematic mate loops, and P43a–P43e MBD preprocessor workflow). |
 
 ## Rules for every task
@@ -59,7 +59,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 ### In work and waiting
 
 **P45. Feature-parity wave (direct modeling, 2D sketching, exact B-rep features, surfaces & UX).** Scoped in priority / ROI order (GUI + CLI + Code where applicable; update `docs/guide/` as each lands):
-- **P45b (S):** Direct face modeling — GUI & CLI **Defeature / Delete Face** (`removeFillets` / `removeFaces`) and **Push-Pull / Offset Face** via `CrispStrobe/smlibpy` + `@crispcad/exact-kernel`.
+- **P45b (S):** Direct face modeling — **Push-Pull / Offset Face** (`offset-faces` via `CrispStrobe/smlibpy` `offsetFaces` + `@crispcad/exact-kernel@0.1.22`; Defeature / Delete Face landed in HISTORY.md).
 - **P45c (S):** Direct manipulation speedups — **Smart Duplicate (`⌘D`)** repeating the last transform delta, **1-click temporary workplane on any face**, and live on-canvas dimension pill while dragging/resizing.
 - **P45d (M):** Interactive 2D sketch modification tools — in-sketch **2D Offset**, **2D Corner Fillet & Chamfer**, **Trim / Extend**, **Mirror**, **Linear & Circular Sketch Patterns**, and **Slot / Regular Polygon** primitives.
 - **P45e (M):** Exact B-rep **Path Sweep / Pipe** and **Guide-Rail / Tangent Loft** via `CrispStrobe/smlibpy` + `@crispcad/exact-kernel`.

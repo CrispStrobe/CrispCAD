@@ -224,6 +224,8 @@ function applyExactFeature(k:ExactKernel,doc:CadDocument,source:ExactSolid,featu
   if(openFaces.every((face):face is ExactFaceSelector=>'faceNormal' in face))return k.shell(source,size,openFaces,options);
   return k.shell(source,size,indices(openFaces),options);
  }
+ if(operation==='remove-faces')return k.removeFaces(source,indices(feature.faces!));
+ if(operation==='remove-fillets')return k.removeFillets(source,feature.faces?.length?indices(feature.faces):undefined);
  return k.draft(source,indices(feature.faces!),size,neutralPlane(k,doc,source,feature.neutral!));
 }
 

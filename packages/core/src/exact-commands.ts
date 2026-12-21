@@ -254,7 +254,7 @@ const faceSelector=(normal:Vec3):ExactFaceSelector=>({faceNormal:normal,outermos
 /** A face given in a command: an outward normal (the outermost face facing that way) or a stable name. */
 const faceChoice=(text:string):ExactFaceChoice=>isExactFaceName(text)?{face:text}:faceSelector(parseFaceNormal(text));
 const formatFace=(face:ExactFaceChoice)=>'face' in face?face.face:formatNormal(face.faceNormal);
-interface ExactOptions {faces:ExactFaceChoice[];opens:ExactFaceChoice[];on:ExactFaceChoice[];keep?:ExactFaceChoice;closed?:boolean;outward?:boolean;endSize?:number;distance2?:number;angle?:number;before?:string;anyway?:boolean}
+interface ExactOptions {faces:ExactFaceChoice[];opens:ExactFaceChoice[];on:ExactFaceChoice[];keep?:ExactFaceChoice;closed?:boolean;outward?:boolean;fillets?:boolean;endSize?:number;distance2?:number;angle?:number;before?:string;anyway?:boolean}
 type ExactOption=((options:ExactOptions,value:string)=>void)|((options:ExactOptions)=>void);
 const faceOption:ExactOption=(options,value)=>{options.faces.push(faceChoice(value));};
 const beforeOptions:Readonly<Record<string,ExactOption>>={'--before':(options,value)=>{options.before=value;},'--anyway':(options:ExactOptions)=>{options.anyway=true;}};
@@ -264,12 +264,13 @@ const EXACT_OPTIONS:Readonly<Record<CommandOperation,Readonly<Record<string,Exac
  chamfer:{'--face':faceOption,'--distance2':(options,value)=>{options.distance2=commandNumber(value);},'--angle':(options,value)=>{options.angle=commandNumber(value);},'--on':(options,value)=>{options.on.push(faceChoice(value));},...beforeOptions},
  shell:{'--open':(options,value)=>{options.opens.push(faceChoice(value));},'--closed':(options:ExactOptions)=>{options.closed=true;},'--outward':(options:ExactOptions)=>{options.outward=true;},...beforeOptions},
  draft:{'--face':faceOption,'--keep':(options,value)=>{options.keep=faceChoice(value);},...beforeOptions},
+ defeature:{'--face':faceOption,'--fillets':(options:ExactOptions)=>{options.fillets=true;},...beforeOptions},
 };
 const chamferLeg=({endSize,distance2,angle,on}:ExactOptions):Pick<ExactFeatureSettings,'endSize'|'distance2'|'angle'|'measuredOn'>=>({...(endSize!==undefined?{endSize}:{}),...(on.length?{...(distance2!==undefined?{distance2}:{}),...(angle!==undefined?{angle}:{}),measuredOn:on}:{})});
 const legText=({endSize,distance2,angle,on}:ExactOptions)=>(endSize!==undefined?` --end ${formatNumber(endSize)}`:'')+(on.length?`${distance2!==undefined?` --distance2 ${formatNumber(distance2)}`:` --angle ${formatNumber(angle!)}`}${on.map(face=>` --on ${formatFace(face)}`).join('')}`:'');
 const beforeText=({before,anyway}:ExactOptions)=>before?` --before ${quote(before)}${anyway?' --anyway':''}`:'';
-type CommandOperation=Exclude<ExactFeatureOperation,SheetMetalOperation|'extrude'|'cut'|SurfaceOperation>;
-export const EXACT_FEATURE_COMMANDS:readonly string[]=Object.freeze(['fillet','chamfer','shell','draft']);
+type CommandOperation='fillet'|'chamfer'|'shell'|'draft'|'defeature';
+export const EXACT_FEATURE_COMMANDS:readonly string[]=Object.freeze(['fillet','chamfer','shell','draft','defeature']);
 export interface ParsedExactFeatureCommand {
  readonly operation:ExactFeatureOperation;readonly settings:ExactFeatureSettings;readonly bodies:readonly string[];readonly invocation:string;
  /** Edges given by number (from `edges`) or reference, still to be resolved on the body's current
@@ -314,16 +315,21 @@ function featureTargets(session:CadSession,tokens:readonly {value:string;quoted:
 export function parseExactFeatureCommand(session:CadSession,name:string,tail:string):ParsedExactFeatureCommand{
  const operation=name as CommandOperation;
  if(!EXACT_FEATURE_COMMANDS.includes(name))throw new Error(t('Unknown editor command'));
- const usage=operation==='shell'?t('Usage: shell <thickness> [all|"name"|id ...] --open <normal> [--open <normal> ...] [--outward], or shell <thickness> ... --closed.'):operation==='draft'?t('Usage: draft <angle> [all|"name"|id ...] --face <normal> [--face <normal> ...] [--keep <normal>].'):operation==='fillet'?t('Usage: fillet <radius> [all|"name"|id ...] [--face <normal>], or fillet <radius> "name" edges <number|reference> ..., or fillet <radius> "name" group line|size <number|reference>, or fillet <radius> "name" group around <face>.'):t('Usage: chamfer <distance> [all|"name"|id ...] [--face <normal>] [--distance2 <mm>|--angle <degrees> --on <normal>], or chamfer <distance> "name" edges <number|reference> ..., or chamfer <distance> "name" group line|size <number|reference>, or chamfer <distance> "name" group around <face>.');
+ const usage=operation==='shell'?t('Usage: shell <thickness> [all|"name"|id ...] --open <normal> [--open <normal> ...] [--outward], or shell <thickness> ... --closed.'):operation==='draft'?t('Usage: draft <angle> [all|"name"|id ...] --face <normal> [--face <normal> ...] [--keep <normal>].'):operation==='defeature'?t('Usage: defeature [all|"name"|id ...] --face <face> [--face <face> ...], or defeature [all|"name"|id ...] --fillets [--face <face> ...].'):operation==='fillet'?t('Usage: fillet <radius> [all|"name"|id ...] [--face <normal>], or fillet <radius> "name" edges <number|reference> ..., or fillet <radius> "name" group line|size <number|reference>, or fillet <radius> "name" group around <face>.'):t('Usage: chamfer <distance> [all|"name"|id ...] [--face <normal>] [--distance2 <mm>|--angle <degrees> --on <normal>], or chamfer <distance> "name" edges <number|reference> ..., or chamfer <distance> "name" group line|size <number|reference>, or chamfer <distance> "name" group around <face>.');
  const tokens=commandTokens(tail);
- if(!tokens.length||tokens[0].quoted)throw new Error(usage);
- const size=commandNumber(tokens[0].value);
- if(operation==='draft'){if(Math.abs(size)<.01||Math.abs(size)>89)throw new Error(t('The draft angle must be between 0.01 and 89 degrees, or negative to tilt the other way'));}
- else if(size<.01||size>10000)throw new Error(operation==='shell'?t('Wall thickness must be between 0.01 and 10000 mm'):t('Fillet and chamfer sizes must be between 0.01 and 10000 mm'));
+ let size=0,startIndex=1;
+ if(operation==='defeature'){
+  startIndex=0;
+ }else{
+  if(!tokens.length||tokens[0].quoted)throw new Error(usage);
+  size=commandNumber(tokens[0].value);
+  if(operation==='draft'){if(Math.abs(size)<.01||Math.abs(size)>89)throw new Error(t('The draft angle must be between 0.01 and 89 degrees, or negative to tilt the other way'));}
+  else if(size<.01||size>10000)throw new Error(operation==='shell'?t('Wall thickness must be between 0.01 and 10000 mm'):t('Fillet and chamfer sizes must be between 0.01 and 10000 mm'));
+ }
  const targets:{value:string;quoted:boolean}[]=[],edges:(number|ExactEdgeReference)[]=[];
  const options:ExactOptions={faces:[],opens:[],on:[]};
  let edgeList=false,group:GroupChoice|undefined;
- for(let i=1;i<tokens.length;i++){
+ for(let i=startIndex;i<tokens.length;i++){
   const token=tokens[i],flag=!token.quoted?token.value.toLowerCase():'';
   if(edgeList&&!flag.startsWith('--')){
    if(/^\d+$/.test(token.value)){const n=Number(token.value);if(n<1)throw new Error(t`Edge numbers start at 1: ${token.value}`);edges.push(n);}
@@ -350,8 +356,8 @@ export function parseExactFeatureCommand(session:CadSession,name:string,tail:str
   }else targets.push(token);
  }
  const {faces}=options;
- if(operation!=='draft'&&faces.length>1)throw new Error(t('Choose one face with --face; every edge is used without it.'));
- if(operation==='shell'&&!options.opens.length===!options.closed||operation==='draft'&&!faces.length)throw new Error(usage);
+ if(operation!=='draft'&&operation!=='defeature'&&faces.length>1)throw new Error(t('Choose one face with --face; every edge is used without it.'));
+ if(operation==='shell'&&!options.opens.length===!options.closed||operation==='draft'&&!faces.length||operation==='defeature'&&!options.fillets&&!faces.length)throw new Error(usage);
  if(options.endSize!==undefined&&(options.endSize<.01||options.endSize>10000))throw new Error(t('Fillet and chamfer sizes must be between 0.01 and 10000 mm'));
  const leg=options.distance2!==undefined||options.angle!==undefined;
  if(leg!==!!options.on.length||options.distance2!==undefined&&options.angle!==undefined)throw new Error(usage);
@@ -366,6 +372,13 @@ export function parseExactFeatureCommand(session:CadSession,name:string,tail:str
  const before=resolveBefore(options.before);
  const beforeMeta=before?{before,...(options.anyway?{anyway:true}:{})}:{};
  const bodies=before?[before]:featureTargets(session,targets);
+ const at=(flag:string,chosen:readonly ExactFaceChoice[])=>chosen.map(face=>` --${flag} ${formatFace(face)}`).join('');
+ if(operation==='defeature'){
+  const op:ExactFeatureOperation=options.fillets?'remove-fillets':'remove-faces';
+  const settings:ExactFeatureSettings={operation:op,size:0,...(faces.length?{faces}:{})};
+  const text=(options.fillets?' --fillets':'')+at('face',faces);
+  return {operation:op,settings,bodies,invocation:`defeature ${bodies.map(quote).join(' ')}${text}${beforeText(options)}`,...beforeMeta};
+ }
  if(group){
   if(faces.length)throw new Error(t('Choose edges or a face, not both.'));
   if(bodies.length!==1)throw new Error(t('Choose the edges of one body at a time.'));
@@ -383,7 +396,6 @@ export function parseExactFeatureCommand(session:CadSession,name:string,tail:str
   }
   return {operation,settings:{operation,size,edges:'all',...extra},bodies,invocation:`${head}${beforeText(options)}`,pendingEdges:edges,...beforeMeta};
  }
- const at=(flag:string,chosen:readonly ExactFaceChoice[])=>chosen.map(face=>` --${flag} ${formatFace(face)}`).join('');
  let settings:ExactFeatureSettings,text:string;
  if(operation==='shell'){settings={operation,size,openFaces:options.opens,...(options.outward?{direction:'outward' as const}:{})};text=(options.closed?' --closed':at('open',options.opens))+(options.outward?' --outward':'');}
  else if(operation==='draft'){const neutral=options.keep??faceSelector([0,0,-1]);settings={operation,size,faces,neutral};text=at('face',faces)+at('keep',[neutral]);}
@@ -445,7 +457,7 @@ export async function runExactFeatureCommand(session:CadSession,host:ExactComman
   }
   if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
   (options.record??plain)(parsed.invocation,()=>session.withKernel(insertedResult.kernel,()=>session.insertExactFeatureBefore(parsed.before!,{id,settings:parsed.settings,display:insertedResult.features[0].display},aboveDisplays)));
-  const label=parsed.operation==='fillet'?t('Exact fillet'):parsed.operation==='chamfer'?t('Exact chamfer'):parsed.operation==='shell'?t('Exact shell'):t('Exact draft');
+  const label=parsed.operation==='fillet'?t('Exact fillet'):parsed.operation==='chamfer'?t('Exact chamfer'):parsed.operation==='shell'?t('Exact shell'):parsed.operation==='remove-faces'?t('Defeature faces'):parsed.operation==='remove-fillets'?t('Remove fillets'):t('Exact draft');
   return {output:[t`${label} (${kernelLabel(insertedResult.kernel)}):`,...featureLines(insertedResult),...(staleNote?[staleNote]:[])].join('\n')+timingLine(insertedResult.timing).join(''),edited:true,kernel:insertedResult.kernel,invocation:parsed.invocation};
  }
  const entries=parsed.bodies.map(source=>({source,settings:parsed.settings,id:newId()}));
@@ -456,7 +468,7 @@ export async function runExactFeatureCommand(session:CadSession,host:ExactComman
  if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
  const displays=new Map(result.features.map(feature=>[feature.id,feature.display]));
  (options.record??plain)(parsed.invocation,()=>session.withKernel(result.kernel,()=>session.addExactFeatures(entries.map(entry=>({...entry,display:displays.get(entry.id)})))));
- const label=parsed.operation==='fillet'?t('Exact fillet'):parsed.operation==='chamfer'?t('Exact chamfer'):parsed.operation==='shell'?t('Exact shell'):parsed.operation==='draft'?t('Exact draft'):parsed.operation==='sheet'?t('Sheet metal'):parsed.operation==='flange'?t('Flange'):parsed.operation==='bend'?t('Bend'):t('Cut-out');
+ const label=parsed.operation==='fillet'?t('Exact fillet'):parsed.operation==='chamfer'?t('Exact chamfer'):parsed.operation==='shell'?t('Exact shell'):parsed.operation==='draft'?t('Exact draft'):parsed.operation==='remove-faces'?t('Defeature faces'):parsed.operation==='remove-fillets'?t('Remove fillets'):parsed.operation==='sheet'?t('Sheet metal'):parsed.operation==='flange'?t('Flange'):parsed.operation==='bend'?t('Bend'):t('Cut-out');
  return {output:[t`${label} (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation:parsed.invocation,...bendsOf(result)};
 }
 

@@ -18,14 +18,15 @@ import {createDraftPreview,createEdgeFrames,createHollowPreview,edgeSpot,edgeTre
 import type {PullPlane,ToolPreview} from './tool-preview.js';
 
 /** The exact features that have a tool so far. */
-export type ToolOperation=Extract<ExactFeatureOperation,'fillet'|'chamfer'|'shell'|'draft'>;
-export const isToolOperation=(operation:ExactFeatureOperation):operation is ToolOperation=>operation==='fillet'||operation==='chamfer'||operation==='shell'||operation==='draft';
+export type ToolOperation=Extract<ExactFeatureOperation,'fillet'|'chamfer'|'shell'|'draft'|'remove-faces'>;
+export const isToolOperation=(operation:ExactFeatureOperation):operation is ToolOperation=>operation==='fillet'||operation==='chamfer'||operation==='shell'||operation==='draft'||operation==='remove-faces';
 export type ExactFeatureNode=Extract<SolidNode,{kind:'exact-feature'}>;
 const words=():Record<string,{title:string;hint:string;icon:string;value:string}>=>({
  fillet:{title:t('Round edges'),hint:t('Round the edges (fillet)'),icon:'Round edges',value:t('Radius')},
  chamfer:{title:t('Bevel edges'),hint:t('Bevel the edges (chamfer)'),icon:'Bevel edges',value:t('Width')},
  draft:{title:t('Tilt faces'),hint:t('Tilt faces so that the body comes out of a mould (draft)'),icon:'Tilt faces',value:t('Angle')},
  shell:{title:t('Hollow'),hint:t('Hollow the body, open at this face (shell)'),icon:'Hollow body',value:t('Wall')},
+ 'remove-faces':{title:t('Defeature faces'),hint:t('Remove selected faces (holes, pockets, bosses) or fillets and heal the solid'),icon:'Hollow body',value:t('Faces')},
 });
 /** The face a feature's choice means in this listing, or -1. */
 export function selectedFaceIndex(parts:BodyParts,choice:ExactFaceChoice):number{
@@ -73,11 +74,11 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
    :{label:word.value,unit:'mm' as const,min:.01,max:10_000,initial:node?.size??firstSize(parts,operation==='shell'?.08:.1)},
   failure:(error:unknown,value:number)=>sizeFailure(error,value,operation)};
  const run=(settings:(size:FeatureScalar)=>ExactFeatureSettings):Pick<ToolModel,'run'|'remove'>=>({
-  run:(target,host,size,signal)=>node?editExactFeatureWithKernel(target,host,node.id,{...kept(node),...settings(size)},{signal})
-   :runExactFeatureCommand(target,host,{operation,settings:settings(size),bodies:[parts.body],invocation:''},{signal}),
+  run:(target,host,size,signal)=>{const s=settings(size);return node?editExactFeatureWithKernel(target,host,node.id,{...kept(node),...s},{signal})
+   :runExactFeatureCommand(target,host,{operation:s.operation,settings:s,bodies:[parts.body],invocation:''},{signal});},
   ...(node?{remove:(target,host,signal)=>removeExactFeatureWithKernel(target,host,node.id,{signal})}:{}),
  });
- return operation==='shell'?hollow():operation==='draft'?draft():treatment(operation);
+ return operation==='shell'?hollow():operation==='draft'?draft():operation==='remove-faces'?defeature():treatment(operation);
 
  function treatment(kind:'fillet'|'chamfer'):ToolModel{
   const usable=parts.edges.flatMap((edge,i)=>edge.reference?[i]:[]);
@@ -266,6 +267,33 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
    spots:()=>current()?.spots??[],
    preview:value=>current()?.at(value),
    ...run(size=>({operation:'draft',size,faces:[...tilted].map(face=>faceChoiceOf(parts,face)),neutral:free??faceChoiceOf(parts,kept)})),
+  };
+ }
+
+ function defeature():ToolModel{
+  const selected=new Set<number>();let gone=0,changed=()=>{};
+  for(const face of node?.faces??[]){const index=selectedFaceIndex(parts,face);if(index<0)gone++;else selected.add(index);}
+  if(!node)for(const face of choice?.faces??[])selected.add(face);
+  let allFillets=node?.operation==='remove-fillets';
+  const settings=document.createElement('div');
+  settings.append(check(t('Remove all fillets on this body'),allFillets,value=>{allFillets=value;changed();}).wrap);
+  return {...common,value:{label:word.value,unit:'mm',min:0,max:0,initial:0,hidden:true},accepts:'faces',fields:settings,connect(next){changed=next;},
+   chosen:()=>({edges:[],faces:[...selected]}),
+   state:()=>JSON.stringify([[...selected].sort((a,b)=>a-b),allFillets]),
+   summary:()=>allFillets?(selected.size?t`Remove fillets (${selected.size} faces)`:t('Remove all fillets')):t`Remove ${selected.size} face(s)`,
+   missing:()=>allFillets||selected.size?undefined:gone?t('The faces of this feature no longer exist. Tap the faces to remove.'):t('Tap the faces to remove (hole, pocket, boss or fillet), or check Remove all fillets.'),
+   tap({face}){
+    if(face===undefined||face<0)return t('This face cannot be removed.');
+    gone=0;if(!selected.delete(face)){if(selected.size>=64)return t('At most 64 faces can be removed at once.');selected.add(face);}
+    return undefined;
+   },
+   picks:()=>parts.faces.map((_,index)=>({index,label:faceLabel(doc,parts,index)})),
+   buttons:[{label:t('Clear'),run(){selected.clear();gone=0;}}],
+   single:(index,target,host,_size,signal)=>run(()=>({operation:'remove-faces',size:0,faces:[faceChoiceOf(parts,index)]})).run(target,host,0,signal),
+   drop(indexes){for(const face of indexes)selected.delete(face);gone=0;},
+   spots:()=>[],
+   preview:()=>undefined,
+   ...run(()=>allFillets?{operation:'remove-fillets',size:0,...(selected.size?{faces:[...selected].map(face=>faceChoiceOf(parts,face))}:{})}:{operation:'remove-faces',size:0,faces:[...selected].map(face=>faceChoiceOf(parts,face))}),
   };
  }
 }
