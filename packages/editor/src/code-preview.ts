@@ -16,12 +16,12 @@ export function mountSolidPreview(label:string):SolidPreview{
   const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(32,1,.1,1e6),light=new THREE.DirectionalLight(0xffffff,2.2);
   camera.up.set(0,0,1);camera.position.set(1,-1.5,1.15);light.position.set(-.6,.8,1);camera.add(light);scene.add(camera,new THREE.HemisphereLight(0xffffff,0x8899aa,1.5));
   const orbit=new OrbitControls(camera,canvas),group=new THREE.Group();orbit.enablePan=false;scene.add(group);
-  let radius=0;const draw=()=>renderer.render(scene,camera);
+  let radius=0,fitted=0;const draw=()=>renderer.render(scene,camera);
   const resize=()=>{const width=element.clientWidth,height=element.clientHeight;if(!width||!height)return;renderer.setSize(width,height,false);camera.aspect=width/height;camera.updateProjectionMatrix();draw();};
   const observer=new ResizeObserver(resize);observer.observe(element);orbit.addEventListener('change',draw);
   const empty=()=>{for(const mesh of group.children as THREE.Mesh[]){mesh.geometry.dispose();(mesh.material as THREE.Material).dispose();}group.clear();};
   /** The whole solid from the chosen direction. */
-  const fit=()=>{const direction=camera.position.clone().sub(orbit.target).normalize();camera.position.copy(orbit.target).addScaledVector(direction,radius/Math.sin(THREE.MathUtils.degToRad(16))*1.05);camera.near=radius/50;camera.far=radius*50;camera.updateProjectionMatrix();orbit.update();draw();};
+  const fit=()=>{const direction=camera.position.clone().sub(orbit.target).normalize();camera.position.copy(orbit.target).addScaledVector(direction,fitted=radius/Math.sin(Math.atan(Math.tan(THREE.MathUtils.degToRad(16))*Math.min(1,camera.aspect)))*1.05);camera.near=radius/50;camera.far=radius*50;camera.updateProjectionMatrix();orbit.update();draw();};
   canvas.addEventListener('dblclick',fit);
   return {
    show(bodies:readonly BodyMesh[]){
@@ -32,8 +32,9 @@ export function mountSolidPreview(label:string):SolidPreview{
      box.expandByPoint(new THREE.Vector3(...body.bounds.min as [number,number,number])).expandByPoint(new THREE.Vector3(...body.bounds.max as [number,number,number]));
     }
     const center=box.getCenter(new THREE.Vector3()),next=Math.max(.01,box.getSize(new THREE.Vector3()).length()/2),moved=center.clone().sub(orbit.target);
-    // The direction and the zoom stay while numbers change; a solid of quite another size is fitted again.
-    orbit.target.copy(center);camera.position.add(moved);const refit=!radius||next/radius>1.5||next/radius<.67;radius=next;resize();if(refit)fit();else{orbit.update();draw();}
+    // The direction stays while numbers change, and so does a zoom the user chose, unless the solid is of quite another size.
+    const zoomed=Math.abs(camera.position.distanceTo(orbit.target)-fitted)>fitted*.01;
+    orbit.target.copy(center);camera.position.add(moved);const refit=!radius||!zoomed||next/radius>1.5||next/radius<.67;radius=next;resize();if(refit)fit();else{orbit.update();draw();}
    },
    dispose(){observer.disconnect();orbit.dispose();empty();renderer.dispose();renderer.forceContextLoss();},
   };
