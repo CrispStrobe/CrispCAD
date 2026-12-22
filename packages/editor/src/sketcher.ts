@@ -86,7 +86,10 @@ export function mountSketcher(options:SketcherOptions){
  const groupOf=new Map<SketcherTool,string>();
  for(const [group,list] of variants){
   let last=0;for(const [name] of list)groupOf.set(name,group);
-  const b=act(group,list[0][1],list[0][2],()=>{setTool(list[last][0]);if(list.length>1)openFlyout(b,list.map(([name,icon,label],i)=>iconButton(icon,label,()=>{last=i;flyout.hidden=true;const next=iconButton(icon,label);b.replaceChildren(...next.childNodes);b.title=label;b.setAttribute('aria-label',label);setTool(name);})));});
+  const kinds=()=>openFlyout(b,list.map(([name,icon,label],i)=>iconButton(icon,label,()=>{last=i;flyout.hidden=true;const next=iconButton(icon,label);b.replaceChildren(...next.childNodes);b.title=label;b.setAttribute('aria-label',label);setTool(name);})));
+  // A second press on the tool, or a long one, offers its other kinds; the first only takes it, so nothing opens under a finger.
+  const b=act(group,list[0][1],list[0][2],()=>{if(list.length>1&&tool===list[last][0]&&flyout.hidden&&!placed.length)kinds();else setTool(list[last][0]);});
+  if(list.length>1)b.addEventListener('contextmenu',event=>{event.preventDefault();kinds();});
   if(list.length>1)b.classList.add('has-more');
  }
  if(options.planes?.length){const b=act('plane','Show workplane',t('Choose the plane'),()=>openFlyout(b,options.planes!.map(plane=>{const e=el('button','',plane.name);e.type='button';e.onclick=()=>{flyout.hidden=true;frame=plane.frame;plane.chosen();changed();};return e;})));}
@@ -573,10 +576,12 @@ export function mountSketcher(options:SketcherOptions){
  }
  function leave(){if(ended)return;end();options.cancelled();}
  function end(){
-  ended=true;stopDraw();solver.dispose();guard.end();release();options.dock.remove(bar);options.dock.remove(rulesBar);layer.remove();top.remove();delete viewHost.dataset.sketch;delete viewHost.dataset.sketchTool;options.say('');
+  ended=true;stopDraw();view.canvas.removeEventListener('touchend',noGhost);solver.dispose();guard.end();release();options.dock.remove(bar);options.dock.remove(rulesBar);layer.remove();top.remove();delete viewHost.dataset.sketch;delete viewHost.dataset.sketchTool;options.say('');
   viewHost.removeEventListener('pointerdown',down,true);window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',up,true);window.removeEventListener('pointercancel',up,true);window.removeEventListener('keydown',keys,true);
  }
  viewHost.addEventListener('pointerdown',down,true);window.addEventListener('pointermove',move,true);window.addEventListener('pointerup',up,true);window.addEventListener('pointercancel',up,true);window.addEventListener('keydown',keys,true);
+ // After a tap the browser sends a click to whatever is under the finger by then, such as the field that just opened.
+ const noGhost=(event:TouchEvent)=>{if(event.cancelable)event.preventDefault();};view.canvas.addEventListener('touchend',noGhost,{passive:false});
  const stopDraw=view.onDraw(draw);
  setTool(options.profile?'select':'line');void resolve(new Set((base.rules??[]).map(r=>r.id)));view.canvas.focus({preventScroll:true});
  return {get active(){return !ended;},cancel:leave,finish,setTool,undo(){step1(past,future);},redo(){step1(future,past);},get profile(){return base;}};

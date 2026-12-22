@@ -27,11 +27,12 @@ test('draw an outline on the 2D grid, save it, and extrude it later',async({page
   await expect(page.getByTestId('object-name')).toHaveCount(0);
   const saved=page.getByRole('button',{name:'Edit sketch: Drawn bracket',exact:true});
   await reveal(page,saved,'Objects');
+  // It opens in the sketcher, with its six lines.
   await press(saved);
-  await expect(outline).toHaveValue('0, 0\n30, 0\n30, 15\n10, 15\n10, 25\n0, 25');
-  await press(sketch.getByRole('button',{name:'Close sketch'}));
+  await expect.poll(async()=>JSON.parse(await page.locator('[data-sketch]').getAttribute('data-sketch')??'{}')).toMatchObject({curves:6,areas:1,open:0});
+  await press(page.getByRole('button',{name:'Leave without a change'}));
   await press(page.getByRole('button',{name:'Extrude sketch: Drawn bracket',exact:true}));
-  await press(sketch.getByRole('button',{name:'Create extrusion',exact:true}));
-  await expect(sketch).toBeHidden();
+  const panel=page.getByRole('region',{name:'Extrude',exact:true});await expect(panel).toHaveAttribute('data-phase','exact',{timeout:60_000});
+  await press(panel.getByRole('button',{name:'Apply'}));await expect(panel).toBeHidden({timeout:60_000});
   await expect(page.getByTestId('object-name')).toHaveText('Extrusion');
 });

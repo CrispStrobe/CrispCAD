@@ -11,7 +11,7 @@ test('mirror an editable bracket, handle invalid input, and reopen the retained 
  await page.goto('/');
  const root=page.locator('#cad-root');
  const ready=()=>expect(root).toHaveAttribute('data-state','ready');
- const mirror=page.getByRole('button',{name:'Mirror',exact:true});
+ const mirror=page.locator('button[data-command="mirror"]');
  await ready();
  const editMenu=page.locator('summary[aria-label="Edit menu"]');
  await expect(mirror).toBeHidden();

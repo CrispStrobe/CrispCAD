@@ -87,7 +87,7 @@ test('DXF plate previews two open mounting holes and retains their edited dimens
  await page.goto('/');
  const editor = page.locator('#cad-root');
  await expect(editor).toHaveAttribute('data-state', 'ready');
- await page.getByRole('button', {name: 'Sketch', exact: true}).click();
+ await openSketchDialog(page);
  const sketch = page.getByRole('dialog', {name: 'Sketch and extrusion'});
  await sketch.getByText('Import DXF, DWG or SVG outline', {exact: true}).click();
  const text = ['0','SECTION','2','HEADER','9','$INSUNITS','70',4,'0','ENDSEC',
@@ -155,7 +155,7 @@ test('DXF and the 1:1 PDF follow the driving spacing of the mounting holes', asy
  await applyParameters.click();
  await closeParameters.click();
 
- await page.getByRole('button', {name: 'Sketch', exact: true}).click();
+ await openSketchDialog(page);
  const sketch = page.getByRole('dialog', {name: 'Sketch and extrusion'});
  await sketch.getByLabel('Profile', {exact: true}).selectOption('region');
  const region = '0, 0 | 40, 0 | 40, 30 | 0, 30\nCIRCLE 20 mm - spacing / 2, 15, 2\nCIRCLE 20 mm + spacing / 2, 15, 2';
@@ -196,7 +196,7 @@ test('rounded DXF outlines preserve the editable bulge through export', async ({
  await page.goto('/');
  const editor = page.locator('#cad-root');
  await expect(editor).toHaveAttribute('data-state', 'ready');
- await page.getByRole('button', {name: 'Sketch', exact: true}).click();
+ await openSketchDialog(page);
  const sketch = page.getByRole('dialog', {name: 'Sketch and extrusion'});
  await sketch.getByText('Import DXF, DWG or SVG outline', {exact: true}).click();
  const text = ['0','SECTION','2','HEADER','9','$INSUNITS','70',4,'0','ENDSEC','0','SECTION','2','ENTITIES',
@@ -223,7 +223,7 @@ test('outline vertex drags are snapped drafts, preserve arcs and reject a crossi
  await page.goto('/');
  const ready = () => expect(page.locator('#cad-root')).toHaveAttribute('data-state', 'ready');
  await ready();
- await page.getByRole('button', {name: 'Sketch', exact: true}).click();
+ await openSketchDialog(page);
  const sketch = page.getByRole('dialog', {name: 'Sketch and extrusion'});
  await sketch.getByLabel('Profile', {exact: true}).selectOption('outline');
  const points = sketch.getByLabel('Outline points X, Y (mm)');

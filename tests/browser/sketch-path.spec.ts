@@ -48,9 +48,8 @@ test('retain and trim an open path, snap to it, then close it and extrude',async
  await expect(saved).toBeVisible();
  await press(page.getByRole('button',{name:'Redo',exact:true}));
  await press(extrude);
- await sketch.getByLabel('Extrusion distance (mm)').fill('4');
- await press(sketch.getByRole('button',{name:'Create extrusion',exact:true}));
- await expect(sketch).toBeHidden();
+ const panel=page.getByRole('region',{name:'Extrude',exact:true});await expect(panel).toHaveAttribute('data-phase','exact',{timeout:60_000});
+ await press(panel.getByRole('button',{name:'Apply'}));await expect(panel).toBeHidden({timeout:60_000});
  await ready();
  await expect(page.getByTestId('object-name')).toHaveCount(1);
 });

@@ -155,7 +155,7 @@ export {attributedExport,attributionLines,creditObj,creditStep,exportPolicy,isPr
 export type {AttributionCarrier,ExportFormat,ExportPolicy} from './attributed-export.js';
 export {readAttributionManifest,ATTRIBUTION_MANIFEST_MAX_BYTES} from './attribution-import.js';
 export type {ImportedAttribution} from './attribution-import.js';
-export {LATEST_DOCUMENT_VERSION,PATH_PROFILE_DOCUMENT_VERSION,COONS_SURFACE_DOCUMENT_VERSION,SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION,FEATURE_TIMELINE_DOCUMENT_VERSION,VARIABLE_FILLET_DOCUMENT_VERSION,DIRECT_FACE_DOCUMENT_VERSION,OFFSET_FACE_DOCUMENT_VERSION,SWEEP_DOCUMENT_VERSION,HELIX_DOCUMENT_VERSION,RIB_DOCUMENT_VERSION} from './document-version.js';
+export {LATEST_DOCUMENT_VERSION,DRAWN_SKETCH_DOCUMENT_VERSION,PATH_PROFILE_DOCUMENT_VERSION,COONS_SURFACE_DOCUMENT_VERSION,SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION,FEATURE_TIMELINE_DOCUMENT_VERSION,VARIABLE_FILLET_DOCUMENT_VERSION,DIRECT_FACE_DOCUMENT_VERSION,OFFSET_FACE_DOCUMENT_VERSION,SWEEP_DOCUMENT_VERSION,HELIX_DOCUMENT_VERSION,RIB_DOCUMENT_VERSION} from './document-version.js';
 export {axisIndex,computeAlignOffsets,computeDistributeOffsets,measurePointDistance,measureBoxDistance} from './align.js';
 export type {AlignAxis,AlignMode,DistributeMode,AlignBodyBox,DistanceMeasurement} from './align.js';
 export {extractPrismaticProfile} from './prismatic-mesh.js';

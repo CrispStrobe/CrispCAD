@@ -1837,7 +1837,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   function showGeometryError(){
     const actions=el('div','error-actions'),undo=iconButton('Undo',t('Undo'),()=>run(()=>session.undo())),close=iconButton('Close',t('Close'),()=>{errorPanel.hidden=true;viewport.canvas.focus({preventScroll:true});});
     undo.disabled=!session.state.canUndo;actions.append(undo,close);
-    errorPanel.replaceChildren(el('p','',t`${geometryError} Showing the previous geometry. Fix the edit or Undo.`),actions);
+    errorPanel.replaceChildren(el('p','',t`${geometryError.replace(/^feature [0-9a-f-]{36}: /,'')} Showing the previous geometry. Fix the edit or Undo.`),actions);
   }
   async function buildLatest() {
     const targetKey=()=>`${session.state.revision}:${rollbackGen}`;
