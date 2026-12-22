@@ -14,18 +14,20 @@ const {mountShapePicker}=await import('../packages/editor/src/shape-picker.js');
 class ShowAll {constructor(private readonly callback:(entries:{isIntersecting:boolean;target:Element}[])=>void){} observe(target:Element){queueMicrotask(()=>this.callback([{isIntersecting:true,target}]));} unobserve(){} disconnect(){}}
 afterEach(()=>{document.body.replaceChildren();vi.unstubAllGlobals();});
 
+/** Thumbnails are asked for one per task: wait until no more come. */
+const settled=async(count:()=>number)=>{for(let before=-1;before!==count()||!before;){before=count();await new Promise(resolve=>setTimeout(resolve,50));}};
 it('asks for thumbnails with a test that turns false once the card is replaced or the library closes',async()=>{
  vi.stubGlobal('IntersectionObserver',ShowAll);
  const parent=document.createElement('div'),trigger=document.createElement('button');document.body.append(parent,trigger);
  const asked=new Map<string,()=>boolean>();
  const picker=mountShapePicker(parent,trigger,async()=>{},()=>{},(preset:ShapePreset,wanted:()=>boolean)=>{asked.set(preset.id,wanted);return new Promise<string>(()=>{});});
- picker.open(false);await new Promise(resolve=>setTimeout(resolve,0));
+ picker.open(false);await settled(()=>asked.size);
  const essentials=[...asked.keys()];
  expect(essentials.length).toBeGreaterThan(5);
  expect(essentials.every(id=>asked.get(id)!())).toBe(true);
  const search=parent.querySelector<HTMLInputElement>('input[type=search],input[aria-label="Search shapes"]')!;
  const before=new Map(asked);asked.clear();
- search.value='Box';search.dispatchEvent(new Event('input'));await new Promise(resolve=>setTimeout(resolve,0));
+ search.value='Box';search.dispatchEvent(new Event('input'));await settled(()=>asked.size);
  // Every card the search replaced no longer wants its thumbnail (also those it shows again: they
  // are new cards with their own requests).
  expect(asked.has('box')).toBe(true);
