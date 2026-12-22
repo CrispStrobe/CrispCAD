@@ -59,6 +59,8 @@ export * from './code-revision.js';
 export {smoothLoftCurves,smoothLoftRing,smoothLoftVolume,smoothLoftSupport,SMOOTH_LOFT_TOLERANCE,twistedLoftQuad,closestLoftOrders} from './code-loft.js';
 export {shapeBoundsBySide} from './kcad-bounds.js';
 export type {SmoothLoftCurves,LoftPairing,LoftSectionOrder} from './code-loft.js';
+export {sweepLayout,sweepPoint} from './code-sweep.js';
+export type {SweepDefinition,SweepLayout,SweepPath,SweepSegment,SweepStation} from './code-sweep.js';
 
 export * from "./i18n.js";
 
@@ -145,12 +147,12 @@ export {attributedExport,attributionLines,creditObj,creditStep,exportPolicy,isPr
 export type {AttributionCarrier,ExportFormat,ExportPolicy} from './attributed-export.js';
 export {readAttributionManifest,ATTRIBUTION_MANIFEST_MAX_BYTES} from './attribution-import.js';
 export type {ImportedAttribution} from './attribution-import.js';
-export {LATEST_DOCUMENT_VERSION,COONS_SURFACE_DOCUMENT_VERSION,SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION,FEATURE_TIMELINE_DOCUMENT_VERSION,VARIABLE_FILLET_DOCUMENT_VERSION,DIRECT_FACE_DOCUMENT_VERSION,OFFSET_FACE_DOCUMENT_VERSION} from './document-version.js';
+export {LATEST_DOCUMENT_VERSION,COONS_SURFACE_DOCUMENT_VERSION,SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION,FEATURE_TIMELINE_DOCUMENT_VERSION,VARIABLE_FILLET_DOCUMENT_VERSION,DIRECT_FACE_DOCUMENT_VERSION,OFFSET_FACE_DOCUMENT_VERSION,SWEEP_DOCUMENT_VERSION} from './document-version.js';
 export {axisIndex,computeAlignOffsets,computeDistributeOffsets,measurePointDistance,measureBoxDistance} from './align.js';
 export type {AlignAxis,AlignMode,DistributeMode,AlignBodyBox,DistanceMeasurement} from './align.js';
 export {extractPrismaticProfile} from './prismatic-mesh.js';
 export type {PrismaticProfile} from './prismatic-mesh.js';
-export {buildSketchLoftSource,buildSketchSweepSource,resampleClosed2D} from './loft-sweep.js';
+export {buildSketchLoftSource,buildSketchPipeSource,buildSketchSweepSource,resampleClosed2D} from './loft-sweep.js';
 export {buildProjectedSketchProfile,offsetClosedPolygon2D,resolvePlaneChoice} from './sketch-project.js';
 export {createSlotProfile,createRegularPolygonProfile,filletSketchProfile,chamferSketchProfile,mirrorSketchProfile,patternSketchProfileLinear,patternSketchProfileCircular} from './sketch-modify.js';
 export {reviewDocument,formatModelReview} from './model-review.js';

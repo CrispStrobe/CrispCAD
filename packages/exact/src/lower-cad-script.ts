@@ -6,8 +6,8 @@
 //
 // Anything without an exact construction is an ExactKernelError('unsupported'); nothing falls
 // back to Manifold or to a mesh.
-import { codeShapeOperation, compileCode, shortHash, CadCodeError, smoothLoftCurves, smoothLoftVolume, type CodeProgram, type CodeShape, type CodeProfile } from '@brickwright/cad-core';
 import { chamferEdges } from './edge-bevel.js';
+import { codeShapeOperation, compileCode, shortHash, CadCodeError, smoothLoftCurves, smoothLoftVolume, sweepLayout, type SweepDefinition, type CodeProgram, type CodeShape, type CodeProfile } from '@brickwright/cad-core';
 import { nameExtruded, nameHull, nameLoft, nameNumbered, namePolyhedron, nameRevolved, nameRoundedBox, polygonSource, profileSource, shapeOperands, type ScriptNames } from './face-names.js';
 import { convexHull, ExactKernelError, isConvexPolyhedron, type ExactKernel, type ExactProfile, type ExactSolid, type Vec2, type Vec3 } from '@crispcad/exact-kernel';
 
@@ -272,6 +272,10 @@ export function lowerCodeShape(k: ExactKernel, shape: CodeShape, naming?: Script
       const solid = profile && revolveProfile(k, profile, shape.angle);
       return solid && prefix !== undefined ? nameRevolved(k, solid, profileSource(shape.profile, extent), k.profile.bounds(profile!).max[0] <= 0, prefix) : solid;
     }
+    case 'sweep': {
+      const profile = lowerProfile(k, shape.profile);
+      return profile && sweepProfile(k, profile, shape.sweep, solid => prefix === undefined ? solid : nameExtruded(k, solid, profileSource(shape.profile, extent), prefix));
+    }
     case 'polyhedron': {
       if (shape.smooth) { const solid = smoothLoft(k, shape.smooth, shape.closest); return prefix === undefined ? solid : nameLoft(k, solid, shape.closest ?? shape.smooth, prefix); }
       if (shape.ruled) { const solid = ruledLoft(k, shape.closest ?? shape.ruled, shape.points, shape.faces, shape.closest ? 'closest' : 'authored'); return prefix === undefined ? solid : nameLoft(k, solid, shape.closest ?? shape.ruled, prefix); }
@@ -367,6 +371,19 @@ function ruledLoft(k: ExactKernel, sections: readonly (readonly Vec3[])[], point
     throw new ExactKernelError('kernel-failure', `The ruled loft's volume ${actual} differs from its faceted volume ${expected}; the kernel did not keep the vertex correspondence.`);
   }
   return solid;
+}
+
+/** CAD Script `sweep`: true surfaces along lines and arcs (planes, cylinders and tori where the profile makes them). The path is
+ * turned so that it starts upwards from the origin with the profile lying in XY, which is how the kernel takes a profile
+ * without turning it by a rule of its own; the finished solid goes back to its place. `named` sees it before that. */
+function sweepProfile(k: ExactKernel, profile: ExactProfile, sweep: SweepDefinition, named: (solid: ExactSolid) => ExactSolid): ExactSolid {
+  const { origin, u, v, along } = sweepLayout(sweep), own = (p: Vec3): Vec3 => {
+    const d = [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]], on = (a: Vec3) => a[0] * d[0] + a[1] * d[1] + a[2] * d[2];
+    return [on(u), on(v), on(along)];
+  };
+  const rail = { start: [0, 0, 0] as Vec3, segments: sweep.path.segments.map(s => s.kind === 'arc' ? { kind: 'arc' as const, via: own(s.via), to: own(s.to) } : { kind: 'line' as const, to: own(s.to) }) };
+  const solid = k.sweep(profile, rail, { anchor: 'origin', ...(sweep.twist ? { twist: sweep.twist } : {}), ...(sweep.scale !== 1 ? { scale: [1, sweep.scale] as const } : {}) });
+  return rigid(k, named(solid), [u[0], v[0], along[0], origin[0], u[1], v[1], along[1], origin[1], u[2], v[2], along[2], origin[2]]);
 }
 
 /** CAD Script `smoothLoft` through three or more sections: SMLib's smooth loft through the

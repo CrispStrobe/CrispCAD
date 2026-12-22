@@ -19,11 +19,13 @@
 
 - **GUI:**
   - **Loft sketches:** Open **Objects › Loft sketches…** (or `⌘K` → `Loft sketches`), select 2 or more closed sketches in bottom-to-top order, set the section spacing or explicit Z heights (with optional **Smooth** Catmull-Rom interpolation for 3+ sketches), and click **Create loft**.
-  - **Sweep along path:** Open **Objects › Sweep along path…** (or `⌘K` → `Sweep along path`), pick a closed profile sketch and a path sketch (on `XY`, `XZ`, or `YZ`), set the sweep steps, and click **Create sweep**.
+  - **Sweep along path:** Open **Objects › Sweep along path…** (or `⌘K` → `Sweep along path`), pick **Round pipe** (diameter, and a wall for a hollow one) or a closed profile sketch, then the path sketch, and click **Create sweep**. A profile sketch can also twist and change its size along the path. The profile's origin runs on the path.
 - **Terminal / CLI:**
   ```text
   loft BaseRect MidCircle TopCircle --heights 0,15,30 --smooth --name Vase
-  sweep-path PipeProfile PipeRail --steps 16 --name Elbow
+  sweep-path PipeProfile PipeRail --name Elbow
+  sweep-path Slot Straight --twist 90 --scale 0.5
+  pipe PipeRail 10 --wall 1 --name Tube
   ```
 
 ## Open Surfaces (Grid, Ruled, Coons, Gordon Curve Network & Extend)

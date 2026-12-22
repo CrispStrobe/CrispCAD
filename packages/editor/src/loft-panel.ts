@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Compact GUI dialog for Sketch Loft and Sketch Sweep along Path (PLAN.md P44f).
-import {buildSketchLoftSource,buildSketchSweepSource,t} from '@brickwright/cad-core';
+import {buildSketchLoftSource,buildSketchPipeSource,buildSketchSweepSource,t} from '@brickwright/cad-core';
 import type {CadSession} from '@brickwright/cad-core';
 
 export interface LoftSweepPanelOptions {
@@ -71,26 +71,35 @@ export function mountLoftSweepPanel(parent:HTMLElement,options:LoftSweepPanelOpt
    body.append(s1,s2,height,apply);
   }else{
    const paths=pathSketches();
-   if(!closed.length||paths.length<2){
-    err.textContent=t('Create a closed profile sketch and a path sketch first, then Sweep along path.');
+   if(!paths.length){
+    err.textContent=t('Draw a path sketch first, then sweep along it.');
     panel.hidden=false;return;
    }
+   const labelled=(text:string,control:HTMLElement)=>{const label=document.createElement('label'),name=document.createElement('span');name.textContent=text;label.append(name,control);return label;};
+   const number=(value:string,least:string,step:string)=>{const input=document.createElement('input');input.type='number';input.value=value;if(least)input.min=least;input.step=step;return input;};
    const prof=document.createElement('select'),rail=document.createElement('select');
+   prof.append(new Option(t('Round pipe'),''));
    for(const sk of closed)prof.append(new Option(sk.name,sk.id));
    for(const sk of paths)rail.append(new Option(sk.name,sk.id));
-   const pathIdx=paths.findIndex(s=>s.profile.kind==='path');
-   rail.selectedIndex=pathIdx>=0?pathIdx:Math.min(1,paths.length-1);
+   rail.selectedIndex=Math.max(0,paths.findIndex(s=>s.profile.kind==='path'));
+   const diameter=number('10','0.02','1'),wall=number('','0.01','0.5'),twist=number('0','','15'),end=number('100','1','10');
+   wall.placeholder=t('filled');
+   const pipeFields=[labelled(t('Diameter (mm)'),diameter),labelled(t('Wall (mm)'),wall)],sweepFields=[labelled(t('Twist (°)'),twist),labelled(t('Size at the end (%)'),end)];
+   const show=()=>{for(const field of pipeFields)field.hidden=!!prof.value;for(const field of sweepFields)field.hidden=!prof.value;err.textContent='';};
+   prof.onchange=show;
    const apply=document.createElement('button');
    apply.type='button';apply.textContent=t('Create sweep');
    apply.onclick=()=>{
     try{
-     const built=buildSketchSweepSource(session.state.document,prof.value,rail.value,16);
-     const id=session.addCode({version:built.version,language:'brickwright-cad-script',parameters:{},source:built.source},t('Sweep'));
+     const doc=session.state.document,pipe=!prof.value;
+     const built=pipe?buildSketchPipeSource(doc,rail.value,Number(diameter.value),wall.value===''?undefined:Number(wall.value)):buildSketchSweepSource(doc,prof.value,rail.value,{twist:Number(twist.value),scale:Number(end.value)/100});
+     const id=session.addCode({version:built.version,language:'brickwright-cad-script',parameters:{},source:built.source},pipe?t('Pipe'):t('Sweep'));
      options.say(t`Created sweep ${session.state.document.nodes[id].name}.`);
      hide();
     }catch(e){err.textContent=e instanceof Error?e.message:String(e);}
    };
-   body.append(prof,rail,apply);
+   show();
+   body.append(labelled(t('Profile'),prof),labelled(t('Path'),rail),...pipeFields,...sweepFields,apply);
   }
   panel.hidden=false;
  }

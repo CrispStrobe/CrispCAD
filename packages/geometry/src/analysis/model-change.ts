@@ -40,7 +40,7 @@ export function scriptParts(shape:CodeShape,count=new Map<string,number>(),times
  const leaf=(kind:string)=>count.set(kind,(count.get(kind)??0)+times);
  switch(shape.kind){
   case 'box':case 'cylinder':case 'frustum':case 'sphere':case 'polyhedron':case 'extrude':leaf(shape.kind);break;
-  case 'profile-extrude':case 'revolve':profileParts(shape.profile,count,times);break;
+  case 'profile-extrude':case 'revolve':case 'sweep':profileParts(shape.profile,count,times);break;
   case 'repeat':scriptParts(shape.shape,count,times*shape.count);break;
   default:
    if('shapes' in shape)for(const s of shape.shapes)scriptParts(s,count,times);

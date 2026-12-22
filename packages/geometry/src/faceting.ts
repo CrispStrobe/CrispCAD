@@ -6,6 +6,7 @@
 import {evaluateExtrusion,evaluatePattern,evaluateRevolution,featureValue,holeProfile,sketchBulgeArc,sketchBulgeTessellation,smoothLoftCurves,smoothLoftVolume,SMOOTH_LOFT_TOLERANCE} from '@brickwright/cad-core';
 import type {CadDocument,CodeProfile,CodeShape,SketchLoop,SketchPoint,SketchProfile,SolidNode,Vec3} from '@brickwright/cad-core';
 import type {CrossSection,Manifold,ManifoldToplevel} from 'manifold-3d';
+import {sweepFaceting} from './sweep.js';
 
 /** The most the volume can be off (mm³), and the most the surface can stand back from the curve (mm). */
 export interface Faceting {volume:number;sag:number}
@@ -109,6 +110,7 @@ export function shapeFaceting(shape:CodeShape,tools:FacetingTools,cache=new Map<
    case 'sphere':return scaled(unitSphere(tools.module,shape.segments),[shape.radius,shape.radius,shape.radius]);
    case 'profile-extrude':{const f=profileFaceting(shape.profile,tools),grow=Math.max(1,...shape.scaleTop);return {volume:f.area*shape.height*Math.max(1,shape.scaleTop[0]*shape.scaleTop[1]),sag:f.sag*grow};}
    case 'revolve':return turned(tools.profile(shape.profile).toPolygons() as unknown as Ring[],profileFaceting(shape.profile,tools),shape.angle,shape.segments);
+   case 'sweep':return sweepFaceting(tools.profile(shape.profile),profileFaceting(shape.profile,tools),shape.sweep,tools.solid(shape).surfaceArea());
    case 'polyhedron':{
     if(!shape.smooth&&!shape.ruled)return NONE;
     // Between two rings each side is drawn as four triangles round its middle. Where the side is twisted, the true
@@ -154,6 +156,7 @@ export function finerShape(s:CodeShape,times:number):CodeShape{
  if(s.kind==='sphere')return {...s,segments:more(s.segments,times,256)};
  if(s.kind==='cylinder'||s.kind==='frustum')return {...s,segments:more(s.segments,times)};
  if(s.kind==='revolve')return {...s,segments:more(s.segments,times),profile:finerProfile(s.profile,times)};
+ if(s.kind==='sweep')return {...s,sweep:{...s.sweep,segments:more(s.sweep.segments,times)},profile:finerProfile(s.profile,times)};
  if(s.kind==='profile-extrude')return {...s,profile:finerProfile(s.profile,times)};
  if('shapes'in s)return {...s,shapes:s.shapes.map(q=>finerShape(q,times))} as CodeShape;
  return 'shape'in s?{...s,shape:finerShape(s.shape,times)} as CodeShape:s;

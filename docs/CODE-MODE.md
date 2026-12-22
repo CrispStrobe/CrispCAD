@@ -377,6 +377,27 @@ that predate it refuse version 46 ("unsupported format, version or units") as we
 itself. Programs without the option, and documents without such programs, are unchanged and keep
 their version; the option changes no program revision.
 
+### Sweeps
+
+`sweep(profile, path, {twist: 90, scale: 0.5, segments: 96})` (2026-12-22) moves a 2D profile along a path. The path is a
+list of points; `arc([via], [to])` in place of a point is a circular arc through `via` that ends at `to`:
+
+```text
+return sweep(circle2d(5, 96), [[0,0,0], [0,0,20], arc([5.857864376,0,34.142135624], [20,0,40]), [50,0,40]]);
+```
+
+The profile's origin runs on the path. Its Y axis points up at the start, or along +Y where the path rises steeper than
+about 65 degrees, and from there turns only as much as the path does. Straight lines may meet in a corner, which is mitred; an
+arc has to run on in the direction of its neighbours. A path that ends where it starts closes. Paths with corners and closed
+paths must lie in one plane, and cannot twist or change size. `twist` (degrees) and `scale` (size at the end) change evenly
+along the length; `segments` (16 to 2,048) is how finely the triangle mesh follows the path. A sweep that would run through
+itself is refused.
+
+The exact kernel makes true surfaces from lines and arcs, not facets. Curved sides that a sketch profile draws with an arc
+other than a full circle are still swept with the straight sides the sketch shows. Splines are not available as paths.
+Sweeps cannot be exported to OpenSCAD or JSCAD. A document that holds a program calling `sweep` is **document version 88**;
+`checkDocument` refuses it below 88.
+
 For `loft` and `smoothLoft`, the existing source/token/mesh budgets still apply. Additional loft limits are
 128 sections, 256 vertices per section, 4,096 total vertices and 131,072 section
 intersection comparisons. No input is resampled to fit. Native edits retain their

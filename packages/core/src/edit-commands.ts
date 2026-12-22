@@ -19,14 +19,14 @@ import type {ParameterUnit,ParametricDesign} from './parameters.js';
 import {physicsMaterials} from './simulation.js';
 import type {ExplodeBodyBounds} from './assembly.js';
 import {deletionImpact,unknownDeletionImpact} from './deletion-impact.js';
-import {buildSketchLoftSource,buildSketchSweepSource} from './loft-sweep.js';
+import {buildSketchLoftSource,buildSketchPipeSource,buildSketchSweepSource} from './loft-sweep.js';
 import {buildProjectedSketchProfile,resolvePlaneChoice} from './sketch-project.js';
 import {bodySteps} from './body-steps.js';
 import {formatModelReview,reviewDocument} from './model-review.js';
 import {axisIndex,computeAlignOffsets,computeDistributeOffsets,measureBoxDistance,measurePointDistance} from './align.js';
 import type {AlignAxis,AlignMode,DistributeMode} from './align.js';
 
-export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','align','distribute','distance','text','convert-solid','loft','sweep-path','datum-plane','step','project-sketch','extrude-sketch','review','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
+export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','align','distribute','distance','text','convert-solid','loft','sweep-path','pipe','datum-plane','step','project-sketch','extrude-sketch','review','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
 export type EditCommandName=typeof EDIT_COMMANDS[number];
 /** Body bounds in world millimetres, for `drop` (the assembly host's `bounds`). */
 export interface EditHost {bounds(doc:CadDocument,signal?:AbortSignal):Promise<ExplodeBodyBounds[]>}
@@ -288,13 +288,18 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
    return t`Lofted ${ids.length} sketches into ${target.state.document.nodes[madeId].name}.`;
   }};
  }
- if(name==='sweep-path'){
-  const usage=t('Usage: sweep-path "ProfileSketch" "PathSketch" [--steps <n>] [--name "name"].');
-  const names2:string[]=[];let steps=16,customName:string|undefined;
+ if(name==='sweep-path'||name==='pipe'){
+  const pipe=name==='pipe',usage=pipe?t('Usage: pipe "PathSketch" <diameter mm> [--wall <mm>] [--name "name"].'):t('Usage: sweep-path "ProfileSketch" "PathSketch" [--twist <deg>] [--scale <factor>] [--name "name"].');
+  const names2:string[]=[];let twist=0,scale=1,wall:number|undefined,customName:string|undefined;
   for(let i=0;i<tokens.length;i++){
-   const tok=tokens[i];
-   if(!tok.quoted&&tok.value.toLowerCase()==='--steps'){const v=Number(tokens[++i]?.value);if(!Number.isInteger(v)||v<2||v>64)throw new Error(usage);steps=v;}
-   else if(!tok.quoted&&tok.value.toLowerCase()==='--name'){customName=tokens[++i]?.value.trim();if(!customName)throw new Error(usage);}
+   const tok=tokens[i],flag=tok.quoted?'':tok.value.toLowerCase(),number=(least:number,most:number)=>{const text=tokens[++i]?.value,v=Number(text);if(!text||!(v>=least&&v<=most))throw new Error(usage);return v;};
+   // Sweeps were made of so many straight pieces before document version 88; recorded commands still say how many.
+   if(flag==='--steps'&&!pipe)number(2,64);
+   else if(flag==='--twist'&&!pipe)twist=number(-36000,36000);
+   else if(flag==='--scale'&&!pipe)scale=number(.01,100);
+   else if(flag==='--wall'&&pipe)wall=number(.01,50000);
+   else if(flag==='--name'){customName=tokens[++i]?.value.trim();if(!customName)throw new Error(usage);}
+   else if(flag.startsWith('--'))throw new Error(usage);
    else names2.push(tok.value);
   }
   if(names2.length!==2)throw new Error(usage);
@@ -305,12 +310,14 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
    if(matches.length!==1)throw new Error(t`Choose one existing sketch ID or unique name: ${label}`);
    return matches[0].id;
   };
-  const [profileId,pathId]=names2.map(resolveSketch);
-  const built=buildSketchSweepSource(doc,profileId,pathId,steps);
-  const invocation=invocationOf('sweep-path',[quote(profileId),quote(pathId),'--steps',String(steps),...(customName?['--name',quote(customName)]:[])]);
+  const pathId=resolveSketch(names2[pipe?0:1]),profileId=pipe?undefined:resolveSketch(names2[0]),diameter=pipe?Number(names2[1]):0;
+  if(pipe&&!(diameter>0))throw new Error(usage);
+  const built=profileId===undefined?buildSketchPipeSource(doc,pathId,diameter,wall):buildSketchSweepSource(doc,profileId,pathId,{twist,scale});
+  const named=customName?['--name',quote(customName)]:[];
+  const invocation=profileId===undefined?invocationOf('pipe',[quote(pathId),String(diameter),...(wall===undefined?[]:['--wall',String(wall)]),...named]):invocationOf('sweep-path',[quote(profileId),quote(pathId),...(twist?['--twist',String(twist)]:[]),...(scale!==1?['--scale',String(scale)]:[]),...named]);
   return {invocation,edits:true,run(target){
-   const madeId=target.addCode({version:built.version,language:'brickwright-cad-script',parameters:{},source:built.source},customName??t('Sweep'));
-   return t`Swept ${doc.sketches![profileId].name} along ${doc.sketches![pathId].name} into ${target.state.document.nodes[madeId].name}.`;
+   const madeId=target.addCode({version:built.version,language:'brickwright-cad-script',parameters:{},source:built.source},customName??(pipe?t('Pipe'):t('Sweep'))),made=target.state.document.nodes[madeId].name,along=doc.sketches![pathId].name;
+   return profileId===undefined?t`Made ${made} along ${along}.`:t`Swept ${doc.sketches![profileId].name} along ${along} into ${made}.`;
   }};
  }
  if(name==='datum-plane'){

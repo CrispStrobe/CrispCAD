@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /** The newest document version this code reads and writes: the one place to raise it (with the type of
  * CadDocument.version). Readers of a project, its model source included, accept everything up to it. */
-export const LATEST_DOCUMENT_VERSION=87;
+export const LATEST_DOCUMENT_VERSION=88;
 /** Document version that introduces per-body collision proxy modes and explicit collision pair exclusions. */
 export const COLLISION_PROXY_DOCUMENT_VERSION = 80 as const;
 /** Document version that introduces four-boundary-curve Coons surface patches (`from: 'coons'`). */
@@ -18,4 +18,6 @@ export const VARIABLE_FILLET_DOCUMENT_VERSION = 85 as const;
 export const DIRECT_FACE_DOCUMENT_VERSION = 86 as const;
 /** Document version that introduces direct face push-pull / offset (`offset-faces` on `exact-feature`). */
 export const OFFSET_FACE_DOCUMENT_VERSION = 87 as const;
+/** Document version that introduces CAD Script `sweep`: a profile along a path of lines and arcs. */
+export const SWEEP_DOCUMENT_VERSION = 88 as const;
 export const isDocumentVersion=(value:unknown,oldest=1):boolean=>Number.isInteger(value)&&(value as number)>=oldest&&(value as number)<=LATEST_DOCUMENT_VERSION;
