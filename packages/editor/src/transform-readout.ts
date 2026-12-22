@@ -9,13 +9,39 @@ export interface TransformPreview {screenBounds?:ScreenRect;resizing?:boolean;di
 /** Numbers attach to projected axes/handles; view previews never create model edits. */
 export function mountTransformReadout(parent:HTMLElement,session:CadSession,onError:(e:unknown)=>void,onVisibilityChange?:(visible:boolean)=>void){
  const panel=document.createElement('section');panel.className='transform-readout';panel.setAttribute('aria-label',t('On-canvas parameters'));panel.hidden=true;parent.append(panel);
+ // P45c: non-blocking live dimension pill shown only while actively dragging or resizing.
+ const dragPill=document.createElement('div');dragPill.className='drag-dimension-pill';dragPill.setAttribute('aria-live','off');dragPill.hidden=true;parent.append(dragPill);
  const ns='http://www.w3.org/2000/svg',guides=document.createElementNS(ns,'svg');guides.classList.add('readout-guides');guides.setAttribute('aria-hidden','true');panel.append(guides);
- let visible=false,last:TransformPreview|undefined;
+ let visible=false,last:TransformPreview|undefined,dragStartPos:[number,number,number]|null=null;
+ const fmt=(v:number)=>Number(v.toFixed(1)).toString();
+ const fmtSigned=(v:number)=>{const n=Number(v.toFixed(1));return n>0?`+${n}`:String(n);};
  const lines=['X','Y','Z'].map(axis=>{const line=document.createElementNS(ns,'line');line.dataset.axis=axis;guides.append(line);return line;});
  const inputs=['X','Y','Z'].map((axis,index)=>{const input=document.createElement('input');input.type='number';input.step='.1';input.className='axis-number';input.dataset.axis=axis;panel.append(input);
   input.addEventListener('change',()=>{if(!last||last.dragging)return;const key=last.mode==='rotate'?'rotation':last.mode==='scale'?'scale':'position';try{const value=Number(input.value);if(!input.value.trim()||!Number.isFinite(value))throw new Error(t('Enter a finite numeric value'));session.transform(last.poses.map(({id})=>{const transform=structuredClone(session.state.document.nodes[id].transform);transform[key][index]=value;return {id,transform};}));}catch(error){onError(error);}refresh({...last,poses:last.poses.filter(p=>!!session.state.document.nodes[p.id]).map(p=>({id:p.id,transform:structuredClone(session.state.document.nodes[p.id].transform)}))});});
   input.addEventListener('keydown',e=>{if(fineNumberKeys(input,e))return;e.stopPropagation();if(e.key==='Enter'){e.preventDefault();input.blur();}else if(e.key==='Escape'){input.value=String(last?.poses[0]?.transform[last.mode==='rotate'?'rotation':last.mode==='scale'?'scale':'position'][index]??0);input.blur();}});return input;});
- function refresh(next:TransformPreview){last=next;panel.hidden=!visible||!next.poses.length||next.mode==='select'&&next.dimensionHandles!==false&&!next.dragging||next.mode==='scale'&&next.dimensionHandles!==false||!!next.resizing;if(panel.hidden)return;const key=next.mode==='rotate'?'rotation':next.mode==='scale'?'scale':'position',name=key==='rotation'?'Rotation':key==='scale'?'Scale':'Position';
+ function updateDragPill(next:TransformPreview){
+  const active=(next.dragging||!!next.resizing)&&next.poses.length>0;
+  if(!active){dragPill.hidden=true;dragStartPos=null;return;}
+  const pose=next.poses[0].transform;
+  if(!dragStartPos)dragStartPos=[...pose.position];
+  let text='';
+  if((next.resizing||next.mode==='scale')&&next.bounds){
+   const w=next.bounds.max[0]-next.bounds.min[0],d=next.bounds.max[1]-next.bounds.min[1],h=next.bounds.max[2]-next.bounds.min[2];
+   text=`${fmt(w)} × ${fmt(d)} × ${fmt(h)} mm`;
+  }else if(next.mode==='rotate'){
+   text=`${fmt(pose.rotation[0])}° · ${fmt(pose.rotation[1])}° · ${fmt(pose.rotation[2])}°`;
+  }else{
+   const dx=pose.position[0]-dragStartPos[0],dy=pose.position[1]-dragStartPos[1],dz=pose.position[2]-dragStartPos[2];
+   text=`Δ ${fmtSigned(dx)}, ${fmtSigned(dy)}, ${fmtSigned(dz)} mm`;
+  }
+  dragPill.textContent=text;
+  const cx=next.screenBounds?(next.screenBounds.left+next.screenBounds.right)/2:parent.clientWidth/2;
+  const top=next.screenBounds?next.screenBounds.top-14:44;
+  dragPill.style.left=`${Math.max(84,Math.min(parent.clientWidth-84,cx))}px`;
+  dragPill.style.top=`${Math.max(24,Math.min(parent.clientHeight-56,top))}px`;
+  dragPill.hidden=false;
+ }
+ function refresh(next:TransformPreview){last=next;updateDragPill(next);panel.hidden=!visible||!next.poses.length||next.mode==='select'&&next.dimensionHandles!==false&&!next.dragging||next.mode==='scale'&&next.dimensionHandles!==false||!!next.resizing;if(panel.hidden)return;const key=next.mode==='rotate'?'rotation':next.mode==='scale'?'scale':'position',name=key==='rotation'?'Rotation':key==='scale'?'Scale':'Position';
   panel.dataset.dragging=String(next.dragging);panel.dataset.valid=String(next.valid);
   const occupied:ScreenRect[]=[];
   inputs.forEach((input,i)=>{const axis=['X','Y','Z'][i],property=`${key}${axis}`,anchor=next.axes.find(a=>a.axis===axis),line=lines[i];
@@ -34,5 +60,5 @@ export function mountTransformReadout(parent:HTMLElement,session:CadSession,onEr
    input.style.left=`${x}px`;input.style.top=`${y}px`;input.dataset.anchorX=String(anchor.point[0]);input.dataset.anchorY=String(anchor.point[1]);
   });
  }
- return {update:refresh,get visible(){return visible;},setVisible(value:boolean){visible=value;if(last)refresh(last);onVisibilityChange?.(value);},dispose(){panel.remove();}};
+ return {update:refresh,get visible(){return visible;},setVisible(value:boolean){visible=value;if(last)refresh(last);onVisibilityChange?.(value);},dispose(){panel.remove();dragPill.remove();}};
 }

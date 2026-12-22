@@ -1445,8 +1445,9 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       if(d.version>=5&&node.provenance)for(const child of node.inputs)d.nodes[child].provenance=[...new Set([...(d.nodes[child].provenance??[]),...node.provenance])];
       d.roots.splice(d.roots.indexOf(id), 1, ...node.inputs); delete d.nodes[id];pruneModelProvenance(d);if(d.parametric)d.parametric.bindings=d.parametric.bindings.filter(b=>b.nodeId!==id); return [...node.inputs];
     }); },
-    duplicate(ids: readonly string[] = selection) { commit('Duplicate', d => {
+    duplicate(ids: readonly string[] = selection, offset?: { position?: Vec3; rotation?: Vec3; scale?: Vec3 }) { commit('Duplicate', d => {
       const roots = ids.filter(id => d.roots.includes(id)); if (!roots.length) throw new Error(t('Select a top-level body'));
+      const dx=offset?.position?.[0]??10,dy=offset?.position?.[1]??0,dz=offset?.position?.[2]??0;
       const sourceBindings=d.parametric?.bindings.slice()??[];
       const copied: string[] = []; const copiedSketches=new Map<string,string>(); const allCopied = new Map<string,string>();
       for (const root of roots) {
@@ -1462,8 +1463,12 @@ export function createCadSession(initial: CadDocument = createDocument(), option
           if(isSketchFeature(n)){let sketchId=copiedSketches.get(n.sketchId);if(!sketchId){sketchId=newId();copiedSketches.set(n.sketchId,sketchId);const sketch=structuredClone(d.sketches![n.sketchId]);sketch.id=sketchId;sketch.profile.id=newId();delete sketch.artworkSourceId;delete sketch.artworkProfile;d.sketches![sketchId]=sketch;}n.sketchId=sketchId;}
           d.nodes[next] = n; return next;
         };
-        const id = copy(root); const n = d.nodes[id]; n.name=uniqueObjectName(n.name.replace(/(?: copy| Kopie)(?: \d+)?$/,'')+t(' copy'),new Set(d.roots.map(id=>d.nodes[id].name))); n.transform.position[0] += 10; d.roots.push(id); copied.push(id); for(const [old,next] of map)allCopied.set(old,next);
-        if(d.parametric)d.parametric.bindings.push(...sourceBindings.filter(b=>map.has(b.nodeId)).map(b=>({...b,nodeId:map.get(b.nodeId)!,expression:b.nodeId===root&&b.property==='positionX'?offsetPositionExpression(b.expression,d.parametric!,10):b.expression})));
+        const id = copy(root); const n = d.nodes[id]; n.name=uniqueObjectName(n.name.replace(/(?: copy| Kopie)(?: \d+)?$/,'')+t(' copy'),new Set(d.roots.map(id=>d.nodes[id].name)));
+        n.transform.position[0] += dx; n.transform.position[1] += dy; n.transform.position[2] += dz;
+        if(offset?.rotation){n.transform.rotation[0]+=offset.rotation[0];n.transform.rotation[1]+=offset.rotation[1];n.transform.rotation[2]+=offset.rotation[2];}
+        if(offset?.scale){n.transform.scale[0]*=offset.scale[0];n.transform.scale[1]*=offset.scale[1];n.transform.scale[2]*=offset.scale[2];}
+        d.roots.push(id); copied.push(id); for(const [old,next] of map)allCopied.set(old,next);
+        if(d.parametric)d.parametric.bindings.push(...sourceBindings.filter(b=>map.has(b.nodeId)).map(b=>({...b,nodeId:map.get(b.nodeId)!,expression:b.nodeId===root&&b.property==='positionX'&&dx!==0?offsetPositionExpression(b.expression,d.parametric!,dx):b.expression})));
       }
       // A feature on a feature names the inner one's faces by id: its mesh stays valid, its key changes.
       carryExactFeatureKeys(d,d,allCopied);

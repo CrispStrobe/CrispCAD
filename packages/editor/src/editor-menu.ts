@@ -149,6 +149,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('view',1,'bottom','Bottom view'),
  entry('view',2,'projection','Toggle projection'),
  entry('view',2,'workplane','Show workplane'),
+ entry('view',2,'workplane-face','Workplane on face',{hint:'Click any face to place a temporary workplane on it (Shift+W); invoke again to reset to ground'}),
  entry('view',2,'section-analysis','Section analysis…',{hint:'Slice the 3D view with a live section plane to inspect inside parts'}),
  entry('view',2,'readout','Show on-canvas parameters'),
  entry('view',2,'objects','Objects'),

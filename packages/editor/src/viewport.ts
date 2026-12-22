@@ -47,6 +47,7 @@ import type {MoveSnapBody,MoveSnapFace,MoveSnapPlane,MoveSnapResult} from './mov
 const RAD = Math.PI / 180;
 export type ViewDirection = 'top' | 'bottom' | 'front' | 'back' | 'right' | 'left' | 'iso';
 export interface SectionPlaneSpec { readonly normal: Vec3; readonly offset: number; readonly showPlane?: boolean }
+export interface WorkplaneFrame { readonly origin: Vec3; readonly normal: Vec3 }
 const directions: Record<ViewDirection, [number, number, number]> = { top: [0, -0.00001, 1], bottom: [0, -0.00001, -1], front: [0, -1, 0], back: [0, 1, 0], right: [1, 0, 0], left: [-1, 0, 0], iso: [1, -1.4, 1] };
 export function mountViewport(container: HTMLElement, session: CadSession, onError: (e: unknown) => void,appearance?:{background:string;baseplate:string}) {
   const colours={background:'#111e29',baseplate:'#233644',...appearance};const validColour=(value:string)=>/^#[0-9a-f]{6}$/i.test(value);if(!validColour(colours.background)||!validColour(colours.baseplate))throw new Error(t('Choose a six-digit colour'));
@@ -72,6 +73,28 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
   plate.material.depthWrite=false;plate.renderOrder=-10;
   for(const lines of [grid,majorGrid]){lines.material.depthWrite=false;lines.material.transparent=true;lines.renderOrder=lines===grid?-9:-8;}majorGrid.material.opacity=.55;grid.material.opacity=.4;
   const border = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-200,-200,0), new THREE.Vector3(200,-200,0), new THREE.Vector3(200,200,0), new THREE.Vector3(-200,200,0)]), new THREE.LineBasicMaterial({ color: '#c5a35d' })); workplane.add(border);
+  let customWorkplane: WorkplaneFrame | null = null;
+  function setWorkplaneFrame(frame: WorkplaneFrame | null) {
+    customWorkplane = frame ? { origin: [...frame.origin] as Vec3, normal: [...frame.normal] as Vec3 } : null;
+    if (frame) {
+      const n = new THREE.Vector3(...frame.normal).normalize();
+      const up = new THREE.Vector3(0, 0, 1);
+      const q = n.dot(up) < -1 + 1e-6 ? new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI) : new THREE.Quaternion().setFromUnitVectors(up, n);
+      workplane.position.set(...frame.origin);
+      workplane.quaternion.copy(q);
+      (border.material as THREE.LineBasicMaterial).color.set('#f59e0b');
+      workplane.visible = true;
+      canvas.dataset.customWorkplane = 'true';
+    } else {
+      workplane.position.set(0, 0, 0);
+      workplane.quaternion.identity();
+      (border.material as THREE.LineBasicMaterial).color.set('#c5a35d');
+      delete canvas.dataset.customWorkplane;
+    }
+    workplane.updateMatrix();
+    workplane.updateMatrixWorld(true);
+    scheduleDraw();
+  }
   const axes = new THREE.AxesHelper(45); scene.add(axes);
   const textSprites: THREE.Sprite[] = [];
   function label(text: string, x: number, y: number, color = '#afc1c9') {
@@ -1008,11 +1031,34 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       camera = next; orbit.object = camera; gizmo.camera = camera; orbit.update(); draw();
     },
     setWorkplaneVisible(visible: boolean) { workplane.visible = visible; axes.visible = visible; draw(); },
+    setWorkplaneFrame,
+    getWorkplaneFrame: () => customWorkplane ? { origin: [...customWorkplane.origin] as Vec3, normal: [...customWorkplane.normal] as Vec3 } : null,
     setSectionPlane,
     modelBounds: currentModelBounds,
     dropSelection() {
       cancelTransform(); const updates: { id: string; transform: Transform }[] = [];
-      for (const id of selected) { if (!session.state.document.roots.includes(id)) continue; const mesh = meshes.get(id); if (!mesh) continue; const bounds = new THREE.Box3().setFromObject(mesh); if (bounds.isEmpty()) continue; const transform = structuredClone(session.state.document.nodes[id].transform); transform.position[2] -= bounds.min.z; updates.push({ id, transform }); }
+      for (const id of selected) {
+        if (!session.state.document.roots.includes(id)) continue;
+        const mesh = meshes.get(id); if (!mesh) continue;
+        const bounds = new THREE.Box3().setFromObject(mesh); if (bounds.isEmpty()) continue;
+        const transform = structuredClone(session.state.document.nodes[id].transform);
+        if (customWorkplane) {
+          const n = new THREE.Vector3(...customWorkplane.normal).normalize();
+          const origin = new THREE.Vector3(...customWorkplane.origin);
+          // Find the minimum signed distance of the 8 AABB corners to the temporary workplane.
+          let minDist = Infinity;
+          for (const x of [bounds.min.x, bounds.max.x]) for (const y of [bounds.min.y, bounds.max.y]) for (const z of [bounds.min.z, bounds.max.z]) {
+            const dist = new THREE.Vector3(x, y, z).sub(origin).dot(n);
+            if (dist < minDist) minDist = dist;
+          }
+          if (Number.isFinite(minDist)) {
+            transform.position = [transform.position[0] - n.x * minDist, transform.position[1] - n.y * minDist, transform.position[2] - n.z * minDist];
+          }
+        } else {
+          transform.position[2] -= bounds.min.z;
+        }
+        updates.push({ id, transform });
+      }
       if (updates.length) session.transform(updates);
     },
     setMode(mode: 'select' | 'translate' | 'rotate' | 'scale') {if(surfacePlacement.active)endPlacement(); cancelTransform();activeMode=mode;canvas.dataset.mode=mode;if(mode!=='select'){gizmo.setMode(mode); gizmo.setSpace(mode === 'scale' ? 'local' : 'world');}placeGizmo();draw(); },

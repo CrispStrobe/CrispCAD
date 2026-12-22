@@ -41,6 +41,7 @@ import type {CameraGestures,NavigationPreset} from './camera-input.js';
 export type {CameraGestures,NavigationPreset} from './camera-input.js';
 import { mountViewport } from './viewport.js';
 import { tryRigidTransformResult } from './rigid-transform-fastpath.js';
+import { createSmartDuplicate } from './smart-duplicate.js';
 import { editorStyle } from './style.js';
 import {themedEditorStyle} from './color-mode.js';
 import type {CadColorMode} from './color-mode.js';
@@ -195,7 +196,7 @@ export interface CadEditorOptions {
 export interface CadCommandState {canUndo:boolean;canRedo:boolean;hasSelection:boolean;canDelete:boolean;canCombine:boolean;canExport:boolean;hasBodies:boolean;ready:boolean}
 /** The sheet that datums and tolerance frames go on from the menu: the first exact assembly sheet. */
 function exactDrawingSheet(doc:CadDocument){return doc.drawings?.find(sheet=>sheet.exactEdges===true&&isAssemblyDrawingSource(sheet.source));}
-export type CadCommand='freeform-prototype'|'new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-freecad'|'import-lyl'|'import-kicad'|'import-ldraw'|'ldraw-part'|'import-kcad'|'kcad-workspace'|'licences'|'connect-agent'|'first-steps'|'export'|'slice-print'|'open-in-slicer'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'section-analysis'|'objects'|'properties'|'drop'|'align-bodies'|'measure-ruler'|'add-text'|'parameters'|'printer'|'shapes'|'sketch'|'sketch-path'|'revolve'|'loft-sketches'|'sweep-sketch'|'datum-planes'|'project-sketch'|'model-review'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'round-edges'|'bevel-edges'|'tilt-faces'|'hollow-body'|'defeature-faces'|'offset-faces'|'sheet-plate'|'flange'|'hem-sheet'|'bend-sheet'|'cut-out-sheet'|'sketch-on-face'|'script-number'|'flat-pattern'|'surface-edges'|'surface-points'|'thicken-sheet'|'join-sheets'|'fillet-sheets'|'cut-with-sheet'|'trim-sheet'|'extend-sheet'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'convert-solid'|'repair-mesh'|'lay-flat'|'fit-bed'|'print-estimate'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance'|'building-instructions'|'joint';
+export type CadCommand='freeform-prototype'|'new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-freecad'|'import-lyl'|'import-kicad'|'import-ldraw'|'ldraw-part'|'import-kcad'|'kcad-workspace'|'licences'|'connect-agent'|'first-steps'|'export'|'slice-print'|'open-in-slicer'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'workplane-face'|'section-analysis'|'objects'|'properties'|'drop'|'align-bodies'|'measure-ruler'|'add-text'|'parameters'|'printer'|'shapes'|'sketch'|'sketch-path'|'revolve'|'loft-sketches'|'sweep-sketch'|'datum-planes'|'project-sketch'|'model-review'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'round-edges'|'bevel-edges'|'tilt-faces'|'hollow-body'|'defeature-faces'|'offset-faces'|'sheet-plate'|'flange'|'hem-sheet'|'bend-sheet'|'cut-out-sheet'|'sketch-on-face'|'script-number'|'flat-pattern'|'surface-edges'|'surface-points'|'thicken-sheet'|'join-sheets'|'fillet-sheets'|'cut-with-sheet'|'trim-sheet'|'extend-sheet'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'convert-solid'|'repair-mesh'|'lay-flat'|'fit-bed'|'print-estimate'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance'|'building-instructions'|'joint';
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag); element.className = className; if (text !== undefined) element.textContent = text; return element;
 }
@@ -1314,6 +1315,31 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   button('Home', () => viewport.frame('iso'), viewActions); button('Fit', () => viewport.frame(undefined,true), viewActions);
   button('Zoom in', () => viewport.zoom(1.25), viewActions); button('Zoom out', () => viewport.zoom(0.8), viewActions);
   let ortho = false; const projectionButton = button('Orthographic view', () => { ortho = !ortho; viewport.setProjection(ortho); projectionButton.setAttribute('aria-pressed', String(ortho)); }, viewActions); projectionButton.setAttribute('aria-pressed', 'false');
+  const smartDuplicate = createSmartDuplicate();
+  function runSmartDuplicate() {
+    const result = smartDuplicate.duplicate(session);
+    if (result.smart && result.delta) {
+      const [dx, dy, dz] = result.delta.position.map(v => Number(v.toFixed(1)));
+      message.textContent = t`Smart duplicated (Δ ${dx}, ${dy}, ${dz} mm)`;
+    }
+  }
+  function toggleFaceWorkplane() {
+    if (viewport.getWorkplaneFrame()) {
+      viewport.setWorkplaneFrame(null);
+      message.textContent = t('Workplane reset to ground plane.');
+      return;
+    }
+    message.textContent = t('Click any face to place the temporary workplane, or click empty space to reset.');
+    viewport.pickPoint(hit => {
+      if (!hit || !hit.normal) {
+        viewport.setWorkplaneFrame(null);
+        message.textContent = t('Workplane reset to ground plane.');
+        return;
+      }
+      viewport.setWorkplaneFrame({ origin: hit.point, normal: hit.normal });
+      message.textContent = t('Workplane placed on face. Press Shift+W or choose Workplane on face again to reset.');
+    });
+  }
   let planeVisible = true; const planeButton = button('Show workplane', () => { planeVisible = !planeVisible; viewport.setWorkplaneVisible(planeVisible); planeButton.setAttribute('aria-pressed', String(planeVisible)); }, viewActions); planeButton.setAttribute('aria-pressed', 'true');
   let multi = false; const multiButton = button('Multi-select', () => { multi = !multi; viewport.setMultiSelect(multi); multiButton.setAttribute('aria-pressed', String(multi)); }, viewActions); multiButton.setAttribute('aria-pressed', 'false');
   const viewSelect = el('select'); viewSelect.setAttribute('aria-label', 'View direction');
@@ -1850,7 +1876,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     else if(!command&&key==='s'&&session.state.selection.length)action=()=>session.setRole('solid');
     else if (!command && key === 'c') action=()=>setSurfaceSnap(!viewport.surfaceSnap);
     else if (!command && key === 'd') action = () => viewport.dropSelection();
-    else if (command && key === 'd') action = () => session.duplicate();
+    else if (command && key === 'd') action = () => runSmartDuplicate();
     else if (command && key === 'c') action=()=>copySelection();
     else if (command && key === 'x') action=()=>copySelection(true);
     else if (command && key === 'v') action=()=>pasteSelection();
@@ -1867,6 +1893,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     else if (!command&&['+','=','-','_'].includes(key))action=()=>viewport.zoom(key==='-'||key==='_'?1/1.2:1.2);
     else if (!command&&/^[1-6]$/.test(key))action=()=>{viewport.setView((['front','right','top','back','left','bottom'] as const)[Number(key)-1]);if(event.shiftKey)viewport.frame(undefined,true);};
     else if (key.startsWith('arrow')&&!session.state.selection.length)action=()=>command?viewport.pan(key==='arrowleft'?-30:key==='arrowright'?30:0,key==='arrowup'?-30:key==='arrowdown'?30:0):viewport.orbit(key==='arrowleft'?-Math.PI/6/.005:key==='arrowright'?Math.PI/6/.005:0,key==='arrowup'?-Math.PI/6/.005:key==='arrowdown'?Math.PI/6/.005:0);
+    else if (!command && event.shiftKey && key === 'w') action = () => toggleFaceWorkplane();
     else if (key === 'w') action = () => setMode('translate');
     else if (key === 'e') action = () => setMode('rotate');
     else if (key === 'r') action = () => setMode('scale');
@@ -1973,11 +2000,11 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     switch(command){
       case 'terminal':terminal.toggle();break;case 'code-workspace':kcadPanel.close();openCodeWorkspace();break;
       case 'new':await newProject();break;case 'open':await chooseOpen();break;case 'save':await deliver('bcad');break;case 'import':await chooseImport();break;case 'import-step':await importExactStep();break;case 'import-iges':await importExactIges();break;case 'import-freecad':await importFreecad();break;case 'import-lyl':await chooseLylImport();break;case 'import-kicad':await chooseKicadImport();break;case 'import-ldraw':await importLdraw();break;case 'ldraw-part':ldrawPanel.open();break;case 'import-kcad':await chooseKcadImport();break;case 'kcad-workspace':codePanel.close();kcadPanel.open();break;case 'licences':licencePanel.open();break;case 'connect-agent':livePanel.open();break;case 'first-steps':firstSteps.open();break;case 'export':if(exportButton.disabled)throw new Error(t('Build a solid before exporting'));showExport();break;case 'slice-print':if(exportButton.disabled)throw new Error(t('Build a solid before exporting'));slicerPanel.open();break;case 'open-in-slicer':await openInSlicer();break;case 'printability':if(printabilityButton.disabled)throw new Error(t('Build a solid before checking printability'));printabilityPanel.open();break;case 'manufacturing':if(manufacturingButton.disabled)throw new Error(t('Build a solid before checking for manufacturing'));manufacturingPanel.open();break;
-      case 'undo':session.undo();break;case 'redo':session.redo();break;case 'cut':await copySelection(true);break;case 'copy':await copySelection();break;case 'paste':await pasteSelection();break;case 'duplicate':session.duplicate();break;case 'delete':await deleteSelection();break;
+      case 'undo':session.undo();break;case 'redo':session.redo();break;case 'cut':await copySelection(true);break;case 'copy':await copySelection();break;case 'paste':await pasteSelection();break;case 'duplicate':runSmartDuplicate();break;case 'delete':await deleteSelection();break;
       case 'select-all':session.select(session.state.document.roots);break;case 'deselect':session.select([]);break;
       case 'select':setMode('select');break;case 'move':setMode('translate');break;case 'rotate':setMode('rotate');break;case 'scale':setMode('scale');break;
       case 'home':viewport.frame('iso');break;case 'fit':viewport.frame(undefined,true);break;case 'top':case 'front':case 'right':case 'back':case 'left':case 'bottom':viewport.setView(command);break;
-      case 'projection':projectionButton.click();break;case 'workplane':planeButton.click();break;case 'section-analysis':sectionAnalysisPanel.active?sectionAnalysisPanel.close():sectionAnalysisPanel.open();break;case 'objects':partsToggle.click();break;case 'properties':propertiesToggle.click();break;case 'drop':viewport.dropSelection();break;case 'align-bodies':alignPanel.active?alignPanel.close():alignPanel.open();break;case 'measure-ruler':rulerPanel.active?rulerPanel.close():rulerPanel.open();break;case 'add-text':{const frag=createPresetDocument('text','CrispCAD');session.insert(frag,[0,0,0],{mergeParameters:true,label:'Add 3D Text'});inspector.classList.remove('closed');inspector.classList.add('open');break;}case 'convert-solid':{const id=selectedMesh(session)?.id;if(!id)throw new Error(t('Select one imported triangle mesh body to convert.'));const made=session.convertMeshToSolid(id);message.textContent=t`Converted ${session.state.document.nodes[made].name} to an editable solid — Round, Bevel and Hollow are now available.`;break;}case 'parameters':parametersPanel.open();break;case 'printer':printerPanel.open();break;case 'sketch':sketchPanel.open();break;case 'sketch-path':pathPanel.open();break;case 'revolve':sketchPanel.openRevolution();break;case 'loft-sketches':loftPanel.open('loft');break;case 'sweep-sketch':loftPanel.open('sweep');break;case 'datum-planes':datumPanel.active?datumPanel.close():datumPanel.open();break;case 'project-sketch':projectPanel.active?projectPanel.close():projectPanel.open();break;case 'model-review':reviewPanel.active?reviewPanel.close():reviewPanel.open();break;case 'mirror':openMirror();break;case 'pattern':openPattern();break;
+      case 'projection':projectionButton.click();break;case 'workplane':planeButton.click();break;case 'workplane-face':toggleFaceWorkplane();break;case 'section-analysis':sectionAnalysisPanel.active?sectionAnalysisPanel.close():sectionAnalysisPanel.open();break;case 'objects':partsToggle.click();break;case 'properties':propertiesToggle.click();break;case 'drop':viewport.dropSelection();break;case 'align-bodies':alignPanel.active?alignPanel.close():alignPanel.open();break;case 'measure-ruler':rulerPanel.active?rulerPanel.close():rulerPanel.open();break;case 'add-text':{const frag=createPresetDocument('text','CrispCAD');session.insert(frag,[0,0,0],{mergeParameters:true,label:'Add 3D Text'});inspector.classList.remove('closed');inspector.classList.add('open');break;}case 'convert-solid':{const id=selectedMesh(session)?.id;if(!id)throw new Error(t('Select one imported triangle mesh body to convert.'));const made=session.convertMeshToSolid(id);message.textContent=t`Converted ${session.state.document.nodes[made].name} to an editable solid — Round, Bevel and Hollow are now available.`;break;}case 'parameters':parametersPanel.open();break;case 'printer':printerPanel.open();break;case 'sketch':sketchPanel.open();break;case 'sketch-path':pathPanel.open();break;case 'revolve':sketchPanel.openRevolution();break;case 'loft-sketches':loftPanel.open('loft');break;case 'sweep-sketch':loftPanel.open('sweep');break;case 'datum-planes':datumPanel.active?datumPanel.close():datumPanel.open();break;case 'project-sketch':projectPanel.active?projectPanel.close():projectPanel.open();break;case 'model-review':reviewPanel.active?reviewPanel.close():reviewPanel.open();break;case 'mirror':openMirror();break;case 'pattern':openPattern();break;
       case 'edit-mirror':openMirrorTool(session.state.selection[0],true);break;
       case 'split-body':await openSplitTool();break;
       case 'repair-mesh':openRepair();break;

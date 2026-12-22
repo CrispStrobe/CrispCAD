@@ -1266,5 +1266,11 @@ export const messages: Record<string,string> = {
   "Turn off": "Ausschalten",
   "Section plane normal ({0}, {1}, {2}) at {3} mm.": "Schnittebene Normale ({0}, {1}, {2}) bei {3} mm.",
   "Click any face on a body to align the section plane…": "Klicke auf eine Fläche eines Körpers, um die Schnittebene auszurichten…",
-  "Section analysis turned off.": "Schnittanalyse ausgeschaltet."
+  "Section analysis turned off.": "Schnittanalyse ausgeschaltet.",
+  "Workplane on face": "Arbeitsebene auf Fläche",
+  "Click any face to place a temporary workplane on it (Shift+W); invoke again to reset to ground": "Klicke auf eine Fläche, um eine temporäre Arbeitsebene darauf zu legen (Umschalt+W); erneut ausführen zum Zurücksetzen",
+  "Smart duplicated (Δ {0}, {1}, {2} mm)": "Intelligent dupliziert (Δ {0}, {1}, {2} mm)",
+  "Workplane reset to ground plane.": "Arbeitsebene auf Grundebene zurückgesetzt.",
+  "Click any face to place the temporary workplane, or click empty space to reset.": "Klicke auf eine Fläche, um die temporäre Arbeitsebene zu platzieren, oder ins Leere zum Zurücksetzen.",
+  "Workplane placed on face. Press Shift+W or choose Workplane on face again to reset.": "Arbeitsebene auf Fläche platziert. Drücke Umschalt+W oder wähle „Arbeitsebene auf Fläche“ erneut zum Zurücksetzen."
 };
