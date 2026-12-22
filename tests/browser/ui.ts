@@ -15,8 +15,8 @@ export async function clickTool(scope:Page|Locator,name:string){
  await (menu?scope.getByLabel(`${menu} menu`,{exact:true}).locator('..'):scope).getByRole('button',{name,exact:true}).click();
 }
 /** A toolbar button, wherever the width left it: narrow windows keep some of them in the More tools menu. */
-export async function toolbarButton(page:Page,name:string){
- const button=page.getByRole('button',{name,exact:true});if(!await button.isVisible())await page.getByLabel('More tools',{exact:true}).click();await button.click();
+export async function toolbarButton(page:Page,name:string,more='More tools'){
+ const button=page.getByRole('button',{name,exact:true});if(!await button.isVisible())await page.getByLabel(more,{exact:true}).click();await button.click();
 }
 export async function restoreIteration(page:Page,serial:number){
  const select=page.getByLabel('Model iteration',{exact:true});const option=select.locator('option').filter({hasText:new RegExp(`^#${serial} ·`)});
