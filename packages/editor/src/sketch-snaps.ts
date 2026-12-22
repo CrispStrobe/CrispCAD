@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import {evaluateSketch,featureValue,isSketchPoint,resolveSketchPath,sketchBulgeArc,sketchBulgeMidpoint} from '@brickwright/cad-core';
+import {arrangeDrawing,evaluateSketch,featureValue,isSketchPoint,resolveSketchPath,sketchBulgeArc,sketchBulgeMidpoint} from '@brickwright/cad-core';
 import type {CadDocument,PlanarSketch,SketchPoint} from '@brickwright/cad-core';
 
 type Line = {kind:'line'; a:SketchPoint; b:SketchPoint};
@@ -57,7 +57,8 @@ function intersections(first:Edge,second:Edge) {
 }
 
 export function sketchSnapReference(sketch:PlanarSketch, doc:CadDocument) {
- const {contour,holes=[]}=evaluateSketch(sketch,doc);
+ const profile=sketch.profile;
+ const {contour,holes=[],islands=[]}=profile.kind==='drawing'&&!arrangeDrawing(profile).areas.length?{contour:[]}:evaluateSketch(sketch,doc);
  const points:SketchSnap[]=[], edges:Edge[]=[];
  const addLoop=(vertices:SketchPoint[],bulges?:number[],closed=true)=>vertices.forEach((a,i)=>{
   points.push({kind:'Endpoint',point:a});
@@ -76,7 +77,7 @@ export function sketchSnapReference(sketch:PlanarSketch, doc:CadDocument) {
   points.push({kind:'Center',point:center});
   edges.push({kind:'circle',center,radius});
  };
- const profile=sketch.profile;
+ if(profile.kind==='drawing')for(const c of profile.curves){if(c.construction)continue;if(c.kind==='circle')addCircle(profile.points[c.center],c.radius);else addLoop([profile.points[c.from],profile.points[c.to]],c.kind==='arc'?[c.bulge,0]:undefined,false);}
  if(profile.kind==='rectangle')addLoop(contour);
  if(profile.kind==='outline')addLoop(profile.points,profile.bulges);
  if(profile.kind==='path')addLoop(resolveSketchPath(profile,doc),profile.bulges,false);
@@ -85,7 +86,7 @@ export function sketchSnapReference(sketch:PlanarSketch, doc:CadDocument) {
   if(loop.kind==='outline')addLoop(loop.points,loop.bulges);
   else addCircle([featureValue(loop.center[0],doc),featureValue(loop.center[1],doc)],featureValue(loop.radius,doc));
  }
- return {contours:profile.kind==='path'?[]:[contour,...holes],openPath:profile.kind==='path'?contour:undefined,points,edges};
+ return {contours:profile.kind==='path'?[]:[contour,...holes,...islands.flatMap(i=>[i.contour,...i.holes])].filter(c=>c.length),openPath:profile.kind==='path'?contour:undefined,points,edges};
 }
 
 type Reference = ReturnType<typeof sketchSnapReference>;

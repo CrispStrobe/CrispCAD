@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {expect,test} from '@playwright/test';
 import {reveal} from './panels.js';
+import {openSketchDialog} from './sketch-helpers.js';
 
 test('offset an editable region, reject a collapsed hole, and undo the saved edit',async({page,hasTouch})=>{
  const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click();
  await page.goto('/');
  const ready=()=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
  await ready();
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  const dialog=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await dialog.getByLabel('Sketch name').fill('Panel with bore');
  await dialog.getByLabel('Profile',{exact:true}).selectOption('region');
@@ -54,7 +55,7 @@ test('offset an arc outline and retain editable arcs after applying the draft',a
  await page.goto('/');
  const ready=()=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
  await ready();
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  const dialog=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await dialog.getByLabel('Profile',{exact:true}).selectOption('outline');
  const outline=dialog.getByLabel('Outline points X, Y (mm)');

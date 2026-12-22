@@ -282,6 +282,23 @@ export function singleShapeSketch(sketch:PlanarSketch):PlanarSketch{
  if(regions.length!==1)throw new Error(t`${sketch.name} makes ${regions.length} separate shapes; this needs one. Choose one area in the sketch.`);
  return {...sketch,profile:regionProfile(sketch.profile.id,regions[0])};
 }
+/** The shapes of a drawn sketch for drawing sheets: loops and corners are named after the curves that make them, so that
+ * dimensions stay where they are when the sketch changes. */
+export function drawnShapes(profile:SketchDrawingProfile):Exclude<SketchProfile,{kind:'drawing'}>[]{
+ return drawingRegions(profile).map(region=>{
+  const plain=regionProfile(profile.id,region),loops=[region.outer,...region.holes];
+  const named=<T extends SketchLoop>(loop:T,{kind,curves}:DrawnLoop):T=>{
+   const used=new Map<string,number>(),id=`${profile.id}-${[...curves].sort()[0]}`;if(kind==='circle')return {...loop,id};
+   return {...loop,id,vertexIds:curves.map(c=>{const n=used.get(c)??0;used.set(c,n+1);return n?`${c}-${n}`:c;})};
+  };
+  return plain.kind==='region'?{...plain,loops:plain.loops.map((loop,i)=>named(loop,loops[i]))}:plain.kind==='outline'?named(plain,region.outer):plain;
+ });
+}
+/** The model with a drawn sketch as the one shape it makes, for what draws or measures outlines. */
+export function withPlainSketch<D extends {sketches?:Record<string,PlanarSketch>}>(doc:D,sketchId:string):D{
+ const sketch=doc.sketches?.[sketchId];if(sketch?.profile.kind!=='drawing')return doc;
+ singleShapeSketch(sketch);return {...doc,sketches:{...doc.sketches,[sketchId]:{...sketch,profile:drawnShapes(sketch.profile)[0]}}};
+}
 export interface EvaluatedDrawing {contour:SketchPoint[];holes:SketchPoint[][];islands:{contour:SketchPoint[];holes:SketchPoint[][]}[];edgeIds:string[]}
 export function evaluateDrawing(profile:SketchDrawingProfile):EvaluatedDrawing{
  const regions=drawingRegions(profile).map(region=>({contour:drawnContour(region.outer),holes:region.holes.map(hole=>drawnContour(hole).reverse())}));

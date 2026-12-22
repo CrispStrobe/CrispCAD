@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {expect,test} from '@playwright/test';
 import {reveal} from './panels.js';
+import {openSketchDialog} from './sketch-helpers.js';
 
 test('pick a trim line and shorten an arc without flattening it',async({page,hasTouch})=>{
  const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click();
  await page.goto('/');
  const ready=()=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
  await ready();
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  const dialog=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await dialog.getByLabel('Profile',{exact:true}).selectOption('outline');
  const points=dialog.getByLabel('Outline points X, Y (mm)');

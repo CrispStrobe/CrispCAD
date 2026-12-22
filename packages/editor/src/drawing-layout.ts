@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import {documentGeometryKey,drawingArcId,drawingOutlines,drawingVertexId,evaluateExtrusion,featureValue,isAssemblyDrawingSource,resolveDrawingSource,sketchBulgeArc,sketchPoint,t} from '@brickwright/cad-core';
+import {documentGeometryKey,drawingArcId,drawingOutlines,drawingVertexId,evaluateExtrusion,featureValue,isAssemblyDrawingSource,resolveDrawingSource,sketchBulgeArc,sketchPoint,t,withPlainSketch} from '@brickwright/cad-core';
 import type {CadDocument,DrawingInputs,SketchPoint,Vec3} from '@brickwright/cad-core';
 import type {GeometryResult} from '@brickwright/cad-geometry';
 import {layoutAssemblyPartsList} from './assembly-parts-list.js';
@@ -44,7 +44,7 @@ export function layoutDrawing(doc:CadDocument,sheet:DrawingInputs,geometry?:Geom
   if(geometry.sourceKey&&geometry.sourceKey!==documentGeometryKey(doc))throw new Error(t('The assembly geometry changed. Refresh the drawing.'));
   return layoutAssemblyDrawing(doc,sheet,assemblyProjection(geometry),sheet.section?resolveAssemblyCut(doc,sheet.section):undefined);
  }
- const source=resolveDrawingSource(doc,sheet.source);
+ doc=withPlainSketch(doc,sheet.source.sketchId);const source=resolveDrawingSource(doc,sheet.source);
  if(!source)throw new Error(t('Drawing source unavailable. Choose another sketch extrusion.'));
  const {node,sketch}=source;
  // A part sheet draws a sketch extrusion of its own; a sketch on a face is drawn with the body it is on (assembly sheet).

@@ -6,6 +6,7 @@
 import {readFileSync} from 'node:fs';
 import {expect,test} from '@playwright/test';
 import {reveal} from './panels.js';
+import {openSketchDialog} from './sketch-helpers.js';
 
 test('datums and tolerance frames attach to exact faces and are saved with the sheet',async({page},info)=>{
  test.skip(!info.project.use.hasTouch,'A touch walkthrough: run on the ipad project.');
@@ -17,7 +18,7 @@ test('datums and tolerance frames attach to exact faces and are saved with the s
  const press=async(locator:ReturnType<typeof page.locator>)=>{if(hasTouch)await locator.tap();else await locator.click();};
 
  // A 40 × 30 × 10 plate with a Ø10 hole, as a sketch extrusion.
- await page.getByRole('button',{name:'Sketch',exact:true}).click();
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Profile',{exact:true}).selectOption('region');
  await sketch.getByLabel('Region loops (mm)').fill('0, 0 | 40, 0 | 40, 30 | 0, 30\nCIRCLE 12, 15, 5');

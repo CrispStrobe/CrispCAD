@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {expect,test} from '@playwright/test';
 import {binaryDxf} from '../dxf-binary-fixture.js';
+import {openSketchDialog} from './sketch-helpers.js';
 
 const join=(...parts:(string|number)[])=>parts.join('\n');
 // A binary DXF: an elliptical plate on one layer, and a block of two holes inserted on another.
@@ -17,7 +18,7 @@ test('imports a binary DXF with an ellipse and a block of holes as an editable r
  const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click();
  await page.goto('/');
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await press(sketch.getByText('Import DXF, DWG or SVG outline',{exact:true}));
  const file=sketch.getByLabel('Choose DXF file',{exact:true});

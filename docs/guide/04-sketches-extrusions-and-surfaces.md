@@ -3,11 +3,11 @@
 ## 2D Sketches & Sketch-on-Face
 
 - **GUI:**
-  - **New sketch:** Open **Sketch** from the toolbar or `⌘K` → `sketch`, draw rectangles, circles, arcs, or polylines with geometric & dimensional constraints, then extrude or revolve.
-  - **Reusable Datum Planes (offset & angled):** Open **Objects › Datum plane…** (or `⌘K` → `Datum plane`) to create named construction planes offset from `XY`/`XZ`/`YZ` and tilted in X/Y/Z, then pick any datum plane directly in the **Sketch** dialog.
+  - **New sketch:** Press **Sketch** in the toolbar and draw in the 3D view: lines, arcs, curves, rectangles, circles, polygons, slots. Type sizes while you draw (`25`, Tab, `10`, Enter) and click a size to change it later. Closed areas fill; click one to choose it. **Extrude** (Enter) or **Revolve** makes the body. The first bar button with a plane chooses `XY`, `XZ`, `YZ` or a datum plane. More: [SKETCHER.md](../SKETCHER.md). A sketch from typed coordinates: the arrow beside **Sketch** › **Sketch by numbers**.
+  - **Reusable Datum Planes (offset & angled):** Open **Objects › Datum plane…** (or `⌘K` → `Datum plane`) to create named construction planes offset from `XY`/`XZ`/`YZ` and tilted in X/Y/Z, then pick any datum plane with **Choose the plane** in the sketcher.
   - **Cross-Body Master-Sketch Projection:** Open **Objects › Project master sketch…** (`project-sketch <sketch> <plane|datum> [--offset <mm>] [--extrude <mm>]`) to project any closed sketch onto another plane or datum plane with optional mating clearance offset, or share one sketch across multiple bodies (`extrude-sketch <sketch> <distance>`).
   - **Live Feature-Timeline Suppression & Reordering:** In the **Objects** tree, expand **Steps** on any multi-step body to **Suppress / Unsuppress** or reorder (**↑ / ↓**) wrapper steps non-destructively (CLI: `step list`, `step suppress`, `step unsuppress`, `step move <id> earlier|later`).
-  - **Sketch on a flat face:** Select any solid body → click **Sketch on face** in the bottom bar (or press `Enter`, tap a flat face, and click **Sketch here**). Draw a profile and choose **Extrude** (add material) or **Cut** (pocket / through-hole). The sketch stays attached to that face when upstream dimensions change.
+  - **Sketch on a flat face:** Select any solid body → click **Sketch on face** in the bottom bar (or press `Enter`, tap a flat face, and click **Sketch here**). Draw with the same tools, press Enter and pull the arrow out of the face (add material) or into it (pocket / through-hole). Several closed shapes are one step. The sketch stays attached to that face when upstream dimensions change.
 - **Terminal / CLI:**
   ```text
   datum-plane add XY --offset 25 --tilt-x 15 --name AngledDeck

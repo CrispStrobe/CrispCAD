@@ -3,6 +3,7 @@ import {expect,test} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {sketchDwgFixture} from '../sketch-dwg-fixture.js';
 import {reveal} from './panels.js';
+import {openSketchDialog} from './sketch-helpers.js';
 
 test('round-trips an editable DWG outline through the worker',async({page,hasTouch},testInfo)=>{
  const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click();
@@ -10,7 +11,7 @@ test('round-trips an editable DWG outline through the worker',async({page,hasTou
  page.on('worker',worker=>workers.push(worker.url()));
  await page.goto('/');
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await press(sketch.getByText('Import DXF, DWG or SVG outline',{exact:true}));
  expect(workers.some(url=>url.includes('sketch-dwg.worker'))).toBe(false);
@@ -44,7 +45,7 @@ test('round-trips an editable DWG outline through the worker',async({page,hasTou
  expect(bytes.subarray(0,6).toString()).toBe('AC1032');
  await binary.saveAs(testInfo.outputPath('plate.dwg'));
  await expect(page.getByTestId('object-name')).toHaveCount(1);
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  await press(sketch.getByText('Import DXF, DWG or SVG outline',{exact:true}));
  await file.setInputFiles({name:'Round trip.dwg',mimeType:'image/vnd.dwg',buffer:bytes});
  await expect(sketch.getByLabel('Outline points X, Y (mm)')).toHaveValue(/50\.8, 25\.4/);

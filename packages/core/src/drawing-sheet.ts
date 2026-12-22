@@ -4,6 +4,7 @@ import type {FeatureScalar,SketchProfile} from './features.js';
 import type {SketchPoint} from './sketch-outline.js';
 import type {SketchOutlineProfile} from './sketch-region.js';
 import type {CadDocument,Vec3} from './document.js';
+import {drawnShapes} from './sketch-drawing.js';
 import {isExactFaceName,isExactFaceOrigin,parseEdgeReference} from './exact-edge-references.js';
 
 export const drawingScales = ['1:5','1:2','1:1','2:1','5:1'] as const;
@@ -363,6 +364,7 @@ export function drawingSourceFor(doc:CadDocument,featureId:string):DrawingSource
 
 
 export function drawingOutlines(profile:SketchProfile):SketchOutlineProfile[]{
+ if(profile.kind==='drawing'){try{return drawnShapes(profile).flatMap(drawingOutlines);}catch{/* Nothing closed: nothing to dimension. */return [];}}
  return profile.kind==='outline'?[profile]:profile.kind==='region'&&Array.isArray(profile.loops)
   ? profile.loops.filter((loop):loop is SketchOutlineProfile=>loop?.kind==='outline'):[];
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import {evaluateSketch, featureValue, t} from '@brickwright/cad-core';
+import {drawingRegions, evaluateSketch, featureValue, t} from '@brickwright/cad-core';
 import type {CadDocument, SketchPoint} from '@brickwright/cad-core';
 
 import {decimal,pair,pointsPerMillimetre,singlePagePdf,textOperand} from './vector-pdf.js';
@@ -11,8 +11,10 @@ export function exportSketchPdf(doc: CadDocument, featureId: string) {
   }
   const sketch = doc.sketches![feature.sketchId];
   const shape = evaluateSketch(sketch, doc);
-  const {contour, holes = []} = shape;
-  const literalCircles = sketch.profile.kind === 'region'
+  const {contour, holes = [], islands = []} = shape, loops = [contour,...holes,...islands.flatMap(island=>[island.contour,...island.holes])];
+  const literalCircles = sketch.profile.kind === 'drawing'
+    ? drawingRegions(sketch.profile).flatMap(({outer,holes})=>[outer,...holes]).flatMap(loop=>loop.kind==='circle'?[{x:loop.center[0],y:loop.center[1],radius:loop.radius}]:[])
+    : sketch.profile.kind === 'region'
     ? sketch.profile.loops.flatMap(loop => loop.kind === 'circle' ? [{
       x: featureValue(loop.center[0], doc), y: featureValue(loop.center[1], doc), radius: featureValue(loop.radius, doc)
     }] : [])
@@ -20,7 +22,7 @@ export function exportSketchPdf(doc: CadDocument, featureId: string) {
       x: sketch.profile.center?.[0] ?? 0, y: sketch.profile.center?.[1] ?? 0,
       radius: featureValue(sketch.profile.radius, doc)
     }] : [];
-  const xs = contour.map(point => point[0]), ys = contour.map(point => point[1]);
+  const xs = loops.flatMap(loop=>loop.map(point => point[0])), ys = loops.flatMap(loop=>loop.map(point => point[1]));
   for (const {x, y, radius} of literalCircles) {
     xs.push(x-radius, x+radius);
     ys.push(y-radius, y+radius);
@@ -50,7 +52,7 @@ export function exportSketchPdf(doc: CadDocument, featureId: string) {
   line(65,14,65,18);
 
   commands.push('0.25 w');
-  for (const loop of [contour,...holes]) {
+  for (const loop of loops) {
     commands.push(point(loop[0]) + ' m ' + loop.slice(1).map(p => point(p)+' l').join(' ') + ' h S');
   }
   commands.push('0.15 w');

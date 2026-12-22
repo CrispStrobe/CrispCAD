@@ -5,6 +5,7 @@
 import {readFileSync} from 'node:fs';
 import {expect,test} from '@playwright/test';
 import {reveal} from './panels.js';
+import {openSketchDialog} from './sketch-helpers.js';
 
 test('an exact assembly sheet dimensions itself and exports SVG and DXF',async({page},info)=>{
  test.skip(!info.project.use.hasTouch,'A touch walkthrough: run on the ipad project.');
@@ -14,7 +15,7 @@ test('an exact assembly sheet dimensions itself and exports SVG and DXF',async({
  await ready();
 
  // A 40 × 30 × 10 plate with a Ø10 hole at (12, 15), as a sketch extrusion.
- await page.getByRole('button',{name:'Sketch',exact:true}).click();
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Profile',{exact:true}).selectOption('region');
  await sketch.getByLabel('Region loops (mm)').fill('0, 0 | 40, 0 | 40, 30 | 0, 30\nCIRCLE 12, 15, 5');

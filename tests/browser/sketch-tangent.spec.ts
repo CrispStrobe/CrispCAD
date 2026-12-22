@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {expect,test} from '@playwright/test';
+import {openSketchDialog} from './sketch-helpers.js';
 
 test('snap a straight outline edge to a circular reference while retaining the adjacent arc',async({page,hasTouch})=>{
  const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click();
  await page.goto('/');
  const ready=()=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
  await ready();
- const open=page.getByRole('button',{name:'Sketch',exact:true});
  const dialog=page.getByRole('dialog',{name:'Sketch and extrusion'});
  const profile=dialog.getByLabel('Profile',{exact:true});
  const create=dialog.getByRole('button',{name:'Create extrusion'});
- await press(open);
+ await openSketchDialog(page);
  await dialog.getByLabel('Sketch name').fill('Circular guide');
  await profile.selectOption('circle');
  await dialog.getByLabel('Circle center X, Y (mm)').fill('10, 0');
@@ -19,7 +19,7 @@ test('snap a straight outline edge to a circular reference while retaining the a
  await expect(dialog).toBeHidden();
  await ready();
 
- await press(open);
+ await openSketchDialog(page);
  await profile.selectOption('outline');
  const points=dialog.getByLabel('Outline points X, Y (mm)');
  await points.fill('0, 0\n9, 7, 0.2\n25, 22\n0, 22');

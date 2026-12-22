@@ -3,6 +3,7 @@ import {expect,test} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {readPortableHistory} from '@brickwright/cad-history';
 import {reveal} from './panels.js';
+import {openSketchDialog} from './sketch-helpers.js';
 
 test('pattern a sketch into a row and bolt circle, then Undo and reopen',async({page,hasTouch},info)=>{
  test.setTimeout(120_000);
@@ -16,7 +17,7 @@ test('pattern a sketch into a row and bolt circle, then Undo and reopen',async({
  await press(editMenu);
  await expect(pattern).toBeDisabled();
  await press(editMenu);
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Profile',{exact:true}).selectOption('circle');
  await sketch.getByLabel('Sketch radius (mm)').fill('2');

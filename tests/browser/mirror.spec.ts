@@ -3,6 +3,7 @@ import {expect,test} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {readPortableHistory} from '@brickwright/cad-history';
 import {reveal} from './panels.js';
+import {openSketchDialog} from './sketch-helpers.js';
 
 test('mirror an editable bracket, handle invalid input, and reopen the retained feature',async({page,hasTouch},info)=>{
  test.setTimeout(120_000);
@@ -17,7 +18,7 @@ test('mirror an editable bracket, handle invalid input, and reopen the retained 
  await press(editMenu);
  await expect(mirror).toBeDisabled();
  await press(editMenu);
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Sketch name').fill('Bracket section');
  await sketch.getByLabel('Profile',{exact:true}).selectOption('outline');

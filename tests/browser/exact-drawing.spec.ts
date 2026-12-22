@@ -5,6 +5,7 @@
 // arcs, and switching back draws the mesh projection again.
 import {expect,test} from '@playwright/test';
 import {reveal} from './panels.js';
+import {openSketchDialog} from './sketch-helpers.js';
 
 test('an assembly sheet switches to exact B-rep edges and exports them',async({page})=>{
  test.setTimeout(300_000);
@@ -14,7 +15,7 @@ test('an assembly sheet switches to exact B-rep edges and exports them',async({p
  await ready();
 
  // A 40 × 30 × 10 plate with a Ø10 hole, as a sketch extrusion.
- await page.getByRole('button',{name:'Sketch',exact:true}).click();
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Profile',{exact:true}).selectOption('region');
  await sketch.getByLabel('Region loops (mm)').fill('0, 0 | 40, 0 | 40, 30 | 0, 30\nCIRCLE 12, 15, 5');

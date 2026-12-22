@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import {drawingArcId,drawingOutlines,evaluateExtrusion,featureValue,isAssemblyCircleSource,localToWorldPoint,worldToLocalPoint,rotatePoint,sketchBulgeTessellation,sketchPoint} from '@brickwright/cad-core';
-import type {AssemblyCircleSource,AssemblyCurveDimension,AssemblyCurveSource,ExactEdgeFaces,CadDocument,SketchPlane,SketchPoint,SolidNode,Transform,Vec3} from '@brickwright/cad-core';
+import {drawingArcId,drawingOutlines,drawnShapes,evaluateExtrusion,featureValue,isAssemblyCircleSource,localToWorldPoint,worldToLocalPoint,rotatePoint,sketchBulgeTessellation,sketchPoint} from '@brickwright/cad-core';
+import type {AssemblyCircleSource,AssemblyCurveDimension,AssemblyCurveSource,ExactEdgeFaces,CadDocument,FeatureScalar,SketchPlane,SketchPoint,SolidNode,Transform,Vec3} from '@brickwright/cad-core';
 import {namesOf} from './assembly-edge-dimension.js';
 import type {AssemblyDrawingEdge} from './assembly-edge-dimension.js';
 import type {PaperArc} from './exact-drawing-layout.js';
@@ -36,7 +36,8 @@ function bodyCurves(node:SolidNode,doc:CadDocument){
  }
  if(node.kind!=='extrusion'||typeof doc.sketches![node.sketchId].plane==='object')return;
  const {id:sketchId,profile}=doc.sketches![node.sketchId],profileId=profile.id;
- const circles=profile.kind==='circle'?[profile]:profile.kind==='region'?profile.loops.filter(loop=>loop.kind==='circle'):[];
+ type Round={id:string;center?:readonly FeatureScalar[];radius:FeatureScalar;segments:number};
+ const circles:readonly Round[]=profile.kind==='drawing'?drawnShapes(profile).flatMap((shape):readonly Round[]=>shape.kind==='circle'?[shape]:shape.kind==='region'?shape.loops.filter(loop=>loop.kind==='circle'):[]):profile.kind==='circle'?[profile]:profile.kind==='region'?profile.loops.filter(loop=>loop.kind==='circle'):[];
  const curves:Curve[]=circles.map(circle=>({
   source:{sketchId,profileId,anchor:'circle:'+circle.id},
   center:circle.center?[featureValue(circle.center[0],doc),featureValue(circle.center[1],doc)]:[0,0],

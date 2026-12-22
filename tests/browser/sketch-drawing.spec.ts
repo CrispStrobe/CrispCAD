@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {expect,test} from '@playwright/test';
 import {reveal} from './panels.js';
+import {openSketchDialog} from './sketch-helpers.js';
 
 test('draw an outline on the 2D grid, save it, and extrude it later',async({page,hasTouch})=>{
   const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click();
   await page.goto('/');
   await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
-  await press(page.getByRole('button',{name:'Sketch',exact:true}));
+  await openSketchDialog(page);
   const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
   await sketch.getByLabel('Sketch name').fill('Drawn bracket');
   await press(sketch.getByRole('button',{name:'Draw outline in 2D'}));

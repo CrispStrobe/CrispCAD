@@ -63,17 +63,17 @@ export function mountSketcher(options:SketcherOptions){
  const solver=openDrawingSolver(doc);
  const mm=()=>view.scaleAt(world(cursor?.raw??[0,0])),tolerance=()=>9*mm();
  /** Round lengths that fit the zoom: 0.1, 0.5, 1, 5 … */
- const step=()=>{const px=mm()*5;return [.05,.1,.5,1,5,10,50].find(s=>s>=px)??100;};
+ const step=()=>{const px=mm()*4;return [.05,.1,.5,1,5,10,50].find(s=>s>=px)??100;};
 
  // ---- The layer over the view ----
- const layer=el('div','sketcher'),svg=document.createElementNS(NS,'svg');layer.append(svg);viewHost.append(layer);
+ const layer=el('div','sketcher'),svg=document.createElementNS(NS,'svg'),top=el('div','sketcher sketch-top');layer.append(svg);viewHost.append(layer,top);
  const paths=Object.fromEntries((['area','area-on','area-hover','edge','axis','guide','dim','halo','helper','free','settled','selected','hover','wrong','new','cut','point','point-settled','point-on','box'] as const).map(name=>{const p=document.createElementNS(NS,'path');p.setAttribute('class',`sketch-${name}`);svg.append(p);return [name,p];})) as Record<string,SVGPathElement>;
- const live=el('div','sketch-live');live.hidden=true;const note=el('span','sketch-note');note.hidden=true;const labels=el('div','sketch-labels');layer.append(labels,note,live);
+ const live=el('div','sketch-live');live.hidden=true;const note=el('span','sketch-note');note.hidden=true;const labels=el('div','sketch-labels');layer.append(labels,note);top.append(live);
  const release=view.holdTurning(),guard=view.pickParts({body:options.body??'',tap(){},end(){}} as never);
 
  // ---- The bar ----
  const bar=el('div','view-bar sketch-bar');bar.setAttribute('role','toolbar');bar.setAttribute('aria-label',t('Sketch'));
- const buttons=new Map<string,HTMLButtonElement>(),flyout=el('div','sketch-flyout');flyout.hidden=true;layer.append(flyout);
+ const buttons=new Map<string,HTMLButtonElement>(),flyout=el('div','sketch-flyout');flyout.hidden=true;top.append(flyout);
  const act=(key:string,icon:string,label:string,run:()=>void)=>{const b=iconButton(icon,label,run);b.dataset.sketchTool=key;buttons.set(key,b);bar.append(b);return b;};
  if(options.solid)act('solid',options.solid.icon,options.solid.label,()=>finish(true));
  act('save','Save sketch',t('Save the sketch'),()=>finish(false));act('close','Close',t('Leave without a change'),()=>leave());
@@ -237,7 +237,7 @@ export function mountSketcher(options:SketcherOptions){
   if(next==='size'&&selected.size){picked={points:pointsSelected(),curves:curvesSelected()};if(!measured())picked={points:[],curves:[]};}
   viewHost.dataset.sketchTool=next;changed();
  }
- function toggleHelper(){const ids=curvesSelected();if(ids.length){const on=!base.curves.filter(c=>ids.includes(c.id)).every(c=>c.construction);apply(d=>d.setConstruction(ids,on));}else{helper=!helper;changed();}}
+ function toggleHelper(){const ids=tool==='select'?curvesSelected():[];if(ids.length){const on=!base.curves.filter(c=>ids.includes(c.id)).every(c=>c.construction);apply(d=>d.setConstruction(ids,on));}else{helper=!helper;changed();}}
  const cornerSize=():FeatureScalar=>corner??Math.max(step(),Math.round(span/20/step())*step());
  function roundCorners(points:readonly string[]){const size=given('r')?.raw??cornerSize(),v=value(size);corner=size;const list=points.filter(id=>new SketchDraft(base).at(id).length===2);if(!list.length)return;apply(d=>{if(tool==='fillet')d.fillets(list,v,size);else for(const p of list)d.chamfer(p,v,size);});selected.clear();}
  const measured=()=>{try{return picked.points.length||picked.curves.length?measuredRule(new SketchDraft(base),picked.points,picked.curves,along):undefined;}catch{return undefined;}};
@@ -424,7 +424,7 @@ export function mountSketcher(options:SketcherOptions){
  const advanceTyped=()=>{if(offsetChain.length)commit(cursor!.place,cursor!.raw);else advance(cursor!.place,cursor!.raw);view.canvas.focus({preventScroll:true});};
  function escape(){if(!flyout.hidden){flyout.hidden=true;}if(editing){endEditing(false);return;}if(grab){dropGrab();return;}if(placed.length||offsetChain.length||picked.points.length||picked.curves.length){reset();changed();return;}if(tool!=='select'){setTool('select');return;}if(selected.size){selected.clear();changed();}}
  function copySelection(){const ids=curvesSelected();if(!ids.length)return;const by=2*step()*4,made=apply(d=>d.copy(ids,p=>[p[0]+by,p[1]-by],{rules:true}));if(made){selected=new Set(made.curves.values());changed();}}
- const letters:Record<string,()=>void>={l:()=>setTool('line'),a:()=>setTool('arc'),r:()=>setTool('rectangle'),c:()=>setTool('circle'),t:()=>setTool('trim'),o:()=>setTool('offset'),d:()=>setTool('size'),x:()=>toggleHelper(),v:()=>setTool('select')};
+ const letters:Record<string,()=>void>={l:()=>setTool('line'),a:()=>setTool(tool==='arc'&&placed.length?'line':'arc'),r:()=>setTool('rectangle'),c:()=>setTool('circle'),t:()=>setTool('trim'),o:()=>setTool('offset'),d:()=>setTool('size'),x:()=>toggleHelper(),v:()=>setTool('select')};
  function keys(event:KeyboardEvent){
   const from=target(event);if(from instanceof HTMLElement&&from!==document.body&&!viewHost.contains(from))return;
   const input=from instanceof HTMLInputElement&&live.contains(from),take=()=>{event.preventDefault();event.stopImmediatePropagation();},command=event.metaKey||event.ctrlKey;
@@ -442,6 +442,9 @@ export function mountSketcher(options:SketcherOptions){
    if(!fields().length&&tool==='select'&&selected.size){picked={points:pointsSelected(),curves:curvesSelected()};if(measured()){const rule=measured()!,same=(base.rules??[]).find(r=>r.kind===rule.kind&&JSON.stringify(Object.values(drawnRuleParts(r)).flat().sort())===JSON.stringify(Object.values(drawnRuleParts({id:'x',...rule} as DrawnRule)).flat().sort()));if(same){picked={points:[],curves:[]};editing=same.id;}else tool='size';changed();}else picked={points:[],curves:[]};}
    if(fields().length){take();focusLive(event.key===','?'.':event.key);}return;
   }
+  // Without a pointer: arrow keys move the point that Space places.
+  if(event.key.startsWith('Arrow')&&tool!=='select'&&!(from instanceof HTMLButtonElement)){take();const s=event.shiftKey?step()/5:step(),by=({ArrowLeft:[-s,0],ArrowRight:[s,0],ArrowUp:[0,s],ArrowDown:[0,-s]} as Record<string,[number,number]>)[event.key],at=cursor?.place.at??[0,0],raw:SketchPoint=cursor?[at[0]+by[0],at[1]+by[1]]:[0,0];cursor={raw,place:place(raw,true)};hover=under(raw).point??under(raw).curve;draw();return;}
+  if(event.key===' '&&tool!=='select'&&cursor&&!(from instanceof HTMLButtonElement)){take();if(clicks[tool]||tool==='arc')advance(cursor.place,cursor.raw);else if(tool==='trim'){const at=under(cursor.raw).curve;if(at)apply(d=>d.trim(at,cursor!.raw,beside.curves.length?faceCutters(d):[]));}else tapped({id:-1,touch:false,x:0,y:0,from:cursor.raw,moved:false,...under(cursor.raw),start:base,key:'',moving:new Set(),what:'tap'},event.shiftKey);return;}
   if(event.key.startsWith('Arrow')&&selected.size&&tool==='select'){take();const s=event.shiftKey?step()/5:step(),by=({ArrowLeft:[-s,0],ArrowRight:[s,0],ArrowUp:[0,s],ArrowDown:[0,-s]} as Record<string,[number,number]>)[event.key],ids=new Set([...pointsSelected(),...base.curves.filter(c=>selected.has(c.id)).flatMap(drawnCurvePoints)]);void nudge(ids,by);return;}
   const run=letters[event.key.toLowerCase()];if(run&&!event.altKey){take();run();}
  }
@@ -511,7 +514,7 @@ export function mountSketcher(options:SketcherOptions){
   for(const rule of base.rules??[]){
    const glyph=GLYPH[rule.kind],{points,curves}=drawnRuleParts(rule);if(!glyph)continue;const about=[...curves,...points].find(id=>selected.has(id)||selected.has(rule.id))??((rule.kind==='horizontal'||rule.kind==='vertical')?base.curves.find(c=>c.kind==='line'&&selected.has(c.id)&&points.includes(c.from)&&points.includes(c.to))?.id:undefined);if(!about)continue;
    const c=base.curves.find(c=>c.id===about),at=c?arcMiddle(base,c.kind==='line'?{...c}:c):base.points[about],key=`glyph:${rule.id}`;signs.add(key);let b=labelOf.get(key);if(!b){b=iconButton(glyph[0],glyph[1](),()=>{if(selected.has(rule.id))selected.delete(rule.id);else selected.add(rule.id);changed();},'sketch-sign');labels.append(b);labelOf.set(key,b);}
-   b.setAttribute('aria-pressed',String(selected.has(rule.id)));const place2=c?.kind==='line'?[(base.points[c.from][0]+base.points[c.to][0])/2,(base.points[c.from][1]+base.points[c.to][1])/2] as SketchPoint:at,n=row1.get(about)??0;row1.set(about,n+1);const s=project(place2);b.hidden=!s;if(s){b.style.left=`${s[0]+18+n*24}px`;b.style.top=`${s[1]+18}px`;}
+   b.setAttribute('aria-pressed',String(selected.has(rule.id)));const place2=c?.kind==='line'?[base.points[c.from][0]*.78+base.points[c.to][0]*.22,base.points[c.from][1]*.78+base.points[c.to][1]*.22] as SketchPoint:at,n=row1.get(about)??0;row1.set(about,n+1);const s=project(place2);b.hidden=!s;if(s){b.style.left=`${s[0]+18+n*24}px`;b.style.top=`${s[1]+18}px`;}
   }
   for(const [id,b] of labelOf)if(id.startsWith('glyph:')&&!signs.has(id)){b.remove();labelOf.delete(id);}
   const candidate=tool==='size'&&!editing?measured():undefined;if(candidate){const lines=sizeLines({id:'new',...candidate} as DrawnRule,base);for(const l of lines?.lines??[])add('new',path(l));}
@@ -536,12 +539,12 @@ export function mountSketcher(options:SketcherOptions){
   // Beside the pointer, not under it; a finger would cover it below.
   const x=(s?.[0]??box.width/2)+(lines?-size.width/2:pinned?-size.width/2:22),y=(s?.[1]??60)+(lines?-size.height/2:pinned?50:18);
   // While a field is being typed in it stays where it is.
-  if(!live.contains(focused())||live.dataset.at!==key){live.style.left=`${Math.max(4,Math.min(box.width-size.width-4,x))}px`;live.style.top=`${Math.max(4,Math.min(box.height-size.height-4,y))}px`;live.dataset.at=key;}
+  if(!live.contains(focused())||live.dataset.at!==key){const bars=['left','right'].map(side=>bar.dataset.dock===side&&!lines?bar.getBoundingClientRect():undefined),from=bars[0]?bars[0].right-box.left+6:4,to=(bars[1]?bars[1].left-box.left-6:box.width-4)-size.width;live.style.left=`${from<=to?Math.max(from,Math.min(to,x)):Math.max(4,box.width-size.width-4)}px`;live.style.top=`${Math.max(4,Math.min(box.height-size.height-4,y))}px`;live.dataset.at=key;}
  }
  const RULE_ICONS=GLYPH;
  function changed(){
   if(ended)return;const group=groupOf.get(tool);for(const [key,b] of buttons)if(groupOf.has(key as SketcherTool)||key==='use')b.setAttribute('aria-pressed',String(key===(group??tool)));
-  buttons.get('helper')!.setAttribute('aria-pressed',String(helper||curvesSelected().length>0&&base.curves.filter(c=>selected.has(c.id)).every(c=>c.construction)));
+  buttons.get('helper')!.setAttribute('aria-pressed',String(tool!=='select'&&helper||tool==='select'&&curvesSelected().length>0&&base.curves.filter(c=>selected.has(c.id)).every(c=>c.construction)));
   buttons.get('plane')?.toggleAttribute('hidden',base.curves.length>0);
   const closed=chosen().length>0;buttons.get('solid')?.setAttribute('aria-disabled',String(!closed));buttons.get('save')!.setAttribute('aria-disabled',String(!base.curves.length));
   // What can be done with what is chosen.
@@ -570,7 +573,7 @@ export function mountSketcher(options:SketcherOptions){
  }
  function leave(){if(ended)return;end();options.cancelled();}
  function end(){
-  ended=true;stopDraw();solver.dispose();guard.end();release();options.dock.remove(bar);options.dock.remove(rulesBar);layer.remove();delete viewHost.dataset.sketch;delete viewHost.dataset.sketchTool;options.say('');
+  ended=true;stopDraw();solver.dispose();guard.end();release();options.dock.remove(bar);options.dock.remove(rulesBar);layer.remove();top.remove();delete viewHost.dataset.sketch;delete viewHost.dataset.sketchTool;options.say('');
   viewHost.removeEventListener('pointerdown',down,true);window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',up,true);window.removeEventListener('pointercancel',up,true);window.removeEventListener('keydown',keys,true);
  }
  viewHost.addEventListener('pointerdown',down,true);window.addEventListener('pointermove',move,true);window.addEventListener('pointerup',up,true);window.addEventListener('pointercancel',up,true);window.addEventListener('keydown',keys,true);

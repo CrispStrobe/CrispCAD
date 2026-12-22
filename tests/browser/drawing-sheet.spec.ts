@@ -2,6 +2,7 @@ import {expect,test} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {addShape} from './ui.js';
 import {reveal} from './panels.js';
+import {openSketchDialog} from './sketch-helpers.js';
 
 // Each test is a long walkthrough (sketch, sheet, dimensions, export, reopen); 45 s is too short on a loaded machine.
 test.describe.configure({timeout:240_000});
@@ -22,7 +23,7 @@ test('a linked sheet follows its sketch and survives reopen, source removal, and
  await applyParameters.click();
  await closeParameters.click();
 
- await page.getByRole('button',{name:'Sketch',exact:true}).click();
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Profile',{exact:true}).selectOption('region');
  await sketch.getByLabel('Region loops (mm)').fill('0, 0 | 40, 0 | 40, 30 | 0, 30\nCIRCLE 20 mm - spacing / 2, 15, 2\nCIRCLE 20 mm + spacing / 2, 15, 3');
@@ -174,7 +175,7 @@ test('aligned dimensions follow point edits and block PDF export after an anchor
  const ready=()=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
  await page.goto('/');
  await ready();
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Profile',{exact:true}).selectOption('outline');
  const points=sketch.getByLabel('Outline points X, Y (mm)');
@@ -222,7 +223,7 @@ test('curved dimensions follow the authored arc and survive drawing reopen',asyn
  const ready=()=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
  await page.goto('/');
  await ready();
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Profile',{exact:true}).selectOption('outline');
  const points=sketch.getByLabel('Outline points X, Y (mm)');
@@ -427,7 +428,7 @@ test('assembly curve dimensions follow a hole and a retained sketch arc',async({
  const ready=()=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
  await page.goto('/');
  await ready();
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Profile',{exact:true}).selectOption('region');
  const points=sketch.getByLabel('Region loops (mm)');
@@ -548,7 +549,7 @@ test('the ISO 5457 zone grid is a sheet setting that survives reopen',async({pag
  await page.goto('/');
  const ready=()=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
  await ready();
- await page.getByRole('button',{name:'Sketch',exact:true}).click();
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Profile',{exact:true}).selectOption('region');
  await sketch.getByLabel('Region loops (mm)').fill('0, 0 | 40, 0 | 40, 30 | 0, 30\nCIRCLE 12, 15, 5');

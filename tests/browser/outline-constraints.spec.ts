@@ -2,6 +2,7 @@
 import {expect,test,type Locator,type Page} from '@playwright/test';
 import {sketchBulgeArc} from '@brickwright/cad-core';
 import {reveal} from './panels.js';
+import {openSketchDialog} from './sketch-helpers.js';
 
 async function startDrag(page:Page,vertex:Locator,dx:number,dy:number){
  await vertex.scrollIntoViewIfNeeded();
@@ -46,7 +47,7 @@ test('solves retained outline relations when parameters change and undoes each e
  await press(applyParameters);
  await expect(parameterStatus).toContainText('Parameters applied');
  await press(closeParameters);
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Profile',{exact:true}).selectOption('outline');
  const coordinates=sketch.getByLabel('Outline points X, Y (mm)');
@@ -168,7 +169,7 @@ test('drives the radius of a closed outline arc and rejects a radius below half 
  await press(applyParameters);
  await expect(parameterStatus).toContainText('Parameters applied');
  await press(closeParameters);
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Profile',{exact:true}).selectOption('outline');
  const coordinates=sketch.getByLabel('Outline points X, Y (mm)');
@@ -218,7 +219,7 @@ test('retains a smooth join from an outline arc to an adjoining straight segment
  };
  await page.goto('/');
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Profile',{exact:true}).selectOption('outline');
  const coordinates=sketch.getByLabel('Outline points X, Y (mm)');
@@ -255,7 +256,7 @@ test('retains a directed tangent join between adjoining arcs',async({page,hasTou
  };
  await page.goto('/');
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Profile',{exact:true}).selectOption('outline');
  const coordinates=sketch.getByLabel('Outline points X, Y (mm)');
@@ -299,7 +300,7 @@ test('edits and retains independent constraints on a region boundary and a cutou
  };
  await page.goto('/');
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Profile',{exact:true}).selectOption('region');
  const rows=sketch.getByLabel('Region loops (mm)');
@@ -349,7 +350,7 @@ test('positions a cutout from the first vertex of its reference loop and rolls b
  };
  await page.goto('/');
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Profile',{exact:true}).selectOption('region');
  const rows=sketch.getByLabel('Region loops (mm)');
@@ -390,7 +391,7 @@ test('positions both loops by selected edge midpoints and reopens the same refer
  };
  await page.goto('/');
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Profile',{exact:true}).selectOption('region');
  const rows=sketch.getByLabel('Region loops (mm)');
@@ -430,7 +431,7 @@ test('matches edges on separate region loops and re-solves when the reference ch
  };
  await page.goto('/');
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Profile',{exact:true}).selectOption('region');
  const rows=sketch.getByLabel('Region loops (mm)');
@@ -487,7 +488,7 @@ test('matches edges on separate region loops and re-solves when the reference ch
 test('drags a constrained outline vertex in the draft and keeps dimensions on Apply',async({page})=>{
  await page.goto('/');
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
- await page.getByRole('button',{name:'Sketch',exact:true}).click();
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Profile',{exact:true}).selectOption('outline');
  const coordinates=sketch.getByLabel('Outline points X, Y (mm)');
@@ -554,7 +555,7 @@ test('P18: angle, midpoint and symmetric constraints solve in the sketch panel a
  const fill=async(control:Locator,value:string)=>{await control.fill(value);await control.blur();};
  await page.goto('/');
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Profile',{exact:true}).selectOption('outline');
  const coordinates=sketch.getByLabel('Outline points X, Y (mm)');
@@ -596,7 +597,7 @@ test('P18: DXF and SVG import as constrained geometry',async({page,hasTouch})=>{
  await page.goto('/');
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
  // 1. Import SVG rectangle with constraint inference enabled
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await press(sketch.getByText('Import DXF, DWG or SVG outline',{exact:true}));
  await press(sketch.getByLabel('Infer geometric constraints',{exact:true}));
@@ -611,7 +612,7 @@ test('P18: DXF and SVG import as constrained geometry',async({page,hasTouch})=>{
  await expect(page.getByTestId('object-name')).toHaveCount(1);
 
  // 2. Import DXF rectangle with constraint inference enabled
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  await press(sketch.getByText('Import DXF, DWG or SVG outline',{exact:true}));
  await press(sketch.getByLabel('Infer geometric constraints',{exact:true}));
  await press(sketch.getByLabel('Assume millimetres if the file has no units',{exact:true}));

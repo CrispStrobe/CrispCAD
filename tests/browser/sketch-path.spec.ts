@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {expect,test} from '@playwright/test';
+import {openSketchDialog} from './sketch-helpers.js';
 
 test('retain and trim an open path, snap to it, then close it and extrude',async({page,hasTouch})=>{
  const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click();
@@ -19,7 +20,7 @@ test('retain and trim an open path, snap to it, then close it and extrude',async
  await expect(page.getByTestId('object-name')).toHaveCount(0);
 
  const saved=page.getByRole('button',{name:'Sketch path: Arc guide',exact:true});
- await press(page.getByRole('button',{name:'Sketch',exact:true}));
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Profile',{exact:true}).selectOption('outline');
  await press(sketch.getByText('Sketch snap references',{exact:true}));

@@ -31,13 +31,15 @@ export function planeSketchTool(options:PlaneSketchToolOptions):ToolModel{
  const {contour,islands=[]}=evaluateSketch({version:1,id:'middle',name:'Sketch',plane:'XY',profile},doc),points=[contour,...islands.map(i=>i.contour)].flat(),xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
  const middle:[number,number]=[(Math.min(...xs)+Math.max(...xs))/2,(Math.min(...ys)+Math.max(...ys))/2],size=Math.min(Math.max(...xs)-Math.min(...xs),Math.max(...ys)-Math.min(...ys)),axis=turn?turningAxis(profile,doc):0;
  const count=profile.kind==='drawing'?drawingRegions(profile).length:1;
+ const round=(angle:number)=>{const a=angle*Math.PI/180,r=Math.max(...xs.map(x=>Math.abs(x-axis)));return facePoint(frame,axis+r*Math.cos(a),middle[1],r*Math.sin(a));};
  return {title:turn?t('Revolve'):t('Extrude'),hint:turn?t('Turn the sketch round its axis'):t('Pull the sketch up into a body'),icon:turn?'Revolve':'Extrude',parts:nothing,accepts:'faces',
-  value:turn?{label:t('Angle'),unit:'°',min:.1,max:360,initial:360,hidden:true}:{label:t('Distance'),unit:'mm',min:.01,max:100_000,initial:Math.max(1,Math.round(size/3))},
+  value:turn?{label:t('Angle'),unit:'°',min:.1,max:360,initial:360}:{label:t('Distance'),unit:'mm',min:.01,max:100_000,initial:Math.max(1,Math.round(size/3))},
   fields,connect(next){changed=next;},
   buttons:[{label:turn?t('Extrude instead'):t('Revolve instead'),run:()=>setTimeout(options.other)}],
   chosen:()=>({edges:[],faces:[]}),state:()=>String(symmetric),
   summary:()=>count>1?t`${count} separate shapes, one body`:'',missing:()=>undefined,tap:()=>undefined,picks:()=>[],
-  spots:()=>turn?[]:[{at:facePoint(frame,middle[0],middle[1]),direction:frame.n}],
+  // Turning, the arrow rides round the axis with the end of the turn; full circle is where it started.
+  spots:()=>turn?[{at:round(360),direction:frame.n,on:round}]:[{at:facePoint(frame,middle[0],middle[1]),direction:frame.n}],
   preview:value=>turn?turned(frame,contour,axis,value):symmetric?facePrismPreview(doc,frame,profile,-value/2,value/2):facePrismPreview(doc,frame,profile,0,value),
   async run(target,_host,value){
    if(typeof options.sketch==='string')return turn?target.revolveSketch(options.sketch,{angle:value,axisOffset:axis}):target.extrudeSketch(options.sketch,{distance:value,symmetric});

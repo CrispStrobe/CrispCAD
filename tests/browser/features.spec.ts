@@ -1,22 +1,23 @@
 import {expect,test} from '@playwright/test';
 import {clickTool} from './ui.js';
 import {reveal} from './panels.js';
+import {openSketchDialog} from './sketch-helpers.js';
 test('sketch dimensions, extrusion inputs and formulas remain editable after reopening',async({page})=>{
  await page.goto('/');const editor=page.locator('#cad-root');const ready=()=>expect(editor).toHaveAttribute('data-state','ready');await ready();
  await page.getByRole('button',{name:'Parameters',exact:true}).click();const parameters=page.getByRole('dialog',{name:'Model parameters',exact:true});await parameters.getByRole('button',{name:'Add parameter',exact:true}).click();await parameters.getByLabel('Parameter name',{exact:true}).fill('width');await parameters.getByLabel('Parameter expression',{exact:true}).fill('40');await parameters.getByRole('button',{name:'Apply parameters',exact:true}).click();await parameters.getByRole('button',{name:'Close parameters',exact:true}).click();
- await page.getByRole('button',{name:'Sketch',exact:true}).click();const sketch=page.getByRole('dialog',{name:'Sketch and extrusion',exact:true});await expect(sketch).toBeVisible();await sketch.getByLabel('Sketch name',{exact:true}).fill('Mounting plate');await sketch.getByLabel('Sketch width (mm)',{exact:true}).fill('width');await sketch.getByLabel('Sketch depth (mm)',{exact:true}).fill('width / 2');await sketch.getByLabel('Extrusion distance (mm)',{exact:true}).fill('width / 8');await expect(sketch.getByLabel('Sketch preview',{exact:true})).toContainText('40 × 20 mm');await sketch.getByRole('button',{name:'Create extrusion',exact:true}).click();await expect(sketch).not.toBeVisible();await ready();
+ await openSketchDialog(page);const sketch=page.getByRole('dialog',{name:'Sketch and extrusion',exact:true});await expect(sketch).toBeVisible();await sketch.getByLabel('Sketch name',{exact:true}).fill('Mounting plate');await sketch.getByLabel('Sketch width (mm)',{exact:true}).fill('width');await sketch.getByLabel('Sketch depth (mm)',{exact:true}).fill('width / 2');await sketch.getByLabel('Extrusion distance (mm)',{exact:true}).fill('width / 8');await expect(sketch.getByLabel('Sketch preview',{exact:true})).toContainText('40 × 20 mm');await sketch.getByRole('button',{name:'Create extrusion',exact:true}).click();await expect(sketch).not.toBeVisible();await ready();
  const edit=page.getByRole('button',{name:'Edit sketch & extrusion',exact:true});await reveal(page,edit,'Properties');await edit.click();await sketch.getByLabel('Sketch depth (mm)',{exact:true}).fill('-10');await expect(sketch.getByRole('button',{name:'Apply sketch changes',exact:true})).toBeDisabled();await expect(sketch.getByRole('status',{name:'Sketch status'})).toContainText('Dimension');await expect(sketch).toBeVisible();await sketch.getByLabel('Sketch depth (mm)',{exact:true}).fill('width / 2');await sketch.getByLabel('Extrusion distance (mm)',{exact:true}).fill('8');await sketch.getByRole('button',{name:'Apply sketch changes',exact:true}).click();await ready();await page.getByRole('button',{name:'Undo',exact:true}).click();await ready();
  await page.reload();await ready();await page.getByTestId('object-name').click();await reveal(page,edit,'Properties');await edit.click();await expect(sketch.getByLabel('Extrusion distance (mm)',{exact:true})).toHaveValue('width / 8');await sketch.getByRole('button',{name:'Close sketch',exact:true}).click();
  await page.getByRole('button',{name:'Parameters',exact:true}).click();await parameters.getByLabel('Parameter expression',{exact:true}).fill('60');await parameters.getByRole('button',{name:'Apply parameters',exact:true}).click();await ready();await parameters.getByText('Feature dependencies',{exact:true}).click();await expect(parameters.locator('.design-dependencies')).toContainText('Mounting plate ← width');await parameters.getByRole('button',{name:'Close parameters',exact:true}).click();await edit.click();await expect(sketch.getByLabel('Sketch preview',{exact:true})).toContainText('60 × 30 mm');await page.screenshot({path:`test-results/sketch-${test.info().project.name}.png`,fullPage:true});await sketch.getByRole('button',{name:'Close sketch',exact:true}).click();
 });
 test('circle extrusion can be created on a side plane and deleted immediately from Objects',async({page})=>{
- await page.goto('/');const editor=page.locator('#cad-root');await expect(editor).toHaveAttribute('data-state','ready');await page.getByRole('button',{name:'Sketch',exact:true}).click();const sketch=page.getByRole('dialog',{name:'Sketch and extrusion',exact:true});await sketch.getByLabel('Profile',{exact:true}).selectOption('circle');await sketch.getByLabel('Sketch plane',{exact:true}).selectOption('YZ');await sketch.getByLabel('Sketch radius (mm)',{exact:true}).fill('12');await sketch.getByLabel('Symmetric extrusion',{exact:true}).check();await sketch.getByRole('button',{name:'Create extrusion',exact:true}).click();await expect(sketch).not.toBeVisible();await expect(editor).toHaveAttribute('data-state','ready');const objects=page.locator('.tree');await reveal(page,objects,'Objects');await page.getByTestId('object-name').click();await page.keyboard.press('Backspace');await expect(page.getByTestId('object-name')).toHaveCount(0);await expect(editor).toHaveAttribute('data-state','ready');await page.getByRole('button',{name:'Undo',exact:true}).click();await expect(page.getByTestId('object-name')).toHaveCount(1);
+ await page.goto('/');const editor=page.locator('#cad-root');await expect(editor).toHaveAttribute('data-state','ready');await openSketchDialog(page);const sketch=page.getByRole('dialog',{name:'Sketch and extrusion',exact:true});await sketch.getByLabel('Profile',{exact:true}).selectOption('circle');await sketch.getByLabel('Sketch plane',{exact:true}).selectOption('YZ');await sketch.getByLabel('Sketch radius (mm)',{exact:true}).fill('12');await sketch.getByLabel('Symmetric extrusion',{exact:true}).check();await sketch.getByRole('button',{name:'Create extrusion',exact:true}).click();await expect(sketch).not.toBeVisible();await expect(editor).toHaveAttribute('data-state','ready');const objects=page.locator('.tree');await reveal(page,objects,'Objects');await page.getByTestId('object-name').click();await page.keyboard.press('Backspace');await expect(page.getByTestId('object-name')).toHaveCount(0);await expect(editor).toHaveAttribute('data-state','ready');await page.getByRole('button',{name:'Undo',exact:true}).click();await expect(page.getByTestId('object-name')).toHaveCount(1);
 });
 
 test('sketch help, field errors and a real-size DXF are available in the editor',async({page},testInfo)=>{
  await page.goto('/');
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
- await page.getByRole('button',{name:'Sketch',exact:true}).click();
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  const info=sketch.getByRole('button',{name:'About sketching and extrusion'});
  await info.click();
@@ -46,7 +47,7 @@ test('sketch help, field errors and a real-size DXF are available in the editor'
 test('DXF import previews an editable outline and commits it only on Create',async({page})=>{
  await page.goto('/');
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
- await page.getByRole('button',{name:'Sketch',exact:true}).click();
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByText('Import DXF, DWG or SVG outline',{exact:true}).click();
  const text=['0','SECTION','2','HEADER','9','$INSUNITS','70',1,'0','ENDSEC','0','SECTION','2','ENTITIES',
@@ -265,16 +266,15 @@ test('outline vertices snap to an analytic intersection between reference sketch
  await page.goto('/');
  const ready=()=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
  await ready();
- const open=page.getByRole('button',{name:'Sketch',exact:true});
  const dialog=page.getByRole('dialog',{name:'Sketch and extrusion'});
  const name=dialog.getByLabel('Sketch name',{exact:true});
  const profile=dialog.getByLabel('Profile',{exact:true});
  const create=dialog.getByRole('button',{name:'Create extrusion'});
- await open.click();
+ await openSketchDialog(page);
  await name.fill('Rectangle guide');
  await create.click();
  await ready();
- await open.click();
+ await openSketchDialog(page);
  await name.fill('Circle guide');
  await profile.selectOption('circle');
  await dialog.getByLabel('Circle center X, Y (mm)',{exact:true}).fill('17.5, 15');
@@ -282,7 +282,7 @@ test('outline vertices snap to an analytic intersection between reference sketch
  await create.click();
  await ready();
 
- await open.click();
+ await openSketchDialog(page);
  await profile.selectOption('outline');
  await dialog.getByText('Sketch snap references',{exact:true}).click();
  const first=dialog.getByLabel('Reference sketch',{exact:true});
@@ -317,7 +317,7 @@ test('curves an outline edge by dragging its midpoint and exports the signed bul
  await page.goto('/');
  const ready=()=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
  await ready();
- await page.getByRole('button',{name:'Sketch',exact:true}).click();
+ await openSketchDialog(page);
  const dialog=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await dialog.getByLabel('Profile',{exact:true}).selectOption('outline');
  const points=dialog.getByLabel('Outline points X, Y (mm)');
@@ -354,7 +354,7 @@ test('imports a closed DXF chain of native lines and arcs as an editable outline
  await page.goto('/');
  const ready=()=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
  await ready();
- await page.getByRole('button',{name:'Sketch',exact:true}).click();
+ await openSketchDialog(page);
  const dialog=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await dialog.getByText('Import DXF, DWG or SVG outline',{exact:true}).click();
  const dxf=['0','SECTION','2','HEADER','9','$INSUNITS','70',4,'0','ENDSEC','0','SECTION','2','ENTITIES',

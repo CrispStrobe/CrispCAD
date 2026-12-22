@@ -121,17 +121,17 @@ describe('surface blends',()=>{
   for(const c of chamfers){expect(c.setbackMm).toBeCloseTo(1.5,9);expect(c.widthMm).toBeCloseTo(1.5*Math.SQRT2,9);expect(c.anglesDeg!.map(a=>Math.round(a))).toEqual([45,45]);expect(c.continuity).toBe('none');}
   expect(report.bodies[0].authored[0]).toMatchObject({operation:'chamfer',matched:4});
  });
- it('lists bodies without an exact B-rep as not inspected; runs as the blends command',async()=>{
+ it('inspects a closed mesh through its exact edges too; runs as the blends command',async()=>{
   const session=createCadSession();
   const positions=[0,0,0,10,0,0,0,10,0,0,0,10],indices=[0,2,1,0,1,3,0,3,2,1,2,3];
   session.add({kind:'mesh',positions,indices},{name:'Scan'});
   box(session,[5,5,5],[20,0,2.5],'Cube');
   const report=await blendsHost.inspect(session.state.document,{bodies:[]});
-  expect(report.failures.map(f=>f.name)).toEqual(['Scan']);
-  expect(report.bodies[0]).toMatchObject({name:'Cube',blends:[],faces:6});
+  expect(report.failures).toEqual([]);
+  expect(report.bodies.map(b=>[b.name,b.blends.length,b.faces])).toEqual([['Scan',0,4],['Cube',0,6]]);
   const runner=createCommandRunner(session,{blends:blendsHost});
   const result=await runner.runAsync('blends all');
-  expect(result.output).toMatch(/Scan: not inspected/);
+  expect(result.output).toMatch(/Scan/);expect(result.output).not.toMatch(/not inspected/);
   expect(()=>runner.run('blends all')).toThrow(/exact kernel/);
   expect(parseSurfaceBlendCommand(session,'Cube').invocation).toMatch(/^blends [0-9a-f-]{36}$/);
  });

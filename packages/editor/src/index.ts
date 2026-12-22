@@ -91,7 +91,7 @@ import {faceSketchFeatureOf,faceSketchTool,listedFaceFrame,sketchableFace,worldF
 import {mountSketcher} from './sketcher.js';
 import {planeSketchTool} from './plane-sketch-tool.js';
 import {readSketchDxf} from './import-sketch-dxf.js';
-import {importSketchSvg} from './import-sketch-svg.js';
+import {readSketchSvg} from './import-sketch-svg.js';
 import {faceLabel} from './part-labels.js';
 import {mountPartSelection} from './part-selection.js';
 import {faceNumbers,scriptNumberEntries,scriptNumberTool,scriptOfFace} from './script-number-tool.js';
@@ -343,6 +343,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const pathPanel=mountPathPanel(shell,session,()=>{
     if(getComputedStyle(tree).display==='none')togglePanel(tree,partsToggle);
   },options.onExport);
+  button('Sketch by numbers',()=>sketchPanel.open()).title=t('Create a dimensioned sketch and extrusion');
   button('Sketch path',()=>pathPanel.open()).title=t('Create an open line and arc path');
   button('Revolve',()=>openPlaneSketch(undefined,undefined,true)).title=t('Revolve a sketch around an axis');
   const openMirrorTool=(id?:string,edit=false)=>{
@@ -449,7 +450,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   }
   let sketcher:ReturnType<typeof mountSketcher>|undefined;
   type Sketched={name:string;profile:import('@brickwright/cad-core').SketchProfile};
-  const readSketch=async(file:File)=>/\.svg$/i.test(file.name)?importSketchSvg(await file.text()):readSketchDxf(new Uint8Array(await file.arrayBuffer()));
+  const readSketch=async(file:File)=>/\.svg$/i.test(file.name)?readSketchSvg(await file.text()):readSketchDxf(new Uint8Array(await file.arrayBuffer()));
   /** Opens the sketcher in the view (sketcher.ts); the model is changed only by what `done` does. */
   function sketchWith(options:Omit<Parameters<typeof mountSketcher>[0],'doc'|'view'|'viewHost'|'dock'|'say'|'cancelled'|'read'>){
     sketcher?.cancel();if(toolSession.active)toolSession.cancel();partSelection.leave();
@@ -466,7 +467,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       name:existing?.name??t('Sketch on face'),...(existing?{profile:existing.profile}:{}),solid:{icon:'Extrude',label:t('Extrude or cut (Enter)')},done});
   }
   const planeName=(plane:import('@brickwright/cad-core').PlanarSketch['plane'])=>typeof plane==='string'?plane:'datum' in plane?session.state.document.datumPlanes?.[plane.datum]?.name??plane.datum:'';
-  function lookAtPlane(frame:import('@brickwright/cad-core').FaceFrame,slanted=false,size=60){const n=frame.n,direction=slanted?n.map((v,i)=>v-.8*frame.v[i]+.5*frame.u[i]) as Vec3:n;viewport.lookAt(frame.origin,direction,size);}
+  function lookAtPlane(frame:import('@brickwright/cad-core').FaceFrame,slanted=false,size=60){const n=frame.n,up=frame.v[2]>.3?.8:-.8,direction=slanted?n.map((v,i)=>v+up*frame.v[i]+.5*frame.u[i]) as Vec3:n;viewport.lookAt(frame.origin,direction,size);}
   /** The sketcher on a principal or datum plane: a new sketch, or one of the model. */
   function openPlaneSketch(sketchId?:string,featureId?:string,turn=false){
     const doc=session.state.document,sketch=sketchId?doc.sketches?.[sketchId]:undefined;if(sketchId&&!sketch)throw new Error(t('Sketch does not exist'));

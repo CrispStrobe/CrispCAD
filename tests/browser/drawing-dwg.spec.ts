@@ -6,6 +6,7 @@ import {readFileSync} from 'node:fs';
 import {expect,test} from '@playwright/test';
 import {DwgReader,DxfReader} from '@node-projects/acad-ts';
 import {reveal} from './panels.js';
+import {openSketchDialog} from './sketch-helpers.js';
 
 type Read={entities:Iterable<{objectName:string}>};
 const counts=(doc:Read)=>{const out:Record<string,number>={};for(const e of doc.entities)out[e.objectName]=(out[e.objectName]??0)+1;return out;};
@@ -18,7 +19,7 @@ test('an exact sheet exports as DWG with the DXF export\'s entities',async({page
  const root=page.locator('#cad-root'),ready=()=>expect(root).toHaveAttribute('data-state','ready',{timeout:120_000});
  await ready();
  // A 40 × 30 × 10 plate with a Ø10 hole at (12, 15), as a sketch extrusion.
- await page.getByRole('button',{name:'Sketch',exact:true}).tap();
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Profile',{exact:true}).selectOption('region');
  await sketch.getByLabel('Region loops (mm)').fill('0, 0 | 40, 0 | 40, 30 | 0, 30\nCIRCLE 12, 15, 5');

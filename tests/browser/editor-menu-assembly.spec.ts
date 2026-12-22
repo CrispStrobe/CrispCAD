@@ -6,6 +6,7 @@
 // last item on the iPad viewport with the extra entries.
 import {expect,test} from '@playwright/test';
 import type {Locator,Page} from '@playwright/test';
+import {openSketchDialog} from './sketch-helpers.js';
 
 async function run(page:Page,command:string,done:RegExp){
  const region=page.getByRole('region',{name:'CAD terminal',exact:true});
@@ -26,7 +27,7 @@ test('mates, linked copies, datums and tolerance frames run from the menus',asyn
  const item=(name:string)=>page.getByRole('button',{name,exact:true});
 
  // A 40 × 30 × 10 plate with a Ø10 hole (as in drawing-gdt.spec.ts, so its faces sit at known paper points).
- await page.getByRole('button',{name:'Sketch',exact:true}).click();
+ await openSketchDialog(page);
  const sketch=page.getByRole('dialog',{name:'Sketch and extrusion'});
  await sketch.getByLabel('Profile',{exact:true}).selectOption('region');
  await sketch.getByLabel('Region loops (mm)').fill('0, 0 | 40, 0 | 40, 30 | 0, 30\nCIRCLE 12, 15, 5');
