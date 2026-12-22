@@ -388,15 +388,28 @@ return sweep(circle2d(5, 96), [[0,0,0], [0,0,20], arc([5.857864376,0,34.14213562
 
 The profile's origin runs on the path. Its Y axis points up at the start, or along +Y where the path rises steeper than
 about 65 degrees, and from there turns only as much as the path does. Straight lines may meet in a corner, which is mitred; an
-arc has to run on in the direction of its neighbours. A path that ends where it starts closes. Paths with corners and closed
-paths must lie in one plane, and cannot twist or change size. `twist` (degrees) and `scale` (size at the end) change evenly
+arc has to run on in the direction of its neighbours. A path that ends where it starts closes, and must lie in one plane; an
+open path may turn in any direction, corners included. Paths with corners and closed paths cannot twist or change size. `twist` (degrees) and `scale` (size at the end) change evenly
 along the length; `segments` (16 to 2,048) is how finely the triangle mesh follows the path. A sweep that would run through
 itself is refused.
 
-The exact kernel makes true surfaces from lines and arcs, not facets. Curved sides that a sketch profile draws with an arc
-other than a full circle are still swept with the straight sides the sketch shows. Splines are not available as paths.
-Sweeps cannot be exported to OpenSCAD or JSCAD. A document that holds a program calling `sweep` is **document version 88**;
+The exact kernel makes true surfaces from lines and arcs, not facets. A path with corners that leaves its plane is swept part
+by part, cut at the mitre planes and joined. Splines are not available as paths.
+OpenSCAD and JSCAD get a sweep as polyhedra; one of text, or of an offset, resized or hulled outline, is refused there. A document that holds a program calling `sweep` is **document version 88**;
 `checkDocument` refuses it below 88.
+
+### Outlines with arcs
+
+`path2d([[x, y], ..., arc([via], [to]), ...], segments)` (2026-12-22) is a closed outline of lines and circular arcs, for every
+place that takes a profile. It starts with a point; the last entry is joined to it by a line, unless it ends there:
+
+```text
+return extrudeProfile(10, path2d([[-5,-5], [5,-5], arc([10,0],[5,5]), [-5,5], arc([-10,0],[-5,-5])]));
+```
+
+The exact kernel builds true arcs. The mesh kernel and the exports draw them with `segments` steps of a full turn (8 to 2,048,
+96 when left out). `sweep-path` writes sketch outlines this way, so that their arcs stay round. A document that holds a program
+calling `path2d` is **document version 89**; `checkDocument` refuses it below 89.
 
 For `loft` and `smoothLoft`, the existing source/token/mesh budgets still apply. Additional loft limits are
 128 sections, 256 vertices per section, 4,096 total vertices and 131,072 section

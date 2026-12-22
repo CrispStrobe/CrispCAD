@@ -26,7 +26,9 @@ export interface ToolModel {
  /** The body whose edges or faces the tool works on, as it is before the tool. */
  readonly parts:BodyParts;
  /** `hidden`: the tool has no value to pull or type (a choice and Apply are enough). */
- readonly value:{readonly label:string;readonly unit:'mm'|'°';readonly min:number;readonly max:number;readonly initial:FeatureScalar;readonly hidden?:boolean};
+ readonly value:{readonly label:string;readonly unit:'mm'|'°';readonly min:number;readonly max:number;readonly initial:FeatureScalar;readonly hidden?:boolean;/** The axis letter, before the number in the view. */readonly prefix?:string};
+ /** The preview stays beside the exact result: a plane or an axis that the result alone would not show. */
+ readonly stays?:boolean;
  /** What is chosen now, marked in the view; `state` identifies the choice and every other setting. */
  chosen():{readonly edges:readonly number[];readonly faces:readonly number[];
   /** Other faces to show: `kept` stays as it is, `wrong` are the ones that need attention. */
@@ -85,7 +87,8 @@ export function createResultCache(host:ExactCommandHost,size=12):ExactCommandHos
 }
 /** The trial's bodies under the ids of the model's bodies they stand for (a feature replaces its body). */
 export function asModelBodies(result:GeometryResult,trial:CadDocument,model:CadDocument):GeometryResult{
- const ids=new Map(trial.roots.map((id,i)=>[id,model.nodes[id]?id:model.roots[i]??id]));
+ // A body the tool adds (the other half of a split) keeps its own id: it may not stand in for a body beside it.
+ const replaced=model.roots.filter(id=>!trial.roots.includes(id)),ids=new Map(trial.roots.map(id=>[id,model.nodes[id]?id:replaced.shift()??id]));
  return {...result,bodies:result.bodies.map(body=>({...body,id:ids.get(body.id)??body.id}))};
 }
 /** "2,5" and "2.5" are numbers; anything else is a formula, which has to give a length or an angle in range. */
@@ -125,7 +128,7 @@ const SEARCH_RUNS=9,SEARCH_MS=20_000;
 
 export function mountToolSession(options:ToolSessionOptions){
  const {session,view}=options;
- let running:ReturnType<typeof start>|undefined;
+ let running:ReturnType<typeof start>|undefined,starting=false;
  const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text?:string)=>{const element=document.createElement(tag);if(className)element.className=className;if(text!==undefined)element.textContent=text;return element;};
  const action=(label:string,run:()=>void,className='')=>{const button=el('button',className,label);button.type='button';button.onclick=run;return button;};
 
@@ -170,7 +173,7 @@ export function mountToolSession(options:ToolSessionOptions){
   const body=doc.roots.find(root=>root===model.parts.body||isBuiltOn(doc,root,model.parts.body))??model.parts.body;
   const pick:PartPickView=view.pickParts({body,...(model.accepts==='edges'?{edges:pickableEdges(model.parts),numbers:model.parts.edges.map(edge=>edge.number)}:{}),
    ...(model.parts.mesh?{surface:{body,mesh:model.parts.mesh},faces:model.accepts==='faces'}:{}),faceColours:[0x4fb3ff,0x3fae6a,0xe0483f],tap:tapped,end:()=>finish()});
-  const handle=mountToolHandle(options.viewHost,{view,label:spec.label,unit:spec.unit,value:number,rest:()=>phase==='failed'&&fitting?.choice===model.state()?fitting.value:undefined,min:spec.min,max:spec.max,spots:()=>model.missing()||spec.hidden?[]:model.spots(),
+  const handle=mountToolHandle(options.viewHost,{view,label:spec.label,prefix:spec.prefix,unit:spec.unit,value:number,rest:()=>phase==='failed'&&fitting?.choice===model.state()?fitting.value:undefined,min:spec.min,max:spec.max,spots:()=>model.missing()||spec.hidden?[]:model.spots(),
    drag(next,done){value=next;note='';if(done)settle();else{phase='preview';failed=undefined;quick();render();}},
    cancelled(before){value=before;settle();},
    type:text=>setValue(readToolValue(text,doc,spec.unit,spec.min,spec.max)),
@@ -216,12 +219,12 @@ export function mountToolSession(options:ToolSessionOptions){
    const slow=setTimeout(render,SLOW_MS);
    try{
     const candidate=await trial(scalar,mine.controller.signal),geometry=await options.evaluate(candidate);
-    if(!ended&&mine.key===key()&&!handle.dragging&&phase!=='stopped'){const result=asModelBodies(geometry,candidate,doc);shown=mine.key;fitting={value:current,key:mine.key,choice,result};phase='exact';view.showPreview(undefined);options.show(result);warn(model.warning?.());}
+    if(!ended&&mine.key===key()&&!handle.dragging&&phase!=='stopped'){const result=asModelBodies(geometry,candidate,doc);shown=mine.key;fitting={value:current,key:mine.key,choice,result};phase='exact';options.show(result);view.showPreview(model.stays?model.preview(current):undefined);warn(model.warning?.());}
    }catch(error){
     if(!ended&&mine.key===key()&&!handle.dragging&&!mine.controller.signal.aborted){
      failed={key:mine.key,...(model.failure?.(error,current)??{message:error instanceof Error?error.message:String(error),smaller:false})};phase='failed';
      // A preview of what cannot be says nothing: back to the last result that could be built for this choice.
-     view.showPreview(undefined);if(fitting?.choice===choice){shown=fitting.key;options.show(fitting.result);}
+     if(fitting?.choice===choice){shown=fitting.key;options.show(fitting.result);}view.showPreview(model.stays?model.preview(current):undefined);
     }
    }finally{clearInterval(clock);clearTimeout(slow);job=undefined;}
    if(ended)return;
@@ -318,7 +321,12 @@ export function mountToolSession(options:ToolSessionOptions){
   }
   async function commit(){
    if(apply.disabled||phase==='applying')return;
-   const scalar=value;await change(signal=>model.run(session,host,scalar,signal));
+   const scalar=value,known=shown===key();
+   await change(async signal=>{
+    // Applied before the result was there: see that it can be built first, so that a model that cannot is never saved.
+    if(!known){await options.evaluate(await trial(scalar,signal));signal.throwIfAborted();if(session.state.revision!==revision)throw new Error(t('The model changed. Start the tool again.'));}
+    return model.run(session,host,scalar,signal);
+   });
   }
   async function takeAway(){if(model.remove&&phase!=='applying')await change(signal=>model.remove!(session,host,signal));}
   /** `kept`: the model has the result now and shows it itself. */
@@ -364,8 +372,11 @@ export function mountToolSession(options:ToolSessionOptions){
  options.shell.addEventListener('keydown',event=>running?.keys(event));
  return {
   /** Run a tool; one that still runs is left without a change. Returns what the tool calls after a setting of its own changed. */
-  start(model:ToolModel){running?.finish();const mine=start(model);running=mine;return mine;},
-  get active(){return !!running;},
+  start(model:ToolModel){
+   // Active from here on: what hears of the start (the selection's bar, the next step) asks at once.
+   starting=true;try{running?.finish();const mine=start(model);running=mine;return mine;}finally{starting=false;}
+  },
+  get active(){return starting||!!running;},
   cancel(){running?.finish();},
   dispose(){running?.finish();},
  };

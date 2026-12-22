@@ -44,6 +44,8 @@ export interface SweepLayout {
  radius:number;
  /** The largest turn of the path, and of the profile about it, between two stations (radians). */
  step:number;twistStep:number;
+ /** Where the profile starts anew: at the start of the path and after each corner. `segment` counts the path's segments. */
+ runs:{segment:number;at:Vec3;u:Vec3;v:Vec3;along:Vec3}[];
  /** Path and frame at the start. */
  origin:Vec3;u:Vec3;v:Vec3;along:Vec3;
 }
@@ -66,15 +68,15 @@ export function sweepLayout(sweep:SweepDefinition):SweepLayout{
  const plain=twist===0&&scale===1;
  if(corners.some(Boolean)&&!plain)throw new Error(t('Twist and end size need a path without corners. Round its corners first.'));
  if(closed&&!plain)throw new Error(t('Twist and end size need an open path.'));
- if(closed||corners.some(Boolean)){
+ if(closed){
   let normal:Vec3=[0,0,0];
   for(const p of pieces)if(p.kind==='arc'&&size(normal)<.5)normal=p.axis;
   for(let i=1;i<pieces.length&&size(normal)<.5;i++){const c=cross(pieces[i-1].last,pieces[i].first);if(size(c)>1e-4)normal=unit(c);}
-  if(pieces.some(p=>Math.abs(dot(sub(p.to,path.start),normal))>FLAT*reach||p.kind==='arc'&&size(cross(p.axis,normal))>1e-6))throw new Error(t('A sweep path with corners, or a closed one, must lie in one plane. Round the corners with arcs.'));
+  if(pieces.some(p=>Math.abs(dot(sub(p.to,path.start),normal))>FLAT*reach||p.kind==='arc'&&size(cross(p.axis,normal))>1e-6))throw new Error(t('A closed sweep path must lie in one plane.'));
  }
  const length=pieces.reduce((sum,p)=>sum+p.length,0),along=pieces[0].first,up:Vec3=Math.abs(along[2])<.9?[0,0,1]:[0,1,0];
  let v=unit(sub(up,mul(along,dot(up,along)))),u=cross(v,along);
- const layout:SweepLayout={stations:[],closed,length,radius:Math.min(Infinity,...pieces.map(p=>p.kind==='arc'?p.radius:Infinity)),step:0,twistStep:0,origin:path.start,u,v,along};
+ const layout:SweepLayout={stations:[],closed,length,radius:Math.min(Infinity,...pieces.map(p=>p.kind==='arc'?p.radius:Infinity)),step:0,twistStep:0,runs:[{segment:0,at:path.start,u,v,along}],origin:path.start,u,v,along};
  const turn=twist*Math.PI/180;let done=0;
  const station=(at:Vec3,direction:Vec3,mitre?:Vec3)=>{
   const f=done/length,k=1+(scale-1)*f,c=Math.cos(turn*f)*k,s=Math.sin(turn*f)*k;
@@ -91,7 +93,7 @@ export function sweepLayout(sweep:SweepDefinition):SweepLayout{
    if(p.kind==='arc'){u=turned(u0,p.axis,bend*k/steps);v=turned(v0,p.axis,bend*k/steps);}
    if(last&&closed&&i===pieces.length-1)break;
    const next=pieces[i+1];station(at,direction,last&&corners[i+1]?plane(p,next):undefined);
-   if(last&&corners[i+1]){const axis=cross(p.last,next.first),angle=Math.atan2(size(axis),dot(p.last,next.first)),about=unit(axis);u=turned(u,about,angle);v=turned(v,about,angle);}
+   if(last&&corners[i+1]){const axis=cross(p.last,next.first),angle=Math.atan2(size(axis),dot(p.last,next.first)),about=unit(axis);u=turned(u,about,angle);v=turned(v,about,angle);layout.runs.push({segment:i+1,at,u,v,along:next.first});}
   }
  });
  layouts.set(sweep,layout);return layout;

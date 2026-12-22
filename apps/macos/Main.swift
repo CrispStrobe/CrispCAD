@@ -11,6 +11,17 @@ import UniformTypeIdentifiers
         guard let data = try? JSONSerialization.data(withJSONObject: payload), let json = String(data: data, encoding: .utf8) else { return }
         evaluateJavaScript("window.dispatchEvent(new CustomEvent('brickwright-camera-input', {detail: \(json)}));", completionHandler: completion)
     }
+    /// Two fingers twisted on the trackpad, in degrees, clockwise positive.
+    func routeCameraTurn(degrees: Double, x: Double, y: Double, completion: ((Any?, Error?) -> Void)? = nil) {
+        let payload: [String: Any] = ["kind": "turn", "degrees": degrees, "x": x, "y": y]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload), let json = String(data: data, encoding: .utf8) else { return }
+        evaluateJavaScript("window.dispatchEvent(new CustomEvent('brickwright-camera-input', {detail: \(json)}));", completionHandler: completion)
+    }
+    override func rotate(with event: NSEvent) {
+        // AppKit counts anticlockwise and has already told a twist from a pinch.
+        let point = convert(event.locationInWindow, from: nil)
+        routeCameraTurn(degrees: -Double(event.rotation), x: Double(point.x), y: Double(isFlipped ? point.y : bounds.height - point.y))
+    }
     func routeCameraWheel(_ payload: [String: Any], completion: @escaping (Bool) -> Void) {
         guard let data = try? JSONSerialization.data(withJSONObject: payload), let json = String(data: data, encoding: .utf8) else { completion(false); return }
         evaluateJavaScript("(() => {const detail = \(json); window.dispatchEvent(new CustomEvent('brickwright-camera-input', {detail})); return detail.handled === true;})()") { value, _ in completion(value as? Bool == true) }
@@ -133,6 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private var smokeStage = 0
     private var smokeAttempts = 0
     private var magnificationMonitor: Any?
+    private var rotationMonitor: Any?
     private var wheelMonitor: Any?
     private var forwardingWheel = false
     private var cameraSmokeDone = false
@@ -206,6 +218,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             let point = view.convert(event.locationInWindow, from: nil)
             guard view.bounds.contains(point) else { return event }
             view.magnify(with: event)
+            return nil
+        }
+        rotationMonitor = NSEvent.addLocalMonitorForEvents(matching: .rotate) { [weak self] event in
+            guard let self, event.window === self.window, let view = self.webView as? CadWebView else { return event }
+            let point = view.convert(event.locationInWindow, from: nil)
+            guard view.bounds.contains(point) else { return event }
+            view.rotate(with: event)
             return nil
         }
         do {
@@ -306,6 +325,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
     func applicationWillTerminate(_ notification: Notification) {
         if let monitor = magnificationMonitor { NSEvent.removeMonitor(monitor); magnificationMonitor = nil }
+        if let monitor = rotationMonitor { NSEvent.removeMonitor(monitor); rotationMonitor = nil }
         if let monitor = wheelMonitor { NSEvent.removeMonitor(monitor); wheelMonitor = nil }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

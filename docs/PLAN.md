@@ -59,7 +59,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 ### In work and waiting
 
 **P45. Feature-parity wave (direct modeling, 2D sketching, exact B-rep features, surfaces & UX).** Scoped in priority / ROI order (GUI + CLI + Code where applicable; update `docs/guide/` as each lands):
-- **P45e (M):** Exact **Guide-Rail / Tangent Loft**. Needs a new operation in `@crispcad/exact-kernel` (via `CrispStrobe/smlibpy`): 0.1.22 has neither guide rails nor end tangents for lofts. Follow-ups of the path sweep ([CODE-MODE.md](CODE-MODE.md#sweeps)): arcs in a profile sketch as true arcs, spline paths.
+- **P45e (M):** Exact **Guide-Rail / Tangent Loft**. Needs a new operation in `@crispcad/exact-kernel` (via `CrispStrobe/smlibpy`): 0.1.22 has neither guide rails nor end tangents for lofts. Follow-up of the path sweep ([CODE-MODE.md](CODE-MODE.md#sweeps)): spline paths.
 - **P45f (M):** Physical modelled **Screw Threads** (ISO/metric/custom with printable clearance) and **3D Helix / Coil** generator.
 - **P45g (S):** **Rib / Web / Gusset** feature (auto-extruding open sketch lines to enclosing body walls with thickness and draft).
 - **P45h (M):** **Emboss / Deboss** on curved faces (wrapping 2D sketches or 3D text onto cylinders, cones, and curved surfaces).

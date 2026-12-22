@@ -3,11 +3,13 @@ import {parseCodeText,resolveCodeText} from './code-text.js';
 import type {CodeTextAst} from './code-text.js';
 import {textVertexBudget} from './font-budgets.js';
 import {t} from './i18n.js';
+import {DEFAULT_PATH_SEGMENTS,arcBulge,pathContour} from './code-path.js';
+import type {ProfileArcs} from './code-path.js';
 import {SpurGearProfileError} from './gears/spurGear.js';
 import {SPUR_GEAR_MAX_TEETH,internalSpurGearPolygon,spurGearPolygon} from './gears/profile.js';
-export type CodeProfile={kind:'resize';size:[number,number];auto:[boolean,boolean];profile:CodeProfile}|{kind:'affine';matrix:number[];profile:CodeProfile}|{kind:'offset';distance:number;round:boolean;segments:number;profile:CodeProfile}|{kind:'text';text:string;size:number;font:'sans'|'serif'|'mono';halign:'left'|'center'|'right';valign:'baseline'|'top'|'center'|'bottom';spacing:number;curveSteps:number}|{kind:'empty'}|{kind:'polygon';contours:[number,number][][]}|{kind:'circle';radius:number;segments:number}|{kind:'rectangle';size:[number,number];center:boolean}|{kind:'union'|'subtract'|'intersect'|'hull'|'minkowski';profiles:CodeProfile[]}|{kind:'move'|'scale';vector:[number,number];profile:CodeProfile}|{kind:'rotate';angle:number;profile:CodeProfile};
+export type CodeProfile={kind:'resize';size:[number,number];auto:[boolean,boolean];profile:CodeProfile}|{kind:'affine';matrix:number[];profile:CodeProfile}|{kind:'offset';distance:number;round:boolean;segments:number;profile:CodeProfile}|{kind:'text';text:string;size:number;font:'sans'|'serif'|'mono';halign:'left'|'center'|'right';valign:'baseline'|'top'|'center'|'bottom';spacing:number;curveSteps:number}|{kind:'empty'}|{kind:'polygon';contours:[number,number][][];/** Present on `path2d`: the outline with its arcs, which the one contour draws. */arcs?:ProfileArcs}|{kind:'circle';radius:number;segments:number}|{kind:'rectangle';size:[number,number];center:boolean}|{kind:'union'|'subtract'|'intersect'|'hull'|'minkowski';profiles:CodeProfile[]}|{kind:'move'|'scale';vector:[number,number];profile:CodeProfile}|{kind:'rotate';angle:number;profile:CodeProfile};
 interface Scalar{text:string;at:number}
-export interface ProfileAst{name:string;at:number;scalars:Scalar[];texts?:string[];textParts?:(string|Scalar)[];scadFormat?:boolean;message?:CodeTextAst;variable?:string;points?:Scalar[][];paths?:Scalar[][];sequence?:PointSequenceAst;profiles:ProfileAst[]}
+export interface ProfileAst{name:string;at:number;scalars:Scalar[];texts?:string[];textParts?:(string|Scalar)[];scadFormat?:boolean;message?:CodeTextAst;variable?:string;points?:Scalar[][];/** `path2d`: whether each entry of `points` is an arc (its via point, then its end). */arcs?:boolean[];paths?:Scalar[][];sequence?:PointSequenceAst;profiles:ProfileAst[]}
 type PointSequenceAst={name:string;at:number;variable?:string;scalars:Scalar[];parts:PointSequenceAst[]};
 interface Parser{peek():string|undefined;take():{text:string;at:number};expect(value:string):unknown;scalar(stops:string[]):Scalar;fail(message:string,at?:number):never;limited(message:string,at?:number):never}
 function parsePointSequence(p:Parser,depth=0):PointSequenceAst{
@@ -30,6 +32,15 @@ export function parseCodeProfile(p:Parser,depth=0):ProfileAst{
  else if(a.name==='offset2d'){for(let i=0;i<3;i++){a.scalars.push(p.scalar([',']));p.expect(',');}a.profiles.push(parseCodeProfile(p,depth+1));}
  else if(a.name==='polygonGenerated2d'){a.sequence=parsePointSequence(p);if(p.peek()===','){p.expect(',');a.paths=lists();}}
  else if(a.name==='polygon2d'){a.points=lists();if(p.peek()===','){p.expect(',');a.paths=lists();}}
+ else if(a.name==='path2d'){
+  const pair=()=>{p.expect('[');const x=p.scalar([',']);p.expect(',');const y=p.scalar([']']);p.expect(']');return [x,y];};
+  a.points=[];a.arcs=[];p.expect('[');
+  while(p.peek()!==']'){
+   if(p.peek()==='arc'){p.take();p.expect('(');const via=pair();p.expect(',');a.points.push([...via,...pair()]);a.arcs.push(true);p.expect(')');}else{a.points.push(pair());a.arcs.push(false);}
+   if(a.points.length>256)p.limited(t('Profile point budget exceeded'),a.at);if(p.peek()!==',')break;p.expect(',');
+  }
+  p.expect(']');if(p.peek()===','){p.expect(',');a.scalars.push(p.scalar([')']));}
+ }
  else if(a.name==='spurGear2d'||a.name==='internalSpurGear2d'){while(p.peek()!==')'){a.scalars.push(p.scalar([',',')']));if(a.scalars.length>4)p.fail(t('Unexpected profile arguments'),a.at);if(p.peek()!==',')break;p.expect(',');}}
  else if(['circle2d','rectangle2d'].includes(a.name)){while(p.peek()!==')'){a.scalars.push(p.scalar([',',')']));if(a.scalars.length>3)p.fail(t('Unexpected profile arguments'),a.at);if(p.peek()!==',')break;p.expect(',');}}
  else if(['union2d','subtract2d','intersect2d','hull2d','minkowski2d'].includes(a.name)){while(p.peek()!==')'){a.profiles.push(parseCodeProfile(p,depth+1));if(a.profiles.length>64)p.limited(t('At most 64 profile operands'),a.at);if(p.peek()!==',')break;p.expect(',');}}
@@ -56,15 +67,28 @@ export function resolveCodeProfile(a:ProfileAst,number:(s:Scalar,unit:'mm'|'deg'
    let values:number[];if(sequence.name==='pointValues')values=sequence.scalars.map(s=>number(s,'scalar',-1e6,1e6));else{const [start,end,increment]=sequence.scalars.map(s=>number(s,'scalar',-1e6,1e6));if(!increment)fail(t('Range step must be nonzero'),sequence.at);const q=(end-start)/increment,count=q<0?0:Math.floor(q+4*Number.EPSILON*Math.max(1,Math.abs(q)))+1;if(!Number.isSafeInteger(count)||count>256)fail(t('Profile point budget exceeded'),sequence.at);values=Array.from({length:count},(_,i)=>start+i*increment);}for(const v of values)bind!(sequence.variable!,v,()=>emit(sequence.parts[0]));
   }emit(a.sequence!);if(points.length<3)return {kind:'empty'};return resolveCodeProfile({...a,name:'polygon2d',points},number,fail,step,bind,format);
  }
- if(a.name==='polygon2d'){
-  const points=a.points!.map(p=>{if(p.length!==2)fail(t('Profile points need two coordinates'),a.at);return p.map(s=>number(s,'mm',-100000,100000)) as [number,number];});
-  const contours=a.paths?a.paths.map(path=>path.map(index=>points[number(index,'scalar',0,points.length-1,true)])): [points];
+ const checked=(contours:[number,number][][])=>{
   for(const contour of contours){if(contour.length>3&&contour[0].every((v,i)=>v===contour.at(-1)![i]))contour.pop();if(contour.length<3)fail(t('Extrusion profile needs at least three points'),a.at);
    const cross=(p:number[],q:number[],r:number[])=> (q[0]-p[0])*(r[1]-p[1])-(q[1]-p[1])*(r[0]-p[0]);let area=0;
    for(let i=0;i<contour.length;i++){const p=contour[i],q=contour[(i+1)%contour.length];area+=p[0]*q[1]-q[0]*p[1];if(Math.hypot(p[0]-q[0],p[1]-q[1])<1e-9)fail(t('Extrusion profile contains a zero-length edge'),a.at);
     for(let j=i+2;j<contour.length;j++){if(i===0&&j===contour.length-1)continue;const r=contour[j],s=contour[(j+1)%contour.length],overlap=[0,1].every(k=>Math.max(Math.min(p[k],q[k]),Math.min(r[k],s[k]))<=Math.min(Math.max(p[k],q[k]),Math.max(r[k],s[k]))+1e-9);if(overlap&&cross(p,q,r)*cross(p,q,s)<=1e-10&&cross(r,s,p)*cross(r,s,q)<=1e-10)fail(t('Extrusion profile intersects itself'),a.at);}
    }if(Math.abs(area)<1e-8)fail(t('Extrusion profile has zero area'),a.at);
-  }if(contours.reduce((sum,p)=>sum+p.length,0)>4096)fail(t('Profile point budget exceeded'),a.at);return {kind:'polygon',contours};
+  }if(contours.reduce((sum,p)=>sum+p.length,0)>4096)fail(t('Profile point budget exceeded'),a.at);
+ };
+ if(a.name==='polygon2d'){
+  const points=a.points!.map(p=>{if(p.length!==2)fail(t('Profile points need two coordinates'),a.at);return p.map(s=>number(s,'mm',-100000,100000)) as [number,number];});
+  const contours=a.paths?a.paths.map(path=>path.map(index=>points[number(index,'scalar',0,points.length-1,true)])): [points];
+  checked(contours);return {kind:'polygon',contours};
+ }
+ if(a.name==='path2d'){
+  const segments=a.scalars.length?n(0,'scalar',8,2048,true):DEFAULT_PATH_SEGMENTS,rows=a.points!.map(row=>row.map(s=>number(s,'mm',-100000,100000)));
+  if(!rows.length||a.arcs![0])return fail(t('An outline starts with a point'),a.at);
+  const points:[number,number][]=[],bulges:number[]=[];
+  try{rows.forEach((row,i)=>{const to=row.slice(-2) as [number,number];if(i)bulges.push(a.arcs![i]?arcBulge(points[i-1],[row[0],row[1]],to):0);points.push(to);});}catch(error){return fail(error instanceof Error?error.message:String(error),a.at);}
+  // Closed by a line, unless the last entry ends where the outline starts.
+  const last=points[points.length-1];if(points.length>1&&Math.hypot(last[0]-points[0][0],last[1]-points[0][1])<1e-9)points.pop();else bulges.push(0);
+  const arcs:ProfileArcs={points,bulges,segments},contours=[pathContour(arcs)];checked(contours);
+  return bulges.some(Boolean)?{kind:'polygon',contours,arcs}:{kind:'polygon',contours};
  }
  const profiles=a.profiles.map(child=>resolveCodeProfile(child,number,fail,step,bind,format));
  if(a.name.endsWith('2d')&&['union2d','subtract2d','intersect2d','hull2d','minkowski2d'].includes(a.name)){if(!profiles.length)return {kind:'empty'};if(profiles.length===1&&a.name!=='hull2d')return profiles[0];return {kind:a.name.slice(0,-2) as 'union'|'subtract'|'intersect'|'hull'|'minkowski',profiles};}

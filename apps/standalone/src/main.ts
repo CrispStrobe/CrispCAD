@@ -40,6 +40,10 @@ let navigationPreset:'tinkercad'|'fusion'=window.brickwrightDesktop||/Mac/.test(
 // overrides it, for checks.
 const exactLimitsChoice=new URLSearchParams(location.search).get('exact-limits');
 const exactLimits=exactLimitsChoice==='desktop'||exactLimitsChoice!=='tablet'&&(!!window.brickwrightDesktop||/Mac|Win|Linux/.test(navigator.platform)&&navigator.maxTouchPoints===0)?EXACT_LIMITS_DESKTOP:EXACT_LIMITS_TABLET;
+type Swipe='auto'|'pan'|'orbit'|'zoom';
+let swipe:Swipe='auto';try{const v=localStorage.getItem('brickwright-cad:view:two-finger-swipe');if(v==='pan'||v==='orbit'||v==='zoom')swipe=v;}catch{}
+const swipeGestures=()=>swipe==='auto'?undefined:{trackpadSlide:swipe,secondaryDrag:'orbit' as const};
+function saveSwipe(value:Swipe){swipe=value;try{localStorage.setItem('brickwright-cad:view:two-finger-swipe',value);}catch{}editor?.setCameraGestures(swipeGestures());}
 let reverseScroll=false;try{reverseScroll=localStorage.getItem('brickwright-cad:view:reverse-scroll')==='true';}catch{}
 function saveReverseScroll(value:boolean){reverseScroll=value;try{localStorage.setItem('brickwright-cad:view:reverse-scroll',String(value));}catch{}editor?.setReverseScroll(value);}
 function saveNavigation(value:'tinkercad'|'fusion'){localStorage.setItem('brickwright-cad:view:navigation',value);navigationPreset=value;editor?.setNavigation(value);}
@@ -56,7 +60,7 @@ function saveColorMode(value:'light'|'dark'){const automatic=appearance.backgrou
 document.documentElement.dataset.cadColorMode=colorMode;
 const defaultAppearance=colorMode==='light'?{background:'#e7eef7',baseplate:'#cdd9e8'}:{background:'#111e29',baseplate:'#233644'};let appearance={...defaultAppearance};try{const saved=JSON.parse(localStorage.getItem('brickwright-cad:view:appearance')??'null');if(saved&&/^#[0-9a-f]{6}$/i.test(saved.background)&&/^#[0-9a-f]{6}$/i.test(saved.baseplate))appearance=saved;}catch{}
 function saveAppearance(value:typeof appearance){localStorage.setItem('brickwright-cad:view:appearance',JSON.stringify(value));appearance={...value};editor?.setAppearance(value);}
-mountAppDialogs({getColorMode:()=>colorMode,setColorMode:saveColorMode,getRightPane:()=>editor?.rightPane??rightPane,setRightPane:saveRightPane,getGridDisplay:()=>editor?.gridDisplay??gridDisplay,setGridDisplay:saveGridDisplay,getResizeControls:()=>editor?.resizeControls??resizeControls,setResizeControls:saveResizeControls,getShapeBrowser:()=>editor?.shapeBrowserLayout??shapeBrowserLayout,setShapeBrowser:value=>{saveShapeBrowser(value);editor?.setShapeBrowserLayout(value);},getNavigation:()=>navigationPreset,setNavigation:saveNavigation,getReverseScroll:()=>reverseScroll,setReverseScroll:saveReverseScroll,getAppearance:()=>({...appearance}),setAppearance:saveAppearance,getReadout:()=>editor?.transformReadoutVisible??showReadout,setReadout:visible=>{saveReadout(visible);editor?.setTransformReadoutVisible(visible);},setLanguage:async language=>{await prepareToClose();try{localStorage.setItem('brickwright-cad:locale',language);}catch{throw new Error(t('Language preference could not be saved'));}await window.webkit?.messageHandlers.cadHost?.postMessage({action:'locale',data:language});location.reload();}});
+mountAppDialogs({getColorMode:()=>colorMode,setColorMode:saveColorMode,getRightPane:()=>editor?.rightPane??rightPane,setRightPane:saveRightPane,getGridDisplay:()=>editor?.gridDisplay??gridDisplay,setGridDisplay:saveGridDisplay,getResizeControls:()=>editor?.resizeControls??resizeControls,setResizeControls:saveResizeControls,getShapeBrowser:()=>editor?.shapeBrowserLayout??shapeBrowserLayout,setShapeBrowser:value=>{saveShapeBrowser(value);editor?.setShapeBrowserLayout(value);},getNavigation:()=>navigationPreset,setNavigation:saveNavigation,getSwipe:()=>swipe,setSwipe:saveSwipe,getReverseScroll:()=>reverseScroll,setReverseScroll:saveReverseScroll,getAppearance:()=>({...appearance}),setAppearance:saveAppearance,getReadout:()=>editor?.transformReadoutVisible??showReadout,setReadout:visible=>{saveReadout(visible);editor?.setTransformReadoutVisible(visible);},setLanguage:async language=>{await prepareToClose();try{localStorage.setItem('brickwright-cad:locale',language);}catch{throw new Error(t('Language preference could not be saved'));}await window.webkit?.messageHandlers.cadHost?.postMessage({action:'locale',data:language});location.reload();}});
 const desktop=mountDesktopHost(()=>editor,{projects:()=>historyUI.open(),about:()=>hostActions.querySelector<HTMLButtonElement>('#about')!.click(),settings:()=>hostActions.querySelector<HTMLButtonElement>('#settings')!.click(),help:()=>hostActions.querySelector<HTMLButtonElement>('#help')!.click()});
 let pendingLocalDoc:CadDocument|undefined,localSaveTimer:ReturnType<typeof setTimeout>|undefined,localCacheFailed=false;
 function flushLocalSnapshot(){
@@ -107,7 +111,7 @@ function start(doc?: CadDocument) {
         return bundledModelLibrary??=createBundledModelLibraryOptions();
       }},
       document: doc, wasmURL: new URL('../cad-assets/manifold.wasm', import.meta.url).href,
-      headerContent:hostActions,surfaceSnap,onSurfaceSnapChange:saveSurfaceSnap,navigationPreset,reverseScroll,resizeControls,gridDisplay,rightPane,shapeBrowserLayout,onShapeBrowserLayoutChange:saveShapeBrowser,nativeMenus:desktop.available,
+      headerContent:hostActions,surfaceSnap,onSurfaceSnapChange:saveSurfaceSnap,navigationPreset,cameraGestures:swipeGestures(),reverseScroll,resizeControls,gridDisplay,rightPane,shapeBrowserLayout,onShapeBrowserLayoutChange:saveShapeBrowser,nativeMenus:desktop.available,
       showTransformReadout:showReadout,onTransformReadoutChange:saveReadout,appearance,
       saveProject:async()=>{if(editor)await saveProject(editor.session.state.document);},
       decodeProject,

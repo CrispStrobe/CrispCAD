@@ -3,7 +3,7 @@
 // primitive's own error is known (a circle with n sides has (n/2)·sin(2π/n)·r² instead of π·r²), and it carries
 // through joins, cuts and intersections: where two such results differ, at least one of their parts differs. So the
 // errors of the parts, added up, are the most the volume of any combination can be off. No factor for safety is in here.
-import {evaluateExtrusion,evaluatePattern,evaluateRevolution,featureValue,holeProfile,sketchBulgeArc,sketchBulgeTessellation,smoothLoftCurves,smoothLoftVolume,SMOOTH_LOFT_TOLERANCE} from '@brickwright/cad-core';
+import {evaluateExtrusion,evaluatePattern,evaluateRevolution,featureValue,holeProfile,sketchBulgeArc,sketchBulgeTessellation,smoothLoftCurves,smoothLoftVolume,SMOOTH_LOFT_TOLERANCE,arcSteps,pathContour} from '@brickwright/cad-core';
 import type {CadDocument,CodeProfile,CodeShape,SketchLoop,SketchPoint,SketchProfile,SolidNode,Vec3} from '@brickwright/cad-core';
 import type {CrossSection,Manifold,ManifoldToplevel} from 'manifold-3d';
 import {sweepFaceting} from './sweep.js';
@@ -78,6 +78,10 @@ function profileFaceting(p:CodeProfile,tools:FacetingTools):Flat{
  const rings=(q:CodeProfile)=>tools.profile(q).toPolygons() as unknown as Ring[];
  switch(p.kind){
   case 'circle':return {area:lost(p.segments)*p.radius**2,sag:stand(p.segments)*p.radius};
+  case 'polygon':{const {arcs}=p;return arcs?totalFlat(arcs.bulges.map((bulge,i)=>{
+   const arc=bulge?sketchBulgeArc(arcs.points[i],arcs.points[(i+1)%arcs.points.length],bulge):undefined;if(!arc)return FLAT;
+   const n=arcSteps(arc.sweep,arcs.segments),step=Math.abs(arc.sweep)/n;return {area:arc.radius**2/2*n*(step-Math.sin(step)),sag:arc.radius*(1-Math.cos(step/2))};
+  })):FLAT;}
   case 'move':case 'rotate':return profileFaceting(p.profile,tools);
   case 'scale':{const f=profileFaceting(p.profile,tools);return {area:f.area*Math.abs(p.vector[0]*p.vector[1]),sag:f.sag*Math.max(...p.vector.map(Math.abs))};}
   case 'affine':{const f=profileFaceting(p.profile,tools),m=p.matrix;return {area:f.area*Math.abs(m[0]*m[4]-m[1]*m[3]),sag:f.sag*Math.max(Math.hypot(m[0],m[3]),Math.hypot(m[1],m[4]))};}
@@ -147,6 +151,7 @@ export function shapeFaceting(shape:CodeShape,tools:FacetingTools,cache=new Map<
 const more=(segments:number,times:number,most=2048)=>Math.max(segments,Math.min(most,segments*times));
 function finerProfile(p:CodeProfile,times:number):CodeProfile{
  if(p.kind==='circle')return {...p,segments:more(p.segments,times)};
+ if(p.kind==='polygon'&&p.arcs){const arcs={...p.arcs,segments:more(p.arcs.segments,times)};return {...p,arcs,contours:[pathContour(arcs)]};}
  if(p.kind==='offset')return {...p,segments:more(p.segments,times),profile:finerProfile(p.profile,times)};
  if('profiles'in p)return {...p,profiles:p.profiles.map(q=>finerProfile(q,times))};
  return 'profile'in p?{...p,profile:finerProfile(p.profile,times)}:p;

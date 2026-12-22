@@ -16,11 +16,17 @@ export interface ToolPreview {readonly positions:readonly number[];readonly indi
   * `exact` draws the exact result as a body is drawn. Left out: flat, as every other tool's preview. */
  readonly look?:'shaded'|'exact';
  /** Optional per-vertex RGB colours in [0, 1] (length === positions.length), e.g. curvature display. */
- readonly colors?:readonly number[]}
+ readonly colors?:readonly number[];
+ /** Lines in colours of their own, over everything. */
+ readonly accents?:readonly {readonly colour:string;readonly width:number;readonly lines:readonly (readonly Vec3[])[]}[];
+ /** The surface's own colour, and whether bodies in front of it hide it (a wall that stands in the model). */
+ readonly tint?:string;readonly depth?:boolean}
 /** Where a handle can sit, and the direction in which pulling it makes the value larger. */
 export interface HandleSpot {readonly at:Vec3;readonly direction:Vec3;
  /** How much the value grows per millimetre pulled, where that is not 1 (an angle: degrees). */
- readonly perMm?:number}
+ readonly perMm?:number;
+ /** The place of a value in the view: the arrow then sits exactly there (on the plane it moves) and follows the pointer along that line. */
+ readonly on?:(value:number)=>Vec3}
 
 const add=(a:Vec3,b:Vec3,s=1):Vec3=>[a[0]+s*b[0],a[1]+s*b[1],a[2]+s*b[2]];
 const sub=(a:Vec3,b:Vec3):Vec3=>add(a,b,-1);

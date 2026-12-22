@@ -7,7 +7,7 @@
 // Anything without an exact construction is an ExactKernelError('unsupported'); nothing falls
 // back to Manifold or to a mesh.
 import { chamferEdges } from './edge-bevel.js';
-import { codeShapeOperation, compileCode, shortHash, CadCodeError, smoothLoftCurves, smoothLoftVolume, sweepLayout, type SweepDefinition, type CodeProgram, type CodeShape, type CodeProfile } from '@brickwright/cad-core';
+import { codeShapeOperation, compileCode, shortHash, CadCodeError, smoothLoftCurves, smoothLoftVolume, sketchBulgeMidpoint, sweepLayout, type ProfileArcs, type SweepDefinition, type CodeProgram, type CodeShape, type CodeProfile } from '@brickwright/cad-core';
 import { nameExtruded, nameHull, nameLoft, nameNumbered, namePolyhedron, nameRevolved, nameRoundedBox, polygonSource, profileSource, shapeOperands, type ScriptNames } from './face-names.js';
 import { convexHull, ExactKernelError, isConvexPolyhedron, type ExactKernel, type ExactProfile, type ExactSolid, type Vec2, type Vec3 } from '@crispcad/exact-kernel';
 
@@ -93,10 +93,16 @@ function resizeFactors(target: readonly number[], auto: readonly boolean[] | und
 }
 
 // ---- profiles ----
+function arcProfile(k: ExactKernel, { points, bulges }: ProfileArcs): ExactProfile {
+  return k.profile.path(points[0], points.map((a, i) => {
+    const to = points[(i + 1) % points.length];
+    return bulges[i] ? { kind: 'arc' as const, via: sketchBulgeMidpoint(a, to, bulges[i]) as Vec2, to } : { kind: 'line' as const, to };
+  }));
+}
 function lowerProfile(k: ExactKernel, p: CodeProfile): ExactProfile | null {
   switch (p.kind) {
     case 'empty': return null;
-    case 'polygon': return k.profile.polygon(p.contours as Vec2[][]);
+    case 'polygon': return p.arcs ? arcProfile(k, p.arcs) : k.profile.polygon(p.contours as Vec2[][]);
     case 'circle': circular('circle2d', p.segments); return k.profile.circle(p.radius);
     case 'rectangle': return k.profile.rectangle(p.size[0], p.size[1], p.center);
     case 'move': { const c = lowerProfile(k, p.profile); return c && k.profile.translate(c, p.vector); }
@@ -143,7 +149,7 @@ interface HullLeaves { points: Vec3[]; spheres: { centre: Vec3; radius: number }
 /** Vertices of a polygonal profile (no arcs), for hulls of extrusions. */
 function profilePoints(p: CodeProfile): [number, number][] {
   switch (p.kind) {
-    case 'polygon': return p.contours.flat() as [number, number][];
+    case 'polygon': if (p.arcs) unsupported('hull of an extruded outline with arcs has no exact lowering (only straight-edged profiles).'); return p.contours.flat() as [number, number][];
     case 'rectangle': { const [w, h] = p.size, x0 = p.center ? -w / 2 : 0, y0 = p.center ? -h / 2 : 0; return [[x0, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]]; }
     case 'move': return profilePoints(p.profile).map(([x, y]) => [x + p.vector[0], y + p.vector[1]]);
     case 'scale': return profilePoints(p.profile).map(([x, y]) => [x * p.vector[0], y * p.vector[1]]);
@@ -373,11 +379,51 @@ function ruledLoft(k: ExactKernel, sections: readonly (readonly Vec3[])[], point
   return solid;
 }
 
+const minus = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot3 = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], onwards = (a: Vec3, d: Vec3, s: number): Vec3 => [a[0] + d[0] * s, a[1] + d[1] * s, a[2] + d[2] * s];
+const unit3 = (a: Vec3): Vec3 => { const n = Math.hypot(...a) || 1; return [a[0] / n, a[1] / n, a[2] / n]; };
+function inOnePlane(sweep: SweepDefinition): boolean {
+  const { path: { start, segments } } = sweep, points = [start, ...segments.flatMap(s => s.kind === 'arc' ? [s.via, s.to] : [s.to])], reach = Math.max(1, ...points.flat().map(Math.abs));
+  let normal: Vec3 | undefined;
+  for (let i = 2; i < points.length && !normal; i++) {
+    const [a, b] = [minus(points[i - 1], points[i - 2]), minus(points[i], points[i - 1])], n: Vec3 = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    if (Math.hypot(...n) > 1e-6 * Math.hypot(...a) * Math.hypot(...b)) normal = unit3(n);
+  }
+  return !normal || points.every(p => Math.abs(dot3(minus(p, start), normal)) <= 1e-6 * reach);
+}
+/** A path with corners that leaves its plane, which the kernel does not mitre: each part between two corners is swept on its own,
+ * a little longer than it is, cut at the mitre planes, and joined to the next. */
+function corneredSweep(k: ExactKernel, profile: ExactProfile, sweep: SweepDefinition): ExactSolid {
+  const { runs } = sweepLayout(sweep), { segments } = sweep.path, box = k.profile.bounds(profile), reach = Math.hypot(Math.max(Math.abs(box.min[0]), Math.abs(box.max[0])), Math.max(Math.abs(box.min[1]), Math.abs(box.max[1])));
+  const mitre = (i: number) => {
+    // Corners join straight lines, so the path's direction on either side is that of the line.
+    const at = runs[i].at, before = segments[runs[i].segment - 1], from = runs[i].segment > 1 ? segments[runs[i].segment - 2].to : sweep.path.start, into = unit3(minus(before.to, from)), out = runs[i].along;
+    const cos = Math.max(-1, Math.min(1, dot3(into, out))), normal = unit3([into[0] + out[0], into[1] + out[1], into[2] + out[2]]);
+    return { into, normal, offset: dot3(normal, at), extra: reach * Math.sqrt((1 - cos) / (1 + cos)) * 1.01 + .01 };
+  };
+  const parts = runs.map((run, i): ExactSolid => {
+    const begin = i ? mitre(i) : undefined, end = i + 1 < runs.length ? mitre(i + 1) : undefined, { u, v, along } = run, origin = begin ? onwards(run.at, along, -begin.extra) : run.at;
+    const own = (p: Vec3): Vec3 => { const d = minus(p, origin); return [dot3(u, d), dot3(v, d), dot3(along, d)]; };
+    const path = segments.slice(run.segment, end ? runs[i + 1].segment : undefined).map((s, j, all) => {
+      const to = own(end && j === all.length - 1 ? onwards(s.to, end.into, end.extra) : s.to);
+      return s.kind === 'arc' ? { kind: 'arc' as const, via: own(s.via), to } : { kind: 'line' as const, to };
+    });
+    let solid = rigid(k, k.sweep(profile, { start: [0, 0, 0], segments: path }, { anchor: 'origin' }), [u[0], v[0], along[0], origin[0], u[1], v[1], along[1], origin[1], u[2], v[2], along[2], origin[2]]);
+    if (begin) solid = k.splitByPlane(solid, begin.normal, begin.offset)[0];
+    if (end) solid = k.splitByPlane(solid, end.normal, end.offset)[1];
+    return solid;
+  });
+  const whole = k.union(parts[0], ...parts.slice(1)), sum = parts.reduce((n, part) => n + k.volume(part), 0);
+  // The parts only touch: anything else is a path that runs into itself, or a cut that took a piece from elsewhere.
+  if (k.solidCount(whole) !== 1 || Math.abs(k.volume(whole) - sum) > 1e-6 * sum) throw new ExactKernelError('kernel-failure', 'The parts of the sweep between its corners overlap or do not meet.');
+  return whole;
+}
 /** CAD Script `sweep`: true surfaces along lines and arcs (planes, cylinders and tori where the profile makes them). The path is
  * turned so that it starts upwards from the origin with the profile lying in XY, which is how the kernel takes a profile
  * without turning it by a rule of its own; the finished solid goes back to its place. `named` sees it before that. */
 function sweepProfile(k: ExactKernel, profile: ExactProfile, sweep: SweepDefinition, named: (solid: ExactSolid) => ExactSolid): ExactSolid {
-  const { origin, u, v, along } = sweepLayout(sweep), own = (p: Vec3): Vec3 => {
+  const layout = sweepLayout(sweep);
+  if (layout.runs.length > 1 && !inOnePlane(sweep)) return corneredSweep(k, profile, sweep);
+  const { origin, u, v, along } = layout, own = (p: Vec3): Vec3 => {
     const d = [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]], on = (a: Vec3) => a[0] * d[0] + a[1] * d[1] + a[2] * d[2];
     return [on(u), on(v), on(along)];
   };

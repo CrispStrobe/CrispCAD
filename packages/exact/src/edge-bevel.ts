@@ -5,16 +5,17 @@
 // the kernel refuses. The flat face of the straight edge's bevel is still well defined, and runs out in the rounding.
 // So these edges are cut with a prism; all others go to the kernel as before.
 import {ExactKernelError} from '@crispcad/exact-kernel';
-import type {ExactKernel,ExactSolid,ExactTopology,Vec2,Vec3} from '@crispcad/exact-kernel';
+import type {ChamferOptions,ExactKernel,ExactSolid,ExactTopology,Vec2,Vec3} from '@crispcad/exact-kernel';
 
 type EdgeChoice=Parameters<ExactKernel['chamfer']>[2];
 const sub=(a:Vec3,b:Vec3):Vec3=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],dot=(a:Vec3,b:Vec3)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],cross=(a:Vec3,b:Vec3):Vec3=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const size=(a:Vec3)=>Math.hypot(a[0],a[1],a[2]),scaled=(a:Vec3,s:number):Vec3=>[a[0]*s,a[1]*s,a[2]*s],unit=(a:Vec3):Vec3=>scaled(a,1/(size(a)||1));
 
 /** The prism that cuts the bevel, or undefined where this is not such an edge. */
-function runOut(k:ExactKernel,{edges,faces}:ExactTopology,index:number,width:number):ExactSolid|undefined{
+function runOut(k:ExactKernel,{edges,faces}:ExactTopology,index:number,width:number,other?:(face:number)=>readonly [number,number]|undefined):ExactSolid|undefined{
  const edge=edges[index];if(edge?.curve!=='line'||edge.faces.length!==2)return undefined;
- const [one,two]=edge.faces.map(face=>faces[face]);if(one.surface!=='plane'||two.surface!=='plane')return undefined;
+ const widths=other?edge.faces.map(face=>other(face)):undefined,own=widths&&(widths[0]??(widths[1]&&[widths[1][1],widths[1][0]] as const));if(other&&(!own||widths![0]&&widths![1]))return undefined;
+ const [wa,wb]=own??[width,width],[one,two]=edge.faces.map(face=>faces[face]);if(one.surface!=='plane'||two.surface!=='plane')return undefined;
  const start=edge.points[0] as Vec3,end=edge.points[edge.points.length-1] as Vec3,length=size(sub(end,start)),along=unit(sub(end,start)),near=1e-6*Math.max(1,length);
  // How far the creases that run on from each end reach along the edge.
  let creases=0;const reach=[0,0];
@@ -32,12 +33,13 @@ function runOut(k:ExactKernel,{edges,faces}:ExactTopology,index:number,width:num
  }
  if(!creases)return undefined;
  // Into each face, away from the edge, square to it. The edge must stand out: from it both faces fall away.
- const into=(own:typeof one,other:typeof one)=>{const d=unit(cross(own.normal as Vec3,along));return dot(d,other.normal as Vec3)<0?d:scaled(d,-1);};
+ const into=(face:typeof one,beside:typeof one)=>{const d=unit(cross(face.normal as Vec3,along));return dot(d,beside.normal as Vec3)<0?d:scaled(d,-1);};
  const a=into(one,two),b=into(two,one);if(!(dot(a,two.normal as Vec3)<-1e-3)||!(dot(b,one.normal as Vec3)<-1e-3))return undefined;
  const flip=dot(cross(a,b),along)<0,x=a,y=cross(along,x),flat=(p:Vec3):Vec2=>[dot(p,x),dot(p,y)];
  const mix=(s:number,t:number):Vec3=>[a[0]*s+b[0]*t,a[1]*s+b[1]*t,a[2]*s+b[2]*t];
  // The triangle at the edge, a little larger on the outside, where there is nothing to cut.
- const slack=Math.max(.01,width*.05),w=width+slack,corners=[mix(w,-slack),mix(-slack,w),mix(-slack,-slack)].map(flat);
+ // Its long side runs through the two points `wa` and `wb` from the edge.
+ const slack=Math.max(.01,Math.min(wa,wb)*.05),corners=[mix(wa+slack,-slack*wb/wa),mix(-slack*wa/wb,wb+slack),mix(-slack*Math.max(1,wa/wb),-slack*Math.max(1,wb/wa))].map(flat);
  const prism=k.extrude(k.profile.polygon([flip?[...corners].reverse():corners]),length+reach[0]+reach[1]+(reach[0]?slack:0)+(reach[1]?slack:0));
  return place(k,prism,x,y,along,[0,1,2].map(i=>start[i]-along[i]*(reach[0]+(reach[0]?slack:0))) as unknown as Vec3);
 }
@@ -50,18 +52,24 @@ function place(k:ExactKernel,solid:ExactSolid,x:Vec3,y:Vec3,z:Vec3,at:Vec3):Exac
  }
  return k.translate(out,at);
 }
-/** `k.chamfer` with the same width on both sides, also on straight edges whose end runs into the crease between two roundings. */
-export function chamferEdges(k:ExactKernel,source:ExactSolid,width:number,edges?:EdgeChoice):ExactSolid{
- try{return k.chamfer(source,width,edges);}
+/** `k.chamfer`, also on straight edges whose end runs into the crease between two roundings. */
+export function chamferEdges(k:ExactKernel,source:ExactSolid,width:number,edges?:EdgeChoice,options?:ChamferOptions):ExactSolid{
+ try{return k.chamfer(source,width,edges,options);}
  catch(error){
   if(!(error instanceof ExactKernelError)||error.code!=='kernel-failure'||!edges||edges==='all'||!('edgeIndices' in edges))throw error;
-  const topology=k.topology(source),cuts:ExactSolid[]=[],rest:number[]=[];
-  for(const index of edges.edgeIndices){const cut=runOut(k,topology,index,width);if(cut)cuts.push(cut);else rest.push(index);}
+  const topology=k.topology(source),reference=options&&('faceIndices' in options.reference?options.reference.faceIndices:undefined);if(options&&!reference)throw error;
+  const beside=(index:number)=>{
+   if(!options)return width;if(options.distance2!==undefined)return options.distance2;
+   // The angle at the measured face: the bevel, the two faces and the edge make a triangle.
+   const [one,two]=topology.edges[index].faces.map(face=>topology.faces[face].normal as Vec3),corner=Math.PI-Math.acos(Math.max(-1,Math.min(1,dot(one,two)))),angle=options.angle*Math.PI/180;return width*Math.sin(angle)/Math.sin(Math.PI-corner-angle);
+  };
+  const cuts:ExactSolid[]=[],rest:number[]=[];
+  for(const index of edges.edgeIndices){const cut=runOut(k,topology,index,width,reference&&(face=>reference.includes(face)?[width,beside(index)]:undefined));if(cut)cuts.push(cut);else rest.push(index);}
   if(!cuts.length)throw error;
   const box=k.bbox(source),span=Math.min(...topology.edges.filter((_,i)=>edges.edgeIndices.includes(i)).flatMap(e=>e.faces.flatMap(f=>topology.edges.filter(o=>o.faces.includes(f)&&o.curve==='line').map(o=>o.length))),size(sub(box.max as Vec3,box.min as Vec3)));
   // The kernel measures whether a width has room; a cut would take whatever is there.
-  if(width>=span)throw error;
-  const base=rest.length?k.chamfer(source,width,{edgeIndices:rest}):source,made=k.subtract(base,...cuts);
+  if(Math.max(width,...edges.edgeIndices.map(beside))>=span||edges.edgeIndices.some(index=>!(beside(index)>0)))throw error;
+  const base=rest.length?k.chamfer(source,width,{edgeIndices:rest},options):source,made=k.subtract(base,...cuts);
   if(k.solidCount(made)!==k.solidCount(base)||!(k.volume(made)<k.volume(base)))throw error;
   return made;
  }

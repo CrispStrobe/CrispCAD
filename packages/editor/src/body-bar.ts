@@ -4,7 +4,7 @@
 // edge/face picker, or sheet bar is active.
 import {isSheetNode,t} from '@brickwright/cad-core';
 import type {CadSession} from '@brickwright/cad-core';
-import {toolIcon} from './icons.js';
+import {iconButton,toolIcon} from './icons.js';
 
 export type BodyBarAction=
  |'round-edges'|'bevel-edges'|'hollow-body'|'sketch-on-face'|'hole'
@@ -38,7 +38,9 @@ export function mountBodyBar(parent:HTMLElement,options:BodyBarOptions){
  bar.setAttribute('aria-label',t('Body actions'));
  const tools=document.createElement('div');
  tools.className='selection-bar-tools';
- bar.append(tools);
+ let dismissed='';
+ const close=iconButton('Close',t('Close'),()=>{dismissed=session.state.selection.join();update();},'body-bar-close');
+ bar.append(tools,close);
  parent.append(bar);
 
  const entries:readonly BarEntry[]=[
@@ -85,7 +87,9 @@ export function mountBodyBar(parent:HTMLElement,options:BodyBarOptions){
   if(!options.available()){bar.hidden=true;return;}
   const doc=session.state.document;
   const selected=session.state.selection.filter(id=>doc.roots.includes(id));
-  if(!selected.length){bar.hidden=true;return;}
+  // Put away with ×: it comes back with another selection.
+  if(session.state.selection.join()!==dismissed)dismissed='';
+  if(!selected.length||dismissed){bar.hidden=true;return;}
   // Never compete with the sheet toolbar or reference/hole helpers.
   const nodes=selected.map(id=>doc.nodes[id]).filter(Boolean);
   if(nodes.length!==selected.length||nodes.some(n=>n.reference||n.role==='hole'||isSheetNode(doc,n.id))){bar.hidden=true;return;}

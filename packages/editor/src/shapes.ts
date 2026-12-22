@@ -62,9 +62,9 @@ const originalCatalog = [
 ].concat(advancedCatalog.map(row => [...row])).map(([id,name,category,description,keywords,color]) => ({id,name,category,description,keywords,color}));
 
 const essentials:Record<string,string[]>={
- 'Start a part':['l-bracket','mounting-plate','spacer'],
  'Build solids':['cube','box','cylinder','rounded-box','capsule','sphere','wedge','cone','polygon'],
  'Holes & hollow parts':['tube','washer','counterbore','countersink','port','teardrop'],
+ 'Start a part':['l-bracket','mounting-plate','spacer'],
  'Supports & connections':['rib','boss','screw','hex-head-screw','socket-head-screw','countersunk-screw','pan-head-screw','set-screw','wood-screw','nut','hinge','dovetail','snap-fit'],
  'Motion parts':['gear','spring'],
  'Labels & outlines':['text','name-tag','star','heart'],
@@ -77,10 +77,10 @@ const templates:ShapePreset[]=[
 const screwNames=[['hex-head-screw','Hex-head screw'],['socket-head-screw','Socket-head screw'],['countersunk-screw','Countersunk screw'],['pan-head-screw','Pan-head screw'],['set-screw','Set screw'],['wood-screw','Wood screw']];
 const entries=[...templates,...screwNames.map(([id,name])=>({id,name,category:'',description:'A screw with editable head, drive and V-thread dimensions.',keywords:'screw bolt thread fastener hex socket countersunk pan',color:'#b0b7c2'})),...originalCatalog];
 export const shapeCatalog:readonly ShapePreset[]=Object.freeze([
- ...roverCatalog,...steerableRoverCatalog,...kestrelArmCatalog,...atlasForkliftCatalog,...mantisWalkerCatalog,...cycloneSorterCatalog,...heliosCatapultCatalog,...labyrinthTilterCatalog,...apexScaraCatalog,...orionCarouselCatalog,...vortexPinballCatalog,...titanViseCatalog,...gearPairCatalog,...hermesCraneCatalog,...chronosDrawbridgeCatalog,...polarisTrackerCatalog,...borealLauncherCatalog,...zephyrConveyorCatalog,...quasarPressCatalog,...novaLoaderCatalog,...vectorPlotterCatalog,...aegisSentryCatalog,...stratosGimbalCatalog,...motorCatalog,...simulationExampleCatalog,
  ...Object.entries(essentials).flatMap(([category,ids])=>ids.map(id=>Object.freeze({...entries.find(p=>p.id===id)!,category,additional:false}))),
- ...testPieceCatalog,
  ...entries.filter(p=>!Object.values(essentials).flat().includes(p.id)).map(p=>Object.freeze({...p,category:'Additional shapes',additional:true})),
+ ...testPieceCatalog,
+ ...roverCatalog,...steerableRoverCatalog,...kestrelArmCatalog,...atlasForkliftCatalog,...mantisWalkerCatalog,...cycloneSorterCatalog,...heliosCatapultCatalog,...labyrinthTilterCatalog,...apexScaraCatalog,...orionCarouselCatalog,...vortexPinballCatalog,...titanViseCatalog,...gearPairCatalog,...hermesCraneCatalog,...chronosDrawbridgeCatalog,...polarisTrackerCatalog,...borealLauncherCatalog,...zephyrConveyorCatalog,...quasarPressCatalog,...novaLoaderCatalog,...vectorPlotterCatalog,...aegisSentryCatalog,...stratosGimbalCatalog,...motorCatalog,...simulationExampleCatalog,
 ]);
 
 /** Caller owns and disposes the returned geometry. All geometry is Z-up. */

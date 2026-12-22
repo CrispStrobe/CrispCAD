@@ -4,7 +4,7 @@
 
 ## Viewport & Camera
 
-- **Orbit:** Right-drag (or two-finger drag / trackpad scroll with modifier)
+- **Orbit:** Right-drag, twist two fingers on the trackpad or the screen, or Shift + two-finger scrolling. **Settings › Two-finger swipe** can make a plain swipe turn the view
 - **Pan:** Middle-drag, Shift + right-drag, or two-finger scrolling (with the Fusion camera controls). The model follows your fingers; **Settings › Two-finger scrolling** reverses it.
 - **Zoom:** Scroll wheel or pinch
 - **Standard views:** Click the top-right **View Cube** faces (`Top`, `Front`, `Right`, …) or press `1`–`6`, `Home` (reset), `F` (fit selection)

@@ -71,7 +71,7 @@ export function profileSource(p:CodeProfile,bounds:(p:CodeProfile)=>{min:readonl
  // A point of the result taken back into the child's frame.
  const through=(child:CodeProfile,back:(q:P2)=>P2,scale:number):OutlineSource=>{const source=profileSource(child,bounds);return (m,ends)=>{const near=source(back(m),ends&&[back(ends[0]),back(ends[1])]);return near&&{...near,d:near.d*scale};};};
  switch(p.kind){
-  case 'polygon':return p.contours.length===1?outline(p.contours[0],'s'):first(p.contours.map((c,i)=>({prefix:'',source:outline(c,`s${i}.`)})));
+  case 'polygon':return p.arcs?outline(p.arcs.points,'s',p.arcs.bulges):p.contours.length===1?outline(p.contours[0],'s'):first(p.contours.map((c,i)=>({prefix:'',source:outline(c,`s${i}.`)})));
   case 'circle':return circle(0,0,p.radius);
   case 'rectangle':{const [w,h]=p.size,x=p.center?-w/2:0,y=p.center?-h/2:0;return outline([[x,y],[x+w,y],[x+w,y+h],[x,y+h]],'s');}
   case 'move':return through(p.profile,q=>[q[0]-p.vector[0],q[1]-p.vector[1]],1);

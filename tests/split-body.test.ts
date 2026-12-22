@@ -10,6 +10,8 @@ import {createGeometryKernel} from '@brickwright/cad-geometry';
 import type {GeometryKernel} from '@brickwright/cad-geometry';
 import {createExactBackend,lowerDocumentBody} from '@brickwright/cad-exact';
 import type {ExactBackend} from '@brickwright/cad-exact';
+import {asModelBodies} from '../packages/editor/dist/tool-session.js';
+import {extent,planeSection} from '../packages/editor/dist/split-tool.js';
 import {appendPortableRevision,readPortableHistory} from '@brickwright/cad-history';
 
 vi.setConfig({testTimeout:120_000});
@@ -136,5 +138,23 @@ describe('split command, model source and history',()=>{
   const de=plate();de.session.splitBody(de.body,{normal:[0,0,1],offset:1});
   expect(de.session.state.document.nodes[de.session.state.document.roots[0]].name).toMatch(/\(\+-Seite\)$/);
   setLocale('en');
+ });
+});
+
+describe('the split tool',()=>{
+ it('shows both halves without taking the place of the bodies beside them',()=>{
+  const {session,body}=plate(),beside=session.add({kind:'box',size:[5,5,5]},{name:'Beside'}),model=structuredClone(session.state.document);
+  const [plus,minus]=session.splitBody(body,{normal:[0,0,1],offset:8}),trial=session.state.document;
+  const shown=asModelBodies(manifold.evaluate(trial),trial,model).bodies.map(b=>[b.name,b.id]);
+  expect(trial.roots).toEqual([plus,minus,beside]);
+  expect(shown.map(([,id])=>id)).toEqual([body,minus,beside]);
+ });
+ it('outlines the cut where the kernel cuts, and knows how far the body reaches',()=>{
+  const {session}=plate(),mesh=manifold.evaluate(session.state.document).bodies[0];
+  expect(extent(mesh.positions,[1,0,0])).toEqual([-20,20]);expect(extent(mesh.positions,[0,0,1])).toEqual([0,20]);
+  const length=planeSection(mesh,[0,0,1],8).reduce((sum,[a,b])=>sum+Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]),0);
+  // The plate's outline and the hole, a polygon of 64 sides.
+  expect(length).toBeCloseTo(140+64*2*5*Math.sin(Math.PI/64),4);
+  expect(planeSection(mesh,[0,0,1],30)).toEqual([]);
  });
 });

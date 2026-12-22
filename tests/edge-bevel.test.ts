@@ -39,4 +39,16 @@ describe('bevel below a rounded corner',{timeout:120_000},()=>{
    expect(k.volume(cube)-k.volume(chamferEdges(k,cube,2,{edgeIndices:[top[0]]}))).toBeCloseTo(80,6);
   });
  });
+ it('takes two widths, or a width and an angle, there as it does on a plain edge',()=>{
+  const k=exact.kernel;
+  k.scope(()=>{
+   const cube=k.box([40,40,40]),flat=(s:typeof cube)=>k.topology(s),top=flat(cube).edges.flatMap((e,i)=>e.points.every(p=>Math.abs(p[2]-20)<1e-6)?[i]:[]);
+   const rounded=k.fillet(cube,3,{edgeIndices:top});
+   for(const options of [{distance2:4},{angle:60},{angle:30}]){
+    // The bevel cuts the same triangle at the bottom of the plain cube and of the rounded one.
+    const foot=(solid:typeof cube)=>{const t=flat(solid),edge=t.edges.findIndex(e=>upright(e.points[0],e.points.at(-1)!)),reference={faceIndices:[t.edges[edge].faces[0]]},made=chamferEdges(k,solid,2,{edgeIndices:[edge]},{reference,...options} as never);return flat(made).faces.find(f=>f.surface==='plane'&&f.normal[2]<-.99)!.area;};
+    expect(foot(rounded)).toBeCloseTo(foot(cube),6);expect(foot(cube)).toBeCloseTo(1600-(options.distance2??2*Math.tan(options.angle!*Math.PI/180)),4);
+   }
+  });
+ });
 });

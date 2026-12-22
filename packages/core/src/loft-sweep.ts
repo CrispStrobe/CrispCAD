@@ -68,15 +68,19 @@ const points2=(points:readonly (readonly number[])[])=>`[${points.map(p=>`[${num
 const point3=(p:readonly number[])=>`[${p.map(num).join(',')}]`;
 const sketchOf=(doc:CadDocument,id:string)=>{const sketch=doc.sketches?.[id];if(!sketch)throw new Error(t`Sketch not found: ${id}`);return sketch;};
 
-/** A closed sketch as a CAD Script profile. Circles stay circles, so that an exact sweep of them is round; other arcs are
- * drawn with the straight sides the sketch shows. */
+const arcsSource=(points:readonly SketchPoint[],bulges:readonly number[])=>{
+ const at=(q:readonly number[])=>`[${num(q[0])},${num(q[1])}]`,items=[at(points[0])];
+ points.forEach((a,i)=>{const b=points[(i+1)%points.length],bulge=bulges[i]??0;if(bulge)items.push(`arc(${at(sketchBulgeMidpoint(a,b,bulge))}, ${at(b)})`);else if(i+1<points.length)items.push(at(b));});
+ return `path2d([${items.join(', ')}])`;
+};
+/** A closed sketch as a CAD Script profile. Its circles and arcs stay true ones. */
 function sketchProfileSource(doc:CadDocument,sketch:PlanarSketch):string{
  const p=sketch.profile;if(p.kind==='path')throw new Error(t`Sketch ${sketch.name} is not a closed profile.`);
  const {contour,holes=[],loopIds}=evaluateSketch(sketch,doc);
  if(contour.length<3)throw new Error(t`Sketch ${sketch.name} is not a closed profile.`);
  const circle=(centre:readonly FeatureScalar[],radius:FeatureScalar,segments:number)=>{const [x,y]=centre.map(v=>featureValue(v,doc)),round=`circle2d(${num(featureValue(radius,doc))}, ${Math.max(48,segments)})`;return x||y?`move2d(${num(x)}, ${num(y)}, ${round})`:round;};
  if(p.kind==='circle')return circle(p.center??[0,0],p.radius,p.segments);
- const loops=[contour,...holes].map((points,i)=>{const loop=p.kind==='region'?p.loops.find(l=>l.id===loopIds?.[i]):undefined;return loop?.kind==='circle'?circle(loop.center,loop.radius,loop.segments):`polygon2d(${points2(points)})`;});
+ const loops=[contour,...holes].map((points,i)=>{const loop=p.kind==='region'?p.loops.find(l=>l.id===loopIds?.[i]):undefined;if(loop?.kind==='circle')return circle(loop.center,loop.radius,loop.segments);const drawn=loop??(p.kind==='outline'?p:undefined);return drawn&&'bulges' in drawn&&drawn.bulges?.some(Boolean)?arcsSource(drawn.points,drawn.bulges):`polygon2d(${points2(points)})`;});
  return loops.length===1?loops[0]:`subtract2d(${loops.join(', ')})`;
 }
 /** A sketch as a sweep path: its lines and arcs where it lies in the model. */

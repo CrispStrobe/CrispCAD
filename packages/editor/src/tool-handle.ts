@@ -38,6 +38,8 @@ export interface ToolHandleOptions {
  value():number;
  /** After a value that does not fit: the last one that did. The arrow waits there, to be pulled on from it. */
  rest?():number|undefined;
+ /** Short word before the number: the axis the arrow runs along. */
+ readonly prefix?:string;
  readonly min:number;readonly max:number;
  spots():readonly HandleSpot[];
  /** The value while it is dragged, then once more when the drag ends. */
@@ -78,18 +80,33 @@ export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
  knob.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h20M7 7l-5 5 5 5M17 7l5 5-5 5"/></svg>';
  const bubble=document.createElement('label');bubble.className='tool-handle-number';
  const input=document.createElement('input');input.type='text';input.inputMode='decimal';input.autocomplete='off';input.setAttribute('aria-label',`${options.label} (${options.unit})`);
- const unit=document.createElement('span');unit.textContent=options.unit;bubble.append(input,unit);
+ const unit=document.createElement('span');unit.textContent=options.unit;if(options.prefix){const prefix=document.createElement('b');prefix.textContent=options.prefix;prefix.dataset.axis=options.prefix;bubble.append(prefix);}bubble.append(input,unit);
  const snapBadge=document.createElement('span');snapBadge.className='tool-handle-snap';snapBadge.hidden=true;
  layer.append(svg,knob,bubble,snapBadge);parent.append(layer);
- let held:{id:number;x:number;y:number;from:number;before:number;axis:readonly [number,number];scale:number;value:number;precision:ReturnType<typeof precisionTracker>;snapTargets?:readonly AxisSnapTarget[]}|undefined;
+ let held:{px?:readonly [number,number];id:number;x:number;y:number;from:number;before:number;axis:readonly [number,number];scale:number;value:number;precision:ReturnType<typeof precisionTracker>;snapTargets?:readonly AxisSnapTarget[]}|undefined;
  let current:HandleSpot|undefined,axis:readonly [number,number]=[0,1],snapLabelText='';
  function clearSnap(){snapLabelText='';snapBadge.hidden=true;delete layer.dataset.snap;view.showSnapGuide?.(undefined);}
  const editing=()=>(layer.getRootNode() as Document|ShadowRoot).activeElement===input;
  /** How much the value changes per pixel pulled: as the model moves, but for angles never too fast for a finger. */
- const gain=(spot:HandleSpot)=>{const own=view.scaleAt(spot.at)*(spot.perMm??1);return spot.perMm===undefined||options.unit!=='°'?own:Math.min(own,MAX_DEGREES_PER_PX);};
+ const gain=(spot:HandleSpot)=>{if(spot.on){const at=screen(spot);return at?.perPx??view.scaleAt(spot.on(options.value()));}const own=view.scaleAt(spot.at)*(spot.perMm??1);return spot.perMm===undefined||options.unit!=='°'?own:Math.min(own,MAX_DEGREES_PER_PX);};
+ /** The value whose place on the screen is `px` along the arrow from where the drag began: exact in perspective too. */
+ function pulled(px:number):number{
+  const from=held!,spot=current!,linear=from.from+px*from.scale;if(!spot.on||!from.px)return linear;
+  const reach=(value:number)=>{const at=view.project(spot.on!(value));return at&&(at[0]-from.px![0])*from.axis[0]+(at[1]-from.px![1])*from.axis[1];};
+  let low=options.min,high=options.max;const a=reach(low),b=reach(high);if(a===undefined||b===undefined||b-a<20)return linear;
+  if(px<=a)return low;if(px>=b)return high;
+  for(let i=0;i<40;i++){const middle=(low+high)/2,at=reach(middle);if(at===undefined)return linear;if(at<px)low=middle;else high=middle;}
+  return (low+high)/2;
+ }
  const tidy=(value:number)=>Number(value.toFixed(4))+0;
  /** On the screen: where the point is and which way the arrow pulls. Seen end-on it pulls downwards. */
- function screen(spot:HandleSpot):{at:readonly [number,number];axis:readonly [number,number]}|undefined{
+ function screen(spot:HandleSpot):{at:readonly [number,number];axis:readonly [number,number];perPx?:number}|undefined{
+  if(spot.on){
+   const value=held?.value??options.rest?.()??options.value(),point=spot.on(value),at=view.project(point);if(!at)return undefined;
+   const step=60*view.scaleAt(point),to=view.project(spot.on(value+step));if(!to)return undefined;
+   const dx=to[0]-at[0],dy=to[1]-at[1],length=Math.hypot(dx,dy);
+   return {at,axis:length<9?[0,1]:[dx/length,dy/length],perPx:step/Math.max(9,length)};
+  }
   const at=view.project(spot.at);if(!at)return undefined;
   const reach=60*view.scaleAt(spot.at),to=view.project([0,1,2].map(i=>spot.at[i]+spot.direction[i]*reach) as Vec3);if(!to)return undefined;
   const dx=to[0]-at[0],dy=to[1]-at[1],length=Math.hypot(dx,dy);
@@ -118,7 +135,7 @@ export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
    for(const box of inset.boxes??[])if(at[0]+halfW>box.left&&at[0]-halfW<box.right&&at[1]+halfH>box.top&&at[1]-halfH<box.bottom)at[0]=(box.left+box.right)/2<width/2?box.right+halfW:box.left-halfW;
    return at;
   };
-  const reach=options.reach?.()??ARROW_PX,knobAt=clamp(place.at[0]+axis[0]*(moved-reach),place.at[1]+axis[1]*(moved-reach));
+  const reach=options.reach?.()??ARROW_PX,knobAt=clamp(...(current.on?[place.at[0],place.at[1]] as const:[place.at[0]+axis[0]*(moved-reach),place.at[1]+axis[1]*(moved-reach)] as const));
   // The number goes beyond the arrow, away from the model; where that has no room, to the side that covers least of
   // what the tool works on: never back along the arrow unless nothing else is left.
   const w=bubble.offsetWidth/2,h=bubble.offsetHeight/2,wide=w+TARGET_PX/2+GAP_PX,high=h+TARGET_PX/2+GAP_PX;
@@ -134,6 +151,7 @@ export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
   if(snapLabelText){snapBadge.textContent=snapLabelText;snapBadge.hidden=false;snapBadge.style.left=`${numberAt[0]}px`;snapBadge.style.top=`${Math.max(inset.top+16,numberAt[1]-h-18)}px`;}
   else snapBadge.hidden=true;
   for(const [name,number] of [['x1',place.at[0]],['y1',place.at[1]],['x2',knobAt[0]],['y2',knobAt[1]]] as const)lead.setAttribute(name,String(number));
+  svg.style.display=current.on?'none':'';
   dot.setAttribute('cx',String(place.at[0]));dot.setAttribute('cy',String(place.at[1]));
   knob.setAttribute('aria-valuenow',String(tidy(value)));knob.setAttribute('aria-valuetext',withUnit(tidy(value),options.unit));
   if(!editing()){input.value=String(tidy(value));input.style.width=`${Math.max(1,input.value.length)+.6}ch`;}
@@ -144,14 +162,15 @@ export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
   if(event.button!==0||held||!current)return;event.preventDefault();event.stopPropagation();
   knob.focus({preventScroll:true});knob.setPointerCapture(event.pointerId);
   const snapTargets=options.unit==='mm'&&(current.perMm??1)===1&&view.snapBodies?bodiesAxisTargets(view.snapBodies()):undefined;
-  held={id:event.pointerId,x:event.clientX,y:event.clientY,from:options.rest?.()??options.value(),before:options.value(),axis,scale:gain(current),value:options.value(),precision:precisionTracker([0,0,0]),snapTargets};
+  const began=options.rest?.()??options.value(),px=current.on&&view.project(current.on(began));
+  held={...(px?{px}:{}),id:event.pointerId,x:event.clientX,y:event.clientY,from:options.rest?.()??options.value(),before:options.value(),axis,scale:gain(current),value:options.value(),precision:precisionTracker([0,0,0]),snapTargets};
   layer.dataset.dragging='true';
  };
  knob.onpointermove=event=>{
   if(held?.id!==event.pointerId)return;event.preventDefault();
-  const along=((event.clientX-held.x)*held.axis[0]+(event.clientY-held.y)*held.axis[1])*held.scale,[travel]=held.precision.sample([along,0,0],fine(event));
+  const along=((event.clientX-held.x)*held.axis[0]+(event.clientY-held.y)*held.axis[1]),[travel]=held.precision.sample([along,0,0],fine(event));
   // Steps of at least 5 px, so a finger can hold a round value, and finer for small values (P13b).
-  const step=handleStep(held.scale,held.from,fine(event)),raw=held.from+travel;
+  const step=handleStep(held.scale,held.from,fine(event)),raw=pulled(travel);
   let value:number;
   if(held.snapTargets&&current){
    const hit=snapAlongAxis(raw,current.at,current.direction,held.snapTargets,{tolerance:(fine(event)?1:10)*held.scale,step,min:options.min,max:options.max,off:event.altKey||view.snapping===false});

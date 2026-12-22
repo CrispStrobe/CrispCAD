@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {expect,it} from 'vitest';
-import {cameraPointerAction,cameraWheelAction} from '../packages/editor/src/camera-input.js';
+import {TWIST_START,cameraPointerAction,cameraWheelAction,createTwist,fingerAngle} from '../packages/editor/src/camera-input.js';
 const wheel={deltaX:0,deltaY:12,deltaMode:0,ctrlKey:false,shiftKey:false,altKey:false};
 it('maps native and browser pinch, scroll, trackpad, pan and orbit without double application',()=>{
  expect(cameraWheelAction(wheel,'tinkercad',800)?.kind).toBe('zoom');expect(cameraWheelAction({...wheel,shiftKey:true},'tinkercad',800)?.kind).toBe('pan');expect(cameraWheelAction({...wheel,altKey:true},'tinkercad',800)?.kind).toBe('orbit');expect(cameraWheelAction(wheel,'fusion',800)?.kind).toBe('pan');expect(cameraWheelAction({...wheel,shiftKey:true},'fusion',800)?.kind).toBe('orbit');expect(cameraWheelAction({...wheel,ctrlKey:true},'fusion',800)?.kind).toBe('zoom');expect(cameraWheelAction({...wheel,precise:false},'fusion',800)?.kind).toBe('zoom');expect(cameraWheelAction({...wheel,deltaMode:1,deltaY:1},'tinkercad',800)?.dy).toBe(-16);
@@ -30,4 +30,12 @@ it('moves the model with two fingers, or against them when reversed, the same wi
  expect(cameraWheelAction(left,'fusion',800,gestures,true)).toMatchObject({kind:'pan',dx:24,dy:8});
  // Zoom has no direction to follow.
  expect(cameraWheelAction(wheel,'tinkercad',800,undefined,true)?.factor).toBe(cameraWheelAction(wheel,'tinkercad',800)?.factor);
+});
+
+it('turns the view only once two fingers have clearly twisted, and then by what they turn',()=>{
+ const twist=createTwist();twist.start();
+ expect(twist.turn(3)).toBe(0);expect(twist.turn(-5)).toBe(0);expect(twist.turn(TWIST_START+2)).toBe(2);expect(twist.turn(TWIST_START+5)).toBe(3);expect(twist.turn(0)).toBe(-TWIST_START-5);expect(twist.turn(NaN)).toBe(0);
+ twist.start();expect(twist.turn(-TWIST_START-1)).toBe(-1);
+ // Clockwise on the screen is positive, and passing 180 degrees does not jump.
+ expect(fingerAngle({x:0,y:0},{x:0,y:10})).toBe(90);expect(fingerAngle({x:0,y:0},{x:-10,y:-1},179)).toBeGreaterThan(180);
 });

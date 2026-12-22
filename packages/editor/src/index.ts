@@ -351,7 +351,14 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     const node=doc.nodes[targetId];
     if(!node||(edit?node.kind!=='split':node.reference||node.role==='hole'||!doc.roots.includes(targetId)))throw new Error(edit?t('Select a split body'):t('Select one top-level body to split'));
     partSelection.leave();
-    const mesh=built?.bodies.find(b=>b.id===targetId);
+    let mesh=built?.bodies.find(b=>b.id===targetId);
+    // An existing split: the plane is chosen on the body as it was before the cut.
+    if(edit&&node.kind==='split'){
+      const nodes:CadDocument['nodes']={},take=(key:string)=>{if(!nodes[key]){nodes[key]=doc.nodes[key];constructionInputs(doc.nodes[key]).forEach(take);}};take(node.source);
+      const {joints:_joints,tracers:_tracers,...rest}=doc;
+      mesh=(await client.evaluate({...rest,nodes,roots:[node.source]} as CadDocument)).bodies[0];
+      if(disposed||session.state.document!==doc||toolSession.active)return;
+    }
     let parts:Awaited<ReturnType<typeof partsCache.read>>={body:targetId,faces:[],edges:[]};
     if(partSelection.enterable(targetId)){
       message.textContent=t('Reading edges and faces…');
@@ -376,7 +383,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const partsCache=createPartsCache(()=>exactEdits);
   // The modelling tools on the tool session: arrow with number, side panel, preview, exact result.
   const toolSession=mountToolSession({session,view:viewport,main,viewHost,shell,exact:()=>exactEdits,evaluate:doc=>client.evaluate(doc),
-    show:result=>{if(result??built)viewport.update((result??built)!);},mark:mark=>viewport.showFinding(mark,false,PROBLEM_COLOUR),started:()=>{sheetBar?.update();bodyBar?.update();refreshNextStep();message.textContent=t('Drag the arrow or type a number. Enter applies, Escape leaves.');},ended:()=>{sheetBar?.update();bodyBar?.update();refreshNextStep();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
+    show:result=>{if(result??built)viewport.update((result??built)!);},mark:mark=>viewport.showFinding(mark,false,PROBLEM_COLOUR),started:()=>{operationError='';viewport.showAxes(true);sheetBar?.update();bodyBar?.update();refreshNextStep();message.textContent=t('Drag the arrow or type a number. Enter applies, Escape leaves.');},ended:()=>{viewport.showAxes(toolSession.active);sheetBar?.update();bodyBar?.update();refreshNextStep();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   let sheetBar:ReturnType<typeof mountSheetBar>|undefined;
   let bodyBar:ReturnType<typeof mountBodyBar>|undefined;
   const beginTool=(model:ToolModel)=>{partSelection.leave();toolSession.start(model);};
@@ -938,7 +945,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   function moveShapePlacement(point:PlacementPointer){if(!placing)return;placing.point=point;viewport.movePlacement(point);}
   async function dropShapePlacement(point:PlacementPointer):Promise<boolean>{const active=placing;if(!active||active.dropping)return false;active.dropping=true;active.point=point;try{const built=await active.ready;if(disposed||placing!==active)return false;if(session.state.document.id!==active.projectId||session.state.revision!==active.revision){cancelShapePlacement();return false;}const pose=viewport.movePlacement(point);if(!pose){cancelShapePlacement();return false;}const fragment=placeFragment(built.document,pose);if(active.role==='hole'){fragment.version=7;for(const id of fragment.roots)fragment.nodes[id].role='hole';}await client.evaluate(fragment);if(disposed||placing!==active)return false;if(session.state.document.id!==active.projectId||session.state.revision!==active.revision){cancelShapePlacement();return false;}placing=undefined;viewport.cancelPlacement();session.insert(fragment,[0,0,0],{mergeParameters:true,label:'Place shape'});await whenIdle();picker.placed(active.name);viewport.canvas.focus({preventScroll:true});return true;}catch(error){if(placing===active)cancelShapePlacement();throw error;}}
   viewport.setPlacementHandlers(point=>{void dropShapePlacement(point).catch(report);},cancelShapePlacement);
-  const picker = mountShapePicker(main, shapesButton, async (preset, text, svg,font) => {
+  const picker = mountShapePicker(main, shapesButton, async (preset, text, svg, font) => {
     const projectId=session.state.document.id,wasEmpty=!session.state.document.roots.length;const {document:doc,geometry:result}=await buildPreset(preset,text,svg,font);
     if(disposed)return;if(session.state.document.id!==projectId)throw new Error(t('Shape insertion was canceled because a different model was opened'));
     const minZ=Math.min(...result.bodies.map(body=>body.bounds.min[2]));session.insert(doc,[session.state.document.roots.length*12,0,-minZ],{mergeParameters:true});await whenIdle();if(wasEmpty)viewport.frame();
@@ -1575,6 +1582,18 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       if(surfaceDetail.children.length>1)form.append(surfaceDetail);
       const apply=button('Apply shape parameters',async()=>{const expected=session.state.revision;apply.disabled=true;try{const fragment=createPresetDocument(draft.preset,'BRICKWRIGHT',{recipe:draft});await client.evaluate(fragment);if(disposed)return;if(session.state.revision!==expected)throw new Error(t('The model changed while generating this shape. Apply again.'));session.replaceGenerated(id,fragment);await whenIdle();}finally{apply.disabled=false;}},form,'primary');if(n.generator){const advanced=el('details');advanced.append(el('summary','',t('Advanced')));button('Detach generator',()=>session.detachGenerator(id),advanced);form.append(advanced);}inspector.append(form);
     }
+    // A QR code or an icon tag does not keep what it was made from: give it anew to change it.
+    if(!recipe&&['qr','icon-tag'].includes(n.physics?.sourcePreset??'')){
+      const preset=n.physics!.sourcePreset!,form=el('div','shape-parameters');
+      const rebuild=async(text:string,svg?:string)=>{const expected=session.state.revision,fragment=createPresetDocument(preset,text,{svg});await client.evaluate(fragment);if(disposed)return;if(session.state.revision!==expected)throw new Error(t('The model changed while generating this shape. Apply again.'));session.replaceGenerated(id,fragment);await whenIdle();};
+      if(preset==='qr'){const input=field(form,'QR code content','',value=>{if(value.trim())run(()=>rebuild(value));},'text');input.placeholder='https://';}
+      else{
+        const file=el('input');file.type='file';file.accept='.svg,image/svg+xml';file.hidden=true;file.setAttribute('aria-label',t('Icon SVG file'));
+        file.onchange=()=>run(async()=>{const given=file.files?.[0];if(!given)return;if(given.size>65536)throw new Error(t('SVG exceeds 64 KiB'));await rebuild('',await given.text());});
+        form.append(file);button('Choose an SVG icon',()=>file.click(),form);
+      }
+      inspector.append(form);
+    }
     if(n.kind==='mesh'&&!n.surface){
       inspector.append(el('p','hint',t('Triangle mesh — exact Round, Bevel and Hollow require a solid body (primitive, sketch, code or STEP).')));
     }
@@ -1760,6 +1779,12 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       }
     }
   }
+  /** The model as saved cannot be built: say so, with Undo at hand, and let the note be put away. */
+  function showGeometryError(){
+    const actions=el('div','error-actions'),undo=iconButton('Undo',t('Undo'),()=>run(()=>session.undo())),close=iconButton('Close',t('Close'),()=>{errorPanel.hidden=true;viewport.canvas.focus({preventScroll:true});});
+    undo.disabled=!session.state.canUndo;actions.append(undo,close);
+    errorPanel.replaceChildren(el('p','',t`${geometryError} Showing the previous geometry. Fix the edit or Undo.`),actions);
+  }
   async function buildLatest() {
     const targetKey=()=>`${session.state.revision}:${rollbackGen}`;
     if (running || disposed || builtKey === targetKey()) return;
@@ -1798,7 +1823,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
         applyBuiltResult(viewDoc, revision, gen, result);
       } catch (e) {
         if (disposed) break; if (revision !== session.state.revision || gen !== rollbackGen) continue;
-        builtRevision = revision; builtKey = `${revision}:${gen}`; built = null; builtDoc = null; geometryError = e instanceof Error ? e.message : String(e); errorPanel.textContent = t`${geometryError} Showing the previous geometry. Fix the edit or Undo.`; delete errorPanel.dataset.ask; errorPanel.hidden = false; host.dataset.state = 'error'; report(e);
+        builtRevision = revision; builtKey = `${revision}:${gen}`; built = null; builtDoc = null; geometryError = e instanceof Error ? e.message : String(e); showGeometryError(); delete errorPanel.dataset.ask; errorPanel.hidden = false; host.dataset.state = 'error'; report(e);
         if(e instanceof FeatureEvaluationError&&e.code===STALE_EXACT_CODE&&autoRecomputeRevision===revision){autoRecomputeRevision=undefined;run(()=>recomputeExact(true));}
         for (const w of waiters) w.reject(new Error(geometryError)); waiters.clear();
       }

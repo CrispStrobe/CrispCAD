@@ -3,7 +3,7 @@
 // same shape on the mesh kernel, and refusals where a sweep would run through itself.
 import {readFileSync} from 'node:fs';
 import {beforeAll,describe,expect,it} from 'vitest';
-import {SWEEP_DOCUMENT_VERSION,compileCode,createCadSession,createCommandRunner,parseDocument,serializeDocument} from '@brickwright/cad-core';
+import {SWEEP_DOCUMENT_VERSION,compileCode,exportJSCAD,exportOpenSCAD,importOpenSCAD,createCadSession,createCommandRunner,parseDocument,serializeDocument} from '@brickwright/cad-core';
 import type {CadSession} from '@brickwright/cad-core';
 import {createExactBackend} from '@brickwright/cad-exact';
 import type {ExactBackend} from '@brickwright/cad-exact';
@@ -53,7 +53,7 @@ describe('sweep',{timeout:120_000},()=>{
   expect(compile('return sweep(circle2d(2, 48), [[0,0,0],[0,0,0]]);')).toThrow(/repeats a point/);
   expect(compile('return sweep(circle2d(2, 48), [[0,0,0],[20,0,0],[0,0,0]]);')).toThrow(/turns back/);
   expect(compile('return sweep(circle2d(2, 48), [[0,0,0],[20,0,0],[20,20,0]], {twist: 30});')).toThrow(/without corners/);
-  expect(compile('return sweep(circle2d(2, 48), [[0,0,0],[20,0,0],[20,20,0],[20,20,20]]);')).toThrow(/one plane/);
+  expect(compile('return sweep(circle2d(2, 48), [[0,0,0],[20,0,0],[20,20,0],[20,20,20],[0,0,0]]);')).toThrow(/one plane/);
  });
  it('makes the document version 88, survives a round trip, and is refused below it',()=>{
   const {doc}=both('return sweep(circle2d(5, 96), [[0,0,0],[0,0,40]]);');
@@ -74,5 +74,33 @@ describe('sweep',{timeout:120_000},()=>{
   await expect(runner.runAsync('pipe Rail')).rejects.toThrow(/Usage: pipe/);
   await expect(runner.runAsync('sweep-path Flat Rail --twist 90')).rejects.toThrow(/without corners/);
   session.dispose();
+ });
+ it('mitres corners of a path that leaves its plane, with the profile turning only as the path does',()=>{
+  const pipe=both('return sweep(subtract2d(circle2d(3, 96),circle2d(2, 96)), [[0,0,0],[30,0,0],[30,30,0],[30,30,30],[60,30,30]]);');
+  expect(pipe.exact.volume/(Math.PI*5*120)).toBeCloseTo(1,6);expect(Math.abs(pipe.mesh.volume/(Math.PI*5*120)-1)).toBeLessThan(.002);
+  const bar=both('return sweep(move2d(-3, -1, rectangle2d(6, 2)), [[0,0,0],[30,0,0],[30,10,20],arc([31.464466094,13.535533906,20],[35,15,20]),[60,15,20],[60,40,5]]);'.replace('[30,10,20],arc([31.464466094,13.535533906,20],[35,15,20]),','[30,10,20],[35,15,20],'));
+  expect(bar.exact.volume/bar.mesh.volume).toBeCloseTo(1,6);
+  for(const side of ['min','max'] as const)for(const axis of [0,1,2])expect(bar.exact.bounds[side][axis]).toBeCloseTo(bar.mesh.bounds[side][axis],4);
+ });
+ it('keeps arcs of an outline true: path2d in sweeps, extrusions and from sketches (version 89)',async()=>{
+  // A slot 20 long and 10 wide.
+  const slot='path2d([[-5,-5],[5,-5],arc([10,0],[5,5]),[-5,5],arc([-10,0],[-5,-5])])',area=100+Math.PI*25;
+  const plain=both(`return extrudeProfile(10, ${slot});`);expect(plain.doc.version).toBe(89);expect(plain.exact.volume).toBeCloseTo(area*10,5);expect(Math.abs(plain.mesh.volume/(area*10)-1)).toBeLessThan(.002);
+  expect(()=>parseDocument(JSON.stringify({...plain.doc,version:88}))).toThrow(/version 89/);
+  const bent=both(`return sweep(${slot}, [[0,0,0],[0,0,20],[40,0,20]]);`);expect(bent.exact.volume/(area*60)).toBeCloseTo(1,6);
+  // A clockwise bite out of a side.
+  const bite=both('return extrudeProfile(4, path2d([[0,0],[20,0],[20,10],[15,10],arc([10,5],[5,10]),[0,10]]));');expect(bite.exact.volume).toBeCloseTo((200-Math.PI*12.5)*4,5);
+  const compile=(source:string)=>()=>compileCode(program(source));
+  expect(compile('return extrudeProfile(4, path2d([arc([1,1],[2,0]),[0,0]]));')).toThrow(/starts with a point/);expect(compile('return extrudeProfile(4, path2d([[0,0],arc([5,0],[10,0]),[5,5]]));')).toThrow(/not in one line/);
+  const session=createCadSession();session.addSketch({kind:'outline',id:'slot',points:[[-5,-5],[5,-5],[5,5],[-5,5]],bulges:[0,1,0,1]},{name:'Slot',plane:'XY'});session.addSketch({kind:'path',id:'line',points:[[0,0],[0,50]]},{name:'Line',plane:'XZ'});
+  await createCommandRunner(session).runAsync('sweep-path Slot Line --name Rail');expect(exact.measure(session.state.document).bodies[0].volume).toBeCloseTo(area*50,4);session.dispose();
+ });
+ it('exports sweeps to OpenSCAD and JSCAD as the same solid',async()=>{
+  const profile='subtract2d(union2d(circle2d(5, 16), rectangle2d(8, 3)), move2d(1, 0, circle2d(2, 16)))',source=`return sweep(${profile}, [[0,0,0],[30,0,0],[30,40,0]]);`,volume=both(source).mesh.volume;
+  for(const text of [exportOpenSCAD(program(source)),exportJSCAD(program(source))])expect(text).toMatch(/polyhedron/);
+  const back=importOpenSCAD(exportOpenSCAD(program(source)));const session=createCadSession();session.addCode(back);expect(mesh.evaluate(session.state.document).bodies[0].volume/volume).toBeCloseTo(1,4);session.dispose();
+  // A hollow L with a concave outline: its ends are cut into triangles.
+  const l='return sweep(polygon2d([[0,0],[20,0],[20,4],[4,4],[4,20],[0,20]]), [[0,0,0],[0,0,30]], {twist: 40});',again=createCadSession();again.addCode(importOpenSCAD(exportOpenSCAD(program(l))));expect(mesh.evaluate(again.state.document).bodies[0].volume/both(l).mesh.volume).toBeCloseTo(1,4);again.dispose();
+  expect(()=>exportOpenSCAD(program('return sweep(offset2d(1, 1, 32, circle2d(5, 48)), [[0,0,0],[0,0,9]]);'))).toThrow(/cannot be exported/);
  });
 });

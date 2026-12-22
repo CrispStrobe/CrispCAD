@@ -217,7 +217,7 @@ function applyExactFeature(k:ExactKernel,doc:CadDocument,source:ExactSolid,featu
  if(operation==='chamfer'){
   if(!feature.measuredOn)return chamferEdges(k,source,size,edges);
   const reference=indices(feature.measuredOn);
-  return k.chamfer(source,size,edges,feature.angle!==undefined?{angle:feature.angle,reference}:{distance2:feature.distance2!,reference});
+  return chamferEdges(k,source,size,edges,feature.angle!==undefined?{angle:feature.angle,reference}:{distance2:feature.distance2!,reference});
  }
  if(operation==='shell'){
   const {openFaces=[],direction,corners}=feature,options={...(direction?{direction}:{}),...(corners?{corners}:{})};

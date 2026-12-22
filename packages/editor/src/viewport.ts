@@ -13,7 +13,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {createSurfacePlacement,placementFrame} from './surface-placement.js';
 import type {PlacementPointer} from './surface-placement.js';
 import {PrecisionControls} from './precision-controls.js';
-import {cameraWheelAction,cameraPointerAction} from './camera-input.js';
+import {cameraWheelAction,cameraPointerAction,createTwist,fingerAngle} from './camera-input.js';
 import type {CameraGestures,NavigationPreset} from './camera-input.js';
 import {precisionTracker} from './precision.js';
 import {assertDrivenEdit,bodyLocalShapeKey,constructionInputs,isCube,constrainCubeTransform,t} from '@brickwright/cad-core';
@@ -37,6 +37,7 @@ import type {EdgeNumbers} from './viewport-edge-numbers.js';
 import {createFaceOverlay,faceAt,facesAlong,faceTargets,prepareFaces} from './viewport-face-pick.js';
 import {PART_EDGE_ON_FACE_PX} from './part-selection.js';
 import type {ScreenBox} from './bar-placement.js';
+import {AXIS_COLOURS} from './axis-colours.js';
 import {createPreviewOverlay} from './viewport-tool-preview.js';
 import type {ToolPreview} from './tool-preview.js';
 import type {PartHit,PartPickOptions,PartPickView,PartTap} from './part-selection.js';
@@ -98,6 +99,24 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
     scheduleDraw();
   }
   const axes = new THREE.AxesHelper(45); scene.add(axes);
+  // The axes across the whole workplane with their letters, while a tool asks for a place on X, Y or Z.
+  let namedAxes:THREE.Group|undefined;
+  function showAxes(on:boolean){
+    if(!on){if(namedAxes)namedAxes.visible=false;delete canvas.dataset.axes;scheduleDraw();return;}
+    if(!namedAxes){
+      namedAxes=new THREE.Group();namedAxes.name='named-axes';
+      for(const [name,from,to] of [['X',[-200,0,0],[215,0,0]],['Y',[0,-200,0],[0,215,0]],['Z',[0,0,0],[0,0,90]]] as const){
+        const colour=AXIS_COLOURS[name.toLowerCase() as 'x'|'y'|'z'];
+        namedAxes.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...from),new THREE.Vector3(...to)]),new THREE.LineBasicMaterial({color:colour})));
+        const bitmap=document.createElement('canvas');bitmap.width=bitmap.height=64;const ctx=bitmap.getContext('2d')!;
+        ctx.font='700 52px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=colour;ctx.fillText(name,32,34);
+        const texture=new THREE.CanvasTexture(bitmap);texture.colorSpace=THREE.SRGBColorSpace;
+        const letter=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,depthWrite:false,transparent:true}));letter.position.set(to[0],to[1],to[2]).multiplyScalar(1.04);letter.scale.set(14,14,1);namedAxes.add(letter);
+      }
+      scene.add(namedAxes);
+    }
+    namedAxes.visible=true;canvas.dataset.axes='true';scheduleDraw();
+  }
   const textSprites: THREE.Sprite[] = [];
   function label(text: string, x: number, y: number, color = '#afc1c9') {
     const bitmap = document.createElement('canvas'); bitmap.width = 256; bitmap.height = 64; const ctx = bitmap.getContext('2d')!;
@@ -276,7 +295,7 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
   const selectionBoxes=new Map<string,BoundsBox>();
   let broken:readonly string[]=[];const brokenBoxes=new Map<string,BoundsBox>();
 let activeMode:'select'|'translate'|'rotate'|'scale'='select';
-  let directDrag:{pointerId:number;startX:number;startY:number;orbitEnabled:boolean;start:THREE.Vector3;plane:THREE.Plane;transforms:Map<string,Transform>;offset:Vec3;base:Vec3;updates?:{id:string;transform:Transform}[];previewDelta?:THREE.Matrix4;moved:boolean;precision:ReturnType<typeof precisionTracker>;usedFine:boolean;virtual:{x:number;y:number;lastX:number;lastY:number}}|null=null;
+  let directDrag:{/** What was selected before the press. */selection:readonly string[];pointerId:number;startX:number;startY:number;orbitEnabled:boolean;start:THREE.Vector3;plane:THREE.Plane;transforms:Map<string,Transform>;offset:Vec3;base:Vec3;updates?:{id:string;transform:Transform}[];previewDelta?:THREE.Matrix4;moved:boolean;precision:ReturnType<typeof precisionTracker>;usedFine:boolean;virtual:{x:number;y:number;lastX:number;lastY:number}}|null=null;
   const onWindowDirectMove=(e:PointerEvent)=>{if(directDrag?.pointerId===e.pointerId&&e.target!==canvas)onMove(e);};
   const onWindowDirectUp=(e:PointerEvent)=>{if(directDrag?.pointerId===e.pointerId&&e.target!==canvas)onUp(e);};
   const onWindowDirectCancel=(e:PointerEvent)=>{if(directDrag?.pointerId===e.pointerId&&e.target!==canvas)onCancel();};
@@ -304,6 +323,12 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     { name:'right',normal:[1,0,0],corners:[[1,-1,-1],[1,1,-1],[1,1,1],[1,-1,1]] },
     { name:'left',normal:[-1,0,0],corners:[[-1,1,-1],[-1,-1,-1],[-1,-1,1],[-1,1,1]] },
   ];
+  // X, Y and Z along three edges of the cube, in the colours of the tools' axes; before the faces, which hide what is behind.
+  const cubeAxes=(['x','y','z'] as const).map((name,i)=>{
+    const line=document.createElementNS(ns,'line'),text=document.createElementNS(ns,'text');text.textContent=name.toUpperCase();text.setAttribute('text-anchor','middle');text.setAttribute('dy','.35em');
+    line.classList.add('cube-axis');text.classList.add('cube-axis');line.style.stroke=text.style.fill=AXIS_COLOURS[name];svg.append(line,text);
+    return {line,text,i};
+  });
   const labelMeasure = document.createElement('canvas').getContext('2d');
   if (labelMeasure) labelMeasure.font = '600 9px system-ui';
   const faces = faceSpecs.map(spec => {
@@ -314,6 +339,14 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
   });
   function updateCube() {
     camera.updateMatrixWorld(); const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1), toward = camera.position.clone().sub(orbit.target).normalize();
+    const flat=(v:THREE.Vector3)=>[66+v.dot(right)*31,63-v.dot(up)*31];
+    for(const {line,text,i} of cubeAxes){
+      // On an edge that can be seen from here: X and Y at the bottom towards the viewer, Z on the cube's left outline.
+      const beside=(k:number)=>k===2?-1.14:(i===2?-right.getComponent(k):toward.getComponent(k))<0?-1.14:1.14,at=(value:number)=>flat(new THREE.Vector3(...[0,1,2].map(k=>k===i?value:beside(k)) as Vec3));
+      const [x1,y1]=at(-1.14),[x2,y2]=at(1.2),[x,y]=at(1.5),seen=Math.hypot(x2-x1,y2-y1)>12;
+      line.style.display=text.style.display=seen?'':'none';
+      for(const [key,value] of Object.entries({x1,y1,x2,y2}))line.setAttribute(key,String(value));text.setAttribute('x',String(x));text.setAttribute('y',String(y));
+    }
     for (const face of faces) {
       const visible = new THREE.Vector3(...face.normal as [number,number,number]).dot(toward) > 0.001;
       face.group.style.display = visible ? '' : 'none'; face.group.setAttribute('tabindex', visible ? '0' : '-1');
@@ -462,15 +495,41 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     if(kind==='pan'){const height=camera instanceof THREE.OrthographicCamera?(camera.top-camera.bottom)/camera.zoom:2*camera.position.distanceTo(orbit.target)*Math.tan((camera as THREE.PerspectiveCamera).fov*RAD/2);const unit=height/Math.max(1,canvas.clientHeight);camera.updateMatrixWorld();const offset=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,0).multiplyScalar(-dx*unit).add(new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,1).multiplyScalar(dy*unit));camera.position.add(offset);orbit.target.add(offset);}
     else{const up=new THREE.Quaternion().setFromUnitVectors(camera.up,new THREE.Vector3(0,1,0)),offset=camera.position.clone().sub(orbit.target).applyQuaternion(up),spherical=new THREE.Spherical().setFromVector3(offset);spherical.theta-=dx*.005;spherical.phi=THREE.MathUtils.clamp(spherical.phi-dy*.005,.01,orbit.maxPolarAngle);camera.position.copy(orbit.target).add(offset.setFromSpherical(spherical).applyQuaternion(up.invert()));}orbit.update();draw();
   }
+  /** Turn the view about the vertical through its centre, so that the model follows fingers twisted by `degrees` (clockwise
+   * positive). Seen from below, the same fingers turn it the other way about. */
+  function turnView(degrees:number){if(!degrees)return;const below=camera.position.clone().sub(orbit.target).dot(camera.up)<0;navigate('orbit',(below?1:-1)*degrees*RAD/.005,0);}
+  const twist=createTwist(),fingers=new Map<number,{x:number;y:number}>();let fingersFrom=0,fingersNow=0;
+  const fingerPair=()=>{const [a,b]=fingers.values();return fingerAngle(a,b,fingersNow);};
+  const fingerDown=(e:PointerEvent)=>{if(e.pointerType!=='touch'||handingOver)return;fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});twist.start();if(fingers.size===2)fingersFrom=fingersNow=fingerPair();};
+  const fingerMove=(e:PointerEvent)=>{
+    const at=fingers.get(e.pointerId);if(!at)return;at.x=e.clientX;at.y=e.clientY;
+    if(fingers.size!==2||!orbit.enabled||drag||directDrag?.moved||grab)return;
+    fingersNow=fingerPair();turnView(twist.turn(fingersNow-fingersFrom));
+  };
+  const fingerUp=(e:PointerEvent)=>{if(fingers.delete(e.pointerId)){twist.start();if(fingers.size===2)fingersFrom=fingersNow=fingerPair();}};
+  canvas.addEventListener('pointerdown',fingerDown,true);window.addEventListener('pointermove',fingerMove,true);window.addEventListener('pointerup',fingerUp,true);window.addEventListener('pointercancel',fingerUp,true);
   // Camera drags disable OrbitControls, including its context-menu handler.
   // Always consume secondary-click menus on the workplane independently.
   const contextMenu=(event:MouseEvent)=>{event.preventDefault();event.stopImmediatePropagation();};canvas.addEventListener('contextmenu',contextMenu,true);
   const wheel=(event:WheelEvent)=>{event.preventDefault();event.stopImmediatePropagation();if(drag||directDrag?.moved||cameraDrag)return;const action=cameraWheelAction(event,navigationPreset,canvas.clientHeight,cameraGestures,reverseScroll);if(action)action.kind==='zoom'?zoomCamera(action.factor):navigate(action.kind,action.dx,action.dy);};canvas.addEventListener('wheel',wheel,{capture:true,passive:false});
-  let gestureScale=1;const gesture=(event:Event)=>{event.preventDefault();const scale=(event as Event&{scale:number}).scale;if(event.type==='gesturestart'){gestureScale=1;return;}if(event.type==='gestureend'){gestureScale=1;return;}if(scale>0&&Number.isFinite(scale)){if(!drag&&!directDrag?.moved)zoomCamera(scale/gestureScale);gestureScale=scale;}};for(const name of ['gesturestart','gesturechange','gestureend'])canvas.addEventListener(name,gesture,{passive:false});
-  const nativeGesture=(event:Event)=>{const data=(event as CustomEvent).detail;if(!data||!Number.isFinite(data.x)||!Number.isFinite(data.y))return;let hit:Element|null=document.elementFromPoint(data.x,data.y);while(hit?.shadowRoot)hit=hit.shadowRoot.elementFromPoint(data.x,data.y);if(hit!==canvas)return;data.handled=true;if(drag||directDrag?.moved||cameraDrag)return;if(data.kind==='zoom')zoomCamera(data.factor);else if(data.kind==='wheel'){const action=cameraWheelAction(data,navigationPreset,canvas.clientHeight,cameraGestures,reverseScroll);if(action)action.kind==='zoom'?zoomCamera(action.factor):navigate(action.kind,action.dx,action.dy);}};window.addEventListener('brickwright-camera-input',nativeGesture);
+  let gestureScale=1;const gesture=(event:Event)=>{event.preventDefault();const {scale,rotation}=event as Event&{scale:number;rotation?:number};if(event.type==='gesturestart'||event.type==='gestureend'){gestureScale=1;if(!fingers.size)twist.start();return;}
+    // Fingers on the screen are followed above; this is the trackpad in Safari.
+    if(!fingers.size&&!drag&&!directDrag?.moved)turnView(twist.turn(rotation??0));if(scale>0&&Number.isFinite(scale)){if(!drag&&!directDrag?.moved)zoomCamera(scale/gestureScale);gestureScale=scale;}};for(const name of ['gesturestart','gesturechange','gestureend'])canvas.addEventListener(name,gesture,{passive:false});
+  /** Over the view's own small controls (the selection's bar, a tool's arrow, a note) the camera still answers; lists and dialogs scroll. */
+  const overlaid=(element:Element)=>{
+    if(!container.contains(element))return false;
+    for(let at:Element|null=element;at&&at!==container;at=at.parentElement)if(at.getAttribute('role')==='dialog'||at.scrollHeight>at.clientHeight+1&&/auto|scroll/.test(getComputedStyle(at).overflowY))return false;
+    return true;
+  };
+  const nativeGesture=(event:Event)=>{const data=(event as CustomEvent).detail;if(!data||!Number.isFinite(data.x)||!Number.isFinite(data.y))return;let hit:Element|null=document.elementFromPoint(data.x,data.y);while(hit?.shadowRoot)hit=hit.shadowRoot.elementFromPoint(data.x,data.y);if(!hit||hit!==canvas&&!overlaid(hit))return;data.handled=true;if(drag||directDrag?.moved||cameraDrag)return;if(data.kind==='zoom')zoomCamera(data.factor);else if(data.kind==='turn'){if(Number.isFinite(data.degrees))turnView(data.degrees);}else if(data.kind==='wheel'){const action=cameraWheelAction(data,navigationPreset,canvas.clientHeight,cameraGestures,reverseScroll);if(action)action.kind==='zoom'?zoomCamera(action.factor):navigate(action.kind,action.dx,action.dy);}};window.addEventListener('brickwright-camera-input',nativeGesture);
   const cameraKey=(event:KeyboardEvent)=>{if(partPick){if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();endPartPick();return;}if(partPick.options.key?.(event)){event.preventDefault();event.stopImmediatePropagation();return;}}if(event.key==='Escape'&&facePick){event.preventDefault();event.stopImmediatePropagation();endFacePick();return;}if(event.key==='Escape'&&pointPick){event.preventDefault();event.stopImmediatePropagation();cancelPointPick();return;}if(event.code==='Space'){spaceHeld=true;event.preventDefault();}};canvas.addEventListener('keydown',cameraKey);
   const resetCameraKeys=()=>{endGrab();cancelPointPick();if(surfacePlacement.active)endPlacement();endBox();spaceHeld=false;shiftHeld=false;if(cameraDrag){gizmo.enabled=cameraDrag.gizmoEnabled;cameraDrag=undefined;orbit.enabled=true;}};window.addEventListener('blur',resetCameraKeys);
-  const onDown = (e: PointerEvent) => {shiftHeld=e.shiftKey;canvas.dataset.fine=String(gizmo.isFine());
+  let firstTouch:PointerEvent|undefined,handingOver=false;
+  function handOver(e:PointerEvent){
+    handingOver=true;
+    try{canvas.dispatchEvent(new PointerEvent('pointerdown',{pointerId:e.pointerId,pointerType:e.pointerType,isPrimary:e.isPrimary,button:0,buttons:1,clientX:e.clientX,clientY:e.clientY,screenX:e.screenX,screenY:e.screenY,bubbles:true,cancelable:true}));}finally{handingOver=false;}
+  }
+  const onDown = (e: PointerEvent) => {if(handingOver)return;shiftHeld=e.shiftKey;canvas.dataset.fine=String(gizmo.isFine());
     canvas.focus({ preventScroll: true });
     const cameraAction=e.pointerType==='touch'?undefined:cameraPointerAction(e.button,e.shiftKey,e.altKey,e.ctrlKey,spaceHeld,navigationPreset,cameraGestures);if(cameraAction&&!drag&&!directDrag){cameraDrag={id:e.pointerId,x:e.clientX,y:e.clientY,kind:cameraAction,gizmoEnabled:gizmo.enabled};orbit.enabled=false;gizmo.enabled=false;canvas.setPointerCapture(e.pointerId);e.preventDefault();e.stopImmediatePropagation();return;}
     if(pointPick&&e.button===0){
@@ -491,7 +550,11 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     if(facePick||partPick)return;
     if(surfacePlacement.active){surfacePlacement.move(e);draw();return;}
     if (gizmo.axis) suppressTap = true;
-    if(touches.count>1){endBox();if(directDrag)cancelTransform();return;}
+    if(touches.count>1){
+      // The first finger had taken hold of a body (or drew a box): now both belong to the camera, which has not heard of it yet.
+      const held=directDrag||boxSelect?firstTouch:undefined;endBox();if(directDrag){const before=directDrag.selection;cancelTransform();if(before.join()!==selected.join())session.select(before.filter(id=>session.state.document.nodes[id]));}if(held)handOver(held);return;
+    }
+    if(e.pointerType==='touch')firstTouch=e;
     if(activeMode==='select'&&e.button===0){
       const canMarquee=!gizmo.axis&&(e.pointerType!=='touch'||multiSelect);
       const canDirect=!multiSelect&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey;
@@ -500,7 +563,8 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
         const hits=raycastMeshes(meshes.values());
         if(canMarquee&&!hits.length){boxSelect={pointerId:e.pointerId,x:e.clientX,y:e.clientY,additive:multiSelect||e.shiftKey,base:[...selected],moved:false,gizmoEnabled:gizmo.enabled};orbit.enabled=false;gizmo.enabled=false;canvas.setPointerCapture(e.pointerId);e.preventDefault();e.stopImmediatePropagation();return;}
         const hit=canDirect?hits[0]:undefined;const id=hit?.object.userData.id as string|undefined;
-        if(id){cachedContainerRect=container.getBoundingClientRect();if(!selected.includes(id))session.select([id]);const view=camera.getWorldDirection(new THREE.Vector3()),normal=Math.abs(view.z)<.25?(Math.abs(view.x)>Math.abs(view.y)?new THREE.Vector3(1,0,0):new THREE.Vector3(0,1,0)):new THREE.Vector3(0,0,1);const plane=new THREE.Plane().setFromNormalAndCoplanarPoint(normal,hit!.point);const start=ray.ray.intersectPlane(plane,new THREE.Vector3());if(start){directDrag={pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,orbitEnabled:orbit.enabled,start:start.clone(),plane,transforms:new Map(selected.filter(id=>session.state.document.roots.includes(id)).map(id=>[id,structuredClone(session.state.document.nodes[id].transform)])),offset:[0,0,0],base:(()=>{const box=new THREE.Box3();for(const key of selected){const m=meshes.get(key);if(m)box.union(meshBounds.read(m));}const bottom=new THREE.Plane(new THREE.Vector3(0,0,1),-box.min.z),p=ray.ray.intersectPlane(bottom,new THREE.Vector3())??box.getCenter(new THREE.Vector3());return [p.x,p.y,box.min.z] as Vec3;})(),moved:false,precision:precisionTracker([0,0,0]),usedFine:gizmo.isFine(),virtual:{x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY}};orbit.enabled=false;orbit.enableRotate=false;attachDirectDragListeners();try{canvas.setPointerCapture(e.pointerId);}catch{}if(surfaceSnapEnabled)moveSurface.begin([...directDrag.transforms.keys()],true);e.preventDefault();e.stopPropagation();return;}}
+        // The view may still show the model from before an edit that could not be built: nothing to drag there.
+        if(id&&session.state.document.nodes[id]){cachedContainerRect=container.getBoundingClientRect();const selection=[...selected];if(!selected.includes(id))session.select([id]);const view=camera.getWorldDirection(new THREE.Vector3()),normal=Math.abs(view.z)<.25?(Math.abs(view.x)>Math.abs(view.y)?new THREE.Vector3(1,0,0):new THREE.Vector3(0,1,0)):new THREE.Vector3(0,0,1);const plane=new THREE.Plane().setFromNormalAndCoplanarPoint(normal,hit!.point);const start=ray.ray.intersectPlane(plane,new THREE.Vector3());if(start){directDrag={selection,pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,orbitEnabled:orbit.enabled,start:start.clone(),plane,transforms:new Map(selected.filter(id=>session.state.document.roots.includes(id)).map(id=>[id,structuredClone(session.state.document.nodes[id].transform)])),offset:[0,0,0],base:(()=>{const box=new THREE.Box3();for(const key of selected){const m=meshes.get(key);if(m)box.union(meshBounds.read(m));}const bottom=new THREE.Plane(new THREE.Vector3(0,0,1),-box.min.z),p=ray.ray.intersectPlane(bottom,new THREE.Vector3())??box.getCenter(new THREE.Vector3());return [p.x,p.y,box.min.z] as Vec3;})(),moved:false,precision:precisionTracker([0,0,0]),usedFine:gizmo.isFine(),virtual:{x:e.clientX,y:e.clientY,lastX:e.clientX,lastY:e.clientY}};orbit.enabled=false;orbit.enableRotate=false;attachDirectDragListeners();try{canvas.setPointerCapture(e.pointerId);}catch{}if(surfaceSnapEnabled)moveSurface.begin([...directDrag.transforms.keys()],true);e.preventDefault();e.stopPropagation();return;}}
       }
     }
   };
@@ -890,6 +954,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     snapBodies(){return [...meshes.keys()].flatMap(id=>bodyBox(id)??[]);},
     get snapping(){return surfaceSnapEnabled;},
     showSnapGuide(line:readonly [Vec3,Vec3]|undefined){arrowSnapGuide?.dispose();arrowSnapGuide=line?createPreviewOverlay(scene,{positions:[],indices:[],lines:[[line[0],line[1]]]}):undefined;scheduleDraw();},
+    showAxes,
     showPreview(preview:ToolPreview|undefined){toolPreview?.dispose();toolPreview=preview&&(preview.positions.length||preview.lines.length||preview.warn?.length)?createPreviewOverlay(scene,preview):undefined;if(preview)canvas.dataset.toolPreview='true';else delete canvas.dataset.toolPreview;scheduleDraw();},
     /** Where the ray through a view position (CSS px from the view's top left) meets a plane, or undefined. */
     planePoint(x:number,y:number,origin:Vec3,normal:Vec3):Vec3|undefined{
@@ -1040,7 +1105,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     setTransformPreviewListener(listener:(preview:TransformPreview)=>void){previewListener=listener;draw();},
     setViewListener(listener: (view: ViewDirection) => void) { viewListener = listener; readoutCamera=undefined; draw(); },
     setMultiSelect(enabled: boolean) { multiSelect = enabled; },
-    setCameraGestures:(gestures:CameraGestures)=>{cameraGestures={...gestures};},
+    setCameraGestures:(gestures?:CameraGestures)=>{cameraGestures=gestures&&{...gestures};},
     setReverseScroll:(value:boolean)=>{reverseScroll=value;},
     zoom:zoomCamera,pan:(dx:number,dy:number)=>navigate('pan',dx,dy),orbit:(dx:number,dy:number)=>navigate('orbit',dx,dy),setNavigation:(preset:NavigationPreset)=>{navigationPreset=preset;draw();},
     setProjection(orthographic: boolean) {
@@ -1092,6 +1157,6 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       const offset = snapDelta([dx, dy, dz], (gridStep || .1)/(fine?10:1));
       session.transform(selected.filter(id => session.state.document.roots.includes(id)).map(id => { const transform = structuredClone(session.state.document.nodes[id].transform); transform.position = transform.position.map((v, i) => v + offset[i]) as Vec3; return { id, transform }; }));
     },
-    dispose() {sectionQuadGeo.dispose();sectionQuadMat.dispose();sectionBorderGeo.dispose();sectionBorderMat.dispose();detachDirectDragListeners();endFacePick(false);endPartPick(false);drawListeners.clear();toolPreview?.dispose();arrowSnapGuide?.dispose();clearMoveSnap();canvas.removeEventListener('brickwright-simulation-capture',draw);connectorHandles.dispose();endGrab();clearPreviewBalls();cancelPointPick();for(const objects of traceLines.values()){objects.line.geometry.dispose();(objects.line.material as THREE.Material).dispose();objects.marker.geometry.dispose();(objects.marker.material as THREE.Material).dispose();}traceLines.clear();resizeControls?.dispose();resizeControls=undefined;endPlacement(false);surfacePlacement.dispose();moveSurface.dispose(); endBox();marquee.remove();disposed = true;if(pendingDraw!==undefined)cancelAnimationFrame(pendingDraw);canvas.removeEventListener('wheel',wheel,true);canvas.removeEventListener('contextmenu',contextMenu,true);canvas.removeEventListener('keydown',cameraKey);for(const name of ['gesturestart','gesturechange','gestureend'])canvas.removeEventListener(name,gesture);window.removeEventListener('brickwright-camera-input',nativeGesture);window.removeEventListener('blur',resetCameraKeys);window.removeEventListener('keyup',releaseShift); resize.disconnect(); touches.reset(); canvas.removeEventListener('pointerdown', onDown,true); canvas.removeEventListener('pointermove', onMove,true); canvas.removeEventListener('pointerup', onUp,true); canvas.removeEventListener('pointercancel', onCancel); gizmo.removeEventListener('dragging-changed', onDrag); gizmo.removeEventListener('mouseDown', startTransform); gizmo.removeEventListener('objectChange', previewTransform); gizmo.removeEventListener('mouseUp', endTransform); gizmo.removeEventListener('change', scheduleDraw); orbit.removeEventListener('change', cameraChanged); gizmo.dispose(); orbit.dispose();for(const helper of selectionBoxes.values())helper.dispose();selectionBoxes.clear();for(const helper of brokenBoxes.values())helper.dispose();brokenBoxes.clear(); wiring.dispose();clear(); for (const object of [grid, majorGrid, border, plate, axes]) { object.geometry.dispose(); const materials = Array.isArray(object.material) ? object.material : [object.material]; materials.forEach(material => material.dispose()); } for (const sprite of textSprites) { sprite.material.map?.dispose(); sprite.material.dispose(); } renderer.dispose(); renderer.forceContextLoss(); canvas.remove(); cube.remove(); },
+    dispose() {sectionQuadGeo.dispose();sectionQuadMat.dispose();sectionBorderGeo.dispose();sectionBorderMat.dispose();detachDirectDragListeners();endFacePick(false);endPartPick(false);drawListeners.clear();toolPreview?.dispose();arrowSnapGuide?.dispose();clearMoveSnap();canvas.removeEventListener('brickwright-simulation-capture',draw);window.removeEventListener('pointermove',fingerMove,true);window.removeEventListener('pointerup',fingerUp,true);window.removeEventListener('pointercancel',fingerUp,true);connectorHandles.dispose();endGrab();clearPreviewBalls();cancelPointPick();for(const objects of traceLines.values()){objects.line.geometry.dispose();(objects.line.material as THREE.Material).dispose();objects.marker.geometry.dispose();(objects.marker.material as THREE.Material).dispose();}traceLines.clear();resizeControls?.dispose();resizeControls=undefined;endPlacement(false);surfacePlacement.dispose();moveSurface.dispose(); endBox();marquee.remove();disposed = true;if(pendingDraw!==undefined)cancelAnimationFrame(pendingDraw);canvas.removeEventListener('wheel',wheel,true);canvas.removeEventListener('contextmenu',contextMenu,true);canvas.removeEventListener('keydown',cameraKey);for(const name of ['gesturestart','gesturechange','gestureend'])canvas.removeEventListener(name,gesture);window.removeEventListener('brickwright-camera-input',nativeGesture);window.removeEventListener('blur',resetCameraKeys);window.removeEventListener('keyup',releaseShift); resize.disconnect(); touches.reset(); canvas.removeEventListener('pointerdown', onDown,true); canvas.removeEventListener('pointermove', onMove,true); canvas.removeEventListener('pointerup', onUp,true); canvas.removeEventListener('pointercancel', onCancel); gizmo.removeEventListener('dragging-changed', onDrag); gizmo.removeEventListener('mouseDown', startTransform); gizmo.removeEventListener('objectChange', previewTransform); gizmo.removeEventListener('mouseUp', endTransform); gizmo.removeEventListener('change', scheduleDraw); orbit.removeEventListener('change', cameraChanged); gizmo.dispose(); orbit.dispose();for(const helper of selectionBoxes.values())helper.dispose();selectionBoxes.clear();for(const helper of brokenBoxes.values())helper.dispose();brokenBoxes.clear(); wiring.dispose();clear(); for (const object of [grid, majorGrid, border, plate, axes]) { object.geometry.dispose(); const materials = Array.isArray(object.material) ? object.material : [object.material]; materials.forEach(material => material.dispose()); } for (const sprite of textSprites) { sprite.material.map?.dispose(); sprite.material.dispose(); } renderer.dispose(); renderer.forceContextLoss(); canvas.remove(); cube.remove(); },
   };
 }
