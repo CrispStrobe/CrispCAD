@@ -21,6 +21,7 @@ import type { BodyStep } from '@brickwright/cad-core';
 import type { CollisionProxyMode, MeshRepairHost, PrintHost, CadDocument, CadSession, DrawingInputs, PartMassOverride, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
 import {configuredDocument,createPlanetaryDocument,explodeOffsets,explodedExactDrawing} from '@brickwright/cad-core';
 import { assemblyCutJogs,meshFileFragment,lylImport,formatLylReport,kicadImport,formatKicadReport,LYL_LIMITS_DESKTOP,LYL_LIMITS_TABLET,formatExportMeshIssues,inspectBodies,massProperties } from '@brickwright/cad-geometry';
+import {localToWorldPoint,sketchPlaneFrame} from '@brickwright/cad-core';
 import {inspectMaterials,printableBodies} from '@brickwright/cad-core';
 import {insertLdraw,LDRAW_MODEL_LABEL,LDRAW_PART_LABEL} from '@brickwright/cad-core';
 import type {LdrawHost} from '@brickwright/cad-core';
@@ -87,7 +88,10 @@ import {mirrorTool} from './mirror-tool.js';
 import {patternTool} from './pattern-tool.js';
 import {createPartsCache,edgesOfFace,enclosingNodes,exactFeatureAt,outermostFace,tiltedBy} from './body-parts.js';
 import {faceSketchFeatureOf,faceSketchTool,listedFaceFrame,sketchableFace,worldFrame} from './face-sketch-tool.js';
-import {mountFaceSketchView} from './face-sketch-view.js';
+import {mountSketcher} from './sketcher.js';
+import {planeSketchTool} from './plane-sketch-tool.js';
+import {readSketchDxf} from './import-sketch-dxf.js';
+import {importSketchSvg} from './import-sketch-svg.js';
 import {faceLabel} from './part-labels.js';
 import {mountPartSelection} from './part-selection.js';
 import {faceNumbers,scriptNumberEntries,scriptNumberTool,scriptOfFace} from './script-number-tool.js';
@@ -204,7 +208,7 @@ export interface CadEditorOptions {
 export interface CadCommandState {canUndo:boolean;canRedo:boolean;hasSelection:boolean;canDelete:boolean;canCombine:boolean;canExport:boolean;hasBodies:boolean;ready:boolean}
 /** The sheet that datums and tolerance frames go on from the menu: the first exact assembly sheet. */
 function exactDrawingSheet(doc:CadDocument){return doc.drawings?.find(sheet=>sheet.exactEdges===true&&isAssemblyDrawingSource(sheet.source));}
-export type CadCommand='freeform-prototype'|'rib'|'edit-rib'|'new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-freecad'|'import-lyl'|'import-kicad'|'import-ldraw'|'ldraw-part'|'import-kcad'|'kcad-workspace'|'licences'|'connect-agent'|'first-steps'|'export'|'slice-print'|'open-in-slicer'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'workplane-face'|'section-analysis'|'objects'|'properties'|'drop'|'align-bodies'|'measure-ruler'|'add-text'|'parameters'|'printer'|'shapes'|'sketch'|'sketch-path'|'revolve'|'loft-sketches'|'sweep-sketch'|'datum-planes'|'project-sketch'|'model-review'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'round-edges'|'bevel-edges'|'tilt-faces'|'hollow-body'|'defeature-faces'|'offset-faces'|'sheet-plate'|'flange'|'hem-sheet'|'bend-sheet'|'cut-out-sheet'|'sketch-on-face'|'script-number'|'flat-pattern'|'surface-edges'|'surface-points'|'thicken-sheet'|'join-sheets'|'fillet-sheets'|'cut-with-sheet'|'trim-sheet'|'extend-sheet'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'thread'|'coil'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'convert-solid'|'repair-mesh'|'lay-flat'|'fit-bed'|'print-estimate'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance'|'building-instructions'|'joint';
+export type CadCommand='freeform-prototype'|'sketch-form'|'rib'|'edit-rib'|'new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-freecad'|'import-lyl'|'import-kicad'|'import-ldraw'|'ldraw-part'|'import-kcad'|'kcad-workspace'|'licences'|'connect-agent'|'first-steps'|'export'|'slice-print'|'open-in-slicer'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'workplane-face'|'section-analysis'|'objects'|'properties'|'drop'|'align-bodies'|'measure-ruler'|'add-text'|'parameters'|'printer'|'shapes'|'sketch'|'sketch-path'|'revolve'|'loft-sketches'|'sweep-sketch'|'datum-planes'|'project-sketch'|'model-review'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'round-edges'|'bevel-edges'|'tilt-faces'|'hollow-body'|'defeature-faces'|'offset-faces'|'sheet-plate'|'flange'|'hem-sheet'|'bend-sheet'|'cut-out-sheet'|'sketch-on-face'|'script-number'|'flat-pattern'|'surface-edges'|'surface-points'|'thicken-sheet'|'join-sheets'|'fillet-sheets'|'cut-with-sheet'|'trim-sheet'|'extend-sheet'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'thread'|'coil'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'convert-solid'|'repair-mesh'|'lay-flat'|'fit-bed'|'print-estimate'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance'|'building-instructions'|'joint';
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag); element.className = className; if (text !== undefined) element.textContent = text; return element;
 }
@@ -334,13 +338,13 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   }
   const parametersPanel=mountParametersPanel(shell,session);
   const sketchPanel=mountSketchPanel(shell,session,doc=>client.evaluate(doc),client.offsetSketch,async()=>{await whenIdle();viewport.frame();},()=>grid);
-  const sketchButton=button('Sketch',()=>sketchPanel.open(),toolbar,'compact-icon');sketchButton.title=t('Create a dimensioned sketch and extrusion');
+  const sketchButton=button('Sketch',()=>openSketchTool(),toolbar,'compact-icon');sketchButton.title=t('Draw a sketch on the chosen face or on a plane');
   toolGroup('More sketch tools','sketch-tools');
   const pathPanel=mountPathPanel(shell,session,()=>{
     if(getComputedStyle(tree).display==='none')togglePanel(tree,partsToggle);
   },options.onExport);
   button('Sketch path',()=>pathPanel.open()).title=t('Create an open line and arc path');
-  button('Revolve',()=>sketchPanel.openRevolution()).title=t('Revolve a sketch around an axis');
+  button('Revolve',()=>openPlaneSketch(undefined,undefined,true)).title=t('Revolve a sketch around an axis');
   const openMirrorTool=(id?:string,edit=false)=>{
     const doc=session.state.document,targetId=id??(session.state.selection.length===1?session.state.selection[0]:undefined);
     if(!targetId)throw new Error(t('Select one top-level body to mirror'));
@@ -437,21 +441,53 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     const doc=session.state.document,face=faces[0];
     if(faces.length!==1||!sketchableFace(parts,face))throw new Error(t('A sketch lies on a flat face. Choose another face.'));
     const frame=listedFaceFrame(doc,parts,face);
-    partSelection.leave();lookAtFace(parts.body,frame,true);
-    message.textContent=t('Draw the sketch on the face. Next goes on to extrude or cut.');
-    sketchInView(parts,face,frame,undefined,sketch=>{
-      if(session.state.document!==doc){message.textContent=t('The model changed meanwhile. Choose the face again.');return;}
-      beginTool(faceSketchTool({doc,parts,face,sketch,operation}));
+    partSelection.leave();lookAtFace(parts.body,frame);
+    sketchInView(parts,face,frame,undefined,(sketch,solid)=>{
+      if(!solid){session.addSketch(sketch.profile,{name:sketch.name,plane:{face:parts.faces[face].name}});return;}
+      lookAtFace(parts.body,frame,true);beginTool(faceSketchTool({doc,parts,face,sketch,operation}));
     });
   }
-  let faceView:ReturnType<typeof mountFaceSketchView>|undefined;
-  /** The sketch drawn in the view, on the face (face-sketch-view.ts): no window over the model. */
-  function sketchInView(parts:PartChoice['parts'],face:number,frame:import('@brickwright/cad-core').FaceFrame,existing:{profile:import('@brickwright/cad-core').SketchProfile;name:string}|undefined,done:(sketch:{name:string;profile:import('@brickwright/cad-core').SketchProfile})=>void){
-    const doc=session.state.document;faceView?.cancel();
-    faceView=mountFaceSketchView({doc,parts,face,frame:worldFrame(doc,parts.body,frame),label:faceLabel(doc,parts,face),view:viewport,main,viewHost,
-      ...(existing?{profile:existing.profile,name:existing.name}:{}),
-      done:sketch=>{faceView=undefined;message.textContent=readyMessage();done(sketch);},cancelled:()=>{faceView=undefined;message.textContent=readyMessage();}});
+  let sketcher:ReturnType<typeof mountSketcher>|undefined;
+  type Sketched={name:string;profile:import('@brickwright/cad-core').SketchProfile};
+  const readSketch=async(file:File)=>/\.svg$/i.test(file.name)?importSketchSvg(await file.text()):readSketchDxf(new Uint8Array(await file.arrayBuffer()));
+  /** Opens the sketcher in the view (sketcher.ts); the model is changed only by what `done` does. */
+  function sketchWith(options:Omit<Parameters<typeof mountSketcher>[0],'doc'|'view'|'viewHost'|'dock'|'say'|'cancelled'|'read'>){
+    sketcher?.cancel();if(toolSession.active)toolSession.cancel();partSelection.leave();
+    // The body's own handles, sizes and bar would lie over the drawing.
+    session.select([]);const revision=session.state.revision;shell.dataset.sketching='true';
+    const closed=()=>{sketcher=undefined;delete shell.dataset.sketching;message.textContent=readyMessage();};
+    sketcher=mountSketcher({...options,doc:session.state.document,view:viewport,viewHost,dock:barDock,read:readSketch,say:text=>{message.textContent=text||t('Sketch');},cancelled:closed,
+      done:(sketch,solid)=>{closed();if(session.state.revision!==revision){message.textContent=t('The model changed meanwhile. Choose the face again.');return;}run(()=>options.done(sketch,solid));}});
   }
+  /** The sketch on a face, in the view: no window over the model. */
+  function sketchInView(parts:PartChoice['parts'],face:number,frame:import('@brickwright/cad-core').FaceFrame,existing:Sketched|undefined,done:(sketch:Sketched,solid:boolean)=>void){
+    const doc=session.state.document,name=parts.faces[face].name;
+    sketchWith({frame:worldFrame(doc,parts.body,frame),edges:parts.edges.filter(edge=>edge.reference?.faces.includes(name)).map(edge=>edge.points),body:parts.body,
+      name:existing?.name??t('Sketch on face'),...(existing?{profile:existing.profile}:{}),solid:{icon:'Extrude',label:t('Extrude or cut (Enter)')},done});
+  }
+  const planeName=(plane:import('@brickwright/cad-core').PlanarSketch['plane'])=>typeof plane==='string'?plane:'datum' in plane?session.state.document.datumPlanes?.[plane.datum]?.name??plane.datum:'';
+  function lookAtPlane(frame:import('@brickwright/cad-core').FaceFrame,slanted=false,size=60){const n=frame.n,direction=slanted?n.map((v,i)=>v-.8*frame.v[i]+.5*frame.u[i]) as Vec3:n;viewport.lookAt(frame.origin,direction,size);}
+  /** The sketcher on a principal or datum plane: a new sketch, or one of the model. */
+  function openPlaneSketch(sketchId?:string,featureId?:string,turn=false){
+    const doc=session.state.document,sketch=sketchId?doc.sketches?.[sketchId]:undefined;if(sketchId&&!sketch)throw new Error(t('Sketch does not exist'));
+    let plane:import('@brickwright/cad-core').PlanarSketch['plane']=sketch?.plane??'XY';
+    const node=featureId?doc.nodes[featureId]:undefined,frame=sketchPlaneFrame(doc,plane),place=node?.transform?(p:readonly number[])=>localToWorldPoint([p[0],p[1],p[2]],node.transform):(p:readonly number[])=>[...p] as Vec3,origin=place(frame.origin);
+    const at=(f:typeof frame):typeof frame=>node?{origin,u:turned(f,f.u),v:turned(f,f.v),n:turned(f,f.n)}:f,turned=(f:typeof frame,d:Vec3)=>{const q=place(f.origin.map((v,i)=>v+d[i])),l=Math.hypot(...q.map((v,i)=>v-origin[i]))||1;return q.map((v,i)=>(v-origin[i])/l) as Vec3;};
+    lookAtPlane(at(frame));
+    const planes=sketch?undefined:[...(['XY','XZ','YZ'] as const),...Object.values(doc.datumPlanes??{}).map(d=>({datum:d.id}))].map(p=>{const f=sketchPlaneFrame(doc,p);return {name:planeName(p),frame:f,chosen(){plane=p;lookAtPlane(f);}};});
+    sketchWith({frame:at(frame),...(planes?{planes}:{}),name:sketch?.name??t('Sketch'),...(sketch?{profile:sketch.profile}:{}),...(node?{}:{solid:{icon:turn?'Revolve':'Extrude',label:turn?t('Revolve (Enter)'):t('Extrude (Enter)')}}),
+      done:({name,profile},solid)=>{
+        if(sketch){session.updateSketch(sketch.id,{profile:{...profile,id:sketch.profile.id} as typeof profile});if(solid)openPlaneSolid(sketch.id,turn);return;}
+        if(solid)openPlaneSolid({name,profile,plane},turn);else{const id=session.addSketch(profile,{name,plane});message.textContent=t`Saved: ${session.state.document.sketches![id].name}`;}
+      }});
+  }
+  /** Extrude, or revolve, for a sketch on a plane: the arrow in the view. */
+  function openPlaneSolid(sketch:Parameters<typeof planeSketchTool>[0]['sketch'],turn=false){
+    const doc=session.state.document;lookAtPlane(sketchPlaneFrame(doc,typeof sketch==='string'?doc.sketches![sketch].plane:sketch.plane),true);
+    beginTool(planeSketchTool({doc,sketch,turn,other:()=>{toolSession.cancel();openPlaneSolid(sketch,!turn);}}));
+  }
+  /** Sketch: on the flat face that is chosen, else on a plane. */
+  function openSketchTool(){const chosen=partSelection.choice;if(chosen?.faces.length===1&&sketchableFace(chosen.parts,chosen.faces[0]))openFaceSketch(chosen);else openPlaneSketch();}
   /** An extrusion or cut on a face opens its tool; a face that is gone is named there, with another to choose. */
   async function changeFaceSketch(id:string){
     const doc=session.state.document,node=doc.nodes[id];
@@ -464,7 +500,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if(face>=0)lookAtFace(node.source,listedFaceFrame(doc,parts,face),true);
     beginTool(faceSketchTool({doc,parts,face,sketch:sketch.id,edit:node,editSketch:face<0?undefined:()=>{
       toolSession.cancel();
-      lookAtFace(node.source,listedFaceFrame(doc,parts,face),true);
+      lookAtFace(node.source,listedFaceFrame(doc,parts,face));
       sketchInView(parts,face,listedFaceFrame(doc,parts,face),{profile:sketch.profile,name:sketch.name},next=>run(async()=>{
         const now=session.state.document.nodes[id];if(now?.kind!=='exact-feature')return;
         const keep=Object.fromEntries(EXACT_FEATURE_SETTING_KEYS.filter(key=>now[key]!==undefined).map(key=>[key,now[key]])) as unknown as import('@brickwright/cad-core').ExactFeatureSettings;
@@ -572,7 +608,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const sheetPlate=mountSheetPlatePanel({session,main,canvas:viewport.canvas,exact:()=>exactEdits,evaluate:doc=>client.evaluate(doc),preview:shape=>viewport.showPreview(shape),
     body:()=>{const [id]=session.state.selection,node=id?session.state.document.nodes[id]:undefined;return session.state.selection.length===1&&node&&!node.reference&&session.state.document.roots.includes(id)&&!isSheetBody(session.state.document,id)?id:undefined;},done:()=>{if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   const partSelection:ReturnType<typeof mountPartSelection>=mountPartSelection(viewHost,{session,view:viewport,cache:partsCache,
-    available:()=>!simulation.active&&!toolSession.active&&!faceView?.active&&!sheetPlate.active&&mode==='select'&&!multi&&providesKernel(session.kernels,exactKernelIdentity),
+    available:()=>!simulation.active&&!toolSession.active&&!sketcher?.active&&!sheetPlate.active&&mode==='select'&&!multi&&providesKernel(session.kernels,exactKernelIdentity),
     tools:[
       // A face of a joint (P37) opens it again.
       {label:t('Change joint'),hint:t('Open the joint this face belongs to'),icon:'Joint',fits:({parts,faces})=>faces.length===1&&!!jointOfFace(session.state.document,parts,faces[0]),start:choice=>run(()=>openJoint(choice))},
@@ -661,11 +697,13 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const automaticRecomputes=new WeakSet<CadDocument>();
   /** Undo while a tool is open only leaves the tool: nothing of it is in the model yet. */
   function undoStep(){
+    if(sketcher){sketcher.undo();return;}
     if(toolSession.active){toolSession.cancel();return;}
     const together=automaticRecomputes.has(session.state.document);
     session.undo();if(together)session.undo();
   }
   function redoStep(){
+    if(sketcher){sketcher.redo();return;}
     if(toolSession.active)return;
     session.redo();if(session.history.future[0]==='Recompute exact features')session.redo();
   }
@@ -1465,7 +1503,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
         const definition=section(`code:${id}`,'Code & parameters',item);editButton('Edit code definition',()=>codePanel.open(id),definition);
         const compiled=compileCode(n.program);for(const [name,value] of Object.entries(compiled.values)){const entry=el('div','browser-value');entry.append(el('span','',name),el('span','',`${Number(value.value.toFixed(4))} ${compiled.parameters[name].unit==='scalar'?'':compiled.parameters[name].unit}`));definition.append(entry);}
       }else if(n.kind==='extrusion'||n.kind==='revolution'){
-        const definition=section(`${n.kind}:${id}`,n.kind==='extrusion'?'Sketch & extrusion':'Sketch & revolution',item);const sketch=doc.sketches?.[n.sketchId];if(sketch)button(t`Edit sketch: ${sketch.name}`,()=>sketchPanel.open(id),definition);
+        const definition=section(`${n.kind}:${id}`,n.kind==='extrusion'?'Sketch & extrusion':'Sketch & revolution',item);const sketch=doc.sketches?.[n.sketchId];if(sketch)button(t`Edit sketch: ${sketch.name}`,()=>openPlaneSketch(sketch.id,id),definition);
       }
     };
     doc.roots.forEach(id => append(id, bodies));
@@ -1485,11 +1523,11 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
           continue;
         }
         const feature=Object.values(doc.nodes).find(n=>(n.kind==='extrusion'||n.kind==='revolution')&&n.sketchId===sketch.id);
-        if(feature)button(t`Sketch: ${sketch.name}`,()=>sketchPanel.open(feature.id),group);
+        if(feature)button(t`Sketch: ${sketch.name}`,()=>openPlaneSketch(sketch.id,feature.id),group);
         else{
-          button(t`Edit sketch: ${sketch.name}`,()=>sketchPanel.openSavedSketch(sketch.id),group);
-          button(t`Extrude sketch: ${sketch.name}`,()=>sketchPanel.openExtrusion(sketch.id),group);
-          button(t`Revolve sketch: ${sketch.name}`,()=>sketchPanel.openRevolution(sketch.id),group);
+          button(t`Edit sketch: ${sketch.name}`,()=>openPlaneSketch(sketch.id),group);
+          button(t`Extrude sketch: ${sketch.name}`,()=>openPlaneSolid(sketch.id),group);
+          button(t`Revolve sketch: ${sketch.name}`,()=>openPlaneSolid(sketch.id,true),group);
         }
       }
     }
@@ -1660,10 +1698,10 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     }
     if(n.kind==='extrusion'||n.kind==='revolution'){
       const sketch=session.state.document.sketches![n.sketchId];inspector.append(el('p','hint',t`${sketch.name} · ${t(sketch.profile.kind)} · ${sketch.plane} plane`));
-      button(n.kind==='extrusion'?'Edit sketch & extrusion':'Edit sketch & revolution',()=>sketchPanel.open(id),inspector);
+      button('Edit sketch',()=>openPlaneSketch(n.sketchId,id),inspector);if(sketch.profile.kind!=='drawing')button(n.kind==='extrusion'?'Edit sketch & extrusion':'Edit sketch & revolution',()=>sketchPanel.open(id),inspector);
     }
     if(n.kind==='extrusion'){
-      button('Revolve this sketch',()=>sketchPanel.openRevolution(n.sketchId),inspector);
+      button('Revolve this sketch',()=>openPlaneSolid(n.sketchId,true),inspector);
       button('Create drawing sheet',()=>drawingPanel.open({featureId:id}),inspector);
       if(options.onExport&&!n.provenance?.length){
         const exportProfile=button('Export sketch as DXF',()=>options.onExport!(exportSketchDxf(session.state.document,id)),inspector);
@@ -2073,7 +2111,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       case 'select-all':session.select(session.state.document.roots);break;case 'deselect':session.select([]);break;
       case 'select':setMode('select');break;case 'move':setMode('translate');break;case 'rotate':setMode('rotate');break;case 'scale':setMode('scale');break;
       case 'home':viewport.frame('iso');break;case 'fit':viewport.frame(undefined,true);break;case 'top':case 'front':case 'right':case 'back':case 'left':case 'bottom':viewport.setView(command);break;
-      case 'projection':projectionButton.click();break;case 'workplane':planeButton.click();break;case 'workplane-face':toggleFaceWorkplane();break;case 'section-analysis':sectionAnalysisPanel.active?sectionAnalysisPanel.close():sectionAnalysisPanel.open();break;case 'objects':partsToggle.click();break;case 'properties':propertiesToggle.click();break;case 'drop':viewport.dropSelection();break;case 'align-bodies':alignPanel.active?alignPanel.close():alignPanel.open();break;case 'measure-ruler':rulerPanel.active?rulerPanel.close():rulerPanel.open();break;case 'add-text':{const frag=createPresetDocument('text','CrispCAD');session.insert(frag,[0,0,0],{mergeParameters:true,label:'Add 3D Text'});inspector.classList.remove('closed');inspector.classList.add('open');break;}case 'convert-solid':{const id=selectedMesh(session)?.id;if(!id)throw new Error(t('Select one imported triangle mesh body to convert.'));const made=session.convertMeshToSolid(id);message.textContent=t`Converted ${session.state.document.nodes[made].name} to an editable solid — Round, Bevel and Hollow are now available.`;break;}case 'parameters':parametersPanel.open();break;case 'printer':printerPanel.open();break;case 'sketch':sketchPanel.open();break;case 'sketch-path':pathPanel.open();break;case 'revolve':sketchPanel.openRevolution();break;case 'loft-sketches':loftPanel.open('loft');break;case 'sweep-sketch':loftPanel.open('sweep');break;case 'datum-planes':datumPanel.active?datumPanel.close():datumPanel.open();break;case 'project-sketch':projectPanel.active?projectPanel.close():projectPanel.open();break;case 'model-review':reviewPanel.active?reviewPanel.close():reviewPanel.open();break;case 'mirror':openMirror();break;case 'pattern':openPattern();break;
+      case 'projection':projectionButton.click();break;case 'workplane':planeButton.click();break;case 'workplane-face':toggleFaceWorkplane();break;case 'section-analysis':sectionAnalysisPanel.active?sectionAnalysisPanel.close():sectionAnalysisPanel.open();break;case 'objects':partsToggle.click();break;case 'properties':propertiesToggle.click();break;case 'drop':viewport.dropSelection();break;case 'align-bodies':alignPanel.active?alignPanel.close():alignPanel.open();break;case 'measure-ruler':rulerPanel.active?rulerPanel.close():rulerPanel.open();break;case 'add-text':{const frag=createPresetDocument('text','CrispCAD');session.insert(frag,[0,0,0],{mergeParameters:true,label:'Add 3D Text'});inspector.classList.remove('closed');inspector.classList.add('open');break;}case 'convert-solid':{const id=selectedMesh(session)?.id;if(!id)throw new Error(t('Select one imported triangle mesh body to convert.'));const made=session.convertMeshToSolid(id);message.textContent=t`Converted ${session.state.document.nodes[made].name} to an editable solid — Round, Bevel and Hollow are now available.`;break;}case 'parameters':parametersPanel.open();break;case 'printer':printerPanel.open();break;case 'sketch':openSketchTool();break;case 'sketch-form':sketchPanel.open();break;case 'sketch-path':pathPanel.open();break;case 'revolve':sketchPanel.openRevolution();break;case 'loft-sketches':loftPanel.open('loft');break;case 'sweep-sketch':loftPanel.open('sweep');break;case 'datum-planes':datumPanel.active?datumPanel.close():datumPanel.open();break;case 'project-sketch':projectPanel.active?projectPanel.close():projectPanel.open();break;case 'model-review':reviewPanel.active?reviewPanel.close():reviewPanel.open();break;case 'mirror':openMirror();break;case 'pattern':openPattern();break;
       case 'edit-mirror':openMirrorTool(session.state.selection[0],true);break;
       case 'split-body':await openSplitTool();break;case 'rib':openRib(false);break;case 'edit-rib':openRib(true);break;
       case 'repair-mesh':openRepair();break;
@@ -2245,7 +2283,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       if(sketch.profile.kind==='path')throw new Error(t('Choose a closed sketch to extrude'));
       // A sketch on a face (document version 62): the extrude or cut tool on that face.
       if(typeof sketch.plane==='object'){run(()=>openFaceSketchTool(id));return;}
-      sketchPanel.openExtrusion(id);
+      openPlaneSolid(id);
     },
     /**
      * The flat face chosen in the 3D view (second tap on a body), as a sketch plane: hosts offer it next to XY, XZ and

@@ -26,9 +26,9 @@ export function worldFrame(doc:CadDocument,body:string,frame:FaceFrame):FaceFram
 
 /** The sketch's outline pulled along the face's normal from `from` to `to` (mm): its walls and both outlines. */
 export function facePrismPreview(doc:CadDocument,frame:FaceFrame,profile:SketchProfile,from:number,to:number):ToolPreview{
- const {contour,holes=[]}=evaluateSketch({version:1,id:'face-preview',name:'Sketch',plane:'XY',profile},doc);
+ const {contour,holes=[],islands=[]}=evaluateSketch({version:1,id:'face-preview',name:'Sketch',plane:'XY',profile},doc);
  const positions:number[]=[],indices:number[]=[],lines:Vec3[][]=[];
- for(const loop of [contour,...holes]){
+ for(const loop of [contour,...holes,...islands.flatMap(island=>[island.contour,...island.holes])]){
   const base=positions.length/3,n=loop.length;
   for(const [x,y] of loop)positions.push(...facePoint(frame,x,y,from),...facePoint(frame,x,y,to));
   for(let i=0;i<n;i++){const a=base+2*i,b=base+2*((i+1)%n);indices.push(a,b,a+1,b,b+1,a+1);}

@@ -944,6 +944,8 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       };
     },
     get partPicking(){return !!partPick;},
+    /** One finger or the first button draws instead of turning the view (a sketch); two fingers and the other buttons still move it. */
+    holdTurning():()=>void{const before=orbit.enableRotate;orbit.enableRotate=false;return ()=>{orbit.enableRotate=before;};},
     /** Called after each drawn frame; returns a function that removes the listener. */
     onDraw(listener:()=>void){drawListeners.add(listener);return ()=>{drawListeners.delete(listener);};},
     // What a tool's arrow needs (tool-handle.ts), and its quick preview.

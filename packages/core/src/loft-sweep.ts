@@ -4,6 +4,7 @@
 // and `sweep` solids that both the mesh kernel and the exact B-rep kernel build.
 import {t} from './i18n.js';
 import {singleShapeSketch} from './sketch-drawing.js';
+import type {FaceFrame} from './face-sketch.js';
 import type {DrawnCircle,DrawnCurve} from './sketch-drawing.js';
 import type {CadDocument,Vec3} from './document.js';
 import {evaluateDatumPlane,evaluateSketch,featureValue,isDatumPlane,isFacePlane,resolveSketchPath,sketchPoint} from './features.js';
@@ -97,6 +98,19 @@ function drawnPath(sketch:PlanarSketch):SketchPathProfile|undefined{
  while(left.size){const next=[...left].find(c=>c.from===at||c.to===at);if(!next)return undefined;left.delete(next);const on=next.from===at,k=next.kind==='arc'?next.bulge:0;bulges.push(on?k:-k);at=on?next.to:next.from;points.push(p.points[at]);}
  return {kind:'path',id:p.id,points:points.map(q=>[q[0],q[1]]),bulges:[...bulges,0]};
 }
+/** 0, 0 and the directions of X, Y and the side a sketch on a principal or datum plane is pulled to. */
+export function sketchPlaneFrame(doc:Pick<CadDocument,'datumPlanes'|'parametric'>,plane:PlanarSketch['plane']):FaceFrame{
+ const place=planePlacer(doc,plane),origin=place(0,0,0),way=(x:number,y:number,z:number)=>place(x,y,z).map((v,i)=>v-origin[i]) as Vec3;
+ return {origin,u:way(1,0,0),v:way(0,1,0),n:way(0,0,1)};
+}
+function planePlacer(doc:Pick<CadDocument,'datumPlanes'|'parametric'>,plane:PlanarSketch['plane']):(x:number,y:number,z:number)=>Vec3{
+ if(isFacePlane(plane))throw new Error(t('A sketch on a face cannot be used here yet. Draw it on a principal plane or a datum plane.'));
+ if(!isDatumPlane(plane))return (x,y,z)=>sketchPoint(plane,x,y,z);
+ const datum=doc.datumPlanes?.[plane.datum];if(!datum)throw new Error(t`Datum plane not found: ${plane.datum}`);
+ // As extrusions on the plane are placed: turned about X, then Y, then Z, then moved.
+ const {base,rotation,position}=evaluateDatumPlane(datum,doc as CadDocument),[a,b,c]=rotation.map(v=>v*Math.PI/180);
+ return (px,py,pz)=>{let [x,y,z]=sketchPoint(base,px,py,pz);[y,z]=[y*Math.cos(a)-z*Math.sin(a),y*Math.sin(a)+z*Math.cos(a)];[x,z]=[x*Math.cos(b)+z*Math.sin(b),z*Math.cos(b)-x*Math.sin(b)];[x,y]=[x*Math.cos(c)-y*Math.sin(c),x*Math.sin(c)+y*Math.cos(c)];return [x+position[0],y+position[1],z+position[2]];};
+}
 /** A sketch's lines and arcs where they lie in the model, and where any point of its plane does. */
 export function sketchPath(doc:CadDocument,sketch:PlanarSketch):{path:SweepPath;place(q:SketchPoint):Vec3}{
  const p=(drawnPath(sketch)??singleShapeSketch(sketch).profile) as Exclude<PlanarSketch['profile'],{kind:'drawing'}>;let points:SketchPoint[],bulges:readonly number[]=[],closed=true;
@@ -106,14 +120,7 @@ export function sketchPath(doc:CadDocument,sketch:PlanarSketch):{path:SweepPath;
  else if(p.kind==='outline'){points=p.points;bulges=p.bulges??[];}
  else{points=resolveSketchPath(p,doc);bulges=p.bulges??[];closed=false;}
  if(points.length<2)throw new Error(t`Path sketch ${sketch.name} needs at least two points.`);
- const {plane}=sketch;let place:(q:SketchPoint)=>Vec3;
- if(isFacePlane(plane))throw new Error(t('A sketch on a face cannot be used here yet. Draw it on a principal plane or a datum plane.'));
- if(isDatumPlane(plane)){
-  const datum=doc.datumPlanes?.[plane.datum];if(!datum)throw new Error(t`Datum plane not found: ${plane.datum}`);
-  // As extrusions on the plane are placed: turned about X, then Y, then Z, then moved.
-  const {base,rotation,position}=evaluateDatumPlane(datum,doc),[a,b,c]=rotation.map(v=>v*Math.PI/180);
-  place=q=>{let [x,y,z]=sketchPoint(base,q[0],q[1],0);[y,z]=[y*Math.cos(a)-z*Math.sin(a),y*Math.sin(a)+z*Math.cos(a)];[x,z]=[x*Math.cos(b)+z*Math.sin(b),z*Math.cos(b)-x*Math.sin(b)];[x,y]=[x*Math.cos(c)-y*Math.sin(c),x*Math.sin(c)+y*Math.cos(c)];return [x+position[0],y+position[1],z+position[2]];};
- }else place=q=>sketchPoint(plane,q[0],q[1],0);
+ const at=planePlacer(doc,sketch.plane),place=(q:SketchPoint):Vec3=>at(q[0],q[1],0);
  const steps=closed?points.length:points.length-1,segments:SweepPath['segments']=[];
  for(let i=0;i<steps;i++){const a=points[i],b=points[(i+1)%points.length],bulge=bulges[i]??0,to=place(b);segments.push(bulge?{kind:'arc',via:place(sketchBulgeMidpoint(a,b,bulge)),to}:{kind:'line',to});}
  return {path:{start:place(points[0]),segments},place};

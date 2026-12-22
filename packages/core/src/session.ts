@@ -187,10 +187,11 @@ function editSketch(d:CadDocument,id:string,patch:SketchPatch) {
   const sketch=d.sketches?.[id];if(!sketch)throw new Error(t('Sketch does not exist'));
   assertSketchJointsEditable(d,id);
   const next={...sketch,...structuredClone(patch)};
-  if(next.profile.id!==sketch.profile.id||next.profile.kind!==sketch.profile.kind)throw new Error(t('Keep sketch profile identity and kind when editing'));
+  if(next.profile.id!==sketch.profile.id||next.profile.kind!==sketch.profile.kind&&next.profile.kind!=='drawing')throw new Error(t('Keep sketch profile identity and kind when editing'));
   if(patch.profile){
     upgradeSketchProfile(d,next.profile);
-    retainDrawingVertexIds(sketch.profile,next.profile,newId);
+    // A sketch opened in the sketcher becomes a drawn one.
+    if(next.profile.kind===sketch.profile.kind)retainDrawingVertexIds(sketch.profile,next.profile,newId);
   }
   if(next.artworkProfile!==undefined&&d.version<40)d.version=40;
   else if(next.artworkSourceId!==undefined&&d.version<39)d.version=39;

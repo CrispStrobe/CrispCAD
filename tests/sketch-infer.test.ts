@@ -9,7 +9,7 @@ describe('where the pointer lands',()=>{
  it('meets points, middles, lines and crossings',()=>{
   const d=start(),a=d.point([0,0]),b=d.point([20,0]),l=d.line(a,b),m=d.line(d.point([5,-7]),d.point([5,17]));
   expect(inferPlace(d,[.4,.5],how)).toMatchObject({at:[0,0],point:a});expect(inferPlace(d,[10.3,.4],how)).toMatchObject({at:[10,0],middle:l});
-  expect(inferPlace(d,[14.2,.4],how)).toMatchObject({on:[l]});expect(inferPlace(d,[5.3,.4],how)).toMatchObject({at:[5,0],on:[l,m]});
+  expect(inferPlace(d,[14.2,.4],how)).toMatchObject({on:[l]});const x=inferPlace(d,[5.3,.4],how);expect(x.at).toEqual([5,0]);expect(new Set(x.on)).toEqual(new Set([l,m]));
   const id=placePoint(d,inferPlace(d,[14.2,.4],how));expect(d.rules).toEqual([expect.objectContaining({kind:'on',point:id,curve:l})]);
  });
  it('runs level, upright, square and beside, with round lengths',()=>{

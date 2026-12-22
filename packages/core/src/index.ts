@@ -162,7 +162,7 @@ export {extractPrismaticProfile} from './prismatic-mesh.js';
 export type {PrismaticProfile} from './prismatic-mesh.js';
 export {addCoil,addThread,coilProgram,parseHelixCommand,parseThreadSize,threadLabel,threadPitches,threadProgram} from './helix-commands.js';
 export type {CoilRequest,HelixPlacement} from './helix-commands.js';
-export {buildSketchLoftSource,buildSketchPipeSource,buildSketchSweepSource,resampleClosed2D} from './loft-sweep.js';
+export {sketchPlaneFrame,buildSketchLoftSource,buildSketchPipeSource,buildSketchSweepSource,resampleClosed2D} from './loft-sweep.js';
 export {buildProjectedSketchProfile,offsetClosedPolygon2D,resolvePlaneChoice} from './sketch-project.js';
 export {createSlotProfile,createRegularPolygonProfile,filletSketchProfile,chamferSketchProfile,mirrorSketchProfile,patternSketchProfileLinear,patternSketchProfileCircular} from './sketch-modify.js';
 export {reviewDocument,formatModelReview} from './model-review.js';

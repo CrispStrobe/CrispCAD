@@ -56,5 +56,7 @@ export function mountBarDock(host:HTMLElement,moved:()=>void){
    });
    put(bar,read(name));sizes?.observe(bar);
   },
+  /** Takes away a bar that is made anew each time (the sketcher's). */
+  remove(bar:HTMLElement){order.splice(order.indexOf(bar),1);names.delete(bar);sizes?.unobserve(bar);bar.remove();fit();},
  };
 }
