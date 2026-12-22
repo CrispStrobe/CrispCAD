@@ -1,8 +1,8 @@
 import {describe,expect,it} from 'vitest';
-import {createDocument,isClosedMesh,isPrismaticMesh,meshFaces,meshSolidRefusal} from '@brickwright/cad-core';
+import {createDocument,isClosedMesh,isPrismaticMesh,meshFaces,meshForm,meshSolidRefusal} from '@brickwright/cad-core';
 import type {CadDocument} from '@brickwright/cad-core';
 import {createSmlibKernel} from '@crispcad/exact-kernel';
-import {lowerDocumentBody} from '@brickwright/cad-exact';
+import {createExactBackend,lowerDocumentBody} from '@brickwright/cad-exact';
 import {convertValue,plainValue,valueExpression} from '../packages/editor/src/design-inputs.js';
 import {nearestSide} from '../packages/editor/src/bar-dock.js';
 import {dragStep} from '../packages/editor/src/number-drag.js';
@@ -27,6 +27,26 @@ describe('a closed mesh as flat faces',()=>{
   expect(edges).toHaveLength(12);
   const round=k.fillet(solid,.3,{edgeIndices:[0]});expect(k.volume(round)).toBeLessThan(k.volume(solid));expect(k.topology(round).faces).toHaveLength(7);
  },120_000);
+ it('sees the round body behind the facets: one edge per rim',async()=>{
+  const k=await createSmlibKernel({}),edges=(preset:string)=>{const document=createPresetDocument(preset,'',{});return document.roots.map(id=>k.topology(lowerDocumentBody(k,document,id,{named:true})).edges.length);};
+  const kind=(preset:string)=>{const {node}=body(preset);return meshForm(node.positions,node.indices).kind;};
+  expect(['washer','cone','torus','vase','gear','dovetail','star'].map(kind)).toEqual(['turned','turned','turned','turned','layers','faces','faces']);
+  expect(edges('washer')).toEqual([4]);expect(edges('counterbore')).toEqual([4]);expect(edges('boss')[0]).toBeLessThan(100);
+  // Its leaves cannot be cut with true cylinders: they fall back to the flat faces.
+  expect(edges('hinge')).toHaveLength(3);
+ },120_000);
+ it('finds a round body lying on its side and away from the origin, from 32-bit numbers',async()=>{
+  const {node,document,id}=body('washer'),lying=new Float32Array(node.positions.length);
+  for(let i=0;i<lying.length;i+=3){lying[i]=node.positions[i+2]+30;lying[i+1]=node.positions[i]-7;lying[i+2]=node.positions[i+1]+100.3;}
+  const form=meshForm(lying,node.indices);expect(form).toMatchObject({kind:'turned',axis:0});
+  const k=await createSmlibKernel({}),moved={...document,nodes:{[id]:{...node,positions:[...lying]}}} as CadDocument,box=k.bbox(lowerDocumentBody(k,moved,id)),plain=k.bbox(lowerDocumentBody(k,document,id));
+  expect(box.min[0]).toBeCloseTo(plain.min[2]+30,3);expect(box.min[1]).toBeCloseTo(plain.min[0]-7,3);expect(box.max[2]).toBeCloseTo(plain.max[1]+100.3,3);
+ },60_000);
+ it('passes the comparison with the mesh kernel',async()=>{
+  const exact=await createExactBackend();
+  for(const preset of ['washer','vase','boss','dovetail'])expect(exact.measure(createPresetDocument(preset,'',{})).bodies[0].volume,preset).toBeGreaterThan(0);
+ },120_000);
+ it('leaves a prism with few sides its corners',()=>{const {node}=body('polygon');expect(meshForm(node.positions,node.indices).kind).toBe('faces');});
  it('says why where it cannot',()=>{
   const {document,id,node}=body('dovetail'),open={...document,nodes:{[id]:{...node,indices:node.indices.slice(3)}}} as CadDocument;
   expect(meshSolidRefusal(document,id)).toBeUndefined();expect(isClosedMesh(node.positions,node.indices)).toBe(true);

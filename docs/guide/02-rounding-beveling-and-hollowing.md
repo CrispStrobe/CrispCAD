@@ -57,12 +57,12 @@
 
 ## Rounding imported meshes and library parts
 
-A closed triangle mesh (`.stl`, `.obj`, `.ply`, `.3mf`, or a part of the shape library such as **Dovetail**) is an exact solid of its flat faces: triangles in one plane count as one face, and **Round**, **Bevel**, **Hollow**, **Hole** and **STEP** export work on its edges. A curved surface stays as flat as its facets, so the rim of a round hole consists of many short edges.
+A closed triangle mesh (`.stl`, `.obj`, `.ply`, `.3mf`, or a part of the shape library such as **Dovetail**) is an exact solid of its flat faces: triangles in one plane count as one face, and **Round**, **Bevel**, **Hollow**, **Hole** and **STEP** export work on its edges. Bodies turned about an axis (washer, tube, cone, vase) and straight layers with round holes are recognised, so a rim is one circular edge. Other curved surfaces stay as flat as their facets.
 
 A grey button says in its tooltip why the body cannot take it:
 
 - The mesh is **not closed**, or faces meet in more than one place: use **Repair mesh** (offered only for such meshes).
-- It has **more than 2,048 flat faces** (screw threads, springs, scans).
+- It has **more than 2,048 flat faces** (screw threads, springs, bent tubes, scans).
 
 ### Converting a flat-extruded mesh (like "Star component 1") to an exact solid
 

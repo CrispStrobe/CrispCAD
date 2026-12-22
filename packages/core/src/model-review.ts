@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Structural Model Review & Health Check (PLAN.md P8):
 // Read-only audit of a CadDocument shared identically by GUI, CLI/Terminal (`review`), and MCP (`cad_review_model`).
-import {meshSolidRefusal} from './mesh-faces.js';
+import {meshSolidRefusal} from './mesh-form.js';
 import {t} from './i18n.js';
 import type {CadDocument} from './document.js';
 import {staleExactFeatures} from './exact-feature.js';

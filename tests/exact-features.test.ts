@@ -2,6 +2,7 @@
 // Exact fillet, chamfer and shell (document version 41): closed forms on the exact kernel, the
 // Manifold display mesh, persistence (save/load, Undo/Redo, history archive, model source),
 // stale detection and recompute, kernel-aware replay, collision preparation and old projects.
+import {EXACT_KERNEL_VERSION} from '@brickwright/cad-exact/identity';
 import {readFileSync,readdirSync} from 'node:fs';
 import {beforeAll,describe,expect,it} from 'vitest';
 import {createCadSession,createCommandJournal,createCommandRunner,exactFeatureKey,FeatureEvaluationError,generateModelSource,identityTransform,parseDocument,recomputeExactFeatures,serializeDocument,staleExactFeatures,STALE_EXACT_CODE,undoBrokenMove,validateDocument} from '@brickwright/cad-core';
@@ -224,7 +225,7 @@ describe('stale detection and recompute',()=>{
   expect(same.state.document).toEqual(session.state.document);
   expect(rel(manifold.evaluate(same.state.document).volume,shellOpenTop(2))).toBeLessThan(1e-6);
   const newer=createCadSession(empty,{kernels:[{...exactKernelIdentity,version:'0.2.0'}]});
-  expect(()=>newer.executeCommand(recorded.text)).toThrow('Recorded command is stale: it was built with @crispcad/exact-kernel 0.1.17, but this host has 0.2.0');
+  expect(()=>newer.executeCommand(recorded.text)).toThrow(`Recorded command is stale: it was built with @crispcad/exact-kernel ${EXACT_KERNEL_VERSION}, but this host has 0.2.0`);
   expect(newer.state.revision).toBe(0);
   expect(()=>createCadSession(empty).executeCommand(recorded.text)).toThrow(/which this host does not provide/);
   expect(box).toBeTruthy();
@@ -243,7 +244,7 @@ describe('commands',()=>{
   await expect(runner.runAsync('chamfer 1 all --face 0,0,0')).rejects.toThrow(/non-zero outward normal/);
   const fillet=await runner.runAsync('fillet 0.5 all --face top');
   expect(fillet).toMatchObject({command:'fillet',edited:true,invocation:expect.stringMatching(/^fillet 0\.5 [\w-]+ --face \+z$/),kernel:{id:'smlib'}});
-  expect(fillet.output).toMatch(/Exact fillet \(smlib · @crispcad\/exact-kernel 0\.1\.17\):\nFillet of Block \([\w-]+\): exact volume [\d.]+ mm³ · display \d+ triangles/);
+  expect(fillet.output).toMatch(/Exact fillet \(smlib · @crispcad\/exact-kernel [\d.]+\):\nFillet of Block \([\w-]+\): exact volume [\d.]+ mm³ · display \d+ triangles/);
   // Too large a fillet fails in the kernel with a diagnostic and changes nothing.
   const revision=session.state.revision;
   await expect(runner.runAsync('fillet 50 all')).rejects.toThrow();

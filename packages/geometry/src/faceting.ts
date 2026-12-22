@@ -3,7 +3,7 @@
 // primitive's own error is known (a circle with n sides has (n/2)·sin(2π/n)·r² instead of π·r²), and it carries
 // through joins, cuts and intersections: where two such results differ, at least one of their parts differs. So the
 // errors of the parts, added up, are the most the volume of any combination can be off. No factor for safety is in here.
-import {evaluateExtrusion,evaluatePattern,evaluateRevolution,featureValue,holeProfile,sketchBulgeArc,sketchBulgeTessellation,smoothLoftCurves,smoothLoftVolume,SMOOTH_LOFT_TOLERANCE,arcSteps,pathContour} from '@brickwright/cad-core';
+import {meshForm,evaluateExtrusion,evaluatePattern,evaluateRevolution,featureValue,holeProfile,sketchBulgeArc,sketchBulgeTessellation,smoothLoftCurves,smoothLoftVolume,SMOOTH_LOFT_TOLERANCE,arcSteps,pathContour} from '@brickwright/cad-core';
 import type {CadDocument,CodeProfile,CodeShape,SketchLoop,SketchPoint,SketchProfile,SolidNode,Vec3} from '@brickwright/cad-core';
 import type {CrossSection,Manifold,ManifoldToplevel} from 'manifold-3d';
 import {sweepFaceting} from './sweep.js';
@@ -39,6 +39,13 @@ function turning(rings:readonly Ring[],outwards:boolean):number{
  let sum=0;
  for(const ring of rings)ring.forEach((b,i)=>{const a=ring[(i+ring.length-1)%ring.length],c=ring[(i+1)%ring.length],u=[b[0]-a[0],b[1]-a[1]],v=[c[0]-b[0],c[1]-b[1]],angle=Math.atan2(u[0]*v[1]-u[1]*v[0],u[0]*v[0]+u[1]*v[1]);if(outwards===angle>0)sum+=Math.abs(angle);});
  return sum/(2*Math.PI);
+}
+/** A mesh whose round forms the exact kernel builds as true ones (core: mesh-form.ts). */
+function meshFaceting(node:Extract<SolidNode,{kind:'mesh'}>):Faceting{
+ let form:ReturnType<typeof meshForm>;try{form=meshForm(node.positions,node.indices);}catch{return NONE;}
+ if(form.kind==='turned'){const {sides,contours}=form;return {volume:contours.reduce((sum,ring)=>sum+moment([ring]),0)*2*lost(sides),sag:stand(sides)*reachOf(contours)};}
+ if(form.kind==='layers')return total(form.layers.flatMap(({from,to,loops})=>loops.flatMap(loop=>'circle' in loop?[{volume:lost(loop.circle.sides)*loop.circle.radius**2*(to-from),sag:stand(loop.circle.sides)*loop.circle.radius}]:[])));
+ return NONE;
 }
 /** ∫ r dA of the region between the outlines: its way round the axis, in radians, makes the volume. */
 const moment=(rings:readonly Ring[])=>Math.abs(rings.reduce((sum,ring)=>sum+ring.reduce((s,p,i)=>{const q=ring[(i+1)%ring.length];return s+(p[0]*p[0]+p[0]*q[0]+q[0]*q[0])*(q[1]-p[1]);},0),0)/6);
@@ -203,6 +210,7 @@ export function nodeFaceting(doc:CadDocument,id:string,tools:FacetingTools,cache
  const node=doc.nodes[id],under=(input:string)=>nodeFaceting(doc,input,tools,cache);
  const own=((): Faceting=>{
   switch(node.kind){
+   case 'mesh':return node.surface?NONE:meshFaceting(node);
    case 'cylinder':return {volume:lost(node.segments)*node.radius**2*node.height,sag:stand(node.segments)*node.radius};
    case 'sphere':return scaled(unitSphere(tools.module,node.segments),[node.radius,node.radius,node.radius]);
    case 'hole':return turned([holeProfile(node) as unknown as Ring],FLAT,360,node.segments);

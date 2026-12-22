@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // MCP and CLI front ends of the exact kernel: cad_export_step, cad_measure_exact, and the
 // registry commands `export step` / `measure exact` inside cad_run_commands.
+import {EXACT_KERNEL_VERSION} from '@brickwright/cad-exact/identity';
 import {afterEach,expect,it} from 'vitest';
 import {execFile} from 'node:child_process';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -23,7 +24,7 @@ it('cad_measure_exact and cad_export_step use the exact kernel, never a mesh',as
  const {host,a,b}=await fixture();
  expect(host.definitions.find((d:any)=>d.name==='cad_export_step').annotations.readOnlyHint).toBe(true);
  const measured=await host.call('cad_measure_exact',{});
- expect(measured.kernel).toMatchObject({id:'smlib',package:'@crispcad/exact-kernel',version:'0.1.17'});
+ expect(measured.kernel).toMatchObject({id:'smlib',package:'@crispcad/exact-kernel',version:EXACT_KERNEL_VERSION});
  expect(measured.bodies.map((body:any)=>body.id)).toEqual([a,b]);
  expect(Math.abs(measured.bodies[1].volume-Math.PI*250)).toBeLessThan(1e-9);
  const step=await host.call('cad_export_step',{objectIds:[b]});

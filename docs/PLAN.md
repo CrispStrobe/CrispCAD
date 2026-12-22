@@ -85,12 +85,10 @@ help, and what they stumbled on is fixed or listed.
 **P28b, P29b, P38b. Printing, measured (needs the owner's printer).** Coupons of the fits printed; bed-split pins printed on a real
 joint; a real weighed and timed print against the estimate. **Done when** each measurement is in the profile or HISTORY.md. List: [PRINTING.md](PRINTING.md).
 
-**P46. Round edges of parts made of facets (M).** Library parts and imported files are triangle meshes; they are exact solids of their flat faces
-(`packages/core/src/mesh-faces.ts`), so a round hole's rim is many short edges and not one.
-- Recognise full cylinder rings between two flat faces at right angles to the axis and build true cylinders (`mesh-solid.ts`, or `recogniseCylinders` in
-  `@crispcad/exact-kernel`). Also makes **Hollow** fast on such parts. **Done when** the rim of a library Washer is one edge.
-- Build the round library parts (washer, tube, cone, boss, counterbore, screws) as sketches, turned bodies or CAD Script. **Done when** Round works on each part in the
-  catalogue or its button says why not; today screws, threads, spring, vase and bent tube have more than 2,048 faces, and QR code and ruler do not join.
+**P46. Library parts that still take no Round (M).** Closed meshes are exact solids, round ones with true circles (`packages/core/src/mesh-form.ts`). Left:
+- Screws, threads, spring and bent tube have more than 2,048 flat faces. Build them with the exact thread, coil and sweep of P45e/f. **Done when** each takes a bevel on its head or end.
+- QR code and ruler do not join into one solid (squares that touch at corners only). **Done when** they build or the button says why at once.
+- Rims in unions of turned and other parts (nut, name tag) and arcs that are not full circles (gear, ellipse, heart, teardrop) stay faceted.
 
 **P41. Small follow-ups (each S, take along).**
 - Full `npx vitest run` on `7a771d30` fails 22 tests in 17 files since P44/P45: tests pin exact kernel `0.1.17` (`editor-kernels`,

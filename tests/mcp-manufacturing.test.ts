@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // The manufacturing check over MCP (cad_check_manufacturing), as a registry command inside
 // cad_run_commands, and through the CLI's manufacturing verb: read-only, exact where possible.
+import {EXACT_KERNEL_VERSION} from '@brickwright/cad-exact/identity';
 import {afterEach,expect,it} from 'vitest';
 import {execFile} from 'node:child_process';
 import {mkdtemp,rm,writeFile} from 'node:fs/promises';
@@ -24,7 +25,7 @@ it('cad_check_manufacturing measures corner fillets on the exact B-rep and chang
  const report=await host.call('cad_check_manufacturing',{process:'cnc'});
  expect(report.revision).toBe(revision);
  expect(report.verdict).toBe('fail');
- expect(report.kernel).toMatch(/^smlib · @crispcad\/exact-kernel 0\.1\.17$/);
+ expect(report.kernel).toBe(`smlib · @crispcad/exact-kernel ${EXACT_KERNEL_VERSION}`);
  const body=report.bodies[0];
  expect(body).toMatchObject({id,geometry:'exact'});
  const corners=body.checks.find((c:any)=>c.id==='cnc.internal-corners');

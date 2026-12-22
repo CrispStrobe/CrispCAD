@@ -6,7 +6,7 @@
 //
 // Nothing falls back to a mesh: a construction without an exact lowering is an ExactKernelError naming
 // the body and the feature. A closed mesh is the solid of its own flat faces (mesh-solid.ts).
-import {t,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,resolveEdgeGroup,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,ExactEdgeGroupError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
+import {t,constructionInputs,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,resolveEdgeGroup,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,ExactEdgeGroupError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
 import type {CadDocument,CodeShape,EvaluatedExactFeature,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactNeutralPlane,PlanarSketch,SketchLoop,SketchPoint,SolidNode,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactProfile,ExactSolid,NeutralPlane,PathSegment} from '@crispcad/exact-kernel';
@@ -96,6 +96,8 @@ function rotateXYZ(k:ExactKernel,solid:ExactSolid,degrees:readonly number[]):Exa
 
 /** What naming the faces of a lowered body noted down. */
 export interface FaceNotes {
+ /** Take meshes by their flat faces, without the round forms these stand for. */
+ facets?:boolean;
  /** Where certain, the operation that made a face (ExactFaceOrigin), by face name. */
  readonly origins:Map<string,string>;
  /** `<leaf>:f<k>` as documents before version 59 numbered the faces of leaves that have had names since, in
@@ -235,6 +237,7 @@ function applyExactFeature(k:ExactKernel,doc:CadDocument,source:ExactSolid,featu
 /** Sheets lowered in one request, next to its solids. */
 const sheetCaches=new WeakMap<Map<string,ExactSolid>,Map<string,ExactSheet>>();
 const sheetCache=(cache:Map<string,ExactSolid>)=>{let sheets=sheetCaches.get(cache);if(!sheets){sheets=new Map();sheetCaches.set(cache,sheets);}return sheets;};
+const hasMesh=(doc:CadDocument,id:string):boolean=>doc.nodes[id].kind==='mesh'||constructionInputs(doc.nodes[id]).some(input=>hasMesh(doc,input));
 function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:Map<string,ExactSolid>,limits?:ExactFeatureLimits,named=false,breps?:BrepCache,notes:FaceNotes=faceNotes(),checks?:LoweringChecks):ExactSolid{
  const key=named?'named:'+id:id;
  const cached=cache.get(key);if(cached)return cached;
@@ -323,16 +326,26 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
    }
    case 'boolean':{
     if(node.useHoleRoles||node.operation!=='subtract')notes.unsteady=true;
-    const operands=node.inputs.map(input=>lowerNode(k,doc,input,bodyId,cache,limits,named,breps,notes,checks));
-    if(node.useHoleRoles){
-     const solids=operands.filter((_,i)=>doc.nodes[node.inputs[i]].role!=='hole'),holes=operands.filter((_,i)=>doc.nodes[node.inputs[i]].role==='hole');
-     if(!solids.length)unsupported('A combination of holes only has no solid to export.');
-     const base=solids.length>1?k.union(solids[0],...solids.slice(1)):solids[0];
-     solid=holes.length?k.subtract(base,...holes):base;
-     if(solids.length===1)keepSheetPart(base,solid);
-    }else solid=node.operation==='union'?k.union(operands[0],...operands.slice(1)):node.operation==='subtract'?k.subtract(operands[0],...operands.slice(1)):k.intersect(operands[0],...operands.slice(1));
-    // A sheet with something drilled or cut away is still that sheet.
-    if(!node.useHoleRoles&&node.operation==='subtract')keepSheetPart(operands[0],solid);
+    const join=(made:Map<string,ExactSolid>,noted:FaceNotes)=>{
+     let result:ExactSolid;
+     const operands=node.inputs.map(input=>lowerNode(k,doc,input,bodyId,made,limits,named,breps,noted,checks));
+     if(node.useHoleRoles){
+      const solids=operands.filter((_,i)=>doc.nodes[node.inputs[i]].role!=='hole'),holes=operands.filter((_,i)=>doc.nodes[node.inputs[i]].role==='hole');
+      if(!solids.length)unsupported('A combination of holes only has no solid to export.');
+      const base=solids.length>1?k.union(solids[0],...solids.slice(1)):solids[0];
+      result=holes.length?k.subtract(base,...holes):base;
+      if(solids.length===1)keepSheetPart(base,result);
+     }else result=node.operation==='union'?k.union(operands[0],...operands.slice(1)):node.operation==='subtract'?k.subtract(operands[0],...operands.slice(1)):k.intersect(operands[0],...operands.slice(1));
+     // A sheet with something drilled or cut away is still that sheet.
+     if(!node.useHoleRoles&&node.operation==='subtract')keepSheetPart(operands[0],result);
+     return result;
+    };
+    try{solid=join(cache,notes);}
+    catch(error){
+     // Round forms found in meshes can touch where their flat faces cross cleanly: then the flat faces are used.
+     if(notes.facets||!(error instanceof ExactKernelError)||error.code!=='kernel-failure'||!hasMesh(doc,id))throw error;
+     try{solid=join(new Map(),{...notes,facets:true});}catch{throw error;}
+    }
     break;
    }
    case 'exact-feature':{
@@ -389,7 +402,7 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     solid=base;break;
    }
    case 'surface':return unsupported(sheetMessage(node));
-   case 'mesh':solid=node.surface?unsupported('Reference surfaces have no exact solid.'):meshSolid(k,node.positions,node.indices);break;
+   case 'mesh':solid=node.surface?unsupported('Reference surfaces have no exact solid.'):meshSolid(k,node.positions,node.indices,notes.facets);break;
    default:return unsupported(`'${(node as {kind:string}).kind}' has no exact lowering.`);
   }
   if(named&&LEAF_KINDS.has(node.kind))solid=nameLeafFaces(k,solid,node,notes,script);

@@ -2,8 +2,7 @@
 // A closed triangle mesh as an exact solid: triangles that lie in one plane become one flat face, so the
 // body has the edges a person sees and not the mesh's inner diagonals. A curved surface stays as flat as
 // its facets are; nothing is guessed about the shape the mesh came from.
-import {constructionInputs} from './document.js';
-import type {CadDocument,Vec3} from './document.js';
+import type {Vec3} from './document.js';
 import {t} from './i18n.js';
 
 /** Flat faces an exact solid from a mesh may have: beyond this, stitching and every later step take minutes. */
@@ -11,14 +10,14 @@ export const MAX_MESH_SOLID_FACES=2048;
 export interface MeshFace{outer:number[];holes:number[][]}
 export interface MeshFaces{points:Vec3[];faces:MeshFace[]}
 
-class TooManyFaces extends Error {}
+export class TooManyFaces extends Error {}
 const refuse=(message:string):never=>{throw new Error(message);};
 const sub=(a:Vec3,b:Vec3):Vec3=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
 const cross=(a:Vec3,b:Vec3):Vec3=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const dot=(a:Vec3,b:Vec3)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 
 /** The flat faces of a closed mesh, each with its outer loop (counter-clockwise from outside) and its holes. */
-export function meshFaces(positions:ArrayLike<number>,indices:ArrayLike<number>):MeshFaces{
+export function meshFaces(positions:ArrayLike<number>,indices:ArrayLike<number>,most=MAX_MESH_SOLID_FACES):MeshFaces{
  let size=0;for(let i=0;i<positions.length;i++)size=Math.max(size,Math.abs(positions[i]));
  // Coordinates may have been 32-bit once: that is the noise two corners of one plane may have.
  const weld=Math.max(1e-7,size*2e-7),flat=Math.max(1e-5,size*1e-6);
@@ -51,7 +50,7 @@ export function meshFaces(positions:ArrayLike<number>,indices:ArrayLike<number>)
    if(triangles[next].some(v=>Math.abs(dot(n,sub(points[v],origin)))>flat)||areas[next]>flat*flat*100&&dot(n,normals[next])<.9999*areas[next])continue;
    face[next]=id;stack.push(next);
   }}
-  if(faces>MAX_MESH_SOLID_FACES)throw new TooManyFaces(t`This mesh has more than ${MAX_MESH_SOLID_FACES} flat faces; that is too many for exact edges.`);
+  if(faces>most)throw new TooManyFaces(t`This mesh has more than ${most} flat faces; that is too many for exact edges.`);
  }
  // Loops: from one border half-edge to the next one around its end corner, inside the same face.
  const border=(e:number)=>face[Math.floor(e/3)]!==face[Math.floor(twin[e]/3)],next=(e:number)=>e%3===2?e-2:e+1,from=(e:number)=>triangles[Math.floor(e/3)][e%3];
@@ -78,24 +77,4 @@ export function meshFaces(positions:ArrayLike<number>,indices:ArrayLike<number>)
  });
  const used=[...new Set(result.flatMap(f=>[f.outer,...f.holes].flat()))],at=new Map(used.map((v,i)=>[v,i])),renumber=(loop:number[])=>loop.map(v=>at.get(v)!);
  return {points:used.map(v=>points[v]),faces:result.map(f=>({outer:renumber(f.outer),holes:f.holes.map(renumber)}))};
-}
-
-const known=new WeakMap<readonly number[],{closed:boolean;reason?:string}>();
-function checked(positions:readonly number[],indices:readonly number[]){
- let result=known.get(positions);
- if(!result){
-  try{meshFaces(positions,indices);result={closed:true};}
-  catch(error){result={closed:error instanceof TooManyFaces,reason:error instanceof Error?error.message:String(error)};}
-  known.set(positions,result);
- }
- return result;
-}
-/** Whether a mesh is a closed solid with its faces outwards: then there is nothing to repair. */
-export const isClosedMesh=(positions:readonly number[],indices:readonly number[])=>checked(positions,indices).closed;
-/** Why a body's meshes give it no exact edges, or undefined when they do (or it has none). */
-export function meshSolidRefusal(document:CadDocument,id:string,seen=new Set<string>()):string|undefined{
- const node=document.nodes[id];if(!node||seen.has(id))return;seen.add(id);
- if(node.kind==='mesh')return node.surface?t('A reference surface is not a solid.'):checked(node.positions,node.indices).reason;
- for(const input of constructionInputs(node)){const reason=meshSolidRefusal(document,input,seen);if(reason)return reason;}
- return;
 }

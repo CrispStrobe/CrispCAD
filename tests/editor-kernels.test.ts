@@ -2,6 +2,7 @@
 // Host-created editor sessions and the exact kernel: the public SDK surface declares the kernel
 // the editor's worker bundles, a host session without it is refused before the kernel runs, and
 // the SDK build emits the exact kernel's WebAssembly as a file rather than base64 in a chunk.
+import {EXACT_KERNEL_VERSION} from '@brickwright/cad-exact/identity';
 import {readFileSync} from 'node:fs';
 import {describe,expect,it} from 'vitest';
 import {createCadSession,createCommandRunner,identityTransform} from '@brickwright/cad-core';
@@ -26,7 +27,7 @@ const boxIn=(session:ReturnType<typeof createCadSession>)=>session.add({kind:'bo
 describe('editor kernels for host sessions',()=>{
  it('exports the pinned exact kernel identity and declares it on editor sessions',()=>{
   expect(exactKernelIdentity).toBe(packageIdentity);
-  expect(exactKernelIdentity).toEqual({id:'smlib',package:'@crispcad/exact-kernel',version:'0.1.17'});
+  expect(exactKernelIdentity).toEqual({id:'smlib',package:'@crispcad/exact-kernel',version:EXACT_KERNEL_VERSION});
   expect(editorKernels).toEqual([exactKernelIdentity]);
   expect(Object.isFrozen(editorKernels)).toBe(true);
   expect(createEditorSession().kernels).toEqual([exactKernelIdentity]);
