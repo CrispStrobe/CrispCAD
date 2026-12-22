@@ -54,7 +54,7 @@ test('Undo takes back the last value wherever the focus went, and typed text fir
 
 test('two fingers move the model along, and the setting reverses it',async({page})=>{
  await cube(page);
- const canvas=page.getByTestId('cad-canvas'),target=async()=>(await canvas.getAttribute('data-camera-target'))!.split(/[ ,]+/).map(Number);
+ const canvas=page.getByTestId('cad-canvas'),target=async()=>JSON.parse((await canvas.getAttribute('data-camera-target'))!) as number[];
  const left=()=>canvas.evaluate(el=>{const b=el.getBoundingClientRect();window.dispatchEvent(new CustomEvent('brickwright-camera-input',{detail:{kind:'wheel',x:b.x+b.width/2,y:b.y+b.height/2,deltaX:60,deltaY:0,deltaMode:0,precise:true,shiftKey:false,altKey:false,ctrlKey:false}}));});
  const settings=async(label:string,value:string)=>{await page.getByLabel('Application menu',{exact:true}).click();await page.getByRole('button',{name:'Settings…',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Settings',exact:true});await dialog.getByLabel(label,{exact:true}).selectOption(value);await dialog.getByRole('button',{name:'Close',exact:true}).click();};
  await settings('Camera controls','fusion');

@@ -68,7 +68,7 @@ test('hollow a body from the menu with the keyboard alone',async({page},info)=>{
  await openModel(page,session=>{addBlock(session,[40,30,20]);});
  const m=modelling(page,info);await m.tapAt(await m.centre());await expect(m.canvas).toHaveAttribute('data-selected','1');
  await page.locator('summary[aria-label="Edit menu"]').focus();await page.keyboard.press('Enter');
- await page.getByRole('button',{name:'Hollow',exact:true}).focus();await page.keyboard.press('Enter');
+ await page.locator('summary[aria-label="Edit menu"]').locator('..').getByRole('button',{name:'Hollow',exact:true}).focus();await page.keyboard.press('Enter');
  const panel=panelOf(page,'Hollow');await expect(panel).toContainText('Tap the face that stays open.',{timeout:60_000});
  await expect(panel.getByRole('button',{name:'Apply'})).toBeDisabled();
  await panel.getByText('More',{exact:true}).focus();await page.keyboard.press('Enter');
