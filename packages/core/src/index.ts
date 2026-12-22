@@ -69,6 +69,8 @@ export * from "./i18n.js";
 export * from "./i18n-history.js";
 
 export * from "./code-examples.js";
+export {cadScriptFunctions,CAD_SCRIPT_KEYWORDS,CAD_SCRIPT_UNITS} from './code-functions.js';
+export type {CadScriptFunction,CadScriptFunctionKind} from './code-functions.js';
 
 export * from './model-library.js';
 export * from './model-library-fetch.js';

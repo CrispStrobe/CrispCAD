@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import type {CodeProgram} from '@brickwright/cad-core';
+import type {CodeLanguage,CodeOverrides} from './code-languages.js';
 
 /** Host-owned storage. Drafts never enter the CAD document or its Undo history. */
 export interface CodeWorkspaceStorage {
@@ -13,6 +14,8 @@ export interface CodeWorkspaceDraft {
  program:CodeProgram;
  /** The saved code from which this draft started; used to detect external edits. */
  baseline?:CodeProgram;
+ /** The text on screen when it is not CAD Script; `program` is then its last conversion. */
+ written?:{language:Exclude<CodeLanguage,'cadcode'|'kcad'>;source:string;parameters:CodeOverrides};
 }
 const storageKey='brickwright-cad:code-workspace:v1';
 const maxDrafts=16,maxSourceBytes=32768,maxStoredCharacters=2_000_000;
@@ -24,11 +27,18 @@ function readProgram(value:unknown):CodeProgram|undefined {
  if(entries.length>256||entries.some(([key,text])=>!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(key)||['constructor','prototype','__proto__'].includes(key)||typeof text!=='string'||text.length>1024))return;
  return {version:value.version,language:'brickwright-cad-script',source:value.source,parameters:Object.fromEntries(entries) as Record<string,string>};
 }
+function readWritten(value:unknown):CodeWorkspaceDraft['written']|undefined {
+ if(!object(value)||value.language!=='scad'&&value.language!=='jscad'||typeof value.source!=='string'||new TextEncoder().encode(value.source).length>maxSourceBytes||!object(value.parameters))return;
+ const entries=Object.entries(value.parameters);
+ if(entries.length>256||entries.some(([key,item])=>['constructor','prototype','__proto__'].includes(key)||key.length>256||!['string','number','boolean'].includes(typeof item)||typeof item==='string'&&item.length>1024))return;
+ return {language:value.language,source:value.source,parameters:Object.fromEntries(entries) as CodeOverrides};
+}
 function readDraft(value:unknown):CodeWorkspaceDraft|undefined {
  if(!object(value)||!identifier(value.projectId)||value.targetId!==undefined&&!identifier(value.targetId)||typeof value.name!=='string'||value.name.length>2000)return;
  const program=readProgram(value.program),baseline=value.baseline===undefined?undefined:readProgram(value.baseline);
- if(!program||value.baseline!==undefined&&!baseline)return;
- return {projectId:value.projectId,...(typeof value.targetId==='string'?{targetId:value.targetId}:{}),name:value.name,program,...(baseline?{baseline}:{})};
+ const written=value.written===undefined?undefined:readWritten(value.written);
+ if(!program||value.baseline!==undefined&&!baseline||value.written!==undefined&&!written)return;
+ return {projectId:value.projectId,...(typeof value.targetId==='string'?{targetId:value.targetId}:{}),name:value.name,program,...(baseline?{baseline}:{}),...(written?{written}:{})};
 }
 const sameTarget=(a:Pick<CodeWorkspaceDraft,'projectId'|'targetId'>,projectId:string,targetId?:string)=>a.projectId===projectId&&a.targetId===targetId;
 

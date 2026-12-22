@@ -10,6 +10,8 @@ import {mountTerminalPanel} from '../packages/editor/src/terminal-panel.js';
 // Exercise the real panels/session in a ShadowRoot. Geometry rendering and
 // pointer hit testing have separate browser coverage; layout needs browser QA.
 vi.mock('../packages/editor/src/shapes.js',()=>({evaluatedPreview:()=> 'data:image/png;base64,'}));
+// The plain text field these tests type into is what stays when the editor chunk cannot load.
+vi.mock('../packages/editor/src/code-editor-cm.js',()=>{throw new Error('not loaded in this test');});
 const cleanups:(()=>void)[]=[];
 afterEach(()=>{for(const cleanup of cleanups.splice(0).reverse())cleanup();document.body.replaceChildren();vi.useRealTimers();});
 const host=()=>{const node=document.createElement('div');document.body.append(node);const root=node.attachShadow({mode:'open'}),parent=document.createElement('div');root.append(parent);return {root,parent};};
@@ -76,15 +78,12 @@ describe('persistent code panel integration',()=>{
   vi.useFakeTimers();const {session,parent,code,evaluate}=workspace();code.openWorkspace();const source=field(parent,'CAD code source');change(source,'return box(10, 20, 5);');
   await vi.advanceTimersByTimeAsync(450);expect(evaluate).toHaveBeenCalled();expect(session.state.revision).toBe(0);expect(parent.querySelector('[aria-label="Code status"]')?.textContent).toContain('Preview ready');
   button(parent,'Create code object').click();await vi.waitFor(()=>expect(session.state.document.roots).toHaveLength(1));const id=session.state.document.roots[0];expect(code.isWorkspaceOpen).toBe(true);expect(session.history.past).toHaveLength(1);
-  change(source,'return box(30, 20, 5);');button(parent,'Apply code changes').click();await vi.waitFor(()=>expect(session.state.revision).toBe(2));expect(session.state.document.roots).toEqual([id]);session.undo();expect(session.state.document.nodes[id]).toMatchObject({program:{source:'return box(10, 20, 5);'}});
+  change(source,'return box(30, 20, 5);');button(parent,'Update code object').click();await vi.waitFor(()=>expect(session.state.revision).toBe(2));expect(session.state.document.roots).toEqual([id]);session.undo();expect(session.state.document.nodes[id]).toMatchObject({program:{source:'return box(10, 20, 5);'}});
  });
 
- it('allows keyboard selection among parameter suggestions and releases Shift+Tab',()=>{
-  const {root,parent,code}=workspace();code.openWorkspace();const source=field(parent,'CAD code source');
-  const prefix='param wall: mm = 2; param width: mm = 40; return box(w';change(source,prefix);key(source,' ',{code:'Space',ctrlKey:true});
-  expect(parent.querySelectorAll('.code-completions [role="option"]')).toHaveLength(2);key(source,'ArrowDown');key(source,'Enter');expect(source.value).toBe(prefix.slice(0,-1)+'width');expect(root.activeElement).toBe(source);
-  change(source,prefix);key(source,' ',{code:'Space',ctrlKey:true});key(source,'Escape');expect(code.isWorkspaceOpen).toBe(true);expect(parent.querySelector('.code-completions')?.childElementCount).toBe(0);
-  expect(key(source,'Tab',{shiftKey:true}).defaultPrevented).toBe(false);expect(key(source,'Tab').defaultPrevented).toBe(true);
+ it('keeps Tab inside the source and lets Shift+Tab leave it',()=>{
+  const {parent,code}=workspace();code.openWorkspace();const source=field(parent,'CAD code source');change(source,'return box(1, 2, 3);');
+  expect(key(source,'Tab',{shiftKey:true}).defaultPrevented).toBe(false);expect(key(source,'Tab').defaultPrevented).toBe(true);expect(source.value).toBe('return box(1, 2, 3);  ');
  });
 
  it('ignores a preview that finishes after its workspace was replaced',async()=>{

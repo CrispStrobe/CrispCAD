@@ -5,6 +5,8 @@ import {createCadSession} from '@brickwright/cad-core';
 import {mountCodePanel} from '../packages/editor/src/code-panel.js';
 
 vi.mock('../packages/editor/src/shapes.js',()=>({evaluatedPreview:()=> 'data:image/png;base64,'}));
+// The plain text field these tests type into is what stays when the editor chunk cannot load.
+vi.mock('../packages/editor/src/code-editor-cm.js',()=>{throw new Error('not loaded in this test');});
 const cleanups:(()=>void)[]=[];
 afterEach(()=>{for(const cleanup of cleanups.splice(0).reverse())cleanup();document.body.replaceChildren();vi.useRealTimers();});
 function fixture(){
@@ -53,9 +55,11 @@ describe('code workspace import requests',()=>{
   expect(source.value).toBe('return sphere(7);');expect(status.textContent).toBe(message);expect(code.isWorkspaceOpen).toBe(true);expect(session.state.revision).toBe(0);
  });
 
- it('still reports an error from the current import and preserves the prior draft',async()=>{
-  const {session,source,status,importFile}=fixture(),initial=source.value,pending=importFile('invalid.cadcode');
+ it('opens a file with an error, says where it is, and Undo brings the draft back',async()=>{
+  const {session,parent,source,status,importFile}=fixture(),initial=source.value,pending=importFile('invalid.cadcode');
   pending.resolve('this is not CAD Script');await flush();
-  expect(source.value).toBe(initial);expect(status.textContent).not.toBe('');expect(source.getAttribute('aria-invalid')).toBe('true');expect(session.state.revision).toBe(0);
+  expect(source.value).toBe('this is not CAD Script');expect(status.textContent).toContain('Line 1');expect(source.getAttribute('aria-invalid')).toBe('true');expect(session.state.revision).toBe(0);
+  parent.querySelector<HTMLButtonElement>('[aria-label="Undo text change"]')!.click();expect(source.value).toBe(initial);expect(source.hasAttribute('aria-invalid')).toBe(false);
  });
+
 });
