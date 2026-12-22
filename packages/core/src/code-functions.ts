@@ -14,6 +14,8 @@ export const cadScriptFunctions:readonly CadScriptFunction[]=Object.freeze([
   ellipticFrustum:'bottomX, bottomY, topX, topY, height[, segments, start, end, angularSegments]',
   extrude:'height, [[x, y], …]',extrudeProfile:'height, profile[, twist, steps, topScaleX, topScaleY]',revolve:'profile[, angle, segments]',
   sweep:'profile, [[x, y, z], arc(via, to), …][, {twist: 0, scale: 1, segments: 96}]',
+  thread:'diameter, pitch, length[, {type: "external", hand: "right", clearance: 0, ends: "both", segments: 72}]',
+  coil:'profile, radius, pitch, turns[, {endRadius: 5, hand: "right", segments: 72}]',
   loft:'[[[x, y, z], …], …][, {pairing: "closest"}]',smoothLoft:'[[[x, y, z], …], …][, {pairing: "closest"}]',polyhedron:'[[x, y, z], …], [[i, j, k], …]',
   union:'a, b, …',subtract:'base, cut, …',intersect:'a, b, …',hull:'a, …',minkowski:'a, b, …',
   move:'[x, y, z], shape',rotate:'[x, y, z], shape',scale:'[x, y, z], shape',mirror:'[x, y, z], shape',axisRotate:'[x, y, z], angle, shape',
