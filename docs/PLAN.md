@@ -10,7 +10,7 @@ document versions: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 
 | Repo | Current state |
 |---|---|
-| crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at `e5ed8800`; released kernel `@crispcad/exact-kernel` **0.1.22** (built from `CrispStrobe/smlibpy@f50fda97`, `offsetFaces`, variable-radius fillets, P26b `.brep` shared-face fix, exact mitred creased-sheet `thicken`); catalog 2,402 CC0 models; ratchets green. |
+| crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at `8660cf6d`; released kernel `@crispcad/exact-kernel` **0.1.24** (built from `CrispStrobe/smlibpy@f50fda97`, `offsetFaces`, variable-radius fillets, P26b `.brep` shared-face fix, exact mitred creased-sheet `thicken`); catalog 2,402 CC0 models; ratchets green. |
 | CrispCAD (`~/code/CrispCAD`, `main`) | Document version **90** (one constant: `packages/core/src/document-version.ts`). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
 | BrickWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **dbdcf899** (#2850, merged 2026-12-19; includes doc versions 75–80, kernel 0.1.19, P42 built-in & lazy Kiri:Moto slicer, P9 closed kinematic mate loops, and P43a–P43e MBD preprocessor workflow). |
 
@@ -59,7 +59,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 ### In work and waiting
 
 **P45. Feature-parity wave (direct modeling, 2D sketching, exact B-rep features, surfaces & UX).** Scoped in priority / ROI order (GUI + CLI + Code where applicable; update `docs/guide/` as each lands):
-- **P45e (M):** Exact **Guide-Rail / Tangent Loft**. Needs a new operation in `@crispcad/exact-kernel` (via `CrispStrobe/smlibpy`): 0.1.22 has neither guide rails nor end tangents for lofts. Follow-up of the path sweep ([CODE-MODE.md](CODE-MODE.md#sweeps)): spline paths.
+- **P45e (M):** Exact **Guide-Rail / Tangent Loft**. Needs a new operation in `@crispcad/exact-kernel` (via `CrispStrobe/smlibpy`): 0.1.24 has `rails`, `startTangent` and `endTangent` in `loft`; CrispCAD does not use them yet. Follow-up of the path sweep ([CODE-MODE.md](CODE-MODE.md#sweeps)): spline paths.
 - **P45g (S):** **Rib / Web / Gusset** feature (auto-extruding open sketch lines to enclosing body walls with thickness and draft).
 - **P45h (M):** **Emboss / Deboss** on curved faces (wrapping 2D sketches or 3D text onto cylinders, cones, and curved surfaces).
 - **P45i (M):** **3D Sketching** (3D polylines, splines, and curves projected onto faces/surfaces).
@@ -85,13 +85,12 @@ help, and what they stumbled on is fixed or listed.
 **P28b, P29b, P38b. Printing, measured (needs the owner's printer).** Coupons of the fits printed; bed-split pins printed on a real
 joint; a real weighed and timed print against the estimate. **Done when** each measurement is in the profile or HISTORY.md. List: [PRINTING.md](PRINTING.md).
 
-**P46. Owner's findings of 2026-12-22 (M, before further P45 items).**
-- Edges for every body that has them: exact lowering of `text2d` from the bundled outlines (started, untested: branch `exact-text`), and of closed
-  meshes (`kind: 'mesh'`, e.g. Dovetail) as solids of merged flat faces. Needs `polyhedron` faces with holes in `@crispcad/exact-kernel` 0.1.24.
-  `part-selection.ts` `hasImportedMesh` then no longer refuses them. Check every library part. **Done when** Round and Bevel work on the split Twist lock test piece and on a Dovetail.
-- Selection bar: icons only, under the view's button bar; both bars can be docked left, top, right or bottom. What a body cannot take is greyed, with the reason in the tooltip; an icon instead of "(!)".
-- **Convert to solid** only where the mesh is a straight prism, with a visible reason if it fails; **Repair mesh** only where `checkMeshTopology` finds a fault.
-- **Design inputs**: two fields per row, the value once, unit as a drop-down (`mm`, `cm`, `in`), dragging changes the value.
+**P46. Round edges of parts made of facets (M).** Library parts and imported files are triangle meshes; they are exact solids of their flat faces
+(`packages/core/src/mesh-faces.ts`), so a round hole's rim is many short edges and not one.
+- Recognise full cylinder rings between two flat faces at right angles to the axis and build true cylinders (`mesh-solid.ts`, or `recogniseCylinders` in
+  `@crispcad/exact-kernel`). Also makes **Hollow** fast on such parts. **Done when** the rim of a library Washer is one edge.
+- Build the round library parts (washer, tube, cone, boss, counterbore, screws) as sketches, turned bodies or CAD Script. **Done when** Round works on each part in the
+  catalogue or its button says why not; today screws, threads, spring, vase and bent tube have more than 2,048 faces, and QR code and ruler do not join.
 
 **P41. Small follow-ups (each S, take along).**
 - Full `npx vitest run` on `7a771d30` fails 22 tests in 17 files since P44/P45: tests pin exact kernel `0.1.17` (`editor-kernels`,

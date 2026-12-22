@@ -6,7 +6,7 @@
 
 - **GUI (1-click):**
   1. Click any solid body (primitive, sketch extrusion, CAD Script body, or STEP/IGES/FreeCAD B-rep).
-  2. Click **Round** in the bottom **Body Quick-Action Bar** (or press `⌘K` → type `fillet` or `round`).
+  2. Click **Round** in the **action bar** (icons at the left of the view) (or press `⌘K` → type `fillet` or `round`).
   3. Click individual edges or a whole face to pick what to round (or leave all edges selected), drag the 3D radius arrow or type the radius in mm, and press **Enter** / **Apply**.
   4. For a **variable-radius fillet**, expand the **More** options in the Round panel, switch **Radius** to **Variable radius**, and enter the **End radius (mm)** (supports numbers or parameter formulas).
   5. To edit later, select the filleted body and click **Change rounding** in **Properties**.
@@ -26,7 +26,7 @@
 
 ![Hollowed and beveled enclosure built with Shell and Chamfer](images/03-bevel-and-hollow.png)
 
-- **GUI:** Select a solid body → click **Bevel** (chamfer) or **Hollow** (shell) in the bottom **Body Quick-Action Bar**. For **Hollow**, click one or more faces to leave open (e.g., the top face of an enclosure), drag or type wall thickness in mm, and apply.
+- **GUI:** Select a solid body → click **Bevel** (chamfer) or **Hollow** (shell) in the **action bar** (icons at the left of the view). For **Hollow**, click one or more faces to leave open (e.g., the top face of an enclosure), drag or type wall thickness in mm, and apply.
 - **Edge numbers:** While **Round** or **Bevel** is open, every visible edge carries a number, the same one as in the list under **More**. Chosen edges appear by number in the panel; click one there to take it off.
 - **Terminal / CLI:**
   ```text
@@ -37,7 +37,7 @@
 
 ## Standard Screw Holes & ISO Fasteners
 
-- **GUI:** Select a solid body → click **Hole** in the bottom bar (or tap a flat face → **Hole**). Choose thread (`M2`–`M20`), style (`clearance`, `counterbore`, `countersink`, `tapped`, `heat-set`), and depth. Click **Fasten this hole** in **Properties** to insert matching ISO screws, washers, nuts, or heat-set inserts.
+- **GUI:** Select a solid body → click **Hole** in the action bar (or tap a flat face → **Hole**). Choose thread (`M2`–`M20`), style (`clearance`, `counterbore`, `countersink`, `tapped`, `heat-set`), and depth. Click **Fasten this hole** in **Properties** to insert matching ISO screws, washers, nuts, or heat-set inserts.
 - **Terminal / CLI:**
   ```text
   hole M3 counterbore "Housing" --at 0,0,20 --depth 12
@@ -55,21 +55,19 @@
   ```
 - Sizes stay parameters of the new body. For a bolt with a head, place the head and join the two. Threads below about M5 rarely print well; a heat-set insert or a tapped hole is better there.
 
-## Why can't I round an imported STL / OBJ mesh (e.g. "Star component 1")?
+## Rounding imported meshes and library parts
 
-Triangle meshes imported from `.stl`, `.obj`, `.ply`, `.3mf`, or mesh libraries consist of flat triangles rather than analytical B-rep faces and edges. Just like in Fusion 360 and FreeCAD, exact **Round**, **Bevel**, and **Hollow** require a solid B-rep body:
+A closed triangle mesh (`.stl`, `.obj`, `.ply`, `.3mf`, or a part of the shape library such as **Dovetail**) is an exact solid of its flat faces: triangles in one plane count as one face, and **Round**, **Bevel**, **Hollow**, **Hole** and **STEP** export work on its edges. A curved surface stays as flat as its facets, so the rim of a round hole consists of many short edges.
 
-- Primitives (**Box**, **Cylinder**, **Sphere**, …)
-- **Sketches** extruded or revolved into solids
-- **CAD Script** bodies
-- Imported **STEP**, **IGES**, or **FreeCAD (`.FCStd`)** exact solids
+A grey button says in its tooltip why the body cannot take it:
 
-When you select a triangle mesh in CrispCAD, the bottom bar automatically shows mesh-compatible actions (**Convert to solid**, **Mirror**, **Pattern**, **Split**, **Repair mesh**, **Lay flat**), and **Properties** displays a non-blocking note reminding you of this distinction.
+- The mesh is **not closed**, or faces meet in more than one place: use **Repair mesh** (offered only for such meshes).
+- It has **more than 2,048 flat faces** (screw threads, springs, scans).
 
 ### Converting a flat-extruded mesh (like "Star component 1") to an exact solid
 
 If your imported mesh is a flat Z-extrusion (such as an extruded star, logo, or 2D bracket):
-- **GUI:** Click the mesh → click **Convert to solid** in the bottom bar (one Undo step). It becomes an editable sketch + extrusion solid, and **Round**, **Bevel**, **Hollow**, **Hole**, and **STEP** export immediately work on it.
+- **GUI:** Click the mesh → click **Convert to solid** (offered only for straight Z-extrusions) in the action bar (one Undo step). It becomes an editable sketch + extrusion solid, and **Round**, **Bevel**, **Hollow**, **Hole**, and **STEP** export immediately work on it.
 - **Terminal / CLI:**
   ```text
   convert-solid "Star component 1"

@@ -165,3 +165,6 @@ export {reviewDocument,formatModelReview} from './model-review.js';
 export type {ReviewSeverity,ModelReviewFinding,ModelReviewSummary,ModelReviewReport} from './model-review.js';
 export {arcSteps,pathContour} from './code-path.js';
 export type {ProfileArcs} from './code-path.js';
+export {meshFaces,isClosedMesh,meshSolidRefusal,MAX_MESH_SOLID_FACES} from './mesh-faces.js';
+export type {MeshFace,MeshFaces} from './mesh-faces.js';
+export {isPrismaticMesh} from './prismatic-mesh.js';

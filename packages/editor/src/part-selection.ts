@@ -6,7 +6,7 @@
 // body each tap adds or removes an edge or a face and a drag turns the view; Escape or a tap beside
 // the body leads back to the whole body. The rules, also for the keyboard, are in
 // docs/UX-MODELLING-TOOLS.md ("Bodies, edges and faces").
-import {constructionInputs,t} from '@brickwright/cad-core';
+import {meshSolidRefusal,t} from '@brickwright/cad-core';
 import type {CadSession,Vec3} from '@brickwright/cad-core';
 import {toolIcon} from './icons.js';
 import {placeBar} from './bar-placement.js';
@@ -127,7 +127,7 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
  });
  let inside:{body:string;parts?:BodyParts;pick?:PartPickView;edges:number[];faces:number[];note:string;noteTitle?:string;silentReading?:boolean;revision:number;controller?:AbortController}|undefined;
  /** Bodies whose exact B-rep could not be read at the given revision; skip re-running on repeated clicks. */
- const nonExact=new Map<string,number>();
+ const nonExact=new Map<string,{revision:number;reason:string}>();
  const choice=():PartChoice|undefined=>inside?.parts&&{parts:inside.parts,edges:[...inside.edges],faces:[...inside.faces]};
 
  function render(){
@@ -151,7 +151,7 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
  let side:BarPlace['side']|undefined,settling:ReturnType<typeof setTimeout>|undefined;
  function place(){
   if(!inside){side=undefined;delete parent.dataset.selectionBar;return;}
-  const view=parent.getBoundingClientRect(),obstacles=[...parent.querySelectorAll<HTMLElement>(':scope>.view-actions,:scope>.view-cube,:scope>.plane-bar')].map(element=>element.getBoundingClientRect()).filter(box=>box.width&&box.height).map(box=>({left:box.left-view.left,top:box.top-view.top,right:box.right-view.left,bottom:box.bottom-view.top}));
+  const view=parent.getBoundingClientRect(),obstacles=[...parent.querySelectorAll<HTMLElement>(':scope>.bar-dock>*,:scope>.view-cube,:scope>.plane-bar')].map(element=>element.getBoundingClientRect()).filter(box=>box.width&&box.height).map(box=>({left:box.left-view.left,top:box.top-view.top,right:box.right-view.left,bottom:box.bottom-view.top}));
   // In a narrow view the tools get a row of their own under the text and ×.
   bar.dataset.rows='1';if(bar.offsetWidth>view.width-16)bar.dataset.rows='2';
   const at=placeBar({width:view.width,height:view.height},{width:bar.offsetWidth,height:bar.offsetHeight},options.view.screenBox(inside.body),obstacles,side);
@@ -245,21 +245,25 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
    else{const first=parts.edges.findIndex(edge=>edge.reference);if(first>=0)mine.edges=[first];else if(parts.faces.length)mine.faces=[0];}
   }catch(error){
    if(inside!==mine)return;
-   nonExact.set(body,mine.revision);
-   if(tap){leave(false);return;}
    const detail=error instanceof Error?error.message:String(error);
-   mine.controller=undefined;mine.silentReading=false;mine.note=t('(!) Exact edges unavailable');mine.noteTitle=t`Edges and faces cannot be read: ${detail}`;
+   nonExact.set(body,{revision:mine.revision,reason:detail});
+   if(tap){leave(false);return;}
+   mine.controller=undefined;mine.silentReading=false;mine.note=t('No edges to choose here');mine.noteTitle=t`Edges and faces cannot be read: ${detail}`;
   }
   render();
  }
  const unsubscribe=session.subscribe(state=>{if(inside&&(state.revision!==inside.revision||state.selection.length!==1||state.selection[0]!==inside.body))leave(false);});
- const hasImportedMesh=(id:string,seen=new Set<string>()):boolean=>{if(seen.has(id))return false;seen.add(id);const node=session.state.document.nodes[id];if(!node)return false;if(node.kind==='mesh')return true;return constructionInputs(node).some(child=>hasImportedMesh(child,seen));};
- const enterable=(id:string|undefined)=>{const node=id?session.state.document.nodes[id]:undefined;return !!node&&!node.reference&&node.role!=='hole'&&!hasImportedMesh(id!)&&nonExact.get(id!)!==session.state.revision&&session.state.document.roots.includes(id!)&&options.available();};
+ /** Why this body's edges and faces cannot be chosen, or undefined when they can (or nobody has tried yet). */
+ const refusal=(id:string):string|undefined=>{const failed=nonExact.get(id);return failed?.revision===session.state.revision?failed.reason:meshSolidRefusal(session.state.document,id);};
+ const enterable=(id:string|undefined)=>{const node=id?session.state.document.nodes[id]:undefined;return !!node&&!node.reference&&node.role!=='hole'&&session.state.document.roots.includes(id!)&&options.available()&&!refusal(id!);};
  return {
   /** A tap on the body that was already selected alone. */
   tap(body:string,tap:PartTap):boolean{if(!enterable(body))return false;if(inside?.body===body)return true;void enter(body,tap);return true;},
   /** Go into the selected body without a tap (Enter in the view). */
   enter():boolean{const [id]=session.state.selection;if(session.state.selection.length!==1||!enterable(id))return false;void enter(id);return true;},
+  refusal,
+  /** Reading this body failed somewhere else: do not offer it again until the model changes. */
+  failed(body:string,revision:number,error:unknown){nonExact.set(body,{revision,reason:error instanceof Error?error.message:String(error)});},
   /** Whether a tap on the selected body `id` would go into it. */
   enterable,
   get active(){return !!inside;},

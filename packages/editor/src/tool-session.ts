@@ -178,7 +178,7 @@ export function mountToolSession(options:ToolSessionOptions){
    cancelled(before){value=before;settle();},
    type:text=>setValue(readToolValue(text,doc,spec.unit,spec.min,spec.max)),
    inset(){
-    const view=options.viewHost.getBoundingClientRect(),boxes=[...options.viewHost.querySelectorAll<HTMLElement>(':scope>.view-actions,:scope>.view-cube')].map(element=>element.getBoundingClientRect()).filter(box=>box.width).map(box=>({left:box.left-view.left,top:box.top-view.top,right:box.right-view.left,bottom:box.bottom-view.top}));
+    const view=options.viewHost.getBoundingClientRect(),boxes=[...options.viewHost.querySelectorAll<HTMLElement>(':scope>.bar-dock>*,:scope>.view-cube')].map(element=>element.getBoundingClientRect()).filter(box=>box.width).map(box=>({left:box.left-view.left,top:box.top-view.top,right:box.right-view.left,bottom:box.bottom-view.top}));
     return {left:4,top:4,right:4,bottom:panel.dataset.sheet==='true'?panel.offsetHeight:56,boxes};
    }});
   const isChosen=(index:number)=>(model.accepts==='edges'?model.chosen().edges:model.chosen().faces).includes(index);

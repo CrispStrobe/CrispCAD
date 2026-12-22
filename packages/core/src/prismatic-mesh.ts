@@ -147,3 +147,11 @@ export function extractPrismaticProfile(positions:readonly number[],indices:read
 
  return {zMin:round6(zMin),zMax:round6(zMax),height:round6(height),outer:outers[0],holes};
 }
+
+const prismatic=new WeakMap<readonly number[],boolean>();
+/** Whether `extractPrismaticProfile` finds a sketch for this mesh: a straight extrusion along Z. */
+export function isPrismaticMesh(positions:readonly number[],indices:readonly number[]):boolean{
+ let known=prismatic.get(positions);
+ if(known===undefined){try{extractPrismaticProfile(positions,indices);known=true;}catch{known=false;}prismatic.set(positions,known);}
+ return known;
+}

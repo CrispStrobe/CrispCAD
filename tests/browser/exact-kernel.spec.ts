@@ -3,6 +3,7 @@
 // served through the terminal and the export dialog, with diagnostics naming the feature, and
 // the 27 reference parts measured and exported in the browser's worker.
 // EXACT_BENCH=1 also writes the timings to experiments/exact-kernel/results/browser-<project>.json.
+import {touchingMesh} from '../scan-mesh.js';
 import {expect,test} from '@playwright/test';
 import type {Page} from '@playwright/test';
 import {readFile,writeFile} from 'node:fs/promises';
@@ -32,7 +33,7 @@ test('loads the exact kernel only on first use; measure exact and STEP export ne
  const session=createCadSession();
  session.add({kind:'box',size:[10,20,30]},{name:'Block',transform:{position:[0,0,15],rotation:[0,0,0],scale:[1,1,1]}});
  session.add({kind:'cylinder',radius:5,height:10,segments:48},{name:'Pin',transform:{position:[40,0,5],rotation:[0,0,0],scale:[1,1,1]}});
- session.add({kind:'mesh',positions:[0,0,0,10,0,0,0,10,0,0,0,10],indices:[0,2,1,0,1,3,0,3,2,1,2,3]},{name:'Scan',transform:{position:[-40,0,0],rotation:[0,0,0],scale:[1,1,1]}});
+ session.add(touchingMesh(),{name:'Scan',transform:{position:[-40,0,0],rotation:[0,0,0],scale:[1,1,1]}});
  await page.addInitScript(([key,document])=>{if(!sessionStorage.getItem('seeded')){localStorage.setItem(key,document);sessionStorage.setItem('seeded','1');}},[STORAGE,serializeDocument(session.state.document)] as const);
  const requests:string[]=[];page.on('request',request=>requests.push(new URL(request.url()).pathname));
  await page.goto('/');await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
@@ -45,9 +46,9 @@ test('loads the exact kernel only on first use; measure exact and STEP export ne
  const warm=await run(page,'measure exact "Block"',/WASM memory/);
  expect(timing(warm.text)!.loadMs).toBe(0);
 
- const failure=await run(page,'measure exact all',/no exact B-rep/);
+ const failure=await run(page,'measure exact all',/not a clean solid/);
  expect(failure.kind).toContain('error');
- expect(failure.text).toContain('Scan (mesh): Imported meshes have no exact B-rep');
+ expect(failure.text).toContain('Scan (mesh): This mesh is not a clean solid');
 
  // Export dialog: STEP of the selected bodies (none selected: every solid body, so select two).
  await run(page,'select "Block" "Pin"',/Select 2 objects/);
@@ -67,7 +68,7 @@ test('loads the exact kernel only on first use; measure exact and STEP export ne
  await dialog.getByLabel('Export format',{exact:true}).selectOption('step');
  let downloads=0;page.on('download',()=>downloads++);
  await dialog.getByRole('button',{name:'Export',exact:true}).click();
- await expect(page.getByRole('status',{name:'Editor status'})).toContainText('Imported meshes have no exact B-rep',{timeout:60_000});
+ await expect(page.getByRole('status',{name:'Editor status'})).toContainText('This mesh is not a clean solid',{timeout:60_000});
  expect(downloads).toBe(0);
 });
 

@@ -2,6 +2,7 @@
 // Check for manufacturing (Phase 6.3): CNC internal corner radius, undercuts, edge radius, wall
 // thickness and hole size measured on the exact B-rep; laser-cut sheets; the mesh checks for
 // bodies without one; Manifold and exact wall thickness agreeing; the `check` command.
+import {touchingMesh} from './scan-mesh.js';
 import {readFileSync} from 'node:fs';
 import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
 import {CAD_SCRIPT_REVISION,createCadSession,createCommandRunner,formatManufacturingReport,identityTransform,manufacturingVerdict,parseManufacturingCommand,setLocale} from '@brickwright/cad-core';
@@ -200,7 +201,7 @@ describe('laser-cut sheet',()=>{
 describe('bodies without an exact B-rep',()=>{
  it('checks an imported mesh on its mesh and says why, in English and German',()=>{
   const session=squarePocket();
-  session.add({kind:'mesh',positions:[0,0,0,10,0,0,0,10,0,0,0,10],indices:[0,2,1,0,1,3,0,3,2,1,2,3]},{name:'Bracket scan',transform:{...identityTransform(),position:[0,80,0]}});
+  session.add(touchingMesh(),{name:'Bracket scan',transform:{...identityTransform(),position:[0,80,0]}});
   const doc=session.state.document,report=run(doc,{process:'cnc'});
   const scan=report.bodies.find(b=>b.name==='Bracket scan')!;
   expect(scan.geometry).toBe('mesh');

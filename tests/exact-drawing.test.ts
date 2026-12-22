@@ -3,6 +3,7 @@
 // projection from the B-rep (true circles and arcs, silhouettes on the exact surface, hidden lines
 // clipped at exact positions), bodies the kernel cannot build drawn from their mesh and named, the
 // sheet (notes, isometric view, PDF arcs), and edge and curve dimensions on exact geometry.
+import {touchingMesh} from './scan-mesh.js';
 import {readFileSync} from 'node:fs';
 import {afterAll,beforeAll,expect,it,vi} from 'vitest';
 import {createCadSession,createCommandRunner,identityTransform,setLocale} from '@brickwright/cad-core';
@@ -140,15 +141,15 @@ it('clips an edge hidden behind another body at exact positions',()=>{
 it('draws an imported mesh from its mesh in the same pass and names it with the reason',()=>{
  const session=createCadSession();
  session.add({kind:'box',size:[20,20,20]},{transform:identityTransform()});
- const mesh=session.add({kind:'mesh',positions:[0,0,0,10,0,0,0,10,0,0,0,10],indices:[0,2,1,0,1,3,0,3,2,1,2,3]},{name:'Bracket scan',transform:at([0,30,0])});
+ const mesh=session.add(touchingMesh(),{name:'Bracket scan',transform:at([0,30,0])});
  const doc=session.state.document,data=drawing(doc);
- expect(data.failures).toEqual([expect.objectContaining({id:mesh,name:'Bracket scan',code:'unsupported',message:expect.stringContaining('no exact B-rep')})]);
+ expect(data.failures).toEqual([expect.objectContaining({id:mesh,name:'Bracket scan',code:'unsupported',message:expect.stringContaining('not a clean solid')})]);
  const projection=projectExactAssembly(manifold.evaluate(doc),data);
  expect(projection.exact.exactBodies).toHaveLength(1);
- expect(projection.exact.meshBodies).toEqual([{id:mesh,name:'Bracket scan',reason:expect.stringContaining('no exact B-rep')}]);
- // The tetrahedron's base triangle in the top view (its other edges project onto it or to a point).
- const top=segments(projection,0).filter(s=>Math.min(s[1],s[3])>=40-1e-6);
- expect(top).toHaveLength(3);
+ expect(projection.exact.meshBodies).toEqual([{id:mesh,name:'Bracket scan',reason:expect.stringContaining('not a clean solid')}]);
+ // One tetrahedron's base triangle in the top view, with the other's edge that lies along it (its other edges project onto it or to a point).
+ const top=segments(projection,0).filter(s=>Math.min(s[1],s[3])>=40-1e-6&&Math.min(s[0],s[2])>=-1e-6);
+ expect(top).toHaveLength(4);
  expect(top).toContainEqual(expect.arrayContaining([10,40,0]));
  const page=layoutDrawing(doc,sheet,projection);
  expect(page.texts.map(text=>text.text)).toContain('Edges: exact B-rep for 1 of 2 bodies; from the mesh: Bracket scan');

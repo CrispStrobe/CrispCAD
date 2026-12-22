@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Structural Model Review & Health Check (PLAN.md P8):
 // Read-only audit of a CadDocument shared identically by GUI, CLI/Terminal (`review`), and MCP (`cad_review_model`).
+import {meshSolidRefusal} from './mesh-faces.js';
 import {t} from './i18n.js';
 import type {CadDocument} from './document.js';
 import {staleExactFeatures} from './exact-feature.js';
@@ -92,12 +93,12 @@ export function reviewDocument(doc:CadDocument):ModelReviewReport{
     message:t`${r.name} is an open surface sheet (not a closed solid).`,
     suggestion:t('Use Thicken or Join sheets before 3D printing or STEP solid export.'),
    });
-  }else if(r.kind==='mesh'){
+  }else if(r.kind==='mesh'&&meshSolidRefusal(doc,r.id)){
    findings.push({
     severity:'info',
     code:'imported-mesh',
     nodeId:r.id,
-    message:t`${r.name} is an imported triangle mesh without an exact B-rep.`,
+    message:t`${r.name} has no exact edges: ${meshSolidRefusal(doc,r.id)!}`,
     suggestion:t('Use Convert to solid for flat Z-extrusions, or Repair mesh before printing.'),
    });
   }

@@ -4,12 +4,13 @@
 // Manifold evaluator in packages/geometry/src/kernel.ts; primitives and sketch curves are built
 // exactly (segment counts are display resolution, not geometry).
 //
-// Nothing falls back to a mesh: an imported mesh or any construction without an exact lowering is
-// an ExactKernelError naming the body and the feature.
+// Nothing falls back to a mesh: a construction without an exact lowering is an ExactKernelError naming
+// the body and the feature. A closed mesh is the solid of its own flat faces (mesh-solid.ts).
 import {t,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,resolveEdgeGroup,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,ExactEdgeGroupError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
 import type {CadDocument,CodeShape,EvaluatedExactFeature,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactNeutralPlane,PlanarSketch,SketchLoop,SketchPoint,SolidNode,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactProfile,ExactSolid,NeutralPlane,PathSegment} from '@crispcad/exact-kernel';
+import {meshSolid} from './mesh-solid.js';
 import {lowerCodeShape,revolveProfile} from './lower-cad-script.js';
 import {nameExtruded,nameFeatureFaces,nameRevolved,polygonSource,scriptNames,settledNames,shiftedSource,sketchSource,steadyOrder} from './face-names.js';
 import type {ScriptNames} from './face-names.js';
@@ -105,7 +106,7 @@ export interface FaceNotes {
 }
 export const faceNotes=():FaceNotes=>({origins:new Map(),old:new Map()});
 /** Leaf constructions: their faces get names when the result must carry them (exact-edge-references.ts). */
-const LEAF_KINDS=new Set(['box','cylinder','sphere','hole','code','extrusion','revolution','exact-body']);
+const LEAF_KINDS=new Set(['box','cylinder','sphere','hole','code','extrusion','revolution','exact-body','mesh']);
 function nameLeafFaces(k:ExactKernel,solid:ExactSolid,node:SolidNode,notes:FaceNotes,script?:{shape:CodeShape;names:ScriptNames}):ExactSolid{
  const topology=k.topology(solid),{faces}=topology,{id}=node;
  if(NUMBERED_FACE_KINDS.has(node.kind)){
@@ -388,7 +389,7 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     solid=base;break;
    }
    case 'surface':return unsupported(sheetMessage(node));
-   case 'mesh':return unsupported(node.surface?'Reference surfaces have no exact solid.':'Imported meshes have no exact B-rep; only bodies built from primitives, sketches, features and CAD Script can be exported or measured exactly.');
+   case 'mesh':solid=node.surface?unsupported('Reference surfaces have no exact solid.'):meshSolid(k,node.positions,node.indices);break;
    default:return unsupported(`'${(node as {kind:string}).kind}' has no exact lowering.`);
   }
   if(named&&LEAF_KINDS.has(node.kind))solid=nameLeafFaces(k,solid,node,notes,script);

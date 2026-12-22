@@ -1,6 +1,6 @@
 # 1. Basics, Navigation & Transforms
 
-![CrispCAD workspace with a selected solid body and the docked Body Quick-Action Bar](images/01-workspace-overview.png)
+![CrispCAD workspace with a selected solid body and the docked action bar](images/01-workspace-overview.png)
 
 ## Viewport & Camera
 

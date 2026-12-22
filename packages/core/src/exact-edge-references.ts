@@ -84,7 +84,7 @@ export const isExactFaceName=(name:unknown):name is string=>typeof name==='strin
 export const exactFaceName=(nodeId:string,face:number)=>`${nodeId}:f${face}`;
 export const exactMadeFaceName=(nodeId:string,token:string)=>`${nodeId}:g${token}`;
 /** Leaf bodies whose faces are numbered: their faces always come in the same order. */
-export const NUMBERED_FACE_KINDS:ReadonlySet<string>=new Set(['box','cylinder','sphere','exact-body']);
+export const NUMBERED_FACE_KINDS:ReadonlySet<string>=new Set(['box','cylinder','sphere','exact-body','mesh']);
 /** Whether a face name is a number from before version 59 on a body whose faces have had names since. */
 export function isOldFaceName(doc:{readonly nodes:Readonly<Record<string,{readonly kind:string}|undefined>>},name:string):boolean{
  if(!/:f\d+$/.test(name))return false;

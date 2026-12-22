@@ -49,7 +49,7 @@ export function mountSheetBar(parent:HTMLElement,options:SheetBarOptions){
  let side:BarPlace['side']|undefined,settling:ReturnType<typeof setTimeout>|undefined;
  function place(){
   if(bar.hidden||!shown){side=undefined;return;}
-  const box=parent.getBoundingClientRect(),obstacles=[...parent.querySelectorAll<HTMLElement>(':scope>.view-actions,:scope>.view-cube,:scope>.plane-bar')].map(element=>element.getBoundingClientRect()).filter(b=>b.width&&b.height).map(b=>({left:b.left-box.left,top:b.top-box.top,right:b.right-box.left,bottom:b.bottom-box.top}));
+  const box=parent.getBoundingClientRect(),obstacles=[...parent.querySelectorAll<HTMLElement>(':scope>.bar-dock>*,:scope>.view-cube,:scope>.plane-bar')].map(element=>element.getBoundingClientRect()).filter(b=>b.width&&b.height).map(b=>({left:b.left-box.left,top:b.top-box.top,right:b.right-box.left,bottom:b.bottom-box.top}));
   bar.dataset.rows='1';if(bar.offsetWidth>box.width-16)bar.dataset.rows='2';
   const at=placeBar({width:box.width,height:box.height},{width:bar.offsetWidth,height:bar.offsetHeight},view.screenBox(shown.sheets[0]),obstacles,side);
   side=at.side;bar.dataset.side=side;

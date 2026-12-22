@@ -2,6 +2,7 @@
 // The optional exact backend (@brickwright/cad-exact on the lab's @crispcad/exact-kernel):
 // document lowering against Manifold and closed forms, explicit unsupported diagnostics,
 // STEP export and the registry's `export step` / `measure exact` commands.
+import {touchingMesh} from './scan-mesh.js';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {beforeAll,describe,expect,it} from 'vitest';
@@ -83,12 +84,12 @@ describe('document lowering',()=>{
  });
  it('fails with a diagnostic naming the body and feature, never with a mesh',()=>{
   const s=createCadSession();
-  s.add({kind:'mesh',positions:[0,0,0,10,0,0,0,10,0,0,0,10],indices:[0,2,1,0,1,3,0,3,2,1,2,3]},{name:'Scan'});
+  s.add(touchingMesh(),{name:'Scan'});
   let error:unknown;
   try{exact.exportStep(s.state.document);}catch(caught){error=caught;}
   expect(error).toBeInstanceOf(ExactLoweringError);
   expect((error as ExactLoweringError).diagnostic).toMatchObject({code:'unsupported',feature:'mesh',bodyId:s.state.document.roots[0]});
-  expect((error as Error).message).toMatch(/Scan \(mesh\): Imported meshes have no exact B-rep/);
+  expect((error as Error).message).toMatch(/Scan \(mesh\): This mesh is not a clean solid/);
   const code=createCadSession();
   code.addCode({version:1,language:'brickwright-cad-script',parameters:{},source:'return minkowski(box(4,4,4), sphere(1,24));'},'Rounded');
   expect(()=>exact.measure(code.state.document)).toThrow(/Rounded \(code\): minkowski has no exact lowering/);
@@ -147,8 +148,8 @@ describe('registry commands',()=>{
   expect(exactKernelIdentity).toEqual({id:'smlib',package:pkg.name,version:pkg.version});
   const manifest=JSON.parse(readFileSync('packages/exact/package.json','utf8')),lock=JSON.parse(readFileSync('package-lock.json','utf8'));
   const spec=manifest.dependencies['@crispcad/exact-kernel'],entry=lock.packages['node_modules/@crispcad/exact-kernel'];
-  expect(spec).toBe('https://github.com/CrispStrobe/crispcad-kernel-lab/releases/download/exact-kernel-v0.1.22/crispcad-exact-kernel-0.1.22.tgz');
-  expect(entry).toMatchObject({resolved:spec,version:'0.1.22',license:'MIT AND Apache-2.0',integrity:'sha512-EvxaI0k0Zd3Cv+PjF5IujU3Mbd2wWWv39ykq/KMMsrYZrZmF2RDXSu01fQvNB2GJPk1QHEpPHxCnDzZhp9pvLA=='});
+  expect(spec).toBe('https://github.com/CrispStrobe/crispcad-kernel-lab/releases/download/exact-kernel-v0.1.24/crispcad-exact-kernel-0.1.24.tgz');
+  expect(entry).toMatchObject({resolved:spec,version:'0.1.24',license:'MIT AND Apache-2.0',integrity:'sha512-Ckw4elpBjkZsyAKWi8HFT3JSAXb6QL8o+ZWyl8TU9HfIqSyj0sHq5A9n3hHjTR02/iTDjkhlZVX1HcGI+kk6KQ=='});
   expect(entry.dependencies).toBeUndefined();
  });
 });

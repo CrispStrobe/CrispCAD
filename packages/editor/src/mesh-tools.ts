@@ -4,7 +4,7 @@
 // mesh and Put a face down without floating over the 3D viewport. Repair mesh shows what the repair would
 // change, in a side panel beside the model with the repaired mesh as a preview and the old open edges in red;
 // Apply runs the `repair` command (the same as the terminal, MCP and the CLI), one Undo step.
-import {describeRepairChange,describeRepairRefusal,localToWorldPoint,runRepairCommand,t} from '@brickwright/cad-core';
+import {isClosedMesh,describeRepairChange,describeRepairRefusal,localToWorldPoint,runRepairCommand,t} from '@brickwright/cad-core';
 import type {CadSession,MeshRepairHost,MeshRepairResult,SolidNode,Vec3} from '@brickwright/cad-core';
 import {toolIcon} from './icons.js';
 import type {PartView} from './part-selection.js';
@@ -56,6 +56,9 @@ export function mountMeshBar(parent:HTMLElement,options:MeshBarOptions){
  let shown:MeshNode|undefined,openCount=new WeakMap<MeshNode,number>();
  function update(){
   shown=options.available()&&!parent.closest('.main,[data-tool]')?.matches('[data-tool]')?selectedMesh(session):undefined;
+  
+  // A clean solid has nothing to repair; its actions are in the bar in the view.
+  if(shown&&!shown.reference&&isClosedMesh(shown.positions,shown.indices))shown=undefined;
   bar.hidden=!shown;if(!shown)return;
   const triangles=shown.indices.length/3;
   if(shown.reference){let open=openCount.get(shown);if(open===undefined){open=countOpen(shown);openCount.set(shown,open);}

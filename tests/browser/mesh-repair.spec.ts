@@ -37,7 +37,8 @@ test('repairs an open STL with flipped faces into a printable body, one Undo ste
  saved=await doc(page);
  expect(saved.nodes[id].reference).toBeUndefined();expect(saved.nodes[id].surface).toBeUndefined();expect(saved.nodes[id].indices.length/3).toBe(14);
  await press(page.getByTestId('object-name').filter({hasText:'open box'}));
- await expect(bar).toContainText('Mesh from a file, 14 triangles.');
+ // A closed solid has nothing left to repair.
+ await expect(bar).toBeHidden();
  await shot(page,'repair-3-done');
  // One Undo step brings the open mesh back.
  await press(page.getByRole('button',{name:'Undo',exact:true}));await ready(page);

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Docked quick-action bar at the bottom of the viewport when one or more solid bodies are selected.
-// Never floats over the 3D object (so click-and-drag stays unobstructed), and hides whenever a tool,
-// edge/face picker, or sheet bar is active.
-import {isSheetNode,t} from '@brickwright/cad-core';
+// The quick actions for the selected bodies: icons only, in a bar docked at a side of the view
+// (bar-dock.ts). It hides whenever a tool, edge/face picker, or sheet bar is active. What the body
+// cannot take is grey and says why.
+import {isClosedMesh,isPrismaticMesh,isSheetNode,t} from '@brickwright/cad-core';
 import type {CadSession} from '@brickwright/cad-core';
-import {iconButton,toolIcon} from './icons.js';
+import {iconButton} from './icons.js';
 
 export type BodyBarAction=
  |'round-edges'|'bevel-edges'|'hollow-body'|'sketch-on-face'|'hole'
@@ -17,7 +17,11 @@ export interface BodyBarOptions {
  available():boolean;
  /** Whether exact-kernel tools (Round, Bevel, Hollow, Sketch on face) are available. */
  exact():boolean;
+ /** Why the exact tools cannot work on this body, or undefined when they can. */
+ refusal(id:string):string|undefined;
  run(action:BodyBarAction):void;
+ /** Tell why an action is grey. */
+ say(text:string):void;
 }
 
 interface BarEntry {
@@ -31,16 +35,12 @@ interface BarEntry {
 export function mountBodyBar(parent:HTMLElement,options:BodyBarOptions){
  const {session}=options;
  const bar=document.createElement('div');
- bar.className='selection-bar body-bar';
- bar.dataset.side='docked';
+ bar.className='view-bar body-bar';
  bar.hidden=true;
  bar.setAttribute('role','toolbar');
  bar.setAttribute('aria-label',t('Body actions'));
- const tools=document.createElement('div');
- tools.className='selection-bar-tools';
  let dismissed='';
  const close=iconButton('Close',t('Close'),()=>{dismissed=session.state.selection.join();update();},'body-bar-close');
- bar.append(tools,close);
  parent.append(bar);
 
  const entries:readonly BarEntry[]=[
@@ -62,25 +62,17 @@ export function mountBodyBar(parent:HTMLElement,options:BodyBarOptions){
  ];
 
  const buttons=entries.map(entry=>{
-  const button=document.createElement('button');
-  button.type='button';
-  button.title=entry.hint;
-  button.dataset.action=entry.action;
-  const icon=toolIcon(entry.icon);
-  const label=document.createElement('span');
-  label.textContent=entry.label;
-  if(icon)button.append(icon);
-  button.append(label);
-  button.onclick=()=>{options.run(entry.action);};
-  tools.append(button);
+  const button=iconButton(entry.icon,entry.label,()=>{const why=button.dataset.refused;if(why)options.say(why);else options.run(entry.action);});
+  button.dataset.action=entry.action;bar.append(button);
   return {entry,button};
  });
+ bar.append(close);
 
  bar.addEventListener('keydown',event=>{
-  if(event.key!=='ArrowRight'&&event.key!=='ArrowLeft')return;
+  const step=event.key==='ArrowRight'||event.key==='ArrowDown'?1:event.key==='ArrowLeft'||event.key==='ArrowUp'?-1:0;if(!step)return;
   const visible=buttons.filter(b=>!b.button.hidden).map(b=>b.button);
   const at=visible.indexOf(event.target as HTMLButtonElement);
-  if(at>=0){event.preventDefault();event.stopPropagation();visible[(at+(event.key==='ArrowRight'?1:visible.length-1))%visible.length].focus();}
+  if(at>=0){event.preventDefault();event.stopPropagation();visible[(at+step+visible.length)%visible.length].focus();}
  });
 
  function update(){
@@ -94,22 +86,28 @@ export function mountBodyBar(parent:HTMLElement,options:BodyBarOptions){
   const nodes=selected.map(id=>doc.nodes[id]).filter(Boolean);
   if(nodes.length!==selected.length||nodes.some(n=>n.reference||n.role==='hole'||isSheetNode(doc,n.id))){bar.hidden=true;return;}
   const single=nodes.length===1,multi=nodes.length>=2;
-  const isMesh=single&&nodes[0].kind==='mesh';
-  const exactOk=single&&!isMesh&&options.exact();
+  const mesh=single&&nodes[0].kind==='mesh'&&!nodes[0].surface?nodes[0]:undefined;
+  const refused=single&&options.exact()?options.refusal(nodes[0].id):undefined;
   let shown=0;
   for(const {entry,button} of buttons){
    const show=
-    entry.mode==='exact-one'?exactOk
+    entry.action==='convert-solid'?!!mesh&&isPrismaticMesh(mesh.positions,mesh.indices)
+    :entry.action==='repair-mesh'?!!mesh&&!isClosedMesh(mesh.positions,mesh.indices)
+    :entry.mode==='exact-one'?single&&options.exact()
     :entry.mode==='solid-one'?single
-    :entry.mode==='mesh-one'?isMesh
+    :entry.mode==='mesh-one'?!!mesh
     :multi;
    button.hidden=!show;
    if(show)shown++;
+   const why=entry.mode==='exact-one'?refused:undefined;
+   if(why)button.dataset.refused=why;else delete button.dataset.refused;
+   button.setAttribute('aria-disabled',String(!!why));
+   button.title=why?`${entry.label}: ${why}`:`${entry.label}: ${entry.hint}`;
   }
   bar.hidden=shown===0;
  }
 
  const unsubscribe=session.subscribe(()=>update());
  update();
- return {update,dispose(){unsubscribe();bar.remove();}};
+ return {element:bar,update,dispose(){unsubscribe();bar.remove();}};
 }

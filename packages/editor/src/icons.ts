@@ -48,6 +48,7 @@ const paths: Record<string, string> = {
   Union: 'M3 3h11v5h7v13H8v-7H3Z',
   Subtract: 'M3 3h12v5H8v7H3Z M8 8h13v13H8Z',
   Intersect: 'M3 3h12v12H3Z M9 9h12v12H9Z M9 9h6v6H9',
+  'Move bar': 'M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01',
   Undo: 'M9 4 3 10l6 6 M3 10h11a7 7 0 0 1 7 7v3',
   Redo: 'M15 4l6 6-6 6 M21 10H10a7 7 0 0 0-7 7v3',
   Copy: 'M8 7h11v15H8Z M15 7V2H3v15h5 M11 11h5 M11 15h5',

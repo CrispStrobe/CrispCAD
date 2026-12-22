@@ -6,9 +6,9 @@
 
 - **GUI:**
   1. Select two or more solid bodies (`Shift+Click` in the viewport or Objects tree).
-  2. Click **Union**, **Subtract**, or **Intersect** directly in the bottom **Body Quick-Action Bar**.
+  2. Click **Union**, **Subtract**, or **Intersect** directly in the **action bar** (icons at the left of the view).
   - For **Subtract**, the first selected body is kept and all subsequently selected bodies are cut out of it.
-  - **Align & Distribute:** With 2+ bodies selected, click **Align** in the bottom bar to line up **Left / Center / Right** (X), **Front / Center / Back** (Y), or **Bottom / Center / Top** (Z), or **Distribute** 3+ bodies with equal gaps.
+  - **Align & Distribute:** With 2+ bodies selected, click **Align** in the action bar to line up **Left / Center / Right** (X), **Front / Center / Back** (Y), or **Bottom / Center / Top** (Z), or **Distribute** 3+ bodies with equal gaps.
 - **Terminal / CLI:**
   ```text
   union "Base" "Boss"
@@ -29,7 +29,7 @@
 
 ![Circular pattern and mirrored bodies in the viewport](images/05-pattern-and-mirror.png)
 
-- **GUI:** Select a body → click **Mirror**, **Pattern**, or **Split** in the bottom **Body Quick-Action Bar**.
+- **GUI:** Select a body → click **Mirror**, **Pattern**, or **Split** in the **action bar** (icons at the left of the view).
   - **Mirror:** Pick the reflection plane (`XY`, `XZ`, `YZ`, or custom offset) and whether to keep the original.
   - **Pattern:** Choose **Linear** (count + spacing from centre to centre, or the gap between copies) or **Circular** (count + axis + total angle).
   - **Split:** Choose X, Y or Z, then drag the handle along the coloured rail, type the position, or tap a flat face. The yellow outline shows where the body is cut. Keep both halves or one of them.

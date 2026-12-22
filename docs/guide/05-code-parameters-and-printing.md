@@ -30,6 +30,6 @@
 - **Import:** **STEP** (`.step`/`.stp`), **IGES** (`.igs`/`.iges`), **FreeCAD** (`.FCStd`, including PartDesign history replay & exact healed B-reps), **STL**, **OBJ**, **PLY**, **3MF**, **DXF/DWG** sketches, **LDraw**, and **kernelCAD (`.kcad.ts`)**.
 - **Export:** **STEP (AP214)**, **STL**, **OBJ**, **3MF**, **DXF** (2D drawings & sheet-metal flat patterns), **URDF**, **MJCF**, and **SDFormat 1.9** (for robotics & MBD simulation).
 - **3D Printing workflow:**
-  1. **Mesh repair:** Select an imported mesh → click **Repair mesh** in the bottom bar to fix holes, flipped normals, non-manifold edges, and localized self-crossings.
+  1. **Mesh repair:** Select an imported mesh → click **Repair mesh** in the action bar to fix holes, flipped normals, non-manifold edges, and localized self-crossings.
   2. **Printability & Lay flat:** Check overhangs, thin walls, and bed fit (`Printability` / `Lay flat`).
   3. **Built-in Slicer & Print:** Open **Slice & Print** to preview toolpaths, estimate filament weight/time, download G-code, open in your external slicer, or send over Bambu LAN.
