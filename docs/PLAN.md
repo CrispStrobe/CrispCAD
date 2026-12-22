@@ -85,6 +85,14 @@ help, and what they stumbled on is fixed or listed.
 **P28b, P29b, P38b. Printing, measured (needs the owner's printer).** Coupons of the fits printed; bed-split pins printed on a real
 joint; a real weighed and timed print against the estimate. **Done when** each measurement is in the profile or HISTORY.md. List: [PRINTING.md](PRINTING.md).
 
+**P46. Owner's findings of 2026-12-22 (M, before further P45 items).**
+- Edges for every body that has them: exact lowering of `text2d` from the bundled outlines (started, untested: branch `exact-text`), and of closed
+  meshes (`kind: 'mesh'`, e.g. Dovetail) as solids of merged flat faces. Needs `polyhedron` faces with holes in `@crispcad/exact-kernel` 0.1.24.
+  `part-selection.ts` `hasImportedMesh` then no longer refuses them. Check every library part. **Done when** Round and Bevel work on the split Twist lock test piece and on a Dovetail.
+- Selection bar: icons only, under the view's button bar; both bars can be docked left, top, right or bottom. What a body cannot take is greyed, with the reason in the tooltip; an icon instead of "(!)".
+- **Convert to solid** only where the mesh is a straight prism, with a visible reason if it fails; **Repair mesh** only where `checkMeshTopology` finds a fault.
+- **Design inputs**: two fields per row, the value once, unit as a drop-down (`mm`, `cm`, `in`), dragging changes the value.
+
 **P41. Small follow-ups (each S, take along).**
 - Full `npx vitest run` on `7a771d30` fails 22 tests in 17 files since P44/P45: tests pin exact kernel `0.1.17` (`editor-kernels`,
   `exact-commands`, `exact-features`, `mcp-exact`), a duplicate command alias and missing German descriptions (`command-registry`,
