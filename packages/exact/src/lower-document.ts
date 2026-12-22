@@ -7,8 +7,8 @@
 // Nothing falls back to a mesh: a construction without an exact lowering is an ExactKernelError naming
 // the body and the feature. A closed mesh is the solid of its own flat faces (mesh-solid.ts).
 import {exactRib} from './rib.js';
-import {t,constructionInputs,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,resolveEdgeGroup,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,ExactEdgeGroupError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRib,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
-import type {CadDocument,CodeShape,EvaluatedExactFeature,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactNeutralPlane,PlanarSketch,SketchLoop,SketchPoint,SolidNode,Vec3} from '@brickwright/cad-core';
+import {t,drawingRegions,constructionInputs,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,resolveEdgeGroup,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,ExactEdgeGroupError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRib,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
+import type {CadDocument,CodeShape,DrawnLoop,EvaluatedExactFeature,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactNeutralPlane,PlanarSketch,SketchLoop,SketchPoint,SolidNode,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactProfile,ExactSolid,NeutralPlane,PathSegment} from '@crispcad/exact-kernel';
 import {meshSolid} from './mesh-solid.js';
@@ -82,6 +82,12 @@ export function sketchProfile(k:ExactKernel,sketch:PlanarSketch,doc:CadDocument)
     :outlineProfile(k,entry.points,entry.bulges);
    const loops=p.loops.map(loop).map(profile=>({profile,area:k.profile.area(profile)})).sort((a,b)=>b.area-a.area);
    return k.profile.subtract(loops[0].profile,...loops.slice(1).map(entry=>entry.profile));
+  }
+  case 'drawing':{
+   const loop=(l:DrawnLoop)=>l.kind==='circle'?circleProfile(k,l.center,l.radius)
+    :k.profile.path(l.points[0],l.points.map((point,i):PathSegment=>{const next=l.points[(i+1)%l.points.length],bulge=l.bulges[i];return bulge?{kind:'arc',via:sketchBulgeMidpoint(point,next,bulge),to:next}:{kind:'line',to:next};}));
+   const regions=drawingRegions(p).map(({outer,holes})=>holes.length?k.profile.subtract(loop(outer),...holes.map(loop)):loop(outer));
+   return regions.length>1?k.profile.union(regions[0],...regions.slice(1)):regions[0];
   }
   case 'path':return unsupported('Close the sketch path before creating a solid.');
   default:return unsupported(`Sketch profile '${(p as {kind:string}).kind}' has no exact lowering.`);

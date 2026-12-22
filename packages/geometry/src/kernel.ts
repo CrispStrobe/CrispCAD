@@ -477,7 +477,7 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
       }
       case 'extrusion': {
         const profile=evaluateExtrusion(node,doc);
-        solid=keep(module.Manifold.extrude([profile.contour,...(profile.holes??[])],profile.distance));
+        solid=keep(module.Manifold.extrude([profile.contour,...(profile.holes??[]),...(profile.islands??[]).flatMap(island=>[island.contour,...island.holes])],profile.distance));
         if(profile.start)solid=keep(solid.translate([0,0,profile.start]));
         if(profile.plane==='XZ')solid=keep(solid.rotate([90,0,0]));
         else if(profile.plane==='YZ')solid=keep(solid.rotate([90,0,90]));
@@ -488,8 +488,8 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
         break;
       }
       case 'revolution': {
-        const {contour,holes,plane,datumTransform,angle,axisOffset}=evaluateRevolution(node,doc);
-        const polygons=[contour,...(holes??[])].map(loop=>loop.map(([x,y]):[number,number]=>{
+        const {contour,holes,islands,plane,datumTransform,angle,axisOffset}=evaluateRevolution(node,doc);
+        const polygons=[contour,...(holes??[]),...(islands??[]).flatMap(island=>[island.contour,...island.holes])].map(loop=>loop.map(([x,y]):[number,number]=>{
           const radial=x-axisOffset;
           return [Math.abs(radial)<1e-8?0:radial,y];
         }));

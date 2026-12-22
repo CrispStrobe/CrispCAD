@@ -37,7 +37,7 @@ import {compileCode} from './code.js';
 import {hasTriangulatedLofts,normalizeCodeRevisions} from './code-revision.js';
 import {checkSketchCollection,closePathProfile,evaluateSketch,featureValue,isDatumPlane,isSketchFeature} from './features.js';
 import type {DatumPlane,PlanarSketch,SketchFacePlane,SketchPlane,SketchProfile,FeatureScalar,RevolutionFeature,MirrorFeature,PatternFeature,PatternSettings} from './features.js';
-import {DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION,FEATURE_TIMELINE_DOCUMENT_VERSION,RIB_DOCUMENT_VERSION} from './document-version.js';
+import {DRAWN_SKETCH_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION,FEATURE_TIMELINE_DOCUMENT_VERSION,RIB_DOCUMENT_VERSION} from './document-version.js';
 import {isSingleInputWrapper,reorderStep,spliceStepBefore,stepsAbove} from './body-steps.js';
 import {EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION,isOutlineCurveRule,needsExtendedSketchConstraintsVersion,outlineBulgesForCurves,outlineCurvesSatisfied,outlineRelationsForSolve,outlineSatisfiesRelations} from './outline-relations.js';
 import type {OutlineSolveRequest} from './outline-relations.js';
@@ -67,7 +67,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91){
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91|92){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -76,7 +76,8 @@ export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|3
 }
 function upgradeSketchProfile(doc:CadDocument,profile:SketchProfile){
   if(sketchOutlineProfiles(profile).some(outline=>needsExtendedSketchConstraintsVersion(outline.relations)))upgradeModelFeatures(doc,EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION);
-  if(profile.kind==='region'&&profile.edgeMatches!==undefined)upgradeModelFeatures(doc,38);
+  if(profile.kind==='drawing')upgradeModelFeatures(doc,DRAWN_SKETCH_DOCUMENT_VERSION);
+  else if(profile.kind==='region'&&profile.edgeMatches!==undefined)upgradeModelFeatures(doc,38);
   else if(profile.kind==='region'&&profile.placements!==undefined)
     upgradeModelFeatures(doc,Array.isArray(profile.placements)&&profile.placements.some(
       placement=>placement?.referenceEdge!==undefined||placement?.targetEdge!==undefined)?37:36);

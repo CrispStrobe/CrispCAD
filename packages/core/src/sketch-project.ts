@@ -3,6 +3,7 @@
 // Projects any closed sketch onto a principal plane (XY/XZ/YZ) or reusable DatumPlane,
 // optionally offsetting its 2D profile outward (+) or inward (-) for mating clearances.
 import {t} from './i18n.js';
+import {singleShapeSketch} from './sketch-drawing.js';
 import {newId} from './document.js';
 import type {CadDocument} from './document.js';
 import {evaluateSketch} from './features.js';
@@ -49,7 +50,7 @@ export function offsetClosedPolygon2D(points:readonly [number,number][],offsetMm
 export function buildProjectedSketchProfile(doc:CadDocument,sourceSketchId:string,offsetMm=0):SketchProfile{
  const src=doc.sketches?.[sourceSketchId];
  if(!src)throw new Error(t`Sketch not found: ${sourceSketchId}`);
- const ev=evaluateSketch(src,doc);
+ const ev=evaluateSketch(singleShapeSketch(src),doc);
  if(!ev.contour||ev.contour.length<3)throw new Error(t`Sketch ${src.name} is not a closed profile.`);
  const outer=offsetClosedPolygon2D(ev.contour,offsetMm);
  if(!ev.holes?.length){

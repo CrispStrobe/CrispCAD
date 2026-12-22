@@ -3,9 +3,11 @@
 // Evaluates closed sketches and path sketches into CAD Script `loft` / `smoothLoft` solids
 // and `sweep` solids that both the mesh kernel and the exact B-rep kernel build.
 import {t} from './i18n.js';
+import {singleShapeSketch} from './sketch-drawing.js';
+import type {DrawnCircle,DrawnCurve} from './sketch-drawing.js';
 import type {CadDocument,Vec3} from './document.js';
 import {evaluateDatumPlane,evaluateSketch,featureValue,isDatumPlane,isFacePlane,resolveSketchPath,sketchPoint} from './features.js';
-import type {FeatureScalar,PlanarSketch} from './features.js';
+import type {FeatureScalar,PlanarSketch,SketchPathProfile} from './features.js';
 import {sketchBulgeMidpoint} from './sketch-outline.js';
 import type {SketchPoint} from './sketch-outline.js';
 import type {SweepPath} from './code-sweep.js';
@@ -52,7 +54,7 @@ export function buildSketchLoftSource(doc:CadDocument,sketchIds:readonly string[
  const contours=sketchIds.map(id=>{
   const sk=doc.sketches?.[id];
   if(!sk)throw new Error(t`Sketch not found: ${id}`);
-  const ev=evaluateSketch(sk,doc);
+  const ev=evaluateSketch(singleShapeSketch(sk),doc);
   if(!ev.contour||ev.contour.length<3)throw new Error(t`Sketch ${sk.name} is not a closed profile.`);
   return ev.contour;
  });
@@ -75,7 +77,8 @@ const arcsSource=(points:readonly SketchPoint[],bulges:readonly number[])=>{
  return `path2d([${items.join(', ')}])`;
 };
 /** A closed sketch as a CAD Script profile. Its circles and arcs stay true ones. */
-function sketchProfileSource(doc:CadDocument,sketch:PlanarSketch):string{
+function sketchProfileSource(doc:CadDocument,drawn:PlanarSketch):string{
+ const sketch=singleShapeSketch(drawn);
  const p=sketch.profile;if(p.kind==='path')throw new Error(t`Sketch ${sketch.name} is not a closed profile.`);
  const {contour,holes=[],loopIds}=evaluateSketch(sketch,doc);
  if(contour.length<3)throw new Error(t`Sketch ${sketch.name} is not a closed profile.`);
@@ -84,9 +87,19 @@ function sketchProfileSource(doc:CadDocument,sketch:PlanarSketch):string{
  const loops=[contour,...holes].map((points,i)=>{const loop=p.kind==='region'?p.loops.find(l=>l.id===loopIds?.[i]):undefined;if(loop?.kind==='circle')return circle(loop.center,loop.radius,loop.segments);const drawn=loop??(p.kind==='outline'?p:undefined);return drawn&&'bulges' in drawn&&drawn.bulges?.some(Boolean)?arcsSource(drawn.points,drawn.bulges):`polygon2d(${points2(points)})`;});
  return loops.length===1?loops[0]:`subtract2d(${loops.join(', ')})`;
 }
+/** A drawn sketch that is one open chain of lines and arcs, as a path. */
+function drawnPath(sketch:PlanarSketch):SketchPathProfile|undefined{
+ const p=sketch.profile;if(p.kind!=='drawing')return undefined;
+ const curves=p.curves.filter(c=>!c.construction);if(!curves.length||curves.some(c=>c.kind==='circle'))return undefined;
+ const steps=curves as Exclude<DrawnCurve,DrawnCircle>[],count=new Map<string,number>();for(const c of steps)for(const id of [c.from,c.to])count.set(id,(count.get(id)??0)+1);
+ const ends=[...count].filter(([,n])=>n===1).map(([id])=>id);if(ends.length!==2||[...count.values()].some(n=>n>2))return undefined;
+ const start=count.has(steps[0].from)&&ends.includes(steps[0].from)?steps[0].from:ends[0],points=[p.points[start]],bulges:number[]=[],left=new Set(steps);let at=start;
+ while(left.size){const next=[...left].find(c=>c.from===at||c.to===at);if(!next)return undefined;left.delete(next);const on=next.from===at,k=next.kind==='arc'?next.bulge:0;bulges.push(on?k:-k);at=on?next.to:next.from;points.push(p.points[at]);}
+ return {kind:'path',id:p.id,points:points.map(q=>[q[0],q[1]]),bulges:[...bulges,0]};
+}
 /** A sketch's lines and arcs where they lie in the model, and where any point of its plane does. */
 export function sketchPath(doc:CadDocument,sketch:PlanarSketch):{path:SweepPath;place(q:SketchPoint):Vec3}{
- const p=sketch.profile;let points:SketchPoint[],bulges:readonly number[]=[],closed=true;
+ const p=(drawnPath(sketch)??singleShapeSketch(sketch).profile) as Exclude<PlanarSketch['profile'],{kind:'drawing'}>;let points:SketchPoint[],bulges:readonly number[]=[],closed=true;
  if(p.kind==='region')throw new Error(t`Path sketch ${sketch.name} has several outlines. Use a sketch with one line or outline.`);
  if(p.kind==='circle'){const [x,y]=p.center??[0,0],r=featureValue(p.radius,doc);points=[[x+r,y],[x-r,y]];bulges=[1,1];}
  else if(p.kind==='rectangle')points=evaluateSketch(sketch,doc).contour;

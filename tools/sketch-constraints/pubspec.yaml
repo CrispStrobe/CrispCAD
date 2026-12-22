@@ -6,4 +6,4 @@ dependencies:
   dart_csp:
     git:
       url: https://github.com/CrispStrobe/dart_csp.git
-      ref: 894a11d74dae312ca99578532b27cca0b51fd34f
+      ref: f19de42eabdc2d9a0fdc8ba0bd366677736f6b45

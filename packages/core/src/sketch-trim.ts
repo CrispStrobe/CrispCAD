@@ -17,6 +17,7 @@ const epsilon=1e-8;
 const tau=2*Math.PI;
 
 export function trimSketchProfile(sketch:PlanarSketch,context:Pick<CadDocument,'parametric'>,a:SketchPoint,b:SketchPoint,keep:'left'|'right'):SketchProfile{
+ if(sketch.profile.kind==='drawing')throw new Error(t('A drawn sketch is changed in the sketch itself: open it and use its tools.'));
  if(hasSketchConstraints(sketch.profile))throw new Error(t('Clear outline constraints before trimming or offsetting.'));
 
  const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy);

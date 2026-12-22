@@ -17,7 +17,10 @@ import type {CadDocument, Vec3} from './document.js';
 import {evaluateExpression, evaluateParameters} from './parameters.js';
 import {evaluateExactFeature,exactFeatureExpressions} from './exact-feature.js';
 import {FACE_SKETCH_DOCUMENT_VERSION,checkFaceSketchFeature} from './face-sketch.js';
-import {DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION} from './document-version.js';
+import {DRAWN_SKETCH_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION} from './document-version.js';
+import {checkSketchDrawing,evaluateDrawing} from './sketch-drawing.js';
+import type {SketchDrawingProfile} from './sketch-drawing.js';
+import {brokenDrawnRules} from './sketch-rules.js';
 import {isExactFaceName} from './exact-edge-references.js';
 const onFace=()=>t('This sketch lies on a face. Extrude or cut it on that face (extrude or cut on a face), not as a body of its own.');
 import type {Quantity, ParameterUnit} from './parameters.js';
@@ -69,7 +72,8 @@ export type SketchProfile =
   ({kind:'circle'; id:string; radius:FeatureScalar; segments:number; center?:SketchPoint}&SketchDxfLayer) |
   SketchOutlineProfile |
   SketchPathProfile |
-  SketchRegionProfile;
+  SketchRegionProfile |
+  SketchDrawingProfile;
 /** Profiles are analytic design inputs. Rectangle closure/orthogonality and circle
  * closure are enforced by construction; a general constraint solver comes later. */
 export interface ArtworkProfileLink {
@@ -208,10 +212,11 @@ export function closePathProfile(profile:SketchPathProfile,doc:Pick<CadDocument,
 }
 
 function dimension(input:FeatureScalar,doc:Pick<CadDocument,'parametric'>):number {const v=featureValue(input,doc);if(v<.01||v>100000)throw new Error(t('Dimension must be between 0.01 and 100000 mm'));return v;}
-export function evaluateSketch(sketch:PlanarSketch,doc:Pick<CadDocument,'parametric'>):{contour:SketchPoint[];holes?:SketchPoint[][];loopIds?:string[];edgeIds:string[]} {
+export function evaluateSketch(sketch:PlanarSketch,doc:Pick<CadDocument,'parametric'>):{contour:SketchPoint[];holes?:SketchPoint[][];/** Further separate shapes of a drawn sketch. */islands?:{contour:SketchPoint[];holes:SketchPoint[][]}[];loopIds?:string[];edgeIds:string[]} {
   try {
     if(!record(sketch)||sketch.version!==1||!idOk(sketch.id)||typeof sketch.name!=='string'||!sketch.name.trim()||sketch.name.length>160||/[\u0000-\u001f]/.test(sketch.name)||!(['XY','XZ','YZ'].includes(sketch.plane as string)||isFacePlane(sketch.plane)&&isExactFaceName(sketch.plane.face)&&Object.keys(sketch.plane).length===1||isDatumPlane(sketch.plane)&&idOk(sketch.plane.datum)&&Object.keys(sketch.plane).length===1)||!record(sketch.profile)||!idOk(sketch.profile.id))throw new Error(t('Invalid sketch schema'));
     const p=sketch.profile;
+    if(p.kind==='drawing'){checkSketchDrawing(p);return evaluateDrawing(p);}
     if(p.kind==='outline'||p.kind==='circle'||p.kind==='path')checkSketchDxfLayer(p);
     if(p.kind==='region')return evaluateSketchRegion(p.loops, value => featureValue(value, doc));
     if(p.kind==='rectangle') {const w=dimension(p.width,doc)/2,d=dimension(p.depth,doc)/2;return {contour:[[-w,-d],[w,-d],[w,d],[-w,d]],edgeIds:['bottom','right','top','left'].map(side=>`${p.id}:${side}`)};}
@@ -258,7 +263,7 @@ export function evaluateRevolution(node:RevolutionFeature&{id:string},doc:CadDoc
     const profile=evaluateSketch(sketch,doc);
     const angle=featureValue(node.angle,doc,'deg');
     if(Math.abs(angle)<.1||Math.abs(angle)>360)throw new Error(t('Sweep magnitude must be between 0.1° and 360°'));
-    const radial=profile.contour.map(point=>point[0]);
+    const radial=[profile.contour,...(profile.islands??[]).map(island=>island.contour)].flat().map(point=>point[0]);
     const min=Math.min(...radial),max=Math.max(...radial);
     const axisOffset=node.axisOffset===undefined?min:featureValue(node.axisOffset,doc);
     if(Math.abs(axisOffset)>100000)throw new Error(t('Axis must be within 100000 mm of the sketch origin'));
@@ -312,6 +317,13 @@ export function checkFeatures(doc:CadDocument) {
       if(doc.version<28&&sketch.profile.segmentConstraints!==undefined)throw new Error(t('Path segment constraints require document version 28'));
       if(doc.version<16&&(sketch.profile.anchors!==undefined||sketch.profile.vertexIds!==undefined))throw new Error(t('Path point locks require document version 16'));
     }
+    if(sketch.profile?.kind==='drawing'){
+      // A drawn sketch may still be open: only what is made of it needs a closed area.
+      if(doc.version<DRAWN_SKETCH_DOCUMENT_VERSION)throw new Error(t('Drawn sketches require document version 92'));
+      checkSketchDrawing(sketch.profile);evaluateSketch({...sketch,profile:{kind:'circle',id:sketch.profile.id,radius:1,segments:12}},doc);
+      if(brokenDrawnRules(sketch.profile,value=>featureValue(value,doc)).length)throw new Error(t`${sketch.name}: its rules do not hold. Solve the sketch before saving.`);
+      continue;
+    }
     evaluateSketch(sketch,doc);checkDrawingVertexIds(sketch.profile,doc.version);
     if(sketch.profile.kind==='region'&&sketch.profile.edgeMatches!==undefined){
       if(doc.version<38)throw new Error(t('Region edge length matches require document version 38'));
@@ -355,6 +367,7 @@ export function sketchExpressions(sketch:PlanarSketch):string[] {
     profile.kind==='circle'?[profile.radius]:
     profile.kind==='path'?[...(profile.anchors??[]).flatMap(anchor=>[anchor.x,anchor.y]),
       ...(profile.segmentConstraints??[]).flatMap(constraint=>[constraint.distance,constraint.direction])]:
+    profile.kind==='drawing'?(profile.rules??[]).flatMap(rule=>'value' in rule?[rule.value]:[]):
     profile.kind==='outline'?outlineValues(profile):
     profile.kind==='region'?[...profile.loops.flatMap(loop=>loop.kind==='circle'?[...loop.center,loop.radius]:outlineValues(loop)),
       ...(profile.placements??[]).flatMap(placement=>placement.offset)]:[];
@@ -368,6 +381,8 @@ export function rewriteSketchExpressions(sketch:PlanarSketch,rewrite:(s:string)=
     profile.depth=transform(profile.depth);
   }else if(profile.kind==='circle'){
     profile.radius=transform(profile.radius);
+  }else if(profile.kind==='drawing'){
+    for(const rule of profile.rules??[])if('value' in rule)rule.value=transform(rule.value);
   }else if(profile.kind==='path'){
     for(const anchor of profile.anchors??[]){
       anchor.x=transform(anchor.x);

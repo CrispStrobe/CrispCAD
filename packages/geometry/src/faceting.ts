@@ -3,7 +3,7 @@
 // primitive's own error is known (a circle with n sides has (n/2)·sin(2π/n)·r² instead of π·r²), and it carries
 // through joins, cuts and intersections: where two such results differ, at least one of their parts differs. So the
 // errors of the parts, added up, are the most the volume of any combination can be off. No factor for safety is in here.
-import {meshForm,evaluateExtrusion,evaluatePattern,evaluateRib,evaluateRevolution,featureValue,holeProfile,sketchBulgeArc,sketchBulgeTessellation,smoothLoftCurves,smoothLoftVolume,SMOOTH_LOFT_TOLERANCE,arcSteps,pathContour} from '@brickwright/cad-core';
+import {drawingRegions,meshForm,evaluateExtrusion,evaluatePattern,evaluateRib,evaluateRevolution,featureValue,holeProfile,sketchBulgeArc,sketchBulgeTessellation,smoothLoftCurves,smoothLoftVolume,SMOOTH_LOFT_TOLERANCE,arcSteps,pathContour} from '@brickwright/cad-core';
 import type {CadDocument,CodeProfile,CodeShape,SketchLoop,SketchPoint,SketchProfile,SolidNode,Vec3} from '@brickwright/cad-core';
 import type {CrossSection,Manifold,ManifoldToplevel} from 'manifold-3d';
 import {sweepFaceting} from './sweep.js';
@@ -204,6 +204,7 @@ function sketchFaceting(profile:SketchProfile,doc:CadDocument):Flat{
   case 'circle':return circle(value(profile.radius),profile.segments);
   case 'outline':return outline(profile.points,profile.bulges);
   case 'region':return totalFlat(profile.loops.map(loop));
+  case 'drawing':return totalFlat(drawingRegions(profile).flatMap(({outer,holes})=>[outer,...holes]).map(l=>l.kind==='circle'?circle(l.radius,l.segments):outline(l.points,l.bulges)));
   default:return FLAT;
  }
 }

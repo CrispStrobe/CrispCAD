@@ -59,9 +59,13 @@ export function sketchSource(sketch:PlanarSketch,value:(v:never)=>number):Outlin
   case 'circle':return circle(p.center?.[0]??0,p.center?.[1]??0,num(p.radius));
   case 'outline':return outline(p.points,'s',p.bulges);
   case 'region':return first(p.loops.map((loop,i)=>({prefix:`l${i}.${p.loops.length}.`,source:loop.kind==='circle'?circle(num(loop.center[0]),num(loop.center[1]),num(loop.radius)):outline(loop.points,'s',loop.bulges)})));
+  // A side is named after the curve that made it: what else is drawn does not rename it.
+  case 'drawing':return first(p.curves.filter(c=>!c.construction).map(c=>({prefix:`k${c.id}.`,source:c.kind==='circle'?circle(p.points[c.center][0],p.points[c.center][1],c.radius):openCurve(p.points[c.from] as P2,p.points[c.to] as P2,c.kind==='arc'?c.bulge:0)})));
   default:return ()=>undefined;
  }
 }
+/** One line or arc on its own. */
+const openCurve=(a:P2,b:P2,bulge:number):OutlineSource=>p=>({d:(bulge?onArc(p,a,sketchBulgeMidpoint([a[0],a[1]],[b[0],b[1]],bulge) as P2,b):onLine(p,a,b)).d,id:'s'});
 export const polygonSource=(points:readonly SketchPoint[])=>outline(points,'s');
 /** The same outline moved along the first axis (a revolution's distance from its axis). */
 export const shiftedSource=(source:OutlineSource,x:number):OutlineSource=>(p,ends)=>source([p[0]-x,p[1]],ends&&[[ends[0][0]-x,ends[0][1]],[ends[1][0]-x,ends[1][1]]]);

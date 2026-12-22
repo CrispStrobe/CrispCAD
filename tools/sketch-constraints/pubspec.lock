@@ -5,8 +5,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "894a11d74dae312ca99578532b27cca0b51fd34f"
-      resolved-ref: "894a11d74dae312ca99578532b27cca0b51fd34f"
+      ref: f19de42eabdc2d9a0fdc8ba0bd366677736f6b45
+      resolved-ref: f19de42eabdc2d9a0fdc8ba0bd366677736f6b45
       url: "https://github.com/CrispStrobe/dart_csp.git"
     source: git
     version: "2.4.0"

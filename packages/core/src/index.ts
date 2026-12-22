@@ -49,6 +49,8 @@ export * from './step-evidence.js';
 export * from './fastening-commands.js';
 export * from './sketch-outline.js';
 export * from './sketch-region.js';
+export * from './sketch-drawing.js';
+export * from './sketch-rules.js';
 export * from './region-edge-lengths.js';
 export * from './sketch-dxf-layer.js';
 export * from './sketch-dxf-width.js';

@@ -3,9 +3,13 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:js_interop';
 import 'package:dart_csp/geometry.dart';
+import 'drawing.dart';
 
 @JS('solveBrickwrightOutline')
 external set solveCallback(JSFunction callback);
+
+@JS('solveBrickwrightDrawing')
+external set drawingCallback(JSFunction callback);
 
 String solve(String data) {
   try {
@@ -73,11 +77,14 @@ String solve(String data) {
           builder.distance(id, edge.start, edge.end,
               builder.dimension('length$i', length, lower: .01));
         case 'parallel':
-          builder.parallel(id, segment(c['edge'] as int), segment(c['other'] as int));
+          builder.parallel(
+              id, segment(c['edge'] as int), segment(c['other'] as int));
         case 'perpendicular':
-          builder.perpendicular(id, segment(c['edge'] as int), segment(c['other'] as int));
+          builder.perpendicular(
+              id, segment(c['edge'] as int), segment(c['other'] as int));
         case 'equal':
-          builder.equalLengths(id, segment(c['edge'] as int), segment(c['other'] as int));
+          builder.equalLengths(
+              id, segment(c['edge'] as int), segment(c['other'] as int));
         case 'angle':
           final deg = (c['angle'] as num).toDouble();
           final rad = deg * math.pi / 180.0;
@@ -85,7 +92,8 @@ String solve(String data) {
             id,
             segment(c['edge'] as int),
             segment(c['other'] as int),
-            builder.dimension('angle$i', rad, lower: 1e-6, upper: math.pi - 1e-6),
+            builder.dimension('angle$i', rad,
+                lower: 1e-6, upper: math.pi - 1e-6),
           );
         case 'midpoint':
           final pt = points[c['point'] as int];
@@ -99,7 +107,9 @@ String solve(String data) {
             residualCount: 2,
             tolerance: 1e-7,
             evaluate: (values) {
-              final p = values[aliases[0]], a = values[aliases[1]], b = values[aliases[2]];
+              final p = values[aliases[0]],
+                  a = values[aliases[1]],
+                  b = values[aliases[2]];
               return [
                 p[0] - (a[0] + b[0]) * 0.5,
                 p[1] - (a[1] + b[1]) * 0.5,
@@ -135,7 +145,8 @@ String solve(String data) {
           final e2 = segment(c['other'] as int);
           final b1 = (c['bulge'] as num).toDouble();
           final b2 = (c['otherBulge'] as num).toDouble();
-          if (b1.abs() < 1e-10 || b2.abs() < 1e-10) throw const FormatException();
+          if (b1.abs() < 1e-10 || b2.abs() < 1e-10)
+            throw const FormatException();
           final k1 = (1.0 / b1 - b1) * 0.25;
           final k2 = (1.0 / b2 - b2) * 0.25;
           final params = [e1.start.id, e1.end.id, e2.start.id, e2.end.id];
@@ -211,4 +222,5 @@ String solve(String data) {
 
 void main() {
   solveCallback = ((JSString data) => solve(data.toDart).toJS).toJS;
+  drawingCallback = ((JSString data) => solveDrawing(data.toDart).toJS).toJS;
 }

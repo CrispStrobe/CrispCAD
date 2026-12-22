@@ -5,6 +5,7 @@ import {constantDxfWidth,evaluateSketch,hasSketchConstraints,newId,offsetPositio
 import type {CadDocument,FeatureScalar,PlanarSketch,SketchLoop,SketchProfile} from '@brickwright/cad-core';
 
 export function offsetSketchProfile(module:ManifoldToplevel,sketch:PlanarSketch,context:Pick<CadDocument,'parametric'>,distance:number):SketchProfile{
+ if(sketch.profile.kind==='drawing')throw new Error(t('A drawn sketch is changed in the sketch itself: open it and use its tools.'));
  if(hasSketchConstraints(sketch.profile))throw new Error(t('Clear outline constraints before trimming or offsetting.'));
 
  if(!Number.isFinite(distance)||Math.abs(distance)<.00001||Math.abs(distance)>100000)

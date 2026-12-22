@@ -382,7 +382,7 @@ export function sketchProfileCadScript(sketch:PlanarSketch):string{
   const axisAligned=profile.points.every(([x,y])=>(x===x0||x===x1)&&(y===y0||y===y1))&&new Set(profile.points.map(p=>p.join(','))).size===4;
   if(axisAligned&&x1>x0&&y1>y0)return moved2d(x0,y0,`rectangle2d(${number(x1-x0)}, ${number(y1-y0)})`);
  }
- const loops=[evaluated.contour,...(evaluated.holes??[])];
+ const loops=[evaluated.contour,...(evaluated.holes??[]),...(evaluated.islands??[]).flatMap(island=>[island.contour,...island.holes])];
  if(loops.length===1)return `polygon2d([${evaluated.contour.map(point2).join(', ')}])`;
  let next=0;
  const paths=loops.map(loop=>`[${loop.map(()=>next++).join(', ')}]`);
@@ -393,7 +393,7 @@ function defaultAxis(sketch:PlanarSketch):FeatureScalar{
  const profile=sketch.profile;
  if(profile.kind==='rectangle'&&typeof profile.width==='string')return `${negatedText(profile.width)} / 2`;
  if(profile.kind==='circle'&&typeof profile.radius==='string')return `${number((profile.center??[0,0])[0])} - ${scalarText(profile.radius)}`;
- return Math.min(...evaluateSketch(sketch,{}).contour.map(p=>p[0]));
+ const {contour,islands=[]}=evaluateSketch(sketch,{});return Math.min(...[contour,...islands.map(island=>island.contour)].flat().map(p=>p[0]));
 }
 /** CAD Script shape of an extrusion or revolution of `sketch`, built like the model's feature evaluator. */
 function featureShape(node:FeatureNode,sketch:PlanarSketch):string{
