@@ -7,6 +7,7 @@
 // Anything without an exact construction is an ExactKernelError('unsupported'); nothing falls
 // back to Manifold or to a mesh.
 import { codeShapeOperation, compileCode, shortHash, CadCodeError, smoothLoftCurves, smoothLoftVolume, type CodeProgram, type CodeShape, type CodeProfile } from '@brickwright/cad-core';
+import { chamferEdges } from './edge-bevel.js';
 import { nameExtruded, nameHull, nameLoft, nameNumbered, namePolyhedron, nameRevolved, nameRoundedBox, polygonSource, profileSource, shapeOperands, type ScriptNames } from './face-names.js';
 import { convexHull, ExactKernelError, isConvexPolyhedron, type ExactKernel, type ExactProfile, type ExactSolid, type Vec2, type Vec3 } from '@crispcad/exact-kernel';
 
@@ -334,7 +335,7 @@ export function lowerCodeShape(k: ExactKernel, shape: CodeShape, naming?: Script
       const faceSel = shape.face ? { faceNormal: normals[shape.face], outermost: true as const } : undefined;
       const edgeSel = shape.edgeIndices?.length ? { edgeIndices: shape.edgeIndices } : faceSel ?? 'all';
       if (shape.kind === 'fillet') return k.fillet(s, shape.endSize !== undefined ? { start: shape.size, end: shape.endSize } : shape.size, edgeSel);
-      if (shape.kind === 'chamfer') return k.chamfer(s, shape.size, edgeSel);
+      if (shape.kind === 'chamfer') return chamferEdges(k, s, shape.size, edgeSel);
       return k.shell(s, shape.size, faceSel ? [faceSel] : []);
     }
     default: return unsupported(`CAD Script '${(shape as { kind: string }).kind}' has no exact lowering.`);

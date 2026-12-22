@@ -27,6 +27,7 @@
 ![Hollowed and beveled enclosure built with Shell and Chamfer](images/03-bevel-and-hollow.png)
 
 - **GUI:** Select a solid body → click **Bevel** (chamfer) or **Hollow** (shell) in the bottom **Body Quick-Action Bar**. For **Hollow**, click one or more faces to leave open (e.g., the top face of an enclosure), drag or type wall thickness in mm, and apply.
+- **Edge numbers:** While **Round** or **Bevel** is open, every visible edge carries a number, the same one as in the list under **More**. Chosen edges appear by number in the panel; click one there to take it off.
 - **Terminal / CLI:**
   ```text
   chamfer 1.5 "Housing" --face top

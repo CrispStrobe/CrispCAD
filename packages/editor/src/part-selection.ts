@@ -24,6 +24,8 @@ export interface PartTap {readonly x:number;readonly y:number;readonly pointer:s
 /** What a tap met: an edge, a face (-1: one without a name, such as a round), another body, or nothing. */
 export interface PartHit {readonly edge?:number;readonly face?:number;readonly point?:Vec3;readonly other?:string}
 export interface PartPickOptions {
+ /** The number each edge carries in the view, in the order of `edges`; none are shown without it. */
+ readonly numbers?:readonly number[];
  readonly body:string;
  /** Edges to offer; none when only faces are asked for. */
  readonly edges?:readonly PickableEdge[];

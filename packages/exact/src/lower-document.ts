@@ -18,6 +18,7 @@ import {checkExactFeatureCost} from './feature-cost.js';
 import {createBrepCache} from './step-import.js';
 import {applySheetMetal,keepSheetPart,moveSheetPart} from './sheet-metal.js';
 import {applyFaceSketch} from './face-sketch.js';
+import {chamferEdges} from './edge-bevel.js';
 import {applySurfaceFeature,nameSurfaceFaces} from './surfaces.js';
 import type {ExactSheet} from '@crispcad/exact-kernel';
 import type {BrepCache} from './step-import.js';
@@ -169,7 +170,7 @@ export function featureEdges(k:ExactKernel,doc:CadDocument,node:ExactFeatureNode
  const volume=meshVolume(display),same=(indices:readonly number[])=>{
   if(!indices.every(i=>gone.includes(i)))return false;
   try{
-   const built=operation==='fillet'?k.fillet(source,endSize!==undefined?{start:amount,end:endSize}:amount,{edgeIndices:indices}):k.chamfer(source,amount,{edgeIndices:indices});
+   const built=operation==='fillet'?k.fillet(source,endSize!==undefined?{start:amount,end:endSize}:amount,{edgeIndices:indices}):chamferEdges(k,source,amount,{edgeIndices:indices});
    return Math.abs(meshVolume(displayTessellationOf(k,built,node.name))-volume)<=1e-6*Math.abs(volume);
   }catch{return false;}
  };
@@ -214,7 +215,7 @@ function applyExactFeature(k:ExactKernel,doc:CadDocument,source:ExactSolid,featu
  const {operation,size}=feature,indices=(choices:readonly ExactFaceChoice[])=>({faceIndices:featureFaces(k,doc,source,choices)});
  if(operation==='fillet')return k.fillet(source,feature.endSize!==undefined?{start:size,end:feature.endSize}:size,edges);
  if(operation==='chamfer'){
-  if(!feature.measuredOn)return k.chamfer(source,size,edges);
+  if(!feature.measuredOn)return chamferEdges(k,source,size,edges);
   const reference=indices(feature.measuredOn);
   return k.chamfer(source,size,edges,feature.angle!==undefined?{angle:feature.angle,reference}:{distance2:feature.distance2!,reference});
  }

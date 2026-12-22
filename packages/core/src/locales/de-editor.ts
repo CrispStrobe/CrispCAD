@@ -1172,6 +1172,8 @@ export const messages: Record<string,string> = {
   "Sweep a closed profile sketch along a path sketch": "Ein geschlossenes Profil entlang einer Pfadskizze austragen",
   "Create loft": "Loft erstellen",
   "Created loft {0}.": "Loft {0} erstellt.",
+  "Chosen edges": "Gewählte Kanten",
+  "Take off {0}": "{0} abwählen",
   "Create sweep": "Sweep erstellen",
   "Created sweep {0}.": "Sweep {0} erstellt.",
   "Create at least two closed sketches first (Sketch menu), then Loft between them.": "Erstelle zuerst mindestens zwei geschlossene Skizzen (Skizzen-Menü) und forme dann dazwischen aus.",

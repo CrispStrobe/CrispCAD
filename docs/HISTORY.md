@@ -11,6 +11,10 @@ Newest first.
 
 ## 2026-12-22
 
+- **Owner's findings in the Bevel tool: an edge below a rounded corner, numbered edges, a stuttering view** (`packages/exact/src/edge-bevel.ts`, `packages/editor/src/{viewport-edge-numbers,viewport,tool-handle,tool-session}.ts`; `tests/edge-bevel.test.ts`, `tests/browser/edge-numbers.spec.ts`):
+  - An upright edge that ends where two rounded edges meet could not be bevelled at any width. The kernel followed the crease between the roundings as part of the edge. When it refuses, such an edge (straight, between flat faces) is now cut with a prism, so the bevel runs out in the rounding. The volume matches the closed form on a 40 mm cube with 3 mm roundings. This covers one width on both sides; two widths, or a width and an angle, are still refused there.
+  - Edge tools show each visible edge's number at the edge, the same number as in the *More* list. Chosen edges are listed by number in the panel, and a tap takes one off.
+  - Moving the view while an edge tool was open asked in every frame, against every triangle of every body, whether the arrow's edge was visible. This is now asked once the view rests, in steps of about 6 ms, and only as far as the edge. Five detailed rings behind a cube, 40 pan steps: 2,517 ms of work before, 96 ms after; the worst frame went from 143 to 18 ms.
 - **Owner's findings on a plain Cube: proportions lock, two-finger panning, Undo, pattern spacing, exact tools after an update** (`packages/editor/src/{camera-input,resize-controls,resize-math,viewport,pattern-tool,text-edits,index}.ts`, `packages/core/src/session.ts`, `apps/standalone/src/{main,desktop,app-dialogs}.ts`, `apps/macos/Main.swift`; `tests/ux-fixes.test.ts`, `tests/browser/ux-fixes.spec.ts`):
   - *Keep proportions* was pressed and disabled for good on a Cube, whose edges are linked. Clicking it now releases them (`session.unlinkCubes`, one Undo step): the Cube becomes a Box.
   - Two-finger scrolling moved the model against the fingers without host gestures; it follows them now, with **Settings › Two-finger scrolling** to reverse it.

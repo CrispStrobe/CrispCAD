@@ -32,6 +32,8 @@ import type {TransformPreview,TransformAxisAnchor} from './transform-readout.js'
 import { snapDelta } from './vendor/transform-math.js';
 import {EDGE_PICK_MOUSE_PX,EDGE_PICK_TOUCH_PX,createEdgeOverlay,pickVisibleEdgeAt,visibleEdgesAt,worldParameter} from './viewport-edge-pick.js';
 import type {EdgeOverlay,PickableEdge} from './viewport-edge-pick.js';
+import {mountEdgeNumbers} from './viewport-edge-numbers.js';
+import type {EdgeNumbers} from './viewport-edge-numbers.js';
 import {createFaceOverlay,faceAt,facesAlong,faceTargets,prepareFaces} from './viewport-face-pick.js';
 import {PART_EDGE_ON_FACE_PX} from './part-selection.js';
 import type {ScreenBox} from './bar-placement.js';
@@ -131,10 +133,10 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
   let facePick:{overlay:FaceOverlay;bodies:ReturnType<typeof prepareFaces>;pick:(hit:FaceHit)=>void;end:()=>void;gizmo:boolean;cursor:string}|undefined;
   let faceTargetsTimer:ReturnType<typeof setTimeout>|undefined;
   // Edges and faces of one selected body (part-selection.ts): taps choose them, dragging turns the view.
-  let partPick:{options:PartPickOptions;edges?:EdgeOverlay;faces?:FaceOverlay;bodies:ReturnType<typeof prepareFaces>;picked:{edges:readonly number[];faces:readonly number[]};gizmo:boolean;cursor:string}|undefined;
+  let partPick:{options:PartPickOptions;numbers?:EdgeNumbers;edges?:EdgeOverlay;faces?:FaceOverlay;bodies:ReturnType<typeof prepareFaces>;picked:{edges:readonly number[];faces:readonly number[]};gizmo:boolean;cursor:string}|undefined;
   let partTargetsTimer:ReturnType<typeof setTimeout>|undefined,partTap:((id:string,tap:PartTap)=>boolean)|undefined;
   const drawListeners=new Set<()=>void>();let toolPreview:ReturnType<typeof createPreviewOverlay>|undefined;
-  function endPartPick(notify=true){if(!partPick)return;const previous=partPick;partPick=undefined;clearTimeout(partTargetsTimer);previous.edges?.dispose();previous.faces?.dispose();gizmo.enabled=previous.gizmo;canvas.style.cursor=previous.cursor;for(const key of ['partPick','edgePickTargets','facePickTargets'])delete canvas.dataset[key];for(const helper of selectionBoxes.values())helper.line.visible=true;if(notify)previous.options.end();scheduleDraw();}
+  function endPartPick(notify=true){if(!partPick)return;const previous=partPick;partPick=undefined;clearTimeout(partTargetsTimer);previous.edges?.dispose();previous.numbers?.dispose();previous.faces?.dispose();gizmo.enabled=previous.gizmo;canvas.style.cursor=previous.cursor;for(const key of ['partPick','edgePickTargets','facePickTargets'])delete canvas.dataset[key];for(const helper of selectionBoxes.values())helper.line.visible=true;if(notify)previous.options.end();scheduleDraw();}
   function endFacePick(notify=true){if(!facePick)return;const previous=facePick;facePick=undefined;clearTimeout(faceTargetsTimer);previous.overlay.dispose();gizmo.enabled=previous.gizmo;canvas.style.cursor=previous.cursor;delete canvas.dataset.facePick;delete canvas.dataset.facePickTargets;if(notify)previous.end();scheduleDraw();}
   function cancelPointPick(){if(!pointPick)return;const previous=pointPick;pointPick=undefined;if(cameraDrag)cameraDrag.gizmoEnabled=previous.gizmo;else gizmo.enabled=previous.gizmo;canvas.style.cursor=previous.cursor;previous.done(null);scheduleDraw();}
   // Poses and traces arrive together. Coalesce their invalidations into one
@@ -354,7 +356,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     connectorHandles?.update();resizeControls?.update();publishPreview();
     for(const [id,helper] of selectionBoxes){const mesh=meshes.get(id);if(mesh)helper.sync(meshBounds.read(mesh,scratchBox));}
     for(const [id,helper] of brokenBoxes){const mesh=meshes.get(id);if(mesh)helper.sync(meshBounds.read(mesh,scratchBox));}
-    wiring.update();if(facePick){clearTimeout(faceTargetsTimer);faceTargetsTimer=setTimeout(()=>publishFaceTargets(),120);}if(partPick){clearTimeout(partTargetsTimer);partTargetsTimer=setTimeout(publishPartTargets,120);}renderer.render(scene, camera);for(const listener of drawListeners)listener();
+    wiring.update();if(facePick){clearTimeout(faceTargetsTimer);faceTargetsTimer=setTimeout(()=>publishFaceTargets(),120);}if(partPick){clearTimeout(partTargetsTimer);partTargetsTimer=setTimeout(publishPartTargets,120);partPick.numbers?.place(projectPoint);}renderer.render(scene, camera);for(const listener of drawListeners)listener();
     if(canvas.dataset.simulationRecording)canvas.dispatchEvent(new Event('brickwright-simulation-frame'));
   };
   canvas.addEventListener('brickwright-simulation-capture',draw);
@@ -571,9 +573,14 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
    const ndc=point.clone().project(camera);
    pointer.set(ndc.x,ndc.y);ray.setFromCamera(pointer,camera);
    const distance=point.clone().sub(ray.ray.origin).dot(ray.ray.direction);
-   const hit=ray.intersectObjects([...meshes.values()],false)[0];
-   return !hit||hit.distance>=distance-(3*worldPerPixel(Math.max(distance,1e-6))+.05);
+   return !coveredBefore(distance-(3*worldPerPixel(Math.max(distance,1e-6))+.05),[...meshes.values()]);
   }
+  /** Whether the current ray meets one of the meshes nearer than `distance`. Bodies further away are not looked at. */
+  function coveredBefore(distance:number,bodies:THREE.Object3D[]){
+   if(!(distance>0))return false;
+   const far=ray.far;ray.far=distance;try{return bodies.some(body=>ray.intersectObject(body,false).length>0);}finally{ray.far=far;}
+  }
+  const projectPoint=(point:readonly number[]):readonly [number,number]|undefined=>{const p=new THREE.Vector3(point[0],point[1],point[2]).project(camera);return p.z<-1||p.z>1?undefined:[(p.x+1)/2*container.clientWidth,(1-p.y)/2*container.clientHeight];};
   function tapFace(e:PointerEvent){
     const pick=facePick;if(!pick)return;
     const rect=canvas.getBoundingClientRect();camera.updateMatrixWorld();
@@ -615,13 +622,24 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     const pick=partPick;if(!pick?.bodies.length)return edgePointVisible(point);
     const ndc=point.clone().project(camera);pointer.set(ndc.x,ndc.y);ray.setFromCamera(pointer,camera);
     const distance=point.clone().sub(ray.ray.origin).dot(ray.ray.direction),slack=3*worldPerPixel(Math.max(distance,1e-6))+.05;
-    const own=faceAt(pick.bodies,ray.ray.origin.toArray(),ray.ray.direction.toArray()),hit=ray.intersectObjects([...meshes.values()].filter(mesh=>mesh.userData.id!==pick.options.body),false)[0];
-    return (!own||own.distance>=distance-slack)&&(!hit||hit.distance>=distance-slack);
+    const own=faceAt(pick.bodies,ray.ray.origin.toArray(),ray.ray.direction.toArray());
+    return (!own||own.distance>=distance-slack)&&!coveredBefore(distance-slack,[...meshes.values()].filter(mesh=>mesh.userData.id!==pick.options.body));
   }
   function publishPartTargets(){
-    if(!partPick)return;
-    if(partPick.edges)publishEdgeTargets(partPick.edges,new Set(partPick.picked.edges),partPointVisible);
-    if(partPick.faces)publishFaceTargets(partPick.bodies);
+    const pick=partPick;if(!pick)return;
+    if(pick.faces)publishFaceTargets(pick.bodies);
+    const targets=pick.edges&&edgeTargets(pick.edges,new Set(pick.picked.edges),partPointVisible),marks=pick.numbers?.marks??[];let next=0;
+    // In small steps, so that the view can be moved again at any time; the next drawn frame starts this over.
+    const work=()=>{
+      if(partPick!==pick)return;
+      const until=performance.now()+6;camera.updateMatrixWorld();
+      do{
+        if(next<marks.length){const mark=marks[next++];mark.seen=partPointVisible(new THREE.Vector3(...mark.at));if(next===marks.length)pick.numbers!.place(projectPoint);}
+        else if(!targets||targets.next().done)return;
+      }while(performance.now()<until);
+      partTargetsTimer=setTimeout(work,0);
+    };
+    work();
   }
   function publishFaceTargets(given?:ReturnType<typeof prepareFaces>){
     // A point on each named face that a tap there would pick (CSS px from the canvas's top left), for
@@ -633,19 +651,20 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       p=>{point.set(p[0],p[1],p[2]).project(camera);if(point.z<-1||point.z>1)return undefined;const x=(point.x+1)/2*rect.width,y=(1-point.y)/2*rect.height;return x>=0&&y>=0&&x<=rect.width&&y<=rect.height?[x,y]:undefined;});
     const value=JSON.stringify(targets);if(canvas.dataset.facePickTargets!==value)canvas.dataset.facePickTargets=value;
   }
-  function publishEdgeTargets(overlay:EdgeOverlay,picked:ReadonlySet<number>,seen:(point:THREE.Vector3)=>boolean){
+  function* edgeTargets(overlay:EdgeOverlay,picked:ReadonlySet<number>,seen:(point:THREE.Vector3)=>boolean):Generator<undefined,void>{
     // Where each pickable edge's midpoint is on the screen (CSS px from the canvas's top left), for
     // tests and assistive tools; hidden edges are listed too, with visible false at their midpoint.
     const rect=canvas.getBoundingClientRect();camera.updateMatrixWorld();
     const projected=overlay.project(camera,rect.width,rect.height,camera.position.clone(),camera.getWorldDirection(new THREE.Vector3()));
-    const targets=projected.flatMap((edge,index)=>{
-      if(!edge.pickable||!edge.xy.length)return [];
+    const targets:{index:number;x:number;y:number;picked:boolean;visible:boolean}[]=[];
+    for(const [index,edge] of projected.entries()){
+      if(!edge.pickable||!edge.xy.length)continue;
       const lengths=edge.xy.slice(1).map((p,i)=>Math.hypot(p[0]-edge.xy[i][0],p[1]-edge.xy[i][1])),total=lengths.reduce((a,b)=>a+b,0);
       let rest=total/2,i=0;while(i<lengths.length-1&&rest>lengths[i]){rest-=lengths[i];i++;}
       const t=lengths[i]?rest/lengths[i]:0,a=edge.xy[i],b=edge.xy[Math.min(i+1,edge.xy.length-1)];
       const visible=seen(overlay.pointOn(index,i,worldParameter(edge,i,t)));
-      return [{index,x:Math.round(a[0]+(b[0]-a[0])*t),y:Math.round(a[1]+(b[1]-a[1])*t),picked:picked.has(index),visible}];
-    });
+      targets.push({index,x:Math.round(a[0]+(b[0]-a[0])*t),y:Math.round(a[1]+(b[1]-a[1])*t),picked:picked.has(index),visible});yield;
+    }
     const value=JSON.stringify(targets);if(canvas.dataset.edgePickTargets!==value)canvas.dataset.edgePickTargets=value;
   }
   const onCancel = () => {if(surfacePlacement.active)endPlacement();resetCameraKeys(); down = null; suppressTap = false; touches.reset(); cancelTransform(); };
@@ -848,12 +867,13 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       if(simulating)throw new Error(t('Reset simulation before picking edges.'));
       endPartPick(false);endFacePick(false);cancelPointPick();if(surfacePlacement.active)endPlacement();cancelTransform();endBox();
       const edges=options.edges&&createEdgeOverlay(scene,options.edges),faces=options.faces&&options.surface?createFaceOverlay(scene,[options.surface],options.faceColours):undefined;
-      const mine=partPick={options,...(edges?{edges}:{}),...(faces?{faces}:{}),bodies:options.surface?prepareFaces([options.surface]):[],picked:{edges:[] as readonly number[],faces:[] as readonly number[]},gizmo:gizmo.enabled,cursor:canvas.style.cursor};
+      const numbers=options.numbers&&options.edges?mountEdgeNumbers(container,options.edges.map((edge,i)=>({points:edge.points,...(edge.pickable&&options.numbers![i]!==undefined?{number:options.numbers![i]}:{})}))):undefined;
+      const mine=partPick={options,...(edges?{edges}:{}),...(numbers?{numbers}:{}),...(faces?{faces}:{}),bodies:options.surface?prepareFaces([options.surface]):[],picked:{edges:[] as readonly number[],faces:[] as readonly number[]},gizmo:gizmo.enabled,cursor:canvas.style.cursor};
       gizmo.enabled=false;canvas.style.cursor='pointer';canvas.dataset.partPick=options.body;
       for(const helper of selectionBoxes.values())helper.line.visible=false;
       scheduleDraw();
       return {
-        setPicked(picked){if(partPick!==mine)return;mine.picked=picked;edges?.paint(new Set(picked.edges),picked);faces?.paint(picked.quiet?[]:[...picked.faces.map(face=>({body:options.body,face,tone:0})),...(picked.marked??[]).map(({face,tone})=>({body:options.body,face,tone}))],picked.seeThrough?.22:.85);scheduleDraw();},
+        setPicked(picked){if(partPick!==mine)return;mine.picked=picked;edges?.paint(new Set(picked.edges),picked);numbers?.paint(new Set(picked.edges),picked.failed);faces?.paint(picked.quiet?[]:[...picked.faces.map(face=>({body:options.body,face,tone:0})),...(picked.marked??[]).map(({face,tone})=>({body:options.body,face,tone}))],picked.seeThrough?.22:.85);scheduleDraw();},
         hit:tap=>partPick===mine?hitPart(tap):{},
         under:tap=>partPick===mine?partsUnder(tap):[],
         end(){if(partPick===mine)endPartPick(false);},
@@ -863,7 +883,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     /** Called after each drawn frame; returns a function that removes the listener. */
     onDraw(listener:()=>void){drawListeners.add(listener);return ()=>{drawListeners.delete(listener);};},
     // What a tool's arrow needs (tool-handle.ts), and its quick preview.
-    project(point:Vec3):readonly [number,number]|undefined{const p=new THREE.Vector3(...point).project(camera);return p.z<-1||p.z>1?undefined:[(p.x+1)/2*container.clientWidth,(1-p.y)/2*container.clientHeight];},
+    project:projectPoint,
     scaleAt(point:Vec3){return worldPerPixel(Math.max(1e-6,new THREE.Vector3(...point).sub(camera.position).dot(camera.getWorldDirection(new THREE.Vector3()))));},
     visible(point:Vec3){camera.updateMatrixWorld();const p=new THREE.Vector3(...point),seen=p.clone().project(camera);return Math.abs(seen.x)<1&&Math.abs(seen.y)<1&&(partPick?partPointVisible(p):edgePointVisible(p));},
     get size(){return {width:container.clientWidth,height:container.clientHeight};},

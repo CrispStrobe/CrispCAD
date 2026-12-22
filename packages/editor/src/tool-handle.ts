@@ -95,17 +95,18 @@ export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
   const dx=to[0]-at[0],dy=to[1]-at[1],length=Math.hypot(dx,dy);
   return {at,axis:length<9?[0,1]:[dx/length,dy/length]};
  }
- function choose():HandleSpot|undefined{
+ /** `look`: find out what can be seen from here, which takes a ray through every body; without, the spot is kept. */
+ function choose(look:boolean):HandleSpot|undefined{
   // Keep the spot while it can be seen, so the handle does not jump about when the view turns.
   const spots=options.spots(),same=current&&spots.find(spot=>spot.at.every((v,i)=>v===current!.at[i]));
-  if(same&&view.visible(same.at))return same;
+  if(same&&(!look||view.visible(same.at)))return same;
   // Seen from the side an arrow says most; one that points at the eye is taken only when there is no other.
   const turned=(spot:HandleSpot)=>{const at=view.project(spot.at),to=view.project(spot.at.map((v,i)=>v+spot.direction[i]*60*view.scaleAt(spot.at)) as Vec3);return at&&to?Math.hypot(to[0]-at[0],to[1]-at[1])/60:0;};
   const seen=spots.filter(spot=>view.visible(spot.at)),clear=seen.find(spot=>turned(spot)>.35);
   return clear??seen.sort((a,b)=>turned(b)-turned(a))[0]??same??spots[0];
  }
- function update(){
-  if(!held)current=choose();
+ function update(look=true){
+  if(!held)current=choose(look);
   const place=current&&screen(current);
   layer.hidden=!place;if(!place||!current)return;
   if(!held)axis=place.axis;
@@ -189,15 +190,17 @@ export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
   if(event.key==='Enter'&&take()){event.preventDefault();event.stopPropagation();if(!input.hasAttribute('aria-invalid'))knob.focus({preventScroll:true});}
   else if(event.key==='Escape'&&input.value!==String(tidy(options.value()))){event.preventDefault();event.stopPropagation();input.value=String(tidy(options.value()));input.removeAttribute('aria-invalid');knob.focus({preventScroll:true});}
  };
- const unsubscribe=view.onDraw(update);update();
+ // The arrow follows every frame; whether its edge has gone behind something is looked at once the view rests.
+ let resting:ReturnType<typeof setTimeout>|undefined;
+ const unsubscribe=view.onDraw(()=>{update(false);clearTimeout(resting);resting=setTimeout(update,120);});update();
  return {
-  update,nudge,
+  update:()=>update(),nudge,
   get dragging(){return !!held;},
   cancel:()=>end(false),
   focus(){knob.focus({preventScroll:true});},
   /** Start typing the number, with a first character when a digit was pressed in the view. */
   edit(first?:string){input.focus({preventScroll:true});if(first!==undefined){input.value=first;input.setSelectionRange(first.length,first.length);}},
   set state(value:'preview'|'exact'|'failed'){layer.dataset.state=value;},
-  dispose(){held=undefined;clearSnap();unsubscribe();layer.remove();},
+  dispose(){clearTimeout(resting);held=undefined;clearSnap();unsubscribe();layer.remove();},
  };
 }

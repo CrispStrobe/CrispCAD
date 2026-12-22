@@ -119,6 +119,8 @@ type Phase='choose'|'preview'|'working'|'exact'|'failed'|'stopped'|'applying';
 /** After this long (ms) a step that still runs gets a Stop button, and a newer value replaces it. */
 const SLOW_MS=1500;
 /** The search for the largest value that fits stops after this many runs or this long. */
+/** With more edges than this the panel shows their count only. */
+const MOST_CHIPS=24;
 const SEARCH_RUNS=9,SEARCH_MS=20_000;
 
 export function mountToolSession(options:ToolSessionOptions){
@@ -139,6 +141,8 @@ export function mountToolSession(options:ToolSessionOptions){
   const panel=el('aside','tool-panel');panel.setAttribute('role','region');panel.setAttribute('aria-label',model.title);
   const header=el('div','tool-panel-header'),heading=el('h2','',model.title),icon=toolIcon(model.icon);if(icon)header.append(icon);header.append(heading);heading.title=model.hint;
   const choice=el('div','tool-panel-choice'),summary=el('p');summary.setAttribute('aria-live','polite');choice.append(summary);
+  // The chosen edges by the numbers they carry in the view; a tap takes one off again.
+  const numberOf=(index:number)=>model.parts.edges[index]?.number,chips=el('div','tool-panel-chips');chips.setAttribute('role','group');chips.setAttribute('aria-label',t('Chosen edges'));if(model.accepts==='edges')choice.append(chips);
   const buttons=(model.buttons??[]).map(({label,hint,run})=>{const button=action(label,()=>{run();changed();});if(hint)button.title=hint;choice.append(button);return button;});
   const offers=el('div','tool-panel-offers');offers.setAttribute('role','group');offers.setAttribute('aria-label',model.accepts==='edges'?t('Choose more edges'):t('Choose more faces'));
   const row=el('div','tool-panel-value'),name=el('label','',spec.label),input=el('input'),unit=el('span','tool-panel-unit',spec.unit);
@@ -164,7 +168,7 @@ export function mountToolSession(options:ToolSessionOptions){
   // View ------------------------------------------------------------------------------------------
   // The body on the screen: the one the tool works on, or the finished one that is built on it.
   const body=doc.roots.find(root=>root===model.parts.body||isBuiltOn(doc,root,model.parts.body))??model.parts.body;
-  const pick:PartPickView=view.pickParts({body,...(model.accepts==='edges'?{edges:pickableEdges(model.parts)}:{}),
+  const pick:PartPickView=view.pickParts({body,...(model.accepts==='edges'?{edges:pickableEdges(model.parts),numbers:model.parts.edges.map(edge=>edge.number)}:{}),
    ...(model.parts.mesh?{surface:{body,mesh:model.parts.mesh},faces:model.accepts==='faces'}:{}),faceColours:[0x4fb3ff,0x3fae6a,0xe0483f],tap:tapped,end:()=>finish()});
   const handle=mountToolHandle(options.viewHost,{view,label:spec.label,unit:spec.unit,value:number,rest:()=>phase==='failed'&&fitting?.choice===model.state()?fitting.value:undefined,min:spec.min,max:spec.max,spots:()=>model.missing()||spec.hidden?[]:model.spots(),
    drag(next,done){value=next;note='';if(done)settle();else{phase='preview';failed=undefined;quick();render();}},
@@ -264,6 +268,17 @@ export function mountToolSession(options:ToolSessionOptions){
    panel.dataset.phase=phase;panel.toggleAttribute('data-warning',phase==='exact'&&!!warning);panel.dataset.sheet=String(getComputedStyle(panel).position==='absolute');
    summary.textContent=note||(missing??model.summary());
    for(const {index,box} of checks)box.checked=isChosen(index);
+   if(model.accepts==='edges'){
+    const own=model.chosen().edges.filter(index=>numberOf(index)!==undefined),said=own.length>MOST_CHIPS?'':own.join();
+    if(chips.dataset.said!==said){
+     chips.dataset.said=said;chips.hidden=!said;
+     chips.replaceChildren(...(said?own:[]).map(index=>{
+      const button=action(String(numberOf(index)),()=>tapped({edge:index})),label=picks.find(pick=>pick.index===index)?.label??String(numberOf(index));
+      button.title=label;button.setAttribute('aria-label',t`Take off ${label}`);const cross=el('span','','×');cross.setAttribute('aria-hidden','true');button.append(cross);
+      button.onpointerenter=button.onfocus=()=>paint(index);button.onpointerleave=button.onblur=()=>{if(!ended)paint();};return button;
+     }));
+    }
+   }
    if((panel.getRootNode() as Document|ShadowRoot).activeElement!==input)input.value=String(typeof value==='number'?Number(value.toFixed(4)):value);
    input.removeAttribute('aria-invalid');
    const searching=!!job?.search;
