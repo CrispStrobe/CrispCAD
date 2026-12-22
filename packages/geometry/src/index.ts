@@ -5,7 +5,7 @@ export type {ModelLibraryMeshCheck, ModelLibraryMeshQualityOptions, ModelLibrary
 export * from './model-library-insert.js';
 export * from './kcad-catalog-insert.js';
 
-export {getBundledFontData} from './font-profile.js';
+export {getBundledFontData,textProfileContours} from './font-profile.js';
 
 export {GeometryResourceLimitError} from './limits.js';
 

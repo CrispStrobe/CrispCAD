@@ -8,6 +8,7 @@
 // back to Manifold or to a mesh.
 import { chamferEdges } from './edge-bevel.js';
 import { codeShapeOperation, compileCode, shortHash, CadCodeError, smoothLoftCurves, smoothLoftVolume, sketchBulgeMidpoint, sweepLayout, type ProfileArcs, type SweepDefinition, type CodeProgram, type CodeShape, type CodeProfile } from '@brickwright/cad-core';
+import { textProfileContours } from '@brickwright/cad-geometry';
 import { exactCoil, exactThread } from './helix.js';
 import { nameExtruded, nameHull, nameLoft, nameNumbered, namePolyhedron, nameRevolved, nameRoundedBox, polygonSource, profileSource, shapeOperands, type ScriptNames } from './face-names.js';
 import { convexHull, ExactKernelError, isConvexPolyhedron, type ExactKernel, type ExactProfile, type ExactSolid, type Vec2, type Vec3 } from '@crispcad/exact-kernel';
@@ -100,6 +101,16 @@ function arcProfile(k: ExactKernel, { points, bulges }: ProfileArcs): ExactProfi
     return bulges[i] ? { kind: 'arc' as const, via: sketchBulgeMidpoint(a, to, bulges[i]) as Vec2, to } : { kind: 'line' as const, to };
   }));
 }
+/** Lettering from the bundled outlines, the same ones the mesh kernel draws: every corner of the outline is an exact one. */
+function textProfile(k: ExactKernel, p: Extract<CodeProfile, { kind: 'text' }>): ExactProfile | null {
+  const glyphs = textProfileContours(p);
+  if (!glyphs.length) return null;
+  const reach = glyphs.map(glyph => { const x = glyph.flat().map(([v]) => v); return [Math.min(...x), Math.max(...x)] as const; });
+  // Letters that stand clear of each other are one even-odd region; where they run into each other they are joined.
+  if (reach.every(([low], i) => reach.slice(0, i).every(([, high]) => high < low))) return k.profile.polygon(glyphs.flat());
+  const [first, ...rest] = glyphs.map(glyph => k.profile.polygon(glyph));
+  return rest.length ? k.profile.union(first, ...rest) : first;
+}
 function lowerProfile(k: ExactKernel, p: CodeProfile): ExactProfile | null {
   switch (p.kind) {
     case 'empty': return null;
@@ -129,7 +140,7 @@ function lowerProfile(k: ExactKernel, p: CodeProfile): ExactProfile | null {
       const c = lowerProfile(k, p.profile);
       return c && k.profile.offset(c, p.distance, p.round);
     }
-    case 'text': return unsupported('text2d needs a font outline path, and the exact kernel package ships no font.');
+    case 'text': return textProfile(k, p);
     case 'minkowski': return unsupported('minkowski2d has no exact lowering (planar Minkowski sums of curved profiles are not exposed by this kernel adapter).');
     case 'union': case 'subtract': case 'intersect': case 'hull': {
       const children = p.profiles.map(c => lowerProfile(k, c));
