@@ -273,5 +273,5 @@ export function settledNames(topology:ExactTopology):string[]{
 /** Whether the kernel lists the faces of this shape in the same order every time, as measured (docs/CODE-MODE.md):
  * not for anything extruded, and not for unions, whose coinciding faces may fall to either operand. */
 export function steadyOrder(shape:CodeShape):boolean{
- return !['extrude','profile-extrude','union','intersect','hull','repeat'].includes(shape.kind)&&shapeOperands(shape).every(steadyOrder);
+ return !['extrude','profile-extrude','union','intersect','hull','repeat','rib'].includes(shape.kind)&&shapeOperands(shape).every(steadyOrder);
 }

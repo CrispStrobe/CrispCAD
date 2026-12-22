@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
+import {ribExpressions} from './rib-feature.js';
 import {t} from './i18n.js';
 import {EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION,needsExtendedSketchConstraintsVersion,outlineRelationsForSolve} from './outline-relations.js';
 import {regionEdgeLengthsMatch} from './region-edge-lengths.js';
@@ -410,6 +411,7 @@ export function designGraph(doc:CadDocument):DesignGraphEntry[] {
   for(const s of Object.values(doc.sketches??{}))entries.push({key:`sketch:${s.id}`,id:s.id,kind:'sketch',label:s.name,dependencies:[...new Set(sketchExpressions(s).flatMap(references))]});
   for(const n of Object.values(doc.nodes)){const deps=constructionInputs(n).map(id=>`feature:${id}`);
     if(isSketchFeature(n))deps.push(`sketch:${n.sketchId}`,...sketchFeatureExpressions(n).flatMap(references));
+    if(n.kind==='rib')deps.push(`sketch:${n.sketchId}`,...ribExpressions(n).flatMap(references));
     if((n.kind==='mirror'||n.kind==='split')&&typeof n.offset==='string')deps.push(...references(n.offset));
     if(n.kind==='pattern')deps.push(...patternExpressions(n.pattern).flatMap(references));
     if(n.kind==='exact-feature'){deps.push(...exactFeatureExpressions(n).flatMap(references));if(n.sketchId)deps.push(`sketch:${n.sketchId}`);}

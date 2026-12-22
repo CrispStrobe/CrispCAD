@@ -59,6 +59,7 @@ function modelRecords(document:CadDocument):RecordSpec[]{
   for(const binding of doc.parametric?.bindings??[])if(binding.nodeId===id){const name=codeParameter(binding.property);if(name===undefined)put(metadata,pathFor(raw,binding.property),new Formula(binding.expression));else (metadata.drives??={})[name]=new Formula(binding.expression);}
   if(raw.kind==='extrusion'&&typeof raw.distance==='string')metadata.distance=new Formula(raw.distance);
   if(raw.kind==='pattern')metadata.pattern=mapPatternScalars(raw.pattern,value=>typeof value==='string'?new Formula(value):value);
+  if(raw.kind==='rib')for(const key of ['thickness','draft'] as const)if(typeof raw[key]==='string')metadata[key]=new Formula(raw[key] as string);
   if((raw.kind==='mirror'||raw.kind==='split')&&typeof raw.offset==='string')metadata.offset=new Formula(raw.offset);
   if(raw.kind==='exact-feature')for(const key of ['size','endSize','distance2','angle'] as const)if(typeof raw[key]==='string')metadata[key]=new Formula(raw[key] as string);
   if(raw.kind==='revolution')for(const key of ['angle','axisOffset'] as const){
@@ -118,9 +119,9 @@ function parseRecords(source:string):SourceRecord[]{
   if(['Identifier','BinaryExpression','LogicalExpression','ConditionalExpression','UnaryExpression'].includes(node.type)||node.type==='CallExpression'&&node.callee.type==='Identifier')return new Formula(source.slice(node.start,node.end));
   return fail(t('Unsupported design source expression'),node.start,'unsupported-feature');
  }
- const allowed=new Set(['project','parameter','sketch','box','cylinder','sphere','combine','mesh','code','extrusion','revolution','mirror','pattern','exactFeature','exactBody','hole','split','instance','generated','surface','roots','joints','sources']);const records:SourceRecord[]=[],keys=new Set<string>();
+ const allowed=new Set(['project','parameter','sketch','box','cylinder','sphere','combine','mesh','code','extrusion','revolution','mirror','pattern','exactFeature','exactBody','hole','split','rib','instance','generated','surface','roots','joints','sources']);const records:SourceRecord[]=[],keys=new Set<string>();
  for(const node of tree!.body){if(node.type==='EmptyStatement')continue;const call=node.expression;if(node.type!=='ExpressionStatement'||call?.type!=='CallExpression'||call.callee.type!=='Identifier'||!allowed.has(call.callee.name)||call.arguments.some((arg:Ast)=>arg.type==='SpreadElement'))fail(t('Use declarative design calls only'),node.start,'unsupported-feature');
-  const kind=call.callee.name,args=call.arguments.map(literal),isBody=['box','cylinder','sphere','combine','mesh','code','extrusion','revolution','mirror','pattern','exactFeature','exactBody','hole','split','instance','generated','surface'].includes(kind),identified=isBody||kind==='parameter'||kind==='sketch';
+  const kind=call.callee.name,args=call.arguments.map(literal),isBody=['box','cylinder','sphere','combine','mesh','code','extrusion','revolution','mirror','pattern','exactFeature','exactBody','hole','split','rib','instance','generated','surface'].includes(kind),identified=isBody||kind==='parameter'||kind==='sketch';
   if(identified&&(typeof args[0]!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(args[0])||['constructor','prototype','__proto__'].includes(args[0])))fail(t('Design records require a stable identifier'),call.start);
   const key=identified?`${isBody?'node':kind}:${args[0]}`:kind;if(keys.has(key))fail(t('Duplicate design source record'),call.start);keys.add(key);records.push({key,kind,args,node,call});if(records.length>MODEL_SOURCE_LIMITS.records)fail(t('Too many design source records'),call.start,'resource-limit');
  }
@@ -205,6 +206,7 @@ export function compileModelSource(source:string,context:CadDocument,options:{re
     pattern.sweep=restore(pattern.sweep);
    }
   }
+  if(node.kind==='rib')for(const key of ['thickness','draft'])if(node[key] instanceof Formula)node[key]=node[key].expression;
   if((node.kind==='mirror'||node.kind==='split')&&node.offset instanceof Formula)node.offset=node.offset.expression;
   if(node.kind==='exact-feature'&&node.size instanceof Formula)node.size=node.size.expression;
   if(node.kind==='revolution')for(const key of ['angle','axisOffset'])if(node[key] instanceof Formula)node[key]=node[key].expression;

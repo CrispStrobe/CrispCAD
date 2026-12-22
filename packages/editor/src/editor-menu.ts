@@ -175,6 +175,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('object',2,'mirror','Mirror body',{requires:'oneBody',toolbar:'edit',short:'Mirror',hint:'Mirror a selected body across a plane'}),
  entry('object',2,'pattern','Pattern body',{requires:'oneBody',toolbar:'edit',short:'Pattern',hint:'Repeat a selected body in a line or circle'}),
  entry('object',2,'split-body','Split body…',{requires:'oneBody',toolbar:'edit',short:'Split',hint:'Cut a selected body into two at a plane'}),
+ entry('object',2,'rib','Rib',{requires:'oneBody',hint:'Turn an open sketch line into a wall of the selected body'}),
  entry('object',2,'drop','Drop to workplane',{requires:'canDelete'}),
  entry('object',2,'align-bodies','Align & Distribute',{requires:'hasBodies',hint:'Align or distribute selected bodies along X, Y or Z'}),
  entry('object',2,'convert-solid','Convert mesh to solid',{requires:'hasBodies',hint:'Convert a flat Z-extruded triangle mesh into an editable solid'}),

@@ -75,7 +75,7 @@ export interface CommandArgumentSpec {
  readonly repeated?:boolean;
 }
 /** Availability flags known to the editor; used by the command palette. */
-export type CommandAvailability='canWrapBody'|'canDrop'|'canEditMirror'|'canEditPattern'|'canEditSplit'|'canUndo'|'canRedo'|'hasSelection'|'canDelete'|'canCombine'|'canExport'|'hasBodies'|'ready';
+export type CommandAvailability='canWrapBody'|'canDrop'|'canEditMirror'|'canEditPattern'|'canEditSplit'|'canEditRib'|'canUndo'|'canRedo'|'hasSelection'|'canDelete'|'canCombine'|'canExport'|'hasBodies'|'ready';
 export interface CommandPaletteSpec {readonly label:string;readonly keywords?:string;
  /** What other CAD apps call this tool (push/pull, pocket, fillet, Fase, …): found by the palette and ranked first when typed whole. */
  readonly otherNames?:readonly string[];readonly requires?:CommandAvailability;readonly order:number}
@@ -121,6 +121,7 @@ const drafting:readonly Draft[]=[
  {name:'pipe',aliases:[],description:'Make a round pipe or rod along a path sketch',usage:'pipe "PathSketch" <diameter mm> [--wall <mm>] [--name "name"]',category:'feature',editsModel:true,arguments:[arg('path','sketch'),arg('diameter','number',{min:.02,max:100000})],headless:true},
  {name:'thread',aliases:['screw-thread'],description:'Model an ISO metric screw thread: a threaded rod, or the thread in a hole, with a gap for printing',usage:'thread <M8|M8x1|8x1.25> <length|through <thickness>> [internal] [left] [gap <mm>] [ends both|start|end|none] [at X,Y,Z] [axis X,Y,Z] [in body] [--name "name"]',category:'create',editsModel:true,arguments:[arg('size','keyword'),arg('length','number',{optional:true,min:.05,max:100000})],headless:true},
  {name:'coil',aliases:['helix','spring'],description:'Make a spring: a round or flat wire wound about an axis, straight or tapered',usage:'coil <radius> wire <mm|WxH> turns <n> pitch <mm>|height <mm> [end <radius>] [left] [at X,Y,Z] [axis X,Y,Z] [--name "name"]',category:'create',editsModel:true,arguments:[arg('radius','number',{min:.01,max:100000})],headless:true},
+ {name:'rib',aliases:['web','gusset'],description:'Make a rib: a wall along an open sketch line that runs on to the walls of a body and becomes part of it',usage:'rib ["body"|id] "Line sketch" <thickness> [back|front|left|right] [draft <degrees>] [--name "name"]',category:'feature',editsModel:true,arguments:[arg('targets','bodies',{optional:true}),arg('line','sketch'),arg('thickness','number',{min:.01,max:100000}),arg('side','keyword',{optional:true,values:['back','front','left','right']})],headless:true},
  {name:'datum-plane',aliases:[],description:'Create, list or delete reusable offset/angled datum planes for sketches',usage:'datum-plane add <XY|XZ|YZ> [--offset <mm>] [--tilt-x <deg>] [--tilt-y <deg>] [--tilt-z <deg>] [--name "name"] | datum-plane list | datum-plane delete <name|id>',category:'feature',editsModel:true,arguments:[arg('action','keyword')],headless:true},
  {name:'step',aliases:[],description:'List, suppress/unsuppress, or reorder wrapper steps on a body feature timeline',usage:'step list ["body"] | step suppress <stepId> | step unsuppress <stepId> | step move <stepId> <earlier|later>',category:'feature',editsModel:true,arguments:[arg('action','keyword')],headless:true},
  {name:'project-sketch',aliases:[],description:'Project a closed master sketch onto another plane or datum plane with optional clearance offset',usage:'project-sketch <sketch> <XY|XZ|YZ|datum> [--offset <mm>] [--extrude <mm>] [--name "name"]',category:'feature',editsModel:true,arguments:[arg('sketch','sketch'),arg('plane','keyword')],headless:true},
@@ -229,6 +230,8 @@ const palette:readonly PaletteDraft[]=[
  {command:'fasten',label:'Fasten holes',alias:'screw bolt nut washer insert fastener'},
  {command:'split-body',label:'Split body',alias:'cut plane halves section separate',requires:'canWrapBody'},
  {command:'edit-split',label:'Edit split',requires:'canEditSplit'},
+ {command:'rib',label:'Rib',alias:'web gusset stiffener wall brace',requires:'canWrapBody'},
+ {command:'edit-rib',label:'Edit rib',requires:'canEditRib'},
  {command:'print-estimate',label:'Filament and time',alias:'filament weight grams print time duration slicer estimate infill walls',requires:'hasBodies'},
  {command:'lay-flat',label:'Put a face on the bed',alias:'lay flat orient bottom print bed rotate',requires:'hasSelection'},
  {command:'fit-bed',label:'Split to fit the bed',alias:'too large print bed pieces pins dowels cut',requires:'hasSelection'},

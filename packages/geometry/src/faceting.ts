@@ -3,10 +3,11 @@
 // primitive's own error is known (a circle with n sides has (n/2)·sin(2π/n)·r² instead of π·r²), and it carries
 // through joins, cuts and intersections: where two such results differ, at least one of their parts differs. So the
 // errors of the parts, added up, are the most the volume of any combination can be off. No factor for safety is in here.
-import {meshForm,evaluateExtrusion,evaluatePattern,evaluateRevolution,featureValue,holeProfile,sketchBulgeArc,sketchBulgeTessellation,smoothLoftCurves,smoothLoftVolume,SMOOTH_LOFT_TOLERANCE,arcSteps,pathContour} from '@brickwright/cad-core';
+import {meshForm,evaluateExtrusion,evaluatePattern,evaluateRib,evaluateRevolution,featureValue,holeProfile,sketchBulgeArc,sketchBulgeTessellation,smoothLoftCurves,smoothLoftVolume,SMOOTH_LOFT_TOLERANCE,arcSteps,pathContour} from '@brickwright/cad-core';
 import type {CadDocument,CodeProfile,CodeShape,SketchLoop,SketchPoint,SketchProfile,SolidNode,Vec3} from '@brickwright/cad-core';
 import type {CrossSection,Manifold,ManifoldToplevel} from 'manifold-3d';
 import {sweepFaceting} from './sweep.js';
+import {ribFaceting} from './rib.js';
 import {coilFaceting,threadFaceting} from './helix.js';
 
 /** The most the volume can be off (mm³), and the most the surface can stand back from the curve (mm). */
@@ -142,6 +143,7 @@ export function shapeFaceting(shape:CodeShape,tools:FacetingTools,cache=new Map<
     return {volume:whole+off+chords*solid.surfaceArea(),sag:twist+chords};
    }
    case 'move':case 'rotate':case 'mirror':case 'axisRotate':return under(shape.shape);
+   case 'rib':return ribFaceting(under(shape.shape),shape.rib,tools.solid(shape).surfaceArea());
    case 'scale':return scaled(under(shape.shape),shape.vector);
    case 'affine':{const m=shape.matrix,columns=[0,1,2].map(c=>Math.hypot(m[c],m[4+c],m[8+c]));return scaled(under(shape.shape),columns);}
    case 'resize':{
@@ -218,6 +220,7 @@ export function nodeFaceting(doc:CadDocument,id:string,tools:FacetingTools,cache
    case 'extrusion':{const f=sketchFaceting(doc.sketches![node.sketchId].profile,doc);return {volume:f.area*evaluateExtrusion(node,doc).distance,sag:f.sag};}
    case 'revolution':{const {contour,angle,axisOffset}=evaluateRevolution(node,doc),outer=contour.map(([x,y]):[number,number]=>[x-axisOffset,y]);return turned([outer],sketchFaceting(doc.sketches![node.sketchId].profile,doc),angle,tools.turnSegments);}
    case 'mirror':case 'split':return under(node.source);
+   case 'rib':return ribFaceting(under(node.source),evaluateRib(node,doc),tools.local(id).surfaceArea());
    case 'pattern':{const f=under(node.source);return {volume:f.volume*evaluatePattern(node,doc).count,sag:f.sag};}
    case 'boolean':return total(node.inputs.map(under));
    case 'instance':{const source=doc.nodes[node.source];under(node.source);return scaled(cache.get('local:'+node.source)??NONE,source.transform.scale);}

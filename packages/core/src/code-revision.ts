@@ -17,19 +17,19 @@
 // The loft pairing option (`loft([...], {pairing: "closest"})`, 2026-11-27) is the same in both
 // revisions too; a document holding a program that writes it is document version 46.
 // `sweep` (2026-12-22) is the same in both revisions; a document holding a program that calls it is version 88.
-// So are `thread` and `coil` (2026-12-22), with document version 90.
+// So are `thread` and `coil` (2026-12-22), with document version 90, and `rib` with document version 91.
 import {compileCode} from './code.js';
-import {HELIX_DOCUMENT_VERSION,PATH_PROFILE_DOCUMENT_VERSION,SWEEP_DOCUMENT_VERSION} from './document-version.js';
+import {HELIX_DOCUMENT_VERSION,RIB_DOCUMENT_VERSION,PATH_PROFILE_DOCUMENT_VERSION,SWEEP_DOCUMENT_VERSION} from './document-version.js';
 import type {CodeProgram} from './code.js';
 import type {CadDocument} from './document.js';
 import {sameModelValue} from './model-source.js';
 
-interface Uses {loft:boolean;smooth:boolean;pairing:boolean;sweep:boolean;path:boolean;helix:boolean}
+interface Uses {loft:boolean;smooth:boolean;pairing:boolean;sweep:boolean;path:boolean;helix:boolean;rib:boolean}
 const loftUse=new WeakMap<CodeProgram,Uses|undefined>();
 function loftCalls(program:CodeProgram):Uses|undefined{
  if(loftUse.has(program))return loftUse.get(program);
  let uses:Uses|undefined;
- try{const compiled=compileCode(program);uses={loft:compiled.usesLoft,smooth:compiled.usesSmoothLoft,pairing:compiled.usesLoftPairing,sweep:compiled.usesSweep,path:compiled.usesPath,helix:compiled.usesHelix};}catch{uses=undefined;}
+ try{const compiled=compileCode(program);uses={loft:compiled.usesLoft,smooth:compiled.usesSmoothLoft,pairing:compiled.usesLoftPairing,sweep:compiled.usesSweep,path:compiled.usesPath,helix:compiled.usesHelix,rib:compiled.usesRib};}catch{uses=undefined;}
  if(uses!==undefined&&Object.isFrozen(program))loftUse.set(program,uses);
  return uses;
 }
@@ -45,12 +45,12 @@ export function hasTriangulatedLofts(program:CodeProgram):boolean{
 }
 /** Apply the revision rules to the code nodes a commit changed (`previous` → `draft`). */
 export function normalizeCodeRevisions(previous:CadDocument,draft:CadDocument):void{
- let ruled=false,smooth=false,pairing=false,sweep=false,path=false,helix=false;
+ let ruled=false,smooth=false,pairing=false,sweep=false,path=false,helix=false,rib=false;
  for(const [id,node] of Object.entries(draft.nodes)){
   if(node.kind!=='code')continue;
   smooth||=programUsesSmoothLoft(node.program)===true;
   pairing||=programUsesLoftPairing(node.program)===true;
-  sweep||=loftCalls(node.program)?.sweep===true;path||=loftCalls(node.program)?.path===true;helix||=loftCalls(node.program)?.helix===true;
+  sweep||=loftCalls(node.program)?.sweep===true;path||=loftCalls(node.program)?.path===true;helix||=loftCalls(node.program)?.helix===true;rib||=loftCalls(node.program)?.rib===true;
   const before=previous.nodes[id],old=before?.kind==='code'?before.program:undefined;
   if(old&&(old===node.program||sameModelValue(old,node.program))){ruled||=node.program.version===2;continue;}
   let revision=node.program.version;
@@ -65,4 +65,5 @@ export function normalizeCodeRevisions(previous:CadDocument,draft:CadDocument):v
  if(sweep&&draft.version<SWEEP_DOCUMENT_VERSION)draft.version=SWEEP_DOCUMENT_VERSION;
  if(path&&draft.version<PATH_PROFILE_DOCUMENT_VERSION)draft.version=PATH_PROFILE_DOCUMENT_VERSION;
  if(helix&&draft.version<HELIX_DOCUMENT_VERSION)draft.version=HELIX_DOCUMENT_VERSION;
+ if(rib&&draft.version<RIB_DOCUMENT_VERSION)draft.version=RIB_DOCUMENT_VERSION;
 }

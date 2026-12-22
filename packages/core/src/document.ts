@@ -9,7 +9,7 @@ import type {ModelProvenance} from './model-provenance.js';
 import {FACE_PROVENANCE_DOCUMENT_VERSION,documentUsesFaceProvenance,documentUsesFeatureFaces} from './exact-edge-references.js';
 import {t as translate} from './i18n.js';
 import {checkModelSource} from './model-source.js';
-import {isDocumentVersion,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION,FEATURE_TIMELINE_DOCUMENT_VERSION,SWEEP_DOCUMENT_VERSION,PATH_PROFILE_DOCUMENT_VERSION,HELIX_DOCUMENT_VERSION} from './document-version.js';
+import {isDocumentVersion,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION,FEATURE_TIMELINE_DOCUMENT_VERSION,SWEEP_DOCUMENT_VERSION,PATH_PROFILE_DOCUMENT_VERSION,HELIX_DOCUMENT_VERSION,RIB_DOCUMENT_VERSION} from './document-version.js';
 import type {ModelSource} from './model-source.js';
 import {compileCode} from './code.js';
 import type {CodeProgram} from './code.js';
@@ -31,6 +31,8 @@ import {checkHoleShape} from './fasteners.js';
 import type {HoleFeature} from './fasteners.js';
 import {checkSplitShape,evaluateSplit} from './split.js';
 import type {SplitFeature} from './split.js';
+import {checkRibShape,evaluateRib} from './rib-feature.js';
+import type {RibFeature} from './rib-feature.js';
 import {checkInstanceShape,checkInstances,modelInputs as instanceModelInputs} from './instances.js';
 import type {InstanceShape} from './instances.js';
 import { checkPhysics } from './physics.js';
@@ -44,19 +46,19 @@ import type { PartPhysics, CadJoint } from './physics.js';
 export type Vec3 = [number, number, number];
 export interface Transform { position: Vec3; rotation: Vec3; scale: Vec3 }
 export type Primitive = { kind: 'box'; size: Vec3 } | { kind: 'cylinder'; radius: number; height: number; segments: number } | { kind: 'sphere'; radius: number; segments: number };
-export type Shape = Primitive | InstanceShape | HoleFeature | ExtrusionFeature | RevolutionFeature | MirrorFeature | PatternFeature | SplitFeature | ExactFeature | ExactBody | SurfaceShape | {kind:'code';program:CodeProgram;display?:ExactFeatureDisplay} | { kind: 'boolean'; operation: 'union' | 'subtract' | 'intersect'; inputs: string[]; useHoleRoles?:true } | { kind: 'mesh'; positions: number[]; indices: number[]; surface?: true };
+export type Shape = Primitive | InstanceShape | HoleFeature | ExtrusionFeature | RevolutionFeature | MirrorFeature | PatternFeature | SplitFeature | RibFeature | ExactFeature | ExactBody | SurfaceShape | {kind:'code';program:CodeProgram;display?:ExactFeatureDisplay} | { kind: 'boolean'; operation: 'union' | 'subtract' | 'intersect'; inputs: string[]; useHoleRoles?:true } | { kind: 'mesh'; positions: number[]; indices: number[]; surface?: true };
 export type SolidNode = { id: string; name: string; color: string; transform: Transform; reference?: boolean; role?: 'solid'|'hole'; suppressed?: true; provenance?: string[]; physics?: PartPhysics; generator?:GeneratorRecipe } & Shape;
 const noInputs:readonly string[]=[];
 export function constructionInputs(node:SolidNode|undefined):readonly string[]{
   if(node?.kind==='boolean')return node.inputs;
   if(node?.kind==='exact-feature')return node.others?[node.source,...node.others]:[node.source];
-  if(node?.kind==='mirror'||node?.kind==='pattern'||node?.kind==='split')return [node.source];
+  if(node?.kind==='mirror'||node?.kind==='pattern'||node?.kind==='split'||node?.kind==='rib')return [node.source];
   return noInputs;
 }
 /** Construction inputs plus a linked instance's source (document version 51): every node whose
  * geometry a node needs. Pruning and selection still follow `constructionInputs`. */
 export const modelInputs=(node:SolidNode|undefined):readonly string[]=>instanceModelInputs(node,constructionInputs);
-export interface CadDocument { format: 'brickwright-cad'; version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75 | 76 | 77 | 78 | 79 | 80 | 81 | 82 | 83 | 84 | 85 | 86 | 87 | 88 | 89 | 90; units: 'mm'; id: string; title: string; nodes: Record<string, SolidNode>; roots: string[]; joints?: CadJoint[]; parametric?: ParametricDesign; sketches?:Record<string,PlanarSketch>; datumPlanes?:Record<string,DatumPlane>; provenance?:ModelProvenance; modelSource?:ModelSource; simulation?:SimulationSettings; tracers?:MotionTracer[]; drawings?:DrawingSheet[]; assembly?:AssemblyDesign;
+export interface CadDocument { format: 'brickwright-cad'; version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75 | 76 | 77 | 78 | 79 | 80 | 81 | 82 | 83 | 84 | 85 | 86 | 87 | 88 | 89 | 90 | 91; units: 'mm'; id: string; title: string; nodes: Record<string, SolidNode>; roots: string[]; joints?: CadJoint[]; parametric?: ParametricDesign; sketches?:Record<string,PlanarSketch>; datumPlanes?:Record<string,DatumPlane>; provenance?:ModelProvenance; modelSource?:ModelSource; simulation?:SimulationSettings; tracers?:MotionTracer[]; drawings?:DrawingSheet[]; assembly?:AssemblyDesign;
  /** Document version 64: requirements kept in the model (requirements.ts). */
  requirements?:Requirement[];
  /** Document version 66: building instructions, steps and LDraw part numbers (instructions.ts). */
@@ -162,7 +164,7 @@ export function checkDocument(value: unknown): CadDocument {
     if (!idOk(id) || !record(raw) || raw.id !== id || !text(raw.name) || typeof raw.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(raw.color)) fail(translate`bad node ${id}`);
     if(raw.surface!==undefined&&((value.version as number)<30||raw.kind!=='mesh'||raw.surface!==true||raw.reference!==true))fail(translate('Surface meshes require a reference body and document version 30'));
     if(raw.role!==undefined&&((value.version as number)<7||!['solid','hole'].includes(String(raw.role))||raw.reference===true))fail(translate('Invalid solid/hole role'));
-    if(raw.suppressed!==undefined&&((value.version as number)<FEATURE_TIMELINE_DOCUMENT_VERSION||raw.suppressed!==true||!['mirror','pattern','split','exact-feature'].includes(String(raw.kind))))fail(translate('Feature step suppression requires document version 84 on a wrapper feature'));
+    if(raw.suppressed!==undefined&&((value.version as number)<FEATURE_TIMELINE_DOCUMENT_VERSION||raw.suppressed!==true||!['mirror','pattern','split','rib','exact-feature'].includes(String(raw.kind))))fail(translate('Feature step suppression requires document version 84 on a wrapper feature'));
     if(raw.useHoleRoles!==undefined&&((value.version as number)<7||raw.kind!=='boolean'||raw.operation!=='union'||raw.useHoleRoles!==true))fail(translate('Invalid solid/hole combination'));
     const t = raw.transform;
     if(raw.generator!==undefined){if(value.version===1)fail(translate('shape recipes require version 2 or later'));checkGenerator(raw.generator);}
@@ -174,7 +176,7 @@ export function checkDocument(value: unknown): CadDocument {
         if (!num(raw.radius, 0.01, 50000) || !num(raw.height, 0.01, 100000) || !Number.isInteger(raw.segments) || !num(raw.segments, 12, 256)) fail(translate`bad cylinder on ${id}`); break;
       case 'sphere':
         if (!num(raw.radius, 0.01, 50000) || !Number.isInteger(raw.segments) || !num(raw.segments, 12, 256)) fail(translate`bad sphere on ${id}`); break;
-      case 'code': if((value.version as number)<4)fail(translate('code objects require version 4'));if((raw.program as CodeProgram|undefined)?.version===2&&(value.version as number)<42)fail(translate('CAD Script revision 2 (ruled lofts) requires document version 42'));{const compiled=compileCode(raw.program as CodeProgram);if(compiled.usesSmoothLoft&&(value.version as number)<43)fail(translate('CAD Script smoothLoft requires document version 43'));if(compiled.usesLoftPairing&&(value.version as number)<46)fail(translate('CAD Script loft pairing requires document version 46'));if(compiled.usesSweep&&(value.version as number)<SWEEP_DOCUMENT_VERSION)fail(translate('CAD Script sweep requires document version 88'));if(compiled.usesHelix&&(value.version as number)<HELIX_DOCUMENT_VERSION)fail(translate('CAD Script thread and coil require document version 90'));if(compiled.usesPath&&(value.version as number)<PATH_PROFILE_DOCUMENT_VERSION)fail(translate('CAD Script path2d requires document version 89'));if(Object.keys(compiled.fits).length&&(value.version as number)<PRINTER_FITS_DOCUMENT_VERSION)fail(translate('A CAD Script parameter that names a printer fit requires document version 69'));if((compiled.usesExactPostOp||raw.display!==undefined)&&(value.version as number)<DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION)fail(translate('CAD Script exact post-operations (fillet, chamfer, shell) require document version 83'));if(raw.display!==undefined&&!checkCodeDisplay(raw.display))fail(translate`bad exact display mesh on ${id}`);}break;
+      case 'code': if((value.version as number)<4)fail(translate('code objects require version 4'));if((raw.program as CodeProgram|undefined)?.version===2&&(value.version as number)<42)fail(translate('CAD Script revision 2 (ruled lofts) requires document version 42'));{const compiled=compileCode(raw.program as CodeProgram);if(compiled.usesSmoothLoft&&(value.version as number)<43)fail(translate('CAD Script smoothLoft requires document version 43'));if(compiled.usesLoftPairing&&(value.version as number)<46)fail(translate('CAD Script loft pairing requires document version 46'));if(compiled.usesSweep&&(value.version as number)<SWEEP_DOCUMENT_VERSION)fail(translate('CAD Script sweep requires document version 88'));if(compiled.usesRib&&(value.version as number)<RIB_DOCUMENT_VERSION)fail(translate('CAD Script rib requires document version 91'));if(compiled.usesHelix&&(value.version as number)<HELIX_DOCUMENT_VERSION)fail(translate('CAD Script thread and coil require document version 90'));if(compiled.usesPath&&(value.version as number)<PATH_PROFILE_DOCUMENT_VERSION)fail(translate('CAD Script path2d requires document version 89'));if(Object.keys(compiled.fits).length&&(value.version as number)<PRINTER_FITS_DOCUMENT_VERSION)fail(translate('A CAD Script parameter that names a printer fit requires document version 69'));if((compiled.usesExactPostOp||raw.display!==undefined)&&(value.version as number)<DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION)fail(translate('CAD Script exact post-operations (fillet, chamfer, shell) require document version 83'));if(raw.display!==undefined&&!checkCodeDisplay(raw.display))fail(translate`bad exact display mesh on ${id}`);}break;
       case 'extrusion': case 'revolution': break; // Full versioned feature validation follows graph validation.
       case 'pattern':
         if((value.version as number)<14||!idOk(raw.source)||!Object.hasOwn(nodes,raw.source))fail(translate`bad pattern source on ${id}`);
@@ -184,6 +186,9 @@ export function checkDocument(value: unknown): CadDocument {
         break;
       case 'hole':
         if(!checkHoleShape(raw,value.version as number))fail(translate`bad standard hole on ${id} (requires document version 47, the hole role and consistent bore, seat and depth)`);
+        break;
+      case 'rib':
+        if(!checkRibShape(raw,value.version as number,source=>idOk(source)&&Object.hasOwn(nodes,source),sketch=>idOk(sketch)&&record(value.sketches)&&Object.hasOwn(value.sketches,sketch)))fail(translate`bad rib on ${id} (requires document version 91, an existing source body, a sketch, a side and a thickness)`);
         break;
       case 'split':
         if(!checkSplitShape(raw,value.version as number,source=>idOk(source)&&Object.hasOwn(nodes,source)))fail(translate`bad split on ${id} (requires document version 49, an existing source body, a non-zero plane normal and a side)`);
@@ -245,7 +250,7 @@ export function checkDocument(value: unknown): CadDocument {
   checkSimulation(value as unknown as CadDocument);
   checkParametricDesign(value as unknown as CadDocument);
   checkFeatures(value as unknown as CadDocument);
-  for(const node of Object.values(nodes) as SolidNode[])if(node.kind==='split')evaluateSplit(node,value as unknown as CadDocument);
+  for(const node of Object.values(nodes) as SolidNode[])if(node.kind==='split')evaluateSplit(node,value as unknown as CadDocument);else if(node.kind==='rib')evaluateRib(node,value as unknown as CadDocument);
   checkDrawingSheets(value as unknown as CadDocument);
   // Faces named after what made them (version 59): an older reader would take such a name for a damaged one.
   if((value.version as number)<FACE_PROVENANCE_DOCUMENT_VERSION&&documentUsesFaceProvenance(value as unknown as CadDocument))fail('this kind of face name requires document version 59');

@@ -28,6 +28,15 @@
   pipe PipeRail 10 --wall 1 --name Tube
   ```
 
+## Ribs, Webs & Gussets
+
+- **GUI:** Draw an open line with **Sketch path** (on a datum plane at the height of the rib's top, or from the side for a gusset). Select the body, open **Rib** (Object menu or `⌘K`), choose the line, the thickness and the side it grows to, and a draft if the part is to be moulded. The line need not reach the walls. **Edit rib** changes it later; the rib follows its line and its body.
+- **Terminal / CLI:**
+  ```text
+  rib Tray Middle 2 draft 1
+  rib Angle Slant 3 right
+  ```
+
 ## Open Surfaces (Grid, Ruled, Coons, Gordon Curve Network & Extend)
 
 ![Curved Coons and curve-network surface thickened into a printable solid](images/06-coons-and-network-surfaces.png)

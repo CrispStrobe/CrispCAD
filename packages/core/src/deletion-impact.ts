@@ -11,7 +11,7 @@ import type {CadDocument,SolidNode} from './document.js';
 import {describeRequirement} from './requirements.js';
 
 /** Things that go along with the deleted bodies (counted), in the order they are named. */
-export const DELETION_KINDS=['rounding','bevel','hollow','tilt','sheet','flange','bend','cutout','hem','extrusion','face-cut','surface','thickening','join','hole','mirror','pattern','split','part','mate','connector','tracer','parameter-link','explode-step'] as const;
+export const DELETION_KINDS=['rounding','bevel','hollow','tilt','sheet','flange','bend','cutout','hem','extrusion','face-cut','surface','thickening','join','hole','mirror','pattern','split','rib','part','mate','connector','tracer','parameter-link','explode-step'] as const;
 export type DeletionKind=typeof DELETION_KINDS[number];
 export interface DeletionImpact {
  /** The top-level bodies that are deleted, by id and name. */
@@ -33,7 +33,7 @@ const featureKind=(node:SolidNode):DeletionKind|undefined=>{
   extrude:'extrusion',cut:'face-cut',thicken:'thickening',join:'join',split:'split','sheet-fillet':'rounding',trim:'split',extend:'surface'} as const satisfies Record<SolidNode&{kind:'exact-feature'} extends {operation:infer O}?O&string:never,DeletionKind>)[node.operation];
  if(node.kind==='surface')return 'surface';
  if(node.kind==='hole'||node.role==='hole')return 'hole';
- if(node.kind==='mirror'||node.kind==='pattern'||node.kind==='split')return node.kind;
+ if(node.kind==='mirror'||node.kind==='pattern'||node.kind==='split'||node.kind==='rib')return node.kind;
  return undefined;
 };
 /** Whether a value holds one of the ids as a string anywhere inside it. */
@@ -65,6 +65,7 @@ function noun(kind:DeletionKind,count:number):string{
   case 'mirror':return one?t('the mirror'):t`${count} mirrors`;
   case 'pattern':return one?t('the pattern'):t`${count} patterns`;
   case 'split':return one?t('the split'):t`${count} splits`;
+  case 'rib':return one?t('the rib'):t`${count} ribs`;
   case 'part':return one?t('1 part'):t`${count} parts`;
   case 'mate':return one?t('1 mate'):t`${count} mates`;
   case 'connector':return one?t('1 connector'):t`${count} connectors`;

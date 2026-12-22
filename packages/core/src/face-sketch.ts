@@ -104,7 +104,7 @@ export function faceLeafPlacement(doc:CadDocument,source:string,name:string):Aff
   if(id===leaf&&copy===copies.length)return here;
   switch(node.kind){
    case 'boolean':for(const input of node.inputs){const found=walk(input,here,copy,undefined,depth+1);if(found)return found;}return undefined;
-   case 'split':case 'exact-feature':return walk(node.source,here,copy,undefined,depth+1);
+   case 'split':case 'rib':case 'exact-feature':return walk(node.source,here,copy,undefined,depth+1);
    case 'mirror':{
     const {axis,offset}=evaluateMirror(node,doc),m=[1,0,0,0,1,0,0,0,1];m[4*axis]=-1;const d=[0,0,0] as Vec3;d[axis]=2*offset;
     return walk(node.source,then(here,{m,d}),copy,undefined,depth+1);

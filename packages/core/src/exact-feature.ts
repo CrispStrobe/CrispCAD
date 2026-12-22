@@ -323,8 +323,8 @@ export function exactFeatureKey(doc:CadDocument,id:string):string{
   if(n.kind==='surface')delete entry.display;
   if(n.kind==='exact-feature'&&n.others)entry.others=n.others.map(visit);
   if(n.kind==='boolean')entry.inputs=n.inputs.map(visit);
-  if(n.kind==='mirror'||n.kind==='split'||n.kind==='pattern'||n.kind==='exact-feature')entry.source=visit(n.source);
-  if(n.kind==='extrusion'||n.kind==='revolution'||n.kind==='exact-feature'&&n.sketchId){
+  if(n.kind==='mirror'||n.kind==='split'||n.kind==='rib'||n.kind==='pattern'||n.kind==='exact-feature')entry.source=visit(n.source);
+  if(n.kind==='extrusion'||n.kind==='revolution'||n.kind==='rib'||n.kind==='exact-feature'&&n.sketchId){
    const sketchId=n.sketchId!,sketch=doc.sketches?.[sketchId];
    if(sketch&&!sketches.has(sketchId)){const {id:_profileId,...profile}=sketch.profile;sketches.set(sketchId,{plane:sketch.plane,profile});collect(profile);}
    entry.sketchId=sketch?canonical(sketches.get(sketchId)):null;
@@ -391,7 +391,7 @@ export function checkCodeDisplay(display:unknown):boolean{
 /** Exact features whose display is missing or out of date, in dependency order (sources first). */
 export function staleExactFeatures(doc:CadDocument,within?:readonly string[]):string[]{
  const result:string[]=[],seen=new Set<string>();
- const inputs=(n:SolidNode):readonly string[]=>n.kind==='boolean'?n.inputs:n.kind==='exact-feature'?[n.source,...(n.others??[])]:n.kind==='mirror'||n.kind==='split'||n.kind==='pattern'?[n.source]:[];
+ const inputs=(n:SolidNode):readonly string[]=>n.kind==='boolean'?n.inputs:n.kind==='exact-feature'?[n.source,...(n.others??[])]:n.kind==='mirror'||n.kind==='split'||n.kind==='rib'||n.kind==='pattern'?[n.source]:[];
  const visit=(id:string)=>{
   if(seen.has(id))return;seen.add(id);
   const n=doc.nodes[id];if(!n)return;

@@ -244,7 +244,7 @@ export function createTerminalController(session:CadSession,options:TerminalOpti
     append('output',listModel(session));return;
    }
    if(name==='clear'){if(args.length)throw new Error(t('Too many arguments. Use help for command syntax.'));entries=[];emit();return;}
-   if((name==='thread'||name==='coil')&&!tail.trim()){await options.executeEditorCommand(name);return;}
+   if((name==='thread'||name==='coil'||name==='rib')&&!tail.trim()){await options.executeEditorCommand(name);return;}
    if((name==='hole'||name==='part')&&!tail.trim()){await options.executeEditorCommand(name==='hole'?'hole':'standard-part');return;}
    if(name==='hole'||name==='fasten'||name==='part'){const command=name==='hole'?parseHoleCommand(session,tail):name==='fasten'?parseFastenCommand(session,tail,{generated:presetBuilder}):parsePartCommand(session,tail,{generated:presetBuilder});append('output',journal.withInvocation(command.invocation,()=>command.run()));return;}
    if(name==='fasteners'){append('output',fastenerTable(tail));return;}

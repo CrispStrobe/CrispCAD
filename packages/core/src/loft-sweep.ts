@@ -8,6 +8,7 @@ import {evaluateDatumPlane,evaluateSketch,featureValue,isDatumPlane,isFacePlane,
 import type {FeatureScalar,PlanarSketch} from './features.js';
 import {sketchBulgeMidpoint} from './sketch-outline.js';
 import type {SketchPoint} from './sketch-outline.js';
+import type {SweepPath} from './code-sweep.js';
 
 const round4=(v:number)=>{const r=Math.round(v*1e4)/1e4;return Object.is(r,-0)?0:r;};
 
@@ -83,8 +84,8 @@ function sketchProfileSource(doc:CadDocument,sketch:PlanarSketch):string{
  const loops=[contour,...holes].map((points,i)=>{const loop=p.kind==='region'?p.loops.find(l=>l.id===loopIds?.[i]):undefined;if(loop?.kind==='circle')return circle(loop.center,loop.radius,loop.segments);const drawn=loop??(p.kind==='outline'?p:undefined);return drawn&&'bulges' in drawn&&drawn.bulges?.some(Boolean)?arcsSource(drawn.points,drawn.bulges):`polygon2d(${points2(points)})`;});
  return loops.length===1?loops[0]:`subtract2d(${loops.join(', ')})`;
 }
-/** A sketch as a sweep path: its lines and arcs where it lies in the model. */
-function sketchPathSource(doc:CadDocument,sketch:PlanarSketch):string{
+/** A sketch's lines and arcs where they lie in the model, and where any point of its plane does. */
+export function sketchPath(doc:CadDocument,sketch:PlanarSketch):{path:SweepPath;place(q:SketchPoint):Vec3}{
  const p=sketch.profile;let points:SketchPoint[],bulges:readonly number[]=[],closed=true;
  if(p.kind==='region')throw new Error(t`Path sketch ${sketch.name} has several outlines. Use a sketch with one line or outline.`);
  if(p.kind==='circle'){const [x,y]=p.center??[0,0],r=featureValue(p.radius,doc);points=[[x+r,y],[x-r,y]];bulges=[1,1];}
@@ -100,9 +101,13 @@ function sketchPathSource(doc:CadDocument,sketch:PlanarSketch):string{
   const {base,rotation,position}=evaluateDatumPlane(datum,doc),[a,b,c]=rotation.map(v=>v*Math.PI/180);
   place=q=>{let [x,y,z]=sketchPoint(base,q[0],q[1],0);[y,z]=[y*Math.cos(a)-z*Math.sin(a),y*Math.sin(a)+z*Math.cos(a)];[x,z]=[x*Math.cos(b)+z*Math.sin(b),z*Math.cos(b)-x*Math.sin(b)];[x,y]=[x*Math.cos(c)-y*Math.sin(c),x*Math.sin(c)+y*Math.cos(c)];return [x+position[0],y+position[1],z+position[2]];};
  }else place=q=>sketchPoint(plane,q[0],q[1],0);
- const steps=closed?points.length:points.length-1,items=[point3(place(points[0]))];
- for(let i=0;i<steps;i++){const a=points[i],b=points[(i+1)%points.length],bulge=bulges[i]??0,to=point3(place(b));items.push(bulge?`arc(${point3(place(sketchBulgeMidpoint(a,b,bulge)))}, ${to})`:to);}
- return `[${items.join(', ')}]`;
+ const steps=closed?points.length:points.length-1,segments:SweepPath['segments']=[];
+ for(let i=0;i<steps;i++){const a=points[i],b=points[(i+1)%points.length],bulge=bulges[i]??0,to=place(b);segments.push(bulge?{kind:'arc',via:place(sketchBulgeMidpoint(a,b,bulge)),to}:{kind:'line',to});}
+ return {path:{start:place(points[0]),segments},place};
+}
+function sketchPathSource(doc:CadDocument,sketch:PlanarSketch):string{
+ const {path}=sketchPath(doc,sketch);
+ return `[${[point3(path.start),...path.segments.map(s=>s.kind==='arc'?`arc(${point3(s.via)}, ${point3(s.to)})`:point3(s.to))].join(', ')}]`;
 }
 const sweepProgram=(profile:string,path:string,options:{twist?:number;scale?:number}={}):{source:string;version:2}=>{
  const {twist=0,scale=1}=options,extra=[...(twist?[`twist: ${num(twist)}`]:[]),...(scale!==1?[`scale: ${num(scale)}`]:[])];

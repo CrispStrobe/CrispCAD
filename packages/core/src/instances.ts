@@ -46,7 +46,7 @@ export function checkInstances(doc:CadDocument){
   if(!unitScale(node.transform))fail(t`${node.name} is scaled; scale its source instead`);
  }
  for(const node of Object.values(doc.nodes)){
-  if(node.kind==='boolean'&&node.inputs.some(id=>doc.nodes[id].kind==='instance')||(node.kind==='mirror'||node.kind==='pattern'||node.kind==='split'||node.kind==='exact-feature')&&doc.nodes[node.source].kind==='instance')
+  if(node.kind==='boolean'&&node.inputs.some(id=>doc.nodes[id].kind==='instance')||(node.kind==='mirror'||node.kind==='pattern'||node.kind==='split'||node.kind==='rib'||node.kind==='exact-feature')&&doc.nodes[node.source].kind==='instance')
    fail(t('a linked instance cannot be an operand; unlink it first'));
  }
 }
@@ -101,9 +101,9 @@ export function materializeInstance(d:CadDocument,id:string,from:CadDocument,mak
   const next=key===sourceId?id:makeId();map.set(key,next);
   const n=structuredClone(from.nodes[key]) as SolidNode;n.id=next;
   if(n.kind==='boolean')n.inputs=n.inputs.map(copy);
-  if(n.kind==='mirror'||n.kind==='split'||n.kind==='pattern'||n.kind==='exact-feature')n.source=copy(n.source);
+  if(n.kind==='mirror'||n.kind==='split'||n.kind==='rib'||n.kind==='pattern'||n.kind==='exact-feature')n.source=copy(n.source);
   if(n.kind==='exact-feature')Object.assign(n,mapExactFeatureIds(n,old=>map.get(old)));
-  if(isSketchFeature(n)){
+  if(isSketchFeature(n)||n.kind==='rib'){
    let sketchId=sketches.get(n.sketchId);
    if(!sketchId){sketchId=makeId();sketches.set(n.sketchId,sketchId);const sketch=structuredClone(from.sketches![n.sketchId]);sketch.id=sketchId;sketch.profile.id=makeId();delete sketch.artworkSourceId;delete sketch.artworkProfile;(d.sketches??={})[sketchId]=sketch;}
    n.sketchId=sketchId;

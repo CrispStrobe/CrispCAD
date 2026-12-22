@@ -25,7 +25,7 @@ export interface BodyStep {
 export function primaryStepInput(node:SolidNode|undefined):string|undefined{
  if(!node)return undefined;
  if(node.kind==='boolean')return node.inputs[0];
- if(node.kind==='exact-feature'||node.kind==='mirror'||node.kind==='pattern'||node.kind==='split')return node.source;
+ if(node.kind==='exact-feature'||node.kind==='mirror'||node.kind==='pattern'||node.kind==='split'||node.kind==='rib')return node.source;
  return undefined;
 }
 
@@ -121,7 +121,7 @@ export function spliceStepBefore(
   clone.nodes[inserted.id]=inserted;
   if(target.kind==='boolean'){
    target.inputs=target.inputs.map((id,i)=>i===branchIndex?inserted.id:id);
-  }else if(target.kind==='exact-feature'||target.kind==='mirror'||target.kind==='pattern'||target.kind==='split'){
+  }else if(target.kind==='exact-feature'||target.kind==='mirror'||target.kind==='pattern'||target.kind==='split'||target.kind==='rib'){
    target.source=inserted.id;
   }
   return {document:clone,insertedId:inserted.id,downstream:[targetId,...stepsAbove(clone,targetId)]};
@@ -135,7 +135,7 @@ export function spliceStepBefore(
   else if(parent.kind==='exact-feature'){
    if(parent.source===targetId)parent.source=inserted.id;
    if(parent.others)parent.others=parent.others.map(id=>id===targetId?inserted.id:id);
-  }else if(parent.kind==='mirror'||parent.kind==='pattern'||parent.kind==='split'){
+  }else if(parent.kind==='mirror'||parent.kind==='pattern'||parent.kind==='split'||parent.kind==='rib'){
    if(parent.source===targetId)parent.source=inserted.id;
   }
   return {document:clone,insertedId:inserted.id,downstream:[parent.id,...stepsAbove(clone,parent.id)]};
@@ -145,9 +145,9 @@ export function spliceStepBefore(
 }
 
 /** True when a node is a single-input wrapper step that can be suppressed or reordered on a timeline. */
-export function isSingleInputWrapper(node:SolidNode|undefined):node is Extract<SolidNode,{kind:'mirror'|'pattern'|'split'|'exact-feature'}> {
+export function isSingleInputWrapper(node:SolidNode|undefined):node is Extract<SolidNode,{kind:'mirror'|'pattern'|'split'|'rib'|'exact-feature'}> {
  if(!node)return false;
- if(node.kind==='mirror'||node.kind==='pattern'||node.kind==='split')return true;
+ if(node.kind==='mirror'||node.kind==='pattern'||node.kind==='split'||node.kind==='rib')return true;
  if(node.kind==='exact-feature'&&!node.others?.length)return true;
  return false;
 }
@@ -182,7 +182,7 @@ export function reorderStep(doc:CadDocument,stepId:string,direction:'earlier'|'l
   else if(aboveUpper.kind==='exact-feature'){
    if(aboveUpper.source===upperId)aboveUpper.source=lowerId;
    if(aboveUpper.others)aboveUpper.others=aboveUpper.others.map(id=>id===upperId?lowerId:id);
-  }else if(aboveUpper.kind==='mirror'||aboveUpper.kind==='pattern'||aboveUpper.kind==='split'){
+  }else if(aboveUpper.kind==='mirror'||aboveUpper.kind==='pattern'||aboveUpper.kind==='split'||aboveUpper.kind==='rib'){
    if(aboveUpper.source===upperId)aboveUpper.source=lowerId;
   }
  }else{

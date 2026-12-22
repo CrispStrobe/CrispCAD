@@ -11,6 +11,8 @@ import {DEFAULT_SWEEP_STEPS,MAX_SWEEP_SEGMENTS,sweepLayout} from './code-sweep.j
 import type {SweepDefinition,SweepPath} from './code-sweep.js';
 import {DEFAULT_HELIX_STEPS,MAX_HELIX_TURNS,threadParts} from './code-helix.js';
 import type {CoilDefinition,ThreadDefinition,ThreadEnds} from './code-helix.js';
+import {MAX_RIB_DRAFT} from './rib.js';
+import type {RibDefinition} from './rib.js';
 import {ellipsoidMesh} from './code-curved.js';
 import {ellipticFrustumMesh} from './code-elliptic.js';
 // Original bounded CAD language. No OpenSCAD/JSCAD interpreter or runtime code.
@@ -25,9 +27,9 @@ export interface CodeProgram {version:1|2;language:'brickwright-cad-script';sour
 /** The revision new programs are written in. Revision 2 needs document version 42. */
 export const CAD_SCRIPT_REVISION=2 as const;
 export type CodeFaceSelector='top'|'bottom'|'front'|'back'|'left'|'right';
-export type CodeShape = {kind:'affine';matrix:number[];shape:CodeShape}|{kind:'polyhedron';points:Vec3[];faces:number[][];/** Present on revision-2 lofts with twisted sides: the sections (ascending Z, counter-clockwise) whose ruled surface the faces facet. */ruled?:Vec3[][];/** Present on `smoothLoft` through three or more sections: the sections as authored (re-started when paired closest), whose smooth surface (smoothLoftCurves) the faces sample. */smooth?:Vec3[][];/** Present with `ruled` or `smooth` on lofts with `{pairing: "closest"}`: the sections as authored, each vertex at its section's first Z, for a backend that pairs them itself (the exact kernel's `pairing: 'closest'`). */closest?:Vec3[][]}| {kind:'axisRotate';vector:Vec3;angle:number;shape:CodeShape}|{kind:'mirror';vector:Vec3;shape:CodeShape}|{kind:'resize';vector:Vec3;auto?:[boolean,boolean,boolean];shape:CodeShape}| {kind:'profile-extrude';height:number;profile:CodeProfile;twist:number;steps:number;scaleTop:[number,number]}|{kind:'revolve';profile:CodeProfile;angle:number;segments:number}|/** The profile along a path (code-sweep.ts). */{kind:'sweep';profile:CodeProfile;sweep:SweepDefinition}|/** A helical thread, and a profile wound to a spring (code-helix.ts). */{kind:'thread';thread:ThreadDefinition}|{kind:'coil';profile:CodeProfile;coil:CoilDefinition}| {kind:'empty'}| {kind:'box';size:Vec3}|{kind:'cylinder';radius:number;height:number;segments:number}|{kind:'frustum';bottom:number;top:number;height:number;segments:number}|{kind:'sphere';radius:number;segments:number}|{kind:'extrude';height:number;points:[number,number][]}|
+export type CodeShape = {kind:'affine';matrix:number[];shape:CodeShape}|{kind:'polyhedron';points:Vec3[];faces:number[][];/** Present on revision-2 lofts with twisted sides: the sections (ascending Z, counter-clockwise) whose ruled surface the faces facet. */ruled?:Vec3[][];/** Present on `smoothLoft` through three or more sections: the sections as authored (re-started when paired closest), whose smooth surface (smoothLoftCurves) the faces sample. */smooth?:Vec3[][];/** Present with `ruled` or `smooth` on lofts with `{pairing: "closest"}`: the sections as authored, each vertex at its section's first Z, for a backend that pairs them itself (the exact kernel's `pairing: 'closest'`). */closest?:Vec3[][]}| {kind:'axisRotate';vector:Vec3;angle:number;shape:CodeShape}|{kind:'mirror';vector:Vec3;shape:CodeShape}|{kind:'resize';vector:Vec3;auto?:[boolean,boolean,boolean];shape:CodeShape}| {kind:'profile-extrude';height:number;profile:CodeProfile;twist:number;steps:number;scaleTop:[number,number]}|{kind:'revolve';profile:CodeProfile;angle:number;segments:number}|/** The profile along a path (code-sweep.ts). */{kind:'sweep';profile:CodeProfile;sweep:SweepDefinition}|/** A helical thread, and a profile wound to a spring (code-helix.ts). */{kind:'thread';thread:ThreadDefinition}|{kind:'coil';profile:CodeProfile;coil:CoilDefinition}|/** A body and a wall in it (rib.ts). */{kind:'rib';shape:CodeShape;rib:RibDefinition}| {kind:'empty'}| {kind:'box';size:Vec3}|{kind:'cylinder';radius:number;height:number;segments:number}|{kind:'frustum';bottom:number;top:number;height:number;segments:number}|{kind:'sphere';radius:number;segments:number}|{kind:'extrude';height:number;points:[number,number][]}|
  {kind:'union'|'subtract'|'intersect'|'hull'|'minkowski';shapes:CodeShape[]}|{kind:'move'|'rotate'|'scale';vector:Vec3;shape:CodeShape}|{kind:'repeat';count:number;step:Vec3;shape:CodeShape}|{kind:'fillet'|'chamfer'|'shell';size:number;endSize?:number;face?:CodeFaceSelector;edgeIndices?:number[];shape:CodeShape};
-export interface CompiledCode {shape:CodeShape;parameters:Record<string,NamedParameter>;values:Record<string,Quantity>;expandedNodes:number;estimatedFaces:number;/** The source calls `loft` somewhere (whatever the parameters choose), so its revision matters. */usesLoft:boolean;/** The source calls `smoothLoft` somewhere: the document must be version 43. */usesSmoothLoft:boolean;/** A `loft` or `smoothLoft` call takes a pairing option somewhere: the document must be version 46. */usesLoftPairing:boolean;/** The source calls declarative 3D exact post-ops (`fillet`, `chamfer`, `shell`): document version 83. */usesExactPostOp:boolean;/** The source calls `sweep` somewhere: the document must be version 88. */usesSweep:boolean;/** The source calls `path2d` somewhere. */usesPath:boolean;/** The source calls `thread` or `coil` somewhere: the document must be version 90. */usesHelix:boolean;/** Parameters that name a printer fit (`param d: mm = 4.9 fit "Brick stud";`): parameter → fit name. The document must be version 69. */fits:Record<string,string>}
+export interface CompiledCode {shape:CodeShape;parameters:Record<string,NamedParameter>;values:Record<string,Quantity>;expandedNodes:number;estimatedFaces:number;/** The source calls `loft` somewhere (whatever the parameters choose), so its revision matters. */usesLoft:boolean;/** The source calls `smoothLoft` somewhere: the document must be version 43. */usesSmoothLoft:boolean;/** A `loft` or `smoothLoft` call takes a pairing option somewhere: the document must be version 46. */usesLoftPairing:boolean;/** The source calls declarative 3D exact post-ops (`fillet`, `chamfer`, `shell`): document version 83. */usesExactPostOp:boolean;/** The source calls `sweep` somewhere: the document must be version 88. */usesSweep:boolean;/** The source calls `path2d` somewhere. */usesPath:boolean;/** The source calls `thread` or `coil` somewhere: the document must be version 90. */usesHelix:boolean;/** The source calls `rib` somewhere: the document must be version 91. */usesRib:boolean;/** Parameters that name a printer fit (`param d: mm = 4.9 fit "Brick stud";`): parameter → fit name. The document must be version 69. */fits:Record<string,string>}
 export class CadCodeError extends Error {
  readonly line:number;readonly column:number;readonly detail:string;
  constructor(message:string,readonly offset:number,source:string,readonly code:string='invalid-source'){const before=source.slice(0,offset);const lines=before.split('\n');super(t`Line ${lines.length}, column ${lines.at(-1)!.length+1}: ${message}`);this.detail=message;this.name='CadCodeError';this.line=lines.length;this.column=lines.at(-1)!.length+1;}
@@ -35,7 +37,7 @@ export class CadCodeError extends Error {
 export const CODE_LIMITS=Object.freeze({sourceBytes:32768,tokens:8192,statements:256,depth:32,expandedNodes:4096,estimatedFaces:200000,repeat:64});
 interface Token {text:string;at:number}
 interface Scalar {text:string;at:number}
-type ShapeAst={kind:'reference';name:string;at:number}|{kind:'call';name:string;at:number;scalars:Scalar[];vector?:Scalar[];message?:CodeTextAst;points?:Scalar[][];faces?:Scalar[][];sections?:Scalar[][][];pairing?:LoftPairing;/** The path of `sweep`: one point for a corner or end, two (via, to) for an arc. */path?:{arc:boolean;points:Scalar[][]}[];sweepOptions?:Partial<Record<'twist'|'scale'|'segments',Scalar>>;/** The options of `thread` and `coil`: words in quotes, or numbers. */helixOptions?:Record<string,Scalar&{word?:string}>;face?:CodeFaceSelector;edgeIndexScalars?:Scalar[];profile?:ProfileAst;variable?:string;shapes:ShapeAst[]};
+type ShapeAst={kind:'reference';name:string;at:number}|{kind:'call';name:string;at:number;scalars:Scalar[];vector?:Scalar[];message?:CodeTextAst;points?:Scalar[][];faces?:Scalar[][];sections?:Scalar[][][];pairing?:LoftPairing;/** The path of `sweep`: one point for a corner or end, two (via, to) for an arc. */path?:{arc:boolean;points:Scalar[][]}[];sweepOptions?:Partial<Record<'twist'|'scale'|'segments',Scalar>>;ribOptions?:{direction?:Scalar[];draft?:Scalar};/** The options of `thread` and `coil`: words in quotes, or numbers. */helixOptions?:Record<string,Scalar&{word?:string}>;face?:CodeFaceSelector;edgeIndexScalars?:Scalar[];profile?:ProfileAst;variable?:string;shapes:ShapeAst[]};
 /** A call of the script as the parser read it: `at` is where its name starts; each argument has its text and where it starts. */
 export type CodeCallAst=Extract<ShapeAst,{kind:'call'}>;
 /** Where the source says what (PLAN.md P13): each call with its arguments, each `param` and `const`, and which call made a shape. */
@@ -117,7 +119,7 @@ function compileCodeInner(program:CodeProgram):CompiledCode {
   if(!text)fail(t('Unsupported token; use CAD expressions and modeling functions'),at);tokens.push({text:text!,at});at+=text!.length;if(tokens.length>CODE_LIMITS.tokens)limited(t('Too many source tokens'),at);
  }
  const calls:CodeCallAst[]=[],declarations:CodeDeclaration[]=[];
- let cursor=0,usesLoft=false,usesSmoothLoft=false,usesLoftPairing=false,usesExactPostOp=false,usesSweep=false,usesHelix=false;const peek=()=>tokens[cursor]?.text,offset=()=>tokens[cursor]?.at??source.length;
+ let cursor=0,usesLoft=false,usesSmoothLoft=false,usesLoftPairing=false,usesExactPostOp=false,usesSweep=false,usesHelix=false,usesRib=false;const peek=()=>tokens[cursor]?.text,offset=()=>tokens[cursor]?.at??source.length;
  const take=()=>{const token=tokens[cursor++];if(!token)fail(t('Unexpected end of source'),source.length);return token;};
  const expect=(value:string)=>{if(peek()!==value)fail(t`Expected “${value}”`,offset());return take();};
  const name=()=>{const token=take();if(!safeName(token.text))fail(t('Expected a name'),token.at);return token.text;};
@@ -141,14 +143,27 @@ function compileCodeInner(program:CodeProgram):CompiledCode {
    while(peek()===','){expect(',');call.scalars.push(scalar([',',')']));if(call.scalars.length>5)fail(t('Unexpected profile arguments'),call.at);}
   }
   // `sweep(profile, [[0,0,0], [0,0,20], arc([6,0,34],[20,0,40])], {twist: 90, scale: 0.5, segments: 96})`
-  else if(call.name==='sweep'){
-   usesSweep=true;call.profile=parseCodeProfile({peek,take,expect,scalar,fail,limited});expect(',');expect('[');call.path=[];
+  else if(call.name==='sweep'||call.name==='rib'){
+   if(call.name==='rib'){usesRib=true;call.shapes.push(shape(depth+1));}else{usesSweep=true;call.profile=parseCodeProfile({peek,take,expect,scalar,fail,limited});}
+   expect(',');expect('[');call.path=[];
    while(peek()!==']'){
     if(peek()==='arc'){take();expect('(');const via=vector();expect(',');call.path.push({arc:true,points:[via,vector()]});expect(')');}else call.path.push({arc:false,points:[vector()]});
     if(call.path.length>MAX_SWEEP_SEGMENTS+1)limited(t('The sweep path exceeds 256 segments'),call.at);if(peek()!==',')break;expect(',');
    }
    expect(']');
-   if(peek()===','){expect(',');expect('{');call.sweepOptions={};while(peek()!=='}'){const key=take();if(key.text!=='twist'&&key.text!=='scale'&&key.text!=='segments'||call.sweepOptions[key.text])return fail(t('Sweep options are twist, scale and segments'),key.at);expect(':');call.sweepOptions[key.text]=scalar([',','}']);if(peek()!==',')break;expect(',');}expect('}');}
+   if(call.name==='rib'){
+    expect(',');call.scalars.push(scalar([',',')']));
+    if(peek()===','){
+     expect(',');expect('{');call.ribOptions={};
+     while(peek()!=='}'){
+      const key=take();if(key.text!=='direction'&&key.text!=='draft'||call.ribOptions[key.text])return fail(t('Rib options are direction and draft'),key.at);expect(':');
+      if(key.text==='direction')call.ribOptions.direction=vector();else call.ribOptions.draft=scalar([',','}']);
+      if(peek()!==',')break;expect(',');
+     }
+     expect('}');
+    }
+   }
+   else if(peek()===','){expect(',');expect('{');call.sweepOptions={};while(peek()!=='}'){const key=take();if(key.text!=='twist'&&key.text!=='scale'&&key.text!=='segments'||call.sweepOptions[key.text])return fail(t('Sweep options are twist, scale and segments'),key.at);expect(':');call.sweepOptions[key.text]=scalar([',','}']);if(peek()!==',')break;expect(',');}expect('}');}
   }
   // `thread(8, 1.25, 20, {type: "internal", hand: "left", clearance: 0.1, ends: "start"})`, `coil(circle2d(1, 48), 10, 4, 6, {endRadius: 5})`
   else if(call.name==='thread'||call.name==='coil'){
@@ -231,6 +246,14 @@ function compileCodeInner(program:CodeProgram):CompiledCode {
    finally{loopBindings=outer;loopPath=outerPath;loopPasses=outerPasses;}
    return shapes.length===0?{kind:'empty'}:shapes.length===1?shapes[0]:{kind:'union',shapes};
   }
+  if(ast.name==='rib'){
+   arity(1);const point=(p:Scalar[])=>p.map(v=>number(v,'mm',-100000,100000)) as Vec3,[first,...rest]=ast.path!,{direction,draft}=ast.ribOptions??{};
+   if(!first||first.arc)return fail(t('The line of a rib starts with a point'),ast.at);
+   if(!rest.length)return fail(t('A rib needs a line with at least two points.'),ast.at);
+   const rib:RibDefinition={path:{start:point(first.points[0]),segments:rest.map(s=>s.arc?{kind:'arc' as const,via:point(s.points[0]),to:point(s.points[1])}:{kind:'line' as const,to:point(s.points[0])})},thickness:mm(0),direction:direction?direction.map(v=>number(v,'scalar',-1e6,1e6)) as Vec3:[0,0,-1],draft:draft?number(draft,'deg',0,MAX_RIB_DRAFT):0};
+   if(!(Math.hypot(...rib.direction)>1e-9))return fail(t('The rib needs a direction to grow in.'),ast.at);
+   const body=resolve(ast.shapes[0],depth+1);return body.kind==='empty'?body:{kind:'rib',shape:body,rib};
+  }
   if(ast.name==='thread'){
    arity(3);const o=ast.helixOptions??{},steps=o.segments?number(o.segments,'scalar',16,1024,true):DEFAULT_HELIX_STEPS;
    try{
@@ -299,7 +322,7 @@ function compileCodeInner(program:CodeProgram):CompiledCode {
  function budget(s:CodeShape,multiplier=1,depth=0){if(depth>32)limited(t('Expanded dependency depth exceeds 32'));expandedNodes+=multiplier;if(expandedNodes>CODE_LIMITS.expandedNodes)limited(t`Expanded shape budget exceeds ${CODE_LIMITS.expandedNodes} nodes`);if(s.kind==='empty')return;if(s.kind==='box')estimatedFaces+=12*multiplier;else if((s.kind==='cylinder'||s.kind==='frustum'))estimatedFaces+=4*s.segments*multiplier;else if(s.kind==='sphere')estimatedFaces+=.5*(Math.ceil(s.segments/4)*4)**2*multiplier;else if(s.kind==='polyhedron')estimatedFaces+=s.faces.reduce((sum,face)=>sum+face.length-2,0)*multiplier;else if(s.kind==='extrude')estimatedFaces+=4*s.points.length*multiplier;else if(s.kind==='thread')estimatedFaces+=8*s.thread.segments*((s.thread.to-s.thread.from)/s.thread.pitch+4)*multiplier;else if(s.kind==='profile-extrude'||s.kind==='revolve'||s.kind==='sweep'||s.kind==='coil'){const size=profileSize(s.profile);expandedNodes+=size.nodes*multiplier;if(expandedNodes>CODE_LIMITS.expandedNodes)limited(t`Expanded shape budget exceeds ${CODE_LIMITS.expandedNodes} nodes`);estimatedFaces+=2*size.vertices*(s.kind==='coil'?Math.ceil(s.coil.segments*s.coil.turns)+2:s.kind==='sweep'?sweepLayout(s.sweep).stations.length+1:s.kind==='revolve'?s.segments+1:s.steps+1)*multiplier;}else if('shapes' in s)s.shapes.forEach(child=>budget(child,multiplier,depth+1));else budget(s.shape,multiplier*(s.kind==='repeat'?s.count:1),depth+1);if(estimatedFaces>CODE_LIMITS.estimatedFaces)limited(t('Estimated mesh budget exceeds 200000 faces'));}
  try{budget(result);}catch(error){if(!(error instanceof CadCodeError)||error.code!=='resource-limit'||!error.detail.includes(String(CODE_LIMITS.expandedNodes)))throw error;
   const normalize=(s:CodeShape):CodeShape=>{if('shapes'in s){let children=s.shapes.map(normalize);if(s.kind==='intersect'&&children.some(c=>c.kind==='empty')||s.kind==='subtract'&&children[0]?.kind==='empty'||s.kind==='minkowski'&&children.some(c=>c.kind==='empty'))return {kind:'empty'};children=children.filter(c=>c.kind!=='empty');if(s.kind==='union')children=children.flatMap(c=>c.kind==='union'?c.shapes:[c]);return !children.length?{kind:'empty'}:children.length===1&&s.kind!=='hull'?children[0]:{...s,shapes:children};}if('profile'in s)return {...s,profile:normalizeCodeProfile(s.profile)};if('shape'in s){const child=normalize(s.shape);if(child.kind==='empty')return child;if((s.kind==='move'||s.kind==='rotate'||s.kind==='scale')&&s.vector.every(v=>v===(s.kind==='scale'?1:0)))return child;return {...s,shape:child};}return s;};result=normalize(result);expandedNodes=estimatedFaces=0;budget(result);
- }const usesPath=tokens.some(token=>token.text==='path2d');const compiled:CompiledCode={shape:result,parameters,values:Object.fromEntries(Object.keys(parameters).map(key=>[key,values![key]])),expandedNodes,estimatedFaces,usesLoft,usesSmoothLoft,usesLoftPairing,usesExactPostOp,usesSweep,usesPath,usesHelix,fits:{...fits}};
+ }const usesPath=tokens.some(token=>token.text==='path2d');const compiled:CompiledCode={shape:result,parameters,values:Object.fromEntries(Object.keys(parameters).map(key=>[key,values![key]])),expandedNodes,estimatedFaces,usesLoft,usesSmoothLoft,usesLoftPairing,usesExactPostOp,usesSweep,usesPath,usesHelix,usesRib,fits:{...fits}};
  sourceMaps.set(compiled,{calls,declarations,end:call=>callEnds.get(call)??call.at,shape:shape=>shapeSources.get(shape)});return compiled;
 }
 export const defaultCodeProgram=():CodeProgram=>({version:1,language:'brickwright-cad-script',parameters:{},source:`// A dimensioned plate with three bores. Coordinates are millimetres.\nparam width: mm = 60;\nparam depth: mm = 30;\nparam thickness: mm = 5;\nparam bore: mm = 3;\nlet plate = move([0, 0, thickness / 2], box(width, depth, thickness));\nlet holes = move([-20, 0, thickness / 2], repeat(3, [20, 0, 0], cylinder(bore, thickness * 2)));\nreturn subtract(plate, holes);\n`});

@@ -11,6 +11,8 @@ import {eulerFromMatrix,rotationMatrix} from './fasteners.js';
 import type {HoleFeature} from './fasteners.js';
 import {SPLIT_DOCUMENT_VERSION,splitSideName} from './split.js';
 import type {SplitFeature,SplitSide} from './split.js';
+import {ribInputs} from './rib-feature.js';
+import type {RibFeature,RibInputs} from './rib-feature.js';
 import type {SimulationSettings} from './simulation.js';
 // SPDX-License-Identifier: BSD-3-Clause
 import {generateModelSource,compileModelSource,updateModelSource,sameModelValue} from './model-source.js';
@@ -35,7 +37,7 @@ import {compileCode} from './code.js';
 import {hasTriangulatedLofts,normalizeCodeRevisions} from './code-revision.js';
 import {checkSketchCollection,closePathProfile,evaluateSketch,featureValue,isDatumPlane,isSketchFeature} from './features.js';
 import type {DatumPlane,PlanarSketch,SketchFacePlane,SketchPlane,SketchProfile,FeatureScalar,RevolutionFeature,MirrorFeature,PatternFeature,PatternSettings} from './features.js';
-import {DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION,FEATURE_TIMELINE_DOCUMENT_VERSION} from './document-version.js';
+import {DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION,FEATURE_TIMELINE_DOCUMENT_VERSION,RIB_DOCUMENT_VERSION} from './document-version.js';
 import {isSingleInputWrapper,reorderStep,spliceStepBefore,stepsAbove} from './body-steps.js';
 import {EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION,isOutlineCurveRule,needsExtendedSketchConstraintsVersion,outlineBulgesForCurves,outlineCurvesSatisfied,outlineRelationsForSolve,outlineSatisfiesRelations} from './outline-relations.js';
 import type {OutlineSolveRequest} from './outline-relations.js';
@@ -65,7 +67,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87){
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -95,7 +97,11 @@ function appendRevolution(doc:CadDocument,id:string,sketchId:string,inputs:Revol
   doc.roots.push(id);
   return [id];
 }
-const operationGuard=(kind:'mirror'|'pattern'|'exact-feature'|'split')=>kind==='split'?{
+const operationGuard=(kind:'mirror'|'pattern'|'exact-feature'|'split'|'rib')=>kind==='rib'?{
+  selection:t('Select one top-level body for the rib'),
+  joints:t('Detach this body’s joints before adding a rib'),
+  tracers:t('Remove this body’s motion tracers before adding a rib')
+}:kind==='split'?{
   selection:t('Select one top-level body to split'),
   joints:t('Detach this body’s joints before splitting it'),
   tracers:t('Remove this body’s motion tracers before splitting it')
@@ -115,14 +121,14 @@ const operationGuard=(kind:'mirror'|'pattern'|'exact-feature'|'split')=>kind==='
 const exactOperationName=(operation:ExactFeature['operation'],body:string)=>operation==='thicken'?t`Thickened ${body}`:operation==='join'?t`Join of ${body}`:operation==='split'?t`${body}, cut`:operation==='sheet-fillet'?t`Fillet of ${body}`:operation==='trim'?t`${body} trimmed`:operation==='extend'?t`${body} extended`:operation==='fillet'?t`Fillet of ${body}`:operation==='chamfer'?t`Chamfer of ${body}`:operation==='shell'?t`Shell of ${body}`:operation==='draft'?t`Draft of ${body}`:operation==='remove-faces'?t`Defeatured ${body}`:operation==='remove-fillets'?t`Unfilleted ${body}`:operation==='offset-faces'?t`Push-pull on ${body}`:operation==='sheet'?t`Sheet of ${body}`:operation==='flange'?t('Flange'):operation==='bend'?t('Bend'):operation==='hem'?t('Hem'):operation==='extrude'?t`Extrusion on ${body}`:operation==='cut'?t`Cut in ${body}`:t('Cut-out');
 /** The lowest document version that can hold these settings of an exact feature. */
 const exactFeatureVersion=(settings:ExactFeatureSettings)=>needsOffsetFaceVersion(settings)?OFFSET_FACE_DOCUMENT_VERSION:needsDirectFaceVersion(settings)?DIRECT_FACE_DOCUMENT_VERSION:needsVariableFilletVersion(settings)?VARIABLE_FILLET_DOCUMENT_VERSION:needsSurfaceNetworkExtendVersion(settings)?SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION:needsAdvancedSurfaceVersion(settings)?SURFACE_ADVANCED_DOCUMENT_VERSION:needsEdgeGroupVersion(settings)?EDGE_GROUP_DOCUMENT_VERSION:needsCornerReliefVersion(settings)?CORNER_RELIEF_DOCUMENT_VERSION:needsPartialFlangeVersion(settings)?PARTIAL_FLANGE_DOCUMENT_VERSION:needsHemVersion(settings)?HEM_DOCUMENT_VERSION:needsSurfaceVersion(settings)?SURFACE_DOCUMENT_VERSION:needsFaceSketchVersion(settings)?FACE_SKETCH_DOCUMENT_VERSION:needsSheetMetalVersion(settings)?SHEET_METAL_DOCUMENT_VERSION:needsExactDraftVersion(settings)?EXACT_DRAFT_DOCUMENT_VERSION:isEdgeReferences(settings.edges)?EXACT_EDGE_REFERENCE_DOCUMENT_VERSION:41;
-function appendBodyOperation(doc:CadDocument,id:string,operation:MirrorFeature|PatternFeature|ExactFeature){
+function appendBodyOperation(doc:CadDocument,id:string,operation:MirrorFeature|PatternFeature|RibFeature|ExactFeature){
   const {kind,source}=operation,body=doc.nodes[source],index=doc.roots.indexOf(source),guard=operationGuard(kind);
   if(index<0||!body||body.reference)throw new Error(guard.selection);
   if(doc.joints?.some(j=>j.bodyA===source||j.bodyB===source))throw new Error(guard.joints);
   if(doc.tracers?.some(trace=>trace.bodyId===source))throw new Error(guard.tracers);
-  upgradeModelFeatures(doc,kind==='mirror'?13:kind==='pattern'?14:exactFeatureVersion(operation));
+  upgradeModelFeatures(doc,kind==='mirror'?13:kind==='pattern'?14:kind==='rib'?RIB_DOCUMENT_VERSION:exactFeatureVersion(operation));
   const material=body.physics;
-  const name=kind==='mirror'?t`Mirror of ${body.name}`:kind==='pattern'?t`Pattern of ${body.name}`:exactOperationName(operation.operation,body.name);
+  const name=kind==='mirror'?t`Mirror of ${body.name}`:kind==='pattern'?t`Pattern of ${body.name}`:kind==='rib'?body.name:exactOperationName(operation.operation,body.name);
   doc.nodes[id]={...operation,id,name:uniqueObjectName(name,new Set(doc.roots.map(key=>doc.nodes[key].name))),
     color:body.color,transform:identityTransform(),...(body.role?{role:body.role}:{}),
     ...(material?{physics:{version:1,motion:material.motion,densityKgM3:material.densityKgM3,
@@ -131,7 +137,7 @@ function appendBodyOperation(doc:CadDocument,id:string,operation:MirrorFeature|P
   doc.roots[index]=id;
   return [id];
 }
-function guardBodyOperationEdit(doc:CadDocument,id:string,kind:'mirror'|'pattern'|'exact-feature'|'split'){
+function guardBodyOperationEdit(doc:CadDocument,id:string,kind:'mirror'|'pattern'|'exact-feature'|'split'|'rib'){
   guardConstructionEdit(doc,id);
   const guard=operationGuard(kind);
   const contains=(key:string,seen=new Set<string>()):boolean=>{
@@ -173,7 +179,7 @@ function guardConstructionEdit(doc:CadDocument,id:string){
   for(const root of Object.values(doc.nodes)){if(!root.generator||root.id===id)continue;const visited=new Set<string>();const contains=(key:string):boolean=>{if(key===id)return true;if(visited.has(key))return false;visited.add(key);const n=doc.nodes[key];return constructionInputs(n).some(contains);};if(contains(root.id))throw new Error(t`Edit ${root.name} through its shape parameters, or detach its generator first`);}
 }
 function assertSketchJointsEditable(d:CadDocument,id:string){
-  const uses=(key:string):boolean=>{const n=d.nodes[key];return isSketchFeature(n)?n.sketchId===id:constructionInputs(n).some(uses);};
+  const uses=(key:string):boolean=>{const n=d.nodes[key];return isSketchFeature(n)||n.kind==='rib'&&n.sketchId===id?n.sketchId===id:constructionInputs(n).some(uses);};
   if(d.joints?.some(j=>uses(j.bodyA)||uses(j.bodyB)))throw new Error(t('Detach joints before editing their sketches'));
 }
 function editSketch(d:CadDocument,id:string,patch:SketchPatch) {
@@ -235,7 +241,7 @@ function insertFragment(d:CadDocument,source:CadDocument,placeRoot:(root:SolidNo
         const sketches=new Map(Object.keys(source.sketches??{}).map(id=>[id,newId()]));
         for(const [id,sketch] of Object.entries(source.sketches??{})){d.sketches??={};const next=structuredClone(sketch);next.id=sketches.get(id)!;next.profile.id=newId();delete next.artworkSourceId;delete next.artworkProfile;if(typeof next.plane==='object'&&'face' in next.plane)next.plane={face:mapFaceNameIds(next.plane.face,key=>ids.get(key))};d.sketches[next.id]=next;}
         const names=new Set(d.roots.map(id=>d.nodes[id].name));
-        for (const [id, original] of Object.entries(source.nodes)) { const node = cloneNode(original); if(source.version>=5&&node.provenance)node.provenance=node.provenance.map(ref=>provenanceIds.get(ref)!); node.id = ids.get(id)!; if(isSketchFeature(node))node.sketchId=sketches.get(node.sketchId)!; if(node.kind==='exact-feature'&&node.sketchId)node.sketchId=sketches.get(node.sketchId)!; if (node.kind === 'boolean') node.inputs = node.inputs.map(input => ids.get(input)!); if(node.kind==='mirror'||node.kind==='split'||node.kind==='pattern'||node.kind==='exact-feature'||node.kind==='instance')node.source=ids.get(node.source)!; if(node.kind==='exact-feature')Object.assign(node,mapExactFeatureIds(node,key=>ids.get(key))); if (source.roots.includes(id)) placeRoot(node); d.nodes[node.id] = node; }
+        for (const [id, original] of Object.entries(source.nodes)) { const node = cloneNode(original); if(source.version>=5&&node.provenance)node.provenance=node.provenance.map(ref=>provenanceIds.get(ref)!); node.id = ids.get(id)!; if(isSketchFeature(node)||node.kind==='rib')node.sketchId=sketches.get(node.sketchId)!; if(node.kind==='exact-feature'&&node.sketchId)node.sketchId=sketches.get(node.sketchId)!; if (node.kind === 'boolean') node.inputs = node.inputs.map(input => ids.get(input)!); if(node.kind==='mirror'||node.kind==='split'||node.kind==='rib'||node.kind==='pattern'||node.kind==='exact-feature'||node.kind==='instance')node.source=ids.get(node.source)!; if(node.kind==='exact-feature')Object.assign(node,mapExactFeatureIds(node,key=>ids.get(key))); if (source.roots.includes(id)) placeRoot(node); d.nodes[node.id] = node; }
         if(!source.parametric)carryExactFeatureKeys(source,d,ids);
         const roots = source.roots.map(id => ids.get(id)!); d.roots.push(...roots);
         for(const id of roots){d.nodes[id].name=uniqueObjectName(d.nodes[id].name,names);names.add(d.nodes[id].name);}
@@ -842,7 +848,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         const connected=(key:string,seen=new Set<string>()):boolean=>{if(key===id)return true;if(seen.has(key))return false;seen.add(key);const n=d.nodes[key];return constructionInputs(n).some(child=>connected(child,seen));};
         if(d.joints?.some(j=>connected(j.bodyA)||connected(j.bodyB)))throw new Error(t('Detach joints before regenerating their bodies'));
         const map=new Map(Object.keys(source.nodes).map(key=>[key,key===source.roots[0]?id:newId()]));
-        for(const [key,node] of Object.entries(source.nodes)){const next=cloneNode(node);next.id=map.get(key)!;if(next.kind==='boolean')next.inputs=next.inputs.map(input=>map.get(input)!);if(next.kind==='mirror'||next.kind==='split'||next.kind==='pattern'||next.kind==='exact-feature')next.source=map.get(next.source)!;if(next.kind==='exact-feature')Object.assign(next,mapExactFeatureIds(next,key=>map.get(key)));d.nodes[next.id]=next;}
+        for(const [key,node] of Object.entries(source.nodes)){const next=cloneNode(node);next.id=map.get(key)!;if(next.kind==='boolean')next.inputs=next.inputs.map(input=>map.get(input)!);if(next.kind==='mirror'||next.kind==='split'||next.kind==='rib'||next.kind==='pattern'||next.kind==='exact-feature')next.source=map.get(next.source)!;if(next.kind==='exact-feature')Object.assign(next,mapExactFeatureIds(next,key=>map.get(key)));d.nodes[next.id]=next;}
         const retained=d.version>=5?[...new Set([...descendants].flatMap(key=>document.nodes[key]?.provenance??[]))]:[];
         if(d.version<5&&Object.hasOwn(previous,'provenance'))d.nodes[id].provenance=structuredClone(previous.provenance);
         const next=d.nodes[id];if(retained.length)next.provenance=retained;next.name=previous.name;next.color=previous.color;if(previous.role)next.role=previous.role;next.transform=structuredClone(previous.transform);if(options.resetScale)next.transform.scale=[1,1,1];
@@ -1031,6 +1037,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     removeSketchPath(id:string){
       commit('Delete sketch path',d=>{
         if(d.sketches?.[id]?.profile.kind!=='path')throw new Error(t('Select an open sketch path'));
+        const rib=Object.values(d.nodes).find(n=>n.kind==='rib'&&n.sketchId===id);if(rib)throw new Error(t`${rib.name} follows this line. Delete the rib first.`);
         delete d.sketches[id];
       });
     },
@@ -1095,6 +1102,25 @@ export function createCadSession(initial: CadDocument = createDocument(), option
           const target=d.nodes[half.id] as SolidNode&SplitFeature;
           target.normal=[...inputs.normal] as Vec3;target.offset=inputs.offset;
         }
+      });
+    },
+    /** A wall along an open sketch line, joined to the body it runs through (rib-feature.ts, document version 91). The body keeps its name. */
+    addRib(source:string,inputs:RibInputs,name?:string) {
+      const id=newId();
+      commit('Add rib',d=>{
+        if(d.nodes[source]?.role==='hole')throw new Error(t('Select one top-level body for the rib'));
+        const made=appendBodyOperation(d,id,{kind:'rib',ribVersion:1,source,...ribInputs(inputs)});
+        d.nodes[id].name=name??d.nodes[source].name;
+        return made;
+      });
+      return id;
+    },
+    editRib(id:string,inputs:RibInputs) {
+      commit('Edit rib',d=>{
+        const node=d.nodes[id];
+        if(node?.kind!=='rib')throw new Error(t('Select a body with a rib'));
+        guardBodyOperationEdit(d,id,node.kind);
+        delete node.draft;Object.assign(node,ribInputs(inputs));
       });
     },
     patternBody(source:string,settings:PatternSettings) {
@@ -1462,11 +1488,11 @@ export function createCadSession(initial: CadDocument = createDocument(), option
           if (map.has(id)) return map.get(id)!;
           const next = newId(); map.set(id, next); const n = cloneNode(d.nodes[id]); n.id = next;
           if (n.kind === 'boolean') n.inputs = n.inputs.map(copy);
-          if(n.kind==='mirror'||n.kind==='split'||n.kind==='pattern'||n.kind==='exact-feature')n.source=copy(n.source);
+          if(n.kind==='mirror'||n.kind==='split'||n.kind==='rib'||n.kind==='pattern'||n.kind==='exact-feature')n.source=copy(n.source);
           if(n.kind==='exact-feature')Object.assign(n,mapExactFeatureIds(n,key=>map.get(key)));
           // A sketch on a face goes with the feature that uses it, on the copy's face.
           if(n.kind==='exact-feature'&&n.sketchId&&d.sketches?.[n.sketchId]){const sketch=structuredClone(d.sketches[n.sketchId]);sketch.id=newId();sketch.profile.id=newId();delete sketch.artworkSourceId;delete sketch.artworkProfile;if(typeof sketch.plane==='object'&&'face' in sketch.plane)sketch.plane={face:mapFaceNameIds(sketch.plane.face,key=>map.get(key))};d.sketches[sketch.id]=sketch;n.sketchId=sketch.id;}
-          if(isSketchFeature(n)){let sketchId=copiedSketches.get(n.sketchId);if(!sketchId){sketchId=newId();copiedSketches.set(n.sketchId,sketchId);const sketch=structuredClone(d.sketches![n.sketchId]);sketch.id=sketchId;sketch.profile.id=newId();delete sketch.artworkSourceId;delete sketch.artworkProfile;d.sketches![sketchId]=sketch;}n.sketchId=sketchId;}
+          if(isSketchFeature(n)||n.kind==='rib'){let sketchId=copiedSketches.get(n.sketchId);if(!sketchId){sketchId=newId();copiedSketches.set(n.sketchId,sketchId);const sketch=structuredClone(d.sketches![n.sketchId]);sketch.id=sketchId;sketch.profile.id=newId();delete sketch.artworkSourceId;delete sketch.artworkProfile;d.sketches![sketchId]=sketch;}n.sketchId=sketchId;}
           d.nodes[next] = n; return next;
         };
         const id = copy(root); const n = d.nodes[id]; n.name=uniqueObjectName(n.name.replace(/(?: copy| Kopie)(?: \d+)?$/,'')+t(' copy'),new Set(d.roots.map(id=>d.nodes[id].name)));

@@ -492,6 +492,30 @@ A document that uses either is version 90. OpenSCAD and JSCAD exports refuse the
 
 In the terminal: `thread M8 20 gap 0.1`, `thread M8x1 through 10 at 0,0,5 in Block`, `coil 10 wire 2 turns 6 pitch 4 end 6`.
 
+### Ribs
+
+`rib(body, line, thickness, {direction: [0, 0, -1], draft: 1})` (2026-12-22) is the body with a wall along an open line. The
+wall runs on to the walls of the body at both ends and to whatever lies in its direction, and stops there:
+
+```text
+let tray = subtract(move([0, 0, 15], box(60, 40, 30)), move([0, 0, 23], box(54, 34, 40)));
+return rib(tray, [[-5, 3, 20], [5, 3, 20]], 2, {draft: 1});
+```
+
+- The line is written like the path of `sweep`: points, and `arc(via, to)`. It lies in one plane. Its thickness is spread
+  evenly to both sides.
+- `direction` (default down) points from the line to the body. Square to the plane of the line it makes a web, in that
+  plane a gusset. Beside one straight line it may point anywhere but along it.
+- `draft` in degrees leans both sides outwards on the way from the line.
+- Only the rooms of the body that the drawn part of the line runs through are filled.
+
+Refused on both kernels: a wall that the body does not close in (it would run past the body), a line inside the body, a
+draft with arcs or with a bent gusset, and a gusset with arcs. A document with `rib` is version 91. OpenSCAD and JSCAD
+exports refuse it.
+
+The `rib` feature does the same with a sketch: `rib "Tray" "Middle" 2 back draft 1`. It follows the line and the body. The
+side is `back` or `front` of the sketch plane (a web), or `left` or `right` of the line in it (a gusset).
+
 ### Fits by name (document version 69)
 
 A parameter in mm can name a printer fit: `param stud_diameter: mm = 4.9 fit "Brick stud";`. Alone, the script uses its default

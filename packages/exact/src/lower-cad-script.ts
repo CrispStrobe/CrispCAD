@@ -10,6 +10,7 @@ import { chamferEdges } from './edge-bevel.js';
 import { codeShapeOperation, compileCode, shortHash, CadCodeError, smoothLoftCurves, smoothLoftVolume, sketchBulgeMidpoint, sweepLayout, type ProfileArcs, type SweepDefinition, type CodeProgram, type CodeShape, type CodeProfile } from '@brickwright/cad-core';
 import { textProfileOutlines, type TextOutline } from '@brickwright/cad-geometry';
 import { exactCoil, exactThread } from './helix.js';
+import { exactRib } from './rib.js';
 import { nameExtruded, nameHull, nameLoft, nameNumbered, namePolyhedron, nameRevolved, nameRoundedBox, polygonSource, profileSource, shapeOperands, type ScriptNames } from './face-names.js';
 import { convexHull, ExactKernelError, isConvexPolyhedron, type ExactKernel, type ExactProfile, type ExactSolid, type PathSegment, type Vec2, type Vec3 } from '@crispcad/exact-kernel';
 
@@ -310,6 +311,7 @@ export function lowerCodeShape(k: ExactKernel, shape: CodeShape, naming?: Script
       const profile = lowerProfile(k, shape.profile);
       return profile && sweepProfile(k, profile, shape.sweep, solid => prefix === undefined ? solid : nameExtruded(k, solid, profileSource(shape.profile, extent), prefix));
     }
+    case 'rib': { const s = child(shape.shape); return s && exactRib(k, s, shape.rib, one => lowerCodeShape(k, one)); }
     case 'thread': return made(exactThread(k, shape.thread));
     case 'coil': { const profile = lowerProfile(k, shape.profile); return profile && made(exactCoil(k, profile, shape.coil)); }
     case 'polyhedron': {
