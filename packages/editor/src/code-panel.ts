@@ -76,9 +76,10 @@ export function mountCodePanel(parent:HTMLElement,session:CadSession,evaluate:(d
    const others=el('optgroup');others.label=t('Other languages');for(const {id:other,label} of codeLanguages)if(other!=='cadcode'&&!(workspace&&other==='kcad')){const option=el('option','',label);option.value=`language:${other}`;others.append(option);}examples.append(others);}
   examples.onchange=()=>{
    const choice=examples.value;if(!choice)return;
-   if(choice.startsWith('language:')){const next=choice.slice(9) as CodeLanguage;load(codeStarter(next),{language:next,overrides:{},version:CAD_SCRIPT_REVISION,name:name.value},true);}
+   if(choice.startsWith('language:')){const next=choice.slice(9) as CodeLanguage;load(codeStarter(next),{language:next,overrides:{},version:CAD_SCRIPT_REVISION,name:id?name.value:t('Coded plate')},true);}
    else load(codeExampleProgram(choice).source,{language:'cadcode',overrides:{},version:CAD_SCRIPT_REVISION,name:codeExamples.find(e=>e.id===choice)!.title[getLocale()]},true);
-   examples.value=choice;status.say(t('Example loaded.'),'done');
+   // The language picker already names a starter's language.
+   examples.value=choice.startsWith('language:')?'':choice;status.say(t('Example loaded.'),'done');
   };
   const picker=languagePicker(language,switchLanguage);
   const file=el('input');file.type='file';file.accept=CODE_FILE_ACCEPT;file.hidden=true;file.setAttribute('aria-label',t('Import CAD source'));

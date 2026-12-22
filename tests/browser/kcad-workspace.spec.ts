@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {test,expect} from '@playwright/test';
+import {toolbarButton} from './ui.js';
 import type {Locator} from '@playwright/test';
 
 test('write kernelCAD code with a live preview, update its parts, and confirm non-commercial use',async({page},info)=>{
@@ -8,7 +9,7 @@ test('write kernelCAD code with a live preview, update its parts, and confirm no
  await page.goto('/');
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready',{timeout:120_000});
  const names=page.getByTestId('object-name'),palette=page.getByRole('dialog',{name:'Command palette'});
- const command=async(search:string,name:string)=>{await press(page.getByRole('button',{name:'Command palette',exact:true}));await palette.getByRole('combobox',{name:'Search CAD commands'}).fill(search);await press(palette.getByRole('option',{name}).first());};
+ const command=async(search:string,name:string)=>{await toolbarButton(page,'Command palette');await palette.getByRole('combobox',{name:'Search CAD commands'}).fill(search);await press(palette.getByRole('option',{name}).first());};
  const before=await names.count();
 
  // From the CAD Script workspace, the language switch opens kernelCAD.
@@ -25,7 +26,7 @@ test('write kernelCAD code with a live preview, update its parts, and confirm no
  for(const name of ['Create parts','Preview code'])await expect(workspace.getByRole('button',{name})).toBeInViewport({ratio:1});
 
  // A parameter field and the source both rebuild the preview; nothing is in the model yet.
- const volume=workspace.locator('.code-preview-pane > p'),first=await volume.textContent();
+ const volume=workspace.locator('.code-measures'),first=await volume.textContent();
  await workspace.getByRole('spinbutton',{name:'Code parameter width'}).fill('80');
  await expect(volume).not.toHaveText(first!,{timeout:60_000});
  await expect(names).toHaveCount(before);
@@ -78,15 +79,15 @@ test('a kernelCAD script with a fillet and a shell: the preview names the exact 
  await page.goto('/');
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready',{timeout:120_000});
  const names=page.getByTestId('object-name'),before=await names.count();
- await press(page.getByRole('button',{name:'Command palette',exact:true}));
+ await toolbarButton(page,'Command palette');
  await page.getByRole('combobox',{name:'Search CAD commands'}).fill('kernelCAD script');
  await press(page.getByRole('dialog',{name:'Command palette'}).getByRole('option',{name:/kernelCAD script/}).first());
- const workspace=page.getByRole('dialog',{name:'kernelCAD script workspace'}),source=workspace.getByRole('textbox',{name:'kernelCAD source'}),status=workspace.getByRole('status'),volume=workspace.locator('.code-preview-pane > p');
+ const workspace=page.getByRole('dialog',{name:'kernelCAD script workspace'}),source=workspace.getByRole('textbox',{name:'kernelCAD source'}),status=workspace.getByRole('status'),volume=workspace.locator('.code-measures');
  await expect(status).toContainText('Preview ready',{timeout:120_000});
  const plain=kernel.length;expect(plain).toBe(0);
  await source.fill("return box(40, 30, 20).fillet(4, { parallel: 'z' }).shell(2, { face: 'top' }).color('#3478c8');");
  await expect(status).toContainText('Preview ready',{timeout:120_000});
- await expect(status).toContainText('2 fillets, chamfers or shells were computed by the exact kernel.');
+ await expect(workspace.getByLabel('Conversion notes')).toContainText('2 fillets, chamfers or shells were computed by the exact kernel.');
  await expect(volume).toContainText('1 parts');
  expect(kernel.length).toBeGreaterThan(0);
  await info.attach('exact-preview',{body:await page.screenshot({path:process.env.CAD_SHOTS?`${process.env.CAD_SHOTS}/kcad-exact.png`:undefined}),contentType:'image/png'});

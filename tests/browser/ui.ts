@@ -14,9 +14,22 @@ export async function clickTool(scope:Page|Locator,name:string){
  if(menu){const details=scope.getByLabel(`${menu} menu`,{exact:true});await details.click();}
  await (menu?scope.getByLabel(`${menu} menu`,{exact:true}).locator('..'):scope).getByRole('button',{name,exact:true}).click();
 }
+/** A toolbar button, wherever the width left it: narrow windows keep some of them in the More tools menu. */
+export async function toolbarButton(page:Page,name:string){
+ const button=page.getByRole('button',{name,exact:true});if(!await button.isVisible())await page.getByLabel('More tools',{exact:true}).click();await button.click();
+}
 export async function restoreIteration(page:Page,serial:number){
  const select=page.getByLabel('Model iteration',{exact:true});const option=select.locator('option').filter({hasText:new RegExp(`^#${serial} ·`)});
  await expect(option).toHaveCount(1);await select.selectOption((await option.getAttribute('value'))!);
  await expect(select.locator('option:checked')).toContainText('Restored iteration');
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
+}
+/** The whole text of a code dialog. The visible editor draws only the lines in view; the hidden text field holds all of them. */
+export const codeText=(panel:Locator)=>panel.locator('textarea.code-source-text');
+/** Replaces the text once the editor has taken over from the plain field it loads behind. */
+export async function fillCode(panel:Locator,text:string,label='CAD code source'){await expect(panel.locator('.cm-editor')).toBeVisible();await panel.getByLabel(label,{exact:true}).fill(text);}
+/** Shows what an imported or written OpenSCAD or JSCAD text becomes. */
+export async function asCadScript(panel:Locator){await panel.getByLabel('Language',{exact:true}).selectOption('cadcode');await expect(panel.getByLabel('Language',{exact:true})).toHaveValue('cadcode');}
+export async function exportCode(panel:Locator,language:'CAD Script'|'OpenSCAD'|'JSCAD'|'kernelCAD'){
+ await panel.getByRole('button',{name:'Export source…',exact:true}).click();await panel.getByRole('menuitem',{name:new RegExp(`^${language} `)}).click();
 }

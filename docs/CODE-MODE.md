@@ -2,16 +2,44 @@
 
 Choose **Code** in the workbench or **Object → Code an Object…** on macOS.
 The original CAD Script language describes one retained construction. Preview
-builds the solid without changing the model; Create/Apply preflights the complete
+builds the solid without changing the model; Create/Update preflights the complete
 model and saves one undoable edit. Errors preserve the draft and last valid solid.
 Select the object and choose Code again, or expand its **Code & parameters** in
 the browser, to reopen the definition. Code operands remain editable after booleans.
+
+The code fills the left side; name, examples, language and the icon buttons are in
+one row above it, the preview and the parameters in a column beside it (below it on
+a narrow screen). The preview follows after a short typing pause. A parameter field
+shows the value in use; its reset icon appears only when that differs from the
+script. An error is named once, with line and column, and its line is marked.
+
+| Key | Effect |
+| --- | --- |
+| Ctrl/Command+Enter | preview now |
+| Ctrl+Space | complete functions, parameters and local names |
+| Ctrl/Command+/ | comment or uncomment the lines |
+| Ctrl/Command+F | find and replace |
+| Tab / Shift+Tab | indent / outdent; Shift+Tab leaves an unindented line |
+
+Choosing an example loads it at once. That, opening a file and switching the
+language are each one step of the text's own Undo, so the earlier text is never lost.
+
+The language can be CAD Script, OpenSCAD, JSCAD or kernelCAD. The text stays in the
+language it is written in and is converted for the preview and on Create; the model
+stores CAD Script, and a kernelCAD script with several bodies creates several
+objects. Switching converts the text where a converter exists (every language to
+CAD Script, OpenSCAD and JSCAD; none writes kernelCAD), and switching straight back
+returns the original text. Pasting or opening another language switches to it. When
+that is uncertain, a button offers it. Export writes CAD Script, OpenSCAD or JSCAD,
+and a kernelCAD text as it is. `packages/core/src/code-functions.ts` lists the
+CAD Script functions for highlighting, completion and the language reference;
+`tests/code-functions.test.ts` fails when the compiler knows one that is missing.
 
 For a persistent editor, choose **Code workspace** in the command palette or
 enter `code` in the optional **Terminal** dock. The workspace stays beside the
 canvas, previews after a short typing pause, and keeps its draft on close.
 Standalone saves drafts on the device, scoped to the project and code object.
-Ctrl/Command+Space completes parameter names. Create/Apply is still explicit and
+Create/Update is still explicit and
 uses the same Undo history; preview and typing do not create model revisions.
 If the model changes while editing, **Use current model** keeps the draft and
 explicitly refreshes its baseline before another preview or Apply. **New code
@@ -107,7 +135,7 @@ and the [MCP interface](MCP.md) for the shared headless path.
 
 The Code an object dialog now includes 34 original examples: primitives, units,
 forward references, mounting plates, washers, spacers, sleeves, brackets, trays,
-lids, handles, clips, guides, patterns and Boolean constructions. Load example
+lids, handles, clips, guides, patterns and Boolean constructions. Choosing one
 replaces only the current draft; Preview is noncommitting. New created code bodies
 are placed on the workplane; subsequent definition edits preserve their pose.
 The core exports `codeExamples` and `codeExampleProgram(id)`; MCP `cad_code_help`
@@ -115,7 +143,7 @@ returns the same sources with locale-specific titles. Every shipped example is
 compiled, evaluated and STL-round-tripped as a positive-volume solid in tests.
 
 Source interchange now supports the documented OpenSCAD/JSCAD subsets. Code Import
-accepts .scad, .js, .jscad and .cadcode. Source Export offers native editable source
+accepts .scad, .js, .jscad, .cadcode and kernelCAD's .ts. Source Export offers native editable source
 or evaluated OpenSCAD/JSCAD snapshots. `extrude(height, [[x,y], ...])` builds a
 simple planar polygon, with 3–256 points. See [converter coverage](CODE-CONVERTERS.md)
 for exact limits, parameter semantics, provenance and the VPS ingestion interface.

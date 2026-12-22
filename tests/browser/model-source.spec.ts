@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {expect,test} from '@playwright/test';
 import {createCadSession} from '@brickwright/cad-core';
-import {addShape} from './ui.js';
+import {toolbarButton,addShape} from './ui.js';
 const key='brickwright-cad:standalone:v1';
 const ready=async(page:any)=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
 const model=async(page:any)=>page.evaluate((key:string)=>JSON.parse(localStorage.getItem(key)!),key);
@@ -25,7 +25,7 @@ test('dirty source is kept when the GUI changes and invalid drafts never replace
  await page.getByRole('button',{name:'Reload model source',exact:true}).click();await field.fill('globalThis.alert("no");');await page.getByRole('button',{name:'Apply model source',exact:true}).click();await expect(page.getByLabel('Model source status',{exact:true})).toContainText('declarative');expect((await model(page)).roots).toEqual(saved.roots);
 });
 test('Code an object can create once and continue in synchronized model source',async({page})=>{
- await page.goto('/');await ready(page);await page.getByRole('button',{name:'Code',exact:true}).click();await page.getByRole('button',{name:'Create & show model source',exact:true}).click();await ready(page);
+ await page.goto('/');await ready(page);await toolbarButton(page,'Code');await page.getByRole('button',{name:'Create & show model source',exact:true}).click();await ready(page);
  const field=page.getByLabel('Design source',{exact:true});await expect(field).toBeVisible();await expect(field).toHaveValue(/cad`/);expect((await model(page)).roots.length).toBe(1);
 });
 test('source preview solves dependent outlines and Apply saves the geometry with the source',async({page,hasTouch})=>{

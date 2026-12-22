@@ -107,6 +107,12 @@ Runtime dependencies:
   Clipper2 (Boost Software License 1.0) and generated Emscripten runtime support
   (MIT / University of Illinois-NCSA). Preserve their upstream notices when
   redistributing a runtime build.
+- CodeMirror 6, MIT, copyright Marijn Haverbeke and others: `@codemirror/`
+  autocomplete 6.20.4, commands 6.11.2, lang-javascript 6.2.5, language 6.13.1,
+  lint 6.9.8, search 6.7.3, state 6.7.6, streamparser 6.0.0 and view 6.44.4;
+  `@lezer/` common 1.5.7, highlight 1.2.5, javascript 1.5.8 and lr 1.4.14; and
+  crelt 1.0.7, style-mod 4.1.5, w3c-keyname 2.2.8 and `@marijn/find-cluster-break`
+  1.0.4. The text editor of the code dialogs, loaded when one opens.
 - fflate 0.8.3, MIT, copyright Arjun Barrett.
 - Optional exact B-rep kernel: `@crispcad/exact-kernel` 0.1.11 from the CrispCAD
   kernel lab (https://github.com/CrispStrobe/crispcad-kernel-lab, release

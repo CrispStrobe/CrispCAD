@@ -4,7 +4,7 @@
 
 ![CAD Script editor beside a parametric coded solid](images/07-code-mode.png)
 
-- **GUI:** Open **Code** (`⌘K` → `code`) to write deterministic, sandboxed **CAD Script** with live 3D preview and sliders for `param` declarations.
+- **GUI:** Open **Code** (`⌘K` → `code`) to write deterministic, sandboxed **CAD Script** with a live 3D preview and a field for each `param`. Choose an example to load it, or another language to write or paste **OpenSCAD**, **JSCAD** or **kernelCAD**; Undo brings the earlier text back.
 - **Direct face-to-code editing:** Press `Enter` on any script body, click a face, and pick **Number in the script** to edit the exact numeric literal or parameter that created that face — comments, formatting, and downstream exact fillets stay intact.
 - **Example CAD Script (with declarative exact `fillet`, `chamfer`, and `shell`):**
   ```js

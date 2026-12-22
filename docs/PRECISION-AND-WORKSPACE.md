@@ -22,7 +22,7 @@ workplane: presets, imports, new code objects and new sketch extrusions are plac
 with their lowest point at Z=0. Editing existing definitions preserves placement.
 
 Code examples are original programs with English/German titles in the core SDK,
-selected explicitly using Load example in Code an object. Loading changes only
+loaded by choosing one in Code an object. Loading changes only
 the draft. Preview does not change history; Create/Apply commits the result. All
 34 examples compile, evaluate, export and reimport as solid STL in local tests.
 

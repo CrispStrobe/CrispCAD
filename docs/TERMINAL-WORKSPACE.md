@@ -761,13 +761,14 @@ The original **Code** modal remains available for the established flow.
 The workspace keeps source, object name, parameter overrides, target identity and
 the source baseline. Its local draft does not change the CAD model. Preview runs
 after a 450 ms pause and shows geometry and compiler diagnostics. Ctrl/Command+
-Enter explicitly previews, and Ctrl/Command+Space completes declared parameter
-identifiers. For multiple suggestions, Up/Down changes the highlighted choice,
+Enter explicitly previews, and Ctrl+Space completes functions and declared
+parameters. For multiple suggestions, Up/Down changes the highlighted choice,
 Enter or Tab inserts it, and Escape dismisses the suggestions. With suggestions
-closed, Tab indents and Shift+Tab leaves the source field. Explicit build errors
+closed, Tab indents and Shift+Tab outdents, or leaves the source field when
+the line has no indentation. Explicit build errors
 select the compiler's reported source location.
 
-**Create code object** or **Apply code changes** validates the source and geometry,
+**Create code object** or **Update code object** validates the source and geometry,
 commits one edit, and leaves the workspace open. Applying again edits the same
 code object. Closing retains the draft. In the standalone app, drafts survive
 reload on the same device. Once applied, the source is also stored in the normal

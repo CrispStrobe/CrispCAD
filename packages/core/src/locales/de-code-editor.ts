@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // The code dialogs and their text editor.
 export const messages:Record<string,string>={
+  "Text editor of the code dialogs": "Texteditor der Codedialoge",
   "Undo text change": "Textänderung rückgängig",
   "Redo text change": "Textänderung wiederholen",
   "Find and replace": "Suchen und ersetzen",

@@ -10,7 +10,7 @@ import {openSearchPanel,closeSearchPanel,searchPanelOpen,search,searchKeymap,hig
 import {lintGutter,setDiagnostics} from '@codemirror/lint';
 import {bracketMatching,foldGutter,HighlightStyle,indentOnInput,indentUnit,StreamLanguage,syntaxHighlighting} from '@codemirror/language';
 import type {StreamParser} from '@codemirror/language';
-import {autocompletion,closeBrackets,closeBracketsKeymap,completionKeymap} from '@codemirror/autocomplete';
+import {acceptCompletion,autocompletion,closeBrackets,closeBracketsKeymap,completionKeymap} from '@codemirror/autocomplete';
 import type {CompletionContext,CompletionResult} from '@codemirror/autocomplete';
 import {javascript} from '@codemirror/lang-javascript';
 import {tags} from '@lezer/highlight';
@@ -148,7 +148,7 @@ export function createCodeEditor(options:CodeEditorOptions):CodeEditor{
   invertedEffects.of(tr=>tr.effects.filter(effect=>effect.is(stateStep)).map(effect=>stateStep.of({before:effect.value.after,after:effect.value.before}))),
   Prec.highest(keymap.of([{key:'Mod-Enter',run:()=>{options.onRun();return true;}}])),
   // Ctrl+A selects everything on every system (CodeMirror keeps the Emacs meaning on a Mac), as in BrickWright.
-  keymap.of([{key:'Ctrl-a',run:selectAll,preventDefault:true},...closeBracketsKeymap,...completionKeymap,...searchKeymap,{key:'Tab',run:tab},{key:'Shift-Tab',run:shiftTab},{key:'Enter',run:insertNewlineAndIndent},...historyKeymap,...defaultKeymap]),
+  keymap.of([{key:'Ctrl-a',run:selectAll,preventDefault:true},...closeBracketsKeymap,...completionKeymap,...searchKeymap,{key:'Tab',run:view=>acceptCompletion(view)||tab(view)},{key:'Shift-Tab',run:shiftTab},{key:'Enter',run:insertNewlineAndIndent},...historyKeymap,...defaultKeymap]),
   EditorView.domEventHandlers({paste(event,target){const text=event.clipboardData?.getData('text/plain')??'',{from,to}=target.state.selection.main;if(!text||!options.onPaste(text,from===0&&to===target.state.doc.length))return false;event.preventDefault();return true;}}),
   EditorView.updateListener.of(update=>{
    for(const tr of update.transactions)for(const effect of tr.effects)if(effect.is(stateStep))options.onState(effect.value.after);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {expect,test} from '@playwright/test';
-import {addShape} from './ui.js';
+import {toolbarButton,addShape} from './ui.js';
 import {reveal} from './panels.js';
 const ready=async(page:any)=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
 test('Objects leaves the canvas usable; menus dismiss outside; history lives in the browser',async({page})=>{
@@ -11,7 +11,7 @@ test('Objects leaves the canvas usable; menus dismiss outside; history lives in 
  await page.getByLabel('File menu',{exact:true}).click();await page.getByRole('button',{name:'Project library',exact:true}).click();await expect(page.getByRole('dialog',{name:'Project library',exact:true})).toBeVisible();
 });
 test('loads a tested code example without changing the model, then places it on the workplane',async({page})=>{
- await page.goto('/');await ready(page);await page.getByRole('button',{name:'Code',exact:true}).click();const panel=page.getByRole('dialog',{name:'Code object',exact:true});await expect(panel.getByLabel('Code examples').locator('option')).toHaveCount(35);await panel.getByLabel('Code examples').selectOption('sphere');await panel.getByRole('button',{name:'Load example',exact:true}).click();await expect(page.getByTestId('object-name')).toHaveCount(0);await panel.getByRole('button',{name:'Create code object',exact:true}).click();await expect(panel).toBeHidden();await ready(page);const doc=await page.evaluate(()=>JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!));expect(doc.nodes[doc.roots[0]].transform.position[2]).toBeCloseTo(12);
+ await page.goto('/');await ready(page);await toolbarButton(page,'Code');const panel=page.getByRole('dialog',{name:'Code object',exact:true});await expect(panel.getByLabel('Code examples').locator('option')).toHaveCount(38);await panel.getByLabel('Code examples').selectOption('sphere');await expect(page.getByTestId('object-name')).toHaveCount(0);await panel.getByRole('button',{name:'Create code object',exact:true}).click();await expect(panel).toBeHidden();await ready(page);const doc=await page.evaluate(()=>JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!));expect(doc.nodes[doc.roots[0]].transform.position[2]).toBeCloseTo(12);
 });
 test('fine keyboard movement and numeric sizing produce sub-grid edits',async({page},info)=>{
  await page.goto('/');await ready(page);await addShape(page,'Box');await ready(page);// The selection actions show only when the top bar has room (not on an iPad in portrait).
