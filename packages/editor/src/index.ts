@@ -596,11 +596,11 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       {label:t('Cut-out'),hint:t('Cut a hole straight through the sheet (cut-out)'),icon:'Cut-out',fits:choice=>choice.faces.length===1&&choice.parts.faces[choice.faces[0]].surface==='plane'&&sheetPart(choice),start:choice=>run(()=>openSheetTool('cutout',choice))},
     ],
     change:(body,point,made)=>{const named=!!made&&session.state.document.nodes[made.feature]?.kind==='exact-feature',feature=named?made.feature:exactFeatureAt(session.state.document,body,point);if(!feature)return false;const refused=cannotChange(feature);if(refused)return refused;run(()=>changeFeature(feature,named?made.face:undefined));return true;},
-    picked:choice=>markScriptLine(choice),
+    say:text=>{message.textContent=text;},picked:choice=>markScriptLine(choice),
     changed:()=>{showInFlat();bodyBar?.update();refreshNextStep();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   viewport.setPartTap((id,tap)=>partSelection.tap(id,tap));
   // Selected sheets: what they are, and Thicken, Join, Close, Fillet, Cut with it or Trim.
-  sheetBar=mountSheetBar(viewHost,{session,view:viewport,available:()=>!simulation.active&&!toolSession.active&&!sheetPlate.active&&!partSelection.active&&mode==='select'&&providesKernel(session.kernels,exactKernelIdentity),
+  sheetBar=mountSheetBar(viewHost,{session,say:text=>{message.textContent=text;},available:()=>!simulation.active&&!toolSession.active&&!sheetPlate.active&&!partSelection.active&&mode==='select'&&providesKernel(session.kernels,exactKernelIdentity),
     start:(kind,chosen)=>beginTool(sheetTool({doc:session.state.document,kind,sheets:chosen.sheets,...(chosen.body?{body:chosen.body}:{})})),
     editDistance:id=>{const node=session.state.document.nodes[id];if(node?.kind==='surface'&&node.from==='along')beginTool(editSurfaceTool({doc:session.state.document,node}));}});
   // Meshes from files (P27): a bar with Repair mesh, and the repair panel beside the model.
@@ -1372,7 +1372,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       message.textContent = t('Workplane placed on face. Press Shift+W or choose Workplane on face again to reset.');
     });
   }
-  barDock.add(viewActions,'view');barDock.add(bodyBar!.element,'body');
+  barDock.add(viewActions,'view');barDock.add(bodyBar!.element,'body');barDock.add(partSelection.element,'body');barDock.add(sheetBar!.element,'body');
   let planeVisible = true; const planeButton = button('Show workplane', () => { planeVisible = !planeVisible; viewport.setWorkplaneVisible(planeVisible); planeButton.setAttribute('aria-pressed', String(planeVisible)); }, viewActions); planeButton.setAttribute('aria-pressed', 'true');
   let multi = false; const multiButton = button('Multi-select', () => { multi = !multi; viewport.setMultiSelect(multi); multiButton.setAttribute('aria-pressed', String(multi)); }, viewActions); multiButton.setAttribute('aria-pressed', 'false');
   const viewSelect = el('select'); viewSelect.setAttribute('aria-label', 'View direction');

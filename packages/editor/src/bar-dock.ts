@@ -5,6 +5,8 @@
 import {t} from '@brickwright/cad-core';
 import {iconButton} from './icons.js';
 
+/** A body's box on the screen. */
+export interface ScreenBox {readonly left:number;readonly top:number;readonly right:number;readonly bottom:number}
 export type DockSide='left'|'top'|'right'|'bottom';
 const SIDES:readonly DockSide[]=['left','top','right','bottom'];
 const key=(name:string)=>`crispcad.bar.${name}`;
@@ -19,21 +21,28 @@ export function nearestSide(box:{left:number;top:number;width:number;height:numb
 
 export function mountBarDock(host:HTMLElement,moved:()=>void){
  const docks=new Map(SIDES.map(side=>{const dock=document.createElement('div');dock.className='bar-dock';dock.dataset.side=side;host.append(dock);return [side,dock] as const;}));
- const order:HTMLElement[]=[];
+ const order:HTMLElement[]=[],names=new Map<HTMLElement,string>();
  function put(bar:HTMLElement,side:DockSide){
   bar.dataset.dock=side;bar.setAttribute('aria-orientation',side==='left'||side==='right'?'vertical':'horizontal');
   // Bars on one side keep the order they were made in.
   docks.get(side)!.append(...order.filter(other=>other.dataset.dock===side));
  }
- // Bars that do not fit above each other stand side by side, so that none hides its last buttons.
- const fit=()=>{for(const side of ['left','right'] as const){const dock=docks.get(side)!,shown=[...dock.children].filter(bar=>!(bar as HTMLElement).hidden);dock.toggleAttribute('data-beside',shown.reduce((sum,bar)=>sum+bar.scrollHeight+10,-8)>dock.clientHeight);}};
+ // Bars on one side stand under each other: closer together where the view is low, and side by side only
+ // where even that does not fit, so that none hides its last buttons.
+ const fit=()=>{for(const side of ['left','right'] as const){
+  const dock=docks.get(side)!,bars=[...dock.children].filter(bar=>!(bar as HTMLElement).hidden),over=()=>bars.reduce((sum,bar)=>sum+bar.scrollHeight+10,-8)>dock.clientHeight;
+  dock.removeAttribute('data-beside');dock.removeAttribute('data-compact');
+  if(!over())continue;dock.setAttribute('data-compact','');
+  if(over()){dock.removeAttribute('data-compact');dock.setAttribute('data-beside','');}
+ }};
  const sizes=typeof ResizeObserver==='undefined'?undefined:new ResizeObserver(fit);sizes?.observe(host);
  return {
   dispose(){sizes?.disconnect();},
+  /** Bars with one name take turns in one place: they move together. */
   add(bar:HTMLElement,name:string){
-   order.push(bar);
+   order.push(bar);names.set(bar,name);
    const grip=iconButton('Move bar',t('Move this bar to another side'),undefined,'bar-grip');bar.prepend(grip);
-   const move=(side:DockSide)=>{if(side===bar.dataset.dock)return;put(bar,side);write(name,side);moved();};
+   const move=(side:DockSide)=>{if(side===bar.dataset.dock)return;for(const other of order)if(names.get(other)===name)put(other,side);write(name,side);moved();};
    grip.addEventListener('keydown',event=>{
     const side=({ArrowLeft:'left',ArrowUp:'top',ArrowRight:'right',ArrowDown:'bottom'} as Record<string,DockSide>)[event.key];if(!side)return;
     event.preventDefault();event.stopPropagation();move(side);grip.focus();

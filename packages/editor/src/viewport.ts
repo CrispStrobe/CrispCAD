@@ -36,7 +36,7 @@ import {mountEdgeNumbers} from './viewport-edge-numbers.js';
 import type {EdgeNumbers} from './viewport-edge-numbers.js';
 import {createFaceOverlay,faceAt,facesAlong,faceTargets,prepareFaces} from './viewport-face-pick.js';
 import {PART_EDGE_ON_FACE_PX} from './part-selection.js';
-import type {ScreenBox} from './bar-placement.js';
+import type {ScreenBox} from './bar-dock.js';
 import {AXIS_COLOURS} from './axis-colours.js';
 import {createPreviewOverlay} from './viewport-tool-preview.js';
 import type {ToolPreview} from './tool-preview.js';

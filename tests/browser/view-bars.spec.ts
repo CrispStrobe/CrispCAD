@@ -26,6 +26,16 @@ test('the actions stand under the view controls as icons and move to any side',a
  await page.reload();await expect(view).toHaveAttribute('data-dock','top');await expect(page.locator('.body-bar')).toHaveAttribute('data-dock','bottom');
 });
 
+test('the bar for a chosen face is the same: icons only, in the same place, with a grip',async({page},info)=>{
+ await start(page,'Box');const {view,body}=bars(page),part=page.getByRole('toolbar',{name:'Edges and faces'}),canvas=page.getByTestId('cad-canvas');
+ const before=(await body.boundingBox())!;await canvas.focus();await page.keyboard.press('Enter');await expect(part).toHaveAttribute('data-state','chosen',{timeout:90_000});await page.keyboard.press('ArrowDown');
+ await expect(part.getByRole('button',{name:'Sketch here',exact:true})).toHaveText('');await expect(body).toBeHidden();
+ const box=(await part.boundingBox())!;expect(box.width).toBeLessThan(70);expect(Math.abs(box.x-before.x)).toBeLessThan(3);
+ if(!info.project.use.hasTouch){const v=(await view.boundingBox())!;expect(box.y).toBeGreaterThanOrEqual(v.y+v.height);}
+ await part.getByRole('button',{name:'Move this bar to another side'}).press('ArrowRight');await expect(part).toHaveAttribute('data-dock','right');
+ await page.keyboard.press('Escape');await expect(page.locator('.body-bar')).toHaveAttribute('data-dock','right');
+});
+
 test('a Dovetail takes a round, and a spring says why it does not',async({page},info)=>{
  await start(page,'Dovetail');const {body}=bars(page),m=modelling(page,info),round=body.getByRole('button',{name:'Round',exact:true});
  await expect(round).toHaveAttribute('aria-disabled','false');await expect(body.getByRole('button',{name:'Repair mesh'})).toHaveCount(0);

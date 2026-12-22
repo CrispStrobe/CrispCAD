@@ -8,10 +8,9 @@
 // docs/UX-MODELLING-TOOLS.md ("Bodies, edges and faces").
 import {meshSolidRefusal,t} from '@brickwright/cad-core';
 import type {CadSession,Vec3} from '@brickwright/cad-core';
-import {toolIcon} from './icons.js';
-import {placeBar} from './bar-placement.js';
+import {iconButton} from './icons.js';
 import {edgeLabel,faceLabel} from './part-labels.js';
-import type {BarPlace,ScreenBox} from './bar-placement.js';
+import type {ScreenBox} from './bar-dock.js';
 import {makerOf} from './body-parts.js';
 import type {BodyParts,createPartsCache} from './body-parts.js';
 import type {PickableEdge} from './viewport-edge-pick.js';
@@ -60,7 +59,7 @@ export interface PartTool {
  readonly label:string;readonly hint:string;readonly icon:string;
  fits(choice:PartChoice):boolean;
  start(choice:PartChoice):void;
- /** Offers that depend on the choice, in the place of the tool's own button (the numbers of a script that made a face).
+ /** What the button offers depends on the choice (the numbers of a script that made a face): one starts at once, several come in a list.
   * One that is `refused` says why when it is tapped. */
  entries?(choice:PartChoice):readonly PartToolEntry[];
 }
@@ -84,6 +83,8 @@ export interface PartSelectionOptions {
  available():boolean;
  /** A face without a name was tapped (a round, an inner wall): open what made it. Returns whether it was found, or why it cannot be opened. */
  change(body:string,point:Vec3,made?:{readonly feature:string;readonly face:string}):boolean|string;
+ /** What is chosen, or why something cannot be: for the status line. */
+ say(text:string):void;
  /** Going into a body or back out of it. */
  changed?():void;
  /** The choice changed (also to nothing). */
@@ -92,38 +93,33 @@ export interface PartSelectionOptions {
 
 export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptions){
  const {session,view}=options;
- const bar=document.createElement('div');bar.className='selection-bar';bar.hidden=true;bar.setAttribute('role','toolbar');bar.setAttribute('aria-label',t('Edges and faces'));
+ const bar=document.createElement('div');bar.className='view-bar part-bar';bar.hidden=true;bar.setAttribute('role','toolbar');bar.setAttribute('aria-label',t('Edges and faces'));
+ // The words are for screen readers here and in the status line for everybody; the bar shows icons.
  const text=document.createElement('p');text.setAttribute('aria-live','polite');
- const tools=document.createElement('div');tools.className='selection-bar-tools';
- const close=document.createElement('button');close.type='button';close.className='selection-bar-close';close.textContent='×';close.title=t('Back to the whole body (Escape)');close.setAttribute('aria-label',t('Back to the whole body'));
- close.onclick=()=>leave(true,true);
- bar.append(text,tools,close);parent.append(bar);
+ const close=iconButton('Close',t('Back to the whole body'),()=>leave(true,true));close.title=t('Back to the whole body (Escape)');
+ bar.append(text);parent.append(bar);
+ const start=(entry:PartToolEntry)=>{if(entry.refused){if(inside){inside.note=entry.refused;render();}return;}leave(false);entry.start();};
  const buttons=options.tools.map(tool=>{
-  const button=document.createElement('button'),icon=toolIcon(tool.icon),label=document.createElement('span');button.type='button';button.title=tool.hint;
-  label.textContent=tool.label;if(icon)button.append(icon);button.append(label);
-  button.onclick=()=>{if(inside?.parts&&tool.fits(choice()!)){const chosen=choice()!;leave(false);tool.start(chosen);}};
-  // A tool with entries offers them in its place.
-  const holder=tool.entries?document.createElement('span'):undefined;if(holder){holder.className='selection-bar-entries';tools.append(holder);}
-  tools.append(button);return {tool,button,holder};
- });
- function entryButtons(tool:PartTool,chosen:PartChoice):HTMLButtonElement[]{
-  return tool.entries!(chosen).map(entry=>{
-   const button=document.createElement('button'),icon=toolIcon(tool.icon),label=document.createElement('span');button.type='button';button.title=entry.refused??entry.hint;
-   label.textContent=entry.label;if(icon)button.append(icon);button.append(label);if(entry.refused)button.dataset.refused='true';
-   button.onclick=()=>{
-    if(!inside?.parts)return;
-    if(entry.refused){inside.note=entry.refused;render();return;}
-    leave(false);entry.start();
-   };
-   return button;
+  const button=iconButton(tool.icon,tool.label,()=>{
+   if(!inside?.parts||!tool.fits(choice()!))return;
+   const chosen=choice()!;
+   if(!tool.entries){leave(false);tool.start(chosen);return;}
+   // Several things behind one icon: their names in a list beside it.
+   const entries=tool.entries(chosen);if(entries.length===1){start(entries[0]);return;}
+   const items=entries.map(entry=>{const item=document.createElement('button');item.type='button';item.setAttribute('role','menuitem');item.textContent=entry.label;item.title=entry.refused??entry.hint;if(entry.refused)item.setAttribute('aria-disabled','true');item.onclick=()=>{closeList();start(entry);};return item;});
+   showList(items,tool.label);
+   const box=parent.getBoundingClientRect(),at=button.getBoundingClientRect(),right=at.right-box.left+8;
+   list.style.left=`${Math.max(8,right+list.offsetWidth>box.width?at.left-box.left-list.offsetWidth-8:right)}px`;list.style.top=`${Math.max(8,Math.min(box.height-list.offsetHeight-8,at.top-box.top))}px`;items[0]?.focus();
   });
- }
+  button.title=`${tool.label}: ${tool.hint}`;bar.append(button);return {tool,button};
+ });
+ bar.append(close);
  bar.addEventListener('keydown',event=>{
   if(event.key==='Escape'){event.preventDefault();event.stopPropagation();leave(true,true);return;}
   if(event.key==='Enter'||event.key===' '){event.stopPropagation();return;}
-  if(event.key!=='ArrowRight'&&event.key!=='ArrowLeft')return;
+  const step=event.key==='ArrowRight'||event.key==='ArrowDown'?1:event.key==='ArrowLeft'||event.key==='ArrowUp'?-1:0;if(!step)return;
   const all=[...bar.querySelectorAll<HTMLButtonElement>('button')].filter(button=>!button.hidden),at=all.indexOf(event.target as HTMLButtonElement);
-  if(at>=0){event.preventDefault();event.stopPropagation();all[(at+(event.key==='ArrowRight'?1:all.length-1))%all.length].focus();}
+  if(at>=0){event.preventDefault();event.stopPropagation();all[(at+step+all.length)%all.length].focus();}
  });
  let inside:{body:string;parts?:BodyParts;pick?:PartPickView;edges:number[];faces:number[];note:string;noteTitle?:string;silentReading?:boolean;revision:number;controller?:AbortController}|undefined;
  /** Bodies whose exact B-rep could not be read at the given revision; skip re-running on repeated clicks. */
@@ -132,33 +128,22 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
 
  function render(){
   const hidden=!inside||!!inside.silentReading;
-  bar.hidden=hidden;options.changed?.();if(!inside){options.picked?.(undefined);place();return;}
+  bar.hidden=hidden;options.changed?.();if(!inside){options.picked?.(undefined);return;}
   if(hidden){options.picked?.(undefined);return;}
   const chosen=choice(),some=!!chosen&&!!(chosen.edges.length+chosen.faces.length);
   bar.dataset.state=inside.parts?some?'chosen':'empty':inside.controller?'reading':'failed';
   text.textContent=inside.note||(some?describeChoice(chosen):t('Tap an edge or a face.'));
   text.title=inside.noteTitle??'';
-  for(const {tool,button,holder} of buttons){
-   const fits=some&&tool.fits(chosen);button.hidden=!fits||!!holder;
-   if(holder)holder.replaceChildren(...fits?entryButtons(tool,chosen):[]);
+  for(const {tool,button} of buttons){
+   const entries=some&&tool.fits(chosen)?tool.entries?.(chosen):undefined,only=entries?.length===1?entries[0]:undefined;
+   button.hidden=!(some&&tool.fits(chosen)&&(!tool.entries||entries?.length));
+   // A single thing behind the icon gives it its own name ("Height 20").
+   button.setAttribute('aria-label',only?.label??tool.label);button.title=`${only?.label??tool.label}: ${only?.hint??tool.hint}`;
   }
+  options.say(text.title||text.textContent!);
   options.picked?.(some?chosen:undefined);
   inside.pick?.setPicked({edges:inside.edges,faces:inside.faces});
-  place();
  }
- // Beside the body, clear of it and of the view's controls; docked at the bottom, in the place of the
- // workplane controls, when the body fills the view. It settles when the view comes to rest.
- let side:BarPlace['side']|undefined,settling:ReturnType<typeof setTimeout>|undefined;
- function place(){
-  if(!inside){side=undefined;delete parent.dataset.selectionBar;return;}
-  const view=parent.getBoundingClientRect(),obstacles=[...parent.querySelectorAll<HTMLElement>(':scope>.bar-dock>*,:scope>.view-cube,:scope>.plane-bar')].map(element=>element.getBoundingClientRect()).filter(box=>box.width&&box.height).map(box=>({left:box.left-view.left,top:box.top-view.top,right:box.right-view.left,bottom:box.bottom-view.top}));
-  // In a narrow view the tools get a row of their own under the text and ×.
-  bar.dataset.rows='1';if(bar.offsetWidth>view.width-16)bar.dataset.rows='2';
-  const at=placeBar({width:view.width,height:view.height},{width:bar.offsetWidth,height:bar.offsetHeight},options.view.screenBox(inside.body),obstacles,side);
-  side=at.side;bar.dataset.side=side;parent.dataset.selectionBar=side;
-  bar.style.left=at.side==='docked'?'':`${Math.round(at.left)}px`;bar.style.top=at.side==='docked'?'':`${Math.round(at.top)}px`;
- }
- const stopFollowing=options.view.onDraw(()=>{if(!inside)return;clearTimeout(settling);settling=setTimeout(place,140);});
  /** `stop` also ends a reading that still runs; otherwise it finishes and is kept for the next tap. */
  function leave(focus:boolean,stop=false){
   const was=inside;if(!was)return;inside=undefined;cycle=undefined;closeList();
@@ -186,15 +171,15 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
  const list=document.createElement('div');list.className='part-list';list.hidden=true;list.setAttribute('role','menu');list.setAttribute('aria-label',t('What lies here'));parent.append(list);
  const closeList=(event?:Event)=>{if(!list.hidden&&!(event&&event.composedPath().includes(list))){list.hidden=true;list.replaceChildren();}};
  view.canvas.addEventListener('pointerdown',closeList);
+ function showList(items:readonly HTMLElement[],label:string){list.setAttribute('aria-label',label);list.replaceChildren(...items);list.hidden=false;}
  function hold(at:PartTap):boolean{
   const here=inside;if(!here?.pick||!here.parts)return false;
   const hits=here.pick.under(at);if(hits.length<2)return false;
-  list.replaceChildren(...hits.map(hit=>{
+  showList(hits.map(hit=>{
    const button=document.createElement('button');button.type='button';button.setAttribute('role','menuitemcheckbox');button.setAttribute('aria-checked',String(hit.edge!==undefined?here.edges.includes(hit.edge):here.faces.includes(hit.face!)));button.textContent=label(hit);
    button.onclick=()=>{closeList();if(inside!==here)return;here.note='';if(hit.edge!==undefined){here.faces=[];toggle(here.edges,hit.edge);}else{here.edges=[];toggle(here.faces,hit.face!);}render();view.canvas.focus({preventScroll:true});};
    return button;
-  }));
-  list.hidden=false;
+  }),t('What lies here'));
   // Above the finger, inside the view.
   const box=parent.getBoundingClientRect(),x=at.x-box.left,y=at.y-box.top;
   list.style.left=`${Math.max(8,Math.min(box.width-list.offsetWidth-8,x-list.offsetWidth/2))}px`;list.style.top=`${Math.max(8,y-list.offsetHeight-28)}px`;
@@ -221,7 +206,7 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
  function key(event:KeyboardEvent):boolean{
   const at=inside;if(!at?.parts||event.ctrlKey||event.metaKey||event.altKey)return false;
   if(event.key==='Tab')return cycleParts(event.shiftKey);
-  if(event.key==='Enter'){const first=[...tools.querySelectorAll<HTMLButtonElement>('button')].find(button=>!button.hidden);if(first)first.focus();return true;}
+  if(event.key==='Enter'){const first=buttons.find(({button})=>!button.hidden)?.button;if(first)first.focus();return true;}
   const step=event.key==='ArrowRight'||event.key==='ArrowDown'?1:event.key==='ArrowLeft'||event.key==='ArrowUp'?-1:0;
   if(!step)return false;
   const onEdges=event.key==='ArrowRight'||event.key==='ArrowLeft',all=onEdges?at.parts.edges.flatMap((edge,i)=>edge.reference?[i]:[]):at.parts.faces.map((_,i)=>i);
@@ -257,6 +242,7 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
  const refusal=(id:string):string|undefined=>{const failed=nonExact.get(id);return failed?.revision===session.state.revision?failed.reason:meshSolidRefusal(session.state.document,id);};
  const enterable=(id:string|undefined)=>{const node=id?session.state.document.nodes[id]:undefined;return !!node&&!node.reference&&node.role!=='hole'&&session.state.document.roots.includes(id!)&&options.available()&&!refusal(id!);};
  return {
+  element:bar,
   /** A tap on the body that was already selected alone. */
   tap(body:string,tap:PartTap):boolean{if(!enterable(body))return false;if(inside?.body===body)return true;void enter(body,tap);return true;},
   /** Go into the selected body without a tap (Enter in the view). */
@@ -270,6 +256,6 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
   /** The chosen edges or faces, for a tool started from the menu. */
   get choice(){return choice();},
   leave:()=>leave(false),
-  dispose(){leave(false);unsubscribe();stopFollowing();clearTimeout(settling);list.remove();view.canvas.removeEventListener('pointerdown',closeList);for(const name of ['pointermove','pointerdown','pointerleave'] as const)view.canvas.removeEventListener(name,followed);bar.remove();},
+  dispose(){leave(false);unsubscribe();list.remove();view.canvas.removeEventListener('pointerdown',closeList);for(const name of ['pointermove','pointerdown','pointerleave'] as const)view.canvas.removeEventListener(name,followed);bar.remove();},
  };
 }
