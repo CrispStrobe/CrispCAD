@@ -39,8 +39,8 @@ function profileParts(p:CodeProfile,count:Map<string,number>,times:number):void{
 export function scriptParts(shape:CodeShape,count=new Map<string,number>(),times=1):Map<string,number>{
  const leaf=(kind:string)=>count.set(kind,(count.get(kind)??0)+times);
  switch(shape.kind){
-  case 'box':case 'cylinder':case 'frustum':case 'sphere':case 'polyhedron':case 'extrude':leaf(shape.kind);break;
-  case 'profile-extrude':case 'revolve':case 'sweep':profileParts(shape.profile,count,times);break;
+  case 'box':case 'cylinder':case 'frustum':case 'sphere':case 'polyhedron':case 'extrude':case 'thread':leaf(shape.kind);break;
+  case 'profile-extrude':case 'revolve':case 'sweep':case 'coil':profileParts(shape.profile,count,times);break;
   case 'repeat':scriptParts(shape.shape,count,times*shape.count);break;
   default:
    if('shapes' in shape)for(const s of shape.shapes)scriptParts(s,count,times);

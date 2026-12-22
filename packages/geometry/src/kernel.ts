@@ -4,6 +4,7 @@ import {activeRoots,holeProfile,localToWorldPoint,t,isSheetNode,sheetMessage,sur
 import {GeometryResourceLimitError} from './limits.js';
 import {triangulatePolyhedron} from './polyhedron.js';
 import {sweepSolid} from './sweep.js';
+import {coilSolid,threadSolid} from './helix.js';
 import {textProfileContours} from './font-profile.js';
 import Module from 'manifold-3d';
 import type { Manifold, ManifoldToplevel, CrossSection } from 'manifold-3d';
@@ -413,6 +414,8 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
     else if(shape.kind==='frustum')solid=keep(module.Manifold.cylinder(shape.height,shape.bottom,shape.top,shape.segments,true));
     else if(shape.kind==='profile-extrude'){const profile=buildProfile(shape.profile);if(2*profile.numVert()*(shape.steps+1)>200000)throw new GeometryResourceLimitError(t('Evaluated extrusion exceeds 200000 faces'));solid=keep(profile.extrude(shape.height,shape.steps-1,shape.twist,shape.scaleTop));}
     else if(shape.kind==='sweep')solid=sweepSolid(module,buildProfile(shape.profile),shape.sweep,keep,()=>new GeometryResourceLimitError(t('Evaluated sweep exceeds 200000 faces')));
+    else if(shape.kind==='thread')solid=threadSolid(module,shape.thread,keep);
+    else if(shape.kind==='coil')solid=coilSolid(module,buildProfile(shape.profile),shape.coil,keep,()=>new GeometryResourceLimitError(t('Evaluated sweep exceeds 200000 faces')));
     else if(shape.kind==='revolve')solid=revolve(buildProfile(shape.profile),shape.angle,shape.segments);
     else if(shape.kind==='extrude')solid=keep(module.Manifold.extrude([shape.points],shape.height));
     else if(shape.kind==='sphere')solid=keep(module.Manifold.sphere(shape.radius,shape.segments));

@@ -101,6 +101,8 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('fastening',0,'hole','Standard hole',{requires:'hasBodies'}),
  entry('fastening',0,'fasten','Fasten holes',{requires:'hasBodies'}),
  entry('fastening',1,'standard-part','Standard parts'),
+ entry('fastening',1,'thread','Screw thread'),
+ entry('fastening',1,'coil','Spring'),
  entry('assembly',0,'assembly','Groups and suppression…',{requires:'hasBodies'}),
  entry('assembly',0,'mates','Mates…',{requires:'hasBodies'}),
  entry('assembly',0,'linked-copy','Linked copy',{requires:'oneBody',hint:'Place a linked instance of the selected body: editing the part changes every instance'}),

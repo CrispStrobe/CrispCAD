@@ -44,6 +44,17 @@
   fasten "Housing"
   ```
 
+## Screw Threads & Springs
+
+- **GUI:** Open the fastening menu (or `⌘K`) → **Screw thread**. Choose **On a rod** or **In a hole**, the size (`M2`–`M20` with coarse or fine pitch, or your own diameter and pitch), the length and the winding. **Pick on a face** places it where you tap; **Cut body** puts the thread into that body. **Gap for printing** keeps every face that far from the ideal thread: with 0.1 mm on the bolt and on the nut they are 0.2 mm apart. **Spring** in the same menu winds a round or flat wire, straight or tapered.
+- **Terminal / CLI:**
+  ```text
+  thread M8 20 gap 0.1
+  thread M8x1 through 10 gap 0.1 at 0,0,5 in "Housing"
+  coil 10 wire 2 turns 6 pitch 4 end 6 --name Spring
+  ```
+- Sizes stay parameters of the new body. For a bolt with a head, place the head and join the two. Threads below about M5 rarely print well; a heat-set insert or a tapped hole is better there.
+
 ## Why can't I round an imported STL / OBJ mesh (e.g. "Star component 1")?
 
 Triangle meshes imported from `.stl`, `.obj`, `.ply`, `.3mf`, or mesh libraries consist of flat triangles rather than analytical B-rep faces and edges. Just like in Fusion 360 and FreeCAD, exact **Round**, **Bevel**, and **Hollow** require a solid B-rep body:

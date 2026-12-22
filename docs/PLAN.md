@@ -11,7 +11,7 @@ document versions: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 | Repo | Current state |
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at `e5ed8800`; released kernel `@crispcad/exact-kernel` **0.1.22** (built from `CrispStrobe/smlibpy@f50fda97`, `offsetFaces`, variable-radius fillets, P26b `.brep` shared-face fix, exact mitred creased-sheet `thicken`); catalog 2,402 CC0 models; ratchets green. |
-| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **87** (one constant: `packages/core/src/document-version.ts`). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
+| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **90** (one constant: `packages/core/src/document-version.ts`). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
 | BrickWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **dbdcf899** (#2850, merged 2026-12-19; includes doc versions 75–80, kernel 0.1.19, P42 built-in & lazy Kiri:Moto slicer, P9 closed kinematic mate loops, and P43a–P43e MBD preprocessor workflow). |
 
 ## Rules for every task
@@ -45,7 +45,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 | Order | Task | Note |
 |---|---|---|
-| 1 | P45 feature-parity wave | P45e–k guide-rail loft, threads/helix, rib, emboss, 3D sketch, PBR/materials, bottom timeline, assembly BOM/interference |
+| 1 | P45 feature-parity wave | P45e–k guide-rail loft, rib, emboss, 3D sketch, PBR/materials, bottom timeline, assembly BOM/interference |
 | 2 | P1 BrickWright: pin current CrispCAD | PR #2900 open at `cb74b25431` for `5b8bd75a` (v85 + `0.1.21` P26b + P33 crease-split) |
 | 3 | P37 printed joints | waiting for test prints |
 | 4 | P2 BrickWright `main` gates | other sessions own most of it |
@@ -60,7 +60,6 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 **P45. Feature-parity wave (direct modeling, 2D sketching, exact B-rep features, surfaces & UX).** Scoped in priority / ROI order (GUI + CLI + Code where applicable; update `docs/guide/` as each lands):
 - **P45e (M):** Exact **Guide-Rail / Tangent Loft**. Needs a new operation in `@crispcad/exact-kernel` (via `CrispStrobe/smlibpy`): 0.1.22 has neither guide rails nor end tangents for lofts. Follow-up of the path sweep ([CODE-MODE.md](CODE-MODE.md#sweeps)): spline paths.
-- **P45f (M):** Physical modelled **Screw Threads** (ISO/metric/custom with printable clearance) and **3D Helix / Coil** generator.
 - **P45g (S):** **Rib / Web / Gusset** feature (auto-extruding open sketch lines to enclosing body walls with thickness and draft).
 - **P45h (M):** **Emboss / Deboss** on curved faces (wrapping 2D sketches or 3D text onto cylinders, cones, and curved surfaces).
 - **P45i (M):** **3D Sketching** (3D polylines, splines, and curves projected onto faces/surfaces).

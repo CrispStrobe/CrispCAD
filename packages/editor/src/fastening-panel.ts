@@ -3,7 +3,7 @@
 // and Fasten dialogs. Touch first: every control is a select, a number field or a 44 px button,
 // and "Pick on a face" places the hole (or part) where a finger taps the model, drilling along the
 // face normal and reading the wall thickness from the evaluated mesh for a through hole.
-import {CLEARANCE_FITS,HOLE_TYPES,METRIC_THREADS,PART_FAMILIES,PART_STANDARDS,STOCK_LENGTHS,applyFastenings,describeHole,familyThreads,frameFromAxis,parsePartCommand,placeInFrame,planFastenings,standardHole,t} from '@brickwright/cad-core';
+import {CLEARANCE_FITS,HOLE_TYPES,METRIC_THREADS,PART_FAMILIES,PART_STANDARDS,STOCK_LENGTHS,THREADS,addCoil,addThread,applyFastenings,describeHole,familyThreads,frameFromAxis,parsePartCommand,placeInFrame,planFastenings,standardHole,t,threadPitches} from '@brickwright/cad-core';
 import type {CadDocument,CadSession,FastenMode,GeneratedBuilder,HoleFeature,HoleType,MetricThread,PartDetail,PartFamily,ScrewFamily,SolidNode,Vec3} from '@brickwright/cad-core';
 import type {BodyMesh} from '@brickwright/cad-geometry';
 import {mountBodyOperationPanel,operationField} from './body-operation-panel.js';
@@ -57,9 +57,9 @@ export function mountFasteningPanel(parent:HTMLElement,session:CadSession,host:F
  const roots=()=>session.state.document.roots.filter(id=>{const n=session.state.document.nodes[id];return !n.reference&&n.role!=='hole';});
 
  /** Position, axis and target fields shared by the hole and part dialogs, with face picking. */
- function placement(reopen:()=>void,options:{target:boolean;onPick?:(point:PickedPoint)=>void}){
+ function placement(reopen:()=>void,options:{target:boolean;/** The axis points out of the picked face, not into it. */outward?:boolean;onPick?:(point:PickedPoint)=>void}){
   const wrap=document.createElement('div');wrap.className='fastening-placement';
-  const xyz=[0,0,0].map(()=>number(0)),axis=select([...Object.keys(axes),'picked'],axisLabel,'-Z');
+  const xyz=[0,0,0].map(()=>number(0)),axis=select([...Object.keys(axes),'picked'],key=>options.outward&&key!=='picked'?key.replace('-','−'):axisLabel(key),options.outward?'+Z':'-Z');
   let picked:Vec3|undefined;
   const axisOption=axis.querySelector('option[value="picked"]') as HTMLOptionElement;axisOption.hidden=true;
   const target=select(['',...roots()],id=>id?session.state.document.nodes[id].name:t('No body (a free hole cutter)'),'');
@@ -71,7 +71,7 @@ export function mountFasteningPanel(parent:HTMLElement,session:CadSession,host:F
    host.pickPoint(point=>{
     if(point){
      xyz.forEach((input,i)=>{input.value=String(round(point.point[i]));});
-     picked=point.normal.map(v=>-v) as Vec3;axisOption.hidden=false;axis.value='picked';
+     picked=point.normal.map(v=>options.outward?v:-v) as Vec3;axisOption.hidden=false;axis.value='picked';
      if(options.target&&roots().includes(point.bodyId))target.value=point.bodyId;
      options.onPick?.(point);
     }
@@ -79,7 +79,8 @@ export function mountFasteningPanel(parent:HTMLElement,session:CadSession,host:F
    });
   });
   pick.dataset.testid='fastening-pick';
-  wrap.append(pick,position,operationField(t('Axis into the material'),axis).label,...(options.target?[operationField(t('Cut body'),target).label]:[]));
+  const axisCaption=operationField(options.outward?t('Direction'):t('Axis into the material'),axis).label,targetField=operationField(t('Cut body'),target).label;
+  wrap.append(pick,position,axisCaption,...(options.target?[targetField]:[]));
   return {wrap,
    at:():Vec3=>xyz.map(input=>{const v=Number(input.value);if(!Number.isFinite(v))throw new Error(t('Enter a finite number.'));return v;}) as Vec3,
    axis:():Vec3=>axis.value==='picked'&&picked?picked:axes[axis.value]??[0,0,-1],
@@ -191,5 +192,45 @@ export function mountFasteningPanel(parent:HTMLElement,session:CadSession,host:F
    hint:t('Bolts take the shortest stocked length that reaches two pitches past the nut; blind holes take the longest screw that fits.'),fields,
    read:()=>{const plans=planFastenings(session.state.document,ids,request());return target=>applyFastenings(target,plans,{generated:host.generated,detail:detail.value as PartDetail});}});
  }
- return {openHole,openPart,openFasten,selectedHoles,dispose:panel.dispose};
+ const check=(checked:boolean)=>{const i=document.createElement('input');i.type='checkbox';i.checked=checked;return i;};
+ const checkField=(text:string,input:HTMLInputElement)=>{const {label}=operationField(text,input);label.classList.add('fastening-check');return label;};
+ const positive=(input:HTMLInputElement)=>{const v=Number(input.value);if(!input.value.trim()||!Number.isFinite(v)||v<0)throw new Error(t('Enter a finite number.'));return v;};
+ const hand=()=>select(['right','left'] as const,v=>v==='right'?t('Right-handed'):t('Left-handed'),'right');
+
+ /** Modelled screw thread: on a rod of its own, or in a body. */
+ function openThread(){
+  const fields=document.createElement('div'),kind=select(['external','internal'] as const,v=>v==='external'?t('On a rod (external)'):t('In a hole (internal)'),'external');
+  const size=select([...METRIC_THREADS,'custom'] as const,v=>v==='custom'?t('Custom'):v,'M8'),pitch=document.createElement('select'),diameter=number(8,'any'),customPitch=number(1.25,'any'),length=number(20,'any'),gap=number(.1,'any'),through=check(true),turning=hand();
+  const ends=select(['both','start','end','none'] as const,v=>v==='both'?t('Both ends'):v==='start'?t('At the start'):v==='end'?t('At the end'):t('None'),'both');
+  gap.min='0';
+  const out=placement(()=>show(),{target:false,outward:true}),into=placement(()=>show(),{target:true,onPick:point=>{const body=host.bodies()?.find(b=>b.id===point.bodyId),wall=body&&wallThickness(body,point.point,point.normal.map(v=>-v) as Vec3);if(wall){length.value=String(wall);through.checked=true;}}});
+  const pitchField=operationField(t('Pitch (mm)'),pitch).label,diameterField=operationField(t('Diameter (mm)'),diameter).label,customField=operationField(t('Pitch (mm)'),customPitch).label,endsField=operationField(t('Lead-in'),ends).label,throughField=checkField(t('Through'),through);
+  const fill=()=>{if(size.value!=='custom')pitch.replaceChildren(...threadPitches(size.value as MetricThread).map((p,i)=>{const o=document.createElement('option');o.value=String(p);o.textContent=i?t`${p} (fine)`:t`${p} (coarse)`;return o;}));};
+  const refresh=()=>{const custom=size.value==='custom',internal=kind.value==='internal';pitchField.hidden=custom;diameterField.hidden=customField.hidden=!custom;endsField.hidden=internal;throughField.hidden=!internal;out.wrap.hidden=internal;into.wrap.hidden=!internal;};
+  size.addEventListener('change',()=>{fill();refresh();});kind.addEventListener('change',refresh);fill();refresh();
+  fields.append(operationField(t('Thread'),kind).label,operationField(t('Size'),size).label,diameterField,pitchField,customField,operationField(t('Length (mm)'),length).label,throughField,operationField(t('Winding'),turning).label,operationField(t('Gap for printing (mm)'),gap).label,endsField,out.wrap,into.wrap);
+  function show(){
+   panel.open({title:t('Screw thread'),closeLabel:t('Close screw thread'),applyLabel:t('Add thread'),hint:'',fields,
+    read:()=>{
+     const custom=size.value==='custom',internal=kind.value==='internal',place=internal?into:out,at=place.at(),axis=place.axis(),target=internal?into.target():undefined;
+     const request={diameter:custom?positive(diameter):THREADS[size.value as MetricThread].nominal,pitch:custom?positive(customPitch):Number(pitch.value),length:positive(length),internal,left:turning.value==='left',clearance:positive(gap),ends:internal?through.checked?'both' as const:'start' as const:ends.value as 'both'|'start'|'end'|'none'};
+     return into=>addThread(into,request,{at,axis},target);
+    }});
+  }
+  show();
+ }
+ /** Spring: a round or flat wire wound about an axis. */
+ function openCoil(){
+  const fields=document.createElement('div'),shape=select(['round','flat'] as const,v=>v==='round'?t('Round'):t('Flat'),'round'),radius=number(10,'any'),end=number(10,'any'),wire=number(2,'any'),width=number(2,'any'),height=number(1,'any'),turns=number(6,'any'),pitch=number(4,'any'),turning=hand(),taper=check(false),place=placement(()=>show(),{target:false,outward:true});
+  const wireField=operationField(t('Wire diameter (mm)'),wire).label,widthField=operationField(t('Wire width (mm)'),width).label,heightField=operationField(t('Wire height (mm)'),height).label,endField=operationField(t('Radius at the end (mm)'),end).label;
+  const refresh=()=>{const flat=shape.value==='flat';wireField.hidden=flat;widthField.hidden=heightField.hidden=!flat;endField.hidden=!taper.checked;};
+  shape.addEventListener('change',refresh);taper.addEventListener('change',refresh);refresh();
+  fields.append(operationField(t('Coil radius (mm)'),radius).label,checkField(t('Tapered'),taper),endField,operationField(t('Wire'),shape).label,wireField,widthField,heightField,operationField(t('Number of turns'),turns).label,operationField(t('Pitch (mm)'),pitch).label,operationField(t('Winding'),turning).label,place.wrap);
+  function show(){
+   panel.open({title:t('Spring'),closeLabel:t('Close spring'),applyLabel:t('Add spring'),hint:'',fields,
+    read:()=>{const at=place.at(),axis=place.axis(),request={radius:positive(radius),...(taper.checked?{endRadius:positive(end)}:{}),wire:shape.value==='round'?positive(wire):[positive(width),positive(height)] as const,turns:positive(turns),pitch:positive(pitch),left:turning.value==='left'};return into=>addCoil(into,request,{at,axis});}});
+  }
+  show();
+ }
+ return {openHole,openPart,openFasten,openThread,openCoil,selectedHoles,dispose:panel.dispose};
 }

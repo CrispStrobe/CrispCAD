@@ -54,14 +54,15 @@ const reach=(b:Box)=>Math.max(...[0,1,2].flatMap(i=>[Math.abs(b.min[i]),Math.abs
 
 /** The kernel's box can end inside a body with free surfaces (a stretched ball, turned: 0.08 mm short). Points of its fine
  * mesh lie on the body, so a box around both is never worse. */
-export function widenedBox(k:ExactKernel,solid:ExactSolid):{min:[number,number,number];max:[number,number,number]}{
- const box=k.bbox(solid),min=[...box.min] as [number,number,number],max=[...box.max] as [number,number,number],{positions:p}=k.tessellate(solid,{tolerance:Math.max(...min.map((v,i)=>max[i]-v))*2e-4,angleDeg:5});
+export function widenedBox(k:ExactKernel,solid:ExactSolid,angleDeg=5):{min:[number,number,number];max:[number,number,number]}{
+ const box=k.bbox(solid),min=[...box.min] as [number,number,number],max=[...box.max] as [number,number,number],{positions:p}=k.tessellate(solid,{tolerance:Math.max(...min.map((v,i)=>max[i]-v))*2e-4,angleDeg});
  for(let i=0;i<p.length;i++){min[i%3]=Math.min(min[i%3],p[i]);max[i%3]=Math.max(max[i%3],p[i]);}
  return {min,max};
 }
 const KNOWN_BOX=new Set(['plane','cylinder','cone','sphere','torus']);
-/** The box of an exact measure. */
-export const measuredBox=(k:ExactKernel,solid:ExactSolid)=>k.topology(solid).faces.every(face=>KNOWN_BOX.has(face.surface))?k.bbox(solid):widenedBox(k,solid);
+/** The box of an exact measure. The distance alone bounds its error; small angles would mesh a spring's thin wire so finely
+ * that the kernel runs out of memory on a tablet. */
+export const measuredBox=(k:ExactKernel,solid:ExactSolid)=>k.topology(solid).faces.every(face=>KNOWN_BOX.has(face.surface))?k.bbox(solid):widenedBox(k,solid,20);
 /** The comparison of one result with the mesh kernel's. `finer` builds that again with more sides, if the boxes disagree. */
 export function compareWithMesh(k:ExactKernel,solid:ExactSolid,witness:MeshWitness,id='',name='',finer?:()=>MeshWitness):CrossCheck{
  const volume=k.volume(solid);let box:Box=k.bbox(solid);const solids=k.solidCount(solid),size=Math.max(reach(box),reach(witness.bounds));

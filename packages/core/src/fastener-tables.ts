@@ -37,6 +37,10 @@ export const THREADS:Readonly<Record<MetricThread,ThreadRow>>={
  M16:{nominal:16,pitch:2,clearance:{close:17,normal:17.5,loose:18.5},tapDrill:14},
  M20:{nominal:20,pitch:2.5,clearance:{close:21,normal:22,loose:24},tapDrill:17.5},
 };
+/** ISO 261 fine pitches per thread, the coarsest first, mm. */
+export const FINE_PITCHES:Readonly<Record<MetricThread,readonly number[]>>={
+ M2:[.25],'M2.5':[.35],M3:[.35],M4:[.5],M5:[.5],M6:[.75],M8:[1,.75],M10:[1.25,1,.75],M12:[1.5,1.25,1],M16:[1.5,1],M20:[2,1.5,1],
+};
 /** ISO 68-1 external thread depth h3 = 0.61343 P (basic profile, root to crest). */
 export const EXTERNAL_THREAD_DEPTH=.61343;
 

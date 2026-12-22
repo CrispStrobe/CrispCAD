@@ -8,6 +8,7 @@
 // back to Manifold or to a mesh.
 import { chamferEdges } from './edge-bevel.js';
 import { codeShapeOperation, compileCode, shortHash, CadCodeError, smoothLoftCurves, smoothLoftVolume, sketchBulgeMidpoint, sweepLayout, type ProfileArcs, type SweepDefinition, type CodeProgram, type CodeShape, type CodeProfile } from '@brickwright/cad-core';
+import { exactCoil, exactThread } from './helix.js';
 import { nameExtruded, nameHull, nameLoft, nameNumbered, namePolyhedron, nameRevolved, nameRoundedBox, polygonSource, profileSource, shapeOperands, type ScriptNames } from './face-names.js';
 import { convexHull, ExactKernelError, isConvexPolyhedron, type ExactKernel, type ExactProfile, type ExactSolid, type Vec2, type Vec3 } from '@crispcad/exact-kernel';
 
@@ -282,6 +283,8 @@ export function lowerCodeShape(k: ExactKernel, shape: CodeShape, naming?: Script
       const profile = lowerProfile(k, shape.profile);
       return profile && sweepProfile(k, profile, shape.sweep, solid => prefix === undefined ? solid : nameExtruded(k, solid, profileSource(shape.profile, extent), prefix));
     }
+    case 'thread': return made(exactThread(k, shape.thread));
+    case 'coil': { const profile = lowerProfile(k, shape.profile); return profile && made(exactCoil(k, profile, shape.coil)); }
     case 'polyhedron': {
       if (shape.smooth) { const solid = smoothLoft(k, shape.smooth, shape.closest); return prefix === undefined ? solid : nameLoft(k, solid, shape.closest ?? shape.smooth, prefix); }
       if (shape.ruled) { const solid = ruledLoft(k, shape.closest ?? shape.ruled, shape.points, shape.faces, shape.closest ? 'closest' : 'authored'); return prefix === undefined ? solid : nameLoft(k, solid, shape.closest ?? shape.ruled, prefix); }

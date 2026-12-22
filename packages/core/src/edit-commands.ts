@@ -20,13 +20,14 @@ import {physicsMaterials} from './simulation.js';
 import type {ExplodeBodyBounds} from './assembly.js';
 import {deletionImpact,unknownDeletionImpact} from './deletion-impact.js';
 import {buildSketchLoftSource,buildSketchPipeSource,buildSketchSweepSource} from './loft-sweep.js';
+import {parseHelixCommand} from './helix-commands.js';
 import {buildProjectedSketchProfile,resolvePlaneChoice} from './sketch-project.js';
 import {bodySteps} from './body-steps.js';
 import {formatModelReview,reviewDocument} from './model-review.js';
 import {axisIndex,computeAlignOffsets,computeDistributeOffsets,measureBoxDistance,measurePointDistance} from './align.js';
 import type {AlignAxis,AlignMode,DistributeMode} from './align.js';
 
-export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','align','distribute','distance','text','convert-solid','loft','sweep-path','pipe','datum-plane','step','project-sketch','extrude-sketch','review','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
+export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','align','distribute','distance','text','convert-solid','loft','sweep-path','pipe','thread','coil','datum-plane','step','project-sketch','extrude-sketch','review','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
 export type EditCommandName=typeof EDIT_COMMANDS[number];
 /** Body bounds in world millimetres, for `drop` (the assembly host's `bounds`). */
 export interface EditHost {bounds(doc:CadDocument,signal?:AbortSignal):Promise<ExplodeBodyBounds[]>}
@@ -288,6 +289,7 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
    return t`Lofted ${ids.length} sketches into ${target.state.document.nodes[madeId].name}.`;
   }};
  }
+ if(name==='thread'||name==='coil')return parseHelixCommand(session,name,tail);
  if(name==='sweep-path'||name==='pipe'){
   const pipe=name==='pipe',usage=pipe?t('Usage: pipe "PathSketch" <diameter mm> [--wall <mm>] [--name "name"].'):t('Usage: sweep-path "ProfileSketch" "PathSketch" [--twist <deg>] [--scale <factor>] [--name "name"].');
   const names2:string[]=[];let twist=0,scale=1,wall:number|undefined,customName:string|undefined;

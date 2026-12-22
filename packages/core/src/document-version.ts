@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /** The newest document version this code reads and writes: the one place to raise it (with the type of
  * CadDocument.version). Readers of a project, its model source included, accept everything up to it. */
-export const LATEST_DOCUMENT_VERSION=89;
+export const LATEST_DOCUMENT_VERSION=90;
 /** Document version that introduces per-body collision proxy modes and explicit collision pair exclusions. */
 export const COLLISION_PROXY_DOCUMENT_VERSION = 80 as const;
 /** Document version that introduces four-boundary-curve Coons surface patches (`from: 'coons'`). */
@@ -22,4 +22,6 @@ export const OFFSET_FACE_DOCUMENT_VERSION = 87 as const;
 export const SWEEP_DOCUMENT_VERSION = 88 as const;
 /** Document version that introduces CAD Script `path2d`: an outline of lines and true arcs. */
 export const PATH_PROFILE_DOCUMENT_VERSION = 89 as const;
+/** Document version that introduces CAD Script `thread` and `coil`: screw threads and springs. */
+export const HELIX_DOCUMENT_VERSION = 90 as const;
 export const isDocumentVersion=(value:unknown,oldest=1):boolean=>Number.isInteger(value)&&(value as number)>=oldest&&(value as number)<=LATEST_DOCUMENT_VERSION;

@@ -505,6 +505,21 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     for(const id of positioned)assertSketchJointsEditable(candidate,id);
     return prepareSourceCandidate(source,candidate,expected);
   }
+  /** Puts hole cutters at the top level, or into the body they cut. */
+  const cutWith=(d:CadDocument,ids:string[],target:string|undefined,names:Set<string>):string[]=>{
+    if(target===undefined){d.roots.push(...ids);return ids;}
+    const body=d.nodes[target];
+    if(!body||!d.roots.includes(target))throw new Error(t('Choose a top-level body for the hole'));
+    if(body.reference||body.role==='hole')throw new Error(t('Holes cut solid bodies, not reference helpers or other holes'));
+    const identity=JSON.stringify(body.transform)===JSON.stringify(identityTransform());
+    if(body.kind==='boolean'&&body.useHoleRoles&&identity&&body.inputs.length+ids.length<=100){body.inputs=[...body.inputs,...ids];return ids;}
+    if(d.joints?.some(j=>j.bodyA===target||j.bodyB===target))throw new Error(t('Detach the selected bodies’ joints before combining them'));
+    const id=newId(),material=body.physics??defaultPartPhysics();
+    d.nodes[id]={id,kind:'boolean',operation:'union',inputs:[target,...ids],useHoleRoles:true,name:body.name,color:body.color,transform:identityTransform(),physics:{...material,intent:'rigid',parameters:undefined,sourcePreset:undefined,collisionHint:undefined}};
+    body.name=uniqueObjectName(t`${body.name} body`,names);
+    d.roots.splice(d.roots.indexOf(target),1,id);
+    return ids;
+  };
   const session = {
     get state() { return state(); },
     // Labels describe the actions restored by each undo/redo, without copying geometry.
@@ -876,7 +891,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       });
       return newBodyId;
     },
-    addCode(program:CodeProgram,name='Code object',options:{position?:Vec3}={}){const id=newId();commit('Add code object',d=>{const compiled=compileCode(program);const minV=compiled.usesExactPostOp?DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION:compiled.usesSmoothLoft?43:compiled.usesLoft&&program.version===2?42:4;d.version=Math.max(d.version,minV) as CadDocument['version'];d.nodes[id]={id,kind:'code',program:structuredClone(program),name:uniqueObjectName(name,new Set(d.roots.map(key=>d.nodes[key].name))),color:'#76b7ce',transform:{...identityTransform(),position:options.position??[0,0,0]}};d.roots.push(id);return [id];});return id;},
+    addCode(program:CodeProgram,name='Code object',options:{position?:Vec3;transform?:Transform;/** Cuts instead of standing by itself, `target` if one is named. */cutter?:{target?:string}}={}){const id=newId();commit('Add code object',d=>{const compiled=compileCode(program);const minV=compiled.usesExactPostOp?DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION:compiled.usesSmoothLoft?43:compiled.usesLoft&&program.version===2?42:4;d.version=Math.max(d.version,minV) as CadDocument['version'];d.nodes[id]={id,kind:'code',program:structuredClone(program),name:uniqueObjectName(name,new Set(d.roots.map(key=>d.nodes[key].name))),color:'#76b7ce',transform:options.transform?structuredClone(options.transform):{...identityTransform(),position:options.position??[0,0,0]}};if(options.cutter){d.nodes[id]={...d.nodes[id],color:'#7d8794',role:'hole'};return cutWith(d,[id],options.cutter.target,new Set(Object.values(d.nodes).map(node=>node.name)));}d.roots.push(id);return [id];});return id;},
     /** `above`: exact features built on the object, computed again for the new program, in the same Undo step. */
     updateCode(id:string,program:CodeProgram,above:readonly {id:string;display:ExactFeatureDisplay}[]=[]){commit('Edit code object',d=>{assertFitsFromProfile(d,program);const node=d.nodes[id];if(node?.kind!=='code')throw new Error(t('Select a code object'));guardConstructionEdit(d,id);const compiled=compileCode(program);if(compiled.usesExactPostOp)d.version=Math.max(d.version,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION) as CadDocument['version'];const next={...node,program:structuredClone(program)};if('display' in next&&!sameModelValue(node.program,program))delete next.display;assertDrivenEdit(d,next);if(next.physics&&!sameModelValue(node.program,program)){next.physics={...next.physics};delete next.physics.collisionAssembly;}d.nodes[id]=next;for(const {id:key,display} of above)attachExactDisplay(d,key,display);});},
     /** Rebuild the revision-1 (triangulated) lofts of these code objects, or of every code object,
@@ -1384,18 +1399,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
           const name=uniqueObjectName(entry.name??t`${entry.hole.standard.thread} hole`,names);names.add(name);
           d.nodes[ids[i]]={...structuredClone(entry.hole),id:ids[i],name,color:'#7d8794',role:'hole',transform:structuredClone(entry.transform)} as SolidNode;
         });
-        if(target===undefined){d.roots.push(...ids);return ids;}
-        const body=d.nodes[target];
-        if(!body||!d.roots.includes(target))throw new Error(t('Choose a top-level body for the hole'));
-        if(body.reference||body.role==='hole')throw new Error(t('Holes cut solid bodies, not reference helpers or other holes'));
-        const identity=JSON.stringify(body.transform)===JSON.stringify(identityTransform());
-        if(body.kind==='boolean'&&body.useHoleRoles&&identity&&body.inputs.length+ids.length<=100){body.inputs=[...body.inputs,...ids];return ids;}
-        if(d.joints?.some(j=>j.bodyA===target||j.bodyB===target))throw new Error(t('Detach the selected bodies’ joints before combining them'));
-        const id=newId(),material=body.physics??defaultPartPhysics();
-        d.nodes[id]={id,kind:'boolean',operation:'union',inputs:[target,...ids],useHoleRoles:true,name:body.name,color:body.color,transform:identityTransform(),physics:{...material,intent:'rigid',parameters:undefined,sourcePreset:undefined,collisionHint:undefined}};
-        body.name=uniqueObjectName(t`${body.name} body`,names);
-        d.roots.splice(d.roots.indexOf(target),1,id);
-        return ids;
+        return cutWith(d,ids,target,names);
       });
       return ids;
     },

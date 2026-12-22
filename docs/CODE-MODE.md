@@ -426,6 +426,44 @@ vertex counts, section holes, default callbacks and open/closed sweep modes rema
 gaps. The full archived nuts-and-bolts demonstration still exceeds existing work
 or generated-source budgets; its authored resolution is not reduced silently.
 
+### Threads and coils
+
+`thread(diameter, pitch, length, {type: "internal", hand: "left", clearance: 0.1, ends: "start", segments: 72})`
+(2026-12-22) is an ISO metric screw thread (60 degrees) about Z, from z = 0 to `length`; every option may be left out:
+
+```text
+param gap: mm = 0.1;
+let bolt = thread(8, 1.25, 20, {clearance: gap});
+let nut = subtract(cylinder(8, 6, 96), move([0, 0, -3], thread(8, 1.25, 6, {type: "internal", clearance: gap})));
+return union(bolt, move([20, 0, 3], nut));
+```
+
+- An external thread is a solid rod: crest at the diameter, root 0.61343 pitches further in (ISO 724, d3), both flat.
+- `type: "internal"` is the solid to take away from a body: 0.54127 pitches deep (D1).
+- `clearance` is the gap to the ideal thread, measured square to its faces and all round; a bolt and a nut that both have
+  0.1 mm are 0.2 mm apart. A clearance that would leave less than a quarter of the pitch as thread depth is refused.
+- `ends` says which ends have a lead-in of 45 degrees: `"both"` (the default), `"start"` (z = 0), `"end"` or `"none"`. An
+  external thread is bevelled there, down to its root, which also serves as run-out before a head. An internal one is
+  widened, and reaches a tenth of a pitch past the face so that the cut runs cleanly through it.
+- The middle of the crest is at angle 0 where z = 0, so threads of one size mesh when they start whole pitches apart.
+- At most 250 turns.
+
+`coil(profile, radius, pitch, turns, {endRadius: 5, hand: "left", segments: 72})` winds a 2D profile about Z: a spring. The
+profile stands upright, x outwards and y up, its origin `radius` from the axis (at the end `endRadius`, changing evenly). It is
+measured square to the wire, so `circle2d(1, 48)` gives a round wire of 2 mm. The first section's middle is at z = 0, the
+ends are cut square. Turns that would touch, and coils that reach their axis, are refused; with `pitch` 0 and an `endRadius` a
+coil is a flat spiral.
+
+```text
+return coil(circle2d(1, 48), 10, 4, 6, {endRadius: 6});
+```
+
+Both are true helical surfaces on the exact kernel, splines within 3e-7 of the radius, not facets. The exact kernel winds
+profiles of straight lines and circular arcs; others (a scaled circle) are refused there, and the mesh kernel builds them.
+A document that uses either is version 90. OpenSCAD and JSCAD exports refuse them.
+
+In the terminal: `thread M8 20 gap 0.1`, `thread M8x1 through 10 at 0,0,5 in Block`, `coil 10 wire 2 turns 6 pitch 4 end 6`.
+
 ### Fits by name (document version 69)
 
 A parameter in mm can name a printer fit: `param stud_diameter: mm = 4.9 fit "Brick stud";`. Alone, the script uses its default

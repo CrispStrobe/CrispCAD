@@ -44,7 +44,7 @@ export function mountBodyOperationPanel(parent:HTMLElement,session:CadSession,ev
   apply.className='primary';
   apply.textContent=options.applyLabel;
   footer.append(status,apply);
-  form.append(hint,options.fields,footer);
+  form.append(...(options.hint?[hint]:[]),options.fields,footer);
   dialog.append(header,form);
   form.onsubmit=async event=>{
    event.preventDefault();
