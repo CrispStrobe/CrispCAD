@@ -13,7 +13,7 @@ import {scheduleSketchDragPreview} from './sketch-drag-preview.js';
 import {toolIcon,iconButton} from './icons.js';
 import { t } from '@brickwright/cad-core';
 // SPDX-License-Identifier: BSD-3-Clause
-import {createCadSession,evaluateExtrusion,evaluateRevolution,featureValue,inferOutlineConstraints,maxSketchOutlinePoints,maxSketchRegionLoops,newId,positionRegionLoops,regionEdgeLengthsMatch,sketchBulgeMidpoint,sketchDxfLayerFields,solveRegionEdgeLengths,trimSketchProfile} from '@brickwright/cad-core';
+import {chamferSketchProfile,createCadSession,createRegularPolygonProfile,createSlotProfile,evaluateExtrusion,evaluateRevolution,featureValue,filletSketchProfile,inferOutlineConstraints,maxSketchOutlinePoints,maxSketchRegionLoops,mirrorSketchProfile,newId,patternSketchProfileCircular,patternSketchProfileLinear,positionRegionLoops,regionEdgeLengthsMatch,sketchBulgeMidpoint,sketchDxfLayerFields,solveRegionEdgeLengths,trimSketchProfile} from '@brickwright/cad-core';
 import type {DxfSegmentWidth,OutlineDragTarget,RegionEdgeMatch,RegionLoopPlacement,SketchLoop,SketchPoint,CadSession,FeatureScalar,SketchPlane,SketchFacePlane,SketchPlacement,SketchProfile,CadDocument,PlanarSketch} from '@brickwright/cad-core';
 const element=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
 const scalar=(source:string):FeatureScalar=>source.trim()!==''&&Number.isFinite(Number(source))?Number(source):source.trim();
@@ -852,6 +852,61 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
      }
     }
    };
+
+   // P45d: 2D sketch primitives (Slot, Regular Polygon) & modification tools (Corner Fillet/Chamfer, Mirror, Linear/Circular Pattern).
+   const toolsPanel=element('details');
+   toolsPanel.className='sketch-expressions';
+   toolsPanel.append(element('summary',t('2D sketch tools')));
+   const toolRow=(...nodes:HTMLElement[])=>{const row=element('div');row.style.cssText='display:flex;flex-wrap:wrap;gap:6px;align-items:end;margin:6px 0';row.append(...nodes);return row;};
+   const numInput=(labelText:string,val:string,w='64px')=>{const l=element('label',labelText);const i=element('input');i.type='text';i.value=val;i.style.width=w;l.append(i);return {wrap:l,input:i};};
+   const applyDraftProfile=(next:SketchProfile)=>{
+    const snapshot=readForm();
+    if(hasDraftConstraints(snapshot.sketch.profile))throw new Error(t('Clear outline constraints before trimming or offsetting.'));
+    previewShape({...snapshot,sketch:{...snapshot.sketch,profile:next}});
+    replaceProfileDraft(next);
+    refreshDraft();
+   };
+   const runTool=(fn:()=>SketchProfile)=>{
+    if(busy||drag||constraintPending())return;
+    status.textContent='';
+    try{applyDraftProfile(fn());}
+    catch(error){status.textContent=error instanceof Error&&'diagnostic' in error?(error as import('@brickwright/cad-core').FeatureEvaluationError).diagnostic.message:error instanceof Error?error.message:String(error);}
+   };
+
+   const slotLen=numInput(t('Slot length (mm)'),'40'),slotWid=numInput(t('Slot width (mm)'),'14');
+   const slotBtn=element('button',t('Make slot'));slotBtn.type='button';
+   slotBtn.onclick=()=>runTool(()=>createSlotProfile(featureValue(scalar(slotLen.input.value),doc),featureValue(scalar(slotWid.input.value),doc)));
+   toolsPanel.append(toolRow(slotLen.wrap,slotWid.wrap,slotBtn));
+
+   const polySides=numInput(t('Sides'),'6','48px'),polyRad=numInput(t('Radius (mm)'),'15');
+   const polyBtn=element('button',t('Make polygon'));polyBtn.type='button';
+   polyBtn.onclick=()=>runTool(()=>createRegularPolygonProfile(featureValue(scalar(polySides.input.value),doc),featureValue(scalar(polyRad.input.value),doc)));
+   toolsPanel.append(toolRow(polySides.wrap,polyRad.wrap,polyBtn));
+
+   const cornerVal=numInput(t('Corner size (mm)'),'3');
+   const filletBtn=element('button',t('Fillet corners'));filletBtn.type='button';
+   filletBtn.onclick=()=>runTool(()=>filletSketchProfile(readForm().sketch.profile,doc,featureValue(scalar(cornerVal.input.value),doc)));
+   const chamferBtn=element('button',t('Chamfer corners'));chamferBtn.type='button';
+   chamferBtn.onclick=()=>runTool(()=>chamferSketchProfile(readForm().sketch.profile,doc,featureValue(scalar(cornerVal.input.value),doc)));
+   toolsPanel.append(toolRow(cornerVal.wrap,filletBtn,chamferBtn));
+
+   const mirrorAxisSel=document.createElement('select');
+   for(const [v,lbl] of [['X',t('Across Y axis (flip X)')],['Y',t('Across X axis (flip Y)')]] as const){const o=element('option',lbl);o.value=v;mirrorAxisSel.append(o);}
+   const mirrorAxisWrap=element('label',t('Mirror line'));mirrorAxisWrap.append(mirrorAxisSel);
+   const mirrorKeep=element('input');mirrorKeep.type='checkbox';mirrorKeep.checked=true;
+   const mirrorKeepWrap=element('label');mirrorKeepWrap.append(mirrorKeep,document.createTextNode(' '+t('Keep original')));
+   const mirrorBtn=element('button',t('Mirror 2D'));mirrorBtn.type='button';
+   mirrorBtn.onclick=()=>runTool(()=>mirrorSketchProfile(readForm().sketch.profile,doc,mirrorAxisSel.value==='Y'?'Y':'X',0,mirrorKeep.checked));
+   toolsPanel.append(toolRow(mirrorAxisWrap,mirrorKeepWrap,mirrorBtn));
+
+   const patCount=numInput(t('Copies'),'3','48px'),patSpace=numInput(t('Spacing X (mm)'),'25');
+   const linPatBtn=element('button',t('Linear pattern 2D'));linPatBtn.type='button';
+   linPatBtn.onclick=()=>runTool(()=>patternSketchProfileLinear(readForm().sketch.profile,doc,featureValue(scalar(patCount.input.value),doc),featureValue(scalar(patSpace.input.value),doc)));
+   const circPatBtn=element('button',t('Circular pattern 2D'));circPatBtn.type='button';
+   circPatBtn.onclick=()=>runTool(()=>patternSketchProfileCircular(readForm().sketch.profile,doc,featureValue(scalar(patCount.input.value),doc),[0,0],360));
+   toolsPanel.append(toolRow(patCount.wrap,patSpace.wrap,linPatBtn,circPatBtn));
+
+   form.append(toolsPanel);
   }
   const apply=element('button',t(onFace?(onFace.sketchId?'Apply sketch changes':'Next: extrude or cut'):featureId?'Apply sketch changes':revolving?'Create revolution':'Create extrusion'));apply.className='primary';
   if(onFace)apply.onclick=()=>{

@@ -45,7 +45,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 | Order | Task | Note |
 |---|---|---|
-| 1 | P45 feature-parity wave | P45d–k 2D sketch tools, exact sweep/loft, threads/helix, rib, emboss, 3D sketch, PBR/materials, bottom timeline, assembly BOM/interference |
+| 1 | P45 feature-parity wave | P45e–k exact sweep/loft, threads/helix, rib, emboss, 3D sketch, PBR/materials, bottom timeline, assembly BOM/interference |
 | 2 | P1 BrickWright: pin current CrispCAD | PR #2900 open at `cb74b25431` for `5b8bd75a` (v85 + `0.1.21` P26b + P33 crease-split) |
 | 3 | P37 printed joints | waiting for test prints |
 | 4 | P2 BrickWright `main` gates | other sessions own most of it |
@@ -59,7 +59,6 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 ### In work and waiting
 
 **P45. Feature-parity wave (direct modeling, 2D sketching, exact B-rep features, surfaces & UX).** Scoped in priority / ROI order (GUI + CLI + Code where applicable; update `docs/guide/` as each lands):
-- **P45d (M):** Interactive 2D sketch modification tools — in-sketch **2D Offset**, **2D Corner Fillet & Chamfer**, **Trim / Extend**, **Mirror**, **Linear & Circular Sketch Patterns**, and **Slot / Regular Polygon** primitives.
 - **P45e (M):** Exact B-rep **Path Sweep / Pipe** and **Guide-Rail / Tangent Loft** via `CrispStrobe/smlibpy` + `@crispcad/exact-kernel`.
 - **P45f (M):** Physical modelled **Screw Threads** (ISO/metric/custom with printable clearance) and **3D Helix / Coil** generator.
 - **P45g (S):** **Rib / Web / Gusset** feature (auto-extruding open sketch lines to enclosing body walls with thickness and draft).
