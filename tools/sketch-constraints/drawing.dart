@@ -163,6 +163,20 @@ class _Drawing {
         var a = curve('a'), b = curve('b');
         if (b.kind == 'line') (a, b) = (b, a);
         final n = a.parameters.length;
+        // Curves that share an end: their directions there agree. (The distance
+        // from the middle to the line would not change to first order.)
+        final ends = [a.a, if (a.b != null) a.b!];
+        final shared = a.kind == 'circle' || b.kind == 'circle'
+            ? null
+            : ends.where((p) => p == b.a || p == b.b).firstOrNull;
+        if (shared != null) {
+          final at = ends.indexOf(shared);
+          return make([...a.parameters, ...b.parameters], 1, (v) {
+            final p = v[at], out = _unit(_minus(p, round(b, v, n).$1));
+            if (a.kind == 'line') return [_dot(_unit(_minus(v[1], v[0])), out)];
+            return [_cross(_unit(_minus(p, round(a, v, 0).$1)), out)];
+          }, tolerance: angular);
+        }
         if (a.kind == 'line') {
           final side = _side(_centre(b), a);
           return make([...a.parameters, ...b.parameters], 1, (v) {

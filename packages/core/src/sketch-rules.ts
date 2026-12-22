@@ -26,6 +26,15 @@ export function drawnRuleError(profile:SketchDrawingProfile,rule:DrawnRule,value
   case 'equal':{const a=curve(rule.a),b=curve(rule.b);return a.kind==='line'?Math.abs(line(a).l-line(b).l):Math.abs(round(a).radius-round(b).radius);}
   case 'tangent':{
    const a=curve(rule.a),b=curve(rule.b);
+   // Curves that share an end: their directions there agree.
+   if(a.kind!=='circle'&&b.kind!=='circle'){
+    const shared=[a.from,a.to].find(id=>id===b.from||id===b.to);
+    if(shared){
+     const p=P(shared),from=(c:DrawnCurve):P=>{const r=round(c);return [(p[0]-r.center[0])/r.radius,(p[1]-r.center[1])/r.radius];},size=Math.min(dist(P(a.from),P(a.to)),dist(P(b.from),P(b.to)));
+     if(a.kind==='line'||b.kind==='line'){const u=line(a.kind==='line'?a:b).u,o=from(a.kind==='line'?b:a);return Math.abs(u[0]*o[0]+u[1]*o[1])*size;}
+     const o=from(a),q=from(b);return Math.abs(o[0]*q[1]-o[1]*q[0])*size;
+    }
+   }
    if(a.kind==='line'||b.kind==='line'){const r=round(a.kind==='line'?b:a);return Math.abs(Math.abs(off(r.center,line(a.kind==='line'?a:b)))-r.radius);}
    const p=round(a),q=round(b),d=dist(p.center,q.center);return Math.min(Math.abs(d-p.radius-q.radius),Math.abs(d-Math.abs(p.radius-q.radius)));
   }
