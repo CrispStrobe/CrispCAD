@@ -8,10 +8,10 @@
 // back to Manifold or to a mesh.
 import { chamferEdges } from './edge-bevel.js';
 import { codeShapeOperation, compileCode, shortHash, CadCodeError, smoothLoftCurves, smoothLoftVolume, sketchBulgeMidpoint, sweepLayout, type ProfileArcs, type SweepDefinition, type CodeProgram, type CodeShape, type CodeProfile } from '@brickwright/cad-core';
-import { textProfileContours } from '@brickwright/cad-geometry';
+import { textProfileOutlines, type TextOutline } from '@brickwright/cad-geometry';
 import { exactCoil, exactThread } from './helix.js';
 import { nameExtruded, nameHull, nameLoft, nameNumbered, namePolyhedron, nameRevolved, nameRoundedBox, polygonSource, profileSource, shapeOperands, type ScriptNames } from './face-names.js';
-import { convexHull, ExactKernelError, isConvexPolyhedron, type ExactKernel, type ExactProfile, type ExactSolid, type Vec2, type Vec3 } from '@crispcad/exact-kernel';
+import { convexHull, ExactKernelError, isConvexPolyhedron, type ExactKernel, type ExactProfile, type ExactSolid, type PathSegment, type Vec2, type Vec3 } from '@crispcad/exact-kernel';
 
 /** Below this many segments a circle is ambiguous (e.g. `cylinder(r, h, 6)` as a hexagonal
  * prism), so it is refused instead of being silently rounded. */
@@ -101,15 +101,31 @@ function arcProfile(k: ExactKernel, { points, bulges }: ProfileArcs): ExactProfi
     return bulges[i] ? { kind: 'arc' as const, via: sketchBulgeMidpoint(a, to, bulges[i]) as Vec2, to } : { kind: 'line' as const, to };
   }));
 }
-/** Lettering from the bundled outlines, the same ones the mesh kernel draws: every corner of the outline is an exact one. */
+/** One closed outline of a letter: a line or one true Bézier curve per piece of the font's outline. */
+function letterOutline(k: ExactKernel, outline: TextOutline): ExactProfile {
+  let at = outline.start;
+  const segments: PathSegment[] = [];
+  for (const { to, controls } of outline.pieces) {
+    if (Math.hypot(to[0] - at[0], to[1] - at[1]) < 1e-9 && !controls.length) continue;
+    // Control points on the chord make a line; as a curve it would only cost time.
+    const bent = controls.some(c => Math.abs((to[0] - at[0]) * (c[1] - at[1]) - (to[1] - at[1]) * (c[0] - at[0])) > 1e-9 * Math.max(1, Math.hypot(to[0] - at[0], to[1] - at[1])));
+    if (bent) { const degree = controls.length + 1; segments.push({ kind: 'nurbs', degree, points: [at, ...controls, to], knots: [...Array(degree + 1).fill(0), ...Array(degree + 1).fill(1)] }); }
+    else segments.push({ kind: 'line', to });
+    at = to;
+  }
+  return k.profile.path(outline.start, segments);
+}
+const inside = ([x, y]: Vec2, loop: readonly Vec2[]) => loop.reduce((odd, [ax, ay], i) => { const [bx, by] = loop[(i + 1) % loop.length]; return ay > y !== by > y && x < (bx - ax) * (y - ay) / (by - ay) + ax ? !odd : odd; }, false);
+/** Lettering from the bundled outlines, the same ones the mesh kernel draws, with their curves kept as curves. */
 function textProfile(k: ExactKernel, p: Extract<CodeProfile, { kind: 'text' }>): ExactProfile | null {
-  const glyphs = textProfileContours(p);
-  if (!glyphs.length) return null;
-  const reach = glyphs.map(glyph => { const x = glyph.flat().map(([v]) => v); return [Math.min(...x), Math.max(...x)] as const; });
-  // Letters that stand clear of each other are one even-odd region; where they run into each other they are joined.
-  if (reach.every(([low], i) => reach.slice(0, i).every(([, high]) => high < low))) return k.profile.polygon(glyphs.flat());
-  const [first, ...rest] = glyphs.map(glyph => k.profile.polygon(glyph));
-  return rest.length ? k.profile.union(first, ...rest) : first;
+  const letters = textProfileOutlines(p).map(outlines => {
+    // Even-odd: an outline inside an odd number of others is a hole, inside an even number an island.
+    const nested = outlines.map(outline => ({ outline, depth: outlines.filter(other => other !== outline && inside(outline.start, other.points)).length })).sort((a, b) => a.depth - b.depth);
+    let letter: ExactProfile | undefined;
+    for (const { outline, depth } of nested) { const region = letterOutline(k, outline); letter = !letter ? region : depth % 2 ? k.profile.subtract(letter, region) : k.profile.union(letter, region); }
+    return letter!;
+  });
+  return letters.length ? k.profile.union(letters[0], ...letters.slice(1)) : null;
 }
 function lowerProfile(k: ExactKernel, p: CodeProfile): ExactProfile | null {
   switch (p.kind) {
