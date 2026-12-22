@@ -3,7 +3,7 @@ import {expect,it} from 'vitest';
 import {cameraPointerAction,cameraWheelAction} from '../packages/editor/src/camera-input.js';
 const wheel={deltaX:0,deltaY:12,deltaMode:0,ctrlKey:false,shiftKey:false,altKey:false};
 it('maps native and browser pinch, scroll, trackpad, pan and orbit without double application',()=>{
- expect(cameraWheelAction(wheel,'tinkercad',800)?.kind).toBe('zoom');expect(cameraWheelAction({...wheel,shiftKey:true},'tinkercad',800)?.kind).toBe('pan');expect(cameraWheelAction({...wheel,altKey:true},'tinkercad',800)?.kind).toBe('orbit');expect(cameraWheelAction(wheel,'fusion',800)?.kind).toBe('pan');expect(cameraWheelAction({...wheel,shiftKey:true},'fusion',800)?.kind).toBe('orbit');expect(cameraWheelAction({...wheel,ctrlKey:true},'fusion',800)?.kind).toBe('zoom');expect(cameraWheelAction({...wheel,precise:false},'fusion',800)?.kind).toBe('zoom');expect(cameraWheelAction({...wheel,deltaMode:1,deltaY:1},'tinkercad',800)?.dy).toBe(16);
+ expect(cameraWheelAction(wheel,'tinkercad',800)?.kind).toBe('zoom');expect(cameraWheelAction({...wheel,shiftKey:true},'tinkercad',800)?.kind).toBe('pan');expect(cameraWheelAction({...wheel,altKey:true},'tinkercad',800)?.kind).toBe('orbit');expect(cameraWheelAction(wheel,'fusion',800)?.kind).toBe('pan');expect(cameraWheelAction({...wheel,shiftKey:true},'fusion',800)?.kind).toBe('orbit');expect(cameraWheelAction({...wheel,ctrlKey:true},'fusion',800)?.kind).toBe('zoom');expect(cameraWheelAction({...wheel,precise:false},'fusion',800)?.kind).toBe('zoom');expect(cameraWheelAction({...wheel,deltaMode:1,deltaY:1},'tinkercad',800)?.dy).toBe(-16);
  expect(cameraWheelAction({...wheel,deltaY:NaN},'tinkercad',800)).toBeUndefined();
 });
 it('keeps plain object selection separate from camera pointer combinations',()=>{
@@ -19,4 +19,15 @@ it('uses the embedded host mapping for the two-finger slide and secondary drag',
  expect(cameraWheelAction(wheel,'fusion',800,{...gestures,trackpadSlide:'zoom'})?.kind).toBe('zoom');
  expect(cameraPointerAction(2,false,false,false,false,'tinkercad',{...gestures,secondaryDrag:'pan'})).toBe('pan');
  expect(cameraPointerAction(2,true,false,false,false,'tinkercad',{...gestures,secondaryDrag:'pan'})).toBe('orbit');
+});
+
+it('moves the model with two fingers, or against them when reversed, the same with and without host gestures',()=>{
+ // Fingers to the left scroll the content on (deltaX > 0): the drag is to the left.
+ const left={...wheel,deltaX:24,deltaY:8},gestures={trackpadSlide:'pan',secondaryDrag:'orbit'} as const;
+ expect(cameraWheelAction(left,'fusion',800)).toMatchObject({kind:'pan',dx:-24,dy:-8});
+ expect(cameraWheelAction(left,'fusion',800,gestures)).toMatchObject({kind:'pan',dx:-24,dy:-8});
+ expect(cameraWheelAction(left,'fusion',800,undefined,true)).toMatchObject({kind:'pan',dx:24,dy:8});
+ expect(cameraWheelAction(left,'fusion',800,gestures,true)).toMatchObject({kind:'pan',dx:24,dy:8});
+ // Zoom has no direction to follow.
+ expect(cameraWheelAction(wheel,'tinkercad',800,undefined,true)?.factor).toBe(cameraWheelAction(wheel,'tinkercad',800)?.factor);
 });

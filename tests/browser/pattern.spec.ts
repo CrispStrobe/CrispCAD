@@ -10,8 +10,8 @@ test('pattern a sketch into a row and bolt circle, then Undo and reopen',async({
  await page.goto('/');
  const ready=()=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
  await ready();
- const pattern=page.getByRole('button',{name:'Pattern',exact:true});
  const editMenu=page.locator('summary[aria-label="Edit menu"]');
+ const pattern=editMenu.locator('..').getByRole('button',{name:'Pattern',exact:true});
  await expect(pattern).toBeHidden();
  await press(editMenu);
  await expect(pattern).toBeDisabled();

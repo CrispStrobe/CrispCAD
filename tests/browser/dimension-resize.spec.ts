@@ -2,7 +2,8 @@
 import {expect,test} from '@playwright/test';
 import {addShape} from './ui.js';
 const ready=async(page:any)=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
-const stored=(page:any)=>page.evaluate(()=>JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!));
+// The autosave is written just after the edit, so let it land before reading it.
+const stored=(page:any)=>page.evaluate(async()=>{await new Promise(done=>setTimeout(done,100));return JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!);});
 async function setup(page:any){await page.goto('/');await ready(page);await addShape(page,'Box');await ready(page);await page.getByLabel('View direction',{exact:true}).selectOption('top');await page.getByRole('button',{name:'Fit',exact:true}).click();}
 async function dragStart(page:any){const b=(await page.getByRole('button',{name:'Resize X+',exact:true}).boundingBox())!;await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();return {x:b.x+b.width/2,y:b.y+b.height/2};}
 test('selection handles resize in mm with live values and a single committed edit; Escape cancels',async({page})=>{

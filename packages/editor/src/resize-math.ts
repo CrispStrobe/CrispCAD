@@ -3,7 +3,9 @@ import * as T from 'three';
 import {t} from '@brickwright/cad-core';
 import type {Vec3,Transform} from '@brickwright/cad-core';
 import {applyGizmoDelta} from './transform-selection.js';
-export interface ResizeFrame {center:Vec3;size:Vec3;rotation:T.Quaternion;uniformOnly:boolean;ids:string[]}
+export interface ResizeFrame {center:Vec3;size:Vec3;rotation:T.Quaternion;uniformOnly:boolean;ids:string[];
+ /** Uniform only because of Cubes, whose linked edges can be released. */
+ linkedCubes?:boolean}
 export interface ResizeResult {delta:T.Matrix4;factors:Vec3;frame:ResizeFrame}
 export type ResizeSigns=readonly [number,number,number];
 /** Snap movement in model units; preserve a fractional starting size. Uniform

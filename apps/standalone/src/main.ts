@@ -40,6 +40,8 @@ let navigationPreset:'tinkercad'|'fusion'=window.brickwrightDesktop||/Mac/.test(
 // overrides it, for checks.
 const exactLimitsChoice=new URLSearchParams(location.search).get('exact-limits');
 const exactLimits=exactLimitsChoice==='desktop'||exactLimitsChoice!=='tablet'&&(!!window.brickwrightDesktop||/Mac|Win|Linux/.test(navigator.platform)&&navigator.maxTouchPoints===0)?EXACT_LIMITS_DESKTOP:EXACT_LIMITS_TABLET;
+let reverseScroll=false;try{reverseScroll=localStorage.getItem('brickwright-cad:view:reverse-scroll')==='true';}catch{}
+function saveReverseScroll(value:boolean){reverseScroll=value;try{localStorage.setItem('brickwright-cad:view:reverse-scroll',String(value));}catch{}editor?.setReverseScroll(value);}
 function saveNavigation(value:'tinkercad'|'fusion'){localStorage.setItem('brickwright-cad:view:navigation',value);navigationPreset=value;editor?.setNavigation(value);}
 let rightPane={shapesFirst:true,split:50};try{const v=JSON.parse(localStorage.getItem('brickwright-cad:view:right-pane')??'null');if(v&&typeof v.shapesFirst==='boolean'&&Number.isFinite(v.split)&&v.split>=20&&v.split<=80)rightPane=v;}catch{}
 function saveRightPane(value:typeof rightPane){rightPane={...value};try{localStorage.setItem('brickwright-cad:view:right-pane',JSON.stringify(value));}catch{}editor?.setRightPane(value);}
@@ -54,7 +56,7 @@ function saveColorMode(value:'light'|'dark'){const automatic=appearance.backgrou
 document.documentElement.dataset.cadColorMode=colorMode;
 const defaultAppearance=colorMode==='light'?{background:'#e7eef7',baseplate:'#cdd9e8'}:{background:'#111e29',baseplate:'#233644'};let appearance={...defaultAppearance};try{const saved=JSON.parse(localStorage.getItem('brickwright-cad:view:appearance')??'null');if(saved&&/^#[0-9a-f]{6}$/i.test(saved.background)&&/^#[0-9a-f]{6}$/i.test(saved.baseplate))appearance=saved;}catch{}
 function saveAppearance(value:typeof appearance){localStorage.setItem('brickwright-cad:view:appearance',JSON.stringify(value));appearance={...value};editor?.setAppearance(value);}
-mountAppDialogs({getColorMode:()=>colorMode,setColorMode:saveColorMode,getRightPane:()=>editor?.rightPane??rightPane,setRightPane:saveRightPane,getGridDisplay:()=>editor?.gridDisplay??gridDisplay,setGridDisplay:saveGridDisplay,getResizeControls:()=>editor?.resizeControls??resizeControls,setResizeControls:saveResizeControls,getShapeBrowser:()=>editor?.shapeBrowserLayout??shapeBrowserLayout,setShapeBrowser:value=>{saveShapeBrowser(value);editor?.setShapeBrowserLayout(value);},getNavigation:()=>navigationPreset,setNavigation:saveNavigation,getAppearance:()=>({...appearance}),setAppearance:saveAppearance,getReadout:()=>editor?.transformReadoutVisible??showReadout,setReadout:visible=>{saveReadout(visible);editor?.setTransformReadoutVisible(visible);},setLanguage:async language=>{await prepareToClose();try{localStorage.setItem('brickwright-cad:locale',language);}catch{throw new Error(t('Language preference could not be saved'));}await window.webkit?.messageHandlers.cadHost?.postMessage({action:'locale',data:language});location.reload();}});
+mountAppDialogs({getColorMode:()=>colorMode,setColorMode:saveColorMode,getRightPane:()=>editor?.rightPane??rightPane,setRightPane:saveRightPane,getGridDisplay:()=>editor?.gridDisplay??gridDisplay,setGridDisplay:saveGridDisplay,getResizeControls:()=>editor?.resizeControls??resizeControls,setResizeControls:saveResizeControls,getShapeBrowser:()=>editor?.shapeBrowserLayout??shapeBrowserLayout,setShapeBrowser:value=>{saveShapeBrowser(value);editor?.setShapeBrowserLayout(value);},getNavigation:()=>navigationPreset,setNavigation:saveNavigation,getReverseScroll:()=>reverseScroll,setReverseScroll:saveReverseScroll,getAppearance:()=>({...appearance}),setAppearance:saveAppearance,getReadout:()=>editor?.transformReadoutVisible??showReadout,setReadout:visible=>{saveReadout(visible);editor?.setTransformReadoutVisible(visible);},setLanguage:async language=>{await prepareToClose();try{localStorage.setItem('brickwright-cad:locale',language);}catch{throw new Error(t('Language preference could not be saved'));}await window.webkit?.messageHandlers.cadHost?.postMessage({action:'locale',data:language});location.reload();}});
 const desktop=mountDesktopHost(()=>editor,{projects:()=>historyUI.open(),about:()=>hostActions.querySelector<HTMLButtonElement>('#about')!.click(),settings:()=>hostActions.querySelector<HTMLButtonElement>('#settings')!.click(),help:()=>hostActions.querySelector<HTMLButtonElement>('#help')!.click()});
 let pendingLocalDoc:CadDocument|undefined,localSaveTimer:ReturnType<typeof setTimeout>|undefined,localCacheFailed=false;
 function flushLocalSnapshot(){
@@ -105,7 +107,7 @@ function start(doc?: CadDocument) {
         return bundledModelLibrary??=createBundledModelLibraryOptions();
       }},
       document: doc, wasmURL: new URL('../cad-assets/manifold.wasm', import.meta.url).href,
-      headerContent:hostActions,surfaceSnap,onSurfaceSnapChange:saveSurfaceSnap,navigationPreset,resizeControls,gridDisplay,rightPane,shapeBrowserLayout,onShapeBrowserLayoutChange:saveShapeBrowser,nativeMenus:desktop.available,
+      headerContent:hostActions,surfaceSnap,onSurfaceSnapChange:saveSurfaceSnap,navigationPreset,reverseScroll,resizeControls,gridDisplay,rightPane,shapeBrowserLayout,onShapeBrowserLayoutChange:saveShapeBrowser,nativeMenus:desktop.available,
       showTransformReadout:showReadout,onTransformReadoutChange:saveReadout,appearance,
       saveProject:async()=>{if(editor)await saveProject(editor.session.state.document);},
       decodeProject,
@@ -147,6 +149,13 @@ if (!window.brickwrightDesktop && !Capacitor.isNativePlatform() && import.meta.e
 const licenseDetails=document.querySelector('#licenses')!.parentElement as HTMLDetailsElement;
 licenseDetails.addEventListener('toggle',()=>{if(licenseDetails.open)void fetch(new URL('../cad-assets/notices.txt',import.meta.url)).then(r=>{if(!r.ok)throw Error(t('License notices could not be read'));return r.text();}).then(text=>{document.querySelector('#licenses')!.textContent=text;}).catch(error=>{document.querySelector('#licenses')!.textContent=String(error);});});
 
+// A size field in the view is hidden while the model is rebuilt, which leaves the focus nowhere: Undo and
+// Redo still belong to the model then. Everywhere else the editor handles its own keys.
+document.addEventListener('keydown',event=>{
+ const key=event.key.toLowerCase();
+ if(event.target!==document.body||!(event.ctrlKey||event.metaKey)||event.altKey||key!=='z'&&key!=='y'||!editor||document.querySelector('dialog[open]')||document.querySelector('#cad-root')?.shadowRoot?.querySelector('dialog[open]'))return;
+ event.preventDefault();void editor.executeCommand(key==='y'||event.shiftKey?'redo':'undo');
+});
 // Browser page gestures must not zoom/scroll the CAD chrome. OrbitControls still
 // receives ordinary one/two-pointer gestures within the modeling canvas.
 for(const event of ['gesturestart','gesturechange','gestureend'])document.addEventListener(event,e=>e.preventDefault(),{passive:false});

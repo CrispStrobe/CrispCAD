@@ -5,7 +5,7 @@
 ## Viewport & Camera
 
 - **Orbit:** Right-drag (or two-finger drag / trackpad scroll with modifier)
-- **Pan:** Middle-drag or Shift + right-drag
+- **Pan:** Middle-drag, Shift + right-drag, or two-finger scrolling (with the Fusion camera controls). The model follows your fingers; **Settings › Two-finger scrolling** reverses it.
 - **Zoom:** Scroll wheel or pinch
 - **Standard views:** Click the top-right **View Cube** faces (`Top`, `Front`, `Right`, …) or press `1`–`6`, `Home` (reset), `F` (fit selection)
 - **Command Palette:** Press `⌘K` (macOS) / `Ctrl+K` (Windows/Linux) and type any action name — including terms from Fusion 360, FreeCAD, Tinkercad, or SolidWorks (e.g., `fillet`, `pocket`, `pad`, `chamfer`, `shell`, `array`).
@@ -35,4 +35,5 @@
   rotate "Housing" 0 0 45
   scale "Housing" 1.25 1 1
   ```
+- **Cube or Box:** a **Cube** keeps its edges equal. Click the chain above it to release them; it then resizes like a Box.
 - **Undo / Redo:** `⌘Z` / `⇧⌘Z`. Every modeling edit is recorded in portable history; camera moves and temporary drag previews never pollute undo history.

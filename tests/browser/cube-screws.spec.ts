@@ -3,7 +3,8 @@ import {expect,test} from '@playwright/test';
 import {addShape} from './ui.js';
 import {reveal} from './panels.js';
 const ready=async(page:any)=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
-const stored=(page:any)=>page.evaluate(()=>JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!));
+// The autosave is written just after the edit, so let it land before reading it.
+const stored=(page:any)=>page.evaluate(async()=>{await new Promise(done=>setTimeout(done,100));return JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!);});
 async function inspector(page:any){const panel=page.locator('.inspector');await reveal(page,panel,'Properties');return panel;}
 test('Cube edges stay linked through numeric edits, actual gizmo drag, undo and reload',async({page})=>{
  await page.goto('/');await ready(page);await addShape(page,'Cube');await ready(page);const panel=await inspector(page);await expect(panel.getByLabel('Edge length (mm)',{exact:true})).toHaveValue('30');await expect(panel.getByLabel('Width (mm)',{exact:true})).toHaveCount(0);

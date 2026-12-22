@@ -31,7 +31,7 @@
 
 - **GUI:** Select a body → click **Mirror**, **Pattern**, or **Split** in the bottom **Body Quick-Action Bar**.
   - **Mirror:** Pick the reflection plane (`XY`, `XZ`, `YZ`, or custom offset) and whether to keep the original.
-  - **Pattern:** Choose **Linear** (count + spacing vector) or **Circular** (count + axis + total angle).
+  - **Pattern:** Choose **Linear** (count + spacing from centre to centre, or the gap between copies) or **Circular** (count + axis + total angle).
   - **Split:** Position the cutting plane (`+ side`, `− side`, or keep both halves).
   - All three are parametric — select the result and click **Edit mirror / Edit pattern / Edit split** in **Properties** at any time.
 - **Terminal / CLI:**

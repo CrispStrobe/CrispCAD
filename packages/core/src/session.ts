@@ -813,6 +813,8 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       checkOutlineSolve(expected,signal);
       editParameters(next,profiles);
     },
+    /** Cubes become Boxes of the same size, whose edges are independent. */
+    unlinkCubes(ids:readonly string[]=selection){commit('Release cube edges',d=>{const cubes=ids.filter(id=>d.nodes[id]&&isCube(d.nodes[id]));if(!cubes.length)throw new Error(t('Select a Cube'));for(const id of cubes){guardConstructionEdit(d,id);const node=d.nodes[id];delete node.generator;if(node.physics)node.physics={...node.physics,sourcePreset:undefined};}});},
     detachGenerator(id:string){commit('Detach shape generator',d=>{if(!d.nodes[id]?.generator)throw new Error(t('No generator to detach'));if(isCube(d.nodes[id]))throw new Error(t('Cube edges are linked; use a Box for independent dimensions'));delete d.nodes[id].generator;if(d.nodes[id].physics)d.nodes[id].physics={...d.nodes[id].physics!,sourcePreset:undefined};});},
     replaceGenerated(id:string,fragment:CadDocument,options:{resetScale?:boolean;label?:string}={}){
       const source=validateDocument(fragment);if(source.roots.length!==1||source.joints?.length||source.parametric||source.sketches||(source.version>=5&&source.provenance))throw new Error(t('Expected one generated body'));

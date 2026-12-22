@@ -112,7 +112,7 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
   axes.matrixAutoUpdate = false;
   const pivot = new THREE.Object3D(); scene.add(pivot);
   const gizmo = new PrecisionControls(camera, canvas); gizmo.setSize(0.85); gizmo.setSpace('world'); scene.add(gizmo.getHelper());
-  let navigationPreset:NavigationPreset='tinkercad',spaceHeld=false;let cameraGestures:CameraGestures|undefined;let cameraDrag:{id:number;x:number;y:number;kind:'pan'|'orbit';gizmoEnabled:boolean}|undefined;
+  let navigationPreset:NavigationPreset='tinkercad',spaceHeld=false;let cameraGestures:CameraGestures|undefined;let reverseScroll=false;let cameraDrag:{id:number;x:number;y:number;kind:'pan'|'orbit';gizmoEnabled:boolean}|undefined;
   let fineEnabled=false,shiftHeld=false;gizmo.isFine=()=>fineEnabled||shiftHeld;
   gizmo.setTranslationSnap(1); gizmo.setRotationSnap(15 * RAD); gizmo.setScaleSnap(null);
   let simulating=false;const presentedPoses=new Map<string,SimulationPose>();
@@ -411,7 +411,8 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     }
     const size=box.getSize(new THREE.Vector3()).toArray() as Vec3;if(size.some(v=>v<=1e-8))return;const center=box.getCenter(new THREE.Vector3()).applyQuaternion(q).toArray() as Vec3;
     const first=new THREE.Quaternion().setFromEuler(new THREE.Euler(...poses[0].rotation.map(v=>v*RAD) as Vec3,'ZYX')),mixed=poses.some(p=>Math.abs(first.dot(new THREE.Quaternion().setFromEuler(new THREE.Euler(...p.rotation.map(v=>v*RAD) as Vec3,'ZYX'))))<1-1e-12);
-    return {center,size,rotation:q,ids:[...roots],uniformOnly:mixed||roots.some(id=>isCube(session.state.document.nodes[id]))};
+    const cubes=roots.some(id=>isCube(session.state.document.nodes[id]));
+    return {center,size,rotation:q,ids:[...roots],uniformOnly:mixed||cubes,linkedCubes:cubes&&!mixed};
   }
   const placeGizmo = () => {
     if (drag) return;
@@ -462,9 +463,9 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
   // Camera drags disable OrbitControls, including its context-menu handler.
   // Always consume secondary-click menus on the workplane independently.
   const contextMenu=(event:MouseEvent)=>{event.preventDefault();event.stopImmediatePropagation();};canvas.addEventListener('contextmenu',contextMenu,true);
-  const wheel=(event:WheelEvent)=>{event.preventDefault();event.stopImmediatePropagation();if(drag||directDrag?.moved||cameraDrag)return;const action=cameraWheelAction(event,navigationPreset,canvas.clientHeight,cameraGestures);if(action)action.kind==='zoom'?zoomCamera(action.factor):navigate(action.kind,action.dx,action.dy);};canvas.addEventListener('wheel',wheel,{capture:true,passive:false});
+  const wheel=(event:WheelEvent)=>{event.preventDefault();event.stopImmediatePropagation();if(drag||directDrag?.moved||cameraDrag)return;const action=cameraWheelAction(event,navigationPreset,canvas.clientHeight,cameraGestures,reverseScroll);if(action)action.kind==='zoom'?zoomCamera(action.factor):navigate(action.kind,action.dx,action.dy);};canvas.addEventListener('wheel',wheel,{capture:true,passive:false});
   let gestureScale=1;const gesture=(event:Event)=>{event.preventDefault();const scale=(event as Event&{scale:number}).scale;if(event.type==='gesturestart'){gestureScale=1;return;}if(event.type==='gestureend'){gestureScale=1;return;}if(scale>0&&Number.isFinite(scale)){if(!drag&&!directDrag?.moved)zoomCamera(scale/gestureScale);gestureScale=scale;}};for(const name of ['gesturestart','gesturechange','gestureend'])canvas.addEventListener(name,gesture,{passive:false});
-  const nativeGesture=(event:Event)=>{const data=(event as CustomEvent).detail;if(!data||!Number.isFinite(data.x)||!Number.isFinite(data.y))return;let hit:Element|null=document.elementFromPoint(data.x,data.y);while(hit?.shadowRoot)hit=hit.shadowRoot.elementFromPoint(data.x,data.y);if(hit!==canvas)return;data.handled=true;if(drag||directDrag?.moved||cameraDrag)return;if(data.kind==='zoom')zoomCamera(data.factor);else if(data.kind==='wheel'){const action=cameraWheelAction(data,navigationPreset,canvas.clientHeight,cameraGestures);if(action)action.kind==='zoom'?zoomCamera(action.factor):navigate(action.kind,action.dx,action.dy);}};window.addEventListener('brickwright-camera-input',nativeGesture);
+  const nativeGesture=(event:Event)=>{const data=(event as CustomEvent).detail;if(!data||!Number.isFinite(data.x)||!Number.isFinite(data.y))return;let hit:Element|null=document.elementFromPoint(data.x,data.y);while(hit?.shadowRoot)hit=hit.shadowRoot.elementFromPoint(data.x,data.y);if(hit!==canvas)return;data.handled=true;if(drag||directDrag?.moved||cameraDrag)return;if(data.kind==='zoom')zoomCamera(data.factor);else if(data.kind==='wheel'){const action=cameraWheelAction(data,navigationPreset,canvas.clientHeight,cameraGestures,reverseScroll);if(action)action.kind==='zoom'?zoomCamera(action.factor):navigate(action.kind,action.dx,action.dy);}};window.addEventListener('brickwright-camera-input',nativeGesture);
   const cameraKey=(event:KeyboardEvent)=>{if(partPick){if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();endPartPick();return;}if(partPick.options.key?.(event)){event.preventDefault();event.stopImmediatePropagation();return;}}if(event.key==='Escape'&&facePick){event.preventDefault();event.stopImmediatePropagation();endFacePick();return;}if(event.key==='Escape'&&pointPick){event.preventDefault();event.stopImmediatePropagation();cancelPointPick();return;}if(event.code==='Space'){spaceHeld=true;event.preventDefault();}};canvas.addEventListener('keydown',cameraKey);
   const resetCameraKeys=()=>{endGrab();cancelPointPick();if(surfacePlacement.active)endPlacement();endBox();spaceHeld=false;shiftHeld=false;if(cameraDrag){gizmo.enabled=cameraDrag.gizmoEnabled;cameraDrag=undefined;orbit.enabled=true;}};window.addEventListener('blur',resetCameraKeys);
   const onDown = (e: PointerEvent) => {shiftHeld=e.shiftKey;canvas.dataset.fine=String(gizmo.isFine());
@@ -819,6 +820,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     begin:()=>{cancelTransform();const transforms=new Map<string,Transform>();for(const id of resizeFrame?.ids??[])transforms.set(id,structuredClone(session.state.document.nodes[id].transform));drag={matrix:new THREE.Matrix4(),transforms};resizeDelta=new THREE.Matrix4();resizeFactors=[1,1,1];orbit.enabled=false;},
     preview:r=>{if(!drag)return;const updates=resizedTransforms([...drag.transforms].map(([id,transform])=>({id,transform})),r);for(const u of updates)assertDrivenEdit(session.state.document,{...session.state.document.nodes[u.id],transform:u.transform});resizeDelta=r.delta;resizeFactors=r.factors;previewTransform();},
     commit:r=>{resizeFrame=r.frame;orbit.enabled=true;endTransform();},cancel:()=>{orbit.enabled=true;cancelTransform();},error:onError,
+    unlink:ids=>session.unlinkCubes(ids),leaveField:()=>canvas.focus({preventScroll:true}),
     tap:at=>{canvas.focus({preventScroll:true});if(!multiSelect&&activeMode==='select'&&selected.length===1)partTap?.(selected[0],at);},
   });
   refreshGrid();draw();
@@ -1019,6 +1021,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     setViewListener(listener: (view: ViewDirection) => void) { viewListener = listener; readoutCamera=undefined; draw(); },
     setMultiSelect(enabled: boolean) { multiSelect = enabled; },
     setCameraGestures:(gestures:CameraGestures)=>{cameraGestures={...gestures};},
+    setReverseScroll:(value:boolean)=>{reverseScroll=value;},
     zoom:zoomCamera,pan:(dx:number,dy:number)=>navigate('pan',dx,dy),orbit:(dx:number,dy:number)=>navigate('orbit',dx,dy),setNavigation:(preset:NavigationPreset)=>{navigationPreset=preset;draw();},
     setProjection(orthographic: boolean) {
       cancelTransform(); if (orthographic === (camera instanceof THREE.OrthographicCamera)) return;

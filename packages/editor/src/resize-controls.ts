@@ -9,6 +9,10 @@ import {precisionTracker,fineNumberKeys} from './precision.js';
 import {resizeSelection,resizeToDimension} from './resize-math.js';
 import type {ResizeFrame,ResizeResult,ResizeSigns} from './resize-math.js';
 interface Options {frame:()=>ResizeFrame|undefined;project:(p:T.Vector3)=>[number,number,number];ray:(x:number,y:number)=>T.Ray;camera:()=>T.Camera;grid:()=>number;fine:()=>boolean;begin:()=>void;preview:(r:ResizeResult)=>void;commit:(r:ResizeResult)=>void;cancel:()=>void;error:(e:unknown)=>void;
+ /** Release the linked edges of Cubes, so that they resize like a Box. */
+ unlink:(ids:readonly string[])=>void;
+ /** A dimension was entered or left with the keyboard: the view takes the keys again. */
+ leaveField:()=>void;
  /** A handle was tapped, not dragged: the tap is meant for the body under it. */
  tap?:(at:{x:number;y:number;pointer:string})=>void}
 export function mountResizeControls(parent:HTMLElement,o:Options){
@@ -16,7 +20,7 @@ export function mountResizeControls(parent:HTMLElement,o:Options){
  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.classList.add('resize-guides');panel.append(svg);
  const tools=document.createElement('div');tools.className='resize-options';panel.append(tools);let locked=false,centered=false,alt=false;
  const lock=document.createElement('button'),center=document.createElement('button');for(const [button,label]of [[lock,'Keep proportions'],[center,'Resize about center']]as const){button.type='button';button.append(toolIcon(label)!);button.setAttribute('aria-label',t(label));button.title=t(label);tools.append(button);}
- lock.onclick=()=>{locked=!locked;update();};center.onclick=()=>{centered=!centered;update();};
+ lock.onclick=()=>{if(displayed?.linkedCubes){try{o.unlink(displayed.ids);locked=false;}catch(error){o.error(error);}}else locked=!locked;update();};center.onclick=()=>{centered=!centered;update();};
  const definitions:{name:string;signs:ResizeSigns;corner?:boolean}[]=[...[-1,1].flatMap(x=>[-1,1].map(y=>({name:`X${x<0?'-':'+'} Y${y<0?'-':'+'}`,signs:[x,y,0] as ResizeSigns,corner:true}))),{name:'X-',signs:[-1,0,0]},{name:'X+',signs:[1,0,0]},{name:'Y-',signs:[0,-1,0]},{name:'Y+',signs:[0,1,0]},{name:'Z+',signs:[0,0,1]}];
  let drag:{id:number;x:number;y:number;button:HTMLButtonElement;frame:ResizeFrame;signs:ResizeSigns;plane:T.Plane;start:T.Vector3;precision:ReturnType<typeof precisionTracker>;result?:ResizeResult;invalid?:unknown}|undefined;
  let displayed:ResizeFrame|undefined;
@@ -31,10 +35,10 @@ export function mountResizeControls(parent:HTMLElement,o:Options){
   b.onpointermove=move;b.onpointerup=e=>{if(drag?.id!==e.pointerId)return;e.preventDefault();e.stopPropagation();const tapped=Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<=TOUCH_SLOP_PX;finish(tapped);if(tapped)o.tap?.({x:e.clientX,y:e.clientY,pointer:e.pointerType});};b.onpointercancel=()=>finish(true);b.onlostpointercapture=()=>{if(drag)finish(true);};return b;});
  function finish(cancel:boolean){if(!drag)return;const d=drag;drag=undefined;delete panel.dataset.dragging;delete panel.dataset.valid;if(d.button.hasPointerCapture(d.id))d.button.releasePointerCapture(d.id);try{if(cancel||d.invalid||!d.result||d.result.factors.every(v=>Math.abs(v-1)<1e-12)){displayed=undefined;o.cancel();}else{displayed=d.result.frame;o.commit(d.result);}if(d.invalid&&!cancel)o.error(d.invalid);}catch(error){displayed=undefined;o.cancel();o.error(error);}update();}
  const dimensions=['X','Y','Z'].map((axis,i)=>{const line=document.createElementNS(ns,'line');svg.append(line);const input=document.createElement('input');input.type='number';input.min='.001';input.step='.1';input.className='resize-number';input.setAttribute('aria-label',t`Resize ${axis} (mm)`);input.title=t`Size ${axis} (mm)`;panel.append(input);
-  input.onchange=()=>{if(!displayed||drag)return;try{const r=resizeToDimension(displayed,i,Number(input.value),{uniform:locked,center:centered||alt});if(r.factors.every(v=>Math.abs(v-1)<1e-12)){update();return;}o.begin();o.preview(r);o.commit(r);}catch(error){o.cancel();o.error(error);}update();};input.onkeydown=e=>{e.stopPropagation();if(fineNumberKeys(input,e))return;if(e.key==='Enter'){e.preventDefault();input.blur();}if(e.key==='Escape'){e.preventDefault();input.value=String(displayed?.size[i]??'');input.blur();}};
+  input.onchange=()=>{if(!displayed||drag)return;try{const r=resizeToDimension(displayed,i,Number(input.value),{uniform:locked,center:centered||alt});if(r.factors.every(v=>Math.abs(v-1)<1e-12)){update();return;}o.begin();o.preview(r);o.commit(r);}catch(error){o.cancel();o.error(error);}update();};input.onkeydown=e=>{e.stopPropagation();if(fineNumberKeys(input,e))return;if(e.key==='Enter'){e.preventDefault();input.blur();o.leaveField();}if(e.key==='Escape'){e.preventDefault();input.value=String(displayed?.size[i]??'');input.blur();o.leaveField();}};
   return {input,line};});
  const edges=Array.from({length:12},()=>{const line=document.createElementNS(ns,'line');line.classList.add('resize-box-edge');svg.append(line);return line;});
- function update(){const f=drag?(displayed??drag.frame):o.frame();displayed=f;panel.hidden=!f;if(!f)return;lock.setAttribute('aria-pressed',String(locked||f.uniformOnly));lock.disabled=f.uniformOnly;center.setAttribute('aria-pressed',String(centered));
+ function update(){const f=drag?(displayed??drag.frame):o.frame();displayed=f;panel.hidden=!f;if(!f)return;lock.setAttribute('aria-pressed',String(locked||f.uniformOnly));lock.disabled=f.uniformOnly&&!f.linkedCubes;center.setAttribute('aria-pressed',String(centered));
   const middle=o.project(new T.Vector3(...f.center)),corners=Array.from({length:8},(_,i)=>o.project(world(f,f.size.map((v,j)=>(i&(1<<j)?1:-1)*v/2))));let edge=0;for(let i=0;i<8;i++)for(let j=0;j<3;j++)if(!(i&(1<<j))){const a=corners[i],b=corners[i|(1<<j)],line=edges[edge++];line.setAttribute('x1',String(a[0]));line.setAttribute('y1',String(a[1]));line.setAttribute('x2',String(b[0]));line.setAttribute('y2',String(b[1]));}
   const view=o.camera().getWorldDirection(new T.Vector3()),axisVisible=(i:number)=>Math.abs(view.dot(new T.Vector3(i===0?1:0,i===1?1:0,i===2?1:0).applyQuaternion(f.rotation)))<.995;
   handles.forEach((b,i)=>{const s=definitions[i].signs,p=o.project(world(f,f.size.map((v,j)=>s[j]?s[j]*v/2:j===2?-v/2:0))),visible=(s.filter(Boolean).length>1||axisVisible(s.findIndex(Boolean)))&&p[2]>=-1&&p[2]<=1&&p[0]>8&&p[0]<parent.clientWidth-8&&p[1]>8&&p[1]<parent.clientHeight-44;b.hidden=!visible;b.style.left=`${p[0]}px`;b.style.top=`${p[1]}px`;});

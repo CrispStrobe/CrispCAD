@@ -115,6 +115,9 @@ export const messages:Record<string,string>={
   "JSCAD conversion is an evaluated snapshot; keep the original source for parametric edits.": "Die JSCAD-Konvertierung ist ein ausgewerteter Stand; bewahren Sie den ursprünglichen Quellcode für parametrische Änderungen auf.",
   "Multiple JSCAD outputs are combined into one rigid body in the code editor.": "Mehrere JSCAD-Ausgaben werden im Code-Editor zu einem Starrkörper zusammengefasst.",
   "Only whole-output JSCAD colours are retained in conversion metadata; face colours are not converted.": "Nur JSCAD-Farben für vollständige Ausgaben bleiben in den Konvertierungsmetadaten erhalten; Farben einzelner Flächen werden nicht konvertiert.",
+  "Two-finger scrolling": "Scrollen mit zwei Fingern",
+  "Model follows the fingers": "Modell folgt den Fingern",
+  "Reversed": "Umgekehrt",
   "Camera controls": "Kamerasteuerung",
   "Pinch to zoom. Tinkercad: scroll to zoom, Shift-scroll to pan, Alt-scroll to orbit. Fusion: two-finger swipe to pan, Shift-swipe to orbit. Right-drag orbits; Shift-right-drag, middle-drag or Space-left-drag pans.": "Zum Zoomen zwei Finger zusammen- oder auseinanderziehen. Tinkercad: Scrollen zoomt, Umschalt-Scrollen verschiebt, Alt-Scrollen dreht die Ansicht. Fusion: Wischen mit zwei Fingern verschiebt, Umschalt-Wischen dreht. Ziehen mit rechts dreht; Umschalt-rechts, Mitteltaste oder Leertaste-links verschiebt die Ansicht."
 };

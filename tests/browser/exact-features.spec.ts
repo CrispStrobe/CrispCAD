@@ -63,11 +63,12 @@ test('bevel the edges of a face, recompute it after an upstream edit, and keep i
  await expect(root).not.toHaveAttribute('data-state','error');
  expect(await run(page,'measure exact all',/volume/)).toMatch(/volume 8210\.66666667 mm³/);
 
- // Undo the recompute: the stale mesh is refused with an actionable message, and not recomputed again.
- await page.getByRole('button',{name:'Undo',exact:true}).click();
- await expect(root).toHaveAttribute('data-state','error');
- await expect(page.getByRole('alert')).toContainText(/out of date after an upstream change\. Recompute it with the exact kernel/);
- await page.getByRole('button',{name:'Redo',exact:true}).click();
- await ready();
+ // One edit, one Undo: the button takes back the height together with the recompute it caused, never stopping
+ // at the stale mesh between them; Redo brings both again. (The refusal of a stale mesh: exact-guards, unit tests.)
+ await page.getByRole('button',{name:'Undo',exact:true}).click();await ready();
+ await expect(root).not.toHaveAttribute('data-state','error');
+ expect(await run(page,'measure exact "Chamfer of Block"',/volume/)).toMatch(/volume 5810\.66666667 mm³/);
+ await page.getByRole('button',{name:'Redo',exact:true}).click();await ready();
+ expect(await run(page,'measure exact "Chamfer of Block"',/volume/)).toMatch(/volume 8210\.66666667 mm³/);
  expect(await run(page,'recompute exact',/up to date/)).toContain('Every exact feature is up to date.');
 });

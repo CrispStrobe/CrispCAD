@@ -41,6 +41,19 @@ function meshBox(mesh?:BodyMesh):{min:Vec3;max:Vec3;center:Vec3}{
  return {min:[x0,y0,z0],max:[x1,y1,z1],center:[(x0+x1)/2,(y0+y1)/2,(z0+z1)/2]};
 }
 
+/** The free space a new row leaves between neighbouring copies. */
+export const PATTERN_GAP_MM=5;
+const tidy=(value:number)=>Number(value.toFixed(3));
+
+/** The box of the first copy of a row, from the box of the whole row; undefined when it cannot be told. */
+export function firstCopyBox(box:{min:Vec3;max:Vec3},axis:0|1|2,spacing:number,count:number):{min:Vec3;max:Vec3;center:Vec3}|undefined{
+ const size=box.max[axis]-box.min[axis]-Math.abs(spacing)*(count-1);
+ if(!(size>0))return undefined;
+ const min=[...box.min] as Vec3,max=[...box.max] as Vec3;
+ if(spacing<0)min[axis]=max[axis]-size;else max[axis]=min[axis]+size;
+ return {min,max,center:min.map((v,i)=>(v+max[i])/2) as Vec3};
+}
+
 function boxLines(corners:Vec3[]):Vec3[][]{
  return [[0,1],[1,3],[3,2],[2,0],[4,5],[5,7],[7,6],[6,4],[0,4],[1,5],[2,6],[3,7]].map(([a,b])=>[corners[a],corners[b]]);
 }
@@ -64,13 +77,23 @@ export function patternTool(options:PatternToolOptions):ToolModel{
  if(!node||(edit?node.kind!=='pattern':node.reference||!doc.roots.includes(id)))
   throw new Error(t('Select one top-level body to pattern'));
  const previous=edit&&node.kind==='pattern'?node.pattern:undefined;
- const box=meshBox(mesh);
+ const whole=meshBox(mesh);
+ // Editing shows the whole pattern; its copies are measured from the first one.
+ let source:ReturnType<typeof meshBox>|undefined=edit?undefined:whole;
+ if(edit&&previous?.mode==='linear'&&node.transform.rotation.every(v=>v===0)&&node.transform.scale.every(v=>v===1)){
+  try{source=firstCopyBox(whole,AXES.indexOf(previous.axis) as 0|1|2,featureValue(previous.spacing,doc,'mm'),Math.round(featureValue(previous.count,doc,'scalar')));}catch{source=undefined;}
+ }
+ const box=source??whole;
+ const extent=(axis:'X'|'Y'|'Z')=>{const i=AXES.indexOf(axis);return mesh&&source?tidy(source.max[i]-source.min[i]):undefined;};
  const corners:Vec3[]=[0,1,2,3,4,5,6,7].map(i=>[i&1?box.max[0]:box.min[0],i&2?box.max[1]:box.min[1],i&4?box.max[2]:box.min[2]]);
 
  const mode:'linear'|'circular'=options.mode??previous?.mode??'linear';
  const linearAxisValue:'X'|'Y'|'Z'=options.linearAxis??(previous?.mode==='linear'?previous.axis:'X');
  const circularAxisValue:'X'|'Y'|'Z'=options.circularAxis??(previous?.mode==='circular'?previous.axis:'Z');
- const savedSpacing:FeatureScalar=options.spacing??(previous?.mode==='linear'?previous.spacing:20);
+ const ownSize=extent(linearAxisValue);
+ // Spacing is stored from centre to centre: a new row starts with its copies apart, not inside each other.
+ const freeSpacing=ownSize===undefined?20:tidy(ownSize+PATTERN_GAP_MM);
+ const savedSpacing:FeatureScalar=options.spacing??(previous?.mode==='linear'?previous.spacing:freeSpacing);
  const savedSweep:FeatureScalar=options.sweep??(previous?.mode==='circular'?previous.sweep:360);
  const savedCount:FeatureScalar=options.count??previous?.count??4;
 
@@ -91,6 +114,8 @@ export function patternTool(options:PatternToolOptions):ToolModel{
 
  const countInput=document.createElement('input');countInput.type='text';countInput.inputMode='decimal';countInput.value=String(savedCount);
 
+ const gapInput=document.createElement('input');gapInput.type='text';gapInput.inputMode='decimal';
+
  const centerInputs=new Map<'X'|'Y'|'Z',{input:HTMLInputElement;row:HTMLLabelElement}>();
  for(const a of AXES){
   const input=document.createElement('input');input.type='text';input.inputMode='decimal';input.value=String(savedCenter[a]);
@@ -107,11 +132,15 @@ export function patternTool(options:PatternToolOptions):ToolModel{
   setting(t('Pattern type'),modeSelect),
   setting(t('Pattern axis'),axisSelect),
   setting(t('Total instances'),countInput),
+  ...(mode==='linear'&&ownSize!==undefined?[setting(t('Gap between copies (mm)'),gapInput)]:[]),
   ...(mode==='circular'?AXES.map(a=>centerInputs.get(a)!.row):[]),
  );
 
  let changed=()=>{};
  let lastValue:FeatureScalar=mode==='linear'?savedSpacing:savedSweep;
+
+ /** The spacing is still the proposed one, in a new row. */
+ const untouched=()=>options.spacing===undefined&&previous?.mode!=='linear'&&(mode!=='linear'||lastValue===savedSpacing);
 
  const readCenter=():Record<'X'|'Y'|'Z',FeatureScalar>=>({
   X:centerInputs.get('X')!.input.value.trim()||0,
@@ -127,15 +156,30 @@ export function patternTool(options:PatternToolOptions):ToolModel{
    linearAxis:mode==='linear'?axisSelect.value as 'X'|'Y'|'Z':linearAxisValue,
    circularAxis:mode==='circular'?axisSelect.value as 'X'|'Y'|'Z':circularAxisValue,
    count:countInput.value.trim()||savedCount,
-   spacing:mode==='linear'?lastValue:savedSpacing,
+   spacing:untouched()?undefined:mode==='linear'?lastValue:savedSpacing,
    sweep:mode==='circular'?lastValue:savedSweep,
    center:readCenter(),
   }));
  });
- axisSelect.addEventListener('change',()=>{syncCenterVisibility();changed();});
+ // Along another axis the body has another size, so an untouched spacing and the gap are worked out again.
+ const restartRow=(spacing:FeatureScalar|undefined)=>options.restart(patternTool({...options,mode:'linear',linearAxis:axisSelect.value as 'X'|'Y'|'Z',count:countInput.value.trim()||savedCount,spacing,center:readCenter()}));
+ axisSelect.addEventListener('change',()=>{
+  if(mode==='linear'){restartRow(untouched()?undefined:lastValue);return;}
+  syncCenterVisibility();changed();
+ });
+ const showGap=(spacing:number)=>{if(ownSize!==undefined)gapInput.value=String(tidy(Math.abs(spacing)-ownSize));};
+ gapInput.addEventListener('change',()=>{
+  if(ownSize===undefined)return;
+  const text=gapInput.value.trim(),gap=Number(text);
+  // A formula stays a formula: the size of the body plus what was typed.
+  try{const next:FeatureScalar=text&&Number.isFinite(gap)?tidy(ownSize+gap):`${ownSize} mm + (${text})`;featureValue(next,doc,'mm');restartRow(next);}
+  catch{gapInput.setCustomValidity(t('Enter a length or a formula.'));gapInput.reportValidity();}
+ });
+ gapInput.addEventListener('input',()=>gapInput.setCustomValidity(''));
  countInput.addEventListener('change',()=>changed());
  for(const entry of centerInputs.values())entry.input.addEventListener('change',()=>changed());
 
+ const sameValue=(scalar:FeatureScalar,value:number)=>{try{return Math.abs(featureValue(scalar,doc,mode==='linear'?'mm':'deg')-value)<1e-9;}catch{return false;}};
  const centerAxes=()=>AXES.filter(name=>name!==axisSelect.value);
 
  return {
@@ -164,7 +208,8 @@ export function patternTool(options:PatternToolOptions):ToolModel{
    return [{at:box.center,direction:dir,perMm:3}];
   },
   preview(value:number):ToolPreview|undefined{
-   lastValue=value;
+   if(!(typeof lastValue==='string'&&sameValue(lastValue,value)))lastValue=value;
+   if(mode==='linear')showGap(value);
    let n=0;
    try{n=Math.round(featureValue(operationScalar(countInput),doc,'scalar'));}catch{return undefined;}
    if(!Number.isFinite(n)||n<2||n>64)return undefined;

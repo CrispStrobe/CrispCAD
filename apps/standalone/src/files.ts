@@ -9,6 +9,8 @@ declare global {
     brickwrightDesktopInfo?: {version:string;build:string};
     brickwrightPrepareToClose?: () => Promise<void>;
     brickwrightExecuteCommand?: (command:string)=>Promise<void>;
+    /** Undo and Redo of the native menu belong to the focused text, not to the model. */
+    brickwrightUndoesText?: ()=>boolean;
     brickwrightReceiveFile?:(name:string,data:string)=>Promise<void>;
     webkit?: { messageHandlers: { cadSave?: { postMessage(body: {name:string;data:string}): Promise<{saved:boolean}> };cadHost?:{postMessage(body:{action:string;mode?:string;name?:string;data?:string;host?:string;accessCode?:string;serial?:string;startPrint?:string}):Promise<unknown>} } };
   }

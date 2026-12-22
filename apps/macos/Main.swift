@@ -21,6 +21,28 @@ import UniformTypeIdentifiers
     }
 }
 
+// The web files this process serves, as they were at launch. The editor loads workers and the exact
+// kernel on first use, under hashed names: when an update replaces the bundle of a running app, those
+// files are gone. On APFS the copy is a clone, which takes no time and no space.
+enum WebSnapshot {
+    static func make(of bundled: URL) -> URL {
+        let files = FileManager.default
+        guard let support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return bundled }
+        let folder = support.appendingPathComponent("com.crispstrobe.brickwrightcad.macos/web-snapshots", isDirectory: true)
+        do {
+            try files.createDirectory(at: folder, withIntermediateDirectories: true)
+            // Snapshots of processes that have ended; only names this app gives are touched.
+            for entry in try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) {
+                guard let pid = Int32(entry.lastPathComponent), pid > 0, pid == getpid() || kill(pid, 0) != 0 && errno == ESRCH else { continue }
+                try? files.removeItem(at: entry)
+            }
+            let copy = folder.appendingPathComponent(String(getpid()), isDirectory: true)
+            try files.copyItem(at: bundled, to: copy)
+            return copy
+        } catch { return bundled }
+    }
+}
+
 // A loopback-only immutable asset server supplies a stable origin for workers,
 // WebAssembly and IndexedDB. It serves only files in this app's Resources/web.
 final class AssetServer {
@@ -187,7 +209,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             return nil
         }
         do {
-            guard let root = Bundle.main.resourceURL?.appendingPathComponent("web") else { throw NSError(domain: "CAD", code: 1) }
+            guard let bundled = Bundle.main.resourceURL?.appendingPathComponent("web") else { throw NSError(domain: "CAD", code: 1) }
+            let root = WebSnapshot.make(of: bundled)
             server = try AssetServer(root: root, port: port) { [weak self] error in
                 guard let self else { return }
                 if let error { self.fail(String(format:self.L("Cannot start the local asset server on port %d. Close other CAD copies and retry. %@"),Int(self.port),String(describing:error))); return }
@@ -249,7 +272,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let execute={self.webView.callAsyncJavaScript("await window.brickwrightExecuteCommand(command);",arguments:["command":command],in:nil,in:.page){result in if case .failure(let error)=result {fputs("CAD command failed: \(error.localizedDescription)\n",stderr)}}}
         guard let selector=selectors[command] else {execute();return}
         if !smoke && NSApp.keyWindow !== window {_ = NSApp.sendAction(Selector(selector),to:nil,from:sender);return}
-        webView.evaluateJavaScript("(()=>{let e=document.activeElement;while(e?.shadowRoot?.activeElement)e=e.shadowRoot.activeElement;return e instanceof HTMLTextAreaElement||(e instanceof HTMLInputElement&&!['checkbox','color','file','button','range'].includes(e.type))||!!e?.isContentEditable||!!window.getSelection()?.toString();})()") {result,error in
+        // A field keeps the focus after its value was applied; Undo there belongs to the model.
+        let editingText = ["undo","redo"].contains(command) ? "window.brickwrightUndoesText?.() === true" : "(()=>{let e=document.activeElement;while(e?.shadowRoot?.activeElement)e=e.shadowRoot.activeElement;return e instanceof HTMLTextAreaElement||(e instanceof HTMLInputElement&&!['checkbox','color','file','button','range'].includes(e.type))||!!e?.isContentEditable||!!window.getSelection()?.toString();})()"
+        webView.evaluateJavaScript(editingText) {result,error in
             if result as? Bool == true {_ = NSApp.sendAction(Selector(selector),to:nil,from:sender)}else{execute()}
         }
     }

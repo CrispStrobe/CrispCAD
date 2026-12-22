@@ -1,6 +1,6 @@
 import {t} from '@brickwright/cad-core';
 // SPDX-License-Identifier: BSD-3-Clause
-import {editorMenu} from '@brickwright/cad-editor';
+import {editorMenu,undoesText} from '@brickwright/cad-editor';
 import type {CadEditor,CadCommand,CadCommandState} from '@brickwright/cad-editor';
 // The native menus are generated from the editor's menu definition, so all of its commands run.
 const commands=new Set<CadCommand>([...editorMenu.map(item=>item.command),'new','open','save','import','export','printability','manufacturing','undo','redo','cut','copy','paste','duplicate','delete','select-all','deselect','select','move','rotate','scale','home','fit','top','front','right','back','left','bottom','projection','workplane','objects','properties','drop','parameters','shapes','sketch','readout','code','model-source','model-library','union','subtract','intersect']);
@@ -19,6 +19,7 @@ export function mountDesktopHost(getEditor:()=>CadEditor|undefined,actions:Recor
     await editor.executeCommand(command as CadCommand);
    }catch(error){editor.setStatus(error instanceof Error?error.message:String(error));throw error;}finally{publish(editor.commandState);}
   };
+  window.brickwrightUndoesText=()=>{let active:Element|null=document.activeElement;while(active?.shadowRoot?.activeElement)active=active.shadowRoot.activeElement;return undoesText(active);};
   window.brickwrightReceiveFile=async(name,data)=>{const editor=getEditor();if(!editor)throw new Error(t('The editor is still opening'));await editor.openFile(name,Uint8Array.from(atob(data),c=>c.charCodeAt(0)));publish(editor.commandState);};
   document.addEventListener('focusin',()=>publish(),true);document.addEventListener('focusout',()=>queueMicrotask(()=>publish()),true);
  }

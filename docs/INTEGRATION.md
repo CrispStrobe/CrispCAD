@@ -493,7 +493,8 @@ the exact kernel's display mesh, so a host evaluates, simulates, prints and draf
 Manifold alone: no exact kernel is loaded until a user creates or recomputes one. An
 out-of-date mesh is the evaluation error `stale-exact`; the embedded editor recomputes it after
 the user's own edit, as one step labelled "Recompute exact features" recorded with
-`context.kernel`.
+`context.kernel`. The editor's own Undo and Redo take that automatic step together with the edit that
+caused it; `session.undo()` (and so CLI and MCP) takes single steps.
 
 **BrickWright must sync this SDK before CrispCAD-saved version 41 files reach it.** The SB3
 bundle keeps `brickwright/cad.json` byte for byte whatever its version (checked by

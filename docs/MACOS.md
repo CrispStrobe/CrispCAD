@@ -21,6 +21,10 @@ bundle. It starts an immutable asset server bound to **127.0.0.1:4318**, exclusi
 for this app, so workers, WebAssembly and IndexedDB have a stable origin. It does
 not listen on the WLAN. Quit another copy before starting a second build.
 
+It serves a copy of the web files taken at launch (an APFS clone under `~/Library/Application Support/com.crispstrobe.brickwrightcad.macos/web-snapshots/<pid>`,
+removed at the next launch), because workers and the exact kernel load on first use under hashed names: replacing the bundle of a running app
+would otherwise leave Round, Hollow, Hole and the other exact tools without their files until a restart.
+
 Exports use a native Save panel and atomic file writes. Project/STL/SVG/history
 imports use native Open panels. Confirmations and named-iteration prompts use
 native sheets. The reusable CAD packages remain independent of AppKit/WebKit.
