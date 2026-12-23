@@ -237,10 +237,18 @@ export function arrangeDrawing(profile:Pick<SketchDrawingProfile,'points'|'curve
 }
 
 const same=(a:readonly string[],b:readonly string[])=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+const boxes=new WeakMap<DrawnLoopOutline,readonly number[]>();
+/** A box round a loop and its arcs, not the tightest. */
+function boxOf(loop:DrawnLoopOutline):readonly number[]{
+ let box=boxes.get(loop);if(box)return box;const b=[Infinity,Infinity,-Infinity,-Infinity];
+ loop.points.forEach((p,i)=>{const q=loop.points[(i+1)%loop.points.length],wide=Math.abs(loop.bulges[i]??0)*dist(p,q);b[0]=Math.min(b[0],p[0]-wide,q[0]-wide);b[1]=Math.min(b[1],p[1]-wide,q[1]-wide);b[2]=Math.max(b[2],p[0]+wide,q[0]+wide);b[3]=Math.max(b[3],p[1]+wide,q[1]+wide);});
+ box=b;boxes.set(loop,box);return box;
+}
 /** Whether a point lies in an area (not in its holes). */
 export function insideDrawnRegion(p:P,{outer,holes}:DrawnRegion):boolean{
  const within=(loop:DrawnLoop):boolean=>{
   if(loop.kind==='circle')return dist(p,loop.center)<loop.radius;
+  const box=boxOf(loop);if(p[0]<box[0]||p[1]<box[1]||p[0]>box[2]||p[1]>box[3])return false;
   return loop.points.reduce((odd,a,i)=>{const b=loop.points[(i+1)%loop.points.length],k=loop.bulges[i];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<a[0]+(p[1]-a[1])*(b[0]-a[0])/(b[1]-a[1]))odd=!odd;const arc=k?sketchBulgeArc(a,b,k):undefined;if(arc&&dist(p,arc.center)<arc.radius&&((b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]))*k<0)odd=!odd;return odd;},false);
  };
  return within(outer)&&!holes.some(within);

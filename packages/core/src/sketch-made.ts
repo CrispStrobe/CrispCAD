@@ -100,11 +100,22 @@ const curve=(id:string,from:string,to:string,bulge:number,helper=false):DrawnCur
 export interface LetterOutline {start:readonly number[];pieces:readonly {to:readonly number[];controls:readonly (readonly number[])[]}[]}
 /** The outlines of a text at size 1 with its lower left corner at 0, 0 (textProfileOutlines of the geometry package). */
 export type LetterOutlines=(text:string,font:SketchFont)=>readonly (readonly LetterOutline[])[];
+interface Step {to:SketchPoint;bulge:number}
 /** The letters of a text maker as lines and arcs. Curves are cut so that they are true to a thousandth of the size. */
 export function letterPieces(maker:string,letters:readonly (readonly LetterOutline[])[],place:TextPlace):Pieces{
  const made:Pieces={points:{},curves:[]},c=Math.cos(place.angle*Math.PI/180)*place.size,s=Math.sin(place.angle*Math.PI/180)*place.size,put=(p:P):SketchPoint=>round([place.at[0]+p[0]*c-p[1]*s,place.at[1]+p[0]*s+p[1]*c]);let n=0;
+ for(const steps of letterSteps(letters)){
+  const ids=steps.map(()=>n36(n++));
+  steps.forEach(({to,bulge},i)=>{made.points[`${maker}y${ids[i]}`]=put(to);made.curves.push(curve(`${maker}x${ids[i]}`,`${maker}y${ids[(i+steps.length-1)%steps.length]}`,`${maker}y${ids[i]}`,bulge));});
+ }
+ return made;
+}
+const knownSteps=new WeakMap<object,Step[][]>();
+/** The outlines as lines and arcs at size 1; worked out once, since a text is placed again for every movement of the pointer. */
+function letterSteps(letters:readonly (readonly LetterOutline[])[]):Step[][]{
+ const known=knownSteps.get(letters);if(known)return known;const all:Step[][]=[];
  for(const {start,pieces} of letters.flat()){
-  const steps:{to:SketchPoint;bulge:number}[]=[];let at:SketchPoint=[start[0],start[1]];
+  const steps:Step[]=[];let at:SketchPoint=[start[0],start[1]];
   for(const {to,controls} of pieces){
    const b:SketchPoint=[to[0],to[1]];if(dist(at,b)<1e-6)continue;
    if(!controls.length){steps.push({to:b,bulge:0});at=b;continue;}
@@ -121,10 +132,9 @@ export function letterPieces(maker:string,letters:readonly (readonly LetterOutli
    at=b;
   }
   const first:SketchPoint=[start[0],start[1]];if(steps.length&&dist(at,first)<1e-6)steps[steps.length-1].to=first;else steps.push({to:first,bulge:0});
-  if(steps.length<2)continue;const ids=steps.map(()=>n36(n++));
-  steps.forEach(({to,bulge},i)=>{made.points[`${maker}y${ids[i]}`]=put(to);made.curves.push(curve(`${maker}x${ids[i]}`,`${maker}y${ids[(i+steps.length-1)%steps.length]}`,`${maker}y${ids[i]}`,bulge));});
+  if(steps.length>1)all.push(steps);
  }
- return made;
+ knownSteps.set(letters,all);return all;
 }
 function offArc(a:P,b:P,k:number,p:P):number{
  const l=dist(a,b)||1e-12,x=((p[0]-a[0])*(b[0]-a[0])+(p[1]-a[1])*(b[1]-a[1]))/l,y=((p[1]-a[1])*(b[0]-a[0])-(p[0]-a[0])*(b[1]-a[1]))/l;if(x<-1e-6||x>l+1e-6)return Infinity;

@@ -121,6 +121,20 @@ export function placePoint(draft:SketchDraft,place:DrawnPlace):string{
  return id;
 }
 
+/** An edge that does not lie on the sketch, seen straight on: a line, arc or circle where it looks like one, else arcs through its
+ * points. Nothing for an edge that points at the sketch. */
+export function curvesOfProjected(edge:readonly P[]):Pick<SketchDrawingProfile,'points'|'curves'>{
+ const far=(from:P)=>edge.reduce((best,p)=>dist(p,from)>dist(best,from)?p:best,from),a=far(edge[0]??[0,0]),b=far(a),l=dist(a,b);if(l<1e-3)return {points:{},curves:[]};
+ // Seen from its side an arc or circle is a straight line, there and back.
+ if(edge.every(p=>Math.abs((b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]))/l<1e-4)){const way=(edge[edge.length-1][0]-edge[0][0])*(b[0]-a[0])+(edge[edge.length-1][1]-edge[0][1])*(b[1]-a[1])<0;return curvesOfPolylines([way?[b,a]:[a,b]]);}
+ const plain=curvesOfPolylines([edge]);if(plain.curves.length<3)return plain;
+ const points:Record<string,SketchPoint>={},curves:DrawnCurve[]=[],closed=dist(edge[0],edge[edge.length-1])<1e-6,put=(i:number)=>{const k=closed&&i===edge.length-1?0:i;points[`z${k}a`]=[edge[k][0],edge[k][1]];return `z${k}a`;};
+ for(let i=0;i<edge.length-1;){
+  const to=Math.min(i+2,edge.length-1);if(dist(edge[i],edge[to])<1e-6){i=to;continue;}const from=put(i),end=put(to),bulge=to===i+2?bulgeThrough(edge[i],edge[to],edge[i+1]):0;
+  curves.push({id:`z${curves.length}`,...(Math.abs(bulge)>1e-7?{kind:'arc' as const,from,to:end,bulge}:{kind:'line' as const,from,to:end})});i=to;
+ }
+ return {points,curves};
+}
 /** Edges given as polylines (a face's) as lines, arcs and circles, named z0, z1 …; their points are z0a, z0b, z0m. */
 export function curvesOfPolylines(lines:readonly (readonly P[])[]):Pick<SketchDrawingProfile,'points'|'curves'>&{/** Which of the edges each curve comes from. */edge:Record<string,number>}{
  const points:Record<string,SketchPoint>={},curves:DrawnCurve[]=[],from:Record<string,number>={};let n=0;

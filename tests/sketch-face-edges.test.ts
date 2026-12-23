@@ -2,7 +2,7 @@
 // Edges of a face used in the sketch on it follow the body when it changes, with the exact kernel and dart_csp.
 import {readFileSync} from 'node:fs';
 import {beforeAll,describe,expect,it} from 'vitest';
-import {SketchDraft,createCadSession,curvesOfPolylines,emptyDrawing,facePieces,faceSketchFrame,identityTransform,madeCurves,recomputeExactFeatures,replaceMade,runFaceSketchFeature,staleExactFeatures} from '@brickwright/cad-core';
+import {SketchDraft,createCadSession,curvesOfPolylines,curvesOfProjected,edgeCurves,edgesForSketch,emptyDrawing,facePieces,faceSketchFrame,identityTransform,madeCurves,recomputeExactFeatures,replaceMade,runFaceSketchFeature,staleExactFeatures} from '@brickwright/cad-core';
 import type {CadSession,ExactCommandHost,ExactEdgeReference,SketchDrawingProfile,SketchPoint,SketchSolver} from '@brickwright/cad-core';
 import {EXACT_LIMITS_DESKTOP,createExactBackend,exactKernelIdentity,runExactRequest} from '@brickwright/cad-exact';
 import type {ExactBackend} from '@brickwright/cad-exact';
@@ -51,6 +51,30 @@ describe('edges of the face in a sketch',()=>{
   size(session,second.source,[60,30,20]);await again(session);
   const centre=(i:number)=>{const n=session.state.document.nodes[session.state.document.roots[i]];if(n.kind!=='exact-feature')throw new Error('kind');const p=session.state.document.sketches![n.sketchId!].profile as SketchDrawingProfile;return p.points[(p.curves.find(c=>c.kind==='circle') as {center:string}).center][0];};
   expect(centre(0)).toBeCloseTo(10,6);expect(centre(1)).toBeCloseTo(20,6);
+ });
+});
+describe('edges that are not on the face',()=>{
+ it('are lines, arcs and circles as seen straight on',()=>{
+  const ring=(f:(a:number)=>SketchPoint,n=32)=>Array.from({length:n+1},(_,i)=>f(i%n*2*Math.PI/n));
+  expect(curvesOfProjected([[1,1],[1,1]]).curves).toEqual([]);
+  expect(curvesOfProjected(ring(a=>[5*Math.cos(a),5*Math.sin(a)])).curves).toMatchObject([{kind:'circle'}]);
+  const side=curvesOfProjected(ring(a=>[5*Math.cos(a),0]));expect(side.curves).toMatchObject([{kind:'line'}]);expect(Object.values(side.points).map(p=>p[0]).sort((a,b)=>a-b).map(v=>Math.round(v*1e6)/1e6)).toEqual([-5,5]);
+  const slanted=curvesOfProjected(ring(a=>[5*Math.cos(a),3*Math.sin(a)]));expect(slanted.curves).toHaveLength(16);expect(slanted.curves.every(c=>c.kind==='arc')).toBe(true);expect(Object.keys(slanted.points)).toHaveLength(16);
+ });
+ it('are dropped onto it and follow the body',async()=>{
+  // A block with a smaller block on it: a sketch on the top uses the right edge of the lower one.
+  const session=createCadSession(undefined,{kernels:[exactKernelIdentity]}),low=session.add({kind:'box',size:[40,30,20]},{name:'Low',transform:identityTransform()}),high=session.add({kind:'box',size:[20,10,20]},{name:'High',transform:{...identityTransform(),position:[0,0,10]}});
+  const body=session.combine('union',[low,high]),doc=session.state.document;
+  const listed=await host.run({operation:'edges',document:doc,bodies:[body]}),faces=await host.run({operation:'faces',document:doc,bodies:[body]});if(listed.operation!=='edges'||faces.operation!=='faces')throw new Error('kernel');
+  const height=(name:string)=>Math.max(...listed.bodies[0].edges.filter(e=>e.reference?.faces.includes(name)).flatMap(e=>e.points.map(p=>p[2]))),face=faces.bodies[0].faces.filter(f=>f.normal[2]>.9).sort((a,b)=>height(b.name!)-height(a.name!))[0],frame=faceSketchFrame(doc,body,face.name!,face),local=(p:readonly number[]):SketchPoint=>[p[0]-frame.origin[0],p[1]-frame.origin[1]];
+  const found=edgesForSketch(listed.bodies[0].edges,face.name!,local);expect(found.filter(e=>e.on)).toHaveLength(4);
+  // Upright edges are points from above; the lower block's top and bottom outlines fall on each other and count once.
+  const beside=found.filter(e=>!e.on),right=beside.filter(e=>e.line.every(p=>Math.abs(p[0]-20)<1e-6));expect(beside).toHaveLength(4);expect(right).toHaveLength(1);
+  const p=emptyDrawing('s');p.made=[{id:'edges0',kind:'face',edges:[right[0].edge]}];replaceMade(p,'edges0',facePieces('edges0',[edgeCurves(right[0].edge,face.name!,right[0].line)]));
+  const d=new SketchDraft(p),m=d.point([5,0]);d.circle(m,2);d.rule({kind:'line-distance',point:m,curve:madeCurves(d,'edges0')[0].id,value:15});
+  await runFaceSketchFeature(session,host,{source:body,sketch:{profile:d.profile,name:'Hole',plane:{face:face.name!}},settings:{operation:'cut',size:5}});
+  size(session,low,[44,30,20]);await again(session);
+  const now=Object.values(session.state.document.sketches!)[0].profile as SketchDrawingProfile;expect(now.points[m][0]).toBeCloseTo(7,6);
  });
 });
 it('a body from a sketch on a datum plane goes into another design with its plane, once',()=>{

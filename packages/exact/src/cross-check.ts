@@ -97,10 +97,47 @@ export function checkImported(name:string,volume:number,box:Box,mesh:{readonly p
  throw new ExactKernelError('kernel-failure',t`${name}: the kernel gives it ${volume.toPrecision(6)} mm³, but its surface encloses ${inside.toPrecision(6)} mm³, so the body in this file is damaged or was read wrongly. It was not imported. Import it as a mesh (STL, 3MF) instead.`);
 }
 
+/** The same comparison with a coarse mesh, to spare most bodies the fine one (half a minute for a ball). What the surface bulges over
+ * each flat triangle is added from its directions at the corners; the limit is the one of the fine mesh, which decides when this does not fit. */
+export function roughlyFits(k:ExactKernel,solid:ExactSolid,volume:number,size:number,wide:number):boolean{
+ const {positions:p,normals:n,indices}=k.tessellate(solid,{tolerance:size*1e-3,angleDeg:10}),near=size*1e-6;let inside=0,area=0;
+ // At an edge the mesh has one direction for both faces. Flat, round and ball faces give their own; `way` is it at a point on them.
+ type Way=(q:number,out:number[])=>boolean;
+ const ways=k.topology(solid).faces.flatMap(({surface,point:o,normal:m,radius:r,axis}):Way[]=>{
+  const round=(c:readonly number[],d?:readonly number[]):Way=>(q,out)=>{
+   for(let i=0;i<3;i++)out[i]=p[q+i]-c[i];if(d){const h=out[0]*d[0]+out[1]*d[1]+out[2]*d[2];for(let i=0;i<3;i++)out[i]-=h*d[i];}
+   const l=Math.hypot(out[0],out[1],out[2]);if(Math.abs(l-r!)>near)return false;for(let i=0;i<3;i++)out[i]/=l;return true;
+  };
+  if(surface==='plane')return [(q,out)=>{out[0]=m[0];out[1]=m[1];out[2]=m[2];return Math.abs((p[q]-o[0])*m[0]+(p[q+1]-o[1])*m[1]+(p[q+2]-o[2])*m[2])<=near;}];
+  if(surface==='sphere'&&r)return [round(o.map((v,i)=>v-r*m[i])),round(o.map((v,i)=>v+r*m[i]))];
+  if(surface==='cylinder'&&r&&axis)return [round(axis.origin,axis.direction)];
+  return [];
+ });
+ const own=[0,1,2].map(()=>[0,0,0]);let last=0;
+ for(let i=0;i<indices.length;i+=3){
+  const at=[3*indices[i],3*indices[i+1],3*indices[i+2]],[a,b,c]=at,ux=p[b]-p[a],uy=p[b+1]-p[a+1],uz=p[b+2]-p[a+2],vx=p[c]-p[a],vy=p[c+1]-p[a+1],vz=p[c+2]-p[a+2],x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx,twice=Math.hypot(x,y,z);
+  inside+=(p[a]*x+p[a+1]*y+p[a+2]*z)/6;area+=twice/2;if(!(twice>0))continue;
+  // Neighbours in the mesh mostly lie on the same face: try that one first. The direction is in or out, as the triangle looks.
+  let found=false;
+  for(let j=0;j<ways.length&&!found;j++){
+   const w=(last+j)%ways.length;if(!at.every((q,e)=>ways[w](q,own[e])))continue;
+   const looks=own.map(v=>(v[0]*x+v[1]*y+v[2]*z)/twice);if(!looks.every(v=>Math.abs(v)>.9&&v*looks[0]>0))continue;
+   if(looks[0]<0)for(const v of own)for(let e=0;e<3;e++)v[e]*=-1;last=w;found=true;
+  }
+  if(!found)at.forEach((q,e)=>{for(let f=0;f<3;f++)own[e][f]=n[q+f];});
+  // A round line stands off the chord between its ends by an eighth of this.
+  const off=(e:number,f:number)=>[0,1,2].reduce((sum,g)=>sum+(p[at[f]+g]-p[at[e]+g])*(own[f][g]-own[e][g]),0);
+  inside+=twice/48*(off(0,1)+off(1,2)+off(2,0));
+ }
+ return Math.abs(volume-inside)<=1.5*size*2e-5*area+wide**3*1e-9+1e-6*volume;
+}
+
 /** A measured volume against the surface it belongs to. At rounded corners that are not square, kernels 0.1.14 and 0.1.15 (and USD
  * BRep 1.0.2) integrate up to 0.24 % too little or too much although the body itself is right. A fine mesh of the body shows it. */
 export function checkMeasured(k:ExactKernel,name:string,solid:ExactSolid,volume:number):void{
- const box=k.bbox(solid),size=Math.max(...[0,1,2].map(i=>box.max[i]-box.min[i])),mesh=k.tessellate(solid,{tolerance:size*2e-5,angleDeg:2}),inside=meshVolume(mesh),curved=curvedSurface(mesh.positions,mesh.indices);
+ const box=k.bbox(solid),size=Math.max(...[0,1,2].map(i=>box.max[i]-box.min[i]));
+ if(roughlyFits(k,solid,volume,size,reach(box)))return;
+ const mesh=k.tessellate(solid,{tolerance:size*2e-5,angleDeg:2}),inside=meshVolume(mesh),curved=curvedSurface(mesh.positions,mesh.indices);
  const limit=1.5*Math.min(curved.sag,size*2e-5)*curved.area+reach(box)**3*1e-9+1e-6*volume;
  if(Math.abs(volume-inside)>limit)throw new CrossCheckError(name,t`The exact volume of “${name}” (${volume.toPrecision(7)} mm³) does not fit its own surface, which encloses ${inside.toPrecision(7)} mm³.`,t('This happens at rounded corners that are not square. Its shape is right: STEP export works, and the mesh measures are closer.'),t('No exact measure is given.'));
 }

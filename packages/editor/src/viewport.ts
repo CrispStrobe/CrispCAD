@@ -380,8 +380,13 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     canvas.dataset.cameraZoom=String(camera instanceof THREE.OrthographicCamera?camera.zoom:camera.position.distanceTo(orbit.target));
     updateCube();
   }
+  // Asking the page for the size makes it lay itself out again, which is slow when asked for every point of a picture.
+  let knownSize:{readonly width:number;readonly height:number}|undefined;
+  const viewSize=()=>knownSize??{width:container.clientWidth,height:container.clientHeight};
+  // Whether the canvas is on the page, for the same reason.
+  let shown:boolean|undefined;
   const draw = () => {
-    if(disposed||(!canvas.getClientRects().length&&!canvas.dataset.simulationRecording))return;
+    if(disposed||(!(shown??=canvas.getClientRects().length>0)&&!canvas.dataset.simulationRecording))return;
     updateCameraReadouts();
     if(canvas.dataset.navigation!==navigationPreset)canvas.dataset.navigation=navigationPreset;
     const axis=gizmo.axis??'';
@@ -406,11 +411,11 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     if(drag||directDrag?.moved)try{for(const {id,transform} of poses)assertDrivenEdit(session.state.document,{...session.state.document.nodes[id],transform});}catch(error){valid=false;warning=error instanceof Error?error.message:String(error);}
     const box=new THREE.Box3();for(const {id} of poses){const mesh=meshes.get(id);if(mesh)box.union(meshBounds.read(mesh));}
     const center=box.isEmpty()?new THREE.Vector3():box.getCenter(new THREE.Vector3());
-    const project=(point:THREE.Vector3):[number,number]=>{const p=point.clone().project(camera);return [(p.x+1)*container.clientWidth/2,(1-p.y)*container.clientHeight/2];};
+    const {width:viewWidth,height:viewHeight}=viewSize(),project=(point:THREE.Vector3):[number,number]=>{const p=point.clone().project(camera);return [(p.x+1)*viewWidth/2,(1-p.y)*viewHeight/2];};
     const origin=project(center),anchors:TransformAxisAnchor[]=[];
     const axes=['X','Y','Z'] as const,key=activeMode==='rotate'?'rotation':activeMode==='scale'?'scale':'position';
     const widths=axes.map((_,i)=>Math.max(34,Math.min(92,String(Number((poses[0]?.transform[key][i]??0).toFixed(5))).length*7+12)));
-    const fits=(point:[number,number],i:number)=>{const dx=point[0]-origin[0],dy=point[1]-origin[1],length=Math.hypot(dx,dy);if(length<12)return false;const distance=8+Math.abs(dx/length)*widths[i]/2+Math.abs(dy/length)*11,x=point[0]+dx/length*distance,y=point[1]+dy/length*distance;return x-widths[i]/2>=2&&x+widths[i]/2<=container.clientWidth-2&&y>=16&&y<=container.clientHeight-44;};
+    const fits=(point:[number,number],i:number)=>{const dx=point[0]-origin[0],dy=point[1]-origin[1],length=Math.hypot(dx,dy);if(length<12)return false;const distance=8+Math.abs(dx/length)*widths[i]/2+Math.abs(dy/length)*11,x=point[0]+dx/length*distance,y=point[1]+dy/length*distance;return x-widths[i]/2>=2&&x+widths[i]/2<=viewWidth-2&&y>=16&&y<=viewHeight-44;};
     if(annotationsVisible&&activeMode==='select'){
       const size=box.isEmpty()?new THREE.Vector3(20,20,20):box.getSize(new THREE.Vector3());
       axes.forEach((axis,i)=>{let point=origin,visible=false;
@@ -486,14 +491,15 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     try { session.transform(updates); draw(); } catch (e) { for (const mesh of meshes.values()) { mesh.matrix.identity(); mesh.matrixWorldNeedsUpdate = true; } onError(e); placeGizmo(); }
   };
   gizmo.addEventListener('dragging-changed', onDrag); gizmo.addEventListener('mouseDown', startTransform); gizmo.addEventListener('objectChange', previewTransform); gizmo.addEventListener('mouseUp', endTransform);
-  const resize = new ResizeObserver(() => { cachedContainerRect=null; const w = container.clientWidth, h = container.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); if (camera instanceof THREE.PerspectiveCamera) camera.aspect = w / h; else { const half = (camera.top - camera.bottom) / 2; camera.left = -half * w / h; camera.right = half * w / h; } camera.updateProjectionMatrix();surfacePlacement.refresh(); draw(); }); resize.observe(container);
+  const presence=new ResizeObserver(()=>{const was=shown;shown=canvas.getClientRects().length>0;if(shown&&was===false)scheduleDraw();});presence.observe(canvas);
+  const resize = new ResizeObserver(() => { cachedContainerRect=null; const w = container.clientWidth, h = container.clientHeight; if (!w || !h) return; knownSize={width:w,height:h}; renderer.setSize(w, h, false); if (camera instanceof THREE.PerspectiveCamera) camera.aspect = w / h; else { const half = (camera.top - camera.bottom) / 2; camera.left = -half * w / h; camera.right = half * w / h; } camera.updateProjectionMatrix();surfacePlacement.refresh(); draw(); }); resize.observe(container);
   orbit.addEventListener('change', cameraChanged); gizmo.addEventListener('change', scheduleDraw);
   let down: { x: number; y: number; t: number; pointerId: number; alone?: string } | null = null; const touches = createTouchTracker(); let suppressTap = false;
   function pointerRay(e:PointerEvent){const rect=canvas.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);ray.setFromCamera(pointer,camera);}
-  function zoomCamera(factor:number){if(!Number.isFinite(factor)||factor<=0)return;if(camera instanceof THREE.OrthographicCamera){camera.zoom=THREE.MathUtils.clamp(camera.zoom*factor,.01,1000);camera.updateProjectionMatrix();}else{const offset=camera.position.clone().sub(orbit.target);camera.position.copy(orbit.target).add(offset.setLength(THREE.MathUtils.clamp(offset.length()/factor,orbit.minDistance,orbit.maxDistance)));}orbit.update();draw();}
+  function zoomCamera(factor:number){if(!Number.isFinite(factor)||factor<=0)return;if(camera instanceof THREE.OrthographicCamera){camera.zoom=THREE.MathUtils.clamp(camera.zoom*factor,.01,1000);camera.updateProjectionMatrix();}else{const offset=camera.position.clone().sub(orbit.target);camera.position.copy(orbit.target).add(offset.setLength(THREE.MathUtils.clamp(offset.length()/factor,orbit.minDistance,orbit.maxDistance)));}orbit.update();scheduleDraw();}
   function navigate(kind:'pan'|'orbit',dx:number,dy:number){
     if(kind==='pan'){const height=camera instanceof THREE.OrthographicCamera?(camera.top-camera.bottom)/camera.zoom:2*camera.position.distanceTo(orbit.target)*Math.tan((camera as THREE.PerspectiveCamera).fov*RAD/2);const unit=height/Math.max(1,canvas.clientHeight);camera.updateMatrixWorld();const offset=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,0).multiplyScalar(-dx*unit).add(new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,1).multiplyScalar(dy*unit));camera.position.add(offset);orbit.target.add(offset);}
-    else{const up=new THREE.Quaternion().setFromUnitVectors(camera.up,new THREE.Vector3(0,1,0)),offset=camera.position.clone().sub(orbit.target).applyQuaternion(up),spherical=new THREE.Spherical().setFromVector3(offset);spherical.theta-=dx*.005;spherical.phi=THREE.MathUtils.clamp(spherical.phi-dy*.005,.01,orbit.maxPolarAngle);camera.position.copy(orbit.target).add(offset.setFromSpherical(spherical).applyQuaternion(up.invert()));}orbit.update();draw();
+    else{const up=new THREE.Quaternion().setFromUnitVectors(camera.up,new THREE.Vector3(0,1,0)),offset=camera.position.clone().sub(orbit.target).applyQuaternion(up),spherical=new THREE.Spherical().setFromVector3(offset);spherical.theta-=dx*.005;spherical.phi=THREE.MathUtils.clamp(spherical.phi-dy*.005,.01,orbit.maxPolarAngle);camera.position.copy(orbit.target).add(offset.setFromSpherical(spherical).applyQuaternion(up.invert()));}orbit.update();scheduleDraw();
   }
   /** Turn the view about the vertical through its centre, so that the model follows fingers twisted by `degrees` (clockwise
    * positive). Seen from below, the same fingers turn it the other way about. */
@@ -644,7 +650,16 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
    if(!(distance>0))return false;
    const far=ray.far;ray.far=distance;try{return bodies.some(body=>ray.intersectObject(body,false).length>0);}finally{ray.far=far;}
   }
-  const projectPoint=(point:readonly number[]):readonly [number,number]|undefined=>{const p=new THREE.Vector3(point[0],point[1],point[2]).project(camera);return p.z<-1||p.z>1?undefined:[(p.x+1)/2*container.clientWidth,(1-p.y)/2*container.clientHeight];};
+  const projected=new THREE.Vector3();
+  const projectPoint=(point:readonly number[]):readonly [number,number]|undefined=>{const p=projected.set(point[0],point[1],point[2]).project(camera),size=viewSize();return p.z<-1||p.z>1?undefined:[(p.x+1)/2*size.width,(1-p.y)/2*size.height];};
+  /** The points of a plane in the view, for drawing many of them: the camera is read once. `key` is the same while nothing moved. */
+  function planeProjector(origin:Vec3,u:Vec3,v:Vec3){
+    const m=new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).elements,{width,height}=viewSize();
+    const row=(d:readonly number[],w:number)=>[0,1,2,3].map(i=>m[i]*d[0]+m[i+4]*d[1]+m[i+8]*d[2]+w*m[i+12]),[ox,oy,oz,ow]=row(origin,1),[ux,uy,uz,uw]=row(u,0),[vx,vy,vz,vw]=row(v,0);
+    return {key:[ox,oy,oz,ow,ux,uy,uz,uw,vx,vy,vz,vw,width,height].join(),at(x:number,y:number):readonly [number,number]|undefined{
+      const w=ow+x*uw+y*vw,z=(oz+x*uz+y*vz)/w;return z>=-1&&z<=1?[((ox+x*ux+y*vx)/w+1)/2*width,(1-(oy+x*uy+y*vy)/w)/2*height]:undefined;
+    }};
+  }
   function tapFace(e:PointerEvent){
     const pick=facePick;if(!pick)return;
     const rect=canvas.getBoundingClientRect();camera.updateMatrixWorld();
@@ -949,10 +964,10 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     /** Called after each drawn frame; returns a function that removes the listener. */
     onDraw(listener:()=>void){drawListeners.add(listener);return ()=>{drawListeners.delete(listener);};},
     // What a tool's arrow needs (tool-handle.ts), and its quick preview.
-    project:projectPoint,
+    project:projectPoint,planeProjector,
     scaleAt(point:Vec3){return worldPerPixel(Math.max(1e-6,new THREE.Vector3(...point).sub(camera.position).dot(camera.getWorldDirection(new THREE.Vector3()))));},
     visible(point:Vec3){camera.updateMatrixWorld();const p=new THREE.Vector3(...point),seen=p.clone().project(camera);return Math.abs(seen.x)<1&&Math.abs(seen.y)<1&&(partPick?partPointVisible(p):edgePointVisible(p));},
-    get size(){return {width:container.clientWidth,height:container.clientHeight};},
+    get size(){return viewSize();},
     snapBodies(){return [...meshes.keys()].flatMap(id=>bodyBox(id)??[]);},
     get snapping(){return surfaceSnapEnabled;},
     showSnapGuide(line:readonly [Vec3,Vec3]|undefined){arrowSnapGuide?.dispose();arrowSnapGuide=line?createPreviewOverlay(scene,{positions:[],indices:[],lines:[[line[0],line[1]]]}):undefined;scheduleDraw();},
@@ -1160,6 +1175,6 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       const offset = snapDelta([dx, dy, dz], (gridStep || .1)/(fine?10:1));
       session.transform(selected.filter(id => session.state.document.roots.includes(id)).map(id => { const transform = structuredClone(session.state.document.nodes[id].transform); transform.position = transform.position.map((v, i) => v + offset[i]) as Vec3; return { id, transform }; }));
     },
-    dispose() {sectionQuadGeo.dispose();sectionQuadMat.dispose();sectionBorderGeo.dispose();sectionBorderMat.dispose();detachDirectDragListeners();endFacePick(false);endPartPick(false);drawListeners.clear();toolPreview?.dispose();arrowSnapGuide?.dispose();clearMoveSnap();canvas.removeEventListener('brickwright-simulation-capture',draw);window.removeEventListener('pointermove',fingerMove,true);window.removeEventListener('pointerup',fingerUp,true);window.removeEventListener('pointercancel',fingerUp,true);connectorHandles.dispose();endGrab();clearPreviewBalls();cancelPointPick();for(const objects of traceLines.values()){objects.line.geometry.dispose();(objects.line.material as THREE.Material).dispose();objects.marker.geometry.dispose();(objects.marker.material as THREE.Material).dispose();}traceLines.clear();resizeControls?.dispose();resizeControls=undefined;endPlacement(false);surfacePlacement.dispose();moveSurface.dispose(); endBox();marquee.remove();disposed = true;if(pendingDraw!==undefined)cancelAnimationFrame(pendingDraw);canvas.removeEventListener('wheel',wheel,true);canvas.removeEventListener('contextmenu',contextMenu,true);canvas.removeEventListener('keydown',cameraKey);for(const name of ['gesturestart','gesturechange','gestureend'])canvas.removeEventListener(name,gesture);window.removeEventListener('brickwright-camera-input',nativeGesture);window.removeEventListener('blur',resetCameraKeys);window.removeEventListener('keyup',releaseShift); resize.disconnect(); touches.reset(); canvas.removeEventListener('pointerdown', onDown,true); canvas.removeEventListener('pointermove', onMove,true); canvas.removeEventListener('pointerup', onUp,true); canvas.removeEventListener('pointercancel', onCancel); gizmo.removeEventListener('dragging-changed', onDrag); gizmo.removeEventListener('mouseDown', startTransform); gizmo.removeEventListener('objectChange', previewTransform); gizmo.removeEventListener('mouseUp', endTransform); gizmo.removeEventListener('change', scheduleDraw); orbit.removeEventListener('change', cameraChanged); gizmo.dispose(); orbit.dispose();for(const helper of selectionBoxes.values())helper.dispose();selectionBoxes.clear();for(const helper of brokenBoxes.values())helper.dispose();brokenBoxes.clear(); wiring.dispose();clear(); for (const object of [grid, majorGrid, border, plate, axes]) { object.geometry.dispose(); const materials = Array.isArray(object.material) ? object.material : [object.material]; materials.forEach(material => material.dispose()); } for (const sprite of textSprites) { sprite.material.map?.dispose(); sprite.material.dispose(); } renderer.dispose(); renderer.forceContextLoss(); canvas.remove(); cube.remove(); },
+    dispose() {sectionQuadGeo.dispose();sectionQuadMat.dispose();sectionBorderGeo.dispose();sectionBorderMat.dispose();detachDirectDragListeners();endFacePick(false);endPartPick(false);drawListeners.clear();toolPreview?.dispose();arrowSnapGuide?.dispose();clearMoveSnap();canvas.removeEventListener('brickwright-simulation-capture',draw);window.removeEventListener('pointermove',fingerMove,true);window.removeEventListener('pointerup',fingerUp,true);window.removeEventListener('pointercancel',fingerUp,true);connectorHandles.dispose();endGrab();clearPreviewBalls();cancelPointPick();for(const objects of traceLines.values()){objects.line.geometry.dispose();(objects.line.material as THREE.Material).dispose();objects.marker.geometry.dispose();(objects.marker.material as THREE.Material).dispose();}traceLines.clear();resizeControls?.dispose();resizeControls=undefined;endPlacement(false);surfacePlacement.dispose();moveSurface.dispose(); endBox();marquee.remove();disposed = true;if(pendingDraw!==undefined)cancelAnimationFrame(pendingDraw);canvas.removeEventListener('wheel',wheel,true);canvas.removeEventListener('contextmenu',contextMenu,true);canvas.removeEventListener('keydown',cameraKey);for(const name of ['gesturestart','gesturechange','gestureend'])canvas.removeEventListener(name,gesture);window.removeEventListener('brickwright-camera-input',nativeGesture);window.removeEventListener('blur',resetCameraKeys);window.removeEventListener('keyup',releaseShift); resize.disconnect();presence.disconnect(); touches.reset(); canvas.removeEventListener('pointerdown', onDown,true); canvas.removeEventListener('pointermove', onMove,true); canvas.removeEventListener('pointerup', onUp,true); canvas.removeEventListener('pointercancel', onCancel); gizmo.removeEventListener('dragging-changed', onDrag); gizmo.removeEventListener('mouseDown', startTransform); gizmo.removeEventListener('objectChange', previewTransform); gizmo.removeEventListener('mouseUp', endTransform); gizmo.removeEventListener('change', scheduleDraw); orbit.removeEventListener('change', cameraChanged); gizmo.dispose(); orbit.dispose();for(const helper of selectionBoxes.values())helper.dispose();selectionBoxes.clear();for(const helper of brokenBoxes.values())helper.dispose();brokenBoxes.clear(); wiring.dispose();clear(); for (const object of [grid, majorGrid, border, plate, axes]) { object.geometry.dispose(); const materials = Array.isArray(object.material) ? object.material : [object.material]; materials.forEach(material => material.dispose()); } for (const sprite of textSprites) { sprite.material.map?.dispose(); sprite.material.dispose(); } renderer.dispose(); renderer.forceContextLoss(); canvas.remove(); cube.remove(); },
   };
 }

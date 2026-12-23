@@ -36,7 +36,7 @@ is taken apart into plain lines first.
 
 Drag points and lines; the rules hold. Round and bevel corners, trim, offset, mirror, turn and size, flip, copy, smooth or
 corner points, helper lines, DXF and SVG import (DXF with open lines too). A pattern shows its count (`× 4`); a click on it changes
-count and spacing, formulas included. Edges of the face used as lines follow the body: it is read again whenever the feature is
+count and spacing, formulas included. The body's edges can be used as lines, also those that do not lie on the face: they are dropped straight onto it. They follow the body: it is read again whenever the feature is
 computed, and an edge that is gone is named. For chosen
 lines a second bar offers the rules that fit. Blue can still move, dark is settled.
 
@@ -49,7 +49,7 @@ lines a second bar offers the rules that fit. Blue can still move, dark is settl
 | Lines that split areas; choose areas | – | ✓ | ✓ | ✓ |
 | Trim, offset, round, mirror, patterns | – | ✓ | in part | ✓ |
 | Polygon, star, smooth and corner points, flip, turn, size | ✓ | in part | in part | ✓ |
-| Edges of the face as lines | – | ✓ follow | ✓ | ✓ follow |
+| Edges of the body as lines, projected | – | ✓ follow | ✓ | ✓ follow |
 | Curves with handles | ✓ | ✓ | – | ✓ |
 | Patterns whose count can be changed later | – | ✓ | – | ✓ |
 | Text that stays text | ✓ | ✓ | ✓ | ✓ |
@@ -85,5 +85,5 @@ draw-sketch Plate set 4k2m9x count 5 ; fillet 3 40,0 40,30
 
 ## Open
 
-- Sketch edges of other bodies or of edges that do not lie on the face (projected).
+- Edges of other bodies (projected).
 - Text along a curve.

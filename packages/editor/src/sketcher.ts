@@ -4,7 +4,7 @@
 // dart_csp keeps while parts are dragged. Areas that lines close off fill by themselves and are chosen with a click. What the
 // tools do to the sketch is sketch-edit.ts; nothing here changes the model before Save or Extrude.
 import {SketchDraft,arrangeDrawing,bulgeAlong,bulgeThrough,chosenDrawnAreas,curvesOfPolylines,drawingFromProfile,drawnCircleOf,drawnCurvePoints,drawnPolyline,drawnRuleGroup,drawnRuleParts,drawnWayOut,drawnContour,emptyDrawing,facePoint,featureValue,inferPlace,insideDrawnRegion,formatEdgeReference,madeCurves,makerOf,measuredRule,nearestOnDrawn,patternSources,offeredRules,placePoint,t} from '@brickwright/cad-core';
-import type {CadDocument,DrawingFreedom,DrawnAreaChoice,DrawnArrangement,DrawnCurve,DrawnMaker,DrawnPlace,DrawnRule,ExactEdgeReference,SketchFont,FaceFrame,FeatureScalar,NewDrawnRule,SketchCrossing,SketchDrawingProfile,SketchPoint,SketchProfile,SnapTarget,Vec3} from '@brickwright/cad-core';
+import type {CadDocument,DrawingFreedom,DrawnAreaChoice,DrawnArrangement,DrawnCurve,DrawnLoop,DrawnMaker,DrawnPlace,DrawnRule,ExactEdgeReference,SketchFont,FaceFrame,FeatureScalar,NewDrawnRule,SketchCrossing,SketchDrawingProfile,SketchPoint,SketchProfile,SnapTarget,Vec3} from '@brickwright/cad-core';
 import {sketchLetters} from '@brickwright/cad-geometry';
 import {openDrawingSolver} from './drawing-solve.js';
 import {iconButton} from './icons.js';
@@ -13,6 +13,8 @@ import {readToolValue} from './tool-session.js';
 
 export interface SketcherView extends PartView {
  project(point:Vec3):readonly [number,number]|undefined;
+ /** The same for many points of one plane; `key` stays the same while nothing moved. */
+ planeProjector(origin:Vec3,u:Vec3,v:Vec3):{readonly key:string;at(x:number,y:number):readonly [number,number]|undefined};
  scaleAt(point:Vec3):number;
  planePoint(x:number,y:number,origin:Vec3,normal:Vec3):Vec3|undefined;
  holdTurning():()=>void;
@@ -24,7 +26,7 @@ export interface SketcherOptions {
  /** Planes to choose from while nothing is drawn yet. */
  readonly planes?:readonly {readonly name:string;readonly frame:FaceFrame;chosen():void}[];
  /** Edges of the face it lies on (world millimetres): shown, met by the pointer, and they close areas with its lines. */
- readonly edges?:readonly {readonly points:readonly Vec3[];/** With it, lines taken from the edge follow the body. */readonly name?:ExactEdgeReference}[];
+ readonly edges?:readonly {readonly points:readonly Vec3[];/** With it, lines taken from the edge follow the body. */readonly name?:ExactEdgeReference;/** For an edge that is not on the face: its lines on the sketch. Only the tool for edges shows these; they come last. */lines?(line:readonly SketchPoint[]):Pick<SketchDrawingProfile,'points'|'curves'>}[];
  readonly body?:string;
  /** Where lines of other sketches run through the plane as it is now: points to draw to. */
  readonly crossings?:()=>readonly SketchCrossing[];
@@ -53,7 +55,11 @@ export function mountSketcher(options:SketcherOptions){
  const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text?:string)=>{const e=document.createElement(tag);if(className)e.className=className;if(text!==undefined)e.textContent=text;return e;};
  const world=(p:P):Vec3=>facePoint(frame,p[0],p[1]);
  const local=(p:readonly number[]):SketchPoint=>{const d=[0,1,2].map(i=>p[i]-frame.origin[i]);return [d[0]*frame.u[0]+d[1]*frame.u[1]+d[2]*frame.u[2],d[0]*frame.v[0]+d[1]*frame.v[1]+d[2]*frame.v[2]];};
- const polylines=(options.edges??[]).map(edge=>edge.points.map(local)),beside=curvesOfPolylines(polylines);
+ const outlines=(options.edges??[]).map(edge=>edge.points.map(local)),polylines=outlines.filter((_,i)=>!options.edges![i].lines),beside=curvesOfPolylines(polylines);
+ // Every edge that can become a line, also those that are not on the face.
+ const usable={points:{...beside.points},curves:[...beside.curves],edge:{...beside.edge}};
+ const linesOf=(i:number)=>options.edges![i].lines?.(outlines[i])??curvesOfPolylines([outlines[i]]);
+ options.edges?.forEach((edge,i)=>{if(!edge.lines)return;const {points,curves}=linesOf(i),as=(id:string)=>`b${i}-${id}`;for(const [id,p] of Object.entries(points))usable.points[as(id)]=p;for(const c of curves){usable.curves.push(c.kind==='circle'?{...c,id:as(c.id),center:as(c.center)}:{...c,id:as(c.id),from:as(c.from),to:as(c.to)});usable.edge[as(c.id)]=i;}});
  const flat=polylines.flat(),span=flat.length?Math.max(Math.max(...flat.map(p=>p[0]))-Math.min(...flat.map(p=>p[0])),Math.max(...flat.map(p=>p[1]))-Math.min(...flat.map(p=>p[1]))):50;
  const targets:SnapTarget[]=[{at:[0,0],kind:'origin',label:t('0, 0 of the sketch')},...Object.entries(beside.points).map(([id,at])=>({at,kind:id.endsWith('m')?'middle' as const:'corner' as const,label:id.endsWith('m')?t('middle'):t('corner of the face')})),
   ...beside.curves.flatMap(c=>{const line=drawnPolyline(beside,c);return c.kind==='circle'||line.length<2?[]:[{at:c.kind==='line'?[(line[0][0]+line[1][0])/2,(line[0][1]+line[1][1])/2] as SketchPoint:line[Math.floor(line.length/2)],kind:'edge-middle' as const,label:t('middle of the edge')}];})];
@@ -99,7 +105,7 @@ export function mountSketcher(options:SketcherOptions){
  }
  if(options.planes?.length){const b=act('plane','Show workplane',t('Choose the plane'),()=>openFlyout(b,options.planes!.map(plane=>{const e=el('button','',plane.name);e.type='button';e.onclick=()=>{flyout.hidden=true;frame=plane.frame;plane.chosen();crossings=options.crossings?.()??[];changed();};return e;})));}
  act('helper','Helper line',t('Helper lines (X)'),()=>toggleHelper());
- if(beside.curves.length)act('use','Use face edges',t('Use edges of the face'),()=>setTool('use'));
+ if(usable.curves.length)act('use','Use face edges',t('Use edges of the body'),()=>setTool('use'));
  if(options.read){const file=el('input');file.type='file';file.accept='.dxf,.svg';file.hidden=true;file.setAttribute('aria-label',t('Import DXF or SVG'));layer.append(file);act('import','Import source',t('Import DXF or SVG'),()=>file.click());file.onchange=async()=>{const f=file.files?.[0];file.value='';if(!f)return;try{const got=drawingFromProfile(await options.read!(f),doc);selected.clear();apply(d=>{const names=new Map(Object.entries(got.points).map(([id,p])=>[id,d.point(p)]));for(const c of got.curves){const ids=c.kind==='circle'?d.circle(names.get(c.center)!,c.radius):c.kind==='arc'?d.arc(names.get(c.from)!,names.get(c.to)!,c.bulge):d.line(names.get(c.from)!,names.get(c.to)!);selected.add(ids);}});}catch(error){say(error);}};}
  const rulesBar=el('div','view-bar sketch-rules-bar');rulesBar.setAttribute('role','toolbar');rulesBar.setAttribute('aria-label',t('For what is chosen'));rulesBar.hidden=true;
  options.dock.add(bar,'body');options.dock.add(rulesBar,'body');
@@ -113,7 +119,12 @@ export function mountSketcher(options:SketcherOptions){
  // ---- Changing the sketch ----
  let arranged:{own:DrawnArrangement;all:DrawnArrangement;for:SketchDrawingProfile}|undefined;
  const everything=(p:SketchDrawingProfile)=>beside.curves.length?{points:{...p.points,...beside.points},curves:[...p.curves,...beside.curves]}:p;
- const areas=()=>{if(arranged?.for===base)return arranged;const own=arrangeDrawing(base);return arranged={own,all:beside.curves.length&&base.curves.some(c=>!c.construction)?arrangeDrawing(everything(base)):own,for:base};};
+ /** What the last look for areas took (ms), and whether what is shown of them is from before a drag. */
+ let arrangeTook=0;const dragging=()=>!!grab?.moved&&['move','radius','bend','handle','grip'].includes(grab.what);
+ const areas=()=>{
+  if(arranged?.for===base)return arranged;const began=performance.now(),own=arrangeDrawing(base);
+  arranged={own,all:beside.curves.length&&base.curves.some(c=>!c.construction)?arrangeDrawing(everything(base)):own,for:base};arrangeTook=performance.now()-began;return arranged;
+ };
  /** The chosen areas: by nesting until one is clicked. */
  function chosen():number[]{
   const {own,all}=areas();if(areaChoice)return chosenDrawnAreas(all.areas,areaChoice);
@@ -180,7 +191,8 @@ export function mountSketcher(options:SketcherOptions){
  }
  /** The one maker of all that is chosen. */
  const chosenMaker=():DrawnMaker|undefined=>{const ids=curvesSelected(),m=ids.length?makerOf(base,ids[0]):undefined;return m&&ids.every(id=>makerOf(base,id)===m)?m:undefined;};
- const outlinesOf=(text:string)=>sketchLetters(text,font);
+ let lettering:{key:string;made:ReturnType<typeof sketchLetters>}|undefined;
+ const outlinesOf=(text:string)=>{const key=`${font}|${text}`;if(lettering?.key!==key)lettering={key,made:sketchLetters(text,font)};return lettering.made;};
  /** What is typed for a maker, put into a copy of the sketch. */
  function remakeIn(d:SketchDraft):void{
   const m=d.maker(remaking!);if(!m)return;const raw=(key:string)=>given(key)?.raw;
@@ -192,7 +204,7 @@ export function mountSketcher(options:SketcherOptions){
  function setMaker(){const id=remaking!,bad=fields().find(f=>typed.get(f.key)?.trim()&&!given(f.key));if(bad){say(t`${bad.label}: enter a number that fits.`);return;}apply(d=>remakeIn(d));reset();selected=new Set(madeCurves(base,id).map(c=>c.id));changed();}
  const helped=(d:SketchDraft,known:ReadonlySet<string>)=>{if(helper)d.setConstruction(d.curves.filter(c=>!known.has(c.id)).map(c=>c.id),true);};
  const unit=(a:P,b:P):SketchPoint=>{const l=dist(a,b)||1;return [(b[0]-a[0])/l,(b[1]-a[1])/l];};
- const centreOfSelection=():SketchPoint=>{const pts=curvesSelected().flatMap(id=>drawnPolyline(base,base.curves.find(c=>c.id===id)!));if(!pts.length)return [0,0];const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);return [(Math.min(...xs)+Math.max(...xs))/2,(Math.min(...ys)+Math.max(...ys))/2];};
+ const centreOfSelection=():SketchPoint=>{const pts=base.curves.filter(c=>selected.has(c.id)).flatMap(c=>lineOf(base,c).line);if(!pts.length)return [0,0];const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);return [(Math.min(...xs)+Math.max(...xs))/2,(Math.min(...ys)+Math.max(...ys))/2];};
  /** Draws what the tool makes with the pointer where it is; undefined while it needs another click first. */
  function make(d:SketchDraft,place:DrawnPlace,raw:P):Made|undefined{
   const known=new Set(d.curves.map(c=>c.id)),[a,b]=placed,values:Record<string,number>={},result=(made:Partial<Made>={}):Made=>{helped(d,known);return {values,...made};};
@@ -300,6 +312,8 @@ export function mountSketcher(options:SketcherOptions){
  }
 
  // ---- What is under the pointer ----
+ /** The sketch as a draft that is only read, so that one copy does until it changes. */
+ let read:{draft:SketchDraft;of:SketchDrawingProfile}|undefined;const reader=()=>{if(read?.of!==base)read={draft:new SketchDraft(base),of:base};return read.draft;};
  const rawAt=(event:{clientX:number;clientY:number}):SketchPoint|undefined=>{const box=viewHost.getBoundingClientRect(),hit=view.planePoint(event.clientX-box.left,event.clientY-box.top,frame.origin,frame.n);return hit&&local(hit);};
  /** A point inside a curve or a letter: not drawn, so not met either. */
  const within=(id:string)=>{const kind=makerOf(base,id)?.kind;return kind==='curve'||kind==='text';};
@@ -308,12 +322,13 @@ export function mountSketcher(options:SketcherOptions){
   const nearest=(from:Pick<SketchDrawingProfile,'points'|'curves'>)=>from.curves.map(c=>({c,d:nearestOnDrawn(from,c,p)?.d??Infinity})).filter(e=>e.d<=reach*.8).sort((a,b)=>a.d-b.d)[0]?.c;
   // Of a small circle, whichever is nearer: its middle or its rim.
   const own=nearest(base),point=met&&own?.kind==='circle'&&own.center===met&&(nearestOnDrawn(base,own,p)?.d??Infinity)<dist(p,base.points[met])?undefined:met;
-  return {...(point?{point}:{}),...(own?{curve:own.id}:{}),...(nearest(beside)?{edge:nearest(beside)!}:{}),area:areas().all.areas.findIndex(a=>insideDrawnRegion(p,a))};
+  const edge=nearest(beside)??(tool==='use'?nearest(usable):undefined);
+  return {...(point?{point}:{}),...(own?{curve:own.id}:{}),...(edge?{edge}:{}),area:areas().all.areas.findIndex(a=>insideDrawnRegion(p,a))};
  }
  function place(raw:SketchPoint,off:boolean,without?:ReadonlySet<string>):DrawnPlace{
-  const last=placed[placed.length-1],from=last?.point,draft=new SketchDraft(base);let probe=from;
+  const last=placed[placed.length-1],from=last?.point,fresh=!!last&&!from&&(tool==='line'||tool==='arc'||tool==='slot'||tool==='ellipse'),draft=fresh?new SketchDraft(base):reader();let probe=from;
   // The first point of a line is not in the sketch yet: put it into the copy, so that ways can start there.
-  if(last&&!from&&(tool==='line'||tool==='arc'||tool==='slot'||tool==='ellipse'))probe=draft.point(last.at);
+  if(fresh)probe=draft.point(last.at);
   const found=inferPlace(draft,raw,{tolerance:tolerance(),step:step(),targets:crossings.length?[...targets,...crossed()]:targets,beside,off,...(probe&&tool!=='curve'?{from:probe}:{}),...(after?{after}:{}),...(without?{without}:{})});
   return tool==='arc'&&after&&found.way?{at:found.at,label:'',guides:[],...(found.on?{on:found.on}:{})}:found;
  }
@@ -322,7 +337,7 @@ export function mountSketcher(options:SketcherOptions){
  interface Grip {maker:string;index:number;end:0|1;at:SketchPoint;from:SketchPoint}
  /** The handles of the curves that are chosen. */
  function grips():Grip[]{
-  if(tool!=='select'||remaking)return [];const draft=new SketchDraft(base);
+  if(tool!=='select'||remaking||!base.made?.some(m=>m.kind==='curve'))return [];const draft=reader();
   return (base.made??[]).flatMap(m=>m.kind==='curve'&&(madeCurves(base,m.id).some(c=>selected.has(c.id))||m.through.some(id=>selected.has(id)))?draft.handles(m.id).flatMap((h,index)=>{const from=base.points[m.through[index]];return ([0,1] as const).flatMap(end=>Math.hypot(h[2*end],h[2*end+1])>1e-9?[{maker:m.id,index,end,from,at:[from[0]+h[2*end],from[1]+h[2*end+1]] as SketchPoint}]:[]);}):[]);
  }
  function pull(raw:SketchPoint,off:boolean,alone:boolean){
@@ -333,7 +348,7 @@ export function mountSketcher(options:SketcherOptions){
  let grab:Grab|undefined;const fingers=new Set<number>();
  const target=(event:Event)=>event.composedPath()[0] as HTMLElement|undefined,inside=(event:Event)=>target(event)===view.canvas,focused=()=>(viewHost.getRootNode() as Document|ShadowRoot).activeElement;
  function down(event:PointerEvent){
-  if(!inside(event))return;const touch=event.pointerType==='touch';
+  flush();  if(!inside(event))return;const touch=event.pointerType==='touch';
   if(touch){fingers.add(event.pointerId);if(fingers.size>1){dropGrab();return;}}
   else if(event.button!==0||event.altKey)return;else{event.preventDefault();event.stopImmediatePropagation();try{view.canvas.setPointerCapture(event.pointerId);}catch{/* The pointer is gone already. */}view.canvas.focus({preventScroll:true});}
   const raw=rawAt(event);if(!raw)return;if(editing||remaking||live.contains(focused())&&tool==='select')endEditing(true);
@@ -353,12 +368,21 @@ export function mountSketcher(options:SketcherOptions){
   }else grab={...base1,what:tool==='trim'?'trim':clicks[tool]||tool==='arc'?'draw':'tap'};
   draw();
  }
+ /** The pointer may move several times between two pictures: only the last place counts, except for the trail that Trim cuts along. */
+ let waiting:{event:PointerEvent;over:boolean}|undefined,waitingFrame=0;
+ function flush(){cancelAnimationFrame(waitingFrame);waitingFrame=0;const last=waiting;waiting=undefined;if(last&&!ended)moved(last.event,last.over);}
  function move(event:PointerEvent){
+  if(grab&&!grab.touch&&event.pointerId===grab.id)event.stopImmediatePropagation();
+  if(grab?.what==='trim'||waiting&&waiting.event.pointerId!==event.pointerId)flush();
+  // Where it came from can only be asked while it is on its way.
+  waiting={event,over:inside(event)};if(grab?.what==='trim')flush();else waitingFrame||=requestAnimationFrame(flush);
+ }
+ function moved(event:PointerEvent,over:boolean){
   if(event.pointerType==='touch'&&fingers.size>1)return;
-  if(!grab&&!inside(event)){if(cursor&&!placed.length){cursor=undefined;hover=undefined;hoverArea=-1;draw();}return;}
+  if(!grab&&!over){if(cursor&&!placed.length){cursor=undefined;hover=undefined;hoverArea=-1;draw();}return;}
   const raw=rawAt(event);if(!raw)return;const off=event.ctrlKey||event.metaKey;
   if(grab){
-   if(event.pointerId!==grab.id)return;if(!grab.touch)event.stopImmediatePropagation();
+   if(event.pointerId!==grab.id)return;
    if(!grab.moved&&Math.hypot(event.clientX-grab.x,event.clientY-grab.y)<(grab.touch?9:4))return;grab.moved=true;grab.to=raw;
    if(grab.what==='move'||grab.what==='radius'||grab.what==='bend'){drag(raw,off);return;}
    if(grab.what==='handle'){turnBy(raw,off);return;}
@@ -371,7 +395,7 @@ export function mountSketcher(options:SketcherOptions){
  }
  function faceCutters(d:SketchDraft):DrawnCurve[]{Object.assign(d.points,beside.points);return beside.curves;}
  function up(event:PointerEvent){
-  const two=fingers.size>1;fingers.delete(event.pointerId);if(!grab||event.pointerId!==grab.id||two)return;const g=grab;grab=undefined;if(!g.touch)event.stopImmediatePropagation();if(view.canvas.hasPointerCapture(event.pointerId))view.canvas.releasePointerCapture(event.pointerId);
+  flush();  const two=fingers.size>1;fingers.delete(event.pointerId);if(!grab||event.pointerId!==grab.id||two)return;const g=grab;grab=undefined;if(!g.touch)event.stopImmediatePropagation();if(view.canvas.hasPointerCapture(event.pointerId))view.canvas.releasePointerCapture(event.pointerId);
   if(event.type==='pointercancel'){cancelDrag(g);return;}
   const raw=rawAt(event)??g.from,off=event.ctrlKey||event.metaKey,more=event.shiftKey;cursor={raw,place:place(raw,off)};
   if(g.what==='box'){if(g.moved)boxed(g.from,raw,more);else tapped(g,more);return;}
@@ -428,9 +452,9 @@ export function mountSketcher(options:SketcherOptions){
  }
  /** Lines on edges of the face: they follow the body where the edge has a name, else they are fixed copies. */
  function copyEdges(d:SketchDraft,ids:readonly string[]):Map<string,string>{
-  const made=new Map<string,string>(),named=[...new Set(ids.map(id=>beside.edge[id]))].filter(i=>options.edges![i].name),rest=ids.filter(id=>!named.includes(beside.edge[id]));
-  const lines=new Map((options.edges??[]).flatMap((e,i)=>e.name?[[formatEdgeReference(e.name),polylines[i]] as const]:[]));
-  if(named.length)d.useFaceEdges(named.map(i=>options.edges![i].name!),edge=>{const line=lines.get(formatEdgeReference(edge));return line&&curvesOfPolylines([line]);}).forEach((curves,k)=>beside.curves.filter(c=>beside.edge[c.id]===named[k]).forEach((c,n)=>{if(curves[n])made.set(c.id,curves[n]);}));
+  const made=new Map<string,string>(),named=[...new Set(ids.map(id=>usable.edge[id]))].filter(i=>options.edges![i].name),rest=ids.filter(id=>!named.includes(usable.edge[id]));
+  const lines=new Map((options.edges??[]).flatMap((e,i)=>e.name?[[formatEdgeReference(e.name),i] as const]:[]));
+  if(named.length)d.useFaceEdges(named.map(i=>options.edges![i].name!),edge=>{const i=lines.get(formatEdgeReference(edge));return i===undefined?undefined:linesOf(i);}).forEach((curves,k)=>usable.curves.filter(c=>usable.edge[c.id]===named[k]).forEach((c,n)=>{if(curves[n])made.set(c.id,curves[n]);}));
   const fixed=(id:string)=>{const p=d.point(beside.points[id]);d.rule({kind:'fix',point:p,at:beside.points[id]});return p;};
   for(const c of beside.curves)if(rest.includes(c.id)){const id=c.kind==='circle'?d.circle(fixed(c.center),c.radius):c.kind==='arc'?d.arc(fixed(c.from),fixed(c.to),c.bulge):d.line(fixed(c.from),fixed(c.to));if(c.kind!=='line')d.rule({kind:'radius',curve:id,value:drawnCircleOf(beside,c)!.radius});made.set(c.id,id);}
   return made;
@@ -462,7 +486,7 @@ export function mountSketcher(options:SketcherOptions){
  }
  /** The box round what is chosen: a corner to size it by, and a knob above it to turn it. */
  function handles():{kind:'turn'|'size';about:SketchPoint;grip:SketchPoint}[]{
-  const pts=curvesSelected().flatMap(id=>drawnPolyline(base,base.curves.find(c=>c.id===id)!));if(!pts.length)return [];const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+  const pts=base.curves.filter(c=>selected.has(c.id)).flatMap(c=>lineOf(base,c).line);if(!pts.length)return [];const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
   return [{kind:'turn',about:[(x0+x1)/2,(y0+y1)/2],grip:[(x0+x1)/2,y1+28*mm()]},{kind:'size',about:[x0,y0],grip:[x1,y1]},{kind:'size',about:[x1,y1],grip:[x0,y0]},{kind:'size',about:[x1,y0],grip:[x0,y1]},{kind:'size',about:[x0,y1],grip:[x1,y0]}];
  }
  function turnBy(raw:SketchPoint,off:boolean){
@@ -491,7 +515,7 @@ export function mountSketcher(options:SketcherOptions){
  function copySelection(){const ids=curvesSelected();if(!ids.length)return;const by=2*step()*4,made=apply(d=>d.copy(ids,p=>[p[0]+by,p[1]-by],{rules:true}));if(made){selected=new Set(made.curves.values());changed();}}
  const letters:Record<string,()=>void>={l:()=>setTool('line'),a:()=>setTool(tool==='arc'&&placed.length?'line':'arc'),r:()=>setTool('rectangle'),c:()=>setTool('circle'),t:()=>setTool('trim'),o:()=>setTool('offset'),d:()=>setTool('size'),x:()=>toggleHelper(),v:()=>setTool('select')};
  function keys(event:KeyboardEvent){
-  const from=target(event);if(from instanceof HTMLElement&&from!==document.body&&!viewHost.contains(from))return;
+  flush();  const from=target(event);if(from instanceof HTMLElement&&from!==document.body&&!viewHost.contains(from))return;
   const input=from instanceof HTMLInputElement&&live.contains(from),take=()=>{event.preventDefault();event.stopImmediatePropagation();},command=event.metaKey||event.ctrlKey;
   if(command&&event.key.toLowerCase()==='z'){take();if(event.shiftKey)step1(future,past);else step1(past,future);return;}
   if(command&&event.key.toLowerCase()==='y'){take();step1(future,past);return;}
@@ -517,9 +541,21 @@ export function mountSketcher(options:SketcherOptions){
  function remove(){if(!selected.size)return;const ids=[...selected];apply(d=>{const rules=ids.filter(id=>d.rules.some(r=>r.id===id));for(const id of rules)d.removeRule(id);d.remove(ids.filter(id=>!rules.includes(id)));});}
 
  // ---- Drawing it ----
- const project=(p:P)=>view.project(world(p));
- const path=(points:readonly P[],closed=false)=>{let d='';for(const p of points){const s=project(p);if(!s)return '';d+=`${d?'L':'M'}${s[0].toFixed(1)} ${s[1].toFixed(1)}`;}return d&&closed?`${d}Z`:d;};
- const dot=(p:P,r:number)=>{const s=project(p);return s?`M${(s[0]-r).toFixed(1)} ${s[1].toFixed(1)}a${r} ${r} 0 1 0 ${2*r} 0a${r} ${r} 0 1 0 ${-2*r} 0Z`:'';};
+ let plane=view.planeProjector(frame.origin,frame.u,frame.v);const project=(p:P)=>plane.at(p[0],p[1]);
+ // Lines, areas and their pictures are kept while neither they nor the view change: most movements change one line of hundreds.
+ const lines=new WeakMap<DrawnCurve,{points:object;line:SketchPoint[];key:string;d:string}>(),fills=new WeakMap<DrawnLoop,{line:SketchPoint[];key:string;d:string}>();
+ function lineOf(p:Pick<SketchDrawingProfile,'points'>,c:DrawnCurve){let known=lines.get(c);if(known?.points!==p.points)lines.set(c,known={points:p.points,line:drawnPolyline(p,c),key:'',d:''});return known;}
+ const pathOf=(p:Pick<SketchDrawingProfile,'points'>,c:DrawnCurve)=>{const known=lineOf(p,c);if(known.key!==plane.key){known.d=path(known.line);known.key=plane.key;}return known.d;};
+ const fillOf=(loop:DrawnLoop)=>{let known=fills.get(loop);if(!known)fills.set(loop,known={line:drawnContour(loop),key:'',d:''});if(known.key!==plane.key){known.d=path(known.line,true);known.key=plane.key;}return known.d;};
+ const samePlace=(a:P|undefined,b:P|undefined)=>!!a&&!!b&&a[0]===b[0]&&a[1]===b[1];
+ /** The same line in the sketch as it was: what a tool would make is a copy of the sketch with a few lines more. */
+ function known(p:Pick<SketchDrawingProfile,'points'>,c:DrawnCurve,was:DrawnCurve|undefined):boolean{
+  if(!was||was.kind!==c.kind)return false;if(c.kind==='circle')return was.kind==='circle'&&was.radius===c.radius&&samePlace(p.points[c.center],base.points[was.center]);
+  return was.kind!=='circle'&&(c.kind!=='arc'||was.kind==='arc'&&was.bulge===c.bulge)&&samePlace(p.points[c.from],base.points[was.from])&&samePlace(p.points[c.to],base.points[was.to]);
+ }
+ const drawn=new Map<string,string>(),round=(v:number)=>Math.round(v*10)/10;
+ const path=(points:readonly P[],closed=false)=>{let d='';for(const p of points){const s=project(p);if(!s)return '';d+=(d?'L':'M')+round(s[0])+' '+round(s[1]);}return d&&closed?`${d}Z`:d;};
+ const dot=(p:P,r:number)=>{const s=project(p);return s?`M${round(s[0]-r)} ${round(s[1])}a${r} ${r} 0 1 0 ${2*r} 0a${r} ${r} 0 1 0 ${-2*r} 0Z`:'';};
  /** The lines of a size and where its number stands. */
  function sizeLines(rule:DrawnRule,p:Pick<SketchDrawingProfile,'points'|'curves'>):{at:SketchPoint;lines:SketchPoint[][];text:string}|undefined{
   if(!('value' in rule))return undefined;const u=mm(),P=(id:string)=>p.points[id],C=(id:string)=>p.curves.find(c=>c.id===id)!;let text='';try{text=shown(featureValue(rule.value,doc,rule.kind==='angle'?'deg':'mm'));}catch{text=String(rule.value);}
@@ -544,29 +580,33 @@ export function mountSketcher(options:SketcherOptions){
  const makerSpot=(p:SketchDrawingProfile,m:DrawnMaker):SketchPoint|undefined=>{const own=madeCurves(p,m.id),n=m.kind==='rows'||m.kind==='round'?patternSources(p,m.of).length:own.length,pts=own.slice(-n).flatMap(c=>drawnPolyline(p,c));if(!pts.length)return undefined;const xs=pts.map(q=>q[0]);return [(Math.min(...xs)+Math.max(...xs))/2,Math.max(...pts.map(q=>q[1]))+18*mm()];};
  let made:Made|undefined;const labelOf=new Map<string,HTMLButtonElement>();
  function draw(){
-  if(ended)return;const box=viewHost.getBoundingClientRect();svg.setAttribute('viewBox',`0 0 ${box.width} ${box.height}`);
+  if(ended)return;const box=viewHost.getBoundingClientRect(),viewBox=`0 0 ${box.width} ${box.height}`;if(svg.getAttribute('viewBox')!==viewBox)svg.setAttribute('viewBox',viewBox);
+  plane=view.planeProjector(frame.origin,frame.u,frame.v);
   // What the tool would make now is drawn from a copy.
   let shownProfile=base,fresh:string[]=[];made=undefined;
-  if(cursor&&!editing&&(placed.length||offsetChain.length||tool==='pattern'||tool==='transform'||tool==='text')&&(!grab||grab.what==='draw'||grab.what==='tap')){const d=new SketchDraft(base);try{made=make(d,cursor.place,cursor.raw);if(made){const known=new Set(base.curves.map(c=>c.id));shownProfile=d.profile;fresh=tool==='transform'?curvesSelected():d.curves.filter(c=>!known.has(c.id)).map(c=>c.id);}}catch{/* It does not fit there: nothing to show. */}}
-  if(remaking){const d=new SketchDraft(base);try{remakeIn(d);shownProfile=d.profile;fresh=madeCurves(d,remaking).map(c=>c.id);}catch{/* Not yet a number that fits. */}}
+  if(cursor&&!editing&&(placed.length||offsetChain.length||tool==='pattern'||tool==='transform'||tool==='text')&&(!grab||grab.what==='draw'||grab.what==='tap')){const d=new SketchDraft(base);try{made=make(d,cursor.place,cursor.raw);if(made){const known=new Set(base.curves.map(c=>c.id));shownProfile=d as unknown as SketchDrawingProfile;fresh=tool==='transform'?curvesSelected():d.curves.filter(c=>!known.has(c.id)).map(c=>c.id);}}catch{/* It does not fit there: nothing to show. */}}
+  if(remaking){const d=new SketchDraft(base);try{remakeIn(d);shownProfile=d as unknown as SketchDrawingProfile;fresh=madeCurves(d,remaking).map(c=>c.id);}catch{/* Not yet a number that fits. */}}
   const p=shownProfile,parts:Record<string,string>={},add=(name:string,d:string)=>{parts[name]=(parts[name]??'')+d;},isNew=new Set(fresh),settled=new Set(freedom?.settledCurves),still=new Set(freedom?.settledPoints);
   // What is made is settled with what it is made of.
   for(const m of base.made??[])if(m.kind==='face'||freedom?.degrees===0)for(const c of madeCurves(base,m.id)){settled.add(c.id);for(const id of drawnCurvePoints(c))still.add(id);}
-  for(const edge of polylines)add('edge',path(edge));
+  for(const edge of tool==='use'?outlines:polylines)add('edge',path(edge));
   for(const {at} of crossings){const r=5*mm();add('edge',path([[at[0]-r,at[1]-r],[at[0]+r,at[1]+r]])+path([[at[0]-r,at[1]+r],[at[0]+r,at[1]-r]]));}
   const axis=Math.max(5,span/4);add('axis',path([[0,0],[axis,0]]));add('axis',path([[0,0],[0,axis]]));if(tool==='mirror'){add('axis',path([[-span,0],[span,0]]));add('axis',path([[0,-span],[0,span]]));}
-  const list=areas().all.areas,on=new Set(chosen()),fill=(i:number)=>{const a=list[i];return [a.outer,...a.holes].map(loop=>path(drawnContour(loop),true)).join('');};
-  if(!grab||grab.what!=='handle')list.forEach((_,i)=>{if(on.has(i))add('area-on',fill(i));});if(hoverArea>=0&&hoverArea<list.length)add('area-hover',fill(hoverArea));
+  // While a large sketch is dragged its areas are left out: finding them again takes longer than a picture may.
+  const late=dragging()&&(grab!.what==='handle'||arranged?.for!==base&&arrangeTook>4),list=late?[]:areas().all.areas,on=new Set(late?[]:chosen()),fill=(i:number)=>{const a=list[i];return [a.outer,...a.holes].map(fillOf).join('');};
+  if(!late)list.forEach((_,i)=>{if(on.has(i))add('area-on',fill(i));});if(hoverArea>=0&&hoverArea<list.length)add('area-hover',fill(hoverArea));
+  const were=p===base?undefined:new Map(base.curves.map(c=>[c.id,c]));
   for(const c of p.curves){
-   const d=path(drawnPolyline(p,c));if(!d)continue;if(c.construction){add(isNew.has(c.id)?'new':selected.has(c.id)?'selected':'helper',d);if(hover===c.id)add('hover',d);continue;}
+   const was=were?.get(c.id),d=was&&known(p,c,was)?pathOf(base,was):pathOf(p,c);if(!d)continue;if(c.construction){add(isNew.has(c.id)?'new':selected.has(c.id)?'selected':'helper',d);if(hover===c.id)add('hover',d);continue;}
    add('halo',d);add(isNew.has(c.id)?'new':selected.has(c.id)?'selected':settled.has(c.id)?'settled':'free',d);if(hover===c.id)add('hover',d);
   }
   for(const rule of base.rules??[])if(wrong.has(rule.id))for(const id of drawnRuleParts(rule).curves){const c=base.curves.find(c=>c.id===id);if(c)add('wrong',path(drawnPolyline(base,c)));}
-  if(tool==='use'&&hover){const c=beside.curves.find(c=>c.id===hover);if(c)add('hover',path(drawnPolyline(beside,c)));}
+  if(tool==='use'&&hover){const edge=usable.edge[hover];for(const c of usable.curves)if(usable.edge[c.id]===edge)add('hover',path(drawnPolyline(usable,c)));}
   if(tool==='trim'&&hover&&cursor&&!grab){const d=new SketchDraft(base);if(d.curves.some(c=>c.id===hover)){const cutters=beside.curves.length?faceCutters(d):[],s=d.trimSpan(hover,cursor.raw,cutters);if(s){const full=base.curves.find(c=>c.id===hover)!,line=drawnPolyline(base,full),at=(u:number):SketchPoint=>{const k=(u%1)*(line.length-1),i=Math.min(line.length-2,Math.floor(k));return [line[i][0]+(k-i)*(line[i+1][0]-line[i][0]),line[i][1]+(k-i)*(line[i+1][1]-line[i][1])];};add('cut',path(Array.from({length:49},(_,i)=>at(s.to>=1&&i===48&&s.to===1?.999999:s.from+(s.to-s.from)*i/48))));}}}
   if((tool==='fillet'||tool==='chamfer')&&hover&&base.points[hover])add('point-on',dot(base.points[hover],7));
   for(const g of grips()){add('box',path([g.from,g.at]));add('point-on',dot(g.at,4));}
-  for(const [id,q] of Object.entries(p.points)){const m=makerOf(p,id);if((m?.kind==='text'||m?.kind==='curve')&&hover!==id&&!selected.has(id))continue;add(selected.has(id)||hover===id?'point-on':still.has(id)?'point-settled':'point',dot(q,selected.has(id)||hover===id?5:3.5));}
+  const inner=(id:string)=>{const kind=makerOf(p,id)?.kind;return kind==='text'||kind==='curve';};
+  for(const [id,q] of Object.entries(p.points)){if(inner(id)&&hover!==id&&!selected.has(id))continue;add(selected.has(id)||hover===id?'point-on':still.has(id)?'point-settled':'point',dot(q,selected.has(id)||hover===id?5:3.5));}
   if(tool==='curve')for(const q of placed)add('point-on',dot(q.at,4));
   if(tool==='transform'&&curvesSelected().length){const h=handles(),[turn,a,b,c,e]=h;if(a){add('box',path([a.about,e.grip,b.about,c.grip],true)+path([[turn.about[0],a.grip[1]],turn.grip]));for(const k of h)add('point-on',dot(k.grip,k.kind==='turn'?6:5));}}
   if(grab?.what==='box'&&grab.moved&&grab.to){const a=grab.from,b=grab.to;add('box',path([a,[b[0],a[1]],b,[a[0],b[1]]],true));}
@@ -597,7 +637,7 @@ export function mountSketcher(options:SketcherOptions){
   }
   for(const [id,b] of labelOf)if(id.startsWith('glyph:')&&!signs.has(id)){b.remove();labelOf.delete(id);}
   const candidate=tool==='size'&&!editing?measured():undefined;if(candidate){const lines=sizeLines({id:'new',...candidate} as DrawnRule,base);for(const l of lines?.lines??[])add('new',path(l));}
-  for(const [name,e] of Object.entries(paths))if(e.getAttribute('d')!==(parts[name]??''))e.setAttribute('d',parts[name]??'');
+  for(const [name,e] of Object.entries(paths)){const d=parts[name]??'';if((drawn.get(name)??'')!==d){e.setAttribute('d',d);drawn.set(name,d);}}
   // The word for what the pointer met.
   const word=place1?.label&&(placed.length||grab?.what==='move'||grab?.what==='handle'||clicks[tool]||tool==='arc')?place1.label:'';note.textContent=word;note.hidden=!word;if(word&&place1){const s=project(place1.at);if(s){note.style.left=`${s[0]+14}px`;note.style.top=`${s[1]-30}px`;}}
   drawLive(candidate);
@@ -659,7 +699,7 @@ export function mountSketcher(options:SketcherOptions){
  }
  function leave(){if(ended)return;end();options.cancelled();}
  function end(){
-  ended=true;stopDraw();view.canvas.removeEventListener('touchend',noGhost);solver.dispose();guard.end();release();options.dock.remove(bar);options.dock.remove(rulesBar);layer.remove();top.remove();delete viewHost.dataset.sketch;delete viewHost.dataset.sketchTool;options.say('');
+  ended=true;cancelAnimationFrame(waitingFrame);stopDraw();view.canvas.removeEventListener('touchend',noGhost);solver.dispose();guard.end();release();options.dock.remove(bar);options.dock.remove(rulesBar);layer.remove();top.remove();delete viewHost.dataset.sketch;delete viewHost.dataset.sketchTool;options.say('');
   viewHost.removeEventListener('pointerdown',down,true);window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',up,true);window.removeEventListener('pointercancel',up,true);window.removeEventListener('keydown',keys,true);
  }
  viewHost.addEventListener('pointerdown',down,true);window.addEventListener('pointermove',move,true);window.addEventListener('pointerup',up,true);window.addEventListener('pointercancel',up,true);window.addEventListener('keydown',keys,true);

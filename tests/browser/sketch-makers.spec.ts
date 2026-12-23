@@ -59,7 +59,7 @@ test('lines on edges of the face follow the body',async({page},info)=>{
  test.setTimeout(200_000);await openModel(page,session=>{addBlock(session,[40,30,20]);});const m=modelling(page,info);await room(page,m);
  await m.tapAt(await m.centre());await m.run('param w 40 mm',/w/);await m.run('param drive Block width w',/w/);await ready(page);await m.goInside();
  const here=m.bar.getByRole('button',{name:'Sketch here'});if(!await here.isVisible())await m.tapAt((await m.faces()).sort((a,b)=>a.y-b.y)[0]);
- await m.press(here);await expect(tools(page)).toBeVisible();await m.press(tools(page).getByRole('button',{name:'Use edges of the face'}));await page.waitForTimeout(700);
+ await m.press(here);await expect(tools(page)).toBeVisible();await m.press(tools(page).getByRole('button',{name:'Use edges of the body'}));await page.waitForTimeout(700);
  const beside=await page.locator('.sketcher svg path.sketch-edge').getAttribute('d'),box=(await m.canvas.boundingBox())!;void box;
  const ends=[...(beside??'').matchAll(/M\s*([-\d.]+)[ ,]([-\d.]+)\s*L\s*([-\d.]+)[ ,]([-\d.]+)/g)].map(x=>x.slice(1).map(Number));expect(ends.length).toBeGreaterThanOrEqual(4);
  for(const e of ends.slice(0,4)){await m.tapAt({x:(e[0]+e[2])/2,y:(e[1]+e[3])/2});await page.waitForTimeout(400);}

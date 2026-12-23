@@ -11,6 +11,8 @@ export function mountTransformReadout(parent:HTMLElement,session:CadSession,onEr
  const panel=document.createElement('section');panel.className='transform-readout';panel.setAttribute('aria-label',t('On-canvas parameters'));panel.hidden=true;parent.append(panel);
  // P45c: non-blocking live dimension pill shown only while actively dragging or resizing.
  const dragPill=document.createElement('div');dragPill.className='drag-dimension-pill';dragPill.setAttribute('aria-live','off');dragPill.hidden=true;parent.append(dragPill);
+ // Kept, since asking for the size at every step of a drag lays the page out again.
+ let room={width:parent.clientWidth,height:parent.clientHeight};const sized=new ResizeObserver(()=>{room={width:parent.clientWidth,height:parent.clientHeight};});sized.observe(parent);
  const ns='http://www.w3.org/2000/svg',guides=document.createElementNS(ns,'svg');guides.classList.add('readout-guides');guides.setAttribute('aria-hidden','true');panel.append(guides);
  let visible=false,last:TransformPreview|undefined,dragStartPos:[number,number,number]|null=null;
  const fmt=(v:number)=>Number(v.toFixed(1)).toString();
@@ -37,8 +39,8 @@ export function mountTransformReadout(parent:HTMLElement,session:CadSession,onEr
   dragPill.textContent=text;
   const cx=next.screenBounds?(next.screenBounds.left+next.screenBounds.right)/2:parent.clientWidth/2;
   const top=next.screenBounds?next.screenBounds.top-14:44;
-  dragPill.style.left=`${Math.max(84,Math.min(parent.clientWidth-84,cx))}px`;
-  dragPill.style.top=`${Math.max(24,Math.min(parent.clientHeight-56,top))}px`;
+  dragPill.style.left=`${Math.max(84,Math.min(room.width-84,cx))}px`;
+  dragPill.style.top=`${Math.max(24,Math.min(room.height-56,top))}px`;
   dragPill.hidden=false;
  }
  function refresh(next:TransformPreview){last=next;updateDragPill(next);panel.hidden=!visible||!next.poses.length||next.mode==='select'&&next.dimensionHandles!==false&&!next.dragging||next.mode==='scale'&&next.dimensionHandles!==false||!!next.resizing;if(panel.hidden)return;const key=next.mode==='rotate'?'rotation':next.mode==='scale'?'scale':'position',name=key==='rotation'?'Rotation':key==='scale'?'Scale':'Position';
@@ -60,5 +62,5 @@ export function mountTransformReadout(parent:HTMLElement,session:CadSession,onEr
    input.style.left=`${x}px`;input.style.top=`${y}px`;input.dataset.anchorX=String(anchor.point[0]);input.dataset.anchorY=String(anchor.point[1]);
   });
  }
- return {update:refresh,get visible(){return visible;},setVisible(value:boolean){visible=value;if(last)refresh(last);onVisibilityChange?.(value);},dispose(){panel.remove();dragPill.remove();}};
+ return {update:refresh,get visible(){return visible;},setVisible(value:boolean){visible=value;if(last)refresh(last);onVisibilityChange?.(value);},dispose(){sized.disconnect();panel.remove();dragPill.remove();}};
 }

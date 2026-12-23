@@ -21,7 +21,7 @@ import type { BodyStep } from '@brickwright/cad-core';
 import type { CollisionProxyMode, MeshRepairHost, PrintHost, CadDocument, CadSession, DrawingInputs, PartMassOverride, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
 import {configuredDocument,createPlanetaryDocument,explodeOffsets,explodedExactDrawing} from '@brickwright/cad-core';
 import { assemblyCutJogs,meshFileFragment,lylImport,formatLylReport,kicadImport,formatKicadReport,LYL_LIMITS_DESKTOP,LYL_LIMITS_TABLET,formatExportMeshIssues,inspectBodies,massProperties } from '@brickwright/cad-geometry';
-import {localToWorldPoint,sketchPlaneFrame} from '@brickwright/cad-core';
+import {edgeCurves,edgesForSketch,localToWorldPoint,sketchPlaneFrame} from '@brickwright/cad-core';
 import {inspectMaterials,printableBodies} from '@brickwright/cad-core';
 import {insertLdraw,LDRAW_MODEL_LABEL,LDRAW_PART_LABEL} from '@brickwright/cad-core';
 import type {LdrawHost} from '@brickwright/cad-core';
@@ -461,10 +461,15 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     sketcher=mountSketcher({...options,doc:session.state.document,view:viewport,viewHost,dock:barDock,read:readSketch,say:text=>{message.textContent=text||t('Sketch');},cancelled:closed,
       done:(sketch,solid)=>{closed();if(session.state.revision!==revision){message.textContent=t('The model changed meanwhile. Choose the face again.');return;}run(()=>options.done(sketch,solid));}});
   }
+  /** Edges to draw with: those of the flat face, and the others of the body dropped onto it. A curved face has none, since it is rolled out. */
+  function sketchEdges(doc:CadDocument,parts:PartChoice['parts'],face:number,frame:import('@brickwright/cad-core').FaceFrame){
+    if(curvedFace(parts,face))return [];const name=parts.faces[face].name,{origin,u,v}=worldFrame(doc,parts.body,frame),local=(p:readonly number[]):[number,number]=>{const d=p.map((c,i)=>c-origin[i]);return [d[0]*u[0]+d[1]*u[1]+d[2]*u[2],d[0]*v[0]+d[1]*v[1]+d[2]*v[2]];};
+    return edgesForSketch(parts.edges,name,local).map(({edge,on,index})=>({points:parts.edges[index].points,name:edge,...(on?{}:{lines:(line:readonly [number,number][])=>edgeCurves(edge,name,line as [number,number][])})}));
+  }
   /** The sketch on a face, in the view: no window over the model. */
   function sketchInView(parts:PartChoice['parts'],face:number,frame:import('@brickwright/cad-core').FaceFrame,existing:Sketched|undefined,done:(sketch:Sketched,solid:boolean)=>void){
-    const doc=session.state.document,name=parts.faces[face].name;
-    sketchWith({frame:worldFrame(doc,parts.body,frame),edges:parts.edges.flatMap(edge=>edge.reference?.faces.includes(name)?[{points:edge.points,name:edge.reference}]:[]),body:parts.body,
+    const doc=session.state.document;
+    sketchWith({frame:worldFrame(doc,parts.body,frame),edges:sketchEdges(doc,parts,face,frame),body:parts.body,
       name:existing?.name??t('Sketch on face'),...(existing?{profile:existing.profile}:{}),solid:{icon:'Extrude',label:t('Extrude or cut (Enter)')},done});
   }
   const planeName=(plane:import('@brickwright/cad-core').PlanarSketch['plane'])=>typeof plane==='string'?plane:'datum' in plane?session.state.document.datumPlanes?.[plane.datum]?.name??plane.datum:'';

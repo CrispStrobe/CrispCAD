@@ -30,6 +30,11 @@ const fresh=(taken:(id:string)=>boolean):string=>{for(;;){const id=Math.random()
 export const drawnRuleGroup=(id:string):string=>/^([0-9a-z]{6})x\d+$/.exec(id)?.[1]??id;
 export const emptyDrawing=(id:string):SketchDrawingProfile=>({kind:'drawing',id,points:{},curves:[]});
 
+/** A sketch of its own to change. A copy is made for every movement of the pointer; this is several times faster than structuredClone. */
+function copyOf(p:SketchDrawingProfile):SketchDrawingProfile{
+ const points:SketchDrawingProfile['points']={};for(const id in p.points)points[id]=[p.points[id][0],p.points[id][1]];
+ return {...p,points,curves:p.curves.map(c=>({...c})),...(p.rules?{rules:p.rules.map(r=>r.kind==='fix'?{...r,at:[r.at[0],r.at[1]]}:{...r})}:{}),...(p.areas?{areas:structuredClone(p.areas)}:{}),...(p.made?{made:structuredClone(p.made)}:{})};
+}
 export class SketchDraft {
  readonly points:Record<string,SketchPoint>;
  curves:DrawnCurve[];
@@ -38,11 +43,13 @@ export class SketchDraft {
  /** What made some of the curves (sketch-made.ts). */
  made:DrawnMaker[];
  private readonly id:string;
- constructor(profile:SketchDrawingProfile){const p=structuredClone(profile);this.id=p.id;this.points=p.points;this.curves=p.curves;this.rules=p.rules??[];this.areas=p.areas;this.made=p.made??[];}
- get profile():SketchDrawingProfile{return structuredClone({kind:'drawing',id:this.id,points:this.points,curves:this.curves,...(this.rules.length?{rules:this.rules}:{}),...(this.areas?.length?{areas:this.areas}:{}),...(this.made.length?{made:this.made}:{})});}
+ constructor(profile:SketchDrawingProfile){const p=copyOf(profile);this.id=p.id;this.points=p.points;this.curves=p.curves;this.rules=p.rules??[];this.areas=p.areas;this.made=p.made??[];}
+ get profile():SketchDrawingProfile{return copyOf({kind:'drawing',id:this.id,points:this.points,curves:this.curves,...(this.rules.length?{rules:this.rules}:{}),...(this.areas?.length?{areas:this.areas}:{}),...(this.made.length?{made:this.made}:{})});}
 
  // ---- Parts ----
- curve(id:string):DrawnCurve{const c=this.curves.find(c=>c.id===id);if(!c)throw new Error(t('That line is no longer in the sketch.'));return c;}
+ /** Where each curve was found last; checked at every use, since the list changes. */
+ private places=new Map<string,number>();
+ curve(id:string):DrawnCurve{let c:DrawnCurve|undefined=this.curves[this.places.get(id)??-1];if(c?.id!==id){this.places=new Map(this.curves.map((c,i)=>[c.id,i]));c=this.curves[this.places.get(id)??-1];}if(!c)throw new Error(t('That line is no longer in the sketch.'));return c;}
  private open(id:string):Open{const c=this.curve(id);if(c.kind==='circle')throw new Error(t('Choose a line or an arc.'));return c;}
  /** The point at a place: one that is there already, or a new one. */
  point(place:P):string{
