@@ -35,10 +35,10 @@ export class CrossCheckError extends ExactKernelError {
  }
 }
 
-interface Guard {mesh:MeshSource;observe?:(check:CrossCheck)=>void;volumes:WeakMap<ExactSolid,number>;/** The same solid elsewhere: moved, turned or mirrored. */moved:WeakMap<ExactSolid,ExactSolid>;/** Witnesses of the last bodies: a model is measured, drawn and exported without a change in between. */seen:Map<string,MeshWitness>}
+interface Guard {mesh:MeshSource;observe?:(check:CrossCheck)=>void;volumes:WeakMap<ExactSolid,number>;/** The same solid elsewhere: moved, turned or mirrored. */moved:WeakMap<ExactSolid,ExactSolid>;/** Witnesses of the last bodies: a model is measured, drawn and exported without a change in between. */seen:Map<string,MeshWitness>;/** Bodies that agreed with the mesh kernel: built again, they come out the same. */agreed:Set<string>}
 const guards=new WeakMap<ExactKernel,Guard>();
 /** From now on every body lowered on `k` is checked against `mesh`. `observe` sees every comparison (for measurements). */
-export function guardKernel(k:ExactKernel,mesh:MeshSource,observe?:(check:CrossCheck)=>void):void{guards.set(k,{mesh,...(observe?{observe}:{}),volumes:new WeakMap(),moved:new WeakMap(),seen:new Map()});}
+export function guardKernel(k:ExactKernel,mesh:MeshSource,observe?:(check:CrossCheck)=>void):void{guards.set(k,{mesh,...(observe?{observe}:{}),volumes:new WeakMap(),moved:new WeakMap(),seen:new Map(),agreed:new Set()});}
 const SEEN=64;
 /** The body and everything it is made of; what else changes in the model (a preview of a fillet on it) does not matter. */
 function bodyKey(doc:CadDocument,id:string):string{
@@ -157,13 +157,13 @@ export function loweringChecks(k:ExactKernel):LoweringChecks|undefined{
  return {
   body(doc,id,solid){
    const node=doc.nodes[id];if(node.kind==='exact-feature'||node.kind==='loft'||node.kind==='code'&&compileCode(node.program).usesExactPostOp)return; // exact post-ops have no independent Manifold witness
-   const key=bodyKey(doc,id);let witness=guard.seen.get(key);
+   const key=bodyKey(doc,id);if(!guard.observe&&guard.agreed.has(key))return;let witness=guard.seen.get(key);
    if(!witness){
     witness=guard.mesh.witness(doc,id,new Map([...displays].map(([feature,make])=>[feature,make()])),k.volume(solid));
     guard.seen.set(key,witness);if(guard.seen.size>SEEN)guard.seen.delete(guard.seen.keys().next().value!);
    }
    const check=compareWithMesh(k,solid,witness,id,node.name,()=>guard.mesh.witness(doc,id,new Map([...displays].map(([feature,make])=>[feature,make()])),k.volume(solid)*1e-3));
-   guard.observe?.(check);if(check.fault)refuse(check);
+   guard.observe?.(check);if(check.fault)refuse(check);guard.agreed.add(key);if(guard.agreed.size>SEEN)guard.agreed.delete(guard.agreed.values().next().value!);
   },
   feature(doc,node,feature,source,solid,display){
    checkFeature(k,node.name,feature,source,solid);

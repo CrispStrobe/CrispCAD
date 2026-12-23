@@ -259,6 +259,8 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
    // A standard hole: the same profile Manifold revolves; SMLib makes its walls true cylinders and cones.
    case 'hole':{const profile=holeProfile(node);solid=k.revolve(k.profile.polygon([profile]),360);if(named)solid=nameRevolved(k,solid,polygonSource(profile),false);break;}
    case 'code':{
+    const kept=breps?.script(node.program);
+    if(kept){if(named){script=kept;solid=kept.solid;}else solid=k.nameFaces(kept.solid,k.topology(kept.solid).faces.map(()=>''));break;}
     const {shape}=compileCode(node.program),names=named?scriptNames(shape):undefined;
     const lowered=lowerCodeShape(k,shape,names);if(names)script={shape,names};
     if(!lowered)throw new ExactKernelError('invalid-input','Code produces no printable solid.');

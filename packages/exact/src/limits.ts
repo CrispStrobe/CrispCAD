@@ -83,3 +83,19 @@ export function exactKernelOptions(limits:Pick<ExactLimits,'maxMemoryBytes'|'req
  const guardSeconds=exactGuardSeconds(limits);
  return {...(Number.isFinite(limits.maxMemoryBytes)&&limits.maxMemoryBytes>0?{maxMemoryBytes:limits.maxMemoryBytes}:{}),...(guardSeconds!==undefined?{guardSeconds}:{})};
 }
+
+/**
+ * Whether `error` from an exact request leaves the kernel unusable: a WebAssembly trap (out of
+ * bounds, unreachable, an Emscripten abort), memory exhaustion, or a kernel that reports damage.
+ * The kernel's ordinary refusals (`ExactKernelError` from a fillet it cannot build) are not fatal.
+ * A host that sees a fatal error discards the kernel (its worker); the next request loads it anew.
+ */
+export function isFatalExactError(error:unknown):boolean{
+ for(let e:unknown=error,depth=0;e&&depth<8;e=(e as {cause?:unknown}).cause,depth++){
+  if(typeof WebAssembly!=='undefined'&&e instanceof WebAssembly.RuntimeError)return true;
+  if(e instanceof RangeError&&/memory|allocat/i.test(e.message))return true;
+  const message=e instanceof Error?e.message:typeof e==='string'?e:'';
+  if(/\bAborted\(|out of memory|memory access out of bounds|bad_alloc|Cannot enlarge memory|memory may be damaged|kernel crashed/i.test(message))return true;
+ }
+ return false;
+}

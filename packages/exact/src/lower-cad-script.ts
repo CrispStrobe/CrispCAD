@@ -7,7 +7,7 @@
 // Anything without an exact construction is an ExactKernelError('unsupported'); nothing falls
 // back to Manifold or to a mesh.
 import { chamferEdges } from './edge-bevel.js';
-import { codeShapeOperation, compileCode, shortHash, CadCodeError, smoothLoftCurves, smoothLoftVolume, sketchBulgeMidpoint, sweepLayout, type ProfileArcs, type SweepDefinition, type CodeProgram, type CodeShape, type CodeProfile } from '@brickwright/cad-core';
+import { codeShapeOperation, compileCode, shortHash, CadCodeError, smoothLoftCurves, smoothLoftVolume, sketchBulgeMidpoint, sweepLayout, arcCircle, type ProfileArcs, type SweepDefinition, type CodeProgram, type CodeShape, type CodeProfile } from '@brickwright/cad-core';
 import { textProfileOutlines, type TextOutline } from '@brickwright/cad-geometry';
 import { exactCoil, exactThread } from './helix.js';
 import { exactRib } from './rib.js';
@@ -309,7 +309,7 @@ export function lowerCodeShape(k: ExactKernel, shape: CodeShape, naming?: Script
     }
     case 'sweep': {
       const profile = lowerProfile(k, shape.profile);
-      return profile && sweepProfile(k, profile, shape.sweep, solid => prefix === undefined ? solid : nameExtruded(k, solid, profileSource(shape.profile, extent), prefix));
+      return profile && sweepProfile(k, profile, shape.sweep, isRound(shape.profile), solid => prefix === undefined ? solid : nameExtruded(k, solid, profileSource(shape.profile, extent), prefix));
     }
     case 'rib': { const s = child(shape.shape); return s && exactRib(k, s, shape.rib, one => lowerCodeShape(k, one)); }
     case 'thread': return made(exactThread(k, shape.thread));
@@ -412,6 +412,7 @@ function ruledLoft(k: ExactKernel, sections: readonly (readonly Vec3[])[], point
 }
 
 const minus = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot3 = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], onwards = (a: Vec3, d: Vec3, s: number): Vec3 => [a[0] + d[0] * s, a[1] + d[1] * s, a[2] + d[2] * s];
+const cross3 = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const unit3 = (a: Vec3): Vec3 => { const n = Math.hypot(...a) || 1; return [a[0] / n, a[1] / n, a[2] / n]; };
 function inOnePlane(sweep: SweepDefinition): boolean {
   const { path: { start, segments } } = sweep, points = [start, ...segments.flatMap(s => s.kind === 'arc' ? [s.via, s.to] : [s.to])], reach = Math.max(1, ...points.flat().map(Math.abs));
@@ -424,7 +425,47 @@ function inOnePlane(sweep: SweepDefinition): boolean {
 }
 /** A path with corners that leaves its plane, which the kernel does not mitre: each part between two corners is swept on its own,
  * a little longer than it is, cut at the mitre planes, and joined to the next. */
-function corneredSweep(k: ExactKernel, profile: ExactProfile, sweep: SweepDefinition): ExactSolid {
+/** Whether a script sweeps along a path of many pieces: it takes long to build and is kept between requests. */
+export const hasLongSweep = (shape: CodeShape): boolean => { const seen = (value: unknown): boolean => !!value && typeof value === 'object' && ((value as { kind?: string }).kind === 'sweep' && ((value as { sweep?: SweepDefinition }).sweep?.path.segments.length ?? 0) > LONG_SWEEP || (Array.isArray(value) ? value : Object.values(value)).some(seen)); return seen(shape); };
+/** More lines and arcs than this the kernel lays into one surface. It rounds the ends of such a surface slowly, and wrongly
+ * when it is long, and turns the profile a little about the path (0.2° over 40 arcs). */
+const LONG_SWEEP = 6;
+/**
+ * A profile in XY along a path without corners that starts upwards at the origin. Of a long one the first and last two pieces
+ * are swept by themselves and sewn on, so that rounding, bevelling and hollowing at its ends has small faces to work with.
+ * A profile that is not round goes in short pieces all the way, each starting in its exact direction.
+ */
+/** Circles about the path: turning them makes no difference. */
+const isRound = (p: CodeProfile): boolean => p.kind === 'circle';
+type RunSegment = { kind: 'line'; to: Vec3 } | { kind: 'arc'; via: Vec3; to: Vec3 };
+function sweepRun(k: ExactKernel, profile: ExactProfile, segments: readonly RunSegment[], round: boolean): ExactSolid {
+  const count = segments.length, whole = () => k.sweep(profile, { start: [0, 0, 0], segments: [...segments] }, { anchor: 'origin' });
+  if (count <= LONG_SWEEP || Math.hypot(...segments[count - 1].to) < 1e-6) return whole();
+  // The profile is carried along without turning about the path, as the kernel does it.
+  let at: Vec3 = [0, 0, 0], u: Vec3 = [1, 0, 0], v: Vec3 = [0, 1, 0], w: Vec3 = [0, 0, 1];
+  const frames = segments.map(s => {
+    const frame = { at, u, v, w }, arc = s.kind === 'arc' ? arcCircle([...at], { via: [...s.via], to: [...s.to] }) : undefined;
+    if (arc) {
+      const axis = unit3(cross3(arc.x, arc.y)), c = Math.cos(arc.angle), n = Math.sin(arc.angle);
+      const turn = (p: Vec3): Vec3 => { const q = cross3(axis, p), d = dot3(axis, p) * (1 - c); return [p[0] * c + q[0] * n + axis[0] * d, p[1] * c + q[1] * n + axis[1] * d, p[2] * c + q[2] * n + axis[2] * d]; };
+      u = turn(u); v = turn(v); w = turn(w);
+    }
+    at = s.to; return frame;
+  });
+  try {
+    const box = k.profile.bounds(profile), span = 2 * Math.hypot(...[0, 1].map(i => Math.max(Math.abs(box.min[i]), Math.abs(box.max[i])))) + 1e-6, parts = round ? 1 : Math.ceil((count - 4) / (LONG_SWEEP - 1)), cuts = [0, 2, ...Array.from({ length: parts - 1 }, (_, i) => 2 + Math.round((count - 4) * (i + 1) / parts)), count - 2, count], pieces = cuts.slice(1).map((to, i) => {
+      const { at: o, u, v, w } = frames[cuts[i]], own = (p: Vec3): Vec3 => { const d = minus(p, o); return [dot3(u, d), dot3(v, d), dot3(w, d)]; };
+      const part = rigid(k, k.sweep(profile, { start: [0, 0, 0], segments: segments.slice(cuts[i], to).map(s => s.kind === 'arc' ? { kind: 'arc' as const, via: own(s.via), to: own(s.to) } : { kind: 'line' as const, to: own(s.to) }) }, { anchor: 'origin' }), [u[0], v[0], w[0], o[0], u[1], v[1], w[1], o[1], u[2], v[2], w[2], o[2]]);
+      // The flat faces where two pieces meet are left out.
+      const next = to < count ? frames[to] : undefined, lies = (face: { surface: string; point: readonly number[]; normal: readonly number[] }, f: { at: Vec3; w: Vec3 }) => face.surface === 'plane' && Math.abs(dot3(face.normal as unknown as Vec3, f.w)) > 1 - 1e-7 && Math.abs(dot3(minus(face.point as unknown as Vec3, f.at), f.w)) < 1e-6 && Math.hypot(...minus(face.point as unknown as Vec3, f.at)) <= span;
+      return k.sheet.facesOf(part, k.topology(part).faces.flatMap((face, j) => i && lies(face, frames[cuts[i]]) || next && lies(face, next) ? [] : [j]));
+    });
+    const sewn = k.sheet.stitch(pieces);
+    if (sewn.kind === 'solid' && k.solidCount(sewn.solid) === 1) return sewn.solid;
+  } catch (error) { if (!(error instanceof ExactKernelError)) throw error; }
+  return whole();
+}
+function corneredSweep(k: ExactKernel, profile: ExactProfile, sweep: SweepDefinition, round: boolean): ExactSolid {
   const { runs } = sweepLayout(sweep), { segments } = sweep.path, box = k.profile.bounds(profile), reach = Math.hypot(Math.max(Math.abs(box.min[0]), Math.abs(box.max[0])), Math.max(Math.abs(box.min[1]), Math.abs(box.max[1])));
   const mitre = (i: number) => {
     // Corners join straight lines, so the path's direction on either side is that of the line.
@@ -435,11 +476,11 @@ function corneredSweep(k: ExactKernel, profile: ExactProfile, sweep: SweepDefini
   const parts = runs.map((run, i): ExactSolid => {
     const begin = i ? mitre(i) : undefined, end = i + 1 < runs.length ? mitre(i + 1) : undefined, { u, v, along } = run, origin = begin ? onwards(run.at, along, -begin.extra) : run.at;
     const own = (p: Vec3): Vec3 => { const d = minus(p, origin); return [dot3(u, d), dot3(v, d), dot3(along, d)]; };
-    const path = segments.slice(run.segment, end ? runs[i + 1].segment : undefined).map((s, j, all) => {
+    const path = segments.slice(run.segment, end ? runs[i + 1].segment : undefined).map((s, j, all): RunSegment => {
       const to = own(end && j === all.length - 1 ? onwards(s.to, end.into, end.extra) : s.to);
       return s.kind === 'arc' ? { kind: 'arc' as const, via: own(s.via), to } : { kind: 'line' as const, to };
     });
-    let solid = rigid(k, k.sweep(profile, { start: [0, 0, 0], segments: path }, { anchor: 'origin' }), [u[0], v[0], along[0], origin[0], u[1], v[1], along[1], origin[1], u[2], v[2], along[2], origin[2]]);
+    let solid = rigid(k, sweepRun(k, profile, path, round), [u[0], v[0], along[0], origin[0], u[1], v[1], along[1], origin[1], u[2], v[2], along[2], origin[2]]);
     if (begin) solid = k.splitByPlane(solid, begin.normal, begin.offset)[0];
     if (end) solid = k.splitByPlane(solid, end.normal, end.offset)[1];
     return solid;
@@ -452,15 +493,15 @@ function corneredSweep(k: ExactKernel, profile: ExactProfile, sweep: SweepDefini
 /** CAD Script `sweep`: true surfaces along lines and arcs (planes, cylinders and tori where the profile makes them). The path is
  * turned so that it starts upwards from the origin with the profile lying in XY, which is how the kernel takes a profile
  * without turning it by a rule of its own; the finished solid goes back to its place. `named` sees it before that. */
-function sweepProfile(k: ExactKernel, profile: ExactProfile, sweep: SweepDefinition, named: (solid: ExactSolid) => ExactSolid): ExactSolid {
+function sweepProfile(k: ExactKernel, profile: ExactProfile, sweep: SweepDefinition, round: boolean, named: (solid: ExactSolid) => ExactSolid): ExactSolid {
   const layout = sweepLayout(sweep);
-  if (layout.runs.length > 1 && !inOnePlane(sweep)) return corneredSweep(k, profile, sweep);
+  if (layout.runs.length > 1 && !inOnePlane(sweep)) return corneredSweep(k, profile, sweep, round);
   const { origin, u, v, along } = layout, own = (p: Vec3): Vec3 => {
     const d = [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]], on = (a: Vec3) => a[0] * d[0] + a[1] * d[1] + a[2] * d[2];
     return [on(u), on(v), on(along)];
   };
   const rail = { start: [0, 0, 0] as Vec3, segments: sweep.path.segments.map(s => s.kind === 'arc' ? { kind: 'arc' as const, via: own(s.via), to: own(s.to) } : { kind: 'line' as const, to: own(s.to) }) };
-  const solid = k.sweep(profile, rail, { anchor: 'origin', ...(sweep.twist ? { twist: sweep.twist } : {}), ...(sweep.scale !== 1 ? { scale: [1, sweep.scale] as const } : {}) });
+  const solid = layout.runs.length === 1 && !sweep.twist && sweep.scale === 1 ? sweepRun(k, profile, rail.segments, round) : k.sweep(profile, rail, { anchor: 'origin', ...(sweep.twist ? { twist: sweep.twist } : {}), ...(sweep.scale !== 1 ? { scale: [1, sweep.scale] as const } : {}) });
   return rigid(k, named(solid), [u[0], v[0], along[0], origin[0], u[1], v[1], along[1], origin[1], u[2], v[2], along[2], origin[2]]);
 }
 

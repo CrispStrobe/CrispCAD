@@ -9,7 +9,7 @@ import type {ExactKernel,ExactSolid,ExactTopology,SmlibKernel,SmlibLoadOptions} 
 import {exactKernelIdentity} from './identity.js';
 import {faceNotes,featureEdges,lowerDocumentBody,lowerDocumentNode,oldFaceNames} from './lower-document.js';
 import {exactFeatureDisplay} from './display.js';
-import {exactKernelOptions} from './limits.js';
+import {exactKernelOptions,isFatalExactError} from './limits.js';
 import type {ExactLimits} from './limits.js';
 import type {ExactFeatureLimits,FaceNotes} from './lower-document.js';
 import {createBrepCache,importStepBodies} from './step-import.js';
@@ -60,7 +60,7 @@ export type {ExactDrawingBody,ExactDrawingData,ExactDrawingEdge,ExactDrawingFace
 export type {ImportedExactBody,ExactStepImport,BrepCache} from './step-import.js';
 export type {ExactFeatureResult} from './display.js';
 export type {ExactDiagnostic,ExactFeatureLimits} from './lower-document.js';
-export {EXACT_LIMITS_TABLET,EXACT_LIMITS_DESKTOP,EXACT_LIMITS_NONE,CURVED_EDGE_WEIGHT,resolveExactLimits,exactGuardSeconds,exactKernelOptions} from './limits.js';
+export {EXACT_LIMITS_TABLET,EXACT_LIMITS_DESKTOP,EXACT_LIMITS_NONE,CURVED_EDGE_WEIGHT,resolveExactLimits,exactGuardSeconds,exactKernelOptions,isFatalExactError} from './limits.js';
 export type {ExactLimits} from './limits.js';
 export {guardKernel,isGuarded,compareWithMesh,checkedKernel,CrossCheckError} from './cross-check.js';
 export type {MeshSource,CrossCheck,CrossCheckFault} from './cross-check.js';
@@ -503,22 +503,6 @@ export function createExactBackend(options:ExactBackendOptions={}):Promise<Exact
  const {mesh,...load}=options;
  shared??=Promise.all([createSmlibKernel(load),mesh??import('@brickwright/cad-geometry').then(module=>module.createGeometryKernel())]).then(([kernel,source])=>createExactBackendFromKernel(kernel,source),error=>{shared=undefined;throw error;});
  return shared;
-}
-
-/**
- * Whether `error` from an exact request leaves the kernel unusable: a WebAssembly trap (out of
- * bounds, unreachable, an Emscripten abort), memory exhaustion, or a kernel that reports damage.
- * The kernel's ordinary refusals (`ExactKernelError` from a fillet it cannot build) are not fatal.
- * A host that sees a fatal error discards the kernel (its worker); the next request loads it anew.
- */
-export function isFatalExactError(error:unknown):boolean{
- for(let e:unknown=error,depth=0;e&&depth<8;e=(e as {cause?:unknown}).cause,depth++){
-  if(typeof WebAssembly!=='undefined'&&e instanceof WebAssembly.RuntimeError)return true;
-  if(e instanceof RangeError&&/memory|allocat/i.test(e.message))return true;
-  const message=e instanceof Error?e.message:typeof e==='string'?e:'';
-  if(/\bAborted\(|out of memory|memory access out of bounds|bad_alloc|Cannot enlarge memory|memory may be damaged|kernel crashed/i.test(message))return true;
- }
- return false;
 }
 
 const sectionInput=(request:ExactCommandRequest)=>{

@@ -61,7 +61,7 @@ describe('limits',()=>{
   expect(EXACT_LIMITS_DESKTOP.maxFeatureEdges).toBeGreaterThan(EXACT_LIMITS_TABLET.maxFeatureEdges);
   expect(EXACT_LIMITS_TABLET.maxMemoryBytes).toBeLessThanOrEqual(512*MiB);
   // The editor's main thread imports this module: it must not pull in the kernel package.
-  expect(Object.keys(limitsOnly).sort()).toEqual(['CURVED_EDGE_WEIGHT','EXACT_LIMITS_DESKTOP','EXACT_LIMITS_NONE','EXACT_LIMITS_TABLET','exactGuardSeconds','exactKernelOptions','resolveExactLimits']);
+  expect(Object.keys(limitsOnly).sort()).toEqual(['CURVED_EDGE_WEIGHT','EXACT_LIMITS_DESKTOP','EXACT_LIMITS_NONE','EXACT_LIMITS_TABLET','exactGuardSeconds','exactKernelOptions','isFatalExactError','resolveExactLimits']);
  });
 });
 

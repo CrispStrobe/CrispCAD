@@ -8,12 +8,16 @@
 // below), so exact work never runs on a body that does not read back as it was imported. Import
 // itself does not read it back: that read took a quarter of the import time (the 58-body Feather
 // RP2040 board: 8 s of 38 s CPU) and was repeated by the first exact request anyway.
-import {MAX_EXACT_BODY_BREP_CHARS,MAX_STEP_IMPORT_BODIES,MAX_STEP_IMPORT_BYTES,STEP_IMPORT_DISPLAY_TOLERANCE,eulerFromMatrix,exactBodyKey,t} from '@brickwright/cad-core';
-import type {ExactBody,ExactBodyData,ExactProgress,StepImportOccurrence,Transform,Vec3} from '@brickwright/cad-core';
+import {compileCode,MAX_EXACT_BODY_BREP_CHARS,MAX_STEP_IMPORT_BODIES,MAX_STEP_IMPORT_BYTES,STEP_IMPORT_DISPLAY_TOLERANCE,eulerFromMatrix,exactBodyKey,t} from '@brickwright/cad-core';
+import type {CodeProgram,CodeShape,ExactBody,ExactBodyData,ExactProgress,StepImportOccurrence,Transform,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactSolid} from '@crispcad/exact-kernel';
 import {displayTessellation} from './display.js';
 import {checkImported} from './cross-check.js';
+import {isFatalExactError} from './limits.js';
+import {scriptNames} from './face-names.js';
+import type {ScriptNames} from './face-names.js';
+import {hasLongSweep,lowerCodeShape} from './lower-cad-script.js';
 
 export type ImportedExactBody={
  /** The body's name in the file, or the file's name with its index. */
@@ -116,6 +120,10 @@ export function readStoredBody(k:ExactKernel,node:Pick<ExactBody,'brep'|'measure
  return solid;
 }
 
+interface MadeScript {readonly solid:ExactSolid;readonly shape:CodeShape;readonly names:ScriptNames}
+/** Scripts kept between requests. */
+const SCRIPTS=8;
+const scriptKey=(program:CodeProgram)=>JSON.stringify(program);
 /**
  * Solids rebuilt from stored B-reps (checked by readStoredBody), kept between requests (the kernel
  * reads a large body in seconds). Solids are made outside any `k.scope`, so a request's scope does
@@ -123,6 +131,7 @@ export function readStoredBody(k:ExactKernel,node:Pick<ExactBody,'brep'|'measure
  * request needs.
  */
 export function createBrepCache(k:ExactKernel,capacity=16){
+ const scripts=new Map<string,MadeScript>();
  const solids=new Map<string,ExactSolid>();
  const read=(node:Pick<ExactBody,'brep'|'measures'>,name:string)=>readStoredBody(k,node,name);
  // A solid is cached for the measures it was checked against, not for its B-rep alone.
@@ -132,8 +141,15 @@ export function createBrepCache(k:ExactKernel,capacity=16){
    * this request are all kept (a 58-body STEP board measured with only 16 kept read 42 of them
    * twice); older ones are dropped down to `capacity`. */
   warm(nodes:Iterable<{kind:string;name:string}>){
-   const wanted=new Set<string>();
+   const wanted=new Set<string>(),long=new Set<string>();
    for(const node of nodes){
+    if(node.kind==='code'){
+     const {program}=node as unknown as {program:CodeProgram};if(!program.source.includes('sweep'))continue;const key=scriptKey(program);
+     if(scripts.has(key)){const kept=scripts.get(key)!;scripts.delete(key);scripts.set(key,kept);long.add(key);continue;}
+     // What does not compile or cannot be built says so when its body is made.
+     try{const {shape}=compileCode(program);if(!hasLongSweep(shape))continue;const names=scriptNames(shape),solid=k.scope(()=>lowerCodeShape(k,shape,names));if(solid){scripts.set(key,{solid,shape,names});long.add(key);}}catch(error){if(isFatalExactError(error))throw error;}
+     continue;
+    }
     if(node.kind!=='exact-body')continue;
     const body=node as unknown as ExactBody&{name:string},key=keyOf(body),cached=solids.get(key);
     wanted.add(key);
@@ -145,11 +161,14 @@ export function createBrepCache(k:ExactKernel,capacity=16){
     if(wanted.has(key))continue;
     solids.delete(key);solid.dispose();
    }
+   for(const [key,{solid}] of scripts){if(scripts.size<=Math.max(SCRIPTS,long.size))break;if(!long.has(key)){scripts.delete(key);solid.dispose();}}
   },
   /** The cached solid, or one read now (owned by the caller's scope). */
   solid(node:ExactBody&{name:string}):ExactSolid{return solids.get(keyOf(node))??read(node,node.name);},
+  /** A script's solid with its faces named, when it is one that takes long to build. */
+  script(program:CodeProgram):MadeScript|undefined{return scripts.get(scriptKey(program));},
   get size(){return solids.size;},
-  clear(){for(const solid of solids.values())solid.dispose();solids.clear();},
+  clear(){for(const {solid} of scripts.values())solid.dispose();scripts.clear();for(const solid of solids.values())solid.dispose();solids.clear();},
  };
 }
 export type BrepCache=ReturnType<typeof createBrepCache>;
