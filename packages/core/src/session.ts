@@ -1602,7 +1602,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       commit(operation === 'subtract' ? 'Subtract (first selected is the base)' : operation, d => {
         if (chosen.length < 2 || !chosen.every(x => d.roots.includes(x))) throw new Error(t('Select at least two top-level bodies'));
         if (chosen.some(x => d.nodes[x].reference)) throw new Error(t('Reference helpers cannot be combined into printable solids'));
-        const used=chosen.filter(x=>!kept.includes(x));if (d.joints?.some(j => used.includes(j.bodyA) || used.includes(j.bodyB))) throw new Error(t('Detach the selected bodies’ joints before combining them'));
+        const used=chosen.filter(x=>!kept.includes(x));const linked=used.find(x=>d.nodes[x].kind==='instance');if(linked)throw new Error(t`${d.nodes[linked].name} must stay a top-level body; unlink it before combining or changing it`);if (d.joints?.some(j => used.includes(j.bodyA) || used.includes(j.bodyB))) throw new Error(t('Detach the selected bodies’ joints before combining them'));
         const holes=operation==='union'?chosen.filter(id=>d.nodes[id].role==='hole'):[],solids=chosen.filter(id=>!holes.includes(id)),useHoleRoles=holes.length>0;
         const materialIds=solids.length?solids:chosen,first=materialIds[0];
         const material = d.nodes[first].physics ?? defaultPartPhysics();

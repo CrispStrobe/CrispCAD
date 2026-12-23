@@ -107,6 +107,10 @@ describe('splitting a body by another',()=>{
   const v=exactVolumes(s.state.document);expect(v['Block (inside)']).toBeCloseTo(Math.PI*500,6);expect(v['Block (outside)']).toBeCloseTo(8000-Math.PI*500,6);
  });
  it('refuses a body with itself, holes and what is not there',()=>{const {s,block,bar}=start();expect(()=>s.splitByBody(block,block)).toThrow(/cuts it/);expect(()=>s.splitByBody(block,'none')).toThrow(/cuts it/);s.setRole('hole',[bar]);expect(()=>s.splitByBody(block,bar)).toThrow(/Hole/);});
+ it('a linked instance is not joined or used up without being unlinked, but cuts when it stays',()=>{
+  const {s,block,bar}=start(),[link]=s.addInstances(bar,[{position:[5,0,10],rotation:[0,0,0]}]),before=s.state.document;expect(()=>s.combine('union',[bar,link])).toThrow(/unlink it/);expect(()=>s.combine('subtract',[block,link])).toThrow(/unlink it/);expect(s.state.document).toBe(before);
+  const cut=s.combine('subtract',[block,link],{keepTools:true});expect(s.state.document.roots).toEqual([cut,bar,link]);expect(volumes(s.state.document).Subtract).toBeCloseTo(7280,6);
+ });
  it('a linked instance can be the tool',()=>{
   const {s,block,bar}=start(),[link]=s.addInstances(bar,[{position:[5,0,10],rotation:[0,0,0]}]);s.splitByBody(block,link);expect(s.state.document.roots).not.toContain(link);expect(volumes(s.state.document)['Block (inside)']).toBeCloseTo(720,6);
  });
