@@ -300,9 +300,11 @@ export function mountSketcher(options:SketcherOptions){
  /** A point inside a curve or a letter: not drawn, so not met either. */
  const within=(id:string)=>{const kind=makerOf(base,id)?.kind;return kind==='curve'||kind==='text';};
  function under(p:P,touch=false):{point?:string;curve?:string;edge?:DrawnCurve;area:number}{
-  const reach=tolerance()*(touch?1.8:1),point=Object.entries(base.points).map(([id,q])=>({id,d:dist(p,q)})).filter(e=>e.d<=reach&&!within(e.id)).sort((a,b)=>a.d-b.d)[0]?.id;
+  const reach=tolerance()*(touch?1.8:1),met=Object.entries(base.points).map(([id,q])=>({id,d:dist(p,q)})).filter(e=>e.d<=reach&&!within(e.id)).sort((a,b)=>a.d-b.d)[0]?.id;
   const nearest=(from:Pick<SketchDrawingProfile,'points'|'curves'>)=>from.curves.map(c=>({c,d:nearestOnDrawn(from,c,p)?.d??Infinity})).filter(e=>e.d<=reach*.8).sort((a,b)=>a.d-b.d)[0]?.c;
-  return {...(point?{point}:{}),...(nearest(base)?{curve:nearest(base)!.id}:{}),...(nearest(beside)?{edge:nearest(beside)!}:{}),area:areas().all.areas.findIndex(a=>insideDrawnRegion(p,a))};
+  // Of a small circle, whichever is nearer: its middle or its rim.
+  const own=nearest(base),point=met&&own?.kind==='circle'&&own.center===met&&(nearestOnDrawn(base,own,p)?.d??Infinity)<dist(p,base.points[met])?undefined:met;
+  return {...(point?{point}:{}),...(own?{curve:own.id}:{}),...(nearest(beside)?{edge:nearest(beside)!}:{}),area:areas().all.areas.findIndex(a=>insideDrawnRegion(p,a))};
  }
  function place(raw:SketchPoint,off:boolean,without?:ReadonlySet<string>):DrawnPlace{
   const last=placed[placed.length-1],from=last?.point,draft=new SketchDraft(base);let probe=from;
