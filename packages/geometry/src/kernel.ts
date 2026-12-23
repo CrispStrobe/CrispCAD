@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import { checkMeshTopology, weldMesh } from './analysis/mesh-topology.js';
-import {activeRoots,holeProfile,localToWorldPoint,t,isSheetNode,sheetMessage,surfaceKey} from '@brickwright/cad-core';
+import {activeRoots,holeProfile,localToWorldPoint,t,isSheetNode,sheetMessage,surfaceKey,loftKey} from '@brickwright/cad-core';
 import {GeometryResourceLimitError} from './limits.js';
 import {triangulatePolyhedron} from './polyhedron.js';
 import {sweepSolid} from './sweep.js';
@@ -560,6 +560,14 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
         mesh.merge(); solid = keep(new module.Manifold(mesh)); break;
       }
       case 'surface':throw new Error(sheetMessage(node));
+      case 'loft': {
+        // Built by the exact kernel only: its mesh is shown while it belongs to the sketches as they are.
+        const built=probe?.displays?.get(id);
+        if(!built&&(!node.display||node.display.sourceKey!==loftKey(doc,id)))throw staleExactFeatureError(node);
+        const shown=built??node.display!;
+        const mesh = new module.Mesh({ numProp: 3, vertProperties: new Float32Array(shown.positions), triVerts: new Uint32Array(shown.indices) });
+        mesh.merge(); solid = keep(new module.Manifold(mesh)); break;
+      }
       case 'exact-feature': {
         if(node.suppressed){solid=build(node.source);break;}
         // Manifold never builds the exact operation; it shows the exact kernel's mesh, and only

@@ -8,7 +8,7 @@
 // copy of the model to show the exact result and once more on the model itself to apply it, with the
 // kernel's answer kept (`createResultCache`), so applying a result that is on the screen does not
 // compute it again and can never apply something else than what was shown.
-import {constructionInputs,createCadSession,exactFeatureKey,featureValue,surfaceKey,t} from '@brickwright/cad-core';
+import {constructionInputs,createCadSession,exactFeatureKey,featureValue,loftKey,surfaceKey,t} from '@brickwright/cad-core';
 import type {CadDocument,CadSession,ExactCommandHost,ExactFeatureDisplayReport,ExactKernelReport,FeatureScalar,ManufacturingMark} from '@brickwright/cad-core';
 import type {GeometryResult} from '@brickwright/cad-geometry';
 import {toolIcon,iconButton} from './icons.js';
@@ -75,7 +75,7 @@ export function createResultCache(host:ExactCommandHost,size=12):ExactCommandHos
  const known=new Map<string,{report:ExactFeatureDisplayReport;kernel:ExactKernelReport}>();
  return {async run(request,signal){
   if(request.operation!=='feature-display'||!request.bodies.length)return host.run(request,signal);
-  const keys=request.bodies.map(id=>request.document.nodes[id]?.kind==='surface'?surfaceKey(request.document,id):exactFeatureKey(request.document,id)),found=keys.map(key=>known.get(key));
+  const keys=request.bodies.map(id=>request.document.nodes[id]?.kind==='surface'?surfaceKey(request.document,id):request.document.nodes[id]?.kind==='loft'?loftKey(request.document,id):exactFeatureKey(request.document,id)),found=keys.map(key=>known.get(key));
   if(found.every(entry=>entry))return {operation:'feature-display',kernel:found[0]!.kernel,features:found.map((entry,i)=>({...entry!.report,id:request.bodies[i],name:request.document.nodes[request.bodies[i]].name}))};
   const result=await host.run(request,signal);
   if(result.operation==='feature-display')for(const report of result.features){

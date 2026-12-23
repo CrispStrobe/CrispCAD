@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Compact GUI dialog for Sketch Loft and Sketch Sweep along Path (PLAN.md P44f).
-import {buildSketchLoftSource,buildSketchPipeSource,buildSketchSweepSource,t} from '@brickwright/cad-core';
+// The Sweep along path panel. Lofts have their own (loft-through-panel.ts).
+import {buildSketchPipeSource,buildSketchSweepSource,t} from '@brickwright/cad-core';
 import type {CadSession} from '@brickwright/cad-core';
 
 export interface LoftSweepPanelOptions {
@@ -38,38 +38,12 @@ export function mountLoftSweepPanel(parent:HTMLElement,options:LoftSweepPanelOpt
   return Object.values(session.state.document.sketches??{});
  }
 
- function open(mode:'loft'|'sweep'){
+ function open(){
   body.replaceChildren();
   err.textContent='';
-  panel.setAttribute('aria-label',mode==='loft'?t('Loft sketches'):t('Sweep along path'));
-  title.textContent=mode==='loft'?t('Loft sketches'):t('Sweep along path');
+  panel.setAttribute('aria-label',t('Sweep along path'));
+  title.textContent=t('Sweep along path');
   const closed=closedSketches();
-  if(mode==='loft'){
-   if(closed.length<2){
-    err.textContent=t('Create at least two closed sketches first (Sketch menu), then Loft between them.');
-    panel.hidden=false;return;
-   }
-   const s1=document.createElement('select'),s2=document.createElement('select');
-   for(const sk of closed){
-    s1.append(new Option(sk.name,sk.id));
-    s2.append(new Option(sk.name,sk.id));
-   }
-   s2.selectedIndex=Math.min(1,closed.length-1);
-   const height=document.createElement('input');
-   height.type='number';height.value='25';height.min='0.1';height.step='1';height.setAttribute('aria-label',t('Height (mm)'));
-   const apply=document.createElement('button');
-   apply.type='button';apply.textContent=t('Create loft');
-   apply.onclick=()=>{
-    try{
-     const h=Number(height.value);
-     const built=buildSketchLoftSource(session.state.document,[s1.value,s2.value],[0,h],false);
-     const id=session.addCode({version:built.version,language:'brickwright-cad-script',parameters:{},source:built.source},t('Loft'));
-     options.say(t`Created loft ${session.state.document.nodes[id].name}.`);
-     hide();
-    }catch(e){err.textContent=e instanceof Error?e.message:String(e);}
-   };
-   body.append(s1,s2,height,apply);
-  }else{
    const paths=pathSketches();
    if(!paths.length){
     err.textContent=t('Draw a path sketch first, then sweep along it.');
@@ -100,7 +74,6 @@ export function mountLoftSweepPanel(parent:HTMLElement,options:LoftSweepPanelOpt
    };
    show();
    body.append(labelled(t('Profile'),prof),labelled(t('Path'),rail),...pipeFields,...sweepFields,apply);
-  }
   panel.hidden=false;
  }
 

@@ -18,11 +18,12 @@
  */
 import {t} from './i18n.js';
 import {geometrySignature} from './hash.js';
+import {loftKey} from './loft-feature.js';
 import {compileCode} from './code.js';
 import type {CodeProgram} from './code.js';
 import {exactBodyKey} from './exact-body.js';
-import {featureValue,FeatureEvaluationError} from './features.js';
-import type {FeatureScalar} from './features.js';
+import {evaluateDatumPlane,featureValue,FeatureEvaluationError,isDatumPlane} from './features.js';
+import type {FeatureScalar,PlanarSketch} from './features.js';
 import {evaluateParameters} from './parameters.js';
 import type {CadDocument,SolidNode,Vec3} from './document.js';
 import {EDGE_GROUP_DOCUMENT_VERSION,needsEdgeGroupVersion} from './edge-group-rule.js';
@@ -311,6 +312,8 @@ export function exactFeatureKey(doc:CadDocument,id:string):string{
  const settings=evaluateExactFeature(node,doc);
  const order=new Map<string,number>(),nodes:unknown[]=[],sketches=new Map<string,unknown>(),texts:string[]=[];
  const collect=(value:unknown)=>{if(typeof value==='string')texts.push(value);else if(Array.isArray(value))value.forEach(collect);else if(record(value))Object.values(value).forEach(collect);};
+ // Where a construction plane lies now: a body drawn on it moves with it.
+ const datumOf=(plane:PlanarSketch['plane'])=>{const datum=isDatumPlane(plane)?doc.datumPlanes?.[plane.datum]:undefined;return datum?{datum:evaluateDatumPlane(datum,doc)}:{};};
  const visit=(key:string):number=>{
   const seen=order.get(key);if(seen!==undefined)return seen;
   const n=doc.nodes[key] as SolidNode;
@@ -321,12 +324,14 @@ export function exactFeatureKey(doc:CadDocument,id:string):string{
   // An imported body's geometry is its B-rep; its display, measures and origin follow from it.
   if(n.kind==='exact-body'){delete entry.display;delete entry.measures;delete entry.origin;entry.brep=exactBodyKey(n);}
   if(n.kind==='surface')delete entry.display;
+  // A loft is known by its sketches where they lie.
+  if(n.kind==='loft'){for(const key of ['display','sections','guides','start','end'])delete entry[key];entry.loft=loftKey(doc,key);}
   if(n.kind==='exact-feature'&&n.others)entry.others=n.others.map(visit);
   if(n.kind==='boolean')entry.inputs=n.inputs.map(visit);
   if(n.kind==='mirror'||n.kind==='split'||n.kind==='rib'||n.kind==='pattern'||n.kind==='exact-feature')entry.source=visit(n.source);
   if(n.kind==='extrusion'||n.kind==='revolution'||n.kind==='rib'||n.kind==='exact-feature'&&n.sketchId){
    const sketchId=n.sketchId!,sketch=doc.sketches?.[sketchId];
-   if(sketch&&!sketches.has(sketchId)){const {id:_profileId,made:_made,...profile}=sketch.profile as typeof sketch.profile&{made?:unknown};sketches.set(sketchId,{plane:sketch.plane,profile});collect(profile);}
+   if(sketch&&!sketches.has(sketchId)){const {id:_profileId,made:_made,...profile}=sketch.profile as typeof sketch.profile&{made?:unknown};sketches.set(sketchId,{plane:sketch.plane,profile,...datumOf(sketch.plane)});collect(profile);}
    entry.sketchId=sketch?canonical(sketches.get(sketchId)):null;
   }
   collect(entry);nodes[index]=entry;return index;
@@ -396,7 +401,7 @@ export function staleExactFeatures(doc:CadDocument,within?:readonly string[]):st
   if(seen.has(id))return;seen.add(id);
   const n=doc.nodes[id];if(!n)return;
   inputs(n).forEach(visit);
-  if(n.kind==='exact-feature'&&!n.suppressed&&n.display?.sourceKey!==exactFeatureKey(doc,id)||n.kind==='surface'&&n.display?.sourceKey!==surfaceKey(doc,id))result.push(id);
+  if(n.kind==='exact-feature'&&!n.suppressed&&n.display?.sourceKey!==exactFeatureKey(doc,id)||n.kind==='surface'&&n.display?.sourceKey!==surfaceKey(doc,id)||n.kind==='loft'&&n.display?.sourceKey!==loftKey(doc,id))result.push(id);
   else if(n.kind==='code'){try{if(compileCode(n.program).usesExactPostOp&&n.display?.sourceKey!==exactCodeKey(n.program))result.push(id);}catch{}}
  };
  (within?.length?within:doc.roots).forEach(visit);
@@ -404,8 +409,8 @@ export function staleExactFeatures(doc:CadDocument,within?:readonly string[]):st
 }
 
 /** The error Manifold-only evaluation raises for a missing or out-of-date exact display mesh. */
-export function staleExactFeatureError(node:(ExactFeature|{kind:'surface'|'code';operation?:undefined;display?:unknown})&{id:string;name:string}):FeatureEvaluationError{
- const operation=node.kind==='surface'?t('surface'):node.kind==='code'?t('coded exact post-operation'):node.operation==='thicken'?t('thickening'):node.operation==='join'?t('join'):node.operation==='split'?t('cut with a sheet'):node.operation==='fillet'?t('fillet'):node.operation==='chamfer'?t('chamfer'):node.operation==='shell'?t('shell'):node.operation==='draft'?t('draft'):node.operation==='remove-faces'?t('defeature faces'):node.operation==='remove-fillets'?t('remove fillets'):node.operation==='offset-faces'?t('push-pull face'):node.operation==='sheet'?t('sheet'):node.operation==='flange'?t('flange'):node.operation==='bend'?t('bend'):node.operation==='extrude'?t('extrusion on a face'):node.operation==='cut'?t('cut on a face'):t('cut-out');
+export function staleExactFeatureError(node:(ExactFeature|{kind:'surface'|'code'|'loft';operation?:undefined;display?:unknown})&{id:string;name:string}):FeatureEvaluationError{
+ const operation=node.kind==='surface'?t('surface'):node.kind==='loft'?t('loft'):node.kind==='code'?t('coded exact post-operation'):node.operation==='thicken'?t('thickening'):node.operation==='join'?t('join'):node.operation==='split'?t('cut with a sheet'):node.operation==='fillet'?t('fillet'):node.operation==='chamfer'?t('chamfer'):node.operation==='shell'?t('shell'):node.operation==='draft'?t('draft'):node.operation==='remove-faces'?t('defeature faces'):node.operation==='remove-fillets'?t('remove fillets'):node.operation==='offset-faces'?t('push-pull face'):node.operation==='sheet'?t('sheet'):node.operation==='flange'?t('flange'):node.operation==='bend'?t('bend'):node.operation==='extrude'?t('extrusion on a face'):node.operation==='cut'?t('cut on a face'):t('cut-out');
  return new FeatureEvaluationError({source:'feature',id:node.id,code:STALE_EXACT_CODE,
   message:node.display?t`${node.name}: the exact ${operation} is out of date after an upstream change. Recompute it with the exact kernel (Recompute exact, or the terminal command recompute exact).`
    :t`${node.name}: the exact ${operation} has not been computed yet. Recompute it with the exact kernel (Recompute exact, or the terminal command recompute exact).`});

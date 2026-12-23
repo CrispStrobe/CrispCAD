@@ -6,6 +6,7 @@
 //
 // Nothing falls back to a mesh: a construction without an exact lowering is an ExactKernelError naming
 // the body and the feature. A closed mesh is the solid of its own flat faces (mesh-solid.ts).
+import {lowerLoft} from './loft.js';
 import {exactRib} from './rib.js';
 import {t,drawingRegions,constructionInputs,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,resolveEdgeGroup,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,ExactEdgeGroupError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRib,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
 import type {CadDocument,CodeShape,DrawnLoop,EvaluatedExactFeature,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactNeutralPlane,PlanarSketch,SketchLoop,SketchPoint,SolidNode,Vec3} from '@brickwright/cad-core';
@@ -115,14 +116,14 @@ export interface FaceNotes {
 }
 export const faceNotes=():FaceNotes=>({origins:new Map(),old:new Map()});
 /** Leaf constructions: their faces get names when the result must carry them (exact-edge-references.ts). */
-const LEAF_KINDS=new Set(['box','cylinder','sphere','hole','code','extrusion','revolution','exact-body','mesh']);
+const LEAF_KINDS=new Set(['box','cylinder','sphere','hole','code','extrusion','revolution','loft','exact-body','mesh']);
 function nameLeafFaces(k:ExactKernel,solid:ExactSolid,node:SolidNode,notes:FaceNotes,script?:{shape:CodeShape;names:ScriptNames}):ExactSolid{
  const topology=k.topology(solid),{faces}=topology,{id}=node;
  if(NUMBERED_FACE_KINDS.has(node.kind)){
   if(node.kind!=='exact-body')for(const face of faces)notes.origins.set(exactFaceName(id,face.index),`${id}~${node.kind}.${face.index}/${faces.length}`);
   return k.nameFaces(solid,faces.map(face=>exactFaceName(id,face.index)));
  }
- const names=settledNames(topology).map(name=>exactMadeFaceName(id,name)),sure=script?steadyOrder(script.shape):node.kind!=='extrusion',text=node.kind==='code'?shortHash(node.program.version+node.program.source):'';
+ const names=settledNames(topology).map(name=>exactMadeFaceName(id,name)),sure=script?steadyOrder(script.shape):node.kind!=='extrusion'&&node.kind!=='loft',text=node.kind==='code'?shortHash(node.program.version+node.program.source):'';
  if(!sure)notes.unsteady=true;
  names.forEach((name,i)=>{
   notes.old.set(exactFaceName(id,i),{name,sure});
@@ -291,6 +292,11 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
      if(datumTransform.position.some(v=>v!==0))solid=k.translate(solid,datumTransform.position);
     }
     break;
+   }
+   case 'loft':{
+    const lofted=lowerLoft(k,doc,node,sketch=>sketchProfile(k,sketch,doc),named?sketch=>sketchSource(sketch,v=>featureValue(v,doc)):undefined);
+    checks?.shown(doc,node,()=>displayTessellationOf(k,lofted,node.name));
+    solid=lofted;break;
    }
    case 'mirror':{
     if(node.suppressed){solid=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes,checks);break;}

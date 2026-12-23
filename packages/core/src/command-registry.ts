@@ -8,6 +8,8 @@
  *
  * Descriptions, labels and prompts are English i18n keys; translate with t().
  */
+import {runLoftCommand} from './loft-commands.js';
+import {parseLoftCommand} from './loft-feature.js';
 import {identityTransform,newId} from './document.js';
 import type {CadDocument,Vec3} from './document.js';
 import {t} from './i18n.js';
@@ -119,6 +121,7 @@ const drafting:readonly Draft[]=[
  {name:'text',aliases:[],description:'Create extruded 3D text using the built-in font engine',usage:'text "<label>" [size] [height] [--font sans|serif|mono] [--name "name"]',category:'create',editsModel:true,arguments:[arg('label','keyword'),arg('size','number',{optional:true,min:.5,max:5000}),arg('height','number',{optional:true,min:.5,max:5000})],headless:true},
  {name:'convert-solid',aliases:['mesh-to-solid'],description:'Convert a flat Z-prismatic imported triangle mesh into an editable sketch + extrusion solid',usage:'convert-solid ["name"|id]',category:'feature',editsModel:true,arguments:[arg('target','bodies',{optional:true})],headless:true},
  {name:'loft',aliases:[],description:'Loft a solid across two or more closed sketches at ascending Z heights',usage:'loft "Sketch1" "Sketch2" ["Sketch3" …] [--step <mm> | --heights z0,z1,…] [--smooth] [--name "name"]',category:'feature',editsModel:true,arguments:[arg('sketches','sketch',{repeated:true})],headless:true},
+ {name:'loft-through',aliases:[],description:'Loft through closed sketches where they lie, along guide curves or square to the first and last sketch; the loft follows its sketches',usage:'loft-through [edit "Loft"] "Sketch1" [--offset <mm>] "Sketch2" … [--guide "Path"] … [--start <strength>] [--end <strength>] [--straight] [--name "name"]',category:'feature',editsModel:true,arguments:[arg('sketches','sketch',{repeated:true})],headless:true,kernel:'exact'},
  {name:'sweep-path',aliases:[],description:'Sweep a closed profile sketch along a path sketch into a solid',usage:'sweep-path "ProfileSketch" "PathSketch" [--twist <deg>] [--scale <factor>] [--name "name"]',category:'feature',editsModel:true,arguments:[arg('profile','sketch'),arg('path','sketch')],headless:true},
  {name:'pipe',aliases:[],description:'Make a round pipe or rod along a path sketch',usage:'pipe "PathSketch" <diameter mm> [--wall <mm>] [--name "name"]',category:'feature',editsModel:true,arguments:[arg('path','sketch'),arg('diameter','number',{min:.02,max:100000})],headless:true},
  {name:'thread',aliases:['screw-thread'],description:'Model an ISO metric screw thread: a threaded rod, or the thread in a hole, with a gap for printing',usage:'thread <M8|M8x1|8x1.25> <length|through <thickness>> [internal] [left] [gap <mm>] [ends both|start|end|none] [at X,Y,Z] [axis X,Y,Z] [in body] [--name "name"]',category:'create',editsModel:true,arguments:[arg('size','keyword'),arg('length','number',{optional:true,min:.05,max:100000})],headless:true},
@@ -285,7 +288,7 @@ const palette:readonly PaletteDraft[]=[
  {command:'measure-ruler',label:'Measure distance (Ruler)',alias:'ruler distance caliper tape measure two points delta'},
  {command:'add-text',label:'Add 3D Text',alias:'text label letters emboss font 3d text'},
  {command:'convert-solid',label:'Convert mesh to solid',alias:'convert mesh solid brep prismatic stl fillet round',requires:'hasBodies'},
- {command:'loft-sketches',label:'Loft sketches…',alias:'loft blend sections sketches smooth transition'},
+ {command:'loft-sketches',label:'Loft…',alias:'loft guide rail tangent blend sections sketches smooth transition'},
  {command:'sweep-sketch',label:'Sweep along path…',alias:'sweep pipe rail path profile sketch'},
  {command:'datum-planes',label:'Datum plane…',alias:'datum construction plane offset angled workplane'},
  {command:'project-sketch',label:'Project master sketch…',alias:'project master sketch clearance offset cross body reuse'},
@@ -580,7 +583,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
  }
  /** Exact commands read the model; the request holds the snapshot taken now. */
  function exactRequest(spec:CommandSpec,tail:string){
-  if(spec.kernel!=='exact'||EXACT_FEATURE_COMMANDS.includes(spec.name)||spec.name==='recompute'||spec.name==='remove-feature'||spec.name==='edge-group'||spec.name==='sheetmetal'||spec.name==='face-sketch'||spec.name==='surface'||spec.name==='faces'||spec.name==='import'||spec.name==='blends'||spec.name==='evidence')return undefined;
+  if(spec.kernel!=='exact'||EXACT_FEATURE_COMMANDS.includes(spec.name)||spec.name==='recompute'||spec.name==='remove-feature'||spec.name==='edge-group'||spec.name==='sheetmetal'||spec.name==='face-sketch'||spec.name==='surface'||spec.name==='loft-through'||spec.name==='faces'||spec.name==='import'||spec.name==='blends'||spec.name==='evidence')return undefined;
   const parsed=parseExactCommand(session,spec.name,tail);
   if(!parsed)throw new Error(t('Usage: export step [all|"name"|id ...].'));
   return parsed;
@@ -623,6 +626,11 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
   if(spec.name==='surface'){
    const before=session.state.revision,record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;
    const done=await runSurfaceCommand(session,options.exact,parseSurfaceCommand(session,tail),{signal:options.signal,record});
+   return {command:spec.name,invocation:done.invocation,output:done.output,edited:session.state.revision!==before,...(done.kernel?{kernel:done.kernel}:{})};
+  }
+  if(spec.name==='loft-through'){
+   const before=session.state.revision,record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;
+   const done=await runLoftCommand(session,options.exact,parseLoftCommand(session.state.document,tail),{signal:options.signal,record});
    return {command:spec.name,invocation:done.invocation,output:done.output,edited:session.state.revision!==before,...(done.kernel?{kernel:done.kernel}:{})};
   }
   if(spec.name==='edge-group'){
@@ -792,7 +800,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
   if(spec.name==='printer'){const command=parsePrinterCommand(session,tail);return {command:spec.name,invocation:command.invocation,output:command.edits&&options.journal?options.journal.withInvocation(command.invocation,()=>command.run(session)):command.run(session),edited:command.edits};}
   if(spec.name==='require'){const command=parseRequireCommand(session,tail);return {command:spec.name,invocation:command.invocation,output:command.edits&&options.journal?options.journal.withInvocation(command.invocation,()=>command.runNow(session)):command.runNow(session),edited:command.edits};}
   if(spec.name==='blends'||spec.name==='evidence'||spec.name==='faces')throw new Error(t`${spec.name} uses the exact kernel; run it in a host that loads it.`);
-  if(EXACT_FEATURE_COMMANDS.includes(spec.name)||spec.name==='recompute'||spec.name==='remove-feature'||spec.name==='edge-group'||spec.name==='sheetmetal'||spec.name==='face-sketch'||spec.name==='surface'||spec.name==='import'||exactRequest(spec,tail))throw new Error(t`${spec.name} uses the exact kernel; run it in a host that loads it.`);
+  if(EXACT_FEATURE_COMMANDS.includes(spec.name)||spec.name==='recompute'||spec.name==='remove-feature'||spec.name==='edge-group'||spec.name==='sheetmetal'||spec.name==='face-sketch'||spec.name==='surface'||spec.name==='loft-through'||spec.name==='import'||exactRequest(spec,tail))throw new Error(t`${spec.name} uses the exact kernel; run it in a host that loads it.`);
   const name=spec.name,before=session.state.revision;
   const done=(invocation:string,output?:string):CommandRunResult=>({command:name,invocation,...(output!==undefined?{output}:{}),edited:session.state.revision!==before});
   if(name==='apply'||name==='select'&&tail.trim().startsWith('[')){session.executeCommand(name+' '+tail);return done(text.length>240?name:text);}

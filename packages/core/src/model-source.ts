@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // An original declarative projection of the retained graph. No source JS executes.
+import {mapLoftScalars} from './loft-feature.js';
 import {parse} from 'acorn';
 import type {CadDocument,SolidNode} from './document.js';
 import {constructionInputs,identityTransform,validateDocument} from './document.js';
@@ -60,6 +61,7 @@ function modelRecords(document:CadDocument):RecordSpec[]{
   if(raw.kind==='extrusion'&&typeof raw.distance==='string')metadata.distance=new Formula(raw.distance);
   if(raw.kind==='pattern')metadata.pattern=mapPatternScalars(raw.pattern,value=>typeof value==='string'?new Formula(value):value);
   if(raw.kind==='rib')for(const key of ['thickness','draft'] as const)if(typeof raw[key]==='string')metadata[key]=new Formula(raw[key] as string);
+  if(raw.kind==='loft')metadata=mapLoftScalars(metadata,value=>typeof value==='string'?new Formula(value) as never:value);
   if((raw.kind==='mirror'||raw.kind==='split')&&typeof raw.offset==='string')metadata.offset=new Formula(raw.offset);
   if(raw.kind==='exact-feature')for(const key of ['size','endSize','distance2','angle'] as const)if(typeof raw[key]==='string')metadata[key]=new Formula(raw[key] as string);
   if(raw.kind==='revolution')for(const key of ['angle','axisOffset'] as const){
@@ -73,6 +75,7 @@ function modelRecords(document:CadDocument):RecordSpec[]{
   if(raw.kind==='exact-feature'){delete metadata.display;if(raw.display)args=[id,metadata,new Asset(id)];}
   // A surface's display (version 63) is a cache like an exact feature's.
   if(raw.kind==='surface'){delete metadata.display;if(typeof raw.distance==='string')metadata.distance=new Formula(raw.distance);if(raw.display)args=[id,metadata,new Asset(id)];}
+  if(raw.kind==='loft'){delete metadata.display;if(raw.display)args=[id,metadata,new Asset(id)];}
   // An imported exact body's B-rep, measures and display are one project asset, never text.
   if(raw.kind==='exact-body')args=[id,metadata,new Asset(id)];
   records.push({key:`node:${id}`,kind:kindFor(raw),args});
@@ -119,9 +122,9 @@ function parseRecords(source:string):SourceRecord[]{
   if(['Identifier','BinaryExpression','LogicalExpression','ConditionalExpression','UnaryExpression'].includes(node.type)||node.type==='CallExpression'&&node.callee.type==='Identifier')return new Formula(source.slice(node.start,node.end));
   return fail(t('Unsupported design source expression'),node.start,'unsupported-feature');
  }
- const allowed=new Set(['project','parameter','sketch','box','cylinder','sphere','combine','mesh','code','extrusion','revolution','mirror','pattern','exactFeature','exactBody','hole','split','rib','instance','generated','surface','roots','joints','sources']);const records:SourceRecord[]=[],keys=new Set<string>();
+ const allowed=new Set(['project','parameter','sketch','box','cylinder','sphere','combine','mesh','code','extrusion','revolution','mirror','pattern','exactFeature','exactBody','hole','split','rib','loft','instance','generated','surface','roots','joints','sources']);const records:SourceRecord[]=[],keys=new Set<string>();
  for(const node of tree!.body){if(node.type==='EmptyStatement')continue;const call=node.expression;if(node.type!=='ExpressionStatement'||call?.type!=='CallExpression'||call.callee.type!=='Identifier'||!allowed.has(call.callee.name)||call.arguments.some((arg:Ast)=>arg.type==='SpreadElement'))fail(t('Use declarative design calls only'),node.start,'unsupported-feature');
-  const kind=call.callee.name,args=call.arguments.map(literal),isBody=['box','cylinder','sphere','combine','mesh','code','extrusion','revolution','mirror','pattern','exactFeature','exactBody','hole','split','rib','instance','generated','surface'].includes(kind),identified=isBody||kind==='parameter'||kind==='sketch';
+  const kind=call.callee.name,args=call.arguments.map(literal),isBody=['box','cylinder','sphere','combine','mesh','code','extrusion','revolution','mirror','pattern','exactFeature','exactBody','hole','split','rib','loft','instance','generated','surface'].includes(kind),identified=isBody||kind==='parameter'||kind==='sketch';
   if(identified&&(typeof args[0]!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(args[0])||['constructor','prototype','__proto__'].includes(args[0])))fail(t('Design records require a stable identifier'),call.start);
   const key=identified?`${isBody?'node':kind}:${args[0]}`:kind;if(keys.has(key))fail(t('Duplicate design source record'),call.start);keys.add(key);records.push({key,kind,args,node,call});if(records.length>MODEL_SOURCE_LIMITS.records)fail(t('Too many design source records'),call.start,'resource-limit');
  }
@@ -178,6 +181,11 @@ export function compileModelSource(source:string,context:CadDocument,options:{re
    const original=args.length===3&&Object.hasOwn(context.nodes,args[2].id)?context.nodes[args[2].id]:undefined;
    if(original?.kind==='surface'&&original.display)node.display=original.display;
    if(node.distance instanceof Formula)node.distance=node.distance.expression;
+  }else if(kind==='loft'){
+   if(args.length>3||'display'in metadata||args.length===3&&!(args[2] instanceof Asset))fail(t('Exact feature calls may only reference their display mesh as a project asset'),record);
+   const original=args.length===3&&Object.hasOwn(context.nodes,args[2].id)?context.nodes[args[2].id]:undefined;
+   if(original?.kind==='loft'&&original.display)node.display=original.display;
+   if(Array.isArray(node.sections)&&node.sections.every((s:unknown)=>s&&typeof s==='object'))Object.assign(node,mapLoftScalars(node,value=>(value as unknown) instanceof Formula?(value as unknown as Formula).expression:value));
   }else if(kind==='exactBody'){
    const asset=['brep','display','measures','origin','bodyVersion'];
    if(args.length!==3||!(args[2] instanceof Asset)||asset.some(key=>key in metadata))fail(t('Exact body calls require their imported B-rep as a project asset reference'),record);

@@ -185,6 +185,15 @@ export const editorStyle = `
 .align-panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .align-panel-close{min-width:36px;min-height:36px;padding:0;font-size:18px;background:transparent;border-color:transparent}
 .align-panel-grid{display:grid;gap:6px}
+/* Beside the model, not over it: the result shows while choosing. */
+.loft-panel{left:auto;right:12px;bottom:64px;transform:none;width:min(320px,calc(100% - 20px));max-height:min(60%,420px);overflow:auto}.loft-panel>.hint{margin:0}.main:has(.loft-panel:not([hidden])) .empty{display:none}
+.loft-sections{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.loft-row{display:grid;grid-template-columns:18px minmax(0,1fr) 74px 36px 36px;align-items:center;gap:6px;font-size:13px}
+.loft-number,.loft-caption{color:#9eb3c5;font-size:12.5px}.loft-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.loft-row input,.loft-strength input{width:74px;min-height:36px;padding:2px 6px;border-radius:6px;border:1px solid #52677a;background:#0e1720;color:#e7edf5}
+.loft-row button{min-width:36px;min-height:36px;padding:0}
+.loft-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.loft-chips button{min-height:36px;padding:4px 10px;font-size:12.5px}.loft-chips button[aria-pressed=true]{background:#2563eb;border-color:#60a5fa;color:#fff}
+.loft-strength{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px}
 .align-row{display:grid;grid-template-columns:20px repeat(4,1fr);align-items:center;gap:6px}
 .align-axis{font-weight:600;font-size:12.5px;color:#9eb3c5;text-align:center}
 .align-row button{min-height:36px;padding:4px 6px;font-size:12.5px}
@@ -194,7 +203,7 @@ export const editorStyle = `
 .section-offset-row{display:grid;grid-template-columns:auto 1fr 74px;align-items:center;gap:8px;font-size:12.5px}
 .section-offset-row input[type=number]{width:100%;min-height:32px;padding:2px 6px;border-radius:6px;border:1px solid #52677a;background:#0e1720;color:#e7edf5}
 .section-check{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;min-height:36px;padding:0 4px;cursor:pointer}
-@media(pointer:coarse){.align-row button,.align-panel-close,.section-check,.section-offset-row input[type=number]{min-height:44px}}
+@media(pointer:coarse){.loft-row button,.loft-chips button,.loft-row input,.loft-strength input,.align-row button,.align-panel-close,.section-check,.section-offset-row input[type=number]{min-height:44px}}
 /* What lies under a long press, nearest first. */
 .part-list{position:absolute;z-index:8;display:flex;flex-direction:column;min-width:190px;max-width:calc(100% - 16px);max-height:60%;overflow:auto;padding:6px;border:1px solid #67757b;border-radius:12px;background:#17232ef2;box-shadow:0 6px 24px #0006}.part-list[hidden]{display:none}
 .part-list button{min-height:44px;padding:6px 12px;text-align:left;font-size:13px;border-color:transparent;background:transparent}.part-list button[aria-checked=true]{background:#3a352b;border-color:#b58e48}

@@ -22,7 +22,7 @@ async function encode(input:CadDocument){
   // filleting it, stores no copy of them.
   else if(node.kind==='exact-body'){const mesh=JSON.stringify({positions:node.display.positions,indices:node.display.indices}),meshAsset=await contentHash('mesh',mesh),brepAsset=await contentHash('brep',node.brep.text);objects.set(meshAsset,{hash:meshAsset,kind:'mesh',value:mesh});objects.set(brepAsset,{hash:brepAsset,kind:'brep',value:node.brep.text});stored={...node,brep:{format:node.brep.format,brepAsset},display:{meshAsset}};}
   // Sheets (version 63, surfaces and joins) keep what their display says besides the mesh: open edges, a fit.
-  else if((node.kind==='exact-feature'||node.kind==='surface')&&node.display){const {positions,indices,...rest}=node.display,value=JSON.stringify({positions,indices}),asset=await contentHash('mesh',value);objects.set(asset,{hash:asset,kind:'mesh',value});stored={...node,display:{...rest,meshAsset:asset}};}
+  else if((node.kind==='exact-feature'||node.kind==='surface'||node.kind==='loft')&&node.display){const {positions,indices,...rest}=node.display,value=JSON.stringify({positions,indices}),asset=await contentHash('mesh',value);objects.set(asset,{hash:asset,kind:'mesh',value});stored={...node,display:{...rest,meshAsset:asset}};}
   const value=JSON.stringify(stored),key=await contentHash('node',value);objects.set(key,{hash:key,kind:'node',value});nodeRefs[id]=key;
  }
  const {nodes,...header}=doc;return {header,nodeRefs,objects:[...objects.values()],snapshotHash:await hash(JSON.stringify([header,nodeRefs]))};
@@ -31,7 +31,7 @@ function decode(revision:ModelRevision,objects:ReadonlyMap<string,ContentObject>
  const nodes:Record<string,SolidNode>=Object.create(null);
  for(const [id,key] of Object.entries(revision.nodeRefs)){const object=objects.get(key);if(!object||object.kind!=='node')throw new Error(t('History node is missing'));const stored=JSON.parse(object.value);if(stored.kind==='mesh'){const asset=objects.get(stored.meshAsset);if(!asset||asset.kind!=='mesh')throw new Error(t('History mesh data is missing'));const {meshAsset,...node}=stored;nodes[id]={...node,...JSON.parse(asset.value)};}
   else if(stored.kind==='exact-body'){const mesh=objects.get(stored.display?.meshAsset),brep=objects.get(stored.brep?.brepAsset);if(!mesh||mesh.kind!=='mesh'||!brep||brep.kind!=='brep')throw new Error(t('History exact body data is missing'));nodes[id]={...stored,brep:{format:stored.brep.format,text:brep.value},display:JSON.parse(mesh.value)};}
-  else if((stored.kind==='exact-feature'||stored.kind==='surface')&&stored.display?.meshAsset!==undefined){const asset=objects.get(stored.display.meshAsset);if(!asset||asset.kind!=='mesh')throw new Error(t('History mesh data is missing'));const {meshAsset:_asset,...rest}=stored.display;nodes[id]={...stored,display:{...rest,...JSON.parse(asset.value)}};}
+  else if((stored.kind==='exact-feature'||stored.kind==='surface'||stored.kind==='loft')&&stored.display?.meshAsset!==undefined){const asset=objects.get(stored.display.meshAsset);if(!asset||asset.kind!=='mesh')throw new Error(t('History mesh data is missing'));const {meshAsset:_asset,...rest}=stored.display;nodes[id]={...stored,display:{...rest,...JSON.parse(asset.value)}};}
   else nodes[id]=stored;}
  return validateDocument({...revision.header,nodes});
 }

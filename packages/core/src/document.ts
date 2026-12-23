@@ -33,6 +33,8 @@ import {checkSplitShape,evaluateSplit} from './split.js';
 import type {SplitFeature} from './split.js';
 import {checkRibShape,evaluateRib} from './rib-feature.js';
 import type {RibFeature} from './rib-feature.js';
+import {checkLoftShape,evaluateLoft,nodeSketchIds} from './loft-feature.js';
+import type {LoftFeature} from './loft-feature.js';
 import {checkInstanceShape,checkInstances,modelInputs as instanceModelInputs} from './instances.js';
 import type {InstanceShape} from './instances.js';
 import { checkPhysics } from './physics.js';
@@ -46,7 +48,7 @@ import type { PartPhysics, CadJoint } from './physics.js';
 export type Vec3 = [number, number, number];
 export interface Transform { position: Vec3; rotation: Vec3; scale: Vec3 }
 export type Primitive = { kind: 'box'; size: Vec3 } | { kind: 'cylinder'; radius: number; height: number; segments: number } | { kind: 'sphere'; radius: number; segments: number };
-export type Shape = Primitive | InstanceShape | HoleFeature | ExtrusionFeature | RevolutionFeature | MirrorFeature | PatternFeature | SplitFeature | RibFeature | ExactFeature | ExactBody | SurfaceShape | {kind:'code';program:CodeProgram;display?:ExactFeatureDisplay} | { kind: 'boolean'; operation: 'union' | 'subtract' | 'intersect'; inputs: string[]; useHoleRoles?:true } | { kind: 'mesh'; positions: number[]; indices: number[]; surface?: true };
+export type Shape = Primitive | InstanceShape | HoleFeature | ExtrusionFeature | RevolutionFeature | MirrorFeature | PatternFeature | SplitFeature | RibFeature | LoftFeature | ExactFeature | ExactBody | SurfaceShape | {kind:'code';program:CodeProgram;display?:ExactFeatureDisplay} | { kind: 'boolean'; operation: 'union' | 'subtract' | 'intersect'; inputs: string[]; useHoleRoles?:true } | { kind: 'mesh'; positions: number[]; indices: number[]; surface?: true };
 export type SolidNode = { id: string; name: string; color: string; transform: Transform; reference?: boolean; role?: 'solid'|'hole'; suppressed?: true; provenance?: string[]; physics?: PartPhysics; generator?:GeneratorRecipe } & Shape;
 const noInputs:readonly string[]=[];
 export function constructionInputs(node:SolidNode|undefined):readonly string[]{
@@ -58,7 +60,7 @@ export function constructionInputs(node:SolidNode|undefined):readonly string[]{
 /** Construction inputs plus a linked instance's source (document version 51): every node whose
  * geometry a node needs. Pruning and selection still follow `constructionInputs`. */
 export const modelInputs=(node:SolidNode|undefined):readonly string[]=>instanceModelInputs(node,constructionInputs);
-export interface CadDocument { format: 'brickwright-cad'; version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75 | 76 | 77 | 78 | 79 | 80 | 81 | 82 | 83 | 84 | 85 | 86 | 87 | 88 | 89 | 90 | 91 | 92 | 93; units: 'mm'; id: string; title: string; nodes: Record<string, SolidNode>; roots: string[]; joints?: CadJoint[]; parametric?: ParametricDesign; sketches?:Record<string,PlanarSketch>; datumPlanes?:Record<string,DatumPlane>; provenance?:ModelProvenance; modelSource?:ModelSource; simulation?:SimulationSettings; tracers?:MotionTracer[]; drawings?:DrawingSheet[]; assembly?:AssemblyDesign;
+export interface CadDocument { format: 'brickwright-cad'; version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75 | 76 | 77 | 78 | 79 | 80 | 81 | 82 | 83 | 84 | 85 | 86 | 87 | 88 | 89 | 90 | 91 | 92 | 93 | 94; units: 'mm'; id: string; title: string; nodes: Record<string, SolidNode>; roots: string[]; joints?: CadJoint[]; parametric?: ParametricDesign; sketches?:Record<string,PlanarSketch>; datumPlanes?:Record<string,DatumPlane>; provenance?:ModelProvenance; modelSource?:ModelSource; simulation?:SimulationSettings; tracers?:MotionTracer[]; drawings?:DrawingSheet[]; assembly?:AssemblyDesign;
  /** Document version 64: requirements kept in the model (requirements.ts). */
  requirements?:Requirement[];
  /** Document version 66: building instructions, steps and LDraw part numbers (instructions.ts). */
@@ -115,11 +117,11 @@ function bodyShapeKeyInner(doc:CadDocument,bodyId:string,includeScale:boolean):s
   if(seen.has(id)||!node)return;
   seen.add(id);
   const {name,color,physics,provenance,generator,transform,...shape}=node as SolidNode&Record<string,unknown>;
-  if((node.kind==='exact-feature'||node.kind==='surface'||node.kind==='code')&&node.display)(shape as Record<string,unknown>).display=node.display.sourceKey;
+  if((node.kind==='exact-feature'||node.kind==='surface'||node.kind==='loft'||node.kind==='code')&&node.display)(shape as Record<string,unknown>).display=node.display.sourceKey;
   else compactNodeBuffers(shape,node);
   nodes.push([shape,id===bodyId?(includeScale?transform.scale:null):transform]);
-  if('sketchId' in node&&node.sketchId&&doc.sketches?.[node.sketchId]){
-   const sk=doc.sketches[node.sketchId];
+  for(const sketchId of nodeSketchIds(node)){
+   const sk=doc.sketches?.[sketchId];if(!sk)continue;
    sketches.push(sk.plane,sk.profile,isDatumPlane(sk.plane)?doc.datumPlanes?.[sk.plane.datum]:null);
   }
   for(const input of modelInputs(node))visit(input);
@@ -190,6 +192,9 @@ export function checkDocument(value: unknown): CadDocument {
       case 'rib':
         if(!checkRibShape(raw,value.version as number,source=>idOk(source)&&Object.hasOwn(nodes,source),sketch=>idOk(sketch)&&record(value.sketches)&&Object.hasOwn(value.sketches,sketch)))fail(translate`bad rib on ${id} (requires document version 91, an existing source body, a sketch, a side and a thickness)`);
         break;
+      case 'loft':
+        if(!checkLoftShape(raw,value.version as number,sketch=>idOk(sketch)&&record(value.sketches)&&Object.hasOwn(value.sketches,sketch)))fail(translate`bad loft on ${id} (requires document version 94, two to 32 existing sketches, and a bounded display mesh)`);
+        break;
       case 'split':
         if(!checkSplitShape(raw,value.version as number,source=>idOk(source)&&Object.hasOwn(nodes,source)))fail(translate`bad split on ${id} (requires document version 49, an existing source body, a non-zero plane normal and a side)`);
         break;
@@ -250,7 +255,7 @@ export function checkDocument(value: unknown): CadDocument {
   checkSimulation(value as unknown as CadDocument);
   checkParametricDesign(value as unknown as CadDocument);
   checkFeatures(value as unknown as CadDocument);
-  for(const node of Object.values(nodes) as SolidNode[])if(node.kind==='split')evaluateSplit(node,value as unknown as CadDocument);else if(node.kind==='rib')evaluateRib(node,value as unknown as CadDocument);
+  for(const node of Object.values(nodes) as SolidNode[])if(node.kind==='split')evaluateSplit(node,value as unknown as CadDocument);else if(node.kind==='rib')evaluateRib(node,value as unknown as CadDocument);else if(node.kind==='loft')evaluateLoft(node,value as unknown as CadDocument);
   checkDrawingSheets(value as unknown as CadDocument);
   // Faces named after what made them (version 59): an older reader would take such a name for a damaged one.
   if((value.version as number)<FACE_PROVENANCE_DOCUMENT_VERSION&&documentUsesFaceProvenance(value as unknown as CadDocument))fail('this kind of face name requires document version 59');
@@ -279,8 +284,8 @@ function compactExactDisplays(document: CadDocument): Map<unknown, string> {
     // A surface's points, one line each (version 62).
     if (node.kind === 'surface') for (const array of [node.points, ...(Array.isArray(node.rows) ? node.rows : [])])
       if (Array.isArray(array)) buffers.set(array, `\u0000exact-display:${buffers.size}\u0000`);
-    if ((node.kind !== 'exact-feature' && node.kind !== 'exact-body' && node.kind !== 'surface') || !node.display) continue;
-    for (const array of [node.display.positions, node.display.indices, ...(Array.isArray(node.display.openEdges) ? node.display.openEdges : [])])
+    if ((node.kind !== 'exact-feature' && node.kind !== 'exact-body' && node.kind !== 'surface' && node.kind !== 'loft') || !node.display) continue;
+    for (const array of [node.display.positions, node.display.indices, ...('openEdges' in node.display && Array.isArray(node.display.openEdges) ? node.display.openEdges : [])])
       if (Array.isArray(array)) buffers.set(array, `\u0000exact-display:${buffers.size}\u0000`);
   }
   return buffers;

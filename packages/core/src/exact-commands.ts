@@ -427,7 +427,7 @@ export interface ExactEditOutput {readonly output:string;readonly edited:boolean
 const bendsOf=(result:Extract<ExactCommandResult,{operation:'feature-display'}>)=>{const bends=result.features.flatMap(feature=>feature.bend?[feature.bend]:[]);return bends.length?{bends}:{};};
 export type CommitWrapper=<T>(invocation:string,run:()=>T)=>T;
 const plain:CommitWrapper=(_invocation,run)=>run();
-function displayResult(result:ExactCommandResult){
+export function displayResult(result:ExactCommandResult){
  if(result.operation!=='feature-display')throw new Error(t('The exact kernel returned an unexpected result.'));
  return result;
 }
@@ -555,7 +555,7 @@ export async function recomputeExactFeatures(session:CadSession,host:ExactComman
  * display before the move), undo the move and return a message naming the feature; else undefined. */
 export function undoBrokenMove(session:CadSession,doc:CadDocument,stale:readonly string[],error:unknown):string|undefined{
  if(session.state.document!==doc||!session.state.canUndo||session.state.label!=='Transform selection'||!stale.length)return undefined;
- const hadWorking=stale.every(id=>{const n=doc.nodes[id];return (n?.kind==='exact-feature'||n?.kind==='surface')&&!!n.display;});
+ const hadWorking=stale.every(id=>{const n=doc.nodes[id];return (n?.kind==='exact-feature'||n?.kind==='surface'||n?.kind==='loft')&&!!n.display;});
  if(!hadWorking)return undefined;
  const diag=(error as {diagnostic?:{nodeId?:string;feature?:string}} | null)?.diagnostic;
  const brokenId=diag?.nodeId&&doc.nodes[diag.nodeId]?diag.nodeId:stale[0];

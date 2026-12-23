@@ -55,6 +55,10 @@ lines a second bar offers the rules that fit. Blue can still move, dark is settl
 | Text that stays text | ✓ | ✓ | ✓ | ✓ |
 | By command and MCP | – | API | API | ✓ |
 
+## Lines of other sketches
+
+On a plane, an × marks each place where a line of another sketch runs through it (`packages/core/src/sketch-crossings.ts`), and the pointer catches it: the exact places a loft's guide curve has to touch. Sketches on a face of a body are not looked at.
+
 ## By command
 
 `draw-sketch` in the terminal and the CLI, `cad_draw_sketch` over MCP. Several steps are solved together and saved as one Undo step.

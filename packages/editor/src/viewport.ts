@@ -154,7 +154,7 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
   // Edges and faces of one selected body (part-selection.ts): taps choose them, dragging turns the view.
   let partPick:{options:PartPickOptions;numbers?:EdgeNumbers;edges?:EdgeOverlay;faces?:FaceOverlay;bodies:ReturnType<typeof prepareFaces>;picked:{edges:readonly number[];faces:readonly number[]};gizmo:boolean;cursor:string}|undefined;
   let partTargetsTimer:ReturnType<typeof setTimeout>|undefined,partTap:((id:string,tap:PartTap)=>boolean)|undefined;
-  const drawListeners=new Set<()=>void>();let toolPreview:ReturnType<typeof createPreviewOverlay>|undefined;
+  const drawListeners=new Set<()=>void>();let toolPreview:ReturnType<typeof createPreviewOverlay>|undefined;const previewed:THREE.Object3D[]=[];
   function endPartPick(notify=true){if(!partPick)return;const previous=partPick;partPick=undefined;clearTimeout(partTargetsTimer);previous.edges?.dispose();previous.numbers?.dispose();previous.faces?.dispose();gizmo.enabled=previous.gizmo;canvas.style.cursor=previous.cursor;for(const key of ['partPick','edgePickTargets','facePickTargets'])delete canvas.dataset[key];for(const helper of selectionBoxes.values())helper.line.visible=true;if(notify)previous.options.end();scheduleDraw();}
   function endFacePick(notify=true){if(!facePick)return;const previous=facePick;facePick=undefined;clearTimeout(faceTargetsTimer);previous.overlay.dispose();gizmo.enabled=previous.gizmo;canvas.style.cursor=previous.cursor;delete canvas.dataset.facePick;delete canvas.dataset.facePickTargets;if(notify)previous.end();scheduleDraw();}
   function cancelPointPick(){if(!pointPick)return;const previous=pointPick;pointPick=undefined;if(cameraDrag)cameraDrag.gizmoEnabled=previous.gizmo;else gizmo.enabled=previous.gizmo;canvas.style.cursor=previous.cursor;previous.done(null);scheduleDraw();}
@@ -957,7 +957,8 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     get snapping(){return surfaceSnapEnabled;},
     showSnapGuide(line:readonly [Vec3,Vec3]|undefined){arrowSnapGuide?.dispose();arrowSnapGuide=line?createPreviewOverlay(scene,{positions:[],indices:[],lines:[[line[0],line[1]]]}):undefined;scheduleDraw();},
     showAxes,
-    showPreview(preview:ToolPreview|undefined){toolPreview?.dispose();toolPreview=preview&&(preview.positions.length||preview.lines.length||preview.warn?.length)?createPreviewOverlay(scene,preview):undefined;if(preview)canvas.dataset.toolPreview='true';else delete canvas.dataset.toolPreview;scheduleDraw();},
+    /** `instead`: the body that the preview stands for; it is out of sight meanwhile. */
+    showPreview(preview:ToolPreview|undefined,instead?:string){for(const mesh of previewed.splice(0))mesh.visible=true;const mesh=preview&&instead?meshes.get(instead):undefined;if(mesh?.visible){mesh.visible=false;previewed.push(mesh);}toolPreview?.dispose();toolPreview=preview&&(preview.positions.length||preview.lines.length||preview.warn?.length)?createPreviewOverlay(scene,preview):undefined;if(preview)canvas.dataset.toolPreview='true';else delete canvas.dataset.toolPreview;scheduleDraw();},
     /** Where the ray through a view position (CSS px from the view's top left) meets a plane, or undefined. */
     planePoint(x:number,y:number,origin:Vec3,normal:Vec3):Vec3|undefined{
       camera.updateMatrixWorld();const caster=new THREE.Raycaster();caster.setFromCamera(new THREE.Vector2(x/Math.max(1,container.clientWidth)*2-1,-y/Math.max(1,container.clientHeight)*2+1),camera);

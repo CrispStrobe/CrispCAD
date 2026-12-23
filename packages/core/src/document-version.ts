@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /** The newest document version this code reads and writes: the one place to raise it (with the type of
  * CadDocument.version). Readers of a project, its model source included, accept everything up to it. */
-export const LATEST_DOCUMENT_VERSION=93;
+export const LATEST_DOCUMENT_VERSION=94;
 /** Document version that introduces per-body collision proxy modes and explicit collision pair exclusions. */
 export const COLLISION_PROXY_DOCUMENT_VERSION = 80 as const;
 /** Document version that introduces four-boundary-curve Coons surface patches (`from: 'coons'`). */
@@ -30,4 +30,6 @@ export const RIB_DOCUMENT_VERSION = 91 as const;
 export const DRAWN_SKETCH_DOCUMENT_VERSION = 92 as const;
 /** Document version that introduces makers in drawn sketches (`made`): patterns with a count, curves with handles, text, edges of the face. */
 export const SKETCH_MAKERS_DOCUMENT_VERSION = 93 as const;
+/** Document version that introduces lofts through sketches where they lie (`kind: 'loft'`), along guide curves or square to their ends. */
+export const LOFT_DOCUMENT_VERSION = 94 as const;
 export const isDocumentVersion=(value:unknown,oldest=1):boolean=>Number.isInteger(value)&&(value as number)>=oldest&&(value as number)<=LATEST_DOCUMENT_VERSION;

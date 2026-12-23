@@ -11,6 +11,10 @@ Newest first.
 
 ## 2026-12-23
 
+- **Exact loft through sketches, along guide curves** (P45e; document version 94; `packages/core/src/{loft-feature,loft-commands,sketch-crossings}.ts`, `packages/exact/src/loft.ts`, `packages/editor/src/loft-through-panel.ts`; `tests/loft-through.test.ts`, `tests/browser/loft.spec.ts`): true circles and arcs, sketches on tilted planes, holes, guide curves, ends square to their sketch, straight sides. The body follows its sketches, takes fillets, can be edited, and shows exactly while choosing. `loft-through` in the terminal and CLI, `cad_loft` over MCP. The sketcher marks where lines of other sketches run through its plane. Not possible: sketches on a face, a loft closed into a ring.
+- **`cad_draw_sketch` can change a sketch that exact features use**: they are rebuilt in the same step; before, the change was refused.
+- **Datum planes can be moved again**: changing a datum plane, or adding or deleting a further one, failed. Exact features on bodies drawn on a datum plane now notice when it moves; those in saved models count as out of date once and are recomputed.
+
 - **The sketcher keeps what was made changeable** (P45g2; document version 93; [SKETCHER.md](SKETCHER.md); `packages/core/src/{sketch-made,face-edges,draw-commands}.ts`, `packages/editor/src/{sketcher,drawing-solve,import-sketch-dxf}.ts`, `apps/shared/sketch-solver.mjs`; `tests/{sketch-made,sketch-face-edges,draw-commands}.test.ts`, `tests/browser/sketch-makers.spec.ts`): patterns with a count and spacing that can be changed, curves with handles, text that stays text, edges of the face that follow the body, DXF files with open lines. `draw-sketch` and `cad_draw_sketch` draw, size and change sketches in the terminal, the CLI and MCP, where the solver now runs too (`constraint add` needed it as well).
 - **Parameters in drawn sketches**: a parameter used in one can be changed; angles read formulas as degrees.
 - **Copies keep their sketches**: copying a body with a sketch on its face, or one whose sketch lies on a datum plane, into the same or another design failed; the sketch and the plane now come along.

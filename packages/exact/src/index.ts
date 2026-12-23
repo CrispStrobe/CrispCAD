@@ -296,7 +296,7 @@ export function createExactBackendFromKernel(kernel:ExactKernel,mesh:MeshSource,
   featureDisplays(input,ids,options={}){
    const doc=validateDocument(input),targets=ids?.length?[...new Set(ids)]:staleExactFeatures(doc);
    if(targets.length>MAX_EXACT_BODIES)throw new ExactKernelError('invalid-input',t`Exact commands are limited to ${MAX_EXACT_BODIES} bodies.`);
-   for(const id of targets)if(doc.nodes[id]?.kind!=='exact-feature'&&doc.nodes[id]?.kind!=='surface'&&doc.nodes[id]?.kind!=='code')throw new ExactKernelError('invalid-input',t`${id} is not an exact feature`);
+   for(const id of targets)if(doc.nodes[id]?.kind!=='exact-feature'&&doc.nodes[id]?.kind!=='surface'&&doc.nodes[id]?.kind!=='loft'&&doc.nodes[id]?.kind!=='code')throw new ExactKernelError('invalid-input',t`${id} is not an exact feature`);
    breps.warm(reachable(doc,targets));
    return {kernel:info,features:targets.map(id=>kernel.scope(()=>{
     // A sheet (version 62): a surface, or a join that stays open. Its mesh is open, and it has an area, no volume.

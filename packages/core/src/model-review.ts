@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Structural Model Review & Health Check (PLAN.md P8):
 // Read-only audit of a CadDocument shared identically by GUI, CLI/Terminal (`review`), and MCP (`cad_review_model`).
+import {nodeSketchIds} from './loft-feature.js';
 import {meshSolidRefusal} from './mesh-form.js';
 import {t} from './i18n.js';
 import type {CadDocument} from './document.js';
@@ -119,7 +120,7 @@ export function reviewDocument(doc:CadDocument):ModelReviewReport{
  // 4. Unused sketches
  const usedSketches=new Set<string>();
  for(const n of Object.values(doc.nodes)){
-  if('sketchId' in n&&typeof n.sketchId==='string')usedSketches.add(n.sketchId);
+  for(const id of nodeSketchIds(n))usedSketches.add(id);
  }
  for(const sk of sketches){
   if(!usedSketches.has(sk.id)){

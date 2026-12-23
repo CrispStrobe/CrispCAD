@@ -4,7 +4,7 @@
 // dart_csp keeps while parts are dragged. Areas that lines close off fill by themselves and are chosen with a click. What the
 // tools do to the sketch is sketch-edit.ts; nothing here changes the model before Save or Extrude.
 import {SketchDraft,arrangeDrawing,bulgeAlong,bulgeThrough,chosenDrawnAreas,curvesOfPolylines,drawingFromProfile,drawnCircleOf,drawnCurvePoints,drawnPolyline,drawnRuleGroup,drawnRuleParts,drawnWayOut,drawnContour,emptyDrawing,facePoint,featureValue,inferPlace,insideDrawnRegion,formatEdgeReference,madeCurves,makerOf,measuredRule,nearestOnDrawn,patternSources,offeredRules,placePoint,t} from '@brickwright/cad-core';
-import type {CadDocument,DrawingFreedom,DrawnAreaChoice,DrawnArrangement,DrawnCurve,DrawnMaker,DrawnPlace,DrawnRule,ExactEdgeReference,SketchFont,FaceFrame,FeatureScalar,NewDrawnRule,SketchDrawingProfile,SketchPoint,SketchProfile,SnapTarget,Vec3} from '@brickwright/cad-core';
+import type {CadDocument,DrawingFreedom,DrawnAreaChoice,DrawnArrangement,DrawnCurve,DrawnMaker,DrawnPlace,DrawnRule,ExactEdgeReference,SketchFont,FaceFrame,FeatureScalar,NewDrawnRule,SketchCrossing,SketchDrawingProfile,SketchPoint,SketchProfile,SnapTarget,Vec3} from '@brickwright/cad-core';
 import {sketchLetters} from '@brickwright/cad-geometry';
 import {openDrawingSolver} from './drawing-solve.js';
 import {iconButton} from './icons.js';
@@ -26,6 +26,8 @@ export interface SketcherOptions {
  /** Edges of the face it lies on (world millimetres): shown, met by the pointer, and they close areas with its lines. */
  readonly edges?:readonly {readonly points:readonly Vec3[];/** With it, lines taken from the edge follow the body. */readonly name?:ExactEdgeReference}[];
  readonly body?:string;
+ /** Where lines of other sketches run through the plane as it is now: points to draw to. */
+ readonly crossings?:()=>readonly SketchCrossing[];
  readonly view:SketcherView;readonly viewHost:HTMLElement;
  readonly dock:{add(bar:HTMLElement,name:string):void;remove(bar:HTMLElement):void};
  readonly profile?:SketchProfile;readonly name:string;
@@ -55,6 +57,8 @@ export function mountSketcher(options:SketcherOptions){
  const flat=polylines.flat(),span=flat.length?Math.max(Math.max(...flat.map(p=>p[0]))-Math.min(...flat.map(p=>p[0])),Math.max(...flat.map(p=>p[1]))-Math.min(...flat.map(p=>p[1]))):50;
  const targets:SnapTarget[]=[{at:[0,0],kind:'origin',label:t('0, 0 of the sketch')},...Object.entries(beside.points).map(([id,at])=>({at,kind:id.endsWith('m')?'middle' as const:'corner' as const,label:id.endsWith('m')?t('middle'):t('corner of the face')})),
   ...beside.curves.flatMap(c=>{const line=drawnPolyline(beside,c);return c.kind==='circle'||line.length<2?[]:[{at:c.kind==='line'?[(line[0][0]+line[1][0])/2,(line[0][1]+line[1][1])/2] as SketchPoint:line[Math.floor(line.length/2)],kind:'edge-middle' as const,label:t('middle of the edge')}];})];
+
+ let crossings=options.crossings?.()??[];const crossed=():SnapTarget[]=>crossings.map(({at,sketch})=>({at,kind:'corner',label:t`on ${sketch}`}));
 
  // ---- State ----
  let base=options.profile?drawingFromProfile(options.profile,doc):emptyDrawing(`sketch-${Math.random().toString(36).slice(2,10)}`),good=base,freedom:DrawingFreedom|undefined;
@@ -93,7 +97,7 @@ export function mountSketcher(options:SketcherOptions){
   if(list.length>1)b.addEventListener('contextmenu',event=>{event.preventDefault();kinds();});
   if(list.length>1)b.classList.add('has-more');
  }
- if(options.planes?.length){const b=act('plane','Show workplane',t('Choose the plane'),()=>openFlyout(b,options.planes!.map(plane=>{const e=el('button','',plane.name);e.type='button';e.onclick=()=>{flyout.hidden=true;frame=plane.frame;plane.chosen();changed();};return e;})));}
+ if(options.planes?.length){const b=act('plane','Show workplane',t('Choose the plane'),()=>openFlyout(b,options.planes!.map(plane=>{const e=el('button','',plane.name);e.type='button';e.onclick=()=>{flyout.hidden=true;frame=plane.frame;plane.chosen();crossings=options.crossings?.()??[];changed();};return e;})));}
  act('helper','Helper line',t('Helper lines (X)'),()=>toggleHelper());
  if(beside.curves.length)act('use','Use face edges',t('Use edges of the face'),()=>setTool('use'));
  if(options.read){const file=el('input');file.type='file';file.accept='.dxf,.svg';file.hidden=true;file.setAttribute('aria-label',t('Import DXF or SVG'));layer.append(file);act('import','Import source',t('Import DXF or SVG'),()=>file.click());file.onchange=async()=>{const f=file.files?.[0];file.value='';if(!f)return;try{const got=drawingFromProfile(await options.read!(f),doc);selected.clear();apply(d=>{const names=new Map(Object.entries(got.points).map(([id,p])=>[id,d.point(p)]));for(const c of got.curves){const ids=c.kind==='circle'?d.circle(names.get(c.center)!,c.radius):c.kind==='arc'?d.arc(names.get(c.from)!,names.get(c.to)!,c.bulge):d.line(names.get(c.from)!,names.get(c.to)!);selected.add(ids);}});}catch(error){say(error);}};}
@@ -310,7 +314,7 @@ export function mountSketcher(options:SketcherOptions){
   const last=placed[placed.length-1],from=last?.point,draft=new SketchDraft(base);let probe=from;
   // The first point of a line is not in the sketch yet: put it into the copy, so that ways can start there.
   if(last&&!from&&(tool==='line'||tool==='arc'||tool==='slot'||tool==='ellipse'))probe=draft.point(last.at);
-  const found=inferPlace(draft,raw,{tolerance:tolerance(),step:step(),targets,beside,off,...(probe&&tool!=='curve'?{from:probe}:{}),...(after?{after}:{}),...(without?{without}:{})});
+  const found=inferPlace(draft,raw,{tolerance:tolerance(),step:step(),targets:crossings.length?[...targets,...crossed()]:targets,beside,off,...(probe&&tool!=='curve'?{from:probe}:{}),...(after?{after}:{}),...(without?{without}:{})});
   return tool==='arc'&&after&&found.way?{at:found.at,label:'',guides:[],...(found.on?{on:found.on}:{})}:found;
  }
 
@@ -549,6 +553,7 @@ export function mountSketcher(options:SketcherOptions){
   // What is made is settled with what it is made of.
   for(const m of base.made??[])if(m.kind==='face'||freedom?.degrees===0)for(const c of madeCurves(base,m.id)){settled.add(c.id);for(const id of drawnCurvePoints(c))still.add(id);}
   for(const edge of polylines)add('edge',path(edge));
+  for(const {at} of crossings){const r=5*mm();add('edge',path([[at[0]-r,at[1]-r],[at[0]+r,at[1]+r]])+path([[at[0]-r,at[1]+r],[at[0]+r,at[1]-r]]));}
   const axis=Math.max(5,span/4);add('axis',path([[0,0],[axis,0]]));add('axis',path([[0,0],[0,axis]]));if(tool==='mirror'){add('axis',path([[-span,0],[span,0]]));add('axis',path([[0,-span],[0,span]]));}
   const list=areas().all.areas,on=new Set(chosen()),fill=(i:number)=>{const a=list[i];return [a.outer,...a.holes].map(loop=>path(drawnContour(loop),true)).join('');};
   if(!grab||grab.what!=='handle')list.forEach((_,i)=>{if(on.has(i))add('area-on',fill(i));});if(hoverArea>=0&&hoverArea<list.length)add('area-hover',fill(hoverArea));

@@ -12,6 +12,7 @@
  * - `replay`: every recorded command as canonical replay text, one per line,
  *   runnable by the headless command runner (comment lines are skipped).
  */
+import {nodeSketchIds} from './loft-feature.js';
 import type {CadDocument,SolidNode,Transform} from './document.js';
 import {compileCode} from './code.js';
 import {evaluateSketch,featureValue} from './features.js';
@@ -146,6 +147,7 @@ function referencedSketches(command:ApplySessionCommand):string[]{
   if(change.path[0]!=='nodes')continue;
   const value=change.path.length===2?stored(change.after):change.path.length===1?undefined:change.path[2]==='sketchId'?{sketchId:stored(change.after)}:undefined;
   if(record(value)&&typeof value.sketchId==='string')ids.push(value.sketchId);
+  if(record(value)&&'kind' in value&&value.kind==='loft')ids.push(...nodeSketchIds(value as unknown as SolidNode));
   {const all=stored(change.after);if(change.path.length===1&&record(all))for(const node of Object.values(all))if(record(node)&&typeof node.sketchId==='string')ids.push(node.sketchId);}
  }
  return ids;

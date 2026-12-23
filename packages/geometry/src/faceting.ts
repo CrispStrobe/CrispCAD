@@ -225,7 +225,7 @@ export function nodeFaceting(doc:CadDocument,id:string,tools:FacetingTools,cache
    case 'pattern':{const f=under(node.source);return {volume:f.volume*evaluatePattern(node,doc).count,sag:f.sag};}
    case 'boolean':return total(node.inputs.map(under));
    case 'instance':{const source=doc.nodes[node.source];under(node.source);return scaled(cache.get('local:'+node.source)??NONE,source.transform.scale);}
-   case 'exact-feature':case 'exact-body':{
+   case 'exact-feature':case 'loft':case 'exact-body':{
     const mesh=tools.local(id).getMesh(),positions=Array.from({length:3*mesh.numVert},(_,i)=>mesh.vertProperties[Math.floor(i/3)*mesh.numProp+i%3]),{sag,area}=curvedSurface(positions,mesh.triVerts),most=Math.min(sag*1.5,tools.displaySag(node));
     return {volume:most*area,sag:most};
    }

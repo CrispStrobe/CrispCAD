@@ -78,6 +78,8 @@ const paths: Record<string, string> = {
   'Show workplane': 'M12 3 23 12l-11 9L1 12Z M6 8l11 9 M6 16 17 7',
   'Multi-select': 'M3 3h7v7H3Z M14 3h7v7h-7Z M3 14h7v7H3Z M14 18l3 3 5-7',
   // Standard actions (iconButton): close, add, remove.
+  Loft: 'M5 20h14 M8 4h8 M5 20C6 13 9 10 8 4 M19 20c-1-7-4-10-3-16',
+  'Move up': 'M12 19V5 M6 11l6-6 6 6',
   Close: 'M6 6l12 12 M18 6 6 18',
   Add: 'M12 5v14 M5 12h14',
   Remove: 'M5 12h14',

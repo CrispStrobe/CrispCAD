@@ -190,6 +190,18 @@ export function nameLoft(k:ExactKernel,solid:ExactSolid,sections:readonly (reado
   return [...new Set(found[face.index])].sort(natural)[0];
  },prefix);
 }
+/** Faces of a skin through sketches: its ends, and its sides after the part of the sketch they start at. */
+export function nameSkin(k:ExactKernel,solid:ExactSolid,sections:readonly {frame:{origin:P3;u:P3;v:P3;n:P3};source:OutlineSource}[],prefix=''):ExactSolid{
+ const topology=k.topology(solid),size=topology.edges.reduce((m,e)=>e.points.reduce((n,p)=>Math.max(n,...p.map(Math.abs)),m),1),found=topology.faces.map(():string[]=>[]);
+ const local=({origin,u,v,n}:{origin:P3;u:P3;v:P3;n:P3},p:P3):P3=>{const d=minus(p,origin);return [dot(d,u),dot(d,v),dot(d,n)];};
+ sections.forEach(({frame,source},r)=>{for(const edge of topology.edges){
+  const points=edge.points.map(p=>local(frame,p));if(!points.every(p=>Math.abs(p[2])<1e-6*size))continue;
+  const m=middleOf(points),a=points[0],b=points.at(-1)!,near=source([m[0],m[1]],[[a[0],a[1]],[b[0],b[1]]]);
+  if(near&&near.d<1e-4*size)for(const f of edge.faces)found[f].push(r?`r${r}.${near.id}`:near.id);
+ }});
+ const cap=(face:ExactFaceInfo,r:number)=>face.surface==='plane'&&Math.abs(dot(face.normal,sections[r].frame.n))>1-1e-9&&Math.abs(local(sections[r].frame,face.point)[2])<1e-6*size;
+ return nameAll(k,solid,topology,face=>cap(face,0)?'b':cap(face,sections.length-1)?'t':found[face.index].filter(id=>!/^r\d/.test(id)).sort(natural)[0]??found[face.index].sort(natural)[0],prefix);
+}
 /** Faces of a box with every edge rounded, after the corner, edge or side they lie at. */
 export function nameRoundedBox(k:ExactKernel,solid:ExactSolid,prefix=''):ExactSolid{
  const topology=k.topology(solid),{min,max}=k.bbox(solid),middles=faceMiddles(topology);

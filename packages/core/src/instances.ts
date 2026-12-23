@@ -18,6 +18,7 @@ import {t} from './i18n.js';
 import type {CadDocument,SolidNode,Transform,Vec3} from './document.js';
 import {eulerFromMatrix,rotationMatrix} from './fasteners.js';
 import {isSketchFeature} from './features.js';
+import {mapLoftSketches} from './loft-feature.js';
 import {mapExactFeatureIds} from './exact-feature.js';
 
 export const INSTANCE_DOCUMENT_VERSION=51;
@@ -103,11 +104,13 @@ export function materializeInstance(d:CadDocument,id:string,from:CadDocument,mak
   if(n.kind==='boolean')n.inputs=n.inputs.map(copy);
   if(n.kind==='mirror'||n.kind==='split'||n.kind==='rib'||n.kind==='pattern'||n.kind==='exact-feature')n.source=copy(n.source);
   if(n.kind==='exact-feature')Object.assign(n,mapExactFeatureIds(n,old=>map.get(old)));
-  if(isSketchFeature(n)||n.kind==='rib'){
-   let sketchId=sketches.get(n.sketchId);
-   if(!sketchId){sketchId=makeId();sketches.set(n.sketchId,sketchId);const sketch=structuredClone(from.sketches![n.sketchId]);sketch.id=sketchId;sketch.profile.id=makeId();delete sketch.artworkSourceId;delete sketch.artworkProfile;(d.sketches??={})[sketchId]=sketch;}
-   n.sketchId=sketchId;
-  }
+  const copySketch=(old:string)=>{
+   let sketchId=sketches.get(old);
+   if(!sketchId){sketchId=makeId();sketches.set(old,sketchId);const sketch=structuredClone(from.sketches![old]);sketch.id=sketchId;sketch.profile.id=makeId();delete sketch.artworkSourceId;delete sketch.artworkProfile;(d.sketches??={})[sketchId]=sketch;}
+   return sketchId;
+  };
+  if(isSketchFeature(n)||n.kind==='rib')n.sketchId=copySketch(n.sketchId);
+  if(n.kind==='loft')mapLoftSketches(n,copySketch);
   d.nodes[next]=n;return next;
  };
  copy(sourceId);

@@ -7,7 +7,7 @@
 // - a fillet, chamfer, shell or draft has no second kernel: its source is checked as above, and its result against
 //   the most such an operation can add or take away. What is built on top of it uses its mesh in the comparison.
 // A result that fails is refused by name. Nothing falls back to the mesh.
-import {compileCode,documentGeometryKey,exactFeatureKey,modelInputs,t} from '@brickwright/cad-core';
+import {compileCode,loftKey,documentGeometryKey,exactFeatureKey,modelInputs,t} from '@brickwright/cad-core';
 import {meshVolume} from './display-mesh.js';
 import type {CadDocument,EvaluatedExactFeature,ExactFeatureDisplay,SolidNode} from '@brickwright/cad-core';
 import {curvedSurface} from '@brickwright/cad-geometry/faceting';
@@ -111,13 +111,15 @@ export interface LoweringChecks {
  body(doc:CadDocument,id:string,solid:ExactSolid):void;
  /** Check an exact feature's result against its source, and keep it for what is built on it. */
  feature(doc:CadDocument,node:SolidNode,feature:EvaluatedExactFeature,source:ExactSolid,solid:ExactSolid,display:()=>Omit<ExactFeatureDisplay,'sourceKey'>):void;
+ /** Keep a body only this kernel builds for what is built on it. */
+ shown(doc:CadDocument,node:SolidNode,display:()=>Omit<ExactFeatureDisplay,'sourceKey'>):void;
 }
 export function loweringChecks(k:ExactKernel):LoweringChecks|undefined{
  const guard=guards.get(k);if(!guard)return undefined;
  const displays=new Map<string,()=>ExactDisplayMesh>();
  return {
   body(doc,id,solid){
-   const node=doc.nodes[id];if(node.kind==='exact-feature'||node.kind==='code'&&compileCode(node.program).usesExactPostOp)return; // exact post-ops have no independent Manifold witness
+   const node=doc.nodes[id];if(node.kind==='exact-feature'||node.kind==='loft'||node.kind==='code'&&compileCode(node.program).usesExactPostOp)return; // exact post-ops have no independent Manifold witness
    const key=bodyKey(doc,id);let witness=guard.seen.get(key);
    if(!witness){
     witness=guard.mesh.witness(doc,id,new Map([...displays].map(([feature,make])=>[feature,make()])),k.volume(solid));
@@ -128,10 +130,13 @@ export function loweringChecks(k:ExactKernel):LoweringChecks|undefined{
   },
   feature(doc,node,feature,source,solid,display){
    checkFeature(k,node.name,feature,source,solid);
+   this.shown(doc,node,display);
+  },
+  shown(doc,node,display){
    let made:ExactDisplayMesh|undefined;
    displays.set(node.id,()=>{
     if(made)return made;
-    const stored=node.kind==='exact-feature'&&node.display?.sourceKey===exactFeatureKey(doc,node.id)?node.display:undefined;
+    const stored=node.kind==='exact-feature'&&node.display?.sourceKey===exactFeatureKey(doc,node.id)||node.kind==='loft'&&node.display?.sourceKey===loftKey(doc,node.id)?node.display:undefined;
     return made={...(stored??display()),sag:DISPLAY_SAG};
    });
   },
