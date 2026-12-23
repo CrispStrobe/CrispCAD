@@ -38,7 +38,15 @@ export type DrawnMaker={id:string}&(
   /** Document version 96: the curves, or makers of curves, the base line follows one after the other, from the point on; `flip`: the other way, on their other side. */
   along?:string[];flip?:true;letters?:LetterPlace[]}
  /** Edges of the face the sketch lies on, by name; null: taken out again. */
- |{kind:'face';edges:(ExactEdgeReference|null)[]});
+ |({kind:'face';edges:(ExactEdgeReference|null)[]}&Partial<OtherBody>));
+/** Document version 97: the edges belong to another body than the one the sketch lies on. */
+export interface OtherBody {
+ body:string;
+ /** Where that body lay, seen from where the sketch lies (3 × 4, by rows), when its edges were taken: moving a body changes no sketch. */
+ place:number[];
+ /** The body's shape as the lines were last read from it (bodyFollowKey). */
+ was:string;
+}
 export type MakerKind=DrawnMaker['kind'];
 
 const MADE=/^([0-9a-z]{6})[xy][0-9a-z]+$/;
@@ -212,7 +220,15 @@ export function facePieces(maker:string,edges:readonly (Pick<SketchDrawingProfil
 /** Which edge of a face maker a curve comes from. */
 export const madeEdge=(id:string):number=>parseInt(id.slice(7,9),36);
 /** Edges named after a copied body's own faces. */
-export function mapMakerFaces(profile:Pick<SketchDrawingProfile,'made'>,map:(id:string)=>string|undefined):void{for(const maker of profile.made??[])if(maker.kind==='face')maker.edges=maker.edges.map(edge=>edge&&mapEdgeReferenceIds({references:[edge]},map).references[0]);}
+export function mapMakerFaces(profile:Pick<SketchDrawingProfile,'made'>,map:(id:string)=>string|undefined):void{
+ for(const maker of profile.made??[])if(maker.kind==='face'){
+  // Those of other bodies: copyFollowedBodies.
+  if(maker.body!==undefined)continue;
+  maker.edges=maker.edges.map(edge=>edge&&mapEdgeReferenceIds({references:[edge]},map).references[0]);
+ }
+}
+/** The other bodies whose edges a sketch uses. */
+export const otherBodies=(profile:{made?:readonly DrawnMaker[]}|{kind:string}):(DrawnMaker&{kind:'face'}&OtherBody)[]=>('made' in profile?profile.made??[]:[]).filter((m):m is DrawnMaker&{kind:'face'}&OtherBody=>m.kind==='face'&&m.body!==undefined);
 
 // ---- Patterns -----------------------------------------------------------------------------------------
 export const MAX_PATTERN_COPIES=400;
@@ -295,7 +311,7 @@ export function madeHolds(profile:SketchDrawingProfile,value:DrawnValue):boolean
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const scalar=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=1e5||typeof v==='string'&&!!v.trim()&&v.length<=160;
 const near=(v:unknown,n:number):v is number[]=>Array.isArray(v)&&v.length===n&&v.every(x=>typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<=1e5);
-const KEYS:Record<MakerKind,readonly string[]>={rows:['of','count','across','rows','up'],round:['of','middle','count','angle'],curve:['through','handles','closed'],text:['at','text','font','size','angle','drawn','along','flip','letters'],face:['edges']};
+const KEYS:Record<MakerKind,readonly string[]>={rows:['of','count','across','rows','up'],round:['of','middle','count','angle'],curve:['through','handles','closed'],text:['at','text','font','size','angle','drawn','along','flip','letters'],face:['edges','body','place','was']};
 const lettersFit=(v:unknown,count:number)=>Array.isArray(v)&&v.length>0&&v.length<=200&&v.every(l=>record(l)&&Object.keys(l).length===4&&Number.isInteger(l.curves)&&(l.curves as number)>0&&typeof l.middle==='number'&&Number.isFinite(l.middle)&&near(l.at,2)&&typeof l.angle==='number'&&Number.isFinite(l.angle))&&v.reduce((n,l)=>n+l.curves,0)===count;
 /** Whether a sketch holds text that follows lines (document version 96). */
 export const hasTextAlong=(profile:Pick<SketchDrawingProfile,'made'>):boolean=>!!profile.made?.some(m=>m.kind==='text'&&(m.along||m.letters));
@@ -310,7 +326,8 @@ export function checkMakers(value:unknown,points:Readonly<Record<string,unknown>
    m.kind==='round'?of(m.of)&&drawn(m.middle)&&scalar(m.count)&&scalar(m.angle):
    m.kind==='curve'?Array.isArray(m.through)&&m.through.length>=(m.closed?3:2)&&m.through.length<=200&&new Set(m.through).size===m.through.length&&m.through.every(id=>drawn(id)&&!own(id as string))&&(m.closed===undefined||m.closed===true)&&(m.handles===undefined||Array.isArray(m.handles)&&m.handles.length===m.through.length&&m.handles.every(h=>h===null||near(h,4))):
    m.kind==='text'?drawn(m.at)&&typeof m.text==='string'&&!!m.text.trim()&&m.text.length<=200&&SKETCH_FONTS.includes(m.font as SketchFont)&&scalar(m.size)&&scalar(m.angle)&&record(m.drawn)&&Object.keys(m.drawn).length===3&&near(m.drawn.at,2)&&typeof m.drawn.size==='number'&&m.drawn.size>0&&m.drawn.size<=1e4&&typeof m.drawn.angle==='number'&&Number.isFinite(m.drawn.angle)&&(m.along===undefined?m.flip===undefined:of(m.along)&&m.letters!==undefined&&(m.flip===undefined||m.flip===true))&&(m.letters===undefined||lettersFit(m.letters,[...curves].filter(own).length)):
-   Array.isArray(m.edges)&&m.edges.length>0&&m.edges.length<=256&&m.edges.some(Boolean)&&m.edges.every(e=>e===null||isEdge(e));
+   Array.isArray(m.edges)&&m.edges.length>0&&m.edges.length<=256&&m.edges.some(Boolean)&&m.edges.every(e=>e===null||isEdge(e))&&(m.body===undefined?m.place===undefined&&m.was===undefined:
+    typeof m.body==='string'&&/^[\w-]{1,128}$/.test(m.body)&&Array.isArray(m.place)&&m.place.length===12&&m.place.every(v=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=1e9)&&typeof m.was==='string'&&/^[\w:.-]{1,128}$/.test(m.was));
   ids.add(m.id);return fits;
  });
 }

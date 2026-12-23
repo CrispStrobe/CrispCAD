@@ -4,17 +4,25 @@
  * again, they are read from the body as it is now, and the sketch's rules are solved with them.
  */
 import {t} from './i18n.js';
+import {modelInputs} from './document.js';
 import type {CadDocument} from './document.js';
+import {bodyFollowKey,sketchBehind} from './exact-feature.js';
+import {isFacePlane} from './features.js';
+import {seenFrom} from './followed-bodies.js';
+import {nodeSketchIds} from './loft-feature.js';
+import {sketchPlaneFrame} from './loft-sweep.js';
 import {describeFaceName,formatEdgeReference} from './exact-edge-references.js';
 import type {ExactEdgeReference} from './exact-edge-references.js';
-import type {ExactCommandHost} from './exact-commands.js';
+import type {ExactCommandHost,ExactCommandResult,ExactKernelReport} from './exact-commands.js';
 import {faceSketchFrame,flatFaceOf} from './face-sketch.js';
+import type {FaceFrame} from './face-sketch.js';
 import {bodyAlone} from './face-sketch-commands.js';
 import type {SketchDrawingProfile} from './sketch-drawing.js';
 import {dist} from './sketch-curves.js';
 import type {SketchPoint} from './sketch-outline.js';
 import {curvesOfPolylines,curvesOfProjected} from './sketch-infer.js';
-import {facePieces,replaceMade} from './sketch-made.js';
+import {facePieces,otherBodies,replaceMade} from './sketch-made.js';
+import type {OtherBody} from './sketch-made.js';
 import {solveDrawingFor} from './sketch-rules.js';
 import type {SketchSolver} from './sketch-rules.js';
 
@@ -41,25 +49,68 @@ export function edgesForSketch(edges:readonly {readonly points:readonly (readonl
   if(!on&&(seen.has(name)||line.every(p=>dist(p,line[0])<1e-3)))return false;seen.add(name);return true;
  });
 }
-/** The model with the sketches of these features (sources first) on the edges as they are now, and the sketches that changed. */
-export async function followFaceEdges(document:CadDocument,host:ExactCommandHost,features:readonly string[],options:{signal?:AbortSignal;solve?:SketchSolver}={}):Promise<{document:CadDocument;sketches:Map<string,SketchDrawingProfile>}>{
- const sketches=new Map<string,SketchDrawingProfile>();
- for(const feature of features){
-  const used=faceEdgeSketch(document,feature);if(!used)continue;const {source,face}=used,name=document.sketches![used.id].name;
-  const body=bodyAlone(document,source),listed=await host.run({operation:'edges',document:body,bodies:[source]},options.signal),faces=await host.run({operation:'faces',document:body,bodies:[source]},options.signal);
-  if(listed.operation!=='edges'||faces.operation!=='faces')throw new Error(t('The exact kernel returned an unexpected result.'));
-  const frame=faceSketchFrame(document,source,face,flatFaceOf((faces.bodies[0]?.faces??[]).filter(f=>f.name===face),()=>describeFaceName(document,face))),edges=listed.bodies[0]?.edges??[];
-  const local=(p:readonly number[]):SketchPoint=>{const d=p.map((v,i)=>v-frame.origin[i]);return [d[0]*frame.u[0]+d[1]*frame.u[1]+d[2]*frame.u[2],d[0]*frame.v[0]+d[1]*frame.v[1]+d[2]*frame.v[2]];};
-  const next=structuredClone(used.profile);
-  for(const maker of next.made!)if(maker.kind==='face')replaceMade(next,maker.id,facePieces(maker.id,maker.edges.map(edge=>{
-   if(!edge)return undefined;const key=formatEdgeReference(edge),pair=edges.filter(e=>e.reference?.faces[0]===edge.faces[0]&&e.reference.faces[1]===edge.faces[1]),found=pair.find(e=>formatEdgeReference(e.reference!)===key)??(pair.length===1?pair[0]:undefined);
-   if(!found)throw new Error(t`“${name}” uses an edge of its face that is gone: ${edge.faces.map(f=>describeFaceName(document,f)).join(' / ')}. Open the sketch and take that line out.`);
-   return edgeCurves(edge,face,found.points.map(local));
-  })));
-  if(alike(next,used.profile))continue;
-  let solved:SketchDrawingProfile;try{solved=await solveDrawingFor(next,document,options.solve,options.signal??new AbortController().signal);}
+/** The edges of another body as a sketch can use them: dropped straight onto its plane. `see` takes a point of an edge there. */
+export const edgesOfOther=(edges:readonly {readonly points:readonly (readonly number[])[];readonly reference?:ExactEdgeReference}[],see:(p:readonly number[])=>SketchPoint):(SketchableEdge&{readonly lines:Pick<SketchDrawingProfile,'points'|'curves'>})[]=>
+ edgesForSketch(edges,'',see).map(edge=>({...edge,lines:curvesOfProjected(edge.line)}));
+/** From points of the model, or of the frame the body with the face is placed in, to the sketch's X and Y. */
+export const onFrame=(frame:FaceFrame)=>(p:readonly number[]):SketchPoint=>{const d=p.map((v,i)=>v-frame.origin[i]),along=(a:readonly number[])=>d[0]*a[0]+d[1]*a[1]+d[2]*a[2];return [along(frame.u),along(frame.v)];};
+type ListedEdges=Extract<ExactCommandResult,{operation:'edges'}>;
+/** Edges of a body read off the body alone. */
+export async function listedEdges(document:CadDocument,host:ExactCommandHost,body:string,signal?:AbortSignal):Promise<ListedEdges>{
+ const listed=await host.run({operation:'edges',document:bodyAlone(document,body),bodies:[body]},signal);
+ if(listed.operation!=='edges')throw new Error(t('The exact kernel returned an unexpected result.'));return listed;
+}
+/** Sketches that follow bodies, those further down first: `source` is the body whose face one lies on. */
+function followers(doc:CadDocument,features:ReadonlySet<string>):{id:string;source?:string}[]{
+ const found:{id:string;source?:string}[]=[],seen=new Set<string>(),done=new Set<string>();
+ const sketch=(id:string,source?:string)=>{
+  const profile=doc.sketches?.[id]?.profile;if(!profile||done.has(id)||profile.kind!=='drawing')return;done.add(id);
+  otherBodies(profile).forEach(m=>node(m.body));if(profile.made?.some(m=>m.kind==='face'))found.push({id,...(source?{source}:{})});
+ };
+ const node=(id:string)=>{
+  const n=doc.nodes[id];if(!n||seen.has(id))return;seen.add(id);modelInputs(n).forEach(node);
+  const face=faceEdgeSketch(doc,id);if(face){if(features.has(id)||otherBodies(face.profile).length)sketch(face.id,face.source);}else nodeSketchIds(n).forEach(key=>sketch(key));
+ };
+ doc.roots.forEach(node);
+ for(const s of Object.values(doc.sketches??{}))if(!isFacePlane(s.plane))sketch(s.id);
+ return found;
+}
+/**
+ * The model with its sketches on the edges as they are now, and the sketches that changed: those of `features`, and every one
+ * that uses edges of another body that has another shape since.
+ */
+export async function followFaceEdges(document:CadDocument,host:ExactCommandHost,features:readonly string[],options:{signal?:AbortSignal;solve?:SketchSolver}={}):Promise<{document:CadDocument;sketches:Map<string,SketchDrawingProfile>;kernel?:ExactKernelReport}>{
+ const sketches=new Map<string,SketchDrawingProfile>(),wanted=new Set(features);let kernel:ExactKernelReport|undefined;
+ for(const {id,source} of followers(document,wanted)){
+  const sketch=document.sketches![id],profile=sketch.profile as SketchDrawingProfile,{name}=sketch,own=profile.made!.some(m=>m.kind==='face'&&m.body===undefined),behind=sketchBehind(document,id);
+  if(!behind&&!(source&&Object.values(document.nodes).some(n=>wanted.has(n.id)&&n.kind==='exact-feature'&&n.sketchId===id)))continue;
+  let frame:FaceFrame,edges:ListedEdges['bodies'][number]['edges']=[];const face=isFacePlane(sketch.plane)?sketch.plane.face:'';
+  if(source){
+   const [listed,faces]=await Promise.all([own?listedEdges(document,host,source,options.signal):undefined,host.run({operation:'faces',document:bodyAlone(document,source),bodies:[source]},options.signal)]);
+   if(faces.operation!=='faces')throw new Error(t('The exact kernel returned an unexpected result.'));kernel=faces.kernel;
+   frame=faceSketchFrame(document,source,face,flatFaceOf((faces.bodies[0]?.faces??[]).filter(f=>f.name===face),()=>describeFaceName(document,face)));edges=listed?.bodies[0]?.edges??[];
+  }else frame=sketchPlaneFrame(document,sketch.plane);
+  const local=onFrame(frame),next=structuredClone(profile);
+  for(const maker of next.made!)if(maker.kind==='face'){
+   let from=edges,lines=(edge:ExactEdgeReference,points:readonly (readonly number[])[])=>edgeCurves(edge,face,points.map(local));const of=maker.body===undefined?undefined:maker as OtherBody;
+   if(of){
+    // Lines on a body that was deleted stay where they were.
+    if(!document.nodes[of.body])continue;
+    const listed=await listedEdges(document,host,of.body,options.signal),see=seenFrom(document,of);kernel=listed.kernel;from=listed.bodies[0]?.edges??[];lines=(_,points)=>curvesOfProjected(points.map(p=>local(see(p))));
+   }
+   replaceMade(next,maker.id,facePieces(maker.id,maker.edges.map(edge=>{
+    if(!edge)return undefined;const key=formatEdgeReference(edge),pair=from.filter(e=>e.reference?.faces[0]===edge.faces[0]&&e.reference.faces[1]===edge.faces[1]),found=pair.find(e=>formatEdgeReference(e.reference!)===key)??(pair.length===1?pair[0]:undefined),where=edge.faces.map(f=>describeFaceName(document,f)).join(' / ');
+    if(!found)throw new Error(of?t`“${name}” uses an edge of ${document.nodes[of.body].name} that is gone: ${where}. Open the sketch and take that line out.`:t`“${name}” uses an edge of its face that is gone: ${where}. Open the sketch and take that line out.`);
+    return lines(edge,found.points);
+   })));
+   if(of)maker.was=bodyFollowKey(document,of.body);
+  }
+  const same=alike(next,profile);if(same&&!behind)continue;
+  let solved=next;
+  if(!same)try{solved=await solveDrawingFor(next,document,options.solve,options.signal??new AbortController().signal);}
   catch(error){throw new Error(t`Sketch “${name}”: ${error instanceof Error?error.message:String(error)}`);}
-  sketches.set(used.id,solved);document={...document,sketches:{...document.sketches,[used.id]:{...document.sketches![used.id],profile:solved}}};
+  else solved={...profile,made:next.made};
+  sketches.set(id,solved);document={...document,sketches:{...document.sketches,[id]:{...sketch,profile:solved}}};
  }
- return {document,sketches};
+ return {document,sketches,...(kernel?{kernel}:{})};
 }

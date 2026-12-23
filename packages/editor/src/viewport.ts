@@ -959,6 +959,8 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       };
     },
     get partPicking(){return !!partPick;},
+    /** The bodies under a place in the view, nearest first, also those behind others. */
+    bodiesAt(clientX:number,clientY:number):readonly string[]{const rect=canvas.getBoundingClientRect();edgeRay(clientX-rect.left,clientY-rect.top);return [...new Set(raycastMeshes(meshes.values()).flatMap(hit=>hit.object.userData.id?[hit.object.userData.id as string]:[]))];},
     /** One finger or the first button draws instead of turning the view (a sketch); two fingers and the other buttons still move it. */
     holdTurning():()=>void{const before=orbit.enableRotate;orbit.enableRotate=false;return ()=>{orbit.enableRotate=before;};},
     /** Called after each drawn frame; returns a function that removes the listener. */

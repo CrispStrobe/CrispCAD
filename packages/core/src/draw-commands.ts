@@ -21,7 +21,11 @@ import {arrangeDrawing,drawingRegions,drawnRuleParts,nearestOnDrawn} from './ske
 import type {DrawnCurve,DrawnRule,SketchDrawingProfile} from './sketch-drawing.js';
 import {dist,shapeOf,at as along} from './sketch-curves.js';
 import {SketchDraft,drawnRuleGroup,emptyDrawing,measuredRule,offeredRules} from './sketch-edit.js';
-import {edgeCurves,edgesForSketch} from './face-edges.js';
+import {edgeCurves,edgesForSketch,edgesOfOther,listedEdges,onFrame} from './face-edges.js';
+import {bodiesToFollow,followBody,seenFrom,sketchHome} from './followed-bodies.js';
+import {nodeSketchIds} from './loft-feature.js';
+import {sketchPlaneFrame} from './loft-sweep.js';
+import type {OtherBody} from './sketch-made.js';
 import {SKETCH_FONTS,madeCurves,makerOf,textRunsBack} from './sketch-made.js';
 import {placePoint} from './sketch-infer.js';
 import type {DrawnMaker,LetterOutlines,SketchFont} from './sketch-made.js';
@@ -44,7 +48,7 @@ const usage=()=>t('Usage: draw-sketch show <sketch> | draw-sketch new "name" [--
 const STEPS:Record<string,string>={
  line:'line X,Y X,Y … [close]',arc:'arc X,Y through X,Y',circle:'circle X,Y <diameter>',rect:'rect X,Y X,Y','middle-rect':'middle-rect X,Y X,Y',polygon:'polygon X,Y X,Y <sides>',star:'star X,Y X,Y <tips>',
  slot:'slot X,Y X,Y <width>',ellipse:'ellipse X,Y X,Y <half axis>',curve:'curve X,Y X,Y … [close]',text:'text X,Y "words" [height <mm>] [angle <deg>] [font sans|serif|mono] [along <line> [flip]]',
- rows:'rows <line> … count <n> across <mm> [rows <n> up <mm>]',round:'round <line> … about X,Y count <n> [angle <deg>]',edges:'edges all | edges @X,Y …',
+ rows:'rows <line> … count <n> across <mm> [rows <n> up <mm>]',round:'round <line> … about X,Y count <n> [angle <deg>]',edges:'edges all | edges @X,Y … [of "body"]',
  rule:'rule horizontal|vertical|parallel|perpendicular|equal|collinear|tangent|concentric|on|midpoint|symmetric|fix <points and lines>',size:'size <value> <points and lines> [x|y]',
  set:'set <size> <value> | set <pattern or text> [count <n>] [across <mm>] [rows <n>] [up <mm>] [angle <deg>] [height <mm>] [text "words"] [font <font>] [along <line>|none] [flip]',
  fillet:'fillet <radius> X,Y …',chamfer:'chamfer <size> X,Y …',trim:'trim @X,Y …',split:'split @X,Y …',offset:'offset <distance> <line>',mirror:'mirror <axis> <line> …',move:'move <dx>,<dy> <line> …',helper:'helper <line> …',apart:'apart <pattern, curve, text or edges>',remove:'remove <points, lines, sizes or rules>'};
@@ -79,7 +83,7 @@ function describeMaker(p:SketchDrawingProfile,m:DrawnMaker):string{
   case 'round':return `round about ${spot(p.points[m.middle])} count ${m.count} angle ${m.angle}`;
   case 'curve':return `curve ${m.through.map(id=>spot(p.points[id])).join(' ')}${m.closed?' close':''}`;
   case 'text':return `text ${spot(p.points[m.at])} ${JSON.stringify(m.text)} height ${m.size} angle ${m.angle} font ${m.font}${m.along?` along ${m.along.slice(0,4).join(',')}${m.along.length>4?',…':''}${m.flip?' flip':''}`:''}`;
-  case 'face':return `edges (${m.edges.filter(Boolean).length})`;
+  case 'face':return `edges (${m.edges.filter(Boolean).length})${m.body?` of ${m.body}`:''}`;
  }
 }
 /** A sketch in words: every part with the name other commands take. */
@@ -135,14 +139,26 @@ export async function runDrawCommand(session:CadSession,tail:string,host:DrawHos
   return chooseFace(doc,owner[0],listed.bodies[0]?.faces??[],face,on as Vec3|undefined).plane;
  }
  /** The edges round the face the sketch lies on, in the sketch's own millimetres. */
- async function faceEdges():Promise<{edge:ExactEdgeReference;on:boolean;lines:Pick<SketchDrawingProfile,'points'|'curves'>}[]>{
-  if(typeof plane!=='object'||!('face' in plane)||plane.at)throw new Error(t('Only a sketch on a flat face has edges to use.'));if(!host.exact)throw new Error(t('The exact kernel is not available in this host.'));
-  const face=plane.face,user=sketch&&Object.values(doc.nodes).find(n=>n.kind==='exact-feature'&&n.sketchId===sketch.id),body=user&&'source' in user?user.source:faceSketchBody(doc,face);if(!body)throw new Error(t('Only a sketch on a face has edges to use.'));
-  const alone=bodyAlone(doc,body),edges=await host.exact.run({operation:'edges',document:alone,bodies:[body]},host.signal),faces=await host.exact.run({operation:'faces',document:alone,bodies:[body]},host.signal);
-  if(edges.operation!=='edges'||faces.operation!=='faces')throw new Error(t('The exact kernel returned an unexpected result.'));
-  const of=faces.bodies[0]?.faces.find(f=>f.name===face);if(!of)throw new Error(t('Only a sketch on a face has edges to use.'));const frame=faceSketchFrame(doc,body,face,of);
-  const local=(p:readonly number[]):SketchPoint=>{const d=p.map((v,i)=>v-frame.origin[i]),on=(a:readonly number[])=>d[0]*a[0]+d[1]*a[1]+d[2]*a[2];return [on(frame.u),on(frame.v)];};
+ async function faceEdges(named?:string):Promise<{edge:ExactEdgeReference;on:boolean;lines:Pick<SketchDrawingProfile,'points'|'curves'>;of?:OtherBody}[]>{
+  if(named!==undefined)return otherEdges(named);
+  if(typeof plane!=='object'||!('face' in plane)||plane.at)throw new Error(t('Only a sketch on a flat face has edges to use. Name another body with: of "body".'));if(!host.exact)throw new Error(t('The exact kernel is not available in this host.'));
+  const face=plane.face,{body,frame}=await faceFrame(face),edges=await listedEdges(doc,host.exact,body,host.signal),local=onFrame(frame);
   return edgesForSketch(edges.bodies[0]?.edges??[],face,local).map(({edge,on,line})=>({edge,on,lines:edgeCurves(edge,face,line)}));
+ }
+
+ /** The body a sketch on a flat face lies on, and where the face lies on it. */
+ async function faceFrame(face:string){
+  const user=sketch&&Object.values(doc.nodes).find(n=>n.kind==='exact-feature'&&n.sketchId===sketch.id),body=user&&'source' in user?user.source:faceSketchBody(doc,face);if(!body)throw new Error(t('Only a sketch on a face has edges to use.'));
+  const faces=await host.exact!.run({operation:'faces',document:bodyAlone(doc,body),bodies:[body]},host.signal);if(faces.operation!=='faces')throw new Error(t('The exact kernel returned an unexpected result.'));
+  const of=faces.bodies[0]?.faces.find(f=>f.name===face);if(!of)throw new Error(t('Only a sketch on a face has edges to use.'));return {body,frame:faceSketchFrame(doc,body,face,of)};
+ }
+ /** The edges of another body, dropped onto the sketch. */
+ async function otherEdges(name:string){
+  if(typeof plane==='object'&&'at' in plane)throw new Error(t('A sketch on a curved face cannot use edges of bodies.'));if(!host.exact)throw new Error(t('The exact kernel is not available in this host.'));
+  const [body]=resolveExactTargets(session,JSON.stringify(name)),on=typeof plane==='object'&&'face' in plane?await faceFrame(plane.face):undefined;
+  if(!bodiesToFollow(doc,sketch?.id,on?.body).includes(body))throw new Error(on&&bodiesToFollow(doc,sketch?.id).includes(body)?t`${doc.nodes[body].name} is the body the sketch lies on: leave out “of”.`:t`${doc.nodes[body].name} is made with this sketch, so its edges cannot be used.`);
+  const user=on?undefined:sketch&&Object.values(doc.nodes).find(n=>nodeSketchIds(n).includes(sketch.id)&&n.kind!=='loft'),of=followBody(doc,body,sketchHome(doc,on?{face:on.body}:{feature:user?.id})),see=seenFrom(doc,of),local=onFrame(on?.frame??sketchPlaneFrame(doc,plane));
+  return edgesOfOther((await listedEdges(doc,host.exact,body,host.signal)).bodies[0]?.edges??[],p=>local(see(p))).map(({edge,on,lines})=>({edge,on,lines,of}));
  }
 
  async function run(step:string):Promise<void>{
@@ -196,8 +212,8 @@ export async function runDrawCommand(session:CadSession,tail:string,host:DrawHos
    case 'rows':{const count=option('count'),across=option('across'),rows=option('rows'),up=option('up');if(!rows&&(!count||!across)||rows&&!up)throw wrong();draft.repeat(curves(words),{kind:'rows',count:count?scalar(count,'scalar'):1,across:across?scalar(across):scalar(up),...(rows?{rows:scalar(rows,'scalar'),up:scalar(up)}:{})},value);return;}
    case 'round':{const about=option('about'),count=option('count'),angle=option('angle');if(!about||!count)throw wrong();const ids=curves(words);draft.repeat(ids,{kind:'round',middle:draft.point(place(about)),count:scalar(count,'scalar'),angle:angle?scalar(angle,'deg'):360},value);return;}
    case 'edges':{
-    if(!words.length)throw wrong();const found=await faceEdges(),all=words.length===1&&words[0].value.toLowerCase()==='all',chosen=all?found.filter(e=>e.on):words.map(w=>{const at=place(w),near=found.map(e=>({e,d:Math.min(...e.lines.curves.map(c=>nearestOnDrawn(e.lines,c,at)?.d??Infinity))})).sort((a,b)=>a.d-b.d||Number(b.e.on)-Number(a.e.on))[0];if(!near||near.d>.25)throw new Error(t`There is no edge of the body at ${w.value.replace(/^@/,'')}.`);return near.e;});
-    const lines=new Map(found.map(e=>[formatEdgeReference(e.edge),e.lines]));draft.useFaceEdges(chosen.map(e=>e.edge),edge=>lines.get(formatEdgeReference(edge)));return;
+    const other=option('of')?.value;if(!words.length)throw wrong();const found=await faceEdges(other),all=words.length===1&&words[0].value.toLowerCase()==='all',chosen=all?found.filter(e=>e.on||other!==undefined):words.map(w=>{const at=place(w),near=found.map(e=>({e,d:Math.min(...e.lines.curves.map(c=>nearestOnDrawn(e.lines,c,at)?.d??Infinity))})).sort((a,b)=>a.d-b.d||Number(b.e.on)-Number(a.e.on))[0];if(!near||near.d>.25)throw new Error(t`There is no edge of the body at ${w.value.replace(/^@/,'')}.`);return near.e;});
+    const lines=new Map(found.map(e=>[formatEdgeReference(e.edge),e.lines]));if(!chosen.length)throw new Error(t('There are no edges to use.'));draft.useFaceEdges(chosen.map(e=>e.edge),edge=>lines.get(formatEdgeReference(edge)),chosen[0].of);return;
    }
    case 'rule':{const [kind,...list]=words;if(!kind||!list.length)throw wrong();const {points,lines}=refs(list),rule=offeredRules(draft,points,lines).find(r=>r.kind===kind.value.toLowerCase());if(!rule)throw new Error(t`The rule ${kind.value} does not fit these points and lines.`);draft.rule(rule);return;}
    case 'size':{const x=flag('x'),y=flag('y'),[size,...list]=words;if(!size||!list.length||x&&y)throw wrong();const {points,lines}=refs(list),rule=measuredRule(draft,points,lines,x?'x':y?'y':undefined);if(!rule)throw new Error(t('There is no size between these points and lines.'));draft.rule({...rule,value:scalar(size,rule.kind==='angle'?'deg':'mm')} as typeof rule);return;}

@@ -24,6 +24,12 @@ is taken apart into plain lines first.
 side) and keeps where each letter stands (`letters`), so that letters can be moved with the line without the font. The point of the
 first letter lies on the line. Without its line the text is straight again.
 
+**Edges of other bodies** (document version 97, only when used; `packages/core/src/followed-bodies.ts`): the maker names the `body`, how it lay
+when its edges were taken (`place`, seen from the sketch) and the shape it had then (`was`, a key of what it is made of). The sketch
+follows the body's shape, not its place: bodies can be moved apart without a change to either. When the shape is another one, the
+features on the sketch are out of date, and sketches on planes are read again by the same recompute. Lines on a body that was deleted stay.
+A body cannot use edges of what is made from it. Taking one more edge of the same body reads all of them from where it lies now.
+
 ## Drawing
 
 | | |
@@ -40,7 +46,7 @@ first letter lies on the line. Without its line the text is straight again.
 
 Drag points and lines; the rules hold. Round and bevel corners, trim, offset, mirror, turn and size, flip, copy, smooth or
 corner points, helper lines, DXF and SVG import (DXF with open lines too). A pattern shows its count (`× 4`); a click on it changes
-count and spacing, formulas included. The body's edges can be used as lines, also those that do not lie on the face: they are dropped straight onto it. They follow the body: it is read again whenever the feature is
+count and spacing, formulas included. The body's edges can be used as lines, also those that do not lie on the face: they are dropped straight onto it. Edges of other bodies are offered when the pointer comes to them, also on planes. They follow the body: it is read again whenever the feature is
 computed, and an edge that is gone is named. For chosen
 lines a second bar offers the rules that fit. Blue can still move, dark is settled.
 
@@ -53,7 +59,7 @@ lines a second bar offers the rules that fit. Blue can still move, dark is settl
 | Lines that split areas; choose areas | – | ✓ | ✓ | ✓ |
 | Trim, offset, round, mirror, patterns | – | ✓ | in part | ✓ |
 | Polygon, star, smooth and corner points, flip, turn, size | ✓ | in part | in part | ✓ |
-| Edges of the body as lines, projected | – | ✓ follow | ✓ | ✓ follow |
+| Edges of the body and of other bodies as lines, projected | – | ✓ follow | ✓ | ✓ follow |
 | Curves with handles | ✓ | ✓ | – | ✓ |
 | Patterns whose count can be changed later | – | ✓ | – | ✓ |
 | Text that stays text | ✓ | ✓ | ✓ | ✓ |
@@ -84,10 +90,11 @@ draw-sketch new "Pocket" --face top --body "Block" : edges @20,0 @0,15 ; line 20
 draw-sketch new "Sign" --plane XZ : text 0,0 "Crisp" height 12 font serif
 draw-sketch new "Mark" --face <face> --body "Cup" --on 0,-20,0 : text -10,-4 "Cup 8" height 8
 face-sketch cut 1 --sketch "Mark"
+draw-sketch new "Hole" --face top --body "Block" : edges all of "Peg"
 draw-sketch show Plate
 draw-sketch Plate set 4k2m9x count 5 ; fillet 3 40,0 40,30
 ```
 
 ## Open
 
-- Edges of other bodies (projected).
+- Edges of other bodies: they are not lines to snap to until they are used, and one that was taken stays with the body as it was then: a round added to that body later is not seen.

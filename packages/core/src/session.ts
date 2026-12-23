@@ -15,8 +15,9 @@ import {ribInputs} from './rib-feature.js';
 import type {RibFeature,RibInputs} from './rib-feature.js';
 import {LOFT_INPUT_KEYS,loftInputs,loftKey,mapLoftSketches,nodeSketchIds} from './loft-feature.js';
 import type {LoftInputs} from './loft-feature.js';
-import {hasTextAlong} from './sketch-made.js';
-import {TEXT_ALONG_DOCUMENT_VERSION,CURVED_SKETCH_DOCUMENT_VERSION,LOFT_DOCUMENT_VERSION} from './document-version.js';
+import {hasTextAlong,otherBodies} from './sketch-made.js';
+import {copyFollowedBodies} from './followed-bodies.js';
+import {OTHER_BODY_EDGES_DOCUMENT_VERSION,TEXT_ALONG_DOCUMENT_VERSION,CURVED_SKETCH_DOCUMENT_VERSION,LOFT_DOCUMENT_VERSION} from './document-version.js';
 import type {SimulationSettings} from './simulation.js';
 import {mapMakerFaces} from './sketch-made.js';
 import {drawingHolds,solveDrawingFor} from './sketch-rules.js';
@@ -74,7 +75,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91|92|93|94|95|96){
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91|92|93|94|95|96|97){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -83,7 +84,7 @@ export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|3
 }
 function upgradeSketchProfile(doc:CadDocument,profile:SketchProfile){
   if(sketchOutlineProfiles(profile).some(outline=>needsExtendedSketchConstraintsVersion(outline.relations)))upgradeModelFeatures(doc,EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION);
-  if(profile.kind==='drawing')upgradeModelFeatures(doc,hasTextAlong(profile)?TEXT_ALONG_DOCUMENT_VERSION:profile.made?.length?SKETCH_MAKERS_DOCUMENT_VERSION:DRAWN_SKETCH_DOCUMENT_VERSION);
+  if(profile.kind==='drawing')upgradeModelFeatures(doc,otherBodies(profile).length?OTHER_BODY_EDGES_DOCUMENT_VERSION:hasTextAlong(profile)?TEXT_ALONG_DOCUMENT_VERSION:profile.made?.length?SKETCH_MAKERS_DOCUMENT_VERSION:DRAWN_SKETCH_DOCUMENT_VERSION);
   else if(profile.kind==='region'&&profile.edgeMatches!==undefined)upgradeModelFeatures(doc,38);
   else if(profile.kind==='region'&&profile.placements!==undefined)
     upgradeModelFeatures(doc,Array.isArray(profile.placements)&&profile.placements.some(
@@ -259,7 +260,7 @@ function insertFragment(d:CadDocument,source:CadDocument,placeRoot:(root:SolidNo
         for(const [id,sketch] of Object.entries(source.sketches??{})){d.sketches??={};const next=structuredClone(sketch);next.id=sketches.get(id)!;next.profile.id=newId();delete next.artworkSourceId;delete next.artworkProfile;if(typeof next.plane==='object'&&'face' in next.plane)next.plane={...next.plane,face:mapFaceNameIds(next.plane.face,key=>ids.get(key))};else if(typeof next.plane==='object')next.plane={datum:datums.get(next.plane.datum)??next.plane.datum};if(next.profile.kind==='drawing')mapMakerFaces(next.profile,key=>ids.get(key));d.sketches[next.id]=next;}
         const names=new Set(d.roots.map(id=>d.nodes[id].name));
         for (const [id, original] of Object.entries(source.nodes)) { const node = cloneNode(original); if(source.version>=5&&node.provenance)node.provenance=node.provenance.map(ref=>provenanceIds.get(ref)!); node.id = ids.get(id)!; if(isSketchFeature(node)||node.kind==='rib')node.sketchId=sketches.get(node.sketchId)!; if(node.kind==='loft')mapLoftSketches(node,key=>sketches.get(key)!); if(node.kind==='exact-feature'&&node.sketchId)node.sketchId=sketches.get(node.sketchId)!; if (node.kind === 'boolean') node.inputs = node.inputs.map(input => ids.get(input)!); if(node.kind==='mirror'||node.kind==='split'||node.kind==='rib'||node.kind==='pattern'||node.kind==='exact-feature'||node.kind==='instance')node.source=ids.get(node.source)!; if(node.kind==='exact-feature')Object.assign(node,mapExactFeatureIds(node,key=>ids.get(key))); if (source.roots.includes(id)) placeRoot(node); d.nodes[node.id] = node; }
-        if(!source.parametric)carryExactFeatureKeys(source,d,ids);
+        copyFollowedBodies(source,d,ids,sketches.values());if(!source.parametric)carryExactFeatureKeys(source,d,ids);
         const roots = source.roots.map(id => ids.get(id)!); d.roots.push(...roots);
         for(const id of roots){d.nodes[id].name=uniqueObjectName(d.nodes[id].name,names);names.add(d.nodes[id].name);}
         if(mergeOffset)mergeFragmentParameters(d,source,ids,mergeOffset,sketches,[...datums.values()].filter(id=>!source.datumPlanes?.[id]));
@@ -1415,7 +1416,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     /** Commit display meshes the exact kernel computed for the current model, in one Undo step. */
     /** With `edges`, the feature's edges as they are named now (it was chosen before document version 59). */
     setExactFeatureDisplays(displays:readonly {id:string;display:ExactFeatureDisplay;edges?:ExactEdgeReferences}[],/** Sketches whose face edges moved. */sketches?:ReadonlyMap<string,SketchProfile>){
-      if(!displays.length)return;
+      if(!displays.length&&!sketches?.size)return;
       commit('Recompute exact features',d=>{
         for(const [id,profile] of sketches??[])if(d.sketches?.[id])d.sketches[id]={...d.sketches[id],profile:structuredClone(profile)};
         for(const {id,edges} of displays)if(edges){const node=d.nodes[id];if(node?.kind!=='exact-feature')throw new Error(t('Select an exact feature'));d.nodes[id]={...node,edges:checkEdgeReferences(edges,true)} as SolidNode;}
@@ -1556,6 +1557,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         if(d.parametric)d.parametric.bindings.push(...sourceBindings.filter(b=>map.has(b.nodeId)).map(b=>({...b,nodeId:map.get(b.nodeId)!,expression:b.nodeId===root&&b.property==='positionX'&&dx!==0?offsetPositionExpression(b.expression,d.parametric!,dx):b.expression})));
       }
       // A feature on a feature names the inner one's faces by id: its mesh stays valid, its key changes.
+      copyFollowedBodies(d,d,allCopied,[...allCopied.values()].flatMap(id=>nodeSketchIds(d.nodes[id])));
       carryExactFeatureKeys(d,d,allCopied);
       if(d.version>=8&&d.tracers){const sourceTraces=d.tracers.slice();d.tracers.push(...sourceTraces.filter(trace=>allCopied.has(trace.bodyId)).map(trace=>({...structuredClone(trace),id:newId(),bodyId:allCopied.get(trace.bodyId)!})));}
       if(d.joints)d.joints.push(...copyAssemblyJoints(d.joints.filter(j=>roots.includes(j.bodyA)&&roots.includes(j.bodyB)),allCopied,d.joints));

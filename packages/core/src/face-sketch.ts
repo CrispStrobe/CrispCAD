@@ -25,6 +25,7 @@ import {rotationMatrix} from './fasteners.js';
 import {describeFaceName,isExactFaceName,splitExactFaceName} from './exact-edge-references.js';
 import {evaluatePattern,evaluateMirror,featureValue} from './features.js';
 import type {FeatureScalar,PlanarSketch,SketchFacePlane} from './features.js';
+import {constructionInputs} from './document.js';
 import type {CadDocument,SolidNode,Transform,Vec3} from './document.js';
 
 /** The first document version with sketches on faces and the exact features `extrude` and `cut`. */
@@ -86,13 +87,28 @@ export function checkFaceSketchFeature(doc:Pick<CadDocument,'sketches'>,sketchId
 }
 
 /** 3 × 3 matrix (rows) and a move: p → m p + d. */
-interface Affine {readonly m:readonly number[];readonly d:Vec3}
+export interface Affine {readonly m:readonly number[];readonly d:Vec3}
 const IDENTITY:Affine={m:[1,0,0,0,1,0,0,0,1],d:[0,0,0]};
 const apply=(m:readonly number[],v:readonly number[]):Vec3=>[m[0]*v[0]+m[1]*v[1]+m[2]*v[2],m[3]*v[0]+m[4]*v[1]+m[5]*v[2],m[6]*v[0]+m[7]*v[1]+m[8]*v[2]];
 const times=(a:readonly number[],b:readonly number[])=>{const o=new Array(9).fill(0);for(let i=0;i<3;i++)for(let j=0;j<3;j++)for(let k=0;k<3;k++)o[3*i+j]+=a[3*i+k]*b[3*k+j];return o;};
 /** a after b: first b, then a. */
 const then=(a:Affine,b:Affine):Affine=>({m:times(a.m,b.m),d:apply(a.m,b.d).map((v,i)=>v+a.d[i]) as Vec3});
 const own=(transform:Transform):Affine=>{const r=rotationMatrix(transform.rotation),[x,y,z]=transform.scale;return {m:[r[0]*x,r[1]*y,r[2]*z,r[3]*x,r[4]*y,r[5]*z,r[6]*x,r[7]*y,r[8]*z],d:[...transform.position] as Vec3};};
+export {own as ownPlacement,then as placementAfter};
+/** The other way round. */
+export function placementBack({m,d}:Affine):Affine{
+ const [a,b,c,e,f,g,h,i,j]=m,det=a*(f*j-g*i)-b*(e*j-g*h)+c*(e*i-f*h),back=[f*j-g*i,c*i-b*j,b*g-c*f,g*h-e*j,a*j-c*h,c*e-a*g,e*i-f*h,b*h-a*i,a*f-b*e].map(v=>v/det);
+ return {m:back,d:apply(back,d).map(v=>-v) as Vec3};
+}
+/** Where the frame that body `id` is placed in lies in the model: every transform above it. */
+export function placementAround(doc:CadDocument,id:string):Affine{
+ let place=IDENTITY;
+ for(let child=id,guard=0;!doc.roots.includes(child)&&guard<64;guard++){
+  const parent=Object.values(doc.nodes).find(node=>constructionInputs(node).includes(child));if(!parent)break;
+  place=then(own(parent.transform),place);child=parent.id;
+ }
+ return place;
+}
 /** Turn about `axis` (0 X, 1 Y, 2 Z) through `center` by `degrees`. */
 function turn(axis:number,degrees:number,center:Vec3):Affine{
  const rotation=[0,0,0] as Vec3;rotation[axis]=degrees;

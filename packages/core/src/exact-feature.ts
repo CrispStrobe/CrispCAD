@@ -18,7 +18,8 @@
  */
 import {t} from './i18n.js';
 import {geometrySignature} from './hash.js';
-import {loftKey} from './loft-feature.js';
+import {loftKey,nodeSketchIds} from './loft-feature.js';
+import {otherBodies} from './sketch-made.js';
 import {compileCode} from './code.js';
 import type {CodeProgram} from './code.js';
 import {exactBodyKey} from './exact-body.js';
@@ -311,7 +312,24 @@ const identifier=/[A-Za-z_][A-Za-z0-9_]*/g;
 export function exactFeatureKey(doc:CadDocument,id:string):string{
  const node=doc.nodes[id];
  if(node?.kind!=='exact-feature')throw new Error(t`${id} is not an exact feature`);
- const settings=evaluateExactFeature(node,doc);
+ const settings=evaluateExactFeature(node,doc),{order,nodes,texts,collect,visit,parametersOf}=subtreeOf(doc);
+ visit(node.source);
+ const others=(node.others??[]).map(visit);
+ // Edge references name faces by node id; the key uses each node's position in the subtree.
+ const position=(id:string)=>{const index=order.get(id);return index===undefined?undefined:`n${index}`;};
+ const named:Record<string,unknown>={...mapExactFeatureIds(settings,position),...(settings.sheet?{sheet:mapExactFeatureIds(settings.sheet as Partial<ExactFeatureSettings>,position)}:{})};
+ // A sketch on a face: its face (by position) and its shape count, not its id.
+ if(settings.sketchId){
+  const sketch=doc.sketches?.[settings.sketchId],{id:_profileId,made:_made,...profile}=(sketch?.profile??{id:''}) as {id:string;made?:unknown};
+  delete named.sketchId;
+  named.sketch=sketch?{plane:typeof sketch.plane==='object'&&'face' in sketch.plane?{...sketch.plane,face:mapFaceNameIds(sketch.plane.face,position)}:sketch.plane,profile,...(sketchBehind(doc,settings.sketchId)?{behind:true}:{})}:null;
+  if(sketch)collect(profile);
+ }
+ texts.push(...exactFeatureExpressions(node));
+ return geometrySignature(canonical(others.length?[1,named,nodes,parametersOf(),others]:[1,named,nodes,parametersOf()]));
+}
+/** What the geometry of bodies is made of, gathered node by node. `whole`: for a body of its own, so nothing that follows from it. */
+function subtreeOf(doc:CadDocument,whole=false){
  const order=new Map<string,number>(),nodes:unknown[]=[],sketches=new Map<string,unknown>(),texts:string[]=[];
  const collect=(value:unknown)=>{if(typeof value==='string')texts.push(value);else if(Array.isArray(value))value.forEach(collect);else if(record(value))Object.values(value).forEach(collect);};
  // Where a construction plane lies now: a body drawn on it moves with it.
@@ -325,7 +343,8 @@ export function exactFeatureKey(doc:CadDocument,id:string):string{
   if(n.kind==='exact-feature')delete entry.display;
   // An imported body's geometry is its B-rep; its display, measures and origin follow from it.
   if(n.kind==='exact-body'){delete entry.display;delete entry.measures;delete entry.origin;entry.brep=exactBodyKey(n);}
-  if(n.kind==='surface')delete entry.display;
+  if(n.kind==='surface'||whole)delete entry.display;
+  if(whole&&n.kind==='instance')entry.source=doc.nodes[n.source]?visit(n.source):null;
   // A loft is known by its sketches where they lie.
   if(n.kind==='loft'){for(const key of ['display','sections','guides','start','end'])delete entry[key];entry.loft=loftKey(doc,key);}
   if(n.kind==='exact-feature'&&n.others)entry.others=n.others.map(visit);
@@ -333,33 +352,35 @@ export function exactFeatureKey(doc:CadDocument,id:string):string{
   if(n.kind==='mirror'||n.kind==='split'||n.kind==='rib'||n.kind==='pattern'||n.kind==='exact-feature')entry.source=visit(n.source);
   if(n.kind==='extrusion'||n.kind==='revolution'||n.kind==='rib'||n.kind==='exact-feature'&&n.sketchId){
    const sketchId=n.sketchId!,sketch=doc.sketches?.[sketchId];
-   if(sketch&&!sketches.has(sketchId)){const {id:_profileId,made:_made,...profile}=sketch.profile as typeof sketch.profile&{made?:unknown};sketches.set(sketchId,{plane:sketch.plane,profile,...datumOf(sketch.plane)});collect(profile);}
+   if(sketch&&!sketches.has(sketchId)){const {id:_profileId,made:_made,...profile}=sketch.profile as typeof sketch.profile&{made?:unknown};sketches.set(sketchId,{plane:sketch.plane,profile,...datumOf(sketch.plane),...(sketchBehind(doc,sketchId)?{behind:true}:{})});collect(profile);}
    entry.sketchId=sketch?canonical(sketches.get(sketchId)):null;
   }
   collect(entry);nodes[index]=entry;return index;
  };
- visit(node.source);
- const others=(node.others??[]).map(visit);
- // Edge references name faces by node id; the key uses each node's position in the subtree.
- const position=(id:string)=>{const index=order.get(id);return index===undefined?undefined:`n${index}`;};
- const named:Record<string,unknown>={...mapExactFeatureIds(settings,position),...(settings.sheet?{sheet:mapExactFeatureIds(settings.sheet as Partial<ExactFeatureSettings>,position)}:{})};
- // A sketch on a face: its face (by position) and its shape count, not its id.
- if(settings.sketchId){
-  const sketch=doc.sketches?.[settings.sketchId],{id:_profileId,made:_made,...profile}=(sketch?.profile??{id:''}) as {id:string;made?:unknown};
-  delete named.sketchId;
-  named.sketch=sketch?{plane:typeof sketch.plane==='object'&&'face' in sketch.plane?{...sketch.plane,face:mapFaceNameIds(sketch.plane.face,position)}:sketch.plane,profile}:null;
-  if(sketch)collect(profile);
- }
- texts.push(...exactFeatureExpressions(node));
  // Expressions name parameters; their evaluated values are part of the geometry.
- let parameters:unknown=null;
- if(doc.parametric){
-  const names=new Set(texts.flatMap(text=>text.match(identifier)??[]));
-  try{const values=evaluateParameters(doc.parametric);parameters=Object.fromEntries(Object.keys(values).filter(name=>names.has(name)).sort().map(name=>[name,values[name]]));}
-  catch{parameters=doc.parametric.parameters;}
- }
- return geometrySignature(canonical(others.length?[1,named,nodes,parameters,others]:[1,named,nodes,parameters]));
+ const parametersOf=():unknown=>{
+  if(!doc.parametric)return null;const names=new Set(texts.flatMap(text=>text.match(identifier)??[]));
+  try{const values=evaluateParameters(doc.parametric);return Object.fromEntries(Object.keys(values).filter(name=>names.has(name)).sort().map(name=>[name,values[name]]));}
+  catch{return doc.parametric.parameters;}
+ };
+ return {order,nodes,texts,collect,visit,parametersOf};
 }
+const followKeys=new WeakMap<CadDocument,Map<string,string>>(),asked=new Set<string>();
+/** The shape of a body for sketches that use its edges (document version 97): it changes with whatever may move an edge in the body,
+ * not with where the body lies. */
+export function bodyFollowKey(doc:CadDocument,body:string):string{
+ // A model that follows itself is refused by checkFollowedBodies; until then it must not run for ever.
+ if(!doc.nodes[body]||asked.has(body))return '';const known=Object.isFrozen(doc)?followKeys.get(doc)??new Map<string,string>():undefined,there=known?.get(body);if(there!==undefined)return there;
+ asked.add(body);
+ try{
+  const {nodes,visit,parametersOf}=subtreeOf(doc,true);visit(body);nodes[0]={...nodes[0] as object,transform:doc.nodes[body].transform.scale};
+  const key=geometrySignature(canonical([nodes,parametersOf()]));if(known&&asked.size===1){known.set(body,key);followKeys.set(doc,known);}return key;
+ }finally{asked.delete(body);}
+}
+/** Whether a sketch uses edges of another body whose shape has changed since. Lines on a body that is gone stay as they are. */
+export function sketchBehind(doc:CadDocument,sketch:string):boolean{const profile=doc.sketches?.[sketch]?.profile;return !!profile&&otherBodies(profile).some(m=>!!doc.nodes[m.body]&&bodyFollowKey(doc,m.body)!==m.was);}
+/** Sketches on planes that are behind the bodies whose edges they use. Those on faces are read again with their features (staleExactFeatures). */
+export const behindPlaneSketches=(doc:CadDocument):string[]=>Object.values(doc.sketches??{}).filter(s=>!(typeof s.plane==='object'&&'face' in s.plane)&&sketchBehind(doc,s.id)).map(s=>s.id);
 
 /** After a subtree was copied under new ids (and nothing else changed): the meshes that were up to date stay so.
  * The key of a feature on another feature names the inner one's faces by node id, so it changes with the ids. */
@@ -402,8 +423,10 @@ export function staleExactFeatures(doc:CadDocument,within?:readonly string[]):st
  const visit=(id:string)=>{
   if(seen.has(id))return;seen.add(id);
   const n=doc.nodes[id];if(!n)return;
+  // Bodies whose edges its sketches use come first too.
+  for(const key of nodeSketchIds(n)){const profile=doc.sketches?.[key]?.profile;if(profile)for(const {body} of otherBodies(profile))visit(body);}
   inputs(n).forEach(visit);
-  if(n.kind==='exact-feature'&&!n.suppressed&&n.display?.sourceKey!==exactFeatureKey(doc,id)||n.kind==='surface'&&n.display?.sourceKey!==surfaceKey(doc,id)||n.kind==='loft'&&n.display?.sourceKey!==loftKey(doc,id))result.push(id);
+  if(n.kind==='exact-feature'&&!n.suppressed&&(n.display?.sourceKey!==exactFeatureKey(doc,id)||!!n.sketchId&&sketchBehind(doc,n.sketchId))||n.kind==='surface'&&n.display?.sourceKey!==surfaceKey(doc,id)||n.kind==='loft'&&n.display?.sourceKey!==loftKey(doc,id))result.push(id);
   else if(n.kind==='code'){try{if(compileCode(n.program).usesExactPostOp&&n.display?.sourceKey!==exactCodeKey(n.program))result.push(id);}catch{}}
  };
  (within?.length?within:doc.roots).forEach(visit);

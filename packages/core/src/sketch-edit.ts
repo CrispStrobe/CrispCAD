@@ -14,7 +14,7 @@ import type {DrawnValue} from './sketch-rules.js';
 import {formatEdgeReference} from './exact-edge-references.js';
 import type {ExactEdgeReference} from './exact-edge-references.js';
 import {curveHandles,facePieces,letterPieces,letterPlaces,madeCurves,madeEdge,makerOf,makerPoints,patternSources,remakeDrawing,replaceMade,twoArcs} from './sketch-made.js';
-import type {CurveHandles,DrawnMaker,LetterOutline,SketchFont} from './sketch-made.js';
+import type {CurveHandles,DrawnMaker,LetterOutline,OtherBody,SketchFont} from './sketch-made.js';
 import {featureValue,resolveSketchPath} from './features.js';
 import type {FeatureScalar,SketchProfile} from './features.js';
 import type {CadDocument} from './document.js';
@@ -185,9 +185,11 @@ export class SketchDraft {
   return lines.length===1?lines:undefined;
  }
  /** Edges of the face as lines that follow the body. `lines` gives the curves of an edge; returned: the curves of each added edge. */
- useFaceEdges(add:readonly ExactEdgeReference[],lines:(edge:ExactEdgeReference)=>Pick<SketchDrawingProfile,'points'|'curves'>|undefined):string[][]{
-  const key=(e:ExactEdgeReference)=>formatEdgeReference(e);let maker=this.made.find((m):m is DrawnMaker&{kind:'face'}=>m.kind==='face'&&m.edges.every(e=>!e||!!lines(e)));
+ useFaceEdges(add:readonly ExactEdgeReference[],lines:(edge:ExactEdgeReference)=>Pick<SketchDrawingProfile,'points'|'curves'>|undefined,/** They are edges of another body. */of?:OtherBody):string[][]{
+  const key=(e:ExactEdgeReference)=>formatEdgeReference(e);let maker=this.made.find((m):m is DrawnMaker&{kind:'face'}=>m.kind==='face'&&m.body===of?.body&&m.edges.every(e=>!e||!!lines(e)));
   if(!maker){maker={id:this.newMaker(),kind:'face',edges:[]};this.made.push(maker);}
+  // All its edges are read again now: from where the body lies now.
+  if(of)Object.assign(maker,{body:of.body,place:[...of.place],was:of.was});
   const at=add.map(edge=>{const there=maker.edges.findIndex(e=>e&&key(e)===key(edge));return there>=0?there:maker.edges.push(edge)-1;}),helpers=new Set(this.curves.filter(c=>c.construction).map(c=>c.id));
   const p=this.profile,pieces=facePieces(maker.id,maker.edges.map(e=>e?lines(e):undefined));for(const c of pieces.curves)if(helpers.has(c.id))c.construction=true;replaceMade(p,maker.id,pieces);this.take(p);
   return at.map(i=>madeCurves(this,maker.id).filter(c=>madeEdge(c.id)===i).map(c=>c.id));

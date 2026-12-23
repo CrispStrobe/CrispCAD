@@ -21,7 +21,7 @@ import type { BodyStep } from '@brickwright/cad-core';
 import type { CollisionProxyMode, MeshRepairHost, PrintHost, CadDocument, CadSession, DrawingInputs, PartMassOverride, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
 import {configuredDocument,createPlanetaryDocument,explodeOffsets,explodedExactDrawing} from '@brickwright/cad-core';
 import { assemblyCutJogs,meshFileFragment,lylImport,formatLylReport,kicadImport,formatKicadReport,LYL_LIMITS_DESKTOP,LYL_LIMITS_TABLET,formatExportMeshIssues,inspectBodies,massProperties } from '@brickwright/cad-geometry';
-import {edgeCurves,edgesForSketch,localToWorldPoint,sketchPlaneFrame} from '@brickwright/cad-core';
+import {behindPlaneSketches,bodiesToFollow,edgeCurves,edgesForSketch,edgesOfOther,followBody,localToWorldPoint,onFrame,sketchHome,sketchPlaneFrame,worldToLocalPoint} from '@brickwright/cad-core';
 import {inspectMaterials,printableBodies} from '@brickwright/cad-core';
 import {insertLdraw,LDRAW_MODEL_LABEL,LDRAW_PART_LABEL} from '@brickwright/cad-core';
 import type {LdrawHost} from '@brickwright/cad-core';
@@ -466,10 +466,19 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if(curvedFace(parts,face))return [];const name=parts.faces[face].name,{origin,u,v}=worldFrame(doc,parts.body,frame),local=(p:readonly number[]):[number,number]=>{const d=p.map((c,i)=>c-origin[i]);return [d[0]*u[0]+d[1]*u[1]+d[2]*u[2],d[0]*v[0]+d[1]*v[1]+d[2]*v[2]];};
     return edgesForSketch(parts.edges,name,local).map(({edge,on,index})=>({points:parts.edges[index].points,name:edge,...(on?{}:{lines:(line:readonly [number,number][])=>edgeCurves(edge,name,line as [number,number][])})}));
   }
+  /** Edges of other bodies: read when the pointer comes to one. `on` is the body whose face the sketch lies on, or the feature made of it on a plane; `frame` where it lies there. */
+  function otherEdges(doc:CadDocument,on:{face:string}|{feature?:string},frame:()=>import('@brickwright/cad-core').FaceFrame,sketchId?:string){
+    const home=sketchHome(doc,on),inside='face' in on?on.face:on.feature&&doc.nodes[on.feature]?on.feature:undefined,feature='face' in on?undefined:inside;
+    return {bodies:new Set(bodiesToFollow(doc,sketchId,inside)),async edges(body:string){
+      const parts=await partsCache.read(doc,body),of=followBody(doc,body,home),local=onFrame(frame());
+      const see=(p:readonly number[])=>{let q=[p[0],p[1],p[2]] as Vec3;if(inside)q=fromWorld(doc,inside,q);return local(feature?worldToLocalPoint(q,doc.nodes[feature].transform):q);};
+      return edgesOfOther(parts.edges,see).map(({edge,index,lines})=>({points:parts.edges[index].points,name:edge,of,lines:()=>lines}));
+    }};
+  }
   /** The sketch on a face, in the view: no window over the model. */
-  function sketchInView(parts:PartChoice['parts'],face:number,frame:import('@brickwright/cad-core').FaceFrame,existing:Sketched|undefined,done:(sketch:Sketched,solid:boolean)=>void){
+  function sketchInView(parts:PartChoice['parts'],face:number,frame:import('@brickwright/cad-core').FaceFrame,existing:Sketched&{id?:string}|undefined,done:(sketch:Sketched,solid:boolean)=>void){
     const doc=session.state.document;
-    sketchWith({frame:worldFrame(doc,parts.body,frame),edges:sketchEdges(doc,parts,face,frame),body:parts.body,
+    sketchWith({frame:worldFrame(doc,parts.body,frame),edges:sketchEdges(doc,parts,face,frame),...(curvedFace(parts,face)?{}:{others:otherEdges(doc,{face:parts.body},()=>frame,existing?.id)}),body:parts.body,
       name:existing?.name??t('Sketch on face'),...(existing?{profile:existing.profile}:{}),solid:{icon:'Extrude',label:t('Extrude or cut (Enter)')},done});
   }
   const planeName=(plane:import('@brickwright/cad-core').PlanarSketch['plane'])=>typeof plane==='string'?plane:'datum' in plane?session.state.document.datumPlanes?.[plane.datum]?.name??plane.datum:'';
@@ -482,7 +491,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     const at=(f:typeof frame):typeof frame=>node?{origin,u:turned(f,f.u),v:turned(f,f.v),n:turned(f,f.n)}:f,turned=(f:typeof frame,d:Vec3)=>{const q=place(f.origin.map((v,i)=>v+d[i])),l=Math.hypot(...q.map((v,i)=>v-origin[i]))||1;return q.map((v,i)=>(v-origin[i])/l) as Vec3;};
     lookAtPlane(at(frame));
     const planes=sketch?undefined:[...(['XY','XZ','YZ'] as const),...Object.values(doc.datumPlanes??{}).map(d=>({datum:d.id}))].map(p=>{const f=sketchPlaneFrame(doc,p);return {name:planeName(p),frame:f,chosen(){plane=p;lookAtPlane(f);}};});
-    sketchWith({frame:at(frame),...(planes?{planes}:{}),crossings:()=>sketchCrossings(doc,sketchPlaneFrame(doc,plane),sketch?.id),name:sketch?.name??t('Sketch'),...(sketch?{profile:sketch.profile}:{}),...(node?{}:{solid:{icon:turn?'Revolve':'Extrude',label:turn?t('Revolve (Enter)'):t('Extrude (Enter)')}}),
+    sketchWith({frame:at(frame),others:otherEdges(doc,{feature:node?.id},()=>sketchPlaneFrame(doc,plane),sketch?.id),...(planes?{planes}:{}),crossings:()=>sketchCrossings(doc,sketchPlaneFrame(doc,plane),sketch?.id),name:sketch?.name??t('Sketch'),...(sketch?{profile:sketch.profile}:{}),...(node?{}:{solid:{icon:turn?'Revolve':'Extrude',label:turn?t('Revolve (Enter)'):t('Extrude (Enter)')}}),
       done:({name,profile},solid)=>{
         if(sketch){session.updateSketch(sketch.id,{profile:{...profile,id:sketch.profile.id} as typeof profile});if(solid)openPlaneSolid(sketch.id,turn);return;}
         if(solid)openPlaneSolid({name,profile,plane},turn);else{const id=session.addSketch(profile,{name,plane});message.textContent=t`Saved: ${session.state.document.sketches![id].name}`;}
@@ -508,7 +517,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     beginTool(faceSketchTool({doc,parts,face,...(spot?{spot}:{}),sketch:sketch.id,edit:node,editSketch:face<0?undefined:()=>{
       toolSession.cancel();
       lookAtFace(node.source,sketchFrame(doc,parts,face,spot));
-      sketchInView(parts,face,sketchFrame(doc,parts,face,spot),{profile:sketch.profile,name:sketch.name},next=>run(async()=>{
+      sketchInView(parts,face,sketchFrame(doc,parts,face,spot),{id:sketch.id,profile:sketch.profile,name:sketch.name},next=>run(async()=>{
         const now=session.state.document.nodes[id];if(now?.kind!=='exact-feature')return;
         const keep=Object.fromEntries(EXACT_FEATURE_SETTING_KEYS.filter(key=>now[key]!==undefined).map(key=>[key,now[key]])) as unknown as import('@brickwright/cad-core').ExactFeatureSettings;
         message.textContent=t('Recomputing exact features on the exact kernel…');
@@ -717,12 +726,14 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   }
   const unsubscribeRecompute=session.subscribeCommands(record=>{
     if(record.command.kind==='select')return;
-    autoRecomputeRevision=record.command.kind==='apply'&&(!record.command.context?.kernel||!recomputing&&staleExactFeatures(session.state.document).length>0)?session.state.revision:undefined;
+    autoRecomputeRevision=record.command.kind==='apply'&&(!record.command.context?.kernel||!recomputing&&outOfDate(session.state.document))?session.state.revision:undefined;
   });
+  /** Exact features to compute again, or sketches on planes whose edges come from a body that has changed. */
+  const outOfDate=(doc:CadDocument)=>staleExactFeatures(doc).length>0||behindPlaneSketches(doc).length>0;
   async function recomputeExact(automatic=false){
     if(recomputing)return;
     const doc=session.state.document,stale=staleExactFeatures(doc);
-    if(!stale.length)return;
+    if(!outOfDate(doc))return;
     recomputing=true;message.textContent=t('Recomputing exact features on the exact kernel…');
     try{await recomputeExactFeatures(session,exactEdits,stale,{solve:solveOutlinePoints});if(automatic&&session.state.document!==doc)automaticRecomputes.add(session.state.document);}
     catch(error){if(askEdgeGroup(error))return;if(automatic){const undone=undoBrokenMove(session,doc,stale,error);if(undone){report(undone);return;}}if(!automatic||session.state.document===doc)throw error;}
@@ -1889,6 +1900,8 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
         if (disposed) break;
         if (revision !== session.state.revision || gen !== rollbackGen) continue;
         applyBuiltResult(viewDoc, revision, gen, result);
+        // The solids are as they were saved, but a sketch follows a body that has changed.
+        if(autoRecomputeRevision===revision&&outOfDate(doc)){autoRecomputeRevision=undefined;run(()=>recomputeExact(true));}
       } catch (e) {
         if (disposed) break; if (revision !== session.state.revision || gen !== rollbackGen) continue;
         builtRevision = revision; builtKey = `${revision}:${gen}`; built = null; builtDoc = null; geometryError = e instanceof Error ? e.message : String(e); showGeometryError(); delete errorPanel.dataset.ask; errorPanel.hidden = false; host.dataset.state = 'error'; report(e);
@@ -2183,7 +2196,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       case 'trim-sheet':openSheetBodyTool('trim');break;
       case 'extend-sheet':openSheetBodyTool('extend');break;
       case 'measure-exact':await exactMeasurePanel.open();break;
-      case 'recompute-exact':if(!staleExactFeatures(session.state.document).length){message.textContent=t('No exact feature is out of date.');break;}await recomputeExact();message.textContent=t('Exact features recomputed.');break;
+      case 'recompute-exact':if(!outOfDate(session.state.document)){message.textContent=t('No exact feature is out of date.');break;}await recomputeExact();message.textContent=t('Exact features recomputed.');break;
       case 'export-step':await exportStep();break;
       case 'drawing':case 'drawing-exact':if(!drawingAssemblyAvailable(session.state.document))throw new Error(t('Add a solid body to draw the assembly.'));drawingPanel.open({assembly:true,exact:command==='drawing-exact'});break;
       case 'drawing-export':{

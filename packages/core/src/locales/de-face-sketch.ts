@@ -90,7 +90,6 @@ export const messages:Record<string,string>={
  // Version 95: on a curved face
  'Only a cylinder or cone can be unrolled.':'Nur ein Zylinder oder Kegel lässt sich abrollen.',
  'Give a spot on a curved face as X,Y,Z.':'Gib eine Stelle auf einer gewölbten Fläche als X,Y,Z an.',
- 'Only a sketch on a flat face has edges to use.':'Nur eine Skizze auf einer ebenen Fläche hat Kanten, die sich verwenden lassen.',
  'The face {0} is curved. Say where on it the sketch lies, with --on X,Y,Z.':'Die Fläche {0} ist gewölbt. Gib mit --on X,Y,Z an, wo auf ihr die Skizze liegt.',
  'The face {0} is flat; leave out --on.':'Die Fläche {0} ist eben; lass --on weg.',
  '0, 0 at the point of the face nearest to {0}':'0, 0 an der Stelle der Fläche, die {0} am nächsten liegt',

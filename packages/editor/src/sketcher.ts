@@ -4,7 +4,7 @@
 // dart_csp keeps while parts are dragged. Areas that lines close off fill by themselves and are chosen with a click. What the
 // tools do to the sketch is sketch-edit.ts; nothing here changes the model before Save or Extrude.
 import {SketchDraft,arrangeDrawing,bulgeAlong,bulgeThrough,chosenDrawnAreas,curvesOfPolylines,drawingFromProfile,drawnCircleOf,drawnCurvePoints,drawnPolyline,drawnRuleGroup,drawnRuleParts,drawnWayOut,drawnContour,emptyDrawing,facePoint,featureValue,inferPlace,insideDrawnRegion,formatEdgeReference,madeCurves,makerOf,measuredRule,nearestOnDrawn,textRunsBack,patternSources,offeredRules,placePoint,t} from '@brickwright/cad-core';
-import type {CadDocument,DrawingFreedom,DrawnAreaChoice,DrawnArrangement,DrawnCurve,DrawnLoop,DrawnMaker,DrawnPlace,DrawnRule,ExactEdgeReference,SketchFont,FaceFrame,FeatureScalar,NewDrawnRule,SketchCrossing,SketchDrawingProfile,SketchPoint,SketchProfile,SnapTarget,Vec3} from '@brickwright/cad-core';
+import type {OtherBody,CadDocument,DrawingFreedom,DrawnAreaChoice,DrawnArrangement,DrawnCurve,DrawnLoop,DrawnMaker,DrawnPlace,DrawnRule,ExactEdgeReference,SketchFont,FaceFrame,FeatureScalar,NewDrawnRule,SketchCrossing,SketchDrawingProfile,SketchPoint,SketchProfile,SnapTarget,Vec3} from '@brickwright/cad-core';
 import {sketchLetters} from '@brickwright/cad-geometry';
 import {openDrawingSolver} from './drawing-solve.js';
 import {iconButton} from './icons.js';
@@ -18,7 +18,10 @@ export interface SketcherView extends PartView {
  scaleAt(point:Vec3):number;
  planePoint(x:number,y:number,origin:Vec3,normal:Vec3):Vec3|undefined;
  holdTurning():()=>void;
+ bodiesAt(clientX:number,clientY:number):readonly string[];
 }
+/** An edge a sketch can use, in world millimetres. */
+export interface SketcherEdge {readonly points:readonly Vec3[];/** With it, lines taken from the edge follow the body. */readonly name?:ExactEdgeReference;/** For an edge that is not on the face: its lines on the sketch. Only the tool for edges shows these; they come last. */lines?(line:readonly SketchPoint[]):Pick<SketchDrawingProfile,'points'|'curves'>;/** It belongs to another body than the one the sketch lies on. */readonly of?:OtherBody}
 export interface SketcherOptions {
  readonly doc:CadDocument;
  /** Where the sketch lies: 0, 0 and the directions of X and Y, in world millimetres. */
@@ -26,7 +29,9 @@ export interface SketcherOptions {
  /** Planes to choose from while nothing is drawn yet. */
  readonly planes?:readonly {readonly name:string;readonly frame:FaceFrame;chosen():void}[];
  /** Edges of the face it lies on (world millimetres): shown, met by the pointer, and they close areas with its lines. */
- readonly edges?:readonly {readonly points:readonly Vec3[];/** With it, lines taken from the edge follow the body. */readonly name?:ExactEdgeReference;/** For an edge that is not on the face: its lines on the sketch. Only the tool for edges shows these; they come last. */lines?(line:readonly SketchPoint[]):Pick<SketchDrawingProfile,'points'|'curves'>}[];
+ readonly edges?:readonly SketcherEdge[];
+ /** Other bodies whose edges can be used; they are read when the pointer comes to a body. */
+ readonly others?:{readonly bodies:ReadonlySet<string>;edges(body:string):Promise<readonly SketcherEdge[]>};
  readonly body?:string;
  /** Where lines of other sketches run through the plane as it is now: points to draw to. */
  readonly crossings?:()=>readonly SketchCrossing[];
@@ -55,11 +60,23 @@ export function mountSketcher(options:SketcherOptions){
  const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text?:string)=>{const e=document.createElement(tag);if(className)e.className=className;if(text!==undefined)e.textContent=text;return e;};
  const world=(p:P):Vec3=>facePoint(frame,p[0],p[1]);
  const local=(p:readonly number[]):SketchPoint=>{const d=[0,1,2].map(i=>p[i]-frame.origin[i]);return [d[0]*frame.u[0]+d[1]*frame.u[1]+d[2]*frame.u[2],d[0]*frame.v[0]+d[1]*frame.v[1]+d[2]*frame.v[2]];};
- const outlines=(options.edges??[]).map(edge=>edge.points.map(local)),polylines=outlines.filter((_,i)=>!options.edges![i].lines),beside=curvesOfPolylines(polylines);
+ const edges:SketcherEdge[]=[...(options.edges??[])],ownEdges=edges.length;
+ const outlines=edges.map(edge=>edge.points.map(local)),polylines=outlines.filter((_,i)=>!edges[i].lines),beside=curvesOfPolylines(polylines);
  // Every edge that can become a line, also those that are not on the face.
  const usable={points:{...beside.points},curves:[...beside.curves],edge:{...beside.edge}};
- const linesOf=(i:number)=>options.edges![i].lines?.(outlines[i])??curvesOfPolylines([outlines[i]]);
- options.edges?.forEach((edge,i)=>{if(!edge.lines)return;const {points,curves}=linesOf(i),as=(id:string)=>`b${i}-${id}`;for(const [id,p] of Object.entries(points))usable.points[as(id)]=p;for(const c of curves){usable.curves.push(c.kind==='circle'?{...c,id:as(c.id),center:as(c.center)}:{...c,id:as(c.id),from:as(c.from),to:as(c.to)});usable.edge[as(c.id)]=i;}});
+ const linesOf=(i:number)=>edges[i].lines?.(outlines[i])??curvesOfPolylines([outlines[i]]);
+ const offer=(edge:SketcherEdge,i:number)=>{if(!edge.lines)return;const {points,curves}=linesOf(i),as=(id:string)=>`b${i}-${id}`;for(const [id,p] of Object.entries(points))usable.points[as(id)]=p;for(const c of curves){usable.curves.push(c.kind==='circle'?{...c,id:as(c.id),center:as(c.center)}:{...c,id:as(c.id),from:as(c.from),to:as(c.to)});usable.edge[as(c.id)]=i;}};
+ edges.forEach(offer);
+ /** Other bodies the pointer came to: their edges join the usable ones as soon as the kernel has read them. */
+ const readBodies=new Map<string,Promise<void>>();
+ function readOthers(event:{clientX:number;clientY:number}):Promise<void>|undefined{
+  const others=options.others;if(!others||tool!=='use')return undefined;const fresh=view.bodiesAt(event.clientX,event.clientY).filter(id=>others.bodies.has(id)&&!readBodies.has(id));if(!fresh.length)return undefined;
+  const on=frame;options.say(t('Reading edges and faces…'));
+  const all=Promise.all(fresh.map(body=>{const reading=others.edges(body).then(list=>{if(ended||frame!==on)return;for(const edge of list){outlines.push(edge.points.map(local));edges.push(edge);offer(edge,edges.length-1);}});readBodies.set(body,reading);return reading.catch(error=>{say(error);});})).then(()=>{if(ended)return;options.say('');draw();});
+  return all;
+ }
+ /** On another plane they fall elsewhere. */
+ function forgetOthers(){readBodies.clear();edges.length=outlines.length=ownEdges;for(const id of Object.keys(usable.points))if(!Object.hasOwn(beside.points,id))delete usable.points[id];usable.curves=[...beside.curves];usable.edge={...beside.edge};edges.forEach(offer);}
  const flat=polylines.flat(),span=flat.length?Math.max(Math.max(...flat.map(p=>p[0]))-Math.min(...flat.map(p=>p[0])),Math.max(...flat.map(p=>p[1]))-Math.min(...flat.map(p=>p[1]))):50;
  const targets:SnapTarget[]=[{at:[0,0],kind:'origin',label:t('0, 0 of the sketch')},...Object.entries(beside.points).map(([id,at])=>({at,kind:id.endsWith('m')?'middle' as const:'corner' as const,label:id.endsWith('m')?t('middle'):t('corner of the face')})),
   ...beside.curves.flatMap(c=>{const line=drawnPolyline(beside,c);return c.kind==='circle'||line.length<2?[]:[{at:c.kind==='line'?[(line[0][0]+line[1][0])/2,(line[0][1]+line[1][1])/2] as SketchPoint:line[Math.floor(line.length/2)],kind:'edge-middle' as const,label:t('middle of the edge')}];})];
@@ -103,9 +120,9 @@ export function mountSketcher(options:SketcherOptions){
   if(list.length>1)b.addEventListener('contextmenu',event=>{event.preventDefault();kinds();});
   if(list.length>1)b.classList.add('has-more');
  }
- if(options.planes?.length){const b=act('plane','Show workplane',t('Choose the plane'),()=>openFlyout(b,options.planes!.map(plane=>{const e=el('button','',plane.name);e.type='button';e.onclick=()=>{flyout.hidden=true;frame=plane.frame;plane.chosen();crossings=options.crossings?.()??[];changed();};return e;})));}
+ if(options.planes?.length){const b=act('plane','Show workplane',t('Choose the plane'),()=>openFlyout(b,options.planes!.map(plane=>{const e=el('button','',plane.name);e.type='button';e.onclick=()=>{flyout.hidden=true;frame=plane.frame;plane.chosen();forgetOthers();crossings=options.crossings?.()??[];changed();};return e;})));}
  act('helper','Helper line',t('Helper lines (X)'),()=>toggleHelper());
- if(usable.curves.length)act('use','Use face edges',t('Use edges of the body'),()=>setTool('use'));
+ if(usable.curves.length||options.others?.bodies.size)act('use','Use face edges',options.others?.bodies.size?t('Use edges of bodies'):t('Use edges of the body'),()=>setTool('use'));
  if(options.read){const file=el('input');file.type='file';file.accept='.dxf,.svg';file.hidden=true;file.setAttribute('aria-label',t('Import DXF or SVG'));layer.append(file);act('import','Import source',t('Import DXF or SVG'),()=>file.click());file.onchange=async()=>{const f=file.files?.[0];file.value='';if(!f)return;try{const got=drawingFromProfile(await options.read!(f),doc);selected.clear();apply(d=>{const names=new Map(Object.entries(got.points).map(([id,p])=>[id,d.point(p)]));for(const c of got.curves){const ids=c.kind==='circle'?d.circle(names.get(c.center)!,c.radius):c.kind==='arc'?d.arc(names.get(c.from)!,names.get(c.to)!,c.bulge):d.line(names.get(c.from)!,names.get(c.to)!);selected.add(ids);}});}catch(error){say(error);}};}
  const rulesBar=el('div','view-bar sketch-rules-bar');rulesBar.setAttribute('role','toolbar');rulesBar.setAttribute('aria-label',t('For what is chosen'));rulesBar.hidden=true;
  options.dock.add(bar,'body');options.dock.add(rulesBar,'body');
@@ -394,6 +411,7 @@ export function mountSketcher(options:SketcherOptions){
    // Press, pull, let go draws like two clicks.
    if(grab.what==='draw'&&!placed.length&&clicks[tool]){advance(place(grab.from,off),grab.from);}
   }
+  if(tool==='use'&&!grab)void readOthers(event);
   const hit=under(raw);hover=tool==='use'?hit.edge?.id:hit.point??hit.curve;hoverArea=!hover&&(tool==='select')?hit.area:-1;cursor={raw,place:place(raw,off)};draw();
  }
  function faceCutters(d:SketchDraft):DrawnCurve[]{Object.assign(d.points,beside.points);return beside.curves;}
@@ -423,7 +441,12 @@ export function mountSketcher(options:SketcherOptions){
    if(apply(d=>{const ends=[-far,far].map(v=>{const at:SketchPoint=axis?[v,0]:[0,v],p=d.point(at);d.rule({kind:'fix',point:p,at});return p;});return d.mirror(ids,d.line(ends[0],ends[1],true));}))setTool('select');return;
   }
   if(tool==='pattern'&&!row&&curvesSelected().length){placed=[cursor!.place];changed();return;}
-  if(tool==='use'){const list=g.edge?[g.edge]:g.area>=0?beside.curves:[];if(list.length)apply(d=>copyEdges(d,list.map(c=>c.id)));return;}
+  if(tool==='use'){
+   const use=(list:readonly DrawnCurve[])=>{if(list.length)apply(d=>copyEdges(d,list.map(c=>c.id)));},reading=g.edge?undefined:readOthers({clientX:g.x,clientY:g.y});
+   // A finger comes to a body only with its tap: read it, then take the edge under it.
+   if(reading){const at=view.planeProjector(frame.origin,frame.u,frame.v).key;void reading.then(()=>{if(ended||tool!=='use'||view.planeProjector(frame.origin,frame.u,frame.v).key!==at)return;const edge=under(raw,g.touch).edge;if(edge)use([edge]);});return;}
+   use(g.edge?[g.edge]:g.area>=0?beside.curves:[]);return;
+  }
   if(tool==='size'){pickForSize(g);return;}
   // Choosing: points and lines, else an area.
   const id=g.point&&!(twice&&g.curve)?g.point:g.curve;
@@ -455,9 +478,12 @@ export function mountSketcher(options:SketcherOptions){
  }
  /** Lines on edges of the face: they follow the body where the edge has a name, else they are fixed copies. */
  function copyEdges(d:SketchDraft,ids:readonly string[]):Map<string,string>{
-  const made=new Map<string,string>(),named=[...new Set(ids.map(id=>usable.edge[id]))].filter(i=>options.edges![i].name),rest=ids.filter(id=>!named.includes(usable.edge[id]));
-  const lines=new Map((options.edges??[]).flatMap((e,i)=>e.name?[[formatEdgeReference(e.name),i] as const]:[]));
-  if(named.length)d.useFaceEdges(named.map(i=>options.edges![i].name!),edge=>{const i=lines.get(formatEdgeReference(edge));return i===undefined?undefined:linesOf(i);}).forEach((curves,k)=>usable.curves.filter(c=>usable.edge[c.id]===named[k]).forEach((c,n)=>{if(curves[n])made.set(c.id,curves[n]);}));
+  const made=new Map<string,string>(),named=[...new Set(ids.map(id=>usable.edge[id]))].filter(i=>edges[i].name),rest=ids.filter(id=>!named.includes(usable.edge[id]));
+  // Copies of one part name their edges alike: body by body.
+  for(const body of new Set(named.map(i=>edges[i].of?.body))){
+   const own=named.filter(i=>edges[i].of?.body===body),lines=new Map(edges.flatMap((e,i)=>e.name&&e.of?.body===body?[[formatEdgeReference(e.name),i] as const]:[]));
+   d.useFaceEdges(own.map(i=>edges[i].name!),edge=>{const i=lines.get(formatEdgeReference(edge));return i===undefined?undefined:linesOf(i);},edges[own[0]].of).forEach((curves,k)=>usable.curves.filter(c=>usable.edge[c.id]===own[k]).forEach((c,n)=>{if(curves[n])made.set(c.id,curves[n]);}));
+  }
   const fixed=(id:string)=>{const p=d.point(beside.points[id]);d.rule({kind:'fix',point:p,at:beside.points[id]});return p;};
   for(const c of beside.curves)if(rest.includes(c.id)){const id=c.kind==='circle'?d.circle(fixed(c.center),c.radius):c.kind==='arc'?d.arc(fixed(c.from),fixed(c.to),c.bulge):d.line(fixed(c.from),fixed(c.to));if(c.kind!=='line')d.rule({kind:'radius',curve:id,value:drawnCircleOf(beside,c)!.radius});made.set(c.id,id);}
   return made;

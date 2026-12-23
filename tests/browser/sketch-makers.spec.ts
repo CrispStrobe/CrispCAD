@@ -81,3 +81,33 @@ test('lines on edges of the face follow the body',async({page},info)=>{
  await m.press(panel.getByRole('button',{name:'Apply'}));await expect(panel).toBeHidden({timeout:90_000});await ready(page);expect(await m.volume('Extrusion on Block')).toBeCloseTo(40*30*26,2);
  await m.run('param w 60 mm',/w = 60|Recompute/);await ready(page);await expect.poll(async()=>m.volume('Extrusion on Block'),{timeout:60_000}).toBeCloseTo(60*30*26,2);await shot(page,info,'2-wider.png');
 });
+
+test('the rim of another body is a line of a sketch on a plane, and follows that body',async({page},info)=>{
+ test.setTimeout(200_000);await openModel(page,session=>{session.add({kind:'cylinder',radius:10,height:12,segments:64},{name:'Peg',transform:{position:[0,0,6],rotation:[0,0,0],scale:[1,1,1]}});});const m=modelling(page,info);await room(page,m);
+ await m.run('param r 10 mm',/r/);await m.run('param drive Peg radius r',/r/);await ready(page);await m.press(page.getByRole('button',{name:'Sketch',exact:true}));await expect(tools(page)).toBeVisible();
+ await m.press(tools(page).getByRole('button',{name:'Use edges of bodies'}));const c=await m.centre(),edge=()=>page.locator('.sketcher svg path.sketch-edge').getAttribute('d');
+ // Coming to the body shows its rim; a finger does that with its tap, which misses the rim here.
+ if(m.touch)await m.tapAt(c);else{const box=(await m.canvas.boundingBox())!;await page.mouse.move(box.x+c.x,box.y+c.y);}
+ await expect.poll(edge,{timeout:60_000}).toBeTruthy();await page.waitForTimeout(700);await shot(page,info,'1-offered.png');
+ const [x,y]=/M\s*([-\d.]+)[ ,]([-\d.]+)/.exec((await edge())!)!.slice(1).map(Number);await m.tapAt({x,y});
+ await expect.poll(()=>sketchOf(page)).toMatchObject({curves:1,areas:1,made:1});await shot(page,info,'2-used.png');
+ await m.press(tools(page).getByRole('button',{name:'Extrude (Enter)'}));const panel=page.getByRole('region',{name:'Extrude',exact:true});await expect(panel).toHaveAttribute('data-phase','exact',{timeout:90_000});
+ await m.press(panel.getByRole('button',{name:'Apply'}));await expect(panel).toBeHidden({timeout:90_000});await ready(page);
+ const size=async()=>{const s=await m.volume('Extrusion');return s;},first=await size();expect(first).toBeGreaterThan(0);
+ await m.run('param r 14 mm',/r = 14|Recompute/);await ready(page);await expect.poll(async()=>(await size())/first,{timeout:60_000}).toBeCloseTo(1.96,1);await shot(page,info,'3-followed.png');
+});
+
+test('a hole in a plate takes the rim of the peg above it',async({page},info)=>{
+ test.setTimeout(200_000);await openModel(page,session=>{addBlock(session,[60,40,10]);session.add({kind:'cylinder',radius:6,height:8,segments:64},{name:'Peg',transform:{position:[18,0,30],rotation:[0,0,0],scale:[1,1,1]}});});const m=modelling(page,info);await room(page,m);
+ await m.run(`select "Block"`,/./);await m.goInside();const here=m.bar.getByRole('button',{name:'Sketch here'});if(!await here.isVisible())await m.tapAt((await m.faces()).sort((a,b)=>a.y-b.y)[0]);
+ await m.press(here);await expect(tools(page)).toBeVisible();await m.press(tools(page).getByRole('button',{name:'Use edges of bodies'}));await page.waitForTimeout(700);
+ const edge=async()=>(await page.locator('.sketcher svg path.sketch-edge').getAttribute('d'))!,numbers=(d:string)=>[...d.matchAll(/([-\d.]+)[ ,]([-\d.]+)/g)].map(x=>x.slice(1).map(Number)),plate=await edge(),p=numbers(plate),x0=Math.min(...p.map(q=>q[0])),x1=Math.max(...p.map(q=>q[0])),y0=Math.min(...p.map(q=>q[1])),y1=Math.max(...p.map(q=>q[1])),k=Math.max(x1-x0,y1-y0)/60;
+ // The view may be turned: the peg is 18 mm from the middle along the long side, on the one where a body is met.
+ const wide=x1-x0>y1-y0,rim=()=>edge().then(d=>d.length>plate.length);
+ for(const s of [1,-1]){const at={x:(x0+x1)/2+(wide?18*k*s:0),y:(y0+y1)/2+(wide?0:18*k*s)};if(m.touch)await m.tapAt(at);else{const box=(await m.canvas.boundingBox())!;await page.mouse.move(box.x+at.x,box.y+at.y);}await page.waitForTimeout(1500);if(await rim())break;}
+ await expect.poll(rim,{timeout:60_000}).toBe(true);const ring=numbers((await edge()).slice(plate.length));await m.tapAt({x:ring[0][0],y:ring[0][1]});
+ await expect.poll(()=>sketchOf(page)).toMatchObject({curves:1,areas:1,made:1});await shot(page,info,'1-rim.png');
+ await m.press(tools(page).getByRole('button',{name:'Extrude or cut (Enter)'}));const panel=page.getByRole('region',{name:'Extrude or cut',exact:true});await expect(panel).toHaveAttribute('data-phase','exact',{timeout:90_000});
+ await panel.getByRole('checkbox',{name:'Through the whole body'}).check();await expect(panel).toHaveAttribute('data-phase','exact',{timeout:90_000});await m.press(panel.getByRole('button',{name:'Apply'}));await expect(panel).toBeHidden({timeout:90_000});await ready(page);
+ expect(await m.volume('Cut in Block')).toBeCloseTo(24000-Math.PI*36*10,0);await shot(page,info,'2-hole.png');
+});

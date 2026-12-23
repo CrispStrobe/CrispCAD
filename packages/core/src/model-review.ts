@@ -5,14 +5,14 @@ import {nodeSketchIds} from './loft-feature.js';
 import {meshSolidRefusal} from './mesh-form.js';
 import {t} from './i18n.js';
 import type {CadDocument} from './document.js';
-import {staleExactFeatures} from './exact-feature.js';
+import {behindPlaneSketches,staleExactFeatures} from './exact-feature.js';
 import {bodySteps} from './body-steps.js';
 import {isDatumPlane} from './features.js';
 
 export type ReviewSeverity='error'|'warning'|'info';
 export interface ModelReviewFinding {
  readonly severity:ReviewSeverity;
- readonly code:'empty-model'|'stale-exact'|'open-sheet'|'imported-mesh'|'suppressed-step'|'unused-sketch'|'unused-datum'|'duplicate-name';
+ readonly code:'empty-model'|'stale-exact'|'open-sheet'|'imported-mesh'|'suppressed-step'|'unused-sketch'|'unused-datum'|'sketch-behind'|'duplicate-name';
  readonly nodeId?:string;
  readonly message:string;
  readonly suggestion:string;
@@ -63,6 +63,13 @@ export function reviewDocument(doc:CadDocument):ModelReviewReport{
    suggestion:t('Run Recompute exact (or terminal command recompute exact).'),
   });
  }
+
+ for(const id of behindPlaneSketches(doc))findings.push({
+  severity:'warning',
+  code:'sketch-behind',
+  message:t`Sketch ${doc.sketches![id].name} uses edges of a body that has changed since.`,
+  suggestion:t('Run Recompute exact (or terminal command recompute exact).'),
+ });
 
  // 2. Duplicate root names
  const byName=new Map<string,string[]>();
