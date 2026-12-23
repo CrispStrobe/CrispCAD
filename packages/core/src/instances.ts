@@ -22,7 +22,7 @@ import type {CadDocument,SolidNode,Transform,Vec3} from './document.js';
 import {eulerFromMatrix,rotationMatrix} from './fasteners.js';
 import {isSketchFeature} from './features.js';
 import {mapSweepSketches} from './sweep-feature.js';
-import {mapLoftSketches} from './loft-feature.js';
+import {followCopiedLoftBodies,loftBodies,mapLoftSketches} from './loft-feature.js';
 import {mapExactFeatureIds} from './exact-feature.js';
 
 export const INSTANCE_DOCUMENT_VERSION=51;
@@ -61,12 +61,12 @@ export function checkInstances(doc:CadDocument){
 /** Whether the geometry of `from` is built from node `id`, linked instances included. */
 export function leadsTo(doc:Pick<CadDocument,'nodes'>,from:string,id:string):boolean{
  const seen=new Set<string>(),visit=(key:string):boolean=>{if(key===id)return true;const node=doc.nodes[key];if(seen.has(key)||!node)return false;seen.add(key);
-  return (node.kind==='boolean'?node.inputs:[...('source' in node&&typeof node.source==='string'?[node.source]:[]),...(node.kind==='exact-feature'?node.others??[]:[])]).some(visit);};
+  return (node.kind==='boolean'?node.inputs:node.kind==='loft'?loftBodies(node):[...('source' in node&&typeof node.source==='string'?[node.source]:[]),...(node.kind==='exact-feature'?node.others??[]:[])]).some(visit);};
  return visit(from);
 }
 /** Construction inputs plus an instance's source: every node a node's geometry is built from. */
 export function modelInputs(node:SolidNode|undefined,construction:(node:SolidNode|undefined)=>readonly string[]):readonly string[]{
- return node?.kind==='instance'?[...construction(node),node.source]:construction(node);
+ return node?.kind==='instance'?[...construction(node),node.source]:node?.kind==='loft'&&node.sections.some(s=>s.on!==undefined)?[...construction(node),...loftBodies(node)]:construction(node);
 }
 export const isInstance=(node:SolidNode|undefined):node is Extract<SolidNode,{kind:'instance'}>=>node?.kind==='instance';
 /** Instances of `source` in the document, in root order. */
@@ -127,7 +127,7 @@ export function materializeInstance(d:CadDocument,id:string,from:CadDocument,mak
   if(n.kind==='code'&&n.sweep)n.sweep=mapSweepSketches(n.sweep,copySketch);
   d.nodes[next]=n;return next;
  };
- copy(sourceId);
+ copy(sourceId);followCopiedLoftBodies(d,map);
  const root=d.nodes[id] as SolidNode&Record<string,unknown>;
  root.name=instance.name;root.color=instance.color;
  if(instance.physics)root.physics=structuredClone(instance.physics);else delete root.physics;

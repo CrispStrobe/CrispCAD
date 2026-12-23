@@ -2,8 +2,8 @@
 // The `loft` body on the exact kernel (core: loft-feature.ts): its sketches as true profiles on their own planes, joined by
 // the kernel's own skin. No second kernel builds it: the kernel holds the result against its surfaces, and here its two end
 // faces are held against the sketches they came from.
-import {evaluateLoft,t} from '@brickwright/cad-core';
-import type {CadDocument,PlanarSketch,SolidNode} from '@brickwright/cad-core';
+import {describeFaceName,evaluateLoft,faceSketchFrame,flatFaceOf,loftBodyPlace,t} from '@brickwright/cad-core';
+import type {CadDocument,FaceFrame,PlanarSketch,SolidNode,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactProfile,ExactSolid,LoftEnd} from '@crispcad/exact-kernel';
 import {nameSkin} from './face-names.js';
@@ -22,8 +22,16 @@ function explained(error:unknown,sections:readonly string[],guides:readonly stri
  if(/more than three rails/.test(message))return say(t('Sketches with holes take up to three guide curves.'));
  return error;
 }
-export function lowerLoft(k:ExactKernel,doc:CadDocument,node:Extract<SolidNode,{kind:'loft'}>,profileOf:(sketch:PlanarSketch)=>ExactProfile,named?:(sketch:PlanarSketch)=>OutlineSource):ExactSolid{
- const {sections,guides,start,end,straight}=evaluateLoft(node,doc),profiles=sections.map(({sketch})=>profileOf(sketch));
+/** Where a face of a body lies for the loft, as the kernel finds it now. */
+function faceFrames(k:ExactKernel,doc:CadDocument,loft:string,body:(id:string)=>ExactSolid){
+ return (on:string,name:string):FaceFrame=>{
+  const pieces=k.topology(body(on)).faces.filter(face=>face.name===name),frame=faceSketchFrame(doc,on,name,flatFaceOf(pieces,()=>describeFaceName(doc,name))),{m,d}=loftBodyPlace(doc,loft,on);
+  const turn=(v:Vec3):Vec3=>[0,1,2].map(i=>m[3*i]*v[0]+m[3*i+1]*v[1]+m[3*i+2]*v[2]) as Vec3,unit=(v:Vec3):Vec3=>{const l=Math.hypot(...v);return v.map(x=>x/l) as Vec3;};
+  return {origin:turn(frame.origin).map((v,i)=>v+d[i]) as Vec3,u:unit(turn(frame.u)),v:unit(turn(frame.v)),n:unit(turn(frame.n))};
+ };
+}
+export function lowerLoft(k:ExactKernel,doc:CadDocument,node:Extract<SolidNode,{kind:'loft'}>,profileOf:(sketch:PlanarSketch)=>ExactProfile,named:((sketch:PlanarSketch)=>OutlineSource)|undefined,body:(id:string)=>ExactSolid):ExactSolid{
+ const evaluated=evaluateLoft(node,doc,faceFrames(k,doc,node.id,body)),{guides,start,end,straight}=evaluated,sections=evaluated.sections.map(s=>({sketch:s.sketch,frame:s.frame!})),profiles=sections.map(({sketch})=>profileOf(sketch));
  const hold=(magnitude:number|undefined):LoftEnd|undefined=>magnitude===undefined?undefined:{direction:'normal',magnitude},first=hold(start),last=hold(end);
  let solid:ExactSolid;
  try{

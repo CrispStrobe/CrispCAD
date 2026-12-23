@@ -3,7 +3,7 @@
 // exact kernel's listing (the numbers the `edges` command shows, stable references, face names) in
 // world millimetres, with the body's surface as triangles tagged by face. Read once per model state;
 // the kernel loads on the first read, which only happens when the user asks for an edge or a face.
-import {constructionInputs,featureFaceSources,featureValue,localToWorldPoint,modelInputs,t,worldToLocalPoint} from '@brickwright/cad-core';
+import {constructionInputs,featureFaceSources,featureValue,localToWorldPoint,loftBodies,modelInputs,t,worldToLocalPoint} from '@brickwright/cad-core';
 import type {CadDocument,ExactBodyEdge,ExactCommandHost,ExactFaceSelector,MateFaceGeometry,MateFaceMesh,SolidNode,Vec3} from '@brickwright/cad-core';
 
 export interface BodyParts {
@@ -40,7 +40,7 @@ export function isolated(doc:CadDocument,id:string):CadDocument{
  visit(id);
  const {joints:_j,tracers:_t,drawings:_d,assembly:_a,modelSource:_m,...rest}=doc as CadDocument&Record<string,unknown>;
  // A linked instance's part must stay a body of its own.
- const parts=[...keep].flatMap(key=>{const node=doc.nodes[key];return node.kind==='instance'&&node.source!==id?[node.source]:[];});
+ const parts=[...keep].flatMap(key=>{const node=doc.nodes[key];return node.kind==='instance'&&node.source!==id?[node.source]:node.kind==='loft'?loftBodies(node).filter(body=>body!==id):[];});
  return {...rest,roots:[id,...new Set(parts)],nodes:Object.fromEntries([...keep].map(key=>[key,doc.nodes[key]])),
   ...(doc.parametric?{parametric:{...doc.parametric,bindings:doc.parametric.bindings.filter(binding=>keep.has(binding.nodeId))}}:{})} as CadDocument;
 }

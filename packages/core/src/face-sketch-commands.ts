@@ -20,6 +20,7 @@ import {t} from './i18n.js';
 import {commandTokens} from './command-arguments.js';
 import type {CommandToken} from './command-arguments.js';
 import {modelInputs,newId} from './document.js';
+import {loftBodies} from './loft-feature.js';
 import type {CadDocument,Vec3} from './document.js';
 import {isOpenProfile,featureValue} from './features.js';
 import type {FeatureScalar,PlanarSketch,SketchFacePlane,SketchProfile} from './features.js';
@@ -166,7 +167,7 @@ export function bodyAlone(doc:CadDocument,...ids:string[]):CadDocument{
  const keep=new Set<string>(),visit=(key:string)=>{if(keep.has(key)||!doc.nodes[key])return;keep.add(key);modelInputs(doc.nodes[key]).forEach(visit);};
  ids.forEach(visit);
  const {joints:_j,tracers:_t,drawings:_d,assembly:_a,modelSource:_m,...rest}=doc as CadDocument&Record<string,unknown>;
- const parts=[...keep].flatMap(key=>{const node=doc.nodes[key];return node.kind==='instance'&&!ids.includes(node.source)?[node.source]:[];});
+ const parts=[...keep].flatMap(key=>{const node=doc.nodes[key];return node.kind==='instance'&&!ids.includes(node.source)?[node.source]:node.kind==='loft'?loftBodies(node).filter(body=>!ids.includes(body)):[];});
  return {...rest,roots:[...ids,...new Set(parts)],nodes:Object.fromEntries([...keep].map(key=>[key,doc.nodes[key]])),
   ...(doc.parametric?{parametric:{...doc.parametric,bindings:doc.parametric.bindings.filter(binding=>keep.has(binding.nodeId))}}:{})} as CadDocument;
 }

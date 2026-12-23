@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // The Loft panel: sketches in order, guide curves, ends square to their sketches; the exact result shows while choosing.
-import {FeatureEvaluationError,createCadSession,localToWorldPoint,loftGuideSketches,loftInputs,loftSectionSketches,loftWithKernel,newId,sketchPlaneFrame,t} from '@brickwright/cad-core';
+import {FeatureEvaluationError,createCadSession,isFacePlane,localToWorldPoint,loftGuideSketches,loftInputs,loftSectionSketches,loftWithKernel,newId,sketchPlaneFrame,t} from '@brickwright/cad-core';
 import type {CadSession,ExactCommandHost,FeatureScalar,LoftInputs,Vec3} from '@brickwright/cad-core';
 import {operationScalar} from './body-operation-panel.js';
 import {inWorld} from './body-parts.js';
@@ -28,7 +28,9 @@ export function mountLoftThroughPanel(parent:HTMLElement,options:LoftThroughOpti
 
  /** Two sketches on one plane need a distance between them. */
  function placed(sketchId:string):{sketchId:string;offset?:FeatureScalar}{
-  const before=inputs.sections[inputs.sections.length-1];if(!before)return {sketchId};
+  const before=inputs.sections[inputs.sections.length-1],plane=(id:string)=>doc().sketches![id].plane;if(!before)return {sketchId};
+  // Where a face lies the kernel says; two sketches on the same face need a distance.
+  if(isFacePlane(plane(before.sketchId))||isFacePlane(plane(sketchId)))return JSON.stringify(plane(before.sketchId))===JSON.stringify(plane(sketchId))?{sketchId,offset:(typeof before.offset==='number'?before.offset:0)+25}:{sketchId};
   const frame=(id:string)=>sketchPlaneFrame(doc(),doc().sketches![id].plane),a=frame(before.sketchId),b=frame(sketchId),shift=typeof before.offset==='number'?before.offset:0;
   const parallel=a.n.every((v,i)=>Math.abs(v-b.n[i])<1e-9),between=a.n.reduce((sum,v,i)=>sum+v*(b.origin[i]-a.origin[i]-v*shift),0);
   return parallel&&Math.abs(between)<1e-6?{sketchId,offset:shift+25}:{sketchId};

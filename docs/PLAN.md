@@ -45,7 +45,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 | Order | Task | Note |
 |---|---|---|
-| 1 | P45 feature-parity wave | P45e2, j–k PBR/materials, bottom timeline, assembly BOM/interference |
+| 1 | P45 feature-parity wave | P45j–k PBR/materials, bottom timeline, assembly BOM/interference |
 | 2 | P1 BrickWright: pin current CrispCAD | PR #2900 open at `cb74b25431` for `5b8bd75a` (v85 + `0.1.21` P26b + P33 crease-split) |
 | 3 | P37 printed joints | waiting for test prints |
 | 4 | P2 BrickWright `main` gates | other sessions own most of it |
@@ -59,7 +59,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 ### In work and waiting
 
 **P45. Feature-parity wave (direct modeling, 2D sketching, exact B-rep features, surfaces & UX).** Scoped in priority / ROI order (GUI + CLI + Code where applicable; update `docs/guide/` as each lands):
-- **P45e2 (S):** Rest of lofts: loft from a sketch on a face of a body. A loft closed into a ring needs a kernel operation first.
+- **P45e2 (S):** A loft closed into a ring: needs a kernel operation first.
 - **P45j (M):** **Per-Face Appearance & PBR Material Presets** (roughness/metalness presets + studio lighting/ambient occlusion).
 - **P45k (M):** **Visual Bottom Feature Timeline Bar** (horizontal icon bar with drag-to-reorder and drag rollback scrubber) and **Assembly Interference Heat-Map / CSV-MD BOM Export / Animated Exploded & Mate Playback**.
 

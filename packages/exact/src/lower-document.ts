@@ -296,7 +296,7 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     break;
    }
    case 'loft':{
-    const lofted=lowerLoft(k,doc,node,sketch=>sketchProfile(k,sketch,doc),named?sketch=>sketchSource(sketch,v=>featureValue(v,doc)):undefined);
+    const lofted=lowerLoft(k,doc,node,sketch=>sketchProfile(k,sketch,doc),named?sketch=>sketchSource(sketch,v=>featureValue(v,doc)):undefined,body=>lowerNode(k,doc,body,bodyId,cache,limits,true,breps,notes,checks));
     checks?.shown(doc,node,()=>displayTessellationOf(k,lofted,node.name));
     solid=lofted;break;
    }

@@ -138,6 +138,7 @@ export function tryRigidTransformResult(
   // Ensure no other node or face-bound sketch depends on any moved root.
   for (const node of Object.values(nextDoc.nodes)) {
     if (node.kind === 'instance' && moved.has(node.source)) return null;
+    if (node.kind === 'loft' && node.sections.some(section => section.on !== undefined)) return null;
     for (const input of constructionInputs(node)) if (moved.has(input)) return null;
   }
   if (nextDoc.sketches) {

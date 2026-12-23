@@ -16,7 +16,7 @@ const dot=(a:Vec3,b:Vec3)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],minus=(a:Vec3,b:Vec3):V
 export function sketchCrossings(doc:CadDocument,plane:FaceFrame,except?:string):SketchCrossing[]{
  const found:SketchCrossing[]=[],places:{sketch:PlanarSketch;frame:FaceFrame}[]=[];
  for(const sketch of Object.values(doc.sketches??{}))if(sketch.id!==except)try{places.push({sketch,frame:sketchPlaneFrame(doc,sketch.plane)});}catch{/* On a face. */}
- for(const node of Object.values(doc.nodes))if(node.kind==='loft')evaluateLoft(node,doc).sections.forEach((section,i)=>{if(node.sections[i].offset!==undefined&&section.sketch.id!==except)places.push(section);});
+ for(const node of Object.values(doc.nodes))if(node.kind==='loft')evaluateLoft(node,doc).sections.forEach((section,i)=>{const {sketch,frame}=section;if(frame&&node.sections[i].offset!==undefined&&sketch.id!==except)places.push({sketch,frame});});
  for(const {sketch,frame} of places){
   if(sketch.profile.kind==='space'){for(const p of pathCrossings(sketchPath(doc,sketch).path,plane)){const d=minus(p,plane.origin),at:SketchPoint=[dot(d,plane.u),dot(d,plane.v)];if(!found.some(f=>Math.hypot(f.at[0]-at[0],f.at[1]-at[1])<1e-7))found.push({at,sketch:sketch.name});}continue;}
   // In the other sketch, this plane is the line a x + b y = c.
