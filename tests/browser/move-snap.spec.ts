@@ -42,19 +42,16 @@ test('a tool arrow snaps along its line to another body with a label',async({pag
  test.setTimeout(180_000);
  await openModel(page,session=>{
   session.add({kind:'box',size:[20,20,10]},{name:'Work',transform:{position:[0,0,5],rotation:[0,0,0],scale:[1,1,1]}});
-  session.add({kind:'box',size:[20,20,30]},{name:'Target',transform:{position:[35,0,15],rotation:[0,0,0],scale:[1,1,1]}});
+  session.add({kind:'box',size:[20,20,16]},{name:'Target',transform:{position:[35,0,8],rotation:[0,0,0],scale:[1,1,1]}});
  });
  const m=modelling(page,info);
  await page.getByRole('combobox',{name:'View direction'}).selectOption('front');await ready(page);
  await m.press(page.getByRole('button',{name:'Work',exact:true}));await expect(m.canvas).toHaveAttribute('data-selected','1');
- await m.press(page.getByRole('button',{name:'Command palette',exact:true}));
- const palette=page.getByRole('dialog',{name:'Command palette'});
- await palette.getByRole('combobox',{name:'Search CAD commands'}).fill('split');
- await m.press(palette.getByRole('option',{name:'Split body'}));
+ await m.press(page.getByRole('toolbar',{name:'Body actions'}).getByRole('button',{name:'Split',exact:true}));
  const knob=page.locator('.tool-handle');await expect(knob).toBeVisible();
  const layer=page.locator('.tool-handle-layer'),badge=page.locator('.tool-handle-snap');
  const box=(await knob.boundingBox())!,start={x:box.x+box.width/2,y:box.y+box.height/2};
- // Pull the split arrow upward in small steps until it snaps to Target (middle at 15 or top at 30).
+ // Pull the split arrow upward in small steps until it snaps to Target's middle at 8; the plane stays within the body, 0 to 10.
  const cdp=m.touch?await page.context().newCDPSession(page):undefined,touch=(type:'touchStart'|'touchMove'|'touchEnd',points:{x:number;y:number}[])=>cdp!.send('Input.dispatchTouchEvent',{type,touchPoints:points});
  let snappedReason='',snappedLabel='';
  if(cdp)await touch('touchStart',[start]);else{await page.mouse.move(start.x,start.y);await page.mouse.down();}
@@ -70,13 +67,13 @@ test('a tool arrow snaps along its line to another body with a label',async({pag
  expect(snappedReason).not.toBe('');
  expect(snappedLabel).toContain('Target');
  const val=Number(await page.locator('.tool-handle-number input').inputValue());
- expect([0,15,30].some(v=>Math.abs(val-v)<1e-6)).toBe(true);
+ expect(val).toBeCloseTo(8,6);
 });
 
 test('a body moved across a sloped face snaps to that face with a label',async({page},info)=>{
  test.setTimeout(180_000);
  await openModel(page,session=>{
-  session.add({kind:'box',size:[20,20,8]},{name:'Mover',transform:{position:[-42,-2.5,4],rotation:[0,0,0],scale:[1,1,1]}});
+  session.add({kind:'box',size:[20,20,8]},{name:'Mover',transform:{position:[-18,-2.5,4],rotation:[0,0,0],scale:[1,1,1]}});
   session.add({kind:'box',size:[50,50,10]},{name:'Ramp',transform:{position:[20,0,12],rotation:[30,0,0],scale:[1,1,1]}});
  });
  const m=modelling(page,info);
