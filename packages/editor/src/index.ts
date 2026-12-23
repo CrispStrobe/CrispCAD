@@ -90,7 +90,7 @@ import {createPartsCache,edgesOfFace,enclosingNodes,exactFeatureAt,outermostFace
 import {faceSketchFeatureOf,faceSketchTool,listedFaceFrame,sketchableFace,worldFrame} from './face-sketch-tool.js';
 import {mountSketcher} from './sketcher.js';
 import {planeSketchTool} from './plane-sketch-tool.js';
-import {readSketchDxf} from './import-sketch-dxf.js';
+import {readDrawnDxf} from './import-sketch-dxf.js';
 import {readSketchSvg} from './import-sketch-svg.js';
 import {faceLabel} from './part-labels.js';
 import {mountPartSelection} from './part-selection.js';
@@ -450,7 +450,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   }
   let sketcher:ReturnType<typeof mountSketcher>|undefined;
   type Sketched={name:string;profile:import('@brickwright/cad-core').SketchProfile};
-  const readSketch=async(file:File)=>/\.svg$/i.test(file.name)?readSketchSvg(await file.text()):readSketchDxf(new Uint8Array(await file.arrayBuffer()));
+  const readSketch=async(file:File)=>/\.svg$/i.test(file.name)?readSketchSvg(await file.text()):readDrawnDxf(new Uint8Array(await file.arrayBuffer()));
   /** Opens the sketcher in the view (sketcher.ts); the model is changed only by what `done` does. */
   function sketchWith(options:Omit<Parameters<typeof mountSketcher>[0],'doc'|'view'|'viewHost'|'dock'|'say'|'cancelled'|'read'>){
     sketcher?.cancel();if(toolSession.active)toolSession.cancel();partSelection.leave();
@@ -463,7 +463,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   /** The sketch on a face, in the view: no window over the model. */
   function sketchInView(parts:PartChoice['parts'],face:number,frame:import('@brickwright/cad-core').FaceFrame,existing:Sketched|undefined,done:(sketch:Sketched,solid:boolean)=>void){
     const doc=session.state.document,name=parts.faces[face].name;
-    sketchWith({frame:worldFrame(doc,parts.body,frame),edges:parts.edges.filter(edge=>edge.reference?.faces.includes(name)).map(edge=>edge.points),body:parts.body,
+    sketchWith({frame:worldFrame(doc,parts.body,frame),edges:parts.edges.flatMap(edge=>edge.reference?.faces.includes(name)?[{points:edge.points,name:edge.reference}]:[]),body:parts.body,
       name:existing?.name??t('Sketch on face'),...(existing?{profile:existing.profile}:{}),solid:{icon:'Extrude',label:t('Extrude or cut (Enter)')},done});
   }
   const planeName=(plane:import('@brickwright/cad-core').PlanarSketch['plane'])=>typeof plane==='string'?plane:'datum' in plane?session.state.document.datumPlanes?.[plane.datum]?.name??plane.datum:'';
@@ -717,7 +717,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     const doc=session.state.document,stale=staleExactFeatures(doc);
     if(!stale.length)return;
     recomputing=true;message.textContent=t('Recomputing exact features on the exact kernel…');
-    try{await recomputeExactFeatures(session,exactEdits,stale);if(automatic&&session.state.document!==doc)automaticRecomputes.add(session.state.document);}
+    try{await recomputeExactFeatures(session,exactEdits,stale,{solve:solveOutlinePoints});if(automatic&&session.state.document!==doc)automaticRecomputes.add(session.state.document);}
     catch(error){if(askEdgeGroup(error))return;if(automatic){const undone=undoBrokenMove(session,doc,stale,error);if(undone){report(undone);return;}}if(!automatic||session.state.document===doc)throw error;}
     finally{recomputing=false;}
   }

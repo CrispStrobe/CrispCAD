@@ -11,7 +11,9 @@ import {arrangeDrawing,drawnCircleOf,drawnCurvePoints,drawnRuleParts} from './sk
 import type {DrawnCircle,DrawnCurve,DrawnRule,SketchDrawingProfile} from './sketch-drawing.js';
 import {drawnRuleError} from './sketch-rules.js';
 import type {DrawnValue} from './sketch-rules.js';
-import {curveHandles,letterPieces,madeCurves,madeEdge,makerOf,makerPoints,patternSources,remakeDrawing,replaceMade,twoArcs} from './sketch-made.js';
+import {formatEdgeReference} from './exact-edge-references.js';
+import type {ExactEdgeReference} from './exact-edge-references.js';
+import {curveHandles,facePieces,letterPieces,madeCurves,madeEdge,makerOf,makerPoints,patternSources,remakeDrawing,replaceMade,twoArcs} from './sketch-made.js';
 import type {CurveHandles,DrawnMaker,LetterOutline,SketchFont} from './sketch-made.js';
 import {featureValue,resolveSketchPath} from './features.js';
 import type {FeatureScalar,SketchProfile} from './features.js';
@@ -90,6 +92,8 @@ export class SketchDraft {
  }
  remove(ids:readonly string[]):void{
   const gone=new Set(ids);
+  // A curve goes on without one of its points.
+  for(const m of this.made)if(m.kind==='curve'&&!madeCurves(this,m.id).some(c=>gone.has(c.id))){const left=m.through.filter(id=>!gone.has(id));if(left.length<m.through.length&&left.length>=(m.closed?3:2)){m.handles=m.handles?.filter((_,i)=>!gone.has(m.through[i]));m.through=left;}}
   // What a maker made goes as a whole; without a point it hangs on, only its lines are left.
   for(const maker of this.made)if(madeCurves(this,maker.id).some(c=>gone.has(c.id))){
    if(maker.kind==='face'){for(const c of madeCurves(this,maker.id))if(gone.has(c.id))maker.edges[madeEdge(c.id)]=null;for(const c of madeCurves(this,maker.id))if(!maker.edges[madeEdge(c.id)])gone.add(c.id);continue;}
@@ -163,6 +167,20 @@ export class SketchDraft {
   const helper=madeCurves(this,id)[0]?.construction,maker:DrawnMaker={id,kind:'text',at,...given,drawn:place},there=this.made.findIndex(m=>m.id===id);if(there<0)this.made.push(maker);else this.made[there]=maker;
   if(helper)for(const c of pieces.curves)c.construction=true;
   const p=this.profile;replaceMade(p,id,pieces);this.take(p);this.remake(value);return id;
+ }
+ /** Edges of the face as lines that follow the body. `lines` gives the curves of an edge; returned: the curves of each added edge. */
+ useFaceEdges(add:readonly ExactEdgeReference[],lines:(edge:ExactEdgeReference)=>Pick<SketchDrawingProfile,'points'|'curves'>|undefined):string[][]{
+  const key=(e:ExactEdgeReference)=>formatEdgeReference(e);let maker=this.made.find((m):m is DrawnMaker&{kind:'face'}=>m.kind==='face'&&m.edges.every(e=>!e||!!lines(e)));
+  if(!maker){maker={id:this.newMaker(),kind:'face',edges:[]};this.made.push(maker);}
+  const at=add.map(edge=>{const there=maker.edges.findIndex(e=>e&&key(e)===key(edge));return there>=0?there:maker.edges.push(edge)-1;}),helpers=new Set(this.curves.filter(c=>c.construction).map(c=>c.id));
+  const p=this.profile,pieces=facePieces(maker.id,maker.edges.map(e=>e?lines(e):undefined));for(const c of pieces.curves)if(helpers.has(c.id))c.construction=true;replaceMade(p,maker.id,pieces);this.take(p);
+  return at.map(i=>madeCurves(this,maker.id).filter(c=>madeEdge(c.id)===i).map(c=>c.id));
+ }
+ /** One more point on a curve with handles, where it is met; its shape stays nearly the same. */
+ addThrough(id:string,place:P,value:DrawnValue):string|undefined{
+  const m=this.maker(id);if(m?.kind!=='curve')return undefined;const own=madeCurves(this,m.id),near=own.map((c,i)=>({i,n:nearestOn(shapeOf(this,c)??{type:'line',a:[1e9,0],b:[1e9,1]},place),s:shapeOf(this,c)})).filter(e=>e.s).sort((a,b)=>a.n.d-b.n.d)[0];if(!near?.s)return undefined;
+  const span=Math.floor(near.i/(own.length/(m.closed?m.through.length:m.through.length-1))),p=this.point(at(near.s,near.n.u));if(m.through.includes(p))return undefined;
+  m.through.splice(span+1,0,p);m.handles?.splice(span+1,0,null);this.remake(value);return p;
  }
  /** Changes how a pattern repeats. */
  setRepeat(id:string,change:{count?:FeatureScalar;across?:FeatureScalar;rows?:FeatureScalar;up?:FeatureScalar;angle?:FeatureScalar},value:DrawnValue):void{const m=this.maker(id);if(m?.kind!=='rows'&&m?.kind!=='round')return;Object.assign(m,change);this.remake(value);}

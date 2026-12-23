@@ -3,8 +3,9 @@
 // the view's dock has the tools; sizes are typed at the pointer; what the pointer meets (sketch-infer.ts) becomes a rule that
 // dart_csp keeps while parts are dragged. Areas that lines close off fill by themselves and are chosen with a click. What the
 // tools do to the sketch is sketch-edit.ts; nothing here changes the model before Save or Extrude.
-import {SketchDraft,arrangeDrawing,bulgeAlong,bulgeThrough,chosenDrawnAreas,curvesOfPolylines,drawingFromProfile,drawnCircleOf,drawnCurvePoints,drawnPolyline,drawnRuleGroup,drawnRuleParts,drawnWayOut,drawnContour,emptyDrawing,facePoint,featureValue,inferPlace,insideDrawnRegion,measuredRule,nearestOnDrawn,offeredRules,placePoint,t} from '@brickwright/cad-core';
-import type {CadDocument,DrawingFreedom,DrawnAreaChoice,DrawnArrangement,DrawnCurve,DrawnPlace,DrawnRule,FaceFrame,FeatureScalar,NewDrawnRule,SketchDrawingProfile,SketchPoint,SketchProfile,SnapTarget,Vec3} from '@brickwright/cad-core';
+import {SketchDraft,arrangeDrawing,bulgeAlong,bulgeThrough,chosenDrawnAreas,curvesOfPolylines,drawingFromProfile,drawnCircleOf,drawnCurvePoints,drawnPolyline,drawnRuleGroup,drawnRuleParts,drawnWayOut,drawnContour,emptyDrawing,facePoint,featureValue,inferPlace,insideDrawnRegion,formatEdgeReference,madeCurves,makerOf,measuredRule,nearestOnDrawn,patternSources,offeredRules,placePoint,t} from '@brickwright/cad-core';
+import type {CadDocument,DrawingFreedom,DrawnAreaChoice,DrawnArrangement,DrawnCurve,DrawnMaker,DrawnPlace,DrawnRule,ExactEdgeReference,SketchFont,FaceFrame,FeatureScalar,NewDrawnRule,SketchDrawingProfile,SketchPoint,SketchProfile,SnapTarget,Vec3} from '@brickwright/cad-core';
+import {textProfileOutlines} from '@brickwright/cad-geometry';
 import {openDrawingSolver} from './drawing-solve.js';
 import {iconButton} from './icons.js';
 import type {PartView} from './part-selection.js';
@@ -23,7 +24,7 @@ export interface SketcherOptions {
  /** Planes to choose from while nothing is drawn yet. */
  readonly planes?:readonly {readonly name:string;readonly frame:FaceFrame;chosen():void}[];
  /** Edges of the face it lies on (world millimetres): shown, met by the pointer, and they close areas with its lines. */
- readonly edges?:readonly (readonly Vec3[])[];
+ readonly edges?:readonly {readonly points:readonly Vec3[];/** With it, lines taken from the edge follow the body. */readonly name?:ExactEdgeReference}[];
  readonly body?:string;
  readonly view:SketcherView;readonly viewHost:HTMLElement;
  readonly dock:{add(bar:HTMLElement,name:string):void;remove(bar:HTMLElement):void};
@@ -37,20 +38,20 @@ export interface SketcherOptions {
  /** Reads a DXF or SVG as a sketch. */
  read?(file:File):Promise<SketchProfile>;
 }
-export type SketcherTool='select'|'line'|'arc'|'curve'|'rectangle'|'middle-rectangle'|'circle'|'ellipse'|'polygon'|'star'|'slot'|'fillet'|'chamfer'|'trim'|'offset'|'mirror'|'pattern'|'transform'|'size'|'use';
+export type SketcherTool='select'|'line'|'arc'|'curve'|'rectangle'|'middle-rectangle'|'circle'|'ellipse'|'polygon'|'star'|'slot'|'text'|'fillet'|'chamfer'|'trim'|'offset'|'mirror'|'pattern'|'transform'|'size'|'use';
 type P=readonly [number,number];
-interface Field {key:string;sign:string;label:string;unit:'mm'|'°'|'';min?:number}
-interface Made {next?:string;after?:string;closed?:boolean;values:Record<string,number>}
+interface Field {key:string;sign:string;label:string;unit:'mm'|'°'|''|'text';min?:number}
+interface Made {next?:string;after?:string;closed?:boolean;/** The maker that was made. */made?:string;values:Record<string,number>}
 const dist=(a:P,b:P)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const shown=(v:number)=>String(Number(v.toFixed(2))+0);
 const NS='http://www.w3.org/2000/svg';
 
 export function mountSketcher(options:SketcherOptions){
- const {doc,view,viewHost}=options,value=(v:FeatureScalar,unit?:'mm'|'deg')=>featureValue(v,doc,unit);let frame=options.frame;
+ const {doc,view,viewHost}=options,value=(v:FeatureScalar,unit?:'mm'|'deg'|'scalar')=>featureValue(v,doc,unit);let frame=options.frame;
  const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text?:string)=>{const e=document.createElement(tag);if(className)e.className=className;if(text!==undefined)e.textContent=text;return e;};
  const world=(p:P):Vec3=>facePoint(frame,p[0],p[1]);
  const local=(p:readonly number[]):SketchPoint=>{const d=[0,1,2].map(i=>p[i]-frame.origin[i]);return [d[0]*frame.u[0]+d[1]*frame.u[1]+d[2]*frame.u[2],d[0]*frame.v[0]+d[1]*frame.v[1]+d[2]*frame.v[2]];};
- const polylines=(options.edges??[]).map(edge=>edge.map(local)),beside=curvesOfPolylines(polylines);
+ const polylines=(options.edges??[]).map(edge=>edge.points.map(local)),beside=curvesOfPolylines(polylines);
  const flat=polylines.flat(),span=flat.length?Math.max(Math.max(...flat.map(p=>p[0]))-Math.min(...flat.map(p=>p[0])),Math.max(...flat.map(p=>p[1]))-Math.min(...flat.map(p=>p[1]))):50;
  const targets:SnapTarget[]=[{at:[0,0],kind:'origin',label:t('0, 0 of the sketch')},...Object.entries(beside.points).map(([id,at])=>({at,kind:id.endsWith('m')?'middle' as const:'corner' as const,label:id.endsWith('m')?t('middle'):t('corner of the face')})),
   ...beside.curves.flatMap(c=>{const line=drawnPolyline(beside,c);return c.kind==='circle'||line.length<2?[]:[{at:c.kind==='line'?[(line[0][0]+line[1][0])/2,(line[0][1]+line[1][1])/2] as SketchPoint:line[Math.floor(line.length/2)],kind:'edge-middle' as const,label:t('middle of the edge')}];})];
@@ -59,7 +60,7 @@ export function mountSketcher(options:SketcherOptions){
  let base=options.profile?drawingFromProfile(options.profile,doc):emptyDrawing(`sketch-${Math.random().toString(36).slice(2,10)}`),good=base,freedom:DrawingFreedom|undefined;
  let areaChoice:DrawnAreaChoice[]|undefined=base.areas,past:SketchDrawingProfile[]=[],future:SketchDrawingProfile[]=[],goodPast=0,epoch=0,ended=false;
  let tool:SketcherTool='select',placed:DrawnPlace[]=[],after:string|undefined,chainStart:string|undefined,typed=new Map<string,string>(),cursor:{raw:SketchPoint;place:DrawnPlace}|undefined,hover:string|undefined,hoverArea=-1,helper=false,wrong=new Set<string>();
- let selected=new Set<string>(),picked:{points:string[];curves:string[]}={points:[],curves:[]},along:'x'|'y'|undefined,editing:string|undefined,sides=6,tips=5,corner:FeatureScalar|undefined,offsetChain:string[]=[],row=true;
+ let selected=new Set<string>(),picked:{points:string[];curves:string[]}={points:[],curves:[]},along:'x'|'y'|undefined,editing:string|undefined,remaking:string|undefined,font:SketchFont='sans',sides=6,tips=5,corner:FeatureScalar|undefined,offsetChain:string[]=[],row=true;
  const solver=openDrawingSolver(doc);
  const mm=()=>view.scaleAt(world(cursor?.raw??[0,0])),tolerance=()=>9*mm();
  /** Round lengths that fit the zoom: 0.1, 0.5, 1, 5 … */
@@ -80,7 +81,7 @@ export function mountSketcher(options:SketcherOptions){
  const variants:[string,[SketcherTool,string,string][]][]=[
   ['select',[['select','Select',t('Select and drag')]]],['line',[['line','Draw line',t('Line (L); A: arc')]]],['arc',[['arc','Draw arc',t('Arc (A)')]]],['curve',[['curve','Draw curve',t('Curve through points')]]],
   ['rectangle',[['rectangle','Draw rectangle',t('Rectangle (R)')],['middle-rectangle','Draw rectangle from middle',t('Rectangle from its middle')]]],
-  ['circle',[['circle','Draw circle',t('Circle (C)')],['ellipse','Draw ellipse',t('Ellipse')]]],['polygon',[['polygon','Draw polygon',t('Polygon')],['star','Draw star',t('Star')]]],['slot',[['slot','Draw slot',t('Slot')]]],
+  ['circle',[['circle','Draw circle',t('Circle (C)')],['ellipse','Draw ellipse',t('Ellipse')]]],['polygon',[['polygon','Draw polygon',t('Polygon')],['star','Draw star',t('Star')]]],['slot',[['slot','Draw slot',t('Slot')]]],['text',[['text','Draw text',t('Text')]]],
   ['fillet',[['fillet','Round edges',t('Round corners')],['chamfer','Bevel edges',t('Bevel corners')]]],['trim',[['trim','Trim lines',t('Trim (T)')]]],['offset',[['offset','Offset lines',t('Offset (O)')]]],
   ['mirror',[['mirror','Mirror',t('Mirror')]]],['pattern',[['pattern','Pattern',t('Pattern')]]],['transform',[['transform','Turn and size',t('Turn and size')]]],['size',[['size','Set size',t('Set a size (D)')]]]];
  const groupOf=new Map<SketcherTool,string>();
@@ -95,7 +96,7 @@ export function mountSketcher(options:SketcherOptions){
  if(options.planes?.length){const b=act('plane','Show workplane',t('Choose the plane'),()=>openFlyout(b,options.planes!.map(plane=>{const e=el('button','',plane.name);e.type='button';e.onclick=()=>{flyout.hidden=true;frame=plane.frame;plane.chosen();changed();};return e;})));}
  act('helper','Helper line',t('Helper lines (X)'),()=>toggleHelper());
  if(beside.curves.length)act('use','Use face edges',t('Use edges of the face'),()=>setTool('use'));
- if(options.read){const file=el('input');file.type='file';file.accept='.dxf,.svg';file.hidden=true;file.setAttribute('aria-label',t('Import DXF or SVG'));layer.append(file);act('import','Import source',t('Import DXF or SVG'),()=>file.click());file.onchange=async()=>{const f=file.files?.[0];file.value='';if(!f)return;try{const got=drawingFromProfile(await options.read!(f),doc);apply(d=>{const names=new Map(Object.entries(got.points).map(([id,p])=>[id,d.point(p)]));for(const c of got.curves){const ids=c.kind==='circle'?d.circle(names.get(c.center)!,c.radius):c.kind==='arc'?d.arc(names.get(c.from)!,names.get(c.to)!,c.bulge):d.line(names.get(c.from)!,names.get(c.to)!);selected.add(ids);}});}catch(error){say(error);}};}
+ if(options.read){const file=el('input');file.type='file';file.accept='.dxf,.svg';file.hidden=true;file.setAttribute('aria-label',t('Import DXF or SVG'));layer.append(file);act('import','Import source',t('Import DXF or SVG'),()=>file.click());file.onchange=async()=>{const f=file.files?.[0];file.value='';if(!f)return;try{const got=drawingFromProfile(await options.read!(f),doc);selected.clear();apply(d=>{const names=new Map(Object.entries(got.points).map(([id,p])=>[id,d.point(p)]));for(const c of got.curves){const ids=c.kind==='circle'?d.circle(names.get(c.center)!,c.radius):c.kind==='arc'?d.arc(names.get(c.from)!,names.get(c.to)!,c.bulge):d.line(names.get(c.from)!,names.get(c.to)!);selected.add(ids);}});}catch(error){say(error);}};}
  const rulesBar=el('div','view-bar sketch-rules-bar');rulesBar.setAttribute('role','toolbar');rulesBar.setAttribute('aria-label',t('For what is chosen'));rulesBar.hidden=true;
  options.dock.add(bar,'body');options.dock.add(rulesBar,'body');
  function openFlyout(at:HTMLElement,items:HTMLElement[]){
@@ -153,13 +154,38 @@ export function mountSketcher(options:SketcherOptions){
   size:()=>measured()?[{key:'v',sign:'',label:t('Size'),unit:'mm',min:0}]:[],
  };
  fieldsOf['middle-rectangle']=fieldsOf.rectangle;
- const fields=():Field[]=>editing?[{key:'v',sign:'',label:t('Size'),unit:'mm',min:0}]:fieldsOf[tool]?.()??[];
+ const rowFields=():Field[]=>[{key:'n',sign:'#',label:t('Count'),unit:'',min:1},{key:'x',sign:'↔',label:t('Spacing across'),unit:'mm',min:-1e5},{key:'m',sign:'#',label:t('Rows'),unit:'',min:1},{key:'y',sign:'↕',label:t('Spacing up'),unit:'mm',min:-1e5}],roundFields=():Field[]=>[{key:'n',sign:'#',label:t('Count'),unit:'',min:1},{key:'a',sign:'∠',label:t('Angle'),unit:'°',min:-360}];
+ const textFields=():Field[]=>[{key:'t',sign:'',label:t('Text'),unit:'text'},{key:'s',sign:'↕',label:t('Letter height'),unit:'mm',min:.1},{key:'a',sign:'∠',label:t('Angle'),unit:'°',min:-360}];
+ fieldsOf.text=textFields;
+ const maker=()=>remaking?base.made?.find(m=>m.id===remaking):undefined;
+ const makerFields=(m:DrawnMaker):Field[]=>m.kind==='rows'?rowFields():m.kind==='round'?roundFields():m.kind==='text'?textFields():[];
+ const fields=():Field[]=>maker()?makerFields(maker()!):editing?[{key:'v',sign:'',label:t('Size'),unit:'mm',min:0}]:fieldsOf[tool]?.()??[];
  /** What was typed in a field, as written (a formula stays one) and as a number. */
  function given(key:string):{raw:FeatureScalar;v:number}|undefined{
-  const text=typed.get(key)?.trim();if(!text)return undefined;const f=fields().find(f=>f.key===key);
+  const text=typed.get(key)?.trim();if(!text)return undefined;const f=fields().find(f=>f.key===key);if(f?.unit==='text')return {raw:text,v:0};
   try{const raw=readToolValue(text,doc,f?.unit==='°'?'°':'mm',f?.min??.01,1e5);return {raw,v:featureValue(raw,doc,f?.unit==='°'?'deg':'mm')};}catch{return undefined;}
  }
  const curvesSelected=()=>base.curves.filter(c=>selected.has(c.id)).map(c=>c.id),pointsSelected=()=>Object.keys(base.points).filter(id=>selected.has(id));
+ /** All that belongs to a line: everything its maker made, but edges of the face one by one. */
+ const whole=(id:string):string[]=>{const m=makerOf(base,id);return m&&m.kind!=='face'&&base.curves.some(c=>c.id===id)?madeCurves(base,m.id).map(c=>c.id):[id];};
+ /** The drawn points that move when these curves are moved. */
+ function movable(ids:readonly string[]):Set<string>{
+  const found=new Set<string>(),seen=new Set<string>();
+  const visit=(id:string)=>{const m=makerOf(base,id);if(!m){const c=base.curves.find(c=>c.id===id);if(c)for(const p of drawnCurvePoints(c))if(!makerOf(base,p))found.add(p);return;}if(seen.has(m.id))return;seen.add(m.id);if(m.kind==='curve')m.through.forEach(p=>found.add(p));else if(m.kind==='text')found.add(m.at);else if(m.kind==='rows'||m.kind==='round')patternSources(base,m.of).forEach(c=>visit(c.id));};
+  ids.forEach(visit);return found;
+ }
+ /** The one maker of all that is chosen. */
+ const chosenMaker=():DrawnMaker|undefined=>{const ids=curvesSelected(),m=ids.length?makerOf(base,ids[0]):undefined;return m&&ids.every(id=>makerOf(base,id)===m)?m:undefined;};
+ const outlinesOf=(text:string)=>textProfileOutlines({kind:'text',text,font,size:1,spacing:1,halign:'left',valign:'baseline',curveSteps:4});
+ /** What is typed for a maker, put into a copy of the sketch. */
+ function remakeIn(d:SketchDraft):void{
+  const m=d.maker(remaking!);if(!m)return;const raw=(key:string)=>given(key)?.raw;
+  if(m.kind==='rows'){const rows=raw('m')??m.rows,up=raw('y')??m.up;d.setRepeat(m.id,{count:raw('n')??m.count,across:raw('x')??m.across,...(rows!==undefined||up!==undefined?{rows:rows??1,up:up??m.across}:{})},value);}
+  else if(m.kind==='round')d.setRepeat(m.id,{count:raw('n')??m.count,angle:raw('a')??m.angle},value);
+  else if(m.kind==='text'){const text=String(raw('t')??m.text);d.text(m.at,{text,font,size:raw('s')??m.size,angle:raw('a')??m.angle},outlinesOf(text),value,m.id);}
+ }
+ function openMaker(id:string){const m=base.made?.find(m=>m.id===id);if(!m||!makerFields(m).length)return;setTool('select');remaking=id;if(m.kind==='text')font=m.font;selected=new Set(madeCurves(base,id).map(c=>c.id));changed();focusLive();}
+ function setMaker(){const id=remaking!,bad=fields().find(f=>typed.get(f.key)?.trim()&&!given(f.key));if(bad){say(t`${bad.label}: enter a number that fits.`);return;}apply(d=>remakeIn(d));reset();selected=new Set(madeCurves(base,id).map(c=>c.id));changed();}
  const helped=(d:SketchDraft,known:ReadonlySet<string>)=>{if(helper)d.setConstruction(d.curves.filter(c=>!known.has(c.id)).map(c=>c.id),true);};
  const unit=(a:P,b:P):SketchPoint=>{const l=dist(a,b)||1;return [(b[0]-a[0])/l,(b[1]-a[1])/l];};
  const centreOfSelection=():SketchPoint=>{const pts=curvesSelected().flatMap(id=>drawnPolyline(base,base.curves.find(c=>c.id===id)!));if(!pts.length)return [0,0];const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);return [(Math.min(...xs)+Math.max(...xs))/2,(Math.min(...ys)+Math.max(...ys))/2];};
@@ -184,7 +210,7 @@ export function mountSketcher(options:SketcherOptions){
    }
    const p=placePoint(d,a),l=given('l'),u=unit(a.at,place.at),at=l?[a.at[0]+u[0]*l.v,a.at[1]+u[1]*l.v] as SketchPoint:place.at;if(dist(a.at,at)<.005)return undefined;values.l=dist(a.at,at);d.line(p,d.point(at),true);return {values};
   }
-  if(tool==='curve'&&a){const points=[...placed,place].filter((p,i,all)=>!i||dist(p.at,all[i-1].at)>.005),closed=points.length>3&&dist(points[0].at,points[points.length-1].at)<.005;if(points.length<2)return undefined;for(const p of closed?points.slice(0,-1):points)placePoint(d,p);d.smooth(points.map(p=>p.at),closed);return result();}
+  if(tool==='curve'&&a){const points=[...placed,place].filter((p,i,all)=>!i||dist(p.at,all[i-1].at)>.005),closed=points.length>3&&dist(points[0].at,points[points.length-1].at)<.005;if(points.length<2)return undefined;return result({made:d.curveThrough((closed?points.slice(0,-1):points).map(p=>placePoint(d,p)),value,closed)});}
   if((tool==='rectangle'||tool==='middle-rectangle')&&a){
    const middle=tool==='middle-rectangle',w=given('w'),h=given('h'),r=given('r'),k=middle?.5:1,sx=place.at[0]<a.at[0]?-1:1,sy=place.at[1]<a.at[1]?-1:1,at:SketchPoint=[w?a.at[0]+sx*w.v*k:place.at[0],h?a.at[1]+sy*h.v*k:place.at[1]];
    if(Math.abs(at[0]-a.at[0])<.005||Math.abs(at[1]-a.at[1])<.005)return undefined;placePoint(d,a);if(!w&&!h)placePoint(d,place);
@@ -217,9 +243,12 @@ export function mountSketcher(options:SketcherOptions){
   }
   if(tool==='pattern'){
    const ids=curvesSelected();if(!ids.length)return undefined;const n=Math.round(given('n')?.v??(row?3:6));values.n=n;
-   if(row){const pts=ids.flatMap(id=>drawnPolyline(d,d.curve(id))),wide=(i:0|1)=>Math.max(...pts.map(p=>p[i]))-Math.min(...pts.map(p=>p[i])),gap=(v:number)=>Math.ceil(v*1.5/step())*step()||10,x=given('x')?.v??gap(wide(0)),y=given('y')?.v??gap(wide(1)),m=Math.round(given('m')?.v??1);values.x=x;values.y=y;values.m=m;if(n*m<2)return undefined;d.pattern(ids,n>1?{kind:'row',by:[x,0],count:n,across:{by:[0,y],count:m}}:{kind:'row',by:[0,y],count:m});}
-   else{const angle=given('a')?.v??360;values.a=angle;d.pattern(ids,{kind:'round',middle:a?.at??[0,0],count:n,angle});}
-   return result();
+   if(row){const pts=ids.flatMap(id=>drawnPolyline(d,d.curve(id))),wide=(i:0|1)=>Math.max(...pts.map(p=>p[i]))-Math.min(...pts.map(p=>p[i])),gap=(v:number)=>Math.ceil(v*1.5/step())*step()||10,x=given('x')?.v??gap(wide(0)),y=given('y')?.v??gap(wide(1)),m=Math.round(given('m')?.v??1);values.x=x;values.y=y;values.m=m;if(n*m<2)return undefined;return result({made:d.repeat(ids,{kind:'rows',count:given('n')?.raw??n,across:given('x')?.raw??x,...(m>1||typeof given('m')?.raw==='string'?{rows:given('m')!.raw,up:given('y')?.raw??y}:{})},value)});}
+   values.a=given('a')?.v??360;const middle=a?placePoint(d,a):placePoint(d,{at:[0,0],origin:true,label:'',guides:[]});return result({made:d.repeat(ids,{kind:'round',middle,count:given('n')?.raw??n,angle:given('a')?.raw??360},value)});
+  }
+  if(tool==='text'){
+   const text=String(given('t')?.raw??t('Text')),size=given('s'),angle=given('a');values.s=size?.v??Math.max(5,step()*10);values.a=angle?.v??0;
+   return result({made:d.text(placePoint(d,place),{text,font,size:size?.raw??values.s,angle:angle?.raw??0},outlinesOf(text),value)});
   }
   if(tool==='transform'){
    const ids=curvesSelected(),angle=given('a')?.v??0,f=given('f')?.v??1;values.a=angle;values.f=f;if(!ids.length||!angle&&f===1)return {values};const m=centreOfSelection(),c=Math.cos(angle*Math.PI/180)*f,s=Math.sin(angle*Math.PI/180)*f;
@@ -229,7 +258,7 @@ export function mountSketcher(options:SketcherOptions){
  }
  /** How many clicks a tool takes before its last one. */
  const clicks:Partial<Record<SketcherTool,number>>={line:1,rectangle:1,'middle-rectangle':1,circle:1,ellipse:2,polygon:1,star:1,slot:2};
- function reset(){placed=[];after=undefined;chainStart=undefined;typed.clear();offsetChain=[];picked={points:[],curves:[]};along=undefined;editing=undefined;}
+ function reset(){placed=[];after=undefined;chainStart=undefined;typed.clear();offsetChain=[];picked={points:[],curves:[]};along=undefined;editing=undefined;remaking=undefined;}
  function setTool(next:SketcherTool){
   // An arc goes on from the line that was just drawn, and the other way round.
   const chain=(tool==='line'||tool==='arc')&&(next==='line'||next==='arc')&&placed.length===1;if(!chain)reset();else typed.clear();
@@ -238,7 +267,7 @@ export function mountSketcher(options:SketcherOptions){
   if((next==='fillet'||next==='chamfer')&&pointsSelected().length){roundCorners(pointsSelected());}
   if(['pattern','transform','mirror'].includes(next)&&!curvesSelected().length)say(t('Choose lines first.'));else options.say(next==='mirror'?t('Click the line to mirror about.'):'');
   if(next==='size'&&selected.size){picked={points:pointsSelected(),curves:curvesSelected()};if(!measured())picked={points:[],curves:[]};}
-  viewHost.dataset.sketchTool=next;changed();
+  viewHost.dataset.sketchTool=next;changed();if(next==='text')focusLive();
  }
  function toggleHelper(){const ids=tool==='select'?curvesSelected():[];if(ids.length){const on=!base.curves.filter(c=>ids.includes(c.id)).every(c=>c.construction);apply(d=>d.setConstruction(ids,on));}else{helper=!helper;changed();}}
  const cornerSize=():FeatureScalar=>corner??Math.max(step(),Math.round(span/20/step())*step());
@@ -261,7 +290,7 @@ export function mountSketcher(options:SketcherOptions){
   if((tool==='line'||tool==='arc')&&made.next&&!made.closed){
    const id=made.next;if(!chainStart)chainStart=Object.keys(base.points).find(p=>dist(base.points[p],first.at)<1e-6);
    placed=[{at:[...base.points[id]],point:id,label:'',guides:[]}];after=made.after;typed.clear();
-  }else if(tool==='pattern'||tool==='transform'){reset();setTool('select');}
+  }else if(tool==='pattern'||tool==='transform'||tool==='text'){reset();setTool('select');if(made.made)selected=new Set(madeCurves(base,made.made).map(c=>c.id));}
   else{const n=typed.get('n');reset();if(n&&(tool==='polygon'||tool==='star'))typed.set('n',n);}
   changed();
  }
@@ -282,22 +311,35 @@ export function mountSketcher(options:SketcherOptions){
  }
 
  // ---- Pointer ----
- interface Grab {id:number;touch:boolean;x:number;y:number;from:SketchPoint;moved:boolean;what:'draw'|'move'|'radius'|'bend'|'box'|'trim'|'handle'|'tap';point?:string;curve?:string;edge?:DrawnCurve;area:number;start:SketchDrawingProfile;key:string;moving:Set<string>;handle?:{kind:'turn'|'size';about:SketchPoint;grip:SketchPoint};to?:SketchPoint}
+ interface Grip {maker:string;index:number;end:0|1;at:SketchPoint;from:SketchPoint}
+ /** The handles of the curves that are chosen. */
+ function grips():Grip[]{
+  if(tool!=='select'||remaking)return [];const draft=new SketchDraft(base);
+  return (base.made??[]).flatMap(m=>m.kind==='curve'&&(madeCurves(base,m.id).some(c=>selected.has(c.id))||m.through.some(id=>selected.has(id)))?draft.handles(m.id).flatMap((h,index)=>{const from=base.points[m.through[index]];return ([0,1] as const).flatMap(end=>Math.hypot(h[2*end],h[2*end+1])>1e-9?[{maker:m.id,index,end,from,at:[from[0]+h[2*end],from[1]+h[2*end+1]] as SketchPoint}]:[]);}):[]);
+ }
+ function pull(raw:SketchPoint,off:boolean,alone:boolean){
+  const g=grab!,{maker:id,index,end,from}=g.grip!,d=new SketchDraft(g.start),near=tolerance()*.6,to:[number,number]=[raw[0]-from[0],raw[1]-from[1]];if(!off)for(const i of [0,1])if(Math.abs(to[i])<near)to[i]=0;
+  if(Math.hypot(...to)<1e-6)return;d.setHandle(id,index,end,to,value,alone);base=d.profile;cursor={raw,place:{at:raw,label:'',guides:[]}};draw();
+ }
+ interface Grab {id:number;touch:boolean;x:number;y:number;from:SketchPoint;moved:boolean;what:'draw'|'move'|'radius'|'bend'|'box'|'trim'|'handle'|'grip'|'tap';point?:string;curve?:string;edge?:DrawnCurve;area:number;start:SketchDrawingProfile;key:string;moving:Set<string>;/** A handle of a curve: of which point, and which end. */grip?:Grip;handle?:{kind:'turn'|'size';about:SketchPoint;grip:SketchPoint};to?:SketchPoint}
  let grab:Grab|undefined;const fingers=new Set<number>();
  const target=(event:Event)=>event.composedPath()[0] as HTMLElement|undefined,inside=(event:Event)=>target(event)===view.canvas,focused=()=>(viewHost.getRootNode() as Document|ShadowRoot).activeElement;
  function down(event:PointerEvent){
   if(!inside(event))return;const touch=event.pointerType==='touch';
   if(touch){fingers.add(event.pointerId);if(fingers.size>1){dropGrab();return;}}
   else if(event.button!==0||event.altKey)return;else{event.preventDefault();event.stopImmediatePropagation();try{view.canvas.setPointerCapture(event.pointerId);}catch{/* The pointer is gone already. */}view.canvas.focus({preventScroll:true});}
-  const raw=rawAt(event);if(!raw)return;if(editing||live.contains(focused())&&tool==='select')endEditing(true);
+  const raw=rawAt(event);if(!raw)return;if(editing||remaking||live.contains(focused())&&tool==='select')endEditing(true);
   flyout.hidden=flyout.hidden||tool!=='pattern';const hit=under(raw,touch),base1:Omit<Grab,'what'>={id:event.pointerId,touch,x:event.clientX,y:event.clientY,from:raw,moved:false,...hit,start:base,key:Math.random().toString(36),moving:new Set()};
   cursor={raw,place:place(raw,event.ctrlKey||event.metaKey)};
   const handle=tool==='transform'?handles().find(h=>dist(h.grip,raw)<=tolerance()*1.8):undefined;
   if(handle)grab={...base1,what:'handle',handle};
   else if(tool==='select'){
    const c=hit.curve?base.curves.find(c=>c.id===hit.curve):undefined;
-   if(hit.point)grab={...base1,what:'move',moving:new Set([hit.point])};
-   else if(c&&selected.has(c.id)&&curvesSelected().length>1)grab={...base1,what:'move',moving:new Set(base.curves.filter(k=>selected.has(k.id)).flatMap(drawnCurvePoints))};
+   const grip=grips().find(h=>dist(h.at,raw)<=tolerance()*(touch?1.8:1.1)),of=makerOf(base,hit.point??hit.curve??'');
+   if(grip&&!(hit.point&&dist(base.points[hit.point],raw)<dist(grip.at,raw)))grab={...base1,what:'grip',grip};
+   else if(of)grab={...base1,what:of.kind==='face'?'tap':'move',moving:movable(c&&selected.has(c.id)?curvesSelected():hit.curve?[hit.curve]:madeCurves(base,of.id).map(c=>c.id))};
+   else if(hit.point)grab={...base1,what:'move',moving:new Set([hit.point])};
+   else if(c&&selected.has(c.id)&&curvesSelected().length>1)grab={...base1,what:'move',moving:movable(curvesSelected())};
    else if(c)grab={...base1,what:c.kind==='circle'?'radius':c.kind==='arc'?'bend':'move',moving:new Set(drawnCurvePoints(c))};
    else grab={...base1,what:'box'};
   }else grab={...base1,what:tool==='trim'?'trim':clicks[tool]||tool==='arc'?'draw':'tap'};
@@ -312,6 +354,7 @@ export function mountSketcher(options:SketcherOptions){
    if(!grab.moved&&Math.hypot(event.clientX-grab.x,event.clientY-grab.y)<(grab.touch?9:4))return;grab.moved=true;grab.to=raw;
    if(grab.what==='move'||grab.what==='radius'||grab.what==='bend'){drag(raw,off);return;}
    if(grab.what==='handle'){turnBy(raw,off);return;}
+   if(grab.what==='grip'){pull(raw,off,event.shiftKey);return;}
    if(grab.what==='trim'){cursor={raw,place:{at:raw,label:'',guides:[]}};const at=under(raw).curve;if(at)apply(d=>d.trim(at,raw,beside.curves.length?faceCutters(d):[]));return;}
    // Press, pull, let go draws like two clicks.
    if(grab.what==='draw'&&!placed.length&&clicks[tool]){advance(place(grab.from,off),grab.from);}
@@ -324,16 +367,18 @@ export function mountSketcher(options:SketcherOptions){
   if(event.type==='pointercancel'){cancelDrag(g);return;}
   const raw=rawAt(event)??g.from,off=event.ctrlKey||event.metaKey,more=event.shiftKey;cursor={raw,place:place(raw,off)};
   if(g.what==='box'){if(g.moved)boxed(g.from,raw,more);else tapped(g,more);return;}
-  if(g.moved&&(g.what==='move'||g.what==='radius'||g.what==='bend'||g.what==='handle')){dropped(g);return;}
+  if(g.moved&&(g.what==='move'||g.what==='radius'||g.what==='bend'||g.what==='handle'||g.what==='grip')){dropped(g);return;}
   if(g.what==='draw'){if(g.moved&&placed.length&&dist(placed[placed.length-1].at,cursor.place.at)<tolerance())return;advance(cursor.place,raw);return;}
   if(g.what==='trim'){if(!g.moved&&g.curve)apply(d=>d.trim(g.curve!,raw,beside.curves.length?faceCutters(d):[]));return;}
   if(!g.moved||g.what==='tap')tapped(g,more);
  }
  function dropGrab(){const g=grab;grab=undefined;if(g)cancelDrag(g);}
- function cancelDrag(g:Grab){if(base!==g.start&&['move','radius','bend','handle'].includes(g.what)){epoch++;base=g.start;}changed();}
+ function cancelDrag(g:Grab){if(base!==g.start&&['move','radius','bend','handle','grip'].includes(g.what)){epoch++;base=g.start;}changed();}
  let last=0,lastAt=[0,0];
  function tapped(g:Grab,more:boolean){
   const now=performance.now(),twice=now-last<350&&Math.hypot(g.x-lastAt[0],g.y-lastAt[1])<8;last=now;lastAt=[g.x,g.y];const raw=g.from;
+  if(g.grip){if(twice)apply(d=>d.setHandle(g.grip!.maker,g.grip!.index,g.grip!.end,undefined,value));return;}
+  if(tool==='text'){commit(cursor!.place,raw);return;}
   if(tool==='curve'){if(twice&&placed.length>1){const end=placed.pop()!;commit(end,end.at);}else advance(cursor!.place,raw);return;}
   if(tool==='fillet'||tool==='chamfer'){if(g.point)roundCorners([g.point]);return;}
   if(tool==='offset'){if(!offsetChain.length){if(g.curve){offsetChain=new SketchDraft(base).chain(g.curve);selected=new Set(offsetChain);changed();}}else commit(cursor!.place,raw);return;}
@@ -348,8 +393,11 @@ export function mountSketcher(options:SketcherOptions){
   // Choosing: points and lines, else an area.
   const id=g.point&&!(twice&&g.curve)?g.point:g.curve;
   if(id){
-   if(twice&&g.curve){selected=new Set(new SketchDraft(base).chain(g.curve));}
-   else if(more||g.touch&&selected.size){if(selected.has(id))selected.delete(id);else selected.add(id);}else selected=new Set([id]);
+   const of=makerOf(base,id),all=whole(id);
+   if(twice&&of?.kind==='curve'){const at=apply(d=>d.addThrough(of.id,raw,value));selected=new Set([...madeCurves(base,of.id).map(c=>c.id),...(at?[at]:[])]);}
+   else if(twice&&of&&makerFields(of).length){openMaker(of.id);return;}
+   else if(twice&&g.curve){selected=new Set(new SketchDraft(base).chain(g.curve));}
+   else if(more||g.touch&&selected.size){const on=selected.has(id);for(const k of all)if(on)selected.delete(k);else selected.add(k);}else selected=new Set(all);
   }else if(selected.size&&!more)selected.clear();
   else if(g.area>=0){const on=new Set(chosen());if(on.has(g.area))on.delete(g.area);else on.add(g.area);past.push({...base,areas:areaChoice});future=[];goodPast=past.length;areaChoice=[...on].map(i=>{const a=areas().all.areas[i];return {at:a.at,curves:a.curves};});}
   changed();
@@ -367,11 +415,16 @@ export function mountSketcher(options:SketcherOptions){
   const x0=Math.min(a[0],b[0]),x1=Math.max(a[0],b[0]),y0=Math.min(a[1],b[1]),y1=Math.max(a[1],b[1]),within=(p:P)=>p[0]>=x0&&p[0]<=x1&&p[1]>=y0&&p[1]<=y1;if(!more)selected.clear();
   // Pulled to the right: what lies in it. To the left: also what it touches.
   for(const c of base.curves){const line=drawnPolyline(base,c),touches=b[0]<a[0]&&line.some((p,i)=>within(p)||!!i&&Array.from({length:9},(_,k)=>k/8).some(u=>within([line[i-1][0]+u*(p[0]-line[i-1][0]),line[i-1][1]+u*(p[1]-line[i-1][1])])));if(line.length&&line.every(within)||touches)selected.add(c.id);}
+  for(const id of [...selected])whole(id).forEach(k=>selected.add(k));
   changed();
  }
+ /** Lines on edges of the face: they follow the body where the edge has a name, else they are fixed copies. */
  function copyEdges(d:SketchDraft,ids:readonly string[]):Map<string,string>{
-  const made=new Map<string,string>(),fixed=(id:string)=>{const p=d.point(beside.points[id]);d.rule({kind:'fix',point:p,at:beside.points[id]});return p;};
-  for(const c of beside.curves)if(ids.includes(c.id)){const id=c.kind==='circle'?d.circle(fixed(c.center),c.radius):c.kind==='arc'?d.arc(fixed(c.from),fixed(c.to),c.bulge):d.line(fixed(c.from),fixed(c.to));if(c.kind!=='line')d.rule({kind:'radius',curve:id,value:drawnCircleOf(beside,c)!.radius});made.set(c.id,id);}
+  const made=new Map<string,string>(),named=[...new Set(ids.map(id=>beside.edge[id]))].filter(i=>options.edges![i].name),rest=ids.filter(id=>!named.includes(beside.edge[id]));
+  const lines=new Map((options.edges??[]).flatMap((e,i)=>e.name?[[formatEdgeReference(e.name),polylines[i]] as const]:[]));
+  if(named.length)d.useFaceEdges(named.map(i=>options.edges![i].name!),edge=>{const line=lines.get(formatEdgeReference(edge));return line&&curvesOfPolylines([line]);}).forEach((curves,k)=>beside.curves.filter(c=>beside.edge[c.id]===named[k]).forEach((c,n)=>{if(curves[n])made.set(c.id,curves[n]);}));
+  const fixed=(id:string)=>{const p=d.point(beside.points[id]);d.rule({kind:'fix',point:p,at:beside.points[id]});return p;};
+  for(const c of beside.curves)if(rest.includes(c.id)){const id=c.kind==='circle'?d.circle(fixed(c.center),c.radius):c.kind==='arc'?d.arc(fixed(c.from),fixed(c.to),c.bulge):d.line(fixed(c.from),fixed(c.to));if(c.kind!=='line')d.rule({kind:'radius',curve:id,value:drawnCircleOf(beside,c)!.radius});made.set(c.id,id);}
   return made;
  }
 
@@ -381,7 +434,7 @@ export function mountSketcher(options:SketcherOptions){
  }
  function drag(raw:SketchPoint,off:boolean){
   const g=grab!;if(g.what==='move'){
-   const only=g.point&&g.moving.size===1?g.point:undefined,at=only?place(raw,off,new Set([only,...base.curves.filter(c=>drawnCurvePoints(c).includes(only)).map(c=>c.id)])):undefined;cursor={raw,place:at??{at:raw,label:'',guides:[]}};
+   const only=g.point&&g.moving.size===1&&g.moving.has(g.point)?g.point:undefined,at=only?place(raw,off,new Set([only,...base.curves.filter(c=>drawnCurvePoints(c).includes(only)).map(c=>c.id)])):undefined;cursor={raw,place:at??{at:raw,label:'',guides:[]}};
    const s=step(),by:SketchPoint=off?[raw[0]-g.from[0],raw[1]-g.from[1]]:[Math.round((raw[0]-g.from[0])/s)*s,Math.round((raw[1]-g.from[1])/s)*s];
    void solveDrag(base,at?{[only!]:at.at}:Object.fromEntries([...g.moving].map(id=>[id,[g.start.points[id][0]+by[0],g.start.points[id][1]+by[1]] as SketchPoint])),g);
   }else{
@@ -394,7 +447,7 @@ export function mountSketcher(options:SketcherOptions){
   draw();
  }
  async function dropped(g:Grab){
-  const only=g.what==='move'&&g.moving.size===1?g.point:undefined,at=cursor?.place;await solver.solve(base).catch(()=>undefined);if(ended)return;
+  const only=g.what==='move'&&g.moving.size===1&&g.moving.has(g.point??'')?g.point:undefined,at=cursor?.place;await solver.solve(base).catch(()=>undefined);if(ended)return;
   const next=base;if(next===g.start){changed();return;}base=g.start;
   const draft=new SketchDraft(next);if(only&&at&&draft.points[only]&&dist(draft.points[only],at.at)<1e-4){if(at.point&&at.point!==only)draft.merge(at.point,only);else{if(at.origin)draft.rule({kind:'fix',point:only,at:[0,0]});if(at.middle)draft.rule({kind:'midpoint',point:only,curve:at.middle});for(const curve of at.on??[])draft.rule({kind:'on',point:only,curve});}}
   const before=new Set((next.rules??[]).map(r=>r.id));keep(draft.profile);changed();void resolve(before);
@@ -413,11 +466,12 @@ export function mountSketcher(options:SketcherOptions){
 
  // ---- Keys and typed sizes ----
  function focusLive(text?:string){const input=live.querySelector('input');if(!input)return false;input.focus();if(text!==undefined){input.value=text;input.dispatchEvent(new Event('input'));}else input.select();return true;}
- function endEditing(keepValue:boolean){if(editing&&keepValue&&given('v')){setSize();return;}if(editing){editing=undefined;typed.clear();changed();}}
+ function endEditing(keepValue:boolean){if(remaking){if(keepValue&&[...typed.values()].some(v=>v.trim()))setMaker();else{remaking=undefined;typed.clear();changed();}return;}if(editing&&keepValue&&given('v')){setSize();return;}if(editing){editing=undefined;typed.clear();changed();}}
  function enter(){
+  if(remaking){setMaker();return;}
   if(editing||tool==='size'&&measured()){setSize();return;}
   if(tool==='curve'&&placed.length>1){const end=placed.pop()!;commit(end,end.at);return;}
-  if(tool==='pattern'||tool==='transform'){commit(cursor?.place??{at:[0,0],label:'',guides:[]},cursor?.raw??[0,0]);return;}
+  if(tool==='pattern'||tool==='transform'||tool==='text'){commit(cursor?.place??{at:[0,0],label:'',guides:[]},cursor?.raw??[0,0]);return;}
   if((tool==='fillet'||tool==='chamfer')&&pointsSelected().length){roundCorners(pointsSelected());return;}
   if([...typed.values()].some(v=>v.trim())&&cursor&&(placed.length||offsetChain.length)){const bad=fields().find(f=>typed.get(f.key)?.trim()&&!given(f.key));if(bad){say(t`${bad.label}: enter a number that fits.`);return;}advanceTyped();return;}
   if(placed.length){reset();changed();return;}
@@ -425,7 +479,7 @@ export function mountSketcher(options:SketcherOptions){
   finish(!!options.solid&&chosen().length>0);
  }
  const advanceTyped=()=>{if(offsetChain.length)commit(cursor!.place,cursor!.raw);else advance(cursor!.place,cursor!.raw);view.canvas.focus({preventScroll:true});};
- function escape(){if(!flyout.hidden){flyout.hidden=true;}if(editing){endEditing(false);return;}if(grab){dropGrab();return;}if(placed.length||offsetChain.length||picked.points.length||picked.curves.length){reset();changed();return;}if(tool!=='select'){setTool('select');return;}if(selected.size){selected.clear();changed();}}
+ function escape(){if(!flyout.hidden){flyout.hidden=true;}if(editing||remaking){endEditing(false);return;}if(grab){dropGrab();return;}if(placed.length||offsetChain.length||picked.points.length||picked.curves.length){reset();changed();return;}if(tool!=='select'){setTool('select');return;}if(selected.size){selected.clear();changed();}}
  function copySelection(){const ids=curvesSelected();if(!ids.length)return;const by=2*step()*4,made=apply(d=>d.copy(ids,p=>[p[0]+by,p[1]-by],{rules:true}));if(made){selected=new Set(made.curves.values());changed();}}
  const letters:Record<string,()=>void>={l:()=>setTool('line'),a:()=>setTool(tool==='arc'&&placed.length?'line':'arc'),r:()=>setTool('rectangle'),c:()=>setTool('circle'),t:()=>setTool('trim'),o:()=>setTool('offset'),d:()=>setTool('size'),x:()=>toggleHelper(),v:()=>setTool('select')};
  function keys(event:KeyboardEvent){
@@ -448,7 +502,7 @@ export function mountSketcher(options:SketcherOptions){
   // Without a pointer: arrow keys move the point that Space places.
   if(event.key.startsWith('Arrow')&&tool!=='select'&&!(from instanceof HTMLButtonElement)){take();const s=event.shiftKey?step()/5:step(),by=({ArrowLeft:[-s,0],ArrowRight:[s,0],ArrowUp:[0,s],ArrowDown:[0,-s]} as Record<string,[number,number]>)[event.key],at=cursor?.place.at??[0,0],raw:SketchPoint=cursor?[at[0]+by[0],at[1]+by[1]]:[0,0];cursor={raw,place:place(raw,true)};hover=under(raw).point??under(raw).curve;draw();return;}
   if(event.key===' '&&tool!=='select'&&cursor&&!(from instanceof HTMLButtonElement)){take();if(clicks[tool]||tool==='arc')advance(cursor.place,cursor.raw);else if(tool==='trim'){const at=under(cursor.raw).curve;if(at)apply(d=>d.trim(at,cursor!.raw,beside.curves.length?faceCutters(d):[]));}else tapped({id:-1,touch:false,x:0,y:0,from:cursor.raw,moved:false,...under(cursor.raw),start:base,key:'',moving:new Set(),what:'tap'},event.shiftKey);return;}
-  if(event.key.startsWith('Arrow')&&selected.size&&tool==='select'){take();const s=event.shiftKey?step()/5:step(),by=({ArrowLeft:[-s,0],ArrowRight:[s,0],ArrowUp:[0,s],ArrowDown:[0,-s]} as Record<string,[number,number]>)[event.key],ids=new Set([...pointsSelected(),...base.curves.filter(c=>selected.has(c.id)).flatMap(drawnCurvePoints)]);void nudge(ids,by);return;}
+  if(event.key.startsWith('Arrow')&&selected.size&&tool==='select'){take();const s=event.shiftKey?step()/5:step(),by=({ArrowLeft:[-s,0],ArrowRight:[s,0],ArrowUp:[0,s],ArrowDown:[0,-s]} as Record<string,[number,number]>)[event.key],ids=new Set([...pointsSelected().filter(id=>!makerOf(base,id)),...movable(curvesSelected())]);void nudge(ids,by);return;}
   const run=letters[event.key.toLowerCase()];if(run&&!event.altKey){take();run();}
  }
  async function nudge(ids:ReadonlySet<string>,by:SketchPoint){const start=base,s=await solver.solve(start,{targets:Object.fromEntries([...ids].map(id=>[id,[start.points[id][0]+by[0],start.points[id][1]+by[1]] as SketchPoint]))}).catch(say);if(!ended&&s&&s.ok&&base===start){keep(s.profile);settle(s.profile);changed();}}
@@ -478,13 +532,18 @@ export function mountSketcher(options:SketcherOptions){
  let centreFor:SketchDrawingProfile|undefined,centreAt:SketchPoint=[0,0];
  const centre=()=>{if(centreFor!==base){centreFor=base;const pts=Object.values(base.points);centreAt=pts.length?[(Math.min(...pts.map(p=>p[0]))+Math.max(...pts.map(p=>p[0])))/2,(Math.min(...pts.map(p=>p[1]))+Math.max(...pts.map(p=>p[1])))/2]:[0,0];}return centreAt;};
  const GLYPH:Partial<Record<DrawnRule['kind'],[string,()=>string]>>={horizontal:['Level',()=>t('Horizontal')],vertical:['Upright',()=>t('Vertical')],parallel:['Side by side',()=>t('Parallel')],perpendicular:['Square to',()=>t('Perpendicular')],equal:['Same size',()=>t('Equal')],collinear:['One line',()=>t('On one line')],tangent:['Running on',()=>t('Tangent')],concentric:['One middle',()=>t('Concentric')],on:['On the line',()=>t('On the line')],midpoint:['In the middle',()=>t('In the middle')],symmetric:['Same on both sides',()=>t('Symmetric')],fix:['Pin',()=>t('Fixed')]};
+ /** Where a pattern's count stands: over its last copy. */
+ const makerSpot=(p:SketchDrawingProfile,m:DrawnMaker):SketchPoint|undefined=>{const own=madeCurves(p,m.id),n=m.kind==='rows'||m.kind==='round'?patternSources(p,m.of).length:own.length,pts=own.slice(-n).flatMap(c=>drawnPolyline(p,c));if(!pts.length)return undefined;const xs=pts.map(q=>q[0]);return [(Math.min(...xs)+Math.max(...xs))/2,Math.max(...pts.map(q=>q[1]))+18*mm()];};
  let made:Made|undefined;const labelOf=new Map<string,HTMLButtonElement>();
  function draw(){
   if(ended)return;const box=viewHost.getBoundingClientRect();svg.setAttribute('viewBox',`0 0 ${box.width} ${box.height}`);
   // What the tool would make now is drawn from a copy.
   let shownProfile=base,fresh:string[]=[];made=undefined;
-  if(cursor&&!editing&&(placed.length||offsetChain.length||tool==='pattern'||tool==='transform')&&(!grab||grab.what==='draw'||grab.what==='tap')){const d=new SketchDraft(base);try{made=make(d,cursor.place,cursor.raw);if(made){const known=new Set(base.curves.map(c=>c.id));shownProfile=d.profile;fresh=tool==='transform'?curvesSelected():d.curves.filter(c=>!known.has(c.id)).map(c=>c.id);}}catch{/* It does not fit there: nothing to show. */}}
+  if(cursor&&!editing&&(placed.length||offsetChain.length||tool==='pattern'||tool==='transform'||tool==='text')&&(!grab||grab.what==='draw'||grab.what==='tap')){const d=new SketchDraft(base);try{made=make(d,cursor.place,cursor.raw);if(made){const known=new Set(base.curves.map(c=>c.id));shownProfile=d.profile;fresh=tool==='transform'?curvesSelected():d.curves.filter(c=>!known.has(c.id)).map(c=>c.id);}}catch{/* It does not fit there: nothing to show. */}}
+  if(remaking){const d=new SketchDraft(base);try{remakeIn(d);shownProfile=d.profile;fresh=madeCurves(d,remaking).map(c=>c.id);}catch{/* Not yet a number that fits. */}}
   const p=shownProfile,parts:Record<string,string>={},add=(name:string,d:string)=>{parts[name]=(parts[name]??'')+d;},isNew=new Set(fresh),settled=new Set(freedom?.settledCurves),still=new Set(freedom?.settledPoints);
+  // What is made is settled with what it is made of.
+  for(const m of base.made??[])if(m.kind==='face'||freedom?.degrees===0)for(const c of madeCurves(base,m.id)){settled.add(c.id);for(const id of drawnCurvePoints(c))still.add(id);}
   for(const edge of polylines)add('edge',path(edge));
   const axis=Math.max(5,span/4);add('axis',path([[0,0],[axis,0]]));add('axis',path([[0,0],[0,axis]]));if(tool==='mirror'){add('axis',path([[-span,0],[span,0]]));add('axis',path([[0,-span],[0,span]]));}
   const list=areas().all.areas,on=new Set(chosen()),fill=(i:number)=>{const a=list[i];return [a.outer,...a.holes].map(loop=>path(drawnContour(loop),true)).join('');};
@@ -497,7 +556,8 @@ export function mountSketcher(options:SketcherOptions){
   if(tool==='use'&&hover){const c=beside.curves.find(c=>c.id===hover);if(c)add('hover',path(drawnPolyline(beside,c)));}
   if(tool==='trim'&&hover&&cursor&&!grab){const d=new SketchDraft(base);if(d.curves.some(c=>c.id===hover)){const cutters=beside.curves.length?faceCutters(d):[],s=d.trimSpan(hover,cursor.raw,cutters);if(s){const full=base.curves.find(c=>c.id===hover)!,line=drawnPolyline(base,full),at=(u:number):SketchPoint=>{const k=(u%1)*(line.length-1),i=Math.min(line.length-2,Math.floor(k));return [line[i][0]+(k-i)*(line[i+1][0]-line[i][0]),line[i][1]+(k-i)*(line[i+1][1]-line[i][1])];};add('cut',path(Array.from({length:49},(_,i)=>at(s.to>=1&&i===48&&s.to===1?.999999:s.from+(s.to-s.from)*i/48))));}}}
   if((tool==='fillet'||tool==='chamfer')&&hover&&base.points[hover])add('point-on',dot(base.points[hover],7));
-  for(const [id,q] of Object.entries(p.points))add(selected.has(id)||hover===id?'point-on':still.has(id)?'point-settled':'point',dot(q,selected.has(id)||hover===id?5:3.5));
+  for(const g of grips()){add('box',path([g.from,g.at]));add('point-on',dot(g.at,4));}
+  for(const [id,q] of Object.entries(p.points)){const m=makerOf(p,id);if((m?.kind==='text'||m?.kind==='curve')&&hover!==id&&!selected.has(id))continue;add(selected.has(id)||hover===id?'point-on':still.has(id)?'point-settled':'point',dot(q,selected.has(id)||hover===id?5:3.5));}
   if(tool==='curve')for(const q of placed)add('point-on',dot(q.at,4));
   if(tool==='transform'&&curvesSelected().length){const h=handles(),[turn,a,b,c,e]=h;if(a){add('box',path([a.about,e.grip,b.about,c.grip],true)+path([[turn.about[0],a.grip[1]],turn.grip]));for(const k of h)add('point-on',dot(k.grip,k.kind==='turn'?6:5));}}
   if(grab?.what==='box'&&grab.moved&&grab.to){const a=grab.from,b=grab.to;add('box',path([a,[b[0],a[1]],b,[a[0],b[1]]],true));}
@@ -506,11 +566,18 @@ export function mountSketcher(options:SketcherOptions){
   // Sizes.
   const groups=new Map<string,DrawnRule>();for(const rule of base.rules??[])if('value' in rule&&!groups.has(drawnRuleGroup(rule.id)))groups.set(drawnRuleGroup(rule.id),rule);
   const put=(e:HTMLElement,at:P)=>{const s=project(at);e.hidden=!s;if(s){e.style.left=`${s[0].toFixed(1)}px`;e.style.top=`${s[1].toFixed(1)}px`;}};
-  for(const [id,b] of labelOf)if(!groups.has(id)&&!id.startsWith('glyph:')){b.remove();labelOf.delete(id);}
+  for(const [id,b] of labelOf)if(!groups.has(id)&&!id.startsWith('glyph:')&&!base.made?.some(m=>`made:${m.id}`===id)){b.remove();labelOf.delete(id);}
   for(const [id,rule] of groups){
    const lines=sizeLines(rule,base);let b=labelOf.get(id);if(!lines){b?.remove();labelOf.delete(id);continue;}for(const l of lines.lines)add('dim',path(l));
    if(!b){b=el('button','sketch-size');b.type='button';b.onclick=()=>{setTool('select');editing=(base.rules??[]).find(r=>drawnRuleGroup(r.id)===id)?.id;typed.clear();changed();focusLive();};labels.append(b);labelOf.set(id,b);}
    if(b.textContent!==lines.text)b.textContent=lines.text;const formula=typeof (rule as {value:FeatureScalar}).value==='string';b.title=formula?String((rule as {value:FeatureScalar}).value):t('Click to change this size');b.dataset.formula=String(formula);b.dataset.wrong=String(wrong.has(rule.id));b.style.visibility=editing&&drawnRuleGroup(editing)===id?'hidden':'';put(b,lines.at);
+  }
+  // How often a pattern repeats, over its last copy.
+  for(const m of base.made??[]){
+   if(m.kind!=='rows'&&m.kind!=='round')continue;const key=`made:${m.id}`,at=makerSpot(p,m);let b=labelOf.get(key);if(!at){b?.remove();labelOf.delete(key);continue;}
+   if(!b){b=el('button','sketch-size sketch-count');b.type='button';b.title=t('Click to change this pattern');b.onclick=()=>openMaker(m.id);labels.append(b);labelOf.set(key,b);}
+   let text='';try{const n=value(m.count,'scalar'),rows=m.kind==='rows'&&m.rows!==undefined?value(m.rows,'scalar'):1;text=rows>1?`${n} × ${rows}`:`× ${n}`;}catch{text='×';}
+   if(b.textContent!==text)b.textContent=text;b.style.visibility=remaking===m.id?'hidden':'';b.dataset.formula=String(typeof m.count==='string');put(b,at);
   }
   // Rules of what is chosen, as small signs beside it.
   const signs=new Set<string>();let row1=new Map<string,number>();
@@ -526,19 +593,24 @@ export function mountSketcher(options:SketcherOptions){
   const word=place1?.label&&(placed.length||grab?.what==='move'||grab?.what==='handle'||clicks[tool]||tool==='arc')?place1.label:'';note.textContent=word;note.hidden=!word;if(word&&place1){const s=project(place1.at);if(s){note.style.left=`${s[0]+14}px`;note.style.top=`${s[1]-30}px`;}}
   drawLive(candidate);
  }
+ const makerNow=():Record<string,number|string>=>{const m=maker();return !m?{}:m.kind==='rows'?{n:m.count,x:m.across,m:m.rows??1,y:m.up??m.across}:m.kind==='round'?{n:m.count,a:m.angle}:m.kind==='text'?{t:m.text,s:m.size,a:m.angle}:{};};
  let liveFor='';
  function drawLive(candidate:ReturnType<typeof measured>){
-  const list=fields(),key=`${tool}|${editing??''}|${list.map(f=>f.key).join()}|${candidate&&picked.points.length===2}`;if(!list.length){live.hidden=true;liveFor='';return;}
+  const list=fields(),key=`${tool}|${editing??''}|${remaking??''}|${list.map(f=>f.key).join()}|${candidate&&picked.points.length===2}`;if(!list.length){live.hidden=true;liveFor='';return;}
   if(liveFor!==key){
-   liveFor=key;live.replaceChildren(...list.map(f=>{const wrap=el('label',''),input=el('input');input.type='text';input.inputMode='decimal';input.autocomplete='off';input.spellcheck=false;input.dataset.key=f.key;input.setAttribute('aria-label',f.unit?`${f.label} (${f.unit})`:f.label);wrap.title=f.label;wrap.append(el('span','',f.sign),input);input.value=typed.get(f.key)??'';input.oninput=()=>{typed.set(f.key,input.value);input.toggleAttribute('aria-invalid',!!input.value.trim()&&!given(f.key));if(f.key==='r'&&(tool==='fillet'||tool==='chamfer')&&given('r'))corner=given('r')!.raw;draw();};return wrap;}));
+   liveFor=key;live.replaceChildren(...list.map(f=>{const wrap=el('label',''),input=el('input');input.type='text';input.inputMode=f.unit==='text'?'text':'decimal';if(f.unit==='text')input.classList.add('sketch-words');input.autocomplete='off';input.spellcheck=false;input.dataset.key=f.key;input.setAttribute('aria-label',f.unit&&f.unit!=='text'?`${f.label} (${f.unit})`:f.label);wrap.title=f.label;wrap.append(el('span','',f.sign),input);input.value=typed.get(f.key)??'';input.oninput=()=>{typed.set(f.key,input.value);input.toggleAttribute('aria-invalid',!!input.value.trim()&&!given(f.key));if(f.key==='r'&&(tool==='fillet'||tool==='chamfer')&&given('r'))corner=given('r')!.raw;draw();};return wrap;}));
    if(candidate&&picked.points.length===2)live.append(...([['Straight',t('Straight distance'),undefined],['Across',t('Distance across'),'x'],['Up',t('Distance up'),'y']] as const).map(([icon,label,way])=>{const b=iconButton(icon,label,()=>{along=way;typed.clear();liveFor='';draw();focusLive();});b.setAttribute('aria-pressed',String(along===way));return b;}));
    if(editing)live.append(iconButton('Delete',t('Remove this size'),()=>{const id=editing!;reset();apply(d=>d.removeRule(id));}));
-   if(tool==='curve'||tool==='pattern'||tool==='transform'||tool==='size'||editing)live.append(iconButton('Save sketch',t('Apply'),()=>enter()));
+   if(tool==='text'||maker()?.kind==='text'){
+    const pick=el('select');pick.setAttribute('aria-label',t('Font'));pick.title=t('Font');for(const [v,name] of [['sans',t('Plain')],['serif',t('With serifs')],['mono',t('Typewriter')]] as const){const o=el('option','',name);o.value=v;pick.append(o);}
+    pick.value=font;pick.onchange=()=>{font=pick.value as SketchFont;if(remaking&&!typed.get('t')){const m=maker();if(m?.kind==='text')typed.set('t',m.text);}draw();};live.append(pick);
+   }
+   if(tool==='curve'||tool==='pattern'||tool==='transform'||tool==='text'||tool==='size'||editing||remaking)live.append(iconButton('Save sketch',t('Apply'),()=>enter()));
   }
-  const rule=editing?(base.rules??[]).find(r=>r.id===editing):undefined,now:Record<string,number|string>={...made?.values,...(tool==='fillet'||tool==='chamfer'?{r:cornerSize()}:{}),...(tool==='polygon'?{n:sides}:tool==='star'?{n:tips}:{}),...(candidate?{v:candidate.value}:{}),...(rule&&'value' in rule?{v:rule.value}:{})};
+  const rule=editing?(base.rules??[]).find(r=>r.id===editing):undefined,now:Record<string,number|string>={...made?.values,...(tool==='fillet'||tool==='chamfer'?{r:cornerSize()}:{}),...(tool==='polygon'?{n:sides}:tool==='star'?{n:tips}:{}),...(candidate?{v:candidate.value}:{}),...makerNow(),...(rule&&'value' in rule?{v:rule.value}:{})};
   for(const input of live.querySelectorAll('input')){const k=input.dataset.key!;if(typed.has(k)&&(typed.get(k)!.trim()||focused()===input))continue;const text=typeof now[k]==='string'?now[k] as string:now[k]===undefined?'':shown(now[k] as number);if(input.value!==text){input.value=text;if(focused()===input)input.select();}}
   live.hidden=false;const box=viewHost.getBoundingClientRect(),size=live.getBoundingClientRect();
-  const lines=rule?sizeLines(rule,base):candidate?sizeLines({id:'new',...candidate} as DrawnRule,base):undefined,pinned=tool==='pattern'||tool==='transform',s=lines?project(lines.at):pinned?project(centreOfSelection()):cursor?project(cursor.place.at):undefined;
+  const lines=rule?sizeLines(rule,base):candidate?sizeLines({id:'new',...candidate} as DrawnRule,base):undefined,pinned=tool==='pattern'||tool==='transform',spot=maker()&&makerSpot(base,maker()!),s=lines?project(lines.at):spot?project(spot):pinned?project(centreOfSelection()):cursor?project(cursor.place.at):undefined;
   // Beside the pointer, not under it; a finger would cover it below.
   const x=(s?.[0]??box.width/2)+(lines?-size.width/2:pinned?-size.width/2:22),y=(s?.[1]??60)+(lines?-size.height/2:pinned?50:18);
   // While a field is being typed in it stays where it is.
@@ -556,11 +628,13 @@ export function mountSketcher(options:SketcherOptions){
    for(const rule of offeredRules(draft,points,curves)){const icon=RULE_ICONS[rule.kind];if(icon)items.push(iconButton(icon[0],icon[1](),()=>{apply(d=>d.rule(rule),true);}));}
    if(points.length===1&&!curves.length&&draft.at(points[0]).length===2){const [a,b]=draft.at(points[0]),smooth=draft.rules.some(r=>r.kind==='tangent'&&[r.a,r.b].includes(a.id)&&[r.a,r.b].includes(b.id));items.push(iconButton(smooth?'Sharp corner':'Smooth corner',smooth?t('Corner'):t('Smooth'),()=>{apply(d=>d.smoothAt(points[0],!smooth));}));}
    if(curves.length){const m=centreOfSelection();items.push(iconButton('Flip across',t('Flip left to right'),()=>{apply(d=>d.transform(curves,p=>[2*m[0]-p[0],p[1]],{turned:true,value}));}),iconButton('Flip over',t('Flip top to bottom'),()=>{apply(d=>d.transform(curves,p=>[p[0],2*m[1]-p[1]],{turned:true,value}));}),iconButton('Duplicate',t('Duplicate'),copySelection));}
+   const own=points.length?undefined:chosenMaker();
+   if(own){if(makerFields(own).length)items.push(iconButton('Edit',own.kind==='text'?t('Change the text'):t('Change the pattern'),()=>openMaker(own.id)));items.push(iconButton('Take apart',own.kind==='face'?t('No longer follow the body'):t('Take apart into lines'),()=>{apply(d=>d.release(own.id));}));}
    items.push(iconButton('Delete',t('Delete'),remove));
   }
   for(const e of [...rulesBar.children])if(!e.classList.contains('bar-grip'))e.remove();rulesBar.append(...items);rulesBar.hidden=!items.length;
-  viewHost.dataset.sketch=JSON.stringify({tool,curves:base.curves.length,points:Object.keys(base.points).length,rules:base.rules?.length??0,areas:chosen().length,of:areas().all.areas.length,degrees:freedom?.degrees,open:areas().own.ends.length});
-  liveFor=editing||placed.length||typed.size?liveFor:'';draw();
+  viewHost.dataset.sketch=JSON.stringify({tool,curves:base.curves.length,points:Object.keys(base.points).length,rules:base.rules?.length??0,made:base.made?.length??0,areas:chosen().length,of:areas().all.areas.length,degrees:freedom?.degrees,open:areas().own.ends.length});
+  liveFor=editing||remaking||placed.length||typed.size?liveFor:'';draw();
  }
  /** The sketch as it is saved: face edges round a chosen area become its own fixed lines. */
  function result():SketchDrawingProfile{

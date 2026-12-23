@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import {evaluateSketchRegion, isDxfSegmentWidth, isSketchDxfLayer, isSketchPoint, maxSketchRegionLoops, maxSketchOutlinePoints, sketchOutline, sketchPath, t} from '@brickwright/cad-core';
-import type {DxfSegmentWidth, SketchLoop, SketchPoint, SketchProfile, Vec3} from '@brickwright/cad-core';
+import {MAX_DRAWN_CURVES, evaluateSketchRegion, isDxfSegmentWidth, isSketchDxfLayer, isSketchPoint, maxSketchRegionLoops, maxSketchOutlinePoints, sketchOutline, sketchPath, t} from '@brickwright/cad-core';
+import type {DxfSegmentWidth, SketchDrawingProfile, SketchLoop, SketchPoint, SketchProfile, Vec3} from '@brickwright/cad-core';
 import {dxfRecords,readDxfLayerStyles} from './dxf-layer-tables.js';
 import type {DxfGroup as Group} from './dxf-layer-tables.js';
 import {dxfPaperSpaceOwners,isDxfPaperSpace} from './dxf-model-space.js';
@@ -30,6 +30,11 @@ export function readSketchDxf(source:string|Uint8Array,assumeMm=false):SketchPro
 
 export function readSketchPathDxf(source:string|Uint8Array,assumeMm=false):DxfPath{
  return prepareSketchDxf(source).path(assumeMm).profile;
+}
+
+/** Everything drawn in the file, for a drawn sketch: closed or not, crossing or not. */
+export function readDrawnDxf(source:string|Uint8Array,assumeMm=false):SketchDrawingProfile{
+ return prepareSketchDxf(source).drawing(assumeMm).profile;
 }
 
 const invalid=()=>new Error(t('This file is not a supported text DXF drawing.'));
@@ -109,6 +114,7 @@ export function prepareSketchDxf(source:string|Uint8Array){
     skippedPaperSpace,
     layers:[...names.values()] as readonly string[],
     outline:(assumeMm=false,selected?:readonly string[])=>readDxf(pick(selected),tables,blocks,units,assumeMm,'outline'),
+    drawing:(assumeMm=false,selected?:readonly string[])=>readDxf(pick(selected),tables,blocks,units,assumeMm,'drawing'),
     path:(assumeMm=false,selected?:readonly string[])=>readDxf(pick(selected),tables,blocks,units,assumeMm,'path')
   };
 }
@@ -116,8 +122,9 @@ export function prepareSketchDxf(source:string|Uint8Array){
 type Blocks=()=>ReturnType<typeof dxfBlockDefinitions>;
 function readDxf(entities:DxfEntity[],tables:Group[],blocks:Blocks,units:number,assumeMm:boolean,mode:'path'):DxfSketchImport<DxfPath>;
 function readDxf(entities:DxfEntity[],tables:Group[],blocks:Blocks,units:number,assumeMm:boolean,mode:'outline'):DxfSketchImport<SketchProfile>;
-function readDxf(entities:DxfEntity[],tables:Group[],blocks:Blocks,units:number,assumeMm:boolean,mode:'outline'|'path'):DxfSketchImport<SketchProfile>{
-  const closed=mode==='outline';
+function readDxf(entities:DxfEntity[],tables:Group[],blocks:Blocks,units:number,assumeMm:boolean,mode:'drawing'):DxfSketchImport<SketchDrawingProfile>;
+function readDxf(entities:DxfEntity[],tables:Group[],blocks:Blocks,units:number,assumeMm:boolean,mode:'outline'|'path'|'drawing'):DxfSketchImport<SketchProfile>{
+  const closed=mode!=='path',drawing=mode==='drawing';
   const unsupported=()=>new Error(closed
     ?t('Use circles, ellipses, splines, hatches, blocks, closed polylines or closed chains of 2D lines and arcs. Exclude layers with unsupported entities or remove those entities before importing.')
     :t('Use one open polyline or one connected chain of planar lines, arcs, elliptical arcs and splines.'));
@@ -126,7 +133,7 @@ function readDxf(entities:DxfEntity[],tables:Group[],blocks:Blocks,units:number,
   if(!scale)throw new Error(units===0
     ?t('This DXF has no units. If the coordinates are in millimetres, enable the missing-units option and import again.')
     :t('DXF import supports millimetres, centimetres, metres, inches and feet.'));
-  if(entities.length>maxSketchRegionLoops*(maxSketchOutlinePoints+1))throw unsupported();
+  if(entities.length>(drawing?MAX_DRAWN_CURVES:maxSketchRegionLoops*(maxSketchOutlinePoints+1)))throw unsupported();
   const styles=readDxfLayerStyles(tables,scale);
   const indexed:({index:number}&DxfLoop)[]=[];
   const edges:DxfEdge[]=[];
@@ -209,9 +216,9 @@ function readDxf(entities:DxfEntity[],tables:Group[],blocks:Blocks,units:number,
       continue;
     }
 
-    const flags = read(70,closed?undefined:0);
+    const flags = read(70,closed&&!drawing?undefined:0),open=drawing&&!(flags&1);
     const count = read(90);
-    if (!(closed?[1,129]:[0,128]).includes(flags) || !Number.isInteger(count) || count < 2 || count > maxSketchOutlinePoints) throw unsupported();
+    if (!(drawing?[0,1,128,129]:closed?[1,129]:[0,128]).includes(flags) || !Number.isInteger(count) || count < 2 || count > maxSketchOutlinePoints) throw unsupported();
     const coordinates=fields.filter(group=>[10,20,40,41,42].includes(group.code));
     const constant=read(43,0)*scale;
     if(!isDxfSegmentWidth([constant,constant]))throw invalid();
@@ -233,6 +240,7 @@ function readDxf(entities:DxfEntity[],tables:Group[],blocks:Blocks,units:number,
       widths.push(width);
     }
     if (points.length !== count) throw invalid();
+    if(drawing){for(let i=0;i<(open?count-1:count);i++)edges.push({index,a:points[i],b:points[(i+1)%count],bulge:bulges[i],...binding});continue;}
     if(!closed)widths[widths.length-1]=[0,0];
     const varying=widths.some(pair=>pair.some(Boolean));
     if(constant&&varying)throw new Error(t('Use either a constant DXF width or per-segment widths in the same polyline.'));
@@ -256,12 +264,33 @@ function readDxf(entities:DxfEntity[],tables:Group[],blocks:Blocks,units:number,
     const {points,bulges,dxfLayer,dxfLayerStyle}=joinDxfEdges(edges,'path')[0];
     return result({kind:'path',id:'dxf-profile',points,...(bulges?{bulges}:{}),...(dxfLayer?{dxfLayer}:{}),...(dxfLayerStyle?{dxfLayerStyle}:{})});
   }
+  if(drawing)return result(drawnDxf(indexed,edges));
   indexed.push(...joinDxfEdges(edges,'outline').map(loop=>({...loop,kind:'outline' as const})));
   const loops=indexed.sort((a,b)=>a.index-b.index).map(({index: _index,...loop},i)=>({...loop,id:'dxf-loop-'+(i+1)}));
   if (loops.length > maxSketchRegionLoops) throw unsupported();
   if (loops.length === 1) return result({...loops[0],id:'dxf-profile'});
   evaluateSketchRegion(loops);
   return result({kind:'region',id:'dxf-profile',loops});
+}
+
+/** Lines, arcs and circles that share the points where they meet. A line that is there twice counts once. */
+function drawnDxf(loops:readonly DxfLoop[],edges:readonly DxfEdge[]):SketchDrawingProfile{
+  const profile:SketchDrawingProfile={kind:'drawing',id:'dxf-profile',points:{},curves:[]},cells=new Map<string,string[]>(),size=1e-3,known=new Set<string>();let n=0;
+  const point=(p:SketchPoint):string=>{
+    if(!isSketchPoint(p))throw invalid();const x=Math.floor(p[0]/size),y=Math.floor(p[1]/size);
+    for(let i=x-1;i<=x+1;i++)for(let j=y-1;j<=y+1;j++)for(const id of cells.get(`${i}:${j}`)??[])if(Math.hypot(profile.points[id][0]-p[0],profile.points[id][1]-p[1])<=size)return id;
+    const id=`p${++n}`;profile.points[id]=[p[0],p[1]];cells.set(`${x}:${y}`,[...(cells.get(`${x}:${y}`)??[]),id]);return id;
+  };
+  const line=(a:SketchPoint,b:SketchPoint,bulge:number)=>{
+    const from=point(a),to=point(b);if(from===to)return;const key=[...(from<to?[from,to,bulge.toFixed(6)]:[to,from,(-bulge).toFixed(6)])].join().replace('-0.000000','0.000000');if(known.has(key))return;known.add(key);
+    profile.curves.push({id:`c${profile.curves.length+1}`,...(Math.abs(bulge)>1e-7?{kind:'arc' as const,from,to,bulge}:{kind:'line' as const,from,to})});
+  };
+  for(const loop of loops)if(loop.kind==='circle')profile.curves.push({id:`c${profile.curves.length+1}`,kind:'circle',center:point(loop.center),radius:Number(loop.radius)});
+    else loop.points.forEach((a,i)=>line(a,loop.points[(i+1)%loop.points.length],loop.bulges?.[i]??0));
+  for(const {a,b,bulge} of edges)line(a,b,bulge);
+  if(!profile.curves.length)throw new Error(t('This DXF has no model-space entities to import.'));
+  if(profile.curves.length>MAX_DRAWN_CURVES)throw new Error(t`A sketch can hold up to ${MAX_DRAWN_CURVES} curves.`);
+  return profile;
 }
 
 /** Curve pieces in sketch-plane coordinates. */

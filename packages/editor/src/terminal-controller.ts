@@ -342,7 +342,7 @@ export function createTerminalController(session:CadSession,options:TerminalOpti
     if(!options.exact)throw new Error(t('The exact kernel is not available in this host.'));
     append('output',t('Running on the exact kernel…'));
     const record=<T,>(line:string,commit:()=>T)=>journal.withInvocation(line,commit);
-    const done=parsed?await runExactFeatureCommand(session,options.exact,parsed,{record}):await recomputeExactFeatures(session,options.exact,recompute!.features,{record,invocation:recompute!.invocation});
+    const done=parsed?await runExactFeatureCommand(session,options.exact,parsed,{record}):await recomputeExactFeatures(session,options.exact,recompute!.features,{record,invocation:recompute!.invocation,solve:solveOutlinePoints});
     append('output',done.output);
     return;
    }

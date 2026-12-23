@@ -92,6 +92,8 @@ const paths: Record<string, string> = {
   'Draw polygon':'M12 3l8 4.500v9L12 21l-8-4.500v-9Z',
   'Draw star':'M12 3l2.700 5.800 6.300.7-4.700 4.200 1.300 6.300L12 16.800 6.400 20l1.300-6.300L3 9.500l6.300-.7Z',
   'Draw slot':'M8 7h8a5 5 0 0 1 0 10H8A5 5 0 0 1 8 7Z',
+  'Draw text':'M4 19 11 4h2l7 15 M7 13h10',
+  'Take apart':'M3 8h7V3 M21 16h-7v5 M3 16h7v5 M21 8h-7V3',
   'Trim lines':'M3 12h6 M15 12h6 M9 4v16 M15 4v16 M11 12h.01 M13 12h.01',
   'Offset lines':'M3 21V10a7 7 0 0 1 7-7h11 M9 21v-9a3 3 0 0 1 3-3h9',
   'Turn and size':'M6 9h12v11H6Z M12 9V5 M10 3a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M4 7h4v4H4Z M16 18h4v4h-4Z',
