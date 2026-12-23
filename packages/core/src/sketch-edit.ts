@@ -13,7 +13,7 @@ import {drawnRuleError} from './sketch-rules.js';
 import type {DrawnValue} from './sketch-rules.js';
 import {formatEdgeReference} from './exact-edge-references.js';
 import type {ExactEdgeReference} from './exact-edge-references.js';
-import {curveHandles,facePieces,letterPieces,madeCurves,madeEdge,makerOf,makerPoints,patternSources,remakeDrawing,replaceMade,twoArcs} from './sketch-made.js';
+import {curveHandles,facePieces,letterPieces,letterPlaces,madeCurves,madeEdge,makerOf,makerPoints,patternSources,remakeDrawing,replaceMade,twoArcs} from './sketch-made.js';
 import type {CurveHandles,DrawnMaker,LetterOutline,SketchFont} from './sketch-made.js';
 import {featureValue,resolveSketchPath} from './features.js';
 import type {FeatureScalar,SketchProfile} from './features.js';
@@ -131,6 +131,8 @@ export class SketchDraft {
  private take(p:SketchDrawingProfile):void{for(const id of Object.keys(this.points))delete this.points[id];Object.assign(this.points,p.points);this.curves=p.curves;this.rules=p.rules??[];this.areas=p.areas;this.made=p.made??[];}
  private pruneMakers():void{
   const curves=new Set(this.curves.map(c=>c.id)),gone:string[]=[];
+  // Text goes straight when its lines are gone (sketch-made.ts).
+  for(const m of this.made)if(m.kind==='text'&&m.along){m.along=m.along.filter(id=>curves.has(id)||this.made.some(k=>k.id===id));if(!m.along.length){delete m.along;delete m.flip;}}
   this.made=this.made.filter(m=>{
    if(!curves.size||!this.curves.some(c=>makerOf({made:[m]},c.id))&&!((m.kind==='rows'||m.kind==='round')&&m.of.some(id=>curves.has(id)||this.made.some(k=>k.id===id))))return false;
    if(m.kind==='rows'||m.kind==='round'){m.of=m.of.filter(id=>curves.has(id)||this.made.some(k=>k.id===id&&!gone.includes(id)));if(!m.of.length){gone.push(m.id);return false;}}
@@ -141,7 +143,7 @@ export class SketchDraft {
  release(id:string):void{
   const maker=this.maker(id);if(!maker)return;
   // What repeats it repeats its lines from now on.
-  for(const m of this.made)if((m.kind==='rows'||m.kind==='round')&&m.of.includes(maker.id))m.of=m.of.flatMap(k=>k===maker.id?madeCurves(this,k).map(c=>c.id):[k]);
+  for(const m of this.made)if((m.kind==='rows'||m.kind==='round')&&m.of.includes(maker.id))m.of=m.of.flatMap(k=>k===maker.id?madeCurves(this,k).map(c=>c.id):[k]);else if(m.kind==='text'&&m.along?.includes(maker.id))m.along=m.along.flatMap(k=>k===maker.id?madeCurves(this,k).map(c=>c.id):[k]);
   this.made=this.made.filter(m=>m!==maker);
  }
  /** Curves chosen for a maker: a maker of which all is chosen by its name, so that it may change later. */
@@ -169,11 +171,18 @@ export class SketchDraft {
   list[index]=h;m.handles=list;this.remake(value);
  }
  /** Text with its lower left corner at a point. `letters`: its outlines at size 1. */
- text(at:string,given:{text:string;font:SketchFont;size:FeatureScalar;angle:FeatureScalar},letters:readonly (readonly LetterOutline[])[],value:DrawnValue,id=this.newMaker()):string{
+ text(at:string,{along,flip,...given}:{text:string;font:SketchFont;size:FeatureScalar;angle:FeatureScalar;/** Lines it follows from the point on, and whether the other way. */along?:readonly string[];flip?:boolean},letters:readonly (readonly LetterOutline[])[],value:DrawnValue,id=this.newMaker()):string{
   const place={at:[...this.points[at]] as SketchPoint,size:value(given.size),angle:value(given.angle,'deg')},pieces=letterPieces(id,letters,place);if(!pieces.curves.length)throw new Error(t('Enter text containing visible characters'));
-  const helper=madeCurves(this,id)[0]?.construction,maker:DrawnMaker={id,kind:'text',at,...given,drawn:place},there=this.made.findIndex(m=>m.id===id);if(there<0)this.made.push(maker);else this.made[there]=maker;
+  const helper=madeCurves(this,id)[0]?.construction,maker:DrawnMaker={id,kind:'text',at,...given,drawn:place,...(along?.length?{along:[...along],...(flip?{flip:true as const}:{}),letters:letterPlaces(letters,place)}:{})},there=this.made.findIndex(m=>m.id===id);if(there<0)this.made.push(maker);else this.made[there]=maker;
+  // It is worked out after the lines it follows, and what repeats it after it.
+  if(there>=0&&along?.some(k=>this.made.findIndex(m=>m.id===k)>there)){const later=new Set([id]);for(let n=0;n<later.size;){n=later.size;for(const m of this.made)if((m.kind==='rows'||m.kind==='round')&&m.of.some(k=>later.has(k)||later.has(makerOf(this,k)?.id??'')))later.add(m.id);}this.made=[...this.made.filter(m=>!later.has(m.id)),...this.made.filter(m=>later.has(m.id))];}
   if(helper)for(const c of pieces.curves)c.construction=true;
   const p=this.profile;replaceMade(p,id,pieces);this.take(p);this.remake(value);return id;
+ }
+ /** The line that text at this place follows: the one it lies on or, at an end, the only one that ends there. */
+ lineAt(place:{point?:string;on?:readonly string[];middle?:string}):string[]|undefined{
+  const ids=place.point?this.at(place.point).map(c=>c.id):place.middle?[place.middle]:place.on??[],lines=[...new Set(ids.flatMap(id=>{const m=makerOf(this,id);return !this.curves.some(c=>c.id===id)||m?.kind==='text'?[]:m?.kind==='curve'?[m.id]:[id];}))];
+  return lines.length===1?lines:undefined;
  }
  /** Edges of the face as lines that follow the body. `lines` gives the curves of an edge; returned: the curves of each added edge. */
  useFaceEdges(add:readonly ExactEdgeReference[],lines:(edge:ExactEdgeReference)=>Pick<SketchDrawingProfile,'points'|'curves'>|undefined):string[][]{
@@ -384,16 +393,19 @@ export class SketchDraft {
  copy(ids:readonly string[],place:(p:P)=>SketchPoint,options:{turned?:boolean;scale?:number;rules?:boolean}={}):{curves:Map<string,string>;points:Map<string,string>}{
   const points=new Map<string,string>(),curves=new Map<string,string>(),put=(id:string)=>{if(!points.has(id))points.set(id,this.point(place(this.points[id])));return points.get(id)!;};
   // Text and curves with handles stay what they are, unless they are turned over.
+  const made=new Map<string,string>(),following:string[]=[];
   if(options.rules&&!options.turned&&(options.scale??1)===1)for(const m of [...this.made]){
    const own=madeCurves(this,m.id);if(m.kind!=='text'&&m.kind!=='curve'||!own.length||!own.every(c=>ids.includes(c.id)))continue;
    const id=this.newMaker(),as=(old:string)=>{if(makerOf(this,old)!==m)return put(old);const name=id+old.slice(6);if(!points.has(old)){points.set(old,name);const p=place(this.points[old]);this.points[name]=[tidy(p[0]),tidy(p[1])];}return name;};
    for(const c of own){const name=id+c.id.slice(6);curves.set(c.id,name);this.curves.push(c.kind==='circle'?{...c,id:name,center:as(c.center)}:{...c,id:name,from:as(c.from),to:as(c.to)});}
-   this.made.push(m.kind==='text'?{...m,id,at:as(m.at),drawn:{...m.drawn,at:[...this.points[as(m.at)]]}}:{...structuredClone(m),id,through:m.through.map(as)});ids=ids.filter(k=>!own.some(c=>c.id===k));
+   this.made.push(m.kind==='text'?{...m,id,at:as(m.at),drawn:{...m.drawn,at:[...this.points[as(m.at)]]},...(m.letters?{letters:m.letters.map(l=>({...l,at:place(l.at)}))}:{})}:{...structuredClone(m),id,through:m.through.map(as)});made.set(m.id,id);if(m.kind==='text'&&m.along)following.push(id);ids=ids.filter(k=>!own.some(c=>c.id===k));
   }
   for(const id of ids){
    const c=this.curve(id),helper=!!c.construction;
    curves.set(id,c.kind==='circle'?this.circle(put(c.center),c.radius*(options.scale??1),helper):c.kind==='arc'?this.arc(put(c.from),put(c.to),options.turned?-c.bulge:c.bulge,helper):this.line(put(c.from),put(c.to),helper));
   }
+  // A copied text follows the copied lines; without them it is lines itself.
+  for(const id of following){const m=this.made.find(m=>m.id===id);if(m?.kind!=='text'||!m.along)continue;const along=m.along.map(k=>made.get(k)??curves.get(k));if(along.every(k=>k!==undefined))m.along=along as string[];else this.release(id);}
   if(options.rules)for(const rule of [...this.rules]){
    const parts=drawnRuleParts(rule);if(rule.kind==='fix'||!parts.points.every(id=>points.has(id))||!parts.curves.every(id=>curves.has(id)))continue;
    const next={...rule} as Record<string,unknown>;delete next.id;

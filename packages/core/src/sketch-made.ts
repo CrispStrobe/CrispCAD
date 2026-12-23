@@ -8,7 +8,8 @@
  * when the count or a size changes. The solver takes made points as given (sketch-rules.ts).
  */
 import {t} from './i18n.js';
-import {TAU,dist} from './sketch-curves.js';
+import {TAU,dist,at as onShape,lengthOf,nearestOn,shapeOf} from './sketch-curves.js';
+import type {Shape} from './sketch-curves.js';
 import {MAX_DRAWN_CURVES as MAX_MADE} from './sketch-drawing.js';
 import type {P} from './sketch-curves.js';
 import type {DrawnCurve,SketchDrawingProfile} from './sketch-drawing.js';
@@ -23,6 +24,8 @@ export type CurveHandles=[number,number,number,number];
 export const SKETCH_FONTS=['sans','serif','mono'] as const;
 export type SketchFont=typeof SKETCH_FONTS[number];
 export interface TextPlace {at:SketchPoint;size:number;angle:number}
+/** One letter of a text that follows lines: how many curves it has, its middle at size 1, and where it stands. */
+export interface LetterPlace {curves:number;middle:number;at:SketchPoint;angle:number}
 export type DrawnMaker={id:string}&(
  /** Copies in rows: `count` across with the first, `rows` up. `of` names curves, or other makers for all they make. */
  |{kind:'rows';of:string[];count:FeatureScalar;across:FeatureScalar;rows?:FeatureScalar;up?:FeatureScalar}
@@ -31,7 +34,9 @@ export type DrawnMaker={id:string}&(
  /** A smooth curve through points; null: a handle that follows from the points beside it. */
  |{kind:'curve';through:string[];handles?:(CurveHandles|null)[];closed?:true}
  /** Letters with their lower left corner at a point; `drawn` is how the letters that are kept were placed. */
- |{kind:'text';at:string;text:string;font:SketchFont;size:FeatureScalar;angle:FeatureScalar;drawn:TextPlace}
+ |{kind:'text';at:string;text:string;font:SketchFont;size:FeatureScalar;angle:FeatureScalar;drawn:TextPlace;
+  /** Document version 96: the curves, or makers of curves, the base line follows one after the other, from the point on; `flip`: the other way, on their other side. */
+  along?:string[];flip?:true;letters?:LetterPlace[]}
  /** Edges of the face the sketch lies on, by name; null: taken out again. */
  |{kind:'face';edges:(ExactEdgeReference|null)[]});
 export type MakerKind=DrawnMaker['kind'];
@@ -104,17 +109,17 @@ interface Step {to:SketchPoint;bulge:number}
 /** The letters of a text maker as lines and arcs. Curves are cut so that they are true to a thousandth of the size. */
 export function letterPieces(maker:string,letters:readonly (readonly LetterOutline[])[],place:TextPlace):Pieces{
  const made:Pieces={points:{},curves:[]},c=Math.cos(place.angle*Math.PI/180)*place.size,s=Math.sin(place.angle*Math.PI/180)*place.size,put=(p:P):SketchPoint=>round([place.at[0]+p[0]*c-p[1]*s,place.at[1]+p[0]*s+p[1]*c]);let n=0;
- for(const steps of letterSteps(letters)){
+ for(const steps of letterSteps(letters).flat()){
   const ids=steps.map(()=>n36(n++));
   steps.forEach(({to,bulge},i)=>{made.points[`${maker}y${ids[i]}`]=put(to);made.curves.push(curve(`${maker}x${ids[i]}`,`${maker}y${ids[(i+steps.length-1)%steps.length]}`,`${maker}y${ids[i]}`,bulge));});
  }
  return made;
 }
-const knownSteps=new WeakMap<object,Step[][]>();
+const knownSteps=new WeakMap<object,Step[][][]>();
 /** The outlines as lines and arcs at size 1; worked out once, since a text is placed again for every movement of the pointer. */
-function letterSteps(letters:readonly (readonly LetterOutline[])[]):Step[][]{
- const known=knownSteps.get(letters);if(known)return known;const all:Step[][]=[];
- for(const {start,pieces} of letters.flat()){
+function letterSteps(letters:readonly (readonly LetterOutline[])[]):Step[][][]{
+ const known=knownSteps.get(letters);if(known)return known;const all:Step[][][]=[];
+ for(const letter of letters){const own:Step[][]=[];all.push(own);for(const {start,pieces} of letter){
   const steps:Step[]=[];let at:SketchPoint=[start[0],start[1]];
   for(const {to,controls} of pieces){
    const b:SketchPoint=[to[0],to[1]];if(dist(at,b)<1e-6)continue;
@@ -132,13 +137,62 @@ function letterSteps(letters:readonly (readonly LetterOutline[])[]):Step[][]{
    at=b;
   }
   const first:SketchPoint=[start[0],start[1]];if(steps.length&&dist(at,first)<1e-6)steps[steps.length-1].to=first;else steps.push({to:first,bulge:0});
-  if(steps.length>1)all.push(steps);
- }
+  if(steps.length>1)own.push(steps);
+ }}
  knownSteps.set(letters,all);return all;
 }
 function offArc(a:P,b:P,k:number,p:P):number{
  const l=dist(a,b)||1e-12,x=((p[0]-a[0])*(b[0]-a[0])+(p[1]-a[1])*(b[1]-a[1]))/l,y=((p[1]-a[1])*(b[0]-a[0])-(p[0]-a[0])*(b[1]-a[1]))/l;if(x<-1e-6||x>l+1e-6)return Infinity;
  if(Math.abs(k)<1e-7)return Math.abs(y);const r=l*(1+k*k)/(4*Math.abs(k)),m=(1/k-k)*l/4;return Math.abs(Math.hypot(x-l/2,y-m)-r);
+}
+/** The letters of a straight text, each with its own place, so that it can follow lines. */
+export function letterPlaces(letters:readonly (readonly LetterOutline[])[],place:TextPlace):LetterPlace[]{
+ return letterSteps(letters).flatMap(own=>{const x=own.flat().map(s=>s.to[0]);if(!x.length)return [];const middle=round([(Math.min(...x)+Math.max(...x))/2,0])[0];return [{curves:own.reduce((n,s)=>n+s.length,0),middle,...straightLetter(middle,place)}];});
+}
+const straightLetter=(middle:number,{at,size,angle}:TextPlace):{at:SketchPoint;angle:number}=>({at:[at[0]+middle*size*Math.cos(angle*TAU/360),at[1]+middle*size*Math.sin(angle*TAU/360)],angle});
+
+// ---- Lines that text follows --------------------------------------------------------------------------
+interface Track {start(p:P):number;place(d:number):{at:SketchPoint;angle:number}}
+/** The lines one after the other as one way; `flip` goes it backwards. */
+function trackOf(profile:Pick<SketchDrawingProfile,'points'|'curves'|'made'>,ids:readonly string[],flip:boolean):Track|undefined{
+ const shapes=ids.flatMap(id=>profile.made?.some(m=>m.id===id)?madeCurves(profile,id):profile.curves.filter(c=>c.id===id)).flatMap(c=>{const s=shapeOf(profile,c);return s?[s]:[];});if(!shapes.length)return undefined;
+ const meet=(a:P,b:P)=>dist(a,b)<1e-3,ways:{shape:Shape;back:boolean;from:number;length:number}[]=[];let total=0;
+ for(const [i,shape] of shapes.entries()){
+  const a=onShape(shape,0),b=onShape(shape,1),before=ways[ways.length-1],next=shapes[i+1];
+  const end=before&&onShape(before.shape,before.back?0:1);if(end&&!meet(end,a)&&!meet(end,b))throw new Error(t('The lines a text follows must join end to end.'));
+  const back=end?!meet(end,a):!!next&&[onShape(next,0),onShape(next,1)].every(p=>!meet(p,b)),length=lengthOf(shape);ways.push({shape,back,from:total,length});total+=length;
+ }
+ const last=ways[ways.length-1],closed=dist(onShape(ways[0].shape,ways[0].back?1:0),onShape(last.shape,last.back?0:1))<1e-3;
+ // Distance along the lines as they are listed, and the direction there.
+ const listed=(d:number)=>{
+  const way=ways.find(w=>d<=w.from+w.length)??last,over=d<0?d:Math.max(0,d-total),l=Math.max(0,Math.min(way.length,d-way.from)),u=way.back?1-l/way.length:l/way.length,p=onShape(way.shape,u),s=way.shape;
+  const dir=s.type==='line'?Math.atan2(s.b[1]-s.a[1],s.b[0]-s.a[0]):s.start+u*s.sweep+Math.sign(s.sweep)*Math.PI/2,angle=dir+(way.back?Math.PI:0);
+  return {at:[p[0]+over*Math.cos(angle),p[1]+over*Math.sin(angle)] as SketchPoint,angle};
+ };
+ return {
+  start(p){let best={d:Infinity,l:0};for(const w of ways){const n=nearestOn(w.shape,p),l=w.from+(w.back?1-n.u:n.u)*w.length;if(n.d<best.d-1e-9)best={d:n.d,l};}return flip?total-best.l:best.l;},
+  place(d){const l=flip?total-d:d,{at,angle}=listed(closed?((l%total)+total)%total:l),turned=(angle+(flip?Math.PI:0))*360/TAU;return {at,angle:turned-360*Math.round(turned/360)};},
+ };
+}
+/** Whether text from here along these lines would run to the left, upside down: then it goes the other way. */
+export function textRunsBack(profile:Pick<SketchDrawingProfile,'points'|'curves'|'made'>,along:readonly string[],from:P):boolean{const track=trackOf(profile,along,false);if(!track)return false;const {angle}=track.place(track.start(from));return Math.abs(angle)>90+1e-6||Math.abs(angle+90)<=1e-6;}
+/** The lines that are still there. */
+const thereOf=(profile:Pick<SketchDrawingProfile,'curves'|'made'>,along:readonly string[])=>along.filter(id=>profile.made?.some(m=>m.id===id)||profile.curves.some(c=>c.id===id));
+/** Each letter where its lines are now; back in a straight row when they are gone. */
+function followLines(next:SketchDrawingProfile,maker:DrawnMaker&{kind:'text'},to:TextPlace):void{
+ const letters=maker.letters!,size=maker.drawn.size,ids=maker.along?thereOf(next,maker.along):[],track=ids.length?trackOf(next,ids,!!maker.flip):undefined,start=track?.start(to.at)??0;
+ const places=letters.map(l=>track?track.place(start+l.middle*to.size):straightLetter(l.middle,to));
+ if(track)maker.along=ids;else{delete maker.along;delete maker.flip;}
+ const turn=(a:number,b:number)=>Math.abs((a-b)-360*Math.round((a-b)/360));
+ if(Math.abs(size-to.size)>=1e-9||places.some((p,i)=>dist(p.at,letters[i].at)>=1e-6||turn(p.angle,letters[i].angle)>=1e-6)){
+  const own=madeCurves(next,maker.id);let n=0;
+  letters.forEach((was,i)=>{
+   const f=to.size/size,a=(places[i].angle-was.angle)*TAU/360,c=Math.cos(a)*f,s=Math.sin(a)*f,ends=new Set(own.slice(n,n+=was.curves).flatMap(c=>c.kind==='circle'?[]:[c.from,c.to]));
+   for(const id of ends){const p=next.points[id],x=p[0]-was.at[0],y=p[1]-was.at[1];next.points[id]=round([places[i].at[0]+x*c-y*s,places[i].at[1]+x*s+y*c]);}
+  });
+  maker.letters=letters.map((l,i)=>({...l,...places[i]}));maker.drawn=to;
+ }
+ if(!track){delete maker.letters;maker.drawn=to;}
 }
 const samePlace=(a:TextPlace,b:TextPlace)=>dist(a.at,b.at)<1e-6&&Math.abs(a.size-b.size)<1e-9&&Math.abs(a.angle-b.angle)<1e-9;
 
@@ -190,6 +244,7 @@ export function remakeDrawing(profile:SketchDrawingProfile,value:DrawnValue):Ske
   if(maker.kind==='face')continue;
   if(maker.kind==='text'){
    const to:TextPlace={at:[...next.points[maker.at]],size:value(maker.size),angle:value(maker.angle,'deg')},from=maker.drawn;if(!(to.size>=.1&&to.size<=1e4))throw new Error(t('Letters are from 0.1 to 10000 mm high.'));
+   if(maker.letters){followLines(next,maker,to);continue;}
    if(samePlace(from,to))continue;const f=to.size/from.size,a=(to.angle-from.angle)*TAU/360,c=Math.cos(a)*f,s=Math.sin(a)*f;
    for(const id of new Set(madeCurves(next,maker.id).flatMap(c=>c.kind==='circle'?[]:[c.from,c.to]))){const p=next.points[id],x=p[0]-from.at[0],y=p[1]-from.at[1];next.points[id]=round([to.at[0]+x*c-y*s,to.at[1]+x*s+y*c]);}
    maker.drawn=to;continue;
@@ -240,7 +295,10 @@ export function madeHolds(profile:SketchDrawingProfile,value:DrawnValue):boolean
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const scalar=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=1e5||typeof v==='string'&&!!v.trim()&&v.length<=160;
 const near=(v:unknown,n:number):v is number[]=>Array.isArray(v)&&v.length===n&&v.every(x=>typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<=1e5);
-const KEYS:Record<MakerKind,readonly string[]>={rows:['of','count','across','rows','up'],round:['of','middle','count','angle'],curve:['through','handles','closed'],text:['at','text','font','size','angle','drawn'],face:['edges']};
+const KEYS:Record<MakerKind,readonly string[]>={rows:['of','count','across','rows','up'],round:['of','middle','count','angle'],curve:['through','handles','closed'],text:['at','text','font','size','angle','drawn','along','flip','letters'],face:['edges']};
+const lettersFit=(v:unknown,count:number)=>Array.isArray(v)&&v.length>0&&v.length<=200&&v.every(l=>record(l)&&Object.keys(l).length===4&&Number.isInteger(l.curves)&&(l.curves as number)>0&&typeof l.middle==='number'&&Number.isFinite(l.middle)&&near(l.at,2)&&typeof l.angle==='number'&&Number.isFinite(l.angle))&&v.reduce((n,l)=>n+l.curves,0)===count;
+/** Whether a sketch holds text that follows lines (document version 96). */
+export const hasTextAlong=(profile:Pick<SketchDrawingProfile,'made'>):boolean=>!!profile.made?.some(m=>m.kind==='text'&&(m.along||m.letters));
 /** Checks the makers of a sketch whose points and curves are checked already. */
 export function checkMakers(value:unknown,points:Readonly<Record<string,unknown>>,curves:ReadonlySet<string>,isEdge:(v:unknown)=>boolean):value is DrawnMaker[]{
  if(!Array.isArray(value)||!value.length||value.length>256)return false;const ids=new Set<string>(),drawn=(id:unknown)=>typeof id==='string'&&Object.hasOwn(points,id);
@@ -251,7 +309,7 @@ export function checkMakers(value:unknown,points:Readonly<Record<string,unknown>
   const fits=m.kind==='rows'?of(m.of)&&scalar(m.count)&&scalar(m.across)&&(m.rows===undefined)===(m.up===undefined)&&(m.rows===undefined||scalar(m.rows)&&scalar(m.up)):
    m.kind==='round'?of(m.of)&&drawn(m.middle)&&scalar(m.count)&&scalar(m.angle):
    m.kind==='curve'?Array.isArray(m.through)&&m.through.length>=(m.closed?3:2)&&m.through.length<=200&&new Set(m.through).size===m.through.length&&m.through.every(id=>drawn(id)&&!own(id as string))&&(m.closed===undefined||m.closed===true)&&(m.handles===undefined||Array.isArray(m.handles)&&m.handles.length===m.through.length&&m.handles.every(h=>h===null||near(h,4))):
-   m.kind==='text'?drawn(m.at)&&typeof m.text==='string'&&!!m.text.trim()&&m.text.length<=200&&SKETCH_FONTS.includes(m.font as SketchFont)&&scalar(m.size)&&scalar(m.angle)&&record(m.drawn)&&Object.keys(m.drawn).length===3&&near(m.drawn.at,2)&&typeof m.drawn.size==='number'&&m.drawn.size>0&&m.drawn.size<=1e4&&typeof m.drawn.angle==='number'&&Number.isFinite(m.drawn.angle):
+   m.kind==='text'?drawn(m.at)&&typeof m.text==='string'&&!!m.text.trim()&&m.text.length<=200&&SKETCH_FONTS.includes(m.font as SketchFont)&&scalar(m.size)&&scalar(m.angle)&&record(m.drawn)&&Object.keys(m.drawn).length===3&&near(m.drawn.at,2)&&typeof m.drawn.size==='number'&&m.drawn.size>0&&m.drawn.size<=1e4&&typeof m.drawn.angle==='number'&&Number.isFinite(m.drawn.angle)&&(m.along===undefined?m.flip===undefined:of(m.along)&&m.letters!==undefined&&(m.flip===undefined||m.flip===true))&&(m.letters===undefined||lettersFit(m.letters,[...curves].filter(own).length)):
    Array.isArray(m.edges)&&m.edges.length>0&&m.edges.length<=256&&m.edges.some(Boolean)&&m.edges.every(e=>e===null||isEdge(e));
   ids.add(m.id);return fits;
  });

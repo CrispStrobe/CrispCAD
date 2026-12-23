@@ -13,6 +13,12 @@ const profile=(s:CadSession,name='Plate')=>Object.values(s.state.document.sketch
 const box=(p:SketchDrawingProfile)=>{const q=Object.values(p.points),x=q.map(p=>p[0]),y=q.map(p=>p[1]);return [Math.min(...x),Math.min(...y),Math.max(...x),Math.max(...y)].map(v=>Math.round(v*1e4)/1e4+0);};
 
 describe('draw-sketch',()=>{
+ it('lets text follow a line, turns it to the other side, and takes it off again',async()=>{
+  const {session,run}=start(),made=await run('draw-sketch new "Ring" : circle 0,0 40 ; text 0,20 "Hi there" height 5 along @0,20');expect(session.state.document.version).toBe(96);
+  const id=/(\w{6}) {2}text .* along \w+ flip/.exec(made)![1],far=()=>{const p=profile(session,'Ring');return p.curves.flatMap(c=>c.kind!=='circle'&&c.id.startsWith(id)?[Math.hypot(...p.points[c.from])]:[]);};expect(Math.min(...far())).toBeGreaterThan(19);
+  await run(`draw-sketch Ring set ${id} flip`);expect(Math.max(...far())).toBeLessThan(21);expect(await run(`draw-sketch Ring set ${id} along none`)).not.toContain('along');
+  await expect(run('draw-sketch Ring text 0,25 "Hi" along @0,20')).rejects.toThrow(/nearest place/);
+ });
  it('draws a plate with sizes and a pattern of holes in one step, and changes it',async()=>{
   const {session,run}=start(),made=await run('draw-sketch new "Plate" : rect 0,0 38,31 ; rule fix 0,0 ; size 40 @20,0 ; size 30 @38,15 ; circle 8,8 5 ; rule fix 8,8 ; rows @10.5,8 count 3 across 12');
   expect(made).toContain('Fully settled');expect(session.history.past).toHaveLength(1);expect(box(profile(session))).toEqual([0,0,40,30]);expect(drawingRegions(profile(session))).toHaveLength(1);expect(profile(session).curves.filter(c=>c.kind==='circle')).toHaveLength(3);

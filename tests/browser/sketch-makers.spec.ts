@@ -55,6 +55,17 @@ test('text is typed, placed and changed',async({page},info)=>{
  await m.press(panel.getByRole('button',{name:'Apply'}));await expect(panel).toBeHidden({timeout:90_000});await ready(page);await shot(page,info,'3-body.png');
 });
 
+test('text put on a circle runs round it, on either side, and is straight when wanted',async({page},info)=>{
+ test.setTimeout(150_000);const {m,tool,tap}=await onPlane(page,info);
+ await tool('Circle (C)');await tap(0,20);await tap(90,20);await expect.poll(()=>sketchOf(page)).toMatchObject({curves:1});await page.keyboard.press('Escape');
+ await tool('Text');await field(page,'Text').fill('Brick');await tap(0,-70);await expect.poll(()=>sketchOf(page)).toMatchObject({made:1});await page.waitForTimeout(400);await shot(page,info,'1-round.png');
+ const letters=()=>page.locator('.sketcher svg path').evaluateAll(list=>list.map(p=>p.getAttribute('d')).join('|')),round=await letters();
+ const live=page.locator('.sketch-live'),change=()=>m.press(page.getByRole('button',{name:'Change the text'}));
+ await change();const follow=live.getByRole('button',{name:'Follow the line it is put on'}),side=live.getByRole('button',{name:'On the other side of the line'});await expect(follow).toHaveAttribute('aria-pressed','true');await expect(field(page,/^Angle/)).toHaveCount(0);
+ await m.press(side);await m.press(live.getByRole('button',{name:'Apply'}));await page.waitForTimeout(400);await shot(page,info,'2-inside.png');const inside=await letters();expect(inside).not.toBe(round);
+ await change();await m.press(live.getByRole('button',{name:'Follow the line it is put on'}));await expect(field(page,/^Angle/)).toHaveCount(1);await m.press(live.getByRole('button',{name:'Apply'}));await page.waitForTimeout(400);await shot(page,info,'3-straight.png');expect(await letters()).not.toBe(inside);
+});
+
 test('lines on edges of the face follow the body',async({page},info)=>{
  test.setTimeout(200_000);await openModel(page,session=>{addBlock(session,[40,30,20]);});const m=modelling(page,info);await room(page,m);
  await m.tapAt(await m.centre());await m.run('param w 40 mm',/w/);await m.run('param drive Block width w',/w/);await ready(page);await m.goInside();

@@ -60,7 +60,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 **P45. Feature-parity wave (direct modeling, 2D sketching, exact B-rep features, surfaces & UX).** Scoped in priority / ROI order (GUI + CLI + Code where applicable; update `docs/guide/` as each lands):
 - **P45e2 (S):** Rest of lofts and sweeps: loft from a sketch on a face of a body; spline paths for the path sweep ([CODE-MODE.md](CODE-MODE.md#sweeps)). A loft closed into a ring needs a kernel operation first.
-- **P45g2 (S):** Rest of the sketcher: project edges of other bodies, text along a curve ([SKETCHER.md](SKETCHER.md#open)).
+- **P45g2 (S):** Rest of the sketcher: project edges of other bodies ([SKETCHER.md](SKETCHER.md#open)).
 - **P45i (M):** **3D Sketching** (3D polylines, splines, and curves projected onto faces/surfaces).
 - **P45j (M):** **Per-Face Appearance & PBR Material Presets** (roughness/metalness presets + studio lighting/ambient occlusion) and **Boolean `Keep Tool` / `Split Body by Body`**.
 - **P45k (M):** **Visual Bottom Feature Timeline Bar** (horizontal icon bar with drag-to-reorder and drag rollback scrubber) and **Assembly Interference Heat-Map / CSV-MD BOM Export / Animated Exploded & Mate Playback**.

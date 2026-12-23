@@ -18,7 +18,8 @@ import type {CadDocument, Vec3} from './document.js';
 import {evaluateExpression, evaluateParameters} from './parameters.js';
 import {evaluateExactFeature,exactFeatureExpressions} from './exact-feature.js';
 import {validFacePlane,FACE_SKETCH_DOCUMENT_VERSION,checkFaceSketchFeature} from './face-sketch.js';
-import {CURVED_SKETCH_DOCUMENT_VERSION,DRAWN_SKETCH_DOCUMENT_VERSION,SKETCH_MAKERS_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION} from './document-version.js';
+import {hasTextAlong} from './sketch-made.js';
+import {TEXT_ALONG_DOCUMENT_VERSION,CURVED_SKETCH_DOCUMENT_VERSION,DRAWN_SKETCH_DOCUMENT_VERSION,SKETCH_MAKERS_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION} from './document-version.js';
 import {checkSketchDrawing,evaluateDrawing} from './sketch-drawing.js';
 import type {SketchDrawingProfile} from './sketch-drawing.js';
 import {drawingHolds} from './sketch-rules.js';
@@ -326,6 +327,7 @@ export function checkFeatures(doc:CadDocument) {
       // A drawn sketch may still be open: only what is made of it needs a closed area.
       if(doc.version<DRAWN_SKETCH_DOCUMENT_VERSION)throw new Error(t('Drawn sketches require document version 92'));
       if(sketch.profile.made!==undefined&&doc.version<SKETCH_MAKERS_DOCUMENT_VERSION)throw new Error(t('Patterns, curves with handles and text in drawn sketches require document version 93'));
+      if(doc.version<TEXT_ALONG_DOCUMENT_VERSION&&hasTextAlong(sketch.profile))throw new Error(t('Text along lines in drawn sketches requires document version 96'));
       checkSketchDrawing(sketch.profile);evaluateSketch({...sketch,profile:{kind:'circle',id:sketch.profile.id,radius:1,segments:12}},doc);
       if(!drawingHolds(sketch.profile,doc))throw new Error(t`${sketch.name}: its rules do not hold. Solve the sketch before saving.`);
       continue;

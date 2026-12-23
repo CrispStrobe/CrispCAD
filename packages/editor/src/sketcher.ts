@@ -3,7 +3,7 @@
 // the view's dock has the tools; sizes are typed at the pointer; what the pointer meets (sketch-infer.ts) becomes a rule that
 // dart_csp keeps while parts are dragged. Areas that lines close off fill by themselves and are chosen with a click. What the
 // tools do to the sketch is sketch-edit.ts; nothing here changes the model before Save or Extrude.
-import {SketchDraft,arrangeDrawing,bulgeAlong,bulgeThrough,chosenDrawnAreas,curvesOfPolylines,drawingFromProfile,drawnCircleOf,drawnCurvePoints,drawnPolyline,drawnRuleGroup,drawnRuleParts,drawnWayOut,drawnContour,emptyDrawing,facePoint,featureValue,inferPlace,insideDrawnRegion,formatEdgeReference,madeCurves,makerOf,measuredRule,nearestOnDrawn,patternSources,offeredRules,placePoint,t} from '@brickwright/cad-core';
+import {SketchDraft,arrangeDrawing,bulgeAlong,bulgeThrough,chosenDrawnAreas,curvesOfPolylines,drawingFromProfile,drawnCircleOf,drawnCurvePoints,drawnPolyline,drawnRuleGroup,drawnRuleParts,drawnWayOut,drawnContour,emptyDrawing,facePoint,featureValue,inferPlace,insideDrawnRegion,formatEdgeReference,madeCurves,makerOf,measuredRule,nearestOnDrawn,textRunsBack,patternSources,offeredRules,placePoint,t} from '@brickwright/cad-core';
 import type {CadDocument,DrawingFreedom,DrawnAreaChoice,DrawnArrangement,DrawnCurve,DrawnLoop,DrawnMaker,DrawnPlace,DrawnRule,ExactEdgeReference,SketchFont,FaceFrame,FeatureScalar,NewDrawnRule,SketchCrossing,SketchDrawingProfile,SketchPoint,SketchProfile,SnapTarget,Vec3} from '@brickwright/cad-core';
 import {sketchLetters} from '@brickwright/cad-geometry';
 import {openDrawingSolver} from './drawing-solve.js';
@@ -173,7 +173,7 @@ export function mountSketcher(options:SketcherOptions){
  const textFields=():Field[]=>[{key:'t',sign:'',label:t('Text'),unit:'text'},{key:'s',sign:'↕',label:t('Letter height'),unit:'mm',min:.1},{key:'a',sign:'∠',label:t('Angle'),unit:'°',min:-360}];
  fieldsOf.text=textFields;
  const maker=()=>remaking?base.made?.find(m=>m.id===remaking):undefined;
- const makerFields=(m:DrawnMaker):Field[]=>m.kind==='rows'?rowFields():m.kind==='round'?roundFields():m.kind==='text'?textFields():[];
+ const makerFields=(m:DrawnMaker):Field[]=>m.kind==='rows'?rowFields():m.kind==='round'?roundFields():m.kind==='text'?textFields().filter(f=>f.key!=='a'||!(m.along&&follow)):[];
  const fields=():Field[]=>maker()?makerFields(maker()!):editing?[{key:'v',sign:'',label:t('Size'),unit:'mm',min:0}]:fieldsOf[tool]?.()??[];
  /** What was typed in a field, as written (a formula stays one) and as a number. */
  function given(key:string):{raw:FeatureScalar;v:number}|undefined{
@@ -192,15 +192,17 @@ export function mountSketcher(options:SketcherOptions){
  /** The one maker of all that is chosen. */
  const chosenMaker=():DrawnMaker|undefined=>{const ids=curvesSelected(),m=ids.length?makerOf(base,ids[0]):undefined;return m&&ids.every(id=>makerOf(base,id)===m)?m:undefined;};
  let lettering:{key:string;made:ReturnType<typeof sketchLetters>}|undefined;
+ /** Whether text follows the line it is put on, and on the other side of it. */
+ let follow=true,otherSide=false;
  const outlinesOf=(text:string)=>{const key=`${font}|${text}`;if(lettering?.key!==key)lettering={key,made:sketchLetters(text,font)};return lettering.made;};
  /** What is typed for a maker, put into a copy of the sketch. */
  function remakeIn(d:SketchDraft):void{
   const m=d.maker(remaking!);if(!m)return;const raw=(key:string)=>given(key)?.raw;
   if(m.kind==='rows'){const rows=raw('m')??m.rows,up=raw('y')??m.up;d.setRepeat(m.id,{count:raw('n')??m.count,across:raw('x')??m.across,...(rows!==undefined||up!==undefined?{rows:rows??1,up:up??m.across}:{})},value);}
   else if(m.kind==='round')d.setRepeat(m.id,{count:raw('n')??m.count,angle:raw('a')??m.angle},value);
-  else if(m.kind==='text'){const text=String(raw('t')??m.text);d.text(m.at,{text,font,size:raw('s')??m.size,angle:raw('a')??m.angle},outlinesOf(text),value,m.id);}
+  else if(m.kind==='text'){const text=String(raw('t')??m.text);const along=follow?m.along??d.lineAt({point:m.at,on:(d.rules.filter(r=>r.kind==='on'&&r.point===m.at) as {curve:string}[]).map(r=>r.curve)}):undefined;d.text(m.at,{text,font,size:raw('s')??m.size,angle:raw('a')??m.angle,...(along?{along,flip:(m.along?!!m.flip:textRunsBack(d,along,d.points[m.at]))!==otherSide}:{})},outlinesOf(text),value,m.id);}
  }
- function openMaker(id:string){const m=base.made?.find(m=>m.id===id);if(!m||!makerFields(m).length)return;setTool('select');remaking=id;if(m.kind==='text')font=m.font;selected=new Set(madeCurves(base,id).map(c=>c.id));changed();focusLive();}
+ function openMaker(id:string){const m=base.made?.find(m=>m.id===id);if(!m||!makerFields(m).length)return;setTool('select');remaking=id;if(m.kind==='text'){font=m.font;follow=!!m.along;otherSide=false;}selected=new Set(madeCurves(base,id).map(c=>c.id));changed();focusLive();}
  function setMaker(){const id=remaking!,bad=fields().find(f=>typed.get(f.key)?.trim()&&!given(f.key));if(bad){say(t`${bad.label}: enter a number that fits.`);return;}apply(d=>remakeIn(d));reset();selected=new Set(madeCurves(base,id).map(c=>c.id));changed();}
  const helped=(d:SketchDraft,known:ReadonlySet<string>)=>{if(helper)d.setConstruction(d.curves.filter(c=>!known.has(c.id)).map(c=>c.id),true);};
  const unit=(a:P,b:P):SketchPoint=>{const l=dist(a,b)||1;return [(b[0]-a[0])/l,(b[1]-a[1])/l];};
@@ -264,7 +266,8 @@ export function mountSketcher(options:SketcherOptions){
   }
   if(tool==='text'){
    const text=String(given('t')?.raw??t('Text')),size=given('s'),angle=given('a');values.s=size?.v??Math.max(5,step()*10);values.a=angle?.v??0;
-   return result({made:d.text(placePoint(d,place),{text,font,size:size?.raw??values.s,angle:angle?.raw??0},outlinesOf(text),value)});
+   const spot=placePoint(d,place),along=follow?d.lineAt(place):undefined;
+   return result({made:d.text(spot,{text,font,size:size?.raw??values.s,angle:angle?.raw??0,...(along?{along,flip:textRunsBack(d,along,d.points[spot])!==otherSide}:{})},outlinesOf(text),value)});
   }
   if(tool==='transform'){
    const ids=curvesSelected(),angle=given('a')?.v??0,f=given('f')?.v??1;values.a=angle;values.f=f;if(!ids.length||!angle&&f===1)return {values};const m=centreOfSelection(),c=Math.cos(angle*Math.PI/180)*f,s=Math.sin(angle*Math.PI/180)*f;
@@ -283,7 +286,7 @@ export function mountSketcher(options:SketcherOptions){
   if((next==='fillet'||next==='chamfer')&&pointsSelected().length){roundCorners(pointsSelected());}
   if(['pattern','transform','mirror'].includes(next)&&!curvesSelected().length)say(t('Choose lines first.'));else options.say(next==='mirror'?t('Click the line to mirror about.'):'');
   if(next==='size'&&selected.size){picked={points:pointsSelected(),curves:curvesSelected()};if(!measured())picked={points:[],curves:[]};}
-  viewHost.dataset.sketchTool=next;changed();if(next==='text')focusLive();
+  if(next==='text'){follow=true;otherSide=false;}viewHost.dataset.sketchTool=next;changed();if(next==='text')focusLive();
  }
  function toggleHelper(){const ids=tool==='select'?curvesSelected():[];if(ids.length){const on=!base.curves.filter(c=>ids.includes(c.id)).every(c=>c.construction);apply(d=>d.setConstruction(ids,on));}else{helper=!helper;changed();}}
  const cornerSize=():FeatureScalar=>corner??Math.max(step(),Math.round(span/20/step())*step());
@@ -653,6 +656,8 @@ export function mountSketcher(options:SketcherOptions){
    if(tool==='text'||maker()?.kind==='text'){
     const pick=el('select');pick.setAttribute('aria-label',t('Font'));pick.title=t('Font');for(const [v,name] of [['sans',t('Plain')],['serif',t('With serifs')],['mono',t('Typewriter')]] as const){const o=el('option','',name);o.value=v;pick.append(o);}
     pick.value=font;pick.onchange=()=>{font=pick.value as SketchFont;if(remaking&&!typed.get('t')){const m=maker();if(m?.kind==='text')typed.set('t',m.text);}draw();};live.append(pick);
+    const toggle=(icon:string,label:string,on:()=>boolean,turn:()=>void)=>{const b=iconButton(icon,label,()=>{turn();b.setAttribute('aria-pressed',String(on()));draw();});b.setAttribute('aria-pressed',String(on()));live.append(b);};
+    toggle('Follow line',t('Follow the line it is put on'),()=>follow,()=>{follow=!follow;});toggle('Other side',t('On the other side of the line'),()=>otherSide,()=>{otherSide=!otherSide;});
    }
    if(tool==='curve'||tool==='pattern'||tool==='transform'||tool==='text'||tool==='size'||editing||remaking)live.append(iconButton('Save sketch',t('Apply'),()=>enter()));
   }

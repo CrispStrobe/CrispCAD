@@ -20,13 +20,17 @@ change they are worked out again (`remakeDrawing`), in turn with the solver unti
 place in it, so sizes, rules and faces stay where they are when the count changes. To trim or round such a line, its maker
 is taken apart into plain lines first.
 
+**Text along lines** (document version 96, only when used): the text names the line it follows (`along`, `flip` for the other
+side) and keeps where each letter stands (`letters`), so that letters can be moved with the line without the font. The point of the
+first letter lies on the line. Without its line the text is straight again.
+
 ## Drawing
 
 | | |
 |---|---|
 | Line, arc | Click point to point. `A` switches between line and arc on the way; the first point closes the chain. Escape ends the chain, then the tool. |
 | Curve | Click points, Enter or ✓ ends it. Chosen, it shows handles: pull one to bend it (Shift: one side alone), double-click it to set it back, double-click the curve for one more point. It is made of twelve arcs a stretch, so it stays exact on both kernels. |
-| Text | Type the words, height, angle and font, then click a place. It stays text and can be changed. |
+| Text | Type the words, height, angle and font, then click a place. It stays text and can be changed. Put on a line, arc, circle or curve, it follows it; two buttons put it on the other side or make it straight. |
 | Rectangle, circle, polygon, star, ellipse, slot | Two or three clicks, or press, pull and let go. |
 | Sizes | Type while drawing: `25`, Tab, `10`, Enter. Formulas and parameters are allowed. A click on a size changes it later. |
 | Snapping | Points, middles, centres, crossings, horizontal, vertical, tangent, perpendicular, in line, edges of the face, the grid. Hold Ctrl or ⌘ to switch it off. |
@@ -53,6 +57,7 @@ lines a second bar offers the rules that fit. Blue can still move, dark is settl
 | Curves with handles | ✓ | ✓ | – | ✓ |
 | Patterns whose count can be changed later | – | ✓ | – | ✓ |
 | Text that stays text | ✓ | ✓ | ✓ | ✓ |
+| Text along a curve | – | by an add-on | – | ✓ |
 | By command and MCP | – | API | API | ✓ |
 
 ## On a curved face
@@ -86,4 +91,3 @@ draw-sketch Plate set 4k2m9x count 5 ; fillet 3 40,0 40,30
 ## Open
 
 - Edges of other bodies (projected).
-- Text along a curve.

@@ -22,7 +22,8 @@ import type {DrawnCurve,DrawnRule,SketchDrawingProfile} from './sketch-drawing.j
 import {dist,shapeOf,at as along} from './sketch-curves.js';
 import {SketchDraft,drawnRuleGroup,emptyDrawing,measuredRule,offeredRules} from './sketch-edit.js';
 import {edgeCurves,edgesForSketch} from './face-edges.js';
-import {SKETCH_FONTS,madeCurves,makerOf} from './sketch-made.js';
+import {SKETCH_FONTS,madeCurves,makerOf,textRunsBack} from './sketch-made.js';
+import {placePoint} from './sketch-infer.js';
 import type {DrawnMaker,LetterOutlines,SketchFont} from './sketch-made.js';
 import {drawnValueIn,solveDrawing} from './sketch-rules.js';
 import type {SketchSolver} from './sketch-rules.js';
@@ -42,10 +43,10 @@ const usage=()=>t('Usage: draw-sketch show <sketch> | draw-sketch new "name" [--
 /** What each step takes, for a step that is written wrong. */
 const STEPS:Record<string,string>={
  line:'line X,Y X,Y … [close]',arc:'arc X,Y through X,Y',circle:'circle X,Y <diameter>',rect:'rect X,Y X,Y','middle-rect':'middle-rect X,Y X,Y',polygon:'polygon X,Y X,Y <sides>',star:'star X,Y X,Y <tips>',
- slot:'slot X,Y X,Y <width>',ellipse:'ellipse X,Y X,Y <half axis>',curve:'curve X,Y X,Y … [close]',text:'text X,Y "words" [height <mm>] [angle <deg>] [font sans|serif|mono]',
+ slot:'slot X,Y X,Y <width>',ellipse:'ellipse X,Y X,Y <half axis>',curve:'curve X,Y X,Y … [close]',text:'text X,Y "words" [height <mm>] [angle <deg>] [font sans|serif|mono] [along <line> [flip]]',
  rows:'rows <line> … count <n> across <mm> [rows <n> up <mm>]',round:'round <line> … about X,Y count <n> [angle <deg>]',edges:'edges all | edges @X,Y …',
  rule:'rule horizontal|vertical|parallel|perpendicular|equal|collinear|tangent|concentric|on|midpoint|symmetric|fix <points and lines>',size:'size <value> <points and lines> [x|y]',
- set:'set <size> <value> | set <pattern or text> [count <n>] [across <mm>] [rows <n>] [up <mm>] [angle <deg>] [height <mm>] [text "words"] [font <font>]',
+ set:'set <size> <value> | set <pattern or text> [count <n>] [across <mm>] [rows <n>] [up <mm>] [angle <deg>] [height <mm>] [text "words"] [font <font>] [along <line>|none] [flip]',
  fillet:'fillet <radius> X,Y …',chamfer:'chamfer <size> X,Y …',trim:'trim @X,Y …',split:'split @X,Y …',offset:'offset <distance> <line>',mirror:'mirror <axis> <line> …',move:'move <dx>,<dy> <line> …',helper:'helper <line> …',apart:'apart <pattern, curve, text or edges>',remove:'remove <points, lines, sizes or rules>'};
 const decimal=/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 interface Word {value:string;quoted:boolean}
@@ -77,7 +78,7 @@ function describeMaker(p:SketchDrawingProfile,m:DrawnMaker):string{
   case 'rows':return `rows count ${m.count} across ${m.across}${m.rows===undefined?'':` rows ${m.rows} up ${m.up??m.across}`}`;
   case 'round':return `round about ${spot(p.points[m.middle])} count ${m.count} angle ${m.angle}`;
   case 'curve':return `curve ${m.through.map(id=>spot(p.points[id])).join(' ')}${m.closed?' close':''}`;
-  case 'text':return `text ${spot(p.points[m.at])} ${JSON.stringify(m.text)} height ${m.size} angle ${m.angle} font ${m.font}`;
+  case 'text':return `text ${spot(p.points[m.at])} ${JSON.stringify(m.text)} height ${m.size} angle ${m.angle} font ${m.font}${m.along?` along ${m.along.slice(0,4).join(',')}${m.along.length>4?',…':''}${m.flip?' flip':''}`:''}`;
   case 'face':return `edges (${m.edges.filter(Boolean).length})`;
  }
 }
@@ -168,6 +169,15 @@ export async function runDrawCommand(session:CadSession,tail:string,host:DrawHos
   const exactly=(n:number)=>{if(words.length!==n)throw wrong();};
   const font=(w:Word|undefined,now:SketchFont='sans')=>{if(!w)return now;if(!SKETCH_FONTS.includes(w.value as SketchFont))throw wrong();return w.value as SketchFont;};
   const letters=(text:string,face:SketchFont)=>{if(!host.letters)throw new Error(t('Text is not available in this host.'));return host.letters(text,face);};
+  /** The line text is to follow, the point of its first letter on it, and whether it would run upside down. */
+  const lineOf=(w:Word,at:SketchPoint,known?:string)=>{
+   const m=draft.made.find(m=>m.id===w.value),spotted=w.value.startsWith('@')?place(w):undefined;
+   // A place on the line may be one on its letters too.
+   const id=m?.kind==='curve'?madeCurves(draft,m.id)[0].id:spotted?draft.curves.flatMap(c=>{const n=makerOf(draft,c.id)?.kind==='text'?undefined:nearestOnDrawn(draft,c,spotted);return n&&n.d<=.25?[{id:c.id,d:n.d}]:[];}).sort((a,b)=>a.d-b.d)[0]?.id??curve(w):curve(w),along=draft.lineAt({on:[id]});if(!along)throw new Error(t('Text cannot follow other text.'));
+   const lines=along[0]===id?[draft.curve(id)]:madeCurves(draft,along[0]),near=lines.flatMap(c=>{const n=nearestOnDrawn(draft,c,at);return n?[{c,...n}]:[];}).sort((a,b)=>a.d-b.d)[0];if(!near)throw wrong();
+   if(!known&&near.d>1e-3)throw new Error(t`The text must start on the line it follows: ${spot(near.point)} is the nearest place.`);
+   const back=textRunsBack(draft,along,at),point=known??placePoint(draft,{at,on:[near.c.id],label:'',guides:[]});return {along,at:point,back};
+  };
   switch(name){
    case 'line':{const close=flag('close'),helper=flag('helper');if(words.length<(close?3:2))throw wrong();const ids=words.map(w=>draft.point(place(w)));if(close)ids.push(ids[0]);ids.slice(1).forEach((id,i)=>{if(id!==ids[i])draft.line(ids[i],id,helper);});return;}
    case 'arc':{exactly(3);const [a,m,b]=words.map(place),l=dist(a,b);if(l<.01)throw new Error(t('An arc needs two different ends.'));const cross=(b[0]-a[0])*(m[1]-a[1])-(b[1]-a[1])*(m[0]-a[0]);if(Math.abs(cross)/l<1e-4)throw new Error(t('The three places of an arc lie on one line.'));
@@ -181,7 +191,8 @@ export async function runDrawCommand(session:CadSession,tail:string,host:DrawHos
    case 'slot':exactly(3);draft.slot(place(words[0]),place(words[1]),number(words[2])/2);return;
    case 'ellipse':exactly(3);draft.ellipse(place(words[0]),place(words[1]),number(words[2]));return;
    case 'curve':{const close=flag('close');if(words.length<(close?3:2))throw wrong();draft.curveThrough(words.map(w=>draft.point(place(w))),value,close);return;}
-   case 'text':{const size=option('height'),angle=option('angle'),face=font(option('font'));exactly(2);const text=words[1].value;draft.text(draft.point(place(words[0])),{text,font:face,size:size?scalar(size):10,angle:angle?scalar(angle,'deg'):0},letters(text,face),value);return;}
+   case 'text':{const size=option('height'),angle=option('angle'),face=font(option('font')),to=option('along'),flip=flag('flip');if(flip&&!to)throw wrong();exactly(2);const text=words[1].value,at=place(words[0]),way=to&&lineOf(to,at);
+    draft.text(way?way.at:draft.point(at),{text,font:face,size:size?scalar(size):10,angle:angle?scalar(angle,'deg'):0,...(way?{along:way.along,flip:way.back!==flip}:{})},letters(text,face),value);return;}
    case 'rows':{const count=option('count'),across=option('across'),rows=option('rows'),up=option('up');if(!rows&&(!count||!across)||rows&&!up)throw wrong();draft.repeat(curves(words),{kind:'rows',count:count?scalar(count,'scalar'):1,across:across?scalar(across):scalar(up),...(rows?{rows:scalar(rows,'scalar'),up:scalar(up)}:{})},value);return;}
    case 'round':{const about=option('about'),count=option('count'),angle=option('angle');if(!about||!count)throw wrong();const ids=curves(words);draft.repeat(ids,{kind:'round',middle:draft.point(place(about)),count:scalar(count,'scalar'),angle:angle?scalar(angle,'deg'):360},value);return;}
    case 'edges':{
@@ -194,7 +205,9 @@ export async function runDrawCommand(session:CadSession,tail:string,host:DrawHos
     const of=words.shift();if(!of)throw wrong();const rule=draft.rules.find(r=>drawnRuleGroup(r.id)===of.value) as DrawnRule|undefined;
     if(rule){exactly(1);if(!('value' in rule))throw new Error(t('Only sizes have a value to change.'));draft.setValue(rule.id,scalar(words[0],rule.kind==='angle'?'deg':'mm'));return;}
     const m=maker(of),read=(key:string,unit:'mm'|'deg'|'scalar')=>{const w=option(key);return w?scalar(w,unit):undefined;};
-    if(m.kind==='text'){const text=option('text')?.value??m.text,face=font(option('font'),m.font),size=read('height','mm')??m.size,angle=read('angle','deg')??m.angle;exactly(0);draft.text(m.at,{text,font:face,size,angle},letters(text,face),value,m.id);return;}
+    if(m.kind==='text'){const text=option('text')?.value??m.text,face=font(option('font'),m.font),size=read('height','mm')??m.size,angle=read('angle','deg')??m.angle,to=option('along'),turn=flag('flip'),off=to?.value.toLowerCase()==='none';exactly(0);
+     const way=to&&!off?lineOf(to,draft.points[m.at],m.at):undefined,along=off?undefined:way?.along??m.along;if(turn&&!along)throw wrong();
+     draft.text(m.at,{text,font:face,size,angle,...(along?{along,flip:(way?way.back:!!m.flip)!==turn}:{})},letters(text,face),value,m.id);return;}
     if(m.kind!=='rows'&&m.kind!=='round')throw new Error(t('Only sizes have a value to change.'));
     const change=m.kind==='rows'?{count:read('count','scalar'),across:read('across','mm'),rows:read('rows','scalar'),up:read('up','mm')}:{count:read('count','scalar'),angle:read('angle','deg')},given=Object.fromEntries(Object.entries(change).filter(([,v])=>v!==undefined));exactly(0);if(!Object.keys(given).length)throw wrong();
     draft.setRepeat(m.id,given.rows!==undefined&&given.up===undefined&&m.kind==='rows'&&m.up===undefined?{...given,up:m.across}:given.up!==undefined&&given.rows===undefined&&m.kind==='rows'&&m.rows===undefined?{...given,rows:1}:given,value);return;

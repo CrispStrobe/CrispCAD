@@ -2,7 +2,7 @@
 // What can still be changed in a drawn sketch (document version 93): patterns, curves with handles, text, edges of a face.
 import {readFileSync} from 'node:fs';
 import {describe,expect,it} from 'vitest';
-import {SketchDraft,brokenDrawnRules,checkSketchDrawing,createCadSession,curvesOfPolylines,drawingFromProfile,drawingRegions,drawnContour,emptyDrawing,facePieces,featureValue,madeCurves,madeHolds,parseDocument,remakeDrawing,replaceMade,solveDrawing} from '@brickwright/cad-core';
+import {SketchDraft,brokenDrawnRules,checkSketchDrawing,createCadSession,curvesOfPolylines,drawingFromProfile,drawingRegions,drawnContour,emptyDrawing,facePieces,featureValue,madeCurves,madeHolds,parseDocument,remakeDrawing,replaceMade,solveDrawing,textRunsBack} from '@brickwright/cad-core';
 import type {DrawnValue,SketchDrawingProfile,SketchPoint} from '@brickwright/cad-core';
 import {textProfileOutlines} from '@brickwright/cad-geometry';
 
@@ -88,6 +88,40 @@ describe('text in a sketch',()=>{
   d.points[at]=[5,5];d.remake(value);expect(area(d.profile)).toBeCloseTo(a,4);d.transform(madeCurves(d,id).map(c=>c.id),p=>[-2*p[1],2*p[0]],{scale:2,value});
   const m=d.maker(id)!;expect(m).toMatchObject({size:20,angle:90});near(d.points[at],[-10,10]);expect(area(d.profile)).toBeCloseTo(4*a,3);
   d.text(at,{text:'Abc',font:'sans',size:20,angle:90},letters('Abc'),value,id);expect(d.made).toHaveLength(1);expect(drawingRegions(d.profile)).toHaveLength(3);await solve(d.profile);expect(()=>d.text(at,{text:' ',font:'sans',size:5,angle:0},letters(' '),value)).toThrow();
+ });
+});
+describe('text along a line',()=>{
+ /** The middle of the base line of each letter, and how far it is turned. */
+ const places=(d:SketchDraft,id:string)=>(d.maker(id) as unknown as {letters:{at:SketchPoint;angle:number}[]}).letters;
+ const put=(d:SketchDraft,at:string,text:string,line:string,size=5)=>{const along=d.lineAt({on:[line]})!;return d.text(at,{text,font:'sans',size,angle:0,along,flip:textRunsBack(d,along,d.points[at])},letters(text),value);};
+ it('goes round a circle outside at the top and inside at the bottom, and keeps its size',()=>{
+  const plain=start();plain.text(plain.point([0,0]),{text:'Rund',font:'sans',size:5,angle:0},letters('Rund'),value);
+  for(const [y,sign] of [[20,1],[-20,-1]] as const){
+   const d=start(),line=d.circle(d.point([0,0]),20,true),at=d.point([0,y]),id=put(d,at,'Rund',line);checkSketchDrawing(d.profile);
+   const p=places(d,id);expect(p).toHaveLength(4);for(const l of p)expect(Math.hypot(...l.at)).toBeCloseTo(20,6);
+   expect(p.every((l,i)=>!i||l.at[0]>p[i-1].at[0])).toBe(true);expect(Math.abs(p[0].angle)).toBeLessThan(15);expect(Math.sign(p[3].angle)).toBe(-sign);
+   const far=madeCurves(d,id).flatMap(c=>c.kind==='circle'?[]:[Math.hypot(...d.points[c.from])]);expect(sign>0?Math.min(...far):Math.max(...far)).toBeCloseTo(20,0);expect(area(d.profile)).toBeCloseTo(area(plain.profile),4);
+   // The circle grows: the letters keep their size and their distance.
+   (d.curve(line) as {radius:number}).radius=30;d.points[at]=[0,y*1.5];d.remake(value);for(const l of places(d,id))expect(Math.hypot(...l.at)).toBeCloseTo(30,6);expect(area(d.profile)).toBeCloseTo(area(plain.profile),4);expect(madeHolds(d.profile,value)).toBe(true);
+  }
+ });
+ it('runs on past the end of a line, and is a straight text again without it',()=>{
+  const d=start(),line=d.line(d.point([0,0]),d.point([6,8]),true),at=Object.keys(d.points)[0],id=put(d,at,'Lang',line);
+  for(const l of places(d,id)){expect(l.angle).toBeCloseTo(Math.atan2(8,6)*180/Math.PI,6);expect(l.at[1]*6-l.at[0]*8).toBeCloseTo(0,5);}
+  const size=area(d.profile);d.remove([line]);d.remake(value);const m=d.maker(id) as {along?:unknown;letters?:unknown};expect([m.along,m.letters]).toEqual([undefined,undefined]);checkSketchDrawing(d.profile);
+  const same=start();same.text(same.point([0,0]),{text:'Lang',font:'sans',size:5,angle:0},letters('Lang'),value);const box=(s:SketchDraft)=>{const q=Object.values(s.points);return [0,1].flatMap(i=>[Math.min(...q.map(p=>p[i])),Math.max(...q.map(p=>p[i]))]);};
+  box(d).forEach((v,i)=>expect(v).toBeCloseTo(box(same)[i],5));expect(area(d.profile)).toBeCloseTo(size,4);
+ });
+ it('follows a curve with handles, also when it is taken apart, and its copies follow the copied curve',async()=>{
+  const d=start(),pts=[[0,0],[20,10],[40,0]].map(p=>d.point(p as SketchPoint)),curve=d.curveThrough(pts,value),first=madeCurves(d,curve)[0].id,id=put(d,pts[0],'Welle',first);
+  expect(d.maker(id)).toMatchObject({along:[curve]});const before=places(d,id).map(l=>l.at);d.points[pts[1]]=[20,20];d.remake(value);expect(places(d,id).some((l,i)=>Math.hypot(l.at[0]-before[i][0],l.at[1]-before[i][1])>1)).toBe(true);
+  const solved=await solve(d.profile);expect(solved.ok).toBe(true);checkSketchDrawing(solved.profile);
+  const all=d.curves.map(c=>c.id);d.copy(all,p=>[p[0]+100,p[1]],{rules:true});const copy=d.made.find(m=>m.kind==='text'&&m.id!==id) as {id:string;along:string[]};expect(copy.along).toEqual([d.made.find(m=>m.kind==='curve'&&m.id!==curve)!.id]);expect(madeHolds(d.profile,value)).toBe(true);
+  places(d,copy.id).forEach((l,i)=>expect(l.at[0]-places(d,id)[i].at[0]).toBeCloseTo(100,5));checkSketchDrawing(d.profile);
+  const now=places(d,id).map(l=>l.at);d.release(curve);d.remake(value);expect((d.maker(id) as unknown as {along:string[]}).along.length).toBeGreaterThan(2);places(d,id).forEach((l,i)=>expect(l.at[0]).toBeCloseTo(now[i][0],5));checkSketchDrawing(d.profile);
+ });
+ it('refuses a text whose letters are not all there',()=>{
+  const d=start(),line=d.line(d.point([0,0]),d.point([30,0])),id=put(d,Object.keys(d.points)[0],'Ab',line),p=d.profile,m=p.made!.find(m=>m.id===id) as unknown as {letters:{curves:number}[]};m.letters[0].curves++;expect(()=>checkSketchDrawing(p)).toThrow();
  });
 });
 describe('edges of the face',()=>{

@@ -115,6 +115,8 @@ const paths: Record<string, string> = {
   'In the middle':'M3 12h7 M14 12h7 M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M3 8v8 M21 8v8',
   'Same on both sides':'M12 2v20 M8 8l-5 4 5 4 M16 8l5 4-5 4',
   'Pin':'M12 21V12 M7 12h10l-2-4V3H9v5Z',
+  'Follow line':'M3 20C7 10 17 10 21 20 M9 9l3-7 3 7 M10.2 6.5h3.6',
+  'Other side':'M3 12h18 M9 9l3-7 3 7 M9 15l3 7 3-7',
   'Smooth corner':'M3 19c8 0 6-14 18-14',
   'Sharp corner':'M3 19 12 6l9 13',
   'Flip across':'M12 2v20 M3 18V6l6 12Z M21 18V6l-6 12Z',
