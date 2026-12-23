@@ -10,6 +10,7 @@ import {localToWorldPoint} from './simulation.js';
 import {eulerFromMatrix,rotationMatrix} from './fasteners.js';
 import {uniqueObjectName} from './fragments.js';
 import {staleExactFeatures} from './exact-feature.js';
+import {computedAlong} from './face-edges.js';
 import {edgeGroupChangedOn} from './edge-group-rule.js';
 import {createCadSession} from './session.js';
 import type {CadSession} from './session.js';
@@ -51,7 +52,7 @@ export async function removeExactFeatureWithKernel(session:CadSession,host:Exact
  if(node?.kind!=='exact-feature')throw new Error(t('Select an exact feature'));
  const before=new Set(staleExactFeatures(doc)),trial=createCadSession(doc);let candidate:CadDocument;
  try{trial.removeExactFeature(id);candidate=trial.state.document;}finally{trial.dispose();}
- const above=staleExactFeatures(candidate).filter(key=>!before.has(key)),invocation=`remove-feature ${JSON.stringify(id)}`,record=options.record??((_line,run)=>run());
+ const above=computedAlong(candidate,staleExactFeatures(candidate).filter(key=>!before.has(key))),invocation=`remove-feature ${JSON.stringify(id)}`,record=options.record??((_line,run)=>run());
  if(above.length){
   let result:Awaited<ReturnType<ExactCommandHost['run']>>|undefined,groupNote:string|undefined;
   try{result=await host.run({operation:'feature-display',document:candidate,bodies:above},options.signal);}

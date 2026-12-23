@@ -121,23 +121,26 @@ export function placePoint(draft:SketchDraft,place:DrawnPlace):string{
 }
 
 /** Edges given as polylines (a face's) as lines, arcs and circles, named z0, z1 …; their points are z0a, z0b, z0m. */
-export function curvesOfPolylines(lines:readonly (readonly P[])[]):Pick<SketchDrawingProfile,'points'|'curves'>{
- const points:Record<string,SketchPoint>={},curves:DrawnCurve[]=[];let n=0;
+export function curvesOfPolylines(lines:readonly (readonly P[])[]):Pick<SketchDrawingProfile,'points'|'curves'>&{/** Which of the edges each curve comes from. */edge:Record<string,number>}{
+ const points:Record<string,SketchPoint>={},curves:DrawnCurve[]=[],from:Record<string,number>={};let n=0;
  const put=(name:string,p:P)=>{const known=Object.entries(points).find(([,q])=>dist(q,p)<1e-4);if(known)return known[0];points[name]=[p[0],p[1]];return name;};
  const line=(a:P,b:P)=>{const id=`z${n++}`,from=put(`${id}a`,a),to=put(`${id}b`,b);if(from!==to)curves.push({id,kind:'line',from,to});};
- for(const edge of lines){
-  if(edge.length<2)continue;const a=edge[0],b=edge[edge.length-1],l=dist(a,b),closed=l<1e-6;
-  if(!closed&&edge.every(p=>Math.abs((b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]))/l<1e-4)){line(a,b);continue;}
+ for(const [i,edge] of lines.entries()){
+  const known=curves.length;one(edge);for(const c of curves.slice(known))from[c.id]=i;
+ }
+ function one(edge:readonly P[]):void{
+  if(edge.length<2)return;const a=edge[0],b=edge[edge.length-1],l=dist(a,b),closed=l<1e-6;
+  if(!closed&&edge.every(p=>Math.abs((b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]))/l<1e-4)){line(a,b);return;}
   // A circle through three of its points; all others lie on it?
   const q=edge[Math.floor(edge.length/3)],r=edge[Math.floor(2*edge.length/3)],det=2*(a[0]*(q[1]-r[1])+q[0]*(r[1]-a[1])+r[0]*(a[1]-q[1])),s=(p:P)=>p[0]**2+p[1]**2;
   const c:SketchPoint|undefined=edge.length>4&&Math.abs(det)>1e-9?[(s(a)*(q[1]-r[1])+s(q)*(r[1]-a[1])+s(r)*(a[1]-q[1]))/det,(s(a)*(r[0]-q[0])+s(q)*(a[0]-r[0])+s(r)*(q[0]-a[0]))/det]:undefined;
   const radius=c?dist(c,a):0;
   if(c&&edge.every(p=>Math.abs(dist(p,c)-radius)<1e-3*Math.max(1,radius*.01))){
-   const id=`z${n++}`;if(closed){curves.push({id,kind:'circle',center:put(`${id}m`,c),radius});continue;}
+   const id=`z${n++}`;if(closed){curves.push({id,kind:'circle',center:put(`${id}m`,c),radius});return;}
    let sweep=0;for(let i=1;i<edge.length;i++){let d=Math.atan2(edge[i][1]-c[1],edge[i][0]-c[0])-Math.atan2(edge[i-1][1]-c[1],edge[i-1][0]-c[0]);if(d>Math.PI)d-=TAU;if(d<-Math.PI)d+=TAU;sweep+=d;}
-   curves.push({id,kind:'arc',from:put(`${id}a`,a),to:put(`${id}b`,b),bulge:Math.tan(sweep/4)});continue;
+   curves.push({id,kind:'arc',from:put(`${id}a`,a),to:put(`${id}b`,b),bulge:Math.tan(sweep/4)});return;
   }
   for(let i=1;i<edge.length;i++)line(edge[i-1],edge[i]);
  }
- return {points,curves};
+ return {points,curves,edge:from};
 }

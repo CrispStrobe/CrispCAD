@@ -13,6 +13,9 @@
 import {t} from './i18n.js';
 import {NEAR,TAU,at,dist,lengthOf,meetings,nearestOn,shapeOf} from './sketch-curves.js';
 import type {P} from './sketch-curves.js';
+import {checkMakers} from './sketch-made.js';
+import type {DrawnMaker} from './sketch-made.js';
+import {checkEdgeReferences} from './exact-edge-references.js';
 import {isSketchPoint,sketchBulgeArc,sketchBulgeTessellation} from './sketch-outline.js';
 import type {SketchPoint} from './sketch-outline.js';
 import type {FeatureScalar,PlanarSketch,SketchProfile} from './features.js';
@@ -41,10 +44,12 @@ export type SketchDrawingProfile={
  points:Record<string,SketchPoint>;
  curves:DrawnCurve[];
  rules?:DrawnRule[];
+ /** What made some of the points and curves, and can still be changed (sketch-made.ts, document version 93). */
+ made?:DrawnMaker[];
  /** The areas that count; absent: by nesting. */
  areas?:DrawnAreaChoice[];
 };
-export const MAX_DRAWN_CURVES=512;
+export const MAX_DRAWN_CURVES=4096;
 const CIRCLE_SEGMENTS=64;
 
 export const drawnCurvePoints=(curve:DrawnCurve):string[]=>curve.kind==='circle'?[curve.center]:[curve.from,curve.to];
@@ -331,7 +336,7 @@ export const drawnRuleValue=(rule:DrawnRule):FeatureScalar|undefined=>'value' in
 
 export function checkSketchDrawing(value:unknown):asserts value is SketchDrawingProfile{
  const invalid=():never=>{throw new Error(t('Invalid drawn sketch.'));};
- if(!record(value)||value.kind!=='drawing'||typeof value.id!=='string'||!ID.test(value.id)||!only(value,['kind','id','points','curves','rules','areas'])||!record(value.points)||!Array.isArray(value.curves))return invalid();
+ if(!record(value)||value.kind!=='drawing'||typeof value.id!=='string'||!ID.test(value.id)||!only(value,['kind','id','points','curves','rules','areas','made'])||!record(value.points)||!Array.isArray(value.curves))return invalid();
  const points=value.points,names=Object.keys(points),curves=new Set<string>(),has=(id:unknown):id is string=>typeof id==='string'&&Object.hasOwn(points,id);
  if(value.curves.length>MAX_DRAWN_CURVES||names.length>2*MAX_DRAWN_CURVES)throw new Error(t`A sketch can hold up to ${MAX_DRAWN_CURVES} curves.`);
  if(!names.every(id=>PART.test(id)&&isSketchPoint(points[id])))invalid();
@@ -357,5 +362,6 @@ export function checkSketchDrawing(value:unknown):asserts value is SketchDrawing
    if(rule.value!==undefined&&!(typeof rule.value==='number'&&Number.isFinite(rule.value)&&Math.abs(rule.value)<=1e5||typeof rule.value==='string'&&rule.value.trim()&&rule.value.length<=160))invalid();
   }
  }
+ if(value.made!==undefined&&!checkMakers(value.made,points,curves,edge=>{try{checkEdgeReferences({references:[edge]});return true;}catch{return false;}}))invalid();
  if(value.areas!==undefined&&(!Array.isArray(value.areas)||!value.areas.length||value.areas.length>MAX_DRAWN_CURVES||!value.areas.every(area=>record(area)&&only(area,['at','curves'])&&isSketchPoint(area.at)&&Array.isArray(area.curves)&&area.curves.length<=MAX_DRAWN_CURVES&&area.curves.every(id=>typeof id==='string'&&PART.test(id)))))invalid();
 }

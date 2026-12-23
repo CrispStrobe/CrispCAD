@@ -28,7 +28,8 @@ export function selectionFragment(input:CadDocument,selection:readonly string[])
  for(const id of doc.roots){const n=doc.nodes[id];if(n.kind==='instance'&&!chosen.has(n.source)){const map=materializeInstance(doc,id,doc,()=>`${id.slice(0,80)}-part-${++fresh}`);if(doc.assembly?.mates?.length)doc.assembly={...doc.assembly,mates:remapMateFaces(doc.assembly.mates,id,old=>map.get(old))};}}
  const keep=new Set<string>();const visit=(id:string)=>{if(keep.has(id))return;keep.add(id);const node=doc.nodes[id];constructionInputs(node).forEach(visit);};doc.roots.forEach(visit);
  for(const id of Object.keys(doc.nodes))if(!keep.has(id))delete doc.nodes[id];
- const sketches=new Set(Object.values(doc.nodes).flatMap(n=>isSketchFeature(n)||n.kind==='rib'?[n.sketchId]:[]));if(doc.sketches)doc.sketches=Object.fromEntries(Object.entries(doc.sketches).filter(([id])=>sketches.has(id)));
+ const sketches=new Set(Object.values(doc.nodes).flatMap(n=>isSketchFeature(n)||n.kind==='rib'||n.kind==='exact-feature'&&n.sketchId?[n.sketchId!]:[]));if(doc.sketches)doc.sketches=Object.fromEntries(Object.entries(doc.sketches).filter(([id])=>sketches.has(id)));
+ if(doc.datumPlanes){const used=new Set(Object.values(doc.sketches??{}).flatMap(s=>typeof s.plane==='object'&&'datum' in s.plane?[s.plane.datum]:[]));doc.datumPlanes=Object.fromEntries(Object.entries(doc.datumPlanes).filter(([id])=>used.has(id)));if(!used.size)delete doc.datumPlanes;}
  if(doc.version>=8&&doc.tracers)doc.tracers=doc.tracers.filter(trace=>doc.roots.includes(trace.bodyId));
  if(doc.joints)doc.joints=pruneGearMeshes(doc.joints.filter(j=>doc.roots.includes(j.bodyA)&&doc.roots.includes(j.bodyB)));
  // Copied bodies keep their groups (pruned to the copy); views and configurations stay behind.
@@ -36,7 +37,7 @@ export function selectionFragment(input:CadDocument,selection:readonly string[])
  if(doc.parametric){
   const original=doc.parametric,values=evaluateParameters(original);original.bindings=original.bindings.filter(binding=>keep.has(binding.nodeId));
   const required=new Set<string>();const references=(expression:string)=>{const names=new Set<string>();evaluateExpression(expression,name=>values[name],{references:names});for(const name of names)if(Object.hasOwn(original.parameters,name))required.add(name);};
-  original.bindings.forEach(binding=>references(binding.expression));for(const s of Object.values(doc.sketches??{}))sketchExpressions(s).forEach(references);for(const n of Object.values(doc.nodes)){
+  original.bindings.forEach(binding=>references(binding.expression));for(const s of Object.values(doc.sketches??{}))sketchExpressions(s).forEach(references);for(const p of Object.values(doc.datumPlanes??{}))for(const v of [p.offset,p.angleX,p.angleY,p.angleZ])if(typeof v==='string')references(v);for(const n of Object.values(doc.nodes)){
    if(isSketchFeature(n))sketchFeatureExpressions(n).forEach(references);
    if(n.kind==='rib')ribExpressions(n).forEach(references);
    if((n.kind==='mirror'||n.kind==='split')&&typeof n.offset==='string')references(n.offset);
@@ -52,7 +53,7 @@ export function selectionFragment(input:CadDocument,selection:readonly string[])
  return validateDocument(doc);
 }
 /** Keep formulas on paste; collisions get a separate parameter namespace. */
-export function mergeFragmentParameters(target:CadDocument,source:CadDocument,ids:ReadonlyMap<string,string>,offset:[number,number,number],sketches:ReadonlyMap<string,string>=new Map()) {
+export function mergeFragmentParameters(target:CadDocument,source:CadDocument,ids:ReadonlyMap<string,string>,offset:[number,number,number],sketches:ReadonlyMap<string,string>=new Map(),datums:readonly string[]=[]) {
  if(!source.parametric)return;
  if(target.version===1)target.version=2;target.parametric??={version:1,parameters:{},bindings:[]};
  const used=new Set(Object.keys(target.parametric.parameters)),names=new Map<string,string>(),values=evaluateParameters(source.parametric);
@@ -60,6 +61,7 @@ export function mergeFragmentParameters(target:CadDocument,source:CadDocument,id
  const rewrite=(expression:string)=>expression.replace(/\b[A-Za-z][A-Za-z0-9_]*\b/g,name=>names.get(name)??name);
  for(const [name,p] of Object.entries(source.parametric.parameters))target.parametric.parameters[names.get(name)!]={...p,expression:rewrite(p.expression)};
  for(const [old,id] of sketches){const sketch=target.sketches?.[id];if(sketch)rewriteSketchExpressions(sketch,rewrite);}
+ for(const id of datums){const plane=target.datumPlanes?.[id];if(plane)for(const key of ['offset','angleX','angleY','angleZ'] as const)if(typeof plane[key]==='string')plane[key]=rewrite(plane[key]);}
  for(const n of Object.values(source.nodes)) {
   const pasted=target.nodes[ids.get(n.id)!];
   if(n.kind==='extrusion'&&pasted.kind==='extrusion'&&typeof n.distance==='string')pasted.distance=rewrite(n.distance);

@@ -14,6 +14,7 @@ import type {SplitFeature,SplitSide} from './split.js';
 import {ribInputs} from './rib-feature.js';
 import type {RibFeature,RibInputs} from './rib-feature.js';
 import type {SimulationSettings} from './simulation.js';
+import {mapMakerFaces} from './sketch-made.js';
 import {drawingHolds,solveDrawingFor} from './sketch-rules.js';
 import type {SketchSolver} from './sketch-rules.js';
 // SPDX-License-Identifier: BSD-3-Clause
@@ -39,7 +40,7 @@ import {compileCode} from './code.js';
 import {hasTriangulatedLofts,normalizeCodeRevisions} from './code-revision.js';
 import {checkSketchCollection,closePathProfile,evaluateSketch,featureValue,isDatumPlane,isSketchFeature} from './features.js';
 import type {DatumPlane,PlanarSketch,SketchFacePlane,SketchPlane,SketchProfile,FeatureScalar,RevolutionFeature,MirrorFeature,PatternFeature,PatternSettings} from './features.js';
-import {DRAWN_SKETCH_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION,FEATURE_TIMELINE_DOCUMENT_VERSION,RIB_DOCUMENT_VERSION} from './document-version.js';
+import {DRAWN_SKETCH_DOCUMENT_VERSION,SKETCH_MAKERS_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION,FEATURE_TIMELINE_DOCUMENT_VERSION,RIB_DOCUMENT_VERSION} from './document-version.js';
 import {isSingleInputWrapper,reorderStep,spliceStepBefore,stepsAbove} from './body-steps.js';
 import {EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION,isOutlineCurveRule,needsExtendedSketchConstraintsVersion,outlineBulgesForCurves,outlineCurvesSatisfied,outlineRelationsForSolve,outlineSatisfiesRelations} from './outline-relations.js';
 import type {OutlineSolveRequest} from './outline-relations.js';
@@ -69,7 +70,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91|92){
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91|92|93){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -78,7 +79,7 @@ export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|3
 }
 function upgradeSketchProfile(doc:CadDocument,profile:SketchProfile){
   if(sketchOutlineProfiles(profile).some(outline=>needsExtendedSketchConstraintsVersion(outline.relations)))upgradeModelFeatures(doc,EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION);
-  if(profile.kind==='drawing')upgradeModelFeatures(doc,DRAWN_SKETCH_DOCUMENT_VERSION);
+  if(profile.kind==='drawing')upgradeModelFeatures(doc,profile.made?.length?SKETCH_MAKERS_DOCUMENT_VERSION:DRAWN_SKETCH_DOCUMENT_VERSION);
   else if(profile.kind==='region'&&profile.edgeMatches!==undefined)upgradeModelFeatures(doc,38);
   else if(profile.kind==='region'&&profile.placements!==undefined)
     upgradeModelFeatures(doc,Array.isArray(profile.placements)&&profile.placements.some(
@@ -245,13 +246,19 @@ function insertFragment(d:CadDocument,source:CadDocument,placeRoot:(root:SolidNo
         const provenanceIds=new Map((source.version>=5?source.provenance?.records??[]:[]).map(r=>[r.id,newId()]));
         if(source.version>=5&&source.provenance)d.provenance={version:1,records:[...(d.provenance?.records??[]),...source.provenance.records.map(r=>({...structuredClone(r),id:provenanceIds.get(r.id)!}))]};
         const sketches=new Map(Object.keys(source.sketches??{}).map(id=>[id,newId()]));
-        for(const [id,sketch] of Object.entries(source.sketches??{})){d.sketches??={};const next=structuredClone(sketch);next.id=sketches.get(id)!;next.profile.id=newId();delete next.artworkSourceId;delete next.artworkProfile;if(typeof next.plane==='object'&&'face' in next.plane)next.plane={face:mapFaceNameIds(next.plane.face,key=>ids.get(key))};d.sketches[next.id]=next;}
+        // Datum planes that its sketches lie on come along; the same plane is not made twice.
+        const datums=new Map<string,string>();
+        for(const id of new Set(Object.values(source.sketches??{}).flatMap(s=>typeof s.plane==='object'&&'datum' in s.plane?[s.plane.datum]:[]))){
+          const plane=source.datumPlanes?.[id];if(!plane)continue;if(sameModelValue(d.datumPlanes?.[id],plane)){datums.set(id,id);continue;}
+          const next=newId();datums.set(id,next);d.datumPlanes={...d.datumPlanes,[next]:{...structuredClone(plane),id:next,name:uniqueObjectName(plane.name,new Set(Object.values(d.datumPlanes??{}).map(p=>p.name)))}};
+        }
+        for(const [id,sketch] of Object.entries(source.sketches??{})){d.sketches??={};const next=structuredClone(sketch);next.id=sketches.get(id)!;next.profile.id=newId();delete next.artworkSourceId;delete next.artworkProfile;if(typeof next.plane==='object'&&'face' in next.plane)next.plane={face:mapFaceNameIds(next.plane.face,key=>ids.get(key))};else if(typeof next.plane==='object')next.plane={datum:datums.get(next.plane.datum)??next.plane.datum};if(next.profile.kind==='drawing')mapMakerFaces(next.profile,key=>ids.get(key));d.sketches[next.id]=next;}
         const names=new Set(d.roots.map(id=>d.nodes[id].name));
         for (const [id, original] of Object.entries(source.nodes)) { const node = cloneNode(original); if(source.version>=5&&node.provenance)node.provenance=node.provenance.map(ref=>provenanceIds.get(ref)!); node.id = ids.get(id)!; if(isSketchFeature(node)||node.kind==='rib')node.sketchId=sketches.get(node.sketchId)!; if(node.kind==='exact-feature'&&node.sketchId)node.sketchId=sketches.get(node.sketchId)!; if (node.kind === 'boolean') node.inputs = node.inputs.map(input => ids.get(input)!); if(node.kind==='mirror'||node.kind==='split'||node.kind==='rib'||node.kind==='pattern'||node.kind==='exact-feature'||node.kind==='instance')node.source=ids.get(node.source)!; if(node.kind==='exact-feature')Object.assign(node,mapExactFeatureIds(node,key=>ids.get(key))); if (source.roots.includes(id)) placeRoot(node); d.nodes[node.id] = node; }
         if(!source.parametric)carryExactFeatureKeys(source,d,ids);
         const roots = source.roots.map(id => ids.get(id)!); d.roots.push(...roots);
         for(const id of roots){d.nodes[id].name=uniqueObjectName(d.nodes[id].name,names);names.add(d.nodes[id].name);}
-        if(mergeOffset)mergeFragmentParameters(d,source,ids,mergeOffset,sketches);
+        if(mergeOffset)mergeFragmentParameters(d,source,ids,mergeOffset,sketches,[...datums.values()].filter(id=>!source.datumPlanes?.[id]));
         if(source.version>=8&&source.tracers?.length){if(d.version<8)upgradeSimulation(d);d.tracers=[...(d.tracers??[]),...source.tracers.map(trace=>({...structuredClone(trace),id:newId(),bodyId:ids.get(trace.bodyId)!}))];}
         if (source.joints?.length) d.joints = [...(d.joints ?? []), ...copyAssemblyJoints(source.joints,ids,d.joints??[])];
         // Groups and exploded views come along (renumbered); configurations stay with their design.
@@ -1375,9 +1382,10 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     },
     /** Commit display meshes the exact kernel computed for the current model, in one Undo step. */
     /** With `edges`, the feature's edges as they are named now (it was chosen before document version 59). */
-    setExactFeatureDisplays(displays:readonly {id:string;display:ExactFeatureDisplay;edges?:ExactEdgeReferences}[]){
+    setExactFeatureDisplays(displays:readonly {id:string;display:ExactFeatureDisplay;edges?:ExactEdgeReferences}[],/** Sketches whose face edges moved. */sketches?:ReadonlyMap<string,SketchProfile>){
       if(!displays.length)return;
       commit('Recompute exact features',d=>{
+        for(const [id,profile] of sketches??[])if(d.sketches?.[id])d.sketches[id]={...d.sketches[id],profile:structuredClone(profile)};
         for(const {id,edges} of displays)if(edges){const node=d.nodes[id];if(node?.kind!=='exact-feature')throw new Error(t('Select an exact feature'));d.nodes[id]={...node,edges:checkEdgeReferences(edges,true)} as SolidNode;}
         for(const {id,display} of displays)attachExactDisplay(d,id,display);
       });
@@ -1501,7 +1509,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
           if(n.kind==='mirror'||n.kind==='split'||n.kind==='rib'||n.kind==='pattern'||n.kind==='exact-feature')n.source=copy(n.source);
           if(n.kind==='exact-feature')Object.assign(n,mapExactFeatureIds(n,key=>map.get(key)));
           // A sketch on a face goes with the feature that uses it, on the copy's face.
-          if(n.kind==='exact-feature'&&n.sketchId&&d.sketches?.[n.sketchId]){const sketch=structuredClone(d.sketches[n.sketchId]);sketch.id=newId();sketch.profile.id=newId();delete sketch.artworkSourceId;delete sketch.artworkProfile;if(typeof sketch.plane==='object'&&'face' in sketch.plane)sketch.plane={face:mapFaceNameIds(sketch.plane.face,key=>map.get(key))};d.sketches[sketch.id]=sketch;n.sketchId=sketch.id;}
+          if(n.kind==='exact-feature'&&n.sketchId&&d.sketches?.[n.sketchId]){const sketch=structuredClone(d.sketches[n.sketchId]);sketch.id=newId();sketch.profile.id=newId();delete sketch.artworkSourceId;delete sketch.artworkProfile;if(typeof sketch.plane==='object'&&'face' in sketch.plane)sketch.plane={face:mapFaceNameIds(sketch.plane.face,key=>map.get(key))};if(sketch.profile.kind==='drawing')mapMakerFaces(sketch.profile,key=>map.get(key));d.sketches[sketch.id]=sketch;n.sketchId=sketch.id;}
           if(isSketchFeature(n)||n.kind==='rib'){let sketchId=copiedSketches.get(n.sketchId);if(!sketchId){sketchId=newId();copiedSketches.set(n.sketchId,sketchId);const sketch=structuredClone(d.sketches![n.sketchId]);sketch.id=sketchId;sketch.profile.id=newId();delete sketch.artworkSourceId;delete sketch.artworkProfile;d.sketches![sketchId]=sketch;}n.sketchId=sketchId;}
           d.nodes[next] = n; return next;
         };

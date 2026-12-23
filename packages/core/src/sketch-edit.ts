@@ -11,6 +11,8 @@ import {arrangeDrawing,drawnCircleOf,drawnCurvePoints,drawnRuleParts} from './sk
 import type {DrawnCircle,DrawnCurve,DrawnRule,SketchDrawingProfile} from './sketch-drawing.js';
 import {drawnRuleError} from './sketch-rules.js';
 import type {DrawnValue} from './sketch-rules.js';
+import {curveHandles,letterPieces,madeCurves,madeEdge,makerOf,makerPoints,patternSources,remakeDrawing,replaceMade,twoArcs} from './sketch-made.js';
+import type {CurveHandles,DrawnMaker,LetterOutline,SketchFont} from './sketch-made.js';
 import {featureValue,resolveSketchPath} from './features.js';
 import type {FeatureScalar,SketchProfile} from './features.js';
 import type {CadDocument} from './document.js';
@@ -31,9 +33,11 @@ export class SketchDraft {
  curves:DrawnCurve[];
  rules:DrawnRule[];
  areas:SketchDrawingProfile['areas'];
+ /** What made some of the curves (sketch-made.ts). */
+ made:DrawnMaker[];
  private readonly id:string;
- constructor(profile:SketchDrawingProfile){const p=structuredClone(profile);this.id=p.id;this.points=p.points;this.curves=p.curves;this.rules=p.rules??[];this.areas=p.areas;}
- get profile():SketchDrawingProfile{return structuredClone({kind:'drawing',id:this.id,points:this.points,curves:this.curves,...(this.rules.length?{rules:this.rules}:{}),...(this.areas?.length?{areas:this.areas}:{})});}
+ constructor(profile:SketchDrawingProfile){const p=structuredClone(profile);this.id=p.id;this.points=p.points;this.curves=p.curves;this.rules=p.rules??[];this.areas=p.areas;this.made=p.made??[];}
+ get profile():SketchDrawingProfile{return structuredClone({kind:'drawing',id:this.id,points:this.points,curves:this.curves,...(this.rules.length?{rules:this.rules}:{}),...(this.areas?.length?{areas:this.areas}:{}),...(this.made.length?{made:this.made}:{})});}
 
  // ---- Parts ----
  curve(id:string):DrawnCurve{const c=this.curves.find(c=>c.id===id);if(!c)throw new Error(t('That line is no longer in the sketch.'));return c;}
@@ -72,7 +76,7 @@ export class SketchDraft {
  private prune():void{
   const curves=new Set(this.curves.map(c=>c.id));
   this.rules=this.rules.filter(rule=>{const {points,curves:about}=drawnRuleParts(rule);return points.every(id=>Object.hasOwn(this.points,id))&&about.every(id=>curves.has(id));});
-  const used=new Set(this.curves.flatMap(drawnCurvePoints));
+  this.pruneMakers();const used=new Set([...this.curves.flatMap(drawnCurvePoints),...this.made.flatMap(makerPoints)]);
   // A corner that was rounded stays while sizes are measured to it: it lies on both lines.
   for(let again=true;again;){
    again=false;
@@ -86,21 +90,82 @@ export class SketchDraft {
  }
  remove(ids:readonly string[]):void{
   const gone=new Set(ids);
+  // What a maker made goes as a whole; without a point it hangs on, only its lines are left.
+  for(const maker of this.made)if(madeCurves(this,maker.id).some(c=>gone.has(c.id))){
+   if(maker.kind==='face'){for(const c of madeCurves(this,maker.id))if(gone.has(c.id))maker.edges[madeEdge(c.id)]=null;for(const c of madeCurves(this,maker.id))if(!maker.edges[madeEdge(c.id)])gone.add(c.id);continue;}
+   for(const c of madeCurves(this,maker.id))gone.add(c.id);if(maker.kind==='curve'||maker.kind==='text')for(const id of makerPoints(maker))if(!this.curves.some(c=>makerOf(this,c.id)!==maker&&drawnCurvePoints(c).includes(id)))this.rules=this.rules.filter(r=>!(r.kind==='fix'&&r.point===id));}
   // A point takes the lines that end in it with it.
   this.curves=this.curves.filter(c=>!gone.has(c.id)&&!drawnCurvePoints(c).some(id=>gone.has(id)));
   this.rules=this.rules.filter(r=>!gone.has(r.id));this.prune();
  }
  /** Two points become one. */
  merge(keep:string,gone:string):void{
-  if(keep===gone)return;const to=(id:string)=>id===gone?keep:id;
+  if(keep===gone)return;if(makerOf(this,gone)){if(makerOf(this,keep))return;[keep,gone]=[gone,keep];}const to=(id:string)=>id===gone?keep:id;
   this.curves=this.curves.map((c):DrawnCurve=>c.kind==='circle'?{...c,center:to(c.center)}:{...c,from:to(c.from),to:to(c.to)}).filter(c=>c.kind==='circle'||c.from!==c.to);
   this.rules=this.rules.map(rule=>{const r={...rule} as Record<string,unknown>;if(drawnRuleParts(rule).points.length)for(const key of ['a','b','point'])if(r[key]===gone)r[key]=keep;return r as unknown as DrawnRule;})
    .filter(r=>!('a' in r&&r.a===r.b));
   // A point that is an end of the curve lies on it anyway.
   this.rules=this.rules.filter(r=>!((r.kind==='on'||r.kind==='midpoint'||r.kind==='line-distance')&&drawnCurvePoints(this.curves.find(c=>c.id===r.curve)??{id:'',kind:'line',from:'',to:''}).includes(r.point)));
+  for(const maker of this.made){if(maker.kind==='curve')maker.through=maker.through.map(to);else if(maker.kind==='text')maker.at=to(maker.at);else if(maker.kind==='round')maker.middle=to(maker.middle);}
+  this.made=this.made.filter(m=>m.kind!=='curve'||new Set(m.through).size===m.through.length);
   delete this.points[gone];this.prune();
  }
  setConstruction(ids:readonly string[],on:boolean):void{for(const c of this.curves)if(ids.includes(c.id)){if(on)c.construction=true;else delete c.construction;}}
+
+ // ---- What makers make (sketch-made.ts) ----
+ maker(id:string):DrawnMaker|undefined{return makerOf(this,id)??this.made.find(m=>m.id===id);}
+ private newMaker(){return fresh(id=>this.made.some(m=>m.id===id)||this.curves.some(c=>c.id.startsWith(id)));}
+ /** Works out again what is made of what has changed. */
+ remake(value:DrawnValue):void{this.take(remakeDrawing(this.profile,value));}
+ private take(p:SketchDrawingProfile):void{for(const id of Object.keys(this.points))delete this.points[id];Object.assign(this.points,p.points);this.curves=p.curves;this.rules=p.rules??[];this.areas=p.areas;this.made=p.made??[];}
+ private pruneMakers():void{
+  const curves=new Set(this.curves.map(c=>c.id)),gone:string[]=[];
+  this.made=this.made.filter(m=>{
+   if(!curves.size||!this.curves.some(c=>makerOf({made:[m]},c.id))&&!((m.kind==='rows'||m.kind==='round')&&m.of.some(id=>curves.has(id)||this.made.some(k=>k.id===id))))return false;
+   if(m.kind==='rows'||m.kind==='round'){m.of=m.of.filter(id=>curves.has(id)||this.made.some(k=>k.id===id&&!gone.includes(id)));if(!m.of.length){gone.push(m.id);return false;}}
+   return makerPoints(m).every(id=>Object.hasOwn(this.points,id));
+  });
+ }
+ /** The lines stay, what made them goes: from now on they are lines like others. */
+ release(id:string):void{
+  const maker=this.maker(id);if(!maker)return;
+  // What repeats it repeats its lines from now on.
+  for(const m of this.made)if((m.kind==='rows'||m.kind==='round')&&m.of.includes(maker.id))m.of=m.of.flatMap(k=>k===maker.id?madeCurves(this,k).map(c=>c.id):[k]);
+  this.made=this.made.filter(m=>m!==maker);
+ }
+ /** Curves chosen for a maker: a maker of which all is chosen by its name, so that it may change later. */
+ private sourcesOf(ids:readonly string[]):string[]{
+  const names=new Set<string>();for(const id of ids){const m=makerOf(this,id);names.add(m&&madeCurves(this,m.id).every(c=>ids.includes(c.id))?m.id:id);}
+  const order=[...this.curves.map(c=>c.id),...this.made.map(m=>m.id)];return [...names].sort((a,b)=>order.indexOf(a)-order.indexOf(b));
+ }
+ /** Copies in rows, or round a point: `count` with the original. They follow it, and the count can be changed. */
+ repeat(ids:readonly string[],how:{kind:'rows';count:FeatureScalar;across:FeatureScalar;rows?:FeatureScalar;up?:FeatureScalar}|{kind:'round';middle:string;count:FeatureScalar;angle:FeatureScalar},value:DrawnValue):string{
+  const of=this.sourcesOf(ids);if(!of.length)throw new Error(t('Choose lines first.'));const id=this.newMaker();this.made.push({id,...how,of} as DrawnMaker);this.remake(value);return id;
+ }
+ /** A smooth curve through points of the sketch, with handles that can be pulled. */
+ curveThrough(points:readonly string[],value:DrawnValue,closed=false,handles?:(CurveHandles|null)[],construction=false):string{
+  if(points.length<(closed?3:2)||new Set(points).size!==points.length)throw new Error(t('A curve needs more points.'));
+  const id=this.newMaker();this.made.push({id,kind:'curve',through:[...points],...(closed?{closed:true as const}:{}),...(handles?{handles}:{})});this.remake(value);if(construction)this.setConstruction(madeCurves(this,id).map(c=>c.id),true);return id;
+ }
+ /** The handles of a curve as they are, also those that follow by themselves. */
+ handles(id:string):CurveHandles[]{const m=this.maker(id);return m?.kind==='curve'?curveHandles(m.through.map(p=>this.points[p]),m.handles,!!m.closed):[];}
+ /** Pulls one handle of a curve. The other one of that point turns along, unless `alone`: then the curve has a corner there. */
+ setHandle(id:string,index:number,end:0|1,to:P|undefined,value:DrawnValue,alone=false):void{
+  const m=this.maker(id);if(m?.kind!=='curve'||!m.through[index])return;const now=this.handles(id),list=(m.handles??m.through.map(()=>null)).slice();
+  if(!to){list[index]=null;m.handles=list.some(Boolean)?list:undefined;if(!m.handles)delete m.handles;this.remake(value);return;}
+  const h=[...now[index]] as CurveHandles,o=end?0:2,l=Math.hypot(to[0],to[1]),before=Math.atan2(h[2*end+1],h[2*end]),other=Math.atan2(h[o+1],h[o]),straight=Math.abs(Math.cos(before-other)+1)<1e-6;
+  h[2*end]=tidy(to[0]);h[2*end+1]=tidy(to[1]);const k=Math.hypot(h[o],h[o+1]);if(!alone&&straight&&l>1e-9){h[o]=tidy(-to[0]/l*k);h[o+1]=tidy(-to[1]/l*k);}
+  list[index]=h;m.handles=list;this.remake(value);
+ }
+ /** Text with its lower left corner at a point. `letters`: its outlines at size 1. */
+ text(at:string,given:{text:string;font:SketchFont;size:FeatureScalar;angle:FeatureScalar},letters:readonly (readonly LetterOutline[])[],value:DrawnValue,id=this.newMaker()):string{
+  const place={at:[...this.points[at]] as SketchPoint,size:value(given.size),angle:value(given.angle,'deg')},pieces=letterPieces(id,letters,place);if(!pieces.curves.length)throw new Error(t('Enter text containing visible characters'));
+  const helper=madeCurves(this,id)[0]?.construction,maker:DrawnMaker={id,kind:'text',at,...given,drawn:place},there=this.made.findIndex(m=>m.id===id);if(there<0)this.made.push(maker);else this.made[there]=maker;
+  if(helper)for(const c of pieces.curves)c.construction=true;
+  const p=this.profile;replaceMade(p,id,pieces);this.take(p);this.remake(value);return id;
+ }
+ /** Changes how a pattern repeats. */
+ setRepeat(id:string,change:{count?:FeatureScalar;across?:FeatureScalar;rows?:FeatureScalar;up?:FeatureScalar;angle?:FeatureScalar},value:DrawnValue):void{const m=this.maker(id);if(m?.kind!=='rows'&&m?.kind!=='round')return;Object.assign(m,change);this.remake(value);}
 
  // ---- Shapes ----
  /** From corner to corner. */
@@ -153,13 +218,9 @@ export class SketchDraft {
   if(!closed&&!ways){const s:P=[pts[1][0]-pts[0][0],pts[1][1]-pts[0][1]],e:P=[pts[n-1][0]-pts[n-2][0],pts[n-1][1]-pts[n-2][1]];way[0]=n===2?unit(s):mirrored(s,way[1]);way[n-1]=n===2?unit(e):mirrored(e,way[n-2]);}
   const ids=pts.map(p=>this.point(p)),curves:string[]=[];
   for(let i=0;i<(closed?n:n-1);i++){
-   const a=pts[i],b=pts[(i+1)%n],u=way[i],w=way[(i+1)%n],v:P=[b[0]-a[0],b[1]-a[1]];
-   // Two arcs that meet half way (equal tangent lengths).
-   const s:P=[u[0]+w[0],u[1]+w[1]],vs=v[0]*s[0]+v[1]*s[1],vv=v[0]**2+v[1]**2,k=2*(1-(u[0]*w[0]+u[1]*w[1])),d=k<1e-9?(vs>1e-9?vv/(2*vs):Math.sqrt(vv)/2):(Math.sqrt(vs*vs+k*vv)-vs)/k;
-   const m:SketchPoint=[(a[0]+b[0]+d*(u[0]-w[0]))/2,(a[1]+b[1]+d*(u[1]-w[1]))/2],middle=this.point(m);
-   const bend=(p:P,q:P,dir:P,after:boolean)=>{const c:P=[q[0]-p[0],q[1]-p[1]],angle=Math.atan2(dir[0]*c[1]-dir[1]*c[0],dir[0]*c[0]+dir[1]*c[1]);return Math.tan((after?-angle:angle)/2);};
+   const {middle:m,bulges}=twoArcs(pts[i],pts[(i+1)%n],way[i],way[(i+1)%n]),middle=this.point(m);
    if(middle===ids[i]||middle===ids[(i+1)%n]){curves.push(this.line(ids[i],ids[(i+1)%n]));continue;}
-   curves.push(this.arc(ids[i],middle,bend(a,m,u,false)),this.arc(middle,ids[(i+1)%n],bend(m,b,w,true)));
+   curves.push(this.arc(ids[i],middle,bulges[0]),this.arc(middle,ids[(i+1)%n],bulges[1]));
   }
   for(let i=0;i<curves.length-(closed?0:1);i++){const a=curves[i],b=curves[(i+1)%curves.length];if(this.curve(a).kind!=='line'||this.curve(b).kind!=='line')this.rule({kind:'tangent',a,b});}
   return {curves};
@@ -180,7 +241,7 @@ export class SketchDraft {
   if(c.kind==='arc'){const s=shapeOf(this,c);if(s?.type==='arc'){const u=nearestOn(s,this.points[id]).u;c.bulge=Math.tan(s.sweep*(end==='to'?u:1-u)/4);}}
   c[end]=id;
  }
- private corner(point:string):[Open,Open]{const two=this.at(point);if(two.length!==2)throw new Error(t('Choose a corner where two lines meet.'));return [two[0],two[1]];}
+ private corner(point:string):[Open,Open]{for(const c of this.at(point))this.release(c.id);const two=this.at(point);if(two.length!==2)throw new Error(t('Choose a corner where two lines meet.'));return [two[0],two[1]];}
  private keepsCorner(point:string,a:string,b:string):void{this.rule({kind:'on',point,curve:a});this.rule({kind:'on',point,curve:b});}
  /** Rounds a corner between lines and arcs. */
  fillet(point:string,radius:number,value:FeatureScalar=radius,rule?:string):string{
@@ -226,6 +287,7 @@ export class SketchDraft {
  }
  /** Takes away the stretch of a curve between the curves that cut it. */
  trim(id:string,place:P,extra:readonly DrawnCurve[]=[]):void{
+  this.release(id);
   const curve=this.curve(id),shape=shapeOf(this,curve),span=this.trimSpan(id,place,extra);if(!shape||!span||span.from<=0&&span.to>=1){this.remove([id]);return;}
   const cuts=this.cutsOf(id,this.curves.filter(c=>!c.construction)),byAt=(u:number)=>cuts.find(c=>Math.abs(c.u-u%1)<1e-6)?.by;
   const ends=(u:number)=>{const p=this.point(at(shape,u%1)),by=byAt(u);if(by&&!drawnCurvePoints(by).includes(p))this.rule({kind:'on',point:p,curve:by.id});return p;};
@@ -245,6 +307,7 @@ export class SketchDraft {
  }
  /** Puts a point on a curve, which becomes two. */
  split(id:string,place:P):string{
+  this.release(id);
   const curve=this.open(id),shape=shapeOf(this,curve)!,u=nearestOn(shape,place).u;if(u<1e-6||u>1-1e-6)throw new Error(t('Choose a place between the ends of the line.'));
   const middle=this.point(at(shape,u)),{to}=curve;curve.to=middle;
   if(curve.kind==='arc'&&shape.type==='arc'){curve.bulge=Math.tan(shape.sweep*u/4);this.arc(middle,to,Math.tan(shape.sweep*(1-u)/4),curve.construction);}
@@ -295,6 +358,13 @@ export class SketchDraft {
  /** Copies of curves with their points moved by `place`; rules among them are copied too when `rules`. */
  copy(ids:readonly string[],place:(p:P)=>SketchPoint,options:{turned?:boolean;scale?:number;rules?:boolean}={}):{curves:Map<string,string>;points:Map<string,string>}{
   const points=new Map<string,string>(),curves=new Map<string,string>(),put=(id:string)=>{if(!points.has(id))points.set(id,this.point(place(this.points[id])));return points.get(id)!;};
+  // Text and curves with handles stay what they are, unless they are turned over.
+  if(options.rules&&!options.turned&&(options.scale??1)===1)for(const m of [...this.made]){
+   const own=madeCurves(this,m.id);if(m.kind!=='text'&&m.kind!=='curve'||!own.length||!own.every(c=>ids.includes(c.id)))continue;
+   const id=this.newMaker(),as=(old:string)=>{if(makerOf(this,old)!==m)return put(old);const name=id+old.slice(6);if(!points.has(old)){points.set(old,name);const p=place(this.points[old]);this.points[name]=[tidy(p[0]),tidy(p[1])];}return name;};
+   for(const c of own){const name=id+c.id.slice(6);curves.set(c.id,name);this.curves.push(c.kind==='circle'?{...c,id:name,center:as(c.center)}:{...c,id:name,from:as(c.from),to:as(c.to)});}
+   this.made.push(m.kind==='text'?{...m,id,at:as(m.at),drawn:{...m.drawn,at:[...this.points[as(m.at)]]}}:{...structuredClone(m),id,through:m.through.map(as)});ids=ids.filter(k=>!own.some(c=>c.id===k));
+  }
   for(const id of ids){
    const c=this.curve(id),helper=!!c.construction;
    curves.set(id,c.kind==='circle'?this.circle(put(c.center),c.radius*(options.scale??1),helper):c.kind==='arc'?this.arc(put(c.from),put(c.to),options.turned?-c.bulge:c.bulge,helper):this.line(put(c.from),put(c.to),helper));
@@ -316,21 +386,25 @@ export class SketchDraft {
   for(const [a,b] of made.curves)if(a!==b&&this.curve(a).kind!=='line')this.rule({kind:'equal',a,b});
   return [...made.curves.values()];
  }
- /** Copies in a row (`count` with the first), or round a middle. */
- pattern(ids:readonly string[],how:{kind:'row';by:P;count:number;across?:{by:P;count:number}}|{kind:'round';middle:P;count:number;angle?:number}):string[]{
-  const {count}=how;if(!Number.isInteger(count)||count<2||count>200)throw new Error(t('Give a count from 2 to 200.'));
-  const made:string[]=[],one=(place:(p:P)=>SketchPoint)=>{const copy=this.copy(ids,place,{rules:true});for(const [a,b] of copy.curves){made.push(b);if(a!==b&&this.curve(a).kind!=='line')this.rule({kind:'equal',a,b});}};
-  if(how.kind==='round'){const whole=how.angle??360,step=(Math.abs(whole)>=360?whole/count:whole/(count-1))*Math.PI/180;for(let i=1;i<count;i++){const c=Math.cos(i*step),s=Math.sin(i*step),[x,y]=how.middle;one(p=>[x+(p[0]-x)*c-(p[1]-y)*s,y+(p[0]-x)*s+(p[1]-y)*c]);}}
-  else{const {by,across}=how;for(let j=0;j<(across?.count??1);j++)for(let i=0;i<count;i++)if(i||j)one(p=>[p[0]+i*by[0]+j*(across?.by[0]??0),p[1]+i*by[1]+j*(across?.by[1]??0)]);}
-  return made;
- }
  /** Moves, turns, sizes or flips curves; rules that no longer hold are given up, sizes grow along. */
  transform(ids:readonly string[],place:(p:P)=>SketchPoint,options:{turned?:boolean;scale?:number;value?:DrawnValue}={}):void{
+  const {scale:factor=1}=options,parts=new Map(ids.flatMap(id=>{const m=makerOf(this,id);return m?[[m.id,m] as const]:[];}));
+  if(parts.size){
+   const origin=place([0,0]),turned=(x:number,y:number):SketchPoint=>{const p=place([x,y]);return [p[0]-origin[0],p[1]-origin[1]];},ex=turned(1,0),angle=Math.atan2(ex[1],ex[0])*180/Math.PI;ids=ids.filter(id=>!makerOf(this,id));const points=new Set<string>();
+   for(const m of parts.values()){
+    // Turned over, text is only lines; so are copies in rows when they are turned, and copies without their original.
+    if(m.kind==='text'&&!options.turned){points.add(m.at);const v=options.value??(v=>Number(v));if(factor!==1)m.size=tidy(v(m.size)*factor);if(Math.abs(angle)>1e-9)m.angle=tidy(v(m.angle,'deg')+angle);continue;}
+    if(m.kind==='curve'){m.through.forEach(id=>points.add(id));m.handles=m.handles?.map(h=>h&&[...turned(h[0],h[1]),...turned(h[2],h[3])].map(tidy) as CurveHandles);continue;}
+    if(m.kind==='rows'||m.kind==='round'){const own=patternSources(this,m.of);if(own.every(c=>ids.includes(c.id)||parts.has(makerOf(this,c.id)?.id??''))&&!options.turned&&(m.kind==='round'||factor===1&&Math.abs(angle)<1e-9)){if(m.kind==='round')points.add(m.middle);continue;}}
+    const curves=madeCurves(this,m.id).map(c=>c.id);this.release(m.id);ids=[...ids,...curves];
+   }
+   const with1=new Set(ids.map(id=>this.curve(id)).flatMap(drawnCurvePoints));for(const id of points)if(!with1.has(id)&&!makerOf(this,id)){const p=place(this.points[id]);this.points[id]=[tidy(p[0]),tidy(p[1])];this.rules=this.rules.filter(r=>!(r.kind==='fix'&&r.point===id));}
+  }
   const {scale=1,value=v=>typeof v==='number'?v:NaN}=options,own=ids.map(id=>this.curve(id)),moved=new Set(own.flatMap(drawnCurvePoints)),all=new Set(ids);
   for(const rule of this.rules)if(scale!==1&&'value' in rule&&rule.kind!=='angle'){const {points,curves}=drawnRuleParts(rule);if(points.every(p=>moved.has(p))&&curves.every(c=>all.has(c)))rule.value=typeof rule.value==='number'?tidy(rule.value*scale):`(${rule.value}) * ${tidy(scale)}`;}
   for(const id of moved){const p=place(this.points[id]);this.points[id]=[tidy(p[0]),tidy(p[1])];}
   for(const c of own){if(c.kind==='circle')c.radius=tidy(c.radius*scale);else if(c.kind==='arc'&&options.turned)c.bulge=-c.bulge;}
-  const profile=this.profile;this.rules=this.rules.filter(rule=>{try{return drawnRuleError(profile,rule,value)<1e-4;}catch{return false;}});this.prune();
+  if(this.made.length)this.remake(value);const profile=this.profile;this.rules=this.rules.filter(rule=>{try{return drawnRuleError(profile,rule,value)<1e-4;}catch{return false;}});this.prune();
  }
  /** Whether lines at a point run into each other smoothly; asked to, or to be a corner again. */
  smoothAt(point:string,on:boolean):void{
@@ -346,6 +420,7 @@ export class SketchDraft {
  }
  /** A line bent into an arc through a place, or an arc bent further. */
  bend(id:string,through:P):void{
+  this.release(id);
   const c=this.open(id),a=this.points[c.from],b=this.points[c.to],l=dist(a,b),k=2*((b[1]-a[1])*(through[0]-(a[0]+b[0])/2)-(b[0]-a[0])*(through[1]-(a[1]+b[1])/2))/(l*l),bulge=Math.abs(k)*l/2<.01?0:Math.max(-50,Math.min(50,k));
   const flat=(r:DrawnRule)=>(r.kind==='horizontal'||r.kind==='vertical')&&[r.a,r.b].includes(c.from)&&[r.a,r.b].includes(c.to);
   this.curves=this.curves.map(k=>k.id!==id?k:bulge?{id,kind:'arc',from:c.from,to:c.to,bulge,...(c.construction?{construction:true as const}:{})}:{id,kind:'line',from:c.from,to:c.to,...(c.construction?{construction:true as const}:{})});

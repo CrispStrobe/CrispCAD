@@ -60,8 +60,8 @@ describe('changing',()=>{
   for(const point of Object.keys(d.points).filter(id=>d.points[id][0]===0))d.rule({kind:'fix',point,at:d.points[point]});expect(d.mirror([c,l,r],axis)).toHaveLength(3);holds(d);const p=Object.keys(d.points).find(id=>d.points[id][0]===10)!,q=solved(d,{[p]:[14,9]}).p;expect(Object.values(q.points).some(v=>Math.abs(v[0]+14)<1e-4&&Math.abs(v[1]-9)<1e-4)).toBe(true);
  });
  it('repeats in rows and round a middle',()=>{
-  const d=start(),c=d.circle(d.point([0,0]),2);d.pattern([c],{kind:'row',by:[10,0],count:3,across:{by:[0,10],count:2}});holds(d);expect(drawingRegions(d.profile)).toHaveLength(6);
-  const e=start(),r=e.rectangle([10,-1],[14,1]);e.pattern(r.curves,{kind:'round',middle:[0,0],count:6});holds(e);expect(drawingRegions(e.profile)).toHaveLength(6);
+  const d=start(),c=d.circle(d.point([0,0]),2);d.repeat([c],{kind:'rows',count:3,across:10,rows:2,up:10},value);holds(d);expect(drawingRegions(d.profile)).toHaveLength(6);
+  const e=start(),r=e.rectangle([10,-1],[14,1]);e.repeat(r.curves,{kind:'round',middle:e.point([0,0]),count:6,angle:360},value);holds(e);expect(drawingRegions(e.profile)).toHaveLength(6);
  });
  it('turns, sizes and flips',()=>{
   const d=start(),{curves,corners}=d.rectangle([0,0],[20,10]);d.rule({kind:'distance',a:corners[0],b:corners[1],value:20});

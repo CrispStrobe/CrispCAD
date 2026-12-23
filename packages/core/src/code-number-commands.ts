@@ -21,6 +21,7 @@ import {changedInstances,editScriptNumber,scriptFace,scriptNodeOfFace,scriptNumb
 import type {ScriptNumber,ScriptNumberChange} from './code-numbers.js';
 import type {CadDocument} from './document.js';
 import {staleExactFeatures} from './exact-feature.js';
+import {computedAlong} from './face-edges.js';
 import {edgeGroupChangedOn} from './edge-group-rule.js';
 import type {ExactFeatureDisplay} from './exact-feature.js';
 import {kernelLabel} from './exact-commands.js';
@@ -123,7 +124,7 @@ function prepare(doc:CadDocument,command:Extract<ScriptNumberCommand,{kind:'set'
  const trial=createCadSession(doc);let candidate:CadDocument;
  try{commitChange(trial,command.node,change);candidate=trial.state.document;}finally{trial.dispose();}
  const stale=new Set(staleExactFeatures(doc));
- return {change,candidate,above:staleExactFeatures(candidate).filter(id=>!stale.has(id))};
+ return {change,candidate,above:computedAlong(candidate,staleExactFeatures(candidate).filter(id=>!stale.has(id)))};
 }
 function changed(doc:CadDocument,node:string,change:ScriptNumberChange,note:string):string{
  if(change.fit){

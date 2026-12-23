@@ -15,6 +15,8 @@ import {modelInputs,newId} from './document.js';
 import {createCadSession} from './session.js';
 import type {CadSession} from './session.js';
 import {exactFeatureKey,staleExactFeatures} from './exact-feature.js';
+import {computedAlong,followFaceEdges} from './face-edges.js';
+import type {SketchSolver} from './sketch-rules.js';
 import type {ExactFaceChoice,ExactFaceSelector,ExactFeatureDisplay,ExactFeatureOperation,ExactFeatureSettings} from './exact-feature.js';
 import {checkEdgeReferences,formatEdgeReference,parseEdgeReference,isEdgeReferences,isExactFaceName,isOldEdgeReference,FACE_PROVENANCE_DOCUMENT_VERSION} from './exact-edge-references.js';
 import type {ExactEdgeReference,ExactEdgeReferences} from './exact-edge-references.js';
@@ -539,13 +541,13 @@ async function resolveEdgeGroupChoice(session:CadSession,host:ExactCommandHost,p
 }
 
 /** Recompute stale exact display meshes and commit them as one Undo step inside `withKernel`. */
-export async function recomputeExactFeatures(session:CadSession,host:ExactCommandHost,features:readonly string[],options:{signal?:AbortSignal;record?:CommitWrapper;invocation?:string}={}):Promise<ExactEditOutput>{
+export async function recomputeExactFeatures(session:CadSession,host:ExactCommandHost,features:readonly string[],options:{signal?:AbortSignal;record?:CommitWrapper;invocation?:string;/** Solves sketches whose face edges have moved. */solve?:SketchSolver}={}):Promise<ExactEditOutput>{
  const invocation=options.invocation??'recompute exact all';
  if(!features.length)return {output:t('Every exact feature is up to date.'),edited:false,invocation};
- const revision=session.state.revision,names=await currentEdgeNames(session,host,features,options.signal),document=withEdgeNames(session.state.document,names);
+ const revision=session.state.revision,names=await currentEdgeNames(session,host,features,options.signal),{document,sketches}=await followFaceEdges(withEdgeNames(session.state.document,names),host,features,options);
  const result=displayResult(await host.run({operation:'feature-display',document,bodies:[...features]},options.signal));
  if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Recompute the exact features again.'));
- (options.record??plain)(invocation,()=>session.withKernel(result.kernel,()=>session.setExactFeatureDisplays(result.features.map(({id,display})=>({id,display,...(names.has(id)?{edges:names.get(id)!}:{})})))));
+ (options.record??plain)(invocation,()=>session.withKernel(result.kernel,()=>session.setExactFeatureDisplays(result.features.map(({id,display})=>({id,display,...(names.has(id)?{edges:names.get(id)!}:{})})),sketches)));
  return {output:[t`Recomputed exact features (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation};
 }
 
@@ -574,7 +576,8 @@ export async function editExactFeatureWithKernel(session:CadSession,host:ExactCo
  try{trial.editExactFeature(id,settings,undefined,[],options.thickness,options.sketch);candidate=trial.state.document;}finally{trial.dispose();}
  // Features made on this one change with it: computed and committed in the same step.
  // P15c: if a feature above keeps an edge-group rule whose count changed, commit this edit and leave `above` stale so the question follows.
- const before=new Set(staleExactFeatures(session.state.document)),above=staleExactFeatures(candidate).filter(key=>key!==id&&!before.has(key));
+ const before=new Set(staleExactFeatures(session.state.document)),above=computedAlong(candidate,staleExactFeatures(candidate).filter(key=>key!==id&&!before.has(key)));
+ // Sketches on edges that move are solved when their features are computed again (followFaceEdges): that comes after.
  let result:ReturnType<typeof displayResult>,groupNote:string|undefined;
  try{result=displayResult(await host.run({operation:'feature-display',document:candidate,bodies:[id,...above]},options.signal));}
  catch(error){

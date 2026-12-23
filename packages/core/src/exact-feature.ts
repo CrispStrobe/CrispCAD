@@ -326,7 +326,7 @@ export function exactFeatureKey(doc:CadDocument,id:string):string{
   if(n.kind==='mirror'||n.kind==='split'||n.kind==='rib'||n.kind==='pattern'||n.kind==='exact-feature')entry.source=visit(n.source);
   if(n.kind==='extrusion'||n.kind==='revolution'||n.kind==='rib'||n.kind==='exact-feature'&&n.sketchId){
    const sketchId=n.sketchId!,sketch=doc.sketches?.[sketchId];
-   if(sketch&&!sketches.has(sketchId)){const {id:_profileId,...profile}=sketch.profile;sketches.set(sketchId,{plane:sketch.plane,profile});collect(profile);}
+   if(sketch&&!sketches.has(sketchId)){const {id:_profileId,made:_made,...profile}=sketch.profile as typeof sketch.profile&{made?:unknown};sketches.set(sketchId,{plane:sketch.plane,profile});collect(profile);}
    entry.sketchId=sketch?canonical(sketches.get(sketchId)):null;
   }
   collect(entry);nodes[index]=entry;return index;
@@ -338,7 +338,7 @@ export function exactFeatureKey(doc:CadDocument,id:string):string{
  const named:Record<string,unknown>={...mapExactFeatureIds(settings,position),...(settings.sheet?{sheet:mapExactFeatureIds(settings.sheet as Partial<ExactFeatureSettings>,position)}:{})};
  // A sketch on a face: its face (by position) and its shape count, not its id.
  if(settings.sketchId){
-  const sketch=doc.sketches?.[settings.sketchId],{id:_profileId,...profile}=sketch?.profile??{id:''};
+  const sketch=doc.sketches?.[settings.sketchId],{id:_profileId,made:_made,...profile}=(sketch?.profile??{id:''}) as {id:string;made?:unknown};
   delete named.sketchId;
   named.sketch=sketch?{plane:typeof sketch.plane==='object'&&'face' in sketch.plane?{face:mapFaceNameIds(sketch.plane.face,position)}:sketch.plane,profile}:null;
   if(sketch)collect(profile);

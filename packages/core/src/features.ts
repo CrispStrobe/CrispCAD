@@ -17,10 +17,11 @@ import type {CadDocument, Vec3} from './document.js';
 import {evaluateExpression, evaluateParameters} from './parameters.js';
 import {evaluateExactFeature,exactFeatureExpressions} from './exact-feature.js';
 import {FACE_SKETCH_DOCUMENT_VERSION,checkFaceSketchFeature} from './face-sketch.js';
-import {DRAWN_SKETCH_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION} from './document-version.js';
+import {DRAWN_SKETCH_DOCUMENT_VERSION,SKETCH_MAKERS_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION} from './document-version.js';
 import {checkSketchDrawing,evaluateDrawing} from './sketch-drawing.js';
 import type {SketchDrawingProfile} from './sketch-drawing.js';
 import {drawingHolds} from './sketch-rules.js';
+import {makerValues,mapMakerValues} from './sketch-made.js';
 import {isExactFaceName} from './exact-edge-references.js';
 const onFace=()=>t('This sketch lies on a face. Extrude or cut it on that face (extrude or cut on a face), not as a body of its own.');
 import type {Quantity, ParameterUnit} from './parameters.js';
@@ -320,6 +321,7 @@ export function checkFeatures(doc:CadDocument) {
     if(sketch.profile?.kind==='drawing'){
       // A drawn sketch may still be open: only what is made of it needs a closed area.
       if(doc.version<DRAWN_SKETCH_DOCUMENT_VERSION)throw new Error(t('Drawn sketches require document version 92'));
+      if(sketch.profile.made!==undefined&&doc.version<SKETCH_MAKERS_DOCUMENT_VERSION)throw new Error(t('Patterns, curves with handles and text in drawn sketches require document version 93'));
       checkSketchDrawing(sketch.profile);evaluateSketch({...sketch,profile:{kind:'circle',id:sketch.profile.id,radius:1,segments:12}},doc);
       if(!drawingHolds(sketch.profile,doc))throw new Error(t`${sketch.name}: its rules do not hold. Solve the sketch before saving.`);
       continue;
@@ -367,7 +369,7 @@ export function sketchExpressions(sketch:PlanarSketch):string[] {
     profile.kind==='circle'?[profile.radius]:
     profile.kind==='path'?[...(profile.anchors??[]).flatMap(anchor=>[anchor.x,anchor.y]),
       ...(profile.segmentConstraints??[]).flatMap(constraint=>[constraint.distance,constraint.direction])]:
-    profile.kind==='drawing'?(profile.rules??[]).flatMap(rule=>'value' in rule?[rule.value]:[]):
+    profile.kind==='drawing'?[...(profile.rules??[]).flatMap(rule=>'value' in rule?[rule.value]:[]),...(profile.made??[]).flatMap(makerValues)]:
     profile.kind==='outline'?outlineValues(profile):
     profile.kind==='region'?[...profile.loops.flatMap(loop=>loop.kind==='circle'?[...loop.center,loop.radius]:outlineValues(loop)),
       ...(profile.placements??[]).flatMap(placement=>placement.offset)]:[];
@@ -383,6 +385,7 @@ export function rewriteSketchExpressions(sketch:PlanarSketch,rewrite:(s:string)=
     profile.radius=transform(profile.radius);
   }else if(profile.kind==='drawing'){
     for(const rule of profile.rules??[])if('value' in rule)rule.value=transform(rule.value);
+    for(const maker of profile.made??[])mapMakerValues(maker,transform);
   }else if(profile.kind==='path'){
     for(const anchor of profile.anchors??[]){
       anchor.x=transform(anchor.x);
