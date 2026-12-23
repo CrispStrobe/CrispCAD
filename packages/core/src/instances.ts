@@ -18,6 +18,7 @@ import {t} from './i18n.js';
 import type {CadDocument,SolidNode,Transform,Vec3} from './document.js';
 import {eulerFromMatrix,rotationMatrix} from './fasteners.js';
 import {isSketchFeature} from './features.js';
+import {mapSweepSketches} from './sweep-feature.js';
 import {mapLoftSketches} from './loft-feature.js';
 import {mapExactFeatureIds} from './exact-feature.js';
 
@@ -111,6 +112,7 @@ export function materializeInstance(d:CadDocument,id:string,from:CadDocument,mak
   };
   if(isSketchFeature(n)||n.kind==='rib')n.sketchId=copySketch(n.sketchId);
   if(n.kind==='loft')mapLoftSketches(n,copySketch);
+  if(n.kind==='code'&&n.sweep)n.sweep=mapSweepSketches(n.sweep,copySketch);
   d.nodes[next]=n;return next;
  };
  copy(sourceId);

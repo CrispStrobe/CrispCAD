@@ -12,6 +12,7 @@ const paths: Record<string, string> = {
   'Command palette': 'M3 4h18v16H3Z M6 8l4 4-4 4 M12 16h6',
   Pattern: 'M3 3h5v5H3Z M16 3h5v5h-5Z M3 16h5v5H3Z M16 16h5v5h-5Z',
   Mirror: 'M12 2v20 M3 18V6l6 8v4H3Z M21 18V6l-6 8v4h6Z',
+  Pipe: 'M4 21v-7a7 7 0 0 1 7-7h6 M10 21v-6a2 2 0 0 1 2-2h5 M3 21h8 M17 5v10 M20 5v10 M17 5h3 M17 15h3',
   Revolve: 'M12 2v20 M12 5h6v14h-6 M4 13c-3 2 1 4 8 4s11-2 8-4 M4 9l-1 4 4-1',
   Extrude: 'M2 10l8-4 8 4-8 4Z M2 10v9l8 4 8-4v-9 M10 14v9 M22 2v11 M19 5l3-3 3 3',
   Dimensions: 'M3 8h18v10H3Z M6 8v5 M10 8v3 M14 8v5 M18 8v3',

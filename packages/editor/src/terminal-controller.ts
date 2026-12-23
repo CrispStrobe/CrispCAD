@@ -2,7 +2,7 @@
 import {parseLdrawCommand,runLdrawCommand,parseRepairCommand,runRepairCommand,parseLayFlatCommand,runLayFlatCommand,parseFitBedCommand,runFitBedCommand,parseEstimateCommand,runEstimateCommand,formatPrintEstimate,parseJointCommand} from '@brickwright/cad-core';
 import type {MeshRepairHost,PrintHost} from '@brickwright/cad-core';
 import type {LdrawHost} from '@brickwright/cad-core';
-import {runDrawCommand,parseEdgeGroupCommand,runEdgeGroupCommand,runStepFeatureImport,parseRequireCommand,parsePrinterCommand,parseScriptNumberCommand,runScriptNumberCommand,parseFaceSketchCommand,runFaceSketchCommand,runConstraintCommand,parseRemoveFeature,removeExactFeatureWithKernel,runParameterSweepCommand,runRevisionDiffCommand,ASSEMBLY_COMMANDS,DRAWING_GDT_COMMANDS,parseAssemblyCommand,parseDrawingGdtCommand,commandHelp,commandRegistry,commandScriptLines,runCommandScript,createCommandJournal,EXACT_FEATURE_COMMANDS,findCommandSpec,formatExactResult,interactiveCommandNames,listModel,parseUpgradeLofts,parseExactCommand,parseExactFeatureCommand,parseImportCommand,parseRecomputeCommand,parseSheetCommand,runSheetCommand,parseSurfaceCommand,parseLoftCommand,runLoftCommand,runSurfaceCommand,prepareCommand,fastenerTable,parseFastenCommand,parseHoleCommand,parsePartCommand,recomputeExactFeatures,runExactFeatureCommand,runStepImport,runIgesImport,runFreecadImport,t,formatManufacturingReport,parseManufacturingCommand,parseSplitCommand,parseMaterialsCommand,formatMaterialsReport,parseSurfaceBlendCommand,formatSurfaceBlendReport,parseStepEvidenceCommand,parseSectionProbeCommand,formatSectionProbeReport,EDIT_COMMANDS,parseEditCommand,parseFacesCommand,runFaceListing} from '@brickwright/cad-core';
+import {isOpenProfile,runCurveCommand,runDrawCommand,parseEdgeGroupCommand,runEdgeGroupCommand,runStepFeatureImport,parseRequireCommand,parsePrinterCommand,parseScriptNumberCommand,runScriptNumberCommand,parseFaceSketchCommand,runFaceSketchCommand,runConstraintCommand,parseRemoveFeature,removeExactFeatureWithKernel,runParameterSweepCommand,runRevisionDiffCommand,ASSEMBLY_COMMANDS,DRAWING_GDT_COMMANDS,parseAssemblyCommand,parseDrawingGdtCommand,commandHelp,commandRegistry,commandScriptLines,runCommandScript,createCommandJournal,EXACT_FEATURE_COMMANDS,findCommandSpec,formatExactResult,interactiveCommandNames,listModel,parseUpgradeLofts,parseExactCommand,parseExactFeatureCommand,parseImportCommand,parseRecomputeCommand,parseSheetCommand,runSheetCommand,parseSurfaceCommand,parseLoftCommand,runLoftCommand,runSurfaceCommand,prepareCommand,fastenerTable,parseFastenCommand,parseHoleCommand,parsePartCommand,recomputeExactFeatures,runExactFeatureCommand,runStepImport,runIgesImport,runFreecadImport,t,formatManufacturingReport,parseManufacturingCommand,parseSplitCommand,parseMaterialsCommand,formatMaterialsReport,parseSurfaceBlendCommand,formatSurfaceBlendReport,parseStepEvidenceCommand,parseSectionProbeCommand,formatSectionProbeReport,EDIT_COMMANDS,parseEditCommand,parseFacesCommand,runFaceListing} from '@brickwright/cad-core';
 import {solveOutlinePoints} from './outline-constraint-solve.js';
 import {sketchLetters} from '@brickwright/cad-geometry';
 import type {EditCommandName,GeneratorRecipe,CadSession,Vec3,SessionCommandRecord,CommandSpec,CommandStep,CommandValue,PreparedCommand,JournalExportFormat,ExactCommandHost,ExactCommandFile,ManufacturingHost,MaterialsHost,SurfaceBlendHost,AssemblyHost,DrawingGdtHost,SectionProbeHost,DesignMeasureHost} from '@brickwright/cad-core';
@@ -135,7 +135,7 @@ export function createTerminalController(session:CadSession,options:TerminalOpti
    const ids=new Set(entities.map(entity=>entity.id));
    const used=new Set(argumentsBefore.map(token=>token.value));
    for(const entity of entities){
-    if(kind==='sketches'&&'profile' in entity&&entity.profile.kind==='path')continue;
+    if(kind==='sketches'&&'profile' in entity&&isOpenProfile(entity.profile))continue;
     if(used.has(entity.id)||used.has(entity.name))continue;
     if(entity.name.toLowerCase().startsWith(query)&&entity.name&&!/[\x00-\x1f\x7f]/.test(entity.name)&&names.get(entity.name)===1&&!ids.has(entity.name))choices.push({value:quoteArgument(entity.name),label:entity.name,description:entity.id});
     if(entity.id.toLowerCase().startsWith(query))choices.push({value:entity.id,label:entity.id,description:entity.name});
@@ -367,6 +367,10 @@ export function createTerminalController(session:CadSession,options:TerminalOpti
    }
    if(name==='draw-sketch'){
     append('output',(await runDrawCommand(session,tail,{solve:solveOutlinePoints,letters:sketchLetters,exact:options.exact,record:(line,commit)=>journal.withInvocation(line,commit)})).output);
+    return;
+   }
+   if(name==='draw-curve'){
+    append('output',(await runCurveCommand(session,tail,{exact:options.exact,record:(line,commit)=>journal.withInvocation(line,commit)})).output);
     return;
    }
    if(name==='face-sketch'){

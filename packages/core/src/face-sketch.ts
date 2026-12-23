@@ -23,7 +23,7 @@
 import {t} from './i18n.js';
 import {rotationMatrix} from './fasteners.js';
 import {describeFaceName,isExactFaceName,splitExactFaceName} from './exact-edge-references.js';
-import {evaluatePattern,evaluateMirror,featureValue} from './features.js';
+import {isOpenProfile,evaluatePattern,evaluateMirror,featureValue} from './features.js';
 import type {FeatureScalar,PlanarSketch,SketchFacePlane} from './features.js';
 import {constructionInputs} from './document.js';
 import type {CadDocument,SolidNode,Transform,Vec3} from './document.js';
@@ -82,7 +82,7 @@ export function checkFaceSketchFeature(doc:Pick<CadDocument,'sketches'>,sketchId
  const sketch=doc.sketches?.[sketchId];
  if(!sketch)throw new Error(t`${name}: its sketch no longer exists.`);
  if(typeof sketch.plane!=='object')throw new Error(t`${name}: its sketch does not lie on a face. Extrude a sketch on XY, XZ or YZ as a body of its own.`);
- if(sketch.profile.kind==='path')throw new Error(t('Close the sketch path before creating a solid.'));
+ if(isOpenProfile(sketch.profile))throw new Error(t('Close the sketch path before creating a solid.'));
  return sketch;
 }
 

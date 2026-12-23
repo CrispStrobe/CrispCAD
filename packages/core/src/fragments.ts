@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
+import {mapSweepScalars,sweepExpressions} from './sweep-feature.js';
 import {loftExpressions,mapLoftScalars,nodeSketchIds} from './loft-feature.js';
 import {pruneGearMeshes} from './physics.js';
 import {updateModelSource} from './model-source.js';
@@ -29,7 +30,7 @@ export function selectionFragment(input:CadDocument,selection:readonly string[])
  for(const id of doc.roots){const n=doc.nodes[id];if(n.kind==='instance'&&!chosen.has(n.source)){const map=materializeInstance(doc,id,doc,()=>`${id.slice(0,80)}-part-${++fresh}`);if(doc.assembly?.mates?.length)doc.assembly={...doc.assembly,mates:remapMateFaces(doc.assembly.mates,id,old=>map.get(old))};}}
  const keep=new Set<string>();const visit=(id:string)=>{if(keep.has(id))return;keep.add(id);const node=doc.nodes[id];constructionInputs(node).forEach(visit);};doc.roots.forEach(visit);
  for(const id of Object.keys(doc.nodes))if(!keep.has(id))delete doc.nodes[id];
- const sketches=new Set(Object.values(doc.nodes).flatMap(nodeSketchIds));if(doc.sketches)doc.sketches=Object.fromEntries(Object.entries(doc.sketches).filter(([id])=>sketches.has(id)));
+ const sketches=new Set(Object.values(doc.nodes).flatMap(nodeSketchIds));for(const id of [...sketches]){const profile=doc.sketches?.[id]?.profile;if(profile?.kind==='space'&&profile.on)sketches.add(profile.on.sketch);}if(doc.sketches)doc.sketches=Object.fromEntries(Object.entries(doc.sketches).filter(([id])=>sketches.has(id)));
  if(doc.datumPlanes){const used=new Set(Object.values(doc.sketches??{}).flatMap(s=>typeof s.plane==='object'&&'datum' in s.plane?[s.plane.datum]:[]));doc.datumPlanes=Object.fromEntries(Object.entries(doc.datumPlanes).filter(([id])=>used.has(id)));if(!used.size)delete doc.datumPlanes;}
  if(doc.version>=8&&doc.tracers)doc.tracers=doc.tracers.filter(trace=>doc.roots.includes(trace.bodyId));
  if(doc.joints)doc.joints=pruneGearMeshes(doc.joints.filter(j=>doc.roots.includes(j.bodyA)&&doc.roots.includes(j.bodyB)));
@@ -42,6 +43,7 @@ export function selectionFragment(input:CadDocument,selection:readonly string[])
    if(isSketchFeature(n))sketchFeatureExpressions(n).forEach(references);
    if(n.kind==='rib')ribExpressions(n).forEach(references);
    if(n.kind==='loft')loftExpressions(n).forEach(references);
+   if(n.kind==='code'&&n.sweep)sweepExpressions(n.sweep).forEach(references);
    if((n.kind==='mirror'||n.kind==='split')&&typeof n.offset==='string')references(n.offset);
    if(n.kind==='pattern')patternExpressions(n.pattern).forEach(references);
    if(n.kind==='exact-feature')exactFeatureExpressions(n).forEach(references);
@@ -69,6 +71,7 @@ export function mergeFragmentParameters(target:CadDocument,source:CadDocument,id
   if(n.kind==='extrusion'&&pasted.kind==='extrusion'&&typeof n.distance==='string')pasted.distance=rewrite(n.distance);
   if((n.kind==='mirror'&&pasted.kind==='mirror'||n.kind==='split'&&pasted.kind==='split')&&typeof n.offset==='string')pasted.offset=rewrite(n.offset);
   if(n.kind==='rib'&&pasted.kind==='rib'){if(typeof n.thickness==='string')pasted.thickness=rewrite(n.thickness);if(typeof n.draft==='string')pasted.draft=rewrite(n.draft);}
+  if(n.kind==='code'&&pasted.kind==='code'&&pasted.sweep)pasted.sweep=mapSweepScalars(pasted.sweep,value=>typeof value==='string'?rewrite(value):value);
   if(n.kind==='loft'&&pasted.kind==='loft')Object.assign(pasted,mapLoftScalars(pasted,value=>typeof value==='string'?rewrite(value):value));
   if(n.kind==='pattern'&&pasted.kind==='pattern')pasted.pattern=mapPatternScalars(n.pattern,value=>typeof value==='string'?rewrite(value):value);
   if(n.kind==='exact-feature'&&pasted.kind==='exact-feature')Object.assign(pasted,mapExactFeatureExpressions(pasted,rewrite));

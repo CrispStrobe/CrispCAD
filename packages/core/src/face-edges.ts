@@ -9,6 +9,9 @@ import type {CadDocument} from './document.js';
 import {bodyFollowKey,sketchBehind} from './exact-feature.js';
 import {isFacePlane} from './features.js';
 import {seenFrom} from './followed-bodies.js';
+import {readLaidCurve} from './laid-curve.js';
+import type {SpaceProfile} from './space-curve.js';
+import {withFreshSweeps} from './sweep-feature.js';
 import {nodeSketchIds} from './loft-feature.js';
 import {sketchPlaneFrame} from './loft-sweep.js';
 import {describeFaceName,formatEdgeReference} from './exact-edge-references.js';
@@ -64,7 +67,7 @@ export async function listedEdges(document:CadDocument,host:ExactCommandHost,bod
 function followers(doc:CadDocument,features:ReadonlySet<string>):{id:string;source?:string}[]{
  const found:{id:string;source?:string}[]=[],seen=new Set<string>(),done=new Set<string>();
  const sketch=(id:string,source?:string)=>{
-  const profile=doc.sketches?.[id]?.profile;if(!profile||done.has(id)||profile.kind!=='drawing')return;done.add(id);
+  const profile=doc.sketches?.[id]?.profile;if(!profile||done.has(id)||profile.kind!=='drawing'&&profile.kind!=='space')return;done.add(id);if(profile.kind==='space'){if(profile.on&&doc.nodes[profile.on.body]&&doc.sketches![profile.on.sketch]){sketch(profile.on.sketch);node(profile.on.body);found.push({id});}return;}
   otherBodies(profile).forEach(m=>node(m.body));if(profile.made?.some(m=>m.kind==='face'))found.push({id,...(source?{source}:{})});
  };
  const node=(id:string)=>{
@@ -79,9 +82,15 @@ function followers(doc:CadDocument,features:ReadonlySet<string>):{id:string;sour
  * The model with its sketches on the edges as they are now, and the sketches that changed: those of `features`, and every one
  * that uses edges of another body that has another shape since.
  */
-export async function followFaceEdges(document:CadDocument,host:ExactCommandHost,features:readonly string[],options:{signal?:AbortSignal;solve?:SketchSolver}={}):Promise<{document:CadDocument;sketches:Map<string,SketchDrawingProfile>;kernel?:ExactKernelReport}>{
- const sketches=new Map<string,SketchDrawingProfile>(),wanted=new Set(features);let kernel:ExactKernelReport|undefined;
+export async function followFaceEdges(document:CadDocument,host:ExactCommandHost,features:readonly string[],options:{signal?:AbortSignal;solve?:SketchSolver}={}):Promise<{document:CadDocument;sketches:Map<string,SketchDrawingProfile|SpaceProfile>;kernel?:ExactKernelReport}>{
+ const sketches=new Map<string,SketchDrawingProfile|SpaceProfile>(),wanted=new Set(features);let kernel:ExactKernelReport|undefined;
  for(const {id,source} of followers(document,wanted)){
+  const laid=document.sketches![id];
+  if(laid.profile.kind==='space'){
+   if(!sketchBehind(document,id))continue;let read:Awaited<ReturnType<typeof readLaidCurve>>;
+   try{read=await readLaidCurve(document,host,laid.profile.on!,laid.profile.id,options.signal);}catch(error){throw new Error(t`Curve “${laid.name}”: ${error instanceof Error?error.message:String(error)}`,{cause:error});}
+   kernel=read.kernel;sketches.set(id,read.profile);document=withFreshSweeps({...document,sketches:{...document.sketches,[id]:{...laid,profile:read.profile}}});continue;
+  }
   const sketch=document.sketches![id],profile=sketch.profile as SketchDrawingProfile,{name}=sketch,own=profile.made!.some(m=>m.kind==='face'&&m.body===undefined),behind=sketchBehind(document,id);
   if(!behind&&!(source&&Object.values(document.nodes).some(n=>wanted.has(n.id)&&n.kind==='exact-feature'&&n.sketchId===id)))continue;
   let frame:FaceFrame,edges:ListedEdges['bodies'][number]['edges']=[];const face=isFacePlane(sketch.plane)?sketch.plane.face:'';
@@ -110,7 +119,7 @@ export async function followFaceEdges(document:CadDocument,host:ExactCommandHost
   if(!same)try{solved=await solveDrawingFor(next,document,options.solve,options.signal??new AbortController().signal);}
   catch(error){throw new Error(t`Sketch “${name}”: ${error instanceof Error?error.message:String(error)}`);}
   else solved={...profile,made:next.made};
-  sketches.set(id,solved);document={...document,sketches:{...document.sketches,[id]:{...sketch,profile:solved}}};
+  sketches.set(id,solved);document=withFreshSweeps({...document,sketches:{...document.sketches,[id]:{...sketch,profile:solved}}});
  }
  return {document,sketches,...(kernel?{kernel}:{})};
 }

@@ -64,7 +64,21 @@ lines a second bar offers the rules that fit. Blue can still move, dark is settl
 | Patterns whose count can be changed later | – | ✓ | – | ✓ |
 | Text that stays text | ✓ | ✓ | ✓ | ✓ |
 | Text along a curve | – | by an add-on | – | ✓ |
+| Lines and smooth curves through space | – | ✓ | lines | ✓ |
+| Lines laid onto a body | – | ✓ follow | in part | ✓ follow |
 | By command and MCP | – | API | API | ✓ |
+
+## Curves in space
+
+**Curve through space** (Objects, the arrow beside Sketch, the command palette; document version 98). `packages/core/src/{space-curve,sweep-feature,laid-curve,curve-commands}.ts`, `packages/editor/src/{curve-tool,loft-panel,lay-panel}.ts`, `packages/exact/src/lay-curve.ts`.
+
+- A tap places a point; pulling beside the points turns the view as always. The next point runs along X, Y or Z when the pointer is near that direction (X, Y and Z hold it there), lands on corners, middles and faces of bodies, or stays on the level of the last point. Ctrl or ⌘ turns this off. A length or X, Y, Z can be typed, also as a formula.
+- Straight or smooth. A line and a curve that follow each other meet without a corner. A corner between two lines takes a radius. Back on the first point the curve closes to a ring.
+- **Select**: pull a point, or its three arrows; the small dots between points add one; numbers and icons act on the chosen point.
+- **Pipe along it** goes on to a pipe or an outline along the curve. Pipes and sweeps, also those along flat sketches, are made again when their line, outline or a parameter changes. One whose script is changed by hand is on its own from then on.
+- **Lay a line onto a body**: the line of a flat sketch goes on, square to the sketch, until it meets the body, and follows its faces to 0.01 mm. It follows the sketch and the shape of the body, not where the body lies. The body cannot be made from the curve.
+
+A smooth curve is saved as its points. It runs through them with even curvature and is laid out in true arcs that meet without a corner, so that both kernels and the CAD Script of the pipe use the same line. A line may have at most 256 lines and arcs to be swept along.
 
 ## On a curved face
 
@@ -93,8 +107,16 @@ face-sketch cut 1 --sketch "Mark"
 draw-sketch new "Hole" --face top --body "Block" : edges all of "Peg"
 draw-sketch show Plate
 draw-sketch Plate set 4k2m9x count 5 ; fillet 3 40,0 40,30
+draw-curve new "Lead" : 0,0,0 ; @0,0,20 radius 5 ; @30,0,0 straight ; @20,10,0 smooth ; @0,20,10 smooth
+pipe "Lead" 4 --wall 1 --name "Tube"
+draw-curve lay "Line" on "Bottle" --name "Seam"
 ```
+
+Points of a curve are `X,Y,Z`, or `@X,Y,Z` from the one before, then `smooth`, `radius <mm>`, `straight` (to the next point). `--smooth` makes all of them smooth, `--closed` a ring. `cad_draw_curve` does the same over MCP.
 
 ## Open
 
 - Edges of other bodies: they are not lines to snap to until they are used, and one that was taken stays with the body as it was then: a round added to that body later is not seen.
+- Curves in space: rules and sizes between their points, as in a flat sketch, are missing; so is a line where two bodies meet. A saved curve shows in the view only while it is drawn or used.
+- A line that leaves the body on its way and comes back cannot be laid on in one piece.
+- Exact operations on a pipe along a smooth curve start with 4 to 6 s of building it.

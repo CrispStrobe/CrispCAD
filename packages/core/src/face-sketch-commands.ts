@@ -21,7 +21,7 @@ import {commandTokens} from './command-arguments.js';
 import type {CommandToken} from './command-arguments.js';
 import {modelInputs,newId} from './document.js';
 import type {CadDocument,Vec3} from './document.js';
-import {featureValue} from './features.js';
+import {isOpenProfile,featureValue} from './features.js';
 import type {FeatureScalar,PlanarSketch,SketchFacePlane,SketchProfile} from './features.js';
 import {evaluateExactFeature,EXACT_FEATURE_SETTING_KEYS} from './exact-feature.js';
 import type {ExactFeature,ExactFeatureSettings} from './exact-feature.js';
@@ -94,7 +94,7 @@ export function parseFaceSketchCommand(session:CadSession,tail:string):FaceSketc
   const [key]=given,text=values.get(key)!;
   if(key==='--sketch'){
    if(values.has('--at'))throw new Error(t('A sketch keeps its own place; --at is for --rect and --circle.'));
-   const sketch=sketchOf(text);if(sketch.profile.kind==='path')throw new Error(t('Close the sketch path before creating a solid.'));
+   const sketch=sketchOf(text);if(isOpenProfile(sketch.profile))throw new Error(t('Close the sketch path before creating a solid.'));
    return typeof sketch.plane==='object'&&'face' in sketch.plane?{shape:{sketch:sketch.id},text:` --sketch ${quote(sketch.id)}`,onFace:sketch.plane.face}:{shape:{profile:{...structuredClone(sketch.profile),id:newId()}},text:` --sketch ${quote(sketch.id)}`};
   }
   if(key==='--circle'){const diameter=scalar(text),d=featureValue(diameter,doc);if(!(d>=.02))throw new Error(t('A circle needs a diameter of at least 0.02 mm.'));return {shape:{profile:{kind:'circle',id:newId(),radius:typeof diameter==='number'?diameter/2:`(${diameter})/2`,segments:64,...(at[0]||at[1]?{center:at}:{})}},text:` --circle ${quote(written(diameter))}${atText}`};}

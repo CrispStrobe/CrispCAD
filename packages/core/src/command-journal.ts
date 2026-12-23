@@ -107,7 +107,7 @@ const portableNode=(value:unknown,design:Design):value is PortableNode=>{
 /** A closed sketch on a principal plane. Rectangles and circles may use expressions of the
  * journal's parameters; other profiles use literal values only. */
 const portableSketch=(value:unknown,design:Design):value is PlanarSketch=>{
- if(!record(value)||!record(value.profile)||value.profile.kind==='path'||!['XY','XZ','YZ'].includes(value.plane as string))return false;
+ if(!record(value)||!record(value.profile)||value.profile.kind==='path'||value.profile.kind==='space'||!['XY','XZ','YZ'].includes(value.plane as string))return false;
  const parametric=value.profile.kind==='rectangle'||value.profile.kind==='circle';
  try{evaluateSketch(value as unknown as PlanarSketch,parametric?design:{});return true;}catch{return false;}
 };
@@ -147,7 +147,7 @@ function referencedSketches(command:ApplySessionCommand):string[]{
   if(change.path[0]!=='nodes')continue;
   const value=change.path.length===2?stored(change.after):change.path.length===1?undefined:change.path[2]==='sketchId'?{sketchId:stored(change.after)}:undefined;
   if(record(value)&&typeof value.sketchId==='string')ids.push(value.sketchId);
-  if(record(value)&&'kind' in value&&value.kind==='loft')ids.push(...nodeSketchIds(value as unknown as SolidNode));
+  if(record(value)&&'kind' in value&&(value.kind==='loft'||value.kind==='code'))ids.push(...nodeSketchIds(value as unknown as SolidNode));
   {const all=stored(change.after);if(change.path.length===1&&record(all))for(const node of Object.values(all))if(record(node)&&typeof node.sketchId==='string')ids.push(node.sketchId);}
  }
  return ids;

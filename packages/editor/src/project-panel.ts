@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Cross-body master-sketch projection dialog (PLAN.md P44h).
-import {buildProjectedSketchProfile,t} from '@brickwright/cad-core';
+import {buildProjectedSketchProfile,isOpenProfile,t} from '@brickwright/cad-core';
 import type {CadSession,SketchPlacement,SketchPlane} from '@brickwright/cad-core';
 
 export interface ProjectSketchPanelHandle {
@@ -17,7 +17,7 @@ export function mountProjectSketchPanel(host:HTMLElement,options:{session:CadSes
  function open(){
   close();
   const doc=session.state.document;
-  const closedSketches=Object.values(doc.sketches??{}).filter(s=>s.profile.kind!=='path');
+  const closedSketches=Object.values(doc.sketches??{}).filter(s=>!isOpenProfile(s.profile));
   panel=document.createElement('div');
   panel.className='panel modal project-sketch-panel';
   panel.setAttribute('role','dialog');

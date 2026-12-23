@@ -33,7 +33,7 @@ test('sweep a parameter, preview and apply a case, and compare revisions',async(
  const before=await iterations.count();
  const palette=page.getByRole('dialog',{name:'Command palette'});
  const openPalette=async(search:string,option:string)=>{
-  await press(page.getByRole('button',{name:'Command palette',exact:true}));
+  await page.getByTestId('cad-canvas').focus();await page.keyboard.press('Control+Shift+P');
   await palette.getByRole('combobox',{name:'Search CAD commands'}).fill(search);
   await press(palette.getByRole('option',{name:option}));
  };

@@ -20,7 +20,10 @@ import {evaluateExactFeature,exactFeatureExpressions} from './exact-feature.js';
 import {validFacePlane,FACE_SKETCH_DOCUMENT_VERSION,checkFaceSketchFeature} from './face-sketch.js';
 import {hasTextAlong,otherBodies} from './sketch-made.js';
 import {checkFollowedBodies} from './followed-bodies.js';
-import {OTHER_BODY_EDGES_DOCUMENT_VERSION,TEXT_ALONG_DOCUMENT_VERSION,CURVED_SKETCH_DOCUMENT_VERSION,DRAWN_SKETCH_DOCUMENT_VERSION,SKETCH_MAKERS_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION} from './document-version.js';
+import {checkSpaceProfile,mapSpaceScalars,pathPoints,spacePath,spaceScalars} from './space-curve.js';
+import type {SpaceProfile} from './space-curve.js';
+import {sweepExpressions,sweepSketchIds} from './sweep-feature.js';
+import {SPACE_CURVE_DOCUMENT_VERSION,OTHER_BODY_EDGES_DOCUMENT_VERSION,TEXT_ALONG_DOCUMENT_VERSION,CURVED_SKETCH_DOCUMENT_VERSION,DRAWN_SKETCH_DOCUMENT_VERSION,SKETCH_MAKERS_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION} from './document-version.js';
 import {checkSketchDrawing,evaluateDrawing} from './sketch-drawing.js';
 import type {SketchDrawingProfile} from './sketch-drawing.js';
 import {drawingHolds} from './sketch-rules.js';
@@ -79,7 +82,10 @@ export type SketchProfile =
   SketchOutlineProfile |
   SketchPathProfile |
   SketchRegionProfile |
-  SketchDrawingProfile;
+  SketchDrawingProfile |
+  SpaceProfile;
+/** A line that encloses nothing: a path, or a curve through space. */
+export const isOpenProfile=(profile:SketchProfile):boolean=>profile.kind==='path'||profile.kind==='space';
 /** Profiles are analytic design inputs. Rectangle closure/orthogonality and circle
  * closure are enforced by construction; a general constraint solver comes later. */
 export interface ArtworkProfileLink {
@@ -223,6 +229,8 @@ export function evaluateSketch(sketch:PlanarSketch,doc:Pick<CadDocument,'paramet
     if(!record(sketch)||sketch.version!==1||!idOk(sketch.id)||typeof sketch.name!=='string'||!sketch.name.trim()||sketch.name.length>160||/[\u0000-\u001f]/.test(sketch.name)||!(['XY','XZ','YZ'].includes(sketch.plane as string)||isFacePlane(sketch.plane)&&validFacePlane(sketch.plane)||isDatumPlane(sketch.plane)&&idOk(sketch.plane.datum)&&Object.keys(sketch.plane).length===1)||!record(sketch.profile)||!idOk(sketch.profile.id))throw new Error(t('Invalid sketch schema'));
     const p=sketch.profile;
     if(p.kind==='drawing'){checkSketchDrawing(p);return evaluateDrawing(p);}
+    // Seen straight onto its plane.
+    if(p.kind==='space'){checkSpaceProfile(p);if(isFacePlane(sketch.plane))throw new Error(t('A curve through space lies over a principal plane or a datum plane.'));return {contour:pathPoints(spacePath(p,v=>featureValue(v,doc))).map(([x,y])=>[x,y]),edgeIds:[]};}
     if(p.kind==='outline'||p.kind==='circle'||p.kind==='path')checkSketchDxfLayer(p);
     if(p.kind==='region')return evaluateSketchRegion(p.loops, value => featureValue(value, doc));
     if(p.kind==='rectangle') {const w=dimension(p.width,doc)/2,d=dimension(p.depth,doc)/2;return {contour:[[-w,-d],[w,-d],[w,d],[-w,d]],edgeIds:['bottom','right','top','left'].map(side=>`${p.id}:${side}`)};}
@@ -238,7 +246,7 @@ export function evaluateExtrusion(node:ExtrusionFeature&{id:string},doc:CadDocum
     if(node.featureVersion!==1)throw new Error(t('Unsupported extrusion definition version'));
     if(typeof node.sketchId!=='string'||!Object.hasOwn(doc.sketches??{},node.sketchId)||typeof node.symmetric!=='boolean')throw new Error(t('Extrusion requires an existing sketch and a symmetric flag'));
     const sketch=doc.sketches![node.sketchId];
-    if(sketch.profile.kind==='path')throw new Error(t('Close the sketch path before creating a solid.'));
+    if(isOpenProfile(sketch.profile))throw new Error(t('Close the sketch path before creating a solid.'));
     const rawPlane=sketch.plane;if(isFacePlane(rawPlane))throw new Error(onFace());
     let plane:SketchPlane,datumTransform:EvaluatedDatumTransform|undefined;
     if(isDatumPlane(rawPlane)){
@@ -257,7 +265,7 @@ export function evaluateRevolution(node:RevolutionFeature&{id:string},doc:CadDoc
     if(node.featureVersion!==1||typeof node.sketchId!=='string'||!Object.hasOwn(doc.sketches??{},node.sketchId))
       throw new Error(t('Revolution requires an existing sketch'));
     const sketch=doc.sketches![node.sketchId];
-    if(sketch.profile.kind==='path')throw new Error(t('Close the sketch path before creating a solid.'));
+    if(isOpenProfile(sketch.profile))throw new Error(t('Close the sketch path before creating a solid.'));
     const rawPlane=sketch.plane;if(isFacePlane(rawPlane))throw new Error(onFace());
     let plane:SketchPlane,datumTransform:EvaluatedDatumTransform|undefined;
     if(isDatumPlane(rawPlane)){
@@ -319,6 +327,10 @@ export function checkFeatures(doc:CadDocument) {
         if(doc.version<DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION)throw new Error(t('Sketches on a datum plane require document version 83'));
         if(!doc.datumPlanes||!Object.hasOwn(doc.datumPlanes,sketch.plane.datum))throw new Error(t`Datum plane not found: ${sketch.plane.datum}`);
       }
+      if(sketch.profile?.kind==='space'){
+        if(doc.version<SPACE_CURVE_DOCUMENT_VERSION)throw new Error(t('Curves through space require document version 98'));
+        const from=sketch.profile.on?.sketch;if(from!==undefined&&doc.sketches[from]?.profile?.kind==='space')throw new Error(t('Only a line of a flat sketch can be laid onto a body.'));
+      }
       if(sketch.profile?.kind==='path'){
       if(doc.version<15)throw new Error(t('Open sketch paths require document version 15'));
       if(doc.version<28&&sketch.profile.segmentConstraints!==undefined)throw new Error(t('Path segment constraints require document version 28'));
@@ -379,6 +391,7 @@ export function sketchExpressions(sketch:PlanarSketch):string[] {
     profile.kind==='path'?[...(profile.anchors??[]).flatMap(anchor=>[anchor.x,anchor.y]),
       ...(profile.segmentConstraints??[]).flatMap(constraint=>[constraint.distance,constraint.direction])]:
     profile.kind==='drawing'?[...(profile.rules??[]).flatMap(rule=>'value' in rule?[rule.value]:[]),...(profile.made??[]).flatMap(makerValues)]:
+    profile.kind==='space'?spaceScalars(profile):
     profile.kind==='outline'?outlineValues(profile):
     profile.kind==='region'?[...profile.loops.flatMap(loop=>loop.kind==='circle'?[...loop.center,loop.radius]:outlineValues(loop)),
       ...(profile.placements??[]).flatMap(placement=>placement.offset)]:[];
@@ -395,7 +408,8 @@ export function rewriteSketchExpressions(sketch:PlanarSketch,rewrite:(s:string)=
   }else if(profile.kind==='drawing'){
     for(const rule of profile.rules??[])if('value' in rule)rule.value=transform(rule.value);
     for(const maker of profile.made??[])mapMakerValues(maker,transform);
-  }else if(profile.kind==='path'){
+  }else if(profile.kind==='space')mapSpaceScalars(profile,transform);
+  else if(profile.kind==='path'){
     for(const anchor of profile.anchors??[]){
       anchor.x=transform(anchor.x);
       anchor.y=transform(anchor.y);
@@ -439,6 +453,7 @@ export function designGraph(doc:CadDocument):DesignGraphEntry[] {
   for(const n of Object.values(doc.nodes)){const deps=constructionInputs(n).map(id=>`feature:${id}`);
     if(isSketchFeature(n))deps.push(`sketch:${n.sketchId}`,...sketchFeatureExpressions(n).flatMap(references));
     if(n.kind==='rib')deps.push(`sketch:${n.sketchId}`,...ribExpressions(n).flatMap(references));
+    if(n.kind==='code'&&n.sweep)deps.push(...sweepSketchIds(n.sweep).map(id=>`sketch:${id}`),...sweepExpressions(n.sweep).flatMap(references));
     if(n.kind==='loft')deps.push(...nodeSketchIds(n).map(id=>`sketch:${id}`),...loftExpressions(n).flatMap(references));
     if((n.kind==='mirror'||n.kind==='split')&&typeof n.offset==='string')deps.push(...references(n.offset));
     if(n.kind==='pattern')deps.push(...patternExpressions(n.pattern).flatMap(references));

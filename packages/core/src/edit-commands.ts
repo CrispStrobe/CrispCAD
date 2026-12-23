@@ -12,14 +12,16 @@ import type {CadDocument} from './document.js';
 import {commandTokens} from './command-arguments.js';
 import {assertLicenceForImport,exportTerms,recordedSources} from './content-licence.js';
 import type {CommandToken} from './command-arguments.js';
-import {evaluateMirror,evaluatePattern,evaluateRevolution,FeatureEvaluationError} from './features.js';
+import {featureValue,isOpenProfile,evaluateMirror,evaluatePattern,evaluateRevolution,FeatureEvaluationError} from './features.js';
 import type {FeatureScalar,PatternSettings,SketchPlane} from './features.js';
 import {codeParameter,drivenProperties,evaluateParameters,propertyValue} from './parameters.js';
 import type {ParameterUnit,ParametricDesign} from './parameters.js';
 import {physicsMaterials} from './simulation.js';
 import type {ExplodeBodyBounds} from './assembly.js';
 import {deletionImpact,unknownDeletionImpact} from './deletion-impact.js';
-import {buildSketchLoftSource,buildSketchPipeSource,buildSketchSweepSource} from './loft-sweep.js';
+import {buildSketchLoftSource} from './loft-sweep.js';
+import {sweepOf,sweepSource} from './sweep-feature.js';
+import type {SweepInputs} from './sweep-feature.js';
 import {parseRibCommand} from './rib-feature.js';
 import {parseHelixCommand} from './helix-commands.js';
 import {buildProjectedSketchProfile,resolvePlaneChoice} from './sketch-project.js';
@@ -293,14 +295,15 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
  if(name==='thread'||name==='coil')return parseHelixCommand(session,name,tail);
  if(name==='rib')return parseRibCommand(session,tail);
  if(name==='sweep-path'||name==='pipe'){
-  const pipe=name==='pipe',usage=pipe?t('Usage: pipe "PathSketch" <diameter mm> [--wall <mm>] [--name "name"].'):t('Usage: sweep-path "ProfileSketch" "PathSketch" [--twist <deg>] [--scale <factor>] [--name "name"].');
-  const names2:string[]=[];let twist=0,scale=1,wall:number|undefined,customName:string|undefined;
-  for(let i=0;i<tokens.length;i++){
-   const tok=tokens[i],flag=tok.quoted?'':tok.value.toLowerCase(),number=(least:number,most:number)=>{const text=tokens[++i]?.value,v=Number(text);if(!text||!(v>=least&&v<=most))throw new Error(usage);return v;};
+  const pipe=name==='pipe',usage=pipe?t('Usage: pipe [edit "Pipe"] "PathSketch" <diameter mm> [--wall <mm>] [--name "name"].'):t('Usage: sweep-path [edit "Sweep"] "ProfileSketch" "PathSketch" [--twist <deg>] [--scale <factor>] [--name "name"].');
+  const names2:string[]=[];let twist:FeatureScalar=0,scale:FeatureScalar=1,wall:FeatureScalar|undefined,customName:string|undefined;
+  const editing=isWord(tokens[0],'edit')?bodyId(doc,tokens[1]?.value??''):undefined;if(editing&&!sweepOf(doc.nodes[editing]))throw new Error(t('Select a pipe or sweep that follows a line'));
+  for(let i=editing?2:0;i<tokens.length;i++){
+   const tok=tokens[i],flag=tok.quoted?'':tok.value.toLowerCase(),number=(least:number,most:number,unit?:'deg'|'scalar'):FeatureScalar=>{const text=tokens[++i]?.value;if(!text)throw new Error(usage);const raw=Number.isFinite(Number(text))?Number(text):text,v=featureValue(raw,doc,unit);if(!(v>=least&&v<=most))throw new Error(usage);return raw;};
    // Sweeps were made of so many straight pieces before document version 88; recorded commands still say how many.
    if(flag==='--steps'&&!pipe)number(2,64);
-   else if(flag==='--twist'&&!pipe)twist=number(-36000,36000);
-   else if(flag==='--scale'&&!pipe)scale=number(.01,100);
+   else if(flag==='--twist'&&!pipe)twist=number(-36000,36000,'deg');
+   else if(flag==='--scale'&&!pipe)scale=number(.01,100,'scalar');
    else if(flag==='--wall'&&pipe)wall=number(.01,50000);
    else if(flag==='--name'){customName=tokens[++i]?.value.trim();if(!customName)throw new Error(usage);}
    else if(flag.startsWith('--'))throw new Error(usage);
@@ -314,13 +317,12 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
    if(matches.length!==1)throw new Error(t`Choose one existing sketch ID or unique name: ${label}`);
    return matches[0].id;
   };
-  const pathId=resolveSketch(names2[pipe?0:1]),profileId=pipe?undefined:resolveSketch(names2[0]),diameter=pipe?Number(names2[1]):0;
-  if(pipe&&!(diameter>0))throw new Error(usage);
-  const built=profileId===undefined?buildSketchPipeSource(doc,pathId,diameter,wall):buildSketchSweepSource(doc,profileId,pathId,{twist,scale});
+  const pathId=resolveSketch(names2[pipe?0:1]),profileId=pipe?undefined:resolveSketch(names2[0]),diameter:FeatureScalar=pipe?Number.isFinite(Number(names2[1]))?Number(names2[1]):names2[1]:0;
+  const inputs:SweepInputs=profileId===undefined?{path:pathId,diameter,...(wall===undefined?{}:{wall})}:{path:pathId,profile:profileId,twist,scale};check(()=>sweepSource(doc,inputs));
   const named=customName?['--name',quote(customName)]:[];
-  const invocation=profileId===undefined?invocationOf('pipe',[quote(pathId),String(diameter),...(wall===undefined?[]:['--wall',String(wall)]),...named]):invocationOf('sweep-path',[quote(profileId),quote(pathId),...(twist?['--twist',String(twist)]:[]),...(scale!==1?['--scale',String(scale)]:[]),...named]);
+  const invocation=profileId===undefined?invocationOf('pipe',[...(editing?['edit',quote(editing)]:[]),quote(pathId),formatScalar(diameter),...(wall===undefined?[]:['--wall',formatScalar(wall)]),...named]):invocationOf('sweep-path',[...(editing?['edit',quote(editing)]:[]),quote(profileId),quote(pathId),...(twist?['--twist',formatScalar(twist)]:[]),...(scale!==1?['--scale',formatScalar(scale)]:[]),...named]);
   return {invocation,edits:true,run(target){
-   const madeId=target.addCode({version:built.version,language:'brickwright-cad-script',parameters:{},source:built.source},customName??(pipe?t('Pipe'):t('Sweep'))),made=target.state.document.nodes[madeId].name,along=doc.sketches![pathId].name;
+   if(editing)target.editSweep(editing,inputs,customName);const madeId=editing??target.addSweep(inputs,customName),made=target.state.document.nodes[madeId].name,along=doc.sketches![pathId].name;
    return profileId===undefined?t`Made ${made} along ${along}.`:t`Swept ${doc.sketches![profileId].name} along ${along} into ${made}.`;
   }};
  }
@@ -496,7 +498,7 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
   const usage=t('Usage: revolve <sketch ID or "name"> [angle] [axis <offset>].');
   if(!tokens.length)throw new Error(usage);
   const sketches=Object.values(doc.sketches??{}),target=tokens[0].value,byId=sketches.find(sketch=>sketch.id===target),matches=byId?[byId]:sketches.filter(sketch=>sketch.name===target);
-  if(matches.length!==1||matches[0].profile.kind==='path')throw new Error(t('Choose one closed sketch by ID or unique name.'));
+  if(matches.length!==1||isOpenProfile(matches[0].profile))throw new Error(t('Choose one closed sketch by ID or unique name.'));
   const sketchId=matches[0].id;let i=1,angle:FeatureScalar=360,axisOffset:FeatureScalar|undefined;
   if(i<tokens.length&&!isWord(tokens[i],'axis'))angle=scalar(tokens[i++],usage);
   if(isWord(tokens[i],'axis')){axisOffset=scalar(tokens[i+1],usage);i+=2;}

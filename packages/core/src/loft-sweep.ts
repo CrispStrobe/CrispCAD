@@ -9,6 +9,7 @@ import type {DrawnCircle,DrawnCurve} from './sketch-drawing.js';
 import type {CadDocument,Vec3} from './document.js';
 import {evaluateDatumPlane,evaluateSketch,featureValue,isDatumPlane,isFacePlane,resolveSketchPath,sketchPoint} from './features.js';
 import type {FeatureScalar,PlanarSketch,SketchPathProfile} from './features.js';
+import {mendPath,spacePath} from './space-curve.js';
 import {sketchBulgeMidpoint} from './sketch-outline.js';
 import type {SketchPoint} from './sketch-outline.js';
 import type {SweepPath} from './code-sweep.js';
@@ -80,7 +81,7 @@ const arcsSource=(points:readonly SketchPoint[],bulges:readonly number[])=>{
 /** A closed sketch as a CAD Script profile. Its circles and arcs stay true ones. */
 function sketchProfileSource(doc:CadDocument,drawn:PlanarSketch):string{
  const sketch=singleShapeSketch(drawn);
- const p=sketch.profile;if(p.kind==='path')throw new Error(t`Sketch ${sketch.name} is not a closed profile.`);
+ const p=sketch.profile;if(p.kind==='path'||p.kind==='space')throw new Error(t`Sketch ${sketch.name} is not a closed profile.`);
  const {contour,holes=[],loopIds}=evaluateSketch(sketch,doc);
  if(contour.length<3)throw new Error(t`Sketch ${sketch.name} is not a closed profile.`);
  const circle=(centre:readonly FeatureScalar[],radius:FeatureScalar,segments:number)=>{const [x,y]=centre.map(v=>featureValue(v,doc)),round=`circle2d(${num(featureValue(radius,doc))}, ${Math.max(48,segments)})`;return x||y?`move2d(${num(x)}, ${num(y)}, ${round})`:round;};
@@ -113,7 +114,11 @@ function planePlacer(doc:Pick<CadDocument,'datumPlanes'|'parametric'>,plane:Plan
 }
 /** A sketch's lines and arcs where they lie in the model, and where any point of its plane does. */
 export function sketchPath(doc:CadDocument,sketch:PlanarSketch):{path:SweepPath;place(q:SketchPoint):Vec3}{
- const p=(drawnPath(sketch)??singleShapeSketch(sketch).profile) as Exclude<PlanarSketch['profile'],{kind:'drawing'}>;let points:SketchPoint[],bulges:readonly number[]=[],closed=true;
+ if(sketch.profile.kind==='space'){
+  const at=planePlacer(doc,sketch.plane),put=(p:Vec3)=>at(...p),{start,segments}=spacePath(sketch.profile,v=>featureValue(v,doc));
+  return {path:{start:put(start),segments:segments.map(s=>s.kind==='arc'?{kind:'arc',via:put(s.via),to:put(s.to)}:{kind:'line',to:put(s.to)})},place:q=>at(q[0],q[1],0)};
+ }
+ const p=(drawnPath(sketch)??singleShapeSketch(sketch).profile) as Exclude<PlanarSketch['profile'],{kind:'drawing'|'space'}>;let points:SketchPoint[],bulges:readonly number[]=[],closed=true;
  if(p.kind==='region')throw new Error(t`Path sketch ${sketch.name} has several outlines. Use a sketch with one line or outline.`);
  if(p.kind==='circle'){const [x,y]=p.center??[0,0],r=featureValue(p.radius,doc);points=[[x+r,y],[x-r,y]];bulges=[1,1];}
  else if(p.kind==='rectangle')points=evaluateSketch(sketch,doc).contour;
@@ -123,7 +128,7 @@ export function sketchPath(doc:CadDocument,sketch:PlanarSketch):{path:SweepPath;
  const at=planePlacer(doc,sketch.plane),place=(q:SketchPoint):Vec3=>at(q[0],q[1],0);
  const steps=closed?points.length:points.length-1,segments:SweepPath['segments']=[];
  for(let i=0;i<steps;i++){const a=points[i],b=points[(i+1)%points.length],bulge=bulges[i]??0,to=place(b);segments.push(bulge?{kind:'arc',via:place(sketchBulgeMidpoint(a,b,bulge)),to}:{kind:'line',to});}
- return {path:{start:place(points[0]),segments},place};
+ return {path:mendPath({start:place(points[0]),segments}),place};
 }
 function sketchPathSource(doc:CadDocument,sketch:PlanarSketch):string{
  const {path}=sketchPath(doc,sketch);

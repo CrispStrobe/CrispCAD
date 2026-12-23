@@ -7,7 +7,8 @@ import type {CadDocument,SolidNode,Vec3} from './document.js';
 import {LOFT_DOCUMENT_VERSION} from './document-version.js';
 import {checkCodeDisplay} from './exact-feature.js';
 import type {ExactFeatureDisplay} from './exact-feature.js';
-import {FeatureEvaluationError,evaluateSketch,featureValue,sketchExpressions} from './features.js';
+import {sweepSketchIds} from './sweep-feature.js';
+import {isOpenProfile,FeatureEvaluationError,evaluateSketch,featureValue,sketchExpressions} from './features.js';
 import type {FeatureScalar,PlanarSketch} from './features.js';
 import {geometrySignature} from './hash.js';
 import {t} from './i18n.js';
@@ -43,7 +44,7 @@ export function checkLoftShape(raw:Record<string,unknown>,version:number,hasSket
   scalar(raw.start)&&scalar(raw.end)&&(raw.straight===undefined||raw.straight===true)&&(raw.display===undefined||checkCodeDisplay(raw.display));
 }
 /** Every sketch a body is made from directly. */
-export const nodeSketchIds=(node:SolidNode):string[]=>node.kind==='loft'?[...node.sections.map(s=>s.sketchId),...(node.guides??[])]:'sketchId' in node&&node.sketchId?[node.sketchId]:[];
+export const nodeSketchIds=(node:SolidNode):string[]=>node.kind==='code'?node.sweep?sweepSketchIds(node.sweep):[]:node.kind==='loft'?[...node.sections.map(s=>s.sketchId),...(node.guides??[])]:'sketchId' in node&&node.sketchId?[node.sketchId]:[];
 /** The same loft on other sketches (copies). */
 export function mapLoftSketches(node:LoftInputs,map:(id:string)=>string):void{
  node.sections=node.sections.map(s=>({...s,sketchId:map(s.sketchId)}));if(node.guides)node.guides=node.guides.map(map);
@@ -70,7 +71,7 @@ export function evaluateLoft(node:LoftInputs&{id:string},doc:CadDocument):Evalua
   if(node.sections.length<2)throw new Error(t('Loft requires at least two closed sketches.'));
   const sections=node.sections.map(({sketchId,offset})=>{
    const sketch=sketchOf(sketchId),{origin,u,v}=sketchPlaneFrame(doc,sketch.plane);
-   if(sketch.profile.kind==='path')throw new Error(t`Sketch ${sketch.name} is not a closed profile.`);
+   if(isOpenProfile(sketch.profile))throw new Error(t`Sketch ${sketch.name} is not a closed profile.`);
    if(sketch.profile.kind==='drawing'){const areas=drawingRegions(sketch.profile).length;if(!areas)throw new Error(t`Sketch ${sketch.name} is not a closed profile.`);if(areas>1)throw new Error(t`Sketch ${sketch.name} has ${areas} separate areas. A loft runs through one.`);}
    else evaluateSketch(sketch,doc);
    const n:Vec3=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],by=offset===undefined?0:featureValue(offset,doc);
@@ -146,6 +147,6 @@ export function parseLoftCommand(doc:CadDocument,tail:string):LoftCommand{
 }
 const works=(check:()=>boolean)=>{try{return check();}catch{return false;}};
 /** The closed sketches a loft can run through. */
-export const loftSectionSketches=(doc:CadDocument):PlanarSketch[]=>Object.values(doc.sketches??{}).filter(sketch=>works(()=>{sketchPlaneFrame(doc,sketch.plane);return sketch.profile.kind!=='path'&&(sketch.profile.kind!=='drawing'||drawingRegions(sketch.profile).length===1);}));
+export const loftSectionSketches=(doc:CadDocument):PlanarSketch[]=>Object.values(doc.sketches??{}).filter(sketch=>works(()=>{sketchPlaneFrame(doc,sketch.plane);return !isOpenProfile(sketch.profile)&&(sketch.profile.kind!=='drawing'||drawingRegions(sketch.profile).length===1);}));
 /** The open sketches a loft can follow. */
 export const loftGuideSketches=(doc:CadDocument):PlanarSketch[]=>Object.values(doc.sketches??{}).filter(sketch=>works(()=>{const {path}=sketchPath(doc,sketch);return apart(path.start,path.segments[path.segments.length-1].to)>1e-6;}));

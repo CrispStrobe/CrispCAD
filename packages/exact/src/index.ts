@@ -15,6 +15,9 @@ import type {ExactFeatureLimits,FaceNotes} from './lower-document.js';
 import {createBrepCache,importStepBodies} from './step-import.js';
 import {drawingMeshTolerance,exactDrawingData} from './drawing.js';
 import {facewiseMesh} from './face-mesh.js';
+import {layCurve} from './lay-curve.js';
+import {MAX_SPACE_POINTS} from '@brickwright/cad-core';
+import type {SpacePoint} from '@brickwright/cad-core';
 import {exactSectionData} from './section.js';
 import type {ExactDrawingData} from './drawing.js';
 import type {ExactSectionData} from '@brickwright/cad-core';
@@ -144,6 +147,8 @@ export interface ExactBackend {
  /** The B-rep edges of top-level bodies (or exact-feature sources) with their stable references, for picking. */
  edges(doc:CadDocument,ids:readonly string[],options?:ExactRunOptions):ExactEdgesResult;
  /** Exact features whose edges are named by face numbers from before version 59: their edges as they are named now, or why not. */
+ /** A line laid onto one body, as the kernel lists that body. */
+ layCurve(doc:CadDocument,ids:readonly string[],curve:ExactCommandRequest['curve'],options?:ExactRunOptions):{kernel:ExactKernelInfo;points:SpacePoint[];closed:boolean;cut:boolean};
  edgeNames(doc:CadDocument,ids:readonly string[],options?:ExactRunOptions):{kernel:ExactKernelInfo;features:{id:string;references?:ExactEdgeReference[];problem?:string}[]};
  featureDisplays(doc:CadDocument,ids?:readonly string[],options?:ExactRunOptions):ExactFeatureDisplayResult;
  /** Edges, faces and a face-wise mesh of each body for a hidden-line drawing; a body the kernel
@@ -263,6 +268,12 @@ export function createExactBackendFromKernel(kernel:ExactKernel,mesh:MeshSource,
      return {number:n+1,curve:edge.curve,length:edge.length,points:edge.points.map(p=>[...p]),...(ref.reference?{reference:ref.reference}:{unreferable:ref.reason})};
     })};
    }))};
+  },
+  layCurve(input,ids,curve,options={}){
+   const doc=validateDocument(input),[id]=ids;
+   if(ids.length!==1||!doc.roots.includes(id)||!curve||!Array.isArray(curve.path?.segments)||!curve.path.segments.length||curve.path.segments.length>MAX_SPACE_POINTS)throw new ExactKernelError('invalid-input',t('Name one body and a line to lay onto it.'));
+   breps.warm(reachable(doc,[id]));
+   return {kernel:info,...kernel.scope(()=>layCurve(kernel,lowerDocumentNode(kernel,doc,id,{named:true,limits:options.limits,breps}),curve.path,[...curve.down] as Vec3))};
   },
   flatPatterns(input,ids,request,options={}){
    const {doc,targets}=prepare(input,ids);
@@ -544,6 +555,7 @@ export function runExactRequest(backend:ExactBackend,request:ExactCommandRequest
   :request.operation==='import-freecad'?{operation:'import-freecad' as const,...backend.importFreecad(stepInput(request),request.step!.name,options)}
   :request.operation==='import-step-features'?{operation:'import-step-features' as const,...backend.importStepFeatures(stepInput(request),request.step!.name,Object.keys(request.document.parametric?.parameters??{}),options)}
   :request.operation==='faces'?{operation:'faces' as const,...backend.faces(request.document,request.bodies,options,request.faceMesh===true)}
+  :request.operation==='lay-curve'?{operation:'lay-curve' as const,...backend.layCurve(request.document,request.bodies,request.curve,options)}
   :request.operation==='freeform'?{operation:'freeform' as const,kernel:backend.info,...freeformResult(backend,request)}
   :request.operation==='step-evidence'?{operation:'step-evidence' as const,...backend.stepEvidence(request.step?{bytes:stepInput(request),file:request.step.name}:{doc:request.document,ids:request.bodies},options)}
   :{operation:'export-step' as const,...backend.exportStep(request.document,request.bodies,options)};

@@ -14,7 +14,7 @@ function replacement(before:SketchProfile|SketchLoop,incoming:SketchProfile|Sket
   const loops=before.loops.map((loop,index)=>replacement(loop,incoming.loops[index]));
   return {...incoming,id:before.id,loops};
  }
- if(before.kind==='drawing')throw new Error(t('This sketch has constraints. Add the artwork as a new sketch.'));
+ if(before.kind==='drawing'||before.kind==='space')throw new Error(t('This sketch has constraints. Add the artwork as a new sketch.'));
  if(before.kind==='outline'&&(before.relations?.length||before.dxfWidths)||
     before.kind==='path'&&(before.anchors?.length||before.segmentConstraints?.length||before.dxfWidths)||
     before.kind==='circle'&&(typeof before.radius!=='number'||before.center?.some(axis=>typeof axis!=='number')))

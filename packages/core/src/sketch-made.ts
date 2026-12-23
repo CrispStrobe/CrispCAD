@@ -7,6 +7,7 @@
  * What a maker `abc123` makes is named by its place in it, curves `abc123x…` and points `abc123y…`, so that faces, sizes and rules stay where they are
  * when the count or a size changes. The solver takes made points as given (sketch-rules.ts).
  */
+import type {LaidCurve} from './space-curve.js';
 import {t} from './i18n.js';
 import {TAU,dist,at as onShape,lengthOf,nearestOn,shapeOf} from './sketch-curves.js';
 import type {Shape} from './sketch-curves.js';
@@ -227,8 +228,12 @@ export function mapMakerFaces(profile:Pick<SketchDrawingProfile,'made'>,map:(id:
   maker.edges=maker.edges.map(edge=>edge&&mapEdgeReferenceIds({references:[edge]},map).references[0]);
  }
 }
-/** The other bodies whose edges a sketch uses. */
-export const otherBodies=(profile:{made?:readonly DrawnMaker[]}|{kind:string}):(DrawnMaker&{kind:'face'}&OtherBody)[]=>('made' in profile?profile.made??[]:[]).filter((m):m is DrawnMaker&{kind:'face'}&OtherBody=>m.kind==='face'&&m.body!==undefined);
+/** The other bodies whose edges a sketch uses, or that it is laid onto. */
+export const otherBodies=(profile:{made?:readonly DrawnMaker[]}|{kind:string}):(OtherBody&{edges?:(ExactEdgeReference|null)[]})[]=>{
+ // A curve laid onto a body follows it as edges do.
+ const laid=(profile as {on?:LaidCurve}).on;if(laid)return [laid];
+ return ('made' in profile?profile.made??[]:[]).filter((m):m is DrawnMaker&{kind:'face'}&OtherBody=>m.kind==='face'&&m.body!==undefined);
+};
 
 // ---- Patterns -----------------------------------------------------------------------------------------
 export const MAX_PATTERN_COPIES=400;

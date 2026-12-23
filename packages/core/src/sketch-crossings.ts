@@ -3,7 +3,8 @@
 import type {CadDocument,Vec3} from './document.js';
 import type {FaceFrame} from './face-sketch.js';
 import {evaluateLoft} from './loft-feature.js';
-import {sketchPlaneFrame} from './loft-sweep.js';
+import {sketchPath,sketchPlaneFrame} from './loft-sweep.js';
+import {pathCrossings} from './space-curve.js';
 import {drawingFromProfile} from './sketch-edit.js';
 import {drawnMeetings} from './sketch-drawing.js';
 import type {SketchPoint} from './sketch-outline.js';
@@ -17,6 +18,7 @@ export function sketchCrossings(doc:CadDocument,plane:FaceFrame,except?:string):
  for(const sketch of Object.values(doc.sketches??{}))if(sketch.id!==except)try{places.push({sketch,frame:sketchPlaneFrame(doc,sketch.plane)});}catch{/* On a face. */}
  for(const node of Object.values(doc.nodes))if(node.kind==='loft')evaluateLoft(node,doc).sections.forEach((section,i)=>{if(node.sections[i].offset!==undefined&&section.sketch.id!==except)places.push(section);});
  for(const {sketch,frame} of places){
+  if(sketch.profile.kind==='space'){for(const p of pathCrossings(sketchPath(doc,sketch).path,plane)){const d=minus(p,plane.origin),at:SketchPoint=[dot(d,plane.u),dot(d,plane.v)];if(!found.some(f=>Math.hypot(f.at[0]-at[0],f.at[1]-at[1])<1e-7))found.push({at,sketch:sketch.name});}continue;}
   // In the other sketch, this plane is the line a x + b y = c.
   const a=dot(plane.n,frame.u),b=dot(plane.n,frame.v),c=dot(plane.n,minus(plane.origin,frame.origin)),l=a*a+b*b;if(l<1e-12)continue;
   const drawing=drawingFromProfile(sketch.profile,doc),spots=Object.values(drawing.points),foot:SketchPoint=[a*c/l,b*c/l];

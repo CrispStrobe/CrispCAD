@@ -961,6 +961,10 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     get partPicking(){return !!partPick;},
     /** The bodies under a place in the view, nearest first, also those behind others. */
     bodiesAt(clientX:number,clientY:number):readonly string[]{const rect=canvas.getBoundingClientRect();edgeRay(clientX-rect.left,clientY-rect.top);return [...new Set(raycastMeshes(meshes.values()).flatMap(hit=>hit.object.userData.id?[hit.object.userData.id as string]:[]))];},
+    /** The line of sight through a place in the view. */
+    rayAt(clientX:number,clientY:number):{origin:Vec3;direction:Vec3}{const rect=canvas.getBoundingClientRect();camera.updateMatrixWorld();const {origin,direction}=edgeRay(clientX-rect.left,clientY-rect.top);return {origin:origin.toArray() as Vec3,direction:direction.toArray() as Vec3};},
+    /** The nearest body under a place in the view, and where it is met. */
+    surfaceAt(clientX:number,clientY:number):{id:string;point:Vec3}|undefined{const rect=canvas.getBoundingClientRect();camera.updateMatrixWorld();edgeRay(clientX-rect.left,clientY-rect.top);const hit=raycastMeshes(meshes.values()).filter(h=>h.object.visible&&h.object.userData.id).sort((a,b)=>a.distance-b.distance)[0];return hit&&{id:hit.object.userData.id as string,point:hit.point.toArray() as Vec3};},
     /** One finger or the first button draws instead of turning the view (a sketch); two fingers and the other buttons still move it. */
     holdTurning():()=>void{const before=orbit.enableRotate;orbit.enableRotate=false;return ()=>{orbit.enableRotate=before;};},
     /** Called after each drawn frame; returns a function that removes the listener. */

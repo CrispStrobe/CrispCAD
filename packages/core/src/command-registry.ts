@@ -8,6 +8,8 @@
  *
  * Descriptions, labels and prompts are English i18n keys; translate with t().
  */
+import {runCurveCommand} from './curve-commands.js';
+import {isOpenProfile} from './features.js';
 import {runLoftCommand} from './loft-commands.js';
 import {parseLoftCommand} from './loft-feature.js';
 import {identityTransform,newId} from './document.js';
@@ -122,8 +124,8 @@ const drafting:readonly Draft[]=[
  {name:'convert-solid',aliases:['mesh-to-solid'],description:'Convert a flat Z-prismatic imported triangle mesh into an editable sketch + extrusion solid',usage:'convert-solid ["name"|id]',category:'feature',editsModel:true,arguments:[arg('target','bodies',{optional:true})],headless:true},
  {name:'loft',aliases:[],description:'Loft a solid across two or more closed sketches at ascending Z heights',usage:'loft "Sketch1" "Sketch2" ["Sketch3" …] [--step <mm> | --heights z0,z1,…] [--smooth] [--name "name"]',category:'feature',editsModel:true,arguments:[arg('sketches','sketch',{repeated:true})],headless:true},
  {name:'loft-through',aliases:[],description:'Loft through closed sketches where they lie, along guide curves or square to the first and last sketch; the loft follows its sketches',usage:'loft-through [edit "Loft"] "Sketch1" [--offset <mm>] "Sketch2" … [--guide "Path"] … [--start <strength>] [--end <strength>] [--straight] [--name "name"]',category:'feature',editsModel:true,arguments:[arg('sketches','sketch',{repeated:true})],headless:true,kernel:'exact'},
- {name:'sweep-path',aliases:[],description:'Sweep a closed profile sketch along a path sketch into a solid',usage:'sweep-path "ProfileSketch" "PathSketch" [--twist <deg>] [--scale <factor>] [--name "name"]',category:'feature',editsModel:true,arguments:[arg('profile','sketch'),arg('path','sketch')],headless:true},
- {name:'pipe',aliases:[],description:'Make a round pipe or rod along a path sketch',usage:'pipe "PathSketch" <diameter mm> [--wall <mm>] [--name "name"]',category:'feature',editsModel:true,arguments:[arg('path','sketch'),arg('diameter','number',{min:.02,max:100000})],headless:true},
+ {name:'sweep-path',aliases:[],description:'Sweep a closed profile sketch along a path sketch into a solid',usage:'sweep-path [edit "Sweep"] "ProfileSketch" "PathSketch" [--twist <deg>] [--scale <factor>] [--name "name"]',category:'feature',editsModel:true,arguments:[arg('profile','sketch'),arg('path','sketch')],headless:true},
+ {name:'pipe',aliases:[],description:'Make a round pipe or rod along a path sketch',usage:'pipe [edit "Pipe"] "PathSketch" <diameter mm> [--wall <mm>] [--name "name"]',category:'feature',editsModel:true,arguments:[arg('path','sketch'),arg('diameter','number',{min:.02,max:100000})],headless:true},
  {name:'thread',aliases:['screw-thread'],description:'Model an ISO metric screw thread: a threaded rod, or the thread in a hole, with a gap for printing',usage:'thread <M8|M8x1|8x1.25> <length|through <thickness>> [internal] [left] [gap <mm>] [ends both|start|end|none] [at X,Y,Z] [axis X,Y,Z] [in body] [--name "name"]',category:'create',editsModel:true,arguments:[arg('size','keyword'),arg('length','number',{optional:true,min:.05,max:100000})],headless:true},
  {name:'coil',aliases:['helix','spring'],description:'Make a spring: a round or flat wire wound about an axis, straight or tapered',usage:'coil <radius> wire <mm|WxH> turns <n> pitch <mm>|height <mm> [end <radius>] [left] [at X,Y,Z] [axis X,Y,Z] [--name "name"]',category:'create',editsModel:true,arguments:[arg('radius','number',{min:.01,max:100000})],headless:true},
  {name:'rib',aliases:['web','gusset'],description:'Make a rib: a wall along an open sketch line that runs on to the walls of a body and becomes part of it',usage:'rib ["body"|id] "Line sketch" <thickness> [back|front|left|right] [draft <degrees>] [--name "name"]',category:'feature',editsModel:true,arguments:[arg('targets','bodies',{optional:true}),arg('line','sketch'),arg('thickness','number',{min:.01,max:100000}),arg('side','keyword',{optional:true,values:['back','front','left','right']})],headless:true},
@@ -136,6 +138,7 @@ const drafting:readonly Draft[]=[
  {name:'rectangle',aliases:['rect'],description:'Draw an XY sketch rectangle',usage:'rectangle [corner] [opposite]',category:'sketch',editsModel:true,arguments:[{...xy('corner'),optional:false},{...xy('opposite'),optional:false}],headless:true},
  {name:'circle',aliases:['c'],description:'Draw an XY sketch circle',usage:'circle [center] [radius]',category:'sketch',editsModel:true,arguments:[{...xy('center'),optional:false},arg('radius','number',{min:.01,max:100000})],headless:true},
  {name:'extrude',aliases:['ex'],description:'Extrude a closed sketch',usage:'extrude [sketch ID or "name"] [height]',category:'feature',editsModel:true,arguments:[arg('sketch','sketch'),arg('height','number',{min:.01,max:100000})],headless:true},
+ {name:'draw-curve',aliases:[],description:'Draw a curve through space from points X,Y,Z that are corners, rounded or smooth, or lay the line of a sketch onto a body; pipes, sweeps and lofts can follow it',usage:'draw-curve new "name" [--plane XY|XZ|YZ|"datum"] [--smooth] [--closed] : X,Y,Z [smooth|radius <mm>] [straight] ; … | draw-curve edit "curve" : <points> | draw-curve show "curve" | draw-curve lay "sketch" on "body" [--below] [--replace "curve"] [--name "name"]',category:'feature',editsModel:true,arguments:[arg('curve','keyword'),arg('points','keyword',{optional:true,repeated:true})],headless:true},
  {name:'draw-sketch',aliases:[],description:'Draw a sketch with lines, arcs, circles, curves, text and patterns, and give it sizes and rules; several steps with ; between them are solved together and saved as one Undo step. Points are named by place (X,Y), lines by a place on them (@X,Y)',usage:'draw-sketch show <sketch> | draw-sketch new "name" [--plane XY|XZ|YZ|"datum"] [--face <face> [--body "body"] [--on X,Y,Z on a curved face]] : <steps> | draw-sketch <sketch> <steps>. Steps: line X,Y X,Y … [close]; arc from through to; circle X,Y <diameter>; rect X,Y X,Y; middle-rect; polygon; star; slot; ellipse; curve X,Y … [close]; text X,Y "words" [height] [angle] [font]; rows <line> … count <n> across <mm> [rows <n> up <mm>]; round <line> … about X,Y count <n> [angle]; edges all|@X,Y … [of "body"]; rule <rule> <points and lines>; size <value> <points and lines> [x|y]; set <size, pattern or text> …; fillet|chamfer <size> X,Y …; trim|split @X,Y …; offset <distance> <line>; mirror <axis> <line> …; move <dx>,<dy> <line> …; helper|apart|remove …',category:'sketch',editsModel:true,arguments:[arg('sketch','keyword'),arg('steps','keyword',{optional:true,repeated:true})],headless:true},
  {name:'constraint',aliases:['constraints'],description:'Add, list, remove or clear geometric constraints on a closed outline sketch (horizontal, vertical, length, parallel, perpendicular, equal, angle, concentric, midpoint, symmetric)',usage:'constraint list|clear <sketch> | constraint remove <sketch> <n> | constraint add <sketch> horizontal|vertical|length|parallel|perpendicular|equal|angle|concentric|midpoint|symmetric …',category:'sketch',editsModel:true,arguments:[arg('action','keyword',{values:['add','list','remove','clear']}),arg('options','keyword',{optional:true,repeated:true})],headless:true},
  {name:'rollback',aliases:[],description:'View a body as it was right after an earlier step (view state only, never saved), or return to the end',usage:'rollback <step name|id> | rollback end',category:'view',editsModel:false,arguments:[arg('step','keyword')],headless:false},
@@ -289,6 +292,8 @@ const palette:readonly PaletteDraft[]=[
  {command:'add-text',label:'Add 3D Text',alias:'text label letters emboss font 3d text'},
  {command:'convert-solid',label:'Convert mesh to solid',alias:'convert mesh solid brep prismatic stl fillet round',requires:'hasBodies'},
  {command:'loft-sketches',label:'Loft…',alias:'loft guide rail tangent blend sections sketches smooth transition'},
+ {command:'space-curve',label:'Curve through space',alias:'3d sketch curve spline line wire path rail space bend tube'},
+ {command:'lay-curve',label:'Lay a line onto a body',alias:'project drape wrap curve sketch line face surface body'},
  {command:'sweep-sketch',label:'Sweep along path…',alias:'sweep pipe rail path profile sketch'},
  {command:'datum-planes',label:'Datum plane…',alias:'datum construction plane offset angled workplane'},
  {command:'project-sketch',label:'Project master sketch…',alias:'project master sketch clearance offset cross body reuse'},
@@ -454,7 +459,7 @@ export function prepareCommand(session:CadSession,name:string,context:CommandCon
    if(quoted&&parts.length!==1)throw new Error(t('Choose one closed sketch by ID or unique name.'));
    const target=quoted?parts[0]:text.trim();
    const sketches=Object.values(session.state.document.sketches??{}),byId=sketches.find(sketch=>sketch.id===target),matches=byId?[byId]:sketches.filter(sketch=>sketch.name===target);
-   if(matches.length!==1||matches[0].profile.kind==='path')throw new Error(t('Choose one closed sketch by ID or unique name.'));
+   if(matches.length!==1||isOpenProfile(matches[0].profile))throw new Error(t('Choose one closed sketch by ID or unique name.'));
    return [matches[0].id];
   }},{message:t('Height (mm).'),parse:dimension}],values=>{session.extrudeSketch((values[0] as string[])[0],{distance:values[1] as number});},
    values=>`${(values[0] as string[])[0]} ${formatNumber(values[1] as number)}`);
@@ -611,6 +616,11 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
   if(spec.name==='draw-sketch'){
    const record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;
    const done=await runDrawCommand(session,tail,{solve:options.solveOutline,letters:options.letters,exact:options.exact,signal:options.signal,record});
+   return {command:spec.name,invocation:done.invocation,output:done.output,edited:done.edited};
+  }
+  if(spec.name==='draw-curve'){
+   const record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;
+   const done=await runCurveCommand(session,tail,{exact:options.exact,signal:options.signal,record});
    return {command:spec.name,invocation:done.invocation,output:done.output,edited:done.edited};
   }
   if(spec.name==='face-sketch'){

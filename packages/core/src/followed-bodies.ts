@@ -16,16 +16,16 @@ import type {OtherBody} from './sketch-made.js';
 
 /** Whether a body is made with a sketch, also by way of bodies that its own sketches follow. */
 export function bodyUsesSketch(doc:Pick<CadDocument,'nodes'|'sketches'>,body:string,sketch:string):boolean{
- const seen=new Set<string>(),visit=(id:string):boolean=>{
+ const seen=new Set<string>(),uses=(key:string):boolean=>{const profile=doc.sketches?.[key]?.profile;return key===sketch||!!profile&&(otherBodies(profile).some(m=>visit(m.body))||profile.kind==='space'&&!!profile.on&&uses(profile.on.sketch));},visit=(id:string):boolean=>{
   const node=doc.nodes[id];if(seen.has(id)||!node)return false;seen.add(id);
-  return nodeSketchIds(node).some(key=>key===sketch||!!doc.sketches?.[key]&&otherBodies(doc.sketches[key].profile).some(m=>visit(m.body)))||modelInputs(node).some(visit);
+  return nodeSketchIds(node).some(uses)||modelInputs(node).some(visit);
  };
  return visit(body);
 }
 /** A body cannot be made from its own edges. */
 export function checkFollowedBodies(doc:Pick<CadDocument,'nodes'|'sketches'>):void{
  for(const sketch of Object.values(doc.sketches??{}))for(const {body} of otherBodies(sketch.profile))if(bodyUsesSketch(doc,body,sketch.id))
-  throw new Error(t`“${sketch.name}” cannot use edges of ${doc.nodes[body]?.name??body}: that body is made with this sketch.`);
+  throw new Error(sketch.profile.kind==='space'?t`“${sketch.name}” cannot be laid onto ${doc.nodes[body]?.name??body}: that body is made with this curve.`:t`“${sketch.name}” cannot use edges of ${doc.nodes[body]?.name??body}: that body is made with this sketch.`);
 }
 /** The top-level bodies whose edges a sketch can use: not the one it lies on, and none that is made with it. */
 export const bodiesToFollow=(doc:CadDocument,sketch?:string,own?:string):string[]=>doc.roots.filter(id=>{
@@ -55,7 +55,7 @@ export function copyFollowedBodies(from:CadDocument,to:CadDocument,ids:ReadonlyM
   const profile=to.sketches?.[id]?.profile;if(!profile)continue;
   for(const maker of otherBodies(profile)){
    const body=ids.get(maker.body);if(!body)continue;if(from.nodes[maker.body]&&maker.was===bodyFollowKey(from,maker.body))current.push(maker);
-   maker.body=body;maker.edges=maker.edges.map(edge=>edge&&mapEdgeReferenceIds({references:[edge]},key=>ids.get(key)).references[0]);
+   maker.body=body;if(maker.edges)maker.edges=maker.edges.map(edge=>edge&&mapEdgeReferenceIds({references:[edge]},key=>ids.get(key)).references[0]);
   }
  }
  // The key of a body tells whether its own sketches are up to date: those further down first.

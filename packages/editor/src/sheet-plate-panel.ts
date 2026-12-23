@@ -2,7 +2,7 @@
 // Sheet: a plate of sheet metal from a closed sketch, a rectangle or a flat body. Material and thickness;
 // inside radius and K-factor follow from them and can be changed under More. No window over the model: the
 // panel takes the side panel's place (a low sheet at the bottom of a narrow editor), the plate shows at once.
-import {commitSheetPlate,createCadSession,defaultPartPhysics,featureValue,newId,runExactFeatureCommand,t} from '@brickwright/cad-core';
+import {commitSheetPlate,createCadSession,defaultPartPhysics,featureValue,isOpenProfile,newId,runExactFeatureCommand,t} from '@brickwright/cad-core';
 import type {CadDocument,CadSession,ExactCommandHost,ExactFeatureSettings,FeatureScalar,PartPhysics,PlanarSketch,SheetKFactor} from '@brickwright/cad-core';
 import type {GeometryResult} from '@brickwright/cad-geometry';
 import {toolIcon} from './icons.js';
@@ -17,7 +17,7 @@ const MATERIALS=[
  {id:'aluminium',name:()=>t('Aluminium'),density:2700,ratio:1.5},
  {id:'brass',name:()=>t('Brass'),density:8500,ratio:1},
 ] as const;
-const closed=(sketch:PlanarSketch)=>sketch.profile.kind!=='path';
+const closed=(sketch:PlanarSketch)=>!isOpenProfile(sketch.profile);
 export interface SheetPlatePanelOptions {
  readonly session:CadSession;readonly main:HTMLElement;readonly canvas:HTMLElement;
  exact():ExactCommandHost;

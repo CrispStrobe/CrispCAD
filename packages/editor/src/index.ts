@@ -111,6 +111,8 @@ import {designInputs} from './design-inputs.js';
 import {mountAlignPanel} from './align-panel.js';
 import {mountRulerPanel} from './ruler-panel.js';
 import {mountLoftSweepPanel} from './loft-panel.js';
+import {mountLayPanel} from './lay-panel.js';
+import {mountCurveTool} from './curve-tool.js';
 import {mountLoftThroughPanel} from './loft-through-panel.js';
 import {mountDatumPanel} from './datum-panel.js';
 import {mountProjectSketchPanel} from './project-panel.js';
@@ -209,7 +211,7 @@ export interface CadEditorOptions {
 export interface CadCommandState {canUndo:boolean;canRedo:boolean;hasSelection:boolean;canDelete:boolean;canCombine:boolean;canExport:boolean;hasBodies:boolean;ready:boolean}
 /** The sheet that datums and tolerance frames go on from the menu: the first exact assembly sheet. */
 function exactDrawingSheet(doc:CadDocument){return doc.drawings?.find(sheet=>sheet.exactEdges===true&&isAssemblyDrawingSource(sheet.source));}
-export type CadCommand='freeform-prototype'|'sketch-form'|'rib'|'edit-rib'|'new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-freecad'|'import-lyl'|'import-kicad'|'import-ldraw'|'ldraw-part'|'import-kcad'|'kcad-workspace'|'licences'|'connect-agent'|'first-steps'|'export'|'slice-print'|'open-in-slicer'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'workplane-face'|'section-analysis'|'objects'|'properties'|'drop'|'align-bodies'|'measure-ruler'|'add-text'|'parameters'|'printer'|'shapes'|'sketch'|'sketch-path'|'revolve'|'loft-sketches'|'sweep-sketch'|'datum-planes'|'project-sketch'|'model-review'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'round-edges'|'bevel-edges'|'tilt-faces'|'hollow-body'|'defeature-faces'|'offset-faces'|'sheet-plate'|'flange'|'hem-sheet'|'bend-sheet'|'cut-out-sheet'|'sketch-on-face'|'script-number'|'flat-pattern'|'surface-edges'|'surface-points'|'thicken-sheet'|'join-sheets'|'fillet-sheets'|'cut-with-sheet'|'trim-sheet'|'extend-sheet'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'thread'|'coil'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'convert-solid'|'repair-mesh'|'lay-flat'|'fit-bed'|'print-estimate'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance'|'building-instructions'|'joint';
+export type CadCommand='freeform-prototype'|'sketch-form'|'rib'|'edit-rib'|'new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-freecad'|'import-lyl'|'import-kicad'|'import-ldraw'|'ldraw-part'|'import-kcad'|'kcad-workspace'|'licences'|'connect-agent'|'first-steps'|'export'|'slice-print'|'open-in-slicer'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'workplane-face'|'section-analysis'|'objects'|'properties'|'drop'|'align-bodies'|'measure-ruler'|'add-text'|'parameters'|'printer'|'shapes'|'sketch'|'sketch-path'|'space-curve'|'lay-curve'|'revolve'|'loft-sketches'|'sweep-sketch'|'datum-planes'|'project-sketch'|'model-review'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'round-edges'|'bevel-edges'|'tilt-faces'|'hollow-body'|'defeature-faces'|'offset-faces'|'sheet-plate'|'flange'|'hem-sheet'|'bend-sheet'|'cut-out-sheet'|'sketch-on-face'|'script-number'|'flat-pattern'|'surface-edges'|'surface-points'|'thicken-sheet'|'join-sheets'|'fillet-sheets'|'cut-with-sheet'|'trim-sheet'|'extend-sheet'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'thread'|'coil'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'convert-solid'|'repair-mesh'|'lay-flat'|'fit-bed'|'print-estimate'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance'|'building-instructions'|'joint';
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag); element.className = className; if (text !== undefined) element.textContent = text; return element;
 }
@@ -346,6 +348,8 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   },options.onExport);
   button('Sketch by numbers',()=>sketchPanel.open()).title=t('Create a dimensioned sketch and extrusion');
   button('Sketch path',()=>pathPanel.open()).title=t('Create an open line and arc path');
+  button('Curve through space',()=>openCurve());
+  button('Lay a line onto a body',()=>openLay());
   button('Revolve',()=>openPlaneSketch(undefined,undefined,true)).title=t('Revolve a sketch around an axis');
   const openMirrorTool=(id?:string,edit=false)=>{
     const doc=session.state.document,targetId=id??(session.state.selection.length===1?session.state.selection[0]:undefined);
@@ -449,7 +453,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       lookAtFace(parts.body,frame,true);beginTool(faceSketchTool({doc,parts,face,sketch,...(spot?{spot}:{}),operation:operation??(curvedFace(parts,face)?'extrude':undefined)}));
     });
   }
-  let sketcher:ReturnType<typeof mountSketcher>|undefined;
+  let sketcher:Pick<ReturnType<typeof mountSketcher>,'active'|'cancel'|'undo'|'redo'>|undefined;
   type Sketched={name:string;profile:import('@brickwright/cad-core').SketchProfile};
   const readSketch=async(file:File)=>/\.svg$/i.test(file.name)?readSketchSvg(await file.text()):readDrawnDxf(new Uint8Array(await file.arrayBuffer()));
   /** Opens the sketcher in the view (sketcher.ts); the model is changed only by what `done` does. */
@@ -497,6 +501,27 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
         if(solid)openPlaneSolid({name,profile,plane},turn);else{const id=session.addSketch(profile,{name,plane});message.textContent=t`Saved: ${session.state.document.sketches![id].name}`;}
       }});
   }
+  /** A curve through space, drawn in the view as it is turned: a new one, or one of the model. */
+  function openCurve(sketchId?:string){
+    const doc=session.state.document,sketch=sketchId?doc.sketches?.[sketchId]:undefined,was=sketch?.profile;if(sketchId&&was?.kind!=='space')throw new Error(t('Sketch does not exist'));
+    if(sketch&&was?.kind==='space'&&was.on){openLay(sketch.id);return;}
+    sketcher?.cancel();if(toolSession.active)toolSession.cancel();partSelection.leave();pathSweepPanel.close();loftPanel.close();layPanel.close();session.select([]);const revision=session.state.revision;shell.dataset.sketching='true';
+    const closed=()=>{sketcher=undefined;delete shell.dataset.sketching;message.textContent=readyMessage();};
+    sketcher=mountCurveTool({doc,frame:sketchPlaneFrame(doc,sketch?.plane??'XY'),name:sketch?.name??t('Curve'),...(was?.kind==='space'?{profile:was}:{}),view:viewport,viewHost,dock:barDock,say:text=>{message.textContent=text||t('Curve through space');},cancelled:closed,
+      async corners(body){
+        const {edges}=await partsCache.read(doc,body);
+        return edges.flatMap(({points:p})=>{const a=p[0] as Vec3,b=p[p.length-1] as Vec3,ring=Math.hypot(...a.map((v,i)=>v-b[i]))<1e-6;if(ring){const own=p.slice(0,-1);return [{at:[0,1,2].map(i=>own.reduce((sum,q)=>sum+q[i],0)/own.length) as Vec3,label:t('centre')}];}
+          return [{at:a,label:t('corner')},{at:b,label:t('corner')},...(p.length===2?[{at:a.map((v,i)=>(v+b[i])/2) as Vec3,label:t('middle')}]:[])];});
+      },
+      done:({name,profile},pipe)=>{closed();if(session.state.revision!==revision){message.textContent=t('The model changed meanwhile.');return;}run(()=>{
+        const id=sketch?.id??session.addSketch(profile,{name,plane:'XY'});if(sketch)session.updateSketch(sketch.id,{profile});message.textContent=t`Saved: ${session.state.document.sketches![id].name}`;
+        // One that is followed already shows its pipe; else go on to it.
+        if(pipe&&!(sketch&&Object.values(session.state.document.nodes).some(n=>nodeSketchIds(n).includes(sketch.id))))openSweep(id);
+      });}});
+  }
+  function openSweep(path?:string,id?:string){sketcher?.cancel();if(toolSession.active)toolSession.cancel();loftPanel.close();layPanel.close();partSelection.leave();pathSweepPanel.open(path,id);}
+  /** Lay a line onto a body: a new curve on the chosen body, or one of the model. */
+  function openLay(curve?:string){sketcher?.cancel();if(toolSession.active)toolSession.cancel();loftPanel.close();pathSweepPanel.close();partSelection.leave();const {document:doc,selection}=session.state;layPanel.open(selection.find(id=>doc.roots.includes(id)),curve);}
   /** Extrude, or revolve, for a sketch on a plane: the arrow in the view. */
   function openPlaneSolid(sketch:Parameters<typeof planeSketchTool>[0]['sketch'],turn=false){
     const doc=session.state.document;lookAtPlane(sketchPlaneFrame(doc,typeof sketch==='string'?doc.sketches![sketch].plane:sketch.plane),true);
@@ -669,7 +694,8 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   // Docked quick-action bar at the bottom of the viewport for selected solid/mesh bodies.
   const alignPanel=mountAlignPanel(viewHost,{session,bounds:()=>(built?.bodies??[]).map(b=>({id:b.id,min:b.bounds.min,max:b.bounds.max})),say:text=>{message.textContent=text;},done:()=>{bodyBar?.update();}});
   const rulerPanel=mountRulerPanel(viewHost,{pickPoint:done=>viewport.pickPoint(done),showOverlay:(a,b)=>viewport.setRulerOverlay(a,b),done:()=>{bodyBar?.update();}});
-  const pathSweepPanel=mountLoftSweepPanel(viewHost,{session,say:text=>{message.textContent=text;}});
+  const pathSweepPanel=mountLoftSweepPanel(viewHost,{session,say:text=>{message.textContent=text;},preview:(shape,instead)=>viewport.showPreview(shape,instead),build:async doc=>(await client.evaluate(doc)).bodies[0]});
+  const layPanel=mountLayPanel(viewHost,{session,exact:()=>exactEdits,preview:shape=>viewport.showPreview(shape),say:text=>{message.textContent=text;},pipe:id=>openSweep(id)});
   const loftPanel=mountLoftThroughPanel(viewHost,{session,exact:()=>exactEdits,preview:(shape,instead)=>viewport.showPreview(shape,instead),say:text=>{message.textContent=text;}});
   const datumPanel=mountDatumPanel(viewHost,{session,say:text=>{message.textContent=text;}});
   const projectPanel=mountProjectSketchPanel(viewHost,{session,say:text=>{message.textContent=text;}});
@@ -1523,7 +1549,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
         const compiled=compileCode(n.program);for(const [name,value] of Object.entries(compiled.values)){const entry=el('div','browser-value');entry.append(el('span','',name),el('span','',`${Number(value.value.toFixed(4))} ${compiled.parameters[name].unit==='scalar'?'':compiled.parameters[name].unit}`));definition.append(entry);}
       }else if(n.kind==='loft'){
         const definition=section(`loft:${id}`,'Sketches of the loft',item);
-        for(const key of nodeSketchIds(n)){const sketch=doc.sketches?.[key];if(sketch)button(t`Edit sketch: ${sketch.name}`,()=>sketch.profile.kind==='path'?pathPanel.open(key):openPlaneSketch(key,id),definition);}
+        for(const key of nodeSketchIds(n)){const sketch=doc.sketches?.[key];if(sketch)button(t`Edit sketch: ${sketch.name}`,()=>sketch.profile.kind==='path'?pathPanel.open(key):sketch.profile.kind==='space'?run(()=>openCurve(key)):openPlaneSketch(key,id),definition);}
       }else if(n.kind==='extrusion'||n.kind==='revolution'){
         const definition=section(`${n.kind}:${id}`,n.kind==='extrusion'?'Sketch & extrusion':'Sketch & revolution',item);const sketch=doc.sketches?.[n.sketchId];if(sketch)button(t`Edit sketch: ${sketch.name}`,()=>openPlaneSketch(sketch.id,id),definition);
       }
@@ -1535,6 +1561,11 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       for(const sketch of sketches){
         if(sketch.profile.kind==='path'){
           button(t`Sketch path: ${sketch.name}`,()=>pathPanel.open(sketch.id),group);
+          continue;
+        }
+        if(sketch.profile.kind==='space'){
+          const row=el('div','curve-row');button(sketch.name,()=>run(()=>openCurve(sketch.id)),row,'',false).title=t`Curve: ${sketch.name}`;
+          row.append(iconButton('Pipe',t('Pipe along it'),()=>run(()=>openSweep(sketch.id))),iconButton('Delete',t`Delete ${sketch.name}`,()=>run(()=>session.removeSketchPath(sketch.id))));group.append(row);
           continue;
         }
         if(typeof sketch.plane==='object'){
@@ -1687,6 +1718,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     }
     if(n.kind==='mirror')editButton('Edit mirror',()=>openMirrorTool(id,true),inspector);
     if(n.kind==='rib')editButton('Edit rib',()=>ribPanel.open(id,true),inspector);
+    if(n.kind==='code'&&n.sweep)inspector.append(iconButton('Pipe',t('Edit sweep'),()=>run(()=>openSweep(undefined,id))));
     if(n.kind==='loft'){
       editButton('Edit loft',()=>run(()=>{pathSweepPanel.close();partSelection.leave();loftPanel.open(id);}),inspector);
       if(staleExactFeatures(session.state.document,[id]).includes(id))button('Recompute exact',()=>recomputeExact(),inspector);
@@ -2139,7 +2171,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       case 'select-all':session.select(session.state.document.roots);break;case 'deselect':session.select([]);break;
       case 'select':setMode('select');break;case 'move':setMode('translate');break;case 'rotate':setMode('rotate');break;case 'scale':setMode('scale');break;
       case 'home':viewport.frame('iso');break;case 'fit':viewport.frame(undefined,true);break;case 'top':case 'front':case 'right':case 'back':case 'left':case 'bottom':viewport.setView(command);break;
-      case 'projection':projectionButton.click();break;case 'workplane':planeButton.click();break;case 'workplane-face':toggleFaceWorkplane();break;case 'section-analysis':sectionAnalysisPanel.active?sectionAnalysisPanel.close():sectionAnalysisPanel.open();break;case 'objects':partsToggle.click();break;case 'properties':propertiesToggle.click();break;case 'drop':viewport.dropSelection();break;case 'align-bodies':alignPanel.active?alignPanel.close():alignPanel.open();break;case 'measure-ruler':rulerPanel.active?rulerPanel.close():rulerPanel.open();break;case 'add-text':{const frag=createPresetDocument('text','CrispCAD');session.insert(frag,[0,0,0],{mergeParameters:true,label:'Add 3D Text'});inspector.classList.remove('closed');inspector.classList.add('open');break;}case 'convert-solid':{const id=selectedMesh(session)?.id;if(!id)throw new Error(t('Select one imported triangle mesh body to convert.'));const made=session.convertMeshToSolid(id);message.textContent=t`Converted ${session.state.document.nodes[made].name} to an editable solid — Round, Bevel and Hollow are now available.`;break;}case 'parameters':parametersPanel.open();break;case 'printer':printerPanel.open();break;case 'sketch':openSketchTool();break;case 'sketch-form':sketchPanel.open();break;case 'sketch-path':pathPanel.open();break;case 'revolve':sketchPanel.openRevolution();break;case 'loft-sketches':pathSweepPanel.close();loftPanel.open();break;case 'sweep-sketch':loftPanel.close();pathSweepPanel.open();break;case 'datum-planes':datumPanel.active?datumPanel.close():datumPanel.open();break;case 'project-sketch':projectPanel.active?projectPanel.close():projectPanel.open();break;case 'model-review':reviewPanel.active?reviewPanel.close():reviewPanel.open();break;case 'mirror':openMirror();break;case 'pattern':openPattern();break;
+      case 'projection':projectionButton.click();break;case 'workplane':planeButton.click();break;case 'workplane-face':toggleFaceWorkplane();break;case 'section-analysis':sectionAnalysisPanel.active?sectionAnalysisPanel.close():sectionAnalysisPanel.open();break;case 'objects':partsToggle.click();break;case 'properties':propertiesToggle.click();break;case 'drop':viewport.dropSelection();break;case 'align-bodies':alignPanel.active?alignPanel.close():alignPanel.open();break;case 'measure-ruler':rulerPanel.active?rulerPanel.close():rulerPanel.open();break;case 'add-text':{const frag=createPresetDocument('text','CrispCAD');session.insert(frag,[0,0,0],{mergeParameters:true,label:'Add 3D Text'});inspector.classList.remove('closed');inspector.classList.add('open');break;}case 'convert-solid':{const id=selectedMesh(session)?.id;if(!id)throw new Error(t('Select one imported triangle mesh body to convert.'));const made=session.convertMeshToSolid(id);message.textContent=t`Converted ${session.state.document.nodes[made].name} to an editable solid — Round, Bevel and Hollow are now available.`;break;}case 'parameters':parametersPanel.open();break;case 'printer':printerPanel.open();break;case 'sketch':openSketchTool();break;case 'sketch-form':sketchPanel.open();break;case 'sketch-path':pathPanel.open();break;case 'revolve':sketchPanel.openRevolution();break;case 'loft-sketches':pathSweepPanel.close();loftPanel.open();break;case 'sweep-sketch':openSweep();break;case 'space-curve':openCurve();break;case 'lay-curve':openLay();break;case 'datum-planes':datumPanel.active?datumPanel.close():datumPanel.open();break;case 'project-sketch':projectPanel.active?projectPanel.close():projectPanel.open();break;case 'model-review':reviewPanel.active?reviewPanel.close():reviewPanel.open();break;case 'mirror':openMirror();break;case 'pattern':openPattern();break;
       case 'edit-mirror':openMirrorTool(session.state.selection[0],true);break;
       case 'split-body':await openSplitTool();break;case 'rib':openRib(false);break;case 'edit-rib':openRib(true);break;
       case 'repair-mesh':openRepair();break;
@@ -2337,7 +2369,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     setTransformReadoutVisible(visible:boolean){readout.setVisible(visible);},get transformReadoutVisible(){return readout.visible;},
     focus() { simulation.refresh(); viewport.canvas.focus(); },
     setStatus(text: string) { if (!disposed) message.textContent = text; },
-    dispose() { if (disposed) return;stopTextEdits();ribPanel.dispose();loftPanel.dispose();pathSweepPanel.dispose();toolSession.dispose();deleteQuestion.dispose();requirementsPanel.dispose();printerPanel.dispose();slicerPanel.dispose();instructionsPanel.dispose();sheetPlate.dispose();sheetBar?.dispose();bodyBar?.dispose();barDock.dispose();alignPanel.dispose();rulerPanel.dispose();loftPanel.dispose();datumPanel.dispose();projectPanel.dispose();reviewPanel.dispose();sectionAnalysisPanel.dispose();meshBar.dispose();repairPanel.dispose();freeformPanel.dispose();fitBedPanel.dispose();estimatePanel.dispose();flatPattern.dispose();partSelection.dispose();ldrawPanel.dispose();fasteningPanel.dispose();assemblyPanel.dispose();cancelShapePlacement(); simulation.dispose();manufacturingPanel.dispose();materialsPanel.dispose();blendsPanel.dispose();interferencePanel.dispose();meshMeasurePanel.dispose();sectionProbePanel.dispose();sweepPanel.dispose();revisionDiffPanel.dispose();stepEvidencePanel.dispose(); disposed = true; clearTimeout(busyTimer); busyTimer = undefined; fileLifetime.abort(); toolbarResize.disconnect();unsubscribe();document.removeEventListener('pointerdown',dismissMenus,true);document.removeEventListener('focusin',dismissMenus,true); shell.removeEventListener('keydown', keyboard); picker.dispose(); modelLibraryPanel?.dispose(); parametersPanel.dispose(); sketchPanel.dispose(); pathPanel.dispose();  exactActivity.dispose(); unsubscribeRecompute(); palette.dispose(); drawingPanel.dispose(); assemblyProjection.dispose(); terminal.dispose(); codePanel.dispose();kcadPanel.dispose();licencePanel.dispose();livePanel.dispose();agentReview.dispose();agentAsk.dispose();firstSteps.dispose(); modelSourcePanel.dispose(); printabilityPanel.dispose(); readout.dispose(); viewport.dispose(); client.dispose(); for (const w of waiters) w.reject(new Error(t('Editor was disposed'))); waiters.clear(); if (ownsSession) session.dispose(); shadow.replaceChildren(); options.toolbarContent?.remove(); host.removeAttribute('data-state'); host.removeAttribute('data-triangles'); },
+    dispose() { if (disposed) return;stopTextEdits();ribPanel.dispose();loftPanel.dispose();pathSweepPanel.dispose();layPanel.dispose();toolSession.dispose();deleteQuestion.dispose();requirementsPanel.dispose();printerPanel.dispose();slicerPanel.dispose();instructionsPanel.dispose();sheetPlate.dispose();sheetBar?.dispose();bodyBar?.dispose();barDock.dispose();alignPanel.dispose();rulerPanel.dispose();loftPanel.dispose();datumPanel.dispose();projectPanel.dispose();reviewPanel.dispose();sectionAnalysisPanel.dispose();meshBar.dispose();repairPanel.dispose();freeformPanel.dispose();fitBedPanel.dispose();estimatePanel.dispose();flatPattern.dispose();partSelection.dispose();ldrawPanel.dispose();fasteningPanel.dispose();assemblyPanel.dispose();cancelShapePlacement(); simulation.dispose();manufacturingPanel.dispose();materialsPanel.dispose();blendsPanel.dispose();interferencePanel.dispose();meshMeasurePanel.dispose();sectionProbePanel.dispose();sweepPanel.dispose();revisionDiffPanel.dispose();stepEvidencePanel.dispose(); disposed = true; clearTimeout(busyTimer); busyTimer = undefined; fileLifetime.abort(); toolbarResize.disconnect();unsubscribe();document.removeEventListener('pointerdown',dismissMenus,true);document.removeEventListener('focusin',dismissMenus,true); shell.removeEventListener('keydown', keyboard); picker.dispose(); modelLibraryPanel?.dispose(); parametersPanel.dispose(); sketchPanel.dispose(); pathPanel.dispose();  exactActivity.dispose(); unsubscribeRecompute(); palette.dispose(); drawingPanel.dispose(); assemblyProjection.dispose(); terminal.dispose(); codePanel.dispose();kcadPanel.dispose();licencePanel.dispose();livePanel.dispose();agentReview.dispose();agentAsk.dispose();firstSteps.dispose(); modelSourcePanel.dispose(); printabilityPanel.dispose(); readout.dispose(); viewport.dispose(); client.dispose(); for (const w of waiters) w.reject(new Error(t('Editor was disposed'))); waiters.clear(); if (ownsSession) session.dispose(); shadow.replaceChildren(); options.toolbarContent?.remove(); host.removeAttribute('data-state'); host.removeAttribute('data-triangles'); },
   };
 }
 export type CadEditor = ReturnType<typeof mountCadEditor>;

@@ -507,6 +507,8 @@ export function measuredRule(draft:SketchDraft,points:readonly string[],curves:r
 /** Any sketch as a drawn one, with its sizes, formulas and rules. Its curves are named by their order, so opening it twice names them alike. */
 export function drawingFromProfile(profile:SketchProfile,doc:Pick<CadDocument,'parametric'>):SketchDrawingProfile{
  if(profile.kind==='drawing')return structuredClone(profile);
+ // A curve through space has nothing that lies in its plane.
+ if(profile.kind==='space')return emptyDrawing(profile.id);
  const draft=new SketchDraft(emptyDrawing(profile.id)),value=(v:FeatureScalar)=>featureValue(v,doc);
  const outline=(points:readonly SketchPoint[],bulges:readonly number[]|undefined,closed:boolean)=>{const ids=points.map(p=>draft.point(p)),curves:string[]=[];for(let i=0;i<(closed?points.length:points.length-1);i++)curves.push(draft.arc(ids[i],ids[(i+1)%points.length],bulges?.[i]??0));return {ids,curves};};
  const circle=(center:readonly FeatureScalar[],radius:FeatureScalar)=>{const id=draft.circle(draft.point([value(center[0]),value(center[1])]),value(radius));if(typeof radius==='string')draft.rule({kind:'radius',curve:id,value:radius});return id;};

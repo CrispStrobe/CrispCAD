@@ -18,6 +18,7 @@
  */
 import {t} from './i18n.js';
 import {geometrySignature} from './hash.js';
+import {sketchPath,sketchPlaneFrame} from './loft-sweep.js';
 import {loftKey,nodeSketchIds} from './loft-feature.js';
 import {otherBodies} from './sketch-made.js';
 import {compileCode} from './code.js';
@@ -346,6 +347,8 @@ function subtreeOf(doc:CadDocument,whole=false){
   if(n.kind==='surface'||whole)delete entry.display;
   if(whole&&n.kind==='instance')entry.source=doc.nodes[n.source]?visit(n.source):null;
   // A loft is known by its sketches where they lie.
+  // A sweep is known by its script, which is written from its sketches.
+  if(n.kind==='code')delete entry.sweep;
   if(n.kind==='loft'){for(const key of ['display','sections','guides','start','end'])delete entry[key];entry.loft=loftKey(doc,key);}
   if(n.kind==='exact-feature'&&n.others)entry.others=n.others.map(visit);
   if(n.kind==='boolean')entry.inputs=n.inputs.map(visit);
@@ -378,7 +381,9 @@ export function bodyFollowKey(doc:CadDocument,body:string):string{
  }finally{asked.delete(body);}
 }
 /** Whether a sketch uses edges of another body whose shape has changed since. Lines on a body that is gone stay as they are. */
-export function sketchBehind(doc:CadDocument,sketch:string):boolean{const profile=doc.sketches?.[sketch]?.profile;return !!profile&&otherBodies(profile).some(m=>!!doc.nodes[m.body]&&bodyFollowKey(doc,m.body)!==m.was);}
+export function sketchBehind(doc:CadDocument,sketch:string):boolean{const profile=doc.sketches?.[sketch]?.profile;return !!profile&&otherBodies(profile).some(m=>!!doc.nodes[m.body]&&(bodyFollowKey(doc,m.body)!==m.was||profile.kind==='space'&&!!profile.on&&!!doc.sketches![profile.on.sketch]&&laidLineKey(doc,profile.on)!==profile.on.line));}
+/** The line a laid curve comes from, where it lies now. */
+export const laidLineKey=(doc:CadDocument,on:{sketch:string}):string=>{const sketch=doc.sketches![on.sketch];try{return geometrySignature(canonical([sketchPath(doc,sketch).path,sketchPlaneFrame(doc,sketch.plane).n]));}catch{return 'none';}};
 /** Sketches on planes that are behind the bodies whose edges they use. Those on faces are read again with their features (staleExactFeatures). */
 export const behindPlaneSketches=(doc:CadDocument):string[]=>Object.values(doc.sketches??{}).filter(s=>!(typeof s.plane==='object'&&'face' in s.plane)&&sketchBehind(doc,s.id)).map(s=>s.id);
 
