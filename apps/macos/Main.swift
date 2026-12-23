@@ -760,7 +760,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             let itemFor:(String)->NSMenuItem?={command in items(NSApp.mainMenu).first{$0.representedObject as? String == command}}
             @MainActor func perform(_ command:String){guard let item=itemFor(command),item.action == #selector(AppDelegate.performEditorCommand(_:)) else{self.fail("Native command missing: \(command)");return};self.performEditorCommand(item)}
             if result as? String == "commands" {
-                for command in ["open","save","import","export","cut","copy","paste","duplicate","delete","fit","parameters","sketch","readout","code"]{if itemFor(command)==nil{self.fail("Native command missing: \(command)");return}}
+                for command in ["open","save","import","export","cut","copy","paste","duplicate","delete","fit","parameters","sketch","sketch-form","readout","code"]{if itemFor(command)==nil{self.fail("Native command missing: \(command)");return}}
                 self.smokeStage=5;perform("copy")
             }
             if result as? String == "copy-poll",self.pasteboard.string(forType:self.clipboardType)?.contains("brickwright-cad-clipboard") == true {self.smokeStage=6;perform("paste")}
@@ -768,7 +768,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             if result as? String == "duplicate-ready" {self.smokeStage=8;perform("delete")}
             if result as? String == "delete-ready" {self.smokeStage=9;perform("undo")}
             if result as? String == "undo-ready" {self.smokeStage=10;perform("redo")}
-            if result as? String == "sketch-command" {self.smokeStage=11;perform("sketch")}
+            if result as? String == "sketch-command" {self.smokeStage=11;perform("sketch-form")}
             if result as? String == "sketch-created" {self.smokeStage=12}
             if result as? String == "code-command" {self.smokeStage=13;perform("code")}
             if result as? String == "code-created" {self.smokeStage=14}
