@@ -23,8 +23,8 @@ export function mountLoftSweepPanel(parent:HTMLElement,options:LoftSweepPanelOpt
  let ticket=0,timer:ReturnType<typeof setTimeout>|undefined,revision=0;
  const wrong=(error:unknown)=>{const e=error as {diagnostic?:{message?:string}};err.textContent=e.diagnostic?.message??(error instanceof Error?error.message:String(error));};
  const works=(check:()=>unknown)=>{try{check();return true;}catch{return false;}};
- /** A new one along `path`, or the sweep `id` to change. */
- function open(path?:string,id?:string){
+ /** A new one along `path` (and the same along `also`, until another path is chosen), or the sweep `id` to change. */
+ function open(path?:string,id?:string,also:readonly string[]=[]){
   const doc=session.state.document,was=id?sweepOf(doc.nodes[id]):undefined;if(id&&!was)throw new Error(t('Select a pipe or sweep that follows a line'));
   const all=Object.values(doc.sketches??{}),lines=all.filter(s=>works(()=>sketchCurve(doc,s))),outlines=all.filter(s=>!isOpenProfile(s.profile));
   body.replaceChildren();err.textContent='';revision=session.state.revision;title.textContent=was?t('Edit sweep'):t('Sweep along path');panel.setAttribute('aria-label',title.textContent);panel.hidden=false;
@@ -36,13 +36,14 @@ export function mountLoftSweepPanel(parent:HTMLElement,options:LoftSweepPanelOpt
   const diameter=number(was?.diameter??10),wall=number(was?.wall),twist=number(was?.twist??0),end=number(was?.scale===undefined?100:typeof was.scale==='number'?Number((was.scale*100).toFixed(6)):`(${was.scale}) * 100`);wall.placeholder=t('filled');
   const pipeFields=[labelled(t('Diameter (mm)'),diameter),labelled(t('Wall (mm)'),wall)],sweepFields=[labelled(t('Twist (°)'),twist),labelled(t('Size at the end (%)'),end)];
   const inputs=():SweepInputs=>{const size=operationScalar(end);return sweepInputs(prof.value?{path:rail.value,profile:prof.value,twist:operationScalar(twist)||0,scale:typeof size==='number'?size/100:size?`(${size}) / 100`:1}:{path:rail.value,diameter:operationScalar(diameter),wall:operationScalar(wall)});};
+  const more=()=>rail.value===path?also:[];
   const apply=el('button','primary',was?t('Apply'):t('Create sweep'));apply.type='button';
   function preview(){
    for(const f of pipeFields)f.hidden=!!prof.value;for(const f of sweepFields)f.hidden=!prof.value;err.textContent='';delete panel.dataset.preview;const mine=++ticket;if(timer!==undefined)clearTimeout(timer);
    timer=setTimeout(()=>{void (async()=>{
     const trial=createCadSession(session.state.document);
     try{
-     const made=id??trial.addSweep(inputs());if(id)trial.editSweep(id,inputs());const {roots:_roots,joints:_joints,tracers:_tracers,assembly:_assembly,drawings:_drawings,...rest}=trial.state.document,mesh=await options.build({...rest,nodes:{[made]:trial.state.document.nodes[made]},roots:[made]} as CadDocument);
+     const made=id??trial.addSweep(inputs(),undefined,more()),all=id?[id]:trial.state.selection;if(id)trial.editSweep(id,inputs());const {roots:_roots,joints:_joints,tracers:_tracers,assembly:_assembly,drawings:_drawings,...rest}=trial.state.document,mesh=await options.build({...rest,nodes:Object.fromEntries(all.map(key=>[key,trial.state.document.nodes[key]])),roots:[...all]} as CadDocument);
      if(mine!==ticket||panel.hidden||!mesh)return;options.preview({positions:Array.from(mesh.positions),indices:Array.from(mesh.indices),lines:[],look:'shaded'},id);panel.dataset.preview='shown';
     }catch(error){if(mine===ticket&&!panel.hidden){options.preview(undefined);wrong(error);}}finally{trial.dispose();}
    })();},120);
@@ -50,7 +51,7 @@ export function mountLoftSweepPanel(parent:HTMLElement,options:LoftSweepPanelOpt
   prof.onchange=rail.onchange=preview;
   apply.onclick=()=>{try{
    if(session.state.revision!==revision)throw new Error(t('The model changed. Close and reopen this dialog before applying.'));
-   const made=id??session.addSweep(inputs());if(id)session.editSweep(id,inputs());options.say(t`Created sweep ${session.state.document.nodes[made].name}.`);hide();
+   const made=id??session.addSweep(inputs(),undefined,more());if(id)session.editSweep(id,inputs());options.say(t`Created sweep ${session.state.document.nodes[made].name}.`);hide();
   }catch(error){wrong(error);}};
   body.append(labelled(t('Profile'),prof),labelled(t('Path'),rail),...pipeFields,...sweepFields,apply);preview();
  }

@@ -370,7 +370,7 @@ export function createTerminalController(session:CadSession,options:TerminalOpti
     return;
    }
    if(name==='draw-curve'){
-    append('output',(await runCurveCommand(session,tail,{exact:options.exact,record:(line,commit)=>journal.withInvocation(line,commit)})).output);
+    append('output',(await runCurveCommand(session,tail,{exact:options.exact,solve:solveOutlinePoints,record:(line,commit)=>journal.withInvocation(line,commit)})).output);
     return;
    }
    if(name==='face-sketch'){

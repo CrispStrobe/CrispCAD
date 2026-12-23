@@ -11,7 +11,7 @@ describe('document and session contracts', () => {
   it('keeps rejected loads and commands out of live state and history', () => {
     const s = createCadSession(); const id = s.add(box()); const before = s.serialize();
     expect(() => s.update(id, { size: [-1, 10, 10] })).toThrow(); expect(s.serialize()).toBe(before);
-    expect(() => s.load({ ...s.state.document, version: 99 } as never)).toThrow(/unsupported/); expect(s.serialize()).toBe(before);
+    expect(() => s.load({ ...s.state.document, version: 9999 } as never)).toThrow(/unsupported/); expect(s.serialize()).toBe(before);
     s.undo(); expect(s.state.document.roots).toEqual([]);
   });
   it('refuses cycles, missing operands, prototype keys and non-finite dimensions', () => {

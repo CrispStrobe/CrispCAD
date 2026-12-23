@@ -7,11 +7,13 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:dart_csp/geometry.dart';
 
+part 'space.dart';
+
 typedef _Values = List<List<Dual>>;
 typedef _P = List<Dual>;
 
 Dual _hypot(Dual x, Dual y) => Dual.norm([x, y]);
-_P _minus(_P a, _P b) => [a[0] - b[0], a[1] - b[1]];
+_P _minus(_P a, _P b) => [for (var i = 0; i < a.length; i++) a[i] - b[i]];
 Dual _cross(_P a, _P b) => a[0] * b[1] - a[1] * b[0];
 Dual _dot(_P a, _P b) => a[0] * b[0] + a[1] * b[1];
 _P _unit(_P a) => Dual.normalized(a);
@@ -53,11 +55,11 @@ class _Drawing {
   final List<Map<String, dynamic>> rules;
 
   double get size {
-    var low = [double.infinity, double.infinity],
-        high = [-double.infinity, -double.infinity],
-        most = 1.0;
+    final low = List.filled(3, double.infinity),
+        high = List.filled(3, -double.infinity);
+    var most = 1.0;
     for (final p in points.values) {
-      for (var i = 0; i < 2; i++) {
+      for (var i = 0; i < p.length; i++) {
         low[i] = math.min(low[i], p[i]);
         high[i] = math.max(high[i], p[i]);
         most = math.max(most, high[i] - low[i]);
@@ -314,7 +316,7 @@ class _Drawing {
         GeometryResidualBlock.autoDiff(
             id: 'h$id',
             parameterIds: [id, 't$id'],
-            residualCount: 2,
+            residualCount: points[id]!.length,
             tolerance: 1e-8,
             evaluate: (v) => _minus(v[0], v[1])),
     ]);
@@ -340,11 +342,12 @@ GeometrySolveSession _sessionFor(
 String solveDrawing(String data) {
   try {
     final request = jsonDecode(data) as Map<String, dynamic>;
-    final drawing = _Drawing(request);
+    final drawing =
+        request['space'] == true ? _Space(request) : _Drawing(request);
     final targets = (request['targets'] as Map<String, dynamic>? ?? const {})
         .map((id, at) => MapEntry(
             'p$id', [for (final v in at as List) (v as num).toDouble()]));
-    final numbers = drawing.numbers;
+    var numbers = drawing.numbers;
     final key = request['key'] as String?;
     final limit = Duration(milliseconds: request['limit'] as int? ?? 4000);
     GeometrySolveResult run(Iterable<String> held, {bool wish = false}) {
@@ -371,6 +374,14 @@ String solveDrawing(String data) {
     if (!result.isSuccess && targets.isNotEmpty) {
       result = run(const [], wish: true);
       if (!result.isSuccess) result = run(const []);
+    }
+    if (drawing is _Space && targets.isEmpty) {
+      final given = numbers;
+      for (var turn = 1; !result.isSuccess && turn < 4; turn++) {
+        numbers = drawing.aside(given, turn);
+        final again = run(const []);
+        if (again.isSuccess) result = again;
+      }
     }
     if (!result.isSuccess) {
       final failing = <MapEntry<String, double>>[];
@@ -413,9 +424,10 @@ Map<String, dynamic> _freedom(_Drawing drawing,
   var n = 0;
   final scale = <double>[];
   for (final id in drawing.points.keys) {
+    final width = drawing.points[id]!.length;
     offsets[id] = n;
-    n += 2;
-    scale.addAll([1, 1]);
+    n += width;
+    scale.addAll(List.filled(width, 1));
   }
   final span = drawing.size;
   for (final c in drawing.curves.values) {
@@ -484,7 +496,7 @@ Map<String, dynamic> _freedom(_Drawing drawing,
       .every((i) => settled.contains(offsets[id]! + i));
   final points = [
     for (final id in drawing.points.keys)
-      if (whole(id, 2)) id
+      if (whole(id, drawing.points[id]!.length)) id
   ];
   return {
     'degrees': n - reduced.length,

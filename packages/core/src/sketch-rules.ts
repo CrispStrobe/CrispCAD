@@ -11,6 +11,7 @@ import {madeHolds,makerOf,remakeDrawing} from './sketch-made.js';
 import {featureValue} from './features.js';
 import type {FeatureScalar} from './features.js';
 import type {CadDocument} from './document.js';
+import type {spaceSolveRequest} from './space-rules.js';
 import type {OutlineSolveRequest} from './outline-relations.js';
 
 export const DRAWN_RULE_TOLERANCE=1e-5;
@@ -107,7 +108,7 @@ export async function solveDrawing(given:SketchDrawingProfile,value:DrawnValue,a
  * returns the solver's answer as it is. */
 export interface SketchSolver {
  (request:OutlineSolveRequest,signal:AbortSignal):Promise<SketchPoint[]>;
- drawing?(request:ReturnType<typeof drawingSolveRequest>,signal:AbortSignal):Promise<unknown>;
+ drawing?(request:ReturnType<typeof drawingSolveRequest>|ReturnType<typeof spaceSolveRequest>,signal:AbortSignal):Promise<unknown>;
 }
 /** Whether a drawn sketch holds with the parameters of this model. */
 export const drawingHolds=(profile:SketchDrawingProfile,doc:Pick<CadDocument,'parametric'>):boolean=>madeHolds(profile,drawnValueIn(doc))&&!brokenDrawnRules(profile,drawnValueIn(doc)).length;

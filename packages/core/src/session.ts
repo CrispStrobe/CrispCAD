@@ -19,10 +19,13 @@ import {LOFT_INPUT_KEYS,loftInputs,loftKey,mapLoftSketches,nodeSketchIds} from '
 import type {LoftInputs} from './loft-feature.js';
 import {hasTextAlong,otherBodies} from './sketch-made.js';
 import {copyFollowedBodies} from './followed-bodies.js';
-import {SPACE_CURVE_DOCUMENT_VERSION,OTHER_BODY_EDGES_DOCUMENT_VERSION,TEXT_ALONG_DOCUMENT_VERSION,CURVED_SKETCH_DOCUMENT_VERSION,LOFT_DOCUMENT_VERSION} from './document-version.js';
+import {SPACE_RULES_DOCUMENT_VERSION,SPACE_CURVE_DOCUMENT_VERSION,OTHER_BODY_EDGES_DOCUMENT_VERSION,TEXT_ALONG_DOCUMENT_VERSION,CURVED_SKETCH_DOCUMENT_VERSION,LOFT_DOCUMENT_VERSION} from './document-version.js';
 import type {SimulationSettings} from './simulation.js';
 import {mapMakerFaces} from './sketch-made.js';
 import {drawingHolds,solveDrawingFor} from './sketch-rules.js';
+import {spaceHolds,solveSpaceFor} from './space-rules.js';
+import {hasSpaceRules} from './space-curve.js';
+import type {SpaceProfile} from './space-curve.js';
 import type {SketchSolver} from './sketch-rules.js';
 // SPDX-License-Identifier: BSD-3-Clause
 import {generateModelSource,compileModelSource,updateModelSource,sameModelValue} from './model-source.js';
@@ -77,7 +80,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91|92|93|94|95|96|97|98){
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91|92|93|94|95|96|97|98|99){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -86,7 +89,7 @@ export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|3
 }
 function upgradeSketchProfile(doc:CadDocument,profile:SketchProfile){
   if(sketchOutlineProfiles(profile).some(outline=>needsExtendedSketchConstraintsVersion(outline.relations)))upgradeModelFeatures(doc,EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION);
-  if(profile.kind==='space')upgradeModelFeatures(doc,SPACE_CURVE_DOCUMENT_VERSION);
+  if(profile.kind==='space')upgradeModelFeatures(doc,hasSpaceRules(profile)?SPACE_RULES_DOCUMENT_VERSION:SPACE_CURVE_DOCUMENT_VERSION);
   else if(profile.kind==='drawing')upgradeModelFeatures(doc,otherBodies(profile).length?OTHER_BODY_EDGES_DOCUMENT_VERSION:hasTextAlong(profile)?TEXT_ALONG_DOCUMENT_VERSION:profile.made?.length?SKETCH_MAKERS_DOCUMENT_VERSION:DRAWN_SKETCH_DOCUMENT_VERSION);
   else if(profile.kind==='region'&&profile.edgeMatches!==undefined)upgradeModelFeatures(doc,38);
   else if(profile.kind==='region'&&profile.placements!==undefined)
@@ -222,6 +225,7 @@ function positionSketchRegions(d:CadDocument){
 type OutlineSolver=SketchSolver;
 /** Drawn sketches whose rules do not hold any more with the values of `next`. */
 const affectedDrawings=(next:CadDocument)=>Object.values(next.sketches??{}).flatMap(sketch=>sketch.profile?.kind==='drawing'&&!drawingHolds(sketch.profile,next)?[{sketch,profile:sketch.profile}]:[]);
+const affectedCurves=(next:CadDocument)=>Object.values(next.sketches??{}).flatMap(sketch=>sketch.profile?.kind==='space'&&!spaceHolds(sketch.profile,next)?[{sketch,profile:sketch.profile}]:[]);
 function affectedOutlines(document:CadDocument,next:CadDocument){
   return Object.values(next.sketches??{}).flatMap(sketch=>sketchOutlineProfiles(sketch.profile).flatMap(profile=>{
     if(!profile.relations?.length)return [];
@@ -468,6 +472,10 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         const message=error instanceof Error?error.message:String(error);
         throw new Error(t`Outline “${sketch.name}”: ${message}`);
       }
+    }
+    for(const {sketch,profile} of affectedCurves(next)){
+      try{profiles.set(sketch.id,await solveSpaceFor(profile,next,solve,signal));checkOutlineSolve(expected,signal);}
+      catch(error){checkOutlineSolve(expected,signal);const message=error instanceof Error?error.message:String(error);throw new Error(t`Sketch “${sketch.name}”: ${message}`);}
     }
     for(const {sketch,profile} of affectedDrawings(next)){
       try{profiles.set(sketch.id,await solveDrawingFor(profile,next,solve,signal));checkOutlineSolve(expected,signal);}
@@ -853,7 +861,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       });
     },
     setParametric(design: ParametricDesign, above?: readonly {id:string;display:ExactFeatureDisplay}[]) {
-      if(affectedOutlines(document,{...document,parametric:design}).length||affectedDrawings({...document,parametric:design}).length)throw new Error(t('This parameter edit requires solving its outline constraints.'));
+      if(affectedOutlines(document,{...document,parametric:design}).length||affectedDrawings({...document,parametric:design}).length||affectedCurves({...document,parametric:design}).length)throw new Error(t('This parameter edit requires solving its outline constraints.'));
       editParameters(design,new Map(),above);
     },
     async setParametricWithOutlineSolve(design:ParametricDesign,solve:OutlineSolver,signal:AbortSignal){
@@ -947,11 +955,13 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       return upgraded;
     },
     /** A pipe or sweep that follows its sketches (document version 98). */
-    addSweep(inputs:SweepInputs,name?:string) {
+    addSweep(inputs:SweepInputs,name?:string,/** The same along these lines too. */also:readonly string[]=[]) {
       const id=newId();
       commit('Add sweep',d=>{
-        upgradeModelFeatures(d,SPACE_CURVE_DOCUMENT_VERSION);const sweep=sweepInputs(inputs),made=sweepSource(d,sweep);
-        d.nodes[id]={id,kind:'code',program:{version:made.version,language:'brickwright-cad-script',parameters:{},source:made.source},sweep,name:uniqueObjectName(name??(sweep.profile===undefined?t('Pipe'):t('Sweep')),new Set(d.roots.map(key=>d.nodes[key].name))),color:'#76b7ce',transform:identityTransform()};d.roots.push(id);return [id];
+        upgradeModelFeatures(d,SPACE_CURVE_DOCUMENT_VERSION);const all:string[]=[];
+        for(const path of [inputs.path,...also]){const key=all.length?newId():id,sweep=sweepInputs({...inputs,path}),made=sweepSource(d,sweep);all.push(key);
+        d.nodes[key]={id:key,kind:'code',program:{version:made.version,language:'brickwright-cad-script',parameters:{},source:made.source},sweep,name:uniqueObjectName(name??(sweep.profile===undefined?t('Pipe'):t('Sweep')),new Set(d.roots.map(key=>d.nodes[key].name))),color:'#76b7ce',transform:identityTransform()};d.roots.push(key);}
+        return all;
       });
       return id;
     },
@@ -1021,6 +1031,19 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         d.nodes=reordered.nodes;
         d.roots=reordered.roots;
       });
+    },
+    /** The parts of a line laid onto a body, new or anew, and those that are gone, in one Undo step. */
+    saveCurves(curves:readonly {id?:string;profile:SpaceProfile;name:string;plane:PlanarSketch['plane']}[],gone:readonly string[]=[]):string[] {
+      const ids=curves.map(curve=>curve.id??newId());
+      commit(curves.some(curve=>curve.id)||gone.length?'Edit sketch':'Add sketch',d=>{
+        d.sketches??={};
+        curves.forEach(({id,profile,name,plane},i)=>{
+          if(id)editSketch(d,id,{profile,name,plane});
+          else{upgradeSketchProfile(d,profile);d.sketches![ids[i]]={version:1,id:ids[i],name,plane,profile:structuredClone(profile)};}
+        });
+        for(const id of gone){const user=Object.values(d.nodes).find(n=>nodeSketchIds(n).includes(id));if(user)throw new Error(t`${user.name} follows “${d.sketches![id].name}”, a part of the line that is no longer on the body. Delete it first.`);delete d.sketches![id];}
+      });
+      return ids;
     },
     addSketch(profile:SketchProfile,options:Pick<SketchPatch,'name'|'plane'|'artworkSourceId'|'artworkProfile'>={}) {
       const id=newId();

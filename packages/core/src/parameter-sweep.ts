@@ -374,7 +374,7 @@ function assign(session:CadSession,assignments:readonly SweepAssignment[],genera
 }
 /** Whether any sketch in `doc` has outline constraints that need re-solving when a document parameter changes. */
 function hasConstrainedSketches(doc:CadDocument):boolean{
- return Object.values(doc.sketches??{}).some(sk=>sk.profile.kind==='drawing'&&!!sk.profile.rules?.length||sk.profile.kind==='outline'&&(sk.profile.relations?.length??0)>0||sk.profile.kind==='region'&&sk.profile.loops.some(l=>l.kind==='outline'&&(l.relations?.length??0)>0));
+ return Object.values(doc.sketches??{}).some(sk=>(sk.profile.kind==='drawing'||sk.profile.kind==='space')&&!!sk.profile.rules?.length||sk.profile.kind==='outline'&&(sk.profile.relations?.length??0)>0||sk.profile.kind==='region'&&sk.profile.loops.some(l=>l.kind==='outline'&&(l.relations?.length??0)>0));
 }
 /** The model with these parameter values, built on a private trial session (the document is unchanged). */
 export function sweepVariant(document:CadDocument,assignments:readonly SweepAssignment[],options:{kernels?:readonly KernelIdentity[];generated?:(recipe:GeneratorRecipe,name:string)=>CadDocument}={}):CadDocument{

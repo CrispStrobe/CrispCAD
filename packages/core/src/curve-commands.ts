@@ -2,7 +2,8 @@
 /**
  * `draw-curve`: curves through space from the terminal, the CLI and MCP. Points are X,Y,Z in the sketch's plane and over it,
  * with ; between them; @X,Y,Z counts from the point before. After a point: `smooth`, `radius <mm>`, or `straight` for the
- * line to the next one. `lay` puts a sketch's line onto a body, on the exact kernel.
+ * line to the next one. `rules` gives the sizes and rules between the points, counted from 1. `lay` puts a sketch's line
+ * onto a body, on the exact kernel.
  */
 import {t} from './i18n.js';
 import {commandTokens} from './command-arguments.js';
@@ -14,13 +15,39 @@ import type {FeatureScalar,PlanarSketch} from './features.js';
 import {layCurveWithKernel} from './laid-curve.js';
 import type {CadSession} from './session.js';
 import type {SpacePoint,SpaceProfile,SpaceSpot} from './space-curve.js';
+import {drawnValueIn} from './sketch-rules.js';
+import type {SketchSolver} from './sketch-rules.js';
+import {SPACE_AXES,nameSpacePoints,solveSpace,solveSpaceFor,spaceHolds,tidySpaceRules} from './space-rules.js';
+import type {SpaceAxis,SpaceRule} from './space-rules.js';
 
-export interface CurveHost {exact?:ExactCommandHost;signal?:AbortSignal;record?:CommitWrapper}
+export interface CurveHost {exact?:ExactCommandHost;solve?:SketchSolver;signal?:AbortSignal;record?:CommitWrapper}
 export interface CurveOutput {output:string;edited:boolean;invocation:string}
-const usage=()=>t('Usage: draw-curve new "name" [--plane XY|XZ|YZ|"datum"] [--smooth] [--closed] : X,Y,Z [smooth|radius <mm>] [straight] ; … | draw-curve edit "curve" [--smooth] [--closed] : <points> | draw-curve show "curve" | draw-curve lay "sketch" on "body" [--below] [--replace "curve"] [--name "name"].');
+const usage=()=>t('Usage: draw-curve new "name" [--plane XY|XZ|YZ|"datum"] [--smooth] [--closed] : X,Y,Z [smooth|radius <mm>] [straight] ; … | draw-curve edit "curve" [--smooth] [--closed] : <points> | draw-curve rules "curve" : length 1 2 <mm> ; x|y|z 1 2 <mm> ; angle 1 2 3 <deg> ; along 1 2 x|y|z ; equal|parallel|square 1 2 3 4 ; fix 1 | draw-curve show "curve" | draw-curve lay "sketch" on "body" [--below] [--replace "curve"] [--name "name"].');
 const shown=(v:FeatureScalar)=>typeof v==='number'?String(Number(v.toFixed(4))+0):v;
 /** The points of a curve as the command takes them. */
 export const formatCurvePoints=(p:SpaceProfile):string=>p.points.map(q=>[q.at.map(shown).join(','),...(q.smooth?['smooth']:[]),...(q.radius===undefined?[]:['radius',shown(q.radius)]),...(q.straight?['straight']:[])].join(' ')).join(' ; ');
+const WORDS={distance:'length','distance-x':'x','distance-y':'y','distance-z':'z',angle:'angle',along:'along',equal:'equal',parallel:'parallel',perpendicular:'square',fix:'fix'} as const;
+const word=(v:FeatureScalar)=>{const s=shown(v);return /[\s;:"\\]/.test(s)?'"'+s.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"':s;};
+/** The sizes and rules of a curve as the command takes them. */
+export const formatSpaceRules=(p:SpaceProfile):string=>(p.rules??[]).map(rule=>{
+ const n=(id:string)=>String(p.points.findIndex(q=>q.id===id)+1),of=rule.kind==='fix'?[rule.point]:[rule.a,rule.b,...('c' in rule?[rule.c]:[]),...('d' in rule?[rule.d]:[])];
+ return [WORDS[rule.kind],...of.map(n),...(rule.kind==='along'?[rule.axis]:[]),...('value' in rule?[word(rule.value)]:[])].join(' ');
+}).join(' ; ');
+/** Sizes and rules as the command gives them; names the points they speak of. */
+export function parseSpaceRules(text:string,points:SpacePoint[],doc:CadDocument):SpaceRule[]{
+ return text.split(';').map(s=>s.trim()).filter(Boolean).map((step,i):SpaceRule=>{
+  const words=commandTokens(step).map(token=>token.value),kind=(Object.keys(WORDS) as (keyof typeof WORDS)[]).find(key=>WORDS[key]===words[0].toLowerCase()),id=`r${i+1}`;if(!kind)throw new Error(usage());
+  const count=kind==='fix'?1:kind==='angle'?3:kind==='equal'||kind==='parallel'||kind==='perpendicular'?4:2,sized=kind==='angle'||kind.startsWith('distance'),numbers=words.slice(1,1+count).map(Number),rest=words.slice(1+count);
+  if(numbers.length!==count||rest.length!==(sized||kind==='along'?1:0))throw new Error(usage());
+  const missing=numbers.findIndex(n=>!Number.isInteger(n)||n<1||n>points.length);if(missing>=0)throw new Error(t`The curve has no point ${words[1+missing]}.`);
+  if(count<4?new Set(numbers).size<count:numbers[0]===numbers[1]||numbers[2]===numbers[3]||new Set(numbers).size<3)throw new Error(t`Name different points: ${step}`);
+  const [a,b,c,d]=nameSpacePoints(points,numbers.map(n=>n-1));
+  if(kind==='fix')return {id,kind,point:a,at:points[numbers[0]-1].at.map(v=>featureValue(v,doc)) as [number,number,number]};
+  if(kind==='along'){const axis=rest[0].toLowerCase() as SpaceAxis;if(!SPACE_AXES.includes(axis))throw new Error(usage());return {id,kind,a,b,axis};}
+  if(sized){const value:FeatureScalar=Number.isFinite(Number(rest[0]))?Number(rest[0]):rest[0],size=featureValue(value,doc,kind==='angle'?'deg':'mm');if(!(size>=0)||kind==='angle'&&size>180)throw new Error(t`This size does not fit: ${step}`);return kind==='angle'?{id,kind,a,b,c,value}:{id,kind,a,b,value} as SpaceRule;}
+  return {id,kind,a,b,c,d} as SpaceRule;
+ });
+}
 /** Commas inside brackets belong to a formula. */
 function spotParts(text:string):string[]{const out=[''];let depth=0;for(const c of text){if(c==='(')depth++;else if(c===')')depth--;if(c===','&&!depth)out.push('');else out[out.length-1]+=c;}return out.map(s=>s.trim());}
 export function parseCurvePoints(text:string,doc:CadDocument,smooth=false):SpacePoint[]{
@@ -51,7 +78,7 @@ export async function runCurveCommand(session:CadSession,tail:string,host:CurveH
  const allow=(...keys:string[])=>{if([...flags.keys()].some(key=>!keys.includes(key)))throw new Error(usage());};
  if(word==='show'){
   allow();if(rest.length!==1||colon)throw new Error(usage());const s=curve(rest[0]),{points,closed,on}=s.profile;
-  return {edited:false,invocation,output:[t`${s.name}: ${points.length} points`+(closed?t(', closed'):''),...(on?[t`Laid from ${doc.sketches?.[on.sketch]?.name??on.sketch} onto ${doc.nodes[on.body]?.name??on.body}`]:[]),formatCurvePoints(s.profile)].join('\n')};
+  return {edited:false,invocation,output:[t`${s.name}: ${points.length} points`+(closed?t(', closed'):''),...(on?[t`Laid from ${doc.sketches?.[on.sketch]?.name??on.sketch} onto ${doc.nodes[on.body]?.name??on.body}`]:[]),formatCurvePoints(s.profile),...(s.profile.rules?[t`Rules: ${formatSpaceRules(s.profile)}`]:[])].join('\n')};
  }
  if(word==='lay'){
   allow('--below','--replace','--name');if(rest.length!==3||rest[1].toLowerCase()!=='on'||colon)throw new Error(usage());
@@ -59,10 +86,26 @@ export async function runCurveCommand(session:CadSession,tail:string,host:CurveH
   const replace=flags.get('--replace'),done=await layCurveWithKernel(session,host.exact,{sketch:sketch(rest[0]).id,body:matches[0],flip:flags.has('--below')},{...(replace?{id:curve(replace).id}:{}),...(flags.get('--name')?{name:flags.get('--name')}:{}),signal:host.signal,record});
   return {output:done.output,edited:true,invocation:done.invocation};
  }
+ const signal=host.signal??new AbortController().signal;
+ if(word==='rules'){
+  allow();if(rest.length!==1||!colon)throw new Error(usage());const s=curve(rest[0]);if(s.profile.on)throw new Error(t`“${s.name}” is laid onto a body: its points come from there.`);
+  const {rules:_,...bare}=structuredClone(s.profile),rules=parseSpaceRules(body,bare.points,doc),given=tidySpaceRules({...bare,...(rules.length?{rules}:{})}),profile=await solveSpaceFor(given,doc,host.solve,signal);evaluateSketch({...s,profile},doc);
+  let freedom='';if(rules.length&&host.solve?.drawing){const ask=host.solve.drawing,free=await solveSpace(profile,drawnValueIn(doc),request=>ask(request,signal),{freedom:true});if(free.ok&&free.freedom)freedom=free.freedom.degrees?' '+t`${free.freedom.degrees} numbers are still free.`:' '+t('Every point is settled.');if(free.ok&&free.freedom?.spare.length)freedom+=' '+t`Says nothing new: ${formatSpaceRules({...profile,rules:rules.filter(r=>free.freedom!.spare.includes(r.id))})}.`;}
+  if(session.state.document!==doc)throw new Error(t('The model changed meanwhile. Run the command again.'));
+  record(invocation,()=>session.updateSketch(s.id,{profile}));return {output:t`${s.name}: ${rules.length} rules.`+freedom,edited:true,invocation};
+ }
  if(word!=='new'&&word!=='edit'||rest.length!==1||!colon)throw new Error(usage());
  const closed=flags.has('--closed')?{closed:true as const}:{},points=parseCurvePoints(body,doc,flags.has('--smooth'));
  if(word==='edit'){
-  allow('--smooth','--closed');const s=curve(rest[0]),profile:SpaceProfile={kind:'space',id:s.profile.id,points,...closed};evaluateSketch({...s,profile},doc);
+  allow('--smooth','--closed');const s=curve(rest[0]),{rules}=s.profile;let profile:SpaceProfile={kind:'space',id:s.profile.id,points,...closed};
+  if(rules){
+   if(points.length!==s.profile.points.length)throw new Error(t`“${s.name}” has rules between its ${s.profile.points.length} points. Give as many points, or take the rules off first: draw-curve rules "${s.name}" :`);
+   // A point that stays, stays where it is put now.
+   const named=points.map((p,i)=>s.profile.points[i].id===undefined?p:{id:s.profile.points[i].id,...p});
+   profile={...profile,points:named,rules:rules.map(rule=>rule.kind==='fix'?{...rule,at:named.find(p=>p.id===rule.point)!.at.map(v=>featureValue(v,doc)) as [number,number,number]}:rule)};
+   if(!spaceHolds(profile,doc))profile=await solveSpaceFor(profile,doc,host.solve,signal);if(session.state.document!==doc)throw new Error(t('The model changed meanwhile. Run the command again.'));
+  }
+  evaluateSketch({...s,profile},doc);
   record(invocation,()=>session.updateSketch(s.id,{profile}));return {output:t`Changed ${s.name}: ${points.length} points.`,edited:true,invocation};
  }
  allow('--smooth','--closed','--plane');const name=rest[0].trim();if(!name)throw new Error(usage());

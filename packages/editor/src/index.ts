@@ -112,6 +112,7 @@ import {mountAlignPanel} from './align-panel.js';
 import {mountRulerPanel} from './ruler-panel.js';
 import {mountLoftSweepPanel} from './loft-panel.js';
 import {mountLayPanel} from './lay-panel.js';
+import {curveShown,showCurve,shownLines,showsAsLine} from './saved-curves.js';
 import {mountCurveTool} from './curve-tool.js';
 import {mountLoftThroughPanel} from './loft-through-panel.js';
 import {mountDatumPanel} from './datum-panel.js';
@@ -457,11 +458,11 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   type Sketched={name:string;profile:import('@brickwright/cad-core').SketchProfile};
   const readSketch=async(file:File)=>/\.svg$/i.test(file.name)?readSketchSvg(await file.text()):readDrawnDxf(new Uint8Array(await file.arrayBuffer()));
   /** Opens the sketcher in the view (sketcher.ts); the model is changed only by what `done` does. */
-  function sketchWith(options:Omit<Parameters<typeof mountSketcher>[0],'doc'|'view'|'viewHost'|'dock'|'say'|'cancelled'|'read'>){
+  function sketchWith(options:Omit<Parameters<typeof mountSketcher>[0],'doc'|'view'|'viewHost'|'dock'|'say'|'cancelled'|'read'>,sketchId?:string){
     sketcher?.cancel();if(toolSession.active)toolSession.cancel();partSelection.leave();
     // The body's own handles, sizes and bar would lie over the drawing.
     session.select([]);const revision=session.state.revision;shell.dataset.sketching='true';
-    const closed=()=>{sketcher=undefined;delete shell.dataset.sketching;message.textContent=readyMessage();};
+    drawingSketch=sketchId;refreshCurves();const closed=()=>{sketcher=undefined;drawingSketch=undefined;refreshCurves();delete shell.dataset.sketching;message.textContent=readyMessage();};
     sketcher=mountSketcher({...options,doc:session.state.document,view:viewport,viewHost,dock:barDock,read:readSketch,say:text=>{message.textContent=text||t('Sketch');},cancelled:closed,
       done:(sketch,solid)=>{closed();if(session.state.revision!==revision){message.textContent=t('The model changed meanwhile. Choose the face again.');return;}run(()=>options.done(sketch,solid));}});
   }
@@ -499,14 +500,19 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       done:({name,profile},solid)=>{
         if(sketch){session.updateSketch(sketch.id,{profile:{...profile,id:sketch.profile.id} as typeof profile});if(solid)openPlaneSolid(sketch.id,turn);return;}
         if(solid)openPlaneSolid({name,profile,plane},turn);else{const id=session.addSketch(profile,{name,plane});message.textContent=t`Saved: ${session.state.document.sketches![id].name}`;}
-      }});
+      }},sketch?.id);
   }
   /** A curve through space, drawn in the view as it is turned: a new one, or one of the model. */
+  /** Lines of saved sketches in the view; the one that is being drawn is left to its tool. */
+  let drawingSketch:string|undefined,curvesFor:unknown[]=[];
+  function refreshCurves(force=false){
+    const doc=session.state.document,now=[doc.sketches,doc.nodes,doc.datumPlanes,doc.parametric,drawingSketch];if(!force&&now.every((v,i)=>v===curvesFor[i])&&curvesFor.length)return;curvesFor=now;viewport.showCurves(shownLines(doc,drawingSketch));
+  }
   function openCurve(sketchId?:string){
     const doc=session.state.document,sketch=sketchId?doc.sketches?.[sketchId]:undefined,was=sketch?.profile;if(sketchId&&was?.kind!=='space')throw new Error(t('Sketch does not exist'));
     if(sketch&&was?.kind==='space'&&was.on){openLay(sketch.id);return;}
     sketcher?.cancel();if(toolSession.active)toolSession.cancel();partSelection.leave();pathSweepPanel.close();loftPanel.close();layPanel.close();session.select([]);const revision=session.state.revision;shell.dataset.sketching='true';
-    const closed=()=>{sketcher=undefined;delete shell.dataset.sketching;message.textContent=readyMessage();};
+    drawingSketch=sketchId;refreshCurves();const closed=()=>{sketcher=undefined;drawingSketch=undefined;refreshCurves();delete shell.dataset.sketching;message.textContent=readyMessage();};
     sketcher=mountCurveTool({doc,frame:sketchPlaneFrame(doc,sketch?.plane??'XY'),name:sketch?.name??t('Curve'),...(was?.kind==='space'?{profile:was}:{}),view:viewport,viewHost,dock:barDock,say:text=>{message.textContent=text||t('Curve through space');},cancelled:closed,
       async corners(body){
         const {edges}=await partsCache.read(doc,body);
@@ -519,7 +525,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
         if(pipe&&!(sketch&&Object.values(session.state.document.nodes).some(n=>nodeSketchIds(n).includes(sketch.id))))openSweep(id);
       });}});
   }
-  function openSweep(path?:string,id?:string){sketcher?.cancel();if(toolSession.active)toolSession.cancel();loftPanel.close();layPanel.close();partSelection.leave();pathSweepPanel.open(path,id);}
+  function openSweep(path?:string,id?:string,also?:readonly string[]){sketcher?.cancel();if(toolSession.active)toolSession.cancel();loftPanel.close();layPanel.close();partSelection.leave();pathSweepPanel.open(path,id,also);}
   /** Lay a line onto a body: a new curve on the chosen body, or one of the model. */
   function openLay(curve?:string){sketcher?.cancel();if(toolSession.active)toolSession.cancel();loftPanel.close();pathSweepPanel.close();partSelection.leave();const {document:doc,selection}=session.state;layPanel.open(selection.find(id=>doc.roots.includes(id)),curve);}
   /** Extrude, or revolve, for a sketch on a plane: the arrow in the view. */
@@ -694,8 +700,11 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   // Docked quick-action bar at the bottom of the viewport for selected solid/mesh bodies.
   const alignPanel=mountAlignPanel(viewHost,{session,bounds:()=>(built?.bodies??[]).map(b=>({id:b.id,min:b.bounds.min,max:b.bounds.max})),say:text=>{message.textContent=text;},done:()=>{bodyBar?.update();}});
   const rulerPanel=mountRulerPanel(viewHost,{pickPoint:done=>viewport.pickPoint(done),showOverlay:(a,b)=>viewport.setRulerOverlay(a,b),done:()=>{bodyBar?.update();}});
-  const pathSweepPanel=mountLoftSweepPanel(viewHost,{session,say:text=>{message.textContent=text;},preview:(shape,instead)=>viewport.showPreview(shape,instead),build:async doc=>(await client.evaluate(doc)).bodies[0]});
-  const layPanel=mountLayPanel(viewHost,{session,exact:()=>exactEdits,preview:shape=>viewport.showPreview(shape),say:text=>{message.textContent=text;},pipe:id=>openSweep(id)});
+  const pathSweepPanel=mountLoftSweepPanel(viewHost,{session,say:text=>{message.textContent=text;},preview:(shape,instead)=>viewport.showPreview(shape,instead),build:async doc=>{
+    const {bodies}=await client.evaluate(doc);if(bodies.length<2)return bodies[0];const positions:number[]=[],indices:number[]=[];
+    for(const body of bodies){const from=positions.length/3;for(const v of body.positions)positions.push(v);for(const i of body.indices)indices.push(i+from);}return {positions,indices};
+  }});
+  const layPanel=mountLayPanel(viewHost,{session,exact:()=>exactEdits,preview:shape=>viewport.showPreview(shape),say:text=>{message.textContent=text;},pipe:([first,...also])=>openSweep(first,undefined,also)});
   const loftPanel=mountLoftThroughPanel(viewHost,{session,exact:()=>exactEdits,preview:(shape,instead)=>viewport.showPreview(shape,instead),say:text=>{message.textContent=text;}});
   const datumPanel=mountDatumPanel(viewHost,{session,say:text=>{message.textContent=text;}});
   const projectPanel=mountProjectSketchPanel(viewHost,{session,say:text=>{message.textContent=text;}});
@@ -1559,13 +1568,14 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if(sketches.length){
       const group=section('sketches',t`Sketches · ${sketches.length}`,content,true);
       for(const sketch of sketches){
+        const eye=()=>{const on=curveShown(doc,sketch.id),b=iconButton(on?'Shown in the view':'Hidden in the view',on?t`Hide ${sketch.name}`:t`Show ${sketch.name}`,()=>{showCurve(doc,sketch.id,!on);refreshCurves(true);b.replaceWith(eye());});return b;};
         if(sketch.profile.kind==='path'){
-          button(t`Sketch path: ${sketch.name}`,()=>pathPanel.open(sketch.id),group);
+          const row=el('div','curve-row');button(t`Sketch path: ${sketch.name}`,()=>pathPanel.open(sketch.id),row);row.append(eye());group.append(row);
           continue;
         }
         if(sketch.profile.kind==='space'){
           const row=el('div','curve-row');button(sketch.name,()=>run(()=>openCurve(sketch.id)),row,'',false).title=t`Curve: ${sketch.name}`;
-          row.append(iconButton('Pipe',t('Pipe along it'),()=>run(()=>openSweep(sketch.id))),iconButton('Delete',t`Delete ${sketch.name}`,()=>run(()=>session.removeSketchPath(sketch.id))));group.append(row);
+          row.append(eye(),iconButton('Pipe',t('Pipe along it'),()=>run(()=>openSweep(sketch.id))),iconButton('Delete',t`Delete ${sketch.name}`,()=>run(()=>session.removeSketchPath(sketch.id))));group.append(row);
           continue;
         }
         if(typeof sketch.plane==='object'){
@@ -1578,7 +1588,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
         const feature=Object.values(doc.nodes).find(n=>(n.kind==='extrusion'||n.kind==='revolution')&&n.sketchId===sketch.id);
         if(feature)button(t`Sketch: ${sketch.name}`,()=>openPlaneSketch(sketch.id,feature.id),group);
         else{
-          button(t`Edit sketch: ${sketch.name}`,()=>openPlaneSketch(sketch.id),group);
+          const row=el('div','curve-row');button(t`Edit sketch: ${sketch.name}`,()=>openPlaneSketch(sketch.id),row);if(showsAsLine(sketch))row.append(eye());group.append(row);
           button(t`Extrude sketch: ${sketch.name}`,()=>openPlaneSolid(sketch.id),group);
           button(t`Revolve sketch: ${sketch.name}`,()=>openPlaneSolid(sketch.id,true),group);
         }
@@ -1992,8 +2002,9 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       oneBody:state.selection.length===1&&roots.length===1&&!state.document.nodes[roots[0]]?.reference&&!running,canDraw:drawingAssemblyAvailable(state.document),hasExactSheet:!!exactDrawingSheet(state.document)},options.presetProjects?new Set():new Set(['robot-projects']));
   }
   function commandState():CadCommandState {const state=session.state,roots=state.selection.filter(id=>state.document.roots.includes(id));return {canUndo:state.canUndo,canRedo:state.canRedo,hasSelection:!!state.selection.length,canDelete:!!roots.length,canCombine:roots.length>=2,canExport:!!options.onExport&&!exporting&&!running&&!!built?.triangles&&builtRevision===state.revision,hasBodies:!!state.document.roots.length,ready:!running&&builtRevision===state.revision&&!!built};}
+  refreshCurves();
   const unsubscribe = session.subscribe(state => {if(placing&&(state.document.id!==placing.projectId||state.revision!==placing.revision))cancelShapePlacement();
-    if (disposed) return;
+    if (disposed) return;refreshCurves();
     const selection = JSON.stringify(state.selection);
     const sameSelection = selection === lastSelection;
     if (state.revision !== lastRevision) {

@@ -28,7 +28,9 @@
     - **Straight sides** for three or more sketches: flat from one to the next, not smooth.
   - **Sweep along path:** Open **Objects › Sweep along path…** (or `⌘K` → `Sweep along path`), pick **Round pipe** (diameter, and a wall for a hollow one) or a closed profile sketch, then the path sketch, and click **Create sweep**. A profile sketch can also twist and change its size along the path. The profile's origin runs on the path. The sweep follows its sketches; the pipe icon in Properties changes it.
   - **Curve through space:** Open **Objects › Curve through space** and tap points in the view. Near X, Y or Z the line follows that direction; type a length and press Enter. **Smooth** draws curves, **Pipe along it** makes the tube.
-  - **Lay a line onto a body:** Draw the line as a sketch, open **Objects › Lay a line onto a body**, choose both, then **Create curve** or **Pipe along it**.
+    - **Sizes and rules:** With **Select**, tap a line or point; Shift adds more, by finger just tap on. The icons give a length, X, Y or Z as direction, an angle, equal, parallel, square, fixed. Click a size to change it.
+    - **In the view:** The eye beside the curve in **Objects** shows or hides it.
+  - **Lay a line onto a body:** Draw the line as a sketch, open **Objects › Lay a line onto a body**, choose both, then **Create curve** or **Pipe along it**. Over a gap it becomes one curve on each side.
 - **Terminal / CLI:**
   ```text
   loft-through "Low" "High" --guide "Side" --name "Handle"

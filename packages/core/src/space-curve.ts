@@ -9,9 +9,13 @@ import {t} from './i18n.js';
 import type {Vec3} from './document.js';
 import type {SweepPath,SweepSegment} from './code-sweep.js';
 import type {FeatureScalar} from './features.js';
+import {spaceRulesSound} from './space-rules.js';
+import type {SpaceRule} from './space-rules.js';
 
 export type SpaceSpot=[FeatureScalar,FeatureScalar,FeatureScalar];
 export interface SpacePoint {
+ /** Its name, when rules speak of it (document version 99). */
+ id?:string;
  /** X and Y on the sketch's plane, and the height over it. */
  at:SpaceSpot;
  /** The curve runs on smoothly here. */
@@ -28,9 +32,13 @@ export interface LaidCurve {
  place:number[];was:string;line:string;
  /** Laid on from below the sketch's plane. */
  flip?:true;
+ /** The line lies on the body in `parts` pieces with gaps between them, and this is the piece `piece`, counted from 0 (document version 99). */
+ piece?:number;parts?:number;
 }
-export type SpaceProfile={kind:'space';id:string;points:SpacePoint[];closed?:true;on?:LaidCurve};
-export const MAX_SPACE_POINTS=2000;
+export type SpaceProfile={kind:'space';id:string;points:SpacePoint[];closed?:true;on?:LaidCurve;/** Sizes and rules between the points (document version 99). */rules?:SpaceRule[]};
+/** Whether it needs document version 99. */
+export const hasSpaceRules=(p:SpaceProfile):boolean=>p.rules!==undefined||p.on?.piece!==undefined||p.on?.parts!==undefined||Array.isArray(p.points)&&p.points.some(q=>q?.id!==undefined);
+export const MAX_SPACE_POINTS=2000,MAX_LAID_PARTS=64;
 
 const sub=(a:Vec3,b:Vec3):Vec3=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],add=(a:Vec3,b:Vec3,s=1):Vec3=>[a[0]+s*b[0],a[1]+s*b[1],a[2]+s*b[2]],mul=(a:Vec3,s:number):Vec3=>[a[0]*s,a[1]*s,a[2]*s];
 const dot=(a:Vec3,b:Vec3)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],size=(a:Vec3)=>Math.hypot(...a),unit=(a:Vec3):Vec3=>mul(a,1/(size(a)||1));
@@ -42,12 +50,12 @@ const only=(v:Record<string,unknown>,keys:readonly string[])=>Object.keys(v).eve
 export function checkSpaceProfile(raw:unknown):void{
  const p=raw as unknown as Record<string,unknown>,scalar=(v:unknown)=>typeof v==='number'?Number.isFinite(v)&&Math.abs(v)<=1e5:typeof v==='string'&&!!v.trim()&&v.length<=500;
  const flag=(v:unknown)=>v===undefined||v===true,name=(v:unknown)=>typeof v==='string'&&!!v&&v.length<=200;
- const spot=(v:unknown)=>record(v)&&only(v,['at','smooth','radius','straight'])&&Array.isArray(v.at)&&v.at.length===3&&v.at.every(scalar)&&flag(v.smooth)&&flag(v.straight)&&(v.radius===undefined||scalar(v.radius)&&v.smooth===undefined);
- const laid=(v:unknown)=>record(v)&&only(v,['sketch','body','place','was','line','flip'])&&name(v.sketch)&&name(v.body)&&name(v.was)&&name(v.line)&&flag(v.flip)&&Array.isArray(v.place)&&v.place.length===12&&v.place.every(n=>typeof n==='number'&&Number.isFinite(n));
- if(!record(p)||!only(p,['kind','id','points','closed','on'])||!Array.isArray(p.points)||p.points.length<2||p.points.length>MAX_SPACE_POINTS||!p.points.every(spot)||!flag(p.closed)||p.closed&&p.points.length<3||p.on!==undefined&&!laid(p.on))throw new Error(t('This curve through space is damaged.'));
+ const spot=(v:unknown)=>record(v)&&only(v,['id','at','smooth','radius','straight'])&&Array.isArray(v.at)&&v.at.length===3&&v.at.every(scalar)&&flag(v.smooth)&&flag(v.straight)&&(v.radius===undefined||scalar(v.radius)&&v.smooth===undefined);
+ const laid=(v:unknown)=>record(v)&&only(v,['sketch','body','place','was','line','flip','piece','parts'])&&(v.piece===undefined?v.parts===undefined:Number.isInteger(v.piece)&&Number.isInteger(v.parts)&&(v.piece as number)>=0&&(v.parts as number)>1&&(v.piece as number)<(v.parts as number)&&(v.parts as number)<=MAX_LAID_PARTS)&&name(v.sketch)&&name(v.body)&&name(v.was)&&name(v.line)&&flag(v.flip)&&Array.isArray(v.place)&&v.place.length===12&&v.place.every(n=>typeof n==='number'&&Number.isFinite(n));
+ if(!record(p)||!only(p,['kind','id','points','closed','on','rules'])||!Array.isArray(p.points)||p.points.length<2||p.points.length>MAX_SPACE_POINTS||!p.points.every(spot)||!flag(p.closed)||p.closed&&p.points.length<3||p.on!==undefined&&(!laid(p.on)||p.rules!==undefined)||!spaceRulesSound(p.points as {id?:unknown}[],p.rules))throw new Error(t('This curve through space is damaged.'));
 }
-export const spaceScalars=(p:SpaceProfile):FeatureScalar[]=>p.points.flatMap(q=>[...q.at,...(q.radius===undefined?[]:[q.radius])]);
-export function mapSpaceScalars(p:SpaceProfile,map:(v:FeatureScalar)=>FeatureScalar):void{for(const q of p.points){q.at=q.at.map(map) as SpaceSpot;if(q.radius!==undefined)q.radius=map(q.radius);}}
+export const spaceScalars=(p:SpaceProfile):FeatureScalar[]=>[...p.points.flatMap(q=>[...q.at,...(q.radius===undefined?[]:[q.radius])]),...(p.rules??[]).flatMap(rule=>'value' in rule?[rule.value]:[])];
+export function mapSpaceScalars(p:SpaceProfile,map:(v:FeatureScalar)=>FeatureScalar):void{for(const q of p.points){q.at=q.at.map(map) as SpaceSpot;if(q.radius!==undefined)q.radius=map(q.radius);}for(const rule of p.rules??[])if('value' in rule)rule.value=map(rule.value);}
 
 /** The arc that leaves `a` along `way` and ends at `b`; a line where it is as good as straight. */
 function arcTo(a:Vec3,way:Vec3,b:Vec3):SweepSegment{

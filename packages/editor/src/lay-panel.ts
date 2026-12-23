@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Lay a line onto a body: the line of a sketch goes straight on until it meets the body and follows its faces. The exact
 // kernel finds the curve; it shows while choosing and follows the sketch and the body from then on.
-import {layCurveWithKernel,layableSketches,newId,bodiesToFollow,pathPoints,readLaidCurve,sketchCurve,t} from '@brickwright/cad-core';
+import {layCurveWithKernel,layableSketches,bodiesToFollow,pathPoints,readLaidCurves,sketchCurve,t} from '@brickwright/cad-core';
 import type {CadSession,ExactCommandHost,Vec3} from '@brickwright/cad-core';
 import {iconButton} from './icons.js';
 import type {ToolPreview} from './tool-preview.js';
@@ -9,7 +9,7 @@ import type {ToolPreview} from './tool-preview.js';
 export interface LayPanelOptions {
  readonly session:CadSession;readonly exact:()=>ExactCommandHost;readonly preview:(shape:ToolPreview|undefined)=>void;readonly say:(message:string)=>void;
  /** Go on with a pipe along the curve. */
- readonly pipe:(curve:string)=>void;
+ readonly pipe:(curves:readonly string[])=>void;
 }
 const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text='')=>{const e=document.createElement(tag);if(className)e.className=className;if(text)e.textContent=text;return e;};
 export function mountLayPanel(parent:HTMLElement,options:LayPanelOptions){
@@ -29,14 +29,14 @@ export function mountLayPanel(parent:HTMLElement,options:LayPanelOptions){
   const given=()=>({sketch:line.value,body:target.value,...(flip?{flip}:{})}),save=el('button','primary',id?t('Apply'):t('Create curve')),pipe=el('button','',t('Pipe along it'));save.type=pipe.type='button';
   function preview(){
    const mine=++ticket;running?.abort();const abort=running=new AbortController();err.textContent='';delete panel.dataset.preview;options.preview(undefined);save.disabled=pipe.disabled=true;
-   void readLaidCurve(doc,options.exact(),given(),newId(),abort.signal).then(({profile,cut})=>{
-    if(mine!==ticket||panel.hidden)return;const {path}=sketchCurve(doc,{...doc.sketches![line.value],profile}),points=pathPoints(path) as Vec3[];
-    options.preview({positions:[],indices:[],lines:[points],accents:[{colour:'#ffffff',width:7,lines:[points]},{colour:'#1668e3',width:4,lines:[points]}]});panel.dataset.preview='shown';save.disabled=pipe.disabled=false;if(cut)err.textContent=t('The part beside the body was left out.');
+   void readLaidCurves(doc,options.exact(),given(),abort.signal).then(({profiles,cut})=>{
+    if(mine!==ticket||panel.hidden)return;const lines=profiles.map(profile=>pathPoints(sketchCurve(doc,{...doc.sketches![line.value],profile}).path) as Vec3[]);
+    options.preview({positions:[],indices:[],lines,accents:[{colour:'#ffffff',width:7,lines},{colour:'#1668e3',width:4,lines}]});panel.dataset.preview='shown';panel.dataset.parts=String(lines.length);save.disabled=pipe.disabled=false;if(cut)err.textContent=t('The part beside the body was left out.');
    }).catch(error=>{if(mine===ticket&&!panel.hidden)wrong(error);});
   }
   const create=async(then:boolean)=>{
    if(busy)return;busy=true;save.disabled=pipe.disabled=true;
-   try{const done=await layCurveWithKernel(session,options.exact(),given(),id?{id}:{});options.say(done.output);busy=false;hide();if(then)options.pipe(done.id);}catch(error){busy=false;save.disabled=pipe.disabled=false;wrong(error);}
+   try{const done=await layCurveWithKernel(session,options.exact(),given(),id?{id}:{});options.say(done.output);busy=false;hide();if(then)options.pipe(done.ids);}catch(error){busy=false;save.disabled=pipe.disabled=false;wrong(error);}
   };
   line.onchange=target.onchange=preview;save.onclick=()=>void create(false);pipe.onclick=()=>void create(true);
   body.append(labelled(t('Line'),line),labelled(t('Body'),target),side,save,pipe);preview();

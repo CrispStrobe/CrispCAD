@@ -148,7 +148,7 @@ export type ExactCommandResult=
  /** The named faces of top-level bodies in world space, for mates (document version 51). */
  |{readonly operation:'faces';readonly kernel:ExactKernelReport;readonly bodies:readonly MateBodyFaces[];readonly timing?:ExactTiming}
  /** The freeform prototype's exact solid (P12d): stored as an exact body would be, with what was checked. */
- |{readonly operation:'lay-curve';readonly kernel:ExactKernelReport;readonly points:readonly SpacePoint[];readonly closed:boolean;readonly cut:boolean;readonly timing?:ExactTiming}
+ |{readonly operation:'lay-curve';readonly kernel:ExactKernelReport;readonly pieces:readonly {readonly points:readonly SpacePoint[];readonly closed:boolean}[];readonly cut:boolean;readonly timing?:ExactTiming}
  |{readonly operation:'freeform';readonly kernel:ExactKernelReport;readonly body:Omit<ExactBodyData,'origin'>;readonly kind:'tube'|'sheet';readonly pieces:number;readonly checks:readonly string[];readonly buildMs:number;readonly checkMs:number;readonly timing?:ExactTiming};
 /**
  * One B-rep edge of a body, for picking: its number in `edges` listings (1-based, in kernel
@@ -233,7 +233,7 @@ export function formatExactResult(result:ExactCommandResult,document:CadDocument
  if(result.operation==='faces')return {output:[t`Faces for mates (${kernelLabel(result.kernel)}):`,...result.bodies.map(body=>formatMateFaces(body))].join('\n')+timingLine(result.timing).join(''),kernel:result.kernel};
  if(result.operation==='step-evidence')return {output:formatStepEvidence(result.evidence)+'\n'+t`Exact kernel: ${kernelLabel(result.kernel)}`+timingLine(result.timing).join(''),kernel:result.kernel};
  if(result.operation==='flat-pattern')return {output:result.bodies.map(body=>formatFlatPattern(body)).join('\n'),kernel:result.kernel};
- if(result.operation==='lay-curve')return {output:t`${result.points.length} points`,kernel:result.kernel};
+ if(result.operation==='lay-curve')return {output:t`${result.pieces.reduce((n,p)=>n+p.points.length,0)} points`,kernel:result.kernel};
  if(result.operation==='edge-names')return {output:result.features.map(feature=>feature.problem??(feature.references??[]).map(formatEdgeReference).join(' ')).join('\n'),kernel:result.kernel};
  if(result.operation==='freeform')return {output:[t`Freeform (prototype): ${result.kind==='tube'?t('closed solid'):t('thickened sheet')} of ${result.body.measures.volume.toFixed(1)} mm³ from ${result.pieces} exact faces (${kernelLabel(result.kernel)}).`,...result.checks].join('\n')+timingLine(result.timing).join(''),kernel:result.kernel};
  if(result.operation==='feature-display')return {output:[t`Exact display meshes (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),kernel:result.kernel};

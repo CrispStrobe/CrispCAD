@@ -74,11 +74,13 @@ lines a second bar offers the rules that fit. Blue can still move, dark is settl
 
 - A tap places a point; pulling beside the points turns the view as always. The next point runs along X, Y or Z when the pointer is near that direction (X, Y and Z hold it there), lands on corners, middles and faces of bodies, or stays on the level of the last point. Ctrl or ⌘ turns this off. A length or X, Y, Z can be typed, also as a formula.
 - Straight or smooth. A line and a curve that follow each other meet without a corner. A corner between two lines takes a radius. Back on the first point the curve closes to a ring.
-- **Select**: pull a point, or its three arrows; the small dots between points add one; numbers and icons act on the chosen point.
+- **Select**: pull a point, or its three arrows; pulling the small dot between two points adds one. A tap chooses a point or a line, Shift (by finger: a further tap) adds more; numbers and icons act on what is chosen.
+- **Sizes and rules** (document version 99; `packages/core/src/space-rules.ts`): two points or a line take a length and run along X, Y or Z, two points also a distance along one axis; three points or two lines that meet take an angle; two lines are equal, parallel or square to each other; a point can be fixed. A size is changed with a tap on it and may be a formula. What is pulled keeps its rules, a parameter solves them again. A stretch that is smooth counts as the straight way between its points. Rules that contradict each other are named and nothing changes; a coordinate given as a formula stays what the formula says. dart_csp solves them (`tools/sketch-constraints/space.dart`), in the editor, the CLI and MCP. A laid curve has no rules: its points come from the body.
+- **In the view**: curves, open lines and drawings show until something is made of them; the eye in Objects shows or hides each. That is kept per model on this device, not in the model.
 - **Pipe along it** goes on to a pipe or an outline along the curve. Pipes and sweeps, also those along flat sketches, are made again when their line, outline or a parameter changes. One whose script is changed by hand is on its own from then on.
-- **Lay a line onto a body**: the line of a flat sketch goes on, square to the sketch, until it meets the body, and follows its faces to 0.01 mm. It follows the sketch and the shape of the body, not where the body lies. The body cannot be made from the curve.
+- **Lay a line onto a body**: the line of a flat sketch goes on, square to the sketch, until it meets the body, and follows its faces to 0.01 mm. It follows the sketch and the shape of the body, not where the body lies. The body cannot be made from the curve. A line that leaves the body and comes back gives a curve for each part (document version 99); **Pipe along it** then makes a pipe on every one. If the number of parts changes later, the line has to be laid on again: this is said, never guessed.
 
-A smooth curve is saved as its points. It runs through them with even curvature and is laid out in true arcs that meet without a corner, so that both kernels and the CAD Script of the pipe use the same line. A line may have at most 256 lines and arcs to be swept along.
+A smooth curve is saved as its points. It runs through them with even curvature and is laid out in true arcs that meet without a corner, so that both kernels and the CAD Script of the pipe use the same line. A line may have at most 256 lines and arcs to be swept along. On the exact kernel a long pipe is made of its two ends and what lies between, sewn together, so that its ends can be rounded and bevelled; a profile that is not round goes in short pieces, because the kernel turns it a little over a long way. Built pipes are kept between requests.
 
 ## On a curved face
 
@@ -109,14 +111,14 @@ draw-sketch show Plate
 draw-sketch Plate set 4k2m9x count 5 ; fillet 3 40,0 40,30
 draw-curve new "Lead" : 0,0,0 ; @0,0,20 radius 5 ; @30,0,0 straight ; @20,10,0 smooth ; @0,20,10 smooth
 pipe "Lead" 4 --wall 1 --name "Tube"
+draw-curve rules "Lead" : fix 1 ; along 1 2 z ; length 1 2 20 ; x 1 3 30
 draw-curve lay "Line" on "Bottle" --name "Seam"
 ```
 
-Points of a curve are `X,Y,Z`, or `@X,Y,Z` from the one before, then `smooth`, `radius <mm>`, `straight` (to the next point). `--smooth` makes all of them smooth, `--closed` a ring. `cad_draw_curve` does the same over MCP.
+Points of a curve are `X,Y,Z`, or `@X,Y,Z` from the one before, then `smooth`, `radius <mm>`, `straight` (to the next point). `--smooth` makes all of them smooth, `--closed` a ring. `draw-curve rules` gives the whole list of sizes and rules, with points counted from 1 (`length`, `x`, `y`, `z`, `angle`, `along`, `equal`, `parallel`, `square`, `fix`); an empty list takes them off. `cad_draw_curve` does the same over MCP.
 
 ## Open
 
 - Edges of other bodies: they are not lines to snap to until they are used, and one that was taken stays with the body as it was then: a round added to that body later is not seen.
-- Curves in space: rules and sizes between their points, as in a flat sketch, are missing; so is a line where two bodies meet. A saved curve shows in the view only while it is drawn or used.
-- A line that leaves the body on its way and comes back cannot be laid on in one piece.
-- Exact operations on a pipe along a smooth curve start with 4 to 6 s of building it.
+- Curves in space: a line where two bodies meet is missing, and so are rules for the direction of a smooth curve at a point.
+- A pipe along a long smooth curve still takes about 2 s the first time, a flat profile 5 to 7 s; after that it is kept.

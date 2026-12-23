@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Solves drawn sketches in the constraint worker (dart_csp). One question at a time; while one is running, a newer drag
 // replaces the one that waits, so that a slow sketch stays under the pointer instead of falling behind it.
-import {drawnValueIn,remakeDrawing,solveDrawing,t} from '@brickwright/cad-core';
-import type {CadDocument,DrawingSolution,SketchDrawingProfile,SketchPoint} from '@brickwright/cad-core';
+import {drawnValueIn,remakeDrawing,solveDrawing,solveSpace,t} from '@brickwright/cad-core';
+import type {CadDocument,DrawingSolution,SketchDrawingProfile,SketchPoint,SpaceProfile,SpaceSolution,SpaceSolveOptions} from '@brickwright/cad-core';
 
 export interface DrawingSolveOptions {readonly targets?:Readonly<Record<string,SketchPoint>>;readonly freedom?:boolean;/** Sketches with the same parts and rules share a key: only places and sizes differ. */readonly key?:string}
-export interface DrawingSolver {solve(profile:SketchDrawingProfile,options?:DrawingSolveOptions):Promise<DrawingSolution|undefined>;dispose():void}
+export interface DrawingSolver {solve(profile:SketchDrawingProfile,options?:DrawingSolveOptions):Promise<DrawingSolution|undefined>;/** The rules of a curve through space. */space(profile:SpaceProfile,options?:SpaceSolveOptions):Promise<SpaceSolution|undefined>;dispose():void}
 
 export function openDrawingSolver(doc:Pick<CadDocument,'parametric'>):DrawingSolver{
  type Job={request:unknown;drag:boolean;resolve:(answer:unknown)=>void;reject:(e:unknown)=>void};
@@ -40,6 +40,10 @@ export function openDrawingSolver(doc:Pick<CadDocument,'parametric'>):DrawingSol
     return {ok:true,profile:remakeDrawing({...profile,points:{...profile.points,...Object.fromEntries(Object.entries(options.targets).map(([id,p])=>[id,[p[0],p[1]] as SketchPoint]))}},value)};
    }
    try{return await solveDrawing(profile,value,async request=>{const answer=closed?undefined:await ask(request,!!options.targets);if(answer===undefined)throw REPLACED;return answer;},{...options,limit:6000});}
+   catch(error){if(error===REPLACED)return undefined;throw error;}
+  },
+  async space(profile,options={}){
+   try{return await solveSpace(profile,value,async request=>{const answer=closed?undefined:await ask(request,!!options.targets&&!options.freedom);if(answer===undefined)throw REPLACED;return answer;},{...options,limit:6000});}
    catch(error){if(error===REPLACED)return undefined;throw error;}
   },
   dispose(){closed=true;clearTimeout(timer);stop();for(const job of [...(running?[running]:[]),...waiting])job.resolve(undefined);running=undefined;waiting=[];},

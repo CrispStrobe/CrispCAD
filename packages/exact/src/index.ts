@@ -16,8 +16,8 @@ import {createBrepCache,importStepBodies} from './step-import.js';
 import {drawingMeshTolerance,exactDrawingData} from './drawing.js';
 import {facewiseMesh} from './face-mesh.js';
 import {layCurve} from './lay-curve.js';
+import type {LaidPiece} from './lay-curve.js';
 import {MAX_SPACE_POINTS} from '@brickwright/cad-core';
-import type {SpacePoint} from '@brickwright/cad-core';
 import {exactSectionData} from './section.js';
 import type {ExactDrawingData} from './drawing.js';
 import type {ExactSectionData} from '@brickwright/cad-core';
@@ -148,7 +148,7 @@ export interface ExactBackend {
  edges(doc:CadDocument,ids:readonly string[],options?:ExactRunOptions):ExactEdgesResult;
  /** Exact features whose edges are named by face numbers from before version 59: their edges as they are named now, or why not. */
  /** A line laid onto one body, as the kernel lists that body. */
- layCurve(doc:CadDocument,ids:readonly string[],curve:ExactCommandRequest['curve'],options?:ExactRunOptions):{kernel:ExactKernelInfo;points:SpacePoint[];closed:boolean;cut:boolean};
+ layCurve(doc:CadDocument,ids:readonly string[],curve:ExactCommandRequest['curve'],options?:ExactRunOptions):{kernel:ExactKernelInfo;pieces:LaidPiece[];cut:boolean};
  edgeNames(doc:CadDocument,ids:readonly string[],options?:ExactRunOptions):{kernel:ExactKernelInfo;features:{id:string;references?:ExactEdgeReference[];problem?:string}[]};
  featureDisplays(doc:CadDocument,ids?:readonly string[],options?:ExactRunOptions):ExactFeatureDisplayResult;
  /** Edges, faces and a face-wise mesh of each body for a hidden-line drawing; a body the kernel

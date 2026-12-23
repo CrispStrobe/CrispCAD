@@ -12,7 +12,7 @@ it('round-trips editable CAD while preserving every original project section and
   const without = unzipSync(attachCadProject(saved, null)); expect(without[CAD_PROJECT_PATH]).toBeUndefined(); expect(without['brickwright/state.json']).toEqual(before['brickwright/state.json']);
 });
 it('legacy projects have no CAD state and future data is refused', () => {
-  expect(extractCadProject(archive())).toBeNull(); const files = unzipSync(archive()); files[CAD_PROJECT_PATH] = strToU8('{"format":"brickwright-cad","version":99,"units":"mm"}');
+  expect(extractCadProject(archive())).toBeNull(); const files = unzipSync(archive()); files[CAD_PROJECT_PATH] = strToU8('{"format":"brickwright-cad","version":9999,"units":"mm"}');
   expect(() => extractCadProject(zipSync(files))).toThrow(/unsupported/); expect(() => attachCadProject(zipSync({ nope: strToU8('x') }), createCadSession().state.document)).toThrow(/project.json/);
 });
 it('converts LDraw units and handedness reversibly', () => {

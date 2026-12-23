@@ -20,13 +20,14 @@ import {evaluateExactFeature,exactFeatureExpressions} from './exact-feature.js';
 import {validFacePlane,FACE_SKETCH_DOCUMENT_VERSION,checkFaceSketchFeature} from './face-sketch.js';
 import {hasTextAlong,otherBodies} from './sketch-made.js';
 import {checkFollowedBodies} from './followed-bodies.js';
-import {checkSpaceProfile,mapSpaceScalars,pathPoints,spacePath,spaceScalars} from './space-curve.js';
+import {hasSpaceRules,checkSpaceProfile,mapSpaceScalars,pathPoints,spacePath,spaceScalars} from './space-curve.js';
 import type {SpaceProfile} from './space-curve.js';
 import {sweepExpressions,sweepSketchIds} from './sweep-feature.js';
-import {SPACE_CURVE_DOCUMENT_VERSION,OTHER_BODY_EDGES_DOCUMENT_VERSION,TEXT_ALONG_DOCUMENT_VERSION,CURVED_SKETCH_DOCUMENT_VERSION,DRAWN_SKETCH_DOCUMENT_VERSION,SKETCH_MAKERS_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION} from './document-version.js';
+import {SPACE_RULES_DOCUMENT_VERSION,SPACE_CURVE_DOCUMENT_VERSION,OTHER_BODY_EDGES_DOCUMENT_VERSION,TEXT_ALONG_DOCUMENT_VERSION,CURVED_SKETCH_DOCUMENT_VERSION,DRAWN_SKETCH_DOCUMENT_VERSION,SKETCH_MAKERS_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION} from './document-version.js';
 import {checkSketchDrawing,evaluateDrawing} from './sketch-drawing.js';
 import type {SketchDrawingProfile} from './sketch-drawing.js';
 import {drawingHolds} from './sketch-rules.js';
+import {spaceHolds} from './space-rules.js';
 import {makerValues,mapMakerValues} from './sketch-made.js';
 import {isExactFaceName} from './exact-edge-references.js';
 const onFace=()=>t('This sketch lies on a face. Extrude or cut it on that face (extrude or cut on a face), not as a body of its own.');
@@ -329,6 +330,8 @@ export function checkFeatures(doc:CadDocument) {
       }
       if(sketch.profile?.kind==='space'){
         if(doc.version<SPACE_CURVE_DOCUMENT_VERSION)throw new Error(t('Curves through space require document version 98'));
+        if(doc.version<SPACE_RULES_DOCUMENT_VERSION&&hasSpaceRules(sketch.profile))throw new Error(t('Rules of curves through space, and lines laid on in parts, require document version 99'));
+        checkSpaceProfile(sketch.profile);if(!spaceHolds(sketch.profile,doc))throw new Error(t`${sketch.name}: its rules do not hold. Solve the sketch before saving.`);
         const from=sketch.profile.on?.sketch;if(from!==undefined&&doc.sketches[from]?.profile?.kind==='space')throw new Error(t('Only a line of a flat sketch can be laid onto a body.'));
       }
       if(sketch.profile?.kind==='path'){

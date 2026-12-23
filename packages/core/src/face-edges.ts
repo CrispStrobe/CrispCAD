@@ -9,7 +9,7 @@ import type {CadDocument} from './document.js';
 import {bodyFollowKey,sketchBehind} from './exact-feature.js';
 import {isFacePlane} from './features.js';
 import {seenFrom} from './followed-bodies.js';
-import {readLaidCurve} from './laid-curve.js';
+import {followLaidCurve} from './laid-curve.js';
 import type {SpaceProfile} from './space-curve.js';
 import {withFreshSweeps} from './sweep-feature.js';
 import {nodeSketchIds} from './loft-feature.js';
@@ -87,8 +87,8 @@ export async function followFaceEdges(document:CadDocument,host:ExactCommandHost
  for(const {id,source} of followers(document,wanted)){
   const laid=document.sketches![id];
   if(laid.profile.kind==='space'){
-   if(!sketchBehind(document,id))continue;let read:Awaited<ReturnType<typeof readLaidCurve>>;
-   try{read=await readLaidCurve(document,host,laid.profile.on!,laid.profile.id,options.signal);}catch(error){throw new Error(t`Curve “${laid.name}”: ${error instanceof Error?error.message:String(error)}`,{cause:error});}
+   if(!sketchBehind(document,id))continue;let read:Awaited<ReturnType<typeof followLaidCurve>>;
+   try{read=await followLaidCurve(document,host,laid.profile,options.signal);}catch(error){throw new Error(t`Curve “${laid.name}”: ${error instanceof Error?error.message:String(error)}`,{cause:error});}
    kernel=read.kernel;sketches.set(id,read.profile);document=withFreshSweeps({...document,sketches:{...document.sketches,[id]:{...laid,profile:read.profile}}});continue;
   }
   const sketch=document.sketches![id],profile=sketch.profile as SketchDrawingProfile,{name}=sketch,own=profile.made!.some(m=>m.kind==='face'&&m.body===undefined),behind=sketchBehind(document,id);

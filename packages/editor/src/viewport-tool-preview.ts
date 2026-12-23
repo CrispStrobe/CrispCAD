@@ -8,7 +8,7 @@ import {LineSegmentsGeometry} from 'three/addons/lines/LineSegmentsGeometry.js';
 import {LineMaterial} from 'three/addons/lines/LineMaterial.js';
 import type {ToolPreview} from './tool-preview.js';
 
-export function createPreviewOverlay(scene:THREE.Scene,preview:ToolPreview){
+export function createPreviewOverlay(scene:THREE.Scene,preview:ToolPreview,/** The place of its accents among what is drawn over the bodies. */order=66){
  const group=new THREE.Group();group.name='tool-preview';group.matrixAutoUpdate=false;scene.add(group);
  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(preview.positions,3));geometry.setIndex([...preview.indices]);
  const hasColors=!!preview.colors&&preview.colors.length===preview.positions.length;
@@ -26,7 +26,7 @@ export function createPreviewOverlay(scene:THREE.Scene,preview:ToolPreview){
  const accents=(preview.accents??[]).flatMap(({colour,width,lines:own})=>{
   const points=own.flatMap(line=>line.slice(1).flatMap((point,i)=>[...line[i],...point]));if(!points.length)return [];
   const shape=new LineSegmentsGeometry(),ink=new LineMaterial({color:new THREE.Color(colour),linewidth:width,transparent:true,depthTest:false,depthWrite:false});shape.setPositions(points);
-  const drawn=new LineSegments2(shape,ink);drawn.renderOrder=66;group.add(drawn);return [{shape,ink}];
+  const drawn=new LineSegments2(shape,ink);drawn.renderOrder=order;group.add(drawn);return [{shape,ink}];
  });
  return {dispose(){scene.remove(group);for(const {shape,ink} of accents){shape.dispose();ink.dispose();}geometry.dispose();lines.dispose();surface.dispose();stroke.dispose();warnLines.dispose();warnStroke.dispose();}};
 }
