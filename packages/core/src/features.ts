@@ -20,7 +20,7 @@ import {FACE_SKETCH_DOCUMENT_VERSION,checkFaceSketchFeature} from './face-sketch
 import {DRAWN_SKETCH_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION} from './document-version.js';
 import {checkSketchDrawing,evaluateDrawing} from './sketch-drawing.js';
 import type {SketchDrawingProfile} from './sketch-drawing.js';
-import {brokenDrawnRules} from './sketch-rules.js';
+import {drawingHolds} from './sketch-rules.js';
 import {isExactFaceName} from './exact-edge-references.js';
 const onFace=()=>t('This sketch lies on a face. Extrude or cut it on that face (extrude or cut on a face), not as a body of its own.');
 import type {Quantity, ParameterUnit} from './parameters.js';
@@ -321,7 +321,7 @@ export function checkFeatures(doc:CadDocument) {
       // A drawn sketch may still be open: only what is made of it needs a closed area.
       if(doc.version<DRAWN_SKETCH_DOCUMENT_VERSION)throw new Error(t('Drawn sketches require document version 92'));
       checkSketchDrawing(sketch.profile);evaluateSketch({...sketch,profile:{kind:'circle',id:sketch.profile.id,radius:1,segments:12}},doc);
-      if(brokenDrawnRules(sketch.profile,value=>featureValue(value,doc)).length)throw new Error(t`${sketch.name}: its rules do not hold. Solve the sketch before saving.`);
+      if(!drawingHolds(sketch.profile,doc))throw new Error(t`${sketch.name}: its rules do not hold. Solve the sketch before saving.`);
       continue;
     }
     evaluateSketch(sketch,doc);checkDrawingVertexIds(sketch.profile,doc.version);

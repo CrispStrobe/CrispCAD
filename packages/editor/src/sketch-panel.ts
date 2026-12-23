@@ -526,7 +526,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
     };
     let candidate:SketchProfile;
     if(profile.kind==='region'&&loopId){
-     const solvePoints:typeof solveOutlinePoints=async(request,taskSignal,target)=>(await solve(request,taskSignal,target)).points;
+     const solvePoints:(...args:Parameters<typeof solveOutlinePoints>)=>ReturnType<typeof solveOutlinePoints>=async(request,taskSignal,target)=>(await solve(request,taskSignal,target)).points;
      candidate=await solveRegionGeometry(profile,signal,solvePoints,{loopId,index,point});
     }else if(profile.kind==='outline'&&!loopId){
      const {points,bulges}=await outlineConstraints.solveGeometry(signal,{index,point},solve);
@@ -765,7 +765,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
    replaceProfileDraft(positioned);
   }
   async function solveRegionGeometry(profile:Extract<SketchProfile,{kind:'region'}>,signal:AbortSignal,
-   solve:typeof solveOutlinePoints,target?:OutlineDragTarget&{loopId:string}){
+   solve:(...args:Parameters<typeof solveOutlinePoints>)=>ReturnType<typeof solveOutlinePoints>,target?:OutlineDragTarget&{loopId:string}){
    const retained={...profile,loops:regionConstraints.forSave(profile.loops)};
    const solved=await solveRegionEdgeLengths(retained,readLength,solve,signal,target);
    return positionRegionLoops(solved,value=>featureValue(value,doc));

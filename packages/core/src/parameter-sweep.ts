@@ -32,7 +32,7 @@ import type {ParameterUnit} from './parameters.js';
 import {compileCode} from './code.js';
 import {generatorFields} from './generators.js';
 import type {GeneratorRecipe} from './generators.js';
-import type {OutlineSolveRequest} from './outline-relations.js';
+import type {SketchSolver} from './sketch-rules.js';
 import {t} from './i18n.js';
 import {evaluateRequirements,measureRequirementHoles,requirementGaps} from './requirements.js';
 import type {HoleMeasures,RequirementResult} from './requirements.js';
@@ -98,7 +98,7 @@ export interface SweepParameter {
  readonly max?:number;
 }
 /** Async outline-constraint solver matching `CadSession.setParametricWithOutlineSolve`. */
-export type SweepOutlineSolver=(request:OutlineSolveRequest,signal:AbortSignal)=>Promise<[number,number][]>;
+export type SweepOutlineSolver=SketchSolver;
 export interface SweepBuildOptions {
  readonly kernels?:readonly KernelIdentity[];
  readonly generated?:(recipe:GeneratorRecipe,name:string)=>CadDocument;
@@ -374,7 +374,7 @@ function assign(session:CadSession,assignments:readonly SweepAssignment[],genera
 }
 /** Whether any sketch in `doc` has outline constraints that need re-solving when a document parameter changes. */
 function hasConstrainedSketches(doc:CadDocument):boolean{
- return Object.values(doc.sketches??{}).some(sk=>sk.profile.kind==='outline'&&(sk.profile.relations?.length??0)>0||sk.profile.kind==='region'&&sk.profile.loops.some(l=>l.kind==='outline'&&(l.relations?.length??0)>0));
+ return Object.values(doc.sketches??{}).some(sk=>sk.profile.kind==='drawing'&&!!sk.profile.rules?.length||sk.profile.kind==='outline'&&(sk.profile.relations?.length??0)>0||sk.profile.kind==='region'&&sk.profile.loops.some(l=>l.kind==='outline'&&(l.relations?.length??0)>0));
 }
 /** The model with these parameter values, built on a private trial session (the document is unchanged). */
 export function sweepVariant(document:CadDocument,assignments:readonly SweepAssignment[],options:{kernels?:readonly KernelIdentity[];generated?:(recipe:GeneratorRecipe,name:string)=>CadDocument}={}):CadDocument{

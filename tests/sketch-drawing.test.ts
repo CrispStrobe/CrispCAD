@@ -112,5 +112,16 @@ describe('drawn sketches in the model',()=>{
   const broken=JSON.parse(JSON.stringify(session.state.document));broken.sketches[id].profile.curves[4].radius=4;expect(()=>validateDocument(broken)).toThrow('rules do not hold');
   const old=JSON.parse(JSON.stringify(session.state.document));old.version=91;expect(()=>validateDocument(old)).toThrow();
  });
+ it('is solved again when a parameter it uses changes, with angles in degrees',async()=>{
+  const p=drawing({a:[0,0],b:[20,0],c:[0,10]},['line a b','line a c','line b c'],rules({kind:'fix',point:'a',at:[0,0]},{kind:'horizontal',a:'a',b:'b'},{kind:'distance',a:'a',b:'b',value:'wide'},{kind:'angle',a:'c0',b:'c1',value:'lean'},{kind:'distance',a:'a',b:'c',value:10}));
+  const design=(wide:string,lean:string)=>({version:1 as const,parameters:{wide:{expression:wide,unit:'mm' as const},lean:{expression:lean,unit:'deg' as const}},bindings:[]});
+  const session=createCadSession();session.setParametric(design('20 mm','90 deg'));const id=session.addSketch(p,{name:'Wedge'});
+  expect(()=>session.setParametric(design('30 mm','90 deg'))).toThrow('requires solving');
+  const solver=Object.assign(async()=>{throw new Error('no outline here');},{drawing:async(request:unknown)=>JSON.parse(g.solveBrickwrightDrawing!(JSON.stringify(request)))});
+  await session.setParametricWithOutlineSolve(design('30 mm','60 deg'),solver,new AbortController().signal);
+  const now=()=>(session.state.document.sketches![id].profile as SketchDrawingProfile).points;near(now().b as number[],[30,0]);near(now().c as number[],[5,10*Math.sin(Math.PI/3)]);
+  session.undo();near(now().b as number[],[20,0]);
+  await expect(session.setParametricWithOutlineSolve(design('30 mm','60 deg'),Object.assign(async()=>[],{}),new AbortController().signal)).rejects.toThrow('Wedge');
+ });
  it('can be saved while still open',()=>{const session=createCadSession();expect(()=>session.addSketch(drawing({a:[0,0],b:[5,5]},['line a b']),{name:'Open'})).not.toThrow();});
 });

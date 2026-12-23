@@ -5,14 +5,22 @@
  */
 import {t} from './i18n.js';
 import type {DrawnCurve,DrawnRule,SketchDrawingProfile} from './sketch-drawing.js';
+import type {SketchPoint} from './sketch-outline.js';
 import {drawnCircleOf} from './sketch-drawing.js';
+import {featureValue} from './features.js';
 import type {FeatureScalar} from './features.js';
+import type {CadDocument} from './document.js';
+import type {OutlineSolveRequest} from './outline-relations.js';
 
 export const DRAWN_RULE_TOLERANCE=1e-5;
+/** Reads a size as a number: mm, or degrees for an angle. */
+export type DrawnValue=(v:FeatureScalar,unit?:'mm'|'deg')=>number;
+/** The sizes of a model, with its parameters. */
+export const drawnValueIn=(doc:Pick<CadDocument,'parametric'>):DrawnValue=>(v,unit)=>featureValue(v,doc,unit);
 type P=readonly [number,number];
 const dist=(a:P,b:P)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 /** How far a rule is from holding, in mm (directions are measured at the size of the lines they turn). */
-export function drawnRuleError(profile:SketchDrawingProfile,rule:DrawnRule,value:(v:FeatureScalar)=>number):number{
+export function drawnRuleError(profile:SketchDrawingProfile,rule:DrawnRule,value:DrawnValue):number{
  const curve=(id:string)=>profile.curves.find(c=>c.id===id)!,P=(id:string)=>profile.points[id];
  const line=(c:DrawnCurve)=>{if(c.kind!=='line')throw new Error(t('This rule needs a line.'));const a=P(c.from),b=P(c.to),l=dist(a,b)||1e-12;return {a,b,l,u:[(b[0]-a[0])/l,(b[1]-a[1])/l] as P};};
  const round=(c:DrawnCurve)=>{const r=drawnCircleOf(profile,c);if(!r)throw new Error(t('This rule needs an arc or a circle.'));return r;};
@@ -49,20 +57,20 @@ export function drawnRuleError(profile:SketchDrawingProfile,rule:DrawnRule,value
   case 'line-distance':return Math.abs(Math.abs(off(P(rule.point),line(curve(rule.curve))))-value(rule.value));
   case 'radius':return Math.abs(round(curve(rule.curve)).radius-value(rule.value));
   case 'diameter':return Math.abs(2*round(curve(rule.curve)).radius-value(rule.value));
-  case 'angle':{const a=line(curve(rule.a)),b=line(curve(rule.b)),is=Math.abs(Math.atan2(a.u[0]*b.u[1]-a.u[1]*b.u[0],a.u[0]*b.u[0]+a.u[1]*b.u[1]));return Math.abs(is-value(rule.value)*Math.PI/180)*Math.min(a.l,b.l);}
+  case 'angle':{const a=line(curve(rule.a)),b=line(curve(rule.b)),is=Math.abs(Math.atan2(a.u[0]*b.u[1]-a.u[1]*b.u[0],a.u[0]*b.u[0]+a.u[1]*b.u[1]));return Math.abs(is-value(rule.value,'deg')*Math.PI/180)*Math.min(a.l,b.l);}
  }
 }
 /** The rules that do not hold (ids). */
-export const brokenDrawnRules=(profile:SketchDrawingProfile,value:(v:FeatureScalar)=>number):string[]=>(profile.rules??[]).filter(rule=>{try{return !(drawnRuleError(profile,rule,value)<=DRAWN_RULE_TOLERANCE);}catch{return true;}}).map(rule=>rule.id);
+export const brokenDrawnRules=(profile:SketchDrawingProfile,value:DrawnValue):string[]=>(profile.rules??[]).filter(rule=>{try{return !(drawnRuleError(profile,rule,value)<=DRAWN_RULE_TOLERANCE);}catch{return true;}}).map(rule=>rule.id);
 
 /** What the solver is asked (JSON), with every value as a number. `key` names the structure while only places change. */
-export function drawingSolveRequest(profile:SketchDrawingProfile,value:(v:FeatureScalar)=>number,options:{key?:string;targets?:Readonly<Record<string,P>>;freedom?:boolean;limit?:number}={}){
- return {...options,points:profile.points,curves:profile.curves.map(({construction,...curve})=>curve),rules:(profile.rules??[]).map(rule=>'value' in rule?{...rule,value:value(rule.value)}:rule)};
+export function drawingSolveRequest(profile:SketchDrawingProfile,value:DrawnValue,options:{key?:string;targets?:Readonly<Record<string,P>>;freedom?:boolean;limit?:number}={}){
+ return {...options,points:profile.points,curves:profile.curves.map(({construction,...curve})=>curve),rules:(profile.rules??[]).map(rule=>'value' in rule?{...rule,value:value(rule.value,rule.kind==='angle'?'deg':'mm')}:rule)};
 }
 export interface DrawingFreedom {degrees:number;/** Rules that say nothing new. */spare:string[];settledPoints:string[];settledCurves:string[]}
 export type DrawingSolution={ok:true;profile:SketchDrawingProfile;freedom?:DrawingFreedom}|{ok:false;/** Rules furthest from holding. */rules:string[]};
 /** The solver's answer, checked against every rule. */
-export function readDrawingSolution(profile:SketchDrawingProfile,answer:unknown,value:(v:FeatureScalar)=>number):DrawingSolution{
+export function readDrawingSolution(profile:SketchDrawingProfile,answer:unknown,value:DrawnValue):DrawingSolution{
  const a=answer as {status?:string;rules?:string[];points?:Record<string,[number,number]>;curves?:Record<string,number>}&Partial<DrawingFreedom>;
  if(a?.status!=='solved'||!a.points||!a.curves)return {ok:false,rules:a?.rules??[]};
  const tidy=(v:number)=>Number(v.toFixed(9))+0;
@@ -72,4 +80,20 @@ export function readDrawingSolution(profile:SketchDrawingProfile,answer:unknown,
  const broken=brokenDrawnRules(solved,value);
  if(broken.length)return {ok:false,rules:broken};
  return {ok:true,profile:solved,...(a.degrees===undefined?{}:{freedom:{degrees:a.degrees,spare:a.spare??[],settledPoints:a.settledPoints??[],settledCurves:a.settledCurves??[]}})};
+}
+/** Solves the constraints of outlines, and with `drawing` the rules of drawn sketches: it is given a drawingSolveRequest and
+ * returns the solver's answer as it is. */
+export interface SketchSolver {
+ (request:OutlineSolveRequest,signal:AbortSignal):Promise<SketchPoint[]>;
+ drawing?(request:ReturnType<typeof drawingSolveRequest>,signal:AbortSignal):Promise<unknown>;
+}
+/** Whether a drawn sketch holds with the parameters of this model. */
+export const drawingHolds=(profile:SketchDrawingProfile,doc:Pick<CadDocument,'parametric'>):boolean=>!brokenDrawnRules(profile,drawnValueIn(doc)).length;
+/** A drawn sketch with its rules solved for the parameters of this model. */
+export async function solveDrawingFor(profile:SketchDrawingProfile,doc:Pick<CadDocument,'parametric'>,solve:SketchSolver|undefined,signal:AbortSignal):Promise<SketchDrawingProfile>{
+ if(drawingHolds(profile,doc))return profile;
+ if(!solve?.drawing)throw new Error(t('No sketch solver is available here.'));
+ const value=drawnValueIn(doc),solution=readDrawingSolution(profile,await solve.drawing(drawingSolveRequest(profile,value,{limit:6000}),signal),value);
+ if(!solution.ok)throw new Error(t('Its sizes and rules do not go together with these values.'));
+ return solution.profile;
 }

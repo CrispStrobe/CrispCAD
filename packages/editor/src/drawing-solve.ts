@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Solves drawn sketches in the constraint worker (dart_csp). One question at a time; while one is running, a newer drag
 // replaces the one that waits, so that a slow sketch stays under the pointer instead of falling behind it.
-import {drawingSolveRequest,featureValue,readDrawingSolution,t} from '@brickwright/cad-core';
+import {drawingSolveRequest,drawnValueIn,readDrawingSolution,t} from '@brickwright/cad-core';
 import type {CadDocument,DrawingSolution,SketchDrawingProfile,SketchPoint} from '@brickwright/cad-core';
 
 export interface DrawingSolveOptions {readonly targets?:Readonly<Record<string,SketchPoint>>;readonly freedom?:boolean;/** Sketches with the same parts and rules share a key: only places and sizes differ. */readonly key?:string}
@@ -9,7 +9,7 @@ export interface DrawingSolver {solve(profile:SketchDrawingProfile,options?:Draw
 
 export function openDrawingSolver(doc:Pick<CadDocument,'parametric'>):DrawingSolver{
  type Job={profile:SketchDrawingProfile;options:DrawingSolveOptions;resolve:(s:DrawingSolution|undefined)=>void;reject:(e:unknown)=>void};
- const value=(v:number|string)=>featureValue(v,doc);let worker:Worker|undefined,running:Job|undefined,waiting:Job[]=[],timer:ReturnType<typeof setTimeout>|undefined,closed=false;
+ const value=drawnValueIn(doc);let worker:Worker|undefined,running:Job|undefined,waiting:Job[]=[],timer:ReturnType<typeof setTimeout>|undefined,closed=false;
  const stop=()=>{worker?.terminate();worker=undefined;};
  const fail=(message:string)=>{stop();clearTimeout(timer);const job=running;running=undefined;job?.reject(new Error(message));next();};
  function start(){
@@ -40,4 +40,13 @@ export function openDrawingSolver(doc:Pick<CadDocument,'parametric'>):DrawingSol
   },
   dispose(){closed=true;clearTimeout(timer);stop();for(const job of [...(running?[running]:[]),...waiting])job.resolve(undefined);running=undefined;waiting=[];},
  };
+}
+/** One drawn sketch solved in a worker of its own, as parameter edits ask for it. */
+export function solveDrawingRequest(request:unknown,signal:AbortSignal):Promise<unknown>{
+ return new Promise((resolve,reject)=>{
+  signal.throwIfAborted();const worker=new Worker(new URL('./outline-constraints.worker.js',import.meta.url),{type:'module'});
+  const end=(run:()=>void)=>{clearTimeout(timer);signal.removeEventListener('abort',abort);worker.terminate();run();},abort=()=>end(()=>reject(signal.reason)),missing=()=>end(()=>reject(new Error(t('Could not load the outline constraint solver.'))));
+  const timer=setTimeout(()=>end(()=>reject(new Error(t('Solving the sketch took too long. Take away some rules or sizes.')))),15000);signal.addEventListener('abort',abort,{once:true});
+  worker.onerror=worker.onmessageerror=missing;worker.onmessage=({data}:MessageEvent<{status?:string}>)=>data?.status==='unavailable'?missing():end(()=>resolve(data));worker.postMessage({drawing:request});
+ });
 }

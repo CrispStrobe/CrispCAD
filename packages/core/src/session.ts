@@ -14,6 +14,8 @@ import type {SplitFeature,SplitSide} from './split.js';
 import {ribInputs} from './rib-feature.js';
 import type {RibFeature,RibInputs} from './rib-feature.js';
 import type {SimulationSettings} from './simulation.js';
+import {drawingHolds,solveDrawingFor} from './sketch-rules.js';
+import type {SketchSolver} from './sketch-rules.js';
 // SPDX-License-Identifier: BSD-3-Clause
 import {generateModelSource,compileModelSource,updateModelSource,sameModelValue} from './model-source.js';
 import {t} from './i18n.js';
@@ -208,7 +210,9 @@ function positionSketchRegions(d:CadDocument){
   }
   return changed;
 }
-type OutlineSolver=(request:OutlineSolveRequest,signal:AbortSignal)=>Promise<SketchPoint[]>;
+type OutlineSolver=SketchSolver;
+/** Drawn sketches whose rules do not hold any more with the values of `next`. */
+const affectedDrawings=(next:CadDocument)=>Object.values(next.sketches??{}).flatMap(sketch=>sketch.profile?.kind==='drawing'&&!drawingHolds(sketch.profile,next)?[{sketch,profile:sketch.profile}]:[]);
 function affectedOutlines(document:CadDocument,next:CadDocument){
   return Object.values(next.sketches??{}).flatMap(sketch=>sketchOutlineProfiles(sketch.profile).flatMap(profile=>{
     if(!profile.relations?.length)return [];
@@ -446,6 +450,10 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         const message=error instanceof Error?error.message:String(error);
         throw new Error(t`Outline “${sketch.name}”: ${message}`);
       }
+    }
+    for(const {sketch,profile} of affectedDrawings(next)){
+      try{profiles.set(sketch.id,await solveDrawingFor(profile,next,solve,signal));checkOutlineSolve(expected,signal);}
+      catch(error){checkOutlineSolve(expected,signal);const message=error instanceof Error?error.message:String(error);throw new Error(t`Sketch “${sketch.name}”: ${message}`);}
     }
     for(const sketch of Object.values(next.sketches??{})){
       const profile=profiles.get(sketch.id)??sketch.profile;
@@ -827,7 +835,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       });
     },
     setParametric(design: ParametricDesign, above?: readonly {id:string;display:ExactFeatureDisplay}[]) {
-      if(affectedOutlines(document,{...document,parametric:design}).length)throw new Error(t('This parameter edit requires solving its outline constraints.'));
+      if(affectedOutlines(document,{...document,parametric:design}).length||affectedDrawings({...document,parametric:design}).length)throw new Error(t('This parameter edit requires solving its outline constraints.'));
       editParameters(design,new Map(),above);
     },
     async setParametricWithOutlineSolve(design:ParametricDesign,solve:OutlineSolver,signal:AbortSignal){

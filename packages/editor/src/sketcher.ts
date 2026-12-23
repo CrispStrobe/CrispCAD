@@ -46,7 +46,7 @@ const shown=(v:number)=>String(Number(v.toFixed(2))+0);
 const NS='http://www.w3.org/2000/svg';
 
 export function mountSketcher(options:SketcherOptions){
- const {doc,view,viewHost}=options,value=(v:FeatureScalar)=>featureValue(v,doc);let frame=options.frame;
+ const {doc,view,viewHost}=options,value=(v:FeatureScalar,unit?:'mm'|'deg')=>featureValue(v,doc,unit);let frame=options.frame;
  const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text?:string)=>{const e=document.createElement(tag);if(className)e.className=className;if(text!==undefined)e.textContent=text;return e;};
  const world=(p:P):Vec3=>facePoint(frame,p[0],p[1]);
  const local=(p:readonly number[]):SketchPoint=>{const d=[0,1,2].map(i=>p[i]-frame.origin[i]);return [d[0]*frame.u[0]+d[1]*frame.u[1]+d[2]*frame.u[2],d[0]*frame.v[0]+d[1]*frame.v[1]+d[2]*frame.v[2]];};

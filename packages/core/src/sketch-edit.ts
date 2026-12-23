@@ -10,6 +10,7 @@ import type {P,Shape} from './sketch-curves.js';
 import {arrangeDrawing,drawnCircleOf,drawnCurvePoints,drawnRuleParts} from './sketch-drawing.js';
 import type {DrawnCircle,DrawnCurve,DrawnRule,SketchDrawingProfile} from './sketch-drawing.js';
 import {drawnRuleError} from './sketch-rules.js';
+import type {DrawnValue} from './sketch-rules.js';
 import {featureValue,resolveSketchPath} from './features.js';
 import type {FeatureScalar,SketchProfile} from './features.js';
 import type {CadDocument} from './document.js';
@@ -324,7 +325,7 @@ export class SketchDraft {
   return made;
  }
  /** Moves, turns, sizes or flips curves; rules that no longer hold are given up, sizes grow along. */
- transform(ids:readonly string[],place:(p:P)=>SketchPoint,options:{turned?:boolean;scale?:number;value?:(v:FeatureScalar)=>number}={}):void{
+ transform(ids:readonly string[],place:(p:P)=>SketchPoint,options:{turned?:boolean;scale?:number;value?:DrawnValue}={}):void{
   const {scale=1,value=v=>typeof v==='number'?v:NaN}=options,own=ids.map(id=>this.curve(id)),moved=new Set(own.flatMap(drawnCurvePoints)),all=new Set(ids);
   for(const rule of this.rules)if(scale!==1&&'value' in rule&&rule.kind!=='angle'){const {points,curves}=drawnRuleParts(rule);if(points.every(p=>moved.has(p))&&curves.every(c=>all.has(c)))rule.value=typeof rule.value==='number'?tidy(rule.value*scale):`(${rule.value}) * ${tidy(scale)}`;}
   for(const id of moved){const p=place(this.points[id]);this.points[id]=[tidy(p[0]),tidy(p[1])];}

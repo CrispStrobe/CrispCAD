@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {isSketchPoint,outlineSatisfiesRelations,t} from '@brickwright/cad-core';
+import {solveDrawingRequest} from './drawing-solve.js';
 import type {OutlineDragTarget,OutlineRule,OutlineSolveRequest,SketchPoint} from '@brickwright/cad-core';
 export type {OutlineDragTarget,OutlineSolveRequest} from '@brickwright/cad-core';
 
@@ -100,3 +101,5 @@ export async function solveOutline(request:OutlineSolveRequest,signal:AbortSigna
 export async function solveOutlinePoints(request:OutlineSolveRequest,signal:AbortSignal,target?:OutlineDragTarget):Promise<SketchPoint[]>{
  return (await solveOutline(request,signal,target)).points;
 }
+// Parameter edits solve drawn sketches with the same function (SketchSolver).
+solveOutlinePoints.drawing=solveDrawingRequest;
