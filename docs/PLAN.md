@@ -60,7 +60,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 **P45. Feature-parity wave (direct modeling, 2D sketching, exact B-rep features, surfaces & UX).** Scoped in priority / ROI order (GUI + CLI + Code where applicable; update `docs/guide/` as each lands):
 - **P45e (M):** Exact **Guide-Rail / Tangent Loft**. Needs a new operation in `@crispcad/exact-kernel` (via `CrispStrobe/smlibpy`): 0.1.24 has `rails`, `startTangent` and `endTangent` in `loft`; CrispCAD does not use them yet. Follow-up of the path sweep ([CODE-MODE.md](CODE-MODE.md#sweeps)): spline paths.
-- **P45g2 (M):** Rest of the sketcher: face edges that follow the body, spline handles, open DXF lines, patterns with a count, text, terminal and MCP commands ([SKETCHER.md](SKETCHER.md#open)).
+- **P45g2 (S):** Rest of the sketcher: project edges that do not lie on the face, text along a curve ([SKETCHER.md](SKETCHER.md#open)).
 - **P45h (M):** **Emboss / Deboss** on curved faces (wrapping 2D sketches or 3D text onto cylinders, cones, and curved surfaces).
 - **P45i (M):** **3D Sketching** (3D polylines, splines, and curves projected onto faces/surfaces).
 - **P45j (M):** **Per-Face Appearance & PBR Material Presets** (roughness/metalness presets + studio lighting/ambient occlusion) and **Boolean `Keep Tool` / `Split Body by Body`**.

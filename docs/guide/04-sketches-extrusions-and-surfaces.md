@@ -4,6 +4,7 @@
 
 - **GUI:**
   - **New sketch:** Press **Sketch** in the toolbar and draw in the 3D view: lines, arcs, curves, rectangles, circles, polygons, slots. Type sizes while you draw (`25`, Tab, `10`, Enter) and click a size to change it later. Closed areas fill; click one to choose it. **Extrude** (Enter) or **Revolve** makes the body. The first bar button with a plane chooses `XY`, `XZ`, `YZ` or a datum plane. More: [SKETCHER.md](../SKETCHER.md). A sketch from typed coordinates: the arrow beside **Sketch** › **Sketch by numbers**.
+  - **Patterns, curves, text:** A pattern shows its count (`× 4`); click it to change count and spacing. A chosen curve has handles to pull. **Text** stays text: **Change the text** edits words, height, angle and font. **Use edges of the face** adds lines that follow the body. **Take apart into lines** makes any of these plain lines.
   - **Reusable Datum Planes (offset & angled):** Open **Objects › Datum plane…** (or `⌘K` → `Datum plane`) to create named construction planes offset from `XY`/`XZ`/`YZ` and tilted in X/Y/Z, then pick any datum plane with **Choose the plane** in the sketcher.
   - **Cross-Body Master-Sketch Projection:** Open **Objects › Project master sketch…** (`project-sketch <sketch> <plane|datum> [--offset <mm>] [--extrude <mm>]`) to project any closed sketch onto another plane or datum plane with optional mating clearance offset, or share one sketch across multiple bodies (`extrude-sketch <sketch> <distance>`).
   - **Live Feature-Timeline Suppression & Reordering:** In the **Objects** tree, expand **Steps** on any multi-step body to **Suppress / Unsuppress** or reorder (**↑ / ↓**) wrapper steps non-destructively (CLI: `step list`, `step suppress`, `step unsuppress`, `step move <id> earlier|later`).
@@ -11,6 +12,8 @@
 - **Terminal / CLI:**
   ```text
   datum-plane add XY --offset 25 --tilt-x 15 --name AngledDeck
+  draw new "Plate" : rect 0,0 40,30 ; rule fix 0,0 ; size 40 @20,0 ; circle 8,8 5 ; rows @10.5,8 count 3 across 12
+  draw show Plate
   face-sketch extrude "Housing" top --width 12 --height 8 --distance 6
   face-sketch cut "Housing" top --diameter 6 --through
   ```

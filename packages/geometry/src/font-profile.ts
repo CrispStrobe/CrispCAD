@@ -46,3 +46,5 @@ export function textProfileOutlines(p:Extract<CodeProfile,{kind:'text'}>):TextOu
  return glyphs.map(outlines=>outlines.map(({start,pieces,points})=>({start:put(start),pieces:pieces.map(piece=>({to:put(piece.to),controls:piece.controls.map(put)})),points:points.map(put)})));
 }
 export const textProfileContours=(p:Extract<CodeProfile,{kind:'text'}>):Point[][][]=>textProfileOutlines(p).map(outlines=>outlines.map(outline=>outline.points));
+/** Letters 1 mm high for text in a drawn sketch, from the left end of the base line. */
+export const sketchLetters=(text:string,font:'sans'|'serif'|'mono')=>textProfileOutlines({kind:'text',text,font,size:1,spacing:1,halign:'left',valign:'baseline',curveSteps:4});

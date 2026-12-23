@@ -2,8 +2,9 @@
 import {parseLdrawCommand,runLdrawCommand,parseRepairCommand,runRepairCommand,parseLayFlatCommand,runLayFlatCommand,parseFitBedCommand,runFitBedCommand,parseEstimateCommand,runEstimateCommand,formatPrintEstimate,parseJointCommand} from '@brickwright/cad-core';
 import type {MeshRepairHost,PrintHost} from '@brickwright/cad-core';
 import type {LdrawHost} from '@brickwright/cad-core';
-import {parseEdgeGroupCommand,runEdgeGroupCommand,runStepFeatureImport,parseRequireCommand,parsePrinterCommand,parseScriptNumberCommand,runScriptNumberCommand,parseFaceSketchCommand,runFaceSketchCommand,runConstraintCommand,parseRemoveFeature,removeExactFeatureWithKernel,runParameterSweepCommand,runRevisionDiffCommand,ASSEMBLY_COMMANDS,DRAWING_GDT_COMMANDS,parseAssemblyCommand,parseDrawingGdtCommand,commandHelp,commandRegistry,commandScriptLines,runCommandScript,createCommandJournal,EXACT_FEATURE_COMMANDS,findCommandSpec,formatExactResult,interactiveCommandNames,listModel,parseUpgradeLofts,parseExactCommand,parseExactFeatureCommand,parseImportCommand,parseRecomputeCommand,parseSheetCommand,runSheetCommand,parseSurfaceCommand,runSurfaceCommand,prepareCommand,fastenerTable,parseFastenCommand,parseHoleCommand,parsePartCommand,recomputeExactFeatures,runExactFeatureCommand,runStepImport,runIgesImport,runFreecadImport,t,formatManufacturingReport,parseManufacturingCommand,parseSplitCommand,parseMaterialsCommand,formatMaterialsReport,parseSurfaceBlendCommand,formatSurfaceBlendReport,parseStepEvidenceCommand,parseSectionProbeCommand,formatSectionProbeReport,EDIT_COMMANDS,parseEditCommand,parseFacesCommand,runFaceListing} from '@brickwright/cad-core';
+import {runDrawCommand,parseEdgeGroupCommand,runEdgeGroupCommand,runStepFeatureImport,parseRequireCommand,parsePrinterCommand,parseScriptNumberCommand,runScriptNumberCommand,parseFaceSketchCommand,runFaceSketchCommand,runConstraintCommand,parseRemoveFeature,removeExactFeatureWithKernel,runParameterSweepCommand,runRevisionDiffCommand,ASSEMBLY_COMMANDS,DRAWING_GDT_COMMANDS,parseAssemblyCommand,parseDrawingGdtCommand,commandHelp,commandRegistry,commandScriptLines,runCommandScript,createCommandJournal,EXACT_FEATURE_COMMANDS,findCommandSpec,formatExactResult,interactiveCommandNames,listModel,parseUpgradeLofts,parseExactCommand,parseExactFeatureCommand,parseImportCommand,parseRecomputeCommand,parseSheetCommand,runSheetCommand,parseSurfaceCommand,runSurfaceCommand,prepareCommand,fastenerTable,parseFastenCommand,parseHoleCommand,parsePartCommand,recomputeExactFeatures,runExactFeatureCommand,runStepImport,runIgesImport,runFreecadImport,t,formatManufacturingReport,parseManufacturingCommand,parseSplitCommand,parseMaterialsCommand,formatMaterialsReport,parseSurfaceBlendCommand,formatSurfaceBlendReport,parseStepEvidenceCommand,parseSectionProbeCommand,formatSectionProbeReport,EDIT_COMMANDS,parseEditCommand,parseFacesCommand,runFaceListing} from '@brickwright/cad-core';
 import {solveOutlinePoints} from './outline-constraint-solve.js';
+import {sketchLetters} from '@brickwright/cad-geometry';
 import type {EditCommandName,GeneratorRecipe,CadSession,Vec3,SessionCommandRecord,CommandSpec,CommandStep,CommandValue,PreparedCommand,JournalExportFormat,ExactCommandHost,ExactCommandFile,ManufacturingHost,MaterialsHost,SurfaceBlendHost,AssemblyHost,DrawingGdtHost,SectionProbeHost,DesignMeasureHost} from '@brickwright/cad-core';
 import type {CadCommand} from './index.js';
 import {terminalArguments,terminalTokens} from './terminal-coordinates.js';
@@ -362,6 +363,10 @@ export function createTerminalController(session:CadSession,options:TerminalOpti
     const controller=new AbortController();
     const output=await runConstraintCommand(session,tail,request=>solveOutlinePoints(request,controller.signal));
     append('output',output);
+    return;
+   }
+   if(name==='draw'){
+    append('output',(await runDrawCommand(session,tail,{solve:solveOutlinePoints,letters:sketchLetters,exact:options.exact,record:(line,commit)=>journal.withInvocation(line,commit)})).output);
     return;
    }
    if(name==='face-sketch'){

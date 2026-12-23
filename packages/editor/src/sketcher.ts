@@ -5,7 +5,7 @@
 // tools do to the sketch is sketch-edit.ts; nothing here changes the model before Save or Extrude.
 import {SketchDraft,arrangeDrawing,bulgeAlong,bulgeThrough,chosenDrawnAreas,curvesOfPolylines,drawingFromProfile,drawnCircleOf,drawnCurvePoints,drawnPolyline,drawnRuleGroup,drawnRuleParts,drawnWayOut,drawnContour,emptyDrawing,facePoint,featureValue,inferPlace,insideDrawnRegion,formatEdgeReference,madeCurves,makerOf,measuredRule,nearestOnDrawn,patternSources,offeredRules,placePoint,t} from '@brickwright/cad-core';
 import type {CadDocument,DrawingFreedom,DrawnAreaChoice,DrawnArrangement,DrawnCurve,DrawnMaker,DrawnPlace,DrawnRule,ExactEdgeReference,SketchFont,FaceFrame,FeatureScalar,NewDrawnRule,SketchDrawingProfile,SketchPoint,SketchProfile,SnapTarget,Vec3} from '@brickwright/cad-core';
-import {textProfileOutlines} from '@brickwright/cad-geometry';
+import {sketchLetters} from '@brickwright/cad-geometry';
 import {openDrawingSolver} from './drawing-solve.js';
 import {iconButton} from './icons.js';
 import type {PartView} from './part-selection.js';
@@ -176,7 +176,7 @@ export function mountSketcher(options:SketcherOptions){
  }
  /** The one maker of all that is chosen. */
  const chosenMaker=():DrawnMaker|undefined=>{const ids=curvesSelected(),m=ids.length?makerOf(base,ids[0]):undefined;return m&&ids.every(id=>makerOf(base,id)===m)?m:undefined;};
- const outlinesOf=(text:string)=>textProfileOutlines({kind:'text',text,font,size:1,spacing:1,halign:'left',valign:'baseline',curveSteps:4});
+ const outlinesOf=(text:string)=>sketchLetters(text,font);
  /** What is typed for a maker, put into a copy of the sketch. */
  function remakeIn(d:SketchDraft):void{
   const m=d.maker(remaking!);if(!m)return;const raw=(key:string)=>given(key)?.raw;

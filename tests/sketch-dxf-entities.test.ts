@@ -2,9 +2,9 @@
 // Cases follow kernelCAD's importDxf tests (MIT, src/kernel/import/importDxf.test.ts and
 // dxfBinary.test.ts at 7c53fcde2), adapted to CrispCAD sketches of lines and bulge arcs.
 import {expect, it} from 'vitest';
-import {createCadSession, sketchBulgeArc, sketchBulgeMidpoint} from '@brickwright/cad-core';
+import {arrangeDrawing, checkSketchDrawing, createCadSession, drawingRegions, sketchBulgeArc, sketchBulgeMidpoint} from '@brickwright/cad-core';
 import type {SketchPoint, SketchProfile} from '@brickwright/cad-core';
-import {prepareSketchDxf, readSketchDxf, readSketchPathDxf} from '../packages/editor/src/import-sketch-dxf.js';
+import {prepareSketchDxf, readDrawnDxf, readSketchDxf, readSketchPathDxf} from '../packages/editor/src/import-sketch-dxf.js';
 import {dxfCurveTolerance} from '../packages/editor/src/dxf-curves.js';
 import {binaryDxf} from './dxf-binary-fixture.js';
 
@@ -277,4 +277,15 @@ it('keeps sketch curves within the arc budget and refuses curves that need more'
   for (const [x, y] of probes(loop)) {
     expect(Math.abs(Math.hypot(x/200, y/4) - 1) * 4).toBeLessThan(dxfCurveTolerance * 1.5);
   }
+});
+
+it('reads everything drawn into a drawn sketch: open lines, branches, crossings, once each', () => {
+  const open = join('0','LWPOLYLINE','90',3,'70',0,'10',50,'20',0,'10',60,'20',0,'42',1,'10',60,'20',10);
+  const profile = readDrawnDxf(drawing([line([0,0],[20,0]), line([20,0],[20,10]), line([20,10],[0,0]), line([0,0],[20,0]), line([20,10],[30,10]), circle([5,30],4), open]));
+  checkSketchDrawing(profile);
+  // The doubled line counts once; the triangle and the circle are areas, the rest stays as lines.
+  expect(profile.curves.map(c => c.kind).sort()).toEqual(['arc','circle','line','line','line','line','line']);
+  expect(drawingRegions(profile)).toHaveLength(2);
+  expect(arrangeDrawing(profile).ends).toHaveLength(3);
+  expect(() => readDrawnDxf(drawing([]))).toThrow();
 });

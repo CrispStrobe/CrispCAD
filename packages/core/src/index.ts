@@ -54,6 +54,7 @@ export * from './sketch-rules.js';
 export * from './sketch-made.js';
 export * from './face-edges.js';
 export * from './sketch-edit.js';
+export * from './draw-commands.js';
 export * from './sketch-infer.js';
 export * from './region-edge-lengths.js';
 export * from './sketch-dxf-layer.js';

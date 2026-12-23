@@ -9,6 +9,12 @@ decisions are in [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md); document ve
 
 Newest first.
 
+## 2026-12-23
+
+- **The sketcher keeps what was made changeable** (P45g2; document version 93; [SKETCHER.md](SKETCHER.md); `packages/core/src/{sketch-made,face-edges,draw-commands}.ts`, `packages/editor/src/{sketcher,drawing-solve,import-sketch-dxf}.ts`, `apps/shared/sketch-solver.mjs`; `tests/{sketch-made,sketch-face-edges,draw-commands}.test.ts`, `tests/browser/sketch-makers.spec.ts`): patterns with a count and spacing that can be changed, curves with handles, text that stays text, edges of the face that follow the body, DXF files with open lines. `draw` and `cad_draw_sketch` draw, size and change sketches in the terminal, the CLI and MCP, where the solver now runs too (`constraint add` needed it as well).
+- **Parameters in drawn sketches**: a parameter used in one can be changed; angles read formulas as degrees.
+- **Copies keep their sketches**: copying a body with a sketch on its face, or one whose sketch lies on a datum plane, into the same or another design failed; the sketch and the plane now come along.
+
 ## 2026-12-22
 
 - **The sketcher** (document version 92; [SKETCHER.md](SKETCHER.md); `packages/core/src/sketch-{drawing,curves,edit,rules,infer}.ts`, `packages/editor/src/{sketcher,plane-sketch-tool,drawing-solve}.ts`, `tools/sketch-constraints/drawing.dart`; `tests/sketch-{drawing,drawing-kernels,drawing-exchange,edit,infer}.test.ts`, `tests/browser/face-sketch.spec.ts`): one sketcher in the 3D view for faces, planes and saved sketches, in place of the rectangle/circle/outline panel. Line and arc chains, curves, shapes, sizes typed on the way and changed by a click, snapping, rules solved with `dart_csp`, areas chosen by a click, trim, offset, round, mirror, patterns. Dragging a sketch of 48 points takes about 5 ms per step, of 120 points about 18 ms. DXF, DWG, drilling template and drawing sheets take drawn sketches; SVG import there takes every shape. The old dialog is **Sketch by numbers**. The pressed state of icon bar buttons is visible again.

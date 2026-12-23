@@ -2314,6 +2314,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   };
 }
 export type CadEditor = ReturnType<typeof mountCadEditor>;
+export {verifyOutlineSolve} from './outline-constraint-solve.js';
 export {editorMenu,editorMenuSections,resolveEditorMenu,editorToolbarMenu,editorToolbarMenuOf} from './editor-menu.js';
 export {sectionPlaneProjectionRange} from './section-analysis-panel.js';
 export type {EditorMenuEntry,EditorMenuItem,EditorMenuRequirement,EditorMenuSection,EditorToolbarMenu} from './editor-menu.js';

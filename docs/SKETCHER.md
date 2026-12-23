@@ -3,7 +3,8 @@
 One sketcher for every place: a flat face of a body, the XY, XZ and YZ planes, datum planes, and sketches that are already
 in the model. It works in the 3D view, straight on to the plane, with an icon bar that docks at any side.
 Code: `packages/editor/src/sketcher.ts` (view), `plane-sketch-tool.ts` and `face-sketch-tool.ts` (what comes after),
-`packages/core/src/sketch-{drawing,curves,edit,rules,infer}.ts` (model, tools, rules, snapping),
+`packages/core/src/sketch-{drawing,curves,edit,rules,infer,made}.ts` (model, tools, rules, snapping, what stays changeable),
+`packages/core/src/{face-edges,draw-commands}.ts` (edges that follow the body, `draw`),
 `tools/sketch-constraints/drawing.dart` (solving with `dart_csp`).
 
 ## What is saved (document version 92)
@@ -13,12 +14,19 @@ rules, and which closed areas count. Every line is kept, also open ones. Areas a
 lines cross; without a choice, an area inside another is a hole. Older profiles (rectangle, circle, outline, region) stay as
 they are until they are changed in the sketcher. Faces of the body are named after the curve that makes them.
 
+**Makers** (document version 93, only when used): a pattern, a curve with handles, text, or edges of the face. The sketch keeps
+the maker and also the points and lines it makes, so everything that reads a sketch reads them like any others. After a
+change they are worked out again (`remakeDrawing`), in turn with the solver until both hold. What a maker makes is named by its
+place in it, so sizes, rules and faces stay where they are when the count changes. To trim or round such a line, its maker
+is taken apart into plain lines first.
+
 ## Drawing
 
 | | |
 |---|---|
 | Line, arc | Click point to point. `A` switches between line and arc on the way; the first point closes the chain. Escape ends the chain, then the tool. |
-| Curve | Click points, Enter ends it. It is made of arcs that run into each other, so it stays exact. |
+| Curve | Click points, Enter or ✓ ends it. Chosen, it shows handles: pull one to bend it (Shift: one side alone), double-click it to set it back, double-click the curve for one more point. It is made of twelve arcs a stretch, so it stays exact on both kernels. |
+| Text | Type the words, height, angle and font, then click a place. It stays text and can be changed. |
 | Rectangle, circle, polygon, star, ellipse, slot | Two or three clicks, or press, pull and let go. |
 | Sizes | Type while drawing: `25`, Tab, `10`, Enter. Formulas and parameters are allowed. A click on a size changes it later. |
 | Snapping | Points, middles, centres, crossings, horizontal, vertical, tangent, perpendicular, in line, edges of the face, the grid. Hold Ctrl or ⌘ to switch it off. |
@@ -26,8 +34,10 @@ they are until they are changed in the sketcher. Faces of the body are named aft
 
 ## Changing
 
-Drag points and lines; the rules hold. Round and bevel corners, trim, offset, mirror, patterns in rows and round a middle, turn
-and size, flip, copy, smooth or corner points, helper lines, edges of the face as lines, DXF and SVG import. For chosen
+Drag points and lines; the rules hold. Round and bevel corners, trim, offset, mirror, turn and size, flip, copy, smooth or
+corner points, helper lines, DXF and SVG import (DXF with open lines too). A pattern shows its count (`× 4`); a click on it changes
+count and spacing, formulas included. Edges of the face used as lines follow the body: it is read again whenever the feature is
+computed, and an edge that is gone is named. For chosen
 lines a second bar offers the rules that fit. Blue can still move, dark is settled.
 
 ## Compared
@@ -39,12 +49,26 @@ lines a second bar offers the rules that fit. Blue can still move, dark is settl
 | Lines that split areas; choose areas | – | ✓ | ✓ | ✓ |
 | Trim, offset, round, mirror, patterns | – | ✓ | in part | ✓ |
 | Polygon, star, smooth and corner points, flip, turn, size | ✓ | in part | in part | ✓ |
-| Edges of the face as lines | – | ✓ | ✓ | ✓ (copied) |
+| Edges of the face as lines | – | ✓ follow | ✓ | ✓ follow |
+| Curves with handles | ✓ | ✓ | – | ✓ |
+| Patterns whose count can be changed later | – | ✓ | – | ✓ |
+| Text that stays text | ✓ | ✓ | ✓ | ✓ |
+| By command and MCP | – | API | API | ✓ |
+
+## By command
+
+`draw` in the terminal and the CLI, `cad_draw_sketch` over MCP. Several steps are solved together and saved as one Undo step.
+Points are `X,Y`; lines are `@X,Y`, a place on them as the sketch lies before the command, or a name from `draw show`.
+
+```text
+draw new "Plate" : rect 0,0 40,30 ; rule fix 0,0 ; size w @20,0 ; size 30 @40,15 ; circle 8,8 5 ; rows @10.5,8 count 3 across 12
+draw new "Pocket" --face top --body "Block" : edges @20,0 @0,15 ; line 20,5 10,15
+draw new "Sign" --plane XZ : text 0,0 "Crisp" height 12 font serif
+draw show Plate
+draw Plate set 4k2m9x count 5 ; fillet 3 40,0 40,30
+```
 
 ## Open
 
-- Edges taken from the face are copies: they do not follow the body when it changes.
-- Curves are arcs, not splines with handles. DXF import takes closed loops only.
-- Trim, offset, mirror and patterns set down plain lines: a pattern has no count that can be changed later.
-- Text in a sketch.
-- No commands for drawn sketches in the terminal and MCP.
+- Sketch edges of other bodies or of edges that do not lie on the face (projected).
+- Text along a curve.
