@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /**
- * `draw`: drawn sketches from the terminal, the CLI and MCP. One command holds any number of steps, with ; between them; the
+ * `draw-sketch`: drawn sketches from the terminal, the CLI and MCP. One command holds any number of steps, with ; between them; the
  * sketch is solved once at the end and saved as one Undo step. Points are named by their place (X,Y) and lines by a place on
- * them (@X,Y), as the sketch lies when the command starts, or by the names `draw show` lists.
+ * them (@X,Y), as the sketch lies when the command starts, or by the names `draw-sketch show` lists.
  */
 import {t} from './i18n.js';
 import {commandTokens} from './command-arguments.js';
@@ -37,7 +37,7 @@ export interface DrawHost {
  record?:<T>(invocation:string,commit:()=>T)=>T;
 }
 export interface DrawOutput {output:string;edited:boolean;invocation:string;id?:string}
-const usage=()=>t('Usage: draw show <sketch> | draw new "name" [--plane XY|XZ|YZ|"datum"] [--face <face> [--body "body"]] : <steps> | draw <sketch> <steps>. Steps, with ; between them: line|arc|circle|rect|middle-rect|polygon|star|slot|ellipse|curve|text|rows|round|edges|rule|size|set|fillet|chamfer|trim|split|offset|mirror|move|helper|apart|remove');
+const usage=()=>t('Usage: draw-sketch show <sketch> | draw-sketch new "name" [--plane XY|XZ|YZ|"datum"] [--face <face> [--body "body"]] : <steps> | draw-sketch <sketch> <steps>. Steps, with ; between them: line|arc|circle|rect|middle-rect|polygon|star|slot|ellipse|curve|text|rows|round|edges|rule|size|set|fillet|chamfer|trim|split|offset|mirror|move|helper|apart|remove');
 /** What each step takes, for a step that is written wrong. */
 const STEPS:Record<string,string>={
  line:'line X,Y X,Y … [close]',arc:'arc X,Y through X,Y',circle:'circle X,Y <diameter>',rect:'rect X,Y X,Y','middle-rect':'middle-rect X,Y X,Y',polygon:'polygon X,Y X,Y <sides>',star:'star X,Y X,Y <tips>',
@@ -97,7 +97,7 @@ export async function runDrawCommand(session:CadSession,tail:string,host:DrawHos
  const doc=session.state.document,revision=session.state.revision,value=drawnValueIn(doc),signal=host.signal??new AbortController().signal,first=commandTokens(split(tail,';')[0]);
  if(!first.length)throw new Error(usage());
  const word=first[0].quoted?'':first[0].value.toLowerCase();
- if(word==='show'){if(first.length!==2)throw new Error(usage());const s=drawnSketch(session,first[1].value);return {output:describeDrawing(s,s.profile),edited:false,invocation:`draw ${tail.trim()}`};}
+ if(word==='show'){if(first.length!==2)throw new Error(usage());const s=drawnSketch(session,first[1].value);return {output:describeDrawing(s,s.profile),edited:false,invocation:`draw-sketch ${tail.trim()}`};}
  let draft:SketchDraft,steps:string,given:{name:string;plane:SketchPlacement}|undefined,sketch:(PlanarSketch&{profile:SketchDrawingProfile})|undefined,plane:SketchPlacement;
  if(word==='new'){
   const [head,...rest]=split(tail,':').length>1?headOf(tail):[tail,''],tokens=commandTokens(head).slice(1),options:Record<string,string>={};steps=rest.join(':');
@@ -112,7 +112,7 @@ export async function runDrawCommand(session:CadSession,tail:string,host:DrawHos
  const solution=await solveDrawing(draft.profile,value,async request=>{if(!host.solve?.drawing)throw new Error(t('No sketch solver is available here.'));return host.solve.drawing(request,signal);},{limit:6000,...(host.solve?.drawing?{freedom:true}:{})});
  if(!solution.ok){const names=solution.rules.map(drawnRuleGroup).flatMap(id=>{const r=draft.rules.find(r=>drawnRuleGroup(r.id)===id);return r?[`${r.kind}${'value' in r?` ${r.value}`:''}`]:[];});throw new Error(names.length?t`These sizes and rules do not hold together: ${[...new Set(names)].join(', ')}. Nothing was changed.`:t('The sketch could not be solved with these sizes and rules. Nothing was changed.'));}
  if(session.state.revision!==revision)throw new Error(t('The model changed while the sketch was solved. Run the command again.'));
- const invocation=`draw ${tail.trim()}`,record=host.record??((_:string,commit:()=>unknown)=>commit()) as NonNullable<DrawHost['record']>;
+ const invocation=`draw-sketch ${tail.trim()}`,record=host.record??((_:string,commit:()=>unknown)=>commit()) as NonNullable<DrawHost['record']>;
  const id=record(invocation,()=>{if(sketch){session.updateSketch(sketch.id,{profile:solution.profile});return sketch.id;}return session.addSketch(solution.profile,given!);});
  const saved=session.state.document.sketches![id],users=Object.values(session.state.document.nodes).filter(n=>'sketchId' in n&&n.sketchId===id&&n.kind==='exact-feature');
  return {id,edited:true,invocation,output:[describeDrawing(saved,saved.profile as SketchDrawingProfile),...(solution.freedom?[solution.freedom.degrees?t`Still free: ${solution.freedom.degrees} (more sizes or rules would settle it)`:t('Fully settled by its sizes and rules.')]:[]),...(solution.freedom?.spare.length?[t`Rules that say nothing new: ${[...new Set(solution.freedom.spare.map(drawnRuleGroup))].join(', ')}`]:[]),...(users.length?[t('Bodies on the exact kernel use this sketch: run recompute exact all.')]:[])].join('\n')};

@@ -133,7 +133,7 @@ const drafting:readonly Draft[]=[
  {name:'rectangle',aliases:['rect'],description:'Draw an XY sketch rectangle',usage:'rectangle [corner] [opposite]',category:'sketch',editsModel:true,arguments:[{...xy('corner'),optional:false},{...xy('opposite'),optional:false}],headless:true},
  {name:'circle',aliases:['c'],description:'Draw an XY sketch circle',usage:'circle [center] [radius]',category:'sketch',editsModel:true,arguments:[{...xy('center'),optional:false},arg('radius','number',{min:.01,max:100000})],headless:true},
  {name:'extrude',aliases:['ex'],description:'Extrude a closed sketch',usage:'extrude [sketch ID or "name"] [height]',category:'feature',editsModel:true,arguments:[arg('sketch','sketch'),arg('height','number',{min:.01,max:100000})],headless:true},
- {name:'draw',aliases:[],description:'Draw a sketch with lines, arcs, circles, curves, text and patterns, and give it sizes and rules; several steps with ; between them are solved together and saved as one Undo step. Points are named by place (X,Y), lines by a place on them (@X,Y)',usage:'draw show <sketch> | draw new "name" [--plane XY|XZ|YZ|"datum"] [--face <face> [--body "body"]] : <steps> | draw <sketch> <steps>. Steps: line X,Y X,Y … [close]; arc from through to; circle X,Y <diameter>; rect X,Y X,Y; middle-rect; polygon; star; slot; ellipse; curve X,Y … [close]; text X,Y "words" [height] [angle] [font]; rows <line> … count <n> across <mm> [rows <n> up <mm>]; round <line> … about X,Y count <n> [angle]; edges all|@X,Y …; rule <rule> <points and lines>; size <value> <points and lines> [x|y]; set <size, pattern or text> …; fillet|chamfer <size> X,Y …; trim|split @X,Y …; offset <distance> <line>; mirror <axis> <line> …; move <dx>,<dy> <line> …; helper|apart|remove …',category:'sketch',editsModel:true,arguments:[arg('sketch','keyword'),arg('steps','keyword',{optional:true,repeated:true})],headless:true},
+ {name:'draw-sketch',aliases:[],description:'Draw a sketch with lines, arcs, circles, curves, text and patterns, and give it sizes and rules; several steps with ; between them are solved together and saved as one Undo step. Points are named by place (X,Y), lines by a place on them (@X,Y)',usage:'draw-sketch show <sketch> | draw-sketch new "name" [--plane XY|XZ|YZ|"datum"] [--face <face> [--body "body"]] : <steps> | draw-sketch <sketch> <steps>. Steps: line X,Y X,Y … [close]; arc from through to; circle X,Y <diameter>; rect X,Y X,Y; middle-rect; polygon; star; slot; ellipse; curve X,Y … [close]; text X,Y "words" [height] [angle] [font]; rows <line> … count <n> across <mm> [rows <n> up <mm>]; round <line> … about X,Y count <n> [angle]; edges all|@X,Y …; rule <rule> <points and lines>; size <value> <points and lines> [x|y]; set <size, pattern or text> …; fillet|chamfer <size> X,Y …; trim|split @X,Y …; offset <distance> <line>; mirror <axis> <line> …; move <dx>,<dy> <line> …; helper|apart|remove …',category:'sketch',editsModel:true,arguments:[arg('sketch','keyword'),arg('steps','keyword',{optional:true,repeated:true})],headless:true},
  {name:'constraint',aliases:['constraints'],description:'Add, list, remove or clear geometric constraints on a closed outline sketch (horizontal, vertical, length, parallel, perpendicular, equal, angle, concentric, midpoint, symmetric)',usage:'constraint list|clear <sketch> | constraint remove <sketch> <n> | constraint add <sketch> horizontal|vertical|length|parallel|perpendicular|equal|angle|concentric|midpoint|symmetric …',category:'sketch',editsModel:true,arguments:[arg('action','keyword',{values:['add','list','remove','clear']}),arg('options','keyword',{optional:true,repeated:true})],headless:true},
  {name:'rollback',aliases:[],description:'View a body as it was right after an earlier step (view state only, never saved), or return to the end',usage:'rollback <step name|id> | rollback end',category:'view',editsModel:false,arguments:[arg('step','keyword')],headless:false},
  {name:'move',aliases:['m'],description:'Move selected bodies between points',usage:'move [base] [destination]',category:'transform',editsModel:true,arguments:[arg('base','point',{optional:true}),arg('destination','point')],headless:true},
@@ -541,9 +541,9 @@ export interface CommandRunnerOptions {
  edit?:EditHost;
  /** Serves `section` (the section probe on the evaluated meshes). */
  section?:SectionProbeHost;
- /** Solves sketches with sizes and rules (the dart_csp solver): `constraint add`, `draw`, parameters, edges that follow. */
+ /** Solves sketches with sizes and rules (the dart_csp solver): `constraint add`, `draw-sketch`, parameters, edges that follow. */
  solveOutline?:SketchSolver;
- /** Outlines of letters for `draw … text` (the geometry package's fonts). */
+ /** Outlines of letters for `draw-sketch … text` (the geometry package's fonts). */
  letters?:LetterOutlines;
  /** Serves `sweep` (each case's measures) and the geometry of `diff`, on the evaluated meshes. */
  measure?:DesignMeasureHost;
@@ -605,7 +605,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
    const output=await runConstraintCommand(session,tail,options.solveOutline&&(request=>options.solveOutline!(request,options.signal??new AbortController().signal)));
    return {command:spec.name,invocation:`constraint ${tail}`.trim(),output,edited:session.state.revision!==before};
   }
-  if(spec.name==='draw'){
+  if(spec.name==='draw-sketch'){
    const record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;
    const done=await runDrawCommand(session,tail,{solve:options.solveOutline,letters:options.letters,exact:options.exact,signal:options.signal,record});
    return {command:spec.name,invocation:done.invocation,output:done.output,edited:done.edited};

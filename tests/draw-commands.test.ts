@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// `draw` (terminal, CLI) and cad_draw_sketch (MCP): sketches drawn with steps, solved together, one Undo step.
+// `draw-sketch` (terminal, CLI) and cad_draw_sketch (MCP): sketches drawn with steps, solved together, one Undo step.
 import {afterEach,describe,expect,it} from 'vitest';
 import {createCadSession,createCommandRunner,drawingRegions} from '@brickwright/cad-core';
 import type {CadSession,SketchDrawingProfile} from '@brickwright/cad-core';
@@ -12,29 +12,29 @@ const start=()=>{const session=createCadSession(),runner=createCommandRunner(ses
 const profile=(s:CadSession,name='Plate')=>Object.values(s.state.document.sketches!).find(k=>k.name===name)!.profile as SketchDrawingProfile;
 const box=(p:SketchDrawingProfile)=>{const q=Object.values(p.points),x=q.map(p=>p[0]),y=q.map(p=>p[1]);return [Math.min(...x),Math.min(...y),Math.max(...x),Math.max(...y)].map(v=>Math.round(v*1e4)/1e4+0);};
 
-describe('draw',()=>{
+describe('draw-sketch',()=>{
  it('draws a plate with sizes and a pattern of holes in one step, and changes it',async()=>{
-  const {session,run}=start(),made=await run('draw new "Plate" : rect 0,0 38,31 ; rule fix 0,0 ; size 40 @20,0 ; size 30 @38,15 ; circle 8,8 5 ; rule fix 8,8 ; rows @10.5,8 count 3 across 12');
+  const {session,run}=start(),made=await run('draw-sketch new "Plate" : rect 0,0 38,31 ; rule fix 0,0 ; size 40 @20,0 ; size 30 @38,15 ; circle 8,8 5 ; rule fix 8,8 ; rows @10.5,8 count 3 across 12');
   expect(made).toContain('Fully settled');expect(session.history.past).toHaveLength(1);expect(box(profile(session))).toEqual([0,0,40,30]);expect(drawingRegions(profile(session))).toHaveLength(1);expect(profile(session).curves.filter(c=>c.kind==='circle')).toHaveLength(3);
   const pattern=/(\w{6}) {2}rows count 3/.exec(made)![1],width=/(\w+) {2}distance .* = 40/.exec(made)![1];
-  await run(`draw Plate set ${pattern} count 2 rows 2 up 10 ; set ${width} 50`);expect(box(profile(session))).toEqual([0,0,50,30]);expect(profile(session).curves.filter(c=>c.kind==='circle')).toHaveLength(4);
+  await run(`draw-sketch Plate set ${pattern} count 2 rows 2 up 10 ; set ${width} 50`);expect(box(profile(session))).toEqual([0,0,50,30]);expect(profile(session).curves.filter(c=>c.kind==='circle')).toHaveLength(4);
   await run('undo');expect(box(profile(session))).toEqual([0,0,40,30]);
  });
  it('follows parameters, rounds corners, trims, mirrors and writes text',async()=>{
   const {session,run}=start();await run('param w 40 mm');
-  await run('draw new Plate --plane XZ : rect 0,0 40,20 ; rule fix 0,0 ; size w @20,0 ; size 20 @40,10 ; fillet 3 40,0 40,20');
+  await run('draw-sketch new Plate --plane XZ : rect 0,0 40,20 ; rule fix 0,0 ; size w @20,0 ; size 20 @40,10 ; fillet 3 40,0 40,20');
   expect(profile(session).curves.filter(c=>c.kind==='arc')).toHaveLength(2);expect(Object.values(session.state.document.sketches!)[0].plane).toBe('XZ');
-  await run('draw new Cross : line 0,0 20,0 ; line 10,-5 10,5 ; trim @15,0');expect(box(profile(session,'Cross'))).toEqual([0,-5,10,5]);
-  await run('draw new Half : line 0,0 0,20 helper ; line 0,0 10,0 10,20 0,20 ; mirror @0,10 @5,0 @10,10 @5,20');expect(drawingRegions(profile(session,'Half'))).toHaveLength(1);expect(box(profile(session,'Half'))).toEqual([-10,0,10,20]);
-  await run('draw new Sign : text 0,0 "A;B" height 12');expect(profile(session,'Sign').made?.[0]).toMatchObject({text:'A;B',size:12});
-  await run('draw new Arc : arc -10,0 0,10 10,0 ; line -10,0 10,0');const area=drawingRegions(profile(session,'Arc'));expect(area).toHaveLength(1);expect(Object.values(profile(session,'Arc').curves).find(c=>c.kind==='arc')).toMatchObject({bulge:expect.closeTo(-1,9)});
+  await run('draw-sketch new Cross : line 0,0 20,0 ; line 10,-5 10,5 ; trim @15,0');expect(box(profile(session,'Cross'))).toEqual([0,-5,10,5]);
+  await run('draw-sketch new Half : line 0,0 0,20 helper ; line 0,0 10,0 10,20 0,20 ; mirror @0,10 @5,0 @10,10 @5,20');expect(drawingRegions(profile(session,'Half'))).toHaveLength(1);expect(box(profile(session,'Half'))).toEqual([-10,0,10,20]);
+  await run('draw-sketch new Sign : text 0,0 "A;B" height 12');expect(profile(session,'Sign').made?.[0]).toMatchObject({text:'A;B',size:12});
+  await run('draw-sketch new Arc : arc -10,0 0,10 10,0 ; line -10,0 10,0');const area=drawingRegions(profile(session,'Arc'));expect(area).toHaveLength(1);expect(Object.values(profile(session,'Arc').curves).find(c=>c.kind==='arc')).toMatchObject({bulge:expect.closeTo(-1,9)});
  });
  it('says which step or size is wrong, and changes nothing',async()=>{
-  const {session,run}=start();await run('draw new Plate : rect 0,0 40,30 ; size 40 @20,0');const before=session.state.document;
-  await expect(run('draw Plate size 50 @20,30')).rejects.toThrow(/do not hold together: .*distance/);
-  await expect(run('draw Plate circle 5,5 4 ; size 3 @99,99')).rejects.toThrow(/Step 2 .*no line at 99,99/);
-  await expect(run('draw Plate circle 5,5')).rejects.toThrow(/circle X,Y <diameter>/);
-  await expect(run('draw Plate edges all')).rejects.toThrow(/on a face/);expect(session.state.document).toBe(before);
+  const {session,run}=start();await run('draw-sketch new Plate : rect 0,0 40,30 ; size 40 @20,0');const before=session.state.document;
+  await expect(run('draw-sketch Plate size 50 @20,30')).rejects.toThrow(/do not hold together: .*distance/);
+  await expect(run('draw-sketch Plate circle 5,5 4 ; size 3 @99,99')).rejects.toThrow(/Step 2 .*no line at 99,99/);
+  await expect(run('draw-sketch Plate circle 5,5')).rejects.toThrow(/circle X,Y <diameter>/);
+  await expect(run('draw-sketch Plate edges all')).rejects.toThrow(/on a face/);expect(session.state.document).toBe(before);
  });
  it('over MCP: on the top of a box, with its edges, which follow the box',async()=>{
   const host=await createCodeHost();cleanups.push(()=>host.dispose());let revision=(await host.call('cad_get_model')).revision;

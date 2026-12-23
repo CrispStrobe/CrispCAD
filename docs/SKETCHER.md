@@ -4,7 +4,7 @@ One sketcher for every place: a flat face of a body, the XY, XZ and YZ planes, d
 in the model. It works in the 3D view, straight on to the plane, with an icon bar that docks at any side.
 Code: `packages/editor/src/sketcher.ts` (view), `plane-sketch-tool.ts` and `face-sketch-tool.ts` (what comes after),
 `packages/core/src/sketch-{drawing,curves,edit,rules,infer,made}.ts` (model, tools, rules, snapping, what stays changeable),
-`packages/core/src/{face-edges,draw-commands}.ts` (edges that follow the body, `draw`),
+`packages/core/src/{face-edges,draw-commands}.ts` (edges that follow the body, `draw-sketch`),
 `tools/sketch-constraints/drawing.dart` (solving with `dart_csp`).
 
 ## What is saved (document version 92)
@@ -57,15 +57,15 @@ lines a second bar offers the rules that fit. Blue can still move, dark is settl
 
 ## By command
 
-`draw` in the terminal and the CLI, `cad_draw_sketch` over MCP. Several steps are solved together and saved as one Undo step.
-Points are `X,Y`; lines are `@X,Y`, a place on them as the sketch lies before the command, or a name from `draw show`.
+`draw-sketch` in the terminal and the CLI, `cad_draw_sketch` over MCP. Several steps are solved together and saved as one Undo step.
+Points are `X,Y`; lines are `@X,Y`, a place on them as the sketch lies before the command, or a name from `draw-sketch show`.
 
 ```text
-draw new "Plate" : rect 0,0 40,30 ; rule fix 0,0 ; size w @20,0 ; size 30 @40,15 ; circle 8,8 5 ; rows @10.5,8 count 3 across 12
-draw new "Pocket" --face top --body "Block" : edges @20,0 @0,15 ; line 20,5 10,15
-draw new "Sign" --plane XZ : text 0,0 "Crisp" height 12 font serif
-draw show Plate
-draw Plate set 4k2m9x count 5 ; fillet 3 40,0 40,30
+draw-sketch new "Plate" : rect 0,0 40,30 ; rule fix 0,0 ; size w @20,0 ; size 30 @40,15 ; circle 8,8 5 ; rows @10.5,8 count 3 across 12
+draw-sketch new "Pocket" --face top --body "Block" : edges @20,0 @0,15 ; line 20,5 10,15
+draw-sketch new "Sign" --plane XZ : text 0,0 "Crisp" height 12 font serif
+draw-sketch show Plate
+draw-sketch Plate set 4k2m9x count 5 ; fillet 3 40,0 40,30
 ```
 
 ## Open

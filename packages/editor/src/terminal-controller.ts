@@ -365,7 +365,7 @@ export function createTerminalController(session:CadSession,options:TerminalOpti
     append('output',output);
     return;
    }
-   if(name==='draw'){
+   if(name==='draw-sketch'){
     append('output',(await runDrawCommand(session,tail,{solve:solveOutlinePoints,letters:sketchLetters,exact:options.exact,record:(line,commit)=>journal.withInvocation(line,commit)})).output);
     return;
    }

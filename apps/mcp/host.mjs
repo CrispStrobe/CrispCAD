@@ -914,13 +914,13 @@ export async function createCodeHost(options={}){
    args={commands:['sheetmetal',...words].join(' '),expectedRevision:args.expectedRevision,...(args.preview?{preview:true}:{})};name='cad_run_commands';
   }
   if(name==='cad_draw_sketch'){
-   // A thin wrapper over the registry command `draw`.
+   // A thin wrapper over the registry command `draw-sketch`.
    const word=value=>'"'+String(value).replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"',need=(...keys)=>{for(const key of keys)if(args[key]===undefined)throw new Error(t`Give action ${args.action} its ${key}.`);};
    let line;if(args.action==='show'){need('sketch');line=`show ${word(args.sketch)}`;}
    else{need('steps');if(args.steps.some(step=>/[\r\n]/.test(step)))throw new Error(t('Give each step on one line.'));const steps=args.steps.join(' ; ');
     if(args.action==='edit'){need('sketch');line=`${word(args.sketch)} ${steps}`;}
     else{need('name');line=['new',word(args.name),...(args.plane===undefined?[]:['--plane',word(args.plane)]),...(args.face===undefined?[]:['--face',word(args.face)]),...(args.objectId===undefined?[]:['--body',word(args.objectId)]),':',steps].join(' ');}}
-   args={commands:`draw ${line}`,expectedRevision:args.expectedRevision,...(args.preview?{preview:true}:{})};name='cad_run_commands';
+   args={commands:`draw-sketch ${line}`,expectedRevision:args.expectedRevision,...(args.preview?{preview:true}:{})};name='cad_run_commands';
   }
   if(name==='cad_sketch_on_face'){
    // A thin wrapper over the registry command `face-sketch`: one validated, saved step.

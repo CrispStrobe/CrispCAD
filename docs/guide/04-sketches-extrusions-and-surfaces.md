@@ -12,8 +12,8 @@
 - **Terminal / CLI:**
   ```text
   datum-plane add XY --offset 25 --tilt-x 15 --name AngledDeck
-  draw new "Plate" : rect 0,0 40,30 ; rule fix 0,0 ; size 40 @20,0 ; circle 8,8 5 ; rows @10.5,8 count 3 across 12
-  draw show Plate
+  draw-sketch new "Plate" : rect 0,0 40,30 ; rule fix 0,0 ; size 40 @20,0 ; circle 8,8 5 ; rows @10.5,8 count 3 across 12
+  draw-sketch show Plate
   face-sketch extrude "Housing" top --width 12 --height 8 --distance 6
   face-sketch cut "Housing" top --diameter 6 --through
   ```
