@@ -30,6 +30,7 @@ import {EDGE_GROUP_DOCUMENT_VERSION,needsEdgeGroupVersion} from './edge-group-ru
 import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,checkEdgeReferences,isEdgeReferences,isExactFaceName,mapEdgeReferenceIds,mapFaceNameIds} from './exact-edge-references.js';
 import type {ExactEdgeReferences} from './exact-edge-references.js';
 import {FACE_SKETCH_DOCUMENT_VERSION} from './face-sketch.js';
+import {CURVED_SKETCH_DOCUMENT_VERSION} from './document-version.js';
 import {CORNER_RELIEF_DOCUMENT_VERSION,HEM_DOCUMENT_VERSION,PARTIAL_FLANGE_DOCUMENT_VERSION,needsCornerReliefVersion,needsHemVersion,needsPartialFlangeVersion,SHEET_METAL_DOCUMENT_VERSION,SHEET_METAL_OPERATIONS,SHEET_METAL_SETTING_KEYS,evaluateSheetMetal,isSheetMetalOperation,mapSheetMetalScalars,needsSheetMetalVersion,sheetMetalExpressions} from './sheet-metal.js';
 import type {EvaluatedSheetMetal,SheetMetalSettings} from './sheet-metal.js';
 import {FACE_SKETCH_OPERATIONS,FACE_SKETCH_SETTING_KEYS,evaluateFaceSketchFeature,isFaceSketchOperation,needsFaceSketchVersion} from './face-sketch.js';
@@ -181,6 +182,7 @@ export function checkExactFeatureShape(raw:Record<string,unknown>,version:number
  if(version<PARTIAL_FLANGE_DOCUMENT_VERSION&&needsPartialFlangeVersion(raw))return false;
  if(version<CORNER_RELIEF_DOCUMENT_VERSION&&needsCornerReliefVersion(raw))return false;
  if(version<FACE_SKETCH_DOCUMENT_VERSION&&needsFaceSketchVersion(raw))return false;
+ if(version<CURVED_SKETCH_DOCUMENT_VERSION&&(raw as {projected?:unknown}).projected!==undefined)return false;
  if(raw.others!==undefined&&(!Array.isArray(raw.others)||!raw.others.length||!raw.others.every(id=>hasNode(id)&&id!==raw.id&&id!==raw.source)||new Set(raw.others).size!==raw.others.length))return false;
  if(needsSurfaceVersion(raw)){
   if(version<SURFACE_DOCUMENT_VERSION||!isSurfaceOperation(raw.operation))return false;
@@ -222,7 +224,7 @@ export interface EvaluatedExactFeature {
  /** Sheet, flange, bend and cutout: everything about them. */
  sheet?:EvaluatedSheetMetal;
  /** Extrude and cut (version 62): the sketch on a face, and whether a cut goes through. */
- sketchId?:string;through?:true;
+ sketchId?:string;through?:true;projected?:true;
  /** Thicken, join and split (version 63). */
  surface?:EvaluatedSurfaceFeature;
 }
@@ -345,7 +347,7 @@ export function exactFeatureKey(doc:CadDocument,id:string):string{
  if(settings.sketchId){
   const sketch=doc.sketches?.[settings.sketchId],{id:_profileId,made:_made,...profile}=(sketch?.profile??{id:''}) as {id:string;made?:unknown};
   delete named.sketchId;
-  named.sketch=sketch?{plane:typeof sketch.plane==='object'&&'face' in sketch.plane?{face:mapFaceNameIds(sketch.plane.face,position)}:sketch.plane,profile}:null;
+  named.sketch=sketch?{plane:typeof sketch.plane==='object'&&'face' in sketch.plane?{...sketch.plane,face:mapFaceNameIds(sketch.plane.face,position)}:sketch.plane,profile}:null;
   if(sketch)collect(profile);
  }
  texts.push(...exactFeatureExpressions(node));

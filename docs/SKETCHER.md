@@ -55,6 +55,15 @@ lines a second bar offers the rules that fit. Blue can still move, dark is settl
 | Text that stays text | ✓ | ✓ | ✓ | ✓ |
 | By command and MCP | – | API | API | ✓ |
 
+## On a curved face
+
+A sketch can lie on a cylinder, a cone, a ball or any other curved face (document version 95; `packages/core/src/curved-sketch.ts`, `packages/exact/src/curved-sketch.ts`). It is drawn on the plane that touches the face at the tapped spot, which is its 0, 0; on a cylinder or cone Y runs along the axis. Extrude raises it, Cut sinks it:
+
+- **Rolled on** (cylinders and cones): lengths along the face are those of the sketch, the walls stand square to the face, the top is the face's true offset. It may not be longer than the way round, nor reach over a cone's tip.
+- **Straight on** (every other face, and by choice): the outline goes straight along the normal at the spot, over smooth neighbouring faces too; the top is again the true offset.
+
+The spot is stored where the face was made, so it moves with the body; after a change of radius the nearest point counts.
+
 ## Lines of other sketches
 
 On a plane, an × marks each place where a line of another sketch runs through it (`packages/core/src/sketch-crossings.ts`), and the pointer catches it: the exact places a loft's guide curve has to touch. Sketches on a face of a body are not looked at.
@@ -68,6 +77,8 @@ Points are `X,Y`; lines are `@X,Y`, a place on them as the sketch lies before th
 draw-sketch new "Plate" : rect 0,0 40,30 ; rule fix 0,0 ; size w @20,0 ; size 30 @40,15 ; circle 8,8 5 ; rows @10.5,8 count 3 across 12
 draw-sketch new "Pocket" --face top --body "Block" : edges @20,0 @0,15 ; line 20,5 10,15
 draw-sketch new "Sign" --plane XZ : text 0,0 "Crisp" height 12 font serif
+draw-sketch new "Mark" --face <face> --body "Cup" --on 0,-20,0 : text -10,-4 "Cup 8" height 8
+face-sketch cut 1 --sketch "Mark"
 draw-sketch show Plate
 draw-sketch Plate set 4k2m9x count 5 ; fillet 3 40,0 40,30
 ```

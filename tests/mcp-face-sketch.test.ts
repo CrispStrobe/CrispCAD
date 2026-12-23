@@ -42,3 +42,25 @@ it('cuts a pocket into the top of a box over MCP; it follows the growing box, in
  const run=promisify(execFile),out=JSON.parse((await run(process.execPath,[resolve('apps/cli/crispcad.mjs'),'run',project,`face-sketch frame ${bossId} --face top`,'--dry-run','--locale','de'])).stdout);
  expect(out.results[0].output).toMatch(/0, 0 bei \[0, 0, 20\]/);
 },240_000);
+
+it('embosses and engraves a cylinder over MCP, with lettering, and says what a curved face needs',async()=>{
+ const host=await createCodeHost();cleanups.push(()=>host.dispose());
+ let {revision}=await host.call('cad_get_model');
+ const call=async(name:string,args:object)=>{const done=await host.call(name,{...args,expectedRevision:revision});revision=(await host.call('cad_get_model')).revision;return done;};
+ await call('cad_run_commands',{commands:'cylinder 20 40 0,0,0\nrename Cup'});
+ const root=async()=>(await host.call('cad_get_model')).objects[0].id,volume=async()=>(await host.call('cad_measure_exact',{})).bodies[0].volume,cup=await root(),before=await volume();
+ const wall=(await host.call('cad_faces',{objectIds:[cup]})).bodies[0].faces.find((f:{surface:string})=>f.surface==='cylinder'),radius=20,[x,y,z]=wall.point as number[],on=[x,y,z<10&&z>-10?z:0];
+ await expect(call('cad_sketch_on_face',{action:'extrude',objectId:cup,face:wall.name,distance:1,width:10,height:6})).rejects.toThrow(/is curved.*--on/s);
+ const raised=await call('cad_sketch_on_face',{action:'extrude',objectId:cup,face:wall.name,on,distance:1,width:10,height:6});
+ expect(raised.results[0].invocation).toMatch(/--on \S+ --rect 10x6$/);
+ expect(await volume()-before).toBeCloseTo(60*(1+1/(2*radius)),3);
+ const feature=await root();
+ // Pushed straight on, it adds a little less than rolled on; and back.
+ await call('cad_sketch_on_face',{action:'edit',feature,straight:true});const straight=await volume()-before;expect(Math.abs(straight-60*(1+1/(2*radius)))).toBeGreaterThan(.01);
+ await call('cad_sketch_on_face',{action:'edit',feature,straight:false,distance:2});expect(await volume()-before).toBeCloseTo(120*(1+1/radius),3);
+ // Lettering on the other side, sunk in.
+ const was=await volume();
+ const drawn=await call('cad_draw_sketch',{action:'new',name:'Mark',objectId:await root(),face:wall.name,on:[-x,-y,on[2]],steps:['text -2,-2 "I" height 6']});expect(JSON.stringify(drawn)).toMatch(/Mark/);
+ await call('cad_sketch_on_face',{action:'cut',depth:.5,sketch:'Mark'});expect(was-await volume()).toBeGreaterThan(.5);
+ expect((await host.call('cad_get_model')).version??95).toBe(95);
+},60_000);

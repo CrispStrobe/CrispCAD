@@ -30,6 +30,8 @@ export function enclosingNodes(doc:CadDocument,id:string):SolidNode[]{
 }
 const placed=(point:readonly number[],parents:readonly SolidNode[]):Vec3=>parents.reduce((p,node)=>localToWorldPoint(p,node.transform),[point[0],point[1],point[2]] as Vec3);
 /** A point as the kernel lists it for `id` (in its parent's frame), in world millimetres. */
+/** The other way: a world point in the frame a body is placed in. */
+export const fromWorld=(doc:CadDocument,id:string,point:readonly number[]):Vec3=>enclosingNodes(doc,id).reduceRight<Vec3>((p,node)=>node.transform?worldToLocalPoint(p,node.transform):p,[point[0],point[1],point[2]]);
 export const inWorld=(doc:CadDocument,id:string,point:readonly number[]):Vec3=>placed(point,enclosingNodes(doc,id));
 
 /** The model with `id` as its only body, so the kernel can list the faces of a feature's input. */

@@ -132,6 +132,20 @@ export function nameExtruded(k:ExactKernel,solid:ExactSolid,source:OutlineSource
   return [...new Set(sides[face.index])].sort(natural)[0];
  },prefix);
 }
+/** Faces of a layer over a curved face that was cut along the rolled outline: `back` unrolls a point. The walls carry the names of
+ * the outline's sides; the face itself, its offset and what is left of its rim are told apart by position. */
+export function nameRaised(k:ExactKernel,solid:ExactSolid,back:(p:P3)=>P2,source:OutlineSource,prefix=''):ExactSolid{
+ const topology=k.topology(solid),size=topology.edges.reduce((m,e)=>e.points.reduce((n,p)=>{const q=back(p);return Math.max(n,Math.abs(q[0]),Math.abs(q[1]));},m),1);
+ const middles=topology.faces.map(():string[]=>[]);
+ // A wall lies over one line of the sketch: every edge of it does.
+ for(const edge of topology.edges){
+  const near=source(back(middleOf(edge.points))),a=back(edge.points[0]),b=back(edge.points.at(-1)!),up=!edge.closed&&Math.hypot(a[0]-b[0],a[1]-b[1])<1e-6*size;
+  // An edge that stands up from a corner says nothing about which side it is.
+  if(!up)for(const f of edge.faces)middles[f].push(near&&near.d<2e-4*size?near.id:'');
+ }
+ const flat=topology.faces.map(face=>{const near=source(back(face.point));return near&&near.d<2e-4*size?near.id:undefined;});
+ return nameAll(k,solid,topology,face=>flat[face.index]&&middles[face.index].every(Boolean)?[...new Set(middles[face.index])].sort(natural)[0]:undefined,prefix);
+}
 /** Faces of a profile (radius, height) turned about Z from the XZ half plane. */
 export function nameRevolved(k:ExactKernel,solid:ExactSolid,source:OutlineSource,mirrored:boolean,prefix=''):ExactSolid{
  const topology=k.topology(solid),side=mirrored?-1:1;

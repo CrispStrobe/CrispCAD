@@ -11,7 +11,9 @@
  * `<face>` is a stable face name (cad_faces, the faces command) or top, bottom, front, back, left, right, +x … -z, the
  * outermost flat face that looks that way, which is stored by its name. `<shape>` is `--rect <width>x<height>`,
  * `--circle <diameter>`, `--outline "X,Y X,Y …"` or `--sketch "name"|id` (a sketch of the model: one on the face is used
- * as it is, one on XY, XZ or YZ gives its shape), with `--at X,Y` for the middle of a rectangle or circle. Like the other
+ * as it is, one on XY, XZ or YZ gives its shape), with `--at X,Y` for the middle of a rectangle or circle. On a curved face
+ * (version 95, curved-sketch.ts) `--on X,Y,Z` is the spot that the sketch touches; on a cylinder or cone it is rolled on, or
+ * with `--straight` pushed straight on; `edit … --rolled` rolls it on again. Like the other
  * exact commands they run on the exact kernel of the host, and each is one Undo step.
  */
 import {t} from './i18n.js';
@@ -20,7 +22,7 @@ import type {CommandToken} from './command-arguments.js';
 import {modelInputs,newId} from './document.js';
 import type {CadDocument,Vec3} from './document.js';
 import {featureValue} from './features.js';
-import type {FeatureScalar,PlanarSketch,SketchProfile} from './features.js';
+import type {FeatureScalar,PlanarSketch,SketchFacePlane,SketchProfile} from './features.js';
 import {evaluateExactFeature,EXACT_FEATURE_SETTING_KEYS} from './exact-feature.js';
 import type {ExactFeature,ExactFeatureSettings} from './exact-feature.js';
 import {describeFaceName,isExactFaceName} from './exact-edge-references.js';
@@ -30,13 +32,14 @@ import {createCadSession} from './session.js';
 import type {CadSession} from './session.js';
 import {faceSketchBody,faceSketchFrame,flatFaceOf} from './face-sketch.js';
 import type {FaceFrame,FaceSketchOperation} from './face-sketch.js';
+import {frameAtSpot,nearestOnFace,planeAtSpot,sketchSpot} from './curved-sketch.js';
 import type {MateFaceGeometry} from './mates.js';
 
-const usage=()=>t('Usage: face-sketch extrude <distance> | cut <depth>|through | sketch ["body"|id] --face <face> --rect <width>x<height>|--circle <diameter>|--outline "X,Y X,Y …"|--sketch "name"|id [--at X,Y] [--name "name"]; face-sketch edit <feature> [--distance <mm>|--depth <mm>|--through] [--face <face>]; face-sketch frame ["body"|id] --face <face>.');
+const usage=()=>t('Usage: face-sketch extrude <distance> | cut <depth>|through | sketch ["body"|id] --face <face> --rect <width>x<height>|--circle <diameter>|--outline "X,Y X,Y …"|--sketch "name"|id [--at X,Y] [--on X,Y,Z on a curved face [--straight]] [--name "name"]; face-sketch edit <feature> [--distance <mm>|--depth <mm>|--through] [--straight|--rolled] [--face <face> [--on X,Y,Z]]; face-sketch frame ["body"|id] --face <face> [--on X,Y,Z].');
 export type FaceSketchCommand=
- |{readonly kind:'feature'|'sketch';readonly body:string;readonly face:string;readonly shape:{readonly sketch:string}|{readonly profile:SketchProfile};readonly name?:string;readonly settings?:ExactFeatureSettings;readonly invocation:string}
- |{readonly kind:'edit';readonly id:string;readonly settings:ExactFeatureSettings;readonly face?:string;readonly invocation:string}
- |{readonly kind:'frame';readonly body:string;readonly face:string;readonly invocation:string};
+ |{readonly kind:'feature'|'sketch';readonly body:string;readonly face:string;readonly on?:Vec3;readonly shape:{readonly sketch:string}|{readonly profile:SketchProfile};readonly name?:string;readonly settings?:ExactFeatureSettings;readonly invocation:string}
+ |{readonly kind:'edit';readonly id:string;readonly settings:ExactFeatureSettings;readonly face?:string;readonly on?:Vec3;readonly invocation:string}
+ |{readonly kind:'frame';readonly body:string;readonly face:string;readonly on?:Vec3;readonly invocation:string};
 
 const quote=(value:string)=>/^[A-Za-z0-9_.,:#~/+@()!=*|-]+$/.test(value)?value:'"'+value.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
 const number=(value:number)=>String(Number(value.toPrecision(12))+0);
@@ -77,6 +80,12 @@ export function parseFaceSketchCommand(session:CadSession,tail:string):FaceSketc
   return selected[0];
  };
  const sketchOf=(name:string):PlanarSketch=>{const sketches=Object.values(doc.sketches??{}),found=sketches.filter(s=>s.id===name),named=found.length?found:sketches.filter(s=>s.name===name);if(named.length!==1)throw new Error(t`Choose one sketch by its ID or unique name: ${name}`);return named[0];};
+ /** The spot on a curved face, and how it is written. */
+ const spot=(values:ReadonlyMap<string,string>):{on?:Vec3;onText:string}=>{
+  const text=values.get('--on');if(text===undefined)return {onText:''};
+  const parts=text.split(',');if(parts.length!==3||parts.some(p=>!p.trim()))throw new Error(t('Give a spot on a curved face as X,Y,Z.'));
+  const on=parts.map(p=>featureValue(scalar(p),doc)) as Vec3;return {on,onText:` --on ${quote(on.map(number).join(','))}`};
+ };
  /** The shape and how it was written. */
  const shape=(values:ReadonlyMap<string,string>):{shape:{sketch:string}|{profile:SketchProfile};text:string;onFace?:string}=>{
   const given=['--rect','--circle','--outline','--sketch'].filter(key=>values.has(key));
@@ -104,31 +113,31 @@ export function parseFaceSketchCommand(session:CadSession,tail:string):FaceSketc
  switch(action){
   case 'extrude':case 'cut':{
    const [amount,...others]=rest;if(!amount)throw new Error(usage());
-   const {words,values}=readOptions(others,['--face','--rect','--circle','--outline','--sketch','--at'],[]);
+   const {words,values,flags}=readOptions(others,['--face','--rect','--circle','--outline','--sketch','--at','--on'],['--straight']),{on,onText}=spot(values),straight=flags.has('--straight');
    const made=shape(values),face=values.has('--face')?checkFaceWord(values.get('--face')!):made.onFace;
    if(!face)throw new Error(t('Choose the face with --face (a face name, or top, bottom, front, back, left, right).'));
    if(made.onFace&&face!==made.onFace)throw new Error(t`That sketch lies on ${describeFaceName(doc,made.onFace)}; leave out --face or give that face.`);
    const through=action==='cut'&&!amount.quoted&&amount.value.toLowerCase()==='through',size=through?10:scalar(amount.value);
-   const settings=checked({operation:action as FaceSketchOperation,size,...(through?{through:true as const}:{})});
+   const settings=checked({operation:action as FaceSketchOperation,size,...(through?{through:true as const}:{}),...(straight?{projected:true as const}:{})});
    const target=body(words,face);
-   return {kind:'feature',body:target,face,shape:made.shape,settings,invocation:`face-sketch ${action} ${through?'through':quote(written(size))} ${quote(target)} --face ${quote(face)}${made.text}`};
+   return {kind:'feature',body:target,face,...(on?{on}:{}),shape:made.shape,settings,invocation:`face-sketch ${action} ${through?'through':quote(written(size))} ${quote(target)} --face ${quote(face)}${onText}${straight?' --straight':''}${made.text}`};
   }
   case 'sketch':{
-   const {words,values}=readOptions(rest,['--face','--rect','--circle','--outline','--sketch','--at','--name'],[]);
+   const {words,values}=readOptions(rest,['--face','--rect','--circle','--outline','--sketch','--at','--name','--on'],[]),{on,onText}=spot(values);
    const made=shape(values);if(made.onFace)throw new Error(t('That sketch already lies on a face.'));
    if(!values.has('--face'))throw new Error(t('Choose the face with --face (a face name, or top, bottom, front, back, left, right).'));
    const face=checkFaceWord(values.get('--face')!),target=body(words,face),name=values.get('--name')?.trim().slice(0,160);
-   return {kind:'sketch',body:target,face,shape:made.shape,...(name?{name}:{}),invocation:`face-sketch sketch ${quote(target)} --face ${quote(face)}${made.text}${name?` --name ${quote(name)}`:''}`};
+   return {kind:'sketch',body:target,face,...(on?{on}:{}),shape:made.shape,...(name?{name}:{}),invocation:`face-sketch sketch ${quote(target)} --face ${quote(face)}${onText}${made.text}${name?` --name ${quote(name)}`:''}`};
   }
   case 'frame':{
-   const {words,values}=readOptions(rest,['--face'],[]);
+   const {words,values}=readOptions(rest,['--face','--on'],[]),{on,onText}=spot(values);
    if(!values.has('--face'))throw new Error(usage());
    const face=checkFaceWord(values.get('--face')!),target=body(words,face);
-   return {kind:'frame',body:target,face,invocation:`face-sketch frame ${quote(target)} --face ${quote(face)}`};
+   return {kind:'frame',body:target,face,...(on?{on}:{}),invocation:`face-sketch frame ${quote(target)} --face ${quote(face)}${onText}`};
   }
   case 'edit':{
    const [which,...others]=rest;if(!which)throw new Error(usage());
-   const {words,values,flags}=readOptions(others,['--distance','--depth','--face'],['--through']);
+   const {words,values,flags}=readOptions(others,['--distance','--depth','--face','--on'],['--through','--straight','--rolled']),{on,onText}=spot(values);
    if(words.length)throw new Error(usage());
    const ids=Object.keys(doc.nodes).filter(id=>id===which.value||doc.nodes[id].name===which.value),id=ids.length===1?ids[0]:undefined,node=id?doc.nodes[id]:undefined;
    if(node?.kind!=='exact-feature'||!node.sketchId)throw new Error(t`No extrusion or cut on a face is called ${which.value}.`);
@@ -137,9 +146,11 @@ export function parseFaceSketchCommand(session:CadSession,tail:string):FaceSketc
    if(values.has('--distance')&&values.has('--depth')||flags.has('--through')&&amount!==undefined)throw new Error(usage());
    const settings:ExactFeatureSettings={...kept,...(amount!==undefined?{size:scalar(amount)}:{})};
    if(flags.has('--through'))settings.through=true;else if(amount!==undefined)delete settings.through;
+   if(flags.has('--straight')&&flags.has('--rolled')||on&&!values.has('--face'))throw new Error(usage());
+   if(flags.has('--straight'))settings.projected=true;else if(flags.has('--rolled'))delete settings.projected;
    checked(settings);
    const face=values.has('--face')?checkFaceWord(values.get('--face')!):undefined;
-   return {kind:'edit',id:id!,settings,...(face?{face}:{}),invocation:`face-sketch edit ${quote(id!)}${amount!==undefined?` --${values.has('--depth')?'depth':'distance'} ${quote(amount)}`:''}${flags.has('--through')?' --through':''}${face?` --face ${quote(face)}`:''}`};
+   return {kind:'edit',id:id!,settings,...(face?{face}:{}),...(on?{on}:{}),invocation:`face-sketch edit ${quote(id!)}${amount!==undefined?` --${values.has('--depth')?'depth':'distance'} ${quote(amount)}`:''}${flags.has('--through')?' --through':''}${flags.has('--straight')?' --straight':flags.has('--rolled')?' --rolled':''}${face?` --face ${quote(face)}${onText}`:''}`};
   }
   default:throw new Error(usage());
  }
@@ -166,7 +177,7 @@ async function bodyFaces(host:ExactCommandHost,doc:CadDocument,body:string,signa
  return result.bodies[0]?.faces??[];
 }
 /** A face word becomes the name of the outermost flat face that looks that way; a name must be a flat face of the body. */
-export function chooseFace(doc:CadDocument,body:string,faces:readonly MateFaceGeometry[],given:string):{name:string;frame:FaceFrame}{
+export function chooseFace(doc:CadDocument,body:string,faces:readonly MateFaceGeometry[],given:string,on?:Vec3):{name:string;plane:SketchFacePlane;frame?:FaceFrame}{
  let name=given;
  if(!isExactFaceName(given)){
   const normal=parseFaceNormal(given),length=Math.hypot(...normal),n=normal.map(v=>v/length) as Vec3,along=(p:readonly number[])=>p[0]*n[0]+p[1]*n[1]+p[2]*n[2];
@@ -177,8 +188,14 @@ export function chooseFace(doc:CadDocument,body:string,faces:readonly MateFaceGe
   if(names.size!==1)throw new Error(t`Several flat faces of ${doc.nodes[body]?.name??body} look ${given}; choose one by its name (faces command).`);
   name=[...names][0];
  }
- const frame=faceSketchFrame(doc,body,name,flatFaceOf(faces.filter(face=>face.name===name),()=>describeFaceName(doc,name)));
- return {name,frame};
+ const own=faces.filter(face=>face.name===name),curved=own.find(face=>face.surface!=='plane');
+ if(curved){
+  if(!on)throw new Error(t`The face ${describeFaceName(doc,name)} is curved. Say where on it the sketch lies, with --on X,Y,Z.`);
+  const plane=planeAtSpot(doc,body,name,on),at=nearestOnFace(curved,on);return {name,plane,...(at?{frame:frameAtSpot(doc,body,curved,at)}:{})};
+ }
+ if(on&&own.length)throw new Error(t`The face ${describeFaceName(doc,name)} is flat; leave out --on.`);
+ const frame=faceSketchFrame(doc,body,name,flatFaceOf(own,()=>describeFaceName(doc,name)));
+ return {name,plane:{face:name},frame};
 }
 
 /** Runs a parsed `face-sketch` command: the kernel finds the face and builds the result first, then one commit records it. */
@@ -188,27 +205,28 @@ export async function runFaceSketchCommand(session:CadSession,host:ExactCommandH
  const unchanged=()=>{if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));};
  if(command.kind==='edit'){
   const node=doc.nodes[command.id] as ExactFeature&{id:string;name:string};
-  let face:string|undefined;
+  let face:string|undefined,plane:SketchFacePlane|undefined;
   if(command.face){
    // Another face of the same body: the feature's source, as it is listed for a feature on it.
    const listed=await bodyFaces(host,bodyAlone(doc,node.source),node.source,options.signal);
-   face=chooseFace(doc,node.source,listed,command.face).name;
+   ({name:face,plane}=chooseFace(doc,node.source,listed,command.face,command.on));
   }
-  const done=await editExactFeatureWithKernel(session,host,command.id,command.settings,{signal:options.signal,record:options.record,invocation:command.invocation,...(face?{sketch:{plane:{face}}}:{})});
+  const done=await editExactFeatureWithKernel(session,host,command.id,command.settings,{signal:options.signal,record:options.record,invocation:command.invocation,...(plane?{sketch:{plane}}:{})});
   return {...done,output:done.output+(face?'\n'+t`On ${describeFaceName(session.state.document,face)}.`:'')};
  }
  const faces=await bodyFaces(host,doc,command.body,options.signal);unchanged();
- const {name,frame}=chooseFace(doc,command.body,faces,command.face),where=describeFaceName(doc,name);
- if(command.kind==='frame')return {output:`${where} (${name}): ${formatFaceFrame(frame)}`,edited:false,invocation:command.invocation,frame};
+ const stored=command.kind==='feature'&&'sketch' in command.shape?doc.sketches?.[command.shape.sketch]?.plane:undefined,on=stored&&typeof stored==='object'&&'at' in stored?sketchSpot(doc,command.body,stored):command.on;
+ const {name,plane,frame}=chooseFace(doc,command.body,faces,command.face,on),places=frame?formatFaceFrame(frame):t`0, 0 at the point of the face nearest to ${formatVector(on!)}`,where=describeFaceName(doc,name);
+ if(command.kind==='frame')return {output:`${where} (${name}): ${places}`,edited:false,invocation:command.invocation,...(frame?{frame}:{})};
  const invocation=command.invocation.replace(` --face ${quote(command.face)}`,` --face ${quote(name)}`);
  if(command.kind==='sketch'){
   const profile=(command.shape as {profile:SketchProfile}).profile;
-  const id=record(invocation,()=>session.addSketch(profile,{name:command.name??t('Sketch on face'),plane:{face:name}}));
-  return {output:t`Sketch ${id} on ${where} (${name}): ${formatFaceFrame(frame)}`,edited:true,invocation,ids:[id],frame};
+  const id=record(invocation,()=>session.addSketch(profile,{name:command.name??t('Sketch on face'),plane}));
+  return {output:t`Sketch ${id} on ${where} (${name}): ${places}`,edited:true,invocation,ids:[id],...(frame?{frame}:{})};
  }
- const done=await runFaceSketchFeature(session,host,{source:command.body,sketch:'sketch' in command.shape?command.shape.sketch:{profile:command.shape.profile,plane:{face:name},name:t('Sketch on face')},settings:command.settings!},{...options,invocation});
+ const done=await runFaceSketchFeature(session,host,{source:command.body,sketch:'sketch' in command.shape?command.shape.sketch:{profile:command.shape.profile,plane,name:t('Sketch on face')},settings:command.settings!},{...options,invocation});
  const label=command.settings!.operation==='cut'?t('Cut into a face'):t('Extrusion on a face');
- return {...done,output:[t`${label} (${kernelLabel(done.kernel!)}), on ${where}:`,done.output,formatFaceFrame(frame)].join('\n'),frame};
+ return {...done,output:[t`${label} (${kernelLabel(done.kernel!)}), on ${where}:`,done.output,places].join('\n'),...(frame?{frame}:{})};
 }
 /**
  * A sketch on a face extruded from it or cut into it, as one Undo step: the kernel builds the result on a copy of the

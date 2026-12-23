@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Extrude or cut a sketch on a flat face, as a modelling tool on the tool session (P14, document version 62). The arrow
+// Extrude or cut a sketch on a face, as a modelling tool on the tool session (P14, document version 62). The arrow
 // stands on the face where the sketch is and pulls along the face's normal: outward to extrude, inward to cut. The
 // sketch's frame follows the fixed rule of faceSketchFrame (packages/core/src/face-sketch.ts); the tool runs the same
 // command as the terminal, MCP and the CLI (runFaceSketchFeature, or editExactFeatureWithKernel on an existing one).
-import {EXACT_FEATURE_SETTING_KEYS,describeFaceName,editExactFeatureWithKernel,evaluateSketch,faceSketchFrame,facePoint,removeExactFeatureWithKernel,runFaceSketchFeature,t} from '@brickwright/cad-core';
-import type {CadDocument,ExactFeatureSettings,FaceFrame,FaceSketchOperation,FeatureScalar,PlanarSketch,SketchProfile,Vec3} from '@brickwright/cad-core';
-import {inWorld} from './body-parts.js';
+import {canRollOn,frameAtSpot,nearestOnFace,planeAtSpot,rollOn,sketchSpot,EXACT_FEATURE_SETTING_KEYS,describeFaceName,editExactFeatureWithKernel,evaluateSketch,faceSketchFrame,facePoint,removeExactFeatureWithKernel,runFaceSketchFeature,t} from '@brickwright/cad-core';
+import type {CadDocument,ExactFeatureSettings,FaceFrame,FaceSketchOperation,FeatureScalar,FaceOnBody,PlanarSketch,SketchFacePlane,SketchProfile,Vec3} from '@brickwright/cad-core';
+import {fromWorld,inWorld,nearestTriangle} from './body-parts.js';
 import type {BodyParts} from './body-parts.js';
 import {faceLabel} from './part-labels.js';
 import {choiceField} from './sheet-metal-tools.js';
@@ -15,6 +15,25 @@ import type {ToolModel} from './tool-session.js';
 
 /** A flat face with a name: one a sketch can lie on. */
 export const sketchableFace=(parts:BodyParts,face:number):boolean=>parts.faces[face]?.surface==='plane'&&!!parts.faces[face]?.name;
+/** A named face, flat or curved: a sketch can lie on it, on a curved one where it was tapped. */
+export const anySketchFace=(parts:BodyParts,face:number):boolean=>!!parts.faces[face]?.name;
+export const curvedFace=(parts:BodyParts,face:number):boolean=>anySketchFace(parts,face)&&parts.faces[face].surface!=='plane';
+/** The point of a curved face nearest to `near` (both in the frame the body is placed in) and the normal there. */
+function touchOn(doc:CadDocument,parts:BodyParts,face:number,near:Vec3):FaceOnBody{
+ const listed=parts.faces[face],known=nearestOnFace(listed,near);if(known||!parts.mesh)return known??listed;
+ const {positions,indices,face:of}=parts.mesh,own:number[]=[];for(let i=0;i<of.length;i++)if(of[i]===face)own.push(i);if(!own.length)return listed;
+ const {triangle}=nearestTriangle(positions,indices,inWorld(doc,parts.body,near),own),[a,b,c]=[0,1,2].map(j=>fromWorld(doc,parts.body,[0,1,2].map(i=>positions[3*indices[3*triangle+j]+i]) as Vec3)),u=b.map((v,i)=>v-a[i]),w=c.map((v,i)=>v-a[i]);
+ const n=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]],l=Math.hypot(...n)||1,lift=n.reduce((sum,v,i)=>sum+v/l*(near[i]-a[i]),0);
+ return {point:near.map((v,i)=>v-lift*n[i]/l),normal:n.map(v=>v/l)};
+}
+/** The frame of a sketch on face `face`: by the rule of flat faces, or at the spot on a curved one. */
+export function sketchFrame(doc:CadDocument,parts:BodyParts,face:number,spot?:Vec3):FaceFrame{
+ if(!curvedFace(parts,face))return listedFaceFrame(doc,parts,face);
+ return frameAtSpot(doc,parts.body,parts.faces[face],touchOn(doc,parts,face,spot??parts.faces[face].point));
+}
+export const sketchPlaneOn=(doc:CadDocument,parts:BodyParts,face:number,spot?:Vec3):SketchFacePlane=>curvedFace(parts,face)?planeAtSpot(doc,parts.body,parts.faces[face].name,touchOn(doc,parts,face,spot??parts.faces[face].point).point):{face:parts.faces[face].name};
+/** Where a stored sketch touches its curved face. */
+export const storedSpot=(doc:CadDocument,parts:BodyParts,sketch:PlanarSketch):Vec3|undefined=>typeof sketch.plane==='object'&&'at' in sketch.plane?sketchSpot(doc,parts.body,sketch.plane):undefined;
 /** The frame of face `face` of the listed body, in the frame the body is placed in. */
 export const listedFaceFrame=(doc:CadDocument,parts:BodyParts,face:number):FaceFrame=>faceSketchFrame(doc,parts.body,parts.faces[face].name,parts.faces[face]);
 /** The same frame in world millimetres, where the view shows it. */
@@ -25,14 +44,16 @@ export function worldFrame(doc:CadDocument,body:string,frame:FaceFrame):FaceFram
 }
 
 /** The sketch's outline pulled along the face's normal from `from` to `to` (mm): its walls and both outlines. */
-export function facePrismPreview(doc:CadDocument,frame:FaceFrame,profile:SketchProfile,from:number,to:number):ToolPreview{
+export function facePrismPreview(doc:CadDocument,frame:FaceFrame,profile:SketchProfile,from:number,to:number,rolled?:(x:number,y:number,h:number)=>Vec3):ToolPreview{
+ const lay=rolled??((x:number,y:number,h:number)=>facePoint(frame,x,y,h)),fine=(loop:readonly (readonly [number,number]|readonly number[])[])=>rolled?loop.flatMap((a,i)=>{const b=loop[(i+1)%loop.length],n=Math.max(1,Math.ceil(Math.abs(b[0]-a[0])/1.5));return Array.from({length:n},(_,j)=>[a[0]+(b[0]-a[0])*j/n,a[1]+(b[1]-a[1])*j/n]);}):loop;
  const {contour,holes=[],islands=[]}=evaluateSketch({version:1,id:'face-preview',name:'Sketch',plane:'XY',profile},doc);
  const positions:number[]=[],indices:number[]=[],lines:Vec3[][]=[];
- for(const loop of [contour,...holes,...islands.flatMap(island=>[island.contour,...island.holes])]){
+ for(const outline of [contour,...holes,...islands.flatMap(island=>[island.contour,...island.holes])]){
+  const loop=fine(outline);
   const base=positions.length/3,n=loop.length;
-  for(const [x,y] of loop)positions.push(...facePoint(frame,x,y,from),...facePoint(frame,x,y,to));
+  for(const [x,y] of loop)positions.push(...lay(x,y,from),...lay(x,y,to));
   for(let i=0;i<n;i++){const a=base+2*i,b=base+2*((i+1)%n);indices.push(a,b,a+1,b,b+1,a+1);}
-  for(const height of [from,to])lines.push([...loop,loop[0]].map(([x,y])=>facePoint(frame,x,y,height)));
+  for(const height of [from,to])lines.push([...loop,loop[0]].map(([x,y])=>lay(x,y,height)));
  }
  return {positions,indices,lines};
 }
@@ -48,6 +69,8 @@ export interface FaceSketchToolOptions {
  readonly parts:BodyParts;
  /** The face (an index into `parts.faces`), or -1 when the face of an existing feature is gone. */
  readonly face:number;
+ /** Where on a curved face the sketch lies (in the frame the body is placed in). */
+ readonly spot?:Vec3;
  /** A new sketch (its shape and name), or the id of one of the model that lies on the face. */
  readonly sketch:{readonly profile:SketchProfile;readonly name:string}|string;
  readonly operation?:FaceSketchOperation;
@@ -65,49 +88,51 @@ function firstDepth(parts:BodyParts):number{
 const kept=(node:ExactFeatureNode)=>Object.fromEntries(EXACT_FEATURE_SETTING_KEYS.filter(key=>node[key]!==undefined).map(key=>[key,node[key]])) as unknown as ExactFeatureSettings;
 
 export function faceSketchTool(options:FaceSketchToolOptions):ToolModel{
- const {doc,parts,edit}=options,source=parts.body,flat=parts.faces.flatMap((_,i)=>sketchableFace(parts,i)?[i]:[]);
+ const {doc,parts,edit}=options,source=parts.body,flat=parts.faces.flatMap((_,i)=>anySketchFace(parts,i)?[i]:[]);
  const stored=typeof options.sketch==='string'?doc.sketches?.[options.sketch]:undefined,profile=typeof options.sketch==='string'?stored!.profile:options.sketch.profile;
  const gone=edit&&stored&&typeof stored.plane==='object'&&'face' in stored.plane&&options.face<0?stored.plane.face:undefined;
- let pieces:number|undefined,face=options.face,operation:FaceSketchOperation=edit?.operation==='cut'||edit?.operation==='extrude'?edit.operation:options.operation??'cut',through=!!edit?.through,changed=()=>{};
- const frame=()=>face<0?undefined:worldFrame(doc,source,listedFaceFrame(doc,parts,face));
+ let pieces:number|undefined,face=options.face,operation:FaceSketchOperation=edit?.operation==='cut'||edit?.operation==='extrude'?edit.operation:options.operation??'cut',through=!!edit?.through,straight=!!edit?.projected,spot=options.spot,changed=()=>{};
+ const frame=()=>face<0?undefined:worldFrame(doc,source,sketchFrame(doc,parts,face,spot));
+ const rolls=()=>face>=0&&!straight&&!through&&canRollOn(parts.faces[face]);
+ const rolled=()=>{if(!rolls())return undefined;const on=rollOn(parts.faces[face],sketchFrame(doc,parts,face,spot));return (x:number,y:number,h:number)=>inWorld(doc,source,on.at(x,y,h));};
  const middle=middleOf(doc,profile);
  const mode=choiceField(t('Into the face or out of it'),[['cut',t('Cut into the body')],['extrude',t('Add outward')]],operation,value=>{operation=value as FaceSketchOperation;if(operation==='extrude')through=false;show();changed();});
  const all=document.createElement('label'),box=document.createElement('input');box.type='checkbox';box.checked=through;all.className='tool-setting tool-setting-check';
  const allText=document.createElement('span');allText.textContent=t('Through the whole body');all.append(box,allText);
- box.onchange=()=>{through=box.checked;changed();};
- function show(){all.hidden=operation!=='cut';box.checked=through;mode.select.value=operation;}
+ box.onchange=()=>{through=box.checked;show();changed();};
+ const push=document.createElement('label'),pushBox=document.createElement('input'),pushText=document.createElement('span');pushBox.type='checkbox';push.className='tool-setting tool-setting-check';pushText.textContent=t('Straight on, not rolled round');push.append(pushBox,pushText);pushBox.onchange=()=>{straight=pushBox.checked;changed();};
+ function show(){all.hidden=operation!=='cut';box.checked=through;push.hidden=face<0||through||!canRollOn(parts.faces[face]);pushBox.checked=straight;mode.select.value=operation;}
  show();
- const fields=document.createElement('div');fields.className='tool-fields';fields.append(mode.wrap,all);
+ const fields=document.createElement('div');fields.className='tool-fields';fields.append(mode.wrap,all,push);
  const faceName=()=>parts.faces[face]?.name;
- const settings=(size:FeatureScalar):ExactFeatureSettings=>({...(edit?kept(edit):{}),operation,size,...(through?{through:true as const}:{}),...(!through?{through:undefined}:{})});
+ const settings=(size:FeatureScalar):ExactFeatureSettings=>({...(edit?kept(edit):{}),operation,size,...(through?{through:true as const}:{}),...(!through?{through:undefined}:{}),projected:straight&&!through&&face>=0&&canRollOn(parts.faces[face])?true:undefined});
  const clean=(value:ExactFeatureSettings)=>Object.fromEntries(Object.entries(value).filter(([,v])=>v!==undefined)) as unknown as ExactFeatureSettings;
  return {title:t('Extrude or cut'),hint:t('Pull the sketch out of the face, or push it in to cut a pocket (extrude, pocket)'),icon:'Extrude',parts,accepts:'faces',
   value:{label:t('Distance'),unit:'mm',min:.01,max:10_000,initial:edit?.size??firstDepth(parts)},
   fields,connect(next){changed=next;},
   buttons:options.editSketch?[{label:t('Change the sketch'),hint:t('Open the sketch on its face'),run:options.editSketch}]:[],
   chosen:()=>({edges:[],faces:face<0?[]:[face]}),
-  state:()=>JSON.stringify([faceName(),operation,through]),
+  state:()=>JSON.stringify([faceName(),spot,operation,through,straight]),
   summary:()=>face<0?'':`${faceLabel(doc,parts,face)} · ${operation==='cut'?through?t('cut through'):t('cut'):t('added outward')}`+(pieces&&operation==='cut'?` · ${t`cuts the body into ${pieces} pieces`}`:''),
-  missing:()=>face>=0?undefined:gone?t`The face ${describeFaceName(doc,gone)} is gone. Choose another face: tap a flat face.`:t('Tap a flat face for the sketch.'),
-  tap({face:tapped}){
-   if(tapped===undefined||tapped<0||!sketchableFace(parts,tapped))return t('A sketch lies on a flat face. Choose another face.');
-   face=tapped;return undefined;
+  missing:()=>face>=0?undefined:gone?t`The face ${describeFaceName(doc,gone)} is gone. Choose another face: tap a face.`:t('Tap a face for the sketch.'),
+  tap({face:tapped,point}){
+   if(tapped===undefined||tapped<0||!anySketchFace(parts,tapped))return t('A sketch cannot lie on this face. Choose another face.');
+   face=tapped;spot=point&&curvedFace(parts,tapped)?fromWorld(doc,source,point):undefined;show();return undefined;
   },
   picks:()=>flat.map(index=>({index,label:faceLabel(doc,parts,index)})),
-  spots:()=>{const f=frame();if(!f)return [];return [{at:facePoint(f,middle[0],middle[1]),direction:(operation==='cut'?f.n.map(v=>-v):f.n) as Vec3}];},
+  spots:()=>{const f=frame();if(!f)return [];const lay=rolled(),at=lay?lay(middle[0],middle[1],0):facePoint(f,middle[0],middle[1]),n=lay?lay(middle[0],middle[1],1).map((v,i)=>v-at[i]):f.n;return [{at,direction:(operation==='cut'?n.map(v=>-v):n) as Vec3}];},
   // The face is gone, so the body may not be built: its faces are shown to choose another.
   context:()=>face>=0?undefined:{positions:parts.mesh?Array.from(parts.mesh.positions):[],indices:parts.mesh?Array.from(parts.mesh.indices):[],lines:parts.edges.map(edge=>edge.points as Vec3[])},
-  preview:value=>{const f=frame();if(!f)return undefined;const depth=through?Math.max(value,1e3):value;return operation==='cut'?facePrismPreview(doc,f,profile,-depth,0):facePrismPreview(doc,f,profile,0,value);},
+  preview:value=>{const f=frame();if(!f)return undefined;const depth=through?Math.max(value,1e3):value;return operation==='cut'?facePrismPreview(doc,f,profile,-depth,0,rolled()):facePrismPreview(doc,f,profile,0,value,rolled());},
   async run(target,host,size,signal){
-   const name=faceName();if(!name)throw new Error(t('Tap a flat face for the sketch.'));
+   const name=faceName();if(!name)throw new Error(t('Tap a face for the sketch.'));
+   const plane=sketchPlaneOn(doc,parts,face,spot),same=!!stored&&typeof stored.plane==='object'&&'face' in stored.plane&&stored.plane.face===name&&(!plane.at&&!stored.plane.at||!!plane.at&&!!stored.plane.at&&Math.hypot(...plane.at.map((v,i)=>v-(stored.plane as SketchFacePlane).at![i]))<1e-4);
    if(edit){
-    const moved=!stored||typeof stored.plane!=='object'||!('face' in stored.plane)||stored.plane.face!==name;
-    const done=await editExactFeatureWithKernel(target,host,edit.id,clean(settings(size)),{signal,...(moved?{sketch:{plane:{face:name}}}:{})});
+    const done=await editExactFeatureWithKernel(target,host,edit.id,clean(settings(size)),{signal,...(same?{}:{sketch:{plane}})});
     pieces=done.pieces;return done;
    }
    // A sketch of the model is used as it is while it stays on its face; on another face its shape goes there.
-   const sameFace=!!stored&&typeof stored.plane==='object'&&'face' in stored.plane&&stored.plane.face===name;
-   const sketch=typeof options.sketch==='string'&&sameFace?options.sketch:{profile:{...profile,id:`${profile.id}`},name:stored?.name??(options.sketch as {name:string}).name,plane:{face:name}};
+   const sketch=typeof options.sketch==='string'&&same?options.sketch:{profile:{...profile,id:`${profile.id}`},name:stored?.name??(options.sketch as {name:string}).name,plane};
    const done=await runFaceSketchFeature(target,host,{source,sketch,settings:clean(settings(size))},{signal});pieces=done.pieces;return done;
   },
   ...(edit?{remove:(target,host,signal)=>removeExactFeatureWithKernel(target,host,edit.id,{signal})}:{}),

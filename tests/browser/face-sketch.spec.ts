@@ -100,7 +100,7 @@ test('a pocket whose face is gone says so and is repaired by tapping another fac
  const m=modelling(page,info);
  await m.press(page.getByRole('button',{name:'Sketch: Pocket'}));
  const panel=panelOf(page,'Extrude or cut');
- await expect(panel).toContainText(/The face Block face 10 is gone\. Choose another face: tap a flat face\./,{timeout:120_000});
+ await expect(panel).toContainText(/The face Block face 10 is gone\. Choose another face: tap a face\./,{timeout:120_000});
  await expect(panel.getByRole('button',{name:'Apply'})).toBeDisabled();
  await shot(page,info,'9-face-gone.png');
  const top=(await m.faces()).sort((a,b)=>a.y-b.y)[0];await m.tapAt(top);

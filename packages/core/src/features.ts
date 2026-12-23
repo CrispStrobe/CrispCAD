@@ -17,8 +17,8 @@ import {constructionInputs} from './document.js';
 import type {CadDocument, Vec3} from './document.js';
 import {evaluateExpression, evaluateParameters} from './parameters.js';
 import {evaluateExactFeature,exactFeatureExpressions} from './exact-feature.js';
-import {FACE_SKETCH_DOCUMENT_VERSION,checkFaceSketchFeature} from './face-sketch.js';
-import {DRAWN_SKETCH_DOCUMENT_VERSION,SKETCH_MAKERS_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION} from './document-version.js';
+import {validFacePlane,FACE_SKETCH_DOCUMENT_VERSION,checkFaceSketchFeature} from './face-sketch.js';
+import {CURVED_SKETCH_DOCUMENT_VERSION,DRAWN_SKETCH_DOCUMENT_VERSION,SKETCH_MAKERS_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION} from './document-version.js';
 import {checkSketchDrawing,evaluateDrawing} from './sketch-drawing.js';
 import type {SketchDrawingProfile} from './sketch-drawing.js';
 import {drawingHolds} from './sketch-rules.js';
@@ -32,7 +32,9 @@ export type FeatureScalar = number | string;
 export type SketchPlane = 'XY' | 'XZ' | 'YZ';
 /** Since document version 62 (face-sketch.ts): a flat face of a body, by its stable face name. Origin and directions
  * follow from the face by a fixed rule (faceSketchFrame); a sketch on a face is made solid by an exact `extrude` or `cut`. */
-export interface SketchFacePlane {face:string}
+export interface SketchFacePlane {face:string;
+  /** Since document version 95 (curved-sketch.ts): the sketch touches a curved face near this point, given in the frame of what made the face. */
+  at?:[number,number,number]}
 /** Since document version 83 (PLAN.md P44g): a reusable offset/angled construction plane. */
 export interface DatumPlane {
   version:1;
@@ -216,7 +218,7 @@ export function closePathProfile(profile:SketchPathProfile,doc:Pick<CadDocument,
 function dimension(input:FeatureScalar,doc:Pick<CadDocument,'parametric'>):number {const v=featureValue(input,doc);if(v<.01||v>100000)throw new Error(t('Dimension must be between 0.01 and 100000 mm'));return v;}
 export function evaluateSketch(sketch:PlanarSketch,doc:Pick<CadDocument,'parametric'>):{contour:SketchPoint[];holes?:SketchPoint[][];/** Further separate shapes of a drawn sketch. */islands?:{contour:SketchPoint[];holes:SketchPoint[][]}[];loopIds?:string[];edgeIds:string[]} {
   try {
-    if(!record(sketch)||sketch.version!==1||!idOk(sketch.id)||typeof sketch.name!=='string'||!sketch.name.trim()||sketch.name.length>160||/[\u0000-\u001f]/.test(sketch.name)||!(['XY','XZ','YZ'].includes(sketch.plane as string)||isFacePlane(sketch.plane)&&isExactFaceName(sketch.plane.face)&&Object.keys(sketch.plane).length===1||isDatumPlane(sketch.plane)&&idOk(sketch.plane.datum)&&Object.keys(sketch.plane).length===1)||!record(sketch.profile)||!idOk(sketch.profile.id))throw new Error(t('Invalid sketch schema'));
+    if(!record(sketch)||sketch.version!==1||!idOk(sketch.id)||typeof sketch.name!=='string'||!sketch.name.trim()||sketch.name.length>160||/[\u0000-\u001f]/.test(sketch.name)||!(['XY','XZ','YZ'].includes(sketch.plane as string)||isFacePlane(sketch.plane)&&validFacePlane(sketch.plane)||isDatumPlane(sketch.plane)&&idOk(sketch.plane.datum)&&Object.keys(sketch.plane).length===1)||!record(sketch.profile)||!idOk(sketch.profile.id))throw new Error(t('Invalid sketch schema'));
     const p=sketch.profile;
     if(p.kind==='drawing'){checkSketchDrawing(p);return evaluateDrawing(p);}
     if(p.kind==='outline'||p.kind==='circle'||p.kind==='path')checkSketchDxfLayer(p);
@@ -310,6 +312,7 @@ export function checkFeatures(doc:CadDocument) {
          source.mode!=='fill'&&source.maxGapMm!==undefined))
         throw new Error(t('Invalid sketch artwork link'));
       if(isFacePlane(sketch.plane)&&doc.version<FACE_SKETCH_DOCUMENT_VERSION)throw new Error(t('Sketches on a face require document version 62'));
+      if(isFacePlane(sketch.plane)&&sketch.plane.at!==undefined&&doc.version<CURVED_SKETCH_DOCUMENT_VERSION)throw new Error(t('Sketches on a curved face require document version 95'));
       if(isDatumPlane(sketch.plane)){
         if(doc.version<DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION)throw new Error(t('Sketches on a datum plane require document version 83'));
         if(!doc.datumPlanes||!Object.hasOwn(doc.datumPlanes,sketch.plane.datum))throw new Error(t`Datum plane not found: ${sketch.plane.datum}`);

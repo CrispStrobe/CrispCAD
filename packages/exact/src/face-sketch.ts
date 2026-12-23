@@ -7,6 +7,7 @@ import {checkFaceSketchFeature,describeFaceName,faceSketchFrame,featureValue,fla
 import type {CadDocument,EvaluatedExactFeature,FaceFrame,PlanarSketch,SolidNode} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactProfile,ExactSolid} from '@crispcad/exact-kernel';
+import {applyCurvedSketch} from './curved-sketch.js';
 import {nameExtruded,sketchSource} from './face-names.js';
 import {keepSheetPart,putOn,sheetPartOf} from './sheet-metal.js';
 
@@ -39,7 +40,9 @@ function prism(k:ExactKernel,doc:CadDocument,id:string,sketch:PlanarSketch,profi
 
 /** `extrude` adds the sketch outward from its face; `cut` takes it out to a depth or through. */
 export function applyFaceSketch(k:ExactKernel,doc:CadDocument,node:FeatureNode,source:ExactSolid,feature:EvaluatedExactFeature,profileOf:(sketch:PlanarSketch)=>ExactProfile):ExactSolid{
- const sketch=checkFaceSketchFeature(doc,feature.sketchId!,node.name),frame=faceFrameOn(k,doc,node,source,sketch),profile=profileOf(sketch);
+ const sketch=checkFaceSketchFeature(doc,feature.sketchId!,node.name);
+ if(typeof sketch.plane==='object'&&'at' in sketch.plane)return applyCurvedSketch(k,doc,node,source,feature,sketch,profileOf);
+ const frame=faceFrameOn(k,doc,node,source,sketch),profile=profileOf(sketch);
  const area=k.profile.area(profile),before=k.volume(source),count=k.solidCount(source);
  const invalid=(message:string):never=>{throw new ExactKernelError('invalid-input',message);};
  if(feature.operation==='extrude'){

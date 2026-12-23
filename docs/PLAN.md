@@ -11,7 +11,7 @@ document versions: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 | Repo | Current state |
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at `8660cf6d`; released kernel `@crispcad/exact-kernel` **0.1.24** (built from `CrispStrobe/smlibpy@f50fda97`, `offsetFaces`, variable-radius fillets, P26b `.brep` shared-face fix, exact mitred creased-sheet `thicken`); catalog 2,402 CC0 models; ratchets green. |
-| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **94** (one constant: `packages/core/src/document-version.ts`). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
+| CrispCAD (`~/code/CrispCAD`, `main`) | Document version **95** (one constant: `packages/core/src/document-version.ts`). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
 | BrickWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **dbdcf899** (#2850, merged 2026-12-19; includes doc versions 75–80, kernel 0.1.19, P42 built-in & lazy Kiri:Moto slicer, P9 closed kinematic mate loops, and P43a–P43e MBD preprocessor workflow). |
 
 ## Rules for every task
@@ -61,7 +61,6 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 **P45. Feature-parity wave (direct modeling, 2D sketching, exact B-rep features, surfaces & UX).** Scoped in priority / ROI order (GUI + CLI + Code where applicable; update `docs/guide/` as each lands):
 - **P45e2 (S):** Rest of lofts and sweeps: loft from a sketch on a face of a body; spline paths for the path sweep ([CODE-MODE.md](CODE-MODE.md#sweeps)). A loft closed into a ring needs a kernel operation first.
 - **P45g2 (S):** Rest of the sketcher: project edges that do not lie on the face, text along a curve ([SKETCHER.md](SKETCHER.md#open)).
-- **P45h (M):** **Emboss / Deboss** on curved faces (wrapping 2D sketches or 3D text onto cylinders, cones, and curved surfaces).
 - **P45i (M):** **3D Sketching** (3D polylines, splines, and curves projected onto faces/surfaces).
 - **P45j (M):** **Per-Face Appearance & PBR Material Presets** (roughness/metalness presets + studio lighting/ambient occlusion) and **Boolean `Keep Tool` / `Split Body by Body`**.
 - **P45k (M):** **Visual Bottom Feature Timeline Bar** (horizontal icon bar with drag-to-reorder and drag rollback scrubber) and **Assembly Interference Heat-Map / CSV-MD BOM Export / Animated Exploded & Mate Playback**.
@@ -74,6 +73,8 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 measured on the owner's printer. Details and the other open points: [PRINTING.md](PRINTING.md#joints-p37-built-waiting-for-test-prints).
 
 ### Follow-ups of finished tasks
+
+**P45h2 (S). Exact Measure on a ball takes 28–36 s** (busy machine), also on a plain ball with a square hole: `checkMeasured` in `packages/exact/src/cross-check.ts` compares with a tessellation at size · 2e-5. **Done when** a ball of 40 mm is measured in under 3 s with the check still in place.
 
 **P2. BrickWright `main` passes its browser gates.** Check whether run 49448611039's failure in
 `verify-code-board-example-profiles.mjs` is a regression from #2796 and fix it there. **Done when** `main` passes its browser

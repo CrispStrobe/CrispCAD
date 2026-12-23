@@ -38,8 +38,10 @@ export interface FaceSketchSettings {
  sketchId?:string;
  /** Cut only: through the whole body; `size` is then kept but not used. */
  through?:true;
+ /** Sketch on a cylinder or cone (version 95): pushed straight on instead of rolled on. */
+ projected?:true;
 }
-export const FACE_SKETCH_SETTING_KEYS=['sketchId','through'] as const;
+export const FACE_SKETCH_SETTING_KEYS=['sketchId','through','projected'] as const;
 /** The face a sketch lies on: X along `u`, Y along `v`, the outward normal `n`, 0, 0 at `origin`. */
 export interface FaceFrame {readonly origin:Vec3;readonly u:Vec3;readonly v:Vec3;readonly n:Vec3}
 /** One face of a body as the exact kernel lists it: a point on it and its outward normal, in the frame its body is placed in. */
@@ -53,18 +55,26 @@ export const documentUsesFaceSketches=(doc:Pick<CadDocument,'sketches'|'nodes'>)
 
 /** A face plane as given: one stable face name. */
 export function checkFacePlane(plane:unknown):SketchFacePlane{
- if(!plane||typeof plane!=='object'||Array.isArray(plane)||Object.keys(plane).length!==1||!isExactFaceName((plane as {face?:unknown}).face))
-  throw new Error(t('A sketch lies on XY, XZ, YZ or on a flat face given by its name.'));
- return {face:(plane as SketchFacePlane).face};
+ if(!plane||typeof plane!=='object'||Array.isArray(plane)||!validFacePlane(plane))
+  throw new Error(t('A sketch lies on XY, XZ, YZ or on a face given by its name.'));
+ return {face:plane.face,...(plane.at?{at:[...plane.at]}:{})};
 }
+export function validFacePlane(plane:object):plane is SketchFacePlane{
+ const {face,at,...rest}=plane as Partial<SketchFacePlane>;
+ return isExactFaceName(face)&&!Object.keys(rest).length&&(at===undefined?!('at' in plane):Array.isArray(at)&&at.length===3&&at.every(v=>Number.isFinite(v)&&Math.abs(v)<=1e6));
+}
+/** Whether a document holds what only version 95 can: a sketch on a curved face. */
+export const documentUsesCurvedSketches=(doc:Pick<CadDocument,'sketches'|'nodes'>):boolean=>
+ Object.values(doc.sketches??{}).some(sketch=>typeof sketch.plane==='object'&&'at' in sketch.plane)||Object.values(doc.nodes).some(node=>node.kind==='exact-feature'&&node.projected!==undefined);
 
 /** Validated settings of `extrude` and `cut`, with the size resolved. */
-export function evaluateFaceSketchFeature(node:{operation:FaceSketchOperation;size:FeatureScalar;sketchId?:unknown;through?:unknown},doc:Pick<CadDocument,'parametric'>):{operation:FaceSketchOperation;size:number;sketchId:string;through?:true}{
+export function evaluateFaceSketchFeature(node:{operation:FaceSketchOperation;size:FeatureScalar;sketchId?:unknown;through?:unknown;projected?:unknown},doc:Pick<CadDocument,'parametric'>):{operation:FaceSketchOperation;size:number;sketchId:string;through?:true;projected?:true}{
  if(typeof node.sketchId!=='string'||!node.sketchId)throw new Error(t('Choose the sketch on a face to extrude or cut.'));
  if(node.through!==undefined&&(node.through!==true||node.operation!=='cut'))throw new Error(t('Only a cut can go through the whole body.'));
+ if(node.projected!==undefined&&node.projected!==true)throw new Error(t('Say whether the sketch is pushed straight onto the face with true, or leave it out.'));
  const size=featureValue(node.size,doc);
  if(!(size>=.01&&size<=1e5))throw new Error(node.operation==='cut'?t('Cut to a depth between 0.01 and 100000 mm, or through.'):t('Extrude by 0.01 to 100000 mm.'));
- return {operation:node.operation,size,sketchId:node.sketchId,...(node.through?{through:true as const}:{})};
+ return {operation:node.operation,size,sketchId:node.sketchId,...(node.through?{through:true as const}:{}),...(node.projected?{projected:true as const}:{})};
 }
 /** Checks the document makes: the sketch exists, lies on a face and is closed. */
 export function checkFaceSketchFeature(doc:Pick<CadDocument,'sketches'>,sketchId:string,name:string):PlanarSketch{

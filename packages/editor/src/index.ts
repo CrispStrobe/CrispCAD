@@ -86,8 +86,8 @@ import {mountSketchPanel} from './sketch-panel.js';
 import {mountPathPanel} from './path-panel.js';
 import {mirrorTool} from './mirror-tool.js';
 import {patternTool} from './pattern-tool.js';
-import {createPartsCache,edgesOfFace,enclosingNodes,exactFeatureAt,outermostFace,tiltedBy} from './body-parts.js';
-import {faceSketchFeatureOf,faceSketchTool,listedFaceFrame,sketchableFace,worldFrame} from './face-sketch-tool.js';
+import {createPartsCache,edgesOfFace,enclosingNodes,fromWorld,exactFeatureAt,outermostFace,tiltedBy} from './body-parts.js';
+import {anySketchFace,curvedFace,faceSketchFeatureOf,faceSketchTool,sketchFrame,sketchPlaneOn,sketchableFace,storedSpot as storedSpotOf,worldFrame} from './face-sketch-tool.js';
 import {mountSketcher} from './sketcher.js';
 import {planeSketchTool} from './plane-sketch-tool.js';
 import {readDrawnDxf} from './import-sketch-dxf.js';
@@ -438,15 +438,15 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     const n=world.n,lean=Math.abs(n[2])>=.766?-.8:.6,direction=slanted?n.map((c,i)=>c+lean*world.v[i]+.5*world.u[i]) as Vec3:n; // tops from the front, sides from above
     viewport.lookAt(world.origin,direction,Number.isFinite(size)&&size>=5?size:30);
   }
-  /** Sketch here: the sketch panel on the chosen flat face, with the view turned to it; then Extrude or cut. */
-  function openFaceSketch({parts,faces}:PartChoice,operation?:'extrude'|'cut'){
+  /** Sketch here: the sketch panel on the chosen face, with the view turned to it; then Extrude or cut. */
+  function openFaceSketch({parts,faces,spot:tapped}:PartChoice,operation?:'extrude'|'cut'){
     const doc=session.state.document,face=faces[0];
-    if(faces.length!==1||!sketchableFace(parts,face))throw new Error(t('A sketch lies on a flat face. Choose another face.'));
-    const frame=listedFaceFrame(doc,parts,face);
+    if(faces.length!==1||!anySketchFace(parts,face))throw new Error(t('A sketch cannot lie on this face. Choose another face.'));
+    const spot=tapped&&fromWorld(doc,parts.body,tapped),frame=sketchFrame(doc,parts,face,spot);
     partSelection.leave();lookAtFace(parts.body,frame);
     sketchInView(parts,face,frame,undefined,(sketch,solid)=>{
-      if(!solid){session.addSketch(sketch.profile,{name:sketch.name,plane:{face:parts.faces[face].name}});return;}
-      lookAtFace(parts.body,frame,true);beginTool(faceSketchTool({doc,parts,face,sketch,operation}));
+      if(!solid){session.addSketch(sketch.profile,{name:sketch.name,plane:sketchPlaneOn(doc,parts,face,spot)});return;}
+      lookAtFace(parts.body,frame,true);beginTool(faceSketchTool({doc,parts,face,sketch,...(spot?{spot}:{}),operation:operation??(curvedFace(parts,face)?'extrude':undefined)}));
     });
   }
   let sketcher:ReturnType<typeof mountSketcher>|undefined;
@@ -489,7 +489,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     beginTool(planeSketchTool({doc,sketch,turn,other:()=>{toolSession.cancel();openPlaneSolid(sketch,!turn);}}));
   }
   /** Sketch: on the flat face that is chosen, else on a plane. */
-  function openSketchTool(){const chosen=partSelection.choice;if(chosen?.faces.length===1&&sketchableFace(chosen.parts,chosen.faces[0]))openFaceSketch(chosen);else openPlaneSketch();}
+  function openSketchTool(){const chosen=partSelection.choice;if(chosen?.faces.length===1&&anySketchFace(chosen.parts,chosen.faces[0]))openFaceSketch(chosen);else openPlaneSketch();}
   /** An extrusion or cut on a face opens its tool; a face that is gone is named there, with another to choose. */
   async function changeFaceSketch(id:string){
     const doc=session.state.document,node=doc.nodes[id];
@@ -497,13 +497,13 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     message.textContent=t('Reading edges and faces…');
     const parts=await partsCache.read(doc,node.source),sketch=doc.sketches[node.sketchId],name=typeof sketch.plane==='object'&&'face' in sketch.plane?sketch.plane.face:undefined;
     if(disposed||session.state.document!==doc)return;
-    const face=parts.faces.findIndex(f=>f.name===name&&f.surface==='plane');
+    const spot=storedSpotOf(doc,parts,sketch),face=parts.faces.findIndex(f=>f.name===name&&(f.surface==='plane'||!!spot));
     message.textContent=readyMessage();
-    if(face>=0)lookAtFace(node.source,listedFaceFrame(doc,parts,face),true);
-    beginTool(faceSketchTool({doc,parts,face,sketch:sketch.id,edit:node,editSketch:face<0?undefined:()=>{
+    if(face>=0)lookAtFace(node.source,sketchFrame(doc,parts,face,spot),true);
+    beginTool(faceSketchTool({doc,parts,face,...(spot?{spot}:{}),sketch:sketch.id,edit:node,editSketch:face<0?undefined:()=>{
       toolSession.cancel();
-      lookAtFace(node.source,listedFaceFrame(doc,parts,face));
-      sketchInView(parts,face,listedFaceFrame(doc,parts,face),{profile:sketch.profile,name:sketch.name},next=>run(async()=>{
+      lookAtFace(node.source,sketchFrame(doc,parts,face,spot));
+      sketchInView(parts,face,sketchFrame(doc,parts,face,spot),{profile:sketch.profile,name:sketch.name},next=>run(async()=>{
         const now=session.state.document.nodes[id];if(now?.kind!=='exact-feature')return;
         const keep=Object.fromEntries(EXACT_FEATURE_SETTING_KEYS.filter(key=>now[key]!==undefined).map(key=>[key,now[key]])) as unknown as import('@brickwright/cad-core').ExactFeatureSettings;
         message.textContent=t('Recomputing exact features on the exact kernel…');
@@ -520,11 +520,11 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     const face=sketch.plane.face,body=faceSketchBody(doc,face);
     if(!body)throw new Error(t`The face ${describeFaceName(doc,face)} no longer exists. Choose another face.`);
     message.textContent=t('Reading edges and faces…');
-    const parts=await partsCache.read(doc,body),index=parts.faces.findIndex(f=>f.name===face&&f.surface==='plane');
+    const parts=await partsCache.read(doc,body),spot=storedSpotOf(doc,parts,sketch),index=parts.faces.findIndex(f=>f.name===face&&(f.surface==='plane'||!!spot));
     if(disposed||session.state.document!==doc)return;
     if(index<0)throw new Error(t`The face ${describeFaceName(doc,face)} is no longer flat or no longer there. Choose another face.`);
-    message.textContent=readyMessage();lookAtFace(body,listedFaceFrame(doc,parts,index),true);
-    beginTool(faceSketchTool({doc,parts,face:index,sketch:id}));
+    message.textContent=readyMessage();lookAtFace(body,sketchFrame(doc,parts,index,spot),true);
+    beginTool(faceSketchTool({doc,parts,face:index,...(spot?{spot}:{}),sketch:id}));
   }
   /** A number of the script that made a face, on the arrow of the tool base (P13). */
   function openScriptNumber({parts,faces}:PartChoice,number?:string){
@@ -579,12 +579,12 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     const call=found.face.map.shape(found.face.path[found.face.path.length-1])?.call;
     if(call)codePanel.mark(node,call.at,found.face.map.end(call),code.program.source);
   }
-  /** From the menu: a chosen flat face, else go into the selected body to choose one. */
+  /** From the menu: a chosen face, else go into the selected body to choose one. */
   function openFaceSketchFromMenu(){
     const chosen=partSelection.choice;
-    if(chosen?.faces.length===1&&sketchableFace(chosen.parts,chosen.faces[0])){openFaceSketch(chosen);return;}
-    if(!partSelection.enter())throw new Error(t('Select a body, then tap the flat face to sketch on.'));
-    message.textContent=t('Tap the flat face to sketch on, then Sketch here.');
+    if(chosen?.faces.length===1&&anySketchFace(chosen.parts,chosen.faces[0])){openFaceSketch(chosen);return;}
+    if(!partSelection.enter())throw new Error(t('Select a body, then tap the face to sketch on.'));
+    message.textContent=t('Tap the face to sketch on, then Sketch here.');
   }
   /** From the menu: with what is chosen in the view, else the tool asks for it. */
   async function openTool(operation:ToolOperation){
@@ -618,7 +618,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       {label:t('Number in the script'),hint:t('Change a number of the script that made this face (CAD Script)'),icon:'Code',fits:({parts,faces})=>faces.length===1&&!!scriptOfFace(session.state.document,parts,faces[0]),
         start:choice=>run(()=>openScriptNumber(choice)),entries:choice=>scriptNumberEntries(session.state.document,choice.parts,choice.faces[0],key=>run(()=>openScriptNumber(choice,key)))},
       {label:t('Change tilt'),hint:t('Open the tool that tilted this face'),icon:'Tilt faces',fits:({parts,faces})=>faces.length===1&&!!tiltedBy(session.state.document,parts,faces[0]),start:({parts,faces})=>run(()=>changeFeature(tiltedBy(session.state.document,parts,faces[0])!))},
-      {label:t('Sketch here'),hint:t('Draw a sketch on this flat face, then extrude or cut it'),icon:'Sketch',fits:({parts,faces})=>faces.length===1&&sketchableFace(parts,faces[0]),start:choice=>run(()=>openFaceSketch(choice))},
+      {label:t('Sketch here'),hint:t('Draw a sketch on this face, then extrude or cut it; on a curved face it is raised or sunk (emboss, engrave)'),icon:'Sketch',fits:({parts,faces})=>faces.length===1&&anySketchFace(parts,faces[0]),start:choice=>run(()=>openFaceSketch(choice))},
       {label:t('Change extrusion'),hint:t('Open the extrusion or cut that made this face'),icon:'Extrude',fits:({parts,faces})=>faces.length===1&&!!faceSketchFeatureOf(session.state.document,parts.faces[faces[0]]?.name),start:({parts,faces})=>run(()=>changeFeature(faceSketchFeatureOf(session.state.document,parts.faces[faces[0]].name)!))},
       {label:t('Put this face down'),hint:t('Turn the body so that this face lies on the bed'),icon:'Lay flat',fits:({parts,faces})=>faces.length===1&&parts.faces[faces[0]]?.surface==='plane'&&session.state.document.roots.includes(parts.body),start:({parts,faces})=>run(async()=>{const body=parts.body,direction=parts.faces[faces[0]].normal;const done=await runLayFlatCommand(session,printHost,{body,direction:[...direction] as Vec3,invocation:`lay-flat ${JSON.stringify(session.state.document.nodes[body].name)} ${direction.map(v=>Number(v.toFixed(9))).join(',')}`});message.textContent=done.output;})},
       {label:t('Printed joint'),hint:t('Snap fit, twist lock, print-in-place hinge or dovetail on this face'),icon:'Joint',fits:choice=>choice.faces.length===1&&jointFace(session.state.document,choice.parts,choice.faces[0])&&!jointOfFace(session.state.document,choice.parts,choice.faces[0])&&!sheetPart(choice),start:choice=>run(()=>openJoint(choice))},

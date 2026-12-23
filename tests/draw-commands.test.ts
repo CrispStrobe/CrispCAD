@@ -34,7 +34,7 @@ describe('draw-sketch',()=>{
   await expect(run('draw-sketch Plate size 50 @20,30')).rejects.toThrow(/do not hold together: .*distance/);
   await expect(run('draw-sketch Plate circle 5,5 4 ; size 3 @99,99')).rejects.toThrow(/Step 2 .*no line at 99,99/);
   await expect(run('draw-sketch Plate circle 5,5')).rejects.toThrow(/circle X,Y <diameter>/);
-  await expect(run('draw-sketch Plate edges all')).rejects.toThrow(/on a face/);expect(session.state.document).toBe(before);
+  await expect(run('draw-sketch Plate edges all')).rejects.toThrow(/on a flat face/);expect(session.state.document).toBe(before);
  });
  it('over MCP: on the top of a box, with its edges, which follow the box',async()=>{
   const host=await createCodeHost();cleanups.push(()=>host.dispose());let revision=(await host.call('cad_get_model')).revision;

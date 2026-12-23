@@ -53,7 +53,7 @@ export interface PartPickView {
 export interface PartView {pickParts(options:PartPickOptions):PartPickView;readonly canvas:HTMLElement;screenBox(body:string):ScreenBox|undefined;onDraw(listener:()=>void):()=>void}
 
 /** The chosen parts of one body: edges or faces, never both. */
-export interface PartChoice {readonly parts:BodyParts;readonly edges:readonly number[];readonly faces:readonly number[]}
+export interface PartChoice {readonly parts:BodyParts;readonly edges:readonly number[];readonly faces:readonly number[];/** Where the last face was tapped (world millimetres). */readonly spot?:Vec3}
 /** A tool the bar can offer for a choice. */
 export interface PartTool {
  readonly label:string;readonly hint:string;readonly icon:string;
@@ -121,10 +121,10 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
   const all=[...bar.querySelectorAll<HTMLButtonElement>('button')].filter(button=>!button.hidden),at=all.indexOf(event.target as HTMLButtonElement);
   if(at>=0){event.preventDefault();event.stopPropagation();all[(at+step+all.length)%all.length].focus();}
  });
- let inside:{body:string;parts?:BodyParts;pick?:PartPickView;edges:number[];faces:number[];note:string;noteTitle?:string;silentReading?:boolean;revision:number;controller?:AbortController}|undefined;
+ let inside:{body:string;parts?:BodyParts;pick?:PartPickView;edges:number[];faces:number[];spot?:Vec3;note:string;noteTitle?:string;silentReading?:boolean;revision:number;controller?:AbortController}|undefined;
  /** Bodies whose exact B-rep could not be read at the given revision; skip re-running on repeated clicks. */
  const nonExact=new Map<string,{revision:number;reason:string}>();
- const choice=():PartChoice|undefined=>inside?.parts&&{parts:inside.parts,edges:[...inside.edges],faces:[...inside.faces]};
+ const choice=():PartChoice|undefined=>inside?.parts&&{parts:inside.parts,edges:[...inside.edges],faces:[...inside.faces],...(inside.spot?{spot:inside.spot}:{})};
 
  function render(){
   const hidden=!inside||!!inside.silentReading;
@@ -193,7 +193,7 @@ export function mountPartSelection(parent:HTMLElement,options:PartSelectionOptio
   const maker=hit.face!==undefined&&hit.point?makerOf(at.parts,hit.face):undefined;
   if(maker&&hit.point&&options.change(at.body,hit.point,{feature:maker,face:at.parts.faces[hit.face!].name})===true){leave(false);return;}
   if(hit.edge!==undefined){at.faces=[];toggle(at.edges,hit.edge);}
-  else if(hit.face!==undefined&&hit.face>=0){at.edges=[];toggle(at.faces,hit.face);}
+  else if(hit.face!==undefined&&hit.face>=0){at.edges=[];toggle(at.faces,hit.face);at.spot=hit.point;}
   else if(hit.face!==undefined){
    const {body}=at;
    const opened=hit.point?options.change(body,hit.point):false;

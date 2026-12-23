@@ -9,6 +9,7 @@ import {commandTokens} from './command-arguments.js';
 import {featureValue} from './features.js';
 import type {FeatureScalar,PlanarSketch,SketchPlacement} from './features.js';
 import {newId} from './document.js';
+import type {Vec3} from './document.js';
 import {resolveExactTargets} from './exact-commands.js';
 import type {ExactCommandHost} from './exact-commands.js';
 import {formatEdgeReference} from './exact-edge-references.js';
@@ -37,7 +38,7 @@ export interface DrawHost {
  record?:<T>(invocation:string,commit:()=>T)=>T;
 }
 export interface DrawOutput {output:string;edited:boolean;invocation:string;id?:string}
-const usage=()=>t('Usage: draw-sketch show <sketch> | draw-sketch new "name" [--plane XY|XZ|YZ|"datum"] [--face <face> [--body "body"]] : <steps> | draw-sketch <sketch> <steps>. Steps, with ; between them: line|arc|circle|rect|middle-rect|polygon|star|slot|ellipse|curve|text|rows|round|edges|rule|size|set|fillet|chamfer|trim|split|offset|mirror|move|helper|apart|remove');
+const usage=()=>t('Usage: draw-sketch show <sketch> | draw-sketch new "name" [--plane XY|XZ|YZ|"datum"] [--face <face> [--body "body"] [--on X,Y,Z on a curved face]] : <steps> | draw-sketch <sketch> <steps>. Steps, with ; between them: line|arc|circle|rect|middle-rect|polygon|star|slot|ellipse|curve|text|rows|round|edges|rule|size|set|fillet|chamfer|trim|split|offset|mirror|move|helper|apart|remove');
 /** What each step takes, for a step that is written wrong. */
 const STEPS:Record<string,string>={
  line:'line X,Y X,Y … [close]',arc:'arc X,Y through X,Y',circle:'circle X,Y <diameter>',rect:'rect X,Y X,Y','middle-rect':'middle-rect X,Y X,Y',polygon:'polygon X,Y X,Y <sides>',star:'star X,Y X,Y <tips>',
@@ -101,9 +102,9 @@ export async function runDrawCommand(session:CadSession,tail:string,host:DrawHos
  let draft:SketchDraft,steps:string,given:{name:string;plane:SketchPlacement}|undefined,sketch:(PlanarSketch&{profile:SketchDrawingProfile})|undefined,plane:SketchPlacement;
  if(word==='new'){
   const [head,...rest]=split(tail,':').length>1?headOf(tail):[tail,''],tokens=commandTokens(head).slice(1),options:Record<string,string>={};steps=rest.join(':');
-  const words:string[]=[];for(let i=0;i<tokens.length;i++){const k=tokens[i];if(!k.quoted&&k.value.startsWith('--')){const v=tokens[++i];if(!v||!['--plane','--face','--body'].includes(k.value)||options[k.value])throw new Error(usage());options[k.value]=v.value;}else words.push(k.value);}
-  if(words.length!==1||options['--plane']&&options['--face']||options['--body']&&!options['--face'])throw new Error(usage());
-  plane=options['--face']?{face:await faceNamed(options['--face'],options['--body'])}:planeNamed(options['--plane']??'XY');
+  const words:string[]=[];for(let i=0;i<tokens.length;i++){const k=tokens[i];if(!k.quoted&&k.value.startsWith('--')){const v=tokens[++i];if(!v||!['--plane','--face','--body','--on'].includes(k.value)||options[k.value])throw new Error(usage());options[k.value]=v.value;}else words.push(k.value);}
+  if(words.length!==1||options['--plane']&&options['--face']||(options['--body']||options['--on'])&&!options['--face'])throw new Error(usage());
+  plane=options['--face']?await faceNamed(options['--face'],options['--body'],options['--on']):planeNamed(options['--plane']??'XY');
   given={name:words[0],plane};draft=new SketchDraft(emptyDrawing(newId()));
  }else{sketch=drawnSketch(session,first[0].value);plane=sketch.plane;steps=tail.slice(first[0].end);draft=new SketchDraft(sketch.profile);}
  const list=split(steps,';').map(s=>s.trim()).filter(Boolean);if(!list.length)throw new Error(usage());
@@ -124,16 +125,17 @@ export async function runDrawCommand(session:CadSession,tail:string,host:DrawHos
   const planes=Object.values(doc.datumPlanes??{}),found=planes.filter(p=>p.id===name),named=found.length?found:planes.filter(p=>p.name===name);
   if(named.length!==1)throw new Error(t`Choose XY, XZ, YZ or one datum plane by its ID or unique name: ${name}`);return {datum:named[0].id};
  }
- async function faceNamed(face:string,body?:string):Promise<string>{
+ async function faceNamed(face:string,body?:string,spot?:string):Promise<SketchPlacement>{
+  const on=spot?.split(',').map(text=>value(text.trim(),'mm'));if(on&&on.length!==3)throw new Error(t('Give a spot on a curved face as X,Y,Z.'));
   if(!host.exact)throw new Error(t('The exact kernel is not available in this host.'));
   const owner=body?resolveExactTargets(session,JSON.stringify(body)):[faceSketchBody(doc,face)??(doc.roots.length===1?doc.roots[0]:session.state.selection.length===1?session.state.selection[0]:'')].filter(Boolean);
   if(owner.length!==1)throw new Error(t('Name or select one body.'));
   const listed=await host.exact.run({operation:'faces',document:doc,bodies:[owner[0]]},host.signal);if(listed.operation!=='faces')throw new Error(t('The exact kernel returned an unexpected result.'));
-  return chooseFace(doc,owner[0],listed.bodies[0]?.faces??[],face).name;
+  return chooseFace(doc,owner[0],listed.bodies[0]?.faces??[],face,on as Vec3|undefined).plane;
  }
  /** The edges round the face the sketch lies on, in the sketch's own millimetres. */
  async function faceEdges():Promise<{edge:ExactEdgeReference;lines:Pick<SketchDrawingProfile,'points'|'curves'>}[]>{
-  if(typeof plane!=='object'||!('face' in plane))throw new Error(t('Only a sketch on a face has edges to use.'));if(!host.exact)throw new Error(t('The exact kernel is not available in this host.'));
+  if(typeof plane!=='object'||!('face' in plane)||plane.at)throw new Error(t('Only a sketch on a flat face has edges to use.'));if(!host.exact)throw new Error(t('The exact kernel is not available in this host.'));
   const face=plane.face,user=sketch&&Object.values(doc.nodes).find(n=>n.kind==='exact-feature'&&n.sketchId===sketch.id),body=user&&'source' in user?user.source:faceSketchBody(doc,face);if(!body)throw new Error(t('Only a sketch on a face has edges to use.'));
   const alone=bodyAlone(doc,body),edges=await host.exact.run({operation:'edges',document:alone,bodies:[body]},host.signal),faces=await host.exact.run({operation:'faces',document:alone,bodies:[body]},host.signal);
   if(edges.operation!=='edges'||faces.operation!=='faces')throw new Error(t('The exact kernel returned an unexpected result.'));
