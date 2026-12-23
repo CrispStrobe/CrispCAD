@@ -3,6 +3,7 @@
  * Curves laid onto a body (document version 98): a line of a flat sketch goes straight along the sketch's normal until it
  * meets the body, and follows its faces. The exact kernel finds the points; the curve keeps them with what they came from,
  * so that it can be read again when the line or the shape of the body has changed (face-edges.ts, `recompute exact`).
+ * The curves where two bodies cut through each other (document version 100) are kept and read again the same way.
  */
 import {t} from './i18n.js';
 import {newId} from './document.js';
@@ -11,16 +12,22 @@ import {kernelLabel} from './exact-commands.js';
 import type {CommitWrapper,ExactCommandHost,ExactKernelReport} from './exact-commands.js';
 import {bodyFollowKey,laidLineKey} from './exact-feature.js';
 import {bodyAlone} from './face-sketch-commands.js';
+import {placementAfter,placementAround,placementBack} from './face-sketch.js';
+import type {Affine} from './face-sketch.js';
 import {followBody,seenFrom,sketchHome} from './followed-bodies.js';
 import {sketchPath,sketchPlaneFrame} from './loft-sweep.js';
 import type {CadSession} from './session.js';
-import type {LaidCurve,SpaceProfile} from './space-curve.js';
+import type {LaidCurve,MeetingCurve,SpaceProfile} from './space-curve.js';
 
 export interface LayRequest {sketch:string;body:string;flip?:boolean}
+/** The curves in which two bodies cut through each other. */
+export interface MeetRequest {bodies:readonly [string,string]}
+export type CurveSource=LayRequest|MeetRequest;
 /** The sketches whose line can be laid onto a body: one line or outline, not itself a curve through space. */
 export const layableSketches=(doc:CadDocument)=>Object.values(doc.sketches??{}).filter(s=>{if(s.profile.kind==='space')return false;try{return sketchPath(doc,s).path.segments.length>0;}catch{return false;}});
 /** The curves as they lie on the body now, one for each part of the line that is over it. With `on.place` the body counts where it lay when the curve was made. */
-export async function readLaidCurves(doc:CadDocument,host:ExactCommandHost,on:LayRequest|LaidCurve,signal?:AbortSignal):Promise<{profiles:SpaceProfile[];kernel:ExactKernelReport;cut:boolean}>{
+export async function readLaidCurves(doc:CadDocument,host:ExactCommandHost,on:LayRequest|LaidCurve|MeetRequest,signal?:AbortSignal):Promise<{profiles:SpaceProfile[];kernel:ExactKernelReport;cut:boolean}>{
+ if('bodies' in on)return readMeetingCurves(doc,host,on.bodies,signal);
  const sketch=doc.sketches?.[on.sketch];if(!sketch)throw new Error(t`Sketch not found: ${on.sketch}`);
  if(sketch.profile.kind==='space')throw new Error(t('Only a line of a flat sketch can be laid onto a body.'));
  const body=doc.nodes[on.body];if(!body)throw new Error(t`Unknown object id: ${on.body}`);
@@ -33,29 +40,60 @@ export async function readLaidCurves(doc:CadDocument,host:ExactCommandHost,on:La
  const home={sketch:on.sketch,body:on.body,place:of.place,was:bodyFollowKey(doc,on.body),line:laidLineKey(doc,on),...(on.flip?{flip:true as const}:{})},parts=result.pieces.length;
  return {kernel:result.kernel,cut:result.cut,profiles:result.pieces.map(({points,closed},piece)=>({kind:'space',id:newId(),points:points.map(p=>({...p,at:local(p.at as Vec3)})),...(closed?{closed:true as const}:{}),on:{...home,...(parts>1?{piece,parts}:{})}}))};
 }
-/** A laid curve read again. Its line must still lie on the body in as many parts as before: which of them would it be? */
-export async function followLaidCurve(doc:CadDocument,host:ExactCommandHost,curve:SpaceProfile,signal?:AbortSignal):Promise<{profile:SpaceProfile;kernel:ExactKernelReport}>{
+/** Where two bodies cut through each other, on the XY plane of the model. */
+async function readMeetingCurves(doc:CadDocument,host:ExactCommandHost,ids:readonly [string,string],signal?:AbortSignal):Promise<{profiles:SpaceProfile[];kernel:ExactKernelReport;cut:boolean}>{
+ for(const id of ids)if(!doc.nodes[id])throw new Error(t`Unknown object id: ${id}`);if(ids[0]===ids[1])throw new Error(t('Name two bodies.'));
+ // The kernel lists both without what is above them: that has to be the same.
+ const [over,other]=ids.map(id=>placementAround(doc,id));if([...over.m,...over.d].some((v,i)=>Math.abs(v-[...other.m,...other.d][i])>1e-9))throw new Error(t('The two bodies are parts of different bodies. Take them apart first.'));
+ const result=await host.run({operation:'meet-curves',document:bodyAlone(doc,...ids),bodies:[...ids]},signal);if(result.operation!=='meet-curves')throw new Error(t('The exact kernel returned an unexpected result.'));
+ const place=({m,d}:typeof over,p:readonly number[]):Vec3=>[0,1,2].map(i=>Math.round((m[3*i]*p[0]+m[3*i+1]*p[1]+m[3*i+2]*p[2]+d[i])*1e7)/1e7+0) as Vec3,parts=result.pieces.length,home=sketchHome(doc,{}),bodies=ids.map(id=>followBody(doc,id,home)) as MeetingCurve['bodies'];
+ return {kernel:result.kernel,cut:false,profiles:result.pieces.map(({points,closed},piece)=>({kind:'space',id:newId(),points:points.map(p=>({...p,at:place(over,p.at as Vec3)})),...(closed?{closed:true as const}:{}),meets:{bodies:structuredClone(bodies),...(parts>1?{piece,parts}:{})}}))};
+}
+const middleOf=(p:SpaceProfile):Vec3=>[0,1,2].map(i=>p.points.reduce((n,q)=>n+(q.at[i] as number),0)/p.points.length) as Vec3;
+/** Which of the curves found anew goes on from which. When both bodies moved together, the old ones go with them first; then those that lie most alike belong together. */
+function matchCurves(before:readonly SpaceProfile[],now:readonly SpaceProfile[],was:MeetingCurve,is:MeetingCurve):Map<SpaceProfile,SpaceProfile>{
+ const affine=(q:readonly number[]):Affine=>({m:[0,1,2].flatMap(i=>q.slice(4*i,4*i+3)),d:[q[3],q[7],q[11]]}) as Affine,[one,two]=[0,1].map(i=>placementAfter(affine(is.bodies[i].place),placementBack(affine(was.bodies[i].place))));
+ const together=[...one.m,...one.d].every((v,i)=>Math.abs(v-[...two.m,...two.d][i])<1e-6),go=(p:Vec3):Vec3=>together?[0,1,2].map(i=>one.m[3*i]*p[0]+one.m[3*i+1]*p[1]+one.m[3*i+2]*p[2]+one.d[i]) as Vec3:p;
+ const centred=(all:Vec3[]):Vec3[]=>{const c=[0,1,2].map(i=>all.reduce((n,p)=>n+p[i],0)/all.length);return all.map(p=>p.map((v,i)=>v-c[i]) as Vec3);};
+ const a=centred(before.map(p=>go(middleOf(p)))),b=centred(now.map(middleOf)),out=new Map<SpaceProfile,SpaceProfile>(),taken=new Set<number>();
+ const pairs=a.flatMap((p,i)=>b.map((q,j)=>({i,j,d:Math.hypot(...p.map((v,k)=>v-q[k])),turned:i===j?0:1}))).sort((x,y)=>Math.abs(x.d-y.d)>1e-6?x.d-y.d:x.turned-y.turned);
+ for(const {i,j} of pairs)if(!out.has(before[i])&&!taken.has(j)){out.set(before[i],now[j]);taken.add(j);}
+ return out;
+}
+/** A laid curve or one where bodies meet read again. There must be as many parts as before: which of them would it be? */
+export async function followLaidCurve(doc:CadDocument,host:ExactCommandHost,curve:SpaceProfile,signal?:AbortSignal,/** Before any curve was read again: those found together are told apart in it. */before0:CadDocument=doc):Promise<{profile:SpaceProfile;kernel:ExactKernelReport}>{
+ const {meets}=curve;
+ if(meets){
+  const {profiles,kernel}=await readMeetingCurves(doc,host,[meets.bodies[0].body,meets.bodies[1].body],signal),before=meets.parts??1;
+  if(profiles.length!==before)throw new Error(t`The bodies now meet in ${profiles.length} curves, before in ${before}. Find them again.`);
+  // Those found together keep apart: each of them goes on from another one.
+  const own=Object.values(before0.sketches??{}).flatMap(s=>s.profile.kind==='space'&&s.profile.meets&&sameMeeting(s.profile.meets,meets)&&sameLying(s.profile.meets,meets)?[s.profile]:[]),all=new Map(own.map(p=>[p.meets!.piece??0,p])).set(meets.piece??0,curve),next=matchCurves([...all.values()],profiles,meets,profiles[0].meets!).get(curve)!;
+  return {kernel,profile:{...next,id:curve.id,meets:{...next.meets!,...(meets.piece===undefined?{}:{piece:meets.piece})}}};
+ }
  const on=curve.on!,{profiles,kernel}=await readLaidCurves(doc,host,on,signal),before=on.parts??1;
  if(profiles.length!==before)throw new Error(t`The line now lies on the body in ${profiles.length} parts, before in ${before}. Lay it on again.`);
  return {kernel,profile:{...profiles[on.piece??0],id:curve.id}};
 }
-/** The curves that came from one line together with `curve`, in the order of the line. */
+const sameLying=(a:MeetingCurve,b:MeetingCurve)=>a.bodies.every((m,i)=>m.was===b.bodies[i].was&&m.place.every((v,j)=>v===b.bodies[i].place[j]));
+const sameMeeting=(a:MeetingCurve,b:MeetingCurve)=>a.parts===b.parts&&a.bodies.every((m,i)=>m.body===b.bodies[i].body);
+/** The curves that came from one line, or from the same two bodies, together with `curve`, in their order. */
 export function laidTogether(doc:CadDocument,curve:string):string[]{
- const on=(id:string)=>{const p=doc.sketches?.[id]?.profile;return p?.kind==='space'?p.on:undefined;},own=on(curve);if(!own||own.parts===undefined)return [curve];
- const all=Object.keys(doc.sketches??{}).filter(id=>{const o=on(id);return !!o&&o.parts===own.parts&&o.sketch===own.sketch&&o.body===own.body&&!!o.flip===!!own.flip;}).sort((a,b)=>on(a)!.piece!-on(b)!.piece!);
+ const source=(id:string)=>{const p=doc.sketches?.[id]?.profile;return p?.kind==='space'?p.on??p.meets:undefined;},own=source(curve);if(!own||own.parts===undefined)return [curve];
+ const alike=(o:LaidCurve|MeetingCurve)=>'bodies' in own?'bodies' in o&&sameMeeting(o,own):!('bodies' in o)&&o.parts===own.parts&&o.sketch===own.sketch&&o.body===own.body&&!!o.flip===!!own.flip;
+ const all=Object.keys(doc.sketches??{}).filter(id=>{const o=source(id);return !!o&&alike(o);}).sort((a,b)=>source(a)!.piece!-source(b)!.piece!);
  // Laid on twice, the parts exist twice: only this one is meant then.
- return new Set(all.map(id=>on(id)!.piece)).size===all.length?all:[curve];
+ return new Set(all.map(id=>source(id)!.piece)).size===all.length?all:[curve];
 }
-/** Lays a sketch's line onto a body, a curve for each part of it over the body, or lays the curve `id` and those laid with it anew. One Undo step. */
-export async function layCurveWithKernel(session:CadSession,host:ExactCommandHost|undefined,given:LayRequest,options:{id?:string;name?:string;signal?:AbortSignal;record?:CommitWrapper}={}):Promise<{ids:string[];output:string;kernel:ExactKernelReport;invocation:string}>{
+/** Finds the curves where two bodies meet, or lays a sketch's line onto a body, a curve for each part of it over the body, or lays the curve `id` and those laid with it anew. One Undo step. */
+export async function layCurveWithKernel(session:CadSession,host:ExactCommandHost|undefined,given:CurveSource,options:{id?:string;name?:string;signal?:AbortSignal;record?:CommitWrapper}={}):Promise<{ids:string[];output:string;kernel:ExactKernelReport;invocation:string}>{
  if(!host)throw new Error(t('The exact kernel is not available in this host.'));
  const doc=session.state.document,revision=session.state.revision,before=options.id?doc.sketches?.[options.id]:undefined;if(options.id&&before?.profile.kind!=='space')throw new Error(t('Select a curve through space'));
- const {profiles,kernel,cut}=await readLaidCurves(doc,host,given,options.signal),source=doc.sketches![given.sketch],body=doc.nodes[given.body];
+ const {profiles,kernel,cut}=await readLaidCurves(doc,host,given,options.signal),meet='bodies' in given,[from,onto]=meet?given.bodies.map(id=>doc.nodes[id].name):[doc.sketches![given.sketch].name,doc.nodes[given.body].name],plane=meet?'XY' as const:doc.sketches![given.sketch].plane;
  if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
- const old=options.id?laidTogether(doc,options.id):[],name=options.name??before?.name.replace(/ \d+$/,old.length>1?'':'$&')??t`${source.name} on ${body.name}`,quote=(s:string)=>'"'+s.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
- const invocation=['draw-curve','lay',quote(given.sketch),'on',quote(given.body),...(given.flip?['--below']:[]),...(options.id?['--replace',quote(options.id)]:[]),'--name',quote(name)].join(' ');
+ const old=options.id?laidTogether(doc,options.id):[],name=options.name??before?.name.replace(/ \d+$/,old.length>1?'':'$&')??(meet?t`${from} meets ${onto}`:t`${from} on ${onto}`),quote=(s:string)=>'"'+s.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
+ const invocation=['draw-curve',...('bodies' in given?['meet',...given.bodies.map(quote)]:['lay',quote(given.sketch),'on',quote(given.body),...(given.flip?['--below']:[])]),...(options.id?['--replace',quote(options.id)]:[]),'--name',quote(name)].join(' ');
  const taken=new Set(Object.values(doc.sketches??{}).filter(s=>!old.includes(s.id)).map(s=>s.name)),named=(i:number)=>{if(profiles.length===1)return name;let n=i+1;while(taken.has(`${name} ${n}`))n++;taken.add(`${name} ${n}`);return `${name} ${n}`;};
- const curves=profiles.map((profile,i)=>{const id=old[i],was=id?doc.sketches![id]:undefined;return {...(id?{id}:{}),profile:was?{...profile,id:was.profile.id}:profile,name:named(i),plane:source.plane};});
+ const curves=profiles.map((profile,i)=>{const id=old[i],was=id?doc.sketches![id]:undefined;return {...(id?{id}:{}),profile:was?{...profile,id:was.profile.id}:profile,name:named(i),plane};});
  const ids=(options.record??((_:string,commit:()=>unknown)=>commit()) as CommitWrapper)(invocation,()=>session.withKernel(kernel,()=>session.saveCurves(curves,old.slice(curves.length)))) as string[];
- return {ids,kernel,invocation,output:[t`Laid ${source.name} onto ${body.name}: ${ids.map(id=>session.state.document.sketches![id].name).join(', ')} (${kernelLabel(kernel)}).`,...(cut?[t('The part beside the body was left out.')]:[])].join('\n')};
+ return {ids,kernel,invocation,output:[meet?t`${from} and ${onto} meet in ${ids.map(id=>session.state.document.sketches![id].name).join(', ')} (${kernelLabel(kernel)}).`:t`Laid ${from} onto ${onto}: ${ids.map(id=>session.state.document.sketches![id].name).join(', ')} (${kernelLabel(kernel)}).`,...(cut?[t('The part beside the body was left out.')]:[])].join('\n')};
 }

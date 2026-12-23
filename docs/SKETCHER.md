@@ -76,6 +76,8 @@ lines a second bar offers the rules that fit. Blue can still move, dark is settl
 - Straight or smooth. A line and a curve that follow each other meet without a corner. A corner between two lines takes a radius. Back on the first point the curve closes to a ring.
 - **Select**: pull a point, or its three arrows; pulling the small dot between two points adds one. A tap chooses a point or a line, Shift (by finger: a further tap) adds more; numbers and icons act on what is chosen.
 - **Sizes and rules** (document version 99; `packages/core/src/space-rules.ts`): two points or a line take a length and run along X, Y or Z, two points also a distance along one axis; three points or two lines that meet take an angle; two lines are equal, parallel or square to each other; a point can be fixed. A size is changed with a tap on it and may be a formula. What is pulled keeps its rules, a parameter solves them again. A stretch that is smooth counts as the straight way between its points. Rules that contradict each other are named and nothing changes; a coordinate given as a formula stays what the formula says. dart_csp solves them (`tools/sketch-constraints/space.dart`), in the editor, the CLI and MCP. A laid curve has no rules: its points come from the body.
+- **Direction at a point** (document version 100): a smooth point, or an end of the curve, can be given the direction in which the curve runs there. The X, Y and Z icons set it, one turns it round, × takes it off, and its orange dot is pulled freely; near an axis it catches (Ctrl or ⌘ turns that off). Corners and points beside a straight line have none of their own.
+- **Curve where two bodies meet** (document version 100; `packages/exact/src/meet-curves.ts`): the rings or lines in which two bodies cut through each other, each a curve of its own, within 0.01 mm of both. Where several cross, each runs straight on. The curves follow the shape and the place of both bodies; if their number changes, they have to be found again. Faces that only lie on each other make no curve.
 - **In the view**: curves, open lines and drawings show until something is made of them; the eye in Objects shows or hides each. That is kept per model on this device, not in the model.
 - **Pipe along it** goes on to a pipe or an outline along the curve. Pipes and sweeps, also those along flat sketches, are made again when their line, outline or a parameter changes. One whose script is changed by hand is on its own from then on.
 - **Lay a line onto a body**: the line of a flat sketch goes on, square to the sketch, until it meets the body, and follows its faces to 0.01 mm. It follows the sketch and the shape of the body, not where the body lies. The body cannot be made from the curve. A line that leaves the body and comes back gives a curve for each part (document version 99); **Pipe along it** then makes a pipe on every one. If the number of parts changes later, the line has to be laid on again: this is said, never guessed.
@@ -113,12 +115,13 @@ draw-curve new "Lead" : 0,0,0 ; @0,0,20 radius 5 ; @30,0,0 straight ; @20,10,0 s
 pipe "Lead" 4 --wall 1 --name "Tube"
 draw-curve rules "Lead" : fix 1 ; along 1 2 z ; length 1 2 20 ; x 1 3 30
 draw-curve lay "Line" on "Bottle" --name "Seam"
+draw-curve meet "Post" "Bar" --name "Weld"
 ```
 
-Points of a curve are `X,Y,Z`, or `@X,Y,Z` from the one before, then `smooth`, `radius <mm>`, `straight` (to the next point). `--smooth` makes all of them smooth, `--closed` a ring. `draw-curve rules` gives the whole list of sizes and rules, with points counted from 1 (`length`, `x`, `y`, `z`, `angle`, `along`, `equal`, `parallel`, `square`, `fix`); an empty list takes them off. `cad_draw_curve` does the same over MCP.
+Points of a curve are `X,Y,Z`, or `@X,Y,Z` from the one before, then `smooth`, `radius <mm>`, `way <direction>` (`0,0,1`, `z`, `-x`), `straight` (to the next point). `--smooth` makes all of them smooth, `--closed` a ring. `draw-curve rules` gives the whole list of sizes and rules, with points counted from 1 (`length`, `x`, `y`, `z`, `angle`, `along`, `equal`, `parallel`, `square`, `fix`); an empty list takes them off. `cad_draw_curve` does the same over MCP.
 
 ## Open
 
 - Edges of other bodies: they are not lines to snap to until they are used, and one that was taken stays with the body as it was then: a round added to that body later is not seen.
-- Curves in space: a line where two bodies meet is missing, and so are rules for the direction of a smooth curve at a point.
+- Nothing can be swept along a line with a corner at an arc, as where a ball comes out over the edge of a box: only straight lines meet in corners.
 - A pipe along a long smooth curve still takes about 2 s the first time, a flat profile 5 to 7 s; after that it is kept.

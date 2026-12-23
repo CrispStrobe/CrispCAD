@@ -102,7 +102,7 @@ describe('names of points',()=>{
 describe('in a model',()=>{
  const model=()=>{const s=createCadSession();s.setParametric({version:1,parameters:{h:{expression:'30',unit:'mm'}},bindings:[]} as never);const id=s.addSketch(curve([[0,0,0],[0,0,30],[40,0,30]],{kind:'along',a:'a',b:'b',axis:'z'},{kind:'distance',a:'a',b:'b',value:'h'},{kind:'fix',point:'a',at:[0,0,0]},{kind:'along',a:'b',b:'c',axis:'x'}),{name:'Run'});return {s,id};};
  const spots=(s:CadSession,id:string)=>(s.state.document.sketches![id].profile as SpaceProfile).points.map(p=>p.at);
- it('asks for document version 99, a curve without rules for 98',()=>{const {s}=model();expect(s.state.document.version).toBe(99);expect(LATEST_DOCUMENT_VERSION).toBe(99);const o=createCadSession();o.addSketch({kind:'space',id:'k',points:[{at:[0,0,0]},{at:[1,0,0]}]});expect(o.state.document.version).toBe(98);});
+ it('asks for document version 99, a curve without rules for 98',()=>{const {s}=model();expect(s.state.document.version).toBe(99);expect(LATEST_DOCUMENT_VERSION).toBeGreaterThanOrEqual(99);const o=createCadSession();o.addSketch({kind:'space',id:'k',points:[{at:[0,0,0]},{at:[1,0,0]}]});expect(o.state.document.version).toBe(98);});
  it('comes back from a file as it was, and not as version 98',()=>{const {s}=model(),text=serializeDocument(s.state.document);expect(parseDocument(text)).toEqual(s.state.document);expect(()=>parseDocument(JSON.stringify({...JSON.parse(text),version:98}))).toThrow(/version 99/);});
  it('follows a parameter in one Undo step, with the pipe along it',async()=>{
   const {s,id}=model();s.addSweep({path:id,diameter:4},'Pipe');

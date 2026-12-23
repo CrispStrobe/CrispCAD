@@ -19,12 +19,12 @@ import {LOFT_INPUT_KEYS,loftInputs,loftKey,mapLoftSketches,nodeSketchIds} from '
 import type {LoftInputs} from './loft-feature.js';
 import {hasTextAlong,otherBodies} from './sketch-made.js';
 import {copyFollowedBodies} from './followed-bodies.js';
-import {SPACE_RULES_DOCUMENT_VERSION,SPACE_CURVE_DOCUMENT_VERSION,OTHER_BODY_EDGES_DOCUMENT_VERSION,TEXT_ALONG_DOCUMENT_VERSION,CURVED_SKETCH_DOCUMENT_VERSION,LOFT_DOCUMENT_VERSION} from './document-version.js';
+import {MEETING_CURVES_DOCUMENT_VERSION,SPACE_RULES_DOCUMENT_VERSION,SPACE_CURVE_DOCUMENT_VERSION,OTHER_BODY_EDGES_DOCUMENT_VERSION,TEXT_ALONG_DOCUMENT_VERSION,CURVED_SKETCH_DOCUMENT_VERSION,LOFT_DOCUMENT_VERSION} from './document-version.js';
 import type {SimulationSettings} from './simulation.js';
 import {mapMakerFaces} from './sketch-made.js';
 import {drawingHolds,solveDrawingFor} from './sketch-rules.js';
 import {spaceHolds,solveSpaceFor} from './space-rules.js';
-import {hasSpaceRules} from './space-curve.js';
+import {hasSpaceRules,hasSpaceWays} from './space-curve.js';
 import type {SpaceProfile} from './space-curve.js';
 import type {SketchSolver} from './sketch-rules.js';
 // SPDX-License-Identifier: BSD-3-Clause
@@ -80,7 +80,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91|92|93|94|95|96|97|98|99){
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91|92|93|94|95|96|97|98|99|100){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -89,7 +89,7 @@ export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|3
 }
 function upgradeSketchProfile(doc:CadDocument,profile:SketchProfile){
   if(sketchOutlineProfiles(profile).some(outline=>needsExtendedSketchConstraintsVersion(outline.relations)))upgradeModelFeatures(doc,EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION);
-  if(profile.kind==='space')upgradeModelFeatures(doc,hasSpaceRules(profile)?SPACE_RULES_DOCUMENT_VERSION:SPACE_CURVE_DOCUMENT_VERSION);
+  if(profile.kind==='space')upgradeModelFeatures(doc,profile.meets||hasSpaceWays(profile)?MEETING_CURVES_DOCUMENT_VERSION:hasSpaceRules(profile)?SPACE_RULES_DOCUMENT_VERSION:SPACE_CURVE_DOCUMENT_VERSION);
   else if(profile.kind==='drawing')upgradeModelFeatures(doc,otherBodies(profile).length?OTHER_BODY_EDGES_DOCUMENT_VERSION:hasTextAlong(profile)?TEXT_ALONG_DOCUMENT_VERSION:profile.made?.length?SKETCH_MAKERS_DOCUMENT_VERSION:DRAWN_SKETCH_DOCUMENT_VERSION);
   else if(profile.kind==='region'&&profile.edgeMatches!==undefined)upgradeModelFeatures(doc,38);
   else if(profile.kind==='region'&&profile.placements!==undefined)

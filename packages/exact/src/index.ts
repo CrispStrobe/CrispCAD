@@ -16,7 +16,8 @@ import {createBrepCache,importStepBodies} from './step-import.js';
 import {drawingMeshTolerance,exactDrawingData} from './drawing.js';
 import {facewiseMesh} from './face-mesh.js';
 import {layCurve} from './lay-curve.js';
-import type {LaidPiece} from './lay-curve.js';
+import type {LaidPiece} from './fit-curve.js';
+import {meetCurves} from './meet-curves.js';
 import {MAX_SPACE_POINTS} from '@brickwright/cad-core';
 import {exactSectionData} from './section.js';
 import type {ExactDrawingData} from './drawing.js';
@@ -148,6 +149,8 @@ export interface ExactBackend {
  edges(doc:CadDocument,ids:readonly string[],options?:ExactRunOptions):ExactEdgesResult;
  /** Exact features whose edges are named by face numbers from before version 59: their edges as they are named now, or why not. */
  /** A line laid onto one body, as the kernel lists that body. */
+ /** The curves in which two bodies cut through each other. */
+ meetCurves(doc:CadDocument,ids:readonly string[],options?:ExactRunOptions):{kernel:ExactKernelInfo;pieces:LaidPiece[]};
  layCurve(doc:CadDocument,ids:readonly string[],curve:ExactCommandRequest['curve'],options?:ExactRunOptions):{kernel:ExactKernelInfo;pieces:LaidPiece[];cut:boolean};
  edgeNames(doc:CadDocument,ids:readonly string[],options?:ExactRunOptions):{kernel:ExactKernelInfo;features:{id:string;references?:ExactEdgeReference[];problem?:string}[]};
  featureDisplays(doc:CadDocument,ids?:readonly string[],options?:ExactRunOptions):ExactFeatureDisplayResult;
@@ -268,6 +271,12 @@ export function createExactBackendFromKernel(kernel:ExactKernel,mesh:MeshSource,
      return {number:n+1,curve:edge.curve,length:edge.length,points:edge.points.map(p=>[...p]),...(ref.reference?{reference:ref.reference}:{unreferable:ref.reason})};
     })};
    }))};
+  },
+  meetCurves(input,ids,options={}){
+   const doc=validateDocument(input);
+   if(ids.length!==2||ids[0]===ids[1]||ids.some(id=>!doc.roots.includes(id)))throw new ExactKernelError('invalid-input',t('Name two bodies.'));
+   breps.warm(reachable(doc,[...ids]));
+   return {kernel:info,...kernel.scope(()=>{const [a,b]=ids.map(id=>lowerDocumentNode(kernel,doc,id,{named:true,limits:options.limits,breps}));return {pieces:meetCurves(kernel,a,b)};})};
   },
   layCurve(input,ids,curve,options={}){
    const doc=validateDocument(input),[id]=ids;
@@ -539,6 +548,7 @@ export function runExactRequest(backend:ExactBackend,request:ExactCommandRequest
   :request.operation==='import-freecad'?{operation:'import-freecad' as const,...backend.importFreecad(stepInput(request),request.step!.name,options)}
   :request.operation==='import-step-features'?{operation:'import-step-features' as const,...backend.importStepFeatures(stepInput(request),request.step!.name,Object.keys(request.document.parametric?.parameters??{}),options)}
   :request.operation==='faces'?{operation:'faces' as const,...backend.faces(request.document,request.bodies,options,request.faceMesh===true)}
+  :request.operation==='meet-curves'?{operation:'meet-curves' as const,...backend.meetCurves(request.document,request.bodies,options)}
   :request.operation==='lay-curve'?{operation:'lay-curve' as const,...backend.layCurve(request.document,request.bodies,request.curve,options)}
   :request.operation==='freeform'?{operation:'freeform' as const,kernel:backend.info,...freeformResult(backend,request)}
   :request.operation==='step-evidence'?{operation:'step-evidence' as const,...backend.stepEvidence(request.step?{bytes:stepInput(request),file:request.step.name}:{doc:request.document,ids:request.bodies},options)}

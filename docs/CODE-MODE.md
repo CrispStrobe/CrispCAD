@@ -416,8 +416,9 @@ return sweep(circle2d(5, 96), [[0,0,0], [0,0,20], arc([5.857864376,0,34.14213562
 
 The profile's origin runs on the path. Its Y axis points up at the start, or along +Y where the path rises steeper than
 about 65 degrees, and from there turns only as much as the path does. Straight lines may meet in a corner, which is mitred; an
-arc has to run on in the direction of its neighbours. A path that ends where it starts closes, and must lie in one plane; an
-open path may turn in any direction, corners included. Paths with corners and closed paths cannot twist or change size. `twist` (degrees) and `scale` (size at the end) change evenly
+arc has to run on in the direction of its neighbours. A path that ends where it starts closes. The path may turn in any
+direction, corners included; round a ring that leaves its plane the profile is turned a little, evenly, so that its end fits its
+start, and only round profiles go round such a ring with corners. Paths with corners and closed paths cannot twist or change size. `twist` (degrees) and `scale` (size at the end) change evenly
 along the length; `segments` (16 to 2,048) is how finely the triangle mesh follows the path. A sweep that would run through
 itself is refused.
 

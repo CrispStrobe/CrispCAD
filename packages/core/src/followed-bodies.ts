@@ -25,7 +25,7 @@ export function bodyUsesSketch(doc:Pick<CadDocument,'nodes'|'sketches'>,body:str
 /** A body cannot be made from its own edges. */
 export function checkFollowedBodies(doc:Pick<CadDocument,'nodes'|'sketches'>):void{
  for(const sketch of Object.values(doc.sketches??{}))for(const {body} of otherBodies(sketch.profile))if(bodyUsesSketch(doc,body,sketch.id))
-  throw new Error(sketch.profile.kind==='space'?t`“${sketch.name}” cannot be laid onto ${doc.nodes[body]?.name??body}: that body is made with this curve.`:t`“${sketch.name}” cannot use edges of ${doc.nodes[body]?.name??body}: that body is made with this sketch.`);
+  throw new Error(sketch.profile.kind==='space'?sketch.profile.meets?t`“${sketch.name}” cannot be where ${doc.nodes[body]?.name??body} meets another body: that body is made with this curve.`:t`“${sketch.name}” cannot be laid onto ${doc.nodes[body]?.name??body}: that body is made with this curve.`:t`“${sketch.name}” cannot use edges of ${doc.nodes[body]?.name??body}: that body is made with this sketch.`);
 }
 /** The top-level bodies whose edges a sketch can use: not the one it lies on, and none that is made with it. */
 export const bodiesToFollow=(doc:CadDocument,sketch?:string,own?:string):string[]=>doc.roots.filter(id=>{

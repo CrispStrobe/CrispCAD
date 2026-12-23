@@ -3,7 +3,7 @@
 // same shape on the mesh kernel, and refusals where a sweep would run through itself.
 import {readFileSync} from 'node:fs';
 import {beforeAll,describe,expect,it} from 'vitest';
-import {SWEEP_DOCUMENT_VERSION,compileCode,exportJSCAD,exportOpenSCAD,importOpenSCAD,createCadSession,createCommandRunner,parseDocument,serializeDocument} from '@brickwright/cad-core';
+import {SWEEP_DOCUMENT_VERSION,compileCode,exportJSCAD,exportOpenSCAD,importOpenSCAD,createCadSession,createCommandRunner,parseDocument,serializeDocument,spacePath,sweepLayout} from '@brickwright/cad-core';
 import type {CadSession} from '@brickwright/cad-core';
 import {createExactBackend} from '@brickwright/cad-exact';
 import type {ExactBackend} from '@brickwright/cad-exact';
@@ -30,6 +30,7 @@ describe('sweep',{timeout:120_000},()=>{
    ['return sweep(circle2d(5, 96), [[0,0,0],[0,0,40]]);',Math.PI*25*40],
    ['return sweep(circle2d(3, 96), [[0,0,0],[0,0,20],arc([5.857864376,0,34.142135624],[20,0,40]),[50,0,40]]);',Math.PI*9*(20+10*Math.PI+30)],
    ['return sweep(subtract2d(circle2d(5, 96),circle2d(4, 96)), [[0,0,0],[30,0,0],[30,40,0]]);',Math.PI*9*70],
+   ['return sweep(subtract2d(circle2d(3, 96), circle2d(2, 96)), [[0,0,0],[40,0,0],[40,30,0],[0,30,0],[0,0,0]]);',Math.PI*5*140],
    ['return sweep(move2d(-2, -1, rectangle2d(4, 2)), [[0,0,0],[40,0,0],[40,30,0],[0,30,0],[0,0,0]]);',8*140],
   ];
   for(const [source,volume] of cases){
@@ -53,8 +54,24 @@ describe('sweep',{timeout:120_000},()=>{
   expect(compile('return sweep(circle2d(2, 48), [[0,0,0],[0,0,0]]);')).toThrow(/repeats a point/);
   expect(compile('return sweep(circle2d(2, 48), [[0,0,0],[20,0,0],[0,0,0]]);')).toThrow(/turns back/);
   expect(compile('return sweep(circle2d(2, 48), [[0,0,0],[20,0,0],[20,20,0]], {twist: 30});')).toThrow(/without corners/);
-  expect(compile('return sweep(circle2d(2, 48), [[0,0,0],[20,0,0],[20,20,0],[20,20,20],[0,0,0]]);')).toThrow(/one plane/);
+  expect(compile('return sweep(rectangle2d(2, 2), [[0,0,0],[20,0,0],[20,20,0],[20,20,20],[0,0,0]]);')).toThrow(/one plane/);
  });
+ it('goes round rings that leave their plane',()=>{
+  const at=(p:number[])=>`[${p.map(v=>v.toFixed(9)).join(',')}]`,points=[[20,0,0],[12,14,8],[-6,18,2],[-20,2,-6],[-8,-16,6],[10,-14,-4]] as [number,number,number][];
+  const path=spacePath({kind:'space',id:'r',closed:true,points:points.map(p=>({at:p,smooth:true}))},v=>v as number),rail=`[${at(path.start)}, ${path.segments.map((s,i)=>`arc(${at((s as {via:number[]}).via)}, ${at(i===path.segments.length-1?path.start:s.to)})`).join(', ')}]`;
+  const outlines=[['circle2d(1.5, 48)',2.25*Math.PI],['subtract2d(circle2d(1.5, 48), circle2d(1, 48))',1.25*Math.PI],['rectangle2d(3, 2, true)',6]] as const;let long=0,layout:ReturnType<typeof sweepLayout>|undefined;
+  for(const [profile,area] of outlines){
+   const source=`return sweep(${profile}, ${rail});`,shape=compileCode(program(source)).shape as {sweep:Parameters<typeof sweepLayout>[0]};layout=sweepLayout(shape.sweep);long=layout.length;expect(layout.closed&&!layout.cornered).toBe(true);expect(Math.abs(layout.closing)).toBeGreaterThan(.05);
+   const made=both(source);expect(made.exact.volume/(area*long),profile).toBeCloseTo(1,4);expect(Math.abs(made.mesh.volume/(area*long)-1),profile).toBeLessThan(.006);
+   for(const side of ['min','max'] as const)for(const axis of [0,1,2])expect(made.exact.bounds[side][axis]).toBeCloseTo(made.mesh.bounds[side][axis],1);
+  }
+  // The profile comes back as it left: no step where the ring closes.
+  const {stations}=layout!,a=stations[stations.length-1],b=stations[0];expect(a.u[0]*b.u[0]+a.u[1]*b.u[1]+a.u[2]*b.u[2]).toBeGreaterThan(Math.cos(layout!.step+layout!.twistStep+1e-3));
+ },120_000);
+ it('takes a pipe round a ring of straight lines with corners in space, wherever it starts',()=>{
+  const ring=['[20,0,0]','[20,20,0]','[0,20,0]','[0,20,20]','[0,0,20]','[20,0,20]'],volume=Math.PI*4*120;
+  for(const path of [[...ring,ring[0]],['[20,10,0]',...ring.slice(1),ring[0],'[20,10,0]']]){const made=both(`return sweep(circle2d(2, 64), [${path.join(', ')}]);`);expect(made.exact.volume/volume).toBeCloseTo(1,6);expect(Math.abs(made.mesh.volume/volume-1)).toBeLessThan(.004);}
+ },120_000);
  it('makes the document version 88, survives a round trip, and is refused below it',()=>{
   const {doc}=both('return sweep(circle2d(5, 96), [[0,0,0],[0,0,40]]);');
   expect(SWEEP_DOCUMENT_VERSION).toBe(88);expect(doc.version).toBe(88);

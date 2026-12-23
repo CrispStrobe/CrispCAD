@@ -4,8 +4,10 @@
 // it (packages/geometry/src/sweep.ts), the exact kernel sweeps true surfaces (packages/exact/src/lower-cad-script.ts).
 //
 // The profile's origin runs on the path. At the start its Y axis points up (+Z) as far as the path allows; where the path
-// rises steeper than about 65 degrees, its Y axis points along +Y instead. From there it turns only as much as the path does.
+// rises steeper than about 65 degrees, its Y axis points along +Y instead. From there it turns only as much as the path does;
+// round a ring that leaves its plane it is turned a little more, evenly, so that its end fits its start.
 import {t} from './i18n.js';
+import type {CodeProfile} from './code-profiles.js';
 import type {Vec3} from './document.js';
 
 export type SweepSegment={kind:'line';to:Vec3}|{kind:'arc';via:Vec3;to:Vec3};
@@ -39,6 +41,10 @@ export interface SweepLayout {
  stations:SweepStation[];
  /** The path ends where it starts: the last station is followed by the first, and there are no end faces. */
  closed:boolean;
+ /** By how much the profile comes back turned after a ring that leaves its plane (radians); the stations have it spread along the length. */
+ closing:number;
+ /** The path has corners, at its start too. */
+ cornered:boolean;cornerAtStart:boolean;
  length:number;
  /** The tightest arc; Infinity without one. */
  radius:number;
@@ -49,7 +55,7 @@ export interface SweepLayout {
  /** Path and frame at the start. */
  origin:Vec3;u:Vec3;v:Vec3;along:Vec3;
 }
-const SMOOTH=Math.cos(1e-4),FLAT=1e-6;
+const SMOOTH=Math.cos(1e-4);
 const layouts=new WeakMap<SweepDefinition,SweepLayout>();
 /** Check a sweep's path and place the profile along it. Throws what is wrong with the path, in words. */
 export function sweepLayout(sweep:SweepDefinition):SweepLayout{
@@ -68,16 +74,16 @@ export function sweepLayout(sweep:SweepDefinition):SweepLayout{
  const plain=twist===0&&scale===1;
  if(corners.some(Boolean)&&!plain)throw new Error(t('Twist and end size need a path without corners. Round its corners first.'));
  if(closed&&!plain)throw new Error(t('Twist and end size need an open path.'));
- if(closed){
-  let normal:Vec3=[0,0,0];
-  for(const p of pieces)if(p.kind==='arc'&&size(normal)<.5)normal=p.axis;
-  for(let i=1;i<pieces.length&&size(normal)<.5;i++){const c=cross(pieces[i-1].last,pieces[i].first);if(size(c)>1e-4)normal=unit(c);}
-  if(pieces.some(p=>Math.abs(dot(sub(p.to,path.start),normal))>FLAT*reach||p.kind==='arc'&&size(cross(p.axis,normal))>1e-6))throw new Error(t('A closed sweep path must lie in one plane.'));
- }
  const length=pieces.reduce((sum,p)=>sum+p.length,0),along=pieces[0].first,up:Vec3=Math.abs(along[2])<.9?[0,0,1]:[0,1,0];
  let v=unit(sub(up,mul(along,dot(up,along)))),u=cross(v,along);
- const layout:SweepLayout={stations:[],closed,length,radius:Math.min(Infinity,...pieces.map(p=>p.kind==='arc'?p.radius:Infinity)),step:0,twistStep:0,runs:[{segment:0,at:path.start,u,v,along}],origin:path.start,u,v,along};
- const turn=twist*Math.PI/180;let done=0;
+ // Round a ring that leaves its plane the profile comes back turned by an angle: it is turned back evenly along the way.
+ let closing=0;
+ if(closed){
+  let a=u,b=v;pieces.forEach((p,i)=>{if(p.kind==='arc'){a=turned(a,p.axis,p.angle);b=turned(b,p.axis,p.angle);}const next=pieces[(i+1)%pieces.length];if(corners[(i+1)%pieces.length]){const axis=cross(p.last,next.first),angle=Math.atan2(size(axis),dot(p.last,next.first));a=turned(a,unit(axis),angle);b=turned(b,unit(axis),angle);}});
+  closing=Math.atan2(dot(a,v),dot(a,u));if(Math.abs(closing)<1e-7)closing=0;
+ }
+ const layout:SweepLayout={stations:[],closed,closing,cornered:corners.some(Boolean),cornerAtStart:!!corners[0],length,radius:Math.min(Infinity,...pieces.map(p=>p.kind==='arc'?p.radius:Infinity)),step:0,twistStep:0,runs:[{segment:0,at:path.start,u,v,along}],origin:path.start,u,v,along};
+ const turn=twist*Math.PI/180-closing;let done=0;
  const station=(at:Vec3,direction:Vec3,mitre?:Vec3)=>{
   const f=done/length,k=1+(scale-1)*f,c=Math.cos(turn*f)*k,s=Math.sin(turn*f)*k;
   layout.stations.push({at,u:add(mul(u,c),mul(v,s)),v:add(mul(v,c),mul(u,-s)),along:direction,...(mitre?{mitre}:{})});
@@ -98,6 +104,8 @@ export function sweepLayout(sweep:SweepDefinition):SweepLayout{
  });
  layouts.set(sweep,layout);return layout;
 }
+/** Profiles that look the same however they are turned: circles about the path, also with a hole. */
+export const turnsFreely=(p:CodeProfile):boolean=>p.kind==='circle'||'profiles' in p&&p.profiles.length>0&&p.profiles.every(turnsFreely);
 /** Where a profile point stands at a station. */
 export function sweepPoint(station:SweepStation,x:number,y:number):Vec3{
  const {at,u,v,along,mitre}=station,off:Vec3=[u[0]*x+v[0]*y,u[1]*x+v[1]*y,u[2]*x+v[2]*y],h=mitre?-dot(off,mitre)/dot(along,mitre):0;

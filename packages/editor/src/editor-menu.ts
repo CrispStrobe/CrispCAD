@@ -164,6 +164,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('object',0,'sketch-path','Sketch path'),
  entry('object',0,'space-curve','Curve through space',{hint:'Draw lines and smooth curves in all three directions'}),
  entry('object',0,'lay-curve','Lay a line onto a body',{hint:'The line of a sketch follows the faces of a body'}),
+ entry('object',0,'meet-curve','Curve where two bodies meet',{hint:'The line in which two bodies cut through each other'}),
  entry('object',0,'revolve','Revolve'),
  entry('object',0,'loft-sketches','Loft…',{hint:'Make a solid through closed sketches, along guide curves if you like'}),
  entry('object',0,'sweep-sketch','Sweep along path…',{hint:'A pipe or an outline along the line of a sketch or curve'}),

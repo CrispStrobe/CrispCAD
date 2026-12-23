@@ -20,7 +20,9 @@ import {t} from './i18n.js';
 import {geometrySignature} from './hash.js';
 import {sketchPath,sketchPlaneFrame} from './loft-sweep.js';
 import {loftKey,nodeSketchIds} from './loft-feature.js';
+import {followBody,sketchHome} from './followed-bodies.js';
 import {otherBodies} from './sketch-made.js';
+import type {MeetingCurve} from './space-curve.js';
 import {compileCode} from './code.js';
 import type {CodeProgram} from './code.js';
 import {exactBodyKey} from './exact-body.js';
@@ -381,7 +383,9 @@ export function bodyFollowKey(doc:CadDocument,body:string):string{
  }finally{asked.delete(body);}
 }
 /** Whether a sketch uses edges of another body whose shape has changed since. Lines on a body that is gone stay as they are. */
-export function sketchBehind(doc:CadDocument,sketch:string):boolean{const profile=doc.sketches?.[sketch]?.profile;return !!profile&&otherBodies(profile).some(m=>!!doc.nodes[m.body]&&(bodyFollowKey(doc,m.body)!==m.was||profile.kind==='space'&&!!profile.on&&!!doc.sketches![profile.on.sketch]&&laidLineKey(doc,profile.on)!==profile.on.line));}
+export function sketchBehind(doc:CadDocument,sketch:string):boolean{const profile=doc.sketches?.[sketch]?.profile;if(profile?.kind==='space'&&profile.meets)return meetingBehind(doc,profile.meets);return !!profile&&otherBodies(profile).some(m=>!!doc.nodes[m.body]&&(bodyFollowKey(doc,m.body)!==m.was||profile.kind==='space'&&!!profile.on&&!!doc.sketches![profile.on.sketch]&&laidLineKey(doc,profile.on)!==profile.on.line));}
+/** Where two bodies meet counts how they lie as well as their shapes. A curve whose body is gone stays as it was. */
+const meetingBehind=(doc:CadDocument,{bodies}:MeetingCurve):boolean=>bodies.every(m=>!!doc.nodes[m.body])&&bodies.some(m=>{const now=followBody(doc,m.body,sketchHome(doc,{}));return now.was!==m.was||now.place.some((v,i)=>Math.abs(v-m.place[i])>1e-7);});
 /** The line a laid curve comes from, where it lies now. */
 export const laidLineKey=(doc:CadDocument,on:{sketch:string}):string=>{const sketch=doc.sketches![on.sketch];try{return geometrySignature(canonical([sketchPath(doc,sketch).path,sketchPlaneFrame(doc,sketch.plane).n]));}catch{return 'none';}};
 /** Sketches on planes that are behind the bodies whose edges they use. Those on faces are read again with their features (staleExactFeatures). */

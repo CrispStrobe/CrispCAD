@@ -10,7 +10,7 @@ const labels:Record<NonNullable<ExactActivity['operation']>,string>={
  'feature-display':'Exact feature','edge-names':'Exact feature',
  'export-step':'STEP export',
  measure:'Exact measure',
- edges:'Exact edges','lay-curve':'Exact edges',
+ edges:'Exact edges','lay-curve':'Exact edges','meet-curves':'Exact edges',
  'import-step':'STEP import',
  'import-iges':'IGES import',
  'import-freecad':'FreeCAD import',

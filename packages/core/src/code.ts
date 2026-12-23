@@ -7,7 +7,7 @@ export type {CodeProfile} from './code-profiles.js';
 import {t} from './i18n.js';
 import {loftPolyhedron,smoothLoftPolyhedron} from './code-loft.js';
 import type {LoftPairing} from './code-loft.js';
-import {DEFAULT_SWEEP_STEPS,MAX_SWEEP_SEGMENTS,sweepLayout} from './code-sweep.js';
+import {DEFAULT_SWEEP_STEPS,MAX_SWEEP_SEGMENTS,sweepLayout,turnsFreely} from './code-sweep.js';
 import type {SweepDefinition,SweepPath} from './code-sweep.js';
 import {DEFAULT_HELIX_STEPS,MAX_HELIX_TURNS,threadParts} from './code-helix.js';
 import type {CoilDefinition,ThreadDefinition,ThreadEnds} from './code-helix.js';
@@ -270,7 +270,7 @@ function compileCodeInner(program:CodeProgram):CompiledCode {
     if(!first||first.arc)return fail(t('A sweep path starts with a point'),ast.at);
     const path:SweepPath={start:point(first.points[0]),segments:rest.map(s=>s.arc?{kind:'arc' as const,via:point(s.points[0]),to:point(s.points[1])}:{kind:'line' as const,to:point(s.points[0])})};
     const sweep:SweepDefinition={path,twist:twist?number(twist,'deg',-36000,36000):0,scale:scale?number(scale,'scalar',.01,100):1,segments:steps?number(steps,'scalar',16,2048,true):DEFAULT_SWEEP_STEPS};
-    try{sweepLayout(sweep);}catch(error){return fail(error instanceof Error?error.message:String(error),ast.at);}
+    try{const layout=sweepLayout(sweep);if(layout.closing&&layout.cornered&&!turnsFreely(profile))throw new Error(t('A closed path with corners has to lie in one plane, unless the profile is round.'));}catch(error){return fail(error instanceof Error?error.message:String(error),ast.at);}
     return profile.kind==='empty'?{kind:'empty'}:{kind:'sweep',profile,sweep};
    }
    if(ast.name==='coil'){

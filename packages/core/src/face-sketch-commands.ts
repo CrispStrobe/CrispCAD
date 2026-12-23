@@ -162,12 +162,12 @@ const formatVector=(v:readonly number[])=>`[${v.map(c=>number(c)).join(', ')}]`;
 export const formatFaceFrame=(frame:FaceFrame)=>t`0, 0 at ${formatVector(frame.origin)} · X along ${formatVector(frame.u)} · Y along ${formatVector(frame.v)} · normal ${formatVector(frame.n)}`;
 
 /** The model with `id` as its only body, so that the kernel can list the faces of a feature's source. */
-export function bodyAlone(doc:CadDocument,id:string):CadDocument{
+export function bodyAlone(doc:CadDocument,...ids:string[]):CadDocument{
  const keep=new Set<string>(),visit=(key:string)=>{if(keep.has(key)||!doc.nodes[key])return;keep.add(key);modelInputs(doc.nodes[key]).forEach(visit);};
- visit(id);
+ ids.forEach(visit);
  const {joints:_j,tracers:_t,drawings:_d,assembly:_a,modelSource:_m,...rest}=doc as CadDocument&Record<string,unknown>;
- const parts=[...keep].flatMap(key=>{const node=doc.nodes[key];return node.kind==='instance'&&node.source!==id?[node.source]:[];});
- return {...rest,roots:[id,...new Set(parts)],nodes:Object.fromEntries([...keep].map(key=>[key,doc.nodes[key]])),
+ const parts=[...keep].flatMap(key=>{const node=doc.nodes[key];return node.kind==='instance'&&!ids.includes(node.source)?[node.source]:[];});
+ return {...rest,roots:[...ids,...new Set(parts)],nodes:Object.fromEntries([...keep].map(key=>[key,doc.nodes[key]])),
   ...(doc.parametric?{parametric:{...doc.parametric,bindings:doc.parametric.bindings.filter(binding=>keep.has(binding.nodeId))}}:{})} as CadDocument;
 }
 /** The flat faces of a body with their names, as the kernel lists them (in the frame the body is placed in). */

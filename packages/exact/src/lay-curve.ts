@@ -3,20 +3,19 @@
 // body. The display triangles say which face that is; the point itself is then found on the true surface. Where the line comes
 // to another face it gets a point, a corner if it bends there; over a step it goes straight down the side. Where it runs
 // beside the body for a while (over a hole, a slot, between two ribs) it falls into pieces.
-import {MAX_LAID_PARTS,arcCircle,awayFrom,spacePath,t} from '@brickwright/cad-core';
-import type {SpacePoint,SweepPath,Vec3} from '@brickwright/cad-core';
+import {MAX_LAID_PARTS,arcCircle,t} from '@brickwright/cad-core';
+import type {SweepPath,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactFaceInfo,ExactKernel,ExactSolid} from '@crispcad/exact-kernel';
 import {facewiseMesh} from './face-mesh.js';
+import {fitCurve} from './fit-curve.js';
+import type {LaidPiece} from './fit-curve.js';
 
 const sub=(a:Vec3,b:Vec3):Vec3=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],add=(a:Vec3,b:Vec3,s=1):Vec3=>[a[0]+s*b[0],a[1]+s*b[1],a[2]+s*b[2]];
 const dot=(a:readonly number[],b:readonly number[])=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],size=(a:Vec3)=>Math.hypot(...a),unit=(a:Vec3):Vec3=>{const l=size(a)||1;return [a[0]/l,a[1]/l,a[2]/l];};
 const invalid=(message:string):never=>{throw new ExactKernelError('invalid-input',message);};
-/** Between two faces that run on smoothly the line keeps its direction to this angle. */
-const SMOOTH=Math.PI/180,CLOSE=.005;
 interface Hit {face:number;at:Vec3}
 interface Run {from:number;to:number;face:number}
-export interface LaidPiece {points:SpacePoint[];closed:boolean}
 
 /** `down`: the way the line goes to the body (a unit vector). */
 export function layCurve(k:ExactKernel,solid:ExactSolid,path:SweepPath,down:Vec3):{/** In the order of the line. */pieces:LaidPiece[];/** A part beside the body was left out. */cut:boolean}{
@@ -72,29 +71,6 @@ export function layCurve(k:ExactKernel,solid:ExactSolid,path:SweepPath,down:Vec3
  if(parts.length>MAX_LAID_PARTS||parts.some(g=>g.length>120))throw new ExactKernelError('unsupported',t('The line crosses too many faces.'));
  // Just inside a run, so that a point at its end belongs to its own face.
  const spot=(r:Run,s:number):Vec3=>{const g=r.from+(r.to-r.from)*Math.max(1e-7,Math.min(1-1e-7,s)),at=over(on(g));return settle(at&&at.face===r.face?at:{face:r.face,at:at?.at??hit((r.from+r.to)/2)!.at});};
- const lay=(runs:readonly Run[],ring:boolean):LaidPiece=>{
-  const ends=runs.map(r=>({a:spot(r,0),b:spot(r,1),in:unit(sub(spot(r,2e-3),spot(r,0))),out:unit(sub(spot(r,1),spot(r,1-2e-3)))}));
-  const straight=runs.map(r=>faces[r.face].surface==='plane'&&!circles[Math.floor((r.from+r.to)/2)]),want=runs.map((r,i)=>straight[i]?1:4);
-  const meets=(i:number)=>{const j=(i+1)%runs.length,gap=size(sub(ends[i].b,ends[j].a));return {gap,smooth:gap<CLOSE&&size(sub(ends[i].out,ends[j].in))<SMOOTH};};
-  let points:SpacePoint[]=[];
-  for(let round=0;;round++){
-   points=[];const first:number[]=[];
-   runs.forEach((r,i)=>{
-    const before=i||ring?meets((i+runs.length-1)%runs.length):undefined;
-    first.push(points.length);points.push({at:before&&before.gap<CLOSE?ends[i].a.map((v,j)=>(v+ends[(i+runs.length-1)%runs.length].b[j])/2) as Vec3:ends[i].a,...(before?.smooth?{smooth:true as const}:{}),...(straight[i]?{straight:true as const}:{})});
-    // Closer together towards a corner, where nothing says which way the line goes on.
-    for(let j=1;j<want[i];j++)points.push({at:spot(r,(1-Math.cos(Math.PI*j/want[i]))/2),smooth:true});
-    if(i+1<runs.length||ring){if(meets(i).gap>=CLOSE)points.push({at:ends[i].b,straight:true});}else points.push({at:ends[i].b});
-   });
-   const line=spacePath({kind:'space',id:'laid',points,...(ring?{closed:true as const}:{})},v=>v as number),list=line.segments,begin=(i:number)=>i?list[i-1].to:line.start;let done=true;
-   runs.forEach((r,i)=>{
-    if(straight[i])return;const from=line.from[first[i]],last=first[i]+want[i],to=line.from[last]??list.length;let worst=0;
-    for(let j=0;j<want[i];j++){const s=(1-Math.cos(Math.PI*(j+.5)/want[i]))/2,p=spot(r,s);let near=Infinity;for(let q=from;q<to;q++)near=Math.min(near,awayFrom(p,begin(q),list[q]));worst=Math.max(worst,near);}
-    if(worst>.01&&want[i]<64){want[i]*=2;done=false;}
-   });
-   if(done||round>5)break;
-  }
-  return {points,closed:ring};
- };
+ const lay=(runs:readonly Run[],ring:boolean):LaidPiece=>fitCurve(runs.map(r=>({spot:s=>spot(r,s),straight:faces[r.face].surface==='plane'&&!circles[Math.floor((r.from+r.to)/2)]})),ring);
  return {pieces:parts.map(g=>lay(g,ring&&!cut)),cut};
 }

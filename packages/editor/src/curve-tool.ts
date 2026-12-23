@@ -50,9 +50,27 @@ export function mountCurveTool(options:CurveToolOptions){
  const kept=():Kept=>({points:structuredClone(points),closed,rules:structuredClone(rules)}),take1=(k:Kept)=>{({points,closed,rules}=k);};
  const choose=(...names:string[])=>{picks=names;chosen=names.length===1&&names[0][0]==='p'?Number(names[0].slice(1)):undefined;sign=editing=undefined;typed.clear();};
  const say=(error:unknown)=>options.say(error instanceof Error?error.message:String(error));
- function change(edit:()=>void){past.push(kept());future=[];wrong.clear();edit();if(rules.length)take1({...kept(),...tidied(kept())});options.say('');changed();measureFreedom();}
+ function change(edit:()=>void){past.push(kept());future=[];wrong.clear();edit();leaveWays();if(rules.length)take1({...kept(),...tidied(kept())});options.say('');changed();measureFreedom();}
  const tidied=(k:Kept):Kept=>{const p=tidySpaceRules({kind:'space',id,points:k.points,rules:k.rules});return {points:p.points,closed:k.closed,rules:p.rules??[]};};
  function step(from:Kept[],to:Kept[]){const p=from.pop();if(!p)return;to.push(kept());take1(p);wrong.clear();const there=picks.filter(k=>Number(k.slice(1))<(k[0]==='p'?points.length:closed?points.length:points.length-1));choose(...there);changed();measureFreedom();}
+
+ // ---- Directions at points ----
+ const straightAt=(i:number)=>!!points[i].straight,inner=(i:number)=>closed||i>0&&i<points.length-1;
+ /** Whether the curve can be given a direction at a point: where it is smooth, or ends, and is not straight beside it. */
+ const leads=(i:number)=>{const n=points.length,after=closed||i<n-1,before=closed||i>0;return n>1&&!(after&&straightAt(i))&&!(before&&straightAt((i+n-1)%n))&&(inner(i)?!!points[i].smooth:true);};
+ /** A corner or a straight line has no direction of its own. */
+ function leaveWays(){points.forEach((p,i)=>{if(p.way&&!leads(i))delete p.way;});}
+ const REACH=70,unit=(a:Vec3):Vec3=>{const l=size(a)||1;return [a[0]/l,a[1]/l,a[2]/l];};
+ /** The way the curve runs in at a point now. */
+ function runs(i:number):Vec3{const p=spot(points[i]),after=stretches[i],before=stretches[(i+points.length-1)%points.length];if(after&&(closed||i<points.length-1)&&after.length>1)return unit(sub(after[1],after[0]));if(before&&before.length>1)return unit(sub(before[before.length-1],before[before.length-2]));return unit(sub(p,[0,0,0]));}
+ const tip=(i:number):Vec3=>add(spot(points[i]),unit(points[i].way!),view.scaleAt(world(spot(points[i])))*REACH);
+ /** Turns the direction of a point to where the pointer is, as if it held the arrow on a ball round the point. */
+ function steer(event:PointerEvent,i:number,free:boolean){
+  const c=spot(points[i]),r=view.scaleAt(world(c))*REACH,{origin,direction}=view.rayAt(event.clientX,event.clientY),o=local(origin),d=unit(sub(local(add(origin,direction)),o)),m=dot(sub(c,o),d),near=add(o,d,m),off=sub(near,c),h=size(off),now=unit(points[i].way!);
+  let way=h>=r?unit(off):unit(add(off,d,(dot(now,d)>0?1:-1)*Math.sqrt(r*r-h*h)));
+  if(!free)for(let k=0;k<3;k++)for(const s of [1,-1]){const e:Vec3=[0,0,0];e[k]=s;if(size(sub(way,e))<.09)way=e;}
+  points[i].way=way.map(v=>Number(v.toFixed(6))+0) as Vec3;
+ }
 
  // ---- Sizes and rules ----
  /** One after the other: each starts from what the one before left. */
@@ -151,13 +169,14 @@ export function mountCurveTool(options:CurveToolOptions){
  }
 
  // ---- Pointer ----
- interface Grab {id:number;x:number;y:number;moved:boolean;index?:number;axis?:number;start:Vec3;shift:number;middle?:number;line?:number;/** Where it was pulled last, when rules decide where it goes. */want?:Vec3;asking?:true;dropped?:true}
+ interface Grab {id:number;/** The arrow of its direction is held. */way?:true;x:number;y:number;moved:boolean;index?:number;axis?:number;start:Vec3;shift:number;middle?:number;line?:number;/** Where it was pulled last, when rules decide where it goes. */want?:Vec3;asking?:true;dropped?:true}
  let grab:Grab|undefined;const fingers=new Set<number>();
  const target=(event:Event)=>event.composedPath()[0],inside=(event:Event)=>target(event)===view.canvas,focused=()=>(viewHost.getRootNode() as Document|ShadowRoot).activeElement;
  let middles:{at:Vec3;after:number}[]=[];
  const arrow=(p:Vec3,i:number):Vec3=>{const q=[...p] as Vec3;q[i]+=view.scaleAt(world(p))*52;return q;};
- function meet(event:PointerEvent):Pick<Grab,'index'|'axis'|'middle'|'line'>|undefined{
+ function meet(event:PointerEvent):Pick<Grab,'index'|'axis'|'middle'|'line'|'way'>|undefined{
   const reach=event.pointerType==='touch'?22:NEAR,box=viewHost.getBoundingClientRect(),x=event.clientX-box.left,y=event.clientY-box.top;if(tool!=='select')return undefined;
+  if(chosen!==undefined&&points[chosen]?.way&&off(event,world(tip(chosen)))<=reach)return {index:chosen,way:true};
   const near=points.map((p,index)=>({index,d:off(event,world(spot(p)))})).filter(e=>e.d<=reach).sort((a,b)=>a.d-b.d)[0];if(near)return {index:near.index};
   if(chosen!==undefined){
    const p=spot(points[chosen]),a=view.project(world(p));
@@ -181,6 +200,7 @@ export function mountCurveTool(options:CurveToolOptions){
    if(!grab.moved&&Math.hypot(event.clientX-grab.x,event.clientY-grab.y)<5)return;
    if(!grab.moved){grab.moved=true;if(grab.index!==undefined||grab.middle!==undefined){past.push(kept());future=[];wrong.clear();if(grab.middle!==undefined)insert(grab);choose(`p${grab.index}`);}}
    if(grab.index===undefined)return;event.preventDefault();event.stopImmediatePropagation();
+   if(grab.way){steer(event,grab.index,event.ctrlKey||event.metaKey);changed();return;}
    const free=event.ctrlKey||event.metaKey,p=points[grab.index],goes=(at:SpaceSpot)=>{if(rules.length)pull(grab!,at.map(value) as Vec3);else p.at=at;};
    if(grab.axis!==undefined){const s=along(event,grab.start,grab.axis);if(s!==undefined){const at=[...p.at] as SpaceSpot,v=grab.start[grab.axis]+s-grab.shift,r=step1(grab.start);at[grab.axis]=free?v:Number((Math.round(v/r)*r).toFixed(6));goes(at);}}
    else{const a=look(event,grab.start,free,grab.index);if(a){goes([...a.at]);aim=a;}}
@@ -214,7 +234,7 @@ export function mountCurveTool(options:CurveToolOptions){
  // ---- Typing ----
  const size1=()=>rules.find((r):r is Sized=>r.id===editing&&'value' in r);
  const fields=():{key:string;sign:string;label:string;unit?:string}[]=>size1()?[{key:'v',sign:size1()!.kind==='angle'?'∠':'↔',label:size1()!.kind==='angle'?t('Angle'):t('Size'),unit:size1()!.kind==='angle'?'°':'mm'}]:tool==='select'?chosen===undefined?[]:[...AXES.map(key=>({key,sign:key.toUpperCase(),label:t`${key.toUpperCase()} of the point`})),...(rounds(chosen)?[{key:'r',sign:'R',label:t('Corner radius')}]:[])]:closed?[]:[...(last()?[{key:'l',sign:'↔',label:t('Length')}]:[]),...AXES.map(key=>({key,sign:key.toUpperCase(),label:t`${key.toUpperCase()} of the point`}))];
- const bent=(i:number)=>{const a=points[i],b=points[(i+1)%points.length];return !a.straight&&!!(a.smooth||b.smooth);};
+ const bent=(i:number)=>{const a=points[i],b=points[(i+1)%points.length];return !a.straight&&!!(a.smooth||b.smooth||a.way||b.way);};
  /** A corner between two straight lines can be rounded. */
  const rounds=(i:number)=>!points[i].smooth&&(closed||i>0&&i<points.length-1)&&!bent(i)&&!bent((i+points.length-1)%points.length);
  function enter(){
@@ -259,6 +279,7 @@ export function mountCurveTool(options:CurveToolOptions){
   points.forEach((p,i)=>{const on=picks.includes(`p${i}`);put(on?'point-on':settled.has(i)?'point-settled':'point',disc(spot(p),on?6:4.5));});labels(put);
   if(tool==='select')middles.forEach(m=>put('middle',disc(m.at,3)));
   if(tool==='select'&&chosen!==undefined&&points[chosen]){const p=spot(points[chosen]);AXES.forEach((k,i)=>{const e=arrow(p,i),a=view.project(world(p)),b=view.project(world(e));if(!a||!b)return;const l=Math.hypot(b[0]-a[0],b[1]-a[1]);if(l<10)return;const x=(b[0]-a[0])/l,y=(b[1]-a[1])/l,at=(s:number,w:number)=>`${r1(b[0]-s*x-w*y)} ${r1(b[1]-s*y+w*x)}`;put(k,`M${r1(a[0]+9*x)} ${r1(a[1]+9*y)}L${at(0,0)}M${at(9,5)}L${at(0,0)}L${at(9,-5)}`);});}
+  if(tool==='select'&&chosen!==undefined&&points[chosen]?.way){const e=tip(chosen);put('dim',trace([spot(points[chosen]),e]));put('point-on',disc(e,5));}
   const from=last(),to=tool!=='select'&&(aim||typed.size)?next()?.map(value) as Vec3|undefined:grab?.index!==undefined&&grab.moved?spot(points[grab.index]):undefined;
   if(to){
    if(tool!=='select'){
@@ -271,7 +292,7 @@ export function mountCurveTool(options:CurveToolOptions){
   if(aim?.guide&&aim.axis!==undefined&&to){const k=AXES[aim.axis],a=aim.guide[0];put(k,trace([a,to]));}
   for(const [name,e] of Object.entries(paths)){const d=parts[name]??'';if(e.getAttribute('d')!==d)e.setAttribute('d',d);}
   const word=to&&aim?.label&&(tool!=='select'||grab?.moved)?aim.label:'',s=to&&view.project(world(to));note.textContent=word;note.hidden=!word;if(word&&s){note.style.left=`${s[0]+14}px`;note.style.top=`${s[1]-30}px`;}
-  layer.dataset.spots=JSON.stringify(points.map(p=>view.project(world(spot(p)))?.map(r1)));drawLive(to,from);
+  layer.dataset.spots=JSON.stringify(points.map(p=>view.project(world(spot(p)))?.map(r1)));layer.dataset.tip=JSON.stringify(tool==='select'&&chosen!==undefined&&points[chosen]?.way?view.project(world(tip(chosen)))?.map(r1)??null:null);drawLive(to,from);
  }
  const turning=({radius:_,...p}:SpacePoint):SpacePoint=>({...p,smooth:true});
  // ---- Sizes and signs beside the curve ----
@@ -338,13 +359,17 @@ export function mountCurveTool(options:CurveToolOptions){
    }
   }
   if(tool==='select'&&i!==undefined&&points[i]&&!sign){
-   const p=points[i],inner=closed||i>0&&i<points.length-1,goes=closed||i<points.length-1;
-   if(inner)items.push(iconButton(p.smooth?'Sharp corner':'Smooth corner',p.smooth?t('Corner'):t('Smooth'),()=>change(()=>{if(p.smooth)delete p.smooth;else{p.smooth=true;delete p.radius;}})));
+   const p=points[i],goes=closed||i<points.length-1;
+   if(leads(i)){
+    AXES.forEach((k,j)=>{const on=!!p.way&&Math.abs(unit(p.way)[j])>1-1e-9,b=iconButton(`Along ${k.toUpperCase()}`,t`Direction along ${k.toUpperCase()}`,()=>change(()=>{if(on)delete p.way;else{const e:Vec3=[0,0,0];e[j]=runs(i)[j]<0?-1:1;p.way=e;}}));b.setAttribute('aria-pressed',String(on));items.push(b);});
+    if(p.way)items.push(iconButton('Other side',t('The other way round'),()=>change(()=>{p.way=p.way!.map(v=>-v+0) as Vec3;})),iconButton('Close',t('Take the direction off'),()=>change(()=>{delete p.way;})));
+   }
+   if(inner(i))items.push(iconButton(p.smooth?'Sharp corner':'Smooth corner',p.smooth?t('Corner'):t('Smooth'),()=>change(()=>{if(p.smooth)delete p.smooth;else{p.smooth=true;delete p.radius;}})));
    const follows=points[(i+1)%points.length];if(goes&&(p.smooth||follows.smooth)){const b=iconButton('Straight',t('Straight to the next point'),()=>change(()=>{if(p.straight)delete p.straight;else p.straight=true;}));b.setAttribute('aria-pressed',String(!!p.straight));items.push(b);}
    items.push(iconButton('Delete',t('Delete'),()=>remove(i)));
   }
   for(const e of [...own.children])if(!e.classList.contains('bar-grip'))e.remove();own.append(...items);own.hidden=!items.length;own.setAttribute('aria-label',i===undefined?t('For what is chosen'):t('For the chosen point'));
-  viewHost.dataset.sketch=JSON.stringify({tool,points:points.length,smooth:points.filter(p=>p.smooth).length,closed,chosen,picks,rules:rules.length,settled:[...settled],wrong:[...wrong],at:points.map(spot)});draw();
+  viewHost.dataset.sketch=JSON.stringify({tool,points:points.length,smooth:points.filter(p=>p.smooth).length,closed,chosen,picks,rules:rules.length,ways:points.map(p=>p.way??null),settled:[...settled],wrong:[...wrong],at:points.map(spot)});draw();
  }
  function finish(pipe:boolean){
   if(ended)return;if(waiting){void queue.then(()=>new Promise(done=>setTimeout(done,20))).then(()=>finish(pipe));return;}if(points.length<2){options.say(t('A curve needs at least two points.'));return;}
