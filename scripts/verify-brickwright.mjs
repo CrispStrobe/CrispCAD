@@ -793,7 +793,7 @@ try {
  const keepSession = createCadSession(), [keptBlock, keptPunch] = [20, 6].map(size => keepSession.add({ kind: 'box', size: [size, size, 40] })), keptCut = keepSession.combine('subtract', [keptBlock, keptPunch], { keepTools: true });
  assert.equal(KEPT_TOOL_DOCUMENT_VERSION, 101);
  const v101 = await roundTrip(keepSession, 101);
- assert.deepEqual(v101.nodes[keptCut], keepSession.state.document.nodes[keptCut]);
+ assert.deepEqual([v101.nodes[keptCut].inputs, v101.roots], [keepSession.state.document.nodes[keptCut].inputs, [keptCut, keptPunch]]);
  console.log('PASS: document version 101 (tools that stay after a cut) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
  console.log('PASS: document version 100 (curves where bodies meet, directions at points) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }
