@@ -790,10 +790,10 @@ try {
  const v100 = await roundTrip(metSession, 100);
  assert.deepEqual(v100.sketches[metId], metSession.state.document.sketches[metId]);
  // Document version 101: a tool that stays after it cut.
- const keepSession = createCadSession(), [slab, punch] = [20, 6].map(size => keepSession.add({ kind: 'box', size: [size, size, 40] })), punched = keepSession.combine('subtract', [slab, punch], { keepTools: true });
+ const keepSession = createCadSession(), [keptBlock, keptPunch] = [20, 6].map(size => keepSession.add({ kind: 'box', size: [size, size, 40] })), keptCut = keepSession.combine('subtract', [keptBlock, keptPunch], { keepTools: true });
  assert.equal(KEPT_TOOL_DOCUMENT_VERSION, 101);
  const v101 = await roundTrip(keepSession, 101);
- assert.deepEqual(v101.nodes[punched], keepSession.state.document.nodes[punched]);
+ assert.deepEqual(v101.nodes[keptCut], keepSession.state.document.nodes[keptCut]);
  console.log('PASS: document version 101 (tools that stay after a cut) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
  console.log('PASS: document version 100 (curves where bodies meet, directions at points) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
 } finally { delete globalThis.localStorage; delete globalThis.window; delete globalThis.CustomEvent; }
