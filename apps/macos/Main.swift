@@ -139,6 +139,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private var webView: WKWebView!
     private var server: AssetServer?
     private let smoke = CommandLine.arguments.contains("--smoke-test")
+    /// Self-test only: behind a locked screen or under other windows macOS draws no frames, and the picture the test waits for never comes.
+    private static let framesWhileHidden = "{const raf=window.requestAnimationFrame.bind(window),caf=window.cancelAnimationFrame.bind(window);window.requestAnimationFrame=f=>document.hidden?-setTimeout(()=>f(performance.now()),16):raf(f);window.cancelAnimationFrame=id=>{if(id<0)clearTimeout(-id);else caf(id);};}"
     private var port: UInt16 { smoke ? 4319 : 4318 }
     private var origin: String { "http://127.0.0.1:\(port)" }
     private var smokeStage = 0
@@ -188,7 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         // The capability marker is host-owned; the JS editor stays host independent.
         let info=["version":Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0.1.0","build":Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "dev"]
         let infoJSON=String(data:try! JSONSerialization.data(withJSONObject:info),encoding:.utf8)!
-        configuration.userContentController.addUserScript(WKUserScript(source: "window.brickwrightDesktop = true;window.brickwrightDesktopInfo=\(infoJSON);\(smoke ? "localStorage.setItem('brickwright-cad:locale','en');" : "")", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        configuration.userContentController.addUserScript(WKUserScript(source: "window.brickwrightDesktop = true;window.brickwrightDesktopInfo=\(infoJSON);\(smoke ? "localStorage.setItem('brickwright-cad:locale','en');\(Self.framesWhileHidden)" : "")", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         webView = CadWebView(frame: .zero, configuration: configuration)
         webView.allowsBackForwardNavigationGestures = false
         webView.navigationDelegate = self; webView.uiDelegate = self; webView.isInspectable = true
@@ -720,7 +722,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
                 view.routeCameraMagnification(factor: 1.2, x: x, y: y) { _, error in
                     if let error { self.fail(error.localizedDescription); return }
                     self.webView.callAsyncJavaScript("const c=document.querySelector('#cad-root').shadowRoot.querySelector('canvas[data-testid=\"cad-canvas\"]');for(let i=0;i<400&&!(Number(c.dataset.cameraZoom)<before);i++)await new Promise(r=>setTimeout(r,50));const zoom=Number(c.dataset.cameraZoom),scale=window.visualViewport?.scale??1,same=localStorage.getItem('brickwright-cad:standalone:v1')===saved;return zoom<before && scale===1 && same?'zoomed':`camera ${before} to ${zoom}, page ${scale}, project ${same?'unchanged':'changed'}`;", arguments:["before":before,"saved":saved],in:nil,in:.page) { result in
-                        guard case .success(let value) = result, value as? String == "zoomed" else { self.fail("Native magnification did not zoom only the camera: \(result)"); return }
+                        guard case .success(let value) = result, value as? String == "zoomed" else { let seen=self.window.occlusionState.contains(.visible); self.webView.callAsyncJavaScript("const t=performance.now();const frame=await Promise.race([new Promise(r=>requestAnimationFrame(()=>r('frame after '+Math.round(performance.now()-t)+' ms'))),new Promise(r=>setTimeout(()=>r('no frame in 5 s'),5000))]);let hit=document.elementFromPoint(x,y);while(hit?.shadowRoot)hit=hit.shadowRoot.elementFromPoint(x,y);return document.visibilityState+', '+frame+', in the middle: '+(hit?hit.tagName+'.'+hit.getAttribute('class'):'nothing');",arguments:["x":x,"y":y],in:nil,in:.page){ probe in self.fail("Native magnification did not zoom only the camera: \(result); window visible: \(seen); page: \(probe)") }; return }
                         print("PASS: native magnification route zooms camera at 1x page scale without changing project data")
                         guard self.wheelMonitor != nil else { self.fail("Native wheel monitor missing"); return }
                         self.webView.evaluateJavaScript("({target:document.querySelector('#cad-root').shadowRoot.querySelector('canvas[data-testid=\"cad-canvas\"]').dataset.cameraTarget,origin:performance.timeOrigin})") { value, error in
