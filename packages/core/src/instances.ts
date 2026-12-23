@@ -5,7 +5,9 @@
 // instance's own rotation and position. Editing the source (its dimensions, sketch, code, features
 // or parameters) changes every instance; moving or turning the source moves only the source.
 //
-// Rules (checkInstances): an instance is a top-level body and never an operand; its source is a
+// Rules (checkInstances): an instance is a top-level body, or (document version 101) a kept tool:
+// an operand of a combination, never its first, so that a body can cut another and stay a body of
+// its own. The cut then follows the tool's shape but not its place. An instance's source is a
 // top-level body that is not itself an instance, a reference helper or a hole; an instance has
 // scale 1 (the part's scale belongs to its source), no role, no reference flag and no generator.
 // When an edit leaves a source no longer top-level, the session follows the part: a fillet,
@@ -15,6 +17,7 @@
 //
 // Original code.
 import {t} from './i18n.js';
+import {KEPT_TOOL_DOCUMENT_VERSION} from './document-version.js';
 import type {CadDocument,SolidNode,Transform,Vec3} from './document.js';
 import {eulerFromMatrix,rotationMatrix} from './fasteners.js';
 import {isSketchFeature} from './features.js';
@@ -34,13 +37,14 @@ export function checkInstanceShape(raw:Record<string,unknown>,version:number,has
 const unitScale=(transform:Transform)=>transform.scale.every(v=>v===1);
 /** Graph rules for instances (after the node and root checks). */
 export function checkInstances(doc:CadDocument){
- const roots=new Set(doc.roots);let count=0;
+ const roots=new Set(doc.roots),tools:string[]=[];let count=0;
  const fail=(why:string):never=>{throw new Error(t`Invalid linked instance: ${why}`);};
  for(const node of Object.values(doc.nodes)){
   if(node.kind!=='instance')continue;
   if(++count>MAX_INSTANCES)fail(t('too many linked instances'));
   for(const key of Object.keys(node))if(!['id','name','color','transform','physics','kind','instanceVersion','source'].includes(key))fail(t`${node.name} has the field ${key}, which a linked instance cannot have`);
-  if(!roots.has(node.id))fail(t`${node.name} must stay a top-level body; unlink it before combining or changing it`);
+  if(!roots.has(node.id)&&!(doc.version>=KEPT_TOOL_DOCUMENT_VERSION&&Object.values(doc.nodes).some(n=>n.kind==='boolean'&&!n.useHoleRoles&&n.inputs.indexOf(node.id)>0)))fail(t`${node.name} must stay a top-level body; unlink it before combining or changing it`);
+  if(!roots.has(node.id))tools.push(node.id);
   const source=doc.nodes[node.source];
   if(!roots.has(node.source))fail(t`the source of ${node.name} must be a top-level body`);
   if(source.kind==='instance')fail(t`${node.name} is linked to another instance; link it to the part itself`);
@@ -48,9 +52,17 @@ export function checkInstances(doc:CadDocument){
   if(!unitScale(node.transform))fail(t`${node.name} is scaled; scale its source instead`);
  }
  for(const node of Object.values(doc.nodes)){
-  if(node.kind==='boolean'&&node.inputs.some(id=>doc.nodes[id].kind==='instance')||(node.kind==='mirror'||node.kind==='pattern'||node.kind==='split'||node.kind==='rib'||node.kind==='exact-feature')&&doc.nodes[node.source].kind==='instance')
+  if(node.kind==='boolean'&&node.inputs.some((id,i)=>doc.nodes[id].kind==='instance'&&(i===0||roots.has(id)||!!node.useHoleRoles||doc.version<KEPT_TOOL_DOCUMENT_VERSION))||(node.kind==='mirror'||node.kind==='pattern'||node.kind==='split'||node.kind==='rib'||node.kind==='exact-feature')&&doc.nodes[node.source].kind==='instance')
    fail(t('a linked instance cannot be an operand; unlink it first'));
  }
+ // A tool must not be made from what it cuts.
+ for(const id of tools)if(leadsTo(doc,(doc.nodes[id] as {source:string}).source,id))fail(t`${doc.nodes[id].name} would be cut by itself`);
+}
+/** Whether the geometry of `from` is built from node `id`, linked instances included. */
+export function leadsTo(doc:Pick<CadDocument,'nodes'>,from:string,id:string):boolean{
+ const seen=new Set<string>(),visit=(key:string):boolean=>{if(key===id)return true;const node=doc.nodes[key];if(seen.has(key)||!node)return false;seen.add(key);
+  return (node.kind==='boolean'?node.inputs:[...('source' in node&&typeof node.source==='string'?[node.source]:[]),...(node.kind==='exact-feature'?node.others??[]:[])]).some(visit);};
+ return visit(from);
 }
 /** Construction inputs plus an instance's source: every node a node's geometry is built from. */
 export function modelInputs(node:SolidNode|undefined,construction:(node:SolidNode|undefined)=>readonly string[]):readonly string[]{

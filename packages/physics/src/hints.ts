@@ -51,7 +51,7 @@ export async function prepareDocumentCollisions(input:CadDocument,result:Geometr
   }
   return p;
  };
- function worldMesh(id:string,parents:Transform[]){let body=localCache.get(id);if(!body){const nodes:CadDocument['nodes']={};const visit=(key:string)=>{if(nodes[key])return;const n=doc.nodes[key];nodes[key]=n;if(n.kind==='boolean')n.inputs.forEach(visit);};visit(id);const fragment:CadDocument={...doc,nodes,roots:[id],joints:undefined,parametric:doc.parametric?{...doc.parametric,bindings:doc.parametric.bindings.filter(b=>Object.hasOwn(nodes,b.nodeId))}:undefined};
+ function worldMesh(id:string,parents:Transform[]){let body=localCache.get(id);if(!body){const nodes:CadDocument['nodes']={};const visit=(key:string)=>{if(nodes[key])return;const n=doc.nodes[key];nodes[key]=n;if(n.kind==='boolean')n.inputs.forEach(visit);if(n.kind==='instance')visit(n.source);};visit(id);const fragment:CadDocument={...doc,nodes,roots:[id],joints:undefined,parametric:doc.parametric?{...doc.parametric,bindings:doc.parametric.bindings.filter(b=>Object.hasOwn(nodes,b.nodeId))}:undefined};
    // Construction evaluation is a private subset. Retain only source records
    // and tracers that still belong to that subset, without changing the scene.
    pruneModelProvenance(fragment);if(fragment.version>=8&&fragment.tracers)fragment.tracers=fragment.tracers.filter(trace=>trace.bodyId===id);

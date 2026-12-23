@@ -75,19 +75,20 @@ export function formatSplitNormal(n:readonly number[]):string{
 export const splitSideName=(name:string,side:SplitSide)=>side==='positive'?t`${name} (+ side)`:t`${name} (− side)`;
 
 const quote=(value:string)=>/^[A-Za-z0-9_-]+$/.test(value)?value:'"'+value.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
+const byBody=(token:{value:string;quoted:boolean}|undefined)=>!!token&&!token.quoted&&token.value.toLowerCase()==='by';
 const looksLikeNormal=(word:string)=>/^[+-]?[xyz]$/i.test(word)||word.split(',').length===3;
 /**
  * `split ["name"|id] <x|y|z|-x|…|X,Y,Z> [offset] [both|positive|negative]`: split a top-level body
  * (default: the one selected body) at the plane `dot(point, n) = offset` (n the normalised normal,
- * offset in mm). Returns the canonical invocation and `run`, which makes the one commit.
+ * offset in mm), or `split ["name"|id] by "tool" [both|outside|inside] [--keep-tool]` by another body. Returns the canonical invocation and `run`, which makes the one commit.
  */
 export function parseSplitCommand(session:CadSession,tail:string):{invocation:string;run():string}{
- const tokens=commandTokens(tail),doc=session.state.document,usage=t('Usage: split ["name"|id] <x|y|z|-x|-y|-z|X,Y,Z> [offset] [both|positive|negative].');
+ const tokens=commandTokens(tail),doc=session.state.document,usage=t('Usage: split ["name"|id] <x|y|z|-x|-y|-z|X,Y,Z> [offset] [both|positive|negative], or split ["name"|id] by "tool" [both|outside|inside] [--keep-tool].');
  if(!tokens.length)throw new Error(usage);
  let i=0,body:string|undefined;
  const first=tokens[0];
  const isBody=(value:string)=>doc.roots.includes(value)||doc.roots.some(id=>doc.nodes[id].name===value);
- if(first.quoted||!looksLikeNormal(first.value)||isBody(first.value)&&tokens.length>1&&looksLikeNormal(tokens[1].value)){
+ if(!byBody(first)&&(first.quoted||!looksLikeNormal(first.value))||isBody(first.value)&&tokens.length>1&&(looksLikeNormal(tokens[1].value)||byBody(tokens[1]))){
   const matches=doc.roots.includes(first.value)?[first.value]:doc.roots.filter(id=>doc.nodes[id].name===first.value);
   if(matches.length!==1)throw new Error(t`Choose one existing object ID or unique name: ${first.value}`);
   body=matches[0];i=1;
@@ -97,6 +98,17 @@ export function parseSplitCommand(session:CadSession,tail:string):{invocation:st
   body=selected[0];
  }
  if(i>=tokens.length)throw new Error(usage);
+ if(byBody(tokens[i])){
+  const given=tokens[i+1];if(!given)throw new Error(usage);
+  const matches=doc.roots.includes(given.value)?[given.value]:doc.roots.filter(id=>doc.nodes[id].name===given.value);
+  if(matches.length!==1)throw new Error(t`Choose one existing object ID or unique name: ${given.value}`);
+  let keep:'both'|'outside'|'inside'='both',keepTool=false;const tool=matches[0];
+  for(const {value,quoted} of tokens.slice(i+2)){const word=value.toLowerCase();if(!quoted&&word==='--keep-tool')keepTool=true;else if(!quoted&&(word==='both'||word==='outside'||word==='inside'))keep=word;else throw new Error(usage);}
+  return {invocation:['split',quote(body),'by',quote(tool),...(keep==='both'?[]:[keep]),...(keepTool?['--keep-tool']:[])].join(' '),run(){
+   const {nodes}=session.state.document,name=nodes[body!].name,by=nodes[tool].name,ids=session.splitByBody(body!,tool,{keep,keepTool});
+   return t`Split ${name} by ${by}: ${ids.map(id=>session.state.document.nodes[id].name).join(', ')}.`;
+  }};
+ }
  const normal=parseSplitNormal(tokens[i++].value);
  let offset:FeatureScalar=0,keep:'both'|SplitSide='both';
  for(;i<tokens.length;i++){

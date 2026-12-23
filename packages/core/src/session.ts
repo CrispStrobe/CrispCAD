@@ -19,7 +19,7 @@ import {LOFT_INPUT_KEYS,loftInputs,loftKey,mapLoftSketches,nodeSketchIds} from '
 import type {LoftInputs} from './loft-feature.js';
 import {hasTextAlong,otherBodies} from './sketch-made.js';
 import {copyFollowedBodies} from './followed-bodies.js';
-import {MEETING_CURVES_DOCUMENT_VERSION,SPACE_RULES_DOCUMENT_VERSION,SPACE_CURVE_DOCUMENT_VERSION,OTHER_BODY_EDGES_DOCUMENT_VERSION,TEXT_ALONG_DOCUMENT_VERSION,CURVED_SKETCH_DOCUMENT_VERSION,LOFT_DOCUMENT_VERSION} from './document-version.js';
+import {KEPT_TOOL_DOCUMENT_VERSION,MEETING_CURVES_DOCUMENT_VERSION,SPACE_RULES_DOCUMENT_VERSION,SPACE_CURVE_DOCUMENT_VERSION,OTHER_BODY_EDGES_DOCUMENT_VERSION,TEXT_ALONG_DOCUMENT_VERSION,CURVED_SKETCH_DOCUMENT_VERSION,LOFT_DOCUMENT_VERSION} from './document-version.js';
 import type {SimulationSettings} from './simulation.js';
 import {mapMakerFaces} from './sketch-made.js';
 import {drawingHolds,solveDrawingFor} from './sketch-rules.js';
@@ -72,7 +72,7 @@ import {FREEFORM_DOCUMENT_VERSION,exactBodyNode} from './exact-body.js';
 import type {ExactBodyData,ExactBodyEntry} from './exact-body.js';
 import type {ExactFeature,ExactFeatureDisplay,ExactFeatureSettings} from './exact-feature.js';
 import {replaceFeatureBySource} from './exact-feature-remove.js';
-import {INSTANCE_DOCUMENT_VERSION,MAX_INSTANCES,materializeInstance,retargetedPlacement} from './instances.js';
+import {INSTANCE_DOCUMENT_VERSION,MAX_INSTANCES,leadsTo,materializeInstance,retargetedPlacement} from './instances.js';
 import {MATE_KINDS_DOCUMENT_VERSION,copiedMates,mateDocumentVersion,remapMateFaces} from './mates.js';
 import type {AssemblyMate} from './mates.js';
 function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,existing:readonly CadJoint[]):CadJoint[]{const result:CadJoint[]=[];for(const joint of joints){const next={...structuredClone(joint),id:newId(),bodyA:ids.get(joint.bodyA)!,bodyB:ids.get(joint.bodyB)!};if(next.control&&[...existing,...result].some(j=>j.control?.port===next.control!.port))next.control={port:allocateMotorPort([...existing,...result])};result.push(next);}
@@ -80,7 +80,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91|92|93|94|95|96|97|98|99|100){
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91|92|93|94|95|96|97|98|99|100|101){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -313,6 +313,25 @@ function addImportGroups(d:CadDocument,groups:readonly ImportGroup[],ids:readonl
   });
   d.assembly={...a,groups:[...(a.groups??[]),...added]};
 }
+/** A linked instance of top-level body `id` where it stands, to cut with while the body itself stays. */
+function keptTool(d:CadDocument,id:string):string{
+  const given=d.nodes[id],source=given.kind==='instance'?d.nodes[given.source]:given,next=newId();
+  if(source.reference||given.role==='hole'||source.role==='hole')throw new Error(t('A hole or a reference helper cannot be kept as a tool'));
+  if(Object.values(d.nodes).filter(n=>n.kind==='instance').length>=MAX_INSTANCES)throw new Error(t`At most ${MAX_INSTANCES} linked instances`);
+  upgradeModelFeatures(d,KEPT_TOOL_DOCUMENT_VERSION);
+  d.nodes[next]={id:next,kind:'instance',instanceVersion:1,source:source.id,name:given.name,color:given.color,transform:{position:[...given.transform.position],rotation:[...given.transform.rotation],scale:[1,1,1]}} as SolidNode;
+  return next;
+}
+/** A kept tool became a body of its own, with new ids: what is built on the cut names its faces by them from now on. */
+function renameToolFaces(d:CadDocument,id:string,map:ReadonlyMap<string,string>){
+  if(d.roots.includes(id))return;
+  for(const [key,node] of Object.entries(d.nodes)){
+    if(node.kind!=='exact-feature'||!reachesNode(d,node.source,id))continue;
+    d.nodes[key]=mapExactFeatureIds(node,old=>map.get(old));
+    const sketch=node.sketchId?d.sketches?.[node.sketchId]:undefined;
+    if(sketch&&typeof sketch.plane==='object'&&'face' in sketch.plane)d.sketches![node.sketchId!]={...sketch,plane:{...sketch.plane,face:mapFaceNameIds(sketch.plane.face,old=>map.get(old))}};
+  }
+}
 /**
  * After an edit, every linked instance must still have a top-level source (instances.ts). When the
  * source was rounded, bevelled, hollowed or had holes cut into it in place, the instances follow the
@@ -321,18 +340,19 @@ function addImportGroups(d:CadDocument,groups:readonly ImportGroup[],ids:readonl
  * mates' face names follow the copy.
  */
 function followInstanceSources(d:CadDocument,before:CadDocument){
-  if(!d.roots.some(id=>d.nodes[id]?.kind==='instance'))return;
+  const linked=[...d.roots,...Object.keys(d.nodes).filter(id=>!d.roots.includes(id))].filter(id=>d.nodes[id]?.kind==='instance');
+  if(!linked.length)return;
   const roots=new Set(d.roots),unit=(n:SolidNode)=>n.transform.scale.every(v=>v===1);
-  for(const id of [...d.roots]){
+  for(const id of linked){
     const node=d.nodes[id];
     if(node?.kind!=='instance'||roots.has(node.source)&&d.nodes[node.source].kind!=='instance')continue;
     const sourceId=node.source,source=d.nodes[sourceId];
     if(source){
       const users=d.roots.filter(r=>constructionInputs(d.nodes[r]).includes(sourceId)),user=users.length===1?d.nodes[users[0]]:undefined;
       const inPlace=!!user&&unit(user)&&(user.kind==='exact-feature'||user.kind==='boolean'&&user.inputs[0]===sourceId&&(user.operation==='subtract'||!!user.useHoleRoles&&user.inputs.slice(1).every(i=>d.nodes[i].role==='hole')));
-      if(inPlace){d.nodes[id]={...node,source:user!.id,transform:retargetedPlacement(node.transform,source.transform)};continue;}
+      if(inPlace&&!leadsTo(d,user!.id,id)){d.nodes[id]={...node,source:user!.id,transform:retargetedPlacement(node.transform,source.transform)};continue;}
     }
-    const map=materializeInstance(d,id,source?d:before,newId);
+    const map=materializeInstance(d,id,source?d:before,newId);renameToolFaces(d,id,map);
     if(d.assembly?.mates?.length)d.assembly={...d.assembly,mates:remapMateFaces(d.assembly.mates,id,old=>map.get(old))};
   }
 }
@@ -701,7 +721,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       commit('Unlink instances',d=>{
         const chosen=[...new Set(ids)];
         if(!chosen.length||!chosen.every(id=>d.nodes[id]?.kind==='instance'))throw new Error(t('Select linked instances'));
-        for(const id of chosen){const map=materializeInstance(d,id,d,newId);if(d.assembly?.mates?.length)d.assembly={...d.assembly,mates:remapMateFaces(d.assembly.mates,id,old=>map.get(old))};}
+        for(const id of chosen){const map=materializeInstance(d,id,d,newId);renameToolFaces(d,id,map);if(d.assembly?.mates?.length)d.assembly={...d.assembly,mates:remapMateFaces(d.assembly.mates,id,old=>map.get(old))};}
         return chosen;
       });
     },
@@ -1156,6 +1176,31 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       });
       return ids;
     },
+    /** Split a top-level body by another one (document version 101 when the tool stays): what lies `outside` the tool, what
+     * lies `inside` it, or both, in one Undo step. Every part follows later edits of the body and of the tool's shape. */
+    splitByBody(source:string,tool:string,options:{keep?:'both'|'outside'|'inside';keepTool?:boolean}={}):string[]{
+      const parts=!options.keep||options.keep==='both'?['outside','inside'] as const:[options.keep],ids=parts.map(()=>newId());
+      commit('Split body',d=>{
+        const body=d.nodes[source],index=d.roots.indexOf(source);
+        if(source===tool||index<0||!d.roots.includes(tool)||body.reference||d.nodes[tool].reference)throw new Error(t('Select the body to split, then the body that cuts it'));
+        if(body.role==='hole'||d.nodes[tool].role==='hole')throw new Error(t('Hole cutters cannot be split; split the body they cut'));
+        if(body.kind==='instance')throw new Error(t('Unlink this instance before splitting it'));
+        const used=options.keepTool?[source]:[source,tool];
+        if(d.joints?.some(j=>used.includes(j.bodyA)||used.includes(j.bodyB)))throw new Error(t('Detach this body’s joints before splitting it'));
+        if(d.tracers?.some(trace=>used.includes(trace.bodyId)))throw new Error(t('Remove this body’s motion tracers before splitting it'));
+        const names=new Set(d.roots.map(key=>d.nodes[key].name)),material=body.physics;
+        parts.forEach((part,i)=>{
+          const name=uniqueObjectName(part==='outside'?t`${body.name} (outside)`:t`${body.name} (inside)`,names);names.add(name);
+          // A linked instance is no operand of its own: it cuts through an instance of its part.
+          const linked=options.keepTool||d.nodes[tool].kind==='instance';
+          d.nodes[ids[i]]={id:ids[i],kind:'boolean',operation:part==='outside'?'subtract':'intersect',inputs:[source,linked?keptTool(d,tool):tool],name,color:body.color,transform:identityTransform(),
+            ...(material?{physics:{version:1,motion:material.motion,densityKgM3:material.densityKgM3,friction:material.friction,restitution:material.restitution,intent:'rigid',...(material.material?{material:material.material}:{})}}:{})} as SolidNode;
+        });
+        d.roots.splice(index,1,...ids);if(!options.keepTool){d.roots=d.roots.filter(id=>id!==tool);pruneDocument(d);}
+        return ids;
+      });
+      return ids;
+    },
     /** Move a split's plane. The other side of the same split (a split node on the same source
      * with the same plane) moves with it, so the two halves stay complementary. */
     editSplit(id:string,inputs:{normal:Vec3;offset:FeatureScalar}){
@@ -1550,20 +1595,22 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     }); },
     transform(updates: Array<{ id: string; transform: Transform }>) { commit('Transform selection', d => { for (const { id, transform } of updates) { if (!d.nodes[id]) throw new Error(t('Object does not exist'));guardConstructionEdit(d,id); const next={...d.nodes[id],transform:constrainCubeTransform(d.nodes[id],structuredClone(transform))};assertDrivenEdit(d,next);d.nodes[id]=next; } }); },
     setRole(role:'solid'|'hole',ids:readonly string[]=selection){commit('Change solid/hole role',d=>{const chosen=[...new Set(ids)];if(!chosen.length||!chosen.every(id=>d.roots.includes(id)))throw new Error(t('Select a top-level body'));if(chosen.some(id=>d.nodes[id].reference))throw new Error(t('Reference helpers cannot be hole cutters'));if(role==='hole'&&d.joints?.some(j=>chosen.includes(j.bodyA)||chosen.includes(j.bodyB)))throw new Error(t('Detach the selected bodies’ joints before changing them to holes'));d.version=Math.max(d.version,7) as CadDocument['version'];for(const id of chosen)d.nodes[id]={...d.nodes[id],role};pruneDocument(d);});},
-    combine(operation: 'union' | 'subtract' | 'intersect', ids: readonly string[] = selection) {
-      const chosen = [...new Set(ids)]; const id = newId();
+    /** `keepTools`: the bodies after the first stay as they are (document version 101). The cut follows their shape, not their place. */
+    combine(operation: 'union' | 'subtract' | 'intersect', ids: readonly string[] = selection,options:{keepTools?:boolean}={}) {
+      const chosen = [...new Set(ids)]; const id = newId(),kept=options.keepTools?chosen.slice(1):[];
+      if(kept.length&&operation==='union')throw new Error(t('Only cutting and intersecting can keep the tool'));
       commit(operation === 'subtract' ? 'Subtract (first selected is the base)' : operation, d => {
         if (chosen.length < 2 || !chosen.every(x => d.roots.includes(x))) throw new Error(t('Select at least two top-level bodies'));
         if (chosen.some(x => d.nodes[x].reference)) throw new Error(t('Reference helpers cannot be combined into printable solids'));
-        if (d.joints?.some(j => chosen.includes(j.bodyA) || chosen.includes(j.bodyB))) throw new Error(t('Detach the selected bodies’ joints before combining them'));
+        const used=chosen.filter(x=>!kept.includes(x));if (d.joints?.some(j => used.includes(j.bodyA) || used.includes(j.bodyB))) throw new Error(t('Detach the selected bodies’ joints before combining them'));
         const holes=operation==='union'?chosen.filter(id=>d.nodes[id].role==='hole'):[],solids=chosen.filter(id=>!holes.includes(id)),useHoleRoles=holes.length>0;
         const materialIds=solids.length?solids:chosen,first=materialIds[0];
         const material = d.nodes[first].physics ?? defaultPartPhysics();
-        if(materialIds.some(x=>{const p=d.nodes[x].physics??defaultPartPhysics();return p.densityKgM3!==material.densityKgM3||p.friction!==material.friction||p.restitution!==material.restitution||p.motion!==material.motion;}))throw new Error(t('Combined solids must share density, contact material and motion type. Keep different materials as separate bodies.'));
-        d.nodes[id] = { id, kind: 'boolean', operation, inputs: chosen,...(useHoleRoles?{useHoleRoles:true,...(!solids.length?{role:'hole' as const}:{})}:{}), name: operation[0].toUpperCase() + operation.slice(1), color: d.nodes[first].color, transform: identityTransform(), physics:{...material,intent:'rigid',parameters:undefined,sourcePreset:undefined,collisionHint:undefined,massOverride:undefined} };
+        if(materialIds.some(x=>{if(kept.includes(x))return false;const p=d.nodes[x].physics??defaultPartPhysics();return p.densityKgM3!==material.densityKgM3||p.friction!==material.friction||p.restitution!==material.restitution||p.motion!==material.motion;}))throw new Error(t('Combined solids must share density, contact material and motion type. Keep different materials as separate bodies.'));
+        d.nodes[id] = { id, kind: 'boolean', operation, inputs: chosen.map(x=>kept.includes(x)?keptTool(d,x):x),...(useHoleRoles?{useHoleRoles:true,...(!solids.length?{role:'hole' as const}:{})}:{}), name: operation[0].toUpperCase() + operation.slice(1), color: d.nodes[first].color, transform: identityTransform(), physics:{...material,intent:'rigid',parameters:undefined,sourcePreset:undefined,collisionHint:undefined,massOverride:undefined} };
         if(useHoleRoles)d.version=Math.max(d.version,7) as CadDocument['version'];
         const at = Math.min(...chosen.map(x => d.roots.indexOf(x)));
-        d.roots = d.roots.filter(x => !chosen.includes(x)); d.roots.splice(at, 0, id); return [id];
+        d.roots = d.roots.filter(x => !used.includes(x)); d.roots.splice(Math.min(at,d.roots.length), 0, id); return [id];
       }); return id;
     },
     separate(id: string) { commit('Separate operands', d => {
@@ -1571,7 +1618,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       if(d.joints?.some(j=>j.bodyA===id||j.bodyB===id))throw new Error(t('Detach this body’s joints before separating its operands'));
       if (JSON.stringify(node.transform) !== JSON.stringify(identityTransform())) throw new Error(t('Reset the operation transform before separating its operands'));
       if(d.version>=5&&node.provenance)for(const child of node.inputs)d.nodes[child].provenance=[...new Set([...(d.nodes[child].provenance??[]),...node.provenance])];
-      d.roots.splice(d.roots.indexOf(id), 1, ...node.inputs); delete d.nodes[id];pruneModelProvenance(d);if(d.parametric)d.parametric.bindings=d.parametric.bindings.filter(b=>b.nodeId!==id); return [...node.inputs];
+      const back=node.inputs.filter(x=>d.nodes[x].kind!=='instance');d.roots.splice(d.roots.indexOf(id), 1, ...back);pruneDocument(d);pruneModelProvenance(d);if(d.parametric)d.parametric.bindings=d.parametric.bindings.filter(b=>b.nodeId!==id); return back;
     }); },
     duplicate(ids: readonly string[] = selection, offset?: { position?: Vec3; rotation?: Vec3; scale?: Vec3 }) { commit('Duplicate', d => {
       const roots = ids.filter(id => d.roots.includes(id)); if (!roots.length) throw new Error(t('Select a top-level body'));

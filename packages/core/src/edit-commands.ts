@@ -97,10 +97,12 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
  const tokens=commandTokens(tail),doc=session.state.document;
  if(name==='union'||name==='subtract'||name==='intersect'){
   // Named bodies or the selection; subtract keeps the first as the base, as the editor does.
-  const named=tokens.length?bodiesFrom(session,tokens):undefined;
-  return {invocation:named?invocationOf(name,named.map(quote)):name,edits:true,run(target){
+  const keepTools=tokens.some(token=>isWord(token,'--keep-tool')),rest=tokens.filter(token=>!isWord(token,'--keep-tool'));
+  if(keepTools&&name==='union')throw new Error(t('Only cutting and intersecting can keep the tool'));
+  const named=rest.length?bodiesFrom(session,rest):undefined,flag=keepTools?['--keep-tool']:[];
+  return {invocation:invocationOf(name,[...(named??[]).map(quote),...flag]).trim(),edits:true,run(target){
    const label=t(name==='union'?'Union':name==='subtract'?'Subtract':'Intersect'),inputs=named??target.state.selection.filter(id=>target.state.document.roots.includes(id));
-   const before=names(target.state.document,inputs),id=target.combine(name,named??target.state.selection);
+   const before=names(target.state.document,inputs),id=target.combine(name,named??target.state.selection,{keepTools});
    return t`${label}: ${before} → ${target.state.document.nodes[id].name}.`;
   }};
  }

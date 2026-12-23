@@ -174,7 +174,7 @@ export function configuredDocument(doc:CadDocument):CadDocument{
  const next=structuredClone(doc) as CadDocument;
  // Instances of a suppressed part become copies here, so the configured model stays valid.
  let fresh=0;
- for(const id of next.roots){const n=next.nodes[id];if(n.kind==='instance'&&off.has(n.source)&&!off.has(id))materializeInstance(next,id,doc,()=>`configured-${++fresh}`);}
+ for(const id of Object.keys(next.nodes)){const n=next.nodes[id];if(n.kind==='instance'&&off.has(n.source)&&!off.has(id))materializeInstance(next,id,doc,()=>`configured-${++fresh}`);}
  next.roots=next.roots.filter(id=>!off.has(id));
  // A linked instance needs its source's construction even when the source itself is suppressed.
  const keep=new Set<string>();const visit=(id:string)=>{if(keep.has(id))return;keep.add(id);modelInputs(next.nodes[id]).forEach(visit);};next.roots.forEach(visit);

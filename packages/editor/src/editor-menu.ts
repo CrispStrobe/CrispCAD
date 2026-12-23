@@ -186,6 +186,8 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('object',4,'union','Union',{requires:'canCombine'}),
  entry('object',4,'subtract','Subtract',{requires:'canCombine'}),
  entry('object',4,'intersect','Intersect',{requires:'canCombine'}),
+ entry('object',4,'subtract-keep','Subtract, keep tool',{requires:'canCombine'}),
+ entry('object',4,'split-by-body','Split by body',{requires:'canCombine'}),
  entry('tools',0,'terminal','CAD terminal'),
  entry('tools',0,'command-palette','Command palette'),
  entry('tools',0,'code-workspace','Code workspace'),

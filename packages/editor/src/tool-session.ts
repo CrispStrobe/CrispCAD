@@ -8,7 +8,7 @@
 // copy of the model to show the exact result and once more on the model itself to apply it, with the
 // kernel's answer kept (`createResultCache`), so applying a result that is on the screen does not
 // compute it again and can never apply something else than what was shown.
-import {constructionInputs,createCadSession,exactFeatureKey,featureValue,loftKey,surfaceKey,t} from '@brickwright/cad-core';
+import {createCadSession,modelInputs,exactFeatureKey,featureValue,loftKey,surfaceKey,t} from '@brickwright/cad-core';
 import type {CadDocument,CadSession,ExactCommandHost,ExactFeatureDisplayReport,ExactKernelReport,FeatureScalar,ManufacturingMark} from '@brickwright/cad-core';
 import type {GeometryResult} from '@brickwright/cad-geometry';
 import {toolIcon,iconButton} from './icons.js';
@@ -117,7 +117,7 @@ export interface ToolSessionOptions {
  started?():void;
  ended?():void;
 }
-const isBuiltOn=(doc:CadDocument,id:string,on:string):boolean=>constructionInputs(doc.nodes[id]).some(input=>input===on||isBuiltOn(doc,input,on));
+const isBuiltOn=(doc:CadDocument,id:string,on:string):boolean=>modelInputs(doc.nodes[id]).some(input=>input===on||isBuiltOn(doc,input,on));
 type Phase='choose'|'preview'|'working'|'exact'|'failed'|'stopped'|'applying';
 /** After this long (ms) a step that still runs gets a Stop button, and a newer value replaces it. */
 const SLOW_MS=1500;

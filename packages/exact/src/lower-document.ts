@@ -8,7 +8,7 @@
 // the body and the feature. A closed mesh is the solid of its own flat faces (mesh-solid.ts).
 import {lowerLoft} from './loft.js';
 import {exactRib} from './rib.js';
-import {t,drawingRegions,constructionInputs,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,resolveEdgeGroup,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,ExactEdgeGroupError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRib,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
+import {t,drawingRegions,modelInputs,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,resolveEdgeGroup,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,ExactEdgeGroupError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRib,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
 import type {CadDocument,CodeShape,DrawnLoop,EvaluatedExactFeature,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactNeutralPlane,PlanarSketch,SketchLoop,SketchPoint,SolidNode,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactProfile,ExactSolid,NeutralPlane,PathSegment} from '@crispcad/exact-kernel';
@@ -245,7 +245,7 @@ function applyExactFeature(k:ExactKernel,doc:CadDocument,source:ExactSolid,featu
 /** Sheets lowered in one request, next to its solids. */
 const sheetCaches=new WeakMap<Map<string,ExactSolid>,Map<string,ExactSheet>>();
 const sheetCache=(cache:Map<string,ExactSolid>)=>{let sheets=sheetCaches.get(cache);if(!sheets){sheets=new Map();sheetCaches.set(cache,sheets);}return sheets;};
-const hasMesh=(doc:CadDocument,id:string):boolean=>doc.nodes[id].kind==='mesh'||constructionInputs(doc.nodes[id]).some(input=>hasMesh(doc,input));
+const hasMesh=(doc:CadDocument,id:string):boolean=>doc.nodes[id].kind==='mesh'||modelInputs(doc.nodes[id]).some(input=>hasMesh(doc,input));
 function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:Map<string,ExactSolid>,limits?:ExactFeatureLimits,named=false,breps?:BrepCache,notes:FaceNotes=faceNotes(),checks?:LoweringChecks):ExactSolid{
  const key=named?'named:'+id:id;
  const cached=cache.get(key);if(cached)return cached;

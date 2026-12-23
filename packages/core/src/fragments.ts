@@ -27,7 +27,8 @@ export function selectionFragment(input:CadDocument,selection:readonly string[])
  if(!doc.roots.length)throw new Error(t('Select an object to copy'));
  // A linked instance copied without its source becomes an independent copy of it.
  let fresh=0;
- for(const id of doc.roots){const n=doc.nodes[id];if(n.kind==='instance'&&!chosen.has(n.source)){const map=materializeInstance(doc,id,doc,()=>`${id.slice(0,80)}-part-${++fresh}`);if(doc.assembly?.mates?.length)doc.assembly={...doc.assembly,mates:remapMateFaces(doc.assembly.mates,id,old=>map.get(old))};}}
+ const inside=new Set<string>(),within=(id:string)=>{if(inside.has(id))return;inside.add(id);constructionInputs(doc.nodes[id]).forEach(within);};doc.roots.forEach(within);
+ for(const id of inside){const n=doc.nodes[id];if(n.kind==='instance'&&!chosen.has(n.source)){const map=materializeInstance(doc,id,doc,()=>`${id.slice(0,80)}-part-${++fresh}`);if(doc.assembly?.mates?.length)doc.assembly={...doc.assembly,mates:remapMateFaces(doc.assembly.mates,id,old=>map.get(old))};}}
  const keep=new Set<string>();const visit=(id:string)=>{if(keep.has(id))return;keep.add(id);const node=doc.nodes[id];constructionInputs(node).forEach(visit);};doc.roots.forEach(visit);
  for(const id of Object.keys(doc.nodes))if(!keep.has(id))delete doc.nodes[id];
  const sketches=new Set(Object.values(doc.nodes).flatMap(nodeSketchIds));for(const id of [...sketches]){const profile=doc.sketches?.[id]?.profile;if(profile?.kind==='space'&&profile.on)sketches.add(profile.on.sketch);}if(doc.sketches)doc.sketches=Object.fromEntries(Object.entries(doc.sketches).filter(([id])=>sketches.has(id)));

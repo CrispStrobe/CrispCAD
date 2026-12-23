@@ -317,7 +317,7 @@ export function exactFeatureKey(doc:CadDocument,id:string):string{
  if(node?.kind!=='exact-feature')throw new Error(t`${id} is not an exact feature`);
  const settings=evaluateExactFeature(node,doc),{order,nodes,texts,collect,visit,parametersOf}=subtreeOf(doc);
  visit(node.source);
- const others=(node.others??[]).map(visit);
+ const others=(node.others??[]).map(k=>visit(k));
  // Edge references name faces by node id; the key uses each node's position in the subtree.
  const position=(id:string)=>{const index=order.get(id);return index===undefined?undefined:`n${index}`;};
  const named:Record<string,unknown>={...mapExactFeatureIds(settings,position),...(settings.sheet?{sheet:mapExactFeatureIds(settings.sheet as Partial<ExactFeatureSettings>,position)}:{})};
@@ -337,23 +337,25 @@ function subtreeOf(doc:CadDocument,whole=false){
  const collect=(value:unknown)=>{if(typeof value==='string')texts.push(value);else if(Array.isArray(value))value.forEach(collect);else if(record(value))Object.values(value).forEach(collect);};
  // Where a construction plane lies now: a body drawn on it moves with it.
  const datumOf=(plane:PlanarSketch['plane'])=>{const datum=isDatumPlane(plane)?doc.datumPlanes?.[plane.datum]:undefined;return datum?{datum:evaluateDatumPlane(datum,doc)}:{};};
- const visit=(key:string):number=>{
+ const visit=(key:string,unplaced=false):number=>{
   const seen=order.get(key);if(seen!==undefined)return seen;
   const n=doc.nodes[key] as SolidNode;
   const {id:_id,name:_name,color:_color,physics:_physics,provenance:_provenance,generator:_generator,...geometry}=n as SolidNode&Record<string,unknown>;
   const index=nodes.length;order.set(key,index);nodes.push(null);
   const entry:Record<string,unknown>={...geometry};
+  // A kept tool stands where its instance stands, not where the tool is.
+  if(unplaced)entry.transform={scale:n.transform.scale};
   if(n.kind==='exact-feature')delete entry.display;
   // An imported body's geometry is its B-rep; its display, measures and origin follow from it.
   if(n.kind==='exact-body'){delete entry.display;delete entry.measures;delete entry.origin;entry.brep=exactBodyKey(n);}
   if(n.kind==='surface'||whole)delete entry.display;
-  if(whole&&n.kind==='instance')entry.source=doc.nodes[n.source]?visit(n.source):null;
+  if(n.kind==='instance')entry.source=doc.nodes[n.source]?visit(n.source,!whole):null;
   // A loft is known by its sketches where they lie.
   // A sweep is known by its script, which is written from its sketches.
   if(n.kind==='code')delete entry.sweep;
   if(n.kind==='loft'){for(const key of ['display','sections','guides','start','end'])delete entry[key];entry.loft=loftKey(doc,key);}
-  if(n.kind==='exact-feature'&&n.others)entry.others=n.others.map(visit);
-  if(n.kind==='boolean')entry.inputs=n.inputs.map(visit);
+  if(n.kind==='exact-feature'&&n.others)entry.others=n.others.map(k=>visit(k));
+  if(n.kind==='boolean')entry.inputs=n.inputs.map(k=>visit(k));
   if(n.kind==='mirror'||n.kind==='split'||n.kind==='rib'||n.kind==='pattern'||n.kind==='exact-feature')entry.source=visit(n.source);
   if(n.kind==='extrusion'||n.kind==='revolution'||n.kind==='rib'||n.kind==='exact-feature'&&n.sketchId){
    const sketchId=n.sketchId!,sketch=doc.sketches?.[sketchId];

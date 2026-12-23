@@ -13,7 +13,7 @@ import {checkSketchDxfWidths} from './sketch-dxf-width.js';
 import type {SketchDxfWidths} from './sketch-dxf-width.js';
 import type {SketchOutlineProfile,SketchRegionProfile} from './sketch-region.js';
 import type {SketchPoint} from './sketch-outline.js';
-import {constructionInputs} from './document.js';
+import {modelInputs} from './document.js';
 import type {CadDocument, Vec3} from './document.js';
 import {evaluateExpression, evaluateParameters} from './parameters.js';
 import {evaluateExactFeature,exactFeatureExpressions} from './exact-feature.js';
@@ -454,7 +454,7 @@ export function designGraph(doc:CadDocument):DesignGraphEntry[] {
   const entries:DesignGraphEntry[]=[];
   for(const [name,p] of Object.entries(doc.parametric?.parameters??{}))entries.push({key:`parameter:${name}`,id:name,kind:'parameter',label:name,dependencies:references(p.expression)});
   for(const s of Object.values(doc.sketches??{}))entries.push({key:`sketch:${s.id}`,id:s.id,kind:'sketch',label:s.name,dependencies:[...new Set(sketchExpressions(s).flatMap(references))]});
-  for(const n of Object.values(doc.nodes)){const deps=constructionInputs(n).map(id=>`feature:${id}`);
+  for(const n of Object.values(doc.nodes)){const deps=modelInputs(n).map(id=>`feature:${id}`);
     if(isSketchFeature(n))deps.push(`sketch:${n.sketchId}`,...sketchFeatureExpressions(n).flatMap(references));
     if(n.kind==='rib')deps.push(`sketch:${n.sketchId}`,...ribExpressions(n).flatMap(references));
     if(n.kind==='code'&&n.sweep)deps.push(...sweepSketchIds(n.sweep).map(id=>`sketch:${id}`),...sweepExpressions(n.sweep).flatMap(references));

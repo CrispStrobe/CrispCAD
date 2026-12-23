@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import {STALE_EXACT_CODE,constructionInputs,createCadSession,describeFaceName,evaluateSketch,sketchDxfLayerFields,t} from '@brickwright/cad-core';
+import {STALE_EXACT_CODE,modelInputs,createCadSession,describeFaceName,evaluateSketch,sketchDxfLayerFields,t} from '@brickwright/cad-core';
 import type {ArtworkProfileLink,CadDocument,CadSession,PlanarSketch,SketchLoop,SketchPoint,SketchProfile} from '@brickwright/cad-core';
 
 function replacement(before:SketchLoop,incoming:SketchLoop):SketchLoop;
@@ -26,7 +26,7 @@ function dependentBodies(document:CadDocument,sketchId:string):Set<string> {
  const uses=new Set(Object.values(document.nodes).filter(node=>
   'sketchId' in node&&node.sketchId===sketchId).map(node=>node.id));
  const byInput=new Map<string,string[]>();
- for(const node of Object.values(document.nodes))for(const input of constructionInputs(node)){
+ for(const node of Object.values(document.nodes))for(const input of modelInputs(node)){
   const dependents=byInput.get(input)??[];dependents.push(node.id);byInput.set(input,dependents);
  }
  for(const id of uses)for(const dependent of byInput.get(id)??[])uses.add(dependent);

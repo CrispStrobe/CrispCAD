@@ -9,7 +9,7 @@ import {iconButton} from './icons.js';
 export type BodyBarAction=
  |'round-edges'|'bevel-edges'|'hollow-body'|'sketch-on-face'|'hole'
  |'mirror'|'pattern'|'split-body'|'convert-solid'|'repair-mesh'|'lay-flat'
- |'union'|'subtract'|'intersect'|'align-bodies';
+ |'union'|'subtract'|'intersect'|'split-by-body'|'align-bodies';
 
 export interface BodyBarOptions {
  readonly session:CadSession;
@@ -19,7 +19,7 @@ export interface BodyBarOptions {
  exact():boolean;
  /** Why the exact tools cannot work on this body, or undefined when they can. */
  refusal(id:string):string|undefined;
- run(action:BodyBarAction):void;
+ run(action:BodyBarAction,options:{readonly keepTool:boolean}):void;
  /** Tell why an action is grey. */
  say(text:string):void;
 }
@@ -58,15 +58,20 @@ export function mountBodyBar(parent:HTMLElement,options:BodyBarOptions){
   {action:'union',label:t('Union'),hint:t('Combine the selected bodies into one solid'),icon:'Union',mode:'multi'},
   {action:'subtract',label:t('Subtract'),hint:t('Cut the later selected bodies out of the first'),icon:'Subtract',mode:'multi'},
   {action:'intersect',label:t('Intersect'),hint:t('Keep only the volume shared by the selected bodies'),icon:'Intersect',mode:'multi'},
+  {action:'split-by-body',label:t('Split by body'),hint:t('Split the first selected body where the others lie in it'),icon:'Split by body',mode:'multi'},
   {action:'align-bodies',label:t('Align'),hint:t('Align or distribute the selected bodies along X, Y or Z'),icon:'Align',mode:'multi'},
  ];
 
  const buttons=entries.map(entry=>{
-  const button=iconButton(entry.icon,entry.label,()=>{const why=button.dataset.refused;if(why)options.say(why);else options.run(entry.action);});
+  const button=iconButton(entry.icon,entry.label,()=>{const why=button.dataset.refused;if(why)options.say(why);else options.run(entry.action,{keepTool});});
   button.dataset.action=entry.action;bar.append(button);
   return {entry,button};
  });
- bar.append(close);
+ // While it is on, cutting, intersecting and splitting leave the body they cut with.
+ let keepTool=false;
+ const keep=iconButton('Keep tool',t('Keep the tool'),()=>{keepTool=!keepTool;keep.setAttribute('aria-pressed',String(keepTool));});
+ keep.title=t('Keep the body that cuts');keep.setAttribute('aria-pressed','false');keep.dataset.action='keep-tool';
+ bar.append(keep,close);
 
  bar.addEventListener('keydown',event=>{
   const step=event.key==='ArrowRight'||event.key==='ArrowDown'?1:event.key==='ArrowLeft'||event.key==='ArrowUp'?-1:0;if(!step)return;
@@ -99,11 +104,12 @@ export function mountBodyBar(parent:HTMLElement,options:BodyBarOptions){
     :multi;
    button.hidden=!show;
    if(show)shown++;
-   const why=entry.mode==='exact-one'?refused:undefined;
+   const why=entry.mode==='exact-one'?refused:entry.action==='split-by-body'&&nodes.length!==2?t('Select the body to split, then the body that cuts it'):undefined;
    if(why)button.dataset.refused=why;else delete button.dataset.refused;
    button.setAttribute('aria-disabled',String(!!why));
    button.title=why?`${entry.label}: ${why}`:`${entry.label}: ${entry.hint}`;
   }
+  keep.hidden=!multi;
   bar.hidden=shown===0;
  }
 

@@ -8,12 +8,16 @@
   1. Select two or more solid bodies (`Shift+Click` in the viewport or Objects tree).
   2. Click **Union**, **Subtract**, or **Intersect** directly in the **action bar** (icons at the left of the view).
   - For **Subtract**, the first selected body is kept and all subsequently selected bodies are cut out of it.
+  - **Keep the tool** (icon, stays on until pressed again): the body that cuts stays. Change its size and the cut changes with it; move it away and the cut stays where it is.
+  - **Split by body:** Select the body to split, then the one that cuts it. You get the part outside and the part inside.
   - **Align & Distribute:** With 2+ bodies selected, click **Align** in the action bar to line up **Left / Center / Right** (X), **Front / Center / Back** (Y), or **Bottom / Center / Top** (Z), or **Distribute** 3+ bodies with equal gaps.
 - **Terminal / CLI:**
   ```text
   union "Base" "Boss"
   subtract "Base" "Cutout"
   intersect "BlockA" "BlockB"
+  subtract "Block" "Pin" --keep-tool
+  split "Block" by "Pin" inside --keep-tool
   align z min "Base" "Boss"
   distribute x gaps "A" "B" "C"
   ```

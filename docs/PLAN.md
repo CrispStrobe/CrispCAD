@@ -60,7 +60,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 **P45. Feature-parity wave (direct modeling, 2D sketching, exact B-rep features, surfaces & UX).** Scoped in priority / ROI order (GUI + CLI + Code where applicable; update `docs/guide/` as each lands):
 - **P45e2 (S):** Rest of lofts: loft from a sketch on a face of a body. A loft closed into a ring needs a kernel operation first.
-- **P45j (M):** **Per-Face Appearance & PBR Material Presets** (roughness/metalness presets + studio lighting/ambient occlusion) and **Boolean `Keep Tool` / `Split Body by Body`**.
+- **P45j (M):** **Per-Face Appearance & PBR Material Presets** (roughness/metalness presets + studio lighting/ambient occlusion).
 - **P45k (M):** **Visual Bottom Feature Timeline Bar** (horizontal icon bar with drag-to-reorder and drag rollback scrubber) and **Assembly Interference Heat-Map / CSV-MD BOM Export / Animated Exploded & Mate Playback**.
 
 **P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Recurring sync (PR `#2900` open at `cb74b25431` pinning `5b8bd75a` / v85 with green CAD gates). **Done when** PR `#2900` merges to BrickWright `main` with green CAD jobs. Method and lessons:
