@@ -4,6 +4,7 @@
  * of a line or anywhere on it, in line with a point, or along a way from the last point (level, upright, running on from the
  * last curve, square to it, beside another line). What is met becomes a rule, so the sketch keeps it.
  */
+import {makerOf} from './sketch-made.js';
 import {t} from './i18n.js';
 import {TAU,at,dist,meetings,nearestOn,shapeOf} from './sketch-curves.js';
 import type {P,Shape} from './sketch-curves.js';
@@ -62,14 +63,14 @@ export function inferPlace(draft:SketchDraft,pointer:P,options:InferOptions):Dra
  if(options.off)return free([round(p[0],step),round(p[1],step)]);
  // 1. A point of the sketch, then a known place beside it.
  const points=Object.entries(draft.points).filter(([id])=>!without.has(id)&&id!==options.from);
- const near=points.map(([id,q])=>({id,q,d:dist(p,q)})).filter(e=>e.d<=tolerance).sort((a,b)=>a.d-b.d)[0];
+ const near=points.map(([id,q])=>({id,q,d:dist(p,q)})).filter(e=>e.d<=tolerance&&makerOf(draft,e.id)?.kind!=='curve').sort((a,b)=>a.d-b.d)[0];
  if(near)return {at:[...near.q],point:near.id,label:t('point'),guides:[]};
  const target=(options.targets??[]).map(s=>({s,d:dist(p,s.at)})).filter(e=>e.d<=tolerance).sort((a,b)=>a.d-b.d)[0];
  if(target)return {at:[target.s.at[0],target.s.at[1]],...(target.s.kind==='origin'?{origin:true as const}:{}),label:target.s.label,guides:[]};
  const curves=draft.curves.filter(c=>!without.has(c.id)).flatMap(c=>{const shape=shapeOf(draft,c);return shape?[{c,shape}]:[];});
  const from=options.from?draft.points[options.from]:undefined;
  // 2. The middle of a line or arc, and where two curves cross.
- for(const {c,shape} of curves)if(c.kind!=='circle'){const m=at(shape,.5);if(dist(m,p)<=tolerance)return {at:m,middle:c.id,label:t('middle'),guides:[]};}
+ for(const {c,shape} of curves)if(c.kind!=='circle'){const m=at(shape,.5);if(dist(m,p)<=tolerance&&!['curve','text'].includes(makerOf(draft,c.id)?.kind??''))return {at:m,middle:c.id,label:t('middle'),guides:[]};}
  const met=curves.map(e=>({...e,...nearestOn(e.shape,p)})).filter(e=>e.d<=tolerance).sort((a,b)=>a.d-b.d);
  for(let i=0;i<met.length;i++)for(let j=i+1;j<met.length;j++){
   const q=meetings(met[i].shape,met[j].shape).filter(q=>dist(q,p)<=tolerance&&nearestOn(met[i].shape,q).d<1e-5&&nearestOn(met[j].shape,q).d<1e-5)[0];

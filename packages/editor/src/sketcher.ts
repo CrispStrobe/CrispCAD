@@ -297,8 +297,10 @@ export function mountSketcher(options:SketcherOptions){
 
  // ---- What is under the pointer ----
  const rawAt=(event:{clientX:number;clientY:number}):SketchPoint|undefined=>{const box=viewHost.getBoundingClientRect(),hit=view.planePoint(event.clientX-box.left,event.clientY-box.top,frame.origin,frame.n);return hit&&local(hit);};
+ /** A point inside a curve or a letter: not drawn, so not met either. */
+ const within=(id:string)=>{const kind=makerOf(base,id)?.kind;return kind==='curve'||kind==='text';};
  function under(p:P,touch=false):{point?:string;curve?:string;edge?:DrawnCurve;area:number}{
-  const reach=tolerance()*(touch?1.8:1),point=Object.entries(base.points).map(([id,q])=>({id,d:dist(p,q)})).filter(e=>e.d<=reach).sort((a,b)=>a.d-b.d)[0]?.id;
+  const reach=tolerance()*(touch?1.8:1),point=Object.entries(base.points).map(([id,q])=>({id,d:dist(p,q)})).filter(e=>e.d<=reach&&!within(e.id)).sort((a,b)=>a.d-b.d)[0]?.id;
   const nearest=(from:Pick<SketchDrawingProfile,'points'|'curves'>)=>from.curves.map(c=>({c,d:nearestOnDrawn(from,c,p)?.d??Infinity})).filter(e=>e.d<=reach*.8).sort((a,b)=>a.d-b.d)[0]?.c;
   return {...(point?{point}:{}),...(nearest(base)?{curve:nearest(base)!.id}:{}),...(nearest(beside)?{edge:nearest(beside)!}:{}),area:areas().all.areas.findIndex(a=>insideDrawnRegion(p,a))};
  }
@@ -596,7 +598,7 @@ export function mountSketcher(options:SketcherOptions){
  const makerNow=():Record<string,number|string>=>{const m=maker();return !m?{}:m.kind==='rows'?{n:m.count,x:m.across,m:m.rows??1,y:m.up??m.across}:m.kind==='round'?{n:m.count,a:m.angle}:m.kind==='text'?{t:m.text,s:m.size,a:m.angle}:{};};
  let liveFor='';
  function drawLive(candidate:ReturnType<typeof measured>){
-  const list=fields(),key=`${tool}|${editing??''}|${remaking??''}|${list.map(f=>f.key).join()}|${candidate&&picked.points.length===2}`;if(!list.length){live.hidden=true;liveFor='';return;}
+  const list=fields(),key=`${tool}|${editing??''}|${remaking??''}|${list.map(f=>f.key).join()}|${candidate&&picked.points.length===2}`;if(!list.length&&!(tool==='curve'&&placed.length>1)){live.hidden=true;liveFor='';return;}
   if(liveFor!==key){
    liveFor=key;live.replaceChildren(...list.map(f=>{const wrap=el('label',''),input=el('input');input.type='text';input.inputMode=f.unit==='text'?'text':'decimal';if(f.unit==='text')input.classList.add('sketch-words');input.autocomplete='off';input.spellcheck=false;input.dataset.key=f.key;input.setAttribute('aria-label',f.unit&&f.unit!=='text'?`${f.label} (${f.unit})`:f.label);wrap.title=f.label;wrap.append(el('span','',f.sign),input);input.value=typed.get(f.key)??'';input.oninput=()=>{typed.set(f.key,input.value);input.toggleAttribute('aria-invalid',!!input.value.trim()&&!given(f.key));if(f.key==='r'&&(tool==='fillet'||tool==='chamfer')&&given('r'))corner=given('r')!.raw;draw();};return wrap;}));
    if(candidate&&picked.points.length===2)live.append(...([['Straight',t('Straight distance'),undefined],['Across',t('Distance across'),'x'],['Up',t('Distance up'),'y']] as const).map(([icon,label,way])=>{const b=iconButton(icon,label,()=>{along=way;typed.clear();liveFor='';draw();focusLive();});b.setAttribute('aria-pressed',String(along===way));return b;}));
