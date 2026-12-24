@@ -11,6 +11,24 @@ Newest first.
 
 ## 2026-12-24
 
+### Nuts, large QR codes and the knurled grip (P46, sixth and last part)
+
+- **Nut.** The ridge that cuts a nut's thread has 962 flat faces, too few for `meshForm` to read it as wound. `smoothMeshForm` now does, under the
+  same safeguard as smooth outlines (a mesh whose faces are named by number keeps them). The nut has 31 faces instead of 781 and takes 1.2 s instead of 9.
+  Faces of a wound mesh are named `<mesh>:gl<half turn>.s0.<side>.<sides>`, `gb`, `gt`.
+- **Ends of threaded holes.** `packages/exact/src/edge-bevel.ts` looks at each outline of the end face: a thread is turned from its crest inwards, a
+  threaded hole from the bore outwards, all else goes to the kernel. Before, the turned cut went round the outermost edge only: a nut would have lost its
+  six corners and nothing else. Holes made with `thread(…)` in a script, refused until now, take it too. The tool of a round leaves
+  the tangent by a thousandth of the radius, and is turned about its axis where the kernel does not get the cut.
+- **QR code.** `packages/exact/src/box-union.ts` finds the surface of eight or more joined boxes on the grid of their sides and hands it to the kernel
+  complete. The large code (285 nodes, 808 faces): 14 s before, about 2 s now, same faces and volume. Names: `<box>:gp<side>.6`. Boxes that touch
+  along an edge only, or whose faces are named by number, are joined as before. Checked against the kernel on boxes thrown together at random.
+- **Knurled grip.** New ones have triangular ridges of both hands that begin half a step apart and stop 2 mm before the ends. One solid whose rims take a
+  bevel and a round; the 24 crossing ridges take the kernel 12 to 15 s. Grips in existing projects stay as they were and are refused at once.
+- **Name tag.** Since outlines are smooth, its plate has 8 rim edges and takes 0.5 and 1 mm; the whole front face is still refused, because the letters
+  have edges 0.06 mm apart.
+- Tests: `tests/thread-rims.test.ts`, `tests/box-union.test.ts`, `tests/library-solids.test.ts`; a nut beveled in the browser in `tests/browser/view-bars.spec.ts`.
+
 ### Smooth outlines of meshes (P46, fifth part)
 
 - `packages/core/src/mesh-curves.ts`: arcs and free curves in the outlines of straight layers. A curve turns by no more than a circle of 16 sides

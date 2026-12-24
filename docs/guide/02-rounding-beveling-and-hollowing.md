@@ -64,8 +64,8 @@ A project that already has a round, a mate or a drawing on such a part keeps the
 A grey button says in its tooltip why the body cannot take it:
 
 - The mesh is **not closed**, or faces meet in more than one place: use **Repair mesh** (offered only for such meshes).
-- It is joined from parts with **many small faces that run through each other**, as the **Knurl** grip is.
-- It has **more than 2,048 flat faces** (scans, for example). Screws, threads, springs and bent tubes from the shape library work. So does a **QR** code; a large one takes some seconds. A round or bevel on the end of a thread is turned, as on a lathe: its size counts from the crest.
+- It is joined from parts with **many small faces that run through each other**, as a **Knurl** grip from an older project is. A new one works, but takes 10 to 20 seconds.
+- It has **more than 2,048 flat faces** (scans, for example). Screws, threads, springs and bent tubes from the shape library work. So does a **QR** code. A round or bevel on the end of a thread is turned, as on a lathe: its size counts from the crest, in a threaded hole from the bore outwards.
 
 ### Converting a flat-extruded mesh (like "Star component 1") to an exact solid
 

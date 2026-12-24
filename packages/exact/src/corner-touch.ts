@@ -7,7 +7,7 @@ import type {CadDocument,SolidNode} from '@brickwright/cad-core';
 
 /** How much larger, on each side (mm). */
 export const CORNER_OVERLAP=1e-4;
-interface Box {id:string;lo:number[];hi:number[]}
+export interface Box {id:string;lo:number[];hi:number[]}
 type MeshNode=Extract<SolidNode,{kind:'mesh'}>;
 
 /** The box a mesh is, in the frame of the union, or undefined for any other shape or a turned one. */
@@ -19,10 +19,18 @@ function boxOf(node:MeshNode):Box|undefined{
  return corners.size===8?{id:node.id,lo:lo.map((v,a)=>v+position[a]),hi:hi.map((v,a)=>v+position[a])}:undefined;
 }
 const still=(node:SolidNode)=>node.transform.position.every(v=>!v)&&node.transform.rotation.every(v=>!v)&&node.transform.scale.every(v=>v===1);
+/** What union `id` joins, through the unions within it that are not moved: its boxes, and all else. Undefined for other bodies. */
+export function unionParts(doc:CadDocument,id:string):{boxes:Box[];others:string[]}|undefined{
+ const top=doc.nodes[id];if(top.kind!=='boolean'||top.operation!=='union'||top.useHoleRoles)return;
+ const boxes:Box[]=[],others:string[]=[],visit=(key:string)=>{
+  const node=doc.nodes[key],box=node.kind==='mesh'&&!node.surface?boxOf(node):undefined;
+  if(box)boxes.push(box);else if(node.kind==='boolean'&&node.operation==='union'&&!node.useHoleRoles&&still(node))node.inputs.forEach(visit);else others.push(key);
+ };
+ top.inputs.forEach(visit);return {boxes,others};
+}
 /** The document with the boxes of union `id` that touch at edges only made to overlap, or undefined when there are none. */
 export function overlapCorners(doc:CadDocument,id:string):CadDocument|undefined{
- const boxes:Box[]=[],visit=(key:string)=>{const node=doc.nodes[key];if(node.kind==='mesh'){const box=boxOf(node);if(box)boxes.push(box);}else if(node.kind==='boolean'&&node.operation==='union'&&!node.useHoleRoles&&still(node))node.inputs.forEach(visit);};
- const top=doc.nodes[id];if(top.kind!=='boolean'||top.operation!=='union'||top.useHoleRoles)return;top.inputs.forEach(visit);if(boxes.length<2)return;
+ const boxes=unionParts(doc,id)?.boxes;if(!boxes||boxes.length<2)return;
  const near=1e-5,step=5e-4,filled=(p:readonly number[])=>boxes.some(({lo,hi})=>p.every((v,a)=>v>lo[a]&&v<hi[a]));
  // Layers with a touch: the axis of the edge and the extent along it.
  const layers:{axis:number;lo:number;hi:number}[]=[];

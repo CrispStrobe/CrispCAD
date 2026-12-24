@@ -36,13 +36,18 @@ test('the bar for a chosen face is the same: icons only, in the same place, with
  await page.keyboard.press('Escape');await expect(page.locator('.body-bar')).toHaveAttribute('data-dock','right');
 });
 
-test('a Dovetail and a spring take a round, and a knurled grip says why it does not',async({page},info)=>{
+test('a Dovetail, a spring, a nut and a knurled grip take a round',async({page},info)=>{
  await start(page,'Dovetail');const {body}=bars(page),m=modelling(page,info),round=body.getByRole('button',{name:'Round',exact:true});
  await expect(round).toHaveAttribute('aria-disabled','false');await expect(body.getByRole('button',{name:'Repair mesh'})).toHaveCount(0);
  await m.press(round);await expect(page.locator('.main[data-tool]')).toBeVisible({timeout:90_000});await page.screenshot({path:`test-results/dovetail-round-${info.project.name}.png`});
  await page.keyboard.press('Escape');
  await start(page,'Spring');await expect(round).toHaveAttribute('aria-disabled','false');
- await start(page,'Knurl');await expect(round).toHaveAttribute('aria-disabled','true');await expect(round).toHaveAttribute('title',/Too many small faces/);
+ for(const name of ['Knurl','Nut']){await start(page,name);await expect(round).toHaveAttribute('aria-disabled','false');}
+ if(info.project.use.hasTouch)return;
+ await page.getByRole('button',{name:'Terminal',exact:true}).click();const input=page.getByRole('region',{name:'CAD terminal',exact:true}).getByRole('combobox',{name:'CAD command'});
+ const saved=()=>page.evaluate(()=>{const d=JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!),n=d.nodes[d.roots.at(-1)];return `${n.name} ${n.kind} ${n.id}`;});
+ await expect.poll(saved).toMatch(/^Nut boolean /);await input.fill(`chamfer 0.6 "${(await saved()).split(' ').at(-1)}" --face z`);await input.press('Enter');await expect.poll(saved,{timeout:90_000}).toMatch(/ exact-feature /);
+ await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');await page.waitForTimeout(500);await page.screenshot({path:`test-results/nut-bevel-${info.project.name}.png`});
 });
 
 test('a heart has one smooth side round each half, and its whole front takes a round',async({page},info)=>{

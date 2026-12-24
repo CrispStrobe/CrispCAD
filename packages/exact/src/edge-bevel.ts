@@ -44,18 +44,46 @@ function runOut(k:ExactKernel,{edges,faces}:ExactTopology,index:number,width:num
  const prism=k.extrude(k.profile.polygon([flip?[...corners].reverse():corners]),length+reach[0]+reach[1]+(reach[0]?slack:0)+(reach[1]?slack:0));
  return place(k,prism,x,y,along,[0,1,2].map(i=>start[i]-along[i]*(reach[0]+(reach[0]?slack:0))) as unknown as Vec3);
 }
+/** The outlines of a flat face, each as the numbers of its edges in no order; the first is the outer one. */
+function outlinesOf({edges}:ExactTopology,face:number):number[][]{
+ const loops:{edges:number[];ends:Vec3[];size:number}[]=[];
+ for(const [i,edge] of edges.entries()){
+  if(!edge.faces.includes(face))continue;const ps=edge.points as readonly Vec3[],ends=edge.closed?[]:[ps[0],ps[ps.length-1]],near=1e-5*Math.max(1,...ps[0].map(Math.abs));
+  const met=loops.filter(l=>l.ends.some(p=>ends.some(q=>size(sub(p,q))<near)));
+  loops.push({edges:[...met.flatMap(l=>l.edges),i],ends:[...met.flatMap(l=>l.ends),...ends],size:0});for(const l of met)loops.splice(loops.indexOf(l),1);
+ }
+ for(const loop of loops){const ps=loop.edges.flatMap(i=>edges[i].points as readonly Vec3[]);loop.size=size([0,1,2].map(a=>Math.max(...ps.map(p=>p[a]))-Math.min(...ps.map(p=>p[a]))) as unknown as Vec3);}
+ return loops.sort((p,q)=>q.size-p.size).map(l=>l.edges);
+}
+/** How near an edge comes to a point. */
+const reachTo=(points:readonly Vec3[],at:Vec3)=>points.slice(1).reduce((least,b,i)=>{const a=points[i],d=sub(b,a),l=dot(d,d),u=l?Math.max(0,Math.min(1,dot(sub(at,a),d)/l)):0;return Math.min(least,size(sub(at,[a[0]+d[0]*u,a[1]+d[1]*u,a[2]+d[2]*u])));},Infinity);
+/** The turned cuts for those chosen edges that are the end of a thread or of a threaded hole, and the edges left for the kernel;
+ * undefined when there is no such end. */
+function threadEnds(k:ExactKernel,topology:ExactTopology,chosen:readonly number[],width:number,round=false,nudge=0):{cuts:ExactSolid[];rest:number[]}|undefined{
+ const cuts:ExactSolid[]=[],done=new Set<number>();
+ for(const [index,face] of topology.faces.entries()){
+  if(face.surface!=='plane'||!topology.edges.some((e,i)=>e.curve!=='line'&&e.curve!=='circle'&&e.faces.includes(index)&&chosen.includes(i)))continue;
+  const outlines=outlinesOf(topology,index);
+  for(const [i,outline] of outlines.entries())if(outline.every(e=>chosen.includes(e)&&!done.has(e))){
+   const cut=threadEnd(k,topology,index,outline,width,round,nudge,i?outlines.filter(o=>o!==outline).flat().map(e=>({edge:e,chosen:chosen.includes(e)})):undefined);
+   if(cut){cuts.push(cut);outline.forEach(e=>done.add(e));}
+  }
+ }
+ return cuts.length?{cuts,rest:chosen.filter(e=>!done.has(e))}:undefined;
+}
 /** The turned cut that bevels or rounds the end of a thread, as on a lathe: `width` from the crest inwards and along the axis. The outline
  * of such an end is an arc of the core and the flanks, cut to spirals; at the tip of the ridge no bevel along the edges closes.
- * Undefined unless all edges of one flat end are chosen and the faces beside its spirals wind on (a flat cam has upright ones). */
-function threadEnd(k:ExactKernel,{edges,faces}:ExactTopology,chosen:readonly number[],width:number,round=false):ExactSolid|undefined{
- const index=faces.findIndex((face,i)=>face.surface==='plane'&&chosen.length>1&&edges.every((e,j)=>e.faces.includes(i)===chosen.includes(j)));if(index<0)return undefined;
- const normal=unit(faces[index].normal as Vec3),mine=chosen.map(i=>edges[i]),arc=mine.find(e=>e.curve==='circle'),center=arc&&circleMiddle(arc.points as readonly Vec3[]);if(!center)return undefined;
+ * With `others` (the other edges of the face) it is the end of a threaded hole, and the cut goes outwards from the bore.
+ * Undefined unless the faces beside its spirals wind on (a flat cam has upright ones). */
+function threadEnd(k:ExactKernel,{edges,faces}:ExactTopology,index:number,outline:readonly number[],width:number,round:boolean,nudge:number,others?:readonly {edge:number;chosen:boolean}[]):ExactSolid|undefined{
+ const normal=unit(faces[index].normal as Vec3),mine=outline.map(i=>edges[i]),arc=mine.find(e=>e.curve==='circle')??mine.find(e=>isArc(e.points as readonly Vec3[])),center=arc&&circleMiddle(arc.points as readonly Vec3[]);if(!center)return undefined;
  const x=unit(sub(arc!.points[0] as Vec3,center)),y=cross(normal,x),polar=(p:Vec3)=>{const d=sub(p,center);return [Math.hypot(dot(d,x),dot(d,y)),Math.atan2(dot(d,y),dot(d,x))] as const;};
  const outer=Math.max(...mine.flatMap(e=>e.points.map(p=>polar(p as Vec3)[0]))),near=1e-3*outer,full=2*Math.PI;let spirals=0;
  for(const edge of mine){
   if(edge.curve==='circle'||edge.curve==='line')continue;
   // Distance grows evenly with the angle.
   const at=(edge.points as readonly Vec3[]).map(polar),angles=[at[0][1]];for(let i=1;i<at.length;i++)angles.push(angles[i-1]+at[i][1]-at[i-1][1]-full*Math.round((at[i][1]-at[i-1][1])/full));
+  if(at.every(p=>Math.abs(p[0]-at[0][0])<1e-5*outer))continue;
   const last=at.length-1,turn=angles[last]-angles[0],rate=(at[last][0]-at[0][0])/turn;if(!(Math.abs(turn)>.1&&Math.abs(rate)>1e-6))return undefined;
   if(at.some((p,i)=>Math.abs(p[0]-at[0][0]-rate*(angles[i]-angles[0]))>near))return undefined;
   const side=edge.faces.find(f=>f!==index),winds=edges.some(e=>e.faces.includes(side!)&&e.points.some(p=>{const [r,a]=polar(p as Vec3),t=((a-angles[0])*Math.sign(turn)%full+full)%full;return t<Math.abs(turn)&&Math.abs(r-at[0][0]-rate*Math.sign(turn)*t)>10*near;}));
@@ -63,6 +91,16 @@ function threadEnd(k:ExactKernel,{edges,faces}:ExactTopology,chosen:readonly num
  }
  if(!spirals||!(width<outer))return undefined;
  const over=Math.max(.05,width*.1);
+ if(others){
+  const inner=Math.min(...mine.flatMap(e=>e.points.map(p=>polar(p as Vec3)[0]))),deep=Math.max(...edges.flatMap(e=>e.points.map(p=>-dot(sub(p as Vec3,center),normal))));
+  // Room for the cut, and for what the kernel makes along the other edges.
+  if(!(inner>near)||!(width<deep)||others.some(({edge,chosen})=>reachTo(edges[edge].points as readonly Vec3[],center)<=inner+width*(chosen?2:1)+near))return undefined;
+  const set=(tool:ExactSolid)=>place(k,nudge?k.rotate(tool,[0,0,1],nudge*37):tool,x,y,normal,center);
+  if(!round)return set(k.revolve(k.profile.polygon([[[0,-width-inner],[inner+width+over,over],[0,over]]]),360));
+  // A thousandth of the radius off, so that the round meets the bore and the end at a small angle: the kernel cuts with no tool that only touches.
+  const off=width*(1+nudge)*1e-3,wall=k.translate(k.subtract(k.cylinder(inner+3*width,6*width),k.cylinder(inner-off,8*width)),[0,0,off-3*width]),rim=k.topology(wall).edges.flatMap((e,i)=>e.points.every(p=>Math.abs(p[2]-off)<1e-6*Math.max(1,width)&&Math.hypot(p[0],p[1])<inner+width)?[i]:[]);
+  return set(k.subtract(k.translate(k.cylinder(inner+width+over,width+over),[0,0,(over-width)/2]),k.fillet(wall,width,{edgeIndices:rim})));
+ }
  if(round){
   // What stands out of a cylinder with a rounded rim: its round meets the end and the crest without a step.
   const core=k.fillet(k.translate(k.cylinder(outer,6*width),[0,0,-3*width]),width,{faceNormal:[0,0,1]});
@@ -75,6 +113,11 @@ function threadEnd(k:ExactKernel,{edges,faces}:ExactTopology,chosen:readonly num
 function circleMiddle(points:readonly Vec3[]):Vec3|undefined{
  if(points.length<3)return undefined;const a=points[0],u=sub(points[Math.floor(points.length/3)],a),v=sub(points[Math.floor(points.length*2/3)],a),n=cross(u,v),nn=dot(n,n);if(!(nn>1e-18))return undefined;
  const p=cross(n,u),q=cross(v,n),s=dot(v,v)/(2*nn),t=dot(u,u)/(2*nn);return [0,1,2].map(i=>a[i]+p[i]*s+q[i]*t) as unknown as Vec3;
+}
+/** Whether a general curve is an arc: the crest and the root of a thread in a script are such curves. */
+function isArc(points:readonly Vec3[]):boolean{
+ const middle=points.length>4?circleMiddle(points):undefined;if(!middle)return false;
+ const r=size(sub(points[0],middle));return points.every(p=>Math.abs(size(sub(p,middle))-r)<1e-6*r)&&size(sub(points[points.length-1],points[0]))>.05*r;
 }
 /** Turn a solid's axes to x, y, z and move its origin. */
 function place(k:ExactKernel,solid:ExactSolid,x:Vec3,y:Vec3,z:Vec3,at:Vec3):ExactSolid{
@@ -91,14 +134,24 @@ function chosenEdges({edges,faces}:ExactTopology,choice:Exclude<NonNullable<Edge
  const way=unit(choice.faceNormal as Vec3),found=faces.flatMap((face,i)=>face.surface==='plane'&&size(sub(unit(face.normal as Vec3),way))<1e-6?[i]:[]);
  return found.length===1?edges.flatMap((e,i)=>e.faces.includes(found[0])?[i]:[]):undefined;
 }
+/** The body with its thread ends turned, its other edges made by `along` first; undefined when no thread ends there. Where the kernel
+ * does not get the cut, the tool is turned a little about its axis: the same shape, its seams elsewhere. */
+function turn(k:ExactKernel,source:ExactSolid,ends:(nudge:number)=>ReturnType<typeof threadEnds>,along:(rest:number[])=>ExactSolid,error:unknown):ExactSolid|undefined{
+ let base:ExactSolid|undefined;
+ for(let nudge=0;nudge<3;nudge++){
+  const found=ends(nudge);if(!found)return;const {cuts,rest}=found;base??=rest.length?along(rest):source;
+  try{const made=k.subtract(base,...cuts);if(k.solidCount(made)===k.solidCount(source)&&k.volume(made)<k.volume(base)&&k.isValid(made))return made;}
+  catch(failed){if(!(failed instanceof ExactKernelError))throw failed;}
+ }
+ throw error;
+}
 /** `k.fillet`, also on the end of a thread. */
 export function filletEdges(k:ExactKernel,source:ExactSolid,radius:Parameters<ExactKernel['fillet']>[1],edges?:EdgeChoice):ExactSolid{
  try{return k.fillet(source,radius,edges);}
  catch(error){
   if(!(error instanceof ExactKernelError)||error.code!=='kernel-failure'||!edges||edges==='all'||typeof radius!=='number')throw error;
-  const topology=k.topology(source),chosen=chosenEdges(topology,edges),turned=chosen&&threadEnd(k,topology,chosen,radius,true);if(!turned)throw error;
-  const made=k.subtract(source,turned);if(k.solidCount(made)!==k.solidCount(source)||!(k.volume(made)<k.volume(source))||!k.isValid(made))throw error;
-  return made;
+  const topology=k.topology(source),chosen=chosenEdges(topology,edges),turned=chosen&&turn(k,source,nudge=>threadEnds(k,topology,chosen,radius,true,nudge),rest=>k.fillet(source,radius,{edgeIndices:rest}),error);if(!turned)throw error;
+  return turned;
  }
 }
 /** `k.chamfer`, also on straight edges whose end runs into the crease between two roundings, and on the end of a thread. */
@@ -108,11 +161,7 @@ export function chamferEdges(k:ExactKernel,source:ExactSolid,width:number,edges?
   if(!(error instanceof ExactKernelError)||error.code!=='kernel-failure'||!edges||edges==='all')throw error;
   const topology=k.topology(source),chosen=chosenEdges(topology,edges);if(!chosen)throw error;
   const reference=options&&('faceIndices' in options.reference?options.reference.faceIndices:undefined);if(options&&!reference)throw error;
-  const turned=options?undefined:threadEnd(k,topology,chosen,width);
-  if(turned){
-   const made=k.subtract(source,turned);if(k.solidCount(made)!==k.solidCount(source)||!(k.volume(made)<k.volume(source))||!k.isValid(made))throw error;
-   return made;
-  }
+  const turned=options?undefined:turn(k,source,nudge=>threadEnds(k,topology,chosen,width,false,nudge),rest=>chamferEdges(k,source,width,{edgeIndices:rest}),error);if(turned)return turned;
   const beside=(index:number)=>{
    if(!options)return width;if(options.distance2!==undefined)return options.distance2;
    // The angle at the measured face: the bevel, the two faces and the edge make a triangle.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Library shapes that are joined from many meshes: the QR code as an exact solid, the knurled grip refused at once.
+// Library shapes that are joined from many meshes: the QR code as an exact solid, and the knurled grip.
 import {beforeAll,describe,expect,it} from 'vitest';
 import {createCadSession,createCommandRunner,createDocument,crowdedMeshes,meshSolidRefusal} from '@brickwright/cad-core';
 import type {CadDocument,ExactCommandHost,SolidNode} from '@brickwright/cad-core';
@@ -40,12 +40,24 @@ describe('library shapes of many parts',()=>{
   const session=createCadSession(doc,{kernels:[exactKernelIdentity]});await createCommandRunner(session,{exact:host}).runAsync(`chamfer 0.3 "${doc.roots[0]}" --face -z`);
   const now=session.state.document;expect(now.nodes[now.roots[0]].kind).toBe('exact-feature');expect(volume(now)).toBeLessThan(before);expect(volume(now)).toBeGreaterThan(before*.99);
  },120_000);
- it('the knurled grip says at once why not',()=>{
-  const doc=constructionDocument('knurl','Grip','#888888','ABC'),start=performance.now();
-  expect(meshSolidRefusal(doc,doc.roots[0])).toMatch(/Too many small faces/);expect(()=>volume(doc)).toThrow(/Too many small faces/);expect(performance.now()-start).toBeLessThan(5000);
+ it('the knurled grip is one exact solid, and its rim takes a bevel and a round',async()=>{
+  const doc=constructionDocument('knurl','Grip','#888888','ABC'),id=doc.roots[0];expect(meshSolidRefusal(doc,id)).toBeUndefined();
+  const before=volume(doc);expect(before).toBeGreaterThan(Math.PI*144*25+150);expect(before/mesh.evaluate(doc).bodies[0].volume).toBeCloseTo(1,2);
+  // A ring of 0.5 by 0.5 mm, halved, on a rim of 12 mm: no ridge runs into it.
+  const session=createCadSession(doc,{kernels:[exactKernelIdentity]});await createCommandRunner(session,{exact:host}).runAsync(`chamfer 0.5 "${id}" --face +z`);
+  expect(before-volume(session.state.document)).toBeCloseTo(Math.PI*(144*.5-(.5/3)*(144+11.5**2+12*11.5)),2);
+ },240_000);
+ it('ridges whose flat faces something counts are refused at once, and so are too many flat ones',()=>{
+  const doc=constructionDocument('knurl','Grip','#888888','ABC'),id=doc.roots[0],top=doc.nodes[id] as Extract<SolidNode,{kind:'boolean'}>;
+  // The same ridges once more, a little further round.
+  for(const input of [...top.inputs.slice(1)]){const node=structuredClone(doc.nodes[input]);node.id=`${input}-2`;node.transform.rotation=[0,0,7];doc.nodes[node.id]=node;top.inputs.push(node.id);}
+  const ridges=Object.values(doc.nodes).filter(n=>n.kind==='mesh').map(n=>n.id);
+  expect(crowdedMeshes(doc,id)).toBeUndefined();expect(crowdedMeshes(doc,id,true)).toMatch(/Too many small faces/);
+  const counted={...doc,metadata:{note:ridges.map(r=>`${r}:f1`).join(' ')}} as unknown as CadDocument,start=performance.now();
+  expect(meshSolidRefusal(counted,id)).toMatch(/Too many small faces/);expect(()=>volume(counted)).toThrow(/Too many small faces/);expect(performance.now()-start).toBeLessThan(5000);expect(crowdedMeshes(doc,id)).toBeUndefined();
  },30_000);
- it('no other shape of the library is refused for that',()=>{
+ it('no shape of the library is refused for that',()=>{
   const refused=advancedCatalog.flatMap(entry=>{const id=(entry as unknown as {id?:string}).id??(entry as unknown as string[])[0];let doc:CadDocument;try{doc=constructionDocument(id,'P','#888888','ABC');}catch{return [];}return Object.keys(doc.nodes).some(key=>crowdedMeshes(doc,key))?[id]:[];});
-  expect(refused).toEqual(['knurl']);
+  expect(refused).toEqual([]);
  },60_000);
 });

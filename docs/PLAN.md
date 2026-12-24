@@ -81,11 +81,6 @@ help, and what they stumbled on is fixed or listed.
 **P28b, P29b, P38b. Printing, measured (needs the owner's printer).** Coupons of the fits printed; bed-split pins printed on a real
 joint; a real weighed and timed print against the estimate. **Done when** each measurement is in the profile or HISTORY.md. List: [PRINTING.md](PRINTING.md).
 
-**P46. Library parts that still take no Round (M).** Closed meshes are exact solids, round ones with true circles (`packages/core/src/mesh-form.ts`). Left:
-- The knurled grip is refused at once: its bars start in pairs at the same points and leave slivers (3e-9 mm²) the kernel cannot use, also as smooth lofts. **Done when** new grips are made of bars that do not start together, and take a bevel on their rim.
-- A large QR code (291 bars) takes about 14 s to become exact, a small one 3 s. **Done when** the large one takes under 5 s, e.g. joined row by row.
-- Rims in unions of turned and other parts (nut, name tag) stay faceted.
-
 **P41. Small follow-ups (each S, take along).**
 - P23: kernel faults still in USD BRep 1.0.2 (elbow with a ball, refused by the P23a guard; non-square rounded corners up to
   0.24 % off): look again at the next USD BRep release.

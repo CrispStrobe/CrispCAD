@@ -65,18 +65,40 @@ function rimSource(loops:readonly MeshLoop[]):OutlineSource{
  // Every edge of the rim comes from one of them; a curve stands a little off its straight sides.
  return middle=>{let id='',least=Infinity;for(const part of parts){const d=part.far(middle);if(d<least){least=d;id=part.id;}}return id?{d:0,id}:undefined;};
 }
-/** The straight layers of a mesh with true curves in their outlines, its faces named after them, or undefined where the kernel does not
+/** The faces of a wound body: `b` and `t` at its ends, else `l<piece>.` and the side of the section (`c` for a wire). */
+function nameWound(k:ExactKernel,solid:ExactSolid,form:Extract<MeshForm,{kind:'wound'}>):ExactSolid{
+ const {radius,pitch,turns,left,start,base,section}=form,sense=left?-1:1,full=2*Math.PI,pieces=pitch?Math.max(1,Math.ceil(turns*2-1e-9)):1;
+ const sides='loops' in section?section.loops.flatMap((loop,l)=>loop.map((a,i)=>({id:`s${l}.${i}.${loop.length}`,a,b:loop[(i+1)%loop.length]}))):[];
+ return k.nameFaces(solid,k.topology(solid).faces.map(({surface,point:[x,y,z],normal})=>{
+  const r=Math.hypot(x,y),around=(normal[1]*x-normal[0]*y)/r*sense;if(surface==='plane'&&Math.abs(around)>.5)return around>0?'t':'b';
+  const part=((sense*(Math.atan2(y,x)-start)/full)%1+1)%1;let best={d:Infinity,turn:0,id:'c'};
+  for(let turn=-1;turn<=(pitch?turns+1:0);turn++){
+   const up=z-base-pitch*(part+turn);
+   if('wire' in section){const d=Math.abs(Math.hypot(r-radius,up)-section.wire);if(d<best.d)best={d,turn,id:'c'};}
+   for(const {id,a,b} of sides){const u=b[0]-a[0],v=b[1]-a[1],at=Math.max(0,Math.min(1,((r-a[0])*u+(up-a[1])*v)/(u*u+v*v))),d=Math.hypot(r-a[0]-at*u,up-a[1]-at*v);if(d<best.d)best={d,turn,id};}
+  }
+  return `l${Math.max(0,Math.min(pieces-1,Math.floor((part+best.turn)/turns*pieces)))}.${best.id}`;
+ }));
+}
+/** What the mesh of a wound body may lack of it: the steps round Z, and the sides of a round section. */
+function woundLoss({steps,section}:Extract<MeshForm,{kind:'wound'}>):number{
+ const short=(n:number)=>Math.sin(2*Math.PI/n)/(2*Math.PI/n);
+ return 1/short(steps)/short('wire' in section?section.sides:Math.max(16,...section.loops.map(l=>l.length)));
+}
+/** The straight layers of a mesh with true curves in their outlines, or its winding about Z, its faces named after them, or undefined where the kernel does not
  * get the body the mesh shows. */
 export function smoothMeshSolid(k:ExactKernel,positions:ArrayLike<number>,indices:ArrayLike<number>):ExactSolid|undefined{
- const form=smoothMeshForm(positions,indices);if(form?.kind!=='layers')return;
+ const form=smoothMeshForm(positions,indices);if(form?.kind!=='layers'&&form?.kind!=='wound')return;
  try{
+  let volume=0;
+  for(let i=0;i<indices.length;i+=3){const [a,b,c]=[0,1,2].map(j=>[0,1,2].map(x=>positions[3*indices[i+j]+x]));volume+=(a[0]*(b[1]*c[2]-b[2]*c[1])+a[1]*(b[2]*c[0]-b[0]*c[2])+a[2]*(b[0]*c[1]-b[1]*c[0]))/6;}
+  if(form.kind==='wound'){const solid=wound(k,form),more=k.volume(solid)/volume;return more>1-1e-3&&more<woundLoss(form)+1e-3?nameWound(k,solid,form):undefined;}
   let most=0;
   const layers=form.layers.map(({from,to,loops},i)=>{
    for(const loop of loops)most+=(to-from)*('circle' in loop?(Math.PI-loop.circle.sides/2*Math.sin(2*Math.PI/loop.circle.sides))*loop.circle.radius**2:loop.curves?outlineLoss(loop.points,loop.curves).area:0);
    return k.translate(nameExtruded(k,k.extrude(region(k,loops),to-from),rimSource(loops),form.layers.length>1?`l${i}.`:''),[0,0,from]);
   });
-  const solid=layers.length>1?k.union(layers[0],...layers.slice(1)):layers[0];let volume=0;
-  for(let i=0;i<indices.length;i+=3){const [a,b,c]=[0,1,2].map(j=>[0,1,2].map(x=>positions[3*indices[i+j]+x]));volume+=(a[0]*(b[1]*c[2]-b[2]*c[1])+a[1]*(b[2]*c[0]-b[0]*c[2])+a[2]*(b[0]*c[1]-b[1]*c[0]))/6;}
+  const solid=layers.length>1?k.union(layers[0],...layers.slice(1)):layers[0];
   if(Math.abs(k.volume(solid)-volume)>most*1.01+1e-6*volume)return;
   return turnedTo(k,solid,form.axis);
  }catch(error){if(error instanceof ExactKernelError)return;throw error;}

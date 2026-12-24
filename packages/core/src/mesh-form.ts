@@ -143,7 +143,7 @@ function findForm(positions:ArrayLike<number>,indices:ArrayLike<number>):MeshFor
 }
 
 const smooth=new WeakMap<object,{form?:MeshForm}>();
-/** The same mesh with the arcs and free curves in its outlines, or undefined when it has none. */
+/** The same mesh with the arcs and free curves in its outlines, or wound about Z as a whole, or undefined when it has none. */
 export function smoothMeshForm(positions:ArrayLike<number>,indices:ArrayLike<number>):MeshForm|undefined{
  let kept=smooth.get(positions);
  if(!kept){
@@ -153,6 +153,8 @@ export function smoothMeshForm(positions:ArrayLike<number>,indices:ArrayLike<num
    if(plain.kind==='faces'||plain.kind==='layers'){
     const {points,faces}=plain.kind==='faces'?plain:meshFaces(positions,indices,MAX_TRIANGLES);let size=0;for(const p of points)size=Math.max(size,...p.map(Math.abs));
     for(const axis of plain.kind==='layers'?[plain.axis]:[2,0,1]){const form=layered(points,faces,axis,Math.max(1e-5,size*1e-6),true);if(form){kept.form=form;break;}}
+    // A ridge or a tube too small to be wound in meshForm (a nut's thread); fewer steps to a turn are meant as corners.
+    if(!kept.form&&plain.kind==='faces'){const wound=woundForm(positions,indices);if(wound&&wound.steps>=MIN_SIDES-1e-6)kept.form=wound;}
    }
   }catch{/* Not a solid: meshForm says why. */}
  }
@@ -184,24 +186,25 @@ function checked(positions:readonly number[],indices:readonly number[]){
 /** Whether a mesh is a closed solid with its faces outwards: then there is nothing to repair. */
 export const isClosedMesh=(positions:readonly number[],indices:readonly number[])=>checked(positions,indices).closed;
 /** Joining meshes takes the exact kernel as long as their flat faces could cross. No more of that than two meshes of the largest
- * size have between them: the knurled grip has more, and kept the kernel busy for two minutes before it failed. */
+ * size have between them: the knurled grip once had more, and kept the kernel busy for two minutes before it failed. */
 const MAX_CROSSINGS=MAX_MESH_SOLID_FACES**2;
 const flatFaces=(form:MeshForm)=>form.kind==='faces'?form.faces.length:form.kind==='turned'?form.contours.flat().length:form.kind==='wound'?6:form.layers.reduce((n,l)=>n+2+l.loops.reduce((m,loop)=>m+('circle' in loop?1:loop.points.length),0),0);
-const crowds=new WeakMap<object,{nodes:readonly SolidNode[];reason?:string}>();
-/** Why a combination has too many crossing faces for the exact kernel, or undefined. */
-export function crowdedMeshes(document:CadDocument,id:string):string|undefined{
+const crowds=new WeakMap<object,Map<string,{nodes:readonly SolidNode[];reason?:string}>>();
+/** Why a combination has too many crossing faces for the exact kernel, or undefined. A ridge wound about Z counts with its few true
+ * faces, unless something counts its flat ones; `flat` asks for all of them by their flat faces. */
+export function crowdedMeshes(document:CadDocument,id:string,flat=false):string|undefined{
  const top=document.nodes[id];if(top?.kind!=='boolean')return;
  const nodes:SolidNode[]=[],parts:{node:Extract<SolidNode,{kind:'mesh'}>;chain:Transform[]}[]=[];
  const visit=(key:string,chain:Transform[])=>{const node=document.nodes[key];if(!node||nodes.includes(node)&&node.kind!=='mesh')return;nodes.push(node);if(node.kind==='mesh'){if(!node.surface)parts.push({node,chain:[node.transform,...chain]});}else if(node.kind==='boolean')for(const input of node.inputs)visit(input,[node.transform,...chain]);};
  for(const input of top.inputs)visit(input,[]);
- const kept=crowds.get(top);if(kept&&kept.nodes.length===nodes.length&&kept.nodes.every((n,i)=>n===nodes[i]))return kept.reason;
- const sizes=parts.map(({node})=>{try{return flatFaces(meshForm(node.positions,node.indices));}catch{return 0;}}),total=sizes.reduce((a,b)=>a+b,0);let reason:string|undefined;
+ const numbered=flat?undefined:numberedMeshes(document),own=crowds.get(top)??new Map<string,{nodes:readonly SolidNode[];reason?:string}>(),key=numbered?parts.flatMap(({node})=>numbered.has(node.id)?[node.id]:[]).join():'flat',kept=own.get(key);crowds.set(top,own);if(kept&&kept.nodes.length===nodes.length&&kept.nodes.every((n,i)=>n===nodes[i]))return kept.reason;
+ const sizes=parts.map(({node})=>{try{const wound=numbered&&!numbered.has(node.id)?smoothMeshForm(node.positions,node.indices):undefined;return flatFaces(wound?.kind==='wound'?wound:meshForm(node.positions,node.indices));}catch{return 0;}}),total=sizes.reduce((a,b)=>a+b,0);let reason:string|undefined;
  if(total*total/2>MAX_CROSSINGS){
   const boxes=parts.map(({node,chain})=>{const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(let i=0;i<node.positions.length;i+=3){const p=chain.reduce((q,transform)=>localToWorldPoint(q,transform),[node.positions[i],node.positions[i+1],node.positions[i+2]] as Vec3);for(let a=0;a<3;a++){lo[a]=Math.min(lo[a],p[a]);hi[a]=Math.max(hi[a],p[a]);}}return {lo,hi};});
   let crossings=0;for(let i=0;i<parts.length;i++)for(let j=0;j<i;j++)if([0,1,2].every(a=>boxes[i].lo[a]<=boxes[j].hi[a]&&boxes[j].lo[a]<=boxes[i].hi[a]))crossings+=sizes[i]*sizes[j];
   if(crossings>MAX_CROSSINGS)reason=t('Too many small faces run through each other here for exact edges.');
  }
- crowds.set(top,{nodes,reason});return reason;
+ own.set(key,{nodes,reason});return reason;
 }
 /** Why a body's meshes give it no exact edges, or undefined when they do (or it has none). */
 export function meshSolidRefusal(document:CadDocument,id:string,seen=new Set<string>()):string|undefined{

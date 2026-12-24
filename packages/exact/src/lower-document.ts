@@ -13,7 +13,8 @@ import type {CadDocument,CodeShape,DrawnLoop,EvaluatedExactFeature,ExactEdgeRefe
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactProfile,ExactSolid,NeutralPlane,PathSegment} from '@crispcad/exact-kernel';
 import {meshSolid,smoothMeshSolid} from './mesh-solid.js';
-import {overlapCorners} from './corner-touch.js';
+import {overlapCorners,unionParts} from './corner-touch.js';
+import {MIN_JOINED_BOXES,joinedBoxes} from './box-union.js';
 import {lowerCodeShape,revolveProfile} from './lower-cad-script.js';
 import {nameExtruded,nameFeatureFaces,nameRevolved,polygonSource,scriptNames,settledNames,shiftedSource,sketchSource,steadyOrder} from './face-names.js';
 import type {ScriptNames} from './face-names.js';
@@ -357,8 +358,15 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
    }
    case 'boolean':{
     if(node.useHoleRoles||node.operation!=='subtract')notes.unsteady=true;
-    const crowded=crowdedMeshes(doc,id);if(crowded)return unsupported(crowded);
+    const crowded=crowdedMeshes(doc,id,!!notes.form);if(crowded)return unsupported(crowded);
     const touching=overlapCorners(doc,id);
+    // Many boxes in one body, as in a QR code: drawn as a whole, unless something counts the faces of one of them.
+    const parts=notes.form?undefined:unionParts(touching??doc,id);
+    if(parts&&parts.boxes.length>=MIN_JOINED_BOXES&&!parts.boxes.some(box=>numberedMeshes(doc).has(box.id))){
+     const joined=joinedBoxes(k,parts.boxes,named);
+     if(joined)try{solid=parts.others.length?k.union(joined,...parts.others.map(input=>lowerNode(k,touching??doc,input,bodyId,touching?new Map():cache,limits,named,breps,notes,checks))):joined;break;}
+     catch(error){if(!(error instanceof ExactKernelError)||error.code!=='kernel-failure')throw error;}
+    }
     const join=(made:Map<string,ExactSolid>,noted:FaceNotes,from=doc)=>{
      let result:ExactSolid;
      const operands=node.inputs.map(input=>lowerNode(k,from,input,bodyId,made,limits,named,breps,noted,checks));
@@ -377,6 +385,8 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     catch(error){
      // Round forms found in meshes can touch where their flat faces cross cleanly: then the flat faces are used.
      if(notes.form==='flat'||!(error instanceof ExactKernelError)||error.code!=='kernel-failure'||!hasMesh(doc,id))throw error;
+     // By their flat faces the kernel would take minutes.
+     if(crowdedMeshes(doc,id,true))throw error;
      // First the form saved face numbers stand for, so that numbers chosen on either result keep their meaning.
      const lesser=(['round','flat'] as const).slice(notes.form||!hasSmoothMesh(doc,id)?1:0);let found:ExactSolid|undefined;
      for(const form of lesser)try{found=join(new Map(),{...notes,form},touching??doc);break;}catch{/* The next one, or the first error. */}
