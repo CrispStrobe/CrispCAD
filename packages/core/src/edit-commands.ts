@@ -25,7 +25,7 @@ import type {SweepInputs} from './sweep-feature.js';
 import {parseRibCommand} from './rib-feature.js';
 import {parseHelixCommand} from './helix-commands.js';
 import {buildProjectedSketchProfile,resolvePlaneChoice} from './sketch-project.js';
-import {bodySteps} from './body-steps.js';
+import {bodySteps,stepChain} from './body-steps.js';
 import {formatModelReview,reviewDocument} from './model-review.js';
 import {axisIndex,computeAlignOffsets,computeDistributeOffsets,measureBoxDistance,measurePointDistance} from './align.js';
 import type {AlignAxis,AlignMode,DistributeMode} from './align.js';
@@ -373,7 +373,7 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
   throw new Error(usage);
  }
  if(name==='step'){
-  const usage=t('Usage: step list ["body"] | step suppress <stepId> | step unsuppress <stepId> | step move <stepId> <earlier|later>.');
+  const usage=t('Usage: step list ["body"] | step suppress <stepId> | step unsuppress <stepId> | step move <stepId> <earlier|later|to <number>>.');
   const sub=tokens[0]?.value.toLowerCase();
   if(sub==='list'){
    const rootId=oneBody(session,tokens[1],usage);
@@ -394,6 +394,10 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
   }
   if(sub==='move'){
    const stepId=tokens[1]?.value,dir=tokens[2]?.value.toLowerCase();
+   if(dir==='to'&&tokens.length===4&&stepId&&/^\d+$/.test(tokens[3].value)){
+    const to=Number(tokens[3].value);if(!doc.nodes[stepId])throw new Error(t`Step not found: ${stepId}`);
+    return {invocation:invocationOf('step',['move',quote(stepId),'to',String(to)]),edits:true,run(target){target.moveFeatureStep(stepId,to-1);return t`${target.state.document.nodes[stepId].name} is step ${to} of ${stepChain(target.state.document,stepId).length} now.`;}};
+   }
    if(tokens.length!==3||!stepId||(dir!=='earlier'&&dir!=='later'))throw new Error(usage);
    if(!doc.nodes[stepId])throw new Error(t`Step not found: ${stepId}`);
    return {invocation:invocationOf('step',['move',quote(stepId),dir]),edits:true,run(target){

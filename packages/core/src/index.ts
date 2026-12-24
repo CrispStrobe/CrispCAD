@@ -184,6 +184,7 @@ export * from './rib-feature.js';
 export * from './loft-feature.js';
 export * from './face-looks.js';
 export * from './paint-commands.js';
+export * from './step-commands.js';
 export * from './loft-commands.js';
 export * from './sketch-crossings.js';
 export * from './curved-sketch.js';

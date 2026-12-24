@@ -61,7 +61,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 **P45. Feature-parity wave (direct modeling, 2D sketching, exact B-rep features, surfaces & UX).** Scoped in priority / ROI order (GUI + CLI + Code where applicable; update `docs/guide/` as each lands):
 - **P45e2 (S):** A loft closed into a ring: needs a kernel operation first.
 - **P45j (S):** Face colours in STEP files (written and read) and from FreeCAD files; soft shadows where bodies touch (ambient occlusion).
-- **P45k (M):** **Visual Bottom Feature Timeline Bar** (horizontal icon bar with drag-to-reorder and drag rollback scrubber) and **Assembly Interference Heat-Map / CSV-MD BOM Export / Animated Exploded & Mate Playback**.
+- **P45k (M):** **Assembly Interference Heat-Map / CSV-MD BOM Export / Animated Exploded & Mate Playback**.
 
 **P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Recurring sync (PR `#2900` open at `cb74b25431` pinning `5b8bd75a` / v85 with green CAD gates). **Done when** PR `#2900` merges to BrickWright `main` with green CAD jobs. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).

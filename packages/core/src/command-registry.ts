@@ -20,6 +20,7 @@ import type {CadSession} from './session.js';
 import {parseLdrawCommand,runLdrawCommand} from './ldraw-commands.js';
 import type {LdrawHost} from './ldraw-commands.js';
 import {commandArguments,commandNumber,commandTokens,parseCommandPoint} from './command-arguments.js';
+import {changeStepWithKernel,parseStepChange} from './step-commands.js';
 import {parseRemoveFeature,removeExactFeatureWithKernel} from './exact-feature-remove.js';
 import {parseEdgeGroupCommand,runEdgeGroupCommand} from './edge-group-command.js';
 import {EXACT_FEATURE_COMMANDS,formatExactResult,parseExactCommand,parseExactFeatureCommand,parseImportCommand,parseRecomputeCommand,recomputeExactFeatures,runExactFeatureCommand,runStepImport,runStepFeatureImport,runIgesImport,runFreecadImport} from './exact-commands.js';
@@ -131,7 +132,7 @@ const drafting:readonly Draft[]=[
  {name:'coil',aliases:['helix','spring'],description:'Make a spring: a round or flat wire wound about an axis, straight or tapered',usage:'coil <radius> wire <mm|WxH> turns <n> pitch <mm>|height <mm> [end <radius>] [left] [at X,Y,Z] [axis X,Y,Z] [--name "name"]',category:'create',editsModel:true,arguments:[arg('radius','number',{min:.01,max:100000})],headless:true},
  {name:'rib',aliases:['web','gusset'],description:'Make a rib: a wall along an open sketch line that runs on to the walls of a body and becomes part of it',usage:'rib ["body"|id] "Line sketch" <thickness> [back|front|left|right] [draft <degrees>] [--name "name"]',category:'feature',editsModel:true,arguments:[arg('targets','bodies',{optional:true}),arg('line','sketch'),arg('thickness','number',{min:.01,max:100000}),arg('side','keyword',{optional:true,values:['back','front','left','right']})],headless:true},
  {name:'datum-plane',aliases:[],description:'Create, list or delete reusable offset/angled datum planes for sketches',usage:'datum-plane add <XY|XZ|YZ> [--offset <mm>] [--tilt-x <deg>] [--tilt-y <deg>] [--tilt-z <deg>] [--name "name"] | datum-plane list | datum-plane delete <name|id>',category:'feature',editsModel:true,arguments:[arg('action','keyword')],headless:true},
- {name:'step',aliases:[],description:'List, suppress/unsuppress, or reorder wrapper steps on a body feature timeline',usage:'step list ["body"] | step suppress <stepId> | step unsuppress <stepId> | step move <stepId> <earlier|later>',category:'feature',editsModel:true,arguments:[arg('action','keyword')],headless:true},
+ {name:'step',aliases:[],description:'List, suppress/unsuppress, or reorder wrapper steps on a body feature timeline',usage:'step list ["body"] | step suppress <stepId> | step unsuppress <stepId> | step move <stepId> <earlier|later|to <number>>',category:'feature',editsModel:true,arguments:[arg('action','keyword')],headless:true},
  {name:'project-sketch',aliases:[],description:'Project a closed master sketch onto another plane or datum plane with optional clearance offset',usage:'project-sketch <sketch> <XY|XZ|YZ|datum> [--offset <mm>] [--extrude <mm>] [--name "name"]',category:'feature',editsModel:true,arguments:[arg('sketch','sketch'),arg('plane','keyword')],headless:true},
  {name:'extrude-sketch',aliases:[],description:'Create a new extrusion body sharing an existing master sketch',usage:'extrude-sketch <sketch> <distance> [--symmetric]',category:'feature',editsModel:true,arguments:[arg('sketch','sketch'),arg('distance','number')],headless:true},
  {name:'review',aliases:[],description:'Run a read-only structural health check of the current model (stale exact features, open sheets, meshes, suppressed steps, unused sketches/datums)',usage:'review',category:'analysis',editsModel:false,arguments:[],headless:true},
@@ -658,6 +659,11 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
    const command=parseEdgeGroupCommand(session,tail);
    if(!options.exact)throw new Error(t('The exact kernel is not available in this host.'));
    const before=session.state.revision,done=await runEdgeGroupCommand(session,options.exact,command,{signal:options.signal,...(options.journal?{record:<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit)}:{})});
+   return {command:spec.name,invocation:done.invocation,output:done.output,edited:session.state.revision!==before};
+  }
+  const stepChange=spec.name==='step'&&options.exact?parseStepChange(session,tail):undefined;
+  if(stepChange){
+   const before=session.state.revision,done=await changeStepWithKernel(session,options.exact,stepChange,{signal:options.signal,...(options.journal?{record:<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit)}:{})});
    return {command:spec.name,invocation:done.invocation,output:done.output,edited:session.state.revision!==before};
   }
   if(spec.name==='remove-feature'){

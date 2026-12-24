@@ -9,6 +9,17 @@ decisions are in [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md); document ve
 
 Newest first.
 
+## 2026-12-24
+
+### Steps of a body as a bar (P45k, first part)
+
+- `step-bar.ts`: the selected body's steps as icons, docked at the bottom (its grip moves it to another side). Drag a step to
+  another place (Alt+arrow keys), switch it off, open its values, or drag the marker to see the body after an earlier step.
+- `moveBodyStep` moves a step over several places at once. The body's place, colour, finish, material, joints, mates, bound
+  position and linked copies stay with the body; before, moving the last step lost them. `step move <id> to <number>`.
+- `changeStepWithKernel` computes the exact steps that follow before anything is changed, in one Undo step.
+- Fixed: "Go back to here" failed with "orphaned nodes" on bodies with exact steps and kept showing the finished body.
+
 ## 2026-12-23
 
 - **P45j, colours and finishes, also of single faces** (document version 103; `packages/core/src/{face-looks,paint-commands}.ts`, `packages/editor/src/{face-looks-view,look-panel}.ts`, `packages/geometry/src/face-colours.ts`; `tests/face-looks{,-export}.test.ts`, `tests/browser/face-looks.spec.ts`): satin, matt, gloss, metal and glass (glass for whole bodies), and a colour or finish per face, kept by the stable name of the face, so that it stays there when the body is resized, rounded, cut, joined or copied. Studio light only where something shines. `paint`, `cad_paint`; 3MF holds face colours, OBJ and STEP those of bodies.

@@ -7,7 +7,8 @@
 // 3. `spliceStepBefore(doc, targetId, wrapper)` splices a new wrapper step between `targetId` and what it is
 //    built on (or wraps a leaf), returning the spliced document and the downstream steps to trial-check.
 import {t} from './i18n.js';
-import {constructionInputs} from './document.js';
+import {constructionInputs,modelInputs} from './document.js';
+import {prunedAssembly} from './assembly.js';
 import type {CadDocument,SolidNode} from './document.js';
 
 export interface BodyStep {
@@ -84,8 +85,18 @@ export function documentAtStep(doc:CadDocument,rootId:string,stepId:string):{
  const index=steps.findIndex(s=>s.id===stepId);
  if(index<0)throw new Error(t`Step not found on this body: ${stepId}`);
  const after=steps.slice(index+1);
- const roots=doc.roots.map(id=>id===rootId?stepId:id);
- return {document:{...doc,roots},after,step:steps[index]};
+ if(!after.length)return {document:doc,after,step:steps[index]};
+ // Later steps, and what only they use, are left out: a model with parts that nothing uses is refused. Linked copies show the same step.
+ const nodes=Object.fromEntries(Object.entries(doc.nodes).map(([id,node])=>[id,node.kind==='instance'&&node.source===rootId?{...node,source:stepId}:node])),keep=new Set<string>();
+ const visit=(id:string)=>{if(keep.has(id)||!nodes[id])return;keep.add(id);modelInputs(nodes[id]).forEach(visit);};
+ const {drawings:_drawings,assembly,joints,tracers,...rest}=doc,document={...rest,roots:doc.roots.map(id=>id===rootId?stepId:id)} as CadDocument;
+ document.roots.forEach(visit);document.nodes=Object.fromEntries(Object.entries(nodes).filter(([id])=>keep.has(id)));
+ if(doc.parametric)document.parametric={...doc.parametric,bindings:doc.parametric.bindings.filter(binding=>keep.has(binding.nodeId))};
+ // What holds the finished body holds nothing while an earlier step is shown.
+ const held=joints?.filter(joint=>joint.bodyA!==rootId&&joint.bodyB!==rootId&&!joint.gearMesh);if(held?.length)document.joints=held;
+ const traced=tracers?.filter(trace=>trace.bodyId!==rootId);if(traced?.length)document.tracers=traced;
+ const design=assembly&&prunedAssembly({...document,assembly});if(design)document.assembly=design;
+ return {document,after,step:steps[index]};
 }
 
 /** Downstream steps strictly above `nodeId` up to `rootId` (innermost first). */
@@ -152,46 +163,64 @@ export function isSingleInputWrapper(node:SolidNode|undefined):node is Extract<S
  return false;
 }
 
+/** The steps that `stepId` stands among, base first: down and up along the first inputs. */
+export function stepChain(doc:Pick<CadDocument,'nodes'>,stepId:string):string[]{
+ const chain:string[]=[],seen=new Set<string>();
+ for(let id:string|undefined=stepId;id!==undefined&&doc.nodes[id]&&!seen.has(id);id=primaryStepInput(doc.nodes[id])){seen.add(id);chain.unshift(id);}
+ for(;;){const top=chain[chain.length-1],above=Object.values(doc.nodes).find(n=>primaryStepInput(n)===top&&!seen.has(n.id));if(!above)return chain;seen.add(above.id);chain.push(above.id);}
+}
+/** The places (0 is the base) that a step can be moved to: among the changes next to it that have a single input. */
+export function stepReach(doc:Pick<CadDocument,'nodes'>,stepId:string):{from:number;first:number;last:number}|undefined{
+ const chain=stepChain(doc,stepId),from=chain.indexOf(stepId),can=(i:number)=>i>0&&i<chain.length&&isSingleInputWrapper(doc.nodes[chain[i]]);
+ if(!can(from))return undefined;let first=from,last=from;while(can(first-1))first--;while(can(last+1))last++;
+ return {from,first,last};
+}
+const PLACED=new Set(['positionX','positionY','positionZ','rotationX','rotationY','rotationZ','scaleX','scaleY','scaleZ']);
+/** What belongs to the place in the chain, not to the change made there: where the body is, how it looks and what it is made of. */
+const DRESS=['transform','color','finish','physics','role','reference'] as const;
 /**
- * Swap a single-input wrapper step (`stepId`) with its immediate adjacent single-input wrapper step
- * (`earlier` = swap with its upstream `source`; `later` = swap with its downstream parent).
- * Returns a mutated clone of `doc` with stale exact display caches cleared on the swapped steps.
+ * Move a step to place `to` of its chain (0 is the base), in a clone. The body stays the body: its place, colour, material,
+ * joints, mates and linked instances go to whatever step is the last one now. Exact displays from there on are dropped, so
+ * that they are computed in the new order.
  */
-export function reorderStep(doc:CadDocument,stepId:string,direction:'earlier'|'later'):CadDocument{
- const clone=structuredClone(doc);
- const node=clone.nodes[stepId];
- if(!isSingleInputWrapper(node))throw new Error(t('Only single-input feature steps (mirror, pattern, split, exact feature) can be reordered.'));
- // Identify the adjacent pair (lower -> upper) where upper.source === lower.id
- let lowerId:string,upperId:string;
- if(direction==='earlier'){
-  lowerId=node.source;upperId=stepId;
- }else{
-  const parent=Object.values(clone.nodes).find(n=>isSingleInputWrapper(n)&&n.source===stepId);
-  if(!parent)throw new Error(t('This step is already at the end of its feature chain.'));
-  lowerId=stepId;upperId=parent.id;
+export function moveBodyStep(doc:CadDocument,stepId:string,to:number):CadDocument{
+ if(!doc.nodes[stepId])throw new Error(t`Step not found: ${stepId}`);
+ const reach=stepReach(doc,stepId);
+ if(!reach)throw new Error(t('Only single-input feature steps (mirror, pattern, split, exact feature) can be reordered.'));
+ if(!Number.isInteger(to)||to===reach.from)throw new Error(t('The step is there already.'));
+ if(to<reach.first)throw new Error(t('Cannot reorder past a base solid or multi-input feature.'));
+ if(to>reach.last)throw new Error(reach.last===stepChain(doc,stepId).length-1?t('This step is already at the end of its feature chain.'):t('Cannot reorder past a base solid or multi-input feature.'));
+ const chain=stepChain(doc,stepId),order=[...chain];order.splice(reach.from,1);order.splice(to,0,stepId);
+ const low=Math.min(reach.from,to),high=Math.max(reach.from,to),before=chain[high],after=order[high],nodes={...doc.nodes};
+ const wrapper=(id:string)=>doc.nodes[id] as SolidNode&{source:string}&Record<string,unknown>;
+ for(let i=low;i<=high;i++){
+  const next:Record<string,unknown>={...wrapper(order[i]),source:order[i-1]},dress=wrapper(chain[i]);
+  for(const key of DRESS)if(dress[key]===undefined)delete next[key];else next[key]=structuredClone(dress[key]);
+  if(next.kind==='exact-feature')delete next.display;
+  nodes[order[i]]=next as unknown as SolidNode;
  }
- const lower=clone.nodes[lowerId],upper=clone.nodes[upperId];
- if(!isSingleInputWrapper(lower)||!isSingleInputWrapper(upper))throw new Error(t('Cannot reorder past a base solid or multi-input feature.'));
- const grandSource=lower.source;
- // Rewire: grandSource -> upper -> lower -> (old parent of upper, or roots)
- const aboveUpper=Object.values(clone.nodes).find(n=>n.id!==lowerId&&n.id!==upperId&&constructionInputs(n).includes(upperId));
- upper.source=grandSource;
- lower.source=upperId;
- if(aboveUpper){
-  if(aboveUpper.kind==='boolean')aboveUpper.inputs=aboveUpper.inputs.map(id=>id===upperId?lowerId:id);
-  else if(aboveUpper.kind==='exact-feature'){
-   if(aboveUpper.source===upperId)aboveUpper.source=lowerId;
-   if(aboveUpper.others)aboveUpper.others=aboveUpper.others.map(id=>id===upperId?lowerId:id);
-  }else if(aboveUpper.kind==='mirror'||aboveUpper.kind==='pattern'||aboveUpper.kind==='split'||aboveUpper.kind==='rib'){
-   if(aboveUpper.source===upperId)aboveUpper.source=lowerId;
+ // A name somebody gave the body stays with the body; "Fillet of …" stays with the fillet.
+ const named=wrapper(before),was=doc.nodes[named.source];
+ if(!doc.nodes[named.source]||!named.name.includes(was.name)&&named.kind!=='rib'){nodes[after]={...nodes[after],name:named.name};nodes[before]={...nodes[before],name:doc.nodes[after].name};}
+ const out:CadDocument={...doc,nodes};
+ if(before!==after){
+  const swap=(value:unknown):unknown=>value===before?after:Array.isArray(value)?value.map(swap):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).map(([key,item])=>[key,swap(item)])):value;
+  const inside=new Set(chain.slice(0,high+1));
+  for(const [id,node] of Object.entries(nodes)){
+   if(inside.has(id))continue;const next=node as SolidNode&Record<string,unknown>;let changed:Record<string,unknown>|undefined;
+   for(const key of ['source','inputs','others','sections'])if(next[key]!==undefined&&JSON.stringify(next[key]).includes(before)){changed??={...next};changed[key]=swap(next[key]);}
+   if(changed)nodes[id]=changed as unknown as SolidNode;
   }
- }else{
-  clone.roots=clone.roots.map(id=>id===upperId?lowerId:id);
+  out.roots=doc.roots.map(id=>id===before?after:id);
+  for(const key of ['assembly','joints','tracers','drawings','requirements','instructions','simulation','sketches'] as const)if(doc[key])(out as unknown as Record<string,unknown>)[key]=swap(doc[key]);
  }
- // Clear cached exact displays on swapped steps and any downstream exact features so they recompute in the new order.
- for(const id of [upperId,lowerId,...stepsAbove(clone,lowerId)]){
-  const n=clone.nodes[id];
-  if(n?.kind==='exact-feature'&&'display' in n)delete n.display;
- }
- return clone;
+ if(doc.parametric)out.parametric={...doc.parametric,bindings:doc.parametric.bindings.map(b=>{const at=PLACED.has(b.property)?chain.indexOf(b.nodeId):-1;return at>=low&&at<=high?{...b,nodeId:order[at]}:b;})};
+ for(const id of [...order.slice(high+1),...stepsAbove(out,order[order.length-1])]){const node=nodes[id];if(node?.kind==='exact-feature'&&node.display){const next={...node};delete next.display;nodes[id]=next;}}
+ return structuredClone(out);
+}
+/** One place earlier or later. */
+export function reorderStep(doc:CadDocument,stepId:string,direction:'earlier'|'later'):CadDocument{
+ const reach=stepReach(doc,stepId);
+ if(!reach)throw new Error(t('Only single-input feature steps (mirror, pattern, split, exact feature) can be reordered.'));
+ return moveBodyStep(doc,stepId,reach.from+(direction==='earlier'?-1:1));
 }

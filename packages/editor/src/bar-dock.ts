@@ -10,7 +10,7 @@ export interface ScreenBox {readonly left:number;readonly top:number;readonly ri
 export type DockSide='left'|'top'|'right'|'bottom';
 const SIDES:readonly DockSide[]=['left','top','right','bottom'];
 const key=(name:string)=>`crispcad.bar.${name}`;
-const read=(name:string):DockSide=>{try{const v=globalThis.localStorage?.getItem(key(name));return SIDES.find(side=>side===v)??'left';}catch{return 'left';}};
+const read=(name:string,first:DockSide):DockSide=>{try{const v=globalThis.localStorage?.getItem(key(name));return SIDES.find(side=>side===v)??first;}catch{return first;}};
 const write=(name:string,side:DockSide)=>{try{globalThis.localStorage?.setItem(key(name),side);}catch{/* Not kept in a private window. */}};
 
 /** The side of the box that a point lies nearest to, measured against the box's own proportions. */
@@ -39,7 +39,7 @@ export function mountBarDock(host:HTMLElement,moved:()=>void){
  return {
   dispose(){sizes?.disconnect();},
   /** Bars with one name take turns in one place: they move together. */
-  add(bar:HTMLElement,name:string){
+  add(bar:HTMLElement,name:string,first:DockSide='left'){
    order.push(bar);names.set(bar,name);
    const grip=iconButton('Move bar',t('Move this bar to another side'),undefined,'bar-grip');bar.prepend(grip);
    const move=(side:DockSide)=>{if(side===bar.dataset.dock)return;for(const other of order)if(names.get(other)===name)put(other,side);write(name,side);moved();};
@@ -54,7 +54,7 @@ export function mountBarDock(host:HTMLElement,moved:()=>void){
     const end=(e:PointerEvent)=>{grip.removeEventListener('pointermove',follow);grip.removeEventListener('pointerup',end);grip.removeEventListener('pointercancel',end);delete host.dataset.docking;if(e.type==='pointerup')move(to);};
     grip.addEventListener('pointermove',follow);grip.addEventListener('pointerup',end);grip.addEventListener('pointercancel',end);
    });
-   put(bar,read(name));sizes?.observe(bar);
+   put(bar,read(name,first));sizes?.observe(bar);
   },
   /** Takes away a bar that is made anew each time (the sketcher's). */
   remove(bar:HTMLElement){order.splice(order.indexOf(bar),1);names.delete(bar);sizes?.unobserve(bar);bar.remove();fit();},

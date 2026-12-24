@@ -15,7 +15,7 @@ import {mountInstructionsPanel} from './instructions-panel.js';
 import type {mountModelLibraryPanel, ModelLibraryOptions, ModelLibraryProject} from './model-library-panel.js';
 export type {ModelLibraryOptions} from './model-library-panel.js';
 import {fineNumberKeys} from './precision.js';
-import { runStepFeatureImport,EXACT_FEATURE_SETTING_KEYS,describeFaceName,editExactFeatureWithKernel,faceSketchBody,runParameterSweep,sweepVariantAsync,applySweepValuesAsync,diffRevisions,isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDocument as validateExportDocument,FeatureEvaluationError,STALE_EXACT_CODE,staleExactFeatures,isEdgeReferences,isOldEdgeReference,recomputeExactFeatures,undoBrokenMove,runEdgeGroupCommand,describeEdgeGroup,EDGE_GROUP_CHANGED_CODE,runStepImport,runIgesImport,runFreecadImport,MAX_STEP_IMPORT_BYTES,MAX_FREECAD_IMPORT_BYTES } from '@brickwright/cad-core';
+import { changeStepWithKernel,runStepFeatureImport,EXACT_FEATURE_SETTING_KEYS,describeFaceName,editExactFeatureWithKernel,faceSketchBody,runParameterSweep,sweepVariantAsync,applySweepValuesAsync,diffRevisions,isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDocument as validateExportDocument,FeatureEvaluationError,STALE_EXACT_CODE,staleExactFeatures,isEdgeReferences,isOldEdgeReference,recomputeExactFeatures,undoBrokenMove,runEdgeGroupCommand,describeEdgeGroup,EDGE_GROUP_CHANGED_CODE,runStepImport,runIgesImport,runFreecadImport,MAX_STEP_IMPORT_BYTES,MAX_FREECAD_IMPORT_BYTES } from '@brickwright/cad-core';
 import { nodeSketchIds, sketchCrossings, bodySteps, documentAtStep, isSingleInputWrapper, rootOfStep, describeHole,drawingAssemblyAvailable,isAssemblyDrawingSource,bodyAlone, constructionInputs, modelInputs, createCadSession, createDocument, identityTransform, newId, parseDocument, defaultPartPhysics,defaultGenerator,generatorFields,validateDocument,serializeDocument,designGraph,evaluateParameters,compileCode,attributedExport,exportPolicy,isCube,screwTipStyles,screwTipParameters,redesignScrew } from '@brickwright/cad-core';
 import type { BodyStep } from '@brickwright/cad-core';
 import type { CollisionProxyMode, MeshRepairHost, PrintHost, CadDocument, CadSession, DrawingInputs, PartMassOverride, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
@@ -116,6 +116,7 @@ import {curveShown,showCurve,shownLines,showsAsLine} from './saved-curves.js';
 import {mountCurveTool} from './curve-tool.js';
 import {mountLoftThroughPanel} from './loft-through-panel.js';
 import {lookPanelStyle,mountLookPanel} from './look-panel.js';
+import {mountStepBar,stepBarStyle} from './step-bar.js';
 import {mountDatumPanel} from './datum-panel.js';
 import {mountProjectSketchPanel} from './project-panel.js';
 import {mountReviewPanel} from './review-panel.js';
@@ -222,7 +223,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const session = options.session ?? createEditorSession(options.document); const ownsSession = !options.session;
   const shadow = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
   if (shadow.childElementCount) throw new Error(t('Mount target is already in use'));
-  const style = el('style'); style.textContent = themedEditorStyle(editorStyle+terminalStyle+lookPanelStyle);host.dataset.cadColorMode=options.colorMode??'dark'; const shell = el('section', 'editor'); shell.setAttribute('aria-label', 'CAD editor');
+  const style = el('style'); style.textContent = themedEditorStyle(editorStyle+terminalStyle+lookPanelStyle+stepBarStyle);host.dataset.cadColorMode=options.colorMode??'dark'; const shell = el('section', 'editor'); shell.setAttribute('aria-label', 'CAD editor');
   const toolbar = el('div', 'toolbar'); toolbar.setAttribute('role', 'toolbar'); toolbar.setAttribute('aria-label', 'Model tools');
   if(options.embedded){shell.classList.add('embedded');style.textContent+='\n.editor.embedded .design-bar{grid-template-columns:minmax(76px,130px) minmax(0,1fr) auto}.editor.embedded .project-actions,.editor.embedded .units-label{display:none}.editor.embedded .toolbar{max-width:calc(100vw - 24px);overflow-x:auto;scrollbar-width:none;flex-wrap:nowrap}.editor.embedded .toolbar>slot{order:-2}';}
   if(options.toolbarContent){const slot=document.createElement('slot');slot.name='host-toolbar-controls';slot.style.display='inline-flex';slot.style.flexShrink='0';options.toolbarContent.slot=slot.name;host.append(options.toolbarContent);toolbar.append(slot);}
@@ -257,6 +258,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   function syncRollbackBar(){
     const doc=session.state.document;
     if(rollback&&(!doc.roots.includes(rollback.rootId)||!bodySteps(doc,rollback.rootId).some(s=>s.id===rollback!.stepId)))rollback=undefined;
+    stepBar?.update();
     if(!rollback){rollbackBar.hidden=true;rollbackBar.replaceChildren();return;}
     const step=doc.nodes[rollback.stepId];
     const label=el('span','',t`Rolled back to ${step?.name??rollback.stepId}`);
@@ -401,9 +403,9 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const partsCache=createPartsCache(()=>exactEdits);
   // The modelling tools on the tool session: arrow with number, side panel, preview, exact result.
   const toolSession=mountToolSession({session,view:viewport,main,viewHost,shell,exact:()=>exactEdits,evaluate:doc=>client.evaluate(doc),
-    show:result=>{if(result??built)viewport.update((result??built)!);},mark:mark=>viewport.showFinding(mark,false,PROBLEM_COLOUR),started:()=>{operationError='';viewport.showAxes(true);sheetBar?.update();bodyBar?.update();refreshNextStep();message.textContent=t('Drag the arrow or type a number. Enter applies, Escape leaves.');},ended:()=>{viewport.showAxes(toolSession.active);sheetBar?.update();bodyBar?.update();refreshNextStep();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
+    show:result=>{if(result??built)viewport.update((result??built)!);},mark:mark=>viewport.showFinding(mark,false,PROBLEM_COLOUR),started:()=>{operationError='';viewport.showAxes(true);sheetBar?.update();bodyBar?.update();stepBar?.update();refreshNextStep();message.textContent=t('Drag the arrow or type a number. Enter applies, Escape leaves.');},ended:()=>{viewport.showAxes(toolSession.active);sheetBar?.update();bodyBar?.update();stepBar?.update();refreshNextStep();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   let sheetBar:ReturnType<typeof mountSheetBar>|undefined;
-  let bodyBar:ReturnType<typeof mountBodyBar>|undefined;
+  let bodyBar:ReturnType<typeof mountBodyBar>|undefined;let stepBar:ReturnType<typeof mountStepBar>|undefined;
   const beginTool=(model:ToolModel)=>{partSelection.leave();toolSession.start(model);};
   const roundable=({edges,faces}:PartChoice)=>edges.length>0||faces.length>0;
   const startTool=(operation:ToolOperation,{parts,edges,faces}:PartChoice)=>beginTool(exactFeatureTool({doc:session.state.document,parts,operation,choice:{edges,faces}}));
@@ -642,7 +644,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     if(selection.length!==1||!partSelection.enterable(selection[0]))throw new Error(t('Select a top-level body for the exact feature'));
     message.textContent=t('Reading edges and faces…');
     const reading=session.state.revision;let parts:Awaited<ReturnType<typeof partsCache.read>>;
-    try{parts=await partsCache.read(doc,selection[0]);}catch(error){partSelection.failed(selection[0],reading,error);bodyBar?.update();throw error;}
+    try{parts=await partsCache.read(doc,selection[0]);}catch(error){partSelection.failed(selection[0],reading,error);bodyBar?.update();stepBar?.update();throw error;}
     if(disposed||session.state.document!==doc||session.state.selection[0]!==parts.body)return;
     message.textContent=readyMessage();startTool(operation,{parts,edges:[],faces:[]});
   }
@@ -685,7 +687,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     ],
     change:(body,point,made)=>{const named=!!made&&session.state.document.nodes[made.feature]?.kind==='exact-feature',feature=named?made.feature:exactFeatureAt(session.state.document,body,point);if(!feature)return false;const refused=cannotChange(feature);if(refused)return refused;run(()=>changeFeature(feature,named?made.face:undefined));return true;},
     say:text=>{message.textContent=text;},picked:choice=>markScriptLine(choice),
-    changed:()=>{showInFlat();bodyBar?.update();refreshNextStep();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
+    changed:()=>{showInFlat();bodyBar?.update();stepBar?.update();refreshNextStep();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   viewport.setPartTap((id,tap)=>partSelection.tap(id,tap));
   // Selected sheets: what they are, and Thicken, Join, Close, Fillet, Cut with it or Trim.
   sheetBar=mountSheetBar(viewHost,{session,say:text=>{message.textContent=text;},available:()=>!simulation.active&&!toolSession.active&&!sheetPlate.active&&!partSelection.active&&mode==='select'&&providesKernel(session.kernels,exactKernelIdentity),
@@ -694,11 +696,11 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   // Meshes from files (P27): a bar with Repair mesh, and the repair panel beside the model.
   // Freeform, prototype (P12d): only the menu entry Exact › Freeform (Prototype) opens it.
   const freeformPanel=mountFreeformPrototype({session,view:viewport,main,viewHost,exact:()=>client.exact,frame:(min,max,radius)=>viewport.frame(undefined,false,new Box3(new Vector3(...min),new Vector3(...max)),radius),selectionBounds:()=>{const id=selectedRoots()[0],body=id?built?.bodies.find(b=>b.id===id):undefined;return body?{min:[...body.bounds.min] as Vec3,max:[...body.bounds.max] as Vec3,name:body.name}:undefined;},done:()=>{if(!operationError&&!running&&built)message.textContent=readyMessage();}});
-  const repairPanel=mountRepairPanel({session,main,canvas:viewport.canvas,host:()=>meshRepairHost,preview:shape=>viewport.showPreview(shape),done:()=>{meshBar.update();bodyBar?.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
+  const repairPanel=mountRepairPanel({session,main,canvas:viewport.canvas,host:()=>meshRepairHost,preview:shape=>viewport.showPreview(shape),done:()=>{meshBar.update();bodyBar?.update();stepBar?.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   // Ready to print (P29): Put a face down, and Split to fit the bed.
-  const fitBedPanel=mountFitBedPanel({session,main,canvas:viewport.canvas,host:printHost,preview:shape=>viewport.showPreview(shape),done:()=>{meshBar.update();bodyBar?.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
-  const estimatePanel=mountEstimatePanel({session,main,canvas:viewport.canvas,host:printHost,done:()=>{bodyBar?.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
-  const slicerPanel=mountSlicerPanel({session,main,canvas:viewport.canvas,slice:(doc,settings,signal)=>client.sliceForPrint(doc,settings,signal),preview:shape=>viewport.showPreview(shape),downloadGcode:async(name,gcode)=>{if(!options.onExport)throw new Error(t('This host has not provided file export'));await options.onExport({name,bytes:new TextEncoder().encode(gcode),mime:'text/plain;charset=utf-8'});},openInSlicer:options.onOpenInSlicer?()=>openInSlicer():undefined,sendBambuLan:options.onSendBambuLan,done:()=>{bodyBar?.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
+  const fitBedPanel=mountFitBedPanel({session,main,canvas:viewport.canvas,host:printHost,preview:shape=>viewport.showPreview(shape),done:()=>{meshBar.update();bodyBar?.update();stepBar?.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
+  const estimatePanel=mountEstimatePanel({session,main,canvas:viewport.canvas,host:printHost,done:()=>{bodyBar?.update();stepBar?.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
+  const slicerPanel=mountSlicerPanel({session,main,canvas:viewport.canvas,slice:(doc,settings,signal)=>client.sliceForPrint(doc,settings,signal),preview:shape=>viewport.showPreview(shape),downloadGcode:async(name,gcode)=>{if(!options.onExport)throw new Error(t('This host has not provided file export'));await options.onExport({name,bytes:new TextEncoder().encode(gcode),mime:'text/plain;charset=utf-8'});},openInSlicer:options.onOpenInSlicer?()=>openInSlicer():undefined,sendBambuLan:options.onSendBambuLan,done:()=>{bodyBar?.update();stepBar?.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   const layFlat=(id?:string)=>startLayFlat({session,host:printHost,pickPoint:done=>viewport.pickPoint(done),say:text=>{message.textContent=text;},done:text=>{void whenIdle().then(()=>{message.textContent=text;},()=>{});}},id);
   const meshBar=mountMeshBar(inspector,{session,view:viewport,available:()=>!simulation.active&&!toolSession.active&&!sheetPlate.active&&!partSelection.active&&!repairPanel.active&&!fitBedPanel.active&&!estimatePanel.active&&mode==='select',
     repair:id=>run(()=>repairPanel.open(id)),layFlat:id=>run(()=>layFlat(id))});
@@ -707,8 +709,8 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const facesLost=(names:readonly string[])=>names.length?[t`The file holds one colour per body; the colours of single faces are missing on ${names.join(', ')}.`]:[];
   function openLook(bodies:readonly string[],faces?:readonly string[]){if(toolSession.active)toolSession.cancel();sketcher?.cancel();for(const panel of [loftPanel,pathSweepPanel,layPanel,meetPanel,alignPanel])if(panel.active)panel.close();partSelection.leave();lookPanel.open(bodies,faces);}
   viewport.setFaceReader(async(doc,body)=>{const listed=await exactEdits.run({operation:'faces',document:bodyAlone(doc,body),bodies:[body],faceMesh:true});if(listed.operation!=='faces')throw new Error(t('The exact kernel returned an unexpected result.'));const one=listed.bodies[0];return {names:one?.faces.map(face=>face.name)??[],...(one?.mesh?{mesh:one.mesh}:{})};});
-  const alignPanel=mountAlignPanel(viewHost,{session,bounds:()=>(built?.bodies??[]).map(b=>({id:b.id,min:b.bounds.min,max:b.bounds.max})),say:text=>{message.textContent=text;},done:()=>{bodyBar?.update();}});
-  const rulerPanel=mountRulerPanel(viewHost,{pickPoint:done=>viewport.pickPoint(done),showOverlay:(a,b)=>viewport.setRulerOverlay(a,b),done:()=>{bodyBar?.update();}});
+  const alignPanel=mountAlignPanel(viewHost,{session,bounds:()=>(built?.bodies??[]).map(b=>({id:b.id,min:b.bounds.min,max:b.bounds.max})),say:text=>{message.textContent=text;},done:()=>{bodyBar?.update();stepBar?.update();}});
+  const rulerPanel=mountRulerPanel(viewHost,{pickPoint:done=>viewport.pickPoint(done),showOverlay:(a,b)=>viewport.setRulerOverlay(a,b),done:()=>{bodyBar?.update();stepBar?.update();}});
   const pathSweepPanel=mountLoftSweepPanel(viewHost,{session,say:text=>{message.textContent=text;},preview:(shape,instead)=>viewport.showPreview(shape,instead),build:async doc=>{
     const {bodies}=await client.evaluate(doc);if(bodies.length<2)return bodies[0];const positions:number[]=[],indices:number[]=[];
     for(const body of bodies){const from=positions.length/3;for(const v of body.positions)positions.push(v);for(const i of body.indices)indices.push(i+from);}return {positions,indices};
@@ -724,6 +726,10 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   bodyBar=mountBodyBar(viewHost,{session,available:()=>!simulation.active&&!toolSession.active&&!sheetPlate.active&&!partSelection.active&&!repairPanel.active&&!fitBedPanel.active&&!estimatePanel.active&&!slicerPanel.active&&mode==='select',
     exact:()=>providesKernel(session.kernels,exactKernelIdentity),
     refusal:id=>partSelection.refusal(id),say:text=>{message.textContent=text;},run:(action,{keepTool})=>keepTool&&(action==='subtract'||action==='intersect')?run(()=>session.combine(action,undefined,{keepTools:true})):keepTool&&action==='split-by-body'?run(()=>splitChosen(true)):executeCommand(action)});
+  /** Everything a step bar may not stand in the way of: tools, sketches and the simulation. */
+  stepBar=mountStepBar(viewHost,{session,available:()=>!simulation.active&&!toolSession.active&&!sketcher&&!partSelection.active&&mode==='select',viewed:()=>rollback,
+    view:(root,step)=>{if(step)enterRollback(root,step);else leaveRollback();},editable:id=>session.state.document.nodes[id]?.kind==='exact-feature'&&!cannotChange(id),edit:id=>run(()=>changeFeature(id)),say:text=>{message.textContent=text;},
+    change:change=>run(async()=>{message.textContent=t('Running on the exact kernel…');try{const done=await changeStepWithKernel(session,exactEdits,change);if(!disposed){session.select([change.step]);message.textContent=done.output;}}catch(error){stepBar?.redraw();throw error;}})});
   function openFitBed(){
     const roots=session.state.selection.filter(id=>session.state.document.roots.includes(id));
     if(roots.length!==1)throw new Error(t('Select one top-level body.'));
@@ -1474,14 +1480,14 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       message.textContent = t('Workplane placed on face. Press Shift+W or choose Workplane on face again to reset.');
     });
   }
-  barDock.add(viewActions,'view');barDock.add(bodyBar!.element,'body');barDock.add(partSelection.element,'body');barDock.add(sheetBar!.element,'body');
+  barDock.add(viewActions,'view');barDock.add(bodyBar!.element,'body');barDock.add(partSelection.element,'body');barDock.add(sheetBar!.element,'body');barDock.add(stepBar!.element,'steps','bottom');
   let planeVisible = true; const planeButton = button('Show workplane', () => { planeVisible = !planeVisible; viewport.setWorkplaneVisible(planeVisible); planeButton.setAttribute('aria-pressed', String(planeVisible)); }, viewActions); planeButton.setAttribute('aria-pressed', 'true');
   let multi = false; const multiButton = button('Multi-select', () => { multi = !multi; viewport.setMultiSelect(multi); multiButton.setAttribute('aria-pressed', String(multi)); }, viewActions); multiButton.setAttribute('aria-pressed', 'false');
   const viewSelect = el('select'); viewSelect.setAttribute('aria-label', 'View direction');
   for (const name of ['iso', 'top', 'front', 'right', 'back', 'left', 'bottom'] as const) { const option = el('option', '', t(name === 'iso' ? '3D view' : `${name[0].toUpperCase()}${name.slice(1)} view`)); option.value = name; viewSelect.append(option); }
   viewSelect.addEventListener('change', () => viewport.setView(viewSelect.value as import('./viewport.js').ViewDirection)); planeBar.prepend(viewSelect);
   viewport.setViewListener(view => { viewSelect.value = view; });
-  function setMode(next: typeof mode) { mode = next; viewport.setMode(mode); modeButtons.forEach((b, i) => b.setAttribute('aria-pressed', String((['select', 'translate', 'rotate', 'scale'] as const)[i] === mode)));shell.dataset.mode=mode;if(mode==='rotate'||mode==='scale'){inspector.classList.remove('closed');inspector.classList.add('open');}sheetBar?.update();bodyBar?.update();buildInspector(); }
+  function setMode(next: typeof mode) { mode = next; viewport.setMode(mode); modeButtons.forEach((b, i) => b.setAttribute('aria-pressed', String((['select', 'translate', 'rotate', 'scale'] as const)[i] === mode)));shell.dataset.mode=mode;if(mode==='rotate'||mode==='scale'){inspector.classList.remove('closed');inspector.classList.add('open');}sheetBar?.update();bodyBar?.update();stepBar?.update();buildInspector(); }
   setMode('select');
   const browserExpanded=new Set<string>();let browserProject="";
   function buildTree() {
@@ -2399,7 +2405,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     setTransformReadoutVisible(visible:boolean){readout.setVisible(visible);},get transformReadoutVisible(){return readout.visible;},
     focus() { simulation.refresh(); viewport.canvas.focus(); },
     setStatus(text: string) { if (!disposed) message.textContent = text; },
-    dispose() { if (disposed) return;stopTextEdits();lookPanel.dispose();ribPanel.dispose();loftPanel.dispose();pathSweepPanel.dispose();layPanel.dispose();meetPanel.dispose();toolSession.dispose();deleteQuestion.dispose();requirementsPanel.dispose();printerPanel.dispose();slicerPanel.dispose();instructionsPanel.dispose();sheetPlate.dispose();sheetBar?.dispose();bodyBar?.dispose();barDock.dispose();alignPanel.dispose();rulerPanel.dispose();loftPanel.dispose();datumPanel.dispose();projectPanel.dispose();reviewPanel.dispose();sectionAnalysisPanel.dispose();meshBar.dispose();repairPanel.dispose();freeformPanel.dispose();fitBedPanel.dispose();estimatePanel.dispose();flatPattern.dispose();partSelection.dispose();ldrawPanel.dispose();fasteningPanel.dispose();assemblyPanel.dispose();cancelShapePlacement(); simulation.dispose();manufacturingPanel.dispose();materialsPanel.dispose();blendsPanel.dispose();interferencePanel.dispose();meshMeasurePanel.dispose();sectionProbePanel.dispose();sweepPanel.dispose();revisionDiffPanel.dispose();stepEvidencePanel.dispose(); disposed = true; clearTimeout(busyTimer); busyTimer = undefined; fileLifetime.abort(); toolbarResize.disconnect();unsubscribe();document.removeEventListener('pointerdown',dismissMenus,true);document.removeEventListener('focusin',dismissMenus,true); shell.removeEventListener('keydown', keyboard); picker.dispose(); modelLibraryPanel?.dispose(); parametersPanel.dispose(); sketchPanel.dispose(); pathPanel.dispose();  exactActivity.dispose(); unsubscribeRecompute(); palette.dispose(); drawingPanel.dispose(); assemblyProjection.dispose(); terminal.dispose(); codePanel.dispose();kcadPanel.dispose();licencePanel.dispose();livePanel.dispose();agentReview.dispose();agentAsk.dispose();firstSteps.dispose(); modelSourcePanel.dispose(); printabilityPanel.dispose(); readout.dispose(); viewport.dispose(); client.dispose(); for (const w of waiters) w.reject(new Error(t('Editor was disposed'))); waiters.clear(); if (ownsSession) session.dispose(); shadow.replaceChildren(); options.toolbarContent?.remove(); host.removeAttribute('data-state'); host.removeAttribute('data-triangles'); },
+    dispose() { if (disposed) return;stopTextEdits();lookPanel.dispose();stepBar?.dispose();ribPanel.dispose();loftPanel.dispose();pathSweepPanel.dispose();layPanel.dispose();meetPanel.dispose();toolSession.dispose();deleteQuestion.dispose();requirementsPanel.dispose();printerPanel.dispose();slicerPanel.dispose();instructionsPanel.dispose();sheetPlate.dispose();sheetBar?.dispose();bodyBar?.dispose();barDock.dispose();alignPanel.dispose();rulerPanel.dispose();loftPanel.dispose();datumPanel.dispose();projectPanel.dispose();reviewPanel.dispose();sectionAnalysisPanel.dispose();meshBar.dispose();repairPanel.dispose();freeformPanel.dispose();fitBedPanel.dispose();estimatePanel.dispose();flatPattern.dispose();partSelection.dispose();ldrawPanel.dispose();fasteningPanel.dispose();assemblyPanel.dispose();cancelShapePlacement(); simulation.dispose();manufacturingPanel.dispose();materialsPanel.dispose();blendsPanel.dispose();interferencePanel.dispose();meshMeasurePanel.dispose();sectionProbePanel.dispose();sweepPanel.dispose();revisionDiffPanel.dispose();stepEvidencePanel.dispose(); disposed = true; clearTimeout(busyTimer); busyTimer = undefined; fileLifetime.abort(); toolbarResize.disconnect();unsubscribe();document.removeEventListener('pointerdown',dismissMenus,true);document.removeEventListener('focusin',dismissMenus,true); shell.removeEventListener('keydown', keyboard); picker.dispose(); modelLibraryPanel?.dispose(); parametersPanel.dispose(); sketchPanel.dispose(); pathPanel.dispose();  exactActivity.dispose(); unsubscribeRecompute(); palette.dispose(); drawingPanel.dispose(); assemblyProjection.dispose(); terminal.dispose(); codePanel.dispose();kcadPanel.dispose();licencePanel.dispose();livePanel.dispose();agentReview.dispose();agentAsk.dispose();firstSteps.dispose(); modelSourcePanel.dispose(); printabilityPanel.dispose(); readout.dispose(); viewport.dispose(); client.dispose(); for (const w of waiters) w.reject(new Error(t('Editor was disposed'))); waiters.clear(); if (ownsSession) session.dispose(); shadow.replaceChildren(); options.toolbarContent?.remove(); host.removeAttribute('data-state'); host.removeAttribute('data-triangles'); },
   };
 }
 export type CadEditor = ReturnType<typeof mountCadEditor>;

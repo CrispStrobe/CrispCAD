@@ -53,7 +53,7 @@ import {hasTriangulatedLofts,normalizeCodeRevisions} from './code-revision.js';
 import {isOpenProfile,checkSketchCollection,closePathProfile,evaluateSketch,featureValue,isDatumPlane,isSketchFeature} from './features.js';
 import type {DatumPlane,PlanarSketch,SketchFacePlane,SketchPlane,SketchProfile,FeatureScalar,RevolutionFeature,MirrorFeature,PatternFeature,PatternSettings} from './features.js';
 import {DRAWN_SKETCH_DOCUMENT_VERSION,SKETCH_MAKERS_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION,FEATURE_TIMELINE_DOCUMENT_VERSION,RIB_DOCUMENT_VERSION} from './document-version.js';
-import {isSingleInputWrapper,reorderStep,spliceStepBefore,stepsAbove} from './body-steps.js';
+import {isSingleInputWrapper,moveBodyStep,reorderStep,stepReach,spliceStepBefore,stepsAbove} from './body-steps.js';
 import {EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION,isOutlineCurveRule,needsExtendedSketchConstraintsVersion,outlineBulgesForCurves,outlineCurvesSatisfied,outlineRelationsForSolve,outlineSatisfiesRelations} from './outline-relations.js';
 import type {OutlineSolveRequest} from './outline-relations.js';
 import type {SketchPoint} from './sketch-outline.js';
@@ -1029,7 +1029,8 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         if(!Object.keys(d.datumPlanes).length)delete d.datumPlanes;
       });
     },
-    setFeatureSuppressed(stepId:string,suppressed:boolean) {
+    /** `above`: the exact features that follow from it, computed already, in the same Undo step. */
+    setFeatureSuppressed(stepId:string,suppressed:boolean,above:readonly {id:string;display:ExactFeatureDisplay}[]=[]) {
       commit(suppressed?'Suppress feature step':'Unsuppress feature step',d=>{
         const node=d.nodes[stepId];
         if(!isSingleInputWrapper(node))throw new Error(t('Only single-input feature steps (mirror, pattern, split, exact feature) can be suppressed.'));
@@ -1046,13 +1047,16 @@ export function createCadSession(initial: CadDocument = createDocument(), option
           const n=d.nodes[aboveId];
           if(n?.kind==='exact-feature'&&'display' in n){const c={...n};delete c.display;d.nodes[aboveId]=c;}
         }
+        for(const other of above)attachExactDisplay(d,other.id,other.display);
       });
     },
     reorderFeatureStep(stepId:string,direction:'earlier'|'later') {
-      commit(direction==='earlier'?'Move feature step earlier':'Move feature step later',d=>{
-        const reordered=reorderStep(d,stepId,direction);
-        d.nodes=reordered.nodes;
-        d.roots=reordered.roots;
+      commit(direction==='earlier'?'Move feature step earlier':'Move feature step later',d=>{Object.assign(d,reorderStep(d,stepId,direction));});
+    },
+    /** Move a step to place `to` of its body's steps (0 is the base) in one Undo step; `above` as with setFeatureSuppressed. */
+    moveFeatureStep(stepId:string,to:number,above:readonly {id:string;display:ExactFeatureDisplay}[]=[]) {
+      commit(to<(stepReach(document,stepId)?.from??0)?'Move feature step earlier':'Move feature step later',d=>{
+        Object.assign(d,moveBodyStep(d,stepId,to));for(const other of above)attachExactDisplay(d,other.id,other.display);
       });
     },
     /** The parts of a line laid onto a body, new or anew, and those that are gone, in one Undo step. */

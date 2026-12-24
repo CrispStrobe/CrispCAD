@@ -58,8 +58,7 @@ overridden only by `--anyway`.
 
 ## What stays out
 
-- No global timeline across bodies, no reordering of existing steps (a move is a remove plus an insert; if wanted later it
-  is built from these two, with the same trial on a copy).
+- No global timeline across bodies, reordering only among the single-input steps next to each other (steps bar, `step move`).
 - No saved rollback point, no "suppress everything above" stored in the file (suppressing a step is a separate, existing
   assembly feature).
 - Linked instances: a change below the point also changes every linked copy; the panel says so with P17's dependents
