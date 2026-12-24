@@ -67,10 +67,11 @@ export function mountLoftThroughPanel(parent:HTMLElement,options:LoftThroughOpti
   const rest=loftSectionSketches(doc()).filter(s=>!inputs.sections.some(x=>x.sketchId===s.id));
   if(rest.length)chips(t('Add'),rest.map(s=>({text:s.name,press:()=>{inputs.sections.push(placed(s.id));change();}})));
   const guides=loftGuideSketches(doc()),chosen=inputs.guides??[];
-  if(guides.length&&!inputs.straight)chips(t('Guide curves'),guides.map(s=>({text:s.name,on:chosen.includes(s.id),press:()=>{inputs.guides=chosen.includes(s.id)?chosen.filter(id=>id!==s.id):[...chosen,s.id];if(inputs.guides.length){delete inputs.start;delete inputs.end;}change();}})));
+  if(guides.length&&!inputs.straight&&!inputs.ring)chips(t('Guide curves'),guides.map(s=>({text:s.name,on:chosen.includes(s.id),press:()=>{inputs.guides=chosen.includes(s.id)?chosen.filter(id=>id!==s.id):[...chosen,s.id];if(inputs.guides.length){delete inputs.start;delete inputs.end;}change();}})));
   const ends:{text:string;on:boolean;press:()=>void}[]=[];
-  if(!chosen.length&&!inputs.straight)for(const [key,text] of [['start',t('Square at the start')],['end',t('Square at the end')]] as const)ends.push({text,on:inputs[key]!==undefined,press:()=>{if(inputs[key]===undefined)inputs[key]=1;else delete inputs[key];change();}});
+  if(!chosen.length&&!inputs.straight&&!inputs.ring)for(const [key,text] of [['start',t('Square at the start')],['end',t('Square at the end')]] as const)ends.push({text,on:inputs[key]!==undefined,press:()=>{if(inputs[key]===undefined)inputs[key]=1;else delete inputs[key];change();}});
   if(!chosen.length&&inputs.start===undefined&&inputs.end===undefined)ends.push({text:t('Straight sides'),on:!!inputs.straight,press:()=>{if(inputs.straight)delete inputs.straight;else inputs.straight=true;change();}});
+  if(inputs.ring||inputs.sections.length>2&&!chosen.length&&inputs.start===undefined&&inputs.end===undefined)ends.push({text:t('Closed ring'),on:!!inputs.ring,press:()=>{if(inputs.ring)delete inputs.ring;else inputs.ring=true;change();}});
   if(ends.length)chips(t('Sides'),ends);
   for(const [key,text] of [['start',t('Strength at the start')],['end',t('Strength at the end')]] as const)if(inputs[key]!==undefined){
    const row=el('label','loft-strength',''),value=el('input');value.type='text';value.inputMode='decimal';value.value=String(inputs[key]);value.onchange=()=>{inputs[key]=operationScalar(value)||1;preview();};row.append(el('span','',text),value);body.append(row);

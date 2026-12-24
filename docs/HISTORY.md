@@ -11,6 +11,17 @@ Newest first.
 
 ## 2026-12-24
 
+### Lofts closed into a ring (P45e2, document version 104)
+
+- `loft-through … --ring`, **Closed ring** in the Loft panel, `ring` in `cad_loft`: the loft runs on from the last sketch to the
+  first, without ends; smooth or with straight sides, three sketches or more, no guides or end directions.
+- Exact kernel 0.1.25: `loft` takes `closed`. The skin is a closed cubic, one face per side all the way round. Volumes agree with
+  that curve's closed form to 1e-5 (3 to 12 sections of a torus). Split in two halves the ring looked the same, but the kernel rounded no
+  edge across the joints.
+- The kernel took the direction of a loft from where the sections' planes are placed. Sketches on planes through one origin (four
+  round Z on XZ and YZ) were therefore refused or turned inside out, open lofts too. It now takes the middles of the outlines.
+- Tests: `tests/ring-loft.test.ts`, in the kernel package `tests/closed-loft.test.ts`.
+
 ### Round and Bevel on screws, threads, springs and bent tubes (P46, second part)
 
 - `packages/core/src/mesh-wound.ts` (`woundForm`) reads from the points of a mesh that it is one section wound about Z: a thread's

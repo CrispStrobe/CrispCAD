@@ -23,7 +23,7 @@
 ## Sketch Loft & Path Sweep
 
 - **GUI:**
-  - **Loft:** Open **Objects › Loft…** (or `⌘K` → `Loft…`). Sketches on flat faces count too: a loft can grow out of one body and end on another. The closed sketches are listed in order; add others, move one up, take one out with ×, or give one an offset from its plane. The exact shape shows in the view while you choose. **Create loft** makes a body that follows its sketches; **Edit loft** in the inspector changes it later.
+  - **Loft:** Open **Objects › Loft…** (or `⌘K` → `Loft…`). Sketches on flat faces count too: a loft can grow out of one body and end on another. The closed sketches are listed in order; add others, move one up, take one out with ×, or give one an offset from its plane. With three or more sketches in order round a middle, **Closed ring** runs on from the last to the first, without ends. The exact shape shows in the view while you choose. **Create loft** makes a body that follows its sketches; **Edit loft** in the inspector changes it later.
     - **Guide curves:** draw an open line that runs from outline to outline, for instance on the XZ plane. In the sketcher an × marks each place where a line of another sketch runs through the plane, and the pointer catches it. Choose the curve under **Guide curves** and the sides follow it. It has to touch every outline.
     - **Square at the start / end:** the sides leave the sketch at a right angle; the strength (0.05–10) says how far that reaches.
     - **Straight sides** for three or more sketches: flat from one to the next, not smooth.
@@ -39,6 +39,7 @@
   loft-through "Low" "High" --guide "Side" --name "Handle"
   loft-through "Low" --offset 5 "High" --start 1 --end 0.5
   loft-through edit "Handle" "Low" "High"
+  loft-through "East" "North" "West" "South" --ring --name "Bracelet"
   loft BaseRect MidCircle TopCircle --heights 0,15,30 --smooth --name Vase
   sweep-path PipeProfile PipeRail --name Elbow
   sweep-path Slot Straight --twist 90 --scale 0.5

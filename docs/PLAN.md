@@ -59,7 +59,6 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 ### In work and waiting
 
 **P45. Feature-parity wave (direct modeling, 2D sketching, exact B-rep features, surfaces & UX).** Scoped in priority / ROI order (GUI + CLI + Code where applicable; update `docs/guide/` as each lands):
-- **P45e2 (S):** A loft closed into a ring: needs a kernel operation first.
 - **P45j (S):** Face colours in STEP files (written and read) and from FreeCAD files; soft shadows where bodies touch (ambient occlusion).
 - **P45k (S):** Overlaps coloured by how deep they go, and overlaps of an exploded view while it plays.
 
@@ -83,6 +82,7 @@ help, and what they stumbled on is fixed or listed.
 joint; a real weighed and timed print against the estimate. **Done when** each measurement is in the profile or HISTORY.md. List: [PRINTING.md](PRINTING.md).
 
 **P46. Library parts that still take no Round (M).** Closed meshes are exact solids, round ones with true circles (`packages/core/src/mesh-form.ts`). Left:
+- A **straight** loft with rounds on every edge, open or as a ring, builds in the exact kernel but does not become triangles (`tessellate failed`), so it is refused. Reproduce: four L or rectangle sketches round Z, `--straight`, then `fillet 0.2`. **Done when** it is shown.
 - **Round** on the end of a thread fails where the ridge runs out to a tip (Bevel works, as a turned cut). **Done when** it is rounded or the button says why at once.
 - The knurled grip takes about two minutes and then fails in the exact kernel (its bars have too few faces to count as wound). **Done when** it builds within ten seconds or is refused at once.
 - QR code and ruler do not join into one solid (squares that touch at corners only). **Done when** they build or the button says why at once.

@@ -15,13 +15,13 @@ import {ribInputs} from './rib-feature.js';
 import type {RibFeature,RibInputs} from './rib-feature.js';
 import {mapSweepSketches,refreshSweeps,sweepInputs,sweepSource} from './sweep-feature.js';
 import type {SweepInputs} from './sweep-feature.js';
-import {LOFT_INPUT_KEYS,followCopiedLoftBodies,loftBodies,loftInputs,withLoftBodies,loftKey,mapLoftSketches,nodeSketchIds} from './loft-feature.js';
+import {LOFT_INPUT_KEYS,followCopiedLoftBodies,loftBodies,loftInputs,loftVersion,withLoftBodies,loftKey,mapLoftSketches,nodeSketchIds} from './loft-feature.js';
 import type {LoftInputs} from './loft-feature.js';
 import {hasTextAlong,otherBodies} from './sketch-made.js';
 import {copyFollowedBodies} from './followed-bodies.js';
 import {FINISHES,faceLooks,isFinish,mapLookIds,paintFacesOf} from './face-looks.js';
 import type {FacePaint,Finish} from './face-looks.js';
-import {FACE_LOFT_DOCUMENT_VERSION,FACE_LOOKS_DOCUMENT_VERSION,KEPT_TOOL_DOCUMENT_VERSION,MEETING_CURVES_DOCUMENT_VERSION,SPACE_RULES_DOCUMENT_VERSION,SPACE_CURVE_DOCUMENT_VERSION,OTHER_BODY_EDGES_DOCUMENT_VERSION,TEXT_ALONG_DOCUMENT_VERSION,CURVED_SKETCH_DOCUMENT_VERSION,LOFT_DOCUMENT_VERSION} from './document-version.js';
+import {FACE_LOOKS_DOCUMENT_VERSION,KEPT_TOOL_DOCUMENT_VERSION,MEETING_CURVES_DOCUMENT_VERSION,SPACE_RULES_DOCUMENT_VERSION,SPACE_CURVE_DOCUMENT_VERSION,OTHER_BODY_EDGES_DOCUMENT_VERSION,TEXT_ALONG_DOCUMENT_VERSION,CURVED_SKETCH_DOCUMENT_VERSION} from './document-version.js';
 import type {SimulationSettings} from './simulation.js';
 import {mapMakerFaces} from './sketch-made.js';
 import {drawingHolds,solveDrawingFor} from './sketch-rules.js';
@@ -82,7 +82,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91|92|93|94|95|96|97|98|99|100|101|102|103){
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91|92|93|94|95|96|97|98|99|100|101|102 | 103 | 104){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -1359,7 +1359,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       const id=options.id??newId();
       commit('Loft sketches',d=>{
         if(Object.hasOwn(d.nodes,id))throw new Error(t('Object identity already exists'));
-        const settled=loftInputs(withLoftBodies(d,inputs));upgradeModelFeatures(d,loftBodies(settled).length?FACE_LOFT_DOCUMENT_VERSION:LOFT_DOCUMENT_VERSION);
+        const settled=loftInputs(withLoftBodies(d,inputs));upgradeModelFeatures(d,loftVersion(settled));
         d.nodes[id]={id,kind:'loft',loftVersion:1,...settled,name:uniqueObjectName(options.name?.trim()||t('Loft'),new Set(d.roots.map(key=>d.nodes[key].name))),color:'#eea52b',transform:identityTransform()};
         d.roots.push(id);
         if(options.display)attachExactDisplay(d,id,options.display);
@@ -1374,7 +1374,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         if(node?.kind!=='loft')throw new Error(t('Select a loft'));
         guardConstructionEdit(d,id);
         for(const key of [...LOFT_INPUT_KEYS,'display'] as const)delete (node as Partial<typeof node>)[key];
-        const settled=loftInputs(withLoftBodies(d,inputs));if(loftBodies(settled).length)upgradeModelFeatures(d,FACE_LOFT_DOCUMENT_VERSION);Object.assign(node,settled);if(options.name?.trim())node.name=options.name.trim();
+        const settled=loftInputs(withLoftBodies(d,inputs));upgradeModelFeatures(d,loftVersion(settled));Object.assign(node,settled);if(options.name?.trim())node.name=options.name.trim();
         if(options.display)attachExactDisplay(d,id,options.display);
         for(const other of options.above??[])attachExactDisplay(d,other.id,other.display);
       });

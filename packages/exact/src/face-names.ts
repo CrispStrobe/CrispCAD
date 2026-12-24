@@ -205,7 +205,7 @@ export function nameLoft(k:ExactKernel,solid:ExactSolid,sections:readonly (reado
  },prefix);
 }
 /** Faces of a skin through sketches: its ends, and its sides after the part of the sketch they start at. */
-export function nameSkin(k:ExactKernel,solid:ExactSolid,sections:readonly {frame:{origin:P3;u:P3;v:P3;n:P3};source:OutlineSource}[],prefix=''):ExactSolid{
+export function nameSkin(k:ExactKernel,solid:ExactSolid,sections:readonly {frame:{origin:P3;u:P3;v:P3;n:P3};source:OutlineSource;middle?:P3}[],prefix='',ring?:'smooth'|'straight'):ExactSolid{
  const topology=k.topology(solid),size=topology.edges.reduce((m,e)=>e.points.reduce((n,p)=>Math.max(n,...p.map(Math.abs)),m),1),found=topology.faces.map(():string[]=>[]);
  const local=({origin,u,v,n}:{origin:P3;u:P3;v:P3;n:P3},p:P3):P3=>{const d=minus(p,origin);return [dot(d,u),dot(d,v),dot(d,n)];};
  sections.forEach(({frame,source},r)=>{for(const edge of topology.edges){
@@ -214,6 +214,25 @@ export function nameSkin(k:ExactKernel,solid:ExactSolid,sections:readonly {frame
   if(near&&near.d<1e-4*size)for(const f of edge.faces)found[f].push(r?`r${r}.${near.id}`:near.id);
  }});
  const cap=(face:ExactFaceInfo,r:number)=>face.surface==='plane'&&Math.abs(dot(face.normal,sections[r].frame.n))>1-1e-9&&Math.abs(local(sections[r].frame,face.point)[2])<1e-6*size;
+ if(ring==='smooth'){
+  // Its faces run all the way round and none has an edge on a sketch. Cut open at the first one, a copy has them there.
+  const {frame,source}=sections[0],marked=k.nameFaces(solid,topology.faces.map((_,i)=>`f${i}`)),names=topology.faces.map(():string|undefined=>undefined);
+  const cut=k.topology(k.splitByPlane(marked,[...frame.n] as [number,number,number],dot(frame.origin,frame.n))[0]);
+  for(const edge of cut.edges){
+   const points=edge.points.map(p=>local(frame,p));if(!points.every(p=>Math.abs(p[2])<1e-5*size))continue;
+   const m=middleOf(points),a=points[0],b=points.at(-1)!,near=source([m[0],m[1]],[[a[0],a[1]],[b[0],b[1]]]);
+   if(near&&near.d<1e-4*size)for(const f of edge.faces){const mark=/^f(\d+)$/.exec(cut.faces[f].name??'');if(mark)names[Number(mark[1])]??=near.id;}
+  }
+  return nameAll(k,solid,topology,face=>names[face.index],prefix);
+ }
+ if(ring){
+  // Without ends every face lies between two sketches: it is called after the one it starts at, going round.
+  const count=sections.length,middles=faceMiddles(topology),middle=(i:number)=>sections[i%count].middle??sections[i%count].frame.origin,between=sections.map((_,i)=>{const a=middle(i),b=middle(i+1);return [0,1,2].map(j=>(a[j]+b[j])/2) as unknown as P3;});
+  return nameAll(k,solid,topology,face=>{
+   const far=between.map(p=>Math.hypot(...minus(middles[face.index],p))),from=far.indexOf(Math.min(...far)),own=found[face.index].filter(id=>from?id.startsWith(`r${from}.`):!/^r\d/.test(id));
+   return own.sort(natural)[0]??found[face.index].sort(natural)[0];
+  },prefix);
+ }
  return nameAll(k,solid,topology,face=>cap(face,0)?'b':cap(face,sections.length-1)?'t':found[face.index].filter(id=>!/^r\d/.test(id)).sort(natural)[0]??found[face.index].sort(natural)[0],prefix);
 }
 /** Faces of a box with every edge rounded, after the corner, edge or side they lie at. */
