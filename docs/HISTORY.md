@@ -11,6 +11,17 @@ Newest first.
 
 ## 2026-12-24
 
+### QR codes as exact solids, quick answers where there is none (P46, third part)
+
+- `packages/exact/src/corner-touch.ts`: boxes joined into one body that touch along an edge only (the squares of a QR code) are
+  no solid. The exact kernel builds them 0.0001 mm larger, and the mesh kernel's body it is compared with likewise, so the check
+  is as strict as before. The model does not change. 0.00001 mm is too little for the kernel.
+- `crowdedMeshes` (`packages/core/src/mesh-form.ts`): combinations whose flat faces could cross more often than those of two
+  meshes of the largest size are refused before the kernel starts. The knurled grip took two minutes to fail (6.5 million possible
+  crossings, the limit is 4.2 million); the next library shape has 25,000.
+- The ruler is a reference body: it has no action bar, so there is no Round to offer.
+- Tests: `tests/library-solids.test.ts`.
+
 ### Lofts closed into a ring (P45e2, document version 104)
 
 - `loft-through … --ring`, **Closed ring** in the Loft panel, `ring` in `cad_loft`: the loft runs on from the last sketch to the

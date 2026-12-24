@@ -7,7 +7,8 @@ import type {MeshFace,MeshFaces} from './mesh-faces.js';
 import {woundForm} from './mesh-wound.js';
 import type {WoundForm} from './mesh-wound.js';
 import {constructionInputs} from './document.js';
-import type {CadDocument,Vec3} from './document.js';
+import type {CadDocument,SolidNode,Transform,Vec3} from './document.js';
+import {localToWorldPoint} from './simulation.js';
 import {t} from './i18n.js';
 
 type Vec2=[number,number];
@@ -149,10 +150,30 @@ function checked(positions:readonly number[],indices:readonly number[]){
 }
 /** Whether a mesh is a closed solid with its faces outwards: then there is nothing to repair. */
 export const isClosedMesh=(positions:readonly number[],indices:readonly number[])=>checked(positions,indices).closed;
+/** Joining meshes takes the exact kernel as long as their flat faces could cross. No more of that than two meshes of the largest
+ * size have between them: the knurled grip has more, and kept the kernel busy for two minutes before it failed. */
+const MAX_CROSSINGS=MAX_MESH_SOLID_FACES**2;
+const flatFaces=(form:MeshForm)=>form.kind==='faces'?form.faces.length:form.kind==='turned'?form.contours.flat().length:form.kind==='wound'?6:form.layers.reduce((n,l)=>n+2+l.loops.reduce((m,loop)=>m+('circle' in loop?1:loop.points.length),0),0);
+const crowds=new WeakMap<object,{nodes:readonly SolidNode[];reason?:string}>();
+/** Why a combination has too many crossing faces for the exact kernel, or undefined. */
+export function crowdedMeshes(document:CadDocument,id:string):string|undefined{
+ const top=document.nodes[id];if(top?.kind!=='boolean')return;
+ const nodes:SolidNode[]=[],parts:{node:Extract<SolidNode,{kind:'mesh'}>;chain:Transform[]}[]=[];
+ const visit=(key:string,chain:Transform[])=>{const node=document.nodes[key];if(!node||nodes.includes(node)&&node.kind!=='mesh')return;nodes.push(node);if(node.kind==='mesh'){if(!node.surface)parts.push({node,chain:[node.transform,...chain]});}else if(node.kind==='boolean')for(const input of node.inputs)visit(input,[node.transform,...chain]);};
+ for(const input of top.inputs)visit(input,[]);
+ const kept=crowds.get(top);if(kept&&kept.nodes.length===nodes.length&&kept.nodes.every((n,i)=>n===nodes[i]))return kept.reason;
+ const sizes=parts.map(({node})=>{try{return flatFaces(meshForm(node.positions,node.indices));}catch{return 0;}}),total=sizes.reduce((a,b)=>a+b,0);let reason:string|undefined;
+ if(total*total/2>MAX_CROSSINGS){
+  const boxes=parts.map(({node,chain})=>{const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(let i=0;i<node.positions.length;i+=3){const p=chain.reduce((q,transform)=>localToWorldPoint(q,transform),[node.positions[i],node.positions[i+1],node.positions[i+2]] as Vec3);for(let a=0;a<3;a++){lo[a]=Math.min(lo[a],p[a]);hi[a]=Math.max(hi[a],p[a]);}}return {lo,hi};});
+  let crossings=0;for(let i=0;i<parts.length;i++)for(let j=0;j<i;j++)if([0,1,2].every(a=>boxes[i].lo[a]<=boxes[j].hi[a]&&boxes[j].lo[a]<=boxes[i].hi[a]))crossings+=sizes[i]*sizes[j];
+  if(crossings>MAX_CROSSINGS)reason=t('Too many small faces run through each other here for exact edges.');
+ }
+ crowds.set(top,{nodes,reason});return reason;
+}
 /** Why a body's meshes give it no exact edges, or undefined when they do (or it has none). */
 export function meshSolidRefusal(document:CadDocument,id:string,seen=new Set<string>()):string|undefined{
  const node=document.nodes[id];if(!node||seen.has(id))return;seen.add(id);
  if(node.kind==='mesh')return node.surface?t('A reference surface is not a solid.'):checked(node.positions,node.indices).reason;
  for(const input of constructionInputs(node)){const reason=meshSolidRefusal(document,input,seen);if(reason)return reason;}
- return;
+ return crowdedMeshes(document,id);
 }

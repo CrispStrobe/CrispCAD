@@ -8,11 +8,12 @@
 // the body and the feature. A closed mesh is the solid of its own flat faces (mesh-solid.ts).
 import {lowerLoft} from './loft.js';
 import {exactRib} from './rib.js';
-import {t,drawingRegions,modelInputs,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,resolveEdgeGroup,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,ExactEdgeGroupError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRib,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
+import {t,drawingRegions,modelInputs,crowdedMeshes,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,resolveEdgeGroup,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,ExactEdgeGroupError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRib,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
 import type {CadDocument,CodeShape,DrawnLoop,EvaluatedExactFeature,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactNeutralPlane,PlanarSketch,SketchLoop,SketchPoint,SolidNode,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactProfile,ExactSolid,NeutralPlane,PathSegment} from '@crispcad/exact-kernel';
 import {meshSolid} from './mesh-solid.js';
+import {overlapCorners} from './corner-touch.js';
 import {lowerCodeShape,revolveProfile} from './lower-cad-script.js';
 import {nameExtruded,nameFeatureFaces,nameRevolved,polygonSource,scriptNames,settledNames,shiftedSource,sketchSource,steadyOrder} from './face-names.js';
 import type {ScriptNames} from './face-names.js';
@@ -347,9 +348,11 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
    }
    case 'boolean':{
     if(node.useHoleRoles||node.operation!=='subtract')notes.unsteady=true;
-    const join=(made:Map<string,ExactSolid>,noted:FaceNotes)=>{
+    const crowded=crowdedMeshes(doc,id);if(crowded)return unsupported(crowded);
+    const touching=overlapCorners(doc,id);
+    const join=(made:Map<string,ExactSolid>,noted:FaceNotes,from=doc)=>{
      let result:ExactSolid;
-     const operands=node.inputs.map(input=>lowerNode(k,doc,input,bodyId,made,limits,named,breps,noted,checks));
+     const operands=node.inputs.map(input=>lowerNode(k,from,input,bodyId,made,limits,named,breps,noted,checks));
      if(node.useHoleRoles){
       const solids=operands.filter((_,i)=>doc.nodes[node.inputs[i]].role!=='hole'),holes=operands.filter((_,i)=>doc.nodes[node.inputs[i]].role==='hole');
       if(!solids.length)unsupported('A combination of holes only has no solid to export.');
@@ -361,11 +364,11 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
      if(!node.useHoleRoles&&node.operation==='subtract')keepSheetPart(operands[0],result);
      return result;
     };
-    try{solid=join(cache,notes);}
+    try{solid=touching?join(new Map(),notes,touching):join(cache,notes);}
     catch(error){
      // Round forms found in meshes can touch where their flat faces cross cleanly: then the flat faces are used.
      if(notes.facets||!(error instanceof ExactKernelError)||error.code!=='kernel-failure'||!hasMesh(doc,id))throw error;
-     try{solid=join(new Map(),{...notes,facets:true});}catch{throw error;}
+     try{solid=join(new Map(),{...notes,facets:true},touching??doc);}catch{throw error;}
     }
     break;
    }

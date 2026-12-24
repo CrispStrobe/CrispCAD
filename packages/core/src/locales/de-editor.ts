@@ -1666,6 +1666,7 @@ export const messages: Record<string,string> = {
   "A loft closed into a ring has no ends: it takes no guide curves and no directions at its ends.": "Ein zum Ring geschlossener Loft hat keine Enden: Er nimmt keine Führungskurven und keine Richtungen an den Enden.",
   "The loft did not close into a ring. It was not used.": "Der Loft hat sich nicht zum Ring geschlossen. Er wurde nicht verwendet.",
   "The ring would run through itself. Put the sketches in order round it, or add one between.": "Der Ring würde durch sich selbst laufen. Bring die Skizzen rundherum in die richtige Reihenfolge oder füge eine dazwischen ein.",
+  "Too many small faces run through each other here for exact edges.": "Hier laufen zu viele kleine Flächen durcheinander für exakte Kanten.",
   "Create sweep": "Sweep erstellen",
   "Created sweep {0}.": "Sweep {0} erstellt.",
   "Create at least two closed sketches first (Sketch menu), then Loft between them.": "Erstelle zuerst mindestens zwei geschlossene Skizzen (Skizzen-Menü) und forme dann dazwischen aus.",

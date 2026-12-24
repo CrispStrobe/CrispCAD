@@ -7,6 +7,7 @@
 // - a fillet, chamfer, shell or draft has no second kernel: its source is checked as above, and its result against
 //   the most such an operation can add or take away. What is built on top of it uses its mesh in the comparison.
 // A result that fails is refused by name. Nothing falls back to the mesh.
+import {withOverlaps} from './corner-touch.js';
 import {compileCode,loftKey,documentGeometryKey,exactFeatureKey,modelInputs,t} from '@brickwright/cad-core';
 import {meshVolume} from './display-mesh.js';
 import type {CadDocument,EvaluatedExactFeature,ExactFeatureDisplay,SolidNode} from '@brickwright/cad-core';
@@ -159,10 +160,10 @@ export function loweringChecks(k:ExactKernel):LoweringChecks|undefined{
    const node=doc.nodes[id];if(node.kind==='exact-feature'||node.kind==='loft'||node.kind==='code'&&compileCode(node.program).usesExactPostOp)return; // exact post-ops have no independent Manifold witness
    const key=bodyKey(doc,id);if(!guard.observe&&guard.agreed.has(key))return;let witness=guard.seen.get(key);
    if(!witness){
-    witness=guard.mesh.witness(doc,id,new Map([...displays].map(([feature,make])=>[feature,make()])),k.volume(solid));
+    witness=guard.mesh.witness(withOverlaps(doc,id),id,new Map([...displays].map(([feature,make])=>[feature,make()])),k.volume(solid));
     guard.seen.set(key,witness);if(guard.seen.size>SEEN)guard.seen.delete(guard.seen.keys().next().value!);
    }
-   const check=compareWithMesh(k,solid,witness,id,node.name,()=>guard.mesh.witness(doc,id,new Map([...displays].map(([feature,make])=>[feature,make()])),k.volume(solid)*1e-3));
+   const check=compareWithMesh(k,solid,witness,id,node.name,()=>guard.mesh.witness(withOverlaps(doc,id),id,new Map([...displays].map(([feature,make])=>[feature,make()])),k.volume(solid)*1e-3));
    guard.observe?.(check);if(check.fault)refuse(check);guard.agreed.add(key);if(guard.agreed.size>SEEN)guard.agreed.delete(guard.agreed.values().next().value!);
   },
   feature(doc,node,feature,source,solid,display){
