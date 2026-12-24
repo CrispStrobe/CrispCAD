@@ -17,11 +17,12 @@ For a signed device build on the existing Brickwright build Mac:
 BW_CAD_BUILD_NUMBER=1 npm run ipad:archive
 ```
 
-This follows the shared appstore.md method: archive unsigned, then export with
-manual signing against the existing shared Distribution identity in
-`~/Library/Keychains/brickwright-build.keychain-db`. It never creates/revokes a
-certificate and restores the original keychain search list if it added the
-keychain. `BW_CAD_SIGNING_KEYCHAIN` overrides its location.
+The archive is made unsigned; `codesign` then signs it with the shared Distribution
+identity, taken from `~/Library/Keychains/brickwright-build.keychain-db` alone
+(`--keychain`). The login keychain is never used, and the keychain search list
+stays as it is. `BW_CAD_SIGNING_KEYCHAIN` names another keychain. No certificate
+is created or revoked. Raise `BW_CAD_BUILD_NUMBER` with each delivery (build 37
+went to the iPad on 2026-12-24).
 
 - Bundle ID: com.crispstrobe.brickwrightcad
 - Team: N9XSJ4M3GT
