@@ -11,6 +11,17 @@ Newest first.
 
 ## 2026-12-24
 
+### Face colours in STEP and FreeCAD files, soft shadows (P45j; the feature-parity wave is complete)
+
+- **STEP.** `packages/exact/src/step-colours.ts` reads the colours of faces from the file's text and adds them to what the kernel writes, which knows
+  body colours only. It relies on the kernel keeping the order of the shell: true for all 152 bodies of seven Adafruit files, and checked on
+  every import and export by number and kind of the faces. Where it does not hold, the body keeps one colour and is named. Bodies rebuilt from features
+  take the colours by place (`coloursByPlace`). A linked instance with face colours of its own is written as a part of its own.
+- **FreeCAD.** The colour list of a shape (`ShapeAppearance`, `DiffuseColor`) goes to its faces, also on replayed bodies and primitives. Shapes of
+  several solids keep one colour, because the kernel orders their solids differently.
+- **Soft shadows.** `packages/editor/src/contact-shadows.ts`: ambient occlusion of the bodies alone, made 180 ms after the view comes to rest and kept
+  until something moves, so turning costs nothing extra. Settings › Soft shadows turns it off.
+
 ### Overlaps coloured by depth, also in an exploded view (P45k, last part)
 
 - **Depth.** `packages/geometry/src/analysis/overlap-depth.ts` measures an overlap by the largest ball that fits inside the shared solid (its diameter, in mm).

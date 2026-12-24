@@ -105,7 +105,8 @@ export type ImportedExactBodyReport={readonly name:string;readonly color:string|
  /** Where the body sits in the file's product structure (top product first), or null when the
   * kernel could not match it (exact kernel 0.1.11 and later; absent from older kernels). */
  readonly occurrence?:readonly StepImportOccurrence[]|null}&(
- |{readonly body:Omit<ExactBodyData,'origin'>;readonly copyOf?:undefined}
+ /** `looks`: faces with a colour other than the body's, by their index in the exact body. */
+ |{readonly body:Omit<ExactBodyData,'origin'>;readonly looks?:readonly (readonly [number,string])[];readonly copyOf?:undefined}
  /** A placed copy of the earlier body `source` (exact kernel 0.1.12): no B-rep of its own; it is
   * imported as a linked instance of that body at `transform`. */
  |{readonly body?:undefined;readonly copyOf:{readonly source:number;readonly transform:Transform}})
@@ -126,7 +127,9 @@ export interface ExactTiming {readonly loadMs:number;readonly runMs:number;reado
 export interface ExactProgress {readonly phase:'read'|'body';readonly done:number;readonly total:number}
 export type ExactCommandResult=
  |{readonly operation:'measure';readonly kernel:ExactKernelReport;readonly bodies:readonly ExactBodyMeasureReport[];readonly timing?:ExactTiming}
- |{readonly operation:'export-step';readonly kernel:ExactKernelReport;readonly bodies:readonly {id:string;name:string}[];readonly step:string;readonly bytes:number;readonly timing?:ExactTiming}
+ |{readonly operation:'export-step';readonly kernel:ExactKernelReport;readonly bodies:readonly {id:string;name:string}[];readonly step:string;readonly bytes:number;
+  /** Names of bodies whose face colours the file does not hold. */
+  readonly plain?:readonly string[];readonly timing?:ExactTiming}
  /** Sheet-metal bodies laid flat. */
  |{readonly operation:'flat-pattern';readonly kernel:ExactKernelReport;readonly bodies:readonly FlatPatternReport[];readonly timing?:ExactTiming}
  |{readonly operation:'feature-display';readonly kernel:ExactKernelReport;readonly features:readonly ExactFeatureDisplayReport[];readonly timing?:ExactTiming}
@@ -240,7 +243,7 @@ export function formatExactResult(result:ExactCommandResult,document:CadDocument
  if(result.operation==='feature-display')return {output:[t`Exact display meshes (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),kernel:result.kernel};
  const title=document.title.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g,'-').trim().slice(0,230)||'design';
  const file={name:`${title}.step`,mime:STEP_MIME,text:creditStep(result.step,exportPolicy(document,'step',result.bodies.map(body=>body.id)))};
- return {output:t`STEP export: ${result.bodies.length} bodies, ${Math.ceil(result.bytes/1024)} KiB, exact B-rep (${kernelLabel(result.kernel)}).`+timingLine(result.timing).join(''),file,kernel:result.kernel};
+ return {output:t`STEP export: ${result.bodies.length} bodies, ${Math.ceil(result.bytes/1024)} KiB, exact B-rep (${kernelLabel(result.kernel)}).`+(result.plain?.length?' '+t`The file holds one colour per body; the colours of single faces are missing on ${result.plain.join(', ')}.`:'')+timingLine(result.timing).join(''),file,kernel:result.kernel};
 }
 
 /** Outward normals by name; `+z`/`top` etc. or an explicit X,Y,Z vector. */
@@ -730,7 +733,7 @@ async function runExactImport(session:CadSession,host:ExactCommandHost,file:{nam
  // A placed copy of an earlier body (exact kernel 0.1.12) becomes a linked instance of it.
  const entries=result.bodies.map((body,i):ExactBodyEntry=>body.copyOf
   ?{name:structure.names[i],color:body.color,copyOf:{source:body.copyOf.source,transform:body.copyOf.transform}}
-  :{name:structure.names[i],color:body.color,body:{...body.body,origin:{file:name,sha256,bytes:file.bytes.byteLength,body:i+1,bodies:count}}});
+  :{name:structure.names[i],color:body.color,...(body.looks?{looks:body.looks}:{}),body:{...body.body,origin:{file:name,sha256,bytes:file.bytes.byteLength,body:i+1,bodies:count}}});
  const groups=structure.groups.map(g=>({...g,name:g.parent===undefined&&!g.source.product&&!g.source.instance?name.replace(/\.(step|stp)$/i,''):g.name}));
  const ids=(options.record??plain)(invocation,()=>session.withKernel(result.kernel,()=>session.addExactBodies(entries,format==='iges'?'Import IGES':'Import STEP',groups)));
  const lines=result.bodies.map((body,i)=>body.copyOf?t`${entries[i].name} (${ids[i]}): linked instance of ${entries[body.copyOf.source].name} (${ids[body.copyOf.source]}), the same part placed again`:t`${entries[i].name} (${ids[i]}): exact volume ${formatNumber(body.body.measures.volume)} mm³ · area ${formatNumber(body.body.measures.area)} mm² · bounds ${formatPoint(body.body.measures.min)} – ${formatPoint(body.body.measures.max)} · display ${body.body.display.indices.length/3} triangles`);
@@ -739,6 +742,7 @@ async function runExactImport(session:CadSession,host:ExactCommandHost,file:{nam
   let match:RegExpExecArray|null;
   if(/^The product structure was not kept/.test(note))return t('The file’s product structure could not be matched to its bodies, so they were imported without groups.');
   if((match=/^(\d+) occurrences of repeated parts are not placed copies/.exec(note)))return t`${match[1]} occurrences of repeated parts did not match their first occurrence exactly (mirrored, or read differently), so they were imported as bodies of their own.`;
+  if((match=/^The face colours of (.*) were not kept$/.exec(note)))return t`${match[1]}: the colours of its faces could not be matched to them, so it has one colour.`;
   return t`Repaired while reading: ${note}`;
  });
  const linked=copies?[t`${copies} of the bodies are further occurrences of repeated parts, imported as linked instances: edit the part once and every instance follows.`]:[];

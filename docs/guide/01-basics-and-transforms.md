@@ -47,4 +47,5 @@
   paint "Housing" top front #e0483f metal
   paint "Housing" none
   ```
-- **Files:** 3MF keeps the colours of faces. OBJ and STEP keep one colour per body. Finishes stay in the project. Two flush faces that are joined become one face with one colour.
+- **Files:** 3MF and STEP keep the colours of faces, and STEP and FreeCAD files bring theirs along. OBJ keeps one colour per body. Finishes stay in the project. Two flush faces that are joined become one face with one colour.
+- **Soft shadows:** Once the view stands still, corners and the places where bodies meet get a soft shadow. Settings › *Soft shadows* turns it off.

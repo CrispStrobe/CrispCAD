@@ -10,13 +10,15 @@
 // RP2040 board: 8 s of 38 s CPU) and was repeated by the first exact request anyway.
 import {compileCode,MAX_EXACT_BODY_BREP_CHARS,MAX_STEP_IMPORT_BODIES,MAX_STEP_IMPORT_BYTES,STEP_IMPORT_DISPLAY_TOLERANCE,eulerFromMatrix,exactBodyKey,t} from '@brickwright/cad-core';
 import type {CodeProgram,CodeShape,ExactBody,ExactBodyData,ExactProgress,StepImportOccurrence,Transform,Vec3} from '@brickwright/cad-core';
-import {ExactKernelError} from '@crispcad/exact-kernel';
+import {ExactKernelError,readStepStructure} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactSolid} from '@crispcad/exact-kernel';
 import {displayTessellation} from './display.js';
 import {checkImported} from './cross-check.js';
 import {isFatalExactError} from './limits.js';
 import {scriptNames} from './face-names.js';
 import type {ScriptNames} from './face-names.js';
+import {bodyAndFaceColours,readStepFaceColours,sameFaces} from './step-colours.js';
+import type {FaceColours} from './step-colours.js';
 import {hasLongSweep,lowerCodeShape} from './lower-cad-script.js';
 
 export type ImportedExactBody={
@@ -28,7 +30,7 @@ export type ImportedExactBody={
  /** `#rrggbb` from the file, or null. */
  color:string|null;
 }&(
- |{body:Omit<ExactBodyData,'origin'>;copyOf?:undefined}
+ |{body:Omit<ExactBodyData,'origin'>;/** Faces with a colour other than the body's, by index. */looks?:[number,string][];copyOf?:undefined}
  /** A placed copy of the earlier body `source` (exact kernel 0.1.12): its B-rep is that body's,
   * moved by `transform` (the body sits where the file puts it, untransformed), so it is neither
   * stored nor meshed again. */
@@ -39,12 +41,28 @@ export interface ExactStepImport {bodies:ImportedExactBody[];notes:string[]}
  * re-written STEP of real files reads back within 5e-9 (a Feather RP2040 pin header's area; volumes
  * within 3e-12, boxes identical), so 1e-7 refuses a changed body, not floating-point noise. */
 const SAME=1e-7,SAME_BOX_MM=1e-6;
-const hex=(color:readonly number[]|null)=>color&&color.length===3&&color.every(c=>Number.isFinite(c))
+export const hex=(color:readonly number[]|null)=>color&&color.length===3&&color.every(c=>Number.isFinite(c))
  ?'#'+color.map(c=>Math.round(Math.min(1,Math.max(0,c))*255).toString(16).padStart(2,'0')).join(''):null;
 const rel=(a:number,b:number)=>Math.abs(a-b)/Math.max(Math.abs(b),1e-12);
 const point=(v:readonly number[]):Vec3=>[v[0],v[1],v[2]];
 /** Names from files are kept short and printable. */
 const cleanName=(name:string|null)=>name?.replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim().slice(0,120)||'';
+
+/**
+ * The colours a STEP file gives single faces, per body the kernel read from it (step-colours.ts). `notes` names the bodies whose
+ * faces do not match those of the file.
+ */
+export function importedFaceColours(k:ExactKernel,bytes:Uint8Array,bodies:readonly {solid:ExactSolid;name:string|null;instanceOf?:number|null}[]):{of:(FaceColours|undefined)[];lost:number[]}{
+ const none={of:bodies.map(()=>undefined),lost:[]};let text:string,solids:readonly number[];
+ try{text=new TextDecoder('latin1').decode(bytes);if(!/STYLED_ITEM/.test(text))return none;solids=readStepStructure(text).solids;}catch{return none;}
+ if(solids.length!==bodies.length)return none;
+ const lost:number[]=[],read=readStepFaceColours(text,solids);
+ return {lost,of:bodies.map(({solid,instanceOf},i)=>{
+  const listed=typeof instanceOf==='number'?undefined:read[i];if(!listed)return undefined;
+  if(!sameFaces(k.topology(solid).faces,listed)){lost.push(i);return undefined;}
+  return listed.colours;
+ })};
+}
 
 /** The kernel's STEP refusals (English) in the current locale; other errors unchanged. */
 export function translatedStepError(error:unknown):unknown{
@@ -77,6 +95,7 @@ export function importStepBodies(k:ExactKernel,bytes:Uint8Array,file:string,prog
  try{read=k.importStepBodies(bytes,{maxBodies:MAX_STEP_IMPORT_BODIES});}
  catch(error){throw translatedStepError(error);}
  const base=file.replace(/\.(step|stp)$/i,'')||'STEP body',total=read.bodies.length;
+ const colours=importedFaceColours(k,bytes,read.bodies),notes=[...read.notes];
  const bodies=read.bodies.map(({solid,name,color,occurrence,instanceOf,placement},i):ImportedExactBody=>{
   progress?.({phase:'body',done:i,total});
   const label=cleanName(name)||(total>1?`${base} ${i+1}`:base);
@@ -86,11 +105,14 @@ export function importStepBodies(k:ExactKernel,bytes:Uint8Array,file:string,prog
    const r=placement.rotation;
    return {...common,copyOf:{source:instanceOf,transform:{position:point(placement.translation),rotation:eulerFromMatrix([r[0][0],r[0][1],r[0][2],r[1][0],r[1][1],r[1][2],r[2][0],r[2][1],r[2][2]]),scale:[1,1,1]}}};
   }
-  return {...common,body:storedBody(k,solid,label)};
+  const faces=colours.of[i];if(colours.lost.includes(i))notes.push(`The face colours of ${label} were not kept`);
+  if(!faces)return {...common,body:storedBody(k,solid,label)};
+  const {color:own,looks}=bodyAndFaceColours(k.topology(solid).faces,faces,common.color);
+  return {...common,color:own,body:storedBody(k,solid,label),...(looks.length?{looks}:{})};
  });
 
  progress?.({phase:'body',done:total,total});
- return {bodies,notes:read.notes};
+ return {bodies,notes};
 }
 
 /** One read body as an `exact-body` node keeps it (displayed at STEP_IMPORT_DISPLAY_TOLERANCE). */

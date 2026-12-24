@@ -160,6 +160,8 @@ export interface CadEditorOptions {
   cameraGestures?:CameraGestures;
   /** Two-finger scrolling moves the model against the fingers instead of with them. */
   reverseScroll?:boolean;
+  /** Soft shadows where bodies meet, once the view stands still (default: on). */
+  softShadows?:boolean;
   resizeControls?:'dimensions'|'gizmo';
   gridDisplay?:GridDisplay;
   surfaceSnap?:boolean;
@@ -247,7 +249,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const printHost:PrintHost={evaluate:doc=>client.evaluate(doc)};
   const exactActivity=mountExactActivity(status,client);
   let viewport: ReturnType<typeof mountViewport>;let customAppearance=!!options.appearance;
-  try { viewport = mountViewport(viewHost, session, report,options.appearance);if(!options.appearance&&options.colorMode==='light')viewport.setAppearance({background:'#e7eef7',baseplate:'#cdd9e8'});viewport.setNavigation(options.navigationPreset??'tinkercad');if(options.cameraGestures)viewport.setCameraGestures(options.cameraGestures);viewport.setReverseScroll(!!options.reverseScroll);viewport.setResizeControls(options.resizeControls??'dimensions');viewport.setGridDisplay(options.gridDisplay??'snap');viewport.setSurfaceSnap(options.surfaceSnap??true); } catch (e) { client.dispose(); shadow.replaceChildren(); if (ownsSession) session.dispose(); throw e; }
+  try { viewport = mountViewport(viewHost, session, report,options.appearance);if(!options.appearance&&options.colorMode==='light')viewport.setAppearance({background:'#e7eef7',baseplate:'#cdd9e8'});viewport.setNavigation(options.navigationPreset??'tinkercad');if(options.cameraGestures)viewport.setCameraGestures(options.cameraGestures);viewport.setReverseScroll(!!options.reverseScroll);viewport.setSoftShadows(options.softShadows??true);viewport.setResizeControls(options.resizeControls??'dimensions');viewport.setGridDisplay(options.gridDisplay??'snap');viewport.setSurfaceSnap(options.surfaceSnap??true); } catch (e) { client.dispose(); shadow.replaceChildren(); if (ownsSession) session.dispose(); throw e; }
   const empty = el('div', 'empty'); empty.append(el('strong', '', t('Your next idea starts here.')), document.createTextNode(t('Pick a shape above.'))); empty.title = t('Pick a shape above. Set its dimensions in Properties. Drag to orbit; pinch to zoom.'); viewHost.append(empty);
   // New to CAD: three short guided builds (P20).
   const firstStepsButton=el('button','empty-first-steps',t('First steps: three short guided builds'));firstStepsButton.type='button';firstStepsButton.onclick=()=>void run(()=>executeCommand('first-steps'));empty.append(firstStepsButton);
@@ -2357,6 +2359,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       checkCurrent();
       const {file}=formatExactResult(result,snapshot);
       await options.onExport({name:file!.name,bytes:new TextEncoder().encode(file!.text),mime:file!.mime});
+      if(result.operation==='export-step'&&result.plain?.length&&!disposed)message.textContent=facesLost(result.plain).join(' ');
       return;
     }
     if(format==='ldraw'){
@@ -2380,7 +2383,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     menuItems,
     setTerminalVisible(visible:boolean){terminal.setVisible(visible);},get terminalVisible(){return terminal.visible;},
     openCodeWorkspace,
-    setColorMode(mode:CadColorMode){if(!['light','dark'].includes(mode))throw new Error(t('Choose light or dark mode'));host.dataset.cadColorMode=mode;if(!customAppearance)viewport.setAppearance(mode==='light'?{background:'#e7eef7',baseplate:'#cdd9e8'}:{background:'#111e29',baseplate:'#233644'});},get colorMode(){return host.dataset.cadColorMode as CadColorMode;},simulation,session, whenIdle, openFile,setRightPane,get rightPane(){return {...rightPane};},importFile,executeCommand,setSurfaceSnap,get surfaceSnap(){return viewport.surfaceSnap;},setNavigation:viewport.setNavigation,setReverseScroll:viewport.setReverseScroll,setCameraGestures:viewport.setCameraGestures,setResizeControls:viewport.setResizeControls,setGridDisplay:viewport.setGridDisplay,get gridDisplay(){return viewport.gridDisplay;},get resizeControls(){return viewport.resizeControls;},setShapeBrowserLayout:(layout:ShapeBrowserLayout)=>picker.setLayout(layout),get shapeBrowserLayout(){return picker.layout;},setAppearance(value:{background:string;baseplate:string}){viewport.setAppearance(value);customAppearance=true;},get appearance(){return viewport.appearance;},get commandState(){return commandState();}, export: deliver, frame: viewport.frame,
+    setColorMode(mode:CadColorMode){if(!['light','dark'].includes(mode))throw new Error(t('Choose light or dark mode'));host.dataset.cadColorMode=mode;if(!customAppearance)viewport.setAppearance(mode==='light'?{background:'#e7eef7',baseplate:'#cdd9e8'}:{background:'#111e29',baseplate:'#233644'});},get colorMode(){return host.dataset.cadColorMode as CadColorMode;},simulation,session, whenIdle, openFile,setRightPane,get rightPane(){return {...rightPane};},importFile,executeCommand,setSurfaceSnap,get surfaceSnap(){return viewport.surfaceSnap;},setNavigation:viewport.setNavigation,setReverseScroll:viewport.setReverseScroll,setSoftShadows:viewport.setSoftShadows,setCameraGestures:viewport.setCameraGestures,setResizeControls:viewport.setResizeControls,setGridDisplay:viewport.setGridDisplay,get gridDisplay(){return viewport.gridDisplay;},get resizeControls(){return viewport.resizeControls;},setShapeBrowserLayout:(layout:ShapeBrowserLayout)=>picker.setLayout(layout),get shapeBrowserLayout(){return picker.layout;},setAppearance(value:{background:string;baseplate:string}){viewport.setAppearance(value);customAppearance=true;},get appearance(){return viewport.appearance;},get commandState(){return commandState();}, export: deliver, frame: viewport.frame,
     openSketchExtrusion(id:string){
       if(disposed)throw new Error(t('Editor was disposed'));
       const doc=session.state.document,sketch=doc.sketches?.[id];

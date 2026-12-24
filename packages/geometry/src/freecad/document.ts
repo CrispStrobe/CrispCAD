@@ -54,6 +54,8 @@ export interface FreecadView {
  readonly transparency?:number;
  /** Number of distinct per-face colours when the object has more than one (DiffuseColor / ShapeAppearance). */
  readonly faceColorCount?:number;
+ /** Then the colour of every face, in the order of the shape's faces. */
+ readonly faceColors?:readonly string[];
 }
 export interface FreecadDocument {
  readonly programVersion:string;
@@ -223,29 +225,26 @@ export function firstMaterial(bytes:Uint8Array|undefined):{color:string;transpar
  const info=materialListInfo(bytes);
  return info?{color:info.color,transparency:info.transparency}:undefined;
 }
-function materialListInfo(bytes:Uint8Array|undefined):{color:string;transparency:number;faceColorCount:number}|undefined{
+function materialListInfo(bytes:Uint8Array|undefined):{color:string;transparency:number;faceColorCount:number;faceColors:string[]}|undefined{
  if(!bytes||bytes.byteLength<28)return undefined;
  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),count=view.getUint32(0,true);
  if(count<1||count>1_000_000)return undefined;
  const diffuse=view.getUint32(8,true),transparency=view.getFloat32(24,true);
  const first=packedColor(diffuse).color;
- const distinct=new Set<string>([first]);
  const limit=Math.min(count,100_000,Math.floor((bytes.byteLength-4)/24));
- for(let i=1;i<limit;i++)distinct.add(packedColor(view.getUint32(4+i*24+4,true)).color);
- return {color:first,transparency:Number.isFinite(transparency)?Math.round(Math.max(0,Math.min(1,transparency))*100):0,faceColorCount:distinct.size};
+ const faceColors=Array.from({length:limit},(_,i)=>packedColor(view.getUint32(4+i*24+4,true)).color);
+ return {color:first,transparency:Number.isFinite(transparency)?Math.round(Math.max(0,Math.min(1,transparency))*100):0,faceColorCount:new Set(faceColors).size,faceColors};
 }
 /** A stored DiffuseColor list (FreeCAD 0.21 and earlier): uint32 LE count followed by count packed
  * 0xRRGGBBAA colours. Returns the first colour and the count of distinct colours. */
-function colorListInfo(bytes:Uint8Array|undefined):{color:string;faceColorCount:number}|undefined{
+function colorListInfo(bytes:Uint8Array|undefined):{color:string;faceColorCount:number;faceColors:string[]}|undefined{
  if(!bytes||bytes.byteLength<8)return undefined;
  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),count=view.getUint32(0,true);
  if(count<1||count>1_000_000)return undefined;
  const limit=Math.min(count,100_000,Math.floor((bytes.byteLength-4)/4));
  if(limit<1)return undefined;
- const first=packedColor(view.getUint32(4,true)).color;
- const distinct=new Set<string>([first]);
- for(let i=1;i<limit;i++)distinct.add(packedColor(view.getUint32(4+i*4,true)).color);
- return {color:first,faceColorCount:distinct.size};
+ const faceColors=Array.from({length:limit},(_,i)=>packedColor(view.getUint32(4+i*4,true)).color);
+ return {color:faceColors[0],faceColorCount:new Set(faceColors).size,faceColors};
 }
 
 function readViews(root:XmlElement,file:(name:string)=>Uint8Array|undefined):Map<string,FreecadView>{
@@ -255,20 +254,20 @@ function readViews(root:XmlElement,file:(name:string)=>Uint8Array|undefined):Map
   const properties=new Map<string,FreecadProperty>();
   for(const p of childrenNamed(child(v,'Properties'),'Property'))if(p.attributes.name&&p.attributes.type)properties.set(p.attributes.name,{name:p.attributes.name,type:p.attributes.type,element:p});
   const visible=boolValue(properties.get('Visibility'));
-  let color:string|undefined,transparency:number|undefined,faceColorCount:number|undefined;
+  let color:string|undefined,transparency:number|undefined,faceColorCount:number|undefined,faceColors:string[]|undefined;
   // FreeCAD 1.0 keeps the colour in the appearance, a material list stored as a file; older
   // versions in ShapeColor (packed 0xRRGGBBAA) and per-face colours in DiffuseColor.
   const appearance=valueOf(properties.get('ShapeAppearance'));
   const material=appearance?.name==='MaterialList'&&appearance.attributes.file?materialListInfo(file(appearance.attributes.file)):undefined;
-  if(material){color=material.color;transparency=material.transparency;if(material.faceColorCount>1)faceColorCount=material.faceColorCount;}
+  if(material){color=material.color;transparency=material.transparency;if(material.faceColorCount>1){faceColorCount=material.faceColorCount;faceColors=material.faceColors;}}
   const diffuseList=valueOf(properties.get('DiffuseColor'));
   const colors=diffuseList?.name==='ColorList'&&diffuseList.attributes.file?colorListInfo(file(diffuseList.attributes.file)):undefined;
-  if(colors){if(color===undefined)color=colors.color;if(colors.faceColorCount>1)faceColorCount=Math.max(faceColorCount??0,colors.faceColorCount);}
+  if(colors){if(color===undefined)color=colors.color;if(colors.faceColorCount>(faceColorCount??1)){faceColorCount=colors.faceColorCount;faceColors=colors.faceColors;}}
   const packed=num(valueOf(properties.get('ShapeColor'))?.attributes.value);
   if(color===undefined&&packed!==undefined)color=packedColor(packed).color;
   const transparencyValue=numberValue(properties.get('Transparency'));
   if(transparency===undefined&&transparencyValue!==undefined)transparency=Math.max(0,Math.min(100,transparencyValue));
-  out.set(name,{...(visible!==undefined?{visible}:{}),...(color?{color}:{}),...(transparency!==undefined?{transparency}:{}),...(faceColorCount?{faceColorCount}:{})});
+  out.set(name,{...(visible!==undefined?{visible}:{}),...(color?{color}:{}),...(transparency!==undefined?{transparency}:{}),...(faceColorCount?{faceColorCount,faceColors}:{})});
  }
  return out;
 }

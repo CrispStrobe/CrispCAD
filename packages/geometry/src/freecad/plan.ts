@@ -57,6 +57,8 @@ export interface FreecadBody {
  readonly color?:string;
  /** Number of distinct per-face colours when the body has more than one (DiffuseColor / ShapeAppearance). */
  readonly faceColorCount?:number;
+ /** Then the colour of every face, in the order of the shape's faces. */
+ readonly faceColors?:readonly string[];
  /** The file of the stored shape (the result), or undefined when the file holds none. */
  readonly shape?:string;
  /** Placement of the containers around it (App::Part), applied on top of the stored shape. */
@@ -413,7 +415,7 @@ export function planFreecadImport(doc:FreecadDocument):FreecadPlan{
   const steps=isBody?bodySteps(doc,object,refs,notes):undefined;
   const primitive=primitiveOf(object,doc);
   const ownPlacement=placementValue(object.properties.get('Placement'))??IDENTITY_PLACEMENT;
-  bodies.push({object,name:object.label,...(view?.color?{color:view.color}:{}),...(view?.faceColorCount?{faceColorCount:view.faceColorCount}:{}),shape,placement,
+  bodies.push({object,name:object.label,...(view?.color?{color:view.color}:{}),...(view?.faceColorCount?{faceColorCount:view.faceColorCount,faceColors:view.faceColors}:{}),shape,placement,
    bodyPlacement:isBody?ownPlacement:IDENTITY_PLACEMENT,ownPlacement,
    hidden:shown===false,...(steps?{steps}:{}),groups:chain.map(c=>c.label),...(primitive?{primitive}:{})});
  }

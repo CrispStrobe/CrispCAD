@@ -235,7 +235,7 @@ describe('App::Link, per-face colours and datum/side-face attachments',()=>{
   session.dispose();
  },300_000);
 
- it('reports per-face colours by body name while keeping the first colour',async()=>{
+ it('names a body whose list of face colours does not fit its faces, and keeps the first colour',async()=>{
   const bytes=patchFcstd('v1.0.2','part-primitives',files=>{
    const gui=strFromU8(files['GuiDocument.xml']);
    const m=/ViewProvider name="Box"[\s\S]*?MaterialList file="([^"]+)"/.exec(gui);
@@ -248,7 +248,7 @@ describe('App::Link, per-face colours and datum/side-face attachments',()=>{
   });
   const session=createCadSession(undefined,{kernels});
   const done=await runFreecadImport(session,host,{name:'face-colors.FCStd',bytes});
-  expect(done.output).toContain('Red block: has 2 face colours; CrispCAD keeps one colour per body (the first is used).');
+  expect(done.output).toContain('Red block: has 2 face colours that could not be matched to its faces; it has one colour (the first is used).');
   expect(roots(session.state.document).find(n=>n.name==='Red block')!.color).toBe('#cc3322');
   session.dispose();
  },300_000);

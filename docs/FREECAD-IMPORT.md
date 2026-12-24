@@ -38,7 +38,7 @@ MIT + Apache-2.0). There are no new dependencies (inflate is fflate's, MIT, alre
 | `App::Link` (local single-body link, unscaled, non-array) | a CrispCAD linked `instance` of the target body at the link's placement (`LinkTransform` respected); external, array, scaled and sub-element links are refused by name |
 | hidden body (not used by another object) | imported suppressed |
 | Label | name |
-| colour: `ShapeAppearance` (1.0 and later, the first material's diffuse colour) or `ShapeColor` (0.21 and earlier) | colour; bodies with >1 distinct face colour (`ShapeAppearance` / `DiffuseColor`) keep the first and are named in the report |
+| colour: `ShapeAppearance` (1.0 and later, the first material's diffuse colour) or `ShapeColor` (0.21 and earlier) | colour; bodies with >1 distinct face colour (`ShapeAppearance` / `DiffuseColor`) keep them on their faces, replayed bodies included; a list that does not fit the shape, or a shape of several solids, keeps the first colour and is named in the report |
 | Spreadsheet aliases (`Spreadsheet::Sheet`, the computed value), `App::VarSet` properties | parameters (`mm`, `deg` or plain numbers) |
 | expressions binding a pad, pocket, fillet or chamfer length to those (`Params.height`, `<<Params>>.height`, arithmetic, units) | the same expression on the CrispCAD feature |
 

@@ -632,7 +632,7 @@ export async function createCodeHost(options={}){
    if(result.operation==='measure')return {revision,kernel:result.kernel,bodies:result.bodies};
    const {file}=formatExactResult(result,document),base64=Buffer.from(file.text).toString('base64');
    if(base64.length>outputLimit)throw fileTooLarge(t('STEP export exceeds the MCP 3 MiB limit; export fewer bodies or use the editor.'));
-   return {revision,kernel:result.kernel,bodies:result.bodies,name:file.name,mime:file.mime,base64};
+   return {revision,kernel:result.kernel,bodies:result.bodies,...(result.plain?.length?{withoutFaceColours:result.plain}:{}),name:file.name,mime:file.mime,base64};
   }
   if(name==='cad_drawing'){
    // Snapshot first: the sheet, the meshes, the exact data and the section all describe this revision.

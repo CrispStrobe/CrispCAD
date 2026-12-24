@@ -9,13 +9,14 @@
 //
 // Original CrispCAD code under BSD-3-Clause (2026-12-15); FreeCAD (LGPL) source was not read. See
 // docs/FREECAD-IMPORT.md.
-import {LATEST_DOCUMENT_VERSION,MAX_INSTANCES,MAX_STEP_IMPORT_BODIES,edgeReferenceAt,eulerFromMatrix,identityTransform,newId,sha256HexSync,t} from '@brickwright/cad-core';
-import type {CadDocument,ExactFeature,ExactProgress,FreecadStepOutcome,FeatureScalar,PlanarSketch,SolidNode,Transform,Vec3} from '@brickwright/cad-core';
+import {LATEST_DOCUMENT_VERSION,MAX_FACE_LOOKS,MAX_INSTANCES,MAX_STEP_IMPORT_BODIES,bodyAlone,edgeReferenceAt,eulerFromMatrix,exactFaceName,identityTransform,isExactFaceName,newId,sha256HexSync,t} from '@brickwright/cad-core';
+import type {CadDocument,ExactFeature,ExactProgress,FaceLook,FreecadStepOutcome,FeatureScalar,PlanarSketch,SolidNode,Transform,Vec3} from '@brickwright/cad-core';
 import {FREECAD_LIMITS_DESKTOP,FreecadError,BrepFormatError,IDENTITY_PLACEMENT,composePlacements,invertPlacement,planFreecadImport,readBrepTopology,readFreecadDocument,rotateVector,sketchIslands} from '@brickwright/cad-geometry';
 import type {BrepEdge,FreecadBody,FreecadLimits,FreecadPlacement,FreecadPrimitive,FreecadScalar,FreecadStep,FreecadTool,SketchLoop} from '@brickwright/cad-geometry';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactSolid,ExactTopology} from '@crispcad/exact-kernel';
 import {readStoredBody,storedBody} from './step-import.js';
+import {bodyAndFaceColours,coloursByPlace} from './step-colours.js';
 import {compareSolids,isFatal} from './solid-compare.js';
 
 const HEALED_STEP_REL=1e-5,HEALED_STEP_BOX_MM=1e-4;
@@ -271,7 +272,10 @@ export function importFreecadFile(k:ExactKernel,bytes:Uint8Array,file:string,hoo
    }
    if(read.sheets)report.push(t`${name}: ${read.sheets} open surfaces of its shape are not imported (only closed solids are).`);
   }
-  if(body.faceColorCount&&body.faceColorCount>1)report.push(t`${name}: has ${body.faceColorCount} face colours; CrispCAD keeps one colour per body (the first is used).`);
+  if(body.faceColors&&body.faceColorCount&&body.faceColorCount>1){
+   const painted=roots.length===1&&paintRoot(k,body,color,shape(body.shape),fragment,roots[0],hooks);
+   report.push(painted?t`${name}: kept the FreeCAD colours of single faces (${painted}).`:t`${name}: has ${body.faceColorCount} face colours that could not be matched to its faces; it has one colour (the first is used).`);
+  }
   if(roots.length===1)bodyTargets.set(body.object.name,{rootId:roots[0],color,ownPlacement:body.ownPlacement,localBase});
   fragment.roots.push(...roots);
   if(body.hidden)suppressed.push(...roots);
@@ -329,6 +333,24 @@ export function importFreecadFile(k:ExactKernel,bytes:Uint8Array,file:string,hoo
  if(meshOnly.length)report.push(t`Imported as meshes, not exact bodies (their exact shape does not read back the same once stored, so exact work on them would not be exact): ${meshOnly.slice(0,8).join(', ')}${meshOnly.length>8?' …':''}.`);
  if(!doc.hasGui)report.push(t('The file was saved without its view settings (GuiDocument.xml), so it has no colours.'));
  return {fragment,report,steps:stepReports,bodies:fragment.roots.length,features};
+}
+
+/** Gives the faces of an imported body the colours FreeCAD lists for its shape. How many there are, or nothing where the list
+ * does not fit the shape. */
+function paintRoot(k:ExactKernel,body:FreecadBody,color:string,read:BrepRead|string,fragment:CadDocument,root:string,hooks:FreecadImportHooks):number|undefined{
+ if(typeof read==='string'||read.bodies.length!==1)return undefined;
+ const {solid}=read.bodies[0],{faces}=k.topology(solid),node=fragment.nodes[root];
+ if(faces.length!==body.faceColors!.length||node.kind==='mesh')return undefined;
+ const {looks}=bodyAndFaceColours(faces,body.faceColors!,color);let named:FaceLook[]=[];
+ if(node.kind==='exact-body')named=looks.map(([face,color])=>({face:exactFaceName(root,face),color}));
+ else try{
+  const colours:(string|undefined)[]=[];for(const [face,color] of looks)colours[face]=color;
+  // The body is lowered where it stands; its shape is stored without the placement of the parts it is in.
+  const found=coloursByPlace(k,hooks.lower(bodyAlone(fragment,root),root,true),solid,colours,point=>{const p=rotateVector(body.placement.rotation,point);return p.map((v,i)=>v+body.placement.position[i]);});
+  named=[...found??[]].filter(([face])=>isExactFaceName(face)).slice(0,MAX_FACE_LOOKS).map(([face,color])=>({face,color}));
+ }catch(error){if(isFatal(error))throw error;return undefined;}
+ if(!named.length)return undefined;
+ fragment.nodes[root]={...node,looks:named} as SolidNode;return named.length;
 }
 
 /** A Part box, cylinder or sphere as a CrispCAD primitive (centred on its transform), kept when it

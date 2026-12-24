@@ -22,11 +22,12 @@
 // removing blends before recognising the features they hide (Venkataraman, Sohoni and Kulkarni, "A graph-based
 // framework for feature recognition", Proc. ACM Solid Modeling 2001). No code of FreeCAD, OpenCASCADE or any
 // GPL/LGPL feature-recognition project was read. See docs/STEP-FEATURES.md.
-import {LATEST_DOCUMENT_VERSION,MAX_STEP_IMPORT_BODIES,edgeReferenceAt,eulerFromMatrix,identityTransform,newId,t} from '@brickwright/cad-core';
-import type {CadDocument,ExactEdgeReference,ExactProgress,FeatureScalar,ParameterBinding,PlanarSketch,SolidNode,StepFeatureBody,StepFeatureOutcome,Transform,Vec3} from '@brickwright/cad-core';
+import {LATEST_DOCUMENT_VERSION,MAX_FACE_LOOKS,MAX_STEP_IMPORT_BODIES,edgeReferenceAt,eulerFromMatrix,exactFaceName,identityTransform,isExactFaceName,newId,t} from '@brickwright/cad-core';
+import type {CadDocument,ExactEdgeReference,ExactProgress,FaceLook,FeatureScalar,ParameterBinding,PlanarSketch,SolidNode,StepFeatureBody,StepFeatureOutcome,Transform,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactSolid,ExactTopology,ExactFaceInfo} from '@crispcad/exact-kernel';
-import {storedBody,translatedStepError} from './step-import.js';
+import {hex,importedFaceColours,storedBody,translatedStepError} from './step-import.js';
+import {bodyAndFaceColours,coloursByPlace} from './step-colours.js';
 import {compareSolids,isFatal} from './solid-compare.js';
 
 export interface StepFeatureHooks {
@@ -71,8 +72,6 @@ const mm=(v:number)=>`${fmt(v)} mm`;
 /** A measured disagreement: 0 below 1e-12, else one significant digit (5.7e-16, not 7.10543e-15). */
 const small=(v:number)=>Math.abs(v)<1e-12?'0':v.toExponential(1);
 const cleanName=(name:string|null|undefined)=>name?.replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim().slice(0,120)||'';
-const hex=(color:readonly number[]|null)=>color&&color.length===3&&color.every(c=>Number.isFinite(c))
- ?'#'+color.map(c=>Math.round(Math.min(1,Math.max(0,c))*255).toString(16).padStart(2,'0')).join(''):null;
 /** A direction with its sign fixed (first clear component positive), for grouping parallel lines. */
 function canonical(d:readonly number[]):V{
  const u=unit(d);
@@ -1407,6 +1406,7 @@ export function importStepFeatures(k:ExactKernel,bytes:Uint8Array,file:string,ho
  const fragment:CadDocument={format:'brickwright-cad',version:LATEST_DOCUMENT_VERSION as CadDocument['version'],units:'mm',id:newId(),title:base,nodes:{},roots:[],sketches:{}};
  const parameters:Record<string,{expression:string;unit:'mm'|'deg'}>={},bindings:ParameterBinding[]=[];
  const features:StepFeatureOutcome[]=[],bodies:StepFeatureBody[]=[],exactFeatures:string[]=[],names=new Set<string>();
+ const faceColours=importedFaceColours(k,bytes,read.bodies.map(({solid,name})=>({solid,name}))),plain:string[]=[];
  read.bodies.forEach(({solid,name,color},i)=>{
   options.progress?.({phase:'body',done:i,total});
   // Names are unique, so that the report can say which body each feature belongs to.
@@ -1414,7 +1414,8 @@ export function importStepFeatures(k:ExactKernel,bytes:Uint8Array,file:string,ho
   for(let n=2;names.has(label);n++)label=`${cleanName(name)||base} (${n})`;
   names.add(label);
   const prefix=total>1?`b${i+1}_`:'';
-  const colour=hex(color)??DEFAULT_COLOR;
+  const painted=faceColours.of[i]&&bodyAndFaceColours(k.topology(solid).faces,faceColours.of[i]!,hex(color)),colour=painted?.color??hex(color)??DEFAULT_COLOR;
+  if(faceColours.lost.includes(i))plain.push(label);
   let result:BodyResult;
   try{result=recogniseBody(k,solid,label,colour,hooks,used,prefix);}
   catch(error){
@@ -1424,12 +1425,26 @@ export function importStepFeatures(k:ExactKernel,bytes:Uint8Array,file:string,ho
    const reason=t`recognising its features failed in the kernel: ${error instanceof Error?error.message:String(error)}`,id=newId(),faces=k.topology(solid).faces.length;
    result={root:id,nodes:{[id]:{id,name:label,color:colour,transform:identityTransform(),kind:'exact-body',bodyVersion:1,...storedBody(k,solid,label)} as SolidNode},sketches:{},parameters:{},bindings:[],features:[{body:label,kind:'imported',label:t('the whole body, as imported'),parameters:[],outcome:'imported',reason}],body:{name:label,outcome:'imported',faces,leftover:faces,reason},exactFeatures:[]};
   }
+  if(painted?.looks.length){
+   const looks=paintedLooks(k,result,solid,painted.looks,hooks);
+   if(looks)result.nodes={...result.nodes,[result.root]:{...result.nodes[result.root],looks} as SolidNode};else plain.push(label);
+  }
   Object.assign(fragment.nodes,result.nodes);Object.assign(fragment.sketches!,result.sketches);Object.assign(parameters,result.parameters);bindings.push(...result.bindings);
   fragment.roots.push(result.root);features.push(...result.features);bodies.push(result.body);exactFeatures.push(...result.exactFeatures);
  });
  options.progress?.({phase:'body',done:total,total});
  if(Object.keys(parameters).length)fragment.parametric={version:1,parameters,bindings};
- return {fragment,report:stepFeatureReport(file,features,bodies),features,bodies,exactFeatures};
+ return {fragment,report:[...stepFeatureReport(file,features,bodies),...plain.map(name=>t`${name}: the colours of its faces could not be matched to them, so it has one colour.`)],features,bodies,exactFeatures};
+}
+
+/** The colours of the imported solid's faces on the body rebuilt from it, by the names its faces have there. */
+function paintedLooks(k:ExactKernel,result:BodyResult,solid:ExactSolid,looks:readonly (readonly [number,string])[],hooks:StepFeatureHooks):FaceLook[]|undefined{
+ if(result.nodes[result.root].kind==='exact-body')return looks.map(([face,color])=>({face:exactFaceName(result.root,face),color}));
+ try{
+  const colours:(string|undefined)[]=[];for(const [face,color] of looks)colours[face]=color;
+  const made=hooks.lower(scratchDoc({nodes:result.nodes,sketches:result.sketches,parameters:result.parameters,bindings:result.bindings,used:new Set()} as Build,result.root),result.root,true),found=coloursByPlace(k,made,solid,colours);
+  return found?.size?[...found].filter(([face])=>isExactFaceName(face)).slice(0,MAX_FACE_LOOKS).map(([face,color])=>({face,color})):undefined;
+ }catch(error){if(isFatal(error))throw error;return undefined;}
 }
 
 /** The report: per body what came in and why, per feature what was recognised and its parameters. */

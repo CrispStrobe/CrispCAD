@@ -45,7 +45,6 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 | Order | Task | Note |
 |---|---|---|
-| 1 | P45 feature-parity wave | P45j face colours in STEP, soft shadows |
 | 2 | P1 BrickWright: pin current CrispCAD | PR #2900 open at `cb74b25431` for `5b8bd75a` (v85 + `0.1.21` P26b + P33 crease-split) |
 | 3 | P37 printed joints | waiting for test prints |
 | 4 | P2 BrickWright `main` gates | other sessions own most of it |
@@ -57,9 +56,6 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 **Not scheduled** (not approved): CrispMesh integration, see [CRISPMESH-INTEGRATION.md](CRISPMESH-INTEGRATION.md).
 
 ### In work and waiting
-
-**P45. Feature-parity wave (direct modeling, 2D sketching, exact B-rep features, surfaces & UX).** Scoped in priority / ROI order (GUI + CLI + Code where applicable; update `docs/guide/` as each lands):
-- **P45j (S):** Face colours in STEP files (written and read) and from FreeCAD files; soft shadows where bodies touch (ambient occlusion).
 
 **P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Recurring sync (PR `#2900` open at `cb74b25431` pinning `5b8bd75a` / v85 with green CAD gates). **Done when** PR `#2900` merges to BrickWright `main` with green CAD jobs. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).

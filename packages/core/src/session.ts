@@ -68,7 +68,7 @@ import type {SurfaceDefinition} from './surfaces.js';
 import {EXACT_DRAFT_DOCUMENT_VERSION,EXACT_FEATURE_SETTING_KEYS,carryExactFeatureKeys,exactCodeKey,exactFeatureKey,mapExactFeatureIds,needsDirectFaceVersion,needsExactDraftVersion,needsOffsetFaceVersion,needsVariableFilletVersion} from './exact-feature.js';
 import {DIRECT_FACE_DOCUMENT_VERSION,OFFSET_FACE_DOCUMENT_VERSION,VARIABLE_FILLET_DOCUMENT_VERSION} from './document-version.js';
 import {EDGE_GROUP_DOCUMENT_VERSION,needsEdgeGroupVersion} from './edge-group-rule.js';
-import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,checkEdgeReferences,documentUsesFaceProvenance,documentUsesFeatureFaces,isEdgeReferences,mapEdgeReferenceIds,mapFaceNameIds} from './exact-edge-references.js';
+import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,checkEdgeReferences,documentUsesFaceProvenance,documentUsesFeatureFaces,exactFaceName,isEdgeReferences,mapEdgeReferenceIds,mapFaceNameIds} from './exact-edge-references.js';
 import type {ExactEdgeReferences} from './exact-edge-references.js';
 import {FREEFORM_DOCUMENT_VERSION,exactBodyNode} from './exact-body.js';
 import type {ExactBodyData,ExactBodyEntry} from './exact-body.js';
@@ -1480,6 +1480,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       commit(label,d=>{
         const required=entries.some(entry=>!entry.copyOf&&entry.body.freeform)?FREEFORM_DOCUMENT_VERSION:entries.some(entry=>entry.copyOf)?INSTANCE_DOCUMENT_VERSION:45;
         upgradeModelFeatures(d,required);
+        if(entries.some(entry=>!entry.copyOf&&entry.looks?.length))upgradeModelFeatures(d,FACE_LOOKS_DOCUMENT_VERSION);
         const names=new Set(d.roots.map(key=>d.nodes[key].name));
         entries.forEach((entry,i)=>{
           if(Object.hasOwn(d.nodes,ids[i]))throw new Error(t('Object identity already exists'));
@@ -1488,7 +1489,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
           if(entry.copyOf){
             const {position,rotation}=entry.copyOf.transform;
             d.nodes[ids[i]]={id:ids[i],kind:'instance',instanceVersion:1,source:ids[entry.copyOf.source],name,color,transform:{position:[...position] as Vec3,rotation:[...rotation] as Vec3,scale:[1,1,1]}} as SolidNode;
-          }else d.nodes[ids[i]]={...exactBodyNode(entry.body),id:ids[i],name,color,
+          }else d.nodes[ids[i]]={...exactBodyNode(entry.body),id:ids[i],name,color,...(entry.looks?.length?{looks:entry.looks.map(([face,color])=>({face:exactFaceName(ids[i],face),color}))}:{}),
             transform:{...identityTransform(),position:entry.position?[...entry.position] as Vec3:[0,0,0]}} as SolidNode;
           d.roots.push(ids[i]);
         });

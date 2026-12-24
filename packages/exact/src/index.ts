@@ -2,7 +2,7 @@
 // Optional exact B-rep backend. Importing this module loads no WebAssembly; `createExactBackend`
 // loads the kernel lab's SMLib build once per process or worker. Hosts import this module
 // lazily (dynamic import) so the default Manifold path never pays for it.
-import {evaluateExactFeature,identityTransform,isSheetNode,sheetMessage,formatEdgeReference,isEdgeReferences,isExactFaceName,groupEdgesFound,activeRoots,modelInputs,edgeReferences,rotationMatrix,staleExactFeatures,validateDocument,t} from '@brickwright/cad-core';
+import {faceLooks,evaluateExactFeature,identityTransform,isSheetNode,sheetMessage,formatEdgeReference,isEdgeReferences,isExactFaceName,groupEdgesFound,activeRoots,modelInputs,edgeReferences,rotationMatrix,staleExactFeatures,validateDocument,t} from '@brickwright/cad-core';
 import type {ExactEdgeReference,MateBodyFaces,MateEdgeGeometry,MateFaceGeometry,Vec3,CadDocument,ExactBodyEdgesReport,ExactCommandHost,ExactCommandRequest,ExactCommandResult,ExactFeatureDisplay,ExactProgress,KernelIdentity} from '@brickwright/cad-core';
 import {createSmlibKernel,ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactSolid,ExactTopology,SmlibKernel,SmlibLoadOptions} from '@crispcad/exact-kernel';
@@ -13,6 +13,8 @@ import {exactKernelOptions,isFatalExactError} from './limits.js';
 import type {ExactLimits} from './limits.js';
 import type {ExactFeatureLimits,FaceNotes} from './lower-document.js';
 import {createBrepCache,importStepBodies} from './step-import.js';
+import {writeStepFaceColours} from './step-colours.js';
+import type {FaceColours} from './step-colours.js';
 import {drawingMeshTolerance,exactDrawingData} from './drawing.js';
 import {facewiseMesh} from './face-mesh.js';
 import {layCurve} from './lay-curve.js';
@@ -96,7 +98,7 @@ export const MAX_LISTED_EDGES=5000;
 /** Triangles the `faces` operation returns for picking faces in the 3D view, over all bodies; a body
  * past the budget comes without its mesh (its faces are then chosen from the list). */
 export const MAX_PICK_TRIANGLES=400_000;
-export interface ExactStepResult {kernel:ExactKernelInfo;bodies:{id:string;name:string}[];step:string;bytes:number}
+export interface ExactStepResult {kernel:ExactKernelInfo;bodies:{id:string;name:string}[];step:string;bytes:number;/** Names of bodies whose face colours the file does not hold. */plain?:string[]}
 /** A FreeCAD file read by the exact backend (see freecad-import.ts). */
 export interface FreecadImportResult {fragment:CadDocument;report:string[];steps:readonly FreecadStepReport[]}
 /** A STEP part read into features (see step-features.ts). */
@@ -220,6 +222,8 @@ function faceOrder(topology:ExactTopology,notes:FaceNotes):ExactTopology['faces'
  const places=points.map((list,i)=>list.length?place(list):[...topology.faces[i].point]);
  return topology.faces.map((_,i)=>i).sort((a,b)=>compare(places[a],places[b])||topology.faces[a].area-topology.faces[b].area).map(i=>topology.faces[i]);
 }
+type Looks=ReturnType<typeof faceLooks>;
+const sameColours=(a:Looks,b:Looks)=>[...new Set([...a.keys(),...b.keys()])].every(face=>a.get(face)?.color===b.get(face)?.color);
 /** A document title the kernel accepts as a STEP product name (it refuses control characters). */
 const stepName=(text:string)=>text.length>0&&text.length<=1000&&![...text].some(c=>c.charCodeAt(0)<32||c.charCodeAt(0)===127);
 
@@ -457,14 +461,24 @@ export function createExactBackendFromKernel(kernel:ExactKernel,mesh:MeshSource,
   exportStep(input,ids,options){
    const prepared=prepare(input,ids);
    return kernel.scope(()=>{
+    const faceColours=new Map<ExactSolid,FaceColours>();
+    // A body with coloured faces is built with their names, which say where the colours go.
+    const paintedSolid=(doc:CadDocument,id:string)=>{
+     const looks=faceLooks(doc,id);if(![...looks.values()].some(look=>look.color))return undefined;
+     const solid=lowerDocumentNode(kernel,doc,id,{named:true,limits:options?.limits,breps}),colours=kernel.topology(solid).faces.map(face=>face.name?looks.get(face.name)?.color:undefined);
+     if(!kernel.isValid(solid))return undefined;
+     faceColours.set(solid,colours);return solid;
+    };
     const {doc,targets,solids}=(()=>{
-     try{return lower(prepared,options);}
+     try{const lowered=lower(prepared,options);return {...lowered,solids:lowered.solids.map((solid,i)=>paintedSolid(lowered.doc,lowered.targets[i])??solid)};}
      catch(error){if(error instanceof CrossCheckError)throw new CrossCheckError(error.bodyName,error.finding,error.wayOut,t('STEP export was stopped; nothing was written.'));throw error;}
     })();
     // Linked instances exported with their part (kernel 0.1.12): the file becomes an assembly, the
     // part written once and placed per occurrence. Parts are then separate products, so bodies
     // that touch (a screw in its plate) cannot merge and are not refused.
     const placements=instancePlacements(doc,targets);
+    // An instance with face colours of its own is written as a part of its own.
+    for(const [id,{source}] of placements??[])if(!sameColours(faceLooks(doc,id),faceLooks(doc,source)))placements!.delete(id);
     if(solids.length>1&&!placements){
      // One STEP solid per body: a union may only collect bodies that stay apart.
      const expected=solids.reduce((sum,solid)=>sum+kernel.solidCount(solid),0);
@@ -479,14 +493,18 @@ export function createExactBackendFromKernel(kernel:ExactKernel,mesh:MeshSource,
     }
     // Each body is written as its own solid under its name and colour (kernel 0.1.10), so a STEP
     // round trip keeps them; the product is named after the document when there are several.
-    const step=kernel.exportStep(targets.map((id,i)=>{
+    const bodies=targets.map((id,i)=>{
      const body={name:doc.nodes[id].name,color:rgb(doc.nodes[id].color)},placed=placements?.get(id);
      if(!placements)return {...body,solid:solids[i]};
      return placed?{...body,solid:solids[targets.indexOf(placed.source)],placement:placed.placement}:{...body,solid:solids[i],placement:IDENTITY_PLACEMENT};
-    }),targets.length>1&&stepName(doc.title)?{product:doc.title}:{});
+    }),parts=[...new Set(bodies.map(body=>body.solid))];
+    const {step,lost}=writeStepFaceColours(kernel.exportStep(bodies,targets.length>1&&stepName(doc.title)?{product:doc.title}:{}),parts.map(solid=>{
+     const colours=faceColours.get(solid);return {faces:colours?kernel.topology(solid).faces:[],pieces:kernel.solidCount(solid),...(colours?{colours}:{})};
+    }));
+    const plain=bodies.flatMap(body=>lost.includes(parts.indexOf(body.solid))?[body.name]:[]);
     const bytes=new TextEncoder().encode(step).byteLength;
     if(bytes>MAX_STEP_BYTES)throw new ExactKernelError('unsupported',t('The STEP file exceeds 64 MiB.'));
-    return {kernel:info,bodies:targets.map(id=>({id,name:doc.nodes[id].name})),step,bytes};
+    return {kernel:info,bodies:targets.map(id=>({id,name:doc.nodes[id].name})),step,bytes,...(plain.length?{plain}:{})};
    });
   },
  };

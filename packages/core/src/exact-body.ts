@@ -63,7 +63,8 @@ export interface ExactBodyOrigin {
 /** One body of a STEP import for `CadSession.addExactBodies`: an exact body, or a placed copy of an
  * earlier entry (`copyOf.source`, an index into the same list), added as a linked instance of it. */
 export type ExactBodyEntry={name:string;color?:string|null;id?:string;position?:Vec3}&(
- |{body:ExactBodyData;copyOf?:undefined}
+ /** `looks`: colours of single faces, by the face's index in the exact body. */
+ |{body:ExactBodyData;looks?:readonly (readonly [number,string])[];copyOf?:undefined}
  |{body?:undefined;copyOf:{source:number;transform:Transform}});
 export interface ExactBody {
  kind:'exact-body';
