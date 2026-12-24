@@ -3,7 +3,8 @@
 // roundings leaves the corner in the direction of the straight edge below it, so the kernel takes the crease as part of
 // the edge. Along it the angle between the faces falls from 90 degrees to nothing, and no bevel of one width follows that:
 // the kernel refuses. The flat face of the straight edge's bevel is still well defined, and runs out in the rounding.
-// So these edges are cut with a prism, and the end of a thread with a turned ring; all others go to the kernel as before.
+// So these edges are cut with a prism, and the end of a thread, beveled or rounded, with a turned ring; all others go to
+// the kernel as before.
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ChamferOptions,ExactKernel,ExactSolid,ExactTopology,Vec2,Vec3} from '@crispcad/exact-kernel';
 
@@ -43,10 +44,10 @@ function runOut(k:ExactKernel,{edges,faces}:ExactTopology,index:number,width:num
  const prism=k.extrude(k.profile.polygon([flip?[...corners].reverse():corners]),length+reach[0]+reach[1]+(reach[0]?slack:0)+(reach[1]?slack:0));
  return place(k,prism,x,y,along,[0,1,2].map(i=>start[i]-along[i]*(reach[0]+(reach[0]?slack:0))) as unknown as Vec3);
 }
-/** The turned cut that bevels the end of a thread, as on a lathe: `width` from the crest inwards and along the axis. The outline
+/** The turned cut that bevels or rounds the end of a thread, as on a lathe: `width` from the crest inwards and along the axis. The outline
  * of such an end is an arc of the core and the flanks, cut to spirals; at the tip of the ridge no bevel along the edges closes.
  * Undefined unless all edges of one flat end are chosen and the faces beside its spirals wind on (a flat cam has upright ones). */
-function threadEnd(k:ExactKernel,{edges,faces}:ExactTopology,chosen:readonly number[],width:number):ExactSolid|undefined{
+function threadEnd(k:ExactKernel,{edges,faces}:ExactTopology,chosen:readonly number[],width:number,round=false):ExactSolid|undefined{
  const index=faces.findIndex((face,i)=>face.surface==='plane'&&chosen.length>1&&edges.every((e,j)=>e.faces.includes(i)===chosen.includes(j)));if(index<0)return undefined;
  const normal=unit(faces[index].normal as Vec3),mine=chosen.map(i=>edges[i]),arc=mine.find(e=>e.curve==='circle'),center=arc&&circleMiddle(arc.points as readonly Vec3[]);if(!center)return undefined;
  const x=unit(sub(arc!.points[0] as Vec3,center)),y=cross(normal,x),polar=(p:Vec3)=>{const d=sub(p,center);return [Math.hypot(dot(d,x),dot(d,y)),Math.atan2(dot(d,y),dot(d,x))] as const;};
@@ -61,7 +62,13 @@ function threadEnd(k:ExactKernel,{edges,faces}:ExactTopology,chosen:readonly num
   if(!winds)return undefined;spirals++;
  }
  if(!spirals||!(width<outer))return undefined;
- const over=Math.max(.05,width*.1),ring=k.revolve(k.profile.polygon([[[Math.max(0,outer-width-over),over],[outer+over,-width-over],[outer+over,over]]]),360);
+ const over=Math.max(.05,width*.1);
+ if(round){
+  // What stands out of a cylinder with a rounded rim: its round meets the end and the crest without a step.
+  const core=k.fillet(k.translate(k.cylinder(outer,6*width),[0,0,-3*width]),width,{faceNormal:[0,0,1]});
+  return place(k,k.subtract(k.translate(k.cylinder(outer+over,width+over),[0,0,(over-width)/2]),core),x,y,normal,center);
+ }
+ const ring=k.revolve(k.profile.polygon([[[Math.max(0,outer-width-over),over],[outer+over,-width-over],[outer+over,over]]]),360);
  return place(k,ring,x,y,normal,center);
 }
 /** The middle of the circle through sampled points. */
@@ -83,6 +90,16 @@ function chosenEdges({edges,faces}:ExactTopology,choice:Exclude<NonNullable<Edge
  if('edgeIndices' in choice)return choice.edgeIndices;
  const way=unit(choice.faceNormal as Vec3),found=faces.flatMap((face,i)=>face.surface==='plane'&&size(sub(unit(face.normal as Vec3),way))<1e-6?[i]:[]);
  return found.length===1?edges.flatMap((e,i)=>e.faces.includes(found[0])?[i]:[]):undefined;
+}
+/** `k.fillet`, also on the end of a thread. */
+export function filletEdges(k:ExactKernel,source:ExactSolid,radius:Parameters<ExactKernel['fillet']>[1],edges?:EdgeChoice):ExactSolid{
+ try{return k.fillet(source,radius,edges);}
+ catch(error){
+  if(!(error instanceof ExactKernelError)||error.code!=='kernel-failure'||!edges||edges==='all'||typeof radius!=='number')throw error;
+  const topology=k.topology(source),chosen=chosenEdges(topology,edges),turned=chosen&&threadEnd(k,topology,chosen,radius,true);if(!turned)throw error;
+  const made=k.subtract(source,turned);if(k.solidCount(made)!==k.solidCount(source)||!(k.volume(made)<k.volume(source))||!k.isValid(made))throw error;
+  return made;
+ }
 }
 /** `k.chamfer`, also on straight edges whose end runs into the crease between two roundings, and on the end of a thread. */
 export function chamferEdges(k:ExactKernel,source:ExactSolid,width:number,edges?:EdgeChoice,options?:ChamferOptions):ExactSolid{

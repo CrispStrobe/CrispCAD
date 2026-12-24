@@ -4,7 +4,7 @@
 import {expect,test} from '@playwright/test';
 import type {Page,TestInfo} from '@playwright/test';
 import {SketchDraft,emptyDrawing} from '@brickwright/cad-core';
-import {modelling,openModel} from './modelling-helpers.js';
+import {modelling,openModel,ready} from './modelling-helpers.js';
 
 test.use({actionTimeout:12_000});
 const shot=(page:Page,info:TestInfo,name:string)=>page.screenshot({path:info.outputPath(name)});
@@ -57,4 +57,14 @@ test('four sketches round a middle close into a ring',async({page},info)=>{
  await m.press(panel.getByRole('button',{name:'Create loft'}));await expect(panel).toBeHidden({timeout:60_000});
  // A torus of 30 and 6, as a closed cubic through four points runs (.970845 of it).
  const volume=await m.volume('Loft'),torus=2*Math.PI**2*30*36*.970845;expect(Math.abs(volume/torus-1)).toBeLessThan(.02);await shot(page,info,'made.png');
+});
+
+test('a straight ring takes a round on every edge',async({page},info)=>{
+ test.setTimeout(300_000);
+ await openModel(page,session=>{([['East','XZ',10],['North','YZ',10],['West','XZ',-10],['South','YZ',-10]] as const).forEach(([name,plane,at])=>session.addSketch({kind:'outline',id:'p',points:[[at-2,-1.5],[at+2,-1.5],[at+2,1.5],[at-2,1.5]]} as never,{name,plane}));});
+ await page.getByRole('button',{name:'Terminal',exact:true}).click();const input=page.getByRole('region',{name:'CAD terminal',exact:true}).getByRole('combobox',{name:'CAD command'});
+ const saved=()=>page.evaluate(()=>{const d=JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!);return d.roots.map((id:string)=>d.nodes[id].kind+' '+id);});
+ await input.fill('loft-through East North West South --ring --straight');await input.press('Enter');await expect.poll(async()=>(await saved())[0]??'',{timeout:120_000}).toMatch(/^loft /);
+ await input.fill(`fillet 0.4 "${(await saved())[0].slice(5)}"`);await input.press('Enter');await expect.poll(async()=>(await saved())[0],{timeout:120_000}).toMatch(/^exact-feature /);
+ await ready(page);await page.waitForTimeout(500);await page.screenshot({path:info.outputPath('ring-round.png')});
 });

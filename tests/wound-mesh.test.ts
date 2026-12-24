@@ -63,6 +63,10 @@ describe('Round and Bevel on them',()=>{
   const lost:number[]=[];for(const size of [.3,1.5]){const r=await on(part('thread'),id=>`chamfer ${size} "${id}" --face +z`);lost.push(r.before-r.after);expect(r.after).toBeGreaterThan(r.before*.98);}
   expect(lost[0]).toBeGreaterThan(.05);expect(lost[1]).toBeCloseTo(11.12,1);
  },120_000);
+ it('rounds the end of a thread, deeper with more, up to its other end',async()=>{
+  const lost:number[]=[];for(const [size,face] of [[.3,'+z'],[1,'+z'],[1,'-z']] as const){const r=await on(part('thread'),id=>`fillet ${size} "${id}" --face ${face}`);lost.push(r.before-r.after);expect(r.shown/r.after).toBeCloseTo(1,1);}
+  expect(lost[0]).toBeCloseTo(.021,2);expect(lost[1]).toBeCloseTo(.754,1);expect(lost[2]).toBeCloseTo(lost[1],1);
+ },120_000);
  it('does not turn the end of a flat cam with a spiral outline',async()=>{
   const {createSmlibKernel}=await import('@crispcad/exact-kernel'),k=await createSmlibKernel(),n=48;
   const spiral=Array.from({length:n+1},(_,i):[number,number]=>{const a=Math.PI*i/n,r=10+2*i/n;return [r*Math.cos(a),r*Math.sin(a)];}),lower=Array.from({length:n-1},(_,i):[number,number]=>{const a=Math.PI*(1+(i+1)/n);return [-1+11*Math.cos(a),11*Math.sin(a)];});

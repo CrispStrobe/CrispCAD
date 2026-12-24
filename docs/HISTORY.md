@@ -11,6 +11,15 @@ Newest first.
 
 ## 2026-12-24
 
+### Rounds on straight lofts and on the end of a thread (P46, fourth part)
+
+- `packages/exact/src/flat-seams.ts`: where flat faces lie side by side in one plane (the top of a straight loft), the kernel's
+  round over the seam had a face it could not turn into triangles, or failed. Then the faces in one plane are made one and the
+  round or bevel is built on that. Chosen edges and face names are carried over. Only where the direct way fails, so what was
+  built before keeps its edges and names. In the kernel alone, 14 of 14 rings work this way (3 to 6 sections, even and uneven).
+- `filletEdges` (`packages/exact/src/edge-bevel.ts`): the end of a thread is rounded with a turned cut, as its bevel is.
+- Tests: `tests/flat-seams.test.ts`, `tests/wound-mesh.test.ts`.
+
 ### QR codes as exact solids, quick answers where there is none (P46, third part)
 
 - `packages/exact/src/corner-touch.ts`: boxes joined into one body that touch along an edge only (the squares of a QR code) are

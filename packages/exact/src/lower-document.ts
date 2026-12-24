@@ -22,7 +22,8 @@ import {checkExactFeatureCost} from './feature-cost.js';
 import {createBrepCache} from './step-import.js';
 import {applySheetMetal,keepSheetPart,moveSheetPart} from './sheet-metal.js';
 import {applyFaceSketch} from './face-sketch.js';
-import {chamferEdges} from './edge-bevel.js';
+import {chamferEdges,filletEdges} from './edge-bevel.js';
+import {overFlatSeams} from './flat-seams.js';
 import {applySurfaceFeature,nameSurfaceFaces} from './surfaces.js';
 import type {ExactSheet} from '@crispcad/exact-kernel';
 import type {BrepCache} from './step-import.js';
@@ -225,9 +226,12 @@ const isRounding=(operation:string)=>operation==='fillet'||operation==='chamfer'
 type KernelEdges=Parameters<ExactKernel['fillet']>[2];
 function applyExactFeature(k:ExactKernel,doc:CadDocument,source:ExactSolid,feature:EvaluatedExactFeature,edges:KernelEdges):ExactSolid{
  const {operation,size}=feature,indices=(choices:readonly ExactFaceChoice[])=>({faceIndices:featureFaces(k,doc,source,choices)});
- if(operation==='fillet')return k.fillet(source,feature.endSize!==undefined?{start:size,end:feature.endSize}:size,edges);
+ if(operation==='fillet'){
+  if(feature.endSize===undefined)return overFlatSeams(k,source,edges,(solid,chosen)=>filletEdges(k,solid,size,chosen));
+  return k.fillet(source,{start:size,end:feature.endSize},edges);
+ }
  if(operation==='chamfer'){
-  if(!feature.measuredOn)return chamferEdges(k,source,size,edges);
+  if(!feature.measuredOn)return overFlatSeams(k,source,edges,(solid,chosen)=>chamferEdges(k,solid,size,chosen));
   const reference=indices(feature.measuredOn);
   return chamferEdges(k,source,size,edges,feature.angle!==undefined?{angle:feature.angle,reference}:{distance2:feature.distance2!,reference});
  }
