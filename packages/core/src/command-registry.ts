@@ -10,6 +10,7 @@
  */
 import {runCurveCommand} from './curve-commands.js';
 import {isOpenProfile} from './features.js';
+import {parsePaintCommand,runPaintCommand} from './paint-commands.js';
 import {runLoftCommand} from './loft-commands.js';
 import {parseLoftCommand} from './loft-feature.js';
 import {identityTransform,newId} from './document.js';
@@ -208,6 +209,7 @@ const drafting:readonly Draft[]=[
  {name:'dependents',aliases:['depends'],description:'Name what goes with bodies or breaks when they are deleted (roundings, holes, parts, mates, connectors, drawing sheets); read-only',usage:'dependents [all|"name"|id ...]',category:'analysis',editsModel:false,arguments:[arg('targets','bodies',{optional:true,repeated:true})],headless:true},
  {name:'rename',aliases:[],description:'Rename a body',usage:'rename ["name"|id] "new name"',category:'edit',editsModel:true,arguments:[arg('target','bodies',{optional:true}),arg('name','keyword')],headless:true},
  {name:'color',aliases:['colour'],description:'Set the colour of bodies',usage:'color [all|"name"|id ...] <#rrggbb>',category:'edit',editsModel:true,arguments:[arg('targets','bodies',{optional:true,repeated:true}),arg('color','keyword')],headless:true},
+ {name:'paint',aliases:['finish'],description:'Colour and finish (satin, matt, gloss, metal, glass) of a body, or of single faces of it that keep it when the body changes',usage:'paint "Body" [top|bottom|left|right|front|back|<face name> …] [<#rrggbb>] [satin|matt|gloss|metal|glass] | paint "Body" [faces] none',category:'edit',editsModel:true,arguments:[arg('target','bodies'),arg('look','keyword',{repeated:true,values:['top','bottom','left','right','front','back','satin','matt','gloss','metal','glass','none']})],headless:true,kernel:'exact'},
  {name:'material',aliases:[],description:'Apply a material preset (density, friction, restitution) to bodies',usage:'material [all|"name"|id ...] <plastic|wood|steel|rubber|ice|foam>',category:'edit',editsModel:true,arguments:[arg('targets','bodies',{optional:true,repeated:true}),arg('material','keyword',{values:['plastic','wood','steel','rubber','ice','foam']})],headless:true},
  {name:'param',aliases:['parameter'],description:'List, set or delete a named parameter',usage:'param [<name> <expression> [mm|deg|scalar] | delete <name> | drive <body> <property> <expression> | release <body> <property>]',category:'edit',editsModel:true,arguments:[arg('name','keyword',{optional:true}),arg('expression','keyword',{optional:true}),arg('unit','keyword',{optional:true,values:['mm','deg','scalar']})],headless:true},
  {name:'section',aliases:['cross-section'],description:'Section probe: area, perimeter and loops of the bodies cut at a plane, and a stack scan for the thinnest section; read-only',usage:'section <x|y|z|-x|-y|-z|X,Y,Z> [at <mm>] [scan [<planes>]] [all|"name"|id ...]',category:'analysis',editsModel:false,arguments:[arg('normal','keyword'),arg('targets','bodies',{optional:true,repeated:true})],headless:true},
@@ -286,6 +288,7 @@ const palette:readonly PaletteDraft[]=[
  {command:'joint',label:'Snap fit, twist lock, hinge or dovetail',alias:'printed joint clip bayonet print in place dovetail rail coupon play',requires:'canWrapBody'},
  {command:'subtract',label:'Subtract',alias:'boolean cut difference',requires:'canCombine'},
  {command:'subtract-keep',label:'Subtract, keep tool',alias:'keep tools boolean cut punch',requires:'canCombine'},
+ {command:'look',label:'Colour and finish…',alias:'color colour material paint face metal glass gloss matt finish appearance',requires:'canDrop'},
  {command:'split-by-body',label:'Split by body',alias:'split body divide with body slice',requires:'canCombine'},
  {command:'intersect',label:'Intersect',alias:'boolean overlap',requires:'canCombine'},
  {command:'drop',label:'Drop to workplane',alias:'ground',requires:'canDrop'},
@@ -591,7 +594,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
  }
  /** Exact commands read the model; the request holds the snapshot taken now. */
  function exactRequest(spec:CommandSpec,tail:string){
-  if(spec.kernel!=='exact'||EXACT_FEATURE_COMMANDS.includes(spec.name)||spec.name==='recompute'||spec.name==='remove-feature'||spec.name==='edge-group'||spec.name==='sheetmetal'||spec.name==='face-sketch'||spec.name==='surface'||spec.name==='loft-through'||spec.name==='faces'||spec.name==='import'||spec.name==='blends'||spec.name==='evidence')return undefined;
+  if(spec.kernel!=='exact'||EXACT_FEATURE_COMMANDS.includes(spec.name)||spec.name==='recompute'||spec.name==='remove-feature'||spec.name==='edge-group'||spec.name==='sheetmetal'||spec.name==='face-sketch'||spec.name==='surface'||spec.name==='loft-through'||spec.name==='paint'||spec.name==='faces'||spec.name==='import'||spec.name==='blends'||spec.name==='evidence')return undefined;
   const parsed=parseExactCommand(session,spec.name,tail);
   if(!parsed)throw new Error(t('Usage: export step [all|"name"|id ...].'));
   return parsed;
@@ -639,6 +642,11 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
   if(spec.name==='surface'){
    const before=session.state.revision,record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;
    const done=await runSurfaceCommand(session,options.exact,parseSurfaceCommand(session,tail),{signal:options.signal,record});
+   return {command:spec.name,invocation:done.invocation,output:done.output,edited:session.state.revision!==before,...(done.kernel?{kernel:done.kernel}:{})};
+  }
+  if(spec.name==='paint'){
+   const before=session.state.revision,record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;
+   const done=await runPaintCommand(session,options.exact,parsePaintCommand(session.state.document,tail),{signal:options.signal,record});
    return {command:spec.name,invocation:done.invocation,output:done.output,edited:session.state.revision!==before,...(done.kernel?{kernel:done.kernel}:{})};
   }
   if(spec.name==='loft-through'){
@@ -813,7 +821,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
   if(spec.name==='printer'){const command=parsePrinterCommand(session,tail);return {command:spec.name,invocation:command.invocation,output:command.edits&&options.journal?options.journal.withInvocation(command.invocation,()=>command.run(session)):command.run(session),edited:command.edits};}
   if(spec.name==='require'){const command=parseRequireCommand(session,tail);return {command:spec.name,invocation:command.invocation,output:command.edits&&options.journal?options.journal.withInvocation(command.invocation,()=>command.runNow(session)):command.runNow(session),edited:command.edits};}
   if(spec.name==='blends'||spec.name==='evidence'||spec.name==='faces')throw new Error(t`${spec.name} uses the exact kernel; run it in a host that loads it.`);
-  if(EXACT_FEATURE_COMMANDS.includes(spec.name)||spec.name==='recompute'||spec.name==='remove-feature'||spec.name==='edge-group'||spec.name==='sheetmetal'||spec.name==='face-sketch'||spec.name==='surface'||spec.name==='loft-through'||spec.name==='import'||exactRequest(spec,tail))throw new Error(t`${spec.name} uses the exact kernel; run it in a host that loads it.`);
+  if(EXACT_FEATURE_COMMANDS.includes(spec.name)||spec.name==='recompute'||spec.name==='remove-feature'||spec.name==='edge-group'||spec.name==='sheetmetal'||spec.name==='face-sketch'||spec.name==='surface'||spec.name==='loft-through'||spec.name==='paint'||spec.name==='import'||exactRequest(spec,tail))throw new Error(t`${spec.name} uses the exact kernel; run it in a host that loads it.`);
   const name=spec.name,before=session.state.revision;
   const done=(invocation:string,output?:string):CommandRunResult=>({command:name,invocation,...(output!==undefined?{output}:{}),edited:session.state.revision!==before});
   if(name==='apply'||name==='select'&&tail.trim().startsWith('[')){session.executeCommand(name+' '+tail);return done(text.length>240?name:text);}

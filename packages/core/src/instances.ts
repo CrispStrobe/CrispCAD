@@ -22,6 +22,7 @@ import type {CadDocument,SolidNode,Transform,Vec3} from './document.js';
 import {eulerFromMatrix,rotationMatrix} from './fasteners.js';
 import {isSketchFeature} from './features.js';
 import {mapSweepSketches} from './sweep-feature.js';
+import {keepInstanceLooks,mapLookIds} from './face-looks.js';
 import {followCopiedLoftBodies,loftBodies,mapLoftSketches} from './loft-feature.js';
 import {mapExactFeatureIds} from './exact-feature.js';
 
@@ -42,7 +43,7 @@ export function checkInstances(doc:CadDocument){
  for(const node of Object.values(doc.nodes)){
   if(node.kind!=='instance')continue;
   if(++count>MAX_INSTANCES)fail(t('too many linked instances'));
-  for(const key of Object.keys(node))if(!['id','name','color','transform','physics','kind','instanceVersion','source'].includes(key))fail(t`${node.name} has the field ${key}, which a linked instance cannot have`);
+  for(const key of Object.keys(node))if(!['id','name','color','finish','looks','transform','physics','kind','instanceVersion','source'].includes(key))fail(t`${node.name} has the field ${key}, which a linked instance cannot have`);
   if(!roots.has(node.id)&&!(doc.version>=KEPT_TOOL_DOCUMENT_VERSION&&Object.values(doc.nodes).some(n=>n.kind==='boolean'&&!n.useHoleRoles&&n.inputs.indexOf(node.id)>0)))fail(t`${node.name} must stay a top-level body; unlink it before combining or changing it`);
   if(!roots.has(node.id))tools.push(node.id);
   const source=doc.nodes[node.source];
@@ -127,9 +128,9 @@ export function materializeInstance(d:CadDocument,id:string,from:CadDocument,mak
   if(n.kind==='code'&&n.sweep)n.sweep=mapSweepSketches(n.sweep,copySketch);
   d.nodes[next]=n;return next;
  };
- copy(sourceId);followCopiedLoftBodies(d,map);
+ copy(sourceId);followCopiedLoftBodies(d,map);mapLookIds(d,map.values(),old=>map.get(old));
  const root=d.nodes[id] as SolidNode&Record<string,unknown>;
- root.name=instance.name;root.color=instance.color;
+ root.name=instance.name;root.color=instance.color;keepInstanceLooks(root,instance,old=>map.get(old));
  if(instance.physics)root.physics=structuredClone(instance.physics);else delete root.physics;
  root.transform={position:[...instance.transform.position] as Vec3,rotation:[...instance.transform.rotation] as Vec3,scale:[...source.transform.scale] as Vec3};
  // Bindings of the copied construction follow it, except those that drive the source's placement.

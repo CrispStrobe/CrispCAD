@@ -309,7 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         case "undo":return editing || editorState["canUndo"] == true
         case "redo":return editing || editorState["canRedo"] == true
         case "cut","copy","delete":return editing || editorState["canDelete"] == true
-        case "duplicate","drop":return editorState["canDelete"] == true
+        case "duplicate","drop","look":return editorState["canDelete"] == true
         case "union","subtract","intersect","subtract-keep","split-by-body":return editorState["canCombine"] == true
         case "export":return editorState["canExport"] == true
         case "printability","manufacturing":return editorState["hasBodies"] == true && editorState["ready"] == true

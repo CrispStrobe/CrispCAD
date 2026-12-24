@@ -52,6 +52,7 @@ const paths: Record<string, string> = {
   'Thicken': 'M3 9c4-4 8-4 12 0s4 2 6 0 M3 15c4-4 8-4 12 0s4 2 6 0 M3 9v6 M21 9v6',
   'Join': 'M3 7h7v6H3z M14 11h7v6h-7z M10 10h4 M10 14h4',
   Align: 'M4 3v18 M8 6h12v4H8z M8 14h7v4H8z',
+  'Colour and finish': 'M12 3c-5 0-9 4-9 9s4 9 9 9c2 0 2-2 1-3s0-3 2-3h2c2 0 4-1 4-4 0-5-4-8-9-8z M7.5 11.5h.01 M11 7.5h.01 M15.5 8.5h.01',
   'Split by body': 'M3 5h8a7 7 0 0 0 0 14H3z M15 5a7 7 0 0 1 0 14a7 7 0 0 1 0-14z',
   'Keep tool': 'M4 4h11v11H4z M9 20h11V9 M17 17l1.5 1.5L22 15',
   'Cut with sheet': 'M4 4h16v16H4z M2 15c5-4 9 2 13-2s5-3 7-2',

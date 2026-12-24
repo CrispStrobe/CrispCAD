@@ -182,6 +182,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('object',2,'rib','Rib',{requires:'oneBody',hint:'Turn an open sketch line into a wall of the selected body'}),
  entry('object',2,'drop','Drop to workplane',{requires:'canDelete'}),
  entry('object',2,'align-bodies','Align & Distribute',{requires:'hasBodies',hint:'Align or distribute selected bodies along X, Y or Z'}),
+ entry('object',2,'look','Colour and finish…',{requires:'canDelete',hint:'Colour and finish of the selected body, or of the faces chosen on it'}),
  entry('object',2,'convert-solid','Convert mesh to solid',{requires:'hasBodies',hint:'Convert a flat Z-extruded triangle mesh into an editable solid'}),
  entry('object',4,'union','Union',{requires:'canCombine'}),
  entry('object',4,'subtract','Subtract',{requires:'canCombine'}),

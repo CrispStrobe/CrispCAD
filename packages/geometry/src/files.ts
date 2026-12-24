@@ -93,10 +93,12 @@ function modelPart(bodies: readonly BodyMesh[], metadata: readonly (readonly [st
   // Empty boolean results have no printable object in the 3MF core format.
   bodies = bodies.filter(body => !body.reference&&!body.hole && body.indices.length > 0);
   if (!bodies.some(b => b.indices.length)) throw new Error(t('The design has no solid triangles to export'));
-  // Each body's colour as a core-spec base material (one per distinct colour), so slicers keep per-part colours.
-  const colors = [...new Set(bodies.map(b => colorOf(b.color)))];
+  // Each body's colour as a core-spec base material (one per distinct colour), so slicers keep per-part colours; a face with a
+  // colour of its own names it on its triangles.
+  const colors = [...new Set(bodies.flatMap(b => [colorOf(b.color), ...new Set((b.faceColors ?? []).flatMap(c => c ? [colorOf(c)] : []))]))];
+  const paint = (b: BodyMesh, n: number) => { const c = b.faceColors?.[n]; return c ? ` pid="1" p1="${colors.indexOf(colorOf(c))}"` : ''; };
   const materials = `<basematerials id="1">${colors.map(c => `<base name="${c}" displaycolor="${c}"/>`).join('')}</basematerials>`;
-  const objects = materials + bodies.map((b, i) => `<object id="${i + 2}" type="model" name="${escape(b.name)}" pid="1" pindex="${colors.indexOf(colorOf(b.color))}"><mesh><vertices>${Array.from({ length: b.positions.length / 3 }, (_, n) => `<vertex x="${b.positions[n * 3]}" y="${b.positions[n * 3 + 1]}" z="${b.positions[n * 3 + 2]}"/>`).join('')}</vertices><triangles>${Array.from({ length: b.indices.length / 3 }, (_, n) => `<triangle v1="${b.indices[n * 3]}" v2="${b.indices[n * 3 + 1]}" v3="${b.indices[n * 3 + 2]}"/>`).join('')}</triangles></mesh></object>`).join('');
+  const objects = materials + bodies.map((b, i) => `<object id="${i + 2}" type="model" name="${escape(b.name)}" pid="1" pindex="${colors.indexOf(colorOf(b.color))}"><mesh><vertices>${Array.from({ length: b.positions.length / 3 }, (_, n) => `<vertex x="${b.positions[n * 3]}" y="${b.positions[n * 3 + 1]}" z="${b.positions[n * 3 + 2]}"/>`).join('')}</vertices><triangles>${Array.from({ length: b.indices.length / 3 }, (_, n) => `<triangle v1="${b.indices[n * 3]}" v2="${b.indices[n * 3 + 1]}" v3="${b.indices[n * 3 + 2]}"${paint(b, n)}/>`).join('')}</triangles></mesh></object>`).join('');
   const model = `<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">${metadata.map(([name, value]) => `<metadata name="${name}">${escape(value)}</metadata>`).join('')}<resources>${objects}</resources><build>${bodies.map((_, i) => `<item objectid="${i + 2}"/>`).join('')}</build></model>`;
   return strToU8(model);
 }

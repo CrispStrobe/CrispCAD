@@ -16,13 +16,15 @@ import {PrecisionControls} from './precision-controls.js';
 import {cameraWheelAction,cameraPointerAction,createTwist,fingerAngle} from './camera-input.js';
 import type {CameraGestures,NavigationPreset} from './camera-input.js';
 import {precisionTracker} from './precision.js';
-import {assertDrivenEdit,bodyLocalShapeKey,constructionInputs,isCube,constrainCubeTransform,t} from '@brickwright/cad-core';
-import type { CadSession, Transform, Vec3 } from '@brickwright/cad-core';
+import {assertDrivenEdit,bodyFinish,bodyLocalShapeKey,constructionInputs,isCube,constrainCubeTransform,t} from '@brickwright/cad-core';
+import type {Finish, CadSession, Transform, Vec3 } from '@brickwright/cad-core';
 import type { GeometryResult } from '@brickwright/cad-geometry';
 import { TOUCH_SLOP_PX, createTouchTracker } from './vendor/touch-gestures.js';
 import {displayGridSpacing,workplaneGridGeometry,type GridDisplay} from './workplane-grid.js';
 import {surfaceAndEdges} from './surface-geometry.js';
 import {componentAppearance} from './component-appearance.js';
+import {createFaceLooksView} from './face-looks-view.js';
+import type {FaceReader} from './face-looks-view.js';
 import {robotWires,createRobotWiring} from './robot-wiring.js';
 import {mountResizeControls} from './resize-controls.js';
 import type {ResizeFrame} from './resize-math.js';
@@ -749,8 +751,11 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
   const onCancel = () => {if(surfacePlacement.active)endPlacement();resetCameraKeys(); down = null; suppressTap = false; touches.reset(); cancelTransform(); };
   const releaseShift=(e:KeyboardEvent)=>{if(e.code==='Space')spaceHeld=false;if(e.key==='Shift'){shiftHeld=false;canvas.dataset.fine=String(fineEnabled);}};window.addEventListener('keyup',releaseShift);
   canvas.addEventListener('pointerdown', onDown,true); canvas.addEventListener('pointermove', onMove,true); canvas.addEventListener('pointerup', onUp,true); canvas.addEventListener('pointercancel', onCancel);
+  // Colours and finishes of single faces.
+  const faceLooksView=createFaceLooksView(renderer,()=>session.state.document,()=>{syncFaceLooks();draw();});
+  function syncFaceLooks(){for(const [id,mesh] of meshes){const shown=meshCache.get(id);if(shown&&!shown.hasAppearance&&!shown.hole&&!shown.sheet)faceLooksView.sync(id,mesh,shown);}canvas.dataset.faceLooks=String(faceLooksView.count(meshes.values()));}
   function setSelection(ids: readonly string[]) {
-    selected = [...ids]; for (const [id, mesh] of meshes) { mesh.material.emissive.set(selected.includes(id) ? '#433317' : '#000000'); mesh.material.emissiveIntensity = selected.includes(id) ? 0.8 : 0; outlines.get(id)?.material && ((outlines.get(id)!.material as THREE.LineBasicMaterial).color.set(selected.includes(id) ? '#ffda82' : '#172a36')); }
+    selected = [...ids]; for (const [id, mesh] of meshes) { mesh.material.emissive.set(selected.includes(id) ? '#433317' : '#000000'); mesh.material.emissiveIntensity = selected.includes(id) ? 0.8 : 0; faceLooksView.follow(mesh); outlines.get(id)?.material && ((outlines.get(id)!.material as THREE.LineBasicMaterial).color.set(selected.includes(id) ? '#ffda82' : '#172a36')); }
     for(const helper of selectionBoxes.values())helper.dispose();selectionBoxes.clear();
     const selectedIds=new Set(selected);
     const containsSelected=(id:string,seen=new Set<string>()):boolean=>{if(selectedIds.has(id))return true;if(seen.has(id))return false;seen.add(id);const node=session.state.document.nodes[id];return constructionInputs(node).some(child=>containsSelected(child,seen));};
@@ -763,11 +768,11 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     for(const id of broken){const mesh=meshes.get(id);if(!mesh)continue;const helper=createBoundsBox(0xff4d4d,101);helper.sync(meshBounds.read(mesh,scratchBox));scene.add(helper.line);brokenBoxes.set(id,helper);}
     canvas.dataset.requirementBroken=broken.filter(id=>brokenBoxes.has(id)).join(' ');
   }
-  interface MeshCacheEntry {color:string;hole:boolean;sheet:boolean;unfinished:boolean;openEdgesKey:string;positions:Float32Array;indices:Uint32Array;hasAppearance:boolean;shapeKey:string;transform?:Transform}
+  interface MeshCacheEntry {color:string;hole:boolean;sheet:boolean;unfinished:boolean;openEdgesKey:string;positions:Float32Array;indices:Uint32Array;hasAppearance:boolean;finish:Finish;shapeKey:string;transform?:Transform}
   const meshCache=new Map<string,MeshCacheEntry>();
   const sameArray=(a:Float32Array|Uint32Array,b:Float32Array|Uint32Array)=>{if(a===b)return true;if(a.length!==b.length)return false;for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;return true;};
   const sameTransformVec=(a?:Transform,b?:Transform)=>!!a&&!!b&&a.position[0]===b.position[0]&&a.position[1]===b.position[1]&&a.position[2]===b.position[2]&&a.rotation[0]===b.rotation[0]&&a.rotation[1]===b.rotation[1]&&a.rotation[2]===b.rotation[2]&&a.scale[0]===b.scale[0]&&a.scale[1]===b.scale[1]&&a.scale[2]===b.scale[2];
-  const clear = () => { for (const mesh of meshes.values()) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); } for (const outline of outlines.values()) { outline.geometry.dispose(); (outline.material as THREE.Material).dispose(); } meshes.clear(); outlines.clear(); meshCache.clear(); };
+  const clear = () => { for (const mesh of meshes.values()) { faceLooksView.drop(mesh); scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); } for (const outline of outlines.values()) { outline.geometry.dispose(); (outline.material as THREE.Material).dispose(); } meshes.clear(); outlines.clear(); meshCache.clear(); };
   // Assembly presentation (exploded views, joint poses): world motions of displayed meshes only.
   let presentation:ReadonlyMap<string,readonly number[]>|null=null;
   function applyPresentation(){
@@ -804,7 +809,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     for (const mesh of meshes.values()) {
       mesh.material.clippingPlanes = planes;
       mesh.material.side = sectionPlane || mesh.userData.sheet ? THREE.DoubleSide : THREE.FrontSide;
-      mesh.material.needsUpdate = true;
+      mesh.material.needsUpdate = true; faceLooksView.follow(mesh);
     }
     for (const outline of outlines.values()) {
       (outline.material as THREE.Material).clippingPlanes = planes;
@@ -846,14 +851,14 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     const prevMeshes=new Map(meshes),prevOutlines=new Map(outlines),prevCache=new Map(meshCache);
     meshes.clear(); outlines.clear(); meshCache.clear();
     for (const body of result.bodies) {
-      const node=session.state.document.nodes[body.id],appearance=body.hole||!node?undefined:componentAppearance(node,session.state.document.nodes);
+      const node=session.state.document.nodes[body.id],appearance=body.hole||!node?undefined:componentAppearance(node,session.state.document.nodes),finish=node&&!body.hole&&!body.sheet&&!appearance?bodyFinish(session.state.document,body.id):'satin';
       const openEdgesKey=body.openEdges?.length?`${body.openEdges.length}:${body.openEdges[0]?.length??0}:${body.unfinished?1:0}`:'';
       const shapeKey=node&&!body.sheet&&!openEdgesKey?bodyLocalShapeKey(session.state.document,body.id):'';
       const old=prevCache.get(body.id),oldMesh=prevMeshes.get(body.id),oldOutline=prevOutlines.get(body.id);
       // Reuse unchanged bodies' Three.js meshes and EdgesGeometry; if a body was only moved, rotated,
       // or positively scaled (identical local shapeKey, same vertex/index counts), transform its geometry
       // and outline in-place instead of re-running toCreasedNormals and EdgesGeometry on the main thread.
-      if(!appearance&&old&&!old.hasAppearance&&oldMesh&&oldOutline&&old.color===body.color&&old.hole===!!body.hole&&old.sheet===!!body.sheet&&old.unfinished===!!body.unfinished&&old.openEdgesKey===openEdgesKey&&!openEdgesKey){
+      if(!appearance&&old&&!old.hasAppearance&&oldMesh&&oldOutline&&old.color===body.color&&old.finish===finish&&old.hole===!!body.hole&&old.sheet===!!body.sheet&&old.unfinished===!!body.unfinished&&old.openEdgesKey===openEdgesKey&&!openEdgesKey){
         const exactSame=sameArray(old.positions,body.positions)&&sameArray(old.indices,body.indices);
         const positiveScale=!!node&&!!old.transform&&old.transform.scale.every(v=>v>0)&&node.transform.scale.every(v=>v>0);
         const affineMoved=!exactSame&&positiveScale&&shapeKey&&old.shapeKey===shapeKey&&old.positions.length===body.positions.length&&old.indices.length===body.indices.length&&!sameTransformVec(old.transform,node!.transform);
@@ -875,7 +880,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       const geometry = appearance ?? built!.surface;
       // A sheet (version 62) is open: both sides are shown, and so are its open edges, red where a join has not closed yet.
       const material = new THREE.MeshStandardMaterial({ color: body.hole?'#9eb8c8':appearance?'#ffffff':body.color,vertexColors:!!appearance,transparent:!!body.hole||!!body.sheet,opacity:body.hole?.3:body.sheet?.82:1,depthWrite:!body.hole, metalness: 0.08, roughness: 0.65, flatShading: false,...(body.sheet?{side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1}:{}) });
-      const mesh = new THREE.Mesh(geometry, material); mesh.userData.id = body.id;
+      const mesh = new THREE.Mesh(geometry, material); mesh.userData.id = body.id;faceLooksView.dressBody(mesh,finish);
       if(body.sheet)mesh.userData.sheet=true;
       if(body.openEdges?.length){
         const joined=!!body.unfinished,points:number[]=[];
@@ -890,12 +895,12 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       const outline = new THREE.LineSegments(built ? built.edges : new THREE.EdgesGeometry(geometry, 28), new THREE.LineBasicMaterial({ color: '#172a36', transparent: true, opacity: 0.8 })); mesh.add(outline);
       outline.matrixAutoUpdate = false;
       meshes.set(body.id, mesh); outlines.set(body.id, outline);
-      meshCache.set(body.id,{color:body.color,hole:!!body.hole,sheet:!!body.sheet,unfinished:!!body.unfinished,openEdgesKey,positions:body.positions,indices:body.indices,hasAppearance:!!appearance,shapeKey,...(node?{transform:structuredClone(node.transform)}:{})});
+      meshCache.set(body.id,{color:body.color,hole:!!body.hole,sheet:!!body.sheet,unfinished:!!body.unfinished,openEdgesKey,positions:body.positions,indices:body.indices,hasAppearance:!!appearance,finish,shapeKey,...(node?{transform:structuredClone(node.transform)}:{})});
       scene.add(mesh);
     }
-    for (const mesh of prevMeshes.values()) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); }
+    for (const mesh of prevMeshes.values()) { faceLooksView.drop(mesh); scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); }
     for (const outline of prevOutlines.values()) { outline.geometry.dispose(); (outline.material as THREE.Material).dispose(); }
-    if(presentation)applyPresentation(); if(keptDrag?.previewDelta){for(const id of keptDrag.transforms.keys()){const mesh=meshes.get(id);if(mesh){mesh.matrixAutoUpdate=false;mesh.matrix.copy(keptDrag.previewDelta);mesh.matrixWorldNeedsUpdate=true;}}} if(sectionPlane){applySectionToMeshes();updateSectionHelper();} wiring.reset(robotWires(session.state.document,result));canvas.dataset.wireCount=String(wiring.count);setSelection(selected); draw();
+    if(presentation)applyPresentation(); if(keptDrag?.previewDelta){for(const id of keptDrag.transforms.keys()){const mesh=meshes.get(id);if(mesh){mesh.matrixAutoUpdate=false;mesh.matrix.copy(keptDrag.previewDelta);mesh.matrixWorldNeedsUpdate=true;}}} if(sectionPlane){applySectionToMeshes();updateSectionHelper();} wiring.reset(robotWires(session.state.document,result));canvas.dataset.wireCount=String(wiring.count);syncFaceLooks();setSelection(selected); draw();
   }
   function setView(direction: ViewDirection) {
     cancelTransform(); const distance = camera.position.distanceTo(orbit.target);
@@ -1125,6 +1130,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     setPlacementHandlers(commit:(point:PlacementPointer)=>void,cancel:()=>void){placementCommit=commit;placementCanceled=cancel;},
     setSurfaceSnap(value:boolean){cancelTransform();surfaceSnapEnabled=value;canvas.dataset.surfaceSnap=String(value);surfacePlacement.refresh();draw();},get surfaceSnap(){return surfaceSnapEnabled;},
     get placementActive(){return surfacePlacement.active;},
+    setFaceReader(reader:FaceReader){faceLooksView.setReader(reader);},
     get appearance(){return {...colours};},setAppearance(value:{background:string;baseplate:string}){if(!validColour(value.background)||!validColour(value.baseplate))throw new Error(t('Choose a six-digit colour'));Object.assign(colours,value);(scene.background as THREE.Color).set(value.background);plate.material.color.set(value.baseplate);canvas.dataset.backgroundColour=value.background;canvas.dataset.baseplateColour=value.baseplate;draw();},
     get resizeControls(){return resizeStyle;},setResizeControls(value:'dimensions'|'gizmo'){if(surfacePlacement.active)endPlacement();cancelTransform();resizeStyle=value==='gizmo'?'gizmo':'dimensions';gizmo.setScaleSnap(resizeStyle==='gizmo'?.1:null);canvas.dataset.resizeControls=resizeStyle;placeGizmo();},
     setReadoutVisible(visible:boolean){annotationsVisible=visible;draw();},
@@ -1183,6 +1189,6 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       const offset = snapDelta([dx, dy, dz], (gridStep || .1)/(fine?10:1));
       session.transform(selected.filter(id => session.state.document.roots.includes(id)).map(id => { const transform = structuredClone(session.state.document.nodes[id].transform); transform.position = transform.position.map((v, i) => v + offset[i]) as Vec3; return { id, transform }; }));
     },
-    dispose() {savedCurves?.dispose();savedCurves=undefined;sectionQuadGeo.dispose();sectionQuadMat.dispose();sectionBorderGeo.dispose();sectionBorderMat.dispose();detachDirectDragListeners();endFacePick(false);endPartPick(false);drawListeners.clear();toolPreview?.dispose();arrowSnapGuide?.dispose();clearMoveSnap();canvas.removeEventListener('brickwright-simulation-capture',draw);window.removeEventListener('pointermove',fingerMove,true);window.removeEventListener('pointerup',fingerUp,true);window.removeEventListener('pointercancel',fingerUp,true);connectorHandles.dispose();endGrab();clearPreviewBalls();cancelPointPick();for(const objects of traceLines.values()){objects.line.geometry.dispose();(objects.line.material as THREE.Material).dispose();objects.marker.geometry.dispose();(objects.marker.material as THREE.Material).dispose();}traceLines.clear();resizeControls?.dispose();resizeControls=undefined;endPlacement(false);surfacePlacement.dispose();moveSurface.dispose(); endBox();marquee.remove();disposed = true;if(pendingDraw!==undefined)cancelAnimationFrame(pendingDraw);canvas.removeEventListener('wheel',wheel,true);canvas.removeEventListener('contextmenu',contextMenu,true);canvas.removeEventListener('keydown',cameraKey);for(const name of ['gesturestart','gesturechange','gestureend'])canvas.removeEventListener(name,gesture);window.removeEventListener('brickwright-camera-input',nativeGesture);window.removeEventListener('blur',resetCameraKeys);window.removeEventListener('keyup',releaseShift); resize.disconnect();presence.disconnect(); touches.reset(); canvas.removeEventListener('pointerdown', onDown,true); canvas.removeEventListener('pointermove', onMove,true); canvas.removeEventListener('pointerup', onUp,true); canvas.removeEventListener('pointercancel', onCancel); gizmo.removeEventListener('dragging-changed', onDrag); gizmo.removeEventListener('mouseDown', startTransform); gizmo.removeEventListener('objectChange', previewTransform); gizmo.removeEventListener('mouseUp', endTransform); gizmo.removeEventListener('change', scheduleDraw); orbit.removeEventListener('change', cameraChanged); gizmo.dispose(); orbit.dispose();for(const helper of selectionBoxes.values())helper.dispose();selectionBoxes.clear();for(const helper of brokenBoxes.values())helper.dispose();brokenBoxes.clear(); wiring.dispose();clear(); for (const object of [grid, majorGrid, border, plate, axes]) { object.geometry.dispose(); const materials = Array.isArray(object.material) ? object.material : [object.material]; materials.forEach(material => material.dispose()); } for (const sprite of textSprites) { sprite.material.map?.dispose(); sprite.material.dispose(); } renderer.dispose(); renderer.forceContextLoss(); canvas.remove(); cube.remove(); },
+    dispose() {faceLooksView.dispose();savedCurves?.dispose();savedCurves=undefined;sectionQuadGeo.dispose();sectionQuadMat.dispose();sectionBorderGeo.dispose();sectionBorderMat.dispose();detachDirectDragListeners();endFacePick(false);endPartPick(false);drawListeners.clear();toolPreview?.dispose();arrowSnapGuide?.dispose();clearMoveSnap();canvas.removeEventListener('brickwright-simulation-capture',draw);window.removeEventListener('pointermove',fingerMove,true);window.removeEventListener('pointerup',fingerUp,true);window.removeEventListener('pointercancel',fingerUp,true);connectorHandles.dispose();endGrab();clearPreviewBalls();cancelPointPick();for(const objects of traceLines.values()){objects.line.geometry.dispose();(objects.line.material as THREE.Material).dispose();objects.marker.geometry.dispose();(objects.marker.material as THREE.Material).dispose();}traceLines.clear();resizeControls?.dispose();resizeControls=undefined;endPlacement(false);surfacePlacement.dispose();moveSurface.dispose(); endBox();marquee.remove();disposed = true;if(pendingDraw!==undefined)cancelAnimationFrame(pendingDraw);canvas.removeEventListener('wheel',wheel,true);canvas.removeEventListener('contextmenu',contextMenu,true);canvas.removeEventListener('keydown',cameraKey);for(const name of ['gesturestart','gesturechange','gestureend'])canvas.removeEventListener(name,gesture);window.removeEventListener('brickwright-camera-input',nativeGesture);window.removeEventListener('blur',resetCameraKeys);window.removeEventListener('keyup',releaseShift); resize.disconnect();presence.disconnect(); touches.reset(); canvas.removeEventListener('pointerdown', onDown,true); canvas.removeEventListener('pointermove', onMove,true); canvas.removeEventListener('pointerup', onUp,true); canvas.removeEventListener('pointercancel', onCancel); gizmo.removeEventListener('dragging-changed', onDrag); gizmo.removeEventListener('mouseDown', startTransform); gizmo.removeEventListener('objectChange', previewTransform); gizmo.removeEventListener('mouseUp', endTransform); gizmo.removeEventListener('change', scheduleDraw); orbit.removeEventListener('change', cameraChanged); gizmo.dispose(); orbit.dispose();for(const helper of selectionBoxes.values())helper.dispose();selectionBoxes.clear();for(const helper of brokenBoxes.values())helper.dispose();brokenBoxes.clear(); wiring.dispose();clear(); for (const object of [grid, majorGrid, border, plate, axes]) { object.geometry.dispose(); const materials = Array.isArray(object.material) ? object.material : [object.material]; materials.forEach(material => material.dispose()); } for (const sprite of textSprites) { sprite.material.map?.dispose(); sprite.material.dispose(); } renderer.dispose(); renderer.forceContextLoss(); canvas.remove(); cube.remove(); },
   };
 }

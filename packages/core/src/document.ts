@@ -37,6 +37,8 @@ import {checkSweepShape} from './sweep-feature.js';
 import type {SweepInputs} from './sweep-feature.js';
 import {checkLoftShape,evaluateLoft,nodeSketchIds} from './loft-feature.js';
 import type {LoftFeature} from './loft-feature.js';
+import {checkBodyLooks} from './face-looks.js';
+import type {BodyLooks} from './face-looks.js';
 import {checkInstanceShape,checkInstances,modelInputs as instanceModelInputs} from './instances.js';
 import type {InstanceShape} from './instances.js';
 import { checkPhysics } from './physics.js';
@@ -51,7 +53,7 @@ export type Vec3 = [number, number, number];
 export interface Transform { position: Vec3; rotation: Vec3; scale: Vec3 }
 export type Primitive = { kind: 'box'; size: Vec3 } | { kind: 'cylinder'; radius: number; height: number; segments: number } | { kind: 'sphere'; radius: number; segments: number };
 export type Shape = Primitive | InstanceShape | HoleFeature | ExtrusionFeature | RevolutionFeature | MirrorFeature | PatternFeature | SplitFeature | RibFeature | LoftFeature | ExactFeature | ExactBody | SurfaceShape | {kind:'code';program:CodeProgram;/** Document version 98: the script is written from sketches and follows them (sweep-feature.ts). */sweep?:SweepInputs;display?:ExactFeatureDisplay} | { kind: 'boolean'; operation: 'union' | 'subtract' | 'intersect'; inputs: string[]; useHoleRoles?:true } | { kind: 'mesh'; positions: number[]; indices: number[]; surface?: true };
-export type SolidNode = { id: string; name: string; color: string; transform: Transform; reference?: boolean; role?: 'solid'|'hole'; suppressed?: true; provenance?: string[]; physics?: PartPhysics; generator?:GeneratorRecipe } & Shape;
+export type SolidNode = { id: string; name: string; color: string; transform: Transform; reference?: boolean; role?: 'solid'|'hole'; suppressed?: true; provenance?: string[]; physics?: PartPhysics; generator?:GeneratorRecipe } & BodyLooks & Shape;
 const noInputs:readonly string[]=[];
 export function constructionInputs(node:SolidNode|undefined):readonly string[]{
   if(node?.kind==='boolean')return node.inputs;
@@ -62,7 +64,7 @@ export function constructionInputs(node:SolidNode|undefined):readonly string[]{
 /** Construction inputs plus a linked instance's source (document version 51): every node whose
  * geometry a node needs. Pruning and selection still follow `constructionInputs`. */
 export const modelInputs=(node:SolidNode|undefined):readonly string[]=>instanceModelInputs(node,constructionInputs);
-export interface CadDocument { format: 'brickwright-cad'; version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75 | 76 | 77 | 78 | 79 | 80 | 81 | 82 | 83 | 84 | 85 | 86 | 87 | 88 | 89 | 90 | 91 | 92 | 93 | 94 | 95 | 96 | 97 | 98 |99|100|101|102; units: 'mm'; id: string; title: string; nodes: Record<string, SolidNode>; roots: string[]; joints?: CadJoint[]; parametric?: ParametricDesign; sketches?:Record<string,PlanarSketch>; datumPlanes?:Record<string,DatumPlane>; provenance?:ModelProvenance; modelSource?:ModelSource; simulation?:SimulationSettings; tracers?:MotionTracer[]; drawings?:DrawingSheet[]; assembly?:AssemblyDesign;
+export interface CadDocument { format: 'brickwright-cad'; version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75 | 76 | 77 | 78 | 79 | 80 | 81 | 82 | 83 | 84 | 85 | 86 | 87 | 88 | 89 | 90 | 91 | 92 | 93 | 94 | 95 | 96 | 97 | 98 |99|100|101|102|103; units: 'mm'; id: string; title: string; nodes: Record<string, SolidNode>; roots: string[]; joints?: CadJoint[]; parametric?: ParametricDesign; sketches?:Record<string,PlanarSketch>; datumPlanes?:Record<string,DatumPlane>; provenance?:ModelProvenance; modelSource?:ModelSource; simulation?:SimulationSettings; tracers?:MotionTracer[]; drawings?:DrawingSheet[]; assembly?:AssemblyDesign;
  /** Document version 64: requirements kept in the model (requirements.ts). */
  requirements?:Requirement[];
  /** Document version 66: building instructions, steps and LDraw part numbers (instructions.ts). */
@@ -118,7 +120,7 @@ function bodyShapeKeyInner(doc:CadDocument,bodyId:string,includeScale:boolean):s
   const node=doc.nodes[id];
   if(seen.has(id)||!node)return;
   seen.add(id);
-  const {name,color,physics,provenance,generator,transform,...shape}=node as SolidNode&Record<string,unknown>;
+  const {name,color,finish,looks,physics,provenance,generator,transform,...shape}=node as SolidNode&Record<string,unknown>;
   if((node.kind==='exact-feature'||node.kind==='surface'||node.kind==='loft'||node.kind==='code')&&node.display)(shape as Record<string,unknown>).display=node.display.sourceKey;
   else compactNodeBuffers(shape,node);
   nodes.push([shape,id===bodyId?(includeScale?transform.scale:null):transform]);
@@ -166,6 +168,7 @@ export function checkDocument(value: unknown): CadDocument {
   if (entries.length > 2000 || value.roots.length > 2000) fail(translate('too many objects (maximum 2000)'));
   for (const [id, raw] of entries) {
     if (!idOk(id) || !record(raw) || raw.id !== id || !text(raw.name) || typeof raw.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(raw.color)) fail(translate`bad node ${id}`);
+    if(!checkBodyLooks(raw,value.version as number))fail(translate`bad finish or face colours on ${id} (requires document version 103 and a solid body)`);
     if(raw.surface!==undefined&&((value.version as number)<30||raw.kind!=='mesh'||raw.surface!==true||raw.reference!==true))fail(translate('Surface meshes require a reference body and document version 30'));
     if(raw.role!==undefined&&((value.version as number)<7||!['solid','hole'].includes(String(raw.role))||raw.reference===true))fail(translate('Invalid solid/hole role'));
     if(raw.suppressed!==undefined&&((value.version as number)<FEATURE_TIMELINE_DOCUMENT_VERSION||raw.suppressed!==true||!['mirror','pattern','split','rib','exact-feature'].includes(String(raw.kind))))fail(translate('Feature step suppression requires document version 84 on a wrapper feature'));

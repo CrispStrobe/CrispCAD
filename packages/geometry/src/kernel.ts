@@ -22,7 +22,7 @@ import {probeSections} from './analysis/section-probe.js';
 import type {SectionProbeRequest} from '@brickwright/cad-core';
 import type {AssemblyCut} from './assembly-section.js';
 import {offsetSketchProfile} from './sketch-offset.js';
-export interface BodyMesh { id: string; name: string; color: string; reference?: boolean; hole?: boolean; /** An open sheet (version 63): shown, never a solid. */ sheet?: boolean; /** Its open edges, world polylines [x, y, z, …]. */ openEdges?: number[][]; /** A join that has not closed yet: its open edges are shown red. */ unfinished?: boolean; /** Internal worker-client flag: body unchanged and skipped from transfer. */ reused?: boolean; positions: Float32Array; indices: Uint32Array; volume: number; bounds: { min: number[]; max: number[] } }
+export interface BodyMesh { id: string; name: string; color: string; /** The colour of each triangle where its face has one of its own (face-colours.ts), for exports. */ faceColors?: readonly (string|undefined)[]; reference?: boolean; hole?: boolean; /** An open sheet (version 63): shown, never a solid. */ sheet?: boolean; /** Its open edges, world polylines [x, y, z, …]. */ openEdges?: number[][]; /** A join that has not closed yet: its open edges are shown red. */ unfinished?: boolean; /** Internal worker-client flag: body unchanged and skipped from transfer. */ reused?: boolean; positions: Float32Array; indices: Uint32Array; volume: number; bounds: { min: number[]; max: number[] } }
 export interface GeometryResult { sourceKey?: string; bodies: BodyMesh[]; volume: number; triangles: number }
 const EMPTY_POSITIONS=new Float32Array(0),EMPTY_INDICES=new Uint32Array(0);
 export async function createGeometryKernel(options: { wasmURL?: string; wasmBinary?: Uint8Array } = {}) {

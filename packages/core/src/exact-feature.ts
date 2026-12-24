@@ -340,7 +340,7 @@ function subtreeOf(doc:CadDocument,whole=false){
  const visit=(key:string,unplaced=false):number=>{
   const seen=order.get(key);if(seen!==undefined)return seen;
   const n=doc.nodes[key] as SolidNode;
-  const {id:_id,name:_name,color:_color,physics:_physics,provenance:_provenance,generator:_generator,...geometry}=n as SolidNode&Record<string,unknown>;
+  const {id:_id,name:_name,color:_color,finish:_finish,looks:_looks,physics:_physics,provenance:_provenance,generator:_generator,...geometry}=n as SolidNode&Record<string,unknown>;
   const index=nodes.length;order.set(key,index);nodes.push(null);
   const entry:Record<string,unknown>={...geometry};
   // A kept tool stands where its instance stands, not where the tool is.

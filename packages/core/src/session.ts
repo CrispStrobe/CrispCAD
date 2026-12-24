@@ -19,7 +19,9 @@ import {LOFT_INPUT_KEYS,followCopiedLoftBodies,loftBodies,loftInputs,withLoftBod
 import type {LoftInputs} from './loft-feature.js';
 import {hasTextAlong,otherBodies} from './sketch-made.js';
 import {copyFollowedBodies} from './followed-bodies.js';
-import {FACE_LOFT_DOCUMENT_VERSION,KEPT_TOOL_DOCUMENT_VERSION,MEETING_CURVES_DOCUMENT_VERSION,SPACE_RULES_DOCUMENT_VERSION,SPACE_CURVE_DOCUMENT_VERSION,OTHER_BODY_EDGES_DOCUMENT_VERSION,TEXT_ALONG_DOCUMENT_VERSION,CURVED_SKETCH_DOCUMENT_VERSION,LOFT_DOCUMENT_VERSION} from './document-version.js';
+import {FINISHES,faceLooks,isFinish,mapLookIds,paintFacesOf} from './face-looks.js';
+import type {FacePaint,Finish} from './face-looks.js';
+import {FACE_LOFT_DOCUMENT_VERSION,FACE_LOOKS_DOCUMENT_VERSION,KEPT_TOOL_DOCUMENT_VERSION,MEETING_CURVES_DOCUMENT_VERSION,SPACE_RULES_DOCUMENT_VERSION,SPACE_CURVE_DOCUMENT_VERSION,OTHER_BODY_EDGES_DOCUMENT_VERSION,TEXT_ALONG_DOCUMENT_VERSION,CURVED_SKETCH_DOCUMENT_VERSION,LOFT_DOCUMENT_VERSION} from './document-version.js';
 import type {SimulationSettings} from './simulation.js';
 import {mapMakerFaces} from './sketch-made.js';
 import {drawingHolds,solveDrawingFor} from './sketch-rules.js';
@@ -80,7 +82,7 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91|92|93|94|95|96|97|98|99|100|101|102){
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91|92|93|94|95|96|97|98|99|100|101|102|103){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -267,7 +269,7 @@ function insertFragment(d:CadDocument,source:CadDocument,placeRoot:(root:SolidNo
         for(const [id,sketch] of Object.entries(source.sketches??{})){d.sketches??={};const next=structuredClone(sketch);next.id=sketches.get(id)!;next.profile.id=newId();delete next.artworkSourceId;delete next.artworkProfile;if(typeof next.plane==='object'&&'face' in next.plane)next.plane={...next.plane,face:mapFaceNameIds(next.plane.face,key=>ids.get(key))};else if(typeof next.plane==='object')next.plane={datum:datums.get(next.plane.datum)??next.plane.datum};if(next.profile.kind==='drawing')mapMakerFaces(next.profile,key=>ids.get(key));if(next.profile.kind==='space'&&next.profile.on)next.profile.on.sketch=sketches.get(next.profile.on.sketch)??next.profile.on.sketch;d.sketches[next.id]=next;}
         const names=new Set(d.roots.map(id=>d.nodes[id].name));
         for (const [id, original] of Object.entries(source.nodes)) { const node = cloneNode(original); if(source.version>=5&&node.provenance)node.provenance=node.provenance.map(ref=>provenanceIds.get(ref)!); node.id = ids.get(id)!; if(isSketchFeature(node)||node.kind==='rib')node.sketchId=sketches.get(node.sketchId)!; if(node.kind==='loft')mapLoftSketches(node,key=>sketches.get(key)!,key=>ids.get(key));if(node.kind==='code'&&node.sweep)node.sweep=mapSweepSketches(node.sweep,key=>sketches.get(key)!); if(node.kind==='exact-feature'&&node.sketchId)node.sketchId=sketches.get(node.sketchId)!; if (node.kind === 'boolean') node.inputs = node.inputs.map(input => ids.get(input)!); if(node.kind==='mirror'||node.kind==='split'||node.kind==='rib'||node.kind==='pattern'||node.kind==='exact-feature'||node.kind==='instance')node.source=ids.get(node.source)!; if(node.kind==='exact-feature')Object.assign(node,mapExactFeatureIds(node,key=>ids.get(key))); if (source.roots.includes(id)) placeRoot(node); d.nodes[node.id] = node; }
-        copyFollowedBodies(source,d,ids,sketches.values());if(!source.parametric)carryExactFeatureKeys(source,d,ids);
+        mapLookIds(d,ids.values(),key=>ids.get(key));copyFollowedBodies(source,d,ids,sketches.values());if(!source.parametric)carryExactFeatureKeys(source,d,ids);
         const roots = source.roots.map(id => ids.get(id)!); d.roots.push(...roots);
         for(const id of roots){d.nodes[id].name=uniqueObjectName(d.nodes[id].name,names);names.add(d.nodes[id].name);}
         if(mergeOffset)mergeFragmentParameters(d,source,ids,mergeOffset,sketches,[...datums.values()].filter(id=>!source.datumPlanes?.[id]));
@@ -325,6 +327,7 @@ function keptTool(d:CadDocument,id:string):string{
 /** A kept tool became a body of its own, with new ids: what is built on the cut names its faces by them from now on. */
 function renameToolFaces(d:CadDocument,id:string,map:ReadonlyMap<string,string>){
   if(d.roots.includes(id))return;
+  mapLookIds(d,Object.keys(d.nodes).filter(key=>key!==id&&![...map.values()].includes(key)&&reachesNode(d,key,id)),old=>map.get(old));
   for(const [key,node] of Object.entries(d.nodes)){
     if(node.kind!=='exact-feature'||!reachesNode(d,node.source,id))continue;
     d.nodes[key]=mapExactFeatureIds(node,old=>map.get(old));
@@ -532,7 +535,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     }
     for(const node of Object.values(candidate.nodes))if(node.kind==='boolean'&&node.inputs.some(id=>candidate.nodes[id]?.reference))throw new Error(t('Reference helpers cannot be combined into printable solids'));
     const changedRecipes:string[]=[];
-    const structural=(node:SolidNode)=>{const {name,color,transform,physics,provenance,generator,...geometry}=node;return geometry;};
+    const structural=(node:SolidNode)=>{const {name,color,finish,looks,transform,physics,provenance,generator,...geometry}=node;return geometry;};
     for(const [id,before] of Object.entries(document.nodes)){
       const after=candidate.nodes[id];if(!before.generator||!after?.generator)continue;
       const descendants=new Set<string>();const walk=(key:string)=>{if(descendants.has(key))return;descendants.add(key);const n=document.nodes[key];constructionInputs(n).forEach(walk);};walk(id);
@@ -907,7 +910,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         for(const [key,node] of Object.entries(source.nodes)){const next=cloneNode(node);next.id=map.get(key)!;if(next.kind==='boolean')next.inputs=next.inputs.map(input=>map.get(input)!);if(next.kind==='mirror'||next.kind==='split'||next.kind==='rib'||next.kind==='pattern'||next.kind==='exact-feature')next.source=map.get(next.source)!;if(next.kind==='exact-feature')Object.assign(next,mapExactFeatureIds(next,key=>map.get(key)));d.nodes[next.id]=next;}
         const retained=d.version>=5?[...new Set([...descendants].flatMap(key=>document.nodes[key]?.provenance??[]))]:[];
         if(d.version<5&&Object.hasOwn(previous,'provenance'))d.nodes[id].provenance=structuredClone(previous.provenance);
-        const next=d.nodes[id];if(retained.length)next.provenance=retained;next.name=previous.name;next.color=previous.color;if(previous.role)next.role=previous.role;next.transform=structuredClone(previous.transform);if(options.resetScale)next.transform.scale=[1,1,1];
+        const next=d.nodes[id];if(retained.length)next.provenance=retained;next.name=previous.name;next.color=previous.color;if(previous.finish)next.finish=previous.finish;if(previous.role)next.role=previous.role;next.transform=structuredClone(previous.transform);if(options.resetScale)next.transform.scale=[1,1,1];
         if(previous.physics&&next.physics)next.physics={...next.physics,densityKgM3:previous.physics.densityKgM3,friction:previous.physics.friction,restitution:previous.physics.restitution,motion:previous.physics.motion};
         if(d.version===1)d.version=2;pruneDocument(d);return [id];
       });
@@ -1576,10 +1579,23 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         d.roots.push(id); return [id];
       }); return id;
     },
+    /** Colour and finish of whole bodies (document version 103). `finish: null`: like the body they were made from; `faces: null`: no face looks different any more. */
+    dressBodies(look:{color?:string;finish?:Finish|null;faces?:null},ids:readonly string[]=selection){commit('Change finish',d=>{
+      const chosen=[...new Set(ids)];if(!chosen.length||!chosen.every(id=>d.roots.includes(id)))throw new Error(t('Select a top-level body'));
+      if(look.finish!=null&&!isFinish(look.finish))throw new Error(t`A finish is one of ${FINISHES.join(', ')}.`);if(look.finish!==undefined&&chosen.some(id=>d.nodes[id].reference))throw new Error(t('Reference helpers have no finish.'));
+      if(look.finish)upgradeModelFeatures(d,FACE_LOOKS_DOCUMENT_VERSION);
+      for(const id of chosen){
+        if(look.faces===null){const faces=[...faceLooks(d,id).keys()];if(faces.length)paintFacesOf(d,id,faces,{color:null,finish:null});}
+        const next={...d.nodes[id],...(look.color?{color:look.color.toLowerCase()}:{})};if(look.finish===null)delete next.finish;else if(look.finish)next.finish=look.finish;d.nodes[id]=next;
+      }
+    });},
+    /** Colour or finish of single faces, by their stable names (document version 103). */
+    paintFaces(id:string,faces:readonly string[],paint:FacePaint){commit('Paint faces',d=>{upgradeModelFeatures(d,FACE_LOOKS_DOCUMENT_VERSION);paintFacesOf(d,id,faces,paint);});},
     update(id: string, patch: Partial<SolidNode>) { commit('Edit object', d => {
       if (!d.nodes[id]) throw new Error(t('Object does not exist'));
       guardConstructionEdit(d,id);
       if(d.version>=5&&'provenance' in patch)throw new Error('Use attachProvenance to record sources');
+      if('looks' in patch||'finish' in patch)throw new Error(t('Change how a body looks with paintFaces or dressBodies'));
       if('program' in patch)throw new Error(t('Use updateCode to edit a code program'));
       if('generator' in patch)throw new Error(t('Use shape regeneration to change generator inputs'));
       if(d.nodes[id].kind==='exact-body'&&['brep','display','measures','origin','bodyVersion'].some(key=>key in patch))throw new Error(t('An imported exact body keeps its B-rep; import the STEP file again to replace it'));
@@ -1641,7 +1657,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
           if(n.kind==='code'&&n.sweep)n.sweep=mapSweepSketches(n.sweep,copySketch);
           d.nodes[next] = n; return next;
         };
-        const id = copy(root);followCopiedLoftBodies(d,map);const n = d.nodes[id]; n.name=uniqueObjectName(n.name.replace(/(?: copy| Kopie)(?: \d+)?$/,'')+t(' copy'),new Set(d.roots.map(id=>d.nodes[id].name)));
+        const id = copy(root);followCopiedLoftBodies(d,map);mapLookIds(d,map.values(),key=>map.get(key));const n = d.nodes[id]; n.name=uniqueObjectName(n.name.replace(/(?: copy| Kopie)(?: \d+)?$/,'')+t(' copy'),new Set(d.roots.map(id=>d.nodes[id].name)));
         n.transform.position[0] += dx; n.transform.position[1] += dy; n.transform.position[2] += dz;
         if(offset?.rotation){n.transform.rotation[0]+=offset.rotation[0];n.transform.rotation[1]+=offset.rotation[1];n.transform.rotation[2]+=offset.rotation[2];}
         if(offset?.scale){n.transform.scale[0]*=offset.scale[0];n.transform.scale[1]*=offset.scale[1];n.transform.scale[2]*=offset.scale[2];}
