@@ -11,7 +11,7 @@
       "sha256": "88c942cc1cafbc6c861250ff5c233dfd3cfcb72c76276632e04c83b057f9cb7d",
       "bytes": 8013
     },
-    "packageLockSha256": "71f48e6e961a09cda787eb895edd0ca3e8d6bf4614278fafafb749f0b3289827",
+    "packageLockSha256": "6cff528a783f08e5a2a9bd43c72bc2500f0c968a4e196f494fa3ee5036828f95",
     "manifoldWasmSha256": "73e3b419ad31294f6b1cc478173944e50efc4a34bfdeeff0107bdfc12975f11c",
     "sourceModule": {
       "path": "sources/brickwright/code-examples.ts",
