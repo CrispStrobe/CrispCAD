@@ -45,3 +45,16 @@ test('a loft through two sketches follows a guide curve drawn from one to the ot
  await m.run('draw-sketch "High" size 20 @8,0',/⌀ 20/);await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready',{timeout:60_000});await page.waitForTimeout(3000);await shot(page,info,'6-rebuilt.png');
  expect(await m.volume('Loft')).toBeGreaterThan(square*1.05);
 });
+
+test('four sketches round a middle close into a ring',async({page},info)=>{
+ test.setTimeout(180_000);
+ await openModel(page,session=>{for(const [name,plane,x] of [['East','XZ',30],['North','YZ',30],['West','XZ',-30],['South','YZ',-30]] as const)session.addSketch({kind:'circle',id:'c',radius:6,segments:64,center:[x,0]},{name,plane});});
+ const m=modelling(page,info);await room(page,m);
+ await command(page,m,'Loft…');const panel=page.getByRole('dialog',{name:'Loft',exact:true});await expect(panel).toBeVisible();await expect(panel.getByRole('listitem')).toHaveCount(4);
+ const ring=panel.getByRole('button',{name:'Closed ring'}),ends=panel.getByRole('button',{name:'Square at the start'});await expect(ring).toHaveAttribute('aria-pressed','false');await expect(ends).toBeVisible();
+ await m.press(ring);await expect(ring).toHaveAttribute('aria-pressed','true');await expect(ends).toBeHidden();
+ await expect(panel).toHaveAttribute('data-preview','shown',{timeout:60_000});await expect(panel.getByRole('status')).toHaveText('');await shot(page,info,'ring.png');
+ await m.press(panel.getByRole('button',{name:'Create loft'}));await expect(panel).toBeHidden({timeout:60_000});
+ // A torus of 30 and 6, as a closed cubic through four points runs (.970845 of it).
+ const volume=await m.volume('Loft'),torus=2*Math.PI**2*30*36*.970845;expect(Math.abs(volume/torus-1)).toBeLessThan(.02);await shot(page,info,'made.png');
+});
