@@ -11,6 +11,16 @@ Newest first.
 
 ## 2026-12-24
 
+### Overlaps coloured by depth, also in an exploded view (P45k, last part)
+
+- **Depth.** `packages/geometry/src/analysis/overlap-depth.ts` measures an overlap by the largest ball that fits inside the shared solid (its diameter, in mm).
+  `interference` returns it as `depthMm` with `shapes` or `depth`; the MCP tool `cad_check_interference` gives it as well.
+- **Colours.** Pale yellow up to 0.05 mm (a press fit), pink at 0.5 mm, dark red from 5 mm, on a logarithmic scale (`overlapColour`). One orange was hard to
+  see on the default body colour. The report names the depth, deepest pair first, with a dot in the colour of the view.
+- **Exploded view.** The overlap switch of the assembly panel also works for exploded views, live while they play.
+- **Browser specs.** Nine specs waited for a toolbar button "Command palette" that has moved into the … menu; they use `toolbarButton` now. A click in a
+  browser spec gives up after 60 s instead of using up the time limit of the whole test.
+
 ### Nuts, large QR codes and the knurled grip (P46, sixth and last part)
 
 - **Nut.** The ridge that cuts a nut's thread has 962 flat faces, too few for `meshForm` to read it as wound. `smoothMeshForm` now does, under the

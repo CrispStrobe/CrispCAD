@@ -4,6 +4,7 @@
 // view shown on the slider over the 3D view and played, and the mechanism check sweeping the sun
 // gear with its planets and ring. No keyboard is needed.
 import {expect,test} from '@playwright/test';
+import {toolbarButton} from './ui.js';
 import type {Locator,Page} from '@playwright/test';
 import {createPlanetaryDocument,serializeDocument} from '@brickwright/cad-core';
 
@@ -42,7 +43,7 @@ test('groups, suppression, configurations, exploded view and mechanism check of 
  // Command palette › Assembly.
  const palette=page.getByRole('dialog',{name:'Command palette'});
  const openPalette=async(search:string,option:string)=>{
-  await press(page.getByRole('button',{name:'Command palette',exact:true}));
+  await toolbarButton(page,'Command palette');
   await palette.getByRole('combobox',{name:'Search CAD commands'}).fill(search);
   await press(palette.getByRole('option',{name:option,exact:true}));
  };

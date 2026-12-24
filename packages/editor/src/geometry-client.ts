@@ -19,7 +19,7 @@ export type SurfaceBlendWorkerRequest={blends:{document:CadDocument;exact:ExactD
 export type MaterialMeasures={volumes:MaterialVolume[];overlaps?:MaterialOverlap[]};
 /** Static interference of the evaluated solids (Manifold), as cad_check_interference reports it. */
 export type InterferenceOptions={minVolumeMm3?:number;clearanceMm?:number;includeReferences?:boolean};
-export type InterferenceReport={interfering:{a:string;b:string;volumeMm3:number;boundsMm?:{min:number[];max:number[]};triangles?:number[]}[];closerThanClearance:{a:string;b:string;gapMm:number}[]};
+export type InterferenceReport={interfering:{a:string;b:string;volumeMm3:number;boundsMm?:{min:number[];max:number[]};triangles?:number[];depthMm?:number}[];closerThanClearance:{a:string;b:string;gapMm:number}[]};
 type GeometryPayload={document:CadDocument;skipBodies?:readonly string[];instructions?:BookletWorkerOptions;firstLayerBevelMm?:number;printability?:Partial<PrintabilitySettings>;slicePrint?:Partial<FdmSliceSettings>;manufacturing?:ManufacturingRequest;materials?:true;mechanism?:MechanismSettings;interference?:InterferenceOptions&{motions?:Readonly<Record<string,readonly number[]>>};inspect?:true;sectionProbe?:SectionProbeRequest;measure?:DesignMeasureRequest}|OffsetRequest|SliceRequest|MeshRepairRequest|ExactRequest|SurfaceBlendWorkerRequest;
 /** The booklet's settings as the worker gets them (BookletOptions without its callbacks). */
 export type BookletWorkerOptions={locale?:'en'|'de';paper?:'a4'|'a5'|'letter';background?:'blue'|'white';dpi?:number;stepsPerPage?:1|2|'auto';title?:string;nonCommercial?:boolean};

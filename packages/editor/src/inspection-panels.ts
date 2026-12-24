@@ -4,6 +4,7 @@
 // view) and STEP evidence (exact measures and topology of a STEP file, or a round trip of the
 // model's bodies). Dialogs in the manufacturing check's style: touch-sized controls, no keyboard
 // needed, nothing saved with the model and no history entry.
+import {overlapColour} from './viewport-findings.js';
 import {FILAMENT_DIAMETER_MM,SECTION_SCAN_DEFAULT_PLANES,SECTION_SCAN_MAX_PLANES,sectionPlaneLabel,surfaceBlendLabel,t} from '@brickwright/cad-core';
 import {iconButton} from './icons.js';
 import type {BodyInspection} from '@brickwright/cad-geometry';
@@ -223,12 +224,14 @@ const nameOf=(doc:CadDocument,id:string)=>doc.nodes[id]?.name??id;
 export interface InterferencePanelHost {
  document():CadDocument;
  check(document:CadDocument,options:{minVolumeMm3?:number;clearanceMm?:number;includeReferences?:boolean;shapes?:boolean},signal:AbortSignal):Promise<InterferenceResult>;
- /** Mark triangles (three points each) in the view and turn it to them; null clears the marks. */
- show(triangles:readonly number[]|null):void;
+ /** Mark what the pairs share in the view, coloured by depth, and turn it to them; none clears the marks. */
+ show(pairs:InterferenceResult['interfering']):void;
  /** Select the bodies of a pair (a view action; the model is unchanged). */
  select(ids:readonly string[]):void;
 }
-export type InterferenceResult={interfering:{a:string;b:string;volumeMm3:number;triangles?:readonly number[]}[];closerThanClearance:{a:string;b:string;gapMm:number}[];skippedReferences?:string[]};
+/** One pair in words: how deep, then how much. */
+export const overlapText=(a:string,b:string,pair:{readonly volumeMm3:number;readonly depthMm?:number})=>t`${a} and ${b} overlap ${fmt(Number((pair.depthMm??0).toPrecision(3)))} mm deep (${fmt(pair.volumeMm3)} mm³)`;
+export type InterferenceResult={interfering:{a:string;b:string;volumeMm3:number;depthMm?:number;triangles?:readonly number[]}[];closerThanClearance:{a:string;b:string;gapMm:number}[];skippedReferences?:string[]};
 /** Check interference: solids that overlap and, with a clearance, pairs closer than it, in the pose the
  * model is in (no joint needed; Check mechanism sweeps a joint). The same check as cad_check_interference. */
 export function mountInterferencePanel(shell:HTMLElement,viewHost:HTMLElement,host:InterferencePanelHost){
@@ -244,12 +247,12 @@ export function mountInterferencePanel(shell:HTMLElement,viewHost:HTMLElement,ho
  const step=(by:number)=>{const n=report?.interfering.length??0;if(n)mark(((shown<0?by>0?-1:0:shown)+by+n)%n);};
  const back=iconButton('Objects',t('Back to report'),()=>{end();f.dialog.showModal();});
  bar.append(barText,iconButton('Previous',t('Previous'),()=>step(-1)),iconButton('Next',t('Next'),()=>step(1)),back,iconButton('Close',t('Done'),()=>end()));viewHost.append(bar);
- function end(){bar.hidden=true;host.show(null);}
+ function end(){bar.hidden=true;host.show([]);}
  function mark(index:number){
   if(!report?.interfering.length)return;shown=index;const doc=host.document(),pairs=index<0?report.interfering:[report.interfering[index]],one=report.interfering[index];
   if(f.dialog.open)f.dialog.close();bar.hidden=false;bar.dataset.shown=String(index);
-  barText.textContent=one?t`${nameOf(doc,one.a)} and ${nameOf(doc,one.b)} overlap by ${fmt(one.volumeMm3)} mm³`:t`${report.interfering.length} overlapping pairs`;
-  barText.title=barText.textContent;host.select([]);host.show(pairs.flatMap(pair=>[...pair.triangles??[]]));
+  barText.textContent=one?overlapText(nameOf(doc,one.a),nameOf(doc,one.b),one):t`${report.interfering.length} overlapping pairs`;
+  barText.title=barText.textContent;host.select([]);host.show(pairs);if(one)barText.style.setProperty('--depth',overlapColour(one.depthMm??0));barText.classList.toggle('overlap-depth',!!one);
  }
  const pair=(text:string,ids:string[],index=-1)=>{const item=el('li'),b=el('button','manufacturing-finding',text);b.type='button';b.title=index<0?t('Select these bodies'):t('Show the overlap in the view');b.onclick=()=>index<0?host.select(ids):mark(index);item.append(b);return item;};
  function render(value:InterferenceResult,gap:number){
@@ -257,7 +260,7 @@ export function mountInterferencePanel(shell:HTMLElement,viewHost:HTMLElement,ho
   r.append(el('p','inspection-total',gap>0?t`${value.interfering.length} overlapping pairs · ${value.closerThanClearance.length} pairs closer than ${fmt(gap)} mm`:t`${value.interfering.length} overlapping pairs`));
   if(!value.interfering.length&&!value.closerThanClearance.length)r.append(el('p','',gap>0?t`No bodies overlap or come closer than ${fmt(gap)} mm.`:t('No bodies overlap.')));
   const list=el('ul','manufacturing-findings');
-  value.interfering.forEach((item,index)=>list.append(pair(t`${nameOf(doc,item.a)} and ${nameOf(doc,item.b)} overlap by ${fmt(item.volumeMm3)} mm³`,[item.a,item.b],index)));
+  value.interfering.forEach((item,index)=>{const row=pair(overlapText(nameOf(doc,item.a),nameOf(doc,item.b),item),[item.a,item.b],index),button=row.firstElementChild as HTMLElement;button.classList.add('overlap-depth');button.style.setProperty('--depth',overlapColour(item.depthMm??0));list.append(row);});
   if(value.interfering.length>1){const all=el('button','overlap-all',t('Show all in the view'));all.type='button';all.onclick=()=>mark(-1);r.append(all);}
   for(const item of value.closerThanClearance)list.append(pair(t`${nameOf(doc,item.a)} and ${nameOf(doc,item.b)} are ${fmt(item.gapMm)} mm apart`,[item.a,item.b]));
   if(list.childElementCount)r.append(list);
@@ -270,7 +273,8 @@ export function mountInterferencePanel(shell:HTMLElement,viewHost:HTMLElement,ho
   if(!Number.isFinite(smallest)||smallest<=0)throw new Error(t('Enter a smallest overlap greater than zero.'));
   const value=await host.check(host.document(),{minVolumeMm3:smallest,shapes:true,...(gap>0?{clearanceMm:gap}:{}),...(references.checked?{includeReferences:true}:{})},signal);
   if(id!==f.current())return;
-  report=value;listed=host.document();render(value,gap);
+  // The deepest first.
+  report={...value,interfering:[...value.interfering].sort((a,b)=>(b.depthMm??0)-(a.depthMm??0))};listed=host.document();render(report,gap);
  });
  return {open(){end();f.dialog.showModal();if(!report||listed!==host.document())void f.run.click();},/** The model changed: the marks no longer fit it. */changed(){if(!bar.hidden&&listed!==host.document())end();},get report(){return report;},dispose(){f.dispose();bar.remove();}};
 }

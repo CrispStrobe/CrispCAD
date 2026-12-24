@@ -4,6 +4,7 @@
 // with its stack scan, opened from the command palette, and `section` in the terminal. None of
 // them adds a history entry, and none loads the exact kernel.
 import {expect,test} from '@playwright/test';
+import {toolbarButton} from './ui.js';
 import type {Locator,Page} from '@playwright/test';
 import {createCadSession,serializeDocument} from '@brickwright/cad-core';
 
@@ -15,7 +16,7 @@ async function touchSized(controls:Locator[]){
 }
 
 test('check interference, measure meshes and probe sections without the exact kernel',async({page},info)=>{
- test.setTimeout(600_000);
+ test.setTimeout(300_000);
  const touch=!!info.project.use.hasTouch,press=async(target:Locator)=>touch?target.tap():target.click();
  const session=createCadSession();
  // A and B overlap by 5 × 20 × 20 mm; C stands 5 mm clear of B.
@@ -31,7 +32,7 @@ test('check interference, measure meshes and probe sections without the exact ke
  const iterations=await page.getByLabel('Model iteration',{exact:true}).locator('option').count();
  const palette=page.getByRole('dialog',{name:'Command palette'});
  const openPalette=async(search:string,option:string)=>{
-  await press(page.getByRole('button',{name:'Command palette',exact:true}));
+  await toolbarButton(page,'Command palette');
   await palette.getByRole('combobox',{name:'Search CAD commands'}).fill(search);
   await press(palette.getByRole('option',{name:option}));
  };
@@ -39,7 +40,7 @@ test('check interference, measure meshes and probe sections without the exact ke
  // Check interference: the overlap at once; with a 6 mm clearance, the near pair too.
  await openPalette('clash','Check interference');
  const interference=page.getByRole('dialog',{name:'Check interference'});
- await expect(interference).toContainText('Block A and Block B overlap by 2,000 mm³',{timeout:120_000});
+ await expect(interference).toContainText('Block A and Block B overlap 5 mm deep (2,000 mm³)',{timeout:120_000});
  await expect(interference).toContainText('1 overlapping pairs');
  const clearance=interference.getByRole('spinbutton',{name:'Clearance (mm)'});
  await clearance.fill('6');
@@ -48,14 +49,15 @@ test('check interference, measure meshes and probe sections without the exact ke
  await expect(interference).toContainText('1 overlapping pairs · 1 pairs closer than 6 mm');
  const pairs=interference.locator('button.manufacturing-finding');
  await touchSized([clearance,interference.locator('label',{hasText:'Include reference parts'}),interference.getByRole('spinbutton',{name:'Smallest overlap (mm³)'}),pairs.first(),interference.getByRole('button',{name:'Run',exact:true}),interference.getByRole('button',{name:'Close',exact:true})]);
- // A pair selects its bodies (a view action).
+ // A pair is shown in the view (a view action), with a bar in place of the dialog.
  await press(pairs.first());
  await expect(page.locator('#cad-root')).not.toHaveAttribute('data-state','error');
- await press(interference.getByRole('button',{name:'Close',exact:true}));
+ const overlaps=page.getByRole('toolbar',{name:'Overlaps in the view'});await expect(overlaps).toContainText('Block A and Block B overlap 5 mm deep');
+ await press(overlaps.getByRole('button',{name:'Done'}));await expect(overlaps).toBeHidden();
  await expect(interference).toBeHidden();
 
  // Measure (mesh): volumes, areas and closed meshes.
- await press(page.getByRole('button',{name:'Command palette',exact:true}));
+ await toolbarButton(page,'Command palette');
  await palette.getByRole('combobox',{name:'Search CAD commands'}).fill('watertight');
  await press(palette.getByRole('option',{name:'Measure (mesh)'}));
  const measure=page.getByRole('dialog',{name:'Measure (mesh)'});

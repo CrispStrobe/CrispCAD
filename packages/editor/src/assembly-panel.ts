@@ -5,19 +5,21 @@
 // Touch first: selects, number fields, sliders and 44 px buttons, so it works on an iPad without a
 // keyboard. Names are edited in place (no browser prompt). Document version 51 adds linked instances
 // (Groups tab) and mates between faces (Mates tab; the exact kernel names the faces).
+import {overlapText} from './inspection-panels.js';
 import {billOfMaterials,bomCsv,bomMarkdown,formatBom,MATE_KINDS,MateError,createPlanetaryDocument,diagnoseMechanism,explodeOffsets,formatJointRangeSuggestion,formatMateSolution,formatMechanismDiagnostics,formatMechanismReport,mechanismNotes,groupBodies,listJoints,matedBodies,mateLabel,mateValue,mechanismPose,newId,planExplodedView,planMechanism,sessionMates,solveMates,t} from '@brickwright/cad-core';
 import {iconButton,toolIcon} from './icons.js';
 import type {AssemblyMate,CadDocument,CadSession,ExplodeBodyBounds,MateBodyFaces,MateFace,MateKind,MechanismReport,MechanismSettings,RigidMotion,Vec3} from '@brickwright/cad-core';
 import type {FaceHit,PickableFaces} from './viewport-face-pick.js';
 
+export interface OverlapPair {readonly a:string;readonly b:string;readonly volumeMm3:number;readonly depthMm?:number;readonly triangles?:readonly number[]}
 export interface AssemblyPanelHost {
  /** Evaluated bounds of the bodies in the model now (for planning an exploded view). */
  bounds(doc:CadDocument,signal?:AbortSignal):Promise<ExplodeBodyBounds[]>;
  mechanism(doc:CadDocument,settings:MechanismSettings,signal:AbortSignal):Promise<MechanismReport>;
  /** What pairs of bodies share with the bodies moved as shown; pairs a joint connects are left out. */
- overlaps?(doc:CadDocument,motions:ReadonlyMap<string,RigidMotion>):Promise<readonly {a:string;b:string;volumeMm3:number;triangles?:readonly number[]}[]>;
- /** Mark triangles in the view without turning it; null clears the marks. */
- mark?(triangles:readonly number[]|null):void;
+ overlaps?(doc:CadDocument,motions:ReadonlyMap<string,RigidMotion>):Promise<readonly OverlapPair[]>;
+ /** Mark what the pairs share in the view without turning it, coloured by depth; none clears the marks. */
+ mark?(pairs:readonly OverlapPair[]):void;
  volumes?(doc:CadDocument):Promise<ReadonlyMap<string,number>>;
  save?(file:{name:string;text:string;mime:string}):Promise<void>;
  /** Moves displayed meshes (world motions per body); null shows the model as it is. */
@@ -68,12 +70,14 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
   try{
    while(wanted){
     const now:ReadonlyMap<string,RigidMotion>=wanted;wanted=undefined;const found=await host.overlaps(doc(),now);
-    if(!watching||barMode?.kind!=='pose')break;
-    host.mark?.(found.length?found.flatMap(pair=>[...pair.triangles??[]]):null);bar.dataset.overlaps=String(found.length);bar.dataset.checked=wanted?'':'true';
-    hits.title=found.length?found.map(pair=>t`${name(pair.a)} and ${name(pair.b)} overlap by ${+pair.volumeMm3.toFixed(3)} mm³`).join('\n'):t('No bodies overlap.');
+    if(!watching||!barMode)break;
+    host.mark?.(found);bar.dataset.overlaps=String(found.length);bar.dataset.checked=wanted?'':'true';
+    hits.title=found.length?found.map(pair=>overlapText(name(pair.a),name(pair.b),pair)).join('\n'):t('No bodies overlap.');
    }
-  }catch{/* A pose that cannot be measured is shown without marks. */host.mark?.(null);}finally{asking=false;}
+  }catch{/* A pose that cannot be measured is shown without marks. */host.mark?.([]);}finally{asking=false;}
  }
+ /** The bodies moved as shown, and with the switch on what overlaps there. */
+ function shown(motions:ReadonlyMap<string,RigidMotion>){host.present(motions);delete bar.dataset.checked;if(watching)void watch(motions);else{wanted=undefined;host.mark?.([]);delete bar.dataset.overlaps;}}
  const sliderValue=()=>Number(slider.value)/1000;
  function showBar(){
   if(!barMode)return;
@@ -82,13 +86,12 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
    const view=doc().assembly?.views?.find(v=>v.id===(barMode as {view:string}).view);
    if(!view){endBar();return;}
    barLabel.textContent=t`${view.name}: ${Math.round(f*100)} %`;
-   host.present(translationOnly(explodeOffsets(doc(),view.id,f)));
+   shown(translationOnly(explodeOffsets(doc(),view.id,f)));
   }else{
    const value=barMode.range[0]+(barMode.range[1]-barMode.range[0])*f;
    try{
     const plan=planMechanism(doc(),barMode.joint,barMode.range);
-    const motions=mechanismPose(doc(),plan,value);host.present(motions);delete bar.dataset.checked;
-    if(watching)void watch(motions);else{wanted=undefined;host.mark?.(null);delete bar.dataset.overlaps;}
+    shown(mechanismPose(doc(),plan,value));
     barLabel.textContent=t`Joint pose: ${barMode.unit==='deg'?`${value.toFixed(1)}°`:`${value.toFixed(2)} mm`}`;
    }catch(error){barLabel.textContent=error instanceof Error?error.message:String(error);}
   }
@@ -109,8 +112,8 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
   frame=requestAnimationFrame(step);
  }
  slider.addEventListener('input',()=>{if(playing){playing=false;cancelAnimationFrame(frame);showPlaying(false);}showBar();});
- function startBar(mode:NonNullable<typeof barMode>,value=0){barMode=mode;session.select([]);slider.value=String(Math.round(value*1000));bar.hidden=false;bar.dataset.mode=mode.kind;hits.hidden=mode.kind!=='pose'||!host.overlaps;delete bar.dataset.overlaps;dialog.close();showBar();}
- function endBar(){playing=false;cancelAnimationFrame(frame);showPlaying(false);barMode=undefined;bar.hidden=true;wanted=undefined;host.mark?.(null);host.present(null);}
+ function startBar(mode:NonNullable<typeof barMode>,value=0){barMode=mode;session.select([]);slider.value=String(Math.round(value*1000));bar.hidden=false;bar.dataset.mode=mode.kind;hits.hidden=!host.overlaps;delete bar.dataset.overlaps;dialog.close();showBar();}
+ function endBar(){playing=false;cancelAnimationFrame(frame);showPlaying(false);barMode=undefined;bar.hidden=true;wanted=undefined;host.mark?.([]);host.present(null);}
 
  // --- Tabs ----------------------------------------------------------------------------------
  let mechanismReport:MechanismReport|undefined,controller:AbortController|undefined;

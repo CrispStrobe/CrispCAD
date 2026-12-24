@@ -128,7 +128,7 @@ import {mountSlicerPanel} from './slicer-panel.js';
 import type {BambuLanPrintRequest} from './slicer-panel.js';
 export type {BambuLanPrintRequest};
 import {mountFlatPatternPanel} from './flat-pattern-panel.js';
-import {OVERLAP_COLOUR,PROBLEM_COLOUR} from './viewport-findings.js';
+import {PROBLEM_COLOUR,overlapMark} from './viewport-findings.js';
 import {isToolOperation} from './exact-feature-tools.js';
 import type {ToolOperation} from './exact-feature-tools.js';
 import type {PartChoice} from './part-selection.js';
@@ -1416,7 +1416,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const printabilityPanel=mountPrintabilityPanel(shell,()=>session.state.document,(doc,settings)=>client.checkPrintability(doc,settings),async(body,direction)=>{const node=session.state.document.nodes[body];if(!node)return;const done=await runLayFlatCommand(session,printHost,{body,direction,invocation:`lay-flat ${JSON.stringify(node.name)} ${direction.join(',')}`});message.textContent=done.output;});
   const printabilityButton=menuButton('printability');printabilityButton.disabled=true;
   const assemblyPanel=mountAssemblyPanel(shell,viewHost,session,{bounds:doc=>assemblyHost.bounds(doc),mechanism:(doc,settings,signal)=>assemblyHost.mechanism(doc,settings,signal),present:motions=>viewport.setPresentation(motions),
-    overlaps:async(doc,motions)=>(await client.overlapsInPose(doc,motions)).interfering,mark:triangles=>viewport.showFinding(triangles&&{lines:[],triangles,points:[]},false,OVERLAP_COLOUR),volumes:doc=>assemblyHost.volumes!(doc),
+    overlaps:async(doc,motions)=>(await client.overlapsInPose(doc,motions)).interfering,mark:pairs=>{const found=overlapMark(pairs);viewport.showFinding(found&&found.mark,false,found?.colours);},volumes:doc=>assemblyHost.volumes!(doc),
     ...(options.onExport?{save:async file=>{await options.onExport!({name:file.name,bytes:new TextEncoder().encode(file.text),mime:file.mime});}}:{}),
     faces:async(doc,ids,signal,options)=>{const result=await client.exact.run({operation:'faces',document:doc,bodies:ids,...(options?.mesh?{faceMesh:true}:{})},signal);if(result.operation!=='faces')throw new Error(t('The exact kernel returned an unexpected result.'));return [...result.bodies];},
     pickFaces:options=>viewport.pickFaces(options)});
@@ -1427,7 +1427,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const blendsPanel=mountSurfaceBlendPanel(shell,viewHost,{document:()=>session.state.document,selection:selectedRoots,inspect:async(doc,request,signal)=>{blendsHost.marks=true;try{return await blendsHost.inspect(doc,request,signal);}finally{blendsHost.marks=false;}},show:mark=>viewport.showFinding(mark)});
   const stepEvidencePanel=mountStepEvidencePanel(shell,{document:()=>session.state.document,selection:selectedRoots,evidence:(request,signal)=>stepEvidence(request,signal),chooseFile:()=>pickExactStep()});
   // Read-only checks on the evaluated meshes, in the geometry worker (never the exact kernel).
-  const interferencePanel=mountInterferencePanel(shell,viewHost,{show:triangles=>viewport.showFinding(triangles&&{lines:[],triangles,points:[]},true,OVERLAP_COLOUR),document:()=>session.state.document,check:(doc,request,signal)=>client.checkInterference(doc,request,signal),select:ids=>session.select(ids)});
+  const interferencePanel=mountInterferencePanel(shell,viewHost,{show:pairs=>{const found=overlapMark(pairs);viewport.showFinding(found&&found.mark,true,found?.colours);},document:()=>session.state.document,check:(doc,request,signal)=>client.checkInterference(doc,request,signal),select:ids=>session.select(ids)});
   session.subscribe(()=>interferencePanel.changed());
   const meshMeasurePanel=mountMeshMeasurePanel(shell,{document:()=>session.state.document,selection:selectedRoots,inspect:(doc,signal)=>client.inspectMeshes(doc,signal)});
   // Parameter sweep: a tapped case is built in the worker and shown in the view without committing it.

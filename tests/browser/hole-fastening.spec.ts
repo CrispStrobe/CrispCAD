@@ -5,6 +5,7 @@
 // plate, Fasten holes places an ISO 4762 screw with washer and nut, and Standard parts inserts an
 // ISO 4032 nut. No keyboard is needed for the dialogs.
 import {expect,test} from '@playwright/test';
+import {toolbarButton} from './ui.js';
 import type {Locator,Page} from '@playwright/test';
 import {COUNTERBORE_4762,HOLE_ENTRY_MM,createCadSession,holeCutterVolume,serializeDocument,standardHole} from '@brickwright/cad-core';
 
@@ -37,7 +38,7 @@ test('drill a counterbored hole by tapping a face, fasten it and insert a standa
  // Command palette › Standard hole (on the tool base, no modal dialog).
  const palette=page.getByRole('dialog',{name:'Command palette'});
  const openPalette=async(search:string,option:string)=>{
-  await press(page.getByRole('button',{name:'Command palette',exact:true}));
+  await toolbarButton(page,'Command palette');
   await palette.getByRole('combobox',{name:'Search CAD commands'}).fill(search);
   await press(palette.getByRole('option',{name:option}));
  };

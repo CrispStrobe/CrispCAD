@@ -12,8 +12,19 @@ import type {ManufacturingMark} from '@brickwright/cad-core';
 const FINDING_COLOUR='#ff7a2f';
 /** Parts that are wrong, not only worth a look: sheet metal that overlaps in the flat. */
 export const PROBLEM_COLOUR='#e0483f';
-/** Where two bodies overlap. */
-export const OVERLAP_COLOUR='#ff2d3f';
+/** Where two bodies overlap, by how deep: pale yellow at 0.05 mm and less, pink at half a millimetre, dark red from 5 mm.
+ * No orange: that is what new bodies are. The steps are
+ * the same everywhere, so that a colour means the same in the list, at rest and while the parts move. */
+export function overlapColour(depthMm:number):string{
+ const stops=[[255,240,150],[255,45,145],[168,0,32]],at=Math.max(0,Math.min(2,Math.log10(Math.max(depthMm,1e-9)/.05))),i=Math.min(1,Math.floor(at)),part=at-i;
+ return '#'+stops[i].map((v,k)=>Math.round(v+(stops[i+1][k]-v)*part).toString(16).padStart(2,'0')).join('');
+}
+/** Overlapping pairs as one mark, with a colour for each triangle. */
+export function overlapMark(pairs:readonly {readonly triangles?:readonly number[];readonly depthMm?:number}[]):{mark:ManufacturingMark;colours:string[]}|null{
+ if(!pairs.length)return null;const triangles:number[]=[],colours:string[]=[];
+ for(const pair of pairs){const own=pair.triangles??[],colour=overlapColour(pair.depthMm??0);for(const v of own)triangles.push(v);for(let i=0;i<own.length;i+=9)colours.push(colour);}
+ return {mark:{lines:[],triangles,points:[]},colours};
+}
 
 /** Bounding box of a mark, or undefined when it is empty. */
 export function markBounds(mark:ManufacturingMark):{min:number[];max:number[]}|undefined{
@@ -32,12 +43,15 @@ export function createFindingOverlay(scene:THREE.Scene){
  const clear=()=>{if(group)scene.remove(group);group=undefined;geometries.forEach(g=>g.dispose());geometries=[];};
  return {
   clear,
-  show(mark:ManufacturingMark,color=FINDING_COLOUR){
-   clear();group=new THREE.Group();group.name='manufacturing-finding';scene.add(group);
+  /** `colour` for the whole mark, or one for each triangle. */
+  show(mark:ManufacturingMark,colour:string|readonly string[]=FINDING_COLOUR){
+   const each=typeof colour==='string'?undefined:colour,color=typeof colour==='string'?colour:FINDING_COLOUR;clear();group=new THREE.Group();group.name='manufacturing-finding';scene.add(group);
    if(mark.triangles.length){
     const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(mark.triangles,3));
-    const front=material('face',color,()=>new THREE.MeshBasicMaterial({transparent:true,opacity:.55,side:THREE.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
-    const behind=material('face-behind',color,()=>new THREE.MeshBasicMaterial({transparent:true,opacity:.18,side:THREE.DoubleSide,depthWrite:false,depthTest:false}));
+    if(each){const c=new THREE.Color(),tints=new Float32Array(mark.triangles.length);for(let i=0;i<tints.length;i+=3){if(!(i%9))c.set(each[i/9]??FINDING_COLOUR);c.toArray(tints,i);}geometry.setAttribute('color',new THREE.BufferAttribute(tints,3));}
+    const kind=each?'faces':'face',base=each?'#ffffff':color;
+    const front=material(kind,base,()=>new THREE.MeshBasicMaterial({vertexColors:!!each,transparent:true,opacity:.55,side:THREE.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
+    const behind=material(kind+'-behind',base,()=>new THREE.MeshBasicMaterial({vertexColors:!!each,transparent:true,opacity:.18,side:THREE.DoubleSide,depthWrite:false,depthTest:false}));
     const a=new THREE.Mesh(geometry,front),b=new THREE.Mesh(geometry,behind);a.renderOrder=61;b.renderOrder=58;group.add(b,a);
     geometries.push(geometry);
    }

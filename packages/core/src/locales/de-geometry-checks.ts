@@ -34,7 +34,7 @@ export const messages:Record<string,string>={
  '{0} overlapping pairs':'{0} überlappende Paare',
  'No bodies overlap or come closer than {0} mm.':'Keine Körper überlappen sich oder kommen sich näher als {0} mm.',
  'No bodies overlap.':'Keine Körper überlappen sich.',
- '{0} and {1} overlap by {2} mm³':'{0} und {1} überlappen sich um {2} mm³',
+ '{0} and {1} overlap {2} mm deep ({3} mm³)':'{0} und {1} überlappen sich {2} mm tief ({3} mm³)',
  '{0} and {1} are {2} mm apart':'{0} und {1} liegen {2} mm auseinander',
  'Measured on the evaluated meshes (Manifold). Reference helpers and hole cutters are left out.':'An den berechneten Netzen gemessen (Manifold). Referenzhilfen und Lochkörper bleiben außen vor.',
  'Enter a clearance between 0 and 100 mm.':'Geben Sie einen Mindestabstand zwischen 0 und 100 mm ein.',

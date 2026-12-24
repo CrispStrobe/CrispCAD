@@ -5,6 +5,7 @@
 // mate turns the lid over onto the base. A tap on the same body again changes its face; the lists stay
 // usable as before.
 import {expect,test} from '@playwright/test';
+import {toolbarButton} from './ui.js';
 import type {Locator,Page} from '@playwright/test';
 import {createCadSession,createDocument,identityTransform,serializeDocument} from '@brickwright/cad-core';
 
@@ -31,7 +32,7 @@ test('a coincident mate from two taps on faces in the 3D view',async({page},info
  const targets=async()=>JSON.parse(await canvas.getAttribute('data-face-pick-targets')??'[]') as Target[];
 
  const palette=page.getByRole('dialog',{name:'Command palette'});
- await press(page.getByRole('button',{name:'Command palette',exact:true}));
+ await toolbarButton(page,'Command palette');
  await palette.getByRole('combobox',{name:'Search CAD commands'}).fill('groups');
  await press(palette.getByRole('option',{name:'Assembly',exact:true}));
  const dialog=page.getByRole('dialog',{name:'Assembly'}),status=dialog.locator('.assembly-status');

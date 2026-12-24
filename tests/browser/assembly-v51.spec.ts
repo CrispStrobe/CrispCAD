@@ -4,6 +4,7 @@
 // unlinked, and a coincident mate added from two faces the exact kernel lists, which moves the lid
 // onto the base. No keyboard is needed beyond typing the new name.
 import {expect,test} from '@playwright/test';
+import {toolbarButton} from './ui.js';
 import type {Locator,Page} from '@playwright/test';
 import {createCadSession,createDocument,identityTransform,serializeDocument} from '@brickwright/cad-core';
 
@@ -45,7 +46,7 @@ test('renames a group in place, places linked copies and mates two faces',async(
   await page.reload();
  }
  const palette=page.getByRole('dialog',{name:'Command palette'});
- await press(page.getByRole('button',{name:'Command palette',exact:true}));
+ await toolbarButton(page,'Command palette');
  await palette.getByRole('combobox',{name:'Search CAD commands'}).fill('groups');
  await press(palette.getByRole('option',{name:'Assembly',exact:true}));
  const dialog=page.getByRole('dialog',{name:'Assembly'}),status=dialog.locator('.assembly-status');

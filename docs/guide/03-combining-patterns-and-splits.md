@@ -48,6 +48,6 @@
 
 ## Overlaps, moving joints and the parts list
 
-- **Check interference** (command palette or menu) lists bodies that overlap. Tap a pair to see the shared part in red; the arrows go to the next pair.
+- **Check interference** (command palette or menu) lists bodies that overlap. The deepest come first. Tap a pair to see the shared part, pale yellow where it is shallow (0.05 mm), pink at half a millimetre, dark red from 5 mm; the arrows go to the next pair. The bar of an exploded view and of a joint has a switch that marks overlaps in the same colours while the parts move.
 - **Assembly › Mechanism › Move on a slider** moves a joint. Overlaps show in red while it moves; the button with the two squares turns that off. Play goes on until you press Pause.
 - **Assembly › Parts list** shows quantity, material and mass, and saves CSV or Markdown. In the terminal: `bom`, `bom csv`, `bom md`.

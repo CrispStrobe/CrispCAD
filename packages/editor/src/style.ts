@@ -164,7 +164,7 @@ export const editorStyle = `
 .split-dialog button.fastening-pick,.split-dialog footer button{min-height:44px;min-width:96px}
 .inspection-dialog footer button,.inspection-dialog .manufacturing-settings>button{min-height:44px;min-width:96px}
 .inspection-dialog .manufacturing-settings input[type=number],.inspection-dialog .manufacturing-settings select,.inspection-dialog .manufacturing-finding,.inspection-dialog .manufacturing-toggle{min-height:44px}@media(pointer:coarse){.manufacturing-dialog .manufacturing-settings input[type=number],.manufacturing-dialog .manufacturing-settings select{min-height:44px}}
-.inspection-dialog .manufacturing-finding{min-height:44px}
+.inspection-dialog .manufacturing-finding{min-height:44px}.overlap-bar .manufacturing-finding-text{white-space:normal;overflow:visible;line-height:1.3}.overlap-depth::before{content:'';display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;vertical-align:-1px;background:var(--depth)}
 .inspection-dialog .manufacturing-settings input[type=text]{min-height:44px;min-width:12em}
 .revision-diff-source pre{margin:4px 0;padding:6px 8px;max-height:16em;overflow:auto;font-size:11px;line-height:1.35;background:#0b161e;border-radius:6px;white-space:pre}
 .inspection-table tr[data-failed=true] td{color:#ffb39a}

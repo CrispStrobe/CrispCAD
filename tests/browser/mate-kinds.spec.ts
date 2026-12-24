@@ -5,6 +5,7 @@
 // lays the plate's edge along the base's rim; a tangent mate lays a rod on the base. Each kind shows
 // only the fields it needs (the mirror plane only for symmetric). Saved at version 53.
 import {expect,test} from '@playwright/test';
+import {toolbarButton} from './ui.js';
 import type {Locator} from '@playwright/test';
 import {createCadSession,createDocument,identityTransform,serializeDocument} from '@brickwright/cad-core';
 
@@ -28,7 +29,7 @@ test('angle, tangent and edge-coincident mates, a distance limit and a body that
  await page.goto('/');
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready',{timeout:180_000});
  const palette=page.getByRole('dialog',{name:'Command palette'});
- await press(page.getByRole('button',{name:'Command palette',exact:true}));
+ await toolbarButton(page,'Command palette');
  await palette.getByRole('combobox',{name:'Search CAD commands'}).fill('groups');
  await press(palette.getByRole('option',{name:'Assembly',exact:true}));
  const dialog=page.getByRole('dialog',{name:'Assembly'}),status=dialog.locator('.assembly-status');

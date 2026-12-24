@@ -1011,10 +1011,10 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
      * view to it, keeping the direction and showing some of its surroundings. Read-only. */
     /** Marks the bodies whose requirements are broken (red box); an empty list clears it. */
     markRequirementsBroken(ids:readonly string[]){if(ids.length===broken.length&&ids.every((id,i)=>id===broken[i]))return;broken=[...ids];refreshBroken();scheduleDraw();},
-    showFinding(mark:ManufacturingMark|null,frameIt=true,colour?:string){
+    showFinding(mark:ManufacturingMark|null,frameIt=true,colour?:string|readonly string[]){
       findingOverlay.clear();delete canvas.dataset.finding;delete canvas.dataset.findingColour;
       if(mark){
-        findingOverlay.show(mark,colour);if(colour)canvas.dataset.findingColour=colour;canvas.dataset.finding=String(mark.lines.length+mark.triangles.length/9+mark.points.length/3);
+        findingOverlay.show(mark,colour);if(colour)canvas.dataset.findingColour=typeof colour==='string'?colour:[...new Set(colour)].join(' ');canvas.dataset.finding=String(mark.lines.length+mark.triangles.length/9+mark.points.length/3);
         const bounds=markBounds(mark);
         if(frameIt&&bounds){const box=new THREE.Box3(new THREE.Vector3(...bounds.min),new THREE.Vector3(...bounds.max));frame(undefined,false,box,Math.max(5,box.getSize(new THREE.Vector3()).length()));return;}
       }

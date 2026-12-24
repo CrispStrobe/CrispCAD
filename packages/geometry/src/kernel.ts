@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
+import {overlapDepth} from './analysis/overlap-depth.js';
 import { checkMeshTopology, weldMesh } from './analysis/mesh-topology.js';
 import {activeRoots,holeProfile,localToWorldPoint,t,isSheetNode,sheetMessage,surfaceKey,loftKey} from '@brickwright/cad-core';
 import {GeometryResourceLimitError} from './limits.js';
@@ -83,7 +84,7 @@ export async function createGeometryKernel(options: { wasmURL?: string; wasmBina
     interference(bodies: readonly BodyMesh[], options: InterferenceOptions = {}) {
       const solids = bodies.filter(b => (!b.reference || options.includeReferences) && !b.hole && b.indices.length), open = new Set<string>();
       if (solids.length > 64) throw new GeometryResourceLimitError(t('Interference check is limited to 64 bodies'));
-      const minVolume = options.minVolumeMm3 ?? 1e-3, gap = options.clearanceMm ?? 0, built = new Map<string, Manifold>(), pairs: { a: string; b: string; volumeMm3: number; boundsMm?: { min: number[]; max: number[] }; triangles?: number[] }[] = [], touching: { a: string; b: string; gapMm: number }[] = [];
+      const minVolume = options.minVolumeMm3 ?? 1e-3, gap = options.clearanceMm ?? 0, built = new Map<string, Manifold>(), pairs: { a: string; b: string; volumeMm3: number; boundsMm?: { min: number[]; max: number[] }; triangles?: number[]; depthMm?: number }[] = [], touching: { a: string; b: string; gapMm: number }[] = [];
       const soup = (shape: Manifold) => { const mesh = shape.getMesh(), out: number[] = []; for (const v of mesh.triVerts) for (let k = 0; k < 3; k++) out.push(mesh.vertProperties[v * mesh.numProp + k]); return out; };
       const solid = (body: BodyMesh) => { let m = built.get(body.id); if (!m) { const mesh = new module.Mesh({ numProp: 3, vertProperties: new Float32Array(body.positions), triVerts: new Uint32Array(body.indices) }); mesh.merge(); m = new module.Manifold(mesh); built.set(body.id, m); if (m.status() !== 'NoError') throw new Error(t`${body.name} is not a closed solid; interference cannot be measured`); } return m; };
       try {
@@ -95,7 +96,7 @@ export async function createGeometryKernel(options: { wasmURL?: string; wasmBina
           const common = solid(A).intersect(solid(B));
           try {
             const volume = common.volume();
-            if (volume > minVolume) { const box = common.boundingBox(); pairs.push({ a: A.id, b: B.id, volumeMm3: volume, boundsMm: { min: [...box.min], max: [...box.max] }, ...(options.shapes ? { triangles: soup(common) } : {}) }); }
+            if (volume > minVolume) { const box = common.boundingBox(), triangles = options.shapes || options.depth ? soup(common) : undefined; pairs.push({ a: A.id, b: B.id, volumeMm3: volume, boundsMm: { min: [...box.min], max: [...box.max] }, ...(options.shapes ? { triangles } : {}), ...(triangles ? { depthMm: overlapDepth(triangles) } : {}) }); }
             else if (gap > 0) { const distance = solid(A).minGap(solid(B), gap); if (distance < gap) touching.push({ a: A.id, b: B.id, gapMm: distance }); }
           } finally { common.delete(); }
         }
@@ -175,7 +176,7 @@ export async function createGeometryKernel(options: { wasmURL?: string; wasmBina
     hullPoints(points: readonly [number,number,number][]) { if(points.length<4||points.length>4096||points.some(p=>p.length!==3||p.some(v=>!Number.isFinite(v)||Math.abs(v)>1e6)))throw new Error(t('Collision hull points exceed the finite geometry budget'));const hull=module.Manifold.hull(points);try{if(hull.isEmpty())throw new Error(t('Collision segment is degenerate'));const mesh=hull.getMesh();return remember({positions:new Float64Array(Array.from({length:mesh.numVert*3},(_,i)=>mesh.vertProperties[Math.floor(i/3)*mesh.numProp+i%3])),indices:new Uint32Array(mesh.triVerts)});}finally{hull.delete();} },
   };
 }
-export interface InterferenceOptions { minVolumeMm3?: number; clearanceMm?: number; includeReferences?: boolean; /** Also the solid each pair shares, for showing it: `triangles`, three points each. */ shapes?: boolean }
+export interface InterferenceOptions { minVolumeMm3?: number; clearanceMm?: number; includeReferences?: boolean; /** Also the solid each pair shares, for showing it: `triangles`, three points each, and how deep they go into each other (`depthMm`, overlap-depth.ts). */ shapes?: boolean; /** `depthMm` without the triangles. */ depth?: boolean }
 export type GeometryKernel = Awaited<ReturnType<typeof createGeometryKernel>>;
 // Do not globally replace centred construction: it changes stable CSG triangulations.
 // Retry with the repair pass (origin construction of centred cylinders, Float32 welding of

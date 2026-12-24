@@ -28,7 +28,7 @@ it('cad_inspect measures volume, area, centroid and topology per body',async()=>
 
 it('cad_check_interference reports overlaps and near misses',async()=>{
  const overlapping=await twoBoxes(5),result=await overlapping.host.call('cad_check_interference',{});
- expect(result.interfering).toHaveLength(1);expect(result.interfering[0].volumeMm3).toBeCloseTo(500,3);
+ expect(result.interfering).toHaveLength(1);expect(result.interfering[0].volumeMm3).toBeCloseTo(500,3);expect(result.interfering[0].depthMm).toBeCloseTo(5,2);expect(result.interfering[0]).not.toHaveProperty('triangles');
  const near=await twoBoxes(10.5);
  expect((await near.host.call('cad_check_interference',{})).interfering).toEqual([]);
  const gap=(await near.host.call('cad_check_interference',{clearanceMm:1})).closerThanClearance;

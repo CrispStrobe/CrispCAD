@@ -4,6 +4,7 @@
 // marked in the 3D view) and STEP evidence (a round trip of the model, and a chosen file). The
 // inspections read the model and add no history entry.
 import {expect,test} from '@playwright/test';
+import {toolbarButton} from './ui.js';
 import type {Locator,Page} from '@playwright/test';
 import {createCadSession,serializeDocument} from '@brickwright/cad-core';
 import {createExactBackend} from '@brickwright/cad-exact';
@@ -36,7 +37,7 @@ test('split a body by tapping a face, then inspect materials, blends and STEP ev
  await run(page,'select "Block"',/Select 1 object/);
  const palette=page.getByRole('dialog',{name:'Command palette'});
  const openPalette=async(search:string,option:string)=>{
-  await press(page.getByRole('button',{name:'Command palette',exact:true}));
+  await toolbarButton(page,'Command palette');
   await palette.getByRole('combobox',{name:'Search CAD commands'}).fill(search);
   await press(palette.getByRole('option',{name:option}));
  };

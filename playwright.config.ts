@@ -5,7 +5,7 @@ const port=Number(process.env.BW_CAD_TEST_PORT||4317);
 const chromium={ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] };
 export default defineConfig({ testDir: './tests/browser', timeout: 45000, expect: { timeout: 15000 }, fullyParallel: false, workers: 1,
   webServer: { command: `npm run preview -- --port ${port}`, url: `http://127.0.0.1:${port}`, reuseExistingServer: !process.env.CI, timeout: 30000 },
-  use: { baseURL: `http://127.0.0.1:${port}`, trace: 'retain-on-failure', screenshot: 'only-on-failure' },
+  use: { baseURL: `http://127.0.0.1:${port}`, actionTimeout: 60_000, trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'], launchOptions: chromium } },
     // iPad layout, touch and viewport in the same shared Chromium. Real WebKit is opt-in

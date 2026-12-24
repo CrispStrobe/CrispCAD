@@ -2,6 +2,7 @@
 // The UNO case in the editor: open its project, change one design parameter that drives both parts and the
 // board, undo it, save, and reopen the saved file.
 import {test,expect} from '@playwright/test';
+import {toolbarButton} from './ui.js';
 import type {Locator} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {appendPortableRevision} from '@brickwright/cad-history';
@@ -19,7 +20,7 @@ test('open the case, change the board fit, undo, save and reopen',async({page},i
  await open(file);await expect(page.getByTestId('object-name')).toHaveCount(2,{timeout:120_000});
  const stats=page.locator('.status .stats');await expect(stats).toContainText('2 bodies',{timeout:120_000});const before=await stats.textContent();
 
- await press(page.getByRole('button',{name:'Command palette',exact:true}));const palette=page.getByRole('dialog',{name:'Command palette'});
+ await toolbarButton(page,'Command palette');const palette=page.getByRole('dialog',{name:'Command palette'});
  await palette.getByRole('combobox',{name:'Search CAD commands'}).fill('Parameters');await press(palette.getByRole('option',{name:'Parameters',exact:true}));
  const dialog=page.getByRole('dialog',{name:'Model parameters'});await expect(dialog.getByRole('combobox',{name:'Driven property'}).first()).toHaveValue('code:board_fit');
  await dialog.getByRole('textbox',{name:'Parameter expression'}).fill('0.6');await press(dialog.getByRole('button',{name:'Apply parameters'}));

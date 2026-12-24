@@ -3,6 +3,7 @@
 // a step moved and joined, the picture of a step shown, a step's bodies shown in the model and put back as a new
 // step, and the booklet exported as a PDF. Run on `chromium` and `ipad`.
 import {expect,test} from '@playwright/test';
+import {toolbarButton} from './ui.js';
 import type {Locator} from '@playwright/test';
 import {createCadSession,identityTransform,serializeDocument} from '@brickwright/cad-core';
 
@@ -24,7 +25,7 @@ test('building instructions: steps moved, joined, shown and filled by hand, and 
  const root=page.locator('#cad-root');await expect(root).toHaveAttribute('data-state','ready',{timeout:120_000});
  const open=async()=>{
   const palette=page.getByRole('dialog',{name:'Command palette'});
-  await press(page.getByRole('button',{name:'Command palette',exact:true}));
+  await toolbarButton(page,'Command palette');
   await palette.getByRole('combobox',{name:'Search CAD commands'}).fill('booklet');
   await press(palette.getByRole('option',{name:'Building instructions',exact:true}));
  };
