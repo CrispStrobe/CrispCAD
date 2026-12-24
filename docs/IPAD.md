@@ -52,3 +52,11 @@ Removing the app or clearing its data removes local projects. Export buffers
 are base64-encoded for the native bridge, so large-file behavior needs testing
 on the physical iPad. Native safe-area constraints keep the editor clear of the
 status bar/home indicator; ordinary viewport resizing handles orientation.
+
+## TestFlight
+
+`npm run ipad:sync && BW_CAD_BUILD_NUMBER=<n> node scripts/archive-ipad.mjs store` signs with the profile
+"Brickwright CAD AppStore" (from the same keychain) and writes `apps/ipad/build/store/App.ipa`. The App Store
+Connect record for the bundle ID has to exist first; only the account owner can create it, in the browser.
+Then validate and upload with `xcrun altool` and the API key, as in the owner's App Store notes. The upload needs
+the record's numeric app ID, and each upload a new build number.

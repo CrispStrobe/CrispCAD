@@ -1,12 +1,12 @@
-// Builds the iPad app and signs it for the devices of the ad hoc profile. The archive is made unsigned; codesign then takes the
+// Builds the iPad app and signs it for the devices of the ad hoc profile, or with `store` as argument for TestFlight and the App Store. The archive is made unsigned; codesign then takes the
 // identity from the Brickwright keychain alone, named on its command line. Neither the login keychain nor the user's keychain
 // search list is used or changed (`xcodebuild -exportArchive` would search the whole list).
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
-const TEAM = 'N9XSJ4M3GT', BUNDLE = 'com.crispstrobe.brickwrightcad', PROFILE = 'Brickwright CAD iPad AdHoc', IDENTITY = '56D3B7D782F2CEF0BBEFEEE30D98C6BA0F31C632';
+const TEAM = 'N9XSJ4M3GT', BUNDLE = 'com.crispstrobe.brickwrightcad', store = process.argv[2] === 'store', PROFILE = store ? 'Brickwright CAD AppStore' : 'Brickwright CAD iPad AdHoc', IDENTITY = '56D3B7D782F2CEF0BBEFEEE30D98C6BA0F31C632';
 const keychain = resolve(process.env.BW_CAD_SIGNING_KEYCHAIN ?? join(homedir(), 'Library/Keychains/brickwright-build.keychain-db'));
 if (/(^|\/)login\.keychain/.test(keychain)) throw new Error('The login keychain is not used for signing');
 if (!existsSync(keychain)) throw new Error('Brickwright signing keychain is missing');
@@ -25,13 +25,13 @@ run('xcodebuild', ['-project', 'apps/ipad/App/App.xcodeproj', '-scheme', 'App', 
 
 const staging = mkdtempSync(resolve('apps/ipad/build/sign-'));
 try {
-  const app = join(staging, 'Payload/App.app'), entitlements = join(staging, 'entitlements.plist'), out = resolve('apps/ipad/build/adhoc/App.ipa');
+  const app = join(staging, 'Payload/App.app'), entitlements = join(staging, 'entitlements.plist'), out = resolve(`apps/ipad/build/${store ? 'store' : 'adhoc'}/App.ipa`);
   mkdirSync(join(staging, 'Payload')); run('ditto', [`${archive}/Products/Applications/App.app`, app]);
   cpSync(profile, join(app, 'embedded.mobileprovision'));
-  writeFileSync(entitlements, `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>application-identifier</key><string>${TEAM}.${BUNDLE}</string><key>com.apple.developer.team-identifier</key><string>${TEAM}</string><key>get-task-allow</key><false/></dict></plist>\n`);
+  writeFileSync(entitlements, `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>application-identifier</key><string>${TEAM}.${BUNDLE}</string><key>com.apple.developer.team-identifier</key><string>${TEAM}</string><key>get-task-allow</key><false/>${store ? '<key>beta-reports-active</key><true/>' : ''}</dict></plist>\n`);
   const sign = (path, ...more) => run('codesign', ['-f', '-s', IDENTITY, '--keychain', keychain, '--timestamp=none', ...more, path]);
   for (const name of readdirSync(join(app, 'Frameworks'))) sign(join(app, 'Frameworks', name));
   sign(app, '--entitlements', entitlements, '--generate-entitlement-der'); run('codesign', ['--verify', '--deep', '--strict', app]);
-  mkdirSync(resolve('apps/ipad/build/adhoc'), { recursive: true }); rmSync(out, { force: true });
+  mkdirSync(dirname(out), { recursive: true }); rmSync(out, { force: true });
   run('ditto', ['-c', '-k', '--keepParent', join(staging, 'Payload'), out]); console.log(`Signed: ${out}`);
 } finally { rmSync(staging, { recursive: true, force: true }); }
