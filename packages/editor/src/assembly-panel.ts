@@ -5,8 +5,8 @@
 // Touch first: selects, number fields, sliders and 44 px buttons, so it works on an iPad without a
 // keyboard. Names are edited in place (no browser prompt). Document version 51 adds linked instances
 // (Groups tab) and mates between faces (Mates tab; the exact kernel names the faces).
-import {MATE_KINDS,MateError,createPlanetaryDocument,diagnoseMechanism,explodeOffsets,formatJointRangeSuggestion,formatMateSolution,formatMechanismDiagnostics,formatMechanismReport,mechanismNotes,groupBodies,listJoints,matedBodies,mateLabel,mateValue,mechanismPose,newId,planExplodedView,planMechanism,sessionMates,solveMates,t} from '@brickwright/cad-core';
-import {iconButton} from './icons.js';
+import {billOfMaterials,bomCsv,bomMarkdown,formatBom,MATE_KINDS,MateError,createPlanetaryDocument,diagnoseMechanism,explodeOffsets,formatJointRangeSuggestion,formatMateSolution,formatMechanismDiagnostics,formatMechanismReport,mechanismNotes,groupBodies,listJoints,matedBodies,mateLabel,mateValue,mechanismPose,newId,planExplodedView,planMechanism,sessionMates,solveMates,t} from '@brickwright/cad-core';
+import {iconButton,toolIcon} from './icons.js';
 import type {AssemblyMate,CadDocument,CadSession,ExplodeBodyBounds,MateBodyFaces,MateFace,MateKind,MechanismReport,MechanismSettings,RigidMotion,Vec3} from '@brickwright/cad-core';
 import type {FaceHit,PickableFaces} from './viewport-face-pick.js';
 
@@ -14,6 +14,12 @@ export interface AssemblyPanelHost {
  /** Evaluated bounds of the bodies in the model now (for planning an exploded view). */
  bounds(doc:CadDocument,signal?:AbortSignal):Promise<ExplodeBodyBounds[]>;
  mechanism(doc:CadDocument,settings:MechanismSettings,signal:AbortSignal):Promise<MechanismReport>;
+ /** What pairs of bodies share with the bodies moved as shown; pairs a joint connects are left out. */
+ overlaps?(doc:CadDocument,motions:ReadonlyMap<string,RigidMotion>):Promise<readonly {a:string;b:string;volumeMm3:number;triangles?:readonly number[]}[]>;
+ /** Mark triangles in the view without turning it; null clears the marks. */
+ mark?(triangles:readonly number[]|null):void;
+ volumes?(doc:CadDocument):Promise<ReadonlyMap<string,number>>;
+ save?(file:{name:string;text:string;mime:string}):Promise<void>;
  /** Moves displayed meshes (world motions per body); null shows the model as it is. */
  present(motions:ReadonlyMap<string,RigidMotion>|null):void;
  /** The named faces of bodies (exact kernel), for mates; with `mesh`, also their triangles. */
@@ -21,7 +27,7 @@ export interface AssemblyPanelHost {
  /** Pick faces by tapping them in the 3D view (the viewport's `pickFaces`). */
  pickFaces?(options:{bodies:readonly PickableFaces[];picked:readonly {body:string;face:number}[];pick:(hit:FaceHit)=>void;end:()=>void}):{setPicked(picks:readonly {body:string;face:number}[]):void;end():void};
 }
-type Tab='groups'|'explode'|'configurations'|'mates'|'mechanism';
+type Tab='groups'|'explode'|'configurations'|'mates'|'mechanism'|'parts';
 const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text?:string)=>{const e=document.createElement(tag);if(className)e.className=className;if(text!==undefined)e.textContent=text;return e;};
 const button=(label:string,click:()=>void,className='')=>{const b=el('button',className,label);b.type='button';b.onclick=click;return b;};
 const translationOnly=(offsets:ReadonlyMap<string,Vec3>)=>new Map([...offsets].map(([id,d])=>[id,[1,0,0,d[0],0,1,0,d[1],0,0,1,d[2]] as RigidMotion]));
@@ -40,7 +46,7 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
  const tabButtons=new Map<Tab,HTMLButtonElement>();
  // What a tab does is the tooltip of its tab button, not a paragraph above it.
  const tabTip=(text:string)=>{const b=tabButtons.get(tab);if(b)b.title=text;};
- for(const [key,label] of [['groups','Groups'],['explode','Exploded view'],['configurations','Configurations'],['mates','Mates'],['mechanism','Mechanism']] as const){
+ for(const [key,label] of [['groups','Groups'],['explode','Exploded view'],['configurations','Configurations'],['mates','Mates'],['mechanism','Mechanism'],['parts','Parts list']] as const){
   const b=button(t(label),()=>{tab=key;render();});b.setAttribute('role','tab');b.dataset.tab=key;tabButtons.set(key,b);tabs.append(b);
  }
  const report=(message:string,error=false)=>{status.textContent=message;status.dataset.error=String(error);};
@@ -51,9 +57,23 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
  // --- The bar over the 3D view: an exploded view or a joint pose on a slider -----------------
  const bar=el('div','manufacturing-finding-bar assembly-bar');bar.hidden=true;bar.setAttribute('role','toolbar');bar.setAttribute('aria-label',t('Assembly presentation'));
  const barLabel=el('span','manufacturing-finding-text'),slider=el('input');slider.type='range';slider.min='0';slider.max='1000';slider.value='0';slider.className='assembly-slider';slider.setAttribute('aria-label',t('Explosion'));
- const play=button(t('Play'),()=>togglePlay()),back=button(t('Back to assembly'),()=>{endBar();dialog.showModal();render();}),done=button(t('Done'),()=>endBar(),'primary');
- bar.append(barLabel,slider,play,back,done);viewHost.append(bar);
- let barMode:{kind:'explode';view:string}|{kind:'pose';joint:string;range:[number,number];unit:'deg'|'mm'}|undefined,frame=0,playing=false,started=0;
+ const play=iconButton('Simulate',t('Play'),()=>togglePlay()),back=iconButton('Objects',t('Back to assembly'),()=>{endBar();dialog.showModal();render();}),done=iconButton('Close',t('Done'),()=>endBar());
+ const showPlaying=(on:boolean)=>{const label=on?t('Pause'):t('Play'),icon=toolIcon(on?'Pause':'Simulate');play.title=label;play.setAttribute('aria-label',label);if(icon)play.replaceChildren(icon);};
+ const hits=iconButton('Intersect',t('Show where parts overlap'),()=>{watching=!watching;hits.setAttribute('aria-pressed',String(watching));showBar();},'assembly-hits');hits.setAttribute('aria-pressed','true');
+ bar.append(barLabel,slider,hits,play,back,done);viewHost.append(bar);
+ let barMode:{kind:'explode';view:string}|{kind:'pose';joint:string;range:[number,number];unit:'deg'|'mm'}|undefined,frame=0,playing=false,started=0,watching=true,asking=false,wanted:ReadonlyMap<string,RigidMotion>|undefined;
+ /** The parts that overlap in the pose shown, one question at a time: while the slider moves, only the newest pose is asked for. */
+ async function watch(motions:ReadonlyMap<string,RigidMotion>){
+  wanted=motions;if(asking||!host.overlaps)return;asking=true;
+  try{
+   while(wanted){
+    const now:ReadonlyMap<string,RigidMotion>=wanted;wanted=undefined;const found=await host.overlaps(doc(),now);
+    if(!watching||barMode?.kind!=='pose')break;
+    host.mark?.(found.length?found.flatMap(pair=>[...pair.triangles??[]]):null);bar.dataset.overlaps=String(found.length);bar.dataset.checked=wanted?'':'true';
+    hits.title=found.length?found.map(pair=>t`${name(pair.a)} and ${name(pair.b)} overlap by ${+pair.volumeMm3.toFixed(3)} mm³`).join('\n'):t('No bodies overlap.');
+   }
+  }catch{/* A pose that cannot be measured is shown without marks. */host.mark?.(null);}finally{asking=false;}
+ }
  const sliderValue=()=>Number(slider.value)/1000;
  function showBar(){
   if(!barMode)return;
@@ -67,23 +87,30 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
    const value=barMode.range[0]+(barMode.range[1]-barMode.range[0])*f;
    try{
     const plan=planMechanism(doc(),barMode.joint,barMode.range);
-    host.present(mechanismPose(doc(),plan,value));
+    const motions=mechanismPose(doc(),plan,value);host.present(motions);delete bar.dataset.checked;
+    if(watching)void watch(motions);else{wanted=undefined;host.mark?.(null);delete bar.dataset.overlaps;}
     barLabel.textContent=t`Joint pose: ${barMode.unit==='deg'?`${value.toFixed(1)}°`:`${value.toFixed(2)} mm`}`;
    }catch(error){barLabel.textContent=error instanceof Error?error.message:String(error);}
   }
   bar.dataset.value=f.toFixed(3);
  }
  function togglePlay(){
-  playing=!playing;play.textContent=playing?t('Pause'):t('Play');
+  playing=!playing;showPlaying(playing);
   if(!playing){cancelAnimationFrame(frame);return;}
+  if(barMode?.kind==='pose'){
+   // A joint keeps moving until it is stopped: round and round for a full turn, else there and back.
+   const round=barMode.unit==='deg'&&Math.abs(barMode.range[1]-barMode.range[0]-360)<1e-6,since=performance.now()-sliderValue()*4000;
+   const go=(now:number)=>{if(!playing)return;const f=Math.max(0,now-since)/4000%(round?1:2);slider.value=String(Math.round((f>1?2-f:f)*1000));showBar();frame=requestAnimationFrame(go);};
+   frame=requestAnimationFrame(go);return;
+  }
   if(sliderValue()>=1)slider.value='0';
   started=performance.now()-sliderValue()*2500;
-  const step=(now:number)=>{if(!playing)return;const f=Math.min(1,(now-started)/2500);slider.value=String(Math.round(f*1000));showBar();if(f>=1){playing=false;play.textContent=t('Play');return;}frame=requestAnimationFrame(step);};
+  const step=(now:number)=>{if(!playing)return;const f=Math.min(1,(now-started)/2500);slider.value=String(Math.round(f*1000));showBar();if(f>=1){playing=false;showPlaying(false);return;}frame=requestAnimationFrame(step);};
   frame=requestAnimationFrame(step);
  }
- slider.addEventListener('input',()=>{if(playing){playing=false;cancelAnimationFrame(frame);play.textContent=t('Play');}showBar();});
- function startBar(mode:NonNullable<typeof barMode>,value=0){barMode=mode;slider.value=String(Math.round(value*1000));bar.hidden=false;bar.dataset.mode=mode.kind;dialog.close();showBar();}
- function endBar(){playing=false;cancelAnimationFrame(frame);play.textContent=t('Play');barMode=undefined;bar.hidden=true;host.present(null);}
+ slider.addEventListener('input',()=>{if(playing){playing=false;cancelAnimationFrame(frame);showPlaying(false);}showBar();});
+ function startBar(mode:NonNullable<typeof barMode>,value=0){barMode=mode;session.select([]);slider.value=String(Math.round(value*1000));bar.hidden=false;bar.dataset.mode=mode.kind;hits.hidden=mode.kind!=='pose'||!host.overlaps;delete bar.dataset.overlaps;dialog.close();showBar();}
+ function endBar(){playing=false;cancelAnimationFrame(frame);showPlaying(false);barMode=undefined;bar.hidden=true;wanted=undefined;host.mark?.(null);host.present(null);}
 
  // --- Tabs ----------------------------------------------------------------------------------
  let mechanismReport:MechanismReport|undefined,controller:AbortController|undefined;
@@ -91,7 +118,7 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
   for(const [key,b] of tabButtons){b.setAttribute('aria-selected',String(key===tab));b.classList.toggle('primary',key===tab);}
   body.replaceChildren();body.dataset.tab=tab;
   if(tab!=='groups')renaming=undefined;
-  if(tab==='groups')renderGroups();else if(tab==='explode')renderExplode();else if(tab==='configurations')renderConfigurations();else if(tab==='mates')renderMates();else renderMechanism();
+  if(tab==='groups')renderGroups();else if(tab==='explode')renderExplode();else if(tab==='configurations')renderConfigurations();else if(tab==='mates')renderMates();else if(tab==='parts')renderParts();else renderMechanism();
  }
  function renderGroups(){
   const a=doc().assembly,groups=a?.groups??[],off=new Set(a?.suppressed??[]);
@@ -375,6 +402,22 @@ export function mountAssemblyPanel(shell:HTMLElement,viewHost:HTMLElement,sessio
   form.append(labelled(t('Joint'),pick),labelled(t('From'),from),labelled(t('To'),to),labelled(t('Steps'),steps),labelled(t('Clearance (mm)'),clearance),run,pose,diagnose);
   tabTip(t('Sweeps the joint (and the gears it drives through gear meshes) through its limits, or a full turn, and measures every pair of bodies at each pose. Pairs a joint connects are not checked against each other. Reads the model; changes nothing.'));body.append(form,results);
   if(mechanismReport&&joints.some(j=>j.id===mechanismReport!.joint)){pick.value=mechanismReport.joint;showResults(mechanismReport);}
+ }
+
+ let partsRun=0;
+ function renderParts(){
+  const run=++partsRun,model=doc();tabTip(t('Every part once, with its quantity, material and mass. Linked copies and equal standard parts share a row.'));
+  if(!host.volumes)return;body.append(el('p','',t('Measuring…')));
+  void host.volumes(model).then(volumes=>{
+   if(run!==partsRun||tab!=='parts')return;const list=billOfMaterials(model,volumes);
+   if(!list.rows.length){body.replaceChildren(el('p','assembly-hint',formatBom(list)));return;}
+   const table=el('table','inspection-table parts-table'),head=el('tr'),fixed=(value:number)=>String(+value.toFixed(2));
+   for(const title of [t('No.'),t('Quantity'),t('Name'),t('Material'),t('Mass (g)'),t('Total mass (g)')])head.append(el('th','',title));table.append(head);
+   for(const row of list.rows){const line=el('tr');for(const value of [row.item,row.quantity,row.name,row.materialName,fixed(row.massG),fixed(row.totalMassG)])line.append(el('td','',String(value)));if(row.group)line.title=row.group.join(' / ');table.append(line);}
+   const total=el('p','inspection-total',t`Total: ${list.totalQuantity} parts, ${fixed(list.totalMassG)} g.`),actions=el('div','parts-actions');
+   if(host.save)for(const [label,ending,mime,text] of [['CSV','csv','text/csv',bomCsv],['Markdown','md','text/markdown',bomMarkdown]] as const)actions.append(button(label,()=>void host.save!({name:`parts.${ending}`,mime,text:text(list)}).then(()=>report(t('Saved.')),error=>report(error instanceof Error?error.message:String(error),true))));
+   const scroll=el('div','parts-scroll');scroll.append(table);body.replaceChildren(scroll,total,actions);
+  }).catch(error=>{if(run===partsRun&&tab==='parts')body.replaceChildren(el('p','manufacturing-error',error instanceof Error?error.message:String(error)));});
  }
 
  const unsubscribe=session.subscribe(()=>{if(dialog.open)render();if(barMode)showBar();});

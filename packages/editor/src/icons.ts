@@ -93,6 +93,9 @@ const paths: Record<string, string> = {
   'Multi-select': 'M3 3h7v7H3Z M14 3h7v7h-7Z M3 14h7v7H3Z M14 18l3 3 5-7',
   // Standard actions (iconButton): close, add, remove.
   Loft: 'M5 20h14 M8 4h8 M5 20C6 13 9 10 8 4 M19 20c-1-7-4-10-3-16',
+  Pause: 'M8 5v14M16 5v14',
+  Previous: 'm15 5-7 7 7 7',
+  Next: 'm9 5 7 7-7 7',
   'Move up': 'M12 19V5 M6 11l6-6 6 6',
   Close: 'M6 6l12 12 M18 6 6 18',
   Add: 'M12 5v14 M5 12h14',

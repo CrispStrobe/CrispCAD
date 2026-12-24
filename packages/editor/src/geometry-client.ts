@@ -19,8 +19,8 @@ export type SurfaceBlendWorkerRequest={blends:{document:CadDocument;exact:ExactD
 export type MaterialMeasures={volumes:MaterialVolume[];overlaps?:MaterialOverlap[]};
 /** Static interference of the evaluated solids (Manifold), as cad_check_interference reports it. */
 export type InterferenceOptions={minVolumeMm3?:number;clearanceMm?:number;includeReferences?:boolean};
-export type InterferenceReport={interfering:{a:string;b:string;volumeMm3:number;boundsMm?:{min:number[];max:number[]}}[];closerThanClearance:{a:string;b:string;gapMm:number}[]};
-type GeometryPayload={document:CadDocument;skipBodies?:readonly string[];instructions?:BookletWorkerOptions;firstLayerBevelMm?:number;printability?:Partial<PrintabilitySettings>;slicePrint?:Partial<FdmSliceSettings>;manufacturing?:ManufacturingRequest;materials?:true;mechanism?:MechanismSettings;interference?:InterferenceOptions;inspect?:true;sectionProbe?:SectionProbeRequest;measure?:DesignMeasureRequest}|OffsetRequest|SliceRequest|MeshRepairRequest|ExactRequest|SurfaceBlendWorkerRequest;
+export type InterferenceReport={interfering:{a:string;b:string;volumeMm3:number;boundsMm?:{min:number[];max:number[]};triangles?:number[]}[];closerThanClearance:{a:string;b:string;gapMm:number}[]};
+type GeometryPayload={document:CadDocument;skipBodies?:readonly string[];instructions?:BookletWorkerOptions;firstLayerBevelMm?:number;printability?:Partial<PrintabilitySettings>;slicePrint?:Partial<FdmSliceSettings>;manufacturing?:ManufacturingRequest;materials?:true;mechanism?:MechanismSettings;interference?:InterferenceOptions&{motions?:Readonly<Record<string,readonly number[]>>};inspect?:true;sectionProbe?:SectionProbeRequest;measure?:DesignMeasureRequest}|OffsetRequest|SliceRequest|MeshRepairRequest|ExactRequest|SurfaceBlendWorkerRequest;
 /** The booklet's settings as the worker gets them (BookletOptions without its callbacks). */
 export type BookletWorkerOptions={locale?:'en'|'de';paper?:'a4'|'a5'|'letter';background?:'blue'|'white';dpi?:number;stepsPerPage?:1|2|'auto';title?:string;nonCommercial?:boolean};
 export interface BookletWorkerResult {pdf:Uint8Array;pages:number}
@@ -243,6 +243,10 @@ export function createGeometryClient(wasmURL: string, createWorker?: () => Worke
     /** Static interference of the solids, in the worker (meshes stay there): overlaps and, with a clearance, near pairs. */
     checkInterference(document:CadDocument,options:InterferenceOptions,signal?:AbortSignal){
       return geometry.send<InterferenceReport>({document,interference:options},signal);
+    },
+    /** What pairs of bodies share with the bodies moved as shown (a joint on its slider). */
+    overlapsInPose(document:CadDocument,motions:ReadonlyMap<string,readonly number[]>){
+      return geometry.send<InterferenceReport>({document,interference:{motions:Object.fromEntries(motions)}});
     },
     /** The building instructions booklet as a PDF (geometry package's bookletPdf), drawn in its own worker. */
     async instructions(document:CadDocument,options:BookletWorkerOptions,progress?:(done:number,total:number)=>void,signal?:AbortSignal){

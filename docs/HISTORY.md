@@ -11,6 +11,14 @@ Newest first.
 
 ## 2026-12-24
 
+### Overlaps drawn in the view, joints that keep moving, parts list (P45k, second part)
+
+- `interference(..., {shapes:true})` returns the solid that two bodies share as triangles; `overlapsInPose` does it for bodies moved
+  as a joint moves them (pairs a joint connects are left out).
+- Check interference: tap a pair to see its overlap in red, previous/next, or all at once. A joint on its slider shows overlaps
+  live, asking only for the newest pose; Play goes on until stopped (round for a full turn, else there and back).
+- Parts list: a tab of the Assembly window (menu Assembly) with CSV and Markdown, and `bom [csv|md]` in the terminal.
+
 ### Steps of a body as a bar (P45k, first part)
 
 - `step-bar.ts`: the selected body's steps as icons, docked at the bottom (its grip moves it to another side). Drag a step to

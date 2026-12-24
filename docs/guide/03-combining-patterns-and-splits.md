@@ -45,3 +45,9 @@
   pattern "Lug" circular z 6 sweep 360
   split "Housing" z 10 --both
   ```
+
+## Overlaps, moving joints and the parts list
+
+- **Check interference** (command palette or menu) lists bodies that overlap. Tap a pair to see the shared part in red; the arrows go to the next pair.
+- **Assembly › Mechanism › Move on a slider** moves a joint. Overlaps show in red while it moves; the button with the two squares turns that off. Play goes on until you press Pause.
+- **Assembly › Parts list** shows quantity, material and mass, and saves CSV or Markdown. In the terminal: `bom`, `bom csv`, `bom md`.

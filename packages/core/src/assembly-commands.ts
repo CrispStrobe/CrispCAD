@@ -13,6 +13,7 @@ import type {ExplodeBodyBounds,MechanismReport,MechanismSettings} from './assemb
 import {PLANETARY_FIXED,createPlanetaryDocument,planetaryLayout} from './planetary.js';
 import type {PlanetaryFixed,PlanetaryOptions} from './planetary.js';
 import {newId} from './document.js';
+import {billOfMaterials,bomCsv,bomMarkdown,formatBom} from './bom.js';
 import type {CadJoint} from './physics.js';
 import {MATE_KINDS,formatMateFaces,formatMateSolution,listMates,matedBodies,mateLabel,mateSideName,sessionMates,solveMates} from './mates.js';
 import type {AssemblyMate,MateBodyFaces,MateKind} from './mates.js';
@@ -24,6 +25,8 @@ import {formatEdgeReference,parseEdgeReference} from './exact-edge-references.js
 export interface AssemblyHost {
  bounds(doc:CadDocument,signal?:AbortSignal):Promise<ExplodeBodyBounds[]>;
  mechanism(doc:CadDocument,settings:MechanismSettings,signal?:AbortSignal):Promise<MechanismReport>;
+ /** The volume of each body (mm³), for the bill of materials. */
+ volumes?(doc:CadDocument,signal?:AbortSignal):Promise<ReadonlyMap<string,number>>;
 }
 export interface AssemblyCommand {
  invocation:string;
@@ -34,7 +37,7 @@ export interface AssemblyCommand {
  async?:true;
  edits:boolean;
 }
-export const ASSEMBLY_COMMANDS=['group','ungroup','groups','suppress','unsuppress','config','explode','mechanism','planetary','instance','unlink','mate'] as const;
+export const ASSEMBLY_COMMANDS=['group','ungroup','groups','suppress','unsuppress','config','explode','mechanism','planetary','instance','unlink','mate','bom'] as const;
 /** The named faces of bodies, from the exact kernel (mates need it). */
 async function mateFaces(doc:CadDocument,ids:readonly string[],exact:ExactCommandHost|undefined,signal?:AbortSignal):Promise<MateBodyFaces[]>{
  if(!exact)throw new Error(t('Mates use the exact kernel to find faces; run them in the editor, over MCP or in the CLI.'));
@@ -141,6 +144,14 @@ export function parseAssemblyCommand(session:CadSession,name:string,tail:string)
    const view=planExplodedView(s.state.document,bounds,{mode,axis,...(spacing!==undefined?{spacing}:{}),...(group?{group}:{}),...(viewName?{name:viewName}:{})},newId);
    (record??((_line,commit)=>commit()))(invocation,()=>s.setExplodedView(view));
    return t`Made the exploded view ${view.name} (${view.id}): ${view.steps.length} steps. Show it with the slider in Assembly › Exploded view.`;
+  }};
+ }
+ if(name==='bom'){
+  const as=lower[0];if(tokens.length>1||as!==undefined&&!['csv','md','markdown'].includes(as))throw new Error(t('Usage: bom [csv|md].'));
+  return {invocation:`bom${as?as==='csv'?' csv':' md':''}`,edits:false,async:true,async run(s,host,signal){
+   if(!host?.volumes)throw new Error(t('The bill of materials needs evaluated geometry; run it in the editor, over MCP or in the CLI.'));
+   const model=s.state.document,report=billOfMaterials(model,await host.volumes(model,signal));
+   return as===undefined?formatBom(report):as==='csv'?bomCsv(report):bomMarkdown(report);
   }};
  }
  if(name==='mechanism'){

@@ -33,7 +33,7 @@ export type {ManufacturingInput} from './analysis/manufacturing.js';
 export {inspectSurfaceBlends} from './analysis/blends.js';
 export type {SurfaceBlendInput} from './analysis/blends.js';
 export {materialMeasures,MAX_OVERLAP_BODIES} from './analysis/materials.js';
-export {checkMechanism} from './analysis/mechanism.js';
+export {checkMechanism,overlapsInPose} from './analysis/mechanism.js';
 export {withFaceColours} from './face-colours.js';
 export {meshFileFragment,importMeshFile,importOBJ,importPLY,import3MF,exportOBJ,exportOBJArchive,parseMTL,MESH_IMPORT_FORMATS} from './mesh-formats.js';
 export type {ImportedMeshBody,MeshImportFormat} from './mesh-formats.js';

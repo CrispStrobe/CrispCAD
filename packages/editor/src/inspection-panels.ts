@@ -222,27 +222,43 @@ const nameOf=(doc:CadDocument,id:string)=>doc.nodes[id]?.name??id;
 
 export interface InterferencePanelHost {
  document():CadDocument;
- check(document:CadDocument,options:{minVolumeMm3?:number;clearanceMm?:number;includeReferences?:boolean},signal:AbortSignal):Promise<InterferenceResult>;
+ check(document:CadDocument,options:{minVolumeMm3?:number;clearanceMm?:number;includeReferences?:boolean;shapes?:boolean},signal:AbortSignal):Promise<InterferenceResult>;
+ /** Mark triangles (three points each) in the view and turn it to them; null clears the marks. */
+ show(triangles:readonly number[]|null):void;
  /** Select the bodies of a pair (a view action; the model is unchanged). */
  select(ids:readonly string[]):void;
 }
-export type InterferenceResult={interfering:{a:string;b:string;volumeMm3:number}[];closerThanClearance:{a:string;b:string;gapMm:number}[];skippedReferences?:string[]};
+export type InterferenceResult={interfering:{a:string;b:string;volumeMm3:number;triangles?:readonly number[]}[];closerThanClearance:{a:string;b:string;gapMm:number}[];skippedReferences?:string[]};
 /** Check interference: solids that overlap and, with a clearance, pairs closer than it, in the pose the
  * model is in (no joint needed; Check mechanism sweeps a joint). The same check as cad_check_interference. */
-export function mountInterferencePanel(shell:HTMLElement,host:InterferencePanelHost){
+export function mountInterferencePanel(shell:HTMLElement,viewHost:HTMLElement,host:InterferencePanelHost){
  const f=frame(shell,t('Check interference'),'interference');
  f.dialog.querySelector('h2')!.title=t('Finds solid bodies that overlap, and pairs closer than the clearance, as the model stands. Nothing is saved.');
  const clearance=numberField(f.options,t('Clearance (mm)'),'0',.1,0);
  const minVolume=numberField(f.options,t('Smallest overlap (mm³)'),'0.001',.001,0);
  const references=el('input');references.type='checkbox';const referencesLabel=el('label','manufacturing-toggle');referencesLabel.append(references,t('Include reference parts'));f.options.append(referencesLabel);
- let report:InterferenceResult|undefined;
- const pair=(text:string,ids:string[])=>{const item=el('li'),b=el('button','manufacturing-finding',text);b.type='button';b.title=t('Select these bodies');b.onclick=()=>host.select(ids);item.append(b);return item;};
+ let report:InterferenceResult|undefined,shown=-1,listed:CadDocument|undefined;
+ // The overlap marked in the view, with the ones before and after it; -1 shows them all.
+ const bar=el('div','manufacturing-finding-bar overlap-bar');bar.hidden=true;bar.setAttribute('role','toolbar');bar.setAttribute('aria-label',t('Overlaps in the view'));
+ const barText=el('span','manufacturing-finding-text');barText.setAttribute('aria-live','polite');
+ const step=(by:number)=>{const n=report?.interfering.length??0;if(n)mark(((shown<0?by>0?-1:0:shown)+by+n)%n);};
+ const back=iconButton('Objects',t('Back to report'),()=>{end();f.dialog.showModal();});
+ bar.append(barText,iconButton('Previous',t('Previous'),()=>step(-1)),iconButton('Next',t('Next'),()=>step(1)),back,iconButton('Close',t('Done'),()=>end()));viewHost.append(bar);
+ function end(){bar.hidden=true;host.show(null);}
+ function mark(index:number){
+  if(!report?.interfering.length)return;shown=index;const doc=host.document(),pairs=index<0?report.interfering:[report.interfering[index]],one=report.interfering[index];
+  if(f.dialog.open)f.dialog.close();bar.hidden=false;bar.dataset.shown=String(index);
+  barText.textContent=one?t`${nameOf(doc,one.a)} and ${nameOf(doc,one.b)} overlap by ${fmt(one.volumeMm3)} mm³`:t`${report.interfering.length} overlapping pairs`;
+  barText.title=barText.textContent;host.select([]);host.show(pairs.flatMap(pair=>[...pair.triangles??[]]));
+ }
+ const pair=(text:string,ids:string[],index=-1)=>{const item=el('li'),b=el('button','manufacturing-finding',text);b.type='button';b.title=index<0?t('Select these bodies'):t('Show the overlap in the view');b.onclick=()=>index<0?host.select(ids):mark(index);item.append(b);return item;};
  function render(value:InterferenceResult,gap:number){
   const r=f.results,doc=host.document();r.replaceChildren();
   r.append(el('p','inspection-total',gap>0?t`${value.interfering.length} overlapping pairs · ${value.closerThanClearance.length} pairs closer than ${fmt(gap)} mm`:t`${value.interfering.length} overlapping pairs`));
   if(!value.interfering.length&&!value.closerThanClearance.length)r.append(el('p','',gap>0?t`No bodies overlap or come closer than ${fmt(gap)} mm.`:t('No bodies overlap.')));
   const list=el('ul','manufacturing-findings');
-  for(const item of value.interfering)list.append(pair(t`${nameOf(doc,item.a)} and ${nameOf(doc,item.b)} overlap by ${fmt(item.volumeMm3)} mm³`,[item.a,item.b]));
+  value.interfering.forEach((item,index)=>list.append(pair(t`${nameOf(doc,item.a)} and ${nameOf(doc,item.b)} overlap by ${fmt(item.volumeMm3)} mm³`,[item.a,item.b],index)));
+  if(value.interfering.length>1){const all=el('button','overlap-all',t('Show all in the view'));all.type='button';all.onclick=()=>mark(-1);r.append(all);}
   for(const item of value.closerThanClearance)list.append(pair(t`${nameOf(doc,item.a)} and ${nameOf(doc,item.b)} are ${fmt(item.gapMm)} mm apart`,[item.a,item.b]));
   if(list.childElementCount)r.append(list);
   if(value.skippedReferences?.length)r.append(el('p','manufacturing-note',t`Not checked, because they are not closed solids: ${value.skippedReferences.map(id=>nameOf(doc,id)).join(', ')}`));
@@ -252,11 +268,11 @@ export function mountInterferencePanel(shell:HTMLElement,host:InterferencePanelH
   const id=f.current(),gap=Number(clearance.value||0),smallest=Number(minVolume.value||0.001);
   if(!Number.isFinite(gap)||gap<0||gap>100)throw new Error(t('Enter a clearance between 0 and 100 mm.'));
   if(!Number.isFinite(smallest)||smallest<=0)throw new Error(t('Enter a smallest overlap greater than zero.'));
-  const value=await host.check(host.document(),{minVolumeMm3:smallest,...(gap>0?{clearanceMm:gap}:{}),...(references.checked?{includeReferences:true}:{})},signal);
+  const value=await host.check(host.document(),{minVolumeMm3:smallest,shapes:true,...(gap>0?{clearanceMm:gap}:{}),...(references.checked?{includeReferences:true}:{})},signal);
   if(id!==f.current())return;
-  report=value;render(value,gap);
+  report=value;listed=host.document();render(value,gap);
  });
- return {open(){f.dialog.showModal();if(!report)void f.run.click();},get report(){return report;},dispose:f.dispose};
+ return {open(){end();f.dialog.showModal();if(!report||listed!==host.document())void f.run.click();},/** The model changed: the marks no longer fit it. */changed(){if(!bar.hidden&&listed!==host.document())end();},get report(){return report;},dispose(){f.dispose();bar.remove();}};
 }
 
 export interface MeshMeasurePanelHost {

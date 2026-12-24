@@ -12,6 +12,8 @@ import type {ManufacturingMark} from '@brickwright/cad-core';
 const FINDING_COLOUR='#ff7a2f';
 /** Parts that are wrong, not only worth a look: sheet metal that overlaps in the flat. */
 export const PROBLEM_COLOUR='#e0483f';
+/** Where two bodies overlap. */
+export const OVERLAP_COLOUR='#ff2d3f';
 
 /** Bounding box of a mark, or undefined when it is empty. */
 export function markBounds(mark:ManufacturingMark):{min:number[];max:number[]}|undefined{

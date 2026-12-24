@@ -128,7 +128,7 @@ import {mountSlicerPanel} from './slicer-panel.js';
 import type {BambuLanPrintRequest} from './slicer-panel.js';
 export type {BambuLanPrintRequest};
 import {mountFlatPatternPanel} from './flat-pattern-panel.js';
-import {PROBLEM_COLOUR} from './viewport-findings.js';
+import {OVERLAP_COLOUR,PROBLEM_COLOUR} from './viewport-findings.js';
 import {isToolOperation} from './exact-feature-tools.js';
 import type {ToolOperation} from './exact-feature-tools.js';
 import type {PartChoice} from './part-selection.js';
@@ -214,7 +214,7 @@ export interface CadEditorOptions {
 export interface CadCommandState {canUndo:boolean;canRedo:boolean;hasSelection:boolean;canDelete:boolean;canCombine:boolean;canExport:boolean;hasBodies:boolean;ready:boolean}
 /** The sheet that datums and tolerance frames go on from the menu: the first exact assembly sheet. */
 function exactDrawingSheet(doc:CadDocument){return doc.drawings?.find(sheet=>sheet.exactEdges===true&&isAssemblyDrawingSource(sheet.source));}
-export type CadCommand='look'|'subtract-keep'|'split-by-body'|'freeform-prototype'|'sketch-form'|'rib'|'edit-rib'|'new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-freecad'|'import-lyl'|'import-kicad'|'import-ldraw'|'ldraw-part'|'import-kcad'|'kcad-workspace'|'licences'|'connect-agent'|'first-steps'|'export'|'slice-print'|'open-in-slicer'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'workplane-face'|'section-analysis'|'objects'|'properties'|'drop'|'align-bodies'|'measure-ruler'|'add-text'|'parameters'|'printer'|'shapes'|'sketch'|'sketch-path'|'space-curve'|'lay-curve'|'meet-curve'|'revolve'|'loft-sketches'|'sweep-sketch'|'datum-planes'|'project-sketch'|'model-review'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'round-edges'|'bevel-edges'|'tilt-faces'|'hollow-body'|'defeature-faces'|'offset-faces'|'sheet-plate'|'flange'|'hem-sheet'|'bend-sheet'|'cut-out-sheet'|'sketch-on-face'|'script-number'|'flat-pattern'|'surface-edges'|'surface-points'|'thicken-sheet'|'join-sheets'|'fillet-sheets'|'cut-with-sheet'|'trim-sheet'|'extend-sheet'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'thread'|'coil'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'convert-solid'|'repair-mesh'|'lay-flat'|'fit-bed'|'print-estimate'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance'|'building-instructions'|'joint';
+export type CadCommand='look'|'parts-list'|'subtract-keep'|'split-by-body'|'freeform-prototype'|'sketch-form'|'rib'|'edit-rib'|'new'|'open'|'save'|'import'|'import-step'|'import-iges'|'import-freecad'|'import-lyl'|'import-kicad'|'import-ldraw'|'ldraw-part'|'import-kcad'|'kcad-workspace'|'licences'|'connect-agent'|'first-steps'|'export'|'slice-print'|'open-in-slicer'|'printability'|'manufacturing'|'undo'|'redo'|'cut'|'copy'|'paste'|'duplicate'|'delete'|'select-all'|'deselect'|'select'|'move'|'rotate'|'scale'|'home'|'fit'|'top'|'front'|'right'|'back'|'left'|'bottom'|'projection'|'workplane'|'workplane-face'|'section-analysis'|'objects'|'properties'|'drop'|'align-bodies'|'measure-ruler'|'add-text'|'parameters'|'printer'|'shapes'|'sketch'|'sketch-path'|'space-curve'|'lay-curve'|'meet-curve'|'revolve'|'loft-sketches'|'sweep-sketch'|'datum-planes'|'project-sketch'|'model-review'|'mirror'|'pattern'|'edit-mirror'|'edit-pattern'|'exact-feature'|'round-edges'|'bevel-edges'|'tilt-faces'|'hollow-body'|'defeature-faces'|'offset-faces'|'sheet-plate'|'flange'|'hem-sheet'|'bend-sheet'|'cut-out-sheet'|'sketch-on-face'|'script-number'|'flat-pattern'|'surface-edges'|'surface-points'|'thicken-sheet'|'join-sheets'|'fillet-sheets'|'cut-with-sheet'|'trim-sheet'|'extend-sheet'|'command-palette'|'readout'|'code'|'code-workspace'|'terminal'|'model-source'|'model-library'|'robot-projects'|'union'|'subtract'|'intersect'|'upgrade-lofts'|'hole'|'standard-part'|'fasten'|'thread'|'coil'|'export-step'|'exact-edges'|'measure-exact'|'recompute-exact'|'drawing'|'drawing-exact'|'drawing-export'|'split-body'|'convert-solid'|'repair-mesh'|'lay-flat'|'fit-bed'|'print-estimate'|'edit-split'|'materials'|'surface-blends'|'step-evidence'|'assembly'|'explode-view'|'configurations'|'mechanism-check'|'interference'|'measure-mesh'|'section-probe'|'parameter-sweep'|'revision-diff'|'planetary-gear'|'mates'|'linked-copy'|'add-datum'|'add-tolerance'|'building-instructions'|'joint';
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag); element.className = className; if (text !== undefined) element.textContent = text; return element;
 }
@@ -936,6 +936,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const printerPanel=mountPrinterPanel(shell,session);
   const requirementsPanel=mountRequirementsPanel({session,measure:measureHost,exact:()=>exactEdits,idle:()=>whenIdle(),busy:()=>viewport.interacting,mark:ids=>viewport.markRequirementsBroken(ids)});
   const assemblyHost:AssemblyHost={
+    async volumes(doc){const geometry=doc===session.state.document?await whenIdle():await client.evaluate(doc);return new Map(geometry.bodies.map(body=>[body.id,body.volume]));},
     async bounds(doc){const geometry=doc===session.state.document?await whenIdle():await client.evaluate(doc);return geometry.bodies.map(body=>({id:body.id,bounds:body.bounds}));},
     mechanism:(doc,settings,signal)=>client.checkMechanism(doc,settings,signal),
   };
@@ -1415,6 +1416,8 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const printabilityPanel=mountPrintabilityPanel(shell,()=>session.state.document,(doc,settings)=>client.checkPrintability(doc,settings),async(body,direction)=>{const node=session.state.document.nodes[body];if(!node)return;const done=await runLayFlatCommand(session,printHost,{body,direction,invocation:`lay-flat ${JSON.stringify(node.name)} ${direction.join(',')}`});message.textContent=done.output;});
   const printabilityButton=menuButton('printability');printabilityButton.disabled=true;
   const assemblyPanel=mountAssemblyPanel(shell,viewHost,session,{bounds:doc=>assemblyHost.bounds(doc),mechanism:(doc,settings,signal)=>assemblyHost.mechanism(doc,settings,signal),present:motions=>viewport.setPresentation(motions),
+    overlaps:async(doc,motions)=>(await client.overlapsInPose(doc,motions)).interfering,mark:triangles=>viewport.showFinding(triangles&&{lines:[],triangles,points:[]},false,OVERLAP_COLOUR),volumes:doc=>assemblyHost.volumes!(doc),
+    ...(options.onExport?{save:async file=>{await options.onExport!({name:file.name,bytes:new TextEncoder().encode(file.text),mime:file.mime});}}:{}),
     faces:async(doc,ids,signal,options)=>{const result=await client.exact.run({operation:'faces',document:doc,bodies:ids,...(options?.mesh?{faceMesh:true}:{})},signal);if(result.operation!=='faces')throw new Error(t('The exact kernel returned an unexpected result.'));return [...result.bodies];},
     pickFaces:options=>viewport.pickFaces(options)});
   const manufacturingPanel=mountManufacturingPanel(shell,viewHost,{document:()=>session.state.document,selection:()=>session.state.selection.filter(id=>session.state.document.roots.includes(id)),check:(doc,request,signal)=>manufacturingHost.check(doc,request,signal),show:mark=>viewport.showFinding(mark)});
@@ -1424,7 +1427,8 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const blendsPanel=mountSurfaceBlendPanel(shell,viewHost,{document:()=>session.state.document,selection:selectedRoots,inspect:async(doc,request,signal)=>{blendsHost.marks=true;try{return await blendsHost.inspect(doc,request,signal);}finally{blendsHost.marks=false;}},show:mark=>viewport.showFinding(mark)});
   const stepEvidencePanel=mountStepEvidencePanel(shell,{document:()=>session.state.document,selection:selectedRoots,evidence:(request,signal)=>stepEvidence(request,signal),chooseFile:()=>pickExactStep()});
   // Read-only checks on the evaluated meshes, in the geometry worker (never the exact kernel).
-  const interferencePanel=mountInterferencePanel(shell,{document:()=>session.state.document,check:(doc,request,signal)=>client.checkInterference(doc,request,signal),select:ids=>session.select(ids)});
+  const interferencePanel=mountInterferencePanel(shell,viewHost,{show:triangles=>viewport.showFinding(triangles&&{lines:[],triangles,points:[]},true,OVERLAP_COLOUR),document:()=>session.state.document,check:(doc,request,signal)=>client.checkInterference(doc,request,signal),select:ids=>session.select(ids)});
+  session.subscribe(()=>interferencePanel.changed());
   const meshMeasurePanel=mountMeshMeasurePanel(shell,{document:()=>session.state.document,selection:selectedRoots,inspect:(doc,signal)=>client.inspectMeshes(doc,signal)});
   // Parameter sweep: a tapped case is built in the worker and shown in the view without committing it.
   let sweepPreview=0;
@@ -2282,6 +2286,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       case 'assembly':assemblyPanel.open('groups');break;
       case 'explode-view':assemblyPanel.showExploded();break;
       case 'configurations':assemblyPanel.open('configurations');break;
+      case 'parts-list':assemblyPanel.open('parts');break;
       case 'mechanism-check':assemblyPanel.open('mechanism');break;
       case 'mates':assemblyPanel.open('mates');break;
       case 'linked-copy':message.textContent=await assemblyPanel.placeLinkedCopies(1);break;

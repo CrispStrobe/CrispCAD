@@ -262,6 +262,7 @@ export async function createCodeHost(options={}){
  }};
  // Assemblies: body bounds (explode auto) and the mechanism check, beside the meshes in the geometry thread.
  const assembly={
+  async volumes(document,signal){return new Map((await geometry.evaluate(document,signal)).bodies.map(b=>[b.id,b.volume]));},
   async bounds(document,signal){return (await geometry.evaluate(document,signal)).bodies.map(b=>({id:b.id,bounds:b.bounds}));},
   async mechanism(document,settings,signal){return (await geometry.evaluate(document,signal,undefined,{kind:'mechanism',options:settings})).report;},
  };

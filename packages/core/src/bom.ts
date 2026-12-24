@@ -78,3 +78,11 @@ export function bomCsv(report:BomReport):string{
  const header=['item','quantity','name','kind','material','density_kg_m3','color','volume_mm3','mass_g','total_mass_g','group','bodies'];
  return [header,...report.rows.map(row=>[row.item,row.quantity,row.name,row.kind,row.materialName,row.densityKgM3,row.color,+row.volumeMm3.toFixed(6),+row.massG.toFixed(6),+row.totalMassG.toFixed(6),row.group?.join(' / ')??'',row.bodies.join(' ')])].map(line=>line.map(cell).join(',')).join('\r\n')+'\r\n';
 }
+/** A Markdown table with the totals below, for notes and pages. */
+export function bomMarkdown(report:BomReport):string{
+ if(!report.rows.length)return formatBom(report)+'\n';
+ const cell=(value:string|number)=>String(value).replace(/\\/g,'\\\\').replace(/\|/g,'\\|').replace(/[\r\n]+/g,' ');
+ const row=(cells:readonly (string|number)[])=>`| ${cells.map(cell).join(' | ')} |`;
+ return [row([t('No.'),t('Quantity'),t('Name'),t('Material'),t('Mass (g)'),t('Total mass (g)'),t('Group')]),'| ---: | ---: | --- | --- | ---: | ---: | --- |',
+  ...report.rows.map(r=>row([r.item,r.quantity,r.name,r.materialName,fmt(r.massG,2),fmt(r.totalMassG,2),r.group?.join(' / ')??''])),'',t`Total: ${report.totalQuantity} parts, ${fmt(report.totalMassG,2)} g.`,''].join('\n');
+}

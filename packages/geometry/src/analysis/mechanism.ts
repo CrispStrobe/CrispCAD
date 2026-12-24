@@ -22,6 +22,14 @@ function moved(body:BodyMesh,motion:readonly number[]):BodyMesh{
  return {...body,positions,bounds:{min,max}};
 }
 
+/** The solids that pairs of bodies share with the bodies moved as shown (`motions`: world motions by body). Pairs that a joint connects
+ * are left out, as in the sweep: they touch by design. */
+export function overlapsInPose<R extends {interfering:{a:string;b:string}[]}>(interference:(bodies:readonly BodyMesh[],options:{shapes:true;minVolumeMm3:number})=>R,doc:CadDocument,geometry:GeometryResult,motions:Readonly<Record<string,readonly number[]>>):R{
+ const active=new Set(activeRoots(doc)),exempt=jointedPairs(doc);
+ const bodies=geometry.bodies.filter(b=>active.has(b.id)&&!b.reference&&!b.hole&&b.indices.length).map(b=>motions[b.id]?moved(b,motions[b.id]):b);
+ const result=interference(bodies,{shapes:true,minVolumeMm3:1e-3});
+ return {...result,interfering:result.interfering.filter(pair=>!exempt.has(pairKey(pair.a,pair.b)))};
+}
 /**
  * Sweeps `settings.joint` through its range (its limits, a full turn for a hinge without limits,
  * or `settings.range`) in `settings.steps` steps. Pairs a joint connects are exempt (they touch by

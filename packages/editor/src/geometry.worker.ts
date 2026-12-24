@@ -82,6 +82,11 @@ self.onmessage = async (event: MessageEvent<GeometryRequest>) => {
       self.postMessage({request,result:materialMeasures(ready,result.bodies)});
       return;
     }
+    if(event.data.interference?.motions){
+      const {overlapsInPose}=await import('@brickwright/cad-geometry/mechanism');
+      self.postMessage({request,result:overlapsInPose((bodies,options)=>ready.interference(bodies,options),event.data.document,result,event.data.interference.motions)});
+      return;
+    }
     if(event.data.interference){
       self.postMessage({request,result:ready.interference(result.bodies,event.data.interference)});
       return;
