@@ -11,6 +11,8 @@
 import {compileCode,MAX_EXACT_BODY_BREP_CHARS,MAX_STEP_IMPORT_BODIES,MAX_STEP_IMPORT_BYTES,STEP_IMPORT_DISPLAY_TOLERANCE,eulerFromMatrix,exactBodyKey,t} from '@brickwright/cad-core';
 import type {CodeProgram,CodeShape,ExactBody,ExactBodyData,ExactProgress,StepImportOccurrence,Transform,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError,readStepStructure} from '@crispcad/exact-kernel';
+import {bodyOf} from './kept-solids.js';
+import type {KeptSolids} from './kept-solids.js';
 import type {ExactKernel,ExactSolid} from '@crispcad/exact-kernel';
 import {displayTessellation} from './display.js';
 import {checkImported} from './cross-check.js';
@@ -152,7 +154,7 @@ const scriptKey=(program:CodeProgram)=>JSON.stringify(program);
  * not free them; the least recently used ones beyond `capacity` are disposed, never one the current
  * request needs.
  */
-export function createBrepCache(k:ExactKernel,capacity=16){
+export function createBrepCache(k:ExactKernel,capacity=16,kept?:KeptSolids){
  const scripts=new Map<string,MadeScript>();
  const solids=new Map<string,ExactSolid>();
  const read=(node:Pick<ExactBody,'brep'|'measures'>,name:string)=>readStoredBody(k,node,name);
@@ -189,8 +191,12 @@ export function createBrepCache(k:ExactKernel,capacity=16){
   solid(node:ExactBody&{name:string}):ExactSolid{return solids.get(keyOf(node))??read(node,node.name);},
   /** A script's solid with its faces named, when it is one that takes long to build. */
   script(program:CodeProgram):MadeScript|undefined{return scripts.get(scriptKey(program));},
+  /** Joined bodies that took long to build (kept-solids.ts). */
+  kept,
+  /** Whether this cache frees `solid`. */
+  owns(solid:ExactSolid){const body=bodyOf(solid);return [...solids.values(),...[...scripts.values()].map(made=>made.solid)].some(own=>bodyOf(own)===body);},
   get size(){return solids.size;},
-  clear(){for(const {solid} of scripts.values())solid.dispose();scripts.clear();for(const solid of solids.values())solid.dispose();solids.clear();},
+  clear(){kept?.clear();for(const {solid} of scripts.values())solid.dispose();scripts.clear();for(const solid of solids.values())solid.dispose();solids.clear();},
  };
 }
 export type BrepCache=ReturnType<typeof createBrepCache>;

@@ -257,10 +257,27 @@ const sheetCache=(cache:Map<string,ExactSolid>)=>{let sheets=sheetCaches.get(cac
 const smoothBody=(k:ExactKernel,doc:CadDocument,node:Extract<SolidNode,{kind:'mesh'}>,notes:FaceNotes)=>notes.form||!smoothMeshForm(node.positions,node.indices)||numberedMeshes(doc).has(node.id)?undefined:smoothMeshSolid(k,node.positions,node.indices);
 const hasSmoothMesh=(doc:CadDocument,id:string):boolean=>{const node=doc.nodes[id];return node.kind==='mesh'?!node.surface&&!!smoothMeshForm(node.positions,node.indices)&&!numberedMeshes(doc).has(id):modelInputs(node).some(input=>hasSmoothMesh(doc,input));};
 const hasMesh=(doc:CadDocument,id:string):boolean=>doc.nodes[id].kind==='mesh'||modelInputs(doc.nodes[id]).some(input=>hasMesh(doc,input));
+/** What can take long enough to be kept between requests (kept-solids.ts). */
+const KEPT_KINDS=new Set<SolidNode['kind']>(['boolean','pattern','mesh','extrusion','revolution','code','exact-feature']);
 function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:Map<string,ExactSolid>,limits?:ExactFeatureLimits,named=false,breps?:BrepCache,notes:FaceNotes=faceNotes(),checks?:LoweringChecks):ExactSolid{
  const key=named?'named:'+id:id;
  const cached=cache.get(key);if(cached)return cached;
- const node=doc.nodes[id] as SolidNode;
+ const node=doc.nodes[id] as SolidNode,keep=KEPT_KINDS.has(node.kind)&&breps?.kept,made=keep?keep.key(doc,id,bodyId,notes.form):undefined,keepKey=made&&(node.kind==='exact-feature'?JSON.stringify(limits??null):'')+made; // What is too large for one host's limits stays refused there.
+ if(keep&&keepKey!==undefined){
+  const found=keep.find(keepKey,named);
+  if(found){noteAll(notes,found.notes);cache.set(key,found.solid);return found.solid;}
+  // Built with notes of its own, so that they can be kept with it.
+  const own:FaceNotes={...faceNotes(),...(notes.form?{form:notes.form}:{})},started=performance.now(),solid=buildNode(k,doc,id,bodyId,cache,limits,named,breps,own,checks);
+  noteAll(notes,own);if(!breps!.owns(solid))keep.offer(keepKey,named,solid,own,performance.now()-started);return solid;
+ }
+ return buildNode(k,doc,id,bodyId,cache,limits,named,breps,notes,checks);
+}
+/** Adds what was noted on one part to the notes on the whole. */
+function noteAll(to:FaceNotes,from:Pick<FaceNotes,'origins'|'old'|'unsteady'>):void{
+ for(const [name,origin] of from.origins)to.origins.set(name,origin);for(const [name,now] of from.old)to.old.set(name,now);if(from.unsteady)to.unsteady=true;
+}
+function buildNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:Map<string,ExactSolid>,limits:ExactFeatureLimits|undefined,named:boolean,breps:BrepCache|undefined,notes:FaceNotes,checks:LoweringChecks|undefined):ExactSolid{
+ const key=named?'named:'+id:id,node=doc.nodes[id] as SolidNode;
  let solid:ExactSolid,script:{shape:CodeShape;names:ScriptNames}|undefined,smoothed:ExactSolid|undefined;
  try{
   switch(node.kind){
@@ -428,8 +445,9 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     if(limits)checkExactFeatureCost(source,feature.operation,edges,limits);
     try{solid=applyExactFeature(k,doc,source,feature,edges);}
     catch(error){
-     // A rule for the edges (all, or around a face) holds for the body without smooth outlines too.
-     if(references||exactFeatureFaceNames(feature).length||notes.form||!(error instanceof ExactKernelError)||error.code!=='kernel-failure'||!hasSmoothMesh(doc,node.source))throw error;
+     // A rule for the edges (all, or around a face) holds for the body without smooth outlines too. A round too large
+     // for the smooth outline is too large for one of many short edges as well.
+     if(references||exactFeatureFaceNames(feature).length||notes.form||!(error instanceof ExactKernelError)||error.code!=='kernel-failure'||/is too large; the rounds/.test(error.message)||!hasSmoothMesh(doc,node.source))throw error;
      try{source=lowerNode(k,doc,node.source,bodyId,new Map(),limits,named,breps,{...notes,form:'round'},checks);solid=applyExactFeature(k,doc,source,feature,edges);}catch{throw error;}
     }
     checks?.feature(doc,node,feature,source,solid,()=>displayTessellationOf(k,solid,node.name));

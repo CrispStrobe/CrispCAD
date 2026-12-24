@@ -6,6 +6,7 @@
 import {drawingRegions,meshForm,smoothMeshForm,outlineLoss,roundLoop,evaluateExtrusion,evaluatePattern,evaluateRib,evaluateRevolution,featureValue,holeProfile,sketchBulgeArc,sketchBulgeTessellation,smoothLoftCurves,smoothLoftVolume,SMOOTH_LOFT_TOLERANCE,arcSteps,pathContour} from '@brickwright/cad-core';
 import type {CadDocument,CodeProfile,CodeShape,SketchLoop,SketchPoint,SketchProfile,SolidNode,Vec3} from '@brickwright/cad-core';
 import type {CrossSection,Manifold,ManifoldToplevel} from 'manifold-3d';
+import {textOutlineLoss} from './font-profile.js';
 import {sweepFaceting} from './sweep.js';
 import {ribFaceting} from './rib.js';
 import {coilFaceting,threadFaceting} from './helix.js';
@@ -98,6 +99,7 @@ function profileFaceting(p:CodeProfile,tools:FacetingTools):Flat{
    const arc=bulge?sketchBulgeArc(arcs.points[i],arcs.points[(i+1)%arcs.points.length],bulge):undefined;if(!arc)return FLAT;
    const n=arcSteps(arc.sweep,arcs.segments),step=Math.abs(arc.sweep)/n;return {area:arc.radius**2/2*n*(step-Math.sin(step)),sag:arc.radius*(1-Math.cos(step/2))};
   })):FLAT;}
+  case 'text':return textOutlineLoss(p);
   case 'move':case 'rotate':return profileFaceting(p.profile,tools);
   case 'scale':{const f=profileFaceting(p.profile,tools);return {area:f.area*Math.abs(p.vector[0]*p.vector[1]),sag:f.sag*Math.max(...p.vector.map(Math.abs))};}
   case 'affine':{const f=profileFaceting(p.profile,tools),m=p.matrix;return {area:f.area*Math.abs(m[0]*m[4]-m[1]*m[3]),sag:f.sag*Math.max(Math.hypot(m[0],m[3]),Math.hypot(m[1],m[4]))};}

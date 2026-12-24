@@ -46,5 +46,21 @@ export function textProfileOutlines(p:Extract<CodeProfile,{kind:'text'}>):TextOu
  return glyphs.map(outlines=>outlines.map(({start,pieces,points})=>({start:put(start),pieces:pieces.map(piece=>({to:put(piece.to),controls:piece.controls.map(put)})),points:points.map(put)})));
 }
 export const textProfileContours=(p:Extract<CodeProfile,{kind:'text'}>):Point[][][]=>textProfileOutlines(p).map(outlines=>outlines.map(outline=>outline.points));
+/** What the straight sides of a text's curves lose in area, and how far they stand back from them (mm², mm). */
+export function textOutlineLoss(p:Extract<CodeProfile,{kind:'text'}>):{area:number;sag:number}{
+ let area=0,sag=0;const n=p.curveSteps;
+ for(const {start,pieces} of textProfileOutlines(p).flat()){
+  let from=start;
+  for(const {to,controls} of pieces){
+   const [c,d]=controls,bend=(a:Point,b:Point,e:Point)=>Math.hypot(a[0]-2*b[0]+e[0],a[1]-2*b[1]+e[1]);
+   // Between a curve of degree 2 and its chord lies a third of |c × e|; n equal steps leave an n²th of that.
+   if(c&&!d){area+=Math.abs((c[0]-from[0])*(to[1]-from[1])-(c[1]-from[1])*(to[0]-from[0]))/3/n**2;sag=Math.max(sag,bend(from,c,to)/4/n**2);}
+   // Degree 3: no more than its second derivative allows, along the way of its control points.
+   else if(c&&d){const off=.75*Math.max(bend(from,c,d),bend(c,d,to))/n**2;area+=off*(Math.hypot(c[0]-from[0],c[1]-from[1])+Math.hypot(d[0]-c[0],d[1]-c[1])+Math.hypot(to[0]-d[0],to[1]-d[1]));sag=Math.max(sag,off);}
+   from=to;
+  }
+ }
+ return {area,sag};
+}
 /** Letters 1 mm high for text in a drawn sketch, from the left end of the base line. */
 export const sketchLetters=(text:string,font:'sans'|'serif'|'mono')=>textProfileOutlines({kind:'text',text,font,size:1,spacing:1,halign:'left',valign:'baseline',curveSteps:4});

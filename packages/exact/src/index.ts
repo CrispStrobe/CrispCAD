@@ -37,6 +37,7 @@ import {STEP_ROUND_TRIP_TOLERANCE,sha256HexSync} from '@brickwright/cad-core';
 import type {BendReport,FlatPatternReport,FlatPatternRequest,StepEvidence} from '@brickwright/cad-core';
 import {flatPatternOf,sheetChain} from './sheet-metal.js';
 import {surfaceDisplay} from './surfaces.js';
+import {keepSolids} from './kept-solids.js';
 export {detectGridCreases} from './surfaces.js';
 import {buildFreeform} from './freeform.js';
 
@@ -228,11 +229,12 @@ const sameColours=(a:Looks,b:Looks)=>[...new Set([...a.keys(),...b.keys()])].eve
 const stepName=(text:string)=>text.length>0&&text.length<=1000&&![...text].some(c=>c.charCodeAt(0)<32||c.charCodeAt(0)===127);
 
 /** `mesh`: the mesh kernel every result is checked against (cross-check.ts). */
-export function createExactBackendFromKernel(kernel:ExactKernel,mesh:MeshSource,memoryCapBytes=(kernel as Partial<SmlibKernel>).maxMemoryBytes):ExactBackend{
+export function createExactBackendFromKernel(raw:ExactKernel,mesh:MeshSource,memoryCapBytes=(raw as Partial<SmlibKernel>).maxMemoryBytes):ExactBackend{
+ const {kernel,kept}=keepSolids(raw);
  guardKernel(kernel,mesh);
  const info:ExactKernelInfo=Object.freeze({...exactKernelIdentity,smlib:kernel.version,licence:kernel.licence});
  // Imported bodies' B-reps, read once and kept between requests (outside any request's scope).
- const breps=createBrepCache(kernel);
+ const breps=createBrepCache(kernel,undefined,kept);
  const prepare=(input:CadDocument,ids?:readonly string[])=>{
   const doc=validateDocument(input),targets=exactTargets(doc,ids);
   breps.warm(reachable(doc,targets));
