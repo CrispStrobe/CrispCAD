@@ -175,7 +175,7 @@ export type {ReviewSeverity,ModelReviewFinding,ModelReviewSummary,ModelReviewRep
 export {arcSteps,pathContour} from './code-path.js';
 export type {ProfileArcs} from './code-path.js';
 export {meshFaces,MAX_MESH_SOLID_FACES} from './mesh-faces.js';
-export {meshForm,isClosedMesh,meshSolidRefusal} from './mesh-form.js';
+export {meshForm,roundLoop,isClosedMesh,meshSolidRefusal} from './mesh-form.js';
 export type {MeshForm,MeshLoop} from './mesh-form.js';
 export type {MeshFace,MeshFaces} from './mesh-faces.js';
 export {isPrismaticMesh} from './prismatic-mesh.js';
@@ -198,3 +198,4 @@ export type {SweepInputs} from './sweep-feature.js';
 export {layCurveWithKernel,layableSketches,readLaidCurves,laidTogether} from './laid-curve.js';
 export type {CurveSource as CurveOnBodies,MeetRequest} from './laid-curve.js';
 export type {LayRequest} from './laid-curve.js';
+export {woundForm} from './mesh-wound.js';

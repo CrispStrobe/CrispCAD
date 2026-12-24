@@ -11,6 +11,18 @@ Newest first.
 
 ## 2026-12-24
 
+### Round and Bevel on screws, threads, springs and bent tubes (P46, second part)
+
+- `packages/core/src/mesh-wound.ts` (`woundForm`) reads from the points of a mesh that it is one section wound about Z: a thread's
+  ridge, a wire, a bent tube. It asks for equal rows, each turned and moved up alike, and for the volume that follows from them.
+  Only meshes with more than 2,048 flat faces are asked, so bodies that could be rounded before keep their edges. Saved documents
+  do not change and need no new version.
+- `packages/exact/src/mesh-solid.ts` builds these with `exactCoil` or a partial revolve. Spring ends are cut square to the wire,
+  as in the mesh: along the slanted rim of a plain coil no bevel has one width.
+- `packages/exact/src/edge-bevel.ts` bevels the end of a thread with a turned ring when the kernel cannot close the corner at the tip
+  of the ridge. Only where all edges of the end are chosen and its curves are the spirals of a helical flank; a flat cam is not touched.
+- Tests: `tests/wound-mesh.test.ts`. Round on the end of a thread is still refused (PLAN.md P46).
+
 ### Overlaps drawn in the view, joints that keep moving, parts list (P45k, second part)
 
 - `interference(..., {shapes:true})` returns the solid that two bodies share as triangles; `overlapsInPose` does it for bodies moved

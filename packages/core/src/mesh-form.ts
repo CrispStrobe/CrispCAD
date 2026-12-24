@@ -4,6 +4,8 @@
 // edges. As everywhere in the exact kernel, fewer than 16 sides are meant as corners and stay corners.
 import {MAX_MESH_SOLID_FACES,meshFaces,TooManyFaces} from './mesh-faces.js';
 import type {MeshFace,MeshFaces} from './mesh-faces.js';
+import {woundForm} from './mesh-wound.js';
+import type {WoundForm} from './mesh-wound.js';
 import {constructionInputs} from './document.js';
 import type {CadDocument,Vec3} from './document.js';
 import {t} from './i18n.js';
@@ -14,6 +16,7 @@ export type MeshLoop={readonly circle:{readonly at:Vec2;readonly radius:number;/
 export type MeshForm=
  |{readonly kind:'turned';readonly axis:number;readonly at:Vec2;/** Straight sides a turn has in the mesh. */readonly sides:number;/** Closed outlines as (radius, height). */readonly contours:Vec2[][]}
  |{readonly kind:'layers';readonly axis:number;readonly layers:{readonly from:number;readonly to:number;readonly loops:MeshLoop[]}[]}
+ |WoundForm
  |{readonly kind:'faces'}&MeshFaces;
 
 const MIN_SIDES=16,MAX_LAYERS=16;
@@ -27,6 +30,8 @@ function circleOf(points:readonly Vec2[],near:number):{at:Vec2;radius:number;sid
  for(let i=0;i<n;i++){const p=points[i],q=points[(i+1)%n];if(Math.abs(Math.hypot(p[0]-at[0],p[1]-at[1])-radius)>near||Math.abs(Math.hypot(p[0]-q[0],p[1]-q[1])-side)>2*near)return;}
  return {at,radius,sides:n};
 }
+/** A loop as the circle it stands for, or as it is. */
+export const roundLoop=(points:Vec2[],near:number):MeshLoop=>{const circle=circleOf(points,near);return circle?{circle}:{points};};
 /** Without the corners that lie on the straight line between their neighbours. */
 function corners(loop:readonly Vec2[],near:number):Vec2[]{
  return loop.filter((p,i)=>{const a=loop[(i+loop.length-1)%loop.length],b=loop[(i+1)%loop.length],x=b[0]-a[0],y=b[1]-a[1],length=Math.hypot(x,y);return !(length>0)||Math.abs(x*(p[1]-a[1])-y*(p[0]-a[0]))/length>near||(p[0]-a[0])*(b[0]-p[0])+(p[1]-a[1])*(b[1]-p[1])<=0;});
@@ -126,6 +131,8 @@ function findForm(positions:ArrayLike<number>,indices:ArrayLike<number>):MeshFor
  let size=0;for(const p of found.points)size=Math.max(size,...p.map(Math.abs));
  const near=Math.max(1e-5,size*1e-6);
  for(const make of [turned,layered])for(const axis of [2,0,1]){const form=make(found.points,found.faces,axis,near);if(form)return form;}
+ // Wound shapes only where flat faces are too many: what could be rounded before keeps the edges it was rounded at.
+ if(found.faces.length>MAX_MESH_SOLID_FACES){const wound=woundForm(positions,indices);if(wound)return wound;}
  if(found.faces.length>MAX_MESH_SOLID_FACES)throw new TooManyFaces(t`This mesh has more than ${MAX_MESH_SOLID_FACES} flat faces; that is too many for exact edges.`);
  return {kind:'faces',...found};
 }

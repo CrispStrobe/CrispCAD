@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import {createDocument,isClosedMesh,isPrismaticMesh,meshFaces,meshForm,meshSolidRefusal} from '@brickwright/cad-core';
-import type {CadDocument} from '@brickwright/cad-core';
+import type {CadDocument,SolidNode} from '@brickwright/cad-core';
 import {createSmlibKernel} from '@crispcad/exact-kernel';
 import {createExactBackend,lowerDocumentBody} from '@brickwright/cad-exact';
 import {convertValue,plainValue,valueExpression} from '../packages/editor/src/design-inputs.js';
@@ -53,7 +53,9 @@ describe('a closed mesh as flat faces',()=>{
   // A new array: what is known of a mesh is kept by its positions.
   const cut={...open,nodes:{[id]:{...node,positions:[...node.positions],indices:node.indices.slice(3)}}} as CadDocument;
   expect(meshSolidRefusal(cut,id)).toMatch(/not closed/);
-  const spring=createPresetDocument('spring','',{});expect(meshSolidRefusal(spring,spring.roots[0])).toMatch(/too many/);
+  // A spring is a wire on its way (wound-mesh.test.ts); with a dent it is thousands of small faces.
+  const spring=createPresetDocument('spring','',{}),wire=spring.nodes[spring.roots[0]] as Extract<SolidNode,{kind:'mesh'}>;expect(meshSolidRefusal(spring,wire.id)).toBeUndefined();
+  const dented={...spring,nodes:{...spring.nodes,[wire.id]:{...wire,positions:wire.positions.map((v,i)=>i===1500?v+.1:v)}}} as CadDocument;expect(meshSolidRefusal(dented,wire.id)).toMatch(/too many/);
   expect(meshSolidRefusal(createDocument(),'none')).toBeUndefined();
  });
  it('offers Convert to solid only for straight extrusions',()=>{

@@ -3,7 +3,7 @@
 // roundings leaves the corner in the direction of the straight edge below it, so the kernel takes the crease as part of
 // the edge. Along it the angle between the faces falls from 90 degrees to nothing, and no bevel of one width follows that:
 // the kernel refuses. The flat face of the straight edge's bevel is still well defined, and runs out in the rounding.
-// So these edges are cut with a prism; all others go to the kernel as before.
+// So these edges are cut with a prism, and the end of a thread with a turned ring; all others go to the kernel as before.
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ChamferOptions,ExactKernel,ExactSolid,ExactTopology,Vec2,Vec3} from '@crispcad/exact-kernel';
 
@@ -43,6 +43,32 @@ function runOut(k:ExactKernel,{edges,faces}:ExactTopology,index:number,width:num
  const prism=k.extrude(k.profile.polygon([flip?[...corners].reverse():corners]),length+reach[0]+reach[1]+(reach[0]?slack:0)+(reach[1]?slack:0));
  return place(k,prism,x,y,along,[0,1,2].map(i=>start[i]-along[i]*(reach[0]+(reach[0]?slack:0))) as unknown as Vec3);
 }
+/** The turned cut that bevels the end of a thread, as on a lathe: `width` from the crest inwards and along the axis. The outline
+ * of such an end is an arc of the core and the flanks, cut to spirals; at the tip of the ridge no bevel along the edges closes.
+ * Undefined unless all edges of one flat end are chosen and the faces beside its spirals wind on (a flat cam has upright ones). */
+function threadEnd(k:ExactKernel,{edges,faces}:ExactTopology,chosen:readonly number[],width:number):ExactSolid|undefined{
+ const index=faces.findIndex((face,i)=>face.surface==='plane'&&chosen.length>1&&edges.every((e,j)=>e.faces.includes(i)===chosen.includes(j)));if(index<0)return undefined;
+ const normal=unit(faces[index].normal as Vec3),mine=chosen.map(i=>edges[i]),arc=mine.find(e=>e.curve==='circle'),center=arc&&circleMiddle(arc.points as readonly Vec3[]);if(!center)return undefined;
+ const x=unit(sub(arc!.points[0] as Vec3,center)),y=cross(normal,x),polar=(p:Vec3)=>{const d=sub(p,center);return [Math.hypot(dot(d,x),dot(d,y)),Math.atan2(dot(d,y),dot(d,x))] as const;};
+ const outer=Math.max(...mine.flatMap(e=>e.points.map(p=>polar(p as Vec3)[0]))),near=1e-3*outer,full=2*Math.PI;let spirals=0;
+ for(const edge of mine){
+  if(edge.curve==='circle'||edge.curve==='line')continue;
+  // Distance grows evenly with the angle.
+  const at=(edge.points as readonly Vec3[]).map(polar),angles=[at[0][1]];for(let i=1;i<at.length;i++)angles.push(angles[i-1]+at[i][1]-at[i-1][1]-full*Math.round((at[i][1]-at[i-1][1])/full));
+  const last=at.length-1,turn=angles[last]-angles[0],rate=(at[last][0]-at[0][0])/turn;if(!(Math.abs(turn)>.1&&Math.abs(rate)>1e-6))return undefined;
+  if(at.some((p,i)=>Math.abs(p[0]-at[0][0]-rate*(angles[i]-angles[0]))>near))return undefined;
+  const side=edge.faces.find(f=>f!==index),winds=edges.some(e=>e.faces.includes(side!)&&e.points.some(p=>{const [r,a]=polar(p as Vec3),t=((a-angles[0])*Math.sign(turn)%full+full)%full;return t<Math.abs(turn)&&Math.abs(r-at[0][0]-rate*Math.sign(turn)*t)>10*near;}));
+  if(!winds)return undefined;spirals++;
+ }
+ if(!spirals||!(width<outer))return undefined;
+ const over=Math.max(.05,width*.1),ring=k.revolve(k.profile.polygon([[[Math.max(0,outer-width-over),over],[outer+over,-width-over],[outer+over,over]]]),360);
+ return place(k,ring,x,y,normal,center);
+}
+/** The middle of the circle through sampled points. */
+function circleMiddle(points:readonly Vec3[]):Vec3|undefined{
+ if(points.length<3)return undefined;const a=points[0],u=sub(points[Math.floor(points.length/3)],a),v=sub(points[Math.floor(points.length*2/3)],a),n=cross(u,v),nn=dot(n,n);if(!(nn>1e-18))return undefined;
+ const p=cross(n,u),q=cross(v,n),s=dot(v,v)/(2*nn),t=dot(u,u)/(2*nn);return [0,1,2].map(i=>a[i]+p[i]*s+q[i]*t) as unknown as Vec3;
+}
 /** Turn a solid's axes to x, y, z and move its origin. */
 function place(k:ExactKernel,solid:ExactSolid,x:Vec3,y:Vec3,z:Vec3,at:Vec3):ExactSolid{
  const trace=x[0]+y[1]+z[2],angle=Math.acos(Math.max(-1,Math.min(1,(trace-1)/2)));let axis:Vec3=[y[2]-z[1],z[0]-x[2],x[1]-y[0]],out=solid;
@@ -52,23 +78,35 @@ function place(k:ExactKernel,solid:ExactSolid,x:Vec3,y:Vec3,z:Vec3,at:Vec3):Exac
  }
  return k.translate(out,at);
 }
-/** `k.chamfer`, also on straight edges whose end runs into the crease between two roundings. */
+/** The numbers of the chosen edges; those of a face given by its direction are the edges round it. */
+function chosenEdges({edges,faces}:ExactTopology,choice:Exclude<NonNullable<EdgeChoice>,'all'>):readonly number[]|undefined{
+ if('edgeIndices' in choice)return choice.edgeIndices;
+ const way=unit(choice.faceNormal as Vec3),found=faces.flatMap((face,i)=>face.surface==='plane'&&size(sub(unit(face.normal as Vec3),way))<1e-6?[i]:[]);
+ return found.length===1?edges.flatMap((e,i)=>e.faces.includes(found[0])?[i]:[]):undefined;
+}
+/** `k.chamfer`, also on straight edges whose end runs into the crease between two roundings, and on the end of a thread. */
 export function chamferEdges(k:ExactKernel,source:ExactSolid,width:number,edges?:EdgeChoice,options?:ChamferOptions):ExactSolid{
  try{return k.chamfer(source,width,edges,options);}
  catch(error){
-  if(!(error instanceof ExactKernelError)||error.code!=='kernel-failure'||!edges||edges==='all'||!('edgeIndices' in edges))throw error;
-  const topology=k.topology(source),reference=options&&('faceIndices' in options.reference?options.reference.faceIndices:undefined);if(options&&!reference)throw error;
+  if(!(error instanceof ExactKernelError)||error.code!=='kernel-failure'||!edges||edges==='all')throw error;
+  const topology=k.topology(source),chosen=chosenEdges(topology,edges);if(!chosen)throw error;
+  const reference=options&&('faceIndices' in options.reference?options.reference.faceIndices:undefined);if(options&&!reference)throw error;
+  const turned=options?undefined:threadEnd(k,topology,chosen,width);
+  if(turned){
+   const made=k.subtract(source,turned);if(k.solidCount(made)!==k.solidCount(source)||!(k.volume(made)<k.volume(source))||!k.isValid(made))throw error;
+   return made;
+  }
   const beside=(index:number)=>{
    if(!options)return width;if(options.distance2!==undefined)return options.distance2;
    // The angle at the measured face: the bevel, the two faces and the edge make a triangle.
    const [one,two]=topology.edges[index].faces.map(face=>topology.faces[face].normal as Vec3),corner=Math.PI-Math.acos(Math.max(-1,Math.min(1,dot(one,two)))),angle=options.angle*Math.PI/180;return width*Math.sin(angle)/Math.sin(Math.PI-corner-angle);
   };
   const cuts:ExactSolid[]=[],rest:number[]=[];
-  for(const index of edges.edgeIndices){const cut=runOut(k,topology,index,width,reference&&(face=>reference.includes(face)?[width,beside(index)]:undefined));if(cut)cuts.push(cut);else rest.push(index);}
+  for(const index of chosen){const cut=runOut(k,topology,index,width,reference&&(face=>reference.includes(face)?[width,beside(index)]:undefined));if(cut)cuts.push(cut);else rest.push(index);}
   if(!cuts.length)throw error;
-  const box=k.bbox(source),span=Math.min(...topology.edges.filter((_,i)=>edges.edgeIndices.includes(i)).flatMap(e=>e.faces.flatMap(f=>topology.edges.filter(o=>o.faces.includes(f)&&o.curve==='line').map(o=>o.length))),size(sub(box.max as Vec3,box.min as Vec3)));
+  const box=k.bbox(source),span=Math.min(...topology.edges.filter((_,i)=>chosen.includes(i)).flatMap(e=>e.faces.flatMap(f=>topology.edges.filter(o=>o.faces.includes(f)&&o.curve==='line').map(o=>o.length))),size(sub(box.max as Vec3,box.min as Vec3)));
   // The kernel measures whether a width has room; a cut would take whatever is there.
-  if(Math.max(width,...edges.edgeIndices.map(beside))>=span||edges.edgeIndices.some(index=>!(beside(index)>0)))throw error;
+  if(Math.max(width,...chosen.map(beside))>=span||chosen.some(index=>!(beside(index)>0)))throw error;
   const base=rest.length?k.chamfer(source,width,{edgeIndices:rest},options):source,made=k.subtract(base,...cuts);
   if(k.solidCount(made)!==k.solidCount(base)||!(k.volume(made)<k.volume(base)))throw error;
   return made;

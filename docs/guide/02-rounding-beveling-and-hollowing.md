@@ -62,7 +62,7 @@ A closed triangle mesh (`.stl`, `.obj`, `.ply`, `.3mf`, or a part of the shape l
 A grey button says in its tooltip why the body cannot take it:
 
 - The mesh is **not closed**, or faces meet in more than one place: use **Repair mesh** (offered only for such meshes).
-- It has **more than 2,048 flat faces** (screw threads, springs, bent tubes, scans).
+- It has **more than 2,048 flat faces** (scans, for example). Screws, threads, springs and bent tubes from the shape library work. A bevel on the end of a thread is turned, as on a lathe: its size counts from the crest.
 
 ### Converting a flat-extruded mesh (like "Star component 1") to an exact solid
 
