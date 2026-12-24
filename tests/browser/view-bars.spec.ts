@@ -45,6 +45,17 @@ test('a Dovetail and a spring take a round, and a knurled grip says why it does 
  await start(page,'Knurl');await expect(round).toHaveAttribute('aria-disabled','true');await expect(round).toHaveAttribute('title',/Too many small faces/);
 });
 
+test('a heart has one smooth side round each half, and its whole front takes a round',async({page},info)=>{
+ await start(page,'Heart');const {body}=bars(page),m=modelling(page,info);
+ await m.press(body.getByRole('button',{name:'Round',exact:true}));const tool=page.locator('.main[data-tool]');await expect(tool).toBeVisible({timeout:90_000});await page.waitForTimeout(1500);
+ await page.screenshot({path:`test-results/heart-edges-${info.project.name}.png`});await page.keyboard.press('Escape');await expect(tool).toHaveCount(0);
+ if(info.project.use.hasTouch)return;
+ await page.getByRole('button',{name:'Terminal',exact:true}).click();const input=page.getByRole('region',{name:'CAD terminal',exact:true}).getByRole('combobox',{name:'CAD command'});
+ const saved=()=>page.evaluate(()=>{const d=JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!),n=d.nodes[d.roots[0]];return `${d.roots.length} ${n.kind} ${n.id}`;});
+ await expect.poll(saved).toMatch(/^1 mesh /);await input.fill(`fillet 1 "${(await saved()).split(' ')[2]}" --face z`);await input.press('Enter');await expect.poll(saved,{timeout:90_000}).toMatch(/^1 exact-feature /);
+ await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');await page.waitForTimeout(500);await page.screenshot({path:`test-results/heart-round-${info.project.name}.png`});
+});
+
 test('design inputs show a value once, change by dragging and in another unit',async({page},info)=>{
  await start(page,'L bracket');const width=page.getByLabel('Parameter width (mm)',{exact:true});await reveal(page,width,'Properties');await expect(width).toHaveValue('40');
  const depth=page.locator('.design-input').nth(1),a=(await page.locator('.design-input').nth(0).boundingBox())!,b=(await depth.boundingBox())!;expect(Math.abs(a.y-b.y)).toBeLessThan(2);
