@@ -1,10 +1,20 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import {coilStretch,meshFaces,meshForm,roundLoop} from '@brickwright/cad-core';
-import type {MeshForm,MeshLoop} from '@brickwright/cad-core';
+import {coilStretch,meshFaces,meshForm,outlineLoss,roundLoop,smoothMeshForm} from '@brickwright/cad-core';
+import type {MeshCurve,MeshForm,MeshLoop} from '@brickwright/cad-core';
 import {exactCoil} from './helix.js';
+import {nameExtruded} from './face-names.js';
+import type {OutlineSource} from './face-names.js';
 import {ExactKernelError} from '@crispcad/exact-kernel';
-import type {ExactKernel,ExactProfile,ExactSolid,Vec2} from '@crispcad/exact-kernel';
+import type {ExactKernel,ExactProfile,ExactSolid,PathSegment,Vec2} from '@crispcad/exact-kernel';
 
+/** An outline with its arcs and free curves. */
+function curved(k:ExactKernel,points:readonly Vec2[],curves:readonly MeshCurve[]):ExactProfile{
+ const at=(i:number)=>points[i%points.length];
+ return k.profile.path(at(curves[0].from),curves.map(({from,sides,arc,spline,starts,ends}):PathSegment=>{
+  const to=at(from+sides);if(arc)return {kind:'arc',via:at(from+(sides>>1)),to};
+  return spline?{kind:'spline',through:Array.from({length:sides},(_,i)=>at(from+i+1)),...(starts?{startTangent:starts}:{}),...(ends?{endTangent:ends}:{})}:{kind:'line',to};
+ }));
+}
 /** Even-odd: a loop inside an odd number of others is a hole. */
 function region(k:ExactKernel,loops:readonly MeshLoop[]):ExactProfile{
  const holds=(loop:MeshLoop,[x,y]:Vec2)=>'circle' in loop?Math.hypot(x-loop.circle.at[0],y-loop.circle.at[1])<loop.circle.radius
@@ -13,7 +23,7 @@ function region(k:ExactKernel,loops:readonly MeshLoop[]):ExactProfile{
  const nested=loops.map(loop=>({loop,depth:loops.filter(other=>other!==loop&&holds(other,on(loop))).length})).sort((a,b)=>a.depth-b.depth);
  let result:ExactProfile|undefined;
  for(const {loop,depth} of nested){
-  const own='circle' in loop?k.profile.translate(k.profile.circle(loop.circle.radius),loop.circle.at):k.profile.polygon([loop.points]);
+  const own='circle' in loop?k.profile.translate(k.profile.circle(loop.circle.radius),loop.circle.at):loop.curves?curved(k,loop.points,loop.curves):k.profile.polygon([loop.points]);
   result=!result?own:depth%2?k.profile.subtract(result,own):k.profile.union(result,own);
  }
  return result!;
@@ -42,6 +52,34 @@ function wound(k:ExactKernel,form:Extract<MeshForm,{kind:'wound'}>):ExactSolid{
  // exactCoil draws a section out along the axis so that a wire keeps its size; an outline given in the half plane is that already.
  const profile=k.profile.polygon(section.loops.map(loop=>loop.map(([r,z]):Vec2=>[r-radius,z/coilStretch(coil,radius)])));
  return placed(exactCoil(k,profile,coil));
+}
+/** Which curve of which outline a point of the rim lies on: `s<outline>.<curve>.<curves>`, or `c<outline>`. */
+function rimSource(loops:readonly MeshLoop[]):OutlineSource{
+ const parts=loops.flatMap((loop,l)=>{
+  if('circle' in loop)return [{id:`c${l}`,far:([x,y]:readonly [number,number])=>Math.abs(Math.hypot(x-loop.circle.at[0],y-loop.circle.at[1])-loop.circle.radius)}];
+  const {points}=loop,n=points.length,curves=loop.curves??points.map((_,from):MeshCurve=>({from,sides:1}));
+  return curves.map(({from,sides},i)=>({id:`s${l}.${i}.${curves.length}`,far:([x,y]:readonly [number,number])=>{
+   let best=Infinity;for(let j=from;j<from+sides;j++){const [ax,ay]=points[j%n],[bx,by]=points[(j+1)%n],u=bx-ax,v=by-ay,at=Math.max(0,Math.min(1,((x-ax)*u+(y-ay)*v)/(u*u+v*v)));best=Math.min(best,Math.hypot(x-ax-at*u,y-ay-at*v));}return best;
+  }}));
+ });
+ // Every edge of the rim comes from one of them; a curve stands a little off its straight sides.
+ return middle=>{let id='',least=Infinity;for(const part of parts){const d=part.far(middle);if(d<least){least=d;id=part.id;}}return id?{d:0,id}:undefined;};
+}
+/** The straight layers of a mesh with true curves in their outlines, its faces named after them, or undefined where the kernel does not
+ * get the body the mesh shows. */
+export function smoothMeshSolid(k:ExactKernel,positions:ArrayLike<number>,indices:ArrayLike<number>):ExactSolid|undefined{
+ const form=smoothMeshForm(positions,indices);if(form?.kind!=='layers')return;
+ try{
+  let most=0;
+  const layers=form.layers.map(({from,to,loops},i)=>{
+   for(const loop of loops)most+=(to-from)*('circle' in loop?(Math.PI-loop.circle.sides/2*Math.sin(2*Math.PI/loop.circle.sides))*loop.circle.radius**2:loop.curves?outlineLoss(loop.points,loop.curves).area:0);
+   return k.translate(nameExtruded(k,k.extrude(region(k,loops),to-from),rimSource(loops),form.layers.length>1?`l${i}.`:''),[0,0,from]);
+  });
+  const solid=layers.length>1?k.union(layers[0],...layers.slice(1)):layers[0];let volume=0;
+  for(let i=0;i<indices.length;i+=3){const [a,b,c]=[0,1,2].map(j=>[0,1,2].map(x=>positions[3*indices[i+j]+x]));volume+=(a[0]*(b[1]*c[2]-b[2]*c[1])+a[1]*(b[2]*c[0]-b[0]*c[2])+a[2]*(b[0]*c[1]-b[1]*c[0]))/6;}
+  if(Math.abs(k.volume(solid)-volume)>most*1.01+1e-6*volume)return;
+  return turnedTo(k,solid,form.axis);
+ }catch(error){if(error instanceof ExactKernelError)return;throw error;}
 }
 /** The exact solid of a closed mesh: its flat faces, or the round body they stand for (core: mesh-form.ts), unless `facets` asks for the faces. */
 export function meshSolid(k:ExactKernel,positions:ArrayLike<number>,indices:ArrayLike<number>,facets=false):ExactSolid{

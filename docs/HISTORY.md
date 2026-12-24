@@ -11,6 +11,17 @@ Newest first.
 
 ## 2026-12-24
 
+### Smooth outlines of meshes (P46, fifth part)
+
+- `packages/core/src/mesh-curves.ts`: arcs and free curves in the outlines of straight layers. A curve turns by no more than a circle of 16 sides
+  from side to side (at least 4 sides for an arc, 8 for a free curve); where many curve-like sides are left over, the outline stays as it is (gear).
+  Teardrop 68 → 5 faces, heart 66 → 4, crescent 98 → 4, port 132 → 6, lettering “ABC” 541 → under 60, built in half the time.
+- **Saved projects keep their edges.** Mesh faces were named by number. `numberedMeshes(document)` finds every mesh whose faces are named that way
+  anywhere (rounds, mates, drawings, sketches on faces, copies); such a mesh keeps the form it had. Smooth bodies name their faces after the curve
+  that made them (`<mesh>:gs<outline>.<curve>.<curves>`, `gb`, `gt`), so the two can never be mistaken for each other.
+- Where the kernel fails on the smooth form, or gets another volume than the straight sides allow, the older form is used, then the flat faces.
+- Tests: `tests/mesh-curves.test.ts`.
+
 ### Rounds on straight lofts and on the end of a thread (P46, fourth part)
 
 - `packages/exact/src/flat-seams.ts`: where flat faces lie side by side in one plane (the top of a straight loft), the kernel's

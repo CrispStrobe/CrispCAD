@@ -10,9 +10,13 @@ import {constructionInputs} from './document.js';
 import type {CadDocument,SolidNode,Transform,Vec3} from './document.js';
 import {localToWorldPoint} from './simulation.js';
 import {t} from './i18n.js';
+import {outlineCurves} from './mesh-curves.js';
 
 type Vec2=[number,number];
-export type MeshLoop={readonly circle:{readonly at:Vec2;readonly radius:number;/** Straight sides it has in the mesh. */readonly sides:number}}|{readonly points:Vec2[]};
+/** A part of an outline: `sides` straight sides from the point number `from` on. An arc about `at`, a free curve through the
+ * points (with its direction at an end where it runs on into its neighbour), or else one straight side. */
+export interface MeshCurve {readonly from:number;readonly sides:number;readonly arc?:{readonly at:Vec2;readonly radius:number};readonly spline?:true;readonly starts?:Vec2;readonly ends?:Vec2}
+export type MeshLoop={readonly circle:{readonly at:Vec2;readonly radius:number;/** Straight sides it has in the mesh. */readonly sides:number}}|{readonly points:Vec2[];/** Only in smooth forms (smoothMeshForm): the curves it stands for. */readonly curves?:readonly MeshCurve[]};
 /** Coordinates run along the axis `axis` (0 to 2) and, across it, along the next two axes in turn. */
 export type MeshForm=
  |{readonly kind:'turned';readonly axis:number;readonly at:Vec2;/** Straight sides a turn has in the mesh. */readonly sides:number;/** Closed outlines as (radius, height). */readonly contours:Vec2[][]}
@@ -91,7 +95,7 @@ function turned(points:readonly Vec3[],faces:readonly MeshFace[],axis:number,nea
  return contours?.length&&contours.every(c=>c.length>=3)?{kind:'turned',axis,at,sides,contours}:undefined;
 }
 
-function layered(points:readonly Vec3[],faces:readonly MeshFace[],axis:number,near:number):MeshForm|undefined{
+function layered(points:readonly Vec3[],faces:readonly MeshFace[],axis:number,near:number,smooth=false):MeshForm|undefined{
  const flat=(v:number):Vec2=>[points[v][(axis+1)%3],points[v][(axis+2)%3]],upright:MeshFace[]=[],levels:number[]=[];
  for(const face of faces){
   const h=face.outer.map(v=>points[v][axis]),low=Math.min(...h),high=Math.max(...h);
@@ -99,7 +103,7 @@ function layered(points:readonly Vec3[],faces:readonly MeshFace[],axis:number,ne
   upright.push(face);
  }
  levels.sort((a,b)=>a-b);if(levels.length<2)return;
- const layers:{from:number;to:number;loops:MeshLoop[]}[]=[];let round=false;
+ const layers:{from:number;to:number;loops:MeshLoop[]}[]=[];let round=false,curved=false;
  for(let l=1;l<levels.length;l++){
   const from=levels[l-1],to=levels[l],middle=(from+to)/2,ids=new Map<string,number>(),places:Vec2[]=[],segments:[number,number][]=[];
   const place=(p:Vec2)=>{for(const x of [0,-1,1])for(const y of [0,-1,1]){const found=ids.get(`${Math.round(p[0]/near/4)+x},${Math.round(p[1]/near/4)+y}`);if(found!==undefined&&Math.hypot(places[found][0]-p[0],places[found][1]-p[1])<=2*near)return found;}ids.set(`${Math.round(p[0]/near/4)},${Math.round(p[1]/near/4)}`,places.length);return places.push(p)-1;};
@@ -116,10 +120,10 @@ function layered(points:readonly Vec3[],faces:readonly MeshFace[],axis:number,ne
    for(let i=0;i<cuts.length;i+=2){const s:[number,number]=[place(cuts[i]),place(cuts[i+1])];if(s[0]===s[1])return;segments.push(s);}
   }
   const found=closed(segments);if(!found?.length)return;
-  const loops=found.map((loop):MeshLoop=>{const outline=corners(loop.map(v=>places[v]),near),circle=circleOf(outline,near);if(circle)round=true;return circle?{circle}:{points:outline};});
+  const loops=found.map((loop):MeshLoop=>{const outline=corners(loop.map(v=>places[v]),near),circle=circleOf(outline,near);if(circle)round=true;if(circle)return {circle};const curves=smooth?outlineCurves(outline,near):undefined;if(curves)curved=true;return {points:outline,...(curves?{curves}:{})};});
   layers.push({from,to,loops});
  }
- return round?{kind:'layers',axis,layers}:undefined;
+ return (smooth?curved:round)?{kind:'layers',axis,layers}:undefined;
 }
 
 const forms=new WeakMap<object,MeshForm>();
@@ -138,6 +142,35 @@ function findForm(positions:ArrayLike<number>,indices:ArrayLike<number>):MeshFor
  return {kind:'faces',...found};
 }
 
+const smooth=new WeakMap<object,{form?:MeshForm}>();
+/** The same mesh with the arcs and free curves in its outlines, or undefined when it has none. */
+export function smoothMeshForm(positions:ArrayLike<number>,indices:ArrayLike<number>):MeshForm|undefined{
+ let kept=smooth.get(positions);
+ if(!kept){
+  kept={};smooth.set(positions,kept);
+  if(indices.length/3<=MAX_TRIANGLES)try{
+   const plain=meshForm(positions,indices);
+   if(plain.kind==='faces'||plain.kind==='layers'){
+    const {points,faces}=plain.kind==='faces'?plain:meshFaces(positions,indices,MAX_TRIANGLES);let size=0;for(const p of points)size=Math.max(size,...p.map(Math.abs));
+    for(const axis of plain.kind==='layers'?[plain.axis]:[2,0,1]){const form=layered(points,faces,axis,Math.max(1e-5,size*1e-6),true);if(form){kept.form=form;break;}}
+   }
+  }catch{/* Not a solid: meshForm says why. */}
+ }
+ return kept.form;
+}
+const numbered=new WeakMap<CadDocument,Set<string>>();
+/** The meshes whose faces are named by number somewhere in a document (rounds, mates, drawings, sketches on faces). The numbers count
+ * the faces as they were before outlines became smooth, so such a mesh keeps them: another edge must never take the place of the chosen one. */
+export function numberedMeshes(document:CadDocument):ReadonlySet<string>{
+ const known=numbered.get(document);if(known)return known;
+ const found=new Set<string>(),look=(value:unknown):void=>{
+  if(typeof value==='string'){if(value.length<4000)for(const match of value.matchAll(/([a-zA-Z0-9][a-zA-Z0-9_-]*)(?:[:=]f\d|~mesh\.)/g))if(document.nodes[match[1]]?.kind==='mesh')found.add(match[1]);}
+  else if(Array.isArray(value)){if(typeof value[0]!=='number')value.forEach(look);}
+  else if(value&&typeof value==='object'&&!ArrayBuffer.isView(value))Object.values(value).forEach(look);
+ };
+ const {nodes,...rest}=document;look(rest);for(const node of Object.values(nodes))if(node.kind!=='mesh')look(node);
+ if(Object.isFrozen(document))numbered.set(document,found);return found;
+}
 const known=new WeakMap<object,{closed:boolean;reason?:string}>();
 function checked(positions:readonly number[],indices:readonly number[]){
  let result=known.get(positions);

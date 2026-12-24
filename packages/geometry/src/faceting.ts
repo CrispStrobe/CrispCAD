@@ -3,7 +3,7 @@
 // primitive's own error is known (a circle with n sides has (n/2)·sin(2π/n)·r² instead of π·r²), and it carries
 // through joins, cuts and intersections: where two such results differ, at least one of their parts differs. So the
 // errors of the parts, added up, are the most the volume of any combination can be off. No factor for safety is in here.
-import {drawingRegions,meshForm,roundLoop,evaluateExtrusion,evaluatePattern,evaluateRib,evaluateRevolution,featureValue,holeProfile,sketchBulgeArc,sketchBulgeTessellation,smoothLoftCurves,smoothLoftVolume,SMOOTH_LOFT_TOLERANCE,arcSteps,pathContour} from '@brickwright/cad-core';
+import {drawingRegions,meshForm,smoothMeshForm,outlineLoss,roundLoop,evaluateExtrusion,evaluatePattern,evaluateRib,evaluateRevolution,featureValue,holeProfile,sketchBulgeArc,sketchBulgeTessellation,smoothLoftCurves,smoothLoftVolume,SMOOTH_LOFT_TOLERANCE,arcSteps,pathContour} from '@brickwright/cad-core';
 import type {CadDocument,CodeProfile,CodeShape,SketchLoop,SketchPoint,SketchProfile,SolidNode,Vec3} from '@brickwright/cad-core';
 import type {CrossSection,Manifold,ManifoldToplevel} from 'manifold-3d';
 import {sweepFaceting} from './sweep.js';
@@ -43,7 +43,7 @@ function turning(rings:readonly Ring[],outwards:boolean):number{
 }
 /** A mesh whose round forms the exact kernel builds as true ones (core: mesh-form.ts). */
 function meshFaceting(node:Extract<SolidNode,{kind:'mesh'}>):Faceting{
- let form:ReturnType<typeof meshForm>;try{form=meshForm(node.positions,node.indices);}catch{return NONE;}
+ let form:ReturnType<typeof meshForm>;try{form=smoothMeshForm(node.positions,node.indices)??meshForm(node.positions,node.indices);}catch{return NONE;}
  if(form.kind==='turned'){const {sides,contours}=form;return {volume:contours.reduce((sum,ring)=>sum+moment([ring]),0)*2*lost(sides),sag:stand(sides)*reachOf(contours)};}
  if(form.kind==='wound'){
   const {section,radius,turns,steps}=form,way=2*Math.PI*radius*turns;
@@ -52,7 +52,7 @@ function meshFaceting(node:Extract<SolidNode,{kind:'mesh'}>):Faceting{
   const outside=section.loops.reduce((sum,loop)=>{const turn=Math.sign(loop.reduce((v,p,i)=>{const q=loop[(i+1)%loop.length];return v+p[0]*q[1]-q[0]*p[1];},0));return sum+loop.reduce((v,p,i)=>{const q=loop[(i+1)%loop.length],up=(q[1]-p[1])*turn;return v+(up>0?up*(p[0]*p[0]+p[0]*q[0]+q[0]*q[0])/3:0);},0);},0);
   return {volume:outside*lost(steps)*turns+section.loops.reduce((sum,loop)=>{const round=roundLoop(loop,1e-5*Math.max(1,radius));return sum+('circle' in round?lost(loop.length)*round.circle.radius**2*way:0);},0),sag:stand(steps)*reachOf(section.loops)};
  }
- if(form.kind==='layers')return total(form.layers.flatMap(({from,to,loops})=>loops.flatMap(loop=>'circle' in loop?[{volume:lost(loop.circle.sides)*loop.circle.radius**2*(to-from),sag:stand(loop.circle.sides)*loop.circle.radius}]:[])));
+ if(form.kind==='layers')return total(form.layers.flatMap(({from,to,loops})=>loops.flatMap(loop=>'circle' in loop?[{volume:lost(loop.circle.sides)*loop.circle.radius**2*(to-from),sag:stand(loop.circle.sides)*loop.circle.radius}]:loop.curves?[(({area,sag})=>({volume:area*(to-from),sag}))(outlineLoss(loop.points,loop.curves))]:[])));
  return NONE;
 }
 /** ∫ r dA of the region between the outlines: its way round the axis, in radians, makes the volume. */

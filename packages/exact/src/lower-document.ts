@@ -8,11 +8,11 @@
 // the body and the feature. A closed mesh is the solid of its own flat faces (mesh-solid.ts).
 import {lowerLoft} from './loft.js';
 import {exactRib} from './rib.js';
-import {t,drawingRegions,modelInputs,crowdedMeshes,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,resolveEdgeGroup,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,ExactEdgeGroupError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRib,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
+import {t,smoothMeshForm,numberedMeshes,drawingRegions,modelInputs,crowdedMeshes,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,resolveEdgeGroup,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,ExactEdgeGroupError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRib,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
 import type {CadDocument,CodeShape,DrawnLoop,EvaluatedExactFeature,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactNeutralPlane,PlanarSketch,SketchLoop,SketchPoint,SolidNode,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactProfile,ExactSolid,NeutralPlane,PathSegment} from '@crispcad/exact-kernel';
-import {meshSolid} from './mesh-solid.js';
+import {meshSolid,smoothMeshSolid} from './mesh-solid.js';
 import {overlapCorners} from './corner-touch.js';
 import {lowerCodeShape,revolveProfile} from './lower-cad-script.js';
 import {nameExtruded,nameFeatureFaces,nameRevolved,polygonSource,scriptNames,settledNames,shiftedSource,sketchSource,steadyOrder} from './face-names.js';
@@ -106,8 +106,8 @@ function rotateXYZ(k:ExactKernel,solid:ExactSolid,degrees:readonly number[]):Exa
 
 /** What naming the faces of a lowered body noted down. */
 export interface FaceNotes {
- /** Take meshes by their flat faces, without the round forms these stand for. */
- facets?:boolean;
+ /** Take meshes by their flat faces ('flat'), or with their circles but without other curves ('round'). */
+ form?:'round'|'flat';
  /** Where certain, the operation that made a face (ExactFaceOrigin), by face name. */
  readonly origins:Map<string,string>;
  /** `<leaf>:f<k>` as documents before version 59 numbered the faces of leaves that have had names since, in
@@ -119,8 +119,10 @@ export interface FaceNotes {
 export const faceNotes=():FaceNotes=>({origins:new Map(),old:new Map()});
 /** Leaf constructions: their faces get names when the result must carry them (exact-edge-references.ts). */
 const LEAF_KINDS=new Set(['box','cylinder','sphere','hole','code','extrusion','revolution','loft','exact-body','mesh']);
-function nameLeafFaces(k:ExactKernel,solid:ExactSolid,node:SolidNode,notes:FaceNotes,script?:{shape:CodeShape;names:ScriptNames}):ExactSolid{
+function nameLeafFaces(k:ExactKernel,solid:ExactSolid,node:SolidNode,notes:FaceNotes,script?:{shape:CodeShape;names:ScriptNames},smooth=false):ExactSolid{
  const topology=k.topology(solid),{faces}=topology,{id}=node;
+ // A mesh with smooth outlines: its faces are named after them, and no number ever stood for one of them.
+ if(smooth){notes.unsteady=true;return k.nameFaces(solid,settledNames(topology).map(name=>exactMadeFaceName(id,name)));}
  if(NUMBERED_FACE_KINDS.has(node.kind)){
   if(node.kind!=='exact-body')for(const face of faces)notes.origins.set(exactFaceName(id,face.index),`${id}~${node.kind}.${face.index}/${faces.length}`);
   return k.nameFaces(solid,faces.map(face=>exactFaceName(id,face.index)));
@@ -250,12 +252,15 @@ function applyExactFeature(k:ExactKernel,doc:CadDocument,source:ExactSolid,featu
 /** Sheets lowered in one request, next to its solids. */
 const sheetCaches=new WeakMap<Map<string,ExactSolid>,Map<string,ExactSheet>>();
 const sheetCache=(cache:Map<string,ExactSolid>)=>{let sheets=sheetCaches.get(cache);if(!sheets){sheets=new Map();sheetCaches.set(cache,sheets);}return sheets;};
+/** A mesh as a body with smooth outlines, unless something in the document counts its faces as they were without them. */
+const smoothBody=(k:ExactKernel,doc:CadDocument,node:Extract<SolidNode,{kind:'mesh'}>,notes:FaceNotes)=>notes.form||!smoothMeshForm(node.positions,node.indices)||numberedMeshes(doc).has(node.id)?undefined:smoothMeshSolid(k,node.positions,node.indices);
+const hasSmoothMesh=(doc:CadDocument,id:string):boolean=>{const node=doc.nodes[id];return node.kind==='mesh'?!node.surface&&!!smoothMeshForm(node.positions,node.indices)&&!numberedMeshes(doc).has(id):modelInputs(node).some(input=>hasSmoothMesh(doc,input));};
 const hasMesh=(doc:CadDocument,id:string):boolean=>doc.nodes[id].kind==='mesh'||modelInputs(doc.nodes[id]).some(input=>hasMesh(doc,input));
 function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:Map<string,ExactSolid>,limits?:ExactFeatureLimits,named=false,breps?:BrepCache,notes:FaceNotes=faceNotes(),checks?:LoweringChecks):ExactSolid{
  const key=named?'named:'+id:id;
  const cached=cache.get(key);if(cached)return cached;
  const node=doc.nodes[id] as SolidNode;
- let solid:ExactSolid,script:{shape:CodeShape;names:ScriptNames}|undefined;
+ let solid:ExactSolid,script:{shape:CodeShape;names:ScriptNames}|undefined,smoothed:ExactSolid|undefined;
  try{
   switch(node.kind){
    case 'box':solid=k.box(node.size);break;
@@ -371,8 +376,11 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     try{solid=touching?join(new Map(),notes,touching):join(cache,notes);}
     catch(error){
      // Round forms found in meshes can touch where their flat faces cross cleanly: then the flat faces are used.
-     if(notes.facets||!(error instanceof ExactKernelError)||error.code!=='kernel-failure'||!hasMesh(doc,id))throw error;
-     try{solid=join(new Map(),{...notes,facets:true},touching??doc);}catch{throw error;}
+     if(notes.form==='flat'||!(error instanceof ExactKernelError)||error.code!=='kernel-failure'||!hasMesh(doc,id))throw error;
+     // First the form saved face numbers stand for, so that numbers chosen on either result keep their meaning.
+     const lesser=(['round','flat'] as const).slice(notes.form||!hasSmoothMesh(doc,id)?1:0);let found:ExactSolid|undefined;
+     for(const form of lesser)try{found=join(new Map(),{...notes,form},touching??doc);break;}catch{/* The next one, or the first error. */}
+     if(!found)throw error;solid=found;
     }
     break;
    }
@@ -392,7 +400,7 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
      break;
     }
     const references=isEdgeReferences(feature.edges)?feature.edges.references:undefined;
-    const source=lowerNode(k,doc,node.source,bodyId,cache,limits,named||!!references||!!feature.sheet||!!feature.sketchId||exactFeatureFaceNames(feature).length>0,breps,notes,checks);
+    let source=lowerNode(k,doc,node.source,bodyId,cache,limits,named||!!references||!!feature.sheet||!!feature.sketchId||exactFeatureFaceNames(feature).length>0,breps,notes,checks);
     checks?.body(doc,node.source,source);
     if(feature.sheet){
      solid=applySheetMetal(k,doc,source,id,feature.sheet,{edges:()=>resolveFeatureEdges(k,doc,source,references!),faces:choices=>featureFaces(k,doc,source,choices),profile:sketch=>sketchProfile(k,sketch,doc)});
@@ -408,7 +416,12 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     const edges=references?{edgeIndices:featureEdges(k,doc,node,source,references,notes)}:feature.edges as 'all'|{faceNormal:Vec3;outermost?:true}|undefined;
     // Refuse a job that is too large for this host before the kernel runs it (see limits.ts).
     if(limits)checkExactFeatureCost(source,feature.operation,edges,limits);
-    solid=applyExactFeature(k,doc,source,feature,edges);
+    try{solid=applyExactFeature(k,doc,source,feature,edges);}
+    catch(error){
+     // A rule for the edges (all, or around a face) holds for the body without smooth outlines too.
+     if(references||exactFeatureFaceNames(feature).length||notes.form||!(error instanceof ExactKernelError)||error.code!=='kernel-failure'||!hasSmoothMesh(doc,node.source))throw error;
+     try{source=lowerNode(k,doc,node.source,bodyId,new Map(),limits,named,breps,{...notes,form:'round'},checks);solid=applyExactFeature(k,doc,source,feature,edges);}catch{throw error;}
+    }
     checks?.feature(doc,node,feature,source,solid,()=>displayTessellationOf(k,solid,node.name));
     if(named||references||exactFeatureFaceNames(feature).length)solid=nameFeatureFaces(k,solid,source,node.id,feature.operation,feature.size);
     if(isRounding(feature.operation))keepSheetPart(source,solid);
@@ -430,10 +443,10 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     solid=base;break;
    }
    case 'surface':return unsupported(sheetMessage(node));
-   case 'mesh':solid=node.surface?unsupported('Reference surfaces have no exact solid.'):meshSolid(k,node.positions,node.indices,notes.facets);break;
+   case 'mesh':solid=node.surface?unsupported('Reference surfaces have no exact solid.'):(smoothed=smoothBody(k,doc,node,notes))??meshSolid(k,node.positions,node.indices,notes.form==='flat');break;
    default:return unsupported(`'${(node as {kind:string}).kind}' has no exact lowering.`);
   }
-  if(named&&LEAF_KINDS.has(node.kind))solid=nameLeafFaces(k,solid,node,notes,script);
+  if(named&&LEAF_KINDS.has(node.kind))solid=nameLeafFaces(k,solid,node,notes,script,!!smoothed);
   const {scale,rotation,position}=node.transform,own=solid;
   if(scale.some(v=>v!==1))solid=k.scale(solid,scale);
   solid=rotateXYZ(k,solid,rotation);

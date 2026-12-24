@@ -85,10 +85,8 @@ joint; a real weighed and timed print against the estimate. **Done when** each m
 - The knurled grip is refused at once: its bars start in pairs at the same points and leave slivers (3e-9 mm²) the kernel cannot use, also as smooth lofts. **Done when** new grips are made of bars that do not start together, and take a bevel on their rim.
 - A large QR code (291 bars) takes about 14 s to become exact, a small one 3 s. **Done when** the large one takes under 5 s, e.g. joined row by row.
 - Rims in unions of turned and other parts (nut, name tag) stay faceted.
-- Outlines that are partly round stay faceted: arcs (teardrop, the tips of a gear), and free curves (heart: Béziers, gear flanks: involutes), which need splines.
-  Mesh faces are referenced by number (`nameLeafFaces`), so a new form would let saved rounds find other edges. First: name the faces of new forms
-  differently, and keep a mesh whose numbered faces are referenced anywhere in the document faceted. **Done when** teardrop and heart have one smooth
-  side face, and a project saved with a round on a chosen edge of either keeps that edge (test with a stored document).
+- The gear stays faceted (`mesh-curves.ts` refuses it): its roots come in few, uneven steps. **Done when** a new gear has one face per flank, tip
+  and root, and takes a 0.3 mm bevel on its rim.
 
 **P41. Small follow-ups (each S, take along).**
 - P23: kernel faults still in USD BRep 1.0.2 (elbow with a ball, refused by the P23a guard; non-square rounded corners up to
