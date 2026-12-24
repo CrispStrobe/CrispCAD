@@ -5,7 +5,7 @@
 // the planetary gear preset.
 import {readFileSync} from 'node:fs';
 import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
-import {activeRoots,formatMechanismReport,configuredDocument,createCadSession,createCommandJournal,createCommandRunner,createDocument,createPlanetaryDocument,documentGeometryKey,explodeOffsets,generateModelSource,groupBodies,identityTransform,parseDocument,planetaryLayout,planMechanism,mechanismPose,applyMotion,runStepImport,serializeDocument,setLocale,stepImportGroups,validateDocument} from '@brickwright/cad-core';
+import {activeRoots,faceLooks,formatMechanismReport,configuredDocument,createCadSession,createCommandJournal,createCommandRunner,createDocument,createPlanetaryDocument,documentGeometryKey,explodeOffsets,generateModelSource,groupBodies,identityTransform,parseDocument,planetaryLayout,planMechanism,mechanismPose,applyMotion,runStepImport,serializeDocument,setLocale,stepImportGroups,validateDocument} from '@brickwright/cad-core';
 import type {AssemblyHost,CadDocument,ExactCommandHost} from '@brickwright/cad-core';
 import {checkMechanism,createGeometryKernel} from '@brickwright/cad-geometry';
 import type {GeometryKernel} from '@brickwright/cad-geometry';
@@ -92,8 +92,11 @@ describe('STEP product structure',()=>{
   const bytes=readFileSync('library/sources/adafruit-electronics/4739 MPM3610 5V Buck.step');
   const done=await runStepImport(session,host,{name:'4739 MPM3610 5V Buck.step',bytes});
   const doc=session.state.document,groups=doc.assembly!.groups!;
-  // Three components repeat an earlier one (exact kernel 0.1.12): linked instances (version 51).
-  expect(doc.version).toBe(51);
+  // Three components repeat an earlier one (exact kernel 0.1.12): linked instances (version 51). Some components have
+  // faces of a second colour, such as the metal ends of a resistor (version 103).
+  const painted=doc.roots.filter(id=>faceLooks(doc,id).size);
+  expect(painted.map(id=>doc.nodes[id].name)).toContain('0603-NO:R1');expect(new Set(painted.flatMap(id=>[...faceLooks(doc,id).values()].map(look=>look.color))).size).toBeGreaterThan(0);
+  expect(doc.version).toBe(103);
   expect(doc.roots).toHaveLength(23);
   const instances=doc.roots.filter(id=>doc.nodes[id].kind==='instance');
   expect(instances).toHaveLength(3);

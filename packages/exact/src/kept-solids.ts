@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Solids that took long to build, kept between requests: a bevel on a knurled grip lists its edges, builds the
 // feature and measures it, and each of these requests would join the same ridges again.
-import {documentGeometryKey,isEdgeReferences,isOldEdgeReference,isSurfaceOperation,identityTransform,modelInputs,numberedMeshes} from '@brickwright/cad-core';
+import {documentGeometryKey,isOldFaceName,isSurfaceOperation,identityTransform,modelInputs,numberedMeshes} from '@brickwright/cad-core';
 import type {CadDocument,SolidNode} from '@brickwright/cad-core';
 import type {ExactKernel,ExactSolid,ExactTopology,SmlibKernel} from '@crispcad/exact-kernel';
 import type {FaceNotes} from './lower-document.js';
@@ -25,6 +25,15 @@ export const bodyOf=(solid:ExactSolid):unknown=>(solid as unknown as {part?:unkn
 /** What the mesh kernel can only follow with the exact display of a step in between: that is made while lowering. */
 const STEPS=new Set<SolidNode['kind']>(['exact-feature','loft','surface','rib']);
 
+const counting=new WeakMap<CadDocument,boolean>();
+/** Whether anything in a document names a face by its number from before version 59. What such a number means is judged by the
+ * order the kernel finds in each evaluation, so its bodies are built for every request, as they were. */
+function countsFaces(doc:CadDocument):boolean{
+ const known=counting.get(doc);if(known!==undefined)return known;
+ const look=(value:unknown):boolean=>typeof value==='string'?value.length<4000&&(value.match(/[a-zA-Z0-9][a-zA-Z0-9_-]*:f\d+/g)??[]).some(name=>isOldFaceName(doc,name))
+  :Array.isArray(value)?typeof value[0]!=='number'&&value.some(look):!!value&&typeof value==='object'&&!ArrayBuffer.isView(value)&&Object.values(value).some(look);
+ const found=look(doc);if(Object.isFrozen(doc))counting.set(doc,found);return found;
+}
 const slot=(key:string,named:boolean)=>(named?'named ':'plain ')+key;
 /** `kernel` with scopes that leave the solids offered to `kept` alive, and the solids themselves. */
 export function keepSolids(k:ExactKernel,worthMs=WORTH_MS):{kernel:ExactKernel;kept:KeptSolids}{
@@ -34,13 +43,13 @@ export function keepSolids(k:ExactKernel,worthMs=WORTH_MS):{kernel:ExactKernel;k
   key(doc,id,top,form){
    // Exact steps on top of a body, with nothing joined to them: nobody asks the mesh kernel about those.
    for(let at=top;at!==id;){const node=doc.nodes[at];if(node?.kind!=='exact-feature'||isSurfaceOperation(node.operation)){if(doc.nodes[id].kind==='exact-feature')return undefined;break;}at=node.source;}
+   if(countsFaces(doc))return undefined;
    const nodes:Record<string,SolidNode>={};let steps=false;
    const visit=(at:string)=>{if(nodes[at])return;const node=doc.nodes[at];nodes[at]=node;if(STEPS.has(node.kind))steps=true;else modelInputs(node).forEach(visit);};
    let base=id;
    for(let node=doc.nodes[base];node.kind==='exact-feature';node=doc.nodes[base]){
     if(isSurfaceOperation(node.operation))return undefined;
-    // Its drawing is made from the solid; only edges chosen in an old version are looked up in it (featureEdges).
-    const {display,...rest}=node;nodes[base]=isEdgeReferences(node.edges)&&node.edges.references.some(edge=>isOldEdgeReference(doc,edge))?node:rest as SolidNode;base=node.source;
+    const {display:_,...rest}=node;nodes[base]=rest as SolidNode;base=node.source; // Its drawing is made from the solid.
    }
    visit(base);
    if(steps)return undefined;

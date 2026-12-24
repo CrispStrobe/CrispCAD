@@ -16,7 +16,8 @@ Newest first.
 - **Solids are kept between requests** (`packages/exact/src/kept-solids.ts`, `tests/kept-solids.test.ts`). Listing the edges of a body, building a bevel
   on it and measuring it are three requests, and each built the whole body again. Now up to six solids that took more than 250 ms stay in the kernel
   until a part of them changes; the faces and edges of a solid are read once. A step that something is joined to is not kept, because the check against
-  the mesh kernel needs the drawing made while it is built. Processor seconds before and after, knurled grip: bevel on the rim 22 → 8, measuring it
+  the mesh kernel needs the drawing made while it is built. Nothing is
+  kept for documents that count faces as before version 59: there the kernel's order in each evaluation decides what a number means. Processor seconds before and after, knurled grip: bevel on the rim 22 → 8, measuring it
   26 → 8, a second bevel 5. The first build stays at 20 s, 11–12 s of it one join; the order of joining makes no difference.
 - **A round or bevel too large for its edges** is refused at once. The body was built again with flat outlines first (name tag: 11 → 4 s).
 - **Fixed: text in a script had no exact edges.** The check against the mesh kernel took letters for straight ones, so every text with a round letter was

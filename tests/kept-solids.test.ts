@@ -59,6 +59,10 @@ describe('solids kept between requests',()=>{
   const {request,count}=setup(),doc=beveled();doc.nodes.c=node('c',{kind:'box',size:[2,2,30]});doc.nodes.j=node('j',{kind:'boolean',operation:'union',inputs:['f','c']});doc.roots=['j'];
   request(doc);request(doc);expect(count.chamfer).toBe(2);expect(count.union).toBe(2);expect(count.subtract).toBe(1);
  });
+ it('leave out documents that count faces as before version 59: the kernel’s order decides what they mean',()=>{
+  const {request,kept}=setup(),doc=plate();doc.nodes.a=node('a',{kind:'code',program:{version:1,language:'brickwright-cad-script',parameters:{},source:'return box(10, 10, 4);'}});
+  const old=structuredClone(doc) as CadDocument&{metadata?:object};old.metadata={face:'a:f2'};request(old);expect(kept.size).toBe(0);request(doc);expect(kept.size).toBeGreaterThan(0);
+ });
  it('are few: old ones go, and nothing is kept that was quick or of a request that failed',()=>{
   const {request,kept,kernel,breps}=setup();
   for(let i=0;i<9;i++){const doc=plate();(doc.nodes.b as {radius:number}).radius=1+i*.2;request(doc);}
