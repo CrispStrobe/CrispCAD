@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {expect,test} from '@playwright/test';
+import {toolbarButton} from './ui.js';
 
 test('search, navigate and execute CAD commands with selection-aware results',async({page,hasTouch})=>{
  const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click();
@@ -8,7 +9,7 @@ test('search, navigate and execute CAD commands with selection-aware results',as
  const button=page.getByRole('button',{name:'Command palette',exact:true});
  const dialog=page.getByRole('dialog',{name:'Command palette'});
  const search=dialog.getByRole('combobox',{name:'Search CAD commands'});
- await press(button);
+ await toolbarButton(page,'Command palette');
  await expect(search).toBeFocused();
  await search.fill('bolt circle');
  await expect(dialog.getByRole('status')).toHaveText('No available commands match');
@@ -22,7 +23,8 @@ test('search, navigate and execute CAD commands with selection-aware results',as
  await expect(revolution).toBeHidden();
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
 
- await button.focus();
+ // On narrow screens the button is in the … menu, closed by now.
+ const opener=await button.isVisible()?button:page.getByTestId('cad-canvas');await opener.focus();
  await page.keyboard.press('Control+Shift+P');
  await expect(search).toBeFocused();
  await search.fill('bolt circle');
@@ -32,7 +34,7 @@ test('search, navigate and execute CAD commands with selection-aware results',as
  await expect(page.getByRole('region',{name:'Pattern body',exact:true})).toBeVisible();
  await press(page.getByRole('region',{name:'Pattern body',exact:true}).getByRole('button',{name:'Cancel',exact:true}));
 
- await press(button);
+ await toolbarButton(page,'Command palette');
  await search.fill('view');
  const options=dialog.getByRole('option');
  for(const name of ['Top view','Front view','Right view','Back view','Left view','Bottom view'])await expect(dialog.getByRole('option',{name,exact:true})).toBeVisible();
@@ -41,10 +43,10 @@ test('search, navigate and execute CAD commands with selection-aware results',as
  await page.keyboard.press('Enter');
  await expect(dialog).toBeHidden();
 
- await press(button);
+ await toolbarButton(page,'Command palette');
  await page.keyboard.press('Escape');
  await expect(dialog).toBeHidden();
- await expect(button).toBeFocused();
+ await expect(await button.isVisible()?button:page.getByTestId('cad-canvas')).toBeFocused();
  await page.keyboard.press('Control+k');
  await expect(page.getByLabel('Search shapes',{exact:true})).toBeFocused();
 });
@@ -54,7 +56,7 @@ test('find localized CAD commands by German task names',async({page,hasTouch})=>
  await page.addInitScript(()=>localStorage.setItem('brickwright-cad:locale','de'));
  await page.goto('/');
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
- await press(page.getByRole('button',{name:'Befehlspalette',exact:true}));
+ await toolbarButton(page,'Befehlspalette','Weitere Werkzeuge');
  const dialog=page.getByRole('dialog',{name:'Befehlspalette'});
  await dialog.getByRole('combobox',{name:'CAD-Befehle suchen'}).fill('welle');
  await press(dialog.getByRole('option',{name:'Drehen',exact:true}));
@@ -68,7 +70,7 @@ test('find commands by their terminal aliases',async({page,hasTouch})=>{
  const button=page.getByRole('button',{name:'Command palette',exact:true});
  const dialog=page.getByRole('dialog',{name:'Command palette'});
  const search=dialog.getByRole('combobox',{name:'Search CAD commands'});
- await press(button);
+ await toolbarButton(page,'Command palette');
  await search.fill('zoom');
  await expect(dialog.getByRole('option')).toHaveText(['Fit']);
  await search.fill('dup');
@@ -80,7 +82,7 @@ test('find commands by their terminal aliases',async({page,hasTouch})=>{
  await input.fill('box 10,10,10 0,0,5');await input.press('Enter');
  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!).roots.length)).toBe(1);
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
- await press(button);
+ await toolbarButton(page,'Command palette');
  await search.fill('erase');
  await expect(dialog.getByRole('option')).toHaveText(['Delete']);
  await page.keyboard.press('Enter');
@@ -92,7 +94,7 @@ test('find tools by the names other apps use, with the name shown (P22)',async({
  const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click();
  await page.goto('/');
  await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
- await press(page.getByRole('button',{name:'Command palette',exact:true}));
+ await toolbarButton(page,'Command palette');
  const dialog=page.getByRole('dialog',{name:'Command palette'}),search=dialog.getByRole('combobox',{name:'Search CAD commands'}),options=dialog.getByRole('option');
  await search.fill('push/pull');
  await expect(options.first()).toHaveText('Sketch & extrude · push/pull');

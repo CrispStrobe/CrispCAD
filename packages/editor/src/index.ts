@@ -2096,6 +2096,10 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     else if (key.startsWith('arrow') && session.state.selection.length) action = () => { const fine=event.shiftKey||viewport.fine,d = (grid || .1)/(fine?10:1); viewport.nudge(key === 'arrowleft' ? -d : key === 'arrowright' ? d : 0, key === 'arrowup' && !event.altKey ? d : key === 'arrowdown' && !event.altKey ? -d : 0, event.altKey ? (key === 'arrowup' ? d : key === 'arrowdown' ? -d : 0) : 0,fine); };
     if (action) { event.preventDefault(); event.stopPropagation(); run(action); }
   }; shell.addEventListener('keydown', keyboard);
+  // A dialog opened from a menu cannot give the focus back to its button, which is hidden by then. Without a focus in the
+  // app no shortcut arrives, so the view takes it. For a moment the closed dialog's own field still counts as focused.
+  const keepFocus=()=>{const active=(shell.getRootNode() as Document|ShadowRoot).activeElement;if(!disposed&&(!active||active===document.body||!active.checkVisibility({visibilityProperty:true})))viewport.canvas.focus({preventScroll:true});};
+  shell.addEventListener('close',keepFocus,true);
   // Undo and Redo from a field whose value was already applied (it keeps the focus) go to the model.
   const stopTextEdits=trackTextEdits(shell);
   shell.addEventListener('keydown',event=>{

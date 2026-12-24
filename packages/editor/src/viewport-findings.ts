@@ -23,31 +23,40 @@ export function markBounds(mark:ManufacturingMark):{min:number[];max:number[]}|u
  return Number.isFinite(min[0])?{min,max}:undefined;
 }
 
-export function createFindingOverlay(scene:THREE.Scene,mark:ManufacturingMark,colour=FINDING_COLOUR){
- const group=new THREE.Group();group.name='manufacturing-finding';scene.add(group);
- const disposables:{dispose():void}[]=[];
- if(mark.triangles.length){
-  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(mark.triangles,3));
-  const front=new THREE.MeshBasicMaterial({color:colour,transparent:true,opacity:.55,side:THREE.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
-  const behind=new THREE.MeshBasicMaterial({color:colour,transparent:true,opacity:.18,side:THREE.DoubleSide,depthWrite:false,depthTest:false});
-  const a=new THREE.Mesh(geometry,front),b=new THREE.Mesh(geometry,behind);a.renderOrder=61;b.renderOrder=58;group.add(b,a);
-  disposables.push(geometry,front,behind);
- }
- const segments:number[]=[];
- for(const line of mark.lines)for(let i=0;i+5<line.length;i+=3)segments.push(...line.slice(i,i+6));
- if(segments.length){
-  const geometry=new LineSegmentsGeometry();geometry.setPositions(segments);
-  const front=new LineMaterial({color:colour,linewidth:4,depthTest:true});
-  const behind=new LineMaterial({color:colour,linewidth:2,depthTest:false,transparent:true,opacity:.35,depthWrite:false});
-  const a=new LineSegments2(geometry,front),b=new LineSegments2(geometry,behind);a.renderOrder=62;b.renderOrder=59;group.add(b,a);
-  disposables.push(geometry,front,behind);
- }
- if(mark.points.length){
-  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(mark.points,3));
-  const material=new THREE.PointsMaterial({color:colour,size:10,sizeAttenuation:false,depthTest:false,transparent:true});
-  const points=new THREE.Points(geometry,material);points.renderOrder=63;group.add(points);
-  disposables.push(geometry,material);
- }
- return {dispose(){scene.remove(group);disposables.forEach(d=>d.dispose());}};
+/** Draws one mark at a time. The materials are kept from mark to mark: a disposed material takes its compiled shaders with
+ * it, and while a joint moves the overlaps are marked anew several times a second. */
+export function createFindingOverlay(scene:THREE.Scene){
+ let group:THREE.Group|undefined,geometries:THREE.BufferGeometry[]=[];
+ const made=new Map<string,THREE.Material>();
+ const material=<M extends THREE.Material&{color:THREE.Color}>(key:string,colour:string,make:()=>M):M=>{let found=made.get(key) as M|undefined;if(!found)made.set(key,found=make());found.color.set(colour);return found;};
+ const clear=()=>{if(group)scene.remove(group);group=undefined;geometries.forEach(g=>g.dispose());geometries=[];};
+ return {
+  clear,
+  show(mark:ManufacturingMark,color=FINDING_COLOUR){
+   clear();group=new THREE.Group();group.name='manufacturing-finding';scene.add(group);
+   if(mark.triangles.length){
+    const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(mark.triangles,3));
+    const front=material('face',color,()=>new THREE.MeshBasicMaterial({transparent:true,opacity:.55,side:THREE.DoubleSide,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
+    const behind=material('face-behind',color,()=>new THREE.MeshBasicMaterial({transparent:true,opacity:.18,side:THREE.DoubleSide,depthWrite:false,depthTest:false}));
+    const a=new THREE.Mesh(geometry,front),b=new THREE.Mesh(geometry,behind);a.renderOrder=61;b.renderOrder=58;group.add(b,a);
+    geometries.push(geometry);
+   }
+   const segments:number[]=[];
+   for(const line of mark.lines)for(let i=0;i+5<line.length;i+=3)segments.push(...line.slice(i,i+6));
+   if(segments.length){
+    const geometry=new LineSegmentsGeometry();geometry.setPositions(segments);
+    const front=material('line',color,()=>new LineMaterial({linewidth:4,depthTest:true}));
+    const behind=material('line-behind',color,()=>new LineMaterial({linewidth:2,depthTest:false,transparent:true,opacity:.35,depthWrite:false}));
+    const a=new LineSegments2(geometry,front),b=new LineSegments2(geometry,behind);a.renderOrder=62;b.renderOrder=59;group.add(b,a);
+    geometries.push(geometry);
+   }
+   if(mark.points.length){
+    const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(mark.points,3));
+    const points=new THREE.Points(geometry,material('point',color,()=>new THREE.PointsMaterial({size:10,sizeAttenuation:false,depthTest:false,transparent:true})));points.renderOrder=63;group.add(points);
+    geometries.push(geometry);
+   }
+  },
+  dispose(){clear();made.forEach(m=>m.dispose());made.clear();},
+ };
 }
 export type FindingOverlay=ReturnType<typeof createFindingOverlay>;

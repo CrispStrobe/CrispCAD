@@ -36,12 +36,13 @@ test('the bar for a chosen face is the same: icons only, in the same place, with
  await page.keyboard.press('Escape');await expect(page.locator('.body-bar')).toHaveAttribute('data-dock','right');
 });
 
-test('a Dovetail takes a round, and a spring says why it does not',async({page},info)=>{
+test('a Dovetail and a spring take a round, and a knurled grip says why it does not',async({page},info)=>{
  await start(page,'Dovetail');const {body}=bars(page),m=modelling(page,info),round=body.getByRole('button',{name:'Round',exact:true});
  await expect(round).toHaveAttribute('aria-disabled','false');await expect(body.getByRole('button',{name:'Repair mesh'})).toHaveCount(0);
  await m.press(round);await expect(page.locator('.main[data-tool]')).toBeVisible({timeout:90_000});await page.screenshot({path:`test-results/dovetail-round-${info.project.name}.png`});
  await page.keyboard.press('Escape');
- await start(page,'Spring');await expect(round).toHaveAttribute('aria-disabled','true');await expect(round).toHaveAttribute('title',/too many/);
+ await start(page,'Spring');await expect(round).toHaveAttribute('aria-disabled','false');
+ await start(page,'Knurl');await expect(round).toHaveAttribute('aria-disabled','true');await expect(round).toHaveAttribute('title',/Too many small faces/);
 });
 
 test('design inputs show a value once, change by dragging and in another unit',async({page},info)=>{

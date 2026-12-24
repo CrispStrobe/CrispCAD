@@ -89,8 +89,6 @@ joint; a real weighed and timed print against the estimate. **Done when** each m
 - Rims in unions of turned and other parts (nut, name tag) and arcs that are not full circles (gear, ellipse, heart, teardrop) stay faceted.
 
 **P41. Small follow-ups (each S, take along).**
-- `tests/browser/command-palette.spec.ts` fails on `ipad` (4 tests): on narrow screens the palette button is in the **…** menu
-  since `de606d98`, and the tests still tap it in the toolbar. **Done when** they open it from there.
 - P23: kernel faults still in USD BRep 1.0.2 (elbow with a ball, refused by the P23a guard; non-square rounded corners up to
   0.24 % off): look again at the next USD BRep release.
 

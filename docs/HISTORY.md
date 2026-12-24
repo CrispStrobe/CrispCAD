@@ -22,6 +22,17 @@ Newest first.
 - The ruler is a reference body: it has no action bar, so there is no Round to offer.
 - Tests: `tests/library-solids.test.ts`.
 
+### Shortcuts after a dialog from the … menu (P41)
+
+- A dialog opened from a menu left the focus nowhere when it closed, and no shortcut worked until the next tap. The view takes the
+  focus then. `tests/browser/command-palette.spec.ts` opens the palette from the menu on narrow screens and checks it.
+
+### Playback with overlaps, measured
+
+- 22 bodies, a hinge on Play, overlaps shown, in Chromium on an M1: 60 frames per second, the marking follows about 8 times a second.
+- The marking was drawn with new materials each time, so its shaders were compiled again at every update (3 of 6 seconds in the
+  software renderer). `createFindingOverlay` keeps them now; `tests/finding-overlay.test.ts`.
+
 ### Lofts closed into a ring (P45e2, document version 104)
 
 - `loft-through … --ring`, **Closed ring** in the Loft panel, `ring` in `cad_loft`: the loft runs on from the last sketch to the
