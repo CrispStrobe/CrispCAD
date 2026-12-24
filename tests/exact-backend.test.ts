@@ -93,7 +93,8 @@ describe('document lowering',()=>{
   const code=createCadSession();
   code.addCode({version:1,language:'brickwright-cad-script',parameters:{},source:'return minkowski(box(4,4,4), sphere(1,24));'},'Rounded');
   expect(()=>exact.measure(code.state.document)).toThrow(/Rounded \(code\): minkowski has no exact lowering/);
-  expect(exact.kernel.memory().handles).toBe(0);
+  // A solid that took long is kept for the next request; nothing else may stay.
+  exact.forgetSolids();expect(exact.kernel.memory().handles).toBe(0);
  });
 });
 

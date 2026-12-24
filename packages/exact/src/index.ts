@@ -141,6 +141,8 @@ export interface ExactBackend {
  readonly info:ExactKernelInfo;
  /** The ceiling the kernel's WebAssembly memory was loaded with (bytes, whole 64 KiB pages), if any. */
  readonly memoryCapBytes?:number;
+ /** Free the solids kept between requests. */
+ forgetSolids():void;
  /** Exact volume, area, bounding box and centroid of each body. */
  measure(doc:CadDocument,ids?:readonly string[],options?:ExactRunOptions):ExactMeasureResult;
  /** One AP214 STEP file with one solid per body, in world millimetres. */
@@ -249,6 +251,7 @@ export function createExactBackendFromKernel(raw:ExactKernel,mesh:MeshSource,mem
  };
  return {
   kernel,info,...(memoryCapBytes?{memoryCapBytes}:{}),
+  forgetSolids(){breps.clear();},
   measure(input,ids,options){
    const prepared=prepare(input,ids);
    return kernel.scope(()=>{
