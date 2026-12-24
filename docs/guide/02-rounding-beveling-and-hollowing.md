@@ -57,7 +57,7 @@
 
 ## Rounding imported meshes and library parts
 
-A closed triangle mesh (`.stl`, `.obj`, `.ply`, `.3mf`, or a part of the shape library such as **Dovetail**) is an exact solid of its flat faces: triangles in one plane count as one face, and **Round**, **Bevel**, **Hollow**, **Hole** and **STEP** export work on its edges. Bodies turned about an axis (washer, tube, cone, vase) and straight layers with round holes are recognised, so a rim is one circular edge. In straight layers, arcs and smooth free curves count as one side each (teardrop, heart, crescent, lettering), so a round runs along the whole outline. Other curved surfaces stay as flat as their facets.
+A closed triangle mesh (`.stl`, `.obj`, `.ply`, `.3mf`, or a part of the shape library such as **Dovetail**) is an exact solid of its flat faces: triangles in one plane count as one face, and **Round**, **Bevel**, **Hollow**, **Hole** and **STEP** export work on its edges. Bodies turned about an axis (washer, tube, cone, vase) and straight layers with round holes are recognised, so a rim is one circular edge. In straight layers, arcs and smooth free curves count as one side each (teardrop, heart, crescent, gear, lettering), so a round runs along the whole outline. Other curved surfaces stay as flat as their facets.
 
 A project that already has a round, a mate or a drawing on such a part keeps the flat sides it was made with, so the edges you chose stay the same ones. New copies are smooth.
 

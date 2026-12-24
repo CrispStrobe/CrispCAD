@@ -125,7 +125,7 @@ export {trimSketchProfile} from './sketch-trim.js';
 export * from './outline-relations.js';
 export * from './constraint-commands.js';
 export * from './body-steps.js';
-export {spurGearPolygon,internalSpurGearPolygon,SPUR_GEAR_MAX_TEETH} from './gears/profile.js';
+export {spurGearPolygon,evenSpurGearPolygon,internalSpurGearPolygon,SPUR_GEAR_MAX_TEETH} from './gears/profile.js';
 export {spurGearOutline,internalSpurGearBoreOutline,spurGearRadii,assertPlanetaryToothCompatibility,SpurGearProfileError} from './gears/spurGear.js';
 export type {SpurGearProfileOptions,SpurGearOutline,SpurGearRadii} from './gears/spurGear.js';
 export {externalCenterDistanceMm,externalSpeedRatio,meshAlignDeg,pitchRadiusMm,tipRadiusMm} from './gears/spurGearPairMath.js';

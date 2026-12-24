@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Arcs and free curves in the outlines of meshes, and the meshes that keep their straight sides because something counts their faces.
 import {beforeAll,describe,expect,it} from 'vitest';
-import {createCadSession,createCommandRunner,createDocument,numberedMeshes,outlineLoss,smoothMeshForm,validateDocument} from '@brickwright/cad-core';
+import {createCadSession,createCommandRunner,createDocument,evenSpurGearPolygon,numberedMeshes,outlineLoss,spurGearPolygon,validateDocument} from '@brickwright/cad-core';
 import type {CadDocument,ExactCommandHost,SolidNode} from '@brickwright/cad-core';
 import {EXACT_LIMITS_DESKTOP,createExactBackend,exactKernelIdentity,lowerDocumentNode,runExactRequest} from '@brickwright/cad-exact';
 import type {ExactBackend} from '@brickwright/cad-exact';
@@ -61,9 +61,14 @@ describe('library shapes with curved outlines',()=>{
   const side=id==='teardrop'?'y':'z',now=await run(doc,`fillet 0.3 "${doc.roots[0]}" --face ${side}`);
   expect(now.nodes[now.roots[0]].kind).toBe('exact-feature');expect(volume(now)).toBeLessThan(volume(doc));expect(volume(now)).toBeGreaterThan(volume(doc)*.98);
  },60_000);
- it('lettering has smooth letters, the gear keeps its straight steps and its round bore',()=>{
-  const text=constructionDocument('text','P','#888888','ABC');expect(topology(text).faces.length).toBeLessThan(60);
-  const gear=constructionDocument('gear','P','#888888','ABC'),node=Object.values(gear.nodes).find(n=>n.kind==='mesh') as Extract<SolidNode,{kind:'mesh'}>;expect(smoothMeshForm(node.positions,node.indices)).toBeUndefined();
+ it('lettering has smooth letters',()=>{expect(topology(constructionDocument('text','P','#888888','ABC')).faces.length).toBeLessThan(60);},60_000);
+ it('a new gear has one face for each fillet, flank, tip and root, and takes a bevel on its rim',async()=>{
+  const doc=constructionDocument('gear','P','#888888','ABC'),found=topology(doc);expect(found.faces).toHaveLength(20*6+3);
+  const now=await run(doc,`chamfer 0.3 "${doc.roots[0]}" --face z`);expect(now.nodes[now.roots[0]].kind).toBe('exact-feature');expect(volume(now)/volume(doc)).toBeCloseTo(.998,2);
+ },240_000);
+ it('the gear of older projects, with few and uneven steps in its roots, is left as it is',()=>{
+  const gear={module:1.5,teeth:20,pressureAngleDeg:20,backlash:0},old=spurGearPolygon(gear) as P[],even=evenSpurGearPolygon(gear) as P[],area=(p:P[])=>p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+(a[0]*b[1]-b[0]*a[1])/2;},0);
+  expect(outlineCurves(old,2e-5)).toBeUndefined();expect(outlineCurves(even,2e-5)).toHaveLength(120);expect(area(even)/area(old)).toBeCloseTo(1,2);
  },60_000);
 });
 

@@ -20,7 +20,10 @@ Newest first.
   anywhere (rounds, mates, drawings, sketches on faces, copies); such a mesh keeps the form it had. Smooth bodies name their faces after the curve
   that made them (`<mesh>:gs<outline>.<curve>.<curves>`, `gb`, `gt`), so the two can never be mistaken for each other.
 - Where the kernel fails on the smooth form, or gets another volume than the straight sides allow, the older form is used, then the flat faces.
-- Tests: `tests/mesh-curves.test.ts`.
+- **Gear.** The library gear had almost no steps in its root fillets. New ones (`evenSpurGearPolygon`) space them evenly along each curve and
+  get one face per fillet, flank, tip and root (123 instead of over 600), so the rim takes a 0.3 mm bevel, which was refused before. It costs
+  about 5 s of processor time. Gears in scripts and in existing projects are as they were.
+- Tests: `tests/mesh-curves.test.ts`; a heart rounded in the browser in `tests/browser/view-bars.spec.ts`.
 
 ### Rounds on straight lofts and on the end of a thread (P46, fourth part)
 

@@ -10,7 +10,7 @@ import {fontLettering,roundedPlate} from './lettering.js';
 import {iconGeometry} from './svg-icon.js';
 import qrcode from 'qrcode-generator';
 import {screwGeometry} from './screw-geometry.js';
-import { createDocument, identityTransform, newId, defaultPartPhysics,defaultGenerator,checkGenerator, spurGearPolygon } from '@brickwright/cad-core';
+import { createDocument, identityTransform, newId, defaultPartPhysics,defaultGenerator,checkGenerator, evenSpurGearPolygon } from '@brickwright/cad-core';
 import type {GeneratorRecipe} from '@brickwright/cad-core';
 import type { CadDocument, SolidNode, Vec3 } from '@brickwright/cad-core';
 export const advancedCatalog = [
@@ -55,7 +55,7 @@ function annulus(outer:number,inner:number){const s=new T.Shape();s.absarc(0,0,o
 function star(){return XY(Array.from({length:10},(_,i)=>{const a=i*Math.PI/5+Math.PI/2,r=i%2?7:16;return [r*Math.cos(a),r*Math.sin(a)];}));}
 function gear(){
  // Ported involute generator (rack-generated flanks, root fillets, undercut).
- const s=XY(spurGearPolygon({module:1.5,teeth:20,pressureAngleDeg:20,backlash:0}));const hole=new T.Path();hole.absarc(0,0,3,0,Math.PI*2,true);s.holes.push(hole);return extrude(s,6);
+ const s=XY(evenSpurGearPolygon({module:1.5,teeth:20,pressureAngleDeg:20,backlash:0}));const hole=new T.Path();hole.absarc(0,0,3,0,Math.PI*2,true);s.holes.push(hole);return extrude(s,6);
 }
 class Helix extends T.Curve<T.Vector3>{constructor(readonly radius:number,readonly height:number,readonly turns:number,readonly start=0){super();}getPoint(t:number,target=new T.Vector3()){const a=t*this.turns*Math.PI*2+this.start;return target.set(this.radius*Math.cos(a),this.radius*Math.sin(a),this.height*t);}}
 function closedTube(curve:T.Curve<T.Vector3>,segments:number,radius:number,sides:number){
