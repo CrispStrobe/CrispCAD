@@ -11,6 +11,11 @@ Newest first.
 
 ## 2026-12-25
 
+### Copy, paste, duplicate and delete in the main bar
+
+- The four icons have a fixed place left of Undo at every width, grey while nothing is selected. Before, copy, duplicate and delete vanished from the bar on an iPad and only the menus had them. Rarer tools move
+  into **…** instead (`contextActions` in `packages/editor/src/index.ts`; `tests/browser/usability.spec.ts` at four widths).
+
 ### Web app on GitHub Pages, first release
 
 - https://crispstrobe.github.io/CrispCAD/ is the built web app, put on the branch `gh-pages` by `npm run deploy:pages`. Release 0.1.0 has the Mac app for Apple silicon and Intel, the web app and the SDK packages

@@ -7,15 +7,15 @@ test('Objects leaves the canvas usable; menus dismiss outside; history lives in 
  await page.goto('/');await ready(page);const canvas=page.getByTestId('cad-canvas');
  await page.getByRole('button',{name:'Objects',exact:true}).click();await expect(canvas).toBeVisible();const box=await canvas.boundingBox();expect(box!.width).toBeGreaterThan(250);expect(box!.height).toBeGreaterThan(200);
  await page.getByRole('button',{name:'Objects',exact:true}).click();await expect(page.locator('.browser-history').getByLabel('Model iteration')).toBeVisible();
- const edit=page.getByLabel('Edit menu',{exact:true});await edit.click();await expect(page.getByRole('button',{name:'Paste',exact:true})).toBeVisible();await canvas.click({position:{x:200,y:180}});await expect(page.getByRole('button',{name:'Paste',exact:true})).toBeHidden();
+ const edit=page.getByLabel('Edit menu',{exact:true}),paste=page.locator('.command-popup').getByRole('button',{name:'Paste',exact:true});await edit.click();await expect(paste).toBeVisible();await canvas.click({position:{x:200,y:180}});await expect(paste).toBeHidden();
  await page.getByLabel('File menu',{exact:true}).click();await page.getByRole('button',{name:'Project library',exact:true}).click();await expect(page.getByRole('dialog',{name:'Project library',exact:true})).toBeVisible();
 });
 test('loads a tested code example without changing the model, then places it on the workplane',async({page})=>{
  await page.goto('/');await ready(page);await toolbarButton(page,'Code');const panel=page.getByRole('dialog',{name:'Code object',exact:true});await expect(panel.getByLabel('Code examples').locator('option')).toHaveCount(38);await panel.getByLabel('Code examples').selectOption('sphere');await expect(page.getByTestId('object-name')).toHaveCount(0);await panel.getByRole('button',{name:'Create code object',exact:true}).click();await expect(panel).toBeHidden();await ready(page);const doc=await page.evaluate(()=>JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!));expect(doc.nodes[doc.roots[0]].transform.position[2]).toBeCloseTo(12);
 });
 test('fine keyboard movement and numeric sizing produce sub-grid edits',async({page},info)=>{
- await page.goto('/');await ready(page);await addShape(page,'Box');await ready(page);// The selection actions show only when the top bar has room (not on an iPad in portrait).
- const actions=page.locator('.context-actions');if(await actions.getAttribute('data-room')!=='false')await expect(page.getByRole('group',{name:'Selection actions'}).getByRole('button',{name:'Copy',exact:true}).locator('svg')).toHaveCount(1);else expect(info.project.name).toBe('ipad');await page.getByTestId('object-name').click();await page.keyboard.press('Shift+ArrowRight');await ready(page);const read=()=>page.evaluate(()=>{const d=JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!);return d.nodes[d.roots[0]].transform;});expect((await read()).position[0]).toBeCloseTo(.1);
+ await page.goto('/');await ready(page);await addShape(page,'Box');await ready(page);// Copy, paste, duplicate and delete are in the bar at every width.
+ await expect(page.getByRole('group',{name:'Selection actions'}).getByRole('button',{name:'Copy',exact:true}).locator('svg')).toHaveCount(1);await page.getByTestId('object-name').click();await page.keyboard.press('Shift+ArrowRight');await ready(page);const read=()=>page.evaluate(()=>{const d=JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!);return d.nodes[d.roots[0]].transform;});expect((await read()).position[0]).toBeCloseTo(.1);
  await page.getByLabel('Fine adjustments',{exact:true}).check();await page.getByTestId('object-name').click();await page.keyboard.press('ArrowRight');await ready(page);expect((await read()).position[0]).toBeCloseTo(.2);
  const input=page.locator('.inspector').getByLabel('Scale X',{exact:true});await reveal(page,input,'Properties');await input.focus();const before=Number(await input.inputValue());await page.keyboard.press('Shift+ArrowUp');await ready(page);expect((await read()).scale[0]).toBeGreaterThan(before);expect((await read()).scale[0]-before).toBeLessThan(.1);
 });
@@ -82,4 +82,15 @@ test('narrow toolbar moves overflowing buttons into More (…) and restores them
  await page.getByLabel('More tools',{exact:true}).click();
  await page.setViewportSize({width:1280,height:800});
  await expect(more).toHaveAttribute('data-overflow-count','0');
+});
+// Without a keyboard these icons are the only quick way to get rid of a body.
+for(const [width,height] of [[1280,800],[1194,834],[834,1194],[640,800]] as const)test(`a body is duplicated and deleted from the bar at ${width} px`,async({page},info)=>{
+ await page.setViewportSize({width,height});await page.goto('/');await ready(page);const bar=page.getByRole('group',{name:'Selection actions'}),press=async(name:string)=>{const target=bar.getByRole('button',{name,exact:true});if(info.project.use.hasTouch)await target.tap();else await target.click();};
+ await expect(bar.getByRole('button',{name:'Delete',exact:true})).toBeDisabled();await addShape(page,'Box');await ready(page);
+ const names=['Copy','Paste','Duplicate','Delete'],bodies=()=>page.evaluate(()=>new Promise<number>(done=>setTimeout(()=>done(JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!).roots.length),150)));
+ for(const name of names){const target=bar.getByRole('button',{name,exact:true});await expect(target).toBeEnabled();
+  // Whole, inside the window, and nothing lies over it.
+  expect(await target.evaluate(node=>{const r=node.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.width>=28&&[[r.left+3,r.top+r.height/2],[r.right-3,r.top+r.height/2]].every(([x,y])=>node.contains((node.getRootNode() as ShadowRoot).elementFromPoint(x,y)));})).toBe(true);}
+ await page.screenshot({path:info.outputPath(`bar-${width}.png`)});
+ await press('Duplicate');await ready(page);expect(await bodies()).toBe(2);await press('Delete');await ready(page);expect(await bodies()).toBe(1);await page.getByRole('button',{name:'Undo',exact:true}).click();await ready(page);expect(await bodies()).toBe(2);
 });

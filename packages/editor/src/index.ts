@@ -1141,8 +1141,9 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   renderToolbarMenu('edit');
   const mirrorButton=menuButton('mirror'),patternButton=menuButton('pattern'),splitButton=menuButton('split-body'),toolButtons=(['round-edges','bevel-edges','tilt-faces','hollow-body','defeature-faces','offset-faces','sketch-on-face','script-number','flange','hem-sheet','bend-sheet','cut-out-sheet'] as const).map(menuButton);
   const cutButton=menuButton('cut'),copyButton=menuButton('copy'),duplicateButton=menuButton('duplicate'),deleteButton=menuButton('delete');
-  const contextActions=el('div','context-actions');contextActions.setAttribute('role','group');contextActions.setAttribute('aria-label',t('Selection actions'));toolbar.append(contextActions);for(const [label,command] of [['Copy','copy'],['Duplicate','duplicate'],['Delete','delete']] as const)button(label,()=>executeCommand(command),contextActions,'compact-icon');
-  const fitSelectionActions=()=>{const other=[...toolbar.children].filter(child=>child!==contextActions).reduce((sum,child)=>sum+(child as HTMLElement).getBoundingClientRect().width,0);const gap=parseFloat(getComputedStyle(toolbar).gap)||0;contextActions.dataset.room=String(toolbar.clientWidth>=other+112+gap*toolbar.children.length);};
+  // Copy, paste, duplicate and delete keep their place in the bar at every width, grey while nothing is selected; rarer tools make room.
+  const contextActions=el('div','context-actions');contextActions.setAttribute('role','group');contextActions.setAttribute('aria-label',t('Selection actions'));undoButton.before(contextActions);
+  const selectionActions=(['Copy','Paste','Duplicate','Delete'] as const).map(label=>{const control=button(label,()=>executeCommand(label.toLowerCase() as CadCommand),contextActions,'compact-icon');control.dataset.action=label.toLowerCase();return control;});
   // Buttons that gracefully overflow into the More (…) dropdown when the toolbar is narrow
   // (least frequently needed first, restored in original order when space returns).
   const overflowEntries=([parametersButton,paletteButton,simulateButton,codeButton,surfaceSnapButton,dropButton,sketchButton].filter((b):b is HTMLButtonElement=>!!b)).map(item=>{
@@ -1170,7 +1171,6 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     moreOverflowSep.hidden=overflowCount===0;
     moreMenu.dataset.overflowCount=String(overflowCount);
     toolbar.toggleAttribute('data-scrolls',toolbar.scrollWidth>toolbar.clientWidth+1);
-    fitSelectionActions();
     menus.forEach(menu=>{if(menu.open)positionMenu(menu);});
   };
   const toolbarResize=new ResizeObserver(updateToolbarLayout);toolbarResize.observe(toolbar);
@@ -2029,7 +2029,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     dropButton.disabled = !roots.length || running || builtRevision !== state.revision || !built;
     patternButton.disabled=mirrorButton.disabled=splitButton.disabled=running||state.selection.length!==1||roots.length!==1||!!state.document.nodes[roots[0]]?.reference;for(const button of toolButtons)button.disabled=patternButton.disabled;
     opButtons.forEach(b => { b.disabled = roots.length < 2; });
-    fitSelectionActions();contextActions.hidden=!state.selection.some(id=>state.document.roots.includes(id));for(const control of contextActions.querySelectorAll<HTMLButtonElement>('button'))control.disabled=running;
+    {const none=!state.selection.some(id=>state.document.roots.includes(id));for(const control of selectionActions)control.disabled=running||none&&control.dataset.action!=='paste';}
     refreshExportAttribution();
     exportButton.disabled = exportRun.disabled = sliceMenuButton.disabled = slicerMenuButton.disabled = exporting || !options.onExport || running || !built || !built.triangles || builtRevision !== state.revision;
     if (openSlicerButton) openSlicerButton.disabled = exportButton.disabled;
