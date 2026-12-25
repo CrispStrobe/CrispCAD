@@ -1,6 +1,6 @@
 {
   "name": "@brickwright/cad-brickwright",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "BSD-3-Clause",
   "exports": {
@@ -15,8 +15,8 @@
     "NOTICE.md"
   ],
   "dependencies": {
-    "@brickwright/cad-core": "0.1.0",
-    "@brickwright/cad-geometry": "0.1.0",
+    "@brickwright/cad-core": "0.2.0",
+    "@brickwright/cad-geometry": "0.2.0",
     "fflate": "0.8.3"
   }
 }

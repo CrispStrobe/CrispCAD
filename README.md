@@ -27,14 +27,15 @@ CrispCAD is also the CAD editor of our **CrispWright** app ([integration](docs/I
 - **Sketches** with sizes and rules, on planes, on flat and on curved faces, that snap to other bodies and follow the edges they were taken from;
   extrude, cut, revolve, loft and rib ([sketcher](docs/SKETCHER.md)).
 - **Curves in space**, laid onto a body, where two bodies meet, or along the edges of a body, with pipes and outlines swept along them.
-- **Exact features**: round, bevel, hollow, tilt, push and pull and remove faces, by tapping edges and faces and pulling an arrow
-  ([tools](docs/UX-MODELLING-TOOLS.md)). They follow when an earlier step changes.
+- **Exact features**: round, bevel and hollow; tilt, push, pull, split, dome, replace and remove faces; move finished holes and pockets, by
+  tapping edges and faces and pulling an arrow ([tools](docs/UX-MODELLING-TOOLS.md)). They follow when an earlier step changes.
 - **Surfaces and sheet metal**: sheets through points, curves and edges, thickened or joined to solids; flanges, bends, hems and flat patterns.
 - **Combine**, mirror, repeat and split bodies; the parts stay editable. Sizes and positions take formulas with named
   [parameters](docs/PARAMETERS.md), and earlier steps can be [changed or moved](docs/CHANGE-EARLIER-STEP.md).
 - **Assemblies**: mates, linked copies, configurations, exploded views, interference checks, parts lists and a [simulation](docs/PHYSICS.md) with motors.
-- **Drawings** with views from exact edges, dimensions and tolerances, as PDF, SVG, DXF or DWG.
-- **3D printing**: printability check, printer profiles and fits, joints for printed parts, splitting to fit the bed, filament and time ([printing](docs/PRINTING.md)).
+- **Drawings** with views from exact edges, dimensions, tolerances and a hole table, as PDF, SVG, DXF or DWG.
+- **3D printing**: printability check, printer profiles and fits, joints for printed parts, splitting to fit the bed, filament and time,
+  and sending to Bambu Lab printers on the local network from the Mac and iPad apps, not yet tried on a real printer ([printing](docs/PRINTING.md)).
 - **Files**: STEP, IGES, FreeCAD, STL, 3MF, KiCad boards, [LDraw](docs/LDRAW.md), OpenSCAD and JSCAD. Exports carry the credits of the models in them.
 - In English and German, with mouse, trackpad, touch and Pencil.
 
