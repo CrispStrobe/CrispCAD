@@ -30,7 +30,10 @@ test('the bar for a chosen face is the same: icons only, in the same place, with
  await start(page,'Box');const {view,body}=bars(page),part=page.getByRole('toolbar',{name:'Edges and faces'}),canvas=page.getByTestId('cad-canvas');
  const before=(await body.boundingBox())!;await canvas.focus();await page.keyboard.press('Enter');await expect(part).toHaveAttribute('data-state','chosen',{timeout:90_000});await page.keyboard.press('ArrowDown');
  await expect(part.getByRole('button',{name:'Sketch here',exact:true})).toHaveText('');await expect(body).toBeHidden();
- const box=(await part.boundingBox())!;expect(box.width).toBeLessThan(70);expect(Math.abs(box.x-before.x)).toBeLessThan(3);
+ const box=(await part.boundingBox())!;expect(box.width).toBeLessThan(70);
+ // Where the view is too low for both bars under each other, they stand side by side.
+ const beside=await page.locator('.bar-dock[data-side=left]').evaluate(dock=>dock.hasAttribute('data-beside'));
+ if(beside){const v=(await view.boundingBox())!;expect(box.x).toBeGreaterThanOrEqual(v.x+v.width);expect(Math.abs(box.y-v.y)).toBeLessThan(3);}else expect(Math.abs(box.x-before.x)).toBeLessThan(3);
  if(!info.project.use.hasTouch){const v=(await view.boundingBox())!;expect(box.y).toBeGreaterThanOrEqual(v.y+v.height);}
  await part.getByRole('button',{name:'Move this bar to another side'}).press('ArrowRight');await expect(part).toHaveAttribute('data-dock','right');
  await page.keyboard.press('Escape');await expect(page.locator('.body-bar')).toHaveAttribute('data-dock','right');

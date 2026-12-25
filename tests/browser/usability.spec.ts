@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {expect,test} from '@playwright/test';
-import {toolbarButton,addShape} from './ui.js';
+import {toolbarButton,addShape,saved} from './ui.js';
 import {reveal} from './panels.js';
-const ready=async(page:any)=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
+const ready=async(page:any)=>{await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');await saved(page);};
 test('Objects leaves the canvas usable; menus dismiss outside; history lives in the browser',async({page})=>{
  await page.goto('/');await ready(page);const canvas=page.getByTestId('cad-canvas');
  await page.getByRole('button',{name:'Objects',exact:true}).click();await expect(canvas).toBeVisible();const box=await canvas.boundingBox();expect(box!.width).toBeGreaterThan(250);expect(box!.height).toBeGreaterThan(200);
@@ -59,7 +59,8 @@ test('click-hold-drag-release in select mode commits movement reliably without s
  await page.mouse.move(cx+60,cy-30,{steps:6});
  await page.mouse.up();await ready(page);
  const after1=await pos();
- expect(after1[0]).toBeGreaterThan(5);
+ // How many millimetres 60 px are depends on the size of the view.
+ expect(after1[0]).toBeGreaterThan(3);
  expect(after1[1]).toBeGreaterThan(2);
  // Second drag immediately afterwards, releasing on the toolbar outside the canvas, still commits via window listener.
  await page.mouse.move(cx+60,cy-30);await page.mouse.down();

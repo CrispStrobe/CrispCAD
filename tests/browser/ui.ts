@@ -33,3 +33,6 @@ export async function asCadScript(panel:Locator){await panel.getByLabel('Languag
 export async function exportCode(panel:Locator,language:'CAD Script'|'OpenSCAD'|'JSCAD'|'kernelCAD'){
  await panel.getByRole('button',{name:'Export source…',exact:true}).click();await panel.getByRole('menuitem',{name:new RegExp(`^${language} `)}).click();
 }
+
+/** The working copy in localStorage is written in the timer after an edit; a later timer of the page comes after it. */
+export const saved=(page:Page)=>page.evaluate(()=>new Promise<void>(done=>setTimeout(done,100)));

@@ -23,7 +23,10 @@ test('points and lines take sizes and rules, and pulling keeps them',async({page
  await expect(m.canvas).toHaveAttribute('data-curves','1');await shot(page,info,'1-saved.png');
  const hide=page.getByRole('button',{name:'Hide Run'});if(!await hide.isVisible())await page.getByText('Sketches · 1').click();await m.press(hide);await expect(m.canvas).toHaveAttribute('data-curves','0');await m.press(page.getByRole('button',{name:'Show Run'}));await expect(m.canvas).toHaveAttribute('data-curves','1');
  await m.press(page.getByRole('button',{name:'Run',exact:true}));if(m.touch)await m.press(page.getByRole('button',{name:'Objects',exact:true}));
- await expect.poll(async()=>(await state(page)).points).toBe(3);await expect(m.canvas).toHaveAttribute('data-curves','0');await page.waitForTimeout(500);
+ await expect.poll(async()=>(await state(page)).points).toBe(3);await expect(m.canvas).toHaveAttribute('data-curves','0');
+ // Large enough for a finger to meet the line and not the point at its end.
+ if(m.touch)for(let i=0;i<4;i++)await m.press(page.getByRole('button',{name:'Zoom in',exact:true}));
+ await page.waitForTimeout(500);
  const first=await spots(page),line=(a:number,b:number,s=.3)=>({x:first[a].x*(1-s)+first[b].x*s,y:first[a].y*(1-s)+first[b].y*s});
  const chosen=page.getByRole('toolbar',{name:'For what is chosen'}),live=page.locator('.sketch-live');
  // The first line stands along Z.

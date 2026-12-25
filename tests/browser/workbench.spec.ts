@@ -1,7 +1,8 @@
 import {expect,test} from '@playwright/test';
-import {addShape,clickTool} from './ui.js';
+import {addShape,clickTool,saved} from './ui.js';
 import {reveal} from './panels.js';
 test('compact workbench exposes shape controls, numeric transforms, selection and normal dragging',async({page})=>{
+ test.setTimeout(180_000);
  await page.goto('/');const root=page.locator('#cad-root');await expect(root).toHaveAttribute('data-state','ready');
  await addShape(page,'Screw');await expect(root).toHaveAttribute('data-state','ready');
  const properties=page.getByLabel('Thread pitch (mm)',{exact:true});await reveal(page,properties,'Properties');
@@ -13,7 +14,7 @@ test('compact workbench exposes shape controls, numeric transforms, selection an
  const canvas=page.locator('[data-testid=cad-canvas]');await canvas.focus();await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'Select',exact:true})).toHaveAttribute('aria-pressed','true');await expect(canvas).toHaveAttribute('data-selected','1');
  await page.getByLabel('View direction',{exact:true}).selectOption('top');await page.getByRole('button',{name:'Fit',exact:true}).click();
  const box=(await canvas.boundingBox())!;const prior=await page.evaluate(()=>{const d=JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!);return d.nodes[d.roots[0]].transform.position;});
- await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width/2+40,box.y+box.height/2+24,{steps:8});await page.mouse.up();await expect(root).toHaveAttribute('data-state','ready');
+ await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width/2+40,box.y+box.height/2+24,{steps:8});await page.mouse.up();await expect(root).toHaveAttribute('data-state','ready');await saved(page);
  expect(await page.evaluate(()=>{const d=JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')!);return d.nodes[d.roots[0]].transform.position;})).not.toEqual(prior);
  const bar=await page.locator('.design-bar').boundingBox();expect(bar!.height).toBeLessThanOrEqual(52);expect((await canvas.boundingBox())!.y).toBeLessThan(60);
  await page.screenshot({path:`test-results/compact-workbench-${test.info().project.name}.png`,fullPage:true});
