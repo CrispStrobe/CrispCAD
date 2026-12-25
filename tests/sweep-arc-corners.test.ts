@@ -66,6 +66,11 @@ describe('sweeps with corners at arcs',{timeout:300_000},()=>{
  it('goes round a corner between arcs in two planes, as over the edge of a box',()=>{
   const path='[[-20,0,0],arc([-10,6,0],[0,0,0]),arc([0,-6,-10],[0,0,-20])]';agrees(`return sweep(${FLAT}, ${path});`);agrees(`return sweep(${ROUND}, ${path});`);
  });
+ it('goes round the line where a ball meets the corner of a box: three arcs in three planes',()=>{
+  const h=10*Math.SQRT1_2,ring=`[[10,0,0],arc([${h},${h},0],[0,10,0]),arc([0,${h},${h}],[0,0,10]),arc([${h},0,${h}],[10,0,0])]`;
+  const body=agrees(`return sweep(circle2d(1, 48), ${ring});`,.005),pipe=agrees(`return sweep(subtract2d(circle2d(1, 48), circle2d(0.6, 48)), ${ring});`,.005),hole=agrees(`return sweep(circle2d(0.6, 48), ${ring});`,.005);
+  expect((body-hole)/pipe).toBeCloseTo(1,5);
+ });
  it('refuses a corner where the profile does not fit the arc',()=>{
   // The half circle is as wide as the profile: its inside ends before the mitre plane.
   expect(()=>meshVolume('return sweep(circle2d(4, 32), [[0,0,0],[30,0,0],arc([33,3,0],[30,6,0])]);')).toThrow(/run through itself/);
