@@ -11,6 +11,9 @@ import { createGeometryKernel, sketchLetters } from '@brickwright/cad-geometry';
 const root = resolve(process.argv[2] ?? '../local/lite-work');
 const require = createRequire(resolve(root, 'package.json')); const JSZip = require('jszip');
 const bundle = await import(pathToFileURL(resolve(root, 'overlay/scratch-gui/src/lib/bw-project-bundle.js')));
+// CrispWright renamed these functions with the app; the paths inside a project stay the same.
+const attachState = bundle.attachCrispwrightState ?? bundle.attachBrickwrightState;
+const extractState = bundle.extractCrispwrightState ?? bundle.extractBrickwrightState;
 const { SIM_LAB_STORAGE_KEY } = await import(pathToFileURL(resolve(root, 'overlay/scratch-gui/src/lib/bw-sim/model/sim-lab-persist.js')));
 const { CAD_STORAGE_KEY } = await import(pathToFileURL(resolve(root, 'overlay/scratch-gui/src/lib/bw-cad-project.js')));
 const { readFile } = await import('node:fs/promises');
@@ -21,13 +24,13 @@ globalThis.window = { dispatchEvent() {} }; globalThis.CustomEvent = class { con
 try {
  const zip = new JSZip(); zip.file('project.json', JSON.stringify({ targets: [{ isStage: true, name: 'Stage', blocks: {}, costumes: [], sounds: [] }], meta: { semver: '3.0.0' } }));
  const base = new Blob([await zip.generateAsync({ type: 'uint8array' })]);
- const existing = new Uint8Array(await (await bundle.attachBrickwrightState(base)).arrayBuffer());
+ const existing = new Uint8Array(await (await attachState(base)).arrayBuffer());
  const session = createCadSession(); session.add({ kind: 'box', size: [20, 30, 40] });
  const attached = attachCadProject(existing, session.state.document);
  const original = unzipSync(existing), after = unzipSync(attached);
  for (const [path, bytes] of Object.entries(original)) assert.deepEqual(after[path], bytes);
  assert.equal(serializeDocument(extractCadProject(attached)), session.serialize());
- saved.clear(); const result = await bundle.extractBrickwrightState(attached.buffer.slice(attached.byteOffset, attached.byteOffset + attached.byteLength));
+ saved.clear(); const result = await extractState(attached.buffer.slice(attached.byteOffset, attached.byteOffset + attached.byteLength));
  assert.notEqual(result?.outcome, 'refused'); assert.equal(JSON.parse(saved.get(SIM_LAB_STORAGE_KEY)).ldraw, ldraw);
  console.log('PASS: real Brickwright SB3 writer → CAD adapter → real Brickwright loader; brick model and all original entries preserved.');
  // Document version 41 (exact fillet/chamfer/shell): this SDK writes and reads it, and the
@@ -38,7 +41,7 @@ try {
  assert.equal(exact.state.document.version, 41);
  const v41 = attachCadProject(existing, exact.state.document);
  assert.deepEqual(extractCadProject(v41), exact.state.document);
- saved.clear(); const loaded = await bundle.extractBrickwrightState(v41.buffer.slice(v41.byteOffset, v41.byteOffset + v41.byteLength));
+ saved.clear(); const loaded = await extractState(v41.buffer.slice(v41.byteOffset, v41.byteOffset + v41.byteLength));
  assert.notEqual(loaded?.outcome, 'refused'); assert.equal(saved.get(CAD_STORAGE_KEY), exact.serialize());
  assert.deepEqual(parseDocument(saved.get(CAD_STORAGE_KEY)), exact.state.document);
  console.log('PASS: document version 41 (exact features) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
@@ -49,7 +52,7 @@ try {
  assert.equal(ruled.state.document.version, 42);
  const v42 = attachCadProject(existing, ruled.state.document);
  assert.deepEqual(extractCadProject(v42), ruled.state.document);
- saved.clear(); const loadedRuled = await bundle.extractBrickwrightState(v42.buffer.slice(v42.byteOffset, v42.byteOffset + v42.byteLength));
+ saved.clear(); const loadedRuled = await extractState(v42.buffer.slice(v42.byteOffset, v42.byteOffset + v42.byteLength));
  assert.notEqual(loadedRuled?.outcome, 'refused'); assert.equal(saved.get(CAD_STORAGE_KEY), ruled.serialize());
  assert.deepEqual(parseDocument(saved.get(CAD_STORAGE_KEY)), ruled.state.document);
  console.log('PASS: document version 42 (ruled lofts) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
@@ -59,7 +62,7 @@ try {
  assert.equal(smooth.state.document.version, 43);
  const v43 = attachCadProject(existing, smooth.state.document);
  assert.deepEqual(extractCadProject(v43), smooth.state.document);
- saved.clear(); const loadedSmooth = await bundle.extractBrickwrightState(v43.buffer.slice(v43.byteOffset, v43.byteOffset + v43.byteLength));
+ saved.clear(); const loadedSmooth = await extractState(v43.buffer.slice(v43.byteOffset, v43.byteOffset + v43.byteLength));
  assert.notEqual(loadedSmooth?.outcome, 'refused'); assert.equal(saved.get(CAD_STORAGE_KEY), smooth.serialize());
  assert.deepEqual(parseDocument(saved.get(CAD_STORAGE_KEY)), smooth.state.document);
  console.log('PASS: document version 43 (smooth lofts) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
@@ -71,7 +74,7 @@ try {
   const expected = parseDocument(session.serialize());
   const sb3 = attachCadProject(existing, session.state.document);
   assert.deepEqual(extractCadProject(sb3), expected);
-  saved.clear(); const loadedDoc = await bundle.extractBrickwrightState(sb3.buffer.slice(sb3.byteOffset, sb3.byteOffset + sb3.byteLength));
+  saved.clear(); const loadedDoc = await extractState(sb3.buffer.slice(sb3.byteOffset, sb3.byteOffset + sb3.byteLength));
   assert.notEqual(loadedDoc?.outcome, 'refused'); assert.equal(saved.get(CAD_STORAGE_KEY), session.serialize());
   const parsed = parseDocument(saved.get(CAD_STORAGE_KEY)); assert.deepEqual(parsed, expected);
   return parsed;
