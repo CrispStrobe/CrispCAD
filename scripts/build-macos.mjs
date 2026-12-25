@@ -9,7 +9,7 @@ const app=resolve('apps/macos/build/CrispCAD.app'),contents=join(app,'Contents')
 await rm(app,{recursive:true,force:true});await mkdir(join(contents,'MacOS'),{recursive:true});await mkdir(join(contents,'Resources'),{recursive:true});
 await cp('apps/macos/Info.plist',join(contents,'Info.plist'));
 for(const language of ['en','de'])await cp(`apps/macos/${language}.lproj`,join(contents,'Resources',`${language}.lproj`),{recursive:true});
-await cp('dist',join(contents,'Resources/web'),{recursive:true,filter:source=>!source.startsWith(resolve('dist/packages'))&&!source.endsWith('/packages')});
+await cp('dist',join(contents,'Resources/web'),{recursive:true,filter:source=>!/^dist\/(packages|brickwright-sdk)(\/|$)/.test(source)});
 const build=process.env.BW_CAD_MAC_BUILD_NUMBER??'1';if(!/^\d+$/.test(build))throw Error('Invalid build number');
 execFileSync('/usr/libexec/PlistBuddy',['-c',`Set :CFBundleVersion ${build}`,join(contents,'Info.plist')]);
 // BW_CAD_MAC_UNIVERSAL=1 builds for Apple silicon and Intel in one file, as releases do.
