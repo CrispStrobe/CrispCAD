@@ -158,7 +158,8 @@ describe('terminal argument completion',()=>{
  it('completes closed sketch names and IDs while excluding open paths and duplicate names',()=>{
   const {session,terminal}=fixture();const plate=session.addSketch({kind:'rectangle',id:'plate-profile',width:10,depth:20},{name:'Base plate'}),path=session.addSketch({kind:'path',id:'open-profile',points:[[0,0],[10,0]]},{name:'Open guide'});
   const duplicate=session.addSketch({kind:'rectangle',id:'duplicate-profile',width:10,depth:20},{name:'Duplicate'});session.addSketch({kind:'path',id:'other-profile',points:[[0,0],[10,0]]},{name:'Duplicate'});
-  expect(terminal.complete('ex ba').map(item=>item.text)).toEqual(['ex "Base plate" ']);
+  // Random ids of the other sketches may begin with "ba" as well.
+  expect(terminal.complete('ex bas').map(item=>item.text)).toEqual(['ex "Base plate" ']);
   expect(terminal.complete('extrude '+plate.slice(0,6)).some(item=>item.label===plate)).toBe(true);
   const labels=terminal.complete('extrude ').map(item=>item.label);expect(labels).not.toContain(path);expect(labels).not.toContain('Open guide');expect(labels).not.toContain('Duplicate');expect(labels).toContain(duplicate);
   expect(terminal.complete('extrude "Base plate" ')).toEqual([]);
