@@ -29,11 +29,19 @@ const source=async(m:ReturnType<typeof modelling>,name:string)=>{
  * offers `wanted`. */
 async function faceOffering(page:Page,m:ReturnType<typeof modelling>,wanted:RegExp){
  await page.waitForTimeout(300);
- const entry=m.bar.getByRole('button',{name:wanted});
- if(await entry.isVisible())return entry;
+ let entry=await offered(page,m,wanted);if(entry)return entry;
  await m.canvas.focus();await page.keyboard.press('ArrowRight');
- for(let i=0;i<40;i++){await page.keyboard.press('ArrowDown');if(await entry.isVisible())return entry;}
+ for(let i=0;i<40;i++){await page.keyboard.press('ArrowDown');entry=await offered(page,m,wanted);if(entry)return entry;}
  throw new Error(`No face offers ${wanted}`);
+}
+/** The one number of a face names the icon in the bar; several are in the list beside it, which stays open for the answer. */
+async function offered(page:Page,m:ReturnType<typeof modelling>,wanted:RegExp){
+ const single=m.bar.getByRole('button',{name:wanted}),several=m.bar.getByRole('button',{name:'Number in the script',exact:true});
+ if(await single.isVisible())return single;
+ if(!await several.isVisible())return undefined;
+ await m.press(several);const items=page.getByRole('menuitem');await expect(items.first()).toBeVisible();
+ const item=page.getByRole('menuitem',{name:wanted});if(await item.isVisible())return item;
+ await page.keyboard.press('Escape');await expect(items).toHaveCount(0);await m.canvas.focus();return undefined;
 }
 
 test('pull the height of a script plate from its top, type the radius of its bores; one Undo step each',async({page},info)=>{
@@ -94,7 +102,8 @@ test('the UNO case base: pull the wall’s pin hole, and pin_bore changes',async
  // The faces in the order the kernel lists them; face 17 is a bore of a pin hole in the -X wall (tests/code-numbers.test.ts finds them by their numbers).
  await m.canvas.focus();await page.keyboard.press('ArrowRight');
  for(let i=0;i<17;i++)await page.keyboard.press('ArrowDown');
- const bore=m.bar.getByRole('button',{name:/^Hole Ø 5\.1$/});await expect(bore).toBeVisible({timeout:60_000});
+ await expect.poll(async()=>!!await offered(page,m,/^Hole Ø 5\.1$/),{timeout:60_000}).toBe(true);
+ const bore=(await offered(page,m,/^Hole Ø 5\.1$/))!;
  await shot(page,info,'1-uno-bar.png');
  await m.press(bore);
  const panel=panelOf(page);await expect(panel).toBeVisible();await expect(panel).toContainText('Changes the parameter pin_bore of the script.');
