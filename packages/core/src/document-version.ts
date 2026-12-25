@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /** The newest document version this code reads and writes: the one place to raise it (with the type of
  * CadDocument.version). Readers of a project, its model source included, accept everything up to it. */
-export const LATEST_DOCUMENT_VERSION=105;
+export const LATEST_DOCUMENT_VERSION=106;
 /** Document version that introduces per-body collision proxy modes and explicit collision pair exclusions. */
 export const COLLISION_PROXY_DOCUMENT_VERSION = 80 as const;
 /** Document version that introduces four-boundary-curve Coons surface patches (`from: 'coons'`). */
@@ -54,4 +54,6 @@ export const FACE_LOOKS_DOCUMENT_VERSION = 103 as const;
 export const RING_LOFT_DOCUMENT_VERSION = 104 as const;
 /** Lines through space along edges of a body (`along`), and true arcs between points of them (`through`). */
 export const EDGE_LINE_DOCUMENT_VERSION = 105 as const;
+/** A hole, a pocket or a boss of a finished body moved and turned (`move-faces` on `exact-feature`). */
+export const MOVE_FACES_DOCUMENT_VERSION = 106 as const;
 export const isDocumentVersion=(value:unknown,oldest=1):boolean=>Number.isInteger(value)&&(value as number)>=oldest&&(value as number)<=LATEST_DOCUMENT_VERSION;

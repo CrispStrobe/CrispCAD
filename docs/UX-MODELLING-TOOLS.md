@@ -96,6 +96,10 @@ already selected goes one step deeper. The status line says so.
 **Draft** (*Tilt faces*, done 2026-12-14). Tap the faces, or *All red faces*: red ones still stick in a mould pulled away from the
 face that keeps its size. That is the bottom unless another one is chosen (green). Then drag the angle.
 
+**Move faces** (done 2026-12-25, P48). A tap on one face takes the whole hole, pocket or boss: neighbours join unless the line between
+them is an opening in the neighbour (`packages/core/src/feature-faces.ts`). One arrow serves three directions: `connect` hands the
+tool the session's value, and each direction button keeps its own number. Nothing is saved while nothing has moved.
+
 **Sketch on a face** (*Sketch here*, done 2026-12-15, P14, P40). Tap a flat face (second tap); the bar offers *Sketch here*. The view
 turns to the face and the sketch lies on it ("On the face: Top"). *Next: extrude or cut* starts *Extrude or cut*: the arrow stands on the sketch and pulls along the face's normal, inward to
 cut, outward (*Add outward*) to extrude; *Through the whole body* for a hole. A tap on another flat face moves the sketch there.

@@ -6,6 +6,7 @@
 //
 // Nothing falls back to a mesh: a construction without an exact lowering is an ExactKernelError naming
 // the body and the feature. A closed mesh is the solid of its own flat faces (mesh-solid.ts).
+import {moveFaces} from './move-faces.js';
 import {lowerLoft} from './loft.js';
 import {exactRib} from './rib.js';
 import {t,smoothMeshForm,numberedMeshes,drawingRegions,modelInputs,crowdedMeshes,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,resolveEdgeGroup,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,ExactEdgeGroupError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRib,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
@@ -246,6 +247,7 @@ function applyExactFeature(k:ExactKernel,doc:CadDocument,source:ExactSolid,featu
  }
  if(operation==='remove-faces')return k.removeFaces(source,indices(feature.faces!));
  if(operation==='remove-fillets')return k.removeFillets(source,feature.faces?.length?indices(feature.faces):undefined);
+ if(operation==='move-faces')return moveFaces(k,source,indices(feature.faces!).faceIndices,{shift:feature.shift!,...(feature.turn?{turn:feature.turn}:{})});
  if(operation==='offset-faces')return k.offsetFaces(source,indices(feature.faces!),size);
  return k.draft(source,indices(feature.faces!),size,neutralPlane(k,doc,source,feature.neutral!));
 }

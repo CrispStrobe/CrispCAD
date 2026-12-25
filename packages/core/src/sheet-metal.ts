@@ -109,7 +109,7 @@ export interface EvaluatedSheetMetal {
 }
 /** The settings each operation takes besides `operation` and `size`. */
 const TAKES:Readonly<Record<SheetMetalOperation,readonly string[]>>={sheet:['kFactor'],flange:['edges','angle','bendPosition','radius','kFactor','inset','relief','cornerRelief'],bend:['on','line','moves','radius','kFactor'],cutout:['on','at','angle','height','loops'],hem:['edges','hem','gap','angle','kFactor']};
-const OTHERS=['endSize','edges','openFaces','direction','corners','distance2','angle','measuredOn','faces','neutral',...SHEET_METAL_SETTING_KEYS] as const;
+const OTHERS=['endSize','edges','openFaces','direction','corners','distance2','angle','measuredOn','faces','neutral','shift','turn',...SHEET_METAL_SETTING_KEYS] as const;
 /** Whether settings hold what only document version 61 can. */
 export const needsSheetMetalVersion=(feature:object&{operation?:unknown}):boolean=>isSheetMetalOperation(feature.operation)||SHEET_METAL_SETTING_KEYS.some(key=>(feature as Record<string,unknown>)[key]!==undefined);
 /** Whether settings hold what only document version 70 can: a corner relief. */

@@ -11,6 +11,12 @@ Newest first.
 
 ## 2026-12-25
 
+### P48: move and turn a hole, a pocket or a boss of a finished body (document version 106)
+`move-faces` on an exact feature: distance along X, Y, Z (numbers or formulas) and a turn about an axis. The kernel closes the body without the feature, moves the cut-out or added part, makes it long enough to
+reach the body again and joins the two; face names stay, so later rounds and bevels follow (`packages/exact/src/move-faces.ts`). Refused with the reason: off the body, through the body, turned too far, a rounded foot
+or rim that would leave its face. By hand (*Move* in the face bar), by command (`--whole` finds the other faces) and over MCP. Checks: `tests/move-faces.test.ts` (20 cases against calculated volumes),
+`tests/browser/move-faces.spec.ts` on `chromium` and `ipad`, round trip through CrispWright's project files for version 106.
+
 ### Bambu Lab printers from the Mac and the iPad, only with G-code made for them
 Sending to a Bambu Lab printer also works in the iPad app, with one native client for both (before: `curl` in the Mac app, the file itself unencrypted, the access code in the process arguments, "started" without an answer).
 G-code for another machine is refused. Checks: `scripts/verify-bambu.mjs` 11 cases against a simulated printer, `tests/bambu-printer.test.ts`, the panel at desktop and iPad size, the plugin in the iPad simulator. Not

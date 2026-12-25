@@ -35,6 +35,16 @@
   draft 3 "Housing" --pull 0,0,1
   ```
 
+## Moving a Hole, a Pocket or a Boss
+
+- **GUI:** Tap the body, then a wall or the floor of the hole → **Move** in the bar. All of it is chosen. Pull the arrow; **X**, **Y** and **Z** each keep their own distance. Along the hole it gets deeper or shallower. Type a **Turn** to tilt it. *Only the tapped face* moves one step of a stepped hole.
+- **Terminal / CLI:** `faces` lists the names of the faces.
+  ```text
+  move-faces "Housing" --face <name> --whole --by 12,0,0
+  move-faces "Housing" --face <name> --whole --turn 20 --about x
+  ```
+- With a rounded foot or rim it can only move along its face. Take the rounding off first to raise or tilt it.
+
 ## Standard Screw Holes & ISO Fasteners
 
 - **GUI:** Select a solid body → click **Hole** in the action bar (or tap a flat face → **Hole**). Choose thread (`M2`–`M20`), style (`clearance`, `counterbore`, `countersink`, `tapped`, `heat-set`), and depth. Click **Fasten this hole** in **Properties** to insert matching ISO screws, washers, nuts, or heat-set inserts.

@@ -44,11 +44,11 @@ export interface ToolModel {
  picks():readonly ToolPick[];
  readonly buttons?:readonly {readonly label:string;readonly hint?:string;run():void}[];
  /** Offers that depend on the choice, such as the edges that belong to the last one, with what each would add. */
- offers?():readonly {readonly label:string;readonly hint:string;readonly edges:readonly number[];run():void}[];
+ offers?():readonly {readonly label:string;readonly hint:string;readonly edges:readonly number[];/** Takes something out of the choice: no plus sign. */readonly less?:boolean;run():void}[];
  /** Further settings: shown at once (`fields`) or under More. The tool calls `changed` after a change. */
  readonly fields?:HTMLElement;readonly more?:HTMLElement;
  /** Given once: called by the tool after one of its own settings changed. */
- connect?(changed:()=>void):void;
+ connect?(changed:()=>void,/** The value in the arrow, for a tool that uses it for one of several numbers. */value:{get():FeatureScalar;set(next:FeatureScalar):void}):void;
  spots():readonly HandleSpot[];
  /** Shown while something is missing: what there is to choose from (a body that cannot be built yet). */
  context?():ToolPreview|undefined;
@@ -294,8 +294,8 @@ export function mountToolSession(options:ToolSessionOptions){
    offers.hidden=!offered.length;
    if(offers.dataset.said!==said){
     offers.dataset.said=said;
-    offers.replaceChildren(...offered.map(({label,hint,edges,run})=>{
-     const button=action(label,()=>{run();changed();});button.title=hint;
+    offers.replaceChildren(...offered.map(({label,hint,edges,less,run})=>{
+     const button=action(label,()=>{run();changed();});button.title=hint;if(less)button.dataset.less='true';
      // Pointing at an offer shows its edges before they are chosen.
      button.onpointerenter=button.onfocus=()=>paint(undefined,edges);button.onpointerleave=button.onblur=()=>{if(!ended)paint();};return button;
     }));
@@ -365,7 +365,7 @@ export function mountToolSession(options:ToolSessionOptions){
   }
   input.onblur=()=>{if(!ended)take();};
   const unsubscribe=session.subscribe(now=>{if(!committing&&now.revision!==revision)finish();});
-  model.connect?.(changed);options.started?.();view.canvas.focus({preventScroll:true});settle();
+  model.connect?.(changed,{get:()=>value,set:setValue});options.started?.();view.canvas.focus({preventScroll:true});settle();
   return {finish,changed,keys};
  }
  // Registered with the editor, before its own shortcuts, so a digit types a size instead of turning the view.

@@ -220,7 +220,7 @@ export const needsSurfaceVersion=(feature:object&{operation?:unknown}):boolean=>
 export function evaluateSurfaceFeature(node:{operation:string;size:FeatureScalar;others?:readonly string[]}&SurfaceFeatureSettings&Record<string,unknown>,doc:Pick<CadDocument,'parametric'>):EvaluatedSurfaceFeature{
  const operation=node.operation as SurfaceOperation;
  const takes:Record<SurfaceOperation,readonly string[]>={thicken:['both'],join:['close','others'],split:['keep','others'],'sheet-fillet':['others'],trim:['keep','others'],extend:['keep']};
- const foreign=['endSize','edges','openFaces','direction','corners','distance2','angle','measuredOn','faces','neutral','bendPosition','radius','kFactor','on','line','moves','at','height','loops','both','close','keep','others'].filter(key=>node[key]!==undefined&&!takes[operation].includes(key));
+ const foreign=['endSize','edges','openFaces','direction','corners','distance2','angle','measuredOn','faces','neutral','shift','turn','bendPosition','radius','kFactor','on','line','moves','at','height','loops','both','close','keep','others'].filter(key=>node[key]!==undefined&&!takes[operation].includes(key));
  if(foreign.length)throw new Error(t('This surface feature has settings that belong to another one.'));
  const size=featureValue(node.size,doc);
  if(operation==='thicken'){

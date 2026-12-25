@@ -233,6 +233,9 @@ recompute exact                     # rebuild out-of-date exact features
   moulded part comes out of its mould. The `--keep` face keeps its size (the bottom when left out) and the body gets
   narrower away from it; a negative angle makes it wider. Flat faces can be tilted, and round ones whose axis runs
   across the kept face (a pin becomes a cone). The editor has no dialog for it yet.
+- **Move faces (document version 106).** `move-faces <body> --face <face> ... [--whole] [--by X,Y,Z] [--turn <deg> [--about x|y|z|X,Y,Z] [--through X,Y,Z]]`
+  moves and turns a hole, a pocket or a boss; the body closes where it was. With `--whole` one face is enough: the command finds the
+  others and records them by name. Without `--through` it turns about its middle. With a rounded foot or rim it moves along its face only.
 - **Two legs, outward, closed (document version 60).** `--distance2 <mm>` or `--angle <degrees>` gives a chamfer a
   second leg; the first is measured on the `--on` face, which every edge must touch. `--outward` grows the walls of
   a shell around the body, `--closed` leaves no opening.
