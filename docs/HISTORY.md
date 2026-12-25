@@ -11,6 +11,10 @@ Newest first.
 
 ## 2026-12-25
 
+### Release 0.2.0
+`560901b8`: [release](https://github.com/CrispStrobe/CrispCAD/releases/tag/v0.2.0) with the Mac disk image (Apple silicon and Intel, signed and notarized), web app and SDK packages; the [web app](https://crispstrobe.github.io/CrispCAD/) is deployed
+from the same commit and was checked online and offline. Document version 109. Full vitest on `5a03a8fe`: 3,866 passed, 13 failed (12 time limits under a load above 100, one old checksum in the library manifests); all 13 pass rerun after the fix.
+
 ### P47: the package Bambu Lab printers list (`.gcode.3mf`)
 The apps and `print` send the G-code as a `.gcode.3mf` with a picture of the part, print time and weight, the format Bambu Studio sends, instead of plain G-code; `slice part.bcad part.gcode.3mf` writes it.
 `packages/geometry/src/slicer/bambu-package.ts`, file list after Kiri:Moto's MIT export. A start names the plate (`project_file`), without AMS and with the bed levelled first. The apps read the serial number from the printer, as the command line does, so the field for it is gone. Checked against the simulated printer only.

@@ -2,7 +2,7 @@
 
 The editor package is the single UI implementation used by both hosts. Do not
 copy its source into a Scratch overlay or fork it for the standalone app.
-Package version 0.1.0 is an MVP; the document and adapter carry explicit schema
+Package version 0.2.0 is an MVP; the document and adapter carry explicit schema
 versions and tests. Public API changes require updating this contract and its
 embedding/round-trip tests before consumers upgrade.
 
