@@ -18,6 +18,14 @@ Newest first.
   out (`snapsOfOther` in `packages/core/src/sketch-infer.ts`, `restOn` and `snapsNear` in `packages/editor/src/sketcher.ts`; `tests/sketch-other-snaps.test.ts`, `tests/browser/sketch-makers.spec.ts`).
 - Lines taken from a body stay with it as it was before a round added later. That is the order of features, not a gap, and is written down so in [SKETCHER.md](SKETCHER.md).
 
+### Short sizes on the model
+
+- The size fields beside a body show two decimals ("46.3" instead of "46.30127"), more only below 1 mm. In the field the size is there in full and selected, so typing replaces it; leaving it unchanged
+  changes nothing (`sizeLabel` in `packages/editor/src/resize-controls.ts`; `tests/resize-label-layout.test.ts`, `tests/browser/dimension-resize.spec.ts`).
+- **Knurled grip, measured, nothing changed.** Processor time of the first build: 11.4 s, of which 8.7 s are the one join of the cylinder and 24 ridges. One hand of ridges joins in 1.0 s; the
+  rest is their crossings. Other orders are slower: first one hand, then the other 9.6 s, crossing pairs first 10.5 s, each hand by itself 12.3 s, four groups not done after 280 s. The ridges take about 45 ms each once the
+  kernel is warm, so making one and turning it would save about 1 s.
+
 ### TestFlight build 42; guide pictures
 
 - Build 42 from `9ff7e1d7`: validated, launched on a simulator, processed by Apple. The Mac app is the same commit.

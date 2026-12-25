@@ -2,7 +2,8 @@
 import {expect,test} from '@playwright/test';
 import {addShape} from './ui.js';
 const ready=async(page:any)=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
-const saved=(page:any)=>page.evaluate(()=>localStorage.getItem('brickwright-cad:standalone:v1'));
+// The copy on the device is written a moment after the change.
+const saved=(page:any)=>page.evaluate(()=>new Promise(done=>setTimeout(()=>done(localStorage.getItem('brickwright-cad:standalone:v1')),100)));
 async function settings(page:any){await page.getByLabel('Application menu',{exact:true}).click();await page.getByRole('button',{name:'Settings…',exact:true}).click();return page.getByRole('dialog',{name:'Settings',exact:true});}
 test('classic scale gizmo and factor readout remain available, persist and switch without model edits',async({page})=>{
  await page.goto('/');await ready(page);await addShape(page,'Box');await ready(page);const canvas=page.getByTestId('cad-canvas');await expect(canvas).toHaveAttribute('data-resize-controls','dimensions');const before=await saved(page),iteration=await page.getByLabel('Model iteration',{exact:true}).inputValue();let dialog=await settings(page);await dialog.getByLabel('Resize controls',{exact:true}).selectOption('gizmo');await dialog.getByLabel('Show transform values beside selection',{exact:true}).check();await dialog.getByRole('button',{name:'Close',exact:true}).click();
