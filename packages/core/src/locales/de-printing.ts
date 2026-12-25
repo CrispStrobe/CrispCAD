@@ -223,7 +223,7 @@ export const messages:Record<string,string>={
  "Hex":"Sechseck",
  "Cubic":"Kubisch",
  "Generate overhang supports":"Überhangstützen erzeugen",
- "Printer serial (optional, to start print)":"Drucker-Seriennummer (optional, für Druckstart)",
+ "Asking the printer…":"Der Drucker wird gefragt …",
  "Printer serial number":"Drucker-Seriennummer",
  "LAN access code (8 digits)":"LAN-Zugangscode (8 Ziffern)",
  "Sending to a Bambu Lab printer needs the CrispCAD app for Mac or iPad.":"Zum Senden an einen Bambu-Lab-Drucker braucht es die CrispCAD-App für Mac oder iPad.",

@@ -39,6 +39,15 @@ struct BambuPrinter {
         guard serial.isEmpty || serial.range(of: "^[A-Za-z0-9]{1,64}$", options: .regularExpression) != nil else { throw BambuPrinterError(message: "Invalid printer serial number") }
     }
 
+    /// The serial number the printer names in its own certificate; empty when it names none. Needs no access code. Blocks.
+    static func serial(host: String, port: UInt16 = 8883) throws -> String {
+        try check(host: host, accessCode: "0", serial: "")
+        let socket = try TlsSocket(host: host, port: port, session: "serial")
+        defer { socket.close() }
+        let name = socket.certificateName
+        return name.range(of: "^[A-Za-z0-9]{10,64}$", options: .regularExpression) != nil ? name : ""
+    }
+
     /// Blocks: call it off the main thread.
     func send(_ bytes: Data, name: String, serial: String, start: Bool) throws -> BambuPrintResult {
         try Self.check(host: host, accessCode: accessCode, serial: serial)
@@ -241,6 +250,14 @@ final class TlsSocket {
         if handshake { do { try shakeHands() } catch { close(); throw error } }
     }
     deinit { close() }
+
+    /// The common name in the certificate of the other side.
+    var certificateName: String {
+        var trust: SecTrust?
+        guard SSLCopyPeerTrust(context, &trust) == errSecSuccess, let trust, let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let own = chain.first else { return "" }
+        var name: CFString?
+        return SecCertificateCopyCommonName(own, &name) == errSecSuccess ? (name as String?) ?? "" : ""
+    }
 
     func shakeHands() throws {
         let end = Date().addingTimeInterval(20)

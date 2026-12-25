@@ -11,6 +11,10 @@ const dir=await mkdtemp(join(tmpdir(),'crispcad-bambu-'));
 try{
  await writeFile(join(dir,'main.swift'),`import Foundation
 let a = CommandLine.arguments
+if a[1] == "serial" {
+    do { print("serial|\\(try BambuPrinter.serial(host: "127.0.0.1", port: UInt16(a[2])!))") } catch { print("error|\\(error.localizedDescription)") }
+    exit(0)
+}
 let printer = BambuPrinter(host: "127.0.0.1", accessCode: a[3], ftpPort: UInt16(a[1])!, mqttPort: UInt16(a[2])!, confirmSeconds: 2)
 do {
     let done = try printer.send(Data((0..<Int(a[4])!).map { UInt8($0 * 7 & 255) }), name: a[7], serial: a[5], start: a[6] == "1")
@@ -39,6 +43,7 @@ do {
   'a printer that ignores the start is not called started':async()=>{assert.equal((await run({ignores:true},{start:true})).out,'ok|My-part.gcode|false|unconfirmed');},
   'the reason of a refusal is passed on':async()=>{assert.equal((await run({refuse:'not allowed'},{start:true})).out,'ok|My-part.gcode|false|not allowed');},
   'a printer at work gets neither file nor job':async()=>{for(const state of ['RUNNING','PAUSE']){const r=await run({state},{start:true});assert.equal(r.out,'error|The printer is busy');assert.equal(r.seen.commands.length,0);assert.equal(r.seen.published.length,1);}},
+  'the serial number comes from the certificate, without the code':async()=>{const one=await printer({}),ask=()=>new Promise(done=>{let all='';const child=spawn(join(dir,'probe'),['serial',String(one.mqttPort)]);child.stdout.on('data',d=>all+=d);child.on('close',()=>done(all.trim()));});assert.equal(await ask(),`serial|${serial}`);assert.equal(one.seen.commands.length+one.seen.published.length,0);one.close();assert.match(await ask(),/^error\|No printer found at this address/);},
   'a start without a serial number is refused':async()=>{assert.match((await run({},{start:true,serialNumber:''})).out,/^error\|Enter the printer serial/);},
  };
  const results=await Promise.all(Object.entries(cases).map(async([name,check])=>{try{await check();return `PASS: ${name}`;}catch(error){process.exitCode=1;return `FAIL: ${name}\n${error.message}`;}}));

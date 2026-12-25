@@ -102,9 +102,10 @@ test('slicer: a Bambu Lab printer gets only G-code made for it, and "started" is
  await page.addInitScript(([key,value])=>{
   if(!sessionStorage.getItem('seeded')){localStorage.setItem(key,value);sessionStorage.setItem('seeded','1');}
   // Stands for the Mac app: the page asks it, it asks the printer.
-  const w=window as unknown as {brickwrightDesktop:boolean;sent:Record<string,string>[];answer:{started:boolean;note:string}|string;webkit:unknown};
-  w.brickwrightDesktop=true;w.sent=[];w.answer={started:false,note:''};
+  const w=window as unknown as {brickwrightDesktop:boolean;sent:Record<string,string>[];answer:{started:boolean;note:string}|string;webkit:unknown;serial:string};
+  w.brickwrightDesktop=true;w.sent=[];w.serial='01P00A000000001';w.answer={started:false,note:''};
   w.webkit={messageHandlers:{cadHost:{postMessage:async(body:Record<string,string>)=>{
+   if(body.action==='bambu-lan-serial'){if(w.serial==='off')throw new Error('No printer found at this address');return {serial:w.serial};}
    if(body.action!=='bambu-lan-print')return null;
    w.sent.push({...body,data:atob(body.data)});if(typeof w.answer==='string')throw new Error(w.answer);return {filename:body.name,...w.answer};}}}};
  },[STORAGE,seed()] as const);
@@ -126,9 +127,12 @@ test('slicer: a Bambu Lab printer gets only G-code made for it, and "started" is
  await press(send);await expect(status).toHaveText('Slice for this printer first: Kiri:Moto with a Bambu Lab preset.');
  await press(slice);await expect(status).toContainText(/\d+ layers · \d+\.\d g/,{timeout:60_000});
  const serial=dialog.getByLabel('Printer serial number',{exact:true});
- await serial.fill('01P00A000000001');await press(send);await expect(status).toHaveText('This G-code is not for a Bambu Lab P1S.');
+ const own=(value:string)=>page.evaluate(v=>{(window as unknown as {serial:string}).serial=v;},value);
+ // The printer says which model it is; nobody types a number.
+ await expect(serial).toBeHidden();await press(send);await expect(status).toHaveText('This G-code is not for a Bambu Lab P1S.');
+ await own('off');await press(send);await expect(status).toHaveText('No printer found at this address');
  expect(await sent()).toHaveLength(0);
- await serial.fill('03900A000000001');await press(send);await expect(status).toContainText(/^Uploaded .*\.gcode\.3mf to printer\.$/);
+ await own('03900A000000001');await press(send);await expect(status).toContainText(/^Uploaded .*\.gcode\.3mf to printer\.$/);
  const [first]=await sent();expect(first).toMatchObject({host:'192.168.1.50',accessCode:'12345678',serial:'03900A000000001',startPrint:'0'});expect(first.data).toMatch(/^PK[\s\S]*Metadata\/plate_1\.gcode/);
  await dialog.getByLabel('Start print immediately').check();
  await answer({started:false,note:'unconfirmed'});await press(send);await expect(status).toContainText('did not confirm the start');
@@ -136,4 +140,7 @@ test('slicer: a Bambu Lab printer gets only G-code made for it, and "started" is
  await answer({started:true,note:''});await press(send);await expect(status).toContainText('started print');
  await answer('The printer did not accept the access code (530 Login incorrect.)');await press(send);await expect(status).toHaveText('The printer did not accept the access code (530 Login incorrect.)');
  expect((await sent()).map(item=>item.startPrint)).toEqual(['0','1','1','1','1']);
+ // One that names no number is asked for it, and only to start.
+ await own('');await answer({started:true,note:''});await press(send);await expect(status).toHaveText('Enter the printer serial number to start the print');await expect(serial).toBeVisible();
+ await serial.fill('03900A000000009');await press(send);await expect(status).toContainText('started print');expect((await sent()).at(-1)).toMatchObject({serial:'03900A000000009'});
 });

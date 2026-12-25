@@ -5,7 +5,7 @@ import { Capacitor } from '@capacitor/core';
 import { mountCadEditor,browserCodeWorkspaceStorage,EXACT_LIMITS_DESKTOP,EXACT_LIMITS_TABLET } from '@brickwright/cad-editor';
 import { parseDocument, serializeDocument } from '@brickwright/cad-core';
 import type { CadDocument } from '@brickwright/cad-core';
-import { download, openInSlicer, canSendToBambuLan, sendToBambuLan } from './files.js';
+import { download, openInSlicer, canSendToBambuLan, bambuLanSerial, sendToBambuLan } from './files.js';
 import {historyStore,mountHistoryUI} from './history-ui.js';
 import type {CadEditor} from '@brickwright/cad-editor';
 import type {ModelRevision} from '@brickwright/cad-history';
@@ -130,6 +130,7 @@ function start(doc?: CadDocument) {
       onExport: download,
       onOpenInSlicer: desktop.available ? openInSlicer : undefined,
       onSendBambuLan: canSendToBambuLan() ? sendToBambuLan : undefined,
+      onBambuSerial: canSendToBambuLan() ? bambuLanSerial : undefined,
       requestNew:async()=>{await lastSave;await (await historyStore).flush();return true;},
       onDocumentChange(document) {
         const prior=restoring;restoring=undefined;

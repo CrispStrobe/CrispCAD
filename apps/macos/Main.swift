@@ -442,6 +442,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
                     else { reply(["opened": true, "app": chosenName], nil) }
                 }
             } catch { reply(nil, error.localizedDescription) }
+        case "bambu-lan-serial":
+            let host = body["host"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    let serial = try BambuPrinter.serial(host: host)
+                    DispatchQueue.main.async { reply(["serial": serial], nil) }
+                } catch { DispatchQueue.main.async { reply(nil, error.localizedDescription) } }
+            }
         case "bambu-lan-print":
             guard let rawHost = body["host"]?.trimmingCharacters(in: .whitespacesAndNewlines), !rawHost.isEmpty,
                   let accessCode = body["accessCode"]?.trimmingCharacters(in: .whitespacesAndNewlines), !accessCode.isEmpty,

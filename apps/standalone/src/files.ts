@@ -51,7 +51,7 @@ export async function openInSlicer(file: CadFile): Promise<{app?:string}> {
   if (!result?.opened) throw new Error(t('No installed 3D slicer (Bambu Studio, OrcaSlicer, PrusaSlicer or Cura) was found.'));
   return { app: result.app };
 }
-interface BambuPlugin{send(request:{host:string;accessCode:string;serial:string;name:string;startPrint:boolean;data:string}):Promise<{filename:string;started:boolean;note?:string}>}
+interface BambuPlugin{serial(request:{host:string}):Promise<{serial:string}>;send(request:{host:string;accessCode:string;serial:string;name:string;startPrint:boolean;data:string}):Promise<{filename:string;started:boolean;note?:string}>}
 const bambuPlugin=registerPlugin<BambuPlugin>('BambuPrinter');
 export const canSendToBambuLan=()=>Boolean(window.brickwrightDesktop&&window.webkit?.messageHandlers.cadHost)||Capacitor.getPlatform()==='ios';
 /** The messages of apps/shared/BambuPrinter.swift; an answer of the printer follows in brackets as it came. */
@@ -75,6 +75,13 @@ const bambuMessages:Record<string,()=>string>={
 export function bambuMessage(raw:string):string{
   const [,text,answer]=/^(.*?)( \(.*\))?$/s.exec(raw)??[raw,raw];
   return bambuMessages[text]?bambuMessages[text]()+(answer??''):raw;
+}
+/** The serial number the printer itself names; '' when it names none. */
+export async function bambuLanSerial(host:string):Promise<string>{
+  try{
+    const answer=Capacitor.getPlatform()==='ios'?await bambuPlugin.serial({host}):await window.webkit!.messageHandlers.cadHost!.postMessage({action:'bambu-lan-serial',host}) as {serial?:string}|null;
+    return answer?.serial??'';
+  }catch(error){throw new Error(bambuMessage(error instanceof Error?error.message:String(error)));}
 }
 export async function sendToBambuLan(request:{host:string;accessCode:string;serial?:string;filename:string;data:Uint8Array;startPrint:boolean}):Promise<{filename:string;started:boolean;note?:string}>{
   if(!canSendToBambuLan())throw new Error(t('Sending to a Bambu Lab printer needs the CrispCAD app for Mac or iPad.'));

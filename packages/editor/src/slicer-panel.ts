@@ -33,6 +33,8 @@ export interface SlicerPanelOptions {
   preview(shape: ToolPreview | undefined): void;
   downloadGcode(name: string, gcode: string): Promise<void>;
   openInSlicer?(): Promise<void>;
+  /** The serial number the printer itself names; '' when it names none. */
+  bambuSerial?(host: string): Promise<string>;
   sendBambuLan?(request: BambuLanPrintRequest): Promise<BambuLanPrintResult>;
   done(): void;
 }
@@ -211,7 +213,7 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
   lanKey.setAttribute('aria-label', t('Printer API key'));
   const lanSerial = el('input');
   lanSerial.type = 'text';
-  lanSerial.placeholder = t('Printer serial (optional, to start print)');
+  lanSerial.placeholder = t('Printer serial number');
   lanSerial.setAttribute('aria-label', t('Printer serial number'));
   lanSerial.hidden = true;
   const syncLanFields = () => {
@@ -219,7 +221,7 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
     lanUrl.type = isBambu ? 'text' : 'url';
     lanUrl.placeholder = isBambu ? '192.168.1.50' : 'http://printer.local';
     lanKey.placeholder = isBambu ? t('LAN access code (8 digits)') : t('API key (optional for Moonraker)');
-    lanSerial.hidden = !isBambu;
+    lanSerial.hidden = true;
   };
   lanKind.addEventListener('change', syncLanFields);
   const startLabel = el('label', 'slicer-lan-start');
@@ -309,22 +311,32 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
     const base = session.state.document.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').trim() || 'design';
     void options.downloadGcode(`${base}.gcode`, lastResult.gcode).catch(showError);
   };
-  sendBtn.onclick = () => {
+  const sendSlice = async () => {
     if (!lastResult) return;
     const base = session.state.document.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').trim() || 'design';
     const filename = `${base}.gcode`;
     const bambu = lanKind.value === 'bambu-lan';
-    const problem = bambu ? bambuSliceProblem(lastSettings, lanSerial.value) : undefined;
+    const result = lastResult, settings = lastSettings, host = lanUrl.value.trim();
+    let problem = bambu ? bambuSliceProblem(settings) : undefined, serial = '';
     if (problem) { showError(problem); return; }
     sendBtn.disabled = true;
+    if (bambu) {
+      // The printer names its serial number itself; only one that does not is asked for, and only to start.
+      status.textContent = t('Asking the printer…');
+      try { serial = await options.bambuSerial?.(host) || (lanSerial.hidden ? '' : lanSerial.value.trim()); }
+      catch (error) { showError(error); sendBtn.disabled = false; return; }
+      problem = bambuSliceProblem(settings, serial);
+      if (!problem && !serial && startCheck.checked) { lanSerial.hidden = false; problem = t('Enter the printer serial number to start the print'); }
+      if (problem) { showError(problem); sendBtn.disabled = false; return; }
+    }
     status.textContent = t('Uploading G-code to printer…');
-    const req: Promise<BambuLanPrintResult> = bambu && options.sendBambuLan && lastResult.bambuPackage
+    const req: Promise<BambuLanPrintResult> = bambu && options.sendBambuLan && result.bambuPackage
       ? options.sendBambuLan({
-          host: lanUrl.value.trim(),
+          host,
           accessCode: lanKey.value.trim(),
-          serial: lanSerial.value.trim() || undefined,
+          serial: serial || undefined,
           filename: `${filename}.3mf`,
-          data: lastResult.bambuPackage,
+          data: result.bambuPackage,
           startPrint: startCheck.checked,
         })
       : uploadGcodeToLanPrinter({
@@ -332,7 +344,7 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
           baseUrl: lanUrl.value,
           apiKey: lanKey.value || undefined,
           startPrint: startCheck.checked,
-        }, filename, lastResult.gcode);
+        }, filename, result.gcode);
     void req
       .then(res => {
         status.textContent = res.started
@@ -344,6 +356,7 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
       .catch(showError)
       .finally(() => { sendBtn.disabled = !lastResult; });
   };
+  sendBtn.onclick = () => { void sendSlice(); };
 
   function open() {
     active = true;

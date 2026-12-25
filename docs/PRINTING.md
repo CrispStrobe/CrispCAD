@@ -47,8 +47,8 @@ LEGO® and Technic are trademarks of the LEGO Group, which does not sponsor, aut
 
 ## Bambu Lab printers
 
-The Mac and iPad apps send G-code straight to a printer in the same network (**Slice and print → Send to LAN printer → Bambu Lab (LAN)**); a web page cannot, browsers have no FTP or MQTT. Needed: the printer's address, its LAN
-access code and, to start the print, its serial number.
+The Mac and iPad apps send G-code straight to a printer in the same network (**Slice and print → Send to LAN printer → Bambu Lab (LAN)**); a web page cannot, browsers have no FTP or MQTT. Needed: the printer's address and its LAN
+access code. The serial number comes from the printer's certificate; only a printer that names none is asked for it, to start a print.
 
 - Only a slice made with Kiri:Moto and a Bambu Lab preset is sent (`bambuSliceProblem` in `packages/core/src/bambu-printer.ts`); the serial number tells the model, so an A1 slice does not go to a P1S.
 - One client for both apps, `apps/shared/BambuPrinter.swift`: FTPS on port 990 with an encrypted data connection in the TLS session of the control connection, the stored size compared afterwards, MQTT on port 8883 for the start.

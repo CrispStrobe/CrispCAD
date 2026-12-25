@@ -7,7 +7,14 @@ import Foundation
 final class BambuPrinterPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "BambuPrinterPlugin"
     let jsName = "BambuPrinter"
-    let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "send", returnType: CAPPluginReturnPromise)]
+    let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "send", returnType: CAPPluginReturnPromise), CAPPluginMethod(name: "serial", returnType: CAPPluginReturnPromise)]
+
+    @objc func serial(_ call: CAPPluginCall) {
+        let host = call.getString("host")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        DispatchQueue.global(qos: .userInitiated).async {
+            do { call.resolve(["serial": try BambuPrinter.serial(host: host)]) } catch { call.reject(error.localizedDescription) }
+        }
+    }
 
     @objc func send(_ call: CAPPluginCall) {
         guard let host = call.getString("host")?.trimmingCharacters(in: .whitespacesAndNewlines),
