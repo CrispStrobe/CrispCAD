@@ -11,6 +11,12 @@ Newest first.
 
 ## 2026-12-25
 
+### P49, second part: hole table on drawings (document version 108)
+An assembly sheet with *Hole table* gets a page with place, axis, size and depth of every round hole, and the same label (A1, A2, B1 …) beside it in the view that looks along it. The holes come from the exact
+faces (`packages/core/src/hole-table.ts`), so holes of any origin count: standard, combined, scripted, imported. Counterbore, countersink and drill tip belong to one hole; bosses, slots, rounded corners and closed
+cavities are left out. An exploded sheet has the table without the labels. In the dialog, `drawing set … hole-table on`, MCP `holeTable`. Checks: `tests/hole-table.test.ts` (10 cases),
+`tests/browser/hole-table.spec.ts` on `chromium` and `ipad`, round trip for version 108.
+
 ### P49, first part: replace a face (document version 107)
 `replace-faces` lets a flat face end at the plane of another face (or a free plane), also slanted, with a distance beyond it; it follows when the other face moves. The body is made too long at the face and the part past
 the plane is cut off; where a neighbour would be swallowed on the way, a straight column is added instead (`packages/exact/src/replace-faces.ts`). What does not belong to the face keeps its height. Refused with the reason:

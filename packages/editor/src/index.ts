@@ -1,4 +1,4 @@
-import {describeSelection,formatEdgeReference,drawingBendTables,frameOfJoint,parseJointCommand,runLayFlatCommand,physicsMaterials,documentGeometryKey,deletionImpact,unknownDeletionImpact,isSurfaceOperation} from '@brickwright/cad-core';
+import {describeSelection,formatEdgeReference,drawingBendTables,drawingHoleTables,frameOfJoint,parseJointCommand,runLayFlatCommand,physicsMaterials,documentGeometryKey,deletionImpact,unknownDeletionImpact,isSurfaceOperation} from '@brickwright/cad-core';
 import {Box3,Vector3} from 'three';
 import {canAddRobotElectronics,addRobotElectronics} from './robot-electronics.js';
 import {mountSimulationPanel} from './simulation-panel.js';
@@ -1008,7 +1008,10 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     // A bend table (document version 70): each sheet-metal body laid flat on the exact kernel.
     const bends=sheets.some(sheet=>isAssemblyDrawingSource(sheet.source)&&sheet.bendTable)?await drawingBendTables(current,exactEdits):undefined;
     if(!active())return undefined;
-    return {...projection,sections,...(bends?{bends}:{})};
+    // A hole table (document version 108): the round walls of each body, from the exact kernel.
+    const holes=sheets.some(sheet=>isAssemblyDrawingSource(sheet.source)&&sheet.holeTable)?await drawingHoleTables(current,exactEdits):undefined;
+    if(!active())return undefined;
+    return {...projection,sections,...(bends?{bends}:{}),...(holes?{holeTables:holes}:{})};
   }
   const explodedGeometries=new WeakMap<GeometryResult,Map<string,GeometryResult>>();
   function explodedGeometry(geometry:GeometryResult,doc:CadDocument,view:string,factor:number):GeometryResult{

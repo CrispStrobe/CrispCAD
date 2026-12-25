@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
+import {HOLE_TABLE_DOCUMENT_VERSION} from './document-version.js';
 import {t} from './i18n.js';
 import type {FeatureScalar,SketchProfile} from './features.js';
 import type {SketchPoint} from './sketch-outline.js';
@@ -81,7 +82,9 @@ export type DrawingInputs = {title:string; titleBlock?:DrawingTitleBlock; source
  /** Part sheets, document version 55: ordinate and baseline dimension sets. */
  dimensionSets?:DrawingDimensionSet[];
  /** Assembly sheets, document version 70: a page with the bend table of each sheet-metal body (P12c), its order where checked. */
- bendTable?:true};
+ bendTable?:true;
+ /** Assembly sheets, document version 108: a page with the holes of each body, and their labels in the views. */
+ holeTable?:true};
 /** The document version that stores a sheet's bend table. */
 export const BEND_TABLE_DOCUMENT_VERSION=70;
 /** The document version that stores ordinate and baseline dimension sets on part sheets. */
@@ -215,6 +218,7 @@ export function checkDrawingSheets(doc:CadDocument) {
      sheet.exactEdges!==undefined&&sheet.exactEdges!==true||sheet.autoDimensions!==undefined&&(sheet.autoDimensions!==true||sheet.exactEdges!==true)))throw invalid();
   if(sheet.zones!==undefined&&(doc.version<ZONE_GRID_DOCUMENT_VERSION||sheet.zones!==true))throw invalid();
   if(sheet.bendTable!==undefined&&(doc.version<BEND_TABLE_DOCUMENT_VERSION||sheet.bendTable!==true||!isAssemblyDrawingSource(sheet.source)))throw invalid();
+  if(sheet.holeTable!==undefined&&(doc.version<HOLE_TABLE_DOCUMENT_VERSION||sheet.holeTable!==true||!isAssemblyDrawingSource(sheet.source)))throw invalid();
   if(sheet.datums!==undefined||sheet.tolerances!==undefined)checkDrawingGdt(sheet as DrawingSheet,doc.version,invalid);
   if(sheet.section!==undefined){
    if(doc.version<10||!record(sheet.section)||!['u','v'].includes(String(sheet.section.axis)))throw invalid();

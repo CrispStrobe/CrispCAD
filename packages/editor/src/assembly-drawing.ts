@@ -184,7 +184,9 @@ export function projectAssembly(geometry:GeometryResult){
 
 export type AssemblyProjection=ReturnType<typeof projectAssembly>&{sections?:DrawnAssemblySection[];
  /** Sheets with a bend table (document version 70): the flat pattern of each sheet-metal body. */
- bends?:readonly import('@brickwright/cad-core').DrawingBendTable[]};
+ bends?:readonly import('@brickwright/cad-core').DrawingBendTable[];
+ /** Sheets with a hole table (document version 108): the holes of each body. */
+ holeTables?:readonly import('@brickwright/cad-core').DrawingHoleTable[]};
 /** The mesh edges and faces the projection reads (also used for bodies an exact drawing draws from their mesh). */
 export {topology as meshDrawingTopology};
 
@@ -252,6 +254,12 @@ export function layoutAssemblyDrawing(doc:CadDocument,sheet:DrawingInputs,projec
   const [,left,bottom]=placements[view];
   return [left+(point[horizontal]-origin[horizontal])*factor,bottom+(point[vertical]-origin[vertical])*factor];
  };
+ // The labels of the hole table, in the view that looks along the hole. An exploded view draws the bodies elsewhere.
+ if(sheet.holeTable&&!sheet.explode)for(const {holes} of projection.holeTables??[])for(const hole of holes){
+  const depth=hole.into.findIndex(v=>Math.abs(v)>1-1e-6),view=drawingViews.findIndex(({horizontal,vertical})=>depth>=0&&horizontal!==depth&&vertical!==depth);if(view<0)continue;
+  const [u,v]=paperPoint(view as 0|1|2,hole.at),r=Math.max(hole.diameter,hole.bore?.diameter??0,hole.sink?.diameter??0)/2*factor*.72;
+  page.texts.push({x:u+r+.6,y:v+r+.6,text:hole.label,size:2.5});
+ }
  page.assemblyCurves=assemblyDrawingCurves(doc,page.assemblyEdges,paperPoint,arcs);
  // Holes and bosses that only the exact model knows: CAD Script bodies, combined bodies, imports.
  if(exact&&arcs)page.assemblyCurves.push(...exactDrawingCurves(doc,exact.topology,page.assemblyCurves,paperPoint,arcs));

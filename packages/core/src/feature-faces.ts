@@ -9,7 +9,7 @@ const near=(a:Point,b:Point)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])<1e-5;
 const extent=(points:readonly Point[])=>Math.hypot(...[0,1,2].map(i=>Math.max(...points.map(p=>p[i]))-Math.min(...points.map(p=>p[i]))));
 
 /** The closed lines around a face: its edges, joined where they end. */
-function outlines(edges:readonly ExactBodyEdge[]):{edges:Set<ExactBodyEdge>;points:Point[]}[]{
+export function outlines(edges:readonly ExactBodyEdge[]):{edges:Set<ExactBodyEdge>;points:Point[]}[]{
  const left=new Set(edges),result:{edges:Set<ExactBodyEdge>;points:Point[]}[]=[];
  for(const first of edges){
   if(!left.delete(first))continue;
@@ -23,7 +23,7 @@ function outlines(edges:readonly ExactBodyEdge[]):{edges:Set<ExactBodyEdge>;poin
  return result;
 }
 /** Whether a line runs once around an axis, as the end of a cylinder does; the rim of a hole in its side does not. */
-function runsAround(points:readonly Point[],{origin,direction}:NonNullable<MateFaceGeometry['axis']>):boolean{
+export function runsAround(points:readonly Point[],{origin,direction}:NonNullable<MateFaceGeometry['axis']>):boolean{
  const helper=Math.abs(direction[0])<.9?[1,0,0]:[0,1,0],cross=(a:Point,b:Point)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],dot=(a:Point,b:Point)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
  const u=cross(direction,helper),v=cross(direction,u),angles=points.map(p=>{const d=[p[0]-origin[0],p[1]-origin[1],p[2]-origin[2]];return Math.atan2(dot(d,v),dot(d,u));}).sort((a,b)=>a-b);
  return angles.every((angle,i)=>(i?angle-angles[i-1]:angle+2*Math.PI-angles[angles.length-1])<Math.PI/2+1e-6);
