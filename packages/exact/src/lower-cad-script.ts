@@ -541,7 +541,13 @@ function sewCorners(k: ExactKernel, parts: readonly ExactSolid[], corners: reado
         return back && { body, edgeIndices: [back.index] };
       };
       const a = outlines(before), b = new Set(outlines(after));
-      if (!a.length || a.length !== b.size) return undefined;
+      if (!a.length || !b.size) return undefined;
+      if (a.length !== b.size) {
+        // The same outline in one piece on one side and in several on the other: the sewing divides it.
+        const long = [a, [...b]].map(edges => edges.reduce((sum, e) => sum + e.length, 0));
+        if (Math.abs(long[0] - long[1]) > 1e-5 * long[0]) return undefined;
+        continue;
+      }
       for (const one of a) {
         const far = (o: Edge) => apart(middle(one), middle(o)) + Math.min(along(one, o), against(one, o)), other = [...b].reduce((best, o) => far(o) < far(best) ? o : best);
         b.delete(other);
@@ -563,7 +569,14 @@ function sewCorners(k: ExactKernel, parts: readonly ExactSolid[], corners: reado
 function corneredSweep(k: ExactKernel, profile: ExactProfile, sweep: SweepDefinition, circles: CodeProfile | undefined): ExactSolid {
   const layout = sweepLayout(sweep), { closed } = layout, { segments } = sweep.path, atArc = layout.breaks.length > 0;
   // A ring is cut open at a corner, so that every part runs from corner to corner; the last one runs on past the ring's start.
-  const runs = closed && !layout.cornerAtStart ? layout.runs.slice(1) : layout.runs, count = segments.length;
+  const runs: { segment: number; at: Vec3; u: Vec3; v: Vec3; along: Vec3; smooth?: boolean }[] = closed && !layout.cornerAtStart ? layout.runs.slice(1) : [...layout.runs], count = segments.length;
+  if (closed && atArc && runs.length === 1) {
+    // A ring with one corner: a part would meet itself, so there are two, which go on smoothly into each other halfway.
+    const [only] = runs, order = [...segments.slice(only.segment), ...segments.slice(0, only.segment)], half = order.length >> 1, into = (a: Vec3): Vec3 => [dot3(only.u, a), dot3(only.v, a), dot3(only.along, a)], back = (a: Vec3) => onwards(onwards(onwards([0, 0, 0], only.u, a[0]), only.v, a[1]), only.along, a[2]);
+    const own = (p: Vec3) => into(minus(p, only.at)), frame = framesAlong(order.map((s): RunSegment => s.kind === 'arc' ? { kind: 'arc', via: own(s.via), to: own(s.to) } : { kind: 'line', to: own(s.to) }))[half];
+    const second = { segment: (only.segment + half) % count, at: order[half - 1].to, u: back(frame.u), v: back(frame.v), along: back(frame.w), smooth: true };
+    if (second.segment > only.segment) runs.push(second); else runs.unshift(second);
+  }
   const box = k.profile.bounds(profile), reach = Math.hypot(Math.max(Math.abs(box.min[0]), Math.abs(box.max[0])), Math.max(Math.abs(box.min[1]), Math.abs(box.max[1])));
   const outline = (u: Vec3, v: Vec3) => [box.min[0], box.max[0]].flatMap(x => [box.min[1], box.max[1]].map((y): Vec3 => onwards(onwards([0, 0, 0], u, x), v, y)));
   const mitre = (i: number) => {
@@ -572,6 +585,7 @@ function corneredSweep(k: ExactKernel, profile: ExactProfile, sweep: SweepDefini
     const cos = Math.max(-1, Math.min(1, dot3(into, out))), normal = unit3([into[0] + out[0], into[1] + out[1], into[2] + out[2]]), axis = unit3(cross3(into, out)), back = -Math.acos(cos);
     const cut = (side: 'begin' | 'end'): SweepCut & { size: ReturnType<typeof sweepCutBox> } => {
       const c = side === 'end' ? { at, along: into, normal } : { at, along: onwards([0, 0, 0], out, -1), normal: onwards([0, 0, 0], normal, -1) };
+      if (runs[i].smooth) return { ...c, size: { extra: reach, x: [...u], y: [...cross3(c.normal, u)], wide: 1.5 * reach, high: 1.5 * reach, deep: 1.5 * reach } };
       return { ...c, size: sweepCutBox(c, side === 'end' ? outline(spin(u, axis, back), spin(v, axis, back)) : outline(u, v)) };
     };
     return { into, normal, offset: dot3(normal, at), extra: reach * Math.sqrt((1 - cos) / (1 + cos)) * 1.01 + .01, cut };
@@ -582,7 +596,7 @@ function corneredSweep(k: ExactKernel, profile: ExactProfile, sweep: SweepDefini
     return rigid(k, k.box([2 * wide, 2 * high, deep]), [x[0], y[0], normal[0], o[0], x[1], y[1], normal[1], o[1], x[2], y[2], normal[2], o[2]]);
   };
   // A round profile is made of arcs that meet where the axes of the bends cross it, the same ones all the way, so that the parts can be sewn.
-  const bends = atArc && circles && !layout.closing ? runs.map((run, i) => i || closed ? unit3(cross3(mitre(i).into, run.along)) : undefined) : [], angles = bends.length ? bendAngles(bends.flatMap((bend, i) => bend ? [Math.atan2(dot3(bend, runs[i].v), dot3(bend, runs[i].u))] : [])) : undefined;
+  const bends = atArc && circles && !layout.closing ? runs.map((run, i) => i || closed ? run.smooth ? run.u : unit3(cross3(mitre(i).into, run.along)) : undefined) : [], angles = bends.length ? bendAngles(bends.flatMap((bend, i) => bend && !runs[i].smooth ? [Math.atan2(dot3(bend, runs[i].v), dot3(bend, runs[i].u))] : [])) : undefined;
   const parts = runs.map((run, i): ExactSolid => {
     const begin = i || closed ? mitre(i) : undefined, end = i + 1 < runs.length || closed ? mitre((i + 1) % runs.length) : undefined, { u, v, along } = run;
     const own = [...segments.slice(run.segment, runs[i + 1]?.segment), ...(i === runs.length - 1 ? segments.slice(0, runs[0].segment) : [])], first = own[0], final = own[own.length - 1];

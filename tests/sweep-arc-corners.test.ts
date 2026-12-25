@@ -58,6 +58,11 @@ describe('sweeps with corners at arcs',{timeout:300_000},()=>{
   const at=agrees(`return sweep(${FLAT}, ${D});`);agrees(`return sweep(${ROUND}, ${D});`);
   expect(agrees(`return sweep(${FLAT}, [[10,0,0],[30,0,0],arc([15,15,0],[0,0,0]),[10,0,0]]);`)/at).toBeCloseTo(1,5);
  });
+ it('closes a ring with a single corner, wherever it starts',()=>{
+  const drop=['[20,0,0]','arc([30,10,0],[20,20,0])','arc([5.857864376,14.142135624,0],[0,0,0])'],length=20+10*Math.PI+10*Math.PI;
+  const from=[`[[0,0,0],${drop.join(',')}]`,`[[10,0,0],${drop.join(',')},[10,0,0]]`];expect(sweepSections(layoutOf(from[0]))).toHaveLength(2);
+  for(const profile of [FLAT,ROUND]){const [a,b]=from.map(path=>agrees(`return sweep(${profile}, ${path});`));expect(a/b).toBeCloseTo(1,5);expect(Math.abs(a/((profile===FLAT?8:4*Math.PI)*length)-1)).toBeLessThan(.02);}
+ });
  it('goes round a corner between arcs in two planes, as over the edge of a box',()=>{
   const path='[[-20,0,0],arc([-10,6,0],[0,0,0]),arc([0,-6,-10],[0,0,-20])]';agrees(`return sweep(${FLAT}, ${path});`);agrees(`return sweep(${ROUND}, ${path});`);
  });

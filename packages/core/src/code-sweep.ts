@@ -127,6 +127,8 @@ export function sweepSections({stations,breaks,closed}:SweepLayout):SweepSection
  // A ring's last section runs on into its first, unless it starts at such a corner.
  if(closed)sections.push({stations:[...part(last.station),...part(0,starts[0])],begin:last.begin,end:first.end});
  else sections.unshift({stations:part(0,starts[0]),end:first.end}),sections.push({stations:part(last.station),begin:last.begin});
+ // A ring with one such corner is halved, so that no section meets itself.
+ if(closed&&sections.length===1){const [{stations:all,begin,end}]=sections,half=all.length>>1;return [{stations:all.slice(0,half+1),begin},{stations:all.slice(half),end}];}
  return sections;
 }
 /** How a section's end is cut, for a profile whose points lie at `offsets` from the path there: how far it runs on, and the box that
