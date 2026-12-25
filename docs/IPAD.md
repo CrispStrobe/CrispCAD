@@ -47,7 +47,7 @@ Never extract a new IPA over an older app directory: obsolete hashed assets
 would remain and invalidate the signature.
 
 Projects autosave in this app's local WebKit storage, separately from Layerling
-and Brickwright. Export .bcad files for portable editable projects and backups.
+and CrispWright. Export .bcad files for portable editable projects and backups.
 Removing the app or clearing its data removes local projects. Export buffers
 are base64-encoded for the native bridge, so large-file behavior needs testing
 on the physical iPad. Native safe-area constraints keep the editor clear of the

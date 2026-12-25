@@ -31,7 +31,7 @@ native sheets. The reusable CAD packages remain independent of AppKit/WebKit.
 
 Models and iterations are journaled in this app's WebKit website data, separately
 from browser and iPad workspaces. On startup the app also copies existing journal
-projects to `~/Documents/Brickwright CAD` (the folder keeps its pre-rename name so existing projects stay in place), then maintains full `.bcad` archives
+projects to `~/Documents/CrispCAD` (or `~/Documents/Brickwright CAD`, if that folder from before the rename exists, so projects stay in place), then maintains full `.bcad` archives
 automatically. **Settings → Choose library folder** changes that location and
 copies the current library. Previous folders are kept. Missing IndexedDB journals
 can be recovered from the selected folder through Projects/startup recovery.

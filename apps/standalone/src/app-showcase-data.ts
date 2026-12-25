@@ -8,7 +8,7 @@
 export const REFRESHED = '2026-10-29';
 
 export const APPS = [
-    {slug: 'brickwright', id: '6788993444', name: 'Brickwright', beta: 'UngCMwHZ', icon: 'local', self: true,
+    {slug: 'brickwright', id: '6788993444', name: 'CrispWright', beta: 'UngCMwHZ', icon: 'local', self: true,
         en: 'Code, Circuits & Machines', de: 'Code, Schaltungen, Maschinen'},
     {slug: 'cometbeat', id: '6791962816', name: 'CometBeat', store: '6791962816', beta: 'cKUMvyqU',
         en: 'Learn music theory by playing', de: 'Musik lernen mit Spielen'},

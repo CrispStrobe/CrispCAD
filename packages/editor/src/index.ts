@@ -322,13 +322,25 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   }
   /** An Edit action as a pencil icon; the words are its tooltip and accessible name. */
   function editButton(label: string, action: () => unknown, parent: HTMLElement) { const b = iconButton('Edit', t(label), () => run(action)); parent.append(b); return b; }
-  function togglePanel(panel: HTMLElement, toggle: HTMLButtonElement) { const visible = getComputedStyle(panel).display !== 'none'; panel.classList.toggle('closed', visible); panel.classList.toggle('open', !visible); toggle.setAttribute('aria-pressed', String(!visible)); }
+  function togglePanel(panel: HTMLElement, toggle: HTMLButtonElement) { const visible = getComputedStyle(panel).display !== 'none'; showPanel(panel, toggle, !visible); if (!visible && upright) { const other = panel === tree ? inspector : tree; showPanel(other, other === tree ? partsToggle : propertiesToggle, false); } }
+  function showPanel(panel: HTMLElement, toggle: HTMLButtonElement, shown: boolean) { panel.classList.toggle('closed', !shown); panel.classList.toggle('open', shown); toggle.setAttribute('aria-pressed', String(shown)); }
+  // On a tablet held upright the two panels would leave the model less than half the width: they start closed there and open one at
+  // a time. Held the other way round again, they are as they were.
+  let upright = false, panelsBefore: boolean[] = [];
+  function fitPanels() {
+    const width = shell.clientWidth, now = options.embedded !== true && width > 720 && width <= 900; if (!width || now === upright) return;
+    const panels = [[tree, partsToggle], [inspector, propertiesToggle]] as const;
+    if (now) panelsBefore = panels.map(([panel]) => !panel.classList.contains('closed'));
+    upright = now;
+    panels.forEach(([panel, toggle], i) => { if (now) showPanel(panel, toggle, false); else { panel.classList.toggle('closed', !panelsBefore[i]); panel.classList.remove('open'); toggle.setAttribute('aria-pressed', String(panelsBefore[i] && width > 900)); } });
+  }
   const simulation=mountSimulationPanel(viewHost,session,options.wasmURL,whenIdle,value=>viewport.setSimulationPoses(value),{connectorHandles:visible=>viewport.setConnectorHandlesVisible(visible),dragEnabled:enabled=>viewport.setSimulationDragEnabled(enabled),pickPoint:done=>viewport.pickPoint(done),traces:paths=>viewport.setSimulationTraces(paths),canvas:viewport.canvas,onExport:options.onExport,onInterrupt:options.onSimulationInterrupt});
   viewport.setSimulationDrag(value=>{void(value?simulation.dragBody(value.bodyId,value.point,value.target):simulation.releaseDrag()).catch(error=>{viewport.cancelSimulationDrag();options.onError?.(error);});});
   const simulateButton=!options.embedded?button('Simulate',()=>simulation.open(),toolbar,'compact-icon'):undefined;
   const partsToggle = button('Objects', () => togglePanel(tree, partsToggle), status, 'panel-toggle objects-toggle');
   partsToggle.title = t('Show objects');
   const propertiesToggle = button('Properties', () => togglePanel(inspector, propertiesToggle), status, 'panel-toggle properties-toggle');
+  const panelsResize = new ResizeObserver(fitPanels); panelsResize.observe(shell);
   let modelLibraryPanel:ReturnType<typeof mountModelLibraryPanel>|undefined;
   async function openModelLibrary(filter?:'projects'){
     if(disposed)return;
@@ -1126,7 +1138,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   const fitSelectionActions=()=>{const other=[...toolbar.children].filter(child=>child!==contextActions).reduce((sum,child)=>sum+(child as HTMLElement).getBoundingClientRect().width,0);const gap=parseFloat(getComputedStyle(toolbar).gap)||0;contextActions.dataset.room=String(toolbar.clientWidth>=other+112+gap*toolbar.children.length);};
   // Buttons that gracefully overflow into the More (…) dropdown when the toolbar is narrow
   // (least frequently needed first, restored in original order when space returns).
-  const overflowEntries=([parametersButton,paletteButton,simulateButton,codeButton,surfaceSnapButton,sketchButton].filter((b):b is HTMLButtonElement=>!!b)).map(item=>{
+  const overflowEntries=([parametersButton,paletteButton,simulateButton,codeButton,surfaceSnapButton,dropButton,sketchButton].filter((b):b is HTMLButtonElement=>!!b)).map(item=>{
     const anchor=document.createComment('toolbar-anchor');
     item.before(anchor);
     return {item,anchor};
@@ -1150,6 +1162,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     const overflowCount=moreOverflow.childElementCount;
     moreOverflowSep.hidden=overflowCount===0;
     moreMenu.dataset.overflowCount=String(overflowCount);
+    toolbar.toggleAttribute('data-scrolls',toolbar.scrollWidth>toolbar.clientWidth+1);
     fitSelectionActions();
     menus.forEach(menu=>{if(menu.open)positionMenu(menu);});
   };
@@ -1162,7 +1175,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   if(options.embedded)button('Model library',()=>openModelLibrary(),toolbar,'compact-icon').style.order='-1';
   button('Model source',()=>modelSourcePanel.toggle());
   if(projectsControl){projectsControl.textContent=t('Projects');toolParent.append(projectsControl);}
-  if(iterationControl)button('History…',()=>{tree.classList.remove('closed');tree.classList.add('open');partsToggle.setAttribute('aria-pressed','true');iterationControl.focus();});
+  if(iterationControl)button('History…',()=>{if(getComputedStyle(tree).display==='none')togglePanel(tree,partsToggle);iterationControl.focus();});
   async function newProject(){if(!options.requestNew||await options.requestNew())session.load(createDocument());}
   const input = el('input'); input.type = 'file'; input.setAttribute('aria-label',t('Open CAD project or geometry')); input.hidden = true; shell.append(input);
   async function chooseOpen(){if(options.requestOpen){const file=await options.requestOpen();if(file)await openFile(file.name,file.bytes);}else input.click();}
@@ -2417,7 +2430,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     setTransformReadoutVisible(visible:boolean){readout.setVisible(visible);},get transformReadoutVisible(){return readout.visible;},
     focus() { simulation.refresh(); viewport.canvas.focus(); },
     setStatus(text: string) { if (!disposed) message.textContent = text; },
-    dispose() { if (disposed) return;stopTextEdits();lookPanel.dispose();stepBar?.dispose();ribPanel.dispose();loftPanel.dispose();pathSweepPanel.dispose();layPanel.dispose();meetPanel.dispose();toolSession.dispose();deleteQuestion.dispose();requirementsPanel.dispose();printerPanel.dispose();slicerPanel.dispose();instructionsPanel.dispose();sheetPlate.dispose();sheetBar?.dispose();bodyBar?.dispose();barDock.dispose();alignPanel.dispose();rulerPanel.dispose();loftPanel.dispose();datumPanel.dispose();projectPanel.dispose();reviewPanel.dispose();sectionAnalysisPanel.dispose();meshBar.dispose();repairPanel.dispose();freeformPanel.dispose();fitBedPanel.dispose();estimatePanel.dispose();flatPattern.dispose();partSelection.dispose();ldrawPanel.dispose();fasteningPanel.dispose();assemblyPanel.dispose();cancelShapePlacement(); simulation.dispose();manufacturingPanel.dispose();materialsPanel.dispose();blendsPanel.dispose();interferencePanel.dispose();meshMeasurePanel.dispose();sectionProbePanel.dispose();sweepPanel.dispose();revisionDiffPanel.dispose();stepEvidencePanel.dispose(); disposed = true; clearTimeout(busyTimer); busyTimer = undefined; fileLifetime.abort(); toolbarResize.disconnect();unsubscribe();document.removeEventListener('pointerdown',dismissMenus,true);document.removeEventListener('focusin',dismissMenus,true); shell.removeEventListener('keydown', keyboard); picker.dispose(); modelLibraryPanel?.dispose(); parametersPanel.dispose(); sketchPanel.dispose(); pathPanel.dispose();  exactActivity.dispose(); unsubscribeRecompute(); palette.dispose(); drawingPanel.dispose(); assemblyProjection.dispose(); terminal.dispose(); codePanel.dispose();kcadPanel.dispose();licencePanel.dispose();livePanel.dispose();agentReview.dispose();agentAsk.dispose();firstSteps.dispose(); modelSourcePanel.dispose(); printabilityPanel.dispose(); readout.dispose(); viewport.dispose(); client.dispose(); for (const w of waiters) w.reject(new Error(t('Editor was disposed'))); waiters.clear(); if (ownsSession) session.dispose(); shadow.replaceChildren(); options.toolbarContent?.remove(); host.removeAttribute('data-state'); host.removeAttribute('data-triangles'); },
+    dispose() { if (disposed) return;panelsResize.disconnect();stopTextEdits();lookPanel.dispose();stepBar?.dispose();ribPanel.dispose();loftPanel.dispose();pathSweepPanel.dispose();layPanel.dispose();meetPanel.dispose();toolSession.dispose();deleteQuestion.dispose();requirementsPanel.dispose();printerPanel.dispose();slicerPanel.dispose();instructionsPanel.dispose();sheetPlate.dispose();sheetBar?.dispose();bodyBar?.dispose();barDock.dispose();alignPanel.dispose();rulerPanel.dispose();loftPanel.dispose();datumPanel.dispose();projectPanel.dispose();reviewPanel.dispose();sectionAnalysisPanel.dispose();meshBar.dispose();repairPanel.dispose();freeformPanel.dispose();fitBedPanel.dispose();estimatePanel.dispose();flatPattern.dispose();partSelection.dispose();ldrawPanel.dispose();fasteningPanel.dispose();assemblyPanel.dispose();cancelShapePlacement(); simulation.dispose();manufacturingPanel.dispose();materialsPanel.dispose();blendsPanel.dispose();interferencePanel.dispose();meshMeasurePanel.dispose();sectionProbePanel.dispose();sweepPanel.dispose();revisionDiffPanel.dispose();stepEvidencePanel.dispose(); disposed = true; clearTimeout(busyTimer); busyTimer = undefined; fileLifetime.abort(); toolbarResize.disconnect();unsubscribe();document.removeEventListener('pointerdown',dismissMenus,true);document.removeEventListener('focusin',dismissMenus,true); shell.removeEventListener('keydown', keyboard); picker.dispose(); modelLibraryPanel?.dispose(); parametersPanel.dispose(); sketchPanel.dispose(); pathPanel.dispose();  exactActivity.dispose(); unsubscribeRecompute(); palette.dispose(); drawingPanel.dispose(); assemblyProjection.dispose(); terminal.dispose(); codePanel.dispose();kcadPanel.dispose();licencePanel.dispose();livePanel.dispose();agentReview.dispose();agentAsk.dispose();firstSteps.dispose(); modelSourcePanel.dispose(); printabilityPanel.dispose(); readout.dispose(); viewport.dispose(); client.dispose(); for (const w of waiters) w.reject(new Error(t('Editor was disposed'))); waiters.clear(); if (ownsSession) session.dispose(); shadow.replaceChildren(); options.toolbarContent?.remove(); host.removeAttribute('data-state'); host.removeAttribute('data-triangles'); },
   };
 }
 export type CadEditor = ReturnType<typeof mountCadEditor>;

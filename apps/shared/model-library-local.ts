@@ -36,7 +36,7 @@ export function createBundledModelLibraryOptions() {
   // Keep the immutable original URL alongside the local copy's exact byte identity.
   const gear = seeds.catalogue.assets.find(asset => asset.id === 'jscad-involute-gear');
   if (!gear) throw new Error('Missing reviewed gear seed.');
-  gear.modificationNotes = 'Unmodified upstream JavaScript retained. Insertion translates default parameters with Brickwright’s bounded interpreter into an editable CAD Script evaluated snapshot; original JavaScript parameters are not project parameters. No mesh or physics qualification.';
+  gear.modificationNotes = 'Unmodified upstream JavaScript retained. Insertion translates default parameters with CrispCAD’s bounded interpreter into an editable CAD Script evaluated snapshot; original JavaScript parameters are not project parameters. No mesh or physics qualification.';
   gear.editableSource = {path: 'sources/jscad/gear.js', format: gear.original.format, bytes: gear.original.bytes, sha256: gear.original.sha256};
   gear.licence.attribution += ` Applicable original JSCAD MIT notice (retained for source and converted geometry; line breaks normalized to spaces): ${mitNotice.replace(/\r?\n/g, ' ')}`;
   const checked = validateModelLibraryCatalogue({...examples, assets: [...examples.assets, ...fixtures.assets, ...supported.assets, gear,

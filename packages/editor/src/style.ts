@@ -67,7 +67,7 @@ export const editorStyle = `
 .toolbar>.shapes-tools{order:-1}
 /* Frequent document actions stay outside the scrolling modeling tools. */
 .design-bar{grid-template-columns:minmax(90px,180px) auto minmax(0,1fr) auto}
-@container(max-width:1100px){.design-bar{grid-template-columns:110px auto minmax(0,1fr) auto}}
+@container(max-width:1100px){.design-bar{grid-template-columns:124px auto minmax(0,1fr) auto}}
 @container(max-width:720px){.design-bar{grid-template-columns:76px auto minmax(0,1fr) auto;gap:3px;padding-left:6px;padding-right:6px}}
 .project-actions{display:flex;gap:2px;flex:none;background:#14212b;border-right:1px solid #405565;padding-right:5px;margin-right:3px}.project-actions .project-action{display:flex;align-items:center;justify-content:center;flex:none;width:32px;height:34px;min-height:34px;padding:6px;background:transparent;border:1px solid transparent}.project-actions .project-action>span{display:none}.project-actions .project-action:hover:not(:disabled){background:#344c60;border-color:#81949e}.project-actions .project-action .tool-icon{width:20px;height:20px}
 @media(pointer:coarse){.inspection-dialog input:not([type=checkbox]):not([type=file]),.inspection-dialog select{min-height:44px}.status>.status-next-step{min-height:22px;height:22px;padding:0 12px}.design-bar{padding-top:2px;padding-bottom:2px}.project-actions{gap:0;padding-right:2px}.project-actions .project-action{width:44px;height:44px;min-height:44px;padding:11px}}
@@ -176,7 +176,7 @@ export const editorStyle = `
 .inspection-summary dd{margin:0}
 .inspection-total,.inspection-authored{font-size:13px;margin:6px 0}
 /* Undo and Redo stay in reach at the right edge when the toolbar is too long for the window and scrolls. */
-.toolbar>.toolbar-undo,.toolbar>.toolbar-redo{position:sticky;z-index:2;flex:none;background:var(--cad-header,#14212b)}.toolbar>.toolbar-redo{right:0;box-shadow:0 0 0 2px var(--cad-header,#14212b)}.toolbar>.toolbar-undo{right:37px;box-shadow:0 0 0 2px var(--cad-header,#14212b),-12px 0 8px -2px var(--cad-header,#14212b)}
+.toolbar>.toolbar-undo,.toolbar>.toolbar-redo{position:sticky;z-index:2;flex:none;background:var(--cad-header,#14212b)}.toolbar>.toolbar-redo{right:0;box-shadow:0 0 0 2px var(--cad-header,#14212b)}.toolbar>.toolbar-undo{right:37px;}.toolbar[data-scrolls]>.toolbar-undo{box-shadow:0 0 0 2px var(--cad-header,#14212b),-12px 0 8px -2px var(--cad-header,#14212b)}
 @container(max-width:1100px){.toolbar>.toolbar-undo{right:32px}}
 .toolbar>.toolbar-undo:disabled,.toolbar>.toolbar-redo:disabled{opacity:1;border-color:#263744}.toolbar>.toolbar-undo:disabled svg,.toolbar>.toolbar-redo:disabled svg{opacity:.35}
 /* The bars for chosen edges, faces and sheets are view bars (bar-dock.ts). */

@@ -80,7 +80,7 @@ Its `original` keeps the immutable upstream download URL; `editableSource` recor
 an exact hash/size-matched local copy at `sources/jscad/gear.js`. The exact original remains in the repository and build bundle. No source or evidence
 archive is rewritten. The panel links to upstream; no source-download action is offered.
 
-Insertion uses Brickwright's bounded, independent AST interpreter, with no upstream
+Insertion uses CrispCAD's bounded, independent AST interpreter, with no upstream
 JSCAD runtime execution or new runtime dependency. The default parameters are
 recorded in incorporation notes. The inserted code is editable CAD Script geometry
 with evaluated numeric values: the original JavaScript parameter definitions are
@@ -193,7 +193,7 @@ render branch; Flange uses its
 64-facet outer branch and authored default `Size=0`, with a measured 200 mm
 extent under the unchanged policy. No preview-dependent source text was edited.
 
-The ninth batch adds Cup 01, Ring, Pipe 90 and Key Old 01. Brickwright interprets
+The ninth batch adds Cup 01, Ring, Pipe 90 and Key Old 01. CrispCAD interprets
 their two-component built-in 3D translations as XY with zero Z; the authored
 short vectors are all `[0,0]`. Conversion notes record that interpretation and
 the existing full-render context, without claiming native-version parity.

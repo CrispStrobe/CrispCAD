@@ -10,7 +10,8 @@ export default defineConfig({ testDir: './tests/browser', timeout: 45000, expect
     { name: 'chromium', use: { ...devices['Desktop Chrome'], launchOptions: chromium } },
     // iPad layout, touch and viewport in the same shared Chromium. Real WebKit is opt-in
     // (CAD_WEBKIT=1) so machines and agents keep one browser download, not two.
-    { name: 'ipad', use: { ...devices['iPad Pro 11'], browserName: 'chromium', launchOptions: chromium } },
+    // Landscape, where both side panels show; upright-tablet.spec.ts holds it upright, where they start closed.
+    { name: 'ipad', use: { ...devices['iPad Pro 11 landscape'], browserName: 'chromium', launchOptions: chromium } },
     ...(process.env.CAD_WEBKIT==='1'?[{ name: 'ipad-webkit', use: { ...devices['iPad Pro 11'], browserName: 'webkit' as const } }]:[]),
   ],
 });

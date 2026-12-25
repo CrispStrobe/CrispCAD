@@ -189,7 +189,8 @@ export async function generateCorpusEditorLibrary({assetId} = {}) {
         + (name === 'Animation_Mechanism_01' ? ' At $t=0 the derived mesh matches the static Key source; this collection counts source files, not unique shapes.' : '')
         + (['Weights_01', 'Tree_01', 'Nut_LQ'].includes(name) ? ' Comprehensions are converted by the bounded fixed-cardinality subset for the authored defaults; alternate cardinality choices are outside this qualification.' : '')
         + (name === 'Hole_Plate' ? ' The authored % background cube is excluded from rendered geometry; Hole_Diameter retains its authored cylinder-radius meaning.' : '')
-        + ' Import warnings captured at qualification: ' + (getOpenSCADImportWarnings(program).join(' ') || 'None.')
+        // The record keeps the wording it was reviewed with, from before the app was called CrispCAD.
+        + ' Import warnings captured at qualification: ' + (getOpenSCADImportWarnings(program).join(' ').replaceAll('CrispCAD’s generator', 'Brickwright’s generator') || 'None.')
       : '';
     session.addCode(program, title);
     const evaluated = kernel.evaluate(session.state.document);

@@ -8,7 +8,7 @@
     "command": "node scripts/generate-corpus-editor-library.mjs --check",
     "generator": {
       "path": "../scripts/generate-corpus-editor-library.mjs",
-      "sha256": "a3281a258521ff9b130d9d2d019e4ddb7e0a4de3ad21c94c8c26eee72f90b5d2"
+      "sha256": "df5c74286d3c514445303326abb30f828eaab3ece7e682c1bbe2dcc3eafbb255"
     },
     "additionalSelection": {
       "path": "corpus-additional-spec.json",

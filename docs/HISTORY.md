@@ -11,6 +11,17 @@ Newest first.
 
 ## 2026-12-25
 
+### Tablets held upright; the name CrispWright
+
+- **Panels.** On a view 721 to 900 px wide (an iPad held upright) Objects and Properties start closed and open one at a time; in landscape both are as they were before
+  (`fitPanels` in `packages/editor/src/index.ts`, `tests/browser/upright-tablet.spec.ts`). The model has 834 px of 834 instead of 414, on an iPad mini 744 instead of 324. Embedded editors
+  are unchanged.
+- **Toolbar.** "Drop to workplane" moves to the … menu when there is no room, instead of lying half under Undo; the fade beside Undo shows only when the bar scrolls; the project name has room for
+  "Untitled design".
+- **Names.** Visible text says CrispWright for the other app and CrispCAD for this one, except in the header of exported STL files, which the
+  byte-for-byte checks of the library need. The records of the model library are pinned by checksum and unchanged, licence texts included; its panel shows the author and the notes with today's name (`ownName`). Identifiers stay: packages `@brickwright/*`, bundle ID, file types, storage keys. The Mac app uses `~/Documents/CrispCAD` for new users and
+  keeps `~/Documents/Brickwright CAD` where that exists.
+
 ### Sweeps and pipes round corners at arcs
 
 - A path may have a corner where an arc meets a line or another arc (`packages/core/src/code-sweep.ts`, `sweepSections`; `tests/sweep-arc-corners.test.ts`). It was refused, which also hit

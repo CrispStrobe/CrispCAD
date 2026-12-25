@@ -9,8 +9,8 @@ same editor and document model in another application.
 constrained sketches remain roadmap work. See the
 [convergence roadmap](docs/CRISPCAD-CONVERGENCE.md).
 
-CrispCAD is used in our **Brickwright** App. See the `@brickwright/cad-*` packages;
-[BrickWright](docs/INTEGRATION.md).
+CrispCAD is used in our **CrispWright** app. See the `@brickwright/cad-*` packages;
+[CrispWright](docs/INTEGRATION.md).
 
 ![CrispCAD workbench](docs/images/workbench.png)
 
@@ -157,7 +157,7 @@ and [source-research tools](docs/SOURCE-RESEARCH.md).
 **Shapes → Robots** includes the Scout TT rover, its PLA print layout, a
 five-socket shaft fit gauge and a bolted electronics carrier. The assembly combines two existing Adafruit 3777
 TT motor models with twelve original PLA parts and stable **A / left** and
-**B / right** joint ports for the shared CAD controls in BrickWright.
+**B / right** joint ports for the shared CAD controls in CrispWright.
 
 Open the [assembled BCAD model](examples/scout-tt-rover/scout-tt-rover.bcad),
 download the [PLA build kit](examples/scout-tt-rover/scout-tt-rover-kit.zip), or
@@ -250,7 +250,7 @@ verification, pairing and signing instructions.
 Hosts inject file access and persistence. Editor instances own their mount targets
 and dispose their resources independently. The shared Simulate panel provides
 Jolt rigid-body experiments, motors, connectors, traces and recorded replay in
-both the standalone app and Brickwright. Simulation poses stay outside model
+both the standalone app and CrispWright. Simulation poses stay outside model
 history. See
 [integration](docs/INTEGRATION.md), [physics](docs/PHYSICS.md) and
 [contributing](CONTRIBUTING.md).
@@ -269,7 +269,7 @@ enables it. See [local checks](docs/CI.md).
 ## Licensing and data
 
 Original code is [BSD-3-Clause](LICENSE). Runtime components include Three.js (MIT),
-Manifold (Apache-2.0), Acorn (MIT), the optional Brickwright Jolt fork (MIT) and the
+Manifold (Apache-2.0), Acorn (MIT), the optional CrispWright Jolt fork (MIT) and the
 optional exact kernel `@crispcad/exact-kernel` (MIT AND Apache-2.0: SMLib/USD BRep, smlibwasm).
 [Third-party notices](THIRD-PARTY-NOTICES.md) identify the bundled components.
 Model content has its own per-asset grants and attribution requirements.

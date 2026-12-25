@@ -597,8 +597,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let folder: URL
         if smoke { folder = FileManager.default.temporaryDirectory.appendingPathComponent("bw-cad-smoke-\(ProcessInfo.processInfo.processIdentifier)") }
         else if let path = UserDefaults.standard.string(forKey:"CADLibraryFolder") { folder = URL(fileURLWithPath:path,isDirectory:true) }
-        // The folder keeps its pre-CrispCAD name so existing projects and histories stay where users saved them.
-        else { folder = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0].appendingPathComponent("Brickwright CAD",isDirectory:true) }
+        else {
+            // A folder from before the app was called CrispCAD stays in use, so projects and histories stay where they were saved.
+            let documents = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0], earlier = documents.appendingPathComponent("Brickwright CAD",isDirectory:true)
+            folder = FileManager.default.fileExists(atPath:earlier.path) ? earlier : documents.appendingPathComponent("CrispCAD",isDirectory:true)
+        }
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
         return folder.resolvingSymlinksInPath()
     }

@@ -100,7 +100,9 @@ export function mountModelLibraryPanel(parent:HTMLElement,session:CadSession,eva
   if(text===undefined){text=fold(describe(item));searchText.set(item,text);}
   return terms.every(term=>text.includes(term));
  }
- const describeAsset=(asset:ModelLibraryAsset)=>`${asset.title} ${asset.author} ${asset.licence.spdx}`;
+ // The stored records are pinned by checksum and keep the name this app had when they were reviewed; the panel shows today's. Licence texts are shown as recorded.
+ const ownName=(text:string)=>text.replace(/Brickwright CAD(?! Script)|Brickwright/g,'CrispCAD');
+ const describeAsset=(asset:ModelLibraryAsset)=>`${asset.title} ${ownName(asset.author)} ${asset.licence.spdx}`;
  const describeFolder=(folder:ModelLibraryArchive['folders'][number])=>`${folder.name} Adafruit ${folder.files.map(file=>file.path).join(' ')}`;
  const describeProject=(project:ModelLibraryProject)=>`${project.title} ${project.note??''}`;
  const describeCatalogModel=(model:KcadCatalogModel)=>`${model.title} ${model.tags.join(' ')} ${model.description} ${kcad?.kitTitle(model.kit)??''} CC0-1.0`;
@@ -306,8 +308,8 @@ export function mountModelLibraryPanel(parent:HTMLElement,session:CadSession,eva
  }
  function renderDetails(){
   clearPreviews(details);details.replaceChildren();if(selectedProject){renderProject(selectedProject);return;}if(catalogSelection&&kcad?.catalog){renderCatalogModel(catalogSelection);return;}if(archiveSelection){renderArchive(archive,archiveSelection);return;}const asset=selected;if(!asset){details.append(el('p',t('Select a model to insert.')));return;}
-  const preview=el('div');preview.className='model-library-preview';preview.append(image(asset));const meta=el('div');meta.className='model-library-meta';meta.append(el('h3',asset.title),badge(asset));details.append(preview,meta,el('small',asset.author));
-  const technical=el('div');technical.append(el('p',asset.modificationNotes),el('p',asset.conversion.unitAssumption));
+  const preview=el('div');preview.className='model-library-preview';preview.append(image(asset));const meta=el('div');meta.className='model-library-meta';meta.append(el('h3',asset.title),badge(asset));details.append(preview,meta,el('small',ownName(asset.author)));
+  const technical=el('div');technical.append(el('p',ownName(asset.modificationNotes)),el('p',asset.conversion.unitAssumption));
   const source=sourceFor(asset);if(source){renderSource(asset,source,technical);appendInfo(asset,technical);return;}
   const choices:{file:ModelLibraryFile;selection:ModelLibraryFileSelection}[]=[{file:asset.original,selection:{assetId:asset.id,file:'original' as const}},...asset.derivatives.map((file,i)=>({file,selection:{assetId:asset.id,file:{derivative:i}}}))].filter(c=>c.file.format==='stl');
   const files=el('select');files.setAttribute('aria-label',t('Selected library STL'));choices.forEach(({file},i)=>{const option=el('option',`STL · ${file.bytes.toLocaleString()} B`);option.value=String(i);files.append(option);});if(choices.length>1)details.append(files);else technical.append(files);

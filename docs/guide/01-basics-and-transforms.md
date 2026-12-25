@@ -27,7 +27,7 @@
 
 - **GUI:**
   - **Select & Drag:** Click any body and drag directly across the workplane or onto another body's surface (magnetic snapping aligns faces and edges automatically).
-  - **Precise gizmos:** Switch to **Move** (`G`), **Rotate** (`R`), or **Scale** (`S`) in the top bar, or type exact millimeter/degree values in the right-hand **Properties** pane.
+  - **Precise gizmos:** Switch to **Move** (`G`), **Rotate** (`R`), or **Scale** (`S`) in the top bar, or type exact millimeter/degree values in the right-hand **Properties** pane. On a tablet held upright, open it with **Properties** in the bottom bar.
   - Pure moves, rotations, and positive scales update synchronously in under 1 ms without re-running the geometry worker.
 - **Terminal / CLI:**
   ```text

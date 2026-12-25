@@ -25,7 +25,8 @@ test('a second tap chooses an edge or face and the bar offers the tools that fit
  await expect(m.bar.getByRole('button',{name:'Hollow'})).toBeHidden();
  await m.tapAt(shown[1]);await expect(m.bar).toContainText('2 edges');
  await m.tapAt(shown[1]);await expect(m.bar).toContainText(/Edge, /);
- for(const button of await m.bar.getByRole('button').all())if(await button.isVisible())expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+ // Every tool is large enough for a finger; the grip that moves the bar is no tool.
+ for(const button of await m.bar.locator('button:not(.bar-grip)').all())if(await button.isVisible())expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
  // Beside the body: back to the whole body, which stays selected.
  await m.tapAt({x:30+60,y:(await m.centre()).y*1.5});
  await expect(m.bar).toBeHidden();await expect(m.canvas).toHaveAttribute('data-selected','1');
@@ -61,27 +62,18 @@ test('the keyboard goes in, walks through edges and faces, and comes back',async
  await expect(m.canvas).toBeFocused();await expect(m.canvas).toHaveAttribute('data-selected','1');
 });
 
-test('the bar keeps clear of the body and docks when the body fills the view',async({page},info)=>{
+test('the bar stays docked at its side whatever the size of the body in the view',async({page},info)=>{
  test.setTimeout(300_000);
  await openModel(page,session=>{addBlock(session);});
  const m=modelling(page,info);await m.goInside();
- const farther=page.getByRole('button',{name:'Zoom out',exact:true});
- for(let i=0;i<3;i++)await m.press(farther);
- const inBar=async()=>{
-  const bar=(await m.bar.boundingBox())!,view=(await m.canvas.boundingBox())!;
-  return (await m.edges()).filter(({x,y})=>x+view.x>bar.x&&x+view.x<bar.x+bar.width&&y+view.y>bar.y&&y+view.y<bar.y+bar.height).length;
- };
- await expect(m.bar).toHaveAttribute('data-side',/above|below|left|right/);
- await expect.poll(inBar).toBe(0);
+ await expect(m.bar).toHaveAttribute('data-dock','left');
  const view=(await m.canvas.boundingBox())!,bar=(await m.bar.boundingBox())!;
  expect(bar.x).toBeGreaterThanOrEqual(view.x);expect(bar.x+bar.width).toBeLessThanOrEqual(view.x+view.width);
- const closer=page.getByRole('button',{name:'Zoom in',exact:true});
- for(let i=0;i<8;i++)await m.press(closer);
- await expect(m.bar).toHaveAttribute('data-side','docked');
- await expect(page.getByRole('combobox',{name:'View direction'})).toBeHidden();
- await page.keyboard.press('Escape');
- await m.canvas.focus();await page.keyboard.press('Escape');
- await expect(page.getByRole('combobox',{name:'View direction'})).toBeVisible();
+ expect(bar.y).toBeGreaterThanOrEqual(view.y);expect(bar.y+bar.height).toBeLessThanOrEqual(view.y+view.height);
+ for(const [name,times] of [['Zoom out',3],['Zoom in',8]] as const){
+  for(let i=0;i<times;i++)await m.press(page.getByRole('button',{name,exact:true}));
+  await expect(m.bar).toBeVisible();expect(await m.bar.boundingBox()).toEqual(bar);
+ }
 });
 
 test('the bar opens the tool with the choice, and a tapped rounding opens its own values',async({page},info)=>{

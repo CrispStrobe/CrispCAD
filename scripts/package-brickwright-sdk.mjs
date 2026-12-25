@@ -41,7 +41,7 @@ async function walk(dir,rel=''){
 }
 await walk(out);
 await writeFile(join(out,'manifest.json'),JSON.stringify({format:'brickwright-cad-sdk',version:1,
- repository:'https://github.com/CrispStrobe/brickwright-cad',
+ repository:'https://github.com/CrispStrobe/CrispCAD',
  commit:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),
  dirty:!!execFileSync('git',['status','--porcelain'],{encoding:'utf8'}).trim(),
  entry:'sdk.js',wasm:'cad-assets/manifold.wasm',files},null,2)+'\n');
