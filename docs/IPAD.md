@@ -60,4 +60,4 @@ status bar/home indicator; ordinary viewport resizing handles orientation.
 Connect record is app 6852012876 (CrispCAD, since 2026-12-25; the bundle ID keeps the old name for good).
 Then validate and upload with `xcrun altool` and the API key, as in the owner's App Store notes. The upload needs
 the record's numeric app ID, and each upload a new build number. Build 40 was
-the first, 45 (`023002ee`: moving holes, replacing faces, hole table) the latest; 44 (`906f6c36`) brought sending to Bambu Lab printers, 43 (`54b89e08`) is release 0.1.0. The internal group "Internal Testers" gets every new build by itself once Apple has processed it.
+the first, 46 (`a11ab522`: domes and split faces) the latest; 45 (`023002ee`) brought moving holes, replacing faces and the hole table, 44 (`906f6c36`) brought sending to Bambu Lab printers, 43 (`54b89e08`) is release 0.1.0. The internal group "Internal Testers" gets every new build by itself once Apple has processed it.
