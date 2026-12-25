@@ -11,6 +11,11 @@ Newest first.
 
 ## 2026-12-25
 
+### CrispCAD 0.1.0: first release, web app online
+Release [v0.1.0](https://github.com/CrispStrobe/CrispCAD/releases/tag/v0.1.0) from `54b89e08`: Mac app for Apple silicon and Intel (Developer ID, notarized), web app, SDK packages, checksums. The web app runs at
+<https://crispstrobe.github.io/CrispCAD/>, checked there with a box, an exact fillet and an offline reload; publishing the `gh-pages` branch works with Actions off. iPad build 43 is on TestFlight. Unit tests:
+3,813 passed; `model-library-arc.test.ts` ran into its 5 s limit under load and passes alone. How: [RELEASING.md](RELEASING.md).
+
 ### Copy, paste, duplicate and delete in the main bar
 
 - The four icons have a fixed place left of Undo at every width, grey while nothing is selected. Before, copy, duplicate and delete vanished from the bar on an iPad and only the menus had them. Rarer tools move

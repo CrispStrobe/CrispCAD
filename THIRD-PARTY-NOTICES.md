@@ -114,9 +114,9 @@ Runtime dependencies:
   crelt 1.0.7, style-mod 4.1.5, w3c-keyname 2.2.8 and `@marijn/find-cluster-break`
   1.0.4. The text editor of the code dialogs, loaded when one opens.
 - fflate 0.8.3, MIT, copyright Arjun Barrett.
-- Optional exact B-rep kernel: `@crispcad/exact-kernel` 0.1.11 from the CrispCAD
+- Optional exact B-rep kernel: `@crispcad/exact-kernel` 0.1.25 from the CrispCAD
   kernel lab (https://github.com/CrispStrobe/crispcad-kernel-lab, release
-  `exact-kernel-v0.1.11`), MIT AND Apache-2.0, copyright CrispCAD contributors. It
+  `exact-kernel-v0.1.25`), MIT AND Apache-2.0, copyright CrispCAD contributors. It
   prebundles smlibwasm 0.6.2 (`@classcad/smlibwasm`, MIT, copyright 2026 AWV
   Informatik AG), built from source by the lab with recorded provenance and
   without its OFL font, with SMLib and its SM_API wrapper from USD BRep

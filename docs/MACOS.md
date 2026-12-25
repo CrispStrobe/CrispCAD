@@ -12,9 +12,8 @@ npm run mac:run
 
 The output is `apps/macos/build/CrispCAD.app` (named `Brickwright CAD.app` before the 2026-11-24 rename; the bundle identifier is unchanged, and `mac:install` removes the old bundle). `mac:run` / `mac:install`
 verifies and installs it into `~/Applications`, asking any running copy to quit
-normally before replacement. It never force-quits an editing session. It is
-locally ad-hoc signed, not
-Developer ID signed or notarized for distribution to other people's Macs.
+normally before replacement. It never force-quits an editing session. This local
+build is ad-hoc signed. The download of a release is universal, signed with a Developer ID and notarized; see [RELEASING.md](RELEASING.md).
 
 The small original Swift/AppKit host embeds system WebKit and the production web
 bundle. It starts an immutable asset server bound to **127.0.0.1:4318**, exclusively

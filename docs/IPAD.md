@@ -60,4 +60,4 @@ status bar/home indicator; ordinary viewport resizing handles orientation.
 Connect record is app 6852012876 (CrispCAD, since 2026-12-25; the bundle ID keeps the old name for good).
 Then validate and upload with `xcrun altool` and the API key, as in the owner's App Store notes. The upload needs
 the record's numeric app ID, and each upload a new build number. Build 40 was
-the first, 42 (`9ff7e1d7`) the latest. The internal group "Internal Testers" gets every new build by itself once Apple has processed it.
+the first, 43 (`54b89e08`, release 0.1.0) the latest. The internal group "Internal Testers" gets every new build by itself once Apple has processed it.

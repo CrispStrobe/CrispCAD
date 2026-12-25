@@ -45,7 +45,9 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 | Order | Task | Note |
 |---|---|---|
-| 2 | P1 BrickWright: pin current CrispCAD | PR #2900 open at `cb74b25431` for `5b8bd75a` (v85 + `0.1.21` P26b + P33 crease-split) |
+| 1 | P47 Bambu Lab printers: iPad, safe sending | the owner tries it on the A1 |
+| 1 | P48 move and turn holes, pockets and bosses | |
+| 2 | P1 CrispWright: pin CrispCAD 0.1.0 | PR [#3016](https://github.com/CrispStrobe/crispwright/pull/3016) |
 | 3 | P37 printed joints | waiting for test prints |
 | 4 | P2 BrickWright `main` gates | other sessions own most of it |
 | 5 | P20b, P28b, P29b, P38b | need a person or a printer |
@@ -57,7 +59,13 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 ### In work and waiting
 
-**P1. Sync BrickWright to current CrispCAD (task 0 of CONVERGENCE).** Recurring sync (PR `#2900` open at `cb74b25431` pinning `5b8bd75a` / v85 with green CAD gates). **Done when** PR `#2900` merges to BrickWright `main` with green CAD jobs. Method and lessons:
+**P47. Send sliced parts to a Bambu Lab printer, safely and from the iPad.** Today only the Mac app sends (`bambu-lan-print` in `apps/macos/Main.swift`, never tried on a printer). Open: refuse G-code that was not
+sliced for the chosen printer; keep the access code out of the process arguments; say "started" only when the printer confirms it; the same on the iPad. **Done when** the owner has sent a part to the A1 from both.
+
+**P48. Move and turn faces of a finished body.** A hole, pocket or boss picked on any body moves by three sizes and turns about an axis, as a feature with its own document version. **Done when** through, blind and
+stepped holes, pockets and bosses move and turn, later features keep their edges, and it works by hand, command and MCP.
+
+**P1. CrispWright on CrispCAD 0.1.0 (task 0 of CONVERGENCE).** PR [#3016](https://github.com/CrispStrobe/crispwright/pull/3016) pins `54b89e08` (version 105). **Done when** it is merged with green CAD jobs. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).
 
 **P37. Joints for printed parts: waiting for test prints.** Snap fit, twist lock (with detent), print-in-place hinge, dovetail, finger and half-lap are built
