@@ -76,9 +76,9 @@ export function bambuMessage(raw:string):string{
   const [,text,answer]=/^(.*?)( \(.*\))?$/s.exec(raw)??[raw,raw];
   return bambuMessages[text]?bambuMessages[text]()+(answer??''):raw;
 }
-export async function sendToBambuLan(request:{host:string;accessCode:string;serial?:string;filename:string;gcode:string;startPrint:boolean}):Promise<{filename:string;started:boolean;note?:string}>{
+export async function sendToBambuLan(request:{host:string;accessCode:string;serial?:string;filename:string;data:Uint8Array;startPrint:boolean}):Promise<{filename:string;started:boolean;note?:string}>{
   if(!canSendToBambuLan())throw new Error(t('Sending to a Bambu Lab printer needs the CrispCAD app for Mac or iPad.'));
-  const bytes=new TextEncoder().encode(request.gcode);
+  const bytes=request.data;
   if(bytes.length>64*1024*1024)throw new Error(t('Native export exceeds 64 MiB'));
   let binary='';for(let offset=0;offset<bytes.length;offset+=16384)binary+=String.fromCharCode(...bytes.subarray(offset,offset+16384));
   const common={host:request.host,accessCode:request.accessCode,serial:request.serial??'',name:request.filename,data:btoa(binary)};

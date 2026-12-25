@@ -99,6 +99,8 @@ export interface FdmSliceStats {
 
 export interface FdmSliceResult {
   readonly gcode: string;
+  /** The same G-code as the .gcode.3mf a Bambu Lab printer lists and prints; only from the presets for one. */
+  readonly bambuPackage?: Uint8Array;
   readonly settings: FdmSliceSettings;
   readonly stats: FdmSliceStats;
   readonly layers: readonly SlicerLayerPreview[];

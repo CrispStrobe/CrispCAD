@@ -14,7 +14,7 @@ const usage=()=>t('CrispCAD CLI\nnode apps/cli/crispcad.mjs commands\nnode apps/
  +t('node apps/cli/crispcad.mjs render <project.bcad> <out.png> [--views iso,top,front,right,back,left,bottom] [--size <px>]\n')
  +t('node apps/cli/crispcad.mjs stl <project.bcad> <out.stl> [--notes "<modification notes>"]\n')
  +t('node apps/cli/crispcad.mjs 3mf <project.bcad> <out.3mf> [--notes "<modification notes>"]\n')
- +t('node apps/cli/crispcad.mjs slice <project.bcad> <out.gcode> [--printer bambu-a1|bambu-p1s|prusa-mk3s|prusa-mini|creality-ender3|generic-marlin|generic-klipper] [--layer <mm>] [--walls <n>] [--infill <percent>] [--supports] [--nozzle-temp <C>] [--bed-temp <C>] [--objects <id>,<id>...]\n')
+ +t('node apps/cli/crispcad.mjs slice <project.bcad> <out.gcode|out.gcode.3mf> [--printer bambu-a1|bambu-p1s|prusa-mk3s|prusa-mini|creality-ender3|generic-marlin|generic-klipper] [--layer <mm>] [--walls <n>] [--infill <percent>] [--supports] [--nozzle-temp <C>] [--bed-temp <C>] [--objects <id>,<id>...]\n')
  +t('node apps/cli/crispcad.mjs print <project.bcad> <printer address> [--start] [--name <file>] [--code-file <file>] [--serial <number>] [the options of slice]: slices for a Bambu Lab printer in the local network and stores the file on it; only --start prints it, so clear the bed first. The LAN access code is asked for, or read from --code-file or BAMBU_ACCESS_CODE.\n')
  +t('node apps/cli/crispcad.mjs bom <project.bcad> [--exact] [--csv <out.csv>]\n')
  +t('node apps/cli/crispcad.mjs instructions <project.bcad> <out.pdf> [--locale de] [--paper a4|a5|letter] [--white] [--dpi <72..300>] [--per-page 1|2|auto] [--title <text>] [--non-commercial]: the building instructions booklet; run <project.bcad> "steps new" makes steps to order by hand\n')
@@ -186,7 +186,7 @@ try{
   result={...(exported.files?{format:exported.format,distribution:exported.distribution}:{}),files:written};
  }
  else if(verb==='slice'){
-  const path=resolve(commands[0]),{base64,name:_name,...rest}=await host.call('cad_slice',{...slice,...(objectIds?{objectIds}:{})}),bytes=Buffer.from(base64,'base64');
+  const path=resolve(commands[0]),{base64,name:_name,...rest}=await host.call('cad_slice',{...slice,...(/\.3mf$/i.test(path)?{format:'gcode.3mf'}:{}),...(objectIds?{objectIds}:{})}),bytes=Buffer.from(base64,'base64');
   await writeFile(path,bytes);result={...rest,path,bytes:bytes.length};
  }
  else if(verb==='print'){
@@ -197,9 +197,9 @@ try{
   const own=await printerSerial(address),serial=own||printer.serial||'';
   if(own&&printer.serial&&own.toUpperCase()!==printer.serial.toUpperCase())throw new Error(t`The printer at ${address} has the serial number ${own}.`);
   const problem=bambuSliceProblem(wanted,serial);if(problem)throw new Error(problem);
-  const {base64,name:_name,...rest}=await host.call('cad_slice',{...slice,...(objectIds?{objectIds}:{})});
+  const {base64,name:_name,...rest}=await host.call('cad_slice',{...slice,format:'gcode.3mf',...(objectIds?{objectIds}:{})});
   if(!rest.fitsBed)throw new Error(rest.warnings.join(' '));
-  const bytes=Buffer.from(base64,'base64'),name=gcodeFileName(printer.name??basename(project).replace(/\.bcad$/i,''));
+  const bytes=Buffer.from(base64,'base64'),name=gcodeFileName(printer.name??basename(project).replace(/\.bcad$/i,'')).replace(/\.gcode$/i,'.gcode.3mf');
   const sent=await sendToBambu({host:address,accessCode:await accessCode()},bytes,{name,serial,start:printer.start===true});
   result={...rest,address,...(serial?{serial}:{}),filename:sent.filename,bytes:bytes.length,sent:true,started:sent.started,...(sent.note?{note:sent.note==='unconfirmed'?t('The printer did not confirm the start; look at its screen.'):sent.note}:{})};
   if(printer.start&&!sent.started)code=1;

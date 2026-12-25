@@ -128,8 +128,8 @@ test('slicer: a Bambu Lab printer gets only G-code made for it, and "started" is
  const serial=dialog.getByLabel('Printer serial number',{exact:true});
  await serial.fill('01P00A000000001');await press(send);await expect(status).toHaveText('This G-code is not for a Bambu Lab P1S.');
  expect(await sent()).toHaveLength(0);
- await serial.fill('03900A000000001');await press(send);await expect(status).toContainText(/^Uploaded .*\.gcode to printer\.$/);
- const [first]=await sent();expect(first).toMatchObject({host:'192.168.1.50',accessCode:'12345678',serial:'03900A000000001',startPrint:'0'});expect(first.data).toMatch(/G1 /);
+ await serial.fill('03900A000000001');await press(send);await expect(status).toContainText(/^Uploaded .*\.gcode\.3mf to printer\.$/);
+ const [first]=await sent();expect(first).toMatchObject({host:'192.168.1.50',accessCode:'12345678',serial:'03900A000000001',startPrint:'0'});expect(first.data).toMatch(/^PK[\s\S]*Metadata\/plate_1\.gcode/);
  await dialog.getByLabel('Start print immediately').check();
  await answer({started:false,note:'unconfirmed'});await press(send);await expect(status).toContainText('did not confirm the start');
  await answer({started:false,note:'not allowed'});await press(send);await expect(status).toContainText('did not start it (not allowed)');

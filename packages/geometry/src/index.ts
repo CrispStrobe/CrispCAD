@@ -24,6 +24,7 @@ export {inspectBodies,massProperties,symmetricEigen,exportMeshIssues,formatExpor
 export type {ExportMeshIssue} from './analysis/inspect.js';
 export type {MassProperties} from './analysis/inspect.js';
 export type {BodyInspection} from './analysis/inspect.js';
+export {bambuPackage} from './slicer/bambu-package.js';
 export {renderBodies,encodePNG,RENDER_VIEWS} from './analysis/render.js';
 export type {RenderView} from './analysis/render.js';
 export {compareModelChange,describeLoss,describePieces,meshPieces,scriptParts,LOST_VOLUME_SHARE} from './analysis/model-change.js';

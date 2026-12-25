@@ -53,6 +53,9 @@ access code and, to start the print, its serial number.
 - Only a slice made with Kiri:Moto and a Bambu Lab preset is sent (`bambuSliceProblem` in `packages/core/src/bambu-printer.ts`); the serial number tells the model, so an A1 slice does not go to a P1S.
 - One client for both apps, `apps/shared/BambuPrinter.swift`: FTPS on port 990 with an encrypted data connection in the TLS session of the control connection, the stored size compared afterwards, MQTT on port 8883 for the start.
   Secure Transport, because Network.framework cannot carry a TLS session over to another port.
+- The file is a `.gcode.3mf` (G-code, picture, time, weight), made by the slicer for the Bambu Lab presets. The printer should list it on its screen, where it can be started without any of the following.
+- Starting from CrispCAD: Bambu Lab's newer firmware takes print commands only from its own programs unless **LAN mode with Developer Mode** is on
+  ([Bambu Lab](https://blog.bambulab.com/updates-and-third-party-integration-with-bambu-connect)). Without it, send the file and start it on the screen.
 - A start first asks what the printer is doing; one at work gets neither file nor job. "Started" is said only when the printer reports `PREPARE` or `RUNNING`.
 - The access code is not stored and appears in no process arguments. The printer's certificate is its own and is not checked.
 - From the command line, on any system: `node apps/cli/crispcad.mjs slice part.bcad part.gcode` writes G-code (`--printer`, `--layer`, `--walls`, `--infill`, `--supports`, `--nozzle-temp`, `--bed-temp`, `--objects`), and

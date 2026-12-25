@@ -50,7 +50,7 @@ export async function bambuSimulator(dir){
     else if(type===0x82)socket.write(Buffer.from([0x90,3,0,1,0]));
     else if(type===0x30){const length=body.readUInt16BE(0),message=JSON.parse(body.subarray(2+length));seen.published.push({topic:body.subarray(2,2+length).toString(),message});
      if(message.pushing&&!how.silent)report({command:'push_status',filler:'x'.repeat(20_000),gcode_state:how.state??'IDLE'});
-     if(message.print){if(how.refuse)report({command:'gcode_file',result:'failed',reason:how.refuse});else if(!how.silent&&!how.ignores){report({command:'gcode_file',result:'success'});setTimeout(()=>report({command:'push_status',gcode_state:'PREPARE'}),100);}}
+     if(message.print){const {command}=message.print;if(how.refuse)report({command,result:'failed',reason:how.refuse});else if(!how.silent&&!how.ignores){report({command,result:'success'});setTimeout(()=>report({command:'push_status',gcode_state:'PREPARE'}),100);}}
     }}});
   });
   const [ftpPort,mqttPort]=[await listen(ftp),await listen(mqtt)];

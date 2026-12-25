@@ -12,7 +12,8 @@ export interface BambuLanPrintRequest {
   readonly accessCode: string;
   readonly serial?: string;
   readonly filename: string;
-  readonly gcode: string;
+  /** The .gcode.3mf of the slice. */
+  readonly data: Uint8Array;
   readonly startPrint: boolean;
 }
 
@@ -317,13 +318,13 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
     if (problem) { showError(problem); return; }
     sendBtn.disabled = true;
     status.textContent = t('Uploading G-code to printer…');
-    const req: Promise<BambuLanPrintResult> = bambu && options.sendBambuLan
+    const req: Promise<BambuLanPrintResult> = bambu && options.sendBambuLan && lastResult.bambuPackage
       ? options.sendBambuLan({
           host: lanUrl.value.trim(),
           accessCode: lanKey.value.trim(),
           serial: lanSerial.value.trim() || undefined,
-          filename,
-          gcode: lastResult.gcode,
+          filename: `${filename}.3mf`,
+          data: lastResult.bambuPackage,
           startPrint: startCheck.checked,
         })
       : uploadGcodeToLanPrinter({

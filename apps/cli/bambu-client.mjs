@@ -15,7 +15,7 @@ const TLS={secureOptions:constants.SSL_OP_NO_TICKET,rejectUnauthorized:false,min
 
 export function gcodeFileName(raw){
  const base=basename(String(raw)).replace(/[^A-Za-z0-9._-]/g,'-').replace(/^\.+|\.+$/g,'')||'design';
- return /\.gcode$/i.test(base)?base:`${base}.gcode`;
+ return /\.gcode(\.3mf)?$/i.test(base)?base:`${base}.gcode`;
 }
 /** Address, code and serial number go into FTP and MQTT messages, so nothing that could end a line or a topic. */
 export function checkPrinter({host,accessCode,serial=''}){
@@ -147,10 +147,13 @@ async function channel({host,accessCode,mqttPort=8883},serial){
   },
   /** Empty when the printer reported that it prints; otherwise the reason it does not, as far as it says. */
   async start(file,milliseconds){
-   publish({print:{sequence_id:'2',command:'gcode_file',param:`/${file}`}});const end=Date.now()+milliseconds;
+   // A package names the plate in it. No AMS: the G-code has one filament. The level of the bed is measured; the G-code asks for that flag.
+   const packed=/\.3mf$/i.test(file),command=packed?'project_file':'gcode_file';
+   publish({print:packed?{sequence_id:'2',command,param:'Metadata/plate_1.gcode',url:`file:///sdcard/${file}`,subtask_name:file.replace(/\.gcode\.3mf$/i,''),project_id:'0',profile_id:'0',task_id:'0',subtask_id:'0',
+    use_ams:false,timelapse:false,bed_leveling:true,flow_cali:false,vibration_cali:false,layer_inspect:false}:{sequence_id:'2',command,param:`/${file}`}});const end=Date.now()+milliseconds;
    for(let print;(print=await report(end));){
     const state=typeof print.gcode_state==='string'?print.gcode_state.toUpperCase():'';if(state==='RUNNING'||state==='PREPARE')return '';
-    if(print.command==='gcode_file'&&typeof print.result==='string'&&print.result.toLowerCase()!=='success')return typeof print.reason==='string'&&print.reason||print.result;
+    if(print.command===command&&typeof print.result==='string'&&print.result.toLowerCase()!=='success')return typeof print.reason==='string'&&print.reason||print.result;
    }
    return 'unconfirmed';
   }
@@ -158,7 +161,7 @@ async function channel({host,accessCode,mqttPort=8883},serial){
 }
 
 /**
- * Stores G-code on the printer and, only with `start`, prints it. `started` is true only when the printer itself reported the print;
+ * Stores G-code or a .gcode.3mf on the printer and, only with `start`, prints it. `started` is true only when the printer itself reported the print;
  * a printer at work gets neither file nor job.
  */
 export async function sendToBambu(printer,bytes,{name,serial='',start=false,confirmMs=20_000}){

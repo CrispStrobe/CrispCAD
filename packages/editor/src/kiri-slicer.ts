@@ -2,6 +2,7 @@
 // Lazy wrapper around the vendored MIT Kiri:Moto 4.7.0 headless FDM slicing engine
 // (PLAN.md P42). Loaded dynamically only when the user selects the Kiri:Moto engine.
 import {
+  bambuPackage,
   normalizeFdmSettings,
   SLICER_ROLE_INFILL,
   SLICER_ROLE_INNER_WALL,
@@ -302,8 +303,10 @@ export async function sliceBodiesWithKiri(
       );
     }
 
+    const nozzleMm = Number((device.extruders as { extNozzle?: number }[] | undefined)?.[0]?.extNozzle ?? 0.4), seconds = Math.max(1, Math.round(Number(print.time || 0)));
     return {
       gcode,
+      ...(profileId.startsWith('bambu-') ? { bambuPackage: bambuPackage(gcode, { seconds, grams: filamentGrams, nozzleMm, supports: Boolean(rawSettings.supports), bodies }) } : {}),
       layers,
       warnings,
       settings,
@@ -311,7 +314,7 @@ export async function sliceBodiesWithKiri(
         layers: layers.length,
         filamentMm,
         filamentGrams,
-        estimatedSeconds: Math.max(1, Math.round(Number(print.time || 0))),
+        estimatedSeconds: seconds,
         boundsMm: { min: [minX, minY, minZ], max: [maxX, maxY, maxZ] },
         fitsBed,
       },

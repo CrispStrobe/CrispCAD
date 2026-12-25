@@ -11,6 +11,10 @@ Newest first.
 
 ## 2026-12-25
 
+### P47: the package Bambu Lab printers list (`.gcode.3mf`)
+The apps and `print` send the G-code as a `.gcode.3mf` with a picture of the part, print time and weight, the format Bambu Studio sends, instead of plain G-code; `slice part.bcad part.gcode.3mf` writes it.
+`packages/geometry/src/slicer/bambu-package.ts`, file list after Kiri:Moto's MIT export. A start names the plate (`project_file`), without AMS and with the bed levelled first. Checked against the simulated printer only.
+
 ### P47: slicing and Bambu Lab printers from the command line, and Kiri:Moto presets repaired
 `slice <project> <out.gcode>` (MCP `cad_slice`, read-only) and `print <project> <address>`: slices for the printer, sends the file, and starts it only with `--start`. The client is `apps/cli/bambu-client.mjs`, Node's own TLS and no new
 dependency, with the rules of the Swift client of the apps; both run against one simulated printer (`scripts/lib/bambu-simulator.mjs`). The serial number comes from the printer's certificate, so the check that a slice fits the model

@@ -29,7 +29,7 @@ struct BambuPrinter {
             .replacingOccurrences(of: "[^A-Za-z0-9._-]", with: "-", options: .regularExpression)
             .trimmingCharacters(in: CharacterSet(charactersIn: "."))
         let name = base.isEmpty ? "design" : base
-        return name.lowercased().hasSuffix(".gcode") ? name : name + ".gcode"
+        return [".gcode", ".gcode.3mf"].contains { name.lowercased().hasSuffix($0) } ? name : name + ".gcode"
     }
 
     static func check(host: String, accessCode: String, serial: String) throws {
@@ -169,11 +169,17 @@ final class BambuMqtt {
 
     /// Empty when the printer reported that it prints; otherwise the reason it does not, as far as it says.
     func start(file: String, within seconds: TimeInterval) throws -> String {
-        try publish(["print": ["sequence_id": "2", "command": "gcode_file", "param": "/\(file)"]])
+        // A package names the plate in it. No AMS: the G-code has one filament. The level of the bed is measured; the G-code asks for that flag.
+        let packed = file.lowercased().hasSuffix(".3mf"), command = packed ? "project_file" : "gcode_file"
+        try publish(["print": packed
+            ? ["sequence_id": "2", "command": command, "param": "Metadata/plate_1.gcode", "url": "file:///sdcard/\(file)", "subtask_name": String(file.dropLast(".gcode.3mf".count)),
+               "project_id": "0", "profile_id": "0", "task_id": "0", "subtask_id": "0",
+               "use_ams": false, "timelapse": false, "bed_leveling": true, "flow_cali": false, "vibration_cali": false, "layer_inspect": false] as [String: Any]
+            : ["sequence_id": "2", "command": command, "param": "/\(file)"]])
         let end = Date().addingTimeInterval(seconds)
         while let print = try report(until: end) {
             if let state = (print["gcode_state"] as? String)?.uppercased(), state == "RUNNING" || state == "PREPARE" { return "" }
-            if print["command"] as? String == "gcode_file", let result = print["result"] as? String, result.lowercased() != "success" {
+            if print["command"] as? String == command, let result = print["result"] as? String, result.lowercased() != "success" {
                 return (print["reason"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? result
             }
         }

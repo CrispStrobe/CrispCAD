@@ -59,7 +59,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 ### In work and waiting
 
 **P47. Bambu Lab printers: try it on the A1.** Sending works from the Mac and iPad apps and the command line (`print`) against a simulated printer; no real printer has been tried. The owner first sends a part without
-starting it. Unknown until then: whether the A1 takes the file, lists it on its screen, and starts a plain `.gcode` over MQTT (`gcode_file`; other firmware may need Developer Mode or a `.gcode.3mf` with `project_file`).
+starting it. Unknown until then: whether the A1 takes the `.gcode.3mf`, lists it on its screen, and starts it over MQTT (`project_file`; newer firmware needs Developer Mode).
 **Done when** a part sent from both apps has been printed. Details: [PRINTING.md](PRINTING.md#bambu-lab-printers).
 
 **P1. CrispWright on CrispCAD 0.1.0 (task 0 of CONVERGENCE).** PR [#3016](https://github.com/CrispStrobe/crispwright/pull/3016) pins `54b89e08` (version 105). **Done when** it is merged with green CAD jobs. Method and lessons:
