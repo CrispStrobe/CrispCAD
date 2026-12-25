@@ -18,6 +18,9 @@ Newest first.
   are unchanged.
 - **Toolbar.** "Drop to workplane" moves to the … menu when there is no room, instead of lying half under Undo; the fade beside Undo shows only when the bar scrolls; the project name has room for
   "Untitled design".
+- **Shape library opens without a stall.** Its pictures are drawn on a canvas kept on the processor (`evaluatedPreview` in `packages/editor/src/shapes.ts`). Writing them out took 890 to 1,130 ms of the page's
+  thread while the library opened, now 11 to 21 ms (software graphics, three runs each; less to gain with a real graphics card).
+- **Browser specs.** The `ipad` project is landscape, where both panels show. Specs that read the saved copy wait for it (`saved` in `tests/browser/ui.ts`): it is written one timer after an edit.
 - **Names.** Visible text says CrispWright for the other app and CrispCAD for this one, except in the header of exported STL files, which the
   byte-for-byte checks of the library need. The records of the model library are pinned by checksum and unchanged, licence texts included; its panel shows the author and the notes with today's name (`ownName`). Identifiers stay: packages `@brickwright/*`, bundle ID, file types, storage keys. The Mac app uses `~/Documents/CrispCAD` for new users and
   keeps `~/Documents/Brickwright CAD` where that exists.

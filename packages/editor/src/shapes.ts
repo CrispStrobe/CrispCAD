@@ -196,7 +196,9 @@ export function presetPreview(preset: ShapePreset): string {
 export function evaluatedPreview(bodies: readonly import('@brickwright/cad-geometry').BodyMesh[]): string {
  const box=new THREE.Box3();for(const body of bodies)box.union(new THREE.Box3(new THREE.Vector3(...body.bounds.min as [number,number,number]),new THREE.Vector3(...body.bounds.max as [number,number,number])));
  const center=box.getCenter(new THREE.Vector3()),scale=108/Math.max(1,box.getSize(new THREE.Vector3()).length()),eye=new THREE.Vector3(1,-1.5,1.15).normalize(),right=new THREE.Vector3().crossVectors(new THREE.Vector3(0,0,1),eye).normalize(),up=new THREE.Vector3().crossVectors(eye,right).normalize(),light=new THREE.Vector3(-.4,-.6,1).normalize();
- const bitmap=document.createElement('canvas');bitmap.width=160;bitmap.height=160;const ctx=bitmap.getContext('2d')!;
+ const bitmap=document.createElement('canvas');bitmap.width=160;bitmap.height=160;
+ // On the processor: read back at once, a canvas on the graphics card made the page wait for each picture.
+ const ctx=bitmap.getContext('2d',{willReadFrequently:true})!;
  // Plain arithmetic per triangle (no vector objects): a detailed preset has 10^5 triangles, and
  // this runs on the page's thread. Same projection, culling, depth order and shading as before.
  const ex=eye.x,ey=eye.y,ez=eye.z,rx=right.x,ry=right.y,rz=right.z,ux=up.x,uy=up.y,uz=up.z,lx=light.x,ly=light.y,lz=light.z,cx=center.x,cy=center.y,cz=center.z;
