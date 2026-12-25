@@ -55,8 +55,8 @@ const reach=(b:Box)=>Math.max(...[0,1,2].flatMap(i=>[Math.abs(b.min[i]),Math.abs
 
 /** The kernel's box can end inside a body with free surfaces (a stretched ball, turned: 0.08 mm short). Points of its fine
  * mesh lie on the body, so a box around both is never worse. */
-export function widenedBox(k:ExactKernel,solid:ExactSolid,angleDeg=5):{min:[number,number,number];max:[number,number,number]}{
- const box=k.bbox(solid),min=[...box.min] as [number,number,number],max=[...box.max] as [number,number,number],{positions:p}=k.tessellate(solid,{tolerance:Math.max(...min.map((v,i)=>max[i]-v))*2e-4,angleDeg});
+export function widenedBox(k:ExactKernel,solid:ExactSolid,angleDeg=5,within=Infinity):{min:[number,number,number];max:[number,number,number]}{
+ const box=k.bbox(solid),min=[...box.min] as [number,number,number],max=[...box.max] as [number,number,number],{positions:p}=k.tessellate(solid,{tolerance:Math.min(within,Math.max(...min.map((v,i)=>max[i]-v))*2e-4),angleDeg});
  for(let i=0;i<p.length;i++){min[i%3]=Math.min(min[i%3],p[i]);max[i%3]=Math.max(max[i%3],p[i]);}
  return {min,max};
 }
@@ -73,6 +73,8 @@ export function compareWithMesh(k:ExactKernel,solid:ExactSolid,witness:MeshWitne
  // sine: four times that height reaches down to 15 degrees.
  const volumeLimit=witness.faceting.volume+rounding,boxLimit=4*witness.faceting.sag+size*1e-6+1e-4;let boxShift=shift(box,witness.bounds);
  if(boxShift>boxLimit){box=widenedBox(k,solid);boxShift=shift(box,witness.bounds);}
+ // Where an arc bulges a little past its end, that mesh can miss the bulge. The distance alone bounds this, so the angle stays large.
+ if(boxShift>boxLimit){box=widenedBox(k,solid,20,Math.max(boxLimit/2,size*1e-5));boxShift=shift(box,witness.bounds);}
  // Flatter crossings move further. But that goes away with more sides, and a fault does not.
  if(boxShift>boxLimit&&finer){const next=finer(),left=shift(box,next.bounds);if(next.faceting.sag<=witness.faceting.sag/4&&left<=.4*boxShift)boxShift=Math.min(left,boxLimit);}
  const difference=volume-witness.volume,{most,least}=witness.solids;

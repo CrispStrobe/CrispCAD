@@ -11,6 +11,15 @@ Newest first.
 
 ## 2026-12-25
 
+### Pipes along slightly bulging arcs are taken; named solids are not read twice
+
+- **Fixed: a right pipe was refused** as "reaches 0.0036 mm further than the model", for example along `[[0,0,0],[30,0,0],arc([40,4,0],[44,14,0]),[44,40,0]]`. Where an arc goes a little past the
+  direction of the next line, its outside bulges micrometres past the end. The mesh that the exact box is widened by was coarser than the limit of the comparison. Before a body is refused for its box, that is
+  measured once more to half the limit (`compareWithMesh` in `packages/exact/src/cross-check.ts`, `tests/sweep-arc-corners.test.ts`).
+- **Named solids.** Naming the faces of a solid made the kernel read faces, edges, volume and box again. They are carried over (`packages/exact/src/kept-solids.ts`; the test compares with the kernel's own
+  answer). A hollow pipe with two corners at arcs: 5.4 to 5.9 → 5.1 to 5.5 s of processor time, 8 s for the first body after the start. The rest is spread over nine steps of the kernel; pieces
+  revolved and extruded instead of swept are not quicker once they are sewn.
+
 ### Tablets held upright; the name CrispWright
 
 - **Panels.** On a view 721 to 900 px wide (an iPad held upright) Objects and Properties start closed and open one at a time; in landscape both are as they were before

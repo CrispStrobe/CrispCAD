@@ -34,6 +34,8 @@ function countsFaces(doc:CadDocument):boolean{
   :Array.isArray(value)?typeof value[0]!=='number'&&value.some(look):!!value&&typeof value==='object'&&!ArrayBuffer.isView(value)&&Object.values(value).some(look);
  const found=look(doc);if(Object.isFrozen(doc))counting.set(doc,found);return found;
 }
+/** A face as `nameFaces` leaves it: null keeps its name, '' takes it off. */
+const renamed=(face:ExactTopology['faces'][number],name:string|null|undefined)=>name===null||name===undefined?face:{...face,name:name||null};
 const slot=(key:string,named:boolean)=>(named?'named ':'plain ')+key;
 /** `kernel` with scopes that leave the solids offered to `kept` alive, and the solids themselves. */
 export function keepSolids(k:ExactKernel,worthMs=WORTH_MS):{kernel:ExactKernel;kept:KeptSolids}{
@@ -84,8 +86,19 @@ export function keepSolids(k:ExactKernel,worthMs=WORTH_MS):{kernel:ExactKernel;k
   }catch(error){offered.length=before;throw error;}
   finally{depth--;}
  };
- // A solid never changes, and reading its faces and edges takes a second on a large one.
- const read=new WeakMap<ExactSolid,ExactTopology>(),topology=(solid:ExactSolid)=>{let known=read.get(solid);if(!known){known=k.topology(solid);read.set(solid,known);}return known;};
+ // A solid never changes, and reading its faces and edges takes a second on a large one. Naming its faces makes another
+ // handle of the same shape: only the names differ.
+ const once=<T>(read:(solid:ExactSolid)=>T)=>{const known=new WeakMap<ExactSolid,T>();return {known,of:(solid:ExactSolid):T=>{let value=known.get(solid);if(value===undefined){value=read(solid);known.set(solid,value);}return value;}};};
+ const topology=once<ExactTopology>(solid=>k.topology(solid)),volume=once(solid=>k.volume(solid)),bbox=once(solid=>k.bbox(solid));
+ const nameFaces=(solid:ExactSolid,names:readonly (string|null)[]):ExactSolid=>{
+  const named=k.nameFaces(solid,names),shape=topology.known.get(solid),size=volume.known.get(solid),box=bbox.known.get(solid);
+  if(named===solid)return named;
+  if(shape)topology.known.set(named,{...shape,faces:shape.faces.map((face,i)=>renamed(face,names[i]))});
+  if(size!==undefined)volume.known.set(named,size);
+  if(box)bbox.known.set(named,box);
+  return named;
+ };
  // The kernel itself stays as it is: only this backend's requests keep something.
- return {kernel:Object.create(k,{scope:{value:scope,enumerable:true,configurable:true,writable:true},topology:{value:topology,enumerable:true,configurable:true,writable:true}}) as ExactKernel,kept};
+ const own=Object.fromEntries(Object.entries({scope,topology:topology.of,volume:volume.of,bbox:bbox.of,nameFaces}).map(([name,value])=>[name,{value,enumerable:true,configurable:true,writable:true}]));
+ return {kernel:Object.create(k,own) as ExactKernel,kept};
 }

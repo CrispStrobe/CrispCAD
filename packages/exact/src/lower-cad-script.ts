@@ -531,10 +531,12 @@ function sewCorners(k: ExactKernel, parts: readonly ExactSolid[], corners: reado
     type Edge = ReturnType<ExactKernel['topology']>['edges'][number];
     const apart = (p: Vec3, q: Vec3) => Math.hypot(...minus(p, q)), first = (e: Edge) => e.points[0], last = (e: Edge) => e.points[e.points.length - 1], middle = (e: Edge) => e.points[e.points.length >> 1];
     const along = (e: Edge, o: Edge) => apart(first(e), first(o)) + apart(last(e), last(o)), against = (e: Edge, o: Edge) => apart(first(e), last(o)) + apart(last(e), first(o));
+    // A part between two corners is asked for its edges at both.
+    const edges = new Map<ExactSheet, readonly Edge[]>(), edgesOf = (sheet: ExactSheet) => { let known = edges.get(sheet); if (!known) edges.set(sheet, known = k.sheet.topology(sheet).edges); return known; };
     for (const [i, corner] of corners.entries()) {
       if (!corner) continue;
       const { at, normal, bend, wide } = corner, before = open[previous(i)], after = open[i];
-      const outlines = (sheet: ExactSheet) => k.sheet.topology(sheet).edges.filter(e => e.faces.length === 1 && e.points.every(p => Math.abs(dot3(minus(p, at), normal)) < 1e-4 && apart(p, at) < wide));
+      const outlines = (sheet: ExactSheet) => edgesOf(sheet).filter(e => e.faces.length === 1 && e.points.every(p => Math.abs(dot3(minus(p, at), normal)) < 1e-4 && apart(p, at) < wide));
       /** The same edge the other way round: mirrored at the plane of the bend a pipe is often the same. */
       const reversed = (sheet: ExactSheet, e: Edge): { body: ExactSheet; edgeIndices: number[] } | undefined => {
         const body = k.sheet.mirror(sheet, bend, at), back = outlines(body).find(o => against(e, o) < 1e-4 && apart(middle(e), middle(o)) < .1 * e.length && Math.abs(e.length - o.length) < 1e-5 * e.length);

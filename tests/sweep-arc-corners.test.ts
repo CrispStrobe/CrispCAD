@@ -71,6 +71,14 @@ describe('sweeps with corners at arcs',{timeout:300_000},()=>{
   const body=agrees(`return sweep(circle2d(1, 48), ${ring});`,.005),pipe=agrees(`return sweep(subtract2d(circle2d(1, 48), circle2d(0.6, 48)), ${ring});`,.005),hole=agrees(`return sweep(circle2d(0.6, 48), ${ring});`,.005);
   expect((body-hole)/pipe).toBeCloseTo(1,5);
  });
+ it('takes an arc that bulges a few micrometres past its end: the box is measured as finely as it is judged',()=>{
+  // Radius 13.67 about (30 1/3, 13 2/3): the outside of the pipe reaches x = 46.0041, its straight end x = 46.
+  for(const radius of [1,2,3]){
+   const doc=documentOf(`return sweep(circle2d(${radius}, 64), [[0,0,0],[30,0,0],arc([40,4,0],[44,14,0]),[44,40,0]]);`),body=exact.measure(doc).bodies[0],arc=Math.hypot(1/3,41/3);
+   expect(body.volume/(Math.PI*radius**2*(56+arc*2*Math.asin(Math.hypot(14,14)/2/arc)))).toBeCloseTo(1,4);
+   expect(Math.abs(body.bounds.max[0]-(30+1/3+arc+radius))).toBeLessThan(.01);
+  }
+ });
  it('refuses a corner where the profile does not fit the arc',()=>{
   // The half circle is as wide as the profile: its inside ends before the mitre plane.
   expect(()=>meshVolume('return sweep(circle2d(4, 32), [[0,0,0],[30,0,0],arc([33,3,0],[30,6,0])]);')).toThrow(/run through itself/);

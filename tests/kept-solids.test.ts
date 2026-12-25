@@ -28,6 +28,19 @@ function setup(worth=0){
 const alone=(doc:CadDocument,id=doc.roots[0],named=false)=>raw.scope(()=>{const notes=faceNotes(),solid=lowerDocumentNode(raw,doc,id,{named,notes});return {volume:raw.volume(solid),names:raw.topology(solid).faces.map(face=>face.name??''),notes};});
 
 describe('solids kept between requests',()=>{
+ it('a solid whose faces were named is not read again, and what is known of it is what the kernel says',()=>{
+  const {kernel,count}=setup();
+  raw.scope(()=>{
+   const ball=raw.subtract(raw.box([10,10,10]),raw.translate(raw.sphere(4),[5,5,5])),bent=raw.sweep(raw.profile.circle(1),{start:[0,0,0],segments:[{kind:'line',to:[0,0,5]},{kind:'arc',via:[5-5*Math.SQRT1_2,0,5+5*Math.SQRT1_2],to:[5,0,10]}]},{anchor:'origin'});
+   for(const solid of [raw.box([1,2,3]),ball,raw.fillet(raw.box([10,10,10]),1),bent]){
+    const total=raw.topology(solid).faces.length,all=Array.from({length:total},(_,i)=>`face:${i}`),some=all.map((name,i)=>i%3===0?'':i%3===1?null:`other:${i}`);
+    kernel.topology(solid);kernel.volume(solid);kernel.bbox(solid);const before=count.topology;
+    const named=kernel.nameFaces(solid,all),again=kernel.nameFaces(named,some);
+    for(const one of [named,again]){expect(kernel.topology(one)).toEqual(raw.topology(one));expect(kernel.volume(one)).toBeCloseTo(raw.volume(one),9);const box=kernel.bbox(one),own=raw.bbox(one);for(const side of ['min','max'] as const)for(const axis of [0,1,2])expect(box[side][axis]).toBeCloseTo(own[side][axis],9);}
+    expect(count.topology).toBe(before);expect(kernel.topology(solid).faces.map(face=>face.name)).toEqual(raw.topology(solid).faces.map(face=>face.name));
+   }
+  });
+ });
  it('are used again, with the same volume, names and notes as built anew',()=>{
   const {request,count}=setup(),doc=plate(),first=request(doc,'u',true),again=request(structuredClone(doc),'u',true),fresh=alone(doc,'u',true);
   expect(count.subtract).toBe(1);expect(again.volume).toBe(first.volume);expect(again.volume).toBeCloseTo(fresh.volume,9);
