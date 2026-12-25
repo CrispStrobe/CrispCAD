@@ -11,6 +11,19 @@ Newest first.
 
 ## 2026-12-25
 
+### Web app on GitHub Pages, first release
+
+- https://crispstrobe.github.io/CrispCAD/ is the built web app, put on the branch `gh-pages` by `npm run deploy:pages`. Release 0.1.0 has the Mac app for Apple silicon and Intel, the web app and the SDK packages
+  (`scripts/release-assets.mjs`, [RELEASING.md](RELEASING.md)). Everything is built locally. The README was brought up to date.
+
+### Pipes and sweeps along edges of a body
+
+- Chosen edges of a body become a line in space that carries a pipe or an outline (document version 105): **Along edges** in the bar for edges, `draw-curve edges "body" <number|reference> …`, `cad_draw_curve` with
+  action `edges`. Edges that go on from one another are one line; round edges are true arcs, so a bead round a rim is an exact torus (volume within 0.001 mm³ of Pappus). The line follows the size of its body with
+  everything made along it, in one step, and says so when its edges are gone (`curvesOf`, `edgeCurvesOf` in `packages/exact/src/meet-curves.ts`; `readEdgeLines`, `turnedLine` in `packages/core/src/laid-curve.ts`;
+  `through` in `space-curve.ts`; `tests/edge-lines.test.ts`, `tests/mcp-curve.test.ts`, `tests/browser/edge-lines.spec.ts` at both sizes; Brickwright round trip).
+- The editor and the MCP server each copied the fields of an exact request by hand, and a new one was lost on the way to the kernel. Both use `exactRequestMessage` now.
+
 ### Sketches snap to the edges of other bodies
 
 - While drawing or dragging, the edges of a body the pointer rests on for 0.18 s (within 8 px), or that a finger touches, are read and shown. Corners, middles, centres and the edges themselves are met,

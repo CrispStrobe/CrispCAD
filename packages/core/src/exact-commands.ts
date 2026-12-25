@@ -44,7 +44,7 @@ import type {SpacePoint} from './space-curve.js';
 import type {SweepPath} from './code-sweep.js';
 import {formatMateFaces} from './mates.js';
 
-export type ExactOperation='export-step'|'measure'|'feature-display'|'edges'|'edge-names'|'import-step'|'import-iges'|'import-step-features'|'import-freecad'|'drawing'|'section'|'step-evidence'|'faces'|'flat-pattern'|'freeform'|'lay-curve'|'meet-curves';
+export type ExactOperation='export-step'|'measure'|'feature-display'|'edges'|'edge-names'|'import-step'|'import-iges'|'import-step-features'|'import-freecad'|'drawing'|'section'|'step-evidence'|'faces'|'flat-pattern'|'freeform'|'lay-curve'|'meet-curves'|'edge-curves';
 export interface ExactCommandRequest {
  readonly operation:ExactOperation;
  /** Snapshot taken when the command ran. */
@@ -63,9 +63,13 @@ export interface ExactCommandRequest {
  readonly flat?:FlatPatternRequest;
  /** `lay-curve` only: a line and the way it goes to the body named in `bodies`, both where the kernel lists the body. */
  readonly curve?:{readonly path:SweepPath;readonly down:Vec3};
+ /** `edge-curves` only: the edges of the body named in `bodies` to run along. */
+ readonly along?:readonly ExactEdgeReference[];
  /** `freeform` only (prototype, P12d): the cage to build as an exact solid, a sheet's thickness. Reads no document. */
  readonly freeform?:{readonly cage:FreeformCage;readonly thickness?:number;readonly name?:string};
 }
+/** A request as it goes to a worker: every field that is set, whatever operation it belongs to. */
+export const exactRequestMessage=(request:ExactCommandRequest):ExactCommandRequest&{bodies:string[]}=>({...Object.fromEntries(Object.entries(request).filter(([,value])=>value!==undefined)),bodies:[...request.bodies]} as unknown as ExactCommandRequest&{bodies:string[]});
 /** One PartDesign step of an imported FreeCAD body: replayed as a CrispCAD feature that matches the
  * shape FreeCAD stored, or that stored shape used instead (with the reason). */
 export interface FreecadStepOutcome {
@@ -151,6 +155,8 @@ export type ExactCommandResult=
  /** The named faces of top-level bodies in world space, for mates (document version 51). */
  |{readonly operation:'faces';readonly kernel:ExactKernelReport;readonly bodies:readonly MateBodyFaces[];readonly timing?:ExactTiming}
  /** The freeform prototype's exact solid (P12d): stored as an exact body would be, with what was checked. */
+ /** `edges`: which of the edges asked for each piece runs along, in its order. */
+ |{readonly operation:'edge-curves';readonly kernel:ExactKernelReport;readonly pieces:readonly {readonly points:readonly SpacePoint[];readonly closed:boolean;readonly edges:readonly number[]}[];readonly timing?:ExactTiming}
  |{readonly operation:'meet-curves';readonly kernel:ExactKernelReport;readonly pieces:readonly {readonly points:readonly SpacePoint[];readonly closed:boolean}[];readonly timing?:ExactTiming}
  |{readonly operation:'lay-curve';readonly kernel:ExactKernelReport;readonly pieces:readonly {readonly points:readonly SpacePoint[];readonly closed:boolean}[];readonly cut:boolean;readonly timing?:ExactTiming}
  |{readonly operation:'freeform';readonly kernel:ExactKernelReport;readonly body:Omit<ExactBodyData,'origin'>;readonly kind:'tube'|'sheet';readonly pieces:number;readonly checks:readonly string[];readonly buildMs:number;readonly checkMs:number;readonly timing?:ExactTiming};
@@ -237,7 +243,7 @@ export function formatExactResult(result:ExactCommandResult,document:CadDocument
  if(result.operation==='faces')return {output:[t`Faces for mates (${kernelLabel(result.kernel)}):`,...result.bodies.map(body=>formatMateFaces(body))].join('\n')+timingLine(result.timing).join(''),kernel:result.kernel};
  if(result.operation==='step-evidence')return {output:formatStepEvidence(result.evidence)+'\n'+t`Exact kernel: ${kernelLabel(result.kernel)}`+timingLine(result.timing).join(''),kernel:result.kernel};
  if(result.operation==='flat-pattern')return {output:result.bodies.map(body=>formatFlatPattern(body)).join('\n'),kernel:result.kernel};
- if(result.operation==='lay-curve'||result.operation==='meet-curves')return {output:t`${result.pieces.reduce((n,p)=>n+p.points.length,0)} points`,kernel:result.kernel};
+ if(result.operation==='lay-curve'||result.operation==='meet-curves'||result.operation==='edge-curves')return {output:t`${result.pieces.reduce((n,p)=>n+p.points.length,0)} points`,kernel:result.kernel};
  if(result.operation==='edge-names')return {output:result.features.map(feature=>feature.problem??(feature.references??[]).map(formatEdgeReference).join(' ')).join('\n'),kernel:result.kernel};
  if(result.operation==='freeform')return {output:[t`Freeform (prototype): ${result.kind==='tube'?t('closed solid'):t('thickened sheet')} of ${result.body.measures.volume.toFixed(1)} mm³ from ${result.pieces} exact faces (${kernelLabel(result.kernel)}).`,...result.checks].join('\n')+timingLine(result.timing).join(''),kernel:result.kernel};
  if(result.operation==='feature-display')return {output:[t`Exact display meshes (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),kernel:result.kernel};

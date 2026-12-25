@@ -10,6 +10,8 @@ import type {Vec3} from './document.js';
 import type {SweepPath,SweepSegment} from './code-sweep.js';
 import type {FeatureScalar} from './features.js';
 import type {OtherBody} from './sketch-made.js';
+import {checkEdgeReferences} from './exact-edge-references.js';
+import type {ExactEdgeReference} from './exact-edge-references.js';
 import {spaceRulesSound} from './space-rules.js';
 import type {SpaceRule} from './space-rules.js';
 
@@ -27,6 +29,8 @@ export interface SpacePoint {
  way?:Vec3;
  /** The line to the next point is straight, although the curve is smooth at one of its ends. */
  straight?:true;
+ /** The line to the next point is an arc of a circle through this place (document version 105). */
+ through?:Vec3;
 }
 /** The curve is a line of another sketch laid onto a body; the points are where it lay when it was last read. */
 export interface LaidCurve {
@@ -45,11 +49,15 @@ export interface MeetingCurve {
  /** They meet in `parts` curves, and this is the piece `piece`, counted from 0. */
  piece?:number;parts?:number;
 }
-export type SpaceProfile={kind:'space';id:string;points:SpacePoint[];closed?:true;on?:LaidCurve;meets?:MeetingCurve;/** Sizes and rules between the points (document version 99). */rules?:SpaceRule[]};
+/** The curve runs along edges of a body (document version 105), in this order. It follows the shape of the body, as laid ones do. */
+export interface EdgeLine extends OtherBody {edges:ExactEdgeReference[]}
+export type SpaceProfile={kind:'space';id:string;points:SpacePoint[];closed?:true;on?:LaidCurve;meets?:MeetingCurve;along?:EdgeLine;/** Sizes and rules between the points (document version 99). */rules?:SpaceRule[]};
 /** Whether it needs document version 99. */
 export const hasSpaceRules=(p:SpaceProfile):boolean=>p.rules!==undefined||p.on?.piece!==undefined||p.on?.parts!==undefined||Array.isArray(p.points)&&p.points.some(q=>q?.id!==undefined);
 /** Whether points of it have a direction, which needs document version 100. */
 export const hasSpaceWays=(p:SpaceProfile):boolean=>Array.isArray(p.points)&&p.points.some(q=>q?.way!==undefined);
+/** Whether it needs document version 105. */
+export const hasEdgeLine=(p:SpaceProfile):boolean=>p.along!==undefined||Array.isArray(p.points)&&p.points.some(q=>q?.through!==undefined);
 export const MAX_SPACE_POINTS=2000,MAX_LAID_PARTS=64;
 
 const sub=(a:Vec3,b:Vec3):Vec3=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],add=(a:Vec3,b:Vec3,s=1):Vec3=>[a[0]+s*b[0],a[1]+s*b[1],a[2]+s*b[2]],mul=(a:Vec3,s:number):Vec3=>[a[0]*s,a[1]*s,a[2]*s];
@@ -62,12 +70,13 @@ const only=(v:Record<string,unknown>,keys:readonly string[])=>Object.keys(v).eve
 export function checkSpaceProfile(raw:unknown):void{
  const p=raw as unknown as Record<string,unknown>,scalar=(v:unknown)=>typeof v==='number'?Number.isFinite(v)&&Math.abs(v)<=1e5:typeof v==='string'&&!!v.trim()&&v.length<=500;
  const flag=(v:unknown)=>v===undefined||v===true,name=(v:unknown)=>typeof v==='string'&&!!v&&v.length<=200;
- const spot=(v:unknown)=>record(v)&&only(v,['id','at','smooth','radius','straight','way'])&&(v.way===undefined||Array.isArray(v.way)&&v.way.length===3&&v.way.every(x=>typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<=1e5)&&Math.hypot(...v.way as number[])>1e-6&&v.radius===undefined)&&Array.isArray(v.at)&&v.at.length===3&&v.at.every(scalar)&&flag(v.smooth)&&flag(v.straight)&&(v.radius===undefined||scalar(v.radius)&&v.smooth===undefined);
+ const spot=(v:unknown)=>record(v)&&only(v,['id','at','smooth','radius','straight','way','through'])&&(v.through===undefined||v.straight===undefined&&Array.isArray(v.through)&&v.through.length===3&&v.through.every(x=>typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<=1e5))&&(v.way===undefined||Array.isArray(v.way)&&v.way.length===3&&v.way.every(x=>typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<=1e5)&&Math.hypot(...v.way as number[])>1e-6&&v.radius===undefined)&&Array.isArray(v.at)&&v.at.length===3&&v.at.every(scalar)&&flag(v.smooth)&&flag(v.straight)&&(v.radius===undefined||scalar(v.radius)&&v.smooth===undefined);
  const parts=(v:Record<string,unknown>)=>v.piece===undefined?v.parts===undefined:Number.isInteger(v.piece)&&Number.isInteger(v.parts)&&(v.piece as number)>=0&&(v.parts as number)>1&&(v.piece as number)<(v.parts as number)&&(v.parts as number)<=MAX_LAID_PARTS;
  const lying=(v:unknown)=>Array.isArray(v)&&v.length===12&&v.every(x=>typeof x==='number'&&Number.isFinite(x));
  const meeting=(v:unknown)=>record(v)&&only(v,['bodies','piece','parts'])&&parts(v)&&Array.isArray(v.bodies)&&v.bodies.length===2&&v.bodies.every(b=>record(b)&&only(b,['body','place','was'])&&name(b.body)&&name(b.was)&&lying(b.place))&&v.bodies[0].body!==v.bodies[1].body;
+ const edgeLine=(v:unknown)=>{if(!record(v)||!only(v,['body','place','was','edges'])||!name(v.body)||!name(v.was)||!lying(v.place)||!Array.isArray(v.edges)||!v.edges.length)return false;checkEdgeReferences({references:v.edges});return true;};
  const laid=(v:unknown)=>record(v)&&only(v,['sketch','body','place','was','line','flip','piece','parts'])&&parts(v)&&name(v.sketch)&&name(v.body)&&name(v.was)&&name(v.line)&&flag(v.flip)&&Array.isArray(v.place)&&v.place.length===12&&v.place.every(n=>typeof n==='number'&&Number.isFinite(n));
- if(!record(p)||!only(p,['kind','id','points','closed','on','rules','meets'])||!Array.isArray(p.points)||p.points.length<2||p.points.length>MAX_SPACE_POINTS||!p.points.every(spot)||!flag(p.closed)||p.closed&&p.points.length<3||p.on!==undefined&&(!laid(p.on)||p.rules!==undefined)||p.meets!==undefined&&(!meeting(p.meets)||p.on!==undefined||p.rules!==undefined)||!spaceRulesSound(p.points as {id?:unknown}[],p.rules))throw new Error(t('This curve through space is damaged.'));
+ if(!record(p)||!only(p,['kind','id','points','closed','on','rules','meets','along'])||!Array.isArray(p.points)||p.points.length<2||p.points.length>MAX_SPACE_POINTS||!p.points.every(spot)||!flag(p.closed)||p.closed&&p.points.length<3||p.on!==undefined&&(!laid(p.on)||p.rules!==undefined)||p.meets!==undefined&&(!meeting(p.meets)||p.on!==undefined||p.rules!==undefined)||p.along!==undefined&&(!edgeLine(p.along)||p.on!==undefined||p.meets!==undefined||p.rules!==undefined)||!spaceRulesSound(p.points as {id?:unknown}[],p.rules))throw new Error(t('This curve through space is damaged.'));
 }
 export const spaceScalars=(p:SpaceProfile):FeatureScalar[]=>[...p.points.flatMap(q=>[...q.at,...(q.radius===undefined?[]:[q.radius])]),...(p.rules??[]).flatMap(rule=>'value' in rule?[rule.value]:[])];
 export function mapSpaceScalars(p:SpaceProfile,map:(v:FeatureScalar)=>FeatureScalar):void{for(const q of p.points){q.at=q.at.map(map) as SpaceSpot;if(q.radius!==undefined)q.radius=map(q.radius);}for(const rule of p.rules??[])if('value' in rule)rule.value=map(rule.value);}
@@ -137,28 +146,30 @@ export function spacePath(profile:SpaceProfile,value:(v:FeatureScalar)=>number):
  const {points,closed}=profile,p=points.map(q=>q.at.map(value) as Vec3),n=points.length,count=closed?n:n-1;
  for(const [i,q] of p.entries())if(q.some(v=>!(Math.abs(v)<=1e5)))throw new Error(t`Point ${i+1} of the curve is further than 100000 mm away.`);
  for(let i=0;i<count;i++)if(!(size(sub(p[(i+1)%n],p[i]))>1e-6))throw new Error(t`Points ${i+1} and ${(i+1)%n+1} of the curve lie on the same place.`);
- const smooth=(i:number)=>!!points[i].smooth&&(!!closed||i>0&&i<n-1),led=(i:number)=>!!points[i].way&&(smooth(i)||!closed&&(i===0||i===n-1)),bent=(i:number)=>!points[i].straight&&(smooth(i)||smooth((i+1)%n)||led(i)||led((i+1)%n)),ways=points.map((q,i)=>led(i)?unit([...q.way!]):undefined);
+ const smooth=(i:number)=>!!points[i].smooth&&(!!closed||i>0&&i<n-1),led=(i:number)=>!!points[i].way&&(smooth(i)||!closed&&(i===0||i===n-1)),bent=(i:number)=>!points[i].straight&&!points[i].through&&(smooth(i)||smooth((i+1)%n)||led(i)||led((i+1)%n)),ways=points.map((q,i)=>led(i)?unit([...q.way!]):undefined);
  for(const [i,q] of points.entries())if(q.way){
   if(!led(i))throw new Error(t`Point ${i+1} is a corner. Make it smooth to give it a direction.`);
   if((closed||i<n-1)&&!bent(i)||(closed||i>0)&&!bent((i+n-1)%n))throw new Error(t`Point ${i+1} is at a straight line, which gives the direction there.`);
  }
+ // An arc has a direction of its own at each end; a line has one.
+ const arcs=points.map((q,i)=>q.through&&(closed||i<n-1)?arcCircle(p[i],{via:q.through,to:p[(i+1)%n]}):undefined),out=(i:number)=>arcs[i]?unit(arcs[i]!.y):along(i),into=(i:number)=>{const c=arcs[i];return c?unit(add(mul(c.y,Math.cos(c.angle)),c.x,-Math.sin(c.angle))):along(i);};
  const pieces:SweepSegment[][]=new Array(count),along=(i:number)=>unit(sub(p[(i+1)%n],p[i])),length=(i:number)=>size(sub(p[(i+1)%n],p[i]));
  const reach=Math.max(...p.map((_,i)=>i<count?length(i):0)),off=Math.max(.005,Math.min(.02,reach*2e-4));
  // Smooth stretches run from corner to corner, or to a straight line that they carry on.
  const seam=closed?Array.from({length:n},(_,i)=>i).find(i=>!smooth(i)||!bent(i)||!bent((i+n-1)%n)):0;
  if(seam===undefined)splineThrough(p,undefined,undefined,true,ways).forEach((cubic,i)=>{pieces[i]=arcsAlong(cubic,off);});
  else for(let j=0;j<count;j++){
-  const i=(seam+j)%n;if(!bent(i)){pieces[i]=[{kind:'line',to:p[(i+1)%n]}];continue;}
+  const i=(seam+j)%n;if(!bent(i)){pieces[i]=[arcs[i]?{kind:'arc',via:[...points[i].through!],to:p[(i+1)%n]}:{kind:'line',to:p[(i+1)%n]}];continue;}
   let k=j;while(k+1<count&&smooth((seam+k+1)%n)&&bent((seam+k+1)%n))k++;
   const run=Array.from({length:k-j+2},(_,q)=>p[(seam+j+q)%n]),end=(seam+k+1)%n,before=(i+n-1)%n;
-  splineThrough(run,smooth(i)?along(before):undefined,smooth(end)?along(end):undefined,false,run.map((_,q)=>ways[(seam+j+q)%n])).forEach((cubic,q)=>{pieces[(seam+j+q)%n]=arcsAlong(cubic,off);});j=k;
+  splineThrough(run,smooth(i)?into(before):undefined,smooth(end)?out(end):undefined,false,run.map((_,q)=>ways[(seam+j+q)%n])).forEach((cubic,q)=>{pieces[(seam+j+q)%n]=arcsAlong(cubic,off);});j=k;
  }
  // Rounded corners take a piece off the two lines beside them.
  const used=new Array<number>(count).fill(0),start=[...p];
  for(let i=0;i<n;i++){
   const radius=points[i].radius===undefined?0:value(points[i].radius!);if(!radius||!closed&&(i===0||i===n-1))continue;
   if(!(radius>0&&radius<=1e5))throw new Error(t`Point ${i+1}: the radius must be larger than 0.`);
-  const b=(i+n-1)%n;if(bent(b)||bent(i))throw new Error(t`Point ${i+1} can only be rounded between two straight lines.`);
+  const b=(i+n-1)%n;if(bent(b)||bent(i)||arcs[b]||arcs[i])throw new Error(t`Point ${i+1} can only be rounded between two straight lines.`);
   const from=along(b),to=along(i),turn=angleBetween(from,to);if(turn<1e-6)continue;if(turn>Math.PI-1e-3)throw new Error(t`At point ${i+1} the curve turns straight back. It cannot be rounded there.`);
   const cut=radius*Math.tan(turn/2);used[b]+=cut;used[i]+=cut;
   if(used[b]>length(b)+1e-9||used[i]>length(i)+1e-9)throw new Error(t`The radius at point ${i+1} is too large for the lines beside it.`);

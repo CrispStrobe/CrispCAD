@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import {bodyShapeKey,FeatureEvaluationError,getLocale,t} from '@brickwright/cad-core';
+import {exactRequestMessage,bodyShapeKey,FeatureEvaluationError,getLocale,t} from '@brickwright/cad-core';
 import type {MeshRepairOptions,MeshRepairResult,MechanismReport,MechanismSettings,FeatureDiagnostic,ExactCommandRequest,ExactCommandResult,ExactCommandHost,ExactProgress,ExactDrawingData,ManufacturingReport,ManufacturingSettings,MaterialOverlap,MaterialVolume,SurfaceBlendReport,SectionProbeReport,SectionProbeRequest,DesignMeasureRequest,DesignMeasurement} from '@brickwright/cad-core';
 import type { CadDocument,PlanarSketch,SketchProfile } from '@brickwright/cad-core';
 import type { AssemblyCut,AssemblySection,BodyInspection,BodyMesh,FdmSliceResult,FdmSliceSettings,GeometryResult,PrintabilityReport,PrintabilitySettings } from '@brickwright/cad-geometry';
@@ -164,7 +164,7 @@ export function createGeometryClient(wasmURL: string, createWorker?: () => Worke
   });
   const exactHost:ExactCommandHost={
     run(request,signal){
-      return exact.send<ExactCommandResult>({exact:{operation:request.operation,document:request.document,bodies:[...request.bodies],...(request.step?{step:{name:request.step.name,bytes:request.step.bytes}}:{}),...(request.faceMesh?{faceMesh:true}:{}),...(request.flat?{flat:{...request.flat}}:{}),...(request.freeform?{freeform:request.freeform}:{}),...(request.curve?{curve:request.curve}:{})}},signal);
+      return exact.send<ExactCommandResult>({exact:exactRequestMessage(request)},signal);
     },
   };
   const LAST_BODIES_MAX=128;

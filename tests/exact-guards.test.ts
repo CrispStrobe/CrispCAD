@@ -159,6 +159,10 @@ function client(exactLimits?:Parameters<typeof resolveExactLimits>[0]){
 afterEach(()=>vi.useRealTimers());
 
 describe('editor exact channel guards',()=>{
+ it('sends every field of a request that is set',()=>{
+  const {client:c,workers}=client(),faces:[string,string]=['a#0','a#1'],full={...request(),along:[{faces}],curve:{path:{start:[0,0,0] as const,segments:[]},down:[0,0,-1] as const},flat:{kFactor:.4},faceMesh:true,step:undefined} as never as ReturnType<typeof request>;
+  void c.exact.run(full).catch(()=>{});const {step:_none,...set}=full as Record<string,unknown>;expect((workers[0].messages[0] as {exact?:unknown}).exact).toEqual(set);expect((workers[0].messages[0] as {exact:object}).exact).not.toHaveProperty('step');c.dispose();
+ });
  it('sends the resolved limits with every exact request',()=>{
   const {client:c,workers}=client({maxFeatureEdges:300});
   void c.exact.run(request()).catch(()=>{});

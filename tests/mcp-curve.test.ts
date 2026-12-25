@@ -29,3 +29,12 @@ it('finds where two bodies meet and puts a bead round it',async()=>{
  expect((await host.call('cad_measure_exact',{})).bodies.at(-1).volume).toBeGreaterThan(Math.PI*2.25*30);
  await expect(call('cad_draw_curve',{action:'meet',objectId:post})).rejects.toThrow(/otherObjectId/);
 },60000);
+it('runs a line along edges of a body, through the worker, and a pipe along it',async()=>{
+ const host=await createCodeHost();cleanups.push(()=>host.dispose());
+ const call=async(name:string,args:object)=>host.call(name,{...args,expectedRevision:(await host.call('cad_get_model')).revision});
+ await call('cad_run_commands',{commands:'cylinder 20 30'});const id=(await host.call('cad_measure_exact',{})).bodies[0].id;
+ const made=await call('cad_draw_curve',{action:'edges',objectId:id,edges:['1'],name:'Rim'});expect(JSON.stringify(made)).toMatch(/Rim/);
+ expect((await call('cad_draw_curve',{action:'show',curve:'Rim'})).results[0].output).toMatch(/Along 1 edges of/);
+ await call('cad_draw_curve',{action:'pipe',curve:'Rim',diameter:2,name:'Bead'});expect((await host.call('cad_measure_exact',{})).bodies.at(-1).volume).toBeCloseTo(2*Math.PI**2*20,2);
+ await expect(call('cad_draw_curve',{action:'edges',objectId:id})).rejects.toThrow(/edges/);
+},60000);

@@ -7,7 +7,7 @@
  * What a maker `abc123` makes is named by its place in it, curves `abc123x…` and points `abc123y…`, so that faces, sizes and rules stay where they are
  * when the count or a size changes. The solver takes made points as given (sketch-rules.ts).
  */
-import type {LaidCurve,MeetingCurve} from './space-curve.js';
+import type {EdgeLine,LaidCurve,MeetingCurve} from './space-curve.js';
 import {t} from './i18n.js';
 import {TAU,dist,at as onShape,lengthOf,nearestOn,shapeOf} from './sketch-curves.js';
 import type {Shape} from './sketch-curves.js';
@@ -231,7 +231,7 @@ export function mapMakerFaces(profile:Pick<SketchDrawingProfile,'made'>,map:(id:
 /** The other bodies whose edges a sketch uses, that it is laid onto, or that meet in it. */
 export const otherBodies=(profile:{made?:readonly DrawnMaker[]}|{kind:string}):(OtherBody&{edges?:(ExactEdgeReference|null)[]})[]=>{
  // A curve laid onto a body follows it as edges do.
- const {on,meets}=profile as {on?:LaidCurve;meets?:MeetingCurve};if(on)return [on];if(meets)return meets.bodies;
+ const {on,meets,along}=profile as {on?:LaidCurve;meets?:MeetingCurve;along?:EdgeLine};if(on)return [on];if(along)return [along];if(meets)return meets.bodies;
  return ('made' in profile?profile.made??[]:[]).filter((m):m is DrawnMaker&{kind:'face'}&OtherBody=>m.kind==='face'&&m.body!==undefined);
 };
 

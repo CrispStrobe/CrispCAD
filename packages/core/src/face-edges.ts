@@ -67,7 +67,7 @@ export async function listedEdges(document:CadDocument,host:ExactCommandHost,bod
 function followers(doc:CadDocument,features:ReadonlySet<string>):{id:string;source?:string}[]{
  const found:{id:string;source?:string}[]=[],seen=new Set<string>(),done=new Set<string>();
  const sketch=(id:string,source?:string)=>{
-  const profile=doc.sketches?.[id]?.profile;if(!profile||done.has(id)||profile.kind!=='drawing'&&profile.kind!=='space')return;done.add(id);if(profile.kind==='space'){if(profile.meets){if(profile.meets.bodies.every(m=>doc.nodes[m.body])){profile.meets.bodies.forEach(m=>node(m.body));found.push({id});}return;}if(profile.on&&doc.nodes[profile.on.body]&&doc.sketches![profile.on.sketch]){sketch(profile.on.sketch);node(profile.on.body);found.push({id});}return;}
+  const profile=doc.sketches?.[id]?.profile;if(!profile||done.has(id)||profile.kind!=='drawing'&&profile.kind!=='space')return;done.add(id);if(profile.kind==='space'){if(profile.meets){if(profile.meets.bodies.every(m=>doc.nodes[m.body])){profile.meets.bodies.forEach(m=>node(m.body));found.push({id});}return;}if(profile.along){if(doc.nodes[profile.along.body]){node(profile.along.body);found.push({id});}return;}if(profile.on&&doc.nodes[profile.on.body]&&doc.sketches![profile.on.sketch]){sketch(profile.on.sketch);node(profile.on.body);found.push({id});}return;}
   otherBodies(profile).forEach(m=>node(m.body));if(profile.made?.some(m=>m.kind==='face'))found.push({id,...(source?{source}:{})});
  };
  const node=(id:string)=>{

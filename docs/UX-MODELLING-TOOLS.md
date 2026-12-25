@@ -145,8 +145,8 @@ the arrow pulls the thickness, past 0 to the other side, or both sides half each
 closed at once), *Close* (one sheet) and *Cut with it* (a sheet and one body selected; keep above, below or both). Join, Close and Cut
 have no value: the exact result shows at once, a join that stays open with its open edges red, and the panel says how many are
 open or that it is closed all round. Sheets are drawn from both sides, see-through, with their border. A tap on a thickened or cut
-body opens its tool again. Not yet: picking points and curves in the view for *Surface* (by command only), changing a surface's
-distance by its arrow afterwards, a surface between edges of two bodies.
+body opens its tool again. Points and curves for *Surface* are picked in the view, also edges of two bodies, and *Change distance*
+gives a finished surface its arrow back.
 
 **Meshes from files** (*Repair mesh*, done 2026-12-15, P27). A selected mesh body gets a bar of its own that says what it is ("Mesh from a
 file, 4 open edges: not a closed solid, so it is shown and not printed") and offers *Repair mesh*. It has no value: the panel beside the

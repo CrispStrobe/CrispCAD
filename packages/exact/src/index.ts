@@ -7,7 +7,7 @@ import type {ExactEdgeReference,MateBodyFaces,MateEdgeGeometry,MateFaceGeometry,
 import {createSmlibKernel,ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactSolid,ExactTopology,SmlibKernel,SmlibLoadOptions} from '@crispcad/exact-kernel';
 import {exactKernelIdentity} from './identity.js';
-import {faceNotes,featureEdges,lowerDocumentBody,lowerDocumentNode,oldFaceNames} from './lower-document.js';
+import {faceNotes,featureEdges,lowerDocumentBody,lowerDocumentNode,oldFaceNames,resolveFeatureEdges} from './lower-document.js';
 import {exactFeatureDisplay} from './display.js';
 import {exactKernelOptions,isFatalExactError} from './limits.js';
 import type {ExactLimits} from './limits.js';
@@ -19,7 +19,8 @@ import {drawingMeshTolerance,exactDrawingData} from './drawing.js';
 import {facewiseMesh} from './face-mesh.js';
 import {layCurve} from './lay-curve.js';
 import type {LaidPiece} from './fit-curve.js';
-import {meetCurves} from './meet-curves.js';
+import {edgeCurvesOf,meetCurves} from './meet-curves.js';
+import type {EdgePiece} from './meet-curves.js';
 import {MAX_SPACE_POINTS} from '@brickwright/cad-core';
 import {exactSectionData} from './section.js';
 import type {ExactDrawingData} from './drawing.js';
@@ -155,6 +156,8 @@ export interface ExactBackend {
  /** Exact features whose edges are named by face numbers from before version 59: their edges as they are named now, or why not. */
  /** A line laid onto one body, as the kernel lists that body. */
  /** The curves in which two bodies cut through each other. */
+ /** The curves along edges of a body, given by references. */
+ edgeCurves(doc:CadDocument,ids:readonly string[],edges:readonly ExactEdgeReference[]|undefined,options?:ExactRunOptions):{kernel:ExactKernelInfo;pieces:EdgePiece[]};
  meetCurves(doc:CadDocument,ids:readonly string[],options?:ExactRunOptions):{kernel:ExactKernelInfo;pieces:LaidPiece[]};
  layCurve(doc:CadDocument,ids:readonly string[],curve:ExactCommandRequest['curve'],options?:ExactRunOptions):{kernel:ExactKernelInfo;pieces:LaidPiece[];cut:boolean};
  edgeNames(doc:CadDocument,ids:readonly string[],options?:ExactRunOptions):{kernel:ExactKernelInfo;features:{id:string;references?:ExactEdgeReference[];problem?:string}[]};
@@ -280,6 +283,12 @@ export function createExactBackendFromKernel(raw:ExactKernel,mesh:MeshSource,mem
      return {number:n+1,curve:edge.curve,length:edge.length,points:edge.points.map(p=>[...p]),...(ref.reference?{reference:ref.reference}:{unreferable:ref.reason})};
     })};
    }))};
+  },
+  edgeCurves(input,ids,edges,options={}){
+   const doc=validateDocument(input),[id]=ids;
+   if(ids.length!==1||!doc.roots.includes(id)||!edges?.length)throw new ExactKernelError('invalid-input',t('Choose edges that go on from one another.'));
+   breps.warm(reachable(doc,[id]));
+   return {kernel:info,...kernel.scope(()=>{const solid=lowerDocumentNode(kernel,doc,id,{named:true,limits:options.limits,breps});return {pieces:edgeCurvesOf(kernel,solid,resolveFeatureEdges(kernel,doc,solid,edges))};})};
   },
   meetCurves(input,ids,options={}){
    const doc=validateDocument(input);
@@ -571,6 +580,7 @@ export function runExactRequest(backend:ExactBackend,request:ExactCommandRequest
   :request.operation==='import-freecad'?{operation:'import-freecad' as const,...backend.importFreecad(stepInput(request),request.step!.name,options)}
   :request.operation==='import-step-features'?{operation:'import-step-features' as const,...backend.importStepFeatures(stepInput(request),request.step!.name,Object.keys(request.document.parametric?.parameters??{}),options)}
   :request.operation==='faces'?{operation:'faces' as const,...backend.faces(request.document,request.bodies,options,request.faceMesh===true)}
+  :request.operation==='edge-curves'?{operation:'edge-curves' as const,...backend.edgeCurves(request.document,request.bodies,request.along,options)}
   :request.operation==='meet-curves'?{operation:'meet-curves' as const,...backend.meetCurves(request.document,request.bodies,options)}
   :request.operation==='lay-curve'?{operation:'lay-curve' as const,...backend.layCurve(request.document,request.bodies,request.curve,options)}
   :request.operation==='freeform'?{operation:'freeform' as const,kernel:backend.info,...freeformResult(backend,request)}

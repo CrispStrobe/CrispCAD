@@ -33,6 +33,7 @@
     - **Direction:** Tap a smooth point or an end; X, Y or Z sets the way the curve runs there, or pull the orange dot.
     - **In the view:** The eye beside the curve in **Objects** shows or hides it.
   - **Curve where two bodies meet:** Select two bodies that cut through each other and open **Objects › Curve where two bodies meet**. **Pipe along it** puts a bead round the joint. It follows when you move or change a body.
+  - **Along edges:** Go into a body, choose edges that go on from one another and tap **Along edges**. Give the pipe its diameter or choose an outline. It follows when the size of the body changes.
   - **Lay a line onto a body:** Draw the line as a sketch, open **Objects › Lay a line onto a body**, choose both, then **Create curve** or **Pipe along it**. Over a gap it becomes one curve on each side.
 - **Terminal / CLI:**
   ```text
