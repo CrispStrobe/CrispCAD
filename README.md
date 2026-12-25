@@ -4,57 +4,46 @@ A local 3D solid editor for designing parts, editing dimensions and building
 models, optionally with code. Run it in a browser or as a native macOS/iPad app, or embed the
 same editor and document model in another application.
 
-**Status:** an early working CAD workbench. Geometry uses a mesh-solid kernel
-(Manifold); an exact B-rep backend (SMLib) is in qualification and full
-constrained sketches remain roadmap work. See the
-[convergence roadmap](docs/CRISPCAD-CONVERGENCE.md).
+**[Open CrispCAD in the browser](https://crispstrobe.github.io/CrispCAD/)** · [Download for macOS](https://github.com/CrispStrobe/CrispCAD/releases/latest) · [User guide](docs/guide/INDEX.md)
 
-CrispCAD is used in our **CrispWright** app. See the `@brickwright/cad-*` packages;
-[CrispWright](docs/INTEGRATION.md).
+| Platform | How |
+| --- | --- |
+| Browser (Windows, Linux, macOS, ChromeOS) | The [web app](https://crispstrobe.github.io/CrispCAD/). Works offline after the first visit and can be installed as an app. |
+| macOS 14 or later, Apple silicon and Intel | The disk image of the [latest release](https://github.com/CrispStrobe/CrispCAD/releases/latest) |
+| iPad | TestFlight, by invitation |
+| Terminal and AI agents | [Command line](docs/TERMINAL-WORKSPACE.md) and [MCP server](docs/MCP.md), from a checkout |
+| Your own application | The [packages](#reusable-packages), also attached to each release |
+
+Models stay on your device: there is no account and no server.
+
+CrispCAD is also the CAD editor of our **CrispWright** app ([integration](docs/INTEGRATION.md)).
 
 ![CrispCAD workbench](docs/images/workbench.png)
 
 ## Modeling
 
-- Searchable shapes with an optional right-hand dock or screen-fitting dialog. Drag shapes onto highlighted
-  faces, or tap a shape and then a surface on tablets. Placement previews snap,
-  orient to faces and commit as one undoable edit. Existing shapes also snap onto
-  highlighted faces while dragging; the magnet or `C` disables this behavior.
-- [Retained design dimensions](docs/RETAINED-SHAPES.md) for twelve everyday shape
-  families, including linked tube/washer walls and bores, rounded boxes, capsules,
-  tapered solids, polygonal prisms and torus rings. Counterbores, countersinks,
-  ports, bosses and ribs also retain bore, clearance, angle and support dimensions.
-  [Curved shapes and vessels](docs/CURVED-SHAPES.md) retain their profiles, walls,
-  floors and seats. [Transitions and sliding profiles](docs/RETAINED-TRANSITIONS.md)
-  add editable tube bends, rectangular ducts and dovetail face clearance.
-- [LDraw](docs/LDRAW.md): import models (`.ldr`, `.mpd`, `.dat`), insert library parts by number as
-  references for fit checks, export bodies as `.dat` parts. CC BY credits stay with the bodies.
-- Editable screw/thread generators with seven conventional point styles, including
-  cup, dog and tapered ends, plus headless and wood-screw presets.
-  [Optional thread redesign](docs/SCREW-REDESIGN.md) after resizing keeps pitch
-  or accepts a new pitch/turn count as one undoable rebuild.
-- Lettering and name tags with rounded corners, bundled fonts and text that stays
-  editable in Properties.
-- Solid/Hole cutters and rectangle selection, with retained union, subtraction and
-  intersection inputs. Edit source dimensions after
-  combining parts, and drive dimensions or transforms with named, unit-aware formulas.
-- Rectangle/circle sketches and retained extrusions on principal planes, with a
-  visual draft preview and dimension handles.
-- Move and rotate through handles or numbers. Resize directly from selection
-  corners/sides with live editable millimetre dimensions, grid increments and
-  opposite-side anchoring. Proportion/centre toggles and Fine support touch use.
-- A numbered workplane with visible spacing linked to snapping or set independently,
-  selection outlines, model browser, view cube and
-  perspective/orthographic views. New shapes start on the workplane.
-- Adjustable metric/inch rulers and saved right-pane order/size preferences.
-- English and German interfaces, view colours, desktop menus, clipboard operations,
-  project search and an About dialog with build details and offline licence texts.
+- **Shapes** to drag onto the workplane or onto faces, with their dimensions kept: boxes, tubes, vessels, screws and threads, standard
+  holes, springs, gears, text ([dimensions](docs/RETAINED-SHAPES.md), [curved shapes](docs/CURVED-SHAPES.md)).
+- **Sketches** with sizes and rules, on planes, on flat and on curved faces, that snap to other bodies and follow the edges they were taken from;
+  extrude, cut, revolve, loft and rib ([sketcher](docs/SKETCHER.md)).
+- **Curves in space**, laid onto a body, where two bodies meet, or along the edges of a body, with pipes and outlines swept along them.
+- **Exact features**: round, bevel, hollow, tilt, push and pull and remove faces, by tapping edges and faces and pulling an arrow
+  ([tools](docs/UX-MODELLING-TOOLS.md)). They follow when an earlier step changes.
+- **Surfaces and sheet metal**: sheets through points, curves and edges, thickened or joined to solids; flanges, bends, hems and flat patterns.
+- **Combine**, mirror, repeat and split bodies; the parts stay editable. Sizes and positions take formulas with named
+  [parameters](docs/PARAMETERS.md), and earlier steps can be [changed or moved](docs/CHANGE-EARLIER-STEP.md).
+- **Assemblies**: mates, linked copies, configurations, exploded views, interference checks, parts lists and a [simulation](docs/PHYSICS.md) with motors.
+- **Drawings** with views from exact edges, dimensions and tolerances, as PDF, SVG, DXF or DWG.
+- **3D printing**: printability check, printer profiles and fits, joints for printed parts, splitting to fit the bed, filament and time ([printing](docs/PRINTING.md)).
+- **Files**: STEP, IGES, FreeCAD, STL, 3MF, KiCad boards, [LDraw](docs/LDRAW.md), OpenSCAD and JSCAD. Exports carry the credits of the models in them.
+- In English and German, with mouse, trackpad, touch and Pencil.
 
-See [parameters](docs/PARAMETERS.md), [code mode](docs/CODE-MODE.md) and the
-[plan](docs/PLAN.md) and [history](docs/HISTORY.md) for examples and current boundaries.
-See [surface dragging](docs/SURFACE-DRAGGING.md) for snapping and precision controls.
-The [shape-quality audit](docs/SHAPE-AND-UX-QUALITY.md) records geometry checks
-and the remaining shape-specific parameter gaps.
+Everything can also be done by [command](docs/TERMINAL-WORKSPACE.md), from [CAD Script](docs/CODE-MODE.md) and over [MCP](docs/MCP.md). What is
+being worked on is in the [plan](docs/PLAN.md), what was finished in the [history](docs/HISTORY.md).
+
+**Two kernels.** Manifold makes the meshes that are shown, printed and simulated. An exact B-rep kernel (SMLib, from the
+[CrispCAD kernel lab](https://github.com/CrispStrobe/crispcad-kernel-lab), MIT and Apache-2.0) does roundings, faces, surfaces, STEP and exact
+measures. It loads on first use. What it cannot build is said by name and never replaced by an approximation.
 
 ## Code and source interchange
 
@@ -99,43 +88,8 @@ On macOS, Settings selects the project-library folder. Stored iterations are
 separate from the bounded editing undo stack; portable history archives currently
 have a 64 MiB limit.
 
-Import STL meshes and export STL or 3MF for printing. Mesh exports do not contain
-the editable feature graph. 3MF currently exports geometry without materials.
-Model-derived exports retain the applicable attribution/provenance sidecars.
-
-**Exact STEP export and exact measures (opt-in).** `export step` (also the export
-dialog's **STEP · exact B-rep** option, MCP `cad_export_step` and `crispcad step`) and
-`measure exact` rebuild bodies on an exact B-rep kernel (SMLib, from the
-[CrispCAD kernel lab](https://github.com/CrispStrobe/crispcad-kernel-lab), MIT + Apache-2.0).
-Manifold stays the default kernel; the exact kernel (9.4 MB WebAssembly) loads only on first
-use. Bodies without an exact construction, such as imported meshes, are reported by name
-instead of being written as triangles. See [terminal commands](docs/TERMINAL-WORKSPACE.md#exact-kernel-commands).
-
-**Exact fillet, chamfer and shell (opt-in).** `fillet`, `chamfer` and `shell` (terminal,
-MCP `cad_run_commands` and `crispcad run`; in the editor **Round edges**, **Bevel edges** and **Hollow**
-with an arrow and a number in the view, [how](docs/UX-MODELLING-TOOLS.md)) round or bevel every edge, the edges of one face or chosen edges (tapped
-on the model, or `edges` then `fillet <r> <body> edges 3 7`; stable references that survive upstream
-edits, document version 44), or hollow a body with open
-faces, on the same exact kernel. The result is stored with its exact tessellation, so display,
-physics and printing keep using Manifold; STEP and exact measures rebuild it exactly. After an
-upstream edit the editor recomputes it as one attributed Undo step; `recompute exact` does it
-on request. Projects with exact features are document version 41; others keep their version.
-`draft` (**Tilt faces**) tilts faces for moulding, and shells can grow outward (document version 60).
-`sheetmetal` makes sheet metal: plates, flanges, bends, cut-outs, and the flat pattern with bend table and DXF (document version 61;
-in the editor, by command, MCP and CLI, [how](docs/TERMINAL-WORKSPACE.md#sheet-metal)).
-**Sketch here** puts a sketch on a flat face and extrudes it outward or cuts it in, to a depth or through; the sketch follows
-the face when the body changes (document version 62; in the editor, by `face-sketch`, MCP and CLI, [how](docs/TERMINAL-WORKSPACE.md#sketches-on-a-face)).
-`surface` makes sheets through points, between or along curves and edges, or filling a loop, and solids of them: thickened, joined
-until closed, or used to cut a body (document version 63; [how](docs/TERMINAL-WORKSPACE.md#surfaces)). A sheet is never printed as a solid.
-See [exact fillet, chamfer and shell](docs/TERMINAL-WORKSPACE.md#exact-fillet-chamfer-and-shell).
-
-**Ruled lofts.** CAD Script's `loft` builds ruled side surfaces between sections turned against
-each other, as kernelCAD and the exact kernel do (language revision 2). Saved programs keep
-their triangulated lofts until **Upgrade lofts to ruled surfaces** (one Undo step); projects
-with ruled lofts are document version 42. See [language revisions](docs/CODE-MODE.md#language-revisions).
-`smoothLoft` builds the smooth (cubic) surface through three or more sections, as kernelCAD's
-default loft and the exact kernel do; projects that use it are document version 43. See
-[smooth lofts](docs/CODE-MODE.md#smooth-lofts).
+Mesh exports (STL, 3MF) do not contain the editable steps; 3MF
+keeps the colours. Model-derived exports retain the applicable attribution/provenance sidecars.
 
 The reviewed model library keeps original sources, hashes, licence evidence,
 unit assumptions and qualification records. Browsing does not qualify a model;
@@ -262,9 +216,8 @@ npm run check
 npm run verify:packages
 ```
 
-Browser tests use Playwright Chromium and WebKit (`npx playwright install chromium webkit`).
-Verification runs locally; GitHub Actions stays disabled until the owner
-enables it. See [local checks](docs/CI.md).
+Browser tests use Playwright with Chromium. Checks, builds, [releases](docs/RELEASING.md) and the web app are made
+locally; see [local checks](docs/CI.md).
 
 ## Licensing and data
 
@@ -283,8 +236,3 @@ Jessiman. Other names are trademarks of their owners.
 
 Models stay on your device unless you export or share them. Keep portable backups:
 local autosave is not an off-device backup.
-
-The shape browser includes a Cube with a single linked edge length, alongside the
-independently sized Box. Hex-head, socket-head, countersunk and pan-head screw
-presets retain editable head/drive geometry, thread diameter, pitch, depth,
-handedness and flank angle. Existing saved screw definitions are preserved.

@@ -40,6 +40,7 @@
     "mac:run": "npm run mac:install",
     "mac:verify": "\"apps/macos/build/CrispCAD.app/Contents/MacOS/CrispCAD\" --smoke-test",
     "mac:install": "node scripts/install-macos.mjs",
+    "deploy:pages": "node scripts/deploy-pages.mjs",
     "mcp": "node apps/mcp/server.mjs",
     "cli": "node apps/cli/crispcad.mjs",
     "check:i18n": "node scripts/check-i18n.mjs",

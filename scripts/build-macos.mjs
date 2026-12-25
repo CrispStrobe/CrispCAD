@@ -12,11 +12,14 @@ for(const language of ['en','de'])await cp(`apps/macos/${language}.lproj`,join(c
 await cp('dist',join(contents,'Resources/web'),{recursive:true,filter:source=>!source.startsWith(resolve('dist/packages'))&&!source.endsWith('/packages')});
 const build=process.env.BW_CAD_MAC_BUILD_NUMBER??'1';if(!/^\d+$/.test(build))throw Error('Invalid build number');
 execFileSync('/usr/libexec/PlistBuddy',['-c',`Set :CFBundleVersion ${build}`,join(contents,'Info.plist')]);
-execFileSync('xcrun',['swiftc','-parse-as-library','-O','-swift-version','5','-target',`${process.arch==='arm64'?'arm64':'x86_64'}-apple-macos14.0`,'-framework','Cocoa','-framework','WebKit','-framework','Network','apps/macos/Main.swift','apps/macos/EditorMenu.generated.swift','-o',join(contents,'MacOS/CrispCAD')],{stdio:'inherit'});
+// BW_CAD_MAC_UNIVERSAL=1 builds for Apple silicon and Intel in one file, as releases do.
+const native=process.arch==='arm64'?'arm64':'x86_64',archs=process.env.BW_CAD_MAC_UNIVERSAL==='1'?['arm64','x86_64']:[native],binary=join(contents,'MacOS/CrispCAD');
+for(const arch of archs)execFileSync('xcrun',['swiftc','-parse-as-library','-O','-swift-version','5','-target',`${arch}-apple-macos14.0`,'-framework','Cocoa','-framework','WebKit','-framework','Network','apps/macos/Main.swift','apps/macos/EditorMenu.generated.swift','-o',archs.length>1?resolve(`apps/macos/build/CrispCAD-${arch}`):binary],{stdio:'inherit'});
+if(archs.length>1){const parts=archs.map(arch=>resolve(`apps/macos/build/CrispCAD-${arch}`));execFileSync('lipo',['-create',...parts,'-output',binary]);for(const part of parts)await rm(part);}
 const iconset=resolve('apps/macos/build/AppIcon.iconset');await mkdir(iconset,{recursive:true});
 const icon='apps/ipad/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png';
 for(const size of [16,32,128,256,512])for(const scale of [1,2])execFileSync('sips',['-z',String(size*scale),String(size*scale),icon,'--out',join(iconset,`icon_${size}x${size}${scale===2?'@2x':''}.png`)],{stdio:'ignore'});
 execFileSync('iconutil',['-c','icns',iconset,'-o',join(contents,'Resources/AppIcon.icns')]);
 execFileSync('codesign',['--force','--sign','-',app],{stdio:'inherit'});
 execFileSync('codesign',['--verify','--deep','--strict',app],{stdio:'inherit'});
-console.log(`Built ${app} (${process.arch}, locally signed)`);
+console.log(`Built ${app} (${archs.join(' and ')}, locally signed)`);
