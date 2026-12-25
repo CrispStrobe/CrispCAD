@@ -11,6 +11,8 @@ git tag -a v<version> -m "CrispCAD <version>" && git push origin v<version>
 gh release create v<version> artifacts/release/* --title "CrispCAD <version>" --notes-file <notes>
 ```
 
+- **Version**: raise it in `package.json`, `packages/*/package.json` (also where they name one another), `package-lock.json`, `apps/macos/Info.plist`, `apps/mcp/server.mjs` and the Xcode project
+  (`MARKETING_VERSION`), then put the new checksum of `package-lock.json` into the `library/*-manifest.json` that hold the old one (`tests/model-library-corpus-editor.test.ts` fails otherwise) before building.
 - **Mac**: `release-assets.mjs` signs with a Developer ID and has Apple notarize the app when its `BW_CAD_MAC_…` and `BW_CAD_NOTARY_…`
   variables are set (listed at its top; the key as an absolute path). Check the result with `spctl -a -vv` and `xcrun stapler validate`.
 - **iPad**: TestFlight, [IPAD.md](IPAD.md). An App Store build cannot be installed from a file, so none is attached.
