@@ -55,6 +55,18 @@ export type ViewDirection = 'top' | 'bottom' | 'front' | 'back' | 'right' | 'lef
 export interface SectionPlaneSpec { readonly normal: Vec3; readonly offset: number; readonly showPlane?: boolean }
 export interface WorkplaneFrame { readonly origin: Vec3; readonly normal: Vec3 }
 const directions: Record<ViewDirection, [number, number, number]> = { top: [0, -0.00001, 1], bottom: [0, -0.00001, -1], front: [0, -1, 0], back: [0, 1, 0], right: [1, 0, 0], left: [-1, 0, 0], iso: [1, -1.4, 1] };
+/** The seams of a body's split faces, dark on any colour and also when the body is selected. The surface is drawn a little behind them. */
+function seamLines(seams:readonly (readonly number[])[],transform:Transform):THREE.LineSegments{
+ const points:number[]=[];
+ for(const line of seams){
+  const placed=Array.from({length:line.length/3},(_,i)=>localToWorldPoint([line[3*i],line[3*i+1],line[3*i+2]],transform));
+  for(let i=1;i<placed.length;i++)points.push(...placed[i-1],...placed[i]);
+ }
+ const drawn=new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(points,3)),new THREE.LineBasicMaterial({color:'#172a36'}));
+ drawn.name='face-seams';drawn.matrixAutoUpdate=false;return drawn;
+}
+/** An outline and the seams that hang on it. */
+const linesOf=(outline:THREE.Object3D):THREE.LineSegments[]=>[outline,...outline.children].filter((line):line is THREE.LineSegments=>line instanceof THREE.LineSegments);
 export function mountViewport(container: HTMLElement, session: CadSession, onError: (e: unknown) => void,appearance?:{background:string;baseplate:string}) {
   const colours={background:'#111e29',baseplate:'#233644',...appearance};const validColour=(value:string)=>/^#[0-9a-f]{6}$/i.test(value);if(!validColour(colours.background)||!validColour(colours.baseplate))throw new Error(t('Choose a six-digit colour'));
   const scene = new THREE.Scene(); scene.background = new THREE.Color(colours.background);
@@ -770,11 +782,11 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     for(const id of broken){const mesh=meshes.get(id);if(!mesh)continue;const helper=createBoundsBox(0xff4d4d,101);helper.sync(meshBounds.read(mesh,scratchBox));scene.add(helper.line);brokenBoxes.set(id,helper);}
     canvas.dataset.requirementBroken=broken.filter(id=>brokenBoxes.has(id)).join(' ');
   }
-  interface MeshCacheEntry {color:string;hole:boolean;sheet:boolean;unfinished:boolean;openEdgesKey:string;positions:Float32Array;indices:Uint32Array;hasAppearance:boolean;finish:Finish;shapeKey:string;transform?:Transform}
+  interface MeshCacheEntry {color:string;hole:boolean;sheet:boolean;unfinished:boolean;openEdgesKey:string;seams?:readonly (readonly number[])[];positions:Float32Array;indices:Uint32Array;hasAppearance:boolean;finish:Finish;shapeKey:string;transform?:Transform}
   const meshCache=new Map<string,MeshCacheEntry>();
   const sameArray=(a:Float32Array|Uint32Array,b:Float32Array|Uint32Array)=>{if(a===b)return true;if(a.length!==b.length)return false;for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;return true;};
   const sameTransformVec=(a?:Transform,b?:Transform)=>!!a&&!!b&&a.position[0]===b.position[0]&&a.position[1]===b.position[1]&&a.position[2]===b.position[2]&&a.rotation[0]===b.rotation[0]&&a.rotation[1]===b.rotation[1]&&a.rotation[2]===b.rotation[2]&&a.scale[0]===b.scale[0]&&a.scale[1]===b.scale[1]&&a.scale[2]===b.scale[2];
-  const clear = () => { for (const mesh of meshes.values()) { faceLooksView.drop(mesh); scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); } for (const outline of outlines.values()) { outline.geometry.dispose(); (outline.material as THREE.Material).dispose(); } meshes.clear(); outlines.clear(); meshCache.clear(); };
+  const clear = () => { for (const mesh of meshes.values()) { faceLooksView.drop(mesh); scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); } for (const outline of outlines.values()) for (const line of linesOf(outline)) { line.geometry.dispose(); (line.material as THREE.Material).dispose(); } meshes.clear(); outlines.clear(); meshCache.clear(); };
   // Assembly presentation (exploded views, joint poses): world motions of displayed meshes only.
   let presentation:ReadonlyMap<string,readonly number[]>|null=null;
   function applyPresentation(){
@@ -814,7 +826,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       mesh.material.needsUpdate = true; faceLooksView.follow(mesh);
     }
     for (const outline of outlines.values()) {
-      (outline.material as THREE.Material).clippingPlanes = planes;
+      for (const line of linesOf(outline)) (line.material as THREE.Material).clippingPlanes = planes;
     }
   }
   function updateSectionHelper() {
@@ -856,11 +868,13 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       const node=session.state.document.nodes[body.id],appearance=body.hole||!node?undefined:componentAppearance(node,session.state.document.nodes),finish=node&&!body.hole&&!body.sheet&&!appearance?bodyFinish(session.state.document,body.id):'satin';
       const openEdgesKey=body.openEdges?.length?`${body.openEdges.length}:${body.openEdges[0]?.length??0}:${body.unfinished?1:0}`:'';
       const shapeKey=node&&!body.sheet&&!openEdgesKey?bodyLocalShapeKey(session.state.document,body.id):'';
+      // Where a face was split (version 109) the surface has no crease, so the exact result says where the seam runs.
+      const seams=node?.kind==='exact-feature'?node.display?.seams:undefined;
       const old=prevCache.get(body.id),oldMesh=prevMeshes.get(body.id),oldOutline=prevOutlines.get(body.id);
       // Reuse unchanged bodies' Three.js meshes and EdgesGeometry; if a body was only moved, rotated,
       // or positively scaled (identical local shapeKey, same vertex/index counts), transform its geometry
       // and outline in-place instead of re-running toCreasedNormals and EdgesGeometry on the main thread.
-      if(!appearance&&old&&!old.hasAppearance&&oldMesh&&oldOutline&&old.color===body.color&&old.finish===finish&&old.hole===!!body.hole&&old.sheet===!!body.sheet&&old.unfinished===!!body.unfinished&&old.openEdgesKey===openEdgesKey&&!openEdgesKey){
+      if(!appearance&&old&&!old.hasAppearance&&oldMesh&&oldOutline&&old.color===body.color&&old.finish===finish&&old.hole===!!body.hole&&old.sheet===!!body.sheet&&old.unfinished===!!body.unfinished&&old.openEdgesKey===openEdgesKey&&!openEdgesKey&&old.seams===seams){
         const exactSame=sameArray(old.positions,body.positions)&&sameArray(old.indices,body.indices);
         const positiveScale=!!node&&!!old.transform&&old.transform.scale.every(v=>v>0)&&node.transform.scale.every(v=>v>0);
         const affineMoved=!exactSame&&positiveScale&&shapeKey&&old.shapeKey===shapeKey&&old.positions.length===body.positions.length&&old.indices.length===body.indices.length&&!sameTransformVec(old.transform,node!.transform);
@@ -869,7 +883,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
           if(affineMoved){
             const delta=transformMatrix(node!.transform).multiply(transformMatrix(old.transform!).invert());
             oldMesh.geometry.applyMatrix4(delta);
-            oldOutline.geometry.applyMatrix4(delta);
+            for(const line of linesOf(oldOutline))line.geometry.applyMatrix4(delta);
             meshBounds.register(oldMesh,body.positions,body.bounds);
             old.positions=body.positions; old.indices=body.indices; old.transform=structuredClone(node!.transform);
           }
@@ -896,12 +910,13 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       if(appearance){geometry.computeBoundingBox();meshBounds.register(mesh,geometry.getAttribute('position').array as Float32Array,{min:geometry.boundingBox!.min.toArray(),max:geometry.boundingBox!.max.toArray()});}else meshBounds.register(mesh,body.positions,body.bounds);
       const outline = new THREE.LineSegments(built ? built.edges : new THREE.EdgesGeometry(geometry, 28), new THREE.LineBasicMaterial({ color: '#172a36', transparent: true, opacity: 0.8 })); mesh.add(outline);
       outline.matrixAutoUpdate = false;
+      if(seams&&node){outline.add(seamLines(seams,node.transform));material.polygonOffset=true;material.polygonOffsetFactor=1;material.polygonOffsetUnits=1;}
       meshes.set(body.id, mesh); outlines.set(body.id, outline);
-      meshCache.set(body.id,{color:body.color,hole:!!body.hole,sheet:!!body.sheet,unfinished:!!body.unfinished,openEdgesKey,positions:body.positions,indices:body.indices,hasAppearance:!!appearance,finish,shapeKey,...(node?{transform:structuredClone(node.transform)}:{})});
+      meshCache.set(body.id,{color:body.color,hole:!!body.hole,sheet:!!body.sheet,unfinished:!!body.unfinished,openEdgesKey,...(seams?{seams}:{}),positions:body.positions,indices:body.indices,hasAppearance:!!appearance,finish,shapeKey,...(node?{transform:structuredClone(node.transform)}:{})});
       scene.add(mesh);
     }
     for (const mesh of prevMeshes.values()) { faceLooksView.drop(mesh); scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); }
-    for (const outline of prevOutlines.values()) { outline.geometry.dispose(); (outline.material as THREE.Material).dispose(); }
+    for (const outline of prevOutlines.values()) for (const line of linesOf(outline)) { line.geometry.dispose(); (line.material as THREE.Material).dispose(); }
     if(presentation)applyPresentation(); if(keptDrag?.previewDelta){for(const id of keptDrag.transforms.keys()){const mesh=meshes.get(id);if(mesh){mesh.matrixAutoUpdate=false;mesh.matrix.copy(keptDrag.previewDelta);mesh.matrixWorldNeedsUpdate=true;}}} if(sectionPlane){applySectionToMeshes();updateSectionHelper();} wiring.reset(robotWires(session.state.document,result));canvas.dataset.wireCount=String(wiring.count);syncFaceLooks();setSelection(selected); draw();
   }
   function setView(direction: ViewDirection) {
@@ -986,7 +1001,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     showSnapGuide(line:readonly [Vec3,Vec3]|undefined){arrowSnapGuide?.dispose();arrowSnapGuide=line?createPreviewOverlay(scene,{positions:[],indices:[],lines:[[line[0],line[1]]]}):undefined;scheduleDraw();},
     showAxes,
     /** `instead`: the body that the preview stands for; it is out of sight meanwhile. */
-    showPreview(preview:ToolPreview|undefined,instead?:string){for(const mesh of previewed.splice(0))mesh.visible=true;const mesh=preview&&instead?meshes.get(instead):undefined;if(mesh?.visible){mesh.visible=false;previewed.push(mesh);}toolPreview?.dispose();toolPreview=preview&&(preview.positions.length||preview.lines.length||preview.warn?.length)?createPreviewOverlay(scene,preview):undefined;if(preview)canvas.dataset.toolPreview='true';else delete canvas.dataset.toolPreview;scheduleDraw();},
+    showPreview(preview:ToolPreview|undefined,instead?:string){for(const mesh of previewed.splice(0))mesh.visible=true;const mesh=preview&&instead?meshes.get(instead):undefined;if(mesh?.visible){mesh.visible=false;previewed.push(mesh);}toolPreview?.dispose();toolPreview=preview&&(preview.positions.length||preview.lines.length||preview.warn?.length||preview.accents?.length)?createPreviewOverlay(scene,preview):undefined;if(preview)canvas.dataset.toolPreview='true';else delete canvas.dataset.toolPreview;scheduleDraw();},
     /** Lines of saved sketches; a body in front of them does not hide them. */
     showCurves(lines:readonly (readonly Vec3[])[]){savedCurves?.dispose();savedCurves=lines.length?createPreviewOverlay(scene,{positions:[],indices:[],lines:[],accents:[{colour:'#ffffff',width:5,lines},{colour:'#1668e3',width:2.5,lines}]},60):undefined;canvas.dataset.curves=String(lines.length);scheduleDraw();},
     /** Where the ray through a view position (CSS px from the view's top left) meets a plane, or undefined. */

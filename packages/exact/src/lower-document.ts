@@ -8,6 +8,8 @@
 // the body and the feature. A closed mesh is the solid of its own flat faces (mesh-solid.ts).
 import {moveFaces} from './move-faces.js';
 import {replaceFace} from './replace-faces.js';
+import {domeFace} from './dome-faces.js';
+import {halfSpace,hasSplitFaces,keepPieces,offsetPieces,pieceFaces,splitFaceName,splitFaces,wholeFace} from './split-faces.js';
 import {lowerLoft} from './loft.js';
 import {exactRib} from './rib.js';
 import {t,smoothMeshForm,numberedMeshes,drawingRegions,modelInputs,crowdedMeshes,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,resolveEdgeGroup,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,ExactEdgeGroupError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRib,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
@@ -236,9 +238,24 @@ function neutralPlane(k:ExactKernel,doc:CadDocument,source:ExactSolid,neutral:Ex
  if(first.surface!=='plane'||!rest.every(level))throw new ExactKernelError('invalid-input',t('The face that keeps its size must be flat.'));
  return {origin:first.point,normal:first.normal.map(v=>-v) as [number,number,number]};
 }
+/** Domes on several faces, one after the other: a face is found again by a mark of its own. */
+function eachFace(k:ExactKernel,source:ExactSolid,faces:readonly number[],make:(solid:ExactSolid,index:number)=>ExactSolid):ExactSolid{
+ if(faces.length===1)return make(source,faces[0]);
+ const own=k.topology(source).faces.map(face=>face.name),tag=(index:number)=>`piece-${index}`;
+ let solid=k.nameFaces(source,own.map((name,index)=>faces.includes(index)?tag(index):name));
+ for(const index of faces){const at=k.topology(solid).faces.findIndex(face=>face.name===tag(index));if(at>=0)solid=make(solid,at);}
+ return k.nameFaces(solid,k.topology(solid).faces.map(face=>{const piece=/^piece-(\d+)$/.exec(face.name??'');return piece?own[Number(piece[1])]??'':face.name;}));
+}
+/** Pieces of a split face move alone; all other faces as the kernel moves them. */
+function pushFaces(k:ExactKernel,doc:CadDocument,source:ExactSolid,faces:readonly number[],distance:number):ExactSolid{
+ const topology=k.topology(source),pieces=pieceFaces(doc,topology,faces),rest=faces.filter(index=>!pieces.includes(index));
+ if(!pieces.length)return k.offsetFaces(source,{faceIndices:[...faces]},distance);
+ if(rest.length)throw new ExactKernelError('invalid-input',t('Push or pull the pieces of a split face on their own, without other faces.'));
+ return offsetPieces(k,source,pieces,distance);
+}
 const isRounding=(operation:string)=>operation==='fillet'||operation==='chamfer';
 type KernelEdges=Parameters<ExactKernel['fillet']>[2];
-function applyExactFeature(k:ExactKernel,doc:CadDocument,source:ExactSolid,feature:EvaluatedExactFeature,edges:KernelEdges):ExactSolid{
+function applyExactFeature(k:ExactKernel,doc:CadDocument,source:ExactSolid,feature:EvaluatedExactFeature,edges:KernelEdges,id:string):ExactSolid{
  const {operation,size}=feature,indices=(choices:readonly ExactFaceChoice[])=>({faceIndices:featureFaces(k,doc,source,choices)});
  if(operation==='fillet'){
   if(feature.endSize===undefined)return overFlatSeams(k,source,edges,(solid,chosen)=>filletEdges(k,solid,size,chosen));
@@ -252,14 +269,19 @@ function applyExactFeature(k:ExactKernel,doc:CadDocument,source:ExactSolid,featu
  if(operation==='shell'){
   const {openFaces=[],direction,corners}=feature,options={...(direction?{direction}:{}),...(corners?{corners}:{})};
   // Open faces by normal go to the kernel as they are (as before version 60).
-  if(openFaces.every((face):face is ExactFaceSelector=>'faceNormal' in face))return k.shell(source,size,openFaces,options);
+  if(openFaces.every((face):face is ExactFaceSelector=>'faceNormal' in face)){
+   if(openFaces.length&&hasSplitFaces(doc,id)){const topology=k.topology(source),faceIndices=[...new Set(openFaces.flatMap(face=>wholeFace(topology,face.faceNormal).faceIndices))];if(faceIndices.length)return k.shell(source,size,{faceIndices},options);}
+   return k.shell(source,size,openFaces,options);
+  }
   return k.shell(source,size,indices(openFaces),options);
  }
  if(operation==='remove-faces')return k.removeFaces(source,indices(feature.faces!));
  if(operation==='remove-fillets')return k.removeFillets(source,feature.faces?.length?indices(feature.faces):undefined);
  if(operation==='replace-faces')return replaceOnPlane(k,doc,source,feature);
  if(operation==='move-faces')return moveFaces(k,source,indices(feature.faces!).faceIndices,{shift:feature.shift!,...(feature.turn?{turn:feature.turn}:{})});
- if(operation==='offset-faces')return k.offsetFaces(source,indices(feature.faces!),size);
+ if(operation==='offset-faces')return pushFaces(k,doc,source,indices(feature.faces!).faceIndices,size);
+ if(operation==='dome-faces'){const names=k.topology(source).faces.map(face=>face.name),chosen=indices(feature.faces!).faceIndices;let at=0;return eachFace(k,source,chosen,(solid,index)=>{const name=names[chosen[at++]];return domeFace(k,solid,index,size,name?splitFaceName(id,name):'');});}
+ if(operation==='split-faces'){const {origin,normal}=neutralPlane(k,doc,source,feature.neutral!);return splitFaces(k,source,indices(feature.faces!).faceIndices,halfSpace(k,source,origin.map((v,i)=>v+normal[i]*size) as unknown as Vec3,normal),name=>splitFaceName(id,name));}
  return k.draft(source,indices(feature.faces!),size,neutralPlane(k,doc,source,feature.neutral!));
 }
 
@@ -453,15 +475,17 @@ function buildNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
      checks?.feature(doc,node,feature,source,solid,()=>displayTessellationOf(k,solid,node.name));
      break;
     }
-    const edges=references?{edgeIndices:featureEdges(k,doc,node,source,references,notes)}:feature.edges as 'all'|{faceNormal:Vec3;outermost?:true}|undefined;
+    let edges=references?{edgeIndices:featureEdges(k,doc,node,source,references,notes)}:feature.edges as 'all'|{faceNormal:Vec3;outermost?:true}|undefined;
+    // A face named by its direction is the whole face, also where it was split.
+    if(edges&&typeof edges==='object'&&'faceNormal' in edges&&hasSplitFaces(doc,node.source)){const {edgeIndices}=wholeFace(k.topology(source),edges.faceNormal as Vec3);if(edgeIndices.length)edges={edgeIndices};}
     // Refuse a job that is too large for this host before the kernel runs it (see limits.ts).
     if(limits)checkExactFeatureCost(source,feature.operation,edges,limits);
-    try{solid=applyExactFeature(k,doc,source,feature,edges);}
+    try{solid=applyExactFeature(k,doc,source,feature,edges,node.id);}
     catch(error){
      // A rule for the edges (all, or around a face) holds for the body without smooth outlines too. A round too large
      // for the smooth outline is too large for one of many short edges as well.
      if(references||exactFeatureFaceNames(feature).length||notes.form||!(error instanceof ExactKernelError)||error.code!=='kernel-failure'||/is too large; the rounds/.test(error.message)||!hasSmoothMesh(doc,node.source))throw error;
-     try{source=lowerNode(k,doc,node.source,bodyId,new Map(),limits,named,breps,{...notes,form:'round'},checks);solid=applyExactFeature(k,doc,source,feature,edges);}catch{throw error;}
+     try{source=lowerNode(k,doc,node.source,bodyId,new Map(),limits,named,breps,{...notes,form:'round'},checks);solid=applyExactFeature(k,doc,source,feature,edges,node.id);}catch{throw error;}
     }
     checks?.feature(doc,node,feature,source,solid,()=>displayTessellationOf(k,solid,node.name));
     if(named||references||exactFeatureFaceNames(feature).length)solid=nameFeatureFaces(k,solid,source,node.id,feature.operation,feature.size);
@@ -488,6 +512,9 @@ function buildNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
    default:return unsupported(`'${(node as {kind:string}).kind}' has no exact lowering.`);
   }
   if(named&&LEAF_KINDS.has(node.kind))solid=nameLeafFaces(k,solid,node,notes,script,!!smoothed);
+  // Later steps would join the pieces of a split face again (version 109). A face that is taken out takes its pieces along.
+  const from=node.kind==='exact-feature'&&!node.suppressed&&node.operation!=='remove-faces'?[node.source]:node.kind==='boolean'?node.operation==='union'||node.useHoleRoles?node.inputs:node.inputs.slice(0,1):[];
+  if(named)for(const input of from)if(hasSplitFaces(doc,input)&&doc.nodes[input].role!=='hole')solid=keepPieces(k,doc,lowerNode(k,doc,input,bodyId,cache,limits,true,breps,notes,checks),solid);
   const {scale,rotation,position}=node.transform,own=solid;
   if(scale.some(v=>v!==1))solid=k.scale(solid,scale);
   solid=rotateXYZ(k,solid,rotation);
@@ -514,7 +541,7 @@ function buildNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
 
 /** A node built and checked against the mesh kernel (cross-check.ts): the one way to an exact solid of a document. */
 function checkedNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,named:boolean,options:{limits?:ExactFeatureLimits;breps?:BrepCache;notes?:FaceNotes}):ExactSolid{
- const checks=loweringChecks(k),solid=lowerNode(checkedKernel(k),doc,id,bodyId,new Map(),options.limits,named,options.breps,options.notes,checks);
+ const checks=loweringChecks(k),solid=lowerNode(checkedKernel(k),doc,id,bodyId,new Map(),options.limits,named||hasSplitFaces(doc,id),options.breps,options.notes,checks);
  checks?.body(doc,id,solid);return solid;
 }
 /** One top-level body as an exact solid, in world millimetres. Call inside `k.scope` (or dispose

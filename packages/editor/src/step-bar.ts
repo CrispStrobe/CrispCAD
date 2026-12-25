@@ -20,7 +20,7 @@ export interface StepBarOptions {
  say(text:string):void;
 }
 const ICONS:Record<string,string>={box:'Box',cylinder:'Cylinder',sphere:'Sphere',extrusion:'Extrude',revolution:'Revolve',loft:'Loft',code:'Code',surface:'Surface',mirror:'Mirror',pattern:'Pattern',rib:'Level',split:'Cut with sheet',
- union:'Union',subtract:'Subtract',intersect:'Intersect',fillet:'Round edges',chamfer:'Bevel edges',shell:'Hollow body',draft:'Tilt faces','remove-faces':'Hollow body','offset-faces':'Tilt faces','move-faces':'Move','replace-faces':'Replace face',sheet:'Sheet',flange:'Flange',bend:'Bend',hem:'Hem',cutout:'Cut-out',extrude:'Extrude',cut:'Cut-out',
+ union:'Union',subtract:'Subtract',intersect:'Intersect',fillet:'Round edges',chamfer:'Bevel edges',shell:'Hollow body',draft:'Tilt faces','remove-faces':'Hollow body','offset-faces':'Tilt faces','move-faces':'Move','replace-faces':'Replace face','dome-faces':'Dome','split-faces':'Split face',mark:'Split face',sheet:'Sheet',flange:'Flange',bend:'Bend',hem:'Hem',cutout:'Cut-out',extrude:'Extrude',cut:'Cut-out',
  thicken:'Thicken',join:'Join','sheet-fillet':'Round edges',trim:'Trim lines',extend:'Extrude'};
 /** How many of these places along the bar lie before the pointer. */
 export const placesBefore=(middles:readonly number[],at:number):number=>middles.filter(middle=>middle<at).length;

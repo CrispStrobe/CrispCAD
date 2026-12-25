@@ -42,6 +42,8 @@ const paths: Record<string, string> = {
   'Keep proportions': 'M9 15l6-6 M8 17l-2 2a4 4 0 0 1-6-6l5-5a4 4 0 0 1 6 0 M16 7l2-2a4 4 0 0 1 6 6l-5 5a4 4 0 0 1-6 0',
   'Round edges': 'M4 21v-3A14 14 0 0 1 18 4h3',
   'Bevel edges': 'M4 21v-5L16 4h5 M4 11V4h7',
+  'Dome': 'M3 20h18 M4 20v-5 M20 20v-5 M4 15a8 9 0 0 1 16 0 M4 15h16',
+  'Split face': 'M3 9l9-5 9 5-9 5z M3 9v5l9 5 9-5V9 M7.5 6.5l9 5',
   'Replace face': 'M3 21h18 M5 21v-7h14v7 M3 9l18-6 M12 13V8 M9 10l3-3 3 3',
   'Tilt faces': 'M3 21h18 M7 21 10 4h8 M18 4v17 M3 4h3 M3 9h2',
   'Sheet': 'M3 8l9-4 9 4-9 4z M3 8v2l9 4 9-4V8',

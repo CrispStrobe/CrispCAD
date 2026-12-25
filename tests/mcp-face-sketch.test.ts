@@ -43,6 +43,15 @@ it('cuts a pocket into the top of a box over MCP; it follows the growing box, in
  expect(out.results[0].output).toMatch(/0, 0 bei \[0, 0, 20\]/);
 },240_000);
 
+it('splits a face along a sketch over MCP without changing the body; the piece is raised to a dome',async()=>{
+ const host=await createCodeHost();cleanups.push(()=>host.dispose());let {revision}=await host.call('cad_get_model');
+ await host.call('cad_run_commands',{commands:'box 40,30,20 0,0,0',expectedRevision:revision});
+ const model=async()=>{const now=await host.call('cad_get_model');revision=now.revision;return now;},box=(await model()).objects[0].id,volume=async()=>(await host.call('cad_measure_exact',{})).bodies[0].volume;
+ const split=await host.call('cad_sketch_on_face',{action:'split',objectId:box,face:'top',diameter:12,at:[3,2],expectedRevision:revision});expect(split.results[0].invocation).toMatch(/^face-sketch split \S+ --face \S+ --circle 12/);
+ expect(await volume()).toBeCloseTo(24000,6);
+ const id=(await model()).objects[0].id,name=JSON.stringify(await host.call('cad_faces',{objectId:id}).catch(()=>host.call('cad_run_commands',{commands:'faces all',expectedRevision:revision}))).match(/[\w-]+:go\([^()"\\\s]+\)/)![0];
+ await host.call('cad_run_commands',{commands:`dome 2 ${id} --face ${name}`,expectedRevision:revision});expect(await volume()).toBeCloseTo(24000+Math.PI*2*(3*36+4)/6,4);
+},120_000);
 it('embosses and engraves a cylinder over MCP, with lettering, and says what a curved face needs',async()=>{
  const host=await createCodeHost();cleanups.push(()=>host.dispose());
  let {revision}=await host.call('cad_get_model');

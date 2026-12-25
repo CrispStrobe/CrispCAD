@@ -236,6 +236,11 @@ recompute exact                     # rebuild out-of-date exact features
 - **Move faces (document version 106).** `move-faces <body> --face <face> ... [--whole] [--by X,Y,Z] [--turn <deg> [--about x|y|z|X,Y,Z] [--through X,Y,Z]]`
   moves and turns a hole, a pocket or a boss; the body closes where it was. With `--whole` one face is enough: the command finds the
   others and records them by name. Without `--through` it turns about its middle. With a rounded foot or rim it moves along its face only.
+- **Dome (document version 109).** `dome <height> <body> --face <face> [--face <face> ...]` raises flat faces to a dome, a negative height hollows them.
+  A round face becomes part of a ball (at most half of one), a face with three to eight straight sides one smooth hill.
+- **Split a face (document version 109).** `split-face <body> --face <face> [--face <face> ...] --by <flat face> [--distance <mm>]` cuts faces along the
+  plane that lies that far into the body from the flat face. `face-sketch split <body> --face <face> --circle 16` cuts along a sketch. The body does not
+  change; `offset-face`, `dome` and colours then take one piece alone.
 - **Replace a face (document version 107).** `replace-face <body> --face <face> --to <face> [--beyond <mm>]` lets a flat face end at the plane of
   another flat face, also a slanted one; `--beyond` goes further (or, negative, less far). It follows when the other face moves.
 - **Two legs, outward, closed (document version 60).** `--distance2 <mm>` or `--angle <degrees>` gives a chamfer a

@@ -50,6 +50,18 @@
 - **GUI:** Tap the body, then a flat face → **Replace face**, then tap the face where it shall end. The arrow goes further, or less far.
 - **Terminal / CLI:** `replace-face "Housing" --face top --to <name> --beyond 2`
 
+## Raising a Face to a Dome
+
+- **GUI:** Tap the body, then a flat face → **Dome**, and pull the arrow up, or down for a hollow.
+- **Terminal / CLI:** `dome 5 "Housing" --face top`
+- It works on round faces and on faces with three to eight straight sides whose corners all point outward.
+
+## Splitting a Face
+
+- **GUI:** Tap the body, then the face → **Split face**, then tap a flat face beside it. The arrow moves the line. Then pull, colour or dome one piece alone.
+- **Along a sketch:** **Sketch here**, draw a closed shape, then choose **Split the face**.
+- **Terminal / CLI:** `split-face "Housing" --face top --by right --distance 20` or `face-sketch split "Housing" --face top --circle 16`
+
 ## Standard Screw Holes & ISO Fasteners
 
 - **GUI:** Select a solid body → click **Hole** in the action bar (or tap a flat face → **Hole**). Choose thread (`M2`–`M20`), style (`clearance`, `counterbore`, `countersink`, `tapped`, `heat-set`), and depth. Click **Fasten this hole** in **Properties** to insert matching ISO screws, washers, nuts, or heat-set inserts.

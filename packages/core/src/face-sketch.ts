@@ -30,9 +30,9 @@ import type {CadDocument,SolidNode,Transform,Vec3} from './document.js';
 
 /** The first document version with sketches on faces and the exact features `extrude` and `cut`. */
 export const FACE_SKETCH_DOCUMENT_VERSION=62;
-export const FACE_SKETCH_OPERATIONS=['extrude','cut'] as const;
+export const FACE_SKETCH_OPERATIONS=['extrude','cut','mark'] as const;
 export type FaceSketchOperation=typeof FACE_SKETCH_OPERATIONS[number];
-export const isFaceSketchOperation=(value:unknown):value is FaceSketchOperation=>value==='extrude'||value==='cut';
+export const isFaceSketchOperation=(value:unknown):value is FaceSketchOperation=>value==='extrude'||value==='cut'||value==='mark';
 /** Only the exact features `extrude` and `cut` hold these. */
 export interface FaceSketchSettings {
  /** The sketch (on a face of the source) that is extruded or cut. */
@@ -73,6 +73,8 @@ export function evaluateFaceSketchFeature(node:{operation:FaceSketchOperation;si
  if(typeof node.sketchId!=='string'||!node.sketchId)throw new Error(t('Choose the sketch on a face to extrude or cut.'));
  if(node.through!==undefined&&(node.through!==true||node.operation!=='cut'))throw new Error(t('Only a cut can go through the whole body.'));
  if(node.projected!==undefined&&node.projected!==true)throw new Error(t('Say whether the sketch is pushed straight onto the face with true, or leave it out.'));
+ // A mark only splits the face along the sketch (version 109).
+ if(node.operation==='mark'){if(node.projected!==undefined)throw new Error(t('Only a sketch on a flat face splits it.'));return {operation:node.operation,size:0,sketchId:node.sketchId};}
  const size=featureValue(node.size,doc);
  if(!(size>=.01&&size<=1e5))throw new Error(node.operation==='cut'?t('Cut to a depth between 0.01 and 100000 mm, or through.'):t('Extrude by 0.01 to 100000 mm.'));
  return {operation:node.operation,size,sketchId:node.sketchId,...(node.through?{through:true as const}:{}),...(node.projected?{projected:true as const}:{})};

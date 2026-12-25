@@ -5,7 +5,7 @@
 // feature's settings and keeps every setting it does not show.
 import {EXACT_FEATURE_SETTING_KEYS,editExactFeatureWithKernel,featureFaceSources,featureValue,formatEdgeReference,isEdgeReferences,removeExactFeatureWithKernel,runExactFeatureCommand,t} from '@brickwright/cad-core';
 import type {CadDocument,CadSession,ExactCommandHost,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactFeatureOperation,ExactFeatureSettings,FeatureScalar,SolidNode,Vec3} from '@brickwright/cad-core';
-import {edgesOfFace,inWorld,outermostFace} from './body-parts.js';
+import {edgesOfFace,fromWorld,inWorld,outermostFace} from './body-parts.js';
 import {edgeLabel,faceLabel} from './part-labels.js';
 import type {BodyParts} from './body-parts.js';
 import {edgeGroups,keptGroup,ruleOf,sameEdges} from './edge-groups.js';
@@ -19,8 +19,8 @@ import {createDraftPreview,createEdgeFrames,createHollowPreview,edgeSpot,edgeTre
 import type {PullPlane,ToolPreview} from './tool-preview.js';
 
 /** The exact features that have a tool so far. */
-export type ToolOperation=Extract<ExactFeatureOperation,'fillet'|'chamfer'|'shell'|'draft'|'remove-faces'|'offset-faces'|'move-faces'|'replace-faces'>;
-export const isToolOperation=(operation:ExactFeatureOperation):operation is ToolOperation=>operation==='fillet'||operation==='chamfer'||operation==='shell'||operation==='draft'||operation==='remove-faces'||operation==='offset-faces'||operation==='move-faces'||operation==='replace-faces';
+export type ToolOperation=Extract<ExactFeatureOperation,'fillet'|'chamfer'|'shell'|'draft'|'remove-faces'|'offset-faces'|'move-faces'|'replace-faces'|'dome-faces'|'split-faces'>;
+export const isToolOperation=(operation:ExactFeatureOperation):operation is ToolOperation=>operation==='fillet'||operation==='chamfer'||operation==='shell'||operation==='draft'||operation==='remove-faces'||operation==='offset-faces'||operation==='move-faces'||operation==='replace-faces'||operation==='dome-faces'||operation==='split-faces';
 export type ExactFeatureNode=Extract<SolidNode,{kind:'exact-feature'}>;
 const words=():Record<string,{title:string;hint:string;icon:string;value:string}>=>({
  fillet:{title:t('Round edges'),hint:t('Round the edges (fillet)'),icon:'Round edges',value:t('Radius')},
@@ -31,7 +31,11 @@ const words=():Record<string,{title:string;hint:string;icon:string;value:string}
  'offset-faces':{title:t('Push-Pull face'),hint:t('Push or pull selected faces along their normals (positive outward, negative inward)'),icon:'Tilt faces',value:t('Distance')},
  'move-faces':{title:t('Move faces'),hint:t('Move and turn a hole, a pocket or a boss of a finished body'),icon:'Move',value:t('Distance')},
  'replace-faces':{title:t('Replace face'),hint:t('Let a flat face end at the plane of another face'),icon:'Replace face',value:t('Beyond it')},
+ 'dome-faces':{title:t('Dome'),hint:t('Raise a flat face to a dome, or hollow it'),icon:'Dome',value:t('Height')},
+ 'split-faces':{title:t('Split face'),hint:t('Split a face in two, so that each piece can be pulled or coloured on its own'),icon:'Split face',value:t('Distance from it')},
 });
+/** What a step is called where it is listed, or undefined where it has no tool here. */
+export const toolTitle=(operation:ExactFeatureOperation):string|undefined=>words()[operation]?.title;
 /** The face a feature's choice means in this listing, or -1. */
 export function selectedFaceIndex(parts:BodyParts,choice:ExactFaceChoice):number{
  if('face' in choice)return parts.faces.findIndex(face=>face.name===choice.face);
@@ -56,8 +60,8 @@ export function sizeFailure(error:unknown,value:number,operation:ExactFeatureOpe
  if(code!=='kernel-failure')return {message:text,smaller:false};
  const limit=Number(/largest possible setback here: ([\d.]+)/.exec(text)?.[1]);
  const reason=text.replace(/^.*?\(exact-feature\): (?:SMLib \w+ failed: )?/,'');
- // These two say themselves what stands in the way.
- if(operation==='move-faces'||operation==='replace-faces')return {message:reason,smaller:value!==0&&operation==='move-faces'};
+ // These say themselves what stands in the way.
+ if(operation==='move-faces'||operation==='replace-faces'||operation==='dome-faces'||operation==='split-faces')return {message:reason,smaller:value!==0&&operation==='move-faces'};
  return {message:operation==='draft'?t`An angle of ${value}° does not fit at these faces.`:operation==='offset-faces'?t`An offset of ${value} mm does not fit at these faces.`:operation==='shell'?t`Walls of ${value} mm do not fit into this body.`:operation==='fillet'?t`A radius of ${value} mm does not fit at these edges.`:t`A width of ${value} mm does not fit at these edges.`,smaller:value!==0,detail:reason,...(limit>0?{limit}:{})};
 }
 
@@ -78,6 +82,8 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
  const word=words()[operation],node=edit?.node,frames=createEdgeFrames(parts);
  const common={title:word.title,hint:word.hint,icon:word.icon,parts,
   value:operation==='draft'?{label:word.value,unit:'°' as const,min:-89,max:89,initial:node?.size??3}
+   :operation==='dome-faces'?{label:word.value,unit:'mm' as const,min:-10_000,max:10_000,initial:node?.size??firstSize(parts,.1)}
+   :operation==='split-faces'?{label:word.value,unit:'mm' as const,min:-10_000,max:10_000,initial:node?.size??halfway(chosenCut())}
    :operation==='replace-faces'?{label:word.value,unit:'mm' as const,min:-10_000,max:10_000,initial:node?.size??0}
    :operation==='offset-faces'?{label:word.value,unit:'mm' as const,min:-10_000,max:10_000,initial:node?.size??2}
    :{label:word.value,unit:'mm' as const,min:.01,max:10_000,initial:node?.size??firstSize(parts,operation==='shell'?.08:.1)},
@@ -87,7 +93,7 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
    :runExactFeatureCommand(target,host,{operation:s.operation,settings:s,bodies:[parts.body],invocation:''},{signal});},
   ...(node?{remove:(target,host,signal)=>removeExactFeatureWithKernel(target,host,node.id,{signal})}:{}),
  });
- return operation==='shell'?hollow():operation==='draft'?draft():operation==='remove-faces'?defeature():operation==='offset-faces'?pushPull():operation==='move-faces'?move():operation==='replace-faces'?replace():treatment(operation);
+ return operation==='shell'?hollow():operation==='draft'?draft():operation==='remove-faces'?defeature():operation==='offset-faces'?pushPull():operation==='move-faces'?move():operation==='replace-faces'?replace():operation==='dome-faces'?pushPull():operation==='split-faces'?split():treatment(operation);
 
  function treatment(kind:'fillet'|'chamfer'):ToolModel{
   const usable=parts.edges.flatMap((edge,i)=>edge.reference?[i]:[]);
@@ -341,7 +347,57 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
   };
  }
 
+ /** Two faces chosen before: the first is split, measured from the second. */
+ function chosenCut():{targets:number[];from:number}{const faces=choice?.faces??[],last=faces.at(-1)??-1;return faces.length>1&&parts.faces[last]?.surface==='plane'?{targets:faces.slice(0,-1),from:last}:{targets:[...faces],from:-1};}
+ /** Half of what the faces to split reach away from the plane the cut is measured from. */
+ function halfway({targets,from}:{targets:readonly number[];from:number}):number{
+  if(from<0)return 10;const {point,normal}=parts.faces[from],names=new Set(targets.map(face=>parts.faces[face]?.name)),inward=parts.edges.filter(edge=>edge.reference?.faces.some(name=>names.has(name))).flatMap(edge=>edge.points).map(p=>-fromWorld(doc,parts.body,p).reduce((sum,v,i)=>sum+(v-point[i])*normal[i],0));
+  return inward.length?Number(((Math.min(...inward)+Math.max(...inward))/2).toFixed(2)):10;
+ }
+ function split():ToolModel{
+  const given=node?.neutral,start=chosenCut(),targets=new Set<number>(node?(node.faces??[]).map(face=>selectedFaceIndex(parts,face)).filter(face=>face>=0):start.targets);
+  let from=given?'origin' in given?-1:selectedFaceIndex(parts,given):start.from,free=given&&'origin' in given?given:undefined,set=(_:number)=>{};
+  const worldPoint=(point:Vec3)=>inWorld(doc,parts.body,point);
+  return {...common,accepts:'faces',
+   connect(_changed,value){set=next=>value.set(next);},
+   chosen:()=>({edges:[],faces:[...targets],kept:from<0?[]:[from]}),
+   state:()=>JSON.stringify([[...targets].sort((a,b)=>a-b),free??from]),
+   summary:()=>t`${targets.size===1?faceLabel(doc,parts,[...targets][0]):t`${targets.size} faces`}, measured from ${free?t('a free plane'):faceLabel(doc,parts,from)}`,
+   missing:()=>!targets.size?t('Tap the face to split.'):from<0&&!free?t('Tap a flat face beside it: the cut is measured from there.'):undefined,
+   tap({face}){
+    if(face===undefined||face<0)return t('This face cannot be split.');
+    if(targets.delete(face))return undefined;
+    if(!targets.size){targets.add(face);if(from===face)from=-1;return undefined;}
+    if(parts.faces[face]?.surface!=='plane')return t('The cut is measured from a flat face.');
+    from=face;free=undefined;set(halfway({targets:[...targets],from}));return undefined;
+   },
+   picks:()=>parts.faces.map((_,index)=>({index,label:faceLabel(doc,parts,index)})),
+   buttons:[{label:t('Clear'),run(){targets.clear();from=-1;free=undefined;}}],
+   // The arrow runs from the plane into the body, over the first face to split.
+   spots(){
+    const goal=free?{point:free.origin,normal:free.normal}:{point:parts.faces[from].point,normal:parts.faces[from].normal.map(v=>-v) as Vec3},over=parts.faces[[...targets][0]].point,length=Math.hypot(...goal.normal)||1,n=goal.normal.map(v=>v/length),gap=n.reduce((sum,v,i)=>sum+v*(over[i]-goal.point[i]),0);
+    const at=(value:number)=>worldPoint(over.map((v,i)=>v+n[i]*(value-gap)) as Vec3),a=at(0),d=at(1).map((v,i)=>v-a[i]),size=Math.hypot(...d)||1;
+    return [{at:a,direction:d.map(v=>v/size) as Vec3,on:at}];
+   },
+   // The cut as a line on the faces it splits; the body itself does not change, so the line stays.
+   stays:true,
+   preview(value){
+    const {mesh}=parts;if(!mesh)return undefined;
+    const goal=free?{point:free.origin,normal:free.normal}:{point:parts.faces[from].point,normal:parts.faces[from].normal.map(v=>-v)},length=Math.hypot(...goal.normal)||1,lines:Vec3[][]=[];
+    for(let i=0;i<mesh.face.length;i++){
+     if(!targets.has(mesh.face[i]))continue;
+     const corners=[0,1,2].map(j=>{const at=3*mesh.indices[3*i+j];return [mesh.positions[at],mesh.positions[at+1],mesh.positions[at+2]] as Vec3;}),off=corners.map(p=>fromWorld(doc,parts.body,p).reduce((sum,v,k)=>sum+(v-goal.point[k])*goal.normal[k]/length,0)-value),line:Vec3[]=[];
+     for(let j=0;j<3;j++){const a=off[j],b=off[(j+1)%3];if(a<0!==b<0){const u=a/(a-b),p=corners[j],q=corners[(j+1)%3];line.push(p.map((v,k)=>v+(q[k]-v)*u) as Vec3);}}
+     if(line.length===2)lines.push(line);
+    }
+    return {positions:[],indices:[],lines:[],accents:[{colour:'#ffffff',width:7,lines},{colour:'#1668e3',width:4,lines}]};
+   },
+   ...run(size=>({operation:'split-faces',size,faces:[...targets].map(face=>faceChoiceOf(parts,face)),neutral:free??faceChoiceOf(parts,from)})),
+  };
+ }
+
  function pushPull():ToolModel{
+  const dome=operation==='dome-faces',kind=dome?'dome-faces' as const:'offset-faces' as const;
   const selected=new Set<number>();let gone=0;
   for(const face of node?.faces??[]){const index=selectedFaceIndex(parts,face);if(index<0)gone++;else selected.add(index);}
   if(!node)for(const face of choice?.faces??[])selected.add(face);
@@ -349,20 +405,27 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
   return {...common,accepts:'faces',
    chosen:()=>({edges:[],faces:[...selected]}),
    state:()=>JSON.stringify([...selected].sort((a,b)=>a-b)),
-   summary:()=>selected.size===1?t`Push-pull: ${faceLabel(doc,parts,[...selected][0])}`:t`Push-pull: ${selected.size} faces`,
-   missing:()=>selected.size?undefined:gone?t('The faces of this feature no longer exist. Tap the faces to push or pull.'):t('Tap the faces to push or pull along their normals.'),
+   summary:()=>dome?selected.size===1?faceLabel(doc,parts,[...selected][0]):t`${selected.size} faces`:selected.size===1?t`Push-pull: ${faceLabel(doc,parts,[...selected][0])}`:t`Push-pull: ${selected.size} faces`,
+   missing:()=>selected.size?undefined:dome?t('Tap the flat faces for a dome.'):gone?t('The faces of this feature no longer exist. Tap the faces to push or pull.'):t('Tap the faces to push or pull along their normals.'),
    tap({face}){
     if(face===undefined||face<0)return t('This face cannot be pushed or pulled.');
+    if(dome&&parts.faces[face]?.surface!=='plane')return t('Only a flat face can be raised to a dome.');
     gone=0;if(!selected.delete(face)){if(selected.size>=64)return t('At most 64 faces can be pushed or pulled at once.');selected.add(face);}
     return undefined;
    },
-   picks:()=>parts.faces.map((_,index)=>({index,label:faceLabel(doc,parts,index)})),
+   picks:()=>parts.faces.flatMap((face,index)=>dome&&face.surface!=='plane'?[]:[{index,label:faceLabel(doc,parts,index)}]),
    buttons:[{label:t('Clear'),run(){selected.clear();gone=0;}}],
-   single:(index,target,host,size,signal)=>run(s=>({operation:'offset-faces',size:s,faces:[faceChoiceOf(parts,index)]})).run(target,host,size,signal),
+   single:(index,target,host,size,signal)=>run(s=>({operation:kind,size:s,faces:[faceChoiceOf(parts,index)]})).run(target,host,size,signal),
    drop(indexes){for(const face of indexes)selected.delete(face);gone=0;},
-   spots:()=>[...selected].map(face=>({at:worldPoint(parts.faces[face].point),direction:worldWay(parts.faces[face].normal)})),
+   spots:()=>[...selected].map(face=>{
+    const {point,normal,name}=parts.faces[face],direction=worldWay(normal);if(!dome)return {at:worldPoint(point),direction};
+    // On the summit: over the middle of the face, as high as the value says.
+    const around=parts.edges.filter(edge=>edge.reference?.faces.includes(name)).flatMap(edge=>edge.points).map(p=>fromWorld(doc,parts.body,p));if(!around.length)return {at:worldPoint(point),direction};
+    const middle=[0,1,2].map(i=>(Math.min(...around.map(p=>p[i]))+Math.max(...around.map(p=>p[i])))/2),off=normal.reduce((sum,v,i)=>sum+v*(point[i]-middle[i]),0),at=(value:number)=>worldPoint(middle.map((v,i)=>v+normal[i]*(off+value)) as Vec3);
+    return {at:at(0),direction,on:at};
+   }),
    preview:()=>undefined,
-   ...run(size=>({operation:'offset-faces',size,faces:[...selected].map(face=>faceChoiceOf(parts,face))})),
+   ...run(size=>({operation:kind,size,faces:[...selected].map(face=>faceChoiceOf(parts,face))})),
   };
  }
 }

@@ -46,7 +46,6 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 | Order | Task | Note |
 |---|---|---|
 | 5 | P47 Bambu Lab printers: try it on the A1 | needs the owner's printer |
-| 1 | P49 split face, dome | |
 | 2 | P1 CrispWright: pin CrispCAD 0.1.0 | PR [#3016](https://github.com/CrispStrobe/crispwright/pull/3016) |
 | 3 | P37 printed joints | waiting for test prints |
 | 4 | P2 BrickWright `main` gates | other sessions own most of it |
@@ -62,8 +61,6 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 **P47. Bambu Lab printers: try it on the A1.** Sending works from the Mac and iPad apps against a simulated printer (`node scripts/verify-bambu.mjs`); no real printer has been tried. The owner first sends a part without
 starting it. Unknown until then: whether the A1 takes the file, lists it on its screen, and starts a plain `.gcode` over MQTT (`gcode_file`; other firmware may need Developer Mode or a `.gcode.3mf` with `project_file`).
 **Done when** a part sent from both apps has been printed. Details: [PRINTING.md](PRINTING.md#bambu-lab-printers).
-
-**P49. The rest of direct editing.** Split a face along a sketch or a plane, and raise a flat face to a dome. Each is a step of its own with a document version where it saves something new. **Done when** each works by hand, command and MCP with unit tests and an `ipad` spec.
 
 **P1. CrispWright on CrispCAD 0.1.0 (task 0 of CONVERGENCE).** PR [#3016](https://github.com/CrispStrobe/crispwright/pull/3016) pins `54b89e08` (version 105). **Done when** it is merged with green CAD jobs. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).

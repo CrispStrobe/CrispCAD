@@ -100,6 +100,8 @@ face that keeps its size. That is the bottom unless another one is chosen (green
 them is an opening in the neighbour (`packages/core/src/feature-faces.ts`). One arrow serves three directions: `connect` hands the
 tool the session's value, and each direction button keeps its own number. Nothing is saved while nothing has moved.
 
+**Dome and Split face** (done 2026-12-25, P49). Dome: tap flat faces, pull the arrow on the summit up or down. Split face: first tap the face, second tap a flat face beside it (green); the cut starts halfway and shows as a line on the face, the arrow moves it. Along a sketch: *Split the face* beside *Cut* and *Add outward*.
+
 **Replace face** (done 2026-12-25, P49). First tap: the flat face; second tap: the one where it ends (green). The arrow starts at 0 and goes beyond it.
 
 **Sketch on a face** (*Sketch here*, done 2026-12-15, P14, P40). Tap a flat face (second tap); the bar offers *Sketch here*. The view

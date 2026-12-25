@@ -80,6 +80,8 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('exact',0,'offset-faces','Push-Pull face',{requires:'oneBody',exact:true,hint:'Push or pull selected faces along their normals (positive outward, negative inward)'}),
  entry('exact',0,'move-faces','Move hole, pocket or boss',{requires:'oneBody',exact:true,hint:'Move and turn a hole, a pocket or a boss of a finished body'}),
  entry('exact',0,'replace-face','Replace face',{requires:'oneBody',exact:true,hint:'Let a flat face end at the plane of another face'}),
+ entry('exact',0,'dome-faces','Dome',{requires:'oneBody',exact:true,hint:'Raise a flat face to a dome, or hollow it'}),
+ entry('exact',0,'split-face','Split face',{requires:'oneBody',exact:true,hint:'Split a face in two, so that each piece can be pulled or coloured on its own'}),
  entry('exact',0,'sketch-on-face','Sketch on a face',{requires:'oneBody',exact:true,hint:'Draw a sketch on a flat face, then extrude or cut it'}),
  entry('exact',0,'script-number','Change a number in the script',{requires:'oneBody',exact:true,hint:'Tap a face of a script body and change a number that made it'}),
  entry('exact',1,'sheet-plate','Sheet',{exact:true,hint:'A plate of sheet metal to bend, from a closed sketch, a rectangle or a flat body'}),

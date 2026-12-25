@@ -287,14 +287,16 @@ const EXACT_OPTIONS:Readonly<Record<CommandOperation,Readonly<Record<string,Exac
  defeature:{'--face':faceOption,'--fillets':(options:ExactOptions)=>{options.fillets=true;},...beforeOptions},
  'offset-face':{'--face':faceOption,...beforeOptions},
  'replace-face':{'--face':faceOption,'--to':(options,value)=>{options.to=faceChoice(value);},'--beyond':(options,value)=>{options.beyond=commandNumber(value);},...beforeOptions},
+ dome:{'--face':faceOption,...beforeOptions},
+ 'split-face':{'--face':faceOption,'--by':(options,value)=>{options.to=faceChoice(value);},'--distance':(options,value)=>{options.beyond=commandNumber(value);},...beforeOptions},
  'move-faces':{'--face':faceOption,'--whole':(options:ExactOptions)=>{options.whole=true;},'--by':(options,value)=>{options.by=pointOption(value);},'--turn':(options,value)=>{options.turn=commandNumber(value);},
   '--about':(options,value)=>{options.about=parseFaceNormal(value);},'--through':(options,value)=>{options.through=pointOption(value);},...beforeOptions},
 };
 const chamferLeg=({endSize,distance2,angle,on}:ExactOptions):Pick<ExactFeatureSettings,'endSize'|'distance2'|'angle'|'measuredOn'>=>({...(endSize!==undefined?{endSize}:{}),...(on.length?{...(distance2!==undefined?{distance2}:{}),...(angle!==undefined?{angle}:{}),measuredOn:on}:{})});
 const legText=({endSize,distance2,angle,on}:ExactOptions)=>(endSize!==undefined?` --end ${formatNumber(endSize)}`:'')+(on.length?`${distance2!==undefined?` --distance2 ${formatNumber(distance2)}`:` --angle ${formatNumber(angle!)}`}${on.map(face=>` --on ${formatFace(face)}`).join('')}`:'');
 const beforeText=({before,anyway}:ExactOptions)=>before?` --before ${quote(before)}${anyway?' --anyway':''}`:'';
-type CommandOperation='fillet'|'chamfer'|'shell'|'draft'|'defeature'|'offset-face'|'move-faces'|'replace-face';
-export const EXACT_FEATURE_COMMANDS:readonly string[]=Object.freeze(['fillet','chamfer','shell','draft','defeature','offset-face','move-faces','replace-face']);
+type CommandOperation='fillet'|'chamfer'|'shell'|'draft'|'defeature'|'offset-face'|'move-faces'|'replace-face'|'dome'|'split-face';
+export const EXACT_FEATURE_COMMANDS:readonly string[]=Object.freeze(['fillet','chamfer','shell','draft','defeature','offset-face','move-faces','replace-face','dome','split-face']);
 export interface ParsedExactFeatureCommand {
  readonly operation:ExactFeatureOperation;readonly settings:ExactFeatureSettings;readonly bodies:readonly string[];readonly invocation:string;
  /** Edges given by number (from `edges`) or reference, still to be resolved on the body's current
@@ -341,16 +343,17 @@ function featureTargets(session:CadSession,tokens:readonly {value:string;quoted:
 export function parseExactFeatureCommand(session:CadSession,name:string,tail:string):ParsedExactFeatureCommand{
  const operation=name as CommandOperation;
  if(!EXACT_FEATURE_COMMANDS.includes(name))throw new Error(t('Unknown editor command'));
- const usage=operation==='shell'?t('Usage: shell <thickness> [all|"name"|id ...] --open <normal> [--open <normal> ...] [--outward], or shell <thickness> ... --closed.'):operation==='draft'?t('Usage: draft <angle> [all|"name"|id ...] --face <normal> [--face <normal> ...] [--keep <normal>].'):operation==='defeature'?t('Usage: defeature [all|"name"|id ...] --face <face> [--face <face> ...], or defeature [all|"name"|id ...] --fillets [--face <face> ...].'):operation==='offset-face'?t('Usage: offset-face <distance> [all|"name"|id ...] --face <face> [--face <face> ...].'):operation==='replace-face'?t('Usage: replace-face ["name"|id] --face <face> --to <face> [--beyond <mm>].'):operation==='move-faces'?t('Usage: move-faces ["name"|id] --face <face> [--face <face> ...] [--whole] [--by X,Y,Z] [--turn <degrees> [--about x|y|z|X,Y,Z] [--through X,Y,Z]].'):operation==='fillet'?t('Usage: fillet <radius> [all|"name"|id ...] [--face <normal>], or fillet <radius> "name" edges <number|reference> ..., or fillet <radius> "name" group line|size <number|reference>, or fillet <radius> "name" group around <face>.'):t('Usage: chamfer <distance> [all|"name"|id ...] [--face <normal>] [--distance2 <mm>|--angle <degrees> --on <normal>], or chamfer <distance> "name" edges <number|reference> ..., or chamfer <distance> "name" group line|size <number|reference>, or chamfer <distance> "name" group around <face>.');
+ const usage=operation==='shell'?t('Usage: shell <thickness> [all|"name"|id ...] --open <normal> [--open <normal> ...] [--outward], or shell <thickness> ... --closed.'):operation==='draft'?t('Usage: draft <angle> [all|"name"|id ...] --face <normal> [--face <normal> ...] [--keep <normal>].'):operation==='defeature'?t('Usage: defeature [all|"name"|id ...] --face <face> [--face <face> ...], or defeature [all|"name"|id ...] --fillets [--face <face> ...].'):operation==='offset-face'?t('Usage: offset-face <distance> [all|"name"|id ...] --face <face> [--face <face> ...].'):operation==='replace-face'?t('Usage: replace-face ["name"|id] --face <face> --to <face> [--beyond <mm>].'):operation==='dome'?t('Usage: dome <height> ["name"|id] --face <face> [--face <face> ...] (a negative height hollows the face).'):operation==='split-face'?t('Usage: split-face ["name"|id] --face <face> [--face <face> ...] --by <face> [--distance <mm>].'):operation==='move-faces'?t('Usage: move-faces ["name"|id] --face <face> [--face <face> ...] [--whole] [--by X,Y,Z] [--turn <degrees> [--about x|y|z|X,Y,Z] [--through X,Y,Z]].'):operation==='fillet'?t('Usage: fillet <radius> [all|"name"|id ...] [--face <normal>], or fillet <radius> "name" edges <number|reference> ..., or fillet <radius> "name" group line|size <number|reference>, or fillet <radius> "name" group around <face>.'):t('Usage: chamfer <distance> [all|"name"|id ...] [--face <normal>] [--distance2 <mm>|--angle <degrees> --on <normal>], or chamfer <distance> "name" edges <number|reference> ..., or chamfer <distance> "name" group line|size <number|reference>, or chamfer <distance> "name" group around <face>.');
  const tokens=commandTokens(tail);
  let size=0,startIndex=1;
- if(operation==='defeature'||operation==='move-faces'||operation==='replace-face'){
+ if(operation==='defeature'||operation==='move-faces'||operation==='replace-face'||operation==='split-face'){
   startIndex=0;
  }else{
   if(!tokens.length||tokens[0].quoted)throw new Error(usage);
   size=commandNumber(tokens[0].value);
   if(operation==='draft'){if(Math.abs(size)<.01||Math.abs(size)>89)throw new Error(t('The draft angle must be between 0.01 and 89 degrees, or negative to tilt the other way'));}
   else if(operation==='offset-face'){if(Math.abs(size)<.01||Math.abs(size)>10000)throw new Error(t('The push-pull distance must be between 0.01 and 10000 mm, positive outward or negative inward'));}
+  else if(operation==='dome'){if(Math.abs(size)<.01||Math.abs(size)>10000)throw new Error(t('The height of a dome must be between 0.01 and 10000 mm, or negative for a hollow'));}
   else if(size<.01||size>10000)throw new Error(operation==='shell'?t('Wall thickness must be between 0.01 and 10000 mm'):t('Fillet and chamfer sizes must be between 0.01 and 10000 mm'));
  }
  const targets:{value:string;quoted:boolean}[]=[],edges:(number|ExactEdgeReference)[]=[];
@@ -383,8 +386,8 @@ export function parseExactFeatureCommand(session:CadSession,name:string,tail:str
   }else targets.push(token);
  }
  const {faces}=options;
- if(operation!=='draft'&&operation!=='defeature'&&operation!=='offset-face'&&operation!=='move-faces'&&operation!=='replace-face'&&faces.length>1)throw new Error(t('Choose one face with --face; every edge is used without it.'));
- if(operation==='shell'&&!options.opens.length===!options.closed||operation==='draft'&&!faces.length||operation==='defeature'&&!options.fillets&&!faces.length||operation==='offset-face'&&!faces.length||operation==='replace-face'&&(!options.to||faces.length!==1)||operation==='move-faces'&&(!faces.length||!options.by&&options.turn===undefined||options.turn===undefined&&!!(options.about||options.through)))throw new Error(usage);
+ if(operation!=='draft'&&operation!=='defeature'&&operation!=='offset-face'&&operation!=='move-faces'&&operation!=='replace-face'&&operation!=='dome'&&operation!=='split-face'&&faces.length>1)throw new Error(t('Choose one face with --face; every edge is used without it.'));
+ if(operation==='shell'&&!options.opens.length===!options.closed||operation==='draft'&&!faces.length||operation==='defeature'&&!options.fillets&&!faces.length||operation==='offset-face'&&!faces.length||operation==='replace-face'&&(!options.to||faces.length!==1)||operation==='dome'&&!faces.length||operation==='split-face'&&(!options.to||!faces.length)||operation==='move-faces'&&(!faces.length||!options.by&&options.turn===undefined||options.turn===undefined&&!!(options.about||options.through)))throw new Error(usage);
  if(options.endSize!==undefined&&(options.endSize<.01||options.endSize>10000))throw new Error(t('Fillet and chamfer sizes must be between 0.01 and 10000 mm'));
  const leg=options.distance2!==undefined||options.angle!==undefined;
  if(leg!==!!options.on.length||options.distance2!==undefined&&options.angle!==undefined)throw new Error(usage);
@@ -413,6 +416,11 @@ export function parseExactFeatureCommand(session:CadSession,name:string,tail:str
  if(operation==='replace-face'){
   const beyond=options.beyond??0;
   return {operation:'replace-faces',settings:{operation:'replace-faces',size:beyond,faces,neutral:options.to!},bodies,invocation:`replace-face ${bodies.map(quote).join(' ')}${at('face',faces)}${at('to',[options.to!])}${beyond?` --beyond ${formatNumber(beyond)}`:''}${beforeText(options)}`,...beforeMeta};
+ }
+ if(operation==='dome')return {operation:'dome-faces',settings:{operation:'dome-faces',size,faces},bodies,invocation:`dome ${formatNumber(size)} ${bodies.map(quote).join(' ')}${at('face',faces)}${beforeText(options)}`,...beforeMeta};
+ if(operation==='split-face'){
+  const from=options.beyond??0;
+  return {operation:'split-faces',settings:{operation:'split-faces',size:from,faces,neutral:options.to!},bodies,invocation:`split-face ${bodies.map(quote).join(' ')}${at('face',faces)}${at('by',[options.to!])}${from?` --distance ${formatNumber(from)}`:''}${beforeText(options)}`,...beforeMeta};
  }
  if(operation==='move-faces'){
   if(options.whole&&bodies.length!==1)throw new Error(t('Move the faces of one body at a time.'));
@@ -499,7 +507,7 @@ export async function runExactFeatureCommand(session:CadSession,host:ExactComman
   }
   if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
   (options.record??plain)(parsed.invocation,()=>session.withKernel(insertedResult.kernel,()=>session.insertExactFeatureBefore(parsed.before!,{id,settings:parsed.settings,display:insertedResult.features[0].display},aboveDisplays)));
-  const label=parsed.operation==='fillet'?t('Exact fillet'):parsed.operation==='chamfer'?t('Exact chamfer'):parsed.operation==='shell'?t('Exact shell'):parsed.operation==='remove-faces'?t('Defeature faces'):parsed.operation==='remove-fillets'?t('Remove fillets'):parsed.operation==='offset-faces'?t('Push-pull face'):parsed.operation==='move-faces'?t('Move faces'):parsed.operation==='replace-faces'?t('Replace face'):t('Exact draft');
+  const label=parsed.operation==='fillet'?t('Exact fillet'):parsed.operation==='chamfer'?t('Exact chamfer'):parsed.operation==='shell'?t('Exact shell'):parsed.operation==='remove-faces'?t('Defeature faces'):parsed.operation==='remove-fillets'?t('Remove fillets'):parsed.operation==='offset-faces'?t('Push-pull face'):parsed.operation==='move-faces'?t('Move faces'):parsed.operation==='replace-faces'?t('Replace face'):parsed.operation==='dome-faces'?t('Dome'):parsed.operation==='split-faces'?t('Split face'):t('Exact draft');
   return {output:[t`${label} (${kernelLabel(insertedResult.kernel)}):`,...featureLines(insertedResult),...(staleNote?[staleNote]:[])].join('\n')+timingLine(insertedResult.timing).join(''),edited:true,kernel:insertedResult.kernel,invocation:parsed.invocation};
  }
  const entries=parsed.bodies.map(source=>({source,settings:parsed.settings,id:newId()}));
@@ -510,7 +518,7 @@ export async function runExactFeatureCommand(session:CadSession,host:ExactComman
  if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
  const displays=new Map(result.features.map(feature=>[feature.id,feature.display]));
  (options.record??plain)(parsed.invocation,()=>session.withKernel(result.kernel,()=>session.addExactFeatures(entries.map(entry=>({...entry,display:displays.get(entry.id)})))));
- const label=parsed.operation==='fillet'?t('Exact fillet'):parsed.operation==='chamfer'?t('Exact chamfer'):parsed.operation==='shell'?t('Exact shell'):parsed.operation==='draft'?t('Exact draft'):parsed.operation==='remove-faces'?t('Defeature faces'):parsed.operation==='remove-fillets'?t('Remove fillets'):parsed.operation==='offset-faces'?t('Push-pull face'):parsed.operation==='move-faces'?t('Move faces'):parsed.operation==='replace-faces'?t('Replace face'):parsed.operation==='sheet'?t('Sheet metal'):parsed.operation==='flange'?t('Flange'):parsed.operation==='bend'?t('Bend'):t('Cut-out');
+ const label=parsed.operation==='fillet'?t('Exact fillet'):parsed.operation==='chamfer'?t('Exact chamfer'):parsed.operation==='shell'?t('Exact shell'):parsed.operation==='draft'?t('Exact draft'):parsed.operation==='remove-faces'?t('Defeature faces'):parsed.operation==='remove-fillets'?t('Remove fillets'):parsed.operation==='offset-faces'?t('Push-pull face'):parsed.operation==='move-faces'?t('Move faces'):parsed.operation==='replace-faces'?t('Replace face'):parsed.operation==='dome-faces'?t('Dome'):parsed.operation==='split-faces'?t('Split face'):parsed.operation==='sheet'?t('Sheet metal'):parsed.operation==='flange'?t('Flange'):parsed.operation==='bend'?t('Bend'):t('Cut-out');
  return {output:[t`${label} (${kernelLabel(result.kernel)}):`,...featureLines(result)].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation:parsed.invocation,...bendsOf(result)};
 }
 

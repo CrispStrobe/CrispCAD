@@ -41,13 +41,13 @@ import {FACE_SKETCH_OPERATIONS,FACE_SKETCH_SETTING_KEYS,evaluateFaceSketchFeatur
 import type {FaceSketchSettings} from './face-sketch.js';
 import {SURFACE_ADVANCED_DOCUMENT_VERSION,SURFACE_DOCUMENT_VERSION,SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION,SURFACE_OPERATIONS,SURFACE_SETTING_KEYS,checkSheetDisplay,surfaceKey,evaluateSurfaceFeature,isSurfaceOperation,needsAdvancedSurfaceVersion,needsSurfaceNetworkExtendVersion,needsSurfaceVersion} from './surfaces.js';
 import type {EvaluatedSurfaceFeature,SheetDisplayFields,SurfaceFeatureSettings} from './surfaces.js';
-import {DIRECT_FACE_DOCUMENT_VERSION,REPLACE_FACE_DOCUMENT_VERSION,MOVE_FACES_DOCUMENT_VERSION,OFFSET_FACE_DOCUMENT_VERSION,VARIABLE_FILLET_DOCUMENT_VERSION} from './document-version.js';
+import {DIRECT_FACE_DOCUMENT_VERSION,DOME_SPLIT_DOCUMENT_VERSION,REPLACE_FACE_DOCUMENT_VERSION,MOVE_FACES_DOCUMENT_VERSION,OFFSET_FACE_DOCUMENT_VERSION,VARIABLE_FILLET_DOCUMENT_VERSION} from './document-version.js';
 
 /** The first document version that may contain `exact-feature` nodes. */
 export const EXACT_FEATURE_DOCUMENT_VERSION=41;
 /** The first document version with drafts, faces chosen by name, chamfers with two legs and outward or closed shells. */
 export const EXACT_DRAFT_DOCUMENT_VERSION=60;
-export const EXACT_FEATURE_OPERATIONS=['fillet','chamfer','shell','draft','remove-faces','remove-fillets','offset-faces','move-faces','replace-faces',...SHEET_METAL_OPERATIONS,...FACE_SKETCH_OPERATIONS,...SURFACE_OPERATIONS] as const;
+export const EXACT_FEATURE_OPERATIONS=['fillet','chamfer','shell','draft','remove-faces','remove-fillets','offset-faces','move-faces','replace-faces','dome-faces','split-faces',...SHEET_METAL_OPERATIONS,...FACE_SKETCH_OPERATIONS,...SURFACE_OPERATIONS] as const;
 export type ExactFeatureOperation=typeof EXACT_FEATURE_OPERATIONS[number];
 /** The planar face whose outward normal is `faceNormal`; with `outermost`, the matching face
  * furthest along the normal (otherwise exactly one face must match). Normals are in the
@@ -64,7 +64,8 @@ export type ExactNeutralPlane=ExactFaceReference|ExactFaceSelector|{origin:Vec3;
 export type ExactEdgeSelector='all'|ExactFaceSelector|ExactEdgeReferences;
 /** Exact kernel tessellation of the result, valid only for the model it was computed from. */
 /** Sheets (version 63) add `sheet`, the open edges and a fit (surfaces.ts). */
-export interface ExactFeatureDisplay extends SheetDisplayFields {sourceKey:string;positions:number[];indices:number[]}
+/** `seams` (version 109): where a face was split the surface has no crease, so its seams are listed as polylines [x, y, z, …]. */
+export interface ExactFeatureDisplay extends SheetDisplayFields {sourceKey:string;positions:number[];indices:number[];seams?:number[][]}
 export interface FaceTurn {axis:Vec3;angle:FeatureScalar;through?:Vec3}
 export interface ExactFeature extends SheetMetalSettings,FaceSketchSettings,SurfaceFeatureSettings {
  kind:'exact-feature';
@@ -159,6 +160,8 @@ export const needsDirectFaceVersion=(feature:Partial<ExactFeatureSettings>):bool
 export const needsOffsetFaceVersion=(feature:Partial<ExactFeatureSettings>):boolean=>feature.operation==='offset-faces';
 /** Whether a feature moves and turns faces (document version 106). */
 export const needsMoveFacesVersion=(feature:Partial<ExactFeatureSettings>):boolean=>feature.operation==='move-faces'||feature.shift!==undefined||feature.turn!==undefined;
+/** Operations of document version 109. */
+export const isDomeOrSplit=(operation:unknown):boolean=>operation==='dome-faces'||operation==='split-faces'||operation==='mark';
 /** The formulas of a feature's numbers. */
 export const exactFeatureExpressions=(node:ExactFeatureSettings):string[]=>[...[node.size,node.endSize,node.distance2,node.angle,...(node.shift??[]),node.turn?.angle].filter((v):v is string=>typeof v==='string'),...sheetMetalExpressions(node)];
 /** A feature's settings with its formulas rewritten (paste under other parameter names). */
@@ -178,6 +181,8 @@ export function mapExactFeatureIds<T extends Partial<ExactFeatureSettings>>(node
 /** Every face name a feature's settings mention outside its edges. */
 export const exactFeatureFaceNames=(node:Partial<ExactFeatureSettings>):string[]=>[...(node.openFaces??[]),...(node.measuredOn??[]),...(node.faces??[]),...(node.neutral?[node.neutral]:[]),...(node.on?[node.on]:[])].flatMap(choice=>isFaceReference(choice)?[choice.face]:[]);
 
+/** The most seams a display lists. */
+export const MAX_EXACT_SEAMS=4096;
 /** Structural checks run during document validation (version, source, display buffers). */
 const validatedExactFeaturePositions=new WeakSet<readonly number[]>();
 const validatedExactFeatureIndices=new WeakMap<readonly number[],number>();
@@ -187,6 +192,7 @@ export function checkExactFeatureShape(raw:Record<string,unknown>,version:number
  if(needsVariableFilletVersion(raw as Partial<ExactFeatureSettings>)&&(version<VARIABLE_FILLET_DOCUMENT_VERSION||raw.operation!=='fillet'))return false;
  if(needsDirectFaceVersion(raw as Partial<ExactFeatureSettings>)&&version<DIRECT_FACE_DOCUMENT_VERSION)return false;
  if(needsOffsetFaceVersion(raw as Partial<ExactFeatureSettings>)&&version<OFFSET_FACE_DOCUMENT_VERSION)return false;
+ if(isDomeOrSplit(raw.operation)&&version<DOME_SPLIT_DOCUMENT_VERSION)return false;
  if(raw.operation==='replace-faces'&&version<REPLACE_FACE_DOCUMENT_VERSION)return false;
  if(needsMoveFacesVersion(raw as Partial<ExactFeatureSettings>)&&(version<MOVE_FACES_DOCUMENT_VERSION||raw.operation!=='move-faces'))return false;
  if(needsEdgeGroupVersion(raw)&&(version<EDGE_GROUP_DOCUMENT_VERSION||raw.operation!=='fillet'&&raw.operation!=='chamfer'))return false;
@@ -209,8 +215,9 @@ export function checkExactFeatureShape(raw:Record<string,unknown>,version:number
  }
  if(raw.display===undefined)return true;
  const d=raw.display;
- if(!record(d)||Object.keys(d).some(key=>!['sourceKey','positions','indices'].includes(key))||typeof d.sourceKey!=='string'||!sourceKeyPattern.test(d.sourceKey))return false;
- const {positions,indices}=d;
+ if(!record(d)||Object.keys(d).some(key=>!['sourceKey','positions','indices',...(version>=DOME_SPLIT_DOCUMENT_VERSION?['seams']:[])].includes(key))||typeof d.sourceKey!=='string'||!sourceKeyPattern.test(d.sourceKey))return false;
+ const {positions,indices,seams}=d;
+ if(seams!==undefined&&(!Array.isArray(seams)||!seams.length||seams.length>MAX_EXACT_SEAMS||!seams.every(line=>Array.isArray(line)&&line.length>=6&&line.length<=3000&&line.length%3===0&&line.every(v=>finite(v)))))return false;
  if(!Array.isArray(positions)||positions.length<9||positions.length>MAX_EXACT_DISPLAY_POSITIONS||positions.length%3)return false;
  if(!validatedExactFeaturePositions.has(positions)){
   if(!positions.every(v=>finite(v)))return false;
@@ -307,6 +314,17 @@ export function evaluateExactFeature(node:ExactFeature&{id:string},doc:Pick<CadD
    const beyond=featureValue(node.size,doc);
    if(Math.abs(beyond)>10000)throw new Error(t('A face can end at most 10000 mm before or beyond the other one.'));
    return {operation:node.operation,size:beyond,faces:checkFaceChoices(node.faces,1,()=>t('Choose the one flat face to replace')),neutral:checkNeutralPlane(node.neutral)};
+  }
+  if(node.operation==='dome-faces'){
+   if(node.edges!==undefined||node.neutral!==undefined||other(LEG_KEYS)||other(SHELL_KEYS))throw new Error(t('A dome takes only flat faces and a height.'));
+   if(!(Math.abs(size)>=.01&&Math.abs(size)<=10000))throw new Error(t('The height of a dome must be between 0.01 and 10000 mm, or negative for a hollow'));
+   return {operation:node.operation,size,faces:checkFaceChoices(node.faces,MAX_EXACT_FEATURE_FACES,()=>t`Choose between 1 and ${MAX_EXACT_FEATURE_FACES} flat faces for a dome`)};
+  }
+  if(node.operation==='split-faces'){
+   if(node.edges!==undefined||other(LEG_KEYS)||other(SHELL_KEYS))throw new Error(t('Splitting faces takes only the faces, a plane and the distance from it.'));
+   if(node.neutral===undefined)throw new Error(t('Choose the flat face or plane the cut is measured from.'));
+   if(Math.abs(size)>10000)throw new Error(t('A cut lies at most 10000 mm from its plane.'));
+   return {operation:node.operation,size,faces:checkFaceChoices(node.faces,MAX_EXACT_FEATURE_FACES,()=>t`Choose between 1 and ${MAX_EXACT_FEATURE_FACES} faces to split`),neutral:checkNeutralPlane(node.neutral)};
   }
   if(node.operation==='move-faces'){
    if(node.edges!==undefined||node.neutral!==undefined||other(LEG_KEYS)||other(SHELL_KEYS))throw new Error(t('Moving faces takes only the faces, how far they move and how they turn.'));
@@ -482,7 +500,7 @@ export function staleExactFeatures(doc:CadDocument,within?:readonly string[]):st
 
 /** The error Manifold-only evaluation raises for a missing or out-of-date exact display mesh. */
 export function staleExactFeatureError(node:(ExactFeature|{kind:'surface'|'code'|'loft';operation?:undefined;display?:unknown})&{id:string;name:string}):FeatureEvaluationError{
- const operation=node.kind==='surface'?t('surface'):node.kind==='loft'?t('loft'):node.kind==='code'?t('coded exact post-operation'):node.operation==='thicken'?t('thickening'):node.operation==='join'?t('join'):node.operation==='split'?t('cut with a sheet'):node.operation==='move-faces'?t('face move'):node.operation==='replace-faces'?t('replaced face'):node.operation==='fillet'?t('fillet'):node.operation==='chamfer'?t('chamfer'):node.operation==='shell'?t('shell'):node.operation==='draft'?t('draft'):node.operation==='remove-faces'?t('defeature faces'):node.operation==='remove-fillets'?t('remove fillets'):node.operation==='offset-faces'?t('push-pull face'):node.operation==='sheet'?t('sheet'):node.operation==='flange'?t('flange'):node.operation==='bend'?t('bend'):node.operation==='extrude'?t('extrusion on a face'):node.operation==='cut'?t('cut on a face'):t('cut-out');
+ const operation=node.kind==='surface'?t('surface'):node.kind==='loft'?t('loft'):node.kind==='code'?t('coded exact post-operation'):node.operation==='thicken'?t('thickening'):node.operation==='join'?t('join'):node.operation==='split'?t('cut with a sheet'):node.operation==='move-faces'?t('face move'):node.operation==='replace-faces'?t('replaced face'):node.operation==='dome-faces'?t('dome'):node.operation==='split-faces'||node.operation==='mark'?t('split face'):node.operation==='fillet'?t('fillet'):node.operation==='chamfer'?t('chamfer'):node.operation==='shell'?t('shell'):node.operation==='draft'?t('draft'):node.operation==='remove-faces'?t('defeature faces'):node.operation==='remove-fillets'?t('remove fillets'):node.operation==='offset-faces'?t('push-pull face'):node.operation==='sheet'?t('sheet'):node.operation==='flange'?t('flange'):node.operation==='bend'?t('bend'):node.operation==='extrude'?t('extrusion on a face'):node.operation==='cut'?t('cut on a face'):t('cut-out');
  return new FeatureEvaluationError({source:'feature',id:node.id,code:STALE_EXACT_CODE,
   message:node.display?t`${node.name}: the exact ${operation} is out of date after an upstream change. Recompute it with the exact kernel (Recompute exact, or the terminal command recompute exact).`
    :t`${node.name}: the exact ${operation} has not been computed yet. Recompute it with the exact kernel (Recompute exact, or the terminal command recompute exact).`});

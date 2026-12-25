@@ -64,7 +64,7 @@ export function constructionInputs(node:SolidNode|undefined):readonly string[]{
 /** Construction inputs plus a linked instance's source (document version 51): every node whose
  * geometry a node needs. Pruning and selection still follow `constructionInputs`. */
 export const modelInputs=(node:SolidNode|undefined):readonly string[]=>instanceModelInputs(node,constructionInputs);
-export interface CadDocument { format: 'brickwright-cad'; version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75 | 76 | 77 | 78 | 79 | 80 | 81 | 82 | 83 | 84 | 85 | 86 | 87 | 88 | 89 | 90 | 91 | 92 | 93 | 94 | 95 | 96 | 97 | 98 |99|100|101|102 | 103 | 104 | 105 | 106 | 107 | 108; units: 'mm'; id: string; title: string; nodes: Record<string, SolidNode>; roots: string[]; joints?: CadJoint[]; parametric?: ParametricDesign; sketches?:Record<string,PlanarSketch>; datumPlanes?:Record<string,DatumPlane>; provenance?:ModelProvenance; modelSource?:ModelSource; simulation?:SimulationSettings; tracers?:MotionTracer[]; drawings?:DrawingSheet[]; assembly?:AssemblyDesign;
+export interface CadDocument { format: 'brickwright-cad'; version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75 | 76 | 77 | 78 | 79 | 80 | 81 | 82 | 83 | 84 | 85 | 86 | 87 | 88 | 89 | 90 | 91 | 92 | 93 | 94 | 95 | 96 | 97 | 98 |99|100|101|102 | 103 | 104 | 105 | 106 | 107 | 108 | 109; units: 'mm'; id: string; title: string; nodes: Record<string, SolidNode>; roots: string[]; joints?: CadJoint[]; parametric?: ParametricDesign; sketches?:Record<string,PlanarSketch>; datumPlanes?:Record<string,DatumPlane>; provenance?:ModelProvenance; modelSource?:ModelSource; simulation?:SimulationSettings; tracers?:MotionTracer[]; drawings?:DrawingSheet[]; assembly?:AssemblyDesign;
  /** Document version 64: requirements kept in the model (requirements.ts). */
  requirements?:Requirement[];
  /** Document version 66: building instructions, steps and LDraw part numbers (instructions.ts). */
@@ -285,12 +285,12 @@ export function parseDocument(source: string): CadDocument {
  * hash-verified projects, library outputs and attribution hashes stable. */
 function compactExactDisplays(document: CadDocument): Map<unknown, string> {
   const buffers = new Map<unknown, string>();
-  for (const node of Object.values(document.nodes) as {kind?: string; display?: {positions?: unknown; indices?: unknown; openEdges?: unknown}; rows?: unknown; points?: unknown}[]) {
+  for (const node of Object.values(document.nodes) as {kind?: string; display?: {positions?: unknown; indices?: unknown; openEdges?: unknown; seams?: unknown}; rows?: unknown; points?: unknown}[]) {
     // A surface's points, one line each (version 62).
     if (node.kind === 'surface') for (const array of [node.points, ...(Array.isArray(node.rows) ? node.rows : [])])
       if (Array.isArray(array)) buffers.set(array, `\u0000exact-display:${buffers.size}\u0000`);
     if ((node.kind !== 'exact-feature' && node.kind !== 'exact-body' && node.kind !== 'surface' && node.kind !== 'loft') || !node.display) continue;
-    for (const array of [node.display.positions, node.display.indices, ...('openEdges' in node.display && Array.isArray(node.display.openEdges) ? node.display.openEdges : [])])
+    for (const array of [node.display.positions, node.display.indices, ...('openEdges' in node.display && Array.isArray(node.display.openEdges) ? node.display.openEdges : []), ...('seams' in node.display && Array.isArray(node.display.seams) ? node.display.seams : [])])
       if (Array.isArray(array)) buffers.set(array, `\u0000exact-display:${buffers.size}\u0000`);
   }
   return buffers;

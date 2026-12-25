@@ -11,6 +11,16 @@ Newest first.
 
 ## 2026-12-25
 
+### P49, last part: domes and split faces (document version 109)
+Both on the kernel as it is (0.1.25). **Dome** (`dome-faces`, `packages/exact/src/dome-faces.ts`): a round face gets a cap of a sphere, up to half a ball; a face between three to eight straight sides gets the product of
+the distances to its sides, an exact Bezier surface that is zero on every side and has one summit. A negative height hollows. Holes and rounded corners go through the dome. Refused with the reason: corners that point inward,
+more than eight sides, hollows through the body. **Split face** (`split-faces` along a plane measured from a flat face, `mark` along a sketch on the face; `packages/exact/src/split-faces.ts`): the face is taken out as a
+sheet, trimmed inside and outside the cutting body and sewn back in; the volume stays the same to 1e-6. The inner piece gets a name of its own, the rest keeps the face's name. Push-pull moves a piece alone (the kernel
+would move the whole plane). By hand, commands `dome`, `split-face`, `face-sketch split`, MCP. Properties names push-pull and the other face steps properly (it said "Change hollow"). Checks: `tests/dome-split.test.ts`
+(20 cases, most against calculated volumes), `tests/mcp-face-sketch.test.ts`, `tests/browser/dome-split.spec.ts` on `chromium` and `ipad`, round trip for version 109.
+A smooth surface shows no crease, so the exact display lists the seams (`display.seams`, polylines) and the view draws them. Fillets, chamfers and Booleans join faces of one plane:
+`keepPieces` cuts them again after every later step, and a face chosen by its direction (`--face 0,0,1`) is the whole face with all its pieces.
+
 ### P49, second part: hole table on drawings (document version 108)
 An assembly sheet with *Hole table* gets a page with place, axis, size and depth of every round hole, and the same label (A1, A2, B1 …) beside it in the view that looks along it. The holes come from the exact
 faces (`packages/core/src/hole-table.ts`), so holes of any origin count: standard, combined, scripted, imported. Counterbore, countersink and drill tip belong to one hole; bosses, slots, rounded corners and closed

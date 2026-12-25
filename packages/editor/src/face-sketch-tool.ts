@@ -91,29 +91,31 @@ export function faceSketchTool(options:FaceSketchToolOptions):ToolModel{
  const {doc,parts,edit}=options,source=parts.body,flat=parts.faces.flatMap((_,i)=>anySketchFace(parts,i)?[i]:[]);
  const stored=typeof options.sketch==='string'?doc.sketches?.[options.sketch]:undefined,profile=typeof options.sketch==='string'?stored!.profile:options.sketch.profile;
  const gone=edit&&stored&&typeof stored.plane==='object'&&'face' in stored.plane&&options.face<0?stored.plane.face:undefined;
- let pieces:number|undefined,face=options.face,operation:FaceSketchOperation=edit?.operation==='cut'||edit?.operation==='extrude'?edit.operation:options.operation??'cut',through=!!edit?.through,straight=!!edit?.projected,spot=options.spot,changed=()=>{};
+ let pieces:number|undefined,face=options.face,operation:FaceSketchOperation=edit?.operation==='cut'||edit?.operation==='extrude'||edit?.operation==='mark'?edit.operation:options.operation??'cut',through=!!edit?.through,straight=!!edit?.projected,spot=options.spot,changed=()=>{};
  const frame=()=>face<0?undefined:worldFrame(doc,source,sketchFrame(doc,parts,face,spot));
  const rolls=()=>face>=0&&!straight&&!through&&canRollOn(parts.faces[face]);
  const rolled=()=>{if(!rolls())return undefined;const on=rollOn(parts.faces[face],sketchFrame(doc,parts,face,spot));return (x:number,y:number,h:number)=>inWorld(doc,source,on.at(x,y,h));};
  const middle=middleOf(doc,profile);
- const mode=choiceField(t('Into the face or out of it'),[['cut',t('Cut into the body')],['extrude',t('Add outward')]],operation,value=>{operation=value as FaceSketchOperation;if(operation==='extrude')through=false;show();changed();});
+ const mode=choiceField(t('Into the face or out of it'),[['cut',t('Cut into the body')],['extrude',t('Add outward')],['mark',t('Split the face')]],operation,value=>{operation=value as FaceSketchOperation;if(operation!=='cut')through=false;show();changed();});
  const all=document.createElement('label'),box=document.createElement('input');box.type='checkbox';box.checked=through;all.className='tool-setting tool-setting-check';
  const allText=document.createElement('span');allText.textContent=t('Through the whole body');all.append(box,allText);
  box.onchange=()=>{through=box.checked;show();changed();};
  const push=document.createElement('label'),pushBox=document.createElement('input'),pushText=document.createElement('span');pushBox.type='checkbox';push.className='tool-setting tool-setting-check';pushText.textContent=t('Straight on, not rolled round');push.append(pushBox,pushText);pushBox.onchange=()=>{straight=pushBox.checked;changed();};
- function show(){all.hidden=operation!=='cut';box.checked=through;push.hidden=face<0||through||!canRollOn(parts.faces[face]);pushBox.checked=straight;mode.select.value=operation;}
+ function show(){all.hidden=operation!=='cut';box.checked=through;push.hidden=face<0||through||operation==='mark'||!canRollOn(parts.faces[face]);pushBox.checked=straight;mode.select.value=operation;}
  show();
  const fields=document.createElement('div');fields.className='tool-fields';fields.append(mode.wrap,all,push);
  const faceName=()=>parts.faces[face]?.name;
- const settings=(size:FeatureScalar):ExactFeatureSettings=>({...(edit?kept(edit):{}),operation,size,...(through?{through:true as const}:{}),...(!through?{through:undefined}:{}),projected:straight&&!through&&face>=0&&canRollOn(parts.faces[face])?true:undefined});
+ const settings=(size:FeatureScalar):ExactFeatureSettings=>({...(edit?kept(edit):{}),operation,size:operation==='mark'?0:size,...(through?{through:true as const}:{}),...(!through?{through:undefined}:{}),projected:straight&&operation!=='mark'&&!through&&face>=0&&canRollOn(parts.faces[face])?true:undefined});
  const clean=(value:ExactFeatureSettings)=>Object.fromEntries(Object.entries(value).filter(([,v])=>v!==undefined)) as unknown as ExactFeatureSettings;
  return {title:t('Extrude or cut'),hint:t('Pull the sketch out of the face, or push it in to cut a pocket (extrude, pocket)'),icon:'Extrude',parts,accepts:'faces',
-  value:{label:t('Distance'),unit:'mm',min:.01,max:10_000,initial:edit?.size??firstDepth(parts)},
+  value:{label:t('Distance'),unit:'mm',min:.01,max:10_000,initial:edit?.size||firstDepth(parts),get hidden(){return operation==='mark';}},
+  // A split face has no depth: only its outline shows, over the result too, where the surface has no crease.
+  get stays(){return operation==='mark';},
   fields,connect(next){changed=next;},
   buttons:options.editSketch?[{label:t('Change the sketch'),hint:t('Open the sketch on its face'),run:options.editSketch}]:[],
   chosen:()=>({edges:[],faces:face<0?[]:[face]}),
   state:()=>JSON.stringify([faceName(),spot,operation,through,straight]),
-  summary:()=>face<0?'':`${faceLabel(doc,parts,face)} · ${operation==='cut'?through?t('cut through'):t('cut'):t('added outward')}`+(pieces&&operation==='cut'?` · ${t`cuts the body into ${pieces} pieces`}`:''),
+  summary:()=>face<0?'':`${faceLabel(doc,parts,face)} · ${operation==='cut'?through?t('cut through'):t('cut'):operation==='mark'?t('face split'):t('added outward')}`+(pieces&&operation==='cut'?` · ${t`cuts the body into ${pieces} pieces`}`:''),
   missing:()=>face>=0?undefined:gone?t`The face ${describeFaceName(doc,gone)} is gone. Choose another face: tap a face.`:t('Tap a face for the sketch.'),
   tap({face:tapped,point}){
    if(tapped===undefined||tapped<0||!anySketchFace(parts,tapped))return t('A sketch cannot lie on this face. Choose another face.');
@@ -123,7 +125,7 @@ export function faceSketchTool(options:FaceSketchToolOptions):ToolModel{
   spots:()=>{const f=frame();if(!f)return [];const lay=rolled(),at=lay?lay(middle[0],middle[1],0):facePoint(f,middle[0],middle[1]),n=lay?lay(middle[0],middle[1],1).map((v,i)=>v-at[i]):f.n;return [{at,direction:(operation==='cut'?n.map(v=>-v):n) as Vec3}];},
   // The face is gone, so the body may not be built: its faces are shown to choose another.
   context:()=>face>=0?undefined:{positions:parts.mesh?Array.from(parts.mesh.positions):[],indices:parts.mesh?Array.from(parts.mesh.indices):[],lines:parts.edges.map(edge=>edge.points as Vec3[])},
-  preview:value=>{const f=frame();if(!f)return undefined;const depth=through?Math.max(value,1e3):value;return operation==='cut'?facePrismPreview(doc,f,profile,-depth,0,rolled()):facePrismPreview(doc,f,profile,0,value,rolled());},
+  preview:value=>{const f=frame();if(!f)return undefined;if(operation==='mark'){const {lines}=facePrismPreview(doc,f,profile,0,0,rolled());return {positions:[],indices:[],lines:[],accents:[{colour:'#ffffff',width:7,lines},{colour:'#1668e3',width:4,lines}]};}const depth=through?Math.max(value,1e3):value;return operation==='cut'?facePrismPreview(doc,f,profile,-depth,0,rolled()):facePrismPreview(doc,f,profile,0,value,rolled());},
   async run(target,host,size,signal){
    const name=faceName();if(!name)throw new Error(t('Tap a face for the sketch.'));
    const plane=sketchPlaneOn(doc,parts,face,spot),same=!!stored&&typeof stored.plane==='object'&&'face' in stored.plane&&stored.plane.face===name&&(!plane.at&&!stored.plane.at||!!plane.at&&!!stored.plane.at&&Math.hypot(...plane.at.map((v,i)=>v-(stored.plane as SketchFacePlane).at![i]))<1e-4);
@@ -143,6 +145,6 @@ export function faceSketchTool(options:FaceSketchToolOptions):ToolModel{
 export function faceSketchFeatureOf(doc:CadDocument,name:string|undefined):string|undefined{
  if(!name||name.includes('/'))return undefined;
  const id=name.slice(0,name.indexOf(':')),node=doc.nodes[id];
- return node?.kind==='exact-feature'&&(node.operation==='extrude'||node.operation==='cut')?id:undefined;
+ return node?.kind==='exact-feature'&&(node.operation==='extrude'||node.operation==='cut'||node.operation==='mark')?id:undefined;
 }
 export type {PlanarSketch};

@@ -9,6 +9,7 @@ import type {ExactKernel} from '@crispcad/exact-kernel';
 import {lowerDocumentNode} from './lower-document.js';
 import type {ExactFeatureLimits} from './lower-document.js';
 import type {BrepCache} from './step-import.js';
+import {hasSplitFaces,splitSeams} from './split-faces.js';
 import {bendReport} from './sheet-metal.js';
 import {displayTessellation} from './display-mesh.js';
 
@@ -25,6 +26,7 @@ export function exactFeatureDisplay(k:ExactKernel,doc:CadDocument,id:string,opti
  if(node.kind==='code')return {display:{sourceKey:exactCodeKey(node.program),...mesh},volume:k.volume(solid)};
  if(node.kind==='loft')return {display:{sourceKey:loftKey(doc,id),...mesh},volume:k.volume(solid)};
  const bend=bendReport(solid,id);
+ const seams=hasSplitFaces(doc,id)?splitSeams(k,doc,solid):[];
  const pieces=node.sketchId?k.solidCount(solid):1;
- return {display:{sourceKey:exactFeatureKey(doc,id),...mesh},volume:k.volume(solid),...(bend?{bend}:{}),...(pieces>1?{pieces}:{})};
+ return {display:{sourceKey:exactFeatureKey(doc,id),...mesh,...(seams.length?{seams}:{})},volume:k.volume(solid),...(bend?{bend}:{}),...(pieces>1?{pieces}:{})};
 }

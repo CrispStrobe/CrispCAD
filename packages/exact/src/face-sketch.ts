@@ -9,6 +9,7 @@ import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactProfile,ExactSolid} from '@crispcad/exact-kernel';
 import {applyCurvedSketch} from './curved-sketch.js';
 import {nameExtruded,sketchSource} from './face-names.js';
+import {splitFaceName,splitFaces} from './split-faces.js';
 import {keepSheetPart,putOn,sheetPartOf} from './sheet-metal.js';
 
 type FeatureNode=Extract<SolidNode,{kind:'exact-feature'}>;
@@ -41,7 +42,12 @@ function prism(k:ExactKernel,doc:CadDocument,id:string,sketch:PlanarSketch,profi
 /** `extrude` adds the sketch outward from its face; `cut` takes it out to a depth or through. */
 export function applyFaceSketch(k:ExactKernel,doc:CadDocument,node:FeatureNode,source:ExactSolid,feature:EvaluatedExactFeature,profileOf:(sketch:PlanarSketch)=>ExactProfile):ExactSolid{
  const sketch=checkFaceSketchFeature(doc,feature.sketchId!,node.name);
+ if(typeof sketch.plane==='object'&&'at' in sketch.plane&&feature.operation==='mark')throw new ExactKernelError('invalid-input',t('Only a sketch on a flat face splits it.'));
  if(typeof sketch.plane==='object'&&'at' in sketch.plane)return applyCurvedSketch(k,doc,node,source,feature,sketch,profileOf);
+ if(feature.operation==='mark'){
+  const at=faceFrameOn(k,doc,node,source,sketch),name=(sketch.plane as {face:string}).face,{faces}=k.topology(source),reach=Math.hypot(...((box)=>box.max.map((v,i)=>v-box.min[i]))(k.bbox(source)))+THROUGH_MARGIN;
+  return splitFaces(k,source,faces.filter(face=>face.name===name).map(face=>face.index),prism(k,doc,node.id,sketch,profileOf(sketch),at,-reach,reach),of=>splitFaceName(node.id,of));
+ }
  const frame=faceFrameOn(k,doc,node,source,sketch),profile=profileOf(sketch);
  const area=k.profile.area(profile),before=k.volume(source),count=k.solidCount(source);
  const invalid=(message:string):never=>{throw new ExactKernelError('invalid-input',message);};
