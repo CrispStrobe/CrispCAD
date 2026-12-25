@@ -9,6 +9,17 @@ decisions are in [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md); document ve
 
 Newest first.
 
+## 2026-12-25
+
+### Sweeps and pipes round corners at arcs
+
+- A path may have a corner where an arc meets a line or another arc (`packages/core/src/code-sweep.ts`, `sweepSections`; `tests/sweep-arc-corners.test.ts`). It was refused, which also hit
+  lines drawn by hand and curves where a ball comes out over the edge of a box. The arc runs on straight to the mitre plane and both sides are cut there, by a box no larger than
+  needed, because a path such as a D crosses that plane again. Both kernels and the export to OpenSCAD and JSCAD use this one description.
+- **Exact kernel** (`corneredSweep`, `sewCorners` in `packages/exact/src/lower-cad-script.ts`). Its union does not manage the cut ends of round profiles, which touch along curves that part
+  tangentially. They are sewn along their outlines, with the flat crescent on the inside of the corner ruled between them. Volume of a hollow pipe along three arcs: 636.8061 mm³, 636.8060 by
+  integration. The kernel gives the volume of a part cut across a bent surface to 0.05 % only, so joins of such parts are checked to 0.2 %.
+
 ## 2026-12-24
 
 ### Long exact steps are built once; lettering in scripts has exact edges

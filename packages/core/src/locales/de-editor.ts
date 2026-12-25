@@ -1168,7 +1168,6 @@ export const messages: Record<string,string> = {
   "The sweep path repeats a point.": "Der Sweep-Pfad enthält einen Punkt doppelt.",
   "An arc of the sweep path needs three different points that are not in one line.": "Ein Bogen des Sweep-Pfads braucht drei verschiedene Punkte, die nicht auf einer Geraden liegen.",
   "A sweep path needs at least two points.": "Ein Sweep-Pfad braucht mindestens zwei Punkte.",
-  "The sweep path has a corner at an arc. Let the arc run on in the direction of its neighbours, or join two straight lines there.": "Der Sweep-Pfad hat an einem Bogen eine Ecke. Lass den Bogen in Richtung seiner Nachbarn weiterlaufen oder verbinde dort zwei gerade Linien.",
   "The sweep path turns back on itself. Open the corner, or round it with an arc.": "Der Sweep-Pfad kehrt auf sich selbst um. Öffne die Ecke oder runde sie mit einem Bogen.",
   "Twist and end size need a path without corners. Round its corners first.": "Verdrehung und Endgröße brauchen einen Pfad ohne Ecken. Runde zuerst die Ecken.",
   "Twist and end size need an open path.": "Verdrehung und Endgröße brauchen einen offenen Pfad.",

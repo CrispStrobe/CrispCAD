@@ -68,10 +68,10 @@ export * from './code-revision.js';
 export {smoothLoftCurves,smoothLoftRing,smoothLoftVolume,smoothLoftSupport,SMOOTH_LOFT_TOLERANCE,twistedLoftQuad,closestLoftOrders} from './code-loft.js';
 export {shapeBoundsBySide} from './kcad-bounds.js';
 export type {SmoothLoftCurves,LoftPairing,LoftSectionOrder} from './code-loft.js';
-export {DEFAULT_SWEEP_STEPS,sweepLayout,sweepPoint,turnsFreely} from './code-sweep.js';
+export {DEFAULT_SWEEP_STEPS,sweepCutBox,sweepLayout,sweepPoint,sweepSections,turnsFreely} from './code-sweep.js';
 export {checkCoil,coilRadius,coilStretch,threadParts,threadProfile,threadVolume} from './code-helix.js';
 export type {CoilDefinition,ThreadDefinition,ThreadEnds,ThreadRequest} from './code-helix.js';
-export type {SweepDefinition,SweepLayout,SweepPath,SweepSegment,SweepStation} from './code-sweep.js';
+export type {SweepCut,SweepDefinition,SweepLayout,SweepPath,SweepSegment,SweepStation} from './code-sweep.js';
 
 export * from "./i18n.js";
 

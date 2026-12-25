@@ -213,6 +213,11 @@ function checkFeature(k:ExactKernel,name:string,feature:EvaluatedExactFeature,so
  within(before-area*lean,before+area*lean,lean);
 }
 
+/** Parts whose volume the kernel gives to about 0.05 % only: cut flat across a bent surface. */
+const rough=new WeakSet<ExactSolid>();
+export const ROUGH_VOLUME=2e-3;
+export const markRough=(solid:ExactSolid):ExactSolid=>{rough.add(solid);return solid;};
+
 /** `k` with joins, cuts and intersections checked: a union holds its largest part and is no more than all of them, and
  * its box is the box around them; a cut takes away at most its tools; a common part fits into every operand. */
 export function checkedKernel(k:ExactKernel):ExactKernel{
@@ -221,7 +226,7 @@ export function checkedKernel(k:ExactKernel):ExactKernel{
  const wrong=(what:string):never=>{throw new ExactKernelError('kernel-failure',what);};
  const union:ExactKernel['union']=(first,...rest)=>{
   const solid=k.union(first,...rest);if(!rest.length)return solid;
-  const parts=[first,...rest],volumes=parts.map(volume),most=volumes.reduce((a,b)=>a+b,0),least=Math.max(...volumes),v=volume(solid),slack=1e-6*most;
+  const parts=[first,...rest],volumes=parts.map(volume),most=volumes.reduce((a,b)=>a+b,0),least=Math.max(...volumes),v=volume(solid),slack=(parts.some(p=>rough.has(p))?ROUGH_VOLUME:1e-6)*most;
   if(v<least-slack)wrong(t`The exact kernel joined ${parts.length} parts into a body of ${v.toPrecision(6)} mm³, less than the largest of them (${least.toPrecision(6)} mm³). Change the order in which they are joined, or export STL.`);
   if(v>most+slack)wrong(t`The exact kernel joined ${parts.length} parts into a body of ${v.toPrecision(6)} mm³, more than all of them together (${most.toPrecision(6)} mm³). Change the order in which they are joined, or export STL.`);
   return solid;

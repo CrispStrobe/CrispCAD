@@ -82,7 +82,7 @@ lines a second bar offers the rules that fit. Blue can still move, dark is settl
 - **Pipe along it** goes on to a pipe or an outline along the curve. Pipes and sweeps, also those along flat sketches, are made again when their line, outline or a parameter changes. One whose script is changed by hand is on its own from then on.
 - **Lay a line onto a body**: the line of a flat sketch goes on, square to the sketch, until it meets the body, and follows its faces to 0.01 mm. It follows the sketch and the shape of the body, not where the body lies. The body cannot be made from the curve. A line that leaves the body and comes back gives a curve for each part (document version 99); **Pipe along it** then makes a pipe on every one. If the number of parts changes later, the line has to be laid on again: this is said, never guessed.
 
-A smooth curve is saved as its points. It runs through them with even curvature and is laid out in true arcs that meet without a corner, so that both kernels and the CAD Script of the pipe use the same line. A line may have at most 256 lines and arcs to be swept along. On the exact kernel a long pipe is made of its two ends and what lies between, sewn together, so that its ends can be rounded and bevelled; a profile that is not round goes in short pieces, because the kernel turns it a little over a long way. Built pipes are kept between requests.
+A smooth curve is saved as its points. It runs through them with even curvature and is laid out in true arcs that meet without a corner, so that both kernels and the CAD Script of the pipe use the same line. A line may have at most 256 lines and arcs to be swept along. On the exact kernel a long pipe is made of its two ends and what lies between, sewn together, so that its ends can be rounded and bevelled; a profile that is not round goes in short pieces, because the kernel turns it a little over a long way. Built pipes are kept between requests. A line may have corners at its arcs too, as where a ball comes out over the edge of a box: they are mitred.
 
 ## On a curved face
 
@@ -123,5 +123,4 @@ Points of a curve are `X,Y,Z`, or `@X,Y,Z` from the one before, then `smooth`, `
 ## Open
 
 - Edges of other bodies: they are not lines to snap to until they are used, and one that was taken stays with the body as it was then: a round added to that body later is not seen.
-- Nothing can be swept along a line with a corner at an arc, as where a ball comes out over the edge of a box: only straight lines meet in corners.
 - A pipe along a long smooth curve still takes about 2 s the first time, a flat profile 5 to 7 s; after that it is kept.

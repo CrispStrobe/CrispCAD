@@ -2,8 +2,8 @@
 // A sweep for programs that have none (OpenSCAD, JSCAD): one polyhedron per outline, put together as the profile was. That
 // gives the same solid, because a sweep keeps apart what is apart in its profile.
 import {t} from './i18n.js';
-import {sweepLayout,sweepPoint} from './code-sweep.js';
-import type {SweepDefinition} from './code-sweep.js';
+import {sweepCutBox,sweepLayout,sweepPoint,sweepSections} from './code-sweep.js';
+import type {SweepDefinition,SweepStation} from './code-sweep.js';
 import type {CodeProfile,CodeShape} from './code.js';
 import type {Vec3} from './document.js';
 
@@ -28,7 +28,24 @@ export function outlineTriangles(ring:readonly P2[]):[number,number,number][]{
  out.push([left[0],left[1],left[2]]);return out;
 }
 function solid(ring:readonly P2[],sweep:SweepDefinition):CodeShape{
- const outline=area(ring)<0?[...ring].reverse():ring,{stations,closed}=sweepLayout(sweep),n=outline.length,points:Vec3[]=stations.flatMap(s=>outline.map(([x,y])=>sweepPoint(s,x,y))),faces:number[][]=[],rows=stations.length;
+ const outline=area(ring)<0?[...ring].reverse():ring,layout=sweepLayout(sweep),row=(s:SweepStation)=>outline.map(([x,y])=>sweepPoint(s,x,y));
+ if(!layout.breaks.length)return tube(outline,layout.stations.map(row),layout.closed);
+ // Corners at arcs: as the mesh kernel makes them (packages/geometry/src/sweep.ts), each section runs on and is cut at the mitre plane.
+ const shapes=sweepSections(layout).map(({stations,begin,end}):CodeShape=>{
+  const rows=stations.map(row),boxes:CodeShape[]=[];
+  for(const [cut,last] of [[begin,false],[end,true]] as const){
+   if(!cut)continue;
+   const edge=last?rows[rows.length-1]:rows[0],{extra,x,y,wide,high,deep}=sweepCutBox(cut,edge.map((p):Vec3=>[p[0]-cut.at[0],p[1]-cut.at[1],p[2]-cut.at[2]])),on=edge.map(p=>p.map((v,i)=>v+cut.along[i]*extra) as Vec3);
+   if(last)rows.push(on);else rows.unshift(on);
+   const corner=(a:number,b:number,c:number)=>cut.at.map((v,i)=>v+x[i]*a*wide+y[i]*b*high+cut.normal[i]*c*deep) as Vec3;
+   boxes.push({kind:'polyhedron',points:[0,1].flatMap(c=>[corner(-1,-1,c),corner(1,-1,c),corner(1,1,c),corner(-1,1,c)]),faces:[[0,2,1],[0,3,2],[4,5,6],[4,6,7],...[0,1,2,3].flatMap(i=>{const n=(i+1)%4;return [[i,n,n+4],[i,n+4,i+4]];})]});
+  }
+  const whole=tube(outline,rows,false);return boxes.length?{kind:'subtract',shapes:[whole,...boxes]}:whole;
+ });
+ return {kind:'union',shapes};
+}
+function tube(outline:readonly P2[],places:readonly (readonly Vec3[])[],closed:boolean):CodeShape{
+ const n=outline.length,points:Vec3[]=places.flat(),faces:number[][]=[],rows=places.length;
  for(let i=0;i<(closed?rows:rows-1);i++)for(let j=0;j<n;j++){
   const a=i*n+j,b=i*n+(j+1)%n,d=(i+1)%rows*n+j,c=(i+1)%rows*n+(j+1)%n;
   if((i+j)%2)faces.push([a,b,d],[b,c,d]);else faces.push([a,b,c],[a,c,d]);
