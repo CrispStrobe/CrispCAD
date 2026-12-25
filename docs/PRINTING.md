@@ -55,4 +55,8 @@ access code and, to start the print, its serial number.
   Secure Transport, because Network.framework cannot carry a TLS session over to another port.
 - A start first asks what the printer is doing; one at work gets neither file nor job. "Started" is said only when the printer reports `PREPARE` or `RUNNING`.
 - The access code is not stored and appears in no process arguments. The printer's certificate is its own and is not checked.
-- Check: `node scripts/verify-bambu.mjs` (macOS) against a simulated printer.
+- From the command line, on any system: `node apps/cli/crispcad.mjs slice part.bcad part.gcode` writes G-code (`--printer`, `--layer`, `--walls`, `--infill`, `--supports`, `--nozzle-temp`, `--bed-temp`, `--objects`), and
+  `node apps/cli/crispcad.mjs print part.bcad 192.168.1.50` slices and stores it on the printer; only `--start` prints it, so clear the bed first. The serial number is read from the printer. The access code is asked for, or read
+  from `--code-file` or `BAMBU_ACCESS_CODE`. The client is `apps/cli/bambu-client.mjs`. MCP has `cad_slice`, but nothing that sends.
+- The G-code sets PLA (210 and 60 °C unless told otherwise); the purge at the start stays at the preset's 250 °C.
+- Checks: `node scripts/verify-bambu.mjs` (macOS, the client of the apps) and `tests/bambu-client.test.ts`, against the same simulated printer.

@@ -11,6 +11,13 @@ Newest first.
 
 ## 2026-12-25
 
+### P47: slicing and Bambu Lab printers from the command line, and Kiri:Moto presets repaired
+`slice <project> <out.gcode>` (MCP `cad_slice`, read-only) and `print <project> <address>`: slices for the printer, sends the file, and starts it only with `--start`. The client is `apps/cli/bambu-client.mjs`, Node's own TLS and no new
+dependency, with the rules of the Swift client of the apps; both run against one simulated printer (`scripts/lib/bambu-simulator.mjs`). The serial number comes from the printer's certificate, so the check that a slice fits the model
+always applies. The access code is typed unseen, or read from a file or the environment, never an argument. MCP can slice but not send. Not tried on a real printer yet.
+Found on the way, in the apps too, and fixed in `packages/editor/src/kiri-slicer.ts`: the **generic Marlin and Klipper presets** wrote `NaN` for every coordinate and neither homed nor heated; the **A1 preset** ignored the chosen
+temperatures (always 220 and 65 °C); reference, hole and sheet bodies were printed as well. G-code with an invalid number is now refused. Checks: `tests/bambu-client.test.ts`, `tests/fdm-slicer.test.ts` (every preset), `scripts/verify-bambu.mjs`.
+
 ### P49, last part: domes and split faces (document version 109)
 Both on the kernel as it is (0.1.25). **Dome** (`dome-faces`, `packages/exact/src/dome-faces.ts`): a round face gets a cap of a sphere, up to half a ball; a face between three to eight straight sides gets the product of
 the distances to its sides, an exact Bezier surface that is zero on every side and has one summit. A negative height hollows. Holes and rounded corners go through the dome. Refused with the reason: corners that point inward,

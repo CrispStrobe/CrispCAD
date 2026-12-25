@@ -4,15 +4,18 @@
 // has the same writer lock, validation, size limits and atomic history append.
 import {resolve,basename,dirname,join} from 'node:path';
 import {readFile,writeFile,stat} from 'node:fs/promises';
-import {t,setLocale,getLocale} from '@brickwright/cad-core';
+import {t,setLocale,getLocale,bambuSliceProblem} from '@brickwright/cad-core';
 import {packLdrawModel} from '@brickwright/cad-geometry';
 import {createCodeHost} from '../mcp/host.mjs';
+import {checkPrinter,gcodeFileName,printerSerial,sendToBambu} from './bambu-client.mjs';
 
 const usage=()=>t('CrispCAD CLI\nnode apps/cli/crispcad.mjs commands\nnode apps/cli/crispcad.mjs run <project.bcad> "<command>" ["<command>" ...] [--dry-run] [--out <directory>]\nnode apps/cli/crispcad.mjs inspect|interference|printability|measure <project.bcad>\nnode apps/cli/crispcad.mjs drawing <project.bcad> <out.pdf|out.svg|out.dxf> [--sheet <id or title>] [--scale 1:2] [--mesh] [--no-dimensions] [--dxf r12|r2000] [--no-hidden] [--zones]\nnode apps/cli/crispcad.mjs manufacturing <project.bcad> [--process fdm|cnc|laser|molding|sheet-metal] [--tool <mm>] [--axes +z,+x] [--depth-ratio <n>] [--min-drill <mm>] [--dogbones] [--pull +z] [--draft <deg>] [--min-wall <mm>] [--max-wall <mm>] [--variation <fraction>] [--min-radius <mm>] [--max-radius <mm>] [--edge-break none|external|internal|all] [--bend-ratio <n>] [--flange <n>] [--k-factor <n>] [--mesh]\nnode apps/cli/crispcad.mjs materials <project.bcad> [--exact]\nnode apps/cli/crispcad.mjs blends <project.bcad>\nnode apps/cli/crispcad.mjs evidence <project.bcad> [<file.step>]\nnode apps/cli/crispcad.mjs step <project.bcad> <file.step>\nnode apps/cli/crispcad.mjs import <project.bcad> <file.step|file.igs|part.cadcode|model.kcad.ts|model.kcad.js|model.scad|model.jscad> [--dry-run]\nnode apps/cli/crispcad.mjs mechanism <project.bcad> [joint] [--range <from>,<to>] [--steps <n>] [--clearance <mm>]\nnode apps/cli/crispcad.mjs assembly <project.bcad>\nOptions: --locale en|de. Output is JSON on stdout. measure, blends, evidence, step, import and the commands fillet, chamfer, shell and recompute exact use the exact B-rep kernel; --out writes files that commands produce, such as export step.\n')
  +t('node apps/cli/crispcad.mjs call [<project.bcad>] <tool> [\'<json>\'] [--out <directory>]\n')
  +t('node apps/cli/crispcad.mjs render <project.bcad> <out.png> [--views iso,top,front,right,back,left,bottom] [--size <px>]\n')
  +t('node apps/cli/crispcad.mjs stl <project.bcad> <out.stl> [--notes "<modification notes>"]\n')
  +t('node apps/cli/crispcad.mjs 3mf <project.bcad> <out.3mf> [--notes "<modification notes>"]\n')
+ +t('node apps/cli/crispcad.mjs slice <project.bcad> <out.gcode> [--printer bambu-a1|bambu-p1s|prusa-mk3s|prusa-mini|creality-ender3|generic-marlin|generic-klipper] [--layer <mm>] [--walls <n>] [--infill <percent>] [--supports] [--nozzle-temp <C>] [--bed-temp <C>] [--objects <id>,<id>...]\n')
+ +t('node apps/cli/crispcad.mjs print <project.bcad> <printer address> [--start] [--name <file>] [--code-file <file>] [--serial <number>] [the options of slice]: slices for a Bambu Lab printer in the local network and stores the file on it; only --start prints it, so clear the bed first. The LAN access code is asked for, or read from --code-file or BAMBU_ACCESS_CODE.\n')
  +t('node apps/cli/crispcad.mjs bom <project.bcad> [--exact] [--csv <out.csv>]\n')
  +t('node apps/cli/crispcad.mjs instructions <project.bcad> <out.pdf> [--locale de] [--paper a4|a5|letter] [--white] [--dpi <72..300>] [--per-page 1|2|auto] [--title <text>] [--non-commercial]: the building instructions booklet; run <project.bcad> "steps new" makes steps to order by hand\n')
  +t('node apps/cli/crispcad.mjs obj <project.bcad> <out.obj> (writes out.obj and out.mtl)\n')
@@ -37,6 +40,7 @@ let nonCommercial=false;
 let firstLayerBevelMm;
 const ldraw={},ldrawHeader={};let ldrawLibrary,creditsPath;
 const printability={},interference={},render={},booklet={};
+const slice={},printer={},sliceNumbers={'--layer':'layerMm','--walls':'walls','--infill':'infillPercent','--nozzle-temp':'nozzleC','--bed-temp':'bedC'};
 // Manufacturing check options (read-only; the CLI's "manufacturing" verb).
 const drawing={},check={},mechanism={},numberOptions={'--bend-ratio':'minBendRadiusRatio','--flange':'minFlangeThicknesses','--k-factor':'kFactor','--tool':'toolDiameterMm','--min-wall':'minWallMm','--min-radius':'minRadiusMm','--max-radius':'maxRadiusMm','--nozzle':'nozzleMm','--min-hole':'minHoleMm','--min-drill':'minDrillMm','--depth-ratio':'maxPocketDepthRatio','--draft':'minDraftDeg','--max-wall':'maxWallMm','--variation':'wallVariation'};
 for(let i=0;i<argv.length;i++){
@@ -86,6 +90,13 @@ for(let i=0;i<argv.length;i++){
  else if(argv[i]==='--by-colour')ldraw.split='colour';
  else if(argv[i]==='--credits'&&argv[i+1])creditsPath=resolve(argv[++i]);
  else if(['--title','--author','--license'].includes(argv[i])&&argv[i+1])ldrawHeader[argv[i].slice(2)]=argv[++i];
+ else if(Object.hasOwn(sliceNumbers,argv[i])&&argv[i+1])slice[sliceNumbers[argv[i]]]=Number(argv[++i]);
+ else if(argv[i]==='--supports')slice.supports=true;
+ else if(argv[i]==='--printer'&&argv[i+1])slice.printer=argv[++i];
+ else if(argv[i]==='--start')printer.start=true;
+ else if(argv[i]==='--name'&&argv[i+1])printer.name=argv[++i];
+ else if(argv[i]==='--serial'&&argv[i+1])printer.serial=argv[++i].trim();
+ else if(argv[i]==='--code-file'&&argv[i+1])printer.codeFile=resolve(argv[++i]);
  else if(argv[i]==='--no-geometry')noGeometry=true;
  else if(argv[i]==='--paper'&&['a4','a5','letter'].includes(argv[i+1]))booklet.paper=argv[++i];
  else if(argv[i]==='--white')booklet.background='white';
@@ -101,8 +112,8 @@ if(positional[0]==='call'&&positional[1]&&/^cad_/.test(positional[1]))positional
 if(positional[0]==='source'&&(positional[1]==='get'||positional[1]==='apply'))[positional[1],positional[2]]=[positional[2],positional[1]];
 const [verb,project,...commands]=positional;
 const tools={inspect:'cad_inspect',interference:'cad_check_interference',printability:'cad_check_printability',measure:'cad_measure_exact',manufacturing:'cad_check_manufacturing',mechanism:'cad_check_mechanism',assembly:'cad_assembly',materials:'cad_inspect_materials',blends:'cad_surface_blends'};
-const counts={instructions:[1,1],sweep:[0,8],diff:[0,1],'3mf':[1,1],dat:[1,1],obj:[1,1],urdf:[1,1],mjcf:[1,1],sdf:[1,1],bom:[0,0],step:[1,1],import:[1,1],drawing:[1,1],evidence:[0,1],render:[1,1],stl:[1,1],call:[1,2],source:[1,2],run:[1,Infinity]};
-const known=['instructions','commands','run','sweep','diff','3mf','dat','obj','urdf','mjcf','sdf','bom','step','import','drawing','evidence','call','render','stl','source',...Object.keys(tools)];
+const counts={instructions:[1,1],sweep:[0,8],diff:[0,1],'3mf':[1,1],dat:[1,1],obj:[1,1],urdf:[1,1],mjcf:[1,1],sdf:[1,1],bom:[0,0],step:[1,1],import:[1,1],drawing:[1,1],evidence:[0,1],render:[1,1],stl:[1,1],slice:[1,1],print:[1,1],call:[1,2],source:[1,2],run:[1,Infinity]};
+const known=['instructions','commands','run','sweep','diff','3mf','dat','obj','urdf','mjcf','sdf','bom','step','import','drawing','evidence','call','render','stl','slice','print','source',...Object.keys(tools)];
 const [least,most]=counts[verb]??[0,Infinity];
 if(!verb||!known.includes(verb)||verb!=='commands'&&verb!=='call'&&!project||commands.length<least||commands.length>most||verb==='diff'&&(commands.length===1)===(diffRevision!==undefined)||verb==='source'&&!(commands[0]==='get'&&commands.length<=2||commands[0]==='apply'&&commands.length===2)){process.stderr.write(usage());process.exit(1);}
 // diff a.bcad b.bcad: the host opens b (the later state) and compares it with a; neither file is changed,
@@ -126,6 +137,15 @@ async function writeFiles(value){
   return;
  }
  for(const item of Object.values(value))await writeFiles(item);
+}
+/** The LAN access code: from a file or the environment, else asked for without showing it. Never an argument, which other programs can read. */
+async function accessCode(){
+ if(printer.codeFile)return (await readFile(printer.codeFile,'utf8')).trim();
+ if(process.env.BAMBU_ACCESS_CODE)return process.env.BAMBU_ACCESS_CODE.trim();
+ const input=process.stdin;if(!input.isTTY)throw new Error(t('Give the LAN access code in a file (--code-file) or in BAMBU_ACCESS_CODE; it is on the printer\'s screen, in the network settings.'));
+ process.stderr.write(t('LAN access code: '));input.setRawMode(true);input.resume();
+ try{return await new Promise((done,fail)=>{let typed='';input.on('data',bytes=>{for(const c of bytes.toString('utf8')){if(c==='\r'||c==='\n')return done(typed.trim());if(c==='\u0003')return fail(new Error(t('Cancelled')));typed=c==='\u007f'?typed.slice(0,-1):typed+c;}});});}
+ finally{input.setRawMode(false);input.pause();input.removeAllListeners('data');process.stderr.write('\n');}
 }
 let code=0;
 try{
@@ -164,6 +184,25 @@ try{
   const files=exported.files??[exported],written=[];
   for(const [index,file] of files.entries()){const bytes=Buffer.from(file.base64,'base64'),target=index?`${path}.attribution.json`:path;await writeFile(target,bytes);written.push({name:file.name,mime:file.mime,path:target,bytes:bytes.length});}
   result={...(exported.files?{format:exported.format,distribution:exported.distribution}:{}),files:written};
+ }
+ else if(verb==='slice'){
+  const path=resolve(commands[0]),{base64,name:_name,...rest}=await host.call('cad_slice',{...slice,...(objectIds?{objectIds}:{})}),bytes=Buffer.from(base64,'base64');
+  await writeFile(path,bytes);result={...rest,path,bytes:bytes.length};
+ }
+ else if(verb==='print'){
+  // Everything that can be wrong is found before the code is asked for, and the code before anything is sent.
+  const [address]=commands;checkPrinter({host:address,serial:printer.serial});
+  const wanted={engine:'kiri',printerProfile:slice.printer??'bambu-a1'},early=bambuSliceProblem(wanted,printer.serial);if(early)throw new Error(early);
+  // The number the printer names itself decides, so that a mistyped one cannot let another model's G-code through.
+  const own=await printerSerial(address),serial=own||printer.serial||'';
+  if(own&&printer.serial&&own.toUpperCase()!==printer.serial.toUpperCase())throw new Error(t`The printer at ${address} has the serial number ${own}.`);
+  const problem=bambuSliceProblem(wanted,serial);if(problem)throw new Error(problem);
+  const {base64,name:_name,...rest}=await host.call('cad_slice',{...slice,...(objectIds?{objectIds}:{})});
+  if(!rest.fitsBed)throw new Error(rest.warnings.join(' '));
+  const bytes=Buffer.from(base64,'base64'),name=gcodeFileName(printer.name??basename(project).replace(/\.bcad$/i,''));
+  const sent=await sendToBambu({host:address,accessCode:await accessCode()},bytes,{name,serial,start:printer.start===true});
+  result={...rest,address,...(serial?{serial}:{}),filename:sent.filename,bytes:bytes.length,sent:true,started:sent.started,...(sent.note?{note:sent.note==='unconfirmed'?t('The printer did not confirm the start; look at its screen.'):sent.note}:{})};
+  if(printer.start&&!sent.started)code=1;
  }
  else if(verb==='3mf'){
   const {base64,...rest}=await host.call('cad_export_3mf',{...(firstLayerBevelMm?{firstLayerBevelMm}:{}),...(notes?{modificationNotes:notes}:{}),...(nonCommercial?{nonCommercial:true}:{}),...(objectIds?{objectIds}:{})}),path=resolve(commands[0]),bytes=Buffer.from(base64,'base64');

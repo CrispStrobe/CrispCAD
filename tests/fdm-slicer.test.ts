@@ -9,7 +9,7 @@ import {
   uploadGcodeToLanPrinter,
 } from '@brickwright/cad-core';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
-import { sliceBodiesWithKiri } from '../packages/editor/src/kiri-slicer.js';
+import { KIRI_PRINTER_PROFILES, sliceBodiesWithKiri } from '../packages/editor/src/kiri-slicer.js';
 import type { GeometryKernel } from '@brickwright/cad-geometry';
 
 let kernel: GeometryKernel;
@@ -111,6 +111,39 @@ describe('Built-in clean-room FDM slicer (PLAN.md P42)', () => {
     expect(sliced.layers[0].segments.length).toBeGreaterThan(0);
     expect(sliced.layers[0].segments.length % 6).toBe(0);
   });
+
+  it('prints with the chosen temperatures with every printer preset', async () => {
+    const s = createCadSession();
+    s.add({ kind: 'box', size: [10, 2, 10] }, { name: 'Plate' });
+    const { bodies } = kernel.evaluate(s.state.document);
+    for (const { id } of KIRI_PRINTER_PROFILES) {
+      const { gcode } = await sliceBodiesWithKiri(bodies, { engine: 'kiri', printerProfile: id, nozzleTempC: 243, bedTempC: 77 });
+      // What is set last before the first layer is what the part is printed with.
+      const start = gcode.slice(0, /^;.*(?:layer 0|layer num\/total_layer_count: 1\/|LAYER:0)/im.exec(gcode)?.index ?? gcode.search(/^; feature/m));
+      const set = (pattern: RegExp) => [...start.matchAll(pattern)].map(m => Number(m[1])).filter(Boolean);
+      expect(set(/^M10[49] S(\d+)/gm).at(-1), id).toBe(243);
+      expect(set(/^M1[49]0 S(\d+)/gm), id).toSatisfy((all: number[]) => all.length > 0 && all.every(t => t === 77));
+      expect(start, id).toMatch(/^G28\b/m);
+      const moves = [...gcode.slice(start.length).matchAll(/^G1 X(\S+) Y(\S+)/gm)];
+      expect(moves.length, id).toBeGreaterThan(20);
+      expect(gcode.replace(/;.*/g, ''), id).not.toMatch(/NaN|undefined|Infinity/);
+      expect(gcode.replace(/;.*/g, ''), id).toMatch(/M104 S0[\s\S]*$/);
+      expect(start, id).not.toMatch(/\{(?:bed_)?temp\}/);
+    }
+  }, 60_000);
+
+  it('leaves out bodies that are not printed', async () => {
+    const s = createCadSession();
+    s.add({ kind: 'box', size: [10, 2, 10] }, { name: 'Plate' });
+    const { bodies } = kernel.evaluate(s.state.document);
+    const plain = await sliceBodiesWithKiri(bodies, { printerProfile: 'generic-marlin' });
+    const other = { ...bodies[0], id: 'other', positions: bodies[0].positions.map((v, i) => i % 3 === 0 ? v + 30 : v) };
+    for (const kind of ['reference', 'hole', 'sheet']) {
+      const sliced = await sliceBodiesWithKiri([...bodies, { ...other, [kind]: true }] as typeof bodies, { printerProfile: 'generic-marlin' });
+      expect(sliced.stats.boundsMm, kind).toEqual(plain.stats.boundsMm);
+    }
+    await expect(sliceBodiesWithKiri([{ ...other, reference: true }] as typeof bodies, {})).rejects.toThrow('Build a solid');
+  }, 60_000);
 });
 
 describe('LAN 3D printer upload client (PLAN.md P42)', () => {

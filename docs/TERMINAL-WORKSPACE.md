@@ -585,6 +585,7 @@ also carries the command palette label, search keywords and availability flag.
 | Command palette | Labels, order, keywords, availability (`requires`), and search by alias (`erase`, `del`, `dup`, `zoom`, `join`, …) |
 | MCP | `cad_list_commands` and `cad_run_commands` (see [MCP](MCP.md#shared-command-vocabulary)) |
 | CLI | `node apps/cli/crispcad.mjs run <project.bcad> "<command>" …` |
+| CLI, printing | `node apps/cli/crispcad.mjs slice <project.bcad> <out.gcode>`, `… print <project.bcad> <printer address>` ([Bambu Lab printers](PRINTING.md#bambu-lab-printers)) |
 
 The terminal still prompts for missing arguments; the shared
 `prepareCommand(session, name)` returns those prompts and the executor, so a

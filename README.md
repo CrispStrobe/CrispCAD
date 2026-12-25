@@ -35,7 +35,7 @@ CrispCAD is also the CAD editor of our **CrispWright** app ([integration](docs/I
 - **Assemblies**: mates, linked copies, configurations, exploded views, interference checks, parts lists and a [simulation](docs/PHYSICS.md) with motors.
 - **Drawings** with views from exact edges, dimensions, tolerances and a hole table, as PDF, SVG, DXF or DWG.
 - **3D printing**: printability check, printer profiles and fits, joints for printed parts, splitting to fit the bed, filament and time,
-  and sending to Bambu Lab printers on the local network from the Mac and iPad apps, not yet tried on a real printer ([printing](docs/PRINTING.md)).
+  and sending to Bambu Lab printers on the local network from the Mac and iPad apps and the command line, not yet tried on a real printer ([printing](docs/PRINTING.md)).
 - **Files**: STEP, IGES, FreeCAD, STL, 3MF, KiCad boards, [LDraw](docs/LDRAW.md), OpenSCAD and JSCAD. Exports carry the credits of the models in them.
 - In English and German, with mouse, trackpad, touch and Pencil.
 

@@ -79,12 +79,14 @@ function roleFromKiriType(type: string | undefined): number {
 }
 
 export async function sliceBodiesWithKiri(
-  bodies: readonly BodyMesh[],
+  allBodies: readonly BodyMesh[],
   rawSettings: Partial<FdmSliceSettings> = {},
 ): Promise<FdmSliceResult> {
   const settings = normalizeFdmSettings(rawSettings);
   const { engine, profiles } = await loadKiriEngine();
   const { FDM, newWidget, conf, POLY } = engine;
+  // As the built-in slicer: reference, hole and sheet bodies are not printed.
+  const bodies = allBodies.filter(b => !b.reference && !b.hole && !b.sheet);
 
   // Merge all solid body triangles in Z-up Kiri coordinates: (x, y, z)_cad -> (x, -z, y)_kiri.
   let totalTris = 0;
@@ -145,6 +147,19 @@ export async function sliceBodiesWithKiri(
     structuredClone(conf.defaults.fdm.d),
     chosenProfile?.device ? structuredClone(chosenProfile.device) : {},
   ) as Record<string, unknown>;
+  // The A1 preset writes its printing temperatures as numbers where every other preset asks for the chosen ones.
+  if (profileId === 'bambu-a1' && Array.isArray(device.gcodePre)) device.gcodePre = device.gcodePre.map(line => String(line)
+    .replace(/^(M10[49]) S220\b/, '$1 S{temp}').replace(/^(M1[49]0) S65\b/, '$1 S{bed_temp}'));
+  // The generic presets name the nozzle values differently, which made every coordinate NaN, and neither home nor heat.
+  if (Array.isArray(device.extruders)) device.extruders = device.extruders.map((one: Record<string, unknown>) => ({
+    ...one, extFilament: one.extFilament ?? one.filament ?? 1.75, extNozzle: one.extNozzle ?? one.nozzle ?? 0.4,
+    extOffsetX: one.extOffsetX ?? one.offset_x ?? 0, extOffsetY: one.extOffsetY ?? one.offset_y ?? 0,
+  }));
+  if (!Array.isArray(device.gcodePre) || !device.gcodePre.length) {
+    const bed = settings.bedTempC > 0;
+    device.gcodePre = ['G21', 'G90', 'M83', ...(bed ? ['M140 S{bed_temp}'] : []), 'M104 S{temp}', 'G28', ...(bed ? ['M190 S{bed_temp}'] : []), 'M109 S{temp}', 'G92 E0', 'G1 Z5 F3000'];
+    device.gcodePost = [`G1 Z${Math.min(Number(device.maxHeight ?? 250), sizeZ + 10).toFixed(2)} F1200`, 'M104 S0', 'M140 S0', 'M107', 'M84'];
+  }
 
   const bedW = Number(device.bedWidth ?? settings.bedSizeMm[0]);
   const bedD = Number(device.bedDepth ?? settings.bedSizeMm[1]);
@@ -236,6 +251,7 @@ export async function sliceBodiesWithKiri(
       if (line !== undefined) chunks.push(line);
     });
     const gcode = chunks.join('\n') + '\n';
+    if (/^[^;\n]*(?:NaN|Infinity|undefined)/m.test(gcode)) throw new Error('Kiri:Moto produced invalid G-code');
 
     // Convert Kiri:Moto print.output layers back into CrispCAD Y-up world preview segments.
     const layers: SlicerLayerPreview[] = [];
