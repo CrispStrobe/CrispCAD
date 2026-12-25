@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// All-PLA Chemical Lab Stand — All-PLA Desk Edge C-Clamp.
+// Optional zero-ballast anchor: slides onto base.cadcode's dovetail rail and clamps onto desks
+// up to 42 mm thick using a captive-nut.cadcode + thumbscrew.cadcode (--param shaft_length=34).
+// Prints flat on its side on Z=0 so continuous filament loops wrap the entire C-frame (zero supports).
+// Units: mm, Z up in print orientation.
+
+param throat_height: mm = 42;
+param throat_depth: mm = 44;
+param spine_thickness: mm = 16;
+param clamp_width: mm = 25;
+param dovetail_play: mm = 0.15 fit "Dovetail play";
+
+const arm_h = 15 mm;
+const outer_x = spine_thickness + throat_depth;
+const top_y = throat_height + arm_h;
+const screw_x = spine_thickness + throat_depth - 14 mm;
+const dock_half = 8 mm + dovetail_play;
+const dock_depth = 6 mm + dovetail_play;
+const dock_flare = 1.6 mm;
+
+// Monolithic C-frame profile lying flat in XY, extruded 25 mm along Z.
+let frame = extrudeProfile(
+  clamp_width,
+  polygon2d([
+    [0, -arm_h],
+    [outer_x, -arm_h],
+    [outer_x, 0],
+    [spine_thickness + 6 mm, 0],
+    [spine_thickness, 6],
+    [spine_thickness, throat_height - 6 mm],
+    [spine_thickness + 6 mm, throat_height],
+    [outer_x, throat_height],
+    [outer_x, top_y],
+    [0, top_y]
+  ])
+);
+
+// Captive nut pocket open on +Z (2.5 mm floor on Z=0..2.5) + 43-deg teardrop Ø14.8 mm clearance bore (zero overhangs).
+let screw_bore_2d = rotate2d(180, teardrop2d(7.4, 43));
+let nut_pocket = move([screw_x, -arm_h / 2, (clamp_width + 2.5 mm) / 2 + 0.5 mm], box(19.2, 10.8, clamp_width - 1.5 mm));
+let screw_bore = move([screw_x, -arm_h - 1 mm, clamp_width / 2], rotate([-90, 0, 0], extrudeProfile(arm_h + 2 mm, screw_bore_2d)));
+
+// Dovetail docking groove on the front face of the upper arm (x = outer_x) matching base.cadcode's side rail.
+let dock_cut = move([outer_x, throat_height + arm_h / 2, -0.5],
+  extrudeProfile(
+    clamp_width + 1 mm,
+    polygon2d([
+      [0.5, -dock_half],
+      [0.5, dock_half],
+      [-dock_depth, dock_half + dock_flare],
+      [-dock_depth, -dock_half - dock_flare]
+    ])
+  )
+);
+
+return subtract(frame, nut_pocket, screw_bore, dock_cut);

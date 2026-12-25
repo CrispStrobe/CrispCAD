@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// All-PLA Chemical Lab Stand — 6-Tube Modular Rack Base & Drying Station.
+// Holds 6 x Ø21 mm test tubes + 2 pipettes/stirring rods, with 3 angled 45-deg drying pegs
+// and a rear dovetail docking groove that slides directly onto base.cadcode's side rail.
+// Prints flat on Z=0 with zero supports.
+// Units: mm, Z up in print orientation.
+
+param tube_od: mm = 21;
+param tube_count: scalar = 6;
+param tube_pitch: mm = 29;
+param base_height: mm = 14;
+param dovetail_play: mm = 0.15 fit "Dovetail play";
+
+const rack_width = tube_count * tube_pitch + 54 mm;
+const rack_depth = 58 mm;
+const cup_r = tube_od / 2 + 0.6 mm;
+const first_x = -((tube_count - 1) * tube_pitch) / 2 - 9.5 mm;
+const leg_x = rack_width / 2 - 10 mm;
+const leg_dt_w = 10 mm;
+const leg_dt_d = 14 mm;
+const leg_dt_flare = 2.4 mm;
+const dock_half = 8 mm + dovetail_play;
+const dock_depth = 6 mm + dovetail_play;
+const dock_flare = 1.6 mm;
+
+// Rounded base block (228 x 58 x 14 mm).
+let slab = extrudeProfile(
+  base_height,
+  offset2d(6, true, 16, rectangle2d(rack_width - 12 mm, rack_depth - 12 mm, true))
+);
+
+// 3 angled 42-deg drying pegs along the rear edge (base buried inside slab, <= 45 deg = zero unsupported overhang!).
+let one_peg = move([0, rack_depth / 2 - 8 mm, base_height - 5 mm],
+  rotate([-42, 0, 0], move([0, 0, 25], cylinder(4.2, 50, 32)))
+);
+let drying_pegs = forRange(k, -1, 1, 1, move([k * 52 mm - 9.5 mm, 0, 0], one_peg));
+
+// 6 bottom tube cups (6 mm deep, slight tapered bottom for centering round-bottom test tubes).
+let tube_cups = forRange(i, 0, tube_count - 1, 1,
+  move([first_x + i * tube_pitch, -4, base_height - 2.5 mm],
+    frustum(cup_r - 1.5 mm, cup_r, 6, 48))
+);
+
+// 2 pipette / stirring rod resting dimples on the +X end (clear of +leg_x dovetail socket).
+let pipette_cups = union(
+  move([first_x + tube_count * tube_pitch - 7 mm, 6, base_height - 2.5 mm], cylinder(5, 6, 32)),
+  move([first_x + tube_count * tube_pitch - 7 mm, -12, base_height - 2.5 mm], cylinder(5, 6, 32))
+);
+
+// Two vertical 15-deg dovetail sockets at x = +-leg_x for tube-rack-top.cadcode legs.
+let one_socket = extrudeProfile(
+  base_height,
+  polygon2d([
+    [-(leg_dt_w / 2 + dovetail_play), -leg_dt_d / 2 - dovetail_play],
+    [(leg_dt_w / 2 + dovetail_play), -leg_dt_d / 2 - dovetail_play],
+    [(leg_dt_w / 2 + leg_dt_flare + dovetail_play), leg_dt_d / 2 + dovetail_play],
+    [-(leg_dt_w / 2 + leg_dt_flare + dovetail_play), leg_dt_d / 2 + dovetail_play]
+  ])
+);
+let leg_sockets = union(
+  move([-leg_x, -4, 4], one_socket),
+  move([leg_x, -4, 4], one_socket)
+);
+
+// Rear dovetail docking groove on -Y edge to slide onto base.cadcode's +Y rail.
+let dock_cut = move([0, -rack_depth / 2, -0.5],
+  extrudeProfile(
+    base_height + 1 mm,
+    polygon2d([
+      [-dock_half, -0.5],
+      [dock_half, -0.5],
+      [dock_half + dock_flare, dock_depth],
+      [-dock_half - dock_flare, dock_depth]
+    ])
+  )
+);
+
+return subtract(union(slab, drying_pegs), tube_cups, pipette_cups, leg_sockets, dock_cut);

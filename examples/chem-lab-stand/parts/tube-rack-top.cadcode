@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// All-PLA Chemical Lab Stand — 6-Tube Modular Rack Upper Deck & Legs.
+// Prints UPSIDE DOWN (upper deck flat on Z=0, side legs rising along +Z) for ZERO overhangs and ZERO supports!
+// Flip 180 deg about X and slide its two dovetail legs straight into tube-rack-base.cadcode.
+// Units: mm, Z up in print orientation.
+
+param tube_od: mm = 21;
+param tube_count: scalar = 6;
+param tube_pitch: mm = 29;
+param deck_thickness: mm = 8;
+param leg_height: mm = 68;
+param tenon_depth: mm = 9.5;
+
+const rack_width = tube_count * tube_pitch + 54 mm;
+const rack_depth = 52 mm;
+const bore_r = tube_od / 2 + 1.0 mm;
+const first_x = -((tube_count - 1) * tube_pitch) / 2 - 9.5 mm;
+const leg_x = rack_width / 2 - 10 mm;
+const leg_dt_w = 10 mm;
+const leg_dt_d = 14 mm;
+const leg_dt_flare = 2.4 mm;
+
+// Rounded upper deck plate on Z = 0 .. deck_thickness.
+let deck = extrudeProfile(
+  deck_thickness,
+  offset2d(6, true, 16, rectangle2d(rack_width - 12 mm, rack_depth - 12 mm, true))
+);
+
+// Two sturdy upright side legs with 15-deg dovetail cross-section rising straight along +Z (0-deg overhang!).
+// Mirror Y in print orientation so after 180-deg X-flip the dovetail orientation matches tube-rack-base.cadcode!
+let one_leg = extrudeProfile(
+  leg_height + tenon_depth + 0.5 mm,
+  polygon2d([
+    [-(leg_dt_w / 2 + leg_dt_flare), -leg_dt_d / 2],
+    [(leg_dt_w / 2 + leg_dt_flare), -leg_dt_d / 2],
+    [leg_dt_w / 2, leg_dt_d / 2],
+    [-leg_dt_w / 2, leg_dt_d / 2]
+  ])
+);
+let legs = union(
+  move([-leg_x, 4, deck_thickness - 0.5 mm], one_leg),
+  move([leg_x, 4, deck_thickness - 0.5 mm], one_leg)
+);
+// Reinforced shoulders up to leg_height, leaving pure dovetail tenons protruding cleanly at the tips.
+let one_shoulder = extrudeProfile(leg_height + 0.5 mm, offset2d(2, true, 8, rectangle2d(12, 16, true)));
+let shoulders = union(
+  move([-leg_x, 4, deck_thickness - 0.5 mm], one_shoulder),
+  move([leg_x, 4, deck_thickness - 0.5 mm], one_shoulder)
+);
+let legs_and_shoulders = union(legs, shoulders);
+
+// 6 generous Ø23 mm bores (for Ø21 mm test tubes + flared rims) + 2 Ø9.6 mm pipette bores.
+// Mirrored in Y (+4) so after 180-deg X-flip they align dead-center over the bottom cups at y=-4!
+let tube_bores = forRange(i, 0, tube_count - 1, 1,
+  move([first_x + i * tube_pitch, 4, deck_thickness / 2], cylinder(bore_r, deck_thickness + 2 mm, 48))
+);
+let pipette_bores = union(
+  move([first_x + tube_count * tube_pitch - 7 mm, -6, deck_thickness / 2], cylinder(4.8, deck_thickness + 2 mm, 32)),
+  move([first_x + tube_count * tube_pitch - 7 mm, 12, deck_thickness / 2], cylinder(4.8, deck_thickness + 2 mm, 32))
+);
+
+return subtract(union(deck, legs_and_shoulders), tube_bores, pipette_bores);

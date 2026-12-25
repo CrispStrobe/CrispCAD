@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// All-PLA Chemical Lab Stand — Snap-On Mast Tubing & Pipette Clip.
+// Clips onto the 16x16 mm chamfered mast (with rubber-band retention hooks) and guides Ø6 mm
+// glass/silicone delivery tubing or holds a dropper/thermometer cleanly along the stand.
+// Units: mm, Z up in print orientation (flat on bed, zero supports).
+
+param mast_size: mm = 16;
+param mast_chamfer: mm = 3;
+param clip_play: mm = 0.2;
+param tube_id: mm = 6.4;
+param height: mm = 14;
+
+const m_half = mast_size / 2 + clip_play;
+const wall = 3.2 mm;
+
+// Outer C-body gripping the mast + side saddle holding a Ø6.4 mm delivery tube or pipette.
+return extrudeProfile(
+  height,
+  subtract2d(
+    union2d(
+      offset2d(3, true, 12, rectangle2d(mast_size + 2 * wall - 4 mm, mast_size + 2 * wall - 4 mm, true)),
+      move2d(15, 0, rectangle2d(14, 9, true)),
+      move2d(22, 0, circle2d(tube_id / 2 + 3.2 mm, 36)),
+      move2d(-12.5, 9.5, circle2d(2.5, 24)),
+      move2d(-12.5, -9.5, circle2d(2.5, 24))
+    ),
+    polygon2d([
+      [m_half - mast_chamfer, -m_half],
+      [m_half, -m_half + mast_chamfer],
+      [m_half, m_half - mast_chamfer],
+      [m_half - mast_chamfer, m_half],
+      [-m_half + mast_chamfer, m_half],
+      [-m_half, m_half - mast_chamfer],
+      [-m_half, -m_half + mast_chamfer],
+      [-m_half + mast_chamfer, -m_half]
+    ]),
+    move2d(-m_half - 4 mm, 0, rectangle2d(10, 12, true)),
+    move2d(22, 0, circle2d(tube_id / 2, 36)),
+    move2d(27, 0, rectangle2d(8, tube_id * 0.72, true))
+  )
+);

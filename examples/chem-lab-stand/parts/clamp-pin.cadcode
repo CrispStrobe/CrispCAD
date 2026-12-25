@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// All-PLA Chemical Lab Stand — Horizontal-Printed Flanged Clamp Pivot Pin.
+// Prints flat on Z=0 with a small bottom/top flat so continuous layers resist shear across the jaw hinge.
+// A tiny notch near the tip accepts a looped rubber band to keep the pin captive.
+// Units: mm, Z up in print orientation.
+
+param pin_diameter: mm = 6;
+param pin_length: mm = 26;
+param head_diameter: mm = 11;
+param head_thickness: mm = 3;
+
+const r = pin_diameter / 2;
+const flat_h = pin_diameter * 0.7;
+
+let head = move([-head_thickness / 2, 0, flat_h / 2],
+  rotate([0, 90, 0], cylinder(head_diameter / 2, head_thickness, 36))
+);
+let shaft = move([pin_length / 2 - 0.5 mm, 0, flat_h / 2],
+  rotate([0, 90, 0], cylinder(r, pin_length + 0.5 mm, 36))
+);
+let tip = move([pin_length + 0.75 mm, 0, flat_h / 2],
+  rotate([0, 90, 0], frustum(r, r - 1 mm, 1.5, 36))
+);
+let slab = move([pin_length / 2, 0, flat_h / 2], box(pin_length + 12 mm, head_diameter + 4 mm, flat_h));
+let keeper_groove = move([pin_length - 2.2 mm, 0, flat_h / 2],
+  rotate([0, 90, 0], subtract(cylinder(r + 1 mm, 1.8, 36), cylinder(r - 0.9 mm, 2.2, 36)))
+);
+
+return subtract(intersect(union(head, shaft, tip), slab), keeper_groove);

@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// All-PLA Chemical Lab Stand — Flat-Printed Notched Mast / Cross-Arm.
+// Prints horizontally on Z=0 so continuous filament lines run along the entire bending length.
+// 16x16 mm octagonal/chamfered-square profile prevents rotation; 10 mm V-detents stop vertical slip.
+// Use default length=220 for upright mast, or --param length=140 for horizontal cross-arm.
+// Units: mm, Z up in print orientation.
+
+param length: mm = 220;
+param size: mm = 16;
+param chamfer: mm = 3;
+param notch_pitch: mm = 10;
+param notch_depth: mm = 1.6;
+param notch_margin: mm = 28;
+
+const half = size / 2;
+const notch_count = floor((length - 2 * notch_margin) / notch_pitch);
+const first_notch = (length - notch_count * notch_pitch) / 2;
+
+// Octagonal/chamfered-square beam along X from x=0 to x=length, sitting flat on z=0..size.
+let beam = move([0, 0, half],
+  rotate([0, 90, 0],
+    extrudeProfile(
+      length,
+      polygon2d([
+        [half - chamfer, -half],
+        [half, -half + chamfer],
+        [half, half - chamfer],
+        [half - chamfer, half],
+        [-half + chamfer, half],
+        [-half, half - chamfer],
+        [-half, -half + chamfer],
+        [-half + chamfer, -half]
+      ])
+    )
+  )
+);
+
+// 45-degree V-detent grooves along the top face (z = size) so the bosshead screw locks positively.
+let v_groove = move([0, 0, size], rotate([0, 45, 0], box(notch_depth * 1.4142, size + 2 mm, notch_depth * 1.4142)));
+let grooves = forRange(i, 0, notch_count, 1, move([first_notch + i * notch_pitch, 0, 0], v_groove));
+
+// Optional 45-deg diamond cross-pin bores near both ends (zero overhang) for stacked mast couplers.
+let pin_hole = rotate([90, 0, 0],
+  extrudeProfile(size + 4 mm, polygon2d([[0, -3.2], [3.2, 0], [0, 3.2], [-3.2, 0]]))
+);
+let end_holes = union(
+  move([12, size / 2 + 2 mm, half], pin_hole),
+  move([length - 12 mm, size / 2 + 2 mm, half], pin_hole)
+);
+
+return subtract(beam, grooves, end_holes);

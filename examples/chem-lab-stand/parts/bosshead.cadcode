@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// All-PLA Chemical Lab Stand — Universal 16-Tooth Rosette Bosshead.
+// Locks onto the 16x16 mm notched mast with an upright M14x2.5 thumbscrew, and locks any
+// clamp or funnel ring at exact 0, 22.5, 45, 67.5, 90 deg steps via a 16-tooth Hirth rosette.
+// Prints flat on Z=0 with rosette facing +Z and a 45-deg gabled mast tunnel (zero supports).
+// Units: mm, Z up in print orientation.
+
+param mast_size: mm = 16;
+param mast_chamfer: mm = 3;
+param slide_play: mm = 0.25;
+param rosette_teeth: scalar = 16;
+param rosette_od: mm = 32;
+param thread_gap: mm = 0.2 fit "Thread clearance";
+
+const bore_half = mast_size / 2 + slide_play;
+const sleeve_w = 28 mm;
+const sleeve_d = 34 mm;
+const sleeve_h = 33 mm;
+const mast_x = -14 mm;
+const hub_x = 22 mm;
+const hub_h = 14 mm;
+const r_in = 8.6 mm;
+const r_out = rosette_od / 2 - 0.3 mm;
+const tooth_h = 1.4 mm;
+const half_a = 10.2 deg;
+const crest_half = 0.18 mm;
+
+// Mast sleeve body (x = -28 .. 0) + connecting neck + Ø32 rosette hub (x = +22, 22 mm > 20 mm thumbscrew wing radius).
+let sleeve = move([mast_x, 0, sleeve_h / 2], box(sleeve_w, sleeve_d, sleeve_h));
+let neck = move([8, 0, hub_h / 2], box(28, 24, hub_h));
+let hub = move([hub_x, 0, hub_h / 2], cylinder(rosette_od / 2, hub_h, 64));
+
+// 16 radial Hirth V-teeth on top of rosette hub (z = hub_h .. hub_h + tooth_h).
+// Teeth sit at angles k * 22.5 deg; mating clamps are shifted +11.25 deg for exact 0/45/90 locks.
+const c = cos(half_a);
+const s = sin(half_a);
+let one_tooth = polyhedron(
+  [
+    [r_in * c, -r_in * s, -0.3],
+    [r_out * c, -r_out * s, -0.3],
+    [r_out * c, r_out * s, -0.3],
+    [r_in * c, r_in * s, -0.3],
+    [r_in, -crest_half, tooth_h],
+    [r_out, -crest_half, tooth_h],
+    [r_out, crest_half, tooth_h],
+    [r_in, crest_half, tooth_h]
+  ],
+  [
+    [0, 3, 2], [0, 2, 1],
+    [4, 5, 6], [4, 6, 7],
+    [0, 1, 5], [0, 5, 4],
+    [1, 2, 6], [1, 6, 5],
+    [2, 3, 7], [2, 7, 6],
+    [3, 0, 4], [3, 4, 7]
+  ]
+);
+let rosette = move([hub_x, 0, hub_h],
+  forRange(k, 0, rosette_teeth - 1, 1, rotate([0, 0, k * (360 / rosette_teeth)], one_tooth))
+);
+
+// 45-deg gabled mast tunnel running along Y (zero unsupported roof bridge!).
+let mast_tunnel = move([mast_x, sleeve_d / 2 + 1 mm, 5 mm + bore_half],
+  rotate([90, 0, 0],
+    extrudeProfile(
+      sleeve_d + 2 mm,
+      polygon2d([
+        [bore_half - mast_chamfer, -bore_half],
+        [bore_half, -bore_half + mast_chamfer],
+        [bore_half, bore_half - mast_chamfer],
+        [0, bore_half + (bore_half - mast_chamfer) + 0.6 mm],
+        [-bore_half, bore_half - mast_chamfer],
+        [-bore_half, -bore_half + mast_chamfer],
+        [-bore_half + mast_chamfer, -bore_half]
+      ])
+    )
+  )
+);
+
+// Upright M14x2.5 printable-45-deg mast-lock thread (starts inside the open tunnel air for zero overhang lips).
+let mast_thread = move([mast_x, 0, 14],
+  thread(14, 2.5, sleeve_h - 14 mm, {type: "internal", angle: 90, clearance: thread_gap, ends: "end", segments: 64}));
+
+// Upright M14x2.5 printable-45-deg rosette-bolt thread through the rosette hub.
+let hub_thread = move([hub_x, 0, 0],
+  thread(14, 2.5, hub_h, {type: "internal", angle: 90, clearance: thread_gap, ends: "both", segments: 64}));
+
+return subtract(union(sleeve, neck, hub, rosette), mast_tunnel, mast_thread, hub_thread);

@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// All-PLA Chemical Lab Stand — Captive Square Mast-Lock Nut (M14x2.5).
+// Drops into the vertical nut slot behind the mast socket inside base.cadcode so a horizontal
+// thumbscrew locks the upright mast without printing horizontal threads in the base.
+// Units: mm, Z up in print orientation.
+
+param nut_width: mm = 18.5;
+param nut_thickness: mm = 10;
+param thread_gap: mm = 0.2 fit "Thread clearance";
+
+let block = extrudeProfile(
+  nut_thickness,
+  offset2d(2, true, 12, rectangle2d(nut_width - 4 mm, nut_width - 4 mm, true))
+);
+let cut = thread(14, 2.5, nut_thickness, {type: "internal", angle: 90, clearance: thread_gap, ends: "both", segments: 64});
+
+return subtract(block, cut);

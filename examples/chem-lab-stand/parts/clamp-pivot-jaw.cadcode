@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// All-PLA Chemical Lab Stand — Rubber-Band V-Jaw Clamp (Pivoting Jaw).
+// Prints flat on Z=0 with upward-facing 45-deg V-trough and forked clevis hinge (ZERO overhangs, ZERO supports).
+// Opposes clamp-fixed-jaw.cadcode across the Ø21 mm test tube on clamp-pin.cadcode; loop one household
+// rubber band around the rear pinch levers for steady spring clamping and one across the jaw notches for grip.
+// Units: mm, Z up in print orientation.
+
+param tube_od: mm = 21;
+param band_cushion: mm = 0.8;
+param jaw_height: mm = 22;
+
+const arm_h = 10 mm;
+const grip_r = tube_od / 2 + band_cushion;
+const tube_x = 97 mm;
+const pivot_x = 68 mm;
+const pivot_z = 5 mm + grip_r * sqrt(2);
+
+// Rear pinch handle (x = 34..78, y = -11..+11, z = 0..10).
+let handle = move([56, 0, arm_h / 2], box(44, jaw_height, arm_h));
+
+// Upward-facing 45-deg V-trough matching clamp-fixed-jaw.cadcode.
+let v_jaw = move([0, jaw_height / 2, 0],
+  rotate([90, 0, 0],
+    extrudeProfile(
+      jaw_height,
+      polygon2d([
+        [76, 0],
+        [114, 0],
+        [114, 16],
+        [108, 16],
+        [tube_x, 5],
+        [86, 16],
+        [76, 16]
+      ])
+    )
+  )
+);
+
+// Forked clevis hinge ears at y = -11..-5.5 and y = +5.5..+11 (0.3 mm side clearance to fixed ear).
+let one_clevis_ear = rotate([90, 0, 0],
+  extrudeProfile(
+    5.5,
+    polygon2d([
+      [60, 0],
+      [76, 0],
+      [76, 26],
+      [71, 28.5],
+      [65, 28.5],
+      [60, 26]
+    ])
+  )
+);
+let clevis_ears = union(
+  move([0, -5.5, 0], one_clevis_ear),
+  move([0, jaw_height / 2, 0], one_clevis_ear)
+);
+
+// 43-deg teardrop Ø6.5 pivot bore through both clevis ears + rubber-band notches on handle & jaw.
+let pin_bore_2d = teardrop2d(3.25, 43);
+let pivot_bore = move([pivot_x, jaw_height / 2 + 2 mm, pivot_z], rotate([90, 0, 0], extrudeProfile(jaw_height + 4 mm, pin_bore_2d)));
+let band_notches = union(
+  move([44, jaw_height / 2, arm_h / 2], box(4, 3.2, arm_h + 2 mm)),
+  move([44, -jaw_height / 2, arm_h / 2], box(4, 3.2, arm_h + 2 mm)),
+  move([82, jaw_height / 2, 8], box(3.5, 3.2, 18)),
+  move([82, -jaw_height / 2, 8], box(3.5, 3.2, 18)),
+  move([111, jaw_height / 2, 8], box(3.5, 3.2, 18)),
+  move([111, -jaw_height / 2, 8], box(3.5, 3.2, 18))
+);
+
+return subtract(union(handle, v_jaw, clevis_ears), pivot_bore, band_notches);

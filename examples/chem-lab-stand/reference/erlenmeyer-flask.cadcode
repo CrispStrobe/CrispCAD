@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Reference glassware (NOT a printed part): standard lab 100 mL Erlenmeyer flask.
+// Units: mm, Z up (base at z = 0).
+
+param base_od: mm = 64;
+param neck_od: mm = 26;
+param height: mm = 105;
+
+const br = base_od / 2;
+const nr = neck_od / 2;
+
+return revolve(
+  polygon2d([
+    [0, 0],
+    [br - 3 mm, 0],
+    [br, 5],
+    [nr, height - 30 mm],
+    [nr, height - 3 mm],
+    [nr + 1.5 mm, height - 1.5 mm],
+    [nr + 1.5 mm, height],
+    [nr - 2 mm, height],
+    [nr - 2 mm, height - 30 mm],
+    [br - 2.5 mm, 5],
+    [br - 4 mm, 2],
+    [0, 2]
+  ]),
+  360,
+  48
+);

@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// All-PLA Chemical Lab Stand — Fillable Ballast Base.
+// Prints deck-down on Z=0 (zero overhangs/supports). Flip 180 deg about X for use:
+// fill the ~240 cm3 hollow chamber with dry sand, pebbles, rice or coins, then
+// fasten base-cover.cadcode flush with two base-bolt.cadcode screws.
+// Units: mm, Z up in print orientation.
+
+param base_length: mm = 186;
+param base_width: mm = 136;
+param base_height: mm = 26;
+param wall: mm = 5;
+param deck_thickness: mm = 3.5;
+param cover_thickness: mm = 3.5;
+param foot_recess: mm = 3;
+param mast_size: mm = 16;
+param mast_chamfer: mm = 3;
+param snug_play: mm = 0.15;
+param thread_gap: mm = 0.2 fit "Thread clearance";
+param dovetail_play: mm = 0.15 fit "Dovetail play";
+
+const half_l = base_length / 2;
+const half_w = base_width / 2;
+const cav_top = base_height - foot_recess - cover_thickness;
+const sock_half = mast_size / 2 + snug_play;
+const sock_ch = mast_chamfer;
+const mast_x = -58 mm;
+const mast_y2 = -36 mm;
+const bolt_x = 62 mm;
+const bolt_y = 36 mm;
+const burner_x = 24 mm;
+const dt_half = 8 mm;
+const dt_depth = 6 mm;
+const dt_flare = 1.6 mm;
+
+// Outer rounded shell (186 x 136 x 26 mm).
+let outer = extrudeProfile(
+  base_height,
+  offset2d(10, true, 16, rectangle2d(base_length - 20 mm, base_width - 20 mm, true))
+);
+
+// Hollow ballast cavity (z = deck_thickness .. base_height + 1).
+let cavity = move([0, 0, deck_thickness],
+  extrudeProfile(
+    base_height - deck_thickness + 1 mm,
+    offset2d(6, true, 16, rectangle2d(base_length - 2 * wall - 12 mm, base_width - 2 * wall - 12 mm, true))
+  )
+);
+
+// Recessed shelf for base-cover.cadcode (z = cav_top .. base_height + 1) leaving 3 mm perimeter foot below cover.
+let cover_recess = move([0, 0, cav_top],
+  extrudeProfile(
+    cover_thickness + foot_recess + 1 mm,
+    offset2d(7.5, true, 16, rectangle2d(base_length - 2 * (wall - 1.5 mm) - 15 mm, base_width - 2 * (wall - 1.5 mm) - 15 mm, true))
+  )
+);
+
+// Internal structural towers: two rear mast sockets + two front cover-bolt bosses.
+let one_tower = extrudeProfile(cav_top, offset2d(3, true, 12, rectangle2d(24, 24, true)));
+let mast_tower_1 = move([mast_x, 0, 0], one_tower);
+let mast_tower_2 = move([mast_x, mast_y2, 0], one_tower);
+let mast_bridge = move([mast_x - 16 mm, 0, cav_top / 2], box(32, 30, cav_top));
+let bolt_boss_1 = move([bolt_x, bolt_y, cav_top / 2], cylinder(12.5, cav_top, 48));
+let bolt_boss_2 = move([bolt_x, -bolt_y, cav_top / 2], cylinder(12.5, cav_top, 48));
+
+// Side dovetail docking rail on +Y edge (which becomes -Y after 180-deg X-flip in assembly).
+let rail = move([0, half_w, 0],
+  extrudeProfile(
+    base_height,
+    polygon2d([
+      [-dt_half, -1],
+      [dt_half, -1],
+      [dt_half + dt_flare, dt_depth],
+      [-dt_half - dt_flare, dt_depth]
+    ])
+  )
+);
+
+let body = union(subtract(outer, cavity, cover_recess), mast_tower_1, mast_tower_2, mast_bridge, bolt_boss_1, bolt_boss_2, rail);
+
+// Chamfered-square mast socket bore (16.3 x 16.3 mm with 3 mm 45-deg chamfers).
+let one_socket = extrudeProfile(
+  cav_top + 1.5 mm,
+  polygon2d([
+    [sock_half - sock_ch, -sock_half],
+    [sock_half, -sock_half + sock_ch],
+    [sock_half, sock_half - sock_ch],
+    [sock_half - sock_ch, sock_half],
+    [-sock_half + sock_ch, sock_half],
+    [-sock_half, sock_half - sock_ch],
+    [-sock_half, -sock_half + sock_ch],
+    [-sock_half + sock_ch, -sock_half]
+  ])
+);
+let socket_1 = move([mast_x, 0, -0.5], one_socket);
+let socket_2 = move([mast_x, mast_y2, -0.5], one_socket);
+
+// Upright M14x2.5 printable-45-deg threads for flush ballast cover bolts (z = 3.5 .. 19.5).
+let cover_thread_1 = move([bolt_x, bolt_y, deck_thickness],
+  thread(14, 2.5, cav_top - deck_thickness, {type: "internal", angle: 90, clearance: thread_gap, ends: "end", segments: 64}));
+let cover_thread_2 = move([bolt_x, -bolt_y, deck_thickness],
+  thread(14, 2.5, cav_top - deck_thickness, {type: "internal", angle: 90, clearance: thread_gap, ends: "end", segments: 64}));
+
+// Rear mast-lock captive nut pocket (for 18.5x18.5x10 mm captive-nut.cadcode) + 43-deg teardrop Ø14.8 mm bore.
+let lock_bore_2d = rotate2d(90, teardrop2d(7.4, 43));
+let nut_slot = move([-80, 0, (deck_thickness + cav_top) / 2 + 1.5 mm], box(10.8, 19.2, cav_top - deck_thickness + 3 mm));
+let lock_bore = move([-96, 0, 13.5], rotate([0, 90, 0], extrudeProfile(40, lock_bore_2d)));
+
+// 45-deg V-groove spirit-burner target ring on the working deck (z = 0..0.8, zero flat overhang!), well forward of mast.
+let burner_ring = move([burner_x, 0, 0],
+  revolve(polygon2d([[35.1, -0.1], [36.9, -0.1], [36.0, 0.8]]), 360, 64)
+);
+
+return subtract(body, socket_1, socket_2, cover_thread_1, cover_thread_2, nut_slot, lock_bore, burner_ring);

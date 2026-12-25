@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// All-PLA Chemical Lab Stand — Flush Ballast Chamber Cover.
+// Drops flush into the underside recess of base.cadcode and locks with two base-bolt.cadcode screws.
+// Units: mm, Z up in print orientation (flat on bed).
+
+param base_length: mm = 186;
+param base_width: mm = 136;
+param wall: mm = 5;
+param cover_thickness: mm = 3.5;
+param edge_play: mm = 0.35;
+
+const bolt_x = 62 mm;
+const bolt_y = 36 mm;
+const inner_l = base_length - 2 * (wall - 1.5 mm) - 2 * edge_play;
+const inner_w = base_width - 2 * (wall - 1.5 mm) - 2 * edge_play;
+
+let plate = extrudeProfile(
+  cover_thickness,
+  offset2d(7, true, 16, rectangle2d(inner_l - 14 mm, inner_w - 14 mm, true))
+);
+
+// Clearance bores for the two M14x2.5 cover bolts (z = 0 .. cover_thickness).
+let bore_1 = move([bolt_x, bolt_y, cover_thickness / 2], cylinder(7.4, cover_thickness + 1 mm, 48));
+let bore_2 = move([bolt_x, -bolt_y, cover_thickness / 2], cylinder(7.4, cover_thickness + 1 mm, 48));
+
+return subtract(plate, bore_1, bore_2);

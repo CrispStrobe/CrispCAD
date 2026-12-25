@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// All-PLA Chemical Lab Stand — Ergonomic M14x2.5 Wing Nut (45-deg printable).
+// Prints flat on Z=0 with zero supports; mates with thumbscrew.cadcode.
+// Units: mm, Z up in print orientation.
+
+param nut_height: mm = 11;
+param wing_span: mm = 42;
+param thread_gap: mm = 0.2 fit "Thread clearance";
+
+let body = extrudeProfile(
+  nut_height,
+  union2d(
+    circle2d(11.5, 48),
+    offset2d(4.5, true, 16, rectangle2d(wing_span - 9 mm, 4, true))
+  )
+);
+let cut = thread(14, 2.5, nut_height, {type: "internal", angle: 90, clearance: thread_gap, ends: "both", segments: 64});
+
+return subtract(body, cut);

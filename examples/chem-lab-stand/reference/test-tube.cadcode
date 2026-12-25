@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Reference glassware (NOT a printed part): standard lab test tube.
+// Nominal Ø21 mm OD, 150 mm tall, round bottom, ~Ø23 mm flared rim.
+// Units: mm, Z up (bottom of tube at z = 0).
+
+param tube_od: mm = 21;
+param tube_length: mm = 150;
+param rim_od: mm = 23;
+
+const r = tube_od / 2;
+const wall = 1.4 mm;
+
+let body = union(
+  move([0, 0, r], sphere(r, 48)),
+  move([0, 0, r + (tube_length - r) / 2], cylinder(r, tube_length - r, 48)),
+  move([0, 0, tube_length - 1.5 mm], torus(r + 0.5 mm, 1.0, 24, 48))
+);
+let inside = union(
+  move([0, 0, r], sphere(r - wall, 36)),
+  move([0, 0, r + (tube_length - r) / 2 + 2 mm], cylinder(r - wall, tube_length - r + 4 mm, 36))
+);
+return subtract(body, inside);

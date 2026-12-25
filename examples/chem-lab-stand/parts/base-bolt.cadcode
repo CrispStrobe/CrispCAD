@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// All-PLA Chemical Lab Stand — Low-Profile Ballast Cover Bolt (M14x2.5, 45-deg printable).
+// Prints upright on Z=0 with zero supports; coin slot lets you tighten flush against base-cover.cadcode.
+// Units: mm, Z up in print orientation.
+
+param head_diameter: mm = 22;
+param head_height: mm = 2.6;
+param thread_length: mm = 13;
+param thread_gap: mm = 0.2 fit "Thread clearance";
+
+let bevel = move([0, 0, 0.4], frustum(head_diameter / 2 - 0.6 mm, head_diameter / 2, 0.8, 48));
+let head = move([0, 0, 0.8 mm + (head_height - 0.8 mm) / 2], cylinder(head_diameter / 2, head_height - 0.8 mm, 48));
+let shaft = move([0, 0, head_height - 0.5 mm],
+  thread(14, 2.5, thread_length + 0.5 mm, {angle: 90, clearance: thread_gap, ends: "end", segments: 64}));
+
+// Coin/finger drive slot on bottom face (1.4 mm deep, bridges cleanly over 2.4 mm width).
+let coin_slot = move([0, 0, 0.7], box(head_diameter - 4 mm, 2.4, 1.5));
+
+return subtract(union(bevel, head, shaft), coin_slot);

@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Reference glassware (NOT a printed part): standard lab filtration funnel.
+// Nominal Ø55 mm top cone, Ø8 mm stem, sits cleanly inside funnel-ring.cadcode (Ø42 mm ID).
+// Units: mm, Z up (stem tip at z = 0).
+
+param top_od: mm = 55;
+param stem_od: mm = 8;
+param stem_length: mm = 40;
+param cone_height: mm = 38;
+
+const tr = top_od / 2;
+const sr = stem_od / 2;
+const wall = 1.6 mm;
+
+return revolve(
+  polygon2d([
+    [sr - wall, 0],
+    [sr, 0],
+    [sr, stem_length],
+    [tr, stem_length + cone_height],
+    [tr - wall, stem_length + cone_height],
+    [sr - wall, stem_length]
+  ]),
+  360,
+  48
+);

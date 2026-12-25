@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// All-PLA Chemical Lab Stand — Slotted Filtration Funnel Support Ring.
+// Slides directly onto the upright 16x16 mm notched mast so the Ø42 mm funnel ring always stays
+// dead-level over a test tube or 100 mL Erlenmeyer flask. Locks at any height with a captive-nut
+// and horizontal M14x2.5 thumbscrew pressing into the mast's +Y V-notches.
+// Front 14 mm slot lets you lift the funnel out sideways. Prints flat on Z=0 with zero supports!
+// Units: mm, Z up in print orientation.
+
+param ring_id: mm = 42;
+param ring_wall: mm = 6;
+param slot_width: mm = 14;
+param arm_reach: mm = 82;
+param mast_size: mm = 16;
+param mast_chamfer: mm = 3;
+param slide_play: mm = 0.25;
+param collar_height: mm = 25;
+param ring_thickness: mm = 10;
+
+const bore_half = mast_size / 2 + slide_play;
+const ring_cx = arm_reach;
+const ring_or = ring_id / 2 + ring_wall;
+
+// Mast collar centered at [0, 0] with rear clamping block on +Y for captive-nut.cadcode (18.5x18.5x10 mm).
+let collar = union(
+  move([0, 0, collar_height / 2], box(28, 28, collar_height)),
+  move([0, 17, collar_height / 2], box(28, 22, collar_height))
+);
+
+// Horizontal reach arm + Ø42 mm ID slotted ring on z = 0 .. ring_thickness.
+let arm = extrudeProfile(
+  ring_thickness,
+  polygon2d([
+    [10, -7],
+    [ring_cx - ring_id / 2 + 2 mm, -7],
+    [ring_cx - ring_id / 2 + 2 mm, 7],
+    [10, 7]
+  ])
+);
+let ring = move([ring_cx, 0, 0],
+  extrudeProfile(ring_thickness, subtract2d(circle2d(ring_or, 64), circle2d(ring_id / 2, 64)))
+);
+
+// Chamfered-square mast bore centered at [0, 0].
+let mast_bore = move([0, 0, -0.5],
+  extrudeProfile(
+    collar_height + 1 mm,
+    polygon2d([
+      [bore_half - mast_chamfer, -bore_half],
+      [bore_half, -bore_half + mast_chamfer],
+      [bore_half, bore_half - mast_chamfer],
+      [bore_half - mast_chamfer, bore_half],
+      [-bore_half + mast_chamfer, bore_half],
+      [-bore_half, bore_half - mast_chamfer],
+      [-bore_half, -bore_half + mast_chamfer],
+      [-bore_half + mast_chamfer, -bore_half]
+    ])
+  )
+);
+
+// Captive-nut drop-in slot (open at +Z, 3 mm floor on Z=0..3) + 43-deg teardrop Ø14.8 mm clearance bore on +Y.
+let m14_bore_2d = teardrop2d(7.4, 43);
+let nut_slot = move([0, 16.5, (collar_height + 3 mm) / 2 + 0.5 mm], box(19.2, 10.8, collar_height - 2 mm));
+let screw_bore = move([0, 30, 12.5], rotate([90, 0, 0], extrudeProfile(24, m14_bore_2d)));
+
+let front_slot = move([ring_cx + ring_or, 0, ring_thickness / 2], box(ring_or + 4 mm, slot_width, ring_thickness + 2 mm));
+let ring_clear = move([ring_cx, 0, ring_thickness / 2], cylinder(ring_id / 2, ring_thickness + 2 mm, 64));
+
+return subtract(union(collar, arm, ring), mast_bore, nut_slot, screw_bore, front_slot, ring_clear);

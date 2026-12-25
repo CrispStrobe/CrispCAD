@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// All-PLA Chemical Lab Stand — Rubber-Band V-Jaw Clamp (Fixed Rosette Jaw).
+// Mates directly with bosshead.cadcode via a 16-tooth Hirth rosette shifted +11.25 deg for exact
+// 0 deg (vertical test tube), 22.5 deg, 45 deg (spirit-burner heating angle), 67.5 deg, and 90 deg locks.
+// Upward-facing 45-deg V-trough cradles Ø10-30 mm vertical glassware (centered on Ø21 mm test tubes)
+// while printing flat on Z=0 with ZERO overhangs and ZERO supports.
+// Units: mm, Z up in print orientation.
+
+param tube_od: mm = 21;
+param band_cushion: mm = 0.8;
+param rosette_teeth: scalar = 16;
+param rosette_od: mm = 32;
+param jaw_height: mm = 22;
+
+const r_in = 8.6 mm;
+const r_out = rosette_od / 2 - 0.3 mm;
+const tooth_h = 1.4 mm;
+const half_a = 10.2 deg;
+const crest_half = 0.18 mm;
+const c = cos(half_a);
+const s = sin(half_a);
+const hub_h = 12 mm;
+const arm_h = 10 mm;
+const grip_r = tube_od / 2 + band_cushion;
+const tube_x = 97 mm;
+const pivot_x = 68 mm;
+const pivot_z = 5 mm + grip_r * sqrt(2);
+
+// Rear rosette hub at [0, 0] (z = 0..12) + stiff stand-off arm (x = 10..76, y = -11..+11, z = 0..10).
+let hub = move([0, 0, hub_h / 2], cylinder(rosette_od / 2, hub_h, 64));
+let arm = move([44, 0, arm_h / 2], box(70, jaw_height, arm_h));
+
+// Upward-facing 45-deg V-trough at x = 80..114 extruded 22 mm along Y (local Y = world vertical Z!).
+let v_jaw = move([0, jaw_height / 2, 0],
+  rotate([90, 0, 0],
+    extrudeProfile(
+      jaw_height,
+      polygon2d([
+        [76, 0],
+        [114, 0],
+        [114, 16],
+        [108, 16],
+        [tube_x, 5],
+        [86, 16],
+        [76, 16]
+      ])
+    )
+  )
+);
+
+// Central clevis hinge ear (y = -5.2..+5.2, width 10.4 mm) rising to z = 28.5 around pivot (pivot_x, pivot_z).
+let pivot_ear = move([0, 5.2, 0],
+  rotate([90, 0, 0],
+    extrudeProfile(
+      10.4,
+      polygon2d([
+        [60, 0],
+        [76, 0],
+        [76, 26],
+        [71, 28.5],
+        [65, 28.5],
+        [60, 26]
+      ])
+    )
+  )
+);
+
+// 16 radial Hirth teeth shifted +11.25 deg so face-to-face mating locks at exact 0, 22.5, 45, 67.5, 90 deg.
+let one_tooth = polyhedron(
+  [
+    [r_in * c, -r_in * s, -0.3],
+    [r_out * c, -r_out * s, -0.3],
+    [r_out * c, r_out * s, -0.3],
+    [r_in * c, r_in * s, -0.3],
+    [r_in, -crest_half, tooth_h],
+    [r_out, -crest_half, tooth_h],
+    [r_out, crest_half, tooth_h],
+    [r_in, crest_half, tooth_h]
+  ],
+  [
+    [0, 3, 2], [0, 2, 1],
+    [4, 5, 6], [4, 6, 7],
+    [0, 1, 5], [0, 5, 4],
+    [1, 2, 6], [1, 6, 5],
+    [2, 3, 7], [2, 7, 6],
+    [3, 0, 4], [3, 4, 7]
+  ]
+);
+let rosette = move([0, 0, hub_h],
+  forRange(k, 0, rosette_teeth - 1, 1, rotate([0, 0, k * (360 / rosette_teeth) + 180 / rosette_teeth], one_tooth))
+);
+
+// Cuts: M14 rosette bolt clearance bore (Ø14.8), 43-deg teardrop Ø6.5 pivot bore, and rubber-band notches.
+let pin_bore_2d = teardrop2d(3.25, 43);
+let hub_bore = move([0, 0, (hub_h + tooth_h) / 2], cylinder(7.4, hub_h + tooth_h + 2 mm, 48));
+let pivot_bore = move([pivot_x, 7, pivot_z], rotate([90, 0, 0], extrudeProfile(14, pin_bore_2d)));
+let band_notches = union(
+  move([44, jaw_height / 2, arm_h / 2], box(4, 3.2, arm_h + 2 mm)),
+  move([44, -jaw_height / 2, arm_h / 2], box(4, 3.2, arm_h + 2 mm)),
+  move([82, jaw_height / 2, 8], box(3.5, 3.2, 18)),
+  move([82, -jaw_height / 2, 8], box(3.5, 3.2, 18)),
+  move([111, jaw_height / 2, 8], box(3.5, 3.2, 18)),
+  move([111, -jaw_height / 2, 8], box(3.5, 3.2, 18))
+);
+
+return subtract(union(hub, arm, v_jaw, pivot_ear, rosette), hub_bore, pivot_bore, band_notches);

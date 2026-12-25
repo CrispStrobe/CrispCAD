@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// All-PLA Chemical Lab Stand — Horizontal Double-Flat PLA Thumbscrew.
+// M14x2.5 printable 45-deg thread printed lying flat on Z=0 so continuous filament lines run
+// along the shaft and wing knob (5x torsional strength, zero supports).
+// Default shaft_length=26 fits bosshead/rosette/coupler; override with --param shaft_length=34 for long reach.
+// Units: mm, Z up in print orientation.
+
+param shaft_length: mm = 26;
+param knob_span: mm = 34;
+param flat_height: mm = 9.6;
+param thread_gap: mm = 0.2 fit "Thread clearance";
+
+const z_mid = flat_height / 2;
+
+// Ergonomic rounded wing handle lying flat on z = 0 .. flat_height.
+let handle = move([-9, 0, 0],
+  extrudeProfile(
+    flat_height,
+    union2d(
+      offset2d(4.5, true, 16, rectangle2d(8, knob_span - 9 mm, true)),
+      move2d(6, 0, circle2d(9, 32))
+    )
+  )
+);
+
+// Horizontal M14x2.5 printable-45-deg threaded shaft extending along +X from x = -2 to x = shaft_length.
+let raw_shaft = move([-2, 0, z_mid],
+  rotate([0, 90, 0],
+    thread(14, 2.5, shaft_length + 2 mm, {angle: 90, clearance: thread_gap, ends: "end", segments: 64})
+  )
+);
+
+// Trim bottom and top symmetrically at z = 0 and z = flat_height for flat-bed horizontal printing.
+let slab = move([shaft_length / 2, 0, z_mid], box(shaft_length + 40 mm, knob_span + 10 mm, flat_height));
+
+return union(handle, intersect(raw_shaft, slab));

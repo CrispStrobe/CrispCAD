@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// All-PLA Chemical Lab Stand — Long Mast Extension Coupler.
+// Joins two 220 mm masts into a stiff 400 mm filtration/distillation column by spreading
+// bending load over 28 mm per side. Prints flat on Z=0 with two upright M14x2.5 clamp threads.
+// Units: mm, Z up in print orientation.
+
+param coupler_length: mm = 56;
+param mast_size: mm = 16;
+param mast_chamfer: mm = 3;
+param slide_play: mm = 0.25;
+param wall: mm = 6;
+param thread_gap: mm = 0.2 fit "Thread clearance";
+
+const bore_half = mast_size / 2 + slide_play;
+const outer_w = mast_size + 2 * slide_play + 2 * wall;
+const boss_top = 35 mm;
+
+// Outer sleeve block with mast channel along X (x = -L/2 .. +L/2).
+let sleeve = move([0, 0, boss_top / 2], box(coupler_length, outer_w, boss_top));
+
+// Chamfered-square mast bore along X with a 45-deg gabled roof so bridges are zero mm!
+let channel = move([-coupler_length / 2 - 1 mm, 0, wall + bore_half],
+  rotate([90, 0, 90],
+    extrudeProfile(
+      coupler_length + 2 mm,
+      polygon2d([
+        [bore_half - mast_chamfer, -bore_half],
+        [bore_half, -bore_half + mast_chamfer],
+        [bore_half, bore_half - mast_chamfer],
+        [0, bore_half + (bore_half - mast_chamfer) + 0.6 mm],
+        [-bore_half, bore_half - mast_chamfer],
+        [-bore_half, -bore_half + mast_chamfer],
+        [-bore_half + mast_chamfer, -bore_half]
+      ])
+    )
+  )
+);
+
+// Two upright M14x2.5 printable-45-deg lock threads (starting in open tunnel air for zero overhang lips).
+let thread_a = move([-coupler_length / 4, 0, 14],
+  thread(14, 2.5, boss_top - 14 mm, {type: "internal", angle: 90, clearance: thread_gap, ends: "end", segments: 64}));
+let thread_b = move([coupler_length / 4, 0, 14],
+  thread(14, 2.5, boss_top - 14 mm, {type: "internal", angle: 90, clearance: thread_gap, ends: "end", segments: 64}));
+
+return subtract(sleeve, channel, thread_a, thread_b);
