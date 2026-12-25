@@ -7,6 +7,7 @@ import {expect,test} from '@playwright/test';
 import type {Locator,Page} from '@playwright/test';
 import {createCadSession,createDocument,serializeDocument} from '@brickwright/cad-core';
 import {reveal} from './panels.js';
+import {saved} from './ui.js';
 
 const STORAGE='brickwright-cad:standalone:v1';
 test.describe.configure({timeout:1_200_000});
@@ -23,7 +24,7 @@ function seed(pitch=10,drawings?:unknown,nodeId?:string,hole?:string){
  const doc=JSON.parse(text.split(id).join(nodeId!));doc.drawings=drawings;doc.version=59;
  return JSON.stringify(doc);
 }
-const stored=(page:Page)=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)!),STORAGE);
+const stored=async(page:Page)=>{await saved(page);return page.evaluate(key=>JSON.parse(localStorage.getItem(key)!),STORAGE);};
 async function terminal(page:Page,command:string,done:RegExp){
  const region=page.getByRole('region',{name:'CAD terminal',exact:true});
  if(!await region.isVisible())await page.getByRole('button',{name:'Terminal',exact:true}).click();

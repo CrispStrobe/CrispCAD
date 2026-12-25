@@ -97,6 +97,19 @@ test('the rim of another body is a line of a sketch on a plane, and follows that
  await m.run('param r 14 mm',/r = 14|Recompute/);await ready(page);await expect.poll(async()=>(await size())/first,{timeout:60_000}).toBeCloseTo(1.96,1);await shot(page,info,'3-followed.png');
 });
 
+test('a line snaps to the corner of another body where the pointer rests, and closes no area with it',async({page},info)=>{
+ test.setTimeout(200_000);await openModel(page,session=>{session.add({kind:'box',size:[20,20,10]},{name:'Block',transform:{position:[10,10,5],rotation:[0,0,0],scale:[1,1,1]}});});const m=modelling(page,info);await room(page,m);
+ await m.press(page.getByRole('button',{name:'Sketch',exact:true}));await expect(tools(page)).toBeVisible();await m.press(tools(page).getByRole('button',{name:'Line (L); A: arc'}));
+ const edge=()=>page.locator('.sketcher svg path.sketch-edge').getAttribute('d'),before=await edge(),box=(await m.canvas.boundingBox())!,c=await m.centre();
+ // The block's corner is the middle of the view: a mouse comes to it from beside the block, a finger taps on the block.
+ if(m.touch)await m.tapAt({x:c.x+30,y:c.y-30});else await page.mouse.move(box.x+c.x-4,box.y+c.y+4);
+ await expect.poll(async()=>(await edge())?.length??0,{timeout:60_000}).toBeGreaterThan((before?.length??0)+20);await shot(page,info,'1-shown.png');
+ if(m.touch)return;
+ const corners=[...(await edge())!.matchAll(/([-\d.]+)[ ,]([-\d.]+)/g)].map(x=>x.slice(1).map(Number)),at=corners.reduce((best,p)=>p[0]>best[0]?p:best);
+ await page.mouse.move(box.x+at[0]+4,box.y+at[1]+3,{steps:3});await expect(page.locator('.sketch-note')).toContainText('corner of Block');await shot(page,info,'2-corner.png');
+ await expect.poll(()=>sketchOf(page)).toMatchObject({curves:0,areas:0});
+});
+
 test('a hole in a plate takes the rim of the peg above it',async({page},info)=>{
  test.setTimeout(200_000);await openModel(page,session=>{addBlock(session,[60,40,10]);session.add({kind:'cylinder',radius:6,height:8,segments:64},{name:'Peg',transform:{position:[18,0,30],rotation:[0,0,0],scale:[1,1,1]}});});const m=modelling(page,info);await room(page,m);
  await m.run(`select "Block"`,/./);await m.goInside();const here=m.bar.getByRole('button',{name:'Sketch here'});if(!await here.isVisible())await m.tapAt((await m.faces()).sort((a,b)=>a.y-b.y)[0]);

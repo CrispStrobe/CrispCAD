@@ -11,6 +11,13 @@ Newest first.
 
 ## 2026-12-25
 
+### Sketches snap to the edges of other bodies
+
+- While drawing or dragging, the edges of a body the pointer rests on for 0.18 s (within 8 px), or that a finger touches, are read and shown. Corners, middles, centres and the edges themselves are met,
+  with the body's name beside the pointer. Nothing is tied to the body and no area is closed by it; "Use edges of bodies" stays the way to lines that follow. Bodies with more than 1,500 edges are left
+  out (`snapsOfOther` in `packages/core/src/sketch-infer.ts`, `restOn` and `snapsNear` in `packages/editor/src/sketcher.ts`; `tests/sketch-other-snaps.test.ts`, `tests/browser/sketch-makers.spec.ts`).
+- Lines taken from a body stay with it as it was before a round added later. That is the order of features, not a gap, and is written down so in [SKETCHER.md](SKETCHER.md).
+
 ### Pipes along slightly bulging arcs are taken; named solids are not read twice
 
 - **Fixed: a right pipe was refused** as "reaches 0.0036 mm further than the model", for example along `[[0,0,0],[30,0,0],arc([40,4,0],[44,14,0]),[44,40,0]]`. Where an arc goes a little past the

@@ -149,5 +149,7 @@ export const messages:Record<string,string>={
  'corner of {0}':'Ecke von {0}',
  'middle of a side of {0}':'Mitte einer Seite von {0}',
  'middle of {0}':'Mitte von {0}',
+ 'middle of an edge of {0}':'Mitte einer Kante von {0}',
+ 'centre of an edge of {0}':'Mittelpunkt einer Kante von {0}',
  'the origin':'der Ursprung',
 };

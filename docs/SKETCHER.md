@@ -27,7 +27,8 @@ first letter lies on the line. Without its line the text is straight again.
 **Edges of other bodies** (document version 97, only when used; `packages/core/src/followed-bodies.ts`): the maker names the `body`, how it lay
 when its edges were taken (`place`, seen from the sketch) and the shape it had then (`was`, a key of what it is made of). The sketch
 follows the body's shape, not its place: bodies can be moved apart without a change to either. When the shape is another one, the
-features on the sketch are out of date, and sketches on planes are read again by the same recompute. Lines on a body that was deleted stay.
+features on the sketch are out of date, and sketches on planes are read again by the same recompute. Lines on a body that was deleted stay. A sketch keeps to the
+body it was given: a round made on that body later is a feature after it, so the lines stay as they were before the round.
 A body cannot use edges of what is made from it. Taking one more edge of the same body reads all of them from where it lies now.
 
 ## Drawing
@@ -46,7 +47,7 @@ A body cannot use edges of what is made from it. Taking one more edge of the sam
 
 Drag points and lines; the rules hold. Round and bevel corners, trim, offset, mirror, turn and size, flip, copy, smooth or
 corner points, helper lines, DXF and SVG import (DXF with open lines too). A pattern shows its count (`× 4`); a click on it changes
-count and spacing, formulas included. The body's edges can be used as lines, also those that do not lie on the face: they are dropped straight onto it. Edges of other bodies are offered when the pointer comes to them, also on planes. They follow the body: it is read again whenever the feature is
+count and spacing, formulas included. The body's edges can be used as lines, also those that do not lie on the face: they are dropped straight onto it. Edges of other bodies are offered when the pointer comes to them, also on planes. While something else is drawn or dragged, the edges of a body the pointer rests on (or a finger touches) are shown as places to draw to: corners, middles, centres and the edges themselves. Nothing is tied to the body by that and they close no areas; for lines that follow it, use the edges. They follow the body: it is read again whenever the feature is
 computed, and an edge that is gone is named. For chosen
 lines a second bar offers the rules that fit. Blue can still move, dark is settled.
 
@@ -122,5 +123,4 @@ Points of a curve are `X,Y,Z`, or `@X,Y,Z` from the one before, then `smooth`, `
 
 ## Open
 
-- Edges of other bodies: they are not lines to snap to until they are used, and one that was taken stays with the body as it was then: a round added to that body later is not seen.
 - A pipe along a long smooth curve still takes about 2 s the first time, a flat profile 5 to 7 s; after that it is kept.

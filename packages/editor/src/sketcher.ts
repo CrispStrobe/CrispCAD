@@ -3,7 +3,7 @@
 // the view's dock has the tools; sizes are typed at the pointer; what the pointer meets (sketch-infer.ts) becomes a rule that
 // dart_csp keeps while parts are dragged. Areas that lines close off fill by themselves and are chosen with a click. What the
 // tools do to the sketch is sketch-edit.ts; nothing here changes the model before Save or Extrude.
-import {SketchDraft,arrangeDrawing,bulgeAlong,bulgeThrough,chosenDrawnAreas,curvesOfPolylines,drawingFromProfile,drawnCircleOf,drawnCurvePoints,drawnPolyline,drawnRuleGroup,drawnRuleParts,drawnWayOut,drawnContour,emptyDrawing,facePoint,featureValue,inferPlace,insideDrawnRegion,formatEdgeReference,madeCurves,makerOf,measuredRule,nearestOnDrawn,textRunsBack,patternSources,offeredRules,placePoint,t} from '@brickwright/cad-core';
+import {SketchDraft,arrangeDrawing,bulgeAlong,bulgeThrough,chosenDrawnAreas,curvesOfPolylines,drawingFromProfile,drawnCircleOf,drawnCurvePoints,drawnPolyline,drawnRuleGroup,drawnRuleParts,drawnWayOut,drawnContour,emptyDrawing,facePoint,featureValue,inferPlace,insideDrawnRegion,formatEdgeReference,madeCurves,makerOf,measuredRule,nearestOnDrawn,textRunsBack,patternSources,offeredRules,placePoint,snapsOfOther,t} from '@brickwright/cad-core';
 import type {OtherBody,CadDocument,DrawingFreedom,DrawnAreaChoice,DrawnArrangement,DrawnCurve,DrawnLoop,DrawnMaker,DrawnPlace,DrawnRule,ExactEdgeReference,SketchFont,FaceFrame,FeatureScalar,NewDrawnRule,SketchCrossing,SketchDrawingProfile,SketchPoint,SketchProfile,SnapTarget,Vec3} from '@brickwright/cad-core';
 import {sketchLetters} from '@brickwright/cad-geometry';
 import {openDrawingSolver} from './drawing-solve.js';
@@ -70,13 +70,40 @@ export function mountSketcher(options:SketcherOptions){
  /** Other bodies the pointer came to: their edges join the usable ones as soon as the kernel has read them. */
  const readBodies=new Map<string,Promise<void>>();
  function readOthers(event:{clientX:number;clientY:number}):Promise<void>|undefined{
-  const others=options.others;if(!others||tool!=='use')return undefined;const fresh=view.bodiesAt(event.clientX,event.clientY).filter(id=>others.bodies.has(id)&&!readBodies.has(id));if(!fresh.length)return undefined;
-  const on=frame;options.say(t('Reading edges and faces…'));
-  const all=Promise.all(fresh.map(body=>{const reading=others.edges(body).then(list=>{if(ended||frame!==on)return;for(const edge of list){outlines.push(edge.points.map(local));edges.push(edge);offer(edge,edges.length-1);}});readBodies.set(body,reading);return reading.catch(error=>{say(error);});})).then(()=>{if(ended)return;options.say('');draw();});
+  const others=options.others;if(!others||tool!=='use')return undefined;const at=view.bodiesAt(event.clientX,event.clientY);return readBodiesOf(at.filter(id=>others.bodies.has(id)));
+ }
+ /** `quiet`: only to snap to, while something else is drawn; what cannot be read then is told when it is asked for. */
+ function readBodiesOf(bodies:readonly string[],quiet=false):Promise<void>|undefined{
+  const others=options.others!,fresh=bodies.filter(id=>!readBodies.has(id));if(!fresh.length)return undefined;
+  const on=frame;if(!quiet)options.say(t('Reading edges and faces…'));
+  const all=Promise.all(fresh.map(body=>{const reading=others.edges(body).then(list=>{if(ended||frame!==on)return;const from=edges.length;for(const edge of list){outlines.push(edge.points.map(local));edges.push(edge);offer(edge,edges.length-1);}readRange.set(body,[from,edges.length]);});readBodies.set(body,reading);return reading.catch(error=>{if(quiet){if(readBodies.get(body)===reading)readBodies.delete(body);unread.add(body);}else say(error);});})).then(()=>{if(ended)return;if(!quiet)options.say('');draw();});
   return all;
  }
+ /** Where the edges of a body lie in the list, and bodies that could not be read while drawing. */
+ const readRange=new Map<string,readonly [number,number]>(),unread=new Set<string>();
+ /** The bodies the pointer rested on last while something is drawn: their edges are shown and met by it, but close no areas and tie nothing to the body. */
+ let near:readonly string[]=[],resting:ReturnType<typeof setTimeout>|undefined,met:{key:string;targets:readonly SnapTarget[];beside:Pick<SketchDrawingProfile,'points'|'curves'>}|undefined;
+ const SNAP_EDGES=1500,drawing=()=>tool!=='use'&&tool!=='trim'&&(tool!=='select'||!!grab);
+ const nearEdges=()=>drawing()?near.flatMap(id=>{const range=readRange.get(id);return range&&range[1]-range[0]<=SNAP_EDGES?[{id,range}]:[];}):[];
+ function snapsNear(){
+  const list=nearEdges();if(!list.length)return undefined;const key=list.map(({id,range})=>`${id}:${range[0]}`).join();if(met?.key===key)return met;
+  const all=list.map(({id,range:[from,to]},n)=>{const name=doc.nodes[id]?.name??id,found=snapsOfOther(Array.from({length:to-from},(_,i)=>linesOf(from+i)),{corner:t`corner of ${name}`,middle:t`middle of an edge of ${name}`,centre:t`centre of an edge of ${name}`}),as=(k:string)=>`${n}${k}`;
+   return {targets:found.targets,points:Object.fromEntries(Object.entries(found.points).map(([k,p])=>[as(k),p])),curves:found.curves.map((c):DrawnCurve=>c.kind==='circle'?{...c,id:as(c.id),center:as(c.center)}:{...c,id:as(c.id),from:as(c.from),to:as(c.to)})};});
+  return met={key,targets:all.flatMap(e=>e.targets),beside:{points:Object.assign({},...all.map(e=>e.points),beside.points) as Record<string,SketchPoint>,curves:[...beside.curves,...all.flatMap(e=>e.curves)]}};
+ }
+ /** Reading takes the exact kernel a moment, and a body on the way of the pointer is not meant: only where it rests. */
+ function restOn(event:{clientX:number;clientY:number}){
+  clearTimeout(resting);const others=options.others;if(!others?.bodies.size||!drawing())return;const {clientX,clientY}=event;
+  resting=setTimeout(()=>{
+   if(ended||!drawing())return;const under=(x:number,y:number)=>view.bodiesAt(clientX+x,clientY+y).filter(id=>others.bodies.has(id)&&!unread.has(id));
+   // A corner is mostly come to from beside the body.
+   let found=under(0,0);for(const [x,y] of [[-8,-8],[8,-8],[8,8],[-8,8]])if(!found.length)found=under(x,y);
+   if(!found.length||found.join()===near.join())return;
+   near=found;if(!readBodiesOf(found,true))draw();
+  },180);
+ }
  /** On another plane they fall elsewhere. */
- function forgetOthers(){readBodies.clear();edges.length=outlines.length=ownEdges;for(const id of Object.keys(usable.points))if(!Object.hasOwn(beside.points,id))delete usable.points[id];usable.curves=[...beside.curves];usable.edge={...beside.edge};edges.forEach(offer);}
+ function forgetOthers(){readBodies.clear();readRange.clear();unread.clear();near=[];met=undefined;edges.length=outlines.length=ownEdges;for(const id of Object.keys(usable.points))if(!Object.hasOwn(beside.points,id))delete usable.points[id];usable.curves=[...beside.curves];usable.edge={...beside.edge};edges.forEach(offer);}
  const flat=polylines.flat(),span=flat.length?Math.max(Math.max(...flat.map(p=>p[0]))-Math.min(...flat.map(p=>p[0])),Math.max(...flat.map(p=>p[1]))-Math.min(...flat.map(p=>p[1]))):50;
  const targets:SnapTarget[]=[{at:[0,0],kind:'origin',label:t('0, 0 of the sketch')},...Object.entries(beside.points).map(([id,at])=>({at,kind:id.endsWith('m')?'middle' as const:'corner' as const,label:id.endsWith('m')?t('middle'):t('corner of the face')})),
   ...beside.curves.flatMap(c=>{const line=drawnPolyline(beside,c);return c.kind==='circle'||line.length<2?[]:[{at:c.kind==='line'?[(line[0][0]+line[1][0])/2,(line[0][1]+line[1][1])/2] as SketchPoint:line[Math.floor(line.length/2)],kind:'edge-middle' as const,label:t('middle of the edge')}];})];
@@ -349,7 +376,7 @@ export function mountSketcher(options:SketcherOptions){
   const last=placed[placed.length-1],from=last?.point,fresh=!!last&&!from&&(tool==='line'||tool==='arc'||tool==='slot'||tool==='ellipse'),draft=fresh?new SketchDraft(base):reader();let probe=from;
   // The first point of a line is not in the sketch yet: put it into the copy, so that ways can start there.
   if(fresh)probe=draft.point(last.at);
-  const found=inferPlace(draft,raw,{tolerance:tolerance(),step:step(),targets:crossings.length?[...targets,...crossed()]:targets,beside,off,...(probe&&tool!=='curve'?{from:probe}:{}),...(after?{after}:{}),...(without?{without}:{})});
+  const others=snapsNear(),found=inferPlace(draft,raw,{tolerance:tolerance(),step:step(),targets:crossings.length||others?[...targets,...crossed(),...(others?.targets??[])]:targets,beside:others?.beside??beside,off,...(probe&&tool!=='curve'?{from:probe}:{}),...(after?{after}:{}),...(without?{without}:{})});
   return tool==='arc'&&after&&found.way?{at:found.at,label:'',guides:[],...(found.on?{on:found.on}:{})}:found;
  }
 
@@ -369,7 +396,7 @@ export function mountSketcher(options:SketcherOptions){
  const target=(event:Event)=>event.composedPath()[0] as HTMLElement|undefined,inside=(event:Event)=>target(event)===view.canvas,focused=()=>(viewHost.getRootNode() as Document|ShadowRoot).activeElement;
  function down(event:PointerEvent){
   flush();  if(!inside(event))return;const touch=event.pointerType==='touch';
-  if(touch){fingers.add(event.pointerId);if(fingers.size>1){dropGrab();return;}}
+  if(touch){fingers.add(event.pointerId);if(fingers.size>1){clearTimeout(resting);dropGrab();return;}restOn(event);}
   else if(event.button!==0||event.altKey)return;else{event.preventDefault();event.stopImmediatePropagation();try{view.canvas.setPointerCapture(event.pointerId);}catch{/* The pointer is gone already. */}view.canvas.focus({preventScroll:true});}
   const raw=rawAt(event);if(!raw)return;if(editing||remaking||live.contains(focused())&&tool==='select')endEditing(true);
   flyout.hidden=flyout.hidden||tool!=='pattern';const hit=under(raw,touch),base1:Omit<Grab,'what'>={id:event.pointerId,touch,x:event.clientX,y:event.clientY,from:raw,moved:false,...hit,start:base,key:Math.random().toString(36),moving:new Set()};
@@ -411,7 +438,7 @@ export function mountSketcher(options:SketcherOptions){
    // Press, pull, let go draws like two clicks.
    if(grab.what==='draw'&&!placed.length&&clicks[tool]){advance(place(grab.from,off),grab.from);}
   }
-  if(tool==='use'&&!grab)void readOthers(event);
+  if(tool==='use'&&!grab)void readOthers(event);else restOn(event);
   const hit=under(raw);hover=tool==='use'?hit.edge?.id:hit.point??hit.curve;hoverArea=!hover&&(tool==='select')?hit.area:-1;cursor={raw,place:place(raw,off)};draw();
  }
  function faceCutters(d:SketchDraft):DrawnCurve[]{Object.assign(d.points,beside.points);return beside.curves;}
@@ -619,6 +646,7 @@ export function mountSketcher(options:SketcherOptions){
   // What is made is settled with what it is made of.
   for(const m of base.made??[])if(m.kind==='face'||freedom?.degrees===0)for(const c of madeCurves(base,m.id)){settled.add(c.id);for(const id of drawnCurvePoints(c))still.add(id);}
   for(const edge of tool==='use'?outlines:polylines)add('edge',path(edge));
+  for(const {range:[from,to]} of nearEdges())for(let i=from;i<to;i++)add('edge',path(outlines[i]));
   for(const {at} of crossings){const r=5*mm();add('edge',path([[at[0]-r,at[1]-r],[at[0]+r,at[1]+r]])+path([[at[0]-r,at[1]+r],[at[0]+r,at[1]-r]]));}
   const axis=Math.max(5,span/4);add('axis',path([[0,0],[axis,0]]));add('axis',path([[0,0],[0,axis]]));if(tool==='mirror'){add('axis',path([[-span,0],[span,0]]));add('axis',path([[0,-span],[0,span]]));}
   // While a large sketch is dragged its areas are left out: finding them again takes longer than a picture may.
@@ -730,7 +758,7 @@ export function mountSketcher(options:SketcherOptions){
  }
  function leave(){if(ended)return;end();options.cancelled();}
  function end(){
-  ended=true;cancelAnimationFrame(waitingFrame);stopDraw();view.canvas.removeEventListener('touchend',noGhost);solver.dispose();guard.end();release();options.dock.remove(bar);options.dock.remove(rulesBar);layer.remove();top.remove();delete viewHost.dataset.sketch;delete viewHost.dataset.sketchTool;options.say('');
+  ended=true;clearTimeout(resting);cancelAnimationFrame(waitingFrame);stopDraw();view.canvas.removeEventListener('touchend',noGhost);solver.dispose();guard.end();release();options.dock.remove(bar);options.dock.remove(rulesBar);layer.remove();top.remove();delete viewHost.dataset.sketch;delete viewHost.dataset.sketchTool;options.say('');
   viewHost.removeEventListener('pointerdown',down,true);window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',up,true);window.removeEventListener('pointercancel',up,true);window.removeEventListener('keydown',keys,true);
  }
  viewHost.addEventListener('pointerdown',down,true);window.addEventListener('pointermove',move,true);window.addEventListener('pointerup',up,true);window.addEventListener('pointercancel',up,true);window.addEventListener('keydown',keys,true);

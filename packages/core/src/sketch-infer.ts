@@ -8,7 +8,7 @@ import {makerOf} from './sketch-made.js';
 import {t} from './i18n.js';
 import {TAU,at,dist,meetings,nearestOn,shapeOf} from './sketch-curves.js';
 import type {P,Shape} from './sketch-curves.js';
-import {drawnCurvePoints} from './sketch-drawing.js';
+import {drawnCircleOf,drawnCurvePoints} from './sketch-drawing.js';
 import type {DrawnCurve,SketchDrawingProfile} from './sketch-drawing.js';
 import type {SketchDraft} from './sketch-edit.js';
 import type {SnapTarget} from './point-snap.js';
@@ -158,4 +158,28 @@ export function curvesOfPolylines(lines:readonly (readonly P[])[]):Pick<SketchDr
   for(let i=1;i<edge.length;i++)line(edge[i-1],edge[i]);
  }
  return {points,curves,edge:from};
+}
+
+/** Edges of another body to snap to: `at` are the ends of its lines, their middles and the centres of its circles and arcs. An edge that
+ * takes several curves to draw, such as a circle seen at a slant, gives its two ends only. The curves have their own names. */
+export function snapsOfOther(edges:readonly Pick<SketchDrawingProfile,'points'|'curves'>[],words:{corner:string;middle:string;centre:string}):{targets:SnapTarget[];points:Record<string,SketchPoint>;curves:DrawnCurve[]}{
+ const targets:SnapTarget[]=[],points:Record<string,SketchPoint>={},curves:DrawnCurve[]=[],met=new Set<string>();
+ const target=(p:P,kind:SnapTarget['kind'],label:string)=>{const key=`${Math.round(p[0]*1e4)},${Math.round(p[1]*1e4)}`;if(!met.has(key)){met.add(key);targets.push({at:[p[0],p[1]],kind,label});}};
+ for(const pass of ['ends','rest'] as const)for(const [i,edge] of edges.entries()){
+  const as=(id:string)=>`o${i}-${id}`;
+  if(pass==='ends'){
+   for(const [id,p] of Object.entries(edge.points))points[as(id)]=p;
+   const uses=new Map<string,number>();
+   for(const c of edge.curves){
+    curves.push(c.kind==='circle'?{...c,id:as(c.id),center:as(c.center)}:{...c,id:as(c.id),from:as(c.from),to:as(c.to)});
+    if(c.kind!=='circle')for(const id of [c.from,c.to])uses.set(id,(uses.get(id)??0)+1);
+   }
+   for(const [id,n] of uses)if(n===1)target(edge.points[id],'corner',words.corner);
+   continue;
+  }
+  if(edge.curves.length!==1)continue;const [c]=edge.curves,shape=shapeOf(edge as SketchDrawingProfile,c);
+  if(c.kind==='circle'){target(edge.points[c.center],'middle',words.centre);continue;}
+  if(!shape)continue;target(at(shape,.5),'edge-middle',words.middle);const round=drawnCircleOf(edge as SketchDrawingProfile,c);if(round)target(round.center,'middle',words.centre);
+ }
+ return {targets,points,curves};
 }
