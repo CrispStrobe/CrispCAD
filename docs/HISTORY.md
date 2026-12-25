@@ -11,6 +11,12 @@ Newest first.
 
 ## 2026-12-25
 
+### P49, first part: replace a face (document version 107)
+`replace-faces` lets a flat face end at the plane of another face (or a free plane), also slanted, with a distance beyond it; it follows when the other face moves. The body is made too long at the face and the part past
+the plane is cut off; where a neighbour would be swallowed on the way, a straight column is added instead (`packages/exact/src/replace-faces.ts`). What does not belong to the face keeps its height. Refused with the reason:
+planes that stand too steeply, a face that would vanish, growing past a neighbour with leaning sides. By hand, command and MCP. Checks: `tests/replace-face.test.ts` (10 cases against calculated volumes),
+`tests/browser/replace-face.spec.ts` on `chromium` and `ipad`, round trip for version 107.
+
 ### P48: move and turn a hole, a pocket or a boss of a finished body (document version 106)
 `move-faces` on an exact feature: distance along X, Y, Z (numbers or formulas) and a turn about an axis. The kernel closes the body without the feature, moves the cut-out or added part, makes it long enough to
 reach the body again and joins the two; face names stay, so later rounds and bevels follow (`packages/exact/src/move-faces.ts`). Refused with the reason: off the body, through the body, turned too far, a rounded foot

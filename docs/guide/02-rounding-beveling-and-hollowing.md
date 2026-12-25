@@ -45,6 +45,11 @@
   ```
 - With a rounded foot or rim it can only move along its face. Take the rounding off first to raise or tilt it.
 
+## Letting a Face End at Another One
+
+- **GUI:** Tap the body, then a flat face → **Replace face**, then tap the face where it shall end. The arrow goes further, or less far.
+- **Terminal / CLI:** `replace-face "Housing" --face top --to <name> --beyond 2`
+
 ## Standard Screw Holes & ISO Fasteners
 
 - **GUI:** Select a solid body → click **Hole** in the action bar (or tap a flat face → **Hole**). Choose thread (`M2`–`M20`), style (`clearance`, `counterbore`, `countersink`, `tapped`, `heat-set`), and depth. Click **Fasten this hole** in **Properties** to insert matching ISO screws, washers, nuts, or heat-set inserts.

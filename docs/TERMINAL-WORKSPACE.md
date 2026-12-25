@@ -236,6 +236,8 @@ recompute exact                     # rebuild out-of-date exact features
 - **Move faces (document version 106).** `move-faces <body> --face <face> ... [--whole] [--by X,Y,Z] [--turn <deg> [--about x|y|z|X,Y,Z] [--through X,Y,Z]]`
   moves and turns a hole, a pocket or a boss; the body closes where it was. With `--whole` one face is enough: the command finds the
   others and records them by name. Without `--through` it turns about its middle. With a rounded foot or rim it moves along its face only.
+- **Replace a face (document version 107).** `replace-face <body> --face <face> --to <face> [--beyond <mm>]` lets a flat face end at the plane of
+  another flat face, also a slanted one; `--beyond` goes further (or, negative, less far). It follows when the other face moves.
 - **Two legs, outward, closed (document version 60).** `--distance2 <mm>` or `--angle <degrees>` gives a chamfer a
   second leg; the first is measured on the `--on` face, which every edge must touch. `--outward` grows the walls of
   a shell around the body, `--closed` leaves no opening.
