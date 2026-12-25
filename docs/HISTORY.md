@@ -18,6 +18,11 @@ Newest first.
   out (`snapsOfOther` in `packages/core/src/sketch-infer.ts`, `restOn` and `snapsNear` in `packages/editor/src/sketcher.ts`; `tests/sketch-other-snaps.test.ts`, `tests/browser/sketch-makers.spec.ts`).
 - Lines taken from a body stay with it as it was before a round added later. That is the order of features, not a gap, and is written down so in [SKETCHER.md](SKETCHER.md).
 
+### TestFlight build 42; guide pictures
+
+- Build 42 from `9ff7e1d7`: validated, launched on a simulator, processed by Apple. The Mac app is the same commit.
+- All eight pictures of the guide are made again with `scripts/capture-guide-screenshots.mjs`; the code editor and the bar for several bodies were still the old ones.
+
 ### Pipes along slightly bulging arcs are taken; named solids are not read twice
 
 - **Fixed: a right pipe was refused** as "reaches 0.0036 mm further than the model", for example along `[[0,0,0],[30,0,0],arc([40,4,0],[44,14,0]),[44,40,0]]`. Where an arc goes a little past the
