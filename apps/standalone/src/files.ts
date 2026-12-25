@@ -1,5 +1,5 @@
 import {t} from '@brickwright/cad-core';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { CadFile } from '@brickwright/cad-editor';
 import { newId } from '@brickwright/cad-core';
 declare global {
@@ -51,22 +51,40 @@ export async function openInSlicer(file: CadFile): Promise<{app?:string}> {
   if (!result?.opened) throw new Error(t('No installed 3D slicer (Bambu Studio, OrcaSlicer, PrusaSlicer or Cura) was found.'));
   return { app: result.app };
 }
-export async function sendToBambuLan(request: { host: string; accessCode: string; serial?: string; filename: string; gcode: string; startPrint: boolean }): Promise<{ filename: string; started: boolean }> {
-  if (!window.brickwrightDesktop || !window.webkit?.messageHandlers.cadHost) {
-    throw new Error(t('Bambu Lab LAN upload requires the CrispCAD macOS app.'));
-  }
-  const bytes = new TextEncoder().encode(request.gcode);
-  if (bytes.length > 64 * 1024 * 1024) throw new Error(t('Native export exceeds 64 MiB'));
-  let binary = '';
-  for (let offset = 0; offset < bytes.length; offset += 16384) binary += String.fromCharCode(...bytes.subarray(offset, offset + 16384));
-  const result = await window.webkit.messageHandlers.cadHost.postMessage({
-    action: 'bambu-lan-print',
-    host: request.host,
-    accessCode: request.accessCode,
-    serial: request.serial ?? '',
-    name: request.filename,
-    startPrint: request.startPrint ? '1' : '0',
-    data: btoa(binary),
-  }) as { filename?: string; started?: boolean } | null;
-  return { filename: result?.filename || request.filename, started: Boolean(result?.started) };
+interface BambuPlugin{send(request:{host:string;accessCode:string;serial:string;name:string;startPrint:boolean;data:string}):Promise<{filename:string;started:boolean;note?:string}>}
+const bambuPlugin=registerPlugin<BambuPlugin>('BambuPrinter');
+export const canSendToBambuLan=()=>Boolean(window.brickwrightDesktop&&window.webkit?.messageHandlers.cadHost)||Capacitor.getPlatform()==='ios';
+/** The messages of apps/shared/BambuPrinter.swift; an answer of the printer follows in brackets as it came. */
+const bambuMessages:Record<string,()=>string>={
+  'Invalid printer host':()=>t('Invalid printer host'),
+  'Invalid LAN access code':()=>t('Invalid LAN access code'),
+  'Invalid printer serial number':()=>t('Invalid printer serial number'),
+  'Enter the printer serial number to start the print':()=>t('Enter the printer serial number to start the print'),
+  'The printer is busy':()=>t('The printer is busy'),
+  'The printer refused the connection':()=>t('The printer refused the connection'),
+  'The printer did not accept the access code':()=>t('The printer did not accept the access code'),
+  'The printer does not encrypt transfers':()=>t('The printer does not encrypt transfers'),
+  'The printer does not answer':()=>t('The printer does not answer'),
+  'The printer sent an unreadable answer':()=>t('The printer sent an unreadable answer'),
+  'The connection to the printer broke':()=>t('The connection to the printer broke'),
+  'No secure connection to the printer':()=>t('No secure connection to the printer'),
+  'No printer found at this address':()=>t('No printer found at this address'),
+  'Only a part of the file arrived on the printer':()=>t('Only a part of the file arrived on the printer'),
+  'The upload failed':()=>t('The upload failed'),
+};
+export function bambuMessage(raw:string):string{
+  const [,text,answer]=/^(.*?)( \(.*\))?$/s.exec(raw)??[raw,raw];
+  return bambuMessages[text]?bambuMessages[text]()+(answer??''):raw;
+}
+export async function sendToBambuLan(request:{host:string;accessCode:string;serial?:string;filename:string;gcode:string;startPrint:boolean}):Promise<{filename:string;started:boolean;note?:string}>{
+  if(!canSendToBambuLan())throw new Error(t('Sending to a Bambu Lab printer needs the CrispCAD app for Mac or iPad.'));
+  const bytes=new TextEncoder().encode(request.gcode);
+  if(bytes.length>64*1024*1024)throw new Error(t('Native export exceeds 64 MiB'));
+  let binary='';for(let offset=0;offset<bytes.length;offset+=16384)binary+=String.fromCharCode(...bytes.subarray(offset,offset+16384));
+  const common={host:request.host,accessCode:request.accessCode,serial:request.serial??'',name:request.filename,data:btoa(binary)};
+  try{
+    return Capacitor.getPlatform()==='ios'
+      ?await bambuPlugin.send({...common,startPrint:request.startPrint})
+      :await window.webkit!.messageHandlers.cadHost!.postMessage({action:'bambu-lan-print',...common,startPrint:request.startPrint?'1':'0'}) as {filename:string;started:boolean;note?:string};
+  }catch(error){throw new Error(bambuMessage(error instanceof Error?error.message:String(error)));}
 }

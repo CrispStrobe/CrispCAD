@@ -11,6 +11,11 @@ Newest first.
 
 ## 2026-12-25
 
+### Bambu Lab printers from the Mac and the iPad, only with G-code made for them
+Sending to a Bambu Lab printer also works in the iPad app, with one native client for both (before: `curl` in the Mac app, the file itself unencrypted, the access code in the process arguments, "started" without an answer).
+G-code for another machine is refused. Checks: `scripts/verify-bambu.mjs` 11 cases against a simulated printer, `tests/bambu-printer.test.ts`, the panel at desktop and iPad size, the plugin in the iPad simulator. Not
+tried on a real printer (P47). How it works: [PRINTING.md](PRINTING.md#bambu-lab-printers).
+
 ### CrispCAD 0.1.0: first release, web app online
 Release [v0.1.0](https://github.com/CrispStrobe/CrispCAD/releases/tag/v0.1.0) from `54b89e08`: Mac app for Apple silicon and Intel (Developer ID, notarized), web app, SDK packages, checksums. The web app runs at
 <https://crispstrobe.github.io/CrispCAD/>, checked there with a box, an exact fillet and an offline reload; publishing the `gh-pages` branch works with Actions off. iPad build 43 is on TestFlight. Unit tests:

@@ -1,1 +1,2 @@
 "CFBundleDisplayName" = "CrispCAD";
+"NSLocalNetworkUsageDescription" = "CrispCAD sendet geslicte Teile an einen 3D-Drucker in deinem Netzwerk, wenn du es verlangst.";

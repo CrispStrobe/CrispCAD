@@ -47,6 +47,7 @@ final class CadSafeAreaController: UIViewController {
 
 final class CadBridgeController: CAPBridgeViewController {
     override func capacitorDidLoad() {
+        bridge?.registerPluginInstance(BambuPrinterPlugin())
         guard let webView = webView else { return }
         webView.scrollView.isScrollEnabled = false
         webView.scrollView.bounces = false

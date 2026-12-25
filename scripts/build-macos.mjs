@@ -14,7 +14,7 @@ const build=process.env.BW_CAD_MAC_BUILD_NUMBER??'1';if(!/^\d+$/.test(build))thr
 execFileSync('/usr/libexec/PlistBuddy',['-c',`Set :CFBundleVersion ${build}`,join(contents,'Info.plist')]);
 // BW_CAD_MAC_UNIVERSAL=1 builds for Apple silicon and Intel in one file, as releases do.
 const native=process.arch==='arm64'?'arm64':'x86_64',archs=process.env.BW_CAD_MAC_UNIVERSAL==='1'?['arm64','x86_64']:[native],binary=join(contents,'MacOS/CrispCAD');
-for(const arch of archs)execFileSync('xcrun',['swiftc','-parse-as-library','-O','-swift-version','5','-target',`${arch}-apple-macos14.0`,'-framework','Cocoa','-framework','WebKit','-framework','Network','apps/macos/Main.swift','apps/macos/EditorMenu.generated.swift','-o',archs.length>1?resolve(`apps/macos/build/CrispCAD-${arch}`):binary],{stdio:'inherit'});
+for(const arch of archs)execFileSync('xcrun',['swiftc','-parse-as-library','-O','-swift-version','5','-target',`${arch}-apple-macos14.0`,'-framework','Cocoa','-framework','WebKit','-framework','Network','apps/macos/Main.swift','apps/shared/BambuPrinter.swift','apps/macos/EditorMenu.generated.swift','-o',archs.length>1?resolve(`apps/macos/build/CrispCAD-${arch}`):binary],{stdio:'inherit'});
 if(archs.length>1){const parts=archs.map(arch=>resolve(`apps/macos/build/CrispCAD-${arch}`));execFileSync('lipo',['-create',...parts,'-output',binary]);for(const part of parts)await rm(part);}
 const iconset=resolve('apps/macos/build/AppIcon.iconset');await mkdir(iconset,{recursive:true});
 const icon='apps/ipad/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png';

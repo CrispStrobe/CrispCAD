@@ -451,147 +451,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
                 reply(nil, L("Enter printer IP/host and LAN access code"))
                 return
             }
-            let allowedHost = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:[]")
-            guard rawHost.unicodeScalars.allSatisfy({ allowedHost.contains($0) }) else {
-                reply(nil, L("Invalid printer host"))
-                return
-            }
-            let rawBase = URL(fileURLWithPath: rawName).lastPathComponent.replacingOccurrences(of: "[^A-Za-z0-9._-]", with: "-", options: .regularExpression)
-            let fileName = rawBase.lowercased().hasSuffix(".gcode") ? rawBase : rawBase + ".gcode"
             let serial = body["serial"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let startPrint = body["startPrint"] == "1" && !serial.isEmpty
+            let startPrint = body["startPrint"] == "1"
             DispatchQueue.global(qos: .userInitiated).async {
-                let dir = FileManager.default.temporaryDirectory.appendingPathComponent("crispcad-bambu-lan", isDirectory: true)
-                let fileURL = dir.appendingPathComponent(fileName)
                 do {
-                    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                    try bytes.write(to: fileURL, options: .atomic)
-                    defer { try? FileManager.default.removeItem(at: fileURL) }
-                    let proc = Process()
-                    proc.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
-                    proc.arguments = [
-                        "--fail", "--silent", "--show-error", "--insecure",
-                        "--max-time", "120",
-                        "--ftp-ssl-control",
-                        "--user", "bblp:\(accessCode)",
-                        "--upload-file", fileURL.path,
-                        "ftps://\(rawHost):990/\(fileName)"
-                    ]
-                    let errPipe = Pipe()
-                    proc.standardError = errPipe
-                    try proc.run()
-                    proc.waitUntilExit()
-                    guard proc.terminationStatus == 0 else {
-                        let msg = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "FTPS upload failed"
-                        DispatchQueue.main.async { reply(nil, msg) }
-                        return
-                    }
-                    var started = false
-                    if startPrint {
-                        try Self.sendBambuLanMqttStart(host: rawHost, accessCode: accessCode, serial: serial, fileName: fileName)
-                        started = true
-                    }
-                    DispatchQueue.main.async { reply(["filename": fileName, "started": started], nil) }
+                    let done = try BambuPrinter(host: rawHost, accessCode: accessCode).send(bytes, name: rawName, serial: serial, start: startPrint)
+                    DispatchQueue.main.async { reply(["filename": done.filename, "started": done.started, "note": done.note] as [String: Any], nil) }
                 } catch {
                     DispatchQueue.main.async { reply(nil, error.localizedDescription) }
                 }
             }
         default:reply(nil,L("Unknown host request"))
         }
-    }
-    // Minimal pure-Swift MQTT 3.1.1 over TLS (port 8883) publisher for Bambu Lab LAN-only mode.
-    nonisolated private static func sendBambuLanMqttStart(host: String, accessCode: String, serial: String, fileName: String) throws {
-        func encodeString(_ s: String) -> Data {
-            let utf8 = Data(s.utf8)
-            var out = Data([UInt8((utf8.count >> 8) & 0xff), UInt8(utf8.count & 0xff)])
-            out.append(utf8)
-            return out
-        }
-        func encodeRemainingLength(_ len: Int) -> Data {
-            var n = len
-            var out = Data()
-            repeat {
-                var byte = UInt8(n % 128)
-                n /= 128
-                if n > 0 { byte |= 0x80 }
-                out.append(byte)
-            } while n > 0
-            return out
-        }
-        func makePacket(header: UInt8, body: Data) -> Data {
-            var pkt = Data([header])
-            pkt.append(encodeRemainingLength(body.count))
-            pkt.append(body)
-            return pkt
-        }
-        // CONNECT packet: MQTT 3.1.1, clean session + username ("bblp") + password (accessCode)
-        var connectBody = encodeString("MQTT")
-        connectBody.append(contentsOf: [0x04, 0xC2, 0x00, 0x3C]) // level=4, flags=user|pass|clean, keepalive=60s
-        connectBody.append(encodeString("crispcad-\(Int.random(in: 1000...9999))"))
-        connectBody.append(encodeString("bblp"))
-        connectBody.append(encodeString(accessCode))
-        let connectPkt = makePacket(header: 0x10, body: connectBody)
-
-        // PUBLISH packet (QoS 0) to device/<serial>/request
-        let payloadObj: [String: Any] = [
-            "print": [
-                "sequence_id": "0",
-                "command": "gcode_file",
-                "param": "/\(fileName)"
-            ]
-        ]
-        let payloadData = try JSONSerialization.data(withJSONObject: payloadObj)
-        var pubBody = encodeString("device/\(serial)/request")
-        pubBody.append(payloadData)
-        let publishPkt = makePacket(header: 0x30, body: pubBody)
-        let disconnectPkt = Data([0xE0, 0x00])
-
-        let tls = NWProtocolTLS.Options()
-        sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, _, complete in
-            complete(true) // Bambu Lab LAN printers use a self-signed local certificate
-        }, DispatchQueue.global(qos: .userInitiated))
-        let params = NWParameters(tls: tls)
-        let conn = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(integerLiteral: 8883), using: params)
-        let done = DispatchSemaphore(value: 0)
-        final class ErrorBox: @unchecked Sendable { var error: Error? }
-        let box = ErrorBox()
-        let queue = DispatchQueue(label: "crispcad.bambu.mqtt")
-        conn.stateUpdateHandler = { state in
-            switch state {
-            case .ready:
-                conn.send(content: connectPkt, completion: .contentProcessed { err in
-                    if let err { box.error = err; done.signal(); return }
-                    conn.receive(minimumIncompleteLength: 2, maximumLength: 64) { data, _, _, rerr in
-                        if let rerr { box.error = rerr; done.signal(); return }
-                        guard let data, data.count >= 4, data[0] == 0x20, data[3] == 0x00 else {
-                            box.error = NSError(domain: "CrispCAD.BambuLAN", code: 1, userInfo: [NSLocalizedDescriptionKey: "Bambu LAN MQTT authentication failed"])
-                            done.signal()
-                            return
-                        }
-                        var combined = publishPkt
-                        combined.append(disconnectPkt)
-                        conn.send(content: combined, completion: .contentProcessed { perr in
-                            if let perr { box.error = perr }
-                            done.signal()
-                        })
-                    }
-                })
-            case .failed(let err):
-                box.error = err
-                done.signal()
-            case .waiting(let err):
-                box.error = err
-                done.signal()
-            default: break
-            }
-        }
-        conn.start(queue: queue)
-        let waitResult = done.wait(timeout: .now() + 15)
-        conn.cancel()
-        if waitResult == .timedOut {
-            throw NSError(domain: "CrispCAD.BambuLAN", code: 2, userInfo: [NSLocalizedDescriptionKey: "Timed out connecting to Bambu printer MQTT (port 8883)"])
-        }
-        if let failure = box.error { throw failure }
     }
     private func libraryFolder() throws -> URL {
         let folder: URL

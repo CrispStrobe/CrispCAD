@@ -133,6 +133,8 @@ export {importKernelCAD,KCAD_IMPORT_LIMITS} from './kcad-import.js';
 export type {KernelCADImport,KernelCADPart} from './kcad-import.js';
 export {KCAD_CATALOG_FORMAT,KCAD_CATALOG_KIT_FORMAT,KCAD_CATALOG_REPOSITORY,KCAD_CATALOG_TILE,KCAD_CATALOG_LIMITS,decodeKcadCatalogFile,validateKcadCatalog,validateKcadCatalogKit,readKcadCatalog,readKcadCatalogKit,verifyKcadCatalogSprite,searchKcadCatalog,kcadParameterValues,convertKcadCatalogEntry,kcadCatalogAsset} from './kcad-catalog.js';
 export {kernelCADFragment,importKernelCADFile,isKernelCADFileName} from './kcad-file.js';
+export {bambuModel,bambuSliceProblem} from './bambu-printer.js';
+export type {BambuModel} from './bambu-printer.js';
 export {uploadGcodeToLanPrinter,normalizePrinterUrl,sanitizeGcodeFilename} from './lan-printer.js';
 export type {LanPrinterKind,LanPrinterTarget,LanUploadResult} from './lan-printer.js';
 export type {KernelCADFileImport} from './kcad-file.js';

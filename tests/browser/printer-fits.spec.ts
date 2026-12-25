@@ -95,3 +95,45 @@ test('slicer: open Slice and print from More tools, slice a body, and preview la
  await press(dialog.getByRole('button',{name:'Close',exact:true}));
  await expect(dialog).toBeHidden();
 });
+
+test('slicer: a Bambu Lab printer gets only G-code made for it, and "started" is the printer\'s word',async({page},info)=>{
+ test.setTimeout(180_000);
+ const touch=!!info.project.use.hasTouch,press=async(target:Locator)=>touch?target.tap():target.click();
+ await page.addInitScript(([key,value])=>{
+  if(!sessionStorage.getItem('seeded')){localStorage.setItem(key,value);sessionStorage.setItem('seeded','1');}
+  // Stands for the Mac app: the page asks it, it asks the printer.
+  const w=window as unknown as {brickwrightDesktop:boolean;sent:Record<string,string>[];answer:{started:boolean;note:string}|string;webkit:unknown};
+  w.brickwrightDesktop=true;w.sent=[];w.answer={started:false,note:''};
+  w.webkit={messageHandlers:{cadHost:{postMessage:async(body:Record<string,string>)=>{
+   if(body.action!=='bambu-lan-print')return null;
+   w.sent.push({...body,data:atob(body.data)});if(typeof w.answer==='string')throw new Error(w.answer);return {filename:body.name,...w.answer};}}}};
+ },[STORAGE,seed()] as const);
+ await page.goto('/');
+ const root=page.locator('#cad-root');await expect(root).toHaveAttribute('data-state','ready',{timeout:120_000});
+ await press(page.getByLabel('More tools',{exact:true}));
+ await press(page.getByRole('button',{name:'Slice and print',exact:true}));
+ const dialog=page.getByRole('region',{name:'Slice and print'}),status=dialog.locator('.slicer-status'),slice=dialog.getByRole('button',{name:'Slice',exact:true}),send=dialog.getByRole('button',{name:'Send G-code to printer',exact:true});
+ const sent=()=>page.evaluate(()=>(window as unknown as {sent:Record<string,string>[]}).sent),answer=(value:unknown)=>page.evaluate(v=>{(window as unknown as {answer:unknown}).answer=v;},value);
+ await press(dialog.getByText('Send to LAN printer',{exact:true}));
+ await dialog.getByLabel('Printer server',{exact:true}).selectOption('bambu-lan');
+ await dialog.getByLabel('Printer URL',{exact:true}).fill('192.168.1.50');
+ await dialog.getByLabel('Printer API key',{exact:true}).fill('12345678');
+ await press(slice);await expect(status).toContainText(/50 layers/,{timeout:60_000});
+ await press(send);await expect(status).toHaveText('Slice for this printer first: Kiri:Moto with a Bambu Lab preset.');
+ await dialog.getByLabel('Slicer engine',{exact:true}).selectOption('kiri');
+ await dialog.getByLabel('Printer preset',{exact:true}).selectOption('bambu-a1');
+ // Choosing the preset is not enough: the G-code at hand is still the old one.
+ await press(send);await expect(status).toHaveText('Slice for this printer first: Kiri:Moto with a Bambu Lab preset.');
+ await press(slice);await expect(status).toContainText(/\d+ layers · \d+\.\d g/,{timeout:60_000});
+ const serial=dialog.getByLabel('Printer serial number',{exact:true});
+ await serial.fill('01P00A000000001');await press(send);await expect(status).toHaveText('This G-code is not for a Bambu Lab P1S.');
+ expect(await sent()).toHaveLength(0);
+ await serial.fill('03900A000000001');await press(send);await expect(status).toContainText(/^Uploaded .*\.gcode to printer\.$/);
+ const [first]=await sent();expect(first).toMatchObject({host:'192.168.1.50',accessCode:'12345678',serial:'03900A000000001',startPrint:'0'});expect(first.data).toMatch(/G1 /);
+ await dialog.getByLabel('Start print immediately').check();
+ await answer({started:false,note:'unconfirmed'});await press(send);await expect(status).toContainText('did not confirm the start');
+ await answer({started:false,note:'not allowed'});await press(send);await expect(status).toContainText('did not start it (not allowed)');
+ await answer({started:true,note:''});await press(send);await expect(status).toContainText('started print');
+ await answer('The printer did not accept the access code (530 Login incorrect.)');await press(send);await expect(status).toHaveText('The printer did not accept the access code (530 Login incorrect.)');
+ expect((await sent()).map(item=>item.startPrint)).toEqual(['0','1','1','1','1']);
+});

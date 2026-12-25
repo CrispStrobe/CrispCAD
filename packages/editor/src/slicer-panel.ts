@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Built-in FDM G-code slicer and LAN printer upload panel (PLAN.md P42).
-import { t, uploadGcodeToLanPrinter } from '@brickwright/cad-core';
+import { bambuSliceProblem, t, uploadGcodeToLanPrinter } from '@brickwright/cad-core';
 import type { CadDocument, CadSession, LanPrinterKind, Vec3 } from '@brickwright/cad-core';
 import { DEFAULT_FDM_SLICE_SETTINGS } from '@brickwright/cad-geometry';
 import type { FdmGcodeFlavor, FdmInfillPattern, FdmSliceResult, FdmSliceSettings, FdmSlicerEngine, KiriPrinterProfileId } from '@brickwright/cad-geometry';
@@ -16,6 +16,14 @@ export interface BambuLanPrintRequest {
   readonly startPrint: boolean;
 }
 
+export interface BambuLanPrintResult {
+  readonly filename: string;
+  /** True only when the printer itself reported the print. */
+  readonly started: boolean;
+  /** Why a wanted print did not start, as far as the printer says. */
+  readonly note?: string;
+}
+
 export interface SlicerPanelOptions {
   readonly session: CadSession;
   readonly main: HTMLElement;
@@ -24,7 +32,7 @@ export interface SlicerPanelOptions {
   preview(shape: ToolPreview | undefined): void;
   downloadGcode(name: string, gcode: string): Promise<void>;
   openInSlicer?(): Promise<void>;
-  sendBambuLan?(request: BambuLanPrintRequest): Promise<{ filename: string; started: boolean }>;
+  sendBambuLan?(request: BambuLanPrintRequest): Promise<BambuLanPrintResult>;
   done(): void;
 }
 
@@ -46,6 +54,7 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
   let active = false;
   let controller: AbortController | undefined;
   let lastResult: FdmSliceResult | undefined;
+  let lastSettings: Partial<FdmSliceSettings> = {};
 
   const panel = el('aside', 'tool-panel slicer-panel');
   panel.setAttribute('role', 'region');
@@ -175,7 +184,7 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
   previewWrap.append(layerLabel, layerSlider);
   panel.append(previewWrap);
 
-  // Direct LAN printer upload (Moonraker/Klipper, OctoPrint, PrusaLink, and Bambu Lab LAN on macOS)
+  // Direct LAN printer upload (Moonraker/Klipper, OctoPrint, PrusaLink, and Bambu Lab LAN in the Mac and iPad apps)
   const lanDetails = el('details', 'slicer-lan');
   lanDetails.append(el('summary', '', t('Send to LAN printer')));
   const lanKind = el('select');
@@ -273,6 +282,7 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
       const result = await options.slice(session.state.document, settings, signal);
       if (signal.aborted || !active) return;
       lastResult = result;
+      lastSettings = settings;
       downloadBtn.disabled = false;
       sendBtn.disabled = false;
       const meters = (result.stats.filamentMm / 1000).toFixed(2);
@@ -302,9 +312,12 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
     if (!lastResult) return;
     const base = session.state.document.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').trim() || 'design';
     const filename = `${base}.gcode`;
+    const bambu = lanKind.value === 'bambu-lan';
+    const problem = bambu ? bambuSliceProblem(lastSettings, lanSerial.value) : undefined;
+    if (problem) { showError(problem); return; }
     sendBtn.disabled = true;
     status.textContent = t('Uploading G-code to printer…');
-    const req = lanKind.value === 'bambu-lan' && options.sendBambuLan
+    const req: Promise<BambuLanPrintResult> = bambu && options.sendBambuLan
       ? options.sendBambuLan({
           host: lanUrl.value.trim(),
           accessCode: lanKey.value.trim(),
@@ -323,7 +336,9 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
       .then(res => {
         status.textContent = res.started
           ? t`Uploaded ${res.filename} and started print.`
-          : t`Uploaded ${res.filename} to printer.`;
+          : res.note === undefined || !startCheck.checked ? t`Uploaded ${res.filename} to printer.`
+          : res.note === 'unconfirmed' || !res.note ? t`Uploaded ${res.filename}. The printer did not confirm the start; start it on its screen.`
+          : t`Uploaded ${res.filename}. The printer did not start it (${res.note}); start it on its screen.`;
       })
       .catch(showError)
       .finally(() => { sendBtn.disabled = !lastResult; });
