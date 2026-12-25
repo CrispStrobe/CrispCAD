@@ -57,6 +57,7 @@ status bar/home indicator; ordinary viewport resizing handles orientation.
 
 `npm run ipad:sync && BW_CAD_BUILD_NUMBER=<n> node scripts/archive-ipad.mjs store` signs with the profile
 "Brickwright CAD AppStore" (from the same keychain) and writes `apps/ipad/build/store/App.ipa`. The App Store
-Connect record for the bundle ID has to exist first; only the account owner can create it, in the browser.
+Connect record is app 6852012876 (CrispCAD, since 2026-12-25; the bundle ID keeps the old name for good).
 Then validate and upload with `xcrun altool` and the API key, as in the owner's App Store notes. The upload needs
-the record's numeric app ID, and each upload a new build number.
+the record's numeric app ID, and each upload a new build number. Build 40 was
+the first. The internal group "Internal Testers" gets every new build by itself once Apple has processed it.

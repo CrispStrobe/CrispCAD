@@ -35,7 +35,7 @@ export const messages:Record<string,string>={
   "Loft sections must be simple and have consistent winding": "Loft-Querschnitte dürfen sich nicht selbst schneiden und müssen gleich ausgerichtet sein",
   "Loft exceeds the section or vertex budget": "Der Loft überschreitet das Querschnitts- oder Eckpunktlimit",
 
-  "Random samples use Brickwright’s generator and are fixed in the imported snapshot.": "Zufallswerte verwenden den Generator von Brickwright und bleiben im importierten Modell fest.",
+  "Random samples use CrispCAD’s generator and are fixed in the imported snapshot.": "Zufallswerte verwenden den Generator von CrispCAD und bleiben im importierten Modell fest.",
   "Unseeded random calls use a source-derived stream for reproducible imports.": "Zufallsaufrufe ohne Startwert verwenden für reproduzierbare Importe einen aus dem Quelltext abgeleiteten Zahlenstrom.",
   "Assertion failed": "Zusicherung fehlgeschlagen",
   "Assertion requires condition and value": "Die Zusicherung erfordert eine Bedingung und einen Wert",

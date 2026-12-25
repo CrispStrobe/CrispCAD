@@ -9,19 +9,19 @@ export const BRICKWRIGHT_ADAPTER_VERSION = 1;
 const MAX_ARCHIVE = 64 * 1024 * 1024;
 const MAX_EXPANDED = 128 * 1024 * 1024;
 function unpack(bytes: Uint8Array, onlyCad = false) {
-  if (bytes.byteLength > MAX_ARCHIVE) throw new Error(t('Brickwright archive exceeds 64 MiB'));
+  if (bytes.byteLength > MAX_ARCHIVE) throw new Error(t('CrispWright archive exceeds 64 MiB'));
   let expanded = 0;
   return unzipSync(bytes, { filter: file => {
     if (onlyCad && file.name !== CAD_PROJECT_PATH) return false;
     expanded += file.originalSize;
-    if (expanded > MAX_EXPANDED || (file.name === CAD_PROJECT_PATH && file.originalSize > MAX_DOCUMENT_BYTES)) throw new Error(t('Brickwright archive exceeds extraction limits'));
+    if (expanded > MAX_EXPANDED || (file.name === CAD_PROJECT_PATH && file.originalSize > MAX_DOCUMENT_BYTES)) throw new Error(t('CrispWright archive exceeds extraction limits'));
     return true;
   } });
 }
 /** Preserve project.json, assets and ALL existing Brickwright sections byte-for-byte as ZIP entries. */
 export function attachCadProject(sb3: Uint8Array, document: CadDocument | null): Uint8Array {
   const files = unpack(sb3);
-  if (!Object.hasOwn(files, 'project.json')) throw new Error(t('Not a Scratch/Brickwright project: project.json is missing'));
+  if (!Object.hasOwn(files, 'project.json')) throw new Error(t('Not a Scratch/CrispWright project: project.json is missing'));
   if (document) files[CAD_PROJECT_PATH] = strToU8(serializeDocument(document));
   else delete files[CAD_PROJECT_PATH];
   return zipSync(files);

@@ -103,7 +103,7 @@ function format(value:any,preferTemplate=false,depth=0):string{
 }
 const formatRecord=(record:RecordSpec)=>`${record.kind}(${record.args.map((arg,i)=>format(arg,record.kind==='code'&&i===2)).join(', ')});`;
 export function generateModelSource(document:CadDocument):string{
- return '// Brickwright design source. Apply commits one model edit; GUI edits update these calls.\n'+modelRecords(document).map(formatRecord).join('\n')+'\n';
+ return '// CrispCAD design source. Apply commits one model edit; GUI edits update these calls.\n'+modelRecords(document).map(formatRecord).join('\n')+'\n';
 }
 function parseRecords(source:string):SourceRecord[]{
  const fail=(detail:string,offset=0,code='invalid-source'):never=>{throw new CadCodeError(detail,offset,source,code);};

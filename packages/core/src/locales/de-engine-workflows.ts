@@ -40,7 +40,7 @@ export const messages:Record<string,string>={
 "Solid or hole":"Körper oder Bohrung",
 "Union subtracts hole shapes from solid shapes":"Vereinigen zieht Bohrungen von Körpern ab",
 "Printable solid":"Druckbarer Körper",
-"Random values use the repeatable Brickwright generator; seeded sequences differ from OpenSCAD. Unseeded calls use seed 1.":"Zufallswerte verwenden den wiederholbaren Brickwright-Generator; Folgen mit Startwert unterscheiden sich von OpenSCAD. Aufrufe ohne Startwert verwenden 1.",
+"Random values use the repeatable CrispCAD generator; seeded sequences differ from OpenSCAD. Unseeded calls use seed 1.":"Zufallswerte verwenden den wiederholbaren CrispCAD-Generator; Folgen mit Startwert unterscheiden sich von OpenSCAD. Aufrufe ohne Startwert verwenden 1.",
 "at most 256 code values are supported":"Höchstens 256 Codewerte werden unterstützt",
 "Choose a valid surface":"Wählen Sie eine gültige Fläche",
 "This driven rotation is too complex for surface placement":"Diese parametergesteuerte Drehung ist für die Flächenplatzierung zu komplex",

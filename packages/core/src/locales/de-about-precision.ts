@@ -14,7 +14,7 @@ export const messages:Record<string,string>={
   "Version details": "Versionsdetails",
   "Source code": "Quellcode",
   "Report an issue": "Problem melden",
-  "Three.js, Manifold and original Brickwright components. Full credits and bundled licence texts are available in the sections above.": "Three.js, Manifold und eigene Brickwright-Komponenten. Vollständige Quellenangaben und mitgelieferte Lizenztexte stehen in den Bereichen oben.",
+  "Three.js, Manifold and original CrispCAD components. Full credits and bundled licence texts are available in the sections above.": "Three.js, Manifold und eigene CrispCAD-Komponenten. Vollständige Quellenangaben und mitgelieferte Lizenztexte stehen in den Bereichen oben.",
   "Browser build": "Browser-Version",
   "Unavailable": "Nicht verfügbar",
   "Includes local changes": "Enthält lokale Änderungen",
