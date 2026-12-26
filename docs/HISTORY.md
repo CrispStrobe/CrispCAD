@@ -11,6 +11,17 @@ Newest first.
 
 ## 2026-12-26
 
+### Robot catalog and CAD Script review
+Rebuilt the 22 robot families in batches of seven, seven and eight (`be5c6685`, `4788a57e`, `55fc607e`).
+The [engineering log and gallery](ROBOT-REDESIGN.md) covers each mechanism, the press contact fix
+(`5e8f9254`), the Scout kit, CLI opening of plain projects, selected-body rendering, collision
+preparation and the repeatable catalog check. Existing project definitions and revisions stay intact.
+
+All 68 presets passed the rest-pose review. It reports six small TT motor casing/shaft intersections
+in the purchased meshes separately. Across 30 targeted test files, 253 tests passed after reruns,
+including the 22 mechanism simulations and 136 individual STL checks. The Scout kit and the Quasar
+collision candidates reproduced exactly. These are digital checks. No physical builds were tested.
+
 ### Hidden bodies, saved views and drawing styles
 Bodies can be hidden (eye in **Objects**, action bar, `Ctrl+H`), shown alone (`Shift+I`, as Onshape's isolate) and all shown again (`Ctrl+Shift+H` or the chip that counts the hidden ones). **Views and display** draws bodies with edges,
 without, see-through or as lines, and saves views by name with camera, hidden bodies and style (SketchUp's scenes). All of it is a matter of the view (`packages/editor/src/view-state.ts`, `views-panel.ts`): kept per project on this
