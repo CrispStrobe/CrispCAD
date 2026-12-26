@@ -65,7 +65,7 @@ export async function createGeometryKernel(options: { wasmURL?: string; wasmBina
         return chosen;
       }),solids=bodies.filter(b=>!b.reference&&!b.hole);
       return {...first,bodies,volume:solids.reduce((sum,b)=>sum+b.volume,0),triangles:solids.reduce((sum,b)=>sum+b.indices.length/3,0)};
-    }, partitionConvex: (mesh: Pick<BodyMesh,'positions'|'indices'>, maxPieces=2048) => partitionConvex(module,mesh.positions,mesh.indices,maxPieces).map(remember),
+    }, partitionConvex: (mesh: Pick<BodyMesh,'positions'|'indices'>, maxPieces=2048,preferSteps=false) => partitionConvex(module,mesh.positions,mesh.indices,maxPieces,64,preferSteps).map(remember),
     isConvexPiece(piece:{positions:Float64Array;indices:Uint32Array}){const snapshot=convexRegistry.get(piece);return !!snapshot&&snapshot.positions.length===piece.positions.length&&snapshot.indices.length===piece.indices.length&&snapshot.positions.every((v,i)=>v===piece.positions[i])&&snapshot.indices.every((v,i)=>v===piece.indices[i]);},
     /** What the exact kernel's result for a node is held against (see cross-check.ts in cad-exact): the same model
      * built here, independently, and how far its straight sides can be off. `doc` is already validated; `about` is

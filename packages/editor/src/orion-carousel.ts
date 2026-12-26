@@ -10,8 +10,8 @@ import {orionCarouselCollisionAssembly} from './orion-carousel-collisions.js';
 
 export const ORION_CAROUSEL_ID='robot-orion-carousel';
 export const orionCarouselCatalog=[
- {id:ORION_CAROUSEL_ID,name:'Orion 3-axis sorting carousel',category:'Robots',description:'A PLA-printable rotary sorting station with an Adafruit 1143 carousel turntable (A), linear ejection pusher slider (B), diverter gate servo (C), and cargo cube.',keywords:'robot carousel turntable pusher diverter sorter servo slider cube pla printable adafruit 1143',color:'#7c3aed'},
- {id:'robot-orion-carousel-print',name:'Orion carousel PLA print layout',category:'Robots',description:'All original PLA parts for the Orion sorting carousel (deck base, 4-blade turntable, pusher block, diverter arm, cargo cube), laid out in support-free print orientation.',keywords:'robot carousel pla base turntable pusher diverter cube print layout',color:'#7c3aed'},
+ {id:ORION_CAROUSEL_ID,name:'Orion 3-axis sorting carousel',category:'Robots',description:'A PLA-printable rotary sorting station with an Adafruit 1143 carousel turntable (A), linear ejection pusher slider (B), diverter gate servo (C), and cargo cube.',keywords:'robot carousel turntable pusher diverter sorter servo slider cube pla printable adafruit 1143',color:'#9165d9'},
+ {id:'robot-orion-carousel-print',name:'Orion carousel PLA print layout',category:'Robots',description:'All original PLA parts for the Orion sorting carousel (deck base, 4-blade turntable, pusher block, diverter arm, cargo cube), laid out in support-free print orientation.',keywords:'robot carousel pla base turntable pusher diverter cube print layout',color:'#9165d9'},
  {id:'robot-orion-carousel-fit',name:'Orion carousel spline & chute gauge',category:'Robots',description:'Five-step micro-servo 1143 spline socket (0.15–0.55 mm clearance) & cargo chute clearance coupon.',keywords:'robot carousel tolerance coupon servo spline chute fit gauge 1143',color:'#e8ab47'},
 ];
 export const isOrionCarousel=(id:string)=>orionCarouselCatalog.some(p=>p.id===id);
@@ -27,11 +27,11 @@ const cuts=(items:string[])=>items.join(',\n  ');
 export const orionCarouselPartPrograms={
  base:program(`param m3Bore:mm=3.4;
 // Sorting deck with 4x M3 mounting bores, Feather M2.5 carrier standoffs, chute guide wall, and backstop.
-let deck=move([20,10,3],box(140,140,6));
-let chuteWall=move([32,60,11],box(4,36,14));
+let deck=extrude(6,[[-50,-50],[-40,-60],[80,-60],[90,-50],[90,70],[80,80],[-40,80],[-50,70]]);
+let chuteWall=union(move([32,60,11],box(4,36,14)),move([59,35,11],box(4,42,14)));
 let backstop=move([48,-46,14],box(20,12,20));
 let featherBosses=union(
-  ${[[-40.43,-46.4],[-40.43,4.4],[-17.57,-46.4],[-17.57,4.4]].map(([x,y])=>`move([${x},${y},7.5],cylinder(2.6,3,16))`).join(',\n  ')}
+  ${[[-40.43,-40.4],[-40.43,10.4],[-17.57,-40.4],[-17.57,10.4]].map(([x,y])=>`move([${x},${y},7.5],cylinder(2.6,3,16))`).join(',\n  ')}
 );
 let body=union(deck,chuteWall,backstop,featherBosses);
 let cornerBores=union(
@@ -41,7 +41,7 @@ let cornerBores=union(
   ]).join(',\n  ')}
 );
 let featherBores=union(
-  ${[[-40.43,-46.4],[-40.43,4.4],[-17.57,-46.4],[-17.57,4.4]].map(([x,y])=>`move([${x},${y},5],cylinder(1.1,12,12))`).join(',\n  ')}
+  ${[[-40.43,-40.4],[-40.43,10.4],[-17.57,-40.4],[-17.57,10.4]].map(([x,y])=>`move([${x},${y},5],cylinder(1.1,12,12))`).join(',\n  ')}
 );
 let servoM2Bores=union(
   move([0,-8.4,3],cylinder(1.1,8,12)),
@@ -53,8 +53,11 @@ return subtract(body,
   ${cuts(['cornerBores','featherBores','servoM2Bores'])});`),
 
  turntable:program(`param splineClearance:mm=0.2;
-// 4-blade rotary turntable with center Ø5.0 mm spline socket, M2 countersunk bore, and corner lightening holes.
-let hub=move([0,0,31],box(76,76,8));
+// 4-blade rotary turntable with center Ø5.0 mm spline socket, M2 countersunk bore, and radial lightening holes.
+param spoke:mm=14;
+let crown=move([0,0,31],cylinder(16,8,24));
+let spokes=forRange(i,0,270,90,rotate([0,0,i],move([20,0,31],box(36,spoke,8))));
+let hub=union(crown,spokes);
 let east=move([33,0,15],box(10,8,30));
 let west=move([-33,0,15],box(10,8,30));
 let north=move([0,33,15],box(8,10,30));
@@ -64,20 +67,20 @@ let splineSocket=move([0,0,28.6],cylinder((5.0 mm + splineClearance)/2,3.6,24));
 let screwBore=move([0,0,31],cylinder(1.15,10,16));
 let screwCs=move([0,0,33.8],cylinder(2.3,2.8,16));
 let cornerRelief=union(
-  ${[[-26,-26],[26,-26],[-26,26],[26,26]].map(([x,y])=>`move([${x},${y},31],cylinder(4.0,10,16))`).join(',\n  ')}
+  ${[[-24,0],[24,0],[0,-24],[0,24]].map(([x,y])=>`move([${x},${y},31],cylinder(4.0,10,16))`).join(',\n  ')}
 );
 return subtract(body,
   ${cuts(['splineSocket','screwBore','screwCs','cornerRelief'])});`),
 
  pusher:program(`// Linear ejection ram block with top M2.5 actuator bore.
-let block=move([0,0,7],box(16,12,14));
+let block=extrude(14,[[-8,6],[-8,-2],[-4,-6],[4,-6],[8,-2],[8,6]]);
 let bore=move([0,0,11],cylinder(1.35,8,12));
 return subtract(block,bore);`),
 
  diverter:program(`param splineClearance:mm=0.2;
 // Chute diverter gate with Ø5.0 mm MG90S spline socket, M2 bore, and lightened sweeper arm.
 let hub=move([0,0,25],cylinder(6,10,20));
-let arm=move([-14,0,26],box(34,8,8));
+let arm=hull(move([0,0,26],cylinder(5,8,16)),move([-27,0,26],cylinder(4,8,16)));
 let fin=move([-27,0,13],box(8,8,26));
 let body=union(hub,arm,fin);
 let splineSocket=move([0,0,22],cylinder((5.0 mm + splineClearance)/2,4.2,24));
@@ -91,7 +94,7 @@ return subtract(body,
   ${cuts(['splineSocket','screwBore','screwCs','armBores'])});`),
 
  cargoCube:program(`// Printable 14 mm cargo cube with shallow top alignment fiducial.
-let cube=move([0,0,7],box(14,14,14));
+let cube=extrude(14,[[-7,-5],[-5,-7],[5,-7],[7,-5],[7,5],[5,7],[-5,7],[-7,5]]);
 let fiducial=move([0,0,13.6],box(5,5,1.2));
 return subtract(cube,fiducial);`),
 
@@ -120,10 +123,10 @@ const names:Record<OrionCarouselPart,string>={
 };
 
 const colors:Record<OrionCarouselPart,string>={
- base:'#5b21b6',
- turntable:'#7c3aed',
+ base:'#3e4b6a',
+ turntable:'#9165d9',
  pusher:'#e8ab47',
- diverter:'#a78bfa',
+ diverter:'#47c5bf',
  cargoCube:'#f59e0b',
  fit:'#e8ab47',
 };
@@ -165,11 +168,11 @@ export function createOrionCarouselDocument(id=ORION_CAROUSEL_ID):CadDocument{
  doc.id=id;
  doc.version=8;
  if(id==='robot-orion-carousel-print'){
-  addPart(doc,'base','base',[0,-40,0]);
-  addPart(doc,'turntable','turntable',[-45,65,0]);
-  addPart(doc,'pusher','pusher',[30,65,0]);
-  addPart(doc,'diverter','diverter',[65,65,0]);
-  addPart(doc,'cargoCube','cargo-cube',[30,90,0]);
+  addPart(doc,'base','base',[-40,-50,0]);
+  addPart(doc,'turntable','turntable',[96,0,0]);
+  addPart(doc,'pusher','pusher',[85,-65,0]);
+  addPart(doc,'diverter','diverter',[106,62,0]);
+  addPart(doc,'cargoCube','cargo-cube',[118,-65,0]);
   return doc;
  }
 
@@ -177,9 +180,9 @@ export function createOrionCarouselDocument(id=ORION_CAROUSEL_ID):CadDocument{
  doc.joints=[];
 
  addPart(doc,'base','base',[0,0,0],[0,0,0],'static',.08);
- addPart(doc,'turntable','turntable',[0,0,8]);
+ addPart(doc,'turntable','turntable',[0,0,8.1]);
  addPart(doc,'pusher','pusher',[48,-28,8]);
- addPart(doc,'diverter','diverter',[68,52,13]);
+ addPart(doc,'diverter','diverter',[68,52,13.4]);
  addPart(doc,'cargoCube','cargo-cube',[26,-24,6.2],[0,0,0],'dynamic',.05);
 
  const servoMotor=createMotorDocument('micro-servo-1143');

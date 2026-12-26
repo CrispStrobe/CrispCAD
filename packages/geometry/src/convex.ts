@@ -5,7 +5,7 @@ import {t} from '@brickwright/cad-core';
 // nonconvex voids are never replaced by a single unqualified hull.
 import type { Manifold, ManifoldToplevel } from 'manifold-3d';
 export interface ConvexPiece {positions:Float64Array;indices:Uint32Array}
-export function partitionConvex(module:ManifoldToplevel,positions:ArrayLike<number>,indices:ArrayLike<number>,maxPieces=2048,maxVertices=64):ConvexPiece[]{
+export function partitionConvex(module:ManifoldToplevel,positions:ArrayLike<number>,indices:ArrayLike<number>,maxPieces=2048,maxVertices=64,preferSteps=false):ConvexPiece[]{
  if(!Number.isInteger(maxPieces)||maxPieces<1||maxPieces>2048||!Number.isInteger(maxVertices)||maxVertices<4||maxVertices>64)throw new Error(t('Invalid convex partition budget'));
  const owned=new Set<Manifold>();const keep=(s:Manifold)=>{owned.add(s);return s;};
  try {
@@ -26,6 +26,30 @@ export function partitionConvex(module:ManifoldToplevel,positions:ArrayLike<numb
       // An adjacent face's third vertex lies in front of this face only at a
       // concave edge. Bisect THROUGH the edge, not along its supporting face.
       if(n.reduce((sum,x,i)=>sum+x*(other.third[i]-aa[i]),0)<=1e-5)continue;
+      // CAD Script shoulders, rails and counterbores often share a flat
+      // ledge. Splitting on that ledge can remove many concavities at
+      // once, without bisecting every corner of the bore. Keep the
+      // original partition order for imported meshes and asset generators.
+      if(preferSteps){
+       for(const face of [n,other.normal]){
+        const axis=face.findIndex(v=>Math.abs(v)>1-1e-10);
+        if(axis<0)continue;
+        const offset=aa[axis];
+        let above=0,below=0;
+        for(const p of points){
+         if(p[axis]>offset+1e-5)above++;
+         if(p[axis]<offset-1e-5)below++;
+        }
+        if(!above||!below)continue;
+        const on=points.length-above-below;
+        const score=(on+Math.min(above,below))/points.length;
+        if(score>best){
+         const normal:[number,number,number]=[0,0,0];
+         normal[axis]=1;
+         best=score;plane={normal,offset};
+        }
+       }
+      }
       const direction=bb.map((x,i)=>x-aa[i]),mean=n.map((x,i)=>x+other.normal[i]),cross=[direction[1]*mean[2]-direction[2]*mean[1],direction[2]*mean[0]-direction[0]*mean[2],direction[0]*mean[1]-direction[1]*mean[0]],length=Math.hypot(...cross);if(length<1e-10)continue;const normal=cross.map(x=>x/length) as [number,number,number],offset=normal.reduce((sum,x,i)=>sum+x*aa[i],0);let pos=0,neg=0;for(const p of points){const distance=p.reduce((sum,x,i)=>sum+x*normal[i],-offset);if(distance>1e-5)pos++;if(distance< -1e-5)neg++;}const score=Math.min(pos,neg)/(points.length||1);if(pos&&neg&&score>best){best=score;plane={normal,offset};}
      }
     }

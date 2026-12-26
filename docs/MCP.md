@@ -657,7 +657,7 @@ node apps/cli/crispcad.mjs run design.bcad "export step all" --out exports/
 node apps/cli/crispcad.mjs run design.bcad 'mirror "Bracket" yz' 'color all #336699'
 node apps/cli/crispcad.mjs call design.bcad cad_split_body '{"objectId":"…","normal":[0,0,1]}'
 node apps/cli/crispcad.mjs call cad_code_help                  # no project: an empty in-memory model
-node apps/cli/crispcad.mjs render design.bcad review.png --views iso,top --size 512
+node apps/cli/crispcad.mjs render design.bcad review.png --views iso,top --size 512 [--objects <id>,<id>...]
 node apps/cli/crispcad.mjs stl design.bcad design.stl [--notes "…"] [--objects <id>,<id>]
 node apps/cli/crispcad.mjs 3mf design.bcad design.3mf [--notes "…"] [--objects <id>,<id>]
 node apps/cli/crispcad.mjs dat design.bcad design.dat     # LDraw part; import also reads .ldr, .mpd, .dat

@@ -43,7 +43,7 @@ let ports=forValues(x,[-21,21],forValues(y,[-14,14],move([x,y,5],cylinder(bore,1
 return union(subtract(plate,ports,channel,cylinder(2.65,5,24)),stop);`),
 
  ram:program(`let shank=move([0,0,20],box(14,14,36));
-let die=move([0,0,2],cylinder(7,4,24));
+let die=move([0,0,2],box(14,14,4));
 let cap=move([0,0,40],cylinder(11,5,8));
 return union(shank,die,cap);`),
 
@@ -54,7 +54,7 @@ let carriage=move([-16,0,3],box(22,12,6));
 return union(wedge,carriage);`),
 
  blank:program(`let stock=move([0,0,5],box(12,12,10));
-return subtract(stock,move([0,0,10],cylinder(3,3,16)));`),
+return stock;`),
 
  fit:program(splineGauge(14,14)),
 } as const;

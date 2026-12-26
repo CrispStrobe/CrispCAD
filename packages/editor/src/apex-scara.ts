@@ -10,8 +10,8 @@ import {apexScaraCollisionAssembly} from './apex-scara-collisions.js';
 
 export const APEX_SCARA_ID='robot-apex-scara';
 export const apexScaraCatalog=[
- {id:APEX_SCARA_ID,name:'Apex SCARA 3-axis arm',category:'Robots',description:'A PLA-printable 2-link SCARA planar robot arm with two Adafruit 1143 micro-servo joints (shoulder A, elbow B) and a vertical Z-quill slider (C) over a target puck.',keywords:'robot scara arm planar quill slider servo puck pla printable adafruit 1143',color:'#0284c7'},
- {id:'robot-apex-scara-print',name:'Apex SCARA PLA print layout',category:'Robots',description:'All original PLA parts for the Apex SCARA arm (pedestal, upper arm, forearm, Z-quill, target puck), laid out in support-free print orientation.',keywords:'robot scara pla pedestal arm forearm quill puck print layout',color:'#0284c7'},
+ {id:APEX_SCARA_ID,name:'Apex SCARA 3-axis arm',category:'Robots',description:'A PLA-printable 2-link SCARA planar robot arm with two Adafruit 1143 micro-servo joints (shoulder A, elbow B) and a vertical Z-quill slider (C) over a target puck.',keywords:'robot scara arm planar quill slider servo puck pla printable adafruit 1143',color:'#248984'},
+ {id:'robot-apex-scara-print',name:'Apex SCARA PLA print layout',category:'Robots',description:'All original PLA parts for the Apex SCARA arm (pedestal, upper arm, forearm, Z-quill, target puck), laid out in support-free print orientation.',keywords:'robot scara pla pedestal arm forearm quill puck print layout',color:'#248984'},
  {id:'robot-apex-scara-fit',name:'Apex SCARA spline & quill gauge',category:'Robots',description:'Five-step micro-servo 1143 spline socket (0.15–0.55 mm clearance) & 12.4 mm Z-quill clearance fit coupon.',keywords:'robot scara tolerance coupon servo spline quill fit gauge 1143',color:'#e8ab47'},
 ];
 export const isApexScara=(id:string)=>apexScaraCatalog.some(p=>p.id===id);
@@ -27,12 +27,12 @@ const cuts=(items:string[])=>items.join(',\n  ');
 export const apexScaraPartPrograms={
  pedestal:program(`param m3Bore:mm=3.4;
 // SCARA pedestal with 4x M3 base bores, rear Feather M2.5 carrier bay, and shoulder servo column.
-let base=move([0,0,2.5],box(56,56,5));
-let featherBay=move([-40,0,2.5],box(48,60,5));
+let base=extrude(5,[[-28,-28],[19,-28],[28,-19],[28,19],[19,28],[-28,28]]);
+let featherBay=extrude(5,[[-64,-25],[-59,-30],[-16,-30],[-16,30],[-59,30],[-64,25]]);
 let featherBosses=union(
   ${[-58,-35.14].flatMap(x=>[-25.4,25.4].map(y=>`move([${x},${y},6.5],cylinder(2.6,3,16))`)).join(',\n  ')}
 );
-let column=move([-14,0,17.5],box(12,36,29));
+let column=hull(move([-17,0,6],box(20,42,4)),move([-13,0,29],box(10,27,6)));
 let body=union(base,featherBay,featherBosses,column);
 let baseBores=union(
   ${[[-22,-22],[22,-22],[-22,22],[22,22]].flatMap(([x,y])=>[
@@ -48,23 +48,27 @@ let shoulderM2=union(
   move([0,18.7,2.5],cylinder(1.1,8,12))
 );
 let wireSlot=move([-28,0,2.5],box(10,10,8));
-let colLighten=move([-14,0,18],rotate([0,90,0],cylinder(5.0,16,16)));
+let colLighten=move([-14,0,18],rotate([0,90,0],cylinder(7,32,16)));
 return subtract(body,
   ${cuts(['baseBores','featherBores','shoulderM2','wireSlot','colLighten'])});`),
 
  upperArm:program(`param splineClearance:mm=0.2;
 // Rounded planar SCARA upper link with bottom Ø5.0 mm spline socket, elbow M2 bores, and truss cutouts.
-let link=hull(move([-28,0,4],cylinder(13,8,24)),move([32,0,4],cylinder(13,8,24)));
+let pivot=move([-28,0,4],cylinder(14,8,24));
+let saddle=move([32,5,4],box(21,34,8));
+let spar=move([0,0,4],box(60,21,8));
+let link=union(pivot,saddle,spar);
 let splineSocket=move([-28,0,1.4],cylinder((5.0 mm + splineClearance)/2,3.2,24));
 let screwBore=move([-28,0,4],cylinder(1.15,10,16));
 let screwCs=move([-28,0,6.8],cylinder(2.3,2.6,16));
 let elbowM2=union(
   move([32,-8.4,4],cylinder(1.1,10,12)),
-  move([32,10,4],cylinder(1.1,10,12)),
-  move([22,0,4],cylinder(1.7,10,12))
+  move([32,18.7,4],cylinder(1.1,10,12)),
+  move([24,0,4],cylinder(1.7,10,12))
 );
 let truss=union(
-  ${[-14,0,12].map(x=>`move([${x},0,4],cylinder(4.0,10,16))`).join(',\n  ')}
+  forValues(x,[-12,12],move([x,0,4],rotate([0,0,45],box(8,8,12)))),
+  move([0,0,4],cylinder(4,12,16))
 );
 return subtract(link,
   ${cuts(['splineSocket','screwBore','screwCs','elbowM2','truss'])});`),
@@ -77,13 +81,14 @@ let screwBore=move([-28,0,4],cylinder(1.15,10,16));
 let screwCs=move([-28,0,6.8],cylinder(2.3,2.6,16));
 let quillGuide=move([44,0,4],box(12.4,12.4,10));
 let truss=union(
-  ${[-12,6,24].map(x=>`move([${x},0,4],cylinder(3.4,10,16))`).join(',\n  ')}
+  forValues(x,[-9,21],hull(move([x-6,0,4],cylinder(4,10,16)),move([x+6,0,4],cylinder(4,10,16)))),
+  move([6,0,4],cylinder(3,10,16))
 );
 return subtract(link,
   ${cuts(['splineSocket','screwBore','screwCs','quillGuide','truss'])});`),
 
  quill:program(`// Vertical Z-quill plunger with top 15 mm stop collar and M2.5 drive bore.
-let shaft=move([0,0,32],box(12,12,64));
+let shaft=extrude(64,[[-6,-4],[-4,-6],[4,-6],[6,-4],[6,4],[4,6],[-4,6],[-6,4]]);
 let collar=move([0,0,62],box(15,15,4));
 let m25Bore=move([0,0,62],cylinder(1.35,8,12));
 return subtract(union(shaft,collar),m25Bore);`),
@@ -117,9 +122,9 @@ const names:Record<ApexScaraPart,string>={
 };
 
 const colors:Record<ApexScaraPart,string>={
- pedestal:'#0369a1',
- upperArm:'#0284c7',
- forearm:'#38bdf8',
+ pedestal:'#365771',
+ upperArm:'#248984',
+ forearm:'#54cbbd',
  quill:'#e8ab47',
  targetDisk:'#f59e0b',
  fit:'#e8ab47',
@@ -163,10 +168,10 @@ export function createApexScaraDocument(id=APEX_SCARA_ID):CadDocument{
  doc.version=8;
  if(id==='robot-apex-scara-print'){
   addPart(doc,'pedestal','pedestal',[15,-55,0]);
-  addPart(doc,'upperArm','upper-arm',[-45,20,0]);
-  addPart(doc,'forearm','forearm',[50,20,0]);
+  addPart(doc,'upperArm','upper-arm',[-43,16,0]);
+  addPart(doc,'forearm','forearm',[41,16,0]);
   addPart(doc,'quill','quill',[0,60,0]);
-  addPart(doc,'targetDisk','target-disk',[60,-55,0]);
+  addPart(doc,'targetDisk','target-disk',[66,-55,0]);
   return doc;
  }
 

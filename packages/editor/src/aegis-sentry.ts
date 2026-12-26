@@ -1,3 +1,4 @@
+import {splineGauge} from './robot-parts.js';
 import {addRobotElectronics} from './robot-electronics.js';
 // SPDX-License-Identifier: BSD-3-Clause
 // Original printable mechanics. Adafruit micro-servo 1143 derivatives retain their MIT provenance.
@@ -23,30 +24,35 @@ export const aegisSentryDimensions=Object.freeze({
 const program=(source:string):CodeProgram=>({version:1,language:'brickwright-cad-script',parameters:{},source:'// Original Aegis 3-axis sentry gate part; BSD-3-Clause. Millimetres.\n'+source.trim()+'\n'});
 
 export const aegisSentryPartPrograms={
- outpost:program(`let deck=move([0,0,3],box(120,96,6));
-let tower=move([-34,0,22],box(24,24,32));
-return union(deck,tower);`),
+ outpost:program(`param bolt:mm=2;
+let bed=extrude(6,[[-60,-36],[-48,-48],[48,-48],[60,-36],[60,47],[-48,47],[-60,35]]);
+let tower=move([-34,0,22],frustum(23,15,32,8));
+let cap=move([-34,0,36],box(28,33,4));
+let runner=forValues(x,[29,43],move([x,-20,7],box(3,52,2)));
+let anchors=forValues(x,[-46,46],forValues(y,[-37,37],move([x,y,3],cylinder(bolt,10,16))));
+let hatch=move([-34,0,20],rotate([90,0,0],cylinder(8,50,12)));
+return subtract(union(bed,tower,cap,runner),anchors,hatch);`),
 
- sweepBoom:program(`let arm=move([22,0,63],box(60,10,8));
-let paddle=move([48,0,30],box(8,12,60));
-return union(arm,paddle);`),
+ sweepBoom:program(`param reach:mm=48;
+let arm=hull(move([0,0,63],cylinder(8,8,20)),move([reach,0,63],cylinder(5,8,20)));
+let blade=hull(move([reach,0,4],box(7,12,8)),move([reach,0,62],box(7,8,5)));
+let cuts=forRange(i,0,2,1,move([13+i*11,0,63],cylinder(3,12,16)));
+return subtract(union(arm,blade),cuts,move([0,0,60],cylinder(2.65,5,24)));`),
 
- gateBar:program(`return move([0,0,6],box(10,36,12));`),
+ gateBar:program(`let sill=move([0,0,2],box(10,36,4));
+let fence=move([0,0,9],box(5,36,12));
+let ports=forValues(y,[-10,0,10],move([0,y,9],rotate([0,90,0],cylinder(3,12,12))));
+return subtract(union(sill,fence),ports);`),
 
- latch:program(`let arm=move([-12,0,28],box(30,8,8));
-let fin=move([-23,0,12],box(8,8,24));
-return union(arm,fin);`),
+ latch:program(`let arm=hull(move([0,0,27],cylinder(6,7,16)),move([-22,0,27],cylinder(4,7,16)));
+let pawl=move([-22,0,13],box(6,9,26));
+return subtract(union(arm,pawl),move([0,0,24],cylinder(2.65,6,20)));`),
 
- pod:program(`return move([0,0,7],box(14,14,14));`),
+ pod:program(`let puck=move([0,0,6],cylinder(7,12,8));
+let collar=move([0,0,12],cylinder(8,3,8));
+return subtract(union(puck,collar),move([0,0,13],cylinder(4,5,8)));`),
 
- fit:program(`let bar=move([0,0,2],box(68,22,4));
-let holes=union(
-  move([-22,0,2],cylinder(2.4,10,16)),
-  move([-8,0,2],cylinder(2.55,10,16)),
-  move([6,0,2],cylinder(2.7,10,16)),
-  move([22,0,2],box(10.3,12.3,10))
-);
-return subtract(bar,holes);`),
+ fit:program(splineGauge(10,12)),
 } as const;
 
 export type AegisSentryPart=keyof typeof aegisSentryPartPrograms;
@@ -61,33 +67,15 @@ const names:Record<AegisSentryPart,string>={
 };
 
 const colors:Record<AegisSentryPart,string>={
- outpost:'#881337',
- sweepBoom:'#be123c',
- gateBar:'#e8ab47',
- latch:'#fb7185',
- pod:'#f59e0b',
+ outpost:'#374c67',
+ sweepBoom:'#ec5a40',
+ gateBar:'#f9c555',
+ latch:'#4bc2b9',
+ pod:'#80c8de',
  fit:'#e8ab47',
 };
 
-type CollisionPiece={positions:number[];indices:number[]};
-const boxPiece=(cx:number,cy:number,cz:number,sx:number,sy:number,sz:number):CollisionPiece=>{
- const x0=cx-sx/2,x1=cx+sx/2,y0=cy-sy/2,y1=cy+sy/2,z0=cz-sz/2,z1=cz+sz/2;
- return {
-  positions:[x0,y0,z0,x1,y0,z0,x1,y1,z0,x0,y1,z0,x0,y0,z1,x1,y0,z1,x1,y1,z1,x0,y1,z1],
-  indices:[0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7],
- };
-};
-
-const partCollisions:Partial<Record<AegisSentryPart,CollisionPiece[]>>={
- outpost:[boxPiece(0,0,3,120,96,6),boxPiece(-34,0,22,24,24,32)],
- sweepBoom:[boxPiece(22,0,63,60,10,8),boxPiece(48,0,30,8,12,60)],
- gateBar:[boxPiece(0,0,6,10,36,12)],
- latch:[boxPiece(-12,0,28,30,8,8),boxPiece(-23,0,12,8,8,24)],
- pod:[boxPiece(0,0,7,14,14,14)],
-};
-
 function addPart(doc:CadDocument,part:AegisSentryPart,id:string,position:Vec3,rotation:Vec3=[0,0,0],motion:'dynamic'|'static'='dynamic',friction=.08){
- const collisionAssembly=partCollisions[part]?.map(piece=>({positions:[...piece.positions],indices:[...piece.indices]}));
  const node:SolidNode={
   id,
   name:t(names[part]),
@@ -95,7 +83,7 @@ function addPart(doc:CadDocument,part:AegisSentryPart,id:string,position:Vec3,ro
   program:structuredClone(aegisSentryPartPrograms[part]),
   transform:{...identityTransform(),position,rotation},
   color:colors[part],
-  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction,restitution:.1,sourcePreset:AEGIS_SENTRY_ID,...(collisionAssembly?{collisionAssembly}:{})},
+  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction,restitution:.1,sourcePreset:AEGIS_SENTRY_ID},
  };
  doc.nodes[id]=node;
  doc.roots.push(id);
@@ -123,11 +111,11 @@ export function createAegisSentryDocument(id=AEGIS_SENTRY_ID):CadDocument{
  doc.id=id;
  doc.version=8;
  if(id==='robot-aegis-sentry-print'){
-  addPart(doc,'outpost','outpost',[-15,-20,0]);
-  addPart(doc,'sweepBoom','sweep-boom',[55,35,0]);
-  addPart(doc,'gateBar','gate-bar',[55,0,0]);
-  addPart(doc,'latch','latch',[55,-35,0]);
-  addPart(doc,'pod','pod',[55,-65,0]);
+  addPart(doc,'outpost','outpost',[0,-32,0]);
+  addPart(doc,'sweepBoom','sweep-boom',[-62,40,0]);
+  addPart(doc,'gateBar','gate-bar',[10,48,0]);
+  addPart(doc,'latch','latch',[58,40,0]);
+  addPart(doc,'pod','pod',[64,67,0]);
   return doc;
  }
 
@@ -137,7 +125,7 @@ export function createAegisSentryDocument(id=AEGIS_SENTRY_ID):CadDocument{
  addPart(doc,'outpost','outpost',[0,0,0],[0,0,0],'static',.06);
  addPart(doc,'sweepBoom','sweep-boom',[-34,0,8]);
  addPart(doc,'gateBar','gate-bar',[36,-24,8]);
- addPart(doc,'latch','latch',[42,32,11]);
+ addPart(doc,'latch','latch',[42,32,10]);
  addPart(doc,'pod','pod',[14,14,6.2],[0,0,0],'dynamic',.06);
 
  const servoMotor=createMotorDocument('micro-servo-1143');

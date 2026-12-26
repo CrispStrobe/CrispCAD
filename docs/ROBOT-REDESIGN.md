@@ -18,3 +18,23 @@ Every old assembly in this group overlapped at least one servo shaft. The old si
 
 - The CLI opened only history archives although the Scout generator and serializeDocument also produce plain model JSON with a .bcad suffix. Rendering one raised “Unsupported history backup”. The host now validates a plain model and seeds an in-memory revision. Reading does not change the file. The first edit saves both states. Archive handling stays separate.
 - Thin rails and angled edges stair-stepped in small renders. Recesses in faces of one colour were difficult to distinguish. The CPU renderer now takes four samples per pixel and darkens the recessed side of a depth jump. Electronics in these views are still physical envelopes. The editor supplies the detailed appearance and harness overlays.
+
+## Second seven
+
+- **Stratos** used radians in a degree transform. The two drives floated above their yokes. A tapered socket pedestal, offset cheeks, nested frames, a trunnion and a vented lens housing meet the three output axes.
+- **Aegis** had a floating gate and a print layout that buried the latch in the deck. A hollow tower carries a pierced sweep arm, with a guided ported gate and separate pawl.
+- **Boreal** had a roller in the wall and a floating yaw plate. A pierced drum rises through a tapered bridge. Feed cheeks, a concave ram and slotted exit bed leave the puck route visible.
+- **Nova** had solid blocks at both drive housings, the bucket pivot and scoop. The new split chassis has a central tie, attached skid and separate drive bays. Lugged wheels flank a toothed, open bucket.
+- **Kestrel** had seven overlapping body pairs, including the shoulder motor inside the boom. A drilled conical foot, open turret, pierced link, fixed finger and hinged hook replace the stack.
+- **Apex** already cleared the servo envelopes. It now has a tapered column, a full elbow saddle, diamond web, twin elongated forearm windows and a chamfered plunger. The first longer layout overlapped by 552 mm³. Its links are spaced again.
+- **Orion** had a solid square slab masking the cargo, overlapping layouts and a boss clipping the rotor. Four radial arms expose the path. Relocated bosses, a second channel wall and relieved pusher clear it. Both Apex and Orion have regenerated convex assets.
+
+## Second tool pass
+
+- The CLI parsed --objects but ignored it for render. Both CLI and cad_render now frame only the requested visible solids and report a missing body. Example using the original root IDs in a Stratos assembly
+
+  ```sh
+  node apps/cli/crispcad.mjs render stratos.bcad cradle.png --objects pitch-frame,sensor-pod --views iso,front
+  ```
+- The general convex partition bisected even axis-aligned reentrant steps. For scripted bodies the partitioner also scores planes on the ledge itself, so paired rails can separate in one cut. The source comparison and general fallback still apply. The original order remains available to offline collision generators.
+- Motion checks exposed a missed Polaris beacon and Quasar ram contact. The beacon support now leans into the actual sweep. The ram and blank have flat contact faces. The sustained servo test also exceeded its 60 s timeout under load. A rest-pose check alone is insufficient.

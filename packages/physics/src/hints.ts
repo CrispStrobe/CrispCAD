@@ -117,7 +117,8 @@ export async function prepareDocumentCollisions(input:CadDocument,result:Geometr
    }
    return pieces;
   }
-  return kernel.partitionConvex(worldMesh(id,parents));
+  const mesh=worldMesh(id,parents);
+  return node.kind==='code'?kernel.partitionConvex(mesh,2048,true):kernel.partitionConvex(mesh);
  }
  const annularCache=new Map<string,boolean>();const hasAnnular=(id:string):boolean=>{const prior=annularCache.get(id);if(prior!==undefined)return prior;const n=doc.nodes[id],value=n.physics?.collisionHint?.kind==='annular-grid'||n.kind==='boolean'&&n.inputs.some(hasAnnular);annularCache.set(id,value);return value;};
  async function prepareBody(mesh:BodyMesh,measure?:MeasureCollision){

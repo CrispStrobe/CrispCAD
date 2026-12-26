@@ -2,7 +2,7 @@
 import {parentPort} from 'node:worker_threads';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {setLocale} from '@brickwright/cad-core';
+import {setLocale,t} from '@brickwright/cad-core';
 import {createGeometryKernel,repairMesh,checkPrintability,checkManufacturing,checkMechanism,inspectBodies,renderBodies,bookletPdf,materialMeasures,inspectSurfaceBlends,measureDesign} from '@brickwright/cad-geometry';
 const kernel=await createGeometryKernel({wasmBinary:readFileSync(fileURLToPath(import.meta.resolve('manifold-3d/manifold.wasm')))});
 // Analyses run beside the evaluation so meshes never cross the thread boundary.
@@ -19,7 +19,11 @@ const analyses={
  mechanism:(bodies,settings,document,result)=>({report:checkMechanism((list,options)=>kernel.interference(list,options),document,result,settings)}),
  bevel:(bodies,{mm})=>kernel.bevelFirstLayer(bodies,mm),
  instructions:(bodies,options,document)=>{const r=bookletPdf(document,bodies,options);return {pdf:Buffer.from(r.pdf).toString('base64'),pages:r.pages};},
- render:(bodies,options)=>({views:options.views.map(view=>({view,png:Buffer.from(renderBodies(bodies,view,options.size)).toString('base64')}))}),
+ render:(bodies,{objectIds,views,size})=>{
+  const selected=objectIds?bodies.filter(b=>objectIds.includes(b.id)&&!b.hole&&b.indices.length):bodies;
+  for(const id of objectIds??[])if(!selected.some(b=>b.id===id))throw new Error(t`Unknown body: ${id}`);
+  return {views:views.map(view=>({view,png:Buffer.from(renderBodies(selected,view,size)).toString('base64')}))};
+ },
 };
 parentPort.on('message',({id,document,locale,printability,analysis})=>{try{setLocale(locale??'en');
  // Mesh repair works on the mesh it is given, beside the kernel that merges overlapping shells; no model is built.

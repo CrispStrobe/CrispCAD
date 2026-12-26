@@ -1,3 +1,4 @@
+import {splineGauge} from './robot-parts.js';
 import {addRobotElectronics} from './robot-electronics.js';
 // SPDX-License-Identifier: BSD-3-Clause
 // Original printable mechanics. Adafruit micro-servo 1143 derivatives retain their MIT provenance.
@@ -23,27 +24,32 @@ export const borealLauncherDimensions=Object.freeze({
 const program=(source:string):CodeProgram=>({version:1,language:'brickwright-cad-script',parameters:{},source:'// Original Boreal 3-axis ball launcher part; BSD-3-Clause. Millimetres.\n'+source.trim()+'\n'});
 
 export const borealLauncherPartPrograms={
- base:program(`let deck=move([20,0,3],box(140,96,6));
-let leftWall=move([55,22,12],box(60,4,12));
-let rightWall=move([55,-22,12],box(60,4,12));
-return union(deck,leftWall,rightWall);`),
+ base:program(`param bolt:mm=1.8;
+let ramp=extrude(6,[[-50,-35],[-38,-47],[78,-47],[90,-35],[90,32],[77,45],[-38,45],[-50,33]]);
+let rails=forValues(y,[-13,13],move([62,y,11],box(54,4,10)));
+let feed=forValues(y,[-11,11],move([-25,y,10],box(38,4,8)));
+let bolts=forValues(x,[-39,76],forValues(y,[-32,32],move([x,y,3],cylinder(bolt,10,16))));
+let ports=forValues(y,[-30,30],forRange(i,0,3,1,move([33+i*9,y,3],box(4,12,10))));
+return subtract(union(ramp,rails,feed),ports,bolts);`),
 
- turret:program(`return move([0,0,4],box(40,44,8));`),
+ turret:program(`let spine=hull(move([0,10,4],cylinder(12,8,24)),move([18,-24,4],cylinder(9,8,24)));
+let socket=move([0,10,0],cylinder(2.65,5,24));
+let arbor=move([18,-24,3],cylinder(3.3,14,20));
+return subtract(spine,socket,arbor,move([9,-7,4],cylinder(5,12,20)));`),
 
- flywheel:program(`return move([0,0,7],cylinder(14,14,24));`),
+ flywheel:program(`param radius:mm=13;
+let drum=move([0,0,7],cylinder(radius,14,32));
+let shaft=move([0,0,23],cylinder(3,23,20));
+let windows=forRange(i,0,300,60,rotate([0,0,i],move([8,0,7],cylinder(2.4,18,12))));
+return subtract(union(drum,shaft),windows);`),
 
- feeder:program(`return move([0,0,7],box(12,14,14));`),
+ feeder:program(`let shoe=move([-3,0,3],box(20,15,6));
+let cupped=move([3,0,8],box(8,17,12));
+return subtract(union(shoe,cupped),move([13,0,7],cylinder(8,18,20)));`),
 
  ball:program(`return move([0,0,8],sphere(8,20));`),
 
- fit:program(`let bar=move([0,0,2],box(68,22,4));
-let holes=union(
-  move([-22,0,2],cylinder(2.4,10,16)),
-  move([-8,0,2],cylinder(2.55,10,16)),
-  move([6,0,2],cylinder(2.7,10,16)),
-  move([22,0,2],cylinder(8.2,10,20))
-);
-return subtract(bar,holes);`),
+ fit:program(splineGauge(8,14)),
 } as const;
 
 export type BorealLauncherPart=keyof typeof borealLauncherPartPrograms;
@@ -58,32 +64,15 @@ const names:Record<BorealLauncherPart,string>={
 };
 
 const colors:Record<BorealLauncherPart,string>={
- base:'#166534',
- turret:'#16a34a',
- flywheel:'#4ade80',
- feeder:'#e8ab47',
- ball:'#f59e0b',
+ base:'#32605c',
+ turret:'#e99f35',
+ flywheel:'#12a59e',
+ feeder:'#80ccad',
+ ball:'#ff6548',
  fit:'#e8ab47',
 };
 
-type CollisionPiece={positions:number[];indices:number[]};
-const boxPiece=(cx:number,cy:number,cz:number,sx:number,sy:number,sz:number):CollisionPiece=>{
- const x0=cx-sx/2,x1=cx+sx/2,y0=cy-sy/2,y1=cy+sy/2,z0=cz-sz/2,z1=cz+sz/2;
- return {
-  positions:[x0,y0,z0,x1,y0,z0,x1,y1,z0,x0,y1,z0,x0,y0,z1,x1,y0,z1,x1,y1,z1,x0,y1,z1],
-  indices:[0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7],
- };
-};
-
-const partCollisions:Partial<Record<BorealLauncherPart,CollisionPiece[]>>={
- base:[boxPiece(20,0,3,140,96,6),boxPiece(55,22,12,60,4,12),boxPiece(55,-22,12,60,4,12)],
- turret:[boxPiece(0,0,4,40,44,8)],
- flywheel:[boxPiece(0,0,7,22,22,14)],
- feeder:[boxPiece(0,0,7,12,14,14)],
-};
-
 function addPart(doc:CadDocument,part:BorealLauncherPart,id:string,position:Vec3,rotation:Vec3=[0,0,0],motion:'dynamic'|'static'='dynamic',friction=.15,restitution=.3){
- const collisionAssembly=partCollisions[part]?.map(piece=>({positions:[...piece.positions],indices:[...piece.indices]}));
  const node:SolidNode={
   id,
   name:t(names[part]),
@@ -91,7 +80,7 @@ function addPart(doc:CadDocument,part:BorealLauncherPart,id:string,position:Vec3
   program:structuredClone(borealLauncherPartPrograms[part]),
   transform:{...identityTransform(),position,rotation},
   color:colors[part],
-  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction,restitution,sourcePreset:BOREAL_LAUNCHER_ID,...(collisionAssembly?{collisionAssembly}:{})},
+  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction,restitution,sourcePreset:BOREAL_LAUNCHER_ID},
  };
  doc.nodes[id]=node;
  doc.roots.push(id);
@@ -119,11 +108,11 @@ export function createBorealLauncherDocument(id=BOREAL_LAUNCHER_ID):CadDocument{
  doc.id=id;
  doc.version=8;
  if(id==='robot-boreal-launcher-print'){
-  addPart(doc,'base','base',[0,-35,0]);
-  addPart(doc,'turret','turret',[-40,45,0]);
-  addPart(doc,'flywheel','flywheel',[10,45,0]);
-  addPart(doc,'feeder','feeder',[45,45,0]);
-  addPart(doc,'ball','ball',[75,45,0]);
+  addPart(doc,'base','base',[-20,-35,0]);
+  addPart(doc,'turret','turret',[-55,53,0]);
+  addPart(doc,'flywheel','flywheel',[0,45,0]);
+  addPart(doc,'feeder','feeder',[38,45,0]);
+  addPart(doc,'ball','ball',[72,45,0]);
   return doc;
  }
 

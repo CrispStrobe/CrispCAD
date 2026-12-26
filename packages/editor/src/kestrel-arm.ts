@@ -1,3 +1,4 @@
+import {splineGauge} from './robot-parts.js';
 import {addRobotElectronics} from './robot-electronics.js';
 // SPDX-License-Identifier: BSD-3-Clause
 // Original printable mechanics. Adafruit micro-servo 1143 derivatives retain their MIT provenance.
@@ -15,8 +16,8 @@ export const kestrelArmCatalog=[
 ];
 export const isKestrelArm=(id:string)=>kestrelArmCatalog.some(p=>p.id===id);
 export const kestrelArmDimensions=Object.freeze({
- pedestalRadius:44,
- pedestalHeight:32,
+ pedestalRadius:42,
+ pedestalHeight:28,
  turretZ:33.5,
  liftAxisZ:62,
  gripAxisX:110,
@@ -29,37 +30,34 @@ export const kestrelArmDimensions=Object.freeze({
 const program=(source:string):CodeProgram=>({version:1,language:'brickwright-cad-script',parameters:{},source:'// Original Kestrel 3-servo arm part; BSD-3-Clause. Millimetres.\n'+source.trim()+'\n'});
 
 export const kestrelArmPartPrograms={
- pedestal:program(`let plate=move([0,0,3],cylinder(44,6,24));
-let leftTower=move([-10.5,5,19],box(7,34,26));
-let rightTower=move([10.5,5,19],box(7,34,26));
-let backWall=move([0,24.25,19],box(28,5.5,26));
-return union(plate,leftTower,rightTower,backWall);`),
+ pedestal:program(`let foot=move([0,0,2.4],cylinder(42,4.8,40));
+let turret=move([0,0,16],frustum(31,20,24,32));
+let pocket=move([0,5,19],box(13,33,28.4));
+let bolts=forRange(i,0,300,60,rotate([0,0,i],move([36,0,2],cylinder(2,9,16))));
+return subtract(union(foot,turret),pocket,bolts);`),
 
- turret:program(`let hub=move([0,0,3],cylinder(20,6,24));
-let leftCheek=move([-10.5,6.5,22.25],box(7,27,32.5));
-let rightCheek=move([10.5,6.5,22.25],box(7,27,32.5));
-let rearBridge=move([0,22.25,22.25],box(28,5.5,32.5));
-return union(hub,leftCheek,rightCheek,rearBridge);`),
+ turret:program(`let disk=move([0,0,3],cylinder(23,6,32));
+let plates=forValues(x,[-10,10],hull(move([x,6,5],box(5,29,4)),move([x,9,28],box(5,18,6))));
+let shelf=move([0,7,14],box(20,21,6));
+return subtract(union(disk,plates,shelf),cylinder(2.65,5,24));`),
 
- boom:program(`let beam=move([69,-3,5],box(158,14,10));
-let lowerJaw=move([133,-14,5],box(42,8,10));
-let jawLip=move([151,-9,5],box(6,2,10));
-return union(beam,lowerJaw,jawLip);`),
+ boom:program(`param port:mm=4;
+let beam=hull(move([0,0,3],cylinder(11,6,24)),move([96,0,3],cylinder(8,6,20)));
+let ribs=forRange(i,0,5,1,move([16+i*14,0,3],cylinder(port,10,16)));
+let wrist=move([110,-4,2],box(32,7,4));
+let bracket=move([100,7,7],box(6,22,14));
+let claw=move([135,-5,2],box(22,5,4));
+let socket=move([0,0,1],cylinder(2.65,5,24));
+return subtract(union(beam,wrist,claw,bracket),ribs,socket);`),
 
- jaw:program(`let finger=move([19,0,5],box(50,8,10));
-let tip=move([40,-9,5],box(8,10,10));
-return union(finger,tip);`),
+ jaw:program(`let finger=hull(move([0,0,3],cylinder(7,6,20)),move([32,0,3],cylinder(4,6,16)));
+let hook=move([32,-4,3],box(7,12,6));
+return subtract(union(finger,hook),cylinder(2.65,7,24),move([16,0,3],box(12,4,10)));`),
 
- cargoCube:program(`return move([0,0,9],box(18,18,18));`),
+ cargoCube:program(`let stock=move([0,0,9],box(18,18,18));
+return subtract(stock,move([0,0,10],box(13,13,16)));`),
 
- fit:program(`let bar=move([0,0,2],box(68,22,4));
-let holes=union(
-  move([-22,0,2],cylinder(2.4,10,16)),
-  move([-8,0,2],cylinder(2.55,10,16)),
-  move([6,0,2],cylinder(2.7,10,16)),
-  move([22,0,2],cylinder(1.15,10,16))
-);
-return subtract(bar,holes);`),
+ fit:program(splineGauge(6,8)),
 } as const;
 
 export type KestrelArmPart=keyof typeof kestrelArmPartPrograms;
@@ -74,41 +72,15 @@ const names:Record<KestrelArmPart,string>={
 };
 
 const colors:Record<KestrelArmPart,string>={
- pedestal:'#2c5d63',
- turret:'#38a99a',
- boom:'#d97736',
- jaw:'#e8ab47',
- cargoCube:'#5ea3d0',
+ pedestal:'#324f67',
+ turret:'#249d9e',
+ boom:'#ef9842',
+ jaw:'#ffc453',
+ cargoCube:'#52adbd',
  fit:'#e8ab47',
 };
 
-type CollisionPiece={positions:number[];indices:number[]};
-const boxPiece=(cx:number,cy:number,cz:number,sx:number,sy:number,sz:number):CollisionPiece=>{
- const x0=cx-sx/2,x1=cx+sx/2,y0=cy-sy/2,y1=cy+sy/2,z0=cz-sz/2,z1=cz+sz/2;
- return {
-  positions:[x0,y0,z0,x1,y0,z0,x1,y1,z0,x0,y1,z0,x0,y0,z1,x1,y0,z1,x1,y1,z1,x0,y1,z1],
-  indices:[0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7],
- };
-};
-const cylPiece=(cx:number,cy:number,cz:number,r:number,h:number,segs=24):CollisionPiece=>{
- const z0=cz-h/2,z1=cz+h/2,positions:number[]=[],indices:number[]=[];
- for(let i=0;i<segs;i++){const a=i*2*Math.PI/segs;positions.push(cx+r*Math.cos(a),cy+r*Math.sin(a),z0);}
- for(let i=0;i<segs;i++){const a=i*2*Math.PI/segs;positions.push(cx+r*Math.cos(a),cy+r*Math.sin(a),z1);}
- for(let i=1;i<segs-1;i++)indices.push(0,i+1,i,segs,segs+i,segs+i+1);
- for(let i=0;i<segs;i++){const n=(i+1)%segs;indices.push(i,n,segs+n,i,segs+n,segs+i);}
- return {positions,indices};
-};
-
-const partCollisions:Partial<Record<KestrelArmPart,CollisionPiece[]>>={
- pedestal:[cylPiece(0,0,3,44,6,24),boxPiece(-10.5,5,19,7,34,26),boxPiece(10.5,5,19,7,34,26),boxPiece(0,24.25,19,28,5.5,26)],
- turret:[cylPiece(0,0,3,20,6,24),boxPiece(-10.5,6.5,22.25,7,27,32.5),boxPiece(10.5,6.5,22.25,7,27,32.5),boxPiece(0,22.25,22.25,28,5.5,32.5)],
- boom:[boxPiece(69,-3,5,158,14,10),boxPiece(133,-14,5,42,8,10),boxPiece(151,-9,5,6,2,10)],
- jaw:[boxPiece(19,0,5,50,8,10),boxPiece(40,-9,5,8,10,10)],
- cargoCube:[boxPiece(0,0,9,18,18,18)],
-};
-
 function addPart(doc:CadDocument,part:KestrelArmPart,id:string,position:Vec3,rotation:Vec3=[0,0,0],motion:'dynamic'|'static'='dynamic'){
- const collisionAssembly=partCollisions[part]?.map(piece=>({positions:[...piece.positions],indices:[...piece.indices]}));
  const node:SolidNode={
   id,
   name:t(names[part]),
@@ -116,7 +88,7 @@ function addPart(doc:CadDocument,part:KestrelArmPart,id:string,position:Vec3,rot
   program:structuredClone(kestrelArmPartPrograms[part]),
   transform:{...identityTransform(),position,rotation},
   color:colors[part],
-  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction:.6,restitution:.02,sourcePreset:KESTREL_ARM_ID,...(collisionAssembly?{collisionAssembly}:{})},
+  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction:.6,restitution:.02,sourcePreset:KESTREL_ARM_ID},
  };
  doc.nodes[id]=node;
  doc.roots.push(id);
@@ -144,11 +116,11 @@ export function createKestrelArmDocument(id=KESTREL_ARM_ID):CadDocument{
  doc.id=id;
  doc.version=8;
  if(id==='robot-kestrel-arm-print'){
-  addPart(doc,'pedestal','pedestal',[-55,-30,0]);
-  addPart(doc,'turret','turret',[40,-30,0]);
-  addPart(doc,'boom','boom',[-30,45,0]);
-  addPart(doc,'jaw','jaw',[35,85,0]);
-  addPart(doc,'cargoCube','cargo-cube',[-60,85,0]);
+  addPart(doc,'pedestal','pedestal',[-42,-34,0]);
+  addPart(doc,'turret','turret',[32,-34,0]);
+  addPart(doc,'boom','boom',[-69,33,0]);
+  addPart(doc,'jaw','jaw',[-20,65,0]);
+  addPart(doc,'cargoCube','cargo-cube',[-62,66,0]);
   return doc;
  }
 
@@ -158,7 +130,7 @@ export function createKestrelArmDocument(id=KESTREL_ARM_ID):CadDocument{
  // Static grounded pedestal holding yaw servo A.
  addPart(doc,'pedestal','pedestal',[0,0,0],[0,0,0],'static');
  addPart(doc,'turret','turret',[0,0,33.5],[0,0,0]);
- addPart(doc,'boom','boom',[0,-5,62],[90,0,0]);
+ addPart(doc,'boom','boom',[0,-8.5,62],[90,0,0]);
  addPart(doc,'jaw','jaw',[110,-15.5,74],[90,0,0]);
  addPart(doc,'cargoCube','cargo-cube',[144,-15,0],[0,0,0]);
 

@@ -28,7 +28,7 @@ export const polarisTrackerPartPrograms={
 let plinth=extrude(6,[[-64,-19],[-57,-26],[57,-26],[64,-19],[64,19],[57,26],[-57,26],[-64,19]]);
 let tracks=forValues(s,[-1,1],move([0,s*gauge/2,8],box(112,5,4)));
 let stops=forValues(x,[-58,58],move([x,0,11],box(6,36,10)));
-let beacon=hull(move([54,19,14],box(14,12,4)),move([54,19,62],box(10,10,4)));
+let beacon=hull(move([54,19,14],box(14,12,4)),move([35,26,74],box(12,10,4)));
 let slots=forRange(x,-40,40,16,move([x,0,3],box(6,10,10)));
 return subtract(union(plinth,tracks,stops,beacon),slots);`),
 
@@ -127,7 +127,7 @@ export function createPolarisTrackerDocument(id=POLARIS_TRACKER_ID):CadDocument{
  addPart(doc,'carriage','carriage',[0,0,8]);
  addPart(doc,'yoke','yoke',[0,0,45]);
  addPart(doc,'sensorHead','sensor-head',[0,18,70]);
- addPart(doc,'beaconTarget','beacon-target',[54,19,64.2],[0,0,0],'dynamic',.08);
+ addPart(doc,'beaconTarget','beacon-target',[35,26,76.2],[0,0,0],'dynamic',.08);
 
  const servoMotor=createMotorDocument('micro-servo-1143');
  doc.provenance={

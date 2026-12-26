@@ -1,3 +1,4 @@
+import {splineGauge} from './robot-parts.js';
 import {addRobotElectronics} from './robot-electronics.js';
 // SPDX-License-Identifier: BSD-3-Clause
 // Original printable mechanics. Adafruit micro-servo 1143 derivatives retain their MIT provenance.
@@ -22,28 +23,35 @@ export const novaLoaderDimensions=Object.freeze({
 const program=(source:string):CodeProgram=>({version:1,language:'brickwright-cad-script',parameters:{},source:'// Original Nova 3-axis wheeled loader part; BSD-3-Clause. Millimetres.\n'+source.trim()+'\n'});
 
 export const novaLoaderPartPrograms={
- chassis:program(`let hull=move([-5,0,18],box(66,48,18));
-let skid=move([-34,0,2],box(14,24,4));
-// Clearance bays expose the compact geared wheel drives.
-let motorBays=union(move([0,22,16],box(15,10,32)),move([0,-22,16],box(15,10,32)));
-return subtract(union(hull,skid),motorBays);`),
+ chassis:program(`let deck=move([-14,0,16.75],box(54,48,20.5));
+let skid=hull(move([-36,0,2],box(10,22,4)),move([-28,0,9],box(18,30,6)));
+let driveBay=move([0,0,15],box(15,51,36));
+let tie=move([0,0,16],box(20,1.6,17));
+let boom=move([22,-4,12],box(20,30,5));
+let pocket=move([28,-4,20],box(13,31,43));
+let vents=forRange(y,-12,12,8,move([-23,y,26],box(14,4,5)));
+return subtract(union(subtract(deck,driveBay),tie,boom),pocket,vents);`),
 
- wheel:program(`return move([0,0,18],rotate([90,0,0],cylinder(18,12,24)));`),
+ wheel:program(`param tread:mm=4;
+let rim=rotate([90,0,0],cylinder(16,12,32));
+let hub=rotate([90,0,0],cylinder(6,13,20));
+let lugs=forRange(i,0,330,30,rotate([0,i,0],move([0,0,16.5],box(tread,12,3))));
+let bores=forRange(i,0,300,60,rotate([0,i,0],move([0,0,10],rotate([90,0,0],cylinder(3,16,12)))));
+return move([0,0,18],subtract(union(rim,hub,lugs),bores));`),
 
- bucket:program(`let scoop=move([0,0,6],box(22,36,12));
-let arm=move([-12,8,8],box(20,8,8));
-return union(scoop,arm);`),
+ bucket:program(`param lip:mm=2;
+let floor=move([2,0,lip/2],box(24,38,lip));
+let back=move([-9,0,9],box(4,38,18));
+let cheeks=forValues(y,[-17,17],hull(move([-9,y,10],box(4,4,14)),move([11,y,2],box(6,4,4))));
+let ear=hull(move([-22,12,18],rotate([90,0,0],cylinder(6,4,20))),move([-9,12,12],box(4,4,10)));
+let socket=move([-22,12,18],rotate([90,0,0],cylinder(2.65,8,24)));
+let teeth=forRange(y,-12,12,6,move([15,y,1],box(5,3,2)));
+return subtract(union(floor,back,cheeks,ear,teeth),socket);`),
 
- payload:program(`return move([0,0,9],box(14,14,18));`),
+ payload:program(`let block=move([0,0,9],box(14,16,18));
+return subtract(block,move([0,0,9],rotate([90,0,0],cylinder(4,20,16))));`),
 
- fit:program(`let bar=move([0,0,2],box(68,22,4));
-let holes=union(
-  move([-22,0,2],cylinder(2.4,10,16)),
-  move([-8,0,2],cylinder(2.55,10,16)),
-  move([6,0,2],cylinder(2.7,10,16)),
-  move([22,0,2],cylinder(2.15,10,16))
-);
-return subtract(bar,holes);`),
+ fit:program(splineGauge(4,6)),
 } as const;
 
 export type NovaLoaderPart=keyof typeof novaLoaderPartPrograms;
@@ -57,30 +65,14 @@ const names:Record<NovaLoaderPart,string>={
 };
 
 const colors:Record<NovaLoaderPart,string>={
- chassis:'#92400e',
- wheel:'#1e293b',
- bucket:'#d97706',
- payload:'#f59e0b',
+ chassis:'#e6a233',
+ wheel:'#34465c',
+ bucket:'#f48b2d',
+ payload:'#56b3b0',
  fit:'#e8ab47',
 };
 
-type CollisionPiece={positions:number[];indices:number[]};
-const boxPiece=(cx:number,cy:number,cz:number,sx:number,sy:number,sz:number):CollisionPiece=>{
- const x0=cx-sx/2,x1=cx+sx/2,y0=cy-sy/2,y1=cy+sy/2,z0=cz-sz/2,z1=cz+sz/2;
- return {
-  positions:[x0,y0,z0,x1,y0,z0,x1,y1,z0,x0,y1,z0,x0,y0,z1,x1,y0,z1,x1,y1,z1,x0,y1,z1],
-  indices:[0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7],
- };
-};
-
-const partCollisions:Partial<Record<NovaLoaderPart,CollisionPiece[]>>={
- chassis:[boxPiece(-5,0,18,66,48,18),boxPiece(-34,0,2,14,24,4)],
- bucket:[boxPiece(0,0,6,22,36,12),boxPiece(-12,8,8,20,8,8)],
- payload:[boxPiece(0,0,9,14,14,18)],
-};
-
 function addPart(doc:CadDocument,part:NovaLoaderPart,id:string,position:Vec3,rotation:Vec3=[0,0,0],motion:'dynamic'|'static'='dynamic',friction=.6){
- const collisionAssembly=partCollisions[part]?.map(piece=>({positions:[...piece.positions],indices:[...piece.indices]}));
  const node:SolidNode={
   id,
   name:t(names[part]),
@@ -88,7 +80,7 @@ function addPart(doc:CadDocument,part:NovaLoaderPart,id:string,position:Vec3,rot
   program:structuredClone(novaLoaderPartPrograms[part]),
   transform:{...identityTransform(),position,rotation},
   color:colors[part],
-  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction,restitution:.08,sourcePreset:NOVA_LOADER_ID,...(collisionAssembly?{collisionAssembly}:{})},
+  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction,restitution:.08,sourcePreset:NOVA_LOADER_ID},
  };
  doc.nodes[id]=node;
  doc.roots.push(id);
@@ -116,11 +108,11 @@ export function createNovaLoaderDocument(id=NOVA_LOADER_ID):CadDocument{
  doc.id=id;
  doc.version=8;
  if(id==='robot-nova-loader-print'){
-  addPart(doc,'chassis','chassis',[-20,-20,0]);
-  addPart(doc,'wheel','left-wheel',[50,35,0]);
-  addPart(doc,'wheel','right-wheel',[50,-10,0]);
-  addPart(doc,'bucket','bucket',[-20,45,0]);
-  addPart(doc,'payload','payload',[50,-45,0]);
+  addPart(doc,'chassis','chassis',[0,-30,0]);
+  addPart(doc,'wheel','left-wheel',[56,35,0]);
+  addPart(doc,'wheel','right-wheel',[56,-12,0]);
+  addPart(doc,'bucket','bucket',[-10,36,0]);
+  addPart(doc,'payload','payload',[53,-45,0]);
   return doc;
  }
 
@@ -130,8 +122,8 @@ export function createNovaLoaderDocument(id=NOVA_LOADER_ID):CadDocument{
  addPart(doc,'chassis','chassis',[0,0,2],[0,0,0],'dynamic',.15);
  addPart(doc,'wheel','left-wheel',[0,32,0],[0,0,0],'dynamic',.85);
  addPart(doc,'wheel','right-wheel',[0,-32,0],[0,0,0],'dynamic',.85);
- addPart(doc,'bucket','bucket',[50,0,12],[0,0,0],'dynamic',.25);
- addPart(doc,'payload','payload',[69,0,0],[0,0,0],'dynamic',.1);
+ addPart(doc,'bucket','bucket',[50,0,4],[0,0,0],'dynamic',.25);
+ addPart(doc,'payload','payload',[77,0,0],[0,0,0],'dynamic',.1);
 
  const servoMotor=createMotorDocument('micro-servo-1143');
  doc.provenance={

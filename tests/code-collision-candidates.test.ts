@@ -53,3 +53,17 @@ it('measures closed indexed meshes directly and still welds imported seams',asyn
   expect(()=>csg.measure(open,[indexed])).toThrow(/Not manifold|requires a closed mesh/);
  }finally{merge.mockRestore();}
 });
+
+it('partitions a scripted twin rail on its shoulders and verifies the live mesh',async()=>{
+ const session=createCadSession();
+ try{
+  const id=session.addCode({version:1,language:'brickwright-cad-script',parameters:{},source:`
+   let rail=move([0,0,4],box(50,4,6));
+   return union(box(50,32,2),move([0,-10,0],rail),move([0,10,0],rail));`});
+  const kernel=await createGeometryKernel({wasmBinary:readFileSync('node_modules/manifold-3d/manifold.wasm')});
+  const doc=session.state.document,geometry=kernel.evaluate(doc);
+  const prepared=(await prepareDocumentCollisions(doc,geometry,kernel)).get(id)!;
+  expect(prepared.hulls).toHaveLength(3);
+  expect(prepared.certificate.relativeError).toBeLessThan(1e-6);
+ }finally{session.dispose();}
+},60000);

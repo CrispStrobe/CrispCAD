@@ -1,3 +1,4 @@
+import {splineGauge} from './robot-parts.js';
 import {addRobotElectronics} from './robot-electronics.js';
 // SPDX-License-Identifier: BSD-3-Clause
 // Original printable mechanics. Adafruit micro-servo 1143 derivatives retain their MIT provenance.
@@ -23,32 +24,37 @@ export const stratosGimbalDimensions=Object.freeze({
 const program=(source:string):CodeProgram=>({version:1,language:'brickwright-cad-script',parameters:{},source:'// Original Stratos 3-axis gimbal stage part; BSD-3-Clause. Millimetres.\n'+source.trim()+'\n'});
 
 export const stratosGimbalPartPrograms={
- base:program(`let deck=move([0,0,3],box(84,84,6));
-let turret=move([0,0,12],cylinder(16,12,24));
-return union(deck,turret);`),
+ base:program(`param fixing:mm=1.8;
+let shoe=extrude(5,[[-44,-23],[-23,-39],[23,-39],[44,-23],[44,23],[23,39],[-23,39],[-44,23]]);
+let shoulder=move([0,0,11],frustum(33,22,14,32));
+let guard=move([0,0,27],frustum(22,16,20,32));
+let pocket=move([0,5,30],box(13,33,24));
+let bolts=forValues(x,[-32,32],forValues(y,[-21,21],move([x,y,3],cylinder(fixing,8,16))));
+return subtract(union(shoe,shoulder,guard),pocket,bolts);`),
 
- yawYoke:program(`let beam=move([0,0,4],box(66,14,8));
-let leftArm=move([-29,0,26],box(8,14,44));
-let rightArm=move([29,0,26],box(8,14,44));
-return union(beam,leftArm,rightArm);`),
+ yawYoke:program(`let bridge=hull(move([-39,1,3],cylinder(14,6,24)),move([28,1,3],cylinder(10,6,24)));
+let supports=forValues(y,[-13,13],hull(move([-39,y,4],box(24,7,5)),move([-39,y,33],box(19,4,5))));
+let cradle=move([-39,0,18],box(23,28,5));
+let cheek=hull(move([28,0,4],box(6,16,5)),move([28,0,36],rotate([0,90,0],cylinder(7,6,20))));
+let bearing=move([28,0,36],rotate([0,90,0],cylinder(3.2,12,20)));
+return subtract(union(bridge,supports,cradle,cheek),bearing,cylinder(2.65,7,24),move([-39,5,36],box(29,33,13)));`),
 
- pitchFrame:program(`let bottom=move([0,0,4],box(44,12,8));
-let leftSide=move([-18,0,18],box(8,12,28));
-let rightSide=move([18,0,18],box(8,12,28));
-return union(bottom,leftSide,rightSide);`),
+ pitchFrame:program(`let cross=move([0,-11,2.5],box(48,38,5));
+let sides=forValues(x,[-21,21],hull(move([x,-10,5],box(6,32,4)),move([x,0,26],rotate([0,90,0],cylinder(8,6,20)))));
+let pin=move([26,0,26],rotate([0,90,0],cylinder(3,8,20)));
+let relief=move([-24,0,26],rotate([0,90,0],cylinder(2.65,6,24)));
+let window=move([0,0,3],box(26,12,10));
+return subtract(union(cross,sides,pin),relief,window);`),
 
- sensorPod:program(`let core=move([0,0,8],box(16,16,16));
-let lens=move([0,10,8],box(8,6,8));
-return union(core,lens);`),
+ sensorPod:program(`param aperture:mm=6;
+let shell=extrude(20,[[-13,-10],[13,-10],[13,7],[10,10],[-10,10],[-13,7]]);
+let optic=move([0,13,10],rotate([90,0,0],cylinder(9,8,28)));
+let glass=move([0,17,10],rotate([90,0,0],cylinder(aperture,6,28)));
+let socket=move([0,-10,10],rotate([90,0,0],cylinder(2.65,7,24)));
+let slots=forRange(x,-6,6,3,move([x,0,20],box(1.4,8,3)));
+return subtract(union(shell,optic),glass,socket,slots);`),
 
- fit:program(`let bar=move([0,0,2],box(68,22,4));
-let holes=union(
-  move([-22,0,2],cylinder(2.4,10,16)),
-  move([-8,0,2],cylinder(2.55,10,16)),
-  move([6,0,2],cylinder(2.7,10,16)),
-  move([22,0,2],box(10.3,12.3,10))
-);
-return subtract(bar,holes);`),
+ fit:program(splineGauge(6,6)),
 } as const;
 
 export type StratosGimbalPart=keyof typeof stratosGimbalPartPrograms;
@@ -62,31 +68,14 @@ const names:Record<StratosGimbalPart,string>={
 };
 
 const colors:Record<StratosGimbalPart,string>={
- base:'#0c4a6e',
- yawYoke:'#0284c7',
- pitchFrame:'#38bdf8',
- sensorPod:'#f59e0b',
+ base:'#354864',
+ yawYoke:'#21868c',
+ pitchFrame:'#6dd2c8',
+ sensorPod:'#f2a344',
  fit:'#e8ab47',
 };
 
-type CollisionPiece={positions:number[];indices:number[]};
-const boxPiece=(cx:number,cy:number,cz:number,sx:number,sy:number,sz:number):CollisionPiece=>{
- const x0=cx-sx/2,x1=cx+sx/2,y0=cy-sy/2,y1=cy+sy/2,z0=cz-sz/2,z1=cz+sz/2;
- return {
-  positions:[x0,y0,z0,x1,y0,z0,x1,y1,z0,x0,y1,z0,x0,y0,z1,x1,y0,z1,x1,y1,z1,x0,y1,z1],
-  indices:[0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7],
- };
-};
-
-const partCollisions:Partial<Record<StratosGimbalPart,CollisionPiece[]>>={
- base:[boxPiece(0,0,3,84,84,6),boxPiece(0,0,12,32,32,12)],
- yawYoke:[boxPiece(0,0,4,66,14,8),boxPiece(-29,0,26,8,14,44),boxPiece(29,0,26,8,14,44)],
- pitchFrame:[boxPiece(0,0,4,44,12,8),boxPiece(-18,0,18,8,12,28),boxPiece(18,0,18,8,12,28)],
- sensorPod:[boxPiece(0,0,8,16,16,16),boxPiece(0,10,8,8,6,8)],
-};
-
 function addPart(doc:CadDocument,part:StratosGimbalPart,id:string,position:Vec3,rotation:Vec3=[0,0,0],motion:'dynamic'|'static'='dynamic',friction=.08){
- const collisionAssembly=partCollisions[part]?.map(piece=>({positions:[...piece.positions],indices:[...piece.indices]}));
  const node:SolidNode={
   id,
   name:t(names[part]),
@@ -94,7 +83,7 @@ function addPart(doc:CadDocument,part:StratosGimbalPart,id:string,position:Vec3,
   program:structuredClone(stratosGimbalPartPrograms[part]),
   transform:{...identityTransform(),position,rotation},
   color:colors[part],
-  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction,restitution:.1,sourcePreset:STRATOS_GIMBAL_ID,...(collisionAssembly?{collisionAssembly}:{})},
+  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction,restitution:.1,sourcePreset:STRATOS_GIMBAL_ID},
  };
  doc.nodes[id]=node;
  doc.roots.push(id);
@@ -122,10 +111,10 @@ export function createStratosGimbalDocument(id=STRATOS_GIMBAL_ID):CadDocument{
  doc.id=id;
  doc.version=8;
  if(id==='robot-stratos-gimbal-print'){
-  addPart(doc,'base','base',[-20,-20,0]);
-  addPart(doc,'yawYoke','yaw-yoke',[55,35,0]);
-  addPart(doc,'pitchFrame','pitch-frame',[55,-15,0]);
-  addPart(doc,'sensorPod','sensor-pod',[55,-55,0]);
+  addPart(doc,'base','base',[-30,-35,0]);
+  addPart(doc,'yawYoke','yaw-yoke',[0,41,0]);
+  addPart(doc,'pitchFrame','pitch-frame',[46,-20,0]);
+  addPart(doc,'sensorPod','sensor-pod',[48,-67,0]);
   return doc;
  }
 
@@ -134,8 +123,8 @@ export function createStratosGimbalDocument(id=STRATOS_GIMBAL_ID):CadDocument{
 
  addPart(doc,'base','base',[0,0,0],[0,0,0],'static',.06);
  addPart(doc,'yawYoke','yaw-yoke',[0,0,46]);
- addPart(doc,'pitchFrame','pitch-frame',[0,0,64]);
- addPart(doc,'sensorPod','sensor-pod',[0,6,74],[0,0,0],'dynamic',.06);
+ addPart(doc,'pitchFrame','pitch-frame',[0,0,56]);
+ addPart(doc,'sensorPod','sensor-pod',[0,4,72],[0,0,0],'dynamic',.06);
 
  const servoMotor=createMotorDocument('micro-servo-1143');
  doc.provenance={
@@ -171,8 +160,8 @@ export function createStratosGimbalDocument(id=STRATOS_GIMBAL_ID):CadDocument{
  const rollLimit=stratosGimbalDimensions.rollLimitDeg*deg;
 
  addServo('yaw','Yaw turret servo','A',[0,0,18],[0,0,0],[0,0,45.18],[0,0,1],[-yawLimit,yawLimit],'base','yaw-yoke');
- addServo('pitch','Pitch cradle servo','B',[-52,0,82],[0,Math.PI/2,0],[-24.82,0,82],[1,0,0],[-pitchLimit,pitchLimit],'yaw-yoke','pitch-frame');
- addServo('roll','Roll sensor servo','C',[0,-34,82],[-Math.PI/2,0,0],[0,-6.82,82],[0,1,0],[-rollLimit,rollLimit],'pitch-frame','sensor-pod');
+ addServo('pitch','Pitch cradle servo','B',[-52,0,82],[0,90,0],[-24.82,0,82],[1,0,0],[-pitchLimit,pitchLimit],'yaw-yoke','pitch-frame');
+ addServo('roll','Roll sensor servo','C',[0,-34,82],[-90,0,0],[0,-6.82,82],[0,1,0],[-rollLimit,rollLimit],'pitch-frame','sensor-pod');
 
  addRobotElectronics(doc);
  doc.tracers=[{id:'pod-path',bodyId:'sensor-pod',point:[0,13,8],color:'#0284c7'}];

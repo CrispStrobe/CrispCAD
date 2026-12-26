@@ -65,6 +65,10 @@ it('renders a plain kit without rewriting it and retains the original as the fir
  expect((await host.call('cad_render',{size:128})).images).toHaveLength(1);
  expect(await readFile(project)).toEqual(raw);
  await host.call('cad_run_commands',{commands:'box 2,3,4',expectedRevision:1});
+ const all=await host.call('cad_render',{size:128});
+ const selected=await host.call('cad_render',{size:128,objectIds:['fit']});
+ expect(selected.images[0].data).not.toEqual(all.images[0].data);
+ await expect(host.call('cad_render',{objectIds:['missing']})).rejects.toThrow('missing');
  const history=await readPortableHistory(await readFile(project));
  expect(history.revisions).toHaveLength(2);
  expect(history.readDocument(history.revisions.find(r=>r.serial===1)!.id).roots).toEqual(JSON.parse(raw.toString()).roots);
