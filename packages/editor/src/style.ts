@@ -198,6 +198,10 @@ export const editorStyle = `
 .align-row{display:grid;grid-template-columns:20px repeat(4,1fr);align-items:center;gap:6px}
 .align-axis{font-weight:600;font-size:12.5px;color:#9eb3c5;text-align:center}
 .align-row button{min-height:36px;padding:4px 6px;font-size:12.5px}
+.views-panel{left:auto;right:12px;bottom:58px;transform:none;width:232px}.views-styles{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}.views-styles .icon-button.icon-button{width:auto;min-height:40px}.views-styles .icon-button.icon-button[aria-pressed=true]{border-color:#7db4ff;background:#234263}
+.views-list{list-style:none;margin:0;padding:0;max-height:min(40vh,260px);overflow:auto}.views-list li,.views-new{display:flex;align-items:center;gap:4px}.views-list li>button:first-child{flex:1;min-width:0;min-height:38px;padding:4px 8px;border-color:transparent;background:transparent;text-align:start;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.views-list li>button:first-child:hover{background:#26343d}.views-new input{flex:1;min-width:0;min-height:38px;margin:0}
+.hidden-chip.hidden-chip{display:flex;align-items:center;gap:5px;min-height:36px;padding:4px 9px;background:#17232ef2;color:#fac15a;font-size:12px}.hidden-chip[hidden]{display:none}.hidden-chip .tool-icon{width:17px;height:17px}.tree .node .node-row>button.icon-button.body-eye{flex:none;width:28px;min-width:28px;height:28px;min-height:28px;padding:5px;border:0;opacity:.6}.tree .node .node-row>button.icon-button.body-eye[aria-pressed=true]{opacity:1;color:#fac15a}.node-row.not-shown>button:not(.body-eye){opacity:.5}
+@media(pointer:coarse){.views-list li>button:first-child,.views-new input,.views-styles .icon-button.icon-button,.hidden-chip.hidden-chip{min-height:44px}.tree .node .node-row>button.icon-button.body-eye{width:40px;min-width:40px;height:40px;min-height:40px}}
 .section-analysis-panel .align-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .section-analysis-panel .align-row button{flex:1 1 auto;min-width:52px}
 .section-analysis-panel .align-row button[aria-pressed=true]{background:#2563eb;border-color:#60a5fa;color:#fff}

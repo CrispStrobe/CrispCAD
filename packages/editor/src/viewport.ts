@@ -1,3 +1,5 @@
+import {heightFor} from './view-state.js';
+import type {CameraState,DisplayStyle} from './view-state.js';
 import {mountConnectorHandles} from './connector-handles.js';
 import type {TracePath} from './motion-traces.js';
 import {createTraceVertices,TRACE_SAMPLE_LIMIT} from './motion-traces.js';
@@ -767,7 +769,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
   canvas.addEventListener('pointerdown', onDown,true); canvas.addEventListener('pointermove', onMove,true); canvas.addEventListener('pointerup', onUp,true); canvas.addEventListener('pointercancel', onCancel);
   // Colours and finishes of single faces.
   const faceLooksView=createFaceLooksView(renderer,()=>session.state.document,()=>{syncFaceLooks();draw();});
-  function syncFaceLooks(){for(const [id,mesh] of meshes){const shown=meshCache.get(id);if(shown&&!shown.hasAppearance&&!shown.hole&&!shown.sheet)faceLooksView.sync(id,mesh,shown);}canvas.dataset.faceLooks=String(faceLooksView.count(meshes.values()));}
+  function syncFaceLooks(){for(const [id,mesh] of meshes){const shown=meshCache.get(id);if(shown&&!shown.hasAppearance&&!shown.hole&&!shown.sheet)faceLooksView.sync(id,mesh,shown);}canvas.dataset.faceLooks=String(faceLooksView.count(meshes.values()));applyStyle();}
   function setSelection(ids: readonly string[]) {
     selected = [...ids]; for (const [id, mesh] of meshes) { mesh.material.emissive.set(selected.includes(id) ? '#433317' : '#000000'); mesh.material.emissiveIntensity = selected.includes(id) ? 0.8 : 0; faceLooksView.follow(mesh); outlines.get(id)?.material && ((outlines.get(id)!.material as THREE.LineBasicMaterial).color.set(selected.includes(id) ? '#ffda82' : '#172a36')); }
     for(const helper of selectionBoxes.values())helper.dispose();selectionBoxes.clear();
@@ -857,7 +859,26 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     updateSectionHelper();
     draw();
   }
-  function update(result: GeometryResult) {
+  // Hidden bodies are not in the view at all: nothing picks them, frames them or snaps to them.
+  let hiddenIds:ReadonlySet<string>=new Set(),wholeResult:GeometryResult|undefined,displayStyle:DisplayStyle='edges';
+  function setHidden(ids:readonly string[],redraw=true){
+    if(ids.length===hiddenIds.size&&ids.every(id=>hiddenIds.has(id)))return;
+    hiddenIds=new Set(ids);if(redraw&&wholeResult)update(wholeResult);
+  }
+  /** How surfaces and edges are drawn. A little of the surface stays with "lines", or a ball would vanish. */
+  function applyStyle(){
+    canvas.dataset.displayStyle=displayStyle;
+    for(const [id,mesh] of meshes){
+      const outline=outlines.get(id),material=mesh.material,plain=mesh.userData.plainLook??={transparent:material.transparent,opacity:material.opacity,depthWrite:material.depthWrite};
+      const see=displayStyle==='see-through'?.3:displayStyle==='lines'?.06:undefined,look=see===undefined?plain:{transparent:true,opacity:Math.min(see,plain.opacity),depthWrite:false};
+      if(material.transparent!==look.transparent)material.needsUpdate=true;
+      material.transparent=look.transparent;material.opacity=look.opacity;material.depthWrite=look.depthWrite;
+      if(outline)(outline.material as THREE.Material).visible=displayStyle!=='smooth';
+      faceLooksView.fade(mesh,see);
+    }
+  }
+  function update(whole: GeometryResult) {
+    wholeResult=whole;const result=hiddenIds.size?{...whole,bodies:whole.bodies.filter(b=>!hiddenIds.has(b.id))}:whole;canvas.dataset.hiddenBodies=String(whole.bodies.length-result.bodies.length);
     // Keep an active direct drag alive if a background geometry build finishes mid-drag for the same unchanged bodies.
     const keptDrag=directDrag&&[...directDrag.transforms].every(([id,orig])=>{const n=session.state.document.nodes[id];return n&&result.bodies.some(b=>b.id===id)&&JSON.stringify(n.transform)===JSON.stringify(orig);})?directDrag:null;
     if(!keptDrag)cancelTransform();
@@ -1166,6 +1187,19 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       next.position.copy(camera.position); next.up.copy(camera.up); next.quaternion.copy(camera.quaternion);
       if (camera instanceof THREE.OrthographicCamera) { const half = (camera.top - camera.bottom) / (2 * camera.zoom); next.position.copy(orbit.target).add(camera.position.clone().sub(orbit.target).setLength(half / Math.tan(42 * RAD / 2))); }
       camera = next; orbit.object = camera; gizmo.camera = camera; orbit.update(); draw();
+    },
+    setHidden,
+    get displayStyle(){return displayStyle;},setDisplayStyle(style:DisplayStyle){if(style===displayStyle)return;displayStyle=style;applyStyle();draw();},
+    /** Where the camera stands, to come back to (view-state.ts). */
+    get cameraState():CameraState{
+      const height=camera instanceof THREE.OrthographicCamera?(camera.top-camera.bottom)/camera.zoom:2*camera.position.distanceTo(orbit.target)*Math.tan(42*RAD/2);
+      return {position:camera.position.toArray() as Vec3,target:orbit.target.toArray() as Vec3,orthographic:camera instanceof THREE.OrthographicCamera,height,aspect:container.clientWidth/Math.max(1,container.clientHeight)};
+    },
+    /** The projection is the caller's to set first. */
+    setCameraState(state:CameraState){
+      cancelTransform();const aspect=Math.max(.1,container.clientWidth/Math.max(1,container.clientHeight)),height=heightFor(state,aspect),target=new THREE.Vector3(...state.target);
+      if(camera instanceof THREE.OrthographicCamera){const half=height/2;camera.top=half;camera.bottom=-half;camera.left=-half*aspect;camera.right=half*aspect;camera.zoom=1;camera.updateProjectionMatrix();}
+      orbit.target.copy(target);camera.position.copy(target).add(new THREE.Vector3(...state.position).sub(target).setLength(height/2/Math.tan(42*RAD/2)));orbit.update();draw();
     },
     setWorkplaneVisible(visible: boolean) { workplane.visible = visible; axes.visible = visible; draw(); },
     setWorkplaneFrame,

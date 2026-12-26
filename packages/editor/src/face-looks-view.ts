@@ -30,6 +30,11 @@ export function createFaceLooksView(renderer:T.WebGLRenderer,document:()=>CadDoc
  }
  /** Faces shine and are cut open together with their body. */
  function follow(mesh:BodyMeshObject){for(const {material} of patches(mesh)){material.emissive.copy(mesh.material.emissive);material.emissiveIntensity=mesh.material.emissiveIntensity;if(material.side!==mesh.material.side||material.clippingPlanes!==mesh.material.clippingPlanes){material.side=mesh.material.side;material.clippingPlanes=mesh.material.clippingPlanes;material.needsUpdate=true;}}}
+ /** `see`: how much of the surface stays in a see-through view; without it as the faces are. */
+ function fade(mesh:BodyMeshObject,see?:number){for(const patch of patches(mesh)){
+  const m=patch.material,plain=patch.userData.plainLook??={transparent:m.transparent,opacity:m.opacity,depthWrite:m.depthWrite},look=see===undefined?plain:{transparent:true,opacity:Math.min(see,plain.opacity),depthWrite:false};
+  if(m.transparent!==look.transparent)m.needsUpdate=true;m.transparent=look.transparent;m.opacity=look.opacity;m.depthWrite=look.depthWrite;
+ }}
  function drop(mesh:BodyMeshObject){for(const patch of patches(mesh)){mesh.remove(patch);patch.geometry.dispose();patch.material.dispose();}delete mesh.userData.faceLooks;delete mesh.userData.faceLooksKey;}
  function read(key:string,body:string,shown:{positions:Float32Array;indices:Uint32Array}){
   if(!reader||reading.has(key))return;reading.add(key);
@@ -58,6 +63,7 @@ export function createFaceLooksView(renderer:T.WebGLRenderer,document:()=>CadDoc
   mesh.userData.faceLooksKey=key;mesh.userData.faceLooksOf=shown.positions;follow(mesh);
  }
  return {
+  fade,
   setReader(next:FaceReader){reader=next;},
   dressBody(mesh:BodyMeshObject,finish:Finish){dress(mesh.material,finish);mesh.userData.faceFinish=finish;},
   sync,follow,drop,

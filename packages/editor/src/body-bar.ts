@@ -9,6 +9,7 @@ import {iconButton} from './icons.js';
 export type BodyBarAction=
  |'round-edges'|'bevel-edges'|'hollow-body'|'sketch-on-face'|'hole'
  |'mirror'|'pattern'|'split-body'|'convert-solid'|'repair-mesh'|'lay-flat'
+ |'hide-body'|'isolate-body'
  |'union'|'subtract'|'intersect'|'split-by-body'|'align-bodies';
 
 export interface BodyBarOptions {
@@ -29,7 +30,7 @@ interface BarEntry {
  readonly label:string;
  readonly hint:string;
  readonly icon:string;
- readonly mode:'exact-one'|'solid-one'|'mesh-one'|'multi';
+ readonly mode:'exact-one'|'solid-one'|'mesh-one'|'multi'|'any';
 }
 
 export function mountBodyBar(parent:HTMLElement,options:BodyBarOptions){
@@ -60,6 +61,8 @@ export function mountBodyBar(parent:HTMLElement,options:BodyBarOptions){
   {action:'intersect',label:t('Intersect'),hint:t('Keep only the volume shared by the selected bodies'),icon:'Intersect',mode:'multi'},
   {action:'split-by-body',label:t('Split by body'),hint:t('Split the first selected body where the others lie in it'),icon:'Split by body',mode:'multi'},
   {action:'align-bodies',label:t('Align'),hint:t('Align or distribute the selected bodies along X, Y or Z'),icon:'Align',mode:'multi'},
+  {action:'hide-body',label:t('Hide'),hint:t('Hide the selected bodies (Ctrl+H)'),icon:'Hidden in the view',mode:'any'},
+  {action:'isolate-body',label:t('Show only this'),hint:t('Hide everything else, or show it again (Shift+I)'),icon:'Show only this',mode:'any'},
  ];
 
  const buttons=entries.map(entry=>{
@@ -101,6 +104,7 @@ export function mountBodyBar(parent:HTMLElement,options:BodyBarOptions){
     :entry.mode==='exact-one'?single&&options.exact()
     :entry.mode==='solid-one'?single
     :entry.mode==='mesh-one'?!!mesh
+    :entry.mode==='any'?entry.action!=='isolate-body'||doc.roots.length>nodes.length
     :multi;
    button.hidden=!show;
    if(show)shown++;

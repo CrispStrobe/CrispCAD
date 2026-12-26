@@ -11,6 +11,12 @@ Newest first.
 
 ## 2026-12-26
 
+### Hidden bodies, saved views and drawing styles
+Bodies can be hidden (eye in **Objects**, action bar, `Ctrl+H`), shown alone (`Shift+I`, as Onshape's isolate) and all shown again (`Ctrl+Shift+H` or the chip that counts the hidden ones). **Views and display** draws bodies with edges,
+without, see-through or as lines, and saves views by name with camera, hidden bodies and style (SketchUp's scenes). All of it is a matter of the view (`packages/editor/src/view-state.ts`, `views-panel.ts`): kept per project on this
+device, never in the project file, in history or in exports. Hidden bodies are not picked, framed, snapped to or taken by Select all.
+Tests: `tests/view-state.test.ts` (12), `tests/browser/views.spec.ts`.
+
 ### Patterns along a line (document version 110)
 **Pattern** has a third type, **Along a line**: copies follow a sketch or a curve through space, evenly over all of it or at a distance, turning with it or keeping their direction (Onshape's curve pattern). A new one takes the line
 nearest to the body and starts at the end where the body is. It follows the line, its parameters and Undo; what no longer fits is refused with the numbers. Both kernels use the same places (`packages/core/src/pattern-path.ts`): the

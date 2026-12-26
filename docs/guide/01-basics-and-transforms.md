@@ -8,6 +8,8 @@
 - **Pan:** Middle-drag, Shift + right-drag, or two-finger scrolling (with the Fusion camera controls). The model follows your fingers; **Settings › Two-finger scrolling** reverses it.
 - **Zoom:** Scroll wheel or pinch
 - **Standard views:** Click the top-right **View Cube** faces (`Top`, `Front`, `Right`, …) or press `1`–`6`, `Home` (reset), `F` (fit selection)
+- **Hide bodies:** The eye beside a body in **Objects** hides or shows it. In the action bar at a selected body: **Hide** (`Ctrl+H`) and **Show only this** (`Shift+I`; once more brings the others back). The yellow eye with a number at the bottom left says how many are hidden; tap it to show all (`Ctrl+Shift+H`). Hidden bodies stay in the model: they are saved, exported and printed.
+- **Views and display:** The camera icon in the view bar draws bodies with or without edges, see-through or as lines, and saves views by name: camera, hidden bodies and drawing style. They stay on this device and are not part of the project file.
 - **Command Palette:** Press `⌘K` (macOS) / `Ctrl+K` (Windows/Linux) and type any action name — including terms from Fusion 360, FreeCAD, Tinkercad, or SolidWorks (e.g., `fillet`, `pocket`, `pad`, `chamfer`, `shell`, `array`).
 
 ## Adding Shapes
