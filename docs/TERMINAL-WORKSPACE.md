@@ -232,7 +232,10 @@ recompute exact                     # rebuild out-of-date exact features
 - **Draft (document version 60).** `draft <angle> <body> --face <face> ... [--keep <face>]` tilts faces so that a
   moulded part comes out of its mould. The `--keep` face keeps its size (the bottom when left out) and the body gets
   narrower away from it; a negative angle makes it wider. Flat faces can be tilted, and round ones whose axis runs
-  across the kept face (a pin becomes a cone). The editor has no dialog for it yet.
+  across the kept face (a pin becomes a cone). In the editor: **Tilt faces**.
+- **Pattern along a line (document version 110).** `pattern <body> path "<line>" <count> [spacing <mm>] [start <mm>] [reverse] [upright]` repeats a body along a sketch or
+  a curve through space: evenly from end to end (round a closed line without doubling the first), or `spacing` apart. The body stays where it is and counts as the first copy;
+  `start` says where on the line that is. Copies turn with the line and do not roll about it; `upright` keeps the direction of the first. What does not fit on the line is refused.
 - **Move faces (document version 106).** `move-faces <body> --face <face> ... [--whole] [--by X,Y,Z] [--turn <deg> [--about x|y|z|X,Y,Z] [--through X,Y,Z]]`
   moves and turns a hole, a pocket or a boss; the body closes where it was. With `--whole` one face is enough: the command finds the
   others and records them by name. Without `--through` it turns about its middle. With a rounded foot or rim it moves along its face only.

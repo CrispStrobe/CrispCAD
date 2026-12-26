@@ -51,7 +51,7 @@ export function checkLoftShape(raw:Record<string,unknown>,version:number,hasSket
   scalar(raw.start)&&scalar(raw.end)&&(raw.straight===undefined||raw.straight===true)&&(raw.ring===undefined||raw.ring===true&&version>=RING_LOFT_DOCUMENT_VERSION)&&(raw.display===undefined||checkCodeDisplay(raw.display));
 }
 /** Every sketch a body is made from directly. */
-export const nodeSketchIds=(node:SolidNode):string[]=>node.kind==='code'?node.sweep?sweepSketchIds(node.sweep):[]:node.kind==='loft'?[...node.sections.map(s=>s.sketchId),...(node.guides??[])]:'sketchId' in node&&node.sketchId?[node.sketchId]:[];
+export const nodeSketchIds=(node:SolidNode):string[]=>node.kind==='code'?node.sweep?sweepSketchIds(node.sweep):[]:node.kind==='loft'?[...node.sections.map(s=>s.sketchId),...(node.guides??[])]:node.kind==='pattern'?node.pattern?.mode==='path'?[node.pattern.path]:[]:'sketchId' in node&&node.sketchId?[node.sketchId]:[];
 /** The bodies whose faces a loft starts from, ends on or runs through. */
 export const loftBodies=(node:Pick<LoftInputs,'sections'>):string[]=>[...new Set(node.sections.flatMap(s=>s.on===undefined?[]:[s.on]))];
 /** The same loft with the bodies of its sketches on faces filled in. */

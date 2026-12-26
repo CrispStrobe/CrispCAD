@@ -236,7 +236,7 @@ const palette:readonly PaletteDraft[]=[
  {command:'revolve',label:'Revolve',alias:'shaft sweep'},
  {command:'mirror',label:'Mirror body',alias:'reflect symmetry',requires:'canWrapBody'},
  {command:'edit-mirror',label:'Edit mirror',requires:'canEditMirror'},
- {command:'pattern',label:'Pattern body',alias:'linear circular repeat bolt circle',requires:'canWrapBody'},
+ {command:'pattern',label:'Pattern body',alias:'linear circular repeat bolt circle curve path along line',requires:'canWrapBody'},
  {command:'edit-pattern',label:'Edit pattern',requires:'canEditPattern'},
  {command:'import-step',label:'Import STEP as exact bodies',alias:'step stp B-rep exact import'},
  {command:'import-freecad',label:'Import FreeCAD file',alias:'FreeCAD FCStd PartDesign import'},
@@ -355,7 +355,7 @@ const bridgeTyped:Record<string,Pick<CommandSpec,'usage'|'arguments'>>={
  duplicate:{usage:'duplicate [all|"name"|id ...]',arguments:[bodies]},
  drop:{usage:'drop [all|"name"|id ...]',arguments:[bodies]},
  mirror:{usage:'mirror ["name"|id] <yz|xz|xy> [offset]',arguments:[arg('target','bodies',{optional:true}),arg('plane','keyword',{values:['yz','xz','xy']}),arg('offset','number',{optional:true,min:-100000,max:100000})]},
- pattern:{usage:'pattern ["name"|id] linear <x|y|z> <count> <spacing> | pattern ["name"|id] circular <x|y|z> <count> [sweep <deg>] [center <a>,<b>]',arguments:[arg('target','bodies',{optional:true}),arg('mode','keyword',{values:['linear','circular']}),arg('axis','keyword',{values:['x','y','z']}),arg('count','number',{min:2,max:64}),arg('options','keyword',{optional:true,repeated:true})]},
+ pattern:{usage:'pattern ["name"|id] linear <x|y|z> <count> <spacing> | pattern ["name"|id] circular <x|y|z> <count> [sweep <deg>] [center <a>,<b>] | pattern ["name"|id] path <"line"> <count> [spacing <mm>] [start <mm>] [reverse] [upright]',arguments:[arg('target','bodies',{optional:true}),arg('mode','keyword',{values:['linear','circular','path']}),arg('axis','keyword',{values:['x','y','z']}),arg('count','number',{min:2,max:64}),arg('options','keyword',{optional:true,repeated:true})]},
  revolve:{usage:'revolve <sketch ID or "name"> [angle] [axis <offset>]',arguments:[arg('sketch','sketch'),arg('angle','number',{optional:true,min:-360,max:360}),arg('axis','keyword',{optional:true,values:['axis']})]},
 };
 /** Front-end toggles that open the surface they are typed into. */

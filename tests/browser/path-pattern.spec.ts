@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: BSD-3-Clause
+import {expect,test} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
+import {createCadSession,createDocument,serializeDocument} from '@brickwright/cad-core';
+import {readPortableHistory} from '@brickwright/cad-history';
+import {reveal} from './panels.js';
+
+test('a body is repeated along a curve, evenly or at a distance, and edited again',async({page,hasTouch},info)=>{
+ test.setTimeout(150_000);
+ const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click(),ready=()=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
+ const session=createCadSession(createDocument());session.add({kind:'box',size:[4,8,12]},{name:'Post',transform:{position:[60,40,6],rotation:[0,0,0],scale:[1,1,1]}});
+ session.addSketch({kind:'space',id:'c',points:[{at:[0,0,0]},{at:[60,0,0],radius:15},{at:[60,40,0]}]},{name:'Way'});session.addSketch({kind:'circle',id:'r',radius:200,segments:64},{name:'Far ring'});
+ await page.goto('/');await ready();
+ const chooser=page.waitForEvent('filechooser');await press(page.getByRole('button',{name:'Open project',exact:true}));
+ await (await chooser).setFiles({name:'way.json',mimeType:'application/json',buffer:Buffer.from(serializeDocument(session.state.document))});await ready();
+ await press(page.getByTestId('object-name').filter({hasText:'Post'}));
+ const menu=page.locator('summary[aria-label="Edit menu"]');await press(menu);await press(menu.locator('..').getByRole('button',{name:'Pattern',exact:true}));
+ const tool=page.getByRole('region',{name:'Pattern body',exact:true});await tool.getByLabel('Pattern type').selectOption('path');
+ // The nearest line, from the end where the body stands.
+ await expect(tool.getByRole('combobox',{name:'Line',exact:true}).locator('option:checked')).toHaveText('Way');await expect(tool.getByLabel('From the other end')).toBeChecked();
+ await expect(tool.getByLabel('Spacing (mm)',{exact:true})).toBeHidden();await expect(tool).toHaveAttribute('data-phase','exact',{timeout:60_000});
+ await page.screenshot({path:info.outputPath('along.png')});
+ await tool.getByRole('combobox',{name:'Copies',exact:true}).selectOption('distance');const spacing=tool.getByLabel('Spacing (mm)',{exact:true});await expect(spacing).toBeVisible();
+ await spacing.fill('90');await spacing.blur();await expect(tool).toContainText('4 copies 90 mm apart need 270 mm');
+ await spacing.fill('20');await spacing.blur();await tool.getByLabel('Turn with the line').uncheck();await expect(tool).toHaveAttribute('data-phase','exact',{timeout:60_000});
+ await press(tool.getByRole('button',{name:'Apply',exact:true}));await expect(tool).toBeHidden();await ready();
+ const edit=page.getByRole('button',{name:'Edit pattern',exact:true});await reveal(page,edit,'Properties');await press(edit);
+ const again=page.getByRole('region',{name:'Edit pattern',exact:true});await expect(again.getByLabel('Pattern type')).toHaveValue('path');await expect(again.getByLabel('Spacing (mm)',{exact:true})).toHaveValue('20');
+ await expect(again.getByLabel('Turn with the line')).not.toBeChecked();await again.getByRole('combobox',{name:'Copies',exact:true}).selectOption('even');await again.getByLabel('Total instances').fill('6');await again.getByLabel('Total instances').blur();
+ await expect(again).toHaveAttribute('data-phase','exact',{timeout:60_000});await page.screenshot({path:info.outputPath('edited.png')});
+ await press(again.getByRole('button',{name:'Apply',exact:true}));await expect(again).toBeHidden();await ready();
+ const [download]=await Promise.all([page.waitForEvent('download'),press(page.getByRole('button',{name:'Save project file',exact:true}))]);const file=info.outputPath('way.bcad');await download.saveAs(file);
+ const history=await readPortableHistory(await readFile(file)),saved=history.readDocument(history.project.headId),node=saved.nodes[saved.roots[0]];if(node.kind!=='pattern')throw Error('Expected a pattern');
+ expect(node.pattern).toEqual({mode:'path',path:Object.values(saved.sketches!).find(s=>s.name==='Way')!.id,count:6,reverse:true,fixed:true});
+});
+
+test('without a line it says what is missing',async({page,hasTouch})=>{
+ const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click();
+ await page.goto('/');await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
+ const chooser=page.waitForEvent('filechooser');await press(page.getByRole('button',{name:'Open project',exact:true}));
+ const session=createCadSession(createDocument());session.add({kind:'box',size:[4,8,12]},{name:'Post'});await (await chooser).setFiles({name:'post.json',mimeType:'application/json',buffer:Buffer.from(serializeDocument(session.state.document))});
+ await press(page.getByTestId('object-name').filter({hasText:'Post'}));
+ const menu=page.locator('summary[aria-label="Edit menu"]');await press(menu);await press(menu.locator('..').getByRole('button',{name:'Pattern',exact:true}));
+ const tool=page.getByRole('region',{name:'Pattern body',exact:true});await tool.getByLabel('Pattern type').selectOption('path');
+ await expect(tool).toContainText('Draw a line first');await expect(tool.getByRole('button',{name:'Apply',exact:true})).toBeDisabled();
+ await tool.getByLabel('Pattern type').selectOption('linear');await expect(tool.getByLabel('Spacing (mm)',{exact:true})).toBeVisible();
+});

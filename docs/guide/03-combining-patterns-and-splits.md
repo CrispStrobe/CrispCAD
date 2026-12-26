@@ -35,7 +35,7 @@
 
 - **GUI:** Select a body → click **Mirror**, **Pattern**, or **Split** in the **action bar** (icons at the left of the view).
   - **Mirror:** Pick the reflection plane (`XY`, `XZ`, `YZ`, or custom offset) and whether to keep the original.
-  - **Pattern:** Choose **Linear** (count + spacing from centre to centre, or the gap between copies) or **Circular** (count + axis + total angle).
+  - **Pattern:** Choose **Linear** (count + spacing from centre to centre, or the gap between copies) or **Circular** (count + axis + total angle), or **Along a line**: the copies follow a sketch or a curve through space, evenly over all of it or at a distance, and turn with it if you like. They move along when the line changes.
   - **Split:** Choose X, Y or Z, then drag the handle along the coloured rail, type the position, or tap a flat face. The yellow outline shows where the body is cut. Keep both halves or one of them.
   - All three are parametric — select the result and click **Edit mirror / Edit pattern / Edit split** in **Properties** at any time.
 - **Terminal / CLI:**
@@ -43,6 +43,8 @@
   mirror "Bracket" x --keep
   pattern "Pin" linear x 4 15
   pattern "Lug" circular z 6 sweep 360
+  pattern "Post" path "Way" 8
+  pattern "Post" path "Way" 5 spacing 20 upright
   split "Housing" z 10 --both
   ```
 

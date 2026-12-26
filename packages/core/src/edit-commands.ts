@@ -13,7 +13,7 @@ import {commandTokens} from './command-arguments.js';
 import {assertLicenceForImport,exportTerms,recordedSources} from './content-licence.js';
 import type {CommandToken} from './command-arguments.js';
 import {featureValue,isOpenProfile,evaluateMirror,evaluatePattern,evaluateRevolution,FeatureEvaluationError} from './features.js';
-import type {FeatureScalar,PatternSettings,SketchPlane} from './features.js';
+import type {FeatureScalar,PathPatternSettings,PatternSettings,SketchPlane} from './features.js';
 import {codeParameter,drivenProperties,evaluateParameters,propertyValue} from './parameters.js';
 import type {ParameterUnit,ParametricDesign} from './parameters.js';
 import {physicsMaterials} from './simulation.js';
@@ -474,13 +474,29 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
   }};
  }
  if(name==='pattern'){
-  const usage=t('Usage: pattern ["name"|id] linear <x|y|z> <count> <spacing> | pattern ["name"|id] circular <x|y|z> <count> [sweep <deg>] [center <a>,<b>].');
+  const usage=t('Usage: pattern ["name"|id] linear <x|y|z> <count> <spacing> | pattern ["name"|id] circular <x|y|z> <count> [sweep <deg>] [center <a>,<b>] | pattern ["name"|id] path <"line"> <count> [spacing <mm>] [start <mm>] [reverse] [upright].');
   let i=0;
-  const source=tokens[0]&&!isWord(tokens[0],'linear','circular')?oneBody(session,tokens[i++],usage):oneBody(session,undefined,t('Select one top-level body to pattern'));
+  const source=tokens[0]&&!isWord(tokens[0],'linear','circular','path')?oneBody(session,tokens[i++],usage):oneBody(session,undefined,t('Select one top-level body to pattern'));
+  if(isWord(tokens[i],'path')){
+   const label=tokens[i+1]?.value,all=Object.values(doc.sketches??{});if(!label)throw new Error(usage);
+   const matches=doc.sketches?.[label]?[doc.sketches[label]]:all.filter(s=>s.name===label);if(matches.length!==1)throw new Error(t`Choose one existing sketch ID or unique name: ${label}`);
+   const settings:PathPatternSettings={mode:'path',path:matches[0].id,count:scalar(tokens[i+2],usage)},words:string[]=[];
+   for(i+=3;i<tokens.length;i++){
+    if(isWord(tokens[i],'spacing')||isWord(tokens[i],'start')){const key=tokens[i].value.toLowerCase() as 'spacing'|'start';settings[key]=scalar(tokens[++i],usage);words.push(key,formatScalar(settings[key]!));}
+    else if(isWord(tokens[i],'reverse')){settings.reverse=true;words.push('reverse');}
+    else if(isWord(tokens[i],'upright')){settings.fixed=true;words.push('upright');}
+    else throw new Error(usage);
+   }
+   check(()=>evaluatePattern({kind:'pattern',id:'pattern',source,pattern:settings},doc));
+   return {invocation:invocationOf('pattern',[quote(source),'path',quote(settings.path),formatScalar(settings.count),...words]),edits:true,run(target){
+    const {nodes,sketches}=target.state.document,sourceName=nodes[source]?.name??source,along=sketches![settings.path].name,id=target.patternBody(source,settings);
+    return t`Patterned ${sourceName} along ${along} (${String(settings.count)} instances): ${target.state.document.nodes[id].name}.`;
+   }};
+  }
   const mode=tokens[i++]?.value.toLowerCase(),axisWord=tokens[i++]?.value.toUpperCase();
   if(mode!=='linear'&&mode!=='circular'||axisWord!=='X'&&axisWord!=='Y'&&axisWord!=='Z')throw new Error(usage);
-  const axis=axisWord as PatternSettings['axis'],count=scalar(tokens[i++],usage);
-  let settings:PatternSettings;
+  const axis=axisWord as 'X'|'Y'|'Z',count=scalar(tokens[i++],usage);
+  let settings:Exclude<PatternSettings,{mode:'path'}>;
   if(mode==='linear'){settings={axis,count,mode:'linear',spacing:scalar(tokens[i++],usage)};}
   else{
    // The editor's defaults: a full turn about the axis through the origin.

@@ -9,7 +9,7 @@ import type {ModelProvenance} from './model-provenance.js';
 import {FACE_PROVENANCE_DOCUMENT_VERSION,documentUsesFaceProvenance,documentUsesFeatureFaces} from './exact-edge-references.js';
 import {t as translate} from './i18n.js';
 import {checkModelSource} from './model-source.js';
-import {SPACE_CURVE_DOCUMENT_VERSION,isDocumentVersion,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION,FEATURE_TIMELINE_DOCUMENT_VERSION,SWEEP_DOCUMENT_VERSION,PATH_PROFILE_DOCUMENT_VERSION,HELIX_DOCUMENT_VERSION,RIB_DOCUMENT_VERSION} from './document-version.js';
+import {SPACE_CURVE_DOCUMENT_VERSION,isDocumentVersion,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION,FEATURE_TIMELINE_DOCUMENT_VERSION,SWEEP_DOCUMENT_VERSION,PATH_PROFILE_DOCUMENT_VERSION,HELIX_DOCUMENT_VERSION,RIB_DOCUMENT_VERSION,PATH_PATTERN_DOCUMENT_VERSION} from './document-version.js';
 import type {ModelSource} from './model-source.js';
 import {compileCode} from './code.js';
 import type {CodeProgram} from './code.js';
@@ -64,7 +64,7 @@ export function constructionInputs(node:SolidNode|undefined):readonly string[]{
 /** Construction inputs plus a linked instance's source (document version 51): every node whose
  * geometry a node needs. Pruning and selection still follow `constructionInputs`. */
 export const modelInputs=(node:SolidNode|undefined):readonly string[]=>instanceModelInputs(node,constructionInputs);
-export interface CadDocument { format: 'brickwright-cad'; version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75 | 76 | 77 | 78 | 79 | 80 | 81 | 82 | 83 | 84 | 85 | 86 | 87 | 88 | 89 | 90 | 91 | 92 | 93 | 94 | 95 | 96 | 97 | 98 |99|100|101|102 | 103 | 104 | 105 | 106 | 107 | 108 | 109; units: 'mm'; id: string; title: string; nodes: Record<string, SolidNode>; roots: string[]; joints?: CadJoint[]; parametric?: ParametricDesign; sketches?:Record<string,PlanarSketch>; datumPlanes?:Record<string,DatumPlane>; provenance?:ModelProvenance; modelSource?:ModelSource; simulation?:SimulationSettings; tracers?:MotionTracer[]; drawings?:DrawingSheet[]; assembly?:AssemblyDesign;
+export interface CadDocument { format: 'brickwright-cad'; version: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47 | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 69 | 70 | 71 | 72 | 73 | 74 | 75 | 76 | 77 | 78 | 79 | 80 | 81 | 82 | 83 | 84 | 85 | 86 | 87 | 88 | 89 | 90 | 91 | 92 | 93 | 94 | 95 | 96 | 97 | 98 |99|100|101|102 | 103 | 104 | 105 | 106 | 107 | 108 | 109 | 110; units: 'mm'; id: string; title: string; nodes: Record<string, SolidNode>; roots: string[]; joints?: CadJoint[]; parametric?: ParametricDesign; sketches?:Record<string,PlanarSketch>; datumPlanes?:Record<string,DatumPlane>; provenance?:ModelProvenance; modelSource?:ModelSource; simulation?:SimulationSettings; tracers?:MotionTracer[]; drawings?:DrawingSheet[]; assembly?:AssemblyDesign;
  /** Document version 64: requirements kept in the model (requirements.ts). */
  requirements?:Requirement[];
  /** Document version 66: building instructions, steps and LDraw part numbers (instructions.ts). */
@@ -187,6 +187,7 @@ export function checkDocument(value: unknown): CadDocument {
       case 'extrusion': case 'revolution': break; // Full versioned feature validation follows graph validation.
       case 'pattern':
         if((value.version as number)<14||!idOk(raw.source)||!Object.hasOwn(nodes,raw.source))fail(translate`bad pattern source on ${id}`);
+        if(record(raw.pattern)&&raw.pattern.mode==='path'&&((value.version as number)<PATH_PATTERN_DOCUMENT_VERSION||!idOk(raw.pattern.path)||!record(value.sketches)||!Object.hasOwn(value.sketches,raw.pattern.path)))fail(translate`bad pattern line on ${id} (requires document version 110 and an existing line)`);
         break;
       case 'exact-feature':
         if(!checkExactFeatureShape(raw,value.version as number,source=>idOk(source)&&Object.hasOwn(nodes,source)))fail(translate`bad exact feature on ${id} (requires document version 41, an existing source and a bounded display mesh)`);

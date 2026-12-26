@@ -6,6 +6,8 @@ import {EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION,needsExtendedSketchConstrai
 import {regionEdgeLengthsMatch} from './region-edge-lengths.js';
 import {checkDrawingVertexIds} from './drawing-sheet.js';
 import {isSketchPoint,sketchOutline,sketchPath} from './sketch-outline.js';
+import {sketchPath as sketchCurve} from './loft-sweep.js';
+import {movesAlong} from './pattern-path.js';
 import {evaluateSketchRegion,positionRegionLoops,sketchOutlineProfiles} from './sketch-region.js';
 import {checkSketchDxfLayer,sketchDxfLayerFields} from './sketch-dxf-layer.js';
 import type {SketchDxfLayer} from './sketch-dxf-layer.js';
@@ -110,21 +112,42 @@ export interface MirrorFeature {
 }
 export type PatternSettings<T=FeatureScalar> = {axis:'X'|'Y'|'Z';count:T}&(
   {mode:'linear';spacing:T}|{mode:'circular';center:[T,T];sweep:T}
-);
+)|PathPatternSettings<T>;
+/** Copies along a line (document version 110): evenly over all of it, or `spacing` apart. */
+export type PathPatternSettings<T=FeatureScalar> = {
+  mode:'path';count:T;
+  /** The sketch or curve they follow. */
+  path:string;
+  spacing?:T;
+  /** Where on the line the first copy is, from its start. */
+  start?:T;
+  /** From the other end. */
+  reverse?:true;
+  /** Copies keep the direction of the first instead of turning with the line. */
+  fixed?:true;
+};
 export interface PatternFeature {kind:'pattern';source:string;pattern:PatternSettings}
 export function mapPatternScalars<T,U>(settings:PatternSettings<T>,map:(value:T)=>U):PatternSettings<U>{
+  if(settings.mode==='path'){const {spacing,start,...rest}=settings;return {...rest,count:map(settings.count),...(spacing===undefined?{}:{spacing:map(spacing)}),...(start===undefined?{}:{start:map(start)})};}
   const common={axis:settings.axis,count:map(settings.count)};
   return settings.mode==='linear'
     ?{...common,mode:'linear',spacing:map(settings.spacing)}
     :{...common,mode:'circular',center:[map(settings.center[0]),map(settings.center[1])],sweep:map(settings.sweep)};
 }
 export function patternExpressions(settings:PatternSettings):string[]{
-  const values=settings.mode==='linear'?[settings.count,settings.spacing]:[settings.count,...settings.center,settings.sweep];
+  const values=settings.mode==='path'?[settings.count,settings.spacing,settings.start]:settings.mode==='linear'?[settings.count,settings.spacing]:[settings.count,...settings.center,settings.sweep];
   return values.filter((value):value is string=>typeof value==='string');
 }
 export function evaluatePattern(node:PatternFeature&{id:string},doc:CadDocument){
   try{
     const settings=node.pattern;
+    if(record(settings)&&settings.mode==='path'){
+      const {path,spacing,start,reverse,fixed}=settings,sketch=typeof path==='string'&&Object.hasOwn(doc.sketches??{},path)?doc.sketches![path]:undefined,count=featureValue(settings.count,doc,'scalar');
+      if(!sketch)throw new Error(t('Choose a line for the copies'));
+      if(!Object.keys(settings).every(key=>['mode','count','path','spacing','start','reverse','fixed'].includes(key))||reverse!==undefined&&reverse!==true||fixed!==undefined&&fixed!==true)throw new Error(t('Choose a pattern type and an X, Y or Z axis'));
+      if(!Number.isInteger(count)||count<2||count>64)throw new Error(t('Pattern count must be a whole number from 2 to 64'));
+      return {mode:'path' as const,count,moves:movesAlong(sketchCurve(doc,sketch).path,{count,...(spacing===undefined?{}:{spacing:featureValue(spacing,doc)}),...(start===undefined?{}:{start:featureValue(start,doc)}),reverse,fixed})};
+    }
     if(!record(settings)||!['linear','circular'].includes(settings.mode)||!['X','Y','Z'].includes(settings.axis))
       throw new Error(t('Choose a pattern type and an X, Y or Z axis'));
     const axis=['X','Y','Z'].indexOf(settings.axis);
@@ -133,7 +156,7 @@ export function evaluatePattern(node:PatternFeature&{id:string},doc:CadDocument)
     if(settings.mode==='linear'){
       const spacing=featureValue(settings.spacing,doc);
       if(Math.abs(spacing)<.01||Math.abs(spacing)*(count-1)>1000000)throw new Error(t('Use a spacing of at least 0.01 mm in either direction and a total span of at most 1000000 mm'));
-      return {mode:settings.mode,axis,count,spacing};
+      return {mode:'linear' as const,axis,count,spacing};
     }
     if(!Array.isArray(settings.center)||settings.center.length!==2)throw new Error(t('Enter two coordinates for the pattern center'));
     const center:Vec3=[0,0,0];
@@ -142,7 +165,7 @@ export function evaluatePattern(node:PatternFeature&{id:string},doc:CadDocument)
     if(center.some(value=>Math.abs(value)>100000))throw new Error(t('Pattern center must be within 100000 mm on each axis'));
     const sweep=featureValue(settings.sweep,doc,'deg');
     if(Math.abs(sweep)<.1||Math.abs(sweep)>360)throw new Error(t('Sweep magnitude must be between 0.1° and 360°'));
-    return {mode:settings.mode,axis,count,center,sweep};
+    return {mode:'circular' as const,axis,count,center,sweep};
   }catch(error){
     throw new FeatureEvaluationError({source:'feature',id:node.id,message:error instanceof Error?error.message:String(error)});
   }
@@ -461,7 +484,7 @@ export function designGraph(doc:CadDocument):DesignGraphEntry[] {
     if(n.kind==='code'&&n.sweep)deps.push(...sweepSketchIds(n.sweep).map(id=>`sketch:${id}`),...sweepExpressions(n.sweep).flatMap(references));
     if(n.kind==='loft')deps.push(...nodeSketchIds(n).map(id=>`sketch:${id}`),...loftExpressions(n).flatMap(references));
     if((n.kind==='mirror'||n.kind==='split')&&typeof n.offset==='string')deps.push(...references(n.offset));
-    if(n.kind==='pattern')deps.push(...patternExpressions(n.pattern).flatMap(references));
+    if(n.kind==='pattern')deps.push(...nodeSketchIds(n).map(id=>`sketch:${id}`),...patternExpressions(n.pattern).flatMap(references));
     if(n.kind==='exact-feature'){deps.push(...exactFeatureExpressions(n).flatMap(references));if(n.sketchId)deps.push(`sketch:${n.sketchId}`);}
     for(const b of doc.parametric?.bindings??[])if(b.nodeId===n.id)deps.push(...references(b.expression));
     entries.push({key:`feature:${n.id}`,id:n.id,kind:'feature',label:n.name,dependencies:[...new Set(deps)]});}

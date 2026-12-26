@@ -10,7 +10,7 @@ import {coilSolid,threadSolid} from './helix.js';
 import {textProfileContours} from './font-profile.js';
 import Module from 'manifold-3d';
 import type { Manifold, ManifoldToplevel, CrossSection } from 'manifold-3d';
-import { checkDocument, documentGeometryKey, bodyLocalShapeKey, evaluateExtrusion, evaluateRib,evaluateRevolution, evaluateMirror, evaluatePattern, evaluateSplit, FeatureEvaluationError, compileCode, exactCodeKey, exactFeatureKey, staleExactFeatureError, EXACT_DISPLAY_TOLERANCE, STEP_IMPORT_DISPLAY_TOLERANCE } from '@brickwright/cad-core';
+import { checkDocument, documentGeometryKey, bodyLocalShapeKey, evaluateExtrusion, evaluateRib,evaluateRevolution, evaluateMirror, evaluatePattern, moveMatrix, evaluateSplit, FeatureEvaluationError, compileCode, exactCodeKey, exactFeatureKey, staleExactFeatureError, EXACT_DISPLAY_TOLERANCE, STEP_IMPORT_DISPLAY_TOLERANCE } from '@brickwright/cad-core';
 import type { CadDocument, SolidNode, CodeShape,CodeProfile,PlanarSketch,Vec3 } from '@brickwright/cad-core';
 import { collisionCSG } from './collision-csg.js';
 import { partitionConvex } from './convex.js';
@@ -537,7 +537,12 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
         const pattern=evaluatePattern(node,doc),source=build(node.source);
         if(source.numTri()*pattern.count>500000)throw new GeometryResourceLimitError(t('Pattern exceeds the 500000 input face limit'));
         const copies=[source];
-        if(pattern.mode==='linear'){
+        if(pattern.mode==='path'){
+          for(const move of pattern.moves){
+            const {m,d}=moveMatrix(move);
+            copies.push(keep(source.transform([m[0],m[3],m[6],0,m[1],m[4],m[7],0,m[2],m[5],m[8],0,d[0],d[1],d[2],1])));
+          }
+        }else if(pattern.mode==='linear'){
           for(let i=1;i<pattern.count;i++){
             const delta:[number,number,number]=[0,0,0];
             delta[pattern.axis]=i*pattern.spacing;

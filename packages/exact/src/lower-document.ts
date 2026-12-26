@@ -396,7 +396,9 @@ function buildNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
    case 'pattern':{
     if(node.suppressed){solid=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes,checks);break;}
     const pattern=evaluatePattern(node,doc),source=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes,checks),copies=[source];
-    if(pattern.mode==='linear'){
+    if(pattern.mode==='path'){
+     for(const {axis,angle,from,to} of pattern.moves){const by=to.map((v,i)=>v-from[i]) as [number,number,number],turned=angle?k.rotate(source,axis,angle,from):source;copies.push(k.translate(turned,by));}
+    }else if(pattern.mode==='linear'){
      for(let i=1;i<pattern.count;i++){const delta:[number,number,number]=[0,0,0];delta[pattern.axis]=i*pattern.spacing;copies.push(k.translate(source,delta));}
     }else{
      const step=pattern.sweep/(Math.abs(pattern.sweep)===360?pattern.count:pattern.count-1),axis:[number,number,number]=[0,0,0];

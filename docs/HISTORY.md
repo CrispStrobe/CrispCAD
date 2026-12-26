@@ -11,6 +11,12 @@ Newest first.
 
 ## 2026-12-26
 
+### Patterns along a line (document version 110)
+**Pattern** has a third type, **Along a line**: copies follow a sketch or a curve through space, evenly over all of it or at a distance, turning with it or keeping their direction (Onshape's curve pattern). A new one takes the line
+nearest to the body and starts at the end where the body is. It follows the line, its parameters and Undo; what no longer fits is refused with the numbers. Both kernels use the same places (`packages/core/src/pattern-path.ts`): the
+frame is carried along lines and arcs without rolling. Command `pattern <body> path "<line>" <count> …`. A pattern that is edited shows its copies from the first one, circular ones too.
+Tests: `tests/path-pattern.test.ts` (14), `tests/browser/path-pattern.spec.ts` on `chromium` and `ipad`, round trip for version 110. The unused old pattern dialog is gone.
+
 ### P1: CrispWright without the soft-shadow slowdown
 [#3023](https://github.com/CrispStrobe/crispwright/pull/3023) merged as `40a261ba21` with all checks green, browser gates included: `9040910e`, document version 109. The three robot project steps took 175, 204 and 154 s
 (with `560901b8`: 340, 392 and 264 s; one run each, so the runner's speed plays a part). CrispWright's CAD browser gates only run when the pull request has the label `ci:browser`; without it everything is green and they were skipped.

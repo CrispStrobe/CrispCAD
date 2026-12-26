@@ -209,6 +209,7 @@ export function compileModelSource(source:string,context:CadDocument,options:{re
    const pattern=node.pattern;
    pattern.count=restore(pattern.count);
    if(pattern.mode==='linear')pattern.spacing=restore(pattern.spacing);
+   if(pattern.mode==='path')for(const key of ['spacing','start'])if(pattern[key]!==undefined)pattern[key]=restore(pattern[key]);
    if(pattern.mode==='circular'){
     if(Array.isArray(pattern.center))pattern.center=pattern.center.map(restore);
     pattern.sweep=restore(pattern.sweep);

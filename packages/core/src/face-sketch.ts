@@ -22,6 +22,7 @@
  */
 import {t} from './i18n.js';
 import {rotationMatrix} from './fasteners.js';
+import {moveMatrix} from './pattern-path.js';
 import {describeFaceName,isExactFaceName,splitExactFaceName} from './exact-edge-references.js';
 import {isOpenProfile,evaluatePattern,evaluateMirror,featureValue} from './features.js';
 import type {FeatureScalar,PlanarSketch,SketchFacePlane} from './features.js';
@@ -141,8 +142,9 @@ export function faceLeafPlacement(doc:CadDocument,source:string,name:string):Aff
     const next=copies[copy];if(!next||next.pattern!==id)return undefined;
     const pattern=evaluatePattern(node,doc),i=next.copy;if(!(i>=0&&i<pattern.count))return undefined;
     let step:Affine;
-    if(pattern.mode==='linear'){const d=[0,0,0] as Vec3;d[pattern.axis]=i*pattern.spacing!;step={m:IDENTITY.m,d};}
-    else{const sweep=pattern.sweep!,angle=i*sweep/(Math.abs(sweep)===360?pattern.count:pattern.count-1);step=turn(pattern.axis,angle,pattern.center!);}
+    if(pattern.mode==='path')step=i?moveMatrix(pattern.moves[i-1]):IDENTITY;
+    else if(pattern.mode==='linear'){const d=[0,0,0] as Vec3;d[pattern.axis]=i*pattern.spacing;step={m:IDENTITY.m,d};}
+    else{const sweep=pattern.sweep,angle=i*sweep/(Math.abs(sweep)===360?pattern.count:pattern.count-1);step=turn(pattern.axis,angle,pattern.center);}
     return walk(node.source,then(here,step),copy+1,undefined,depth+1);
    }
    case 'instance':{const base=doc.nodes[node.source];return base?walk(node.source,here,copy,{position:[0,0,0],rotation:[0,0,0],scale:[...base.transform.scale] as Vec3},depth+1):undefined;}

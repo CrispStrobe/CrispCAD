@@ -147,7 +147,8 @@ function referencedSketches(command:ApplySessionCommand):string[]{
   if(change.path[0]!=='nodes')continue;
   const value=change.path.length===2?stored(change.after):change.path.length===1?undefined:change.path[2]==='sketchId'?{sketchId:stored(change.after)}:undefined;
   if(record(value)&&typeof value.sketchId==='string')ids.push(value.sketchId);
-  if(record(value)&&'kind' in value&&(value.kind==='loft'||value.kind==='code'))ids.push(...nodeSketchIds(value as unknown as SolidNode));
+  if(change.path[2]==='pattern'&&change.path[3]==='path'){const line=stored(change.after);if(typeof line==='string')ids.push(line);}
+  if(record(value)&&'kind' in value&&(value.kind==='loft'||value.kind==='code'||value.kind==='pattern'))ids.push(...nodeSketchIds(value as unknown as SolidNode));
   {const all=stored(change.after);if(change.path.length===1&&record(all))for(const node of Object.values(all))if(record(node)&&typeof node.sketchId==='string')ids.push(node.sketchId);}
  }
  return ids;

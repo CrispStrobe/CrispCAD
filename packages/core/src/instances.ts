@@ -125,7 +125,7 @@ export function materializeInstance(d:CadDocument,id:string,from:CadDocument,mak
   };
   if(isSketchFeature(n)||n.kind==='rib')n.sketchId=copySketch(n.sketchId);
   if(n.kind==='loft')mapLoftSketches(n,copySketch);
-  if(n.kind==='code'&&n.sweep)n.sweep=mapSweepSketches(n.sweep,copySketch);
+  if(n.kind==='code'&&n.sweep)n.sweep=mapSweepSketches(n.sweep,copySketch);if(n.kind==='pattern'&&n.pattern.mode==='path')n.pattern={...n.pattern,path:copySketch(n.pattern.path)};
   d.nodes[next]=n;return next;
  };
  copy(sourceId);followCopiedLoftBodies(d,map);mapLookIds(d,map.values(),old=>map.get(old));

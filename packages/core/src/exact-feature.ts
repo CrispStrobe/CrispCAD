@@ -408,6 +408,8 @@ function subtreeOf(doc:CadDocument,whole=false){
   // A sweep is known by its script, which is written from its sketches.
   if(n.kind==='code')delete entry.sweep;
   if(n.kind==='loft'){for(const key of ['display','sections','guides','start','end'])delete entry[key];entry.loft=loftKey(doc,key);}
+  // A pattern along a line is known by that line where it lies.
+  if(n.kind==='pattern'&&n.pattern.mode==='path'){const line=doc.sketches?.[n.pattern.path];let path:unknown=null;try{if(line)path=sketchPath(doc,line).path;}catch{/* Told when it is built. */}entry.pattern={...n.pattern,path};}
   if(n.kind==='exact-feature'&&n.others)entry.others=n.others.map(k=>visit(k));
   if(n.kind==='boolean')entry.inputs=n.inputs.map(k=>visit(k));
   if(n.kind==='mirror'||n.kind==='split'||n.kind==='rib'||n.kind==='pattern'||n.kind==='exact-feature')entry.source=visit(n.source);

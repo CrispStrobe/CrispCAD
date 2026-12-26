@@ -404,12 +404,18 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     }
     beginTool(splitTool({doc,parts,id:targetId,edit,mesh,restart:beginTool}));
   };
-  const openPatternTool=(id?:string,edit=false)=>{
+  const openPatternTool=async(id?:string,edit=false)=>{
     const doc=session.state.document,targetId=id??(session.state.selection.length===1?session.state.selection[0]:undefined);
     if(!targetId)throw new Error(t('Select one top-level body to pattern'));
     partSelection.leave();
-    const mesh=built?.bodies.find(b=>b.id===targetId);
-    beginTool(patternTool({doc,parts:{body:targetId,faces:[],edges:[]},id:targetId,edit,mesh,restart:beginTool}));
+    let mesh=built?.bodies.find(b=>b.id===targetId),first=false;
+    const node=doc.nodes[targetId];
+    // A pattern that lies where it was made is edited with its first copy alone; the others are drawn from it.
+    if(edit&&node?.kind==='pattern'&&!node.transform.position.some(v=>v)&&!node.transform.rotation.some(v=>v)&&node.transform.scale.every(v=>v===1)){
+      mesh=(await client.evaluate(bodyAlone(doc,node.source))).bodies[0];first=true;
+      if(disposed||session.state.document!==doc||toolSession.active)return;
+    }
+    beginTool(patternTool({doc,parts:{body:targetId,faces:[],edges:[]},id:targetId,edit,mesh,first,restart:beginTool}));
   };
   const openPattern=()=>openPatternTool();
   // Exact features commit kernel output, which only a session declaring the exact kernel accepts
@@ -2243,7 +2249,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       case 'select-all':session.select(session.state.document.roots);break;case 'deselect':session.select([]);break;
       case 'select':setMode('select');break;case 'move':setMode('translate');break;case 'rotate':setMode('rotate');break;case 'scale':setMode('scale');break;
       case 'home':viewport.frame('iso');break;case 'fit':viewport.frame(undefined,true);break;case 'top':case 'front':case 'right':case 'back':case 'left':case 'bottom':viewport.setView(command);break;
-      case 'projection':projectionButton.click();break;case 'workplane':planeButton.click();break;case 'workplane-face':toggleFaceWorkplane();break;case 'section-analysis':sectionAnalysisPanel.active?sectionAnalysisPanel.close():sectionAnalysisPanel.open();break;case 'objects':partsToggle.click();break;case 'properties':propertiesToggle.click();break;case 'drop':viewport.dropSelection();break;case 'align-bodies':alignPanel.active?alignPanel.close():alignPanel.open();break;case 'measure-ruler':rulerPanel.active?rulerPanel.close():rulerPanel.open();break;case 'add-text':{const frag=createPresetDocument('text','CrispCAD');session.insert(frag,[0,0,0],{mergeParameters:true,label:'Add 3D Text'});inspector.classList.remove('closed');inspector.classList.add('open');break;}case 'convert-solid':{const id=selectedMesh(session)?.id;if(!id)throw new Error(t('Select one imported triangle mesh body to convert.'));const made=session.convertMeshToSolid(id);message.textContent=t`Converted ${session.state.document.nodes[made].name} to an editable solid — Round, Bevel and Hollow are now available.`;break;}case 'parameters':parametersPanel.open();break;case 'printer':printerPanel.open();break;case 'sketch':openSketchTool();break;case 'sketch-form':sketchPanel.open();break;case 'sketch-path':pathPanel.open();break;case 'revolve':sketchPanel.openRevolution();break;case 'loft-sketches':pathSweepPanel.close();loftPanel.open();break;case 'sweep-sketch':openSweep();break;case 'space-curve':openCurve();break;case 'lay-curve':openLay();break;case 'meet-curve':openMeet();break;case 'datum-planes':datumPanel.active?datumPanel.close():datumPanel.open();break;case 'project-sketch':projectPanel.active?projectPanel.close():projectPanel.open();break;case 'model-review':reviewPanel.active?reviewPanel.close():reviewPanel.open();break;case 'mirror':openMirror();break;case 'pattern':openPattern();break;
+      case 'projection':projectionButton.click();break;case 'workplane':planeButton.click();break;case 'workplane-face':toggleFaceWorkplane();break;case 'section-analysis':sectionAnalysisPanel.active?sectionAnalysisPanel.close():sectionAnalysisPanel.open();break;case 'objects':partsToggle.click();break;case 'properties':propertiesToggle.click();break;case 'drop':viewport.dropSelection();break;case 'align-bodies':alignPanel.active?alignPanel.close():alignPanel.open();break;case 'measure-ruler':rulerPanel.active?rulerPanel.close():rulerPanel.open();break;case 'add-text':{const frag=createPresetDocument('text','CrispCAD');session.insert(frag,[0,0,0],{mergeParameters:true,label:'Add 3D Text'});inspector.classList.remove('closed');inspector.classList.add('open');break;}case 'convert-solid':{const id=selectedMesh(session)?.id;if(!id)throw new Error(t('Select one imported triangle mesh body to convert.'));const made=session.convertMeshToSolid(id);message.textContent=t`Converted ${session.state.document.nodes[made].name} to an editable solid — Round, Bevel and Hollow are now available.`;break;}case 'parameters':parametersPanel.open();break;case 'printer':printerPanel.open();break;case 'sketch':openSketchTool();break;case 'sketch-form':sketchPanel.open();break;case 'sketch-path':pathPanel.open();break;case 'revolve':sketchPanel.openRevolution();break;case 'loft-sketches':pathSweepPanel.close();loftPanel.open();break;case 'sweep-sketch':openSweep();break;case 'space-curve':openCurve();break;case 'lay-curve':openLay();break;case 'meet-curve':openMeet();break;case 'datum-planes':datumPanel.active?datumPanel.close():datumPanel.open();break;case 'project-sketch':projectPanel.active?projectPanel.close():projectPanel.open();break;case 'model-review':reviewPanel.active?reviewPanel.close():reviewPanel.open();break;case 'mirror':openMirror();break;case 'pattern':await openPattern();break;
       case 'edit-mirror':openMirrorTool(session.state.selection[0],true);break;
       case 'split-body':await openSplitTool();break;case 'rib':openRib(false);break;case 'edit-rib':openRib(true);break;
       case 'repair-mesh':openRepair();break;
@@ -2260,7 +2266,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       case 'revision-diff':revisionDiffPanel.open();break;
       case 'surface-blends':if(!printableBodies(session.state.document).length)throw new Error(t('The design has no solid bodies to export'));blendsPanel.open();break;
       case 'step-evidence':stepEvidencePanel.open();break;
-      case 'edit-pattern':openPatternTool(session.state.selection[0],true);break;
+      case 'edit-pattern':await openPatternTool(session.state.selection[0],true);break;
       case 'round-edges':case 'exact-feature':case 'exact-edges':await openTool('fillet');break;
       case 'bevel-edges':await openTool('chamfer');break;
       case 'tilt-faces':await openTool('draft');break;
