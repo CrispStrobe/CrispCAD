@@ -11,6 +11,9 @@ Newest first.
 
 ## 2026-12-26
 
+### P1: CrispWright has CrispCAD 0.2.0
+[#3016](https://github.com/CrispStrobe/crispwright/pull/3016) merged as `2618a7a7e3` with all checks green: `560901b8`, document version 109 (before: `5b8bd75a`).
+
 ### No soft shadows without a graphics chip; sheets and surfaces have their own menu
 Found when CrispWright took release 0.2.0: its robot checks, which draw in software (SwiftShader), needed about 16 % more computing time
 than with `5b8bd75a`. With a graphics chip (Apple M1) loading a robot shows no difference between the two.

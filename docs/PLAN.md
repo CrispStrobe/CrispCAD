@@ -12,7 +12,7 @@ document versions: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at `bc774ba5`; released kernel `@crispcad/exact-kernel` **0.1.25** (built from `CrispStrobe/smlibpy@f50fda97`, `offsetFaces`, variable-radius fillets, P26b `.brep` shared-face fix, exact mitred creased-sheet `thicken`); catalog 2,402 CC0 models; ratchets green. |
 | CrispCAD (`~/code/CrispCAD`, `main`) | Release **0.2.0** (`560901b8`), document version **109** (one constant: `packages/core/src/document-version.ts`). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
-| BrickWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **dbdcf899** (#2850, merged 2026-12-19; includes doc versions 75–80, kernel 0.1.19, P42 built-in & lazy Kiri:Moto slicer, P9 closed kinematic mate loops, and P43a–P43e MBD preprocessor workflow). |
+| CrispWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **560901b8** (release 0.2.0, #3016, merged 2026-12-26). |
 
 ## Rules for every task
 
@@ -45,8 +45,8 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 | Order | Task | Note |
 |---|---|---|
-| 5 | P47 Bambu Lab printers: try it on the A1 | needs the owner's printer |
-| 2 | P1 CrispWright: pin CrispCAD 0.2.0 | PR [#3016](https://github.com/CrispStrobe/crispwright/pull/3016) |
+| 1 | P47 Bambu Lab printers: try it on the A1 | needs the owner's printer |
+| 2 | P1 CrispWright: pin CrispCAD `9040910e` | PR [#3023](https://github.com/CrispStrobe/crispwright/pull/3023) |
 | 3 | P37 printed joints | waiting for test prints |
 | 4 | P2 BrickWright `main` gates | other sessions own most of it |
 | 5 | P20b, P28b, P29b, P38b | need a person or a printer |
@@ -62,7 +62,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 starting it. Unknown until then: whether the A1 takes the `.gcode.3mf`, lists it on its screen, and starts it over MQTT (`project_file`; newer firmware needs Developer Mode).
 **Done when** a part sent from both apps has been printed. Details: [PRINTING.md](PRINTING.md#bambu-lab-printers).
 
-**P1. CrispWright on CrispCAD 0.2.0 (task 0 of CONVERGENCE).** PR [#3016](https://github.com/CrispStrobe/crispwright/pull/3016) pins `560901b8` (version 109). **Done when** it is merged with green CAD jobs. Method and lessons:
+**P1. CrispWright on CrispCAD `9040910e` (task 0 of CONVERGENCE).** PR [#3023](https://github.com/CrispStrobe/crispwright/pull/3023) pins it (version 109). **Done when** it is merged with green CAD jobs. Method and lessons:
 [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).
 
 **P37. Joints for printed parts: waiting for test prints.** Snap fit, twist lock (with detent), print-in-place hinge, dovetail, finger and half-lap are built
