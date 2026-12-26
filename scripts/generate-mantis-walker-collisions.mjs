@@ -53,7 +53,7 @@ function partDocument(part){
 function carrierCandidates(){
  const evaluate=expression=>{
   const doc=partDocument('carrier');
-  doc.nodes.carrier.program.source=compactSource(mantisWalkerPartPrograms.carrier.source.replace(/return[^]*$/,'return '+expression+';'));
+  doc.nodes.carrier.program.source=compactSource(mantisWalkerPartPrograms.carrier.source.replace(/^return\b[^]*$/m,'return '+expression+';'));
   return kernel.evaluate(doc).bodies[0];
  };
  return [

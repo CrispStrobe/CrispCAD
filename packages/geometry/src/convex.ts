@@ -5,8 +5,20 @@ import {t} from '@brickwright/cad-core';
 // nonconvex voids are never replaced by a single unqualified hull.
 import type { Manifold, ManifoldToplevel } from 'manifold-3d';
 export interface ConvexPiece {positions:Float64Array;indices:Uint32Array}
+// Only use coplanar cuts for orthogonal scripts. On a facet of a
+// cylinder an axis-aligned tangent can leave a zero-volume fragment.
+function orthogonalFaces(p:ArrayLike<number>,tri:ArrayLike<number>){
+ for(let i=0;i<tri.length;i+=3){
+  const a=3*tri[i],b=3*tri[i+1],c=3*tri[i+2];
+  let flat=false;
+  for(let j=0;j<3;j++)if(p[a+j]===p[b+j]&&p[b+j]===p[c+j])flat=true;
+  if(!flat)return false;
+ }
+ return true;
+}
 export function partitionConvex(module:ManifoldToplevel,positions:ArrayLike<number>,indices:ArrayLike<number>,maxPieces=2048,maxVertices=64,preferSteps=false):ConvexPiece[]{
  if(!Number.isInteger(maxPieces)||maxPieces<1||maxPieces>2048||!Number.isInteger(maxVertices)||maxVertices<4||maxVertices>64)throw new Error(t('Invalid convex partition budget'));
+ const useLedges=preferSteps&&orthogonalFaces(positions,indices);
  const owned=new Set<Manifold>();const keep=(s:Manifold)=>{owned.add(s);return s;};
  try {
   const mesh=new module.Mesh({numProp:3,vertProperties:new Float32Array(positions),triVerts:new Uint32Array(indices)});mesh.merge();const source=keep(new module.Manifold(mesh));if(source.status()!=='NoError'||source.volume()<=0)throw new Error(t('Convex partition requires a closed positive-volume solid'));
@@ -30,7 +42,7 @@ export function partitionConvex(module:ManifoldToplevel,positions:ArrayLike<numb
       // ledge. Splitting on that ledge can remove many concavities at
       // once, without bisecting every corner of the bore. Keep the
       // original partition order for imported meshes and asset generators.
-      if(preferSteps){
+      if(useLedges){
        for(const face of [n,other.normal]){
         const axis=face.findIndex(v=>Math.abs(v)>1-1e-10);
         if(axis<0)continue;
@@ -45,8 +57,10 @@ export function partitionConvex(module:ManifoldToplevel,positions:ArrayLike<numb
         const score=(on+Math.min(above,below))/points.length;
         if(score>best){
          const normal:[number,number,number]=[0,0,0];
-         normal[axis]=1;
-         best=score;plane={normal,offset};
+         // Put the solid behind this exposed face in the positive
+         // half. Otherwise coplanar caps can bridge separate rails.
+         normal[axis]=-Math.sign(face[axis]);
+         best=score;plane={normal,offset:offset*normal[axis]};
         }
        }
       }

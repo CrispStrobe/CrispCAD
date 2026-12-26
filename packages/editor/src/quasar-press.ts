@@ -11,7 +11,7 @@ import {createMotorDocument} from './motor-models.js';
 export const QUASAR_PRESS_ID='robot-quasar-press';
 export const quasarPressCatalog=[
  {id:QUASAR_PRESS_ID,name:'Quasar 3-axis rotary press',category:'Robots',description:'A PLA-printable rotary indexing stamping press with an Adafruit 1143 dial servo (A), vertical stamping ram slider (B), horizontal ejector wiper slider (C), and blank block.',keywords:'robot press stamp dial indexer ram wiper slider servo blank pla printable adafruit 1143',color:'#dc2626'},
- {id:'robot-quasar-press-print',name:'Quasar press PLA print layout',category:'Robots',description:'All original PLA parts for the Quasar rotary press (C-frame stand, dial plate, stamping ram, ejector wiper, blank block), laid out in support-free print orientation.',keywords:'robot press pla stand dial ram wiper blank print layout',color:'#dc2626'},
+ {id:'robot-quasar-press-print',name:'Quasar press PLA print layout',category:'Robots',description:'PLA parts for Quasar rotary press (C-frame stand, dial plate, stamping ram, ejector wiper, blank block). Export individually and check orientation and supports.',keywords:'robot press pla stand dial ram wiper blank print layout',color:'#dc2626'},
  {id:'robot-quasar-press-fit',name:'Quasar press spline & ram gauge',category:'Robots',description:'Micro-servo 1143 spline socket & stamping ram clearance coupon with 0.15–0.45 mm tolerance.',keywords:'robot press tolerance coupon servo spline ram fit gauge 1143',color:'#e8ab47'},
 ];
 export const isQuasarPress=(id:string)=>quasarPressCatalog.some(p=>p.id===id);
@@ -38,7 +38,8 @@ return subtract(union(foot,spine,head,guide,brace,support),slide,mounts);`),
  dialPlate:program(`param bore:mm=3;
 let plate=move([0,0,4.5],cylinder(36,9,48));
 let channel=move([0,0,9],box(16,100,6));
-let stop=move([0,-28,6.3],box(16,2,1));
+// Low detents register both edges of the blank below the wiper.
+let stop=forValues(y,[-28,-12],move([0,y,6.3],box(16,2,1)));
 let ports=forValues(x,[-21,21],forValues(y,[-14,14],move([x,y,5],cylinder(bore,12,16))));
 return union(subtract(plate,ports,channel,cylinder(2.65,5,24)),stop);`),
 

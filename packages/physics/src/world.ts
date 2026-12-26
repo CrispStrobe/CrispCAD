@@ -9,6 +9,13 @@ import type { MassProperties } from './mass.js';
 import { geometryHash, isQualifiedCollision } from './collision.js';
 import type { PreparedCollision } from './collision.js';
 import {hingeMembersSeparated,hingeFrameSeparationMargin,hingeFrameDriftBound} from './hinge-clearance.js';
+// Jolt treats scales smaller than 1e-6 metres as zero. Use the same
+// bounded span to divide local points and to scale them back to metres.
+// Keep the original extents for tolerances and the convex radius.
+function conditionedSpans(spans:number[]){
+ if(spans.some(v=>!Number.isFinite(v)||v<=0))throw new Error(t('Collision hull has no finite extent'));
+ return spans.map(v=>Math.max(.002,v));
+}
 let modulePromise:ReturnType<typeof initJolt>|undefined;
 let simdPromise:ReturnType<typeof initJolt>|undefined;
 const loadScalarJolt=()=>(modulePromise??=import('jolt-physics/wasm-compat').then(module=>module.default()));
@@ -380,11 +387,11 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
       min[axis]=Math.min(min[axis],value);max[axis]=Math.max(max[axis],value);
       rawPoints.push(value);
      }
-     const center=min.map((v,k)=>(v+max[k])/2),spans=max.map((v,k)=>v-min[k]),extent=Math.max(...spans);
-     if(spans.some(v=>v<=0))throw new Error(t('Collision hull has no finite extent'));
+     const center=min.map((v,k)=>(v+max[k])/2),sizes=max.map((v,k)=>v-min[k]),extent=Math.max(...sizes);
+     const spans=conditionedSpans(sizes);
      const leaf=new J.ConvexHullShapeSettings();
      leaf.mUserData=token;
-     leaf.mMaxConvexRadius=Math.min(.02,.1*Math.min(...spans))/extent;
+     leaf.mMaxConvexRadius=Math.min(.02,.1*Math.min(...sizes))/extent;
      leaf.mHullTolerance=Math.min(.005,prepared.get(mesh.id)!.certificate.tolerance.boundsMm/extent/4);
      const points=leaf.mPoints;
      const totalVerts=rawPoints.length/3,stride=Math.max(1,Math.ceil(totalVerts/64));
@@ -410,12 +417,11 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
       min[axis]=Math.min(min[axis],value);
       max[axis]=Math.max(max[axis],value);
      }
-     const center=min.map((v,k)=>(v+max[k])/2),spans=max.map((v,k)=>v-min[k]),extent=Math.max(...spans);
-     if(spans.some(v=>v<=0))throw new Error(t('Collision hull has no finite extent'));
-     // Condition each axis to [-.5,.5] to preserve shared axis-aligned bounds.
+     const center=min.map((v,k)=>(v+max[k])/2),sizes=max.map((v,k)=>v-min[k]),extent=Math.max(...sizes);
+     const spans=conditionedSpans(sizes);
      const leaf=new J.ConvexHullShapeSettings();
      leaf.mUserData=token;
-     leaf.mMaxConvexRadius=Math.min(.02,.1*Math.min(...spans))/extent;
+     leaf.mMaxConvexRadius=Math.min(.02,.1*Math.min(...sizes))/extent;
      leaf.mHullTolerance=Math.min(.005,prepared.get(mesh.id)!.certificate.tolerance.boundsMm/extent/4);
      const points=leaf.mPoints;
      for(let k=0;k<positions.length;k+=3){

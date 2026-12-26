@@ -38,8 +38,10 @@ const postPositions:Vec3[]=[[-20,-22,18],[-20,22,18],[40,-22,18],[40,22,18]];
 
 export const ttRoverPartPrograms={
  chassis:program(`param thickness:mm=4;
-let plate=move([-20,0,thickness/2],box(160,110,thickness));
-return subtract(plate,
+// Taper the nose outside the encoder foot. The skid screw axes stay on X.
+let plate=extrude(thickness,[[-100,-41],[-86,-55],[39,-55],[60,-34],[60,55],[-86,55],[-100,41]]);
+let vents=forValues(y,[-18,18],forRange(i,0,2,1,move([-73+i*12,y,2],rotate([0,0,24],box(6,19,10)))));
+return subtract(plate,vents,
   ${cuts([-44,44].flatMap(my=>motorHoles.map(([x,y])=>bore(x,my+y,2,12))).concat(postPositions.map(([x,y])=>bore(x,y,2,12)),[-96,-74].map(x=>bore(x,0,2,12)),[-85,-45].flatMap(x=>[-41,41].map(y=>`move([${x},${y},2],box(13,4,12))`)),[-10,10,30,50].map(x=>bore(x,0,2,12))))});`),
  cradle:program(`param floor:mm=2.8;
 let foot=move([0,-1,floor/2],box(74,28.2,floor));
@@ -64,8 +66,9 @@ let nut=move([6.5,-7.8,13.5],rotate([90,0,0],cylinder(3.3,3.8,6)));
 let grooves=union(move([0,0,2],torus(30,1.5,12,64)),move([0,0,6],torus(30,1.5,12,64)));
 return subtract(union(disc,rim,hub,ears),socket,slit,clamp,nut,grooves);`),
  deck:program(`param thickness:mm=3;
-let plate=move([10,0,thickness/2],box(80,56,thickness));
-return subtract(plate,
+let plate=extrude(thickness,[[-30,-20],[-22,-28],[42,-28],[50,-20],[50,20],[42,28],[-22,28],[-30,20]]);
+let harness=hull(move([-10,0,2],cylinder(4,10,16)),move([30,0,2],cylinder(4,10,16)));
+return subtract(plate,harness,
  ${cuts(postPositions.map(([x,y])=>bore(x,y,2,12)))},
  ${cuts([-8,8,25,39].flatMap(x=>[-14,14].map(y=>`move([${x},${y},2],box(3.6,9,12))`)))});`),
  standoff:program(`param height:mm=28;param bore:mm=3.4;
@@ -85,7 +88,7 @@ return choose(boardClearance >= 6 mm && boardClearance <= 20 mm && boardBore >= 
  skid:program(`let flange=move([0,0,12.5],box(32,20,3));
 let toe=union(move([0,0,7],sphere(7,32)),move([0,0,10],cylinder(7,8,32)));
 return subtract(union(flange,toe),${bore(-11,0,7,20)},${bore(11,0,7,20)});`),
- fit:program(`let plate=move([0,0,2],box(74,18,4));
+ fit:program(`let plate=hull(move([-29,0,2],cylinder(9,4,24)),move([29,0,2],cylinder(9,4,24)));
 return subtract(plate,
  ${cuts([.15,.25,.35,.45,.55].map((c,i)=>`move([${(i-2)*14},0,2],intersect(cylinder(${(5.4+c)/2},8,48),box(10,${3.7+c},8)))`))},
  ${cuts([0,1,2,3,4].flatMap(i=>Array.from({length:i+1},(_,j)=>`move([${(i-2)*14+(j-i/2)*2},7.5,2],cylinder(0.55,8,16))`)))});`),
@@ -93,7 +96,7 @@ return subtract(plate,
 export type TTRoverPart=keyof typeof ttRoverPartPrograms;
 export const ttRoverPrintQuantities:Record<Exclude<TTRoverPart,'fit'>,number>={chassis:1,cradle:2,wheel:2,deck:1,standoff:4,skid:1,carrier:1};
 const names:Record<TTRoverPart,string>={chassis:'PLA chassis',cradle:'PLA motor cradle',wheel:'PLA clamping wheel',deck:'PLA electronics deck',standoff:'PLA deck standoff',skid:'PLA rear skid',fit:'Double-D shaft fit gauge',carrier:'PLA electronics carrier'};
-const colors:Record<TTRoverPart,string>={chassis:'#38a99a',cradle:'#287f79',wheel:'#e8ab47',deck:'#80c7be',standoff:'#287f79',skid:'#287f79',fit:'#e8ab47',carrier:'#80c7be'};
+const colors:Record<TTRoverPart,string>={chassis:'#28536c',cradle:'#287f79',wheel:'#f0a641',deck:'#46b7a3',standoff:'#287f79',skid:'#287f79',fit:'#e8ab47',carrier:'#80c7be'};
 function addPart(doc:CadDocument,part:TTRoverPart,id:string,position:Vec3,rotation:Vec3=[0,0,0]){
  const node:SolidNode={id,name:t(names[part]),kind:'code',program:structuredClone(ttRoverPartPrograms[part]),transform:{...identityTransform(),position,rotation},color:colors[part],physics:{...defaultPartPhysics(),densityKgM3:1240,material:'plastic',friction:part==='skid'?.12:.4,restitution:.02,sourcePreset:TT_ROVER_ID,collisionAssembly:ttRoverCollisionAssembly(part)}};
  doc.nodes[id]=node;doc.roots.push(id);return id;

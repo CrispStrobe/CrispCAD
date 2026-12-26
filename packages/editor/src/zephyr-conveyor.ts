@@ -11,7 +11,7 @@ import {createMotorDocument} from './motor-models.js';
 export const ZEPHYR_CONVEYOR_ID='robot-zephyr-conveyor';
 export const zephyrConveyorCatalog=[
  {id:ZEPHYR_CONVEYOR_ID,name:'Zephyr 3-axis sorting conveyor',category:'Robots',description:'A PLA-printable parcel sorting conveyor with a linear feed pusher slider (A), continuous overhead paddle wheel (B), Adafruit 1143 diverter gate servo (C), and cargo parcel.',keywords:'robot conveyor belt paddle wheel diverter gate slider servo parcel pla printable adafruit 1143',color:'#0ea5e9'},
- {id:'robot-zephyr-conveyor-print',name:'Zephyr conveyor PLA print layout',category:'Robots',description:'All original PLA parts for the Zephyr sorting conveyor (conveyor bed, feed pusher, paddle wheel, diverter arm, parcel), laid out in support-free print orientation.',keywords:'robot conveyor pla bed pusher paddle diverter parcel print layout',color:'#0ea5e9'},
+ {id:'robot-zephyr-conveyor-print',name:'Zephyr conveyor PLA print layout',category:'Robots',description:'PLA parts for Zephyr sorting conveyor (conveyor bed, feed pusher, paddle wheel, diverter arm, parcel). Export individually and check orientation and supports.',keywords:'robot conveyor pla bed pusher paddle diverter parcel print layout',color:'#0ea5e9'},
  {id:'robot-zephyr-conveyor-fit',name:'Zephyr conveyor spline & lane gauge',category:'Robots',description:'Micro-servo 1143 spline socket & conveyor lane clearance coupon with 0.15–0.45 mm tolerance.',keywords:'robot conveyor tolerance coupon servo spline lane fit gauge 1143',color:'#e8ab47'},
 ];
 export const isZephyrConveyor=(id:string)=>zephyrConveyorCatalog.some(p=>p.id===id);

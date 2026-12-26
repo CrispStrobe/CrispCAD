@@ -11,7 +11,7 @@ import {orionCarouselCollisionAssembly} from './orion-carousel-collisions.js';
 export const ORION_CAROUSEL_ID='robot-orion-carousel';
 export const orionCarouselCatalog=[
  {id:ORION_CAROUSEL_ID,name:'Orion 3-axis sorting carousel',category:'Robots',description:'A PLA-printable rotary sorting station with an Adafruit 1143 carousel turntable (A), linear ejection pusher slider (B), diverter gate servo (C), and cargo cube.',keywords:'robot carousel turntable pusher diverter sorter servo slider cube pla printable adafruit 1143',color:'#9165d9'},
- {id:'robot-orion-carousel-print',name:'Orion carousel PLA print layout',category:'Robots',description:'All original PLA parts for the Orion sorting carousel (deck base, 4-blade turntable, pusher block, diverter arm, cargo cube), laid out in support-free print orientation.',keywords:'robot carousel pla base turntable pusher diverter cube print layout',color:'#9165d9'},
+ {id:'robot-orion-carousel-print',name:'Orion carousel PLA print layout',category:'Robots',description:'PLA parts for Orion sorting carousel (deck base, 4-blade turntable, pusher block, diverter arm, cargo cube). Export individually and check orientation and supports.',keywords:'robot carousel pla base turntable pusher diverter cube print layout',color:'#9165d9'},
  {id:'robot-orion-carousel-fit',name:'Orion carousel spline & chute gauge',category:'Robots',description:'Five-step micro-servo 1143 spline socket (0.15–0.55 mm clearance) & cargo chute clearance coupon.',keywords:'robot carousel tolerance coupon servo spline chute fit gauge 1143',color:'#e8ab47'},
 ];
 export const isOrionCarousel=(id:string)=>orionCarouselCatalog.some(p=>p.id===id);

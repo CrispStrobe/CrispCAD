@@ -1,3 +1,4 @@
+import {clampWheel,wheelWeb} from './robot-parts.js';
 import {addRobotElectronics} from './robot-electronics.js';
 import {addComponentAppearance} from './component-provenance.js';
 // SPDX-License-Identifier: BSD-3-Clause
@@ -13,7 +14,7 @@ import {steerableRoverCollisionAssembly} from './steerable-rover-collisions.js';
 export const STEERABLE_ROVER_ID='robot-steerable-rover';
 export const steerableRoverCatalog=[
  {id:STEERABLE_ROVER_ID,name:'Trident steerable rover',category:'Robots',description:'A PLA-printable 3-wheel steerable robot with two Adafruit TT rear drive motors (ports A/B) and an Adafruit 1143 micro-servo front steering fork (port C).',keywords:'robot rover steerable servo pla printable adafruit 1143 3777 tt trident steering',color:'#38a99a'},
- {id:'robot-steerable-rover-print',name:'Trident PLA print layout',category:'Robots',description:'Only the twelve original PLA parts, laid flat in support-free print orientation. Export each part separately for your printer.',keywords:'robot rover steerable pla chassis fork wheel cradle standoff print parts',color:'#38a99a'},
+ {id:'robot-steerable-rover-print',name:'Trident PLA print layout',category:'Robots',description:'Twelve PLA parts for Trident. Export individually and check orientation and supports.',keywords:'robot rover steerable pla chassis fork wheel cradle standoff print parts',color:'#38a99a'},
  {id:'robot-steerable-rover-fit',name:'Trident shaft & spline gauge',category:'Robots',description:'Double-D TT shaft sockets plus micro-servo spline & M3 axle bores with 0.15–0.55 mm clearance.',keywords:'robot rover tolerance coupon double d servo spline fit gauge',color:'#e8ab47'},
 ];
 export const isSteerableRover=(id:string)=>steerableRoverCatalog.some(p=>p.id===id);
@@ -39,8 +40,9 @@ const postPositions:Vec3[]=[[-65,-22,17.5],[-65,22,17.5],[22,-22,17.5],[22,22,17
 
 export const steerableRoverPartPrograms={
  chassis:program(`param thickness:mm=4;
-let plate=move([-47.5,0,thickness/2],box(155,106,thickness));
-return subtract(plate,
+let plate=extrude(thickness,[[-125,-39],[-111,-53],[-16,-53],[30,-28],[30,28],[-16,53],[-111,53],[-125,39]]);
+let louvers=forValues(y,[-15,15],forRange(i,0,2,1,move([-102+i*10,y,2],rotate([0,0,-20],box(5,15,12)))));
+return subtract(plate,louvers,
   ${cuts([-44,44].flatMap(my=>motorHoles.map(([x,y])=>bore(-60+x,my+y,2,12))).concat(postPositions.map(([x,y])=>bore(x,y,2,12)),[-105,-65].flatMap(x=>[-38,38].map(y=>`move([${x},${y},2],box(13,4,12))`),),[-85,-65,-45].map(x=>bore(x,0,2,12))))});`),
 
  cradle:program(`param floor:mm=2.8;
@@ -51,24 +53,12 @@ return subtract(union(foot,rails,stop),
   ${cuts([-31,32].flatMap(x=>[-7,7].map(y=>bore(x,y,4,20))))},
   move([-20,-1,0.7],box(3.6,32,1.4)),move([0,-1,0.7],box(3.6,32,1.4)));`),
 
- rearWheel:program(`param clearance:mm=0.25;
-param shaftDiameter:mm=5.4;
-param shaftFlats:mm=3.7;
-let disc=move([0,0,4],cylinder(30,8,24));
-let hub=move([0,0,9],cylinder(10,18,24));
-let ears=union(move([7.5,0,13.5],box(10,19,9)),hull(move([7.5,0,4],box(10,9,2)),move([7.5,0,9],box(10,19,1))));
-let socket=move([0,0,15.2],intersect(cylinder((shaftDiameter+clearance)/2,6.4,16),box(10,shaftFlats+clearance,6.4)));
-let slit=move([9,0,15],box(18,1,7));
-let clamp=move([6.5,0,13.5],rotate([90,0,0],cylinder(1.7,24,12)));
-let nut=move([6.5,-7.8,13.5],rotate([90,0,0],cylinder(3.3,3.8,6)));
-let groove=move([0,0,4],subtract(cylinder(31,1.6,24),cylinder(29.2,1.8,24)));
-return subtract(union(disc,hub,ears),socket,slit,clamp,nut,groove);`),
+ rearWheel:program(clampWheel),
 
  frontWheel:program(`param axleBore:mm=3.5;
-let disc=move([0,0,4],cylinder(30,8,24));
-let boreHole=move([0,0,4],cylinder(axleBore/2,16,12));
-let groove=move([0,0,4],subtract(cylinder(31,1.6,24),cylinder(29.2,1.8,24)));
-return subtract(disc,boreHole,groove);`),
+${wheelWeb}
+let bore=move([0,0,4],cylinder(axleBore/2,16,16));
+return subtract(web,bore);`),
 
  steeringFork:program(`param splineClearance:mm=0.2;
 // Authored flat on Z=0 (support-free): Z_print=0..14 is fork depth (X_world),
@@ -79,15 +69,16 @@ let armR=move([15,-11,7],box(45,3,14));
 let endL=move([0,11,7],cylinder(7,14,16));
 let endR=move([0,-11,7],cylinder(7,14,16));
 let splineSocket=move([35.5,0,7],rotate([0,90,0],cylinder((5.0 mm + splineClearance)/2,6,16)));
+let relief=forValues(y,[-11,11],move([19,y,7],rotate([90,0,0],cylinder(4,6,16))));
 let axleBore=move([0,0,7],rotate([90,0,0],cylinder(1.7,30,16)));
-return subtract(union(crown,armL,armR,endL,endR),splineSocket,axleBore);`),
+return subtract(union(crown,armL,armR,endL,endR),relief,splineSocket,axleBore);`),
 
  deck:program(`param thickness:mm=3;
 let mainPlate=move([-21.5,0,thickness/2],box(107,60,thickness));
-let nose=move([59,0,thickness/2],box(58,36,thickness));
-let servoCutout=move([69.6,0,thickness/2],box(23.2,12.6,thickness + 4 mm));
-let earHoleA=${bore(56.4,0,2,12,1.35)};
-let earHoleB=${bore(83.3,0,2,12,1.35)};
+let nose=extrude(thickness,[[29,-30],[90,-15],[99,-8],[99,8],[90,15],[29,30]]);
+let servoCutout=move([80.15,0,thickness/2],box(32,12.6,thickness + 4 mm));
+let earHoleA=${bore(61,0,2,12,1.35)};
+let earHoleB=${bore(97.5,0,2,12,1.35)};
 return subtract(union(mainPlate,nose),
   servoCutout,earHoleA,earHoleB,
   ${cuts(postPositions.map(([x,y])=>bore(x,y,2,12)))},
@@ -127,46 +118,18 @@ const names:Record<SteerableRoverPart,string>={
 };
 
 const colors:Record<SteerableRoverPart,string>={
- chassis:'#38a99a',
+ chassis:'#344d64',
  cradle:'#287f79',
  rearWheel:'#e8ab47',
  frontWheel:'#e8ab47',
  steeringFork:'#2f7ab8',
- deck:'#80c7be',
+ deck:'#37b6b1',
  standoff:'#287f79',
  fit:'#e8ab47',
 };
 
-type CollisionPiece={positions:number[];indices:number[]};
-const boxPiece=(cx:number,cy:number,cz:number,sx:number,sy:number,sz:number):CollisionPiece=>{
- const x0=cx-sx/2,x1=cx+sx/2,y0=cy-sy/2,y1=cy+sy/2,z0=cz-sz/2,z1=cz+sz/2;
- return {
-  positions:[x0,y0,z0,x1,y0,z0,x1,y1,z0,x0,y1,z0,x0,y0,z1,x1,y0,z1,x1,y1,z1,x0,y1,z1],
-  indices:[0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7],
- };
-};
-const cylPiece=(cx:number,cy:number,cz:number,r:number,h:number,segs=24):CollisionPiece=>{
- const z0=cz-h/2,z1=cz+h/2,positions:number[]=[],indices:number[]=[];
- for(let i=0;i<segs;i++){const a=i*2*Math.PI/segs;positions.push(cx+r*Math.cos(a),cy+r*Math.sin(a),z0);}
- for(let i=0;i<segs;i++){const a=i*2*Math.PI/segs;positions.push(cx+r*Math.cos(a),cy+r*Math.sin(a),z1);}
- for(let i=1;i<segs-1;i++)indices.push(0,i+1,i,segs,segs+i,segs+i+1);
- for(let i=0;i<segs;i++){const n=(i+1)%segs;indices.push(i,n,segs+n,i,segs+n,segs+i);}
- return {positions,indices};
-};
-const partCollisions:Partial<Record<SteerableRoverPart,CollisionPiece[]>>={
- chassis:[
-  boxPiece(-118.25,0,2,13.5,106,4),
-  boxPiece(-105,-46.5,2,13,13,4),boxPiece(-105,0,2,13,72,4),boxPiece(-105,46.5,2,13,13,4),
-  boxPiece(-85,0,2,27,106,4),
-  boxPiece(-65,-46.5,2,13,13,4),boxPiece(-65,0,2,13,72,4),boxPiece(-65,46.5,2,13,13,4),
-  boxPiece(-14.25,0,2,88.5,106,4),
- ],
- rearWheel:[cylPiece(0,0,1.6,30,3.2),cylPiece(0,0,4,29.2,1.6),cylPiece(0,0,6.4,30,3.2),cylPiece(0,0,13,10,10),boxPiece(7.5,0,13.5,10,19,9)],
- frontWheel:[cylPiece(0,0,1.6,30,3.2),cylPiece(0,0,4,29.2,1.6),cylPiece(0,0,6.4,30,3.2)],
-};
-
 function addPart(doc:CadDocument,part:SteerableRoverPart,id:string,position:Vec3,rotation:Vec3=[0,0,0]){
- const collisionAssembly=steerableRoverCollisionAssembly(part)??partCollisions[part]?.map(piece=>({positions:[...piece.positions],indices:[...piece.indices]}));
+ const collisionAssembly=steerableRoverCollisionAssembly(part);
  const node:SolidNode={
   id,
   name:t(names[part]),
@@ -206,7 +169,7 @@ export function createSteerableRoverDocument(id=STEERABLE_ROVER_ID):CadDocument{
   addPart(doc,'chassis','chassis',[-40,0,0]);
   addPart(doc,'deck','deck',[-40,90,0]);
   for(const [i,y]of [-38,38].entries())addPart(doc,'cradle','cradle-'+i,[80,y,0]);
-  for(const [i,y]of [-38,38].entries())addPart(doc,'rearWheel','rear-wheel-'+i,[145,y,0]);
+  for(const [i,y]of [-38,38].entries())addPart(doc,'rearWheel','rear-wheel-'+i,[153,y,0]);
   addPart(doc,'frontWheel','front-wheel',[145,105,0]);
   addPart(doc,'steeringFork','steering-fork',[75,105,0]);
   postPositions.forEach((_,i)=>addPart(doc,'standoff','standoff-'+i,[65+i*12,145,0]));
@@ -262,7 +225,7 @@ export function createSteerableRoverDocument(id=STEERABLE_ROVER_ID):CadDocument{
     id:key,
     name:t('Purchased O-ring tire'),
     kind:'code',
-    program:program('return torus(30,1.5,6,16);'),
+    program:program('return torus(30,1.5,8,32);'),
     transform:{...identityTransform(),position:[-35,Math.sign(y)*(74.5-offset),31.5],rotation:[90,0,0]},
     color:'#303c40',
     physics:{...defaultPartPhysics(),densityKgM3:1100,material:'rubber',friction:1,restitution:.03,collisionAssembly:steerableRoverCollisionAssembly('tire')},
@@ -309,7 +272,7 @@ export function createSteerableRoverDocument(id=STEERABLE_ROVER_ID):CadDocument{
    id:key,
    name:t('Purchased O-ring tire'),
    kind:'code',
-   program:program('return torus(30,1.5,6,16);'),
+   program:program('return torus(30,1.5,8,32);'),
    transform:{...identityTransform(),position:[75,yOffset,31.5],rotation:[90,0,0]},
    color:'#303c40',
    physics:{...defaultPartPhysics(),densityKgM3:1100,material:'rubber',friction:1,restitution:.03,collisionAssembly:steerableRoverCollisionAssembly('tire')},

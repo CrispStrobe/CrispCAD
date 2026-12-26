@@ -11,7 +11,7 @@ import {createMotorDocument} from './motor-models.js';
 export const HERMES_CRANE_ID='robot-hermes-crane';
 export const hermesCraneCatalog=[
  {id:HERMES_CRANE_ID,name:'Hermes 3-axis bridge crane',category:'Robots',description:'A PLA-printable overhead bridge crane with a lateral trolley slider (A), vertical hoist slider (B), Adafruit 1143 swivel spreader servo (C), and cargo crate.',keywords:'robot crane gantry bridge trolley hoist spreader servo crate pla printable adafruit 1143',color:'#0d9488'},
- {id:'robot-hermes-crane-print',name:'Hermes crane PLA print layout',category:'Robots',description:'All original PLA parts for the Hermes bridge crane (gantry frame, trolley, hoist bar, swivel spreader, cargo crate), laid out in support-free print orientation.',keywords:'robot crane pla gantry trolley hoist spreader crate print layout',color:'#0d9488'},
+ {id:'robot-hermes-crane-print',name:'Hermes crane PLA print layout',category:'Robots',description:'PLA parts for Hermes bridge crane (gantry frame, trolley, hoist bar, swivel spreader, cargo crate). Export individually and check orientation and supports.',keywords:'robot crane pla gantry trolley hoist spreader crate print layout',color:'#0d9488'},
  {id:'robot-hermes-crane-fit',name:'Hermes crane spline & rail gauge',category:'Robots',description:'Micro-servo 1143 spline socket & trolley rail clearance coupon with 0.15–0.45 mm tolerance.',keywords:'robot crane tolerance coupon servo spline rail fit gauge 1143',color:'#e8ab47'},
 ];
 export const isHermesCrane=(id:string)=>hermesCraneCatalog.some(p=>p.id===id);

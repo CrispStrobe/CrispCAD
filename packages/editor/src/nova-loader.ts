@@ -11,7 +11,7 @@ import {createMotorDocument} from './motor-models.js';
 export const NOVA_LOADER_ID='robot-nova-loader';
 export const novaLoaderCatalog=[
  {id:NOVA_LOADER_ID,name:'Nova 3-axis wheeled loader',category:'Robots',description:'A PLA-printable differential-drive front loader with continuous left/right drive wheels (A, B), an Adafruit 1143 tilting dump bucket servo (C), and a payload block.',keywords:'robot loader rover differential wheels bucket servo payload pla printable adafruit 1143',color:'#d97706'},
- {id:'robot-nova-loader-print',name:'Nova loader PLA print layout',category:'Robots',description:'All original PLA parts for the Nova wheeled loader (chassis, left & right drive wheels, front dump bucket, payload), laid out in support-free print orientation.',keywords:'robot loader pla chassis wheels bucket payload print layout',color:'#d97706'},
+ {id:'robot-nova-loader-print',name:'Nova loader PLA print layout',category:'Robots',description:'PLA parts for Nova wheeled loader (chassis, left & right drive wheels, front dump bucket, payload). Export individually and check orientation and supports.',keywords:'robot loader pla chassis wheels bucket payload print layout',color:'#d97706'},
  {id:'robot-nova-loader-fit',name:'Nova loader spline & axle gauge',category:'Robots',description:'Micro-servo 1143 spline socket & wheel axle clearance coupon with 0.15–0.45 mm tolerance.',keywords:'robot loader tolerance coupon servo spline axle fit gauge 1143',color:'#e8ab47'},
 ];
 export const isNovaLoader=(id:string)=>novaLoaderCatalog.some(p=>p.id===id);
@@ -30,7 +30,7 @@ let tie=move([0,0,16],box(20,1.6,17));
 let boom=move([22,-4,12],box(20,30,5));
 let pocket=move([28,-4,20],box(13,31,43));
 let vents=forRange(y,-12,12,8,move([-23,y,26],box(14,4,5)));
-return subtract(union(subtract(deck,driveBay),tie,boom),pocket,vents);`),
+return subtract(union(subtract(deck,driveBay),skid,tie,boom),pocket,vents);`),
 
  wheel:program(`param tread:mm=4;
 let rim=rotate([90,0,0],cylinder(16,12,32));
@@ -123,7 +123,7 @@ export function createNovaLoaderDocument(id=NOVA_LOADER_ID):CadDocument{
  addPart(doc,'wheel','left-wheel',[0,32,0],[0,0,0],'dynamic',.85);
  addPart(doc,'wheel','right-wheel',[0,-32,0],[0,0,0],'dynamic',.85);
  addPart(doc,'bucket','bucket',[50,0,4],[0,0,0],'dynamic',.25);
- addPart(doc,'payload','payload',[77,0,0],[0,0,0],'dynamic',.1);
+ addPart(doc,'payload','payload',[53,0,6.2],[0,0,0],'dynamic',.1);
 
  const servoMotor=createMotorDocument('micro-servo-1143');
  doc.provenance={

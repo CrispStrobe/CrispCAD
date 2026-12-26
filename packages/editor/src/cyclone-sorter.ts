@@ -11,7 +11,7 @@ import {cycloneSorterCollisionAssembly} from './cyclone-sorter-collisions.js';
 export const CYCLONE_SORTER_ID='robot-cyclone-sorter';
 export const cycloneSorterCatalog=[
  {id:CYCLONE_SORTER_ID,name:'Cyclone 2-axis gantry sorter',category:'Robots',description:'A PLA-printable 2-axis XY linear gantry sorter (sliders A & B) with an Adafruit 1143 micro-servo sweeper paddle (C) and two dynamic sorting pucks.',keywords:'robot gantry xy sorter slider servo pla printable adafruit 1143 cyclone',color:'#0ea5e9'},
- {id:'robot-cyclone-sorter-print',name:'Cyclone gantry PLA print layout',category:'Robots',description:'All original PLA parts for the Cyclone gantry sorter (frame, X bridge, Y shuttle, sweeper paddle, sorting pucks), laid flat in support-free print orientation.',keywords:'robot gantry pla frame bridge shuttle paddle puck print layout',color:'#0ea5e9'},
+ {id:'robot-cyclone-sorter-print',name:'Cyclone gantry PLA print layout',category:'Robots',description:'PLA parts for Cyclone gantry sorter (frame, X bridge, Y shuttle, sweeper paddle, sorting pucks). Export individually and check orientation and supports.',keywords:'robot gantry pla frame bridge shuttle paddle puck print layout',color:'#0ea5e9'},
  {id:'robot-cyclone-sorter-fit',name:'Cyclone rail & spline gauge',category:'Robots',description:'Five-step linear gantry rail and micro-servo 1143 spline tolerance gauge (0.15–0.55 mm clearance) plus M2/M3 fastener bores.',keywords:'robot gantry tolerance coupon slider rail spline fit gauge 1143',color:'#e8ab47'},
 ];
 export const isCycloneSorter=(id:string)=>cycloneSorterCatalog.some(p=>p.id===id);
@@ -37,7 +37,7 @@ let rightRail=move([0,-60,16],box(140,10,32));
 let leftCrown=move([0,60,29.5],box(140,14,5));
 let rightCrown=move([0,-60,29.5],box(140,14,5));
 let rearTie=move([-66,0,6],box(8,130,12));
-let frontTie=move([66,0,6],box(8,130,12));
+let frontTie=union(move([66,0,6],box(8,130,12)),forValues(y,[-39,39],move([52,y,5],box(22,4,10))));
 let ears=union(
   ${[[-58,67],[58,67],[-58,-67],[58,-67]].map(([x,y])=>`move([${x},${y},3],box(16,14,6))`).join(',\n  ')}
 );
@@ -69,11 +69,11 @@ return subtract(body,
 param m25Bore:mm=2.7;
 // Twin-spar X-axis gantry bridge with end bearing shoes, truss pockets, and M3/M2.5 clamp bores.
 let span=move([0,0,5],box(16,106,10));
-let leftShoe=move([0,59,5],box(20,14,10));
-let rightShoe=move([0,-59,5],box(20,14,10));
-let body=union(span,leftShoe,rightShoe);
+let leftShoe=move([0,59,4],box(24,14,12));
+let rightShoe=move([0,-59,4],box(24,14,12));
+let body=move([0,0,2],union(span,leftShoe,rightShoe));
 let pockets=union(
-  ${[-36,-12,12,36].map(y=>`move([0,${y},5],box(7,16,12))`).join(',\n  ')}
+  ${[-36,-12,12,36].map(y=>`move([0,${y},5],rotate([0,0,15],box(7,16,18)))`).join(',\n  ')}
 );
 let shoeBores=union(
   ${[[-5,59],[5,59],[-5,-59],[5,-59]].flatMap(([x,y])=>[
@@ -109,9 +109,9 @@ return subtract(body,
  paddle:program(`param splineClearance:mm=0.2;
 // Inverted-servo sweeper paddle with top Ø5.0 mm MG90S spline socket, M2 countersunk screw bore,
 // tapered hub web, and lightened sweeping blade.
-let hub=move([0,0,7.25],cylinder(6.5,14.5,24));
+let hub=move([0,0,6.45],cylinder(6.5,12.9,24));
 let blade=hull(move([0,0,5.75],cylinder(4.5,11.5,20)),move([30,0,5.75],cylinder(3.5,11.5,16)));
-let web=hull(move([0,0,12],cylinder(4.5,5,20)),move([14,0,8.75],box(4,8,5.5)));
+let web=hull(move([0,0,11],cylinder(4.5,4,20)),move([16,0,8.75],box(5,8,5.5)));
 let body=union(hub,blade,web);
 let socket=move([0,0,12.25],cylinder((5.0 mm + splineClearance)/2,5.0,24));
 let screwBore=move([0,0,7.25],cylinder(1.15,16,16));
@@ -217,7 +217,7 @@ export function createCycloneSorterDocument(id=CYCLONE_SORTER_ID):CadDocument{
  doc.joints=[];
 
  addPart(doc,'frame','frame',[0,0,0],[0,0,0],'static',.2);
- addPart(doc,'bridge','bridge',[0,0,34]);
+ addPart(doc,'bridge','bridge',[0,0,32]);
  addPart(doc,'shuttle','shuttle',[16,0,42]);
  addPart(doc,'paddle','paddle',[16,0,1.5],[0,0,0],'dynamic',.7);
  addPart(doc,'puck','puck-1',[34,24,0],[0,0,0],'dynamic',.2);
@@ -263,7 +263,7 @@ export function createCycloneSorterDocument(id=CYCLONE_SORTER_ID):CadDocument{
  fixed(doc,'sweeper-shaft','paddle');
 
  addRobotElectronics(doc);
- doc.tracers=[{id:'sweeper-tip-path',bodyId:'paddle',point:[46,0,6],color:'#0ea5e9'}];
+ doc.tracers=[{id:'sweeper-tip-path',bodyId:'paddle',point:[30,0,6],color:'#0ea5e9'}];
  doc.simulation={...defaultSimulationSettings(),...doc.simulation,selfCollisions:false};
  return doc;
 }

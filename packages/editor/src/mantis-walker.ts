@@ -11,7 +11,7 @@ import {mantisWalkerCollisionAssembly} from './mantis-walker-collisions.js';
 export const MANTIS_WALKER_ID='robot-mantis-walker';
 export const mantisWalkerCatalog=[
  {id:MANTIS_WALKER_ID,name:'Mantis 3-servo walker',category:'Robots',description:'A PLA-printable wheelless quadruped walker driven by three Adafruit 1143 micro-servos: coupled left/right leg rockers (ports A/B), active weight-shift roll pendulum (port C), and removable electronics carrier.',keywords:'robot walker quadruped legged servo pla printable adafruit 1143 mantis',color:'#8b5cf6'},
- {id:'robot-mantis-walker-print',name:'Mantis walker PLA print layout',category:'Robots',description:'All original PLA parts for the Mantis walker (torso spine, two coupled leg rockers, weight-shift pendulum, electronics carrier), laid flat in support-free print orientation.',keywords:'robot walker pla torso leg rocker pendulum carrier print layout',color:'#8b5cf6'},
+ {id:'robot-mantis-walker-print',name:'Mantis walker PLA print layout',category:'Robots',description:'PLA parts for Mantis walker (torso spine, two coupled leg rockers, weight-shift pendulum, electronics carrier). Export individually and check orientation and supports.',keywords:'robot walker pla torso leg rocker pendulum carrier print layout',color:'#8b5cf6'},
  {id:'robot-mantis-walker-fit',name:'Mantis servo spline gauge',category:'Robots',description:'Five micro-servo 1143 spline sockets (0.15–0.55 mm clearance) plus M2/M2.5 hardware bores. Print this first to tune your servo horn fit.',keywords:'robot walker tolerance coupon servo spline fit gauge 1143',color:'#e8ab47'},
  {id:'robot-mantis-walker-carrier',name:'Mantis electronics carrier',category:'Robots',description:'Original removable PLA carrier for a Feather controller and battery lead tie-downs, with M2.5 mounting bores matching the Mantis deck.',keywords:'robot walker pla electronics carrier feather mounting board',color:'#a78bfa'},
 ];
@@ -40,8 +40,8 @@ let spine=hull(move([-38,0,6],cylinder(16,12,32)),move([38,0,6],cylinder(16,12,3
 let hipFlanges=union(move([21,0,6],box(34,32,12)),move([-21,0,6],box(34,32,12)));
 let saddle=move([-15,0,15.75],box(24,18,7.5));
 let body=union(spine,hipFlanges,saddle);
-let leftPocket=move([20.85,2.41,7],box(31.7,27.6,12));
-let rightPocket=move([-20.85,-2.41,7],box(31.7,27.6,12));
+let leftPocket=move([20.85,2.41,6],box(31.7,27.6,13));
+let rightPocket=move([-20.85,-2.41,6],box(31.7,27.6,13));
 let leftSplineExit=move([26,15,6],rotate([90,0,0],cylinder(4.2,6,24)));
 let rightSplineExit=move([-26,-15,6],rotate([90,0,0],cylinder(4.2,6,24)));
 let rollPocket=move([-13.6,0,24],box(27.6,22,12));
@@ -66,17 +66,17 @@ return subtract(body,leftPocket,rightPocket,leftSplineExit,rightSplineExit,rollP
 
  leg:program(`param splineClearance:mm=0.2;
 // Authored flat on Z=0..6 (support-free). minY=0 forms flat ground feet at Y=+-40 when rotated [90,0,0].
-let topBeam=hull(move([-40,24,3],cylinder(6,6,24)),move([40,24,3],cylinder(6,6,24)));
+let topBeam=hull(move([-34,24,3],cylinder(6,6,24)),move([34,24,3],cylinder(6,6,24)));
 let hipHubL=move([26,26,3],cylinder(7.5,6,24));
 let hipHubR=move([-26,26,3],cylinder(7.5,6,24));
-let frontStrut=hull(move([40,24,3],cylinder(6,6,24)),move([40,5,3],cylinder(5,6,24)));
-let rearStrut=hull(move([-40,24,3],cylinder(6,6,24)),move([-40,5,3],cylinder(5,6,24)));
+let frontStrut=hull(move([32,24,3],cylinder(6,6,24)),move([43,5,3],cylinder(4,6,24)));
+let rearStrut=hull(move([-32,24,3],cylinder(6,6,24)),move([-43,5,3],cylinder(4,6,24)));
 let frontFoot=hull(move([36,3,3],cylinder(3,6,20)),move([44,3,3],cylinder(3,6,20)));
 let rearFoot=hull(move([-44,3,3],cylinder(3,6,20)),move([-36,3,3],cylinder(3,6,20)));
 let body=union(topBeam,hipHubL,hipHubR,frontStrut,rearStrut,frontFoot,rearFoot);
 let sockets=union(
   move([26,26,4.2],cylinder((5.0 mm + splineClearance)/2,4.4,24)),
-  move([-26,26,4.2],cylinder((5.0 mm + splineClearance)/2,4.4,24))
+  move([-26,26,1.8],cylinder((5.0 mm + splineClearance)/2,4.4,24))
 );
 let screwBores=union(
   move([26,26,3],cylinder(1.15,10,16)),
@@ -92,7 +92,7 @@ return subtract(body,sockets,screwBores,lighten);`),
  pendulum:program(`param splineClearance:mm=0.2;
 // Authored flat on Z=0..8. Rotated [90,0,90] in assembly so local Y=0 aligns with roll shaft at Z=44.
 let hub=move([0,0,4],cylinder(7.5,8,24));
-let arm=hull(move([0,0,4],cylinder(6.5,8,24)),move([0,26,4],box(12,6,8)));
+let arm=hull(move([0,0,4],cylinder(6.5,8,24)),move([0,26,4],box(8,6,8)));
 let tray=move([0,32,4],box(28,14,8));
 let railL=move([-12,32,9],box(4,14,2));
 let railR=move([12,32,9],box(4,14,2));
@@ -270,12 +270,12 @@ export function createMantisWalkerDocument(id=MANTIS_WALKER_ID):CadDocument{
  fixed(doc,'carrier',feather);
 
  const battery='battery-envelope';
- doc.nodes[battery]={id:battery,name:t('Purchased LiPo counterweight clearance'),kind:'box',size:[10,24,14],transform:{...identityTransform(),position:[13,0,76]},color:'#465461',physics:{...defaultPartPhysics(),densityKgM3:1600,restitution:.02}};
+ doc.nodes[battery]={id:battery,name:t('Purchased LiPo counterweight clearance'),kind:'box',size:[10,24,14],transform:{...identityTransform(),position:[15,0,76]},color:'#465461',physics:{...defaultPartPhysics(),densityKgM3:1600,restitution:.02}};
  doc.roots.push(battery);
  fixed(doc,'pendulum',battery);
 
  addRobotElectronics(doc);
- doc.tracers=[{id:'walker-path',bodyId:'torso',point:[0,0,26],color:'#8b5cf6'}];
+ doc.tracers=[{id:'walker-path',bodyId:'torso',point:[0,0,6],color:'#8b5cf6'}];
  return doc;
 }
 

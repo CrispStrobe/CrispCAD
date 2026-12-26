@@ -11,7 +11,7 @@ import {labyrinthTilterCollisionAssembly} from './labyrinth-tilter-collisions.js
 export const LABYRINTH_TILTER_ID='robot-labyrinth-tilter';
 export const labyrinthTilterCatalog=[
  {id:LABYRINTH_TILTER_ID,name:'Labyrinth 2-axis tilt maze',category:'Robots',description:'A PLA-printable 2-axis gimbaled marble labyrinth driven by three Adafruit 1143 micro-servos (outer roll A, inner pitch B, maze diverter gate C) with a rolling marble.',keywords:'robot maze labyrinth gimbal tilt servo marble pla printable adafruit 1143',color:'#10b981'},
- {id:'robot-labyrinth-tilter-print',name:'Labyrinth maze PLA print layout',category:'Robots',description:'All original PLA parts for the Labyrinth tilt maze (stand, outer gimbal ring, walled maze tray, diverter gate, marble), laid flat in support-free print orientation.',keywords:'robot maze labyrinth pla stand gimbal tray gate marble print layout',color:'#10b981'},
+ {id:'robot-labyrinth-tilter-print',name:'Labyrinth maze PLA print layout',category:'Robots',description:'PLA parts for Labyrinth tilt maze (stand, outer gimbal ring, walled maze tray, diverter gate, marble). Export individually and check orientation and supports.',keywords:'robot maze labyrinth pla stand gimbal tray gate marble print layout',color:'#10b981'},
  {id:'robot-labyrinth-tilter-fit',name:'Labyrinth servo spline gauge',category:'Robots',description:'Five-step micro-servo 1143 spline socket (0.15–0.55 mm clearance) & M2/M3 mounting bore fit coupon.',keywords:'robot maze tolerance coupon servo spline fit gauge 1143',color:'#e8ab47'},
 ];
 export const isLabyrinthTilter=(id:string)=>labyrinthTilterCatalog.some(p=>p.id===id);
@@ -37,7 +37,7 @@ let featherBay=move([14,0,3],box(64,34,6));
 let featherBosses=union(
   ${[-11.4,39.4].flatMap(x=>[-11.43,11.43].map(y=>`move([${x},${y},7.5],cylinder(2.6,3,16))`)).join(',\n  ')}
 );
-let pillar=move([-78,0,29],box(8,28,50));
+let pillar=hull(move([-78,0,7],box(8,40,6)),move([-78,0,49],box(8,25,10)));
 let body=union(base,ears,featherBay,featherBosses,pillar);
 let baseBores=union(
   ${[[-72,-19],[-72,19],[40,-19],[40,19]].flatMap(([x,y])=>[
@@ -61,7 +61,9 @@ return subtract(body,
 // Outer roll gimbal ring with -X MG90S spline socket, front inner-pitch M2 bores, and relief bores.
 let leftBar=move([-42,0,4],box(6,88,8));
 let rightBar=move([42,0,4],box(6,88,8));
-let frontBar=move([0,-41,4],box(78,6,8));
+let ends=forValues(x,[-24,24],move([x,-41,4],box(32,6,8)));
+let cheeks=forValues(x,[-10,10],move([x,-54,4],box(4,28,8)));
+let frontBar=union(ends,cheeks,move([0,-67,4],box(24,5,8)));
 let rearBar=move([0,41,4],box(78,6,8));
 let body=union(leftBar,rightBar,frontBar,rearBar);
 let splineSocket=move([-43.5,0,4],rotate([0,90,0],cylinder((5.0 mm + splineClearance)/2,3.6,20)));
@@ -85,8 +87,8 @@ let north=move([0,34,9],box(70,4,14));
 let south=move([0,-34,9],box(70,4,14));
 let west=move([-33,0,9],box(4,64,14));
 let east=move([33,0,9],box(4,64,14));
-let baffle=move([-8,-11,9],box(4,42,14));
-let cornerGuide=move([22,24,9],box(4,16,14));
+let baffle=union(move([-10,-14,9],box(3,38,14)),move([-17,4,9],box(16,3,14)));
+let cornerGuide=union(move([19,-12,9],box(26,3,14)),move([-2,25,9],box(3,16,14)));
 let body=union(floor,north,south,west,east,baffle,cornerGuide);
 let gateBores=union(
   move([20,1.6,2],cylinder(1.1,8,12)),
@@ -96,7 +98,8 @@ let gateBores=union(
   move([6,22,2],cylinder(1.5,8,12)),
   move([-22,22,2],cylinder(1.5,8,12))
 );
-return subtract(body,gateBores);`),
+let pivot=move([0,-35,4],rotate([90,0,0],cylinder(2.65,7,20)));
+return subtract(body,gateBores,pivot);`),
 
  diverter:program(`param splineClearance:mm=0.2;
 // Inverted-servo diverter gate with bottom Ø5.0 mm spline socket, M2 through-bore, and paddle fin.
@@ -104,7 +107,7 @@ let hub=move([0,0,2.5],cylinder(5.5,5,20));
 let arm=move([-10,0,2.5],box(30,8,5));
 let fin=move([-22,0,13.5],box(6,6,23));
 let body=union(hub,arm,fin);
-let splineSocket=move([0,0,1.4],cylinder((5.0 mm + splineClearance)/2,3.2,20));
+let splineSocket=move([0,0,4],cylinder((5.0 mm + splineClearance)/2,4.6,20));
 let screwBore=move([0,0,2.5],cylinder(1.15,8,16));
 let armBores=union(
   move([-10,0,2.5],cylinder(1.7,8,12)),
@@ -188,10 +191,10 @@ export function createLabyrinthTilterDocument(id=LABYRINTH_TILTER_ID):CadDocumen
  doc.version=8;
  if(id==='robot-labyrinth-tilter-print'){
   addPart(doc,'stand','stand',[5,-65,0]);
-  addPart(doc,'outerRing','outer-ring',[-45,45,0]);
+  addPart(doc,'outerRing','outer-ring',[-45,59,0]);
   addPart(doc,'mazeTray','maze-tray',[50,45,0]);
-  addPart(doc,'diverter','diverter',[25,-20,0]);
-  addPart(doc,'marble','marble',[65,-20,0]);
+  addPart(doc,'diverter','diverter',[38,-20,0]);
+  addPart(doc,'marble','marble',[67,-20,0]);
   return doc;
  }
 
@@ -201,7 +204,7 @@ export function createLabyrinthTilterDocument(id=LABYRINTH_TILTER_ID):CadDocumen
  addPart(doc,'stand','stand',[0,0,0],[0,0,0],'static',.3);
  addPart(doc,'outerRing','outer-ring',[0,0,44]);
  addPart(doc,'mazeTray','maze-tray',[0,0,44]);
- addPart(doc,'diverter','diverter',[20,10,76.5],[180,0,0]);
+ addPart(doc,'diverter','diverter',[20,10,80.5],[180,0,0]);
  addPart(doc,'marble','marble',[-20,-18,48.2],[0,0,0],'dynamic',.05);
 
  const servoMotor=createMotorDocument('micro-servo-1143');

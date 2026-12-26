@@ -11,7 +11,7 @@ import {createMotorDocument} from './motor-models.js';
 export const BOREAL_LAUNCHER_ID='robot-boreal-launcher';
 export const borealLauncherCatalog=[
  {id:BOREAL_LAUNCHER_ID,name:'Boreal 3-axis ball launcher',category:'Robots',description:'A PLA-printable tabletop ball launcher with an Adafruit 1143 aiming yaw servo (A), continuous flywheel roller (B), linear ball feeder slider (C), and launch sphere.',keywords:'robot launcher flywheel ball roller feeder slider servo sphere pla printable adafruit 1143',color:'#16a34a'},
- {id:'robot-boreal-launcher-print',name:'Boreal launcher PLA print layout',category:'Robots',description:'All original PLA parts for the Boreal ball launcher (deck & chute, aiming turret, flywheel roller, feeder pusher, launch ball), laid out in support-free print orientation.',keywords:'robot launcher pla deck turret flywheel feeder ball print layout',color:'#16a34a'},
+ {id:'robot-boreal-launcher-print',name:'Boreal launcher PLA print layout',category:'Robots',description:'PLA parts for Boreal ball launcher (deck & chute, aiming turret, flywheel roller, feeder pusher, launch ball). Export individually and check orientation and supports.',keywords:'robot launcher pla deck turret flywheel feeder ball print layout',color:'#16a34a'},
  {id:'robot-boreal-launcher-fit',name:'Boreal launcher spline & chute gauge',category:'Robots',description:'Micro-servo 1143 spline socket & ball chute clearance coupon with 0.15–0.45 mm tolerance.',keywords:'robot launcher tolerance coupon servo spline chute fit gauge 1143',color:'#e8ab47'},
 ];
 export const isBorealLauncher=(id:string)=>borealLauncherCatalog.some(p=>p.id===id);

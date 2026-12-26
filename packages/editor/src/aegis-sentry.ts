@@ -11,7 +11,7 @@ import {createMotorDocument} from './motor-models.js';
 export const AEGIS_SENTRY_ID='robot-aegis-sentry';
 export const aegisSentryCatalog=[
  {id:AEGIS_SENTRY_ID,name:'Aegis 3-axis sentry gate',category:'Robots',description:'A PLA-printable courtyard sentry station with an Adafruit 1143 sweep boom servo (A), linear sliding gate bar (B), east latch gate servo (C), and target pod.',keywords:'robot sentry gate barrier boom latch slider servo pod pla printable adafruit 1143',color:'#be123c'},
- {id:'robot-aegis-sentry-print',name:'Aegis sentry PLA print layout',category:'Robots',description:'All original PLA parts for the Aegis sentry gate (courtyard & tower, sweep boom, sliding gate bar, latch arm, target pod), laid out in support-free print orientation.',keywords:'robot sentry pla outpost boom gate latch pod print layout',color:'#be123c'},
+ {id:'robot-aegis-sentry-print',name:'Aegis sentry PLA print layout',category:'Robots',description:'PLA parts for Aegis sentry gate (courtyard & tower, sweep boom, sliding gate bar, latch arm, target pod). Export individually and check orientation and supports.',keywords:'robot sentry pla outpost boom gate latch pod print layout',color:'#be123c'},
  {id:'robot-aegis-sentry-fit',name:'Aegis sentry spline & gate gauge',category:'Robots',description:'Micro-servo 1143 spline socket & gate rail clearance coupon with 0.15–0.45 mm tolerance.',keywords:'robot sentry tolerance coupon servo spline gate fit gauge 1143',color:'#e8ab47'},
 ];
 export const isAegisSentry=(id:string)=>aegisSentryCatalog.some(p=>p.id===id);

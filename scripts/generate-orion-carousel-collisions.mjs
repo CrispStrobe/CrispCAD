@@ -13,7 +13,7 @@ function evalPartExpr(part,partDocument,kernel,expression){
  const doc=partDocument(part);
  doc.nodes[part].transform=identityTransform();
  delete doc.nodes[part].physics.collisionAssembly;
- doc.nodes[part].program.source=compactSource(orionCarouselPartPrograms[part].source.replace(/return[^]*$/,'return '+expression+';'));
+ doc.nodes[part].program.source=compactSource(orionCarouselPartPrograms[part].source.replace(/^return\b[^]*$/m,'return '+expression+';'));
  return kernel.evaluate(doc).bodies[0];
 }
 

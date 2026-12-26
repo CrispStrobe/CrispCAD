@@ -1,3 +1,4 @@
+import {clampWheel} from './robot-parts.js';
 import {addRobotElectronics} from './robot-electronics.js';
 // SPDX-License-Identifier: BSD-3-Clause
 // Original printable mechanics. Adafruit motor & micro-servo derivatives retain their MIT provenance.
@@ -13,7 +14,7 @@ import {steerableRoverCollisionAssembly} from './steerable-rover-collisions.js';
 export const ATLAS_FORKLIFT_ID='robot-atlas-forklift';
 export const atlasForkliftCatalog=[
  {id:ATLAS_FORKLIFT_ID,name:'Atlas forklift rover',category:'Robots',description:'A PLA-printable mobile forklift with twin Adafruit TT drive motors (A/B), a motorized linear lift mast (slider D), an Adafruit 1143 micro-servo fork tilt (C), and a pallet crate.',keywords:'robot forklift rover slider lift servo pla printable adafruit 1143 3777 atlas',color:'#e09f3e'},
- {id:'robot-atlas-forklift-print',name:'Atlas forklift PLA print layout',category:'Robots',description:'All original PLA parts for the Atlas forklift (chassis, cradles, wheels, mast, carriage, forks, pallet crate), laid flat in support-free print orientation.',keywords:'robot forklift pla chassis mast carriage forks pallet print layout',color:'#e09f3e'},
+ {id:'robot-atlas-forklift-print',name:'Atlas forklift PLA print layout',category:'Robots',description:'PLA parts for Atlas forklift (chassis, cradles, wheels, mast, carriage, forks, pallet crate). Export individually and check orientation and supports.',keywords:'robot forklift pla chassis mast carriage forks pallet print layout',color:'#e09f3e'},
  {id:'robot-atlas-forklift-fit',name:'Atlas mast & spline gauge',category:'Robots',description:'Mast rail slide clearance, Double-D TT shaft sockets, and five-step micro-servo spline fit coupon.',keywords:'robot forklift tolerance coupon slider rail spline fit gauge',color:'#38a99a'},
 ];
 export const isAtlasForklift=(id:string)=>atlasForkliftCatalog.some(p=>p.id===id);
@@ -36,7 +37,7 @@ export const atlasForkliftPartPrograms={
  chassis:program(`param thickness:mm=4;
 // Mobile chassis deck with TT cradle countersunk M3 bores, Feather controller standoffs,
 // rear ground skid, and front M3 mast flange mounting holes.
-let plate=move([-27.5,0,thickness/2],box(155,106,thickness));
+let plate=extrude(thickness,[[-105,-40],[-92,-53],[-14,-53],[50,-27],[50,27],[-14,53],[-92,53],[-105,40]]);
 let rearSkid=move([-95,0,-6.75],cylinder(10,13.5,16));
 let featherBosses=union(
   ${[-55,-4.2].flatMap(x=>[-11.43,11.43].map(y=>`move([${x},${y},5.5],cylinder(2.6,3,16))`)).join(',\n  ')}
@@ -80,13 +81,7 @@ let railSlots=union(
 return subtract(body,
   ${cuts(['mountBores','railSlots'])});`),
 
- wheel:program(`// Spoked 60 mm drive wheel with O-ring tread groove and Double-D TT motor press-fit bore.
-let rim=subtract(cylinder(30,8,24),move([0,0,4],torus(30,0.9,6,20)),move([0,0,4],box(5.6,3.9,14)));
-let hub=move([0,0,11],cylinder(8,6,20));
-let spokes=union(
-  ${[0,60,120,180,240,300].map(deg=>{const rad=deg*Math.PI/180;return `move([${(18.5*Math.cos(rad)).toFixed(2)},${(18.5*Math.sin(rad)).toFixed(2)},4],cylinder(4.2,12,16))`;}).join(',\n  ')}
-);
-return subtract(union(move([0,0,4],rim),hub),move([0,0,10],box(5.6,3.9,16)),spokes);`),
+ wheel:program(clampWheel),
 
  mast:program(`// Twin-rail vertical forklift mast with chassis M3 bolt holes, center tie brace, and lightened rails.
 let flange=move([3,0,7],box(6,44,14));
@@ -109,28 +104,22 @@ let topBores=union(
 return subtract(body,
   ${cuts(['baseBores','railSlots','topBores'])});`),
 
- carriage:program(`// Linear mast slider carriage with MG90S tilt servo ear bores and central relief pocket.
-let block=move([0,0,17],box(8,26,34));
-let earBores=union(
-  move([2,0,3.6],rotate([90,0,0],cylinder(1.1,30,12))),
-  move([2,0,30.7],rotate([90,0,0],cylinder(1.1,30,12)))
-);
-let guideGrooves=union(
-  move([-3.5,-11.5,17],box(3,3,38)),
-  move([-3.5,11.5,17],box(3,3,38))
-);
-let lighten=move([0,0,17],rotate([0,90,0],cylinder(4.2,12,16)));
-return subtract(block,
-  ${cuts(['earBores','guideGrooves','lighten'])});`),
+ carriage:program(`param wall:mm=2;
+// Return around the back of the servo. The flanges bear on the mast face.
+let back=move([3,13,16],box(15,wall,32));
+let shoes=forValues(y,[-18,18],move([-4,y,16],box(1.6,9,32)));
+let side=move([-4,0,16],box(1.5,36,32));
+let windows=forValues(z,[9,23],move([-4,0,z],rotate([0,90,0],cylinder(5,6,16))));
+return subtract(union(back,shoes,side),windows);`),
 
  forks:program(`param splineClearance:mm=0.2;
-// Articulated twin tines with MG90S tilt spline socket, M2 countersunk bore, and backrest windows.
+// Articulated twin tines with 1143 tilt spline socket, M2 countersunk bore, and backrest windows.
 let spine=move([3,0,12],box(6,40,24));
 let ear=move([-7.5,-18.75,19.5],box(15,4.5,9));
 let leftTine=move([28,14,2.5],box(44,8,5));
 let rightTine=move([28,-14,2.5],box(44,8,5));
 let body=union(spine,ear,leftTine,rightTine);
-let splineSocket=move([-10,-16.8,20],rotate([90,0,0],cylinder((5.0 mm + splineClearance)/2,4.2,24)));
+let splineSocket=move([-10,-17.5,20],rotate([90,0,0],cylinder((5.0 mm + splineClearance)/2,4.6,24)));
 let screwBore=move([-10,-18.75,20],rotate([90,0,0],cylinder(1.15,8,16)));
 let screwCs=move([-10,-20.2,20],rotate([90,0,0],cylinder(2.2,2.4,16)));
 let backrestWindows=union(
@@ -190,10 +179,10 @@ const names:Record<AtlasForkliftPart,string>={
 };
 
 const colors:Record<AtlasForkliftPart,string>={
- chassis:'#2c5d63',
+ chassis:'#34495d',
  cradle:'#287f79',
  wheel:'#e8ab47',
- mast:'#38a99a',
+ mast:'#237986',
  carriage:'#5ea3d0',
  forks:'#e09f3e',
  crate:'#d97736',
@@ -244,7 +233,7 @@ export function createAtlasForkliftDocument(id=ATLAS_FORKLIFT_ID):CadDocument{
   addPart(doc,'carriage','carriage',[15,125,0]);
   addPart(doc,'crate','crate',[-65,-85,0]);
   for(const [i,y]of [-38,38].entries())addPart(doc,'cradle','cradle-'+i,[80,y,0]);
-  for(const [i,y]of [-38,38].entries())addPart(doc,'wheel','wheel-'+i,[145,y,0]);
+  for(const [i,y]of [-38,38].entries())addPart(doc,'wheel','wheel-'+i,[153,y,0]);
   return doc;
  }
 
@@ -287,7 +276,7 @@ export function createAtlasForkliftDocument(id=ATLAS_FORKLIFT_ID):CadDocument{
     id:key,
     name:t('Purchased O-ring tire'),
     kind:'code',
-    program:program('return torus(30,1.5,6,16);'),
+    program:program('return torus(30,1.5,8,32);'),
     transform:{...identityTransform(),position:[-35,Math.sign(y)*(74.5-offset),31.5],rotation:[90,0,0]},
     color:'#303c40',
     physics:{...defaultPartPhysics(),densityKgM3:1100,material:'rubber',friction:1,restitution:.03,collisionAssembly:steerableRoverCollisionAssembly('tire')},
@@ -298,7 +287,7 @@ export function createAtlasForkliftDocument(id=ATLAS_FORKLIFT_ID):CadDocument{
  }
 
  // Vertical twin-rail mast fixed to chassis front + sliding carriage (slider port D).
- addPart(doc,'mast','mast',[58,0,12],[0,-90,0]);
+ addPart(doc,'mast','mast',[58,0,17.5],[0,-90,0]);
  fixed(doc,'chassis','mast');
 
  addPart(doc,'carriage','carriage',[63,0,14],[0,0,0]);
@@ -314,7 +303,7 @@ export function createAtlasForkliftDocument(id=ATLAS_FORKLIFT_ID):CadDocument{
   node.id='tilt-'+key;
   if(node.kind==='boolean')node.inputs=node.inputs.map(input=>'tilt-'+input);
   if(servoMotor.roots.includes(key)){
-   node.transform.position=[65,11.18,26];
+   node.transform.position=[66,11.18,26];
    node.transform.rotation=[90,0,0];
   }
   node.name=t('Fork tilt servo')+(key==='shaft'?' · '+t('Output spline'):'');
@@ -323,20 +312,20 @@ export function createAtlasForkliftDocument(id=ATLAS_FORKLIFT_ID):CadDocument{
  doc.roots.push('tilt-casing','tilt-shaft');
  fixed(doc,'carriage','tilt-casing');
  const tiltLimit=(atlasForkliftDimensions.tiltLimitDeg*Math.PI)/180;
- const tiltJoint=jointAtWorldFrame(doc,'hinge','tilt-casing','tilt-shaft',[65,-16,26],[0,1,0]);
+ const tiltJoint=jointAtWorldFrame(doc,'hinge','tilt-casing','tilt-shaft',[66,-16,26],[0,1,0]);
  tiltJoint.id='tilt-c';
  tiltJoint.limits=[-tiltLimit,tiltLimit];
  tiltJoint.control={port:'C'};
  doc.joints.push(tiltJoint);
 
- addPart(doc,'forks','forks',[75,0,6],[0,0,0],.85);
+ addPart(doc,'forks','forks',[76,0,6],[0,0,0],.85);
  fixed(doc,'tilt-shaft','forks');
 
  // Dynamic printable pallet crate resting ahead of the forks on Z=0.
  addPart(doc,'crate','pallet-crate',[105,0,35],[180,0,0],.85);
 
  addRobotElectronics(doc);
- doc.tracers=[{id:'fork-tip-path',bodyId:'forks',point:[120,0,8],color:'#e09f3e'}];
+ doc.tracers=[{id:'fork-tip-path',bodyId:'forks',point:[50,14,4.5],color:'#e09f3e'}];
  doc.simulation={...defaultSimulationSettings(),...doc.simulation,selfCollisions:false};
  return doc;
 }

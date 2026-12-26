@@ -11,7 +11,7 @@ import {createMotorDocument} from './motor-models.js';
 export const TITAN_VISE_ID='robot-titan-vise';
 export const titanViseCatalog=[
  {id:TITAN_VISE_ID,name:'Titan 3-axis rotary vise',category:'Robots',description:'A PLA-printable rotary indexing vise with an Adafruit 1143 turntable servo (A), opposing left (B) and right (C) clamping jaw sliders, and a removable workpiece block.',keywords:'robot vise clamp rotary indexer jaws slider servo workpiece pla printable adafruit 1143',color:'#ea580c'},
- {id:'robot-titan-vise-print',name:'Titan vise PLA print layout',category:'Robots',description:'All original PLA parts for the Titan rotary vise (deck base, rotary bed, left & right clamping jaws, workpiece), laid out in support-free print orientation.',keywords:'robot vise pla base bed jaws workpiece print layout',color:'#ea580c'},
+ {id:'robot-titan-vise-print',name:'Titan vise PLA print layout',category:'Robots',description:'PLA parts for Titan rotary vise (deck base, rotary bed, left & right clamping jaws, workpiece). Export individually and check orientation and supports.',keywords:'robot vise pla base bed jaws workpiece print layout',color:'#ea580c'},
  {id:'robot-titan-vise-fit',name:'Titan vise spline & jaw gauge',category:'Robots',description:'Micro-servo 1143 spline socket & jaw rail clearance coupon with 0.15–0.45 mm tolerance.',keywords:'robot vise tolerance coupon servo spline jaw fit gauge 1143',color:'#e8ab47'},
 ];
 export const isTitanVise=(id:string)=>titanViseCatalog.some(p=>p.id===id);
@@ -37,7 +37,8 @@ let slide=extrude(6,[[-43,-16],[-39,-20],[39,-20],[43,-16],[43,16],[39,20],[-39,
 let boss=move([0,0,3],cylinder(26,6,40));
 let rails=forValues(y,[-12,12],move([0,y,7],box(82,rail,2)));
 let socket=move([0,0,0],cylinder(2.65,5,24));
-return subtract(union(slide,boss,rails),socket,cylinder(1.1,16,16));`),
+let pilot=move([0,0,8],cylinder(2.6,6,20));
+return subtract(union(slide,boss,rails,pilot),socket,cylinder(1.1,26,16));`),
 
  jawLeft:program(`param tooth:mm=1.2;
 let shoe=move([0,0,2],box(16,35,4));

@@ -11,7 +11,7 @@ import {createMotorDocument} from './motor-models.js';
 export const STRATOS_GIMBAL_ID='robot-stratos-gimbal';
 export const stratosGimbalCatalog=[
  {id:STRATOS_GIMBAL_ID,name:'Stratos 3-axis gimbal stage',category:'Robots',description:'A PLA-printable 3-axis stabilized gimbal with an Adafruit 1143 yaw turret servo (A), pitch yoke servo (B), roll cradle servo (C), and sensor pod.',keywords:'robot gimbal stabilizer yaw pitch roll servo sensor pod pla printable adafruit 1143',color:'#0284c7'},
- {id:'robot-stratos-gimbal-print',name:'Stratos gimbal PLA print layout',category:'Robots',description:'All original PLA parts for the Stratos gimbal stage (pedestal base, yaw yoke, pitch cradle, sensor pod), laid out in support-free print orientation.',keywords:'robot gimbal pla base yoke cradle pod print layout',color:'#0284c7'},
+ {id:'robot-stratos-gimbal-print',name:'Stratos gimbal PLA print layout',category:'Robots',description:'PLA parts for Stratos gimbal stage (pedestal base, yaw yoke, pitch cradle, sensor pod). Export individually and check orientation and supports.',keywords:'robot gimbal pla base yoke cradle pod print layout',color:'#0284c7'},
  {id:'robot-stratos-gimbal-fit',name:'Stratos gimbal spline & bearing gauge',category:'Robots',description:'Micro-servo 1143 spline socket & gimbal clearance coupon with 0.15–0.45 mm tolerance.',keywords:'robot gimbal tolerance coupon servo spline fit gauge 1143',color:'#e8ab47'},
 ];
 export const isStratosGimbal=(id:string)=>stratosGimbalCatalog.some(p=>p.id===id);

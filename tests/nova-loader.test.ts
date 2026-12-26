@@ -72,7 +72,7 @@ for(const part of Object.keys(novaLoaderPartPrograms) as NovaLoaderPart[]){
  });
 }
 
-it('drives wheels A/B, tilts bucket C, and pushes payload in Jolt physics simulation',async()=>{
+it('drives wheels A/B, tilts bucket C, and moves the loaded payload in Jolt physics simulation',async()=>{
  const doc=createNovaLoaderDocument();
  const geometry=kernel.evaluate(doc);
  const prepared=await prepareDocumentCollisions(doc,geometry,kernel);
@@ -81,7 +81,7 @@ it('drives wheels A/B, tilts bucket C, and pushes payload in Jolt physics simula
   const c0=world.pose('chassis').positionMm;
   const p0=world.pose('payload').positionMm;
 
-  // Positive rotation about +Y drives toward the payload at +X.
+  // Positive rotation about +Y drives the loaded bucket toward +X.
   world.setHingeMotor('drive-left-a',8,.35);
   world.setHingeMotor('drive-right-b',8,.35);
   world.setHingeMotor('bucket-c',3.5,.25);

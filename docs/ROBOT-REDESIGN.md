@@ -1,8 +1,10 @@
 # Robot catalog engineering log
 
-The scope is the 22 families registered in the editor's Robots category. Each family has an assembly, a layout of printable parts and a fit coupon. These are editable mechanism studies. Slider motors are ideal constraints. Spline sockets model the envelope of a shaft, not its individual teeth. A laid-out part may need reorientation or support. Neither a positive STL volume nor a simulated movement establishes real clearances, strength, or print quality.
+The editor's Robots category has 22 families and 68 presets. The original rest poses had body intersections in 21 assemblies and seven print layouts. Each family has an assembly, a layout of printable parts and a fit coupon. These are editable mechanism studies. Slider motors are ideal constraints. Spline sockets approximate the shaft envelope and omit individual teeth. A laid-out part may need reorientation or support. Neither a positive STL volume nor a simulated movement establishes real clearances, strength, or print quality.
 
 ## First seven
+
+![Titan, Hermes, Chronos, Polaris, Zephyr, Quasar and Vector](images/robots-a.jpg)
 
 - **Titan** had stationary jaw guides on a rotating bed. Both slides now reference the rotary bed. Opposed toothed jaws ride twin rails around a bored octagonal workpiece. Driving the original travel with the heavier slides gave only 7.99 mm on one side in the short test. The extended rail travel keeps the jaw faces at the same closed separation.
 - **Hermes** had an enclosed gantry and a servo hanging below a block. Splayed legs leave the load visible, and the carriage rides parallel flanges with a twin-bar hoist and forked spreader.
@@ -21,6 +23,8 @@ Every old assembly in this group overlapped at least one servo shaft. The old si
 
 ## Second seven
 
+![Stratos, Aegis, Boreal, Nova, Kestrel, Apex and Orion](images/robots-b.jpg)
+
 - **Stratos** used radians in a degree transform. The two drives floated above their yokes. A tapered socket pedestal, offset cheeks, nested frames, a trunnion and a vented lens housing meet the three output axes.
 - **Aegis** had a floating gate and a print layout that buried the latch in the deck. A hollow tower carries a pierced sweep arm, with a guided ported gate and separate pawl.
 - **Boreal** had a roller in the wall and a floating yaw plate. A pierced drum rises through a tapered bridge. Feed cheeks, a concave ram and slotted exit bed leave the puck route visible.
@@ -31,10 +35,46 @@ Every old assembly in this group overlapped at least one servo shaft. The old si
 
 ## Second tool pass
 
-- The CLI parsed --objects but ignored it for render. Both CLI and cad_render now frame only the requested visible solids and report a missing body. Example using the original root IDs in a Stratos assembly
+- The CLI parsed --objects but ignored it for render. Both CLI and cad_render now frame only the requested visible solids and report a missing body. Example using the root IDs in a Stratos assembly
 
   ```sh
   node apps/cli/crispcad.mjs render stratos.bcad cradle.png --objects pitch-frame,sensor-pod --views iso,front
   ```
 - The general convex partition bisected even axis-aligned reentrant steps. For scripted bodies the partitioner also scores planes on the ledge itself, so paired rails can separate in one cut. The source comparison and general fallback still apply. The original order remains available to offline collision generators.
 - Motion checks exposed a missed Polaris beacon and Quasar ram contact. The beacon support now leans into the actual sweep. The ram and blank have flat contact faces. The sustained servo test also exceeded its 60 s timeout under load. A rest-pose check alone is insufficient.
+
+## Last eight
+
+![Vortex, Labyrinth, Helios, Cyclone, Mantis, Atlas, Trident and Scout](images/robots-c.jpg)
+
+- **Vortex** had flippers intersecting both servo cases. Both tapered paddles now sit on relieved hubs. A shooter lane, bank and bumpers leave a playable path for the puck. Moving the right flipper in the print layout removed a 960 mm³ overlap.
+- **Labyrinth** had the inner drive inside the ring and the gate motor inside the maze. A stepped side frame clears the housing. The tray has a horizontal pivot socket, a new maze and a gate with its socket opening toward the shaft.
+- **Helios** had four motor collisions. A tapered stand, pierced throwing arm, open cup and separate target clear the drives. A short drill left an enclosed cavity in the arm and the target had an isolated centre. Extending the drill and making the target recess shallower left one shell per part.
+- **Cyclone** had the sweeper inside its drive. The new bridge has angled windows and sliding shoes. The sweeper clears the housing and its trace follows the tip.
+- **Mantis** had two intersecting hip bays, a reversed socket and a pendulum cutting into the ballast. Through bays in the spine, angled rockers and separate ballast clearances address these. The trace now uses the local height at the centre of the torso.
+- **Atlas** had the mast inside the chassis and the electronics tray inside a cradle. A tapered, vented deck leaves space for the mast, the carriage has a windowed back and the tilt drive and forks share a new pivot. Raising the tray by 2 mm broke its low mounting datum. Narrowing the board support and moving it aft preserves that height. The fork tip trace now uses coordinates local to a tine.
+- **Trident** had both pairs of tyres buried in their wheels. It shares a perforated web, two tyre seats and a clamp hub with Atlas. The front wheel uses a free-running hub. A shaped nose and an opening in the upper deck accommodate the steering drive. Both mobile print layouts separate cradles and wheels.
+- **Scout** already had qualified gearmotor, clamp and circuit board interfaces. The new chassis and deck keep these datums while adding chamfered corners, ventilation and cable clearance. The rounded gauge, sources, assembly, layout, individual STLs and downloadable kit are regenerated. The collision generator counts 4,053 pieces against a budget of 4,096. Extra circular cuts here are expensive.
+
+## Third tool pass
+
+- A Vortex comment containing “return” truncated a collision generator's script. Generators now match the return statement at the start of a line. The Atlas and Trident wheel generators share one sectioning routine for the perforated web and thin lips. Every candidate still goes through live mesh comparison. The existing limits are 2% volume difference and 0.2 mm bounds error.
+- A 0.00052 mm sliver in the Zephyr rotor produced a zero scale in Jolt. Hull conditioning now bounds the divisor and uses the same factor for the inverse transformation. Original point positions and geometric tolerances are preserved. A rail split also exposed a coplanar cap bridging two disconnected pieces. Orienting the plane toward the supporting solid fixes the split. This optimisation is limited to orthogonal meshes after tangent cuts proved unreliable on cylinders.
+- The previous quick thumbnails used independent block models. The review script renders evaluated solids with the editor's appearance meshes and cable paths, then saves small PNGs for the picker. Illustrative wires and component details stay separate from the solids measured for interference, mass and print export.
+- The new bed check caught the Nova chassis 6.5 mm above the plate. The skid existed as a variable and was missing from the final union. The loader now starts with its payload in the open scoop. The previous push test could miss the block when lowering the bucket. Quasar gained a second low register to keep the blank under the die during indexing. Kestrel's trace now follows the fixed fingertip in boom coordinates.
+- The catalog no longer promises support-free prints. Check each part's orientation, overhangs, fits and bridge lengths before slicing. The layout groups parts for export and may exceed the size of one build plate.
+
+## Reproduce the review
+
+From the repository root, use a fresh output directory. With no IDs the script checks every Robots preset. Supply individual catalog IDs to inspect a subset. Without an output directory it only prints the checks.
+
+```sh
+npm run build:packages
+node scripts/review-robots.mjs --out /tmp/robot-check
+node apps/cli/crispcad.mjs render /tmp/robot-check/robot-atlas-forklift.bcad /tmp/lift.png --objects mast,carriage,forks --size 768
+node scripts/review-robots.mjs --write-previews
+```
+
+The output includes each editable project, each evaluated view, the CAD Script source for each scripted root, and a JSON report. Rebuild packages after updating the preview asset. To edit a mechanism, change the part program in its editor module, update its collision candidates where supplied, then run its motion test and repeat the catalog check. For Scout, also run the kit generator.
+
+The check requires positive volume, a single shell and a closed welded mesh for scripted parts. It checks print bed placement, tracer bounds and interference at the authored pose. It reports separately the original TT casing and shaft intersections in Scout, Atlas and Trident, about 0.076 mm³ on each side. The exception applies only to those exact body pairs below 0.1 mm³. Purchased motor geometry and licence records are retained. The check cannot establish clearance over continuous joint travel. The motion tests exercise specific commands in Jolt. Neither check substitutes for a physical build.

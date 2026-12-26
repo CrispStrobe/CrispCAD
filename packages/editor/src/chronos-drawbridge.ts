@@ -11,7 +11,7 @@ import {createMotorDocument} from './motor-models.js';
 export const CHRONOS_DRAWBRIDGE_ID='robot-chronos-drawbridge';
 export const chronosDrawbridgeCatalog=[
  {id:CHRONOS_DRAWBRIDGE_ID,name:'Chronos 3-axis bascule drawbridge',category:'Robots',description:'A PLA-printable dual-leaf bascule drawbridge driven by two Adafruit 1143 micro-servos (west leaf A, east leaf B), a vertical-lift crossing barrier slider (C), and a crossing wagon.',keywords:'robot drawbridge bascule bridge gate barrier servo slider wagon pla printable adafruit 1143',color:'#2563eb'},
- {id:'robot-chronos-drawbridge-print',name:'Chronos drawbridge PLA print layout',category:'Robots',description:'All original PLA parts for the Chronos drawbridge (canal deck & piers, west & east bridge leaves, crossing barrier, wagon), laid out in support-free print orientation.',keywords:'robot drawbridge pla deck piers leaves barrier wagon print layout',color:'#2563eb'},
+ {id:'robot-chronos-drawbridge-print',name:'Chronos drawbridge PLA print layout',category:'Robots',description:'PLA parts for Chronos drawbridge (canal deck & piers, west & east bridge leaves, crossing barrier, wagon). Export individually and check orientation and supports.',keywords:'robot drawbridge pla deck piers leaves barrier wagon print layout',color:'#2563eb'},
  {id:'robot-chronos-drawbridge-fit',name:'Chronos drawbridge spline & pier gauge',category:'Robots',description:'Micro-servo 1143 spline socket & barrier rail clearance coupon with 0.15–0.45 mm tolerance.',keywords:'robot drawbridge tolerance coupon servo spline pier fit gauge 1143',color:'#e8ab47'},
 ];
 export const isChronosDrawbridge=(id:string)=>chronosDrawbridgeCatalog.some(p=>p.id===id);

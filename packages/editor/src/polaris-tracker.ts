@@ -11,7 +11,7 @@ import {createMotorDocument} from './motor-models.js';
 export const POLARIS_TRACKER_ID='robot-polaris-tracker';
 export const polarisTrackerCatalog=[
  {id:POLARIS_TRACKER_ID,name:'Polaris 3-axis pan-tilt tracker',category:'Robots',description:'A PLA-printable pan-tilt-slide camera tracker with a linear rail carriage slider (A), two Adafruit 1143 micro-servos (pan B, tilt C), sensor pod, and elevated beacon target.',keywords:'robot pan tilt tracker rail slider servo camera pod beacon pla printable adafruit 1143',color:'#0891b2'},
- {id:'robot-polaris-tracker-print',name:'Polaris tracker PLA print layout',category:'Robots',description:'All original PLA parts for the Polaris tracker (rail base, carriage, pan yoke, sensor head, beacon target), laid out in support-free print orientation.',keywords:'robot tracker pla rail carriage yoke sensor beacon print layout',color:'#0891b2'},
+ {id:'robot-polaris-tracker-print',name:'Polaris tracker PLA print layout',category:'Robots',description:'PLA parts for Polaris tracker (rail base, carriage, pan yoke, sensor head, beacon target). Export individually and check orientation and supports.',keywords:'robot tracker pla rail carriage yoke sensor beacon print layout',color:'#0891b2'},
  {id:'robot-polaris-tracker-fit',name:'Polaris tracker spline & rail gauge',category:'Robots',description:'Micro-servo 1143 spline socket & carriage rail clearance coupon with 0.15–0.45 mm tolerance.',keywords:'robot tracker tolerance coupon servo spline rail fit gauge 1143',color:'#e8ab47'},
 ];
 export const isPolarisTracker=(id:string)=>polarisTrackerCatalog.some(p=>p.id===id);

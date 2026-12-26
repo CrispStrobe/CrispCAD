@@ -11,7 +11,7 @@ import {createMotorDocument} from './motor-models.js';
 export const KESTREL_ARM_ID='robot-kestrel-arm';
 export const kestrelArmCatalog=[
  {id:KESTREL_ARM_ID,name:'Kestrel 3-servo arm',category:'Robots',description:'A PLA-printable 3-DOF articulated desktop robotic arm and gripper driven by three Adafruit 1143 micro-servos (yaw A, lift B, gripper C) with a test cargo cube.',keywords:'robot arm gripper manipulator servo pla printable adafruit 1143 kestrel',color:'#d97736'},
- {id:'robot-kestrel-arm-print',name:'Kestrel arm PLA print layout',category:'Robots',description:'All original PLA parts for the Kestrel arm (pedestal, turret, boom, jaw, cargo cube), laid flat in support-free print orientation.',keywords:'robot arm gripper pla pedestal turret boom jaw cube print layout',color:'#d97736'},
+ {id:'robot-kestrel-arm-print',name:'Kestrel arm PLA print layout',category:'Robots',description:'PLA parts for Kestrel arm (pedestal, turret, boom, jaw, cargo cube). Export individually and check orientation and supports.',keywords:'robot arm gripper pla pedestal turret boom jaw cube print layout',color:'#d97736'},
  {id:'robot-kestrel-arm-fit',name:'Kestrel servo spline gauge',category:'Robots',description:'Micro-servo 1143 spline socket & M2/M3 mounting hole fit coupon with 0.15–0.45 mm clearance.',keywords:'robot arm tolerance coupon servo spline fit gauge 1143',color:'#e8ab47'},
 ];
 export const isKestrelArm=(id:string)=>kestrelArmCatalog.some(p=>p.id===id);
@@ -168,7 +168,7 @@ export function createKestrelArmDocument(id=KESTREL_ARM_ID):CadDocument{
  addServo('grip','Gripper jaw servo','C',[110,12.18,74],[90,0,0],[110,-15,74],[0,1,0],[-15*deg,45*deg],'boom','jaw');
 
  addRobotElectronics(doc);
- doc.tracers=[{id:'gripper-tip-path',bodyId:'boom',point:[150,-10,50],color:'#d97736'}];
+ doc.tracers=[{id:'gripper-tip-path',bodyId:'boom',point:[146,-5,2],color:'#d97736'}];
  return doc;
 }
 

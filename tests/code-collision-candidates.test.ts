@@ -67,3 +67,16 @@ it('partitions a scripted twin rail on its shoulders and verifies the live mesh'
   expect(prepared.certificate.relativeError).toBeLessThan(1e-6);
  }finally{session.dispose();}
 },60000);
+
+it('loads a sub-micron step into Jolt without a zero scale',async()=>{
+ const session=createCadSession();
+ try{
+  const id=session.addCode({version:1,language:'brickwright-cad-script',parameters:{},source:'return box(12,6,0.00052);'});
+  const kernel=await createGeometryKernel({wasmBinary:readFileSync('node_modules/manifold-3d/manifold.wasm')});
+  const doc=session.state.document,geometry=kernel.evaluate(doc);
+  const prepared=await prepareDocumentCollisions(doc,geometry,kernel);
+  const world=await createPhysicsWorld(doc,geometry,prepared,{ground:false});
+  try{expect(world.pose(id).positionMm.every(Number.isFinite)).toBe(true);}
+  finally{world.dispose();}
+ }finally{session.dispose();}
+},60000);

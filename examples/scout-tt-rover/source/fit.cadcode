@@ -1,5 +1,5 @@
 // Original Scout TT rover part; BSD-3-Clause. Millimetres.
-let plate=move([0,0,2],box(74,18,4));
+let plate=hull(move([-29,0,2],cylinder(9,4,24)),move([29,0,2],cylinder(9,4,24)));
 return subtract(plate,
  move([-28,0,2],intersect(cylinder(2.7750000000000004,8,48),box(10,3.85,8))),
   move([-14,0,2],intersect(cylinder(2.825,8,48),box(10,3.95,8))),

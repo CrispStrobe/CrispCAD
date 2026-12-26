@@ -11,7 +11,7 @@ import {apexScaraCollisionAssembly} from './apex-scara-collisions.js';
 export const APEX_SCARA_ID='robot-apex-scara';
 export const apexScaraCatalog=[
  {id:APEX_SCARA_ID,name:'Apex SCARA 3-axis arm',category:'Robots',description:'A PLA-printable 2-link SCARA planar robot arm with two Adafruit 1143 micro-servo joints (shoulder A, elbow B) and a vertical Z-quill slider (C) over a target puck.',keywords:'robot scara arm planar quill slider servo puck pla printable adafruit 1143',color:'#248984'},
- {id:'robot-apex-scara-print',name:'Apex SCARA PLA print layout',category:'Robots',description:'All original PLA parts for the Apex SCARA arm (pedestal, upper arm, forearm, Z-quill, target puck), laid out in support-free print orientation.',keywords:'robot scara pla pedestal arm forearm quill puck print layout',color:'#248984'},
+ {id:'robot-apex-scara-print',name:'Apex SCARA PLA print layout',category:'Robots',description:'PLA parts for Apex SCARA arm (pedestal, upper arm, forearm, Z-quill, target puck). Export individually and check orientation and supports.',keywords:'robot scara pla pedestal arm forearm quill puck print layout',color:'#248984'},
  {id:'robot-apex-scara-fit',name:'Apex SCARA spline & quill gauge',category:'Robots',description:'Five-step micro-servo 1143 spline socket (0.15–0.55 mm clearance) & 12.4 mm Z-quill clearance fit coupon.',keywords:'robot scara tolerance coupon servo spline quill fit gauge 1143',color:'#e8ab47'},
 ];
 export const isApexScara=(id:string)=>apexScaraCatalog.some(p=>p.id===id);

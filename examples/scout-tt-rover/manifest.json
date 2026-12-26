@@ -98,8 +98,8 @@
           4
         ]
       },
-      "volumeMm3": 68918.4897874681,
-      "triangles": 2468,
+      "volumeMm3": 64516.48969858414,
+      "triangles": 2604,
       "meshChecks": {
         "parseable": "pass",
         "closedPositiveVolume": "pass",
@@ -188,8 +188,8 @@
           3
         ]
       },
-      "volumeMm3": 12554.14840073578,
-      "triangles": 700,
+      "volumeMm3": 11063.197964000716,
+      "triangles": 794,
       "meshChecks": {
         "parseable": "pass",
         "closedPositiveVolume": "pass",
@@ -278,7 +278,7 @@
           14
         ]
       },
-      "volumeMm3": 3182.188229485139,
+      "volumeMm3": 3182.188225880143,
       "triangles": 750,
       "meshChecks": {
         "parseable": "pass",
@@ -298,18 +298,18 @@
       "printOrientation": "Flat face down, Z up",
       "boundsMm": {
         "min": [
-          -37,
+          -38,
           -9,
           0
         ],
         "max": [
-          37,
+          38,
           9,
           4
         ]
       },
-      "volumeMm3": 4849.159402156769,
-      "triangles": 1604,
+      "volumeMm3": 4703.4478070388395,
+      "triangles": 1692,
       "meshChecks": {
         "parseable": "pass",
         "closedPositiveVolume": "pass",
@@ -340,18 +340,18 @@
   "files": [
     {
       "path": "scout-tt-rover.bcad",
-      "bytes": 2975385,
-      "sha256": "489d0e622d1225eecb7966a286c8db7ab9410678100938474769739a2082aedf"
+      "bytes": 2989251,
+      "sha256": "42c3fb87c7d96282330cfe510ca6daa0990043881e2460cabc5233221d6bfe3f"
     },
     {
       "path": "scout-tt-print-layout.bcad",
-      "bytes": 923026,
-      "sha256": "a4bdd5d6d55eb83ceeaf67580c2c67e036363d8617b52c37b43f355c48839af7"
+      "bytes": 936884,
+      "sha256": "dcd4362e842d84d37b29d584e2615da25d4b6eb46979bb287c6e8a0a54f838a6"
     },
     {
       "path": "scout-tt-fit-gauge.bcad",
-      "bytes": 1638,
-      "sha256": "f891db6072dff054e979fbc554f3874634324bb6dd8f77d94aed8fa51eec51a7"
+      "bytes": 1682,
+      "sha256": "ce039330c2a3468c79ffbcbe575e1c914d197c20a6c6026eeedf9b31df7736aa"
     },
     {
       "path": "scout-tt-electronics-carrier.bcad",
@@ -360,13 +360,13 @@
     },
     {
       "path": "stl/chassis.stl",
-      "bytes": 123484,
-      "sha256": "2103eece58f4571c18794e8cf53a3fe8445e095d3e7868023632a572f5c3cb49"
+      "bytes": 130284,
+      "sha256": "788d45adf871d17ccce21f158eaf82c25bf7540e7e48a1a974d0242c6a54b8e2"
     },
     {
       "path": "source/chassis.cadcode",
-      "bytes": 1027,
-      "sha256": "5e903eedaeb441393b13fb548553eb91e85926cd5856e5bf317f686bef118d67"
+      "bytes": 1248,
+      "sha256": "3e3f58b40faeb195a18d410a36daae5be53762ee945b7cd3f3e22b6cbbc8bf62"
     },
     {
       "path": "stl/cradle.stl",
@@ -390,13 +390,13 @@
     },
     {
       "path": "stl/deck.stl",
-      "bytes": 35084,
-      "sha256": "40a7bc0a63bbfb27650dd1e5af6bbe24fb5b23f82d5111e80174a9dfa0f8012c"
+      "bytes": 39784,
+      "sha256": "e2fe9aa20b65ad1d5e36d225f1f7b84c4c03af50df679fe139f7c3fb5fc8d134"
     },
     {
       "path": "source/deck.cadcode",
-      "bytes": 587,
-      "sha256": "c140a51a17abe88fc955c73628f51df33a6e116a35ac9b2d9edcd1776748b27f"
+      "bytes": 728,
+      "sha256": "7c3e0318b54a7e920e53b53bba503cce46359468156564874e149b5b5033c6dc"
     },
     {
       "path": "stl/standoff.stl",
@@ -421,7 +421,7 @@
     {
       "path": "stl/skid.stl",
       "bytes": 37584,
-      "sha256": "0790bbf18f73a8083da213a73913b224d709bc74556b6e7e51b6b38b543d3264"
+      "sha256": "37aea6207d1d57eec282e5ca36e659cc4dc282d2306243d46eab4d6f8dcdd3da"
     },
     {
       "path": "source/skid.cadcode",
@@ -430,13 +430,13 @@
     },
     {
       "path": "stl/fit.stl",
-      "bytes": 80284,
-      "sha256": "f22759d8996e552f0ce382360255b6e5dcb32f06bc68ce6a8bc6ff0cdc94d587"
+      "bytes": 84684,
+      "sha256": "40b711a46bd4c74e918a750b99bd8c08fa9e5af512682ec1f0632d31eedc21d4"
     },
     {
       "path": "source/fit.cadcode",
-      "bytes": 1073,
-      "sha256": "fb8e791b4289365a6cbc63af86c438469cc49e7028a35ffaa7127687d37f92a8"
+      "bytes": 1117,
+      "sha256": "5ec3d16ed9c9ec00540c04898e404022f383219e0e4d9a0138a695a96a8ae792"
     },
     {
       "path": "LICENSE.txt",

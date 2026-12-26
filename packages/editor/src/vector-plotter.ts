@@ -11,7 +11,7 @@ import {createMotorDocument} from './motor-models.js';
 export const VECTOR_PLOTTER_ID='robot-vector-plotter';
 export const vectorPlotterCatalog=[
  {id:VECTOR_PLOTTER_ID,name:'Vector 3-axis XY plotter',category:'Robots',description:'A PLA-printable XY-Z CNC plotter with Y-gantry slider (A), X-carriage slider (B), Adafruit 1143 rotary stylus arm servo (C), and movable token.',keywords:'robot plotter cnc xy gantry carriage stylus pen servo token pla printable adafruit 1143',color:'#6366f1'},
- {id:'robot-vector-plotter-print',name:'Vector plotter PLA print layout',category:'Robots',description:'All original PLA parts for the Vector XY plotter (bed frame, Y-gantry bridge, X-carriage, stylus arm, token), laid out in support-free print orientation.',keywords:'robot plotter pla frame gantry carriage stylus token print layout',color:'#6366f1'},
+ {id:'robot-vector-plotter-print',name:'Vector plotter PLA print layout',category:'Robots',description:'PLA parts for Vector XY plotter (bed frame, Y-gantry bridge, X-carriage, stylus arm, token). Export individually and check orientation and supports.',keywords:'robot plotter pla frame gantry carriage stylus token print layout',color:'#6366f1'},
  {id:'robot-vector-plotter-fit',name:'Vector plotter spline & rail gauge',category:'Robots',description:'Micro-servo 1143 spline socket & XY gantry rail clearance coupon with 0.15–0.45 mm tolerance.',keywords:'robot plotter tolerance coupon servo spline rail fit gauge 1143',color:'#e8ab47'},
 ];
 export const isVectorPlotter=(id:string)=>vectorPlotterCatalog.some(p=>p.id===id);
@@ -125,7 +125,7 @@ export function createVectorPlotterDocument(id=VECTOR_PLOTTER_ID):CadDocument{
  addPart(doc,'bridge','bridge',[0,0,32]);
  addPart(doc,'carriage','carriage',[0,0,41.5]);
  addPart(doc,'penArm','pen-arm',[0,0,9]);
- addPart(doc,'token','token',[33,18,6.2],[0,0,0],'dynamic',.06);
+ addPart(doc,'token','token',[39,17,6.2],[0,0,0],'dynamic',.06);
 
  const servoMotor=createMotorDocument('micro-servo-1143');
  doc.provenance={

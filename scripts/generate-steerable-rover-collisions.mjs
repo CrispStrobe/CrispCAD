@@ -3,6 +3,7 @@
 // these compounds with the current full-resolution source geometry again.
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {wheelCandidates} from './lib/robot-collision-candidates.mjs';
 import Module from 'manifold-3d';
 import {createDocument,identityTransform} from '../packages/core/dist/index.js';
 import {createGeometryKernel} from '../packages/geometry/dist/index.js';
@@ -67,15 +68,15 @@ for(const part of ['chassis','cradle','rearWheel','frontWheel','steeringFork','d
  const doc=partDocument(part),mesh=kernel.evaluate(doc).bodies[0];
  doc.nodes[part].program.source=compactSource(doc.nodes[part].program.source);
  const compact=kernel.evaluate(doc).bodies[0];
- const candidates=['chassis','deck','standoff'].includes(part)?extrudedCandidates(compact):simplifiedCandidates(compact,.05);
- await record(part,mesh,candidates,{codeSHA256:hash(steerableRoverPartPrograms[part].source),method:['chassis','deck','standoff'].includes(part)?'Planar 2D convex extrusion preserving all mounting cuts':'Simplified convex decomposition, live source CSG qualification'});
+ const candidates=part.endsWith('Wheel')?wheelCandidates(part,{kernel,extrudedCandidates,partDocument}):['chassis','deck','standoff'].includes(part)?extrudedCandidates(compact):simplifiedCandidates(compact,.05);
+ await record(part,mesh,candidates,{codeSHA256:hash(steerableRoverPartPrograms[part].source),method:part.endsWith('Wheel')?'Perforated web, radial retaining lips and axle cuts':['chassis','deck','standoff'].includes(part)?'Planar 2D convex extrusion preserving all mounting cuts':'Simplified convex decomposition, live source CSG qualification'});
 }
 
 const assembly=createSteerableRoverDocument(),tire=structuredClone(assembly.nodes['left-tire-0']),tireDoc=createDocument();
 tireDoc.version=8;tire.id='tire';tire.transform=identityTransform();delete tire.physics.collisionAssembly;tireDoc.nodes={tire};tireDoc.roots=['tire'];
-const circle=M.CrossSection.circle(1.5,6),profile=circle.translate([30,0]);
+const circle=M.CrossSection.circle(1.5,8),profile=circle.translate([30,0]);
 try{
- await record('tire',kernel.evaluate(tireDoc).bodies[0],radialCandidates(profile,16),{codeSHA256:hash(tire.program.source),method:'16 convex angular sectors of the 6-sided minor profile'});
+ await record('tire',kernel.evaluate(tireDoc).bodies[0],radialCandidates(profile,32),{codeSHA256:hash(tire.program.source),method:'32 convex angular sectors of the 8-sided minor profile'});
 }finally{profile.delete();circle.delete();}
 
 const quantities={chassis:1,cradle:2,rearWheel:2,frontWheel:1,steeringFork:1,deck:1,standoff:4,tire:6};

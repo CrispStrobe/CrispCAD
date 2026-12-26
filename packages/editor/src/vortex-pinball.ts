@@ -11,7 +11,7 @@ import {vortexPinballCollisionAssembly} from './vortex-pinball-collisions.js';
 export const VORTEX_PINBALL_ID='robot-vortex-pinball';
 export const vortexPinballCatalog=[
  {id:VORTEX_PINBALL_ID,name:'Vortex 3-axis pinball arena',category:'Robots',description:'A PLA-printable tabletop pinball arena with two Adafruit 1143 micro-servo flippers (left A, right B), a linear shooter plunger slider (C), and a free playfield puck.',keywords:'robot pinball flipper plunger slider servo puck arena pla printable adafruit 1143',color:'#ec4899'},
- {id:'robot-vortex-pinball-print',name:'Vortex pinball PLA print layout',category:'Robots',description:'All original PLA parts for the Vortex pinball arena (walled playfield, left & right flippers, shooter plunger, puck), laid out in support-free print orientation.',keywords:'robot pinball pla arena flipper plunger puck print layout',color:'#ec4899'},
+ {id:'robot-vortex-pinball-print',name:'Vortex pinball PLA print layout',category:'Robots',description:'PLA parts for Vortex pinball arena (walled playfield, left & right flippers, shooter plunger, puck). Export individually and check orientation and supports.',keywords:'robot pinball pla arena flipper plunger puck print layout',color:'#ec4899'},
  {id:'robot-vortex-pinball-fit',name:'Vortex pinball spline & lane gauge',category:'Robots',description:'Five-step micro-servo 1143 spline socket (0.15–0.55 mm clearance) & shooter lane clearance coupon.',keywords:'robot pinball tolerance coupon servo spline lane fit gauge 1143',color:'#e8ab47'},
 ];
 export const isVortexPinball=(id:string)=>vortexPinballCatalog.some(p=>p.id===id);
@@ -26,8 +26,8 @@ const cuts=(items:string[])=>items.join(',\n  ');
 const flipperProgram=(sign:1|-1)=>program(`param splineClearance:mm=0.2;
 // Flipper paddle with bottom Ø5.0 mm MG90S spline socket, M2 countersunk bore, and lightened arm.
 let hub=move([0,0,25],cylinder(6,10,20));
-let arm=move([${sign*11},0,26],box(30,8,8));
-let blade=move([${sign*22},0,13],box(8,8,26));
+let arm=hull(move([0,0,26],cylinder(5,8,16)),move([${sign*22},0,26],cylinder(4,8,16)));
+let blade=hull(move([${sign*22},0,13],cylinder(4,26,16)),move([${sign*14},0,13],cylinder(3,26,16)));
 let body=union(hub,arm,blade);
 let splineSocket=move([0,0,22],cylinder((5.0 mm + splineClearance)/2,4.2,24));
 let screwBore=move([0,0,25],cylinder(1.15,12,16));
@@ -48,7 +48,12 @@ let leftWall=move([-57,0,12],box(6,160,16));
 let rightWall=move([57,0,12],box(6,160,16));
 let topWall=move([0,77,12],box(108,6,16));
 let bottomWall=move([0,-77,12],box(108,6,16));
-let bumper=move([0,34,12],box(16,16,16));
+// Open return at the head of the shooter lane. Puck diameter is 16 mm.
+let shooter=move([33,10,12],box(3,76,16));
+let bank=hull(move([50,67,12],cylinder(4,16,16)),move([30,76,12],cylinder(4,16,16)));
+let slings=forValues(s,[-1,1],hull(move([s*27,-17,12],cylinder(4,16,16)),move([s*19,-26,12],cylinder(3,16,16))));
+let posts=forValues(x,[-17,17],move([x,7,12],cylinder(7,16,16)));
+let bumper=union(move([0,34,12],cylinder(10,16,16)),posts,slings,shooter,bank);
 let featherBosses=union(
   ${[[-42.43,18.6],[-42.43,69.4],[-19.57,18.6],[-19.57,69.4]].map(([x,y])=>`move([${x},${y},7.5],cylinder(2.6,3,16))`).join(',\n  ')}
 );
@@ -77,7 +82,7 @@ return subtract(body,
  rightFlipper:flipperProgram(-1),
 
  plunger:program(`// Linear shooter plunger block with top M2.5 drive bore.
-let block=move([0,0,7],box(12,16,14));
+let block=extrude(14,[[-6,-8],[6,-8],[6,8],[3,8],[0,7],[-3,8],[-6,8]]);
 let bore=move([0,0,11],cylinder(1.35,8,12));
 return subtract(block,bore);`),
 
@@ -111,7 +116,7 @@ const names:Record<VortexPinballPart,string>={
 };
 
 const colors:Record<VortexPinballPart,string>={
- arena:'#9d174d',
+ arena:'#3e4b66',
  leftFlipper:'#ec4899',
  rightFlipper:'#f472b6',
  plunger:'#e8ab47',
@@ -158,7 +163,7 @@ export function createVortexPinballDocument(id=VORTEX_PINBALL_ID):CadDocument{
  if(id==='robot-vortex-pinball-print'){
   addPart(doc,'arena','arena',[-20,0,0]);
   addPart(doc,'leftFlipper','left-flipper',[60,40,0]);
-  addPart(doc,'rightFlipper','right-flipper',[60,-10,0]);
+  addPart(doc,'rightFlipper','right-flipper',[79,-10,0]);
   addPart(doc,'plunger','plunger',[60,-50,0]);
   addPart(doc,'puck','puck',[60,-75,0]);
   return doc;
@@ -168,8 +173,8 @@ export function createVortexPinballDocument(id=VORTEX_PINBALL_ID):CadDocument{
  doc.joints=[];
 
  addPart(doc,'arena','arena',[0,0,0],[0,0,0],'static',.03,.5);
- addPart(doc,'leftFlipper','left-flipper',[-28,-50,13]);
- addPart(doc,'rightFlipper','right-flipper',[28,-50,13]);
+ addPart(doc,'leftFlipper','left-flipper',[-28,-50,13.4]);
+ addPart(doc,'rightFlipper','right-flipper',[28,-50,13.4]);
  addPart(doc,'plunger','plunger',[44,-56,8]);
  addPart(doc,'puck','puck',[44,-36,6.2],[0,0,0],'dynamic',.02,.55);
 

@@ -40,7 +40,7 @@ function partDocument(part){const doc=createTTRoverPart(part);doc.nodes[part].tr
 function wheelCandidates(){
  const owned=[],keep=s=>(owned.push(s),s),rect=(r0,r1,z0,z1)=>keep(new M.CrossSection([[[r0,z0],[r1,z0],[r1,z1],[r0,z1]]]));
  try{const disc=rect(0,30,0,3),rim=rect(25,30,0,8),base=keep(disc.add(rim)),circle=keep(M.CrossSection.circle(1.5,12)),first=keep(circle.translate([30,2])),second=keep(circle.translate([30,6])),cut=keep(base.subtract(first)),profile=keep(cut.subtract(second)),ring=radialCandidates(profile,32);
-  const evaluate=expression=>{const doc=partDocument('wheel');doc.nodes.wheel.program.source=compactSource(ttRoverPartPrograms.wheel.source.replace(/return[^]*$/,'return '+expression+';'),'wheel');return kernel.evaluate(doc).bodies[0];};
+  const evaluate=expression=>{const doc=partDocument('wheel');doc.nodes.wheel.program.source=compactSource(ttRoverPartPrograms.wheel.source.replace(/^return\b[^]*$/m,'return '+expression+';'),'wheel');return kernel.evaluate(doc).bodies[0];};
   const coreBase=['hub','ears'].flatMap(expression=>kernel.partitionConvex(evaluate(expression))),core=kernel.collisionCSG.subtract(coreBase,[evaluate('union(socket,slit,clamp,nut)')]);return [...ring,...core];
  }finally{owned.reverse().forEach(s=>s.delete());}
 }
@@ -49,7 +49,7 @@ function carrierCandidates(){
  // The plate and six bored bosses are prisms. Convex planar sections avoid
  // spending hundreds of tetrahedra on their constant-height regions; actual
  // conical screw seats are cut afterwards and remain part of the live check.
- const evaluate=expression=>{const doc=partDocument('carrier');doc.nodes.carrier.program.source=compactSource(ttRoverPartPrograms.carrier.source.replace(/return[^]*$/,'return '+expression+';'),'carrier');return kernel.evaluate(doc).bodies[0];};
+ const evaluate=expression=>{const doc=partDocument('carrier');doc.nodes.carrier.program.source=compactSource(ttRoverPartPrograms.carrier.source.replace(/^return\b[^]*$/m,'return '+expression+';'),'carrier');return kernel.evaluate(doc).bodies[0];};
  const base=extrudedCandidates(evaluate('subtract(plate,boardBores,deckBores)'));
  const bosses=extrudedCandidates(evaluate('subtract(bosses,boardBores)'));
  return [...kernel.collisionCSG.subtract(base,[evaluate('union(undersideHeads,deckHeads)')]),...bosses];

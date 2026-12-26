@@ -152,3 +152,24 @@ export async function generateRobotCollisionAssets({
  }
  console.log(sceneHulls,'total scene hulls; candidates',mode==='--write'?'written':'reproduced exactly');
 }
+
+// Trident and Atlas share a web perforated right through the wheel, three
+// narrow retaining lips and (on driven wheels) a split clamp above the web.
+// Avoid a BSP split at every combination of lip, window and clamp face.
+export function wheelCandidates(part,{kernel,extrudedCandidates,partDocument}){
+ const evaluate=expression=>{
+  const doc=partDocument(part),node=doc.nodes[part];
+  node.program.source=node.program.source.replace(/^return\b[^]*$/m,'return '+expression+';');
+  return kernel.evaluate(doc).bodies[0];
+ };
+ const front=part==='frontWheel';
+ const web=evaluate(front?'subtract(disc,ports,bore)':'subtract(disc,ports)');
+ const pieces=extrudedCandidates(web);
+ for(const z of [.25,4,7.75])for(let i=0;i<32;i++){
+  const points=[i,i+1].flatMap(j=>[28.5,30].flatMap(r=>[z-.25,z+.25].map(h=>
+   [r*Math.cos(j*Math.PI/16),r*Math.sin(j*Math.PI/16),h])));
+  pieces.push(kernel.hullPoints(points));
+ }
+ if(!front)pieces.push(...kernel.partitionConvex(evaluate('boss')));
+ return pieces;
+}

@@ -17,7 +17,7 @@ export const robotElectronicsMounts:Record<string,RobotElectronicsMount>= {
  'robot-steerable-rover':{body:'deck',origin:[-28,0,77.5],rise:1},
  // Keep the supply and controller low on the mobile chassis. The taller
  // tray destabilizes the loaded forks as the carriage reaches its upper limit.
- 'robot-atlas-forklift':{body:'chassis',origin:[-58,0,17.5],rise:8},
+ 'robot-atlas-forklift':{body:'chassis',origin:[-83,0,17.5],rise:8,xs:[-14,32],ys:[-21,21]},
  'robot-mantis-walker':{body:'carrier',origin:[35,0,39.5],rise:1,xs:[-9,9],ys:[-8,8]},
  // Nova: the X 0 drive bays are open to full height, so the front posts stand at X 12.
  'robot-nova-loader':{body:'chassis',origin:[-20,0,29],rise:11,xs:[-15,32],ys:[-18,18]},
@@ -71,7 +71,7 @@ export function addRobotElectronics(doc:CadDocument){
  // CAD Script cylinders are centred on their move point: posts span Z 0..rise
  // under the plate (rise..rise+2.4); post bores and access holes pierce both.
  const posts=mount.rise>0?postAt.map(([a,b])=>`move([${a},${b},${mount.rise/2}],cylinder(2.6,${mount.rise},12))`):[];
- const plate=`move([0,0,${mount.rise+1.2}],box(${compact?52:88},${compact?30:62},2.4))`;
+ const plate=`move([0,0,${mount.rise+1.2}],box(${compact?52:88},${compact?30:doc.id==='robot-atlas-forklift'?56.8:62},2.4))`;
  const holes=postAt.map(([a,b])=>`move([${a},${b},${mount.rise/2+1.2}],cylinder(1.3,${mount.rise+4.4},12))`)
   .concat((mount.access?.holes??[]).map(([a,b])=>`move([${a},${b},${mount.rise+1.2}],cylinder(${mount.access!.radius},4.4,32))`));
  const program:CodeProgram={version:1,language:'brickwright-cad-script',parameters:{},source:'// Original shared electronics tray; BSD-3-Clause. Millimetres.\nreturn subtract('+ (posts.length?'union('+[plate,...posts].join(',')+')':plate)+',union('+holes.join(',')+'));\n'};

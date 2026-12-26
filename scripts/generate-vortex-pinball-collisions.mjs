@@ -13,7 +13,7 @@ function evalPartExpr(part,partDocument,kernel,expression,compact=true){
  const doc=partDocument(part);
  doc.nodes[part].transform=identityTransform();
  delete doc.nodes[part].physics.collisionAssembly;
- const src=vortexPinballPartPrograms[part].source.replace(/return[^]*$/,'return '+expression+';');
+ const src=vortexPinballPartPrograms[part].source.replace(/^return\b[^]*$/m,'return '+expression+';');
  doc.nodes[part].program.source=compact?compactSource(src):src;
  return kernel.evaluate(doc).bodies[0];
 }

@@ -2,7 +2,7 @@
 // Generate pre-qualified convex collision candidates for Atlas forklift rover parts.
 import {identityTransform} from '../packages/core/dist/index.js';
 import {atlasForkliftPartPrograms,createAtlasForkliftPart} from '../packages/editor/dist/atlas-forklift.js';
-import {compactSource,generateRobotCollisionAssets} from './lib/robot-collision-candidates.mjs';
+import {wheelCandidates,compactSource,generateRobotCollisionAssets} from './lib/robot-collision-candidates.mjs';
 
 const mode=process.argv[2];
 if(process.argv.length!==3||(mode!=='--write'&&mode!=='--check')){
@@ -13,7 +13,7 @@ function evalPartExpr(part,partDocument,kernel,expression,compact=true){
  const doc=partDocument(part);
  doc.nodes[part].transform=identityTransform();
  delete doc.nodes[part].physics.collisionAssembly;
- const src=atlasForkliftPartPrograms[part].source.replace(/return[^]*$/,'return '+expression+';');
+ const src=atlasForkliftPartPrograms[part].source.replace(/^return\b[^]*$/m,'return '+expression+';');
  doc.nodes[part].program.source=compact?compactSource(src):src;
  return kernel.evaluate(doc).bodies[0];
 }
@@ -29,7 +29,7 @@ function chassisCandidates({kernel,extrudedCandidates,partDocument}){
 function expressionMesh(part,expression,context,rotation){
  const doc=context.partDocument(part);
  const result=rotation?`rotate([${rotation}],${expression})`:expression;
- doc.nodes[part].program.source=compactSource(atlasForkliftPartPrograms[part].source.replace(/return[^]*$/,'return '+result+';'));
+ doc.nodes[part].program.source=compactSource(atlasForkliftPartPrograms[part].source.replace(/^return\b[^]*$/m,'return '+result+';'));
  return context.kernel.evaluate(doc).bodies[0];
 }
 function alongY(part,expression,layers,context){
@@ -55,13 +55,6 @@ function crateCandidates(context){
 }
 
 
-function wheelCandidates({kernel,extrudedCandidates,partDocument}){
- return [
-  ...extrudedCandidates(evalPartExpr('wheel',partDocument,kernel,'subtract(move([0,0,4],cylinder(30,8,24)),move([0,0,4],box(5.6,3.9,14)),spokes)',false),0,8),
-  ...extrudedCandidates(evalPartExpr('wheel',partDocument,kernel,'subtract(hub,move([0,0,10],box(5.6,3.9,16)))'),8,14),
- ];
-}
-
 function cradleCandidates({kernel,extrudedCandidates,partDocument}){
  return [
   ...extrudedCandidates(evalPartExpr('cradle',partDocument,kernel,'subtract(foot,mountBores)'),0,2.8),
@@ -86,10 +79,10 @@ await generateRobotCollisionAssets({
  createPartDocument:createAtlasForkliftPart,
  parts:['chassis','cradle','wheel','mast','carriage','forks','crate'],
  quantities:{chassis:1,cradle:2,wheel:2,mast:1,carriage:1,forks:1,crate:1},
- baseHulls:2*(464+127)+(304+32)+4*16, // Twin TT motors (casing+shaft), tilt MG90S (casing+shaft), and 4 O-ring tires
+ baseHulls:2*(464+127)+(304+32)+4*32, // Twin TT motors (casing+shaft), tilt MG90S (casing+shaft), and 4 O-ring tires
  customCandidates:{
   chassis:chassisCandidates,
-  wheel:wheelCandidates,
+  wheel:context=>wheelCandidates('wheel',context),
   crate:crateCandidates,
   cradle:cradleCandidates,
   mast:mastCandidates,
