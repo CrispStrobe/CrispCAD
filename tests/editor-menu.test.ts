@@ -22,7 +22,7 @@ it('names only commands the editor executes, each once',()=>{
 it('offers the exact features, STEP exchange and drawings in the menu',()=>{
  const commands=editorMenu.map(item=>item.command);
  for(const command of ['import-step','export-step','round-edges','bevel-edges','tilt-faces','hollow-body','measure-exact','recompute-exact','drawing','drawing-exact','printability','manufacturing','hole','fasten','standard-part','split-body','materials','surface-blends','step-evidence'])expect(commands).toContain(command);
- expect(editorMenu.filter(item=>item.exact).map(item=>item.command)).toEqual(['import-step','import-iges','import-freecad','export-step','step-evidence','round-edges','bevel-edges','tilt-faces','hollow-body','defeature-faces','offset-faces','move-faces','replace-face','dome-faces','split-face','sketch-on-face','script-number','sheet-plate','flange','hem-sheet','bend-sheet','cut-out-sheet','surface-edges','surface-points','thicken-sheet','join-sheets','fillet-sheets','cut-with-sheet','trim-sheet','extend-sheet','freeform-prototype','flat-pattern','measure-exact','recompute-exact','surface-blends','drawing-exact','joint','manufacturing']);
+ expect(editorMenu.filter(item=>item.exact).map(item=>item.command)).toEqual(['import-step','import-iges','import-freecad','export-step','step-evidence','round-edges','bevel-edges','tilt-faces','hollow-body','defeature-faces','offset-faces','move-faces','replace-face','dome-faces','split-face','sketch-on-face','script-number','measure-exact','recompute-exact','surface-blends','sheet-plate','flange','hem-sheet','bend-sheet','cut-out-sheet','flat-pattern','surface-edges','surface-points','thicken-sheet','join-sheets','fillet-sheets','cut-with-sheet','trim-sheet','extend-sheet','freeform-prototype','drawing-exact','joint','manufacturing']);
 });
 it('offers mates, linked copies, datums and tolerance frames directly (document versions 51 and 52)',()=>{
  const find=(command:string)=>editorMenu.find(item=>item.command===command)!;
@@ -49,6 +49,12 @@ it('translates every label and section into German',()=>{
  expect(items.find(item=>item.command==='import-step')!.title).toBe('STEP als exakte Körper importieren…');
  expect(items.find(item=>item.command==='undo')!.enabled).toBe(false);
  expect(items.find(item=>item.command==='measure-exact')!.enabled).toBe(true);
+});
+it('keeps every submenu short enough for a tablet, sheets and surfaces apart from solid bodies',()=>{
+ // Hosts show each of these sections as one submenu; 34 px a row in a window of 750 px.
+ const count=(section:string)=>editorMenu.filter(item=>item.section===section).length;
+ for(const section of ['exact','sheet','fastening','assembly','drawing'])expect(count(section),section).toBeLessThanOrEqual(22);
+ expect(editorMenu.filter(item=>item.section==='sheet').every(item=>item.exact&&editorToolbarMenuOf(item)==='edit')).toBe(true);
 });
 it('omits commands a host does not offer',()=>{
  const items=resolveEditorMenu({hasSelection:true,canDelete:true,canCombine:true,canExport:true,hasBodies:true,canUndo:true,canRedo:true,oneBody:true,canDraw:true,hasExactSheet:true},new Set(['robot-projects']));

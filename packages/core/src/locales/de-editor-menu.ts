@@ -4,6 +4,7 @@
 export const messages:Record<string,string>={
  // Menu sections
  'Exact modeling (B-rep)':'Exakt modellieren (B-Rep)',
+ 'Sheets and surfaces':'Bleche und Flächen',
  'Holes and fasteners':'Bohrungen und Befestigungen',
  'Drawings and checks':'Zeichnungen und Prüfungen',
  'View':'Ansicht',

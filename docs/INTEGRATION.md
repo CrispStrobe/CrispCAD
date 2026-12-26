@@ -285,7 +285,7 @@ with what is chosen there; the older names `exact-feature` and `exact-edges` sti
 all), `recompute-exact`, `drawing` and `drawing-exact` (the assembly drawing with "Exact edges
 (B-rep)" off or on). The standalone toolbar shows the same exact and drawing items in its File
 and Edit menus. BrickWright lists the menu in its own File menu (STEP import/export at the top
-level, "Exact modeling (B-rep)", "Holes and fasteners" and "Drawings and checks" as submenus) and the remaining view,
+level, "Exact modeling (B-rep)", "Sheets and surfaces", "Holes and fasteners" and "Drawings and checks" as submenus) and the remaining view,
 object and tool commands under Edit > CAD tools. `tests/editor-menu.test.ts` checks that every
 item is a command the editor runs, that every label has a German translation, and that the
 macOS app menus offer no command the definition lacks; add new user-facing commands here so

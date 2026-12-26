@@ -11,10 +11,10 @@ import type {CadCommand} from './index.js';
 
 /**
  * The menu an item belongs to. `file`, `edit`, `view` and `object` match the standalone app's
- * menus; `exact` (exact B-rep modeling), `fastening` (standard holes, ISO parts, fasteners), `assembly` (groups, exploded views, configurations, mechanism check), `drawing` (drawings and checks) and `tools` group the
+ * menus; `exact` (exact B-rep modeling), `sheet` (sheet metal and surfaces), `fastening` (standard holes, ISO parts, fasteners), `assembly` (groups, exploded views, configurations, mechanism check), `drawing` (drawings and checks) and `tools` group the
  * rest so a host with only File and Edit menus can show them as submenus.
  */
-export type EditorMenuSection='file'|'exact'|'fastening'|'assembly'|'drawing'|'edit'|'view'|'object'|'tools';
+export type EditorMenuSection='file'|'exact'|'sheet'|'fastening'|'assembly'|'drawing'|'edit'|'view'|'object'|'tools';
 /** When an item is enabled (all items without one always are). */
 export type EditorMenuRequirement='hasSelection'|'canDelete'|'canCombine'|'canExport'|'hasBodies'|'canUndo'|'canRedo'|'oneBody'|'canDraw'|'hasExactSheet';
 export interface EditorMenuEntry {
@@ -27,7 +27,7 @@ export interface EditorMenuEntry {
  readonly requires?:EditorMenuRequirement;
  /** The item loads the exact B-rep kernel on first use (about 9 MB). */
  readonly exact?:true;
- /** The editor toolbar's dropdown that lists the item: by default Edit for the exact, assembly and
+ /** The editor toolbar's dropdown that lists the item: by default Edit for the exact, sheet, assembly and
   * edit sections, none for view, object and tools, File for the rest. */
  readonly toolbar?:EditorToolbarMenu|false;
  /** Shorter English i18n key for the toolbar dropdown (default: `label`). */
@@ -45,7 +45,7 @@ export interface EditorMenuItem extends EditorMenuEntry {
 }
 /** English i18n keys naming each section, for hosts that show sections as submenus. */
 export const editorMenuSections:Readonly<Record<EditorMenuSection,string>>=Object.freeze({
- file:'File',exact:'Exact modeling (B-rep)',fastening:'Holes and fasteners',assembly:'Assemblies',drawing:'Drawings and checks',edit:'Edit',view:'View',object:'Object',tools:'CAD tools',
+ file:'File',exact:'Exact modeling (B-rep)',sheet:'Sheets and surfaces',fastening:'Holes and fasteners',assembly:'Assemblies',drawing:'Drawings and checks',edit:'Edit',view:'View',object:'Object',tools:'CAD tools',
 });
 type EntryOptions={requires?:EditorMenuRequirement;exact?:true;toolbar?:EditorToolbarMenu|false;short?:string;hint?:string};
 const entry=(section:EditorMenuSection,group:number,command:CadCommand,label:string,extra:EntryOptions={}):EditorMenuEntry=>({command,label,section,group,...extra});
@@ -84,24 +84,24 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('exact',0,'split-face','Split face',{requires:'oneBody',exact:true,hint:'Split a face in two, so that each piece can be pulled or coloured on its own'}),
  entry('exact',0,'sketch-on-face','Sketch on a face',{requires:'oneBody',exact:true,hint:'Draw a sketch on a flat face, then extrude or cut it'}),
  entry('exact',0,'script-number','Change a number in the script',{requires:'oneBody',exact:true,hint:'Tap a face of a script body and change a number that made it'}),
- entry('exact',1,'sheet-plate','Sheet',{exact:true,hint:'A plate of sheet metal to bend, from a closed sketch, a rectangle or a flat body'}),
- entry('exact',1,'flange','Flange',{requires:'oneBody',exact:true,hint:'Bend a flange up from an edge of the sheet'}),
- entry('exact',1,'hem-sheet','Hem',{requires:'oneBody',exact:true,hint:'Fold the edge of the sheet back onto it, or roll it (hem)'}),
- entry('exact',1,'bend-sheet','Bend',{requires:'oneBody',exact:true,hint:'Fold the sheet at a line across it'}),
- entry('exact',1,'cut-out-sheet','Cut-out',{requires:'oneBody',exact:true,hint:'Cut a hole straight through the sheet (cut-out)'}),
- entry('exact',1,'surface-edges','Surface',{exact:true,hint:'A sheet from edges or points: between two, along a direction, or filling a loop'}),
- entry('exact',1,'surface-points','Surface from points',{exact:true,hint:'Tap points in the 3D view to build a surface'}),
- entry('exact',1,'thicken-sheet','Thicken',{requires:'hasBodies',exact:true,hint:'Give the sheet a thickness: a solid that can be printed'}),
- entry('exact',1,'join-sheets','Join',{requires:'hasBodies',exact:true,hint:'Sew sheets along their common edges; closed all round, they are a solid'}),
- entry('exact',1,'fillet-sheets','Fillet sheets',{requires:'hasBodies',exact:true,hint:'Round the corner between two sheets (sheet fillet)'}),
- entry('exact',1,'cut-with-sheet','Cut with it',{requires:'hasBodies',exact:true,hint:'Cut a body with the sheet (split)'}),
- entry('exact',1,'trim-sheet','Trim sheet',{requires:'hasBodies',exact:true,hint:'Trim the sheet where it meets a solid'}),
- entry('exact',1,'extend-sheet','Extend sheet',{requires:'hasBodies',exact:true,hint:'Extend the sheet along its boundary tangents'}),
- entry('exact',1,'freeform-prototype','Freeform (Prototype)',{exact:true,hint:'Try freeform modelling: drag a cage of points over a smooth surface (not finished; nothing of it is saved but the solid you add)'}),
- entry('exact',1,'flat-pattern','Flat pattern',{requires:'hasBodies',exact:true,hint:'The sheet laid flat beside the model: bend table and DXF for cutting'}),
  entry('exact',2,'measure-exact','Measure exactly',{requires:'hasBodies',exact:true,hint:'Volume, area, bounds and centroid from the exact B-rep kernel (selected bodies, or all)'}),
  entry('exact',2,'recompute-exact','Recompute exact features',{requires:'hasBodies',exact:true}),
  entry('exact',3,'surface-blends','Inspect surface blends…',{requires:'canExport',exact:true}),
+ entry('sheet',0,'sheet-plate','Sheet',{exact:true,hint:'A plate of sheet metal to bend, from a closed sketch, a rectangle or a flat body'}),
+ entry('sheet',0,'flange','Flange',{requires:'oneBody',exact:true,hint:'Bend a flange up from an edge of the sheet'}),
+ entry('sheet',0,'hem-sheet','Hem',{requires:'oneBody',exact:true,hint:'Fold the edge of the sheet back onto it, or roll it (hem)'}),
+ entry('sheet',0,'bend-sheet','Bend',{requires:'oneBody',exact:true,hint:'Fold the sheet at a line across it'}),
+ entry('sheet',0,'cut-out-sheet','Cut-out',{requires:'oneBody',exact:true,hint:'Cut a hole straight through the sheet (cut-out)'}),
+ entry('sheet',0,'flat-pattern','Flat pattern',{requires:'hasBodies',exact:true,hint:'The sheet laid flat beside the model: bend table and DXF for cutting'}),
+ entry('sheet',1,'surface-edges','Surface',{exact:true,hint:'A sheet from edges or points: between two, along a direction, or filling a loop'}),
+ entry('sheet',1,'surface-points','Surface from points',{exact:true,hint:'Tap points in the 3D view to build a surface'}),
+ entry('sheet',1,'thicken-sheet','Thicken',{requires:'hasBodies',exact:true,hint:'Give the sheet a thickness: a solid that can be printed'}),
+ entry('sheet',1,'join-sheets','Join',{requires:'hasBodies',exact:true,hint:'Sew sheets along their common edges; closed all round, they are a solid'}),
+ entry('sheet',1,'fillet-sheets','Fillet sheets',{requires:'hasBodies',exact:true,hint:'Round the corner between two sheets (sheet fillet)'}),
+ entry('sheet',1,'cut-with-sheet','Cut with it',{requires:'hasBodies',exact:true,hint:'Cut a body with the sheet (split)'}),
+ entry('sheet',1,'trim-sheet','Trim sheet',{requires:'hasBodies',exact:true,hint:'Trim the sheet where it meets a solid'}),
+ entry('sheet',1,'extend-sheet','Extend sheet',{requires:'hasBodies',exact:true,hint:'Extend the sheet along its boundary tangents'}),
+ entry('sheet',2,'freeform-prototype','Freeform (Prototype)',{exact:true,hint:'Try freeform modelling: drag a cage of points over a smooth surface (not finished; nothing of it is saved but the solid you add)'}),
  entry('fastening',0,'hole','Standard hole',{requires:'hasBodies'}),
  entry('fastening',0,'fasten','Fasten holes',{requires:'hasBodies'}),
  entry('fastening',1,'standard-part','Standard parts'),
@@ -208,7 +208,7 @@ export function resolveEditorMenu(state:Readonly<Record<EditorMenuRequirement,bo
 
 /** Edit lists modeling sections; File lists files and every other section (fastening, drawing and
  * any section added later), in definition order. View, object (unless marked) and tools: none. */
-const editSections:readonly EditorMenuSection[]=['object','exact','assembly','edit'];
+const editSections:readonly EditorMenuSection[]=['object','exact','sheet','assembly','edit'];
 const toolbarSections:Readonly<Record<EditorToolbarMenu,readonly EditorMenuSection[]>>=Object.freeze({
  file:(Object.keys(editorMenuSections) as EditorMenuSection[]).filter(section=>!editSections.includes(section)&&!['view','object','tools'].includes(section)),
  edit:editSections,
@@ -222,7 +222,7 @@ export function editorToolbarMenuOf(item:EditorMenuEntry):EditorToolbarMenu|unde
  return (['file','edit'] as const).find(menu=>toolbarSections[menu].includes(item.section));
 }
 /** The entries of one toolbar dropdown, in its order: by section (File: file, then the other
- * file-side sections; Edit: object, exact, assembly, edit), then as defined. */
+ * file-side sections; Edit: object, exact, sheet, assembly, edit), then as defined. */
 export function editorToolbarMenu(menu:EditorToolbarMenu,omit:ReadonlySet<CadCommand>=new Set()):EditorMenuEntry[]{
  const order=toolbarSections[menu];
  return editorMenu.filter(item=>!omit.has(item.command)&&editorToolbarMenuOf(item)===menu).map((item,index)=>({item,index})).sort((a,b)=>order.indexOf(a.item.section)-order.indexOf(b.item.section)||a.index-b.index).map(entry=>entry.item);

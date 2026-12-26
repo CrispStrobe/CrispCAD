@@ -67,7 +67,8 @@ File provides New Project (⌘N), Open Project (⌘O), Project Library (⇧⌘O)
 Save Project (⌘S), Model Library, Import mesh or STEP (STL, OBJ, PLY, 3MF, STEP; ⌘I), Import STEP as exact bodies, Export
 (⇧⌘E), Export STEP (exact B-rep) and STEP evidence, then one submenu per further section of the
 definition, in its order: **Exact modeling (B-rep)** (fillet, chamfer or shell, chosen edges,
-measure exactly, recompute, surface blends), **Holes and fasteners** (standard hole, fasten
+measure exactly, recompute, surface blends), **Sheets and surfaces** (sheet metal, flat pattern,
+surfaces), **Holes and fasteners** (standard hole, fasten
 holes, standard parts), **Assemblies** (groups, exploded view, configurations, mechanism check,
 planetary gear set) and **Drawings and checks** (assembly drawings, drawing export, printability,
 manufacturing, materials and mass); a section added to the definition later becomes another
