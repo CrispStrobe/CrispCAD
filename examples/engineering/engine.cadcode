@@ -31,5 +31,13 @@
     "guide4":{"kind":"slider","a":"block","b":"piston4","at":[0,42,61],"axis":[0,0,1],"limits":[-14,0]}
   },
   "simulation":{"ground":false,"selfCollisions":false,"gravity":[0,0,0]},
-  "scenarios":{"turn":{"phases":[{"seconds":0.25,"motors":{"drive":{"speed":180,"effort":3}},"expect":{"drive":[20,70],"guide1":[-12,-0.1],"guide2":[0.1,12]}}]}}
+  "scenarios":{
+    "turn":{"phases":[{"seconds":0.25,"motors":{"drive":{"speed":180,"effort":3}},"expect":{"drive":[20,70],"guide1":[-12,-0.1],"guide2":[0.1,12]}}],"jointIterations":240,"maxAnchorErrorMm":0.06},
+    "cycle":{"clearance":{"every":10},"jointIterations":240,"maxAnchorErrorMm":0.06,
+      "phases":[
+        {"seconds":1,"motors":{"drive":{"speed":180,"effort":3}},"expect":{"drive":[174,184],"guide1":[-14.05,-13.85],"guide2":[13.85,14.05],"guide3":[13.85,14.05],"guide4":[-14.05,-13.85]},"during":{"guide1":[-14.05,0.05],"guide2":[-0.05,14.05],"guide3":[-0.05,14.05],"guide4":[-14.05,0.05]}},
+        {"seconds":1.015,"expect":{"drive":[360,365],"guide1":[-0.1,0.05],"guide2":[-0.05,0.1],"guide3":[-0.05,0.1],"guide4":[-0.1,0.05]},"during":{"guide1":[-14.05,0.05],"guide2":[-0.05,14.05],"guide3":[-0.05,14.05],"guide4":[-14.05,0.05]}}
+      ]
+    }
+  }
 }

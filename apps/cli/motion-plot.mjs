@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Standalone, inert SVG. Plot the solver samples even if the JSON trace is sparse.
+import {getLocale} from '@brickwright/cad-core';
+import {requireThat} from './assembly-script.mjs';
+
+const escape=s=>String(s).replace(/[\x00-\x1f]/g,' ').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const fit=(s,n)=>s.length>n?s.slice(0,n-1)+'…':s;
+const val=n=>Math.abs(n)>=10000?n.toExponential(2):String(+n.toFixed(3));
+const coord=x=>+x.toFixed(2);
+export function motionPlot(title,scenario,report,samples){
+ const de=getLocale()==='de';
+ const {motion,phases,issues,passed}=report;
+ const ids=Object.keys(motion.units);
+ requireThat(ids.length>0&&ids.length<=64&&samples.length===motion.samples,'plot-channels');
+ const width=1060,row=92,top=128,height=top+ids.length*row+44;
+ const start=244,end=884,duration=phases.at(-1).time;
+ const x=t=>coord(start+(end-start)*t/duration);
+ const dark='#122c42',sub='#486478',teal='#00786f',blue='#295db4',red='#b22f25';
+ const svg=[`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img">`,
+  '<title>'+escape(title)+'</title>',
+  '<rect width="100%" height="100%" fill="#f3f7fa"/>',
+  '<g font-family="Helvetica, Arial, sans-serif" font-size="14" fill="'+dark+'">'];
+ function text(px,py,value,color=dark,size=14,weight=400,anchor='start'){
+  svg.push(`<text x="${px}" y="${py}" text-anchor="${anchor}" font-size="${size}" font-weight="${weight}" fill="${color}">${escape(value)}</text>`);
+ }
+ text(24,38,fit(title,64),dark,title.length>48?20:24,700);
+ text(1036,36,passed?(de?'BESTANDEN':'PASS'):(de?'FEHLER':'FAIL'),passed?teal:red,18,700,'end');
+ const clearance=motion.clearance;
+ const caption=clearance?(de?'Geprüfte Posen':'Poses checked')+' '+clearance.samples:(de?'Keine Geometrieprüfung':'No mesh checks');
+ text(25,65,'200 Hz   ·   '+motion.samples+' '+(de?'Messpunkte':'samples')+'   ·   '+caption+'   ·   '+issues.length+' '+(de?'Befunde':'issues'),sub);
+ text(24,111,de?'Achse oder Messpunkt':'Joint or probe',sub,13,600);
+ text(1036,111,de?'Endwert':'Final value',sub,13,600,'end');
+ for(let i=0;i<=5;i++)text(x(duration*i/5),111,val(duration*i/5)+' s',sub,13,400,'middle');
+ const failures=new Set(issues.flatMap(issue=>[issue.id,issue.joint]));
+ for(const [index,id] of ids.entries()){
+  const y0=top+index*row,unit=motion.units[id]==='deg'?'°':' mm';
+  const ranges=motion.ranges.map(r=>r[id]),low=Math.min(...ranges.map(r=>r.min)),high=Math.max(...ranges.map(r=>r.max));
+  const bands=scenario.phases.map(p=>Object.hasOwn(p.during??{},id)?p.during[id]:undefined);
+  const bounds=bands.filter(Boolean).flat();
+  const min=Math.min(low,...bounds),max=Math.max(high,...bounds);
+  const span=Math.max(.002,max-min);
+  const y=v=>coord(y0+43-(v-(min+max)/2)*54/span);
+  const color=failures.has(id)?red:unit==='°'?blue:teal;
+  svg.push(`<rect x="14" y="${y0}" width="1032" height="86" rx="6" fill="white"/>`);
+  text(27,y0+35,fit(id,21),dark,16,600);
+  text(27,y0+59,val(low)+' … '+val(high)+unit,sub,13);
+  text(1033,y0+49,val(samples.at(-1).values[id])+unit,color,16,600,'end');
+  for(const [i,p] of phases.entries()){
+   const x0=i?x(phases[i-1].time):start,x1=x(p.time);
+   if(bands[i]){
+    const [a,b]=bands[i];
+    svg.push(`<rect x="${x0}" y="${y(b)}" width="${coord(x1-x0)}" height="${Math.max(1,coord(y(a)-y(b)))}" fill="#dbf3ee"/>`);
+   }
+   if(i)svg.push(`<path d="M${x0} ${y0+5}v76" stroke="#7993a6" stroke-dasharray="3 4"/>`);
+  }
+  if(min<=0&&max>=0)svg.push(`<path d="M${start} ${y(0)}H${end}" stroke="#c7d5df"/>`);
+  const points=samples.map(p=>x(p.time)+','+y(p.values[id])).join(' ');
+  svg.push(`<polyline points="${points}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linejoin="round"><title>${escape(id)}</title></polyline>`);
+  for(const p of phases)svg.push(`<circle cx="${x(p.time)}" cy="${y(p.values[id])}" r="3.5" fill="${color}"/>`);
+ }
+ text(24,height-16,de?'Punkte markieren Phasenenden. Die grüne Fläche zeigt den erlaubten Bereich. Jede Zeile hat eine eigene Skala.':
+  'Dots mark phase ends. Green shading shows the allowed range. Each row has its own scale.',sub,13);
+ svg.push('</g></svg>');
+ return svg.join('\n');
+}

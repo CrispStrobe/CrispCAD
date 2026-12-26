@@ -74,8 +74,9 @@ export function createPhysicsShapeCache():PhysicsShapeCache{
 const rotate=(point:number[],rotation:Vec3)=>{let [x,y,z]=point;for(let i=0;i<3;i++){const a=rotation[i]*Math.PI/180,c=Math.cos(a),s=Math.sin(a);if(i===0)[y,z]=[c*y-s*z,s*y+c*z];if(i===1)[x,z]=[c*x+s*z,-s*x+c*z];if(i===2)[x,y]=[c*x-s*y,s*x+c*y];}return [x,y,z];};
 /** Evaluated geometry is baked in world-space mm; body poses are deltas to that
  * geometry. SI conversion happens once, at this boundary. Fixed 200 Hz steps. */
-export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,result:GeometryResult,prepared:ReadonlyMap<string,PreparedCollision>,options:{J?:any;ground?:boolean;preferSimd?:boolean;mode?:'mechanism'|'rigid-preview';shapeCache?:PhysicsShapeCache;fixBase?:boolean;analytic?:boolean;gearIterations?:number}={}){
- const gearIterations=options.gearIterations;
+export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,result:GeometryResult,prepared:ReadonlyMap<string,PreparedCollision>,options:{J?:any;ground?:boolean;preferSimd?:boolean;mode?:'mechanism'|'rigid-preview';shapeCache?:PhysicsShapeCache;fixBase?:boolean;analytic?:boolean;gearIterations?:number;jointIterations?:number}={}){
+ const {gearIterations,jointIterations}=options;
+ if(jointIterations!==undefined&&(!Number.isInteger(jointIterations)||jointIterations<1||jointIterations>320))throw new RangeError(t`Invalid ${'jointIterations'}`);
  if(gearIterations!==undefined&&(!Number.isInteger(gearIterations)||gearIterations<1||gearIterations>320))throw new RangeError(t`Invalid ${'gearIterations'}`);
  const snapshot=physicsDocuments.get(document);
  const doc=snapshot?.document??validateDocument(document),sceneSettings=simulationSettings(doc);
@@ -527,6 +528,12 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
    // Proven separated pairs reserve 0.25 mm for positional constraint drift.
    // Extra iterations improve loaded-hinge accuracy within that reserve.
    if(joint.kind==='hinge'&&separatedHingePairs.has(pairKey(fixedRoot(joint.bodyA),fixedRoot(joint.bodyB))))cs.mNumPositionStepsOverride=40;
+   // Long driven chains can move faster than the default solve converges.
+   // Preserve the interactive defaults and any stricter clearance override.
+   if(jointIterations!==undefined){
+    cs.mNumVelocityStepsOverride=jointIterations;
+    cs.mNumPositionStepsOverride=Math.max(cs.mNumPositionStepsOverride,Math.min(jointIterations,80));
+   }
    const constraint=cs.Create(a,b);constraint.AddRef();system.AddConstraint(constraint);constraints.set(joint.id,constraint);temporaries.forEach(v=>J.destroy(v));J.destroy(cs);
    if(joint.kind==='hinge')motorBindings.set(joint.id,{kind:'hinge',joint,motor:J.castObject(constraint,J.HingeConstraint),angleRevision:-1,angleRad:0});
    else if(joint.kind==='slider')motorBindings.set(joint.id,{kind:'slider',joint,motor:J.castObject(constraint,J.SliderConstraint)});

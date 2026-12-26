@@ -2,67 +2,111 @@
 import {createPhysicsWorld,analyticContact} from '@brickwright/cad-physics';
 import {prepareCached} from './collision-cache.mjs';
 import {requireThat} from './assembly-script.mjs';
-import {Vector3,Quaternion} from 'three';
+import {reviewMotion,record} from './motion-review.mjs';
 
-export async function simulate(kernel,doc,geometry,scenario,options={}){
+export function simulate(kernel,doc,geometry,scenario,options={}){
+ return simulationRunner(kernel,doc,geometry,options)(scenario,options);
+}
+
+// Keep only the immutable, qualified shapes for the current model. Each run
+// still creates a fresh world and verifies the hashes of the live inputs.
+export function simulationRunner(kernel,doc,geometry,options={}){
+ let preparation;
+ return (scenario,run={})=>runScenario(kernel,doc,geometry,scenario,options,run,
+  ()=>preparation??=prepareCached(doc,geometry,kernel,options.cache));
+}
+
+async function runScenario(kernel,doc,geometry,scenario,options,run,prepare){
  const phases=scenario?.phases;
  requireThat(Array.isArray(phases)&&phases.length&&phases.length<=100,'scenario-phases');
  const joints=new Map((doc.joints??[]).filter(j=>['slider','hinge'].includes(j.kind)).map(j=>[j.id,j]));
  const motors=new Map(joints);
  for(const j of joints.values())if(j.control&&!motors.has(j.control.port))motors.set(j.control.port,j);
+ const traceEvery=run.traceEvery??20;
+ requireThat(Number.isInteger(traceEvery)&&traceEvery>=1&&traceEvery<=12000,'trace-every');
+ for(const [phase,p] of phases.entries()){
+  requireThat(record(p)&&Number.isFinite(p.seconds)&&record(p.motors??{}),'scenario-phase',{phase});
+  const driven=new Set();
+  for(const [id,cmd] of Object.entries(p.motors??{})){
+   const j=motors.get(id);
+   requireThat(j&&!driven.has(j.id),'scenario-joint',{phase,id});
+   driven.add(j.id);
+   if(cmd==='stop')continue;
+   requireThat(record(cmd)&&Number.isFinite(cmd.effort)&&cmd.effort>0&&Number.isFinite(cmd.speed??cmd.angle)&&
+    (cmd.speed===undefined||cmd.angle===undefined),'scenario-motor',{phase,id});
+   requireThat(j.kind!=='slider'||cmd.speed!==undefined,'slider-speed',{phase,id});
+   if(cmd.acceleration!==undefined){
+    const limit=j.kind==='slider'?1000:20*180/Math.PI;
+    requireThat(Number.isFinite(cmd.acceleration)&&cmd.acceleration>0&&Number.isFinite(cmd.speed)&&Math.abs(cmd.speed)<=limit,'scenario-acceleration',{phase,id});
+   }
+  }
+ }
  const steps=phases.map(p=>Math.round(p.seconds*200));
  requireThat(steps.every((n,i)=>n>=1&&Number.isFinite(n)&&Math.abs(n/200-phases[i].seconds)<1e-8)&&steps.reduce((a,b)=>a+b,0)<=12000,'scenario-duration');
- const {prepared,stats}=await prepareCached(doc,geometry,kernel,options.cache);
+ const review=reviewMotion(kernel,doc,geometry,scenario,steps,joints);
+ const {prepared,stats}=await prepare();
  const collisions=geometry.bodies.filter(b=>prepared.has(b.id)).map(b=>{
   const c=prepared.get(b.id),analytic=options.analytic&&analyticContact(b,c);
   return {body:b.id,hulls:c.hulls.length,strategy:c.certificate.strategy,relativeError:c.certificate.relativeError,boundsErrorMm:c.certificate.boundsErrorMm,...(analytic?{analytic}:{} )};
  });
  const hulls=collisions.reduce((sum,c)=>sum+c.hulls,0);
- const world=await createPhysicsWorld(doc,geometry,prepared,{fixBase:doc.simulation?.fixBase,analytic:options.analytic,gearIterations:scenario.gearIterations});
+ const world=await createPhysicsWorld(doc,geometry,prepared,{fixBase:doc.simulation?.fixBase,analytic:options.analytic,gearIterations:scenario.gearIterations,jointIterations:scenario.jointIterations});
  let step=0;
  const total=steps.reduce((a,b)=>a+b,0);
  const results=[],issues=[],trace=[],angles=new Map(),travel=new Map();
+ // Commanded speed is independent of measured travel. Carry unfinished
+ // ramps through phase boundaries until explicitly changed or stopped.
+ const speeds=new Map(),ramps=new Map();
+ function drive(j,speed,effort){
+  if(j.kind==='slider')world.setSliderMotor(j.id,speed,effort);
+  else world.setHingeMotor(j.id,speed*Math.PI/180,effort);
+  speeds.set(j.id,speed);
+ }
+ function advanceRamps(){
+  for(const [id,{joint,cmd}] of ramps){
+   const current=speeds.get(id)??0,delta=cmd.speed-current,change=cmd.acceleration/200;
+   const complete=Math.abs(delta)<=change;
+   drive(joint,complete?cmd.speed:current+Math.sign(delta)*change,cmd.effort);
+   if(complete)ramps.delete(id);
+  }
+ }
  try{
   for(const [id,j] of joints)if(j.kind==='hinge'){angles.set(id,world.hingeAngle(id));travel.set(id,0);}
-  function sample(){
+  function sample(phase,within){
    const values=Object.fromEntries([...joints].map(([id,j])=>[id,j.kind==='hinge'?travel.get(id):world.sliderPosition(id)]));
-   for(const [id,probe] of Object.entries(scenario.probes??{})){
-    requireThat(!Object.hasOwn(values,id)&&doc.roots.includes(probe.body)&&['x','y','z'].includes(probe.axis),'scenario-probe',{id});
-    const pose=world.pose(probe.body),origin=probe.point??doc.nodes[probe.body].transform.position;
-    const pos=new Vector3(...origin).applyQuaternion(new Quaternion(...pose.quaternion)).add(new Vector3(...pose.positionMm));
-    values[id]=pos[probe.axis];
-   }
-   for(const [id,value] of Object.entries(values))requireThat(Number.isFinite(value),'simulation-nonfinite',{id,time:world.time});
-   return {time:world.time,values};
+   return review.observe(world,phase,step,within,values);
   }
-  trace.push(sample());options.capture?.(world,step,total);
   for(const [i,p] of phases.entries()){
+   const start=sample(i,0);
+   if(i===0){trace.push(start);run.onSample?.(start);run.capture?.(world,step,total);}
    for(const [id,cmd] of Object.entries(p.motors??{})){
     const j=motors.get(id);
-    requireThat(j,'scenario-joint',{id});
-    if(cmd==='stop'){if(j.kind==='hinge')world.stopHingeMotor(j.id);else world.stopSliderMotor(j.id);continue;}
-    requireThat(Number.isFinite(cmd.effort)&&cmd.effort>0&&Number.isFinite(cmd.speed??cmd.angle)&&!(cmd.speed!==undefined&&cmd.angle!==undefined),'scenario-motor',{id});
-    if(j.kind==='slider'){requireThat(cmd.speed!==undefined,'slider-speed',{id});world.setSliderMotor(j.id,cmd.speed,cmd.effort);}
-    else if(cmd.angle!==undefined)world.setHingeServo(j.id,cmd.angle*Math.PI/180,cmd.effort);
-    else world.setHingeMotor(j.id,cmd.speed*Math.PI/180,cmd.effort);
+    ramps.delete(j.id);
+    if(cmd==='stop'){
+     speeds.delete(j.id);
+     if(j.kind==='hinge')world.stopHingeMotor(j.id);
+     else world.stopSliderMotor(j.id);
+    }else if(cmd.angle!==undefined){
+     speeds.delete(j.id);
+     world.setHingeServo(j.id,cmd.angle*Math.PI/180,cmd.effort);
+    }else if(cmd.acceleration!==undefined)ramps.set(j.id,{joint:j,cmd});
+    else drive(j,cmd.speed,cmd.effort);
    }
    for(let n=1;n<=steps[i];n++){
+    advanceRamps();
     world.step(.005);
-    options.capture?.(world,++step,total);
+    step++;run.capture?.(world,step,total);
     for(const [id,prev] of angles){
      const angle=world.hingeAngle(id),d=angle-prev;
      travel.set(id,travel.get(id)+Math.atan2(Math.sin(d),Math.cos(d))*180/Math.PI);angles.set(id,angle);
     }
-    if(n%20===0||n===steps[i])trace.push(sample());
+    const reading=sample(i,n);
+    run.onSample?.(reading);
+    if(n%traceEvery===0||n===steps[i])trace.push(reading);
    }
-   const end=trace.at(-1);
-   results.push(end);
-   for(const [id,range] of Object.entries(p.expect??{})){
-    requireThat(Object.hasOwn(end.values,id)&&Array.isArray(range)&&range.length===2&&range.every(Number.isFinite)&&range[0]<=range[1],'scenario-expect',{id});
-    const actual=end.values[id];
-    if(actual<range[0]||actual>range[1])issues.push({code:'outside-range',phase:i,time:end.time,id,range,actual});
-   }
+   results.push({...trace.at(-1),commandedSpeeds:Object.fromEntries(speeds)});
   }
-  return {passed:!issues.length,issues,gearIterations:scenario.gearIterations,phases:results,trace,collisions,hulls,remaining:4096-hulls,cache:stats};
+  const motion=review.finish(results,issues);
+  return {passed:!issues.length,issues,gearIterations:scenario.gearIterations,jointIterations:scenario.jointIterations,phases:results,motion,trace,collisions,hulls,remaining:4096-hulls,cache:stats};
  }finally{world.dispose();}
 }

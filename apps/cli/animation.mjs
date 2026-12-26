@@ -2,8 +2,9 @@
 import {crc32} from 'node:zlib';
 import {open} from 'node:fs/promises';
 import {join} from 'node:path';
-import {Matrix4,Quaternion,Vector3} from 'three';
+import {Matrix4} from 'three';
 import {mechanismPose,planMechanism} from '@brickwright/cad-core';
+import {motionMatrix} from './motion-review.mjs';
 import {limitViolations} from './mechanical-sweep.mjs';
 import {requireThat} from './assembly-script.mjs';
 
@@ -16,9 +17,7 @@ export async function planAnimation(kernel,doc,geometry,options,scenario,n,range
     const motion=new Map();
     for(const body of geometry.bodies){
      if(body.hole||body.reference)continue;
-     const pose=world.pose(body.id);
-     motion.set(body.id,new Matrix4().makeRotationFromQuaternion(new Quaternion(...pose.quaternion))
-      .setPosition(new Vector3(...pose.positionMm)));
+     motion.set(body.id,motionMatrix(world,body.id));
     }
     frames.push({motion,value:world.time});
    }

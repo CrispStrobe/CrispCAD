@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Measure the actual poses returned by the solver, including closed chains.
+// Clearance uses the original meshes, independently of collision filters.
+import {jointWorldFrame,localToWorldPoint,pairKey} from '@brickwright/cad-core';
+import {Matrix4,Quaternion,Vector3} from 'three';
+import {requireThat} from './assembly-script.mjs';
+import {moved} from './mechanical-sweep.mjs';
+
+export const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+const nonnegative=x=>Number.isFinite(x)&&x>=0;
+const point=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
+
+export function motionMatrix(world,id){
+ const {positionMm,quaternion}=world.pose(id);
+ requireThat(point(positionMm)&&quaternion.length===4&&quaternion.every(Number.isFinite),'simulation-pose',{id});
+ return new Matrix4().makeRotationFromQuaternion(new Quaternion(...quaternion)).setPosition(...positionMm);
+}
+
+function clearanceCheck(kernel,bodies,config,steps){
+ if(config===undefined)return;
+ requireThat(record(config)&&Object.keys(config).every(k=>['every','gapMm','minVolumeMm3','ignorePairs'].includes(k)),'scenario-clearance');
+ const {every=1,gapMm=0,minVolumeMm3=.001,ignorePairs=[]}=config;
+ const solids=bodies.filter(b=>!b.hole&&!b.reference&&b.indices.length);
+ const ids=new Set(solids.map(b=>b.id));
+ requireThat(ids.size>=2&&ids.size<=64&&Number.isInteger(every)&&every>=1&&every<=12000&&nonnegative(gapMm)&&nonnegative(minVolumeMm3),'scenario-clearance');
+ requireThat(Array.isArray(ignorePairs)&&ignorePairs.every(p=>Array.isArray(p)&&p.length===2&&p[0]!==p[1]&&p.every(id=>ids.has(id))),'scenario-ignore-pairs');
+ const ignored=new Set(ignorePairs.map(([a,b])=>pairKey(a,b)));
+ const pairs=solids.length*(solids.length-1)/2-ignored.size;
+ const samples=1+steps.reduce((n,count)=>n+Math.ceil(count/every),0);
+ requireThat(pairs>0&&samples<=12001&&samples*solids.length*(solids.length-1)/2<=150000,'scenario-clearance-budget',{samples,pairs});
+ const findings=new Map();
+ function observe(phase,step,matrix){
+  const placed=solids.map(b=>moved(b,matrix(b.id).clone().transpose().elements));
+  const result=kernel.interference(placed,{minVolumeMm3,clearanceMm:gapMm});
+  function add(hit,code,metric,sign){
+   const {a,b}=hit,key=pairKey(a,b),time=step/200;
+   if(ignored.has(key))return;
+   const name=code+':'+key;
+   let issue=findings.get(name);
+   if(!issue){
+    issue={code,a,b,firstTime:time,samples:0};
+    findings.set(name,issue);
+   }
+   issue.samples++;issue.lastTime=time;
+   if(issue[metric]===undefined||sign*hit[metric]>sign*issue[metric])Object.assign(issue,hit,{time,phase});
+  }
+  for(const hit of result.interfering)add(hit,'motion-interference','volumeMm3',1);
+  for(const hit of result.closerThanClearance)add(hit,'motion-clearance','gapMm',-1);
+ }
+ return {observe,every,findings,report:{every,samples,pairs,gapMm,minVolumeMm3,ignorePairs,continuous:false}};
+}
+
+export function reviewMotion(kernel,doc,geometry,scenario,steps,joints){
+ const phases=scenario.phases;
+ const {maxAnchorErrorMm,maxGearErrorDeg,probes={}}=scenario;
+ const solids=new Set(geometry.bodies.filter(b=>!b.hole&&!b.reference).map(b=>b.id));
+ requireThat(record(probes)&&Object.keys(probes).length<=64,'scenario-probes');
+ const readings=Object.entries(probes).map(([id,probe])=>{
+  requireThat(!joints.has(id)&&record(probe)&&solids.has(probe.body)&&['x','y','z'].includes(probe.axis)&&
+   (probe.point===undefined||point(probe.point)),'scenario-probe',{id});
+  return {id,body:probe.body,axis:probe.axis,point:probe.point??doc.nodes[probe.body].transform.position};
+ });
+ const units=Object.fromEntries([...joints].map(([id,j])=>[id,j.kind==='hinge'?'deg':'mm']).concat(readings.map(p=>[p.id,'mm'])));
+ const ranges=phases.map((p,phase)=>{
+  for(const kind of ['expect','during']){
+   if(p[kind]===undefined)continue;
+   requireThat(record(p[kind]),'scenario-'+kind,{phase});
+   for(const [id,r] of Object.entries(p[kind])){
+    requireThat(Object.hasOwn(units,id)&&Array.isArray(r)&&r.length===2&&r.every(Number.isFinite)&&r[0]<=r[1],'scenario-'+kind,{phase,id});
+   }
+  }
+  return Object.fromEntries(Object.keys(units).map(id=>[id,{min:Infinity,max:-Infinity}]));
+ });
+ const gears=[...joints.values()].filter(j=>j.gearMesh);
+ const anchors=[...joints.values()].map(j=>{
+  const {anchor,axis}=jointWorldFrame(doc,j);
+  const end=localToWorldPoint(j.anchorB,doc.nodes[j.bodyB].transform);
+  return {j,anchor,axis,end};
+ });
+ requireThat(maxAnchorErrorMm===undefined||anchors.length&&nonnegative(maxAnchorErrorMm),'scenario-anchor-limit');
+ requireThat(maxGearErrorDeg===undefined||gears.length&&nonnegative(maxGearErrorDeg),'scenario-gear-limit');
+ const clearance=clearanceCheck(kernel,geometry.bodies,scenario.clearance,steps);
+ const peakAnchor=new Map(),peakGear=new Map();
+ function observe(world,phase,step,within,values){
+  const matrices=new Map(),time=step/200;
+  function matrix(id){
+   if(!matrices.has(id))matrices.set(id,motionMatrix(world,id));
+   return matrices.get(id);
+  }
+  const pos=(xyz,id)=>new Vector3(...xyz).applyMatrix4(matrix(id));
+  for(const p of readings){
+   Object.defineProperty(values,p.id,{value:pos(p.point,p.body)[p.axis],enumerable:true});
+  }
+  for(const [id,value] of Object.entries(values)){
+   requireThat(Number.isFinite(value),'simulation-nonfinite',{id,time});
+   const r=ranges[phase][id];
+   if(value<r.min){r.min=value;r.minTime=time;}
+   if(value>r.max){r.max=value;r.maxTime=time;}
+  }
+  // Phase boundaries belong to both adjacent ranges. Run CSG once.
+  if(!within&&phase)return {time,values};
+  for(const {j,anchor,axis,end} of anchors){
+   const delta=pos(end,j.bodyB).sub(pos(anchor,j.bodyA));
+   if(j.kind==='slider'){
+    const direction=new Vector3(...axis).transformDirection(matrix(j.bodyA));
+    delta.addScaledVector(direction,-delta.dot(direction));
+   }
+   const errorMm=delta.length();
+   if(errorMm>(peakAnchor.get(j.id)?.errorMm??-1))peakAnchor.set(j.id,{id:j.id,phase,time,errorMm});
+  }
+  for(const {id,gearMesh:{joint,ratio}} of gears){
+   const errorDeg=Math.abs(values[joint]-ratio*values[id]);
+   requireThat(Number.isFinite(errorDeg),'scenario-gear',{id,joint});
+   if(errorDeg>(peakGear.get(id)?.errorDeg??-1))peakGear.set(id,{id,joint,phase,time,errorDeg});
+  }
+  if(clearance&&(within%clearance.every===0||within===steps[phase]))clearance.observe(phase,step,matrix);
+  return {time,values};
+ }
+ function finish(results,issues){
+  for(const [phase,p] of phases.entries()){
+   const end=results[phase];
+   for(const [id,range] of Object.entries(p.expect??{})){
+    const actual=end.values[id];
+    if(actual<range[0]||actual>range[1])issues.push({code:'outside-range',phase,time:end.time,id,range,actual});
+   }
+   for(const [id,range] of Object.entries(p.during??{})){
+    const r=ranges[phase][id];
+    for(const [bound,i] of [['min',0],['max',1]]){
+     if(i?r.max>range[1]:r.min<range[0])issues.push({code:'motion-range',phase,id,range,actual:r[bound],time:r[bound+'Time']});
+    }
+   }
+  }
+  for(const entry of peakAnchor.values())if(entry.errorMm>maxAnchorErrorMm)issues.push({code:'anchor-drift',...entry,maxAnchorErrorMm});
+  for(const entry of peakGear.values())if(entry.errorDeg>maxGearErrorDeg)issues.push({code:'gear-drift',...entry,maxGearErrorDeg});
+  if(clearance)issues.push(...clearance.findings.values());
+  return {units,ranges,samples:1+steps.reduce((a,b)=>a+b,0),peakAnchor:[...peakAnchor.values()],peakGear:[...peakGear.values()],clearance:clearance?.report};
+ }
+ return {observe,finish};
+}

@@ -21,7 +21,7 @@ node "$cli" export "$src/enclosure.cadcode" --kit --out /tmp/enclosure.zip
 
 The variants command includes a deliberate failure. The extended latch clears the walls at rest but catches during straight insertion. An extended latch would need flexibility or another installation route. Read the JSON `issues` and `measurements.sequence` to see which part obstructed it. The default has shorter guide tabs, four insert bosses and a ledge under the display.
 
-Each new command returns JSON. The exit status is 0 for a pass, 1 for an input or execution error and 2 for a failed check. A warning can leave a review inconclusive. Require both `passed` and `conclusive` for motion clearance. Inspect the warnings even when both are true. Use `--locale de` for German diagnostics. Codes and option names remain stable.
+Each new command returns JSON. The exit status is 0 for a pass, 1 for an input or execution error and 2 for a failed check. A warning can leave a review inconclusive. Require both `passed` and `conclusive` for a kinematic sweep. Scenario clearance reports sampled poses only. Inspect the warnings even when both are true. Use `--locale de` for German diagnostics. Codes and option names remain stable.
 
 ## Author a model
 
@@ -93,13 +93,17 @@ A gauge tests a cylinder from a world point along the axis for a given depth. Th
 
 Kit export includes the plate and individual STLs, selected code sources where available, credits, the print report, project BOM, assembly text and PDF. `--objects` restricts manufactured parts. The booklet and BOM describe the complete assembly. Without saved steps, the booklet uses model order and needs human review. Review warnings before printing. Kit export can write diagnostic files even when a wall or gauge fails. A part without an eligible bed orientation blocks the kit.
 
+### Verify motion between endpoints
+
+Run `node apps/cli/crispcad.mjs simulate examples/engineering/arm.cadcode --scenario cycle --plot /tmp/reach.svg` for a complete out-and-back test. The arm, engine, printer, lift and derailleur also support `clearance --scenario cycle`. See [the cycle guide](MECHANICAL-REVIEW.md#check-a-complete-cycle) for trace frequency, interval checks, solver settings, mesh sampling and an example of a Z drive losing position.
+
 ## Repeat the benchmark
 
 ```sh
 node scripts/review-mechanisms.mjs --out /tmp/mechanisms --simulate --cache /tmp/gear-cache
 ```
 
-Append one or more names to select cases. Without `--simulate` the script skips dynamics. It runs serially, checks every pair at rest including jointed neighbours, evaluates the authored checks, and writes projects, previews and `review.json`. The two static cases exercise fit and print checks. Eight scenarios test short motions.
+Append one or more names to select cases. Without `--simulate` the script skips dynamics. It runs serially, checks every pair at rest including jointed neighbours, evaluates the authored checks, and writes projects, previews and `review.json`. With `--simulate` it also writes one SVG plot per scenario. The two static cases exercise fit and print checks. Eight scenarios test short motions and five longer cycles check travel, joint error and sampled intersections.
 
 | Source | Exercise | Scope |
 | --- | --- | --- |
@@ -130,3 +134,17 @@ These are mechanism benchmarks. Some pivots and mounts are idealized. Static sup
 | Automatically framing each pose can change camera scale as the mechanism moves. | Frame the union of the whole path and preserve the original pose for each transform. The lift platform origin moved from 66 to 75.43 mm in the simulated test. |
 
 The robot catalog has a [separate engineering log](ROBOT-REDESIGN.md). The studio render of Atlas uses the editor's equipment meshes and wire paths. The two small overlaps in its purchased motor meshes remain visible to the geometry review.
+
+## Motion review after the first pass
+
+An endpoint can hide a fault between readings. The next batch exercised five complete paths, including reversals, with the original CAD meshes placed at solved poses. The tests include directly connected pairs. Each cycle has a 0.06 mm limit on anchor drift. A passing result means no configured threshold was exceeded at the sampled times.
+
+| Model | What the longer test found | Revised check | Peak drift | Poses checked |
+| --- | --- | --- | ---: | ---: |
+| Six-axis arm | During reversal the upper and lower links overlapped by up to 6.35 mm³. With tighter joint solves the tool still cut into the wrist. | Replaced the butt joint with a clevis, pin and bored tool mount. Check six driven axes outward and back. | 0.0246 mm | 29 |
+| Derailleur | The inner pin drifted 0.090 mm during instantaneous reversal. The final position looked correct. | Ramp the velocity command at 400°/s², solve with 240 joint iterations and check the return and tensioner travel. | 0.0130 mm | 53 |
+| Inline four | The second rod briefly overlapped the crank by 0.0023 mm³ with the default iteration count. | A tighter solve carries the crank through 360°. Check all four pistons at the opposing stroke and again at the end. | 0.0132 mm | 42 |
+| Scissor lift | The initial return left the platform about 1.1 mm below its starting height. | Check both end blocks and the platform throughout the stroke. It returns to 66.08 mm from a 66 mm start. | 0.0076 mm | 45 |
+| Printer | The unpowered Z bed dropped 20 mm while the X and Y motors met their targets. | Hold the Z axis with a finite force limit and require its position to stay within ±0.05 mm on both legs. | 0.0017 mm | 53 |
+
+The five cycles cover 1,288 solver readings and 222 poses for geometric checks. Each position check uses the body's actual solved rotation and translation. Mesh sampling is every 25 ms except for the inline four at 50 ms, plus phase endpoints. The [motion review guide](MECHANICAL-REVIEW.md#check-a-complete-cycle) describes increasing resolution, inspecting failures and reproducing the printer fault.

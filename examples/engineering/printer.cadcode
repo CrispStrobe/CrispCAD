@@ -28,5 +28,13 @@
   },
   "simulation":{"ground":false},
   "functions":{"rail(length)":"subtract(move([0,0,$length/2],box(12,12,$length)),move([0,0,$length/2],cylinder(2.6,$length+2,16)),forValues(i,[-6,6],move([i,0,$length/2],box(4,3,$length+2))))"},
-  "scenarios":{"traverse":{"phases":[{"seconds":0.3,"motors":{"xHead":{"speed":60,"effort":5},"yRail":{"speed":-40,"effort":8}},"expect":{"xHead":[10,22],"yRail":[-18,-6]}}]}}
+  "scenarios":{
+    "traverse":{"phases":[{"seconds":0.3,"motors":{"xHead":{"speed":60,"effort":5},"yRail":{"speed":-40,"effort":8},"zBed":{"speed":0,"effort":15}},"expect":{"xHead":[10,22],"yRail":[-18,-6]},"during":{"zBed":[-0.05,0.05]}}],"maxAnchorErrorMm":0.06},
+    "cycle":{"clearance":{"every":5},"maxAnchorErrorMm":0.06,
+      "phases":[
+        {"seconds":0.65,"motors":{"xHead":{"speed":60,"effort":5},"yRail":{"speed":-40,"effort":8},"zBed":{"speed":0,"effort":15}},"during":{"zBed":[-0.05,0.05]},"expect":{"xHead":[38.8,39.2],"yRail":[-26.2,-25.8]}},
+        {"seconds":0.65,"motors":{"xHead":{"speed":-60,"effort":5},"yRail":{"speed":40,"effort":8},"zBed":{"speed":0,"effort":15}},"during":{"zBed":[-0.05,0.05]},"expect":{"xHead":[-0.2,0.2],"yRail":[-0.2,0.2]}}
+      ]
+    }
+  }
 }

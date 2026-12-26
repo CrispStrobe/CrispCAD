@@ -8,13 +8,13 @@ node apps/cli/crispcad.mjs clearance examples/engineering/planetary.cadcode --jo
 node apps/cli/crispcad.mjs clearance lift.bcad --sweep-all --checks lift-checks.json --steps 12
 ```
 
-Read `passed` and `conclusive` separately. The former means no error was found. The latter says whether the requested sweeps left unresolved intervals or unavailable motion. For an automated clearance gate, require **both** and examine warnings. The analysis uses the evaluated triangle meshes. Geometry tolerances, material assumptions and the selected motion paths matter.
+For kinematic sweeps, read `passed` and `conclusive` separately. The former means no error was found. The latter says whether the requested sweeps left unresolved intervals or unavailable motion. For an automated clearance gate, require **both** and examine warnings. The analysis uses the evaluated triangle meshes. Geometry tolerances, material assumptions and the selected motion paths matter.
 
 ## Travel and clearance
 
 - The default rest-pose check compares positive-volume overlap. Use `--clearance 0.2` to require an additional 0.2 mm gap. Directly joined bodies usually touch. By default they follow the editor's mechanism-check exemption unless their joint sets `collideConnected`. Overlap of an exempt pair at rest still gives a warning. Set `checkConnected` to true to check these contacts too. List any other intentional exclusions explicitly in `ignorePairs`.
 - `--joint` moves body B's subtree and any geared links, including gears riding on a rotating carrier. The range is relative to the authored pose, in degrees for hinges or mm for sliders. The default is the saved limits, or a full turn for a free hinge. A slider without limits requires a range. A range exceeding any driven or coupled limit raises `JOINT_LIMIT_EXCEEDED`.
-- `--sweep-all` checks the hinges and sliders separately. Gear couplings remain active in each sweep. Pivots have no unique sweep direction. Closed loops require a path solver and the review reports an unavailable sweep. The result does not cover simultaneous independent control inputs.
+- `--sweep-all` checks the hinges and sliders separately. Gear couplings remain active in each sweep. Pivots have no unique sweep direction. For a closed loop the single-joint sweep reports unavailable motion. Use [a simulated cycle](#check-a-complete-cycle) to check solved poses. The result does not cover simultaneous independent control inputs.
 - `--steps` sets the number of initial intervals from 1 to 720, default 36. A motion bound uses the maximum travel of the vertices of each link, including the distances between nested pivots. Endpoint gaps can exclude an interval. Otherwise the checker probes intermediate poses, so it can find a thin obstacle missed by both endpoints. Bodies undergoing identical rigid motion need just the rest test. Each reported `firstAt` and `lastAt` is an observed position. Separate collisions can occur within that span.
 - `tolerance` limits the residual relative travel per interval in mm, default 0.05. `budget` bounds additional pair probes per sweep, default 1024 and maximum 10000. A recursion depth limit of 24 also applies. Pairs left uncertain appear in `unresolved` with the largest unresolved travel and its interval. For `PROBE_BUDGET`, narrow the range or increase the budget. For unresolved intervals at the motion tolerance, reduce `tolerance`. Persistent flush contact may require an explicit exemption. The error threshold for positive overlap, `minVolume`, defaults to 0.001 mm³. Neither more steps nor a smaller tolerance resolves features missing from the source mesh.
 
@@ -48,3 +48,54 @@ Supply a JSON object in `--checks file.json` or the assembly's `checks` field. E
 | `sequence` | Tests a proposed straight insertion path for each part in order. The axis points outward. The checker reverses the path over the requested distance, with earlier parts and unlisted fixtures in place. Choose a distance that reaches free space. Later parts are absent. An insertion can fail even when the assembled pose clears. Rotational insertion, temporary deformation and handling fixtures require explicit modelling. |
 
 The same pose calculation is available in `apps/cli/mechanical.mjs` as `poseAt(doc, jointId, value)`. It returns an independent document clone for rendering. Runtime checks use the original source geometry and do not write transient poses into history.
+
+## Check a complete cycle
+
+Use a named scenario for a closed linkage, a motor reversal or several axes moving at once. The engine, arm, lift, derailleur and printer each have a `cycle` scenario. The CLI accepts the source, a built project with its review file, or an external JSON scenario. These commands exercise the same CAD Script and physics path as the benchmark runner.
+
+```sh
+cli=apps/cli/crispcad.mjs
+src=examples/engineering
+node "$cli" simulate "$src/engine.cadcode" --scenario cycle --plot /tmp/stroke.svg --cache /tmp/motion-cache
+node "$cli" clearance "$src/lift.cadcode" --scenario cycle --every 5 --clearance 0.05
+node "$cli" animate "$src/arm.cadcode" /tmp/arm-frames --scenario cycle --frames 29 --size 384
+```
+
+Here is a test of the printer's Z drive. Save it as `hold.json` and use `simulate examples/engineering/printer.cadcode --scenario hold.json`. Remove the Z motor command to reproduce the unpowered bed dropping under gravity while the X carriage still reaches its target.
+
+```json
+{
+  "maxAnchorErrorMm": 0.06,
+  "clearance": {"every": 5},
+  "phases": [
+    {
+      "seconds": 0.3,
+      "motors": {"xHead":{"speed":60,"effort":5}, "zBed":{"speed":0,"effort":15}},
+      "during": {"zBed":[-0.05,0.05]},
+      "expect": {"xHead":[17.8,18.2]}
+    }
+  ]
+}
+```
+
+For a speed command, add `"acceleration":400` to change the requested speed by at most 400 degrees/s² for hinges or 400 mm/s² for sliders. The first ramp starts at zero. A new ramp starts at the last requested speed, even when changing from port to joint ID. A ramp continues through phases that omit the motor. A servo target or `"stop"` cancels it and clears the previous velocity request. To slow down gradually, request zero speed with an acceleration. The solver limits torque or force independently. Compare each phase's `commandedSpeeds` with its measured positions. See [the derailleur reversal](../examples/engineering/derailleur.cadcode).
+
+### Read the result
+
+- A phase's `expect` checks its final position. `during` checks the same named joint or probe at **every 5 ms solver tick**, including both ends. Two phases share a boundary reading. Each range is inclusive. A violation names the phase (starting at zero), signal, value and time in seconds.
+- `motion.ranges` gives every minimum, maximum and their times per phase. Hinge travel is in degrees, slider travel and world-point probes are in mm. `--trace-every 1` writes every step into the JSON trace. The default writes every twentieth step within each phase, plus the start and phase ends. The checks and optional `--plot file.svg` always use solver frequency. The plot is a self-contained SVG for 1 to 64 signals. Each row has its own vertical scale.
+- `motion.peakAnchor` measures distance between corresponding hinge anchors. For sliders it measures the distance perpendicular to the moving guide axis. Use `maxAnchorErrorMm` to fail on excess drift. This checks anchor position only. Play, axis skew and material strength require separate analysis.
+- `motion.peakGear` tracks the largest absolute difference between the partner hinge's accumulated travel and the driving travel times the signed mesh ratio. Use `maxGearErrorDeg` to reject a run even when the ratio recovers by the last sample.
+- `jointIterations` sets the joint velocity iteration override from 1 to 320 and requests up to 80 position iterations. Higher values can improve long-chain convergence and increase runtime. It is optional and scoped to the run. The separate `gearIterations` option applies to mesh constraints. The benchmark runner shares the qualified body shapes across a project's scenarios and starts each in a fresh physics world.
+
+### Mesh clearance during simulation
+
+`clearance --scenario` requests a mesh check in simulation. Alternatively put `clearance` in the scenario to include the checks in simulate, scenario animation and the benchmark run. At the selected ticks, CrispCAD transforms the original evaluated meshes by their solved poses and measures common volume and requested gaps. It includes jointed neighbours and runs independently of the physics engine's contact filters. This lets a constrained mechanism with internal contact disabled expose geometric clashes.
+
+```json
+{"clearance":{"every":5,"gapMm":0.1,"minVolumeMm3":0.001,"ignorePairs":[["pin","bushing"]]}}
+```
+
+The check includes the starting pose, every Nth solver tick within each phase and each phase end. The default is every tick. `--every` and `--clearance` override the scenario's interval and gap in mm. The default gap is zero. Only named exemptions are skipped. The limit is 64 solid bodies and 150,000 sampled pair comparisons, counted before exemptions. For larger jobs shorten the path or explicitly choose a coarser interval.
+
+`motion.clearance` records the sampling interval, pose count, checked pair count per pose and exclusions. Each failing pair reports first and last observed time, number of failing samples, and the time and phase of the worst overlap or smallest offending gap. Disjoint episodes can lie inside that interval. **A passing run covers only the sampled poses.** Intersections between ticks can be missed. The ordinary `--joint` command still uses the adaptive geometric sweep above.

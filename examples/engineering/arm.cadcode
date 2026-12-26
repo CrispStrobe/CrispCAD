@@ -9,8 +9,8 @@
     "upper":{"shape":"union(@arm(74,10,9,6),move([74,0,0],@shaft(5.6,19)),move([74,0,0],@shaft(8,3)))","at":"turret.shoulder","rotation":[90,-65,0],"color":"#da573a","frames":{"elbow":{"point":[74,0,10]}}},
     "lower":{"shape":"union(@arm(65,8,8,6),move([65,0,0],@shaft(5.6,18)),move([65,0,0],@shaft(8,3)))","at":"upper.elbow","rotation":[90,15,0],"color":"#ec9c36","frames":{"end":{"point":[65,0,9]}}},
     "wrist":{"shape":"union(union(@washer(16,6,8),move([9,0,4],box(12,9,8))),move([10,0,4],rotate([0,90,0],@shaft(3.6,17.6))))","at":"lower.end","rotation":[90,0,0],"color":"#2573b1","frames":{"roll":{"point":[16,0,4]}}},
-    "roll":{"shape":"union(@washer(15,4,14),move([0,0,12],@shaft(8,2)),move([0,0,13],@shaft(3,2)))","at":"wrist.roll","rotation":[0,90,0],"color":"#49657c","frames":{"tool":{"point":[0,0,15]}}},
-    "tool":{"shape":"union(move([4,0,0],box(8,24,8)),forValues(i,[-10,10],move([15,i,0],box(17,4,8))))","at":"roll.tool","color":"#258d89"}
+    "roll":{"shape":"union(@washer(15,4,14),move([0,0,12],@shaft(8,2)),forValues(x,[-5.7,5.7],hull(move([x,0,13],box(2.4,6,2)),move([x,0,21],rotate([0,90,0],cylinder(3,2.4,20))))),move([0,0,21],rotate([0,90,0],cylinder(1.5,14,24))))","at":"wrist.roll","rotation":[0,90,0],"color":"#49657c","frames":{"tool":{"point":[0,0,21]}}},
+    "tool":{"shape":"subtract(union(hull(cylinder(3.6,8,24),move([6,0,0],box(3,8,8))),move([7,0,0],box(5,24,8)),forValues(i,[-10,10],move([17,i,0],box(17,4,8)))),cylinder(1.8,12,24))","at":"roll.tool","color":"#258d89"}
   },
   "joints":{
     "yaw":{"kind":"hinge","a":"foot","b":"turret","at":[0,0,10.5],"axis":[0,0,1],"port":"A","limits":[-170,170]},
@@ -21,5 +21,13 @@
     "toolYaw":{"kind":"hinge","a":"roll","b":"tool","at":"roll.tool","axis":[0,0,1],"port":"F","limits":[-40,40]}
   },
   "simulation":{"ground":false},
-  "scenarios":{"reach":{"phases":[{"seconds":0.25,"motors":{"yaw":{"speed":50,"effort":2},"shoulder":{"speed":20,"effort":2},"elbow":{"speed":-40,"effort":2},"wristPitch":{"speed":20,"effort":2},"rollAxis":{"speed":30,"effort":2},"toolYaw":{"speed":-15,"effort":2}},"expect":{"yaw":[10,15],"shoulder":[3,7],"elbow":[-12,-8],"rollAxis":[5,10]}}]}}
+  "scenarios":{
+    "reach":{"phases":[{"seconds":0.25,"motors":{"yaw":{"speed":50,"effort":2},"shoulder":{"speed":20,"effort":2},"elbow":{"speed":-40,"effort":2},"wristPitch":{"speed":20,"effort":2},"rollAxis":{"speed":30,"effort":2},"toolYaw":{"speed":-15,"effort":2}},"expect":{"yaw":[10,15],"shoulder":[3,7],"elbow":[-12,-8],"rollAxis":[5,10]}}],"jointIterations":240,"maxAnchorErrorMm":0.06},
+    "cycle":{"clearance":{"every":5},"jointIterations":240,"maxAnchorErrorMm":0.06,
+      "phases":[
+        {"seconds":0.35,"motors":{"yaw":{"speed":50,"effort":2},"shoulder":{"speed":20,"effort":2},"elbow":{"speed":-40,"effort":2},"wristPitch":{"speed":20,"effort":2},"rollAxis":{"speed":30,"effort":2},"toolYaw":{"speed":-15,"effort":2}},"expect":{"yaw":[16.5,18.5],"shoulder":[6,8],"elbow":[-15,-13],"wristPitch":[6,8],"rollAxis":[10,11],"toolYaw":[-6,-4.5]}},
+        {"seconds":0.35,"motors":{"yaw":{"speed":-50,"effort":2},"shoulder":{"speed":-20,"effort":2},"elbow":{"speed":40,"effort":2},"wristPitch":{"speed":-20,"effort":2},"rollAxis":{"speed":-30,"effort":2},"toolYaw":{"speed":15,"effort":2}},"expect":{"yaw":[-0.75,0.75],"shoulder":[-0.75,0.75],"elbow":[-0.75,0.75],"wristPitch":[-0.75,0.75],"rollAxis":[-0.75,0.75],"toolYaw":[-0.75,0.75]}}
+      ]
+    }
+  }
 }

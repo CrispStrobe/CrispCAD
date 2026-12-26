@@ -10,6 +10,7 @@ import {loadScript,reviewAssembly,requireThat} from '../apps/cli/assembly-script
 import {writeProject} from '../apps/cli/engineering.mjs';
 import {mechanical} from '../apps/cli/mechanical.mjs';
 import {manufacture} from '../apps/cli/manufacture.mjs';
+import {motionPlot} from '../apps/cli/motion-plot.mjs';
 import {studio} from '../apps/cli/studio.mjs';
 
 const {values:{out,simulate,cache},positionals}=parseArgs({allowPositionals:true,options:{
@@ -41,15 +42,25 @@ for(const id of names){
    if(id==='differential')options.transparent=['cage'];
    await writeFile(join(out,id+'.png'),await studio(doc,geometry,options),{flag:'wx'});
   }
-  if(simulate)for(const [name,scenario] of Object.entries(spec.scenarios??{})){
-   const run=await import('../apps/cli/scenarios.mjs');
-   r.scenarios[name]=await run.simulate(kernel,doc,geometry,scenario,{cache});
-   r.passed&&=r.scenarios[name].passed;
+  if(simulate&&spec.scenarios){
+   const {simulationRunner}=await import('../apps/cli/scenarios.mjs');
+   const run=simulationRunner(kernel,doc,geometry,{cache});
+   for(const [name,scenario] of Object.entries(spec.scenarios)){
+    const samples=[];
+    const detail=await run(scenario,{onSample:out?sample=>samples.push(sample):undefined});
+    r.scenarios[name]=detail;
+    if(out&&Object.keys(detail.motion.units).length){
+     requireThat(/^[a-zA-Z0-9_-]+$/.test(name),'scenario-name');
+     await writeFile(join(out,id+'-'+name+'.svg'),motionPlot(doc.title+' · '+name,scenario,detail,samples),{flag:'wx'});
+    }
+    r.passed&&=detail.passed;
+   }
   }
   results.push(r);
  }catch(e){results.push({id,passed:false,issues:[{code:e.code,message:e.message,part:e.part,details:e.details}]});}
  const result=results.at(-1);
- process.stderr.write(JSON.stringify({id,passed:result.passed,issues:result.issues.map(i=>i.code??i.message)})+'\n');
+ process.stderr.write(JSON.stringify({id,passed:result.passed,issues:result.issues.map(i=>i.code??i.message),
+  scenarios:Object.fromEntries(Object.entries(result.scenarios??{}).map(([name,s])=>[name,s.issues.map(i=>i.code)]))})+'\n');
 }
 const report=JSON.stringify({passed:results.every(r=>r.passed),simulate:!!simulate,results},null,2)+'\n';
 if(out)await writeFile(join(out,'review.json'),report,{flag:'wx'});

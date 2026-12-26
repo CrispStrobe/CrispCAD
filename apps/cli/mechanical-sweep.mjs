@@ -62,7 +62,7 @@ export function ratesFor(doc,plan,bodies) {
   });
 }
 
-function moved(body,m) {
+export function moved(body,m) {
   if (!m) return body;
   const p=body.positions,out=new Float32Array(p.length),min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
   for (let i=0;i<p.length;i+=3) {

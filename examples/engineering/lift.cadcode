@@ -23,6 +23,14 @@
     "pinSeat":{"kind":"fixed","a":"up","b":"axle","at":[0,0,36],"axis":[0,1,0]}
   },
   "simulation":{"ground":false,"selfCollisions":false},
-  "scenarios":{"raise":{"phases":[{"seconds":0.3,"motors":{"slideshoe":{"speed":-30,"effort":25}},"expect":{"slideshoe":[-16,-3],"height":[70,86]}}],"probes":{"height":{"body":"platform","axis":"z"}}}},
+  "scenarios":{
+    "raise":{"phases":[{"seconds":0.3,"motors":{"slideshoe":{"speed":-30,"effort":25}},"expect":{"slideshoe":[-16,-3],"height":[70,86]}}],"probes":{"height":{"body":"platform","axis":"z"}},"jointIterations":240,"maxAnchorErrorMm":0.06},
+    "cycle":{"probes":{"height":{"body":"platform","axis":"z"}},"clearance":{"every":5},"jointIterations":240,"maxAnchorErrorMm":0.06,
+      "phases":[
+        {"seconds":0.55,"motors":{"slideshoe":{"speed":-30,"effort":25}},"expect":{"height":[82,83],"slideshoe":[-17,-16],"slidehead":[-17,-16]},"during":{"height":[65.75,83]}},
+        {"seconds":0.55,"motors":{"slideshoe":{"speed":30,"effort":25}},"expect":{"height":[65.75,66.25],"slideshoe":[-0.25,0.25],"slidehead":[-0.25,0.25]},"during":{"height":[65.75,83]}}
+      ]
+    }
+  },
   "functions":{"link()":"subtract(union(@arm(80,5,5,4),move([40,0,0],@shaft(10,5))),move([40,0,2],cylinder(2,10,20)))"}
 }

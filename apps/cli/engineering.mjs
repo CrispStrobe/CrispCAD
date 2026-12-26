@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {parseArgs} from 'node:util';
-import {resolve,join,extname} from 'node:path';
+import {resolve,join,extname,basename} from 'node:path';
 import {mkdir,readFile,writeFile,unlink} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {Box3,Vector3} from 'three';
@@ -18,7 +18,8 @@ export const help=()=>[
  'variants <source.cadcode> --vary name=1,2,3 [--vary ...] [--mechanical] [--sweep-all]',
  'validate <project> --mechanical [--checks file.json]',
  'clearance <project> [--sweep-all | --joint id] [--range min,max] [--clearance mm] [--steps n]',
- 'simulate <project> --scenario name|file.json [--cache directory] [--analytic]',
+ 'clearance <project> --scenario name|file.json [--every n] [--clearance mm] [--cache directory] [--plot file.svg]',
+ 'simulate <project> --scenario name|file.json [--cache directory] [--analytic] [--trace-every n] [--plot file.svg]',
  'manufacture <project> [--printer prusa-mini] [--min-wall mm] [--max-bridge mm] [--max-overhang deg] [--nozzle mm] [--spacing mm] [--gauges file.json]',
  'export <project> --kit [--out file.zip] [--objects a,b] [--notes text] [--non-commercial]',
  'render <project> [file.png] --studio [--section z] [--perspective] [--transparent a,b] [--explode factor]',
@@ -116,7 +117,7 @@ async function images(verb,kernel,out,doc,geometry,v,objects,scenario){
 export async function engineering(argv){
  const options={};
  for(const name of ['mechanical','sweep-all','studio','perspective','kit','non-commercial','dry-run','analytic','help'])options[name]={type:'boolean'};
- for(const name of ['locale','out','printer','min-wall','max-bridge','max-overhang','nozzle','spacing','gauges','checks','scenario','cache','views','size','section','explode','transparent','objects','frames','fps','joint','range','steps','clearance','notes'])options[name]={type:'string'};
+ for(const name of ['locale','out','every','trace-every','plot','printer','min-wall','max-bridge','max-overhang','nozzle','spacing','gauges','checks','scenario','cache','views','size','section','explode','transparent','objects','frames','fps','joint','range','steps','clearance','notes'])options[name]={type:'string'};
  for(const name of ['set','vary'])options[name]={type:'string',multiple:true,default:[]};
  const {values:v,positionals:[verb,file,target,...extra]}=parseArgs({args:argv,allowPositionals:true,options});
  requireThat(!v.locale||['en','de'].includes(v.locale),'locale');
@@ -127,10 +128,11 @@ export async function engineering(argv){
  const params=assignments(v.set),vary=assignments(v.vary);
  const view='out size views objects studio section perspective transparent explode';
  const motion='mechanical joint range clearance steps sweep-all checks';
+ const dynamics='scenario cache analytic trace-every plot';
  const print='printer min-wall spacing gauges objects max-bridge max-overhang nozzle';
  const allowed={
-  build:'out dry-run',variants:'vary mechanical sweep-all',validate:motion,clearance:motion,
-  simulate:'scenario cache analytic',manufacture:print,export:print+' out kit notes non-commercial',
+  build:'out dry-run',variants:'vary mechanical sweep-all',validate:motion,clearance:v.scenario!==undefined?dynamics+' every clearance':motion,
+  simulate:dynamics,manufacture:print,export:print+' out kit notes non-commercial',
   render:view,explode:view,animate:view+' joint range frames fps scenario analytic cache',
  };
  requireThat(Object.hasOwn(allowed,verb),'command');
@@ -159,7 +161,7 @@ export async function engineering(argv){
   }
   return {passed:results.every(r=>r.passed),results};
  }
- const review=(['validate','clearance'].includes(verb)&&!v.checks)||
+ const review=(['validate','clearance'].includes(verb)&&!v.checks&&v.scenario===undefined)||
   (['manufacture','export'].includes(verb)&&!v.gauges)||(v.scenario&&!v.scenario.endsWith('.json'));
  const model=await project(input,kernel,params,review),{doc,geometry,settings}=model;
  if(verb==='build'){
@@ -171,21 +173,37 @@ export async function engineering(argv){
  }
  if(!model.passed)return {passed:false,issues:model.issues};
  const objects=csv(v.objects);
- if(verb==='validate'||verb==='clearance'){
+ if(verb==='validate'||verb==='clearance'&&v.scenario===undefined){
   const checks=v.checks?await json(v.checks):settings.checks??{};
   if(v.range){requireThat(v.joint,'joint-required');checks.ranges={...checks.ranges,[v.joint]:csv(v.range).map(Number)};}
   return mechanical(kernel,doc,geometry,{checks,sweepAll:v['sweep-all']??(verb==='clearance'&&!v.joint),joint:v.joint,steps:numeric(v.steps),clearance:numeric(v.clearance,0)});
  }
  let scenario;
- if(verb==='simulate'||v.scenario){
+ if(verb==='simulate'||v.scenario!==undefined){
   const name=v.scenario;
   requireThat(name,'scenario-required');
   scenario=!name.endsWith('.json')&&Object.hasOwn(settings.scenarios??{},name)?settings.scenarios[name]:await json(name);
   requireThat(scenario?.phases,'scenario-phases');
  }
- if(verb==='simulate'){
+ if(verb==='simulate'||verb==='clearance'){
   const {simulate}=await import('./scenarios.mjs');
-  return simulate(kernel,doc,geometry,scenario,{cache:v.cache,analytic:v.analytic});
+  if(verb==='clearance'){
+   const settings=scenario.clearance??{};
+   requireThat(typeof settings==='object'&&!Array.isArray(settings),'scenario-clearance');
+   scenario={...scenario,clearance:{...settings,every:numeric(v.every,settings.every),gapMm:numeric(v.clearance,settings.gapMm)}};
+  }
+  requireThat(v.plot===undefined||extname(v.plot)==='.svg','plot-path');
+  const samples=[];
+  const report=await simulate(kernel,doc,geometry,scenario,{
+   cache:v.cache,analytic:v.analytic,traceEvery:numeric(v['trace-every']),
+   onSample:v.plot?sample=>samples.push(sample):undefined,
+  });
+  if(v.plot){
+   const {motionPlot}=await import('./motion-plot.mjs');
+   await writeNew(v.plot,motionPlot(doc.title+' · '+basename(v.scenario),scenario,report,samples));
+   report.plot=v.plot;
+  }
+  return report;
  }
  if(verb==='manufacture'||verb==='export'){
   const config={printer:v.printer,minWall:numeric(v['min-wall']),nozzle:numeric(v.nozzle),maxBridge:numeric(v['max-bridge']),maxOverhang:numeric(v['max-overhang']),spacing:numeric(v.spacing),objectIds:objects,checks:v.gauges?await json(v.gauges):settings.gauges,nonCommercial:v['non-commercial'],notes:v.notes};
