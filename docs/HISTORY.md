@@ -11,6 +11,21 @@ Newest first.
 
 ## 2026-12-26
 
+### Scenario clearance, motion plots and five cycle tests
+
+The [cycle review](MECHANICAL-REVIEW.md#check-a-complete-cycle) (`3e6f2324`) measures every solver tick, peak anchor and gear drift, phase extrema and
+optional intersections of the original meshes at solved poses. Velocity commands can ramp through
+reversals. Reusing the prepared shapes across scenarios preserves a fresh world for each run.
+The [benchmark notes](ENGINEERING.md#motion-review-after-the-first-pass) cover the arm clevis,
+printer bed hold, crank and lift convergence and derailleur reversal.
+
+All five short runs and five longer cycles passed. The cycles checked 1,288 solver readings and
+222 sampled poses, including jointed pairs. Maximum anchor error across those five cycles was
+0.0247 mm rounded up, below the 0.06 mm test threshold. All 25 tests in four targeted files,
+the physics type check, German string check and ten SVG parses passed. The full browser and
+unit suites were deferred under high machine load. No physical builds or continuous collision
+proofs were attempted.
+
 ### CAD Script assemblies, engineering checks and studio views
 
 The [assembly CLI and ten examples](ENGINEERING.md) in `72cfa391` add reusable templates, named frames,
