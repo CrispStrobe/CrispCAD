@@ -218,6 +218,12 @@ export async function createCodeHost(options={}){
    let info;try{info=await lstat(projectPath);}catch(error){if(error.code!=='ENOENT')throw error;}if(info){if(!info.isFile()||info.isSymbolicLink()||info.size>64*1024*1024)throw new Error(t('Choose a regular history-inclusive .bcad file of at most 64 MiB'));lastDisk=await readFile(projectPath);archive=new Uint8Array(lastDisk);}
   }
   if(!archive)archive=await appendPortableRevision(undefined,createDocument('Coded project'),'Opened project');
+  // Kit generators also write plain model JSON with a .bcad suffix. Keep
+  // revision one in memory until the first edit. Never flatten an archive.
+  else {
+   const raw=JSON.parse(new TextDecoder().decode(archive));
+   if(raw?.format==='brickwright-cad')archive=await appendPortableRevision(undefined,validateDocument(raw),'Opened project');
+  }
   metadata=await readPortableHistory(archive);session=createCadSession(metadata.readDocument(metadata.project.headId));remember(session.state.document,await geometry.evaluate(session.state.document));if(!lastDisk)await persist(archive);
  } catch(error){geometry.dispose();exact.dispose();await lockHandle?.close();if(lockHandle)await unlink(lockPath).catch(()=>{});if(error.code==='EEXIST')throw new Error(t`Project already has an MCP writer lock: ${lockPath}. Stop that writer, or inspect a stale lock before removing it.`);throw error;}
  // New programs are written in the current revision (ruled lofts); the session stores programs without a loft as revision 1.

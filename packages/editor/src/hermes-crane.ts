@@ -1,3 +1,4 @@
+import {splineGauge} from './robot-parts.js';
 import {addRobotElectronics} from './robot-electronics.js';
 // SPDX-License-Identifier: BSD-3-Clause
 // Original printable mechanics. Adafruit micro-servo 1143 derivatives retain their MIT provenance.
@@ -23,30 +24,34 @@ export const hermesCraneDimensions=Object.freeze({
 const program=(source:string):CodeProgram=>({version:1,language:'brickwright-cad-script',parameters:{},source:'// Original Hermes 3-axis bridge crane part; BSD-3-Clause. Millimetres.\n'+source.trim()+'\n'});
 
 export const hermesCranePartPrograms={
- gantry:program(`let deck=move([0,0,3],box(124,80,6));
-let leftPillar=move([-56,0,47],box(12,80,82));
-let rightPillar=move([56,0,47],box(12,80,82));
-let beam=move([0,0,84],box(100,24,8));
-return union(deck,leftPillar,rightPillar,beam);`),
+ gantry:program(`param web:mm=5;
+let apron=extrude(6,[[-68,-33],[-61,-40],[61,-40],[68,-33],[68,33],[61,40],[-61,40],[-68,33]]);
+let legs=forValues(x,[-58,58],forValues(s,[-1,1],hull(move([x,s*32,7],box(12,12,4)),move([x,s*21,84],box(9,8,8)))));
+let rails=forValues(y,[-21,21],union(move([0,y,84],box(122,web,12)),move([0,y,90],box(126,10,3))));
+let ties=forValues(x,[-58,58],move([x,0,80],box(10,44,6)));
+let anchors=forValues(x,[-45,45],forValues(y,[-31,31],move([x,y,3],cylinder(2,10,16))));
+return subtract(union(apron,legs,rails,ties),anchors);`),
 
- trolley:program(`return move([0,0,4],box(28,28,8));`),
+ trolley:program(`let crown=move([0,0,24],box(32,56,6));
+let well=move([0,0,14],box(26,30,28));
+let guides=forValues(x,[-9,9],move([x,0,15],box(4.5,10.5,36)));
+return subtract(union(crown,well),guides,move([0,0,16],box(9,16,36)));`),
 
- hookBar:program(`return move([0,0,4],box(20,28,8));`),
+ hookBar:program(`let plate=move([0,0,3],box(24,28,6));
+let bars=forValues(x,[-9,9],move([x,0,25],box(4,10,42)));
+return union(plate,bars);`),
 
- spreader:program(`let bar=move([0,0,4],box(36,10,8));
-let tip=move([13,0,4.5],box(8,22,9));
-return union(bar,tip);`),
+ spreader:program(`param reach:mm=14;
+let crosshead=hull(forValues(x,[-1,1],move([x*reach,0,5],cylinder(5,6,16))));
+let fingers=forValues(x,[-1,1],move([x*reach,0,4],box(5,21,8)));
+return subtract(union(crosshead,fingers),move([0,0,8],cylinder(2.65,8,24)));`),
 
- crate:program(`return move([0,0,8],box(16,16,16));`),
+ crate:program(`param wall:mm=2;
+let bin=move([0,0,8],box(17,18,16));
+let lips=forValues(z,[2,14],move([0,0,z],box(19,20,3)));
+return subtract(union(bin,lips),move([0,0,10],box(17 mm-wall*2,18 mm-wall*2,16)));`),
 
- fit:program(`let bar=move([0,0,2],box(68,22,4));
-let holes=union(
-  move([-22,0,2],cylinder(2.4,10,16)),
-  move([-8,0,2],cylinder(2.55,10,16)),
-  move([6,0,2],cylinder(2.7,10,16)),
-  move([22,0,2],box(20.3,8.3,10))
-);
-return subtract(bar,holes);`),
+ fit:program(splineGauge(4,10)),
 } as const;
 
 export type HermesCranePart=keyof typeof hermesCranePartPrograms;
@@ -61,33 +66,15 @@ const names:Record<HermesCranePart,string>={
 };
 
 const colors:Record<HermesCranePart,string>={
- gantry:'#115e59',
- trolley:'#0d9488',
- hookBar:'#14b8a6',
- spreader:'#e8ab47',
- crate:'#f59e0b',
+ gantry:'#30617a',
+ trolley:'#e7a434',
+ hookBar:'#6ac2c2',
+ spreader:'#ffd15e',
+ crate:'#dd6040',
  fit:'#e8ab47',
 };
 
-type CollisionPiece={positions:number[];indices:number[]};
-const boxPiece=(cx:number,cy:number,cz:number,sx:number,sy:number,sz:number):CollisionPiece=>{
- const x0=cx-sx/2,x1=cx+sx/2,y0=cy-sy/2,y1=cy+sy/2,z0=cz-sz/2,z1=cz+sz/2;
- return {
-  positions:[x0,y0,z0,x1,y0,z0,x1,y1,z0,x0,y1,z0,x0,y0,z1,x1,y0,z1,x1,y1,z1,x0,y1,z1],
-  indices:[0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7],
- };
-};
-
-const partCollisions:Partial<Record<HermesCranePart,CollisionPiece[]>>={
- gantry:[boxPiece(0,0,3,124,80,6),boxPiece(-56,0,47,12,80,82),boxPiece(56,0,47,12,80,82),boxPiece(0,0,84,100,24,8)],
- trolley:[boxPiece(0,0,4,28,28,8)],
- hookBar:[boxPiece(0,0,4,20,28,8)],
- spreader:[boxPiece(0,0,4,36,10,8),boxPiece(13,0,4.5,8,22,9)],
- crate:[boxPiece(0,0,8,16,16,16)],
-};
-
 function addPart(doc:CadDocument,part:HermesCranePart,id:string,position:Vec3,rotation:Vec3=[0,0,0],motion:'dynamic'|'static'='dynamic',friction=.15){
- const collisionAssembly=partCollisions[part]?.map(piece=>({positions:[...piece.positions],indices:[...piece.indices]}));
  const node:SolidNode={
   id,
   name:t(names[part]),
@@ -95,7 +82,7 @@ function addPart(doc:CadDocument,part:HermesCranePart,id:string,position:Vec3,ro
   program:structuredClone(hermesCranePartPrograms[part]),
   transform:{...identityTransform(),position,rotation},
   color:colors[part],
-  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction,restitution:.1,sourcePreset:HERMES_CRANE_ID,...(collisionAssembly?{collisionAssembly}:{})},
+  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction,restitution:.1,sourcePreset:HERMES_CRANE_ID},
  };
  doc.nodes[id]=node;
  doc.roots.push(id);
@@ -123,11 +110,11 @@ export function createHermesCraneDocument(id=HERMES_CRANE_ID):CadDocument{
  doc.id=id;
  doc.version=8;
  if(id==='robot-hermes-crane-print'){
-  addPart(doc,'gantry','gantry',[-10,-20,0]);
-  addPart(doc,'trolley','trolley',[75,35,0]);
-  addPart(doc,'hookBar','hook-bar',[75,0,0]);
-  addPart(doc,'spreader','spreader',[75,-35,0]);
-  addPart(doc,'crate','crate',[75,-70,0]);
+  addPart(doc,'gantry','gantry',[0,-40,0]);
+  addPart(doc,'trolley','trolley',[-48,36,0]);
+  addPart(doc,'hookBar','hook-bar',[-12,32,0]);
+  addPart(doc,'spreader','spreader',[24,32,0]);
+  addPart(doc,'crate','crate',[61,32,0]);
   return doc;
  }
 
@@ -135,10 +122,10 @@ export function createHermesCraneDocument(id=HERMES_CRANE_ID):CadDocument{
  doc.joints=[];
 
  addPart(doc,'gantry','gantry',[0,0,0],[0,0,0],'static',.08);
- addPart(doc,'trolley','trolley',[0,0,70]);
+ addPart(doc,'trolley','trolley',[0,0,71]);
  addPart(doc,'hookBar','hook-bar',[0,0,60]);
- addPart(doc,'spreader','spreader',[0,0,23]);
- addPart(doc,'crate','crate',[24,0,6.2],[0,0,0],'dynamic',.08);
+ addPart(doc,'spreader','spreader',[0,0,24.5]);
+ addPart(doc,'crate','crate',[25,0,6.2],[0,0,0],'dynamic',.08);
 
  const servoMotor=createMotorDocument('micro-servo-1143');
  doc.provenance={

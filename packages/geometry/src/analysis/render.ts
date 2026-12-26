@@ -31,13 +31,17 @@ export function encodePNG(width: number, height: number, rgba: Uint8Array): Uint
 export function renderBodies(bodies: readonly BodyMesh[], view: RenderView = 'iso', size = 512): Uint8Array {
   if (!RENDER_VIEWS.includes(view)) throw new RangeError('Unknown render view');
   if (!Number.isInteger(size) || size < 64 || size > 1024) throw new RangeError('Render size must be an integer from 64 to 1024');
+  // Four coverage samples per output pixel. Shade in the original sRGB
+  // palette and downsample once after all bodies have shared a depth test.
+  const outputSize = size;
+  size *= 2;
   const { eye, up } = VIEWS[view], d = norm(eye), right = norm(cross(up, d)), screenUp = cross(d, right), light = norm([0.4, -0.6, 1]);
   const drawn = bodies.filter(b => !b.hole && b.indices.length);
   let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
   for (const b of drawn) for (let i = 0; i < b.positions.length; i += 3) { const p = [b.positions[i], b.positions[i + 1], b.positions[i + 2]], u = dot(p, right), v = dot(p, screenUp); minU = Math.min(minU, u); maxU = Math.max(maxU, u); minV = Math.min(minV, v); maxV = Math.max(maxV, v); }
   const rgba = new Uint8Array(size * size * 4), depth = new Float64Array(size * size).fill(-Infinity);
   for (let i = 0; i < size * size; i++) rgba.set([238, 242, 247, 255], i * 4);
-  if (!drawn.length) return encodePNG(size, size, rgba);
+  if (!drawn.length) return encodePNG(outputSize, outputSize, rgba.subarray(0, outputSize * outputSize * 4));
   const span = Math.max(maxU - minU, maxV - minV, 1e-9), scale = size * 0.9 / span, cu = (minU + maxU) / 2, cv = (minV + maxV) / 2;
   for (const b of drawn) {
     const base = b.reference ? [150, 150, 150] : rgb(b.color), P = b.positions, I = b.indices;
@@ -61,5 +65,28 @@ export function renderBodies(bodies: readonly BodyMesh[], view: RenderView = 'is
       }
     }
   }
-  return encodePNG(size, size, rgba);
+  // A short depth cue separates nested parts of the same colour. Only
+  // darken the recessed side of a discontinuity, never the background.
+  const pixels = new Uint8Array(outputSize * outputSize * 4);
+  for (let y = 0; y < size; y += 2) for (let x = 0; x < size; x += 2) {
+    const dst = (y * outputSize + x) * 2;
+    let r = 0, g = 0, b = 0;
+    for (let j = 0; j < 4; j++) {
+      const k = (y + (j >> 1)) * size + x + (j & 1);
+      const z = depth[k];
+      let weight = 1;
+      if (Number.isFinite(z)) {
+        const nearer = Math.max(depth[k-1], depth[k+1], depth[k-size], depth[k+size]);
+        if ((nearer - z) * scale > 3) weight = 0.68;
+      }
+      r += rgba[4*k] * weight;
+      g += rgba[4*k+1] * weight;
+      b += rgba[4*k+2] * weight;
+    }
+    pixels[dst] = Math.round(r / 4);
+    pixels[dst+1] = Math.round(g / 4);
+    pixels[dst+2] = Math.round(b / 4);
+    pixels[dst+3] = 255;
+  }
+  return encodePNG(outputSize, outputSize, pixels);
 }

@@ -1,3 +1,4 @@
+import {splineGauge} from './robot-parts.js';
 import {addRobotElectronics} from './robot-electronics.js';
 // SPDX-License-Identifier: BSD-3-Clause
 // Original printable mechanics. Adafruit micro-servo 1143 derivatives retain their MIT provenance.
@@ -23,29 +24,34 @@ export const vectorPlotterDimensions=Object.freeze({
 const program=(source:string):CodeProgram=>({version:1,language:'brickwright-cad-script',parameters:{},source:'// Original Vector 3-axis XY plotter part; BSD-3-Clause. Millimetres.\n'+source.trim()+'\n'});
 
 export const vectorPlotterPartPrograms={
- frame:program(`let bed=move([0,0,3],box(120,120,6));
-let leftPost=move([-52,0,22],box(12,112,32));
-let rightPost=move([52,0,22],box(12,112,32));
-return union(bed,leftPost,rightPost);`),
+ frame:program(`param web:mm=5;
+let platen=extrude(6,[[-66,-54],[-60,-60],[60,-60],[66,-54],[66,54],[60,60],[-60,60],[-66,54]]);
+let rails=forValues(x,[-56,56],union(move([x,0,18],box(web,116,24)),move([x,0,31],box(10,116,3))));
+let windows=forRange(i,-2,2,1,move([0,i*21,18],rotate([0,90,0],cylinder(7,130,16))));
+let rule=forRange(i,-4,4,1,move([i*10,-54,6],box(1.5,7,2)));
+return subtract(union(platen,rails),windows,rule);`),
 
- bridge:program(`return move([0,0,4],box(88,16,8));`),
+ bridge:program(`let rail=move([0,-15,5],box(126,12,10));
+let shoes=forValues(x,[-56,56],move([x,-15,3],box(16,24,6)));
+let ways=forValues(x,[-56,56],move([x,-15,0],box(10.5,26,2)));
+return subtract(union(rail,shoes),ways);`),
 
- carriage:program(`return move([0,0,4],box(24,24,8));`),
+ carriage:program(`let bed=move([0,-1,4],box(26,46,8));
+let guards=forValues(x,[-10,10],move([x,4,14],box(4,30,14)));
+let way=move([0,-15,0],box(28,12.5,2));
+return subtract(union(bed,guards),way);`),
 
- penArm:program(`let arm=move([16,0,73],box(42,10,8));
-let stylus=move([33,0,34],box(8,8,68));
-return union(arm,stylus);`),
+ penArm:program(`param nib:mm=2;
+let link=hull(move([0,0,72],cylinder(6,6,20)),move([33,0,72],cylinder(5,6,20)));
+let pen=move([33,0,40],cylinder(4,66,16));
+let point=move([33,0,4],frustum(nib,4,8,16));
+let socket=move([0,0,69],cylinder(2.65,6,24));
+return subtract(union(link,pen,point),socket);`),
 
- token:program(`return move([0,0,6],box(12,12,12));`),
+ token:program(`let puck=move([0,0,5],cylinder(8,10,24));
+return subtract(puck,move([0,0,9],cylinder(5,4,24)));`),
 
- fit:program(`let bar=move([0,0,2],box(68,22,4));
-let holes=union(
-  move([-22,0,2],cylinder(2.4,10,16)),
-  move([-8,0,2],cylinder(2.55,10,16)),
-  move([6,0,2],cylinder(2.7,10,16)),
-  move([22,0,2],box(16.3,8.3,10))
-);
-return subtract(bar,holes);`),
+ fit:program(splineGauge(12,10)),
 } as const;
 
 export type VectorPlotterPart=keyof typeof vectorPlotterPartPrograms;
@@ -60,33 +66,15 @@ const names:Record<VectorPlotterPart,string>={
 };
 
 const colors:Record<VectorPlotterPart,string>={
- frame:'#312e81',
- bridge:'#4f46e5',
- carriage:'#6366f1',
- penArm:'#e8ab47',
- token:'#f59e0b',
+ frame:'#435778',
+ bridge:'#7161c6',
+ carriage:'#53c0c6',
+ penArm:'#ffb142',
+ token:'#ed6143',
  fit:'#e8ab47',
 };
 
-type CollisionPiece={positions:number[];indices:number[]};
-const boxPiece=(cx:number,cy:number,cz:number,sx:number,sy:number,sz:number):CollisionPiece=>{
- const x0=cx-sx/2,x1=cx+sx/2,y0=cy-sy/2,y1=cy+sy/2,z0=cz-sz/2,z1=cz+sz/2;
- return {
-  positions:[x0,y0,z0,x1,y0,z0,x1,y1,z0,x0,y1,z0,x0,y0,z1,x1,y0,z1,x1,y1,z1,x0,y1,z1],
-  indices:[0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7],
- };
-};
-
-const partCollisions:Partial<Record<VectorPlotterPart,CollisionPiece[]>>={
- frame:[boxPiece(0,0,3,120,120,6),boxPiece(-52,0,22,12,112,32),boxPiece(52,0,22,12,112,32)],
- bridge:[boxPiece(0,0,4,88,16,8)],
- carriage:[boxPiece(0,0,4,24,24,8)],
- penArm:[boxPiece(16,0,73,42,10,8),boxPiece(33,0,34,8,8,68)],
- token:[boxPiece(0,0,6,12,12,12)],
-};
-
 function addPart(doc:CadDocument,part:VectorPlotterPart,id:string,position:Vec3,rotation:Vec3=[0,0,0],motion:'dynamic'|'static'='dynamic',friction=.08){
- const collisionAssembly=partCollisions[part]?.map(piece=>({positions:[...piece.positions],indices:[...piece.indices]}));
  const node:SolidNode={
   id,
   name:t(names[part]),
@@ -94,7 +82,7 @@ function addPart(doc:CadDocument,part:VectorPlotterPart,id:string,position:Vec3,
   program:structuredClone(vectorPlotterPartPrograms[part]),
   transform:{...identityTransform(),position,rotation},
   color:colors[part],
-  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction,restitution:.1,sourcePreset:VECTOR_PLOTTER_ID,...(collisionAssembly?{collisionAssembly}:{})},
+  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction,restitution:.1,sourcePreset:VECTOR_PLOTTER_ID},
  };
  doc.nodes[id]=node;
  doc.roots.push(id);
@@ -122,11 +110,11 @@ export function createVectorPlotterDocument(id=VECTOR_PLOTTER_ID):CadDocument{
  doc.id=id;
  doc.version=8;
  if(id==='robot-vector-plotter-print'){
-  addPart(doc,'frame','frame',[-15,-20,0]);
-  addPart(doc,'bridge','bridge',[65,30,0]);
-  addPart(doc,'carriage','carriage',[65,0,0]);
-  addPart(doc,'penArm','pen-arm',[55,-35,0]);
-  addPart(doc,'token','token',[65,-65,0]);
+  addPart(doc,'frame','frame',[0,-29,0]);
+  addPart(doc,'bridge','bridge',[0,65,0]);
+  addPart(doc,'carriage','carriage',[-54,89,0]);
+  addPart(doc,'penArm','pen-arm',[0,85,0]);
+  addPart(doc,'token','token',[62,87,0]);
   return doc;
  }
 
@@ -135,8 +123,8 @@ export function createVectorPlotterDocument(id=VECTOR_PLOTTER_ID):CadDocument{
 
  addPart(doc,'frame','frame',[0,0,0],[0,0,0],'static',.06);
  addPart(doc,'bridge','bridge',[0,0,32]);
- addPart(doc,'carriage','carriage',[0,0,42]);
- addPart(doc,'penArm','pen-arm',[0,0,10]);
+ addPart(doc,'carriage','carriage',[0,0,41.5]);
+ addPart(doc,'penArm','pen-arm',[0,0,9]);
  addPart(doc,'token','token',[33,18,6.2],[0,0,0],'dynamic',.06);
 
  const servoMotor=createMotorDocument('micro-servo-1143');

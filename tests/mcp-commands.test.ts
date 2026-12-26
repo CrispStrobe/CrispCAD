@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {afterEach,expect,it} from 'vitest';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {execFile} from 'node:child_process';
@@ -52,4 +52,20 @@ it('offers the same vocabulary through the headless CLI',async()=>{
  const dry=JSON.parse((await cli('run',path,'box 1,1,1','--dry-run')).stdout);expect(dry.committed).toBe(false);
  expect((await readPortableHistory(await readFile(path))).revisions).toHaveLength(2);
  await expect(cli('run',path,'fit')).rejects.toMatchObject({stderr:expect.stringMatching(/interactive editor/)});
+},60000);
+
+it('renders a plain kit without rewriting it and retains the original as the first revision on edit',async()=>{
+ const folder=await mkdtemp(join(tmpdir(),'cad-kit-'));
+ cleanups.push(()=>rm(folder,{recursive:true,force:true}));
+ const project=join(folder,'assembly.bcad');
+ const raw=await readFile(resolve('examples/scout-tt-rover/scout-tt-fit-gauge.bcad'));
+ await writeFile(project,raw);
+ const host=await createCodeHost({project});
+ cleanups.push(()=>host.dispose());
+ expect((await host.call('cad_render',{size:128})).images).toHaveLength(1);
+ expect(await readFile(project)).toEqual(raw);
+ await host.call('cad_run_commands',{commands:'box 2,3,4',expectedRevision:1});
+ const history=await readPortableHistory(await readFile(project));
+ expect(history.revisions).toHaveLength(2);
+ expect(history.readDocument(history.revisions.find(r=>r.serial===1)!.id).roots).toEqual(JSON.parse(raw.toString()).roots);
 },60000);

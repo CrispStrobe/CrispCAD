@@ -1,3 +1,4 @@
+import {splineGauge} from './robot-parts.js';
 import {addRobotElectronics} from './robot-electronics.js';
 // SPDX-License-Identifier: BSD-3-Clause
 // Original printable mechanics. Adafruit micro-servo 1143 derivatives retain their MIT provenance.
@@ -22,31 +23,33 @@ export const zephyrConveyorDimensions=Object.freeze({
 const program=(source:string):CodeProgram=>({version:1,language:'brickwright-cad-script',parameters:{},source:'// Original Zephyr 3-axis sorting conveyor part; BSD-3-Clause. Millimetres.\n'+source.trim()+'\n'});
 
 export const zephyrConveyorPartPrograms={
- frame:program(`let bed=move([0,0,3],box(140,68,6));
-let northRail=move([0,26,12],box(136,4,12));
-let southRail=move([-16,-26,12],box(104,4,12));
-return union(bed,northRail,southRail);`),
+ frame:program(`param pitch:mm=10;
+let apron=extrude(6,[[-73,-28],[33,-28],[39,-43],[65,-43],[73,-35],[73,27],[67,33],[-67,33],[-73,27]]);
+let rails=forValues(y,[-24,24],move([-18,y,11],box(106,4,10)));
+let bearings=forValues(y,[-23,23],hull(move([22,y,11],box(18,6,8)),move([22,y,28],rotate([90,0,0],cylinder(6,6,20)))));
+let axle=move([22,0,28],rotate([90,0,0],cylinder(3.3,60,20)));
+let slots=forRange(i,0,12,1,move([-60 mm+i*pitch,0,6],box(2,34,2)));
+return subtract(union(apron,rails,bearings),axle,slots);`),
 
- pusher:program(`return move([0,0,7],box(12,22,14));`),
+ pusher:program(`let shoe=move([0,0,2],box(17,36,4));
+let blade=move([6,0,8],box(5,38,12));
+let braces=forValues(y,[-14,14],hull(move([-7,y,3],box(2,4,2)),move([5,y,13],box(2,4,2))));
+return union(shoe,blade,braces);`),
 
- paddleWheel:program(`let horiz=move([0,0,14],box(28,12,14));
-let vert=move([0,0,14],box(14,12,28));
-return union(horiz,vert);`),
+ paddleWheel:program(`let axle=rotate([90,0,0],cylinder(3,54,20));
+let boss=rotate([90,0,0],cylinder(6,31,24));
+let paddles=forRange(i,0,270,90,rotate([0,i,0],move([0,0,9],box(4,30,10))));
+return move([0,0,14],union(axle,boss,paddles));`),
 
- diverter:program(`let arm=move([0,14,28],box(8,34,8));
-let fin=move([0,27,12],box(8,8,24));
-return union(arm,fin);`),
+ diverter:program(`let arm=hull(move([0,0,27],cylinder(6,6,20)),move([0,32,27],cylinder(4,6,20)));
+let blade=move([0,32,13],box(5,15,26));
+return subtract(union(arm,blade),move([0,0,25],cylinder(2.65,5,24)));`),
 
- parcel:program(`return move([0,0,7],box(14,14,14));`),
+ parcel:program(`let carton=move([0,0,6.5],box(15,18,13));
+let band=move([0,0,7],box(4,19,14));
+return union(carton,band);`),
 
- fit:program(`let bar=move([0,0,2],box(68,22,4));
-let holes=union(
-  move([-22,0,2],cylinder(2.4,10,16)),
-  move([-8,0,2],cylinder(2.55,10,16)),
-  move([6,0,2],cylinder(2.7,10,16)),
-  move([22,0,2],box(14.3,14.3,10))
-);
-return subtract(bar,holes);`),
+ fit:program(splineGauge(5,12)),
 } as const;
 
 export type ZephyrConveyorPart=keyof typeof zephyrConveyorPartPrograms;
@@ -61,33 +64,15 @@ const names:Record<ZephyrConveyorPart,string>={
 };
 
 const colors:Record<ZephyrConveyorPart,string>={
- frame:'#0369a1',
- pusher:'#e8ab47',
- paddleWheel:'#38bdf8',
- diverter:'#0ea5e9',
- parcel:'#f59e0b',
+ frame:'#36576f',
+ pusher:'#e86630',
+ paddleWheel:'#1eb5b4',
+ diverter:'#f7b342',
+ parcel:'#db9863',
  fit:'#e8ab47',
 };
 
-type CollisionPiece={positions:number[];indices:number[]};
-const boxPiece=(cx:number,cy:number,cz:number,sx:number,sy:number,sz:number):CollisionPiece=>{
- const x0=cx-sx/2,x1=cx+sx/2,y0=cy-sy/2,y1=cy+sy/2,z0=cz-sz/2,z1=cz+sz/2;
- return {
-  positions:[x0,y0,z0,x1,y0,z0,x1,y1,z0,x0,y1,z0,x0,y0,z1,x1,y0,z1,x1,y1,z1,x0,y1,z1],
-  indices:[0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7],
- };
-};
-
-const partCollisions:Partial<Record<ZephyrConveyorPart,CollisionPiece[]>>={
- frame:[boxPiece(0,0,3,140,68,6),boxPiece(0,26,12,136,4,12),boxPiece(-16,-26,12,104,4,12)],
- pusher:[boxPiece(0,0,7,12,22,14)],
- paddleWheel:[boxPiece(0,0,14,28,12,14),boxPiece(0,0,14,14,12,28)],
- diverter:[boxPiece(0,14,28,8,34,8),boxPiece(0,27,12,8,8,24)],
- parcel:[boxPiece(0,0,7,14,14,14)],
-};
-
 function addPart(doc:CadDocument,part:ZephyrConveyorPart,id:string,position:Vec3,rotation:Vec3=[0,0,0],motion:'dynamic'|'static'='dynamic',friction=.15){
- const collisionAssembly=partCollisions[part]?.map(piece=>({positions:[...piece.positions],indices:[...piece.indices]}));
  const node:SolidNode={
   id,
   name:t(names[part]),
@@ -95,7 +80,7 @@ function addPart(doc:CadDocument,part:ZephyrConveyorPart,id:string,position:Vec3
   program:structuredClone(zephyrConveyorPartPrograms[part]),
   transform:{...identityTransform(),position,rotation},
   color:colors[part],
-  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction,restitution:.1,sourcePreset:ZEPHYR_CONVEYOR_ID,...(collisionAssembly?{collisionAssembly}:{})},
+  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction,restitution:.1,sourcePreset:ZEPHYR_CONVEYOR_ID},
  };
  doc.nodes[id]=node;
  doc.roots.push(id);
@@ -123,11 +108,11 @@ export function createZephyrConveyorDocument(id=ZEPHYR_CONVEYOR_ID):CadDocument{
  doc.id=id;
  doc.version=8;
  if(id==='robot-zephyr-conveyor-print'){
-  addPart(doc,'frame','frame',[0,-30,0]);
-  addPart(doc,'pusher','pusher',[-45,35,0]);
-  addPart(doc,'paddleWheel','paddle-wheel',[-10,35,0]);
-  addPart(doc,'diverter','diverter',[30,35,0]);
-  addPart(doc,'parcel','parcel',[65,35,0]);
+  addPart(doc,'frame','frame',[0,-35,0]);
+  addPart(doc,'pusher','pusher',[-60,37,0]);
+  addPart(doc,'paddleWheel','paddle-wheel',[-30,44,0]);
+  addPart(doc,'diverter','diverter',[3,20,0]);
+  addPart(doc,'parcel','parcel',[34,35,0]);
   return doc;
  }
 
@@ -135,9 +120,9 @@ export function createZephyrConveyorDocument(id=ZEPHYR_CONVEYOR_ID):CadDocument{
  doc.joints=[];
 
  addPart(doc,'frame','frame',[0,0,0],[0,0,0],'static',.04);
- addPart(doc,'pusher','pusher',[-48,0,8]);
+ addPart(doc,'pusher','pusher',[-48,0,6.25]);
  addPart(doc,'paddleWheel','paddle-wheel',[22,0,14]);
- addPart(doc,'diverter','diverter',[50,-34,11]);
+ addPart(doc,'diverter','diverter',[50,-34,10]);
  addPart(doc,'parcel','parcel',[-26,0,6.2],[0,0,0],'dynamic',.04);
 
  const servoMotor=createMotorDocument('micro-servo-1143');

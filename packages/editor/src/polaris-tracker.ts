@@ -1,3 +1,4 @@
+import {splineGauge} from './robot-parts.js';
 import {addRobotElectronics} from './robot-electronics.js';
 // SPDX-License-Identifier: BSD-3-Clause
 // Original printable mechanics. Adafruit micro-servo 1143 derivatives retain their MIT provenance.
@@ -23,30 +24,36 @@ export const polarisTrackerDimensions=Object.freeze({
 const program=(source:string):CodeProgram=>({version:1,language:'brickwright-cad-script',parameters:{},source:'// Original Polaris 3-axis pan-tilt tracker part; BSD-3-Clause. Millimetres.\n'+source.trim()+'\n'});
 
 export const polarisTrackerPartPrograms={
- railBase:program(`let bed=move([0,0,3],box(124,52,6));
-let leftStop=move([-58,0,12],box(8,36,12));
-let rightStop=move([58,0,12],box(8,36,12));
-let pedestal=move([38,18,35],box(16,16,58));
-return union(bed,leftStop,rightStop,pedestal);`),
+ railBase:program(`param gauge:mm=26;
+let plinth=extrude(6,[[-64,-19],[-57,-26],[57,-26],[64,-19],[64,19],[57,26],[-57,26],[-64,19]]);
+let tracks=forValues(s,[-1,1],move([0,s*gauge/2,8],box(112,5,4)));
+let stops=forValues(x,[-58,58],move([x,0,11],box(6,36,10)));
+let beacon=hull(move([54,19,14],box(14,12,4)),move([54,19,62],box(10,10,4)));
+let slots=forRange(x,-40,40,16,move([x,0,3],box(6,10,10)));
+return subtract(union(plinth,tracks,stops,beacon),slots);`),
 
- carriage:program(`return move([0,0,4],box(32,36,8));`),
+ carriage:program(`let sled=move([0,0,4],box(34,44,8));
+let channels=forValues(y,[-13,13],move([0,y,0],box(40,5.5,5)));
+let ears=forValues(x,[-10,10],move([x,4,13],box(5,32,12)));
+return subtract(union(sled,ears),channels);`),
 
- yoke:program(`let floor=move([0,0,3],box(24,32,6));
-let sideArm=move([0,-16,19],box(16,6,26));
-return union(floor,sideArm);`),
+ yoke:program(`let foot=move([0,-3,3],box(22,39,6));
+let cheeks=forValues(x,[-9,9],hull(move([x,-6,5],box(4,32,3)),move([x,-10,28],box(4,14,4))));
+let shelf=move([0,-5,9],box(18,26,6));
+return subtract(union(foot,cheeks,shelf),cylinder(2.65,5,24));`),
 
- sensorHead:program(`return move([0,0,6],box(32,12,12));`),
+ sensorHead:program(`param lens:mm=6;
+let shell=move([5,0,8],box(24,16,16));
+let objective=move([21,0,8],rotate([0,90,0],cylinder(lens,10,24)));
+let recess=move([26,0,8],rotate([0,90,0],cylinder(lens-2 mm,5,24)));
+let socket=move([0,-8,8],rotate([90,0,0],cylinder(2.65,6,20)));
+return subtract(union(shell,objective),recess,socket);`),
 
- beaconTarget:program(`return move([0,0,6],box(12,12,12));`),
+ beaconTarget:program(`let foot=move([0,0,2],cylinder(7,4,20));
+let lamp=move([0,0,8],frustum(6,4,10,20));
+return union(foot,lamp);`),
 
- fit:program(`let bar=move([0,0,2],box(68,22,4));
-let holes=union(
-  move([-22,0,2],cylinder(2.4,10,16)),
-  move([-8,0,2],cylinder(2.55,10,16)),
-  move([6,0,2],cylinder(2.7,10,16)),
-  move([22,0,2],box(12.3,12.3,10))
-);
-return subtract(bar,holes);`),
+ fit:program(splineGauge(5,4)),
 } as const;
 
 export type PolarisTrackerPart=keyof typeof polarisTrackerPartPrograms;
@@ -61,33 +68,15 @@ const names:Record<PolarisTrackerPart,string>={
 };
 
 const colors:Record<PolarisTrackerPart,string>={
- railBase:'#155e75',
- carriage:'#0891b2',
- yoke:'#06b6d4',
- sensorHead:'#e8ab47',
- beaconTarget:'#f59e0b',
+ railBase:'#33536b',
+ carriage:'#2b9994',
+ yoke:'#50c9ba',
+ sensorHead:'#ffbb45',
+ beaconTarget:'#ff643e',
  fit:'#e8ab47',
 };
 
-type CollisionPiece={positions:number[];indices:number[]};
-const boxPiece=(cx:number,cy:number,cz:number,sx:number,sy:number,sz:number):CollisionPiece=>{
- const x0=cx-sx/2,x1=cx+sx/2,y0=cy-sy/2,y1=cy+sy/2,z0=cz-sz/2,z1=cz+sz/2;
- return {
-  positions:[x0,y0,z0,x1,y0,z0,x1,y1,z0,x0,y1,z0,x0,y0,z1,x1,y0,z1,x1,y1,z1,x0,y1,z1],
-  indices:[0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7],
- };
-};
-
-const partCollisions:Partial<Record<PolarisTrackerPart,CollisionPiece[]>>={
- railBase:[boxPiece(0,0,3,124,52,6),boxPiece(-58,0,12,8,36,12),boxPiece(58,0,12,8,36,12),boxPiece(38,18,35,16,16,58)],
- carriage:[boxPiece(0,0,4,32,36,8)],
- yoke:[boxPiece(0,0,3,24,32,6),boxPiece(0,-16,19,16,6,26)],
- sensorHead:[boxPiece(0,0,6,32,12,12)],
- beaconTarget:[boxPiece(0,0,6,12,12,12)],
-};
-
 function addPart(doc:CadDocument,part:PolarisTrackerPart,id:string,position:Vec3,rotation:Vec3=[0,0,0],motion:'dynamic'|'static'='dynamic',friction=.15){
- const collisionAssembly=partCollisions[part]?.map(piece=>({positions:[...piece.positions],indices:[...piece.indices]}));
  const node:SolidNode={
   id,
   name:t(names[part]),
@@ -95,7 +84,7 @@ function addPart(doc:CadDocument,part:PolarisTrackerPart,id:string,position:Vec3
   program:structuredClone(polarisTrackerPartPrograms[part]),
   transform:{...identityTransform(),position,rotation},
   color:colors[part],
-  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction,restitution:.1,sourcePreset:POLARIS_TRACKER_ID,...(collisionAssembly?{collisionAssembly}:{})},
+  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction,restitution:.1,sourcePreset:POLARIS_TRACKER_ID},
  };
  doc.nodes[id]=node;
  doc.roots.push(id);
@@ -124,10 +113,10 @@ export function createPolarisTrackerDocument(id=POLARIS_TRACKER_ID):CadDocument{
  doc.version=8;
  if(id==='robot-polaris-tracker-print'){
   addPart(doc,'railBase','rail-base',[0,-25,0]);
-  addPart(doc,'carriage','carriage',[-45,35,0]);
-  addPart(doc,'yoke','yoke',[0,35,0]);
-  addPart(doc,'sensorHead','sensor-head',[40,35,0]);
-  addPart(doc,'beaconTarget','beacon-target',[70,35,0]);
+  addPart(doc,'carriage','carriage',[-58,38,0]);
+  addPart(doc,'yoke','yoke',[-22,38,0]);
+  addPart(doc,'sensorHead','sensor-head',[7,38,0]);
+  addPart(doc,'beaconTarget','beacon-target',[55,38,0]);
   return doc;
  }
 
@@ -137,8 +126,8 @@ export function createPolarisTrackerDocument(id=POLARIS_TRACKER_ID):CadDocument{
  addPart(doc,'railBase','rail-base',[0,0,0],[0,0,0],'static',.1);
  addPart(doc,'carriage','carriage',[0,0,8]);
  addPart(doc,'yoke','yoke',[0,0,45]);
- addPart(doc,'sensorHead','sensor-head',[10,18,66]);
- addPart(doc,'beaconTarget','beacon-target',[38,18,64.2],[0,0,0],'dynamic',.08);
+ addPart(doc,'sensorHead','sensor-head',[0,18,70]);
+ addPart(doc,'beaconTarget','beacon-target',[54,19,64.2],[0,0,0],'dynamic',.08);
 
  const servoMotor=createMotorDocument('micro-servo-1143');
  doc.provenance={
@@ -179,7 +168,7 @@ export function createPolarisTrackerDocument(id=POLARIS_TRACKER_ID):CadDocument{
  const tiltLimit=polarisTrackerDimensions.tiltLimitDeg*deg;
 
  addServo('pan','Pan yaw servo','B',[0,0,16],[0,0,0],[0,0,43.18],[0,0,1],[-panLimit,panLimit],'carriage','yoke');
- addServo('tilt','Tilt pitch servo','C',[0,-18,72],[-90,0,0],[0,9.18,72],[0,1,0],[-tiltLimit,tiltLimit],'yoke','sensor-head');
+ addServo('tilt','Tilt pitch servo','C',[0,-18,78],[-90,0,0],[0,9.18,78],[0,1,0],[-tiltLimit,tiltLimit],'yoke','sensor-head');
 
  addRobotElectronics(doc);
  doc.tracers=[{id:'beacon-path',bodyId:'beacon-target',point:[0,0,6],color:'#f59e0b'}];

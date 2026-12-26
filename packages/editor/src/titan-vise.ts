@@ -1,3 +1,4 @@
+import {splineGauge} from './robot-parts.js';
 import {addRobotElectronics} from './robot-electronics.js';
 // SPDX-License-Identifier: BSD-3-Clause
 // Original printable mechanics. Adafruit micro-servo 1143 derivatives retain their MIT provenance.
@@ -16,33 +17,49 @@ export const titanViseCatalog=[
 export const isTitanVise=(id:string)=>titanViseCatalog.some(p=>p.id===id);
 export const titanViseDimensions=Object.freeze({
  indexerLimitDeg:120,
- jawLimitsMm:[0,16] as const,
+ jawLimitsMm:[0,17] as const,
 });
 
 const program=(source:string):CodeProgram=>({version:1,language:'brickwright-cad-script',parameters:{},source:'// Original Titan 3-axis rotary vise part; BSD-3-Clause. Millimetres.\n'+source.trim()+'\n'});
 
 export const titanVisePartPrograms={
- base:program(`let deck=move([0,0,3],box(120,84,6));
-let leftPillar=move([-48,0,18],box(12,36,24));
-let rightPillar=move([48,0,18],box(12,36,24));
-return union(deck,leftPillar,rightPillar);`),
+ base:program(`param bolt:mm=1.8;
+let shoe=extrude(6,[[-60,-30],[-48,-42],[48,-42],[60,-30],[60,30],[48,42],[-48,42],[-60,30]]);
+let skirt=move([0,0,17],frustum(35,25,22,32));
+let race=move([0,0,31],cylinder(27,6,40));
+let pocket=move([0,5,21],box(13,33,31));
+let bolts=forValues(x,[-47,47],forValues(y,[-29,29],move([x,y,3],cylinder(bolt,10,16))));
+let keys=forRange(i,0,330,30,rotate([0,0,i],move([26,0,32],box(4,2,5))));
+return subtract(union(shoe,skirt,race),pocket,bolts,keys);`),
 
- rotaryBed:program(`return move([0,0,3],cylinder(22,6,24));`),
+ rotaryBed:program(`param rail:mm=4;
+let slide=extrude(6,[[-43,-16],[-39,-20],[39,-20],[43,-16],[43,16],[39,20],[-39,20],[-43,16]]);
+let boss=move([0,0,3],cylinder(26,6,40));
+let rails=forValues(y,[-12,12],move([0,y,7],box(82,rail,2)));
+let socket=move([0,0,0],cylinder(2.65,5,24));
+return subtract(union(slide,boss,rails),socket,cylinder(1.1,16,16));`),
 
- jawLeft:program(`return move([0,0,6],box(16,22,12));`),
+ jawLeft:program(`param tooth:mm=1.2;
+let shoe=move([0,0,2],box(16,35,4));
+let cheek=move([-2,0,10],box(12,27,14));
+let pad=move([5,0,11],box(6,27,12));
+let grooves=forRange(i,-3,3,1,move([8,i*3.5,11],rotate([0,0,45],box(tooth,tooth,16))));
+let ways=forValues(y,[-12,12],move([0,y,1],box(20,4.5,3)));
+return subtract(union(shoe,cheek,pad),grooves,ways);`),
 
- jawRight:program(`return move([0,0,6],box(16,22,12));`),
+ jawRight:program(`param tooth:mm=1.2;
+let shoe=move([0,0,2],box(16,35,4));
+let cheek=move([-2,0,10],box(12,27,14));
+let pad=move([5,0,11],box(6,27,12));
+let grooves=forRange(i,-3,3,1,move([8,i*3.5,11],rotate([0,0,45],box(tooth,tooth,16))));
+let ways=forValues(y,[-12,12],move([0,y,1],box(20,4.5,3)));
+return subtract(union(shoe,cheek,pad),grooves,ways);`),
 
- workpiece:program(`return move([0,0,7],box(16,16,14));`),
+ workpiece:program(`param bore:mm=3;
+let stock=extrude(18,[[-8,-5],[-5,-8],[5,-8],[8,-5],[8,5],[5,8],[-5,8],[-8,5]]);
+return subtract(stock,move([0,0,9],cylinder(bore,24,24)));`),
 
- fit:program(`let bar=move([0,0,2],box(68,22,4));
-let holes=union(
-  move([-22,0,2],cylinder(2.4,10,16)),
-  move([-8,0,2],cylinder(2.55,10,16)),
-  move([6,0,2],cylinder(2.7,10,16)),
-  move([22,0,2],box(16.3,16.3,10))
-);
-return subtract(bar,holes);`),
+ fit:program(splineGauge(4,2)),
 } as const;
 
 export type TitanVisePart=keyof typeof titanVisePartPrograms;
@@ -57,33 +74,15 @@ const names:Record<TitanVisePart,string>={
 };
 
 const colors:Record<TitanVisePart,string>={
- base:'#9a3412',
- rotaryBed:'#ea580c',
- jawLeft:'#fb923c',
- jawRight:'#fdba74',
- workpiece:'#f59e0b',
+ base:'#374f66',
+ rotaryBed:'#bd5229',
+ jawLeft:'#ffa348',
+ jawRight:'#ffa348',
+ workpiece:'#8cc5cc',
  fit:'#e8ab47',
 };
 
-type CollisionPiece={positions:number[];indices:number[]};
-const boxPiece=(cx:number,cy:number,cz:number,sx:number,sy:number,sz:number):CollisionPiece=>{
- const x0=cx-sx/2,x1=cx+sx/2,y0=cy-sy/2,y1=cy+sy/2,z0=cz-sz/2,z1=cz+sz/2;
- return {
-  positions:[x0,y0,z0,x1,y0,z0,x1,y1,z0,x0,y1,z0,x0,y0,z1,x1,y0,z1,x1,y1,z1,x0,y1,z1],
-  indices:[0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7],
- };
-};
-
-const partCollisions:Partial<Record<TitanVisePart,CollisionPiece[]>>={
- base:[boxPiece(0,0,3,120,84,6),boxPiece(-48,0,18,12,36,24),boxPiece(48,0,18,12,36,24)],
- rotaryBed:[boxPiece(0,0,3,36,36,6)],
- jawLeft:[boxPiece(0,0,6,16,22,12)],
- jawRight:[boxPiece(0,0,6,16,22,12)],
- workpiece:[boxPiece(0,0,7,16,16,14)],
-};
-
 function addPart(doc:CadDocument,part:TitanVisePart,id:string,position:Vec3,rotation:Vec3=[0,0,0],motion:'dynamic'|'static'='dynamic',friction=.35){
- const collisionAssembly=partCollisions[part]?.map(piece=>({positions:[...piece.positions],indices:[...piece.indices]}));
  const node:SolidNode={
   id,
   name:t(names[part]),
@@ -91,7 +90,7 @@ function addPart(doc:CadDocument,part:TitanVisePart,id:string,position:Vec3,rota
   program:structuredClone(titanVisePartPrograms[part]),
   transform:{...identityTransform(),position,rotation},
   color:colors[part],
-  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction,restitution:.1,sourcePreset:TITAN_VISE_ID,...(collisionAssembly?{collisionAssembly}:{})},
+  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction,restitution:.1,sourcePreset:TITAN_VISE_ID},
  };
  doc.nodes[id]=node;
  doc.roots.push(id);
@@ -120,10 +119,10 @@ export function createTitanViseDocument(id=TITAN_VISE_ID):CadDocument{
  doc.version=8;
  if(id==='robot-titan-vise-print'){
   addPart(doc,'base','base',[0,-40,0]);
-  addPart(doc,'rotaryBed','rotary-bed',[-40,35,0]);
-  addPart(doc,'jawLeft','jaw-left',[10,35,0]);
-  addPart(doc,'jawRight','jaw-right',[40,35,0]);
-  addPart(doc,'workpiece','workpiece',[70,35,0]);
+  addPart(doc,'rotaryBed','rotary-bed',[-24,36,0]);
+  addPart(doc,'jawLeft','jaw-left',[34,35,0]);
+  addPart(doc,'jawRight','jaw-right',[56,35,0]);
+  addPart(doc,'workpiece','workpiece',[78,35,0]);
   return doc;
  }
 
@@ -132,8 +131,8 @@ export function createTitanViseDocument(id=TITAN_VISE_ID):CadDocument{
 
  addPart(doc,'base','base',[0,0,0],[0,0,0],'static',.2);
  addPart(doc,'rotaryBed','rotary-bed',[0,0,35],[0,0,0],'dynamic',.4);
- addPart(doc,'jawLeft','jaw-left',[-30,0,42],[0,0,0],'dynamic',.45);
- addPart(doc,'jawRight','jaw-right',[30,0,42],[0,0,0],'dynamic',.45);
+ addPart(doc,'jawLeft','jaw-left',[-33,0,41.2],[0,0,0],'dynamic',.45);
+ addPart(doc,'jawRight','jaw-right',[33,0,41.2],[0,0,180],'dynamic',.45);
  addPart(doc,'workpiece','workpiece',[0,0,41.2],[0,0,0],'dynamic',.4);
 
  const servoMotor=createMotorDocument('micro-servo-1143');
@@ -165,13 +164,13 @@ export function createTitanViseDocument(id=TITAN_VISE_ID):CadDocument{
  doc.joints!.push(indexerJoint);
  fixed(doc,'indexer-shaft','rotary-bed');
 
- const leftSlider=jointAtWorldFrame(doc,'slider','base','jaw-left',[-30,0,48],[1,0,0]);
+ const leftSlider=jointAtWorldFrame(doc,'slider','rotary-bed','jaw-left',[-33,0,48],[1,0,0]);
  leftSlider.id='jaw-left-b';
  leftSlider.limits=[...titanViseDimensions.jawLimitsMm];
  leftSlider.control={port:'B'};
  doc.joints!.push(leftSlider);
 
- const rightSlider=jointAtWorldFrame(doc,'slider','base','jaw-right',[30,0,48],[-1,0,0]);
+ const rightSlider=jointAtWorldFrame(doc,'slider','rotary-bed','jaw-right',[33,0,48],[-1,0,0]);
  rightSlider.id='jaw-right-c';
  rightSlider.limits=[...titanViseDimensions.jawLimitsMm];
  rightSlider.control={port:'C'};
@@ -198,8 +197,8 @@ export function titanVisePreview(id:string):THREE.BufferGeometry{
   geometries.push(
    new THREE.BoxGeometry(120,84,6).translate(0,0,3),
    new THREE.CylinderGeometry(22,22,6,20).rotateX(Math.PI/2).translate(0,0,38),
-   new THREE.BoxGeometry(16,22,12).translate(-30,0,48),
-   new THREE.BoxGeometry(16,22,12).translate(30,0,48),
+   new THREE.BoxGeometry(16,22,12).translate(-33,0,48),
+   new THREE.BoxGeometry(16,22,12).translate(33,0,48),
    new THREE.BoxGeometry(16,16,14).translate(0,0,48.2),
   );
  }
