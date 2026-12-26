@@ -6,6 +6,8 @@ const place=(x:number,y=0,z=0)=>({transform:{position:[x,y,z] as [number,number,
 
 test('corners get soft shadows once the view stands still',async({page},info)=>{
  test.setTimeout(150_000);const m=modelling(page,info);
+ // Chosen, since they are off by themselves without a graphics chip, as here.
+ await page.addInitScript(()=>{if(localStorage.getItem('brickwright-cad:view:soft-shadows')===null)localStorage.setItem('brickwright-cad:view:soft-shadows','true');});
  await openModel(page,session=>{
   session.add({kind:'box',size:[80,60,10]},{name:'Base',...place(0,0,5)});session.add({kind:'cylinder',radius:12,height:30,segments:64},{name:'Post',...place(-18,0,25)});
   const block=session.add({kind:'box',size:[24,40,24]},{name:'Block',...place(24,0,22)}),bore=session.add({kind:'cylinder',radius:7,height:60,segments:64},{name:'Bore',...place(24,0,22)});session.combine('subtract',[block,bore]);session.select([]);
@@ -26,4 +28,14 @@ test('corners get soft shadows once the view stands still',async({page},info)=>{
   canvas.dispatchEvent(new WheelEvent('wheel',{deltaY:-120,bubbles:true,cancelable:true,clientX:400,clientY:400}));await gone;
  });
  await settled();await page.screenshot({path:info.outputPath('close.png')});
+});
+test('without a graphics chip and without a choice there are none, and the settings say so',async({page},info)=>{
+ test.setTimeout(150_000);const m=modelling(page,info);
+ await openModel(page,session=>{session.add({kind:'box',size:[80,60,10]},{name:'Base',...place(0,0,5)});session.add({kind:'cylinder',radius:12,height:30,segments:64},{name:'Post',...place(-18,0,25)});session.select([]);});
+ const software=await page.evaluate(()=>{const gl=document.createElement('canvas').getContext('webgl2')!,names=gl.getExtension('WEBGL_debug_renderer_info');return /swiftshader|llvmpipe/i.test(String(gl.getParameter(names?names.UNMASKED_RENDERER_WEBGL:gl.RENDERER)));});
+ test.skip(!software,'this browser has a graphics chip');
+ await page.waitForTimeout(2000);await expect(m.canvas).toHaveAttribute('data-soft-shadows','false');
+ await m.press(page.getByLabel('Application menu',{exact:true}));await m.press(page.getByRole('button',{name:'Settings…',exact:true}));
+ const choice=page.getByRole('dialog',{name:'Settings'}).getByLabel('Soft shadows');await expect(choice).toHaveValue('false');
+ await choice.selectOption('true');await expect(m.canvas).toHaveAttribute('data-soft-shadows','true',{timeout:30_000});
 });

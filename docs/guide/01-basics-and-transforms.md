@@ -48,4 +48,4 @@
   paint "Housing" none
   ```
 - **Files:** 3MF and STEP keep the colours of faces, and STEP and FreeCAD files bring theirs along. OBJ keeps one colour per body. Finishes stay in the project. Two flush faces that are joined become one face with one colour.
-- **Soft shadows:** Once the view stands still, corners and the places where bodies meet get a soft shadow. Settings › *Soft shadows* turns it off.
+- **Soft shadows:** Once the view stands still, corners and the places where bodies meet get a soft shadow. Settings › *Soft shadows* turns it off. On a computer without a graphics chip they are off until you turn them on there.

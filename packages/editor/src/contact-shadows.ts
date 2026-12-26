@@ -8,6 +8,13 @@ type Body=T.Mesh<T.BufferGeometry,T.Material>;
 type Camera=T.PerspectiveCamera|T.OrthographicCamera;
 /** How long the view stands still before the shadows come, in ms. */
 export const SHADOW_DELAY=180;
+/** The longest such wait: longer than a slow device takes from one picture of a moving model to the next. */
+export const LONGEST_SHADOW_DELAY=SHADOW_DELAY*8;
+/**
+ * The next wait, after shadows that were seen for `seen` ms. Where a picture takes longer than the wait, a moving model looks still
+ * between two of them, and each would get shadows only to lose them again: then wait longer, until they last.
+ */
+export const nextShadowDelay=(delay:number,seen:number)=>seen<1000?Math.min(delay*2,LONGEST_SHADOW_DELAY):SHADOW_DELAY;
 /** A layer nothing else uses: the camera looks at it to see the bodies alone. */
 const LAYER=29;
 /** Points looked at around each point of the picture. */
@@ -77,9 +84,18 @@ const SMOOTH=`varying vec2 at;uniform sampler2D shades;uniform sampler2D normals
 /** Multiplies the picture: the deepest corner keeps a good half of its light. */
 const LAY='varying vec2 at;uniform sampler2D shades;void main(){float s=texture2D(shades,at).x;gl_FragColor=vec4(vec3(mix(.42,1.,smoothstep(0.,1.,s))),1.);}';
 
+/** Whether the pictures are worked out without a graphics chip (SwiftShader, llvmpipe, WARP): there the shadows hold up all else for seconds. */
+export function drawsInSoftware(gl:Pick<WebGL2RenderingContext,'getExtension'|'getParameter'|'RENDERER'>):boolean{
+ const names=gl.getExtension('WEBGL_debug_renderer_info');
+ return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(String(gl.getParameter(names?names.UNMASKED_RENDERER_WEBGL:gl.RENDERER)));
+}
+
 export interface ContactShadows {
- /** Call after each picture: lays the kept shadows on it, or has them made once it stands still. */
- after(camera:Camera,meshes:readonly Body[]):void;
+ /**
+  * Call after each picture: lays the kept shadows on it, or has them made once it stands still. `running`: a simulation moves the
+  * bodies, so only a long rest (paused or at its end) counts as standing still.
+  */
+ after(camera:Camera,meshes:readonly Body[],running?:boolean):void;
  on:boolean;
  /** Whether the picture shown has its shadows. */
  readonly shown:boolean;
@@ -99,7 +115,7 @@ export function shadowRange(camera:Camera,balls:readonly {z:number;radius:number
 export function createContactShadows(renderer:T.WebGLRenderer,redraw:()=>void):ContactShadows{
  const scene=new T.Scene(),flat=new T.OrthographicCamera(-1,1,1,-1,0,1),quad=new T.Mesh(new T.PlaneGeometry(2,2));quad.frustumCulled=false;scene.add(quad);
  const material=(fragmentShader:string,uniforms:Record<string,T.IUniform>,more:T.ShaderMaterialParameters={})=>new T.ShaderMaterial({vertexShader:QUAD,fragmentShader,uniforms,depthTest:false,depthWrite:false,...more});
- let made:ReturnType<typeof make>|undefined,kept:number|undefined,wanted:number|undefined,timer:ReturnType<typeof setTimeout>|undefined,on=true,shown=false,ended=false;
+ let made:ReturnType<typeof make>|undefined,kept:number|undefined,wanted:number|undefined,timer:ReturnType<typeof setTimeout>|undefined,on=true,shown=false,ended=false,delay=SHADOW_DELAY,madeAt:number|undefined;
  function make(){
   const options={minFilter:T.NearestFilter,magFilter:T.NearestFilter,generateMipmaps:false},depths=new T.DepthTexture(1,1,T.UnsignedIntType);
   const normals=new T.WebGLRenderTarget(1,1,{...options,depthTexture:depths}),raw=new T.WebGLRenderTarget(1,1,{...options,depthBuffer:false}),even=new T.WebGLRenderTarget(1,1,{depthBuffer:false,generateMipmaps:false});
@@ -140,18 +156,21 @@ export function createContactShadows(renderer:T.WebGLRenderer,redraw:()=>void):C
  }
  const halt=()=>{clearTimeout(timer);timer=undefined;};
  return {
-  get on(){return on;},set on(value){if(on===value)return;on=value;halt();kept=undefined;redraw();},
+  get on(){return on;},set on(value){if(on===value)return;on=value;halt();kept=madeAt=undefined;delay=SHADOW_DELAY;redraw();},
   get shown(){return shown;},
-  after(camera,meshes){
+  after(camera,meshes,running=false){
    shown=false;if(!on||ended)return;
    const size=renderer.getDrawingBufferSize(new T.Vector2()),key=shadowKey(camera,[size.x,size.y],meshes);
    if(key===kept&&made){
     const clears=renderer.autoClear;renderer.autoClear=false;try{pass(made.lay,null);}finally{renderer.autoClear=clears;}
     shown=true;return;
    }
+   if(madeAt!==undefined){delay=nextShadowDelay(delay,performance.now()-madeAt);madeAt=undefined;}
    // Already on its way for this very picture: a highlight in between does not put it off.
    if(timer!==undefined&&key===wanted)return;
-   halt();wanted=key;timer=setTimeout(()=>{timer=undefined;if(ended||!on)return;if(!work(camera,meshes))return;kept=key;redraw();},SHADOW_DELAY);
+   halt();wanted=key;
+   const rested=()=>{timer=undefined;if(ended||!on)return;if(!work(camera,meshes))return;kept=key;madeAt=performance.now();redraw();};
+   timer=setTimeout(rested,running?LONGEST_SHADOW_DELAY:delay);
   },
   dispose(){ended=true;halt();if(made)for(const part of [made.normals,made.raw,made.even,made.shade,made.smooth,made.lay])part.dispose();made?.normals.depthTexture?.dispose();plain.dispose();for(const m of cut.values())m.dispose();quad.geometry.dispose();},
  };

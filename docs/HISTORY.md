@@ -9,6 +9,20 @@ decisions are in [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md); document ve
 
 Newest first.
 
+## 2026-12-26
+
+### No soft shadows without a graphics chip; sheets and surfaces have their own menu
+Found when CrispWright took release 0.2.0: its robot checks, which draw in software (SwiftShader), needed about 16 % more computing time
+than with `5b8bd75a`. With a graphics chip (Apple M1) loading a robot shows no difference between the two.
+- Drawn in software, making the shadows holds up whatever next asks the graphics side something, for seconds. They are now off there
+  unless chosen in the settings (`drawsInSoftware`; the option `softShadows` left out means this). Building the shadow programs in the
+  background, or waiting for a WebGL fence first, only moved the wait elsewhere and was dropped.
+- On a slow device more than 180 ms pass between two pictures of a moving model, which counted as standing still: shadows were made
+  and thrown away again. During a simulation they now wait for 1.4 s of rest, and after vain attempts the wait doubles up to that.
+
+**Exact modeling** had 30 entries, more than fit in a window of 750 px: the 15 for sheet metal and surfaces are a submenu of their
+own, **Sheets and surfaces** (section `sheet` of `editor-menu.ts`; hosts show it by themselves).
+
 ## 2026-12-25
 
 ### Release 0.2.0

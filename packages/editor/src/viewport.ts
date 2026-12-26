@@ -24,7 +24,7 @@ import {displayGridSpacing,workplaneGridGeometry,type GridDisplay} from './workp
 import {surfaceAndEdges} from './surface-geometry.js';
 import {componentAppearance} from './component-appearance.js';
 import {createFaceLooksView} from './face-looks-view.js';
-import {createContactShadows} from './contact-shadows.js';
+import {createContactShadows,drawsInSoftware} from './contact-shadows.js';
 import type {FaceReader} from './face-looks-view.js';
 import {robotWires,createRobotWiring} from './robot-wiring.js';
 import {mountResizeControls} from './resize-controls.js';
@@ -410,7 +410,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     connectorHandles?.update();resizeControls?.update();publishPreview();
     for(const [id,helper] of selectionBoxes){const mesh=meshes.get(id);if(mesh)helper.sync(meshBounds.read(mesh,scratchBox));}
     for(const [id,helper] of brokenBoxes){const mesh=meshes.get(id);if(mesh)helper.sync(meshBounds.read(mesh,scratchBox));}
-    wiring.update();if(facePick){clearTimeout(faceTargetsTimer);faceTargetsTimer=setTimeout(()=>publishFaceTargets(),120);}if(partPick){clearTimeout(partTargetsTimer);partTargetsTimer=setTimeout(publishPartTargets,120);partPick.numbers?.place(projectPoint);}renderer.render(scene, camera);softShadows.after(camera,[...meshes.values()]);const shaded=String(softShadows.shown);if(canvas.dataset.softShadows!==shaded)canvas.dataset.softShadows=shaded;for(const listener of drawListeners)listener();
+    wiring.update();if(facePick){clearTimeout(faceTargetsTimer);faceTargetsTimer=setTimeout(()=>publishFaceTargets(),120);}if(partPick){clearTimeout(partTargetsTimer);partTargetsTimer=setTimeout(publishPartTargets,120);partPick.numbers?.place(projectPoint);}renderer.render(scene, camera);softShadows.after(camera,[...meshes.values()],simulating);const shaded=String(softShadows.shown);if(canvas.dataset.softShadows!==shaded)canvas.dataset.softShadows=shaded;for(const listener of drawListeners)listener();
     if(canvas.dataset.simulationRecording)canvas.dispatchEvent(new Event('brickwright-simulation-frame'));
   };
   canvas.addEventListener('brickwright-simulation-capture',draw);
@@ -1155,7 +1155,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     setViewListener(listener: (view: ViewDirection) => void) { viewListener = listener; readoutCamera=undefined; draw(); },
     setMultiSelect(enabled: boolean) { multiSelect = enabled; },
     setCameraGestures:(gestures?:CameraGestures)=>{cameraGestures=gestures&&{...gestures};},
-    setReverseScroll:(value:boolean)=>{reverseScroll=value;},setSoftShadows:(value:boolean)=>{softShadows.on=value;},
+    setReverseScroll:(value:boolean)=>{reverseScroll=value;},/** Without a choice: on, but off where there is no graphics chip. */setSoftShadows:(value?:boolean)=>{softShadows.on=value??!drawsInSoftware(renderer.getContext() as WebGL2RenderingContext);},get softShadows(){return softShadows.on;},
     zoom:zoomCamera,pan:(dx:number,dy:number)=>navigate('pan',dx,dy),orbit:(dx:number,dy:number)=>navigate('orbit',dx,dy),setNavigation:(preset:NavigationPreset)=>{navigationPreset=preset;draw();},
     setProjection(orthographic: boolean) {
       cancelTransform(); if (orthographic === (camera instanceof THREE.OrthographicCamera)) return;

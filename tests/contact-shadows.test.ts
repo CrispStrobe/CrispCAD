@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Soft shadows (packages/editor/src/contact-shadows.ts): when they are made anew, which bodies cast them, how far they reach.
 import * as T from 'three';
-import {expect,it} from 'vitest';
-import {SHADOW_SAMPLES,castsShadow,shadowKey,shadowRange,shadowSamples} from '../packages/editor/src/contact-shadows.js';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {LONGEST_SHADOW_DELAY,SHADOW_DELAY,SHADOW_SAMPLES,castsShadow,createContactShadows,drawsInSoftware,nextShadowDelay,shadowKey,shadowRange,shadowSamples} from '../packages/editor/src/contact-shadows.js';
 
 const body=(more:T.MeshStandardMaterialParameters={})=>{const mesh=new T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>(new T.BoxGeometry(10,10,10),new T.MeshStandardMaterial(more));mesh.matrixAutoUpdate=false;mesh.updateMatrixWorld();return mesh;};
 const camera=()=>{const c=new T.PerspectiveCamera(42,1.5,.1,200000);c.position.set(0,-300,0);c.lookAt(0,0,0);c.updateMatrixWorld();return c;};
@@ -32,4 +32,44 @@ it('sees as far as the bodies and no further, in front of the camera and inside 
 it('looks at points in the half ball above the surface',()=>{
  const points=shadowSamples();expect(points).toHaveLength(SHADOW_SAMPLES);for(const p of points){expect(p.z).toBeGreaterThan(0);expect(p.length()).toBeLessThanOrEqual(1);}
  const middle=points.reduce((sum,p)=>sum.add(p),new T.Vector3()).divideScalar(points.length);expect(Math.hypot(middle.x,middle.y)).toBeLessThan(.12);
+});
+
+describe('when they are made',()=>{
+ beforeEach(()=>{vi.useFakeTimers();});afterEach(()=>{vi.useRealTimers();});
+ /** A view whose renderer only counts how often the bodies were drawn for shadows. */
+ const view=()=>{
+  const scene=new T.Scene(),c=camera(),a=body();scene.add(a);let made=0;
+  const renderer={autoClear:true,render:(what:T.Scene)=>{if(what===scene)made++;},setRenderTarget(){},setClearColor(){},getClearAlpha:()=>1,getClearColor:(to:T.Color)=>to,getDrawingBufferSize:(to:T.Vector2)=>to.set(80,60)};
+  const shadows=createContactShadows(renderer as unknown as T.WebGLRenderer,()=>draw());let running=false,x=0;
+  const draw=()=>shadows.after(c,[a],running);
+  return {shadows,draw,made:()=>made,run:(value:boolean)=>{running=value;},
+   /** `count` pictures of a moving body, `gap` ms apart. */
+   move(count:number,gap:number){for(let i=0;i<count;i++){a.matrix.makeTranslation(++x,0,0);a.updateMatrixWorld(true);draw();vi.advanceTimersByTime(gap);}}};
+ };
+ it('once, soon after the last movement, and keeps them',()=>{
+  const v=view();v.move(30,16);expect(v.made()).toBe(0);expect(v.shadows.shown).toBe(false);
+  vi.advanceTimersByTime(SHADOW_DELAY);expect(v.made()).toBe(1);expect(v.shadows.shown).toBe(true);
+  for(let i=0;i<5;i++){v.draw();vi.advanceTimersByTime(500);}expect(v.made()).toBe(1);expect(v.shadows.shown).toBe(true);
+ });
+ it('hardly ever while a slow device turns the view, and soon again after a rest',()=>{
+  const v=view();v.move(40,600);expect(v.made()).toBeLessThanOrEqual(2);
+  vi.advanceTimersByTime(LONGEST_SHADOW_DELAY);const rested=v.made();expect(v.shadows.shown).toBe(true);
+  vi.advanceTimersByTime(2000);v.move(1,0);vi.advanceTimersByTime(SHADOW_DELAY);expect(v.made()).toBe(rested+1);expect(v.shadows.shown).toBe(true);
+ });
+ it('never between the pictures of a running simulation, but once it is paused',()=>{
+  const v=view();v.run(true);v.move(20,1000);expect(v.made()).toBe(0);vi.advanceTimersByTime(LONGEST_SHADOW_DELAY);expect(v.made()).toBe(1);expect(v.shadows.shown).toBe(true);
+ });
+ it('not when switched off or gone',()=>{
+  const v=view();v.move(1,0);v.shadows.on=false;vi.advanceTimersByTime(5000);expect(v.made()).toBe(0);
+  v.shadows.on=true;vi.advanceTimersByTime(SHADOW_DELAY);expect(v.made()).toBe(1);v.move(1,0);v.shadows.dispose();vi.advanceTimersByTime(5000);expect(v.made()).toBe(1);
+ });
+ it('waits twice as long after each vain attempt, up to a limit',()=>{
+  let delay=SHADOW_DELAY;const seen=[];for(let i=0;i<5;i++)seen.push(delay=nextShadowDelay(delay,100));expect(seen).toEqual([360,720,1440,1440,1440]);expect(nextShadowDelay(1440,1000)).toBe(SHADOW_DELAY);
+ });
+});
+it('knows a view without a graphics chip',()=>{
+ const gl=(masked:string,name?:string)=>({RENDERER:1,getExtension:()=>name===undefined?null:{UNMASKED_RENDERER_WEBGL:2},getParameter:(what:number)=>what===2?name:masked}) as unknown as WebGL2RenderingContext;
+ for(const name of ['ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)','llvmpipe (LLVM 17.0.6, 256 bits)','ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0)'])expect(drawsInSoftware(gl('WebKit WebGL',name)),name).toBe(true);
+ for(const name of ['ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)','Apple GPU','ANGLE (Intel, Mesa Intel(R) UHD Graphics 620)','Mali-G78'])expect(drawsInSoftware(gl('WebKit WebGL',name)),name).toBe(false);
+ expect(drawsInSoftware(gl('Apple GPU'))).toBe(false);expect(drawsInSoftware(gl('llvmpipe'))).toBe(true);
 });
