@@ -45,7 +45,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 | Order | Task | Note |
 |---|---|---|
-| 1 | P50 check hidden bodies and views in the browser | first, S |
+| 1 | P50 finish hidden bodies, views and drawing styles | first, S |
 | 2 | P51 the current `main` to TestFlight, the web app and CrispWright | after P50, S |
 | 3 | P52 parity: next gaps to Onshape and SketchUp | S to M each |
 | 4 | P47 Bambu Lab printers: try it on the A1 | needs the owner's printer |
@@ -60,9 +60,15 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 ### Next
 
-**P50. Hidden bodies, saved views and drawing styles: browser check (S).** Pushed at the owner's word before its browser specs had run (unit tests, menu and i18n checks pass). `npx tsc -b && npm run -s build`, then
-`tests/browser/views.spec.ts`, `view-bars.spec.ts`, `keep-tool.spec.ts`, `split-tool.spec.ts` and `move-snap.spec.ts` on `chromium` and `ipad`; the full vitest suite once. Look at the screenshots `views.spec.ts` writes: the panel must not
-cover the model, the bars must still fit a tablet, the eye in **Objects** must not squeeze names. **Done when** all pass and this task is in HISTORY.md. Code: `packages/editor/src/view-state.ts`, `views-panel.ts`.
+**P50. Hidden bodies, saved views and drawing styles: finish (S).** On `main` since `650cbf30`; code in `packages/editor/src/view-state.ts`, `views-panel.ts`, `viewport.ts` (`applyStyle`, `setHidden`).
+- *Seen in screenshots, to fix:* with **Lines only** the edges of bodies that are not selected are nearly invisible on the dark background (outline colour `#172a36` in `viewport.ts`; needs a light one in this style and dark ones in
+  light mode; `setSelection` sets the colour too). The panel covers part of the model at 1280 × 720. The icon **Show only this** looks almost like **Fit**. With the longer action bar the two left bars stand side by side at that size.
+- *Browser specs, not yet passed:* `views.spec.ts` has never passed (at a load of 70 to 150 it timed out at different clicks, and a page did not load; not run on `ipad`). The same steps with direct clicks on desktop all gave the right state, at a steady frame rate.
+  `split-tool.spec.ts:17` (`chromium`: a value stayed empty instead of 86) and `keep-tool.spec.ts:10` (`ipad`: a screenshot timed out) failed once at that load; whether load or this change is the reason is open.
+  `keep-tool` and `move-snap` passed on `chromium`, `move-snap` on `ipad`; `view-bars.spec.ts` did not run.
+- *To do:* fix the above, `npx tsc -b && npm run -s build`, then `views`, `view-bars`, `keep-tool`, `split-tool` and `move-snap` on `chromium` and `ipad` when the load is below about 20, and the full vitest suite once (only the four files concerned have run).
+
+**Done when** all pass and the screenshots of `views.spec.ts` look right on both.
 
 **P51. Publish the current `main` (S, after P50).** Three independent parts; 0.2.0, build 48 and CrispWright have neither patterns along a line nor P50.
 - *TestFlight build 49:* [IPAD.md](IPAD.md#testflight). Build number 48 is used. Sign only with the brickwright keychain, never the login keychain; launch it once in the simulator before uploading. **Done when** the build is `VALID`; submitting for App Review stays with the owner.
