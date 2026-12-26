@@ -11,6 +11,10 @@ Newest first.
 
 ## 2026-12-26
 
+### P1: CrispWright without the soft-shadow slowdown
+[#3023](https://github.com/CrispStrobe/crispwright/pull/3023) merged as `40a261ba21` with all checks green, browser gates included: `9040910e`, document version 109. The three robot project steps took 175, 204 and 154 s
+(with `560901b8`: 340, 392 and 264 s; one run each, so the runner's speed plays a part). CrispWright's CAD browser gates only run when the pull request has the label `ci:browser`; without it everything is green and they were skipped.
+
 ### P1: CrispWright has CrispCAD 0.2.0
 [#3016](https://github.com/CrispStrobe/crispwright/pull/3016) merged as `2618a7a7e3` with all checks green: `560901b8`, document version 109 (before: `5b8bd75a`).
 
