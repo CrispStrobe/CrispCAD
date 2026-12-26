@@ -1,0 +1,35 @@
+{
+  "format":"crispcad-assembly/1",
+  "id":"engine",
+  "title":"Inline four with 180 degree crank throws",
+  "use":["drivetrain.cadlib"],
+  "parts":{
+    "block":{"shape":"subtract(move([0,0,56],box(35,115,31)),forValues(k,[-42,-14,14,42],move([0,k,56],cylinder(11,38,32))),forValues(k,[-53,53],forValues(i,[-14,14],move([i,k,56],cylinder(1.7,40,16)))))","color":"#49657c","static":true},
+    "crank":{"shape":"union(move([0,-48,0],hull(rotate([90,0,0],cylinder(5,4,20)),move([0,0,7],rotate([90,0,0],cylinder(4,4,20))))),move([0,-36,0],hull(rotate([90,0,0],cylinder(5,4,20)),move([0,0,7],rotate([90,0,0],cylinder(4,4,20))))),move([0,-42,7],rotate([90,0,0],cylinder(2.4,11,20))),move([0,-28,0],rotate([90,0,0],cylinder(4,14,20))),move([0,-20,0],hull(rotate([90,0,0],cylinder(5,4,20)),move([0,0,-7],rotate([90,0,0],cylinder(4,4,20))))),move([0,-8,0],hull(rotate([90,0,0],cylinder(5,4,20)),move([0,0,-7],rotate([90,0,0],cylinder(4,4,20))))),move([0,-14,-7],rotate([90,0,0],cylinder(2.4,11,20))),move([0,0,0],rotate([90,0,0],cylinder(4,14,20))),move([0,8,0],hull(rotate([90,0,0],cylinder(5,4,20)),move([0,0,-7],rotate([90,0,0],cylinder(4,4,20))))),move([0,20,0],hull(rotate([90,0,0],cylinder(5,4,20)),move([0,0,-7],rotate([90,0,0],cylinder(4,4,20))))),move([0,14,-7],rotate([90,0,0],cylinder(2.4,11,20))),move([0,28,0],rotate([90,0,0],cylinder(4,14,20))),move([0,36,0],hull(rotate([90,0,0],cylinder(5,4,20)),move([0,0,7],rotate([90,0,0],cylinder(4,4,20))))),move([0,48,0],hull(rotate([90,0,0],cylinder(5,4,20)),move([0,0,7],rotate([90,0,0],cylinder(4,4,20))))),move([0,42,7],rotate([90,0,0],cylinder(2.4,11,20))),move([0,55,0],rotate([90,0,0],cylinder(4,12,24))),move([0,62,0],rotate([90,0,0],cylinder(16,5,36))))","at":[0,0,12],"color":"#ec9c36"},
+    "rod1":{"shape":"@arm(42,4,6,5)","at":[0,-39,19],"rotation":[90,-90,0],"color":"#da573a"},
+    "piston1":{"shape":"subtract(cylinder(10.55,17,36),move([0,0,-3],box(12,9,18)),rotate([90,0,0],cylinder(2.5,26,20)),forValues(z,[3,6],move([0,0,z],@washer(23,19.5,1))))","at":[0,-42,61],"color":"#95a7b3"},
+    "rod2":{"shape":"@arm(42,4,6,5)","at":[0,-11,5],"rotation":[90,-90,0],"color":"#da573a"},
+    "piston2":{"shape":"subtract(cylinder(10.55,17,36),move([0,0,-3],box(12,9,18)),rotate([90,0,0],cylinder(2.5,26,20)),forValues(z,[3,6],move([0,0,z],@washer(23,19.5,1))))","at":[0,-14,47],"color":"#95a7b3"},
+    "rod3":{"shape":"@arm(42,4,6,5)","at":[0,17,5],"rotation":[90,-90,0],"color":"#da573a"},
+    "piston3":{"shape":"subtract(cylinder(10.55,17,36),move([0,0,-3],box(12,9,18)),rotate([90,0,0],cylinder(2.5,26,20)),forValues(z,[3,6],move([0,0,z],@washer(23,19.5,1))))","at":[0,14,47],"color":"#95a7b3"},
+    "rod4":{"shape":"@arm(42,4,6,5)","at":[0,45,19],"rotation":[90,-90,0],"color":"#da573a"},
+    "piston4":{"shape":"subtract(cylinder(10.55,17,36),move([0,0,-3],box(12,9,18)),rotate([90,0,0],cylinder(2.5,26,20)),forValues(z,[3,6],move([0,0,z],@washer(23,19.5,1))))","at":[0,42,61],"color":"#95a7b3"}
+  },
+  "joints":{
+    "drive":{"kind":"hinge","a":"block","b":"crank","at":[0,0,12],"axis":[0,1,0],"port":"A"},
+    "big1":{"kind":"hinge","a":"crank","b":"rod1","at":[0,-42,19],"axis":[0,1,0]},
+    "small1":{"kind":"hinge","a":"rod1","b":"piston1","at":[0,-42,61],"axis":[0,1,0]},
+    "guide1":{"kind":"slider","a":"block","b":"piston1","at":[0,-42,61],"axis":[0,0,1],"limits":[-14,0]},
+    "big2":{"kind":"hinge","a":"crank","b":"rod2","at":[0,-14,5],"axis":[0,1,0]},
+    "small2":{"kind":"hinge","a":"rod2","b":"piston2","at":[0,-14,47],"axis":[0,1,0]},
+    "guide2":{"kind":"slider","a":"block","b":"piston2","at":[0,-14,47],"axis":[0,0,1],"limits":[0,14]},
+    "big3":{"kind":"hinge","a":"crank","b":"rod3","at":[0,14,5],"axis":[0,1,0]},
+    "small3":{"kind":"hinge","a":"rod3","b":"piston3","at":[0,14,47],"axis":[0,1,0]},
+    "guide3":{"kind":"slider","a":"block","b":"piston3","at":[0,14,47],"axis":[0,0,1],"limits":[0,14]},
+    "big4":{"kind":"hinge","a":"crank","b":"rod4","at":[0,42,19],"axis":[0,1,0]},
+    "small4":{"kind":"hinge","a":"rod4","b":"piston4","at":[0,42,61],"axis":[0,1,0]},
+    "guide4":{"kind":"slider","a":"block","b":"piston4","at":[0,42,61],"axis":[0,0,1],"limits":[-14,0]}
+  },
+  "simulation":{"ground":false,"selfCollisions":false,"gravity":[0,0,0]},
+  "scenarios":{"turn":{"phases":[{"seconds":0.25,"motors":{"drive":{"speed":180,"effort":3}},"expect":{"drive":[20,70],"guide1":[-12,-0.1],"guide2":[0.1,12]}}]}}
+}

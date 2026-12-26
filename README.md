@@ -58,6 +58,10 @@ clutter. See [the shared source workflow](docs/UNIFIED-DESIGN-SOURCE.md).
 
 The same modeling compiler is available through the core SDK and a headless MCP server.
 
+The [engineering CLI](docs/ENGINEERING.md) builds editable assemblies from CAD Script, checks travel and fit,
+runs motor scenarios and exports studio views, moving mechanisms and print kits. Try one of the
+[ten scripted mechanisms](examples/engineering).
+
 The offline model library includes 194 models with previews and retained
 licence/provenance information, including CC0 geometric fixtures.
 

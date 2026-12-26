@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
+import {analyticContact} from './analytic.js';
 import {t,simulationSettings} from '@brickwright/cad-core';
 import type initJolt from 'jolt-physics/wasm-compat';
 import { validateDocument, defaultPartPhysics, documentGeometryKey, evaluateJointProfile } from '@brickwright/cad-core';
@@ -73,7 +74,9 @@ export function createPhysicsShapeCache():PhysicsShapeCache{
 const rotate=(point:number[],rotation:Vec3)=>{let [x,y,z]=point;for(let i=0;i<3;i++){const a=rotation[i]*Math.PI/180,c=Math.cos(a),s=Math.sin(a);if(i===0)[y,z]=[c*y-s*z,s*y+c*z];if(i===1)[x,z]=[c*x+s*z,-s*x+c*z];if(i===2)[x,y]=[c*x-s*y,s*x+c*y];}return [x,y,z];};
 /** Evaluated geometry is baked in world-space mm; body poses are deltas to that
  * geometry. SI conversion happens once, at this boundary. Fixed 200 Hz steps. */
-export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,result:GeometryResult,prepared:ReadonlyMap<string,PreparedCollision>,options:{J?:any;ground?:boolean;preferSimd?:boolean;mode?:'mechanism'|'rigid-preview';shapeCache?:PhysicsShapeCache;fixBase?:boolean}={}){
+export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,result:GeometryResult,prepared:ReadonlyMap<string,PreparedCollision>,options:{J?:any;ground?:boolean;preferSimd?:boolean;mode?:'mechanism'|'rigid-preview';shapeCache?:PhysicsShapeCache;fixBase?:boolean;analytic?:boolean;gearIterations?:number}={}){
+ const gearIterations=options.gearIterations;
+ if(gearIterations!==undefined&&(!Number.isInteger(gearIterations)||gearIterations<1||gearIterations>320))throw new RangeError(t`Invalid ${'gearIterations'}`);
  const snapshot=physicsDocuments.get(document);
  const doc=snapshot?.document??validateDocument(document),sceneSettings=simulationSettings(doc);
  if(result.sourceKey!==(snapshot?.geometryKey??documentGeometryKey(doc)))throw new Error(t('Geometry is stale for this document'));
@@ -367,6 +370,18 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
     scratchVertex??=new J.Vec3(0,0,0);
     scratchPosition??=new J.Vec3(0,0,0);
     scratchRotation??=new J.Quat(0,0,0,1);
+    if(options.analytic&&mode==='compound'){
+     const shape=analyticContact(mesh,prepared.get(mesh.id)!);
+     if(shape){
+      const {axis,h,radius,center,kind}=shape;
+      const native=kind==='cylinder'?new J.CylinderShapeSettings(h*.001,radius*.001,0):new J.CapsuleShapeSettings(h*.001,radius*.001);
+      native.mUserData=token;
+      const s=Math.SQRT1_2,q=axis===1?undefined:axis===0?new J.Quat(0,0,-s,s):new J.Quat(s,0,0,s);
+      scratchPosition.Set(center[0]*.001,center[1]*.001,center[2]*.001);
+      try{compound.AddShape(scratchPosition,q??scratchRotation,native,token);}finally{if(q)J.destroy(q);}
+      addedAny=true;continue;
+     }
+    }
     if(mode==='box'){
      const min=mesh.bounds.min,max=mesh.bounds.max;
      const center=min.map((v,k)=>(v+max[k])/2),half=max.map((v,k)=>Math.max(1e-4,(v-min[k])*.0005));
@@ -457,7 +472,7 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
   if(options.ground??sceneSettings.ground){const ext=new J.Vec3(2,2,.005),shape=new J.BoxShape(ext,.0001);J.destroy(ext);add(shape,'ground','static',{friction:sceneSettings.groundFriction,restitution:sceneSettings.groundRestitution});const p=new J.RVec3(0,0,-.005);bodies.SetPosition(byId.get('ground').GetID(),p,J.EActivation_DontActivate);J.destroy(p);}
   for(const [id,members]of assemblies){
    const properties=doc.nodes[members[0].id].physics??defaultPartPhysics(),motion=members.some(m=>m.id===fixedBase||doc.nodes[m.id].physics?.motion==='static')?'static':'dynamic',mass=assemblyMass.get(id)!;
-   const tokens=members.map(mesh=>`${meshIndex.get(mesh.id)!+1}:${doc.nodes[mesh.id].physics?.collisionMode??'compound'}`).join(',');
+   const tokens=(options.analytic?'analytic:':'')+members.map(mesh=>`${meshIndex.get(mesh.id)!+1}:${doc.nodes[mesh.id].physics?.collisionMode??'compound'}`).join(',');
    const inputs=members.map(mesh=>prepared.get(mesh.id)!);
    const prior=cache?.get(id);
    const matches=prior&&prior.engine===J&&prior.tokens===tokens&&prior.inputs.length===inputs.length
@@ -535,6 +550,9 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
     if(gear===plate)throw new Error(t('Meshing gears must be separate moving bodies'));
     const gs=new J.GearConstraintSettings(),a1=new J.Vec3(...a),a2=new J.Vec3(...c);
     gs.mSpace=J.EConstraintSpace_WorldSpace;gs.mHingeAxis1=a1;gs.mHingeAxis2=a2;gs.mRatio=-(Math.sign(dot)+k);
+    // Multi-planet sets can need more velocity solves per step. Keep the
+    // normal setting for interactive playback unless explicitly requested.
+    if(gearIterations!==undefined)gs.mNumVelocityStepsOverride=gearIterations;
     const coupling=gs.Create(gear,plate);J.destroy(a1);J.destroy(a2);J.destroy(gs);coupling.AddRef();system.AddConstraint(coupling);constraints.set(`gear-mesh:${joint.id}`,coupling);
     continue;
    }
@@ -542,7 +560,22 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
     return {body:byId.get(fixedRoot(id)),point:rotate(anchor.map((v,i)=>v*tr.scale[i]),tr.rotation).map((v,i)=>(v+tr.position[i])*.001),axis:rotate(axis,tr.rotation).map(v=>gearIsA?-v:v)};};
    const g1=side(joint,other),g2=side(other,joint);if(g1.body===g2.body)throw new Error(t('Meshing gears must be separate moving bodies'));
    const ms=new J.GearMeshConstraintSettings(),p1=new J.RVec3(...g1.point),a1=new J.Vec3(...g1.axis),p2=new J.RVec3(...g2.point),a2=new J.Vec3(...g2.axis);
-   ms.mSpace=J.EConstraintSpace_WorldSpace;ms.mPoint1=p1;ms.mHingeAxis1=a1;ms.mPoint2=p2;ms.mHingeAxis2=a2;ms.mRatio=joint.gearMesh.ratio;ms.mNumVelocityStepsOverride=30;ms.mNumPositionStepsOverride=10;
+   ms.mSpace=J.EConstraintSpace_WorldSpace;ms.mPoint1=p1;ms.mHingeAxis1=a1;ms.mPoint2=p2;ms.mHingeAxis2=a2;ms.mRatio=joint.gearMesh.ratio;ms.mNumVelocityStepsOverride=gearIterations??30;ms.mNumPositionStepsOverride=10;
+   // The fork computes the contact for parallel shafts only. For bevel
+   // gears the intersection of both pitch planes in the plane of the
+   // shafts gives the working point. Hinge anchors locate the pitch planes.
+   const dot=(a:number[],b:number[])=>a.reduce((sum,v,i)=>sum+v*b[i],0);
+   const d=dot(g1.axis,g2.axis),denom=1-d*d;
+   if(denom>1e-8){
+    const delta=g2.point.map((v,i)=>v-g1.point[i]);
+    const scale=dot(delta,g2.axis)/denom;
+    const contact=g1.point.map((v,i)=>v+scale*(g2.axis[i]-d*g1.axis[i]));
+    // On skew shafts, split the common normal in proportion to pitch radii.
+    const [x,y,z]=g1.axis,[u,v,w]=g2.axis,normal=[y*w-z*v,z*u-x*w,x*v-y*u];
+    const ratio=Math.abs(joint.gearMesh.ratio),offset=dot(delta,normal)*ratio/(denom*(1+ratio));
+    const point=new J.RVec3(...contact.map((v,i)=>v+normal[i]*offset));
+    ms.mContactPoint=point;J.destroy(point);
+   }
    const mesh=J.castObject(ms.Create(g1.body,g2.body),J.GearMeshConstraint);[p1,a1,p2,a2].forEach(v=>J.destroy(v));J.destroy(ms);mesh.AddRef();system.AddConstraint(mesh);mesh.SetConstraints(constraints.get(joint.id),constraints.get(other.id));constraints.set(`gear-mesh:${joint.id}`,mesh);
   }
   // Project authored per-part velocities onto the rigid component, preserving

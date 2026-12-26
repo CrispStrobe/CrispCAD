@@ -1,0 +1,21 @@
+{
+  "format":"crispcad-assembly/1",
+  "id":"clock",
+  "title":"Compound clock train and anchor escapement",
+  "use":["drivetrain.cadlib"],
+  "parts":{
+    "plate":{"shape":"subtract(hull(move([-35,0,2],cylinder(38,4,36)),move([43,0,2],cylinder(26,4,32))),@mountGrid(2,2,75,38,3,4))","color":"#49657c","static":true},
+    "great":{"shape":"subtract(@spur(1.5,36,4,5,0.2),@boltCircle(6,32,10,4))","at":[-35,0,6],"color":"#ec9c36"},
+    "compound":{"shape":"union(@spur(1.5,18,4,5,0.2),move([0,0,4],@washer(13,5,2)),move([0,0,6],subtract(@spur(1.5,30,4,5,0.2),@boltCircle(5,26,8,4))))","at":[5.5,0,6],"rotation":[0,0,10],"color":"#258d89"},
+    "escape":{"shape":"union(@spur(1.5,18,4,5,0.2),move([0,0,4],@washer(11,5,3)),move([0,0,7],union(@washer(32,5,3),forRange(i,0,336,24,rotate([0,0,i],extrude(3,[[14,-2],[20,1],[15,2]]))))))","at":[41.5,0,12],"rotation":[0,0,-6.666666666666667],"color":"#ec9c36"},
+    "anchor":{"shape":"subtract(union(hull(move([-12,0,2],cylinder(3,4,16)),move([12,0,2],cylinder(3,4,16))),forValues(i,[-12,12],move([i,-4,2],box(3,10,4)))),cylinder(1.6,10,16))","at":[41.5,26,19],"color":"#da573a"}
+  },
+  "joints":{
+    "wind":{"kind":"hinge","a":"plate","b":"great","at":[-35,0,6],"axis":[0,0,1],"port":"A","mesh":{"joint":"intermediate","ratio":-2}},
+    "intermediate":{"kind":"hinge","a":"plate","b":"compound","at":[5.5,0,6],"axis":[0,0,1],"mesh":{"joint":"escapement","ratio":-1.6666666666666667}},
+    "escapement":{"kind":"hinge","a":"plate","b":"escape","at":[41.5,0,12],"axis":[0,0,1]},
+    "tick":{"kind":"hinge","a":"plate","b":"anchor","at":[41.5,26,19],"axis":[0,0,1],"limits":[-12,12],"spring":{"stiffness":0.05,"damping":0.0005,"rest":0}}
+  },
+  "simulation":{"ground":false,"selfCollisions":true},
+  "scenarios":{"wind":{"phases":[{"seconds":0.30,"motors":{"wind":{"speed":30,"effort":2}},"expect":{"wind":[6,9],"intermediate":[-18,-12],"escapement":[20,30]}}]}}
+}

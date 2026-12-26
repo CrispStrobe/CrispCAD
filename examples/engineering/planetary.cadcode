@@ -1,0 +1,25 @@
+{
+  "format":"crispcad-assembly/1","id":"planetary","title":"Three-planet reducer",
+  "use":["drivetrain.cadlib"],
+  "parameters":{"modulus":1.5,"sunTeeth":18,"planetTeeth":18,"ringTeeth":"sunTeeth+2*planetTeeth","pitch":"modulus*(sunTeeth+planetTeeth)/2","face":6,"play":0.2},
+  "functions":{"satellite()":"@spur(modulus,planetTeeth,face,5.4,play)"},
+  "parts":{
+    "ring":{"shape":"@ring(modulus,ringTeeth,face,4,play)","static":true,"color":"#315469","frames":{"axis":{"point":[0,0,0]}}},
+    "sun":{"shape":"@spur(modulus,sunTeeth,face,6,play)","at":"ring.axis","color":"#df8835"},
+    "carrier":{"shape":"subtract(@plate(pitch+6,3,2*pitch),@shaft(8,5),@boltCircle(3,2*pitch,5,3))","at":"ring.axis","offset":[0,0,-4],"color":"#879eaf",
+      "frames":{"pinA":{"point":["pitch",0,4]},"pinB":{"point":["-pitch/2","pitch*sqrt(3)/2",4]},"pinC":{"point":["-pitch/2","-pitch*sqrt(3)/2",4]}}},
+    "east":{"shape":"@satellite()","at":"carrier.pinA","rotation":[0,0,"180/planetTeeth"],"color":"#189e91"},
+    "north":{"shape":"@satellite()","at":"carrier.pinB","rotation":[0,0,"120+180/planetTeeth"],"color":"#189e91"},
+    "south":{"shape":"@satellite()","at":"carrier.pinC","rotation":[0,0,"240+180/planetTeeth"],"color":"#189e91"}
+  },
+  "joints":{
+    "input":{"kind":"hinge","a":"ring","b":"sun","at":"ring.axis","port":"A","mesh":{"joint":"output","ratio":"sunTeeth/(sunTeeth+ringTeeth)"}},
+    "output":{"kind":"hinge","a":"ring","b":"carrier","at":"ring.axis"},
+    "planetA":{"kind":"hinge","a":"carrier","b":"east","at":"carrier.pinA","mesh":{"joint":"output","ratio":"-planetTeeth/ringTeeth"}},
+    "planetB":{"kind":"hinge","a":"carrier","b":"north","at":"carrier.pinB","mesh":{"joint":"output","ratio":"-planetTeeth/ringTeeth"}},
+    "planetC":{"kind":"hinge","a":"carrier","b":"south","at":"carrier.pinC","mesh":{"joint":"output","ratio":"-planetTeeth/ringTeeth"}}
+  },
+  "simulation":{"ground":false,"selfCollisions":false},
+  "assert":[{"expression":"(sunTeeth+ringTeeth)%3==0"},{"expression":"play>0 && play<modulus/2"},{"connected":"carrier"},{"a":"sun","b":"east","clearance":0.01}],
+  "scenarios":{"reduce":{"gearIterations":240,"phases":[{"seconds":0.5,"motors":{"input":{"speed":90,"effort":0.5}},"expect":{"input":[44,46],"output":[10,12],"planetA":[-36,-31],"planetB":[-36,-31],"planetC":[-36,-31]}}]}}
+}

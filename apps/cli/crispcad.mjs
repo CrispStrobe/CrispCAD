@@ -33,6 +33,13 @@ const usage=()=>t('CrispCAD CLI\nnode apps/cli/crispcad.mjs commands\nnode apps/
  +t('Requirements kept in the model: run <project.bcad> "require size x max 88 Base" adds one, "require check" names broken ones (each says if it used the mesh, the exact body or the model); every run answer and sweep case reports them.\n')
  +t('printability takes [--nozzle <mm>] [--min-wall <mm>] [--max-overhang <deg>] [--max-bridge <mm>] [--bed X,Y,Z] [--all-overhangs]; interference takes [--min-volume <mm³>] [--clearance <mm>] [--references]. call runs any MCP tool by name with JSON arguments (expectedRevision is filled in when missing) and writes returned files with --out.\n');
 const argv=process.argv.slice(2),positional=[];let dryRun=false,outDir,materialsExact=false,notes,objectIds,csvPath,format,sweepChecks={},diffRevision,noGeometry=false;let acceptLoss,commandSeconds,recogniseFeatures=false;
+// Keep existing host commands and read-only review verbs independent.
+const action=argv[0]==='--locale'?argv[2]:argv[0]?.startsWith('--locale=')?argv[1]:argv[0];
+if(['build','variants','validate','clearance','simulate','manufacture','export','explode','animate'].includes(action)||
+   action==='render'&&argv.some(a=>['--studio','--section','--transparent','--perspective','--explode'].includes(a.split('=')[0]))){
+ const {runEngineering}=await import('./engineering.mjs');
+ await runEngineering(argv);
+}else{
 // Options of the review verbs (printability, interference, render).
 // The user's word that the use is not commercial (imports and exports of -NC licensed parts).
 let nonCommercial=false;
@@ -102,7 +109,7 @@ for(let i=0;i<argv.length;i++){
  else if(argv[i]==='--white')booklet.background='white';
  else if(argv[i]==='--dpi'&&argv[i+1])booklet.dpi=Number(argv[++i]);
  else if(argv[i]==='--per-page'&&['1','2','auto'].includes(argv[i+1])){const v=argv[++i];booklet.stepsPerPage=v==='auto'?'auto':Number(v);}
- else if(argv[i]==='--help'||argv[i]==='-h'){process.stdout.write(usage());process.exit(0);}
+ else if(argv[i]==='--help'||argv[i]==='-h'){process.stdout.write(usage()+'\n'+(await import('./engineering.mjs')).help());process.exit(0);}
  else if(argv[i].startsWith('--')){process.stderr.write(t`Unknown argument: ${argv[i]}\n`);process.exit(1);}
  else positional.push(argv[i]);
 }
@@ -356,3 +363,5 @@ try{
 }catch(error){process.stderr.write((error instanceof Error?error.message:String(error))+'\n');code=1;}
 finally{await host.dispose();}
 process.exit(code);
+
+}

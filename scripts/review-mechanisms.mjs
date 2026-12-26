@@ -1,0 +1,57 @@
+#!/usr/bin/env node
+// SPDX-License-Identifier: BSD-3-Clause
+// Deliberately serial. One WASM kernel, one physics world and one image at a time.
+import {mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {parseArgs} from 'node:util';
+import {createGeometryKernel} from '@brickwright/cad-geometry';
+import {loadScript,reviewAssembly,requireThat} from '../apps/cli/assembly-script.mjs';
+import {writeProject} from '../apps/cli/engineering.mjs';
+import {mechanical} from '../apps/cli/mechanical.mjs';
+import {manufacture} from '../apps/cli/manufacture.mjs';
+import {studio} from '../apps/cli/studio.mjs';
+
+const {values:{out,simulate,cache},positionals}=parseArgs({allowPositionals:true,options:{
+ out:{type:'string'},simulate:{type:'boolean'},cache:{type:'string'},
+}});
+const source=fileURLToPath(new URL('../examples/engineering/',import.meta.url));
+const names=(await readdir(source)).filter(f=>f.endsWith('.cadcode')).map(f=>f.slice(0,-8)).sort();
+requireThat(positionals.every(id=>names.includes(id)),'unknown-example',{names});
+const kernel=await createGeometryKernel({wasmBinary:await readFile(new URL(import.meta.resolve('manifold-3d/manifold.wasm')))});
+const results=[];
+if(out)await mkdir(resolve(out));
+for(const id of names){
+ if(positionals.length&&!positionals.includes(id))continue;
+ try{
+  const spec=await loadScript(join(source,id+'.cadcode'));
+  const {doc,geometry,issues,passed}=reviewAssembly(kernel,spec);
+  const review=await mechanical(kernel,doc,geometry,{checks:{...spec.checks,checkConnected:true}});
+  const r={id,parts:doc.roots.length,joints:doc.joints.length,passed:passed&&review.passed,issues:[...issues,...review.issues],
+   conclusive:review.conclusive,measurements:review.measurements,scenarios:{}};
+  if(spec.gauges){
+   const {report}=manufacture(kernel,doc,geometry,{checks:spec.gauges});
+   r.print={passed:report.passed,gauges:report.gauges,issues:report.issues,total:report.total,layouts:report.layouts};
+   r.passed&&=report.passed;
+  }
+  if(out){
+   await writeProject(join(out,id+'.bcad'),doc,spec);
+   const options={size:480,perspective:true};
+   if(id==='lens'||id==='enclosure')options.explode=.75;
+   if(id==='differential')options.transparent=['cage'];
+   await writeFile(join(out,id+'.png'),await studio(doc,geometry,options),{flag:'wx'});
+  }
+  if(simulate)for(const [name,scenario] of Object.entries(spec.scenarios??{})){
+   const run=await import('../apps/cli/scenarios.mjs');
+   r.scenarios[name]=await run.simulate(kernel,doc,geometry,scenario,{cache});
+   r.passed&&=r.scenarios[name].passed;
+  }
+  results.push(r);
+ }catch(e){results.push({id,passed:false,issues:[{code:e.code,message:e.message,part:e.part,details:e.details}]});}
+ const result=results.at(-1);
+ process.stderr.write(JSON.stringify({id,passed:result.passed,issues:result.issues.map(i=>i.code??i.message)})+'\n');
+}
+const report=JSON.stringify({passed:results.every(r=>r.passed),simulate:!!simulate,results},null,2)+'\n';
+if(out)await writeFile(join(out,'review.json'),report,{flag:'wx'});
+process.stdout.write(report);
+if(results.some(r=>!r.passed))process.exitCode=2;

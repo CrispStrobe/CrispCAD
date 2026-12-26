@@ -1,0 +1,20 @@
+{
+  "format":"crispcad-assembly/1",
+  "id":"lens",
+  "title":"Threaded lens cell with retaining ring",
+  "use":["drivetrain.cadlib"],
+  "parts":{
+    "barrel":{"source":"let shell=union(@washer(48,28,5),move([0,0,5],@washer(42,32,13)),move([0,0,18],@washer(46,32,7)));\nlet threadTool=move([0,0,15],thread(36,2,12,{type:\"internal\",clearance:play,segments:48}));\nlet grips=forRange(i,0,345,15,rotate([0,0,i],move([23,0,21],cylinder(1,10,12))));\nreturn subtract(shell,threadTool,grips);","color":"#20394d","static":true},
+    "cell":{"shape":"@washer(31.6,26,10)","at":[0,0,5.1],"color":"#ec9c36"},
+    "glass":{"shape":"intersect(move([0,0,-33],sphere(38,48)),move([0,0,33],sphere(38,48)),cylinder(12.8,14,48))","at":[0,0,11],"color":"#63bcca"},
+    "retainer":{"shape":"subtract(thread(36,2,8,{clearance:play,segments:48}),move([0,0,4],cylinder(14,12,48)),move([0,0,8],box(48,3,3)))","at":[0,0,17],"color":"#258d89"}
+  },
+  "joints":{
+    "seat":{"kind":"fixed","a":"barrel","b":"cell","at":[0,0,5],"axis":[0,0,1]},
+    "capture":{"kind":"fixed","a":"cell","b":"glass","at":[0,0,11],"axis":[0,0,1]},
+    "focus":{"kind":"hinge","a":"barrel","b":"retainer","at":[0,0,17],"axis":[0,0,1],"limits":[-8,8]}
+  },
+  "simulation":{"ground":false},
+  "parameters":{"play":0.16},
+  "assert":[{"expression":"play>0 && play<0.35"},{"a":"cell","b":"barrel","clearance":0.05}]
+}

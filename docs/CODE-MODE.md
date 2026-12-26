@@ -1,5 +1,7 @@
 # Code an object
 
+For multi-part files, reusable parts, joint scenarios and batch checks, see the [assembly CLI guide](ENGINEERING.md).
+
 Choose **Code** in the workbench or **Object → Code an Object…** on macOS.
 The original CAD Script language describes one retained construction. Preview
 builds the solid without changing the model; Create/Update preflights the complete

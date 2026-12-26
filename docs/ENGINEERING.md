@@ -1,0 +1,132 @@
+# Scripted assemblies and engineering review
+
+![Ten scripted mechanisms, including exploded views of the enclosure and lens cell](images/engineering.jpg)
+
+Start in the repository root with Node 22.18 or newer. After a fresh checkout run `npm ci` and `npm run build:packages`. Try the reducer first. Choose new output paths on each run.
+
+```sh
+cli=apps/cli/crispcad.mjs
+src=examples/engineering
+node "$cli" build "$src/planetary.cadcode" /tmp/reducer.bcad --set face=7
+node "$cli" validate /tmp/reducer.bcad --mechanical
+node "$cli" simulate /tmp/reducer.bcad --scenario reduce --cache /tmp/gear-cache
+node "$cli" animate /tmp/reducer.bcad /tmp/reducer-frames --joint input --range 0,120 --frames 36
+node "$cli" animate "$src/lift.cadcode" /tmp/lift-frames --scenario raise --frames 15
+node "$cli" render "$src/engine.cadcode" /tmp/engine.png --studio --transparent block --perspective
+node "$cli" explode "$src/lens.cadcode" /tmp/cell.png --size 768
+node "$cli" variants "$src/enclosure.cadcode" --vary wall=1.6,2,2.4 --vary latch=0,1 --mechanical
+node "$cli" manufacture "$src/enclosure.cadcode" --printer prusa-mini --min-wall 0.8
+node "$cli" export "$src/enclosure.cadcode" --kit --out /tmp/enclosure.zip
+```
+
+The variants command includes a deliberate failure. The extended latch clears the walls at rest but catches during straight insertion. An extended latch would need flexibility or another installation route. Read the JSON `issues` and `measurements.sequence` to see which part obstructed it. The default has shorter guide tabs, four insert bosses and a ledge under the display.
+
+Each new command returns JSON. The exit status is 0 for a pass, 1 for an input or execution error and 2 for a failed check. A warning can leave a review inconclusive. Require both `passed` and `conclusive` for motion clearance. Inspect the warnings even when both are true. Use `--locale de` for German diagnostics. Codes and option names remain stable.
+
+## Author a model
+
+A plain file with `param`, `let` and `return` builds one [CAD Script](CODE-MODE.md) part. The assembly form is JSON around those same programs. Save this example as `wheel.cadcode`.
+
+```json
+{
+  "format": "crispcad-assembly/1",
+  "parameters": {"diameter": 24, "pin": 5, "play": 0.25},
+  "functions": {"hub(d)": "@washer($d,pin+2*play,6)"},
+  "parts": {
+    "spindle": {
+      "shape": "@shaft(pin,10)", "static": true, "material": "steel",
+      "frames": {"seat": {"point": [0,0,2], "axis": [0,0,1]}}
+    },
+    "wheel": {"shape": "@hub(diameter)", "at": "spindle.seat", "color": "#e99532"}
+  },
+  "joints": {
+    "axle": {"kind": "hinge", "a": "spindle", "b": "wheel", "at": "spindle.seat", "port": "A"}
+  },
+  "simulation": {"ground": false},
+  "assert": [
+    {"expression": "play>0 && diameter>pin+2*play"},
+    {"connected": "wheel"}, {"a": "wheel", "b": "spindle", "clearance": 0.2}
+  ],
+  "scenarios": {
+    "spin": {"phases": [{"seconds": 0.5, "motors": {"A": {"speed": 90, "effort": 0.1}}, "expect": {"axle": [40,50]}}]}
+  }
+}
+```
+
+- A part supplies a shape expression or a complete `source` program. Scalar parameters are injected into each part. Expressions can drive dimensions, positions, Euler rotations, frame vectors, joint limits and gear ratios. Use `--set pin=4` on source files. Repeat `--vary` for a Cartesian product of at most 128 combinations. Each variant builds independently and records its issues. Use `--dry-run` with build for a preflight.
+- Declare referenced parts first. A frame belongs to the part, with a local point and axis. Every part starts with an `origin` frame at zero pointing along +Z. Position the rotated part's local `origin` vector at the requested world point or named frame, then apply a world `offset`. The point places the part. Set its orientation separately with `rotation` in degrees. A joint uses the frame's axis unless an explicit world axis overrides it.
+- A joint connects parts `a` and `b`. Use `fixed`, `hinge`, `slider` or `pivot`. Hinge limits are in degrees and slider travel is in mm. The optional `mesh` names a second hinge and its signed speed relative to the first. Locate bevel gear anchors on their respective pitch planes. The physics adapter computes the contact from these planes and the axes. Parallel spur gears use the existing automatic pitch point. For springs, drives and simulation settings use the existing project fields and units.
+- Use `material`, `density` in kg/m³, `friction`, `static`, `name` and `color` for part properties. A program must produce a positive closed solid. Inward shells around cavities are counted separately. List intentional disconnected sets such as bearing balls in `allowMultiple`. Additional assertions can check an expression, clearance, connectivity or sampled wall thickness with `{"body":"wheel","minWall":1.2}`. Diagnostics refer to the expanded part script with parameter declarations. The compiler gives line and column. Kernel diagnostics identify the root operation when a deeper call cannot be isolated.
+- The assembly limit is 256 parts. The mechanical review handles up to 64. Use `"use":["drivetrain.cadlib"]` for a relative JSON file containing function signatures and expressions, as in [the examples](../examples/engineering/drivetrain.cadlib). The CLI resolves up to 16 libraries within the source directory including symlink checks. Calls use `@name(...)` and substitute parenthesized scalar arguments for `$formal` tokens. Templates cannot recurse. Per part, expansion stops at 256 invocations or 24 levels. The usual compiler limits still apply. No JavaScript runs from the source.
+
+### Standard parts
+
+See [the exact expressions](../apps/cli/library.mjs). Most solids start at Z = 0 and extend up. Diameters, lengths, gear module and pitch are in mm.
+
+| Family | Calls |
+| --- | --- |
+| General | `@shaft(d,h)`, `@washer(od,id,h)`, `@hingeLeaf(od,bore,h,width,thickness)` |
+| Fasteners | `@socketHead(d,length,head,height)` with a smooth shank, `@threadedScrew(d,pitch,length,head,height)`, `@hexNut(flats,id,h)`, `@insert(od,id,h)` |
+| Bearing components | `@bearingOuter(od,id,h)`, `@bearingInner(od,id,h)`, `@bearingBalls(od,id,h,count)` |
+| Drive | `@spur(module,teeth,h,bore,play)`, `@ring(module,teeth,h,rim,play)`, `@pulley(od,bore,h,lip)`, `@coupler(od,d1,d2,h)` |
+| Through-cut tools | `@boltCircle(count,pcd,d,h)`, `@mountGrid(nx,ny,dx,dy,d,h)` |
+
+These are dimensional models. Check purchased parts against their drawings. The bearing model has simplified races. The nut and insert have smooth bores.
+
+### Projects and revisions
+
+Build writes editable code nodes and joints to a new project using existing document fields. Each part retains expanded source. Keep the assembly source and libraries for changes across parts. In the editor, Code opens the individual program. Open the entire project to keep its joints. Assembly templates, global edits and batch processing currently live in the CLI.
+
+For named scenarios, gauges or checks, build also writes `project.bcad.review.json`. Its digest ties those inputs to the project. After editing a project, supply updated `--checks`, `--gauges` or a scenario JSON file explicitly, or rebuild from updated assembly source into a new path. Ordinary rendering ignores stale review settings. Reviews read the head of portable histories without appending revisions. Commands refuse to overwrite outputs.
+
+## Motion and manufacturing
+
+[Mechanical review](MECHANICAL-REVIEW.md) covers joint travel, adaptive clearance, hard stops, axis fit and engagement, tool access, straight insertion, mass, stability with loads and constraint rank. In a separate check, `simulate` runs Jolt at 200 Hz for up to 60 seconds and 100 phases. Use a named scenario or a JSON file with `phases`. Motor keys are joint IDs or ports. Hinge speed is degrees/s, hinge `angle` a servo target in degrees, slider speed mm/s. Effort limits are N·m or N. Motors continue until replaced or given `"stop"`. Hinge travel is unwrapped from the initial pose. A probe such as `{"height":{"body":"platform","axis":"z"}}` tracks the chosen coordinate of the part origin or an explicit rest-world `point`. Expectations are inclusive ranges at each phase end. The trace also records samples every 0.1 s within a phase. For coupled gears, the optional scenario field `gearIterations` sets 1 to 320 velocity iterations. Higher values cost solver time. The reducer uses 240 and checks all three planet angles as well as input and output.
+
+Use `--cache directory` to reuse convex candidates. Flat extrusions can use a convex partition of a triangulated cap. Translated copies with the same normalized mesh reuse their partition. Every run qualifies candidates against the current solid by CSG. Serialized proof data cannot authorize a collider. `--analytic` opts into smooth cylinders and capsules for qualifying axis-aligned solid meshes. It still requires the certified compound and reports the extra volume. Bores and cutouts generally require the compound. The collision report lists the prepared hull budget, independent of smooth substitution.
+
+[Studio rendering](STUDIO.md) supports sections, translucent housings, exploded views and perspective. Animation writes numbered PNGs, a looping animated PNG named `motion.png` and `frames.json`. One frame of reference covers the full travel. Choose either a planned joint range or a simulated scenario. Only the latter solves closed linkages. `--fps` controls playback, independent of simulation time. For a negative lower limit use `--range=-30,30`.
+
+Manufacturing checks the six axis orientations, sampled wall thickness, unsupported and bridged regions, sealed cavities, loose shells, tip risk and bed fit. Set `--printer`, `--nozzle`, `--max-overhang`, `--max-bridge`, `--min-wall` and `--spacing` as needed. The selected orientation prefers stable contact. Rectangular projected envelopes can turn 90° and spill onto additional plates. The printer selects the bed envelope. Filament and time use the existing PLA estimate calibrated on an A1, excluding support material. Slice before relying on the estimates.
+
+A gauge tests a cylinder from a world point along the axis for a given depth. The smaller cylinder must enter and the larger must encounter material. See the [insert and screw checks](../examples/engineering/enclosure.cadcode). They check geometry and cannot predict thermal insertion, shrinkage or thread strength.
+
+Kit export includes the plate and individual STLs, selected code sources where available, credits, the print report, project BOM, assembly text and PDF. `--objects` restricts manufactured parts. The booklet and BOM describe the complete assembly. Without saved steps, the booklet uses model order and needs human review. Review warnings before printing. Kit export can write diagnostic files even when a wall or gauge fails. A part without an eligible bed orientation blocks the kit.
+
+## Repeat the benchmark
+
+```sh
+node scripts/review-mechanisms.mjs --out /tmp/mechanisms --simulate --cache /tmp/gear-cache
+```
+
+Append one or more names to select cases. Without `--simulate` the script skips dynamics. It runs serially, checks every pair at rest including jointed neighbours, evaluates the authored checks, and writes projects, previews and `review.json`. The two static cases exercise fit and print checks. Eight scenarios test short motions.
+
+| Source | Exercise | Scope |
+| --- | --- | --- |
+| planetary | `reduce`, 18/18/54 teeth, three planets | Ideal 4:1 reduction with a turning carrier |
+| arm | `reach`, six serial hinge motors | Coordinated travel with a rigid gripper |
+| engine | `turn`, four slider cranks | Opposed piston travel on one crankshaft |
+| differential | `split`, rotating cage | Opposite side-gear motion using tapered spur profiles |
+| lift | `raise`, crossed arms and two sliders | Closed linkage, measured platform height |
+| clock | `wind`, compound train | Two ratios and a sprung anchor, no timekeeping test |
+| enclosure | Insertion, driver access, gauges and packing | Rigid tab test, no flex model |
+| lens | Matched threads, lens and cell | Static clearance, no coupled screw motion |
+| printer | `traverse`, X and Y drives | Belt geometry is illustrative |
+| derailleur | `shift`, parallelogram and tension spring | Linked travel without chain contact |
+
+These are mechanism benchmarks. Some pivots and mounts are idealized. Static supports, passive axes and redundant loop constraints can produce warnings. The lift, engine, derailleur and reducer disable internal contact for their constrained motion tests. Rest checks and short scenarios do not certify full-travel clearance, durability or fabrication.
+
+## Findings from the first run
+
+| Observation | Change and remaining limits |
+| --- | --- |
+| The first clock train intersected at rest. | Corrected the compound wheel phase. A rest check now includes the gears even if a joint would normally exclude contact. The short drive checks the gear ratio only. |
+| A crossed-axis differential drove its carrier backwards. | The physics adapter had omitted the pitch point required for crossed shafts. The revised differential moved its carrier 9.61° with side gears at +4.78° and −4.39° relative to the cage. A translated test rig guards against silently using the world origin. Skew gear contact remains an estimate based on shaft spacing and ratio. |
+| A planetary test passed on output alone even when one planet ended at −27.30° and the other two were near −35°. | The scenario checks all five hinges. With more solver iterations the sun moved 44.99°, the carrier 10.93° and the three planets between −32.99° and −32.98°. The ideal carrier angle is 11.25°. Intermediate errors can exceed the final error. |
+| Repeated extrusions used many hulls and repeated partition work. | The CLI reuses translated candidates and reports certificate errors and remaining capacity. The inline four still requires 2,819 of 4,096 hulls. Larger assemblies can exceed this budget. |
+| A shell count treated sealed pockets as detached solids. | Check signed volumes to distinguish inward shells. Manufacturing warns about trapped volumes. Open the pocket or design for the intended process. |
+| A rigid lid could fit yet block during insertion. | Keep the obstructed variant as a negative example. At 1.6, 2 and 2.4 mm walls, the guide tabs passed and the extended latch failed. The preferred print orientation now avoids balancing the lid on its thin edge. Tray and lid still have support warnings. |
+| Kit creation failed when the document had no building steps. | Generate steps on a temporary copy. Check the sequence before sharing instructions with a builder. |
+| Automatically framing each pose can change camera scale as the mechanism moves. | Frame the union of the whole path and preserve the original pose for each transform. The lift platform origin moved from 66 to 75.43 mm in the simulated test. |
+
+The robot catalog has a [separate engineering log](ROBOT-REDESIGN.md). The studio render of Atlas uses the editor's equipment meshes and wire paths. The two small overlaps in its purchased motor meshes remain visible to the geometry review.

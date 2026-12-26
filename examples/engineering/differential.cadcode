@@ -1,0 +1,21 @@
+{
+  "format":"crispcad-assembly/1",
+  "id":"differential",
+  "title":"Opposed bevel gears on a rotating cage",
+  "use":["drivetrain.cadlib"],
+  "parts":{
+    "base":{"shape":"union(subtract(move([0,0,2],box(80,54,4)),@mountGrid(2,2,68,42,4,4)),@shaft(26,13.7),@shaft(11.4,19),@shaft(5.6,27))","color":"#49657c","static":true},
+    "cage":{"shape":"union(union(forValues(k,[-23,23],move([0,0,k],@washer(52,12,3))),forValues(k,[-22,22],move([0,k,1],box(6,5,46)))),move([-22,0,1],box(6,7,46)),move([-22,0,0],rotate([0,90,0],@shaft(5.6,12))),move([0,0,24],@shaft(16,3)),move([0,0,10],@shaft(5.6,15)))","at":[0,0,37],"color":"#258d89"},
+    "bottom":{"shape":"@bevel(20,6)","at":[0,0,21],"color":"#ec9c36"},
+    "top":{"shape":"@bevel(20,6)","at":[0,0,53],"rotation":[180,0,0],"color":"#ec9c36"},
+    "pinion":{"shape":"rotate([0,0,9],@bevel(20,6))","at":[-16,0,37],"rotation":[0,90,0],"color":"#da573a"}
+  },
+  "joints":{
+    "carrier":{"kind":"hinge","a":"base","b":"cage","at":[0,0,37],"axis":[0,0,1],"port":"A"},
+    "spinbottom":{"kind":"hinge","a":"cage","b":"bottom","at":[0,0,21],"axis":[0,0,1],"mesh":{"joint":"spinpinion","ratio":-1}},
+    "spintop":{"kind":"hinge","a":"cage","b":"top","at":[0,0,53],"axis":[0,0,1]},
+    "spinpinion":{"kind":"hinge","a":"cage","b":"pinion","at":[-16,0,37],"axis":[1,0,0],"mesh":{"joint":"spintop","ratio":1}}
+  },
+  "simulation":{"ground":false,"selfCollisions":true},
+  "scenarios":{"split":{"phases":[{"seconds":0.25,"motors":{"carrier":{"speed":40,"effort":0.05},"spinbottom":{"speed":20,"effort":0.05}},"expect":{"carrier":[8,12],"spinbottom":[3,7],"spintop":[-7,-3]}}]}}
+}

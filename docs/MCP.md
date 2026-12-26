@@ -1,5 +1,7 @@
 # CAD code through MCP
 
+For multi-part files, reusable parts, joint scenarios and batch checks, see the [assembly CLI guide](ENGINEERING.md).
+
 The original stdio MCP server uses the same bounded compiler, retained document
 and Manifold evaluator as the GUI. It operates a **headless project session**;
 by default it does not attach to a running editor window; `cad_live_session` does

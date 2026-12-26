@@ -1,0 +1,20 @@
+{
+  "format":"crispcad-assembly/1",
+  "id":"enclosure",
+  "title":"Drafted instrument enclosure",
+  "use":["drivetrain.cadlib"],
+  "parts":{
+    "tray":{"source":"let outer=hull(move([0,0,1],box(92,62,2)),move([0,0,27],box(92+draft,62+draft,2)));\nlet inner=hull(move([0,0,wall+1],box(92-2*wall,62-2*wall,2)),move([0,0,29],box(92+draft-2*wall,62+draft-2*wall,3)));\nlet ribs=forValues(k,[-24,0,24],move([k,0,3],box(1.2,60,4)));\nlet posts=forValues(i,[-37,37],forValues(j,[-22,22],move([i,j,0],@washer(9,4.7,28.2))));\nlet vents=forRange(k,-25,25,5,move([k,-31,17],box(2,7,10)));\nlet catches=forValues(i,[-46,46],move([i,0,23],box(9,15,4)));\nreturn subtract(union(subtract(outer,inner),ribs,posts),vents,catches);","color":"#2573b1","static":true},
+    "lid":{"source":"let plate=move([0,0,1.3],box(94,64,2.6));\nlet tabs=forValues(i,[-1,1],union(move([i*42,0,-4],box(2,12,10)),move([i*(42.4+1.6*latch),0,-6],box(2+2*latch,12,2))));\nlet window=move([0,0,1],box(50,23,6));\nlet ledge=subtract(move([0,0,-0.5],box(54,27,1.1)),box(46,19,4));\nreturn union(ledge,subtract(union(plate,tabs),window,@mountGrid(2,2,74,44,3.4,4)));","at":[0,0,28.5],"color":"#20394d"},
+    "screen":{"shape":"box(49.4,22.4,2)","at":[0,0,29.8],"color":"#258d89"}
+  },
+  "joints":{
+    "close":{"kind":"fixed","a":"tray","b":"lid","at":[0,0,28.5],"axis":[0,0,1]},
+    "display":{"kind":"fixed","a":"lid","b":"screen","at":[0,0,29.8],"axis":[0,0,1]}
+  },
+  "simulation":{"ground":false},
+  "parameters":{"wall":2,"draft":1.2,"latch":0},
+  "assert":[{"expression":"wall>=1.2 && wall<=2.4"},{"connected":"tray"},{"a":"lid","b":"screen","clearance":0.2}],
+  "gauges":[{"body":"tray","kind":"insert","point":[37,22,28.3],"axis":[0,0,-1],"depth":9.9,"minDiameter":4.6,"maxDiameter":4.9},{"body":"lid","kind":"screw","point":[37,22,31.2],"axis":[0,0,-1],"depth":3,"minDiameter":3.3,"maxDiameter":3.5}],
+  "checks":{"access":[{"body":"lid","point":[37,22,31.2],"axis":[0,0,1],"radius":3.5,"length":38}],"sequence":[{"body":"lid","axis":[0,0,1],"distance":20},{"body":"screen","axis":[0,0,1],"distance":8}]}
+}

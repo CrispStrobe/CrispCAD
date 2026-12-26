@@ -1,0 +1,28 @@
+{
+  "format":"crispcad-assembly/1",
+  "id":"derailleur",
+  "title":"Spring-return derailleur with parallel links",
+  "use":["drivetrain.cadlib"],
+  "parts":{
+    "hanger":{"shape":"@arm(30,7,6,4)","color":"#49657c","static":true},
+    "inner":{"shape":"@arm(40,5,4,4)","at":[0,0,7],"rotation":[0,0,-60],"color":"#258d89"},
+    "outer":{"shape":"@arm(40,5,4,4)","at":[30,0,7],"rotation":[0,0,-60],"color":"#258d89"},
+    "knuckle":{"shape":"@arm(30,7,6,4)","at":[20,-34.641016,12],"color":"#ec9c36"},
+    "cage":{"shape":"@arm(65,7,4,4)","at":[50,-34.641016,19],"rotation":[0,0,-75],"color":"#20394d"},
+    "guide":{"shape":"subtract(@spur(1.8,16,5,4,0.2),@boltCircle(5,17,5,5))","at":[50,-34.641016,24],"color":"#da573a"},
+    "jockey":{"shape":"subtract(@spur(1.8,16,5,4,0.2),@boltCircle(5,17,5,5))","at":[66.823238,-97.426195,24],"color":"#da573a"},
+    "spring":{"shape":"coil(circle2d(0.7,10),6,2.3,4,{segments:28})","at":[50,-34.641016,30.5],"color":"#95a7b3","material":"steel"}
+  },
+  "joints":{
+    "innerPivot":{"kind":"hinge","a":"hanger","b":"inner","at":[0,0,7],"axis":[0,0,1],"limits":[-30,30],"port":"A"},
+    "outerPivot":{"kind":"hinge","a":"hanger","b":"outer","at":[30,0,7],"axis":[0,0,1],"limits":[-30,30]},
+    "innerPin":{"kind":"hinge","a":"inner","b":"knuckle","at":[20,-34.641016,12],"axis":[0,0,1]},
+    "outerPin":{"kind":"hinge","a":"outer","b":"knuckle","at":[50,-34.641016,12],"axis":[0,0,1]},
+    "tension":{"kind":"hinge","a":"knuckle","b":"cage","at":[50,-34.641016,19],"axis":[0,0,1],"limits":[-40,25],"spring":{"stiffness":0.05,"damping":0.002,"rest":0}},
+    "guidePin":{"kind":"hinge","a":"cage","b":"guide","at":[50,-34.641016,24],"axis":[0,0,1]},
+    "jockeyPin":{"kind":"hinge","a":"cage","b":"jockey","at":[66.823238,-97.426195,24],"axis":[0,0,1]},
+    "springSeat":{"kind":"fixed","a":"guide","b":"spring","at":[50,-34.641016,30.5],"axis":[0,0,1]}
+  },
+  "simulation":{"ground":false,"selfCollisions":false,"gravity":[0,0,0]},
+  "scenarios":{"shift":{"phases":[{"seconds":0.25,"motors":{"innerPivot":{"speed":40,"effort":2}},"expect":{"innerPivot":[6,12],"outerPivot":[6,12]}}]}}
+}
