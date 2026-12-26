@@ -31,7 +31,9 @@ node apps/mcp/server.mjs --project /absolute/path/design.bcad
 Requires Node 22.18+. Add `--locale de` for German tool descriptions, help and diagnostics; protocol identifiers and source remain unchanged. Add `--tool-groups core,code,exact,analysis,drawings,import-export` (or set `CAD_MCP_TOOL_GROUPS`) to expose a smaller tool list for agents (`all` or omitted exposes every tool). Omitting `--project` gives an in-memory session; export it
 before closing. Avoid wrappers that write npm startup messages to stdout.
 The configured file is created if absent, or resumed with its entire saved
-history. Use a dedicated file: this process is its writer until closed.
+history. The CLI and MCP host also open plain model JSON such as the [robot kit files](ROBOT-REDESIGN.md).
+A read leaves a plain file untouched. Its first edit saves a portable history with the original
+model as revision one. Use a dedicated file while this process holds the writer lock.
 
 | Tool | Purpose |
 | --- | --- |
@@ -506,7 +508,9 @@ topology. Interference intersects each bounding-box-overlapping pair with
 Manifold; `clearanceMm` adds Manifold's minimum-gap search for pairs that do not
 overlap. `cad_render` is an original headless software rasterizer (orthographic,
 z-buffered, flat-shaded in body colours, PNG via fflate's zlib), up to four views
-of 64–1024 px; the images arrive as MCP `image` content beside a short JSON summary.
+of 64–1024 px. The images arrive as MCP `image` content beside a short JSON summary.
+Supply `objectIds` to fit the view to just those solids. The CLI equivalent is
+`--objects mast,carriage,forks` on an Atlas assembly. Unknown IDs produce an error.
 
 In the editor the same checks have dialogs that never load the exact kernel: **Check
 interference…** (overlaps and, with a clearance, near pairs, in the pose the model stands in; no

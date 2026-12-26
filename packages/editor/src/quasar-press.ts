@@ -1,3 +1,4 @@
+import candidates from './robot-assets/quasar-press-collisions.json' with {type:'json'};
 import {splineGauge} from './robot-parts.js';
 import {addRobotElectronics} from './robot-electronics.js';
 // SPDX-License-Identifier: BSD-3-Clause
@@ -36,11 +37,11 @@ let support=move([-54,0,24],box(20,17,36));
 return subtract(union(foot,spine,head,guide,brace,support),slide,mounts);`),
 
  dialPlate:program(`param bore:mm=3;
-let plate=move([0,0,4.5],cylinder(36,9,48));
+let plate=move([0,0,4.5],cylinder(36,9,32));
 let channel=move([0,0,9],box(16,100,6));
 // Low detents register both edges of the blank below the wiper.
 let stop=forValues(y,[-28,-12],move([0,y,6.3],box(16,2,1)));
-let ports=forValues(x,[-21,21],forValues(y,[-14,14],move([x,y,5],cylinder(bore,12,16))));
+let ports=forValues(x,[-21,21],forValues(y,[-14,14],move([x,y,8],cylinder(bore,4,16))));
 return union(subtract(plate,ports,channel,cylinder(2.65,5,24)),stop);`),
 
  ram:program(`let shank=move([0,0,20],box(14,14,36));
@@ -54,7 +55,7 @@ return union(shank,die,cap);`),
 let carriage=move([-16,0,3],box(22,12,6));
 return union(wedge,carriage);`),
 
- blank:program(`let stock=move([0,0,5],box(12,12,10));
+ blank:program(`let stock=move([0,0,5],box(11,10,10));
 return stock;`),
 
  fit:program(splineGauge(14,14)),
@@ -88,7 +89,7 @@ function addPart(doc:CadDocument,part:QuasarPressPart,id:string,position:Vec3,ro
   program:structuredClone(quasarPressPartPrograms[part]),
   transform:{...identityTransform(),position,rotation},
   color:colors[part],
-  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction,restitution:.1,sourcePreset:QUASAR_PRESS_ID},
+  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction,restitution:.1,sourcePreset:QUASAR_PRESS_ID,...(part==='dialPlate'?{collisionAssembly:structuredClone(candidates.records.dialPlate.hulls)}:{})},
  };
  doc.nodes[id]=node;
  doc.roots.push(id);
@@ -133,7 +134,7 @@ export function createQuasarPressDocument(id=QUASAR_PRESS_ID):CadDocument{
  // Clear the retaining lip (top 41.8 mm). The wedge must lift the blank,
  // rather than jamming its own leading edge against that lip.
  addPart(doc,'wiper','wiper',[-50,0,42.1]);
- addPart(doc,'blank','blank',[0,-20,41.2],[0,0,0],'dynamic',.35);
+ addPart(doc,'blank','blank',[0,-20,41.2],[0,0,0],'dynamic',.25);
 
  const servoMotor=createMotorDocument('micro-servo-1143');
  doc.provenance={
