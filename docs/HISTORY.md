@@ -11,6 +11,21 @@ Newest first.
 
 ## 2026-12-26
 
+### CAD Script assemblies, engineering checks and studio views
+
+The [assembly CLI and ten examples](ENGINEERING.md) in `72cfa391` add reusable templates, named frames,
+checks, variants, [mechanical review](MECHANICAL-REVIEW.md), Jolt scenarios, [studio views](STUDIO.md),
+joint and scenario animations, and manufacturing kits. Crossed shafts now supply a pitch contact.
+The reducer checks every planet and can request more gear solver iterations. CLI scripts lower to
+editable project nodes. Optional review inputs stay in a digest-bound sidecar. No revision migration.
+
+All ten examples passed rest checks including jointed pairs (65 parts, 62 joints) and eight short motor
+scenarios passed after rerunning the revised cases. Three extended-latch variants caught the intended
+insertion failure. Three guide-tab variants passed. The enclosure produced one plate, two passing gauges
+and a six-page booklet, with support warnings for the lid and tray. Checked the 15-frame animated PNG,
+the Atlas studio view, the physics type check, German strings and 38 tests across eight targeted files.
+The crowded machine ruled out a full suite or browser pass. These are digital checks only.
+
 ### Robot catalog and CAD Script review
 Rebuilt the 22 robot families in batches of seven, seven and eight (`be5c6685`, `4788a57e`, `55fc607e`).
 The [engineering log and gallery](ROBOT-REDESIGN.md) covers each mechanism, the press contact fix
