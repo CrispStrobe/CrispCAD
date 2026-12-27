@@ -125,7 +125,7 @@ it('plots measured effort at solver resolution and reports settling after the la
  expect(r.issues).toMatchObject([{code:'late-settling',id:'shaft'}]);
  expect(r.phases[0].settling[0].settledAfter).toBeGreaterThan(.1);
  const svg=motionPlot('test',scenario,r,samples);
- expect(svg).toContain('shaft · N');
+ expect(svg).toContain('shaft · mN');
  expect(svg).toContain('stroke-dasharray="6 4"');
  expect([...svg.matchAll(/polyline points="([^"]+)/g)].at(-1)?.[1].split(' ')).toHaveLength(240);
 });
@@ -466,4 +466,56 @@ it('integrates a smooth jaw release over each step including a fractional end ti
  for(const load of [{...release,rampProfile:'sine'},{...weight,rampProfile:'smooth'}]){
   await expect(run({phases:[{...phases[0],forces:[load]}]})).rejects.toThrow('scenario-force-ramp');
  }
+});
+
+it('reports tiny live moments and labels the corresponding motor readings in micro-newton metres',async()=>{
+ const {doc,geometry}=reviewAssembly(kernel,{
+  parts:{base:{shape:'box(5,5,5)',static:true},beam:{shape:'box(10,10,10)',at:[0,0,10]}},
+  joints:{shaft:{kind:'hinge',a:'base',b:'beam',axis:[0,0,1],at:[0,0,10],port:'A'}},
+  simulation:{gravity:[0,0,0],ground:false,selfCollisions:false},
+ });
+ const run=simulationRunner(kernel,doc,geometry);
+ const scenario={phases:[{seconds:.1,motors:{A:{speed:180/Math.PI,effort:.01}}}],
+  convergence:{effort:{shaft:1e-7}}};
+ const r=await run(scenario,{traceEvery:1});
+ expect(r.inertia).toHaveLength(1);
+ expect(r.inertia[0].body).toBe('beam');
+ expect(r.inertia[0].principalKgM2[0]).toBeCloseTo(1.75e-8,13);
+ // I = m (a² + b²) / 12. Accelerating to 1 rad/s in 5 ms
+ // takes 3.5 µN·m. The two half-step impulses must give the same total.
+ expect(r.passed).toBe(true);
+ expect(r.phases[0].actuators.shaft.peak).toBeCloseTo(3.5e-6,11);
+ const svg=motionPlot('spin',scenario,r,r.trace);
+ expect(svg).toContain('shaft · µN·m');
+ expect(svg).toContain('Peak 3.5 µN·m');
+});
+
+it.each([.25,-.5])('transmits speed and brake torque on coaxial fixed bearings at ratio %s',async ratio=>{
+ const {doc,geometry}=reviewAssembly(kernel,{
+  parts:{
+   frame:{shape:'box(5,5,5)',static:true},
+   sun:{shape:'box(10,10,5)',at:[0,0,10]},
+   plate:{shape:'box(50,50,5)',at:[0,0,20]},
+  },
+  joints:{
+   input:{kind:'hinge',a:'frame',b:'sun',axis:[0,0,1],at:[0,0,10],port:'A',mesh:{joint:'output',ratio}},
+   output:{kind:'hinge',a:'frame',b:'plate',axis:[0,0,1],at:[0,0,20],port:'B'},
+  },
+  simulation:{gravity:[0,0,0],ground:false,selfCollisions:false},
+ });
+ const run=simulationRunner(kernel,doc,geometry);
+ const r=await run({gearIterations:240,maxGearErrorDeg:.001,phases:[
+  // Include the run-up in the gear error check. Measure loaded speed
+  // separately after the high-inertia output has settled.
+  {seconds:.2,motors:{input:{speed:90,acceleration:900,effort:.01},output:{speed:0,effort:1e-5}}},
+  {seconds:.1},
+ ]});
+ const [start,{values,efforts}]=r.phases;
+ expect(r.issues).toEqual([]);
+ expect(values.input-start.values.input).toBeCloseTo(9,3);
+ expect(values.output-start.values.output).toBeCloseTo(9*ratio,3);
+ expect(efforts.output).toBeCloseTo(-Math.sign(ratio)*1e-5,9);
+ // At constant speed the two contributions to power cancel. Check
+ // balance to 0.1% of the reflected brake torque.
+ expect(Math.abs(efforts.input/(-ratio*efforts.output)-1)).toBeLessThan(.001);
 });

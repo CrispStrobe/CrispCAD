@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
+import {setBodyMass,restoreBodyMass} from './native-inertia.js';
 import {analyticContact} from './analytic.js';
 import {t,simulationSettings} from '@brickwright/cad-core';
 import type initJolt from 'jolt-physics/wasm-compat';
@@ -391,15 +392,24 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
  // A body keeps its shape and material for the lifetime of this world.
  // Cache the native float defaults and keep the authored leaf values for mixing.
  const contactBodies=new Map<number,{compound?:any;friction:number;restitution:number}>();
+ const inertia:ReturnType<typeof restoreBodyMass>[]=[];
  const add=(shape:any,id:string,motion:'dynamic'|'static',properties:any,mass?:ReturnType<typeof solidMassProperties>)=>{
   const pos=new J.RVec3(0,0,0),q=new J.Quat(0,0,0,1);const bc=new J.BodyCreationSettings(shape,pos,q,motion==='static'?J.EMotionType_Static:J.EMotionType_Dynamic,motion==='static'?0:1);J.destroy(pos);J.destroy(q);
   bc.mFriction=properties.friction;bc.mRestitution=properties.restitution;bc.mLinearDamping=0;bc.mAngularDamping=0;
   if(bodyIndex.has(id)){const cg=new J.CollisionGroup(group,0,bodyIndex.get(id));bc.mCollisionGroup=cg;J.destroy(cg);}
-  if(mass&&motion==='dynamic'){
-   bc.mMotionQuality=J.EMotionQuality_LinearCast;bc.mOverrideMassProperties=J.EOverrideMassProperties_MassAndInertiaProvided;
-   const mp=new J.MassProperties();mp.mMass=mass.massKg;const matrix=new J.Mat44();for(let col=0;col<3;col++){const v=new J.Vec3(mass.inertiaKgM2[0][col],mass.inertiaKgM2[1][col],mass.inertiaKgM2[2][col]);matrix.SetColumn3(col,v);J.destroy(v);}const end=new J.Vec4(0,0,0,1);matrix.SetColumn4(3,end);J.destroy(end);mp.mInertia=matrix;bc.mMassPropertiesOverride=mp;J.destroy(matrix);J.destroy(mp);
-  }
-  try{const body=bodies.CreateBody(bc);if(!body)throw new Error(t('Jolt body allocation failed'));bodies.AddBody(body.GetID(),motion==='static'?J.EActivation_DontActivate:J.EActivation_Activate);ownedBodies.push(body);byId.set(id,body);
+  try{
+   const dynamic=motion==='dynamic';
+   if(dynamic)bc.mMotionQuality=J.EMotionQuality_LinearCast;
+   const scale=mass&&dynamic?setBodyMass(J,bc,mass):1;
+   const body=bodies.CreateBody(bc);
+   if(!body)throw new Error(t('Jolt body allocation failed'));
+   // Restore mass before activation or joint construction. A rejected
+   // body has not entered the world's owned list yet.
+   try{
+    if(mass&&dynamic)inertia.push(restoreBodyMass(body.GetMotionProperties(),mass,scale,id));
+   }catch(error){bodies.DestroyBody(body.GetID());throw error;}
+   bodies.AddBody(body.GetID(),dynamic?J.EActivation_Activate:J.EActivation_DontActivate);
+   ownedBodies.push(body);byId.set(id,body);
    if(tracked&&!body.IsStatic())tracked.set(body,bodyPoseSample(body));
    if(mass)bodyMass.set(id,mass.massKg);
    if(usePartMaterials)contactBodies.set(J.getPointer(body),{
@@ -588,6 +598,17 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
    if(joint.kind==='hinge')motorBindings.set(joint.id,{kind:'hinge',joint,motor:J.castObject(constraint,J.HingeConstraint),angleRevision:-1,angleRad:0});
    else if(joint.kind==='slider')motorBindings.set(joint.id,{kind:'slider',joint,motor:J.castObject(constraint,J.SliderConstraint)});
   }
+  // Angular coupling about axes on a fixed frame. Jolt imposes
+  // omega1 + ratio * omega2 = 0 in the respective axis directions.
+  function coupleAxes(id:string,first:NativeBody,second:NativeBody,a:number[],b:number[],ratio:number){
+   const gs=new J.GearConstraintSettings(),a1=new J.Vec3(...a),a2=new J.Vec3(...b);
+   try{
+    gs.mSpace=J.EConstraintSpace_WorldSpace;gs.mHingeAxis1=a1;gs.mHingeAxis2=a2;gs.mRatio=ratio;
+    if(gearIterations!==undefined)gs.mNumVelocityStepsOverride=gearIterations;
+    const coupling=gs.Create(first,second);
+    coupling.AddRef();system.AddConstraint(coupling);constraints.set(`gear-mesh:${id}`,coupling);
+   }finally{J.destroy(a1);J.destroy(a2);J.destroy(gs);}
+  }
   // Ideal tooth contact at the pitch point between two hinged gears (fork's
   // GearMeshConstraint): the reaction loads both axles, and the ratio holds
   // relative to each hinge frame. The gear is the hinge body not shared with
@@ -605,26 +626,30 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
     const c=worldAxis(carrier),a=worldAxis(inner),dot=a.reduce((sum,v,i)=>sum+v*c[i],0);
     if(Math.abs(Math.abs(dot)-1)>1e-6)throw new Error(t('A gear mesh on a turning carrier needs hinge axes parallel to the carrier\'s'));
     if(gear===plate)throw new Error(t('Meshing gears must be separate moving bodies'));
-    const gs=new J.GearConstraintSettings(),a1=new J.Vec3(...a),a2=new J.Vec3(...c);
-    gs.mSpace=J.EConstraintSpace_WorldSpace;gs.mHingeAxis1=a1;gs.mHingeAxis2=a2;gs.mRatio=-(Math.sign(dot)+k);
-    // Multi-planet sets can need more velocity solves per step. Keep the
-    // normal setting for interactive playback unless explicitly requested.
-    if(gearIterations!==undefined)gs.mNumVelocityStepsOverride=gearIterations;
-    const coupling=gs.Create(gear,plate);J.destroy(a1);J.destroy(a2);J.destroy(gs);coupling.AddRef();system.AddConstraint(coupling);constraints.set(`gear-mesh:${joint.id}`,coupling);
+    coupleAxes(joint.id,gear,plate,a,c,-(Math.sign(dot)+k));
     continue;
    }
    const side=(j:CadJoint,partner:CadJoint)=>{const id=gearBody(j,partner),gearIsA=id===j.bodyA&&id!==j.bodyB,tr=doc.nodes[id].transform,anchor=gearIsA?j.anchorA:j.anchorB,axis=gearIsA?j.axisA:j.axisB;
-    return {body:byId.get(fixedRoot(id)),point:rotate(anchor.map((v,i)=>v*tr.scale[i]),tr.rotation).map((v,i)=>(v+tr.position[i])*.001),axis:rotate(axis,tr.rotation).map(v=>gearIsA?-v:v)};};
+    return {body:byId.get(fixedRoot(id)),frame:byId.get(gearIsA?j.bodyB:j.bodyA),point:rotate(anchor.map((v,i)=>v*tr.scale[i]),tr.rotation).map((v,i)=>(v+tr.position[i])*.001),axis:rotate(axis,tr.rotation).map(v=>gearIsA?-v:v)};};
    const g1=side(joint,other),g2=side(other,joint);if(g1.body===g2.body)throw new Error(t('Meshing gears must be separate moving bodies'));
+   const dot=(a:number[],b:number[])=>a.reduce((sum,v,i)=>sum+v*b[i],0);
+   const d=dot(g1.axis,g2.axis),denom=1-d*d;
+   const delta=g2.point.map((v,i)=>v-g1.point[i]);
+   // Coaxial reduction (e.g. sun to carrier) has no finite tooth
+   // contact between the two hinge centres. Use the specified speed
+   // ratio on grounded axes, including axially separated bearings.
+   const along=dot(delta,g1.axis);
+   if(denom<1e-12&&Math.hypot(...delta.map((v,i)=>v-along*g1.axis[i]))<1e-8
+      &&g1.frame.IsStatic()&&g2.frame.IsStatic()){
+    coupleAxes(joint.id,g2.body,g1.body,g2.axis,g1.axis,-joint.gearMesh.ratio);
+    continue;
+   }
    const ms=new J.GearMeshConstraintSettings(),p1=new J.RVec3(...g1.point),a1=new J.Vec3(...g1.axis),p2=new J.RVec3(...g2.point),a2=new J.Vec3(...g2.axis);
    ms.mSpace=J.EConstraintSpace_WorldSpace;ms.mPoint1=p1;ms.mHingeAxis1=a1;ms.mPoint2=p2;ms.mHingeAxis2=a2;ms.mRatio=joint.gearMesh.ratio;ms.mNumVelocityStepsOverride=gearIterations??30;ms.mNumPositionStepsOverride=10;
    // The fork computes the contact for parallel shafts only. For bevel
    // gears the intersection of both pitch planes in the plane of the
    // shafts gives the working point. Hinge anchors locate the pitch planes.
-   const dot=(a:number[],b:number[])=>a.reduce((sum,v,i)=>sum+v*b[i],0);
-   const d=dot(g1.axis,g2.axis),denom=1-d*d;
    if(denom>1e-8){
-    const delta=g2.point.map((v,i)=>v-g1.point[i]);
     const scale=dot(delta,g2.axis)/denom;
     const contact=g1.point.map((v,i)=>v+scale*(g2.axis[i]-d*g1.axis[i]));
     // On skew shafts, split the common normal in proportion to pitch radii.
@@ -918,6 +943,7 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
   },
   get time(){return elapsed;},
   get smallRotationSteps(){return smallRotationSteps;},
+  inertiaReport(){return inertia.map(row=>({...row,principalKgM2:[...row.principalKgM2]}));},
   get rigidBodyCount(){return assemblies.size+previewCount;},
   get separatedHingePairCount(){return separatedHingePairs.size;},
   pose(id:string){if(disposed)throw new Error(t('Physics world was disposed'));return readPose(bodyForPose(id));},

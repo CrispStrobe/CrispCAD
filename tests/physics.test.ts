@@ -102,7 +102,32 @@ describe('qualified Jolt physics boundary',()=>{
   const doc=structuredClone(createPresetDocument('tube'));doc.nodes[doc.roots[0]].transform.position[2]=70;const result=kernel.evaluate(doc),prepared=await prepareDocumentCollisions(doc,result,kernel);expect(prepared.get(doc.roots[0])!.certificate.relativeError).toBeLessThan(.005);const world=await createPhysicsWorld(doc,result,prepared,{J,ground:false});try{expect(world.raycast([0,0,100],[0,0,40])).toBeNull();expect(world.raycast([30,1,70],[0,1,70])?.bodyId).toBe(doc.roots[0]);for(let i=0;i<20;i++)world.step();expect(world.pose(doc.roots[0]).positionMm[2]).toBeLessThan(0);}finally{world.dispose();}
  });
  it('builds an articulated hinge with separate bodies and keeps its pivot while rotating a leaf',async()=>{
-  const doc=structuredClone(createPresetDocument('hinge'));for(const id of doc.roots)doc.nodes[id].transform.position[2]=70;doc.nodes[doc.roots[0]].physics!.motion='static';const result=kernel.evaluate(doc),prepared=await prepareDocumentCollisions(doc,result,kernel),world=await createPhysicsWorld(doc,result,prepared,{J,ground:false});try{world.setAngularVelocity(doc.roots[1],[0,0,1]);for(let i=0;i<50;i++)world.step();expect(Math.abs(world.hingeAngle(doc.joints![0].id))).toBeGreaterThan(.1);expect(Math.abs(world.pose(doc.roots[1]).positionMm[2])).toBeLessThan(.1);}finally{world.dispose();}
+  const doc=structuredClone(createPresetDocument('hinge'));
+  for(const id of doc.roots)doc.nodes[id].transform.position[2]=70;
+  doc.nodes[doc.roots[0]].physics!.motion='static';
+  const leaf=doc.roots[1],joint=doc.joints![0].id;
+  const result=kernel.evaluate(doc),prepared=await prepareDocumentCollisions(doc,result,kernel);
+  const m=solidMassProperties(result.bodies.find(b=>b.id===leaf)!,doc.nodes[leaf].physics!.densityKgM3);
+  const [x,y]=m.centerM,iz=m.inertiaKgM2[2][2];
+  const world=await createPhysicsWorld(doc,result,prepared,{J,ground:false});
+  try{
+   // Spin with the centre initially at rest. The pin impulse conserves
+   // angular momentum about Z but must accelerate the centre of mass.
+   const projected=iz/(iz+m.massKg*(x*x+y*y));
+   world.setAngularVelocity(leaf,[0,0,1]);
+   world.step();
+   expect(world.angularVelocity(leaf)[2]).toBeCloseTo(projected,4);
+   for(let i=1;i<50;i++)world.step();
+   const angle=world.hingeAngle(joint);
+   expect(angle).toBeCloseTo(.25*projected,4);
+   // Supplying the matching tangential velocity preserves the full spin.
+   const c=Math.cos(angle),s=Math.sin(angle);
+   world.setAngularVelocity(leaf,[0,0,1]);
+   world.setLinearVelocity(leaf,[-1000*(s*x+c*y),1000*(c*x-s*y),0]);
+   for(let i=0;i<50;i++)world.step();
+   expect(world.hingeAngle(joint)-angle).toBeCloseTo(.25,3);
+   expect(Math.abs(world.pose(leaf).positionMm[2])).toBeLessThan(.1);
+  }finally{world.dispose();}
  });
  it('provides collision-ready coil geometry but refuses to claim an unconfigured elastic mechanism',async()=>{
   const doc=structuredClone(createPresetDocument('spring'));doc.nodes[doc.roots[0]].transform.position[2]=70;const result=kernel.evaluate(doc),prepared=await prepareDocumentCollisions(doc,result,kernel);expect(prepared.get(doc.roots[0])!.certificate.relativeError).toBeLessThan(.02);await expect(createPhysicsWorld(doc,result,prepared,{J})).rejects.toThrow('qualified mechanical model');const world=await createPhysicsWorld(doc,result,prepared,{J,mode:'rigid-preview',ground:false});try{world.step(.1);expect(world.pose(doc.roots[0]).positionMm[2]).toBeLessThan(-40);}finally{world.dispose();}

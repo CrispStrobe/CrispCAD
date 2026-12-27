@@ -234,3 +234,61 @@ it('rotates a welded shaft once per substep around its offset centre of mass',as
   expect(world.smallRotationSteps).toBe(320);
  }finally{world.dispose();}
 });
+
+it.each([false,true])('preserves the full inertia of a tiny rotated part under an off-axis impulse (override %s)',async override=>{
+ const doc=fixture();
+ doc.version=78;
+ doc.roots=['left'];
+ delete doc.nodes.right;
+ doc.joints=[];
+ const node=doc.nodes.left;
+ if(node.kind!=='box')throw Error('fixture');
+ node.size=[4,6,8];
+ node.transform={...identityTransform(),rotation:[0,45,0]};
+ const m=override ? .0005 : 1050*4*6*8*1e-9;
+ const [ix,iy,iz]=override?[1.4e-9,1.6e-9,.8e-9]:[100,80,52].map(sum=>m*sum*1e-6/12);
+ if(override)node.physics!.massOverride={massKg:m,inertiaKgMm2:[ix*1e6,iy*1e6,iz*1e6]};
+ const world=await worldFor(doc);
+ try{
+  // 2 mm lever arm and 1 µN·s impulse give a 2e-9 N·m·s angular
+  // impulse about world Z, split between the local X and Z axes.
+  world.applyImpulse('left',[0,1e-6,0],[2,0,0]);
+  const [x,y,z]=world.angularVelocity('left');
+  expect(x).toBeCloseTo(1e-9*(1/iz-1/ix),5);
+  expect(y).toBeCloseTo(0,5);
+  expect(z).toBeCloseTo(1e-9*(1/iz+1/ix),5);
+  expect(world.linearVelocityMmS('left')[1]).toBeCloseTo(.001/m,4);
+  const [report]=world.inertiaReport();
+  expect(report.massKg).toBeCloseTo(m,9);
+  expect(report.relativeError).toBeLessThan(1e-5);
+  const principal=report.principalKgM2.sort((a,b)=>a-b);
+  [ix,iy,iz].sort((a,b)=>a-b).forEach((value,i)=>expect(principal[i]/value).toBeCloseTo(1,5));
+ }finally{world.dispose();}
+});
+
+it('rejects a mismatched native inertia before adding the body to the world',async()=>{
+ const restore=vi.spyOn(J.MotionProperties.prototype,'ScaleToMass').mockImplementationOnce(()=>{});
+ const destroy=vi.spyOn(J.BodyInterface.prototype,'DestroyBody');
+ try{
+  await expect(worldFor(fixture())).rejects.toThrow('Invalid solid inertia');
+  expect(restore).toHaveBeenCalledOnce();
+  expect(destroy).toHaveBeenCalledOnce();
+ }finally{restore.mockRestore();destroy.mockRestore();}
+ const world=await worldFor(fixture());
+ try{
+  const report=world.inertiaReport();
+  expect(report).toHaveLength(1);
+  expect(report[0].massKg).toBeCloseTo(.0021,8);
+  report[0].principalKgM2.fill(0);
+  expect(world.inertiaReport()[0].principalKgM2.every(x=>x>0)).toBe(true);
+ }finally{world.dispose();}
+});
+
+it('rejects a spherical substitute even with the correct native mass',async()=>{
+ const inverse=2.5/.0021,diagonal=new J.Vec3(inverse,inverse,inverse);
+ const read=vi.spyOn(J.MotionProperties.prototype,'GetInverseInertiaDiagonal').mockReturnValueOnce(diagonal);
+ try{
+  await expect(worldFor(fixture())).rejects.toThrow('Invalid solid inertia');
+  expect(read).toHaveBeenCalledOnce();
+ }finally{read.mockRestore();J.destroy(diagonal);}
+});

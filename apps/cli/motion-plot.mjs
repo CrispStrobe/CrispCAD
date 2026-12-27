@@ -92,20 +92,25 @@ export function motionPlot(title,scenario,report,samples){
  for(const [index,id] of drives.entries()){
   const y0=top+(ids.length+index)*row,center=y0+43;
   const readings=phases.map(p=>Object.hasOwn(p.actuators,id)?p.actuators[id]:null);
-  const unit=' '+readings.find(Boolean).unit;
   const peak=Math.max(...readings.map(r=>r?.peak??0));
   const compared=convergence?.efforts.filter(e=>e.id===id)??[];
   const intervals=compared.filter(c=>c.metric==='effort');
   const opposite=compared.filter(c=>c.metric==='direction'&&c.delta>0);
-  const scale=Math.max(1e-10,peak,...[...intervals,...opposite].map(c=>Math.abs(c.refined)));
+  const span=Math.max(peak,...[...intervals,...opposite].map(c=>Math.abs(c.refined)));
+  const scale=Math.max(1e-10,span);
+  // Keep the entire row, including comparison labels and tooltips, in
+  // one unit. Small wrist moments used to round to a misleading zero.
+  const [prefix,factor]=span===0||span>=.1?['',1]:span>=.001?['m',1e3]:['µ',1e6];
+  const unit=' '+prefix+readings.find(Boolean).unit;
+  const amount=(value,digits=4)=>Number((value*factor).toPrecision(digits));
   const y=v=>coord(center-32*v/scale);
   const color=failures.has(id)?red:'#85439b';
   svg.push(`<rect x="14" y="${y0}" width="1032" height="86" rx="6" fill="white"/>`);
   text(27,y0+(compared.length?25:35),fit(id,20)+' · '+unit.trim(),dark,15,600);
-  text(27,y0+(compared.length?47:59),(de?'Spitze ':'Peak ')+val(peak)+unit,sub,13);
+  text(27,y0+(compared.length?47:59),(de?'Spitze ':'Peak ')+amount(peak)+unit,sub,13);
   if(intervals.length){
    const worst=intervals.reduce((a,b)=>a.delta>=b.delta?a:b);
-   const label=(de?'Schritt':'Step')+' Δ '+Number(worst.delta.toPrecision(3));
+   const label=(de?'Schritt':'Step')+' Δ '+amount(worst.delta,3);
    const shade=worst.delta>worst.limit?red:sub;
    text(1033,y0+24,label,shade,12,400,'end');
    text(1033,y0+69,worst.time+' s',shade,12,400,'end');
@@ -115,7 +120,7 @@ export function motionPlot(title,scenario,report,samples){
    const labels=[];
    for(const metric of ['peak','rms']){
     const diffs=summaries.filter(c=>c.metric===metric).map(c=>c.delta);
-    if(diffs.length)labels.push((metric==='rms'?'RMS':de?'Spitze':'Peak')+' '+Number(Math.max(...diffs).toPrecision(3)));
+    if(diffs.length)labels.push((metric==='rms'?'RMS':de?'Spitze':'Peak')+' '+amount(Math.max(...diffs),3));
    }
    text(27,y0+69,'Δ '+labels.join(' · '),summaries.some(c=>c.delta>c.limit)?red:sub,12);
   }
@@ -137,19 +142,19 @@ export function motionPlot(title,scenario,report,samples){
   }
   for(const c of intervals){
    const px=x((c.from+c.time)/2),py=y(c.refined),shade=c.delta>c.limit?red:blue;
-   const label=c.from+'–'+c.time+' s · '+solverHz+' Hz '+Number(c.value.toPrecision(4))+unit+
-    ' · '+convergence.solverHz+' Hz '+(de?'Mittelwert ':'mean ')+Number(c.refined.toPrecision(4))+unit;
+   const label=c.from+'–'+c.time+' s · '+solverHz+' Hz '+amount(c.value)+unit+
+    ' · '+convergence.solverHz+' Hz '+(de?'Mittelwert ':'mean ')+amount(c.refined)+unit;
    svg.push(`<g><title>${escape(label)}</title><path d="M${px} ${y(c.value)}V${py}" stroke="${shade}" stroke-width="2"/>`,
     `<path d="M${coord(px-4)} ${py}l4 -4 4 4 -4 4Z" fill="${shade}"/></g>`);
   }
   for(const c of opposite){
    const px=x((c.from+c.time)/2),shade=c.delta>c.limit?red:sub;
    const label=(de?'Entgegengesetzte Vorzeichen':'Opposite signs')+' · '+c.from+'–'+c.time+' s · '+
-    Number(c.value.toPrecision(4))+unit+' / '+Number(c.refined.toPrecision(4))+unit;
+    amount(c.value)+unit+' / '+amount(c.refined)+unit;
    svg.push(`<circle cx="${px}" cy="${y(c.refined)}" r="6" fill="none" stroke="${shade}" stroke-width="2"><title>${escape(label)}</title></circle>`);
   }
   const final=samples.at(-1).efforts?.[id];
-  text(1033,y0+49,Number.isFinite(final)?val(final)+unit:'—',color,16,600,'end');
+  text(1033,y0+49,Number.isFinite(final)?amount(final)+unit:'—',color,16,600,'end');
  }
  // Plot signed geometric error on its own scale. The full travel can
  // conceal deviations of a few microns when both curves share an axis.

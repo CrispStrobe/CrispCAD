@@ -79,3 +79,16 @@ node scripts/review-robots.mjs --write-previews
 The output includes each editable project, each evaluated view, the CAD Script source for each scripted root, and a JSON report. Rebuild packages after updating the preview asset. To edit a mechanism, change the part program in its editor module, update its collision candidates where supplied, then run its motion test and repeat the catalog check. For Scout, also run the kit generator.
 
 The check requires positive volume, a single shell and a closed welded mesh for scripted parts. It checks print bed placement, tracer bounds and interference at the authored pose. It reports separately the original TT casing and shaft intersections in Scout, Atlas and Trident, about 0.076 mm³ on each side. The exception applies only to those exact body pairs below 0.1 mm³. Purchased motor geometry and licence records are retained. The check cannot establish clearance over continuous joint travel. The motion tests exercise specific commands in Jolt. Neither check substitutes for a physical build.
+
+## Dynamic inertia across the catalogue
+
+A [wrist torque discrepancy](ENGINEERING.md#wrist-inertia) exposed a silent substitution in the native solver. In 17 of the 22 robot assemblies, at least one moving body received the inertia of a one-metre-radius sphere of the same mass. Examples include Kestrel’s gripper shaft, Cyclone’s pucks and the Labyrinth marble. This changes their response to impulses even when a rest view looks correct.
+
+For the comparison we evaluated each CAD Script preset, applied density and mass overrides, grouped fixed mates and omitted static assemblies. We passed each remaining tensor through native mass decomposition with and without [scaling](MECHANICAL-REVIEW.md#check-the-simulated-inertia). The old value had three identical principal moments of 0.4 times mass in SI units. The corrected error below compares all nine tensor entries with the CAD calculation.
+
+| Presets | Dynamic bodies | Old spherical substitutions | Maximum corrected relative error |
+| --- | ---: | ---: | ---: |
+| 22 robot assemblies | 91 | 29 | 0.395 ppm |
+| All 68 robot presets, including layouts | 244 | 63 | 0.485 ppm |
+
+Counts include repeated parts in different presets. The comparison isolates mass transfer. It does not evaluate motion or qualify collisions.

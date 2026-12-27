@@ -199,6 +199,6 @@ async function solveScenario(doc,geometry,plan,options,run,prepare){
   }
   const motion=review.finish(results,issues);
   if(scenario.smallRotations)motion.smallRotationSteps=world.smallRotationSteps;
-  return {passed:!issues.length,issues,solverHz,gravityRampSeconds:scenario.gravityRampSeconds,gearIterations:scenario.gearIterations,jointIterations:scenario.jointIterations,phases:results,motion,trace,collisions,hulls,remaining:4096-hulls,cache:stats};
+  return {passed:!issues.length,issues,solverHz,gravityRampSeconds:scenario.gravityRampSeconds,gearIterations:scenario.gearIterations,jointIterations:scenario.jointIterations,phases:results,motion,trace,inertia:world.inertiaReport(),collisions,hulls,remaining:4096-hulls,cache:stats};
  }finally{world.dispose();}
 }

@@ -6,8 +6,8 @@
   "parts":{
     "base":{"shape":"union(subtract(move([0,0,3],box(104,42,6)),@mountGrid(2,2,94,32,4,6)),move([-32,11,10],box(12,6,14)),move([-32,10,12],rotate([90,0,0],@shaft(3.7,10))))","color":"#49657c","static":true},
     "platform":{"shape":"union(subtract(move([0,0,3],box(104,42,6)),forRange(i,-36,36,12,move([i,0,3],box(5,28,12)))),move([-32,-11,-4],box(12,6,14)),move([-32,-10,-6],rotate([-90,0,0],@shaft(3.7,10))))","at":[0,0,66],"color":"#258d89"},
-    "shoe":{"shape":"union(box(12,6,11),rotate([-90,0,0],@shaft(3.7,11)))","at":[32,-11,12],"color":"#ec9c36"},
-    "head":{"shape":"union(box(12,6,11),rotate([90,0,0],@shaft(3.7,11)))","at":[32,11,60],"color":"#ec9c36"},
+    "shoe":{"shape":"@slide()","at":[32,0,12],"color":"#ec9c36"},
+    "head":{"shape":"@slide()","at":[32,0,60],"color":"#ec9c36"},
     "up":{"shape":"@link()","at":[-32,6,12],"rotation":[90,-36.86989765,0],"color":"#da573a"},
     "down":{"shape":"@link()","at":[-32,-1,60],"rotation":[90,36.86989765,0],"color":"#2573b1"},
     "axle":{"shape":"@socketHead(3.7,13,7,2)","at":[0,6.5,36],"rotation":[90,0,0],"material":"steel","color":"#c3d1db"}
@@ -53,5 +53,7 @@
       ]
     }
   },
-  "functions":{"link()":"subtract(union(@arm(80,5,5,4),move([40,0,0],@shaft(10,5))),move([40,0,2],cylinder(2,10,20)))"}
+  "functions":{
+    "slide()":"union(forValues(y,[-11,11],move([0,y,0],box(12,6,11))),move([0,-11,0],rotate([-90,0,0],@shaft(3.7,22))))",
+    "link()":"subtract(union(@arm(80,5,5,4),move([40,0,0],@shaft(10,5))),move([40,0,2],cylinder(2,10,20)))"}
 }
