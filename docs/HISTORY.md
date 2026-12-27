@@ -11,6 +11,22 @@ Newest first.
 
 ## 2026-12-27
 
+### Loaded mechanism cycles and motor effort
+
+The [five loaded scenarios](ENGINEERING.md#loaded-motion) (`af94de7c`) exercise
+world forces at moving points, smooth position targets, motor force and torque,
+mechanical work and settling deadlines. They exposed a one-shot angle command,
+an eight-bit iteration overflow and excessive passive spring deflection. The
+[measurement notes](MECHANICAL-REVIEW.md#loads-motor-limits-and-settling) cover
+these corrections and the check for solver velocity clipping.
+
+All five passed across 1,305 readings and 73 sampled mesh checks. Peak joint
+drift reached 0.050 mm on the lift. The 8 N lift case exceeded the 0.060 mm
+limit and the 3 N printer drive saturated. Both failure examples exited with
+status 2 as expected. The physics build, all 34 tests in five targeted files,
+the clock winding scenario and the translation check passed. The full browser
+suite was skipped under high machine load.
+
 ### Adaptive path clearance and clash close-ups
 
 The [adaptive check](MECHANICAL-REVIEW.md#between-path-samples) (`fe6e9cee`) bounds
