@@ -11,6 +11,21 @@ Newest first.
 
 ## 2026-12-27
 
+### Adaptive path clearance and clash close-ups
+
+The [adaptive check](MECHANICAL-REVIEW.md#between-path-samples) (`fe6e9cee`) bounds
+motion between poses using relative rigid transforms, swept triangles and a curvature
+allowance. Exhausted budgets and unresolved contact fail the check. Studio can now
+project the measured overlap through a pair of parts.
+
+All five prescribed paths cleared 1,349 initial pair intervals. The lens needed
+192 subdivisions and 14 extra solid checks. No intervals remained unresolved.
+With the anchor held still, the original nine intervals now reveal a pallet strike
+at 1.65° input. The [three blocked cases](MECHANICAL-REVIEW.md#inspect-a-blocked-pose)
+replayed the same intersection volumes in Studio. All 42 tests across six targeted
+files and the translation check passed. The full browser suite was skipped under
+high machine load.
+
 ### Prescribed assembly paths and pose replay
 
 The [path planner](MECHANICAL-REVIEW.md#prescribed-motion-paths) (`f253fbcd`) coordinates
