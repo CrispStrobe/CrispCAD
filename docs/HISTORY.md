@@ -11,6 +11,20 @@ Newest first.
 
 ## 2026-12-27
 
+### Solver rate comparisons and the loaded scissor lift
+
+The [time step study](ENGINEERING.md#lift-time-step-study) (`14407c0a`) adds
+200, 400, 800 and 1,600 Hz scenario rates. An optional [convergence check](MECHANICAL-REVIEW.md#check-sensitivity-to-the-time-step)
+compares travel at all shared times and peak and RMS effort in each active phase.
+Both simulations run the authored checks, including independent mesh samples.
+
+At 800 and 1,600 Hz the abrupt 8 N lift case passed its joint drift check but
+the startup force peaks differed by 5.22 N. The new comparison rejected it.
+With a 0.25 s target ramp, the peaks agreed within 0.010 N and platform height
+within 0.0365 mm over 1,241 shared readings. The two runs checked 49 poses.
+Core and physics compiled, all 40 tests in five targeted files passed and
+the translation check passed. High machine load precluded the browser suite.
+
 ### Loaded mechanism cycles and motor effort
 
 The [five loaded scenarios](ENGINEERING.md#loaded-motion) (`af94de7c`) exercise
