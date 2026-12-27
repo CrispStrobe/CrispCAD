@@ -11,6 +11,24 @@ Newest first.
 
 ## 2026-12-27
 
+### Fast loaded arm and signed torque comparisons
+
+The [rapid arm cycle](ENGINEERING.md#rapid-arm-cycle) (`a2fa81aa`) takes
+2.15 s with a 105.37 g steel turret and 100 ms weight transfer. At 800 and
+1,600 Hz the plastic turret gave a 3.58 mN·m difference in peak yaw torque
+during the fast hold. The steel turret alone reduced that to 0.018 mN·m.
+The [interval comparison](MECHANICAL-REVIEW.md#check-sensitivity-to-the-time-step)
+caught a 7.61 mN·m shoulder discrepancy that passed the peak and RMS checks.
+Transferring the weight gradually reduced that startup difference to 0.77 mN·m.
+The largest remaining difference was 1.30 mN·m on yaw during reversal.
+
+All five arm scenarios passed over 12,147 readings and 202 mesh checks.
+At the loaded hold all six motors were within 0.042 mN·m of static equilibrium.
+The abrupt start and a reversed shoulder torque each triggered the expected
+failure. Physics compiled, 47 focused tests and the translation check passed.
+The 19 loaded scenario tests passed again after plot and assertion changes.
+High machine load ruled out the full browser and unit suites.
+
 ### Motion equations and load transfer
 
 The [five payload scenarios](ENGINEERING.md#checking-motion-against-geometry)
