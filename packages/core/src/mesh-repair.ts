@@ -9,18 +9,34 @@
 // once the repair closes it, it becomes a printable body. What cannot be fixed safely is refused and
 // named, and the body keeps the rest of the repair.
 import {t} from './i18n.js';
-import type {CadDocument,SolidNode,Vec3} from './document.js';
+import type {CadDocument,SolidNode,Transform,Vec3} from './document.js';
 import {localToWorldPoint} from './simulation.js';
 import type {CadSession} from './session.js';
 import {commandTokens} from './command-arguments.js';
 
 export const MESH_REPAIR_VERSION=1;
 export type MeshRepairChangeKind='joined-corners'|'degenerate'|'duplicate'|'inner-pair'|'t-junction'|'touching-edge'|'turned-triangles'|'turned-shell'|'closed-opening'|'loose-piece'|'merged-shells'|'resolved-self-crossing';
-export type MeshRepairRefusalKind='large-opening'|'open-walk'|'one-sided'|'crosses-itself'|'overlapping-shells'|'still-open'|'too-large';
+export type MeshRepairRefusalKind='large-opening'|'open-walk'|'one-sided'|'crosses-itself'|'overlapping-shells'|'still-open'|'too-large'|'empty'|'large-flat';
 /** One kind of change, with how often it was made. `at` is a point of the first place, in the mesh's own frame. */
-export interface MeshRepairChange {readonly kind:MeshRepairChangeKind;readonly count:number;readonly areaMm2?:number;readonly at?:Vec3;/** Edges of an opening (closed-opening). */readonly edges?:number;readonly flat?:boolean;readonly volumeBeforeMm3?:number;readonly volumeAfterMm3?:number}
+export interface MeshRepairChange {readonly kind:MeshRepairChangeKind;readonly count:number;readonly areaMm2?:number;readonly at?:Vec3;/** Edges of an opening (closed-opening). */readonly edges?:number;readonly flat?:boolean;readonly opening?:number;readonly volumeBeforeMm3?:number;readonly volumeAfterMm3?:number}
 export interface MeshRepairRefusal {readonly kind:MeshRepairRefusalKind;readonly count:number;readonly areaMm2?:number;readonly at?:Vec3;readonly edges?:number}
+export type MeshRepairMode='conservative'|'standard'|'aggressive';
+export type MeshRepairMark='openEdges'|'nonManifoldEdges'|'flippedEdges'|'degenerateTriangles'|'sliverTriangles'|'duplicateFaces'|'inconsistentFaces';
+export type MeshRepairMarks=Partial<Record<MeshRepairMark,Vec3[][]>>;
+export interface MeshPrintScreen {
+ readonly thresholdMm:number;readonly thinnestMm:number|null;readonly sampleCount:number;
+ readonly thinSpots:readonly {location:Vec3;thicknessMm:number}[];readonly truncated:boolean;
+ readonly unsupportedAreaMm2:number;readonly fitsBed:boolean;readonly bestAxis:string;
+ readonly bestUnsupportedAreaMm2:number;readonly bestFitsBed:boolean;
+}
 export interface MeshRepairStats {
+ /** Counts overlap. All members of each duplicate group count, including opposite windings. */
+ readonly duplicateFaces:number;readonly oppositePairs:number;readonly sliverTriangles:number;
+ readonly planarHoles:number;readonly nonPlanarHoles:number;readonly irregularBoundaries:number;
+ /** Minimum local winding corrections on orientable patches. Separate from stored STL normals. */
+ readonly inconsistentFaces:number;
+ readonly marks?:MeshRepairMarks;
+
  readonly triangles:number;readonly vertices:number;readonly shells:number;
  readonly openEdges:number;readonly nonManifoldEdges:number;readonly flippedEdges:number;readonly degenerateTriangles:number;
  /** Every edge has two triangles, one running each way, and the volume is positive. */
@@ -28,6 +44,8 @@ export interface MeshRepairStats {
 }
 export interface MeshRepairResult {
  readonly version:typeof MESH_REPAIR_VERSION;
+ readonly mode:MeshRepairMode;readonly weldMm:number;
+ readonly print?:MeshPrintScreen;
  readonly positions:number[];readonly indices:number[];
  readonly changes:readonly MeshRepairChange[];readonly refused:readonly MeshRepairRefusal[];
  readonly before:MeshRepairStats;readonly after:MeshRepairStats;
@@ -35,6 +53,15 @@ export interface MeshRepairResult {
  readonly solid:boolean;
 }
 export interface MeshRepairOptions {
+ readonly mode?:MeshRepairMode;
+ /** Skip whole repair passes. Welding and collapsed faces form one operation. */
+ readonly skip?:readonly MeshRepairChangeKind[];
+ /** Collect bounded local-space polylines for interactive review. */
+ readonly marks?:boolean;
+ /** Indices in the current pass. Reset when an earlier pass changes. */
+ readonly leaveOpen?:readonly number[];
+ /** Sample the result in its actual print orientation. */
+ readonly print?:{minWallMm:number;transform?:Transform};
  /** Corners closer than this (mm) are one corner. Default: 2 millionths of the mesh's diagonal, at least 0.00001 mm, at most 0.001 mm. */
  readonly weldMm?:number;
  /** An opening that is not flat is closed only up to this share of the surface (default 0.05). Flat openings are always closed. */
@@ -70,7 +97,7 @@ export function describeRepairChange(change:MeshRepairChange,node?:SolidNode):st
  const c=change.count,one=c===1,at=where(node,change.at);
  switch(change.kind){
   case 'joined-corners':return one?t('Joined 1 corner that lay a hair apart from another (closer than the weld distance).'):t`Joined ${n(c)} corners that lay a hair apart from others (closer than the weld distance).`;
-  case 'degenerate':return one?t('Removed 1 triangle without area (its corners lay on one point or one line).'):t`Removed ${n(c)} triangles without area (their corners lay on one point or one line).`;
+  case 'degenerate':return one?t('Removed 1 collapsed triangle or sliver within tolerance.'):t`Removed ${n(c)} collapsed triangles or slivers within tolerance.`;
   case 'duplicate':return one?t('Removed 1 triangle that was in the file twice.'):t`Removed ${n(c)} triangles that were in the file twice.`;
   case 'inner-pair':return one?t('Removed 1 pair of triangles that lay on each other facing opposite ways (an inner wall between two shells).'):t`Removed ${n(c)} pairs of triangles that lay on each other facing opposite ways (an inner wall between two shells).`;
   case 't-junction':return one?t('Split 1 triangle where a corner of another lay on its edge (a T-junction).'):t`Split ${n(c)} triangles where a corner of another lay on their edge (T-junctions).`;
@@ -93,13 +120,15 @@ export function describeRepairRefusal(refusal:MeshRepairRefusal,node?:SolidNode)
   case 'crosses-itself':return one?t`Not fixed: the surface crosses itself in 1 place${at}. A slicer usually copes; booleans with this body can go wrong.`:t`Not fixed: the surface crosses itself in ${n(c)} places${at}. A slicer usually copes; booleans with this body can go wrong.`;
   case 'overlapping-shells':return t`Not merged: ${n(c)} shells overlap${at}, and they could not be merged safely (they must be closed and must not cross themselves).`;
   case 'still-open':return one?t`Still open: 1 open edge remains${at}.`:t`Still open: ${n(c)} open edges remain${at}.`;
+  case 'large-flat':return t`Left a large flat opening for review${at}. Standard mode can fill it.`;
+  case 'empty':return t('Repair would remove every triangle. The mesh was left unchanged.');
   case 'too-large':return t('Not repaired: the repaired mesh would have more than 250 000 corners.');
  }
 }
 export function formatMeshRepair(name:string,result:MeshRepairResult,node?:SolidNode):string{
  const lines:string[]=[];
  const {before,after}=result;
- if(!result.changes.length&&!result.refused.length)return t`${name}: nothing to repair; the mesh is a closed solid (${n(after.triangles)} triangles).`;
+ if(!result.changes.length&&!result.refused.length&&result.solid)return t`${name}: nothing to repair; the mesh is a closed solid (${n(after.triangles)} triangles).`;
  lines.push(result.changes.length?t`${name}: repaired, ${n(before.triangles)} → ${n(after.triangles)} triangles.`:t`${name}: nothing could be repaired.`);
  for(const change of result.changes)lines.push('  '+describeRepairChange(change,node));
  for(const refusal of result.refused)lines.push('  '+describeRepairRefusal(refusal,node));

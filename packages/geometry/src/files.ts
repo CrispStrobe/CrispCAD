@@ -22,20 +22,46 @@ export function exportSTL(bodies: readonly BodyMesh[]): Uint8Array {
 /** Reads a binary or ASCII STL as a triangle soup. `reoriented` counts the closed shells turned to
  * face the right way for their nesting (see `orientShells`). */
 export function importSTL(bytes: Uint8Array): { positions: number[]; indices: number[]; reoriented?: number } {
+  const positions=readStlPositions(bytes);
+  const reoriented = orientShells(positions);
+  return { positions, indices: Array.from({ length: positions.length / 3 }, (_, i) => i), ...(reoriented ? { reoriented } : {}) };
+}
+
+/** Inspect the source winding without the project importer's shell correction.
+ * A stored facet normal is metadata. It may disagree even on a closed mesh. */
+export function readSTLForRepair(bytes:Uint8Array){
+  const normals:number[][]=[];
+  const positions=readStlPositions(bytes,normals);
+  let opposed=0,missing=0;
+  for(let i=0;i<positions.length;i+=9){
+    const n=normals[i/9];
+    if(!n||!n.every(Number.isFinite)||!Math.hypot(...n)){missing++;continue;}
+    const [x,y,z,a,b,c,d,e,f]=positions.slice(i,i+9);
+    const nx=(b-y)*(f-z)-(c-z)*(e-y),ny=(c-z)*(d-x)-(a-x)*(f-z),nz=(a-x)*(e-y)-(b-y)*(d-x);
+    if(nx*n[0]+ny*n[1]+nz*n[2]<0)opposed++;
+  }
+  return {positions,indices:Array.from({length:positions.length/3},(_,i)=>i),storedNormals:{opposed,missing}};
+}
+
+function readStlPositions(bytes:Uint8Array,normals?:number[][]){
   if (bytes.byteLength > 16 * 1024 * 1024) throw new Error(t('STL exceeds 16 MiB'));
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); const positions: number[] = [];
   const count = bytes.length >= 84 ? view.getUint32(80, true) : 0;
   if (count && bytes.length === 84 + count * 50) {
+    if(normals)for(let i=0;i<count;i++)normals.push([0,4,8].map(j=>view.getFloat32(84+i*50+j,true)));
     for (let t = 0; t < count; t++) for (let j = 0; j < 9; j++) positions.push(view.getFloat32(84 + t * 50 + 12 + j * 4, true));
   } else {
     const text = new TextDecoder().decode(bytes);
     if (!/^\s*solid\b/i.test(text) || !/endsolid/i.test(text)) throw new Error(t('Not a valid binary or ASCII STL'));
+    if(normals)for(const match of text.matchAll(/\bfacet\b([^\r\n]*)/gi)){
+      const n=/^\s*normal\s+(\S+)\s+(\S+)\s+(\S+)/i.exec(match[1]);
+      normals.push(n?n.slice(1).map(Number):[]);
+    }
     const vertices = [...text.matchAll(/\bvertex\s+([^\s]+)\s+([^\s]+)\s+([^\s]+)/gi)];
     for (const v of vertices) positions.push(Number(v[1]), Number(v[2]), Number(v[3]));
   }
   if (positions.length < 36 || positions.length % 9 || positions.length > 750000 || positions.some(x => !Number.isFinite(x) || Math.abs(x) > 1e6)) throw new Error(t('STL has invalid or excessive triangle data'));
-  const reoriented = orientShells(positions);
-  return { positions, indices: Array.from({ length: positions.length / 3 }, (_, i) => i), ...(reoriented ? { reoriented } : {}) };
+  return positions;
 }
 
 /**

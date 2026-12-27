@@ -7,11 +7,13 @@ import {readFile,writeFile,stat} from 'node:fs/promises';
 import {t,setLocale,getLocale,bambuSliceProblem} from '@brickwright/cad-core';
 import {packLdrawModel} from '@brickwright/cad-geometry';
 import {createCodeHost} from '../mcp/host.mjs';
+import {repairUsage,runRepair} from './repair.mjs';
 import {checkPrinter,gcodeFileName,printerSerial,sendToBambu} from './bambu-client.mjs';
 
 const usage=()=>t('CrispCAD CLI\nnode apps/cli/crispcad.mjs commands\nnode apps/cli/crispcad.mjs run <project.bcad> "<command>" ["<command>" ...] [--dry-run] [--out <directory>]\nnode apps/cli/crispcad.mjs inspect|interference|printability|measure <project.bcad>\nnode apps/cli/crispcad.mjs drawing <project.bcad> <out.pdf|out.svg|out.dxf> [--sheet <id or title>] [--scale 1:2] [--mesh] [--no-dimensions] [--dxf r12|r2000] [--no-hidden] [--zones]\nnode apps/cli/crispcad.mjs manufacturing <project.bcad> [--process fdm|cnc|laser|molding|sheet-metal] [--tool <mm>] [--axes +z,+x] [--depth-ratio <n>] [--min-drill <mm>] [--dogbones] [--pull +z] [--draft <deg>] [--min-wall <mm>] [--max-wall <mm>] [--variation <fraction>] [--min-radius <mm>] [--max-radius <mm>] [--edge-break none|external|internal|all] [--bend-ratio <n>] [--flange <n>] [--k-factor <n>] [--mesh]\nnode apps/cli/crispcad.mjs materials <project.bcad> [--exact]\nnode apps/cli/crispcad.mjs blends <project.bcad>\nnode apps/cli/crispcad.mjs evidence <project.bcad> [<file.step>]\nnode apps/cli/crispcad.mjs step <project.bcad> <file.step>\nnode apps/cli/crispcad.mjs import <project.bcad> <file.step|file.igs|part.cadcode|model.kcad.ts|model.kcad.js|model.scad|model.jscad> [--dry-run]\nnode apps/cli/crispcad.mjs mechanism <project.bcad> [joint] [--range <from>,<to>] [--steps <n>] [--clearance <mm>]\nnode apps/cli/crispcad.mjs assembly <project.bcad>\nOptions: --locale en|de. Output is JSON on stdout. measure, blends, evidence, step, import and the commands fillet, chamfer, shell and recompute exact use the exact B-rep kernel; --out writes files that commands produce, such as export step.\n')
  +t('node apps/cli/crispcad.mjs call [<project.bcad>] <tool> [\'<json>\'] [--out <directory>]\n')
  +t('node apps/cli/crispcad.mjs render <project.bcad> <out.png> [--views iso,top,front,right,back,left,bottom] [--size <px>] [--objects <id>,<id>...]\n')
+ +repairUsage()
  +t('node apps/cli/crispcad.mjs stl <project.bcad> <out.stl> [--notes "<modification notes>"]\n')
  +t('node apps/cli/crispcad.mjs 3mf <project.bcad> <out.3mf> [--notes "<modification notes>"]\n')
  +t('node apps/cli/crispcad.mjs slice <project.bcad> <out.gcode|out.gcode.3mf> [--printer bambu-a1|bambu-p1s|prusa-mk3s|prusa-mini|creality-ender3|generic-marlin|generic-klipper] [--layer <mm>] [--walls <n>] [--infill <percent>] [--supports] [--nozzle-temp <C>] [--bed-temp <C>] [--objects <id>,<id>...]\n')
@@ -35,7 +37,9 @@ const usage=()=>t('CrispCAD CLI\nnode apps/cli/crispcad.mjs commands\nnode apps/
 const argv=process.argv.slice(2),positional=[];let dryRun=false,outDir,materialsExact=false,notes,objectIds,csvPath,format,sweepChecks={},diffRevision,noGeometry=false;let acceptLoss,commandSeconds,recogniseFeatures=false;
 // Keep existing host commands and read-only review verbs independent.
 const action=argv[0]==='--locale'?argv[2]:argv[0]?.startsWith('--locale=')?argv[1]:argv[0];
-if(['build','variants','validate','clearance','simulate','manufacture','export','explode','animate'].includes(action)||
+if(action==='repair'){
+ await runRepair(argv);
+}else if(['build','variants','validate','clearance','simulate','manufacture','export','explode','animate'].includes(action)||
    action==='render'&&argv.some(a=>['--studio','--path','--at','--section','--transparent','--perspective','--explode'].includes(a.split('=')[0]))){
  const {runEngineering}=await import('./engineering.mjs');
  await runEngineering(argv);

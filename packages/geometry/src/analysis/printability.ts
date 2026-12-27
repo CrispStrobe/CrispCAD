@@ -103,7 +103,7 @@ function validSettings(input: Partial<PrintabilitySettings>): PrintabilitySettin
 
 /** Screen evaluated solid bodies for FDM printing: watertightness, sampled
  *  minimum wall thickness, overhangs/bridges and the six axis orientations. */
-export function checkPrintability(bodies: readonly BodyMesh[], { allOverhangs, ...options }: Partial<PrintabilitySettings> & { /** List every steep region (up to 1000 per orientation) instead of the first ten. */ allOverhangs?: boolean } = {}): PrintabilityReport {
+export function checkPrintability(bodies: readonly Pick<BodyMesh, 'id'|'name'|'positions'|'indices'|'reference'|'hole'>[], { allOverhangs, ...options }: Partial<PrintabilitySettings> & { /** List every steep region (up to 1000 per orientation) instead of the first ten. */ allOverhangs?: boolean } = {}): PrintabilityReport {
   const settings = validSettings(options);
   const solids = bodies.filter(b => !b.reference && !b.hole && b.indices.length > 0);
   const total = solids.reduce((n, b) => n + b.indices.length / 3, 0);

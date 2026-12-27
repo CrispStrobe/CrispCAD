@@ -36,7 +36,7 @@ Every screenshot in this guide is generated automatically from the live applicat
 | **Curve-network (Gordon) surface** | Terminal or MCP | `surface network --u-line "…" ×2+ --v-line "…" ×2+` | `cad_surface` (`action: 'network'`) |
 | **Extend / Thicken a sheet** | Select sheet → sheet bar **Extend sheet** / **Thicken** | `surface extend 5 "Sheet"` / `surface thicken 2 "Sheet"` | `cad_surface` (`extend` / `thicken`) |
 | **Edit a script body** | Select code body → **Edit code** (or tap a face → **Number in the script**) | `script-number list "Gear"` | `cad_script_number` |
-| **Repair an imported STL/OBJ** | Select mesh → bottom bar **Repair mesh** | `repair "Mesh"` | `cad_repair_mesh` |
+| **[Repair an imported STL/OBJ](../MESH-REPAIR.md)** | Select mesh → bottom bar **Repair mesh** | `repair "Mesh"` | `cad_repair_mesh` |
 | **Check printability & slice** | **Printability** / **Slice & Print** (or `…` menu) | `printability` / `estimate` | `cad_check_printability` / `cad_print_estimate` |
 | **Export STEP / STL / 3MF / DXF** | **Export** (`⌘E`) | `export step out.step` / `export stl out.stl` | `cad_export_step` / `cad_export_stl` |
 

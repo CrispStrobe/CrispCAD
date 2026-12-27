@@ -219,7 +219,20 @@ export const editorStyle = `
 .tool-panel [hidden]{display:none!important}.tool-panel p{margin:0}
 .export-bevel{display:flex;align-items:center;gap:8px;min-height:44px}.export-bevel[hidden]{display:none}.export-bevel input[type=checkbox]{width:24px;height:24px;margin:0}.export-bevel input[type=number]{width:84px;min-height:44px}
 .fit-bed-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.fit-bed-fields label,.fit-bed-pins label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#bdcdd8}.fit-bed-fields input,.fit-bed-pins input{min-height:44px;width:100%;box-sizing:border-box}.fit-bed-pins{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.fit-bed-plan{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;color:#e7edf5}
-.repair-changes{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;color:#e7edf5}.repair-body{font-weight:600;color:#e7edf5}.repair-before,.repair-after{color:#bdcdd8}.repair-refused p+p{margin-top:6px}
+.repair-review,.repair-print{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;width:100%;flex:none;line-height:1.4}
+.repair-settings,.repair-views{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:8px}
+.repair-settings label{display:flex;flex-direction:column;justify-content:space-between;gap:4px}
+.repair-settings input,.repair-settings select{min-width:0;width:100%;min-height:44px;box-sizing:border-box}
+.repair-review button[aria-pressed=true]{background:#194f72;border-color:#65c6fa;color:#fff}
+.repair-counts{width:100%;font-variant-numeric:tabular-nums;border-collapse:collapse;font-size:12px}
+.repair-counts td,.repair-counts th{text-align:right;padding:5px 2px;border-bottom:1px solid #354555}
+.repair-counts :is(td,th):first-child{text-align:left;overflow-wrap:anywhere}
+.repair-counts button{min-width:44px;width:100%;text-align:left;color:#ffb774;padding:4px 6px}
+.repair-print{color:#bdcdd8}.repair-print strong{color:#eef5ff}
+.repair-changes label{display:flex;align-items:center;gap:9px;min-height:44px;cursor:pointer}
+.repair-changes input{flex:none;width:21px;height:21px;margin:0}
+.repair-changes input:not(:checked)+span{color:#a7b9c9}
+.repair-changes{list-style:none;margin:0;padding-left:0;display:flex;flex-direction:column;gap:6px;color:#e7edf5}.repair-body{font-weight:600;color:#e7edf5}.repair-before,.repair-after{color:#bdcdd8}.repair-refused p+p{margin-top:6px}
 .tool-panel button{min-height:44px;padding:6px 12px;border-radius:8px;font-size:13px}
 .tool-panel-header{display:flex;align-items:center;gap:9px}.tool-panel-header h2{margin:0;font-size:16px}.tool-panel-header .tool-icon{width:24px;height:24px;color:#fac15a}
 .tool-panel-choice{display:flex;flex-wrap:wrap;gap:6px}.tool-panel-choice p{flex:1 0 100%;color:#e7edf5}

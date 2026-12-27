@@ -2,6 +2,7 @@
 // Repair mesh (P27) by hand: an open STL comes in as a reference, its bar offers Repair mesh, the panel beside the
 // model lists every change, Apply makes it a printable body in one Undo step. Mouse, finger and keyboard.
 import {expect,test} from '@playwright/test';
+import {toolbarButton} from './ui.js';
 import {asciiSTL,cube,flip,without} from '../mesh-repair-fixtures.js';
 
 const ready=async(page:any)=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready',{timeout:120_000});
@@ -54,15 +55,46 @@ test('Repair mesh by keyboard: the menu command, Escape leaves without a change,
  await page.getByTestId('object-name').filter({hasText:'holes'}).click();
  const before=(await doc(page));
  const panel=page.getByRole('region',{name:'Repair mesh',exact:true});
- await page.getByRole('button',{name:'Command palette',exact:true}).click();
+ await toolbarButton(page,'Command palette');
  await page.keyboard.type('Repair mesh');await page.keyboard.press('Enter');
  await expect(panel).toBeVisible();await expect(panel.locator('.repair-changes li')).toHaveCount(2);
  await page.keyboard.press('Escape');await expect(panel).toBeHidden();
  expect(await doc(page)).toEqual(before);
- await page.getByRole('button',{name:'Command palette',exact:true}).click();
+ await toolbarButton(page,'Command palette');
  await page.keyboard.type('Repair mesh');await page.keyboard.press('Enter');
  await expect(panel.locator('.repair-changes li')).toHaveCount(2);
  await expect(panel.getByRole('button',{name:'Apply',exact:true})).toBeFocused();
  await page.keyboard.press('Enter');await expect(panel).toBeHidden();await ready(page);
  const after=await doc(page);expect(after.nodes[after.roots[0]].reference).toBeUndefined();
+});
+
+test('reviews defect locations and keeps only one of two patches without changing the saved mesh until Apply',async({page,hasTouch})=>{
+ const press=(locator:any)=>hasTouch?locator.tap():locator.click();
+ await page.goto('/');await ready(page);
+ await press(page.getByLabel('File menu',{exact:true}));
+ const [picker]=await Promise.all([page.waitForEvent('filechooser'),press(page.getByRole('button',{name:'Import mesh or STEP…',exact:true}))]);
+ await picker.setFiles({name:'two holes.stl',mimeType:'model/stl',buffer:Buffer.from(asciiSTL(without(cube(),[0,1,2,3])))});
+ await ready(page);
+ await press(page.getByTestId('object-name').filter({hasText:'two holes'}));
+ const original=await doc(page),id=original.roots[0];
+ await press(page.locator('.mesh-bar').getByRole('button',{name:'Repair mesh'}));
+ const panel=page.locator('.repair-panel'),apply=panel.getByRole('button',{name:'Apply',exact:true});
+ await expect(panel).toHaveAttribute('data-phase','preview');
+ await expect(panel.locator('.repair-print')).toContainText('Thinnest sample');
+ await press(panel.locator('[data-mark=openEdges]'));
+ await expect(panel.getByRole('button',{name:'Original'})).toHaveAttribute('aria-pressed','true');
+ await expect(page.locator('canvas[data-tool-preview=true]')).toHaveCount(1);
+ await press(panel.getByRole('button',{name:'Preview',exact:true}));
+ const mode=panel.getByLabel('Repair mode');
+ await mode.selectOption('conservative');await expect(panel).toHaveAttribute('data-phase','nothing');
+ await expect(apply).toBeDisabled();
+ await mode.selectOption('standard');await expect(panel).toHaveAttribute('data-phase','preview');
+ await press(panel.locator('[data-fix=cap-0]'));
+ await expect(panel.locator('.repair-after')).toContainText('4 open edges');
+ await expect(panel.locator('.repair-changes input:checked')).toHaveCount(1);
+ expect(await doc(page)).toEqual(original);
+ await press(apply);await expect(panel).toBeHidden();await ready(page);
+ const part=(await doc(page)).nodes[id];expect(part.surface).toBe(true);expect(part.indices.length/3).toBe(12);
+ await press(page.getByRole('button',{name:'Undo',exact:true}));await ready(page);
+ expect((await doc(page)).nodes[id]).toEqual(original.nodes[id]);
 });

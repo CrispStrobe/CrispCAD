@@ -28,3 +28,40 @@ it('imports an open STL as a reference and repairs it into a printable body',asy
   expect(again.committed).toBe(false);expect(again.results[0].output).toContain('nothing to repair');
  }finally{await rm(folder,{recursive:true,force:true});}
 },300000);
+
+it('repairs raw STL coordinates, verifies output bytes, protects existing files and isolates batch failures',async()=>{
+ const folder=await mkdtemp(join(tmpdir(),'raw-repair-'));
+ const {readFile,readdir}=await import('node:fs/promises');
+ const {readSTLForRepair}=await import('@brickwright/cad-geometry');
+ const input=join(folder,'original.stl'),output=join(folder,'final.stl'),report=join(folder,'audit.json');
+ const cli=(...args:string[])=>promisify(execFile)(process.execPath,[resolve('apps/cli/crispcad.mjs'),'repair',...args]);
+ const soup=cube(10,[4,15,-.001]);
+ const sliver=[4,15,-.001,14,15,-.001,9,15.0000006,-.001];
+ const source=asciiSTL([...soup,...sliver,...flip(sliver,[0])]);
+ try{
+  await writeFile(input,source);
+  const {stdout}=await cli(input,output,'--report',report,'--min-wall','12');
+  expect(await readFile(report,'utf8')).toBe(stdout);
+  expect(JSON.parse(stdout).files[0]).toMatchObject({ok:true,written:true,storedNormals:{missing:14},before:{duplicateFaces:2,sliverTriangles:2,nonManifoldEdges:1},
+   serialized:{triangles:12,closed:true,storedNormals:{opposed:0,missing:0}},print:{thresholdMm:12}});
+  const bytes=await readFile(output);
+  expect(readSTLForRepair(bytes).positions).toEqual(soup.map(Math.fround));
+  const occupied=await cli(input,output).then(()=>{throw Error('expected occupied path');},e=>e);
+  expect(occupied.code).toBe(1);
+  expect(JSON.parse(occupied.stdout).files[0]).toMatchObject({written:false,before:{duplicateFaces:2}});
+  const existingReport=await cli(input,'--dry-run','--report',report).then(()=>{throw Error('expected occupied report');},e=>e);
+  expect(existingReport.code).toBe(1);
+  expect(JSON.parse(existingReport.stdout)).toMatchObject({ok:false,reportError:expect.any(String)});
+  expect(await readFile(report,'utf8')).toBe(stdout);
+  await expect(cli(input,input)).rejects.toMatchObject({code:1});
+  expect(await readFile(input,'utf8')).toBe(source);expect(await readFile(output)).toEqual(bytes);
+  const open=join(folder,'holes.stl'),out=join(folder,'batch');
+  await writeFile(open,asciiSTL(without(cube(),[2,3])));
+  const dry=JSON.parse((await cli(open,'--dry-run','--mode','aggressive')).stdout);
+  expect(dry.files[0]).toMatchObject({ok:true,written:false,before:{planarHoles:1}});
+  const batch=await cli(open,output,'--mode','conservative','--out',out).then(()=>{throw Error('expected partial failure');},e=>e);
+  expect(batch.code).toBe(1);
+  expect(JSON.parse(batch.stdout).files.map((f:{written:boolean})=>f.written)).toEqual([false,true]);
+  expect(await readdir(out)).toEqual(['final-repaired.stl']);
+ }finally{await rm(folder,{recursive:true,force:true});}
+},180000);

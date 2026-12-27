@@ -5,7 +5,7 @@
 // change, in a side panel beside the model with the repaired mesh as a preview and the old open edges in red;
 // Apply runs the `repair` command (the same as the terminal, MCP and the CLI), one Undo step.
 import {isClosedMesh,describeRepairChange,describeRepairRefusal,localToWorldPoint,runRepairCommand,t} from '@brickwright/cad-core';
-import type {CadSession,MeshRepairHost,MeshRepairResult,SolidNode,Vec3} from '@brickwright/cad-core';
+import type {CadSession,MeshRepairHost,MeshRepairResult,MeshRepairChange,MeshRepairChangeKind,MeshRepairMark,MeshRepairStats,MeshRepairMode,SolidNode,Vec3} from '@brickwright/cad-core';
 import {toolIcon} from './icons.js';
 import type {PartView} from './part-selection.js';
 import type {ToolPreview} from './tool-preview.js';
@@ -73,7 +73,7 @@ export function mountMeshBar(parent:HTMLElement,options:MeshBarOptions){
 export interface RepairPanelOptions {
  readonly session:CadSession;readonly main:HTMLElement;readonly canvas:HTMLElement;
  readonly host:()=>MeshRepairHost;
- preview(shape:ToolPreview|undefined):void;
+ preview(shape:ToolPreview|undefined,instead?:string):void;
  done():void;
 }
 /** Repair mesh, beside the model: what would change, the repaired mesh as a preview, Apply or Cancel. */
@@ -84,6 +84,7 @@ export function mountRepairPanel(options:RepairPanelOptions){
   close?.();
   const doc=session.state.document,revision=session.state.revision,node=doc.nodes[id];
   if(node?.kind!=='mesh')throw new Error(t`${node?.name??id} is not a mesh: repair works on imported meshes (STL, OBJ, PLY, 3MF).`);
+  const {positions,indices}=node;
   let ended=false,busy=false,result:MeshRepairResult|undefined;const controller=new AbortController();
   const panel=el('aside','tool-panel repair-panel');panel.setAttribute('role','region');panel.setAttribute('aria-label',t('Repair mesh'));panel.dataset.phase='working';
   const header=el('div','tool-panel-header'),icon=toolIcon('Repair mesh');if(icon)header.append(icon);const title=el('h2','',t('Repair mesh'));title.title=t('Mesh repair: holes, flipped normals, duplicates, degenerate triangles, self-intersections');header.append(title);
@@ -92,25 +93,146 @@ export function mountRepairPanel(options:RepairPanelOptions){
   const before=el('p','repair-before'),changes=el('ul','repair-changes'),problem=el('div','tool-panel-problem repair-refused');problem.setAttribute('role','alert');problem.hidden=true;
   const after=el('p','repair-after');
   const footer=el('div','tool-panel-footer'),cancel=el('button','',t('Cancel')),apply=el('button','primary',t('Apply'));cancel.type=apply.type='button';apply.disabled=true;footer.append(cancel,apply);
-  panel.append(header,name,state,before,changes,problem,after,footer);main.append(panel);main.dataset.tool='true';
+  const mode=el('select'),wall=el('input'),controls=el('div','repair-settings');
+  for(const [value,title] of [['conservative',t('Conservative')],['standard',t('Standard')],['aggressive',t('Aggressive')]]){
+   const option=el('option','',title);option.value=value;mode.append(option);
+  }
+  mode.value='standard';wall.type='number';wall.value='0.8';wall.min='0.001';wall.max='100000';wall.step='any';
+  const preset=el('label','',t('Repair mode')),threshold=el('label','',t('Min. wall (mm)'));
+  preset.append(mode);threshold.append(wall);controls.append(preset,threshold);
+  const hint=el('p','repair-before'),views=el('div','repair-views'),original=el('button','',t('Original')),proposed=el('button','',t('Preview'));
+  original.type=proposed.type='button';views.append(original,proposed);
+  const diagnostics=el('table','repair-counts'),print=el('div','repair-print');
+  const review=el('div','repair-review');
+  review.append(controls,hint,views,before,changes,problem,after,diagnostics,print);
+  panel.append(header,name,state,review,footer);main.append(panel);main.dataset.tool='true';
   const say=(text:string,phase:string)=>{panel.dataset.phase=phase;state.firstElementChild!.textContent=text;state.hidden=!text;};
-  const open=openEdgeLines(node);
-  const world=(positions:readonly number[])=>{const out:number[]=[];for(let i=0;i<positions.length;i+=3)out.push(...localToWorldPoint([positions[i],positions[i+1],positions[i+2]],node.transform));return out;};
-  options.preview({positions:[],indices:[],lines:[],warn:open});
-  say(t('Looking at the mesh…'),'working');
-  options.host().repair({positions:node.positions,indices:node.indices},{},controller.signal).then(found=>{
-   if(ended)return;result=found;
-   const b=found.before;
-   before.textContent=b.closed?t`Before: a closed solid, ${b.triangles} triangles.`:t`Before: not a closed solid: ${b.openEdges} open edges, ${b.flippedEdges} edges where triangles face opposite ways, ${b.nonManifoldEdges} edges with more than two triangles, ${b.degenerateTriangles} triangles without area.`;
-   changes.replaceChildren(...found.changes.map(c=>el('li','',describeRepairChange(c,node))));
-   problem.replaceChildren(...found.refused.map(r=>el('p','',describeRepairRefusal(r,node))));problem.hidden=!found.refused.length;
-   after.textContent=!found.changes.length?(found.refused.length?t('Nothing can be repaired safely; see above.'):t('Nothing to repair: the mesh is a closed solid.'))
-    :found.solid?t`Afterwards: a closed solid of ${Math.round(found.after.volumeMm3*10)/10} mm³ that can be printed.`:t`Afterwards still not a closed solid (${found.after.openEdges} open edges): it stays a reference and is not printed.`;
-   apply.disabled=!found.changes.length;
-   say(found.changes.length?t('Preview: the repaired mesh. Apply keeps it, as one Undo step.'):'',found.changes.length?'preview':'nothing');
-   if(found.changes.length)options.preview({positions:world(found.positions),indices:found.indices,lines:[],warn:open});
-   (found.changes.length?apply:cancel).focus({preventScroll:true});
-  }).catch(error=>{if(ended)return;problem.replaceChildren(el('p','',error instanceof Error?error.message:String(error)));problem.hidden=false;say('','failed');});
+  const world=(p:Vec3)=>localToWorldPoint(p,node.transform);
+  const omitted=new Map<string,MeshRepairChange>();
+  let generation=0,source=false,highlight:MeshRepairMark|'wall'|undefined;
+  const draw=()=>{
+   if(!result)return;
+   original.setAttribute('aria-pressed',String(source));proposed.setAttribute('aria-pressed',String(!source));
+   const marks=(source?result.before:result.after).marks??{};
+   const lines:Vec3[][]=[];
+   if(highlight==='wall'){
+    for(const {location:p} of result.print?.thinSpots??[]){
+     for(let i=0;i<3;i++){
+      const a:Vec3=[...p],b:Vec3=[...p];a[i]-=.6;b[i]+=.6;lines.push([a,b]);
+     }
+    }
+   }else{
+    const selected=highlight?marks[highlight]??[]:Object.values(marks).flat();
+    for(const line of selected)lines.push(line.map(world));
+   }
+   for(const button of review.querySelectorAll<HTMLButtonElement>('[data-mark]')){
+    button.setAttribute('aria-pressed',String(button.dataset.mark===highlight));
+   }
+   const positions:number[]=[];
+   if(!source)for(let i=0;i<result.positions.length;i+=3)positions.push(...world([result.positions[i],result.positions[i+1],result.positions[i+2]]));
+   options.preview({positions,indices:source?[]:result.indices,lines:[],look:'shaded',
+    accents:[{colour:'#ff802e',width:4,lines}]},source?undefined:id);
+  };
+  original.onclick=()=>{source=true;highlight=undefined;draw();};
+  proposed.onclick=()=>{source=false;highlight=undefined;draw();};
+  const markButton=(key:MeshRepairMark|'wall',title:string)=>{
+   const button=el('button','',title);button.type='button';button.dataset.mark=key;
+   button.onclick=()=>{
+    highlight=highlight===key?undefined:key;
+    if(highlight)source=key!=='wall'&&!!result?.before.marks?.[key]?.length;
+    draw();
+   };
+   return button;
+  };
+  function counts(found:MeshRepairResult){
+   const header=el('tr');
+   for(const label of [t('Mesh check'),t('Before'),t('After')])header.append(el('th','',label));
+   diagnostics.replaceChildren(header);
+   const row=(key:Exclude<keyof MeshRepairStats,'closed'|'marks'>,title:string)=>{
+    const tr=el('tr'),label=el('td');
+    if(key in (found.before.marks??{})||key in (found.after.marks??{})){
+     label.append(markButton(key as MeshRepairMark,title));
+    }else label.textContent=title;
+    tr.append(label,el('td','',String(found.before[key])),el('td','',String(found.after[key])));diagnostics.append(tr);
+   };
+   row('vertices',t('Vertices'));row('triangles',t('Triangles'));row('shells',t('Shells'));
+   row('openEdges',t('Open edges'));row('planarHoles',t('Flat holes'));row('nonPlanarHoles',t('Curved holes'));
+   row('irregularBoundaries',t('Irregular rims'));row('nonManifoldEdges',t('Non-manifold edges'));
+   row('flippedEdges',t('Winding conflicts'));row('inconsistentFaces',t('Reversed faces'));
+   row('duplicateFaces',t('Duplicate faces'));row('oppositePairs',t('Opposite pairs'));
+   row('degenerateTriangles',t('Zero area'));row('sliverTriangles',t('Slivers'));
+   const screen=found.print;
+   print.replaceChildren(el('p','',t('Choose a highlighted row to see the locations in orange. Counts can overlap. Up to 512 marks per type.')));
+   if(!screen)return;
+   const thin=screen.thinnestMm;
+   print.append(el('strong','',t('Print screening')),el('p','',thin===null?t('No wall measurement available.'):t`Thinnest sample ${Number(thin.toPrecision(4))} mm across ${screen.sampleCount} rays.`));
+   if(screen.thinSpots.length)print.append(markButton('wall',t`Show thin spots below ${screen.thresholdMm} mm`));
+   print.append(el('p','',t`Unsupported area ${screen.unsupportedAreaMm2.toFixed(2)} mm². Best direction ${screen.bestAxis} with ${screen.bestUnsupportedAreaMm2.toFixed(2)} mm².`),
+    el('p','',screen.fitsBed?t('Fits the 220 × 220 × 250 mm bed.'):t('Exceeds the 220 × 220 × 250 mm bed.')),
+    el('small','',t('Sampled estimates. Check supports and wall thickness in your slicer.')));
+  }
+  function choices(found:MeshRepairResult){
+   // A weld can collapse a face. Keep those changes as one operation.
+   const groups=new Map<string,MeshRepairChange[]>();
+   for(const c of found.changes){
+    const key=c.opening!==undefined?'cap-'+c.opening:c.kind==='joined-corners'?'degenerate':c.kind;
+    const list=groups.get(key)??[];list.push(c);groups.set(key,list);
+   }
+   for(const [key,c] of omitted)if(!groups.has(key))groups.set(key,[c]);
+   changes.replaceChildren();
+   for(const [key,list] of groups){
+    const li=el('li'),label=el('label'),check=el('input');check.type='checkbox';check.checked=!omitted.has(key);check.dataset.fix=key;
+    label.append(check,el('span','',list.map(c=>describeRepairChange(c,node)).join(' ')));
+    li.append(label);changes.append(li);
+    check.onchange=()=>{
+     if(!key.startsWith('cap-'))for(const k of omitted.keys())if(k.startsWith('cap-'))omitted.delete(k);
+     if(check.checked)omitted.delete(key);else omitted.set(key,list[0]);
+     void refresh(key);
+    };
+   }
+  }
+  async function refresh(focus?:string){
+   const ticket=++generation;result=undefined;apply.disabled=true;problem.hidden=true;
+   original.disabled=proposed.disabled=true;highlight=undefined;
+   options.preview(undefined);
+   hint.textContent=mode.value==='conservative'?t('Keep loose pieces and large openings. Leave intersecting shells separate.'):
+    mode.value==='aggressive'?t('Weld five times farther and fill larger curved openings. Check fine details.'):t('Close flat openings and small curved holes. Merge overlapping shells when possible.');
+   if(!wall.value||!wall.validity.valid){say(t('Enter a positive minimum wall thickness.'),'failed');return;}
+   say(t('Looking at the mesh…'),'working');
+   const skip:MeshRepairChangeKind[]=[],leaveOpen:number[]=[];
+   for(const c of omitted.values()){
+    if(c.opening!==undefined)leaveOpen.push(c.opening);else skip.push(c.kind);
+   }
+   try{
+    const found=await options.host().repair({positions,indices},{
+     mode:mode.value as MeshRepairMode,skip,leaveOpen,marks:true,print:{minWallMm:wall.valueAsNumber,transform:node.transform}
+    },controller.signal);
+    if(ended||ticket!==generation)return;
+    result=found;original.disabled=proposed.disabled=false;
+    before.textContent=t`Weld distance ${Number(found.weldMm.toPrecision(3))} mm. Select the changes to keep.`;
+    choices(found);counts(found);
+    problem.replaceChildren(...found.refused.map(r=>el('p','',describeRepairRefusal(r,node))));problem.hidden=!found.refused.length;
+    after.textContent=!found.changes.length&&omitted.size?t('No changes selected.'):
+     !found.changes.length?(found.refused.length?t('Nothing can be repaired safely; see above.'):t('Nothing to repair: the mesh is a closed solid.'))
+     :found.solid?t`Afterwards: a closed solid of ${Math.round(found.after.volumeMm3*10)/10} mm³ that can be printed.`:t`Afterwards still not a closed solid (${found.after.openEdges} open edges): it stays a reference and is not printed.`;
+    apply.disabled=!found.changes.length;
+    say(found.changes.length?t('Apply keeps the selected repairs in one Undo step.'):'',found.changes.length?'preview':'nothing');
+    source=!found.changes.length;draw();
+    if(focus===undefined)(found.changes.length?apply:cancel).focus({preventScroll:true});
+    else if(focus)changes.querySelector<HTMLInputElement>('[data-fix="'+focus+'"]')?.focus({preventScroll:true});
+   }catch(error){
+    if(ended||ticket!==generation)return;
+    problem.replaceChildren(el('p','',error instanceof Error?error.message:String(error)));problem.hidden=false;say('','failed');
+   }
+  }
+  mode.onchange=()=>{omitted.clear();void refresh('');};
+  wall.oninput=()=>{
+   generation++;result=undefined;apply.disabled=true;
+   original.disabled=proposed.disabled=true;
+   say(t('Confirm the wall thickness to update the preview.'),'working');
+  };
+  wall.onchange=()=>void refresh('');
+  void refresh();
   function end(){if(ended)return;ended=true;close=undefined;controller.abort();unsubscribe();panel.remove();delete main.dataset.tool;options.preview(undefined);options.canvas.focus({preventScroll:true});options.done();}
   async function commit(){
    if(busy||!result||!result.changes.length)return;busy=true;apply.disabled=true;
@@ -124,7 +246,8 @@ export function mountRepairPanel(options:RepairPanelOptions){
   cancel.onclick=()=>end();apply.onclick=()=>void commit();
   panel.onkeydown=event=>{
    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();end();}
-   else if(event.key==='Enter'&&!(event.target instanceof HTMLButtonElement)){event.preventDefault();event.stopPropagation();void commit();}
+   else if(event.key==='Enter'&&event.target===wall){event.preventDefault();event.stopPropagation();wall.blur();}
+   else if(event.key==='Enter'&&!(event.target instanceof HTMLButtonElement||event.target instanceof HTMLSelectElement||event.target instanceof HTMLInputElement)){event.preventDefault();event.stopPropagation();void commit();}
    else if(!event.ctrlKey&&!event.metaKey)event.stopPropagation();
   };
   const unsubscribe=session.subscribe(state=>{if(!busy&&state.revision!==revision)end();});
