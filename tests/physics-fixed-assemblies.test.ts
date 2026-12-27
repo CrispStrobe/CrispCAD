@@ -292,3 +292,32 @@ it('rejects a spherical substitute even with the correct native mass',async()=>{
   expect(read).toHaveBeenCalledOnce();
  }finally{read.mockRestore();J.destroy(diagonal);}
 });
+
+it('retains signed travel below one float increment after a quarter turn',async()=>{
+ const doc=fixture();
+ doc.roots=['left'];
+ delete doc.nodes.right;
+ doc.joints=[];
+ doc.nodes.left.transform.position=[0,0,0];
+ const geometry=kernel.evaluate(doc),prepared=await prepareDocumentCollisions(doc,geometry,kernel);
+ const world=await createPhysicsWorld(doc,geometry,prepared,{solverHz:1600,smallRotations:true,J});
+ try{
+  world.setAngularVelocity('left',[0,0,5*Math.PI]);
+  world.step(.1);
+  const angle=()=>{
+   const [,,z,w]=world.pose('left').quaternion;
+   return 2*Math.atan2(z,w)*180/Math.PI;
+  };
+  const initial=angle();
+  expect(initial).toBeCloseTo(90,3);
+  const speed=.005*Math.PI/180;
+  const advance=(v:number)=>{
+   world.setAngularVelocity('left',[0,0,v]);
+   for(let i=0;i<10;i++)world.step(.1);
+   return angle()-initial;
+  };
+  expect(Math.abs(advance(speed)-.005)).toBeLessThan(.00001);
+  expect(Math.abs(advance(0)-.005)).toBeLessThan(.00001);
+  expect(Math.abs(advance(-speed))).toBeLessThan(.00001);
+ }finally{world.dispose();}
+});

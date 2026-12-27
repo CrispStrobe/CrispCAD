@@ -132,6 +132,7 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
  let rayQuery:ReturnType<typeof createRayQuery>|undefined;
  type BodyPoseSample={
   positionRevision:number;rotationRevision:number;positionM:Vec3;rotation:[number,number,number,number];
+  preciseRotation?:number[];
  };
  const bodyPoseSamples=new Map<NativeBody,BodyPoseSample>();
  type SensorRay={bodyId:string;body:NativeBody;originMm:Vec3;direction:Vec3;rangeMm:number;source:number[];axis:number[];projected?:{revision:number;origin:Vec3;to:Vec3}};
@@ -176,18 +177,25 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
  const tracked=options.smallRotations?new Map<NativeBody,BodyPoseSample>():undefined;
  let smallRotationSteps=0;
  function integrateSmallRotation(body:NativeBody,sample:BodyPoseSample){
+  const precise=sample.preciseRotation;
+  sample.preciseRotation=undefined;
+  if(!body.IsActive())return;
   const v=body.GetAngularVelocity(),x=v.GetX()*dt,y=v.GetY()*dt,z=v.GetZ()*dt;
   const lengthSq=x*x+y*y+z*z;
   if(lengthSq<=1e-24||lengthSq>1e-12)return;
   // Leave native integration and position corrections untouched whenever
   // the solver changed even one quaternion component.
-  const [a,b,c,d]=sample.rotation,q=body.GetRotation();
-  if(q.GetX()!==a||q.GetY()!==b||q.GetZ()!==c||q.GetW()!==d)return;
+  const before=sample.rotation,q=body.GetRotation();
+  if(q.GetX()!==before[0]||q.GetY()!==before[1]||q.GetZ()!==before[2]||q.GetW()!==before[3])return;
+  // After a large turn, float rounding can bury each slow increment.
+  // Reuse the unrounded orientation only while it describes this pose.
+  const [a,b,c,d]=precise&&precise.every((n,index)=>Math.fround(n)===before[index])?precise:before;
   // World angular velocity multiplies on the left. The normalized first
   // order update has cubic angular error at most 1e-18 rad in this range.
   const i=a+(x*d+y*c-z*b)/2,j=b+(y*d+z*a-x*c)/2,k=c+(z*d+x*b-y*a)/2,w=d-(x*a+y*b+z*c)/2;
   const norm=Math.hypot(i,j,k,w);
-  const next=[i,j,k,w].map(value=>Math.fround(value/norm));
+  sample.preciseRotation=[i,j,k,w].map(value=>value/norm);
+  const next=sample.preciseRotation.map(Math.fround);
   if(next.every((value,index)=>value===sample.rotation[index]))return;
   // The body interface expects the shape origin. Preserve the solved
   // centre of mass even for an offset shaft or a compound assembly.

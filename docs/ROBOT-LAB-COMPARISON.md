@@ -43,6 +43,20 @@ Values are final joint angles rounded to 0.001°. Higher solver rates make the i
 
 **Port with safeguards.** Only integrate if the solved angular increment is tiny and Jolt left every quaternion component unchanged. Preserve the solved centre of mass on offset compound bodies. Include the correction in the admitted simulation step, before reading sensors or recording measurements. Test positive and negative creep, stationary holds, oblique axes, hard stops, sleeping, geared loads, worker retries and replay. Keep the hub and VM clock at 5 ms even for finer physics comparisons.
 
+### Follow-up tests with an initial rotation
+
+The first correction passed on a shaft starting at the identity rotation. On a tilted shaft the four components can each change by less than one float increment. Rounding after every step can lose the entire motion or amplify it. These are one-second Robot Lab runs at 0.005°/s, with quaternions in x, y, z, w order.
+
+| Initial orientation | Rate | Rounded each step | Unrounded orientation carried forward |
+| --- | ---: | ---: | ---: |
+| Identity | 1,600 Hz | 0.005000° | 0.005000° |
+| Quarter turn about Y | 200 Hz | 0.004829° | 0.005000° |
+| Quarter turn about Y | 1,600 Hz | 0.007667° | 0.005000° |
+| (0.5, 0.5, 0.5, 0.5) | 200 Hz | 0.005464° | 0.005000° |
+| (0.5, 0.5, 0.5, 0.5) | 1,600 Hz | 0° | 0.005000° |
+
+CrispCAD's [slow rotation option](MECHANICAL-REVIEW.md#very-slow-rotation) and the Robot Lab draft now carry forward the unrounded orientation only while the native pose agrees. The Robot Lab worker saves it with the other checkpoint state. A regression test rolls back to the first step, when the native pose has yet to change, and verifies that the second step produces the identical rotation after retry.
+
 ## CAD projects in the same application
 
 I read the `brickwright/cad.json` member from every project in the [CAD robots manifest](https://github.com/CrispStrobe/crispwright/blob/cc930b032a/overlay/scratch-gui/static/cad-robots/manifest.json). For each one I evaluated the saved solids, combined fixed members, omitted static groups, and replayed the old unscaled native mass transfer and the new checked transfer. This was a numerical replay with the local geometry kernel, separate from a browser run of the pinned SDK.
