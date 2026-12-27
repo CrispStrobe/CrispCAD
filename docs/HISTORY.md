@@ -11,6 +11,17 @@ Newest first.
 
 ## 2026-12-27
 
+### Slow travel after a quarter turn
+
+In `96f6aabb` the [slow rotation option](MECHANICAL-REVIEW.md#very-slow-rotation)
+keeps the unrounded orientation across consecutive small increments.
+At 1,600 Hz the error after a quarter turn followed by one second at
+0.005°/s fell from 0.00264° to below 0.00001°. The physics package
+type check and three focused tests passed, including a stationary hold,
+reversal, the offset assembly and the native angular cutoff. The
+[Robot Lab comparison](ROBOT-LAB-COMPARISON.md#follow-up-tests-with-an-initial-rotation)
+records the corresponding tilted hinge experiments.
+
 ### Planetary contacts and Robot Lab comparison
 
 The [planetary preset](MECHANICAL-REVIEW.md#planetary-preset-contacts) in
