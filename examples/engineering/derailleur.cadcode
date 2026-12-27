@@ -25,6 +25,19 @@
   },
   "simulation":{"ground":false,"selfCollisions":false,"gravity":[0,0,0]},
   "scenarios":{
+    "payload":{
+      "solverHz":800,
+      "jointIterations":240,
+      "maxAnchorErrorMm":0.06,
+      "clearance":{"every":80},
+      "probes":{"jockeyX":{"body":"jockey","axis":"x"}},
+      "relations":{"outerPivot":{"expression":"innerPivot","tolerance":0.02},"jockeyX":{"expression":"30 mm + 40 mm*cos(innerPivot - 60 deg) + 65 mm*cos(tension - 75 deg)","tolerance":0.03}},
+      "convergence":{"travel":{"tension":0.05,"jockeyX":0.06},"peak":{"innerPivot":0.0002},"rms":{"innerPivot":0.0001}},
+      "phases":[
+        {"seconds":0.4,"motors":{"innerPivot":{"angle":0,"effort":0.1}},"forces":[{"body":"jockey","forceN":[0.12,0,0],"fromN":[0,0,0],"rampSeconds":0.05}],"settle":{"tension":{"range":[7.9,8.5],"by":0.32}},"effortLimits":{"innerPivot":{"peak":0.009,"atLimitSeconds":0}}},
+        {"seconds":0.4,"settle":{"tension":{"range":[-0.25,0.25],"by":0.32}},"effortLimits":{"innerPivot":{"peak":0.009,"atLimitSeconds":0}},"forces":[{"body":"jockey","fromN":[0.12,0,0],"forceN":[0,0,0],"rampSeconds":0.05}]}
+      ]
+    },
     "loaded":{"jointIterations":240,"maxAnchorErrorMm":0.06,"clearance":{"every":20},
       "phases":[
         {"seconds":0.4,"motors":{"innerPivot":{"angle":0,"effort":0.1}},"forces":[{"body":"jockey","forceN":[0.12,0,0]}],"settle":{"tension":{"range":[7.9,8.5],"by":0.32}},"effortLimits":{"innerPivot":{"peak":0.009,"atLimitSeconds":0}}},

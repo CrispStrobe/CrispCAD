@@ -39,14 +39,18 @@ export function planActuation(doc,geometry,phases,motors,solverHz){
   const {forces=[],effortLimits={}}=p;
   requireThat(Array.isArray(forces)&&forces.length<=32,'scenario-forces',{phase});
   const loads=forces.map((load,index)=>{
-   requireThat(fields(load,['body','forceN','point','localPoint'])&&solids.has(load.body)&&
+   requireThat(fields(load,['body','forceN','point','localPoint','fromN','rampSeconds'])&&solids.has(load.body)&&
     doc.nodes[load.body].physics?.motion!=='static'&&vector(load.forceN,20000)&&
     !(load.point!==undefined&&load.localPoint!==undefined)&&
     (load.point===undefined||vector(load.point,1e6))&&(load.localPoint===undefined||vector(load.localPoint,1e6)),
     'scenario-force',{phase,index});
    const transform=doc.nodes[load.body].transform;
    const point=load.point??localToWorldPoint(load.localPoint??[0,0,0],transform);
-   return {body:load.body,point,forceN:load.forceN};
+   const {body,forceN,fromN,rampSeconds}=load;
+   if(fromN===undefined&&rampSeconds===undefined)return {body,point,forceN};
+   requireThat(vector(fromN,20000)&&Number.isFinite(rampSeconds)&&rampSeconds>=1/solverHz&&rampSeconds<=p.seconds,
+    'scenario-force-ramp',{phase,index});
+   return {body,point,forceN,fromN,rampSeconds};
   });
   requireThat(record(effortLimits),'scenario-effort-limits',{phase});
   for(const [id,limits] of Object.entries(effortLimits)){
@@ -57,9 +61,31 @@ export function planActuation(doc,geometry,phases,motors,solverHz){
  });
 }
 
+// Average the commanded force over the tick, including a ramp that
+// ends partway through it. The sum of impulses is independent of rate.
+function stepForce(load,tick,hz){
+ const {forceN,fromN,rampSeconds}=load;
+ if(!fromN)return forceN;
+ const end=rampSeconds*hz;
+ if(tick>=end)return forceN;
+ const fraction=Math.min(1,end-tick);
+ const weight=fraction*(end-tick-fraction/2)/end;
+ return forceN.map((value,i)=>value+(fromN[i]-value)*weight);
+}
+
+function moveTarget(cmd,elapsed){
+ const final=cmd.angle??cmd.distance;
+ if(!cmd.moveSeconds||elapsed>=cmd.moveSeconds)return final;
+ const u=Math.max(0,elapsed/cmd.moveSeconds);
+ return cmd.origin+(final-cmd.origin)*u*u*u*(10+u*(6*u-15));
+}
+
 // Targets and speed ramps persist until replaced. External forces last
 // exactly one phase and act at material points carried by the body.
 export function actuators(world,joints){
+ // Integrate the proportional response over one step with a midpoint
+ // target. Sending the endpoint for the whole interval leads the motion.
+ const hz=world.solverHz,moveGain=-Math.expm1(-12/hz)*hz;
  const speeds=new Map(),commands=new Map();
  function drive(j,speed,effort){
   if(j.kind==='slider')world.setSliderMotor(j.id,speed,effort);
@@ -85,7 +111,7 @@ export function actuators(world,joints){
     }
    }
   }
-  let previous=start.values,ticks=0;
+  let previous=start.values,ticks=0,appliedForcesN;
   const targets=new Map();
   const forceChecks=new Map(plan.loads.map(load=>[load.body,{body:load.body,linear:0,angular:0}]));
   const stats=new Map();
@@ -98,25 +124,28 @@ export function actuators(world,joints){
    for(const [id,cmd] of commands){
     const j=joints.get(id);
     if(cmd.angle!==undefined||cmd.distance!==undefined){
-     let target=cmd.angle??cmd.distance;
-     if(cmd.moveSeconds){
-      const u=Math.min(1,(start.time+(ticks+1)/world.solverHz-cmd.startTime)/cmd.moveSeconds);
-      // Minimum-jerk interpolation starts and ends with zero speed and acceleration.
-      if(u<1)target=cmd.origin+(target-cmd.origin)*u*u*u*(10+u*(6*u-15));
-     }
-     targets.set(id,target);
-     if(j.kind==='hinge')world.setHingeServo(id,target*Math.PI/180,cmd.effort,previous[id]*Math.PI/180);
-     else drive(j,Math.max(-1000,Math.min(1000,12*(target-previous[id]))),cmd.effort);
-    }else if(cmd.acceleration!==undefined&&speeds.get(id)!==cmd.speed){
-     const current=speeds.get(id)??0,delta=cmd.speed-current,change=cmd.acceleration/world.solverHz;
+     const elapsed=start.time+(ticks+1)/hz-(cmd.startTime??0);
+     targets.set(id,moveTarget(cmd,elapsed));
+     const target=moveTarget(cmd,elapsed-.5/hz),gain=cmd.moveSeconds?moveGain:12;
+     if(j.kind==='hinge')world.setHingeServo(id,target*Math.PI/180,cmd.effort,previous[id]*Math.PI/180,gain);
+     else drive(j,Math.max(-1000,Math.min(1000,gain*(target-previous[id]))),cmd.effort);
+    }else if(cmd.acceleration!==undefined){
+     const current=speeds.get(id)??0,delta=cmd.speed-current,change=cmd.acceleration/hz;
      const speed=Math.abs(delta)<=change?cmd.speed:current+Math.sign(delta)*change;
-     drive(j,speed,cmd.effort);
+     // Keep the requested endpoint for the next command, but apply the
+     // interval mean, including any time spent at constant speed.
+     const fraction=change>0?Math.min(1,Math.abs(delta)/change):0;
+     drive(j,speed+.5*(current-speed)*fraction,cmd.effort);
      speeds.set(id,speed);
     }
    }
-   for(const {body,point,forceN} of plan.loads){
+   if(plan.loads.length)appliedForcesN=[];
+   for(const load of plan.loads){
+    const {body,point}=load;
     const at=new Vector3(...point).applyMatrix4(motionMatrix(world,body));
-    world.applyForce(body,forceN,at.toArray());
+    const force=stepForce(load,ticks,hz);
+    world.applyForce(body,force,at.toArray());
+    appliedForcesN.push([...force]);
    }
    for(const peak of forceChecks.values()){
     const ratios=world.forceStepRatios(peak.body);
@@ -145,6 +174,7 @@ export function actuators(world,joints){
    }
    ticks++;
    previous=reading.values;
+   if(appliedForcesN)reading.appliedForcesN=appliedForcesN;
    if(targets.size)reading.targets=Object.fromEntries(targets);
    if(efforts.length)reading.efforts=Object.fromEntries(efforts);
   }

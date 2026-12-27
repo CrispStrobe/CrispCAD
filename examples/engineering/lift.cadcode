@@ -25,6 +25,7 @@
   "simulation":{"ground":false,"selfCollisions":false},
   "scenarios":{
     "payload":{
+      "relations":{"height":{"expression":"18 mm + sqrt(pow(80 mm,2) - pow(64 mm + slideshoe,2))","tolerance":0.03}},
       "jointIterations":240,
       "maxAnchorErrorMm":0.06,
       "probes":{"height":{"body":"platform","axis":"z"}},

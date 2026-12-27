@@ -1,0 +1,19 @@
+{
+  "solverHz": 400,
+  "jointIterations": 240,
+  "maxAnchorErrorMm": 0.06,
+  "relations": {
+    "guide2": {
+      "expression": "-7 mm*(cos(drive) - 1) + sqrt(pow(40 mm,2) - pow(7 mm*sin(drive),2)) - 40 mm",
+      "tolerance": 0.02
+    }
+  },
+  "phases": [
+    {
+      "seconds": 1,
+      "motors": {"drive":{"speed":180,"effort":0.1}},
+      "forces": [{"body":"piston2","forceN":[0,0,-2]}],
+      "expect": {"drive":[177,183],"guide2":[13.9,14.1]}
+    }
+  ]
+}

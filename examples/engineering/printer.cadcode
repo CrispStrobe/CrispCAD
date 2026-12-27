@@ -29,6 +29,20 @@
   "simulation":{"ground":false},
   "functions":{"rail(length)":"subtract(move([0,0,$length/2],box(12,12,$length)),move([0,0,$length/2],cylinder(2.6,$length+2,16)),forValues(i,[-6,6],move([i,0,$length/2],box(4,3,$length+2))))"},
   "scenarios":{
+    "payload":{
+      "solverHz":400,
+      "jointIterations":240,
+      "maxAnchorErrorMm":0.06,
+      "clearance":{"every":40},
+      "probes":{"bedEdge":{"body":"bed","axis":"z","localPoint":[75,70,4]},"nozzleX":{"body":"head","axis":"x","localPoint":[0,-14,-22.5]},"nozzleY":{"body":"head","axis":"y","localPoint":[0,-14,-22.5]}},
+      "relations":{"bedEdge":{"expression":"43 mm + zBed","tolerance":0.01},"nozzleX":{"expression":"xHead","tolerance":0.01},"nozzleY":{"expression":"yRail - 14 mm","tolerance":0.01}},
+      "convergence":{"travel":{"xHead":0.1,"yRail":0.1,"zBed":0.04},"peak":{"xHead":0.1,"yRail":0.1,"zBed":0.1},"rms":{"xHead":0.05,"yRail":0.05,"zBed":0.05}},
+      "phases":[
+        {"seconds":0.75,"motors":{"zBed":{"distance":5,"effort":15,"moveSeconds":0.25},"xHead":{"distance":24,"effort":5,"moveSeconds":0.35},"yRail":{"distance":-16,"effort":8,"moveSeconds":0.35}},"forces":[{"body":"bed","forceN":[0,0,-4],"localPoint":[0,0,4]}],"settle":{"zBed":{"range":[4.95,5.05],"by":0.65},"xHead":{"range":[23.9,24.1],"by":0.72},"yRail":{"range":[-16.1,-15.9],"by":0.72}},"effortLimits":{"zBed":{"peak":10,"rms":9.5,"atLimitSeconds":0}}},
+        {"seconds":0.2,"forces":[{"body":"bed","forceN":[0,0,-8],"localPoint":[0,0,4]}],"during":{"zBed":[4.95,5.05],"xHead":[23.9,24.1],"yRail":[-16.1,-15.9]},"effortLimits":{"zBed":{"peak":10,"rms":9.5,"atLimitSeconds":0}}},
+        {"seconds":0.75,"motors":{"zBed":{"distance":0,"effort":15,"moveSeconds":0.25},"xHead":{"distance":0,"effort":5,"moveSeconds":0.35},"yRail":{"distance":0,"effort":8,"moveSeconds":0.35}},"forces":[{"body":"bed","forceN":[0,0,-4],"localPoint":[0,0,4]}],"settle":{"zBed":{"range":[-0.05,0.05],"by":0.65},"xHead":{"range":[-0.1,0.1],"by":0.72},"yRail":{"range":[-0.1,0.1],"by":0.72}},"effortLimits":{"zBed":{"peak":10,"rms":9.5,"atLimitSeconds":0}}}
+      ]
+    },
     "loaded":{"jointIterations":240,"maxAnchorErrorMm":0.06,"clearance":{"every":20},
       "phases":[
         {"seconds":0.55,"motors":{"zBed":{"distance":5,"effort":15}},"forces":[{"body":"bed","forceN":[0,0,-4],"localPoint":[0,0,4]}],"settle":{"zBed":{"range":[4.95,5.05],"by":0.42}},"effortLimits":{"zBed":{"peak":10,"rms":9.5,"atLimitSeconds":0}}},

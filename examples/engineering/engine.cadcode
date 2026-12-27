@@ -32,6 +32,19 @@
   },
   "simulation":{"ground":false,"selfCollisions":false,"gravity":[0,0,0]},
   "scenarios":{
+    "payload":{
+      "solverHz":800,
+      "jointIterations":240,
+      "maxAnchorErrorMm":0.06,
+      "clearance":{"every":80},
+      "relations":{"guide1":{"expression":"7 mm*(cos(drive) - 1) + sqrt(pow(42 mm,2) - pow(7 mm*sin(drive),2)) - 42 mm","tolerance":0.02},"guide2":{"expression":"-7 mm*(cos(drive) - 1) + sqrt(pow(42 mm,2) - pow(7 mm*sin(drive),2)) - 42 mm","tolerance":0.02},"guide3":{"expression":"-7 mm*(cos(drive) - 1) + sqrt(pow(42 mm,2) - pow(7 mm*sin(drive),2)) - 42 mm","tolerance":0.02},"guide4":{"expression":"7 mm*(cos(drive) - 1) + sqrt(pow(42 mm,2) - pow(7 mm*sin(drive),2)) - 42 mm","tolerance":0.02}},
+      "convergence":{"travel":{"drive":0.15,"guide1":0.03,"guide2":0.03,"guide3":0.03,"guide4":0.03},"peak":{"drive":0.001},"rms":{"drive":0.0005}},
+      "phases":[
+        {"seconds":0.55,"motors":{"drive":{"speed":180,"effort":0.1,"acceleration":1800}},"forces":[{"body":"piston2","forceN":[0,0,-2]}],"expect":{"drive":[88,93],"guide2":[6,7]},"effortLimits":{"drive":{"peak":0.03,"rms":0.015,"atLimitSeconds":0}}},
+        {"seconds":0.45,"forces":[{"body":"piston2","forceN":[0,0,-2]}],"effortLimits":{"drive":{"peak":0.03,"rms":0.015,"atLimitSeconds":0}}},
+        {"seconds":0.1,"forces":[{"body":"piston2","forceN":[0,0,-2]}],"effortLimits":{"drive":{"peak":0.03,"rms":0.015,"atLimitSeconds":0}},"motors":{"drive":{"speed":0,"effort":0.1,"acceleration":1800}},"expect":{"drive":[179.5,180.5],"guide1":[-14.01,-13.99],"guide2":[13.99,14.01]}}
+      ]
+    },
     "loaded":{"jointIterations":240,"maxAnchorErrorMm":0.06,"clearance":{"every":20},
       "phases":[
         {"seconds":0.5,"motors":{"drive":{"speed":180,"effort":0.1}},"forces":[{"body":"piston2","forceN":[0,0,-2]}],"expect":{"drive":[88,93],"guide2":[6,7]},"effortLimits":{"drive":{"peak":0.03,"rms":0.015,"atLimitSeconds":0}}},

@@ -200,3 +200,86 @@ it('keeps command ramps and settlement times in seconds across rates',async()=>{
   expect(result.phases[2].settling[0].settledAfter).toBeLessThan(.6);
  }
 });
+
+it('integrates linear force ramps including fractional end ticks and release',async()=>{
+ const run=rig('slider');
+ for(const solverHz of [200,400,800]){
+  const r=await run({solverHz,phases:[
+   {seconds:.02,motors:hold,forces:[{...weight,fromN:[0,0,0],rampSeconds:.012}]},
+   {seconds:.02,forces:[{...weight,forceN:[0,0,0],fromN:weight.forceN,rampSeconds:.012}]},
+  ]},{traceEvery:1});
+  const force=r.trace.slice(1).map((p:{efforts:{shaft:number}})=>p.efforts.shaft);
+  const sum=(values:number[])=>values.reduce((a,b)=>a+b,0)/solverHz;
+  expect(sum(force.slice(0,solverHz*.02))).toBeCloseTo(.028,5);
+  expect(sum(force.slice(solverHz*.02))).toBeCloseTo(.012,5);
+  // The held motor reaction includes small solver errors. Check the exact
+  // command separately from the integrated reaction above.
+  const applied=r.trace.slice(1).map((p:{appliedForcesN:number[][]})=>-p.appliedForcesN[0][2]);
+  expect(applied[0]).toBeCloseTo(1/(solverHz*.012),10);
+  expect(applied.at(-1)).toBeCloseTo(0,10);
+  expect(sum(applied.slice(0,solverHz*.02))).toBeCloseTo(.028,10);
+  expect(sum(applied.slice(solverHz*.02))).toBeCloseTo(.012,10);
+ }
+ for(const fields of [{fromN:[0,0,0]},{rampSeconds:.01},{fromN:[0,0],rampSeconds:.01},
+  {fromN:[0,0,0],rampSeconds:.1},{fromN:[0,0,0],rampSeconds:.0001}]){
+  await expect(run({phases:[{seconds:.02,forces:[{...weight,...fields}]}]})).rejects.toThrow('scenario-force-ramp');
+ }
+});
+
+it('integrates a speed ramp through a phase boundary and its partial final step',async()=>{
+ const run=rig('slider');
+ for(const solverHz of [200,400,800]){
+  const r=await run({solverHz,phases:[{seconds:.01,motors:{A:{speed:25,effort:5,acceleration:1000}}},{seconds:.09}]});
+  expect(r.phases[0].commandedSpeeds.shaft).toBe(10);
+  expect(r.phases[0].values.shaft).toBeCloseTo(.05,3);
+  expect(r.phases[1].values.shaft).toBeCloseTo(25*(.1-.025/2),3);
+ }
+ const partial=await run({phases:[{seconds:.1,motors:{A:{speed:23,effort:5,acceleration:1000}}}]});
+ expect(partial.phases[0].values.shaft).toBeCloseTo(23*(.1-.023/2),3);
+});
+
+it('keeps the smooth servo travel consistent across rates without changing target timestamps',async()=>{
+ const scenario={solverHz:400,convergence:{travel:{shaft:.002}},phases:[
+  {seconds:.175,motors:{A:{distance:24,moveSeconds:.35,effort:5}}},{seconds:.575},
+ ]};
+ const r=await rig('slider')(scenario);
+ expect(r.issues).toEqual([]);
+ expect(r.phases[0].targets.shaft).toBeCloseTo(12,6);
+ expect(r.phases[1].targets.shaft).toBe(24);
+ expect(r.convergence.channels[0].delta).toBeLessThan(.002);
+});
+
+it('compares measured rotation with the swept tip and catches an error absent at both trace endpoints',async()=>{
+ const run=rig(),samples:unknown[]=[];
+ const scenario={solverHz:400,jointIterations:120,probes:{
+  tipX:{body:'beam',axis:'x',localPoint:[50,0,0]},tipY:{body:'beam',axis:'y',point:[100,0,10]},
+ },relations:{
+  tipX:{expression:'10 cm * cos(shaft)',tolerance:.03},
+  tipY:{expression:'99 mm * sin(shaft)',tolerance:.1},
+ },phases:[{seconds:.5,motors:{A:{speed:360,effort:1}}}]};
+ const r=await run(scenario,{traceEvery:1000,onSample:(p:unknown)=>samples.push(p)});
+ expect(r.trace).toHaveLength(2);
+ for(const p of r.trace)expect(Math.abs(p.residuals.tipY)).toBeLessThan(.1);
+ expect(r.issues).toMatchObject([{code:'motion-relation',id:'tipY',unit:'mm',phase:0}]);
+ expect(r.issues[0].time).toBeCloseTo(.25,2);
+ expect(r.issues[0].peak).toBeCloseTo(1,1);
+ expect(r.motion.relations[0].peak).toBeLessThan(.03);
+ const svg=motionPlot('travel',scenario,r,samples);
+ expect(svg).toContain('Error · tipY');
+ expect(svg).toContain('Tolerance ±0.1 mm');
+});
+
+it('validates relation units, unselected branches, input names and local coordinates',async()=>{
+ const run=rig();
+ const probes={tip:{body:'beam',axis:'y',localPoint:[50,0,0]}};
+ const phases=[{seconds:.01}];
+ for(const [expression,code] of [
+  ['shaft','unit'],['1','unit'],['true','unit'],['shaft + 1 mm','expression'],
+  ['true ? 0 mm : missing','input'],['tip','input'],['sqrt(-1) * 1 mm','expression'],
+  ['sumRange(k,0,1,1,k)*1 mm',''],
+ ]){
+  await expect(run({probes,phases,relations:{tip:{expression,tolerance:.1}}})).rejects.toThrow('scenario-relation'+(code?'-'+code:''));
+ }
+ await expect(run({probes,phases,relations:{tip:{expression:'1 mm',tolerance:-1}}})).rejects.toThrow('scenario-relation');
+ await expect(run({probes:{tip:{...probes.tip,point:[0,0,0]}},phases})).rejects.toThrow('scenario-probe');
+});

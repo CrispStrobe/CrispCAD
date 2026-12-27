@@ -168,7 +168,7 @@ Here is a test of the printer's Z drive. Save it as `hold.json` and use `simulat
 }
 ```
 
-For a speed command, add `"acceleration":400` to change the requested speed by at most 400 degrees/s² for hinges or 400 mm/s² for sliders. The first ramp starts at zero. A new ramp starts at the last requested speed, even when changing from port to joint ID. A ramp continues through phases that omit the motor. A servo target or `"stop"` cancels it and clears the previous velocity request. To slow down gradually, request zero speed with an acceleration. The solver limits torque or force independently. Compare each phase's `commandedSpeeds` with its measured positions. See [the derailleur reversal](../examples/engineering/derailleur.cadcode).
+For a speed command, add `"acceleration":400` to change the requested speed by at most 400 degrees/s² for hinges or 400 mm/s² for sliders. The first ramp starts at zero. A new ramp starts at the last requested speed, even when changing from port to joint ID. A ramp continues through phases that omit the motor. A servo target or `"stop"` cancels it and clears the previous velocity request. To slow down gradually, request zero speed with an acceleration. For each tick the motor receives the mean speed over the interval. This integrates the ramp even if it ends partway through the tick. The solver limits torque or force independently. Each phase's `commandedSpeeds` records the requested speeds at its end. See [the derailleur reversal](../examples/engineering/derailleur.cadcode).
 
 ### Loads, motor limits and settling
 
@@ -203,13 +203,40 @@ This printer example raises the bed with a 4 N downward load. The second phase r
 }
 ```
 
-- **Position control.** Set one of `angle` (hinge degrees relative to the starting pose), `distance` (slider mm) or `speed`. The position controller updates every solver step (5 ms by default), using unwrapped hinge travel. The velocity request is 12 times the position error per second, capped at 300°/s or 1,000 mm/s. Targets must respect the joint limits, with an absolute maximum of 360° or 100,000 mm. The positive `effort` cap is at most 100 N·m or 10,000 N.
-- **Smooth moves.** Add `"moveSeconds":0.55` to a position command to interpolate from the current measurement using a fifth-degree minimum-jerk curve. This sets the time for the requested position to reach its target. Allow additional time for the mechanism to settle. The move continues through phases that omit the motor. `"stop"` brakes at zero requested speed and `"coast"` releases the motor. Both cancel a running position or speed ramp.
-- **Force.** Each phase accepts up to 32 constant `forceN` vectors in world axes. Use `point` in the authored world coordinates or `localPoint` in the part's local axes, in mm. The point moves with the part. Omitting both applies the force at the part origin, which can differ from its mass centre. The load ends with the phase. It adds no mass or inertia. For a payload whose mass matters, model a rigidly attached part.
+- **Position control.** Set one of `angle` (hinge degrees relative to the starting pose), `distance` (slider mm) or `speed`. The position controller updates every solver step (5 ms by default), using unwrapped hinge travel. For an immediate target the velocity request is 12 times the position error per second, capped at 300°/s or 1,000 mm/s. Targets must respect the joint limits, with an absolute maximum of 360° or 100,000 mm. The positive `effort` cap is at most 100 N·m or 10,000 N.
+- **Smooth moves.** Add `"moveSeconds":0.55` to a position command to interpolate from the current measurement using a fifth-degree minimum-jerk curve. This sets the time for the requested position to reach its target. The trace shows the target at the end of each tick. For the motor command the controller samples the curve at the midpoint and applies the first-order response over the tick. At rate `h` in Hz the speed request is `h × (1 − exp(−12/h))` times the midpoint position error, subject to the same speed caps. Allow additional time for the mechanism to settle. The move continues through phases that omit the motor. `"stop"` brakes at zero requested speed and `"coast"` releases the motor. Both cancel a running position or speed ramp.
+- **Force.** Each phase accepts up to 32 `forceN` vectors in world axes. Use `point` in the authored world coordinates or `localPoint` in the part's local axes, in mm. The point moves with the part. Omitting both applies the force at the part origin, which can differ from its mass centre. The load ends with the phase. It adds no mass or inertia. For a payload whose mass matters, model a rigidly attached part.
+- **Load transfer.** By default the force is constant. To ramp linearly, supply both `fromN` and `rampSeconds` on a load. For example, `{"body":"jockey","fromN":[0,0,0],"forceN":[0.12,0,0],"rampSeconds":0.05}` reaches 0.12 N over 50 ms and holds until the phase ends. A release ramp ends at zero. The duration must span at least one solver tick and fit within the phase. The solver receives the interval mean vector, preserving total applied impulse even for a fractional final tick. The JSON trace lists the vectors actually sent in `appliedForcesN`, in the order of the phase’s `forces`. These can differ from the motor reactions recorded in `efforts`.
 - **Settling.** `settle` checks any joint or point probe. The inclusive band must hold from the deadline in seconds through the end of the phase. `settledAfter` measures the time from the phase start to the start of the final uninterrupted stay in the band. It is zero if always in range and null if outside at the end. An early visit followed by an excursion can still give `late-settling`.
 - **Motor measurements.** Each phase's `actuators` lists the motors commanded by the scenario under their joint IDs. The solver's signed motor impulse divided by the step duration in seconds gives mean torque or force over each tick. `peak` is the maximum absolute value, `peakTime` is in seconds from simulation start and `rms` is the root mean square. `atLimitSeconds` counts time at or above 99.9% of the effort cap. Any subset of these three magnitudes can be checked in `effortLimits` using joint IDs. Exceeding one gives `motor-effort`. Plot rows show signed effort and actual position, with dashed position targets. JSON trace samples carry `efforts` and `targets` where applicable.
 - **Work.** `deliveredJ` and `absorbedJ` sum positive work and the magnitude of negative work separately, using measured motor effort times travel per tick in radians or metres. These are mechanical estimates affected by integration and constraint correction. They omit electrical losses and do not predict recovered energy.
 - **Reliability.** `loadVelocityRatios` estimates the free velocity after the accumulated load and gravity, before joint reactions. A ratio above one risks clipping at the solver's native speed cap and fails the run with `force-velocity-limit`. A passive spring uses native stiffness and damping. A spring on an actively driven joint uses a separate impulse approximation, so verify its response under load independently. A passing run applies to that simulation and its stated thresholds.
+
+### Check motion against an equation
+
+A scenario's `relations` compare measured positions with predictions at every solver step, including the initial pose. This is useful when an incorrect mechanism can still reach both endpoints. A relation observes motion without driving a joint. Both runs of a convergence check evaluate it against their own measured inputs.
+
+For example, the [lift](../examples/engineering/lift.cadcode) uses a right triangle to predict platform height from slider travel. Add the following fields alongside `phases`.
+
+```json
+{
+  "probes": {"height":{"body":"platform","axis":"z"}},
+  "relations": {
+    "height": {
+      "expression":"18 mm + sqrt(pow(80 mm,2) - pow(64 mm + slideshoe,2))",
+      "tolerance":0.03
+    }
+  }
+}
+```
+
+- The key names an existing joint or probe. The expression can read other joint IDs or probe names, including channels with their own checks. All inputs are measured values. Direct self-reference is invalid, even inside an inactive branch. Use names that are valid CAD parameter identifiers.
+- A probe measures one world axis. Set `localPoint` in part coordinates or `point` in the assembled starting pose. Both use mm and follow the moving part. Omit both to track the part origin.
+- CAD parameter arithmetic checks dimensions. Use length literals such as `18 mm` and angle literals such as `65 deg`. Trigonometric functions use degrees. The result must have the target dimension. Use a numeric absolute tolerance in mm or degrees. Invalid operations such as a square root of a negative number stop the run and identify the channel and time.
+- Each scenario accepts up to 16 relations of up to 512 characters. Range reductions are unavailable in these per-step expressions.
+- `motion.relations` reports the peak absolute error, measured and predicted values, phase and time. A peak above tolerance gives `motion-relation`. Each trace entry includes signed `residuals` (measured minus predicted). In the SVG, each error row has a green tolerance band. A circle marks the largest absolute deviation, and a diamond marks the second run's largest deviation if requested.
+
+To try a known error, change the 80 mm link length to 81 mm in the expression alone. The real mechanism still moves the same way, but the predicted height changes. A wrong equation can fail just as a wrong model can. See the [five comparisons](ENGINEERING.md#checking-motion-against-geometry).
 
 ### Check sensitivity to the time step
 

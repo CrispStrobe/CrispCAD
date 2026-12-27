@@ -14,7 +14,8 @@ export function motionPlot(title,scenario,report,samples){
  const ids=Object.keys(motion.units);
  requireThat(ids.length>0&&ids.length<=64&&samples.length===motion.samples,'plot-channels');
  const drives=ids.filter(id=>phases.some(p=>Object.hasOwn(p.actuators??{},id)));
- const width=1060,row=92,top=128,height=top+(ids.length+drives.length)*row+44;
+ const relations=motion.relations??[];
+ const width=1060,row=92,top=128,height=top+(ids.length+drives.length+relations.length)*row+44;
  const start=244,end=884,duration=phases.at(-1).time;
  const x=t=>coord(start+(end-start)*t/duration);
  const dark='#122c42',sub='#486478',teal='#00786f',blue='#295db4',red='#b22f25';
@@ -118,6 +119,33 @@ export function motionPlot(title,scenario,report,samples){
   }
   const final=samples.at(-1).efforts?.[id];
   text(1033,y0+49,Number.isFinite(final)?val(final)+unit:'—',color,16,600,'end');
+ }
+ // Plot signed geometric error on its own scale. The full travel can
+ // conceal deviations of a few microns when both curves share an axis.
+ for(const [index,r] of relations.entries()){
+  const {id,tolerance,peak}=r,unit=r.unit==='mm'?' mm':'°';
+  const ref=convergence?.reference.motion.relations.find(q=>q.id===id);
+  const y0=top+(ids.length+drives.length+index)*row,center=y0+43;
+  const scale=Math.max(peak,tolerance,ref?.peak??0,1e-10);
+  const y=v=>coord(center-32*(v/scale));
+  const short=v=>Number(v.toPrecision(3))+unit;
+  const color=peak>tolerance?red:teal;
+  svg.push(`<g><title>${escape(id+' − ('+r.expression+')')}</title><rect x="14" y="${y0}" width="1032" height="86" rx="6" fill="white"/>`);
+  text(27,y0+24,(de?'Fehler · ':'Error · ')+fit(id,15),dark,15,600);
+  text(27,y0+46,(de?'Toleranz ±':'Tolerance ±')+short(tolerance),sub,13);
+  text(27,y0+68,(de?'Spitze ':'Peak ')+short(peak)+' · '+r.time+' s',color,12);
+  svg.push(`<rect x="${start}" y="${y(tolerance)}" width="${end-start}" height="${coord(y(-tolerance)-y(tolerance))}" fill="#dbf3ee"/>`);
+  svg.push(`<path d="M${start} ${center}H${end}" stroke="#93abb6"/>`);
+  const points=samples.map(p=>x(p.time)+','+y(p.residuals[id])).join(' ');
+  svg.push(`<polyline points="${points}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>`);
+  svg.push(`<circle cx="${x(r.time)}" cy="${y(r.actual-r.expected)}" r="3" fill="${color}"/>`);
+  text(1033,y0+49,short(samples.at(-1).residuals[id]),color,15,600,'end');
+  if(ref){
+   const shade=ref.peak>tolerance?red:blue;
+   const label=convergence.solverHz+' Hz · '+short(ref.peak)+' · '+ref.time+' s';
+   svg.push(`<path d="M${x(ref.time)-4} ${y(ref.actual-ref.expected)}l4 -4 4 4 -4 4Z" fill="${shade}"><title>${escape(label)}</title></path>`);
+  }
+  svg.push('</g>');
  }
  text(24,height-16,de?'Punkte zeigen Phasenenden, Grün den Sollbereich, Braun die Zielposition. Jede Zeile hat eine eigene Skala.':
   'Dots mark phase ends. Green bands show allowed ranges. Brown dashes mark targets. Each row has its own scale.',sub,13);

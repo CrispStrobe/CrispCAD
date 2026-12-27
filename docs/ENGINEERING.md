@@ -81,7 +81,7 @@ For named paths, scenarios, gauges or checks, build also writes `project.bcad.re
 
 ## Motion and manufacturing
 
-[Mechanical review](MECHANICAL-REVIEW.md) covers joint travel, adaptive clearance, hard stops, axis fit and engagement, tool access, straight insertion, mass, stability with loads and constraint rank. In a separate check, `simulate` runs Jolt at 200 Hz by default for up to 60 seconds and 100 phases. [Finer steps and convergence checks](MECHANICAL-REVIEW.md#check-sensitivity-to-the-time-step) share the same 12,000-step limit per run. Use a named scenario or a JSON file with `phases`. Motor keys are joint IDs or ports. Hinge speed is degrees/s, hinge `angle` a servo target in degrees, slider speed mm/s. Effort limits are N·m or N. Motors continue until replaced, braked with `"stop"` or released with `"coast"`. Hinge travel is unwrapped from the initial pose. A probe such as `{"height":{"body":"platform","axis":"z"}}` tracks the chosen coordinate of the part origin or an explicit rest-world `point`. Expectations are inclusive ranges at each phase end. The trace also records samples every 0.1 s within a phase. For coupled gears, the optional scenario field `gearIterations` sets 1 to 255 velocity iterations. Higher values cost solver time. The reducer uses 240 and checks all three planet angles as well as input and output.
+[Mechanical review](MECHANICAL-REVIEW.md) covers joint travel, adaptive clearance, hard stops, axis fit and engagement, tool access, straight insertion, mass, stability with loads and constraint rank. In a separate check, `simulate` runs Jolt at 200 Hz by default for up to 60 seconds and 100 phases. [Finer steps and convergence checks](MECHANICAL-REVIEW.md#check-sensitivity-to-the-time-step) share the same 12,000-step limit per run. Use a named scenario or a JSON file with `phases`. Motor keys are joint IDs or ports. Hinge speed is degrees/s, hinge `angle` a servo target in degrees, slider speed mm/s. Effort limits are N·m or N. Motors continue until replaced, braked with `"stop"` or released with `"coast"`. Hinge travel is unwrapped from the initial pose. A probe such as `{"height":{"body":"platform","axis":"z"}}` tracks the chosen coordinate of the part origin or a material point set by a rest-world `point` or part-local `localPoint`. Expectations are inclusive ranges at each phase end. The trace also records samples every 0.1 s within a phase. For coupled gears, the optional scenario field `gearIterations` sets 1 to 255 velocity iterations. Higher values cost solver time. The reducer uses 240 and checks all three planet angles as well as input and output.
 
 Use `--cache directory` to reuse convex candidates. Flat extrusions can use a convex partition of a triangulated cap. Translated copies with the same normalized mesh reuse their partition. Every run qualifies candidates against the current solid by CSG. Serialized proof data cannot authorize a collider. `--analytic` opts into smooth cylinders and capsules for qualifying axis-aligned solid meshes. It still requires the certified compound and reports the extra volume. Bores and cutouts generally require the compound. The collision report lists the prepared hull budget, independent of smooth substitution.
 
@@ -103,7 +103,7 @@ Run `node apps/cli/crispcad.mjs simulate examples/engineering/arm.cadcode --scen
 node scripts/review-mechanisms.mjs --out /tmp/mechanisms --paths --simulate --cache /tmp/gear-cache
 ```
 
-Append one or more names to select cases. Use `--paths` for the [prescribed motion tests](MECHANICAL-REVIEW.md#prescribed-motion-paths). Use `--simulate` for all scenarios or `--scenario name` to run a single named scenario. It runs serially, checks every pair at rest including jointed neighbours, evaluates the authored checks, and writes projects, previews and `review.json`. With `--simulate` it also writes one SVG plot per scenario. The two assemblies without motor scenarios exercise fit and installation. Eight scenarios test short motions, five longer cycles check travel and mesh clearance, and five [loaded scenarios](#loaded-motion) check motor effort and response. The lift also has a [payload scenario](#lift-time-step-study) that compares two solver rates.
+Append one or more names to select cases. Use `--paths` for the [prescribed motion tests](MECHANICAL-REVIEW.md#prescribed-motion-paths). Use `--simulate` for all scenarios or `--scenario name` to run a single named scenario. It runs serially, checks every pair at rest including jointed neighbours, evaluates the authored checks, and writes projects, previews and `review.json`. With `--simulate` it also writes one SVG plot per scenario. The two assemblies without motor scenarios exercise fit and installation. Eight scenarios test short motions, five longer cycles check travel and mesh clearance, and five [loaded scenarios](#loaded-motion) check motor effort and response. All five also have a [payload scenario](#checking-motion-against-geometry) that checks two solver rates and independent equations.
 
 | Source | Exercise | Scope |
 | --- | --- | --- |
@@ -214,7 +214,7 @@ Each link spans 80 mm between pins. At slider travel `x` the ideal horizontal sp
 
 The height histories at 800 and 1,600 Hz differ by at most 0.0453 mm. Peak drive force still differs by 5.22 N. The initial position command requests a step from rest to −144 mm/s. At the finer rate the solver has half as much time to supply the initial impulse. The [abrupt start regression](../examples/engineering/failures/lift-step.json) checks the two runs together and fails the peak force comparison.
 
-The [lift's payload scenario](../examples/engineering/lift.cadcode) uses a 0.25 s smooth position ramp in each direction and allows 0.70 s per stroke. It retains the 5 N and 8 N forces, 25 N drive limit, iteration count and drift threshold. The 800 and 1,600 Hz runs agree within 0.0365 mm on height and 0.0341 mm on slider travel. The peak forces are 7.65 and 7.64 N. The worst height error from link geometry falls from 0.0173 to 0.0024 mm as the rate doubles. These results apply to the model's rigid joints and scripted motion. They do not establish a safe payload.
+The [lift's payload scenario](../examples/engineering/lift.cadcode) uses a 0.25 s smooth position ramp in each direction and allows 0.70 s per stroke. It retains the 5 N and 8 N forces, 25 N drive limit, iteration count and drift threshold. With midpoint control, the 800 and 1,600 Hz runs agree within 0.0317 mm on height and 0.0212 mm on slider travel. The peak forces are 7.65 and 7.64 N. The worst height error from link geometry falls from 0.0173 to 0.0024 mm as the rate doubles. These results apply to the model's rigid joints and scripted motion. They do not establish a safe payload.
 
 ### Replay the lift
 
@@ -241,3 +241,38 @@ console.log(Math.max(...errors))' "$out/800.json"
 ```
 
 See [time step sensitivity](MECHANICAL-REVIEW.md#check-sensitivity-to-the-time-step) for configuration and limits.
+
+## Checking motion against geometry
+
+Run the five `payload` scenarios to test geometry, motion, effort, settling and sensitivity to the time step. Each runs in two fresh physics worlds and checks the original meshes at sampled poses. The [equations](MECHANICAL-REVIEW.md#check-motion-against-an-equation) use measured travel as input. They can detect geometric errors even if both solvers agree.
+
+```sh
+out=$(mktemp -d)
+node scripts/review-mechanisms.mjs --scenario payload --cache "$out/cache" --out "$out/results"
+```
+
+| Model | Independent check |
+| --- | --- |
+| [Arm](../examples/engineering/arm.cadcode) | Predict tool pivot height from the three pitch angles, the shoulder height and the 74, 65 and 37 mm reaches. The load transfers to both jaws over 50 ms. |
+| [Derailleur](../examples/engineering/derailleur.cadcode) | Check parallel motion of the two links and predict the jockey wheel's X coordinate from the 40 mm link and 65 mm cage. The wheel takes 0.12 N over 50 ms and releases over the same interval. |
+| [Engine](../examples/engineering/engine.cadcode) | For all four pistons, project the 7 mm crank throw onto the cylinder axis and add the vertical projection of the 42 mm connecting rod. The outer pair starts at the top and the inner pair at the bottom. |
+| [Lift](../examples/engineering/lift.cadcode) | Compare the platform height with the [80 mm link calculation](#lift-time-step-study) during the whole stroke. |
+| [Printer](../examples/engineering/printer.cadcode) | Move the head, gantry and bed together. Compare a nozzle point and one corner of the bed with their expected world coordinates from the slide positions. This detects drift away from the guide axes. |
+
+### What changed after comparing rates
+
+- The arm reached its target with a 0.55 s ramp, but the yaw motor's peak torque during the hold differed by 0.00358 N·m between rates. Raising the joint iteration count from 240 to 255 left a difference of 0.00249 N·m. The new cycle uses the original 240 iterations and a 0.80 s ramp with 1.25 s per stroke. The largest yaw peak difference across the three phases fell to 0.00098 N·m, below the unchanged 0.002 N·m threshold. This result applies to the slower reach. The faster motion remains sensitive to the time step.
+- The printer's original `loaded` case went from a 6.28 N startup peak at 200 Hz to 10.05 N at 800 Hz and reached its 15 N cap at 1,600 Hz. In the new run the Z drive uses a 0.25 s ramp. Its highest force occurs while holding the 8 N load, at about 9.03 N including gravity.
+- The X controller used the end target for the entire step. A 24 mm move gave a 0.1084 mm difference at 400 and 800 Hz. Sampling smooth targets at the midpoint and integrating the proportional response reduced this difference to 0.00051 mm with the same commands.
+- The engine's original 180°/s speed step exceeded its 0.03 N·m test limit at 400 Hz. The new drive accelerates and decelerates at 1,800°/s². Applying the mean speed over each tick reduced the largest 800 versus 1,600 Hz crank angle difference from 0.202° to 0.1464°. The test limit is 0.15°. The maximum piston travel error from the crank calculation was 0.00102 mm.
+- The derailleur cage reached 8.21° and returned within 0.002° of its start. At 800 Hz the largest jockey wheel position error was 0.00972 mm.
+
+### A wrong rod length that passes the endpoints
+
+The [short rod regression](../examples/engineering/failures/engine-short-rod.json) deliberately substitutes 40 mm for 42 mm in the prediction for piston two. The actual rod still spans 42 mm. At either dead centre the rod is vertical, so its length cancels when calculating travel from the start. Both endpoint errors were below 0.0001 mm. At 0.4825 s the error reached 0.02805 mm, exceeding the 0.02 mm tolerance. The following command should exit with status 2. Its JSON trace includes only the endpoints and its SVG retains every solver sample.
+
+```sh
+src=examples/engineering
+out=$(mktemp -d)
+node apps/cli/crispcad.mjs simulate "$src/engine.cadcode" --scenario "$src/failures/engine-short-rod.json" --plot "$out/rod.svg" --trace-every 1000
+```

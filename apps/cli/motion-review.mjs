@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Measure the actual poses returned by the solver, including closed chains.
 // Clearance uses the original meshes, independently of collision filters.
-import {jointWorldFrame,localToWorldPoint,pairKey} from '@brickwright/cad-core';
+import {evaluateExpression,jointWorldFrame,localToWorldPoint,pairKey} from '@brickwright/cad-core';
 import {Matrix4,Quaternion,Vector3} from 'three';
 import {requireThat} from './assembly-script.mjs';
 import {moved} from './mechanical-sweep.mjs';
@@ -62,6 +62,47 @@ export function sampledClearance(kernel,bodies,{samples,gapMm=0,minVolumeMm3=.00
  return {observe,findings,report:{samples,pairs,gapMm,minVolumeMm3,ignorePairs,continuous:false}};
 }
 
+// Compare measured motion against an independently authored equation.
+// Use the CAD parameter evaluator, including its dimension and domain checks.
+// A relation never feeds another signal or applies a force to the model.
+function motionRelations(config={},units){
+ requireThat(record(config)&&Object.keys(config).length<=16,'scenario-relations');
+ const results=Object.entries(config).map(([id,r])=>{
+  requireThat(Object.hasOwn(units,id)&&record(r)&&Object.keys(r).every(k=>k==='expression'||k==='tolerance')&&
+   nonnegative(r.tolerance)&&typeof r.expression==='string'&&r.expression.trim()&&r.expression.length<=512&&
+   !/\b(?:sumRange|minRange|maxRange|filterAt)\s*\(/.test(r.expression),'scenario-relation',{id});
+  return {id,unit:units[id],expression:r.expression,tolerance:r.tolerance,peak:-1};
+ });
+ const dimension=id=>units[id]==='deg'?{length:0,angle:1}:{length:1,angle:0};
+ function observe(values,phase,time){
+  if(!results.length)return;
+  const residuals=[];
+  for(const entry of results){
+   const {id,expression}=entry;
+   const references=time===0?new Set():undefined;
+   const valid=name=>Object.hasOwn(units,name)&&name!==id;
+   let q;
+   try{
+    q=evaluateExpression(expression,name=>{
+     requireThat(valid(name),'scenario-relation-input',{id,name});
+     return {value:values[name],...dimension(name)};
+    },{references});
+   }catch(error){
+    if(error.code==='scenario-relation-input')throw error;
+    requireThat(false,'scenario-relation-expression',{id,phase,time,reason:error.message});
+   }
+   if(references)for(const name of references)requireThat(valid(name),'scenario-relation-input',{id,name});
+   const {length,angle}=dimension(id);
+   requireThat(!q.boolean&&q.length===length&&q.angle===angle,'scenario-relation-unit',{id,phase,time,unit:entry.unit});
+   const actual=values[id],expected=q.value,delta=actual-expected,peak=Math.abs(delta);
+   if(peak>entry.peak)Object.assign(entry,{peak,time,phase,actual,expected});
+   residuals.push([id,delta]);
+  }
+  return Object.fromEntries(residuals);
+ }
+ return {observe,results};
+}
+
 export function reviewMotion(kernel,doc,geometry,scenario,steps,joints,solverHz=200){
  const phases=scenario.phases;
  const {maxAnchorErrorMm,maxGearErrorDeg,probes={}}=scenario;
@@ -69,10 +110,13 @@ export function reviewMotion(kernel,doc,geometry,scenario,steps,joints,solverHz=
  requireThat(record(probes)&&Object.keys(probes).length<=64,'scenario-probes');
  const readings=Object.entries(probes).map(([id,probe])=>{
   requireThat(!joints.has(id)&&record(probe)&&solids.has(probe.body)&&['x','y','z'].includes(probe.axis)&&
-   (probe.point===undefined||point(probe.point)),'scenario-probe',{id});
-  return {id,body:probe.body,axis:probe.axis,point:probe.point??doc.nodes[probe.body].transform.position};
+   !(probe.point!==undefined&&probe.localPoint!==undefined)&&
+   (probe.point===undefined||point(probe.point))&&(probe.localPoint===undefined||point(probe.localPoint)),'scenario-probe',{id});
+  const transform=doc.nodes[probe.body].transform;
+  return {id,body:probe.body,axis:probe.axis,point:probe.point??localToWorldPoint(probe.localPoint??[0,0,0],transform)};
  });
  const units=Object.fromEntries([...joints].map(([id,j])=>[id,j.kind==='hinge'?'deg':'mm']).concat(readings.map(p=>[p.id,'mm'])));
+ const relations=motionRelations(scenario.relations,units);
  const settling=phases.map((p,phase)=>{
   const {settle={}}=p;
   requireThat(record(settle),'scenario-settle',{phase});
@@ -144,7 +188,8 @@ export function reviewMotion(kernel,doc,geometry,scenario,steps,joints,solverHz=
    if(errorDeg>(peakGear.get(id)?.errorDeg??-1))peakGear.set(id,{id,joint,phase,time,errorDeg});
   }
   if(clearance&&(within%clearance.every===0||within===steps[phase]))clearance.observe(phase,time,matrix);
-  return {time,values};
+  const residuals=relations.observe(values,phase,time);
+  return residuals?{time,values,residuals}:{time,values};
  }
  function finish(results,issues){
   for(const [phase,p] of phases.entries()){
@@ -167,7 +212,8 @@ export function reviewMotion(kernel,doc,geometry,scenario,steps,joints,solverHz=
   for(const entry of peakAnchor.values())if(entry.errorMm>maxAnchorErrorMm)issues.push({code:'anchor-drift',...entry,maxAnchorErrorMm});
   for(const entry of peakGear.values())if(entry.errorDeg>maxGearErrorDeg)issues.push({code:'gear-drift',...entry,maxGearErrorDeg});
   if(clearance)issues.push(...clearance.findings.values());
-  return {units,ranges,samples:1+steps.reduce((a,b)=>a+b,0),peakAnchor:[...peakAnchor.values()],peakGear:[...peakGear.values()],clearance:clearance?.report};
+  for(const result of relations.results)if(result.peak>result.tolerance)issues.push({code:'motion-relation',...result});
+  return {units,ranges,relations:relations.results,samples:1+steps.reduce((a,b)=>a+b,0),peakAnchor:[...peakAnchor.values()],peakGear:[...peakGear.values()],clearance:clearance?.report};
  }
  return {units,observe,finish};
 }

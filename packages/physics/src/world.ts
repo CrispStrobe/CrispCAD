@@ -983,16 +983,16 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
   },
   /** One feedback update. Call once per substep, optionally supplying an
    * unwrapped measurement in the same angular frame as the target. */
-  setHingeServo(id:string,angleRad:number,maxTorqueNm:number,measuredAngleRad?:number){
+  setHingeServo(id:string,angleRad:number,maxTorqueNm:number,measuredAngleRad?:number,gainPerSecond=12){
    const binding=motorBindings.get(id);
-   if(disposed||(measuredAngleRad!==undefined&&!Number.isFinite(measuredAngleRad))||!Number.isFinite(angleRad)||Math.abs(angleRad)>Math.PI*2||!Number.isFinite(maxTorqueNm)||maxTorqueNm<=0||maxTorqueNm>100||binding?.kind!=='hinge')throw new Error(t('Invalid position servo target'));
+   if(disposed||!Number.isFinite(gainPerSecond)||gainPerSecond<=0||(measuredAngleRad!==undefined&&!Number.isFinite(measuredAngleRad))||!Number.isFinite(angleRad)||Math.abs(angleRad)>Math.PI*2||!Number.isFinite(maxTorqueNm)||maxTorqueNm<=0||maxTorqueNm>100||binding?.kind!=='hinge')throw new Error(t('Invalid position servo target'));
    manualDriveOverride.add(id);
    const {joint,motor:hinge}=binding;
    tuneSerialServo(joint.bodyA);
    setHingeTorque(binding,maxTorqueNm);
    // Ideal internal position loop. Native velocity constraints enforce the
    // torque bound implicitly. Use the same angle as telemetry at this boundary.
-   const error=angleRad-(measuredAngleRad??readHingeAngle(binding)),speed=Math.max(-Math.PI*5/3,Math.min(Math.PI*5/3,error*12));
+   const error=angleRad-(measuredAngleRad??readHingeAngle(binding)),speed=Math.max(-Math.PI*5/3,Math.min(Math.PI*5/3,error*gainPerSecond));
    hinge.SetTargetAngularVelocity(speed);enableVelocityMotor(binding);
   },
   setHingeMotor(id:string,speedRadS:number,maxTorqueNm:number){
