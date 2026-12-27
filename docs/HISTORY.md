@@ -11,6 +11,32 @@ Newest first.
 
 ## 2026-12-27
 
+### Review and repair STL files (P27)
+
+[Mesh repair](MESH-REPAIR.md) in `351905f8` adds a direct, coordinate-preserving
+STL command, batch processing, dry runs and JSON reports. The command checks
+the actual output triangles again before publishing a file. The editor shows
+before and after counts, selectable operations and individual caps. The
+print screen uses the existing wall and orientation checks. These settings
+are transient. Project history and the document version are unchanged.
+
+A local 3,214-triangle file had two nearly collinear, opposite-facing
+duplicates on an edge shared by four triangles. Removing just those two
+preserved all other vertices and winding. The CLI reproduced the independently
+checked repair byte for byte. The editor showed the same counts, applied the
+repair and restored the original mesh on Undo. Synthetic tests cover this
+case without committing the downloaded file.
+
+The German catalogue check and 41 focused tests passed, including 185 bundled
+LDraw STLs and the large mesh. Six browser cases passed on the development
+server. The first iPad keyboard run assumed the palette
+was always on the toolbar. Using the existing More tools helper fixed that
+test, and both remaining iPad cases passed on rerun in shared Chromium.
+
+The small edge was hard to see on a gold body. In `19b69ea0` small marks
+received contrasting rings and the preview retained sharp edges between
+facets. The editor type check passed again.
+
 ### Slow travel after a quarter turn
 
 In `96f6aabb` the [slow rotation option](MECHANICAL-REVIEW.md#very-slow-rotation)
