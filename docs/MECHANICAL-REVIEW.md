@@ -18,6 +18,47 @@ For kinematic sweeps, read `passed` and `conclusive` separately. The former mean
 - `--steps` sets the number of initial intervals from 1 to 720, default 36. A motion bound uses the maximum travel of the vertices of each link, including the distances between nested pivots. Endpoint gaps can exclude an interval. Otherwise the checker probes intermediate poses, so it can find a thin obstacle missed by both endpoints. Bodies undergoing identical rigid motion need just the rest test. Each reported `firstAt` and `lastAt` is an observed position. Separate collisions can occur within that span.
 - `tolerance` limits the residual relative travel per interval in mm, default 0.05. `budget` bounds additional pair probes per sweep, default 1024 and maximum 10000. A recursion depth limit of 24 also applies. Pairs left uncertain appear in `unresolved` with the largest unresolved travel and its interval. For `PROBE_BUDGET`, narrow the range or increase the budget. For unresolved intervals at the motion tolerance, reduce `tolerance`. Persistent flush contact may require an explicit exemption. The error threshold for positive overlap, `minVolume`, defaults to 0.001 mm³. Neither more steps nor a smaller tolerance resolves features missing from the source mesh.
 
+## Prescribed motion paths
+
+Use a path to move several axes together, check an insertion sequence, or follow a screw thread. All three commands interpolate the same poses. They leave the authored document and history unchanged.
+
+```sh
+cli=apps/cli/crispcad.mjs
+src=examples/engineering
+node "$cli" clearance "$src/differential.cadcode" --path corner
+node "$cli" animate "$src/lens.cadcode" /tmp/removal --path remove --frames 48 --fps 12
+node "$cli" clearance "$src/enclosure.cadcode" --path install --set latch=1
+node "$cli" render "$src/enclosure.cadcode" /tmp/blocked.png --studio --path install --at 0.4 --set latch=1 --transparent tray
+```
+
+The third command deliberately tests rigid tabs that catch the tray on the way in. To inspect the worst pose, copy the issue's `fraction` to `--at` and use the same parameter overrides. A value of 0 shows the first pose and 1 shows the last.
+
+An assembly can declare a `paths` object keyed by name. A built project's digest-bound review sidecar carries these definitions. Alternatively, pass a single definition like this one as `--path install.json`.
+
+```json
+{
+  "steps": 12,
+  "tracks": [
+    {"body":"lid", "axis":[0,0,1], "values":[24,0,0]},
+    {"body":"screen", "axis":[0,0,1], "values":[42,42,0]}
+  ]
+}
+```
+
+All tracks have the same number of equally spaced keyframes (2–101). Values are absolute offsets from the authored pose. The example lowers the lid while the screen waits 42 mm above its seat, then inserts the screen. The tool interpolates linearly between successive keys. Up to 32 tracks can run together.
+
+| Track | Interpretation |
+| --- | --- |
+| `{"joint":"input","values":[0,20]}` | Hinge degrees or slider millimetres. Follows the moving subtree, including gear ratios and limits. Nested joints turn in their carrier frames. |
+| `{"body":"lid","axis":[0,0,1],"values":[24,0]}` | Translate a single body along a world axis, in mm. |
+| `{"body":"retainer","axis":[0,0,1],"point":[0,0,17],"pitch":2,"values":[0,1620]}` | Rotate about a world line in right-handed degrees. With `pitch`, advance along that axis by `pitch × degrees / 360` mm. Use the signed lead per turn for a multi-start thread. Omitting `pitch` gives pure rotation. |
+
+A body track prescribes exactly one loose part's pose, even for an installed part with a fixed or limited joint. Other parts stay put unless driven. The planner rejects overlapping body commands, duplicated drives of a gear train and ambiguous joint groups. Use a solver scenario for closed chains, compliance and motor dynamics.
+
+`--steps` sets intervals **per segment**, default 12. The two-segment example checks 25 poses including the shared corner once. Each pose compares every solid pair, including connected parts. The thresholds are 0.001 mm³ of overlap and an optional gap in mm (`gapMm` or `--clearance`). Limits are 64 solids, 12,001 samples and 150,000 pair tests. The report groups hits by pair and kind. It gives the first and last observed sample (zero-based), hit count, and the worst sample's fraction, track values in declaration order and measured overlap or gap. Hits may be intermittent.
+
+**Sampling can miss a collision.** A passing path has `continuous:false`. For repetitive motion, check multiple positions within a tooth pitch or thread turn. Avoid sampling only at equivalent orientations. Animation chooses its own frame count, includes each keyframe, and records the fraction and values per image in `frames.json`. Rendering alone does no collision checking.
+
 ## Optional checks
 
 Supply a JSON object in `--checks file.json` or the assembly's `checks` field. External checks replace the embedded ones. These examples use hypothetical IDs and world points at the authored pose. Replace those with the IDs and dimensions of your model. Coordinates and lengths are millimetres. Axes are normalised by the tool.

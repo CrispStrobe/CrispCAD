@@ -29,11 +29,13 @@ A section cuts the actual triangles after the presentation transforms. Crossing 
 
 ## Motion and comparisons
 
-The [assembly CLI](ENGINEERING.md) can render the planned travel of a joint or sample a simulated scenario. Each command writes a looping animated PNG, the individual frames and a JSON manifest in a fresh directory.
+The [assembly CLI](ENGINEERING.md) can render a joint sweep, [a prescribed path](MECHANICAL-REVIEW.md#prescribed-motion-paths) or a simulated scenario. Each animation command writes a looping animated PNG, the individual frames and a JSON manifest in a fresh directory.
 
 ```sh
 node apps/cli/crispcad.mjs animate examples/engineering/arm.cadcode /tmp/reach --joint shoulder --range=-15,25 --frames 30
 node apps/cli/crispcad.mjs animate examples/engineering/lift.cadcode /tmp/raise --scenario raise --frames 15
+node apps/cli/crispcad.mjs animate examples/engineering/enclosure.cadcode /tmp/install --path install --frames 25
+node apps/cli/crispcad.mjs render examples/engineering/enclosure.cadcode /tmp/lid-seated.png --studio --path install --at 0.5
 ```
 
 For a sequence of studio views, pass the same numeric bounds for every frame. In this example `geometry` is the kernel evaluation of the original `doc`. The `motion` map contains world-space changes from that original pose. Reusing the original meshes avoids compounding the previous frame's motion. The renderer also moves the display meshes and the wire anchors with their owning parts.

@@ -4,11 +4,26 @@ import {open} from 'node:fs/promises';
 import {join} from 'node:path';
 import {Matrix4} from 'three';
 import {mechanismPose,planMechanism} from '@brickwright/cad-core';
+import {planPath} from './motion-path.mjs';
 import {motionMatrix} from './motion-review.mjs';
 import {limitViolations} from './mechanical-sweep.mjs';
 import {requireThat} from './assembly-script.mjs';
 
-export async function planAnimation(kernel,doc,geometry,options,scenario,n,range){
+export function frameMotion(pose){
+ return new Map([...pose].map(([id,m])=>[id,new Matrix4().set(...m,0,0,0,1)]));
+}
+
+// Allocate frames to segments, keeping every authored turning point even
+// when the requested number of frame intervals isn't an exact multiple.
+function pathFraction(i,n,segments){
+ if(i===n-1)return 1;
+ const boundary=k=>Math.round(k*(n-1)/segments);
+ let k=0;
+ while(boundary(k+1)<=i)k++;
+ return (k+(i-boundary(k))/(boundary(k+1)-boundary(k)))/segments;
+}
+
+export async function planAnimation(kernel,doc,geometry,options,scenario,n,range,pathSpec){
  const frames=[];
  if(scenario){
   const {simulate}=await import('./scenarios.mjs');
@@ -25,12 +40,15 @@ export async function planAnimation(kernel,doc,geometry,options,scenario,n,range
   const report=await simulate(kernel,doc,geometry,scenario,{capture,cache:options.cache,analytic:options.analytic});
   return {frames,unit:'s',passed:report.passed,issues:report.issues};
  }
- const plan=planMechanism(doc,options.joint,range);
- requireThat(!limitViolations(plan).length,'joint-limits');
+ const path=pathSpec&&planPath(doc,geometry,pathSpec);
+ const plan=path?{unit:'fraction',range:[0,1]}:planMechanism(doc,options.joint,range);
+ if(path)requireThat(n>path.segments,'path-frames',{min:path.segments+1});
+ else requireThat(!limitViolations(plan).length,'joint-limits');
  for(let i=0;i<n;i++){
-  const value=plan.range[0]+(plan.range[1]-plan.range[0])*i/(n-1);
-  const motion=new Map([...mechanismPose(doc,plan,value)].map(([id,m])=>[id,new Matrix4().set(...m.slice(0,12),0,0,0,1)]));
-  frames.push({motion,value});
+  const value=path?pathFraction(i,n,path.segments):plan.range[0]+(plan.range[1]-plan.range[0])*i/(n-1);
+  const pose=path?path.pose(value):{motion:mechanismPose(doc,plan,value)};
+  const motion=frameMotion(pose.motion);
+  frames.push({motion,value,values:pose.values});
  }
  return {frames,unit:plan.unit,passed:true,issues:[]};
 }

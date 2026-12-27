@@ -12,6 +12,7 @@
     "close":{"kind":"fixed","a":"tray","b":"lid","at":[0,0,28.5],"axis":[0,0,1]},
     "display":{"kind":"fixed","a":"lid","b":"screen","at":[0,0,29.8],"axis":[0,0,1]}
   },
+  "paths":{"install":{"steps":12,"tracks":[{"body":"lid","axis":[0,0,1],"values":[24,0,0]},{"body":"screen","axis":[0,0,1],"values":[42,42,0]}]}},
   "simulation":{"ground":false},
   "parameters":{"wall":2,"draft":1.2,"latch":0},
   "assert":[{"expression":"wall>=1.2 && wall<=2.4"},{"connected":"tray"},{"a":"lid","b":"screen","clearance":0.2}],

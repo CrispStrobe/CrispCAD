@@ -36,7 +36,7 @@ const argv=process.argv.slice(2),positional=[];let dryRun=false,outDir,materials
 // Keep existing host commands and read-only review verbs independent.
 const action=argv[0]==='--locale'?argv[2]:argv[0]?.startsWith('--locale=')?argv[1]:argv[0];
 if(['build','variants','validate','clearance','simulate','manufacture','export','explode','animate'].includes(action)||
-   action==='render'&&argv.some(a=>['--studio','--section','--transparent','--perspective','--explode'].includes(a.split('=')[0]))){
+   action==='render'&&argv.some(a=>['--studio','--path','--at','--section','--transparent','--perspective','--explode'].includes(a.split('=')[0]))){
  const {runEngineering}=await import('./engineering.mjs');
  await runEngineering(argv);
 }else{

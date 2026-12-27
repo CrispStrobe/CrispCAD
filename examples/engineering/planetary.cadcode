@@ -19,6 +19,7 @@
     "planetB":{"kind":"hinge","a":"carrier","b":"north","at":"carrier.pinB","mesh":{"joint":"output","ratio":"-planetTeeth/ringTeeth"}},
     "planetC":{"kind":"hinge","a":"carrier","b":"south","at":"carrier.pinC","mesh":{"joint":"output","ratio":"-planetTeeth/ringTeeth"}}
   },
+  "paths":{"mesh":{"steps":19,"tracks":[{"joint":"input","values":[0,26.666666666666668]}]}},
   "simulation":{"ground":false,"selfCollisions":false},
   "assert":[{"expression":"(sunTeeth+ringTeeth)%3==0"},{"expression":"play>0 && play<modulus/2"},{"connected":"carrier"},{"a":"sun","b":"east","clearance":0.01}],
   "scenarios":{"reduce":{"gearIterations":240,"phases":[{"seconds":0.5,"motors":{"input":{"speed":90,"effort":0.5}},"expect":{"input":[44,46],"output":[10,12],"planetA":[-36,-31],"planetB":[-36,-31],"planetC":[-36,-31]}}]}}

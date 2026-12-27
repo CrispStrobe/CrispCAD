@@ -19,35 +19,47 @@ export function motionMatrix(world,id){
 function clearanceCheck(kernel,bodies,config,steps){
  if(config===undefined)return;
  requireThat(record(config)&&Object.keys(config).every(k=>['every','gapMm','minVolumeMm3','ignorePairs'].includes(k)),'scenario-clearance');
- const {every=1,gapMm=0,minVolumeMm3=.001,ignorePairs=[]}=config;
+ const {every=1,gapMm,minVolumeMm3,ignorePairs}=config;
+ requireThat(Number.isInteger(every)&&every>=1&&every<=12000,'scenario-clearance');
+ const samples=1+steps.reduce((n,count)=>n+Math.ceil(count/every),0);
+ const check=sampledClearance(kernel,bodies,{samples,gapMm,minVolumeMm3,ignorePairs},'scenario');
+ function observe(phase,step,matrix){
+  check.observe({time:step/200,phase},id=>matrix(id).clone().transpose().elements);
+ }
+ return {observe,every,findings:check.findings,report:{every,...check.report}};
+}
+
+// Both prescribed motion and solver playback use the authored meshes. Keep
+// their coordinates distinct: a path fraction has no physical timestamp.
+export function sampledClearance(kernel,bodies,{samples,gapMm=0,minVolumeMm3=.001,ignorePairs=[]},kind){
  const solids=bodies.filter(b=>!b.hole&&!b.reference&&b.indices.length);
  const ids=new Set(solids.map(b=>b.id));
- requireThat(ids.size>=2&&ids.size<=64&&Number.isInteger(every)&&every>=1&&every<=12000&&nonnegative(gapMm)&&nonnegative(minVolumeMm3),'scenario-clearance');
- requireThat(Array.isArray(ignorePairs)&&ignorePairs.every(p=>Array.isArray(p)&&p.length===2&&p[0]!==p[1]&&p.every(id=>ids.has(id))),'scenario-ignore-pairs');
+ requireThat(ids.size>=2&&ids.size<=64&&nonnegative(gapMm)&&nonnegative(minVolumeMm3),kind+'-clearance');
+ requireThat(Array.isArray(ignorePairs)&&ignorePairs.every(p=>Array.isArray(p)&&p.length===2&&p[0]!==p[1]&&p.every(id=>ids.has(id))),kind+'-ignore-pairs');
  const ignored=new Set(ignorePairs.map(([a,b])=>pairKey(a,b)));
  const pairs=solids.length*(solids.length-1)/2-ignored.size;
- const samples=1+steps.reduce((n,count)=>n+Math.ceil(count/every),0);
- requireThat(pairs>0&&samples<=12001&&samples*solids.length*(solids.length-1)/2<=150000,'scenario-clearance-budget',{samples,pairs});
+ requireThat(pairs>0&&samples<=12001&&samples*solids.length*(solids.length-1)/2<=150000,kind+'-clearance-budget',{samples,pairs});
  const findings=new Map();
- function observe(phase,step,matrix){
-  const placed=solids.map(b=>moved(b,matrix(b.id).clone().transpose().elements));
+ const [first,last,keyAt]=kind==='scenario'?['firstTime','lastTime','time']:['firstSample','lastSample','sample'];
+ function observe(at,matrix){
+  const placed=solids.map(b=>moved(b,matrix(b.id)));
   const result=kernel.interference(placed,{minVolumeMm3,clearanceMm:gapMm});
   function add(hit,code,metric,sign){
-   const {a,b}=hit,key=pairKey(a,b),time=step/200;
+   const {a,b}=hit,key=pairKey(a,b);
    if(ignored.has(key))return;
    const name=code+':'+key;
    let issue=findings.get(name);
    if(!issue){
-    issue={code,a,b,firstTime:time,samples:0};
+    issue={code,a,b,[first]:at[keyAt],samples:0};
     findings.set(name,issue);
    }
-   issue.samples++;issue.lastTime=time;
-   if(issue[metric]===undefined||sign*hit[metric]>sign*issue[metric])Object.assign(issue,hit,{time,phase});
+   issue.samples++;issue[last]=at[keyAt];
+   if(issue[metric]===undefined||sign*hit[metric]>sign*issue[metric])Object.assign(issue,hit,at);
   }
   for(const hit of result.interfering)add(hit,'motion-interference','volumeMm3',1);
   for(const hit of result.closerThanClearance)add(hit,'motion-clearance','gapMm',-1);
  }
- return {observe,every,findings,report:{every,samples,pairs,gapMm,minVolumeMm3,ignorePairs,continuous:false}};
+ return {observe,findings,report:{samples,pairs,gapMm,minVolumeMm3,ignorePairs,continuous:false}};
 }
 
 export function reviewMotion(kernel,doc,geometry,scenario,steps,joints){

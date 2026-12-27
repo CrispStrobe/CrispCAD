@@ -16,6 +16,7 @@
     "spintop":{"kind":"hinge","a":"cage","b":"top","at":[0,0,53],"axis":[0,0,1]},
     "spinpinion":{"kind":"hinge","a":"cage","b":"pinion","at":[-16,0,37],"axis":[1,0,0],"mesh":{"joint":"spintop","ratio":1}}
   },
+  "paths":{"corner":{"steps":23,"tracks":[{"joint":"carrier","values":[0,60]},{"joint":"spinbottom","values":[0,18]}]}},
   "simulation":{"ground":false,"selfCollisions":true},
   "scenarios":{"split":{"phases":[{"seconds":0.25,"motors":{"carrier":{"speed":40,"effort":0.05},"spinbottom":{"speed":20,"effort":0.05}},"expect":{"carrier":[8,12],"spinbottom":[3,7],"spintop":[-7,-3]}}]}}
 }

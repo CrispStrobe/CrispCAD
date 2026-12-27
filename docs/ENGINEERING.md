@@ -77,7 +77,7 @@ These are dimensional models. Check purchased parts against their drawings. The 
 
 Build writes editable code nodes and joints to a new project using existing document fields. Each part retains expanded source. Keep the assembly source and libraries for changes across parts. In the editor, Code opens the individual program. Open the entire project to keep its joints. Assembly templates, global edits and batch processing currently live in the CLI.
 
-For named scenarios, gauges or checks, build also writes `project.bcad.review.json`. Its digest ties those inputs to the project. After editing a project, supply updated `--checks`, `--gauges` or a scenario JSON file explicitly, or rebuild from updated assembly source into a new path. Ordinary rendering ignores stale review settings. Reviews read the head of portable histories without appending revisions. Commands refuse to overwrite outputs.
+For named paths, scenarios, gauges or checks, build also writes `project.bcad.review.json`. Its digest ties those inputs to the project. After editing a project, supply updated `--checks`, `--gauges` or a scenario JSON file explicitly, or rebuild from updated assembly source into a new path. Ordinary rendering ignores stale review settings. Reviews read the head of portable histories without appending revisions. Commands refuse to overwrite outputs.
 
 ## Motion and manufacturing
 
@@ -100,10 +100,10 @@ Run `node apps/cli/crispcad.mjs simulate examples/engineering/arm.cadcode --scen
 ## Repeat the benchmark
 
 ```sh
-node scripts/review-mechanisms.mjs --out /tmp/mechanisms --simulate --cache /tmp/gear-cache
+node scripts/review-mechanisms.mjs --out /tmp/mechanisms --paths --simulate --cache /tmp/gear-cache
 ```
 
-Append one or more names to select cases. Without `--simulate` the script skips dynamics. It runs serially, checks every pair at rest including jointed neighbours, evaluates the authored checks, and writes projects, previews and `review.json`. With `--simulate` it also writes one SVG plot per scenario. The two static cases exercise fit and print checks. Eight scenarios test short motions and five longer cycles check travel, joint error and sampled intersections.
+Append one or more names to select cases. Use `--paths` for the [prescribed motion tests](MECHANICAL-REVIEW.md#prescribed-motion-paths). Without `--simulate` the script skips dynamics. It runs serially, checks every pair at rest including jointed neighbours, evaluates the authored checks, and writes projects, previews and `review.json`. With `--simulate` it also writes one SVG plot per scenario. The two assemblies without motor scenarios exercise fit and installation. Eight scenarios test short motions and five longer cycles check travel, joint error and sampled intersections.
 
 | Source | Exercise | Scope |
 | --- | --- | --- |
@@ -114,7 +114,7 @@ Append one or more names to select cases. Without `--simulate` the script skips 
 | lift | `raise`, crossed arms and two sliders | Closed linkage, measured platform height |
 | clock | `wind`, compound train | Two ratios and a sprung anchor, no timekeeping test |
 | enclosure | Insertion, driver access, gauges and packing | Rigid tab test, no flex model |
-| lens | Matched threads, lens and cell | Static clearance, no coupled screw motion |
+| lens | Matched threads, lens and cell | Thread extraction at 2 mm per revolution |
 | printer | `traverse`, X and Y drives | Belt geometry is illustrative |
 | derailleur | `shift`, parallelogram and tension spring | Linked travel without chain contact |
 
@@ -148,3 +148,23 @@ An endpoint can hide a fault between readings. The next batch exercised five com
 | Printer | The unpowered Z bed dropped 20 mm while the X and Y motors met their targets. | Hold the Z axis with a finite force limit and require its position to stay within ±0.05 mm on both legs. | 0.0017 mm | 53 |
 
 The five cycles cover 1,288 solver readings and 222 poses for geometric checks. Each position check uses the body's actual solved rotation and translation. Mesh sampling is every 25 ms except for the inline four at 50 ms, plus phase endpoints. The [motion review guide](MECHANICAL-REVIEW.md#check-a-complete-cycle) describes increasing resolution, inspecting failures and reproducing the printer fault.
+
+## Path review after the cycle tests
+
+The next five studies use the [path commands](MECHANICAL-REVIEW.md#prescribed-motion-paths). Run just this batch with the following command.
+
+```sh
+node scripts/review-mechanisms.mjs --paths --out /tmp/paths clock differential enclosure lens planetary
+```
+
+| Path | Poses | Exercise |
+| --- | ---: | --- |
+| `clock / index` | 49 | Advance the escape wheel 24° while swinging the anchor through −3° and +3°. Check a minimum 0.02 mm gap. |
+| `differential / corner` | 24 | Turn the cage 60° and drive the two side gears ±18° in the cage frame. |
+| `enclosure / install` | 25 | Lower the lid 24 mm, then lower the screen 42 mm. |
+| `lens / remove` | 48 | Unscrew the ring 4½ turns at 2 mm per turn, lifting it 9 mm. |
+| `planetary / mesh` | 20 | Advance the carrier one ring tooth pitch. The input travels 26⅔° and each planet turns −20° on its pin. |
+
+The initial clock test held the anchor still. Nine intervals missed a tooth clipping a pallet. With 29 intervals the overlap measured 0.001284 mm³ at sample 17, with 4.22° of input rotation. Replaying that exact input with a coordinated anchor swing clears the pallet. The prescribed path checks geometry. It cannot establish that the spring will produce this timing under load.
+
+The [regressions](../tests/motion-path.test.ts) preserve that blocked pose and exercise two other failure cases. A rigid latch can fit at rest while snagging the wall during assembly. A reversed thread can look correct at half turns because the opposing rotations coincide. Checking the quarter turn with equal axial travel exposes the wrong hand.

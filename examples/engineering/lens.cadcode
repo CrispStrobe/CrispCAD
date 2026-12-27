@@ -14,6 +14,7 @@
     "capture":{"kind":"fixed","a":"cell","b":"glass","at":[0,0,11],"axis":[0,0,1]},
     "focus":{"kind":"hinge","a":"barrel","b":"retainer","at":[0,0,17],"axis":[0,0,1],"limits":[-8,8]}
   },
+  "paths":{"remove":{"steps":47,"tracks":[{"body":"retainer","axis":[0,0,1],"point":[0,0,17],"pitch":2,"values":[0,1620]}]}},
   "simulation":{"ground":false},
   "parameters":{"play":0.16},
   "assert":[{"expression":"play>0 && play<0.35"},{"a":"cell","b":"barrel","clearance":0.05}]

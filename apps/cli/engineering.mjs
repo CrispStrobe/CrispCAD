@@ -9,7 +9,8 @@ import {readPortableHistory} from '@brickwright/cad-history';
 import {createGeometryKernel} from '@brickwright/cad-geometry';
 import {loadScript,reviewAssembly,readText,requireThat} from './assembly-script.mjs';
 import {mechanical} from './mechanical.mjs';
-import {animatedPng,planAnimation} from './animation.mjs';
+import {reviewPath,planPath} from './motion-path.mjs';
+import {animatedPng,planAnimation,frameMotion} from './animation.mjs';
 import {manufacture,kit} from './manufacture.mjs';
 import {studio} from './studio.mjs';
 
@@ -18,17 +19,18 @@ export const help=()=>[
  'variants <source.cadcode> --vary name=1,2,3 [--vary ...] [--mechanical] [--sweep-all]',
  'validate <project> --mechanical [--checks file.json]',
  'clearance <project> [--sweep-all | --joint id] [--range min,max] [--clearance mm] [--steps n]',
+ 'clearance <project> --path name|file.json [--steps n] [--clearance mm]',
  'clearance <project> --scenario name|file.json [--every n] [--clearance mm] [--cache directory] [--plot file.svg]',
  'simulate <project> --scenario name|file.json [--cache directory] [--analytic] [--trace-every n] [--plot file.svg]',
  'manufacture <project> [--printer prusa-mini] [--min-wall mm] [--max-bridge mm] [--max-overhang deg] [--nozzle mm] [--spacing mm] [--gauges file.json]',
  'export <project> --kit [--out file.zip] [--objects a,b] [--notes text] [--non-commercial]',
- 'render <project> [file.png] --studio [--section z] [--perspective] [--transparent a,b] [--explode factor]',
+ 'render <project> [file.png] --studio [--path name|file.json --at fraction] [--section z] [--perspective] [--transparent a,b] [--explode factor]',
  'explode <project> [file.png] [--size px] [--views iso,front]',
- 'animate <project> <directory> (--joint id [--range min,max] | --scenario name) [--frames n] [--fps n] [--size px]',
+ 'animate <project> <directory> (--joint id [--range min,max] | --scenario name | --path name|file.json) [--frames n] [--fps n] [--size px]',
 ].map(line=>{
  if(getLocale()==='de'){
-  const labels={source:'quelle',project:'projekt',file:'datei',name:'Name',value:'Wert',directory:'Ordner',min:'Min',max:'Max',factor:'Faktor',deg:'Grad'};
-  line=line.replace(/(?<!--)\b(source|project|file|name|value|directory|min|max|factor|deg)\b(?!-)/g,word=>labels[word]);
+  const labels={source:'quelle',project:'projekt',file:'datei',name:'Name',value:'Wert',directory:'Ordner',min:'Min',max:'Max',factor:'Faktor',fraction:'Anteil',deg:'Grad'};
+  line=line.replace(/(?<!--)\b(source|project|file|name|value|directory|min|max|factor|fraction|deg)\b(?!-)/g,word=>labels[word]);
  }
  return 'node apps/cli/crispcad.mjs '+line;
 }).join('\n')+'\n';
@@ -66,32 +68,40 @@ async function project(input,kernel,params,review){
  return {doc,geometry,settings:config??{},passed:true,issues:[]};
 }
 
-export async function writeProject(path,doc,{checks,scenarios,gauges}){
+export async function writeProject(path,doc,{checks,scenarios,gauges,paths}){
  await writeNew(path,serializeDocument(doc));
- if(checks||scenarios||gauges)try{
-  await writeNew(path+'.review.json',JSON.stringify({digest:digest(doc),checks,scenarios,gauges},null,2));
+ if(checks||scenarios||gauges||paths)try{
+  await writeNew(path+'.review.json',JSON.stringify({digest:digest(doc),checks,scenarios,gauges,paths},null,2));
  }catch(e){await unlink(path);throw e;}
 }
 
-async function images(verb,kernel,out,doc,geometry,v,objects,scenario){
+async function images(verb,kernel,out,doc,geometry,v,objects,scenario,pathSpec){
  const views=csv(v.views)??['iso'];
  const opts={size:numeric(v.size,512),perspective:v.perspective,explode:numeric(v.explode,verb==='explode'?1:0),
   section:numeric(v.section),transparent:csv(v.transparent),objectIds:objects,studio:true};
  requireThat(views.length<=4&&new Set(views).size===views.length&&views.every(view=>/^(iso|top|front|right|left|bottom|back)$/.test(view)),'views');
  const paths=[];
  if(verb!=='animate'){
+  let location;
+  if(pathSpec){
+   const fraction=Number(v.at);
+   requireThat(v.at?.trim()&&fraction>=0&&fraction<=1,'path-fraction');
+   const {motion,values}=planPath(doc,geometry,pathSpec).pose(fraction);
+   opts.motion=frameMotion(motion);
+   location={path:v.path,fraction,values};
+  }
   for(const view of views){
    const path=views.length===1?out:stem(out)+'-'+view+'.png';
    const image=await studio(doc,geometry,{...opts,view});
    await writeNew(path,image);paths.push({view,path,bytes:image.length});
   }
-  return {passed:true,images:paths};
+  return {passed:true,...location,images:paths};
  }
  const n=numeric(v.frames,24),fps=numeric(v.fps,12),range=csv(v.range)?.map(Number);
  requireThat(views.length===1&&Number.isInteger(n)&&n>=2&&n<=360&&Number.isInteger(fps)&&fps>0&&fps<=120&&
-  (scenario?!v.joint&&!v.range:v.joint&&!v.cache&&!v.analytic&&(!range||range.length===2)),'animation-options');
+  (scenario||pathSpec?!v.joint&&!v.range:v.joint&&!v.cache&&!v.analytic&&(!range||range.length===2)),'animation-options');
  requireThat(!range||range.every(Number.isFinite)&&range[0]<=range[1],'range');
- const {frames,unit,passed,issues}=await planAnimation(kernel,doc,geometry,v,scenario,n,range);
+ const {frames,unit,passed,issues}=await planAnimation(kernel,doc,geometry,v,scenario,n,range,pathSpec);
  const bounds=new Box3();
  const solids=geometry.bodies.filter(b=>!b.hole&&(!objects||objects.includes(b.id)));
  for(const {motion} of frames){
@@ -103,13 +113,13 @@ async function images(verb,kernel,out,doc,geometry,v,objects,scenario){
  }
  const frame={min:bounds.min.toArray(),max:bounds.max.toArray()};
  await mkdir(out);
- for(const [i,{motion,value}] of frames.entries()){
+ for(const [i,{motion,value,values}] of frames.entries()){
   const path=join(out,String(i).padStart(4,'0')+'.png');
   const bytes=await studio(doc,geometry,{...opts,view:views[0],motion,frame});
-  await writeNew(path,bytes);paths.push({value,path,bytes:bytes.length});
+  await writeNew(path,bytes);paths.push({value,values,path,bytes:bytes.length});
  }
  await animatedPng(out,paths,fps);
- const manifest={passed,issues,joint:v.joint,scenario:v.scenario,unit,frame,fps,animation:join(out,'motion.png'),images:paths};
+ const manifest={passed,issues,joint:v.joint,scenario:v.scenario,path:v.path,unit,frame,fps,animation:join(out,'motion.png'),images:paths};
  await writeNew(join(out,'frames.json'),JSON.stringify(manifest,null,2));
  return manifest;
 }
@@ -117,7 +127,7 @@ async function images(verb,kernel,out,doc,geometry,v,objects,scenario){
 export async function engineering(argv){
  const options={};
  for(const name of ['mechanical','sweep-all','studio','perspective','kit','non-commercial','dry-run','analytic','help'])options[name]={type:'boolean'};
- for(const name of ['locale','out','every','trace-every','plot','printer','min-wall','max-bridge','max-overhang','nozzle','spacing','gauges','checks','scenario','cache','views','size','section','explode','transparent','objects','frames','fps','joint','range','steps','clearance','notes'])options[name]={type:'string'};
+ for(const name of ['locale','out','path','at','every','trace-every','plot','printer','min-wall','max-bridge','max-overhang','nozzle','spacing','gauges','checks','scenario','cache','views','size','section','explode','transparent','objects','frames','fps','joint','range','steps','clearance','notes'])options[name]={type:'string'};
  for(const name of ['set','vary'])options[name]={type:'string',multiple:true,default:[]};
  const {values:v,positionals:[verb,file,target,...extra]}=parseArgs({args:argv,allowPositionals:true,options});
  requireThat(!v.locale||['en','de'].includes(v.locale),'locale');
@@ -129,11 +139,14 @@ export async function engineering(argv){
  const view='out size views objects studio section perspective transparent explode';
  const motion='mechanical joint range clearance steps sweep-all checks';
  const dynamics='scenario cache analytic trace-every plot';
+ const hasPath=v.path!==undefined;
  const print='printer min-wall spacing gauges objects max-bridge max-overhang nozzle';
  const allowed={
-  build:'out dry-run',variants:'vary mechanical sweep-all',validate:motion,clearance:v.scenario!==undefined?dynamics+' every clearance':motion,
+  build:'out dry-run',variants:'vary mechanical sweep-all',validate:motion,
+  clearance:hasPath?'path steps clearance':v.scenario!==undefined?dynamics+' every clearance':motion,
   simulate:dynamics,manufacture:print,export:print+' out kit notes non-commercial',
-  render:view,explode:view,animate:view+' joint range frames fps scenario analytic cache',
+  render:hasPath?view+' path at':view,explode:view,
+  animate:view+' frames fps '+(hasPath?'path':'joint range scenario analytic cache'),
  };
  requireThat(Object.hasOwn(allowed,verb),'command');
  const flags=new Set(('locale set '+allowed[verb]).split(' '));
@@ -161,7 +174,8 @@ export async function engineering(argv){
   }
   return {passed:results.every(r=>r.passed),results};
  }
- const review=(['validate','clearance'].includes(verb)&&!v.checks&&v.scenario===undefined)||
+ const review=hasPath ? !v.path.endsWith('.json') :
+  (['validate','clearance'].includes(verb)&&!v.checks&&v.scenario===undefined)||
   (['manufacture','export'].includes(verb)&&!v.gauges)||(v.scenario&&!v.scenario.endsWith('.json'));
  const model=await project(input,kernel,params,review),{doc,geometry,settings}=model;
  if(verb==='build'){
@@ -173,6 +187,26 @@ export async function engineering(argv){
  }
  if(!model.passed)return {passed:false,issues:model.issues};
  const objects=csv(v.objects);
+ let pathSpec;
+ if(hasPath){
+  const name=v.path;
+  requireThat(name,'path-required');
+  if(name.endsWith('.json'))pathSpec=await json(name);
+  else{
+   requireThat(Object.hasOwn(settings.paths??{},name),'unknown-path',{name});
+   pathSpec=settings.paths[name];
+  }
+  requireThat(pathSpec?.tracks,'path-format');
+  if(verb==='clearance'){
+   const options={};
+   if(v.steps!==undefined)options.steps=Number(v.steps);
+   if(v.clearance!==undefined){
+    requireThat(v.clearance.trim(),'path-clearance');
+    options.gapMm=Number(v.clearance);
+   }
+   return {path:name,...reviewPath(kernel,doc,geometry,pathSpec,options)};
+  }
+ }
  if(verb==='validate'||verb==='clearance'&&v.scenario===undefined){
   const checks=v.checks?await json(v.checks):settings.checks??{};
   if(v.range){requireThat(v.joint,'joint-required');checks.ranges={...checks.ranges,[v.joint]:csv(v.range).map(Number)};}
@@ -214,7 +248,7 @@ export async function engineering(argv){
   await writeNew(path,bytes);
   return {passed:review.report.passed,path,bytes:bytes.length,issues:review.report.issues,plates:review.plates.length};
  }
- return images(verb,kernel,out??stem(input)+'-'+verb+(verb==='animate'?'':'.png'),doc,geometry,v,objects,scenario);
+ return images(verb,kernel,out??stem(input)+'-'+verb+(verb==='animate'?'':'.png'),doc,geometry,v,objects,scenario,pathSpec);
 }
 export async function runEngineering(argv){
  try{
