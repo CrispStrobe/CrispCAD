@@ -11,6 +11,22 @@ Newest first.
 
 ## 2026-12-27
 
+### Motion equations and load transfer
+
+The [five payload scenarios](ENGINEERING.md#checking-motion-against-geometry)
+(`339c17bf`) check 11 dimensioned equations at each solver step. The controller
+integrates speed ramps and samples smooth position targets at the midpoint.
+The printer's X discrepancy between 400 and 800 Hz fell from 0.1084 to
+0.00051 mm. The arm needed a longer ramp to pass its yaw torque check.
+[Load ramps and residual plots](MECHANICAL-REVIEW.md#check-motion-against-an-equation)
+show commanded forces separately from motor reactions and geometric errors.
+
+All five scenarios passed at both rates over 16,690 readings, 5,565 shared
+times and 248 mesh checks. Substituting a 40 mm rod for the actual 42 mm
+length in the piston equation left both endpoints within tolerance but
+produced 0.02805 mm error mid-stroke. Physics compiled and 45 tests in five targeted files
+and the translation check passed. The browser suite was skipped under high load.
+
 ### Solver rate comparisons and the loaded scissor lift
 
 The [time step study](ENGINEERING.md#lift-time-step-study) (`14407c0a`) adds
