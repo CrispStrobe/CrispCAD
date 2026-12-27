@@ -11,6 +11,31 @@ Newest first.
 
 ## 2026-12-27
 
+### Small-part inertia, wrist calibration and coaxial reduction
+
+The [wrist study](ENGINEERING.md#wrist-inertia) (`3c0a9efc`) traced opposing
+torques to a spherical inertia substitution affecting 29 of 91 dynamic
+bodies in the 22 robot assemblies. Across all 68 presets, 63 of 244
+bodies were affected. After conditioning the tensor before native
+decomposition and verifying the live mass and inertia, the largest
+[relative error](ROBOT-REDESIGN.md#dynamic-inertia-across-the-catalogue)
+was under 0.485 ppm. The CLI reports live moments and scales effort units
+in plots. The eight accelerating and braking readings matched the CAD
+prediction within 0.265%. Reversing one torque failed the independent check.
+
+Centred pairs of sliding blocks reduced loaded lift drift from 0.824 to
+0.0115 mm. A grounded coaxial angular constraint restored the planetary
+carrier's 11.25° travel for 45° at the sun. The largest gear error over the
+whole run was below 0.00001°. The three former failures that now pass
+are preserved in `examples/engineering/controls`. Two new arm cases
+reproduce velocity clipping risk and time step sensitivity under braking.
+
+All 25 scripted scenarios passed across eight mechanisms, including
+reruns of the affected cases. Five negative scenarios exited 2. Physics
+TypeScript, translations and 111 distinct focused tests passed across
+local runs. High machine load curtailed the longer run, leaving three
+editor planetary tests unverified. Full unit and browser suites were skipped.
+
 ### Slow rotations and the loaded arm reversal
 
 The [reversal study](ENGINEERING.md#reversing-a-loaded-arm) (`af3a1891`) found
