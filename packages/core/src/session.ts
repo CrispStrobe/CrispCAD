@@ -6,7 +6,7 @@ import type {PrinterProfile,PrinterSettings} from './printer-fits.js';
 import type {Requirement} from './requirements.js';
 import {DIMENSION_SET_DOCUMENT_VERSION,FEATURE_DIMENSION_DOCUMENT_VERSION,DIMENSION_IDENTITY_DOCUMENT_VERSION,dimensionIdentityUsed,isAssemblyCircleSource,EXACT_DRAWING_DOCUMENT_VERSION,GDT_DRAWING_DOCUMENT_VERSION,ZONE_GRID_DOCUMENT_VERSION,BEND_TABLE_DOCUMENT_VERSION,drawingAssemblyAvailable,initializeDrawingOutlineIds,isAssemblyDrawingSource,isDrawingArc,isDrawingVertex,resolveDrawingSource,retainDrawingVertexIds} from './drawing-sheet.js';
 import type {DrawingInputs} from './drawing-sheet.js';
-import {upgradeSimulation,jointAtWorldFrame,localToWorldPoint,materialPhysics,simulationTracers} from './simulation.js';
+import {defaultSimulationSettings,upgradeSimulation,jointAtWorldFrame,localToWorldPoint,materialPhysics,simulationTracers} from './simulation.js';
 import {eulerFromMatrix,rotationMatrix} from './fasteners.js';
 import type {HoleFeature} from './fasteners.js';
 import {SPLIT_DOCUMENT_VERSION,splitSideName} from './split.js';
@@ -255,7 +255,15 @@ function insertFragment(d:CadDocument,source:CadDocument,placeRoot:(root:SolidNo
         if(source.version>=8&&d.version<8)upgradeSimulation(d);
         // A first assembly may provide its world defaults. Existing scene settings,
         // including an intentionally configured empty scene, remain host-owned.
-        if(!d.roots.length&&d.simulation===undefined&&source.version>=8&&source.simulation)d.simulation=structuredClone(source.simulation);
+        const inherited=!d.roots.length&&d.simulation===undefined;
+        if(inherited&&source.version>=8&&source.simulation)d.simulation=structuredClone(source.simulation);
+        // Pair exclusions belong to the inserted bodies, even in a configured scene.
+        // Replace copied source ids once, or append to the host's own pairs.
+        if(source.version>=COLLISION_PROXY_DOCUMENT_VERSION&&source.simulation?.collisionExclusions?.length){
+          const pairs=source.simulation.collisionExclusions.map(([a,b]):[string,string]=>[ids.get(a)!,ids.get(b)!]);
+          const settings=d.simulation??defaultSimulationSettings();
+          d.simulation={...settings,collisionExclusions:inherited?pairs:[...(settings.collisionExclusions??[]),...pairs]};
+        }
         d.version=Math.max(d.version,source.version) as CadDocument['version'];
         const provenanceIds=new Map((source.version>=5?source.provenance?.records??[]:[]).map(r=>[r.id,newId()]));
         if(source.version>=5&&source.provenance)d.provenance={version:1,records:[...(d.provenance?.records??[]),...source.provenance.records.map(r=>({...structuredClone(r),id:provenanceIds.get(r.id)!}))]};

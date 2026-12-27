@@ -87,8 +87,11 @@ describe('linked instances',()=>{
   const archive=await appendPortableRevision(undefined,doc,'Linked');
   const back=await readPortableHistory(archive);
   expect(back.readDocument(back.project.headId).nodes).toEqual(doc.nodes);
-  // A version 50 document (the planetary preset) round-trips byte for byte and keeps its version.
-  const planetary=createPlanetaryDocument(),saved=serializeDocument(planetary);
+  // The original version 50 planetary set predates the new explicit contact pairs.
+  const planetary=structuredClone(createPlanetaryDocument());
+  delete planetary.simulation;
+  planetary.version=50;
+  const saved=serializeDocument(planetary);
   expect(planetary.version).toBe(50);
   expect(serializeDocument(parseDocument(saved))).toBe(saved);
   expect(createCadSession(parseDocument(saved)).state.document.version).toBe(50);
@@ -289,9 +292,10 @@ describe('planetary gear set with a turning carrier',()=>{
   expect(()=>planetaryLayout({fixed:'planet' as never})).toThrow(/carrier, the ring or the sun/);
   for(const [fixed,sun,ring] of [['ring',4,0],['sun',0,4/3]] as const){
    const doc=createPlanetaryDocument({fixed});
-   expect(doc.version).toBe(50);
+   expect(doc.version).toBe(80);
    expect(doc.roots.map(id=>doc.nodes[id].name)).toEqual(['Frame','Carrier plate','Sun gear','Planet gear 1','Planet gear 2','Planet gear 3','Ring gear']);
    const named=(n:string)=>doc.roots.find(id=>doc.nodes[id].name===n)!;
+   expect(doc.simulation?.collisionExclusions).toEqual([2,3].map(i=>[named('Ring gear'),named('Planet gear '+i)]));
    expect(doc.nodes[named('Frame')].physics!.motion).toBe('static');
    expect(doc.nodes[named('Carrier plate')].physics!.motion).toBe('dynamic');
    const carrier=doc.joints!.find(j=>j.bodyB===named('Carrier plate'))!;

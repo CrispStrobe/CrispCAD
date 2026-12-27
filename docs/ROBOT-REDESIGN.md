@@ -82,6 +82,8 @@ The check requires positive volume, a single shell and a closed welded mesh for 
 
 ## Dynamic inertia across the catalogue
 
+See the [Robot Lab comparison](ROBOT-LAB-COMPARISON.md) for the separate LEGO physics core and the 22 CAD projects bundled with CrispWright.
+
 A [wrist torque discrepancy](ENGINEERING.md#wrist-inertia) exposed a silent substitution in the native solver. In 17 of the 22 robot assemblies, at least one moving body received the inertia of a one-metre-radius sphere of the same mass. Examples include Kestrel’s gripper shaft, Cyclone’s pucks and the Labyrinth marble. This changes their response to impulses even when a rest view looks correct.
 
 For the comparison we evaluated each CAD Script preset, applied density and mass overrides, grouped fixed mates and omitted static assemblies. We passed each remaining tensor through native mass decomposition with and without [scaling](MECHANICAL-REVIEW.md#check-the-simulated-inertia). The old value had three identical principal moments of 0.4 times mass in SI units. The corrected error below compares all nine tensor entries with the CAD calculation.

@@ -300,7 +300,7 @@ describe('planetary gear set',()=>{
  });
  it('meshes at rest and through a full turn of the sun; the ring turns at −zs/zr',async()=>{
   const doc=createPlanetaryDocument();
-  expect(doc.version).toBe(50);
+  expect(doc.version).toBe(80);
   expect(doc.roots).toHaveLength(6);
   expect(doc.assembly!.groups![0].name).toBe('Planetary gear set');
   expect(doc.assembly!.views![0].steps).toHaveLength(3);
@@ -332,6 +332,26 @@ describe('planetary gear set',()=>{
   expect(doc.assembly!.views).toHaveLength(1);
   expect(doc.joints).toHaveLength(5);
   expect(doc.joints!.filter(j=>j.gearMesh)).toHaveLength(4);
+  expect(doc.simulation?.collisionExclusions).toEqual([[doc.roots[5],doc.roots[3]],[doc.roots[5],doc.roots[4]]]);
+ });
+ it('keeps only the extra ring pairs per inserted set and preserves the host world',()=>{
+  const s=createCadSession();
+  const set=createPlanetaryDocument({planets:4});
+  const settings={...set.simulation!,ground:false,gravity:[0,0,0] as [number,number,number]};
+  delete settings.collisionExclusions;
+  s.setSimulation(settings);
+  s.insert(set);
+  const a=s.state.document.roots;
+  s.insert(set,[120,0,0]);
+  const b=s.state.document.roots.slice(a.length);
+  const pairs=(roots:readonly string[])=>roots.slice(3,6).map(id=>[roots[6],id]);
+  const saved=serializeDocument(s.state.document);
+  expect(parseDocument(saved).simulation).toEqual({...settings,collisionExclusions:[...pairs(a),...pairs(b)]});
+  s.undo();
+  expect(s.state.document.simulation).toEqual({...settings,collisionExclusions:pairs(a)});
+  s.redo();
+  expect(serializeDocument(s.state.document)).toBe(saved);
+  s.dispose();
  });
 });
 
@@ -358,7 +378,7 @@ describe('MCP and CLI',()=>{
    expect(run.committed).toBe(true);
    expect(run.results.map((r:{invocation:string})=>r.invocation)).toEqual(['planetary sun 12 planet 12 planets 3 module 2 width 6 backlash 0.2',expect.stringMatching(/^explode auto radial 0,0,1 spacing 20 group [\w-]+ name Spread$/)]);
    const read=await host.call('cad_assembly',{view:'Spread',factor:.5});
-   expect(read.version).toBe(50);
+   expect(read.version).toBe(80);
    expect(read.groups[0]).toMatchObject({name:'Planetary gear set'});
    expect(read.groups[0].bodies).toHaveLength(6);
    expect(read.views.map((v:{name:string})=>v.name)).toEqual(['Exploded view','Spread']);

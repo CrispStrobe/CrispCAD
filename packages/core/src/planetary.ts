@@ -3,7 +3,7 @@
 // each an editable CAD Script involute gear (profiles adapted from kernelCAD, MIT; see
 // gears/), on hinges over a fixed carrier plate, coupled by ideal gear meshes so the simulation
 // turns them together. With the carrier held (a "star" arrangement) the ring turns at
-// −zs/zr of the sun. Grouped as one assembly with an exploded view (document version 50).
+// −zs/zr of the sun. Grouped as one assembly with an exploded view. New sets use version 80 for pairwise collision filtering.
 //
 // Turning carrier (any one member fixed): the carrier plate turns on its own hinge over a fixed
 // frame, and sun, planets and ring hinge on the carrier, so the gear meshes keep their ratios in
@@ -20,6 +20,7 @@ import {createCadSession} from './session.js';
 import {identityTransform,newId} from './document.js';
 import type {CadDocument} from './document.js';
 import type {CodeProgram} from './code.js';
+import {defaultSimulationSettings} from './simulation.js';
 import {defaultPartPhysics} from './physics.js';
 import {meshAlignDeg,pitchRadiusMm} from './gears/spurGearPairMath.js';
 import {assertPlanetaryToothCompatibility} from './gears/spurGear.js';
@@ -122,6 +123,10 @@ export function createPlanetaryDocument(options:PlanetaryOptions={}):CadDocument
   if(carrierHinge)s.meshGears(carrierHinge,l.fixed==='ring'?ringHinge:sunHinge,-1);
   s.meshGears(ringHinge,planetHinges[0],l.ring/l.planet);
   for(const hinge of planetHinges)s.meshGears(hinge,sunHinge,-l.planet/l.sun);
+  // Only the first planet needs a direct ring constraint. Its contacts are already
+  // filtered by that mesh. The sun fixes the others' phase too, so solving their
+  // teeth against the ring's convex pieces would fight the same ideal gearing.
+  s.setSimulation({...defaultSimulationSettings(),collisionExclusions:planets.slice(1).map(id=>[ring,id])});
   s.groupBodies(t('Planetary gear set'),[...(frame?[frame]:[]),plate,sun,...planets,ring]);
   s.setExplodedView({id:newId(),name:t('Exploded view'),steps:[
    {id:newId(),bodies:[ring],direction:[0,0,1],distance:3*l.width+10},
