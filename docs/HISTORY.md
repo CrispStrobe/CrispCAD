@@ -11,6 +11,24 @@ Newest first.
 
 ## 2026-12-27
 
+### Slow rotations and the loaded arm reversal
+
+The [reversal study](ENGINEERING.md#reversing-a-loaded-arm) (`af3a1891`) found
+six consecutive intervals with opposing yaw signs in the original return.
+The new direction check rejected five of them above 0.1 mN·m and reported
+the strongest pair at 1.16125 s. A centred 0.05°/s hinge stalled at
+1,600 Hz. [Optional small rotation integration](MECHANICAL-REVIEW.md#very-slow-rotation)
+restored travel. The rapid cycle now continues the previous position
+targets and releases the load smoothly over the original 50 ms.
+
+The largest return yaw discrepancy fell from 1.297 to 0.393 mN·m. The
+direction check passed on yaw. Roll still showed conflicting signs at
+1.20375 s within its absolute effort tolerance. The 2.15 s cycle passed
+at both rates over 5,162 readings and 67 sampled mesh checks. All six
+hold torques were within 0.041 mN·m of static equilibrium. Physics built,
+68 tests in six focused files and the translation check passed. The full
+unit and browser suites were skipped under high machine load.
+
 ### Fast loaded arm and signed torque comparisons
 
 The [rapid arm cycle](ENGINEERING.md#rapid-arm-cycle) (`a2fa81aa`) takes
