@@ -14,7 +14,9 @@ export interface ToolPreview {readonly positions:readonly number[];readonly indi
  readonly warn?:readonly (readonly Vec3[])[];
  /** Freeform (prototype): `shaded` lights the blue preview so that its shape can be judged (it stays blue and see-through);
   * `exact` draws the exact result as a body is drawn. Left out: flat, as every other tool's preview. */
- readonly look?:'shaded'|'exact';
+ readonly look?:'shaded'|'exact'|'faceted';
+ /** Screen-sized rings anchored to small features in world space. */
+ readonly locators?:readonly Vec3[];
  /** Optional per-vertex RGB colours in [0, 1] (length === positions.length), e.g. curvature display. */
  readonly colors?:readonly number[];
  /** Lines in colours of their own, over everything. */

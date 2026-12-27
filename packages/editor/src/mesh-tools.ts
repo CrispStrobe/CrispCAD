@@ -74,6 +74,7 @@ export interface RepairPanelOptions {
  readonly session:CadSession;readonly main:HTMLElement;readonly canvas:HTMLElement;
  readonly host:()=>MeshRepairHost;
  preview(shape:ToolPreview|undefined,instead?:string):void;
+ scaleAt(point:Vec3):number;
  done():void;
 }
 /** Repair mesh, beside the model: what would change, the repaired mesh as a preview, Apply or Cancel. */
@@ -114,24 +115,29 @@ export function mountRepairPanel(options:RepairPanelOptions){
    if(!result)return;
    original.setAttribute('aria-pressed',String(source));proposed.setAttribute('aria-pressed',String(!source));
    const marks=(source?result.before:result.after).marks??{};
-   const lines:Vec3[][]=[];
+   const lines:Vec3[][]=[],locators:Vec3[]=[];
    if(highlight==='wall'){
     for(const {location:p} of result.print?.thinSpots??[]){
-     for(let i=0;i<3;i++){
-      const a:Vec3=[...p],b:Vec3=[...p];a[i]-=.6;b[i]+=.6;lines.push([a,b]);
-     }
+     locators.push(p);
     }
    }else{
     const selected=highlight?marks[highlight]??[]:Object.values(marks).flat();
-    for(const line of selected)lines.push(line.map(world));
+    for(const line of selected){
+     const points=line.map(world);lines.push(points);
+     if(locators.length>=24)continue;
+     const centre=([0,1,2].map(k=>points.reduce((sum,p)=>sum+p[k],0)/points.length)) as Vec3;
+     const pixel=options.scaleAt(centre);
+     const distance=(p:Vec3)=>Math.hypot(p[0]-centre[0],p[1]-centre[1],p[2]-centre[2]);
+     if(points.every(p=>distance(p)<8*pixel)&&locators.every(p=>distance(p)>20*pixel))locators.push(centre);
+    }
    }
    for(const button of review.querySelectorAll<HTMLButtonElement>('[data-mark]')){
     button.setAttribute('aria-pressed',String(button.dataset.mark===highlight));
    }
    const positions:number[]=[];
    if(!source)for(let i=0;i<result.positions.length;i+=3)positions.push(...world([result.positions[i],result.positions[i+1],result.positions[i+2]]));
-   options.preview({positions,indices:source?[]:result.indices,lines:[],look:'shaded',
-    accents:[{colour:'#ff802e',width:4,lines}]},source?undefined:id);
+   options.preview({positions,indices:source?[]:result.indices,lines:[],look:'faceted',locators,
+    accents:[{colour:'#122031',width:6,lines},{colour:'#ff802e',width:3,lines}]},source?undefined:id);
   };
   original.onclick=()=>{source=true;highlight=undefined;draw();};
   proposed.onclick=()=>{source=false;highlight=undefined;draw();};
