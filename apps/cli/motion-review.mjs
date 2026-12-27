@@ -23,8 +23,8 @@ function clearanceCheck(kernel,bodies,config,steps){
  requireThat(Number.isInteger(every)&&every>=1&&every<=12000,'scenario-clearance');
  const samples=1+steps.reduce((n,count)=>n+Math.ceil(count/every),0);
  const check=sampledClearance(kernel,bodies,{samples,gapMm,minVolumeMm3,ignorePairs},'scenario');
- function observe(phase,step,matrix){
-  check.observe({time:step/200,phase},id=>matrix(id).clone().transpose().elements);
+ function observe(phase,time,matrix){
+  check.observe({time,phase},id=>matrix(id).clone().transpose().elements);
  }
  return {observe,every,findings:check.findings,report:{every,...check.report}};
 }
@@ -62,7 +62,7 @@ export function sampledClearance(kernel,bodies,{samples,gapMm=0,minVolumeMm3=.00
  return {observe,findings,report:{samples,pairs,gapMm,minVolumeMm3,ignorePairs,continuous:false}};
 }
 
-export function reviewMotion(kernel,doc,geometry,scenario,steps,joints){
+export function reviewMotion(kernel,doc,geometry,scenario,steps,joints,solverHz=200){
  const phases=scenario.phases;
  const {maxAnchorErrorMm,maxGearErrorDeg,probes={}}=scenario;
  const solids=new Set(geometry.bodies.filter(b=>!b.hole&&!b.reference).map(b=>b.id));
@@ -104,7 +104,7 @@ export function reviewMotion(kernel,doc,geometry,scenario,steps,joints){
  const clearance=clearanceCheck(kernel,geometry.bodies,scenario.clearance,steps);
  const peakAnchor=new Map(),peakGear=new Map();
  function observe(world,phase,step,within,values){
-  const matrices=new Map(),time=step/200;
+  const matrices=new Map(),time=step/solverHz;
   function matrix(id){
    if(!matrices.has(id))matrices.set(id,motionMatrix(world,id));
    return matrices.get(id);
@@ -124,8 +124,8 @@ export function reviewMotion(kernel,doc,geometry,scenario,steps,joints){
   for(const entry of settling[phase]){
    const value=values[entry.id];
    if(value<entry.range[0]||value>entry.range[1]){
-    entry.settledAfter=null;entry.lastOutside=within/200;entry.actual=value;
-   }else if(entry.settledAfter===null)entry.settledAfter=within/200;
+    entry.settledAfter=null;entry.lastOutside=within/solverHz;entry.actual=value;
+   }else if(entry.settledAfter===null)entry.settledAfter=within/solverHz;
   }
   // Phase boundaries belong to both adjacent ranges. Run CSG once.
   if(!within&&phase)return {time,values};
@@ -143,7 +143,7 @@ export function reviewMotion(kernel,doc,geometry,scenario,steps,joints){
    requireThat(Number.isFinite(errorDeg),'scenario-gear',{id,joint});
    if(errorDeg>(peakGear.get(id)?.errorDeg??-1))peakGear.set(id,{id,joint,phase,time,errorDeg});
   }
-  if(clearance&&(within%clearance.every===0||within===steps[phase]))clearance.observe(phase,step,matrix);
+  if(clearance&&(within%clearance.every===0||within===steps[phase]))clearance.observe(phase,time,matrix);
   return {time,values};
  }
  function finish(results,issues){
@@ -169,5 +169,5 @@ export function reviewMotion(kernel,doc,geometry,scenario,steps,joints){
   if(clearance)issues.push(...clearance.findings.values());
   return {units,ranges,samples:1+steps.reduce((a,b)=>a+b,0),peakAnchor:[...peakAnchor.values()],peakGear:[...peakGear.values()],clearance:clearance?.report};
  }
- return {observe,finish};
+ return {units,observe,finish};
 }

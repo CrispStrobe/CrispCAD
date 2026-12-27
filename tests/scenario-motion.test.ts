@@ -105,3 +105,50 @@ it('carries acceleration limits across phases, resolves port aliases and brakes 
  expect(r.phases.map((p:{commandedSpeeds:{slide:number}})=>p.commandedSpeeds.slide)).toEqual([20,40,-10,undefined]);
  await expect(run({phases:[{seconds:.1,motors:{A:{...motor,acceleration:-1}}}]})).rejects.toThrow('scenario-acceleration');
 });
+
+it('checks for collisions also at the intermediate instants in a refined run',async()=>{
+ const {doc,geometry}=reviewAssembly(kernel,{
+  ...rig,parts:{...rig.parts,stop:{...rig.parts.stop,at:[2.5,0,0]}},
+ });
+ const run=simulationRunner(kernel,doc,geometry);
+ const samples:number[]=[],frames:number[]=[];
+ const r=await run({phases:[{seconds:.005,motors:{A:{speed:1000,effort:10}}}],
+  clearance:{every:1},convergence:{travel:{slide:.01}}},
+  {onSample:(s:{time:number})=>samples.push(s.time),capture:(_:unknown,n:number)=>frames.push(n)});
+ expect(samples).toEqual([0,.005]);
+ expect(frames).toEqual([0,1]);
+ expect(r.motion.clearance.samples).toBe(2);
+ expect(r.passed).toBe(false);
+ expect(r.issues).toMatchObject([{code:'refined-run-failed',solverHz:400}]);
+ expect(r.convergence.reference.motion.clearance.samples).toBe(3);
+ expect(r.convergence.reference.issues).toMatchObject([{code:'motion-interference',time:.0025}]);
+});
+
+it('honours the CLI rate override for trace, mesh timing and plots without changing phase durations',async()=>{
+ const src=join(dir,'refine.cadcode'),plot=join(dir,'refine.svg');
+ writeFileSync(src,JSON.stringify({...rig,scenarios:{cross:{solverHz:400,phases:[slide]}}}));
+ const r=await engineering(['clearance',src,'--scenario','cross','--solver-hz','800','--every','4','--plot',plot]);
+ expect(r.solverHz).toBe(800);
+ expect(r.motion.samples).toBe(81);
+ expect(r.motion.clearance.samples).toBe(21);
+ expect(r.trace.map((p:{time:number})=>p.time)).toEqual([0,.1]);
+ expect(r.issues[0].time).toBeCloseTo(.05,3);
+ const svg=readFileSync(plot,'utf8');
+ expect(svg).toContain('800 Hz');
+ expect(svg.match(/polyline points="([^"]+)/)?.[1].split(' ')).toHaveLength(81);
+ await expect(engineering(['simulate',src,'--scenario','cross','--solver-hz','500'])).rejects.toThrow('scenario-rate');
+});
+
+it('rejects invalid rate comparisons before emitting any externally visible samples',async()=>{
+ const {doc,geometry}=reviewAssembly(kernel,rig);
+ const run=simulationRunner(kernel,doc,geometry);
+ const scenario={phases:[slide],convergence:{travel:{slide:.01}}};
+ const seen:unknown[]=[],hooks={onSample:(s:unknown)=>seen.push(s)};
+ for(const convergence of [{},{peak:{A:1}},{travel:{x:1}},{travel:{slide:-1}},{peak:{}},{foo:{slide:1}}]){
+  await expect(run({...scenario,convergence},hooks)).rejects.toThrow('scenario-convergence');
+ }
+ await expect(run({...scenario,solverHz:1600},hooks)).rejects.toThrow('convergence-rate');
+ await expect(run({...scenario,solverHz:800,phases:[{seconds:8}]},hooks)).rejects.toThrow('scenario-duration');
+ await expect(run({...scenario,solverHz:400,phases:[{seconds:.003}]},hooks)).rejects.toThrow('scenario-duration');
+ expect(seen).toEqual([]);
+});

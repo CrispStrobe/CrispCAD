@@ -72,12 +72,16 @@ export function createPhysicsShapeCache():PhysicsShapeCache{
  return cache;
 }
 const rotate=(point:number[],rotation:Vec3)=>{let [x,y,z]=point;for(let i=0;i<3;i++){const a=rotation[i]*Math.PI/180,c=Math.cos(a),s=Math.sin(a);if(i===0)[y,z]=[c*y-s*z,s*y+c*z];if(i===1)[x,z]=[c*x+s*z,-s*x+c*z];if(i===2)[x,y]=[c*x-s*y,s*x+c*y];}return [x,y,z];};
+export const solverRates=Object.freeze([200,400,800,1600]);
+
 /** Evaluated geometry is baked in world-space mm; body poses are deltas to that
- * geometry. SI conversion happens once, at this boundary. Fixed 200 Hz steps. */
-export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,result:GeometryResult,prepared:ReadonlyMap<string,PreparedCollision>,options:{J?:any;ground?:boolean;preferSimd?:boolean;mode?:'mechanism'|'rigid-preview';shapeCache?:PhysicsShapeCache;fixBase?:boolean;analytic?:boolean;gearIterations?:number;jointIterations?:number}={}){
+ * geometry. SI conversion happens once, at this boundary. Fixed steps, 200 Hz by default. */
+export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,result:GeometryResult,prepared:ReadonlyMap<string,PreparedCollision>,options:{J?:any;ground?:boolean;preferSimd?:boolean;mode?:'mechanism'|'rigid-preview';shapeCache?:PhysicsShapeCache;fixBase?:boolean;analytic?:boolean;gearIterations?:number;jointIterations?:number;solverHz?:number}={}){
  // Jolt accepts a wide integer on ConstraintSettings, then stores the
  // override in eight bits on the live constraint (320 becomes 64).
- const {gearIterations,jointIterations}=options;
+ const {gearIterations,jointIterations,solverHz=200}=options;
+ if(!solverRates.includes(solverHz))throw new RangeError(t`Invalid ${'solverHz'}`);
+ const dt=1/solverHz;
  if(jointIterations!==undefined&&(!Number.isInteger(jointIterations)||jointIterations<1||jointIterations>255))throw new RangeError(t`Invalid ${'jointIterations'}`);
  if(gearIterations!==undefined&&(!Number.isInteger(gearIterations)||gearIterations<1||gearIterations>255))throw new RangeError(t`Invalid ${'gearIterations'}`);
  const snapshot=physicsDocuments.get(document);
@@ -850,19 +854,22 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
   releaseGrab(){grab=undefined;},
   spawnSphere(id:string,positionMm:Vec3,velocityMmS:Vec3,radiusMm=6){spawnPreview(id,positionMm,velocityMmS,radiusMm,'sphere');},
   spawnBox(id:string,positionMm:Vec3,velocityMmS:Vec3,halfSizeMm=6){spawnPreview(id,positionMm,velocityMmS,halfSizeMm,'box');},
-  step(seconds=1/200){
+  solverHz,
+  step(seconds=dt){
    if(disposed)throw new Error(t('Physics world was disposed'));
-   const substeps=Math.round(seconds*200);
-   if(!Number.isFinite(seconds)||seconds<=0||seconds>.1||Math.abs(seconds*200-substeps)>1e-8)throw new Error(t('Step must be a positive multiple of 1/200 s, at most 0.1 s'));
+   const substeps=Math.round(seconds*solverHz);
+   if(!Number.isFinite(seconds)||substeps<1||seconds>.1||Math.abs(seconds*solverHz-substeps)>1e-8){
+    throw new Error(t`Step must be a positive multiple of 1/${solverHz} s, at most 0.1 s`);
+   }
    // The last substep already checked the current poses. External edits
    // that may break clearance restore collision filtering for affected pairs.
    if(substeps>0&&elapsed===0)checkSeparatedFrames();
    for(let i=0;i<substeps;i++){
     if(grab){const body=byId.get(grab.id),p=body.GetPosition(),q=body.GetRotation(),point=quaternionPoint(grab.local,[q.GetX(),q.GetY(),q.GetZ(),q.GetW()]).map((v,i)=>v+[p.GetX(),p.GetY(),p.GetZ()][i]),at=new J.RVec3(...point),velocity=bodies.GetPointVelocity(body.GetID(),at),speed=[velocity.GetX(),velocity.GetY(),velocity.GetZ()],acceleration=point.map((v,i)=>400*(grab!.target[i]*.001-v)-40*speed[i]),length=Math.hypot(...acceleration),force=new J.Vec3(...acceleration.map(v=>v*Math.min(1,100/Math.max(1e-9,length))*bodyMass.get(grab!.id)!));body.AddForce(force,at);bodies.ActivateBody(body.GetID());J.destroy(force);J.destroy(at);}
-    if(activeSpringJoints.length||activeDriveJoints.length)applyJointSpringsAndDrives(1/200);
+    if(activeSpringJoints.length||activeDriveJoints.length)applyJointSpringsAndDrives(dt);
     // Clearance must sample the new pose after every substep, even in a batch.
     poseRevision++;
-    world.Step(1/200,1);elapsed+=1/200;checkSeparatedFrames();
+    world.Step(dt,1);elapsed+=dt;checkSeparatedFrames();
    }
   },
   get time(){return elapsed;},
@@ -891,7 +898,7 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
   },
   linearVelocityMmS(id:string){if(disposed)throw new Error(t('Physics world was disposed'));const body=byId.get(id);if(!body)throw new Error(t('Unknown physics body'));const point=new J.RVec3(...sourceCenterM(id)),v=bodies.GetPointVelocity(body.GetID(),point);const velocity=[v.GetX()*1000,v.GetY()*1000,v.GetZ()*1000];J.destroy(point);return velocity;},
   setLinearVelocity(id:string,velocityMmS:Vec3){if(disposed||velocityMmS.length!==3||velocityMmS.some(v=>!Number.isFinite(v)||Math.abs(v)>10000))throw new Error(t('Invalid initial body velocity'));const body=byId.get(id);if(!body)throw new Error(t('Unknown physics body'));if(body.IsStatic())throw new Error(t('A fixed body cannot be thrown'));invalidateSeparatedPairs(id);const center=body.GetCenterOfMassPosition(),r=sourceCenterM(id).map((v,i)=>v-[center.GetX(),center.GetY(),center.GetZ()][i]),angular=body.GetAngularVelocity(),w=[angular.GetX(),angular.GetY(),angular.GetZ()],v=new J.Vec3(...velocityMmS.map((v,i)=>v*.001-w[(i+1)%3]*r[(i+2)%3]+w[(i+2)%3]*r[(i+1)%3]));bodies.SetLinearVelocity(body.GetID(),v);bodies.ActivateBody(body.GetID());J.destroy(v);},
-  /** World force at a world point for the next 5 ms substep only. */
+  /** World force at a world point for the next solver step only. */
   applyForce(id:string,forceN:Vec3,pointMm:Vec3){
    if(disposed||forceN.length!==3||forceN.some(v=>!Number.isFinite(v)||Math.abs(v)>20000)||
       pointMm.length!==3||pointMm.some(v=>!Number.isFinite(v)||Math.abs(v)>1e6))throw new Error(t`Invalid ${'force'}`);
@@ -917,9 +924,9 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
    const linear=copy(body.GetLinearVelocity()),angular=copy(body.GetAngularVelocity());
    const invI=body.GetInverseInertia();
    for(let i=0;i<3;i++){
-    linear[i]+=(force[i]*invMass+sceneSettings.gravity[i])/200;
+    linear[i]+=(force[i]*invMass+sceneSettings.gravity[i])/solverHz;
     const column=copy(invI.GetColumn3(i));
-    for(let k=0;k<3;k++)angular[k]+=column[k]*torque[i]/200;
+    for(let k=0;k<3;k++)angular[k]+=column[k]*torque[i]/solverHz;
    }
    return {linear:Math.hypot(...linear)/mp.GetMaxLinearVelocity(),angular:Math.hypot(...angular)/mp.GetMaxAngularVelocity()};
   },
@@ -966,13 +973,13 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
    const settings=binding.motor.GetMotorSettings();
    return binding.kind==='hinge'?settings.mMaxTorqueLimit:settings.mMaxForceLimit;
   },
-  /** Signed mean motor torque (N m) or force (N) for the latest 5 ms
-   * substep. Constraint reactions and passive springs are separate. */
+  /** Signed mean motor torque (N m) or force (N) for the latest
+   * solver step. Constraint reactions and passive springs are separate. */
   motorEffort(id:string){
    if(disposed)throw new Error(t('Physics world was disposed'));
    const binding=motorBindings.get(id);
    if(!binding)throw new Error(t('Choose a hinge or slider actuator'));
-   return elapsed&&binding.velocityMode?binding.motor.GetTotalLambdaMotor()*200:0;
+   return elapsed&&binding.velocityMode?binding.motor.GetTotalLambdaMotor()*solverHz:0;
   },
   /** One feedback update. Call once per substep, optionally supplying an
    * unwrapped measurement in the same angular frame as the target. */

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import {createPhysicsWorld,analyticContact} from '@brickwright/cad-physics';
+import {createPhysicsWorld,analyticContact,solverRates} from '@brickwright/cad-physics';
 import {prepareCached} from './collision-cache.mjs';
 import {requireThat} from './assembly-script.mjs';
 import {planActuation,actuators} from './actuators.mjs';
-import {reviewMotion} from './motion-review.mjs';
+import {record,reviewMotion} from './motion-review.mjs';
 
 export function simulate(kernel,doc,geometry,scenario,options={}){
  return simulationRunner(kernel,doc,geometry,options)(scenario,options);
@@ -17,25 +17,103 @@ export function simulationRunner(kernel,doc,geometry,options={}){
   ()=>preparation??=prepareCached(doc,geometry,kernel,options.cache));
 }
 
+function comparisonLimits(base,limits){
+ const channels=[],motors=[];
+ requireThat(record(limits)&&Object.keys(limits).length,'scenario-convergence');
+ for(const [metric,entries] of Object.entries(limits)){
+  requireThat(['travel','peak','rms'].includes(metric)&&record(entries)&&Object.keys(entries).length,
+   'scenario-convergence',{metric});
+  for(const [id,limit] of Object.entries(entries)){
+   requireThat(Number.isFinite(limit)&&limit>=0,'scenario-convergence',{metric,id});
+   if(metric==='travel'){
+    requireThat(Object.hasOwn(base.review.units,id),'scenario-convergence',{metric,id});
+    channels.push({metric,id,limit,unit:base.review.units[id],delta:-1});
+   }else{
+    requireThat(base.plans.some(({commands})=>commands.has(id)&&commands.get(id)!=='coast'),
+     'scenario-convergence',{metric,id});
+    motors.push({metric,id,limit});
+   }
+  }
+ }
+ return {channels,motors};
+}
+
+// Build both plans before collision preparation so a rejected comparison
+// cannot emit partial animation frames or leave an incomplete plot.
 async function runScenario(kernel,doc,geometry,scenario,options,run,prepare){
+ const base=planScenario(kernel,doc,geometry,scenario,run);
+ const solve=(plan,hooks)=>solveScenario(doc,geometry,plan,options,hooks,prepare);
+ const limits=scenario.convergence;
+ if(limits===undefined)return solve(base,run);
+ const solverHz=base.solverHz*2;
+ requireThat(solverRates.includes(solverHz),'convergence-rate',{solverHz});
+ const {channels,motors}=comparisonLimits(base,limits);
+ const fine=planScenario(kernel,doc,geometry,{...scenario,solverHz},{traceEvery:12000});
+ const samples=1+base.steps.reduce((n,count)=>n+count,0);
+ const values=new Float64Array(channels.length*samples);
+ let index=0,compared=0;
+ const report=await solve(base,{...run,onSample(sample){
+  for(const {id} of channels)values[index++]=sample.values[id];
+  run.onSample?.(sample);
+ }});
+ // Compare every shared instant, independently of JSON trace decimation.
+ // Only the primary run feeds external plot and animation callbacks.
+ let tick=0;
+ const reference=await solve(fine,{onSample(sample){
+  if(tick++%2)return;
+  for(const [i,c] of channels.entries()){
+   const value=values[compared*channels.length+i],refined=sample.values[c.id];
+   const delta=Math.abs(value-refined);
+   if(delta>c.delta)Object.assign(c,{delta,time:sample.time,value,refined});
+  }
+  compared++;
+ }});
+ requireThat(compared===samples&&index===values.length,'convergence-samples');
+ const {motion,issues,passed,phases}=reference;
+ // Compare phase statistics, since peaks can fall between shared times.
+ const efforts=[];
+ for(const [phase,p] of report.phases.entries()){
+  for(const check of motors){
+   const {id,metric}=check;
+   if(!Object.hasOwn(p.actuators,id))continue;
+   const {unit,[metric]:value}=p.actuators[id],refined=phases[phase].actuators[id][metric];
+   efforts.push({...check,phase,unit,value,refined,delta:Math.abs(value-refined)});
+  }
+ }
+ report.convergence={solverHz,compared,channels,efforts,reference:{passed,issues,motion,phases}};
+ if(!passed)report.issues.push({code:'refined-run-failed',solverHz,issues:issues.length});
+ for(const c of [...channels,...efforts])if(c.delta>c.limit)report.issues.push({code:'step-sensitivity',...c});
+ report.passed=!report.issues.length;
+ return report;
+}
+
+function planScenario(kernel,doc,geometry,scenario,run){
  const phases=scenario?.phases;
  requireThat(Array.isArray(phases)&&phases.length&&phases.length<=100,'scenario-phases');
  const joints=new Map((doc.joints??[]).filter(j=>['slider','hinge'].includes(j.kind)).map(j=>[j.id,j]));
  const motors=new Map(joints);
  for(const j of joints.values())if(j.control&&!motors.has(j.control.port))motors.set(j.control.port,j);
- const traceEvery=run.traceEvery??20;
+ const {solverHz=200}=scenario;
+ requireThat(solverRates.includes(solverHz),'scenario-rate',{solverHz});
+ const traceEvery=run.traceEvery??solverHz/10;
  requireThat(Number.isInteger(traceEvery)&&traceEvery>=1&&traceEvery<=12000,'trace-every');
- const plans=planActuation(doc,geometry,phases,motors);
- const steps=phases.map(p=>Math.round(p.seconds*200));
- requireThat(steps.every((n,i)=>n>=1&&Number.isFinite(n)&&Math.abs(n/200-phases[i].seconds)<1e-8)&&steps.reduce((a,b)=>a+b,0)<=12000,'scenario-duration');
- const review=reviewMotion(kernel,doc,geometry,scenario,steps,joints);
+ const plans=planActuation(doc,geometry,phases,motors,solverHz);
+ const steps=phases.map(p=>Math.round(p.seconds*solverHz));
+ requireThat(steps.every((n,i)=>n>=1&&Number.isFinite(n)&&Math.abs(n/solverHz-phases[i].seconds)<1e-8)&&steps.reduce((a,b)=>a+b,0)<=12000,'scenario-duration');
+ const review=reviewMotion(kernel,doc,geometry,scenario,steps,joints,solverHz);
+ return {scenario,joints,steps,review,solverHz,plans,traceEvery};
+}
+
+async function solveScenario(doc,geometry,plan,options,run,prepare){
+ const {scenario,joints,steps,review,solverHz,plans,traceEvery}=plan;
+ const {phases}=scenario;
  const {prepared,stats}=await prepare();
  const collisions=geometry.bodies.filter(b=>prepared.has(b.id)).map(b=>{
   const c=prepared.get(b.id),analytic=options.analytic&&analyticContact(b,c);
   return {body:b.id,hulls:c.hulls.length,strategy:c.certificate.strategy,relativeError:c.certificate.relativeError,boundsErrorMm:c.certificate.boundsErrorMm,...(analytic?{analytic}:{} )};
  });
  const hulls=collisions.reduce((sum,c)=>sum+c.hulls,0);
- const world=await createPhysicsWorld(doc,geometry,prepared,{fixBase:doc.simulation?.fixBase,analytic:options.analytic,gearIterations:scenario.gearIterations,jointIterations:scenario.jointIterations});
+ const world=await createPhysicsWorld(doc,geometry,prepared,{solverHz,fixBase:doc.simulation?.fixBase,analytic:options.analytic,gearIterations:scenario.gearIterations,jointIterations:scenario.jointIterations});
  let step=0;
  const total=steps.reduce((a,b)=>a+b,0);
  const results=[],issues=[],trace=[],angles=new Map(),travel=new Map();
@@ -52,7 +130,7 @@ async function runScenario(kernel,doc,geometry,scenario,options,run,prepare){
    const controls=begin(plans[i],i,start);
    for(let n=1;n<=steps[i];n++){
     controls.beforeStep();
-    world.step(.005);
+    world.step();
     step++;run.capture?.(world,step,total);
     for(const [id,prev] of angles){
      const angle=world.hingeAngle(id),d=angle-prev;
@@ -66,6 +144,6 @@ async function runScenario(kernel,doc,geometry,scenario,options,run,prepare){
    results.push({...trace.at(-1),...controls.finish(issues)});
   }
   const motion=review.finish(results,issues);
-  return {passed:!issues.length,issues,gearIterations:scenario.gearIterations,jointIterations:scenario.jointIterations,phases:results,motion,trace,collisions,hulls,remaining:4096-hulls,cache:stats};
+  return {passed:!issues.length,issues,solverHz,gearIterations:scenario.gearIterations,jointIterations:scenario.jointIterations,phases:results,motion,trace,collisions,hulls,remaining:4096-hulls,cache:stats};
  }finally{world.dispose();}
 }

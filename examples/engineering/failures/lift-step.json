@@ -1,0 +1,12 @@
+{
+  "jointIterations":240,
+  "maxAnchorErrorMm":0.06,
+  "probes":{"height":{"body":"platform","axis":"z"}},
+  "solverHz":800,
+  "convergence":{"travel":{"height":0.06,"slideshoe":0.06},"peak":{"slideshoe":0.1},"rms":{"slideshoe":0.05}},
+  "phases":[
+    {"seconds":0.55,"motors":{"slideshoe":{"distance":-12,"effort":25}},"forces":[{"body":"platform","forceN":[0,0,-5],"localPoint":[0,0,6]}]},
+    {"seconds":0.15,"forces":[{"body":"platform","forceN":[0,0,-8],"localPoint":[0,0,6]}]},
+    {"seconds":0.55,"motors":{"slideshoe":{"distance":0,"effort":25}},"forces":[{"body":"platform","forceN":[0,0,-5],"localPoint":[0,0,6]}]}
+  ]
+}

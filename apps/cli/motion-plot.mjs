@@ -9,7 +9,8 @@ const val=n=>Math.abs(n)>=10000?n.toExponential(2):String(+n.toFixed(3));
 const coord=x=>+x.toFixed(2);
 export function motionPlot(title,scenario,report,samples){
  const de=getLocale()==='de';
- const {motion,phases,issues,passed}=report;
+ const {motion,phases,issues,passed,solverHz=200,convergence}=report;
+ const deltas=new Map(convergence?.channels.map(c=>[c.id,c]));
  const ids=Object.keys(motion.units);
  requireThat(ids.length>0&&ids.length<=64&&samples.length===motion.samples,'plot-channels');
  const drives=ids.filter(id=>phases.some(p=>Object.hasOwn(p.actuators??{},id)));
@@ -28,7 +29,14 @@ export function motionPlot(title,scenario,report,samples){
  text(1036,36,passed?(de?'BESTANDEN':'PASS'):(de?'FEHLER':'FAIL'),passed?teal:red,18,700,'end');
  const clearance=motion.clearance;
  const caption=clearance?(de?'Geprüfte Posen':'Poses checked')+' '+clearance.samples:(de?'Keine Geometrieprüfung':'No mesh checks');
- text(25,65,'200 Hz   ·   '+motion.samples+' '+(de?'Messpunkte':'samples')+'   ·   '+caption+'   ·   '+issues.length+' '+(de?'Befunde':'issues'),sub);
+ text(25,65,solverHz+' Hz   ·   '+motion.samples+' '+(de?'Messpunkte':'samples')+'   ·   '+caption+'   ·   '+issues.length+' '+(de?'Befunde':'issues'),sub);
+ if(convergence){
+  const prefix=de?'Vergleich mit ':'Compared with ';
+  const label=de?'gemeinsame Zeitpunkte':'shared samples';
+  const suffix=de?'Befunde im zweiten Lauf':'issues in the second run';
+  const n=convergence.reference.issues.length;
+  text(25,86,prefix+convergence.solverHz+' Hz   ·   '+convergence.compared+' '+label+'   ·   '+n+' '+suffix,n?red:sub,13);
+ }
  text(24,111,de?'Achse oder Messpunkt':'Joint or probe',sub,13,600);
  text(1036,111,de?'Endwert':'Final value',sub,13,600,'end');
  for(let i=0;i<=5;i++)text(x(duration*i/5),111,val(duration*i/5)+' s',sub,13,400,'middle');
@@ -44,8 +52,15 @@ export function motionPlot(title,scenario,report,samples){
   const y=v=>coord(y0+43-(v-(min+max)/2)*54/span);
   const color=failures.has(id)?red:unit==='°'?blue:teal;
   svg.push(`<rect x="14" y="${y0}" width="1032" height="86" rx="6" fill="white"/>`);
-  text(27,y0+35,fit(id,21),dark,16,600);
-  text(27,y0+59,val(low)+' … '+val(high)+unit,sub,13);
+  const diff=deltas.get(id);
+  text(27,y0+(diff?25:35),fit(id,21),dark,16,600);
+  text(27,y0+(diff?47:59),val(low)+' … '+val(high)+unit,sub,13);
+  if(diff){
+   const label='max Δ '+Number(diff.delta.toPrecision(3))+unit+' · '+diff.time+' s';
+   const shade=diff.delta>diff.limit?red:sub;
+   text(27,y0+69,label,shade,12);
+   svg.push(`<path d="M${x(diff.time)} ${y0+5}v76" stroke="${shade}" stroke-dasharray="2 2"><title>${escape(label)}</title></path>`);
+  }
   text(1033,y0+49,val(samples.at(-1).values[id])+unit,color,16,600,'end');
   for(const [i,p] of phases.entries()){
    const x0=i?x(phases[i-1].time):start,x1=x(p.time);
@@ -54,7 +69,7 @@ export function motionPlot(title,scenario,report,samples){
     svg.push(`<rect x="${x0}" y="${y(b)}" width="${coord(x1-x0)}" height="${Math.max(1,coord(y(a)-y(b)))}" fill="#dbf3ee"/>`);
    }
    if(Number.isFinite(targets[i])){
-    const last=Math.round(p.time*200),first=i?Math.round(phases[i-1].time*200):0;
+    const last=Math.round(p.time*solverHz),first=i?Math.round(phases[i-1].time*solverHz):0;
     const points=[x0+','+y(samples[first+1].targets[id])];
     for(let n=first+1;n<=last;n++)points.push(x(samples[n].time)+','+y(samples[n].targets[id]));
     svg.push(`<polyline points="${points.join(' ')}" fill="none" stroke="#99580e" stroke-width="2" stroke-dasharray="6 4"/>`);
@@ -74,14 +89,23 @@ export function motionPlot(title,scenario,report,samples){
   const y=v=>coord(center-32*v/Math.max(1e-10,peak));
   const color=failures.has(id)?red:'#85439b';
   svg.push(`<rect x="14" y="${y0}" width="1032" height="86" rx="6" fill="white"/>`);
-  text(27,y0+35,fit(id,20)+' · '+unit.trim(),dark,15,600);
-  text(27,y0+59,(de?'Spitze ':'Peak ')+val(peak)+unit,sub,13);
+  const compared=convergence?.efforts.filter(e=>e.id===id)??[];
+  text(27,y0+(compared.length?25:35),fit(id,20)+' · '+unit.trim(),dark,15,600);
+  text(27,y0+(compared.length?47:59),(de?'Spitze ':'Peak ')+val(peak)+unit,sub,13);
+  if(compared.length){
+   const labels=[];
+   for(const metric of ['peak','rms']){
+    const diffs=compared.filter(c=>c.metric===metric).map(c=>c.delta);
+    if(diffs.length)labels.push((metric==='rms'?'RMS':de?'Spitze':'Peak')+' '+Number(Math.max(...diffs).toPrecision(3)));
+   }
+   text(27,y0+69,'Δ '+labels.join(' · '),compared.some(c=>c.delta>c.limit)?red:sub,12);
+  }
   svg.push(`<path d="M${start} ${center}H${end}" stroke="#c7d5df"/>`);
   let first=0;
   for(const [i,p] of phases.entries()){
    const x0=i?x(phases[i-1].time):start;
    if(i)svg.push(`<path d="M${x0} ${y0+5}v76" stroke="#7993a6" stroke-dasharray="3 4"/>`);
-   const last=Math.round(p.time*200);
+   const last=Math.round(p.time*solverHz);
    if(readings[i]){
     const points=[];
     for(let n=first+1;n<=last;n++){

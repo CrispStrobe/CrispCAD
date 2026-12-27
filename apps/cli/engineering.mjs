@@ -21,13 +21,13 @@ export const help=()=>[
  'validate <project> --mechanical [--checks file.json]',
  'clearance <project> [--sweep-all | --joint id] [--range min,max] [--clearance mm] [--steps n]',
  'clearance <project> --path name|file.json [--steps n] [--clearance mm] [--adaptive [--budget n] [--tolerance mm]]',
- 'clearance <project> --scenario name|file.json [--every n] [--clearance mm] [--cache directory] [--plot file.svg]',
- 'simulate <project> --scenario name|file.json [--cache directory] [--analytic] [--trace-every n] [--plot file.svg]',
+ 'clearance <project> --scenario name|file.json [--solver-hz n] [--every n] [--clearance mm] [--cache directory] [--plot file.svg]',
+ 'simulate <project> --scenario name|file.json [--solver-hz n] [--cache directory] [--analytic] [--trace-every n] [--plot file.svg]',
  'manufacture <project> [--printer prusa-mini] [--min-wall mm] [--max-bridge mm] [--max-overhang deg] [--nozzle mm] [--spacing mm] [--gauges file.json]',
  'export <project> --kit [--out file.zip] [--objects a,b] [--notes text] [--non-commercial]',
  'render <project> [file.png] --studio [--path name|file.json --at fraction [--clash a,b]] [--section z] [--perspective] [--transparent a,b] [--explode factor]',
  'explode <project> [file.png] [--size px] [--views iso,front]',
- 'animate <project> <directory> (--joint id [--range min,max] | --scenario name | --path name|file.json) [--frames n] [--fps n] [--size px]',
+ 'animate <project> <directory> (--joint id [--range min,max] | --scenario name [--solver-hz n] | --path name|file.json) [--frames n] [--fps n] [--size px]',
 ].map(line=>{
  if(getLocale()==='de'){
   const labels={source:'quelle',project:'projekt',file:'datei',name:'Name',value:'Wert',directory:'Ordner',min:'Min',max:'Max',factor:'Faktor',fraction:'Anteil',deg:'Grad'};
@@ -141,7 +141,7 @@ async function images(verb,kernel,out,doc,geometry,v,objects,scenario,pathSpec){
 export async function engineering(argv){
  const options={};
  for(const name of ['mechanical','sweep-all','studio','perspective','kit','non-commercial','dry-run','analytic','adaptive','help'])options[name]={type:'boolean'};
- for(const name of ['locale','out','path','at','clash','budget','tolerance','every','trace-every','plot','printer','min-wall','max-bridge','max-overhang','nozzle','spacing','gauges','checks','scenario','cache','views','size','section','explode','transparent','objects','frames','fps','joint','range','steps','clearance','notes'])options[name]={type:'string'};
+ for(const name of ['locale','out','path','at','clash','budget','tolerance','every','solver-hz','trace-every','plot','printer','min-wall','max-bridge','max-overhang','nozzle','spacing','gauges','checks','scenario','cache','views','size','section','explode','transparent','objects','frames','fps','joint','range','steps','clearance','notes'])options[name]={type:'string'};
  for(const name of ['set','vary'])options[name]={type:'string',multiple:true,default:[]};
  const {values:v,positionals:[verb,file,target,...extra]}=parseArgs({args:argv,allowPositionals:true,options});
  requireThat(!v.locale||['en','de'].includes(v.locale),'locale');
@@ -152,7 +152,7 @@ export async function engineering(argv){
  const params=assignments(v.set),vary=assignments(v.vary);
  const view='out size views objects studio section perspective transparent explode';
  const motion='mechanical joint range clearance steps sweep-all checks';
- const dynamics='scenario cache analytic trace-every plot';
+ const dynamics='scenario solver-hz cache analytic trace-every plot';
  const hasPath=v.path!==undefined;
  const print='printer min-wall spacing gauges objects max-bridge max-overhang nozzle';
  const allowed={
@@ -160,7 +160,7 @@ export async function engineering(argv){
   clearance:hasPath?'path steps clearance adaptive budget tolerance':v.scenario!==undefined?dynamics+' every clearance':motion,
   simulate:dynamics,manufacture:print,export:print+' out kit notes non-commercial',
   render:hasPath?view+' path at clash':view,explode:view,
-  animate:view+' frames fps '+(hasPath?'path':'joint range scenario analytic cache'),
+  animate:view+' frames fps '+(hasPath?'path':'joint range scenario analytic cache'+(v.scenario?' solver-hz':'')),
  };
  requireThat(Object.hasOwn(allowed,verb),'command');
  const flags=new Set(('locale set '+allowed[verb]).split(' '));
@@ -233,6 +233,7 @@ export async function engineering(argv){
   requireThat(name,'scenario-required');
   scenario=!name.endsWith('.json')&&Object.hasOwn(settings.scenarios??{},name)?settings.scenarios[name]:await json(name);
   requireThat(scenario?.phases,'scenario-phases');
+  if(v['solver-hz']!==undefined)scenario={...scenario,solverHz:numeric(v['solver-hz'])};
  }
  if(verb==='simulate'||verb==='clearance'){
   const {simulate}=await import('./scenarios.mjs');

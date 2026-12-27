@@ -203,18 +203,45 @@ This printer example raises the bed with a 4 N downward load. The second phase r
 }
 ```
 
-- **Position control.** Set one of `angle` (hinge degrees relative to the starting pose), `distance` (slider mm) or `speed`. The position controller updates every 5 ms, using unwrapped hinge travel. The velocity request is 12 times the position error per second, capped at 300°/s or 1,000 mm/s. Targets must respect the joint limits, with an absolute maximum of 360° or 100,000 mm. The positive `effort` cap is at most 100 N·m or 10,000 N.
+- **Position control.** Set one of `angle` (hinge degrees relative to the starting pose), `distance` (slider mm) or `speed`. The position controller updates every solver step (5 ms by default), using unwrapped hinge travel. The velocity request is 12 times the position error per second, capped at 300°/s or 1,000 mm/s. Targets must respect the joint limits, with an absolute maximum of 360° or 100,000 mm. The positive `effort` cap is at most 100 N·m or 10,000 N.
 - **Smooth moves.** Add `"moveSeconds":0.55` to a position command to interpolate from the current measurement using a fifth-degree minimum-jerk curve. This sets the time for the requested position to reach its target. Allow additional time for the mechanism to settle. The move continues through phases that omit the motor. `"stop"` brakes at zero requested speed and `"coast"` releases the motor. Both cancel a running position or speed ramp.
 - **Force.** Each phase accepts up to 32 constant `forceN` vectors in world axes. Use `point` in the authored world coordinates or `localPoint` in the part's local axes, in mm. The point moves with the part. Omitting both applies the force at the part origin, which can differ from its mass centre. The load ends with the phase. It adds no mass or inertia. For a payload whose mass matters, model a rigidly attached part.
 - **Settling.** `settle` checks any joint or point probe. The inclusive band must hold from the deadline in seconds through the end of the phase. `settledAfter` measures the time from the phase start to the start of the final uninterrupted stay in the band. It is zero if always in range and null if outside at the end. An early visit followed by an excursion can still give `late-settling`.
-- **Motor measurements.** Each phase's `actuators` lists the motors commanded by the scenario under their joint IDs. The solver's signed motor impulse divided by 0.005 s gives mean torque or force over each tick. `peak` is the maximum absolute value, `peakTime` is in seconds from simulation start and `rms` is the root mean square. `atLimitSeconds` counts time at or above 99.9% of the effort cap. Any subset of these three magnitudes can be checked in `effortLimits` using joint IDs. Exceeding one gives `motor-effort`. Plot rows show signed effort and actual position, with dashed position targets. JSON trace samples carry `efforts` and `targets` where applicable.
+- **Motor measurements.** Each phase's `actuators` lists the motors commanded by the scenario under their joint IDs. The solver's signed motor impulse divided by the step duration in seconds gives mean torque or force over each tick. `peak` is the maximum absolute value, `peakTime` is in seconds from simulation start and `rms` is the root mean square. `atLimitSeconds` counts time at or above 99.9% of the effort cap. Any subset of these three magnitudes can be checked in `effortLimits` using joint IDs. Exceeding one gives `motor-effort`. Plot rows show signed effort and actual position, with dashed position targets. JSON trace samples carry `efforts` and `targets` where applicable.
 - **Work.** `deliveredJ` and `absorbedJ` sum positive work and the magnitude of negative work separately, using measured motor effort times travel per tick in radians or metres. These are mechanical estimates affected by integration and constraint correction. They omit electrical losses and do not predict recovered energy.
 - **Reliability.** `loadVelocityRatios` estimates the free velocity after the accumulated load and gravity, before joint reactions. A ratio above one risks clipping at the solver's native speed cap and fails the run with `force-velocity-limit`. A passive spring uses native stiffness and damping. A spring on an actively driven joint uses a separate impulse approximation, so verify its response under load independently. A passing run applies to that simulation and its stated thresholds.
 
+### Check sensitivity to the time step
+
+Use `solverHz` on a scenario or `--solver-hz` on `simulate`, `clearance --scenario` or `animate --scenario`. The command line overrides the scenario. The allowed rates are 200 (default), 400, 800 and 1,600 Hz. The step size is fixed for the duration of a run. Feedback, ramps, applied loads, spring response, timing checks and motor measurements all use this rate. Iteration counts control the work *within* a step.
+
+Each phase must last a whole number of steps. A run can have at most 12,000 steps, so 800 Hz allows 15 seconds. The default JSON trace interval remains 0.1 s. Explicit `--trace-every`, `--every` and `clearance.every` count solver steps. For example, 40 steps at 800 Hz give 0.05 s between mesh checks. Scale the interval with the rate to keep mesh sampling times unchanged.
+
+A smaller step can reduce drift in a loaded linkage. To check how much the result still changes, add a `convergence` block. Here is a fragment from the [lift study](ENGINEERING.md#lift-time-step-study).
+
+```json
+{
+  "solverHz": 800,
+  "convergence": {
+    "travel": {"height":0.06, "slideshoe":0.06},
+    "peak": {"slideshoe":0.1},
+    "rms": {"slideshoe":0.05}
+  }
+}
+```
+
+CrispCAD repeats the scenario in a fresh world at twice the rate. Both runs must fit the step and mesh budgets. The highest starting rate for this check is 800 Hz. Both runs must also pass the ordinary motion, effort, drift and clearance checks. The second run keeps the same mesh interval in **steps**, so it samples additional poses. A failure there produces `refined-run-failed` and details in `convergence.reference.issues`.
+
+- `travel` sets the largest allowed absolute difference at any shared instant. Use joint IDs or probe names. Angles are in degrees and distances in mm. The comparison includes every primary reading, regardless of trace interval. `convergence.channels` reports the two readings, time and difference at the worst instant.
+- `peak` and `rms` limit differences in motor effort, in N·m or N. Use joint IDs. Each active phase is checked independently. Both runs use all their own steps, so a force spike between shared instants still counts. `convergence.efforts` reports each comparison.
+- Supply any nonempty subset of these three checks. Limits are absolute, finite and nonnegative. Excess differences give `step-sensitivity` and exit status 2. A trace, plot or animation shows the primary motion. The SVG also labels the maximum differences and the second run's issue count.
+
+Agreement at two rates is a sensitivity test. It cannot establish physical accuracy or rule out a shared modelling error. For a closed chain, compare the result with an independent geometric calculation when available.
+
 ### Read the result
 
-- A phase's `expect` checks its final position. `during` checks the same named joint or probe at **every 5 ms solver tick**, including both ends. Two phases share a boundary reading. Each range is inclusive. A violation names the phase (starting at zero), signal, value and time in seconds.
-- `motion.ranges` gives every minimum, maximum and their times per phase. Hinge travel is in degrees, slider travel and world-point probes are in mm. `--trace-every 1` writes every step into the JSON trace. The default writes every twentieth step within each phase, plus the start and phase ends. The checks and optional `--plot file.svg` always use solver frequency. The plot is a self-contained SVG for 1 to 64 signals. Each row has its own vertical scale.
+- A phase's `expect` checks its final position. `during` checks the same named joint or probe at **every solver tick**, including both ends. Two phases share a boundary reading. Each range is inclusive. A violation names the phase (starting at zero), signal, value and time in seconds.
+- `motion.ranges` gives every minimum, maximum and their times per phase. Hinge travel is in degrees, slider travel and world-point probes are in mm. `--trace-every 1` writes every step into the JSON trace. The default writes every 0.1 s within each phase, plus the start and phase ends. The checks and optional `--plot file.svg` always use solver frequency. The plot is a self-contained SVG for 1 to 64 signals. Each row has its own vertical scale.
 - `motion.peakAnchor` measures distance between corresponding hinge anchors. For sliders it measures the distance perpendicular to the moving guide axis. Use `maxAnchorErrorMm` to fail on excess drift. This checks anchor position only. Play, axis skew and material strength require separate analysis.
 - `motion.peakGear` tracks the largest absolute difference between the partner hinge's accumulated travel and the driving travel times the signed mesh ratio. Use `maxGearErrorDeg` to reject a run even when the ratio recovers by the last sample.
 - `jointIterations` sets the joint velocity iteration override from 1 to 255 and requests up to 80 position iterations. Higher values can improve long-chain convergence and increase runtime. It is optional and scoped to the run. The separate `gearIterations` option applies to mesh constraints with the same range. The live solver stores these overrides in eight bits. Older values above 255 wrapped silently and now produce an error. The benchmark runner shares the qualified body shapes across a project's scenarios and starts each in a fresh physics world.

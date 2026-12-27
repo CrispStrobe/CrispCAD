@@ -141,3 +141,62 @@ it('rejects invalid loads, targets, effort checks and ambiguous commands before 
  await expect(run({phases:[{seconds:.1,effortLimits:{shaft:{peak:1}}}]})).rejects.toThrow('scenario-effort-limit');
  await expect(run({phases:[{seconds:.1,settle:{shaft:{range:[0,10],by:.2}}}]})).rejects.toThrow('scenario-settle');
 });
+
+it('uses the actual time step for clipping, force, mechanical work and time at the motor limit',async()=>{
+ const run=rig('slider');
+ for(const solverHz of [200,400,800,1600]){
+  const r=await run({solverHz,phases:[
+   {seconds:.25,motors:{A:{speed:40,effort:10}},forces:[weight]},
+   {seconds:.03,motors:{A:{speed:0,effort:1}},forces:[weight]},
+  ]});
+  expect(r.motion.samples).toBe(1+Math.round(solverHz*.28));
+  expect(r.phases[0].actuators.shaft.deliveredJ).toBeCloseTo(.02,3);
+  expect(r.phases[1].actuators.shaft.atLimitSeconds).toBe(.03);
+  expect(r.phases[1].actuators.shaft.rms).toBeCloseTo(1,4);
+ }
+ const lever=await rig()({solverHz:800,phases:[{seconds:.02,motors:hold,forces:[{...tip,forceN:[0,-2,0]}]}]});
+ expect(lever.issues).toEqual([]);
+ expect(lever.phases[0].loadVelocityRatios[0].angular).toBeCloseTo(.3,2);
+ expect(lever.phases[0].actuators.shaft.rms).toBeCloseTo(.2,3);
+});
+
+it('checks each shared reading and phase effort even when the JSON trace omits the largest discrepancy',async()=>{
+ const run=rig('slider'),samples:unknown[]=[];
+ const scenario={solverHz:400,probes:{end:{body:'beam',axis:'z'}},
+  convergence:{travel:{end:.001},peak:{shaft:.001},rms:{shaft:.001}},
+  phases:[{seconds:.1,motors:{A:{distance:10,effort:10}}},{seconds:.9},{seconds:.01,motors:{A:'coast'}}]};
+ const r=await run(scenario,{onSample:(s:unknown)=>samples.push(s),traceEvery:1000});
+ expect(r.trace).toHaveLength(4);
+ expect(r.passed).toBe(false);
+ expect(r.convergence).toMatchObject({solverHz:800,compared:405,reference:{passed:true,motion:{samples:809}}});
+ const diff=r.convergence.channels[0];
+ expect(diff.unit).toBe('mm');
+ expect(diff.delta).toBeGreaterThan(.001);
+ expect(diff.time).toBeGreaterThan(0);
+ expect(diff.time).toBeLessThan(.1);
+ expect(r.convergence.efforts).toHaveLength(4);
+ expect(r.issues).toEqual(expect.arrayContaining([
+  expect.objectContaining({code:'step-sensitivity',metric:'travel',id:'end'}),
+  expect.objectContaining({code:'step-sensitivity',metric:'peak',phase:0,unit:'N'}),
+ ]));
+ const svg=motionPlot('delta',scenario,r,samples);
+ expect(svg).toContain('Compared with 800 Hz');
+ expect(svg).toContain('max Δ');
+ expect(svg).toContain('Δ Peak');
+});
+
+it('keeps command ramps and settlement times in seconds across rates',async()=>{
+ const run=rig('slider');
+ const scenario={solverHz:800,convergence:{travel:{shaft:.1},rms:{shaft:.05}},
+  phases:[{seconds:.05,motors:{A:{speed:40,acceleration:400,effort:5}}},
+   {seconds:.05},{seconds:.75,motors:{A:{distance:6,moveSeconds:.2,effort:5}},
+    settle:{shaft:{range:[5.95,6.05],by:.6}}}]};
+ const r=await run(scenario);
+ expect(r.issues).toEqual([]);
+ for(const result of [r,r.convergence.reference]){
+  expect(result.phases[0].commandedSpeeds.shaft).toBe(20);
+  expect(result.phases[1].commandedSpeeds.shaft).toBe(40);
+  expect(result.phases[2].settling[0].settledAfter).toBeGreaterThan(.3);
+  expect(result.phases[2].settling[0].settledAfter).toBeLessThan(.6);
+ }
+});

@@ -137,7 +137,7 @@ export const messages: Record<string,string> = {
   "Sketch reference is no longer available": "Die Skizzenreferenz ist nicht mehr verfügbar",
   "Sketches require document version 3 and at most 256 sketches": "Skizzen benötigen Dokumentversion 3; höchstens 256 Skizzen sind erlaubt",
   "Source exceeds 32 KiB": "Der Quelltext überschreitet 32 KiB",
-  "Step must be a positive multiple of 1/200 s, at most 0.1 s": "Der Schritt muss ein positives Vielfaches von 1/200 s und höchstens 0.1 s sein",
+  "Step must be a positive multiple of 1/{0} s, at most 0.1 s": "Der Schritt muss ein positives Vielfaches von 1/{0} s und höchstens 0,1 s sein",
   "The design has no solid triangles to export": "Der Entwurf enthält keine Körperdreiecke für den Export",
   "The screw head must exceed the thread diameter, and its slot must fit inside the head": "Der Schraubenkopf muss größer als der Gewindedurchmesser sein und sein Schlitz muss in den Kopf passen",
   "There are no physical solids to simulate": "Es sind keine physischen Körper zur Simulation vorhanden",

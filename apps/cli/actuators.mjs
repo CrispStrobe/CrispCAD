@@ -7,7 +7,7 @@ import {record,motionMatrix} from './motion-review.mjs';
 const vector=(v,max)=>Array.isArray(v)&&v.length===3&&v.every(x=>Number.isFinite(x)&&Math.abs(x)<=max);
 const fields=(v,allowed)=>record(v)&&Object.keys(v).every(k=>allowed.includes(k));
 
-export function planActuation(doc,geometry,phases,motors){
+export function planActuation(doc,geometry,phases,motors,solverHz){
  const solids=new Set(geometry.bodies.filter(b=>!b.hole&&!b.reference).map(b=>b.id));
  const active=new Set();
  return phases.map((p,phase)=>{
@@ -25,7 +25,7 @@ export function planActuation(doc,geometry,phases,motors){
     cmd.effort>0&&cmd.effort<=(hinge?100:10000)&&
     (Object.hasOwn(cmd,'speed')!==Object.hasOwn(cmd,target)),'scenario-motor',{phase,id});
    if(cmd.moveSeconds!==undefined)requireThat(cmd.speed===undefined&&Number.isFinite(cmd.moveSeconds)&&
-    cmd.moveSeconds>=.005&&cmd.moveSeconds<=60,'scenario-move-time',{phase,id});
+    cmd.moveSeconds>=1/solverHz&&cmd.moveSeconds<=60,'scenario-move-time',{phase,id});
    if(cmd.acceleration!==undefined)requireThat(Number.isFinite(cmd.acceleration)&&cmd.acceleration>0&&
     Number.isFinite(cmd.speed),'scenario-acceleration',{phase,id});
    if(cmd.speed!==undefined){
@@ -100,7 +100,7 @@ export function actuators(world,joints){
     if(cmd.angle!==undefined||cmd.distance!==undefined){
      let target=cmd.angle??cmd.distance;
      if(cmd.moveSeconds){
-      const u=Math.min(1,(start.time+(ticks+1)/200-cmd.startTime)/cmd.moveSeconds);
+      const u=Math.min(1,(start.time+(ticks+1)/world.solverHz-cmd.startTime)/cmd.moveSeconds);
       // Minimum-jerk interpolation starts and ends with zero speed and acceleration.
       if(u<1)target=cmd.origin+(target-cmd.origin)*u*u*u*(10+u*(6*u-15));
      }
@@ -108,7 +108,7 @@ export function actuators(world,joints){
      if(j.kind==='hinge')world.setHingeServo(id,target*Math.PI/180,cmd.effort,previous[id]*Math.PI/180);
      else drive(j,Math.max(-1000,Math.min(1000,12*(target-previous[id]))),cmd.effort);
     }else if(cmd.acceleration!==undefined&&speeds.get(id)!==cmd.speed){
-     const current=speeds.get(id)??0,delta=cmd.speed-current,change=cmd.acceleration/200;
+     const current=speeds.get(id)??0,delta=cmd.speed-current,change=cmd.acceleration/world.solverHz;
      const speed=Math.abs(delta)<=change?cmd.speed:current+Math.sign(delta)*change;
      drive(j,speed,cmd.effort);
      speeds.set(id,speed);
@@ -124,7 +124,7 @@ export function actuators(world,joints){
      requireThat(Number.isFinite(ratios[axis]),'simulation-force',{phase,body:peak.body});
      if(ratios[axis]>peak[axis]){
       peak[axis]=ratios[axis];
-      peak[axis+'Time']=start.time+(ticks+1)/200;
+      peak[axis+'Time']=start.time+(ticks+1)/world.solverHz;
      }
     }
    }
@@ -151,7 +151,7 @@ export function actuators(world,joints){
   function finish(issues){
    for(const [id,r] of stats){
     r.rms=Math.sqrt(r.rms/ticks);
-    r.atLimitSeconds/=200;
+    r.atLimitSeconds/=world.solverHz;
     if(r.target!==undefined)r.finalError=r.target-previous[id];
     for(const [metric,limit] of Object.entries(Object.hasOwn(plan.effortLimits,id)?plan.effortLimits[id]:{})){
      if(r[metric]>limit)issues.push({code:'motor-effort',phase,id,metric,limit,actual:r[metric]});

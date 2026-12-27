@@ -81,7 +81,7 @@ For named paths, scenarios, gauges or checks, build also writes `project.bcad.re
 
 ## Motion and manufacturing
 
-[Mechanical review](MECHANICAL-REVIEW.md) covers joint travel, adaptive clearance, hard stops, axis fit and engagement, tool access, straight insertion, mass, stability with loads and constraint rank. In a separate check, `simulate` runs Jolt at 200 Hz for up to 60 seconds and 100 phases. Use a named scenario or a JSON file with `phases`. Motor keys are joint IDs or ports. Hinge speed is degrees/s, hinge `angle` a servo target in degrees, slider speed mm/s. Effort limits are N·m or N. Motors continue until replaced, braked with `"stop"` or released with `"coast"`. Hinge travel is unwrapped from the initial pose. A probe such as `{"height":{"body":"platform","axis":"z"}}` tracks the chosen coordinate of the part origin or an explicit rest-world `point`. Expectations are inclusive ranges at each phase end. The trace also records samples every 0.1 s within a phase. For coupled gears, the optional scenario field `gearIterations` sets 1 to 255 velocity iterations. Higher values cost solver time. The reducer uses 240 and checks all three planet angles as well as input and output.
+[Mechanical review](MECHANICAL-REVIEW.md) covers joint travel, adaptive clearance, hard stops, axis fit and engagement, tool access, straight insertion, mass, stability with loads and constraint rank. In a separate check, `simulate` runs Jolt at 200 Hz by default for up to 60 seconds and 100 phases. [Finer steps and convergence checks](MECHANICAL-REVIEW.md#check-sensitivity-to-the-time-step) share the same 12,000-step limit per run. Use a named scenario or a JSON file with `phases`. Motor keys are joint IDs or ports. Hinge speed is degrees/s, hinge `angle` a servo target in degrees, slider speed mm/s. Effort limits are N·m or N. Motors continue until replaced, braked with `"stop"` or released with `"coast"`. Hinge travel is unwrapped from the initial pose. A probe such as `{"height":{"body":"platform","axis":"z"}}` tracks the chosen coordinate of the part origin or an explicit rest-world `point`. Expectations are inclusive ranges at each phase end. The trace also records samples every 0.1 s within a phase. For coupled gears, the optional scenario field `gearIterations` sets 1 to 255 velocity iterations. Higher values cost solver time. The reducer uses 240 and checks all three planet angles as well as input and output.
 
 Use `--cache directory` to reuse convex candidates. Flat extrusions can use a convex partition of a triangulated cap. Translated copies with the same normalized mesh reuse their partition. Every run qualifies candidates against the current solid by CSG. Serialized proof data cannot authorize a collider. `--analytic` opts into smooth cylinders and capsules for qualifying axis-aligned solid meshes. It still requires the certified compound and reports the extra volume. Bores and cutouts generally require the compound. The collision report lists the prepared hull budget, independent of smooth substitution.
 
@@ -103,7 +103,7 @@ Run `node apps/cli/crispcad.mjs simulate examples/engineering/arm.cadcode --scen
 node scripts/review-mechanisms.mjs --out /tmp/mechanisms --paths --simulate --cache /tmp/gear-cache
 ```
 
-Append one or more names to select cases. Use `--paths` for the [prescribed motion tests](MECHANICAL-REVIEW.md#prescribed-motion-paths). Without `--simulate` the script skips dynamics. It runs serially, checks every pair at rest including jointed neighbours, evaluates the authored checks, and writes projects, previews and `review.json`. With `--simulate` it also writes one SVG plot per scenario. The two assemblies without motor scenarios exercise fit and installation. Eight scenarios test short motions, five longer cycles check travel and mesh clearance, and five [loaded scenarios](#loaded-motion) check motor effort and response.
+Append one or more names to select cases. Use `--paths` for the [prescribed motion tests](MECHANICAL-REVIEW.md#prescribed-motion-paths). Use `--simulate` for all scenarios or `--scenario name` to run a single named scenario. It runs serially, checks every pair at rest including jointed neighbours, evaluates the authored checks, and writes projects, previews and `review.json`. With `--simulate` it also writes one SVG plot per scenario. The two assemblies without motor scenarios exercise fit and installation. Eight scenarios test short motions, five longer cycles check travel and mesh clearance, and five [loaded scenarios](#loaded-motion) check motor effort and response. The lift also has a [payload scenario](#lift-time-step-study) that compares two solver rates.
 
 | Source | Exercise | Scope |
 | --- | --- | --- |
@@ -187,7 +187,7 @@ The five runs covered 1,305 readings and 73 sampled mesh checks. The loads are t
 
 ### Failures found during load testing
 
-- An angle command updated velocity only at the phase boundary. A 15° target reached roughly 90° after half a second on a free hinge. Feedback now uses the measured angle every 5 ms and follows it through a wrap.
+- An angle command updated velocity only at the phase boundary. A 15° target reached roughly 90° after half a second on a free hinge. Feedback now uses the measured angle every solver tick and follows it through a wrap.
 - A six-axis chain requested 320 solver iterations. Reading back the live constraint showed 64. The solver stores the override in eight bits. Automatic tuning now respects a supplied iteration count and caps its own choice at 255.
 - The previous spring impulse approximation reduced effective stiffness under sustained load. The derailleur deflected 21.83°. Using the native passive spring constraint gave 8.20°, consistent with 0.05 N·m/rad and the loaded lever arm.
 - An off-centre 2 N load on a small calibration beam produced 0.183 N·m instead of the expected 0.200 N·m. The estimated free angular speed reached 120% of the solver cap. The run now fails that check. At 0.2 N the same lever measured 0.020 N·m.
@@ -198,3 +198,46 @@ src=examples/engineering
 node apps/cli/crispcad.mjs simulate "$src/lift.cadcode" --scenario "$src/failures/lift-high-force.json"
 node apps/cli/crispcad.mjs simulate "$src/printer.cadcode" --scenario "$src/failures/printer-weak-drive.json"
 ```
+
+## Lift time step study
+
+The original [high force case](../examples/engineering/failures/lift-high-force.json) puts 5 N on the platform during travel and 8 N during the hold. It keeps the same 240 joint iterations and 0.060 mm drift limit at every rate. Its 200 Hz failure prompted two questions. Does the computed motion follow the linkage geometry? Is the reported peak force stable enough to use?
+
+| Solver rate | Peak joint drift (mm) | Largest height error from link geometry (mm) | Peak drive force (N) |
+| ---: | ---: | ---: | ---: |
+| 200 Hz | 0.14334 | 0.21149 | 7.79 |
+| 400 Hz | 0.04799 | 0.07560 | 8.83 |
+| 800 Hz | 0.01128 | 0.01768 | 11.45 |
+| 1,600 Hz | 0.00176 | 0.00267 | 16.67 |
+
+Each link spans 80 mm between pins. At slider travel `x` the ideal horizontal span is `64 + x` mm. Adding the two end offsets gives the predicted height `18 + sqrt(80² − (64 + x)²)` mm. The table uses the **measured** bottom slider travel at every solver step, so the geometric error excludes failure to reach the commanded position. At the requested −12 mm travel the ideal platform height is 78.795 mm.
+
+The height histories at 800 and 1,600 Hz differ by at most 0.0453 mm. Peak drive force still differs by 5.22 N. The initial position command requests a step from rest to −144 mm/s. At the finer rate the solver has half as much time to supply the initial impulse. The [abrupt start regression](../examples/engineering/failures/lift-step.json) checks the two runs together and fails the peak force comparison.
+
+The [lift's payload scenario](../examples/engineering/lift.cadcode) uses a 0.25 s smooth position ramp in each direction and allows 0.70 s per stroke. It retains the 5 N and 8 N forces, 25 N drive limit, iteration count and drift threshold. The 800 and 1,600 Hz runs agree within 0.0365 mm on height and 0.0341 mm on slider travel. The peak forces are 7.65 and 7.64 N. The worst height error from link geometry falls from 0.0173 to 0.0024 mm as the rate doubles. These results apply to the model's rigid joints and scripted motion. They do not establish a safe payload.
+
+### Replay the lift
+
+The first command runs both rates and checks convergence. The second deliberately exits with status 2. The loop reproduces the four individual measurements. The original 200 Hz case should exit with status 2. Use a fresh directory for plots.
+
+```sh
+cli=apps/cli/crispcad.mjs
+src=examples/engineering
+out=$(mktemp -d)
+node "$cli" simulate "$src/lift.cadcode" --scenario payload --plot "$out/payload.svg" --trace-every 1 > "$out/payload.json"
+node "$cli" simulate "$src/lift.cadcode" --scenario "$src/failures/lift-step.json" --plot "$out/step.svg"
+for hz in 200 400 800 1600
+do
+  node "$cli" simulate "$src/lift.cadcode" --scenario "$src/failures/lift-high-force.json" --solver-hz "$hz" --trace-every 1 > "$out/$hz.json"
+done
+```
+
+To reproduce the geometric error for one run from a full trace, use the following command.
+
+```sh
+node -e 'const r = require(process.argv[1])
+const errors = r.trace.map(({values:v}) => Math.abs(v.height - 18 - Math.sqrt(80**2 - (64 + v.slideshoe)**2)))
+console.log(Math.max(...errors))' "$out/800.json"
+```
+
+See [time step sensitivity](MECHANICAL-REVIEW.md#check-sensitivity-to-the-time-step) for configuration and limits.

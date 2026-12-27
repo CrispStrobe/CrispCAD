@@ -24,6 +24,19 @@
   },
   "simulation":{"ground":false,"selfCollisions":false},
   "scenarios":{
+    "payload":{
+      "jointIterations":240,
+      "maxAnchorErrorMm":0.06,
+      "probes":{"height":{"body":"platform","axis":"z"}},
+      "solverHz":800,
+      "convergence":{"travel":{"height":0.06,"slideshoe":0.06},"peak":{"slideshoe":0.1},"rms":{"slideshoe":0.05}},
+      "clearance":{"every":80},
+      "phases":[
+        {"seconds":0.7,"motors":{"slideshoe":{"distance":-12,"effort":25,"moveSeconds":0.25}},"forces":[{"body":"platform","forceN":[0,0,-5],"localPoint":[0,0,6]}],"effortLimits":{"slideshoe":{"peak":8,"atLimitSeconds":0}},"settle":{"height":{"range":[78.7,78.85],"by":0.65}}},
+        {"seconds":0.15,"forces":[{"body":"platform","forceN":[0,0,-8],"localPoint":[0,0,6]}],"effortLimits":{"slideshoe":{"peak":8,"atLimitSeconds":0}},"during":{"height":[78.7,78.85]}},
+        {"seconds":0.7,"motors":{"slideshoe":{"distance":0,"effort":25,"moveSeconds":0.25}},"forces":[{"body":"platform","forceN":[0,0,-5],"localPoint":[0,0,6]}],"effortLimits":{"slideshoe":{"peak":8,"atLimitSeconds":0}},"settle":{"height":{"range":[65.9,66.1],"by":0.65}}}
+      ]
+    },
     "loaded":{"jointIterations":255,"maxAnchorErrorMm":0.06,"probes":{"height":{"body":"platform","axis":"z"}},"clearance":{"every":20},
       "phases":[
         {"seconds":0.55,"motors":{"slideshoe":{"distance":-12,"effort":25}},"forces":[{"body":"platform","forceN":[0,0,-1],"localPoint":[0,0,6]}],"effortLimits":{"slideshoe":{"peak":3.5,"rms":2.2,"atLimitSeconds":0}},"settle":{"height":{"range":[78.55,78.85],"by":0.45}}},
