@@ -113,7 +113,14 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
  const pairs=new J.ObjectLayerPairFilterTable(2);pairs.EnableCollision(0,1);pairs.EnableCollision(1,1);
  const broad=new J.BroadPhaseLayerInterfaceTable(2,2);const staticLayer=new J.BroadPhaseLayer(0),dynamicLayer=new J.BroadPhaseLayer(1);broad.MapObjectToBroadPhaseLayer(0,staticLayer);broad.MapObjectToBroadPhaseLayer(1,dynamicLayer);J.destroy(staticLayer);J.destroy(dynamicLayer);
  settings.mObjectLayerPairFilter=pairs;settings.mBroadPhaseLayerInterface=broad;settings.mObjectVsBroadPhaseLayerFilter=new J.ObjectVsBroadPhaseLayerFilterTable(broad,2,pairs,2);
- const world=new J.JoltInterface(settings);J.destroy(settings);const system=world.GetPhysicsSystem(),bodies=system.GetBodyInterface();const gravity=new J.Vec3(...sceneSettings.gravity);system.SetGravity(gravity);J.destroy(gravity);
+ const world=new J.JoltInterface(settings);J.destroy(settings);const system=world.GetPhysicsSystem(),bodies=system.GetBodyInterface();
+ let gravityScale=1;
+ function setGravity(scale:number){
+  const g=new J.Vec3(...sceneSettings.gravity.map(v=>v*scale));
+  system.SetGravity(g);J.destroy(g);
+  gravityScale=scale;
+ }
+ setGravity(1);
  const tuning=new J.PhysicsSettings();tuning.mDeterministicSimulation=true;tuning.mUseBodyPairContactCache=false;tuning.mAllowSleeping=false;tuning.mManifoldTolerance=.00001;tuning.mContactPointPreserveLambdaMaxDistSq=.00000001;tuning.mPenetrationSlop=.00002;tuning.mSpeculativeContactDistance=.0001;tuning.mMinVelocityForRestitution=.1;tuning.mNumVelocitySteps=20;tuning.mNumPositionSteps=8;system.SetPhysicsSettings(tuning);J.destroy(tuning);
  const bodyMass=new Map<string,number>();let grab:{id:string;local:number[];target:Vec3}|undefined;
  const quaternionPoint=(p:number[],q:number[])=>{const [x,y,z,w]=q,[a,b,c]=p,u=2*(y*c-z*b),v=2*(z*a-x*c),t=2*(x*b-y*a);return [a+w*u+y*t-z*v,b+w*v+z*u-x*t,c+w*t+x*v-y*u];};
@@ -898,6 +905,11 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
   },
   linearVelocityMmS(id:string){if(disposed)throw new Error(t('Physics world was disposed'));const body=byId.get(id);if(!body)throw new Error(t('Unknown physics body'));const point=new J.RVec3(...sourceCenterM(id)),v=bodies.GetPointVelocity(body.GetID(),point);const velocity=[v.GetX()*1000,v.GetY()*1000,v.GetZ()*1000];J.destroy(point);return velocity;},
   setLinearVelocity(id:string,velocityMmS:Vec3){if(disposed||velocityMmS.length!==3||velocityMmS.some(v=>!Number.isFinite(v)||Math.abs(v)>10000))throw new Error(t('Invalid initial body velocity'));const body=byId.get(id);if(!body)throw new Error(t('Unknown physics body'));if(body.IsStatic())throw new Error(t('A fixed body cannot be thrown'));invalidateSeparatedPairs(id);const center=body.GetCenterOfMassPosition(),r=sourceCenterM(id).map((v,i)=>v-[center.GetX(),center.GetY(),center.GetZ()][i]),angular=body.GetAngularVelocity(),w=[angular.GetX(),angular.GetY(),angular.GetZ()],v=new J.Vec3(...velocityMmS.map((v,i)=>v*.001-w[(i+1)%3]*r[(i+2)%3]+w[(i+2)%3]*r[(i+1)%3]));bodies.SetLinearVelocity(body.GetID(),v);bodies.ActivateBody(body.GetID());J.destroy(v);},
+  /** Scale the authored gravity for a staged load transfer in this world only. */
+  setGravityScale(scale:number){
+   if(disposed||!Number.isFinite(scale)||scale<0||scale>1)throw new Error(t`Invalid ${'gravityScale'}`);
+   if(scale!==gravityScale)setGravity(scale);
+  },
   /** World force at a world point for the next solver step only. */
   applyForce(id:string,forceN:Vec3,pointMm:Vec3){
    if(disposed||forceN.length!==3||forceN.some(v=>!Number.isFinite(v)||Math.abs(v)>20000)||
@@ -924,7 +936,7 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
    const linear=copy(body.GetLinearVelocity()),angular=copy(body.GetAngularVelocity());
    const invI=body.GetInverseInertia();
    for(let i=0;i<3;i++){
-    linear[i]+=(force[i]*invMass+sceneSettings.gravity[i])/solverHz;
+    linear[i]+=(force[i]*invMass+gravityScale*sceneSettings.gravity[i])/solverHz;
     const column=copy(invI.GetColumn3(i));
     for(let k=0;k<3;k++)angular[k]+=column[k]*torque[i]/solverHz;
    }

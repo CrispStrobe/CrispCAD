@@ -261,7 +261,7 @@ node scripts/review-mechanisms.mjs --scenario payload --cache "$out/cache" --out
 
 ### What changed after comparing rates
 
-- The arm reached its target with a 0.55 s ramp, but the yaw motor's peak torque during the hold differed by 0.00358 N·m between rates. Raising the joint iteration count from 240 to 255 left a difference of 0.00249 N·m. The new cycle uses the original 240 iterations and a 0.80 s ramp with 1.25 s per stroke. The largest yaw peak difference across the three phases fell to 0.00098 N·m, below the unchanged 0.002 N·m threshold. This result applies to the slower reach. The faster motion remains sensitive to the time step.
+- The arm reached its target with a 0.55 s ramp, but the yaw motor's peak torque during the hold differed by 0.00358 N·m between rates. Raising the joint iteration count from 240 to 255 left a difference of 0.00249 N·m. The new cycle uses the original 240 iterations and a 0.80 s ramp with 1.25 s per stroke. The largest yaw peak difference across the three phases fell to 0.00098 N·m, below the unchanged 0.002 N·m threshold. This result applies to the slower reach. The [rapid cycle](#rapid-arm-cycle) below revisits the faster motion with a steel turret.
 - The printer's original `loaded` case went from a 6.28 N startup peak at 200 Hz to 10.05 N at 800 Hz and reached its 15 N cap at 1,600 Hz. In the new run the Z drive uses a 0.25 s ramp. Its highest force occurs while holding the 8 N load, at about 9.03 N including gravity.
 - The X controller used the end target for the entire step. A 24 mm move gave a 0.1084 mm difference at 400 and 800 Hz. Sampling smooth targets at the midpoint and integrating the proportional response reduced this difference to 0.00051 mm with the same commands.
 - The engine's original 180°/s speed step exceeded its 0.03 N·m test limit at 400 Hz. The new drive accelerates and decelerates at 1,800°/s². Applying the mean speed over each tick reduced the largest 800 versus 1,600 Hz crank angle difference from 0.202° to 0.1464°. The test limit is 0.15°. The maximum piston travel error from the crank calculation was 0.00102 mm.
@@ -275,4 +275,42 @@ The [short rod regression](../examples/engineering/failures/engine-short-rod.jso
 src=examples/engineering
 out=$(mktemp -d)
 node apps/cli/crispcad.mjs simulate "$src/engine.cadcode" --scenario "$src/failures/engine-short-rod.json" --plot "$out/rod.svg" --trace-every 1000
+```
+
+## Rapid arm cycle
+
+The [six-axis arm](../examples/engineering/arm.cadcode) now has a steel turret and a `rapid` test. The arm moves through the same angles as `payload` in 0.55 s, settles by 0.9 s, holds a 0.30 N load across two jaws and returns. Each stroke lasts 1 s including settling. This brings the cycle from 2.65 s to 2.15 s. Both runs keep the 240 joint iterations, 0.06 mm anchor limit, 0.03 mm tool height tolerance, 2 mN·m peak and 1 mN·m RMS difference limits. The rapid test adds a 2 mN·m [signed effort check](MECHANICAL-REVIEW.md#check-sensitivity-to-the-time-step) on every motor over every 1.25 ms interval.
+
+```sh
+out=$(mktemp -d)
+node scripts/review-mechanisms.mjs arm --simulate --cache "$out/cache" --out "$out/arm"
+node scripts/check-arm-hold.mjs "$out/arm"
+```
+
+The following comparisons use the same fast commands at 800 and 1,600 Hz. Each column gives an absolute difference between rates in mN·m. The yaw column compares peak magnitudes during the hold. The shoulder column compares signed effort over matching intervals throughout the outward stroke.
+
+| Turret | Initial weight transfer | Yaw peak difference | Worst shoulder interval |
+| --- | --- | ---: | ---: |
+| Plastic | Immediate | 3.5775 | 14.4934 |
+| Steel | Immediate | 0.0177 | 7.6108 |
+| Steel | 100 ms | 0.0074 | 0.7683 |
+
+The plastic version oscillated through the hold even while the tool followed its geometric prediction. Turning off solver warm starting reduced the oscillation but gave a 0.432 mm tool height error at 1,600 Hz. The final model retains warm starting. Changing the turret from 1,050 to 7,800 kg/m³ increases its mass and rotational inertia by a factor of 7.43. The new turret weighs 105.37 g and has 1.390 × 10⁻⁵ kg·m² of inertia about yaw. The original plastic design still shows sensitivity at this speed.
+
+The steel turret alone passes the phase checks at the fast speed. The interval check exposed a second problem during the first 10 ms. The rapid test models a [gradual transfer of weight](MECHANICAL-REVIEW.md#transfer-the-weight-of-an-assembly) to the motors. Full gravity applies well before the hold. Across the complete cycle the largest interval difference was 1.297 mN·m on yaw at 1.1625 s, during the return. The readings had opposite signs there (−0.432 and +0.865 mN·m), so the small reversal torque remains uncertain. These are simulation comparisons for a specific loading sequence. They do not establish actuator ratings.
+
+### Check the hold against static equilibrium
+
+The [hold check](../scripts/check-arm-hold.mjs) reads the saved project and the matching review. At 1.15 s it reconstructs the ideal chain from the six measured angles. For each hinge it sums the moments of downstream body weights and the two jaw forces about the rotated hinge axis. The predicted motor torque opposes this moment. The calculation uses CAD volumes and centres of mass, independently of the solver's motor impulses. It assumes negligible acceleration at the end of the hold.
+
+At 800 Hz the predicted shoulder torque was −64.374 mN·m and the simulated torque was −64.362 mN·m. The largest error across all six motors was 0.0417 mN·m on roll at 800 Hz and 0.0089 mN·m on roll at 1,600 Hz. This benchmark uses a 0.1 mN·m absolute error limit. Reversing the sign of the recorded 800 Hz shoulder torque in a test copy of the report gave 128.736 mN·m error and exit status 2.
+
+### Abrupt start regression
+
+The [startup control](../examples/engineering/failures/arm-start.json) repeats the first 100 ms of the steel arm motion with full gravity from the first step. Its shoulder peak and RMS differences are only 0.0404 and 0.0278 mN·m. Between 7.5 and 8.75 ms the two runs disagree by 7.61 mN·m. This command should exit with status 2 and a single `step-sensitivity` issue for `effort` even with just two JSON trace samples.
+
+```sh
+src=examples/engineering
+out=$(mktemp -d)
+node apps/cli/crispcad.mjs simulate "$src/arm.cadcode" --scenario "$src/failures/arm-start.json" --plot "$out/start.svg" --trace-every 1000
 ```

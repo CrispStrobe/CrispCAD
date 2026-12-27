@@ -175,6 +175,8 @@ it('checks each shared reading and phase effort even when the JSON trace omits t
  expect(diff.time).toBeGreaterThan(0);
  expect(diff.time).toBeLessThan(.1);
  expect(r.convergence.efforts).toHaveLength(4);
+ expect(r.convergence.efforts[0]).toMatchObject({metric:'peak',time:r.phases[0].actuators.shaft.peakTime,
+  refinedTime:r.convergence.reference.phases[0].actuators.shaft.peakTime});
  expect(r.issues).toEqual(expect.arrayContaining([
   expect.objectContaining({code:'step-sensitivity',metric:'travel',id:'end'}),
   expect.objectContaining({code:'step-sensitivity',metric:'peak',phase:0,unit:'N'}),
@@ -282,4 +284,73 @@ it('validates relation units, unselected branches, input names and local coordin
  }
  await expect(run({probes,phases,relations:{tip:{expression:'1 mm',tolerance:-1}}})).rejects.toThrow('scenario-relation');
  await expect(run({probes:{tip:{...probes.tip,point:[0,0,0]}},phases})).rejects.toThrow('scenario-probe');
+});
+
+it('matches signed motor impulses over the same interval across reversals, holds and coasting',async()=>{
+ const run=rig('slider');
+ const phases=[
+  {seconds:.01},{seconds:.05,motors:{A:{distance:-10,effort:5}}},
+  {seconds:.05},{seconds:.05,motors:{A:{distance:10,effort:5}}},
+  {seconds:.01,motors:{A:'coast'}},{seconds:.01,motors:{A:'stop'}},
+ ];
+ const samples:{efforts:{shaft:number}}[]=[];
+ const scenario={phases,convergence:{effort:{shaft:0}}};
+ const r=await run(scenario,{onSample:(s:typeof samples[number])=>samples.push(s),traceEvery:100});
+ const fine=await run({phases,solverHz:400},{traceEvery:1});
+ expect(r.trace).toHaveLength(7);
+ expect(r.convergence.efforts.map((c:{phase:number})=>c.phase)).toEqual([1,2,3,5]);
+ expect(r.issues).toContainEqual(expect.objectContaining({code:'step-sensitivity',metric:'effort',unit:'N'}));
+ for(const check of r.convergence.efforts){
+  const first=Math.round(r.phases[check.phase-1].time*200)+1;
+  const last=Math.round(r.phases[check.phase].time*200);
+  let largest=-1;
+  for(let n=first;n<=last;n++){
+   const value=samples[n].efforts.shaft;
+   const refinedSteps=[fine.trace[n*2-1].efforts.shaft,fine.trace[n*2].efforts.shaft];
+   const refined=(refinedSteps[0]+refinedSteps[1])/2;
+   largest=Math.max(largest,Math.abs(value-refined));
+   if(n/200===check.time)expect(check).toMatchObject({from:(n-1)/200,value,refinedSteps,refined});
+  }
+  expect(check.time*200).toBeGreaterThanOrEqual(first);
+  expect(check.time*200).toBeLessThanOrEqual(last);
+  expect(check.delta).toBe(largest);
+ }
+ const svg=motionPlot('effort',scenario,r,samples);
+ expect(svg).toContain('Step Δ');
+ expect(svg).toContain('400 Hz mean');
+ await expect(run({phases,convergence:{effort:{A:1}}})).rejects.toThrow('scenario-convergence');
+});
+
+it('transfers gravity over fractional steps, restores full load and leaves later worlds unchanged',async()=>{
+ const {doc,geometry}=reviewAssembly(kernel,{
+  parts:{base:{shape:'box(5,5,5)',static:true},beam:{shape:'box(10,10,10)',at:[0,0,10]}},
+  joints:{shaft:{kind:'slider',a:'base',b:'beam',axis:[0,0,1],at:[0,0,10],port:'A'}},
+  simulation:{gravity:[0,0,-10],ground:false,selfCollisions:false},
+ });
+ const run=simulationRunner(kernel,doc,geometry);
+ const phases=[{seconds:.02,motors:hold,forces:[{...weight,forceN:[0,0,0]}]},{seconds:.02}];
+ const baseline=await run({phases},{traceEvery:1});
+ const full=baseline.phases[0].actuators.shaft.rms;
+ expect(full).toBeGreaterThan(.005);
+ for(const gravityRampSeconds of [.012,.02]){
+  const r=await run({phases,gravityRampSeconds,convergence:{effort:{shaft:1e-6}}},{traceEvery:1});
+  expect(r.issues).toEqual([]);
+  expect(motionPlot('transfer',{phases,gravityRampSeconds},r,r.trace)).toContain('Gravity ramp '+gravityRampSeconds+' s');
+  expect(r.trace[0].gravityScale).toBe(0);
+  expect(r.trace[1].gravityScale).toBeCloseTo(.0025/gravityRampSeconds,10);
+  expect(r.trace[5].gravityScale).toBe(1);
+  let impulse=0;
+  for(const p of r.trace.slice(1)){
+   expect(p.efforts.shaft).toBeCloseTo(full*p.gravityScale,6);
+   impulse+=p.efforts.shaft/200;
+  }
+  expect(impulse).toBeCloseTo(full*(.04-gravityRampSeconds/2),8);
+  expect(r.phases[0].loadVelocityRatios[0].linear/baseline.phases[0].loadVelocityRatios[0].linear)
+   .toBeCloseTo(r.trace[4].gravityScale,5);
+ }
+ const repeat=await run({phases},{traceEvery:1});
+ expect(repeat.trace).toEqual(baseline.trace);
+ for(const gravityRampSeconds of [0,.001,.025,null,'0.02',Infinity]){
+  await expect(run({phases,gravityRampSeconds})).rejects.toThrow('scenario-gravity-ramp');
+ }
 });

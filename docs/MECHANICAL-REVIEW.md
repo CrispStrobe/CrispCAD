@@ -260,10 +260,20 @@ A smaller step can reduce drift in a loaded linkage. To check how much the resul
 CrispCAD repeats the scenario in a fresh world at twice the rate. Both runs must fit the step and mesh budgets. The highest starting rate for this check is 800 Hz. Both runs must also pass the ordinary motion, effort, drift and clearance checks. The second run keeps the same mesh interval in **steps**, so it samples additional poses. A failure there produces `refined-run-failed` and details in `convergence.reference.issues`.
 
 - `travel` sets the largest allowed absolute difference at any shared instant. Use joint IDs or probe names. Angles are in degrees and distances in mm. The comparison includes every primary reading, regardless of trace interval. `convergence.channels` reports the two readings, time and difference at the worst instant.
-- `peak` and `rms` limit differences in motor effort, in N·m or N. Use joint IDs. Each active phase is checked independently. Both runs use all their own steps, so a force spike between shared instants still counts. `convergence.efforts` reports each comparison.
-- Supply any nonempty subset of these three checks. Limits are absolute, finite and nonnegative. Excess differences give `step-sensitivity` and exit status 2. A trace, plot or animation shows the primary motion. The SVG also labels the maximum differences and the second run's issue count.
+- `peak` and `rms` limit differences in motor effort, in N·m or N. Use joint IDs. Each active phase is checked independently. Both runs use all their own steps, so a force spike between shared instants still counts. `convergence.efforts` reports each comparison. For peaks, `time` and `refinedTime` locate the two absolute maxima.
+- `effort` checks signed force or torque over matching time intervals. For example, `"effort":{"yaw":0.002}` allows a 0.002 N·m difference on the yaw hinge. The primary reading is the motor impulse divided by the time step. Its counterpart is the mean of the two finer readings covering exactly that step. This catches transient differences and opposite signs that a phase summary can miss. Keep `peak` to check spikes within an interval.
+- Supply any nonempty subset of these checks. Limits are absolute, finite and nonnegative. Excess differences give `step-sensitivity` and exit status 2. A trace, plot or animation shows the primary motion. The SVG also labels the maximum differences and the second run's issue count.
+
+For each active phase and joint, the `effort` entry in `convergence.efforts` gives the worst interval in seconds (`from`, `time`), its primary reading (`value`), the pair of signed readings (`refinedSteps`), their mean (`refined`) and the absolute difference (`delta`). Coasting phases have no motor effort. The SVG marks each worst interval with a diamond at the refined mean. The marker tooltip gives both readings. The comparisons use all steps even when `--trace-every` leaves only endpoints in the JSON trace.
 
 Agreement at two rates is a sensitivity test. It cannot establish physical accuracy or rule out a shared modelling error. For a closed chain, compare the result with an independent geometric calculation when available.
+
+### Transfer the weight of an assembly
+
+The default simulation applies the full gravity vector immediately. For a test that starts with external support, set `gravityRampSeconds` on the scenario. It must span at least one primary step and fit in the first phase. For example, the [rapid arm cycle](ENGINEERING.md#rapid-arm-cycle) uses 0.1 s. Each dynamic body starts fully supported and takes up its weight linearly over that interval. This assumes uniform support through the centre of mass of every moving body. Use the default for an abrupt release or explicit point forces for a physical support at a specific location.
+
+The solver scales the authored gravity vector for this run only. External forces keep their own profiles. The initial reading reports `gravityScale` zero. Later readings give the mean scale during the preceding step, integrating any fractional last step exactly. Subsequent phases use full gravity. The report and SVG identify the ramp duration. All startup samples count towards the limits.
+
 
 ### Read the result
 

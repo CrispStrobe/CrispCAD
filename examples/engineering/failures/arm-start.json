@@ -1,0 +1,118 @@
+{
+  "solverHz": 800,
+  "jointIterations": 240,
+  "maxAnchorErrorMm": 0.06,
+  "clearance": {
+    "every": 80
+  },
+  "probes": {
+    "toolZ": {
+      "body": "tool",
+      "axis": "z"
+    }
+  },
+  "relations": {
+    "toolZ": {
+      "expression": "30.5 mm - 74 mm*sin(shoulder - 65 deg) - 65 mm*sin(shoulder + elbow + 15 deg) - 37 mm*sin(shoulder + elbow + wristPitch)",
+      "tolerance": 0.03
+    }
+  },
+  "convergence": {
+    "travel": {
+      "shoulder": 0.05
+    },
+    "peak": {
+      "shoulder": 0.002
+    },
+    "effort": {
+      "shoulder": 0.002
+    },
+    "rms": {
+      "shoulder": 0.001
+    }
+  },
+  "phases": [
+    {
+      "seconds": 0.1,
+      "motors": {
+        "yaw": {
+          "angle": 12,
+          "effort": 0.5,
+          "moveSeconds": 0.55
+        },
+        "shoulder": {
+          "angle": 6,
+          "effort": 0.5,
+          "moveSeconds": 0.55
+        },
+        "elbow": {
+          "angle": -14,
+          "effort": 0.5,
+          "moveSeconds": 0.55
+        },
+        "wristPitch": {
+          "angle": 0,
+          "effort": 0.5,
+          "moveSeconds": 0.55
+        },
+        "rollAxis": {
+          "angle": 0,
+          "effort": 0.5,
+          "moveSeconds": 0.55
+        },
+        "toolYaw": {
+          "angle": 0,
+          "effort": 0.5,
+          "moveSeconds": 0.55
+        }
+      },
+      "forces": [
+        {
+          "body": "tool",
+          "localPoint": [
+            16,
+            -10,
+            0
+          ],
+          "fromN": [
+            0,
+            0,
+            0.0
+          ],
+          "forceN": [
+            0,
+            0,
+            -0.075
+          ],
+          "rampSeconds": 0.05
+        },
+        {
+          "body": "tool",
+          "localPoint": [
+            16,
+            10,
+            0
+          ],
+          "fromN": [
+            0,
+            0,
+            0.0
+          ],
+          "forceN": [
+            0,
+            0,
+            -0.075
+          ],
+          "rampSeconds": 0.05
+        }
+      ],
+      "effortLimits": {
+        "shoulder": {
+          "peak": 0.12,
+          "rms": 0.09,
+          "atLimitSeconds": 0
+        }
+      }
+    }
+  ]
+}

@@ -61,16 +61,19 @@ export function planActuation(doc,geometry,phases,motors,solverHz){
  });
 }
 
-// Average the commanded force over the tick, including a ramp that
-// ends partway through it. The sum of impulses is independent of rate.
-function stepForce(load,tick,hz){
- const {forceN,fromN,rampSeconds}=load;
- if(!fromN)return forceN;
- const end=rampSeconds*hz;
- if(tick>=end)return forceN;
+// Mean fraction of the starting load remaining over this tick, including
+// a ramp that ends partway through it. This preserves the total impulse.
+function initialWeight(seconds,tick,hz){
+ const end=seconds*hz;
+ if(tick>=end)return 0;
  const fraction=Math.min(1,end-tick);
- const weight=fraction*(end-tick-fraction/2)/end;
- return forceN.map((value,i)=>value+(fromN[i]-value)*weight);
+ return fraction*(end-tick-fraction/2)/end;
+}
+
+function stepForce({forceN,fromN,rampSeconds},tick,hz){
+ if(!fromN)return forceN;
+ const weight=initialWeight(rampSeconds,tick,hz);
+ return weight?forceN.map((value,i)=>value+(fromN[i]-value)*weight):forceN;
 }
 
 function moveTarget(cmd,elapsed){
@@ -82,7 +85,7 @@ function moveTarget(cmd,elapsed){
 
 // Targets and speed ramps persist until replaced. External forces last
 // exactly one phase and act at material points carried by the body.
-export function actuators(world,joints){
+export function actuators(world,joints,gravityRampSeconds){
  // Integrate the proportional response over one step with a midpoint
  // target. Sending the endpoint for the whole interval leads the motion.
  const hz=world.solverHz,moveGain=-Math.expm1(-12/hz)*hz;
@@ -120,7 +123,12 @@ export function actuators(world,joints){
    stats.set(id,{unit:hinge?'N·m':'N',limit:cmd.effort,target:cmd.angle??cmd.distance,
     peak:0,peakTime:start.time,rms:0,atLimitSeconds:0,deliveredJ:0,absorbedJ:0});
   }
+  let gravityScale;
   function beforeStep(){
+   if(gravityRampSeconds){
+    gravityScale=phase===0?1-initialWeight(gravityRampSeconds,ticks,hz):1;
+    world.setGravityScale(gravityScale);
+   }
    for(const [id,cmd] of commands){
     const j=joints.get(id);
     if(cmd.angle!==undefined||cmd.distance!==undefined){
@@ -174,6 +182,7 @@ export function actuators(world,joints){
    }
    ticks++;
    previous=reading.values;
+   if(gravityScale!==undefined)reading.gravityScale=gravityScale;
    if(appliedForcesN)reading.appliedForcesN=appliedForcesN;
    if(targets.size)reading.targets=Object.fromEntries(targets);
    if(efforts.length)reading.efforts=Object.fromEntries(efforts);
