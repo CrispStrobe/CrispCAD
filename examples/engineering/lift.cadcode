@@ -24,6 +24,13 @@
   },
   "simulation":{"ground":false,"selfCollisions":false},
   "scenarios":{
+    "loaded":{"jointIterations":255,"maxAnchorErrorMm":0.06,"probes":{"height":{"body":"platform","axis":"z"}},"clearance":{"every":20},
+      "phases":[
+        {"seconds":0.55,"motors":{"slideshoe":{"distance":-12,"effort":25}},"forces":[{"body":"platform","forceN":[0,0,-1],"localPoint":[0,0,6]}],"effortLimits":{"slideshoe":{"peak":3.5,"rms":2.2,"atLimitSeconds":0}},"settle":{"height":{"range":[78.55,78.85],"by":0.45}}},
+        {"seconds":0.15,"forces":[{"body":"platform","forceN":[0,0,-2],"localPoint":[0,0,6]}],"effortLimits":{"slideshoe":{"peak":3.5,"rms":2.2,"atLimitSeconds":0}},"during":{"height":[78.55,78.85]}},
+        {"seconds":0.55,"motors":{"slideshoe":{"distance":0,"effort":25}},"forces":[{"body":"platform","forceN":[0,0,-1],"localPoint":[0,0,6]}],"effortLimits":{"slideshoe":{"peak":3.5,"rms":2.2,"atLimitSeconds":0}},"settle":{"height":{"range":[65.9,66.2],"by":0.45}}}
+      ]
+    },
     "raise":{"phases":[{"seconds":0.3,"motors":{"slideshoe":{"speed":-30,"effort":25}},"expect":{"slideshoe":[-16,-3],"height":[70,86]}}],"probes":{"height":{"body":"platform","axis":"z"}},"jointIterations":240,"maxAnchorErrorMm":0.06},
     "cycle":{"probes":{"height":{"body":"platform","axis":"z"}},"clearance":{"every":5},"jointIterations":240,"maxAnchorErrorMm":0.06,
       "phases":[

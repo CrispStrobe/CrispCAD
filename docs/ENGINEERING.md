@@ -81,7 +81,7 @@ For named paths, scenarios, gauges or checks, build also writes `project.bcad.re
 
 ## Motion and manufacturing
 
-[Mechanical review](MECHANICAL-REVIEW.md) covers joint travel, adaptive clearance, hard stops, axis fit and engagement, tool access, straight insertion, mass, stability with loads and constraint rank. In a separate check, `simulate` runs Jolt at 200 Hz for up to 60 seconds and 100 phases. Use a named scenario or a JSON file with `phases`. Motor keys are joint IDs or ports. Hinge speed is degrees/s, hinge `angle` a servo target in degrees, slider speed mm/s. Effort limits are N·m or N. Motors continue until replaced or given `"stop"`. Hinge travel is unwrapped from the initial pose. A probe such as `{"height":{"body":"platform","axis":"z"}}` tracks the chosen coordinate of the part origin or an explicit rest-world `point`. Expectations are inclusive ranges at each phase end. The trace also records samples every 0.1 s within a phase. For coupled gears, the optional scenario field `gearIterations` sets 1 to 320 velocity iterations. Higher values cost solver time. The reducer uses 240 and checks all three planet angles as well as input and output.
+[Mechanical review](MECHANICAL-REVIEW.md) covers joint travel, adaptive clearance, hard stops, axis fit and engagement, tool access, straight insertion, mass, stability with loads and constraint rank. In a separate check, `simulate` runs Jolt at 200 Hz for up to 60 seconds and 100 phases. Use a named scenario or a JSON file with `phases`. Motor keys are joint IDs or ports. Hinge speed is degrees/s, hinge `angle` a servo target in degrees, slider speed mm/s. Effort limits are N·m or N. Motors continue until replaced, braked with `"stop"` or released with `"coast"`. Hinge travel is unwrapped from the initial pose. A probe such as `{"height":{"body":"platform","axis":"z"}}` tracks the chosen coordinate of the part origin or an explicit rest-world `point`. Expectations are inclusive ranges at each phase end. The trace also records samples every 0.1 s within a phase. For coupled gears, the optional scenario field `gearIterations` sets 1 to 255 velocity iterations. Higher values cost solver time. The reducer uses 240 and checks all three planet angles as well as input and output.
 
 Use `--cache directory` to reuse convex candidates. Flat extrusions can use a convex partition of a triangulated cap. Translated copies with the same normalized mesh reuse their partition. Every run qualifies candidates against the current solid by CSG. Serialized proof data cannot authorize a collider. `--analytic` opts into smooth cylinders and capsules for qualifying axis-aligned solid meshes. It still requires the certified compound and reports the extra volume. Bores and cutouts generally require the compound. The collision report lists the prepared hull budget, independent of smooth substitution.
 
@@ -103,7 +103,7 @@ Run `node apps/cli/crispcad.mjs simulate examples/engineering/arm.cadcode --scen
 node scripts/review-mechanisms.mjs --out /tmp/mechanisms --paths --simulate --cache /tmp/gear-cache
 ```
 
-Append one or more names to select cases. Use `--paths` for the [prescribed motion tests](MECHANICAL-REVIEW.md#prescribed-motion-paths). Without `--simulate` the script skips dynamics. It runs serially, checks every pair at rest including jointed neighbours, evaluates the authored checks, and writes projects, previews and `review.json`. With `--simulate` it also writes one SVG plot per scenario. The two assemblies without motor scenarios exercise fit and installation. Eight scenarios test short motions and five longer cycles check travel, joint error and sampled intersections.
+Append one or more names to select cases. Use `--paths` for the [prescribed motion tests](MECHANICAL-REVIEW.md#prescribed-motion-paths). Without `--simulate` the script skips dynamics. It runs serially, checks every pair at rest including jointed neighbours, evaluates the authored checks, and writes projects, previews and `review.json`. With `--simulate` it also writes one SVG plot per scenario. The two assemblies without motor scenarios exercise fit and installation. Eight scenarios test short motions, five longer cycles check travel and mesh clearance, and five [loaded scenarios](#loaded-motion) check motor effort and response.
 
 | Source | Exercise | Scope |
 | --- | --- | --- |
@@ -170,3 +170,31 @@ The initial clock test held the anchor still. Nine intervals missed a tooth clip
 The [regressions](../tests/motion-path.test.ts) preserve that blocked pose and exercise two other failure cases. A rigid latch can fit at rest while snagging the wall during assembly. A reversed thread can look correct at half turns because the opposing rotations coincide. Checking the quarter turn with equal axial travel exposes the wrong hand.
 
 The [adaptive interval check](MECHANICAL-REVIEW.md#between-path-samples) also found the other pallet clipping a tooth at 1.65° on the original nine intervals. Run `node scripts/review-mechanisms.mjs --adaptive` to include checks between poses for all five paths. The [blocked poses](MECHANICAL-REVIEW.md#inspect-a-blocked-pose) include reproducible failure cases and close-ups of the intersecting material.
+
+## Loaded motion
+
+Run `node scripts/review-mechanisms.mjs --scenario loaded --out /tmp/load-review` for the five tests below. The scenario filter selects every example with the named scenario. An explicitly selected example must contain it. The output includes projects, review settings, images, plots and a JSON report. See the [force, actuator and settling fields](MECHANICAL-REVIEW.md#loads-motor-limits-and-settling) for units and assumptions.
+
+| Assembly | Applied load | Measured response |
+| --- | --- | --- |
+| Arm | Downward force at a jaw point, 0.15 N during approach and 0.30 N while holding | Peak shoulder torque during hold was 0.081 N·m. The 0.55 s smooth target reduced peak anchor drift to 0.0051 mm. |
+| Derailleur | 0.12 N at the jockey wheel, followed by release | The cage reached 8.20° under load and returned within 0.01° of zero. |
+| Inline four | 2 N opposing the second piston on the rising stroke | The crank advanced 179.31° and the piston rose 14.00 mm. The motor delivered about 0.029 J. |
+| Lift | 1 N down on the platform, increased to 2 N at the top | The platform held near 78.72 mm. The largest anchor error was 0.050 mm. |
+| Printer | 4 N during travel, 8 N while holding | The bed held within 0.01 mm of the 5 mm target at about 9.03 N including bed weight. |
+
+The five runs covered 1,305 readings and 73 sampled mesh checks. The loads are test inputs. Equipment ratings require separate validation. The arm and lift show why the motion profile and solver settings matter. Keep the 0.06 mm anchor check active when changing either.
+
+### Failures found during load testing
+
+- An angle command updated velocity only at the phase boundary. A 15° target reached roughly 90° after half a second on a free hinge. Feedback now uses the measured angle every 5 ms and follows it through a wrap.
+- A six-axis chain requested 320 solver iterations. Reading back the live constraint showed 64. The solver stores the override in eight bits. Automatic tuning now respects a supplied iteration count and caps its own choice at 255.
+- The previous spring impulse approximation reduced effective stiffness under sustained load. The derailleur deflected 21.83°. Using the native passive spring constraint gave 8.20°, consistent with 0.05 N·m/rad and the loaded lever arm.
+- An off-centre 2 N load on a small calibration beam produced 0.183 N·m instead of the expected 0.200 N·m. The estimated free angular speed reached 120% of the solver cap. The run now fails that check. At 0.2 N the same lever measured 0.020 N·m.
+- The following two inputs deliberately fail. The lift exceeds the allowed joint drift under the higher load, so its calculated motion is unreliable. The printer's 3 N drive cannot hold the loaded bed. Both commands should exit with status 2.
+
+```sh
+src=examples/engineering
+node apps/cli/crispcad.mjs simulate "$src/lift.cadcode" --scenario "$src/failures/lift-high-force.json"
+node apps/cli/crispcad.mjs simulate "$src/printer.cadcode" --scenario "$src/failures/printer-weak-drive.json"
+```

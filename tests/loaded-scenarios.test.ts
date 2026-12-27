@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: BSD-3-Clause
+import {beforeAll,expect,it} from 'vitest';
+import {readFileSync} from 'node:fs';
+import {createGeometryKernel,type GeometryKernel} from '@brickwright/cad-geometry';
+import {reviewAssembly} from '../apps/cli/assembly-script.mjs';
+import {simulationRunner} from '../apps/cli/scenarios.mjs';
+import {motionPlot} from '../apps/cli/motion-plot.mjs';
+
+let kernel:GeometryKernel;
+beforeAll(async()=>{kernel=await createGeometryKernel({wasmBinary:readFileSync('node_modules/manifold-3d/manifold.wasm')});});
+function rig(kind='hinge',spring?:{stiffness:number;damping:number}){
+ const {doc,geometry}=reviewAssembly(kernel,{
+  parts:{base:{shape:'box(5,5,5)',static:true},beam:{shape:'box(100,10,10)',at:[50,0,10]}},
+  joints:{shaft:{kind,a:'base',b:'beam',axis:[0,0,1],at:[0,0,10],port:'A',spring}},
+  simulation:{gravity:[0,0,0],ground:false,selfCollisions:false},
+ });
+ return simulationRunner(kernel,doc,geometry);
+}
+const tip={body:'beam',forceN:[0,-.2,0],localPoint:[50,0,0]};
+const weight={body:'beam',forceN:[0,0,-2]};
+const hold={shaft:{speed:0,effort:5}};
+
+it('closes the angle loop every substep, carries it across phases and coasts on release',async()=>{
+ const scenario={phases:[
+  {seconds:.15,motors:{A:{angle:15,effort:.5}}},
+  {seconds:.35,settle:{shaft:{range:[14.9,15.1],by:.3}}},
+  {seconds:.05,motors:{shaft:'coast'}},
+ ]};
+ const r=await rig()(scenario,{traceEvery:100});
+ expect(r.issues).toEqual([]);
+ expect(r.phases[1].values.shaft).toBeCloseTo(15,1);
+ expect(r.phases[1].settling[0].settledAfter).toBeGreaterThan(.1);
+ expect(r.phases[1].actuators.shaft.finalError).toBeCloseTo(0,1);
+ expect(r.phases[2].actuators).toEqual({});
+ expect(r.phases[2].targets).toBeUndefined();
+});
+
+it('tracks an unwrapped target through 180 degrees and can stop a smooth move',async()=>{
+ const run=rig();
+ const r=await run({phases:[{seconds:1.35,motors:{A:{angle:210,effort:.5}}}]});
+ expect(r.phases[0].values.shaft).toBeCloseTo(210,1);
+ const phases=[{seconds:.1,motors:{A:{angle:20,effort:.5,moveSeconds:.4}}},{seconds:.1},{seconds:.1,motors:{shaft:'stop'}}];
+ const stop=await run({phases});
+ expect(stop.phases[0].targets.shaft).toBeCloseTo(2.0703125);
+ expect(stop.phases[1].targets.shaft).toBeCloseTo(10);
+ expect(stop.phases[2].targets).toBeUndefined();
+ expect(stop.phases[2].actuators.shaft.limit).toBeCloseTo(.5);
+});
+
+it('measures a known moment at an offset, follows the material point and checks signed work',async()=>{
+ const run=rig();
+ const t=await run({jointIterations:120,phases:[
+  {seconds:.1,motors:hold,forces:[tip]},
+  {seconds:.5,motors:{A:{angle:90,effort:.5}}},
+  {seconds:.15,forces:[tip]},
+ ]});
+ expect(t.issues).toEqual([]);
+ expect(t.phases[0].actuators.shaft.rms).toBeCloseTo(.02,4);
+ // The same downward force passes near the axis after a quarter turn.
+ expect(t.phases[2].actuators.shaft.rms).toBeLessThan(.001);
+ const slide=await rig('slider')({phases:[
+  {seconds:.25,motors:{A:{speed:40,effort:10}},forces:[weight]},
+  {seconds:.25,motors:{A:{speed:-40,effort:10}},forces:[weight]},
+ ]});
+ expect(slide.phases[0].actuators.shaft.unit).toBe('N');
+ expect(slide.phases[0].actuators.shaft.deliveredJ).toBeCloseTo(.02,3);
+ expect(slide.phases[1].actuators.shaft.absorbedJ).toBeCloseTo(.02,3);
+});
+
+it('accounts for a saturated hold even with sparse traces and clears loads at phase changes',async()=>{
+ const run=rig('slider');
+ const normal=await run({phases:[{seconds:.05,motors:hold,forces:[weight]},{seconds:.05}]});
+ expect(normal.phases[0].actuators.shaft.rms).toBeCloseTo(2,2);
+ expect(normal.phases[1].actuators.shaft.rms).toBeLessThan(.01);
+ const r=await run({phases:[{seconds:.03,motors:{A:{distance:0,effort:1}},forces:[weight],
+  effortLimits:{shaft:{peak:.9,rms:.8,atLimitSeconds:0}},settle:{shaft:{range:[-.01,.01],by:.02}}}]},{traceEvery:100});
+ expect(r.trace).toHaveLength(2);
+ expect(r.phases[0].actuators.shaft.atLimitSeconds).toBe(.03);
+ expect(r.issues.map((i:{code:string})=>i.code)).toEqual(['motor-effort','motor-effort','motor-effort','late-settling']);
+ expect(r.phases[0].settling[0].settledAfter).toBeNull();
+});
+
+it('preserves the static force law of passive springs under sustained load',async()=>{
+ const linear=await rig('slider',{stiffness:1000,damping:5})({phases:[
+  {seconds:.5,forces:[weight]},{seconds:.5},
+ ]});
+ expect(linear.phases[0].values.shaft).toBeCloseTo(-2,2);
+ expect(linear.phases[1].values.shaft).toBeCloseTo(0,2);
+ const angular=await rig('hinge',{stiffness:.1,damping:.002})({phases:[{seconds:.6,forces:[tip]}]});
+ const a=angular.phases[0].values.shaft*Math.PI/180;
+ expect(.1*a).toBeCloseTo(-.02*Math.cos(a),4);
+});
+
+it('restores passive stiffness without the drive cap after coasting',async()=>{
+ const slider=await rig('slider',{stiffness:1000,damping:5})({phases:[
+  {seconds:.05,motors:{A:{speed:0,effort:.1}}},
+  {seconds:.5,motors:{A:'coast'},forces:[weight]},
+ ]});
+ expect(slider.phases[1].values.shaft).toBeCloseTo(-2,2);
+ const hinge=await rig('hinge',{stiffness:.1,damping:.002})({phases:[
+  {seconds:.05,motors:{A:{speed:0,effort:.001}}},
+  {seconds:.6,motors:{A:'coast'},forces:[tip]},
+  {seconds:.1,motors:{A:{speed:0,effort:.001}},forces:[tip]},
+ ]});
+ const a=hinge.phases[1].values.shaft*Math.PI/180;
+ expect(.1*a).toBeCloseTo(-.02*Math.cos(a),4);
+ expect(hinge.phases[2].actuators.shaft.peak).toBeCloseTo(.001,5);
+});
+
+it('detects native velocity clipping risk and rejects overflowing iteration overrides',async()=>{
+ const run=rig();
+ const clipped=await run({phases:[{seconds:.015,motors:hold,forces:[{...tip,forceN:[0,-2,0]}]}]});
+ expect(clipped.issues).toMatchObject([{code:'force-velocity-limit',body:'beam',phase:0}]);
+ expect(clipped.issues[0].angular).toBeGreaterThan(1);
+ for(const key of ['gearIterations','jointIterations']){
+  await expect(run({[key]:256,phases:[{seconds:.01}]})).rejects.toThrow(key);
+ }
+});
+
+it('plots measured effort at solver resolution and reports settling after the last excursion',async()=>{
+ const samples:unknown[]=[];
+ const scenario={phases:[{seconds:.6,motors:{A:{distance:10,effort:4,moveSeconds:.1}},
+  settle:{shaft:{range:[9.8,10.2],by:.1}}}]};
+ const r=await rig('slider')(scenario,{traceEvery:100,onSample:(p:unknown)=>samples.push(p)});
+ expect(r.issues).toMatchObject([{code:'late-settling',id:'shaft'}]);
+ expect(r.phases[0].settling[0].settledAfter).toBeGreaterThan(.1);
+ const svg=motionPlot('test',scenario,r,samples);
+ expect(svg).toContain('shaft · N');
+ expect(svg).toContain('stroke-dasharray="6 4"');
+ expect([...svg.matchAll(/polyline points="([^"]+)/g)].at(-1)?.[1].split(' ')).toHaveLength(240);
+});
+
+it('rejects invalid loads, targets, effort checks and ambiguous commands before solving',async()=>{
+ const run=rig();
+ for(const entry of [{body:'missing'},{body:'base'},{point:[0,0,0]},{forceN:[1,2]},{units:'lb'}]){
+  await expect(run({phases:[{seconds:.1,forces:[{...tip,...entry}]}]})).rejects.toThrow('scenario-force');
+ }
+ for(const cmd of [{angle:10,speed:5},{angle:370},{distance:2},{speed:4,moveSeconds:.1},{angle:1,acceleration:5}]){
+  await expect(run({phases:[{seconds:.1,motors:{A:{...cmd,effort:1}}}]})).rejects.toThrow(/scenario-/);
+ }
+ await expect(run({phases:[{seconds:.1,effortLimits:{shaft:{peak:1}}}]})).rejects.toThrow('scenario-effort-limit');
+ await expect(run({phases:[{seconds:.1,settle:{shaft:{range:[0,10],by:.2}}}]})).rejects.toThrow('scenario-settle');
+});

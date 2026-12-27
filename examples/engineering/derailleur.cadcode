@@ -25,6 +25,12 @@
   },
   "simulation":{"ground":false,"selfCollisions":false,"gravity":[0,0,0]},
   "scenarios":{
+    "loaded":{"jointIterations":240,"maxAnchorErrorMm":0.06,"clearance":{"every":20},
+      "phases":[
+        {"seconds":0.4,"motors":{"innerPivot":{"angle":0,"effort":0.1}},"forces":[{"body":"jockey","forceN":[0.12,0,0]}],"settle":{"tension":{"range":[7.9,8.5],"by":0.32}},"effortLimits":{"innerPivot":{"peak":0.009,"atLimitSeconds":0}}},
+        {"seconds":0.4,"settle":{"tension":{"range":[-0.25,0.25],"by":0.32}},"effortLimits":{"innerPivot":{"peak":0.009,"atLimitSeconds":0}}}
+      ]
+    },
     "shift":{"phases":[{"seconds":0.25,"motors":{"innerPivot":{"speed":40,"effort":2}},"expect":{"innerPivot":[6,12],"outerPivot":[6,12]}}],"jointIterations":160,"maxAnchorErrorMm":0.06},
     "cycle":{"clearance":{"every":5},"maxAnchorErrorMm":0.06,"jointIterations":240,
       "phases":[

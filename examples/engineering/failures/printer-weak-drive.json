@@ -1,0 +1,39 @@
+{
+  "phases": [
+    {
+      "seconds": 0.03,
+      "motors": {
+        "zBed": {
+          "distance": 0,
+          "effort": 3
+        }
+      },
+      "forces": [
+        {
+          "body": "bed",
+          "forceN": [
+            0,
+            0,
+            -4
+          ],
+          "localPoint": [
+            0,
+            0,
+            4
+          ]
+        }
+      ],
+      "effortLimits": {
+        "zBed": {
+          "atLimitSeconds": 0.005
+        }
+      },
+      "during": {
+        "zBed": [
+          -0.1,
+          0.1
+        ]
+      }
+    }
+  ]
+}

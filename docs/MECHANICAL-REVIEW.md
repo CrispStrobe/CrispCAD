@@ -170,13 +170,54 @@ Here is a test of the printer's Z drive. Save it as `hold.json` and use `simulat
 
 For a speed command, add `"acceleration":400` to change the requested speed by at most 400 degrees/s² for hinges or 400 mm/s² for sliders. The first ramp starts at zero. A new ramp starts at the last requested speed, even when changing from port to joint ID. A ramp continues through phases that omit the motor. A servo target or `"stop"` cancels it and clears the previous velocity request. To slow down gradually, request zero speed with an acceleration. The solver limits torque or force independently. Compare each phase's `commandedSpeeds` with its measured positions. See [the derailleur reversal](../examples/engineering/derailleur.cadcode).
 
+### Loads, motor limits and settling
+
+Use `simulate` for load tests. A scenario can apply forces to moving parts, retain a position target across load changes and check whether an axis settled by a deadline. The [loaded examples](ENGINEERING.md#loaded-motion) cover five mechanisms.
+
+```sh
+cli=apps/cli/crispcad.mjs
+src=examples/engineering
+node "$cli" simulate "$src/arm.cadcode" --scenario loaded --plot /tmp/reach-loaded.svg
+node "$cli" simulate "$src/printer.cadcode" --scenario loaded --trace-every 1
+node scripts/review-mechanisms.mjs --scenario loaded --out /tmp/loaded
+```
+
+This printer example raises the bed with a 4 N downward load. The second phase retains the target and increases the downward load to 8 N.
+
+```json
+{
+  "phases": [
+    {
+      "seconds": 0.55,
+      "motors": {"zBed": {"distance": 5, "effort": 15}},
+      "forces": [{"body":"bed", "localPoint":[0,0,4], "forceN":[0,0,-4]}],
+      "settle": {"zBed":{"range":[4.95,5.05], "by":0.42}}
+    },
+    {
+      "seconds": 0.2,
+      "forces": [{"body":"bed", "localPoint":[0,0,4], "forceN":[0,0,-8]}],
+      "effortLimits": {"zBed":{"peak":10, "rms":9.5, "atLimitSeconds":0}},
+      "during": {"zBed":[4.95,5.05]}
+    }
+  ]
+}
+```
+
+- **Position control.** Set one of `angle` (hinge degrees relative to the starting pose), `distance` (slider mm) or `speed`. The position controller updates every 5 ms, using unwrapped hinge travel. The velocity request is 12 times the position error per second, capped at 300°/s or 1,000 mm/s. Targets must respect the joint limits, with an absolute maximum of 360° or 100,000 mm. The positive `effort` cap is at most 100 N·m or 10,000 N.
+- **Smooth moves.** Add `"moveSeconds":0.55` to a position command to interpolate from the current measurement using a fifth-degree minimum-jerk curve. This sets the time for the requested position to reach its target. Allow additional time for the mechanism to settle. The move continues through phases that omit the motor. `"stop"` brakes at zero requested speed and `"coast"` releases the motor. Both cancel a running position or speed ramp.
+- **Force.** Each phase accepts up to 32 constant `forceN` vectors in world axes. Use `point` in the authored world coordinates or `localPoint` in the part's local axes, in mm. The point moves with the part. Omitting both applies the force at the part origin, which can differ from its mass centre. The load ends with the phase. It adds no mass or inertia. For a payload whose mass matters, model a rigidly attached part.
+- **Settling.** `settle` checks any joint or point probe. The inclusive band must hold from the deadline in seconds through the end of the phase. `settledAfter` measures the time from the phase start to the start of the final uninterrupted stay in the band. It is zero if always in range and null if outside at the end. An early visit followed by an excursion can still give `late-settling`.
+- **Motor measurements.** Each phase's `actuators` lists the motors commanded by the scenario under their joint IDs. The solver's signed motor impulse divided by 0.005 s gives mean torque or force over each tick. `peak` is the maximum absolute value, `peakTime` is in seconds from simulation start and `rms` is the root mean square. `atLimitSeconds` counts time at or above 99.9% of the effort cap. Any subset of these three magnitudes can be checked in `effortLimits` using joint IDs. Exceeding one gives `motor-effort`. Plot rows show signed effort and actual position, with dashed position targets. JSON trace samples carry `efforts` and `targets` where applicable.
+- **Work.** `deliveredJ` and `absorbedJ` sum positive work and the magnitude of negative work separately, using measured motor effort times travel per tick in radians or metres. These are mechanical estimates affected by integration and constraint correction. They omit electrical losses and do not predict recovered energy.
+- **Reliability.** `loadVelocityRatios` estimates the free velocity after the accumulated load and gravity, before joint reactions. A ratio above one risks clipping at the solver's native speed cap and fails the run with `force-velocity-limit`. A passive spring uses native stiffness and damping. A spring on an actively driven joint uses a separate impulse approximation, so verify its response under load independently. A passing run applies to that simulation and its stated thresholds.
+
 ### Read the result
 
 - A phase's `expect` checks its final position. `during` checks the same named joint or probe at **every 5 ms solver tick**, including both ends. Two phases share a boundary reading. Each range is inclusive. A violation names the phase (starting at zero), signal, value and time in seconds.
 - `motion.ranges` gives every minimum, maximum and their times per phase. Hinge travel is in degrees, slider travel and world-point probes are in mm. `--trace-every 1` writes every step into the JSON trace. The default writes every twentieth step within each phase, plus the start and phase ends. The checks and optional `--plot file.svg` always use solver frequency. The plot is a self-contained SVG for 1 to 64 signals. Each row has its own vertical scale.
 - `motion.peakAnchor` measures distance between corresponding hinge anchors. For sliders it measures the distance perpendicular to the moving guide axis. Use `maxAnchorErrorMm` to fail on excess drift. This checks anchor position only. Play, axis skew and material strength require separate analysis.
 - `motion.peakGear` tracks the largest absolute difference between the partner hinge's accumulated travel and the driving travel times the signed mesh ratio. Use `maxGearErrorDeg` to reject a run even when the ratio recovers by the last sample.
-- `jointIterations` sets the joint velocity iteration override from 1 to 320 and requests up to 80 position iterations. Higher values can improve long-chain convergence and increase runtime. It is optional and scoped to the run. The separate `gearIterations` option applies to mesh constraints. The benchmark runner shares the qualified body shapes across a project's scenarios and starts each in a fresh physics world.
+- `jointIterations` sets the joint velocity iteration override from 1 to 255 and requests up to 80 position iterations. Higher values can improve long-chain convergence and increase runtime. It is optional and scoped to the run. The separate `gearIterations` option applies to mesh constraints with the same range. The live solver stores these overrides in eight bits. Older values above 255 wrapped silently and now produce an error. The benchmark runner shares the qualified body shapes across a project's scenarios and starts each in a fresh physics world.
 
 ### Mesh clearance during simulation
 

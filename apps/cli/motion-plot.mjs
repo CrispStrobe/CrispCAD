@@ -12,7 +12,8 @@ export function motionPlot(title,scenario,report,samples){
  const {motion,phases,issues,passed}=report;
  const ids=Object.keys(motion.units);
  requireThat(ids.length>0&&ids.length<=64&&samples.length===motion.samples,'plot-channels');
- const width=1060,row=92,top=128,height=top+ids.length*row+44;
+ const drives=ids.filter(id=>phases.some(p=>Object.hasOwn(p.actuators??{},id)));
+ const width=1060,row=92,top=128,height=top+(ids.length+drives.length)*row+44;
  const start=244,end=884,duration=phases.at(-1).time;
  const x=t=>coord(start+(end-start)*t/duration);
  const dark='#122c42',sub='#486478',teal='#00786f',blue='#295db4',red='#b22f25';
@@ -36,7 +37,8 @@ export function motionPlot(title,scenario,report,samples){
   const y0=top+index*row,unit=motion.units[id]==='deg'?'°':' mm';
   const ranges=motion.ranges.map(r=>r[id]),low=Math.min(...ranges.map(r=>r.min)),high=Math.max(...ranges.map(r=>r.max));
   const bands=scenario.phases.map(p=>Object.hasOwn(p.during??{},id)?p.during[id]:undefined);
-  const bounds=bands.filter(Boolean).flat();
+  const targets=phases.map(p=>Object.hasOwn(p.actuators??{},id)?p.actuators[id].target:undefined);
+  const bounds=[...bands.filter(Boolean).flat(),...targets.filter(Number.isFinite)];
   const min=Math.min(low,...bounds),max=Math.max(high,...bounds);
   const span=Math.max(.002,max-min);
   const y=v=>coord(y0+43-(v-(min+max)/2)*54/span);
@@ -51,6 +53,12 @@ export function motionPlot(title,scenario,report,samples){
     const [a,b]=bands[i];
     svg.push(`<rect x="${x0}" y="${y(b)}" width="${coord(x1-x0)}" height="${Math.max(1,coord(y(a)-y(b)))}" fill="#dbf3ee"/>`);
    }
+   if(Number.isFinite(targets[i])){
+    const last=Math.round(p.time*200),first=i?Math.round(phases[i-1].time*200):0;
+    const points=[x0+','+y(samples[first+1].targets[id])];
+    for(let n=first+1;n<=last;n++)points.push(x(samples[n].time)+','+y(samples[n].targets[id]));
+    svg.push(`<polyline points="${points.join(' ')}" fill="none" stroke="#99580e" stroke-width="2" stroke-dasharray="6 4"/>`);
+   }
    if(i)svg.push(`<path d="M${x0} ${y0+5}v76" stroke="#7993a6" stroke-dasharray="3 4"/>`);
   }
   if(min<=0&&max>=0)svg.push(`<path d="M${start} ${y(0)}H${end}" stroke="#c7d5df"/>`);
@@ -58,8 +66,37 @@ export function motionPlot(title,scenario,report,samples){
   svg.push(`<polyline points="${points}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linejoin="round"><title>${escape(id)}</title></polyline>`);
   for(const p of phases)svg.push(`<circle cx="${x(p.time)}" cy="${y(p.values[id])}" r="3.5" fill="${color}"/>`);
  }
- text(24,height-16,de?'Punkte markieren Phasenenden. Die grüne Fläche zeigt den erlaubten Bereich. Jede Zeile hat eine eigene Skala.':
-  'Dots mark phase ends. Green shading shows the allowed range. Each row has its own scale.',sub,13);
+ for(const [index,id] of drives.entries()){
+  const y0=top+(ids.length+index)*row,center=y0+43;
+  const readings=phases.map(p=>Object.hasOwn(p.actuators,id)?p.actuators[id]:null);
+  const unit=' '+readings.find(Boolean).unit;
+  const peak=Math.max(...readings.map(r=>r?.peak??0));
+  const y=v=>coord(center-32*v/Math.max(1e-10,peak));
+  const color=failures.has(id)?red:'#85439b';
+  svg.push(`<rect x="14" y="${y0}" width="1032" height="86" rx="6" fill="white"/>`);
+  text(27,y0+35,fit(id,20)+' · '+unit.trim(),dark,15,600);
+  text(27,y0+59,(de?'Spitze ':'Peak ')+val(peak)+unit,sub,13);
+  svg.push(`<path d="M${start} ${center}H${end}" stroke="#c7d5df"/>`);
+  let first=0;
+  for(const [i,p] of phases.entries()){
+   const x0=i?x(phases[i-1].time):start;
+   if(i)svg.push(`<path d="M${x0} ${y0+5}v76" stroke="#7993a6" stroke-dasharray="3 4"/>`);
+   const last=Math.round(p.time*200);
+   if(readings[i]){
+    const points=[];
+    for(let n=first+1;n<=last;n++){
+     const effort=samples[n].efforts[id];
+     points.push(x(samples[n-1].time)+','+y(effort),x(samples[n].time)+','+y(effort));
+    }
+    svg.push(`<polyline points="${points.join(' ')}" fill="none" stroke="${color}" stroke-width="1.8"><title>${escape(id+unit)}</title></polyline>`);
+   }
+   first=last;
+  }
+  const final=samples.at(-1).efforts?.[id];
+  text(1033,y0+49,Number.isFinite(final)?val(final)+unit:'—',color,16,600,'end');
+ }
+ text(24,height-16,de?'Punkte zeigen Phasenenden, Grün den Sollbereich, Braun die Zielposition. Jede Zeile hat eine eigene Skala.':
+  'Dots mark phase ends. Green bands show allowed ranges. Brown dashes mark targets. Each row has its own scale.',sub,13);
  svg.push('</g></svg>');
  return svg.join('\n');
 }

@@ -73,6 +73,16 @@ export function reviewMotion(kernel,doc,geometry,scenario,steps,joints){
   return {id,body:probe.body,axis:probe.axis,point:probe.point??doc.nodes[probe.body].transform.position};
  });
  const units=Object.fromEntries([...joints].map(([id,j])=>[id,j.kind==='hinge'?'deg':'mm']).concat(readings.map(p=>[p.id,'mm'])));
+ const settling=phases.map((p,phase)=>{
+  const {settle={}}=p;
+  requireThat(record(settle),'scenario-settle',{phase});
+  return Object.entries(settle).map(([id,s])=>{
+   requireThat(Object.hasOwn(units,id)&&record(s)&&Object.keys(s).every(k=>k==='by'||k==='range')&&
+    Array.isArray(s.range)&&s.range.length===2&&s.range.every(Number.isFinite)&&s.range[0]<=s.range[1]&&
+    nonnegative(s.by)&&s.by<=p.seconds,'scenario-settle',{phase,id});
+   return {id,range:s.range,by:s.by,settledAfter:0};
+  });
+ });
  const ranges=phases.map((p,phase)=>{
   for(const kind of ['expect','during']){
    if(p[kind]===undefined)continue;
@@ -109,6 +119,14 @@ export function reviewMotion(kernel,doc,geometry,scenario,steps,joints){
    if(value<r.min){r.min=value;r.minTime=time;}
    if(value>r.max){r.max=value;r.maxTime=time;}
   }
+  // Track the start of the final uninterrupted stay inside the band.
+  // Time is relative to this phase, including its initial reading.
+  for(const entry of settling[phase]){
+   const value=values[entry.id];
+   if(value<entry.range[0]||value>entry.range[1]){
+    entry.settledAfter=null;entry.lastOutside=within/200;entry.actual=value;
+   }else if(entry.settledAfter===null)entry.settledAfter=within/200;
+  }
   // Phase boundaries belong to both adjacent ranges. Run CSG once.
   if(!within&&phase)return {time,values};
   for(const {j,anchor,axis,end} of anchors){
@@ -131,6 +149,10 @@ export function reviewMotion(kernel,doc,geometry,scenario,steps,joints){
  function finish(results,issues){
   for(const [phase,p] of phases.entries()){
    const end=results[phase];
+   if(settling[phase].length)end.settling=settling[phase];
+   for(const s of settling[phase]){
+    if(s.settledAfter===null||s.settledAfter>s.by)issues.push({code:'late-settling',phase,...s});
+   }
    for(const [id,range] of Object.entries(p.expect??{})){
     const actual=end.values[id];
     if(actual<range[0]||actual>range[1])issues.push({code:'outside-range',phase,time:end.time,id,range,actual});

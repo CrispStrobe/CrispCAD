@@ -75,9 +75,11 @@ const rotate=(point:number[],rotation:Vec3)=>{let [x,y,z]=point;for(let i=0;i<3;
 /** Evaluated geometry is baked in world-space mm; body poses are deltas to that
  * geometry. SI conversion happens once, at this boundary. Fixed 200 Hz steps. */
 export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,result:GeometryResult,prepared:ReadonlyMap<string,PreparedCollision>,options:{J?:any;ground?:boolean;preferSimd?:boolean;mode?:'mechanism'|'rigid-preview';shapeCache?:PhysicsShapeCache;fixBase?:boolean;analytic?:boolean;gearIterations?:number;jointIterations?:number}={}){
+ // Jolt accepts a wide integer on ConstraintSettings, then stores the
+ // override in eight bits on the live constraint (320 becomes 64).
  const {gearIterations,jointIterations}=options;
- if(jointIterations!==undefined&&(!Number.isInteger(jointIterations)||jointIterations<1||jointIterations>320))throw new RangeError(t`Invalid ${'jointIterations'}`);
- if(gearIterations!==undefined&&(!Number.isInteger(gearIterations)||gearIterations<1||gearIterations>320))throw new RangeError(t`Invalid ${'gearIterations'}`);
+ if(jointIterations!==undefined&&(!Number.isInteger(jointIterations)||jointIterations<1||jointIterations>255))throw new RangeError(t`Invalid ${'jointIterations'}`);
+ if(gearIterations!==undefined&&(!Number.isInteger(gearIterations)||gearIterations<1||gearIterations>255))throw new RangeError(t`Invalid ${'gearIterations'}`);
  const snapshot=physicsDocuments.get(document);
  const doc=snapshot?.document??validateDocument(document),sceneSettings=simulationSettings(doc);
  if(result.sourceKey!==(snapshot?.geometryKey??documentGeometryKey(doc)))throw new Error(t('Geometry is stale for this document'));
@@ -188,8 +190,11 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
   const actuator=actuatorFrames.get(binding.joint.id);
   if(actuator)actuator.impulseConfigured=false;
  };
+ const passiveSprings=new Map<string,()=>void>();
  const disableMotor=(binding:MotorBinding)=>{
-  binding.motor.SetMotorState(J.EMotorState_Off);
+  const id=binding.joint.id,restore=passiveSprings.get(id);
+  if(restore&&manualDriveOverride.has(id))restore();
+  else binding.motor.SetMotorState(J.EMotorState_Off);
   binding.velocityMode=false;
  };
  function setHingeTorque(binding:HingeBinding,torqueNm:number){
@@ -269,7 +274,7 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
  const serialComponents=new Set(positionAxes.filter(a=>positionAxes.some(b=>a.id!==b.id&&fixedRoot(a.bodyB)===fixedRoot(b.bodyA))).map(j=>servoComponent(j.bodyA)));
  const tunedComponents=new Set<string>();
  const tuneSerialServo=(bodyId:string)=>{const component=servoComponent(bodyId);if(!serialComponents.has(component)||tunedComponents.has(component))return;tunedComponents.add(component);
-  const axes=positionAxes.filter(j=>servoComponent(j.bodyA)===component).length,iterations=Math.min(320,80*axes);
+  const axes=positionAxes.filter(j=>servoComponent(j.bodyA)===component).length,iterations=jointIterations??Math.min(255,80*axes);
   for(const joint of doc.joints??[])if(servoComponent(joint.bodyA)===component){
    constraints.get(joint.id)?.SetNumVelocityStepsOverride(iterations);
    // Serial tuning can override a neighbor that was already driven by impulses.
@@ -695,6 +700,37 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
  }
 
  const activeSpringJoints=(doc.joints??[]).filter(j=>(j.kind==='hinge'||j.kind==='slider')&&j.spring);
+ // A passive spring can share the native position constraint with
+ // contacts and loads, so its stiffness survives the implicit solve.
+ // A commanded motor needs that slot itself and keeps the separate
+ // spring impulse below.
+ for(const joint of activeSpringJoints){
+  const binding=motorBindings.get(joint.id),spring=joint.spring!;
+  if(!binding||!spring.stiffness)continue;
+  const ms=binding.motor.GetMotorSettings(),settings=ms.mSpringSettings;
+  const {mMinForceLimit,mMaxForceLimit,mMinTorqueLimit,mMaxTorqueLimit}=ms;
+  settings.mMode=J.ESpringMode_StiffnessAndDamping;
+  settings.mStiffness=spring.stiffness;
+  settings.mDamping=spring.damping;
+  const rest=spring.rest??0;
+  if(binding.kind==='hinge')binding.motor.SetTargetAngle(rest);
+  else binding.motor.SetTargetPosition(rest*.001);
+  // A released motor must not leave its last effort limit on the spring.
+  const restore=()=>{
+   const limits=binding.motor.GetMotorSettings();
+   if(binding.kind==='hinge'){
+    limits.mMinTorqueLimit=mMinTorqueLimit;
+    limits.mMaxTorqueLimit=mMaxTorqueLimit;
+    binding.torqueNm=undefined;
+   }else{
+    limits.mMinForceLimit=mMinForceLimit;
+    limits.mMaxForceLimit=mMaxForceLimit;
+   }
+   binding.motor.SetMotorState(J.EMotorState_Position);
+  };
+  passiveSprings.set(joint.id,restore);
+  if(!joint.drive)restore();
+ }
  const activeDriveJoints=(doc.joints??[]).filter(j=>(j.kind==='hinge'||j.kind==='slider')&&j.drive);
  function applyEffortImpulse(id:string,impulse:number){
   if(!impulse)return;
@@ -748,6 +784,7 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
  function applyJointSpringsAndDrives(dt:number){
   for(const joint of activeSpringJoints){
    const binding=motorBindings.get(joint.id),spring=joint.spring;if(!binding||!spring)continue;
+   if(spring.stiffness&&!binding.velocityMode&&(!joint.drive||manualDriveOverride.has(joint.id)))continue;
    const actuator=actuatorFrame(joint.id),sample=bodyPoseSample(actuator.source),qRot=currentRotation(actuator.source,sample);
    const axis=quaternionPoint(actuator.axis,qRot);
    const a=bodyForPose(joint.bodyA),b=bodyForPose(joint.bodyB);
@@ -854,6 +891,38 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
   },
   linearVelocityMmS(id:string){if(disposed)throw new Error(t('Physics world was disposed'));const body=byId.get(id);if(!body)throw new Error(t('Unknown physics body'));const point=new J.RVec3(...sourceCenterM(id)),v=bodies.GetPointVelocity(body.GetID(),point);const velocity=[v.GetX()*1000,v.GetY()*1000,v.GetZ()*1000];J.destroy(point);return velocity;},
   setLinearVelocity(id:string,velocityMmS:Vec3){if(disposed||velocityMmS.length!==3||velocityMmS.some(v=>!Number.isFinite(v)||Math.abs(v)>10000))throw new Error(t('Invalid initial body velocity'));const body=byId.get(id);if(!body)throw new Error(t('Unknown physics body'));if(body.IsStatic())throw new Error(t('A fixed body cannot be thrown'));invalidateSeparatedPairs(id);const center=body.GetCenterOfMassPosition(),r=sourceCenterM(id).map((v,i)=>v-[center.GetX(),center.GetY(),center.GetZ()][i]),angular=body.GetAngularVelocity(),w=[angular.GetX(),angular.GetY(),angular.GetZ()],v=new J.Vec3(...velocityMmS.map((v,i)=>v*.001-w[(i+1)%3]*r[(i+2)%3]+w[(i+2)%3]*r[(i+1)%3]));bodies.SetLinearVelocity(body.GetID(),v);bodies.ActivateBody(body.GetID());J.destroy(v);},
+  /** World force at a world point for the next 5 ms substep only. */
+  applyForce(id:string,forceN:Vec3,pointMm:Vec3){
+   if(disposed||forceN.length!==3||forceN.some(v=>!Number.isFinite(v)||Math.abs(v)>20000)||
+      pointMm.length!==3||pointMm.some(v=>!Number.isFinite(v)||Math.abs(v)>1e6))throw new Error(t`Invalid ${'force'}`);
+   const body=bodyForPose(id);
+   if(body.IsStatic())throw new Error(t`Invalid ${'force.body'}`);
+   impulseVector??=new J.Vec3(0,0,0);
+   impulsePoint??=new J.RVec3(0,0,0);
+   impulseVector.Set(forceN[0],forceN[1],forceN[2]);
+   impulsePoint.Set(pointMm[0]*.001,pointMm[1]*.001,pointMm[2]*.001);
+   body.AddForce(impulseVector,impulsePoint);
+   bodies.ActivateBody(body.GetID());
+  },
+  /** Free velocity after the accumulated world forces, before constraint
+   * reactions. A ratio above one risks Jolt clipping the applied load. */
+  forceStepRatios(id:string){
+   if(disposed)throw new Error(t('Physics world was disposed'));
+   const body=bodyForPose(id);
+   if(body.IsStatic())throw new Error(t`Invalid ${'force.body'}`);
+   // Native getters can share temporary WASM buffers. Copy immediately.
+   const copy=(v:{GetX():number;GetY():number;GetZ():number})=>[v.GetX(),v.GetY(),v.GetZ()];
+   const mp=body.GetMotionProperties(),invMass=mp.GetInverseMass();
+   const force=copy(body.GetAccumulatedForce()),torque=copy(body.GetAccumulatedTorque());
+   const linear=copy(body.GetLinearVelocity()),angular=copy(body.GetAngularVelocity());
+   const invI=body.GetInverseInertia();
+   for(let i=0;i<3;i++){
+    linear[i]+=(force[i]*invMass+sceneSettings.gravity[i])/200;
+    const column=copy(invI.GetColumn3(i));
+    for(let k=0;k<3;k++)angular[k]+=column[k]*torque[i]/200;
+   }
+   return {linear:Math.hypot(...linear)/mp.GetMaxLinearVelocity(),angular:Math.hypot(...angular)/mp.GetMaxAngularVelocity()};
+  },
   applyImpulse(id:string,impulseNs:Vec3,pointMm?:Vec3){if(disposed||impulseNs.length!==3||impulseNs.some(v=>!Number.isFinite(v)||Math.abs(v)>100)||pointMm&&(pointMm.length!==3||pointMm.some(v=>!Number.isFinite(v)||Math.abs(v)>1e6)))throw new Error(t('Invalid impulse'));const body=byId.get(id);if(!body)throw new Error(t('Unknown physics body'));if(body.IsStatic())throw new Error(t('A fixed body cannot be thrown'));invalidateSeparatedPairs(id);const impulse=new J.Vec3(...impulseNs),point=new J.RVec3(...(pointMm?pointMm.map(v=>v*.001):sourceCenterM(id)));body.AddImpulse(impulse,point);J.destroy(point);bodies.ActivateBody(body.GetID());J.destroy(impulse);},
   sliderPosition(id:string){if(disposed)throw new Error(t('Physics world was disposed'));const binding=motorBindings.get(id);if(binding?.kind!=='slider')throw new Error(t('Unknown slider connector'));return binding.motor.GetCurrentPosition()*1000;},
   setSliderMotor(id:string,speedMmS:number,maxForceN:number){if(disposed||!Number.isFinite(speedMmS)||Math.abs(speedMmS)>1000||!Number.isFinite(maxForceN)||maxForceN<=0||maxForceN>10000)throw new Error(t('Invalid slider motor command'));const binding=motorBindings.get(id);if(binding?.kind!=='slider')throw new Error(t('Unknown slider connector'));manualDriveOverride.add(id);const {joint,motor}=binding,settings=motor.GetMotorSettings();settings.mMinForceLimit=-maxForceN;settings.mMaxForceLimit=maxForceN;motor.SetTargetVelocity(speedMmS*.001);enableVelocityMotor(binding);for(const id of [joint.bodyA,joint.bodyB])bodies.ActivateBody(byId.get(id).GetID());},
@@ -890,17 +959,33 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
     if(joint.kind==='hinge')body.AddAngularImpulse(impulseVector);else body.AddImpulse(impulseVector,impulsePoint);
    }
   },
-  /** Ideal torque-limited position servo, solved implicitly with both-body reaction. */
-  setHingeServo(id:string,angleRad:number,maxTorqueNm:number){
+  motorLimit(id:string){
+   if(disposed)throw new Error(t('Physics world was disposed'));
    const binding=motorBindings.get(id);
-   if(disposed||!Number.isFinite(angleRad)||Math.abs(angleRad)>Math.PI*2||!Number.isFinite(maxTorqueNm)||maxTorqueNm<=0||maxTorqueNm>100||binding?.kind!=='hinge')throw new Error(t('Invalid position servo target'));
+   if(!binding)throw new Error(t('Choose a hinge or slider actuator'));
+   const settings=binding.motor.GetMotorSettings();
+   return binding.kind==='hinge'?settings.mMaxTorqueLimit:settings.mMaxForceLimit;
+  },
+  /** Signed mean motor torque (N m) or force (N) for the latest 5 ms
+   * substep. Constraint reactions and passive springs are separate. */
+  motorEffort(id:string){
+   if(disposed)throw new Error(t('Physics world was disposed'));
+   const binding=motorBindings.get(id);
+   if(!binding)throw new Error(t('Choose a hinge or slider actuator'));
+   return elapsed&&binding.velocityMode?binding.motor.GetTotalLambdaMotor()*200:0;
+  },
+  /** One feedback update. Call once per substep, optionally supplying an
+   * unwrapped measurement in the same angular frame as the target. */
+  setHingeServo(id:string,angleRad:number,maxTorqueNm:number,measuredAngleRad?:number){
+   const binding=motorBindings.get(id);
+   if(disposed||(measuredAngleRad!==undefined&&!Number.isFinite(measuredAngleRad))||!Number.isFinite(angleRad)||Math.abs(angleRad)>Math.PI*2||!Number.isFinite(maxTorqueNm)||maxTorqueNm<=0||maxTorqueNm>100||binding?.kind!=='hinge')throw new Error(t('Invalid position servo target'));
    manualDriveOverride.add(id);
    const {joint,motor:hinge}=binding;
    tuneSerialServo(joint.bodyA);
    setHingeTorque(binding,maxTorqueNm);
    // Ideal internal position loop. Native velocity constraints enforce the
    // torque bound implicitly. Use the same angle as telemetry at this boundary.
-   const error=angleRad-readHingeAngle(binding),speed=Math.max(-Math.PI*5/3,Math.min(Math.PI*5/3,error*12));
+   const error=angleRad-(measuredAngleRad??readHingeAngle(binding)),speed=Math.max(-Math.PI*5/3,Math.min(Math.PI*5/3,error*12));
    hinge.SetTargetAngularVelocity(speed);enableVelocityMotor(binding);
   },
   setHingeMotor(id:string,speedRadS:number,maxTorqueNm:number){
