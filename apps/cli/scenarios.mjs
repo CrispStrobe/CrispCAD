@@ -21,7 +21,7 @@ function comparisonLimits(base,limits){
  const channels=[],motors=[];
  requireThat(record(limits)&&Object.keys(limits).length,'scenario-convergence');
  for(const [metric,entries] of Object.entries(limits)){
-  requireThat(['travel','peak','rms','effort'].includes(metric)&&record(entries)&&Object.keys(entries).length,
+  requireThat(['travel','peak','rms','effort','direction'].includes(metric)&&record(entries)&&Object.keys(entries).length,
    'scenario-convergence',{metric});
   for(const [id,limit] of Object.entries(entries)){
    requireThat(Number.isFinite(limit)&&limit>=0,'scenario-convergence',{metric,id});
@@ -42,29 +42,38 @@ function comparisonLimits(base,limits){
 // reading to the two impulses covering exactly the same interval. Comparing
 // just the last half-step aliases reversals and short torque spikes.
 function intervalChecks(motors,steps,samples,hz){
- const checks=motors.filter(c=>c.metric==='effort').map(c=>({
-  ...c,values:new Float64Array(samples),worst:[],
- }));
+ const checks=new Map();
+ for(const {metric,id} of motors){
+  if(metric!=='effort'&&metric!=='direction')continue;
+  if(!checks.has(id))checks.set(id,{values:new Float64Array(samples),effort:[],direction:[]});
+ }
  let phase=0,end=steps[0];
  return {
   record(sample,tick){
-   for(const c of checks)c.values[tick]=sample.efforts?.[c.id]??NaN;
+   for(const [id,c] of checks)c.values[tick]=sample.efforts?.[id]??NaN;
   },
   compare(first,last,tick){
    if(tick>end)end+=steps[++phase];
-   for(const c of checks){
+   for(const [id,c] of checks){
     const value=c.values[tick];
     if(Number.isNaN(value))continue; // motor coasting or not yet started
-    const a=first.efforts[c.id],b=last.efforts[c.id],refined=(a+b)/2;
+    const a=first.efforts[id],b=last.efforts[id],refined=(a+b)/2;
     const delta=Math.abs(value-refined);
     requireThat(Number.isFinite(delta),'convergence-samples');
-    if(delta>(c.worst[phase]?.delta??-1)){
-     c.worst[phase]={from:(tick-1)/hz,time:last.time,value,refined,refinedSteps:[a,b],delta};
+    // A direction mismatch matters only if both readings clear the
+    // requested noise floor. Keep the strongest such mismatch per phase.
+    const opposed=value*refined<0?Math.min(Math.abs(value),Math.abs(refined)):0;
+    const largestError=delta>(c.effort[phase]?.delta??-1);
+    const strongestOpposition=opposed>(c.direction[phase]?.delta??0);
+    if(largestError||strongestOpposition){
+     const interval={from:(tick-1)/hz,time:last.time,value,refined,refinedSteps:[a,b]};
+     if(largestError)c.effort[phase]={...interval,delta};
+     if(strongestOpposition)c.direction[phase]={...interval,delta:opposed};
     }
    }
   },
-  result(id,phase){
-   return checks.find(c=>c.id===id).worst[phase];
+  result(id,phase,metric){
+   return checks.get(id)[metric][phase]??{delta:0};
   },
  };
 }
@@ -112,8 +121,8 @@ async function runScenario(kernel,doc,geometry,scenario,options,run,prepare){
    if(!Object.hasOwn(p.actuators,id))continue;
    const primary=p.actuators[id],fine=phases[phase].actuators[id];
    const entry={...check,phase,unit:primary.unit};
-   if(metric==='effort'){
-    efforts.push({...entry,...intervals.result(id,phase)});
+   if(metric==='effort'||metric==='direction'){
+    efforts.push({...entry,...intervals.result(id,phase,metric)});
    }else{
     const value=primary[metric],refined=fine[metric];
     if(metric==='peak')Object.assign(entry,{time:primary.peakTime,refinedTime:fine.peakTime});
@@ -136,6 +145,7 @@ function planScenario(kernel,doc,geometry,scenario,run){
  for(const j of joints.values())if(j.control&&!motors.has(j.control.port))motors.set(j.control.port,j);
  const {solverHz=200}=scenario;
  requireThat(solverRates.includes(solverHz),'scenario-rate',{solverHz});
+ requireThat(scenario.smallRotations===undefined||typeof scenario.smallRotations==='boolean','scenario-small-rotations');
  const traceEvery=run.traceEvery??solverHz/10;
  requireThat(Number.isInteger(traceEvery)&&traceEvery>=1&&traceEvery<=12000,'trace-every');
  const plans=planActuation(doc,geometry,phases,motors,solverHz);
@@ -156,7 +166,7 @@ async function solveScenario(doc,geometry,plan,options,run,prepare){
   return {body:b.id,hulls:c.hulls.length,strategy:c.certificate.strategy,relativeError:c.certificate.relativeError,boundsErrorMm:c.certificate.boundsErrorMm,...(analytic?{analytic}:{} )};
  });
  const hulls=collisions.reduce((sum,c)=>sum+c.hulls,0);
- const world=await createPhysicsWorld(doc,geometry,prepared,{solverHz,fixBase:doc.simulation?.fixBase,analytic:options.analytic,gearIterations:scenario.gearIterations,jointIterations:scenario.jointIterations});
+ const world=await createPhysicsWorld(doc,geometry,prepared,{solverHz,fixBase:doc.simulation?.fixBase,analytic:options.analytic,gearIterations:scenario.gearIterations,jointIterations:scenario.jointIterations,smallRotations:scenario.smallRotations});
  let step=0;
  const total=steps.reduce((a,b)=>a+b,0);
  const results=[],issues=[],trace=[],angles=new Map(),travel=new Map();
@@ -188,6 +198,7 @@ async function solveScenario(doc,geometry,plan,options,run,prepare){
    results.push({...trace.at(-1),...controls.finish(issues)});
   }
   const motion=review.finish(results,issues);
+  if(scenario.smallRotations)motion.smallRotationSteps=world.smallRotationSteps;
   return {passed:!issues.length,issues,solverHz,gravityRampSeconds:scenario.gravityRampSeconds,gearIterations:scenario.gearIterations,jointIterations:scenario.jointIterations,phases:results,motion,trace,collisions,hulls,remaining:4096-hulls,cache:stats};
  }finally{world.dispose();}
 }

@@ -76,11 +76,12 @@ export const solverRates=Object.freeze([200,400,800,1600]);
 
 /** Evaluated geometry is baked in world-space mm; body poses are deltas to that
  * geometry. SI conversion happens once, at this boundary. Fixed steps, 200 Hz by default. */
-export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,result:GeometryResult,prepared:ReadonlyMap<string,PreparedCollision>,options:{J?:any;ground?:boolean;preferSimd?:boolean;mode?:'mechanism'|'rigid-preview';shapeCache?:PhysicsShapeCache;fixBase?:boolean;analytic?:boolean;gearIterations?:number;jointIterations?:number;solverHz?:number}={}){
+export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,result:GeometryResult,prepared:ReadonlyMap<string,PreparedCollision>,options:{J?:any;ground?:boolean;preferSimd?:boolean;mode?:'mechanism'|'rigid-preview';shapeCache?:PhysicsShapeCache;fixBase?:boolean;analytic?:boolean;gearIterations?:number;jointIterations?:number;solverHz?:number;smallRotations?:boolean}={}){
  // Jolt accepts a wide integer on ConstraintSettings, then stores the
  // override in eight bits on the live constraint (320 becomes 64).
  const {gearIterations,jointIterations,solverHz=200}=options;
  if(!solverRates.includes(solverHz))throw new RangeError(t`Invalid ${'solverHz'}`);
+ if(options.smallRotations!==undefined&&typeof options.smallRotations!=='boolean')throw new RangeError(t`Invalid ${'smallRotations'}`);
  const dt=1/solverHz;
  if(jointIterations!==undefined&&(!Number.isInteger(jointIterations)||jointIterations<1||jointIterations>255))throw new RangeError(t`Invalid ${'jointIterations'}`);
  if(gearIterations!==undefined&&(!Number.isInteger(gearIterations)||gearIterations<1||gearIterations>255))throw new RangeError(t`Invalid ${'gearIterations'}`);
@@ -167,6 +168,37 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
    sample.rotationRevision=poseRevision;
   }
   return rotation;
+ }
+ // The bundled solver can leave a body at exactly the old orientation
+ // below a microradian per step, despite a nonzero solved angular velocity.
+ // Opt in for slow drives. Sample each dynamic rigid assembly once per step.
+ const tracked=options.smallRotations?new Map<NativeBody,BodyPoseSample>():undefined;
+ let smallRotationSteps=0;
+ function integrateSmallRotation(body:NativeBody,sample:BodyPoseSample){
+  const v=body.GetAngularVelocity(),x=v.GetX()*dt,y=v.GetY()*dt,z=v.GetZ()*dt;
+  const lengthSq=x*x+y*y+z*z;
+  if(lengthSq<=1e-24||lengthSq>1e-12)return;
+  // Leave native integration and position corrections untouched whenever
+  // the solver changed even one quaternion component.
+  const [a,b,c,d]=sample.rotation,q=body.GetRotation();
+  if(q.GetX()!==a||q.GetY()!==b||q.GetZ()!==c||q.GetW()!==d)return;
+  // World angular velocity multiplies on the left. The normalized first
+  // order update has cubic angular error at most 1e-18 rad in this range.
+  const i=a+(x*d+y*c-z*b)/2,j=b+(y*d+z*a-x*c)/2,k=c+(z*d+x*b-y*a)/2,w=d-(x*a+y*b+z*c)/2;
+  const norm=Math.hypot(i,j,k,w);
+  const next=[i,j,k,w].map(value=>Math.fround(value/norm));
+  if(next.every((value,index)=>value===sample.rotation[index]))return;
+  // The body interface expects the shape origin. Preserve the solved
+  // centre of mass even for an offset shaft or a compound assembly.
+  const local=body.GetShape().GetCenterOfMass();
+  const offset=quaternionPoint([local.GetX(),local.GetY(),local.GetZ()],next);
+  const center=body.GetCenterOfMassPosition();
+  const position=new J.RVec3(center.GetX()-offset[0],center.GetY()-offset[1],center.GetZ()-offset[2]);
+  const rotation=new J.Quat(...next);
+  try{
+   bodies.SetPositionAndRotation(body.GetID(),position,rotation,J.EActivation_DontActivate);
+   smallRotationSteps++;
+  }finally{J.destroy(position);J.destroy(rotation);}
  }
  function readHingeAngle(binding:HingeBinding){
   if(binding.angleRevision!==poseRevision){
@@ -367,14 +399,16 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
    bc.mMotionQuality=J.EMotionQuality_LinearCast;bc.mOverrideMassProperties=J.EOverrideMassProperties_MassAndInertiaProvided;
    const mp=new J.MassProperties();mp.mMass=mass.massKg;const matrix=new J.Mat44();for(let col=0;col<3;col++){const v=new J.Vec3(mass.inertiaKgM2[0][col],mass.inertiaKgM2[1][col],mass.inertiaKgM2[2][col]);matrix.SetColumn3(col,v);J.destroy(v);}const end=new J.Vec4(0,0,0,1);matrix.SetColumn4(3,end);J.destroy(end);mp.mInertia=matrix;bc.mMassPropertiesOverride=mp;J.destroy(matrix);J.destroy(mp);
   }
-  try{const body=bodies.CreateBody(bc);if(!body)throw new Error(t('Jolt body allocation failed'));bodies.AddBody(body.GetID(),motion==='static'?J.EActivation_DontActivate:J.EActivation_Activate);ownedBodies.push(body);byId.set(id,body);if(mass)bodyMass.set(id,mass.massKg);
+  try{const body=bodies.CreateBody(bc);if(!body)throw new Error(t('Jolt body allocation failed'));bodies.AddBody(body.GetID(),motion==='static'?J.EActivation_DontActivate:J.EActivation_Activate);ownedBodies.push(body);byId.set(id,body);
+   if(tracked&&!body.IsStatic())tracked.set(body,bodyPoseSample(body));
+   if(mass)bodyMass.set(id,mass.massKg);
    if(usePartMaterials)contactBodies.set(J.getPointer(body),{
     compound:meshIndex.has(id)?body.GetShape():undefined,
     friction:body.GetFriction(),restitution:body.GetRestitution(),
    });
   }finally{J.destroy(bc);}
  };
- function dispose(){if(disposed)return;disposed=true;rayQuery?.dispose();rayQuery=undefined;bodyPoseSamples.clear();sensorRays.clear();motorBindings.clear();for(const c of constraints.values()){system.RemoveConstraint(c);c.Release();}for(const body of ownedBodies){bodies.RemoveBody(body.GetID());bodies.DestroyBody(body.GetID());}J.destroy(world);if(impulseVector)J.destroy(impulseVector);if(impulsePoint)J.destroy(impulsePoint);if(contactListener)J.destroy(contactListener);if(partFilter)J.destroy(partFilter);}
+ function dispose(){if(disposed)return;disposed=true;rayQuery?.dispose();rayQuery=undefined;bodyPoseSamples.clear();tracked?.clear();sensorRays.clear();motorBindings.clear();for(const c of constraints.values()){system.RemoveConstraint(c);c.Release();}for(const body of ownedBodies){bodies.RemoveBody(body.GetID());bodies.DestroyBody(body.GetID());}J.destroy(world);if(impulseVector)J.destroy(impulseVector);if(impulsePoint)J.destroy(impulsePoint);if(contactListener)J.destroy(contactListener);if(partFilter)J.destroy(partFilter);}
  let scratchVertex:any,scratchPosition:any,scratchRotation:any;
  function createCompound(members:typeof meshes):NativeShape{
   const compound=new J.StaticCompoundShapeSettings();
@@ -875,11 +909,15 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
     if(grab){const body=byId.get(grab.id),p=body.GetPosition(),q=body.GetRotation(),point=quaternionPoint(grab.local,[q.GetX(),q.GetY(),q.GetZ(),q.GetW()]).map((v,i)=>v+[p.GetX(),p.GetY(),p.GetZ()][i]),at=new J.RVec3(...point),velocity=bodies.GetPointVelocity(body.GetID(),at),speed=[velocity.GetX(),velocity.GetY(),velocity.GetZ()],acceleration=point.map((v,i)=>400*(grab!.target[i]*.001-v)-40*speed[i]),length=Math.hypot(...acceleration),force=new J.Vec3(...acceleration.map(v=>v*Math.min(1,100/Math.max(1e-9,length))*bodyMass.get(grab!.id)!));body.AddForce(force,at);bodies.ActivateBody(body.GetID());J.destroy(force);J.destroy(at);}
     if(activeSpringJoints.length||activeDriveJoints.length)applyJointSpringsAndDrives(dt);
     // Clearance must sample the new pose after every substep, even in a batch.
+    if(tracked)for(const [body,sample] of tracked)currentRotation(body,sample);
     poseRevision++;
-    world.Step(dt,1);elapsed+=dt;checkSeparatedFrames();
+    world.Step(dt,1);
+    if(tracked)for(const [body,sample] of tracked)integrateSmallRotation(body,sample);
+    elapsed+=dt;checkSeparatedFrames();
    }
   },
   get time(){return elapsed;},
+  get smallRotationSteps(){return smallRotationSteps;},
   get rigidBodyCount(){return assemblies.size+previewCount;},
   get separatedHingePairCount(){return separatedHingePairs.size;},
   pose(id:string){if(disposed)throw new Error(t('Physics world was disposed'));return readPose(bodyForPose(id));},

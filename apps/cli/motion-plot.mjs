@@ -30,8 +30,9 @@ export function motionPlot(title,scenario,report,samples){
  text(1036,36,passed?(de?'BESTANDEN':'PASS'):(de?'FEHLER':'FAIL'),passed?teal:red,18,700,'end');
  const clearance=motion.clearance;
  const gravity=report.gravityRampSeconds?(de?'   ·   Schwerkraftrampe ':'   ·   Gravity ramp ')+report.gravityRampSeconds+' s':'';
+ const extra=motion.smallRotationSteps===undefined?'':(de?'   ·   Kleine Drehschritte ':'   ·   Small rotations ')+motion.smallRotationSteps;
  const caption=clearance?(de?'Geprüfte Posen':'Poses checked')+' '+clearance.samples:(de?'Keine Geometrieprüfung':'No mesh checks');
- text(25,65,solverHz+' Hz   ·   '+motion.samples+' '+(de?'Messpunkte':'samples')+'   ·   '+caption+'   ·   '+issues.length+' '+(de?'Befunde':'issues')+gravity,sub);
+ text(25,65,solverHz+' Hz   ·   '+motion.samples+' '+(de?'Messpunkte':'samples')+'   ·   '+caption+'   ·   '+issues.length+' '+(de?'Befunde':'issues')+gravity+extra,sub);
  if(convergence){
   const prefix=de?'Vergleich mit ':'Compared with ';
   const label=de?'gemeinsame Zeitpunkte':'shared samples';
@@ -43,6 +44,8 @@ export function motionPlot(title,scenario,report,samples){
  text(1036,111,de?'Endwert':'Final value',sub,13,600,'end');
  for(let i=0;i<=5;i++)text(x(duration*i/5),111,val(duration*i/5)+' s',sub,13,400,'middle');
  const stepLegend=convergence?.efforts.some(c=>c.metric==='effort');
+ const directionLegend=convergence?.efforts.some(c=>c.metric==='direction');
+ if(directionLegend)text(1036,65,de?'Kreis = entgegengesetzte Vorzeichen':'Circle = opposite signs',sub,12,400,'end');
  if(stepLegend)text(1036,86,de?'Raute = Mittelwert im zweiten Lauf bei größtem Schrittfehler':
   'Diamond = refined mean at largest step difference',blue,12,400,'end');
  const failures=new Set(issues.flatMap(issue=>[issue.id,issue.joint]));
@@ -93,7 +96,8 @@ export function motionPlot(title,scenario,report,samples){
   const peak=Math.max(...readings.map(r=>r?.peak??0));
   const compared=convergence?.efforts.filter(e=>e.id===id)??[];
   const intervals=compared.filter(c=>c.metric==='effort');
-  const scale=Math.max(1e-10,peak,...intervals.map(c=>Math.abs(c.refined)));
+  const opposite=compared.filter(c=>c.metric==='direction'&&c.delta>0);
+  const scale=Math.max(1e-10,peak,...[...intervals,...opposite].map(c=>Math.abs(c.refined)));
   const y=v=>coord(center-32*v/scale);
   const color=failures.has(id)?red:'#85439b';
   svg.push(`<rect x="14" y="${y0}" width="1032" height="86" rx="6" fill="white"/>`);
@@ -106,7 +110,7 @@ export function motionPlot(title,scenario,report,samples){
    text(1033,y0+24,label,shade,12,400,'end');
    text(1033,y0+69,worst.time+' s',shade,12,400,'end');
   }
-  const summaries=compared.filter(c=>c.metric!=='effort');
+  const summaries=compared.filter(c=>c.metric==='peak'||c.metric==='rms');
   if(summaries.length){
    const labels=[];
    for(const metric of ['peak','rms']){
@@ -137,6 +141,12 @@ export function motionPlot(title,scenario,report,samples){
     ' · '+convergence.solverHz+' Hz '+(de?'Mittelwert ':'mean ')+Number(c.refined.toPrecision(4))+unit;
    svg.push(`<g><title>${escape(label)}</title><path d="M${px} ${y(c.value)}V${py}" stroke="${shade}" stroke-width="2"/>`,
     `<path d="M${coord(px-4)} ${py}l4 -4 4 4 -4 4Z" fill="${shade}"/></g>`);
+  }
+  for(const c of opposite){
+   const px=x((c.from+c.time)/2),shade=c.delta>c.limit?red:sub;
+   const label=(de?'Entgegengesetzte Vorzeichen':'Opposite signs')+' · '+c.from+'–'+c.time+' s · '+
+    Number(c.value.toPrecision(4))+unit+' / '+Number(c.refined.toPrecision(4))+unit;
+   svg.push(`<circle cx="${px}" cy="${y(c.refined)}" r="6" fill="none" stroke="${shade}" stroke-width="2"><title>${escape(label)}</title></circle>`);
   }
   const final=samples.at(-1).efforts?.[id];
   text(1033,y0+49,Number.isFinite(final)?val(final)+unit:'—',color,16,600,'end');

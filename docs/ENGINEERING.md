@@ -287,7 +287,7 @@ node scripts/review-mechanisms.mjs arm --simulate --cache "$out/cache" --out "$o
 node scripts/check-arm-hold.mjs "$out/arm"
 ```
 
-The following comparisons use the same fast commands at 800 and 1,600 Hz. Each column gives an absolute difference between rates in mN·m. The yaw column compares peak magnitudes during the hold. The shoulder column compares signed effort over matching intervals throughout the outward stroke.
+The original turret study used the same fast commands at 800 and 1,600 Hz, with native rotation integration and linear jaw release. Each column gives an absolute difference between rates in mN·m. The yaw column compares peak magnitudes during the hold. The shoulder column compares signed effort over matching intervals throughout the outward stroke.
 
 | Turret | Initial weight transfer | Yaw peak difference | Worst shoulder interval |
 | --- | --- | ---: | ---: |
@@ -297,13 +297,13 @@ The following comparisons use the same fast commands at 800 and 1,600 Hz. Each c
 
 The plastic version oscillated through the hold even while the tool followed its geometric prediction. Turning off solver warm starting reduced the oscillation but gave a 0.432 mm tool height error at 1,600 Hz. The final model retains warm starting. Changing the turret from 1,050 to 7,800 kg/m³ increases its mass and rotational inertia by a factor of 7.43. The new turret weighs 105.37 g and has 1.390 × 10⁻⁵ kg·m² of inertia about yaw. The original plastic design still shows sensitivity at this speed.
 
-The steel turret alone passes the phase checks at the fast speed. The interval check exposed a second problem during the first 10 ms. The rapid test models a [gradual transfer of weight](MECHANICAL-REVIEW.md#transfer-the-weight-of-an-assembly) to the motors. Full gravity applies well before the hold. Across the complete cycle the largest interval difference was 1.297 mN·m on yaw at 1.1625 s, during the return. The readings had opposite signs there (−0.432 and +0.865 mN·m), so the small reversal torque remains uncertain. These are simulation comparisons for a specific loading sequence. They do not establish actuator ratings.
+The steel turret alone passes the phase checks at the fast speed. The interval check exposed a second problem during the first 10 ms. The rapid test models a [gradual transfer of weight](MECHANICAL-REVIEW.md#transfer-the-weight-of-an-assembly) to the motors. Full gravity applies well before the hold. In that first version the largest interval difference was 1.297 mN·m on yaw at 1.1625 s, during the return. The readings had opposite signs there (−0.432 and +0.865 mN·m). The [reversal study](#reversing-a-loaded-arm) below isolates this error. These are simulation comparisons for a specific loading sequence. They do not establish actuator ratings.
 
 ### Check the hold against static equilibrium
 
 The [hold check](../scripts/check-arm-hold.mjs) reads the saved project and the matching review. At 1.15 s it reconstructs the ideal chain from the six measured angles. For each hinge it sums the moments of downstream body weights and the two jaw forces about the rotated hinge axis. The predicted motor torque opposes this moment. The calculation uses CAD volumes and centres of mass, independently of the solver's motor impulses. It assumes negligible acceleration at the end of the hold.
 
-At 800 Hz the predicted shoulder torque was −64.374 mN·m and the simulated torque was −64.362 mN·m. The largest error across all six motors was 0.0417 mN·m on roll at 800 Hz and 0.0089 mN·m on roll at 1,600 Hz. This benchmark uses a 0.1 mN·m absolute error limit. Reversing the sign of the recorded 800 Hz shoulder torque in a test copy of the report gave 128.736 mN·m error and exit status 2.
+At 800 Hz the predicted shoulder torque was −64.374 mN·m and the simulated torque was −64.367 mN·m. The largest error across all six motors was 0.0406 mN·m on roll at 800 Hz and 0.0091 mN·m on roll at 1,600 Hz. This benchmark uses a 0.1 mN·m absolute error limit. Reversing the recorded shoulder torque in the original turret study gave 128.736 mN·m error and exit status 2.
 
 ### Abrupt start regression
 
@@ -314,3 +314,21 @@ src=examples/engineering
 out=$(mktemp -d)
 node apps/cli/crispcad.mjs simulate "$src/arm.cadcode" --scenario "$src/failures/arm-start.json" --plot "$out/start.svg" --trace-every 1000
 ```
+
+### Reversing a loaded arm
+
+The [reversal control](../examples/engineering/failures/arm-reversal.json) keeps the original motion through the first 100 ms of return. The primary and refined yaw torques had opposite signs over six consecutive intervals. In five of these both magnitudes exceeded 0.1 mN·m. The largest signed difference passed the existing 2 mN·m tolerance. A [direction check](MECHANICAL-REVIEW.md#check-sensitivity-to-the-time-step) with a 0.1 mN·m noise floor caught the conflict. From 1.16000 to 1.16125 s the readings were −0.469 and +0.731 mN·m. The command should exit with status 2 and a single `direction` issue.
+
+```sh
+out=$(mktemp -d)
+src=examples/engineering
+node apps/cli/crispcad.mjs simulate "$src/arm.cadcode" --scenario "$src/failures/arm-reversal.json" --plot "$out/reversal.svg" --trace-every 1000
+```
+
+Three effects mattered during the change of direction.
+
+1. The yaw command was 12° at the end of the hold. The measured positions were 11.99635° and 11.99273°. Starting a new move at each measured position abruptly removed a different servo error in each run. With `"moveFrom":"target"` the six return curves start at the preceding commands. That change alone removed the conflicting yaw signs in the first 100 ms of return.
+2. The old angles stayed constant for many ticks while the turret still had nonzero angular velocity. On a centred hinge, 0.05°/s produced the requested travel at 800 Hz and zero travel at 1,600 Hz. With [small rotation integration](MECHANICAL-REVIEW.md#very-slow-rotation), the rapid test reached 11.99929° and 11.99932°. With linear release the two rates still gave +0.108 and −0.340 mN·m at 1.1675 s.
+3. The jaw load began falling at a constant rate right at reversal. The new `"rampProfile":"smooth"` release keeps the same 50 ms and 0.0075 N·s combined downward impulse. The largest yaw discrepancy during return fell to 0.393 mN·m. At the strongest opposing pair during return, the smaller magnitude was just 0.0019 mN·m.
+
+The current `rapid` test passes at 800 and 1,600 Hz with 5,162 readings and 67 sampled mesh checks. Maximum tool height error was below 0.00111 mm and maximum joint anchor drift was under 0.00020 mm. The direction check applies to yaw. **Roll direction remains uncertain.** At 1.20375 s the two rates measured +0.646 and −0.263 mN·m on `rollAxis`. The 0.910 mN·m difference is within its 2 mN·m effort tolerance. Adding `"rollAxis":0.0001` to `convergence.direction` exposes the sign discrepancy.

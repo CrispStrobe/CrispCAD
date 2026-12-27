@@ -9,7 +9,7 @@ const fields=(v,allowed)=>record(v)&&Object.keys(v).every(k=>allowed.includes(k)
 
 export function planActuation(doc,geometry,phases,motors,solverHz){
  const solids=new Set(geometry.bodies.filter(b=>!b.hole&&!b.reference).map(b=>b.id));
- const active=new Set();
+ const active=new Map();
  return phases.map((p,phase)=>{
   requireThat(record(p)&&Number.isFinite(p.seconds)&&record(p.motors??{}),'scenario-phase',{phase});
   const commands=new Map();
@@ -18,14 +18,18 @@ export function planActuation(doc,geometry,phases,motors,solverHz){
    requireThat(j&&!commands.has(j.id),'scenario-joint',{phase,id});
    commands.set(j.id,cmd);
    if(cmd==='coast'){active.delete(j.id);continue;}
-   active.add(j.id);
+   const previous=active.get(j.id);
+   active.set(j.id,cmd);
    if(cmd==='stop')continue;
    const hinge=j.kind==='hinge',target=hinge?'angle':'distance';
-   requireThat(fields(cmd,['speed','effort','acceleration','moveSeconds',target])&&Number.isFinite(cmd.effort)&&
+   requireThat(fields(cmd,['speed','effort','acceleration','moveSeconds','moveFrom',target])&&Number.isFinite(cmd.effort)&&
     cmd.effort>0&&cmd.effort<=(hinge?100:10000)&&
     (Object.hasOwn(cmd,'speed')!==Object.hasOwn(cmd,target)),'scenario-motor',{phase,id});
    if(cmd.moveSeconds!==undefined)requireThat(cmd.speed===undefined&&Number.isFinite(cmd.moveSeconds)&&
     cmd.moveSeconds>=1/solverHz&&cmd.moveSeconds<=60,'scenario-move-time',{phase,id});
+   if(cmd.moveFrom!==undefined)requireThat(cmd.moveSeconds!==undefined&&
+    (cmd.moveFrom==='measured'||(cmd.moveFrom==='target'&&Number.isFinite(previous?.[target]))),
+    'scenario-move-from',{phase,id});
    if(cmd.acceleration!==undefined)requireThat(Number.isFinite(cmd.acceleration)&&cmd.acceleration>0&&
     Number.isFinite(cmd.speed),'scenario-acceleration',{phase,id});
    if(cmd.speed!==undefined){
@@ -39,18 +43,19 @@ export function planActuation(doc,geometry,phases,motors,solverHz){
   const {forces=[],effortLimits={}}=p;
   requireThat(Array.isArray(forces)&&forces.length<=32,'scenario-forces',{phase});
   const loads=forces.map((load,index)=>{
-   requireThat(fields(load,['body','forceN','point','localPoint','fromN','rampSeconds'])&&solids.has(load.body)&&
+   requireThat(fields(load,['body','forceN','point','localPoint','fromN','rampSeconds','rampProfile'])&&solids.has(load.body)&&
     doc.nodes[load.body].physics?.motion!=='static'&&vector(load.forceN,20000)&&
     !(load.point!==undefined&&load.localPoint!==undefined)&&
     (load.point===undefined||vector(load.point,1e6))&&(load.localPoint===undefined||vector(load.localPoint,1e6)),
     'scenario-force',{phase,index});
    const transform=doc.nodes[load.body].transform;
    const point=load.point??localToWorldPoint(load.localPoint??[0,0,0],transform);
-   const {body,forceN,fromN,rampSeconds}=load;
-   if(fromN===undefined&&rampSeconds===undefined)return {body,point,forceN};
-   requireThat(vector(fromN,20000)&&Number.isFinite(rampSeconds)&&rampSeconds>=1/solverHz&&rampSeconds<=p.seconds,
+   const {body,forceN,fromN,rampSeconds,rampProfile}=load;
+   if(fromN===undefined&&rampSeconds===undefined&&rampProfile===undefined)return {body,point,forceN};
+   requireThat((rampProfile===undefined||rampProfile==='linear'||rampProfile==='smooth')&&
+    vector(fromN,20000)&&Number.isFinite(rampSeconds)&&rampSeconds>=1/solverHz&&rampSeconds<=p.seconds,
     'scenario-force-ramp',{phase,index});
-   return {body,point,forceN,fromN,rampSeconds};
+   return {body,point,forceN,fromN,rampSeconds,rampProfile};
   });
   requireThat(record(effortLimits),'scenario-effort-limits',{phase});
   for(const [id,limits] of Object.entries(effortLimits)){
@@ -61,18 +66,26 @@ export function planActuation(doc,geometry,phases,motors,solverHz){
  });
 }
 
+function smooth(u,scale=1){
+ return scale*u*u*u*(10+u*(6*u-15));
+}
+
 // Mean fraction of the starting load remaining over this tick, including
 // a ramp that ends partway through it. This preserves the total impulse.
-function initialWeight(seconds,tick,hz){
+function initialWeight(seconds,tick,hz,profile){
  const end=seconds*hz;
  if(tick>=end)return 0;
  const fraction=Math.min(1,end-tick);
- return fraction*(end-tick-fraction/2)/end;
+ if(profile!=='smooth')return fraction*(end-tick-fraction/2)/end;
+ // Three-point Gauss quadrature integrates the quintic exactly and
+ // avoids subtracting nearly equal antiderivatives near the endpoints.
+ const mid=(end-tick-fraction/2)/end,offset=Math.sqrt(3/5)*fraction/(2*end);
+ return fraction*(5*smooth(mid-offset)+8*smooth(mid)+5*smooth(mid+offset))/18;
 }
 
-function stepForce({forceN,fromN,rampSeconds},tick,hz){
+function stepForce({forceN,fromN,rampSeconds,rampProfile},tick,hz){
  if(!fromN)return forceN;
- const weight=initialWeight(rampSeconds,tick,hz);
+ const weight=initialWeight(rampSeconds,tick,hz,rampProfile);
  return weight?forceN.map((value,i)=>value+(fromN[i]-value)*weight):forceN;
 }
 
@@ -80,7 +93,7 @@ function moveTarget(cmd,elapsed){
  const final=cmd.angle??cmd.distance;
  if(!cmd.moveSeconds||elapsed>=cmd.moveSeconds)return final;
  const u=Math.max(0,elapsed/cmd.moveSeconds);
- return cmd.origin+(final-cmd.origin)*u*u*u*(10+u*(6*u-15));
+ return cmd.origin+smooth(u,final-cmd.origin);
 }
 
 // Targets and speed ramps persist until replaced. External forces last
@@ -106,7 +119,13 @@ export function actuators(world,joints,gravityRampSeconds){
     if(cmd==='coast')commands.delete(id);
     else commands.set(id,{effort:world.motorLimit(id)});
    }else{
-    commands.set(id,cmd.moveSeconds?{...cmd,origin:start.values[id],startTime:start.time}:cmd);
+    if(cmd.moveSeconds){
+     // Restart at the last commanded position, including an incomplete move.
+     // Resetting to measured travel removes any remaining servo error abruptly.
+     const prior=commands.get(id);
+     const origin=cmd.moveFrom==='target'?moveTarget(prior,start.time-(prior.startTime??0)):start.values[id];
+     commands.set(id,{...cmd,origin,startTime:start.time});
+    }else commands.set(id,cmd);
     if(cmd.speed===undefined)speeds.delete(id);
     else if(cmd.acceleration===undefined||speeds.get(id)===cmd.speed){
      speeds.set(id,cmd.speed);
@@ -121,6 +140,7 @@ export function actuators(world,joints,gravityRampSeconds){
   for(const [id,cmd] of commands){
    const hinge=joints.get(id).kind==='hinge';
    stats.set(id,{unit:hinge?'N·m':'N',limit:cmd.effort,target:cmd.angle??cmd.distance,
+    ...(cmd.moveSeconds?{origin:cmd.origin,startTime:cmd.startTime}:{}),
     peak:0,peakTime:start.time,rms:0,atLimitSeconds:0,deliveredJ:0,absorbedJ:0});
   }
   let gravityScale;

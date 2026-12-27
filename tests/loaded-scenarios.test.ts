@@ -354,3 +354,116 @@ it('transfers gravity over fractional steps, restores full load and leaves later
   await expect(run({phases,gravityRampSeconds})).rejects.toThrow('scenario-gravity-ramp');
  }
 });
+
+it.each(['slider','hinge'])('can continue the commanded %s trajectory at a phase boundary',async kind=>{
+ const run=rig(kind),target=kind==='slider'?'distance':'angle';
+ const move=(value:number)=>({[target]:value,effort:1,moveSeconds:.4});
+ const phases=[
+  {seconds:.1,motors:{A:move(20)}},{seconds:.1},
+  {seconds:.2,motors:{shaft:{...move(0),moveFrom:'target'}}},
+  {seconds:.25},{seconds:.2,motors:{A:{...move(12),moveFrom:'target'}}},
+ ];
+ const r=await run({phases},{traceEvery:1});
+ expect(r.phases[1].values.shaft).toBeLessThan(9);
+ expect(r.phases[1].targets.shaft).toBeCloseTo(10,9);
+ expect(r.phases[2].actuators.shaft.origin).toBeCloseTo(10,9);
+ expect(r.phases[2].targets.shaft).toBeCloseTo(5,9);
+ expect(r.phases[4].actuators.shaft.origin).toBe(0);
+ expect(r.phases[4].targets.shaft).toBeCloseTo(6,9);
+ const measured=await run({phases:[...phases.slice(0,2),{seconds:.2,motors:{shaft:move(0)}}]});
+ expect(measured.phases[2].actuators.shaft.origin).toBe(measured.phases[1].values.shaft);
+ expect(measured.phases[2].targets.shaft).toBeCloseTo(measured.phases[1].values.shaft/2,9);
+});
+
+it('rejects a missing position reference before starting either simulation',async()=>{
+ const run=rig(),hooks={onSample:()=>{throw Error('started');}};
+ const cmd={angle:10,effort:1,moveSeconds:.1,moveFrom:'target'};
+ const begin={seconds:.1,motors:{A:{angle:12,effort:1}}};
+ const end={seconds:.1,motors:{shaft:cmd}};
+ for(const phases of [[end],...[{speed:1,effort:1},'stop','coast'].map(A=>[begin,{seconds:.1,motors:{A}},end]),
+  [begin,{seconds:.1,motors:{A:{...cmd,moveFrom:'actual'}}}],
+  [begin,{seconds:.1,motors:{A:{...cmd,moveSeconds:undefined}}}]]){
+  await expect(run({phases,convergence:{direction:{shaft:.01}}},hooks)).rejects.toThrow('scenario-move-from');
+ }
+ await expect(run({phases:[begin],smallRotations:1},hooks)).rejects.toThrow('scenario-small-rotations');
+});
+
+it('detects opposite average motor directions above a noise floor independently of absolute effort error',async()=>{
+ // A 10.5 g carriage reaches 5 mm/s over the first primary step and
+ // 7.5 mm/s at the second fine step. The applied force lies between
+ // the two inertial loads, reversing the sign of the motor reaction.
+ const run=rig('slider');
+ const phases=[{seconds:.05,motors:{A:{speed:10,acceleration:2000,effort:1}},
+  forces:[{body:'beam',forceN:[0,0,.013125]}]},{seconds:.02,motors:{A:'coast'}}];
+ const scenario={phases,jointIterations:200,convergence:{direction:{shaft:.002},effort:{shaft:.01}}};
+ const samples:unknown[]=[];
+ const r=await run(scenario,{onSample:(s:unknown)=>samples.push(s),traceEvery:100});
+ expect(r.trace).toHaveLength(3);
+ expect(r.issues).toHaveLength(1);
+ const mismatch=r.issues[0];
+ expect(mismatch).toMatchObject({metric:'direction',code:'step-sensitivity',from:0,time:.005,unit:'N',phase:0});
+ expect(mismatch.value).toBeCloseTo(-.002625,5);
+ expect(mismatch.refined).toBeCloseTo(.002625,5);
+ expect(mismatch.delta).toBe(Math.min(-mismatch.value,mismatch.refined));
+ expect(motionPlot('opposite',scenario,r,samples)).toContain('Opposite signs');
+ const tolerant=await run({...scenario,convergence:{direction:{shaft:mismatch.delta}}});
+ expect(tolerant.passed).toBe(true);
+ expect(tolerant.convergence.efforts).toHaveLength(1);
+ const same=await run({phases:[{seconds:.05,motors:hold,forces:[weight]}],convergence:{direction:{shaft:0}}});
+ expect(same.passed).toBe(true);
+ expect(same.convergence.efforts[0].delta).toBe(0);
+ expect(same.convergence.efforts[0].time).toBeUndefined();
+});
+
+it('integrates slow signed drives without double counting native steps at the angular cutoff',async()=>{
+ const {doc,geometry}=reviewAssembly(kernel,{
+  parts:{base:{shape:'box(5,5,5)',static:true},beam:{shape:'box(50,10,10)',at:[0,0,10]}},
+  joints:{shaft:{kind:'hinge',a:'base',b:'beam',axis:[0,0,1],at:[0,0,10],port:'A'}},
+  simulation:{gravity:[0,0,0],ground:false,selfCollisions:false},
+ });
+ const run=simulationRunner(kernel,doc,geometry);
+ for(const solverHz of [200,400,800,1600]){
+  const cutoff=solverHz*1e-6*180/Math.PI;
+  const speeds=[.5*cutoff,1.05*cutoff,-.95*cutoff,-1.2*cutoff,0];
+  const phases=speeds.map(speed=>({seconds:.1,motors:{shaft:{speed,effort:1}}}));
+  const r=await run({solverHz,smallRotations:true,phases});
+  expect(r.motion.smallRotationSteps).toBeGreaterThanOrEqual(.2*solverHz);
+  let angle=0;
+  for(const [i,speed] of speeds.entries()){
+   angle+=speed*.1;
+   expect(r.phases[i].values.shaft).toBeCloseTo(angle,6);
+  }
+  expect(r.motion.peakAnchor[0].errorMm).toBeLessThan(.0001);
+ }
+ const phases=[{seconds:.1,motors:{shaft:{speed:.05,effort:1}}}];
+ const native=await run({solverHz:1600,phases});
+ expect(native.motion.smallRotationSteps).toBeUndefined();
+ const r=await run({solverHz:800,smallRotations:true,phases,convergence:{travel:{shaft:.000001}}});
+ expect(r.passed).toBe(true);
+ expect(r.motion.smallRotationSteps).toBe(0);
+ expect(r.convergence.reference.motion.smallRotationSteps).toBe(160);
+});
+
+it('integrates a smooth jaw release over each step including a fractional end tick',async()=>{
+ const run=rig('slider'),rampSeconds=.012;
+ const release={...weight,fromN:weight.forceN,forceN:[0,0,0],rampSeconds,rampProfile:'smooth'};
+ const phases=[{seconds:.02,motors:hold,forces:[release]}];
+ // Antiderivative of the remaining fraction 1 - 10u³ + 15u⁴ - 6u⁵.
+ function integral(t:number){
+  const u=Math.min(1,t/rampSeconds);
+  return rampSeconds*(u-2.5*u**4+3*u**5-u**6);
+ }
+ for(const solverHz of [200,400,800,1600]){
+  const r=await run({solverHz,phases},{traceEvery:1});
+  let impulse=0;
+  for(let n=1;n<r.trace.length;n++){
+   const force=-r.trace[n].appliedForcesN[0][2];
+   expect(force).toBeCloseTo(2*solverHz*(integral(n/solverHz)-integral((n-1)/solverHz)),10);
+   impulse+=force/solverHz;
+  }
+  expect(impulse).toBeCloseTo(.012,10);
+ }
+ for(const load of [{...release,rampProfile:'sine'},{...weight,rampProfile:'smooth'}]){
+  await expect(run({phases:[{...phases[0],forces:[load]}]})).rejects.toThrow('scenario-force-ramp');
+ }
+});

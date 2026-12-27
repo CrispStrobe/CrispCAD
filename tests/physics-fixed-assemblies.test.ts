@@ -210,3 +210,27 @@ it('robot self-collision mode retains loose-object contacts and ground, and seri
  d.nodes.probe={...structuredClone(d.nodes.left),id:'probe',name:'probe',transform:{...identityTransform(),position:[20,0,30]}};d.roots.push('probe');const contact=await worldFor(d);try{contact.step(.1);expect(Math.abs(contact.hingeAngle(hinge.id))).toBeGreaterThan(.005);}finally{contact.dispose();}
  const falling=fixture();falling.simulation={...defaultSimulationSettings(),selfCollisions:false};const ground=await worldFor(falling);try{for(let i=0;i<300;i++)ground.step(.005);expect(ground.boundsMm('left').min[2]).toBeGreaterThan(-.1);}finally{ground.dispose();}
 });
+
+it('rotates a welded shaft once per substep around its offset centre of mass',async()=>{
+ const doc=fixture();
+ doc.nodes.left.transform.position=[100,80,40];
+ doc.nodes.right.transform.position=[140,80,40];
+ doc.joints=[jointAtWorldFrame(doc,'fixed','left','right',[120,80,40],[1,0,0])];
+ const geometry=kernel.evaluate(doc),prepared=await prepareDocumentCollisions(doc,geometry,kernel);
+ const world=await createPhysicsWorld(doc,geometry,prepared,{solverHz:1600,smallRotations:true,J});
+ try{
+  world.setAngularVelocity('left',[.0008,0,0]);
+  world.step(.1);
+  const a=world.pose('left'),b=world.pose('right');
+  expect(a).toEqual(b);
+  expect(world.smallRotationSteps).toBe(160);
+  const angle=.00008;
+  expect(a.quaternion[0]).toBeCloseTo(Math.sin(angle/2),8);
+  expect(a.positionMm[1]+80*Math.cos(angle)-40*Math.sin(angle)).toBeCloseTo(80,4);
+  expect(a.positionMm[2]+80*Math.sin(angle)+40*Math.cos(angle)).toBeCloseTo(40,4);
+  world.setAngularVelocity('right',[-.0008,0,0]);
+  world.step(.1);
+  expect(world.pose('right').quaternion[0]).toBeCloseTo(0,8);
+  expect(world.smallRotationSteps).toBe(320);
+ }finally{world.dispose();}
+});
