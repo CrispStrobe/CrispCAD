@@ -9,6 +9,22 @@ decisions are in [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md); document ve
 
 Newest first.
 
+## 2026-12-27
+
+### Prescribed assembly paths and pose replay
+
+The [path planner](MECHANICAL-REVIEW.md#prescribed-motion-paths) (`f253fbcd`) coordinates
+geared and nested joints, insertion stages and screw motion. Clearance reports, Studio
+stills and animated PNGs use the same poses. Named paths travel in the review sidecar.
+
+The [five studies](ENGINEERING.md#path-review-after-the-cycle-tests) passed at 166 poses
+covering 1,393 body-pair comparisons. A stationary clock anchor clipped a tooth at 4.22°
+of input rotation. Driving the anchor separately cleared 0.02 mm across 49 samples.
+The test checks prescribed motion only. Other regressions catch the reversed thread
+and a rigid latch that blocks assembly. All 35 tests in five targeted files passed.
+The translation check passed. All five animated PNGs had the expected frame counts
+and valid chunk checksums. The full browser suite was skipped under high machine load.
+
 ## 2026-12-26
 
 ### Scenario clearance, motion plots and five cycle tests
