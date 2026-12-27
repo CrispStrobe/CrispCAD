@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Prescribed poses, independent of motor speeds, constraints and solver time.
 // The same interpolation drives mesh checks and studio frames.
-import {composeMotion,IDENTITY_MOTION,mechanismPose,planMechanism,rotationAbout} from '@brickwright/cad-core';
+import {composeMotion,IDENTITY_MOTION,jointWorldFrame,mechanismPose,planMechanism,rotationAbout} from '@brickwright/cad-core';
 import {requireThat} from './assembly-script.mjs';
 import {limitViolations,unit} from './mechanical-sweep.mjs';
+import {reviewIntervals,refinementSettings} from './path-review.mjs';
 import {record,sampledClearance} from './motion-review.mjs';
 
 const only=(obj,keys)=>record(obj)&&Object.keys(obj).every(k=>keys.includes(k));
@@ -35,7 +36,10 @@ export function planPath(doc,geometry,spec){
     const {moving,ratio}=link;
     const single={...plan,joint:link.joint,moving,coupled:[]};
     requireThat(moving.every(id=>bodies.has(id))&&Number.isFinite(ratio),'path-link',{index});
-    links.push({index,moving,pose:v=>mechanismPose(doc,single,v*ratio).get(moving[0])});
+    const turn=link.joint.kind==='hinge';
+    const pivot=turn?jointWorldFrame(doc,link.joint).anchor:undefined;
+    links.push({index,moving,pivot,radians:turn?Math.abs(ratio)*Math.PI/180:0,advance:turn?0:1,
+     pose:v=>mechanismPose(doc,single,v*ratio).get(moving[0])});
    }
   }else{
    requireThat(only(track,['body','axis','point','pitch','values'])&&bodies.has(body)&&vector(axis)&&Math.hypot(...axis)>1e-8,'path-body',{index});
@@ -44,7 +48,7 @@ export function planPath(doc,geometry,spec){
    else requireThat(track.pitch===undefined,'path-pitch',{index});
    const dir=unit(axis);
    units.push(turn?'deg':'mm');
-   links.push({index,moving:[body],explicit:true,pose(v){
+   links.push({index,moving:[body],explicit:true,pivot:point,radians:turn?Math.PI/180:0,advance:turn?Math.abs(pitch)/360:1,pose(v){
     const m=turn?rotationAbout(point,dir,v*Math.PI/180):[...IDENTITY_MOTION];
     const travel=turn?v*pitch/360:v;
     for(let i=0;i<3;i++)m[4*i+3]+=dir[i]*travel;
@@ -57,12 +61,15 @@ export function planPath(doc,geometry,spec){
   if(!intersects(a.moving,b.moving))continue;
   requireThat(!a.explicit&&!b.explicit&&inside(a.moving,b.moving),'path-overlap',{tracks:[a.index,b.index]});
  }
- function pose(fraction){
+ function valuesAt(fraction){
   requireThat(Number.isFinite(fraction)&&fraction>=0&&fraction<=1,'path-fraction');
   const raw=fraction*(count-1);
   const t=Math.abs(raw-Math.round(raw))<1e-12?Math.round(raw):raw;
   const k=Math.min(count-2,Math.floor(t)),u=t-k;
-  const values=tracks.map(({values:v})=>v[k]*(1-u)+v[k+1]*u);
+  return tracks.map(({values:v})=>v[k]*(1-u)+v[k+1]*u);
+ }
+ function pose(fraction){
+  const values=valuesAt(fraction);
   const motion=new Map();
   for(const {index,moving,pose} of links){
    const delta=pose(values[index]);
@@ -70,11 +77,15 @@ export function planPath(doc,geometry,spec){
   }
   return {motion,values};
  }
- return {pose,tracks,units,segments:count-1,steps,gapMm};
+ return {pose,valuesAt,links,tracks,units,segments:count-1,steps,gapMm};
 }
 
 export function reviewPath(kernel,doc,geometry,spec,options={}){
- const {pose,tracks,units,segments,steps,gapMm}=planPath(doc,geometry,{...spec,...options});
+ const {adaptive=false,budget,tolerance,...overrides}=options;
+ requireThat(typeof adaptive==='boolean'&&(adaptive||budget===undefined&&tolerance===undefined),'path-refinement');
+ const plan=planPath(doc,geometry,{...spec,...overrides});
+ const {pose,tracks,units,segments,steps,gapMm}=plan;
+ const settings=adaptive&&refinementSettings(geometry,{budget,tolerance});
  const intervals=segments*steps;
  const check=sampledClearance(kernel,geometry.bodies,{samples:intervals+1,gapMm},'path');
  for(let sample=0;sample<=intervals;sample++){
@@ -83,5 +94,6 @@ export function reviewPath(kernel,doc,geometry,spec,options={}){
   check.observe({sample,fraction,values},id=>motion.get(id));
  }
  const issues=[...check.findings.values()];
- return {passed:!issues.length,issues,tracks,units,segments,steps,...check.report};
+ const report={passed:!issues.length,issues,tracks,units,segments,steps,...check.report};
+ return adaptive?reviewIntervals(kernel,plan,report,settings):report;
 }

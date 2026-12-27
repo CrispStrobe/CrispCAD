@@ -14,8 +14,8 @@ import {reviewPath} from '../apps/cli/motion-path.mjs';
 import {motionPlot} from '../apps/cli/motion-plot.mjs';
 import {studio} from '../apps/cli/studio.mjs';
 
-const {values:{out,simulate,cache,paths},positionals}=parseArgs({allowPositionals:true,options:{
- out:{type:'string'},paths:{type:'boolean'},simulate:{type:'boolean'},cache:{type:'string'},
+const {values:{out,simulate,cache,paths,adaptive},positionals}=parseArgs({allowPositionals:true,options:{
+ out:{type:'string'},paths:{type:'boolean'},adaptive:{type:'boolean'},simulate:{type:'boolean'},cache:{type:'string'},
 }});
 const source=fileURLToPath(new URL('../examples/engineering/',import.meta.url));
 const names=(await readdir(source)).filter(f=>f.endsWith('.cadcode')).map(f=>f.slice(0,-8)).sort();
@@ -43,11 +43,11 @@ for(const id of names){
    if(id==='differential')options.transparent=['cage'];
    await writeFile(join(out,id+'.png'),await studio(doc,geometry,options),{flag:'wx'});
   }
-  if(paths){
+  if(paths||adaptive){
    r.paths={};
    for(const [name,path] of Object.entries(spec.paths??{})){
     requireThat(/^[a-zA-Z0-9_-]+$/.test(name),'path-name');
-    r.paths[name]=reviewPath(kernel,doc,geometry,path);
+    r.paths[name]=reviewPath(kernel,doc,geometry,path,{adaptive});
     r.passed&&=r.paths[name].passed;
    }
   }
@@ -72,7 +72,7 @@ for(const id of names){
   paths:Object.fromEntries(Object.entries(result.paths??{}).map(([name,p])=>[name,p.issues.map(i=>i.code)])),
   scenarios:Object.fromEntries(Object.entries(result.scenarios??{}).map(([name,s])=>[name,s.issues.map(i=>i.code)]))})+'\n');
 }
-const report=JSON.stringify({passed:results.every(r=>r.passed),simulate:!!simulate,paths:!!paths,results},null,2)+'\n';
+const report=JSON.stringify({passed:results.every(r=>r.passed),simulate:!!simulate,paths:!!(paths||adaptive),adaptive:!!adaptive,results},null,2)+'\n';
 if(out)await writeFile(join(out,'review.json'),report,{flag:'wx'});
 process.stdout.write(report);
 if(results.some(r=>!r.passed))process.exitCode=2;

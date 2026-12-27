@@ -1,0 +1,23 @@
+{
+  "steps": 1,
+  "tracks": [
+    {
+      "body": "retainer",
+      "axis": [
+        0,
+        0,
+        1
+      ],
+      "point": [
+        0,
+        0,
+        17
+      ],
+      "pitch": -2,
+      "values": [
+        0,
+        -180
+      ]
+    }
+  ]
+}

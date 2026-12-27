@@ -16,7 +16,7 @@ const xyz=(p,i)=>new Vector3().fromArray(p,i*3);
 const clamp=v=>Math.max(0,Math.min(v,1));
 
 /** Use a fixed bounding box when animating and fit the actual vertices otherwise. */
-function camera(bodies,bounds,{frame,view,perspective},width){
+function camera(bodies,bounds,{frame,view,perspective,clash},width){
  const eye=look[view],up=eye.z===1?unit(0,1,0):eye.z===-1?unit(0,-1,0):unit(0,0,1);
  const right=up.cross(eye).normalize();
  const vertical=eye.clone().cross(right);
@@ -34,7 +34,13 @@ function camera(bodies,bounds,{frame,view,perspective},width){
   minX=Math.min(minX,x);maxX=Math.max(maxX,x);
   minY=Math.min(minY,y);maxY=Math.max(maxY,y);
  }
- if(frame){
+ if(clash){
+  // Use projected extents. A thin collision may be several millimetres
+  // deep yet only a few hundredths wide in a top view.
+  for(let i=0;i<clash.length;i+=3)include(new Vector3().fromArray(clash,i));
+  const pad=Math.max(.05,Math.max(maxX-minX,maxY-minY)*.45);
+  minX-=pad;minY-=pad;maxX+=pad;maxY+=pad;
+ }else if(frame){
   for(let i=0;i<8;i++)include(new Vector3(
    i&1?bounds.max.x:bounds.min.x,i&2?bounds.max.y:bounds.min.y,i&4?bounds.max.z:bounds.min.z));
  }else{
@@ -229,7 +235,7 @@ function drawBody(body,target,cam,width,section,floor,shadow){
  }
 }
 
-function composite(solid,glass,shadow,width){
+function composite(solid,glass,shadow,width,mask){
  const size=width/2,out=new Uint8Array(4*size*size);
  if(shadow)blur(shadow,width,Math.round(width*.012));
  const {depth,rgba}=solid;
@@ -241,6 +247,10 @@ function composite(solid,glass,shadow,width){
   const total=[0,0,0];
   for(let j=0;j<4;j++){
    const px=x+(j&1),py=y+(j>>1),k=py*width+px,index=k*4,z=depth[k];
+   if(mask?.[k]){
+    total[0]+=255;total[1]+=18;total[2]+=85;
+    continue;
+   }
    let shade=1,highlight=0;
    const blank=z===-Infinity;
    if(blank){
@@ -281,5 +291,15 @@ export function rasterize(bodies,bounds,options){
  for(const body of bodies){
   drawBody(body,body.transparent?glass:solid,cam,width,options.section,bounds.min.z,body.transparent?undefined:shadow);
  }
- return composite(solid,glass,shadow,width);
+ // Project the measured intersection through both parts. Deliberately
+ // ignore depth so a buried collision remains visible from either side.
+ const {clash}=options;
+ let mask;
+ if(clash){
+  mask=new Uint8Array(width*width);
+  const mark=k=>{mask[k]=1;};
+  const vertex=i=>cam.screen(new Vector3().fromArray(clash,i));
+  for(let i=0;i<clash.length;i+=9)triangle(vertex(i),vertex(i+3),vertex(i+6),width,mark);
+ }
+ return composite(solid,glass,shadow,width,mask);
 }

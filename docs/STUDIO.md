@@ -38,6 +38,8 @@ node apps/cli/crispcad.mjs animate examples/engineering/enclosure.cadcode /tmp/i
 node apps/cli/crispcad.mjs render examples/engineering/enclosure.cadcode /tmp/lid-seated.png --studio --path install --at 0.5
 ```
 
+To inspect a collision from a path report, use [the projected intersection view](MECHANICAL-REVIEW.md#inspect-a-blocked-pose) with `--clash a,b`.
+
 For a sequence of studio views, pass the same numeric bounds for every frame. In this example `geometry` is the kernel evaluation of the original `doc`. The `motion` map contains world-space changes from that original pose. Reusing the original meshes avoids compounding the previous frame's motion. The renderer also moves the display meshes and the wire anchors with their owning parts.
 
 ```js

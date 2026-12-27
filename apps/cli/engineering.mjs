@@ -9,6 +9,7 @@ import {readPortableHistory} from '@brickwright/cad-history';
 import {createGeometryKernel} from '@brickwright/cad-geometry';
 import {loadScript,reviewAssembly,readText,requireThat} from './assembly-script.mjs';
 import {mechanical} from './mechanical.mjs';
+import {moved} from './mechanical-sweep.mjs';
 import {reviewPath,planPath} from './motion-path.mjs';
 import {animatedPng,planAnimation,frameMotion} from './animation.mjs';
 import {manufacture,kit} from './manufacture.mjs';
@@ -19,12 +20,12 @@ export const help=()=>[
  'variants <source.cadcode> --vary name=1,2,3 [--vary ...] [--mechanical] [--sweep-all]',
  'validate <project> --mechanical [--checks file.json]',
  'clearance <project> [--sweep-all | --joint id] [--range min,max] [--clearance mm] [--steps n]',
- 'clearance <project> --path name|file.json [--steps n] [--clearance mm]',
+ 'clearance <project> --path name|file.json [--steps n] [--clearance mm] [--adaptive [--budget n] [--tolerance mm]]',
  'clearance <project> --scenario name|file.json [--every n] [--clearance mm] [--cache directory] [--plot file.svg]',
  'simulate <project> --scenario name|file.json [--cache directory] [--analytic] [--trace-every n] [--plot file.svg]',
  'manufacture <project> [--printer prusa-mini] [--min-wall mm] [--max-bridge mm] [--max-overhang deg] [--nozzle mm] [--spacing mm] [--gauges file.json]',
  'export <project> --kit [--out file.zip] [--objects a,b] [--notes text] [--non-commercial]',
- 'render <project> [file.png] --studio [--path name|file.json --at fraction] [--section z] [--perspective] [--transparent a,b] [--explode factor]',
+ 'render <project> [file.png] --studio [--path name|file.json --at fraction [--clash a,b]] [--section z] [--perspective] [--transparent a,b] [--explode factor]',
  'explode <project> [file.png] [--size px] [--views iso,front]',
  'animate <project> <directory> (--joint id [--range min,max] | --scenario name | --path name|file.json) [--frames n] [--fps n] [--size px]',
 ].map(line=>{
@@ -89,6 +90,19 @@ async function images(verb,kernel,out,doc,geometry,v,objects,scenario,pathSpec){
    const {motion,values}=planPath(doc,geometry,pathSpec).pose(fraction);
    opts.motion=frameMotion(motion);
    location={path:v.path,fraction,values};
+   if(v.clash!==undefined){
+    const pair=csv(v.clash);
+    requireThat(pair.length===2&&new Set(pair).size===2&&!objects&&!opts.perspective&&
+     opts.section===undefined&&!opts.explode,'clash-options');
+    const bodies=pair.map(id=>geometry.bodies.find(b=>b.id===id&&!b.hole&&!b.reference&&b.indices.length));
+    requireThat(bodies.every(Boolean),'clash-pair',{pair});
+    const result=kernel.interference(bodies.map(b=>moved(b,motion.get(b.id))),{shapes:true});
+    requireThat(result.interfering.length,'no-clash',{pair,fraction});
+    const {triangles,...clash}=result.interfering[0];
+    location.clash=clash;
+    opts.objectIds=pair;
+    opts.clash=triangles;
+   }
   }
   for(const view of views){
    const path=views.length===1?out:stem(out)+'-'+view+'.png';
@@ -126,8 +140,8 @@ async function images(verb,kernel,out,doc,geometry,v,objects,scenario,pathSpec){
 
 export async function engineering(argv){
  const options={};
- for(const name of ['mechanical','sweep-all','studio','perspective','kit','non-commercial','dry-run','analytic','help'])options[name]={type:'boolean'};
- for(const name of ['locale','out','path','at','every','trace-every','plot','printer','min-wall','max-bridge','max-overhang','nozzle','spacing','gauges','checks','scenario','cache','views','size','section','explode','transparent','objects','frames','fps','joint','range','steps','clearance','notes'])options[name]={type:'string'};
+ for(const name of ['mechanical','sweep-all','studio','perspective','kit','non-commercial','dry-run','analytic','adaptive','help'])options[name]={type:'boolean'};
+ for(const name of ['locale','out','path','at','clash','budget','tolerance','every','trace-every','plot','printer','min-wall','max-bridge','max-overhang','nozzle','spacing','gauges','checks','scenario','cache','views','size','section','explode','transparent','objects','frames','fps','joint','range','steps','clearance','notes'])options[name]={type:'string'};
  for(const name of ['set','vary'])options[name]={type:'string',multiple:true,default:[]};
  const {values:v,positionals:[verb,file,target,...extra]}=parseArgs({args:argv,allowPositionals:true,options});
  requireThat(!v.locale||['en','de'].includes(v.locale),'locale');
@@ -143,9 +157,9 @@ export async function engineering(argv){
  const print='printer min-wall spacing gauges objects max-bridge max-overhang nozzle';
  const allowed={
   build:'out dry-run',variants:'vary mechanical sweep-all',validate:motion,
-  clearance:hasPath?'path steps clearance':v.scenario!==undefined?dynamics+' every clearance':motion,
+  clearance:hasPath?'path steps clearance adaptive budget tolerance':v.scenario!==undefined?dynamics+' every clearance':motion,
   simulate:dynamics,manufacture:print,export:print+' out kit notes non-commercial',
-  render:hasPath?view+' path at':view,explode:view,
+  render:hasPath?view+' path at clash':view,explode:view,
   animate:view+' frames fps '+(hasPath?'path':'joint range scenario analytic cache'),
  };
  requireThat(Object.hasOwn(allowed,verb),'command');
@@ -198,7 +212,8 @@ export async function engineering(argv){
   }
   requireThat(pathSpec?.tracks,'path-format');
   if(verb==='clearance'){
-   const options={};
+   requireThat(v.budget===undefined||v.budget.trim(),'path-refinement');
+   const options={adaptive:v.adaptive,budget:numeric(v.budget),tolerance:numeric(v.tolerance)};
    if(v.steps!==undefined)options.steps=Number(v.steps);
    if(v.clearance!==undefined){
     requireThat(v.clearance.trim(),'path-clearance');

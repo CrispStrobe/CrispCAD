@@ -57,7 +57,56 @@ A body track prescribes exactly one loose part's pose, even for an installed par
 
 `--steps` sets intervals **per segment**, default 12. The two-segment example checks 25 poses including the shared corner once. Each pose compares every solid pair, including connected parts. The thresholds are 0.001 mm³ of overlap and an optional gap in mm (`gapMm` or `--clearance`). Limits are 64 solids, 12,001 samples and 150,000 pair tests. The report groups hits by pair and kind. It gives the first and last observed sample (zero-based), hit count, and the worst sample's fraction, track values in declaration order and measured overlap or gap. Hits may be intermittent.
 
-**Sampling can miss a collision.** A passing path has `continuous:false`. For repetitive motion, check multiple positions within a tooth pitch or thread turn. Avoid sampling only at equivalent orientations. Animation chooses its own frame count, includes each keyframe, and records the fraction and values per image in `frames.json`. Rendering alone does no collision checking.
+**Sampling can miss a collision.** A passing fixed-sample path has `continuous:false`. For repetitive motion, check multiple positions within a tooth pitch or thread turn. Avoid sampling only at equivalent orientations. Animation chooses its own frame count, includes each keyframe, and records the fraction and values per image in `frames.json`. Rendering alone does no collision checking.
+
+## Between path samples
+
+Add `--adaptive` to check the intervals between prescribed poses. This is most useful when a moving feature is small relative to a step, or a full turn brings a part back to its starting orientation.
+
+```sh
+cli=apps/cli/crispcad.mjs
+src=examples/engineering
+node "$cli" clearance "$src/clock.cadcode" --path index --adaptive
+node "$cli" clearance "$src/enclosure.cadcode" --path install --steps 1 --adaptive
+node scripts/review-mechanisms.mjs --adaptive clock enclosure differential lens planetary
+```
+
+For an automated gate require both `passed` and `continuous`. Ordinary sampling stays available and reports `continuous:false`. Adaptive failures exit with status 2. Invalid options exit with status 1.
+
+| Result | Meaning |
+| --- | --- |
+| `passed:true, continuous:true` | All sampled solid checks passed and every intervening pair interval was stationary or excluded by a geometric bound. |
+| `motion-interference` or `motion-clearance` | The solid check found an overlap or gap violation. A refined hit gives a reproducible `fraction` and `values`. Refinement stops after finding a witness for that pair. The witness can be anywhere in the contact interval. |
+| `path-unresolved` | The tool could neither exclude contact nor establish a violation within its limits. Both `passed` and `conclusive` are false. For a pair, `from` and `to` identify the largest remaining travel interval in path fractions. |
+
+The initial samples include all pairs and detect solid containment. For each interval, the checker holds one body fixed and cancels any common outer motion, such as a shared carrier. It bounds relative vertex acceleration through each hinge, gear, slide and screw. If the bound is `A` and the interval spans `h` of one linear segment, each vertex stays within `A h² / 8` of its chord. The convex hull of a triangle's two poses, expanded by that error, the requested gap and a 0.000001 mm numerical allowance, encloses the swept face. The checker uses a triangle bounding volume hierarchy and separating planes to exclude contact. It bisects uncertain intervals and checks intermediate poses with the solid kernel.
+
+`refinement` counts excluded intervals, stationary intervals, subdivisions (`splits`) and extra solid checks (`probes`). `--budget` allows 0–10,000 subdivisions across all pairs, default 2,048. `--tolerance` sets the positive residual travel limit in mm, default 0.001. Smaller tolerances allow more subdivision. Persistent tangency can remain unresolved. Other limits include depth 24, 100 million units of mesh work and 900,000 total coordinate and index entries. Missing faces in a spatial index preclude a positive conclusion for the affected motion.
+
+This check covers rigid, piecewise linear commands on the evaluated meshes, subject to the solid thresholds above and floating-point precision. It does not bound solver motion, deformations, machining error or deviations from the tessellation.
+
+### Inspect a blocked pose
+
+The following three clearance commands should fail. The clock uses nine intervals, the thread one half turn, and the enclosure one interval per installation stage. The initial samples miss all three clashes.
+
+```sh
+node "$cli" clearance "$src/clock.cadcode" --path "$src/failures/locked.json" --adaptive
+node "$cli" clearance "$src/lens.cadcode" --path "$src/failures/wrong.json" --adaptive
+node "$cli" clearance "$src/enclosure.cadcode" --path install --set latch=1 --steps 1 --adaptive
+```
+
+To inspect an overlap, pass the reported fraction to `--at` and the body IDs to `--clash`. The renderer recomputes the intersection, fits the projected volume and draws it in pink through both parts. The overlay shows the projection of all overlapping material, including buried surfaces. Use an orthographic view without explosion, section or object filters. A gap violation has no overlap volume to render.
+
+```sh
+node "$cli" render "$src/clock.cadcode" /tmp/tooth.png --path "$src/failures/locked.json" --at 0.22916666666666666 --clash escape,anchor --views top
+node "$cli" render "$src/lens.cadcode" /tmp/thread.png --path "$src/failures/wrong.json" --at 0.5 --clash barrel,retainer --views iso
+node "$cli" render "$src/enclosure.cadcode" /tmp/tab.png --path install --set latch=1 --at 0.375 --clash tray,lid --views right
+```
+
+| Stationary anchor | Reversed thread | Rigid tabs |
+| --- | --- | --- |
+| ![Escape tooth clipping a pallet](images/path-locked.png) | ![Helical overlap under the barrel wall](images/path-wrong.png) | ![Tabs catching the tray above the opening](images/path-install.png) |
+| 0.00128 mm³ at 1.65° input | 100.22 mm³ at −90° | 16.80 mm³ with the lid 6 mm above its seat |
 
 ## Optional checks
 

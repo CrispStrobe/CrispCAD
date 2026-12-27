@@ -1,0 +1,12 @@
+{
+  "steps": 9,
+  "tracks": [
+    {
+      "joint": "wind",
+      "values": [
+        0,
+        7.2
+      ]
+    }
+  ]
+}
