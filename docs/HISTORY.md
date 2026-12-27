@@ -11,6 +11,26 @@ Newest first.
 
 ## 2026-12-27
 
+### Planetary contacts and Robot Lab comparison
+
+The [planetary preset](MECHANICAL-REVIEW.md#planetary-preset-contacts) in
+`7bac5676` now filters the ring contacts already constrained through the
+sun. New sets use version 80 pair exclusions. Inserting a fragment
+remaps its pairs and keeps host settings. Previously the first insertion
+could copy stale body IDs and later insertions lost the exclusions.
+A fixed-ring profile went from 41.3 to 0.145 seconds for the first 151
+steps. All six planetary physics tests completed, including the three
+left pending in the last run. Nine selected assembly tests and three
+collision proxy tests passed. The core TypeScript build passed.
+
+The [Robot Lab comparison](ROBOT-LAB-COMPARISON.md) in the same commit
+covered 147 unique LEGO models in CrispWright cc930b032a. Its adapter
+repaired all 297 inertia substitutions. A separate slow hinge test lost
+motion in 16 of 28 cases. An in-memory correction recovered all 16.
+The six selected Robot Lab test files passed (47 tests). Replaying the
+older CAD transfer on the 22 bundled CAD projects reproduced the inertia
+substitution on 36 of 91 dynamic bodies. No CrispWright files changed.
+
 ### Small-part inertia, wrist calibration and coaxial reduction
 
 The [wrist study](ENGINEERING.md#wrist-inertia) (`3c0a9efc`) traced opposing
