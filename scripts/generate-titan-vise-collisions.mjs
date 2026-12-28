@@ -18,4 +18,3 @@ await generateRobotCollisionAssets({
   workpiece:({mesh,extrudedCandidates})=>extrudedCandidates(mesh),
  },
 });
-

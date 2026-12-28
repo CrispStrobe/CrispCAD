@@ -16,6 +16,16 @@ load below 15. Fix what fails, or record it as known with the reason.
   of another checkout was listening on 4391, and specs ran against that build without a word. Run with `CI=1` and a port of
   your own (`lsof -i :<port> -sTCP:LISTEN` first), so Playwright starts the preview of the checkout under test.
 
+## Check a vendored SDK in Chromium
+
+After building the packages and [syncing the SDK](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09),
+run `node scripts/verify-brickwright-worker.mjs /path/to/CrispWright`.
+This reads the SDK and the Quasar, Titan and Cyclone archives from the host checkout's overlay.
+It starts a temporary loopback server and launches the shared Chromium. The worker loads the
+packaged geometry and physics engines. The check covers a short dial command, parking and
+restarting, one press cycle, the first clamp and one sweep. The GUI build and its touch
+and desktop checks are separate.
+
 ## On Colab CPU runtimes
 
 The 2026-12-15 runs used a small Python script per runtime that clones the commit,
@@ -24,6 +34,10 @@ installs Node 22, runs `npm ci`, `npx playwright install --with-deps chromium`, 
 JSON report. What was learned:
 - **Allocation is unreliable**: `colab new`/`colab run` for CPU, high-RAM or standard, often answer 503 for half an hour or more;
   at most three or four runtimes at once. Retry every one to two minutes.
+- On a fresh CPU runtime, check available RAM, disk and load before each heavy command. With 13 GB of RAM
+  the default Node 22 heap ran out during the production build. With more than 10 GB available,
+  `NODE_OPTIONS=--max-old-space-size=8192 npm run build` completed. Run tests after the build exits.
+  Check the shared browser store before installing Chromium and point Playwright at the existing executable.
 - **Standard runtimes have 2 vCPUs**: one browser and the preview already make a load of about 5 there, about one test a minute;
   that is not an unloaded machine. High-RAM runtimes have 8 vCPUs and 50 GB: two shards side by side stay well below 8.
 - **`colab run` dies with its client**: when the Mac was at load 400 the websocket dropped and two runs ended with "Connection
@@ -39,14 +53,14 @@ A browser test that fails with "Geometry exceeded 30 seconds" or a startup timeo
 ## Heavy work on a crowded Mac (owner, 2026-12-15)
 
 Several sessions share this Mac; its load reached 200 to 280 and its disk ran full twice on 2026-12-15.
-- **Before anything heavy** (full vitest, the browser suite, SDK, GUI or kernel builds): check `sysctl -n vm.loadavg` and
-  `df -h ~`. Above a load of about 20, or below about 5 GB free, wait or go elsewhere. One heavy command at a time,
+- **Before anything heavy** (full vitest, the browser suite, SDK, GUI or kernel builds): check `sysctl -n vm.loadavg`,
+  `memory_pressure -Q` and `df -h ~`. Above a load of about 20, or below about 5 GB free, wait or go elsewhere. One heavy command at a time,
   `caffeinate -i`, few workers (`--maxWorkers=2`).
 - **Fast internal disk** for active worktrees, node_modules and builds. **`/Volumes/PortableSSD/agent-work/crispcad`** only for
   things that need no fast access: test outputs and traces kept for later, finished builds that are only read, archives. The
   SSD is slower and shared.
 - **Elsewhere:** Colab CPU runtimes (`~/code/colab_usage.md`; `colab run` releases the VM itself; after any `colab new`, always
-  `colab stop`, then `colab sessions` must be empty and `colab usage` must show 0.00/hr). Kaggle only as CPU kernels, never GPU
+  `colab stop`, then verify that your runtime has disappeared from `colab sessions` and `colab usage`. Leave other sessions running). Kaggle only as CPU kernels, never GPU
   (`~/code/kaggle_usage.md`, a link to `/Volumes/backups`; copy in `kaggle_usage.vps-copy.md`); its CPU workers have no
   internet, so they suit self-contained jobs only. GitHub CI is free tier and already queued; CrispCAD's own Actions stay off.
   The VPS (`ssh vps`) for builds, with pushes at every checkpoint.

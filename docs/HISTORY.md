@@ -11,6 +11,70 @@ Newest first.
 
 ## 2026-12-28
 
+### SDK and catalog checks (P50, P51)
+
+The TypeScript packages, standalone web app, offline bundle and
+957-file browser SDK built on `ed9ba1ae`. Both collision generators
+reproduced their assets. All 68 robot presets passed the catalog checks
+with the documented TT motor exceptions. Regenerating the thumbnails
+left the file unchanged. `review-robots.mjs --out` also renders print
+layouts from above to expose parts hidden by the frame.
+
+All 71 CrispWright compatibility checks passed through document 110.
+Both source regeneration and repackaging the embedded documents reproduced
+the 22 projects and manifest exactly. Compared with the previous draft
+SDK update, only the CAD entries in Quasar, Titan and Cyclone changed.
+All nine pin tests and the Jolt, SDK and shared interaction checks passed.
+
+The [packaged worker check](TEST-RUNS.md#check-a-vendored-sdk-in-chromium)
+loaded the three archives in Chromium. Quasar parked, restarted and completed
+the 80 mm ejection and return. At 250 ms Titan’s opening measured 16.38 mm
+and Cyclone’s puck had travelled 20.53 mm along Y. The SDK and project
+changes are in draft [#3057](https://github.com/CrispStrobe/crispwright/pull/3057)
+and the stacked [#3058](https://github.com/CrispStrobe/crispwright/pull/3058).
+
+### Robot contact and sketch performance (P50)
+
+The full CPU run on `13d29d1f` passed 425 of 432 files. Three motion
+failures after the inertia correction led to [changes in Quasar, Titan and
+Cyclone](ROBOT-REDESIGN.md#motion-after-the-inertia-correction). They affect
+new models and their bundled projects. No project history was migrated.
+
+The remaining failures were time limits. `071f0cd5` bounds a partial arc
+by its endpoints and the cardinal directions it crosses. A long sketch
+with 2,270 curves took 676 ms to find enclosed areas on the earlier
+isolated Kaggle run and 369 ms with the tighter bounds. Tests include
+major arcs in both directions. On `726fb9d2`, all 75 sketch and Quasar
+cases passed and all ten Helios checks passed in isolation. The launch
+took 125 seconds with the original 180 second timeout.
+
+On `ed9ba1ae` the 117 focused tests passed on one Colab worker, including
+the two UNO drawings, all three revised mechanisms and all 22 electronics
+checks. The chassis test took 16.56 s, and the complete case script took
+64.51 s with the original 60 s limit on each exact request. These are
+targeted reruns of every failed file across two builds. The complete suite
+was run once before those fixes.
+
+### Startup recovery, views and mesh inspection (P50)
+
+A failed WebGL mount left a shadow root in front of the recovery controls.
+`eeef7e53` makes them visible and separates a corrupt autosave from a renderer
+failure. With a valid autosave the user can download the exact saved bytes
+and retry. The editor no longer offers to replace the project on that path.
+
+The first browser pass found two faulty checks. The wall reading shared a
+class with the deviation controls and navigation. The face toolbar test
+required a vertical stack even when the bars could only fit side by side.
+Screenshot review also found pale icons and an almost invisible next action
+in light mode. `eb165a94` uses the theme palette and tests the contrast,
+the 720 and 1,200 px layouts and restoration of the repair camera.
+
+Across the initial run and targeted reruns, 43 desktop and emulated iPad
+checks passed in Chromium. The keyboard-only shortcut case skips on touch.
+The local 3,214-triangle sample passed Next, Previous, Return to view, both
+deviation maps and the 1.2 mm wall screen. Apply produced 3,212 triangles.
+One Undo restored 3,214. Neither STL left the Mac.
+
 ### Inspect repaired surfaces and catch empty toolpaths (P27, P42)
 
 In `4f7de031` [mesh repair](MESH-REPAIR.md) measures sampled surface
@@ -40,8 +104,8 @@ Line colours follow the background and baseplate. The Show only this icon
 and compact desktop toolbar spacing changed. TypeScript, German message
 checks and 64 distinct focused Vitest cases passed across nine files.
 The local shared-browser check of the preceding repair UI verified the
-sample's markers, wall screening, Apply and Undo. Visual verification of
-the new controls and layout remains in [P50](PLAN.md).
+sample's markers, wall screening, Apply and Undo. The [subsequent browser pass](#startup-recovery-views-and-mesh-inspection-p50)
+covered the new controls and layout.
 
 ## 2026-12-27
 

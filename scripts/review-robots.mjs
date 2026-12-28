@@ -50,6 +50,8 @@ for(const {id} of robots){
   const base=join(values.out,id);
   writeFileSync(base+'.bcad',serializeDocument(doc));
   writeFileSync(base+'.png',renderBodies(display,'iso',440));
+  // A tall frame can hide loose parts behind it in the isometric view.
+  if(id.endsWith('-print'))writeFileSync(base+'.top.png',renderBodies(display,'top',440));
   for(const part of parts)writeFileSync(base+'.'+part.id+'.cadcode',doc.nodes[part.id].program.source);
  }
  if(values['write-previews'])previews[id]=Buffer.from(renderBodies(display,'iso',128)).toString('base64');

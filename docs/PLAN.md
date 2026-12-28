@@ -1,4 +1,4 @@
-# Plan: open tasks (checkpoint 2026-12-26)
+# Plan: open tasks (checkpoint 2026-12-28)
 
 This is the entry point for whoever continues. Read this file, then the repo's `AGENTS.md`. It holds only open, scoped
 tasks; finished work, commits and measurements are in [HISTORY.md](HISTORY.md) (a finished task keeps its P-number
@@ -31,7 +31,7 @@ Everything in `AGENTS.md` and in CRISPCAD-CONVERGENCE's handoff rules, in short:
 
 ## Heavy work on a crowded Mac (owner, 2026-12-15)
 
-- Before anything heavy (full vitest, browser suite, SDK, GUI or kernel builds) check `sysctl -n vm.loadavg` and `df -h ~`:
+- Before anything heavy (full vitest, browser suite, SDK, GUI or kernel builds) check `sysctl -n vm.loadavg`, `memory_pressure -Q` and `df -h ~`:
   above a load of ~20 or below ~5 GB free, wait or go elsewhere (Colab CPU, Kaggle CPU, the VPS). One heavy command at a
   time, `caffeinate -i`, `--maxWorkers=2`. A browser timeout at a load above ~15 is load: rerun alone before calling it a failure.
 - Fast internal disk for worktrees and builds; `/Volumes/PortableSSD/agent-work/crispcad` only for cold files. Clean up after
@@ -45,9 +45,9 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 | Order | Task | Note |
 |---|---|---|
-| 1 | P50 finish hidden bodies, views and drawing styles | first, S |
-| 2 | P51 the current `main` to TestFlight, the web app and CrispWright | after P50, S |
-| 3 | P52 parity: next gaps to Onshape and SketchUp | S to M each |
+| 1 | P51 the current `main` to TestFlight, the web app and CrispWright | S |
+| 2 | P53 sustained clamping and puck lift | independent, M |
+| 3 | P52 parity with Onshape and SketchUp | S to M each |
 | 4 | P47 Bambu Lab printers: try it on the A1 | needs the owner's printer |
 | 5 | P37 printed joints | waiting for test prints |
 | 6 | P2 BrickWright `main` gates | other sessions own most of it |
@@ -60,16 +60,12 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 ### Next
 
-**P50. Hidden bodies, saved views and drawing styles: finish (S).** On `main` since `650cbf30`; code in `packages/editor/src/view-state.ts`, `views-panel.ts`, `viewport.ts` (`applyStyle`, `setHidden`).
-- At a local load below 20, run `npx tsc -b && npm run -s build` and the full Vitest suite. Run `views`, `view-bars`, `keep-tool`, `split-tool` and `move-snap` on desktop and iPad in the shared Chromium. Check the 1280 × 720 toolbar layout, Views docking and Lines only contrast in both colour modes. Inspect the screenshots.
-- In the same browser pass, run `mesh-repair` and `printer-fits` for [repair inspection](MESH-REPAIR.md) and the [empty slice check](REPAIR-BENCHMARK.md). Verify navigating through marks and returning to the prior view on the local Gogo-Robo sample.
-
-**Done when** all pass and the screenshots of `views.spec.ts` look right on both.
-
-**P51. Publish the current `main` (S, after P50).** Three independent parts; 0.2.0, build 48 and CrispWright have neither patterns along a line nor P50.
+**P51. Publish the current `main` (S).** Three independent parts cover the web app, TestFlight and the editor in CrispWright.
 - *TestFlight build 49:* [IPAD.md](IPAD.md#testflight). Build number 48 is used. Sign only with the brickwright keychain, never the login keychain; launch it once in the simulator before uploading. **Done when** the build is `VALID`; submitting for App Review stays with the owner.
 - *Web app:* `npm run deploy:pages` ([RELEASING.md](RELEASING.md)).
-- *CrispWright:* new SDK by pull request ([sync procedure](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09)); round trip with `scripts/verify-brickwright.mjs`. Label `ci:browser`, or its CAD browser gates are skipped while everything is green. **Done when** merged and the pin is in the table above.
+- *CrispWright* — finish the integrated GUI build and browser checks for [#3057](https://github.com/CrispStrobe/crispwright/pull/3057) using the [sync procedure](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09). Retest the separate [Robot Lab changes](https://github.com/CrispStrobe/crispwright/pull/3058) on touch. The hosted CAD browser jobs require the `ci:browser` label. Check the browser results explicitly before merging. Update the table above when the SDK reaches CrispWright `main`.
+
+**P53. Stabilize [Titan and Cyclone under sustained contact](ROBOT-REDESIGN.md#limits-of-the-motion-checks).** Trace Titan past the first clamp while rotating and compare 200 and 400 Hz puck trajectories on Cyclone. Keep a regression for the stock staying on its pilot, the sliders respecting their limits and the puck remaining on the sorting surface through the sweep.
 
 **P52. Parity: next gaps (S to M each, independent).** Owner's goal: at least what CrispWright, Onshape and SketchUp can do.
 - Patterns along a line drawn on a face of a body, and pipes along one (both refuse it today). **Done when** both kernels follow the line and a change of the face, with tests.

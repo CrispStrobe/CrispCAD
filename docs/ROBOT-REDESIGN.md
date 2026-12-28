@@ -76,7 +76,7 @@ node apps/cli/crispcad.mjs render /tmp/robot-check/robot-atlas-forklift.bcad /tm
 node scripts/review-robots.mjs --write-previews
 ```
 
-The output includes each editable project, each evaluated view, the CAD Script source for each scripted root, and a JSON report. Rebuild packages after updating the preview asset. To edit a mechanism, change the part program in its editor module, update its collision candidates where supplied, then run its motion test and repeat the catalog check. For Scout, also run the kit generator.
+The output includes each editable project, each evaluated view, the CAD Script source for each scripted root, and a JSON report. Print layouts also have a `*.top.png` view. The isometric view hides the Quasar dial behind the upright and the Cyclone pucks behind the rails. Rebuild packages after updating the preview asset. To edit a mechanism, change the part program in its editor module, update its collision candidates where supplied, then run its motion test and repeat the catalog check. For Scout, also run the kit generator.
 
 The check requires positive volume, a single shell and a closed welded mesh for scripted parts. It checks print bed placement, tracer bounds and interference at the authored pose. It reports separately the original TT casing and shaft intersections in Scout, Atlas and Trident, about 0.076 mm³ on each side. The exception applies only to those exact body pairs below 0.1 mm³. Purchased motor geometry and licence records are retained. The check cannot establish clearance over continuous joint travel. The motion tests exercise specific commands in Jolt. Neither check substitutes for a physical build.
 
@@ -94,3 +94,15 @@ For the comparison we evaluated each CAD Script preset, applied density and mass
 | All 68 robot presets, including layouts | 244 | 63 | 0.485 ppm |
 
 Counts include repeated parts in different presets. The comparison isolates mass transfer. It does not evaluate motion or qualify collisions.
+
+## Motion after the inertia correction
+
+The 28 December test run exposed three mechanisms whose contacts changed with the corrected inertia. All three checks use the standard 5 ms Jolt step. A reported pose rotates the original world coordinates and then adds a translation. Tracking the translation alone can mistake spin for travel. The Titan and Cyclone tests now transform a point on the moving part at its actual starting position.
+
+- **Quasar** (`726fb9d2`). The ejector stopped at 59.04 mm. The square lower edge of the blank caught the exit detent. A CAD Script hull bevels both lower edges by 2 mm across the 11 mm width. The blank retains a flat top and has a volume of 1,056 mm³. The test requires the full 80 mm stroke, checks the blank centre against the dial edge before reversing and checks the return.
+- **Titan** (`1324bc78`). The stock moved off the pilot during indexing. The bed now uses convex prisms sliced at the socket ceiling, deck face and rail tops. The 76 bed pieces and 24 stock pieces preserve the pin and bore. Run `node scripts/generate-titan-vise-collisions.mjs --check` after rebuilding packages. The old test stopped short of contact. At 250 ms each jaw had travelled 16.81 mm from the 50 mm opening around 16 mm stock. The test checks the stock throughout that interval.
+- **Cyclone** (`ed9ba1ae`). The old puck used 135 convex pieces and the paddle stalled at 1.02°. The new CAD Script puck tapers from a 20 mm diameter to 16 mm at the top and needs one convex body. At 250 ms the paddle had turned 51.33° and the tracked point moved from 24 to 44.53 mm along Y. Run `node scripts/generate-cyclone-sorter-collisions.mjs --check` to verify the remaining custom shapes.
+
+### Limits of the motion checks
+
+A longer Titan trace still loses alignment when both slides keep pushing at 120 mm/s with a 25 N limit and the indexer keeps turning at 4.5 rad/s. Inspect the first steps past 250 ms with the same commands as the test. Watch slider limits as well as stock position. In a separate Cyclone trace at 400 Hz the puck centre rose to 21.26 mm at 250 ms, compared with 9.80 mm at 200 Hz. Check the vertical motion and the contact with the paddle before relying on a higher solver rate. These traces cover new presets. Previously saved projects keep their original definitions.
