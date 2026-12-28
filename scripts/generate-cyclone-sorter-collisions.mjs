@@ -14,10 +14,7 @@ await generateRobotCollisionAssets({
  targetPath:'packages/editor/src/robot-assets/cyclone-sorter-collisions.json',
  partPrograms:cycloneSorterPartPrograms,
  createPartDocument:createCycloneSorterPart,
- parts:['frame','bridge','shuttle','paddle','puck'],
- quantities:{frame:1,bridge:1,shuttle:1,paddle:1,puck:2},
- baseHulls:1, // Adafruit micro-servo 1143 casing
- customCandidates:{
-  puck:({simplifiedCandidates,mesh})=>simplifiedCandidates(mesh,.05),
- },
+ parts:['frame','bridge','shuttle','paddle'],
+ quantities:{frame:1,bridge:1,shuttle:1,paddle:1},
+ baseHulls:3, // Micro-servo casing and two convex pucks, each a single hull.
 });

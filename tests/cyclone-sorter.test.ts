@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {beforeAll,expect,it} from 'vitest';
+import {Quaternion,Vector3} from 'three';
 import {readFileSync} from 'node:fs';
 import initJolt from 'jolt-physics/debug-wasm-compat';
 import {createGeometryKernel,exportSTL,checkModelLibrarySTL} from '@brickwright/cad-geometry';
@@ -76,18 +77,25 @@ it('positions gantry A/B and sweeps puck-1 with servo C in Jolt physics simulati
  const prepared=await prepareDocumentCollisions(doc,geometry,kernel);
  const world=await createPhysicsWorld(doc,geometry,prepared,{J,ground:true,groundFriction:.25,groundRestitution:.05});
  try{
-  const puck0=world.pose('puck-1').positionMm;
+  // A pose rotates the original world coordinates around the origin.
+  // Track the centre of the puck so a spin in place cannot pass as travel.
+  const centre=localToWorldPoint([0,0,6],doc.nodes['puck-1'].transform);
+  const position=()=>{
+   const p=world.pose('puck-1');
+   return new Vector3(...centre).applyQuaternion(new Quaternion(...p.quaternion)).add(new Vector3(...p.positionMm));
+  };
+  const puck0=position();
 
   world.setSliderMotor('gantry-a',80,15);
   world.setSliderMotor('gantry-b',120,15);
   world.setHingeMotor('sweeper-c',3.5,.2);
   for(let i=0;i<50;i++)world.step(.005);
 
-  const puck1=world.pose('puck-1').positionMm;
+  const puck1=position();
   expect(world.sliderPosition('gantry-a')).toBeGreaterThan(5);
   expect(world.sliderPosition('gantry-b')).toBeGreaterThan(5);
-  expect(Math.abs(world.hingeAngle('sweeper-c')*180/Math.PI)).toBeGreaterThan(10);
-  expect(Math.hypot(puck1[0]-puck0[0],puck1[1]-puck0[1])).toBeGreaterThan(5);
+  expect(world.hingeAngle('sweeper-c')*180/Math.PI).toBeGreaterThan(10);
+  expect(puck1.y-puck0.y).toBeGreaterThan(5);
  }finally{
   world.dispose();
  }

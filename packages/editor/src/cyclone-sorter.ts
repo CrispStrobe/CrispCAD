@@ -123,11 +123,9 @@ let bladeLighten=union(
 return subtract(body,
   ${cuts(['socket','screwBore','countersink','bladeLighten'])});`),
 
- puck:program(`// Flat-bottomed PLA sorting puck with recessed top finger grip ring and center fiducial.
-let body=move([0,0,6],cylinder(10,12,24));
-let gripRing=move([0,0,11.4],subtract(cylinder(7.8,1.8,24),cylinder(4.6,2.4,20)));
-let fiducial=move([0,0,11.6],cylinder(1.4,1.2,16));
-return subtract(body,gripRing,fiducial);`),
+ puck:program(`// Flat foot and a tapered rim around a 16 mm top face.
+let rim=move([0,0,10],cylinder(8,4,20));
+return hull(move([0,0,5],cylinder(10,10,20)),rim);`),
 
  fit:program(`// Five-step servo spline & M2/M3 clearance coupon (0.15, 0.25, 0.35, 0.45, 0.55 mm).
 let bar=hull(move([-32,0,2],cylinder(11,4,24)),move([32,0,2],cylinder(11,4,24)));
