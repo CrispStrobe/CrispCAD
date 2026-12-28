@@ -9,6 +9,37 @@ decisions are in [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md); document ve
 
 Newest first.
 
+## 2026-12-29
+
+### Robot Lab replay sampling and the integrated editor (P51)
+
+[CrispWright draft #3058](https://github.com/CrispStrobe/crispwright/pull/3058)
+adds `--compare-steps` to `scripts/review-robot-replay.mjs --scenario FILE`
+in `c741366991`. It compares the selected recording with every 5 ms
+pose in one simulation. The edited crane's default preview came
+1.521 ms later than the every-step preview. At 1 Hz the difference
+grew to 588.204 ms.
+
+The long 200 Hz excavator run exposed two exhausted body pairs and
+three ground contacts with uncertain start times. In `ce875bb7a8`
+the checker reuses interval proofs at endpoints and checks round
+parts against fixed box faces. All ten stock recordings matched
+independent 200 Hz runs with zero unresolved checks. The long
+standard scan fell from 221,878 probes to 111,039. All observed
+hit times and part identities were preserved within each schedule.
+
+Production verification used CrispWright `main` at `62ae77582c`
+and the SDK from CrispCAD `5205377e` (document version 110).
+The rebuilt editor passed 131 focused checks, four worker tests,
+both touch runs, dependency scope, boot payload, 957 SDK file
+digests and 22 project hashes. The first desktop Robots-to-CAD
+run timed out. After `2d4c590d82` added a wait for Code to mount
+and checked preference persistence, desktop and iPad emulation
+both passed. The other five CAD variants and the Quasar, Titan and
+Cyclone programs passed on the first build. Both builds reported
+webpack size warnings. The later 386DX drive update was outside
+the tested tree.
+
 ## 2026-12-28
 
 ### Patterns, pipes and sweeps along lines drawn on a face (v113), and P52 parity audit
