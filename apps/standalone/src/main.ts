@@ -86,11 +86,21 @@ async function record(document:CadDocument,label:string,parentId?:string){
  try{const store=await historyStore;const revision=await store.append(document,label,parentId);flushLocalSnapshot();if(token===saveToken){badge.textContent=localCacheFailed?t`Iteration ${revision.serial} saved · workspace cache unavailable`:t`Saved · iteration ${revision.serial}`;badge.title=badge.textContent;badge.className='';await historyUI.refresh(document.id,revision.id);}scheduleLibrarySave(document.id,error=>{badge.textContent=t`Library file save failed: ${String(error)}`;badge.title=badge.textContent;badge.className='error';});}
  catch(error){if(token===saveToken){badge.textContent=t('History save failed · keep this window open');badge.title=badge.textContent;badge.className='error';}throw error;}
 }
-let initial: CadDocument | undefined; let failedRaw: string | null = null;
-try { const raw = localStorage.getItem(STORAGE_KEY); if (raw) { failedRaw = raw; initial = parseDocument(raw); failedRaw = null; badge.textContent = t('Restored local project'); } } catch (error) {
-  if (failedRaw !== null) recovery(error, failedRaw); else { badge.textContent = t('Local storage unavailable · save files to keep your work'); badge.className = 'error'; start(); }
+function openAutosave() {
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(STORAGE_KEY); }
+  catch {
+    badge.textContent = t('Local storage unavailable · save files to keep your work');
+    badge.className = 'error';
+  }
+  if (raw === null) { start(); return; }
+  let doc: CadDocument;
+  try { doc = parseDocument(raw); }
+  catch (error) { recovery(error, raw, true); return; }
+  badge.textContent = t('Restored local project');
+  start(doc, raw);
 }
-if (!root.childElementCount) start(initial);
+openAutosave();
 void initializeLibrary().catch(error=>{badge.textContent=t`Library file recovery/save failed: ${String(error)}`;badge.title=badge.textContent;badge.className='error';});
 async function prepareToClose(){
   let active:Element|null=document.activeElement;
@@ -102,7 +112,7 @@ async function prepareToClose(){
   await flushLibrary();
 }
 if(window.brickwrightDesktop)window.brickwrightPrepareToClose=prepareToClose;
-function start(doc?: CadDocument) {
+function start(doc?: CadDocument, backup: string | null = null) {
   root.replaceChildren();
   try {
     editor = mountCadEditor(root, {
@@ -140,14 +150,47 @@ function start(doc?: CadDocument) {
       onError() { /* The editor displays operation failures without replacing the host's save status. */ },
     });
     lastSave=record(editor.session.state.document,'Opened model');void lastSave.catch(()=>{});
-  } catch (error) { recovery(error, null); }
+  } catch (error) { recovery(error, backup, false); }
 }
-function recovery(error: unknown, raw: string | null) {
-  root.replaceChildren(); const panel = document.createElement('section'); panel.className = 'recovery';
-  const title = document.createElement('h1'); title.textContent = raw ? t('Your saved project needs recovery') : t('The 3D editor could not start');
-  const info = document.createElement('p'); info.textContent = `${error instanceof Error ? error.message : error}${raw ? t('. Your saved data has not been overwritten.') : t('. WebGL 2 and WebAssembly are required.')}`; panel.append(title, info);
-  if (raw) { const save = document.createElement('button'); save.textContent = t('Download saved data'); save.onclick = () => { void download({ name: 'brickwright-cad-recovery.json', bytes: new TextEncoder().encode(raw), mime: 'application/json' }); }; panel.append(save); }
-  const fresh = document.createElement('button'); fresh.textContent = t('Start fresh'); fresh.onclick = () => { if (!confirm(t('Replace the local autosave? Download any recoverable data first.'))) return; try { localStorage.removeItem(STORAGE_KEY); } catch {} start(); }; panel.append(fresh); root.append(panel);
+function recovery(error: unknown, raw: string | null, invalidProject: boolean) {
+  // The renderer can fail after attaching a shadow root. Without a slot the
+  // host's recovery controls would be present but invisible.
+  root.shadowRoot?.replaceChildren(document.createElement('slot'));
+  root.dataset.state = 'recovery';
+  const panel = document.createElement('section');
+  panel.className = 'recovery';
+  const title = document.createElement('h1');
+  title.textContent = invalidProject ? t('Your saved project needs recovery') : t('The 3D editor could not start');
+  const info = document.createElement('p');
+  info.setAttribute('role','alert');
+  info.textContent = String(error instanceof Error ? error.message : error)
+    + (invalidProject ? t('. Your saved data has not been overwritten.') : t('. WebGL 2 and WebAssembly are required.'));
+  panel.append(title, info);
+  if (raw !== null) {
+    const save = document.createElement('button');
+    save.textContent = t('Download saved data');
+    save.onclick = async () => {
+      try { await download({name:'brickwright-cad-recovery.json',bytes:new TextEncoder().encode(raw),mime:'application/json'}); }
+      catch (failure) { info.textContent = failure instanceof Error ? failure.message : String(failure); }
+    };
+    panel.append(save);
+  }
+  if (invalidProject) {
+    const fresh = document.createElement('button');
+    fresh.textContent = t('Start fresh');
+    fresh.onclick = () => {
+      if (!confirm(t('Replace the local autosave? Download any recoverable data first.'))) return;
+      // Only a successful mount may replace the old autosave through record().
+      start(undefined, raw);
+    };
+    panel.append(fresh);
+  } else {
+    const retry = document.createElement('button');
+    retry.textContent = t('Retry');
+    retry.onclick = () => location.reload();
+    panel.append(retry);
+  }
+  root.replaceChildren(panel);
 }
 const help = document.querySelector<HTMLDialogElement>('#help-dialog')!;
 hostActions.querySelector('#help')!.addEventListener('click', () => help.showModal()); document.querySelector('#close-help')!.addEventListener('click', () => help.close());

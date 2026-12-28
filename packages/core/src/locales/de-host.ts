@@ -61,6 +61,7 @@ export const messages: Record<string,string> = {
   "Your saved project needs recovery": "Ihr gespeichertes Projekt muss wiederhergestellt werden",
   "The 3D editor could not start": "Der 3D-Editor konnte nicht gestartet werden",
   "Download saved data": "Gespeicherte Daten herunterladen",
+  "Retry": "Erneut versuchen",
   "Start fresh": "Neu beginnen",
   "Replace the local autosave? Download any recoverable data first.": "Lokale automatische Speicherung ersetzen? Laden Sie zuerst wiederherstellbare Daten herunter.",
   "License notices could not be read": "Lizenzhinweise konnten nicht gelesen werden",
