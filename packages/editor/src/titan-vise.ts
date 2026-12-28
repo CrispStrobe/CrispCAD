@@ -1,3 +1,4 @@
+import candidates from './robot-assets/titan-vise-collisions.json' with {type:'json'};
 import {splineGauge} from './robot-parts.js';
 import {addRobotElectronics} from './robot-electronics.js';
 // SPDX-License-Identifier: BSD-3-Clause
@@ -84,6 +85,7 @@ const colors:Record<TitanVisePart,string>={
 };
 
 function addPart(doc:CadDocument,part:TitanVisePart,id:string,position:Vec3,rotation:Vec3=[0,0,0],motion:'dynamic'|'static'='dynamic',friction=.35){
+ const contact=part==='rotaryBed'||part==='workpiece'?candidates.records[part]:undefined;
  const node:SolidNode={
   id,
   name:t(names[part]),
@@ -91,7 +93,7 @@ function addPart(doc:CadDocument,part:TitanVisePart,id:string,position:Vec3,rota
   program:structuredClone(titanVisePartPrograms[part]),
   transform:{...identityTransform(),position,rotation},
   color:colors[part],
-  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction,restitution:.1,sourcePreset:TITAN_VISE_ID},
+  physics:{...defaultPartPhysics(),motion,densityKgM3:1240,material:'plastic',friction,restitution:.1,sourcePreset:TITAN_VISE_ID,...(contact?{collisionAssembly:structuredClone(contact.hulls)}:{})},
  };
  doc.nodes[id]=node;
  doc.roots.push(id);

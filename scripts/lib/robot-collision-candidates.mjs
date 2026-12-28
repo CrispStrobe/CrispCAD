@@ -25,6 +25,7 @@ export async function generateRobotCollisionAssets({
  quantities,
  baseHulls=0,
  customCandidates,
+ customMethod,
 }){
  if(mode!=='--write'&&mode!=='--check')throw Error('Expected --write or --check');
  const wasmBinary=readFileSync('node_modules/manifold-3d/manifold.wasm');
@@ -126,7 +127,7 @@ export async function generateRobotCollisionAssets({
    source:{
     codeSHA256:hash(partPrograms[part].source),
     method:customCandidates?.[part]
-     ?'Planar/layered 12-facet convex prism candidates, live source CSG qualification'
+     ?customMethod??'Planar/layered 12-facet convex prism candidates, live source CSG qualification'
      :'Reduced facet count, Manifold simplify(0.05 mm), convex partition, live source CSG qualification',
    },
    certificate:checked.certificate,

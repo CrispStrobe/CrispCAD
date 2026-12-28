@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {beforeAll,expect,it} from 'vitest';
+import {Quaternion,Vector3} from 'three';
 import {readFileSync} from 'node:fs';
 import initJolt from 'jolt-physics/debug-wasm-compat';
 import {createGeometryKernel,exportSTL,checkModelLibrarySTL} from '@brickwright/cad-geometry';
@@ -80,16 +81,26 @@ it('rotates indexer A and clamps opposing jaws B/C onto workpiece in Jolt physic
  const world=await createPhysicsWorld(doc,geometry,prepared,{J,ground:true,groundFriction:.6,groundRestitution:.05});
  try{
   world.setHingeMotor('indexer-a',4.5,.25);
-  for(let i=0;i<20;i++)world.step(.005);
-
-  world.setSliderMotor('jaw-left-b',120,25);
-  world.setSliderMotor('jaw-right-c',120,25);
-  for(let i=0;i<25;i++)world.step(.005);
-
-  expect(Math.abs(world.hingeAngle('indexer-a')*180/Math.PI)).toBeGreaterThan(10);
-  expect(world.sliderPosition('jaw-left-b')).toBeGreaterThan(8);
-  expect(world.sliderPosition('jaw-right-c')).toBeGreaterThan(8);
-  expect(world.pose('workpiece').positionMm[2]).toBeGreaterThan(-2);
+  // The pose is a transform on world coordinates. Its translation alone
+  // is not the centre of the stock when the workpiece rotates.
+  const centre=localToWorldPoint([0,0,9],doc.nodes.workpiece.transform);
+  for(let i=0;i<50;i++){
+   if(i===20){
+    world.setSliderMotor('jaw-left-b',120,25);
+    world.setSliderMotor('jaw-right-c',120,25);
+   }
+   world.step(.005);
+   const p=world.pose('workpiece');
+   const point=new Vector3(...centre).applyQuaternion(new Quaternion(...p.quaternion)).add(new Vector3(...p.positionMm));
+   expect(Math.hypot(point.x,point.y)).toBeLessThan(.4); // 3 mm bore over a 2.6 mm pilot
+   expect(Math.abs(point.z-50)).toBeLessThan(.25);
+  }
+  expect(world.hingeAngle('indexer-a')*180/Math.PI).toBeGreaterThan(60);
+  // 25 closing steps stop short of contact. At 30 the jaws have
+  // reached the 16 mm workpiece from their initial 50 mm opening.
+  const left=world.sliderPosition('jaw-left-b'),right=world.sliderPosition('jaw-right-c');
+  expect(Math.abs(left-right)).toBeLessThan(.2);
+  expect(Math.abs(50-left-right-16)).toBeLessThan(.5);
  }finally{
   world.dispose();
  }
