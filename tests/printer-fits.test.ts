@@ -196,4 +196,28 @@ describe('the brick fits keep their former ids and names (before document versio
   expect(()=>parsePrinterProfileJson('not json')).toThrow(/Invalid printer profile file/);
   expect(()=>parsePrinterProfileJson(JSON.stringify({format:'other',version:1,profile:{}}))).toThrow(/Invalid printer profile file/);
  });
+ it('supports the thread-clearance fit, its M16x3 printable coupon, and document version 111 gating',()=>{
+  const fit=findFit('Thread clearance')!;
+  expect(fit.id).toBe('thread-clearance');
+  const values=couponValues(fit,fit.assumedMm),source=couponSource(fit,values);
+  expect(values).toEqual([0.1,0.15,0.2,0.25,0.3]);
+  const s=createCadSession(),runner=createCommandRunner(s);
+  runner.run('printer add "A1" from bambu-a1-pla');
+  const added=runner.run('printer coupon "Thread clearance"');
+  expect(added.output).toMatch(/0\.1 mm, 0\.15 mm, 0\.2 mm, 0\.25 mm, 0\.3 mm/);
+  expect(s.state.document.version).toBe(111);
+  const couponBody=kernel.evaluate(s.state.document).bodies[0];
+  expect(couponBody.volume).toBeGreaterThan(15000);
+  expect(source).toContain('angle: 90');
+  runner.run('printer pick thread-clearance 0.25');
+  expect(s.state.document.printers!.profiles[0].fits['thread-clearance']).toMatchObject({value:0.25,source:'measured'});
+  const json=serializeDocument(s.state.document);
+  expect(()=>parseDocument(JSON.stringify({...JSON.parse(json),version:110}))).toThrow(/version 111/);
+  const scriptOnly=createCadSession();
+  scriptOnly.addCode(program('param gap: mm = 0.2 fit "Thread clearance";\nreturn box(10, 10, 10);'),'Box');
+  expect(scriptOnly.state.document.version).toBe(111);
+  const sj=serializeDocument(scriptOnly.state.document);
+  expect(()=>parseDocument(JSON.stringify({...JSON.parse(sj),version:110}))).toThrow(/version 111/);
+  s.dispose();scriptOnly.dispose();
+ },120_000);
 });

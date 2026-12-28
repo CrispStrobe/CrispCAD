@@ -17,6 +17,7 @@
  */
 import {t} from './i18n.js';
 import type {CadDocument} from './document.js';
+import {PRINTABLE_THREAD_DOCUMENT_VERSION} from './document-version.js';
 import type {CodeProgram} from './code.js';
 import type {CadSession} from './session.js';
 import {commandTokens} from './command-arguments.js';
@@ -76,6 +77,8 @@ export const PRINTER_FITS:readonly FitDefinition[]=Object.freeze([
  {id:'twist-lock',name:'Twist lock play',kind:'play',nominalMm:0,assumedMm:.25,coupon:{count:5,step:.05,sides:96,depth:0,axis:'z'},description:'Around the boss and lugs of a twist lock'},
  {id:'print-in-place',name:'Print-in-place gap',kind:'play',nominalMm:0,assumedMm:.3,coupon:{count:5,step:.05,sides:64,depth:0,axis:'z'},description:'Between parts printed in place, such as hinge knuckles'},
  {id:'dovetail',name:'Dovetail play',kind:'play',nominalMm:0,assumedMm:.15,coupon:{count:5,step:.05,sides:0,depth:0,axis:'z'},description:'Around a dovetail rail in its groove'},
+ // Per-side flank clearance for printed screw threads (document version 105).
+ {id:'thread-clearance',name:'Thread clearance',kind:'play',nominalMm:0,assumedMm:.2,coupon:{count:5,step:.05,sides:72,depth:10,axis:'z'},description:'Per-side flank clearance for printed screw threads'},
 ]);
 /** Whether a value suits a fit: near the nominal size, or a play of 0.05 to 1 mm. */
 export const fitValueOk=(fit:FitDefinition,value:number)=>Number.isFinite(value)&&(fit.kind==='play'?value>=.05&&value<=1:Math.abs(value-fit.nominalMm)<=Math.max(1,fit.nominalMm*.1));
@@ -93,6 +96,8 @@ export function needsBrickFitVersion(name:string):boolean{
  const fit=findFit(name),key=name.trim().toLowerCase();
  return !!fit?.formerId&&key!==fit.formerId&&!fit.formerNames!.some(n=>n.toLowerCase()===key);
 }
+/** Whether a fit named so needs document version 105 (`thread-clearance`). */
+export const needsThreadFitVersion=(name:string):boolean=>findFit(name)?.id==='thread-clearance';
 /** Stores a fit's value in a profile under its current id; a value kept under the former id goes. */
 export function storeFitValue(profile:Pick<PrinterProfile,'fits'>,fit:FitDefinition,value:FitValue){
  profile.fits[fit.id]=value;
@@ -158,6 +163,7 @@ export function checkPrinterSettings(doc:CadDocument){
    if(fit?.formerId&&Object.hasOwn(p.fits,fit.id)&&Object.hasOwn(p.fits,fit.formerId))throw bad(`${p.id}.${id}`);
    if(fit?.formerId&&id===fit.id&&(doc.version as number)<BRICK_FIT_DOCUMENT_VERSION)throw new Error(t('The brick fits under their new names need document version 73'));
    if(!fit||!record(f)||Object.keys(f).some(k=>!['value','source','date'].includes(k))||typeof f.value!=='number'||!fitValueOk(fit,f.value)||(f.source!=='measured'&&f.source!=='assumed')||f.date!==undefined&&!dateOk(f.date))throw bad(`${p.id}.${id}`);
+   if(fit.id==='thread-clearance'&&(doc.version as number)<PRINTABLE_THREAD_DOCUMENT_VERSION)throw new Error(t('The thread clearance fit needs document version 111'));
    if(fit.kind==='play'&&(doc.version as number)<JOINT_FITS_DOCUMENT_VERSION)throw new Error(t('The plays of printed joints need document version 71'));
   }
  }
@@ -221,6 +227,19 @@ export function couponSource(fit:FitDefinition,values:readonly number[]):string{
  // A joint's play: the joint itself at each play, made like the real part (print-joints.ts).
  const joint=jointKindOfFit(fit.id);
  if(joint)return jointCouponSource(joint,couponValuesOf(joint,values[Math.floor(values.length/2)]),values);
+ if(fit.id==='thread-clearance'){
+  const pitch=24,band=6,depth=fit.coupon.depth,sides=fit.coupon.sides,width=pitch*values.length;
+  const boltGap=Math.max(.05,Math.min(...values)),x=(i:number)=>n(pitch/2+i*pitch);
+  const holes=values.map((v,i)=>`move([${x(i)}, 0, 0], thread(16, 3, ${n(depth)}, {type: "internal", angle: 90, clearance: ${n(Math.max(0,2*v-boltGap))}, ends: "both", segments: ${sides}}))`).join(', ');
+  const labels=values.map((v,i)=>`move([${x(i)}, ${n(-(pitch/2+band/2))}, ${n(depth)}], extrudeProfile(0.6, text2d("${n(v)}", 3, "sans", "center")))`).join(', ');
+  return `// Test piece for the fit "${fit.name}" (per-side flank clearance, M16x3 printable 45-deg flanks): ${values.map(n).join(', ')} mm, left to right.\n`
+   +`// Print both the test bolt and the nut bar as they lie, try the bolt in each nut, and pick the smoothest fit without wobble.\n`
+   +`let bolt = union(move([-16, 0, 3.5], cylinder(10, 7, 6)), move([-16, 0, 6.5], thread(16, 3, 18.5, {angle: 90, clearance: ${n(boltGap)}, ends: "end", segments: ${sides}})));\n`
+   +`let bar = move([${n(width/2)}, ${n(-band/2)}, ${n(depth/2)}], box(${n(width)}, ${n(pitch+band)}, ${n(depth)}));\n`
+   +`let nuts = subtract(bar, union(${holes}));\n`
+   +`let labels = union(${labels});\n`
+   +`return union(bolt, nuts, labels);\n`;
+ }
  const {sides,depth,axis}=fit.coupon,max=Math.max(...values),pitch=Math.max(max+4,8),width=pitch*values.length,band=5;
  const x=(i:number)=>n(pitch/2+i*pitch);
  const labels=(y:number,z:number)=>`let labels = union(${values.map((v,i)=>`move([${x(i)}, ${n(y)}, ${n(z)}], extrudeProfile(0.6, text2d("${n(v)}", 3, "sans", "center")))`).join(', ')});\n`;

@@ -199,8 +199,13 @@ Complete 360-degree turns also accept wholly nonpositive radial profiles,
 reflected before revolution; crossing-axis and negative partial-turn profiles
 remain refused.
 Use `move2d`, `rotate2d`, `scale2d`, `union2d`, `subtract2d`, `intersect2d`,
-`hull2d` and `polygon2d(points[, indexPaths])` for profiles. Profile expressions
-are inline trees; named profile references and profile loops are future work.
+`hull2d`, `polygon2d(points[, indexPaths])` and `teardrop2d(radius[, overhangDeg, segments])`
+for profiles. `teardrop2d` creates a circular hole profile with a tangent gabled
+roof along `+Y` (default 45° from vertical, 20°–75° allowed) so horizontal holes
+print cleanly without supports (use `43` for strict margin below 45°). Starting
+in document version 112, `let` statements may also bind reusable 2D profiles
+(e.g. `let bore = teardrop2d(7.4, 43);`) and reference them inside `extrudeProfile`,
+`revolve`, `sweep`, `coil`, and 2D profile combinators (`union2d`, `move2d`, `offset2d`, …).
 See [converter coverage](CODE-CONVERTERS.md#profile-engine-and-measured-coverage--2026-11-14)
 for tessellation differences, resource limits and export gaps.
 
@@ -459,20 +464,21 @@ or generated-source budgets; its authored resolution is not reduced silently.
 
 ### Threads and coils
 
-`thread(diameter, pitch, length, {type: "internal", hand: "left", clearance: 0.1, ends: "start", segments: 72})`
-(2026-12-22) is an ISO metric screw thread (60 degrees) about Z, from z = 0 to `length`; every option may be left out:
+`thread(diameter, pitch, length, {type: "internal", hand: "left", clearance: 0.1, ends: "start", angle: 90, segments: 72})`
+(2026-12-22; custom `angle` in document version 111) is a V-thread (default 60 degrees ISO metric) about Z, from z = 0 to `length`; every option may be left out:
 
 ```text
-param gap: mm = 0.1;
-let bolt = thread(8, 1.25, 20, {clearance: gap});
-let nut = subtract(cylinder(8, 6, 96), move([0, 0, -3], thread(8, 1.25, 6, {type: "internal", clearance: gap})));
-return union(bolt, move([20, 0, 3], nut));
+param gap: mm = 0.2 fit "Thread clearance";
+let bolt = thread(14, 2.5, 20, {angle: 90, clearance: gap});
+let nut = subtract(cylinder(11, 10, 72), move([0, 0, -5], thread(14, 2.5, 10, {type: "internal", angle: 90, clearance: gap})));
+return union(bolt, move([28, 0, 5], nut));
 ```
 
-- An external thread is a solid rod: crest at the diameter, root 0.61343 pitches further in (ISO 724, d3), both flat.
-- `type: "internal"` is the solid to take away from a body: 0.54127 pitches deep (D1).
+- An external thread is a solid rod: crest at the diameter, root 0.61343 pitches further in for 60° ISO 724 (d3), both flat.
+- `type: "internal"` is the solid to take away from a body: 0.54127 pitches deep for 60° (D1).
+- `angle` is the included flank angle in degrees (25 to 120, default 60). `angle: 90` gives 45-degree flanks that print cleanly on FDM printers without overhangs; using `angle` makes the document version 111.
 - `clearance` is the gap to the ideal thread, measured square to its faces and all round; a bolt and a nut that both have
-  0.1 mm are 0.2 mm apart. A clearance that would leave less than a quarter of the pitch as thread depth is refused.
+  0.1 mm are 0.2 mm apart. A clearance that would leave too little thread depth is refused.
 - `ends` says which ends have a lead-in of 45 degrees: `"both"` (the default), `"start"` (z = 0), `"end"` or `"none"`. An
   external thread is bevelled there, down to its root, which also serves as run-out before a head. An internal one is
   widened, and reaches a tenth of a pitch past the face so that the cut runs cleanly through it.
@@ -491,9 +497,9 @@ return coil(circle2d(1, 48), 10, 4, 6, {endRadius: 6});
 
 Both are true helical surfaces on the exact kernel, splines within 3e-7 of the radius, not facets. The exact kernel winds
 profiles of straight lines and circular arcs; others (a scaled circle) are refused there, and the mesh kernel builds them.
-A document that uses either is version 90. OpenSCAD and JSCAD exports refuse them.
+A document that uses either is version 90 (version 111 when `angle` is given). OpenSCAD and JSCAD exports refuse them.
 
-In the terminal: `thread M8 20 gap 0.1`, `thread M8x1 through 10 at 0,0,5 in Block`, `coil 10 wire 2 turns 6 pitch 4 end 6`.
+In the terminal: `thread M8 20 gap 0.1`, `thread 14x2.5 20 gap 0.2 printable`, `thread M8x1 through 10 at 0,0,5 in Block`, `coil 10 wire 2 turns 6 pitch 4 end 6`.
 
 ### Ribs
 

@@ -47,3 +47,32 @@ it('rejects unsupported JSCAD planar mirrors and ambiguous revolution exports',(
  }
  const partial=importOpenSCAD('rotate_extrude(angle=90)translate([-8,0])square([3,10]);');expect(oracle(exportJSCAD(partial)).volume).toBeCloseTo(evaluate(partial).volume,3);expect(()=>exportJSCAD(importOpenSCAD('rotate_extrude()square([3,10],true);'))).toThrow('provable radial side');
 });
+
+it('supports named 2D profile let bindings, teardrop2d, diagnostics, and document version 112 gating',async()=>{
+ const {parseDocument,serializeDocument,PROFILE_LET_AND_TEARDROP_DOCUMENT_VERSION}=await import('@brickwright/cad-core');
+ const source='param r: mm = 5;\nlet hole = teardrop2d(r, 43, 64);\nlet plate2d = subtract2d(rectangle2d(24, 24, true), hole);\nlet copy = move2d(26, 0, plate2d);\nreturn extrudeProfile(10, union2d(plate2d, copy));';
+ const compiled=compileCode({version:2,language:'brickwright-cad-script',source,parameters:{}});
+ expect(compiled.usesProfileLet).toBe(true);
+ expect(compiled.usesTeardrop2d).toBe(true);
+ // Two 24x24x10 plates minus two teardrop2d(5, 43) cutouts (each slightly larger than pi*25 ≈ 78.5 mm²).
+ const session=createCadSession();
+ session.addCode({version:2,language:'brickwright-cad-script',source,parameters:{}},'Teardrop plate');
+ expect(session.state.document.version).toBe(PROFILE_LET_AND_TEARDROP_DOCUMENT_VERSION);
+ expect(parseDocument(serializeDocument(session.state.document)).version).toBe(112);
+ // Downgrading document version below 112 must be refused.
+ const downgraded=JSON.parse(serializeDocument(session.state.document));downgraded.version=111;
+ expect(()=>parseDocument(JSON.stringify(downgraded))).toThrow(/112/);
+ const evaluated=kernel.evaluate(session.state.document);
+ const singleTeardropArea=Math.PI*25+25*(1/Math.tan(43*Math.PI/180)-(Math.PI/2-43*Math.PI/180));
+ const expectedVol=2*(24*24-singleTeardropArea)*10;
+ expect(Math.abs(evaluated.volume-expectedVol)/expectedVol).toBeLessThan(0.001);
+ // Verify teardrop2d apex reaches r / sin(43 deg) along +Y and radius along -Y and +-X.
+ const td=evaluate({version:2,language:'brickwright-cad-script',source:'return extrudeProfile(4, teardrop2d(5, 43, 64));',parameters:{}}).bodies[0];
+ expect(td.bounds.min[0]).toBeCloseTo(-5,2);expect(td.bounds.max[0]).toBeCloseTo(5,2);
+ expect(td.bounds.min[1]).toBeCloseTo(-5,2);expect(td.bounds.max[1]).toBeCloseTo(5/Math.sin(43*Math.PI/180),2);
+ // Error diagnostics for cycles and 2D/3D mismatches.
+ expect(()=>compileCode({version:2,language:'brickwright-cad-script',source:'let a = move2d(1, 0, b);\nlet b = move2d(1, 0, a);\nreturn extrudeProfile(2, a);',parameters:{}})).toThrow(/Profile dependency cycle/);
+ expect(()=>compileCode({version:2,language:'brickwright-cad-script',source:'let p = circle2d(5);\nreturn p;',parameters:{}})).toThrow(/2D profile/);
+ expect(()=>compileCode({version:2,language:'brickwright-cad-script',source:'let b = box(5, 5, 5);\nreturn extrudeProfile(2, b);',parameters:{}})).toThrow(/3D shape/);
+});
+

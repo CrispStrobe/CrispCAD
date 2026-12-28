@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /** The newest document version this code reads and writes: the one place to raise it (with the type of
  * CadDocument.version). Readers of a project, its model source included, accept everything up to it. */
-export const LATEST_DOCUMENT_VERSION=110;
+export const LATEST_DOCUMENT_VERSION=112;
 /** Document version that introduces per-body collision proxy modes and explicit collision pair exclusions. */
 export const COLLISION_PROXY_DOCUMENT_VERSION = 80 as const;
 /** Document version that introduces four-boundary-curve Coons surface patches (`from: 'coons'`). */
@@ -60,8 +60,12 @@ export const MOVE_FACES_DOCUMENT_VERSION = 106 as const;
 export const REPLACE_FACE_DOCUMENT_VERSION = 107 as const;
 /** An assembly sheet with a table of the holes. */
 export const HOLE_TABLE_DOCUMENT_VERSION = 108 as const;
-export const isDocumentVersion=(value:unknown,oldest=1):boolean=>Number.isInteger(value)&&(value as number)>=oldest&&(value as number)<=LATEST_DOCUMENT_VERSION;
 /** Flat faces raised to domes, and faces split along a plane or a sketch (`dome-faces`, `split-faces` and `mark` on `exact-feature`). */
 export const DOME_SPLIT_DOCUMENT_VERSION = 109 as const;
 /** Patterns along a line: a sketch or a curve through space (`mode: 'path'`). */
 export const PATH_PATTERN_DOCUMENT_VERSION = 110 as const;
+/** Document version that introduces custom thread flank angles (`angle` on `thread`) and the `thread-clearance` printer fit. */
+export const PRINTABLE_THREAD_DOCUMENT_VERSION = 111 as const;
+/** Document version that introduces named 2D profile `let` bindings and `teardrop2d` in CAD Script. */
+export const PROFILE_LET_AND_TEARDROP_DOCUMENT_VERSION = 112 as const;
+export const isDocumentVersion=(value:unknown,oldest=1):boolean=>Number.isInteger(value)&&(value as number)>=oldest&&(value as number)<=LATEST_DOCUMENT_VERSION;

@@ -29,8 +29,9 @@ export function parseThreadSize(text:string):{diameter:number;pitch:number}{
 /** Pitches of a stocked thread: the coarse one, then the fine ones. */
 export const threadPitches=(thread:MetricThread):number[]=>[THREADS[thread].pitch,...FINE_PITCHES[thread]];
 export const threadLabel=({diameter,pitch}:Pick<ThreadRequest,'diameter'|'pitch'>)=>`M${num(diameter)}${THREADS[`M${num(diameter)}` as MetricThread]?.pitch===pitch?'':`x${num(pitch)}`}`;
-export function threadProgram({diameter,pitch,length,internal,left,clearance=0,ends='both'}:ThreadRequest):CodeProgram{
- return program([['diameter','mm',diameter],['pitch','mm',pitch],['length','mm',length],...(clearance?[['gap','mm',clearance] as [string,'mm',number]]:[])],`thread(diameter, pitch, length${options([internal&&'type: "internal"',left&&'hand: "left"',!!clearance&&'clearance: gap',ends!=='both'&&`ends: "${ends}"`])})`);
+export function threadProgram({diameter,pitch,length,internal,left,clearance=0,ends='both',angle}:ThreadRequest):CodeProgram{
+ const customAngle=angle!==undefined&&angle!==60;
+ return program([['diameter','mm',diameter],['pitch','mm',pitch],['length','mm',length],...(clearance?[['gap','mm',clearance] as [string,'mm',number]]:[])],`thread(diameter, pitch, length${options([internal&&'type: "internal"',left&&'hand: "left"',!!clearance&&'clearance: gap',ends!=='both'&&`ends: "${ends}"`,customAngle&&`angle: ${num(angle)}`])})`);
 }
 export function coilProgram({radius,endRadius,wire,pitch,turns,left}:CoilRequest):CodeProgram{
  const round=typeof wire==='number';
@@ -58,18 +59,20 @@ function topBody(doc:CadDocument,token:string):string{
  return matches[0];
 }
 export function parseHelixCommand(session:CadSession,name:'thread'|'coil',tail:string):{invocation:string;edits:true;run(session:CadSession):string}{
- const words=commandTokens(tail).map(token=>token.value),usage=name==='thread'?t('Usage: thread <M8|M8x1|8x1.25> <length|through <thickness>> [internal] [left] [gap <mm>] [ends both|start|end|none] [at X,Y,Z] [axis X,Y,Z] [in body] [--name "name"].'):t('Usage: coil <radius> wire <mm|WxH> turns <n> pitch <mm>|height <mm> [end <radius>] [left] [at X,Y,Z] [axis X,Y,Z] [--name "name"].');
+ const words=commandTokens(tail).map(token=>token.value),usage=name==='thread'?t('Usage: thread <M8|M8x1|8x1.25> <length|through <thickness>> [internal] [left] [gap <mm>] [angle <deg>|printable] [ends both|start|end|none] [at X,Y,Z] [axis X,Y,Z] [in body] [--name "name"].'):t('Usage: coil <radius> wire <mm|WxH> turns <n> pitch <mm>|height <mm> [end <radius>] [left] [at X,Y,Z] [axis X,Y,Z] [--name "name"].');
  let i=0;const next=()=>{if(i>=words.length)throw new Error(usage);return words[i++];},value=()=>commandNumber(next());
  let at:Vec3=[0,0,0],axis:Vec3|undefined,left=false,label:string|undefined;
  const shared=(word:string)=>{if(word==='left')left=true;else if(word==='at')at=parseCommandPoint(next());else if(word==='axis')axis=direction(next());else if(word==='--name')label=next();else throw new Error(usage);};
  const tailWords=()=>[...(left?['left']:[]),'at',vector(at),'axis',vector(axis!),...(label?['--name',quote(label)]:[])];
  if(name==='thread'){
-  const size=parseThreadSize(next());let length:number|undefined,through=false,internal=false,clearance=0,ends:ThreadEnds|undefined,target:string|undefined;
+  const size=parseThreadSize(next());let length:number|undefined,through=false,internal=false,clearance=0,angle:number|undefined,ends:ThreadEnds|undefined,target:string|undefined;
   while(i<words.length){
    const word=words[i++].toLowerCase();
    if(word==='internal')internal=true;else if(word==='external')internal=false;
    else if(word==='through'){through=true;length=value();}
    else if(word==='gap')clearance=value();
+   else if(word==='angle')angle=value();
+   else if(word==='printable')angle=90;
    else if(word==='ends'){const which=next().toLowerCase();if(!['both','start','end','none'].includes(which))throw new Error(usage);ends=which as ThreadEnds;}
    else if(word==='in')target=topBody(session.state.document,next());
    else if(length===undefined&&/^[\d.]/.test(word))length=commandNumber(word);
@@ -79,8 +82,8 @@ export function parseHelixCommand(session:CadSession,name:'thread'|'coil',tail:s
   if(target!==undefined)internal=true;
   // A blind thread opens at its start only.
   ends??=internal&&!through?'start':'both';axis??=internal?[0,0,-1]:[0,0,1];
-  const request:ThreadRequest={...size,length,internal,left,clearance,ends},place={at,axis};compileCode(threadProgram(request));
-  const invocation=['thread',`${num(size.diameter)}x${num(size.pitch)}`,num(length),...(internal?['internal']:[]),...(clearance?['gap',num(clearance)]:[]),'ends',ends,...(target?['in',quote(target)]:[]),...tailWords()].join(' ');
+  const request:ThreadRequest={...size,length,internal,left,clearance,ends,...(angle===undefined?{}:{angle})},place={at,axis};compileCode(threadProgram(request));
+  const invocation=['thread',`${num(size.diameter)}x${num(size.pitch)}`,num(length),...(internal?['internal']:[]),...(clearance?['gap',num(clearance)]:[]),...(angle!==undefined&&angle!==60?['angle',num(angle)]:[]),'ends',ends,...(target?['in',quote(target)]:[]),...tailWords()].join(' ');
   return {invocation,edits:true,run(into){const id=addThread(into,request,place,target,label);return t`Added ${into.state.document.nodes[id].name}.`;}};
  }
  const radius=value();let wire:CoilRequest['wire']|undefined,turns:number|undefined,pitch:number|undefined,height:number|undefined,endRadius:number|undefined;

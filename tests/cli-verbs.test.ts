@@ -55,3 +55,67 @@ it('refuses a change that removes a body unless --accept-loss names it (P24)',as
  const removed=await json('run',path,'delete "Box 2"','--accept-loss','Box 2','a spare block');
  expect(removed.acceptedLoss).toMatchObject({bodies:[{name:'Box 2',kind:'body'}],reason:'a spare block'});
 },60_000);
+
+it('imports .cadcode with --name/--param, runs --file scripts, and exports --per-object STL/3MF',async()=>{
+ const folder=await mkdtemp(join(tmpdir(),'cad-cli-script-')),path=join(folder,'kit.bcad');cleanups.push(()=>rm(folder,{recursive:true,force:true}));
+ const part=join(folder,'rod.cadcode');
+ await writeFile(part,'param length: mm = 40;\nreturn move([0, 0, 5], box(length, 10, 10));\n');
+ const impA=await json('import',path,part,'--name','Short Rod','--param','length=30');
+ expect(impA.committed).toBe(true);
+ const impB=await json('import',path,part,'--name','Long Rod','--param','length=80');
+ expect(impB.committed).toBe(true);
+ const script=join(folder,'setup.cmd');
+ await writeFile(script,'# Position and colour rods\n// Comments and blank lines are skipped\n\nselect "Long Rod"\nmove 0,25,0\ncolor "Short Rod" #2266aa\n');
+ const ran=await json('run',path,'--file',script);
+ expect(ran.committed).toBe(true);
+ const info=await json('inspect',path);
+ const byName=Object.fromEntries(info.bodies.map((b:any)=>[b.name,b]));
+ expect(byName['Short Rod'].sizeMm[0]).toBeCloseTo(30,2);
+ expect(byName['Long Rod'].sizeMm[0]).toBeCloseTo(80,2);
+ expect(byName['Long Rod'].boundsMm.min[1]).toBeCloseTo(20,2);
+ const stls=await json('stl',path,join(folder,'stls'),'--per-object','--first-layer-bevel','0.25');
+ expect(stls.exported.map((e:any)=>e.name)).toEqual(['Short Rod','Long Rod']);
+ for(const item of stls.exported){expect((await readFile(item.path)).length).toBeGreaterThan(84);expect(item.meshIssues).toBeUndefined();}
+ const threemfs=await json('3mf',path,join(folder,'3mfs'),'--per-object','--first-layer-bevel','0.25');
+ expect(threemfs.exported).toHaveLength(2);
+ for(const item of threemfs.exported){expect((await readFile(item.path)).subarray(0,2).toString()).toBe('PK');expect(item.meshIssues).toBeUndefined();}
+ // Batch --manifest import in one validation pass + named interference report (aName / bName).
+ const batchPath=join(folder,'batch.bcad'),manifest=join(folder,'parts.json');
+ await writeFile(manifest,JSON.stringify([{file:'rod.cadcode',name:'Rod A',params:{length:'40'}},{file:'rod.cadcode',name:'Rod B',params:{length:'40'}}]));
+ const batched=await json('import',batchPath,'--manifest',manifest);
+ expect(batched.committed).toBe(true);
+ expect(batched.objectIds).toHaveLength(2);
+ const clash=await json('interference',batchPath);
+ expect(clash.interfering).toHaveLength(1);
+ expect([clash.interfering[0].aName,clash.interfering[0].bName].sort()).toEqual(['Rod A','Rod B']);
+},120_000);
+
+it('supports idempotent place, build-plate arrange --export-3mf, and --strict quality gates',async()=>{
+ const folder=await mkdtemp(join(tmpdir(),'cad-cli-arrange-')),path=join(folder,'kit.bcad');cleanups.push(()=>rm(folder,{recursive:true,force:true}));
+ await json('run',path,'box 40,20,10','box 40,20,10','box 50,30,12');
+ // Idempotent place: running twice lands at identical world bounds and colour.
+ await json('run',path,'place "Box" at 0,0,5 rotate 0,0,90 color #225588','place "Box 2" at 0,0,5 color #336699');
+ const first=await json('inspect',path);
+ await json('run',path,'place "Box" at 0,0,5 rotate 0,0,90 color #225588');
+ const second=await json('inspect',path);
+ expect(second.bodies[0].boundsMm).toEqual(first.bodies[0].boundsMm);
+ // Overlapping bodies fail `interference --strict` with exit code 2 and readable names on stderr.
+ await expect(cli('interference',path,'--strict')).rejects.toMatchObject({code:2,stderr:expect.stringMatching(/Box.*<->.*Box/)});
+ // Oversized bed fails `printability --strict` with exit code 2.
+ await expect(cli('printability',path,'--bed','30,30,30','--strict')).rejects.toMatchObject({code:2,stderr:expect.stringMatching(/exceeds bed size/)});
+ // `arrange` packs onto plates and exports ready-to-slice 3MFs with elephant's-foot bevel.
+ const arranged=await json('arrange',path,'--bed','80,80','--gap','4','--margin','4','--export-3mf',join(folder,'plates'),'--first-layer-bevel','0.25');
+ expect(arranged.committed).toBe(true);
+ expect(arranged.plates.length).toBeGreaterThanOrEqual(1);
+ expect(arranged.exportedPlates).toHaveLength(arranged.plates.length);
+ for(const p of arranged.exportedPlates){
+  expect((await readFile(p.path)).subarray(0,2).toString()).toBe('PK');
+  expect(p.meshIssues).toBeUndefined();
+ }
+ // After arrange, strict interference and strict printability both exit 0.
+ const cleanInt=await json('interference',path,'--strict');
+ expect(cleanInt.interfering).toEqual([]);
+ const cleanPrint=await json('printability',path,'--bed','256,256,256','--nozzle','0.4','--strict');
+ expect(cleanPrint.bodies.every((b:any)=>b.current.fitsBed)).toBe(true);
+},120_000);
+

@@ -14,7 +14,7 @@ export const cadScriptFunctions:readonly CadScriptFunction[]=Object.freeze([
   ellipticFrustum:'bottomX, bottomY, topX, topY, height[, segments, start, end, angularSegments]',
   extrude:'height, [[x, y], …]',extrudeProfile:'height, profile[, twist, steps, topScaleX, topScaleY]',revolve:'profile[, angle, segments]',
   sweep:'profile, [[x, y, z], arc(via, to), …][, {twist: 0, scale: 1, segments: 96}]',
-  thread:'diameter, pitch, length[, {type: "external", hand: "right", clearance: 0, ends: "both", segments: 72}]',
+  thread:'diameter, pitch, length[, {type: "external", hand: "right", clearance: 0, ends: "both", angle: 60, segments: 72}]',
   coil:'profile, radius, pitch, turns[, {endRadius: 5, hand: "right", segments: 72}]',
   rib:'body, [[x, y, z], arc(via, to), …], thickness[, {direction: [0, 0, -1], draft: 0}]',
   loft:'[[[x, y, z], …], …][, {pairing: "closest"}]',smoothLoft:'[[[x, y, z], …], …][, {pairing: "closest"}]',polyhedron:'[[x, y, z], …], [[i, j, k], …]',
@@ -25,7 +25,7 @@ export const cadScriptFunctions:readonly CadScriptFunction[]=Object.freeze([
   choose:'condition, a, b',forRange:'i, start, end, step, shape',forValues:'i, [values], shape',assertShape:'condition, shape',assertCode:'condition, "message", shape',empty:'',
  }),
  ...list('profile',{
-  circle2d:'radius[, segments]',rectangle2d:'width, depth[, center]',polygon2d:'[[x, y], …][, [paths]]',polygonGenerated2d:'points[, [paths]]',path2d:'[[x, y], arc([via], [to]), …][, segments]',
+  circle2d:'radius[, segments]',rectangle2d:'width, depth[, center]',teardrop2d:'radius[, overhangDeg, segments]',polygon2d:'[[x, y], …][, [paths]]',polygonGenerated2d:'points[, [paths]]',path2d:'[[x, y], arc([via], [to]), …][, segments]',
   text2d:'"text", size[, "sans", "left", "baseline", spacing, curveSteps]',spurGear2d:'module, teeth[, pressureAngle, backlash]',internalSpurGear2d:'module, teeth[, pressureAngle, backlash]',
   union2d:'a, b, …',subtract2d:'base, cut, …',intersect2d:'a, b, …',hull2d:'a, …',minkowski2d:'a, b, …',
   move2d:'x, y, profile',rotate2d:'angle, profile',scale2d:'x, y, profile',affine2d:'a, b, tx, c, d, ty, profile',resize2d:'width, depth, autoX, autoY, profile',offset2d:'distance, round, segments, profile',

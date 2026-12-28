@@ -2,11 +2,13 @@
 // Fits by name, measured per printer (printer-fits.ts, document version 69): the printer command, the Printer panel and
 // the fit clause of CAD Script parameters.
 export const messages:Record<string,string>={
- 'Brick stud':'Brick-Noppe','Brick socket':'Brick-Kupplung','Brick pin hole':'Brick-Pin-Bohrung','M3 loose':'M3 locker','608 bearing press fit':'608-Lager eingepresst','3 mm dowel pin':'3-mm-Passstift',
+ 'Brick stud':'Brick-Noppe','Brick socket':'Brick-Kupplung','Brick pin hole':'Brick-Pin-Bohrung','M3 loose':'M3 locker','608 bearing press fit':'608-Lager eingepresst','3 mm dowel pin':'3-mm-Passstift','Thread clearance':'Gewindespiel',
  'A printed stud that holds a brick':'Eine gedruckte Noppe, die einen Baustein hält',
  'A printed socket that grips a brick stud':'Eine gedruckte Kupplung, die eine Bausteinnoppe greift',
  'A bore for a Technic-compatible brick pin, lying flat as in a wall':'Eine Bohrung für einen Technic-kompatiblen Bausteinpin, liegend wie in einer Wand',
  'The brick fits under their new names need document version 73':'Die Baustein-Passungen unter ihren neuen Namen brauchen Dokumentversion 73',
+ 'The thread clearance fit needs document version 111':'Die Gewindespiel-Passung braucht Dokumentversion 111',
+ 'Per-side flank clearance for printed screw threads':'Flankenspiel je Seite für gedruckte Gewinde',
  'A hole an M3 screw passes through freely':'Ein Loch, durch das eine M3-Schraube frei geht',
  'A seat that holds a 608 ball bearing (22 mm) by pressing':'Ein Sitz, der ein 608-Kugellager (22 mm) durch Einpressen hält',
  'A printed pin that goes into a 3 mm drilled hole':'Ein gedruckter Stift, der in eine 3-mm-Bohrung passt',

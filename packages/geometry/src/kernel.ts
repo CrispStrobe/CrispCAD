@@ -145,7 +145,8 @@ export async function createGeometryKernel(options: { wasmURL?: string; wasmBina
           const outside = module.CrossSection.square([max[0] - min[0] + 2 * pad, max[1] - min[1] + 2 * pad]).translate([min[0] - pad, min[1] - pad]); made.push(outside);
           const rings: Manifold[] = [];
           for (let i = 0; i < steps; i++) {
-            const inset = foot.offset(-mm * (1 - i / steps), 'Miter', 2); made.push(inset);
+            const rawInset = foot.offset(-mm * (1 - i / steps), 'Miter', 2); made.push(rawInset);
+            const inset = rawInset.simplify(Math.min(1e-2, mm / 10)); made.push(inset);
             const ring = module.CrossSection.difference([outside, inset]); made.push(ring);
             const slab = ring.extrude(h + (i ? 0 : 0.01)).translate([0, 0, min[2] + i * h - (i ? 0 : 0.01)]); made.push(slab); rings.push(slab);
           }

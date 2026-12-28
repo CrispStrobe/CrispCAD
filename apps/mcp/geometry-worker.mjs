@@ -17,7 +17,7 @@ const analyses={
  materials:bodies=>materialMeasures(kernel,bodies),
  blends:(_bodies,{document,exact,bodies:ids,kernel:label,marks})=>({report:inspectSurfaceBlends({document,exact,bodies:ids,...(label?{kernel:label}:{}),marks:!!marks})}),
  mechanism:(bodies,settings,document,result)=>({report:checkMechanism((list,options)=>kernel.interference(list,options),document,result,settings)}),
- bevel:(bodies,{mm})=>kernel.bevelFirstLayer(bodies,mm),
+ bevel:(bodies,{mm,objectIds})=>kernel.bevelFirstLayer(objectIds?.length?bodies.filter(b=>objectIds.includes(b.id)):bodies,mm),
  instructions:(bodies,options,document)=>{const r=bookletPdf(document,bodies,options);return {pdf:Buffer.from(r.pdf).toString('base64'),pages:r.pages};},
  render:(bodies,{objectIds,views,size})=>{
   const selected=objectIds?bodies.filter(b=>objectIds.includes(b.id)&&!b.hole&&b.indices.length):bodies;

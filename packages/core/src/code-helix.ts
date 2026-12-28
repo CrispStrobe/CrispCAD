@@ -20,21 +20,24 @@ export interface CoilDefinition {
 }
 /** Which ends have a lead-in: the start (z = 0), the end, both or none. */
 export type ThreadEnds='both'|'start'|'end'|'none';
-export interface ThreadRequest {diameter:number;pitch:number;length:number;internal?:boolean;left?:boolean;/** Gap to the ideal thread, square to its faces. */clearance?:number;ends?:ThreadEnds;segments?:number}
-export const DEFAULT_HELIX_STEPS=72,MAX_HELIX_TURNS=250;
+export interface ThreadRequest {diameter:number;pitch:number;length:number;internal?:boolean;left?:boolean;/** Gap to the ideal thread, square to its faces. */clearance?:number;ends?:ThreadEnds;/** Included flank angle in degrees (default 60° ISO metric; 90° gives 45° printable overhangs). */angle?:number;segments?:number}
+export const DEFAULT_HELIX_STEPS=72,MAX_HELIX_TURNS=250,DEFAULT_THREAD_ANGLE=60,MIN_THREAD_ANGLE=25,MAX_THREAD_ANGLE=120;
 /** ISO 68-1: depth of the external thread to its root (h3) and of the internal one (H1), in pitches. */
 const EXTERNAL_DEPTH=.61343,INTERNAL_DEPTH=5*Math.sqrt(3)/16;
 const TAN30=Math.tan(Math.PI/6),COS30=Math.cos(Math.PI/6);
 
-/** The body of an ISO metric thread (60 degrees): a rod with the external thread, or the solid that cuts the internal one. */
-export function threadProfile({diameter,pitch,internal=false,clearance=0}:Pick<ThreadRequest,'diameter'|'pitch'|'internal'|'clearance'>):Pick<ThreadDefinition,'crestRadius'|'rootRadius'|'crest'|'root'>{
+/** The body of a V-thread (default 60° ISO metric; e.g. 90° for 45° FDM-printable flanks): a rod with the external thread, or the solid that cuts the internal one. */
+export function threadProfile({diameter,pitch,internal=false,clearance=0,angle=DEFAULT_THREAD_ANGLE}:Pick<ThreadRequest,'diameter'|'pitch'|'internal'|'clearance'|'angle'>):Pick<ThreadDefinition,'crestRadius'|'rootRadius'|'crest'|'root'>{
+ if(!(Number.isFinite(angle)&&angle>=MIN_THREAD_ANGLE&&angle<=MAX_THREAD_ANGLE))throw new Error(t`Thread angle must be between ${MIN_THREAD_ANGLE} and ${MAX_THREAD_ANGLE} degrees.`);
+ const iso=angle===DEFAULT_THREAD_ANGLE,halfRad=(angle/2)*Math.PI/180,tanHalf=iso?TAN30:Math.tan(halfRad),cosHalf=iso?COS30:Math.cos(halfRad);
+ const H=pitch/(2*tanHalf),depth=iso?pitch*(internal?INTERNAL_DEPTH:EXTERNAL_DEPTH):H*(internal?5/8:17/24),minDepth=iso?pitch/4:Math.min(pitch/4,H*.35);
  const R=diameter/2,out=internal?clearance:-clearance,least=pitch/40;
  // Half the width of the ridge at radius r, its faces moved out by the clearance; and back.
- const half=(r:number)=>pitch/16+(R-r)*TAN30+out/COS30,at=(width:number)=>R-(width-pitch/16-out/COS30)/TAN30;
- let crestRadius=R+out,rootRadius=R-pitch*(internal?INTERNAL_DEPTH:EXTERNAL_DEPTH)+out;
+ const half=(r:number)=>pitch/16+(R-r)*tanHalf+out/cosHalf,at=(width:number)=>R-(width-pitch/16-out/cosHalf)/tanHalf;
+ let crestRadius=R+out,rootRadius=R-depth+out;
  if(half(crestRadius)<least)crestRadius=at(least);
  if(pitch/2-half(rootRadius)<least)rootRadius=at(pitch/2-least);
- if(!(crestRadius-rootRadius>=pitch/4))throw new Error(t('The clearance leaves too little of this thread. Use less clearance or a coarser pitch.'));
+ if(!(crestRadius-rootRadius>=minDepth))throw new Error(t('The clearance leaves too little of this thread. Use less clearance or a coarser pitch.'));
  if(!(rootRadius>=diameter/10))throw new Error(t('The pitch is too coarse for this diameter.'));
  return {crestRadius,rootRadius,crest:2*half(crestRadius),root:pitch-2*half(rootRadius)};
 }

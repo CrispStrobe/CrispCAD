@@ -111,6 +111,15 @@ describe('first-layer bevel (export option)',()=>{
   expect(footMax).toBeCloseTo(9.6,3);
   expect(kernel.bevelFirstLayer([body],0).bodies[0]).toBe(body);
  });
+ it('bevels curved and threaded solids cleanly with zero degenerate triangles',async()=>{
+  const {exportMeshIssues}=await import('@brickwright/cad-geometry');
+  const s=createCadSession();
+  s.addCode({version:2,language:'brickwright-cad-script',parameters:{},source:'return subtract(move([0, 0, 7], cylinder(16, 14, 64)), thread(14, 2.5, 14, {type: "internal", angle: 90, clearance: 0.2, ends: "both", segments: 64}));'},'Threaded hub');
+  const raw=kernel.evaluate(s.state.document).bodies[0];
+  const {bodies:[cut],skipped}=kernel.bevelFirstLayer([raw],0.25);
+  expect(skipped).toEqual([]);
+  expect(exportMeshIssues([cut])).toEqual([]);
+ });
 });
 
 describe('fit-bed diagonal turn and printability best-orientation (P29b)',()=>{
@@ -129,3 +138,37 @@ describe('fit-bed diagonal turn and printability best-orientation (P29b)',()=>{
   expect(after.bounds.max[1]-after.bounds.min[1]).toBeLessThanOrEqual(216+1e-3);
  });
 });
+
+describe('arrange build-plate nesting',()=>{
+ it('drops bodies onto Z=0, separates overlapping parts with gap, packs across plates, and undoes in one step',async()=>{
+  const s=createCadSession();
+  const a=s.add({kind:'box',size:[80,40,12]},{name:'Plate A',transform:{position:[0,0,25],rotation:[0,0,0],scale:[1,1,1]}});
+  const b=s.add({kind:'box',size:[40,80,10]},{name:'Plate B',transform:{position:[5,5,18],rotation:[0,0,0],scale:[1,1,1]}});
+  const c=s.add({kind:'box',size:[90,50,8]},{name:'Plate C',transform:{position:[-10,0,14],rotation:[0,0,0],scale:[1,1,1]}});
+  const beforePos=s.state.document.nodes[a].transform.position;
+  const runner=createCommandRunner(s,{print:{evaluate:async doc=>kernel.evaluate(doc)}});
+  const rev=s.state.revision;
+  // All three fit on a 200x200 plate with 6 mm gap.
+  const res=await runner.runAsync('arrange bed 200,200 gap 6 margin 4');
+  expect(res.edited).toBe(true);
+  expect(s.state.revision).toBe(rev+1);
+  expect(res.output).toMatch(/Arranged 3 bodies on 1 build plates/);
+  const eval1=kernel.evaluate(s.state.document);
+  for(const body of eval1.bodies)expect(body.bounds.min[2]).toBeCloseTo(0,3);
+  expect(kernel.interference(eval1.bodies,{minVolumeMm3:0.001,clearanceMm:5.5}).interfering).toEqual([]);
+  expect(kernel.interference(eval1.bodies,{minVolumeMm3:0.001,clearanceMm:5.5}).closerThanClearance).toEqual([]);
+  // Single undo restores original placement.
+  s.undo();
+  expect(s.state.document.nodes[a].transform.position).toEqual(beforePos);
+  // Smaller 110x110 bed overflows cleanly into 2 plates without overlaps (Plate C + Plate A fit on plate 1, Plate B on plate 2).
+  const multi=await runner.runAsync('arrange bed 110,110 gap 4 margin 4');
+  expect(multi.output).toMatch(/Arranged 3 bodies on 2 build plates/);
+  const eval2=kernel.evaluate(s.state.document);
+  for(const body of eval2.bodies)expect(body.bounds.min[2]).toBeCloseTo(0,3);
+  expect(kernel.interference(eval2.bodies,{minVolumeMm3:0.001}).interfering).toEqual([]);
+  // Body larger than the plate fails with a fit-bed hint.
+  await expect(runner.runAsync('arrange bed 70,70 gap 4 margin 4')).rejects.toThrow(/fit-bed/);
+  void b;void c;
+ });
+});
+

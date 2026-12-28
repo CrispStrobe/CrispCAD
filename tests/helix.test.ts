@@ -109,4 +109,27 @@ describe('thread and coil in a document',{timeout:300_000},()=>{
   await expect(runner.runAsync('thread M8 20 in Nothing')).rejects.toThrow(/Choose one existing/);
   session.dispose();
  });
+ it('supports custom printable flank angles (angle: 90) on both kernels and gates at document version 111',async()=>{
+  const made=both('return thread(14, 2.5, 12, {angle: 90, ends: "none"});');
+  const expected=threadVolume(threadParts({diameter:14,pitch:2.5,length:12,angle:90,ends:'none'}).thread);
+  expect(made.exact.volume/expected).toBeCloseTo(1,5);
+  expect(Math.abs(made.mesh.volume/expected-1)).toBeLessThan(.002);
+  alike(made);
+  // Mating 90° printable bolt & nut with 0.2 mm clearance each do not interfere when aligned.
+  const bolt='thread(14, 2.5, 15, {angle: 90, clearance: 0.2})';
+  const nut='subtract(cylinder(11, 10, 72), move([0, 0, -5], thread(14, 2.5, 10, {type: "internal", angle: 90, clearance: 0.2})))';
+  expect(()=>meshed(`return intersect(move([0, 0, -7.5], ${bolt}), ${nut});`)).toThrow();
+  expect(meshed(`return intersect(move([0, 0, -6.7], ${bolt}), ${nut});`).volume).toBeGreaterThan(1);
+  // Document version 111 gating.
+  const doc=model('return thread(14, 2.5, 12, {angle: 90});'),json=serializeDocument(doc);
+  expect(doc.version).toBe(111);
+  expect(serializeDocument(parseDocument(json))).toBe(json);
+  expect(()=>parseDocument(JSON.stringify({...JSON.parse(json),version:110}))).toThrow(/version 111/);
+  // Command shorthand `printable` sets angle 90.
+  const s=createCadSession(),runner=createCommandRunner(s);
+  const res=await runner.runAsync('thread 14x2.5 16 gap 0.2 printable');
+  expect(res.invocation).toBe('thread 14x2.5 16 gap 0.2 angle 90 ends both at 0,0,0 axis 0,0,1');
+  expect(s.state.document.version).toBe(111);
+  s.dispose();
+ });
 });

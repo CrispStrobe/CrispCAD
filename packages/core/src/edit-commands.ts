@@ -8,7 +8,7 @@
  */
 import {t} from './i18n.js';
 import type {CadSession} from './session.js';
-import type {CadDocument} from './document.js';
+import type {CadDocument,Vec3} from './document.js';
 import {commandTokens} from './command-arguments.js';
 import {assertLicenceForImport,exportTerms,recordedSources} from './content-licence.js';
 import type {CommandToken} from './command-arguments.js';
@@ -30,7 +30,7 @@ import {formatModelReview,reviewDocument} from './model-review.js';
 import {axisIndex,computeAlignOffsets,computeDistributeOffsets,measureBoxDistance,measurePointDistance} from './align.js';
 import type {AlignAxis,AlignMode,DistributeMode} from './align.js';
 
-export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','align','distribute','distance','text','convert-solid','loft','sweep-path','pipe','thread','coil','rib','datum-plane','step','project-sketch','extrude-sketch','review','mirror','pattern','revolve','rename','color','material','param','licence'] as const;
+export const EDIT_COMMANDS=['union','subtract','intersect','delete','dependents','duplicate','drop','align','distribute','distance','text','convert-solid','loft','sweep-path','pipe','thread','coil','rib','datum-plane','step','project-sketch','extrude-sketch','review','mirror','pattern','revolve','rename','color','place','material','param','licence'] as const;
 export type EditCommandName=typeof EDIT_COMMANDS[number];
 /** Body bounds in world millimetres, for `drop` (the assembly host's `bounds`). */
 export interface EditHost {bounds(doc:CadDocument,signal?:AbortSignal):Promise<ExplodeBodyBounds[]>}
@@ -570,6 +570,32 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
   return {invocation:invocationOf('color',[...ids.map(quote),quote(color)]),edits:true,run(target){
    for(const id of ids)target.update(id,{color});
    return t`Coloured ${names(target.state.document,ids)} ${color}.`;
+  }};
+ }
+ if(name==='place'){
+  const usage=t('Usage: place <"name"|id> [at X,Y,Z] [rotate RX,RY,RZ] [scale SX,SY,SZ] [color #rrggbb].');
+  if(tokens.length<3)throw new Error(usage);
+  const id=bodyId(doc,tokens[0].value),node=doc.nodes[id];
+  const vec3=(raw:string,positive=false):Vec3=>{const parts=raw.split(',').map(Number);if(parts.length!==3||!parts.every(Number.isFinite)||positive&&parts.some(n=>n<=0))throw new Error(usage);return parts as Vec3;};
+  let position:Vec3|undefined,rotation:Vec3|undefined,scale:Vec3|undefined,color:string|undefined;
+  for(let i=1;i<tokens.length;i++){
+   const k=tokens[i].quoted?'':tokens[i].value.toLowerCase();
+   if(i+1>=tokens.length)throw new Error(usage);
+   if(k==='at')position=vec3(tokens[++i].value);
+   else if(k==='rotate')rotation=vec3(tokens[++i].value);
+   else if(k==='scale')scale=vec3(tokens[++i].value,true);
+   else if(k==='color'){const v=tokens[++i].value;if(!/^#?[0-9a-f]{6}$/i.test(v))throw new Error(usage);color='#'+v.replace(/^#/,'').toLowerCase();}
+   else throw new Error(usage);
+  }
+  if(!position&&!rotation&&!scale&&!color)throw new Error(usage);
+  const parts=[quote(id),...(position?['at',position.join(',')]:[]),...(rotation?['rotate',rotation.join(',')]:[]),...(scale?['scale',scale.join(',')]:[]),...(color?['color',quote(color)]:[])];
+  return {invocation:invocationOf('place',parts),edits:true,run(target){
+   const cur=target.state.document.nodes[id],transform=structuredClone(cur.transform);
+   if(position)transform.position=[...position] as Vec3;
+   if(rotation)transform.rotation=[...rotation] as Vec3;
+   if(scale)transform.scale=[...scale] as Vec3;
+   target.update(id,{transform,...(color?{color}:{})});
+   return t`Placed ${node.name}.`;
   }};
  }
  if(name==='material'){

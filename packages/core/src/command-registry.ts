@@ -57,7 +57,7 @@ import {REQUIRE_USAGE,parseRequireCommand} from './requirements.js';
 import {parseStepsCommand} from './instructions.js';
 import {REPAIR_USAGE,parseRepairCommand,runRepairCommand} from './mesh-repair.js';
 import type {MeshRepairHost} from './mesh-repair.js';
-import {parseFitBedCommand,parseLayFlatCommand,runFitBedCommand,runLayFlatCommand} from './print-prep.js';
+import {parseArrangeCommand,parseFitBedCommand,parseLayFlatCommand,runArrangeCommand,runFitBedCommand,runLayFlatCommand} from './print-prep.js';
 import type {PrintHost} from './print-prep.js';
 import {ESTIMATE_USAGE,formatPrintEstimate,parseEstimateCommand,runEstimateCommand} from './print-estimate.js';
 import {PRINTER_USAGE,parsePrinterCommand} from './printer-fits.js';
@@ -187,6 +187,8 @@ const drafting:readonly Draft[]=[
  {name:'repair',aliases:['mend'],description:'Repair mesh bodies (STL, OBJ, PLY, 3MF): join corners a hair apart, remove triangles without area and doubled ones, split T-junctions, turn triangles and shells to face the right way, close openings and merge overlapping shells; lists every change, refuses what it cannot fix safely, one Undo step',usage:REPAIR_USAGE,category:'feature',editsModel:true,arguments:[arg('targets','bodies',{optional:true,repeated:true})],headless:true},
  {name:'lay-flat',aliases:['face-down'],description:'Put a face of a body on the bed: turn the body about its middle so that the given direction (out of that face) points down, then drop it onto the bed; reports how much lies on the bed. One Undo step',usage:'lay-flat ["name"|id] <x|-x|y|-y|z|-z|X,Y,Z>',category:'transform',editsModel:true,arguments:[arg('targets','bodies',{optional:true}),arg('direction','keyword')],headless:true},
  {name:'fit-bed',aliases:['split-to-fit'],description:'Split a body that is too large for the bed into pieces that fit, with holes for alignment pins at every joint (at least two per pair of pieces) and the pins as bodies to print; one Undo step',usage:'fit-bed ["name"|id] [bed X,Y,Z] [pin <diameter>] [pin-length <mm>] [clearance <mm>] [wall <mm>] [no-pins]',category:'feature',editsModel:true,arguments:[arg('targets','bodies',{optional:true})],headless:true},
+ {name:'arrange',aliases:['pack-bed','nest-bed'],description:'Drop printable bodies onto Z=0 and pack them onto one or more printer build plates with a clean gap and optional 90° Z turns; one Undo step',usage:'arrange [bodies…] [bed X,Y] [gap <mm>] [margin <mm>] [no-rotate]',category:'transform',editsModel:true,arguments:[arg('targets','bodies',{optional:true})],headless:true},
+ {name:'place',aliases:['set-transform'],description:'Set absolute position, rotation, scale and/or colour of a named body in one idempotent step',usage:'place <"name"|id> [at X,Y,Z] [rotate RX,RY,RZ] [scale SX,SY,SZ] [color #rrggbb]',category:'transform',editsModel:true,arguments:[arg('target','bodies')],headless:true},
  {name:'estimate',aliases:['filament','print-time'],description:'Filament weight, length and print time as a slicer would print the bodies: walls, top and bottom skins and infill instead of solid bodies, with the range of the error measured against a slicer; time is far less certain than weight; read-only',usage:ESTIMATE_USAGE,category:'analysis',editsModel:false,arguments:[arg('targets','bodies',{optional:true,repeated:true})],headless:true},
  {name:'materials',aliases:['mass'],description:'Report the material, colour, volume and mass of each body, per material and per colour, and fused or overlapping materials; read-only',usage:'materials [all|"name"|id ...] [--exact]',category:'analysis',editsModel:false,arguments:[arg('targets','bodies',{optional:true,repeated:true})],headless:true},
  {name:'blends',aliases:[],description:'Inspect the fillets, rounds, chamfers and freeform blends of bodies on their exact B-rep, with their radii and tangency; read-only',usage:'blends [all|"name"|id ...]',category:'analysis',editsModel:false,arguments:[arg('targets','bodies',{optional:true,repeated:true})],headless:true,kernel:'exact'},
@@ -760,10 +762,10 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
    const output=await parsed.run(session,options.print,options.signal,options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined);
    return {command:spec.name,invocation:parsed.invocation,output,edited:session.state.revision!==before};
   }
-  if(spec.name==='lay-flat'||spec.name==='fit-bed'){
+  if(spec.name==='lay-flat'||spec.name==='fit-bed'||spec.name==='arrange'){
    const before=session.state.revision,record=options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined;
-   const parsed=spec.name==='lay-flat'?parseLayFlatCommand(session,tail):parseFitBedCommand(session,tail);
-   const done=spec.name==='lay-flat'?await runLayFlatCommand(session,options.print,parsed as ReturnType<typeof parseLayFlatCommand>,{signal:options.signal,record}):await runFitBedCommand(session,options.print,parsed as ReturnType<typeof parseFitBedCommand>,{signal:options.signal,record});
+   const parsed=spec.name==='lay-flat'?parseLayFlatCommand(session,tail):spec.name==='fit-bed'?parseFitBedCommand(session,tail):parseArrangeCommand(session,tail);
+   const done=spec.name==='lay-flat'?await runLayFlatCommand(session,options.print,parsed as ReturnType<typeof parseLayFlatCommand>,{signal:options.signal,record}):spec.name==='fit-bed'?await runFitBedCommand(session,options.print,parsed as ReturnType<typeof parseFitBedCommand>,{signal:options.signal,record}):await runArrangeCommand(session,options.print,parsed as ReturnType<typeof parseArrangeCommand>,{signal:options.signal,record});
    return {command:spec.name,invocation:parsed.invocation,output:done.output,edited:session.state.revision!==before};
   }
   if(spec.name==='repair'){
@@ -831,7 +833,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
   if(spec.name==='check')throw new Error(t('check runs the manufacturing check; run it in a host that provides it.'));
   if(spec.name==='materials')throw new Error(t('materials measures the evaluated bodies; run it in a host that provides it.'));
   if(spec.name==='repair')throw new Error(t('repair works beside the mesh kernel; run it with runAsync.'));
-  if(spec.name==='lay-flat'||spec.name==='fit-bed'||spec.name==='estimate'||spec.name==='joint')throw new Error(t`${spec.name} needs evaluated geometry; run it with runAsync.`);
+  if(spec.name==='lay-flat'||spec.name==='fit-bed'||spec.name==='arrange'||spec.name==='estimate'||spec.name==='joint')throw new Error(t`${spec.name} needs evaluated geometry; run it with runAsync.`);
   if(spec.name==='section')throw new Error(t('section cuts the evaluated bodies; run it in a host that provides it.'));
   if(spec.name==='sweep'||spec.name==='diff')throw new Error(t`${spec.name} reads the model asynchronously; run it with runAsync.`);
   if(spec.name==='printer'){const command=parsePrinterCommand(session,tail);return {command:spec.name,invocation:command.invocation,output:command.edits&&options.journal?options.journal.withInvocation(command.invocation,()=>command.run(session)):command.run(session),edited:command.edits};}
@@ -883,6 +885,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
   const bridge=bridgeExecutors[name];
   if(bridge){if(args.length)throw new Error(t('Too many arguments. Use help for command syntax.'));bridge(session);return done(name);}
   const command=prepareCommand(session,name,{lastPoint:()=>lastPoint});
+  if(name==='move'&&args.length===1)args.unshift('');
   if(args.length>command.steps.length)throw new Error(t('Too many arguments. Use help for command syntax.'));
   const values:CommandValue[]=[];
   for(let i=0;i<command.steps.length;i++){

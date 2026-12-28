@@ -3,7 +3,7 @@
 // Headless CLI over the shared command registry. It reuses the MCP host, so it
 // has the same writer lock, validation, size limits and atomic history append.
 import {resolve,basename,dirname,join} from 'node:path';
-import {readFile,writeFile,stat} from 'node:fs/promises';
+import {mkdir,readFile,writeFile,stat} from 'node:fs/promises';
 import {t,setLocale,getLocale,bambuSliceProblem} from '@brickwright/cad-core';
 import {packLdrawModel} from '@brickwright/cad-geometry';
 import {createCodeHost} from '../mcp/host.mjs';
@@ -33,8 +33,9 @@ const usage=()=>t('CrispCAD CLI\nnode apps/cli/crispcad.mjs commands\nnode apps/
  +t('import <project.bcad> <part.step> --features reads a STEP part into features (holes, pockets, bosses, fillets, chamfers, each with parameters) where they give the imported shape back; the rest stays the imported shape.\n')
  +t('run and source apply refuse a change that removes bodies or parts of a script; name them to allow it: --accept-loss <id or name>,<…> "<reason>" (kept in the history). Every command stops after 120 s without a change; --time-limit <s> sets another limit.\n')
  +t('Requirements kept in the model: run <project.bcad> "require size x max 88 Base" adds one, "require check" names broken ones (each says if it used the mesh, the exact body or the model); every run answer and sweep case reports them.\n')
- +t('printability takes [--nozzle <mm>] [--min-wall <mm>] [--max-overhang <deg>] [--max-bridge <mm>] [--bed X,Y,Z] [--all-overhangs]; interference takes [--min-volume <mm³>] [--clearance <mm>] [--references]. call runs any MCP tool by name with JSON arguments (expectedRevision is filled in when missing) and writes returned files with --out.\n');
-const argv=process.argv.slice(2),positional=[];let dryRun=false,outDir,materialsExact=false,notes,objectIds,csvPath,format,sweepChecks={},diffRevision,noGeometry=false;let acceptLoss,commandSeconds,recogniseFeatures=false;
+ +t('printability takes [--nozzle <mm>] [--min-wall <mm>] [--max-overhang <deg>] [--max-bridge <mm>] [--bed X,Y,Z] [--all-overhangs]; interference takes [--min-volume <mm³>] [--clearance <mm>] [--references]. call runs any MCP tool by name with JSON arguments (expectedRevision is filled in when missing) and writes returned files with --out.\n')
+ +t('run also takes [--file <commands.txt|->] (skipping blank and # or // comment lines). import of .cadcode/.scad/.jscad takes [--name "<name>"], repeatable [--param key=value], multiple files, or [--manifest <parts.json|->] (JSON array of {file, name?, params?}) in one validation pass. stl and 3mf take [--first-layer-bevel <mm>] and [--per-object] (writing one file per solid body into the output directory). arrange <project.bcad> [bodies…] [--bed X,Y] [--gap <mm>] [--margin <mm>] [--no-rotate] [--export-3mf <dir>] [--first-layer-bevel <mm>] packs bodies onto build plates. printability and interference take [--strict] to exit with code 2 when any issue is found.\n');
+const argv=process.argv.slice(2),positional=[];let dryRun=false,outDir,materialsExact=false,notes,objectIds,csvPath,format,sweepChecks={},diffRevision,noGeometry=false;let acceptLoss,commandSeconds,recogniseFeatures=false;let commandFile,importName,importManifest,perObject=false,strictCheck=false,export3mfDir;const importParams={},arrangeOptions={};
 // Keep existing host commands and read-only review verbs independent.
 const action=argv[0]==='--locale'?argv[2]:argv[0]?.startsWith('--locale=')?argv[1]:argv[0];
 if(action==='repair'){
@@ -62,6 +63,16 @@ for(let i=0;i<argv.length;i++){
  else if(argv[i]==='--time-limit'&&Number(argv[i+1])>0)commandSeconds=Number(argv[++i]);
  else if(argv[i]==='--non-commercial')nonCommercial=true;
  else if(argv[i]==='--first-layer-bevel'&&Number(argv[i+1])>=0)firstLayerBevelMm=Number(argv[++i]);
+ else if(argv[i]==='--file'&&argv[i+1])commandFile=argv[++i];
+ else if(argv[i]==='--name'&&argv[i+1]){const n=argv[++i];importName=printer.name=n;}
+ else if(argv[i]==='--manifest'&&argv[i+1])importManifest=argv[++i];
+ else if(argv[i]==='--param'&&argv[i+1]){const entry=argv[++i],eq=entry.indexOf('=');if(eq<=0||eq===entry.length-1){process.stderr.write(t`Invalid --param (use key=value): ${entry}\n`);process.exit(1);}importParams[entry.slice(0,eq).trim()]=entry.slice(eq+1).trim();}
+ else if(argv[i]==='--per-object')perObject=true;
+ else if(argv[i]==='--strict')strictCheck=true;
+ else if(argv[i]==='--gap'&&argv[i+1])arrangeOptions.gapMm=Number(argv[++i]);
+ else if(argv[i]==='--margin'&&argv[i+1])arrangeOptions.marginMm=Number(argv[++i]);
+ else if(argv[i]==='--no-rotate')arrangeOptions.allowRotate=false;
+ else if(argv[i]==='--export-3mf'&&argv[i+1])export3mfDir=resolve(argv[++i]);
  else if(argv[i]==='--out'&&argv[i+1])outDir=resolve(argv[++i]);
  else if(argv[i]==='--process'&&argv[i+1])check.process=argv[++i];
  else if(Object.hasOwn(numberOptions,argv[i])&&argv[i+1])check[numberOptions[argv[i]]]=Number(argv[++i]);
@@ -83,7 +94,7 @@ for(let i=0;i<argv.length;i++){
  else if(argv[i]==='--range'&&argv[i+1])mechanism.range=argv[++i].split(',').map(Number);
  else if(argv[i]==='--max-overhang'&&argv[i+1])printability.maxOverhangDeg=Number(argv[++i]);
  else if(argv[i]==='--max-bridge'&&argv[i+1])printability.maxBridgeMm=Number(argv[++i]);
- else if(argv[i]==='--bed'&&argv[i+1]){const [x,y,z]=argv[++i].split(',').map(Number);Object.assign(printability,{bedXMm:x,bedYMm:y,bedZMm:z});}
+ else if(argv[i]==='--bed'&&argv[i+1]){const parts=argv[++i].split(',').map(Number);arrangeOptions.bed=parts.slice(0,2);Object.assign(printability,{bedXMm:parts[0],bedYMm:parts[1],...(parts[2]!==undefined?{bedZMm:parts[2]}:{})});}
  else if(argv[i]==='--all-overhangs')printability.allOverhangs=true;
  else if(argv[i]==='--references')interference.includeReferences=true;
  else if(argv[i]==='--min-volume'&&argv[i+1])interference.minVolumeMm3=Number(argv[++i]);
@@ -105,7 +116,6 @@ for(let i=0;i<argv.length;i++){
  else if(argv[i]==='--supports')slice.supports=true;
  else if(argv[i]==='--printer'&&argv[i+1])slice.printer=argv[++i];
  else if(argv[i]==='--start')printer.start=true;
- else if(argv[i]==='--name'&&argv[i+1])printer.name=argv[++i];
  else if(argv[i]==='--serial'&&argv[i+1])printer.serial=argv[++i].trim();
  else if(argv[i]==='--code-file'&&argv[i+1])printer.codeFile=resolve(argv[++i]);
  else if(argv[i]==='--no-geometry')noGeometry=true;
@@ -123,8 +133,8 @@ if(positional[0]==='call'&&positional[1]&&/^cad_/.test(positional[1]))positional
 if(positional[0]==='source'&&(positional[1]==='get'||positional[1]==='apply'))[positional[1],positional[2]]=[positional[2],positional[1]];
 const [verb,project,...commands]=positional;
 const tools={inspect:'cad_inspect',interference:'cad_check_interference',printability:'cad_check_printability',measure:'cad_measure_exact',manufacturing:'cad_check_manufacturing',mechanism:'cad_check_mechanism',assembly:'cad_assembly',materials:'cad_inspect_materials',blends:'cad_surface_blends'};
-const counts={instructions:[1,1],sweep:[0,8],diff:[0,1],'3mf':[1,1],dat:[1,1],obj:[1,1],urdf:[1,1],mjcf:[1,1],sdf:[1,1],bom:[0,0],step:[1,1],import:[1,1],drawing:[1,1],evidence:[0,1],render:[1,1],stl:[1,1],slice:[1,1],print:[1,1],call:[1,2],source:[1,2],run:[1,Infinity]};
-const known=['instructions','commands','run','sweep','diff','3mf','dat','obj','urdf','mjcf','sdf','bom','step','import','drawing','evidence','call','render','stl','slice','print','source',...Object.keys(tools)];
+const counts={arrange:[0,64],instructions:[1,1],sweep:[0,8],diff:[0,1],'3mf':[1,1],dat:[1,1],obj:[1,1],urdf:[1,1],mjcf:[1,1],sdf:[1,1],bom:[0,0],step:[1,1],import:[importManifest?0:1,importManifest?0:64],drawing:[1,1],evidence:[0,1],render:[1,1],stl:[1,1],slice:[1,1],print:[1,1],call:[1,2],source:[1,2],run:[commandFile?0:1,Infinity]};
+const known=['arrange','instructions','commands','run','sweep','diff','3mf','dat','obj','urdf','mjcf','sdf','bom','step','import','drawing','evidence','call','render','stl','slice','print','source',...Object.keys(tools)];
 const [least,most]=counts[verb]??[0,Infinity];
 if(!verb||!known.includes(verb)||verb!=='commands'&&verb!=='call'&&!project||commands.length<least||commands.length>most||verb==='diff'&&(commands.length===1)===(diffRevision!==undefined)||verb==='source'&&!(commands[0]==='get'&&commands.length<=2||commands[0]==='apply'&&commands.length===2)){process.stderr.write(usage());process.exit(1);}
 // diff a.bcad b.bcad: the host opens b (the later state) and compares it with a; neither file is changed,
@@ -137,14 +147,14 @@ if(verb==='diff'){
 const opened=verb==='diff'&&commands.length?commands[0]:project;
 // The CLI writes the files it gets, so its host returns files up to 256 MiB instead of the MCP 3 MiB,
 // and reads files to import up to the editor's 16 MiB.
-const host=await createCodeHost({...(opened?{project:resolve(opened)}:{}),outputLimitBytes:256*1024*1024,inputLimitBytes:16*1024*1024,...(commandSeconds?{commandSeconds}:{}),...(ldrawLibrary?{ldrawLibrary}:{})});
+const host=await createCodeHost({...(opened?{project:resolve(opened)}:{}),outputLimitBytes:256*1024*1024,inputLimitBytes:16*1024*1024,commandLineLimit:256,...(commandSeconds?{commandSeconds}:{}),...(ldrawLibrary?{ldrawLibrary}:{})});
 /** Files in a tool result ({name, base64}) are written to --out; the JSON keeps their names, sizes and paths. */
 async function writeFiles(value){
  if(Array.isArray(value)){for(const item of value)await writeFiles(item);return;}
  if(!value||typeof value!=='object')return;
  if(typeof value.base64==='string'&&typeof value.name==='string'){
   const bytes=Buffer.from(value.base64,'base64');delete value.base64;value.bytes=bytes.length;
-  if(outDir){const path=join(outDir,basename(value.name));await writeFile(path,bytes);value.path=path;}
+  if(outDir){await mkdir(outDir,{recursive:true});const path=join(outDir,basename(value.name));await writeFile(path,bytes);value.path=path;}
   return;
  }
  for(const item of Object.values(value))await writeFiles(item);
@@ -158,16 +168,31 @@ async function accessCode(){
  try{return await new Promise((done,fail)=>{let typed='';input.on('data',bytes=>{for(const c of bytes.toString('utf8')){if(c==='\r'||c==='\n')return done(typed.trim());if(c==='\u0003')return fail(new Error(t('Cancelled')));typed=c==='\u007f'?typed.slice(0,-1):typed+c;}});});}
  finally{input.setRawMode(false);input.pause();input.removeAllListeners('data');process.stderr.write('\n');}
 }
+async function readStdin(){
+ const chunks=[];for await (const chunk of process.stdin)chunks.push(Buffer.from(chunk));
+ return Buffer.concat(chunks).toString('utf8');
+}
+function slugFor(name,fallback,used){
+ const base=(name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||fallback);
+ let candidate=base,n=2;while(used.has(candidate))candidate=`${base}-${n++}`;used.add(candidate);return candidate;
+}
 let code=0;
 try{
  let result;
  if(verb==='commands')result=await host.call('cad_list_commands',{});
  else if(verb==='run'){
-  const {revision}=await host.call('cad_get_model');result=await host.call('cad_run_commands',{commands:commands.join('\n'),expectedRevision:revision,...(dryRun?{preview:true}:{}),...(acceptLoss?{acceptLoss}:{})});
+  const lines=[];
+  if(commandFile){
+   const raw=commandFile==='-'?await readStdin():await readFile(resolve(commandFile),'utf8');
+   for(const line of raw.split(/\r?\n/)){const trimmed=line.trim();if(trimmed&&!trimmed.startsWith('#')&&!trimmed.startsWith('//'))lines.push(trimmed);}
+  }
+  lines.push(...commands);
+  if(!lines.length)throw new Error(t('No commands to run.'));
+  const {revision}=await host.call('cad_get_model');result=await host.call('cad_run_commands',{commands:lines.join('\n'),expectedRevision:revision,...(dryRun?{preview:true}:{}),...(acceptLoss?{acceptLoss}:{})});
   // Files (export step) are written with --out; the JSON keeps only their names and sizes.
   for(const entry of result.results??[])if(entry.file){
    const bytes=Buffer.from(entry.file.base64,'base64');
-   if(outDir){const path=join(outDir,basename(entry.file.name));await writeFile(path,bytes);entry.file={name:entry.file.name,mime:entry.file.mime,bytes:bytes.length,path};}
+   if(outDir){await mkdir(outDir,{recursive:true});const path=join(outDir,basename(entry.file.name));await writeFile(path,bytes);entry.file={name:entry.file.name,mime:entry.file.mime,bytes:bytes.length,path};}
    else entry.file={name:entry.file.name,mime:entry.file.mime,bytes:bytes.length};
   }
  }
@@ -180,24 +205,19 @@ try{
   if(args&&typeof args==='object'&&!Array.isArray(args)&&definition.inputSchema.properties.expectedRevision&&args.expectedRevision===undefined&&(definition.inputSchema.required.includes('expectedRevision')||args.add||args.remove))args.expectedRevision=(await host.call('cad_get_model')).revision;
   result=await host.call(tool,args);
   if(tool!=='cad_render')await writeFiles(result);
-  else for(const image of result.images){const bytes=Buffer.from(image.data,'base64');delete image.data;image.bytes=bytes.length;if(outDir){image.path=join(outDir,`${image.view}.png`);await writeFile(image.path,bytes);}}
+  else for(const image of result.images){const bytes=Buffer.from(image.data,'base64');delete image.data;image.bytes=bytes.length;if(outDir){await mkdir(outDir,{recursive:true});image.path=join(outDir,`${image.view}.png`);await writeFile(image.path,bytes);}}
  }
  else if(verb==='render'){
   // One view writes the named file; several write <name>-<view>.png beside it.
   const path=resolve(commands[0]),rendered=await host.call('cad_render',{...render,...(objectIds?{objectIds}:{})}),many=rendered.images.length>1;
+  await mkdir(dirname(path),{recursive:true});
   const images=[];
   for(const image of rendered.images){const bytes=Buffer.from(image.data,'base64'),target=many?path.replace(/(\.png)?$/i,`-${image.view}.png`):path;await writeFile(target,bytes);images.push({view:image.view,path:target,bytes:bytes.length});}
   result={revision:rendered.revision,images};
  }
- else if(verb==='stl'){
-  const exported=await host.call('cad_export_stl',{...(firstLayerBevelMm?{firstLayerBevelMm}:{}),...(notes?{modificationNotes:notes}:{}),...(nonCommercial?{nonCommercial:true}:{}),...(objectIds?{objectIds}:{})}),path=resolve(commands[0]);
-  // An attributed export is the STL and its attribution JSON; both are written, side by side.
-  const files=exported.files??[exported],written=[];
-  for(const [index,file] of files.entries()){const bytes=Buffer.from(file.base64,'base64'),target=index?`${path}.attribution.json`:path;await writeFile(target,bytes);written.push({name:file.name,mime:file.mime,path:target,bytes:bytes.length});}
-  result={...(exported.files?{format:exported.format,distribution:exported.distribution}:{}),files:written};
- }
  else if(verb==='slice'){
   const path=resolve(commands[0]),{base64,name:_name,...rest}=await host.call('cad_slice',{...slice,...(/\.3mf$/i.test(path)?{format:'gcode.3mf'}:{}),...(objectIds?{objectIds}:{})}),bytes=Buffer.from(base64,'base64');
+  await mkdir(dirname(path),{recursive:true});
   await writeFile(path,bytes);result={...rest,path,bytes:bytes.length};
  }
  else if(verb==='print'){
@@ -215,9 +235,36 @@ try{
   result={...rest,address,...(serial?{serial}:{}),filename:sent.filename,bytes:bytes.length,sent:true,started:sent.started,...(sent.note?{note:sent.note==='unconfirmed'?t('The printer did not confirm the start; look at its screen.'):sent.note}:{})};
   if(printer.start&&!sent.started)code=1;
  }
- else if(verb==='3mf'){
-  const {base64,...rest}=await host.call('cad_export_3mf',{...(firstLayerBevelMm?{firstLayerBevelMm}:{}),...(notes?{modificationNotes:notes}:{}),...(nonCommercial?{nonCommercial:true}:{}),...(objectIds?{objectIds}:{})}),path=resolve(commands[0]),bytes=Buffer.from(base64,'base64');
-  await writeFile(path,bytes);result={...rest,path,bytes:bytes.length};
+ else if(verb==='stl'||verb==='3mf'){
+  const shared={...(firstLayerBevelMm?{firstLayerBevelMm}:{}),...(notes?{modificationNotes:notes}:{}),...(nonCommercial?{nonCommercial:true}:{})};
+  if(perObject){
+   const dir=resolve(commands[0]);await mkdir(dir,{recursive:true});
+   const model=await host.call('cad_get_model'),used=new Set(),exported=[];
+   const targets=(model.objects??[]).filter(o=>!o.reference&&!o.suppressed&&(!objectIds||objectIds.includes(o.id)||objectIds.includes(o.name)));
+   for(const obj of targets){
+    const slug=slugFor(obj.name,obj.id,used),target=join(dir,`${slug}.${verb}`);
+    if(verb==='stl'){
+     const res=await host.call('cad_export_stl',{...shared,objectIds:[obj.id]}),files=res.files??[res],written=[];
+     for(const [index,file] of files.entries()){const bytes=Buffer.from(file.base64,'base64'),out=index?`${target}.attribution.json`:target;await writeFile(out,bytes);written.push({name:file.name,mime:file.mime,path:out,bytes:bytes.length});}
+     exported.push({id:obj.id,name:obj.name,path:target,bytes:written[0].bytes,files:written,...(res.meshIssues?{meshIssues:res.meshIssues}:{})});
+    }else{
+     const {base64,...rest}=await host.call('cad_export_3mf',{...shared,objectIds:[obj.id]}),bytes=Buffer.from(base64,'base64');
+     await writeFile(target,bytes);exported.push({id:obj.id,name:obj.name,...rest,path:target,bytes:bytes.length});
+    }
+   }
+   result={format:verb,directory:dir,exported};
+  }else if(verb==='stl'){
+   const exported=await host.call('cad_export_stl',{...shared,...(objectIds?{objectIds}:{})}),path=resolve(commands[0]);
+   await mkdir(dirname(path),{recursive:true});
+   // An attributed export is the STL and its attribution JSON; both are written, side by side.
+   const files=exported.files??[exported],written=[];
+   for(const [index,file] of files.entries()){const bytes=Buffer.from(file.base64,'base64'),target=index?`${path}.attribution.json`:path;await writeFile(target,bytes);written.push({name:file.name,mime:file.mime,path:target,bytes:bytes.length});}
+   result={...(exported.files?{format:exported.format,distribution:exported.distribution}:{}),files:written};
+  }else{
+   const {base64,...rest}=await host.call('cad_export_3mf',{...shared,...(objectIds?{objectIds}:{})}),path=resolve(commands[0]),bytes=Buffer.from(base64,'base64');
+   await mkdir(dirname(path),{recursive:true});
+   await writeFile(path,bytes);result={...rest,path,bytes:bytes.length};
+  }
  }
  else if(verb==='dat'){
   // One LDraw part file; the JSON keeps its report.
@@ -294,18 +341,41 @@ try{
   }
  }
  else if(verb==='import'){
+  // Batch import of .cadcode/.scad/.jscad via --manifest <parts.json|-> or multiple files in one validation pass.
+  const {revision}=await host.call('cad_get_model');
+  const readCodeSpec=async(filePath,nameOverride,paramMap)=>{
+   if(!/\.(cadcode|scad|jscad)$/i.test(filePath))throw new Error(t`Batch import only supports .cadcode, .scad and .jscad files: ${filePath}`);
+   const ext=/\.([a-z]+)$/i.exec(filePath)[1].toLowerCase(),text=await readFile(filePath,'utf8');
+   const converted=ext==='cadcode'?undefined:await host.call('cad_convert_code',{source:text,inputFormat:ext==='scad'?'openscad':'jscad',outputFormat:'cadcode'});
+   const params={};for(const [k,v] of Object.entries(paramMap??{}))params[k]=String(v);
+   return {item:{source:converted?.source??text,parameters:params,name:nameOverride??basename(filePath).replace(/\.[^.]+$/,'')},warnings:converted?.warnings??[]};
+  };
+  if(importManifest||commands.length>1){
+   let entries;
+   if(importManifest){
+    const raw=importManifest==='-'?await readStdin():await readFile(resolve(importManifest),'utf8');
+    let parsed;try{parsed=JSON.parse(raw);}catch{throw new Error(t('The import manifest is not valid JSON.'));}
+    if(!Array.isArray(parsed)||!parsed.length||parsed.length>64)throw new Error(t('The import manifest must be a JSON array of 1 to 64 objects with a file field.'));
+    const baseDir=importManifest==='-'?process.cwd():dirname(resolve(importManifest));
+    entries=parsed.map(entry=>{if(!entry||typeof entry!=='object'||typeof entry.file!=='string'||!entry.file.trim())throw new Error(t('Each manifest entry needs a non-empty file path.'));return {file:resolve(baseDir,entry.file),name:typeof entry.name==='string'?entry.name:undefined,params:entry.params&&typeof entry.params==='object'&&!Array.isArray(entry.params)?entry.params:undefined};});
+   }else{
+    entries=commands.map(f=>({file:resolve(f),name:undefined,params:importParams}));
+   }
+   const objects=[],warnings=[];
+   for(const entry of entries){const built=await readCodeSpec(entry.file,entry.name,entry.params);objects.push(built.item);warnings.push(...built.warnings);}
+   result={...await host.call('cad_create_code_objects',{objects,expectedRevision:revision,...(dryRun?{preview:true}:{})}),...(warnings.length?{warnings}:{})};
+  }else{
   // kernelCAD scripts (.kcad.ts/.kcad.js; --non-commercial for -NC licences) become editable code bodies through cad_import_kcad;
   // layerling projects (.lyl, .skf) their objects through cad_import_lyl; FreeCAD documents (.FCStd) through cad_import_freecad; LDraw models through cad_import_ldraw;
   // STEP or IGES (by the extension) exact bodies through cad_import_step or cad_import_iges (strict: all
   // bodies or none); STL, OBJ, PLY and 3MF mesh bodies through cad_import_mesh, an OBJ with the .mtl
   // file its mtllib names when that file is beside it.
-  const path=resolve(commands[0]),iges=/\.(igs|iges)$/i.test(path),bytes=await readFile(path),{revision}=await host.call('cad_get_model');
+  const path=resolve(commands[0]),iges=/\.(igs|iges)$/i.test(path),bytes=await readFile(path);
   if(/\.kcad\.(?:ts|js)$/i.test(path))result=await host.call('cad_import_kcad',{name:basename(path),source:bytes.toString('utf8'),expectedRevision:revision,...(dryRun?{preview:true}:{}),...(nonCommercial?{nonCommercial:true}:{})});
   else if(/\.(cadcode|scad|jscad)$/i.test(path)){
    // Our own CAD Script as one code body; OpenSCAD and JSCAD sources are converted to it first.
-   const ext=/\.([a-z]+)$/i.exec(path)[1].toLowerCase(),text=bytes.toString('utf8'),converted=ext==='cadcode'?undefined:await host.call('cad_convert_code',{source:text,inputFormat:ext==='scad'?'openscad':'jscad',outputFormat:'cadcode'});
-   const source=converted?.source??text,warnings=converted?.warnings?.length?{warnings:converted.warnings}:{},title=basename(path).replace(/\.[^.]+$/,'');
-   result=dryRun?{committed:false,...await host.call('cad_preview_code',{source,parameters:{}}),...warnings}:{committed:true,...await host.call('cad_create_code_object',{source,name:title,expectedRevision:revision}),...warnings};
+   const {item,warnings}=await readCodeSpec(path,importName,importParams),warn=warnings.length?{warnings}:{};
+   result=dryRun?{committed:false,...await host.call('cad_preview_code',{source:item.source,parameters:item.parameters}),...warn}:{committed:true,...await host.call('cad_create_code_object',{...item,expectedRevision:revision}),...warn};
   }
   else if(/\.(ldr|mpd|dat)$/i.test(path)){
    // An LDraw model with the sub-models beside it, packed as one MPD (cad_import_ldraw).
@@ -342,6 +412,7 @@ try{
   }
   else result=await host.call(iges?'cad_import_iges':'cad_import_step',{name:basename(path),base64:bytes.toString('base64'),expectedRevision:revision,...(dryRun?{preview:true}:{}),...(recogniseFeatures?{features:true}:{})});
   }
+  }
  }
  else if(verb==='drawing'){
   // The format from the file's extension; --mesh draws from the display meshes instead of exact edges.
@@ -362,8 +433,41 @@ try{
    result=await host.call('cad_step_evidence',{name:basename(path),base64:bytes.toString('base64')});
   }else result=await host.call('cad_step_evidence',{});
  }
+ else if(verb==='arrange'){
+  const {revision}=await host.call('cad_get_model'),targets=commands.length?commands:objectIds;
+  result=await host.call('cad_arrange_bed',{...arrangeOptions,...(targets?.length?{objectIds:targets}:{}),expectedRevision:revision,...(dryRun?{preview:true}:{})});
+  if(export3mfDir&&!dryRun&&result.plates?.length){
+   await mkdir(export3mfDir,{recursive:true});
+   const exportedPlates=[],shared={...(firstLayerBevelMm?{firstLayerBevelMm}:{}),...(notes?{modificationNotes:notes}:{}),...(nonCommercial?{nonCommercial:true}:{})};
+   for(const plate of result.plates){
+    const target=join(export3mfDir,`plate-${plate.plate}.3mf`);
+    const {base64,...rest}=await host.call('cad_export_3mf',{...shared,objectIds:plate.bodies}),bytes=Buffer.from(base64,'base64');
+    await writeFile(target,bytes);
+    exportedPlates.push({plate:plate.plate,path:target,bytes:bytes.length,bodies:plate.names,...(rest.meshIssues?{meshIssues:rest.meshIssues}:{})});
+   }
+   result={...result,exportedPlates};
+  }
+ }
  else result=await host.call(tools[verb],verb==='manufacturing'?{process:'cnc',...check}:verb==='printability'?{...printability,...(check.nozzleMm!==undefined?{nozzleMm:check.nozzleMm}:{}),...(check.minWallMm!==undefined?{minWallMm:check.minWallMm}:{})}:verb==='interference'?{...interference,...(mechanism.clearanceMm!==undefined?{clearanceMm:mechanism.clearanceMm}:{})}:verb==='materials'?{exact:materialsExact}:verb==='mechanism'?{joint:commands[0]??'1',...mechanism}:{});
  if(result!==undefined)process.stdout.write(JSON.stringify(result,null,2)+'\n');
+ if(strictCheck&&verb==='interference'&&result){
+  const clashes=result.interfering??[],near=result.closerThanClearance??[];
+  if(clashes.length||near.length){
+   for(const p of clashes)process.stderr.write(t`Interference: ${p.aName??p.a} <-> ${p.bName??p.b} (${p.volumeMm3.toFixed(2)} mm³)\n`);
+   for(const p of near)process.stderr.write(t`Clearance violation: ${p.aName??p.a} <-> ${p.bName??p.b} (${p.gapMm.toFixed(2)} mm)\n`);
+   code=2;
+  }
+ }
+ if(strictCheck&&verb==='printability'&&result){
+  const issues=[];
+  for(const b of result.bodies??[]){
+   const z=b.orientations?.find(o=>o.label==='+z'),topo=b.topology;
+   if(topo&&(!topo.watertight||topo.openEdges||topo.nonManifoldEdges||topo.degenerateTriangles))issues.push(t`${b.name}: mesh defect (open=${topo.openEdges}, nonManifold=${topo.nonManifoldEdges}, degenerate=${topo.degenerateTriangles})`);
+   if(z&&!z.fitsBed)issues.push(t`${b.name}: exceeds bed size`);
+   if(z&&z.unsupportedAreaMm2>0)issues.push(t`${b.name}: ${z.unsupportedAreaMm2.toFixed(2)} mm² unsupported overhangs`);
+  }
+  if(issues.length){for(const line of issues)process.stderr.write(line+'\n');code=2;}
+ }
 }catch(error){process.stderr.write((error instanceof Error?error.message:String(error))+'\n');code=1;}
 finally{await host.dispose();}
 process.exit(code);

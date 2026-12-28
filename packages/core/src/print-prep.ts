@@ -413,3 +413,137 @@ export async function runFitBedCommand(session:CadSession,host:PrintHost|undefin
  if(options.record)options.record(command.invocation,commit);else commit();
  return {output:formatFitBedPlan(node.name,plan,command.settings),plan,...result};
 }
+
+// ---- arrange --------------------------------------------------------------------------------------------
+
+export interface ArrangeSettings {readonly bed:[number,number];readonly gapMm:number;readonly marginMm:number;readonly allowRotate:boolean;readonly plateSpacingMm:number}
+export interface ArrangePlacement {readonly id:string;readonly name:string;readonly plate:number;readonly x:number;readonly y:number;readonly width:number;readonly depth:number;readonly height:number;readonly rotated90:boolean;readonly transform:Transform}
+export interface ArrangePlateSummary {readonly plate:number;readonly bodies:readonly string[];readonly names:readonly string[];readonly usedWidthMm:number;readonly usedDepthMm:number;readonly utilization:number}
+export interface ArrangePlan {readonly plates:readonly ArrangePlateSummary[];readonly placements:readonly ArrangePlacement[]}
+export interface ArrangeCommand {readonly bodies?:readonly string[];readonly settings:ArrangeSettings;readonly invocation:string}
+
+const DEFAULT_ARRANGE_GAP_MM=4,DEFAULT_ARRANGE_MARGIN_MM=4,DEFAULT_PLATE_SPACING_MM=20;
+const RZ90:Mat=[0,-1,0,1,0,0,0,0,1];
+
+export function parseArrangeCommand(session:CadSession,tail:string):ArrangeCommand{
+ const tokens=commandTokens(tail),doc=session.state.document;
+ const usage=t('Usage: arrange [bodies…] [bed X,Y] [gap <mm>] [margin <mm>] [no-rotate].');
+ const targets:string[]=[];
+ let bed:[number,number]=[DEFAULT_BED_MM[0],DEFAULT_BED_MM[1]],gapMm=DEFAULT_ARRANGE_GAP_MM,marginMm=DEFAULT_ARRANGE_MARGIN_MM,allowRotate=true;
+ const takeNumber=(index:number,min:number,max:number)=>{if(index>=tokens.length)throw new Error(usage);const v=commandNumber(tokens[index].value);if(v<min||v>max)throw new Error(usage);return v;};
+ for(let i=0;i<tokens.length;i++){
+  const w=tokens[i].quoted?'':tokens[i].value.toLowerCase();
+  if(w==='bed'){
+   if(i+1>=tokens.length)throw new Error(usage);
+   const parts=tokens[++i].value.split(',').map(Number);
+   if((parts.length!==2&&parts.length!==3)||!parts.every(n=>Number.isFinite(n)&&n>=20&&n<=2000))throw new Error(t('Give the bed size as X,Y in mm (20 to 2000).'));
+   bed=[parts[0],parts[1]];
+  }
+  else if(w==='gap')gapMm=takeNumber(++i,0,100);
+  else if(w==='margin')marginMm=takeNumber(++i,0,100);
+  else if(w==='no-rotate')allowRotate=false;
+  else{
+   const matches=doc.roots.includes(tokens[i].value)?[tokens[i].value]:doc.roots.filter(id=>doc.nodes[id].name===tokens[i].value);
+   if(matches.length!==1)throw new Error(t`Choose one existing object ID or unique name: ${tokens[i].value}`);
+   const node=doc.nodes[matches[0]];
+   if(node.reference)throw new Error(t`${node.name} is a reference and is not printed.`);
+   if(!targets.includes(matches[0]))targets.push(matches[0]);
+  }
+ }
+ if(2*marginMm>=bed[0]||2*marginMm>=bed[1])throw new Error(t('Margin leaves no room on the bed.'));
+ const settings:ArrangeSettings={bed,gapMm,marginMm,allowRotate,plateSpacingMm:DEFAULT_PLATE_SPACING_MM};
+ const opts=[`bed ${bed.map(v=>fmt(v)).join(',')}`,...(gapMm!==DEFAULT_ARRANGE_GAP_MM?[`gap ${fmt(gapMm)}`]:[]),...(marginMm!==DEFAULT_ARRANGE_MARGIN_MM?[`margin ${fmt(marginMm)}`]:[]),...(!allowRotate?['no-rotate']:[])];
+ return {...(targets.length?{bodies:targets}:{}),settings,invocation:['arrange',...targets.map(id=>quote(doc.nodes[id].name)),...opts].join(' ')};
+}
+
+interface FreeRect {x:number;y:number;w:number;h:number}
+function splitFreeRects(free:FreeRect[],used:FreeRect):FreeRect[]{
+ const next:FreeRect[]=[];
+ for(const r of free){
+  if(used.x>=r.x+r.w-1e-9||used.x+used.w<=r.x+1e-9||used.y>=r.y+r.h-1e-9||used.y+used.h<=r.y+1e-9){next.push(r);continue;}
+  if(used.x>r.x+1e-9)next.push({x:r.x,y:r.y,w:used.x-r.x,h:r.h});
+  if(used.x+used.w<r.x+r.w-1e-9)next.push({x:used.x+used.w,y:r.y,w:(r.x+r.w)-(used.x+used.w),h:r.h});
+  if(used.y>r.y+1e-9)next.push({x:r.x,y:r.y,w:r.w,h:used.y-r.y});
+  if(used.y+used.h<r.y+r.h-1e-9)next.push({x:r.x,y:used.y+used.h,w:r.w,h:(r.y+r.h)-(used.y+used.h)});
+ }
+ return next.filter((a,i)=>!next.some((b,j)=>i!==j&&a.x>=b.x-1e-9&&a.y>=b.y-1e-9&&a.x+a.w<=b.x+b.w+1e-9&&a.y+a.h<=b.y+b.h+1e-9));
+}
+
+/** Pack bodies onto one or more build plates (MaxRects Best Short Side Fit), dropping every body onto Z=0. */
+export function planArrangeBed(doc:CadDocument,meshes:readonly PrintMesh[],settings:ArrangeSettings,bodyIds?:readonly string[]):ArrangePlan{
+ const ids=bodyIds?.length?[...bodyIds]:doc.roots.filter(id=>{const n=doc.nodes[id];return n&&!n.reference&&!n.suppressed&&n.role!=='hole';});
+ const usableW=settings.bed[0]-2*settings.marginMm,usableH=settings.bed[1]-2*settings.marginMm,gap=settings.gapMm;
+ const items=ids.map(id=>{
+  const node=doc.nodes[id],mesh=meshes.find(m=>m.id===id);
+  if(!node||!mesh||!mesh.indices.length)return undefined;
+  const {min,max}=boundsOf(mesh.positions),sx=max[0]-min[0],sy=max[1]-min[1],sz=max[2]-min[2];
+  const fitsNormal=sx<=usableW+1e-6&&sy<=usableH+1e-6,fitsRotated=settings.allowRotate&&sy<=usableW+1e-6&&sx<=usableH+1e-6;
+  if(!fitsNormal&&!fitsRotated)throw new Error(t`${node.name} (${fmt(sx)} × ${fmt(sy)} mm) is larger than the ${fmt(settings.bed[0])} × ${fmt(settings.bed[1])} mm plate; run fit-bed first.`);
+  return {id,name:node.name,node,min,max,sx,sy,sz};
+ }).filter((item):item is NonNullable<typeof item>=>!!item);
+ items.sort((a,b)=>(Math.max(b.sx,b.sy)-Math.max(a.sx,a.sy))||(b.sx*b.sy-a.sx*a.sy)||a.name.localeCompare(b.name));
+ const plates:{free:FreeRect[];entries:{item:typeof items[number];x:number;y:number;w:number;h:number;rotated90:boolean}[]}[]=[];
+ const tryFit=(free:readonly FreeRect[],sx:number,sy:number)=>{
+  let best:{x:number;y:number;w:number;h:number;rotated90:boolean;shortFit:number;longFit:number}|undefined;
+  const candidates:[number,number,boolean][]=[[sx,sy,false],...(settings.allowRotate&&Math.abs(sx-sy)>1e-6?[[sy,sx,true] as [number,number,boolean]]:[])];
+  for(const r of free){
+   for(const [w,h,rotated90] of candidates){
+    const pw=w+gap,ph=h+gap;
+    if(pw<=r.w+1e-6&&ph<=r.h+1e-6){
+     const dx=r.w-pw,dy=r.h-ph,shortFit=Math.min(dx,dy),longFit=Math.max(dx,dy);
+     if(!best||shortFit<best.shortFit-1e-9||Math.abs(shortFit-best.shortFit)<=1e-9&&longFit<best.longFit-1e-9)best={x:r.x,y:r.y,w,h,rotated90,shortFit,longFit};
+    }
+   }
+  }
+  return best;
+ };
+ for(const item of items){
+  let chosen=-1,hit:ReturnType<typeof tryFit>;
+  for(let p=0;p<plates.length;p++){const found=tryFit(plates[p].free,item.sx,item.sy);if(found){chosen=p;hit=found;break;}}
+  if(chosen<0){plates.push({free:[{x:0,y:0,w:usableW+gap,h:usableH+gap}],entries:[]});chosen=plates.length-1;hit=tryFit(plates[chosen].free,item.sx,item.sy)!;}
+  plates[chosen].entries.push({item,x:hit!.x,y:hit!.y,w:hit!.w,h:hit!.h,rotated90:hit!.rotated90});
+  plates[chosen].free=splitFreeRects(plates[chosen].free,{x:hit!.x,y:hit!.y,w:hit!.w+gap,h:hit!.h+gap});
+ }
+ const placements:ArrangePlacement[]=[],summaries:ArrangePlateSummary[]=[];
+ const plateArea=settings.bed[0]*settings.bed[1];
+ plates.forEach((plate,index)=>{
+  const usedW=plate.entries.reduce((m,e)=>Math.max(m,e.x+e.w),0),usedH=plate.entries.reduce((m,e)=>Math.max(m,e.y+e.h),0);
+  const centerX=index*(settings.bed[0]+settings.plateSpacingMm),originX=centerX-usedW/2,originY=-usedH/2;
+  let area=0;
+  for(const e of plate.entries){
+   const targetMinX=originX+e.x,targetMinY=originY+e.y,tOld=e.item.node.transform;
+   let transform:Transform;
+   if(e.rotated90){
+    const rotation=matrixEuler(multiply(RZ90,eulerMatrix(tOld.rotation)));
+    const rx=-tOld.position[1],ry=tOld.position[0],rz=tOld.position[2];
+    transform={position:[rx+targetMinX+e.item.max[1],ry+targetMinY-e.item.min[0],rz-e.item.min[2]],rotation,scale:[...tOld.scale] as Vec3};
+   }else{
+    transform={position:[tOld.position[0]+targetMinX-e.item.min[0],tOld.position[1]+targetMinY-e.item.min[1],tOld.position[2]-e.item.min[2]],rotation:[...tOld.rotation] as Vec3,scale:[...tOld.scale] as Vec3};
+   }
+   area+=e.w*e.h;
+   placements.push({id:e.item.id,name:e.item.name,plate:index+1,x:targetMinX,y:targetMinY,width:e.w,depth:e.h,height:e.item.sz,rotated90:e.rotated90,transform});
+  }
+  summaries.push({plate:index+1,bodies:plate.entries.map(e=>e.item.id),names:plate.entries.map(e=>e.item.name),usedWidthMm:Number(usedW.toFixed(2)),usedDepthMm:Number(usedH.toFixed(2)),utilization:Number((area/plateArea).toFixed(3))});
+ });
+ return {plates:summaries,placements};
+}
+
+export function formatArrangePlan(plan:ArrangePlan,settings:ArrangeSettings):string{
+ if(!plan.placements.length)return t('No printable bodies to arrange.');
+ const header=t`Arranged ${plan.placements.length} bodies on ${plan.plates.length} build plates (${settings.bed.map(v=>fmt(v)).join(' × ')} mm, gap ${fmt(settings.gapMm)} mm):`;
+ const lines=plan.plates.map(p=>'  '+t`Plate ${p.plate}: ${p.bodies.length} parts (${fmt(p.usedWidthMm)} × ${fmt(p.usedDepthMm)} mm, ${Math.round(p.utilization*100)}% bed area) — ${p.names.join(', ')}`);
+ return [header,...lines].join('\n');
+}
+
+export async function runArrangeCommand(session:CadSession,host:PrintHost|undefined,command:ArrangeCommand,options:{signal?:AbortSignal;record?:<T>(line:string,commit:()=>T)=>T}={}):Promise<{output:string;plan:ArrangePlan}>{
+ if(!host)throw new Error(t('arrange needs evaluated geometry; run it in a host that provides it.'));
+ const doc=session.state.document,revision=session.state.revision;
+ const evaluated=await host.evaluate(doc,options.signal);
+ const plan=planArrangeBed(doc,evaluated.bodies,command.settings,command.bodies);
+ if(!plan.placements.length)return {output:formatArrangePlan(plan,command.settings),plan};
+ if(session.state.revision!==revision)throw new Error(t('The model changed meanwhile. Try again.'));
+ const commit=()=>session.transform(plan.placements.map(p=>({id:p.id,transform:p.transform})));
+ if(options.record)options.record(command.invocation,commit);else commit();
+ return {output:formatArrangePlan(plan,command.settings),plan};
+}
+
