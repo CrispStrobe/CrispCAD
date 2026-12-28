@@ -144,3 +144,20 @@ test('slicer: a Bambu Lab printer gets only G-code made for it, and "started" is
  await own('');await answer({started:true,note:''});await press(send);await expect(status).toHaveText('Enter the printer serial number to start the print');await expect(serial).toBeVisible();
  await serial.fill('03900A000000009');await press(send);await expect(status).toContainText('started print');expect((await sent()).at(-1)).toMatchObject({serial:'03900A000000009'});
 });
+
+test('slicer refuses a skirt-only job and leaves no downloadable preview',async({page,hasTouch})=>{
+ const press=(target:Locator)=>hasTouch?target.tap():target.click();
+ const session=createCadSession();
+ session.add({kind:'box',size:[10,.4,4]},{name:'Thin upright sheet'});
+ await page.addInitScript(([key,value])=>localStorage.setItem(key,value),[STORAGE,serializeDocument(session.state.document)] as const);
+ await page.goto('/');
+ await expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready',{timeout:120_000});
+ await press(page.getByLabel('More tools',{exact:true}));
+ await press(page.getByRole('button',{name:'Slice and print',exact:true}));
+ const dialog=page.getByRole('region',{name:'Slice and print'});
+ await dialog.getByLabel('Slicer engine',{exact:true}).selectOption('builtin');
+ await press(dialog.getByRole('button',{name:'Slice',exact:true}));
+ await expect(dialog.locator('.slicer-status')).toContainText('No model toolpaths',{timeout:60_000});
+ await expect(dialog.getByRole('button',{name:'Download G-code',exact:true})).toBeDisabled();
+ await expect(dialog.getByLabel('Preview layer',{exact:true})).toBeHidden();
+});

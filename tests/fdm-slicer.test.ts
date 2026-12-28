@@ -8,7 +8,7 @@ import {
   sanitizeGcodeFilename,
   uploadGcodeToLanPrinter,
 } from '@brickwright/cad-core';
-import { createGeometryKernel } from '@brickwright/cad-geometry';
+import { createGeometryKernel, EmptyModelSliceError } from '@brickwright/cad-geometry';
 import { KIRI_PRINTER_PROFILES, sliceBodiesWithKiri } from '../packages/editor/src/kiri-slicer.js';
 import type { GeometryKernel } from '@brickwright/cad-geometry';
 
@@ -19,6 +19,18 @@ beforeAll(async () => {
 });
 
 describe('Built-in clean-room FDM slicer (PLAN.md P42)', () => {
+  it('rejects empty, skirt-only and brim-only jobs for a thin upright plate', () => {
+    const s = createCadSession();
+    s.add({ kind: 'box', size: [10, 0.4, 4] }, { name: 'Thin sheet' });
+    const {bodies} = kernel.evaluate(s.state.document);
+    for (const settings of [{skirtLoops: 0}, {skirtLoops: 1}, {brimMm: 1}]) {
+      expect(() => kernel.sliceForPrint(bodies, settings)).toThrow(EmptyModelSliceError);
+    }
+    const flat = createCadSession();
+    flat.add({ kind: 'box', size: [10, 4, 0.4] }, { name: 'Sheet laid flat' });
+    expect(kernel.sliceForPrint(kernel.evaluate(flat.state.document).bodies, {skirtLoops: 0}).stats.filamentMm).toBeGreaterThan(0);
+  });
+
   it('slices a solid box into standard relative-E G-code with walls, skins, infill, skirt and layer previews', () => {
     const s = createCadSession();
     s.add({ kind: 'box', size: [20, 20, 10] }, { name: 'Cube' });

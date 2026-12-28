@@ -18,6 +18,7 @@ export {checkPrintability,DEFAULT_PRINTABILITY_SETTINGS,PRINTABILITY_CHECK_VERSI
 export type {PrintabilityReport,PrintabilitySettings,BodyPrintability,PrintOrientationSummary} from './analysis/printability.js';
 export {TriangleBvh} from './analysis/meshBvh.js';
 export {checkMinWall} from './analysis/minWall.js';
+export {measureMeshDeviation} from './analysis/mesh-deviation.js';
 export {repairMesh} from './analysis/mesh-repair.js';
 export type {ShellUnion} from './analysis/mesh-repair.js';
 export {inspectBodies,massProperties,symmetricEigen,exportMeshIssues,formatExportMeshIssues} from './analysis/inspect.js';
@@ -52,6 +53,7 @@ export {bookletPdf} from './instructions/booklet.js';
 export type {BookletMesh,BookletOptions,BookletPaper,BookletResult} from './instructions/booklet.js';
 export {
   sliceBodiesForFdm,
+  EmptyModelSliceError,
   normalizeFdmSettings,
   DEFAULT_FDM_SLICE_SETTINGS,
   SLICER_ROLE_OUTER_WALL,

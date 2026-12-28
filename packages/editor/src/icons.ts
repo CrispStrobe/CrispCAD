@@ -12,7 +12,7 @@ const paths: Record<string, string> = {
   'Set angle': 'M4 20h17 M4 20 17 5 M13 20a9 9 0 0 0-3.1-6.8',
   'Shown in the view': 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
   'Hidden in the view': 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0 M4 21 20 3',
-  'Show only this': 'M8 8h8v8H8Z M3 7V3h4 M17 3h4v4 M21 17v4h-4 M7 21H3v-4',
+  'Show only this': 'M2 8s4-5 10-5 10 5 10 5-4 5-10 5S2 8 2 8Z M10 8a2 2 0 1 0 4 0 2 2 0 1 0-4 0 M9 16h6v6H9Z',
   'Views and display': 'M3 6h11v12H3Z M14 10l7-4v12l-7-4',
   'With edges': 'M12 2 22 7v10l-10 5-10-5V7Z M2 7l10 5 10-5 M12 12v10',
   'Without edges': 'M12 3a9 9 0 1 0 .01 0 M7 9a6 6 0 0 1 4-3',

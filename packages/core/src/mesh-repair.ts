@@ -23,6 +23,17 @@ export interface MeshRepairRefusal {readonly kind:MeshRepairRefusalKind;readonly
 export type MeshRepairMode='conservative'|'standard'|'aggressive';
 export type MeshRepairMark='openEdges'|'nonManifoldEdges'|'flippedEdges'|'degenerateTriangles'|'sliverTriangles'|'duplicateFaces'|'inconsistentFaces';
 export type MeshRepairMarks=Partial<Record<MeshRepairMark,Vec3[][]>>;
+export interface SurfaceDeviation {
+ readonly maxMm:number|null;readonly rmsMm:number|null;readonly samples:number;
+ readonly worst?:{triangle:number;point:Vec3;nearest:Vec3};
+ /** Per-triangle sample maxima, requested only for the viewport. */
+ readonly faceMm?:Float64Array;
+}
+export interface MeshDeviation {
+ readonly maxMm:number|null;
+ readonly originalToRepaired:SurfaceDeviation;
+ readonly repairedToOriginal:SurfaceDeviation;
+}
 export interface MeshPrintScreen {
  readonly thresholdMm:number;readonly thinnestMm:number|null;readonly sampleCount:number;
  readonly thinSpots:readonly {location:Vec3;thicknessMm:number}[];readonly truncated:boolean;
@@ -46,6 +57,7 @@ export interface MeshRepairResult {
  readonly version:typeof MESH_REPAIR_VERSION;
  readonly mode:MeshRepairMode;readonly weldMm:number;
  readonly print?:MeshPrintScreen;
+ readonly deviation?:MeshDeviation;
  readonly positions:number[];readonly indices:number[];
  readonly changes:readonly MeshRepairChange[];readonly refused:readonly MeshRepairRefusal[];
  readonly before:MeshRepairStats;readonly after:MeshRepairStats;
@@ -58,6 +70,7 @@ export interface MeshRepairOptions {
  readonly skip?:readonly MeshRepairChangeKind[];
  /** Collect bounded local-space polylines for interactive review. */
  readonly marks?:boolean;
+ readonly deviation?:boolean;
  /** Indices in the current pass. Reset when an earlier pass changes. */
  readonly leaveOpen?:readonly number[];
  /** Sample the result in its actual print orientation. */

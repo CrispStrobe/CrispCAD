@@ -260,13 +260,20 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
 
   layerSlider.addEventListener('input', () => showLayer(Number(layerSlider.value)));
 
+  function clearSlice() {
+    lastResult = undefined;
+    lastSettings = {};
+    previewWrap.hidden = true;
+    downloadBtn.disabled = sendBtn.disabled = true;
+    options.preview(undefined);
+  }
+
   async function runSlice() {
     controller?.abort();
     controller = new AbortController();
     const signal = controller.signal;
     sliceBtn.disabled = true;
-    downloadBtn.disabled = true;
-    sendBtn.disabled = true;
+    clearSlice();
     status.textContent = t('Slicing model into G-code…');
     try {
       const settings: Partial<FdmSliceSettings> = {
@@ -301,7 +308,7 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
     } catch (error) {
       if (!signal.aborted) showError(error);
     } finally {
-      sliceBtn.disabled = false;
+      if (controller?.signal === signal) sliceBtn.disabled = false;
     }
   }
 
@@ -370,9 +377,11 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
     active = false;
     controller?.abort();
     controller = undefined;
+    sliceBtn.disabled = false;
     panel.hidden = true;
     if (main.dataset.tool === 'slice-print') delete main.dataset.tool;
-    options.preview(undefined);
+    clearSlice();
+    status.textContent = '';
     canvas.focus({ preventScroll: true });
     options.done();
   }

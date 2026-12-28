@@ -13,8 +13,9 @@ export function createPreviewOverlay(scene:THREE.Scene,preview:ToolPreview,/** T
  const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(preview.positions,3));geometry.setIndex([...preview.indices]);
  const hasColors=!!preview.colors&&preview.colors.length===preview.positions.length;
  if(hasColors)geometry.setAttribute('color',new THREE.Float32BufferAttribute(preview.colors!,3));
- if(preview.look&&preview.look!=='faceted')geometry.computeVertexNormals();
- const surface=hasColors?new THREE.MeshStandardMaterial({color:'#ffffff',vertexColors:true,metalness:.04,roughness:.55,transparent:preview.look==='shaded',opacity:preview.look==='shaded'?.88:1,side:THREE.DoubleSide})
+ if(preview.look&&preview.look!=='faceted'&&preview.look!=='deviation')geometry.computeVertexNormals();
+ const surface=hasColors&&preview.look==='deviation'?new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,toneMapped:false})
+  :hasColors?new THREE.MeshStandardMaterial({color:'#ffffff',vertexColors:true,metalness:.04,roughness:.55,transparent:preview.look==='shaded',opacity:preview.look==='shaded'?.88:1,side:THREE.DoubleSide})
   :preview.look==='exact'?new THREE.MeshStandardMaterial({color:'#9aa7b4',metalness:.08,roughness:.65,side:THREE.DoubleSide})
   :preview.look==='faceted'?new THREE.MeshStandardMaterial({color:'#598fd3',flatShading:true,metalness:0,roughness:.65,side:THREE.DoubleSide})
   :preview.look==='shaded'?new THREE.MeshStandardMaterial({color:'#4f93ee',metalness:0,roughness:.5,transparent:true,opacity:.8,side:THREE.DoubleSide})

@@ -19,9 +19,9 @@ export interface ViewsPanelOptions {
 const styleNames:Readonly<Record<DisplayStyle,string>>={edges:'With edges',smooth:'Without edges','see-through':'See-through',lines:'Lines only'};
 
 export function mountViewsPanel(parent:HTMLElement,options:ViewsPanelOptions){
- const panel=document.createElement('section');panel.className='align-panel views-panel';panel.hidden=true;
+ const panel=document.createElement('section');panel.className='views-panel';panel.hidden=true;
  panel.setAttribute('role','dialog');panel.setAttribute('aria-label',t('Views'));
- const head=document.createElement('div');head.className='align-panel-head';const title=document.createElement('strong');title.textContent=t('Views');
+ const head=document.createElement('div');head.className='views-head';const title=document.createElement('strong');title.textContent=t('Views');
  head.append(title,iconButton('Close',t('Close'),()=>close()));
  const styles=document.createElement('div');styles.className='views-styles';styles.setAttribute('role','group');styles.setAttribute('aria-label',t('How bodies are drawn'));
  const styleButtons=DISPLAY_STYLES.map(style=>{const button=iconButton(styleNames[style],t(styleNames[style]),()=>{setDisplayStyle(options.document(),style);options.changed();refresh();});styles.append(button);return {style,button};});

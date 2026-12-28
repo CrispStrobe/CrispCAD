@@ -57,21 +57,23 @@ export type ViewDirection = 'top' | 'bottom' | 'front' | 'back' | 'right' | 'lef
 export interface SectionPlaneSpec { readonly normal: Vec3; readonly offset: number; readonly showPlane?: boolean }
 export interface WorkplaneFrame { readonly origin: Vec3; readonly normal: Vec3 }
 const directions: Record<ViewDirection, [number, number, number]> = { top: [0, -0.00001, 1], bottom: [0, -0.00001, -1], front: [0, -1, 0], back: [0, 1, 0], right: [1, 0, 0], left: [-1, 0, 0], iso: [1, -1.4, 1] };
-/** The seams of a body's split faces, dark on any colour and also when the body is selected. The surface is drawn a little behind them. */
+const BODY_EDGE_COLOUR = '#172a36';
+const SELECTED_EDGE_COLOUR = '#ffda82';
+/** The surface of a split face is drawn a little behind its seams. */
 function seamLines(seams:readonly (readonly number[])[],transform:Transform):THREE.LineSegments{
  const points:number[]=[];
  for(const line of seams){
   const placed=Array.from({length:line.length/3},(_,i)=>localToWorldPoint([line[3*i],line[3*i+1],line[3*i+2]],transform));
   for(let i=1;i<placed.length;i++)points.push(...placed[i-1],...placed[i]);
  }
- const drawn=new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(points,3)),new THREE.LineBasicMaterial({color:'#172a36'}));
+ const drawn=new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(points,3)),new THREE.LineBasicMaterial({color:BODY_EDGE_COLOUR}));
  drawn.name='face-seams';drawn.matrixAutoUpdate=false;return drawn;
 }
 /** An outline and the seams that hang on it. */
 const linesOf=(outline:THREE.Object3D):THREE.LineSegments[]=>[outline,...outline.children].filter((line):line is THREE.LineSegments=>line instanceof THREE.LineSegments);
 export function mountViewport(container: HTMLElement, session: CadSession, onError: (e: unknown) => void,appearance?:{background:string;baseplate:string}) {
   const colours={background:'#111e29',baseplate:'#233644',...appearance};const validColour=(value:string)=>/^#[0-9a-f]{6}$/i.test(value);if(!validColour(colours.background)||!validColour(colours.baseplate))throw new Error(t('Choose a six-digit colour'));
-  const scene = new THREE.Scene(); scene.background = new THREE.Color(colours.background);
+  const scene = new THREE.Scene(); const background = new THREE.Color(colours.background); scene.background = background;
   // The root stays at identity. Rebuilding it would force every descendant
   // to recompute its world matrix, even when only one simulated body moved.
   scene.matrixAutoUpdate = false;
@@ -88,6 +90,18 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
   const fill = new THREE.DirectionalLight(0x91c9ff, 1.5); fill.position.set(80, 50, 50); scene.add(fill);
   const workplane = new THREE.Group(); scene.add(workplane);
   const plate = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshBasicMaterial({ color: colours.baseplate, side: THREE.DoubleSide })); plate.position.z = -0.14; workplane.add(plate);canvas.dataset.backgroundColour=colours.background;canvas.dataset.baseplateColour=colours.baseplate;
+  const luminance = ({ r, g, b }: THREE.Color) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  function lineColours() {
+    // Both the workplane and the background can sit behind a body's outline.
+    const backgrounds = [luminance(background), luminance(plate.material.color)];
+    const contrast = (colour: string) => {
+      const foreground = luminance(new THREE.Color(colour));
+      return Math.min(...backgrounds.map(back => (Math.max(foreground, back) + 0.05) / (Math.min(foreground, back) + 0.05)));
+    };
+    const pick = (light: string, dark: string) => contrast(light) >= contrast(dark) ? light : dark;
+    return { body: pick('#edf3f7', BODY_EDGE_COLOUR), selected: pick(SELECTED_EDGE_COLOUR, '#824700') };
+  }
+  let wireColours = lineColours();
   const grid = new THREE.GridHelper(400, 400, '#52677a', '#2f4655'); grid.rotation.x = 0; grid.position.z = -0.1; workplane.add(grid);
   const majorGrid = new THREE.GridHelper(400, 40, '#8c9c99', '#536861'); majorGrid.rotation.x = 0; majorGrid.position.z = -0.08; workplane.add(majorGrid);
   plate.material.depthWrite=false;plate.renderOrder=-10;
@@ -770,10 +784,31 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
   // Colours and finishes of single faces.
   const faceLooksView=createFaceLooksView(renderer,()=>session.state.document,()=>{syncFaceLooks();draw();});
   function syncFaceLooks(){for(const [id,mesh] of meshes){const shown=meshCache.get(id);if(shown&&!shown.hasAppearance&&!shown.hole&&!shown.sheet)faceLooksView.sync(id,mesh,shown);}canvas.dataset.faceLooks=String(faceLooksView.count(meshes.values()));applyStyle();}
+  function applyOutlineStyle(selectedIds: ReadonlySet<string>) {
+    const wire = displayStyle === 'lines';
+    const body = wire ? wireColours.body : BODY_EDGE_COLOUR;
+    const highlight = wire ? wireColours.selected : SELECTED_EDGE_COLOUR;
+    for (const [id, outline] of outlines) {
+      const material = outline.material as THREE.LineBasicMaterial;
+      material.visible = displayStyle !== 'smooth';
+      material.opacity = wire ? 1 : 0.8;
+      material.color.set(selectedIds.has(id) ? highlight : body);
+      for (const seam of outline.children) {
+        ((seam as THREE.LineSegments).material as THREE.LineBasicMaterial).color.set(body);
+      }
+    }
+  }
   function setSelection(ids: readonly string[]) {
-    selected = [...ids]; for (const [id, mesh] of meshes) { mesh.material.emissive.set(selected.includes(id) ? '#433317' : '#000000'); mesh.material.emissiveIntensity = selected.includes(id) ? 0.8 : 0; faceLooksView.follow(mesh); outlines.get(id)?.material && ((outlines.get(id)!.material as THREE.LineBasicMaterial).color.set(selected.includes(id) ? '#ffda82' : '#172a36')); }
-    for(const helper of selectionBoxes.values())helper.dispose();selectionBoxes.clear();
+    selected = [...ids];
     const selectedIds=new Set(selected);
+    for (const [id, mesh] of meshes) {
+      const chosen = selectedIds.has(id);
+      mesh.material.emissive.set(chosen ? '#433317' : '#000000');
+      mesh.material.emissiveIntensity = chosen ? 0.8 : 0;
+      faceLooksView.follow(mesh);
+    }
+    applyOutlineStyle(selectedIds);
+    for(const helper of selectionBoxes.values())helper.dispose();selectionBoxes.clear();
     const containsSelected=(id:string,seen=new Set<string>()):boolean=>{if(selectedIds.has(id))return true;if(seen.has(id))return false;seen.add(id);const node=session.state.document.nodes[id];return constructionInputs(node).some(child=>containsSelected(child,seen));};
     for(const [id,mesh] of meshes)if(containsSelected(id)){const helper=createBoundsBox(0x5de2ff,100);helper.sync(meshBounds.read(mesh,scratchBox));helper.line.visible=!partPick;scene.add(helper.line);selectionBoxes.set(id,helper);}
     canvas.dataset.selected=String(ids.length);refreshBroken();placeGizmo(); draw();
@@ -868,14 +903,14 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
   /** How surfaces and edges are drawn. A little of the surface stays with "lines", or a ball would vanish. */
   function applyStyle(){
     canvas.dataset.displayStyle=displayStyle;
-    for(const [id,mesh] of meshes){
-      const outline=outlines.get(id),material=mesh.material,plain=mesh.userData.plainLook??={transparent:material.transparent,opacity:material.opacity,depthWrite:material.depthWrite};
+    for(const mesh of meshes.values()){
+      const material=mesh.material,plain=mesh.userData.plainLook??={transparent:material.transparent,opacity:material.opacity,depthWrite:material.depthWrite};
       const see=displayStyle==='see-through'?.3:displayStyle==='lines'?.06:undefined,look=see===undefined?plain:{transparent:true,opacity:Math.min(see,plain.opacity),depthWrite:false};
       if(material.transparent!==look.transparent)material.needsUpdate=true;
       material.transparent=look.transparent;material.opacity=look.opacity;material.depthWrite=look.depthWrite;
-      if(outline)(outline.material as THREE.Material).visible=displayStyle!=='smooth';
       faceLooksView.fade(mesh,see);
     }
+    applyOutlineStyle(new Set(selected));
   }
   function update(whole: GeometryResult) {
     wholeResult=whole;const result=hiddenIds.size?{...whole,bodies:whole.bodies.filter(b=>!hiddenIds.has(b.id))}:whole;canvas.dataset.hiddenBodies=String(whole.bodies.length-result.bodies.length);
@@ -929,7 +964,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       // previews write a delta directly to the local matrix.
       mesh.matrixAutoUpdate = false;
       if(appearance){geometry.computeBoundingBox();meshBounds.register(mesh,geometry.getAttribute('position').array as Float32Array,{min:geometry.boundingBox!.min.toArray(),max:geometry.boundingBox!.max.toArray()});}else meshBounds.register(mesh,body.positions,body.bounds);
-      const outline = new THREE.LineSegments(built ? built.edges : new THREE.EdgesGeometry(geometry, 28), new THREE.LineBasicMaterial({ color: '#172a36', transparent: true, opacity: 0.8 })); mesh.add(outline);
+      const outline = new THREE.LineSegments(built ? built.edges : new THREE.EdgesGeometry(geometry, 28), new THREE.LineBasicMaterial({ transparent: true })); mesh.add(outline);
       outline.matrixAutoUpdate = false;
       if(seams&&node){outline.add(seamLines(seams,node.transform));material.polygonOffset=true;material.polygonOffsetFactor=1;material.polygonOffsetUnits=1;}
       meshes.set(body.id, mesh); outlines.set(body.id, outline);
@@ -1169,7 +1204,18 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     setSurfaceSnap(value:boolean){cancelTransform();surfaceSnapEnabled=value;canvas.dataset.surfaceSnap=String(value);surfacePlacement.refresh();draw();},get surfaceSnap(){return surfaceSnapEnabled;},
     get placementActive(){return surfacePlacement.active;},
     setFaceReader(reader:FaceReader){faceLooksView.setReader(reader);},
-    get appearance(){return {...colours};},setAppearance(value:{background:string;baseplate:string}){if(!validColour(value.background)||!validColour(value.baseplate))throw new Error(t('Choose a six-digit colour'));Object.assign(colours,value);(scene.background as THREE.Color).set(value.background);plate.material.color.set(value.baseplate);canvas.dataset.backgroundColour=value.background;canvas.dataset.baseplateColour=value.baseplate;draw();},
+    get appearance(){return {...colours};},
+    setAppearance(value:{background:string;baseplate:string}){
+      if(!validColour(value.background)||!validColour(value.baseplate))throw new Error(t('Choose a six-digit colour'));
+      Object.assign(colours,value);
+      background.set(value.background);
+      plate.material.color.set(value.baseplate);
+      canvas.dataset.backgroundColour=value.background;
+      canvas.dataset.baseplateColour=value.baseplate;
+      wireColours=lineColours();
+      if(displayStyle==='lines')applyOutlineStyle(new Set(selected));
+      draw();
+    },
     get resizeControls(){return resizeStyle;},setResizeControls(value:'dimensions'|'gizmo'){if(surfacePlacement.active)endPlacement();cancelTransform();resizeStyle=value==='gizmo'?'gizmo':'dimensions';gizmo.setScaleSnap(resizeStyle==='gizmo'?.1:null);canvas.dataset.resizeControls=resizeStyle;placeGizmo();},
     setReadoutVisible(visible:boolean){annotationsVisible=visible;draw();},
     setTransformPreviewListener(listener:(preview:TransformPreview)=>void){previewListener=listener;draw();},

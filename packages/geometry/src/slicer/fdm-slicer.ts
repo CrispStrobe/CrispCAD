@@ -2,7 +2,15 @@
 // Clean-room FDM G-code slicer (PLAN.md P42) built on Manifold's Apache-2.0 CrossSection
 // (slice, Clipper2 offset, boolean) with zero additional runtime dependencies.
 import type { CrossSection, Manifold, ManifoldToplevel } from 'manifold-3d';
+import { t } from '@brickwright/cad-core';
 import type { BodyMesh } from '../kernel.js';
+
+export class EmptyModelSliceError extends Error {
+  constructor(readonly layerCount: number, readonly lineWidthMm: number) {
+    super(t`No model toolpaths at ${lineWidthMm} mm line width. Reorient the part or check its wall thickness.`);
+    this.name = 'EmptyModelSliceError';
+  }
+}
 
 export type FdmSlicerEngine = 'builtin' | 'kiri';
 export type FdmInfillPattern = 'grid' | 'rectilinear' | 'lines' | 'gyroid' | 'hex' | 'cubic';
@@ -375,6 +383,7 @@ export function sliceBodiesForFdm(
     let curZ = Math.max(2, settings.firstLayerHeightMm + settings.zHopMm);
     let retracted = false;
     let totalFilamentMm = 0;
+    let hasModelExtrusion = false;
     let totalSeconds = 90; // Warmup + homing baseline
 
     const travelF = Math.round(settings.travelSpeedMmS * 60);
@@ -429,6 +438,8 @@ export function sliceBodiesForFdm(
         const e = dist * ePerMm;
         gcodeLines.push(`G1 X${fmt(x, 3)} Y${fmt(y, 3)} E${fmt(e, 5)} F${printF}`);
         totalFilamentMm += e;
+        // A skirt or brim alone cannot make a printable job. E is written with five decimals.
+        if (role !== SLICER_ROLE_SKIRT && e >= 0.000005) hasModelExtrusion = true;
         totalSeconds += dist / speedMmS;
         segCoords.push(curX - shiftX, curY - shiftY, zPrint - shiftZ, x - shiftX, y - shiftY, zPrint - shiftZ);
         segRoles.push(role);
@@ -557,6 +568,7 @@ export function sliceBodiesForFdm(
       });
     }
 
+    if (!hasModelExtrusion) throw new EmptyModelSliceError(previewLayers.length, settings.lineWidthMm);
     gcodeLines.push(...endGcode(settings, sizeZ));
     const filamentVolCm3 = (totalFilamentMm * filamentArea) / 1000;
     const filamentGrams = filamentVolCm3 * settings.densityGcm3;

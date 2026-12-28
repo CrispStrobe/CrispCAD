@@ -34,6 +34,23 @@ STL stores no unit information. ASCII coordinates are rounded to binary
 and become one on export. Reopening the binary result catches these changes
 in topology before the file is published.
 
+## How much shape changed?
+
+The CLI compares the input against the reopened STL. Read `deviation.maxMm`
+for the largest sampled gap in either direction. `originalToRepaired` helps
+find missing details. `repairedToOriginal` reveals new material such as a
+patch across a hole. Each direction includes a sample count, maximum, RMS
+and, for a positive distance, a worst sample with its zero-based triangle,
+position and nearest point. A missing target surface gives a null distance.
+
+The seven probes per triangle are its corners, edge midpoints and centroid.
+Identical triangles contribute seven zeros regardless of winding or order.
+Each probe has equal weight, so dense areas contribute more to RMS. The
+samples can miss a change between probes. Zero distance also says nothing
+about winding or topology. Check the defect counts alongside these values.
+The [offline benchmark](REPAIR-BENCHMARK.md) applies these checks to a
+directory of files and can compare deliberately damaged parts to intact ones.
+
 ## Review a project mesh
 
 Select one imported STL, OBJ, PLY or 3MF mesh. Choose **Repair mesh** in
@@ -44,17 +61,23 @@ to the build plate. Use the direct command above to keep file placement.
 1. Choose **Original** to see defects and **Preview** to inspect the proposed
    geometry. Select a highlighted row for orange outlines of the affected
    edges or triangles. Each kind displays at most 512 marks. The counts
-   cover the entire mesh.
+   cover the entire mesh. Use **Previous** and **Next** to focus on each mark.
+   **Return to view** restores the camera from before the inspection.
 2. Select the operations to keep. Each opening has its own checkbox.
    Welding includes the collapsed triangles it creates. Changing the mode
    resets selections. Changing an earlier operation recalculates the rims.
-3. Review the print estimates on the closed result. Change the minimum wall
+3. Under **Surface deviation**, choose a direction to colour each triangle
+   by its largest sampled gap and locate the worst sample. Both maps use
+   the same scale, from blue at zero to red at the displayed maximum
+   (minimum scale 0.001 mm). These measurements use the placed preview
+   before export. Switch back to **Original** or **Preview** at any time.
+4. Review the print estimates on the closed result. Change the minimum wall
    threshold to suit your process. Choose the thin spots button to locate
    sample clusters. The check uses the body's placed geometry, a 220 × 220 ×
    250 mm bed and the Printability tool's default FDM settings. It compares
    six axis directions. Sampling can miss small features and flag thin
    edges. Check the slice and supports before printing.
-4. **Apply** makes one undoable edit. Partial repairs of an open reference
+5. **Apply** makes one undoable edit. Partial repairs of an open reference
    can be kept for further work. **Cancel** or Escape leaves the project
    unchanged. Preview settings never enter model history.
 

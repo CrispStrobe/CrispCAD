@@ -5,7 +5,7 @@ import {basename,dirname,extname,join,resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {parseArgs} from 'node:util';
 import {setLocale,t} from '@brickwright/cad-core';
-import {createGeometryKernel,exportSTL,readSTLForRepair,repairMesh} from '@brickwright/cad-geometry';
+import {createGeometryKernel,exportSTL,readSTLForRepair,repairMesh,measureMeshDeviation} from '@brickwright/cad-geometry';
 
 export const repairUsage=()=>t('node apps/cli/crispcad.mjs repair <input.stl> <output.stl> | repair <input.stl>... --out <directory> [--mode conservative|standard|aggressive] [--min-wall <mm>] [--report <file.json>] [--dry-run]\n');
 
@@ -61,6 +61,7 @@ async function repairOne(file,options,kernel){
  const saved=readSTLForRepair(bytes);
  const check=repairMesh(saved.positions,saved.indices,{...config,print:{minWallMm:options.minWallMm}});
  result.serialized={...check.before,storedNormals:saved.storedNormals};
+ result.deviation=measureMeshDeviation(raw,saved);
  result.print=check.print;
  if(!check.before.closed||check.changes.length||check.refused.length||saved.storedNormals.opposed||saved.storedNormals.missing){
   return {...result,ok:false,error:t('The exported STL failed reinspection. No STL written.'),remaining:check.changes,unresolved:check.refused};

@@ -1,7 +1,31 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {expect,test} from '@playwright/test';
+import type {Locator} from '@playwright/test';
 import {createCadSession,createDocument,serializeDocument} from '@brickwright/cad-core';
 import {reveal} from './panels.js';
+
+async function expectVisibleLines(canvas: Locator, mode: 'dark' | 'light') {
+ // Read the rendered canvas with the workplane off so grid lines cannot satisfy the check.
+ await expect.poll(() => canvas.evaluate((source: HTMLCanvasElement, theme) => {
+  const copy = document.createElement('canvas');
+  copy.width = source.width; copy.height = source.height;
+  const ctx = copy.getContext('2d')!;
+  ctx.drawImage(source, 0, 0);
+  const {data} = ctx.getImageData(0, 0, copy.width, copy.height);
+  let neutral = 0, amber = 0;
+  for (let i = 0; i < data.length; i += 4) {
+   const r = data[i], g = data[i + 1], b = data[i + 2];
+   if (theme === 'dark') {
+    if (r > 145 && r <= g && g <= b && b - r < 30) neutral++;
+    if (r > 160 && r - g > 15 && g - b > 45) amber++;
+   } else {
+    if (r < 100 && r < g && g < b && b - r < 40) neutral++;
+    if (r > 105 && r < 195 && r - g > 28 && g - b > 25) amber++;
+   }
+  }
+  return {neutral: neutral > 60, selected: amber > 25};
+ }, mode)).toEqual({neutral: true, selected: true});
+}
 
 test('bodies are hidden, shown alone and drawn see-through, and a saved view brings it all back',async({page,hasTouch},info)=>{
  test.setTimeout(150_000);
@@ -13,27 +37,53 @@ test('bodies are hidden, shown alone and drawn see-through, and a saved view bri
  const canvas=page.locator('.viewport canvas[data-mode]'),chip=page.getByRole('button',{name:/^Show all \(/}),row=(name:string)=>page.getByTestId('object-name').filter({hasText:name});
  await expect(canvas).toHaveAttribute('data-hidden-bodies','0');await expect(chip).toBeHidden();
  // Hidden from the bar at the body, and shown again with the eye in the list.
- await reveal(page,row('Left'),'Objects');await press(row('Left'));const bar=page.getByRole('toolbar',{name:'Body actions'});
+ await reveal(page,row('Left'),'Objects');await ready();await press(row('Left'));const bar=page.getByRole('toolbar',{name:'Body actions'});
  await press(bar.getByRole('button',{name:'Hide',exact:true}));await expect(canvas).toHaveAttribute('data-hidden-bodies','1');await expect(chip).toHaveText('1');await expect(canvas).toHaveAttribute('data-selected','0');await expect(bar).toBeHidden();
  const eye=page.getByRole('button',{name:'Show Left',exact:true});await reveal(page,eye,'Objects');await press(eye);await expect(canvas).toHaveAttribute('data-hidden-bodies','0');
  // Alone.
  await reveal(page,row('Middle'),'Objects');await press(row('Middle'));await press(bar.getByRole('button',{name:'Show only this',exact:true}));
  await expect(canvas).toHaveAttribute('data-hidden-bodies','2');await expect(canvas).toHaveAttribute('data-selected','1');
+ if (!hasTouch) {
+  const controls = page.getByRole('toolbar',{name:'View controls'});
+  await expect.poll(async () => {
+   const viewBox = await controls.boundingBox(), bodyBox = await bar.boundingBox();
+   return !!viewBox && !!bodyBox && Math.abs(viewBox.x - bodyBox.x) < 3 && bodyBox.y >= viewBox.y + viewBox.height;
+  }).toBe(true);
+ }
  // See-through, kept as a view.
  await press(page.getByRole('button',{name:'Views and display',exact:true}));const panel=page.getByRole('dialog',{name:'Views',exact:true});
  await press(panel.getByRole('button',{name:'See-through',exact:true}));await expect(canvas).toHaveAttribute('data-display-style','see-through');
  await page.getByRole('combobox',{name:'View direction'}).selectOption('front');await expect(canvas).toHaveAttribute('data-view','front');
  await panel.getByLabel('Name of the view').fill('Inside');await press(panel.getByRole('button',{name:'Save this view',exact:true}));await expect(panel.getByRole('listitem')).toHaveCount(1);
  await page.screenshot({path:info.outputPath('panel.png')});
- for(const box of [await panel.boundingBox()])expect(box!.width).toBeLessThan(260);
+ const panelBox = (await panel.boundingBox())!, canvasBox = (await canvas.boundingBox())!;
+ expect(panelBox.width).toBeLessThan(260);
+ expect(panelBox.x).toBeGreaterThanOrEqual(canvasBox.x + canvasBox.width);
  // Everything changes, and the view brings it back.
  await press(chip);await expect(canvas).toHaveAttribute('data-hidden-bodies','0');await press(panel.getByRole('button',{name:'With edges',exact:true}));
  await press(page.getByRole('button',{name:'Orthographic view',exact:true}));await expect(canvas).toHaveAttribute('data-projection','orthographic');await press(page.getByRole('button',{name:'Home',exact:true}));await expect(canvas).toHaveAttribute('data-view','iso');
  await page.screenshot({path:info.outputPath('all.png')});
- for(const style of ['Lines only','Without edges'] as const){await press(panel.getByRole('button',{name:style,exact:true}));await page.screenshot({path:info.outputPath(`${style}.png`)});}
+ const workplane = page.getByRole('button',{name:'Show workplane',exact:true});
+ await press(workplane);
+ await press(panel.getByRole('button',{name:'Lines only',exact:true}));
+ await expectVisibleLines(canvas, 'dark');
+ await reveal(page,row('Right'),'Objects');await press(row('Right'));
+ await expectVisibleLines(canvas, 'dark');
+ await page.screenshot({path:info.outputPath('Lines only.png')});
+ await press(page.getByLabel('Application menu',{exact:true}));
+ await press(page.getByRole('button',{name:'Settings…',exact:true}));
+ const settings = page.getByRole('dialog',{name:'Settings',exact:true});
+ await settings.getByLabel('Color mode',{exact:true}).selectOption('light');
+ await press(settings.getByRole('button',{name:'Close',exact:true}));
+ await expect(canvas).toHaveAttribute('data-background-colour','#e7eef7');
+ await expectVisibleLines(canvas, 'light');
+ await page.screenshot({path:info.outputPath('Lines only (light).png')});
+ await press(workplane);
+ await press(panel.getByRole('button',{name:'Without edges',exact:true}));
+ await page.screenshot({path:info.outputPath('Without edges.png')});
  await press(panel.getByRole('button',{name:'Inside',exact:true}));
  await expect(canvas).toHaveAttribute('data-hidden-bodies','2');await expect(canvas).toHaveAttribute('data-display-style','see-through');await expect(canvas).toHaveAttribute('data-projection','perspective');await expect(canvas).toHaveAttribute('data-view','front');
- // Undo knows nothing of it, and it is there again after a new start.
+ // Camera, visibility and drawing style leave the model's undo stack empty.
  await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeDisabled();
  await press(panel.getByRole('button',{name:'Delete Inside',exact:true}));await expect(panel.getByRole('listitem')).toHaveCount(0);await press(panel.getByRole('button',{name:'Close',exact:true}));await expect(panel).toBeHidden();
 });

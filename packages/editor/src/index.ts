@@ -234,13 +234,13 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   if(options.embedded){shell.classList.add('embedded');style.textContent+='\n.editor.embedded .design-bar{grid-template-columns:minmax(76px,130px) minmax(0,1fr) auto}.editor.embedded .project-actions,.editor.embedded .units-label{display:none}.editor.embedded .toolbar{max-width:calc(100vw - 24px);overflow-x:auto;scrollbar-width:none;flex-wrap:nowrap}.editor.embedded .toolbar>slot{order:-2}';}
   if(options.toolbarContent){const slot=document.createElement('slot');slot.name='host-toolbar-controls';slot.style.display='inline-flex';slot.style.flexShrink='0';options.toolbarContent.slot=slot.name;host.append(options.toolbarContent);toolbar.append(slot);}
   const iterationControl=options.headerContent?.querySelector<HTMLSelectElement>('#iterations');const projectsControl=options.headerContent?.querySelector<HTMLButtonElement>('#library');
-  const main = el('div', 'main'); const tree = el('aside', 'panel tree'); const viewHost = el('div', 'viewport'); const inspector = el('aside', 'panel inspector');
+  const main = el('div', 'main'); const tree = el('aside', 'panel tree'); const viewWorkspace = el('div', 'view-workspace'); const viewHost = el('div', 'viewport'); const inspector = el('aside', 'panel inspector');
   let rightPane={shapesFirst:true,split:50};const setRightPane=(value:typeof rightPane)=>{if(typeof value.shapesFirst!=='boolean'||!Number.isFinite(value.split)||value.split<20||value.split>80)throw new Error(t('Choose a pane split between 20 and 80 percent'));rightPane={...value};main.dataset.shapesFirst=String(value.shapesFirst);main.style.setProperty('--right-pane-split',`${value.split}%`);};setRightPane(options.rightPane??rightPane);
   const status = el('div', 'status'); const message = el('span'); message.setAttribute('role', 'status');message.setAttribute('aria-label',t('Editor status')); message.setAttribute('aria-live', 'polite'); const nextStepButton = el('button', 'status-next-step'); nextStepButton.type = 'button'; nextStepButton.hidden = true; let nextStepAction: (() => void) | undefined; nextStepButton.addEventListener('click', () => run(() => nextStepAction?.())); const stats = el('span', 'stats'); status.append(message, nextStepButton, stats);
   const designBar = el('div', 'design-bar');
   const titleInput = el('input'); titleInput.setAttribute('aria-label', 'Design title'); titleInput.addEventListener('keydown',event=>{if(event.key==='Enter')titleInput.blur();else if(event.key==='Escape'){titleInput.value=session.state.document.title;titleInput.blur();}}); titleInput.addEventListener('change', () => run(() => session.rename(titleInput.value))); designBar.append(titleInput, el('span', 'units-label', t('mm · Z up')));
   if(options.showDocumentTitle===false){titleInput.hidden=true;designBar.style.gridTemplateColumns='minmax(0,1fr) auto';}
-  main.append(tree, viewHost, inspector); designBar.append(toolbar);shell.append(designBar, main, status); shadow.append(style, shell);
+  viewWorkspace.append(viewHost); main.append(tree, viewWorkspace, inspector); designBar.append(toolbar);shell.append(designBar, main, status); shadow.append(style, shell);
   const fileLifetime=new AbortController();
   let disposed = false; let builtRevision = -1; let built: GeometryResult | null = null; let builtDoc: CadDocument | null = null; let running = false; let busyTimer: ReturnType<typeof setTimeout> | undefined; let lastRevision = -1; let lastSelection = ''; let geometryError = ''; let mode: 'select' | 'translate' | 'rotate' | 'scale' = 'select'; let grid = 1;
   const inspectorSizeInputs: Partial<Record<'X' | 'Y' | 'Z', HTMLInputElement>> = {};
@@ -731,7 +731,13 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   // Meshes from files (P27): a bar with Repair mesh, and the repair panel beside the model.
   // Freeform, prototype (P12d): only the menu entry Exact › Freeform (Prototype) opens it.
   const freeformPanel=mountFreeformPrototype({session,view:viewport,main,viewHost,exact:()=>client.exact,frame:(min,max,radius)=>viewport.frame(undefined,false,new Box3(new Vector3(...min),new Vector3(...max)),radius),selectionBounds:()=>{const id=selectedRoots()[0],body=id?built?.bodies.find(b=>b.id===id):undefined;return body?{min:[...body.bounds.min] as Vec3,max:[...body.bounds.max] as Vec3,name:body.name}:undefined;},done:()=>{if(!operationError&&!running&&built)message.textContent=readyMessage();}});
-  const repairPanel=mountRepairPanel({session,main,canvas:viewport.canvas,host:()=>meshRepairHost,scaleAt:point=>viewport.scaleAt(point),preview:(shape,instead)=>viewport.showPreview(shape,instead),done:()=>{meshBar.update();bodyBar?.update();stepBar?.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
+  const repairPanel=mountRepairPanel({session,main,canvas:viewport.canvas,host:()=>meshRepairHost,scaleAt:point=>viewport.scaleAt(point),
+   focus:points=>{
+    const saved=viewport.cameraState,box=new Box3();
+    for(const point of points)box.expandByPoint(new Vector3(...point));
+    viewport.frame(undefined,false,box,Math.max(1,box.getSize(new Vector3()).length()*.8));
+    return ()=>viewport.setCameraState(saved);
+   },preview:(shape,instead)=>viewport.showPreview(shape,instead),done:()=>{meshBar.update();bodyBar?.update();stepBar?.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   // Ready to print (P29): Put a face down, and Split to fit the bed.
   const fitBedPanel=mountFitBedPanel({session,main,canvas:viewport.canvas,host:printHost,preview:shape=>viewport.showPreview(shape),done:()=>{meshBar.update();bodyBar?.update();stepBar?.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   const estimatePanel=mountEstimatePanel({session,main,canvas:viewport.canvas,host:printHost,done:()=>{bodyBar?.update();stepBar?.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
@@ -1499,7 +1505,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   button('Home', () => viewport.frame('iso'), viewActions); button('Fit', () => viewport.frame(undefined,true), viewActions);
   button('Zoom in', () => viewport.zoom(1.25), viewActions); button('Zoom out', () => viewport.zoom(0.8), viewActions);
   let ortho = false; const projectionButton = button('Orthographic view', () => { ortho = !ortho; viewport.setProjection(ortho); projectionButton.setAttribute('aria-pressed', String(ortho)); }, viewActions); projectionButton.setAttribute('aria-pressed', 'false');
-  const viewsPanel=mountViewsPanel(viewHost,{document:()=>session.state.document,camera:()=>viewport.cameraState,look:camera=>{if(camera.orthographic!==ortho)projectionButton.click();viewport.setCameraState(camera);},
+  const viewsPanel=mountViewsPanel(viewWorkspace,{document:()=>session.state.document,camera:()=>viewport.cameraState,look:camera=>{if(camera.orthographic!==ortho)projectionButton.click();viewport.setCameraState(camera);},
     changed:()=>visibilityChanged(),say:text=>{message.textContent=text;},closed:()=>{viewsButton.setAttribute('aria-pressed','false');viewport.canvas.focus({preventScroll:true});}});
   const viewsButton=button('Views and display',()=>toggleViews(),viewActions);viewsButton.setAttribute('aria-pressed','false');
   function toggleViews(){if(viewsPanel.active){viewsPanel.close();return;}viewsPanel.open();viewsButton.setAttribute('aria-pressed','true');}

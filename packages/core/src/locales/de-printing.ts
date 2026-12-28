@@ -304,4 +304,12 @@ export const messages:Record<string,string>={
  "Unresolved mesh defects. No STL written.":"Ungelöste Netzfehler. Keine STL-Datei geschrieben.",
  "The exported STL failed reinspection. No STL written.":"Die exportierte STL-Datei bestand die Nachprüfung nicht. Keine STL-Datei geschrieben.",
  "Confirm the wall thickness to update the preview.":"Wandstärke bestätigen, um die Vorschau zu aktualisieren.",
+ "Return to view":"Zurück zur Ansicht",
+ "Location {0} of {1}":"Stelle {0} von {1}",
+ "Surface deviation":"Oberflächenabweichung",
+ "Largest sampled gap {0} mm.":"Größter gemessener Abstand {0} mm.",
+ "Original to repair · {0} mm":"Original zur Reparatur · {0} mm",
+ "Repair to original · {0} mm":"Reparatur zum Original · {0} mm",
+ "Blue is zero. Red is {0} mm. Each face shows the largest of seven samples.":"Blau bedeutet null, Rot entspricht {0} mm. Jede Fläche zeigt den größten von sieben Messwerten.",
+ "No model toolpaths at {0} mm line width. Reorient the part or check its wall thickness.":"Bei {0} mm Linienbreite entstehen keine Druckbahnen für das Modell. Das Teil neu ausrichten oder die Wandstärke prüfen.",
 };

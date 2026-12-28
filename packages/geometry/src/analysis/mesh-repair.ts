@@ -5,6 +5,7 @@
 // cannot be fixed safely (a large opening that is not flat, a one-sided shell, a surface that crosses
 // itself) is left as it is and named. Original code; the welding, T-junction, touching-edge and
 // opening routines are the LDraw reader's (ldraw/mesh.ts).
+import {measureMeshDeviation} from './mesh-deviation.js';
 import {auditMesh,rimPlane,triangleHeight} from './mesh-audit.js';
 import {checkPrintability} from './printability.js';
 import {MESH_REPAIR_VERSION,t,localToWorldPoint} from '@brickwright/cad-core';
@@ -385,7 +386,9 @@ function repairGeometry(positions:ArrayLike<number>,indices:ArrayLike<number>,op
 /** Print screening uses the same settings, wall sampler and six orientations as
  * the Printability tool. Only the screening copy receives the body transform. */
 export function repairMesh(positions:ArrayLike<number>,indices:ArrayLike<number>,options:MeshRepairInternalOptions={}):MeshRepairResult{
- const result=repairGeometry(positions,indices,options);
+ const repaired=repairGeometry(positions,indices,options);
+ const result=options.deviation?{...repaired,deviation:measureMeshDeviation({positions,indices},repaired,
+  {perFace:options.marks,transform:options.print?.transform})}:repaired;
  if(!options.print||!result.solid||result.refused.length)return result;
  const {transform,minWallMm}=options.print;
  const points=new Float32Array(result.positions);

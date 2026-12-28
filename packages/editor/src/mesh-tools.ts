@@ -6,6 +6,7 @@
 // Apply runs the `repair` command (the same as the terminal, MCP and the CLI), one Undo step.
 import {isClosedMesh,describeRepairChange,describeRepairRefusal,localToWorldPoint,runRepairCommand,t} from '@brickwright/cad-core';
 import type {CadSession,MeshRepairHost,MeshRepairResult,MeshRepairChange,MeshRepairChangeKind,MeshRepairMark,MeshRepairStats,MeshRepairMode,SolidNode,Vec3} from '@brickwright/cad-core';
+import {deviationPreview} from './repair-deviation.js';
 import {toolIcon} from './icons.js';
 import type {PartView} from './part-selection.js';
 import type {ToolPreview} from './tool-preview.js';
@@ -75,6 +76,7 @@ export interface RepairPanelOptions {
  readonly host:()=>MeshRepairHost;
  preview(shape:ToolPreview|undefined,instead?:string):void;
  scaleAt(point:Vec3):number;
+ focus(points:readonly Vec3[]):()=>void;
  done():void;
 }
 /** Repair mesh, beside the model: what would change, the repaired mesh as a preview, Apply or Cancel. */
@@ -105,15 +107,41 @@ export function mountRepairPanel(options:RepairPanelOptions){
   original.type=proposed.type='button';views.append(original,proposed);
   const diagnostics=el('table','repair-counts'),print=el('div','repair-print');
   const review=el('div','repair-review');
-  review.append(controls,hint,views,before,changes,problem,after,diagnostics,print);
+  const distances=el('div','repair-print'),navigation=el('div','repair-print');
+  const previous=el('button','',t('Previous')),next=el('button','',t('Next')),overview=el('button','',t('Return to view'));
+  const step=el('div','repair-views'),counter=el('span');
+  previous.type=next.type=overview.type='button';
+  step.append(previous,next);navigation.append(counter,step,overview);navigation.hidden=true;
+  review.append(controls,hint,views,before,changes,problem,after,distances,diagnostics,navigation,print);
   panel.append(header,name,state,review,footer);main.append(panel);main.dataset.tool='true';
   const say=(text:string,phase:string)=>{panel.dataset.phase=phase;state.firstElementChild!.textContent=text;state.hidden=!text;};
   const world=(p:Vec3)=>localToWorldPoint(p,node.transform);
   const omitted=new Map<string,MeshRepairChange>();
   let generation=0,source=false,highlight:MeshRepairMark|'wall'|undefined;
+  let restore:(()=>void)|undefined,heat=false,marksToVisit:Vec3[][]=[],cursor=0;
+  function resetView(){
+   restore?.();restore=undefined;navigation.hidden=true;marksToVisit=[];cursor=0;
+  }
+  function visit(index:number){
+   if(!marksToVisit.length)return;
+   cursor=(index+marksToVisit.length)%marksToVisit.length;
+   const undo=options.focus(marksToVisit[cursor]);restore??=undo;
+   step.hidden=marksToVisit.length<2;navigation.hidden=false;
+   counter.textContent=t`Location ${cursor+1} of ${marksToVisit.length}`;
+   navigation.scrollIntoView({block:'nearest'});
+  }
+  previous.onclick=()=>{visit(cursor-1);draw();};next.onclick=()=>{visit(cursor+1);draw();};
+  overview.onclick=()=>{resetView();highlight=undefined;heat=false;draw();};
   const draw=()=>{
    if(!result)return;
-   original.setAttribute('aria-pressed',String(source));proposed.setAttribute('aria-pressed',String(!source));
+   original.setAttribute('aria-pressed',String(!heat&&source));proposed.setAttribute('aria-pressed',String(!heat&&!source));
+   for(const button of distances.querySelectorAll('button'))button.setAttribute('aria-pressed',String(heat&&button.dataset.side===(source?'original':'repaired')));
+   for(const button of review.querySelectorAll<HTMLButtonElement>('[data-mark]'))button.setAttribute('aria-pressed',String(button.dataset.mark===highlight));
+   if(heat&&result.deviation){
+    const mesh=source?node:result;
+    const preview=deviationPreview(result.deviation,source,mesh.positions,mesh.indices,world);
+    if(preview){options.preview(preview,id);return;}
+   }
    const marks=(source?result.before:result.after).marks??{};
    const lines:Vec3[][]=[],locators:Vec3[]=[];
    if(highlight==='wall'){
@@ -131,21 +159,25 @@ export function mountRepairPanel(options:RepairPanelOptions){
      if(points.every(p=>distance(p)<8*pixel)&&locators.every(p=>distance(p)>20*pixel))locators.push(centre);
     }
    }
-   for(const button of review.querySelectorAll<HTMLButtonElement>('[data-mark]')){
-    button.setAttribute('aria-pressed',String(button.dataset.mark===highlight));
-   }
    const positions:number[]=[];
    if(!source)for(let i=0;i<result.positions.length;i+=3)positions.push(...world([result.positions[i],result.positions[i+1],result.positions[i+2]]));
    options.preview({positions,indices:source?[]:result.indices,lines:[],look:'faceted',locators,
     accents:[{colour:'#122031',width:6,lines},{colour:'#ff802e',width:3,lines}]},source?undefined:id);
   };
-  original.onclick=()=>{source=true;highlight=undefined;draw();};
-  proposed.onclick=()=>{source=false;highlight=undefined;draw();};
+  original.onclick=()=>{resetView();heat=false;source=true;highlight=undefined;draw();};
+  proposed.onclick=()=>{resetView();heat=false;source=false;highlight=undefined;draw();};
   const markButton=(key:MeshRepairMark|'wall',title:string)=>{
    const button=el('button','',title);button.type='button';button.dataset.mark=key;
    button.onclick=()=>{
-    highlight=highlight===key?undefined:key;
-    if(highlight)source=key!=='wall'&&!!result?.before.marks?.[key]?.length;
+    if(!result)return;
+    resetView();heat=false;highlight=highlight===key?undefined:key;
+    if(highlight){
+     source=key!=='wall'&&!!result.before.marks?.[key]?.length;
+     marksToVisit=key==='wall'?(result.print?.thinSpots??[]).map(spot=>[spot.location]):
+      ((source?result.before:result.after).marks?.[key]??[]).map(line=>line.map(world));
+     (key==='wall'?print:diagnostics).after(navigation);
+     visit(0);
+    }
     draw();
    };
    return button;
@@ -167,6 +199,31 @@ export function mountRepairPanel(options:RepairPanelOptions){
    row('flippedEdges',t('Winding conflicts'));row('inconsistentFaces',t('Reversed faces'));
    row('duplicateFaces',t('Duplicate faces'));row('oppositePairs',t('Opposite pairs'));
    row('degenerateTriangles',t('Zero area'));row('sliverTriangles',t('Slivers'));
+   distances.replaceChildren();
+   const delta=found.deviation;
+   if(delta&&delta.maxMm!==null&&found.changes.length){
+    const mm=(d:number)=>Number(d.toPrecision(4));
+    distances.append(el('strong','',t('Surface deviation')),el('p','',t`Largest sampled gap ${mm(delta.maxMm)} mm.`));
+    for(const fromOriginal of [true,false]){
+     const side=fromOriginal?delta.originalToRepaired:delta.repairedToOriginal;
+     const button=el('button','',fromOriginal?t`Original to repair · ${mm(side.maxMm!)} mm`:t`Repair to original · ${mm(side.maxMm!)} mm`);
+     button.type='button';button.dataset.side=fromOriginal?'original':'repaired';
+     button.onclick=()=>{
+      if(result!==found)return;
+      resetView();highlight=undefined;heat=!heat||source!==fromOriginal;source=fromOriginal;
+      if(heat&&side.worst){
+       distances.after(navigation);
+       marksToVisit=[[side.worst.point,side.worst.nearest]];visit(0);
+      }
+      draw();
+     };
+     distances.append(button);
+    }
+    const ramp=el('div');
+    ramp.style.cssText='height:7px;border-radius:4px;background:linear-gradient(90deg,#3079bf,#ffdf27,#ff3027)';
+    distances.append(ramp,el('small','',t`Blue is zero. Red is ${mm(Math.max(.001,delta.maxMm))} mm. Each face shows the largest of seven samples.`));
+   }
+   distances.hidden=!distances.childElementCount;
    const screen=found.print;
    print.replaceChildren(el('p','',t('Choose a highlighted row to see the locations in orange. Counts can overlap. Up to 512 marks per type.')));
    if(!screen)return;
@@ -198,6 +255,7 @@ export function mountRepairPanel(options:RepairPanelOptions){
    }
   }
   async function refresh(focus?:string){
+   resetView();heat=false;
    const ticket=++generation;result=undefined;apply.disabled=true;problem.hidden=true;
    original.disabled=proposed.disabled=true;highlight=undefined;
    options.preview(undefined);
@@ -211,7 +269,7 @@ export function mountRepairPanel(options:RepairPanelOptions){
    }
    try{
     const found=await options.host().repair({positions,indices},{
-     mode:mode.value as MeshRepairMode,skip,leaveOpen,marks:true,print:{minWallMm:wall.valueAsNumber,transform:node.transform}
+     mode:mode.value as MeshRepairMode,skip,leaveOpen,marks:true,deviation:true,print:{minWallMm:wall.valueAsNumber,transform:node.transform}
     },controller.signal);
     if(ended||ticket!==generation)return;
     result=found;original.disabled=proposed.disabled=false;
@@ -239,7 +297,7 @@ export function mountRepairPanel(options:RepairPanelOptions){
   };
   wall.onchange=()=>void refresh('');
   void refresh();
-  function end(){if(ended)return;ended=true;close=undefined;controller.abort();unsubscribe();panel.remove();delete main.dataset.tool;options.preview(undefined);options.canvas.focus({preventScroll:true});options.done();}
+  function end(){if(ended)return;ended=true;resetView();close=undefined;controller.abort();unsubscribe();panel.remove();delete main.dataset.tool;options.preview(undefined);options.canvas.focus({preventScroll:true});options.done();}
   async function commit(){
    if(busy||!result||!result.changes.length)return;busy=true;apply.disabled=true;
    try{

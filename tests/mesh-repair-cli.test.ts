@@ -32,7 +32,7 @@ it('imports an open STL as a reference and repairs it into a printable body',asy
 it('repairs raw STL coordinates, verifies output bytes, protects existing files and isolates batch failures',async()=>{
  const folder=await mkdtemp(join(tmpdir(),'raw-repair-'));
  const {readFile,readdir}=await import('node:fs/promises');
- const {readSTLForRepair}=await import('@brickwright/cad-geometry');
+ const {readSTLForRepair,measureMeshDeviation}=await import('@brickwright/cad-geometry');
  const input=join(folder,'original.stl'),output=join(folder,'final.stl'),report=join(folder,'audit.json');
  const cli=(...args:string[])=>promisify(execFile)(process.execPath,[resolve('apps/cli/crispcad.mjs'),'repair',...args]);
  const soup=cube(10,[4,15,-.001]);
@@ -45,6 +45,10 @@ it('repairs raw STL coordinates, verifies output bytes, protects existing files 
   expect(JSON.parse(stdout).files[0]).toMatchObject({ok:true,written:true,storedNormals:{missing:14},before:{duplicateFaces:2,sliverTriangles:2,nonManifoldEdges:1},
    serialized:{triangles:12,closed:true,storedNormals:{opposed:0,missing:0}},print:{thresholdMm:12}});
   const bytes=await readFile(output);
+  const deviation=JSON.parse(stdout).files[0].deviation;
+  expect(deviation).toEqual(measureMeshDeviation(readSTLForRepair(Buffer.from(source)),readSTLForRepair(bytes)));
+  expect(deviation.maxMm).toBeGreaterThan(0);
+  expect(deviation.originalToRepaired.faceMm).toBeUndefined();
   expect(readSTLForRepair(bytes).positions).toEqual(soup.map(Math.fround));
   const occupied=await cli(input,output).then(()=>{throw Error('expected occupied path');},e=>e);
   expect(occupied.code).toBe(1);
