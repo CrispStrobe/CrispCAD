@@ -441,7 +441,8 @@ try{
    const exportedPlates=[],shared={...(firstLayerBevelMm?{firstLayerBevelMm}:{}),...(notes?{modificationNotes:notes}:{}),...(nonCommercial?{nonCommercial:true}:{})};
    for(const plate of result.plates){
     const target=join(export3mfDir,`plate-${plate.plate}.3mf`);
-    const {base64,...rest}=await host.call('cad_export_3mf',{...shared,objectIds:plate.bodies}),bytes=Buffer.from(base64,'base64');
+    const offset=plate.centerXMm?{offsetMm:[-plate.centerXMm,0,0]}:{};
+    const {base64,...rest}=await host.call('cad_export_3mf',{...shared,...offset,objectIds:plate.bodies}),bytes=Buffer.from(base64,'base64');
     await writeFile(target,bytes);
     exportedPlates.push({plate:plate.plate,path:target,bytes:bytes.length,bodies:plate.names,...(rest.meshIssues?{meshIssues:rest.meshIssues}:{})});
    }

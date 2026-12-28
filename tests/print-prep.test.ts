@@ -168,6 +168,10 @@ describe('arrange build-plate nesting',()=>{
   expect(kernel.interference(eval2.bodies,{minVolumeMm3:0.001}).interfering).toEqual([]);
   // Body larger than the plate fails with a fit-bed hint.
   await expect(runner.runAsync('arrange bed 70,70 gap 4 margin 4')).rejects.toThrow(/fit-bed/);
+  // Active printer profile sets the default bed size when `bed` is omitted (Bambu Lab A1 → 256×256 mm).
+  runner.run('printer add "Bambu Lab A1" from bambu-a1-pla');
+  const a1=await runner.runAsync('arrange');
+  expect(a1.output).toMatch(/256 × 256 mm/);
   void b;void c;
  });
 });

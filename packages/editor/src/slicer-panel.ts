@@ -35,6 +35,7 @@ export interface SlicerPanelOptions {
   openInSlicer?(): Promise<void>;
   /** The serial number the printer itself names; '' when it names none. */
   bambuSerial?(host: string): Promise<string>;
+  arrangeBed?(): void;
   sendBambuLan?(request: BambuLanPrintRequest): Promise<BambuLanPrintResult>;
   done(): void;
 }
@@ -162,6 +163,13 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
   downloadBtn.disabled = true;
   downloadBtn.style.minHeight = '44px';
   actions.append(sliceBtn, downloadBtn);
+  if (options.arrangeBed) {
+    const arrangeBtn = el('button', '', t('Arrange on build plate'));
+    arrangeBtn.type = 'button';
+    arrangeBtn.style.minHeight = '44px';
+    arrangeBtn.onclick = () => { options.arrangeBed!(); };
+    actions.append(arrangeBtn);
+  }
   if (options.openInSlicer) {
     const extBtn = el('button', '', t('Open in slicer'));
     extBtn.type = 'button';
@@ -365,7 +373,20 @@ export function mountSlicerPanel(options: SlicerPanelOptions) {
   };
   sendBtn.onclick = () => { void sendSlice(); };
 
+  let presetPickedByUser = false;
+  profileSelect.addEventListener('change', () => { presetPickedByUser = true; });
+  flavorSelect.addEventListener('change', () => { presetPickedByUser = true; });
+
   function open() {
+    if (!presetPickedByUser) {
+      const printers = session.state.document.printers;
+      const activeName = (printers?.active ? printers.profiles.find(p => p.id === printers.active)?.name : '') ?? '';
+      if (/bambu.*\ba1\b/i.test(activeName)) { profileSelect.value = 'bambu-a1'; flavorSelect.value = 'bambu'; }
+      else if (/bambu.*(p1|x1)/i.test(activeName)) { profileSelect.value = 'bambu-p1s'; flavorSelect.value = 'bambu'; }
+      else if (/prusa.*mini/i.test(activeName)) { profileSelect.value = 'prusa-mini'; }
+      else if (/prusa.*mk/i.test(activeName)) { profileSelect.value = 'prusa-mk3s'; }
+      else if (/ender/i.test(activeName)) { profileSelect.value = 'creality-ender3'; }
+    }
     active = true;
     panel.hidden = false;
     if (!panel.parentElement) main.append(panel);

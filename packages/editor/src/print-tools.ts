@@ -2,8 +2,8 @@
 // Ready to print in the editor (P29): Put a face down (tap the face that should lie on the bed; the `lay-flat` command) and
 // Split to fit the bed (a panel beside the model: bed size, pins and clearance, the cuts and pin places as a preview; the
 // `fit-bed` command). Both are one Undo step and the same commands as the terminal, MCP and the CLI.
-import {DEFAULT_PRINT_ESTIMATE,formatPrintEstimate,parseEstimateCommand,runEstimateCommand,DEFAULT_BED_MM,DEFAULT_PIN_CLEARANCE_MM,DEFAULT_PIN_LENGTH_MM,DEFAULT_PIN_MM,DEFAULT_PIN_WALL_MM,formatFitBedPlan,planFitBed,runFitBedCommand,runLayFlatCommand,t} from '@brickwright/cad-core';
-import type {CadSession,FitBedPlan,FitBedSettings,PrintHost,Vec3} from '@brickwright/cad-core';
+import {DEFAULT_ARRANGE_GAP_MM,DEFAULT_ARRANGE_MARGIN_MM,DEFAULT_PLATE_SPACING_MM,defaultBedForDocument,formatArrangePlan,planArrangeBed,runArrangeCommand,DEFAULT_PRINT_ESTIMATE,formatPrintEstimate,parseEstimateCommand,runEstimateCommand,DEFAULT_BED_MM,DEFAULT_PIN_CLEARANCE_MM,DEFAULT_PIN_LENGTH_MM,DEFAULT_PIN_MM,DEFAULT_PIN_WALL_MM,formatFitBedPlan,planFitBed,runFitBedCommand,runLayFlatCommand,t} from '@brickwright/cad-core';
+import type {ArrangePlan,ArrangeSettings,CadSession,FitBedPlan,FitBedSettings,PrintHost,PrintMesh,Vec3} from '@brickwright/cad-core';
 import type {SimulationPoint} from './simulation-authoring.js';
 import {toolIcon,iconButton} from './icons.js';
 import type {ToolPreview} from './tool-preview.js';
@@ -146,3 +146,89 @@ export function mountEstimatePanel(options:EstimatePanelOptions){
  }
  return {open,close(){close?.();},get active(){return !!close;},dispose(){close?.();}};
 }
+
+export interface ArrangeBedPanelOptions {
+ readonly session:CadSession;readonly main:HTMLElement;readonly canvas:HTMLElement;readonly host:PrintHost;
+ preview(shape:ToolPreview|undefined):void;
+ done(output?:string):void;
+}
+/** Outlines of each build plate and packed part footprints on Z = 0. */
+function arrangePreviewLines(plan:ArrangePlan,settings:ArrangeSettings):Vec3[][]{
+ const lines:Vec3[][]=[],hw=settings.bed[0]/2,hd=settings.bed[1]/2,z=.05;
+ for(const p of plan.plates){
+  const cx=p.centerXMm;
+  lines.push([[cx-hw,-hd,z],[cx+hw,-hd,z],[cx+hw,hd,z],[cx-hw,hd,z],[cx-hw,-hd,z]]);
+ }
+ for(const item of plan.placements){
+  const x0=item.x,y0=item.y,x1=x0+item.width,y1=y0+item.depth;
+  lines.push([[x0,y0,z],[x1,y0,z],[x1,y1,z],[x0,y1,z],[x0,y0,z]]);
+ }
+ return lines;
+}
+/** Pack printable bodies onto Z = 0 across one or more build plates (the `arrange` command), one Undo step. */
+export function mountArrangeBedPanel(options:ArrangeBedPanelOptions){
+ const {session,main}=options;let close:(()=>void)|undefined;
+ const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text='')=>{const e=document.createElement(tag);e.className=className;e.textContent=text;return e;};
+ const field=(label:string,value:number,min:number,max:number,step:number)=>{const wrap=el('label','',label),input=el('input');input.type='number';input.value=String(value);input.min=String(min);input.max=String(max);input.step=String(step);input.setAttribute('aria-label',label);wrap.append(input);return {wrap,input};};
+ function open(){
+  close?.();
+  const doc=session.state.document,revision=session.state.revision;
+  const defaultBed=defaultBedForDocument(doc);
+  let ended=false,busy=false,meshes:readonly PrintMesh[]|undefined,plan:ArrangePlan|undefined;
+  const panel=el('aside','tool-panel fit-bed-panel arrange-bed-panel');panel.setAttribute('role','region');panel.setAttribute('aria-label',t('Arrange on build plate'));
+  const header=el('div','tool-panel-header'),icon=toolIcon('Lay flat');if(icon)header.append(icon);header.append(el('h2','',t('Arrange on build plate')));
+  const bedTitle=el('p','',t('Bed (mm)')),bed=el('div','fit-bed-fields');
+  const bx=field(t('Bed X'),defaultBed[0],20,2000,1),by=field(t('Bed Y'),defaultBed[1],20,2000,1);bed.append(bx.wrap,by.wrap);
+  const spacing=el('div','fit-bed-pins');
+  const gap=field(t('Part gap (mm)'),DEFAULT_ARRANGE_GAP_MM,0,100,1),margin=field(t('Bed margin (mm)'),DEFAULT_ARRANGE_MARGIN_MM,0,100,1);spacing.append(gap.wrap,margin.wrap);
+  const rotBox=el('label','tool-panel-check'),rotCheck=el('input');rotCheck.type='checkbox';rotCheck.checked=true;rotBox.append(rotCheck,document.createTextNode(' '+t('Allow 90° Z rotation for tighter packing')));
+  const state=el('p','tool-panel-state');state.setAttribute('role','status');state.append(el('span'));
+  const list=el('ul','fit-bed-plan'),problem=el('div','tool-panel-problem');problem.setAttribute('role','alert');problem.hidden=true;
+  const footer=el('div','tool-panel-footer'),cancel=el('button','',t('Cancel')),apply=el('button','primary',t('Apply'));
+  cancel.type=apply.type='button';cancel.style.minHeight=apply.style.minHeight='44px';apply.disabled=true;footer.append(cancel,apply);
+  panel.append(header,bedTitle,bed,spacing,rotBox,state,list,problem,footer);main.append(panel);main.dataset.tool='true';
+  const say=(text:string)=>{state.firstElementChild!.textContent=text;state.hidden=!text;};
+  const settings=():ArrangeSettings=>{
+   const n=(input:HTMLInputElement,min:number,max:number,label:string)=>{const v=Number(input.value);if(!Number.isFinite(v)||v<min||v>max)throw new Error(t`${label} must be between ${min} and ${max} mm.`);return v;};
+   const s:ArrangeSettings={bed:[n(bx.input,20,2000,t('Bed X')),n(by.input,20,2000,t('Bed Y'))],gapMm:n(gap.input,0,100,t('Part gap (mm)')),marginMm:n(margin.input,0,100,t('Bed margin (mm)')),allowRotate:rotCheck.checked,plateSpacingMm:DEFAULT_PLATE_SPACING_MM};
+   if(2*s.marginMm>=s.bed[0]||2*s.marginMm>=s.bed[1])throw new Error(t('Margin leaves no room on the bed.'));
+   return s;
+  };
+  function update(){
+   problem.hidden=true;if(!meshes)return;
+   try{
+    const s=settings();plan=planArrangeBed(doc,meshes,s);
+    const lines=formatArrangePlan(plan,s).split('\n');
+    if(!plan.placements.length){list.replaceChildren();say(lines[0]);apply.disabled=true;options.preview(undefined);return;}
+    say(lines[0]);list.replaceChildren(...lines.slice(1).map(line=>el('li','',line.trim())));
+    apply.disabled=false;options.preview({positions:[],indices:[],lines:arrangePreviewLines(plan,s)});
+   }catch(error){plan=undefined;apply.disabled=true;list.replaceChildren();problem.replaceChildren(el('p','',error instanceof Error?error.message:String(error)));problem.hidden=false;options.preview(undefined);}
+  }
+  for(const input of [bx.input,by.input,gap.input,margin.input])input.addEventListener('input',update);
+  rotCheck.onchange=update;
+  say(t('Arranging bodies on the build plate…'));
+  options.host.evaluate(doc).then(result=>{if(ended)return;meshes=result.bodies;update();}).catch(error=>{if(ended)return;problem.replaceChildren(el('p','',error instanceof Error?error.message:String(error)));problem.hidden=false;say('');});
+  function end(output?:string){if(ended)return;ended=true;close=undefined;unsubscribe();panel.remove();delete main.dataset.tool;options.preview(undefined);options.canvas.focus({preventScroll:true});options.done(output);}
+  async function commit(){
+   if(busy||apply.disabled)return;busy=true;apply.disabled=true;say(t('Arranging bodies on the build plate…'));
+   try{
+    if(session.state.revision!==revision)throw new Error(t('The model changed. Start the tool again.'));
+    const s=settings();
+    const parts=['arrange','bed',s.bed.join(','),'gap',String(s.gapMm),'margin',String(s.marginMm),...(s.allowRotate?[]:['no-rotate'])];
+    const done=await runArrangeCommand(session,options.host,{settings:s,invocation:parts.join(' ')});
+    end(done.output);
+   }catch(error){if(!ended){problem.replaceChildren(el('p','',error instanceof Error?error.message:String(error)));problem.hidden=false;apply.disabled=false;}}finally{busy=false;}
+  }
+  cancel.onclick=()=>end();apply.onclick=()=>void commit();
+  panel.onkeydown=event=>{
+   const target=event.target as HTMLElement;
+   if(event.key==='Escape'){event.preventDefault();event.stopPropagation();end();}
+   else if(event.key==='Enter'&&!(target instanceof HTMLButtonElement)&&target.tagName!=='SUMMARY'){event.preventDefault();event.stopPropagation();void commit();}
+   else if(!event.ctrlKey&&!event.metaKey)event.stopPropagation();
+  };
+  const unsubscribe=session.subscribe(state=>{if(!busy&&state.revision!==revision)end();});
+  close=end;bx.input.focus({preventScroll:true});
+ }
+ return {open,close(){close?.();},get active(){return !!close;},dispose(){close?.();}};
+}
+

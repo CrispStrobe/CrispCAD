@@ -126,6 +126,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('drawing',2,'lay-flat','Put a face on the bed…',{requires:'oneBody',hint:'Tap the face of the selected body that should lie on the bed'}),
  entry('drawing',2,'joint','Joint for printed parts…',{requires:'oneBody',exact:true,hint:'Snap fit, twist lock, print-in-place hinge or dovetail: tap the flat face it goes on'}),
  entry('drawing',2,'fit-bed','Split to fit the bed…',{requires:'oneBody',hint:'Cut a body that is too large for the bed into pieces, with holes and pins for alignment'}),
+ entry('drawing',2,'arrange-bed','Arrange on build plate…',{requires:'canExport',hint:'Drop printable bodies onto Z = 0 and pack them onto one or more printer build plates'}),
  entry('drawing',2,'repair-mesh','Repair mesh…',{requires:'oneBody',hint:'Close openings, turn faces the right way and clean a mesh from a file (STL, OBJ, PLY, 3MF)'}),
  entry('drawing',1,'manufacturing','Check for manufacturing…',{requires:'canExport',exact:true}),
  entry('drawing',1,'materials','Materials and mass…',{requires:'canExport'}),

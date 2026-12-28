@@ -1950,4 +1950,10 @@ export const messages: Record<string,string> = {
   "Arranged {0} bodies on {1} build plates ({2} mm, gap {3} mm):": "{0} Körper auf {1} Druckplatten angeordnet ({2} mm, Abstand {3} mm):",
   "Plate {0}: {1} parts ({2} × {3} mm, {4}% bed area) — {5}": "Platte {0}: {1} Teile ({2} × {3} mm, {4} % Bettfläche) – {5}",
   "arrange needs evaluated geometry; run it in a host that provides it.": "arrange benötigt ausgewertete Geometrie; führe es in einer Umgebung aus, die sie bereitstellt.",
+  "Arrange on build plate…": "Auf Druckplatte anordnen…",
+  "Drop printable bodies onto Z = 0 and pack them onto one or more printer build plates": "Druckbare Körper auf Z = 0 absetzen und auf eine oder mehrere Druckplatten anordnen",
+  "Arranging bodies on the build plate…": "Körper werden auf der Druckplatte angeordnet…",
+  "Part gap (mm)": "Teileabstand (mm)",
+  "Bed margin (mm)": "Bettrand (mm)",
+  "Allow 90° Z rotation for tighter packing": "90°-Z-Drehung für dichteres Packen erlauben",
 };

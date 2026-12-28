@@ -418,18 +418,30 @@ export async function runFitBedCommand(session:CadSession,host:PrintHost|undefin
 
 export interface ArrangeSettings {readonly bed:[number,number];readonly gapMm:number;readonly marginMm:number;readonly allowRotate:boolean;readonly plateSpacingMm:number}
 export interface ArrangePlacement {readonly id:string;readonly name:string;readonly plate:number;readonly x:number;readonly y:number;readonly width:number;readonly depth:number;readonly height:number;readonly rotated90:boolean;readonly transform:Transform}
-export interface ArrangePlateSummary {readonly plate:number;readonly bodies:readonly string[];readonly names:readonly string[];readonly usedWidthMm:number;readonly usedDepthMm:number;readonly utilization:number}
+export interface ArrangePlateSummary {readonly plate:number;readonly bodies:readonly string[];readonly names:readonly string[];readonly usedWidthMm:number;readonly usedDepthMm:number;readonly utilization:number;readonly centerXMm:number}
 export interface ArrangePlan {readonly plates:readonly ArrangePlateSummary[];readonly placements:readonly ArrangePlacement[]}
 export interface ArrangeCommand {readonly bodies?:readonly string[];readonly settings:ArrangeSettings;readonly invocation:string}
 
-const DEFAULT_ARRANGE_GAP_MM=4,DEFAULT_ARRANGE_MARGIN_MM=4,DEFAULT_PLATE_SPACING_MM=20;
+export const DEFAULT_ARRANGE_GAP_MM=4,DEFAULT_ARRANGE_MARGIN_MM=4,DEFAULT_PLATE_SPACING_MM=20;
 const RZ90:Mat=[0,-1,0,1,0,0,0,0,1];
+
+/** Infer a default build-plate footprint [X, Y] in mm from the document's active printer profile name. */
+export function defaultBedForDocument(doc:CadDocument):[number,number]{
+ const activeId=doc.printers?.active;
+ const name=activeId?doc.printers?.profiles.find(p=>p.id===activeId)?.name.toLowerCase()??'':'';
+ if(/a1\s*mini|prusa\s*mini/.test(name))return [180,180];
+ if(/bambu|x1|p1[ps]|\ba1\b/.test(name))return [256,256];
+ if(/mk3|mk4|core\s*one/.test(name))return [250,210];
+ if(/voron\s*350/.test(name))return [350,350];
+ if(/voron\s*300/.test(name))return [300,300];
+ return [DEFAULT_BED_MM[0],DEFAULT_BED_MM[1]];
+}
 
 export function parseArrangeCommand(session:CadSession,tail:string):ArrangeCommand{
  const tokens=commandTokens(tail),doc=session.state.document;
  const usage=t('Usage: arrange [bodies…] [bed X,Y] [gap <mm>] [margin <mm>] [no-rotate].');
  const targets:string[]=[];
- let bed:[number,number]=[DEFAULT_BED_MM[0],DEFAULT_BED_MM[1]],gapMm=DEFAULT_ARRANGE_GAP_MM,marginMm=DEFAULT_ARRANGE_MARGIN_MM,allowRotate=true;
+ let bed:[number,number]=defaultBedForDocument(doc),gapMm=DEFAULT_ARRANGE_GAP_MM,marginMm=DEFAULT_ARRANGE_MARGIN_MM,allowRotate=true;
  const takeNumber=(index:number,min:number,max:number)=>{if(index>=tokens.length)throw new Error(usage);const v=commandNumber(tokens[index].value);if(v<min||v>max)throw new Error(usage);return v;};
  for(let i=0;i<tokens.length;i++){
   const w=tokens[i].quoted?'':tokens[i].value.toLowerCase();
@@ -523,7 +535,7 @@ export function planArrangeBed(doc:CadDocument,meshes:readonly PrintMesh[],setti
    area+=e.w*e.h;
    placements.push({id:e.item.id,name:e.item.name,plate:index+1,x:targetMinX,y:targetMinY,width:e.w,depth:e.h,height:e.item.sz,rotated90:e.rotated90,transform});
   }
-  summaries.push({plate:index+1,bodies:plate.entries.map(e=>e.item.id),names:plate.entries.map(e=>e.item.name),usedWidthMm:Number(usedW.toFixed(2)),usedDepthMm:Number(usedH.toFixed(2)),utilization:Number((area/plateArea).toFixed(3))});
+  summaries.push({plate:index+1,bodies:plate.entries.map(e=>e.item.id),names:plate.entries.map(e=>e.item.name),usedWidthMm:Number(usedW.toFixed(2)),usedDepthMm:Number(usedH.toFixed(2)),utilization:Number((area/plateArea).toFixed(3)),centerXMm:Number(centerX.toFixed(2))});
  });
  return {plates:summaries,placements};
 }

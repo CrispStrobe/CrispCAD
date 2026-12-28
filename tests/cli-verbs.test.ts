@@ -103,15 +103,21 @@ it('supports idempotent place, build-plate arrange --export-3mf, and --strict qu
  await expect(cli('interference',path,'--strict')).rejects.toMatchObject({code:2,stderr:expect.stringMatching(/Box.*<->.*Box/)});
  // Oversized bed fails `printability --strict` with exit code 2.
  await expect(cli('printability',path,'--bed','30,30,30','--strict')).rejects.toMatchObject({code:2,stderr:expect.stringMatching(/exceeds bed size/)});
- // `arrange` packs onto plates and exports ready-to-slice 3MFs with elephant's-foot bevel.
- const arranged=await json('arrange',path,'--bed','80,80','--gap','4','--margin','4','--export-3mf',join(folder,'plates'),'--first-layer-bevel','0.25');
+ // `arrange` packs onto multiple 60x60 plates and exports centered ready-to-slice 3MFs with elephant's-foot bevel.
+ const arranged=await json('arrange',path,'--bed','60,60','--gap','4','--margin','4','--export-3mf',join(folder,'plates'),'--first-layer-bevel','0.25');
  expect(arranged.committed).toBe(true);
- expect(arranged.plates.length).toBeGreaterThanOrEqual(1);
+ expect(arranged.plates.length).toBeGreaterThanOrEqual(2);
  expect(arranged.exportedPlates).toHaveLength(arranged.plates.length);
  for(const p of arranged.exportedPlates){
   expect((await readFile(p.path)).subarray(0,2).toString()).toBe('PK');
   expect(p.meshIssues).toBeUndefined();
  }
+ // Plate 2's 3MF is centered on (0,0) rather than offset at +80 mm.
+ const p2Doc=join(folder,'plate2-check.bcad');
+ await json('import',p2Doc,arranged.exportedPlates[1].path);
+ const p2Info=await json('inspect',p2Doc);
+ const p2CenterX=(p2Info.bodies[0].boundsMm.min[0]+p2Info.bodies[0].boundsMm.max[0])/2;
+ expect(Math.abs(p2CenterX)).toBeLessThan(15);
  // After arrange, strict interference and strict printability both exit 0.
  const cleanInt=await json('interference',path,'--strict');
  expect(cleanInt.interfering).toEqual([]);
