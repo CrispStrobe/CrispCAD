@@ -16,7 +16,7 @@ import type {mountModelLibraryPanel, ModelLibraryOptions, ModelLibraryProject} f
 export type {ModelLibraryOptions} from './model-library-panel.js';
 import {fineNumberKeys} from './precision.js';
 import { layCurveWithKernel,changeStepWithKernel,runStepFeatureImport,EXACT_FEATURE_SETTING_KEYS,describeFaceName,editExactFeatureWithKernel,faceSketchBody,runParameterSweep,sweepVariantAsync,applySweepValuesAsync,diffRevisions,isKernelCADFileName,importKernelCADFile,t,formatExactResult,validateDocument as validateExportDocument,FeatureEvaluationError,STALE_EXACT_CODE,staleExactFeatures,isEdgeReferences,isOldEdgeReference,recomputeExactFeatures,undoBrokenMove,runEdgeGroupCommand,describeEdgeGroup,EDGE_GROUP_CHANGED_CODE,runStepImport,runIgesImport,runFreecadImport,MAX_STEP_IMPORT_BYTES,MAX_FREECAD_IMPORT_BYTES } from '@brickwright/cad-core';
-import { nodeSketchIds, sketchCrossings, bodySteps, documentAtStep, isSingleInputWrapper, rootOfStep, describeHole,drawingAssemblyAvailable,isAssemblyDrawingSource,bodyAlone, constructionInputs, modelInputs, createCadSession, createDocument, identityTransform, newId, parseDocument, defaultPartPhysics,defaultGenerator,generatorFields,validateDocument,serializeDocument,designGraph,evaluateParameters,compileCode,attributedExport,exportPolicy,isCube,screwTipStyles,screwTipParameters,redesignScrew } from '@brickwright/cad-core';
+import { pruneDocument, nodeSketchIds, sketchCrossings, bodySteps, documentAtStep, isSingleInputWrapper, rootOfStep, describeHole,drawingAssemblyAvailable,isAssemblyDrawingSource,bodyAlone, constructionInputs, modelInputs, createCadSession, createDocument, identityTransform, newId, parseDocument, defaultPartPhysics,defaultGenerator,generatorFields,validateDocument,serializeDocument,designGraph,evaluateParameters,compileCode,attributedExport,exportPolicy,isCube,screwTipStyles,screwTipParameters,redesignScrew } from '@brickwright/cad-core';
 import type { BodyStep } from '@brickwright/cad-core';
 import type { CollisionProxyMode, MeshRepairHost, PrintHost, CadDocument, CadSession, DrawingInputs, PartMassOverride, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
 import {configuredDocument,createPlanetaryDocument,explodeOffsets,explodedExactDrawing} from '@brickwright/cad-core';
@@ -740,7 +740,21 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
    },preview:(shape,instead)=>viewport.showPreview(shape,instead),done:()=>{meshBar.update();bodyBar?.update();stepBar?.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   // Ready to print (P29): Put a face down, and Split to fit the bed.
   const fitBedPanel=mountFitBedPanel({session,main,canvas:viewport.canvas,host:printHost,preview:shape=>viewport.showPreview(shape),done:()=>{meshBar.update();bodyBar?.update();stepBar?.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
-  const arrangeBedPanel=mountArrangeBedPanel({session,main,canvas:viewport.canvas,host:printHost,preview:shape=>viewport.showPreview(shape),done:output=>{meshBar.update();bodyBar?.update();stepBar?.update();if(output)message.textContent=output;else if(!operationError&&!running&&built)message.textContent=readyMessage();}});
+  const arrangeBedPanel=mountArrangeBedPanel({session,main,canvas:viewport.canvas,host:printHost,preview:shape=>viewport.showPreview(shape),
+    exportPlate:options.onExport?async(plate,placements)=>{
+      const plateDoc=structuredClone(session.state.document);
+      for(const p of placements){
+        const node=plateDoc.nodes[p.id];
+        if(node)node.transform={position:[p.transform.position[0]-plate.centerXMm,p.transform.position[1],p.transform.position[2]],rotation:[...p.transform.rotation] as Vec3,scale:[...p.transform.scale] as Vec3};
+      }
+      plateDoc.roots=[...plate.bodies];
+      delete plateDoc.joints;delete plateDoc.tracers;delete plateDoc.assembly;delete plateDoc.drawings;
+      pruneDocument(plateDoc);
+      const {bytes,mime}=await prepareMeshExport(plateDoc,'3mf',d=>client.evaluate(d),()=>{},undefined,{},exactEdits);
+      const base=(plateDoc.title||'design').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g,'-').trim().slice(0,200)||'design';
+      await options.onExport!({name:`${base}-plate-${plate.plate}.3mf`,bytes,mime});
+    }:undefined,
+    done:output=>{meshBar.update();bodyBar?.update();stepBar?.update();if(output)message.textContent=output;else if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   const estimatePanel=mountEstimatePanel({session,main,canvas:viewport.canvas,host:printHost,done:()=>{bodyBar?.update();stepBar?.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   const slicerPanel=mountSlicerPanel({session,main,canvas:viewport.canvas,slice:(doc,settings,signal)=>client.sliceForPrint(doc,settings,signal),preview:shape=>viewport.showPreview(shape),downloadGcode:async(name,gcode)=>{if(!options.onExport)throw new Error(t('This host has not provided file export'));await options.onExport({name,bytes:new TextEncoder().encode(gcode),mime:'text/plain;charset=utf-8'});},openInSlicer:options.onOpenInSlicer?()=>openInSlicer():undefined,arrangeBed:()=>{slicerPanel.close();arrangeBedPanel.open();},sendBambuLan:options.onSendBambuLan,bambuSerial:options.onBambuSerial,done:()=>{bodyBar?.update();stepBar?.update();if(!operationError&&!running&&built)message.textContent=readyMessage();}});
   const layFlat=(id?:string)=>startLayFlat({session,host:printHost,pickPoint:done=>viewport.pickPoint(done),say:text=>{message.textContent=text;},done:text=>{void whenIdle().then(()=>{message.textContent=text;},()=>{});}},id);

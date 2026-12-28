@@ -3,7 +3,7 @@
 // Split to fit the bed (a panel beside the model: bed size, pins and clearance, the cuts and pin places as a preview; the
 // `fit-bed` command). Both are one Undo step and the same commands as the terminal, MCP and the CLI.
 import {DEFAULT_ARRANGE_GAP_MM,DEFAULT_ARRANGE_MARGIN_MM,DEFAULT_PLATE_SPACING_MM,defaultBedForDocument,formatArrangePlan,planArrangeBed,runArrangeCommand,DEFAULT_PRINT_ESTIMATE,formatPrintEstimate,parseEstimateCommand,runEstimateCommand,DEFAULT_BED_MM,DEFAULT_PIN_CLEARANCE_MM,DEFAULT_PIN_LENGTH_MM,DEFAULT_PIN_MM,DEFAULT_PIN_WALL_MM,formatFitBedPlan,planFitBed,runFitBedCommand,runLayFlatCommand,t} from '@brickwright/cad-core';
-import type {ArrangePlan,ArrangeSettings,CadSession,FitBedPlan,FitBedSettings,PrintHost,PrintMesh,Vec3} from '@brickwright/cad-core';
+import type {ArrangePlacement,ArrangePlan,ArrangePlateSummary,ArrangeSettings,CadSession,FitBedPlan,FitBedSettings,PrintHost,PrintMesh,Vec3} from '@brickwright/cad-core';
 import type {SimulationPoint} from './simulation-authoring.js';
 import {toolIcon,iconButton} from './icons.js';
 import type {ToolPreview} from './tool-preview.js';
@@ -150,6 +150,7 @@ export function mountEstimatePanel(options:EstimatePanelOptions){
 export interface ArrangeBedPanelOptions {
  readonly session:CadSession;readonly main:HTMLElement;readonly canvas:HTMLElement;readonly host:PrintHost;
  preview(shape:ToolPreview|undefined):void;
+ exportPlate?(plate:ArrangePlateSummary,placements:readonly ArrangePlacement[]):Promise<void>;
  done(output?:string):void;
 }
 /** Outlines of each build plate and packed part footprints on Z = 0. */
@@ -200,7 +201,28 @@ export function mountArrangeBedPanel(options:ArrangeBedPanelOptions){
     const s=settings();plan=planArrangeBed(doc,meshes,s);
     const lines=formatArrangePlan(plan,s).split('\n');
     if(!plan.placements.length){list.replaceChildren();say(lines[0]);apply.disabled=true;options.preview(undefined);return;}
-    say(lines[0]);list.replaceChildren(...lines.slice(1).map(line=>el('li','',line.trim())));
+    say(lines[0]);
+    const currentPlan=plan;
+    list.replaceChildren(...currentPlan.plates.map((plate,i)=>{
+     const row=el('li','',lines[i+1]?.trim()??'');
+     if(options.exportPlate){
+      const exportBtn=el('button','',t`Export plate ${plate.plate} (.3mf)`);
+      exportBtn.type='button';exportBtn.style.minHeight='44px';exportBtn.style.display='block';exportBtn.style.marginTop='4px';
+      exportBtn.onclick=async()=>{
+       if(busy)return;busy=true;exportBtn.disabled=true;problem.hidden=true;
+       say(t`Exporting plate ${plate.plate} (.3mf)…`);
+       try{
+        const platePlacements=currentPlan.placements.filter(p=>p.plate===plate.plate);
+        await options.exportPlate!(plate,platePlacements);
+        if(!ended)say(t`Exported plate ${plate.plate} (.3mf).`);
+       }catch(error){
+        if(!ended){problem.replaceChildren(el('p','',error instanceof Error?error.message:String(error)));problem.hidden=false;say(lines[0]);}
+       }finally{busy=false;if(!ended)exportBtn.disabled=false;}
+      };
+      row.append(exportBtn);
+     }
+     return row;
+    }));
     apply.disabled=false;options.preview({positions:[],indices:[],lines:arrangePreviewLines(plan,s)});
    }catch(error){plan=undefined;apply.disabled=true;list.replaceChildren();problem.replaceChildren(el('p','',error instanceof Error?error.message:String(error)));problem.hidden=false;options.preview(undefined);}
   }

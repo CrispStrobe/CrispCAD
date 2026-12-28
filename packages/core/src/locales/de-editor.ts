@@ -1956,4 +1956,7 @@ export const messages: Record<string,string> = {
   "Part gap (mm)": "Teileabstand (mm)",
   "Bed margin (mm)": "Bettrand (mm)",
   "Allow 90° Z rotation for tighter packing": "90°-Z-Drehung für dichteres Packen erlauben",
+  "Export plate {0} (.3mf)": "Platte {0} exportieren (.3mf)",
+  "Exporting plate {0} (.3mf)…": "Platte {0} (.3mf) wird exportiert…",
+  "Exported plate {0} (.3mf).": "Platte {0} (.3mf) exportiert.",
 };
