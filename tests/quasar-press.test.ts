@@ -67,6 +67,8 @@ for(const part of Object.keys(quasarPressPartPrograms) as QuasarPressPart[]){
   expect(result.bodies).toHaveLength(1);
   const body=result.bodies[0];
   expect(body.volume).toBeGreaterThan(0);
+  // Two 2 by 2 mm triangular bevels run the full 11 mm width.
+  if(part==='blank')expect(body.volume).toBeCloseTo(11*(100-2*2),3);
   expect(Math.abs(body.bounds.min[2])).toBeLessThan(1e-5);
   expect(body.bounds.max[0]-body.bounds.min[0]).toBeLessThanOrEqual(180);
   expect(body.bounds.max[1]-body.bounds.min[1]).toBeLessThanOrEqual(180);
@@ -95,7 +97,8 @@ it('indexes a real blank under the raised ram and ejects it clear of the dial',a
   expect(world.sliderPosition('ram-b')).toBeGreaterThan(0);
   world.setSliderMotor('ram-b',0,.2);
   world.setSliderMotor('eject-c',60,.05);advance(2);
-  expect(world.sliderPosition('eject-c')).toBeGreaterThan(60);
+  expect(world.sliderPosition('eject-c')).toBeCloseTo(80,0);
+  expect(blankCenter()[0]).toBeGreaterThan(36); // clear the 36 mm dial before the return stroke
   world.setSliderMotor('eject-c',-60,.05);advance(2);
   world.setSliderMotor('eject-c',0,.05);advance(.5);
   expect(Math.abs(world.sliderPosition('eject-c'))).toBeLessThan(1);

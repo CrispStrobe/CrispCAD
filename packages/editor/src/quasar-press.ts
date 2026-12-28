@@ -55,7 +55,10 @@ return union(shank,die,cap);`),
 let carriage=move([-16,0,3],box(22,12,6));
 return union(wedge,carriage);`),
 
- blank:program(`let stock=move([0,0,5],box(11,10,10));
+ blank:program(`// Bevel both lower edges along the transfer channel. The wedge lifts
+// the trailing edge while the leading edge rides over the far detent.
+let foot=move([0,0,0.1],box(11,6,0.2));
+let stock=hull(foot,move([0,0,6],box(11,10,8)));
 return stock;`),
 
  fit:program(splineGauge(14,14)),
